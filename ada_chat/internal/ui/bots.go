@@ -193,6 +193,9 @@ func botTooltip(b *app.Bot) string {
 	if b.Err != "" && b.State == app.BotError {
 		state += " · " + b.Err
 	}
+	if b.Model != "" {
+		state += "\n模型 " + b.Model
+	}
 	return b.Name + "\n" + b.Workspace + "\n" + state
 }
 
@@ -251,6 +254,7 @@ func (u *UI) openBotEdit(b *app.Bot) {
 		Instruction: b.Instruction,
 		Workspace:   b.Workspace,
 		Icon:        b.Icon,
+		Model:       b.Model,
 		Color:       b.Color,
 	}
 	u.botErr = ""
@@ -373,6 +377,9 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			if u.botErr != "" {
 				mui.Text(c, u.botErr).FontSize(11).TextColor(tk.Error).Margin(4, 0, 0, 0)
 			}
+			botField(c, tk, "模型", false, "只对这个机器人生效；换模型会在它下次启动时重新装配", func() {
+				u.botModelPicker(c, tk)
+			})
 			botField(c, tk, "工作目录", true, "机器人进程在这个目录里启动，也是它的工作区", func() {
 				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
@@ -440,6 +447,84 @@ func (u *UI) botPreview(c *mui.Context, tk *theme.Tokens) {
 	})
 }
 
+// botModelPicker 是机器人自己的模型选择:第一项「跟随供应商」,其余是当前供应商的模型。
+//
+// 它只改 Bot.Model(空 = 跟随);保存时 supervisor 把这个值作为 ADA_LLM_MODEL
+// 注入该机器人的进程,所以同工作区的不同机器人可以用不同模型(各起一个进程)。
+func (u *UI) botModelPicker(c *mui.Context, tk *theme.Tokens) {
+	d := &u.botDraft
+	choices := u.App.ModelChoices()
+	def := u.App.EffectiveModel(nil)
+	follow := "跟随供应商"
+	if def != "" {
+		follow += "（" + def + "）"
+	}
+	mui.Scroll(c).MaxHeight(180).MaxWidthPercent(100).Children(func() {
+		mui.Column(c).Gap(2).Children(func() {
+			u.modelOption(c, tk, "", follow, d, false)
+			for _, id := range choices {
+				u.modelOption(c, tk, id, id, d, false)
+			}
+			// 保存过的模型可能已经不在当前供应商列表里(换过供应商):仍然列出来,
+			// 否则下拉里看不到当前选择,用户会以为没设置。
+			if d.Model != "" {
+				known := false
+				for _, id := range choices {
+					if id == d.Model {
+						known = true
+						break
+					}
+				}
+				if !known {
+					u.modelOption(c, tk, d.Model, d.Model, d, true)
+				}
+			}
+			if len(choices) == 0 {
+				mui.Text(c, "当前供应商还没有模型；先在「供应商」里添加模型。").
+					FontSize(11).TextColor(tk.TextTertiary).Margin(4, 0, 0, 0)
+			}
+		})
+	})
+}
+
+// modelOption 是一行模型选项;空 value 表示跟随供应商。stale 表示它已不在
+// 当前供应商的模型列表里(换过供应商),只用来标注,不阻止选择。
+func (u *UI) modelOption(c *mui.Context, tk *theme.Tokens, value, label string, d *app.Bot, stale bool) {
+	chosen := d.Model == value
+	b := mui.ButtonBase(c).Label(label).Row().Gap(8).AlignItems(mui.Center).FillWidth().
+		Padding(5, 8).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
+	bg := mui.Transparent
+	switch {
+	case chosen:
+		bg = tk.PrimaryBg
+	case b.Hovered():
+		bg = tk.FillTertiary
+	}
+	b.Background(bg)
+	b.Children(func() {
+		icon := lucide.Circle()
+		color := tk.TextTertiary
+		if chosen {
+			icon = lucide.CheckCircle2()
+			color = tk.Primary
+		}
+		mui.Icon(c, icon).FontSize(14).TextColor(color)
+		mui.Text(c, label).FontSize(12).TextColor(tk.Text).SingleLine().Grow(1).MinWidth(0)
+		if stale {
+			display.Tag(c, "不在供应商列表", display.TagProps{
+				Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
+			})
+		}
+		if chosen {
+			display.Tag(c, "当前", display.TagProps{
+				Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small,
+			})
+		}
+	})
+	if b.Clicked() {
+		d.Model = value
+	}
+}
 func (u *UI) iconPicker(c *mui.Context, tk *theme.Tokens) {
 	f := &u.botDraft
 	mui.RadioGroup(c, func() {

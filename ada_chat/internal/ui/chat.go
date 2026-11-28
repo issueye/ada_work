@@ -88,8 +88,10 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 				}
 			})
 			mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
-				if bot != nil && bot.Model != "" {
-					display.Tag(c, bot.Model, display.TagProps{Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small})
+				if bot != nil {
+					if model := u.App.EffectiveModel(bot); model != "" {
+						display.Tag(c, model, display.TagProps{Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small})
+					}
 				}
 				if bot != nil {
 					tag := display.Tag(c, compactPath(bot.Workspace), display.TagProps{

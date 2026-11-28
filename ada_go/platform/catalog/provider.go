@@ -67,7 +67,9 @@ func ApplyProviderOverride(manifests []*plugin.Manifest, ov ProviderOverride) er
 		if openaiM != nil {
 			openaiM.Disabled = true
 		}
-		setManifestConfig(findManifest(manifests, "agent-loop"), "model", replayDefaultModel(replayM))
+		// 宿主按机器人选了回放模型时,只有 preset 的 models 里确实有它才采用;
+		// 不在列表里就用 preset 默认,避免 agent-loop 指向一个不存在的模型。
+		setManifestConfig(findManifest(manifests, "agent-loop"), "model", replayModel(replayM, ov.Model))
 	default:
 		return fmt.Errorf("未知的 LLM provider: %q(只支持 openai / replay)", provider)
 	}
@@ -93,6 +95,24 @@ func setManifestConfig(m *plugin.Manifest, key string, value any) {
 		m.Config = map[string]any{}
 	}
 	m.Config[key] = value
+}
+
+// replayModel 选择回放模型:宿主给 want 且 preset 的 models 里确实有它就用它,
+// 否则回落到 preset 默认模型。
+func replayModel(m *plugin.Manifest, want string) string {
+	want = strings.TrimSpace(want)
+	if want != "" {
+		if models, ok := m.Config["models"].([]any); ok {
+			for _, item := range models {
+				if mm, ok := item.(map[string]any); ok {
+					if id, ok := mm["id"].(string); ok && strings.TrimSpace(id) == want {
+						return want
+					}
+				}
+			}
+		}
+	}
+	return replayDefaultModel(m)
 }
 
 // replayDefaultModel 取回放清单的默认模型,没有就回落到 "replay"。

@@ -236,7 +236,7 @@ func (s *Supervisor) Start(b *app.Bot) error {
 		// 同工作区的机器人共享进程,也共享这份能力清单。
 		s.app.SetBotCaps(b.ID, caps)
 		if state == app.BotRunning {
-			s.app.SetBotInfo(b.ID, s.app.Prefs.Model, workspace)
+			s.app.SetBotInfo(b.ID, workspace)
 		}
 		return nil
 	}
@@ -287,7 +287,12 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	if endpoint := strings.TrimSpace(s.app.Prefs.Endpoint); endpoint != "" {
 		env = setEnv(env, "ADA_LLM_ENDPOINT", endpoint)
 	}
-	if model := strings.TrimSpace(s.app.Prefs.Model); model != "" {
+	// 模型优先用这个机器人自己选的;没选才跟随供应商默认(全局设置)。
+	model := strings.TrimSpace(b.Model)
+	if model == "" {
+		model = strings.TrimSpace(s.app.Prefs.Model)
+	}
+	if model != "" {
 		env = setEnv(env, "ADA_LLM_MODEL", model)
 	}
 	if key := strings.TrimSpace(s.app.Prefs.APIKey); key != "" {
@@ -410,7 +415,7 @@ func (s *Supervisor) acpConnect(r *instance, b *app.Bot) {
 	s.mu.Unlock()
 	for _, id := range members {
 		s.app.SetBotCaps(id, appCaps)
-		s.app.SetBotInfo(id, s.app.Prefs.Model, b.Workspace)
+		s.app.SetBotInfo(id, b.Workspace)
 	}
 }
 

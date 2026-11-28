@@ -66,7 +66,9 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 8. **`ada acp` 认宿主的供应商环境变量**:`ADA_LLM_PROVIDER` / `ADA_LLM_ENDPOINT` / `ADA_LLM_MODEL`
    (实现见 `platform/catalog.ApplyProviderOverride`)在 ACP 装配前生效,
    启停 `llm-openai`/`llm-replay` 并把 `agent-loop` 指到所选模型;不设则跟随 preset(发布 preset 默认回放)。
-   它属于「按宿主环境推导清单」,放在 catalog 而不是某个宿主适配器,CLI/server/rpc-agent 才能共用一份。
+   回放模式下 `ADA_LLM_MODEL` 只有出现在 preset 的 `models` 列表里才采用,否则回落 preset 默认,
+   避免 agent-loop 指向不存在的模型;它属于「按宿主环境推导清单」,放在 catalog 而不是某个宿主适配器,
+   CLI/server/rpc-agent 才能共用一份。
 
 ## 5. 下一步
 

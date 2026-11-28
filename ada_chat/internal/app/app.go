@@ -208,15 +208,17 @@ const (
 
 // Bot 是一个机器人。它对应一个进程实例：Workspace 是这个进程的工作目录。
 type Bot struct {
-	ID          int      `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Instruction string   `json:"instruction,omitempty"`
-	Model       string   `json:"model,omitempty"`
-	Workspace   string   `json:"workspace"`
-	State       BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
-	PID         int      `json:"-"`
-	Err         string   `json:"-"`
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Instruction string `json:"instruction,omitempty"`
+	// Model 是这个机器人自己选的模型 ID；空表示跟随当前供应商的默认模型。
+	// 它只对这个机器人的进程生效（通过 ADA_LLM_MODEL 注入），不改变全局设置。
+	Model     string   `json:"model,omitempty"`
+	Workspace string   `json:"workspace"`
+	State     BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
+	PID       int      `json:"-"`
+	Err       string   `json:"-"`
 	// Caps 是 agent 进程在 ACP initialize 里报告的工具/插件清单；进程级运行时数据，
 	// 不落盘。nil 表示还没握到手（或对端不报告能力）。
 	Caps *Capabilities `json:"-"`
@@ -738,7 +740,8 @@ func InstanceKey(b *Bot) string {
 		return ""
 	}
 	base := workspaceKey(b.Workspace)
-	if len(b.Env) == 0 {
+	model := strings.TrimSpace(b.Model)
+	if len(b.Env) == 0 && model == "" {
 		return base
 	}
 	names := make([]string, 0, len(b.Env))
@@ -747,6 +750,9 @@ func InstanceKey(b *Bot) string {
 	}
 	sort.Strings(names)
 	var sb strings.Builder
+	sb.WriteString("model=")
+	sb.WriteString(model)
+	sb.WriteString("\x00")
 	for _, name := range names {
 		sb.WriteString(name)
 		sb.WriteString("=")
@@ -805,6 +811,7 @@ func (a *App) AddBot(b Bot) (*Bot, error) {
 	}
 	b.Description = strings.TrimSpace(b.Description)
 	b.Instruction = strings.TrimSpace(b.Instruction)
+	b.Model = strings.TrimSpace(b.Model)
 	ws := strings.TrimSpace(b.Workspace)
 	if ws == "" {
 		return nil, fmt.Errorf("请选择机器人进程的工作目录")
@@ -843,6 +850,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	}
 	description := strings.TrimSpace(patch.Description)
 	instruction := strings.TrimSpace(patch.Instruction)
+	model := strings.TrimSpace(patch.Model)
 	ws := strings.TrimSpace(patch.Workspace)
 	if ws == "" {
 		return nil, fmt.Errorf("请选择机器人进程的工作目录")
@@ -860,6 +868,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	oldKey := InstanceKey(bot)
 	candidate := *bot
 	candidate.Workspace = abs
+	candidate.Model = model
 	candidate.Env = normalizeBotEnv(patch.Env)
 	newKey := InstanceKey(&candidate)
 	running := bot.State == BotRunning || bot.State == BotStarting
@@ -869,6 +878,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	bot.Name = name
 	bot.Description = description
 	bot.Instruction = instruction
+	bot.Model = model
 	bot.Workspace = abs
 	bot.Env = normalizeBotEnv(patch.Env)
 	if strings.TrimSpace(patch.Icon) != "" {
@@ -952,20 +962,53 @@ func (a *App) SetBotCaps(id int, caps *Capabilities) {
 	})
 }
 
-// SetBotInfo 用 bot.info 的结果修正模型与运行时报告的工作目录。
-func (a *App) SetBotInfo(id int, model, workspace string) {
+// SetBotInfo 用 bot.info 的结果修正运行时报告的工作目录。
+//
+// 模型不再由 agent 回写:Bot.Model 是用户选择的持久设置,不能被运行时覆盖。
+func (a *App) SetBotInfo(id int, workspace string) {
 	a.apply(func() {
 		bot := a.BotByID(id)
 		if bot == nil {
 			return
 		}
-		if model != "" {
-			bot.Model = model
-		}
 		if workspace != "" {
 			bot.Workspace = workspace
 		}
 	})
+}
+
+// EffectiveModel 是机器人实际会用的模型:自己选的优先,否则跟随当前供应商。
+func (a *App) EffectiveModel(b *Bot) string {
+	if b != nil {
+		if model := strings.TrimSpace(b.Model); model != "" {
+			return model
+		}
+	}
+	return strings.TrimSpace(a.Prefs.Model)
+}
+
+// ModelChoices 返回当前供应商可选的模型 ID(按配置顺序,去重)。
+//
+// 机器人对话框用它生成「模型」下拉;供应商没有模型列表时退回全局模型。
+func (a *App) ModelChoices() []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, 4)
+	if prov, ok := a.Prefs.ActiveProviderSpec(); ok {
+		for _, m := range prov.Models {
+			id := strings.TrimSpace(m.ID)
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		if id := strings.TrimSpace(a.Prefs.Model); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // NewBotSession 给机器人开一条新对话并切过去。

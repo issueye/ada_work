@@ -107,3 +107,33 @@ func TestProviderOverrideFromEnv(t *testing.T) {
 		t.Fatalf("apiKeyEnv=%q, want %q", ov.APIKeyEnv, DefaultAPIKeyEnv)
 	}
 }
+
+// TestApplyProviderOverrideReplayModel 守住回放 provider 的模型选择:
+// preset 的 models 里有宿主选的 id 就用它;没有则回落到 preset 默认模型。
+func TestApplyProviderOverrideReplayModel(t *testing.T) {
+	ms := []*plugin.Manifest{
+		{ID: "agent-loop", Config: map[string]any{"model": "replay"}},
+		{ID: "llm-replay", Disabled: true, Config: map[string]any{
+			"defaultModel": "replay",
+			"models": []any{
+				map[string]any{"id": "replay"},
+				map[string]any{"id": "replay-fast"},
+			},
+		}},
+		{ID: "llm-openai", Config: map[string]any{}},
+	}
+	if err := ApplyProviderOverride(ms, ProviderOverride{Provider: "replay", Model: "replay-fast"}); err != nil {
+		t.Fatalf("覆盖失败: %v", err)
+	}
+	if got := findManifest(ms, "agent-loop").Config["model"]; got != "replay-fast" {
+		t.Fatalf("应使用列表里的回放模型: %v", got)
+	}
+
+	// 不存在的模型不写进 agent-loop,回落到 preset 默认。
+	if err := ApplyProviderOverride(ms, ProviderOverride{Provider: "replay", Model: "no-such-model"}); err != nil {
+		t.Fatalf("覆盖失败: %v", err)
+	}
+	if got := findManifest(ms, "agent-loop").Config["model"]; got != "replay" {
+		t.Fatalf("未知模型应回落默认: %v", got)
+	}
+}
