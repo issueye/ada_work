@@ -134,7 +134,7 @@ func TestReplayTextAlignUsesTextAlign(t *testing.T) {
 	}
 }
 
-// TestReplayAllTagsSmoke:21 个原生标签都能在 Tester 里重放(布局属性统一走
+// TestReplayAllTagsSmoke:22 个原生标签都能在 Tester 里重放(布局属性统一走
 // applyLayout 后,确认没有控件因新增调用而崩溃)。
 func TestReplayAllTagsSmoke(t *testing.T) {
 	col := func(id, text string) *widget.Node {
@@ -164,6 +164,7 @@ func TestReplayAllTagsSmoke(t *testing.T) {
 		{ID: "ad", Tag: "AlertDialog", Model: "state.ad", Props: map[string]any{"open": false, "title": "t", "message": "m", "buttons": "OK"}},
 		{ID: "sp2", Tag: "Spacer"},
 		{ID: "dv", Tag: "Divider"},
+		{ID: "ic", Tag: "Icon", Props: map[string]any{"name": "list-todo", "font-size": float64(14)}},
 	}
 	for _, node := range cases {
 		node := node

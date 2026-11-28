@@ -133,9 +133,10 @@ func Compile(src string, opts Options) (*Plan, []Diagnostic, error) {
 
 // nativeTag: 控件词表与其合法属性(§4.2 白名单的 native 版)。
 var nativeTags = map[string]map[string]bool{
-	"Column":        {"fill": true, "fill-x": true, "fill-y": true, "center": true, "gap": true, "gap-x": true, "gap-y": true, "padding": true, "width": true, "height": true, "min-width": true, "max-width": true, "min-height": true, "max-height": true, "grow": true, "basis": true, "align": true, "justify": true, "background": true, "hover-background": true, "radius": true, "border": true, "border-color": true, "clip": true, "shadow": true, "shadow-y": true, "shadow-color": true},
-	"Row":           {"fill": true, "fill-x": true, "fill-y": true, "center": true, "gap": true, "gap-x": true, "gap-y": true, "padding": true, "width": true, "height": true, "min-width": true, "max-width": true, "min-height": true, "max-height": true, "grow": true, "basis": true, "align": true, "justify": true, "background": true, "hover-background": true, "radius": true, "border": true, "border-color": true, "clip": true, "shadow": true, "shadow-y": true, "shadow-color": true},
+	"Column":        {"fill": true, "fill-x": true, "fill-y": true, "center": true, "gap": true, "gap-x": true, "gap-y": true, "padding": true, "width": true, "height": true, "min-width": true, "max-width": true, "min-height": true, "max-height": true, "grow": true, "basis": true, "align": true, "justify": true, "background": true, "hover-background": true, "radius": true, "border": true, "border-color": true, "clip": true, "cursor": true, "shadow": true, "shadow-y": true, "shadow-color": true, "shadow2": true, "shadow2-y": true, "shadow2-color": true},
+	"Row":           {"fill": true, "fill-x": true, "fill-y": true, "center": true, "gap": true, "gap-x": true, "gap-y": true, "padding": true, "width": true, "height": true, "min-width": true, "max-width": true, "min-height": true, "max-height": true, "grow": true, "basis": true, "align": true, "justify": true, "background": true, "hover-background": true, "radius": true, "border": true, "border-color": true, "clip": true, "cursor": true, "shadow": true, "shadow-y": true, "shadow-color": true, "shadow2": true, "shadow2-y": true, "shadow2-color": true},
 	"Text":          {"font-size": true, "bold": true, "color": true, "width": true, "height": true, "min-width": true, "max-width": true, "grow": true, "basis": true, "align": true, "padding": true, "single-line": true, "line-height": true},
+	"Icon":          {"name": true, "font-size": true, "color": true, "width": true, "height": true, "padding": true, "grow": true},
 	"Button":        {"width": true, "height": true, "grow": true},
 	"PrimaryButton": {"width": true, "height": true, "grow": true},
 	"TextInput":     {"placeholder": true, "width": true, "height": true, "grow": true},
@@ -143,7 +144,7 @@ var nativeTags = map[string]map[string]bool{
 	"Switch":        {},
 	"Checkbox":      {"label": true},
 	"Progress":      {"value": true, "width": true, "grow": true},
-	"Scroll":        {"fill": true, "fill-x": true, "fill-y": true, "grow": true, "width": true, "height": true, "max-height": true, "min-height": true, "background": true, "hover-background": true, "radius": true, "border": true, "border-color": true, "clip": true, "shadow": true, "shadow-y": true, "shadow-color": true},
+	"Scroll":        {"fill": true, "fill-x": true, "fill-y": true, "grow": true, "width": true, "height": true, "max-height": true, "min-height": true, "background": true, "hover-background": true, "radius": true, "border": true, "border-color": true, "clip": true, "cursor": true, "shadow": true, "shadow-y": true, "shadow-color": true, "shadow2": true, "shadow2-y": true, "shadow2-color": true},
 	"AlertDialog":   {"title": true, "message": true, "buttons": true},
 	"Slider":        {"min": true, "max": true, "width": true, "height": true, "grow": true},
 	"Stepper":       {"min": true, "max": true, "step": true, "width": true, "height": true, "grow": true},

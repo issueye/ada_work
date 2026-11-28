@@ -241,9 +241,10 @@ app.UnloadPlugin("hello")                                                 // 视
 
 | 标签 | 关键属性 | 事件 |
 |---|---|---|
-| Column / Row | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding / width / height / min-width / max-width / grow / basis / align / justify / background / hover-background / radius / border / border-color / clip / shadow / shadow-y / shadow-color | click(仅绑定了 click 的容器参与命中,不吞子级点击) |
+| Column / Row | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding(1/2/4 值) / width / height / min-width / max-width / grow / basis / align / justify / background / hover-background / cursor / radius / border / border-color / clip / shadow / shadow-y / shadow-color / shadow2 / shadow2-y / shadow2-color | click(仅绑定了 click 的容器参与命中,不吞子级点击) |
 | Scroll | fill / grow(填满剩余空间)/ max-height(内容不足时按内容高度) | — |
 | Text | text(内容)/ font-size / bold / color / align(行内对齐)/ width / height / min-width / max-width / grow / basis / padding / single-line / line-height | — |
+| Icon | name(Lucide 名)/ font-size / color | — |
 | Button / PrimaryButton | label(子文本)/ width / height / grow | click |
 | TextInput | a-model 文本 / placeholder / grow | input、submit(回车) |
 | NumberInput | a-model 数值 / min / max / step / grow | input |
@@ -405,7 +406,7 @@ ctx.on('tick', (p) => { state.ticks = p.n })  // 订阅广播;实例卸载自动
 三元、数组、括号、作用域内函数调用与 `$t`。拒绝赋值、`new`、`this`、`await`、链式调用。
 根表达式是 ref/computed 时自动解包一层。
 
-**控件词表**(native 标签,21 个)与属性白名单见 `internal/templatec/templatec.go` 的 `nativeTags`:
+**控件词表**(native 标签,22 个)与属性白名单见 `internal/templatec/templatec.go` 的 `nativeTags`:
 布局 Column/Row/Scroll/Split;文本 Text;按钮 Button/PrimaryButton;输入 TextInput/NumberInput/Slider/Stepper;
 选择 Segmented/Tabs/Table/Rating/Switch/Checkbox;反馈 AlertDialog/Progress;占位 Spacer/Divider。
 可双向绑定的控件另受 `modelTags` 约束。新增控件 = 白名单 + `modelKind`(若可绑定)+ mygoui 重放分支 + 重放测试。
@@ -451,7 +452,7 @@ dist/ui/
 | 降级 | `internal/scriptc/scriptc_test.go` | TS 擦除 + enum 内联、语法错误、loader 选择 |
 | 编译 | `internal/compile/compile_test.go`、`regression_test.go` | 相对导入解析、裸包名/越界拒绝、多组件入口、Build→Verify→篡改检测、构建确定性、manifest 摘要/路径安全、模板/脚本/样式诊断源文件坐标 |
 | 运行时 | `internal/rt/rt_test.go`、`regression_test.go`、`roadmap_test.go` | 端到端:首帧、点击→computed、a-if、a-model、a-for 增长、watch、$t、嵌套组件 props/emit、EUIIMPORT;多窗口事件、handler 跨帧稳定、动态 props、附加包后 HMR、子组件 setup 错误卡片、服务 panic、watch stop;props 删除同步、零参调用、单次渲染、渲染错误保子实例、HMR 依赖传播、Close 不挂起 |
-| 原生重放 | `backend/mygoui/replay_test.go`、`fixes_test.go` | mygo Tester 无窗口驱动:按钮点击、TextInput 双向同步、Checkbox/Segmented 事件与去重;Split 绑定、容器点击冒泡、非法颜色回退、grow 布局、Text 行内对齐、21 标签重放冒烟 |
+| 原生重放 | `backend/mygoui/replay_test.go`、`fixes_test.go` | mygo Tester 无窗口驱动:按钮点击、TextInput 双向同步、Checkbox/Segmented 事件与去重;Split 绑定、容器点击冒泡、非法颜色回退、grow 布局、Text 行内对齐、22 标签重放冒烟 |
 | 后端 | `backend/headless/headless_test.go` | Apply/帧计数/日志、Fire 查树派发、Stop-before-Run 不阻塞、Run/Stop |
 | 插件 | `plugin/plugin_test.go`、`internal/rt/plugin_test.go`、`plugin_host_test.go` | 清单校验/通配/ed25519 签名;装载首帧、能力允许/拒绝、事件前缀、模块前缀隔离、卸载回滚、重名拒绝;公共 API + embed 绘制 + 点击回传 + 主题 + 槽位注册 + 信任策略;示例插件不漂移 |
 | 公共 API | `app_test.go`、`cmd/adat/main_test.go` | 窗口 id/WindowIDs、Run/Stop 幂等、Inspector 附加窗口、CLI 参数重排 |

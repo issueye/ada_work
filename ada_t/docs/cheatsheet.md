@@ -73,7 +73,7 @@ export default {
 ### 布局
 | 控件 | 属性 | 说明 |
 |---|---|---|
-| `Column` / `Row` | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding / width / height / min-width / max-width / grow / basis / align / justify / background / hover-background / radius / border / border-color / clip / shadow / shadow-y / shadow-color | 容器;仅绑定 `a-on:click` 时参与点击命中 |
+| `Column` / `Row` | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding(1/2/4 值) / width / height / min-width / max-width / grow / basis / align / justify / background / hover-background / cursor / radius / border / border-color / clip / shadow / shadow-y / shadow-color / shadow2 / shadow2-y / shadow2-color | 容器;仅绑定 `a-on:click` 时参与点击命中 |
 | `Scroll` | grow(填满) / max-height(内容不足时按内容高度) / background / radius / border / border-color | 垂直滚动容器 |
 | `Spacer` / `Divider` | Spacer 支持 width / height | 占位/分隔 |
 | `Split` | size(第一面板宽,a-model 双向)/ vertical | 可拖拽分栏;恰好两个子节点 |
@@ -82,6 +82,7 @@ export default {
 | 控件 | 属性 |
 |---|---|
 | `Text` | 内容(子文本)/ font-size / bold / color / align(行内对齐 start/center/end)/ padding / grow / single-line / line-height / min-width / max-width / basis |
+| `Icon` | name(Lucide 名,如 list-todo / chevron-down / check-circle-2)/ font-size / color |
 
 ### 按钮
 | 控件 | 事件 |
@@ -115,8 +116,8 @@ export default {
 
 只允许 `.class { 属性: 值 }`;属性白名单:font-size / bold / color / background /
 hover-background / gap / padding / width / height / min-width / max-width / min-height / max-height /
-basis / radius / border / border-color / clip / shadow / shadow-y / shadow-color / single-line /
-line-height / grow。颜色 `#hex` 或有限命名色。
+basis / radius / border / border-color / clip / cursor / shadow / shadow-y / shadow-color / shadow2 /
+shadow2-y / shadow2-color / single-line / line-height / grow。颜色 `#hex` 或有限命名色。
 令牌按组件隔离,静态属性优先于 class 令牌。
 
 ## i18n

@@ -17,6 +17,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
 
 	"github.com/issueye/ada_t/backend"
 	"github.com/issueye/ada_t/internal/colorval"
@@ -364,6 +365,19 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			el = el.LineHeight(float32(v))
 		}
 		return applyLayout(el, n.Props)
+	case "Icon":
+		svg := iconByName(n.Props["name"])
+		if svg == nil {
+			return applyLayout(ui.Text(c, ""), n.Props)
+		}
+		el := ui.Icon(c, svg)
+		if v, ok := propFloat(n.Props, "font-size"); ok {
+			el = el.FontSize(float32(v))
+		}
+		if v, ok := n.Props["color"].(string); ok {
+			el = el.TextColor(parseColor(v))
+		}
+		return applyLayout(el, n.Props)
 	case "Button":
 		el := applyLayout(ui.Button(c, n.Text()), n.Props)
 		if el.Clicked() {
@@ -670,8 +684,8 @@ func applyLayout(el ui.Element, props map[string]any) ui.Element {
 	if v, ok := propFloat(props, "gap-y"); ok {
 		el = el.GapY(float32(v))
 	}
-	if v, ok := propFloat(props, "padding"); ok {
-		el = el.Padding(float32(v))
+	if v, ok := props["padding"]; ok {
+		el = applyPadding(el, v)
 	}
 	if v, ok := propFloat(props, "grow"); ok {
 		el = el.Grow(float32(v))
@@ -681,6 +695,16 @@ func applyLayout(el ui.Element, props map[string]any) ui.Element {
 	}
 	if v, ok := props["justify"].(string); ok {
 		el = el.Justify(parseAlign(v))
+	}
+	if v, ok := props["cursor"].(string); ok {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "pointer":
+			el = el.Cursor(ui.CursorPointer)
+		case "text":
+			el = el.Cursor(ui.CursorText)
+		case "default":
+			el = el.Cursor(ui.CursorDefault)
+		}
 	}
 	if v, ok := props["background"].(string); ok {
 		el = el.Background(parseColor(v))
@@ -701,17 +725,8 @@ func applyLayout(el ui.Element, props map[string]any) ui.Element {
 	if propBool(props, "clip") {
 		el = el.Clip()
 	}
-	if blur, ok := propFloat(props, "shadow"); ok && blur > 0 {
-		y := float32(8)
-		if v, ok := propFloat(props, "shadow-y"); ok {
-			y = float32(v)
-		}
-		c := ui.RGBA(0, 0, 0, 0.08)
-		if s, ok := props["shadow-color"].(string); ok {
-			c = parseColor(s)
-		}
-		el = el.Shadow(0, y, float32(blur), 0, c)
-	}
+	el = applyShadow(el, props, "shadow", "shadow-y", "shadow-color", 1, ui.RGBA(0, 0, 0, 0.04))
+	el = applyShadow(el, props, "shadow2", "shadow2-y", "shadow2-color", 12, ui.RGBA(0, 0, 0, 0.08))
 	return applySize(el, props)
 }
 
@@ -802,6 +817,89 @@ func numProp(props map[string]any, key string) float64 {
 		return v
 	}
 	return 0
+}
+
+// applyPadding 支持 CSS 风格的一/二/四值:8、8,10、9,10,9,10。
+func applyPadding(el ui.Element, v any) ui.Element {
+	switch t := v.(type) {
+	case float64:
+		return el.Padding(float32(t))
+	case string:
+		vals, ok := paddingValues(t)
+		if !ok {
+			return el
+		}
+		return el.Padding(vals...)
+	default:
+		if f, ok := propFloat(map[string]any{"v": v}, "v"); ok {
+			return el.Padding(float32(f))
+		}
+	}
+	return el
+}
+
+func paddingValues(s string) ([]float32, bool) {
+	parts := strings.Split(s, ",")
+	if len(parts) != 1 && len(parts) != 2 && len(parts) != 4 {
+		return nil, false
+	}
+	out := make([]float32, 0, len(parts))
+	for _, p := range parts {
+		f, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
+		if err != nil {
+			return nil, false
+		}
+		out = append(out, float32(f))
+	}
+	return out, true
+}
+
+// applyShadow 应用一层阴影;shadow2 用来叠加第二层(卡片常见的近/远两层)。
+func applyShadow(el ui.Element, props map[string]any, blurKey, yKey, colorKey string,
+	defY float32, defColor ui.Color) ui.Element {
+	blur, ok := propFloat(props, blurKey)
+	if !ok || blur <= 0 {
+		return el
+	}
+	y := defY
+	if v, ok := propFloat(props, yKey); ok {
+		y = float32(v)
+	}
+	c := defColor
+	if s, ok := props[colorKey].(string); ok {
+		c = parseColor(s)
+	}
+	return el.Shadow(0, y, float32(blur), 0, c)
+}
+
+// iconByName 是声明式图标名 → Lucide SVG 的白名单;未知名字渲染为空文本。
+func iconByName(name any) *ui.SVG {
+	s, _ := name.(string)
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "list-todo":
+		return lucide.ListTodo()
+	case "chevron-down":
+		return lucide.ChevronDown()
+	case "chevron-right":
+		return lucide.ChevronRight()
+	case "check-circle-2":
+		return lucide.CheckCircle2()
+	case "circle":
+		return lucide.Circle()
+	case "circle-dot":
+		return lucide.CircleDot()
+	case "boxes":
+		return lucide.Boxes()
+	case "wrench":
+		return lucide.Wrench()
+	case "sparkles":
+		return lucide.Sparkles()
+	case "puzzle":
+		return lucide.Puzzle()
+	case "refresh-cw":
+		return lucide.RefreshCw()
+	}
+	return nil
 }
 
 func propFloat(props map[string]any, key string) (float64, bool) {

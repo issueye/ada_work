@@ -395,8 +395,9 @@ func TestExprErrorUsesEUIEXPR(t *testing.T) {
 // TestLayoutAttributesAccepted:卡片类的布局属性(border/shadow/clip/hover 等)在编译期放行。
 func TestLayoutAttributesAccepted(t *testing.T) {
 	compileOK(t, `<Column width="238" border="1" border-color="#e5e5e5" radius="8"
-  shadow="24" shadow-y="8" shadow-color="#00000014" clip hover-background="#f8f8f8">
-  <Row>
+  shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" clip cursor="pointer" hover-background="#f8f8f8">
+  <Row padding="9,10,9,10">
+    <Icon name="list-todo" font-size="14" />
     <Text single-line line-height="1.45" min-width="0" grow>标题</Text>
   </Row>
   <Spacer height="10" />

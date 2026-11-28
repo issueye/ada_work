@@ -111,7 +111,9 @@ func TestLayoutStylePropsAccepted(t *testing.T) {
   shadow: 24;
   shadow-y: 8;
   clip: true;
+  cursor: pointer;
   hover-background: #f8f8f8;
+  shadow2: 32;
   max-height: 200;
 }`)
 	if err != nil {
