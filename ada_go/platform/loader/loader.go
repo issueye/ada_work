@@ -18,6 +18,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_jsrt/compile"
+	"github.com/issueye/ada_plugin"
 )
 
 // Options 控制装载行为。
@@ -59,6 +60,8 @@ func Lookup(opts Options) func(m *plugin.Manifest) (kernel.Plugin, error) {
 			}
 			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
 				Inject: kernel.Inject{Names: m.Inject.Required, Optional: m.Inject.Optional}})
+		case "ui":
+			return nil, fmt.Errorf("loader: 插件 %q 只有界面(kind=ui),没有 agent 实现;它只能装给桌面宿主", m.ID)
 		default:
 			return nil, fmt.Errorf("loader: 插件 %q 的 kind %q 未知", m.ID, m.Kind)
 		}
@@ -102,7 +105,8 @@ func LoadArtifact(m *plugin.Manifest, opts Options) (*compile.Artifact, error) {
 
 // CollectSources 收集目录下的插件源码(相对路径用 `/` 分隔)。
 //
-// 跳过 node_modules 与隐藏目录:它们是依赖树,不是插件源码。
+// 跳过 node_modules、隐藏目录与 ui/ UI 产物目录:它们是依赖树或界面,
+// 不是 agent 后端的源码;把 ui/ 算进 Artifact 会让同一份包的后端摘要随界面变化。
 func CollectSources(dir string) (map[string]string, error) {
 	files := map[string]string{}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -111,8 +115,13 @@ func CollectSources(dir string) (map[string]string, error) {
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if p != dir && (name == "node_modules" || strings.HasPrefix(name, ".")) {
+			if p != dir && (name == "node_modules" || strings.HasPrefix(name, ".") || name == "ui") {
 				return filepath.SkipDir
+			}
+			if p != dir {
+				if _, err := os.Stat(filepath.Join(p, ada_plugin.ArtifactName)); err == nil {
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		}

@@ -35,6 +35,20 @@ func TestPlanOrderIsDeterministic(t *testing.T) {
 	}
 }
 
+// 1.0 纯 UI 插件不能进 agent 装配:阻断并点名,不静默跳过。
+func TestPlanRejectsUIPlugin(t *testing.T) {
+	rep := assemble.Plan([]*plugin.Manifest{{ID: "ui-only", Version: "0.1.0", Kind: "ui"}})
+	if rep.OK() {
+		t.Fatal("kind=ui 应阻断装配计划")
+	}
+	if len(rep.Problems) != 1 || rep.Problems[0].Kind != assemble.ProblemUIPlugin || rep.Problems[0].Plugin != "ui-only" {
+		t.Fatalf("问题报告不正确: %+v", rep.Problems)
+	}
+	if len(rep.Order) != 0 {
+		t.Fatalf("UI 插件不应进入顺序: %v", rep.Order)
+	}
+}
+
 // 2. 必需依赖无人提供 → 阻断,且该插件不进入顺序。
 func TestPlanRejectsMissingProvider(t *testing.T) {
 	rep := assemble.Plan([]*plugin.Manifest{mf("needs-x", nil, []string{"x"}, nil)})

@@ -20,8 +20,12 @@ TS 插件的 `plugin.ts` 与 `plugin.json` 本来就在同一目录。
 3. 从同一个 `plugins/` 目录按清单自动发现 `kind=ts` 的插件,复制源码与清单
    (工具类 `text`/`shell`/`memory`/`http`/`plugin`/`skill`/`git`/`task`/`command-helper`
    都在 `plugins/tool/`,新增 TS 插件不需要改打包脚本);
+3.1 对带 `ui` 段的插件(自动发现或 `-UiPlugins`):在 `../ada_t` 下执行
+   `adat plugin build <dir> -write`,把 plan/module/style/i18n 与 `ui.manifest.json` 写进 `ui/`,
+   再 `adat plugin verify`;默认剥离 `.aui`/`ui/*.ts` 源码(开发包用 `-KeepUiSources`);
 4. 生成只引用包内 `../plugins`、`workspace/`、`data/` 的 preset;示例/工具插件不在 allowlist 里,随包但默认禁用;
-5. 用打包后的二进制执行 `ada plan` 与 `ada check plugins` 自检(同平台时);
+5. 用打包后的二进制执行 `ada plan`、`ada verify <ui 插件>`、`ada check plugins` 自检(同平台时;
+   UI 插件未签名时先移出 `plugins/` 再跑 `check`,见 §5);
 6. 打 zip。
 
 因此发布包与仓库只有一份插件来源:仓库里改插件目录,`-source` 重生成清单即可;
@@ -36,6 +40,8 @@ pwsh scripts/package.ps1 -Version 0.1.0 -GOOS linux -GOARCH amd64
 pwsh scripts/package.ps1 -SkipBuild -NoZip                 # 复用已有 bin,只出目录
 pwsh scripts/package.ps1 -StripDebug                       # 发布 strip
 pwsh scripts/package.ps1 -LLMEndpoint http://127.0.0.1:3050/v1 -LLMModel tokenharbor/deepseek-v4.1-flash:free
+pwsh scripts/package.ps1 -UiPlugins testdata/ui-plugin   # 打一个全栈 UI 插件(后端 + ui/)
+pwsh scripts/package.ps1 -KeepUiSources                  # 保留 ui/ 下的 .aui 源码(默认剥离)
 ```
 
 `-LLMEndpoint` + `-LLMModel` 同时给出时,额外生成
@@ -57,6 +63,7 @@ dist/ada-<version>-<goos>-<goarch>/
     git-helper/                 # 示例脚本插件(examples/git-ts),随包但默认禁用
     task-helper/                # 示例脚本插件(examples/task-ts)
     command-helper/             # 示例脚本插件(examples/command-ts)
+    ui-demo/                    # 可选:全栈 UI 插件(plugin.ts + ui/ 预编译产物)
   presets/
     agent-release.preset.json
     workspace-release.preset.json
@@ -65,6 +72,7 @@ dist/ada-<version>-<goos>-<goarch>/
   data/
     agent-replay.jsonl
     workspace-replay.jsonl
+    plugins/                    # 桌面宿主的安装根(可为空)
   workspace/
     a.txt
   docs/
@@ -124,6 +132,15 @@ bin/ada check plugins
 随包 TS 插件(含三个示例脚本插件),能发现漏拷源码、清单/entry 写错一类的问题。
 任一失败即中止打包。交叉编译到其它 GOOS/GOARCH 时跳过运行自检,但仍校验二进制与清单存在。
 
+带 UI 插件时额外:
+
+```powershell
+bin/ada verify plugins/ui-demo           # 后端编译 + ui.manifest.json 摘要
+```
+
+UI 插件未签名时 `caps:["ui"]` 要求 `verified`,直接跑 `ada check` 会失败;
+脚本会先把这些目录移到包根 `.ui-staging/`,check 通过后再移回,避免「示例打包必失败」。
+
 ## 6. 边界
 
 1. **Go 清单自动导出,TS 插件按清单复制**:`builtins-dump` 只导出 Go 插件的清单;仓库 `plugins/`
@@ -137,4 +154,6 @@ bin/ada check plugins
    工作区目录里,而 preset 仍写 `data/`、`workspace/` 这类包根相对路径。
 3. **没有真实端点自动探测**:真实 preset 的 endpoint/model 只来自参数,不在脚本里猜。
 4. **zip 只是本地产物**:未做签名/公证/安装器;发布签名仍走 `install` 的密钥体系。
+5. **UI 插件默认不随包**:不传 `-UiPlugins` 时只自动发现仓库 `plugins/` 下 `kind=ts` + `ui` 的插件;
+   发布包里的 `ui/` 只带预编译产物,`.aui` 源码留在仓库(见 `ui-plugin-integration.md`)。
 5. **交叉编译不能在本机执行自检**:这是有意跳过,不代表包已验证目标平台的运行时行为。

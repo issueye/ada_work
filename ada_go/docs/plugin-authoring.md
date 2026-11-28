@@ -31,6 +31,11 @@
 |---|---|---|
 | `ts` | `plugin.ts` 源码，装配时由内置 esbuild 现场编译（无 Node） | **能**：写进工作区目录 + 改 preset + **重启机器人进程** |
 | `go` | 编译进宿主的实现，经 `platform/host/builtins` 注册 | **不能**：必须改 Go 代码、注册 builtins、重新编译宿主 |
+| `ui` | 只有界面、没有 agent 后端；由桌面宿主 `ada_chat` 装载 | **能**：装进桌面安装根 + 重启桌面进程（agent preset 不能引用） |
+
+`ts`/`go` 插件可以再带一段 `ui`（全栈插件）：agent 只装后端，桌面只装界面。
+UI 段形状、产物摘要与签名信封由 `ada_plugin` 模块定义（与 `ada_t` 共用），见
+[ui-plugin-integration.md](ui-plugin-integration.md)。
 
 ## 3. 目录与清单
 
@@ -70,6 +75,34 @@ plugins/<id>/
 `platform/catalog` 的测试守着（Go 插件）；新 Go 插件必须放进 `plugins/` 并
 `go run ./scripts/tools/builtins-dump -source plugins` 生成清单。
 
+### 3.1 带界面的插件（ui 段）
+
+```json
+{
+  "id": "hello-panel",
+  "version": "0.1.0",
+  "kind": "ts",
+  "entry": "plugin.ts",
+  "inject": { "required": ["tools"] },
+  "caps": ["ui"],
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "HelloCard",
+    "slots": [{ "slot": "sidebar.item", "component": "HelloCard", "order": 10 }],
+    "capabilities": ["host.bots.list"]
+  }
+}
+```
+
+- 组件放 `<id>/ui/*.aui`（`ui.dir`，缺省 `ui`）；顶层 `entry` 是后端入口，**不是组件名**。
+- `ui.capabilities` 是桌面宿主服务白名单（`service.method`），**不进入** `caps`；
+  `caps` 必须另写 `"ui"`，安装同意页据此展示「会往界面里放东西」。
+- `kind:"ui"` 表示纯界面；它不能出现在 agent preset（计划期报 `ui-plugin`），
+  但可以装进桌面安装根。
+- 产物：`go run ./cmd/adat plugin build <dir> -write`（写 `ui/` 与 `ui.digest`）；
+  校验：`go run ./cmd/adat plugin verify <dir>/ui`。发布包默认不带 `.aui` 源码。
+
 ## 4. 代码形状（TS）
 
 ```ts
@@ -104,6 +137,8 @@ export function apply(ctx, config) {
 go run ./cmd/ada plan --preset <preset>      # 清单与顺序
 go run ./cmd/ada check <插件目录>             # 清单 + 编译 + 能力
 go run ./cmd/ada inspect --preset <preset>   # fiber / 服务 / effect / 装饰器链
+go run ../ada_t/cmd/adat plugin build <插件目录> -write   # 编译 UI 产物并写 ui.digest
+go run ../ada_t/cmd/adat plugin verify <插件目录>/ui      # 校验 UI 产物摘要
 ```
 
 ## 6. 测试与文档（缺一不算完成）
@@ -133,4 +168,6 @@ go run ./cmd/ada inspect --preset <preset>   # fiber / 服务 / effect / 装饰�
 | 插件显示 pending | `inject.required` 的服务没有被启用 | 在 preset 里启用 provider，或改成 optional 并自己降级 |
 | `kind=go 插件没有注册实现` | Go 插件没进 builtins | 注册进 `platform/host/builtins` 并重新编译 |
 | 生成插件后对话里看不到 | 装配只在启动时发生 | 把插件接进 preset，重启机器人进程 |
+| `kind:"ui"` 被 plan 拒绝（`ui-plugin`） | 纯界面插件不参与 agent 装配 | 装进桌面安装根（`ada_chat` 的 `data/plugins`），不要写进 agent preset |
+| 桌面找不到界面 | 没编译 UI 产物 / 目录不在插件根 | `adat plugin build <dir> -write`，并检查 `ADA_CHAT_PLUGINS` / `ADA_CHAT_INSTALL_ROOT` |
 | 写工作区被拒绝 | fs 策略/workspace 只读 | 让用户打开写权限，或改写到允许目录 |

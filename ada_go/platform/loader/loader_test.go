@@ -48,6 +48,38 @@ func TestGoLookup(t *testing.T) {
 	}
 }
 
+// 1.1 纯 UI 插件没有 agent 实现:给出明确错误,而不是「未知 kind」。
+func TestUILookupRejected(t *testing.T) {
+	lookup := loader.Lookup(loader.Options{})
+	if _, err := lookup(&plugin.Manifest{ID: "ui-only", Kind: "ui", Version: "0.1.0"}); err == nil || !strings.Contains(err.Error(), "只有界面") {
+		t.Fatalf("kind=ui 应明确拒绝: %v", err)
+	}
+}
+
+// 1.2 ui/ 是 UI 产物目录,不能进入后端 Artifact 源码集。
+func TestCollectSourcesSkipsUI(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "plugin.ts"), []byte(tsPlugin), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "ui"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ui", "ui.manifest.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ui", "dep.ts"), []byte("export const x = 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files, err := loader.CollectSources(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files["plugin.ts"] == "" {
+		t.Fatalf("ui/ 不应被收集: %v", files)
+	}
+}
+
 // 2. ts 源码模式:现场扫描 + 编译 + 挂载。
 func TestTSSourceLookup(t *testing.T) {
 	dir := t.TempDir()

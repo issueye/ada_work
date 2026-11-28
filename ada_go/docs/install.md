@@ -24,20 +24,22 @@ platform/host/cli     verify / install / list 命令
 `plugin.sig.json`:
 
 ```json
-{ "keyId": "official-2026", "algo": "ed25519", "signature": "<base64>" }
+{ "keyId": "official-2026", "algo": "ed25519", "signature": "<base64>", "digest": "sha256:…" }
 ```
 
 - 只接受 `ed25519`(缺省 algo 视为 ed25519;其它算法拒绝)。
 - 密钥来自调用方提供的 key ring(`keyId → {public, trust}`);未知 keyId → 拒绝。
 - **篡改清单或 Artifact 任一项都会验签失败**(摘要与清单原文都在原文里)。
+- 带 `ui` 段的插件 `digest` 必填：它是 `PayloadDigest(backendDigest, uiDigest)`；
+  桌面端不重算后端摘要，只能用签名里的组合摘要验签。无 UI 的旧签名可以省略。
 
 ## 3. 信任等级
 
 | 情况 | 信任 |
 |---|---|
-| ts + 有效签名 | 密钥声明的 trust(`verified` / `official`;`builtin` 应只出现在随二进制编译的插件) |
-| ts + 未签名(未要求签名) | `third-party` |
-| ts + 未签名(要求签名) | 拒绝 |
+| ts / ui + 有效签名 | 密钥声明的 trust(`verified` / `official`;`builtin` 应只出现在随二进制编译的插件) |
+| ts / ui + 未签名(未要求签名) | `third-party` |
+| ts / ui + 未签名(要求签名) | 拒绝 |
 | go 插件 | `builtin`(Go 代码编译进宿主,没有 Artifact 可签) |
 
 - Go 插件目录里出现 `plugin.sig.json` → 拒绝(签名只针对 Artifact)。
@@ -47,7 +49,7 @@ platform/host/cli     verify / install / list 命令
 
 `install.Install(src, destRoot, opts)`:
 
-1. `VerifyDir`:清单 → Artifact 摘要 → 验签;
+1. `VerifyDir`:清单 → Artifact 摘要 → UI 产物(`ui.manifest.json` + 文件表) → 组合摘要 → 验签;
 2. 在 `destRoot` 下建临时目录`.install-*`;
 3. 复制目录:拒绝符号链接,限制文件数(默认 1000)与总字节(默认 16 MiB);
 4. `rename` 到 `<destRoot>/<id>@<version>/`;
@@ -138,6 +140,8 @@ go run ./cmd/ada repo <仓库索引 URL> [-keys 密钥文件] [-require-repo-sig
 | 安装锁:占用拒绝/结束后清理 | `install.TestInstallLock` |
 | 过期锁回收 | `install.TestInstallLockStale` |
 | 安装根按索引 trust 加载 | `install.TestLoadDirUsesInstallTrust` |
+| UI 插件:未签名/签名/篡改/缺产物 | `install.TestVerifyUIUnsigned`、`TestVerifyUISignature`、`TestVerifyUIRejectsTamper`、`TestVerifyUIRejectsSourceOnly` |
+| 全栈插件组合摘要 + ui/ 不进后端源码 | `install.TestVerifyFullStackCombinedDigest`、`loader.TestCollectSourcesSkipsUI` |
 
 ## 8. 下一步
 

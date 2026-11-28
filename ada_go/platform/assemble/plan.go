@@ -18,6 +18,7 @@ const (
 	ProblemDuplicateProvider = "duplicate-provider"
 	ProblemMissingProvider   = "missing-provider"
 	ProblemCycle             = "cycle"
+	ProblemUIPlugin          = "ui-plugin"
 )
 
 // CodePlan 是装配计划层的错误码。
@@ -101,6 +102,15 @@ func Plan(manifests []*plugin.Manifest) *Report {
 		byID[m.ID] = m
 		if m.Disabled {
 			report.Warnings = append(report.Warnings, fmt.Sprintf("插件 %s 已被 disabled,计划中排除", m.ID))
+			continue
+		}
+		if m.Kind == "ui" {
+			// 纯 UI 插件没有 agent 后端:明确阻断,而不是让 loader 报「未知 kind」
+			// 或静默跳过(P6 依赖永不静默)。
+			report.Problems = append(report.Problems, Problem{
+				Kind: ProblemUIPlugin, Plugin: m.ID,
+				Detail: "纯 UI 插件只能装给桌面宿主,不参与 agent 装配",
+			})
 			continue
 		}
 		enabled = append(enabled, m)

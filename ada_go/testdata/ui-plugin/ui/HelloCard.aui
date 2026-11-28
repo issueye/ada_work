@@ -1,0 +1,22 @@
+<meta>
+{ "name": "HelloCard" }
+</meta>
+<template>
+  <Column gap="6" padding="8">
+    <Text bold>UI demo</Text>
+    <Text>{{ state.hint }}</Text>
+  </Column>
+</template>
+<script lang="ts">
+import { reactive } from 'ada:surface'
+export default {
+  name: 'HelloCard',
+  setup() {
+    const state = reactive({ hint: '来自 ui/HelloCard.aui' })
+    return { state }
+  },
+}
+</script>
+<style scoped>
+.hint { font-size: 12; color: #666666; }
+</style>

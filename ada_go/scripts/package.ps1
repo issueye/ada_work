@@ -19,11 +19,17 @@ param(
     [switch]$StripDebug,
     # 把同一仓库里的桌面宿主 ../ada_chat 一并编译进 bin/。
     # 默认关闭:只发 agent 运行时不需要它;桌面产品用 -IncludeChat 一次打齐。
-    [switch]$IncludeChat
+    [switch]$IncludeChat,
+    # UI 插件目录(含 plugin.json 与 ui 段);也可直接传插件根。
+    # 未传时自动扫描源码 plugins/ 下 kind=ts 且带 ui 段的插件。
+    [string[]]$UiPlugins = @(),
+    # 保留 ui/ 下的 .aui/.ts 源码(默认剥离,发布包只带预编译产物)。
+    [switch]$KeepUiSources
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+$repoRoot = Split-Path -Parent $root
 Push-Location $root
 try {
     $goosValue = if ($GOOS) { $GOOS } else { (& go env GOOS).Trim() }
@@ -179,11 +185,76 @@ try {
         }
     }
 
+    # —— UI 插件:预编译 ui/ 产物,发布包默认只带产物与清单 ——
+    # 一个插件同时有后端(plugin.ts)与界面(ui/),但两个运行时各取所需:
+    # agent 只装后端,桌面宿主只装 ui 段。签名/安装由 ada_go 的 install 负责。
+    $uiDirs = @()
+    $uiIds = @()
+    foreach ($p in @($UiPlugins)) {
+        if (-not $p) { continue }
+        $full = if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $root $p }
+        if (-not (Test-Path $full)) { throw "UI 插件目录不存在: $full" }
+        if (Test-Path (Join-Path $full "plugin.json")) {
+            $uiDirs += $full
+        } else {
+            foreach ($child in @(Get-ChildItem $full -Directory)) {
+                if (Test-Path (Join-Path $child.FullName "plugin.json")) {
+                    $uiDirs += $child.FullName
+                }
+            }
+        }
+    }
+    if ($uiDirs.Count -eq 0) {
+        # 自动发现:源码 plugins/ 里 kind=ts 且带 ui 段的插件。
+        foreach ($id in $tsPluginDirs.Keys) {
+            $src = $tsPluginDirs[$id]
+            $mf = Get-Content (Join-Path $src "plugin.json") -Raw | ConvertFrom-Json
+            if ($mf.ui) { $uiDirs += $src }
+        }
+    }
+    $adatDir = Join-Path $repoRoot "ada_t"
+    foreach ($src in @($uiDirs)) {
+        $mf = Get-Content (Join-Path $src "plugin.json") -Raw | ConvertFrom-Json
+        if (-not $mf.ui) { throw "UI 插件 $src 缺少 ui 段" }
+        if ($mf.kind -ne "ts") {
+            throw "UI 发布暂只支持 kind=ts(Go 插件的界面随内置宿主发布): $src"
+        }
+        $id = $mf.id
+        $dest = Join-Path $plugins $id
+        if (Test-Path $dest) {
+            $dm = Get-Content (Join-Path $dest "plugin.json") -Raw | ConvertFrom-Json
+            if ($dm.kind -ne "ts") { throw "UI 插件 $id 与内置 Go 插件同名: $src" }
+        } else {
+            New-Item -ItemType Directory -Force -Path $dest | Out-Null
+            Copy-Item (Join-Path $src "*") -Destination $dest -Recurse -Force
+        }
+        $uiRel = if ($mf.ui.dir) { $mf.ui.dir } else { "ui" }
+        $uiDir = Join-Path $dest $uiRel
+        if (-not (Test-Path $uiDir)) { throw "UI 插件 $id 的 ui 目录不存在: $uiDir" }
+        Push-Location $adatDir
+        try {
+            & go run ./cmd/adat plugin build $dest -write
+            if ($LASTEXITCODE -ne 0) { throw "UI 插件 $id 编译失败(exit $LASTEXITCODE)" }
+            & go run ./cmd/adat plugin verify $uiDir
+            if ($LASTEXITCODE -ne 0) { throw "UI 插件 $id 产物校验失败(exit $LASTEXITCODE)" }
+        } finally {
+            Pop-Location
+        }
+        if (-not $KeepUiSources) {
+            # 发布包只带预编译产物:源码留在仓库里,包内出现源码会让「安装端不编译」失效。
+            Get-ChildItem $uiDir -Filter "*.aui" -File | Remove-Item -Force
+            Get-ChildItem $uiDir -Filter "*.ts" -File | Remove-Item -Force
+            Get-ChildItem $uiDir -Filter "*.js" -File |
+                Where-Object { $_.Name -notlike "*.module.js" -and $_.Name -notlike "dep_*" } |
+                Remove-Item -Force
+        }
+        $uiIds += $id
+    }
+
     $ids = @(Get-ChildItem $plugins -Directory | Select-Object -ExpandProperty Name | Sort-Object)
     if ($ids.Count -eq 0) {
         throw "没有导出任何内置插件"
     }
-
     # 发布 preset 默认启用「给 agent 用的」内置插件:工具、核心、seam 与各 provider 的默认实现。
     # 只保留三类例外:互斥实现(同一服务只能有一个 provider)、审批人(默认 deny/cli 二选一)、
     # 宿主传输(rpc-* 留给需要 RPC 的宿主自己装配)。
@@ -211,6 +282,8 @@ try {
 
     $dataDir = Join-Path $pkg "data"
     New-Item -ItemType Directory -Force -Path $dataDir, $plugins | Out-Null
+    # 桌面宿主的安装根:ada install -dest <pkg>/data/plugins;空目录随包发布。
+    New-Item -ItemType Directory -Force -Path (Join-Path $dataDir "plugins") | Out-Null
     Copy-Item "examples/agent/replay.jsonl" (Join-Path $dataDir "agent-replay.jsonl") -Force
     Copy-Item "examples/workspace/replay.jsonl" (Join-Path $dataDir "workspace-replay.jsonl") -Force
 
@@ -421,11 +494,38 @@ $chatSection
                     throw "包内 plan 自检失败: $name"
                 }
             }
+            # UI 插件:后端编译 + UI 产物摘要各自校验(未签名也能校验完整性)。
+            foreach ($id in $uiIds) {
+                & $ada verify (Join-Path "plugins" $id) | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    throw "包内 UI 插件校验失败: $id"
+                }
+            }
             # 整目录自检:清单扫描 + 计划 + TS 现场编译。复制进包的示例脚本插件
             # 只有在这一步才会真正经过 esbuild,能发现漏拷源码或 entry 写错。
-            & $ada check plugins | Out-Null
-            if ($LASTEXITCODE -ne 0) {
-                throw "包内 check 自检失败: plugins/"
+            # UI 插件未签名,ui 能力的信任要求是 verified;先移出目录,单独用 verify 校验,
+            # 避免「打包示例必失败」与「放宽 caps 信任要求」二选一。
+            $staged = @()
+            $stageRoot = Join-Path $pkg ".ui-staging"
+            New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
+            foreach ($id in $uiIds) {
+                $from = Join-Path "plugins" $id
+                $to = Join-Path $stageRoot $id
+                Move-Item -LiteralPath $from -Destination $to -Force
+                $staged += [pscustomobject]@{ From = $from; To = $to }
+            }
+            try {
+                & $ada check plugins | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    throw "包内 check 自检失败: plugins/"
+                }
+            } finally {
+                foreach ($s in $staged) {
+                    Move-Item -LiteralPath $s.To -Destination $s.From -Force
+                }
+                if (Test-Path $stageRoot) {
+                    Remove-Item -LiteralPath $stageRoot -Recurse -Force
+                }
             }
         } finally {
             Pop-Location

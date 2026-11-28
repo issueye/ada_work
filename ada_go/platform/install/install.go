@@ -22,6 +22,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/platform/version"
 	"github.com/issueye/ada_jsrt/compile"
+	"github.com/issueye/ada_plugin"
 )
 
 // SignatureFile 是插件目录里的签名文件名。
@@ -67,6 +68,8 @@ type Signature struct {
 	KeyID     string `json:"keyId"`
 	Algo      string `json:"algo"`
 	Signature string `json:"signature"` // base64
+	// Digest 是组合摘要(sigDigest):带 UI 的插件必填,桌面端据此验签。
+	Digest string `json:"digest,omitempty"`
 }
 
 // Options 控制校验与安装。
@@ -131,6 +134,8 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 	}
 
 	info := &Info{ID: m.ID, Version: m.Version, Kind: m.Kind, Dir: srcDir, Manifest: m}
+	backendDigest := ""
+	uiDigest := ""
 	switch m.Kind {
 	case "ts":
 		sources, err := loader.CollectSources(srcDir)
@@ -141,10 +146,36 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 		if err != nil {
 			return nil, fmt.Errorf("install: 编译 %s 失败: %w", m.ID, err)
 		}
-		info.Digest = artifact.Digest
+		backendDigest = artifact.Digest
 	case "go":
 		// Go 插件编译进宿主,没有可签名的 Artifact;信任为 builtin。
 		info.Trust = caps.TrustBuiltin
+	case "ui":
+		// 纯 UI 插件没有 agent 后端,摘要全部来自 UI 产物。
+	default:
+		return nil, fmt.Errorf("install: 插件 %s 的 kind %q 未知", m.ID, m.Kind)
+	}
+
+	if m.UI != nil {
+		if m.Kind == "go" {
+			return nil, fmt.Errorf("install: Go 插件 %s 不能带 ui 段(内置界面随宿主发布)", m.ID)
+		}
+		uiDir := filepath.Join(srcDir, m.UI.UIDir())
+		um, err := ada_plugin.Verify(uiDir)
+		if err != nil {
+			return nil, fmt.Errorf("install: 插件 %s 的 UI 产物无效: %w", m.ID, err)
+		}
+		uiDigest = um.Digest
+		if m.UI.Digest != "" && m.UI.Digest != uiDigest {
+			return nil, fmt.Errorf("install: 插件 %s 的 ui.digest 与产物不符(清单 %s,实际 %s)", m.ID, m.UI.Digest, uiDigest)
+		}
+		if m.UI.Digest == "" && opts.RequireSignature {
+			return nil, fmt.Errorf("install: 插件 %s 缺少 ui.digest(签名要求产物摘要)", m.ID)
+		}
+	}
+	info.Digest = ada_plugin.PayloadDigest(backendDigest, uiDigest)
+	if m.Digest != "" && m.Digest != info.Digest {
+		return nil, fmt.Errorf("install: 插件的 digest 与产物不符(清单 %s,实际 %s)", m.Digest, info.Digest)
 	}
 
 	sigPath := filepath.Join(srcDir, SignatureFile)
@@ -153,10 +184,10 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 		if !os.IsNotExist(sigErr) {
 			return nil, fmt.Errorf("install: 读取签名失败: %w", sigErr)
 		}
-		if opts.RequireSignature && m.Kind == "ts" {
+		if opts.RequireSignature && (m.Kind == "ts" || m.Kind == "ui") {
 			return nil, fmt.Errorf("install: 插件 %s 未签名,但要求签名", m.ID)
 		}
-		if m.Kind == "ts" {
+		if m.Kind == "ts" || m.Kind == "ui" {
 			info.Trust = caps.TrustThirdParty
 		}
 		return info, nil
@@ -171,6 +202,13 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 	}
 	if sig.Algo != "" && sig.Algo != "ed25519" {
 		return nil, fmt.Errorf("install: 不支持的签名算法 %q", sig.Algo)
+	}
+	// 带 UI 的插件必须把组合摘要写进签名:桌面端不重算后端 digest,只能信它。
+	if sig.Digest == "" && m.UI != nil {
+		return nil, fmt.Errorf("install: 插件 %s 的签名缺少 digest(带 UI 的插件需要组合摘要)", m.ID)
+	}
+	if sig.Digest != "" && sig.Digest != info.Digest {
+		return nil, fmt.Errorf("install: 插件 %s 的签名摘要与产物不符(签名 %s,实际 %s)", m.ID, sig.Digest, info.Digest)
 	}
 	key, ok := opts.Keys[sig.KeyID]
 	if !ok {
