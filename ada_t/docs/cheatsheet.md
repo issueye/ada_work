@@ -73,16 +73,16 @@ export default {
 ### 布局
 | 控件 | 属性 | 说明 |
 |---|---|---|
-| `Column` / `Row` | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding(1/2/4 值) / width / height / min-width / max-width / grow / basis / align / justify / background / hover-background / cursor / radius / border / border-color / clip / shadow / shadow-y / shadow-color / shadow2 / shadow2-y / shadow2-color | 容器;仅绑定 `a-on:click` 时参与点击命中 |
+| `Column` / `Row` | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding(1/2/4 值) / width / height / min-width / max-width / grow / basis / align / justify / background / hover-background / cursor / opacity / z-index / animate / animate-ease / animate-delay / radius / border / border-color / clip / shadow / shadow-y / shadow-color / shadow2 / shadow2-y / shadow2-color | 容器;仅绑定 `a-on:click` 时参与点击命中 |
 | `Scroll` | grow(填满) / max-height(内容不足时按内容高度) / background / radius / border / border-color | 垂直滚动容器 |
-| `Spacer` / `Divider` | Spacer 支持 width / height | 占位/分隔 |
+| `Spacer` / `Divider` | Spacer 支持 width / height;Divider 支持 color / height | 占位/分隔 |
 | `Split` | size(第一面板宽,a-model 双向)/ vertical | 可拖拽分栏;恰好两个子节点 |
 
 ### 文本
 | 控件 | 属性 |
 |---|---|
-| `Text` | 内容(子文本)/ font-size / bold / color / align(行内对齐 start/center/end)/ padding / grow / single-line / line-height / min-width / max-width / basis |
-| `Icon` | name(Lucide 名,如 list-todo / chevron-down / check-circle-2)/ font-size / color |
+| `Text` | 内容(子文本)/ font-size / font-weight / bold / italic / underline / color / hover-color / align(行内对齐 start/center/end)/ padding / grow / single-line / max-lines / line-height / min-width / max-width / basis / animate / animate-ease / animate-delay |
+| `Icon` | name(Lucide 名,如 list-todo / chevron-down / check-circle-2 / file-text / search)/ size / font-size / color / hover-color / animate |
 
 ### 按钮
 | 控件 | 事件 |
@@ -110,14 +110,35 @@ export default {
 |---|---|
 | `AlertDialog` | a-model 开关(双向)/ title / message / buttons="取消,确定" / a-on:action({index,label}) / a-on:dismiss |
 | `Progress` | value(0..1)/ width |
+
+### 动画
+
+`animate` 是毫秒数;属性值变化时由 mygo 的 `AnimateTo` / `AnimateColor` 平滑过渡:
+
+| 属性 | 说明 |
+|---|---|
+| `animate` | 过渡时长(ms);`0`/缺省表示不动画 |
+| `animate-ease` | `out`(缺省)/ `in` / `in-out` / `linear` |
+| `animate-delay` | 目标变化后的延迟(ms) |
+| `transition` | 属性变化 + 出现/消失的过渡(ms);比 `animate` 多支持退出副本 |
+| `transition-ease` | `transition` 的缓动,同 `animate-ease` |
+| `enter` / `exit` | 出现/离开:默认从透明度 0、上移 4 DIP 进入/离开 |
+| `enter-y` / `enter-opacity` / `enter-scale` | 出现起点(覆盖默认) |
+| `exit-y` / `exit-opacity` / `exit-scale` | 离开终点(覆盖默认) |
+
+- `transition` 可动画:尺寸、颜色、阴影;`enter`/`exit` 需要父元素在上一帧存在。
+- 可动画的属性:`opacity`、`width`/`height`、`background`、`hover-background`、`border-color`、`color`/`hover-color`。
+- 颜色/透明度标记为 `NonMotion`:系统要求减少动效时仍然过渡;尺寸类会直接到位。
 | `ctx.toast(msg)` | 窗口底部提示(几秒消失) |
 
 ## 样式(scoped)
 
-只允许 `.class { 属性: 值 }`;属性白名单:font-size / bold / color / background /
-hover-background / gap / padding / width / height / min-width / max-width / min-height / max-height /
-basis / radius / border / border-color / clip / cursor / shadow / shadow-y / shadow-color / shadow2 /
-shadow2-y / shadow2-color / single-line / line-height / grow。颜色 `#hex` 或有限命名色。
+只允许 `.class { 属性: 值 }`;属性白名单:font-size / font-weight / bold / italic / underline /
+color / hover-color / background / hover-background / gap / padding / width / height / min-width /
+max-width / min-height / max-height / basis / radius / border / border-color / clip / cursor /
+opacity / z-index / animate / animate-ease / animate-delay / transition / transition-ease / enter / exit /
+enter-y / enter-opacity / enter-scale / exit-y / exit-opacity / exit-scale / shadow / shadow-y / shadow-color / shadow2 / shadow2-y / shadow2-color /
+single-line / max-lines / line-height / size / grow。颜色 `#hex` 或有限命名色。
 令牌按组件隔离,静态属性优先于 class 令牌。
 
 ## i18n

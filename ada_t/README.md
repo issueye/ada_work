@@ -241,10 +241,10 @@ app.UnloadPlugin("hello")                                                 // 视
 
 | 标签 | 关键属性 | 事件 |
 |---|---|---|
-| Column / Row | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding(1/2/4 值) / width / height / min-width / max-width / grow / basis / align / justify / background / hover-background / cursor / radius / border / border-color / clip / shadow / shadow-y / shadow-color / shadow2 / shadow2-y / shadow2-color | click(仅绑定了 click 的容器参与命中,不吞子级点击) |
+| Column / Row | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding(1/2/4 值) / width / height / min-width / max-width / grow / basis / align / justify / background / hover-background / cursor / opacity / z-index / animate / animate-ease / animate-delay / radius / border / border-color / clip / shadow / shadow-y / shadow-color / shadow2 / shadow2-y / shadow2-color | click(仅绑定了 click 的容器参与命中,不吞子级点击) |
 | Scroll | fill / grow(填满剩余空间)/ max-height(内容不足时按内容高度) | — |
-| Text | text(内容)/ font-size / bold / color / align(行内对齐)/ width / height / min-width / max-width / grow / basis / padding / single-line / line-height | — |
-| Icon | name(Lucide 名)/ font-size / color | — |
+| Text | text(内容)/ font-size / font-weight / bold / italic / underline / color / hover-color / align(行内对齐)/ width / height / min-width / max-width / grow / basis / padding / single-line / max-lines / line-height / animate | — |
+| Icon | name(Lucide 名)/ size / font-size / color / hover-color / animate | — |
 | Button / PrimaryButton | label(子文本)/ width / height / grow | click |
 | TextInput | a-model 文本 / placeholder / grow | input、submit(回车) |
 | NumberInput | a-model 数值 / min / max / step / grow | input |
@@ -258,13 +258,20 @@ app.UnloadPlugin("hello")                                                 // 视
 | Progress | value / width / grow | — |
 | Table | a-model = 选中行下标 / a-bind:rows = 行对象数组 / columns="标题1,标题2" / fields="字段1,字段2" / follow-end 贴底 | change({value}) |
 | Rating | a-model = 星数(int)/ max | change({value}) |
-| Spacer / Divider | Spacer: width / height;Divider: — | — |
+| Spacer / Divider | Spacer: width / height;Divider: color / height | — |
 
 约定:大写自定义组件名不能与内置控件重名(重名会被当成内置控件);表单控件的值
 经后端双向同步(用户编辑实时回传,JS 更新实时下发)。所有布局属性
 (fill/grow/padding…)对输入与选择类控件同样生效,`Text` 的 `align` 映射为行内文本对齐。
 颜色值支持 `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa` 与有限命名色,非法 `#hex` 在编译期报
 `EUISTYLE`/`EUITEMPLATE`(动态 `a-bind` 由重放层兜底)。
+
+动画用 `animate`(毫秒)、`animate-ease`(`out`/`in`/`in-out`/`linear`)与 `animate-delay`;
+`opacity`、`width`/`height`、`background`/`hover-background`、`border-color`、`color`/`hover-color`
+会在值变化时平滑过渡(由 mygo `AnimateTo`/`AnimateColor` 驱动;系统降低动效时颜色仍过渡)。
+出现/消失用 `transition`(毫秒)+ `enter`/`exit`(默认淡入淡出 + 上移 4 DIP,
+可用 `enter-y`/`exit-y`/`enter-opacity`/`exit-opacity`/`enter-scale`/`exit-scale` 调整);
+它还能顺带过渡尺寸、背景、边框与阴影。
 
 ## 调试面板(Inspector)
 

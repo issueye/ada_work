@@ -113,6 +113,11 @@ func TestLayoutStylePropsAccepted(t *testing.T) {
   clip: true;
   cursor: pointer;
   hover-background: #f8f8f8;
+  hover-color: #333;
+  font-weight: 600;
+  italic: true;
+  max-lines: 2;
+  opacity: 0.9;
   shadow2: 32;
   max-height: 200;
 }`)

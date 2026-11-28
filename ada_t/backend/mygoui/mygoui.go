@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -350,8 +351,28 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		if propBool(n.Props, "bold") {
 			el = el.Bold()
 		}
+		if v, ok := propFloat(n.Props, "font-weight"); ok {
+			el = el.FontWeight(int(v))
+		}
+		if propBool(n.Props, "italic") {
+			el = el.Italic()
+		}
+		if propBool(n.Props, "underline") {
+			el = el.Underline()
+		}
 		if v, ok := n.Props["color"].(string); ok {
-			el = el.TextColor(parseColor(v))
+			c := parseColor(v)
+			if a, ok := animFor(n.Props, true); ok {
+				c = el.AnimateColor("color", c, a)
+			}
+			el = el.TextColor(c)
+		}
+		if v, ok := n.Props["hover-color"].(string); ok && el.Hovered() {
+			c := parseColor(v)
+			if a, ok := animFor(n.Props, true); ok {
+				c = el.AnimateColor("color", c, a)
+			}
+			el = el.TextColor(c)
 		}
 		// align 对 Text 是行内文本对齐(TextAlign);applyLayout 的 AlignItems
 		// 是子项对齐,对没有子节点的 Text 无效。
@@ -360,6 +381,9 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		}
 		if propBool(n.Props, "single-line") {
 			el = el.SingleLine()
+		}
+		if v, ok := propFloat(n.Props, "max-lines"); ok && v > 0 {
+			el = el.MaxLines(int(v))
 		}
 		if v, ok := propFloat(n.Props, "line-height"); ok {
 			el = el.LineHeight(float32(v))
@@ -371,11 +395,24 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			return applyLayout(ui.Text(c, ""), n.Props)
 		}
 		el := ui.Icon(c, svg)
-		if v, ok := propFloat(n.Props, "font-size"); ok {
+		if v, ok := propFloat(n.Props, "size"); ok {
+			el = el.FontSize(float32(v))
+		} else if v, ok := propFloat(n.Props, "font-size"); ok {
 			el = el.FontSize(float32(v))
 		}
 		if v, ok := n.Props["color"].(string); ok {
-			el = el.TextColor(parseColor(v))
+			c := parseColor(v)
+			if a, ok := animFor(n.Props, true); ok {
+				c = el.AnimateColor("color", c, a)
+			}
+			el = el.TextColor(c)
+		}
+		if v, ok := n.Props["hover-color"].(string); ok && el.Hovered() {
+			c := parseColor(v)
+			if a, ok := animFor(n.Props, true); ok {
+				c = el.AnimateColor("color", c, a)
+			}
+			el = el.TextColor(c)
 		}
 		return applyLayout(el, n.Props)
 	case "Button":
@@ -607,7 +644,14 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 	case "Spacer":
 		return applyLayout(ui.Spacer(c), n.Props)
 	case "Divider":
-		return ui.Divider(c)
+		el := ui.Divider(c)
+		if v, ok := n.Props["color"].(string); ok {
+			el = el.Background(parseColor(v))
+		}
+		if v, ok := propFloat(n.Props, "height"); ok {
+			el = el.Height(float32(v))
+		}
+		return el
 	case "AlertDialog":
 		// 模态确认框:open 双向绑定(a-model),按钮点击/Escape 经事件回传
 		key := modelKeyOr(n, "open:")
@@ -707,10 +751,18 @@ func applyLayout(el ui.Element, props map[string]any) ui.Element {
 		}
 	}
 	if v, ok := props["background"].(string); ok {
-		el = el.Background(parseColor(v))
+		c := parseColor(v)
+		if a, ok := animFor(props, true); ok {
+			c = el.AnimateColor("background", c, a)
+		}
+		el = el.Background(c)
 	}
 	if v, ok := props["hover-background"].(string); ok && el.Hovered() {
-		el = el.Background(parseColor(v))
+		c := parseColor(v)
+		if a, ok := animFor(props, true); ok {
+			c = el.AnimateColor("background", c, a)
+		}
+		el = el.Background(c)
 	}
 	if v, ok := propFloat(props, "radius"); ok {
 		el = el.Radius(float32(v))
@@ -720,22 +772,44 @@ func applyLayout(el ui.Element, props map[string]any) ui.Element {
 		if s, ok := props["border-color"].(string); ok {
 			edge = parseColor(s)
 		}
+		if a, ok := animFor(props, true); ok {
+			edge = el.AnimateColor("border-color", edge, a)
+		}
 		el = el.Border(float32(w), edge)
 	}
 	if propBool(props, "clip") {
 		el = el.Clip()
 	}
+	if v, ok := propFloat(props, "opacity"); ok {
+		o := float32(v)
+		if a, ok := animFor(props, true); ok {
+			o = el.AnimateTo("opacity", o, a)
+		}
+		el = el.Opacity(o)
+	}
+	if v, ok := propFloat(props, "z-index"); ok {
+		el = el.ZIndex(int(v))
+	}
 	el = applyShadow(el, props, "shadow", "shadow-y", "shadow-color", 1, ui.RGBA(0, 0, 0, 0.04))
 	el = applyShadow(el, props, "shadow2", "shadow2-y", "shadow2-color", 12, ui.RGBA(0, 0, 0, 0.08))
-	return applySize(el, props)
+	el = applySize(el, props)
+	return applyTransition(el, props)
 }
 
 func applySize(el ui.Element, props map[string]any) ui.Element {
 	if v, ok := propFloat(props, "width"); ok {
-		el = el.Width(float32(v))
+		w := float32(v)
+		if a, ok := animFor(props, false); ok {
+			w = el.AnimateTo("width", w, a)
+		}
+		el = el.Width(w)
 	}
 	if v, ok := propFloat(props, "height"); ok {
-		el = el.Height(float32(v))
+		h := float32(v)
+		if a, ok := animFor(props, false); ok {
+			h = el.AnimateTo("height", h, a)
+		}
+		el = el.Height(h)
 	}
 	if v, ok := propFloat(props, "min-width"); ok {
 		el = el.MinWidth(float32(v))
@@ -819,6 +893,88 @@ func numProp(props map[string]any, key string) float64 {
 	return 0
 }
 
+// animFor 读取 animate(毫秒)/animate-ease/animate-delay,构造一次过渡。
+// nonMotion=true 用于颜色/透明度这类不产生位移的属性(系统降低动效时仍平滑过渡)。
+// applyTransition 把 transition(毫秒)与 enter/exit 折成 ElementTransition:
+// 属性变化(尺寸/颜色/阴影)平滑过渡;元素出现/消失时可带位移与淡入淡出。
+func applyTransition(el ui.Element, props map[string]any) ui.Element {
+	t, ok := transitionFor(props)
+	if !ok {
+		return el
+	}
+	return el.Transition(t)
+}
+
+func transitionFor(props map[string]any) (ui.ElementTransition, bool) {
+	ms, ok := propFloat(props, "transition")
+	if !ok || ms <= 0 {
+		return ui.ElementTransition{}, false
+	}
+	t := ui.ElementTransition{
+		Duration: time.Duration(ms) * time.Millisecond,
+		Ease:     ui.EaseOut,
+		Size:     true, Colors: true, Shadows: true,
+	}
+	if s, ok := props["transition-ease"].(string); ok {
+		t.Ease = easingOf(s)
+	}
+	if propBool(props, "enter") || props["enter"] == "true" {
+		t.Enter = motionFor(props, "enter")
+	}
+	if propBool(props, "exit") || props["exit"] == "true" {
+		t.Exit = motionFor(props, "exit")
+	}
+	return t, true
+}
+
+// motionFor 从 enter-*/exit-* 构造出现/离开的起点或终点;默认淡出并上移 4 DIP。
+func motionFor(props map[string]any, prefix string) *ui.Motion {
+	m := &ui.Motion{Opacity: 0, Y: -4}
+	if v, ok := propFloat(props, prefix+"-y"); ok {
+		m.Y = float32(v)
+	}
+	if v, ok := propFloat(props, prefix+"-opacity"); ok {
+		m.Opacity = float32(v)
+	}
+	if v, ok := propFloat(props, prefix+"-scale"); ok {
+		m.Scale = float32(v)
+	}
+	return m
+}
+
+func animFor(props map[string]any, nonMotion bool) (ui.Animation, bool) {
+	ms, ok := propFloat(props, "animate")
+	if !ok || ms <= 0 {
+		return ui.Animation{}, false
+	}
+	a := ui.Animation{
+		Duration:  time.Duration(ms) * time.Millisecond,
+		Ease:      ui.EaseOut,
+		NonMotion: nonMotion,
+	}
+	if s, ok := props["animate-ease"].(string); ok {
+		a.Ease = easingOf(s)
+	}
+	if d, ok := propFloat(props, "animate-delay"); ok && d > 0 {
+		a.Delay = time.Duration(d) * time.Millisecond
+	}
+	return a, true
+}
+
+func easingOf(s string) ui.Easing {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "linear":
+		return ui.Linear
+	case "in":
+		return ui.EaseIn
+	case "in-out", "inout":
+		return ui.EaseInOut
+	case "out", "":
+		return ui.EaseOut
+	}
+	return ui.EaseOut
+}
+
 // applyPadding 支持 CSS 风格的一/二/四值:8、8,10、9,10,9,10。
 func applyPadding(el ui.Element, v any) ui.Element {
 	switch t := v.(type) {
@@ -898,6 +1054,36 @@ func iconByName(name any) *ui.SVG {
 		return lucide.Puzzle()
 	case "refresh-cw":
 		return lucide.RefreshCw()
+	case "file-text":
+		return lucide.FileText()
+	case "folder":
+		return lucide.Folder()
+	case "search":
+		return lucide.Search()
+	case "settings":
+		return lucide.Settings()
+	case "plus":
+		return lucide.Plus()
+	case "x":
+		return lucide.X()
+	case "check":
+		return lucide.Check()
+	case "alert-circle":
+		return lucide.AlertCircle()
+	case "info":
+		return lucide.Info()
+	case "arrow-right":
+		return lucide.ArrowRight()
+	case "user":
+		return lucide.User()
+	case "calendar":
+		return lucide.Calendar()
+	case "clock":
+		return lucide.Clock()
+	case "chevron-left":
+		return lucide.ChevronLeft()
+	case "chevron-up":
+		return lucide.ChevronUp()
 	}
 	return nil
 }
