@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/evanw/esbuild/pkg/api"
+	ap "github.com/issueye/ada_plugin"
 	"github.com/issueye/ada_t/internal/expr"
 	"github.com/issueye/ada_t/internal/scriptc"
 	"github.com/issueye/ada_t/internal/sfc"
@@ -34,8 +35,11 @@ import (
 	"github.com/issueye/ada_t/internal/templatec"
 )
 
-// PlanVersion 与 widget 包的契约版本一致。
-const PlanVersion = 1
+// PlanVersion 与 widget 包的契约版本一致(RenderPlan AST 版本)。
+const PlanVersion = ap.PlanVersion
+
+// ArtifactFormat 是 ui.manifest.json 的格式版本(产物清单形状)。
+const ArtifactFormat = ap.ArtifactFormat
 
 // Component 是一个 .aui 的编译产物。
 type Component struct {
@@ -58,6 +62,9 @@ type Package struct {
 	Modules map[string][]byte
 	// Warnings 是非致命诊断(缺 a-key 等)。
 	Warnings []string
+	// Artifact 是预编译产物的 ui.manifest.json(源码编译时为 nil);
+	// 预编译装载用它证明产物与清单一致,也用于签名校验。
+	Artifact *Manifest
 }
 
 // Options 是编译参数;Entry 为空时:唯一 .aui 即入口,否则报错。
@@ -500,77 +507,65 @@ func DirSignature(dir string) string {
 // —— 产物落盘与校验(§5.6 简化版) ——
 
 // FileEntry 是 manifest 的文件表项。
-type FileEntry struct {
-	Name   string `json:"name"`
-	SHA256 string `json:"sha256"`
-	Bytes  int    `json:"bytes"`
-}
+type FileEntry = ap.FileEntry
 
 // CompEntry 是 manifest 的组件表项。
-type CompEntry struct {
-	Name   string `json:"name"`
-	Plan   string `json:"plan"`
-	Module string `json:"module"`
-}
+type CompEntry = ap.ComponentEntry
 
-// Manifest 是组件包清单(ui.manifest.json)。
-type Manifest struct {
-	PlanVersion int         `json:"planVersion"`
-	Entry       string      `json:"entry"`
-	Components  []CompEntry `json:"components"`
-	Files       []FileEntry `json:"files"`
-	Digest      string      `json:"digest"`
-}
+// ModuleEntry 是相对导入模块的产物表项。
+type ModuleEntry = ap.ModuleEntry
 
-// rawManifest 是计算 digest 的规范化视图(不含 digest 字段)。
-type rawManifest struct {
-	PlanVersion int         `json:"planVersion"`
-	Entry       string      `json:"entry"`
-	Components  []CompEntry `json:"components"`
-	Files       []FileEntry `json:"files"`
-}
+// Manifest 是组件包清单(ui.manifest.json),形状与 ada_go 共用。
+type Manifest = ap.Manifest
 
-// digest 计算 manifest 的规范化 sha256。Build 与 Verify 共用同一实现,
-// 避免「写和校验用的是两套规则」。
-func (m *Manifest) digest() (string, error) {
-	raw, err := json.Marshal(rawManifest{
-		PlanVersion: m.PlanVersion,
-		Entry:       m.Entry,
-		Components:  m.Components,
-		Files:       m.Files,
-	})
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(raw)
-	return "sha256:" + hex.EncodeToString(sum[:]), nil
-}
-
-// Build 把产物写到 outDir:<Name>.plan.json、<Name>.module.js、ui.manifest.json。
-// digest = sha256(规范化 manifest,不含 digest 字段)。
+// Build 把产物写到 outDir:每个组件 plan/module/style/i18n、相对导入模块、
+// ui.manifest.json。摘要覆盖清单全部字段(不含 digest 自身)。
 func (p *Package) Build(outDir string) (*Manifest, error) {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return nil, fmt.Errorf("compile: 创建输出目录失败: %w", err)
 	}
 	files := map[string][]byte{}
-	var comps []CompEntry
+	comps := make([]CompEntry, 0, len(p.Components))
 	for _, c := range p.Components {
-		planName := c.Name + ".plan.json"
-		files[planName] = c.Plan
-		modName := c.Name + ".module.js"
-		files[modName] = c.Script
-		comps = append(comps, CompEntry{Name: c.Name, Plan: planName, Module: modName})
+		comp := CompEntry{Name: c.Name, Module: c.Module}
+		comp.Plan = c.Name + ".plan.json"
+		files[comp.Plan] = c.Plan
+		comp.ModuleFile = c.Name + ".module.js"
+		files[comp.ModuleFile] = c.Script
+		if c.Style != nil {
+			comp.Style = c.Name + ".style.json"
+			b, err := json.Marshal(c.Style)
+			if err != nil {
+				return nil, fmt.Errorf("compile: 序列化 %s 样式失败: %w", c.Name, err)
+			}
+			files[comp.Style] = b
+		}
+		if c.I18n != nil {
+			comp.I18n = c.Name + ".i18n.json"
+			b, err := json.Marshal(c.I18n)
+			if err != nil {
+				return nil, fmt.Errorf("compile: 序列化 %s 文案失败: %w", c.Name, err)
+			}
+			files[comp.I18n] = b
+		}
+		comps = append(comps, comp)
 	}
-	// 其余模块(相对导入的脚本)
+	// 其余模块(相对导入的脚本):保留原始路径,落盘名扁平化避免同名。
+	mods := make([]ModuleEntry, 0, len(p.Modules))
 	for name, code := range p.Modules {
-		base := name
-		if strings.HasSuffix(base, ".aui.js") {
+		if strings.HasSuffix(name, ".aui.js") {
 			continue // 组件脚本已写入 <Name>.module.js
 		}
-		files["dep_"+strings.ReplaceAll(base, "/", "_")] = code
+		file := "dep_" + strings.ReplaceAll(strings.ReplaceAll(name, "/", "_"), ".", "_") + ".js"
+		files[file] = code
+		mods = append(mods, ModuleEntry{Path: name, File: file})
 	}
-	// 附加模块表进 manifest:文件表 = 全部产物
-	m := &Manifest{PlanVersion: PlanVersion, Entry: p.Entry, Components: comps}
+	sort.Slice(mods, func(i, j int) bool { return mods[i].Path < mods[j].Path })
+	// 组件顺序固定按名字排序,保证 manifest/digest 可复现。
+	sort.Slice(comps, func(i, j int) bool { return comps[i].Name < comps[j].Name })
+
+	m := &Manifest{Format: ArtifactFormat, PlanVersion: PlanVersion, Entry: p.Entry,
+		Components: comps, Modules: mods}
 	names := make([]string, 0, len(files))
 	for n := range files {
 		names = append(names, n)
@@ -581,13 +576,11 @@ func (p *Package) Build(outDir string) (*Manifest, error) {
 		sum := sha256.Sum256(b)
 		m.Files = append(m.Files, FileEntry{Name: n, SHA256: hex.EncodeToString(sum[:]), Bytes: len(b)})
 	}
-	// digest:先算无 digest 的规范 JSON
-	digest, err := m.digest()
+	digest, err := m.ComputeDigest()
 	if err != nil {
 		return nil, err
 	}
 	m.Digest = digest
-	// 落盘
 	for _, n := range names {
 		if err := os.WriteFile(filepath.Join(outDir, n), files[n], 0o644); err != nil {
 			return nil, fmt.Errorf("compile: 写 %s 失败: %w", n, err)
@@ -597,67 +590,68 @@ func (p *Package) Build(outDir string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(outDir, "ui.manifest.json"), mj, 0o644); err != nil {
-		return nil, fmt.Errorf("compile: 写 ui.manifest.json 失败: %w", err)
+	if err := os.WriteFile(filepath.Join(outDir, ap.ArtifactName), mj, 0o644); err != nil {
+		return nil, fmt.Errorf("compile: 写 %s 失败: %w", ap.ArtifactName, err)
 	}
 	return m, nil
 }
 
 // Verify 校验 outDir 里的产物与 manifest 一致(发布端/安装端共用)。
 func Verify(outDir string) (*Manifest, error) {
-	b, err := os.ReadFile(filepath.Join(outDir, "ui.manifest.json"))
-	if err != nil {
-		return nil, fmt.Errorf("compile: 读取 manifest 失败: %w", err)
-	}
-	var m Manifest
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil, fmt.Errorf("compile: manifest 不是合法 JSON: %w", err)
-	}
-	if m.PlanVersion != PlanVersion {
-		return nil, fmt.Errorf("compile: planVersion %d 不支持(当前 %d)", m.PlanVersion, PlanVersion)
-	}
-	// digest 覆盖 planVersion/entry/components/files 四项:清单被改写即失败。
-	want, err := m.digest()
+	return ap.Verify(outDir)
+}
+
+// ParseBuilt 从 ui.manifest.json + 产物文件复原组件包:
+// 不读 .aui 源码、不编译,只做摘要/文件校验。
+func ParseBuilt(uiDir string) (*Package, error) {
+	m, err := ap.Verify(uiDir)
 	if err != nil {
 		return nil, err
 	}
-	if m.Digest != want {
-		return nil, fmt.Errorf("compile: manifest 摘要不符(EUIARTIFACT)")
-	}
-	seen := map[string]bool{}
-	for _, f := range m.Files {
-		if !safeArtifactName(f.Name) {
-			return nil, fmt.Errorf("compile: manifest 含非法文件名 %q(EUIARTIFACT)", f.Name)
-		}
-		if seen[f.Name] {
-			return nil, fmt.Errorf("compile: manifest 文件名重复 %q(EUIARTIFACT)", f.Name)
-		}
-		seen[f.Name] = true
-		fb, err := os.ReadFile(filepath.Join(outDir, f.Name))
+	p := &Package{Dir: uiDir, Entry: m.Entry, Modules: map[string][]byte{}, Artifact: m}
+	for _, c := range m.Components {
+		plan, err := os.ReadFile(filepath.Join(uiDir, c.Plan))
 		if err != nil {
-			return nil, fmt.Errorf("compile: 产物 %s 缺失: %w", f.Name, err)
+			return nil, fmt.Errorf("compile: 读取 %s 失败: %w", c.Plan, err)
 		}
-		sum := sha256.Sum256(fb)
-		if hex.EncodeToString(sum[:]) != f.SHA256 {
-			return nil, fmt.Errorf("compile: 产物 %s 摘要不符(EUIARTIFACT)", f.Name)
+		script, err := os.ReadFile(filepath.Join(uiDir, c.ModuleFile))
+		if err != nil {
+			return nil, fmt.Errorf("compile: 读取 %s 失败: %w", c.ModuleFile, err)
 		}
-		if len(fb) != f.Bytes {
-			return nil, fmt.Errorf("compile: 产物 %s 字节数不符(EUIARTIFACT)", f.Name)
+		comp := &Component{Name: c.Name, Plan: plan, Module: c.Module, Script: script, HasScript: len(script) > 0}
+		if c.Style != "" {
+			b, err := os.ReadFile(filepath.Join(uiDir, c.Style))
+			if err != nil {
+				return nil, fmt.Errorf("compile: 读取 %s 失败: %w", c.Style, err)
+			}
+			var style map[string]map[string]any
+			if err := json.Unmarshal(b, &style); err != nil {
+				return nil, fmt.Errorf("compile: %s 不是合法样式 JSON: %w", c.Style, err)
+			}
+			comp.Style = style
 		}
+		if c.I18n != "" {
+			b, err := os.ReadFile(filepath.Join(uiDir, c.I18n))
+			if err != nil {
+				return nil, fmt.Errorf("compile: 读取 %s 失败: %w", c.I18n, err)
+			}
+			var i18n map[string]map[string]string
+			if err := json.Unmarshal(b, &i18n); err != nil {
+				return nil, fmt.Errorf("compile: %s 不是合法文案 JSON: %w", c.I18n, err)
+			}
+			comp.I18n = i18n
+		}
+		p.Modules[c.Module] = script
+		p.Components = append(p.Components, comp)
 	}
-	return &m, nil
-}
-
-// safeArtifactName 只接受产物目录内的单层文件名,拒绝绝对路径、驱动盘/冒号、
-// 目录分隔与 .. 穿越(manifest 可能来自外部,不能借 Verify 读目录外文件)。
-func safeArtifactName(name string) bool {
-	if name == "" || filepath.IsAbs(name) || strings.ContainsAny(name, `/\:`) {
-		return false
+	for _, mod := range m.Modules {
+		b, err := os.ReadFile(filepath.Join(uiDir, mod.File))
+		if err != nil {
+			return nil, fmt.Errorf("compile: 读取模块 %s 失败: %w", mod.File, err)
+		}
+		p.Modules[mod.Path] = b
 	}
-	if name == "." || name == ".." {
-		return false
-	}
-	return filepath.Clean(name) == name
+	return p, nil
 }
 
 // —— 诊断码导出(供 CLI 展示) ——

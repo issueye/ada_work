@@ -12,9 +12,12 @@ package adat
 import (
 	"crypto/ed25519"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
+	ap "github.com/issueye/ada_plugin"
 	"github.com/issueye/ada_t/internal/compile"
 	"github.com/issueye/ada_t/internal/rt"
 	"github.com/issueye/ada_t/plugin"
@@ -25,24 +28,94 @@ type PluginInfo = rt.PluginInfo
 
 // PluginTrust 是宿主对插件的信任策略。
 type PluginTrust struct {
-	// RequireDigest 要求清单必须带 sha256(内部插件发布时写入)。
+	// RequireDigest 要求清单带摘要:旧清单是 sha256,新清单是 ui.digest。
 	RequireDigest bool
-	// PublicKeys 非空时要求清单签名可被其中一把公钥验证。
+	// RequirePrebuilt 拒绝源码目录,只接受 ui.manifest.json 预编译产物。
+	RequirePrebuilt bool
+	// RequireSignature 要求 plugin.sig.json 且验签通过(生产根使用)。
+	RequireSignature bool
+	// PublicKeys 是旧清单内嵌 signature 的公钥列表(兼容)。
 	PublicKeys []ed25519.PublicKey
+	// Keys 是新信封的 keyring:keyId → 公钥。
+	Keys map[string]ed25519.PublicKey
 }
 
 func (t PluginTrust) verify(pkg *compile.Package, m *plugin.Manifest) error {
-	digest := pkg.Digest()
-	if m.SHA256 != "" && m.SHA256 != digest {
-		return fmt.Errorf("adat: 插件 %s 的产物摘要与清单不符(清单 %s,实际 %s)", m.ID, m.SHA256, digest)
+	uiDigest := ""
+	if pkg != nil && pkg.Artifact != nil {
+		uiDigest = pkg.Artifact.Digest
 	}
-	if t.RequireDigest && m.SHA256 == "" {
-		return fmt.Errorf("adat: 插件 %s 缺少 sha256 摘要(信任策略要求)", m.ID)
+	if m.UI != nil {
+		switch {
+		case uiDigest != "":
+			if m.UI.Digest != "" && m.UI.Digest != uiDigest {
+				return fmt.Errorf("adat: 插件 %s 的 ui.digest 与产物不符(清单 %s,实际 %s)", m.ID, m.UI.Digest, uiDigest)
+			}
+			if m.UI.Digest == "" && (t.RequireDigest || t.RequireSignature) {
+				return fmt.Errorf("adat: 插件 %s 缺少 ui.digest(信任策略要求)", m.ID)
+			}
+		default:
+			if t.RequirePrebuilt || t.RequireSignature {
+				return fmt.Errorf("adat: 插件 %s 只有源码、没有预编译产物(信任策略要求)", m.ID)
+			}
+		}
+	}
+	if m.SHA256 != "" {
+		if pkg == nil || m.SHA256 != pkg.Digest() {
+			return fmt.Errorf("adat: 插件 %s 的产物摘要与清单不符(清单 %s)", m.ID, m.SHA256)
+		}
+	}
+	if t.RequireDigest {
+		hasDigest := m.SHA256 != ""
+		if uiDigest != "" && m.UI != nil && m.UI.Digest != "" && m.UI.Digest == uiDigest {
+			hasDigest = true
+		}
+		if !hasDigest {
+			return fmt.Errorf("adat: 插件 %s 缺少摘要(信任策略要求)", m.ID)
+		}
+	}
+	if t.RequireSignature {
+		if pkg == nil || pkg.Artifact == nil {
+			return fmt.Errorf("adat: 插件 %s 缺少预编译产物,无法验签", m.ID)
+		}
+		if m.Dir == "" {
+			return fmt.Errorf("adat: 插件 %s 缺少来源目录,无法验签", m.ID)
+		}
+		if err := verifyEnvelope(m, uiDigest, t.Keys); err != nil {
+			return fmt.Errorf("adat: %w", err)
+		}
 	}
 	if len(t.PublicKeys) > 0 {
 		if err := m.VerifySignature(t.PublicKeys...); err != nil {
 			return fmt.Errorf("adat: %w", err)
 		}
+	}
+	return nil
+}
+
+// verifyEnvelope 校验 plugin.sig.json:清单原文 + 组合摘要 + keyring。
+func verifyEnvelope(m *plugin.Manifest, uiDigest string, keys map[string]ed25519.PublicKey) error {
+	b, err := os.ReadFile(filepath.Join(m.Dir, ap.SignatureFile))
+	if err != nil {
+		return fmt.Errorf("插件 %s 缺少 %s: %w", m.ID, ap.SignatureFile, err)
+	}
+	sig, err := ap.ParseSignature(b)
+	if err != nil {
+		return err
+	}
+	if sig.KeyID == "" {
+		return fmt.Errorf("插件 %s 的签名缺少 keyId", m.ID)
+	}
+	pub, ok := keys[sig.KeyID]
+	if !ok {
+		return fmt.Errorf("插件 %s 的签名密钥 %q 不在 keyring 里", m.ID, sig.KeyID)
+	}
+	if err := ap.VerifySignature(pub, m.Raw, sig); err != nil {
+		return fmt.Errorf("插件 %s: %w", m.ID, err)
+	}
+	// 纯 UI 插件能独立重算组合摘要;全栈插件的 backendDigest 只有安装端知道。
+	if m.IsUIOnly() && sig.Digest != ap.PayloadDigest("", uiDigest) {
+		return fmt.Errorf("插件 %s 的签名摘要与 UI 产物不符", m.ID)
 	}
 	return nil
 }
@@ -118,7 +191,7 @@ func (a *App) LoadPlugin(pkg *compile.Package, m *plugin.Manifest) (PluginInfo, 
 	if err := a.opts.PluginTrust.verify(pkg, m); err != nil {
 		return PluginInfo{}, err
 	}
-	for _, c := range m.Slots {
+	for _, c := range m.UISlots() {
 		if !a.slotRegistered(c.Slot) {
 			return PluginInfo{}, fmt.Errorf("adat: 插件 %s 投放到未注册的插槽 %q(先调用 RegisterSlot;已注册: %v)",
 				m.ID, c.Slot, a.Slots())
@@ -135,8 +208,8 @@ func (a *App) LoadPlugin(pkg *compile.Package, m *plugin.Manifest) (PluginInfo, 
 	if !a.opts.SlotMode || len(m.Slots) == 0 {
 		return info, nil
 	}
-	views := make([]SlotView, 0, len(m.Slots))
-	for i, c := range m.Slots {
+	views := make([]SlotView, 0, len(m.UISlots()))
+	for i, c := range m.UISlots() {
 		viewID := fmt.Sprintf("slot:%s:%s:%d", c.Slot, m.ID, i)
 		if _, err := a.rt.MountWindowOwned(viewID, c.Component, nil, m.ID); err != nil {
 			_ = a.rt.UnloadPlugin(m.ID)
@@ -321,21 +394,25 @@ func CompileDir(dir, entry string) (*compile.Package, error) {
 	return compile.CompileDir(dir, compile.Options{Entry: entry})
 }
 
-// CompilePlugin 编译一个插件目录:读取 plugin.json,按清单的 entry 编译,
-// 并校验清单里的槽位组件确实存在。
+// CompilePlugin 编译一个插件目录:读取 plugin.json,优先装载 ui.manifest.json
+// 预编译产物;没有产物时按清单的 ui 目录 + 入口组件现场编译(仅本地开发)。
 func CompilePlugin(dir string) (*compile.Package, *plugin.Manifest, error) {
 	m, err := plugin.Load(dir)
 	if err != nil {
 		return nil, nil, err
 	}
-	pkg, err := compile.CompileDir(dir, compile.Options{Entry: m.Entry})
+	uiDir := dir
+	if !m.Legacy {
+		uiDir = filepath.Join(dir, m.UIDir())
+	}
+	pkg, err := compilePluginDir(uiDir, m)
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, ok := componentByName(pkg, m.Entry); !ok {
-		return nil, nil, fmt.Errorf("adat: 插件 %s 的入口组件 %q 不存在", m.ID, m.Entry)
+	if _, ok := componentByName(pkg, m.UIEntry()); !ok {
+		return nil, nil, fmt.Errorf("adat: 插件 %s 的入口组件 %q 不存在", m.ID, m.UIEntry())
 	}
-	for _, c := range m.Slots {
+	for _, c := range m.UISlots() {
 		if _, ok := componentByName(pkg, c.Component); !ok {
 			return nil, nil, fmt.Errorf("adat: 插件 %s 的槽位 %s 引用了不存在的组件 %q", m.ID, c.Slot, c.Component)
 		}
@@ -343,10 +420,22 @@ func CompilePlugin(dir string) (*compile.Package, *plugin.Manifest, error) {
 	return pkg, m, nil
 }
 
-// PluginDigest 返回编译产物摘要("sha256:…"),供打包工具写入 manifest。
+// compilePluginDir 先在 uiDir 找预编译产物,找不到才编译 .aui 源码。
+func compilePluginDir(uiDir string, m *plugin.Manifest) (*compile.Package, error) {
+	if _, err := os.Stat(filepath.Join(uiDir, ap.ArtifactName)); err == nil {
+		return compile.ParseBuilt(uiDir)
+	}
+	return compile.CompileDir(uiDir, compile.Options{Entry: m.UIEntry()})
+}
+
+// PluginDigest 返回编译产物摘要("sha256:…"):预编译产物用清单摘要,
+// 源码编译用组件包摘要。
 func PluginDigest(pkg *compile.Package) string {
 	if pkg == nil {
 		return ""
+	}
+	if pkg.Artifact != nil {
+		return pkg.Artifact.Digest
 	}
 	return pkg.Digest()
 }
@@ -358,6 +447,11 @@ func (a *App) LoadPluginDir(dir string) (PluginInfo, error) {
 		return PluginInfo{}, err
 	}
 	return a.LoadPlugin(pkg, m)
+}
+
+// LoadPluginAt 与 LoadPluginDir 相同,名字强调「整目录」语义(清单 + UI 产物)。
+func (a *App) LoadPluginAt(root string) (PluginInfo, error) {
+	return a.LoadPluginDir(root)
 }
 
 func componentByName(pkg *compile.Package, name string) (*compile.Component, bool) {

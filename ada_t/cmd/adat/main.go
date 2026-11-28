@@ -118,8 +118,9 @@ func usage() {
   adat inspect <dir> [-live 2s]   headless 打印 stats 与组件树(可周期刷新)
   adat run     <dir>              打开 mygo 原生窗口(GPU 绘制)
   adat watch   <dir>              run + 文件监听热重载(状态保留或重跑 setup)
-  adat plugin  build <dir> [-write]  编译插件目录,打印/写回 sha256 摘要
-  adat plugin  show  <dir>          打印插件清单
+  adat plugin  build  <dir> [-write]  编译插件目录,打印/写回摘要(新清单写 ui.digest)
+  adat plugin  show   <dir>          打印插件清单
+  adat plugin  verify <uiDir>        校验预编译 UI 产物(ui.manifest.json)
   adat version                    版本与 planVersion
 
 .aui 组件 = <template>(Ada 指令) + <script lang="ts">(esbuild 降级)

@@ -20,40 +20,58 @@
 
 ```
 examples/plugins/hello/
-  plugin.json          # 清单(必需)
-  HelloCard.aui        # 组件(entry 与 slot 组件)
-  HelloSide.aui
-  util.ts              # 可选的相对导入模块
+  plugin.json          # 清单(与 ada_go 共用形状)
+  ui/                  # 组件(entry 与 slot 组件)
+    HelloCard.aui
+    HelloSide.aui
+    util.ts            # 可选的相对导入模块
 ```
 
-`plugin.json`(最小):
+旧布局(组件与 `plugin.json` 同目录、没有 `kind`、`entry` 写在顶层)仍然可用:
+`plugin.Load` 会把它归一成 `ui` 段(`Legacy=true`),已有插件不需要改文件。
+新布局以 `kind` 是否存在为分界:带 `kind` 的清单,顶层 `entry` 是**后端入口**
+(如 `plugin.ts`),组件入口在 `ui.entry`。
+
+`plugin.json`(纯 UI 插件,最小):
 
 ```json
 {
   "id": "hello",
   "name": "Hello 插件",
   "version": "0.1.0",
-  "entry": "HelloCard",
-  "capabilities": ["host.greet"],
-  "slots": [
-    { "slot": "sidebar.item", "component": "HelloSide", "order": 10 },
-    { "slot": "composer.action", "component": "HelloCard", "order": 10 }
-  ]
+  "kind": "ui",
+  "caps": ["ui"],
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "HelloCard",
+    "slots": [
+      { "slot": "sidebar.item", "component": "HelloSide", "order": 10 },
+      { "slot": "composer.action", "component": "HelloCard", "order": 10 }
+    ],
+    "capabilities": ["host.greet"],
+    "digest": "sha256:…"
+  }
 }
 ```
 
+全栈插件(同时有 agent 后端)用 `kind: "ts"|"go"` + 顶层 `entry` + 同一段 `ui`;
+宿主侧只消费 `ui` 段,后端由 ada_go 装配。
+
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `id` | ✅ | 字母数字与 `_.-`,≤64;运行时用它做模块前缀与事件前缀 |
-| `version` | ✅ | 宿主展示/升级判断用(本层不做版本约束求解) |
-| `entry` | ✅ | 入口组件名(编译时的 `-entry`) |
-| `name` / `description` | 否 | 展示用 |
-| `deps` | 否 | 依赖的其它插件 id(目前只记录,不自动解析加载顺序) |
-| `capabilities` | 否 | 允许调用的宿主服务方法 `service.method`;支持 `*`、`host.*`、`host.*.append` |
-| `slots` | 否 | 槽位贡献:只声明 `slot` + `component`(+ 建议尺寸/order) |
-| `sha256` | 否 | 编译产物摘要;存在即校验,`PluginTrust{RequireDigest:true}` 时强制 |
-| `signature` | 否 | 对 `sha256` 字符串的 ed25519 签名(base64);宿主配置公钥时强制 |
+| `id` | ✅ | kebab-case(与 ada_go 一致),运行时用它做模块前缀与事件前缀 |
+| `version` | ✅ | semver;宿主展示/升级判断用 |
+| `kind` | 新清单 ✅ | `ui` / `ts` / `go`;缺省视为旧清单 |
+| `ui.apiVersion` | ✅ | 目前只接受 `1` |
+| `ui.dir` | 否 | 组件目录,缺省 `ui`;旧清单为 `.` |
+| `ui.entry` | ✅ | 入口组件名(编译后的名字) |
+| `ui.slots` | 否 | 槽位贡献:只声明 `slot` + `component`(+ 建议尺寸/order) |
+| `ui.capabilities` | 否 | 宿主服务白名单 `service.method`,支持 `*`/`host.*`;**不是** ada_go 的 caps |
+| `ui.digest` | 否 | `ui.manifest.json` 摘要;发布工具写,存在即校验 |
+| `sha256` / `signature` | 否 | 旧清单的产物摘要与内嵌签名(兼容保留,新清单用 `plugin.sig.json`) |
 | `publisher` | 否 | 发布者标识(展示/审计) |
+| `deps` | 否 | 旧字段:依赖的其它插件 id(只记录,不自动解析加载顺序) |
 
 清单解析是**严格**的:`DisallowUnknownFields`,拼错字段直接报错。
 
@@ -67,21 +85,31 @@ app, _ := adat.NewApp(hostPkg, adat.AppOptions{
     Backend:  b,
     SlotMode: true,          // LoadPlugin 时自动挂载槽位贡献
     Theme:    tokens,        // 插件 ctx.theme() 可读
-    PluginTrust: adat.PluginTrust{RequireDigest: true},
+    PluginTrust: adat.PluginTrust{
+        RequirePrebuilt: true,                       // 生产:只收 ui.manifest.json
+        RequireSignature: true,                      // 生产:验 plugin.sig.json
+        Keys: map[string]ed25519.PublicKey{"k1": pub},
+    },
 })
 
 // 1) 注册插槽(插件只能投放到已注册的槽位)
 app.RegisterSlot(plugin.SlotSidebarItem)
 app.RegisterSlot(plugin.SlotComposerAction)
 
-// 2) 暴露宿主服务(插件需在 capabilities 里声明 host.<method>)
+// 2) 暴露宿主服务(插件需在 ui.capabilities 里声明 host.<method>)
 app.ExposeHost("host", "bots.list", func() []Bot { ... })
 app.ExposeHost("host", "chat.append", func(text string) error { ... })
 
-// 3) 编译 + 装载
-pkg, man, _ := adat.CompilePlugin("examples/plugins/hello")
-info, err := app.LoadPlugin(pkg, man)     // 或 app.LoadPluginDir(dir)
+// 3) 装载目录:先读 plugin.json;有 ui.manifest.json 就用预编译产物,
+//    没有才按 ui.dir + entry 现场编译(仅本地开发)。
+info, err := app.LoadPluginAt("examples/plugins/hello")
+```
 
+`CompilePlugin(dir)` 同样自动选择「预编译/源码」;`ParseBuilt(uiDir)` 只做产物复原,
+宿主在需要自己控制编译时机时用。公开类型:`PluginInfo`、`SlotView`、`PluginStats`、`PluginTrust`。
+`CompileDir` / `CompilePlugin` / `PluginDigest` / `ParseBuilt` 让宿主**不必** import `internal/*`。
+
+```go
 // 4) 宿主画槽位(在自己的 ui.Context 里)
 for _, v := range app.SlotViews(plugin.SlotSidebarItem) { b.Draw(c, v.ID) }
 
@@ -94,9 +122,6 @@ app.OnPluginEvent(func(pluginID, event string, payload any) { ... })
 // 7) 卸载:视图回收、组件注销、实例/订阅清理
 app.UnloadPlugin("hello")
 ```
-
-公开类型:`PluginInfo`、`SlotView`、`PluginStats`、`PluginTrust`。
-`CompileDir` / `CompilePlugin` / `PluginDigest` 让宿主**不必** import `internal/*`。
 
 ### 状态与生命周期
 
@@ -187,14 +212,18 @@ ada_t 自带该映射:`ada_t/lobe`.`Theme.FlatTokens(dark)` 产出
 ### 内部插件(随宿主发布)
 
 ```sh
-adat plugin build examples/plugins/hello -write   # 编译 + 把 sha256 写回 plugin.json
+adat plugin build examples/plugins/hello -write   # 编译 ui/ + 写 ui.digest
 adat plugin show  examples/plugins/hello          # 查看清单
+adat plugin verify examples/plugins/hello/ui      # 校验预编译产物摘要
 ```
+
+`plugin build` 对新清单会把 plan/module/style/i18n 与 `ui.manifest.json` 写进 `ui/`,
+发布包可以只带产物;旧清单仍只写回 `sha256`。
 
 宿主侧:
 
 ```go
-adat.AppOptions{PluginTrust: adat.PluginTrust{RequireDigest: true}}
+adat.AppOptions{PluginTrust: adat.PluginTrust{RequirePrebuilt: true}}
 ```
 
 摘要不符/缺失会在 `LoadPlugin` 阶段被拒绝(不进入 JS 世界)。
@@ -202,39 +231,46 @@ adat.AppOptions{PluginTrust: adat.PluginTrust{RequireDigest: true}}
 ### 第三方插件(签名)
 
 ```go
-// 发布方:对 "sha256:…" 摘要字节签名
-_ = plugin.Sign(man, privKey)
+// 发布端(ada_go install / 发布工具):
+//   原文 = "ada-plugin-v2\n" + plugin.json 原文 + "\n" + sigDigest
+//   sigDigest = ada_plugin.PayloadDigest(backendDigest, uiDigest)
+//   plugin.sig.json = { keyId, algo, signature, digest: sigDigest }
 
-// 宿主:配置发布者公钥(可多把轮换)
+// 宿主:keyring + 生产信任策略
 adat.AppOptions{PluginTrust: adat.PluginTrust{
-    RequireDigest: true,
-    PublicKeys:    []ed25519.PublicKey{pub1, pub2},
+    RequirePrebuilt:  true,
+    RequireSignature: true,
+    Keys:             map[string]ed25519.PublicKey{"k1": pub1},
 }}
 ```
 
-`VerifySignature` 用 `crypto/ed25519` 验证 `manifest.SHA256` 字符串本身;
-签名不覆盖清单其它字段,所以**能力白名单也随摘要一起受保护**——改清单必须重算摘要并重新签名。
+- 纯 UI 插件与全栈插件都用同一条消息;桌面不重算后端摘要,只信签名里的 `digest`。
+- 旧清单的内嵌 `signature`(对 `sha256` 字符串签名)仍支持(`PublicKeys`),逐步弃用。
+- 签名覆盖清单原文与组合摘要,所以**能力白名单也随摘要一起受保护**——改清单必须重算摘要并重新签名。
 
 ### 默认拒绝清单
 
 - 插件没有文件/网络 API(JS 侧不存在 `require('fs')`/`fetch`);
 - 未声明的宿主服务一律拒绝;
 - 未注册的槽位拒绝装载;
-- 组件名与已装载组件冲突拒绝装载。
+- 组件名与已装载组件冲突拒绝装载;
+- `RequirePrebuilt`/`RequireSignature` 下:没有 `ui.manifest.json`、`ui.digest` 不符或验签失败都拒绝(不回退源码)。
 
 ## 8. 嵌入 ada_chat(宿主侧接入清单)
 
 ada_chat 是独立的 Go module,接入步骤:
 
-1. **统一 mygo 版本**:ada_t 目前编译于 `mygo v0.10.0`;ada_chat 用的是更早的
-   `v0.8.x`。先把 ada_chat 升到同一版本(否则 `go mod` 只能选一个版本,`ui` API 可能不兼容)。
-2. `go.mod` 加 `require github.com/issueye/ada_t <version>`(或 `replace` 到本地目录)。
-3. 在 ada_chat 的 `internal/app` 里建 `*adat.App`:
-   - `backend/embed` + `SlotMode: true`;
+1. **统一依赖版本**:ada_t 使用 `mygo v0.10.0`;ada_chat 必须同一版本(否则 `go mod` 只能选一个,`ui` API 可能不兼容)。
+2. `go.mod` 加 `require github.com/issueye/ada_t <version>` 与 `require github.com/issueye/ada_plugin <version>`;
+   同仓库开发时用 `replace ... => ../ada_t`、`../ada_plugin`(ada_chat 当前就是这样接的)。
+3. 在 ada_chat 的 `internal/plugins` 里建 `*adat.App`:
+   - `backend/embed` + `SlotMode: true`;`PluginTrust` 来自 `ADA_CHAT_PLUGIN_KEYS`(可选);
    - 注册槽位:`sidebar.item`、`chat.header_action`、`composer.action`、`settings.tab`、`command`;
    - 暴露服务(命名空间化,而不是共享一个 `Expose`):
      `host.bots.list` / `host.bots.get`、`host.sessions.list`、
-     `host.messages.history` / `host.chat.append`、`host.tools.list` / `host.tools.run`、`host.settings.get`。
+     `host.messages.history` / `host.chat.append`、`host.settings.get`。
+   - 扫描根:`ADA_CHAT_PLUGINS` → 安装根(`ADA_CHAT_INSTALL_ROOT` 或包内 `data/plugins`)→
+     用户配置 → cwd/`plugins` → exe 旁`plugins`;没有 `ui` 段的目录直接跳过。
 4. 把 ada_chat 现有 `ui.Context` 的绘制点改成:
    原生控件(侧栏/输入框/标题)照旧,插件贡献的位置调 `embed.Draw(c, view.ID)`;
    侧栏列表项、输入框旁动作、设置页签都可以这样插入。
@@ -253,6 +289,10 @@ ada_chat 是独立的 Go module,接入步骤:
 - **插件不能 Expose 自己的服务**:插件 → 宿主只走 `ctx.emitHost` 或宿主暴露的服务;
   插件之间无直接调用。
 - **`deps` 不自动解析**:宿主决定装载顺序;循环依赖由宿主负责。
+- **旧清单迁移**:没有 `kind` 的清单按旧布局(组件与 `plugin.json` 同目录)处理;
+  要换成新布局,把组件移进 `ui/`、加 `kind` 与 `ui` 段即可。
+- **预编译优先**:目录里有 `ui.manifest.json` 就只信产物,`RequirePrebuilt`/`RequireSignature` 下不回退源码;
+  产物被改即 `EUIARTIFACT`。
 - **插件 HMR 不支持**:改插件后 `UnloadPlugin` + `LoadPluginDir`(主包 HMR 不受影响)。
 - **无运行时权限隔离**:见 §0;宿主暴露的服务必须自己做输入校验与限流。
 - **`LoadPlugin` 失败回滚是尽力而为**:组件注册表会清理,但 JS 侧已创建的实例由
@@ -262,7 +302,8 @@ ada_chat 是独立的 Go module,接入步骤:
 
 | 行为 | 测试 |
 |---|---|
-| 清单解析/校验/通配/签名 | `plugin/plugin_test.go` |
+| 清单解析/校验/通配/签名、旧清单归一、新清单 ui 段 | `plugin/plugin_test.go` |
 | 装载、首帧、能力允许/拒绝、事件前缀、模块前缀隔离、卸载、重名拒绝 | `internal/rt/plugin_test.go` |
 | 公共 API + embed 绘制 + 点击回传 + 主题 + 槽位注册 + 信任策略 | `plugin_host_test.go` |
+| 产物格式/摘要/篡改、预编译装载保留 style/i18n、RequirePrebuilt/Signature | `internal/compile/compile_test.go`、`plugin_prebuilt_test.go` |
 | 示例插件不漂移 | `TestExamplePluginCompiles` |

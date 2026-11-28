@@ -67,7 +67,7 @@ func (r *Runtime) LoadPlugin(m *plugin.Manifest, pkg *compile.Package) error {
 			done <- err
 			return
 		}
-		capsJSON, _ := json.Marshal(m.Capabilities)
+		capsJSON, _ := json.Marshal(m.UICapabilities())
 		compsJSON, _ := json.Marshal(comps)
 		_, err := r.callString("bindPlugin", m.ID, string(capsJSON), string(compsJSON))
 		done <- err
@@ -294,10 +294,10 @@ func infoOf(pl *loadedPlugin) PluginInfo {
 		ID:           m.ID,
 		Name:         m.Name,
 		Version:      m.Version,
-		Entry:        m.Entry,
+		Entry:        m.UIEntry(),
 		Components:   append([]string(nil), pl.components...),
-		Capabilities: append([]string(nil), m.Capabilities...),
-		Slots:        append([]plugin.Contribution(nil), m.Slots...),
+		Capabilities: append([]string(nil), m.UICapabilities()...),
+		Slots:        append([]plugin.Contribution(nil), m.UISlots()...),
 	}
 }
 

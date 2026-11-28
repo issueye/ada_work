@@ -82,11 +82,13 @@ func TestVerifyRejectsManifestTamper(t *testing.T) {
 func TestVerifyRejectsUnsafeArtifactName(t *testing.T) {
 	dir := t.TempDir()
 	m := Manifest{
+		Format:      ArtifactFormat,
 		PlanVersion: PlanVersion,
 		Entry:       "A",
+		Components:  []CompEntry{{Name: "A", Plan: "A.plan.json", Module: "A.aui.js", ModuleFile: "A.module.js"}},
 		Files:       []FileEntry{{Name: "../outside", SHA256: "x", Bytes: 1}},
 	}
-	digest, err := m.digest()
+	digest, err := m.ComputeDigest()
 	if err != nil {
 		t.Fatal(err)
 	}
