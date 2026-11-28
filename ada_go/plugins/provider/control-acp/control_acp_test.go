@@ -56,7 +56,10 @@ func (f *fakeControl) Invoke(_ context.Context, method string, params json.RawMe
 		if f.onPrompt != nil {
 			f.onPrompt()
 		}
-		return json.RawMessage(`{"id":"t1","stopReason":"end_turn"}`), nil
+		// 带一份用量:适配器要把它原样转给 ACP 客户端(ada_chat 用它算缓存命中率)。
+		return json.RawMessage(`{"id":"t1","stopReason":"end_turn","usage":{
+			"inputTokens":100,"outputTokens":20,"cacheRead":60,"contextUsed":120,
+			"contextWindow":8192,"model":"deepseek-chat"}}`), nil
 	case control.MethodSessionHistory:
 		return json.RawMessage(`[
 			{"sessionId":"s1","kind":"user/message","data":{"role":"user","content":[{"kind":"text","text":"问题"}]}},
@@ -111,7 +114,7 @@ func TestACPInitializeAndPrompt(t *testing.T) {
 	if fake.create.Cwd != "/workspace" {
 		t.Fatalf("session/new 应把 cwd 传给控制层,实际 %+v", fake.create)
 	}
-	var prompt map[string]string
+	var prompt map[string]any
 	if err := client.Call(ctx, "session/prompt", map[string]any{
 		"sessionId": "s1",
 		"prompt":    []map[string]string{{"type": "text", "text": "hello"}},
@@ -120,6 +123,14 @@ func TestACPInitializeAndPrompt(t *testing.T) {
 	}
 	if prompt["stopReason"] != "end_turn" || fake.prompt != "hello" {
 		t.Fatalf("prompt 结果不符: %+v text=%q", prompt, fake.prompt)
+	}
+	usage, ok := prompt["usage"].(map[string]any)
+	if !ok {
+		t.Fatalf("prompt 结果应带 usage: %+v", prompt)
+	}
+	if usage["inputTokens"] != float64(100) || usage["cacheRead"] != float64(60) ||
+		usage["contextWindow"] != float64(8192) || usage["model"] != "deepseek-chat" {
+		t.Fatalf("usage 字段不符: %+v", usage)
 	}
 
 	updates := make(chan control.Update, 1)
@@ -557,7 +568,7 @@ func TestACPPromptResponseWaitsForUpdates(t *testing.T) {
 	dispose := ep.BindUpdates(app.Root())
 	t.Cleanup(func() { _ = dispose(context.Background()) })
 
-	var res map[string]string
+	var res map[string]any
 	if err := client.Call(ctx, "session/prompt", map[string]any{
 		"sessionId": "s1",
 		"prompt":    []map[string]string{{"type": "text", "text": "hi"}},
@@ -753,5 +764,46 @@ func TestACPPermissionThroughApprovalGate(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("ACP client 没有收到权限请求")
+	}
+}
+
+// TestACPInitializeCapabilities 守住 initialize 的能力扩展:宿主传入的能力清单
+// 以 _meta.ada.capabilities 返回;没有清单时不返回该扩展(标准客户端行为不变)。
+func TestACPInitializeCapabilities(t *testing.T) {
+	a, b := net.Pipe()
+	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	client := jsonrpc2.New(ctx, a)
+	server := jsonrpc2.New(ctx, b)
+	ep := controlacp.New(server, control.New(&fakeControl{}), controlacp.Options{
+		Capabilities: map[string]any{
+			"tools":   []string{"read_file", "shell_exec"},
+			"plugins": []string{"fs-local", "text-helper"},
+		},
+	})
+	t.Cleanup(func() { _ = ep.Close() })
+
+	var init map[string]any
+	if err := client.Call(ctx, "initialize", map[string]any{"protocolVersion": 1}, &init); err != nil {
+		t.Fatalf("initialize 失败: %v", err)
+	}
+	meta, ok := init["_meta"].(map[string]any)
+	if !ok {
+		t.Fatalf("initialize 结果缺少 _meta: %+v", init)
+	}
+	ada, ok := meta["ada"].(map[string]any)
+	if !ok {
+		t.Fatalf("_meta 缺少 ada 命名空间: %+v", meta)
+	}
+	caps, ok := ada["capabilities"].(map[string]any)
+	if !ok {
+		t.Fatalf("ada 缺少 capabilities: %+v", ada)
+	}
+	for field, want := range map[string]float64{"tools": 2, "plugins": 2} {
+		list, ok := caps[field].([]any)
+		if !ok || float64(len(list)) != want {
+			t.Fatalf("capabilities.%s 应为 %v 项: %+v", field, want, caps)
+		}
 	}
 }

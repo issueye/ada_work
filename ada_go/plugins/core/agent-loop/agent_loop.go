@@ -47,12 +47,18 @@ type Agent struct {
 }
 
 // TurnResult 是一轮的结果。
+//
+// Usage 是本轮所有模型调用累加(缓存命中率要按整轮算);ContextUsed 取**最后一次**
+// 请求的 prompt+completion,代表下一轮请求大致要占的上下文,用于显示占比。
 type TurnResult struct {
-	TurnID    string    `json:"turnId"`
-	Text      string    `json:"text"`
-	Steps     int       `json:"steps"`
-	ToolCalls int       `json:"toolCalls"`
-	Usage     llm.Usage `json:"usage"`
+	TurnID        string    `json:"turnId"`
+	Text          string    `json:"text"`
+	Steps         int       `json:"steps"`
+	ToolCalls     int       `json:"toolCalls"`
+	Usage         llm.Usage `json:"usage"`
+	Model         string    `json:"model,omitempty"`
+	ContextWindow int       `json:"contextWindow,omitempty"`
+	ContextUsed   int       `json:"contextUsed,omitempty"`
 }
 
 // seamRunner 把 Agent 适配成 seam/agent.Runner,供控制层使用。
@@ -65,6 +71,7 @@ func (r seamRunner) Run(ctx context.Context, sess session.Session, userText stri
 	}
 	return seamagent.Result{
 		TurnID: res.TurnID, Text: res.Text, Steps: res.Steps, ToolCalls: res.ToolCalls,
+		Usage: res.Usage, Model: res.Model, ContextWindow: res.ContextWindow, ContextUsed: res.ContextUsed,
 	}, nil
 }
 
@@ -138,7 +145,7 @@ func (a *Agent) Run(ctx context.Context, sess session.Session, userText string) 
 		return TurnResult{}, err
 	}
 
-	res := TurnResult{TurnID: turn.ID}
+	res := TurnResult{TurnID: turn.ID, Model: model.ID, ContextWindow: model.ContextWindow}
 	// 不设步数上限:由模型「不再调用工具」、工具返回 Terminate、上下文取消/报错等
 	// 自然结束。调用方必须通过 ctx 超时或取消承担兜底责任。
 	for step := 1; ; step++ {
@@ -209,6 +216,9 @@ func (a *Agent) Run(ctx context.Context, sess session.Session, userText string) 
 		}
 		res.Usage.InputTokens += resp.Usage.InputTokens
 		res.Usage.OutputTokens += resp.Usage.OutputTokens
+		res.Usage.CacheRead += resp.Usage.CacheRead
+		// 最后一次请求的用量=下一轮请求大致要带上的上下文(含本轮输出)。
+		res.ContextUsed = resp.Usage.InputTokens + resp.Usage.OutputTokens
 		if a.bus != nil {
 			a.bus.EmitContext(ctx, llm.EventResponse, &resp)
 		}

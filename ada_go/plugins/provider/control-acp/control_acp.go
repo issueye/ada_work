@@ -51,6 +51,17 @@ type Endpoint struct {
 
 	capMu sync.RWMutex
 	caps  acpseam.Capabilities
+
+	// agentCaps 是装配后的能力清单,initialize 里作为 _meta 扩展返回;
+	// nil 表示不返回该扩展(例如单元测试里的最小端点)。
+	agentCaps map[string]any
+}
+
+// Options 是端点的可选配置;零值 Options 与旧行为一致。
+type Options struct {
+	// Capabilities 是工具名与插件 id 的能力清单(JSON 形状由宿主决定),
+	// ACP 客户端可以从 initialize 的 _meta.ada.capabilities 读到它。
+	Capabilities map[string]any
 }
 
 // queuedUpdate 是转发队列的元素:flush 非 nil 时表示一个屏障请求。
@@ -60,11 +71,14 @@ type queuedUpdate struct {
 }
 
 // New 在 conn 上注册 ACP 方法。
-func New(conn *jsonrpc2.Conn, ctl *control.Client) *Endpoint {
+func New(conn *jsonrpc2.Conn, ctl *control.Client, opts ...Options) *Endpoint {
 	e := &Endpoint{
 		conn: conn, ctl: ctl, stop: make(chan struct{}),
 		queue:    make(chan queuedUpdate, 128),
 		sessions: make(map[string]struct{}),
+	}
+	if len(opts) > 0 {
+		e.agentCaps = opts[0].Capabilities
 	}
 	conn.Handle("initialize", e.initialize)
 	conn.Handle("session/new", e.newSession)
@@ -149,7 +163,7 @@ func (e *Endpoint) initialize(_ context.Context, raw json.RawMessage) (any, erro
 		}
 	}
 	e.setCapabilities(p.ClientCapabilities)
-	return map[string]any{
+	result := map[string]any{
 		"protocolVersion": ProtocolVersion,
 		"agentCapabilities": map[string]any{
 			"loadSession": true,
@@ -157,7 +171,13 @@ func (e *Endpoint) initialize(_ context.Context, raw json.RawMessage) (any, erro
 				"image": false, "audio": false, "embeddedContext": false,
 			},
 		},
-	}, nil
+	}
+	// 能力清单是 ACP 之外的扩展:标准客户端只读 agentCapabilities,会忽略
+	// _meta;ada_chat 用它统计「工具 / 插件」数量。
+	if len(e.agentCaps) > 0 {
+		result["_meta"] = map[string]any{"ada": map[string]any{"capabilities": e.agentCaps}}
+	}
+	return result, nil
 }
 
 type newSessionParams struct {
@@ -303,7 +323,23 @@ func (e *Endpoint) prompt(ctx context.Context, raw json.RawMessage) (any, error)
 	if reason == "" {
 		reason = "end_turn"
 	}
-	return map[string]any{"stopReason": reason}, nil
+	result := map[string]any{"stopReason": reason}
+	// usage 是 ACP 之外的扩展字段:标准客户端会忽略它,ada_chat 用来显示
+	// 缓存命中率与上下文占比。字段名用 camelCase,与 ACP 的 JSON 风格一致。
+	if u := res.Usage; u != nil {
+		usage := map[string]any{
+			"inputTokens":   u.InputTokens,
+			"outputTokens":  u.OutputTokens,
+			"cacheRead":     u.CacheRead,
+			"contextUsed":   u.ContextUsed,
+			"contextWindow": u.ContextWindow,
+		}
+		if u.Model != "" {
+			usage["model"] = u.Model
+		}
+		result["usage"] = usage
+	}
+	return result, nil
 }
 
 func (e *Endpoint) cancel(ctx context.Context, raw json.RawMessage) (any, error) {

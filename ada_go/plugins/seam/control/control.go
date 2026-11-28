@@ -74,11 +74,29 @@ type PromptRequest struct {
 	Text      string `json:"text"`
 }
 
+// TurnUsage 是一轮的模型用量,协议适配器据此算出缓存命中率与上下文占比。
+//
+// 它是控制层自己的类型(不引用 seam/llm),因为控制层是语言中立的契约:
+// TS 实现只要按字段名填这几个数,不需要认识 Go 的 llm.Usage。
+type TurnUsage struct {
+	// InputTokens/OutputTokens 是本轮所有模型调用累加的 token。
+	InputTokens  int `json:"inputTokens,omitempty"`
+	OutputTokens int `json:"outputTokens,omitempty"`
+	// CacheRead 是命中的 prompt 缓存 token(⊆ InputTokens);0 表示供应商没报缓存。
+	CacheRead int `json:"cacheRead,omitempty"`
+	// ContextUsed 取最后一次请求的 prompt+completion,代表下一轮大致占用的上下文。
+	ContextUsed int `json:"contextUsed,omitempty"`
+	// ContextWindow 是模型上下文上限;0 表示未知。
+	ContextWindow int    `json:"contextWindow,omitempty"`
+	Model         string `json:"model,omitempty"`
+}
+
 // TurnResult 是一轮 prompt 的最终结果。流式片段通过 EventUpdate 发送。
 type TurnResult struct {
-	ID         string `json:"id,omitempty"`
-	StopReason string `json:"stopReason,omitempty"`
-	Text       string `json:"text,omitempty"`
+	ID         string     `json:"id,omitempty"`
+	StopReason string     `json:"stopReason,omitempty"`
+	Text       string     `json:"text,omitempty"`
+	Usage      *TurnUsage `json:"usage,omitempty"`
 }
 
 // Update 是控制层的流式更新;Kind 由控制层定义,ACP 适配器再映射成 session/update。

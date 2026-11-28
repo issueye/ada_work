@@ -14,6 +14,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/provider/jsonrpc2"
 	seamacp "github.com/issueye/ada_go_v2/plugins/seam/acp"
 	seamcontrol "github.com/issueye/ada_go_v2/plugins/seam/control"
+	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 // Serve 在 in/out 上跑 ACP,直到对端关闭输入或 ctx 取消。
@@ -29,8 +30,12 @@ func Serve(ctx context.Context, app *kernel.App, in io.Reader, out io.Writer) er
 		return fmt.Errorf("control 服务类型不正确: %T", raw)
 	}
 
+	// 能力清单在启动时算一次:initialize 里随 _meta 返回给客户端(ada_chat 的
+	// 悬浮面板据此显示「工具 / 插件」数量)。插件与工具在进程生命周期内固定,
+	// 因此不需要每次请求重算。
+	caps := agentCapabilities(ctx, app)
 	conn := jsonrpc2.New(ctx, &stdioRWC{in: in, out: out})
-	ep := controlacp.New(conn, seamcontrol.New(inv))
+	ep := controlacp.New(conn, seamcontrol.New(inv), controlacp.Options{Capabilities: caps})
 	defer func() { _ = ep.Close() }()
 	disposeUpdates := ep.BindUpdates(app.Root())
 	defer func() { _ = disposeUpdates(ctx) }()
@@ -58,6 +63,31 @@ func Serve(ctx context.Context, app *kernel.App, in io.Reader, out io.Writer) er
 
 	<-conn.Done()
 	return nil
+}
+
+// agentCapabilities 汇总装配后的 app 对客户端可见的能力清单。
+//
+// 它只读服务(工具注册表)与装配快照(插件 fiber),不做业务判断:工具是否可见
+// 由 tools 服务自己的 restrict 语义决定。技能是工作区数据,由宿主自己扫描,
+// 不出现在这里——ACP agent 不拥有技能,技能属于它运行的目录。
+func agentCapabilities(ctx context.Context, app *kernel.App) map[string]any {
+	tools := make([]string, 0, 16)
+	if raw, ok := app.Root().TryService("tools"); ok {
+		if reg, ok := raw.(*seamtools.Registry); ok {
+			if list, err := reg.List(ctx); err == nil {
+				for _, t := range list {
+					tools = append(tools, t.Name)
+				}
+			}
+		}
+	}
+	plugins := make([]string, 0, 32)
+	for _, f := range app.Inspect().Fibers {
+		if f.Plugin != "" {
+			plugins = append(plugins, f.Plugin)
+		}
+	}
+	return map[string]any{"tools": tools, "plugins": plugins}
 }
 
 // stdioRWC 把 stdin/stdout 合成双向流;Close 不关闭真实 stdio,

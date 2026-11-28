@@ -7,6 +7,7 @@ package agent
 import (
 	"context"
 
+	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
 
@@ -32,6 +33,12 @@ type Result struct {
 	Text      string `json:"text,omitempty"`
 	Steps     int    `json:"steps,omitempty"`
 	ToolCalls int    `json:"toolCalls,omitempty"`
+	// Usage 是本轮所有模型调用累加;ContextUsed 取最后一次请求的 prompt+completion,
+	// 代表下一轮请求大致占用的上下文;Model/ContextWindow 供宿主显示上下文占比。
+	Usage         llm.Usage `json:"usage,omitempty"`
+	Model         string    `json:"model,omitempty"`
+	ContextWindow int       `json:"contextWindow,omitempty"`
+	ContextUsed   int       `json:"contextUsed,omitempty"`
 }
 
 // Runner 是 agent 执行能力;由 core/agent-loop 提供。

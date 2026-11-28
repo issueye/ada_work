@@ -17,6 +17,7 @@ import (
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
+	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
 )
@@ -31,7 +32,11 @@ func (f fakeRunner) Open(ctx context.Context, meta session.Meta) (session.Sessio
 
 func (f fakeRunner) Run(_ context.Context, sess session.Session, text string) (seamagent.Result, error) {
 	_, _ = sess.Append(session.Event{Type: session.TypeAssistantMessage, Data: json.RawMessage(`{"text":"echo:` + text + `"}`)})
-	return seamagent.Result{TurnID: "t1", Text: "echo:" + text}, nil
+	return seamagent.Result{
+		TurnID: "t1", Text: "echo:" + text,
+		Usage: llm.Usage{InputTokens: 12, OutputTokens: 3, CacheRead: 6},
+		Model: "fake", ContextWindow: 1000, ContextUsed: 15,
+	}, nil
 }
 
 // blockingRunner 在 Append 之后等待测试放行。
@@ -119,6 +124,10 @@ func TestGoControlPlugin(t *testing.T) {
 	turn, err := c.Prompt(context.Background(), control.PromptRequest{SessionID: info.ID, Text: "hi"})
 	if err != nil || turn.ID != "t1" || turn.Text != "echo:hi" {
 		t.Fatalf("Go control prompt 不符: %+v err=%v", turn, err)
+	}
+	if turn.Usage == nil || turn.Usage.InputTokens != 12 || turn.Usage.CacheRead != 6 ||
+		turn.Usage.ContextWindow != 1000 || turn.Usage.Model != "fake" {
+		t.Fatalf("prompt 应带用量: %+v", turn.Usage)
 	}
 	select {
 	case u := <-updates:

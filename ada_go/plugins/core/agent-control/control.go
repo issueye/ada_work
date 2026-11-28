@@ -413,11 +413,25 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	if err != nil {
 		// 用户取消不是失败:返回 cancelled,协议适配器据此回 ACP stopReason。
 		if errors.Is(err, context.Canceled) || seamerr.Is(err, seamerr.ErrCanceled) {
-			return json.Marshal(control.TurnResult{ID: res.TurnID, StopReason: "cancelled"})
+			return json.Marshal(control.TurnResult{ID: res.TurnID, StopReason: "cancelled", Usage: turnUsageOf(res)})
 		}
 		return nil, control.Unavailable("prompt 失败: " + err.Error())
 	}
-	return json.Marshal(control.TurnResult{ID: res.TurnID, Text: res.Text, StopReason: "end_turn"})
+	return json.Marshal(control.TurnResult{ID: res.TurnID, Text: res.Text, StopReason: "end_turn", Usage: turnUsageOf(res)})
+}
+
+// turnUsageOf 把 runner 的用量折成控制层类型;没有用量(全 0 且无模型)时返回 nil,
+// 让客户端区分「供应商没报」而不是把 0 显示成 0%。
+func turnUsageOf(res seamagent.Result) *control.TurnUsage {
+	if res.Usage.InputTokens == 0 && res.Usage.OutputTokens == 0 && res.Usage.CacheRead == 0 &&
+		res.ContextWindow == 0 && res.Model == "" {
+		return nil
+	}
+	return &control.TurnUsage{
+		InputTokens: res.Usage.InputTokens, OutputTokens: res.Usage.OutputTokens,
+		CacheRead: res.Usage.CacheRead, ContextUsed: res.ContextUsed,
+		ContextWindow: res.ContextWindow, Model: res.Model,
+	}
 }
 
 // emitUpdate 把一条控制更新广播到总线;输出顺序由调用方保证。

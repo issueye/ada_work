@@ -345,7 +345,14 @@ type wireUsage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
-	CachedTokens     int `json:"cached_tokens"`
+	// CachedTokens 是 OpenAI 风格的 prompt 缓存命中数。
+	CachedTokens int `json:"cached_tokens"`
+	// PromptCacheHitTokens 是 DeepSeek 风格的缓存命中数(命中 + 未命中 = prompt_tokens)。
+	PromptCacheHitTokens int `json:"prompt_cache_hit_tokens"`
+	// PromptTokensDetails 是 OpenAI 新版把 cached_tokens 放进嵌套对象的位置。
+	PromptTokensDetails *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
 }
 
 func toWireMessages(msgs []llm.Message) []wireMessage {
@@ -466,7 +473,16 @@ func fromWireCalls(calls map[int]*wireToolCall) ([]llm.ToolCall, error) {
 }
 
 func usageFromWire(u wireUsage) llm.Usage {
-	return llm.Usage{InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens, CacheRead: u.CachedTokens}
+	// 缓存命中数有三种写法:OpenAI 顶层 cached_tokens、DeepSeek prompt_cache_hit_tokens、
+	// OpenAI 新版嵌套 prompt_tokens_details.cached_tokens;按出现顺序取第一个非零值。
+	cacheRead := u.CachedTokens
+	if cacheRead == 0 {
+		cacheRead = u.PromptCacheHitTokens
+	}
+	if cacheRead == 0 && u.PromptTokensDetails != nil {
+		cacheRead = u.PromptTokensDetails.CachedTokens
+	}
+	return llm.Usage{InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens, CacheRead: cacheRead}
 }
 
 func finishReason(s string) llm.FinishReason {

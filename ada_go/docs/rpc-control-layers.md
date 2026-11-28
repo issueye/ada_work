@@ -87,8 +87,31 @@ Go 与 TS 必须实现同一组方法：
 
 流式片段不放在 `session.prompt` 的返回值里，而是发 `control/update` 事件；
 ACP 协议适配器把它映射成 `session/update`，RPC 适配器映射成事件订阅。
+
+`TurnResult.usage`（可选）带回本轮的模型用量，供宿主显示缓存命中率与上下文占比：
+
+| 字段 | 含义 |
+|---|---|
+| `inputTokens` / `outputTokens` | 本轮**所有**模型调用累加的 token（缓存命中率按整轮算） |
+| `cacheRead` | 命中的 prompt 缓存 token（⊆ `inputTokens`）；0 表示供应商没报缓存 |
+| `contextUsed` | **最后一次**请求的 prompt+completion，代表下一轮大致占用的上下文 |
+| `contextWindow` / `model` | 模型上下文上限与 id；`contextWindow=0` 表示未知 |
+
+用量为全 0 且没有模型时不返回 `usage`，客户端据此区分「供应商没报」而不是显示 0%。
+ACP 把它放在 `session/prompt` 结果的扩展字段 `usage` 里（标准客户端会忽略）。
 `core/agent-control` 在 `Run` 执行期间就转发事件，因此工具调用/中间消息能在
 prompt 未返回时到达对端（不是结束后补发）。
+
+能力清单（工具名与已装插件 id）是第二个 ACP 扩展：`platform/host/acp` 在装配后
+汇总一次，`initialize` 结果以 `_meta.ada.capabilities` 返回：
+
+```json
+"_meta": {"ada": {"capabilities": {"tools": ["read_file", "..."], "plugins": ["fs-local", "..."]}}}
+```
+
+工具清单来自 `tools` 服务的 `List`（已按 `Restrict` 过滤），插件清单来自装配快照的
+fiber；两者在进程生命周期内固定，所以只在启动时算一次。技能是工作区数据而不是
+agent 能力，不进这个清单——宿主自己扫描工作区的 `skills/` 与 `.ada/skills/`。
 
 ## 3. 已落地与未落地
 
@@ -100,7 +123,7 @@ prompt 未返回时到达对端（不是结束后补发）。
 | `core/plan` | 2 实现 | ✅ 会话级计划：`plan_set` / `plan_update` / `plan_show`；计划写成 `plugin:plan/updated` session 事件；ACP 映射成 `plan` |
 | `seam/agent` | 能力契约 | ✅ `Runner`（Open/Run） |
 | `provider/jsonrpc2` | 4 | ✅ 双向 JSON-RPC 2.0 连接、id/错误/通知、行上限、`null` 结果；连接关闭会取消 handler ctx |
-| `provider/control-acp` | 3 | ✅ initialize/session/new/load/prompt/cancel；`session/load` 回放历史；`session/update` 实时转发（assistant 文本/推理 + tool_call/tool_call_update）；`session/request_permission` + `approval.Approver`；反向 fs/terminal 能力 |
+| `provider/control-acp` | 3 | ✅ initialize/session/new/load/prompt/cancel；`session/load` 回放历史；`session/update` 实时转发（assistant 文本/推理 + tool_call/tool_call_update）；`session/request_permission` + `approval.Approver`；反向 fs/terminal 能力；`_meta.ada.capabilities` 能力清单扩展 |
 | `seam/acp` | 2 契约 | ✅ client 能力契约 + `Registry`（单连接绑定） |
 | `platform/host/cli`（`ada acp`） | 宿主入口 | ✅ 装配 preset → control 服务 → stdio 上的 ACP；日志走 stderr |
 

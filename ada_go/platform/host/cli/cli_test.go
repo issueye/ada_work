@@ -1168,6 +1168,25 @@ func TestACPServe(t *testing.T) {
 	if !strings.Contains(string(init["result"]), `"protocolVersion":1`) {
 		t.Fatalf("initialize 结果不符: %s", init["result"])
 	}
+	// 宿主要把装配后的能力清单随 initialize 返回给客户端(ada_chat 用它统计
+	// 工具与插件),而不是让客户端自己猜。
+	var initRes struct {
+		Meta struct {
+			Ada struct {
+				Capabilities struct {
+					Tools   []string `json:"tools"`
+					Plugins []string `json:"plugins"`
+				} `json:"capabilities"`
+			} `json:"ada"`
+		} `json:"_meta"`
+	}
+	if err := json.Unmarshal(init["result"], &initRes); err != nil {
+		t.Fatalf("initialize 结果解码失败: %v", err)
+	}
+	caps := initRes.Meta.Ada.Capabilities
+	if len(caps.Tools) == 0 || len(caps.Plugins) == 0 {
+		t.Fatalf("initialize 应带 _meta.ada.capabilities: %s", init["result"])
+	}
 
 	send(2, "session/new", map[string]any{"cwd": "/workspace"})
 	created := waitACP(t, lines, func(m map[string]json.RawMessage) bool { return acpResponseID(m, 2) })
