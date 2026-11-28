@@ -102,3 +102,23 @@ func TestRejectInvalidHexColor(t *testing.T) {
 		t.Fatalf("颜色令牌 = %v", tokens["a"])
 	}
 }
+
+// TestLayoutStylePropsAccepted:style 令牌同样接受卡片类属性(border/shadow/clip 等)。
+func TestLayoutStylePropsAccepted(t *testing.T) {
+	tokens, err := Compile(`.card {
+  border: 1;
+  border-color: #e5e5e5;
+  shadow: 24;
+  shadow-y: 8;
+  clip: true;
+  hover-background: #f8f8f8;
+  max-height: 200;
+}`)
+	if err != nil {
+		t.Fatalf("布局属性应通过: %v", err)
+	}
+	c := tokens["card"]
+	if c["border"] != 1.0 || c["shadow"] != 24.0 || c["clip"] != true || c["max-height"] != 200.0 {
+		t.Fatalf("布局令牌 = %v", c)
+	}
+}

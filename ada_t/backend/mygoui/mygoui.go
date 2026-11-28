@@ -357,6 +357,12 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		if v, ok := n.Props["align"].(string); ok {
 			el = el.TextAlign(parseAlign(v))
 		}
+		if propBool(n.Props, "single-line") {
+			el = el.SingleLine()
+		}
+		if v, ok := propFloat(n.Props, "line-height"); ok {
+			el = el.LineHeight(float32(v))
+		}
 		return applyLayout(el, n.Props)
 	case "Button":
 		el := applyLayout(ui.Button(c, n.Text()), n.Props)
@@ -510,9 +516,6 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 	case "Scroll":
 		// 垂直滚动容器;内容多时滚动,配合 grow 填满剩余空间。
 		el := applyLayout(ui.Scroll(c), n.Props)
-		if v, ok := propFloat(n.Props, "max-height"); ok {
-			el = el.MaxHeight(float32(v))
-		}
 		el.Children(func() {
 			for _, ch := range n.Children {
 				replay(c, ch, winID, in, fire)
@@ -588,7 +591,7 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		}
 		return el
 	case "Spacer":
-		return ui.Spacer(c)
+		return applyLayout(ui.Spacer(c), n.Props)
 	case "Divider":
 		return ui.Divider(c)
 	case "AlertDialog":
@@ -682,6 +685,9 @@ func applyLayout(el ui.Element, props map[string]any) ui.Element {
 	if v, ok := props["background"].(string); ok {
 		el = el.Background(parseColor(v))
 	}
+	if v, ok := props["hover-background"].(string); ok && el.Hovered() {
+		el = el.Background(parseColor(v))
+	}
 	if v, ok := propFloat(props, "radius"); ok {
 		el = el.Radius(float32(v))
 	}
@@ -692,6 +698,20 @@ func applyLayout(el ui.Element, props map[string]any) ui.Element {
 		}
 		el = el.Border(float32(w), edge)
 	}
+	if propBool(props, "clip") {
+		el = el.Clip()
+	}
+	if blur, ok := propFloat(props, "shadow"); ok && blur > 0 {
+		y := float32(8)
+		if v, ok := propFloat(props, "shadow-y"); ok {
+			y = float32(v)
+		}
+		c := ui.RGBA(0, 0, 0, 0.08)
+		if s, ok := props["shadow-color"].(string); ok {
+			c = parseColor(s)
+		}
+		el = el.Shadow(0, y, float32(blur), 0, c)
+	}
 	return applySize(el, props)
 }
 
@@ -701,6 +721,21 @@ func applySize(el ui.Element, props map[string]any) ui.Element {
 	}
 	if v, ok := propFloat(props, "height"); ok {
 		el = el.Height(float32(v))
+	}
+	if v, ok := propFloat(props, "min-width"); ok {
+		el = el.MinWidth(float32(v))
+	}
+	if v, ok := propFloat(props, "max-width"); ok {
+		el = el.MaxWidth(float32(v))
+	}
+	if v, ok := propFloat(props, "min-height"); ok {
+		el = el.MinHeight(float32(v))
+	}
+	if v, ok := propFloat(props, "max-height"); ok {
+		el = el.MaxHeight(float32(v))
+	}
+	if v, ok := propFloat(props, "basis"); ok {
+		el = el.Basis(float32(v))
 	}
 	return el
 }

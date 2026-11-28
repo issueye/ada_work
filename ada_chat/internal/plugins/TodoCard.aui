@@ -3,11 +3,11 @@
 </meta>
 <template>
   <Column gap="0">
-    <Column a-if="state.open" width="238" gap="0" radius="8" border="1" a-bind:border-color="theme.border" a-bind:background="theme.panel">
-      <Row a-on:click="toggle" padding="8" gap="6" align="center" a-bind:background="theme.elevated">
+    <Column a-if="state.open" width="238" gap="0" radius="8" border="1" a-bind:border-color="theme.border" shadow="24" shadow-y="8" a-bind:background="theme.panel">
+      <Row a-on:click="toggle" padding="8" gap="6" align="center" a-bind:background="theme.elevated" a-bind:hover-background="theme.bg">
         <Text font-size="12" a-bind:color="theme.muted">☰</Text>
         <Text font-size="12" bold a-bind:color="theme.muted">任务</Text>
-        <Text a-if="state.title !== ''" font-size="12" grow a-bind:color="theme.tertiary">{{ state.title }}</Text>
+        <Text a-if="state.title !== ''" font-size="12" grow single-line min-width="0" a-bind:color="theme.tertiary">{{ state.title }}</Text>
         <Text font-size="11" a-bind:color="progressColor()">{{ state.progress }}</Text>
         <Text font-size="11" a-bind:color="theme.tertiary">▾</Text>
       </Row>
@@ -16,15 +16,15 @@
         <Column gap="6" padding="10">
           <Row a-for="step in state.steps" a-key="step.content" gap="8" align="start">
             <Text font-size="12" a-bind:color="stepColor(step.status)">{{ stepSymbol(step.status) }}</Text>
-            <Text font-size="12" grow a-bind:color="stepTextColor(step.status)">{{ step.content }}</Text>
+            <Text font-size="12" grow line-height="1.45" a-bind:color="stepTextColor(step.status)">{{ step.content }}</Text>
             <Text a-if="step.priority === 'high'" font-size="11" color="#b8860b">高</Text>
           </Row>
-          <Row height="10" />
+          <Spacer height="10" />
         </Column>
       </Scroll>
     </Column>
-    <Column a-if="!state.open" padding="6" radius="8" border="1" a-bind:border-color="theme.border" a-bind:background="theme.elevated">
-      <Row a-on:click="toggle" gap="6" align="center">
+    <Column a-if="!state.open" padding="6" radius="8" border="1" a-bind:border-color="theme.border" shadow="24" shadow-y="8" a-bind:background="theme.elevated">
+      <Row a-on:click="toggle" gap="6" align="center" a-bind:hover-background="theme.bg">
         <Text font-size="11" a-bind:color="theme.muted">☰</Text>
         <Text font-size="11" bold a-bind:color="theme.muted">任务</Text>
         <Text font-size="11" a-bind:color="progressColor()">{{ state.progress }}</Text>

@@ -241,9 +241,9 @@ app.UnloadPlugin("hello")                                                 // 视
 
 | 标签 | 关键属性 | 事件 |
 |---|---|---|
-| Column / Row | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding / width / height / grow / align / justify / background / radius / border / border-color | click(仅绑定了 click 的容器参与命中,不吞子级点击) |
+| Column / Row | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding / width / height / min-width / max-width / grow / basis / align / justify / background / hover-background / radius / border / border-color / clip / shadow / shadow-y / shadow-color | click(仅绑定了 click 的容器参与命中,不吞子级点击) |
 | Scroll | fill / grow(填满剩余空间)/ max-height(内容不足时按内容高度) | — |
-| Text | text(内容)/ font-size / bold / color / align(行内对齐)/ width / height / grow / padding | — |
+| Text | text(内容)/ font-size / bold / color / align(行内对齐)/ width / height / min-width / max-width / grow / basis / padding / single-line / line-height | — |
 | Button / PrimaryButton | label(子文本)/ width / height / grow | click |
 | TextInput | a-model 文本 / placeholder / grow | input、submit(回车) |
 | NumberInput | a-model 数值 / min / max / step / grow | input |
@@ -257,7 +257,7 @@ app.UnloadPlugin("hello")                                                 // 视
 | Progress | value / width / grow | — |
 | Table | a-model = 选中行下标 / a-bind:rows = 行对象数组 / columns="标题1,标题2" / fields="字段1,字段2" / follow-end 贴底 | change({value}) |
 | Rating | a-model = 星数(int)/ max | change({value}) |
-| Spacer / Divider | — | — |
+| Spacer / Divider | Spacer: width / height;Divider: — | — |
 
 约定:大写自定义组件名不能与内置控件重名(重名会被当成内置控件);表单控件的值
 经后端双向同步(用户编辑实时回传,JS 更新实时下发)。所有布局属性
