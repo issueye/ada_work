@@ -2,6 +2,10 @@
 
 > 状态：**提案（RFC）**，尚未落地。评审通过后按 §16 的 U0–U3 推进；清单扩展需同步主设计 §9，能力点需同步 §13 与 `caps.md`。
 >
+> **路线变更（2026-11-28）**：桌面先走 native（`ada_t` + `ui` 段 + 预编译产物），
+> 见 [ADR 0019](adr/0019-ui-plugin-integration.md) 与 [ui-plugin-integration.md](ui-plugin-integration.md)；
+> 本文的浏览器 SPA 路线**延后**，U0–U3 暂缓，不再作为当前验收口径。
+>
 > 关联：[plugin-kernel-design.md](plugin-kernel-design.md)（§2 原则、§9 清单、§13 安全、§14 宿主）、[host-server.md](host-server.md)、[host-desktop.md](host-desktop.md)、[install.md](install.md)、[caps.md](caps.md)、[seam-approval.md](seam-approval.md)、[ADR 0005](adr/0005-ui-infrastructure.md)、[ADR 0006](adr/0006-custom-ui-components.md)、[ADR 0007](adr/0007-host-web-budget.md)、[ADR 0008](adr/0008-desktop-webview-shell.md)、AGENTS.md。
 
 ## 0. 结论摘要

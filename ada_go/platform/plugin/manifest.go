@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/issueye/ada_go_v2/platform/caps"
 	"github.com/issueye/ada_go_v2/platform/version"
+	"github.com/issueye/ada_plugin"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -67,6 +68,13 @@ type Manifest struct {
 	Engines map[string]string `json:"engines,omitempty"`
 	// Activation 决定装配时机:startup(默认)或 on-demand(M4 延迟激活)。
 	Activation string `json:"activation,omitempty"`
+
+	// Digest 是发布端写入的组合摘要(sigDigest);无 UI 时等于后端 Artifact 摘要。
+	// 安装端会重算并比对,桌面端用它验签(桌面不编译后端)。
+	Digest string `json:"digest,omitempty"`
+	// UI 是可选的前端功能包声明;kind=ui 时必填,ts/go 插件可带一段 ui。
+	// ui.capabilities 是桌面宿主服务白名单,不进入 caps.Parse。
+	UI *ada_plugin.Spec `json:"ui,omitempty"`
 
 	// Dir 是清单所在的目录,由加载器填写,不来自 JSON。
 	Dir string `json:"-"`
@@ -209,8 +217,40 @@ func (m *Manifest) Validate() error {
 		if m.Entry == "" && m.Artifact == "" {
 			return fail("kind=ts 时必须声明 entry 或 artifact")
 		}
+	case "ui":
+		// 纯 UI 插件没有 agent 后端:不允许 entry/artifact,依赖也必须为空。
+		if m.Entry != "" || m.Artifact != "" {
+			return fail("kind=ui 时不能声明 entry/artifact(UI 插件没有 agent 后端)")
+		}
+		if len(m.Inject.Required) > 0 || len(m.Inject.Optional) > 0 {
+			return fail("kind=ui 时 inject 必须为空(UI 插件不参与 agent 装配)")
+		}
+		if m.UI == nil {
+			return fail("kind=ui 时必须声明 ui 段")
+		}
 	default:
-		return fail("kind 必须是 go 或 ts,得到 %q", m.Kind)
+		return fail("kind 必须是 go、ts 或 ui,得到 %q", m.Kind)
+	}
+
+	// ui 段:两种 kind 都允许,但必须自洽;有 UI 就要在 caps 里声明 ui,
+	// 安装同意页才能展示「这个插件会往界面里放东西」。
+	if m.UI != nil {
+		if err := m.UI.Validate(); err != nil {
+			return fail("ui 段非法: %v", err)
+		}
+		hasUI := false
+		for _, c := range m.Caps {
+			if c == "ui" {
+				hasUI = true
+				break
+			}
+		}
+		if !hasUI {
+			return fail("带 ui 段的插件必须在 caps 里声明 ui")
+		}
+	}
+	if m.Digest != "" && !ada_plugin.IsDigest(m.Digest) {
+		return fail("digest 必须是 sha256:<64 位十六进制>,得到 %q", m.Digest)
 	}
 
 	seen := map[string]bool{}

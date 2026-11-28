@@ -76,7 +76,9 @@
 | [seam-rpc.md](docs/seam-rpc.md) | **已移除**:原 seam/rpc + rpc-* 通讯栈的移除说明与替代路径(ADR 0018) |
 | [rpc-control-layers.md](docs/rpc-control-layers.md) | 五层控制架构(ACP):control 契约、Go/TS 实现、control-acp、`ada acp` |
 | [seam-acp.md](docs/seam-acp.md) | ACP client 反向能力:fs/read_text_file、fs/write_text_file、terminal/* |
-| [ui-framework.md](docs/ui-framework.md) | 提案:无 Node 的插件化 SPA(未实现) |
+| [ui-framework.md](docs/ui-framework.md) | 提案:无 Node 的插件化 SPA(未实现;浏览器路线延后) |
+| [ui-plugin-integration.md](docs/ui-plugin-integration.md) | 方案:native UI 插件接入(一份包、两个运行时;`ada_plugin`/`kind=ui`/组合摘要) |
+| [adr/0019](docs/adr/0019-ui-plugin-integration.md) | ADR:UI 插件接入与清单扩展(native 优先,浏览器 SPA 延后) |
 | [kernel-api.md](docs/kernel-api.md) | M1 冻结的内核 API 与已知边界 |
 | [spikes.md](docs/spikes.md) | M0 验证报告（5 个已通过，7 个待做） |
 | [m2-execution.md](docs/m2-execution.md) | M2 执行层第一刀:compile / jsrt(已迁至独立库 ada_jsrt) / bridge 的契约、测试矩阵与已知边界 |
@@ -164,7 +166,7 @@
 | 类别 | 内容 | 判据 |
 |---|---|---|
 | **内核** | Context / Fiber / Service / Effect / Event / Config / Registry / Provider 接口 | 只懂「作用域、服务、副作用、事件、配置」，不懂业务 |
-| **基础设施** | assemble / bridge / compile+jsrt(独立库 `ada_jsrt`,esbuild+moejs) / plugin(清单/安装/签名) / catalog(内置插件清单导出) / caps(授权) / observe / redact(脱敏正则) | 是「装载与执行机制」，没有领域语义 |
+| **基础设施** | assemble / bridge / compile+jsrt(独立库 `ada_jsrt`,esbuild+moejs) / plugin(清单/安装/签名) / catalog(内置插件清单导出) / caps(授权) / observe / redact(脱敏正则) / `ada_plugin`(UI 插件契约:ui 段/产物摘要/签名信封,独立 module) | 是「装载与执行机制」，没有领域语义 |
 | **组合数据** | preset / bundle / patch | 是数据不是代码 |
 | **宿主适配器** | `platform/host/desktop`（mygo）、`platform/host/cli`、`platform/host/server` | 只做平台映射（窗口、协议、主线程、进程入口），不做业务 |
 
@@ -272,9 +274,14 @@ platform/host/*   ✓→ 全部
 | `platform/host/*` | ≤ 2500 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1500，ADR 0002 临时例外） | 宿主只做映射；CLI 的参数解析/输出计入预算，拆分包后回滚例外 |
 | 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`control-acp` ≤ 1000，ADR 0017;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013） | 混装说明该拆;例外有复议日期 |
 | 单个 seam 包 | ≤ 400 行（只有类型/错误/事件名） | 出现实现即违规 |
+| `ada_plugin/`（UI 插件契约，独立 module） | ≤ 550 行 | 只放 ui 段/产物摘要/签名信封;领域实现进 ada_t |
 
 ### 5.4 命名与结构约定
 
+- **`ui` 段与 `kind:"ui"`**（ADR 0019）：插件可带一段 `ui`（组件目录 `ui/`、`ui.entry`、槽位）；
+  纯界面插件用 `kind:"ui"`，**不进 agent preset**（计划期报 `ui-plugin`），只装桌面安装根。
+  `ui.capabilities` 是桌面宿主服务白名单，不是 `caps`；带 `ui` 的插件 `caps` 必须声明 `ui`。
+  发布包里的 `ui/` 只放预编译产物（`ui.manifest.json` + plan/module/style/i18n），源码留仓库。
 - 目录：`plugins/seam/<name>`、`plugins/provider/<name>`、`plugins/policy/<name>`、`plugins/core/<name>`、`plugins/tool/<xx>-helper`。
 - **`plugins/seam/` 下不全是插件**：`seamerr` 是各 seam 共用的错误码词汇（只有类型与构造函数，没有 `Plugin()`），按 §5.1「seam 只放类型/错误/事件名」留在该目录；新增同名结构的共享包同理，不要为它补清单。
 - **内置工具插件一律用 `<xx>-helper` 命名**：目录 `plugins/tool/<xx>-helper`，id 与目录同名，如 `text-helper`、`shell-helper`、`git-helper`。`<xx>` 是工具面向的领域（`text`/`shell`/`git`/`task`/`command`/`workspace`），不是实现方式。

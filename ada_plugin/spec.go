@@ -1,0 +1,190 @@
+// Package ada_plugin 是 ada_go 与 ada_t 共用的插件契约:
+// 清单里的 ui 段、UI 产物清单与摘要、插件签名信封。
+//
+// 只依赖标准库:agent 运行时(ada_go)与桌面渲染(ada_t)必须对同一份清单、
+// 同一份产物算出同一个摘要,否则「一份包、两个运行时」在验签处就会分叉。
+package ada_plugin
+
+import (
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+)
+
+// APIVersion 是 ui 段的接口版本;与 ui.manifest.json 的 planVersion(产物格式)分开。
+const APIVersion = 1
+
+// ArtifactName 是 UI 产物清单文件名。
+const ArtifactName = "ui.manifest.json"
+
+var (
+	namePattern   = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
+	capPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_*-]+)+$`)
+	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
+
+// Slot 是插件往宿主界面投放的一个槽位贡献。
+//
+// 插件只声明「放哪个槽位、用哪个组件」;位置、尺寸、主题、顺序由宿主决定。
+type Slot struct {
+	Slot      string `json:"slot"`
+	Component string `json:"component"`
+	Order     int    `json:"order,omitempty"`
+	Width     int    `json:"width,omitempty"`
+	Height    int    `json:"height,omitempty"`
+	Title     string `json:"title,omitempty"`
+}
+
+// Spec 是 plugin.json 的 ui 段:一个插件最多一个 UI 功能包。
+type Spec struct {
+	APIVersion int      `json:"apiVersion"`
+	Dir        string   `json:"dir,omitempty"`
+	Entry      string   `json:"entry"`
+	Components []string `json:"components,omitempty"`
+	Slots      []Slot   `json:"slots,omitempty"`
+	// Capabilities 是桌面宿主服务白名单(service.method);不进入 ada_go 的 caps.Parse。
+	Capabilities []string `json:"capabilities,omitempty"`
+	// Digest 是 ui.manifest.json 的规范化摘要(发布工具写入,存在即校验)。
+	Digest string `json:"digest,omitempty"`
+}
+
+// UIDir 返回 UI 产物目录(相对插件目录),缺省 "ui"。
+func (s *Spec) UIDir() string {
+	if s == nil || s.Dir == "" {
+		return "ui"
+	}
+	return s.Dir
+}
+
+// Validate 校验 ui 段的基本形状,不做信任判断。
+func (s *Spec) Validate() error {
+	if s == nil {
+		return fmt.Errorf("ui: ui 段为 nil")
+	}
+	if s.APIVersion != APIVersion {
+		return fmt.Errorf("ui: apiVersion 必须是 %d,得到 %d", APIVersion, s.APIVersion)
+	}
+	if err := validName(s.Entry, "entry"); err != nil {
+		return err
+	}
+	if err := validRelDir(s.UIDir()); err != nil {
+		return err
+	}
+	seenComp := map[string]bool{}
+	for _, c := range s.Components {
+		if err := validName(c, "components"); err != nil {
+			return err
+		}
+		if seenComp[c] {
+			return fmt.Errorf("ui: 组件 %q 重复声明", c)
+		}
+		seenComp[c] = true
+	}
+	if len(s.Components) > 0 && !seenComp[s.Entry] {
+		return fmt.Errorf("ui: entry %q 不在 components 里", s.Entry)
+	}
+	seenSlot := map[string]bool{}
+	for i, c := range s.Slots {
+		if strings.TrimSpace(c.Slot) == "" {
+			return fmt.Errorf("ui: slots[%d] 缺少 slot", i)
+		}
+		if err := validName(c.Component, "slots"); err != nil {
+			return fmt.Errorf("ui: slots[%d]: %w", i, err)
+		}
+		if c.Order < 0 || c.Width < 0 || c.Height < 0 {
+			return fmt.Errorf("ui: slots[%d] 的 order/尺寸不能为负", i)
+		}
+		key := c.Slot + "/" + c.Component
+		if seenSlot[key] {
+			return fmt.Errorf("ui: 槽位贡献 %s 重复", key)
+		}
+		seenSlot[key] = true
+	}
+	seenCap := map[string]bool{}
+	for _, c := range s.Capabilities {
+		if c != "*" && !capPattern.MatchString(c) {
+			return fmt.Errorf("ui: 非法能力名 %q(形如 host.bots.list 或 host.*)", c)
+		}
+		if seenCap[c] {
+			return fmt.Errorf("ui: 能力 %q 重复", c)
+		}
+		seenCap[c] = true
+	}
+	if s.Digest != "" && !digestPattern.MatchString(s.Digest) {
+		return fmt.Errorf("ui: digest 必须是 sha256:<64 位十六进制>,得到 %q", s.Digest)
+	}
+	return nil
+}
+
+// Allows 报告能力白名单是否命中 service.method;通配支持 *、host.*、host.*.append。
+func (s *Spec) Allows(capability string) bool {
+	if s == nil {
+		return false
+	}
+	for _, c := range s.Capabilities {
+		if c == capability || wildcardMatch(c, capability) {
+			return true
+		}
+	}
+	return false
+}
+
+// wildcardMatch 按 "*" 分段顺序匹配,如 "host.*.append" 匹配 "host.bots.append"。
+func wildcardMatch(pattern, s string) bool {
+	if !strings.Contains(pattern, "*") {
+		return false
+	}
+	parts := strings.Split(pattern, "*")
+	if parts[0] != "" && !strings.HasPrefix(s, parts[0]) {
+		return false
+	}
+	s = strings.TrimPrefix(s, parts[0])
+	last := parts[len(parts)-1]
+	if last != "" {
+		if !strings.HasSuffix(s, last) || len(s) < len(last) {
+			return false
+		}
+		s = s[:len(s)-len(last)]
+	}
+	for _, p := range parts[1 : len(parts)-1] {
+		if p == "" {
+			continue
+		}
+		i := strings.Index(s, p)
+		if i < 0 {
+			return false
+		}
+		s = s[i+len(p):]
+	}
+	return true
+}
+
+func validName(name, field string) error {
+	if name == "" {
+		return fmt.Errorf("ui: %s 不能为空", field)
+	}
+	if !namePattern.MatchString(name) {
+		return fmt.Errorf("ui: %s %q 不是合法标识符", field, name)
+	}
+	return nil
+}
+
+// validRelDir 只接受插件目录内的相对路径;"." 表示组件与清单同目录(旧布局)。
+func validRelDir(dir string) error {
+	if dir == "" || dir == "." {
+		return nil
+	}
+	if strings.Contains(dir, `\`) {
+		return fmt.Errorf("ui: dir %q 必须用 / 分隔", dir)
+	}
+	if path.IsAbs(dir) || strings.Contains(dir, ":") {
+		return fmt.Errorf("ui: dir %q 必须是相对路径", dir)
+	}
+	for _, seg := range strings.Split(dir, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("ui: dir %q 含非法路径段", dir)
+		}
+	}
+	return nil
+}

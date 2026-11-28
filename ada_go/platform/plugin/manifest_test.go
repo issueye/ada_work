@@ -202,3 +202,48 @@ func TestActivation(t *testing.T) {
 		}
 	}
 }
+
+// UI 插件:kind=ui 只能声明 ui 段,且必须 caps 含 ui;ts/go 可带一段 ui。
+func TestUIPluginManifest(t *testing.T) {
+	tool := `{
+	  "id": "hello-panel", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
+	  "caps": ["ui"],
+	  "ui": {
+	    "apiVersion": 1, "dir": "ui", "entry": "HelloCard",
+	    "slots": [{"slot": "sidebar.item", "component": "HelloCard", "order": 10}],
+	    "capabilities": ["host.bots.list"]
+	  }
+	}`
+	m, err := plugin.Parse([]byte(tool), "")
+	if err != nil {
+		t.Fatalf("全栈插件清单应通过: %v", err)
+	}
+	if m.UI == nil || m.UI.Entry != "HelloCard" || len(m.UI.Slots) != 1 {
+		t.Fatalf("ui 段解析不正确: %+v", m.UI)
+	}
+
+	pure := `{
+	  "id": "hello-card", "version": "0.1.0", "kind": "ui",
+	  "caps": ["ui"],
+	  "ui": {"apiVersion": 1, "entry": "HelloCard", "dir": "."}
+	}`
+	if _, err := plugin.Parse([]byte(pure), ""); err != nil {
+		t.Fatalf("纯 UI 插件清单应通过: %v", err)
+	}
+
+	cases := map[string]string{
+		"kind=ui 缺 ui 段":   `{"id":"a","version":"0.1.0","kind":"ui"}`,
+		"kind=ui 带 entry":  `{"id":"a","version":"0.1.0","kind":"ui","entry":"x.ts","caps":["ui"],"ui":{"apiVersion":1,"entry":"E"}}`,
+		"kind=ui 带 inject": `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"inject":{"required":["tools"]},"ui":{"apiVersion":1,"entry":"E"}}`,
+		"ui 没声明 caps ui":   `{"id":"a","version":"0.1.0","kind":"ts","entry":"p.ts","ui":{"apiVersion":1,"entry":"E"}}`,
+		"ui.apiVersion 错":  `{"id":"a","version":"0.1.0","kind":"ts","entry":"p.ts","caps":["ui"],"ui":{"apiVersion":2,"entry":"E"}}`,
+		"ui.dir 越界":        `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":1,"entry":"E","dir":"../x"}}`,
+		"ui 能力含空格":         `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":1,"entry":"E","capabilities":["host .x"]}}`,
+		"digest 非法":        `{"id":"a","version":"0.1.0","kind":"go","digest":"sha256:xyz"}`,
+	}
+	for name, src := range cases {
+		if _, err := plugin.Parse([]byte(src), ""); err == nil {
+			t.Fatalf("%s 应被拒绝: %s", name, src)
+		}
+	}
+}

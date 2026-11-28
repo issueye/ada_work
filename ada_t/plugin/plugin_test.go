@@ -12,11 +12,11 @@ import (
 
 func validManifest() *Manifest {
 	return &Manifest{
-		ID:       "demo",
-		Name:     "Demo",
-		Version:  "0.1.0",
-		Entry:    "Demo",
-		Deps:     []string{"base"},
+		ID:           "demo",
+		Name:         "Demo",
+		Version:      "0.1.0",
+		Entry:        "Demo",
+		Deps:         []string{"base"},
 		Capabilities: []string{"host.bots.list", "host.*.append"},
 		Slots: []Contribution{
 			{Slot: SlotSidebarItem, Component: "DemoSidebar", Order: 10, Width: 220},
@@ -35,8 +35,8 @@ func TestValidateErrors(t *testing.T) {
 	cases := map[string]func(m *Manifest){
 		"空 id":      func(m *Manifest) { m.ID = "" },
 		"非法 id":     func(m *Manifest) { m.ID = "a/b" },
-		"缺 version":  func(m *Manifest) { m.Version = " " },
-		"缺 entry":    func(m *Manifest) { m.Entry = "" },
+		"缺 version": func(m *Manifest) { m.Version = " " },
+		"缺 entry":   func(m *Manifest) { m.Entry = "" },
 		"依赖自己":      func(m *Manifest) { m.Deps = []string{"demo"} },
 		"重复依赖":      func(m *Manifest) { m.Deps = []string{"a", "a"} },
 		"能力含空格":     func(m *Manifest) { m.Capabilities = []string{"host .x"} },
