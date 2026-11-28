@@ -11,6 +11,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	chatplugins "ada_chat/internal/plugins"
 )
 
 // sidePanelWidth 是右侧信息栏的固定宽度:任务与能力两块浮窗共用,保证两张卡同宽。
@@ -29,7 +30,10 @@ func (u *UI) sidePanels(c *mui.Context, tk *theme.Tokens) {
 	}
 	stack := mui.Column(c).Width(sidePanelWidth).Gap(8).AlignItems(mui.End).ZIndex(2)
 	stack.Children(func() {
-		u.todoPanel(c, tk)
+		// 任务面板由内置 UI 插件(chat-todo)渲染;没有宿主时整块不出现。
+		if hasTodo {
+			u.pluginSlot(c, chatplugins.SlotTodoPanel)
+		}
 		u.capsPanel(c, tk)
 	})
 	stack.Attach(mui.AnchorTopRight, mui.AnchorTopRight).Top(8).Right(12)

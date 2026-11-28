@@ -95,8 +95,6 @@ type UI struct {
 	scrollAway bool
 	// pending 是列表行发起的改动，等列表建完再执行。
 	pending func()
-	// todoOpen 按会话保存任务面板的展开状态;默认展开。
-	todoOpen map[int]*bool
 	// capsOpen 是对话区右上角「能力」悬浮面板的展开状态;默认展开。
 	capsOpen bool
 	// capsLists 按类目(工具/技能/插件)保存名字列表的展开状态。

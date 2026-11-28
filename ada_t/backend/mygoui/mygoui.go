@@ -508,8 +508,11 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		}
 		return el
 	case "Scroll":
-		// 垂直滚动容器;内容多时滚动,配合 grow 填满剩余空间
+		// 垂直滚动容器;内容多时滚动,配合 grow 填满剩余空间。
 		el := applyLayout(ui.Scroll(c), n.Props)
+		if v, ok := propFloat(n.Props, "max-height"); ok {
+			el = el.MaxHeight(float32(v))
+		}
 		el.Children(func() {
 			for _, ch := range n.Children {
 				replay(c, ch, winID, in, fire)
@@ -681,6 +684,13 @@ func applyLayout(el ui.Element, props map[string]any) ui.Element {
 	}
 	if v, ok := propFloat(props, "radius"); ok {
 		el = el.Radius(float32(v))
+	}
+	if w, ok := propFloat(props, "border"); ok && w > 0 {
+		edge := ui.RGB(200, 200, 200)
+		if s, ok := props["border-color"].(string); ok {
+			edge = parseColor(s)
+		}
+		el = el.Border(float32(w), edge)
 	}
 	return applySize(el, props)
 }

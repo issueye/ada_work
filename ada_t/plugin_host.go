@@ -182,14 +182,27 @@ func (a *App) slotRegistered(name string) bool {
 // LoadPlugin 装载插件:校验清单与信任策略、检查组件名冲突,再交给运行时。
 // SlotMode 下会为每个槽位贡献自动挂载一个视图(卸载时自动回收)。
 func (a *App) LoadPlugin(pkg *compile.Package, m *plugin.Manifest) (PluginInfo, error) {
+	return a.loadPlugin(pkg, m, true)
+}
+
+// LoadBuiltinPlugin 装载随宿主二进制内置的组件包(如桌面应用的固定面板)。
+// 它与 LoadPlugin 的区别只有信任来源:内置包已经在宿主代码里,不需要签名/预编译;
+// 清单、槽位与组件冲突仍然照常校验。不要把这条路径用于从磁盘加载的第三方插件。
+func (a *App) LoadBuiltinPlugin(pkg *compile.Package, m *plugin.Manifest) (PluginInfo, error) {
+	return a.loadPlugin(pkg, m, false)
+}
+
+func (a *App) loadPlugin(pkg *compile.Package, m *plugin.Manifest, verifyTrust bool) (PluginInfo, error) {
 	if m == nil || pkg == nil {
 		return PluginInfo{}, fmt.Errorf("adat: 插件清单与组件包都不能为 nil")
 	}
 	if err := m.Validate(); err != nil {
 		return PluginInfo{}, err
 	}
-	if err := a.opts.PluginTrust.verify(pkg, m); err != nil {
-		return PluginInfo{}, err
+	if verifyTrust {
+		if err := a.opts.PluginTrust.verify(pkg, m); err != nil {
+			return PluginInfo{}, err
+		}
 	}
 	for _, c := range m.UISlots() {
 		if !a.slotRegistered(c.Slot) {
@@ -205,7 +218,7 @@ func (a *App) LoadPlugin(pkg *compile.Package, m *plugin.Manifest) (PluginInfo, 
 	}
 	info, _ := a.rt.PluginInfo(m.ID)
 
-	if !a.opts.SlotMode || len(m.Slots) == 0 {
+	if !a.opts.SlotMode || len(m.UISlots()) == 0 {
 		return info, nil
 	}
 	views := make([]SlotView, 0, len(m.UISlots()))

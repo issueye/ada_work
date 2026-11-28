@@ -31,16 +31,19 @@ func (e *Error) Error() string {
 
 // 允许的属性 → widget 属性名(渲染端消费)。
 var propWhitelist = map[string]string{
-	"font-size":  "font-size",
-	"bold":       "bold",
-	"color":      "color",
-	"background": "background",
-	"gap":        "gap",
-	"padding":    "padding",
-	"width":      "width",
-	"height":     "height",
-	"radius":     "radius",
-	"grow":       "grow",
+	"font-size":    "font-size",
+	"bold":         "bold",
+	"color":        "color",
+	"background":   "background",
+	"gap":          "gap",
+	"padding":      "padding",
+	"width":        "width",
+	"height":       "height",
+	"radius":       "radius",
+	"border":       "border",
+	"border-color": "border-color",
+	"max-height":   "max-height",
+	"grow":         "grow",
 }
 
 // Compile 解析样式文本,返回 class → (prop → 值) 令牌表。

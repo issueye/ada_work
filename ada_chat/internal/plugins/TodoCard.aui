@@ -1,0 +1,110 @@
+<meta>
+{ "name": "TodoCard" }
+</meta>
+<template>
+  <Column gap="0">
+    <Column a-if="state.open" width="238" gap="0" radius="8" border="1" a-bind:border-color="theme.border" a-bind:background="theme.panel">
+      <Row a-on:click="toggle" padding="8" gap="6" align="center" a-bind:background="theme.elevated">
+        <Text font-size="12" a-bind:color="theme.muted">☰</Text>
+        <Text font-size="12" bold a-bind:color="theme.muted">任务</Text>
+        <Text a-if="state.title !== ''" font-size="12" grow a-bind:color="theme.tertiary">{{ state.title }}</Text>
+        <Text font-size="11" a-bind:color="progressColor()">{{ state.progress }}</Text>
+        <Text font-size="11" a-bind:color="theme.tertiary">▾</Text>
+      </Row>
+      <Divider />
+      <Scroll a-if="state.open" max-height="200">
+        <Column gap="6" padding="10">
+          <Row a-for="step in state.steps" a-key="step.content" gap="8" align="start">
+            <Text font-size="12" a-bind:color="stepColor(step.status)">{{ stepSymbol(step.status) }}</Text>
+            <Text font-size="12" grow a-bind:color="stepTextColor(step.status)">{{ step.content }}</Text>
+            <Text a-if="step.priority === 'high'" font-size="11" color="#b8860b">高</Text>
+          </Row>
+          <Row height="10" />
+        </Column>
+      </Scroll>
+    </Column>
+    <Column a-if="!state.open" padding="6" radius="8" border="1" a-bind:border-color="theme.border" a-bind:background="theme.elevated">
+      <Row a-on:click="toggle" gap="6" align="center">
+        <Text font-size="11" a-bind:color="theme.muted">☰</Text>
+        <Text font-size="11" bold a-bind:color="theme.muted">任务</Text>
+        <Text font-size="11" a-bind:color="progressColor()">{{ state.progress }}</Text>
+      </Row>
+    </Column>
+  </Column>
+</template>
+<script lang="ts">
+import { reactive } from 'ada:surface'
+
+export default {
+  name: 'TodoCard',
+  setup(props, ctx) {
+    const theme = ctx.theme() || {}
+    const state = reactive({
+      sessionId: 0,
+      title: '',
+      steps: [],
+      done: 0,
+      total: 0,
+      progress: '',
+      open: true,
+      openBySession: {},
+    })
+
+    function apply(todo) {
+      if (!todo || !todo.sessionId) {
+        state.sessionId = 0
+        state.title = ''
+        state.steps = []
+        state.done = 0
+        state.total = 0
+        state.progress = ''
+        return
+      }
+      state.sessionId = todo.sessionId
+      state.title = todo.title || ''
+      state.steps = todo.steps || []
+      state.done = todo.done || 0
+      state.total = todo.total || 0
+      state.progress = String(state.done) + '/' + String(state.total)
+      const saved = state.openBySession[state.sessionId]
+      state.open = typeof saved === 'boolean' ? saved : true
+    }
+
+    apply(ctx.api.call('host', 'todo.get'))
+    ctx.on('todo', apply)
+
+    function toggle() {
+      state.open = !state.open
+      state.openBySession[state.sessionId] = state.open
+    }
+
+    function stepSymbol(status) {
+      if (status === 'completed') return '✓'
+      if (status === 'in_progress') return '●'
+      return '○'
+    }
+
+    function stepColor(status) {
+      if (status === 'completed') return theme.muted || '#666'
+      if (status === 'in_progress') return theme.accent || '#2f6fed'
+      return theme.tertiary || '#999'
+    }
+
+    function stepTextColor(status) {
+      if (status === 'completed') return theme.muted || '#666'
+      if (status === 'in_progress') return theme.fg || '#111'
+      return theme.tertiary || '#999'
+    }
+
+    function progressColor() {
+      if (state.total > 0 && state.done === state.total) return '#2f9e44'
+      for (const step of state.steps) {
+        if (step.status === 'in_progress') return theme.accent || '#2f6fed'
+      }
+      return theme.tertiary || '#999'
+    }
+
+    return { state, theme, toggle, stepSymbol, stepColor, stepTextColor, progressColor }
+  },
+}
+</script>

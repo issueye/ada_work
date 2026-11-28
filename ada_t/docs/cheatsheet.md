@@ -73,8 +73,8 @@ export default {
 ### 布局
 | 控件 | 属性 | 说明 |
 |---|---|---|
-| `Column` / `Row` | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding / grow / align / justify / background / radius | 容器;仅绑定 `a-on:click` 时参与点击命中 |
-| `Scroll` | grow(填满) | 垂直滚动容器 |
+| `Column` / `Row` | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding / grow / align / justify / background / radius / border / border-color | 容器;仅绑定 `a-on:click` 时参与点击命中 |
+| `Scroll` | grow(填满) / max-height(内容不足时按内容高度) / background / radius / border / border-color | 垂直滚动容器 |
 | `Spacer` / `Divider` | — | 占位/分隔 |
 | `Split` | size(第一面板宽,a-model 双向)/ vertical | 可拖拽分栏;恰好两个子节点 |
 
@@ -114,7 +114,7 @@ export default {
 ## 样式(scoped)
 
 只允许 `.class { 属性: 值 }`;属性白名单:font-size / bold / color / background /
-gap / padding / width / height / radius / grow。颜色 `#hex` 或有限命名色。
+gap / padding / width / height / radius / border / border-color / max-height / grow。颜色 `#hex` 或有限命名色。
 令牌按组件隔离,静态属性优先于 class 令牌。
 
 ## i18n

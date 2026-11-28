@@ -8,6 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	mui "github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
 )
 
 func writeManifest(t *testing.T, dir, body string) {
@@ -79,4 +84,56 @@ func TestPluginTrustDisabled(t *testing.T) {
 	if tr := pluginTrust(); tr.RequireSignature || len(tr.Keys) != 0 {
 		t.Fatalf("未配置 keyring 时不应要求签名: %+v", tr)
 	}
+}
+
+// 内置任务面板插件随宿主启动装载,并把当前会话的任务发布进快照。
+func TestBuiltinTodoPlugin(t *testing.T) {
+	a := &app.App{ActiveID: 1}
+	a.Sessions = []*app.Session{{ID: 1, Title: "t", Todo: &app.Todo{
+		Title: "发布", Steps: []app.TodoStep{
+			{Content: "写代码", Status: "completed"},
+			{Content: "跑测试", Status: "in_progress"},
+		},
+	}}}
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+	found := false
+	for _, p := range h.Plugins() {
+		if p.ID == todoPluginID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("内置任务面板未装载: %+v", h.Plugins())
+	}
+	h.Publish(a)
+	snap := h.snapshot()
+	if snap.Todo.SessionID != 1 || snap.Todo.Done != 1 || snap.Todo.Total != 2 || len(snap.Todo.Steps) != 2 {
+		t.Fatalf("任务快照不正确: %+v", snap.Todo)
+	}
+	if snap.TodoKey == "" {
+		t.Fatal("TodoKey 应非空,供变化检测使用")
+	}
+
+	// 插件视图确实绘制出任务标题与步骤(embed 后端快照 → 宿主 Context 重放)。
+	views := h.adat.SlotViews(SlotTodoPanel)
+	if len(views) != 1 {
+		t.Fatalf("任务面板槽位视图 = %+v", views)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for h.embed.Tree(views[0].ID) == nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, views[0].ID) }, 300, 400)
+	for i := 0; i < 100; i++ {
+		tt.Frame()
+		if _, ok := tt.Find("任务"); ok {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("任务面板未绘制出标题: %v", tt.Texts())
 }

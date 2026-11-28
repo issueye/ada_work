@@ -241,8 +241,8 @@ app.UnloadPlugin("hello")                                                 // 视
 
 | 标签 | 关键属性 | 事件 |
 |---|---|---|
-| Column / Row | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding / width / height / grow / align / justify / background / radius | click(仅绑定了 click 的容器参与命中,不吞子级点击) |
-| Scroll | fill / grow(填满剩余空间) | — |
+| Column / Row | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding / width / height / grow / align / justify / background / radius / border / border-color | click(仅绑定了 click 的容器参与命中,不吞子级点击) |
+| Scroll | fill / grow(填满剩余空间)/ max-height(内容不足时按内容高度) | — |
 | Text | text(内容)/ font-size / bold / color / align(行内对齐)/ width / height / grow / padding | — |
 | Button / PrimaryButton | label(子文本)/ width / height / grow | click |
 | TextInput | a-model 文本 / placeholder / grow | input、submit(回车) |

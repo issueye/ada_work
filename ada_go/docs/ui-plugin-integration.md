@@ -457,8 +457,8 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 |---|---|
 | `ada_plugin`（新模块） | [spec.go](../../ada_plugin/spec.go)（ui 段/槽位/能力）、[artifact.go](../../ada_plugin/artifact.go)（`ui.manifest.json`、`format:2`、摘要/验文件）、[envelope.go](../../ada_plugin/envelope.go)（组合摘要/签名原文/ed25519） |
 | `ada_go` | [manifest.go](../platform/plugin/manifest.go)（`kind:"ui"`/`UI`/`Digest` 校验）、[install.go](../platform/install/install.go)（双产物摘要/签名 `digest`）、[loader.go](../platform/loader/loader.go)（跳过 `ui/`、kind ui 明确报错）、[plan.go](../platform/assemble/plan.go)（`ui-plugin` 计划问题）、[package.ps1](../scripts/package.ps1)（`-UiPlugins`/剥离源码/自检）、[testdata/ui-plugin](../testdata/ui-plugin)（全栈示例） |
-| `ada_t` | [plugin.go](../../ada_t/plugin/plugin.go)（新旧清单归一/`ui` 段/`kind` 校验）、[plugin_host.go](../../ada_t/plugin_host.go)（预编译优先/信任信封）、[compile.go](../../ada_t/internal/compile/compile.go)（`format:2`/style/i18n/模块表/`ParseBuilt`）、[cmd/adat/plugin.go](../../ada_t/cmd/adat/plugin.go)（`plugin build/verify`） |
-| `ada_chat` | [host.go](../../ada_chat/internal/plugins/host.go)（跳过非 UI/keyring/能力预检）、[main.go](../../ada_chat/cmd/ada_chat/main.go)（安装根与 roots） |
+| `ada_t` | [plugin.go](../../ada_t/plugin/plugin.go)（新旧清单归一/`ui` 段/`kind` 校验）、[plugin_host.go](../../ada_t/plugin_host.go)（预编译优先/信任信封/`LoadBuiltinPlugin`）、[compile.go](../../ada_t/internal/compile/compile.go)（`format:2`/style/i18n/模块表/`ParseBuilt`）、[cmd/adat/plugin.go](../../ada_t/cmd/adat/plugin.go)（`plugin build/verify`） |
+| `ada_chat` | [host.go](../../ada_chat/internal/plugins/host.go)（跳过非 UI/keyring/能力预检）、[todo.go](../../ada_chat/internal/plugins/todo.go) + [TodoCard.aui](../../ada_chat/internal/plugins/TodoCard.aui)（内置任务面板插件）、[main.go](../../ada_chat/cmd/ada_chat/main.go)（安装根与 roots） |
 
 ### 16.2 验证
 

@@ -133,8 +133,8 @@ func Compile(src string, opts Options) (*Plan, []Diagnostic, error) {
 
 // nativeTag: 控件词表与其合法属性(§4.2 白名单的 native 版)。
 var nativeTags = map[string]map[string]bool{
-	"Column":        {"fill": true, "fill-x": true, "fill-y": true, "center": true, "gap": true, "gap-x": true, "gap-y": true, "padding": true, "width": true, "height": true, "grow": true, "align": true, "justify": true, "background": true, "radius": true},
-	"Row":           {"fill": true, "fill-x": true, "fill-y": true, "center": true, "gap": true, "gap-x": true, "gap-y": true, "padding": true, "width": true, "height": true, "grow": true, "align": true, "justify": true, "background": true, "radius": true},
+	"Column":        {"fill": true, "fill-x": true, "fill-y": true, "center": true, "gap": true, "gap-x": true, "gap-y": true, "padding": true, "width": true, "height": true, "grow": true, "align": true, "justify": true, "background": true, "radius": true, "border": true, "border-color": true},
+	"Row":           {"fill": true, "fill-x": true, "fill-y": true, "center": true, "gap": true, "gap-x": true, "gap-y": true, "padding": true, "width": true, "height": true, "grow": true, "align": true, "justify": true, "background": true, "radius": true, "border": true, "border-color": true},
 	"Text":          {"font-size": true, "bold": true, "color": true, "width": true, "height": true, "grow": true, "align": true, "padding": true},
 	"Button":        {"width": true, "height": true, "grow": true},
 	"PrimaryButton": {"width": true, "height": true, "grow": true},
@@ -143,7 +143,7 @@ var nativeTags = map[string]map[string]bool{
 	"Switch":        {},
 	"Checkbox":      {"label": true},
 	"Progress":      {"value": true, "width": true, "grow": true},
-	"Scroll":        {"fill": true, "fill-x": true, "fill-y": true, "grow": true, "width": true, "height": true, "background": true, "radius": true},
+	"Scroll":        {"fill": true, "fill-x": true, "fill-y": true, "grow": true, "width": true, "height": true, "max-height": true, "background": true, "radius": true, "border": true, "border-color": true},
 	"AlertDialog":   {"title": true, "message": true, "buttons": true},
 	"Slider":        {"min": true, "max": true, "width": true, "height": true, "grow": true},
 	"Stepper":       {"min": true, "max": true, "step": true, "width": true, "height": true, "grow": true},

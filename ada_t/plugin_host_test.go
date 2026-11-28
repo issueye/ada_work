@@ -4,6 +4,8 @@ package adat_test
 // SlotViews 交给宿主绘制(backend/embed)→ 点击回传 → 卸载回收。
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -302,6 +304,38 @@ func TestPluginTrust(t *testing.T) {
 	man.SHA256 = ""
 	if _, err := app2.LoadPlugin(pkg, man); err == nil {
 		t.Fatal("RequireDigest 下缺摘要应拒绝")
+	}
+}
+
+func TestLoadBuiltinPluginBypassesTrust(t *testing.T) {
+	pdir := t.TempDir()
+	writePlugin(t, pdir, helloManifest)
+	pkg, man, err := adat.CompilePlugin(pdir)
+	if err != nil {
+		t.Fatalf("CompilePlugin: %v", err)
+	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := newHostApp(t, embed.New(embed.Options{}), adat.AppOptions{
+		SlotMode: true,
+		PluginTrust: adat.PluginTrust{
+			RequirePrebuilt: true, RequireSignature: true,
+			Keys: map[string]ed25519.PublicKey{"k1": pub},
+		},
+	})
+	defer app.Stop()
+	for _, s := range []string{plugin.SlotSidebarItem, plugin.SlotComposerAction} {
+		if err := app.RegisterSlot(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := app.LoadPlugin(pkg, man); err == nil {
+		t.Fatal("普通装载在 RequireSignature 下应拒绝源码插件")
+	}
+	if _, err := app.LoadBuiltinPlugin(pkg, man); err != nil {
+		t.Fatalf("内置插件应跳过签名/预编译校验: %v", err)
 	}
 }
 

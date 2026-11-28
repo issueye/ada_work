@@ -106,7 +106,10 @@ info, err := app.LoadPluginAt("examples/plugins/hello")
 ```
 
 `CompilePlugin(dir)` 同样自动选择「预编译/源码」;`ParseBuilt(uiDir)` 只做产物复原,
-宿主在需要自己控制编译时机时用。公开类型:`PluginInfo`、`SlotView`、`PluginStats`、`PluginTrust`。
+宿主在需要自己控制编译时机时用。**随宿主二进制内置的组件包**用
+`app.LoadBuiltinPlugin(pkg, man)`(跳过签名/预编译信任,仍校验清单、槽位与组件冲突);
+它只适用于嵌入在宿主代码里的组件(如 ada_chat 的任务面板 `chat-todo`)。
+公开类型:`PluginInfo`、`SlotView`、`PluginStats`、`PluginTrust`。
 `CompileDir` / `CompilePlugin` / `PluginDigest` / `ParseBuilt` 让宿主**不必** import `internal/*`。
 
 ```go

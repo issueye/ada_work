@@ -149,11 +149,12 @@ ada_chat/
 │   │   ├── supervisor.go       # 工作目录 → 一个 ACP 进程/一条连接
 │   │   └── bot.go              # agent 环境契约
 │   ├── plugins/                # 插件宿主(ada_t):槽位、能力白名单、信任、发现根
+│   │   ├── todo.go             # 内置任务面板插件:编译 TodoCard.aui、host.todo.get、todo 事件
+│   │   └── TodoCard.aui        # 任务面板组件(嵌入二进制,走 UI 插件运行时)
 │   └── ui/                     # 视图，读 app 并用 MyGo + Lobe 绘制
 │       ├── sidebar.go          # 添加机器人、机器人行、对话分组
 │       ├── bots.go             # 机器人图标/状态、工作目录选择、添加弹窗
 │       ├── chat.go             # 对话卡片、欢迎页、消息行、工具卡片
-│       ├── todo.go             # 右侧悬浮信息栏里的任务/计划面板
 │       ├── caps.go             # 右上角悬浮信息栏:任务在上、能力在下的公共栏与能力面板
 │       ├── schedule.go         # 定时任务管理对话框(列表/新增/启停/删除)
 │       ├── composer.go         # 输入框、Enter 处理、发送按钮
@@ -239,10 +240,10 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
     agent 没报上限时回落到「供应商 → 该模型」设置里的上下文长度；
   - 用量随会话持久化，重启后仍能看到上一轮数值；
 - **任务面板**：agent 的计划走 ACP 的 `plan` 更新，写进会话的 `Todo`（随 `state.json` 持久化），
-  显示在右侧悬浮信息栏的最上方（能力面板之上）；标题、完成进度与每步状态实时更新。
-  与能力面板**同宽（238）**、同一套卡片表面（圆角/边框/阴影/悬浮底色）、同样的标题行
-  （图标 + 标题 + 进度 + 折叠箭头）与同样的列表排版（状态图标 + 文字 + 右侧优先级）；
-  默认展开，折叠后只留一条「任务 1/3」的窄条，按会话记住折叠状态；
+  显示在右侧悬浮信息栏的最上方（能力面板之上）。面板**由内置 UI 插件 `chat-todo` 渲染**
+  （`plugins/TodoCard.aui` 随二进制嵌入，启动时编译并走 ada_t 的槽位/能力白名单），宿主只通过
+  `host.todo.get` 与 `todo` 事件提供数据；与能力面板**同宽（238）**、沿用同一套标题与列表排版，
+  默认展开，折叠后只留一条「任务 1/2」的窄条，按会话记住折叠状态；
 - **右上角悬浮能力面板**：统计当前机器人有多少**工具 / 技能 / 插件**，位于任务面板下方、
   与它同宽。工具与插件来自 agent 在
   `initialize` 结果的扩展字段 `_meta.ada.capabilities`（进程一就绪就能显示；非 ada 的 ACP agent
@@ -292,8 +293,11 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   → 用户配置目录 → cwd/`plugins` → exe 旁 `plugins`。没有 `ui` 段的目录（agent 插件）只记一条“跳过”，不影响启动。
 - **信任**：`ADA_CHAT_PLUGIN_KEYS` 指向 `{ "keyId": {"public": "<base64>"} }`；有 keyring 时要求预编译产物 +
   `plugin.sig.json` 签名，`ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名；没有 keyring = 本地开发模式，允许源码。
+- **内置任务面板插件**：`chat-todo`（`kind:"ui"`，槽位 `panel.todo`，能力 `host.todo.get`）
+  在宿主启动时装载，随二进制发布，不经过签名/安装根；源码在 `internal/plugins/TodoCard.aui`。
 - **宿主服务**：插件在 `ui.capabilities` 里声明后可用 `host.bots.list`、`host.sessions.list`、
-  `host.sessions.current`、`host.chat.append`、`host.settings.get`；声明了未暴露的服务会拒绝装载。
+  `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`；
+  声明了未暴露的服务会拒绝装载。
 - **主题**：宿主下发 Lobe token，组件里用 `ctx.theme()` / `theme.fg` 读取。
 - **边界**：插件与桌面同进程、完全可信；签名只保证产物没被换，不是能力沙箱（见 `docs/plugins.md`）。
 
