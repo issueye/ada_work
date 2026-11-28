@@ -148,6 +148,7 @@ ada_chat/
 │   ├── bot/                    # 工作区进程管理
 │   │   ├── supervisor.go       # 工作目录 → 一个 ACP 进程/一条连接
 │   │   └── bot.go              # agent 环境契约
+│   ├── plugins/                # 插件宿主(ada_t):槽位、能力白名单、信任、发现根
 │   └── ui/                     # 视图，读 app 并用 MyGo + Lobe 绘制
 │       ├── sidebar.go          # 添加机器人、机器人行、对话分组
 │       ├── bots.go             # 机器人图标/状态、工作目录选择、添加弹窗
@@ -164,7 +165,8 @@ ada_chat/
 
 分层：`internal/app` 不知道 MyGo 与 ACP；`internal/ui` 只读应用状态；
 `internal/bot` 实现 `app.BotEngine` 并把 ACP 事件回写到 App；
-`cmd/ada_chat` 把三者装进窗口。
+`internal/plugins` 只做界面扩展（ada_t 槽位），不装配 agent 插件；
+`cmd/ada_chat` 把四者装进窗口。
 
 ## 进程与工作区模型
 
@@ -278,6 +280,22 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
 > system prompt 里的身份段（名称/指令下一轮生效）；但 preset、模型与 LLM provider 仍是进程级共享，
 > 这是项目群组方向要补的核心缺口。replay provider 的游标也是进程级，多个机器人共用
 > replay preset 时会耗尽脚本；真实 LLM 不受此限。详见分析文档。
+
+## 插件（UI 功能包）
+
+插件给桌面界面加内容：一个目录一份 `plugin.json`（与 `ada_go` 共用形状），`ui` 段声明组件与槽位。
+`kind:"ui"` 是纯界面；`kind:"ts"`/`"go"` + `ui` 段是全栈插件（后端给 agent，界面给桌面）。
+
+- **构建**：`go run ../ada_t/cmd/adat plugin build <dir> -write` 生成 `ui/ui.manifest.json` 与 `ui.digest`；
+  `go run ../ada_t/cmd/adat plugin verify <dir>/ui` 校验产物。
+- **发现根**：`ADA_CHAT_PLUGINS`（多个按系统分隔符）→ `ADA_CHAT_INSTALL_ROOT`（缺省包内 `data/plugins`）
+  → 用户配置目录 → cwd/`plugins` → exe 旁 `plugins`。没有 `ui` 段的目录（agent 插件）只记一条“跳过”，不影响启动。
+- **信任**：`ADA_CHAT_PLUGIN_KEYS` 指向 `{ "keyId": {"public": "<base64>"} }`；有 keyring 时要求预编译产物 +
+  `plugin.sig.json` 签名，`ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名；没有 keyring = 本地开发模式，允许源码。
+- **宿主服务**：插件在 `ui.capabilities` 里声明后可用 `host.bots.list`、`host.sessions.list`、
+  `host.sessions.current`、`host.chat.append`、`host.settings.get`；声明了未暴露的服务会拒绝装载。
+- **主题**：宿主下发 Lobe token，组件里用 `ctx.theme()` / `theme.fg` 读取。
+- **边界**：插件与桌面同进程、完全可信；签名只保证产物没被换，不是能力沙箱（见 `docs/plugins.md`）。
 
 ## 验证
 

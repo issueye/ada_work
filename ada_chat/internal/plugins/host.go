@@ -9,6 +9,9 @@
 package plugins
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -98,9 +101,10 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 	}
 	b := embed.New(embed.Options{})
 	aa, err := adat.NewApp(pkg, adat.AppOptions{
-		Backend:  b,
-		SlotMode: true,
-		Logf:     func(f string, args ...any) { log.Printf("[plugin] "+f, args...) },
+		Backend:     b,
+		SlotMode:    true,
+		PluginTrust: pluginTrust(),
+		Logf:        func(f string, args ...any) { log.Printf("[plugin] "+f, args...) },
 	})
 	if err != nil {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
@@ -133,7 +137,44 @@ func (h *Host) Stop() {
 	_ = h.adat.Stop()
 }
 
-// —— 插件发现与装载 ——
+// pluginTrust 从 ADA_CHAT_PLUGIN_KEYS 读取 keyring:{ "keyId": {"public": "<base64>"} }。
+// 有 keyring 即要求签名与预编译产物(fail-closed);本地开发不配置即可。
+func pluginTrust() adat.PluginTrust {
+	path := strings.TrimSpace(os.Getenv("ADA_CHAT_PLUGIN_KEYS"))
+	if path == "" {
+		return adat.PluginTrust{}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		log.Printf("[plugin] 读取 keyring 失败: %v", err)
+		return adat.PluginTrust{RequireSignature: true, RequirePrebuilt: true}
+	}
+	var doc map[string]struct {
+		Public string `json:"public"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		log.Printf("[plugin] keyring 解析失败: %v", err)
+		return adat.PluginTrust{RequireSignature: true, RequirePrebuilt: true}
+	}
+	keys := map[string]ed25519.PublicKey{}
+	for id, k := range doc {
+		b, err := base64.StdEncoding.DecodeString(k.Public)
+		if err != nil || len(b) != ed25519.PublicKeySize {
+			log.Printf("[plugin] keyring 里的 %q 公钥非法,已忽略", id)
+			continue
+		}
+		keys[id] = ed25519.PublicKey(b)
+	}
+	if len(keys) == 0 {
+		log.Printf("[plugin] keyring 为空,拒绝装载插件")
+		return adat.PluginTrust{RequireSignature: true, RequirePrebuilt: true}
+	}
+	t := adat.PluginTrust{Keys: keys, RequireSignature: true, RequirePrebuilt: true}
+	if os.Getenv("ADA_CHAT_REQUIRE_SIGNATURE") == "0" {
+		t.RequireSignature = false
+	}
+	return t
+}
 
 // LoadRoots 扫描若干目录:每个含 plugin.json 的子目录是一个插件;
 // 根目录自身含 plugin.json 时也作为一个插件。
@@ -147,7 +188,11 @@ func (h *Host) LoadRoots(roots ...string) ([]string, []error) {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(root, plugin.ManifestName)); err == nil {
-			if id, err := h.LoadDir(root); err != nil {
+			if ok, err := hasUI(root); err != nil {
+				errs = append(errs, err)
+			} else if !ok {
+				log.Printf("[plugin] 跳过非 UI 插件 %s", root)
+			} else if id, err := h.LoadDir(root); err != nil {
 				errs = append(errs, err)
 			} else {
 				loaded = append(loaded, id)
@@ -169,6 +214,13 @@ func (h *Host) LoadRoots(roots ...string) ([]string, []error) {
 			if _, err := os.Stat(filepath.Join(dir, plugin.ManifestName)); err != nil {
 				continue
 			}
+			if ok, err := hasUI(dir); err != nil {
+				errs = append(errs, err)
+				continue
+			} else if !ok {
+				log.Printf("[plugin] 跳过非 UI 插件 %s", dir)
+				continue
+			}
 			if id, err := h.LoadDir(dir); err != nil {
 				errs = append(errs, err)
 			} else {
@@ -180,11 +232,36 @@ func (h *Host) LoadRoots(roots ...string) ([]string, []error) {
 	return loaded, errs
 }
 
+// hasUI 判断一个插件目录是否声明了 ui 段(纯 UI 插件 kind=ui 也算)。
+// 不调用 plugin.Load:agent 的清单(没有 ui 段)对 ada_t 是不合法的,
+// 这里只需要分类,真正的解析留给 LoadDir。
+func hasUI(dir string) (bool, error) {
+	b, err := os.ReadFile(filepath.Join(dir, plugin.ManifestName))
+	if err != nil {
+		return false, fmt.Errorf("读取插件清单 %s: %w", dir, err)
+	}
+	var head map[string]json.RawMessage
+	if err := json.Unmarshal(b, &head); err != nil {
+		return false, fmt.Errorf("插件清单 %s 不是合法 JSON: %w", dir, err)
+	}
+	if _, ok := head["ui"]; ok {
+		return true, nil
+	}
+	if _, ok := head["kind"]; ok {
+		return false, nil
+	}
+	// 没有 kind 的旧清单:entry 是组件名,按 UI 插件处理。
+	return true, nil
+}
+
 // LoadDir 编译并装载一个插件目录。
 func (h *Host) LoadDir(dir string) (string, error) {
 	pkg, man, err := adat.CompilePlugin(dir)
 	if err != nil {
 		return "", fmt.Errorf("编译插件 %s: %w", dir, err)
+	}
+	if err := h.checkCapabilities(man); err != nil {
+		return "", err
 	}
 	info, err := h.adat.LoadPlugin(pkg, man)
 	if err != nil {
@@ -192,6 +269,24 @@ func (h *Host) LoadDir(dir string) (string, error) {
 	}
 	log.Printf("插件已装载: %s v%s(%d 个槽位贡献)", info.ID, info.Version, len(info.Slots))
 	return info.ID, nil
+}
+
+// checkCapabilities 拒绝声明了宿主未暴露服务的插件(拼错能力名的常见来源)。
+// 通配能力交给运行时逐次判定,这里不展开。
+func (h *Host) checkCapabilities(m *plugin.Manifest) error {
+	exposed := map[string]bool{}
+	for _, c := range h.adat.HostCapabilities() {
+		exposed[c] = true
+	}
+	for _, c := range m.UICapabilities() {
+		if strings.Contains(c, "*") {
+			continue
+		}
+		if !exposed[c] {
+			return fmt.Errorf("插件 %s 声明了宿主未暴露的服务能力 %q", m.ID, c)
+		}
+	}
+	return nil
 }
 
 // Unload 卸载一个插件(UI 下一帧起不再画它的槽位)。
@@ -265,7 +360,7 @@ func (h *Host) Publish(a *app.App) {
 	old := h.snap.Swap(s)
 	if old != nil && old.ActiveID != s.ActiveID {
 		for _, info := range h.adat.Plugins() {
-		 _ = h.adat.EmitTo(info.ID, "session", map[string]any{"id": s.ActiveID, "title": s.ActiveTitle})
+			_ = h.adat.EmitTo(info.ID, "session", map[string]any{"id": s.ActiveID, "title": s.ActiveTitle})
 		}
 	}
 }
@@ -352,17 +447,17 @@ func defaultTokens() map[string]any {
 
 func tokensOf(tk *theme.Tokens) map[string]any {
 	return map[string]any{
-		"dark":    tk.Dark,
-		"bg":      hexOf(tk.BgLayout),
-		"panel":   hexOf(tk.BgContainer),
-		"elevated": hexOf(tk.BgElevated),
-		"fg":      hexOf(tk.Text),
-		"muted":   hexOf(tk.TextSecondary),
-		"tertiary": hexOf(tk.TextTertiary),
-		"accent":  hexOf(tk.Primary),
+		"dark":        tk.Dark,
+		"bg":          hexOf(tk.BgLayout),
+		"panel":       hexOf(tk.BgContainer),
+		"elevated":    hexOf(tk.BgElevated),
+		"fg":          hexOf(tk.Text),
+		"muted":       hexOf(tk.TextSecondary),
+		"tertiary":    hexOf(tk.TextTertiary),
+		"accent":      hexOf(tk.Primary),
 		"accentHover": hexOf(tk.PrimaryHover),
-		"border":  hexOf(tk.Border),
-		"radius":  float64(tk.BorderRadiusSM),
+		"border":      hexOf(tk.Border),
+		"radius":      float64(tk.BorderRadiusSM),
 	}
 }
 

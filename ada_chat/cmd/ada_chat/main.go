@@ -77,20 +77,37 @@ func main() {
 }
 
 // pluginRoots 返回插件搜索目录:ADA_CHAT_PLUGINS(可多个,按系统分隔符)、
-// 配置目录下的 plugins,以及当前目录/可执行文件旁的 plugins。
+// ADA_CHAT_INSTALL_ROOT 或包内 data/plugins(生产安装根)、配置目录下的 plugins,
+// 以及当前目录/可执行文件旁的 plugins(本地开发)。
 func pluginRoots() []string {
 	var roots []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		p = strings.TrimSpace(p)
+		if p == "" || seen[p] {
+			return
+		}
+		seen[p] = true
+		roots = append(roots, p)
+	}
 	if p := strings.TrimSpace(os.Getenv("ADA_CHAT_PLUGINS")); p != "" {
-		roots = append(roots, filepath.SplitList(p)...)
+		for _, one := range filepath.SplitList(p) {
+			add(one)
+		}
+	}
+	if p := strings.TrimSpace(os.Getenv("ADA_CHAT_INSTALL_ROOT")); p != "" {
+		add(p)
+	} else if exe, err := os.Executable(); err == nil {
+		add(filepath.Join(filepath.Dir(exe), "..", "data", "plugins"))
 	}
 	if dir, err := os.UserConfigDir(); err == nil {
-		roots = append(roots, filepath.Join(dir, "ada_chat", "plugins"))
+		add(filepath.Join(dir, "ada_chat", "plugins"))
 	}
 	if wd, err := os.Getwd(); err == nil {
-		roots = append(roots, filepath.Join(wd, "plugins"))
+		add(filepath.Join(wd, "plugins"))
 	}
 	if exe, err := os.Executable(); err == nil {
-		roots = append(roots, filepath.Join(filepath.Dir(exe), "plugins"))
+		add(filepath.Join(filepath.Dir(exe), "plugins"))
 	}
 	return roots
 }
