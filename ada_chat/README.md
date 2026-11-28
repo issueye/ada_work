@@ -134,6 +134,7 @@ ada_chat/
 │   ├── app/                    # 状态与行为（只依赖标准库）
 │   │   ├── app.go              # 机器人、会话、消息、偏好、事件回写
 │   │   ├── todo.go             # 会话任务列表(agent 计划)与持久化
+│   │   ├── capabilities.go     # agent 报告的工具/插件清单、工作区技能扫描
 │   │   ├── tools.go            # 工具调用类型与工具状态
 │   │   └── state.go            # 机器人/对话的 state.json 读写与重启后归一化
 │   ├── acp/                    # ACP 客户端：stdio JSON-RPC 2.0、session/update、反向权限
@@ -144,7 +145,8 @@ ada_chat/
 │       ├── sidebar.go          # 添加机器人、机器人行、对话分组
 │       ├── bots.go             # 机器人图标/状态、工作目录选择、添加弹窗
 │       ├── chat.go             # 对话卡片、欢迎页、消息行、工具卡片
-│       ├── todo.go             # 对话头部下方的任务/计划面板
+│       ├── todo.go             # 右侧悬浮信息栏里的任务/计划面板
+│       ├── caps.go             # 右上角悬浮信息栏:任务在上、能力在下的公共栏与能力面板
 │       ├── composer.go         # 输入框、Enter 处理、发送按钮
 │       ├── dialogs.go          # 设置、重命名、删除
 │       └── tools.go            # 可折叠的工具调用卡片
@@ -184,7 +186,7 @@ supervisor 直接持有子进程的 stdin/stdout，按 ACP 通讯：
 
 | ACP 方法 | 用途 |
 |---|---|
-| `initialize` | 声明客户端能力（当前不声明 fs/terminal） |
+| `initialize` | 声明客户端能力（当前不声明 fs/terminal）；读回 agent 的能力清单 `_meta.ada.capabilities`（工具名与插件 id，ada 的扩展字段，标准客户端会忽略） |
 | `session/new` | 每个 ada_chat 对话懒创建一个 agent session，`cwd` 是机器人工作目录 |
 | `session/prompt` | 发送一轮文本 |
 | `session/cancel` | 用户点「停止生成」时发通知 |
@@ -219,8 +221,25 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
 - 思考块是**自动收起**的：思考流式时展开，随后出现正文/工具、或这一轮结束，就折回标题行；
   用户想回看再点标题展开（展开状态保留到下一次同段思考结束）；
 - 工具卡片的展开内容**限高 320 DIP 并内部滚动**：参数与结果再长也不会把整条对话撑开；
+- **输入框下方显示本轮用量**：`缓存命中 60% · 上下文 2% (120/8.2k)`，悬停能看到输入/输出/缓存
+  的具体 token 与模型。数据来自 agent 在 `session/prompt` 结果里带回的扩展字段 `usage`
+  （`inputTokens`/`outputTokens`/`cacheRead`/`contextUsed`/`contextWindow`）：
+  - 缓存命中率 = `cacheRead / inputTokens`（整轮累加）；供应商没报缓存时**不显示**，而不是显示 0%；
+  - 上下文占比 = `contextUsed / contextWindow`，`contextUsed` 取最后一次请求的 prompt+completion；
+    agent 没报上限时回落到「供应商 → 该模型」设置里的上下文长度；
+  - 用量随会话持久化，重启后仍能看到上一轮数值；
 - **任务面板**：agent 的计划走 ACP 的 `plan` 更新，写进会话的 `Todo`（随 `state.json` 持久化），
-  固定在对话头部下方显示；标题、完成进度与每步状态实时更新，默认展开，可按会话折叠；
+  显示在右侧悬浮信息栏的最上方（能力面板之上）；标题、完成进度与每步状态实时更新。
+  与能力面板**同宽（238）**、同一套卡片表面（圆角/边框/阴影/悬浮底色）、同样的标题行
+  （图标 + 标题 + 进度 + 折叠箭头）与同样的列表排版（状态图标 + 文字 + 右侧优先级）；
+  默认展开，折叠后只留一条「任务 1/3」的窄条，按会话记住折叠状态；
+- **右上角悬浮能力面板**：统计当前机器人有多少**工具 / 技能 / 插件**，位于任务面板下方、
+  与它同宽。工具与插件来自 agent 在
+  `initialize` 结果的扩展字段 `_meta.ada.capabilities`（进程一就绪就能显示；非 ada 的 ACP agent
+  显示「—」而不是假的 0）。技能是工作区数据，由 ada_chat 扫描 `skills/` 与 `.ada/skills/`
+  （每个含 `SKILL.md` 的目录算一个，与 ada_go 的 skill-helper 同约定；自定义 `roots` 的 preset 暂不统计）。
+  整条信息栏贴住对话区右上角（`Attach` 不进布局，不挤动消息与输入框），三个类目可以展开名字列表，
+  点标题右侧箭头可收缩成一行「工具 N · 技能 M · 插件 K」，再点恢复；刷新按钮重新扫描技能；
 - 工具开始/结束走 `tool_call` / `tool_call_update`，
   `App.BotTool` 按 `turn + id` 建卡片并更新参数、结果、耗时；卡片**默认折叠**，只显示工具名、
   状态与耗时，点标题才展开参数和结果；
@@ -285,3 +304,5 @@ go test ./internal/bot -run TestACPInterop -v -count=1
   不再要求从包根启动。
 
 仍建议补：工作区单进程的 supervisor 测试。
+
+

@@ -56,6 +56,26 @@ func (a *App) BotTodo(botID, turn int, todo Todo) {
 	})
 }
 
+// BotUsage 记录某一轮所属会话的模型用量快照。
+//
+// 它只影响展示(输入框下方的缓存命中率/上下文占比),不参与模型请求;
+// 用量为 nil 时什么也不做——供应商没报就保留上一轮的值,不显示假 0%。
+func (a *App) BotUsage(botID, turn int, usage Usage) {
+	if usage.InputTokens == 0 && usage.OutputTokens == 0 && usage.CacheRead == 0 {
+		return
+	}
+	a.apply(func() {
+		_, s := a.botTurn(botID, turn)
+		if s == nil {
+			return
+		}
+		u := usage
+		u.At = a.now()
+		s.Usage = &u
+		a.persist()
+	})
+}
+
 // normalizeTodo 清洗 agent 输入:去空行、补默认值,并限制最多 50 步,
 // 避免一个异常 agent 把整个对话区撑爆。
 func normalizeTodo(t *Todo) {

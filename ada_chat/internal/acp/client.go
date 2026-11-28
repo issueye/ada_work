@@ -125,8 +125,18 @@ func (c *Client) Close() error {
 	return nil
 }
 
-// Initialize 完成 ACP 握手。
-func (c *Client) Initialize(ctx context.Context) error {
+// Capabilities 是 agent 在 initialize 扩展字段里报告的能力清单。
+//
+// 它是 ACP 之外的扩展:ada 把工具名与已装插件 id 放在
+// _meta.ada.capabilities 里,标准客户端会忽略。nil 表示对端没有报告
+// (例如非 ada 的 ACP agent),界面据此显示「未知」而不是 0。
+type Capabilities struct {
+	Tools   []string `json:"tools,omitempty"`
+	Plugins []string `json:"plugins,omitempty"`
+}
+
+// Initialize 完成 ACP 握手,返回 agent 报告的能力清单(可能为 nil)。
+func (c *Client) Initialize(ctx context.Context) (*Capabilities, error) {
 	params := map[string]any{
 		"protocolVersion": ProtocolVersion,
 		// 本宿主暂不实现 ACP 的文件/终端反向能力;声明 false,让 agent 走本地工具。
@@ -137,14 +147,19 @@ func (c *Client) Initialize(ctx context.Context) error {
 	}
 	var res struct {
 		ProtocolVersion int `json:"protocolVersion"`
+		Meta            struct {
+			Ada struct {
+				Capabilities *Capabilities `json:"capabilities"`
+			} `json:"ada"`
+		} `json:"_meta"`
 	}
 	if err := c.Call(ctx, "initialize", params, &res); err != nil {
-		return err
+		return nil, err
 	}
 	if res.ProtocolVersion != 0 && res.ProtocolVersion != ProtocolVersion {
-		return fmt.Errorf("acp: 协议版本不匹配: agent=%d client=%d", res.ProtocolVersion, ProtocolVersion)
+		return nil, fmt.Errorf("acp: 协议版本不匹配: agent=%d client=%d", res.ProtocolVersion, ProtocolVersion)
 	}
-	return nil
+	return res.Meta.Ada.Capabilities, nil
 }
 
 // NewSession 在 agent 上创建一个会话,返回 agent 侧的 sessionId。
@@ -163,16 +178,36 @@ func (c *Client) NewSession(ctx context.Context, cwd string) (string, error) {
 	return res.SessionID, nil
 }
 
-// Prompt 发送一轮用户输入,返回 stopReason(通常 end_turn/cancelled)。
-func (c *Client) Prompt(ctx context.Context, sessionID, text string) (string, error) {
+// Usage 是一轮的模型用量;agent 在 session/prompt 结果里作为扩展字段返回。
+//
+// 它是 ACP 之外的扩展(标准客户端会忽略):ada_chat 用它算输入框下方的
+// 缓存命中率与上下文占比。字段为 0 表示供应商没报,不能当成 0%。
+type Usage struct {
+	InputTokens   int    `json:"inputTokens,omitempty"`
+	OutputTokens  int    `json:"outputTokens,omitempty"`
+	CacheRead     int    `json:"cacheRead,omitempty"`
+	ContextUsed   int    `json:"contextUsed,omitempty"`
+	ContextWindow int    `json:"contextWindow,omitempty"`
+	Model         string `json:"model,omitempty"`
+}
+
+// TurnResult 是一轮 prompt 的结果。
+type TurnResult struct {
+	StopReason string
+	Usage      *Usage
+}
+
+// Prompt 发送一轮用户输入,返回 stopReason(通常 end_turn/cancelled)与用量。
+func (c *Client) Prompt(ctx context.Context, sessionID, text string) (TurnResult, error) {
 	var res struct {
 		StopReason string `json:"stopReason"`
+		Usage      *Usage `json:"usage,omitempty"`
 	}
 	err := c.Call(ctx, "session/prompt", map[string]any{
 		"sessionId": sessionID,
 		"prompt":    []map[string]any{{"type": "text", "text": text}},
 	}, &res)
-	return res.StopReason, err
+	return TurnResult{StopReason: res.StopReason, Usage: res.Usage}, err
 }
 
 // Cancel 发送 session/cancel 通知。

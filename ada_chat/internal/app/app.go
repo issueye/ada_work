@@ -56,6 +56,8 @@ type Session struct {
 	Messages []*Message `json:"messages,omitempty"`
 	// Todo 是 agent 当前的任务计划;随会话持久化,重启后仍可查看。
 	Todo *Todo `json:"todo,omitempty"`
+	// Usage 是最近一轮的模型用量;输入框下方显示缓存命中率与上下文占比。
+	Usage *Usage `json:"usage,omitempty"`
 }
 
 // Prefs 是用户在设置里保存的偏好。它同时写进本机配置文件。
@@ -215,6 +217,9 @@ type Bot struct {
 	State       BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
 	PID         int      `json:"-"`
 	Err         string   `json:"-"`
+	// Caps 是 agent 进程在 ACP initialize 里报告的工具/插件清单；进程级运行时数据，
+	// 不落盘。nil 表示还没握到手（或对端不报告能力）。
+	Caps *Capabilities `json:"-"`
 	// Icon 是 ui 侧图标表里的键，Color 是 #rrggbb。
 	Icon  string `json:"icon,omitempty"`
 	Color string `json:"color,omitempty"`
@@ -256,6 +261,10 @@ type App struct {
 	// DecideApproval 不能只靠界面队列来判断请求属于哪个机器人。
 	approvalMu    sync.Mutex
 	approvalOwner map[string]Approval
+
+	// skillsMu/skillsCache 缓存按工作区扫描到的技能清单(面板每帧读它)。
+	skillsMu    sync.Mutex
+	skillsCache map[string]skillsEntry
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。
@@ -882,6 +891,7 @@ func (a *App) StartBot(id int) {
 	bot.State = BotStarting
 	bot.Err = ""
 	bot.PID = 0
+	bot.Caps = nil
 	if a.Engine == nil {
 		bot.State = BotStopped
 		return
@@ -904,6 +914,7 @@ func (a *App) StopBot(id int) {
 	bot.State = BotStopped
 	bot.Err = ""
 	bot.PID = 0
+	bot.Caps = nil
 }
 
 // SetBotState 由引擎在进程/RPC 状态变化时调用；它总是回到 UI 线程再改状态。
@@ -916,6 +927,24 @@ func (a *App) SetBotState(id int, state BotState, pid int, errText string) {
 		bot.State = state
 		bot.PID = pid
 		bot.Err = errText
+		// 进程一旦不在运行，能力清单就作废：不能拿上一次的统计冒充当前状态。
+		if state != BotRunning {
+			bot.Caps = nil
+		}
+	})
+}
+
+// SetBotCaps 记录 agent 在 ACP initialize 里报告的能力清单（工具与插件）。
+//
+// 只在进程处于运行态时接受:停止/出错之后到达的握手结果属于过期数据,
+// 写进去会让面板把旧统计当成当前状态。
+func (a *App) SetBotCaps(id int, caps *Capabilities) {
+	a.apply(func() {
+		bot := a.BotByID(id)
+		if bot == nil || bot.State != BotRunning {
+			return
+		}
+		bot.Caps = caps
 	})
 }
 
@@ -1242,6 +1271,22 @@ func (a *App) botTurn(botID, turn int) (*Message, *Session) {
 		}
 	}
 	return nil, nil
+}
+
+// ContextWindowFor 按模型 id 在供应商配置里找上下文上限,供 UI 在 agent 没报
+// contextWindow 时兜底(用户可能只在设置里填过模型的上下文长度)。
+func (a *App) ContextWindowFor(model string) int {
+	model = strings.TrimSpace(model)
+	for _, p := range a.Prefs.Providers {
+		for _, m := range p.Models {
+			if model == "" || m.ID == model {
+				if m.ContextWindow > 0 {
+					return m.ContextWindow
+				}
+			}
+		}
+	}
+	return 0
 }
 
 // Clip 把文字裁到控件合适的长度：单行，末尾省略号。

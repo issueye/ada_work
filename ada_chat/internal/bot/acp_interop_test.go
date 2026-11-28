@@ -63,10 +63,32 @@ func (l *lockedApp) lastMessage(sessionID int) (text string, streaming bool, too
 	return m.Text, m.Streaming, len(m.Tools), true
 }
 
+func (l *lockedApp) caps(id int) *app.Capabilities {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.a.BotByID(id)
+	if b == nil || b.Caps == nil {
+		return nil
+	}
+	cp := *b.Caps
+	return &cp
+}
+
 func (l *lockedApp) approvals() []app.Approval {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return append([]app.Approval(nil), l.a.Approvals...)
+}
+
+func (l *lockedApp) usage(sessionID int) *app.Usage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s := l.a.SessionByID(sessionID)
+	if s == nil || s.Usage == nil {
+		return nil
+	}
+	cp := *s.Usage
+	return &cp
 }
 
 func (l *lockedApp) todo(sessionID int) *app.Todo {
@@ -212,6 +234,14 @@ func TestACPInterop(t *testing.T) {
 				todo := l.todo(sessionID)
 				if todo == nil || len(todo.Steps) != 2 {
 					t.Fatalf("ACP plan 事件没有映射成任务列表: %+v", todo)
+				}
+				if us := l.usage(sessionID); us == nil || us.InputTokens == 0 || us.ContextWindow == 0 {
+					t.Fatalf("session/prompt 的 usage 应写进会话: %+v", us)
+				}
+				// initialize 的能力清单要在进程就绪时就写进机器人:悬浮面板不依赖
+				// 第一轮消息就能统计工具与插件。
+				if caps := l.caps(botID); caps == nil || len(caps.Tools) == 0 || len(caps.Plugins) == 0 {
+					t.Fatalf("initialize 的能力清单应写进机器人: %+v", caps)
 				}
 				return
 			}

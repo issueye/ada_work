@@ -47,6 +47,20 @@ type Approval struct {
 	Timeout time.Duration
 }
 
+// Usage 是最近一轮的模型用量快照,输入框下方用它显示缓存命中率与上下文占比。
+//
+// CacheRead/InputTokens 为 0 表示供应商没报缓存,UI 显示「—」而不是 0%。
+// ContextUsed 是最后一次请求的 prompt+completion,ContextWindow 是模型上限。
+type Usage struct {
+	InputTokens   int       `json:"inputTokens,omitempty"`
+	OutputTokens  int       `json:"outputTokens,omitempty"`
+	CacheRead     int       `json:"cacheRead,omitempty"`
+	ContextUsed   int       `json:"contextUsed,omitempty"`
+	ContextWindow int       `json:"contextWindow,omitempty"`
+	Model         string    `json:"model,omitempty"`
+	At            time.Time `json:"at,omitempty"`
+}
+
 // PartKind 是一轮回答里的内容块类型。
 type PartKind int
 

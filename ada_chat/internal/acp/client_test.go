@@ -102,10 +102,21 @@ func TestInitializeNewSessionPrompt(t *testing.T) {
 		if req.Method != "initialize" {
 			t.Errorf("第一个方法应为 initialize,实际 %s", req.Method)
 		}
-		agent.respond(req.ID, map[string]any{"protocolVersion": 1})
+		agent.respond(req.ID, map[string]any{
+			"protocolVersion": 1,
+			"_meta": map[string]any{"ada": map[string]any{"capabilities": map[string]any{
+				"tools":   []string{"read_file", "shell_exec"},
+				"plugins": []string{"fs-local", "text-helper"},
+			}}},
+		})
 	}()
-	if err := client.Initialize(ctx); err != nil {
+	caps, err := client.Initialize(ctx)
+	if err != nil {
 		t.Fatalf("initialize 失败: %v", err)
+	}
+	// 能力清单是 ACP 之外的扩展:hydrate 到 Capabilities,供悬浮面板统计。
+	if caps == nil || len(caps.Tools) != 2 || len(caps.Plugins) != 2 {
+		t.Fatalf("initialize 应解析 _meta.ada.capabilities,实际 %+v", caps)
 	}
 
 	go func() {
@@ -134,11 +145,18 @@ func TestInitializeNewSessionPrompt(t *testing.T) {
 				"content":       map[string]any{"type": "text", "text": "hello"},
 			},
 		})
-		agent.respond(req.ID, map[string]any{"stopReason": "end_turn"})
+		agent.respond(req.ID, map[string]any{"stopReason": "end_turn", "usage": map[string]any{
+			"inputTokens": 100, "outputTokens": 20, "cacheRead": 60,
+			"contextUsed": 120, "contextWindow": 8192, "model": "deepseek-chat",
+		}})
 	}()
-	stop, err := client.Prompt(ctx, "s1", "hi")
-	if err != nil || stop != "end_turn" {
-		t.Fatalf("prompt 失败: %q %v", stop, err)
+	got, err := client.Prompt(ctx, "s1", "hi")
+	if err != nil || got.StopReason != "end_turn" {
+		t.Fatalf("prompt 失败: %q %v", got.StopReason, err)
+	}
+	if got.Usage == nil || got.Usage.InputTokens != 100 || got.Usage.CacheRead != 60 ||
+		got.Usage.ContextWindow != 8192 || got.Usage.Model != "deepseek-chat" {
+		t.Fatalf("usage 解码不符: %+v", got.Usage)
 	}
 	select {
 	case got := <-updates:
@@ -183,12 +201,19 @@ func TestReversePermissionRequest(t *testing.T) {
 		if !strings.Contains(string(resp.Result), `"optionId":"allow_once"`) {
 			t.Errorf("权限响应结果不符: %s", resp.Result)
 		}
-		agent.respond(req.ID, map[string]any{"stopReason": "end_turn"})
+		agent.respond(req.ID, map[string]any{"stopReason": "end_turn", "usage": map[string]any{
+			"inputTokens": 100, "outputTokens": 20, "cacheRead": 60,
+			"contextUsed": 120, "contextWindow": 8192, "model": "deepseek-chat",
+		}})
 	}()
 
-	stop, err := client.Prompt(ctx, "s1", "hi")
-	if err != nil || stop != "end_turn" {
-		t.Fatalf("prompt 失败: %q %v", stop, err)
+	got, err := client.Prompt(ctx, "s1", "hi")
+	if err != nil || got.StopReason != "end_turn" {
+		t.Fatalf("prompt 失败: %q %v", got.StopReason, err)
+	}
+	if got.Usage == nil || got.Usage.InputTokens != 100 || got.Usage.CacheRead != 60 ||
+		got.Usage.ContextWindow != 8192 || got.Usage.Model != "deepseek-chat" {
+		t.Fatalf("usage 解码不符: %+v", got.Usage)
 	}
 }
 
@@ -215,7 +240,7 @@ func TestInitializeRejectsMismatchedVersion(t *testing.T) {
 		req := agent.read()
 		agent.respond(req.ID, map[string]any{"protocolVersion": 2})
 	}()
-	if err := client.Initialize(ctx); err == nil {
+	if _, err := client.Initialize(ctx); err == nil {
 		t.Fatal("协议版本不匹配应失败")
 	}
 }

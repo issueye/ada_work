@@ -64,6 +64,9 @@ type instance struct {
 	acpTurns      map[int]string
 	acpApprovals  map[string]chan bool
 	acpPermission int
+	// caps 是 agent 在 initialize 里报告的能力清单;进程级,同工作区的机器人共享。
+	// nil 表示对端没报告(非 ada 的 ACP agent),界面显示「未知」而不是 0。
+	caps *app.Capabilities
 
 	// lastActivity 是最近一次收到进展的时间(会话更新/工具事件/审批请求),
 	// idleHit 记这一轮是不是被「长时间没有新进展」掐断的。
@@ -227,9 +230,11 @@ func (s *Supervisor) Start(b *app.Bot) error {
 	if r, ok := s.instances[key]; ok {
 		r.bots[b.ID] = struct{}{}
 		state, pid, errText := r.state, r.pid, r.err
-		workspace := r.workspace
+		workspace, caps := r.workspace, r.caps
 		s.mu.Unlock()
 		s.app.SetBotState(b.ID, state, pid, errText)
+		// 同工作区的机器人共享进程,也共享这份能力清单。
+		s.app.SetBotCaps(b.ID, caps)
 		if state == app.BotRunning {
 			s.app.SetBotInfo(b.ID, s.app.Prefs.Model, workspace)
 		}
@@ -366,10 +371,19 @@ func (s *Supervisor) bindACP(r *instance) {
 	})
 }
 
+// appCapabilities 把 ACP 客户端的能力类型转成界面用的类型;nil 原样返回,
+// 界面据此区分「对端没报告」与「报告了 0 个」。
+func appCapabilities(c *acp.Capabilities) *app.Capabilities {
+	if c == nil {
+		return nil
+	}
+	return &app.Capabilities{Tools: c.Tools, Plugins: c.Plugins}
+}
+
 func (s *Supervisor) acpConnect(r *instance, b *app.Bot) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err := r.acp.Initialize(ctx)
+	caps, err := r.acp.Initialize(ctx)
 	if err != nil {
 		s.mu.Lock()
 		r.acpErr = "ACP 初始化失败: " + errText(err)
@@ -381,6 +395,11 @@ func (s *Supervisor) acpConnect(r *instance, b *app.Bot) {
 		s.failed(r, "ACP 初始化失败: "+errText(err))
 		return
 	}
+	// 能力清单在 acpReady 关闭前写入,后加入同工作区的机器人才能拿到它。
+	appCaps := appCapabilities(caps)
+	s.mu.Lock()
+	r.caps = appCaps
+	s.mu.Unlock()
 	close(r.acpReady)
 	if r.stopping.Load() || !s.current(r) {
 		return
@@ -390,6 +409,7 @@ func (s *Supervisor) acpConnect(r *instance, b *app.Bot) {
 	members := s.members(r)
 	s.mu.Unlock()
 	for _, id := range members {
+		s.app.SetBotCaps(id, appCaps)
 		s.app.SetBotInfo(id, s.app.Prefs.Model, b.Workspace)
 	}
 }
@@ -806,7 +826,15 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ses
 		r.acpTurns[turn] = session
 		s.mu.Unlock()
 
-		stop, perr := r.acp.Prompt(maxCtx, session, text)
+		pr, perr := r.acp.Prompt(maxCtx, session, text)
+		// 用量在取消/成功两种结局都可能带回来:先落盘,再决定这一轮怎么结束。
+		if perr == nil && pr.Usage != nil {
+			s.app.BotUsage(b.ID, turn, app.Usage{
+				InputTokens: pr.Usage.InputTokens, OutputTokens: pr.Usage.OutputTokens,
+				CacheRead: pr.Usage.CacheRead, ContextUsed: pr.Usage.ContextUsed,
+				ContextWindow: pr.Usage.ContextWindow, Model: pr.Usage.Model,
+			})
+		}
 
 		s.mu.Lock()
 		if bind, ok := r.acpBindings[session]; ok && bind.Turn == turn {
@@ -816,7 +844,7 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ses
 		s.mu.Unlock()
 
 		manual := s.takeCanceled(turn)
-		if manual || stop == "cancelled" {
+		if manual || pr.StopReason == "cancelled" {
 			s.app.BotTurnDone(b.ID, turn, "")
 			return
 		}

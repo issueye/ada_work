@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
@@ -22,8 +24,80 @@ func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
 	mui.Column(c).Shrink(0).Padding(12, 16, 14, 16).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Width(conversationWidth).MaxWidthPercent(100).AlignItems(mui.Stretch).Children(func() {
 			u.composerCard(c, tk)
+			u.composerStats(c, tk)
 		})
 	})
+}
+
+// composerStats 在输入框下方显示最近一轮的缓存命中率与上下文占比。
+//
+// 数据来自 agent 在 session/prompt 结果里带回的 usage;供应商没报(或这轮还没跑)
+// 时整行隐藏,不显示「0%」这种假数据。上下文上限优先用 agent 报的,其次用设置里
+// 该模型填过的上下文长度。
+func (u *UI) composerStats(c *mui.Context, tk *theme.Tokens) {
+	s := u.App.Current()
+	if s == nil || s.Usage == nil {
+		return
+	}
+	us := s.Usage
+	window := us.ContextWindow
+	if window <= 0 {
+		window = u.App.ContextWindowFor(us.Model)
+	}
+	var parts []string
+	if us.InputTokens > 0 && us.CacheRead > 0 {
+		parts = append(parts, "缓存命中 "+percentOf(us.CacheRead, us.InputTokens))
+	}
+	if window > 0 && us.ContextUsed > 0 {
+		parts = append(parts, "上下文 "+percentOf(us.ContextUsed, window)+
+			" ("+tokensText(us.ContextUsed)+"/"+tokensText(window)+")")
+	}
+	if len(parts) == 0 {
+		return
+	}
+	detail := fmt.Sprintf("本轮输入 %d / 输出 %d；缓存命中 %d", us.InputTokens, us.OutputTokens, us.CacheRead)
+	if us.Model != "" {
+		detail += "；模型 " + us.Model
+	}
+	if after := u.App.ContextWindowFor(us.Model); after > 0 && us.ContextWindow <= 0 {
+		detail += fmt.Sprintf("；上下文上限 %d（来自设置）", after)
+	}
+	row := mui.Row(c).Padding(4, 8, 0, 8).Gap(10).Justify(mui.End).AlignItems(mui.Center)
+	row.Children(func() {
+		for i, part := range parts {
+			if i > 0 {
+				display.Text(c, "·", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+			}
+			txt := display.Text(c, part, display.TextProps{Type: display.TextSecondary, FontSize: 11})
+			overlay.Tooltip(c, txt, detail, overlay.TooltipProps{})
+		}
+	})
+}
+
+// percentOf 计算整数百分比并夹到 0..100(上下文用量可能因估算/输出略超上限)。
+func percentOf(n, total int) string {
+	if total <= 0 {
+		return "—"
+	}
+	p := n * 100 / total
+	if p < 0 {
+		p = 0
+	}
+	if p > 100 {
+		p = 100
+	}
+	return strconv.Itoa(p) + "%"
+}
+
+// tokensText 把 token 数写成便于扫读的短文本:不足 1k 显示原数,否则 1.2k。
+func tokensText(n int) string {
+	if n < 1000 {
+		return strconv.Itoa(n)
+	}
+	if n < 10000 {
+		return strconv.FormatFloat(float64(n)/1000, 'f', 1, 64) + "k"
+	}
+	return strconv.Itoa(n/1000) + "k"
 }
 
 func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) {

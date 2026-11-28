@@ -44,10 +44,11 @@ func (u *UI) chatPanel(c *mui.Context) {
 			}
 			u.chatHeader(c, tk)
 			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-			u.todoPanel(c, tk)
 			mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {
 				u.transcript(c, tk)
 				u.scrollToEndButton(c, tk)
+				// 右上角的悬浮信息栏(任务 + 能力):Attach 不进布局,也不占消息区的高度。
+				u.sidePanels(c, tk)
 			})
 			u.composerArea(c, tk)
 		})

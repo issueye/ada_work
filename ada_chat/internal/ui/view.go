@@ -92,6 +92,10 @@ type UI struct {
 	pending func()
 	// todoOpen 按会话保存任务面板的展开状态;默认展开。
 	todoOpen map[int]*bool
+	// capsOpen 是对话区右上角「能力」悬浮面板的展开状态;默认展开。
+	capsOpen bool
+	// capsLists 按类目(工具/技能/插件)保存名字列表的展开状态。
+	capsLists map[string]*bool
 
 	// Plugins 是插件宿主（可空：没有插件时界面与原来完全一致）。
 	Plugins *plugins.Host
@@ -106,6 +110,7 @@ func New(a *app.App) *UI {
 		settings:     form.New(a.Prefs),
 		botDraft:     app.Bot{Workspace: a.Workspace},
 		activeID:     a.ActiveID,
+		capsOpen:     true,
 	}
 }
 
