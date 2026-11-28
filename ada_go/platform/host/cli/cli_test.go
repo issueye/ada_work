@@ -25,7 +25,7 @@ var agentEnable = []string{
 	"agent-loop", "approval-gate", "compaction-basic", "fs-local",
 	"llm-openai", "llm-replay", "plan", "seam-approval", "seam-fs", "seam-llm",
 	"seam-prompts", "seam-session", "seam-tools", "session-jsonl", "session-memory",
-	"session-stats", "system-prompt", "text-helper", "tool-helper",
+	"session-stats", "system-prompt", "text-helper", "tool-helper", "schedule-helper",
 }
 
 // agentEnableJSON 返回 agent 候选集合的 JSON 数组,extra 追加在末尾。

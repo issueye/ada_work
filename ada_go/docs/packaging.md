@@ -87,17 +87,18 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 
 ## 4. preset 的 allowlist
 
-`plugins/` 是唯一的插件目录,共 **52 个 Go 内置插件 + 9 个内置 TS 插件**
+`plugins/` 是唯一的插件目录,共 **47 个 Go 内置插件 + 9 个内置 TS 插件**
 (`text`/`shell`/`memory`/`http`/`plugin`/`skill`/`git`/`task`/`command-helper`);发布
 preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里的插件):
 
 - `agent-release`: agent-loop、plan、session-memory/stats、system-prompt、seam-llm + llm-replay、
-  seam-fs + fs-local、seam-tools、compaction-basic、text/memory/task/tool-helper(TS/Go)、
+  seam-fs + fs-local、seam-tools、compaction-basic、text/memory/task/tool/schedule-helper(TS/Go)、
   llm-retry(可重试错误自动退避重试 2 次)、context-inject(把 AGENTS.md/README.md 注入
   system prompt,文件缺失跳过),以及 shell 栈(seam-shell + shell-local +
   shell-guard + seam-sandbox + sandbox-none + shell-helper、git-helper、command-helper);
   `system-prompt.tools` 会附上记忆、计划
-  (`plan_set`/`plan_update`/`plan_show`)与 `tool_find`/`tool_exec` 的使用规则;
+  (`plan_set`/`plan_update`/`plan_show`)、定时任务(`schedule_create` 等)与
+  `tool_find`/`tool_exec` 的使用规则;
 - `workspace-release`: 再增加 seam/workspace + workspace-local + workspace-guard + workspace-helper,
   不启用 shell 栈;
 - `agent-real-release`(可选): 用 `llm-openai` 替换 `llm-replay`,同样带 shell 栈。

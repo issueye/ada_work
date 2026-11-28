@@ -135,6 +135,8 @@ ada_chat/
 │   │   ├── app.go              # 机器人、会话、消息、偏好、事件回写
 │   │   ├── todo.go             # 会话任务列表(agent 计划)与持久化
 │   │   ├── capabilities.go     # agent 报告的工具/插件清单、工作区技能扫描
+│   │   ├── cron.go             # 5 段 cron 解析与「下一次触发」
+│   │   ├── schedules.go        # 定时任务清单(.ada/schedules.json)、CRUD 与调度循环
 │   │   ├── tools.go            # 工具调用类型与工具状态
 │   │   └── state.go            # 机器人/对话的 state.json 读写与重启后归一化
 │   ├── acp/                    # ACP 客户端：stdio JSON-RPC 2.0、session/update、反向权限
@@ -147,6 +149,7 @@ ada_chat/
 │       ├── chat.go             # 对话卡片、欢迎页、消息行、工具卡片
 │       ├── todo.go             # 右侧悬浮信息栏里的任务/计划面板
 │       ├── caps.go             # 右上角悬浮信息栏:任务在上、能力在下的公共栏与能力面板
+│       ├── schedule.go         # 定时任务管理对话框(列表/新增/启停/删除)
 │       ├── composer.go         # 输入框、Enter 处理、发送按钮
 │       ├── dialogs.go          # 设置、重命名、删除
 │       └── tools.go            # 可折叠的工具调用卡片
@@ -240,6 +243,13 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   （每个含 `SKILL.md` 的目录算一个，与 ada_go 的 skill-helper 同约定；自定义 `roots` 的 preset 暂不统计）。
   整条信息栏贴住对话区右上角（`Attach` 不进布局，不挤动消息与输入框），三个类目可以展开名字列表，
   点标题右侧箭头可收缩成一行「工具 N · 技能 M · 插件 K」，再点恢复；刷新按钮重新扫描技能；
+- **定时任务**：用户区 Popover →「定时任务」打开管理面板（列表 / 新增 / 立即运行 / 启停 / 删除）。
+  任务写入工作区的 `.ada/schedules.json`，与 agent 的 `schedule_create` / `schedule_list` /
+  `schedule_delete` / `schedule_toggle` **共用同一份清单**（agent 建的任务会出现在面板里）。
+  宿主每 20 秒检查一次，到点把任务的 prompt 发进该工作区的「定时·标题」会话跑一轮；
+  同一任务复用同一个会话，用户没在读时标未读，错过的触发点只补跑最近一次。
+  cron 是 5 段（分 时 日 月 周，按本机时区），表单会先校验；**关掉窗口后不再执行**
+  （没有桌面宿主时 agent 只能管理清单，不会自己跑）；
 - 工具开始/结束走 `tool_call` / `tool_call_update`，
   `App.BotTool` 按 `turn + id` 建卡片并更新参数、结果、耗时；卡片**默认折叠**，只显示工具名、
   状态与耗时，点标题才展开参数和结果；
@@ -304,5 +314,6 @@ go test ./internal/bot -run TestACPInterop -v -count=1
   不再要求从包根启动。
 
 仍建议补：工作区单进程的 supervisor 测试。
+
 
 

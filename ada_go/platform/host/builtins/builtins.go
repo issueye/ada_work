@@ -52,6 +52,7 @@ import (
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
 	acphelper "github.com/issueye/ada_go_v2/plugins/tool/acp-helper"
+	toolschedule "github.com/issueye/ada_go_v2/plugins/tool/schedule-helper"
 	toolhelper "github.com/issueye/ada_go_v2/plugins/tool/tool-helper"
 	toolworkspace "github.com/issueye/ada_go_v2/plugins/tool/workspace-helper"
 )
@@ -87,6 +88,7 @@ func Plugins() map[string]func() kernel.Plugin {
 		"workspace-helper": toolworkspace.Plugin,
 		"tool-helper":      toolhelper.Plugin,
 		"acp-helper":       acphelper.Plugin,
+		"schedule-helper":  toolschedule.Plugin,
 		"seam-shell":       seamshell.Plugin,
 		"shell-local":      shelllocal.Plugin,
 		"shell-guard":      shellguard.Plugin,

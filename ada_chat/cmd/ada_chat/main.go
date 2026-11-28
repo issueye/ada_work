@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -37,6 +38,9 @@ func main() {
 	state.SetDispatch(dispatch)
 	view.SetDispatch(dispatch)
 
+	// 定时任务循环:每 20 秒检查一次所有机器人工作区;窗口关闭时停。
+	stopSchedules := state.StartScheduleLoop(20 * time.Second)
+
 	// 插件宿主(可选):没有插件时界面不变;单个插件失败只记日志。
 	host, err := plugins.New(state, dispatch)
 	if err != nil {
@@ -58,6 +62,7 @@ func main() {
 		view.SetWindow(win)
 	})
 	runErr := mygo.App.Run()
+	stopSchedules()
 	if host != nil {
 		host.Stop()
 	}

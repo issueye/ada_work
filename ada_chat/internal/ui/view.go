@@ -66,6 +66,11 @@ type UI struct {
 	deleteID   int
 	approvalUp bool
 
+	// 定时任务对话框:当前草稿与校验错误。
+	schedUp                            bool
+	schedTitle, schedCron, schedPrompt string
+	schedErr                           string
+
 	botDraft  app.Bot
 	botEditID int
 	botErr    string
@@ -149,6 +154,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.deleteDialog(c)
 		u.botDialog(c)
 		u.approvalDialog(c)
+		u.scheduleDialog(c)
 		feedback.ToastHost(c, feedback.ToastHostProps{})
 	})
 }

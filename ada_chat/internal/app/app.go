@@ -265,6 +265,10 @@ type App struct {
 	// skillsMu/skillsCache 缓存按工作区扫描到的技能清单(面板每帧读它)。
 	skillsMu    sync.Mutex
 	skillsCache map[string]skillsEntry
+
+	// schedMu/schedCache 缓存按工作区读到的定时任务清单(面板每帧读它)。
+	schedMu    sync.Mutex
+	schedCache map[string]schedEntry
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。

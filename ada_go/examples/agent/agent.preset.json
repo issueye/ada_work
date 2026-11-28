@@ -19,7 +19,7 @@
     "seam-tools",
     "session-jsonl",
     "session-memory",
-    "session-stats",
+    "session-stats", "schedule-helper",
     "system-prompt",
     "text-helper",
     "tool-helper"
@@ -68,3 +68,4 @@
     }
   }
 }
+

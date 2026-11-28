@@ -257,6 +257,7 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 				u.menuRow(c, tk, lucide.Bot(), "Agent", "路径", u.openAgentSettings)
 				u.menuRow(c, tk, lucide.Cpu(), "供应商", "模型", u.openProviderSettings)
 				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "名称", u.openSettings)
+				u.menuRow(c, tk, lucide.CalendarClock(), "定时任务", "cron", u.openSchedules)
 				icon, hint := lucide.Moon(), "浅色"
 				if theme.TokensOf(c).Dark {
 					icon, hint = lucide.Sun(), "深色"

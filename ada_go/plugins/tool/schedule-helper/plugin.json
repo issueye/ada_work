@@ -1,0 +1,12 @@
+{
+  "id": "schedule-helper",
+  "name": "schedule-helper",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "tools",
+      "fs"
+    ]
+  }
+}

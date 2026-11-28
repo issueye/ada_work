@@ -1,0 +1,99 @@
+# tool-schedule-helper：定时任务工具
+
+> 对应插件：`plugins/tool/schedule-helper`（Go）。配套 `platform/sched` 的 cron 语义与
+> 桌面宿主 `ada_chat` 的调度循环。共享清单的字段是与桌面端的**跨仓库契约**，
+> 改字段要同时改 `ada_chat/internal/app/schedules.go`。
+
+## 1. 它做什么 / 不做什么
+
+做：让模型管理一份**定时任务清单**——创建、查看、停用、删除。
+
+不做：到点执行。agent 进程不自己跑定时回合；
+
+- 清单落在工作区 `.ada/schedules.json`，桌面宿主 `ada_chat` 每 20 秒检查一次，
+  到点后把任务的 `prompt` 作为用户消息发进该工作区的会话，跑完整 agent 回合；
+- 没有桌面宿主在运行时任务**不会触发**（工具返回值里如实说明这一点）；
+- 清单是**两边共享**的：agent 用 fs seam 读写，桌面端用本地文件读写；两边都是整文件
+  原子写，同时修改时以后写者为准（不做跨进程锁，见 §5）。
+
+## 2. 工具
+
+| 工具 | 入参 | 返回 |
+|---|---|---|
+| `schedule_create` | `cron`(必填)、`prompt`(必填)、`title`、`enabled` | `{id,title,cron,enabled,next,count,rev}` |
+| `schedule_list` | `limit`（缺省 50） | `{count,tasks:[{id,title,cron,prompt(enabled 时长),next,lastRunAt,lastStatus,lastError}]}` |
+| `schedule_delete` | `id` | `{deleted,count}`；不存在时报错 |
+| `schedule_toggle` | `id`、`enabled`(可省略=取反) | `{id,enabled,next?}` |
+
+- `cron` 是 5 段（分 时 日 月 周），语义与 `platform/sched.ParseCron` 完全一致：
+  `*`/`*/step`/`a`/`a-b`/`a-b/step`/逗号列表/月份与星期英文缩写；`@daily` 这类快捷语法不支持；
+  日与周都受限时「任一满足」。
+- `next` 用 agent 的本地时区算出来，只用于展示；桌面端以自己算的为准（同一台机器上一致）。
+- 上限：任务 200 条、title 120 字符、prompt 4000 字符（schema 先拒绝，处理器再兜底）。
+- 工具失败一律返回 `StatusError` + 可读文本（非法 cron、坏清单、找不到 id），不静默成功。
+
+## 3. 共享清单格式
+
+路径：`<workspace>/.ada/schedules.json`；`fs` 侧写作 `/workspace/.ada/schedules.json`。
+
+```json
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "sch-1a2b3c4d",
+      "title": "每日趋势",
+      "cron": "0 9 * * *",
+      "prompt": "总结今天的 GitHub 趋势",
+      "enabled": true,
+      "botId": 1,
+      "sessionId": 7,
+      "createdAt": "2026-11-28T18:30:00+08:00",
+      "lastRunAt": "2026-11-29T09:00:03+08:00",
+      "lastStatus": "ok",
+      "lastError": ""
+    }
+  ]
+}
+```
+
+- `botId`/`sessionId`/`last*` 由桌面宿主填写与更新；agent 创建任务时留空，只读展示。
+  `sessionId` 是「定时·标题」会话的 id，首次触发时由桌面端创建并回写。
+- `lastStatus` 为 `ok`/`error`；`error` 时 `lastError` 给出原因（cron 非法、机器人不存在等）。
+- 文件不存在 = 空清单（不是错误）；坏 JSON 报错且不改写文件。
+
+## 4. 接入
+
+```json
+{ "enable": ["schedule-helper", "seam-fs", "fs-local", ...] }
+```
+
+`inject.required` 是 `tools` 与 `fs`：清单读写走 fs seam，工作区根由调用 ctx 的
+workspace 绑定解析（ACP 下是 `session/new` 的 cwd）。
+
+发布 preset（`scripts/package.ps1` 的 `$agentBase`）与 `examples/agent/agent.preset.json`
+已启用它；`acp-release` 同样包含（桌面端 `ada_chat` 用的就是这份）。
+
+## 5. 已知边界
+
+| 边界 | 说明 |
+|---|---|
+| 没有桌面宿主就不执行 | agent 只管理清单；执行在 `ada_chat` 的调度循环里（窗口关闭即停） |
+| catch-up 只补一次 | 桌面端启动时若有错过的触发点，只补跑最近一次，之后按 cron 正常 |
+| 并发写 | 两边不做跨进程锁；同时改同一条会以后写者为准（整文件原子写，不会写坏文件） |
+| 时区 | cron 按运行机器本地时区解释；跨时区主机不一致是已知限制 |
+| 无时区/秒级调度 | 只支持 5 段；秒级用 `every` 语义不在本工具范围 |
+
+## 6. 测试
+
+`plugins/tool/schedule-helper/schedule_helper_test.go`：
+
+| 用例 | 覆盖 |
+|---|---|
+| `TestCreateListToggleDelete` | 创建落盘、列表带 next、启停、删除、删不存在的 id 报错 |
+| `TestCreateRejectsBadInput` | 4 段/越界/`@daily`/空 prompt/超长字段全部拒绝且不落盘 |
+| `TestListPreservesHostFields` | 桌面端写的 `last*` 在 list 里可见，agent 追加任务不清掉宿主任务 |
+| `TestListHandlesCorruptedStore` | 坏 JSON 报错、不改写文件 |
+
+桌面端对应的测试在 `ada_chat/internal/app/schedules_test.go`（cron、清单读写、到点触发、
+catch-up 与手动运行）。
