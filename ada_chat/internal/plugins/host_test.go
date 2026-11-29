@@ -86,6 +86,88 @@ func TestPluginTrustDisabled(t *testing.T) {
 	}
 }
 
+// 内置用量插件随宿主启动装载,并把当前会话的用量发布进快照。
+func TestBuiltinUsagePlugin(t *testing.T) {
+	a := &app.App{ActiveID: 1}
+	a.Prefs.Providers = []app.Provider{{
+		Models: []app.ModelSpec{{ID: "m", ContextWindow: 1000000}},
+	}}
+	a.Sessions = []*app.Session{{ID: 1, Title: "t", Usage: &app.Usage{
+		InputTokens: 16384, OutputTokens: 128, CacheRead: 60,
+		ContextUsed: 16384, ContextWindow: 8192, Model: "m",
+	}}}
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+	found := false
+	for _, p := range h.Plugins() {
+		if p.ID == usagePluginID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("内置用量插件未装载: %+v", h.Plugins())
+	}
+	h.Publish(a)
+	snap := h.snapshot()
+	if !snap.Usage.Active || snap.Usage.InputTokens != 16384 || snap.Usage.CacheRead != 60 {
+		t.Fatalf("用量快照不正确: %+v", snap.Usage)
+	}
+	if snap.Usage.ContextWindow != 1000000 {
+		t.Fatalf("上限应优先用设置里的 1,000,000: %+v", snap.Usage)
+	}
+	if snap.UsageKey == "" {
+		t.Fatal("UsageKey 应非空,供变化检测使用")
+	}
+}
+
+// 内置 MCP 管理插件随宿主装载;配置落在当前机器人工作区的 .ada/mcp.json。
+func TestBuiltinMCPPlugin(t *testing.T) {
+	dir := t.TempDir()
+	a := &app.App{ActiveID: 1}
+	a.Bots = []*app.Bot{{ID: 1, Name: "bot", Workspace: dir}}
+	a.Sessions = []*app.Session{{ID: 1, BotID: 1}}
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+	found := false
+	for _, p := range h.Plugins() {
+		if p.ID == mcpPluginID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("MCP 管理插件未装载: %+v", h.Plugins())
+	}
+	h.Publish(a)
+	info := h.mcpInfo()
+	if !info.Available || info.Path != filepath.Join(dir, ".ada", "mcp.json") {
+		t.Fatalf("MCP 配置路径不正确: %+v", info)
+	}
+	updated, err := h.saveMCP([]MCPServerInfo{{Name: "filesystem", Command: "npx",
+		Args: []string{"-y", "@modelcontextprotocol/server-filesystem", "."}}})
+	if err != nil {
+		t.Fatalf("保存 MCP 配置失败: %v", err)
+	}
+	if len(updated.Servers) != 1 || updated.Servers[0].Name != "filesystem" {
+		t.Fatalf("保存后的配置不正确: %+v", updated)
+	}
+	raw, err := os.ReadFile(updated.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(raw) {
+		t.Fatalf("MCP 配置不是合法 JSON: %s", raw)
+	}
+	if _, err := h.saveMCP([]MCPServerInfo{{Name: "bad name", Command: "x"}}); err == nil {
+		t.Fatal("非法服务器名应被拒绝")
+	}
+}
+
 // 内置任务面板插件随宿主启动装载,并把当前会话的任务发布进快照。
 func TestBuiltinTodoPlugin(t *testing.T) {
 	a := &app.App{ActiveID: 1}

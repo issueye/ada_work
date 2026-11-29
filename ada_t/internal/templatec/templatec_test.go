@@ -409,3 +409,23 @@ func TestLayoutAttributesAccepted(t *testing.T) {
   <Spacer height="10" />
 </Column>`)
 }
+
+// TestPopoverPanes:<Popover> 必须恰好两个子节点(锚点 + 面板)。
+func TestPopoverPanes(t *testing.T) {
+	compileOK(t, `<Column>
+  <Popover a-bind:open="state.open" placement="top" a-on:change="onOpen">
+    <Row><Text>锚点</Text></Row>
+    <Column><Text>面板</Text></Column>
+  </Popover>
+</Column>`)
+	for _, src := range []string{
+		`<Column><Popover><Row><Text>锚点</Text></Row></Popover></Column>`,
+		`<Column><Popover><Row><Text>锚点</Text></Row><Column><Text>面板</Text></Column><Text>多余</Text></Popover></Column>`,
+	} {
+		if _, _, err := Compile(src, Options{}); err == nil {
+			t.Fatalf("子节点数不对时应报错: %s", src)
+		} else if !strings.Contains(err.Error(), "Popover") {
+			t.Fatalf("应报告 Popover 子节点错误: %v", err)
+		}
+	}
+}

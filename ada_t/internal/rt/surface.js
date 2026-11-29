@@ -764,7 +764,7 @@ function assignInto(obj, segs, value, holder, rootKey) {
 // 四、渲染:Plan → widget 树(JSON)
 // ============================================================
 
-const containerTags = new Set(['Column', 'Row', 'Scroll', 'Split'])
+const containerTags = new Set(['Column', 'Row', 'Scroll', 'Split', 'Popover'])
 
 function truthy(v) {
   return v !== undefined && v !== null && v !== false && v !== 0 && v !== ''

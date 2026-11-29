@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/overlay"
 
 	"github.com/issueye/ada_t/backend"
 	"github.com/issueye/ada_t/internal/colorval"
@@ -188,19 +189,22 @@ type winInput struct {
 	idxs  map[string]*int
 	f32s  map[string]*float32
 	lists map[string]*ui.ListState
+	pops  map[string]*bool
 	sText map[string]string
 	sNum  map[string]float64
 	sBool map[string]bool
 	sIdx  map[string]int
 	sF32  map[string]float32
+	sPop  map[string]bool
 }
 
 func newWinInput() *winInput {
 	return &winInput{
 		texts: map[string]*string{}, nums: map[string]*float64{}, bools: map[string]*bool{},
 		idxs: map[string]*int{}, f32s: map[string]*float32{}, lists: map[string]*ui.ListState{},
+		pops:  map[string]*bool{},
 		sText: map[string]string{}, sNum: map[string]float64{}, sBool: map[string]bool{},
-		sIdx: map[string]int{}, sF32: map[string]float32{},
+		sIdx: map[string]int{}, sF32: map[string]float32{}, sPop: map[string]bool{},
 	}
 }
 
@@ -283,6 +287,31 @@ func (w *winInput) syncBool(key string, jsVal bool, report func(any)) *bool {
 	return ptr
 }
 
+// syncPopover 取 Popover 的开关指针。它和 a-model 布尔不同:开合由原生
+// 弹层改变(点锚点、点外部、Esc),JS 侧的 open 只是初始/外部控制值;
+// 因此只有 JS 值相对上一帧发生变化时才覆盖本地指针,否则用户刚打开
+// 的弹层会被一帧后到达的旧值关掉。
+func (w *winInput) syncPopover(key string, jsVal bool, has bool) *bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ptr, ok := w.pops[key]
+	if !ok {
+		s := jsVal
+		w.pops[key] = &s
+		if has {
+			w.sPop[key] = jsVal
+		}
+		return &s
+	}
+	if has {
+		if old, seen := w.sPop[key]; !seen || old != jsVal {
+			*ptr = jsVal
+			w.sPop[key] = jsVal
+		}
+	}
+	return ptr
+}
+
 // syncIdx 是 Segmented 的整数选择绑定(镜像 syncBool 的双向语义)。
 func (w *winInput) syncIdx(key string, jsVal int, report func(any)) *int {
 	w.mu.Lock()
@@ -323,6 +352,25 @@ func replay(c *ui.Context, n *widget.Node, winID string, in *winInput, fire back
 
 func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire backend.DispatchFunc) ui.Element {
 	switch n.Tag {
+	case "Popover":
+		// 两个子节点:第一个是锚点,第二个是弹层面板。开合由 mygo 原生
+		// PopoverBase 管理(点锚点/点外部/Esc);JS 的 open 只做初始值和
+		// 外部控制,变化通过 change 事件回传。
+		if len(n.Children) != 2 {
+			return applyLayout(ui.Column(c), n.Props)
+		}
+		anchor := replayEl(c, n.Children[0], winID, in, fire)
+		openProp, hasOpen := n.Props["open"].(bool)
+		ptr := in.syncPopover(n.ID, openProp, hasOpen)
+		wasOpen := *ptr
+		place := parsePlacement(n.Props["placement"])
+		panel := overlay.Popover(c, anchor, ptr, overlay.PopoverProps{Placement: place}, func() {
+			replay(c, n.Children[1], winID, in, fire)
+		})
+		if wasOpen != *ptr {
+			fireEvent(n, winID, "change", map[string]any{"open": *ptr}, fire)
+		}
+		return panel
 	case "Column", "Row":
 		var el ui.Element
 		if n.Tag == "Column" {
@@ -859,6 +907,19 @@ func parseAlign(s string) ui.Align {
 		return ui.Baseline
 	}
 	return ui.Start
+}
+
+// parsePlacement 把模板里的 placement 文本折成 lobe 的弹层方位;缺省在下方。
+func parsePlacement(v any) overlay.Placement {
+	switch strings.ToLower(strings.TrimSpace(stringOf(v))) {
+	case "top":
+		return overlay.Top
+	case "left":
+		return overlay.Left
+	case "right":
+		return overlay.Right
+	}
+	return overlay.Bottom
 }
 
 // parseColor 支持 #rgb/#rgba/#rrggbb/#rrggbbaa 与有限命名色(令牌化之前的过渡)。

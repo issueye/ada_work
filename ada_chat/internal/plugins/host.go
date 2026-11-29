@@ -78,8 +78,11 @@ type Snapshot struct {
 	Messages    int
 	Prefs       PrefsInfo
 	Todo        TodoInfo
+	Usage       UsageInfo
 	// TodoKey 只用于宿主自己的变化检测,不暴露给插件。
 	TodoKey string
+	// UsageKey 同上:插件只读 Usage,键留在宿主。
+	UsageKey string
 }
 
 // Host 持有 ada_t 应用、embed 后端与插件生命周期。
@@ -113,7 +116,7 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
 	}
 	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa}
-	allSlots := append(append([]string(nil), slots...), SlotTodoPanel)
+	allSlots := append(append([]string(nil), slots...), SlotTodoPanel, SlotComposerStats)
 	for _, s := range allSlots {
 		if err := aa.RegisterSlot(s); err != nil {
 			_ = aa.Stop()
@@ -124,6 +127,14 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 	if err := h.loadBuiltinTodo(); err != nil {
 		_ = aa.Stop()
 		return nil, fmt.Errorf("任务面板插件不可用: %w", err)
+	}
+	if err := h.loadBuiltinUsage(); err != nil {
+		_ = aa.Stop()
+		return nil, fmt.Errorf("用量插件不可用: %w", err)
+	}
+	if err := h.loadBuiltinMCP(); err != nil {
+		_ = aa.Stop()
+		return nil, fmt.Errorf("MCP 管理插件不可用: %w", err)
 	}
 	aa.OnPluginEvent(h.onPluginEvent)
 	aa.SetTheme(defaultTokens()) // 首帧前给一份默认主题,后续随外观切换
@@ -366,11 +377,19 @@ func (h *Host) Publish(a *app.App) {
 		s.Messages = len(cur.Messages)
 		s.Todo = todoInfoOf(cur)
 		s.TodoKey = todoKeyOf(cur)
+		s.Usage = usageInfoOf(a, cur)
+		s.UsageKey = usageKeyOf(a, cur)
 	}
 	old := h.snap.Swap(s)
 	if old == nil {
+		// 首帧也要发一次 session:依赖当前会话的插件(如 MCP 管理)
+		// 在装载时读到的是空快照,靠这次事件补上工作区。
+		h.emitAll("session", map[string]any{"id": s.ActiveID, "title": s.ActiveTitle})
 		if s.TodoKey != "" {
 			h.emitAll("todo", s.Todo)
+		}
+		if s.UsageKey != "" {
+			h.emitAll("usage", s.Usage)
 		}
 		return
 	}
@@ -380,6 +399,9 @@ func (h *Host) Publish(a *app.App) {
 	// 计划更新只在内容真的变化时推:每帧都推会让插件白白重渲染。
 	if old.TodoKey != s.TodoKey {
 		h.emitAll("todo", s.Todo)
+	}
+	if old.UsageKey != s.UsageKey {
+		h.emitAll("usage", s.Usage)
 	}
 }
 
@@ -425,6 +447,11 @@ func (h *Host) exposeServices() {
 	})
 	_ = h.adat.ExposeHost("host", "settings.get", func() PrefsInfo { return h.snapshot().Prefs })
 	_ = h.adat.ExposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
+	_ = h.adat.ExposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
+	_ = h.adat.ExposeHost("host", "mcp.get", func() MCPInfo { return h.mcpInfo() })
+	_ = h.adat.ExposeHost("host", "mcp.save", func(servers []MCPServerInfo) (MCPInfo, error) {
+		return h.saveMCP(servers)
+	})
 }
 
 // onUI 把 fn 送到 UI 线程并等待完成(超时只记日志,不阻塞 JS loop 太久)。

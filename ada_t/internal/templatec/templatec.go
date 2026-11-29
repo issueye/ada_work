@@ -155,10 +155,11 @@ var nativeTags = map[string]map[string]bool{
 	"Table":         {"rows": true, "columns": true, "fields": true, "follow-end": true, "fill": true, "fill-x": true, "fill-y": true, "grow": true, "height": true},
 	"Spacer":        {"width": true, "height": true},
 	"Divider":       {"color": true, "height": true, "animate": true, "animate-ease": true, "animate-delay": true, "transition": true, "transition-ease": true, "enter": true, "exit": true, "enter-y": true, "enter-opacity": true, "enter-scale": true, "exit-y": true, "exit-opacity": true, "exit-scale": true, "transition-delay": true, "exit-delay": true, "x": true, "y": true, "scale": true, "scale-x": true, "scale-y": true, "rotate": true, "blur": true, "keyframes": true, "keyframes-property": true, "keyframes-duration": true, "keyframes-run": true, "keyframes-repeat": true, "keyframes-alternate": true, "keyframes-ease": true, "keyframes-delay": true, "timeline": true, "timeline-run": true, "timeline-repeat": true, "timeline-alternate": true, "timeline-ease": true, "timeline-delay": true, "stagger": true, "stagger-from": true},
+	"Popover":       {"open": true, "placement": true},
 }
 
 // containers 是可以有子节点的标签;其余标签的子节点只能是文本(标签文本)。
-var containers = map[string]bool{"Column": true, "Row": true, "Scroll": true, "Split": true}
+var containers = map[string]bool{"Column": true, "Row": true, "Scroll": true, "Split": true, "Popover": true}
 
 var eventsAllowed = map[string]bool{"click": true, "input": true, "change": true, "submit": true, "action": true, "dismiss": true}
 
@@ -224,6 +225,10 @@ func (c *compiler) build(src string) (*Node, error) {
 	if err := checkSplitPanes(root); err != nil {
 		return nil, err
 	}
+	// <Popover> 必须恰好两个子节点:锚点 + 面板
+	if err := checkPopoverPanes(root); err != nil {
+		return nil, err
+	}
 	c.assignIDs(root)
 	return root, nil
 }
@@ -241,6 +246,26 @@ func checkSplitPanes(n *Node) error {
 	for _, br := range n.Branches {
 		for _, ch := range br.Children {
 			if err := checkSplitPanes(ch); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkPopoverPanes 递归校验 Popover 子节点数。
+func checkPopoverPanes(n *Node) error {
+	if n.K == "el" && n.Tag == "Popover" && len(n.Children) != 2 {
+		return &Error{Code: CodeTemplate, Message: "<Popover> 必须恰好两个子节点(锚点 + 面板)"}
+	}
+	for _, ch := range n.Children {
+		if err := checkPopoverPanes(ch); err != nil {
+			return err
+		}
+	}
+	for _, br := range n.Branches {
+		for _, ch := range br.Children {
+			if err := checkPopoverPanes(ch); err != nil {
 				return err
 			}
 		}
@@ -571,13 +596,13 @@ func sortStrings(s []string) {
 // validateChild 校验父子合法性。
 func (c *compiler) validateChild(parent *Node, child *Node) error {
 	if child.K == "comp" {
-		if parent.Tag == "Column" || parent.Tag == "Row" || parent.Tag == "Scroll" || parent.Tag == "Split" {
+		if parent.Tag == "Column" || parent.Tag == "Row" || parent.Tag == "Scroll" || parent.Tag == "Split" || parent.Tag == "Popover" {
 			return nil
 		}
-		return &Error{Code: CodeTemplate, Message: "组件标签只能出现在 Column/Row/Scroll/Split 容器里"}
+		return &Error{Code: CodeTemplate, Message: "组件标签只能出现在 Column/Row/Scroll/Split/Popover 容器里"}
 	}
 	switch parent.Tag {
-	case "Column", "Row", "Scroll", "Split":
+	case "Column", "Row", "Scroll", "Split", "Popover":
 		return nil
 	case "Text":
 		// 裸文本已被包成 el.Text(Parts 承载内容)

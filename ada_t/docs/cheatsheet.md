@@ -110,6 +110,7 @@ export default {
 |---|---|
 | `AlertDialog` | a-model 开关(双向)/ title / message / buttons="取消,确定" / a-on:action({index,label}) / a-on:dismiss |
 | `Progress` | value(0..1)/ width |
+| `Popover` | **两个子节点**:锚点 + 面板;`a-bind:open`(布尔)/ placement(top/bottom/left/right)/ a-on:change({open});点锚点打开,点外部或 Esc 关闭 |
 | `ctx.toast(msg)` | 窗口底部提示(几秒消失) |
 
 ### 动画

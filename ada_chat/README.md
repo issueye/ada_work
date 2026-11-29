@@ -150,7 +150,11 @@ ada_chat/
 │   │   └── bot.go              # agent 环境契约
 │   ├── plugins/                # 插件宿主(ada_t):槽位、能力白名单、信任、发现根
 │   │   ├── todo.go             # 内置任务面板插件:编译 TodoCard.aui、host.todo.get、todo 事件
-│   │   └── TodoCard.aui        # 任务面板组件(嵌入二进制,走 UI 插件运行时)
+│   │   ├── TodoCard.aui        # 任务面板组件(嵌入二进制,走 UI 插件运行时)
+│   │   ├── usage.go            # 内置用量插件:host.usage.get、usage 事件、上下文上限归一
+│   │   ├── UsageCard.aui       # 用量行 + 上下文/缓存 Popover 组件
+│   │   ├── mcp.go              # 内置 MCP 管理:读写工作区 .ada/mcp.json、host.mcp.get/save
+│   │   └── McpCard.aui         # 设置页的 MCP 服务器列表/新增/删除/保存组件
 │   └── ui/                     # 视图，读 app 并用 MyGo + Lobe 绘制
 │       ├── sidebar.go          # 添加机器人、机器人行、对话分组
 │       ├── bots.go             # 机器人图标/状态、工作目录选择、添加弹窗
@@ -232,14 +236,21 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
 - 思考块是**自动收起**的：思考流式时展开，随后出现正文/工具、或这一轮结束，就折回标题行；
   用户想回看再点标题展开（展开状态保留到下一次同段思考结束）；
 - 工具卡片的展开内容**限高 320 DIP 并内部滚动**：参数与结果再长也不会把整条对话撑开；
-- **输入框下方居中显示本轮用量**：`缓存命中 60% · 上下文 2% (120/8.2k)`，悬停能看到输入/输出/缓存
-  的具体 token 与模型。数据来自 agent 在 `session/prompt` 结果里带回的扩展字段 `usage`
-  （`inputTokens`/`outputTokens`/`cacheRead`/`contextUsed`/`contextWindow`）：
+- **输入框下方居中显示本轮用量**：`缓存命中 60% · 上下文 1% (120/8.2K)`，点这一行会弹出
+  上下文/缓存明细的**原生 Popover**（`上下文已用 1%`、进度条、缓存读取、本轮输入/输出、
+  剩余上下文、模型）。整行与弹层**由内置 UI 插件 `chat-usage` 渲染**
+  （`plugins/UsageCard.aui` 随二进制嵌入，槽位 `composer.stats`），宿主只通过
+  `host.usage.get` 与 `usage` 事件提供数据，不再在 Go 里拼用量文字：
   - 缓存命中率 = `cacheRead / inputTokens`（整轮累加）；始终显示，供应商没报或本轮无命中时为 0%；
   - 上下文占比 = `contextUsed / contextWindow`，`contextUsed` 取最后一次请求的 prompt+completion；
     上限**优先用「供应商 → 该模型」设置里的上下文长度**（例如 1,000,000 显示为 `1M`），
     设置里没填时才回落到 agent 上报的值（agent 没拿到模型元数据时会报保守的 8192）；
   - 用量随会话持久化，重启后仍能看到上一轮数值；
+- **MCP 服务器管理**：设置里的插件区有「MCP 服务器」页，由内置 UI 插件
+  `chat-mcp` 渲染。它列出当前会话所属机器人工作区的 `.ada/mcp.json`，支持新增/
+  删除并保存；agent 侧 `provider/mcp-client` 默认读同一个文件，保存后重启机器人
+  进程即可拿到远端工具。页面通过 `host.mcp.get` / `host.mcp.save` 读写，不自己
+  执行 server。
 - **任务面板**：agent 的计划走 ACP 的 `plan` 更新，写进会话的 `Todo`（随 `state.json` 持久化），
   显示在右侧悬浮信息栏的最上方（能力面板之上）。面板**由内置 UI 插件 `chat-todo` 渲染**
   （`plugins/TodoCard.aui` 随二进制嵌入，启动时编译并走 ada_t 的槽位/能力白名单），宿主只通过
@@ -296,9 +307,15 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   `plugin.sig.json` 签名，`ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名；没有 keyring = 本地开发模式，允许源码。
 - **内置任务面板插件**：`chat-todo`（`kind:"ui"`，槽位 `panel.todo`，能力 `host.todo.get`）
   在宿主启动时装载，随二进制发布，不经过签名/安装根；源码在 `internal/plugins/TodoCard.aui`。
+- **内置用量插件**：`chat-usage`（`kind:"ui"`，槽位 `composer.stats`，能力 `host.usage.get`）
+  同样随二进制装载；缓存比、上下文比与点击后的 Popover 都在 `internal/plugins/UsageCard.aui`，
+  宿主的 Go 输入框不再拼用量文字。
+- **内置 MCP 管理插件**：`chat-mcp`（`kind:"ui"`，槽位 `settings.tab`，能力
+  `host.mcp.get` / `host.mcp.save`）；页面只读写工作区 `.ada/mcp.json`，server
+  由 agent 的 `provider/mcp-client` 在进程启动时连接。
 - **宿主服务**：插件在 `ui.capabilities` 里声明后可用 `host.bots.list`、`host.sessions.list`、
-  `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`；
-  声明了未暴露的服务会拒绝装载。
+  `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、`host.usage.get`、
+  `host.mcp.get`、`host.mcp.save`；声明了未暴露的服务会拒绝装载。
 - **主题**：宿主下发 Lobe token，组件里用 `ctx.theme()` / `theme.fg` 读取。
 - **边界**：插件与桌面同进程、完全可信；签名只保证产物没被换，不是能力沙箱（见 `docs/plugins.md`）。
 

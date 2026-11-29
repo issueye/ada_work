@@ -1,11 +1,11 @@
 package ui
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
 	"ada_chat/internal/app"
+	chatplugins "ada_chat/internal/plugins"
 	mui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
 	"github.com/lobehub/lobe-mygo/pkg/action"
@@ -13,7 +13,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
@@ -24,90 +23,22 @@ func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
 	mui.Column(c).Shrink(0).Padding(12, 16, 14, 16).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Width(conversationWidth).MaxWidthPercent(100).AlignItems(mui.Stretch).Children(func() {
 			u.composerCard(c, tk)
-			u.composerStats(c, tk)
+			u.composerUsage(c)
 		})
 	})
 }
 
-// composerStats 在输入框下方显示最近一轮的缓存命中率与上下文占比。
+// composerUsage 把输入框下方的用量行交给内置 UI 插件(chat-usage)渲染。
 //
-// 数据来自 agent 在 session/prompt 结果里带回的 usage;这轮还没跑时整行隐藏。
-// 上下文上限优先用「供应商 → 该模型」的设置:agent 在没拿到模型元数据时会回落到
-// 一个保守的默认值(8192),直接用它会让 1M 上下文的模型看起来像 8k。agent 报的
-// 值只在设置里没填时兜底,并在悬停提示里注明两者的差异。
-func (u *UI) composerStats(c *mui.Context, tk *theme.Tokens) {
-	s := u.App.Current()
-	if s == nil || s.Usage == nil {
+// 宿主只提供 host.usage.get 数据;缓存比、上下文比和点击后的弹层都在
+// UsageCard.aui 里,避免把展示逻辑写进 Go,也方便以后换一套用量视图。
+func (u *UI) composerUsage(c *mui.Context) {
+	if !u.hasPluginSlot(chatplugins.SlotComposerStats) {
 		return
 	}
-	us := s.Usage
-	window, fromSettings := us.ContextWindow, false
-	if w := u.App.ContextWindowFor(us.Model); w > 0 {
-		window, fromSettings = w, true
-	}
-	var parts []string
-	if us.InputTokens > 0 {
-		// 缓存命中率始终给一个数:供应商没报缓存时按 0% 展示,比藏起来更容易
-		// 判断「这一轮到底有没有命中」。
-		parts = append(parts, "缓存命中 "+percentOf(us.CacheRead, us.InputTokens))
-	}
-	if window > 0 && us.ContextUsed > 0 {
-		parts = append(parts, "上下文 "+percentOf(us.ContextUsed, window)+
-			" ("+tokensText(us.ContextUsed)+"/"+tokensText(window)+")")
-	}
-	if len(parts) == 0 {
-		return
-	}
-	detail := fmt.Sprintf("本轮输入 %d / 输出 %d；缓存命中 %d", us.InputTokens, us.OutputTokens, us.CacheRead)
-	if us.Model != "" {
-		detail += "；模型 " + us.Model
-	}
-	if fromSettings {
-		detail += fmt.Sprintf("；上下文上限 %d（设置）", window)
-		if us.ContextWindow > 0 && us.ContextWindow != window {
-			detail += fmt.Sprintf("；agent 上报 %d", us.ContextWindow)
-		}
-	}
-	row := mui.Row(c).Padding(4, 8, 0, 8).Gap(10).Justify(mui.Center).AlignItems(mui.Center)
-	row.Children(func() {
-		for i, part := range parts {
-			if i > 0 {
-				display.Text(c, "·", display.TextProps{Type: display.TextSecondary, FontSize: 11})
-			}
-			txt := display.Text(c, part, display.TextProps{Type: display.TextSecondary, FontSize: 11})
-			overlay.Tooltip(c, txt, detail, overlay.TooltipProps{})
-		}
+	mui.Row(c).Padding(4, 8, 0, 8).Justify(mui.Center).AlignItems(mui.Center).Children(func() {
+		u.pluginSlot(c, chatplugins.SlotComposerStats)
 	})
-}
-
-// percentOf 计算整数百分比并夹到 0..100(上下文用量可能因估算/输出略超上限)。
-func percentOf(n, total int) string {
-	if total <= 0 {
-		return "—"
-	}
-	p := n * 100 / total
-	if p < 0 {
-		p = 0
-	}
-	if p > 100 {
-		p = 100
-	}
-	return strconv.Itoa(p) + "%"
-}
-
-// tokensText 把 token 数写成便于扫读的短文本:不足 1k 显示原数,1.2k,超过 1M 用 M。
-func tokensText(n int) string {
-	if n < 1000 {
-		return strconv.Itoa(n)
-	}
-	if n < 1000000 {
-		if n < 10000 {
-			return strconv.FormatFloat(float64(n)/1000, 'f', 1, 64) + "k"
-		}
-		return strconv.Itoa(n/1000) + "k"
-	}
-	text := strconv.FormatFloat(float64(n)/1000000, 'f', 1, 64)
-	return strings.TrimSuffix(text, ".0") + "M"
 }
 
 func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) {
