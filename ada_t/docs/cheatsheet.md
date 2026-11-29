@@ -110,6 +110,7 @@ export default {
 |---|---|
 | `AlertDialog` | a-model 开关(双向)/ title / message / buttons="取消,确定" / a-on:action({index,label}) / a-on:dismiss |
 | `Progress` | value(0..1)/ width |
+| `ctx.toast(msg)` | 窗口底部提示(几秒消失) |
 
 ### 动画
 
@@ -129,7 +130,36 @@ export default {
 - `transition` 可动画:尺寸、颜色、阴影;`enter`/`exit` 需要父元素在上一帧存在。
 - 可动画的属性:`opacity`、`width`/`height`、`background`、`hover-background`、`border-color`、`color`/`hover-color`。
 - 颜色/透明度标记为 `NonMotion`:系统要求减少动效时仍然过渡;尺寸类会直接到位。
-| `ctx.toast(msg)` | 窗口底部提示(几秒消失) |
+
+### 独立变换
+
+容器/文本/图标都支持:
+
+| 属性 | 说明 |
+|---|---|
+| `x` / `y` | 位移(DIP);有 `animate` 时按目标平滑移动 |
+| `scale` / `scale-x` / `scale-y` | 缩放(0.9 = 小 10%);`scale` 两轴一起 |
+| `rotate` | 顺时针角度 |
+| `blur` | 高斯模糊(DIP);标记为 `NonMotion` |
+
+### 关键帧 / 循环
+
+| 属性 | 说明 |
+|---|---|
+| `keyframes` | `0%:0;50%:1;100%:0`;时间可写百分比或毫秒绝对值 |
+| `keyframes-property` | `opacity`(缺省)/ `blur` / `scale` / `scale-x` / `scale-y` / `rotate` / `x` / `y` / `width` / `height` |
+| `keyframes-duration` | 百分比帧的总时长(ms,缺省 1000) |
+| `keyframes-repeat` | 额外播放次数;`forever` 无限循环 |
+| `keyframes-alternate` | 奇数轮反向播放 |
+| `keyframes-run` | 变化时重播(可 `a-bind`) |
+| `keyframes-ease` / `keyframes-delay` | 缓动 / 首次延迟 |
+| `timeline` | 多轨:`opacity:0>1@0-200;x:-20>0@50-300`(`from>to@start-end`,ms) |
+| `timeline-repeat` / `timeline-alternate` / `timeline-run` / `timeline-ease` / `timeline-delay` | 时间线播放参数 |
+
+### 列表 stagger
+
+父容器设置 `stagger="30"`(ms),子项按顺序递增进入/退出延迟;`stagger-from="end"` 反向。
+只有声明了 `transition`/`enter`/`exit` 的子项参与;也可用 `transition-delay` / `exit-delay` 单独覆盖。
 
 ## 样式(scoped)
 
@@ -137,7 +167,11 @@ export default {
 color / hover-color / background / hover-background / gap / padding / width / height / min-width /
 max-width / min-height / max-height / basis / radius / border / border-color / clip / cursor /
 opacity / z-index / animate / animate-ease / animate-delay / transition / transition-ease / enter / exit /
-enter-y / enter-opacity / enter-scale / exit-y / exit-opacity / exit-scale / shadow / shadow-y / shadow-color / shadow2 / shadow2-y / shadow2-color /
+enter-y / enter-opacity / enter-scale / exit-y / exit-opacity / exit-scale / transition-delay / exit-delay /
+x / y / scale / scale-x / scale-y / rotate / blur / keyframes / keyframes-property / keyframes-duration /
+keyframes-run / keyframes-repeat / keyframes-alternate / keyframes-ease / keyframes-delay / timeline /
+timeline-run / timeline-repeat / timeline-alternate / timeline-ease / timeline-delay / stagger / stagger-from /
+shadow / shadow-y / shadow-color / shadow2 / shadow2-y / shadow2-color /
 single-line / max-lines / line-height / size / grow。颜色 `#hex` 或有限命名色。
 令牌按组件隔离,静态属性优先于 class 令牌。
 

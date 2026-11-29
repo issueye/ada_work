@@ -120,6 +120,13 @@ func TestLayoutStylePropsAccepted(t *testing.T) {
   opacity: 0.9;
   shadow2: 32;
   max-height: 200;
+  x: 0;
+  scale: 1;
+  rotate: 0;
+  blur: 0;
+  keyframes-property: opacity;
+  timeline-ease: out;
+  stagger: 20;
 }`)
 	if err != nil {
 		t.Fatalf("布局属性应通过: %v", err)

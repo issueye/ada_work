@@ -396,11 +396,15 @@ func TestExprErrorUsesEUIEXPR(t *testing.T) {
 func TestLayoutAttributesAccepted(t *testing.T) {
 	compileOK(t, `<Column width="238" border="1" border-color="#e5e5e5" radius="8"
   shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" clip cursor="pointer" opacity="0.9" z-index="2"
-  hover-background="#f8f8f8">
-  <Row padding="9,10,9,10">
+  hover-background="#f8f8f8" stagger="26" stagger-from="end">
+  <Row padding="9,10,9,10" transition="180" transition-delay="10" exit-delay="20"
+    x="0" y="0" scale="1" scale-x="1" scale-y="1" rotate="0" blur="0"
+    keyframes="0%:0;100%:1" keyframes-property="opacity" keyframes-duration="600"
+    keyframes-repeat="forever" keyframes-alternate="true" keyframes-ease="in-out">
     <Icon name="list-todo" size="14" />
     <Text font-weight="600" italic underline hover-color="#333" max-lines="2" single-line line-height="1.45" min-width="0" grow>标题</Text>
   </Row>
+  <Column timeline="opacity:0>1@0-200;y:20>0@50-300" timeline-repeat="forever" timeline-alternate="true" />
   <Divider color="#e5e5e5" height="2" />
   <Spacer height="10" />
 </Column>`)

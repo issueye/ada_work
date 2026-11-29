@@ -273,6 +273,16 @@ app.UnloadPlugin("hello")                                                 // 视
 可用 `enter-y`/`exit-y`/`enter-opacity`/`exit-opacity`/`enter-scale`/`exit-scale` 调整);
 它还能顺带过渡尺寸、背景、边框与阴影。
 
+更复杂的动效:
+
+- **独立变换**:`x`/`y`(位移)、`scale`/`scale-x`/`scale-y`、`rotate`、`blur`;带 `animate` 时平滑变化。
+- **关键帧/循环**:`keyframes="0%:0;50%:1;100%:0"` + `keyframes-property` / `keyframes-duration` /
+  `keyframes-repeat="forever"` / `keyframes-alternate` / `keyframes-run` / `keyframes-ease`。
+- **时间线**:`timeline="opacity:0>1@0-200;x:-20>0@50-300"`(`from>to@start-end`,ms),
+  配合 `timeline-repeat` / `timeline-alternate` / `timeline-run` / `timeline-ease` / `timeline-delay`。
+- **列表 stagger**:父容器 `stagger="30"` 给有 `transition` 的子项按顺序加进入/退出延迟,
+  `stagger-from="end"` 反向;也可用 `transition-delay` / `exit-delay` 单独覆盖。
+
 ## 调试面板(Inspector)
 
 ```sh

@@ -95,6 +95,108 @@ func TestTransitionFor(t *testing.T) {
 	}
 }
 
+// TestKeyframesOpacity 验证关键帧真的驱动 Keyframes:0%→100% 透明度。
+func TestKeyframesOpacity(t *testing.T) {
+	node := &widget.Node{ID: "kf", Tag: "Column", Props: map[string]any{
+		"width": float64(100), "height": float64(100), "background": "#000000",
+		"keyframes": "0%:0;100%:1", "keyframes-property": "opacity", "keyframes-duration": float64(100),
+	}}
+	b := newWinInput()
+	tt := ui.NewTester(func(c *ui.Context) { replay(c, node, "w", b, nil) }, 200, 200)
+	tt.Frame()
+	red := func() uint32 {
+		r, _, _, _ := tt.Image().At(50, 50).RGBA()
+		return r
+	}
+	if r := red(); r < 0xf000 {
+		t.Fatalf("关键帧起点应透明,r=%d", r)
+	}
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	if r := red(); r == 0 || r >= 0xf000 {
+		t.Fatalf("关键帧半程应中间灰,r=%d", r)
+	}
+	tt.Advance(60 * time.Millisecond)
+	tt.Frame()
+	if r := red(); r > 0x0800 {
+		t.Fatalf("关键帧结束应接近黑色,r=%d", r)
+	}
+}
+
+// TestTimelineOpacity 验证多轨时间线同样驱动属性。
+func TestTimelineOpacity(t *testing.T) {
+	node := &widget.Node{ID: "tl", Tag: "Column", Props: map[string]any{
+		"width": float64(100), "height": float64(100), "background": "#000000",
+		"timeline": "opacity:0>1@0-100",
+	}}
+	b := newWinInput()
+	tt := ui.NewTester(func(c *ui.Context) { replay(c, node, "w", b, nil) }, 200, 200)
+	tt.Frame()
+	red := func() uint32 {
+		r, _, _, _ := tt.Image().At(50, 50).RGBA()
+		return r
+	}
+	if r := red(); r < 0xf000 {
+		t.Fatalf("时间线起点应透明,r=%d", r)
+	}
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	if r := red(); r == 0 || r >= 0xf000 {
+		t.Fatalf("时间线半程应中间灰,r=%d", r)
+	}
+}
+
+func TestParseKeyframes(t *testing.T) {
+	frames, ok := parseKeyframes("0%:0;50%:1;100%:0", 800)
+	if !ok || len(frames) != 3 {
+		t.Fatalf("frames = %+v, ok=%v", frames, ok)
+	}
+	if frames[1].At != 400*time.Millisecond || frames[1].Value != 1 {
+		t.Fatalf("中间帧 = %+v", frames[1])
+	}
+	for _, bad := range []string{"50%:1;100%:0", "0%:0;0%:1", "0%:a", "0%:0;100%:1;x"} {
+		if _, ok := parseKeyframes(bad, 800); ok {
+			t.Fatalf("非法关键帧应拒绝: %q", bad)
+		}
+	}
+}
+
+func TestParseTimeline(t *testing.T) {
+	tracks, ok := parseTimeline("opacity:0>1@0-200;x:-20>0@50-300")
+	if !ok || len(tracks) != 2 {
+		t.Fatalf("tracks = %+v, ok=%v", tracks, ok)
+	}
+	if tracks[1].prop != "x" || tracks[1].from != -20 || tracks[1].to != 0 ||
+		tracks[1].start != 50 || tracks[1].end != 300 {
+		t.Fatalf("轨道 = %+v", tracks[1])
+	}
+	for _, bad := range []string{"", "opacity:1>0", "opacity:1>0@200-100", "nope:0>1@0-10"} {
+		if _, ok := parseTimeline(bad); ok {
+			t.Fatalf("非法时间线应拒绝: %q", bad)
+		}
+	}
+}
+
+func TestWithStagger(t *testing.T) {
+	base := &widget.Node{ID: "row", Tag: "Row", Props: map[string]any{"transition": float64(160)}}
+	got := withStagger(base, 2, 5, 30, false)
+	if got == base {
+		t.Fatal("应复制节点并注入延迟")
+	}
+	if got.Props["transition-delay"] != 60.0 {
+		t.Fatalf("delay = %v", got.Props["transition-delay"])
+	}
+	if _, changed := base.Props["transition-delay"]; changed {
+		t.Fatal("不应修改原节点")
+	}
+	if got := withStagger(base, 1, 3, 30, true); got.Props["transition-delay"] != 30.0 {
+		t.Fatalf("倒序 delay = %v", got.Props["transition-delay"])
+	}
+	if withStagger(&widget.Node{ID: "plain"}, 0, 2, 30, false).Props != nil {
+		t.Fatal("没有 transition 的子项应原样返回")
+	}
+}
+
 func TestPaddingValues(t *testing.T) {
 	cases := map[string]int{
 		"8": 1, "8,10": 2, "9,10,9,10": 4,

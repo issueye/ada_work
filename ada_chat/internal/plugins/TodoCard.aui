@@ -13,9 +13,11 @@
       </Row>
       <Divider a-bind:color="theme.border" />
       <Scroll a-if="state.open" max-height="200">
-        <Column gap="6" padding="10">
-          <Row a-for="step in state.steps" a-key="step.content" gap="8" align="start">
-            <Icon a-bind:name="stepIcon(step.status)" font-size="13" animate="200" animate-ease="out" a-bind:color="stepColor(step.status)" />
+        <Column gap="6" padding="10" stagger="26" stagger-from="start">
+          <Row a-for="step in state.steps" a-key="step.content" gap="8" align="start" transition="180" transition-ease="out" enter exit>
+            <Icon a-if="step.status !== 'in_progress'" a-bind:name="stepIcon(step.status)" font-size="13" animate="200" animate-ease="out" a-bind:color="stepColor(step.status)" />
+            <Icon a-if="step.status === 'in_progress'" name="circle-dot" font-size="13" animate="200" animate-ease="out" a-bind:color="stepColor(step.status)"
+              keyframes="0%:1;50%:0.35;100%:1" keyframes-property="opacity" keyframes-duration="1200" keyframes-repeat="forever" />
             <Text font-size="12" grow line-height="1.45" animate="200" animate-ease="out" a-bind:color="stepTextColor(step.status)">{{ step.content }}</Text>
             <Text a-if="step.priority === 'high'" font-size="11" color="#b8860b">高</Text>
           </Row>

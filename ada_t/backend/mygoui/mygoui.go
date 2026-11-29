@@ -331,9 +331,11 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			el = ui.Row(c)
 		}
 		el = applyLayout(el, n.Props)
+		stagger, _ := propFloat(n.Props, "stagger")
+		reverse := strings.EqualFold(stringOf(n.Props["stagger-from"]), "end")
 		el.Children(func() {
-			for _, ch := range n.Children {
-				replay(c, ch, winID, in, fire)
+			for i, ch := range n.Children {
+				replay(c, withStagger(ch, i, len(n.Children), stagger, reverse), winID, in, fire)
 			}
 		})
 		// 只有显式绑定 click 的容器才注册可点击命中。若无条件调用 Clicked(),
@@ -793,7 +795,15 @@ func applyLayout(el ui.Element, props map[string]any) ui.Element {
 	el = applyShadow(el, props, "shadow", "shadow-y", "shadow-color", 1, ui.RGBA(0, 0, 0, 0.04))
 	el = applyShadow(el, props, "shadow2", "shadow2-y", "shadow2-color", 12, ui.RGBA(0, 0, 0, 0.08))
 	el = applySize(el, props)
-	return applyTransition(el, props)
+	el = applyTransition(el, props)
+	el = applyTransform(el, props)
+	if _, ok := props["keyframes"]; ok {
+		el = applyKeyframes(el, props)
+	}
+	if _, ok := props["timeline"]; ok {
+		el = applyTimeline(el, props)
+	}
+	return el
 }
 
 func applySize(el ui.Element, props map[string]any) ui.Element {
@@ -917,6 +927,13 @@ func transitionFor(props map[string]any) (ui.ElementTransition, bool) {
 	}
 	if s, ok := props["transition-ease"].(string); ok {
 		t.Ease = easingOf(s)
+	}
+	if d, ok := propFloat(props, "transition-delay"); ok && d > 0 {
+		t.Animation = &ui.Animation{Duration: t.Duration, Ease: t.Ease, Delay: time.Duration(d) * time.Millisecond}
+		t.ExitDelay = time.Duration(d) * time.Millisecond
+	}
+	if d, ok := propFloat(props, "exit-delay"); ok && d > 0 {
+		t.ExitDelay = time.Duration(d) * time.Millisecond
 	}
 	if propBool(props, "enter") || props["enter"] == "true" {
 		t.Enter = motionFor(props, "enter")
