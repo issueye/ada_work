@@ -34,6 +34,7 @@ import (
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
+	mcpclient "github.com/issueye/ada_go_v2/plugins/provider/mcp-client"
 	sandboxnone "github.com/issueye/ada_go_v2/plugins/provider/sandbox-none"
 	secretsenv "github.com/issueye/ada_go_v2/plugins/provider/secrets-env"
 	sessionjsonl "github.com/issueye/ada_go_v2/plugins/provider/session-jsonl"
@@ -65,6 +66,7 @@ func Plugins() map[string]func() kernel.Plugin {
 		"seam-llm":         seamllm.Plugin,
 		"llm-replay":       replay.Plugin,
 		"llm-openai":       openai.Plugin,
+		"mcp-client":       mcpclient.Plugin,
 		"seam-prompts":     seamprompts.Plugin,
 		"system-prompt":    systemprompt.Plugin,
 		"seam-tools":       seamtools.Plugin,

@@ -208,7 +208,7 @@ func rejectMCPServers(servers []any) error {
 	if len(servers) == 0 {
 		return nil
 	}
-	return control.Unimplemented("session 暂不支持 mcpServers,请先在 preset 中配置工具")
+	return control.Unimplemented("session 暂不支持 mcpServers,请在 agent preset 中配置 provider/mcp-client 而不是按会话传 server")
 }
 
 func (e *Endpoint) loadSession(ctx context.Context, raw json.RawMessage) (any, error) {

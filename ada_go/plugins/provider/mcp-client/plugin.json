@@ -1,0 +1,11 @@
+{
+  "id": "mcp-client",
+  "name": "mcp-client",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "tools"
+    ]
+  }
+}

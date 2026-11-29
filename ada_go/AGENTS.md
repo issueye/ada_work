@@ -76,9 +76,11 @@
 | [seam-rpc.md](docs/seam-rpc.md) | **已移除**:原 seam/rpc + rpc-* 通讯栈的移除说明与替代路径(ADR 0018) |
 | [rpc-control-layers.md](docs/rpc-control-layers.md) | 五层控制架构(ACP):control 契约、Go/TS 实现、control-acp、`ada acp` |
 | [seam-acp.md](docs/seam-acp.md) | ACP client 反向能力:fs/read_text_file、fs/write_text_file、terminal/* |
+| [mcp-client.md](docs/mcp-client.md) | MCP 客户端插件:stdio/Streamable HTTP、tools/list 注册、安全边界与已知边界 |
 | [ui-framework.md](docs/ui-framework.md) | 提案:无 Node 的插件化 SPA(未实现;浏览器路线延后) |
 | [ui-plugin-integration.md](docs/ui-plugin-integration.md) | 方案:native UI 插件接入(一份包、两个运行时;`ada_plugin`/`kind=ui`/组合摘要) |
 | [adr/0019](docs/adr/0019-ui-plugin-integration.md) | ADR:UI 插件接入与清单扩展(native 优先,浏览器 SPA 延后) |
+| [adr/0020](docs/adr/0020-mcp-client-budget.md) | ADR:MCP 客户端单插件预算例外(stdio/HTTP 双传输) |
 | [kernel-api.md](docs/kernel-api.md) | M1 冻结的内核 API 与已知边界 |
 | [spikes.md](docs/spikes.md) | M0 验证报告（5 个已通过，7 个待做） |
 | [m2-execution.md](docs/m2-execution.md) | M2 执行层第一刀:compile / jsrt(已迁至独立库 ada_jsrt) / bridge 的契约、测试矩阵与已知边界 |
@@ -272,7 +274,7 @@ platform/host/*   ✓→ 全部
 |---|---|---|
 | `platform/kernel/` | ≤ 3000 行 | 内核越厚，插件越难替换 |
 | `platform/host/*` | ≤ 2500 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1500，ADR 0002 临时例外） | 宿主只做映射；CLI 的参数解析/输出计入预算，拆分包后回滚例外 |
-| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`control-acp` ≤ 1000，ADR 0017;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013） | 混装说明该拆;例外有复议日期 |
+| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`control-acp` ≤ 1000，ADR 0017;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020） | 混装说明该拆;例外有复议日期 |
 | 单个 seam 包 | ≤ 400 行（只有类型/错误/事件名） | 出现实现即违规 |
 | `ada_plugin/`（UI 插件契约，独立 module） | ≤ 550 行 | 只放 ui 段/产物摘要/签名信封;领域实现进 ada_t |
 

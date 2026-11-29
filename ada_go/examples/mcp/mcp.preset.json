@@ -1,0 +1,52 @@
+{
+  "name": "mcp",
+  "plugins": [
+    "../../plugins"
+  ],
+  "enable": [
+    "agent-loop",
+    "compaction-basic",
+    "llm-replay",
+    "mcp-client",
+    "plan",
+    "seam-llm",
+    "seam-prompts",
+    "seam-session",
+    "seam-tools",
+    "session-memory",
+    "session-stats",
+    "system-prompt",
+    "tool-helper"
+  ],
+  "patch": {
+    "agent-loop": {
+      "model": "replay"
+    },
+    "llm-replay": {
+      "defaultModel": "replay",
+      "models": [
+        {
+          "contextWindow": 8192,
+          "id": "replay",
+          "maxOutput": 1024
+        }
+      ],
+      "path": "examples/agent/replay.jsonl"
+    },
+    "mcp-client": {
+      "servers": {
+        "filesystem": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+        }
+      }
+    },
+    "system-prompt": {
+      "identity": "你是接入了 MCP 工具的 ada agent。",
+      "rules": [
+        "优先使用 mcp__ 前缀的工具读取工作区内容。",
+        "工具失败时如实说明,不要假装调用成功。"
+      ]
+    }
+  }
+}

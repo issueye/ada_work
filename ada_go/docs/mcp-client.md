@@ -1,0 +1,129 @@
+# MCP 客户端(mcp-client)
+
+> 状态：**stdio + Streamable HTTP 第一刀已落地**。插件连接 MCP server，把
+> `tools/list` 的工具注册进 `tools` seam；MCP resources/prompts/通知刷新与
+> ACP 的 `session/new.mcpServers` 不在本刀范围。
+
+## 1. 它是什么
+
+`mcp-client` 是内置 Go 插件（`kind:"go"`，注入 `tools`）。它在装配时按 preset
+配置连接每个 MCP server，完成 `initialize` / `notifications/initialized` /
+`tools/list`，然后把远端工具注册成模型可调用的工具：
+
+```text
+mcp__<server>__<tool>
+```
+
+调用时走同一个 `tools.Registry.Invoke`，所以 guard、审批、超时、`tool-helper`
+的嵌套限制全部照常生效；它不是绕过工具策略的第二条路径。
+
+## 2. 配置
+
+参数放在 preset 的 `patch` 里（清单不写 config）：
+
+```json
+{
+  "patch": {
+    "mcp-client": {
+      "prefix": "mcp",
+      "startupTimeoutMs": 20000,
+      "callTimeoutMs": 60000,
+      "servers": {
+        "filesystem": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"],
+          "env": { "MCP_LOG": "info" }
+        },
+        "remote": {
+          "url": "https://mcp.example.com/mcp",
+          "headers": { "Authorization": "Bearer ${MCP_TOKEN}" }
+        }
+      }
+    }
+  }
+}
+```
+
+- `servers` 与 `mcpServers` 是同一形状的两种拼写；同时存在时只读 `servers`。
+- **没有显式 `servers` 时**，插件读 `file`（缺省 `.ada/mcp.json`，相对 agent
+  工作区）。Ada Chat 设置里的「MCP 服务器」页写的就是同一个文件：桌面端改完，
+  重启机器人进程即可生效。文件格式是 `{"servers": {"<name>": {...}}}`。
+- `command` 走 stdio（不经过 shell，参数按数组传给进程）；`url` 走
+  Streamable HTTP（POST JSON-RPC，响应可为 `application/json` 或
+  `text/event-stream`）。两者只能选一个。
+- `env` / `headers` / `args` 的值支持 `${VAR}` 展开；**不要把 token 直接写进
+  preset**（尤其是 `args`，会出现在进程列表里）。
+- `timeoutMs` 可按 server 覆盖 `callTimeoutMs`。
+- `startupTimeoutMs` 覆盖每个 server 的 initialize 与首个 `tools/list`。
+- 配置为空时插件挂载但注册 0 个工具；任一 server 连接/初始化/列工具失败会让
+  装配失败（fail-fast），不会静默跳过。
+
+### 2.1 桌面管理页
+
+Ada Chat 的「设置 → 插件 → MCP 服务器」由内置 UI 插件 `chat-mcp` 渲染：
+列出当前会话所属机器人工作区的 MCP server，支持新增/删除并保存到
+`.ada/mcp.json`。保存后页面提示“重启机器人进程生效”；agent 侧
+`mcp-client` 在重启时读同一文件，所以不需要手改 preset。
+
+页面的数据/写入通过 `host.mcp.get` / `host.mcp.save` 两个宿主服务提供；
+页面本身不读文件、不执行 server。
+
+## 3. 协议与工具映射
+
+- `initialize` 声明 `protocolVersion: 2025-06-18`；server 返回版本后按协商版本继续。
+- `tools/list` 支持 `nextCursor` 分页，最多 50 页。
+- `tools/call` 的 `content` 映射：
+  - `text` → 文本块；
+  - `resource`（带 text）→ 文本，否则 `[resource] uri (mime)`；
+  - `image` / `audio` → 只给摘要（mime + base64 长度），不内联二进制；
+  - `structuredContent` → 追加 JSON 文本；
+  - `isError` → `tools.StatusError`，内容仍回给模型。
+- 单次工具输出上限 64K 字符，超出截断并标注。
+- `annotations.readOnlyHint` 映射到 `ToolDef.ReadOnly`（参与审批/并行判定）。
+- 工具名前缀可用 `prefix` 改；非法字符替换成 `_`，空段补 `x`。
+
+## 4. 安全边界
+
+- server 命令/URL 来自 preset，不是模型输入；模型不能新增 server。
+- stdio 子进程只拿到必要的基础环境变量（PATH/HOME/SystemRoot 等）加显式
+  `env`，不继承父进程全部环境变量（避免把 API key 无差别交给 server）。
+- server 的 stderr 原样转到宿主 stderr；协议数据只走 stdout。
+- 远端工具调用仍受 `tools.Registry` 的 guard/approval/timeout 链约束；
+  审批策略需要 preset 挂 `approval-gate`。
+- 本插件是编译进宿主的内置实现，不走磁盘安装，因此不经过签名/安装根；
+  第三方 MCP server 的安全由它自己的进程边界负责。
+
+## 5. 已知边界
+
+1. 只做 tools；MCP resources、prompts、sampling、roots 未接。
+2. `notifications/tools/list_changed` 不刷新已注册工具（需要重启进程）。
+3. HTTP 只支持 Streamable HTTP；旧版 HTTP+SSE（GET 事件流 + endpoint）不支持。
+4. 不实现 ACP `session/new` / `session/load` 的 `mcpServers`；客户端要连接
+   MCP 时走 preset 的 `mcp-client`。两者是不同层次：前者是“每个会话临时带
+   server”，后者是“进程级装配”。
+5. 连接是启动时建立的；server 中途退出后工具调用会返回可见错误，不会自动重连。
+6. 工具输入 schema 原样透传；超出 `platform/kernel/schema` 子集的关键字不会被
+   本插件校验（由模型/provider 侧按 JSON Schema 使用）。
+
+## 6. 测试
+
+```powershell
+go test ./plugins/provider/mcp-client -v
+go test ./platform/catalog ./platform/host/builtins
+```
+
+| 用例 | 覆盖 |
+|---|---|
+| `TestStdioFraming` | 一行一个 JSON-RPC、按 id 回传、通知不等待 |
+| `TestMCPRegistersAndForwardsTools` | HTTP initialize/list、工具注册、调用、`isError` |
+| `TestMCPSSEToolsList` | SSE 形状的 `tools/list` |
+| `TestMCPMcpServersAliasAndPrefix` | `mcpServers` 别名与工具前缀 |
+| `TestMCPLoadsServersFromFile` | 从 `.ada/mcp.json` 读取 server |
+| `TestMCPDefaultFile` | 未写 `file` 时默认读 `.ada/mcp.json` |
+| `TestMCPBadServerFailsMount` | server 500 时装配失败 |
+| `TestCatalogManifestsMatchRegistry` | 生成的 `plugin.json` 与注册表一致 |
+
+## 7. 预算例外
+
+实现含 stdio/HTTP 两种传输与 SSE，非测试代码约 900 行，超过单插件 800 行预算；
+例外与复议日期见 [ADR 0020](adr/0020-mcp-client-budget.md)。

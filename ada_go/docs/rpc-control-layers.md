@@ -1,6 +1,6 @@
 # 控制层五层架构(ACP)
 
-> 状态：**第 2 层控制契约 + Go/TS 实现、第 3 层 ACP 适配、第 4 层 jsonrpc2、第 5 层 stdio、宿主入口 `ada acp` 已落地**；ACP 的 permission、fs/terminal 反向能力与 `acp-helper` 已接，MCP 与会话级路由待做。
+> 状态：**第 2 层控制契约 + Go/TS 实现、第 3 层 ACP 适配、第 4 层 jsonrpc2、第 5 层 stdio、宿主入口 `ada acp` 已落地**；ACP 的 permission、fs/terminal 反向能力与 `acp-helper` 已接，MCP 客户端改由独立插件 `provider/mcp-client` 提供，ACP 的 `session/new.mcpServers` 与会话级路由待做。
 > RPC 侧已整体移除：`control-rpc` 适配器、`cmd/ada-rpc-agent` 宿主与整个 `seam/rpc` / `rpc-*` 通讯栈（ADR 0018）；ACP 是唯一控制面。
 > 关联：[seam-rpc.md](seam-rpc.md)（已移除说明）、[seam-acp.md](seam-acp.md)、[AGENTS §2/§3](../AGENTS.md)。
 
@@ -285,7 +285,8 @@ agent-control + tool-helper，不依赖网络与磁盘会话；回放里带一�
 4. 权限（已完成）：`session/request_permission` ↔ `approval.Approver`；
 5. 宿主入口（已完成）：`ada acp` + `examples/acp`；
 6. 会话恢复（已完成）：`session.history` + `session.Resumer` + `session/load` 回放；
-7. 文件/终端反向能力（已完成契约、适配与 `acp-helper` 工具）；MCP 与会话级路由待做。
+7. 文件/终端反向能力（已完成契约、适配与 `acp-helper` 工具）；MCP 客户端由
+   `provider/mcp-client` 插件提供，ACP 的 `session/new.mcpServers` 与会话级路由待做。
    RPC 侧的 `control-rpc` 适配器与 `cmd/ada-rpc-agent` 宿主已移除（ada_chat 改用 ACP）。
 
 ## 8. 验证
