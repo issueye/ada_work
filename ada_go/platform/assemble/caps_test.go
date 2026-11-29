@@ -11,6 +11,15 @@ import (
 )
 
 // GrantManifests:按 caps/trust 授予;trust 不足整批失败。
+func TestGrantManifestsSkipsDisabled(t *testing.T) {
+	ui := &plugin.Manifest{ID: "ui-demo", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts",
+		Caps: []string{"ui"}, Trust: "third-party", Disabled: true}
+	enabled := &plugin.Manifest{ID: "tool", Version: "0.1.0", Kind: "go", Caps: []string{"fs.read"}}
+	if err := assemble.GrantManifests(caps.NewBroker(nil), []*plugin.Manifest{ui, enabled}); err != nil {
+		t.Fatalf("disabled 插件不应参与授权: %v", err)
+	}
+}
+
 func TestGrantManifests(t *testing.T) {
 	broker := caps.NewBroker(nil)
 	ms := []*plugin.Manifest{

@@ -306,8 +306,22 @@ func New() *App {
 		p.Model = strings.TrimSpace(os.Getenv("ADA_LLM_MODEL"))
 	}
 	p.EnsureProviders()
+	// 发布包换版本/删旧包后,配置里的 agent 路径与 preset 可能指向已删除目录;
+	// 先按可执行文件旁的布局自愈,找不到再保留原值让错误可见。
+	changed := false
+	if exe, err := os.Executable(); err == nil {
+		if next := resolveRuntimePath(p.RuntimePath, filepath.Dir(exe)); next != p.RuntimePath {
+			p.RuntimePath, changed = next, true
+		}
+		if next := resolveAgentPreset(p.AgentPreset, filepath.Dir(exe)); next != p.AgentPreset {
+			p.AgentPreset, changed = next, true
+		}
+	}
 	a := &App{Prefs: p}
 	a.restore()
+	if changed {
+		_ = a.SavePrefs()
+	}
 	return a
 }
 
@@ -1320,8 +1334,9 @@ func (a *App) botTurn(botID, turn int) (*Message, *Session) {
 	return nil, nil
 }
 
-// ContextWindowFor 按模型 id 在供应商配置里找上下文上限,供 UI 在 agent 没报
-// contextWindow 时兜底(用户可能只在设置里填过模型的上下文长度)。
+// ContextWindowFor 按模型 id 在供应商配置里找上下文上限,供 UI 显示上下文占比。
+// 设置是用户在 Ada Chat 里维护的模型参数,优先于 agent 上报值:agent 拿不到模型
+// 元数据时会回落到保守默认值(8192),不能让它把 1M 上下文的模型显示成 8k。
 func (a *App) ContextWindowFor(model string) int {
 	model = strings.TrimSpace(model)
 	for _, p := range a.Prefs.Providers {

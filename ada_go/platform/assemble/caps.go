@@ -17,6 +17,11 @@ func GrantManifests(broker *caps.Broker, manifests []*plugin.Manifest) error {
 		return fmt.Errorf("assemble: broker 不能为 nil")
 	}
 	for _, m := range manifests {
+		// disabled 插件不参与装配,也不该参与授权:给「被排除的第三方 UI 插件」
+		// 发能力会让整个 agent 启动失败(ui 能力要求 verified)。
+		if m.Disabled {
+			continue
+		}
 		if len(m.Caps) == 0 {
 			continue
 		}
