@@ -31,21 +31,24 @@ func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
 
 // composerStats 在输入框下方显示最近一轮的缓存命中率与上下文占比。
 //
-// 数据来自 agent 在 session/prompt 结果里带回的 usage;供应商没报(或这轮还没跑)
-// 时整行隐藏,不显示「0%」这种假数据。上下文上限优先用 agent 报的,其次用设置里
-// 该模型填过的上下文长度。
+// 数据来自 agent 在 session/prompt 结果里带回的 usage;这轮还没跑时整行隐藏。
+// 上下文上限优先用「供应商 → 该模型」的设置:agent 在没拿到模型元数据时会回落到
+// 一个保守的默认值(8192),直接用它会让 1M 上下文的模型看起来像 8k。agent 报的
+// 值只在设置里没填时兜底,并在悬停提示里注明两者的差异。
 func (u *UI) composerStats(c *mui.Context, tk *theme.Tokens) {
 	s := u.App.Current()
 	if s == nil || s.Usage == nil {
 		return
 	}
 	us := s.Usage
-	window := us.ContextWindow
-	if window <= 0 {
-		window = u.App.ContextWindowFor(us.Model)
+	window, fromSettings := us.ContextWindow, false
+	if w := u.App.ContextWindowFor(us.Model); w > 0 {
+		window, fromSettings = w, true
 	}
 	var parts []string
-	if us.InputTokens > 0 && us.CacheRead > 0 {
+	if us.InputTokens > 0 {
+		// 缓存命中率始终给一个数:供应商没报缓存时按 0% 展示,比藏起来更容易
+		// 判断「这一轮到底有没有命中」。
 		parts = append(parts, "缓存命中 "+percentOf(us.CacheRead, us.InputTokens))
 	}
 	if window > 0 && us.ContextUsed > 0 {
@@ -59,10 +62,13 @@ func (u *UI) composerStats(c *mui.Context, tk *theme.Tokens) {
 	if us.Model != "" {
 		detail += "；模型 " + us.Model
 	}
-	if after := u.App.ContextWindowFor(us.Model); after > 0 && us.ContextWindow <= 0 {
-		detail += fmt.Sprintf("；上下文上限 %d（来自设置）", after)
+	if fromSettings {
+		detail += fmt.Sprintf("；上下文上限 %d（设置）", window)
+		if us.ContextWindow > 0 && us.ContextWindow != window {
+			detail += fmt.Sprintf("；agent 上报 %d", us.ContextWindow)
+		}
 	}
-	row := mui.Row(c).Padding(4, 8, 0, 8).Gap(10).Justify(mui.End).AlignItems(mui.Center)
+	row := mui.Row(c).Padding(4, 8, 0, 8).Gap(10).Justify(mui.Center).AlignItems(mui.Center)
 	row.Children(func() {
 		for i, part := range parts {
 			if i > 0 {
@@ -89,15 +95,19 @@ func percentOf(n, total int) string {
 	return strconv.Itoa(p) + "%"
 }
 
-// tokensText 把 token 数写成便于扫读的短文本:不足 1k 显示原数,否则 1.2k。
+// tokensText 把 token 数写成便于扫读的短文本:不足 1k 显示原数,1.2k,超过 1M 用 M。
 func tokensText(n int) string {
 	if n < 1000 {
 		return strconv.Itoa(n)
 	}
-	if n < 10000 {
-		return strconv.FormatFloat(float64(n)/1000, 'f', 1, 64) + "k"
+	if n < 1000000 {
+		if n < 10000 {
+			return strconv.FormatFloat(float64(n)/1000, 'f', 1, 64) + "k"
+		}
+		return strconv.Itoa(n/1000) + "k"
 	}
-	return strconv.Itoa(n/1000) + "k"
+	text := strconv.FormatFloat(float64(n)/1000000, 'f', 1, 64)
+	return strings.TrimSuffix(text, ".0") + "M"
 }
 
 func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) {

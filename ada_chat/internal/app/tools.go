@@ -49,8 +49,9 @@ type Approval struct {
 
 // Usage 是最近一轮的模型用量快照,输入框下方用它显示缓存命中率与上下文占比。
 //
-// CacheRead/InputTokens 为 0 表示供应商没报缓存,UI 显示「—」而不是 0%。
-// ContextUsed 是最后一次请求的 prompt+completion,ContextWindow 是模型上限。
+// CacheRead/InputTokens 为 0 表示供应商没报缓存或这一轮没有命中,UI 显示 0%。
+// ContextUsed 是最后一次请求的 prompt+completion,ContextWindow 是模型上限(agent
+// 没拿到元数据时会报保守默认值,UI 优先用供应商设置里的上下文长度)。
 type Usage struct {
 	InputTokens   int       `json:"inputTokens,omitempty"`
 	OutputTokens  int       `json:"outputTokens,omitempty"`
