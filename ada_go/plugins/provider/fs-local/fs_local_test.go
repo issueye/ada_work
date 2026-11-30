@@ -158,8 +158,8 @@ func TestList(t *testing.T) {
 	if len(recursive) != 5 {
 		t.Fatalf("递归应返回 5 条(含 2 个目录),实际 %d: %+v", len(recursive), recursive)
 	}
-	if _, err := f.List(ctx, seamfs.ListRequest{Path: ws("/"), Recursive: true, Limit: 1}); err == nil || errCode(err) != seamfs.CodeTooLarge {
-		t.Fatalf("超过 Limit 应 ETOOLARGE,实际 %v", err)
+	if got, err := f.List(ctx, seamfs.ListRequest{Path: ws("/"), Recursive: true, Limit: 1}); err != nil || len(got) != 1 {
+		t.Fatalf("Limit=1 应返回 1 条而不是报错,实际 %v len=%d", err, len(got))
 	}
 }
 

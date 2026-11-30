@@ -276,7 +276,7 @@ type ListRequest struct {
 
 1. **读后写**：`Write/Edit` 必须带 `IfVersion`；策略 `policy/fs-observation` 在没有观测记录时直接拒绝（`ECONFLICT`）。这是 DSH `dsh-fs-observation-policy` 的 "read-before-edit, version-guarded write/edit"。
 2. **原子写**：写临时文件 + `rename`；失败不留半文件。
-3. **有界**：读默认 1 MiB、写默认 4 MiB、列目录默认 2000 条；超限 `ETOOLARGE`，由调用方显式放宽（工具层再受结果预算约束）。
+3. **有界**：读默认 1 MiB、写默认 4 MiB、列目录最多 2000 条；读/写超限 `ETOOLARGE`，列目录按 `Limit` 截断并由工具层提示，不把「目录大」当成失败。
 4. **不跟随越界链接**：见 §1.2。
 5. **断言式路径**：`Path` 必须是虚拟路径，宿主路径由 `Resolve` 内部处理；插件无法构造原始 `os.File`。
 
@@ -304,7 +304,7 @@ type ListRequest struct {
 |---|---|
 | 读后写 | 无 `IfVersion` 的写被拒；版本过期写返回 `ECONFLICT` 且不落盘 |
 | 原子性 | 模拟 rename 失败，目标文件保持旧内容 |
-| 有界 | 超限读返回 `Truncated`；超限写 `ETOOLARGE` |
+| 有界 | 超限读返回 `Truncated`；超限写 `ETOOLARGE`；列目录按 `Limit` 截断 |
 | 二进制 | `Kind=binary` 时不返回原文 |
 | 穿越 | 见 Sandbox 矩阵，fs 层不得绕过 |
 | 编码 | CRLF/LF、UTF-8 BOM、UTF-16 拒绝（`EINVALID` 并提示） |

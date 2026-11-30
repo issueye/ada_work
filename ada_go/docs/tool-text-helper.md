@@ -40,7 +40,7 @@ examples/text-ts/
 | `write_file` | 原子写入(自动建目录) | 回执带 UTF-8 字节数 |
 | `edit_file` | 精确替换(read-before-edit) | `old` 必填校验 |
 | `search_files` | 搜索文本,返回 `path:line: text` | `limit` 缺省 200、上限 1000 |
-| `list_dir` | 列目录(可递归) | `limit` 缺省 200、上限 1000 |
+| `list_dir` | 列目录(可递归) | `limit` 缺省 200、上限 1000;超过时截断并提示「还有更多」,不报 ETOOLARGE |
 
 五个工具都声明 `timeoutMs: 30000`,错误统一包成中文上下文
 (`读取 /workspace/x 失败: …`),不把底层错误原样丢给模型。
@@ -83,6 +83,6 @@ go run ./cmd/ada agent --preset examples/agent/agent.preset.json -message "读�
 1. **搜索是字面量匹配、大小写敏感**,不是正则;只搜文本文件,单文件 ≤1 MiB。
 2. **编辑是 read-before-edit**:并发改同一文件会冲突(`ECONFLICT`)。
 3. **脚本路径只做词法前缀**:真实路径/越界由 fs-local 与策略负责。
-4. **搜索/列目录返回 JSON**,脚本再格式化;`limit` 已夹到 200/1000,不会把整棵树拉进上下文。
+4. **搜索/列目录返回 JSON**,脚本再格式化;`limit` 已夹到 200/1000,`list_dir` 会多取一条判断是否截断并追加提示,不会把整棵树拉进上下文。
 5. **无 SDK 类型**:`ctx.tool`/`ada:fs` 类型仍由插件自己声明;后续接 `@ada/sdk` 时再替换。
 6. **生产需挂 fs-sandbox/caps**:示例只挂 fs-local。

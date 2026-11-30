@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -95,6 +96,30 @@ func TestJSToolText(t *testing.T) {
 	}
 	if res := call("list_dir", map[string]any{"path": "/workspace/empty"}); res.Status != tools.StatusOK || !strings.Contains(res.Content[0].Text, "(空目录)") {
 		t.Fatalf("空目录应返回 (空目录): %+v", res)
+	}
+
+	// limit 是展示上限,不是错误阈值:目录大于 limit 时应截断并提示,
+	// 不能因为「刚好 50 条」报 ETOOLARGE。
+	many := filepath.Join(dir, "many")
+	if err := os.MkdirAll(many, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 60; i++ {
+		name := filepath.Join(many, "f"+strconv.Itoa(i)+".txt")
+		if err := os.WriteFile(name, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := call("list_dir", map[string]any{"path": "/workspace/many", "limit": 50})
+	if res.Status != tools.StatusOK {
+		t.Fatalf("limit=50 列目录不应失败: %+v", res)
+	}
+	text := res.Content[0].Text
+	if !strings.Contains(text, "已显示前 50 项") {
+		t.Fatalf("截断时应提示还有更多: %q", text)
+	}
+	if lines := strings.Count(strings.TrimSpace(text), "\n") + 1; lines != 51 {
+		t.Fatalf("应输出 50 条 + 1 条截断提示,实际 %d 行", lines)
 	}
 
 	data, err := os.ReadFile(filepath.Join(dir, "a.txt"))

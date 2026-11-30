@@ -195,14 +195,20 @@ export function apply(ctx: Ctx): void {
       const path = typeof args?.path === "string" && args.path !== "" ? asPath(args.path) : "/workspace"
       const recursive = args?.recursive === true
       const limit = clampLimit(args?.limit, 200, 1000)
+      // 多取一条来判断「是否被截断」;Limit 是展示上限,不是错误阈值。
+      const probe = limit + 1
       let entries: Entry[]
       try {
-        entries = list(path, recursive, limit) as Entry[]
+        entries = list(path, recursive, probe) as Entry[]
       } catch (err) {
         fail("列目录失败: " + errorText(err))
       }
+      const more = entries.length > limit
+      if (more) entries = entries.slice(0, limit)
       if (entries.length === 0) return "(空目录)"
-      return entries.map((e) => e.Kind + " " + e.Path).join("\n")
+      const body = entries.map((e) => e.Kind + " " + e.Path).join("\n")
+      if (!more) return body
+      return body + "\n…（已显示前 " + limit + " 项，可能还有更多；调大 limit 或指定子目录）"
     },
   )
 }

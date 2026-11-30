@@ -28,7 +28,7 @@ policy/fs-sandbox ──inject "fs"──▶ Chain.Decorate(沙箱包装,priorit
 | `FS.Read` | 有界读:默认 1 MiB;`Truncated` 表示截断;二进制按 text 读 → `EBINARY` |
 | `FS.Write` | 原子写(临时文件 + rename);`IfVersion` 版本守卫;默认上限 4 MiB |
 | `FS.Edit` | 精确替换;必须带 `IfVersion`(read-before-edit);多处命中需 `All` |
-| `FS.List` | 递归受 `MaxDepth` 约束;超过 `Limit`(默认 2000)返回 `ETOOLARGE` |
+| `FS.List` | 递归受 `MaxDepth` 约束;最多返回 `Limit` 条(默认 2000),更大目录截断而不是报错 |
 | `Version` | 内容哈希 + mtime + size;provider 与测试共用 `VersionOf` |
 | `Chain.Decorate` | priority 高者在外层(先判);同优先级后注册者在外层 |
 | `Chain.Root` | 返回底座实现的宿主根;供 `node:fs` 安装与诊断使用,不进入 `FS` 接口 |
@@ -42,7 +42,7 @@ policy/fs-sandbox ──inject "fs"──▶ Chain.Decorate(沙箱包装,priorit
 - **符号链接**:解析目标后必须仍在同一根内;根外链接拒绝(读与写都检查)。
 - **读后写**:`Edit` 无 `IfVersion` → `ECONFLICT`;版本不一致 → `ECONFLICT`,且不落盘。
 - **原子写**:同目录临时文件 + `rename`;失败时目标文件保持旧内容。
-- **有界**:读/写/列目录默认上限;超限是错误,不是静默截断(读写)或截断列表。
+- **有界**:读/写/列目录默认上限;读/写超限是错误(或 `Truncated`),列目录按 `Limit` 截断并返回前 N 条。
 - **换行/编码**:内容按字节透传,CRLF 不改写。
 
 ## 4. 偏差与已知风险(必须写清楚)

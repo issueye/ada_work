@@ -465,7 +465,10 @@ func (f *FS) Edit(ctx context.Context, req seamfs.EditRequest) (seamfs.EditResul
 	return seamfs.EditResult{Replacements: count, Version: write.Version}, nil
 }
 
-// List 列目录;递归受 MaxDepth 限制,超过 Limit 返回 ETOOLARGE。
+// List 列目录;递归受 MaxDepth 限制,最多返回 Limit 条(默认 2000)。
+//
+// Limit 是「本次返回的条数上限」而不是错误阈值:目录更大时返回前 Limit 条,
+// 而不是让调用方永远拿不到列表。需要完整结果时由调用方显式增大 Limit。
 func (f *FS) List(ctx context.Context, req seamfs.ListRequest) ([]seamfs.DirEntry, error) {
 	if err := f.checkCtx(ctx); err != nil {
 		return nil, err
@@ -528,16 +531,20 @@ func (f *FS) List(ctx context.Context, req seamfs.ListRequest) ([]seamfs.DirEntr
 			kind = kindFor(p, prefixBytes(p))
 		}
 		out = append(out, seamfs.DirEntry{Path: vp, Name: d.Name(), Kind: kind, Size: info2.Size()})
-		if len(out) > limit {
+		if len(out) >= limit {
 			return errListLimit
 		}
 		return nil
 	})
 	if err == errListLimit {
-		return nil, seamfs.TooLarge(fmt.Sprintf("目录条目超过上限(%d)", limit))
+		// 命中上限不是失败:保留已收集的前 limit 条,排序后返回。
+		err = nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
