@@ -24,6 +24,8 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 		"steps":          2,
 		"toolCalls":      1,
 		"status":         "ok",
+		"startedAt":      "2026-11-30T08:00:00Z",
+		"endedAt":        "2026-11-30T08:00:05Z",
 		"transcript": []any{
 			map[string]any{"kind": "user", "text": "找 foo 的定义"},
 			map[string]any{"kind": "assistant", "text": "我先查一下。"},
@@ -60,4 +62,71 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 		t.Fatal("只读弹窗不应有回复输入")
 	}
 	shot(t, tt, "subagent-viewer.png")
+}
+
+// TestSubagentViewerLive 守住「运行中就能查看,且弹窗自己会刷新」:
+// 点开时只有任务和流式发言,后续 tool/assistant 更新到达后无需重开弹窗。
+func TestSubagentViewerLive(t *testing.T) {
+	a := baseApp(t)
+	call := &app.ToolCall{
+		ID: "call-sub-live", Name: "subagent", Open: true, State: app.ToolRunning,
+		Args: `{"description":"查 bar","prompt":"找 bar"}`,
+		Details: liveDetails(t, "running", 1, 0,
+			map[string]any{"kind": "user", "text": "找 bar 的定义"},
+			map[string]any{"kind": "assistant", "status": "streaming", "text": "我先查一下"},
+		),
+	}
+	a.Sessions[0].Messages = []*app.Message{{
+		ID: 1, Role: app.RoleAssistant, Streaming: true,
+		Parts: []app.Part{{Kind: app.PartTool, ToolID: call.ID}},
+		Tools: []*app.ToolCall{call},
+	}}
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 1100, 900)
+	tt.Frame()
+	if _, ok := tt.Find("查看运行中的子会话"); !ok {
+		t.Fatal("运行中的 subagent 卡片应有实时查看入口")
+	}
+	if err := tt.Click("查看运行中的子会话"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	waitText(t, tt, "运行中 · 实时更新")
+	waitText(t, tt, "找 bar 的定义")
+	if _, ok := tt.Find("回复"); ok {
+		t.Fatal("运行中的只读弹窗也不应有回复输入")
+	}
+
+	// 子代理继续跑:工具调用完成、正文落地。弹窗仍开在原地,内容应自己更新。
+	call.Details = liveDetails(t, "running", 2, 1,
+		map[string]any{"kind": "user", "text": "找 bar 的定义"},
+		map[string]any{"kind": "assistant", "text": "我先查一下。"},
+		map[string]any{"kind": "tool", "name": "read_file", "args": `{"path":"b.go"}`, "status": "ok", "text": "package bar"},
+		map[string]any{"kind": "assistant", "status": "streaming", "text": "子代理结论:bar 在 b.go"},
+	)
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	waitText(t, tt, "工具 · read_file")
+	waitText(t, tt, "子代理结论:bar 在 b.go")
+	shot(t, tt, "subagent-live.png")
+}
+
+func liveDetails(t *testing.T, status string, steps, tools int, entries ...map[string]any) string {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"subagent": map[string]any{
+		"childSessionId": "sess-child-live",
+		"agent":          "explore",
+		"description":    "查 bar",
+		"model":          "fast",
+		"status":         status,
+		"steps":          steps,
+		"toolCalls":      tools,
+		"startedAt":      time.Now().UTC().Format(time.RFC3339),
+		"transcript":     entries,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }

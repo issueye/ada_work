@@ -66,8 +66,13 @@ type UI struct {
 	deleteID   int
 	approvalUp bool
 	// subagentUp 是子代理会话的只读查看弹窗:只展示,不给输入框。
-	subagentUp   bool
-	subagentView subagentDetails
+	// 保存来源(turn/tool id),每帧从 App 读最新 details,运行中也能持续刷新。
+	subagentUp        bool
+	subagentView      subagentDetails
+	subagentSessionID int
+	subagentTurn      int
+	subagentToolID    string
+	subagentList      mui.ListState
 
 	// 定时任务对话框:当前草稿与校验错误。
 	schedUp                            bool

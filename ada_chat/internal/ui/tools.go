@@ -54,7 +54,7 @@ func toolKey(call *app.ToolCall) string {
 //
 // 工具是「过程」:默认只留一行低对比度的标题,不套外框、不用卡片底色;展开后的参数/结果
 // 也走无边框样式,避免每次调用都在对话里砸出一个方块。
-func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, call *app.ToolCall) {
+func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *app.ToolCall) {
 	p := mui.CollapsibleBase(c.Key(toolKey(call)), &call.Open)
 	tr := p.Trigger.Label(call.Name).Row().FillWidth().Padding(2, 10).Gap(6).AlignItems(mui.Center).
 		Cursor(mui.CursorPointer).Unselectable()
@@ -85,9 +85,13 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, call *app.ToolCall) {
 						Language: "json", Variant: code.Borderless, HideLanguage: true,
 						Wrap: true, FontSize: 12,
 					})
-					if d, ok := parseSubagentDetails(call.Details); ok && call.State != app.ToolRunning {
-						if action.Button(c, "查看子会话", action.ButtonProps{Size: theme.Small}).Clicked() {
-							u.openSubagent(d)
+					if d, ok := parseSubagentDetails(call.Details); ok {
+						label := "查看子会话"
+						if call.State == app.ToolRunning {
+							label = "查看运行中的子会话"
+						}
+						if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+							u.openSubagent(u.App.ActiveID, m.ID, call.ID, d)
 							c.Invalidate()
 						}
 					}

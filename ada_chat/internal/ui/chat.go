@@ -328,7 +328,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message) 
 						switch part.Kind {
 						case app.PartTool:
 							if call := toolByID(m, part.ToolID); call != nil {
-								u.toolCard(c, tk, call)
+								u.toolCard(c, tk, m, call)
 							}
 						case app.PartText:
 							if strings.TrimSpace(part.Text) == "" {
@@ -361,7 +361,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message) 
 				if len(m.Tools) > 0 {
 					mui.Column(c).Gap(8).Children(func() {
 						for _, call := range m.Tools {
-							u.toolCard(c, tk, call)
+							u.toolCard(c, tk, m, call)
 						}
 					})
 				}
