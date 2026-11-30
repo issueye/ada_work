@@ -8,6 +8,7 @@
 | 适用版本 | `apiVersion: 2`、`engines.ada >=2.0.0` |
 | 依赖 | kernel（Service/Effect/Event/Config）、caps（授权）、compile/jsrt（无关） |
 | 参照 | DSH `dsh-llm` / `dsh-tools` / `dsh-session` / `dsh-system-prompt` 的 seam 划分 |
+| 子代理（未实现） | 设计稿见 [subagent.md](subagent.md) 与 [ADR 0021](adr/0021-subagent-execution.md)；落地时需把 `agent.ScopedRunner`、`tools.Scope`、`prompts.AssembleInput.Extra`、`session.Meta.Agent/Depth` 补进本文对应章节 |
 
 ---
 

@@ -38,6 +38,7 @@
 | C7 策略桩 | `plugins/policy/approval-gate`、`llm-retry`、`tool-timeout` | approval-gate 2、llm-retry 3、tool-timeout 1 | 全部落地;后续可加 tool-repeat-guard 等 |
 | C8 会话级计划 | `plugins/seam/plan`、`plugins/core/plan`、`platform/bridge`(`ada:plan`) | `core/plan` 单测、`agent-loop.TestPlanInjectedBeforeLastUserMessage`、`control-acp.TestPlanMapping`、`bridge.TestJSPlanModule`、`cli.TestACPServe` | 只注入最新计划;步骤状态由模型显式更新;TS 通过 `ada:plan` 访问 |
 | C9 脚本会话与私有状态 | `platform/bridge`(`ada:session`、`ctx.store`、`ada:store`)、`ada_jsrt/jsrt` | `bridge.TestJSSessionAndStore`、`bridge.TestJSSessionHistory`、`jsrt.TestHostPlanCallbacks` | 插件事件强制 `plugin:<id>/` + Ignorable;store 进程内、重启不保留;事件读取有界(≤200 条 / 256 KiB) |
+| C10 子代理（**设计稿，未实现**） | [subagent.md](subagent.md)：`seam/subagent`、`provider/subagent-local`、`tool/subagent-helper`、agent-loop `RunScoped` | 设计评审（尚无实现/测试） | ADR 0021 为提案，转为已接受后再实现；P0 只读档案、同步调用；审批归因与用量累加在 P1 |
 
 ## 2. M5 验收矩阵
 
@@ -145,3 +146,4 @@ go run ./cmd/ada agent --preset examples/workspace/workspace.preset.json --works
 4. **无剩余安全 P0**;M5 剩余 OS 级沙箱与真实桌面窗口(ADR 0001)。
 
 前两项记录在 [ADR 0001](adr/0001-deferred-m5-scope.md),复议日期 2027-01-15;在此之前 **不得宣称 M5 完成**。
+
