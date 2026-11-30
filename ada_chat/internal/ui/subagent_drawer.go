@@ -5,11 +5,16 @@ package ui
 // 记录部分仍用列表承载并自动跟随末尾,没有输入框与发送入口。
 
 import (
+	"fmt"
+
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/layout"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/motion"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+
+	"ada_chat/internal/app"
 )
 
 // subagentDrawerState 记录抽屉的进出动画;和 DialogBase 一样,关闭时要
@@ -82,19 +87,28 @@ func (u *UI) subagentDrawerHeader(c *mui.Context, tk *theme.Tokens, d subagentDe
 	if d.Subagent.Agent != "" {
 		title = "子会话 · " + d.Subagent.Agent
 	}
-	mui.Row(c).Padding(14, 16, 12, 16).Gap(12).AlignItems(mui.Center).Children(func() {
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
-			mui.Text(c, title).FontSize(16).FontWeight(600).TextColor(tk.Text)
-			mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
-				if subagentRunning(d) {
-					feedback.Spin(c, feedback.SpinProps{CustomSize: 11}, nil).AlignSelf(mui.Center)
-				}
-				mui.Text(c, subagentStatusText(d)).FontSize(12).TextColor(tk.TextSecondary)
-				if elapsed := subagentElapsed(d); elapsed != "" {
-					mui.Text(c, elapsed).FontSize(11).TextColor(tk.TextTertiary)
-				}
-			})
-		})
+	h := conversationHeaderSpec{
+		Title: title,
+		Chips: []headerChip{{Label: "只读", Icon: lucide.Lock()}},
+		Tail:  subagentStatusText(d),
+		Live:  subagentRunning(d),
+	}
+	if d.Subagent.Model != "" {
+		h.Meta = append(h.Meta, headerChip{Label: d.Subagent.Model})
+	}
+	if d.Subagent.Steps > 0 {
+		h.Meta = append(h.Meta, headerChip{Label: fmt.Sprintf("%d 步", d.Subagent.Steps)})
+	}
+	if d.Subagent.ToolCalls > 0 {
+		h.Meta = append(h.Meta, headerChip{Label: fmt.Sprintf("%d 次工具", d.Subagent.ToolCalls)})
+	}
+	if d.Subagent.ChildSessionID != "" {
+		h.Meta = append(h.Meta, headerChip{Label: d.Subagent.ChildSessionID})
+	}
+	if elapsed := subagentElapsed(d); elapsed != "" {
+		h.Meta = append(h.Meta, headerChip{Label: elapsed})
+	}
+	h.Trailing = func() {
 		close := mui.ButtonBase(c).Label("关闭子会话抽屉").Size(28, 28).Radius(6).Center().Cursor(mui.CursorPointer)
 		if close.Hovered() {
 			close.Background(tk.FillTertiary)
@@ -106,23 +120,27 @@ func (u *UI) subagentDrawerHeader(c *mui.Context, tk *theme.Tokens, d subagentDe
 			u.subagentUp = false
 			c.Invalidate()
 		}
-	})
+	}
+	u.conversationHeader(c, tk, h)
 }
 
 func (u *UI) subagentDrawerBody(c *mui.Context, tk *theme.Tokens, d subagentDetails) {
+	msgs := subagentMessages(d, u.subagentCalls)
+	view := messageView{
+		UserName: "任务", AssistantName: d.Subagent.Agent,
+		StreamingLabel: "运行中", ReadOnly: true,
+	}
+	if view.AssistantName == "" {
+		view.AssistantName = "子代理"
+	}
+
 	mui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-		if meta := metaLine(d); meta != "" || d.Subagent.Description != "" {
-			mui.Column(c).Padding(10, 16, 8, 16).Gap(4).Children(func() {
-				if meta != "" {
-					mui.Text(c, meta).FontSize(12).TextColor(tk.TextTertiary)
-				}
-				if d.Subagent.Description != "" {
-					mui.Text(c, d.Subagent.Description).FontSize(12).TextColor(tk.TextTertiary)
-				}
+		if d.Subagent.Description != "" {
+			mui.Row(c).Padding(8, 16, 0, 16).Children(func() {
+				mui.Text(c, d.Subagent.Description).FontSize(12).TextColor(tk.TextTertiary)
 			})
 		}
-
-		if len(d.Subagent.Transcript) == 0 {
+		if len(msgs) == 0 {
 			mui.Row(c).Grow(1).Basis(0).Padding(16, 16).Gap(8).AlignItems(mui.Center).Children(func() {
 				if subagentRunning(d) {
 					feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
@@ -134,18 +152,34 @@ func (u *UI) subagentDrawerBody(c *mui.Context, tk *theme.Tokens, d subagentDeta
 				mui.Text(c, text).FontSize(12).TextColor(tk.TextTertiary)
 			})
 		} else {
-			// 抽屉给列表完整高度:运行中跟随末尾,用户往上滚后不再抢滚动。
+			// 和主对话一样用消息列表;抽屉给完整高度,运行中跟随末尾。
 			u.subagentList.FollowEnd = true
 			u.subagentList.FollowAnimation = &mui.Smooth
-			mui.List(c, &u.subagentList, len(d.Subagent.Transcript), func(i int) {
-				u.transcriptEntry(c, tk, d.Subagent.Transcript[i])
-			}).Grow(1).Basis(0).MinHeight(0).Padding(10, 16, 12, 16).Gap(12)
+			u.subagentList.Key = func(i int) any { return msgs[i].ID }
+			u.subagentList.Label = func(i int) string {
+				if msgs[i].Role == app.RoleUser {
+					return view.userName(u) + ": " + msgs[i].Text
+				}
+				return view.assistantName(u)
+			}
+			mui.List(c, &u.subagentList, len(msgs), func(i int) {
+				u.messageRow(c, tk, msgs[i], view)
+			}).Grow(1).Basis(0).MinHeight(0).Width(conversationWidth).MaxWidthPercent(100).
+				Padding(12, 16, 10, 16).Gap(4)
 		}
 
 		mui.Box(c).Height(1).Background(tk.BorderSecondary)
-		mui.Row(c).Padding(10, 16, 12, 16).Children(func() {
-			mui.Text(c, "只读视图 · 不能在子会话里发消息;需要追加信息请在主对话重新委派。").
-				FontSize(11).TextColor(tk.TextTertiary)
+		mui.Row(c).Shrink(0).Padding(8, 16, 12, 16).Children(func() {
+			box := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth().Padding(9, 12)
+			box.Background(tk.BgContainer)
+			box.Children(func() {
+				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+					mui.Icon(c, lucide.Lock()).FontSize(13).TextColor(tk.TextTertiary)
+					mui.Text(c, "只读视图 · 不能在此发消息").FontSize(12).TextColor(tk.TextTertiary)
+					mui.Spacer(c)
+					mui.Text(c, "需要追加信息请在主对话重新委派").FontSize(11).TextColor(tk.TextTertiary)
+				})
+			})
 		})
 	})
 }

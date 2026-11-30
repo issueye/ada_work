@@ -430,6 +430,10 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 - 运行中工具卡片就提供「查看运行中的子会话」：右侧只读抽屉按 `details.transcript` 实时渲染任务/子代理发言/工具参数与结果，
   自动跟随末尾；结束后的入口改为「查看子会话」。抽屉从右侧滑出、不铺遮罩，主对话仍留在左侧可见；
   **没有输入框、没有发送按钮**，也不会把子会话放进普通聊天列表。
+- 抽屉不复用一套「简化 transcript 样式」，而是把主对话的标题栏与消息行抽成公共组件
+  （`internal/ui/conversation.go` 的 `conversationHeader` / `messageRow`），子代理只是传
+  `ReadOnly=true`：任务用同样的用户气泡，子代理发言用同样的头像/正文，工具用同样的可展开卡片；
+  复制/重新生成与嵌套「查看子会话」在只读模式下隐藏。
 - 抽屉每帧从 App 读最新 details（不是打开时的一份快照），所以工具的进度更新到达后不需要重开抽屉。
 - 参数用可折行的代码块渲染，长 JSON 不会只显示前半截。
 
@@ -505,7 +509,7 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 | 会话血统 | `session.Meta.Agent/Depth`（`Parent` 已有） | `subagent-local` 测试断言子会话 Meta |
 | 执行后端 | `plugins/provider/subagent-local`：子会话、深度、超时、并发信号量、只读 transcript 回放 | `subagent_local_test.go`、`e2e_test.go` |
 | 模型工具 | `plugins/tool/subagent-helper`：档案、工具交集、摘要裁剪、details、`prompts` 使用说明 section（`injectPrompt`，默认开启） | `subagent_helper_test.go` |
-| 桌面查看 | `ada_chat` 工具卡片「查看运行中的子会话/查看子会话」只读抽屉；每帧读最新 details，运行中自动跟随；参数用 `code.Highlighter` 折行 | `subagent_ui_test.go`（含 live/close）、`chat_scroll_test.go` |
+| 桌面查看 | `ada_chat` 工具卡片「查看运行中的子会话/查看子会话」只读抽屉；与主对话共用 `conversationHeader`/`messageRow`，每帧读最新 details，运行中自动跟随；参数用 `code.Highlighter` 折行 | `subagent_ui_test.go`（含 live/close）、`chat_scroll_test.go` |
 | 运行期进度 | `subagent.Request.OnUpdate` + `subagent-local` 事件/增量订阅 + `subagent-helper` 快照 + `tools.EventProgress` + `agent-control`/`control-acp` 映射 | `e2e_test.go`（running 快照）、`control_test.go`、`control_acp_test.go` |
 | 审批归因 | `seam/approval.WithUISession` + `Ask` 写 `Details.sessionId/agent`；`control-acp` 标题带 agent | `control-acp` 现有 approval 测试链路（P1 补桌面标签） |
 | 示例 | `examples/subagent/subagent.preset.json` + `replay.jsonl` | `ada agent --preset examples/subagent/...` 可跑通 |

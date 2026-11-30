@@ -12,10 +12,8 @@ import (
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/code"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/markdown"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+
+	"ada_chat/internal/app"
 )
 
 type subagentTranscript struct {
@@ -58,6 +56,7 @@ func (u *UI) openSubagent(sessionID, turn int, toolID string, d subagentDetails)
 	u.subagentTurn = turn
 	u.subagentToolID = toolID
 	u.subagentList = mui.ListState{}
+	u.subagentCalls = map[string]*app.ToolCall{}
 	u.subagentUp = true
 	u.userMenu = false
 }
@@ -127,65 +126,66 @@ func subagentElapsed(d subagentDetails) string {
 	return "用时 " + strconv.Itoa(int(dur/time.Minute)) + "m" + strconv.Itoa(int(dur/time.Second)%60) + "s"
 }
 
-func metaLine(d subagentDetails) string {
-	var parts []string
-	if d.Subagent.Agent != "" {
-		parts = append(parts, "档案 "+d.Subagent.Agent)
+// subagentMessages 把子会话 transcript 还原成和主对话相同的消息结构:
+// 任务是一条用户消息,之后的发言/工具调用/压缩提示合成一条助手消息,
+// 由同一套 messageRow 渲染。工具卡片在只读模式下不显示嵌套查看入口。
+func subagentMessages(d subagentDetails, calls map[string]*app.ToolCall) []*app.Message {
+	if calls == nil {
+		calls = map[string]*app.ToolCall{}
 	}
-	if d.Subagent.Model != "" {
-		parts = append(parts, "模型 "+d.Subagent.Model)
+	started := d.Subagent.StartedAt
+	if started.IsZero() {
+		started = time.Now()
 	}
-	if d.Subagent.Steps > 0 {
-		parts = append(parts, strconv.Itoa(d.Subagent.Steps)+" 步")
-	}
-	if d.Subagent.ToolCalls > 0 {
-		parts = append(parts, strconv.Itoa(d.Subagent.ToolCalls)+" 次工具")
-	}
-	if d.Subagent.ChildSessionID != "" {
-		parts = append(parts, "子会话 "+d.Subagent.ChildSessionID)
-	}
-	return strings.Join(parts, " · ")
-}
-
-func (u *UI) transcriptEntry(c *mui.Context, tk *theme.Tokens, e subagentTranscript) {
-	label := "子代理"
-	switch e.Kind {
-	case "user":
-		label = "任务"
-	case "tool":
-		label = "工具"
-		if e.Name != "" {
-			label += " · " + e.Name
+	var msgs []*app.Message
+	var assistant *app.Message
+	ensureAssistant := func() *app.Message {
+		if assistant == nil {
+			assistant = &app.Message{ID: len(msgs) + 1, Role: app.RoleAssistant, At: started}
+			msgs = append(msgs, assistant)
 		}
-	case "info":
-		label = "记录"
+		return assistant
 	}
-	live := e.Status == "streaming" || (e.Kind == "tool" && e.Status == "running")
-	mui.Column(c).Gap(4).Children(func() {
-		mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, label).FontSize(11).FontWeight(600).TextColor(tk.TextTertiary)
-			if live {
-				feedback.Spin(c, feedback.SpinProps{CustomSize: 10}, nil).AlignSelf(mui.Center)
-			}
-		})
+	for i, e := range d.Subagent.Transcript {
 		switch e.Kind {
-		case "assistant", "tool":
-			if e.Args != "" {
-				code.Highlighter(c, e.Args, code.HighlighterProps{
-					Language: "json", Variant: code.Borderless, HideLanguage: true,
-					Wrap: true, FontSize: 12,
-				})
-			}
-			if e.Kind == "tool" && e.Status != "" && e.Status != "running" {
-				mui.Text(c, "状态: "+e.Status).FontSize(11).TextColor(tk.TextTertiary)
-			}
+		case "user":
+			assistant = nil
+			msgs = append(msgs, &app.Message{ID: len(msgs) + 1, Role: app.RoleUser, Text: e.Text, At: started})
+		case "assistant":
+			a := ensureAssistant()
 			if e.Text != "" {
-				markdown.Markdown(c, e.Text, markdown.MarkdownProps{Variant: markdown.Chat, FontSize: 12})
+				a.Parts = append(a.Parts, app.Part{Kind: app.PartText, Text: e.Text})
 			}
+		case "tool":
+			a := ensureAssistant()
+			id := "child-" + strconv.Itoa(i) + "-" + e.Name
+			call := calls[id]
+			if call == nil {
+				call = &app.ToolCall{ID: id}
+				calls[id] = call
+			}
+			call.Name, call.Args, call.Result = e.Name, e.Args, e.Text
+			call.State = subagentToolState(e.Status)
+			if call.State == app.ToolDone && call.Result == "" {
+				call.Result = "(无输出)"
+			}
+			a.Tools = append(a.Tools, call)
+			a.Parts = append(a.Parts, app.Part{Kind: app.PartTool, ToolID: id})
 		case "info":
-			mui.Text(c, e.Text).FontSize(11).TextColor(tk.TextTertiary)
-		default:
-			mui.Text(c, e.Text).FontSize(12).TextColor(tk.Text)
+			if e.Text != "" {
+				a := ensureAssistant()
+				a.Parts = append(a.Parts, app.Part{Kind: app.PartText, Text: e.Text})
+			}
 		}
-	})
+	}
+	if assistant != nil {
+		last := d.Subagent.Transcript[len(d.Subagent.Transcript)-1]
+		switch last.Kind {
+		case "assistant":
+			assistant.Streaming = last.Status == "streaming"
+		case "tool":
+			assistant.Streaming = last.Status == "running"
+		}
+	}
+	return msgs
 }

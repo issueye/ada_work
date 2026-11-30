@@ -74,40 +74,30 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		return
 	}
 	bot := u.botForSession(s)
-	mui.Row(c).Height(chatHeaderHeight).Shrink(0).Padding(8, 16).Gap(8).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
-			mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-				mui.Text(c, s.Title).FontSize(15).FontWeight(600).TextColor(tk.Text).SingleLine().MaxWidth(560)
-				if bot != nil {
-					display.Tag(c, bot.Name, display.TagProps{
-						Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small, Icon: botGlyphSVG(bot.Icon),
-					})
-				}
-				if s.Pinned {
-					display.Tag(c, "已置顶", display.TagProps{Variant: display.TagBorderless, Color: display.TagGold, Size: theme.Small, Icon: lucide.Pin()})
-				}
-			})
-			mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
-				if bot != nil {
-					if model := u.App.EffectiveModel(bot); model != "" {
-						display.Tag(c, model, display.TagProps{Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small})
-					}
-				}
-				if bot != nil {
-					tag := display.Tag(c, compactPath(bot.Workspace), display.TagProps{
-						Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small, Icon: lucide.FolderClosed(),
-					})
-					overlay.Tooltip(c, tag, "工作目录: "+bot.Workspace, overlay.TooltipProps{})
-				}
-				display.Text(c, "·", display.TextProps{Type: display.TextSecondary, FontSize: 12})
-				display.Text(c, messageCount(len(s.Messages)), display.TextProps{Type: display.TextSecondary, FontSize: 12})
-			})
+	h := conversationHeaderSpec{
+		Title: s.Title,
+		Tail:  messageCount(len(s.Messages)),
+	}
+	if bot != nil {
+		h.Chips = append(h.Chips, headerChip{Label: bot.Name, Icon: botGlyphSVG(bot.Icon)})
+	}
+	if s.Pinned {
+		h.Chips = append(h.Chips, headerChip{Label: "已置顶", Icon: lucide.Pin(), Color: display.TagGold})
+	}
+	if bot != nil {
+		if model := u.App.EffectiveModel(bot); model != "" {
+			h.Meta = append(h.Meta, headerChip{Label: model})
+		}
+		h.Meta = append(h.Meta, headerChip{
+			Label: compactPath(bot.Workspace), Icon: lucide.FolderClosed(),
+			Tip: "工作目录: " + bot.Workspace,
 		})
-		mui.Row(c).Gap(4).AlignItems(mui.Center).Children(func() {
-			u.pluginSlot(c, plugin.SlotChatHeader)
-			u.conversationMenu(c, s)
-		})
-	})
+	}
+	h.Trailing = func() {
+		u.pluginSlot(c, plugin.SlotChatHeader)
+		u.conversationMenu(c, s)
+	}
+	u.conversationHeader(c, tk, h)
 }
 
 // botForSession 返回这条对话绑定的机器人。
@@ -218,9 +208,10 @@ func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
 	}
 	u.chatList.FollowEnd = true
 	u.chatList.FollowAnimation = &mui.Smooth
+	view := messageView{UserName: u.App.UserName(), AssistantName: u.assistantName()}
 
 	list := mui.List(c, &u.chatList, len(msgs), func(i int) {
-		u.messageRow(c, tk, msgs[i])
+		u.messageRow(c, tk, msgs[i], view)
 	}).Grow(1).Basis(0).Width(conversationWidth).MaxWidthPercent(100).
 		Padding(16, 24, 8, 24).Gap(4)
 	if len(msgs) == 0 {
@@ -277,37 +268,34 @@ func (u *UI) emptyChat(c *mui.Context, tk *theme.Tokens) {
 	})
 }
 
-func (u *UI) messageRow(c *mui.Context, tk *theme.Tokens, m *app.Message) {
+func (u *UI) messageRow(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
 	if m.Role == app.RoleUser {
-		u.userMessage(c, tk, m)
+		u.userMessage(c, tk, m, view)
 		return
 	}
-	u.assistantMessage(c, tk, m)
+	u.assistantMessage(c, tk, m, view)
 }
 
-func (u *UI) userMessage(c *mui.Context, tk *theme.Tokens, m *app.Message) {
+func (u *UI) userMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
 	mui.Row(c).Justify(mui.End).PaddingY(10).Children(func() {
 		mui.Column(c).MaxWidthPercent(80).Gap(3).AlignItems(mui.End).Children(func() {
 			b := layout.Block(c, layout.BlockProps{Variant: layout.BlockFilled}).Padding(10, 14).Radius(tk.BorderRadiusLG)
 			b.Children(func() {
 				mui.Text(c, m.Text).FontSize(14).LineHeight(1.5).TextColor(tk.Text)
 			})
-			display.Text(c, app.RelativeTime(c.Now(), m.At)+" · "+u.App.UserName(), display.TextProps{
+			display.Text(c, app.RelativeTime(c.Now(), m.At)+" · "+view.userName(u), display.TextProps{
 				Type: display.TextSecondary, FontSize: 11,
 			})
 		})
 	})
 }
 
-func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message) {
+func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
 	bot := u.botForSession(u.App.Current())
-	name := "机器人"
-	if bot != nil {
-		name = bot.Name
-	}
+	name := view.assistantName(u)
 	mui.Row(c).Gap(12).AlignItems(mui.Start).PaddingY(10).Children(func() {
 		mui.Box(c).PaddingY(4).Shrink(0).Children(func() {
-			if bot != nil {
+			if bot != nil && !view.ReadOnly {
 				botAvatar(c, bot.Icon, bot.Color, 30)
 				return
 			}
@@ -318,7 +306,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message) 
 				display.Text(c, name, display.TextProps{FontSize: 13, Strong: true})
 				display.Text(c, app.RelativeTime(c.Now(), m.At), display.TextProps{Type: display.TextSecondary, FontSize: 11})
 				if m.Streaming {
-					display.Text(c, "思考中", display.TextProps{Type: display.TextSecondary, FontSize: 11, Shiny: true})
+					display.Text(c, view.streamingLabel(), display.TextProps{Type: display.TextSecondary, FontSize: 11, Shiny: true})
 				}
 			})
 			if len(m.Parts) > 0 {
@@ -328,7 +316,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message) 
 						switch part.Kind {
 						case app.PartTool:
 							if call := toolByID(m, part.ToolID); call != nil {
-								u.toolCard(c, tk, m, call)
+								u.toolCard(c, tk, m, call, view.ReadOnly)
 							}
 						case app.PartText:
 							if strings.TrimSpace(part.Text) == "" {
@@ -361,7 +349,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message) 
 				if len(m.Tools) > 0 {
 					mui.Column(c).Gap(8).Children(func() {
 						for _, call := range m.Tools {
-							u.toolCard(c, tk, m, call)
+							u.toolCard(c, tk, m, call, view.ReadOnly)
 						}
 					})
 				}
@@ -375,7 +363,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message) 
 					})
 				}
 			}
-			if !m.Streaming {
+			if !m.Streaming && !view.ReadOnly {
 				u.messageActions(c, m)
 			}
 		})

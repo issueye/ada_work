@@ -54,9 +54,16 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	for _, want := range []string{"子会话 · explore", "查 foo", "任务", "找 foo 的定义", "工具 · read_file", "子代理结论:foo 在 a.go。"} {
+	for _, want := range []string{"子会话 · explore", "查 foo", "找 foo 的定义", "read_file", "子代理结论:foo 在 a.go。"} {
 		waitText(t, tt, want)
 	}
+	// 工具卡片和主对话一样默认折叠;点开后才能看到参数与结果。
+	if err := tt.Click("read_file"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	waitText(t, tt, "package main")
 	// 只读:抽屉里不应出现输入框占位/发送按钮(窗口底部的 composer 在抽屉左侧,不算抽屉内容)。
 	if _, ok := tt.Find("回复"); ok {
 		t.Fatal("只读抽屉不应有回复输入")
@@ -107,7 +114,7 @@ func TestSubagentViewerLive(t *testing.T) {
 	)
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	waitText(t, tt, "工具 · read_file")
+	waitText(t, tt, "read_file")
 	waitText(t, tt, "子代理结论:bar 在 b.go")
 	shot(t, tt, "subagent-live.png")
 

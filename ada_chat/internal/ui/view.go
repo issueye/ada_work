@@ -73,6 +73,8 @@ type UI struct {
 	subagentTurn      int
 	subagentToolID    string
 	subagentList      mui.ListState
+	// subagentCalls 复用子会话工具卡片的指针,折叠状态才不会每帧重建后丢失。
+	subagentCalls map[string]*app.ToolCall
 
 	// 定时任务对话框:当前草稿与校验错误。
 	schedUp                            bool
