@@ -162,6 +162,8 @@ func TestReplayAllTagsSmoke(t *testing.T) {
 			Props: map[string]any{"rows": []any{map[string]any{"a": "r1"}, map[string]any{"a": "r2"}}, "columns": "A", "fields": "a", "selected": float64(0), "grow": true}},
 		{ID: "ra", Tag: "Rating", Model: "state.ra", Props: map[string]any{"selected": float64(3), "max": float64(5)}},
 		{ID: "ad", Tag: "AlertDialog", Model: "state.ad", Props: map[string]any{"open": false, "title": "t", "message": "m", "buttons": "OK"}},
+		{ID: "md", Tag: "Modal", Model: "state.md", Props: map[string]any{"open": true, "width": float64(300)},
+			Children: []*widget.Node{col("md1", "modal")}},
 		{ID: "sp2", Tag: "Spacer"},
 		{ID: "dv", Tag: "Divider"},
 		{ID: "ic", Tag: "Icon", Props: map[string]any{"name": "list-todo", "font-size": float64(14)}},

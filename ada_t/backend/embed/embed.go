@@ -31,6 +31,10 @@ type Options struct {
 	// Theme 是宿主主题令牌(Palette/设计 token);由 App.SetTheme 下发到 JS,
 	// 这里的副本只用于宿主查询与文档。
 	Theme map[string]any
+	// OnTree 在任一槽位视图的树更新后调用(在 JS loop goroutine 上)。
+	// 宿主用它把「插件内容变了」送回 UI 线程请求重绘;插件自己画
+	// Modal/弹层时,不重绘就看不见开合变化。
+	OnTree func()
 }
 
 // Backend 是 embed 后端。
@@ -40,6 +44,7 @@ type Backend struct {
 	dispatch backend.DispatchFunc
 	theme    map[string]any
 	renderer *mygoui.Renderer
+	onTree   func()
 	// toastSource 由 App 注入(rt 的 toast 队列);宿主可在帧末拉取并展示。
 	toastSource func(slotID string) []string
 
@@ -54,6 +59,7 @@ func New(opts Options) *Backend {
 		trees:    map[string]*widget.Node{},
 		theme:    opts.Theme,
 		renderer: mygoui.NewRenderer(),
+		onTree:   opts.OnTree,
 		stopCh:   make(chan struct{}),
 	}
 }
@@ -84,6 +90,9 @@ func (b *Backend) Apply(slotID string, tree *widget.Node) {
 	b.mu.Unlock()
 	if tree == nil {
 		b.renderer.Forget(slotID)
+	}
+	if b.onTree != nil {
+		b.onTree()
 	}
 }
 

@@ -156,10 +156,11 @@ var nativeTags = map[string]map[string]bool{
 	"Spacer":        {"width": true, "height": true},
 	"Divider":       {"color": true, "height": true, "animate": true, "animate-ease": true, "animate-delay": true, "transition": true, "transition-ease": true, "enter": true, "exit": true, "enter-y": true, "enter-opacity": true, "enter-scale": true, "exit-y": true, "exit-opacity": true, "exit-scale": true, "transition-delay": true, "exit-delay": true, "x": true, "y": true, "scale": true, "scale-x": true, "scale-y": true, "rotate": true, "blur": true, "keyframes": true, "keyframes-property": true, "keyframes-duration": true, "keyframes-run": true, "keyframes-repeat": true, "keyframes-alternate": true, "keyframes-ease": true, "keyframes-delay": true, "timeline": true, "timeline-run": true, "timeline-repeat": true, "timeline-alternate": true, "timeline-ease": true, "timeline-delay": true, "stagger": true, "stagger-from": true},
 	"Popover":       {"open": true, "placement": true},
+	"Modal":         {"open": true, "width": true},
 }
 
 // containers 是可以有子节点的标签;其余标签的子节点只能是文本(标签文本)。
-var containers = map[string]bool{"Column": true, "Row": true, "Scroll": true, "Split": true, "Popover": true}
+var containers = map[string]bool{"Column": true, "Row": true, "Scroll": true, "Split": true, "Popover": true, "Modal": true}
 
 var eventsAllowed = map[string]bool{"click": true, "input": true, "change": true, "submit": true, "action": true, "dismiss": true}
 
@@ -169,6 +170,7 @@ var modelTags = map[string]bool{
 	"TextInput": true, "NumberInput": true, "Switch": true, "Checkbox": true,
 	"Slider": true, "Stepper": true, "Segmented": true, "Tabs": true,
 	"Table": true, "Rating": true, "AlertDialog": true, "Split": true,
+	"Modal": true,
 }
 
 type attr struct {
@@ -596,14 +598,15 @@ func sortStrings(s []string) {
 // validateChild 校验父子合法性。
 func (c *compiler) validateChild(parent *Node, child *Node) error {
 	if child.K == "comp" {
-		if parent.Tag == "Column" || parent.Tag == "Row" || parent.Tag == "Scroll" || parent.Tag == "Split" || parent.Tag == "Popover" {
+		if containers[parent.Tag] {
 			return nil
 		}
-		return &Error{Code: CodeTemplate, Message: "组件标签只能出现在 Column/Row/Scroll/Split/Popover 容器里"}
+		return &Error{Code: CodeTemplate, Message: "组件标签只能出现在 Column/Row/Scroll/Split/Popover/Modal 容器里"}
+	}
+	if containers[parent.Tag] {
+		return nil
 	}
 	switch parent.Tag {
-	case "Column", "Row", "Scroll", "Split", "Popover":
-		return nil
 	case "Text":
 		// 裸文本已被包成 el.Text(Parts 承载内容)
 		if len(child.Parts) > 0 {
@@ -621,6 +624,15 @@ func (c *compiler) validateChild(parent *Node, child *Node) error {
 
 // buildElement 编译一个 native 标签(属性收集 + 指令解析)。
 func (c *compiler) buildElement(tok token, spec map[string]bool) (*Node, error) {
+	if tok.name == "Modal" {
+		// 弹窗面板的外观也用布局属性表达(background/radius/padding/gap…),
+		// 这样插件不用自己画背景和内外边距就能和宿主对话框一致。
+		merged := map[string]bool{"open": true}
+		for k := range nativeTags["Column"] {
+			merged[k] = true
+		}
+		spec = merged
+	}
 	n := &Node{K: "el", Tag: tok.name}
 	for _, a := range tok.attrs {
 		switch {
@@ -920,7 +932,7 @@ func modelKind(tag string) string {
 		return "number"
 	case "Switch", "Checkbox":
 		return "bool"
-	case "AlertDialog":
+	case "AlertDialog", "Modal":
 		return "open" // 开关弹层(双向:Escape/按钮关闭会写回)
 	case "Segmented", "Tabs":
 		return "choice"

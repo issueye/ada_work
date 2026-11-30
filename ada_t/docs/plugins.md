@@ -161,6 +161,36 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 `SlotViews(slot)` 返回该槽位的视图(按 `slot`、`order`、`id` 排序),宿主逐条 `Draw`。
 贡献里的 `width`/`height` 只是**建议**,宿主可忽略。
 
+### 自绘模态弹窗(宿主的常驻槽位)
+
+宿主可以注册一个**常驻**槽位(例如 ada_chat 的 `dialog.layer`),每帧都画一次;插件组件
+在里面直接用 `<Modal>` 包住自己的弹窗:
+
+```aui
+<Modal a-model="state.open" width="560" gap="0" padding="0" radius="12"
+       a-bind:background="theme.elevated">
+  <Column gap="0">
+    <Row height="48" padding="0,16">
+      <Text font-size="14" font-weight="600">MCP 服务器</Text>
+    </Row>
+    ...标题栏、表单、底部按钮都归插件...
+  </Column>
+</Modal>
+```
+
+- `open` 与 `AlertDialog` 一样双向:组件置 `true` 打开;用户按 Esc 或点遮罩关闭时由
+  mygo 写回 `false`,下一帧经 `change` 事件回到组件(不会被尚未回传的旧值重开)。
+- 遮罩、居中、焦点与关闭手势由 mygo 提供;标题/内容/按钮/主题全归插件。
+- `Modal` 的布局属性与 `Column` 相同。面板默认是 mygo 素样式,插件用
+  `background`/`radius`/`padding`/`gap` 调成宿主对话框的外观(例如
+  `padding="0" radius="12" a-bind:background="theme.elevated"`),与宿主的
+  `feedback.Modal` 保持一致。
+- 宿主必须**每帧**画这个槽位(不能只在“打开时”画),否则插件没有渲染入口;组件没打开时
+  只产出零尺寸占位。
+- 插件树更新后宿主要在 UI 线程请求重绘;`backend/embed` 可用 `Options.OnTree` 收到通知。
+- 同一窗口的多个插件弹窗没有统一 z-order/单实例约束,由宿主与插件约定(见 ada_chat
+  `chat-mcp`)。
+
 ## 4. 能力白名单(默认拒绝)
 
 - 插件组件里的 `ctx.api.call(service, method, ...)` 先查 `plugin.json` 的 `capabilities`;

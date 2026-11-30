@@ -126,6 +126,31 @@ func TestModelOnlyDotPath(t *testing.T) {
 	}
 }
 
+// TestModal:插件自绘弹窗的标签能编译,open 按 a-model 双向绑定,
+// 且可以带子节点(标题、表单都归插件画)。
+func TestModal(t *testing.T) {
+	plan := compileOK(t, `<Column>
+		<Modal a-model="state.open" width="560" gap="0" padding="0" radius="12" a-bind:background="state.bg">
+			<Column gap="8">
+				<Text>MCP 管理</Text>
+			</Column>
+		</Modal>
+	</Column>`)
+	kids := plan["root"].(map[string]any)["children"].([]any)
+	modal := kids[0].(map[string]any)
+	if modal["tag"] != "Modal" {
+		t.Fatalf("tag = %v", modal["tag"])
+	}
+	model := modal["model"].(map[string]any)
+	if model["kind"] != "open" {
+		t.Fatalf("Modal 的 a-model 应为 open 开关: %v", model["kind"])
+	}
+	children, _ := modal["children"].([]any)
+	if len(children) != 1 {
+		t.Fatalf("Modal 应保留子节点: %v", modal)
+	}
+}
+
 func TestSecurityRejections(t *testing.T) {
 	cases := map[string]string{
 		"on* 属性":   `<Column><Button onclick="x()">B</Button></Column>`,

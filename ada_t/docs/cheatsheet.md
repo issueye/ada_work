@@ -109,6 +109,7 @@ export default {
 | 控件/API | 说明 |
 |---|---|
 | `AlertDialog` | a-model 开关(双向)/ title / message / buttons="取消,确定" / a-on:action({index,label}) / a-on:dismiss |
+| `Modal` | a-model 开关(双向)/ width;子节点就是弹窗内容(标题、表单都自己画),Esc/点遮罩关闭会写回 open;布局属性同 `Column`(background/radius/padding/gap 等可用来对齐宿主对话框外观);宿主用常驻槽位画它(见 ada_chat 的 `dialog.layer`) |
 | `Progress` | value(0..1)/ width |
 | `Popover` | **两个子节点**:锚点 + 面板;`a-bind:open`(布尔)/ placement(top/bottom/left/right)/ a-on:change({open});点锚点打开,点外部或 Esc 关闭 |
 | `ctx.toast(msg)` | 窗口底部提示(几秒消失) |

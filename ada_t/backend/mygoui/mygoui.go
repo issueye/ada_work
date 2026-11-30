@@ -719,7 +719,27 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		case idx == ui.AlertDismissed:
 			fireEvent(n, winID, "dismiss", nil, fire)
 		}
-		return ui.Spacer(c) // 弹层本体由 mygo 管理;布局占位为零高
+		return ui.Box(c) // 弹层本体由 mygo 管理;占位用零尺寸 Box(Spacer 会抢走父容器的剩余高度)
+	case "Modal":
+		// 模态弹窗:内容由组件自己画(标题、表单都归插件),mygo 只提供
+		// 居中面板、遮罩、Esc/点遮罩关闭。
+		// 开关语义与 Popover 相同:用户关掉的本地状态不会被「还没回传的
+		// 旧 open=true」在下一帧重新打开;变化再经 change 回给组件。
+		key := modelKeyOr(n, "open:")
+		ptr := in.syncPopover(key, propBool(n.Props, "open"), true)
+		wasOpen := *ptr
+		panel := ui.Modal(c, ptr, func() {
+			for _, ch := range n.Children {
+				replay(c, ch, winID, in, fire)
+			}
+		})
+		// 面板默认是 mygo 素样式(space5 内边距、背景色、10 圆角);组件可以用
+		// background/radius/padding/gap 等布局属性把它调成宿主对话框的样子。
+		panel = applyLayout(panel, n.Props)
+		if wasOpen != *ptr {
+			fireEvent(n, winID, "change", map[string]any{"value": *ptr}, fire)
+		}
+		return ui.Box(c) // 弹层在窗口 overlay 层;占位用零尺寸 Box(Spacer 会抢走父容器的剩余高度)
 	default:
 		// 未知标签:占位文本,不崩溃
 		return ui.Text(c, "["+n.Tag+"]")

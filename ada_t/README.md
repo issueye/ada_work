@@ -255,6 +255,7 @@ app.UnloadPlugin("hello")                                                 // 视
 | Split | a-model = 第一面板宽度(DIP,可拖拽双向)/ vertical 上下分栏 | input |
 | Switch / Checkbox | a-model 布尔 / label | change |
 | AlertDialog | a-model 开关(双向)/ title / message / buttons="取消,确定" | action({index,label})、dismiss |
+| Modal | a-model 开关(双向)/ width;子节点就是弹窗内容(标题/表单自己画) | change({value}) |
 | Progress | value / width / grow | — |
 | Table | a-model = 选中行下标 / a-bind:rows = 行对象数组 / columns="标题1,标题2" / fields="字段1,字段2" / follow-end 贴底 | change({value}) |
 | Rating | a-model = 星数(int)/ max | change({value}) |
@@ -304,6 +305,29 @@ ADAT_INSPECT=1 go run ./examples/chat             # 或向终端周期转储
              buttons="取消,删除" a-on:action="onConfirm" a-on:dismiss="onDismiss" />
 ```
 
+```aui
+<!-- 自绘模态弹窗:标题/表单/按钮全在组件里;宿主用常驻槽位每帧画它
+     面板外观用 Column 的布局属性对齐宿主对话框 -->
+<Modal a-model="state.open" width="560" gap="0" padding="0" radius="12"
+       a-bind:background="theme.elevated">
+  <Column gap="0">
+    <Row height="48" padding="0,16" justify="space-between" align="center">
+      <Text font-size="14" font-weight="600">MCP 服务器</Text>
+      <Row a-on:click="close" width="32" height="32" align="center" justify="center">
+        <Text font-size="18">×</Text>
+      </Row>
+    </Row>
+    <Column padding="0,16,16,16" gap="10">
+      <TextInput a-model="state.name" placeholder="名称" />
+    </Column>
+    <Row padding="12,16" justify="end" gap="8">
+      <Button a-on:click="close">取消</Button>
+      <PrimaryButton a-on:click="save">保存</PrimaryButton>
+    </Row>
+  </Column>
+</Modal>
+```
+
 ```js
 // 组件里
 ctx.toast('已保存')   // 窗口底部弹一条几秒自动消失的提示
@@ -311,6 +335,9 @@ ctx.toast('已保存')   // 窗口底部弹一条几秒自动消失的提示
 
 - `AlertDialog`:`open` 经 a-model 双向绑定(`props.open` 同步进原生弹层,Escape/按钮关闭写回状态);
   `buttons` 属性逗号分隔;`a-on:action` 收 `{index, label}`(点击的按钮),`a-on:dismiss` 收 Escape/取消
+- `Modal`:整扇模态弹窗由组件自己画(标题、表单、按钮都在子节点里),mygo 只提供遮罩、居中与
+  Escape/点遮罩关闭;`open` 同样经 a-model 双向绑定。宿主需用**常驻槽位**每帧画它
+  (见 [docs/plugins.md §3](docs/plugins.md)),否则插件没有渲染入口。
 - `ctx.toast`:入队到所属窗口,重放帧经 `context.Toast` 显示;需要后端实现 `backend.ToastSource`
   (App 已自动接线到 rt 的队列)
 
