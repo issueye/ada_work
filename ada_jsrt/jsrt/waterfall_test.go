@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/issueye/ada_jsrt/jsrt"
 )
@@ -120,6 +121,58 @@ export function run(ctx: Ctx) {
 	p, ok = got.(*probeInput)
 	if !ok || p.Value != "go-short" {
 		t.Fatalf("短路返回也应还原类型: %T %+v", got, got)
+	}
+}
+
+// 14.1 两个独立 goroutine 并发调用同一运行时的 waterfall 必须排队,
+// 不能被全局 inWaterfall 计数误判成「同链嵌套」。并行子代理会同时
+// 触发同一个 memory/skill 插件的 llm/request 中间件,这里守住该场景。
+func TestWaterfallConcurrentCallsQueue(t *testing.T) {
+	_, invokes := waterfallRuntime(t, `type Ctx = { waterfall: (e: string, h: (x: any, next: (v: any) => any) => any) => void }
+export function run(ctx: Ctx) {
+  ctx.waterfall("outer", (x, next) => next(x))
+}`)
+	outer := invokes["outer"]
+	if outer == nil {
+		t.Fatalf("处理器未注册")
+	}
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := outer(context.Background(), 1, func(v any) (any, error) {
+			entered <- struct{}{}
+			<-release
+			return v, nil
+		})
+		firstDone <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("第一个调用没有进入 next")
+	}
+
+	secondDone := make(chan error, 1)
+	go func() {
+		_, err := outer(context.Background(), 2, func(v any) (any, error) { return v, nil })
+		secondDone <- err
+	}()
+	select {
+	case err := <-secondDone:
+		t.Fatalf("第二个并发调用不应提前返回: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	for i, ch := range []chan error{firstDone, secondDone} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("第 %d 个并发调用失败: %v", i+1, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("第 %d 个并发调用超时", i+1)
+		}
 	}
 }
 

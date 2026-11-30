@@ -376,6 +376,7 @@ tool/result {status, summary, usage, details.childSessionId}
 | 子超时 | 子 ctx 取消；后端等待清理后返回 `StatusTimeout`；父可见已生成的部分文本（截断） |
 | 后端不可用/无后端 | `StatusDenied`，文案指明 `subagent` 服务不可用；不回退成直接跑子任务 |
 | 并发信号量满 | 在 ctx 上等待；父取消/超时立即退出，不“漏跑” |
+| 两个子代理同时触发 JS 插件中间件 | 各自 goroutine 在 JS runtime 队列中串行执行，不返回 `ErrReentrant`；只有同一条调用链的嵌套才快速失败 |
 | panic | tools 层已捕获并转 `StatusError`；子 goroutine 不得留下半开 session |
 
 `subagent-local` 必须保证：**一次 Run 只写一个子会话的 turn**，且无论成功/失败/取消都写 `turn/end`（aborted），不留 running 状态。

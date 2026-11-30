@@ -130,7 +130,7 @@ JS 侧 `ctx` 目前有七个能力:
   `*tools.CallInfo`)时,`next` 参数与 JS 返回值会按 JSON 解码回同一类型;
   否则下游的 `v.(*T)` 断言失败,JS 改写会被静默丢弃。其它形态(标量/map/切片)原样透传;
 - 重复调用 `next` 抛错,避免重复执行下游副作用;
-- **同一运行时不允许嵌套调用**(`ErrReentrant`):worker 正阻塞等待宿主响应 `next` 时再次投递任务必然死锁;跨运行时的链是安全的;
+- **同一条调用链不允许嵌套调用**(`ErrReentrant`):worker 正阻塞等待宿主响应 `next` 时,同链再投递任务必然死锁。判断按 goroutine 身份,而不是全局计数:其它 goroutine 的并发调用(例如两个子代理同时触发同一个 JS 插件的 `llm/request`)会排队,不会被误判成嵌套;
 - 取消/超时沿用 `Interrupt`;若 worker 正阻塞在 `next` 上,宿主会送一条错误结果把它放出来,避免 goroutine 泄漏。
 
 **读方向**:

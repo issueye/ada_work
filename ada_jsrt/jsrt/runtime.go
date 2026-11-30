@@ -293,12 +293,13 @@ type Runtime struct {
 	// 注册与调用都发生在 worker 上。
 	handlers map[uint64]handlerEntry
 	nextID   uint64
-	// inWaterfall 记录「宿主正在等本运行时的 waterfall 处理器」。
-	// 大于 0 时禁止再次调用本运行时,否则 worker 会在等待宿主响应 next 时死锁。
-	inWaterfall int
-	// inHost 记录「worker 正在回调宿主」。此时宿主要求本运行时执行回调,
-	// 会绕回正在忙碌的 worker 而死锁,所以必须快速失败。
-	inHost int
+	// wfOwners / hostOwners 记录「哪些 goroutine 正在等待本运行时的
+	// waterfall，或正处在宿主回调里」。用 goroutine 身份而不是全局计数:
+	// 两个子代理可以并发发起 llm/request，它们是独立调用，应当排队而不是
+	// 被误判成「自己回调自己」的嵌套；只有同一条调用链才必须快速失败，
+	// 否则 worker 会死锁。
+	wfOwners   map[uint64]int
+	hostOwners map[uint64]int
 	// callCtx 是当前 worker 任务对应的调用 ctx。只在 worker goroutine 上读写:
 	// 原生 shell/fs 回调必须沿用它,才能拿到调用级 workspace 绑定与取消信号。
 	callCtx context.Context
@@ -319,24 +320,65 @@ type Runtime struct {
 	zlibStreams map[uint64]*zlibStream
 }
 
-// enterHost/leaveHost 标记 worker 正在进入宿主回调。
+// goroutineID 返回当前 goroutine 的数字 id。
+//
+// Go 没有公开的 goroutine 身份 API;这里只从单条 stack header
+// ("goroutine 123 [running]:")里取 id。它只用于区分「同一条调用链」
+// 与「另一个并发调用」,不参与业务判断;解析失败时返回 0(按同链处理,
+// 宁可快速失败也不冒死锁风险)。
+func goroutineID() uint64 {
+	var buf [64]byte
+	n := runtime.Stack(buf[:], false)
+	const prefix = "goroutine "
+	if n <= len(prefix) || string(buf[:len(prefix)]) != prefix {
+		return 0
+	}
+	end := len(prefix)
+	for end < n && buf[end] >= '0' && buf[end] <= '9' {
+		end++
+	}
+	id, err := strconv.ParseUint(string(buf[len(prefix):end]), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
+// enterHost/leaveHost 标记「当前 goroutine 正在进入宿主回调」。
 func (r *Runtime) enterHost() {
+	gid := goroutineID()
 	r.mu.Lock()
-	r.inHost++
+	if r.hostOwners == nil {
+		r.hostOwners = make(map[uint64]int)
+	}
+	r.hostOwners[gid]++
 	r.mu.Unlock()
 }
 
 func (r *Runtime) leaveHost() {
+	gid := goroutineID()
 	r.mu.Lock()
-	r.inHost--
+	if n := r.hostOwners[gid]; n > 1 {
+		r.hostOwners[gid] = n - 1
+	} else {
+		delete(r.hostOwners, gid)
+	}
 	r.mu.Unlock()
 }
 
-// reentrant 报告「当前调用是否来自本运行时自己的宿主回调」。
+// reentrant 报告「当前 goroutine 是否正处在本运行时的回调链里」。
+// 其它 goroutine 的并发调用不算嵌套:它们会排进 worker 队列。
 func (r *Runtime) reentrant() bool {
 	r.mu.Lock()
+	if len(r.wfOwners) == 0 && len(r.hostOwners) == 0 {
+		r.mu.Unlock()
+		return false
+	}
+	r.mu.Unlock()
+	gid := goroutineID()
+	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.inHost > 0
+	return r.wfOwners[gid] > 0 || r.hostOwners[gid] > 0
 }
 
 // New 装配并加载 Artifact,返回可调用的运行时。
@@ -1959,7 +2001,8 @@ func (r *Runtime) nativeEmit(raw *moejs.Runtime) moejs.NativeFunc {
 			}
 			payload = v
 		}
-		// 宿主可能同步派发事件;若监听器又调回本运行时,靠 inHost 快速失败而不是死锁。
+		// 宿主可能同步派发事件;若同一条调用链又调回本运行时,靠 owner 记录
+		// 快速失败而不是死锁;其它 goroutine 的并发调用会照常排队。
 		r.enterHost()
 		err = r.opts.Host.Emit(event, payload)
 		r.leaveHost()
@@ -2545,16 +2588,24 @@ type wfValue struct {
 // 环的规避:同一运行时不允许嵌套(ErrReentrant)。跨运行时的链是安全的——
 // 每个运行时有自己的 worker,宿主负责把 next 调用串起来。
 func (r *Runtime) invokeWaterfall(ctx context.Context, id uint64, input any, next func(any) (any, error)) (any, error) {
+	gid := goroutineID()
 	r.mu.Lock()
-	if r.inWaterfall > 0 || r.inHost > 0 {
+	if r.wfOwners[gid] > 0 || r.hostOwners[gid] > 0 {
 		r.mu.Unlock()
 		return nil, ErrReentrant
 	}
-	r.inWaterfall++
+	if r.wfOwners == nil {
+		r.wfOwners = make(map[uint64]int)
+	}
+	r.wfOwners[gid]++
 	r.mu.Unlock()
 	defer func() {
 		r.mu.Lock()
-		r.inWaterfall--
+		if n := r.wfOwners[gid]; n > 1 {
+			r.wfOwners[gid] = n - 1
+		} else {
+			delete(r.wfOwners, gid)
+		}
 		r.mu.Unlock()
 	}()
 
