@@ -1,7 +1,7 @@
 package ui_test
 
-// 子代理只读查看弹窗:父工具卡片里点「查看子会话」,展示回放;
-// 弹窗没有输入框,用户不能发消息。
+// 子代理只读抽屉:父工具卡片里点「查看子会话」,右侧滑出展示回放;
+// 抽屉没有输入框,用户不能发消息,主对话仍留在左侧可见。
 
 import (
 	"encoding/json"
@@ -57,9 +57,9 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	for _, want := range []string{"子会话 · explore", "查 foo", "任务", "找 foo 的定义", "工具 · read_file", "子代理结论:foo 在 a.go。"} {
 		waitText(t, tt, want)
 	}
-	// 只读:弹窗里不应出现输入框占位/发送按钮(窗口底部的 composer 在遮罩下,不算弹窗内容)。
+	// 只读:抽屉里不应出现输入框占位/发送按钮(窗口底部的 composer 在抽屉左侧,不算抽屉内容)。
 	if _, ok := tt.Find("回复"); ok {
-		t.Fatal("只读弹窗不应有回复输入")
+		t.Fatal("只读抽屉不应有回复输入")
 	}
 	shot(t, tt, "subagent-viewer.png")
 }
@@ -95,7 +95,7 @@ func TestSubagentViewerLive(t *testing.T) {
 	waitText(t, tt, "运行中 · 实时更新")
 	waitText(t, tt, "找 bar 的定义")
 	if _, ok := tt.Find("回复"); ok {
-		t.Fatal("运行中的只读弹窗也不应有回复输入")
+		t.Fatal("运行中的只读抽屉也不应有回复输入")
 	}
 
 	// 子代理继续跑:工具调用完成、正文落地。弹窗仍开在原地,内容应自己更新。
@@ -110,6 +110,14 @@ func TestSubagentViewerLive(t *testing.T) {
 	waitText(t, tt, "工具 · read_file")
 	waitText(t, tt, "子代理结论:bar 在 b.go")
 	shot(t, tt, "subagent-live.png")
+
+	// 关闭按钮只收起抽屉,不应影响父对话与工具卡片。
+	if err := tt.Click("关闭子会话抽屉"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	waitNoText(t, tt, "子会话 · explore")
 }
 
 func liveDetails(t *testing.T, status string, steps, tools int, entries ...map[string]any) string {

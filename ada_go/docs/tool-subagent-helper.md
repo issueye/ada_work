@@ -6,7 +6,7 @@
 ## 1. 它解决什么
 
 父 agent 可以把一段独立工作交给子代理：子代理有自己的 session、系统提示、工具范围、
-模型与超时；父只拿到摘要，`details` 里另带只读 transcript 给宿主弹窗查看（不进模型上下文）。
+模型与超时；父只拿到摘要，`details` 里另带只读 transcript 给宿主抽屉查看（不进模型上下文）。
 
 它不是「第二个 agent-loop」：执行由 `provider/subagent-local` 用 `core/agent-loop.RunScoped`
 跑一轮；工具范围在 `seam/tools` 的逐轮 Scope 内强制，caps/workspace/sandbox/approval 照旧。
@@ -19,7 +19,7 @@
 
 - `Status`：`ok` / `denied` / `timeout` / `error`；失败仍回给模型。
 - 结果文本按 `resultMaxChars`（默认 8192 runes）截断，超出提示子会话 id。
-- `transcript` 是只读回放（≤64 条/32K runes），只给桌面弹窗查看，不进模型上下文；桌面点「查看子会话」打开只读弹窗，没有输入框。
+- `transcript` 是只读回放（≤64 条/32K runes），只给桌面抽屉查看，不进模型上下文；桌面点「查看子会话」打开右侧只读抽屉，没有输入框。
 - 运行中 `subagent-helper` 经 `tools.Registry.ReportProgress` 发 `status=running` 的实时快照（≤24 条/12K runes）：开始事件、每一步、流式发言、工具调用与结果。ACP 客户端据此在工具卡片上实时展开，不必等结果。
 - 工具自身超时默认 15 分钟（`maxTimeoutSeconds` 可调，上限 30 分钟）；档案 timeout 只能更小。
 

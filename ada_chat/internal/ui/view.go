@@ -65,7 +65,7 @@ type UI struct {
 	// deleteID 是「移除」要删的对话;0 表示用当前对话(旧入口的默认)。
 	deleteID   int
 	approvalUp bool
-	// subagentUp 是子代理会话的只读查看弹窗:只展示,不给输入框。
+	// subagentUp 是子代理会话的只读抽屉:只展示,不给输入框。
 	// 保存来源(turn/tool id),每帧从 App 读最新 details,运行中也能持续刷新。
 	subagentUp        bool
 	subagentView      subagentDetails
@@ -160,7 +160,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.deleteDialog(c)
 		u.botDialog(c)
 		u.approvalDialog(c)
-		u.subagentDialog(c)
+		u.subagentDrawer(c)
 		u.scheduleDialog(c)
 		// 插件自绘弹窗:宿主只提供这层常驻画布,开合与内容都归插件。
 		u.pluginSlot(c, plugins.SlotDialogLayer)

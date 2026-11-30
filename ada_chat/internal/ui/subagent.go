@@ -51,6 +51,7 @@ func parseSubagentDetails(raw string) (subagentDetails, bool) {
 }
 
 // openSubagent 记住来源而不是拷一份快照:运行中的工具会不断更新 details。
+// 抽屉从右侧进入,主对话仍保留在左侧可见。
 func (u *UI) openSubagent(sessionID, turn int, toolID string, d subagentDetails) {
 	u.subagentView = d
 	u.subagentSessionID = sessionID
@@ -88,65 +89,6 @@ func (u *UI) subagentNow() subagentDetails {
 
 func subagentRunning(d subagentDetails) bool {
 	return strings.EqualFold(d.Subagent.Status, "running")
-}
-
-// subagentDialog 只渲染子会话回放/实时记录:没有输入框、没有发送按钮。
-func (u *UI) subagentDialog(c *mui.Context) {
-	if !u.subagentUp {
-		return
-	}
-	tk := theme.TokensOf(c)
-	d := u.subagentNow()
-	running := subagentRunning(d)
-	title := "子会话"
-	if d.Subagent.Agent != "" {
-		title = "子会话 · " + d.Subagent.Agent
-	}
-	feedback.Modal(c, &u.subagentUp, feedback.ModalProps{
-		Title: title, Width: 760, NoFooter: true,
-	}, func() {
-		mui.Column(c).Gap(10).Children(func() {
-			// 状态行:运行中给 spinner,结束时给结果状态与用时。
-			mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-				if running {
-					feedback.Spin(c, feedback.SpinProps{CustomSize: 11}, nil).AlignSelf(mui.Center)
-				}
-				mui.Text(c, subagentStatusText(d)).FontSize(12).TextColor(tk.TextSecondary)
-				if elapsed := subagentElapsed(d); elapsed != "" {
-					mui.Text(c, elapsed).FontSize(11).TextColor(tk.TextTertiary)
-				}
-			})
-			if meta := metaLine(d); meta != "" {
-				mui.Text(c, meta).FontSize(12).TextColor(tk.TextTertiary)
-			}
-			if d.Subagent.Description != "" {
-				mui.Text(c, d.Subagent.Description).FontSize(12).TextColor(tk.TextTertiary)
-			}
-			mui.Box(c).Height(1).Background(tk.BorderSecondary)
-
-			if len(d.Subagent.Transcript) == 0 {
-				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-					if running {
-						feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
-					}
-					text := "没有可回放的内容。"
-					if running {
-						text = "子代理已启动,正在等待第一条记录…"
-					}
-					mui.Text(c, text).FontSize(12).TextColor(tk.TextTertiary)
-				})
-			} else {
-				// 弹窗内用列表承载记录:运行中自动跟随末尾,用户往上滚后不再抢滚动。
-				u.subagentList.FollowEnd = true
-				u.subagentList.FollowAnimation = &mui.Smooth
-				mui.List(c, &u.subagentList, len(d.Subagent.Transcript), func(i int) {
-					u.transcriptEntry(c, tk, d.Subagent.Transcript[i])
-				}).MaxHeight(560).Gap(12)
-			}
-			mui.Text(c, "只读视图 · 不能在子会话里发消息;需要追加信息请在主对话重新委派。").
-				FontSize(11).TextColor(tk.TextTertiary)
-		})
-	})
 }
 
 func subagentStatusText(d subagentDetails) string {
