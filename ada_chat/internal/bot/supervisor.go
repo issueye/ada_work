@@ -504,7 +504,7 @@ func (s *Supervisor) acpNotification(r *instance, n acp.Notification) {
 			return
 		}
 		s.app.BotTool(bind.BotID, bind.Turn, app.ToolEvent{
-			ID: u.ToolCallID, Status: status, Text: text,
+			ID: u.ToolCallID, Status: status, Text: text, Details: acpRawString(u.RawOutput),
 		})
 	case "plan":
 		steps := make([]app.TodoStep, 0, len(u.Entries))

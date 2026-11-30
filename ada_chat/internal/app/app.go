@@ -1172,6 +1172,9 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		if ev.Args != "" {
 			call.Args = ev.Args
 		}
+		if ev.Details != "" {
+			call.Details = ev.Details
+		}
 		switch ev.Status {
 		case "running":
 			call.State = ToolRunning

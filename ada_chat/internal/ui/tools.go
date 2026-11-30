@@ -5,6 +5,7 @@ import (
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/code"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/layout"
@@ -53,7 +54,7 @@ func toolKey(call *app.ToolCall) string {
 //
 // 工具是「过程」:默认只留一行低对比度的标题,不套外框、不用卡片底色;展开后的参数/结果
 // 也走无边框样式,避免每次调用都在对话里砸出一个方块。
-func toolCard(c *mui.Context, tk *theme.Tokens, call *app.ToolCall) {
+func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, call *app.ToolCall) {
 	p := mui.CollapsibleBase(c.Key(toolKey(call)), &call.Open)
 	tr := p.Trigger.Label(call.Name).Row().FillWidth().Padding(2, 10).Gap(6).AlignItems(mui.Center).
 		Cursor(mui.CursorPointer).Unselectable()
@@ -79,7 +80,17 @@ func toolCard(c *mui.Context, tk *theme.Tokens, call *app.ToolCall) {
 			mui.Scroll(c).MaxHeight(320).MaxWidthPercent(100).Children(func() {
 				mui.Column(c).Padding(8, 10, 10, 10).Gap(6).Children(func() {
 					mui.Text(c, "参数").FontSize(11).FontWeight(600).TextColor(tk.TextTertiary)
-					code.Snippet(c, call.Args, code.SnippetProps{Language: "json", Variant: code.Borderless, FontSize: 12})
+					// 参数可能是很长的单行 JSON:用可折行的代码块,避免只看到前半截。
+					code.Highlighter(c, call.Args, code.HighlighterProps{
+						Language: "json", Variant: code.Borderless, HideLanguage: true,
+						Wrap: true, FontSize: 12,
+					})
+					if d, ok := parseSubagentDetails(call.Details); ok && call.State != app.ToolRunning {
+						if action.Button(c, "查看子会话", action.ButtonProps{Size: theme.Small}).Clicked() {
+							u.openSubagent(d)
+							c.Invalidate()
+						}
+					}
 					if call.State == app.ToolRunning {
 						return
 					}

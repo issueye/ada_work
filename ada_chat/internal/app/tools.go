@@ -15,13 +15,14 @@ const (
 // ToolCall 是一次调用：参数、结果、状态和耗时。ID 是模型给的 tool_call id，
 // 同一轮里唯一；Open 是它在对话里是否展开。
 type ToolCall struct {
-	ID     string        `json:"id"`
-	Name   string        `json:"name"`
-	Args   string        `json:"args,omitempty"`
-	Result string        `json:"result,omitempty"`
-	State  ToolState     `json:"state"`
-	Took   time.Duration `json:"took,omitempty"`
-	Open   bool          `json:"open,omitempty"`
+	ID      string        `json:"id"`
+	Name    string        `json:"name"`
+	Args    string        `json:"args,omitempty"`
+	Details string        `json:"details,omitempty"`
+	Result  string        `json:"result,omitempty"`
+	State   ToolState     `json:"state"`
+	Took    time.Duration `json:"took,omitempty"`
+	Open    bool          `json:"open,omitempty"`
 }
 
 // ToolEvent 是机器人进程发来的一个工具状态；Status 取 running/ok/denied/error/timeout。
@@ -29,6 +30,7 @@ type ToolEvent struct {
 	ID       string
 	Name     string
 	Args     string
+	Details  string
 	Status   string
 	Text     string
 	Duration time.Duration

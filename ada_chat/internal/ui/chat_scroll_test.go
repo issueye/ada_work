@@ -17,7 +17,7 @@ func TestToolCardScrollsInternally(t *testing.T) {
 	a := baseApp(t)
 	call := &app.ToolCall{
 		ID: "call-1", Name: "http_request", Open: true, State: app.ToolDone,
-		Args:   `{"url":"https://github.com/trending/go"}`,
+		Args:   `{"url":"https://github.com/trending/go","prompt":"` + strings.Repeat("很长的参数需要折行,不能只看到前半截。", 12) + `"}`,
 		Result: strings.Repeat("很长的结果行，需要在卡片内部滚动。\n", 400),
 	}
 	a.Sessions[0].Messages = []*app.Message{{
