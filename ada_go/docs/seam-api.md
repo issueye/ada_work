@@ -322,6 +322,17 @@ type Result struct {
     Usage     *llm.Usage
 }
 
+// Progress 是执行中的观察点:只给宿主/UI,不进模型,也不改变 Result。
+type Progress struct {
+    Call    CallInfo
+    Text    string
+    Details json.RawMessage
+}
+
+// ReportProgress 由长任务在 handler 内调用;没有事件总线时静默忽略。
+// Call 必须带 SessionID/CallID,控制层据此只向发起调用的会话推送。
+func (r *Registry) ReportProgress(ctx context.Context, call CallInfo, text string, details json.RawMessage)
+
 type Guard func(ctx context.Context, call CallInfo) error // 返回 EDENIED 即拒绝
 ```
 
@@ -341,11 +352,16 @@ Invoke
   ├─ 4. 参数校验：Input schema；失败 → ESCHEMA，返回 error 结果         （同步）
   ├─ 5. tools/execute（Waterfall）：包裹实际执行（可重试、可替换）       （可异步）
   │      └─ handler（Go 函数 或 JS 插件方法），受 Timeout/预算约束
+  │      └─ tools/progress（Emit）：长任务的执行中观察点，不改变结果       （发出即返回）
   ├─ 6. tools/post-execute（Waterfall）：可变换 Result（截断/脱敏/富化）  （可异步）
   └─ 7. tools/result（Emit）：最终结果观察点（遥测、审计、成本）          （发出即返回）
 ```
 
-与 DSH 的对应：`tools/pre-execute`、`tools/execute`、`tools/post-execute` 是 waterfall；`tools/result` 是观察点；「拒绝必须与顺序无关」用 `Guard`，「按产品隐藏工具」用 `Restrict`。
+与 DSH 的对应：`tools/pre-execute`、`tools/execute`、`tools/post-execute` 是 waterfall；`tools/progress`、`tools/result` 是观察点；「拒绝必须与顺序无关」用 `Guard`，「按产品隐藏工具」用 `Restrict`。
+
+`tools/progress` 由 `agent-control` 翻译成 `control.Update{Kind:tool/progress}`，
+`control-acp` 再映射成 ACP `tool_call_update`（`status=in_progress`）。子代理的实时
+查看（`subagent.Update` → helper 快照）走的就是这条链路。
 
 ### 3.3.1 逐轮作用域（Scope）
 

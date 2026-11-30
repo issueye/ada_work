@@ -77,7 +77,7 @@ tools ───┘                                      │
 | `tools.Result.Usage` | `plugins/seam/tools/tools.go` | 子代理用量回传给父循环累加（字段已存在，agent-loop 尚未累加） |
 | `tools.CallInfo.Origin` | 同上 | 子代理发起的工具调用标 `subagent:<agent>`，审计/审批据此归因 |
 | `approval.Request.Details` | `plugins/seam/approval/approval.go` | 已有 `sessionId` 约定；子代理审批用父会话 id + agent 标签 |
-| `session.Subscribe` | `plugins/seam/session/session.go` | 子会话可被观察（P2 的进度流/UI 钻取） |
+| `session.Subscribe` | `plugins/seam/session/session.go` | 子会话可被观察（P0 的实时查看：`subagent-local` 订阅子会话事件，转成 `subagent.Update`） |
 
 ### 3.2 新 seam：`plugins/seam/subagent`
 
@@ -103,6 +103,21 @@ type Request struct {
 	Tools            tools.Scope   // 子代理可见工具（与父可见集合取交集）
 	Timeout          time.Duration // 0 = 后端默认
 	Depth            int           // 父 Depth + 1
+	// OnUpdate 是运行期的实时回调(start/step/user/assistant/assistant_delta/
+	// tool/info/done);只给宿主 UI,不进模型上下文。回调可能来自多个 goroutine。
+	OnUpdate func(Update)
+}
+
+// Update 是子代理运行期间的实时记录,不是 Result 的一部分。
+type Update struct {
+	Kind           string // start | step | user | assistant | assistant_delta | tool | info | done
+	ChildSessionID string
+	Model          string
+	Name           string
+	Text           string
+	Args           string
+	Status         string
+	Step           int
 }
 
 // Result 是一次子代理运行的结果。
@@ -180,6 +195,27 @@ func ScopeFrom(ctx context.Context) (Scope, bool)
 
 `core/agent-loop` 的 `RunScoped` 在进入本轮时 `ctx = tools.WithScope(ctx, opts.Tools)`；子代理工具处理器继续用同一个 ctx，天然继承。
 
+#### `plugins/seam/tools` 的进度事件
+
+```go
+const EventProgress = "tools/progress"
+
+// Progress 只给宿主/UI,不进模型上下文,也不改变工具结果。
+type Progress struct {
+	Call    CallInfo
+	Text    string
+	Details json.RawMessage
+}
+
+// ReportProgress 由长任务在 handler 内调用;没有事件总线时静默忽略。
+func (r *Registry) ReportProgress(ctx context.Context, call CallInfo, text string, details json.RawMessage)
+```
+
+`agent-control` 订阅它,把属于「正在跑的那一轮」的进度翻译成控制层更新
+`control.Update{Kind: tool/progress}`；`control-acp` 再映射成 ACP `tool_call_update`
+（`status=in_progress`，`rawOutput` 为工具自定义 details）。它和 `tools/result` 一样
+是观察点，不是门禁。
+
 #### `plugins/seam/prompts`
 
 ```go
@@ -241,8 +277,9 @@ JSON 增量字段，旧 jsonl 读取不受影响；`session-jsonl`/`session-memo
    - `Status` 映射：`ok→ok`、`denied→denied`、`timeout→timeout`、`error→error`；
    - `Content`：`[完成] <agent> · <steps> 步 / <toolCalls> 次工具\n<summary>`；
    - `Usage`: 子代理用量（父 loop 会累加）；
-   - `Details`: `{"subagent":{"childSessionId":…,"agent":…,"model":…,"steps":…,"toolCalls":…,"usage":{…},"truncated":…}}`（只给 UI/审计，不进模型）。
-6. 工具自身 `Timeout` 取配置上限（默认 900s，profile 只能更小）；`policy/tool-timeout` 仍可收紧。
+   - `Details`: `{"subagent":{"childSessionId":…,"agent":…,"model":…,"steps":…,"toolCalls":…,"usage":{…},"truncated":…,"transcript":[…],"startedAt":…,"endedAt":…}}`（只给 UI/审计，不进模型）。
+6. 运行中通过 `tools.Registry.ReportProgress` 上报实时快照：`status=running`、当前步数/工具数、逐步增长的 `transcript`（任务/流式发言/工具调用与结果）；`agent-control` 把它映射成 ACP `tool_call_update`，桌面弹窗不必等结束再打开。实时快照有 24 条 / 12K runes 的独立预算，最终 `Result` 仍是完整回放。
+7. 工具自身 `Timeout` 取配置上限（默认 900s，profile 只能更小）；`policy/tool-timeout` 仍可收紧。
 
 档案配置（preset patch，数据不是代码）：
 
@@ -300,7 +337,11 @@ tool/result {status, summary, usage, details.childSessionId}
 要点：
 
 - 父 `tool/call` 先写，子会话随后开始；父 `tool/result` 在子 `turn/end` 之后写。
-- 子会话的事件**不会**出现在父会话里；父只看得到摘要（模型）与 details（UI）。
+- 子会话事件**不会**出现在父会话里；父只看得到摘要（模型）与 details（UI）。
+- 运行期：`subagent-local` 订阅子会话事件与 `agent/delta`，用 `Request.OnUpdate` 把
+  `start/step/user/assistant/assistant_delta/tool/info` 交给 `subagent-helper`；
+  helper 经 `tools/progress` 持续上报 `status=running` 的快照，ACP 映射成
+  `tool_call_update`。这条链路只用于观察，不改变子会话事件日志。
 - 并行子代理：父一步里多个 `subagent` 调用 → 多个子 session 并行；父按调用顺序写 `tool/result`。子会话之间没有顺序约束。
 - 子代理内部再调 `subagent`：仅当档案显式允许 `subagent` 且 `Depth < maxDepth`；否则工具不可见/`StatusDenied`。
 - 子会话的 turn 事件、用量、turn-stats 投影照常工作；`session-jsonl` 按子会话独立落盘。
@@ -363,7 +404,8 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 ### 7.3 审计与可观测
 
 - `tool/call`/`tool/result` 的 `Origin` 标明子是子代理；`policy/audit-log` 不需要新字段即可区分。
-- 可选父会话事件（`plugin:subagent-local/start|end`，`Ignorable=true`）用于 UI/调试；**不进模型上下文**。P0 可以只靠 `tool/result.Details`。
+- 运行期的 `tools/progress`（kind=`tool/progress`）是观察事件，带父会话/toolCallId；
+  它不会写进父会话日志，也不会回灌模型。P0 已用它在 ACP 侧推送 `tool_call_update`。
 - 子会话本身是完整事实来源：审计/复盘可读子 session 的 jsonl。
 
 ### 7.4 数据边界
@@ -376,6 +418,8 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 ### 8.1 ACP 映射
 
 - 父工具卡片：沿用现有 `tool_call`/`tool_call_update`；`title` 为 `subagent`（P1 可从 `args.description` 取标题，属于映射层通用规则，不按工具名硬编码）。
+- 运行中：`tools/progress` 经 `agent-control` 变成 `control.Update{Kind:tool/progress}`，再由 `control-acp` 映射成状态 `in_progress` 的 `tool_call_update`；`rawOutput` 放实时 details，`content` 放「子代理运行中 · N 步 / M 次工具」摘要。
+- 结束时：`tool/result` 的 `tool_call_update` 用 `completed/failed` 覆盖同一 `toolCallId`，`rawOutput` 换成最终 details（含 usage/transcript）。
 - `rawOutput` 放 `details`（含 `childSessionId`、`agent`、usage 与只读 `transcript`），客户端可展开查看。
 - **不**为子会话发 `session/new`/`session/update`：ACP 客户端只看到父会话，避免侧栏突然多出子聊天。
 - 审批：仍走父 `sessionId`（§7.2）；`toolCall.title` 带子代理标签。
@@ -383,15 +427,16 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 ### 8.2 Ada Chat
 
 - 父会话的工具卡片显示 `subagent`、参数（description/prompt 摘要）、结果摘要；展开可见子会话 id。
-- 展开后的卡片提供「查看子会话」入口：弹窗只读渲染 `details.transcript`（任务/子代理发言/工具参数与结果/截断提示），
-  **没有输入框、没有发送按钮**，也不会把子会话放进普通聊天列表。
+- 运行中工具卡片就提供「查看运行中的子会话」：弹窗按 `details.transcript` 实时渲染任务/子代理发言/工具参数与结果，
+  自动跟随末尾；结束后的入口改为「查看子会话」。弹窗**没有输入框、没有发送按钮**，也不会把子会话放进普通聊天列表。
+- 弹窗每帧从 App 读最新 details（不是打开时的一份快照），所以工具的进度更新到达后不需要重开弹窗。
 - 参数用可折行的代码块渲染，长 JSON 不会只显示前半截。
-- 子代理运行期间，父工具卡片状态为 in_progress；可选的进度行显示子代理当前步数/工具（通过 `session.Subscribe` + 控制层新 update，P2）。
 
 ### 8.3 控制层
 
 - `control` 不需要新增方法：子代理是父轮内部行为。
-- `agent-control` 只管理顶层会话（它订阅 `m.sess`），子会话不进入 `Load`/`History`/`List`；这是有意的隔离。
+- `agent-control` 只管理顶层会话（它订阅 `m.sess` 与 `tools/progress`），子会话不进入 `Load`/`History`/`List`；这是有意的隔离。
+- `tool/progress` 只转发给「该会话正在跑一轮」的客户端；已结束的轮次或后台调用不会凭空冒出工具更新。
 - 子代理用量通过父工具结果进入 `TurnResult.Usage`；ACP 的 usage 展示仍是一条父轮用量。
 
 ## 9. 测试矩阵
@@ -403,9 +448,9 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 | `core/agent-loop` | `RunScoped` 工具范围（allow/deny/未知）、父子交集、越权 Invoke、PromptSuffix 预算、Origin | 越权返回 `StatusDenied` 且 handler 未调用；父工具不受影响；Usage 累加 |
 | `seam/tools` | `Scope` 过滤（不修改全局 Restrict）、并行两个不同 scope、meta 工具（`tool_exec`）再调被 deny 的工具 | 两个子代理并发时互不污染；`tool_exec` 越权返回 `StatusDenied` 且 handler 未执行 |
 | `seam/prompts` | `Extra` 排序/预算裁剪 | 超预算时 Extra 被裁剪，不挤掉核心 section |
-| `tool/subagent-helper` | schema 档案 enum、参数校验、结果截断、details、status 映射 | 子会话 id 在 details；超长裁剪；未知档案 `EINVALID` |
-| ACP/control | 父 tool_call/result、审批归因到父会话、rawOutput | 客户端只看到父会话；审批 `sessionId=父`；子会话不出现 |
-| Ada Chat UI | 工具卡片显示 `subagent` 与摘要；子会话 id 可读 | 不新增侧栏聊天；审批卡带 agent 标签 |
+| `tool/subagent-helper` | schema 档案 enum、参数校验、结果截断、details、status 映射、运行期快照 | 子会话 id 在 details；超长裁剪；未知档案 `EINVALID`；运行中 progress 带 `status=running` 与逐步增长的 transcript |
+| ACP/control | 父 tool_call/result、`tools/progress → control.Update(tool/progress) → tool_call_update`、审批归因到父会话、rawOutput | 客户端只看到父会话；进度 `status=in_progress` 且 `rawOutput` 是实时 details；审批 `sessionId=父`；子会话不出现 |
+| Ada Chat UI | 工具卡片显示 `subagent` 与摘要；子会话 id 可读；运行中可打开只读弹窗并随 details 更新 | 不新增侧栏聊天；弹窗无输入；更新到达后无需重开 |
 | golden | 单子代理事件序列、并行两子代理 | 父 `tool/call→tool/result` 顺序；子会话事件不串入父 |
 | 性能 | 100 次冷启动/并发 4 子代理 | 无锁竞争/无 session 泄漏；预算内 |
 
@@ -413,9 +458,9 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 
 | 阶段 | 内容 | 产物 |
 |---|---|---|
-| **P0 基础闭环** | `seam/subagent` + 最小契约测试；`tools.Scope` + agent-loop `RunScoped`；`prompts.Extra`；session Meta Agent/Depth；`provider/subagent-local`；`tool/subagent-helper`；`explore` 档案；回放测试 + golden | 父模型能委派只读探索子代理，父只收到摘要；深度/并发/超时/取消可用 |
+| **P0 基础闭环** | `seam/subagent` + 最小契约测试；`tools.Scope` + agent-loop `RunScoped`；`prompts.Extra`；session Meta Agent/Depth；`provider/subagent-local`；`tool/subagent-helper`；`explore` 档案；运行期实时快照（`tools/progress` → ACP `tool_call_update` → 桌面只读弹窗）；回放测试 + golden | 父模型能委派只读探索子代理，父只收到摘要；子代理运行中可在弹窗里实时查看；深度/并发/超时/取消可用 |
 | **P1 生产可用** | 审批归因（§7.2）+ usage 累加；`review`/`general` 档案；并发队列与错误文案；ACP 标题/details；桌面审批标签 | 可写子代理在桌面可用；用量与审计正确 |
-| **P2 体验与扩展** | 子会话钻取 UI、进度流、`subagent_resume`（追问同一子会话）、后台子代理（jobs）、`fork` 模式、远端后端（ACP/进程） | 更接近“团队”体验；仍不引入 team 协议 |
+| **P2 体验与扩展** | `subagent_resume`（追问同一子会话）、后台子代理（jobs）、`fork` 模式、远端后端（ACP/进程）、子代理树 | 更接近“团队”体验；仍不引入 team 协议 |
 
 P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**禁用**，由产品 preset 显式开启（与 `agent-release` 的 allowlist 口径一致）。
 
@@ -459,7 +504,8 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 | 会话血统 | `session.Meta.Agent/Depth`（`Parent` 已有） | `subagent-local` 测试断言子会话 Meta |
 | 执行后端 | `plugins/provider/subagent-local`：子会话、深度、超时、并发信号量、只读 transcript 回放 | `subagent_local_test.go`、`e2e_test.go` |
 | 模型工具 | `plugins/tool/subagent-helper`：档案、工具交集、摘要裁剪、details、`prompts` 使用说明 section（`injectPrompt`，默认开启） | `subagent_helper_test.go` |
-| 桌面查看 | `ada_chat` 工具卡片「查看子会话」只读弹窗；参数用 `code.Highlighter` 折行 | `subagent_ui_test.go`、`chat_scroll_test.go` |
+| 桌面查看 | `ada_chat` 工具卡片「查看运行中的子会话/查看子会话」只读弹窗；每帧读最新 details，运行中自动跟随；参数用 `code.Highlighter` 折行 | `subagent_ui_test.go`（含 live）、`chat_scroll_test.go` |
+| 运行期进度 | `subagent.Request.OnUpdate` + `subagent-local` 事件/增量订阅 + `subagent-helper` 快照 + `tools.EventProgress` + `agent-control`/`control-acp` 映射 | `e2e_test.go`（running 快照）、`control_test.go`、`control_acp_test.go` |
 | 审批归因 | `seam/approval.WithUISession` + `Ask` 写 `Details.sessionId/agent`；`control-acp` 标题带 agent | `control-acp` 现有 approval 测试链路（P1 补桌面标签） |
 | 示例 | `examples/subagent/subagent.preset.json` + `replay.jsonl` | `ada agent --preset examples/subagent/...` 可跑通 |
 
@@ -467,6 +513,7 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 
 - 子代理不能再嵌套：`subagent-helper` 固定把 `subagent` 放进子范围 `Deny`；`maxDepth` 仍由后端兜底。
 - 子会话不进 ACP 会话/聊天列表；桌面只通过父工具 details 的只读回放查看（没有输入框）。
+- 运行期进度是快照而不是完整事件流：实时 transcript 上限 24 条 / 12K runes，最终 `Result` 仍是 64 条 / 32K；弹窗不能往回翻已滚出实时窗口的条目。
 - 审批归因已打通到 ACP `sessionId=父`，但桌面审批卡的子代理标签属于 P1。
 - 后台/异步子代理、`subagent_resume`、fork 模式、远端后端均未实现（P2）。
 - 发布 preset 默认启用只读 `explore`；写/命令档案需产品 preset 显式配置。

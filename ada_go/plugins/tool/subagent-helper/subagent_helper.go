@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -263,7 +264,10 @@ func (h *helper) run(ctx context.Context, call tools.CallInfo) (tools.Result, er
 	if prof.TimeoutSeconds > 0 {
 		req.Timeout = time.Duration(prof.TimeoutSeconds) * time.Second
 	}
+	live := newLiveState(time.Now().UTC(), name, in.Description, prof.Model)
+	req.OnUpdate = func(u subagent.Update) { h.applyLive(ctx, call, live, u) }
 	res, err := h.subagents.Run(ctx, h.backend, req)
+	live.close()
 	if err != nil {
 		return statusErr(err), nil
 	}
@@ -295,9 +299,9 @@ func (h *helper) run(ctx context.Context, call tools.CallInfo) (tools.Result, er
 	}
 	details, _ := json.Marshal(map[string]any{"subagent": map[string]any{
 		"childSessionId": res.ChildSessionID, "agent": name, "description": in.Description,
-		"model": res.Model,
-		"steps": res.Steps, "toolCalls": res.ToolCalls, "usage": res.Usage,
-		"truncated": truncated, "status": st, "transcript": res.Transcript,
+		"model": res.Model, "status": st, "steps": res.Steps, "toolCalls": res.ToolCalls,
+		"usage": res.Usage, "truncated": truncated, "transcript": res.Transcript,
+		"startedAt": res.Started, "endedAt": res.Ended,
 	}})
 	var usage *llm.Usage
 	if res.Usage.InputTokens != 0 || res.Usage.OutputTokens != 0 || res.Usage.CacheRead != 0 {
@@ -310,6 +314,192 @@ func (h *helper) run(ctx context.Context, call tools.CallInfo) (tools.Result, er
 		Details: details,
 		Usage:   usage,
 	}, nil
+}
+
+// liveState 汇总子代理运行期的实时记录。回调可能来自子会话事件与模型
+// 增量两条 goroutine,所有字段都由 mu 保护;done 之后迟到的更新一律忽略。
+type liveState struct {
+	mu sync.Mutex
+
+	childID     string
+	model       string
+	agent       string
+	description string
+	started     time.Time
+
+	steps      int
+	toolCalls  int
+	transcript []subagent.TranscriptEntry
+	chars      int
+	closed     bool
+	lastEmit   time.Time
+}
+
+const (
+	liveInterval   = 200 * time.Millisecond
+	maxLiveEntries = 24
+	maxLiveChars   = 12 << 10
+)
+
+func newLiveState(start time.Time, agent, description, model string) *liveState {
+	return &liveState{started: start, agent: agent, description: description, model: model}
+}
+
+func (l *liveState) close() {
+	l.mu.Lock()
+	l.closed = true
+	l.mu.Unlock()
+}
+
+// applyLive 把一条运行期更新并入快照,并按节流上报。强制类事件(开始/步骤/
+// 工具/完整发言)立即上报;token 增量最多每 liveInterval 一次,避免刷屏。
+func (h *helper) applyLive(ctx context.Context, call tools.CallInfo, l *liveState, u subagent.Update) {
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	force := true
+	switch u.Kind {
+	case "done":
+		l.closed = true
+		l.mu.Unlock()
+		return
+	case "start":
+		if u.ChildSessionID != "" {
+			l.childID = u.ChildSessionID
+		}
+		if u.Model != "" {
+			l.model = u.Model
+		}
+	case "step":
+		if u.Step > l.steps {
+			l.steps = u.Step
+		}
+		force = false
+	case "user":
+		l.addLocked(subagent.TranscriptEntry{Kind: "user", Text: u.Text})
+	case "assistant_delta":
+		force = false
+		l.deltaLocked(u.Text)
+	case "assistant":
+		l.replaceAssistantLocked(u.Text)
+	case "tool":
+		if u.Status == "running" {
+			l.toolCalls++
+		}
+		l.toolLocked(u)
+	case "info":
+		l.addLocked(subagent.TranscriptEntry{Kind: "info", Text: u.Text})
+	default:
+		l.mu.Unlock()
+		return
+	}
+	if !force && now.Sub(l.lastEmit) < liveInterval {
+		l.mu.Unlock()
+		return
+	}
+	l.lastEmit = now
+	snap := l.snapshotLocked()
+	l.mu.Unlock()
+
+	details, _ := json.Marshal(map[string]any{"subagent": map[string]any{
+		"childSessionId": snap.childID, "agent": snap.agent, "description": snap.description,
+		"model": snap.model, "status": "running", "steps": snap.steps, "toolCalls": snap.toolCalls,
+		"startedAt": snap.started, "transcript": snap.transcript,
+	}})
+	h.tools.ReportProgress(ctx, call,
+		fmt.Sprintf("子代理运行中 · %d 步 / %d 次工具", snap.steps, snap.toolCalls), details)
+}
+
+type liveSnapshot struct {
+	childID, model, agent, description string
+	started                            time.Time
+	steps, toolCalls                   int
+	transcript                         []subagent.TranscriptEntry
+}
+
+func (l *liveState) snapshotLocked() liveSnapshot {
+	return liveSnapshot{
+		childID: l.childID, model: l.model, agent: l.agent, description: l.description,
+		started: l.started, steps: l.steps, toolCalls: l.toolCalls,
+		transcript: append([]subagent.TranscriptEntry(nil), l.transcript...),
+	}
+}
+
+func entryChars(e subagent.TranscriptEntry) int {
+	return utf8.RuneCountInString(e.Text) + utf8.RuneCountInString(e.Args)
+}
+
+// addLocked 追加一条记录,超出条数时保留任务条目、丢弃最早的过程条目;
+// 超出字符预算时停止追加(最终 Result 仍会给完整回放)。
+func (l *liveState) addLocked(e subagent.TranscriptEntry) {
+	if e.Text == "" && e.Args == "" {
+		return
+	}
+	for len(l.transcript) >= maxLiveEntries && len(l.transcript) > 1 {
+		drop := 1
+		l.chars -= entryChars(l.transcript[drop])
+		l.transcript = append(l.transcript[:drop], l.transcript[drop+1:]...)
+	}
+	n := entryChars(e)
+	if l.chars+n > maxLiveChars && len(l.transcript) > 0 {
+		return
+	}
+	l.transcript = append(l.transcript, e)
+	l.chars += n
+}
+
+func (l *liveState) deltaLocked(text string) {
+	if text == "" {
+		return
+	}
+	if n := len(l.transcript); n > 0 && l.transcript[n-1].Kind == "assistant" {
+		// 完整发言已经落地时,迟到的增量不再追加,避免同一段出现两次。
+		if l.transcript[n-1].Status != "streaming" {
+			return
+		}
+		if l.chars+utf8.RuneCountInString(text) > maxLiveChars {
+			return
+		}
+		l.transcript[n-1].Text += text
+		l.chars += utf8.RuneCountInString(text)
+		return
+	}
+	l.addLocked(subagent.TranscriptEntry{Kind: "assistant", Status: "streaming", Text: text})
+}
+
+func (l *liveState) replaceAssistantLocked(text string) {
+	if n := len(l.transcript); n > 0 && l.transcript[n-1].Kind == "assistant" &&
+		l.transcript[n-1].Status == "streaming" {
+		l.chars -= entryChars(l.transcript[n-1])
+		l.transcript[n-1].Text = text
+		l.transcript[n-1].Status = ""
+		l.chars += entryChars(l.transcript[n-1])
+		return
+	}
+	l.addLocked(subagent.TranscriptEntry{Kind: "assistant", Text: text})
+}
+
+func (l *liveState) toolLocked(u subagent.Update) {
+	entry := subagent.TranscriptEntry{
+		Kind: "tool", Name: u.Name, Args: u.Args, Status: u.Status, Text: u.Text,
+	}
+	if u.Status == "running" {
+		l.addLocked(entry)
+		return
+	}
+	for i := len(l.transcript) - 1; i >= 0; i-- {
+		e := &l.transcript[i]
+		if e.Kind == "tool" && e.Name == u.Name && e.Args == u.Args && e.Status == "running" {
+			l.chars -= entryChars(*e)
+			*e = entry
+			l.chars += entryChars(*e)
+			return
+		}
+	}
+	l.addLocked(entry)
 }
 
 // scope 把档案的工具范围与父可见集合取交集;P0 不允许再嵌套子代理。

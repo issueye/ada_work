@@ -369,6 +369,26 @@ func TestACPToolUpdates(t *testing.T) {
 	}
 
 	updates <- control.Update{
+		SessionID: "s1", Kind: control.UpdateToolProgress,
+		Data: json.RawMessage(`{"call":{"id":"call-1","name":"subagent"},"text":"子代理运行中 · 1 步","details":{"subagent":{"status":"running","transcript":[{"kind":"user","text":"查 foo"}]}}}`),
+	}
+	progress := waitUpdate(t, notifications, ctx)
+	if progress["sessionUpdate"] != "tool_call_update" || progress["toolCallId"] != "call-1" ||
+		progress["status"] != "in_progress" {
+		t.Fatalf("tool/progress 映射不符: %+v", progress)
+	}
+	progressContent, _ := progress["content"].([]any)
+	if len(progressContent) != 1 {
+		t.Fatalf("进度摘要内容不符: %+v", progressContent)
+	}
+	if inner, _ := progressContent[0].(map[string]any)["content"].(map[string]any); inner["text"] != "子代理运行中 · 1 步" {
+		t.Fatalf("进度摘要文本不符: %+v", inner)
+	}
+	if raw, ok := progress["rawOutput"].(map[string]any); !ok || raw["subagent"] == nil {
+		t.Fatalf("进度 rawOutput 不符: %+v", progress["rawOutput"])
+	}
+
+	updates <- control.Update{
 		SessionID: "s1", Kind: "tool/result",
 		Data: json.RawMessage(`{"call":{"id":"call-1","name":"read_file"},"result":{"content":[{"kind":"text","text":"hello"}],"status":"ok"}}`),
 	}

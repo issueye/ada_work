@@ -70,6 +70,14 @@ type Result struct {
 	Usage     *llm.Usage      `json:"usage,omitempty"`
 }
 
+// Progress 是工具执行期间的进度观察:只给宿主/UI,不进入模型上下文,
+// 也不改变工具结果。长任务(子代理、MCP、批处理)用它在结束前持续上报。
+type Progress struct {
+	Call    CallInfo        `json:"call"`
+	Text    string          `json:"text,omitempty"`
+	Details json.RawMessage `json:"details,omitempty"`
+}
+
 // Scope 是一次运行的可见性范围(例如子代理的工具集)。
 //
 // Allow 为空表示「父可见集合里的全部」,Deny 永远优先;它只作用于
@@ -158,12 +166,14 @@ type Tools interface {
 	Invoke(ctx context.Context, call CallInfo) (Result, error)
 }
 
-// 事件:前三个是 waterfall,最后一个是观察点。
+// 事件:前三个是 waterfall,后两个是观察点。
 const (
 	EventPreExecute  = "tools/pre-execute"
 	EventExecute     = "tools/execute"
 	EventPostExecute = "tools/post-execute"
 	EventResult      = "tools/result"
+	// EventProgress 是执行中的进度观察;监听器失败不影响工具本身。
+	EventProgress = "tools/progress"
 )
 
 // Registry 是 seam 插件提供的服务值。
@@ -407,6 +417,18 @@ func (e *Execution) execute(ctx context.Context, def ToolDef) (Result, error) {
 	}
 }
 
+// ReportProgress 广播一次执行中的进度;没有事件总线时静默忽略。
+//
+// 它是观察事件而不是门禁:监听器不能改变结果,失败也不影响工具执行。
+// Call 必须带 SessionID/TurnID/CallID,控制层据此把更新只送给发起调用的会话。
+func (r *Registry) ReportProgress(ctx context.Context, call CallInfo, text string, details json.RawMessage) {
+	if r == nil || r.bus == nil || call.ID == "" || call.SessionID == "" {
+		return
+	}
+	r.bus.EmitContext(ctx, EventProgress, Progress{Call: call, Text: text, Details: details})
+}
+
+// finish 补默认状态并广播结果。
 func (r *Registry) finish(ctx context.Context, bus *kernel.Context, call CallInfo, res Result) (Result, error) {
 	if res.Status == "" {
 		res.Status = StatusOK

@@ -44,6 +44,9 @@ const (
 	UpdateAssistantDelta = "assistant/delta"
 	// UpdateAssistantReasoning 是推理/思考增量,与正文分开,便于客户端折叠显示。
 	UpdateAssistantReasoning = "assistant/reasoning"
+	// UpdateToolProgress 是工具执行中的进度(rawOutput 由工具定义);适配器
+	// 映射成 ACP tool_call_update,状态仍是 in_progress。
+	UpdateToolProgress = "tool/progress"
 )
 
 // Invoker 是控制层的语言中立服务值。

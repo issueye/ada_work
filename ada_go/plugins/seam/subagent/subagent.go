@@ -38,6 +38,10 @@ type Request struct {
 	Tools            tools.Scope   `json:"tools,omitempty"`
 	Timeout          time.Duration `json:"timeout,omitempty"`
 	Depth            int           `json:"depth,omitempty"`
+	// OnUpdate 是运行期的实时回调(开始/步骤/消息/工具/增量),给宿主
+	// 在子代理尚未结束时展示过程。它不进模型上下文,不是 Result 的一部分;
+	// 回调可能来自多个 goroutine,实现方必须自行串行化。
+	OnUpdate func(Update) `json:"-"`
 }
 
 // TranscriptEntry 是子会话的只读回放条目,给宿主弹窗查看;不进模型上下文。
@@ -49,6 +53,28 @@ type TranscriptEntry struct {
 	Text   string `json:"text,omitempty"`
 	Args   string `json:"args,omitempty"`
 	Status string `json:"status,omitempty"`
+}
+
+// Update 是子代理运行期间的实时记录,只给宿主 UI,不进父模型上下文。
+//
+// Kind 的约定:
+//   - start:子会话已创建,ChildSessionID/Model 可用;
+//   - step:进入第 Step 步;
+//   - user:任务文本;
+//   - assistant:一步完成后的完整发言;
+//   - assistant_delta:正在流入的发言增量(Text 是新增片段);
+//   - tool:工具调用或结果,Status 为 running/ok/denied/error/timeout;
+//   - info:压缩/截断等提示;
+//   - done:本轮即将返回,之后不应再有更新。
+type Update struct {
+	Kind           string `json:"kind"`
+	ChildSessionID string `json:"childSessionId,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Name           string `json:"name,omitempty"`
+	Text           string `json:"text,omitempty"`
+	Args           string `json:"args,omitempty"`
+	Status         string `json:"status,omitempty"`
+	Step           int    `json:"step,omitempty"`
 }
 
 // Result 是一次子代理运行的结果。

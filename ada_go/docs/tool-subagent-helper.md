@@ -20,6 +20,7 @@
 - `Status`：`ok` / `denied` / `timeout` / `error`；失败仍回给模型。
 - 结果文本按 `resultMaxChars`（默认 8192 runes）截断，超出提示子会话 id。
 - `transcript` 是只读回放（≤64 条/32K runes），只给桌面弹窗查看，不进模型上下文；桌面点「查看子会话」打开只读弹窗，没有输入框。
+- 运行中 `subagent-helper` 经 `tools.Registry.ReportProgress` 发 `status=running` 的实时快照（≤24 条/12K runes）：开始事件、每一步、流式发言、工具调用与结果。ACP 客户端据此在工具卡片上实时展开，不必等结果。
 - 工具自身超时默认 15 分钟（`maxTimeoutSeconds` 可调，上限 30 分钟）；档案 timeout 只能更小。
 
 ## 3. 配置（preset 数据）
@@ -70,7 +71,11 @@
 ```powershell
 go test ./plugins/tool/subagent-helper
 go test ./plugins/provider/subagent-local
+go test ./plugins/core/agent-control ./plugins/provider/control-acp
 go run ./cmd/ada agent --preset examples/subagent/subagent.preset.json -message "查 foo"
 ```
 
+运行期链路：`subagent-local` 订阅子会话事件与 `agent/delta` → `Request.OnUpdate`
+→ `subagent-helper` 聚合快照 → `tools/progress` → `agent-control` 的
+`control.Update{Kind:tool/progress}` → `control-acp` 的 `tool_call_update`。
 P0 边界（无 ACP 子会话、无后台/追问/嵌套）见 [subagent.md](subagent.md) §14。

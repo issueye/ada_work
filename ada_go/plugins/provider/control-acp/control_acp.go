@@ -515,11 +515,15 @@ func sessionUpdateParams(u control.Update) map[string]any {
 		}
 		update = mapped
 	case "tool/result", "tool_result":
-		mapped := toolResultUpdate(u.Data)
-		if mapped == nil {
+		update = toolUpdate(u.Data, false)
+		if update == nil {
 			return nil
 		}
-		update = mapped
+	case control.UpdateToolProgress:
+		update = toolUpdate(u.Data, true)
+		if update == nil {
+			return nil
+		}
 	case planseam.EventUpdated:
 		p, derr := planseam.Decode(u.Data)
 		if derr != nil || len(p.Steps) == 0 {
@@ -585,15 +589,17 @@ func toolCallUpdate(raw json.RawMessage) map[string]any {
 	return out
 }
 
-// toolResultUpdate 把 tool/result 映射成 ACP tool_call_update:只把文本内容
-// 交给 ACP,原始 details 放进 rawOutput,避免私有字段混进 content。
-func toolResultUpdate(raw json.RawMessage) map[string]any {
-	var payload struct {
+// toolUpdate 把 tool/result 与 tools/progress 映射成 ACP tool_call_update:
+// 只把文本交给 ACP,details 放进 rawOutput,避免私有字段混进 content。
+// inProgress 为真时状态保持 in_progress,文本取 progress 的摘要。
+func toolUpdate(raw json.RawMessage, inProgress bool) map[string]any {
+	var p struct {
 		Call struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
+			ID string `json:"id"`
 		} `json:"call"`
-		Result struct {
+		Text    string          `json:"text"`
+		Details json.RawMessage `json:"details"`
+		Result  struct {
 			Content []struct {
 				Kind string `json:"kind"`
 				Text string `json:"text"`
@@ -602,19 +608,25 @@ func toolResultUpdate(raw json.RawMessage) map[string]any {
 			Details json.RawMessage `json:"details"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal(raw, &payload); err != nil || payload.Call.ID == "" {
+	if err := json.Unmarshal(raw, &p); err != nil || p.Call.ID == "" {
 		return nil
+	}
+	status, details := "in_progress", p.Details
+	var b strings.Builder
+	if inProgress {
+		b.WriteString(p.Text)
+	} else {
+		status, details = toolStatus(p.Result.Status), p.Result.Details
+		for _, block := range p.Result.Content {
+			if block.Kind == "" || block.Kind == "text" {
+				b.WriteString(block.Text)
+			}
+		}
 	}
 	out := map[string]any{
 		"sessionUpdate": "tool_call_update",
-		"toolCallId":    payload.Call.ID,
-		"status":        toolStatus(payload.Result.Status),
-	}
-	var b strings.Builder
-	for _, block := range payload.Result.Content {
-		if block.Kind == "" || block.Kind == "text" {
-			b.WriteString(block.Text)
-		}
+		"toolCallId":    p.Call.ID,
+		"status":        status,
 	}
 	if b.Len() > 0 {
 		out["content"] = []map[string]any{{
@@ -622,8 +634,8 @@ func toolResultUpdate(raw json.RawMessage) map[string]any {
 			"content": map[string]any{"type": "text", "text": b.String()},
 		}}
 	}
-	if len(payload.Result.Details) > 0 {
-		out["rawOutput"] = payload.Result.Details
+	if len(details) > 0 {
+		out["rawOutput"] = details
 	}
 	return out
 }

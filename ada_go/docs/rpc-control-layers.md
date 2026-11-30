@@ -152,6 +152,11 @@ prompt 期间订阅并投影成 `control/update` 的 `assistant/delta` 与
 `assistant/reasoning`。只有正文增量会抑制该 step 的 `assistant/message`，推理增量不会；
 没有增量的 provider 仍发整段消息。`agent/delta` 不写进 session，也不参与 `render`。
 
+工具执行中的进度走另一条观察链路：工具在 handler 内发 `tools/progress`，
+`agent-control` 校验该会话仍在跑这一轮后翻译成 `control.Update{Kind:tool/progress}`
+（`{callId,text,details}`），`control-acp` 映射成状态仍为 `in_progress` 的
+`tool_call_update`。它不写 session、不进模型上下文。
+
 ACP 适配器从会话事件里提取文本，而不是把整段 JSON 当文本：
 `assistant/message` 的 `{"message":{"content":[{"kind":"text","text":...}]}}`
 会被展开成 `agent_message_chunk.content.text`，同时兼容控制层直接发
@@ -163,6 +168,7 @@ ACP 适配器从会话事件里提取文本，而不是把整段 JSON 当文本�
 |---|---|---|
 | `tool/call` | `tool_call` | `toolCallId`、`title`、`kind`（read/edit/execute/…）、`status=in_progress`、`rawInput` |
 | `tool/result` | `tool_call_update` | `toolCallId`、`status=completed/failed`、`content`（文本块）、`rawOutput` |
+| `tools/progress`（经 `control.Update{Kind:tool/progress}`） | `tool_call_update` | `toolCallId`、`status=in_progress`、`content`（进度摘要）、`rawOutput`（工具自定义 details） |
 
 纯工具调用的 assistant 消息（没有文本）不产生空 `agent_message_chunk`；
 未知工具状态按 `failed` 处理（fail-closed）。
@@ -185,6 +191,7 @@ session/update      <- control/update 事件
   assistant/message -> agent_message_chunk
   tool/call         -> tool_call
   tool/result       -> tool_call_update
+  tool/progress     -> tool_call_update(in_progress)
   plan/updated      -> plan
 ```
 

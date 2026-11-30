@@ -21,6 +21,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
 )
 
@@ -533,6 +534,36 @@ func (s *Service) info(id string, m *managed) control.SessionInfo {
 	return info
 }
 
+// onToolProgress 把工具执行中的进度转成控制层更新。
+//
+// 只转发属于「正在跑的那一轮」的会话:工具可能被后台调用或已结束的轮次触发,
+// 这些更新没有客户端可收。进度是观察数据,不改变工具结果。
+func (s *Service) onToolProgress(ctx context.Context, _ *kernel.Context, args []any) (any, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	p, ok := args[0].(tools.Progress)
+	if !ok || p.Call.SessionID == "" || p.Call.ID == "" {
+		return nil, nil
+	}
+	s.mu.Lock()
+	m := s.sessions[p.Call.SessionID]
+	running := m != nil && m.cancel != nil
+	s.mu.Unlock()
+	if !running {
+		return nil, nil
+	}
+	data, err := json.Marshal(p)
+	if err != nil {
+		return nil, nil
+	}
+	s.emitUpdate(ctx, control.Update{
+		SessionID: p.Call.SessionID, TurnID: p.Call.TurnID,
+		Kind: control.UpdateToolProgress, Data: data,
+	})
+	return nil, nil
+}
+
 // Plugin 返回 Go 控制层插件。
 func Plugin() kernel.Plugin {
 	return kernel.Func(PluginName, func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
@@ -550,7 +581,13 @@ func Plugin() kernel.Plugin {
 			svc.workspace, _ = v.(*workspace.Chain)
 		}
 		_, err = ctx.Provide(control.ServiceName, svc, kernel.WithVersion(1), kernel.WithKind("object"))
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
+		// 工具进度是工具 seam 的观察事件;在这里翻译成控制层更新,ACP 适配器
+		// 才能把它当作 tool_call_update 推给客户端。
+		dispose := ctx.On(tools.EventProgress, svc.onToolProgress)
+		return func(c context.Context) error { return dispose(c) }, nil
 	}).WithInject("agent.runner").WithOptional("approval", workspace.ServiceName).WithProvide(control.ServiceName)
 }
 

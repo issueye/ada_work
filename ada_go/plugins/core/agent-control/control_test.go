@@ -19,6 +19,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
 )
 
@@ -183,6 +184,75 @@ func TestGoControlStreamsWhileRunning(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("prompt 未结束时没有收到 control/update(事件被攒到 Run 之后才发)")
+	}
+
+	unblock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("prompt 失败: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("prompt 未结束")
+	}
+}
+
+func TestGoControlForwardsToolProgress(t *testing.T) {
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+
+	app, c := mount(t, func(reg *session.Registry) seamagent.Runner {
+		return blockingRunner{reg: reg, release: release}
+	})
+	info, err := c.Create(context.Background(), control.CreateRequest{Title: "demo"})
+	if err != nil || info.ID == "" {
+		t.Fatalf("create 失败: %+v err=%v", info, err)
+	}
+	updates := make(chan control.Update, 8)
+	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+		if len(args) > 0 {
+			if u, ok := args[0].(control.Update); ok {
+				updates <- u
+			}
+		}
+		return nil, nil
+	})
+	defer func() { _ = dispose(context.Background()) }()
+
+	done := make(chan error, 1)
+	go func() {
+		_, perr := c.Prompt(context.Background(), control.PromptRequest{SessionID: info.ID, Text: "hi"})
+		done <- perr
+	}()
+	// 先等这一轮的 assistant 更新,确认控制层已进入 running(m.cancel 已设置)。
+	select {
+	case u := <-updates:
+		if u.Kind != session.TypeAssistantMessage {
+			t.Fatalf("首条更新应为 assistant/message: %+v", u)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("prompt 未开始")
+	}
+
+	app.Root().EmitContext(context.Background(), tools.EventProgress, tools.Progress{
+		Call: tools.CallInfo{
+			ID: "call-1", Name: "subagent", SessionID: info.ID, TurnID: "t1",
+		},
+		Text:    "子代理运行中 · 1 步",
+		Details: json.RawMessage(`{"subagent":{"status":"running"}}`),
+	})
+	select {
+	case u := <-updates:
+		if u.SessionID != info.ID || u.Kind != control.UpdateToolProgress {
+			t.Fatalf("工具进度未映射成 control/update: %+v", u)
+		}
+		if !strings.Contains(string(u.Data), `"subagent"`) {
+			t.Fatalf("进度 details 丢失: %s", u.Data)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("没有收到工具进度控制更新")
 	}
 
 	unblock()

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -49,6 +50,7 @@ type config struct {
 type backend struct {
 	runner   seamagent.ScopedRunner
 	sessions *session.Registry
+	bus      *kernel.Context
 	sem      chan struct{}
 	conf     config
 }
@@ -77,6 +79,7 @@ func Plugin() kernel.Plugin {
 		b := &backend{
 			runner:   runner,
 			sessions: sessions,
+			bus:      ctx,
 			sem:      make(chan struct{}, conf.MaxConcurrent),
 			conf:     conf,
 		}
@@ -132,9 +135,16 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// 实时回调在子会话写事件/模型增量时触发,让宿主在子代理结束前就能展开查看。
+	// 它只观察,不影响执行;done 之后迟到的更新由调用方忽略。
+	stopWatch := b.watch(runCtx, child, req)
 	out, runErr := b.runner.RunScoped(runCtx, child, req.Prompt, seamagent.RunOptions{
 		Model: req.Model, PromptSuffix: req.PromptSuffix, Tools: req.Tools,
 	})
+	if req.OnUpdate != nil {
+		req.OnUpdate(subagent.Update{Kind: "done", ChildSessionID: child.ID()})
+	}
+	stopWatch()
 	res := subagent.Result{
 		ChildSessionID: child.ID(),
 		Status:         tools.StatusOK,
@@ -186,6 +196,124 @@ func (b *backend) timeout(req time.Duration) time.Duration {
 		t = max
 	}
 	return t
+}
+
+// watch 订阅子会话事件与子会话的模型增量,把运行过程实时交给 OnUpdate。
+// 返回的 stop 在本次运行结束时停止订阅;停止之前会先发出 start。
+func (b *backend) watch(ctx context.Context, child session.Session, req subagent.Request) func() {
+	if req.OnUpdate == nil {
+		return func() {}
+	}
+	emit := req.OnUpdate
+	emit(subagent.Update{
+		Kind: "start", ChildSessionID: child.ID(), Model: req.Model, Name: req.Agent,
+	})
+
+	updates, dispose := child.Subscribe(1)
+	stop := make(chan struct{})
+	var once sync.Once
+	go func() {
+		for {
+			select {
+			case ev, ok := <-updates:
+				if !ok {
+					return
+				}
+				if u, ok := updateOf(ev, child.ID()); ok {
+					emit(u)
+				}
+			case <-stop:
+				return
+			}
+		}
+	}()
+
+	var deltaDispose kernel.Dispose
+	if b.bus != nil {
+		deltaDispose = b.bus.On(seamagent.EventDelta, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+			if len(args) == 0 {
+				return nil, nil
+			}
+			d, ok := args[0].(seamagent.DeltaEvent)
+			if !ok || d.SessionID != child.ID() || d.Kind != string(llm.DeltaText) || d.Text == "" {
+				return nil, nil
+			}
+			emit(subagent.Update{Kind: "assistant_delta", ChildSessionID: d.SessionID, Text: d.Text})
+			return nil, nil
+		})
+	}
+
+	return func() {
+		once.Do(func() {
+			close(stop)
+			_ = dispose(ctx)
+			if deltaDispose != nil {
+				_ = deltaDispose(ctx)
+			}
+		})
+	}
+}
+
+// updateOf 把子会话的一条事件翻译成运行期更新;控制面事件(轮/步边界之外)忽略。
+func updateOf(ev session.Event, childID string) (subagent.Update, bool) {
+	u := subagent.Update{ChildSessionID: childID}
+	switch ev.Type {
+	case session.TypeStepStart:
+		var p struct {
+			Index int `json:"index"`
+		}
+		if json.Unmarshal(ev.Data, &p) != nil || p.Index <= 0 {
+			return u, false
+		}
+		u.Kind, u.Step = "step", p.Index
+	case session.TypeUserMessage:
+		var m llm.Message
+		if json.Unmarshal(ev.Data, &m) != nil {
+			return u, false
+		}
+		u.Kind, u.Text = "user", m.Text()
+	case session.TypeAssistantMessage:
+		var p struct {
+			Message llm.Message `json:"message"`
+		}
+		if json.Unmarshal(ev.Data, &p) != nil {
+			return u, false
+		}
+		u.Kind, u.Text = "assistant", p.Message.Text()
+	case session.TypeToolCall:
+		var info tools.CallInfo
+		if json.Unmarshal(ev.Data, &info) != nil {
+			return u, false
+		}
+		u.Kind, u.Name, u.Args, u.Status = "tool", info.Name, string(info.Args), "running"
+	case session.TypeToolResult:
+		var p struct {
+			Call   tools.CallInfo `json:"call"`
+			Result tools.Result   `json:"result"`
+		}
+		if json.Unmarshal(ev.Data, &p) != nil {
+			return u, false
+		}
+		var b strings.Builder
+		for _, block := range p.Result.Content {
+			if block.Kind == "" || block.Kind == llm.BlockText {
+				b.WriteString(block.Text)
+			}
+		}
+		u.Kind, u.Name, u.Args, u.Status = "tool", p.Call.Name, string(p.Call.Args), string(p.Result.Status)
+		u.Text = b.String()
+	case session.TypeCompactSummary:
+		var v map[string]any
+		if json.Unmarshal(ev.Data, &v) != nil {
+			return u, false
+		}
+		if s, _ := v["summary"].(string); s != "" {
+			u.Kind, u.Text = "info", "（较早内容已压缩）\n"+s
+		}
+	default:
+		return u, false
+	}
+	return u, true
 }
 
 func clipRunes(s string, n int) string {

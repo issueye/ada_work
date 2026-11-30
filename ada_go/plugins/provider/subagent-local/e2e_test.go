@@ -101,12 +101,60 @@ func TestSubagentEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 运行期进度:子代理还没结束时,父工具卡片就应该能拿到一份 running 快照。
+	progress := make(chan tools.Progress, 32)
+	disposeProgress := app.Root().On(tools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+		if len(args) > 0 {
+			if p, ok := args[0].(tools.Progress); ok {
+				select {
+				case progress <- p:
+				default:
+				}
+			}
+		}
+		return nil, nil
+	})
+	defer func() { _ = disposeProgress(context.Background()) }()
 	res, err := ag.Run(context.Background(), parent, "帮我查 foo")
 	if err != nil {
 		t.Fatalf("父轮失败: %v", err)
 	}
 	if res.Text != "父结论" || res.Steps != 2 {
 		t.Fatalf("父结果 = %+v", res)
+	}
+	var liveRunning bool
+	var liveKinds map[string]bool
+	for {
+		select {
+		case p := <-progress:
+			var d struct {
+				Subagent struct {
+					Status     string `json:"status"`
+					Transcript []struct {
+						Kind string `json:"kind"`
+					} `json:"transcript"`
+				} `json:"subagent"`
+			}
+			if json.Unmarshal(p.Details, &d) != nil {
+				continue
+			}
+			if d.Subagent.Status == "running" {
+				liveRunning = true
+				if len(d.Subagent.Transcript) > 0 {
+					liveKinds = map[string]bool{}
+					for _, e := range d.Subagent.Transcript {
+						liveKinds[e.Kind] = true
+					}
+				}
+			}
+		default:
+			goto done
+		}
+	}
+done:
+	if !liveRunning || (!liveKinds["assistant"] && !liveKinds["tool"]) {
+		// 至少应看到一条带 transcript 的 running 快照;具体条目取决于事件顺序。
+		t.Fatalf("没有拿到带内容的子代理运行期快照: running=%v kinds=%v", liveRunning, liveKinds)
 	}
 	// 用量包含子代理的两步(20/3、30/4)与父两步。
 	if res.Usage.InputTokens != 100 || res.Usage.OutputTokens != 14 {
