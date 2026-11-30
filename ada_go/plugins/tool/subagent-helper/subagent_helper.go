@@ -17,6 +17,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
@@ -49,6 +50,11 @@ type config struct {
 	MaxTimeoutSeconds int                 `json:"maxTimeoutSeconds,omitempty"`
 	Backend           string              `json:"backend,omitempty"`
 	Agents            map[string]*profile `json:"agents,omitempty"`
+	// InjectPrompt 是否把「什么时候/怎么用」注册成系统提示 section。
+	// 缺省 true;显式 false 关闭。
+	InjectPrompt *bool `json:"injectPrompt,omitempty"`
+	// Prompt 覆盖默认提示正文;为空时按 agents 生成默认说明。
+	Prompt string `json:"prompt,omitempty"`
 }
 
 type helper struct {
@@ -60,9 +66,12 @@ type helper struct {
 	resultMax   int
 	toolTimeout time.Duration
 	backend     string
+	inject      bool
+	prompt      string
 }
 
-// Plugin 返回 subagent-helper:inject tools + subagent,注册 `subagent` 工具。
+// Plugin 返回 subagent-helper:inject tools + subagent(+prompts),
+// 注册 `subagent` 工具和默认使用说明 section。
 func Plugin() kernel.Plugin {
 	return kernel.Func(PluginName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
 		reg, err := kernel.Service[*subagent.Registry](ctx, "subagent")
@@ -81,8 +90,40 @@ func Plugin() kernel.Plugin {
 		if err != nil {
 			return nil, err
 		}
-		return tr.Register(h.def())
-	}).WithInject("tools", "subagent")
+		var disposers []kernel.Dispose
+		toolDispose, err := tr.Register(h.def())
+		if err != nil {
+			return nil, err
+		}
+		disposers = append(disposers, toolDispose)
+
+		if h.inject {
+			pr, err := kernel.Service[*prompts.Engine](ctx, "prompts")
+			if err != nil {
+				_ = toolDispose(context.Background())
+				return nil, kernel.Fail(kernel.CodeNotProvider,
+					"subagent-helper: injectPrompt 需要 prompts 服务: %v", err)
+			}
+			promptDispose, err := pr.Section(prompts.Section{
+				Key: "subagent", Title: "Subagent", Body: h.prompt,
+				Order: 30, Scope: prompts.ScopeSession,
+			})
+			if err != nil {
+				_ = toolDispose(context.Background())
+				return nil, err
+			}
+			disposers = append(disposers, promptDispose)
+		}
+		return func(c context.Context) error {
+			var first error
+			for i := len(disposers) - 1; i >= 0; i-- {
+				if err := disposers[i](c); err != nil && first == nil {
+					first = err
+				}
+			}
+			return first
+		}, nil
+	}).WithInject("tools", "subagent", "prompts")
 }
 
 func newHelper(reg *subagent.Registry, tr *tools.Registry, conf config) (*helper, error) {
@@ -110,6 +151,11 @@ func newHelper(reg *subagent.Registry, tr *tools.Registry, conf config) (*helper
 	if h.resultMax <= 0 {
 		h.resultMax = defaultResultChars
 	}
+	h.inject = conf.InjectPrompt == nil || *conf.InjectPrompt
+	h.prompt = strings.TrimSpace(conf.Prompt)
+	if h.prompt == "" {
+		h.prompt = defaultPrompt(h)
+	}
 	h.toolTimeout = defaultToolTimeout
 	if conf.MaxTimeoutSeconds > 0 {
 		h.toolTimeout = time.Duration(conf.MaxTimeoutSeconds) * time.Second
@@ -118,6 +164,35 @@ func newHelper(reg *subagent.Registry, tr *tools.Registry, conf config) (*helper
 		h.toolTimeout = maxToolTimeout
 	}
 	return h, nil
+}
+
+// defaultPrompt 生成写给模型的「什么时候/怎么用 subagent」说明。
+// 它随插件注册成 prompts section,不依赖产品 preset 里另写一段。
+func defaultPrompt(h *helper) string {
+	var b strings.Builder
+	b.WriteString("独立、可并行的子任务用 subagent 委派;不要在父上下文里一边做一边把所有中间过程塞进来。\n")
+	b.WriteString("- 什么时候用:只读探索/独立审查、多个互不依赖的调查、任务会产生大量日志或中间结果、需要隔离上下文时。\n")
+	b.WriteString("- 什么时候不用:答案只差一步、必须用到父对话里未写进 prompt 的上下文、需要连续多轮追问同一件事时。\n")
+	b.WriteString("- 怎么用:description 写一句话任务名;prompt 必须自包含(子代理看不到父对话),写清目标、范围、约束与验收标准;")
+	b.WriteString("可用 context 补充文件片段、报错或约束。\n")
+	b.WriteString("- 可用档案:")
+	for i, name := range h.names {
+		if i > 0 {
+			b.WriteString("、")
+		}
+		b.WriteString("`")
+		b.WriteString(name)
+		b.WriteString("`")
+		if desc := strings.TrimSpace(h.agents[name].Description); desc != "" {
+			b.WriteString("(")
+			b.WriteString(desc)
+			b.WriteString(")")
+		}
+	}
+	b.WriteString(";不填 agent 用 `" + h.defAgent + "`。\n")
+	b.WriteString("- 子代理只回摘要与用量;完整过程在子会话里。需要更多信息时,重新委派并把新线索放进 prompt/context。\n")
+	b.WriteString("- 子代理只做交办的那一段,不会继承父会话的对话或计划;不要让它\"继续刚才的对话\"。")
+	return b.String()
 }
 
 func (h *helper) def() tools.ToolDef {

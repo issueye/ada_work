@@ -106,7 +106,8 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
   shell-guard + seam-sandbox + sandbox-none + shell-helper、git-helper、command-helper);
   `system-prompt.tools` 会附上记忆、计划
   (`plan_set`/`plan_update`/`plan_show`)、定时任务(`schedule_create` 等)与
-  `tool_find`/`tool_exec` 与 `subagent` 的使用规则;子代理默认启用只读 `explore` 档案
+  `tool_find`/`tool_exec` 的使用规则;子代理的使用说明由 `subagent-helper` 自己注入
+  （`injectPrompt`，默认开启），发布 preset 默认启用只读 `explore` 档案
   (`subagent-helper` / `subagent-local` / `seam-subagent`);
 - `workspace-release`: 再增加 seam/workspace + workspace-local + workspace-guard + workspace-helper,
   不启用 shell 栈;

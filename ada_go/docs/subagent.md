@@ -459,7 +459,7 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 | 提示追加 | `plugins/seam/prompts.AssembleInput.Extra` | `prompts_test.go`：只作用本次、仍受预算裁剪 |
 | 会话血统 | `session.Meta.Agent/Depth`（`Parent` 已有） | `subagent-local` 测试断言子会话 Meta |
 | 执行后端 | `plugins/provider/subagent-local`：子会话、深度、超时、并发信号量 | `subagent_local_test.go`、`e2e_test.go` |
-| 模型工具 | `plugins/tool/subagent-helper`：档案、工具交集、摘要裁剪、details | `subagent_helper_test.go` |
+| 模型工具 | `plugins/tool/subagent-helper`：档案、工具交集、摘要裁剪、details、`prompts` 使用说明 section（`injectPrompt`，默认开启） | `subagent_helper_test.go` |
 | 审批归因 | `seam/approval.WithUISession` + `Ask` 写 `Details.sessionId/agent`；`control-acp` 标题带 agent | `control-acp` 现有 approval 测试链路（P1 补桌面标签） |
 | 示例 | `examples/subagent/subagent.preset.json` + `replay.jsonl` | `ada agent --preset examples/subagent/...` 可跑通 |
 

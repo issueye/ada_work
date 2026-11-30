@@ -6,7 +6,8 @@
   "inject": {
     "required": [
       "tools",
-      "subagent"
+      "subagent",
+      "prompts"
     ]
   }
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -51,6 +52,7 @@ func newApp(t *testing.T, cfg map[string]any, fake *fakeBackend) (*kernel.App, *
 	}
 	mount("seam-session", nil)
 	mount("session-memory", nil)
+	mount("seam-prompts", nil)
 	mount("seam-tools", nil)
 	mount("seam-subagent", nil)
 	raw, _ := app.Root().Service("subagent")
@@ -157,5 +159,56 @@ func TestToolRejectsUnknownProfileAndTool(t *testing.T) {
 	res, _ = tr.Invoke(ctx, tools.CallInfo{Name: "subagent", Args: json.RawMessage(`{"prompt":"x"}`)})
 	if res.Status != tools.StatusError {
 		t.Fatalf("未知工具应拒绝: %+v", res)
+	}
+}
+
+func TestInjectsUsagePrompt(t *testing.T) {
+	app, _ := newApp(t, map[string]any{
+		"defaultAgent": "explore",
+		"agents": map[string]any{
+			"explore": map[string]any{"description": "只读探索"},
+		},
+	}, &fakeBackend{name: "fake"})
+	raw, err := app.Root().Service("prompts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := raw.(*prompts.Engine)
+	asm, err := pr.Assemble(context.Background(), prompts.AssembleInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body string
+	for _, s := range asm.Sections {
+		if s.Key == "subagent" {
+			body = s.Body
+		}
+	}
+	if body == "" {
+		t.Fatalf("没有注入 subagent 提示: %+v", asm.Sections)
+	}
+	for _, want := range []string{"什么时候用", "什么时候不用", "prompt 必须自包含", "explore", "子代理只回摘要"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("提示缺少 %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestPromptCanBeDisabled(t *testing.T) {
+	app, _ := newApp(t, map[string]any{
+		"injectPrompt": false,
+		"agents": map[string]any{
+			"explore": map[string]any{"description": "只读探索"},
+		},
+	}, &fakeBackend{name: "fake"})
+	raw, _ := app.Root().Service("prompts")
+	asm, err := raw.(*prompts.Engine).Assemble(context.Background(), prompts.AssembleInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range asm.Sections {
+		if s.Key == "subagent" {
+			t.Fatalf("injectPrompt=false 时不应注册: %+v", s)
+		}
 	}
 }

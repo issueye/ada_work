@@ -29,6 +29,8 @@
     "defaultAgent": "explore",
     "resultMaxChars": 8192,
     "backend": "",
+    "injectPrompt": true,
+    "prompt": "",
     "agents": {
       "explore": {
         "description": "只读探索",
@@ -43,6 +45,10 @@
 }
 ```
 
+- `injectPrompt`（缺省 `true`）：把「什么时候用、怎么用 subagent、可用档案」注册成
+  `prompts` 的 `subagent` section（Order 30），随插件启停自动卸载；`false` 关闭。
+- `prompt` 为空时按档案自动生成默认说明（含 `description`、默认档案、prompt 要自包含等）；
+  非空时用它整体覆盖默认正文。
 - `tools.allow` 为空表示父可见集合；`deny` 优先；父集合之外的永远不可见。
 - 档案里未知的 allow 工具名在调用时返回 `StatusError`（fail-closed，不静默忽略）。
 - `model` 为空 = preset 默认模型（通常与父一致）；`maxSteps` 0 = 不限（不建议）。
