@@ -9,6 +9,7 @@ import (
 
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 // EventDelta 是模型增量观察事件(emit,不是门禁)。
@@ -45,6 +46,27 @@ type Result struct {
 type Runner interface {
 	Open(ctx context.Context, meta session.Meta) (session.Session, error)
 	Run(ctx context.Context, sess session.Session, userText string) (Result, error)
+}
+
+// RunOptions 是同一次运行的临时参数;只影响这一次 Run,不改全局注册。
+type RunOptions struct {
+	// Model 非空时覆盖 preset 的默认模型(按 llm.Models 解析)。
+	Model string
+	// PromptSuffix 追加到系统提示末尾(仍受 prompts 预算裁剪)。
+	PromptSuffix string
+	// Tools 是本次运行的可见工具范围;空 Allow 表示父可见集合,
+	// Deny 永远优先。由 tools.WithScope 放进 ctx,Registry 内强制。
+	Tools tools.Scope
+	// MaxSteps > 0 时超过步数即 abort;0 保持“不限步数”的现状。
+	MaxSteps int
+}
+
+// ScopedRunner 是 Runner 的可选扩展:用一次性的范围/模型跑同一会话。
+//
+// 控制层与子代理后端通过类型断言取它;不实现时返回 EUNIMPLEMENTED,
+// 调用方不得静默降级成“没有范围”。
+type ScopedRunner interface {
+	RunScoped(ctx context.Context, sess session.Session, userText string, opts RunOptions) (Result, error)
 }
 
 // Resumer 是 Runner 的可选扩展:按 id 恢复既有会话。

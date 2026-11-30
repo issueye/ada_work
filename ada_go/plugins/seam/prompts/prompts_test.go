@@ -55,3 +55,36 @@ func TestDuplicateKey(t *testing.T) {
 		t.Fatal("重复 key 应失败")
 	}
 }
+
+// Extra 只作用于本次组装,不注册到引擎;交给预算裁剪。
+func TestExtraSection(t *testing.T) {
+	e := prompts.NewEngine(6)
+	if _, err := e.Section(prompts.Section{Key: "identity", Title: "Identity", Body: "root", Order: 0}); err != nil {
+		t.Fatal(err)
+	}
+	extra := []prompts.Section{{Key: "run.extra", Title: "Subagent", Body: strings.Repeat("子代理", 20), Order: 1000}}
+	asm, err := e.Assemble(context.Background(), prompts.AssembleInput{Extra: extra})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asm.Tokens > 6 {
+		t.Fatalf("Extra 仍要受预算裁剪: %d", asm.Tokens)
+	}
+	sawDrop := false
+	for _, k := range asm.Dropped {
+		if k == "run.extra" {
+			sawDrop = true
+		}
+	}
+	if !sawDrop {
+		t.Fatalf("超预算应先裁 Extra: %v", asm.Dropped)
+	}
+	// 下一次不传 Extra:不应残留。
+	asm, err = e.Assemble(context.Background(), prompts.AssembleInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(asm.Text, "Subagent") {
+		t.Fatalf("Extra 不应注册到全局: %q", asm.Text)
+	}
+}

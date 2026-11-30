@@ -8,11 +8,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
+	"github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
@@ -66,16 +68,26 @@ type seamRunner struct{ *Agent }
 
 func (r seamRunner) Run(ctx context.Context, sess session.Session, userText string) (seamagent.Result, error) {
 	res, err := r.Agent.Run(ctx, sess, userText)
-	if err != nil {
-		return seamagent.Result{}, err
-	}
-	return seamagent.Result{
-		TurnID: res.TurnID, Text: res.Text, Steps: res.Steps, ToolCalls: res.ToolCalls,
-		Usage: res.Usage, Model: res.Model, ContextWindow: res.ContextWindow, ContextUsed: res.ContextUsed,
-	}, nil
+	return seamResult(res, err)
 }
 
-var _ seamagent.Runner = seamRunner{}
+func (r seamRunner) RunScoped(ctx context.Context, sess session.Session, userText string, opts seamagent.RunOptions) (seamagent.Result, error) {
+	res, err := r.Agent.RunScoped(ctx, sess, userText, opts)
+	return seamResult(res, err)
+}
+
+func seamResult(res TurnResult, err error) (seamagent.Result, error) {
+	out := seamagent.Result{
+		TurnID: res.TurnID, Text: res.Text, Steps: res.Steps, ToolCalls: res.ToolCalls,
+		Usage: res.Usage, Model: res.Model, ContextWindow: res.ContextWindow, ContextUsed: res.ContextUsed,
+	}
+	return out, err
+}
+
+var (
+	_ seamagent.Runner       = seamRunner{}
+	_ seamagent.ScopedRunner = seamRunner{}
+)
 
 // Open 创建一个新会话。
 func (a *Agent) Open(ctx context.Context, meta session.Meta) (session.Session, error) {
@@ -104,6 +116,16 @@ func (a *Agent) Resume(ctx context.Context, id string) (session.Session, error) 
 
 // Run 跑一轮:append user → assemble → stream → tools → append turn/end。
 func (a *Agent) Run(ctx context.Context, sess session.Session, userText string) (TurnResult, error) {
+	return a.run(ctx, sess, userText, seamagent.RunOptions{})
+}
+
+// RunScoped 在这一次运行上叠加模型/提示/工具范围/步数限制;
+// 不改变全局注册,也不影响同一 agent 的其它会话。
+func (a *Agent) RunScoped(ctx context.Context, sess session.Session, userText string, opts seamagent.RunOptions) (TurnResult, error) {
+	return a.run(ctx, sess, userText, opts)
+}
+
+func (a *Agent) run(ctx context.Context, sess session.Session, userText string, opts seamagent.RunOptions) (TurnResult, error) {
 	if sess == nil {
 		return TurnResult{}, fmt.Errorf("agent-loop: session 不能为 nil")
 	}
@@ -112,6 +134,15 @@ func (a *Agent) Run(ctx context.Context, sess session.Session, userText string) 
 	}
 	// 会话上下文:工具/策略需要把控制面事件(计划等)写到正确的会话。
 	ctx = session.WithSession(ctx, sess)
+	if len(opts.Tools.Allow) > 0 || len(opts.Tools.Deny) > 0 {
+		// 子代理范围与父 ctx 的已有范围取交集;Registry 内会再强制一次,
+		// tool_exec 这类 meta 工具无法借道越权。
+		ctx = tools.WithScope(ctx, opts.Tools)
+	}
+	// 子代理的审批落回父会话,而不是 ACP client 不认识的子会话 id。
+	if parent := sess.Meta().Parent; parent != "" {
+		ctx = approval.WithUISession(ctx, parent, originOf(sess))
+	}
 	// 工作区绑定来自 session.Meta,不另存会话→工作区映射;没有绑定时由
 	// workspace provider 的 Current 决定,旧 preset 完全不受影响。
 	if id := sess.Meta().Workspace; id != "" {
@@ -119,7 +150,7 @@ func (a *Agent) Run(ctx context.Context, sess session.Session, userText string) 
 			SessionID: sess.ID(), Workspace: workspace.ID(id),
 		})
 	}
-	model, err := a.model(ctx)
+	model, err := a.model(ctx, opts.Model)
 	if err != nil {
 		return TurnResult{}, err
 	}
@@ -152,6 +183,10 @@ func (a *Agent) Run(ctx context.Context, sess session.Session, userText string) 
 		if err := ctx.Err(); err != nil {
 			return a.abort(sess, turn, res, err)
 		}
+		if opts.MaxSteps > 0 && step > opts.MaxSteps {
+			return a.abort(sess, turn, res,
+				seamerr.New(seamerr.ErrLimit, PluginName, fmt.Sprintf("步数超过上限 %d", opts.MaxSteps), false))
+		}
 		res.Steps = step
 		stepID := fmt.Sprintf("%s/step-%d", turn.ID, step)
 		if _, err := sess.Append(session.Event{
@@ -161,10 +196,17 @@ func (a *Agent) Run(ctx context.Context, sess session.Session, userText string) 
 			return TurnResult{}, err
 		}
 
-		asm, err := a.prompts.Assemble(ctx, prompts.AssembleInput{
+		asmInput := prompts.AssembleInput{
 			SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID,
 			Model: model, Budget: a.conf.PromptBudget,
-		})
+		}
+		if strings.TrimSpace(opts.PromptSuffix) != "" {
+			asmInput.Extra = []prompts.Section{{
+				Key: "run.extra", Title: "Subagent", Body: opts.PromptSuffix,
+				Order: 1000, Scope: prompts.ScopeTurn,
+			}}
+		}
+		asm, err := a.prompts.Assemble(ctx, asmInput)
 		if err != nil {
 			return a.abort(sess, turn, res, err)
 		}
@@ -243,7 +285,7 @@ func (a *Agent) Run(ctx context.Context, sess session.Session, userText string) 
 		}
 
 		terminate := false
-		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls)
+		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res)
 		if err != nil {
 			return TurnResult{}, err
 		}
@@ -269,12 +311,13 @@ type toolOutcome struct {
 // runTools 先按调用顺序写 tool/call,再并发执行,最后仍按调用顺序写 tool/result。
 //
 // 事件顺序固定,模型看到的结果顺序与 tool_calls 顺序一致;并发只发生在执行阶段。
-func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall) (int, bool, error) {
+func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult) (int, bool, error) {
 	infos := make([]tools.CallInfo, len(calls))
+	origin := originOf(sess)
 	for i, call := range calls {
 		infos[i] = tools.CallInfo{
 			ID: call.ID, Name: call.Name, Args: call.Args,
-			SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID, Origin: "model",
+			SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID, Origin: origin,
 		}
 		if _, err := sess.Append(session.Event{
 			Type: session.TypeToolCall, TurnID: turn.ID, StepID: stepID,
@@ -311,6 +354,12 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		}
 		if tr.Terminate {
 			terminate = true
+		}
+		// 工具可以带用量(子代理、MCP 等);计入本轮总和,缓存命中率按整轮算。
+		if tr.Usage != nil && res != nil {
+			res.Usage.InputTokens += tr.Usage.InputTokens
+			res.Usage.OutputTokens += tr.Usage.OutputTokens
+			res.Usage.CacheRead += tr.Usage.CacheRead
 		}
 		if _, err := sess.Append(session.Event{
 			Type: session.TypeToolResult, TurnID: turn.ID, StepID: stepID,
@@ -407,18 +456,22 @@ func (a *Agent) abort(sess session.Session, turn session.TurnInfo, res TurnResul
 	return res, cause
 }
 
-func (a *Agent) model(ctx context.Context) (llm.ModelInfo, error) {
+func (a *Agent) model(ctx context.Context, override string) (llm.ModelInfo, error) {
 	models, err := a.llms.Models(ctx, "")
 	if err != nil {
 		return llm.ModelInfo{}, err
 	}
+	pick := override
+	if pick == "" {
+		pick = a.conf.Model
+	}
 	for _, m := range models {
-		if a.conf.Model == "" || m.ID == a.conf.Model {
+		if pick == "" || m.ID == pick {
 			return m, nil
 		}
 	}
-	if a.conf.Model != "" {
-		return llm.ModelInfo{ID: a.conf.Model, ContextWindow: 8192}, nil
+	if pick != "" {
+		return llm.ModelInfo{ID: pick, ContextWindow: 8192}, nil
 	}
 	if len(models) > 0 {
 		return models[0], nil
@@ -527,6 +580,17 @@ func (a *Agent) render(sess session.Session) []llm.Message {
 		}
 	}
 	return out
+}
+
+// originOf 标记工具调用来源:根会话是 model,子代理是 subagent:<agent>。
+func originOf(sess session.Session) string {
+	if sess == nil {
+		return "model"
+	}
+	if agent := sess.Meta().Agent; agent != "" {
+		return "subagent:" + agent
+	}
+	return "model"
 }
 
 // lastUserIndex 返回最后一条 user 消息的下标;没有时返回 -1。

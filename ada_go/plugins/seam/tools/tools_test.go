@@ -84,3 +84,84 @@ func TestTimeout(t *testing.T) {
 		t.Fatalf("应超时: %+v %v", res, err)
 	}
 }
+
+// Scope 只影响当前 ctx:List/Invoke 都过滤,全局注册表不被改动。
+func TestScopeFiltersListAndInvoke(t *testing.T) {
+	r := tools.NewRegistry(nil)
+	ran := 0
+	def := echoDef()
+	def.Handler = func(context.Context, tools.CallInfo) (tools.Result, error) {
+		ran++
+		return tools.Result{Status: tools.StatusOK}, nil
+	}
+	for _, name := range []string{"echo", "danger"} {
+		d := def
+		d.Name = name
+		if _, err := r.Register(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := tools.WithScope(context.Background(), tools.Scope{Allow: []string{"echo"}})
+	list, err := r.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Name != "echo" {
+		t.Fatalf("范围应只留 echo: %+v", list)
+	}
+	// 越权调用在 handler 之前拒绝。
+	res, _ := r.Invoke(ctx, tools.CallInfo{Name: "danger"})
+	if res.Status != tools.StatusDenied || ran != 0 {
+		t.Fatalf("越权应拒绝且不执行: %+v ran=%d", res, ran)
+	}
+	// 全局没有任何变化:根 ctx 仍能看到/调用 danger。
+	res, _ = r.Invoke(context.Background(), tools.CallInfo{Name: "danger"})
+	if res.Status != tools.StatusOK {
+		t.Fatalf("全局范围不应被污染: %+v", res)
+	}
+}
+
+// 嵌套 WithScope 取交集且 Deny 优先,不能靠外层放宽。
+func TestScopeNestedIntersect(t *testing.T) {
+	ctx := tools.WithScope(context.Background(), tools.Scope{Allow: []string{"a", "b"}})
+	ctx = tools.WithScope(ctx, tools.Scope{Allow: []string{"b", "c"}, Deny: []string{"b"}})
+	s, ok := tools.ScopeFrom(ctx)
+	if !ok {
+		t.Fatal("应能读回范围")
+	}
+	if s.Allows("a") || s.Allows("b") || s.Allows("c") {
+		t.Fatalf("交集/Deny 结果不对: %+v", s)
+	}
+	if s.Allows("d") {
+		t.Fatalf("不在 Allow 里的名字不应可见: %+v", s)
+	}
+}
+
+// meta 工具(tool_exec)不能绕过范围:它再进 Registry 时继承同一个 ctx。
+func TestMetaToolRespectsScope(t *testing.T) {
+	r := tools.NewRegistry(nil)
+	ran := 0
+	danger := echoDef()
+	danger.Name = "danger"
+	danger.Handler = func(context.Context, tools.CallInfo) (tools.Result, error) {
+		ran++
+		return tools.Result{Status: tools.StatusOK}, nil
+	}
+	if _, err := r.Register(danger); err != nil {
+		t.Fatal(err)
+	}
+	exec := echoDef()
+	exec.Name = "tool_exec"
+	exec.Handler = func(ctx context.Context, _ tools.CallInfo) (tools.Result, error) {
+		res, _ := r.Invoke(ctx, tools.CallInfo{Name: "danger"})
+		return res, nil
+	}
+	if _, err := r.Register(exec); err != nil {
+		t.Fatal(err)
+	}
+	ctx := tools.WithScope(context.Background(), tools.Scope{Deny: []string{"danger"}})
+	res, _ := r.Invoke(ctx, tools.CallInfo{Name: "tool_exec"})
+	if res.Status != tools.StatusDenied || ran != 0 {
+		t.Fatalf("meta 工具应继承范围: %+v ran=%d", res, ran)
+	}
+}

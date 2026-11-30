@@ -8,7 +8,7 @@
 | 适用版本 | `apiVersion: 2`、`engines.ada >=2.0.0` |
 | 依赖 | kernel（Service/Effect/Event/Config）、caps（授权）、compile/jsrt（无关） |
 | 参照 | DSH `dsh-llm` / `dsh-tools` / `dsh-session` / `dsh-system-prompt` 的 seam 划分 |
-| 子代理（未实现） | 设计稿见 [subagent.md](subagent.md) 与 [ADR 0021](adr/0021-subagent-execution.md)；落地时需把 `agent.ScopedRunner`、`tools.Scope`、`prompts.AssembleInput.Extra`、`session.Meta.Agent/Depth` 补进本文对应章节 |
+| 子代理（P0 已实现） | 设计/实现说明见 [subagent.md](subagent.md)；本文已补 `tools.Scope`、`prompts.AssembleInput.Extra`、`session.Meta.Agent/Depth` 与 `agent.RunOptions` 的增量语义 |
 
 ---
 
@@ -335,7 +335,7 @@ type Guard func(ctx context.Context, call CallInfo) error // 返回 EDENIED 即�
 
 ```
 Invoke
-  ├─ 1. 可见性：List/Restrict 决定「这个工具对该 agent 是否可见」        （同步）
+  ├─ 1. 可见性：Restrict + 逐轮 Scope 决定「这个工具对该次运行是否可见」    （同步）
   ├─ 2. guard 链：任一 Guard 返回错误 → Status=denied，不进 handler     （同步）
   ├─ 3. tools/pre-execute（Waterfall）：可改写 args、可返回 ask 请求审批 （可异步）
   ├─ 4. 参数校验：Input schema；失败 → ESCHEMA，返回 error 结果         （同步）
@@ -345,9 +345,28 @@ Invoke
   └─ 7. tools/result（Emit）：最终结果观察点（遥测、审计、成本）          （发出即返回）
 ```
 
-与 DSH 的对应：`tools/pre-execute`、`tools/execute`、`tools/post-execute` 是 waterfall；`tools/result` 是观察点；「拒绝必须与顺序无关」用 `Guard`，「按 agent 隐藏工具」用 `Restrict`。
+与 DSH 的对应：`tools/pre-execute`、`tools/execute`、`tools/post-execute` 是 waterfall；`tools/result` 是观察点；「拒绝必须与顺序无关」用 `Guard`，「按产品隐藏工具」用 `Restrict`。
 
-### 3.4 审批接入（policy 而非 seam）
+### 3.3.1 逐轮作用域（Scope）
+
+子代理等「同进程、不同工具集」的运行不能改全局 `Restrict`（并行运行会互相污染）。逐轮范围放在 ctx 里，由 `Registry` 自己强制：
+
+```go
+type Scope struct {
+    Allow []string // 空 = 父可见集合里的全部
+    Deny  []string // 永远优先
+}
+
+func WithScope(ctx context.Context, s Scope) context.Context // 多次调用取交集,不能放宽
+func ScopeFrom(ctx context.Context) (Scope, bool)
+func (s Scope) Allows(name string) bool
+```
+
+- `List` 过滤不可见工具；`Invoke` 在 guard/pre-execute **之前**再查一次，越权返回 `StatusDenied` 且不执行 handler。
+- `tool_exec` 这类 meta 工具会用同一个 registry 再调工具，因此必须在 registry 内强制，不能只在 agent-loop 过滤。
+- 只作用于当前 ctx；根运行没有 scope 时行为与旧版一致。
+
+### 3.3.2 审批接入（policy 而非 seam）
 
 审批**不是 tools 的一部分**：`policy/approval-gate` 在 `tools/pre-execute` 里调 `approval` 服务，返回「拒绝」或「允许」：
 
@@ -363,7 +382,7 @@ kernel.WaterfallOn(ctx, tools.PreExecute, func(c *kernel.Context, call *tools.Ca
 
 默认 **fail-closed**（与 DSH `dsh-user-approval` 一致）：审批服务不可用时拒绝，而不是放行。
 
-### 3.5 验收用例（`seamtest.Tools`）
+### 3.4 验收用例（`seamtest.Tools`）
 
 | 用例 | 断言 |
 |---|---|
@@ -374,6 +393,7 @@ kernel.WaterfallOn(ctx, tools.PreExecute, func(c *kernel.Context, call *tools.Ca
 | timeout | handler 超时返回 `Status=timeout`，不泄漏 goroutine |
 | post-execute | 变换生效，`tools/result` 看到变换后的结果 |
 | denied | 审批拒绝时 handler 未被调用，结果仍回给模型 |
+| scope | 逐轮 Allow/Deny 过滤 List/Invoke；嵌套取交集；`tool_exec` 不能绕过 |
 
 ---
 
@@ -430,7 +450,9 @@ type Meta struct {
     Title     string
     Workspace string
     Model     string
-    Parent    string // fork 来源
+    Parent    string // fork 来源或子代理的父会话 id
+    Agent     string // 子代理档案;父会话为空
+    Depth     int    // 子代理层级:父 0,子 父 Depth+1
 }
 ```
 
@@ -519,6 +541,7 @@ type AssembleInput struct {
     StepID    string
     Model     llm.ModelInfo
     Budget    int
+    Extra     []Section // 本次运行临时追加(子代理角色等),不注册到全局
 }
 
 type Assembly struct {
@@ -532,9 +555,10 @@ type Assembly struct {
 ### 5.2 组装规则
 
 1. 收集所有 `Scope` 匹配的 section，按 `Order, Key` 稳定排序。
-2. 走 `prompts/assemble` 的 **waterfall**：监听者可整体替换 `Assembly`（如按模型重写），但**默认必须调 `next()`**。
-3. 超预算：按 `Order` 从后往前裁，`Dropped` 记录被裁的 key（UI 显示「因预算省略」）。
-4. 渲染结果写入 `session` 的**本轮上下文**（`step/start` 事件），保证 replay 一致。
+2. `AssembleInput.Extra` 的 section 与注册 section 一起排序；它只作用于本次运行，**不注册**进引擎，也不跨轮残留。
+3. 走 `prompts/assemble` 的 **waterfall**：监听者可整体替换 `Assembly`（如按模型重写），但**默认必须调 `next()`**。
+4. 超预算：按 `Order` 从后往前裁，`Dropped` 记录被裁的 key（UI 显示「因预算省略」）。
+5. 渲染结果写入 `session` 的**本轮上下文**（`step/start` 事件），保证 replay 一致。
 
 ### 5.3 边界（与 DSH 的教训一致）
 
@@ -598,6 +622,31 @@ llm ─────┘
    ▲
 tools ──（List 提供 schema）
 ```
+
+### 6.1 `seam/agent` 的逐轮扩展
+
+`seam/agent` 仍只暴露「Open + Run」两个动作；子代理/控制层需要一次性参数时用**可选扩展**，不改 `Runner`：
+
+```go
+type RunOptions struct {
+    Model        string      // 覆盖 preset 默认模型
+    PromptSuffix string      // 追加到系统提示(走 prompts 的 Extra,仍受预算裁剪)
+    Tools        tools.Scope // 逐轮工具范围(空 Allow = 父可见集合,Deny 优先)
+    MaxSteps     int         // >0 时超步 abort;0 保持“不限步数”的现状
+}
+
+type ScopedRunner interface {
+    RunScoped(ctx context.Context, sess session.Session, userText string, opts RunOptions) (Result, error)
+}
+```
+
+`core/agent-loop` 的实现不变量：
+
+1. `Tools` 通过 `tools.WithScope(ctx)` 进入运行 ctx；范围在 `tools.Registry` 内强制。
+2. `PromptSuffix` 走 `prompts.AssembleInput.Extra`，不修改全局 section。
+3. `sess.Meta().Agent != ""` 时，`tool/call` 的 `Origin` 标为 `subagent:<agent>`；`Meta().Parent != ""` 时审批归属父会话（`approval.Request.Details.sessionId/agent`）。
+4. `tools.Result.Usage` 计入本轮 `TurnResult.Usage`（子代理成本按父轮汇总）。
+5. 未实现 `RunScoped` 的后端在需要时返回 `EUNIMPLEMENTED`，调用方不得静默降级。
 
 ---
 

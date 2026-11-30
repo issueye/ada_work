@@ -42,6 +42,9 @@ type AssembleInput struct {
 	StepID    string        `json:"stepId,omitempty"`
 	Model     llm.ModelInfo `json:"model"`
 	Budget    int           `json:"budget,omitempty"`
+	// Extra 是本次运行临时追加的 section(例如子代理角色),不注册到全局
+	// 引擎;与注册 section 一起排序,并经过同一份预算裁剪。
+	Extra []Section `json:"extra,omitempty"`
 }
 
 // Assembly 是组装结果。
@@ -127,8 +130,17 @@ func (e *Engine) Assemble(ctx context.Context, in AssembleInput) (Assembly, erro
 	}
 
 	e.mu.RLock()
-	list := make([]Section, 0, len(e.sections))
+	list := make([]Section, 0, len(e.sections)+len(in.Extra))
 	for _, s := range e.sections {
+		list = append(list, s)
+	}
+	for _, s := range in.Extra {
+		if strings.TrimSpace(s.Key) == "" || strings.TrimSpace(s.Body) == "" {
+			continue
+		}
+		if s.Scope == "" {
+			s.Scope = ScopeTurn
+		}
 		list = append(list, s)
 	}
 	bus := e.ctx

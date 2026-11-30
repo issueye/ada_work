@@ -70,6 +70,82 @@ type Result struct {
 	Usage     *llm.Usage      `json:"usage,omitempty"`
 }
 
+// Scope 是一次运行的可见性范围(例如子代理的工具集)。
+//
+// Allow 为空表示「父可见集合里的全部」,Deny 永远优先;它只作用于
+// 当前 ctx,不修改全局 Restrict。多次 WithScope 取交集,不能放宽。
+type Scope struct {
+	Allow []string `json:"allow,omitempty"`
+	Deny  []string `json:"deny,omitempty"`
+}
+
+// scopeKey 是 ctx 中保存运行范围的私有键。
+type scopeKey struct{}
+
+// WithScope 把范围放进 ctx;已有范围时与它取交集。
+func WithScope(ctx context.Context, s Scope) context.Context {
+	if ctx == nil {
+		return ctx
+	}
+	if cur, ok := ScopeFrom(ctx); ok {
+		s = intersectScope(cur, s)
+	}
+	return context.WithValue(ctx, scopeKey{}, normalizeScope(s))
+}
+
+// ScopeFrom 读取当前运行范围;不存在时返回 false(等价于“父可见集合”)。
+func ScopeFrom(ctx context.Context) (Scope, bool) {
+	if ctx == nil {
+		return Scope{}, false
+	}
+	s, ok := ctx.Value(scopeKey{}).(Scope)
+	return s, ok
+}
+
+// Allows 报告名字是否在范围内;Deny 优先于 Allow。
+func (s Scope) Allows(name string) bool {
+	for _, d := range s.Deny {
+		if d == name {
+			return false
+		}
+	}
+	if len(s.Allow) == 0 {
+		return true
+	}
+	for _, a := range s.Allow {
+		if a == name {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeScope(s Scope) Scope {
+	return Scope{Allow: append([]string(nil), s.Allow...), Deny: append([]string(nil), s.Deny...)}
+}
+
+// intersectScope 合并两个范围:Allow 取交集(空表示全集),Deny 取并集。
+func intersectScope(a, b Scope) Scope {
+	out := Scope{Deny: append(append([]string(nil), a.Deny...), b.Deny...)}
+	switch {
+	case len(a.Allow) == 0:
+		out.Allow = append([]string(nil), b.Allow...)
+	case len(b.Allow) == 0:
+		out.Allow = append([]string(nil), a.Allow...)
+	default:
+		seen := make(map[string]bool, len(a.Allow))
+		for _, n := range a.Allow {
+			seen[n] = true
+		}
+		for _, n := range b.Allow {
+			if seen[n] {
+				out.Allow = append(out.Allow, n)
+			}
+		}
+	}
+	return out
+}
+
 // Guard 是同步拒绝:返回错误即拒绝,与注册顺序无关。
 type Guard func(ctx context.Context, call CallInfo) error
 
@@ -133,16 +209,20 @@ func (r *Registry) Register(def ToolDef) (kernel.Dispose, error) {
 	}, nil
 }
 
-// List 返回未被 restrict 的工具。
+// List 返回未被 restrict 的工具;存在运行范围时还要按范围过滤。
 func (r *Registry) List(ctx context.Context) ([]ToolInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, seamerr.Wrap(seamerr.ErrCanceled, "tools", "列工具前已取消", err)
 	}
+	scope, hasScope := ScopeFrom(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]ToolInfo, 0, len(r.tools))
 	for name, def := range r.tools {
 		if r.restrict[name] > 0 {
+			continue
+		}
+		if hasScope && !scope.Allows(name) {
 			continue
 		}
 		out = append(out, ToolInfo{ToolDef: def, Visible: true})
@@ -218,6 +298,11 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	}
 	if restricted {
 		return r.finish(ctx, bus, call, denied("工具已被 restrict: "+call.Name))
+	}
+	// 范围检查在 guard/pre-execute 之前:不在本次运行可见集合里的工具
+	// 既不该触发审批,也不该被 meta 工具(tool_exec)绕进来执行。
+	if scope, ok := ScopeFrom(ctx); ok && !scope.Allows(call.Name) {
+		return r.finish(ctx, bus, call, denied("工具不在当前运行范围: "+call.Name))
 	}
 	for _, g := range guards {
 		if err := g.fn(ctx, call); err != nil {

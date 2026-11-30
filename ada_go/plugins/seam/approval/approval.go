@@ -161,6 +161,32 @@ func Plugin() kernel.Plugin {
 	}).WithProvide("approval")
 }
 
+// uiSessionKey 是「审批归属会话」的私有 ctx 键。
+type uiSessionKey struct{}
+
+type uiSession struct {
+	id     string
+	origin string
+}
+
+// WithUISession 把审批归属指到一个父会话(子代理用):审批卡仍落在父会话,
+// 同时带 agent 标签。工具/策略不需要自己拼 Details。
+func WithUISession(ctx context.Context, sessionID, origin string) context.Context {
+	if ctx == nil || sessionID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, uiSessionKey{}, uiSession{id: sessionID, origin: origin})
+}
+
+// UISessionFrom 读取审批归属会话与来源标签。
+func UISessionFrom(ctx context.Context) (string, string, bool) {
+	if ctx == nil {
+		return "", "", false
+	}
+	v, ok := ctx.Value(uiSessionKey{}).(uiSession)
+	return v.id, v.origin, ok && v.id != ""
+}
+
 // Ask 是一次带超时的审批调用。
 //
 // 所有失败路径都返回错误或 Allow=false:没有审批人、审批人报错、超时都视为拒绝,
@@ -168,6 +194,19 @@ func Plugin() kernel.Plugin {
 func Ask(ctx context.Context, registry *Registry, backend string, req Request) (Decision, error) {
 	if registry == nil {
 		return Decision{Allow: false, Reason: "没有 approval 服务"}, seamerr.New(seamerr.ErrUnimplemented, "approval", "没有 approval 服务", false)
+	}
+	// 子代理的审批归属父会话:调用方没显式写 Details 时按 ctx 补,
+	// 避免 ACP client 收到不认识的子会话 id。
+	if id, origin, ok := UISessionFrom(ctx); ok {
+		if req.Details == nil {
+			req.Details = map[string]any{}
+		}
+		if _, exists := req.Details["sessionId"]; !exists {
+			req.Details["sessionId"] = id
+		}
+		if _, exists := req.Details["agent"]; !exists && origin != "" {
+			req.Details["agent"] = origin
+		}
 	}
 	approver, err := registry.Get(backend)
 	if err != nil {

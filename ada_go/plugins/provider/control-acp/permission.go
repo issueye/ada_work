@@ -145,12 +145,17 @@ func (a *approver) Approve(ctx context.Context, req approval.Request) (approval.
 		}
 	}
 	toolCallID, _ := req.Details["toolCallId"].(string)
+	agent, _ := req.Details["agent"].(string)
+	title := req.Target
+	if agent != "" {
+		title = "子代理 " + agent + " · " + title
+	}
 	options := DefaultPermissionOptions()
 	dec, err := a.ep.RequestPermission(ctx, control.PermissionRequest{
 		SessionID:  sessionID,
 		Tool:       req.Op,
 		ToolCallID: toolCallID,
-		Title:      req.Target,
+		Title:      title,
 		Detail:     req.Reason,
 		Options:    options,
 	})

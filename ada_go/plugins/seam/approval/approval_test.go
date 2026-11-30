@@ -197,3 +197,29 @@ func TestRedactTarget(t *testing.T) {
 		t.Fatalf("非 URL 目标不应改变: %q", got)
 	}
 }
+
+type capture struct{ req seamapproval.Request }
+
+func (c *capture) Name() string { return "capture" }
+func (c *capture) Approve(_ context.Context, req seamapproval.Request) (seamapproval.Decision, error) {
+	c.req = req
+	return seamapproval.Decision{Allow: true, Approver: "capture"}, nil
+}
+
+// 子代理审批:ctx 里的 UI 会话/来源写进 Details,ACP approver 能据此落回父会话。
+func TestAskUISessionAttribution(t *testing.T) {
+	registry := seamapproval.NewRegistry()
+	c := &capture{}
+	if _, err := registry.Register(c); err != nil {
+		t.Fatal(err)
+	}
+	ctx := seamapproval.WithUISession(context.Background(), "parent-1", "subagent:explore")
+	if _, err := seamapproval.Ask(ctx, registry, "", seamapproval.Request{
+		Source: "gate", Details: map[string]any{"toolCallId": "c1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if c.req.Details["sessionId"] != "parent-1" || c.req.Details["agent"] != "subagent:explore" {
+		t.Fatalf("审批归属没有写进 Details: %+v", c.req.Details)
+	}
+}

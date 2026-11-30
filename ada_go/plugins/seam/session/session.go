@@ -83,6 +83,10 @@ type Meta struct {
 	Workspace string `json:"workspace,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Parent    string `json:"parent,omitempty"`
+	// Agent 是子代理档案名;父会话为空。
+	Agent string `json:"agent,omitempty"`
+	// Depth 是子代理层级:父会话 0,子代理父 Depth+1。
+	Depth int `json:"depth,omitempty"`
 }
 
 // sessionKey 是 ctx 中保存当前会话的键类型;避免字符串键冲突。
