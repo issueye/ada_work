@@ -1,8 +1,8 @@
 package plugins
 
-// 内置 MCP 管理插件:设置页里的「MCP 服务器」列表/新增/删除,数据落在
-// 当前机器人工作区的 .ada/mcp.json。agent 侧的 provider/mcp-client 默认读
-// 同一个文件,因此桌面改完、重启机器人进程即可生效。
+// 内置 MCP 管理插件:它自己画一扇独立的「MCP 服务器」模态弹窗,
+// 列表/新增/删除与开关都在组件里,数据落在当前机器人工作区的 .ada/mcp.json。
+// agent 侧的 provider/mcp-client 默认读同一个文件,因此桌面改完、重启机器人进程即可生效。
 
 import (
 	_ "embed"
@@ -56,7 +56,7 @@ type mcpDoc struct {
 	McpServers map[string]MCPServerInfo `json:"mcpServers,omitempty"`
 }
 
-// loadBuiltinMCP 编译并装载设置页的 MCP 管理组件。
+// loadBuiltinMCP 编译并装载自绘弹窗的 MCP 管理组件。
 func (h *Host) loadBuiltinMCP() error {
 	pkg, err := adat.CompileSource("McpCard.aui", mcpAUI)
 	if err != nil {
@@ -68,7 +68,7 @@ func (h *Host) loadBuiltinMCP() error {
 		UI: &ada_plugin.Spec{
 			APIVersion: ada_plugin.APIVersion, Dir: ".", Entry: "McpCard",
 			Components:   []string{"McpCard"},
-			Slots:        []ada_plugin.Slot{{Slot: plugin.SlotSettingsTab, Component: "McpCard", Order: 20}},
+			Slots:        []ada_plugin.Slot{{Slot: SlotDialogLayer, Component: "McpCard", Order: 10, Title: "MCP 服务器", Width: 640}},
 			Capabilities: []string{"host.mcp.get", "host.mcp.save"},
 		},
 	}

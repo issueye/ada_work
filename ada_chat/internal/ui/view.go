@@ -153,6 +153,8 @@ func (u *UI) Root(c *mui.Context) {
 		u.botDialog(c)
 		u.approvalDialog(c)
 		u.scheduleDialog(c)
+		// 插件自绘弹窗:宿主只提供这层常驻画布,开合与内容都归插件。
+		u.pluginSlot(c, plugins.SlotDialogLayer)
 		feedback.ToastHost(c, feedback.ToastHostProps{})
 	})
 }

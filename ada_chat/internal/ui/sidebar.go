@@ -230,7 +230,7 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	layout.Divider(c, layout.DividerProps{})
 	mui.Row(c).Shrink(0).Padding(8).Gap(4).AlignItems(mui.Center).Children(func() {
-		// 左下角用户区本身就是入口:点它弹出 Popover,里面分头进 Agent / 供应商 / 常规设置。
+		// 左下角用户区本身就是入口:点它弹出 Popover,里面分头进 Agent / 供应商 / MCP / 常规设置 / 定时任务。
 		user := mui.ButtonBase(c).Label(u.App.UserName()).Row().Gap(8).AlignItems(mui.Center).
 			Grow(1).Basis(0).MinWidth(0).Padding(4, 4, 4, 6).Radius(tk.BorderRadiusSM).
 			Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
@@ -256,6 +256,7 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 			mui.Column(c).Gap(2).Width(300).Padding(4).Children(func() {
 				u.menuRow(c, tk, lucide.Bot(), "Agent", "路径", u.openAgentSettings)
 				u.menuRow(c, tk, lucide.Cpu(), "供应商", "模型", u.openProviderSettings)
+				u.menuRow(c, tk, lucide.Server(), "MCP 服务器", "工具", func() { u.openMCPManager(c) })
 				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "名称", u.openSettings)
 				u.menuRow(c, tk, lucide.CalendarClock(), "定时任务", "cron", u.openSchedules)
 				icon, hint := lucide.Moon(), "浅色"

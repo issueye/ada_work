@@ -58,14 +58,15 @@ mcp__<server>__<tool>
 - 配置为空时插件挂载但注册 0 个工具；任一 server 连接/初始化/列工具失败会让
   装配失败（fail-fast），不会静默跳过。
 
-### 2.1 桌面管理页
+### 2.1 桌面管理弹窗
 
-Ada Chat 的「设置 → 插件 → MCP 服务器」由内置 UI 插件 `chat-mcp` 渲染：
-列出当前会话所属机器人工作区的 MCP server，支持新增/删除并保存到
-`.ada/mcp.json`。保存后页面提示“重启机器人进程生效”；agent 侧
-`mcp-client` 在重启时读同一文件，所以不需要手改 preset。
+Ada Chat 左下角用户区的「MCP 服务器」是一扇独立弹窗(不混在常规设置里)，
+由内置 UI 插件 `chat-mcp` **自己画**(`<Modal>` 在宿主的 `dialog.layer` 槽位上)：
+标题、列表、表单、关闭与 Esc 都由组件负责。它列出当前会话所属机器人工作区的
+MCP server，支持新增/删除并保存到 `.ada/mcp.json`。保存后页面提示“重启机器人进程生效”；
+agent 侧 `mcp-client` 在重启时读同一文件，所以不需要手改 preset。
 
-页面的数据/写入通过 `host.mcp.get` / `host.mcp.save` 两个宿主服务提供；
+弹窗的数据/写入通过 `host.mcp.get` / `host.mcp.save` 两个宿主服务提供；
 页面本身不读文件、不执行 server。
 
 ## 3. 协议与工具映射

@@ -35,7 +35,7 @@ func baseApp(t *testing.T) *app.App {
 }
 
 // TestUserPopoverHasSettingsEntries 守住左下角用户区的 Popover:
-// 点开后能看到 Agent / 供应商 / 常规设置 三个入口。
+// 点开后能看到 Agent / 供应商 / MCP 服务器 / 常规设置 这几个入口。
 func TestUserPopoverHasSettingsEntries(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
@@ -47,7 +47,7 @@ func TestUserPopoverHasSettingsEntries(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	for _, label := range []string{"Agent", "供应商", "常规设置"} {
+	for _, label := range []string{"Agent", "供应商", "MCP 服务器", "常规设置"} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatalf("Popover 里缺少入口 %q", label)
 		}

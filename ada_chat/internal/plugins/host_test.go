@@ -143,6 +143,9 @@ func TestBuiltinMCPPlugin(t *testing.T) {
 	if !found {
 		t.Fatalf("MCP 管理插件未装载: %+v", h.Plugins())
 	}
+	if !h.Has(SlotDialogLayer) {
+		t.Fatal("MCP 弹窗应贡献在 dialog.layer 槽位")
+	}
 	h.Publish(a)
 	info := h.mcpInfo()
 	if !info.Available || info.Path != filepath.Join(dir, ".ada", "mcp.json") {

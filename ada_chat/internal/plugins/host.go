@@ -1,5 +1,5 @@
 // Package plugins 是 ada_chat 的插件宿主:把 ada_t 的组件包(插件)嵌进
-// 这个窗口的侧栏、输入框、会话头部与设置页签。
+// 这个窗口的侧栏、输入框、会话头部、设置页签与 MCP 管理弹窗。
 //
 // 边界:
 //   - 插件只声明「槽位 + 组件」,位置/尺寸/主题由本包与 ui 决定;
@@ -41,6 +41,11 @@ var slots = []string{
 	plugin.SlotSettingsTab,
 	plugin.SlotCommand,
 }
+
+// SlotDialogLayer 是插件自绘模态弹窗的常驻槽位:宿主每帧画一次,
+// 组件自己用 <Modal> 开合;没打开时它只是一段零尺寸内容。
+// 与 settings.tab 等内联槽位不同,这里的组件画在窗口 overlay 层上。
+const SlotDialogLayer = "dialog.layer"
 
 // BotInfo 是暴露给插件的机器人摘要。
 type BotInfo struct {
@@ -105,7 +110,13 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 	if err != nil {
 		return nil, fmt.Errorf("编译宿主占位组件: %w", err)
 	}
-	b := embed.New(embed.Options{})
+	b := embed.New(embed.Options{OnTree: func() {
+		// 插件树更新(含弹窗开合)在 JS loop 上;送回 UI 线程请求重绘,
+		// 否则宿主不重画,插件画出来的 Modal 要等下一次输入才可见。
+		if dispatch != nil {
+			dispatch(func() {})
+		}
+	}})
 	aa, err := adat.NewApp(pkg, adat.AppOptions{
 		Backend:     b,
 		SlotMode:    true,
@@ -116,7 +127,7 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
 	}
 	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa}
-	allSlots := append(append([]string(nil), slots...), SlotTodoPanel, SlotComposerStats)
+	allSlots := append(append([]string(nil), slots...), SlotTodoPanel, SlotComposerStats, SlotDialogLayer)
 	for _, s := range allSlots {
 		if err := aa.RegisterSlot(s); err != nil {
 			_ = aa.Stop()
@@ -313,6 +324,15 @@ func (h *Host) Unload(id string) error { return h.adat.UnloadPlugin(id) }
 
 // Plugins 返回已装载插件摘要。
 func (h *Host) Plugins() []adat.PluginInfo { return h.adat.Plugins() }
+
+// OpenMCP 通知内置 MCP 插件打开它自己的管理弹窗。
+// 弹窗内容与开合都归插件;宿主只剩「入口」这件事。
+func (h *Host) OpenMCP() error {
+	if h == nil {
+		return fmt.Errorf("插件宿主不可用")
+	}
+	return h.adat.EmitTo(mcpPluginID, "open", nil)
+}
 
 // —— 绘制与主题 ——
 

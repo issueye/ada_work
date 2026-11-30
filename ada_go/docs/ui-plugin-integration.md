@@ -181,6 +181,13 @@
 | `ui.components` | 否 | 仅静态审计用；出现时必须与产物组件表一致 |
 | `ui.digest` | 否 | 发布工具写入；存在即校验；格式 `sha256:<64hex>` |
 
+### 6.3.1 自绘弹窗
+
+组件可以用 `<Modal a-model="state.open">` 自己画模态弹窗（标题、表单、按钮、关闭手势都归插件）。
+宿主只需注册一个**常驻**槽位（`ada_chat` 叫 `dialog.layer`）并每帧画一次；打开/关闭由组件
+（`open` 双向）与宿主入口事件约定，例如宿主用户菜单发一次 `open` 事件。见
+[ada_t 插件文档](../../ada_t/docs/plugins.md#自绘模态弹窗宿主的常驻槽位)。
+
 ### 6.4 校验规则
 
 1. `kind` 只允许 `go`/`ts`/`ui`；`kind:"ui"` 时 `entry`/`artifact` 必须为空、`inject` 必须为空、`ui` 必填。

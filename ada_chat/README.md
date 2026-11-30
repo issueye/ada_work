@@ -154,7 +154,7 @@ ada_chat/
 │   │   ├── usage.go            # 内置用量插件:host.usage.get、usage 事件、上下文上限归一
 │   │   ├── UsageCard.aui       # 用量行 + 上下文/缓存 Popover 组件
 │   │   ├── mcp.go              # 内置 MCP 管理:读写工作区 .ada/mcp.json、host.mcp.get/save
-│   │   └── McpCard.aui         # 设置页的 MCP 服务器列表/新增/删除/保存组件
+│   │   └── McpCard.aui         # MCP 管理弹窗的服务器列表/新增/删除/保存组件
 │   └── ui/                     # 视图，读 app 并用 MyGo + Lobe 绘制
 │       ├── sidebar.go          # 添加机器人、机器人行、对话分组
 │       ├── bots.go             # 机器人图标/状态、工作目录选择、添加弹窗
@@ -246,11 +246,12 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
     上限**优先用「供应商 → 该模型」设置里的上下文长度**（例如 1,000,000 显示为 `1M`），
     设置里没填时才回落到 agent 上报的值（agent 没拿到模型元数据时会报保守的 8192）；
   - 用量随会话持久化，重启后仍能看到上一轮数值；
-- **MCP 服务器管理**：设置里的插件区有「MCP 服务器」页，由内置 UI 插件
-  `chat-mcp` 渲染。它列出当前会话所属机器人工作区的 `.ada/mcp.json`，支持新增/
-  删除并保存；agent 侧 `provider/mcp-client` 默认读同一个文件，保存后重启机器人
-  进程即可拿到远端工具。页面通过 `host.mcp.get` / `host.mcp.save` 读写，不自己
-  执行 server。
+- **MCP 服务器管理**：左下角用户区的 Popover 里单独一扇「MCP 服务器」门，弹窗本身
+  （标题、内容、开合、Esc/遮罩关闭）全部由内置 UI 插件 `chat-mcp` 画在宿主的
+  `dialog.layer` 槽位上，不混在常规设置里。它列出当前会话所属机器人工作区的
+  `.ada/mcp.json`，支持新增/删除并保存；agent 侧 `provider/mcp-client` 默认读同一个文件，
+  保存后重启机器人进程即可拿到远端工具。弹窗通过 `host.mcp.get` / `host.mcp.save` 读写，
+  不自己执行 server。
 - **任务面板**：agent 的计划走 ACP 的 `plan` 更新，写进会话的 `Todo`（随 `state.json` 持久化），
   显示在右侧悬浮信息栏的最上方（能力面板之上）。面板**由内置 UI 插件 `chat-todo` 渲染**
   （`plugins/TodoCard.aui` 随二进制嵌入，启动时编译并走 ada_t 的槽位/能力白名单），宿主只通过
@@ -310,9 +311,15 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
 - **内置用量插件**：`chat-usage`（`kind:"ui"`，槽位 `composer.stats`，能力 `host.usage.get`）
   同样随二进制装载；缓存比、上下文比与点击后的 Popover 都在 `internal/plugins/UsageCard.aui`，
   宿主的 Go 输入框不再拼用量文字。
-- **内置 MCP 管理插件**：`chat-mcp`（`kind:"ui"`，槽位 `settings.tab`，能力
-  `host.mcp.get` / `host.mcp.save`）；页面只读写工作区 `.ada/mcp.json`，server
+- **内置 MCP 管理插件**：`chat-mcp`（`kind:"ui"`，槽位 `dialog.layer`，能力
+  `host.mcp.get` / `host.mcp.save`）；弹窗是组件自己的 `<Modal a-model="state.open">`，
+  宿主只发一次 `open` 事件并每帧画这个槽位；只读写工作区 `.ada/mcp.json`，server
   由 agent 的 `provider/mcp-client` 在进程启动时连接。
+- **插件自绘弹窗**：`dialog.layer` 是宿主专为模态弹窗预留的常驻画布；插件在这里用
+  `<Modal a-model="state.open">` 包住标题与内容，并用 `padding="0" radius="12"`、
+  `background="theme.elevated"` 把面板调成与宿主 `feedback.Modal` 一致的外观
+  （标题栏 + 右上角 × + 底部取消/保存）。Esc/点遮罩关闭会经 `change` 写回
+  `state.open`。宿主在插件树更新后请求重绘（`embed.Options.OnTree`），不开新窗口。
 - **宿主服务**：插件在 `ui.capabilities` 里声明后可用 `host.bots.list`、`host.sessions.list`、
   `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、`host.usage.get`、
   `host.mcp.get`、`host.mcp.save`；声明了未暴露的服务会拒绝装载。
