@@ -271,7 +271,7 @@ try {
     )
         # 插件开发工具随默认 agent preset 启用:生成/体检只动工作区文件,写入仍受 fs 策略约束;
     # Go 插件不在生成范围内(见 docs/tool-plugin-helper.md)。
-    $agentAllow = $agentBase + $shellAllow + @("plugin-helper", "skill-helper", "http-helper", "seam-secrets", "secrets-env", "llm-retry", "context-inject")
+    $agentAllow = $agentBase + $shellAllow + @("plugin-helper", "skill-helper", "http-helper", "seam-secrets", "secrets-env", "llm-retry", "context-inject", "seam-subagent", "subagent-local", "subagent-helper")
     $workspaceAllow = $agentBase + @(
         "seam-workspace", "workspace-helper", "workspace-guard", "workspace-local"
     )
@@ -343,7 +343,20 @@ try {
 - 多步骤任务先 plan_set 建计划;
 - 推进到某一步时用 plan_update 更新状态与结果;
 - 需要复述当前计划用 plan_show。
-定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。`n插件开发:`n- 新建插件前先调 plugin_guide 读规范;`n- 用 plugin_scaffold 生成 TS 骨架(只生成 TS;Go 插件必须编译进宿主);`n- 查看/体检已有插件用 plugin_list / plugin_show;`n- 把插件接入 preset 用 plugin_preset;接进 preset 后要重启机器人进程才生效。`n联网:`n- 抓取网页用 http_request(默认把 HTML 清洗成正文,需要原文时传 clean:false);`n- 搜索网页用 http_search(DeepSeek 需 key,无 key 自动用 DuckDuckGo)。`n技能:`n- 当前技能清单会随请求自动注入;需要步骤细节时用 skill_show 读正文(可带 file 读附带文件);`n- 清单里没有的技能用 skill_list 查;`n- 新建技能用 skill_scaffold。"
+定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。`n子代理:`n- 独立探索/审查用 subagent;子代理看不到父对话,任务说明与上下文要写全;它只回摘要,完整记录在子会话。`n插件开发:`n- 新建插件前先调 plugin_guide 读规范;`n- 用 plugin_scaffold 生成 TS 骨架(只生成 TS;Go 插件必须编译进宿主);`n- 查看/体检已有插件用 plugin_list / plugin_show;`n- 把插件接入 preset 用 plugin_preset;接进 preset 后要重启机器人进程才生效。`n联网:`n- 抓取网页用 http_request(默认把 HTML 清洗成正文,需要原文时传 clean:false);`n- 搜索网页用 http_search(DeepSeek 需 key,无 key 自动用 DuckDuckGo)。`n技能:`n- 当前技能清单会随请求自动注入;需要步骤细节时用 skill_show 读正文(可带 file 读附带文件);`n- 清单里没有的技能用 skill_list 查;`n- 新建技能用 skill_scaffold。"
+        }
+        "subagent-local" = @{ maxDepth = 1; maxConcurrent = 2 }
+        "subagent-helper" = [ordered]@{
+            defaultAgent = "explore"
+            agents = [ordered]@{
+                explore = [ordered]@{
+                    description = "只读探索:搜索与读文件,不改任何东西"
+                    prompt = "你是只读探索子代理。只回报发现、位置与不确定点;不要修改文件,不要执行命令。"
+                    maxSteps = 8
+                    timeoutSeconds = 300
+                    tools = @{ allow = @("read_file", "search_files", "list_dir") }
+                }
+            }
         }
     }
     foreach ($k in $shellPatch.Keys) { $agentPatch[$k] = $shellPatch[$k] }

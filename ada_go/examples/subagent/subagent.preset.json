@@ -1,0 +1,57 @@
+{
+  "name": "subagent",
+  "plugins": [
+    "../../plugins"
+  ],
+  "enable": [
+    "agent-loop",
+    "llm-replay",
+    "seam-llm",
+    "seam-prompts",
+    "seam-session",
+    "seam-subagent",
+    "seam-tools",
+    "session-memory",
+    "session-stats",
+    "system-prompt",
+    "subagent-helper",
+    "subagent-local"
+  ],
+  "patch": {
+    "agent-loop": {
+      "model": "replay"
+    },
+    "llm-replay": {
+      "path": "examples/subagent/replay.jsonl",
+      "defaultModel": "replay",
+      "models": [
+        {
+          "id": "replay",
+          "contextWindow": 8192,
+          "maxOutput": 1024
+        }
+      ]
+    },
+    "system-prompt": {
+      "identity": "你是父代理;需要独立探索时用 subagent 工具。"
+    },
+    "subagent-local": {
+      "maxDepth": 1,
+      "maxConcurrent": 1
+    },
+    "subagent-helper": {
+      "defaultAgent": "explore",
+      "agents": {
+        "explore": {
+          "description": "只读探索",
+          "prompt": "你是只读探索子代理。只回报发现,不要修改文件。",
+          "maxSteps": 5,
+          "timeoutSeconds": 60,
+          "tools": {
+            "allow": []
+          }
+        }
+      }
+    }
+  }
+}

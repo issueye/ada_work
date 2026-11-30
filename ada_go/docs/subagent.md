@@ -1,12 +1,16 @@
 # 子代理设计（subagent）
 
-> 状态：**设计稿**（2026-11-30，未实现）。
+> 状态：**P0 已实现**（2026-11-30；P1/P2 见 §10）。
+>
+> 执行边界见 [ADR 0021](adr/0021-subagent-execution.md)（已接受）。P0 的代码位置与
+> 测试见 §14；未实现的部分明确列在那里。
 > 关联：[seam-api.md](seam-api.md)、[m4.5-agent-core.md](m4.5-agent-core.md)、
 > [plugin-kernel-design.md](plugin-kernel-design.md) §12.6、[seam-session.md](seam-session.md)。
 > 本文定的是「一个 agent 如何把一段工作交给另一个 agent，并拿回结果」；
 > 团队/工作流（多个子代理协作、DAG、共享黑板）不在本文范围，见 §11。
 >
-> 执行边界已记入 [ADR 0021](adr/0021-subagent-execution.md)（提案）；实现前需把该 ADR 转为「已接受」。
+> 执行边界已记入 [ADR 0021](adr/0021-subagent-execution.md)（已接受）。P0 的代码位置与
+> 测试见 §14；未实现的部分明确列在那里。
 
 ## 0. 结论先行
 
@@ -94,7 +98,7 @@ type Request struct {
 	Description      string        // 给 UI/日志的一句话
 	Prompt           string        // 子代理的任务说明（它看不到父对话）
 	Workspace        string        // 继承父会话的 workspace id
-	Model            string        // 空 = 父模型
+	Model            string        // 空 = preset 默认模型(通常与父一致)
 	PromptSuffix     string        // 追加到系统提示的子代理角色说明
 	Tools            tools.Scope   // 子代理可见工具（与父可见集合取交集）
 	MaxSteps         int           // 0 = 不限（与 agent-loop 现状一致）
@@ -395,7 +399,7 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 
 | 层 | 用例 | 断言 |
 |---|---|---|
-| `seam/subagent` | `subagenttest` 契约：注册/选择/无后端/重复注册 | 选择与注册顺序无关；无后端 `EUNIMPLEMENTED` |
+| `seam/subagent` | `subagent_test.go`：注册/选择/无后端/重复注册 | 选择与注册顺序无关；无后端 `EUNIMPLEMENTED` |
 | `provider/subagent-local` | 单子会话、并发 2、深度超限、取消、超时、子工具失败继续、用量 | 子 `Meta.Parent/Agent/Depth` 正确；`turn/end` 一定写；无 goroutine 泄漏；取消后不写 success |
 | `core/agent-loop` | `RunScoped` 工具范围（allow/deny/未知）、父子交集、越权 Invoke、MaxSteps、PromptSuffix 预算、Origin | 越权返回 `StatusDenied` 且 handler 未调用；父工具不受影响；Usage 累加 |
 | `seam/tools` | `Scope` 过滤（不修改全局 Restrict）、并行两个不同 scope、meta 工具（`tool_exec`）再调被 deny 的工具 | 两个子代理并发时互不污染；`tool_exec` 越权返回 `StatusDenied` 且 handler 未执行 |
@@ -410,7 +414,7 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 
 | 阶段 | 内容 | 产物 |
 |---|---|---|
-| **P0 基础闭环** | `seam/subagent` + `subagenttest`；`tools.Scope` + agent-loop `RunScoped`；`prompts.Extra`；session Meta Agent/Depth；`provider/subagent-local`；`tool/subagent-helper`；`explore` 档案；回放测试 + golden | 父模型能委派只读探索子代理，父只收到摘要；深度/并发/超时/取消可用 |
+| **P0 基础闭环** | `seam/subagent` + 最小契约测试；`tools.Scope` + agent-loop `RunScoped`；`prompts.Extra`；session Meta Agent/Depth；`provider/subagent-local`；`tool/subagent-helper`；`explore` 档案；回放测试 + golden | 父模型能委派只读探索子代理，父只收到摘要；深度/并发/超时/取消可用 |
 | **P1 生产可用** | 审批归因（§7.2）+ usage 累加；`review`/`general` 档案；并发队列与错误文案；ACP 标题/details；桌面审批标签 | 可写子代理在桌面可用；用量与审计正确 |
 | **P2 体验与扩展** | 子会话钻取 UI、进度流、`subagent_resume`（追问同一子会话）、后台子代理（jobs）、`fork` 模式、远端后端（ACP/进程） | 更接近“团队”体验；仍不引入 team 协议 |
 
@@ -444,3 +448,25 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 - `docs/adr/0021-subagent-execution.md`：进程内 vs 进程、fork vs fresh、逐轮工具作用域、配额与审批取舍。
 - `ada_go/AGENTS.md` §5.3：`subagent-local` 预算（建议 ≤800 行，若超写 ADR）。
 - `ada_chat/README.md`：工具卡片/审批标签（P1 实现后）。
+
+## 14. P0 实现对照（2026-11-30）
+
+| 层 | 代码 | 测试 |
+|---|---|---|
+| 契约 | `plugins/seam/subagent`（Request/Result/Backend/Registry） | `subagent_test.go`：注册/选择/无后端 |
+| 逐轮工具范围 | `plugins/seam/tools` 的 `Scope`/`WithScope`/`ScopeFrom`，`Registry.List/Invoke` 内强制 | `tools_test.go`：过滤、嵌套交集、`tool_exec` 不能绕过 |
+| agent 扩展 | `plugins/seam/agent` 的 `RunOptions/ScopedRunner`；`core/agent-loop` 的 `RunScoped` | `run_scoped_test.go`：模型/提示/范围/归因/用量/步数 |
+| 提示追加 | `plugins/seam/prompts.AssembleInput.Extra` | `prompts_test.go`：只作用本次、仍受预算裁剪 |
+| 会话血统 | `session.Meta.Agent/Depth`（`Parent` 已有） | `subagent-local` 测试断言子会话 Meta |
+| 执行后端 | `plugins/provider/subagent-local`：子会话、深度、超时、并发信号量 | `subagent_local_test.go`、`e2e_test.go` |
+| 模型工具 | `plugins/tool/subagent-helper`：档案、工具交集、摘要裁剪、details | `subagent_helper_test.go` |
+| 审批归因 | `seam/approval.WithUISession` + `Ask` 写 `Details.sessionId/agent`；`control-acp` 标题带 agent | `control-acp` 现有 approval 测试链路（P1 补桌面标签） |
+| 示例 | `examples/subagent/subagent.preset.json` + `replay.jsonl` | `ada agent --preset examples/subagent/...` 可跑通 |
+
+**P0 已知边界（与设计的差距）**：
+
+- 子代理不能再嵌套：`subagent-helper` 固定把 `subagent` 放进子范围 `Deny`；`maxDepth` 仍由后端兜底。
+- 子会话暂不做 ACP 会话/桌面钻取；只有父工具卡片的 `details.childSessionId`。
+- 审批归因已打通到 ACP `sessionId=父`，但桌面审批卡的子代理标签属于 P1。
+- 后台/异步子代理、`subagent_resume`、fork 模式、远端后端均未实现（P2）。
+- `subagent-helper` 默认不进发布 preset 的 allowlist，需产品 preset 显式开启。

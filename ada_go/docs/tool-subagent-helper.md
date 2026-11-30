@@ -1,0 +1,70 @@
+# tool-subagent-helper — 子代理委派工具
+
+> 设计：[subagent.md](subagent.md)；执行边界：[ADR 0021](adr/0021-subagent-execution.md)。
+> 插件 id `subagent-helper`，Go 实现，`inject: tools + subagent`。
+
+## 1. 它解决什么
+
+父 agent 可以把一段独立工作交给子代理：子代理有自己的 session、系统提示、工具范围、
+模型与步数上限；父只拿到摘要与结构化 details，不把子会话 transcript 拼进父上下文。
+
+它不是「第二个 agent-loop」：执行由 `provider/subagent-local` 用 `core/agent-loop.RunScoped`
+跑一轮；工具范围在 `seam/tools` 的逐轮 Scope 内强制，caps/workspace/sandbox/approval 照旧。
+
+## 2. 工具
+
+| 工具 | 参数 | 返回 |
+|---|---|---|
+| `subagent` | `description`（必填，一句话任务名）、`prompt`（必填，子代理看不到父对话）、`agent`（档案名，缺省 defaultAgent）、`context`（可选补充数据） | 状态 + 摘要 + `details.subagent`（childSessionId/agent/model/steps/toolCalls/usage/truncated） |
+
+- `Status`：`ok` / `denied` / `timeout` / `error`；失败仍回给模型。
+- 结果文本按 `resultMaxChars`（默认 8192 runes）截断，超出提示子会话 id。
+- 工具自身超时默认 15 分钟（`maxTimeoutSeconds` 可调，上限 30 分钟）；档案 timeout 只能更小。
+
+## 3. 配置（preset 数据）
+
+```json
+{
+  "subagent-helper": {
+    "defaultAgent": "explore",
+    "resultMaxChars": 8192,
+    "backend": "",
+    "agents": {
+      "explore": {
+        "description": "只读探索",
+        "prompt": "你是只读探索子代理……",
+        "model": "fast",
+        "maxSteps": 8,
+        "timeoutSeconds": 300,
+        "tools": {"allow": ["read_file", "search_files", "list_dir"]}
+      }
+    }
+  }
+}
+```
+
+- `tools.allow` 为空表示父可见集合；`deny` 优先；父集合之外的永远不可见。
+- 档案里未知的 allow 工具名在调用时返回 `StatusError`（fail-closed，不静默忽略）。
+- `model` 为空 = preset 默认模型（通常与父一致）；`maxSteps` 0 = 不限（不建议）。
+- 子代理默认不能再开子代理：`subagent` 永远进入子范围 `Deny`；`maxDepth` 由后端兜底。
+
+## 4. 失败语义
+
+| 情况 | 结果 |
+|---|---|
+| 没有父会话 ctx | `StatusDenied`，不创建子会话 |
+| 未知档案 / prompt 为空 / 参数非法 | `StatusError`，不执行 |
+| 档案 allow 引用父不可见工具 | `StatusError`，不执行 |
+| 子代理深度超上限 | `StatusDenied`（后端） |
+| 子超时/取消 | `StatusTimeout`，返回已生成的部分摘要 |
+| 子模型/工具报错 | `StatusError`，摘要带错误；子会话 id 仍返回 |
+
+## 5. 验证
+
+```powershell
+go test ./plugins/tool/subagent-helper
+go test ./plugins/provider/subagent-local
+go run ./cmd/ada agent --preset examples/subagent/subagent.preset.json -message "查 foo"
+```
+
+P0 边界（无 ACP 子会话、无后台/追问/嵌套）见 [subagent.md](subagent.md) §14。

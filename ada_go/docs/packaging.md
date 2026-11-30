@@ -95,7 +95,7 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 
 ## 4. preset 的 allowlist
 
-`plugins/` 是唯一的插件目录,共 **47 个 Go 内置插件 + 9 个内置 TS 插件**
+`plugins/` 是唯一的插件目录,共 **51 个 Go 内置插件 + 9 个内置 TS 插件**
 (`text`/`shell`/`memory`/`http`/`plugin`/`skill`/`git`/`task`/`command-helper`);发布
 preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里的插件):
 
@@ -106,7 +106,8 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
   shell-guard + seam-sandbox + sandbox-none + shell-helper、git-helper、command-helper);
   `system-prompt.tools` 会附上记忆、计划
   (`plan_set`/`plan_update`/`plan_show`)、定时任务(`schedule_create` 等)与
-  `tool_find`/`tool_exec` 的使用规则;
+  `tool_find`/`tool_exec` 与 `subagent` 的使用规则;子代理默认启用只读 `explore` 档案
+  (`subagent-helper` / `subagent-local` / `seam-subagent`);
 - `workspace-release`: 再增加 seam/workspace + workspace-local + workspace-guard + workspace-helper,
   不启用 shell 栈;
 - `agent-real-release`(可选): 用 `llm-openai` 替换 `llm-replay`,同样带 shell 栈。

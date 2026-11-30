@@ -40,6 +40,7 @@ import (
 	sessionjsonl "github.com/issueye/ada_go_v2/plugins/provider/session-jsonl"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	shelllocal "github.com/issueye/ada_go_v2/plugins/provider/shell-local"
+	subagentlocal "github.com/issueye/ada_go_v2/plugins/provider/subagent-local"
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
 	seamacp "github.com/issueye/ada_go_v2/plugins/seam/acp"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
@@ -50,10 +51,12 @@ import (
 	seamsecrets "github.com/issueye/ada_go_v2/plugins/seam/secrets"
 	seamsession "github.com/issueye/ada_go_v2/plugins/seam/session"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
+	seamsubagent "github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
 	acphelper "github.com/issueye/ada_go_v2/plugins/tool/acp-helper"
 	toolschedule "github.com/issueye/ada_go_v2/plugins/tool/schedule-helper"
+	subagenthelper "github.com/issueye/ada_go_v2/plugins/tool/subagent-helper"
 	toolhelper "github.com/issueye/ada_go_v2/plugins/tool/tool-helper"
 	toolworkspace "github.com/issueye/ada_go_v2/plugins/tool/workspace-helper"
 )
@@ -102,6 +105,9 @@ func Plugins() map[string]func() kernel.Plugin {
 		"seam-session":     seamsession.Plugin,
 		"session-memory":   memory.Plugin,
 		"session-jsonl":    sessionjsonl.Plugin,
+		"seam-subagent":    seamsubagent.Plugin,
+		"subagent-local":   subagentlocal.Plugin,
+		"subagent-helper":  subagenthelper.Plugin,
 		"caps-static":      capsstatic.Plugin,
 		"seam-secrets":     seamsecrets.Plugin,
 		"secrets-env":      secretsenv.Plugin,

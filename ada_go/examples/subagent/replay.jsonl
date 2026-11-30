@@ -1,0 +1,3 @@
+{"response":{"message":{"role":"assistant","content":[{"kind":"text","text":"我委派子代理查一下"}]},"toolCalls":[{"id":"call-s1","name":"subagent","args":{"description":"查 foo","prompt":"找 foo 的定义并总结"}}],"usage":{"inputTokens":10,"outputTokens":2},"finish":"tool_calls"}}
+{"response":{"message":{"role":"assistant","content":[{"kind":"text","text":"子代理结论:foo 在工作区里没有定义。"}]},"usage":{"inputTokens":20,"outputTokens":3},"finish":"stop"}}
+{"response":{"message":{"role":"assistant","content":[{"kind":"text","text":"父结论:子代理说工作区里没有 foo。"}]},"usage":{"inputTokens":30,"outputTokens":4},"finish":"stop"}}

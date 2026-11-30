@@ -1,0 +1,12 @@
+{
+  "id": "subagent-helper",
+  "name": "subagent-helper",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "tools",
+      "subagent"
+    ]
+  }
+}

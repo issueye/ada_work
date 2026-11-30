@@ -72,7 +72,7 @@
 | [milestone-status.md](docs/milestone-status.md) | M4.5/M5 验收矩阵与证据(含未完成/例外) |
 | [seam-api.md](docs/seam-api.md) | 首批 seam 契约：llm / tools / session / prompts |
 | [m4.5-agent-core.md](docs/m4.5-agent-core.md) | M4.5 第一刀:prompts/llm/tools/agent-loop、最小 preset 与 golden |
-| [subagent.md](docs/subagent.md) | 子代理设计(设计稿):seam/provider/tool 三段、逐轮工具范围、深度/并发/审批归因 |
+| [subagent.md](docs/subagent.md) | 子代理(P0):seam/provider/tool 三段、逐轮工具范围、深度/并发/审批归因 |
 | [seam-api-security.md](docs/seam-api-security.md) | 安全 seam 契约：sandbox / fs / shell |
 | [seam-rpc.md](docs/seam-rpc.md) | **已移除**:原 seam/rpc + rpc-* 通讯栈的移除说明与替代路径(ADR 0018) |
 | [rpc-control-layers.md](docs/rpc-control-layers.md) | 五层控制架构(ACP):control 契约、Go/TS 实现、control-acp、`ada acp` |
@@ -81,7 +81,7 @@
 | [ui-framework.md](docs/ui-framework.md) | 提案:无 Node 的插件化 SPA(未实现;浏览器路线延后) |
 | [ui-plugin-integration.md](docs/ui-plugin-integration.md) | 方案:native UI 插件接入(一份包、两个运行时;`ada_plugin`/`kind=ui`/组合摘要) |
 | [adr/0019](docs/adr/0019-ui-plugin-integration.md) | ADR:UI 插件接入与清单扩展(native 优先,浏览器 SPA 延后) |
-| [adr/0021](docs/adr/0021-subagent-execution.md) | ADR(提案):子代理执行边界(进程内 + 逐轮工具作用域) |
+| [adr/0021](docs/adr/0021-subagent-execution.md) | ADR:子代理执行边界(进程内 + 逐轮工具作用域,P0 已接受) |
 | [adr/0020](docs/adr/0020-mcp-client-budget.md) | ADR:MCP 客户端单插件预算例外(stdio/HTTP 双传输) |
 | [kernel-api.md](docs/kernel-api.md) | M1 冻结的内核 API 与已知边界 |
 | [spikes.md](docs/spikes.md) | M0 验证报告（5 个已通过，7 个待做） |
@@ -107,6 +107,7 @@
 | [tool-plugin-helper.md](docs/tool-plugin-helper.md) | TS 工具插件:plugin-helper(清单体检 / 生成 TS 插件骨架 / 改 preset) |
 | [tool-skill-helper.md](docs/tool-skill-helper.md) | TS 工具插件:skill-helper(技能清单 / 读取 SKILL.md / 生成技能目录) |
 | [tool-schedule-helper.md](docs/tool-schedule-helper.md) | Go 工具插件:schedule-helper(定时任务清单一 `.ada/schedules.json`,到点由桌面宿主执行) |
+| [tool-subagent-helper.md](docs/tool-subagent-helper.md) | Go 工具插件:subagent-helper 的 `subagent`(档案、工具范围、摘要与 details) |
 | [tool-memory-helper.md](docs/tool-memory-helper.md) | TS 长期记忆:memory-helper + ada:fs/node:crypto/Intl.Segmenter |
 | [tool-tool-helper.md](docs/tool-tool-helper.md) | Go 工具插件:tool-helper 的 tool_find / tool_exec |
 | [tool-acp-helper.md](docs/tool-acp-helper.md) | Go 工具插件:acp-helper 的 acp_read_file / acp_write_file / acp_run |

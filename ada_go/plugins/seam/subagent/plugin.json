@@ -1,0 +1,10 @@
+{
+  "id": "seam-subagent",
+  "name": "seam-subagent",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {},
+  "provide": [
+    "subagent"
+  ]
+}

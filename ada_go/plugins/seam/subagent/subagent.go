@@ -1,0 +1,147 @@
+// Package subagent 是 `seam/subagent` 的契约层:子代理请求、结果与后端注册表。
+//
+// 它只描述「父 agent 把一段工作交给一个独立子会话并拿回摘要」;具体执行器
+// 在 provider/*(进程内本地执行、未来的远端后端)。子代理不共享父会话的
+// transcript,也不把子会话暴露成控制层会话。
+package subagent
+
+import (
+	"context"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+// ServiceName 是 seam 插件提供的服务名。
+const ServiceName = "subagent"
+
+const pluginID = "seam-subagent"
+
+// Request 是一次子代理运行;所有字段由父侧解析/校验后传入,模型不能
+// 直接改工具范围、模型、步数上限或深度。
+type Request struct {
+	ParentSessionID  string        `json:"parentSessionId"`
+	ParentTurnID     string        `json:"parentTurnId,omitempty"`
+	ParentStepID     string        `json:"parentStepId,omitempty"`
+	ParentToolCallID string        `json:"parentToolCallId,omitempty"`
+	Agent            string        `json:"agent"`
+	Description      string        `json:"description,omitempty"`
+	Prompt           string        `json:"prompt"`
+	Workspace        string        `json:"workspace,omitempty"`
+	Model            string        `json:"model,omitempty"`
+	PromptSuffix     string        `json:"promptSuffix,omitempty"`
+	Tools            tools.Scope   `json:"tools,omitempty"`
+	MaxSteps         int           `json:"maxSteps,omitempty"`
+	Timeout          time.Duration `json:"timeout,omitempty"`
+	Depth            int           `json:"depth,omitempty"`
+}
+
+// Result 是一次子代理运行的结果。
+type Result struct {
+	ChildSessionID string       `json:"childSessionId,omitempty"`
+	Status         tools.Status `json:"status"`
+	Summary        string       `json:"summary,omitempty"`
+	Model          string       `json:"model,omitempty"`
+	Steps          int          `json:"steps,omitempty"`
+	ToolCalls      int          `json:"toolCalls,omitempty"`
+	Usage          llm.Usage    `json:"usage,omitempty"`
+	Truncated      bool         `json:"truncated,omitempty"`
+	Started        time.Time    `json:"started,omitempty"`
+	Ended          time.Time    `json:"ended,omitempty"`
+	Error          string       `json:"error,omitempty"`
+}
+
+// Backend 是执行后端(例如 provider/subagent-local)。
+type Backend interface {
+	Name() string
+	Run(ctx context.Context, req Request) (Result, error)
+}
+
+// Registry 是 seam 服务值:后端注册于此,选择规则与 session 一致
+// (名字排序后的第一个),与注册顺序无关。
+type Registry struct {
+	mu       sync.RWMutex
+	backends map[string]Backend
+}
+
+// NewRegistry 构造空注册表。
+func NewRegistry() *Registry { return &Registry{backends: make(map[string]Backend)} }
+
+// Register 注册后端;dispose 时注销。
+func (r *Registry) Register(b Backend) (kernel.Dispose, error) {
+	if b == nil || b.Name() == "" {
+		return nil, seamerr.New(seamerr.ErrInvalid, "subagent", "后端名不能为空", false)
+	}
+	name := b.Name()
+	r.mu.Lock()
+	if _, exists := r.backends[name]; exists {
+		r.mu.Unlock()
+		return nil, seamerr.New(seamerr.ErrInvalid, name, "同名子代理后端已注册", false)
+	}
+	r.backends[name] = b
+	r.mu.Unlock()
+	return func(context.Context) error {
+		r.mu.Lock()
+		if cur, ok := r.backends[name]; ok && cur == b {
+			delete(r.backends, name)
+		}
+		r.mu.Unlock()
+		return nil
+	}, nil
+}
+
+// Names 返回已注册后端名(排序)。
+func (r *Registry) Names() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]string, 0, len(r.backends))
+	for name := range r.backends {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Backend 按名字取后端;name 为空时取默认(名字排序第一个)。
+func (r *Registry) Backend(name string) (Backend, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if name == "" {
+		names := make([]string, 0, len(r.backends))
+		for n := range r.backends {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		if len(names) == 0 {
+			return nil, seamerr.Unimplemented("subagent", "没有任何子代理后端")
+		}
+		name = names[0]
+	}
+	b, ok := r.backends[name]
+	if !ok {
+		return nil, seamerr.New(seamerr.ErrUnimplemented, name, "子代理后端未注册", false)
+	}
+	return b, nil
+}
+
+// Run 是 Backend(name).Run 的语法糖;name 为空时用默认后端。
+func (r *Registry) Run(ctx context.Context, name string, req Request) (Result, error) {
+	b, err := r.Backend(name)
+	if err != nil {
+		return Result{}, err
+	}
+	return b.Run(ctx, req)
+}
+
+// Plugin 返回 seam/subagent 插件:只提供 Registry 服务,不连接任何后端。
+func Plugin() kernel.Plugin {
+	return kernel.Func(pluginID, func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
+		_, err := ctx.Provide(ServiceName, NewRegistry(), kernel.WithVersion(1), kernel.WithKind("object"))
+		return nil, err
+	}).WithProvide(ServiceName)
+}

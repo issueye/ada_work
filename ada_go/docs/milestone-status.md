@@ -38,7 +38,7 @@
 | C7 策略桩 | `plugins/policy/approval-gate`、`llm-retry`、`tool-timeout` | approval-gate 2、llm-retry 3、tool-timeout 1 | 全部落地;后续可加 tool-repeat-guard 等 |
 | C8 会话级计划 | `plugins/seam/plan`、`plugins/core/plan`、`platform/bridge`(`ada:plan`) | `core/plan` 单测、`agent-loop.TestPlanInjectedBeforeLastUserMessage`、`control-acp.TestPlanMapping`、`bridge.TestJSPlanModule`、`cli.TestACPServe` | 只注入最新计划;步骤状态由模型显式更新;TS 通过 `ada:plan` 访问 |
 | C9 脚本会话与私有状态 | `platform/bridge`(`ada:session`、`ctx.store`、`ada:store`)、`ada_jsrt/jsrt` | `bridge.TestJSSessionAndStore`、`bridge.TestJSSessionHistory`、`jsrt.TestHostPlanCallbacks` | 插件事件强制 `plugin:<id>/` + Ignorable;store 进程内、重启不保留;事件读取有界(≤200 条 / 256 KiB) |
-| C10 子代理（**设计稿，未实现**） | [subagent.md](subagent.md)：`seam/subagent`、`provider/subagent-local`、`tool/subagent-helper`、agent-loop `RunScoped` | 设计评审（尚无实现/测试） | ADR 0021 为提案，转为已接受后再实现；P0 只读档案、同步调用；审批归因与用量累加在 P1 |
+| C10 子代理（P0） | [subagent.md](subagent.md)：`seam/subagent`、`provider/subagent-local`、`tool/subagent-helper`、agent-loop `RunScoped`、`tools.Scope` | `plugins/seam/subagent`、`subagent-local`、`subagent-helper`、`agent-loop` 的 `RunScoped`/`TestSubagentEndToEnd`；`examples/subagent` 可跑通 | P0 只读档案、同步、不可嵌套；ACP 钻取/后台/远端后端在 P1/P2；发布 preset 默认禁用 |
 
 ## 2. M5 验收矩阵
 

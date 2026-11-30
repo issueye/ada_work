@@ -1,0 +1,13 @@
+{
+  "id": "subagent-local",
+  "name": "subagent-local",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "subagent",
+      "session",
+      "agent.runner"
+    ]
+  }
+}
