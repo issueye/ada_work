@@ -96,7 +96,7 @@ func TestToolBuildsRequest(t *testing.T) {
 		"resultMaxChars": 10,
 		"agents": map[string]any{
 			"explore": map[string]any{
-				"prompt": "你是只读探索子代理", "model": "fast", "maxSteps": 5, "timeoutSeconds": 60,
+				"prompt": "你是只读探索子代理", "model": "fast", "timeoutSeconds": 60,
 				"tools": map[string]any{"allow": []any{"read"}},
 			},
 		},
@@ -122,7 +122,7 @@ func TestToolBuildsRequest(t *testing.T) {
 	if !foundDeny {
 		t.Fatalf("递归工具应默认 deny: %+v", fake.req.Tools)
 	}
-	if fake.req.ParentSessionID == "" || fake.req.Depth != 1 || fake.req.Model != "fast" || fake.req.MaxSteps != 5 {
+	if fake.req.ParentSessionID == "" || fake.req.Depth != 1 || fake.req.Model != "fast" {
 		t.Fatalf("请求字段不对: %+v", fake.req)
 	}
 	if !strings.Contains(string(res.Content[0].Text), "截断") {

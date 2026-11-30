@@ -135,6 +135,11 @@ func TestSubagentEndToEnd(t *testing.T) {
 		Subagent struct {
 			ChildSessionID string `json:"childSessionId"`
 			Agent          string `json:"agent"`
+			Transcript     []struct {
+				Kind string `json:"kind"`
+				Text string `json:"text"`
+				Name string `json:"name"`
+			} `json:"transcript"`
 		} `json:"subagent"`
 	}
 	if err := json.Unmarshal(subResult.Details, &details); err != nil {
@@ -142,6 +147,13 @@ func TestSubagentEndToEnd(t *testing.T) {
 	}
 	if details.Subagent.ChildSessionID == "" || details.Subagent.Agent != "explore" {
 		t.Fatalf("details 缺子会话: %+v", details)
+	}
+	kinds := map[string]bool{}
+	for _, e := range details.Subagent.Transcript {
+		kinds[e.Kind] = true
+	}
+	if !kinds["user"] || !kinds["assistant"] || !kinds["tool"] {
+		t.Fatalf("transcript 缺少用户/助手/工具条目: %+v", details.Subagent.Transcript)
 	}
 	// 子会话事件不能写进父会话:父只有 subagent 这一个工具调用/结果。
 	calls, results := 0, 0

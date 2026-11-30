@@ -1,7 +1,7 @@
 package agentloop_test
 
 // RunScoped 的逐轮能力:模型覆盖、提示追加、工具范围(含 meta 工具)、
-// 子代理归因、工具用量累加与步数上限。
+// 子代理归因与工具用量累加。
 
 import (
 	"context"
@@ -16,7 +16,6 @@ import (
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
-	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -175,48 +174,5 @@ func TestRunScoped(t *testing.T) {
 	// denied 在范围外,即使被脚本调用也只得到 denied;meta 工具同样不能绕过。
 	if results[1].Status != tools.StatusDenied || results[2].Status != tools.StatusDenied {
 		t.Fatalf("范围外工具应拒绝: %+v", results)
-	}
-}
-
-func TestRunScopedMaxSteps(t *testing.T) {
-	steps := []replay.Step{{Response: llm.Response{
-		Message:   llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "next"}}},
-		ToolCalls: []llm.ToolCall{{ID: "c1", Name: "allowed"}},
-		Finish:    llm.FinishToolCalls,
-	}}}
-	app := kernel.New(kernel.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(context.Background()); err != nil {
-			t.Fatalf("等待 %s: %v", id, err)
-		}
-	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", nil)
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{"steps": steps, "defaultModel": "replay",
-		"models": []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}}})
-	mount("seam-tools", nil)
-	if _, err := app.Plugin(scopedTools(), kernel.NewConfig(nil)); err != nil {
-		t.Fatal(err)
-	}
-	mount("agent-loop", map[string]any{"model": "replay"})
-
-	raw, _ := app.Root().Service("agent")
-	ag := raw.(*agentloop.Agent)
-	sess, _ := ag.Open(context.Background(), session.Meta{})
-	_, err := ag.RunScoped(context.Background(), sess, "go", seamagent.RunOptions{MaxSteps: 1})
-	if !seamerr.Is(err, seamerr.ErrLimit) {
-		t.Fatalf("应返回 ELIMIT,实际 %v", err)
 	}
 }

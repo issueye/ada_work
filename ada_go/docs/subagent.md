@@ -88,7 +88,7 @@ package subagent
 const ServiceName = "subagent"
 
 // Request 是一次子代理运行；所有字段都由父侧解析/校验后传入，
-// 模型不能直接改工具范围、模型、步数上限。
+// 模型不能直接改工具范围、模型、超时上限。
 type Request struct {
 	ParentSessionID  string
 	ParentTurnID     string
@@ -101,7 +101,6 @@ type Request struct {
 	Model            string        // 空 = preset 默认模型(通常与父一致)
 	PromptSuffix     string        // 追加到系统提示的子代理角色说明
 	Tools            tools.Scope   // 子代理可见工具（与父可见集合取交集）
-	MaxSteps         int           // 0 = 不限（与 agent-loop 现状一致）
 	Timeout          time.Duration // 0 = 后端默认
 	Depth            int           // 父 Depth + 1
 }
@@ -116,6 +115,7 @@ type Result struct {
 	ToolCalls      int
 	Usage          llm.Usage
 	Truncated      bool
+	Transcript     []TranscriptEntry // 只读回放(UI 用,不进模型)
 }
 
 // Backend 是执行后端；provider/subagent-local 实现它。
@@ -140,7 +140,6 @@ type RunOptions struct {
 	Model        string
 	PromptSuffix string
 	Tools        tools.Scope
-	MaxSteps     int
 }
 
 // ScopedRunner 是 Runner 的可选扩展；控制层/子代理后端用类型断言取它。
@@ -154,7 +153,7 @@ type ScopedRunner interface {
 
 1. **工具范围**：`RunScoped` 在运行时把 `opts.Tools` 放进 ctx（`tools.WithScope`）；`Registry.List/Invoke` 都按它过滤，`Deny` 优先。越权返回 `StatusDenied`，**不执行 handler**。范围只作用于这次运行，不改全局 `Restrict`。
 2. **系统提示**：`PromptSuffix` 作为 `prompts.AssembleInput.Extra` 里的一条 section（Order 1000+），仍受 `promptBudget` 裁剪。
-3. **步数**：`MaxSteps > 0` 时超过即 abort 本轮，返回 `ELIMIT`；0 保持现状（由模型/ctx 决定）。
+3. **步数**：不设上限；由模型停止、工具 `Terminate`、ctx 取消/超时或上下文预算结束。
 4. **归因**：若 `sess.Meta().Agent != ""`，`CallInfo.Origin = "subagent:" + Agent`，否则 `model`；`session.事件.Source` 仍为 `core/agent-loop`（子会话自己就是事实来源）。
 5. **审批**：若 `sess.Meta().Parent != ""`，子代理的工具调用把「UI 会话」设为父会话 id，详见 §8.3。
 
@@ -236,7 +235,7 @@ JSON 增量字段，旧 jsonl 读取不受影响；`session-jsonl`/`session-memo
 
 1. 从 `session.FromContext(ctx)` 取父会话；缺失 → `StatusDenied`（子代理不凭空运行）。
 2. 校验档案名、深度、并发、prompt 长度；参数非法 → `StatusError`，不进入执行。
-3. 组装 `subagent.Request`：`parent/turn/step/toolCall` 坐标、`profile → Model/PromptSuffix/Tools/MaxSteps/Timeout`、`Workspace = 父 Meta.Workspace`、`Depth = 父 Meta.Depth + 1`。子会话标题固定为 `子代理 · <agent> · <description 截断 40 字>`，便于在日志/落盘里认领。
+3. 组装 `subagent.Request`：`parent/turn/step/toolCall` 坐标、`profile → Model/PromptSuffix/Tools/Timeout`、`Workspace = 父 Meta.Workspace`、`Depth = 父 Meta.Depth + 1`。子会话标题固定为 `子代理 · <agent> · <description 截断 40 字>`，便于在日志/落盘里认领。
 4. 调 `subagent` 服务的默认后端；把结果裁剪到 `resultMaxChars`（默认 8192 runes），超出加 `…(已截断，子会话: <id>)`。
 5. 回 `tools.Result`：
    - `Status` 映射：`ok→ok`、`denied→denied`、`timeout→timeout`、`error→error`；
@@ -257,21 +256,18 @@ JSON 增量字段，旧 jsonl 读取不受影响；`session-jsonl`/`session-memo
         "description": "只读探索：搜索代码、读文件、总结；不修改任何文件",
         "prompt": "你是只读探索子代理。只回报发现、位置与不确定点；不要修改文件，不要执行破坏性命令。",
         "model": "fast",
-        "maxSteps": 10,
         "timeoutSeconds": 300,
         "tools": {"allow": ["read_text", "search_text", "list_dir"]}
       },
       "review": {
         "description": "独立审查：只读代码与测试，找漏洞/回归/缺失测试",
         "prompt": "你是独立审查子代理。给出按严重性排序的问题、证据位置与最小修复建议。",
-        "maxSteps": 12,
         "timeoutSeconds": 600,
         "tools": {"allow": ["read_text", "search_text", "list_dir"], "deny": ["write_text", "run_shell"]}
       },
       "general": {
         "description": "通用子代理：可读写当前工作区，适合拆分实现任务",
         "prompt": "你是通用子代理。完成分配的子任务，遵守权限/工作区限制，完成后给出改动与验证摘要。",
-        "maxSteps": 20,
         "timeoutSeconds": 900,
         "tools": {}
       }
@@ -283,7 +279,7 @@ JSON 增量字段，旧 jsonl 读取不受影响；`session-jsonl`/`session-memo
 约束：
 
 - `tools.allow` 为空表示「父可见集合」；`deny` 优先；无论怎么配，父集合之外的永远不可见。
-- 档案里的模型、步数、超时、工具范围**只能由 preset 配置**，模型参数里没有这些字段。
+- 档案里的模型、超时、工具范围**只能由 preset 配置**，模型参数里没有这些字段。
 - 未知工具名：运行前校验，未知 allow 项报 `EINVALID`（在启动/首次运行都可见），不静默忽略。
 
 ## 4. 一次调用的时序
@@ -315,11 +311,13 @@ tool/result {status, summary, usage, details.childSessionId}
 |---|---|---|---|
 | `maxDepth` | 1（子代理不能再开） | `subagent-local` 配置 | `StatusDenied`，不发请求 |
 | `maxConcurrent` | 2（每进程） | `subagent-local` 配置 | `ctx` 等待信号量；父取消即退出 |
-| `maxSteps` | 档案配置（explore 10 / review 12 / general 20） | `RunOptions` | abort 子轮，父 `StatusError`（`ELIMIT`） |
 | `timeoutSeconds` | 档案 300–900；工具上限 900 | `subagent.Request.Timeout` | kill 子 ctx，父 `StatusTimeout` |
 | 子结果长度 | 8192 runes | `subagent-helper` 配置 | 截断 + `truncated=true` |
 | 子会话数/父轮 | 不额外限制（并发受 maxConcurrent） | — | 由父步内工具数决定 |
 | 子代理用量 | 计入父 `TurnResult.Usage` | agent-loop 累加 | 只记账，不阻断；配额策略后续接 |
+
+**步数不设上限**：子代理的循环和父一致，由模型停止、ctx 取消/超时或上下文预算结束；
+
 
 **上下文**：
 
@@ -334,7 +332,6 @@ tool/result {status, summary, usage, details.childSessionId}
 | 父轮取消（用户 stop / ctx cancel） | 子 ctx 随父工具 ctx 取消；子 turn 以 aborted 结束；父工具 `StatusTimeout`/`ECANCELED` |
 | 子模型报错 | 子 turn aborted；父 `StatusError`，`Content` 带错误文本 + 子会话 id |
 | 子工具失败 | 子循环继续（与父循环一致：失败结果回到子模型）；最终摘要里体现；父不因单个子工具失败而失败 |
-| 子超出 maxSteps | 子 abort（`ELIMIT`）；父 `StatusError`，`details.partial=true` |
 | 子超时 | 子 ctx 取消；后端等待清理后返回 `StatusTimeout`；父可见已生成的部分文本（截断） |
 | 后端不可用/无后端 | `StatusDenied`，文案指明 `subagent` 服务不可用；不回退成直接跑子任务 |
 | 并发信号量满 | 在 ctx 上等待；父取消/超时立即退出，不“漏跑” |
@@ -372,21 +369,23 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 ### 7.4 数据边界
 
 - 子代理看不到父对话（除非父模型显式放进 `context`）；不要把 secret 放进 `prompt`（会进子会话/日志）。
-- 子结果进父上下文前按 `resultMaxChars` 截断；子会话完整文本不自动回灌。
+- 子结果进父上下文前按 `resultMaxChars` 截断；`details.transcript` 只给 UI 回放（≤64 条/32K runes），不自动回灌模型。
 
 ## 8. 控制层与桌面（ACP / Ada Chat）
 
 ### 8.1 ACP 映射
 
 - 父工具卡片：沿用现有 `tool_call`/`tool_call_update`；`title` 为 `subagent`（P1 可从 `args.description` 取标题，属于映射层通用规则，不按工具名硬编码）。
-- `rawOutput` 放 `details`（含 `childSessionId`、`agent`、usage），客户端可折叠展示。
+- `rawOutput` 放 `details`（含 `childSessionId`、`agent`、usage 与只读 `transcript`），客户端可展开查看。
 - **不**为子会话发 `session/new`/`session/update`：ACP 客户端只看到父会话，避免侧栏突然多出子聊天。
 - 审批：仍走父 `sessionId`（§7.2）；`toolCall.title` 带子代理标签。
 
 ### 8.2 Ada Chat
 
 - 父会话的工具卡片显示 `subagent`、参数（description/prompt 摘要）、结果摘要；展开可见子会话 id。
-- P2：`details` 里有 `childSessionId` 时，卡片提供「查看子会话」入口（读 jsonl 只读渲染），不把子会话放进普通聊天列表。
+- 展开后的卡片提供「查看子会话」入口：弹窗只读渲染 `details.transcript`（任务/子代理发言/工具参数与结果/截断提示），
+  **没有输入框、没有发送按钮**，也不会把子会话放进普通聊天列表。
+- 参数用可折行的代码块渲染，长 JSON 不会只显示前半截。
 - 子代理运行期间，父工具卡片状态为 in_progress；可选的进度行显示子代理当前步数/工具（通过 `session.Subscribe` + 控制层新 update，P2）。
 
 ### 8.3 控制层
@@ -401,7 +400,7 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 |---|---|---|
 | `seam/subagent` | `subagent_test.go`：注册/选择/无后端/重复注册 | 选择与注册顺序无关；无后端 `EUNIMPLEMENTED` |
 | `provider/subagent-local` | 单子会话、并发 2、深度超限、取消、超时、子工具失败继续、用量 | 子 `Meta.Parent/Agent/Depth` 正确；`turn/end` 一定写；无 goroutine 泄漏；取消后不写 success |
-| `core/agent-loop` | `RunScoped` 工具范围（allow/deny/未知）、父子交集、越权 Invoke、MaxSteps、PromptSuffix 预算、Origin | 越权返回 `StatusDenied` 且 handler 未调用；父工具不受影响；Usage 累加 |
+| `core/agent-loop` | `RunScoped` 工具范围（allow/deny/未知）、父子交集、越权 Invoke、PromptSuffix 预算、Origin | 越权返回 `StatusDenied` 且 handler 未调用；父工具不受影响；Usage 累加 |
 | `seam/tools` | `Scope` 过滤（不修改全局 Restrict）、并行两个不同 scope、meta 工具（`tool_exec`）再调被 deny 的工具 | 两个子代理并发时互不污染；`tool_exec` 越权返回 `StatusDenied` 且 handler 未执行 |
 | `seam/prompts` | `Extra` 排序/预算裁剪 | 超预算时 Extra 被裁剪，不挤掉核心 section |
 | `tool/subagent-helper` | schema 档案 enum、参数校验、结果截断、details、status 映射 | 子会话 id 在 details；超长裁剪；未知档案 `EINVALID` |
@@ -443,7 +442,7 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 ## 13. 需要同步修改的文档/契约
 
 - `docs/seam-api.md`：`agent.RunOptions/ScopedRunner`、`tools.Scope`、`prompts.Extra`、`session.Meta.Agent/Depth`。
-- `docs/m4.5-agent-core.md`：agent-loop 的 scoped 运行、usage 累加、MaxSteps。
+- `docs/m4.5-agent-core.md`：agent-loop 的 scoped 运行与 usage 累加。
 - `docs/m5`/`seam-approval.md`：审批归因字段（`Details.sessionId/agent`）。
 - `docs/adr/0021-subagent-execution.md`：进程内 vs 进程、fork vs fresh、逐轮工具作用域、配额与审批取舍。
 - `ada_go/AGENTS.md` §5.3：`subagent-local` 预算（建议 ≤800 行，若超写 ADR）。
@@ -455,18 +454,19 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 |---|---|---|
 | 契约 | `plugins/seam/subagent`（Request/Result/Backend/Registry） | `subagent_test.go`：注册/选择/无后端 |
 | 逐轮工具范围 | `plugins/seam/tools` 的 `Scope`/`WithScope`/`ScopeFrom`，`Registry.List/Invoke` 内强制 | `tools_test.go`：过滤、嵌套交集、`tool_exec` 不能绕过 |
-| agent 扩展 | `plugins/seam/agent` 的 `RunOptions/ScopedRunner`；`core/agent-loop` 的 `RunScoped` | `run_scoped_test.go`：模型/提示/范围/归因/用量/步数 |
+| agent 扩展 | `plugins/seam/agent` 的 `RunOptions/ScopedRunner`；`core/agent-loop` 的 `RunScoped` | `run_scoped_test.go`：模型/提示/范围/归因/用量 |
 | 提示追加 | `plugins/seam/prompts.AssembleInput.Extra` | `prompts_test.go`：只作用本次、仍受预算裁剪 |
 | 会话血统 | `session.Meta.Agent/Depth`（`Parent` 已有） | `subagent-local` 测试断言子会话 Meta |
-| 执行后端 | `plugins/provider/subagent-local`：子会话、深度、超时、并发信号量 | `subagent_local_test.go`、`e2e_test.go` |
+| 执行后端 | `plugins/provider/subagent-local`：子会话、深度、超时、并发信号量、只读 transcript 回放 | `subagent_local_test.go`、`e2e_test.go` |
 | 模型工具 | `plugins/tool/subagent-helper`：档案、工具交集、摘要裁剪、details、`prompts` 使用说明 section（`injectPrompt`，默认开启） | `subagent_helper_test.go` |
+| 桌面查看 | `ada_chat` 工具卡片「查看子会话」只读弹窗；参数用 `code.Highlighter` 折行 | `subagent_ui_test.go`、`chat_scroll_test.go` |
 | 审批归因 | `seam/approval.WithUISession` + `Ask` 写 `Details.sessionId/agent`；`control-acp` 标题带 agent | `control-acp` 现有 approval 测试链路（P1 补桌面标签） |
 | 示例 | `examples/subagent/subagent.preset.json` + `replay.jsonl` | `ada agent --preset examples/subagent/...` 可跑通 |
 
 **P0 已知边界（与设计的差距）**：
 
 - 子代理不能再嵌套：`subagent-helper` 固定把 `subagent` 放进子范围 `Deny`；`maxDepth` 仍由后端兜底。
-- 子会话暂不做 ACP 会话/桌面钻取；只有父工具卡片的 `details.childSessionId`。
+- 子会话不进 ACP 会话/聊天列表；桌面只通过父工具 details 的只读回放查看（没有输入框）。
 - 审批归因已打通到 ACP `sessionId=父`，但桌面审批卡的子代理标签属于 P1。
 - 后台/异步子代理、`subagent_resume`、fork 模式、远端后端均未实现（P2）。
-- `subagent-helper` 默认不进发布 preset 的 allowlist，需产品 preset 显式开启。
+- 发布 preset 默认启用只读 `explore`；写/命令档案需产品 preset 显式配置。

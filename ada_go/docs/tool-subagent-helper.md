@@ -6,7 +6,7 @@
 ## 1. 它解决什么
 
 父 agent 可以把一段独立工作交给子代理：子代理有自己的 session、系统提示、工具范围、
-模型与步数上限；父只拿到摘要与结构化 details，不把子会话 transcript 拼进父上下文。
+模型与超时；父只拿到摘要，`details` 里另带只读 transcript 给宿主弹窗查看（不进模型上下文）。
 
 它不是「第二个 agent-loop」：执行由 `provider/subagent-local` 用 `core/agent-loop.RunScoped`
 跑一轮；工具范围在 `seam/tools` 的逐轮 Scope 内强制，caps/workspace/sandbox/approval 照旧。
@@ -15,10 +15,11 @@
 
 | 工具 | 参数 | 返回 |
 |---|---|---|
-| `subagent` | `description`（必填，一句话任务名）、`prompt`（必填，子代理看不到父对话）、`agent`（档案名，缺省 defaultAgent）、`context`（可选补充数据） | 状态 + 摘要 + `details.subagent`（childSessionId/agent/model/steps/toolCalls/usage/truncated） |
+| `subagent` | `description`（必填，一句话任务名）、`prompt`（必填，子代理看不到父对话）、`agent`（档案名，缺省 defaultAgent）、`context`（可选补充数据） | 状态 + 摘要 + `details.subagent`（childSessionId/agent/model/steps/toolCalls/usage/truncated/**transcript**） |
 
 - `Status`：`ok` / `denied` / `timeout` / `error`；失败仍回给模型。
 - 结果文本按 `resultMaxChars`（默认 8192 runes）截断，超出提示子会话 id。
+- `transcript` 是只读回放（≤64 条/32K runes），只给桌面弹窗查看，不进模型上下文；桌面点「查看子会话」打开只读弹窗，没有输入框。
 - 工具自身超时默认 15 分钟（`maxTimeoutSeconds` 可调，上限 30 分钟）；档案 timeout 只能更小。
 
 ## 3. 配置（preset 数据）
@@ -36,7 +37,6 @@
         "description": "只读探索",
         "prompt": "你是只读探索子代理……",
         "model": "fast",
-        "maxSteps": 8,
         "timeoutSeconds": 300,
         "tools": {"allow": ["read_file", "search_files", "list_dir"]}
       }
@@ -51,7 +51,7 @@
   非空时用它整体覆盖默认正文。
 - `tools.allow` 为空表示父可见集合；`deny` 优先；父集合之外的永远不可见。
 - 档案里未知的 allow 工具名在调用时返回 `StatusError`（fail-closed，不静默忽略）。
-- `model` 为空 = preset 默认模型（通常与父一致）；`maxSteps` 0 = 不限（不建议）。
+- `model` 为空 = preset 默认模型（通常与父一致）；子代理不设步数上限，由模型停止/超时结束。
 - 子代理默认不能再开子代理：`subagent` 永远进入子范围 `Deny`；`maxDepth` 由后端兜底。
 
 ## 4. 失败语义

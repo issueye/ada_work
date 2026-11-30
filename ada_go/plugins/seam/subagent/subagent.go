@@ -36,24 +36,35 @@ type Request struct {
 	Model            string        `json:"model,omitempty"`
 	PromptSuffix     string        `json:"promptSuffix,omitempty"`
 	Tools            tools.Scope   `json:"tools,omitempty"`
-	MaxSteps         int           `json:"maxSteps,omitempty"`
 	Timeout          time.Duration `json:"timeout,omitempty"`
 	Depth            int           `json:"depth,omitempty"`
 }
 
+// TranscriptEntry 是子会话的只读回放条目,给宿主弹窗查看;不进模型上下文。
+//
+// Kind: user(任务) / assistant(子代理发言) / tool(工具调用与结果) / info(截断提示)。
+type TranscriptEntry struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name,omitempty"`
+	Text   string `json:"text,omitempty"`
+	Args   string `json:"args,omitempty"`
+	Status string `json:"status,omitempty"`
+}
+
 // Result 是一次子代理运行的结果。
 type Result struct {
-	ChildSessionID string       `json:"childSessionId,omitempty"`
-	Status         tools.Status `json:"status"`
-	Summary        string       `json:"summary,omitempty"`
-	Model          string       `json:"model,omitempty"`
-	Steps          int          `json:"steps,omitempty"`
-	ToolCalls      int          `json:"toolCalls,omitempty"`
-	Usage          llm.Usage    `json:"usage,omitempty"`
-	Truncated      bool         `json:"truncated,omitempty"`
-	Started        time.Time    `json:"started,omitempty"`
-	Ended          time.Time    `json:"ended,omitempty"`
-	Error          string       `json:"error,omitempty"`
+	ChildSessionID string            `json:"childSessionId,omitempty"`
+	Status         tools.Status      `json:"status"`
+	Summary        string            `json:"summary,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	Steps          int               `json:"steps,omitempty"`
+	ToolCalls      int               `json:"toolCalls,omitempty"`
+	Usage          llm.Usage         `json:"usage,omitempty"`
+	Truncated      bool              `json:"truncated,omitempty"`
+	Transcript     []TranscriptEntry `json:"transcript,omitempty"`
+	Started        time.Time         `json:"started,omitempty"`
+	Ended          time.Time         `json:"ended,omitempty"`
+	Error          string            `json:"error,omitempty"`
 }
 
 // Backend 是执行后端(例如 provider/subagent-local)。

@@ -39,7 +39,6 @@ type profile struct {
 	Description    string      `json:"description,omitempty"`
 	Prompt         string      `json:"prompt,omitempty"`
 	Model          string      `json:"model,omitempty"`
-	MaxSteps       int         `json:"maxSteps,omitempty"`
 	TimeoutSeconds int         `json:"timeoutSeconds,omitempty"`
 	Tools          tools.Scope `json:"tools,omitempty"`
 }
@@ -259,7 +258,7 @@ func (h *helper) run(ctx context.Context, call tools.CallInfo) (tools.Result, er
 		ParentSessionID: parent.ID(), ParentTurnID: call.TurnID, ParentStepID: call.StepID,
 		ParentToolCallID: call.ID, Agent: name, Description: in.Description, Prompt: prompt,
 		Workspace: parent.Meta().Workspace, Model: prof.Model, PromptSuffix: prof.Prompt,
-		Tools: scope, MaxSteps: prof.MaxSteps, Depth: parent.Meta().Depth + 1,
+		Tools: scope, Depth: parent.Meta().Depth + 1,
 	}
 	if prof.TimeoutSeconds > 0 {
 		req.Timeout = time.Duration(prof.TimeoutSeconds) * time.Second
@@ -295,9 +294,10 @@ func (h *helper) run(ctx context.Context, call tools.CallInfo) (tools.Result, er
 		prefix += " · 子会话 " + res.ChildSessionID
 	}
 	details, _ := json.Marshal(map[string]any{"subagent": map[string]any{
-		"childSessionId": res.ChildSessionID, "agent": name, "model": res.Model,
+		"childSessionId": res.ChildSessionID, "agent": name, "description": in.Description,
+		"model": res.Model,
 		"steps": res.Steps, "toolCalls": res.ToolCalls, "usage": res.Usage,
-		"truncated": truncated, "status": st,
+		"truncated": truncated, "status": st, "transcript": res.Transcript,
 	}})
 	var usage *llm.Usage
 	if res.Usage.InputTokens != 0 || res.Usage.OutputTokens != 0 || res.Usage.CacheRead != 0 {

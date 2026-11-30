@@ -82,16 +82,13 @@ func TestLocalCreatesChildSession(t *testing.T) {
 	reg := raw.(*subagent.Registry)
 	res, err := reg.Run(context.Background(), "", subagent.Request{
 		ParentSessionID: "parent-1", Agent: "explore", Description: "查代码", Prompt: "找函数",
-		Workspace: "ws", Depth: 1, MaxSteps: 3,
+		Workspace: "ws", Depth: 1,
 	})
 	if err != nil || res.Status != tools.StatusOK || res.ChildSessionID == "" {
 		t.Fatalf("Run = %+v %v", res, err)
 	}
 	if runner.seen.Parent != "parent-1" || runner.seen.Agent != "explore" || runner.seen.Depth != 1 || runner.seen.Workspace != "ws" {
 		t.Fatalf("子会话 Meta 不对: %+v", runner.seen)
-	}
-	if runner.opts.MaxSteps != 3 {
-		t.Fatalf("RunOptions 没透传: %+v", runner.opts)
 	}
 	if res.Summary != "child done" {
 		t.Fatalf("摘要 = %q", res.Summary)

@@ -25,7 +25,7 @@ DSH 把 `dsh-subagent` 作为 core 插件 + 可替换 backend（进程内/进程
 3. **逐轮工具作用域**：新增 `tools.Scope`（Allow/Deny）与 `agent.RunOptions`，由 agent-loop 在**这一次 Run** 内过滤 List/Invoke；**不改全局 `tools.Restrict`**（否则并行子代理互相污染）。
 4. **默认空上下文**：子代理不继承父 transcript；父模型显式把需要的片段放进 `context` 参数。`session.Fork` 留给显式的「分支」模式。
 5. **父只拿摘要 + details**：子代理完整 transcript 留在子 session（jsonl 可审计）；父 `tool/result` 只带摘要、用量与 `childSessionId`。
-6. **限制默认保守**：`maxDepth=1`（子代理不能再开）、`maxConcurrent=2`、档案级 `maxSteps`/timeout、结果截断 8192 runes；P0 只开放只读 `explore` 档案。
+6. **限制默认保守**：`maxDepth=1`（子代理不能再开）、`maxConcurrent=2`、档案级 timeout、结果截断 8192 runes；P0 只开放只读 `explore` 档案。
 7. **审批归因到父会话**：子会话的工具审批用父 session id 进 ACP `session/request_permission`，并带 `agent` 标签；不让 ACP client 看到未知子会话 id。
 8. **不把子会话暴露成 ACP 会话**：桌面端不新增聊天；只通过父工具卡片 details 引用（P2 再做钻取）。
 9. **档案是 preset 数据**：`tool/subagent-helper` 的配置里定义 `agents`（prompt/model/工具范围/上限）；代码里没有「按任务猜模型」。
@@ -44,7 +44,7 @@ DSH 把 `dsh-subagent` 作为 core 插件 + 可替换 backend（进程内/进程
 
 - **契约（增量，非破坏）**：
   - 新增 `plugins/seam/subagent`（`Request`/`Result`/`Backend`/`Registry`）。
-  - `plugins/seam/agent` 增可选 `ScopedRunner.RunScoped` 与 `RunOptions`（`Model`/`PromptSuffix`/`Tools`/`MaxSteps`）。
+  - `plugins/seam/agent` 增可选 `ScopedRunner.RunScoped` 与 `RunOptions`（`Model`/`PromptSuffix`/`Tools`）。
   - `plugins/seam/tools` 增 `Scope`（逐轮 Allow/Deny）。
   - `plugins/seam/prompts` 的 `AssembleInput` 增 `Extra []Section`（仍走同一预算）。
   - `plugins/seam/session.Meta` 增 `Agent`/`Depth`（`Parent` 已存在）。

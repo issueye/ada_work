@@ -45,7 +45,6 @@
         "explore": {
           "description": "只读探索",
           "prompt": "你是只读探索子代理。只回报发现,不要修改文件。",
-          "maxSteps": 5,
           "timeoutSeconds": 60,
           "tools": {
             "allow": []

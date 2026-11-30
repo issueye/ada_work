@@ -183,11 +183,8 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		if err := ctx.Err(); err != nil {
 			return a.abort(sess, turn, res, err)
 		}
-		if opts.MaxSteps > 0 && step > opts.MaxSteps {
-			return a.abort(sess, turn, res,
-				seamerr.New(seamerr.ErrLimit, PluginName, fmt.Sprintf("步数超过上限 %d", opts.MaxSteps), false))
-		}
 		res.Steps = step
+
 		stepID := fmt.Sprintf("%s/step-%d", turn.ID, step)
 		if _, err := sess.Append(session.Event{
 			Type: session.TypeStepStart, TurnID: turn.ID, StepID: stepID,

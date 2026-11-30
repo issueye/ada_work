@@ -632,7 +632,6 @@ type RunOptions struct {
     Model        string      // 覆盖 preset 默认模型
     PromptSuffix string      // 追加到系统提示(走 prompts 的 Extra,仍受预算裁剪)
     Tools        tools.Scope // 逐轮工具范围(空 Allow = 父可见集合,Deny 优先)
-    MaxSteps     int         // >0 时超步 abort;0 保持“不限步数”的现状
 }
 
 type ScopedRunner interface {

@@ -57,8 +57,6 @@ type RunOptions struct {
 	// Tools 是本次运行的可见工具范围;空 Allow 表示父可见集合,
 	// Deny 永远优先。由 tools.WithScope 放进 ctx,Registry 内强制。
 	Tools tools.Scope
-	// MaxSteps > 0 时超过步数即 abort;0 保持“不限步数”的现状。
-	MaxSteps int
 }
 
 // ScopedRunner 是 Runner 的可选扩展:用一次性的范围/模型跑同一会话。

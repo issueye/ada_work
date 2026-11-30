@@ -352,7 +352,6 @@ try {
                 explore = [ordered]@{
                     description = "只读探索:搜索与读文件,不改任何东西"
                     prompt = "你是只读探索子代理。只回报发现、位置与不确定点;不要修改文件,不要执行命令。"
-                    maxSteps = 8
                     timeoutSeconds = 300
                     tools = @{ allow = @("read_file", "search_files", "list_dir") }
                 }

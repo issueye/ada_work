@@ -7,6 +7,7 @@ package subagentlocal
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,10 +16,16 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
+	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+const (
+	maxTranscriptEntries = 64
+	maxTranscriptChars   = 32 << 10
 )
 
 // PluginName 是后端名(也是插件 id)。
@@ -126,7 +133,7 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 	defer cancel()
 
 	out, runErr := b.runner.RunScoped(runCtx, child, req.Prompt, seamagent.RunOptions{
-		Model: req.Model, PromptSuffix: req.PromptSuffix, Tools: req.Tools, MaxSteps: req.MaxSteps,
+		Model: req.Model, PromptSuffix: req.PromptSuffix, Tools: req.Tools,
 	})
 	res := subagent.Result{
 		ChildSessionID: child.ID(),
@@ -136,6 +143,7 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 		Steps:          out.Steps,
 		ToolCalls:      out.ToolCalls,
 		Usage:          out.Usage,
+		Transcript:     transcriptOf(child),
 		Started:        started,
 		Ended:          time.Now().UTC(),
 	}
@@ -186,4 +194,77 @@ func clipRunes(s string, n int) string {
 	}
 	r := []rune(s)
 	return string(r[:n]) + "…"
+}
+
+// transcriptOf 把子会话里模型可见的事件压成只读回放,给宿主弹窗用。
+// 上限 64 条/32K runes,超出时追加一条截断提示;它不进模型上下文。
+func transcriptOf(sess session.Session) []subagent.TranscriptEntry {
+	evs, err := sess.Events(0, 0)
+	if err != nil {
+		return nil
+	}
+	var out []subagent.TranscriptEntry
+	total := 0
+	for _, ev := range evs {
+		var entry subagent.TranscriptEntry
+		switch ev.Type {
+		case session.TypeUserMessage:
+			var m llm.Message
+			if json.Unmarshal(ev.Data, &m) != nil {
+				continue
+			}
+			entry = subagent.TranscriptEntry{Kind: "user", Text: m.Text()}
+		case session.TypeAssistantMessage:
+			var p struct {
+				Message llm.Message `json:"message"`
+			}
+			if json.Unmarshal(ev.Data, &p) != nil {
+				continue
+			}
+			entry = subagent.TranscriptEntry{Kind: "assistant", Text: p.Message.Text()}
+		case session.TypeToolResult:
+			var p struct {
+				Call   tools.CallInfo `json:"call"`
+				Result tools.Result   `json:"result"`
+			}
+			if json.Unmarshal(ev.Data, &p) != nil {
+				continue
+			}
+			var b strings.Builder
+			for _, block := range p.Result.Content {
+				if block.Kind == "" || block.Kind == llm.BlockText {
+					b.WriteString(block.Text)
+				}
+			}
+			entry = subagent.TranscriptEntry{
+				Kind: "tool", Name: p.Call.Name, Args: string(p.Call.Args),
+				Status: string(p.Result.Status), Text: b.String(),
+			}
+		case session.TypeCompactSummary:
+			var v map[string]any
+			if json.Unmarshal(ev.Data, &v) != nil {
+				continue
+			}
+			if s, _ := v["summary"].(string); s != "" {
+				entry = subagent.TranscriptEntry{Kind: "info", Text: "（较早内容已压缩）\n" + s}
+			}
+		default:
+			continue
+		}
+		if entry.Text == "" && entry.Args == "" {
+			continue
+		}
+		n := utf8.RuneCountInString(entry.Text) + utf8.RuneCountInString(entry.Args)
+		if len(out) >= maxTranscriptEntries || total+n > maxTranscriptChars {
+			out = append(out, subagent.TranscriptEntry{Kind: "info", Text: "（子会话记录已截断,完整内容在子会话里）"})
+			break
+		}
+		total += n
+		out = append(out, entry)
+	}
+	if total > 0 && !(len(out) > 0 && out[len(out)-1].Kind == "info" && strings.Contains(out[len(out)-1].Text, "截断")) {
+		// 预留占位,便于 UI 知道这是摘要回放而不是完整日志。
+		out = append(out, subagent.TranscriptEntry{Kind: "info", Text: "（以上为子会话的只读回放,完整记录在子会话里）"})
+	}
+	return out
 }
