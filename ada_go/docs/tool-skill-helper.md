@@ -62,7 +62,8 @@ description: 需要拆分/合并/抽取 PDF 时使用
       "autoInject": true,
       "maxIndexSkills": 50,
       "maxDescRune": 80,
-      "maxIndexBytes": 4096
+      "maxIndexBytes": 4096,
+      "maxPreloadBytes": 16384
     }
   }
 }
@@ -72,8 +73,9 @@ description: 需要拆分/合并/抽取 PDF 时使用
 `["/workspace/skills", "/workspace/.ada/skills"]`。
 
 `autoInject`（默认 `false`）打开后，技能清单会**随每次模型请求自动注入**一条 system 消息；
-其余三个键限制注入体积：最多列 `maxIndexSkills` 个技能、每条描述截到 `maxDescRune` 字符、
+其余键限制注入体积：最多列 `maxIndexSkills` 个技能、每条描述截到 `maxDescRune` 字符、
 整段最多 `maxIndexBytes`（超出部分截断并提示用 `skill_list` 看全部）。
+`maxPreloadBytes` 限制「必读技能」正文的总预算，默认 16 KiB。
 
 ## 自动注入（autoInject）
 
@@ -89,12 +91,21 @@ description: 需要拆分/合并/抽取 PDF 时使用
 可用技能(2 个;需要步骤细节时先 skill_show name=<id>):
 - GitHub Trending 榜单报告 (github-trending-report): 需要抓取并按语言/周期整理 GitHub Trending 榜单……
 - PDF 处理 (pdf-tools): 需要拆分/合并/抽取 PDF 时使用
+
+【必读技能】
+以下技能要求在开始任务前遵守;正文已注入本轮上下文,不需要再调用 skill_show。
+## problem-solving (problem-solving)
+...
 ```
+
+`SKILL.md` 头部写 `always: true` 的技能会在同一 system 消息里**注入完整正文**，
+这样模型在第一次思考前就拿到做法，而不是只看到名字后跳过 `skill_show`。
+当前 `problem-solving` 技能就是这种必读技能。
 
 边界:
 
 - **没有技能时不注入**（避免每轮塞一条空消息）；扫描失败只记日志，不影响模型请求。
-- 只列名称、id 与一行描述，不列目录、不贴正文：正文仍按需 `skill_show`，避免常驻 token。
+- 清单只列名称、id 与一行描述；`always` 技能的正文按 `maxPreloadBytes` 截断。
 - 请求里已经带 `【可用技能】` 标记时跳过，防止同一请求被重复派发时重复插入。
 - 位置在首条 system 之后（与 `context-inject` / `memory-helper` 的注入消息并列）。
 - 需要宿主提供 `ctx.waterfall`；没有时装配期直接报错，不静默降级。

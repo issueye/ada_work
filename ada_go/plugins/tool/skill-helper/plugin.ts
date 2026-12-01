@@ -28,9 +28,11 @@ const MAX_FILES = 60
 
 // 自动注入的预算:清单只放名称+一行描述,不放大段正文,避免吃掉常驻 token。
 const INDEX_MARK = "【可用技能】"
+const PRELOAD_MARK = "【必读技能】"
 const DEFAULT_INDEX_SKILLS = 50
 const DEFAULT_INDEX_DESC_RUNE = 80
 const DEFAULT_INDEX_BYTES = 4096
+const DEFAULT_PRELOAD_BYTES = 16 * 1024
 
 // Settings 是解析后的配置:工具用 roots,autoInject 决定是否在 llm/request 注入清单。
 type Settings = {
@@ -39,6 +41,7 @@ type Settings = {
   maxIndexSkills: number
   maxDescRune: number
   maxIndexBytes: number
+  maxPreloadBytes: number
 }
 
 function clip(v: unknown, def: number, lo: number, hi: number): number {
@@ -56,6 +59,7 @@ function settingsOf(config: any): Settings {
     maxIndexSkills: clip(config?.maxIndexSkills, DEFAULT_INDEX_SKILLS, 1, MAX_SKILLS),
     maxDescRune: clip(config?.maxDescRune, DEFAULT_INDEX_DESC_RUNE, 0, 400),
     maxIndexBytes: clip(config?.maxIndexBytes, DEFAULT_INDEX_BYTES, 200, 32 * 1024),
+    maxPreloadBytes: clip(config?.maxPreloadBytes, DEFAULT_PRELOAD_BYTES, 0, 64 * 1024),
   }
 }
 
@@ -85,7 +89,7 @@ function rootsOf(config: any): string[] {
   return out.length === 0 ? DEFAULT_ROOTS : out
 }
 
-type Frontmatter = { name: string; description: string; body: string }
+type Frontmatter = { name: string; description: string; body: string; always: boolean }
 
 // parseSkill 解析 SKILL.md:开头 --- 与结尾 --- 之间是简单 key: value;
 // 没有头部时整篇都是正文。description 支持引号与单行折行。
@@ -113,6 +117,7 @@ function parseSkill(raw: string): Frontmatter {
     name: (meta["name"] || "").trim(),
     description: (meta["description"] || "").trim(),
     body,
+    always: /^(1|true|yes)$/i.test((meta["always"] || "").trim()),
   }
 }
 
@@ -122,6 +127,8 @@ type Skill = {
   description: string
   path: string
   dir: string
+  body: string
+  always: boolean
 }
 
 // scan 扫描所有根目录的下一层:每个目录里找 SKILL.md(或 skill.md)即为一个技能。
@@ -162,6 +169,8 @@ function scan(roots: string[]): { skills: Skill[]; skipped: string[] } {
         description: fm.description,
         path: dir + "/" + fileName,
         dir,
+        body: fm.body,
+        always: fm.always,
       })
     }
   }
@@ -250,8 +259,29 @@ function skillIndexText(s: Skill[], maxSkills: number, maxDescRune: number): str
   return lines.join("\n")
 }
 
+// alwaysPreloadText 把标记 always 的技能正文拼进请求。技能命中不能只靠
+// 模型“看到名字后主动 skill_show”:那一步经常被跳过。正文直接进 system 消息,
+// 模型在本轮第一次思考前就能读到做法;预算只限制正文,不挤占技能清单。
+function alwaysPreloadText(skills: Skill[], maxBytes: number): string {
+  if (maxBytes <= 0) return ""
+  const picked = skills.filter((s) => s.always && s.body.trim() !== "")
+  if (picked.length === 0) return ""
+  const lines: string[] = [
+    PRELOAD_MARK,
+    "以下技能要求在开始任务前遵守;正文已注入本轮上下文,不需要再调用 skill_show。",
+  ]
+  for (const skill of picked) {
+    lines.push("", "## " + skill.name + " (" + skill.id + ")", skill.body.trim())
+  }
+  let text = lines.join("\n")
+  if (text.length > maxBytes) {
+    text = clipRunes(text, maxBytes) + "\n…(必读技能正文已按预算截断)"
+  }
+  return text
+}
+
 // applyAutoInject 是 llm/request 的中间件:先让下游处理请求,再在首条 system 之后
-// 插入一条技能清单。新会话开局就能看到有哪些技能,细节仍按需 skill_show。
+// 插入技能清单与 always 技能的正文。新会话开局就能看到有哪些技能与必须遵守的做法。
 //
 // 注入只改请求、不写进 session,所以每轮都重新注入(与 memory autoRecall 同语义):
 // 否则第二轮起模型就看不到清单了。扫描失败/没有技能时原样返回,绝不让模型请求失败。
@@ -279,6 +309,8 @@ function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any)
     if (text.length > s.maxIndexBytes) {
       text = clipRunes(text, s.maxIndexBytes) + "\n…(技能清单已按预算截断,用 skill_list 查看全部)"
     }
+    const preload = alwaysPreloadText(skills, s.maxPreloadBytes)
+    if (preload !== "") text += "\n\n" + preload
     const first = messages.length > 0 && messages[0] !== null && typeof messages[0] === "object" ? messages[0] : null
     const at = first !== null && first.role === "system" ? 1 : 0
     messages.splice(at, 0, { role: "system", content: [{ kind: "text", text }] })
