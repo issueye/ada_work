@@ -254,7 +254,8 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   - 上下文占比 = `contextUsed / contextWindow`，`contextUsed` 取最后一次请求的 prompt+completion；
     上限**优先用「供应商 → 该模型」设置里的上下文长度**（例如 1,000,000 显示为 `1M`），
     设置里没填时才回落到 agent 上报的值（agent 没拿到模型元数据时会报保守的 8192）；
-  - 用量随会话持久化，重启后仍能看到上一轮数值；
+  - 用量随会话持久化；重启宿主后仍能看到上一轮数值，但机器人进程重启会让旧
+    agent 会话失效，此时用量/计划会随新进程启动一起清空（避免展示不存在的上下文）；
 - **MCP 服务器管理**：左下角用户区的 Popover 里单独一扇「MCP 服务器」门，弹窗本身
   （标题、内容、开合、Esc/遮罩关闭）全部由内置 UI 插件 `chat-mcp` 画在宿主的
   `dialog.layer` 槽位上，不混在常规设置里。弹窗宽高各占窗口 70%，内容超出时内部滚动。
@@ -263,7 +264,8 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   读不写，停用状态保存为 `enabled:false`。agent 侧 `provider/mcp-client` 默认读同一个文件，
   保存后重启机器人进程即可拿到远端工具。弹窗通过 `host.mcp.get` / `host.mcp.save` /
   `host.mcp.test` 读写，不自己注册工具。
-- **任务面板**：agent 的计划走 ACP 的 `plan` 更新，写进会话的 `Todo`（随 `state.json` 持久化），
+- **任务面板**：agent 的计划走 ACP 的 `plan` 更新，写进会话的 `Todo`（随 `state.json` 持久化；
+  agent 进程重启后旧计划会清空，因为新会话里没有这些 plan 事件），
   显示在右侧悬浮信息栏的最上方（能力面板之上）。面板**由内置 UI 插件 `chat-todo` 渲染**
   （`plugins/TodoCard.aui` 随二进制嵌入，启动时编译并走 ada_t 的槽位/能力白名单），宿主只通过
   `host.todo.get` 与 `todo` 事件提供数据；与能力面板**同宽（238）**、沿用同一套标题与列表排版，
@@ -333,7 +335,7 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   `state.open`。宿主在插件树更新后请求重绘（`embed.Options.OnTree`），不开新窗口。
 - **宿主服务**：插件在 `ui.capabilities` 里声明后可用 `host.bots.list`、`host.sessions.list`、
   `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、`host.usage.get`、
-  `host.mcp.get`、`host.mcp.save`；声明了未暴露的服务会拒绝装载。
+  `host.mcp.get`、`host.mcp.save`、`host.mcp.test`；声明了未暴露的服务会拒绝装载。
 - **主题**：宿主下发 Lobe token，组件里用 `ctx.theme()` / `theme.fg` 读取。
 - **边界**：插件与桌面同进程、完全可信；签名只保证产物没被换，不是能力沙箱（见 `docs/plugins.md`）。
 

@@ -6,6 +6,31 @@ import (
 	"time"
 )
 
+func TestClearAgentDerived(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
+	a := &App{
+		Bots: []*Bot{{ID: 1, Name: "bot", Workspace: t.TempDir()}},
+		Sessions: []*Session{
+			{ID: 2, BotID: 1, Todo: &Todo{Steps: []TodoStep{{Content: "旧计划"}}}, Usage: &Usage{InputTokens: 10}},
+			{ID: 3, BotID: 1},
+		},
+	}
+	a.ClearAgentDerived(2)
+	if s := a.SessionByID(2); s == nil || s.Todo != nil || s.Usage != nil {
+		t.Fatalf("旧 agent 会话的 Todo/Usage 应清空: %+v", s)
+	}
+	if s := a.SessionByID(3); s == nil || s.Todo != nil {
+		t.Fatalf("其它会话不受影响: %+v", s)
+	}
+
+	a.SessionByID(2).Todo = &Todo{Steps: []TodoStep{{Content: "旧计划"}}}
+	a.SessionByID(2).Usage = &Usage{InputTokens: 10}
+	a.ClearBotDerived(1)
+	if s := a.SessionByID(2); s == nil || s.Todo != nil || s.Usage != nil {
+		t.Fatalf("进程重启后 bot 的派生状态应清空: %+v", s)
+	}
+}
+
 func TestBotTodoUpdatesSessionAndPersists(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
 	a := &App{
