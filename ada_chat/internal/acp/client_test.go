@@ -168,6 +168,46 @@ func TestInitializeNewSessionPrompt(t *testing.T) {
 	}
 }
 
+func TestListAndLoadSessions(t *testing.T) {
+	client, agent := newFake(t)
+	go func() {
+		req := agent.read()
+		if req.Method != "session/list" {
+			t.Errorf("首个请求应为 session/list: %s", req.Method)
+			return
+		}
+		agent.respond(req.ID, map[string]any{"sessions": []any{
+			map[string]any{"sessionId": "s1", "cwd": "/w", "title": "历史对话", "updatedAt": "2026-12-01T10:00:00Z"},
+		}})
+		req = agent.read()
+		if req.Method != "session/load" {
+			t.Errorf("第二个请求应为 session/load: %s", req.Method)
+			return
+		}
+		var p struct {
+			SessionID string `json:"sessionId"`
+			Cwd       string `json:"cwd"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		if p.SessionID != "s1" || p.Cwd != "/w" {
+			t.Errorf("session/load 参数不符: %+v", p)
+		}
+		agent.respond(req.ID, nil)
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	list, err := client.ListSessions(ctx, "/w")
+	if err != nil {
+		t.Fatalf("session/list: %v", err)
+	}
+	if len(list) != 1 || list[0].SessionID != "s1" || list[0].Title != "历史对话" {
+		t.Fatalf("session/list 结果不符: %+v", list)
+	}
+	if err := client.LoadSession(ctx, "s1", "/w"); err != nil {
+		t.Fatalf("session/load: %v", err)
+	}
+}
+
 func TestReversePermissionRequest(t *testing.T) {
 	client, agent := newFake(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

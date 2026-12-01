@@ -48,7 +48,7 @@ func (f *fakeControl) Invoke(_ context.Context, method string, params json.RawMe
 		f.loadID, f.loadCwd = req.SessionID, req.Cwd
 		return json.RawMessage(`{"id":"s1","title":"ACP"}`), nil
 	case control.MethodSessionList:
-		return json.RawMessage(`[{"id":"s1"}]`), nil
+		return json.RawMessage(`[{"id":"s1","cwd":"/w","title":"ACP"}]`), nil
 	case control.MethodSessionPrompt:
 		var req control.PromptRequest
 		_ = json.Unmarshal(params, &req)
@@ -413,6 +413,34 @@ func TestACPToolUpdates(t *testing.T) {
 	failed := waitUpdate(t, notifications, ctx)
 	if failed["status"] != "failed" {
 		t.Fatalf("失败状态应映射为 failed: %+v", failed)
+	}
+}
+
+func TestACPSessionList(t *testing.T) {
+	a, b := net.Pipe()
+	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	client := jsonrpc2.New(ctx, a)
+	t.Cleanup(func() { _ = client.Close() })
+	server := jsonrpc2.New(ctx, b)
+	fake := &fakeControl{}
+	ep := controlacp.New(server, control.New(fake))
+	t.Cleanup(func() { _ = ep.Close() })
+
+	var res struct {
+		Sessions []struct {
+			SessionID string `json:"sessionId"`
+			Cwd       string `json:"cwd"`
+			Title     string `json:"title"`
+		} `json:"sessions"`
+	}
+	if err := client.Call(ctx, "session/list", map[string]any{"cwd": "/w"}, &res); err != nil {
+		t.Fatalf("session/list 失败: %v", err)
+	}
+	if len(res.Sessions) != 1 || res.Sessions[0].SessionID != "s1" ||
+		res.Sessions[0].Cwd != "/w" || res.Sessions[0].Title != "ACP" {
+		t.Fatalf("session/list 结果不符: %+v", res)
 	}
 }
 

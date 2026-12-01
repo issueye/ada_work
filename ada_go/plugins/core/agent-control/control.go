@@ -32,6 +32,7 @@ type managed struct {
 	sess      session.Session
 	createdAt time.Time
 	updatedAt time.Time
+	cwd       string
 	cancel    context.CancelFunc
 	seq       uint64
 }
@@ -106,7 +107,7 @@ func (s *Service) create(ctx context.Context, raw json.RawMessage) (json.RawMess
 		return nil, control.Unavailable("创建会话失败: " + err.Error())
 	}
 	now := time.Now()
-	m := &managed{sess: sess, createdAt: now, updatedAt: now}
+	m := &managed{sess: sess, createdAt: now, updatedAt: now, cwd: req.Cwd}
 	s.mu.Lock()
 	s.sessions[sess.ID()] = m
 	s.mu.Unlock()
@@ -145,6 +146,7 @@ func (s *Service) load(ctx context.Context, raw json.RawMessage) (json.RawMessag
 			if m.sess != nil {
 				m.sess = rebindWorkspace(m.sess, workspaceID)
 			}
+			m.cwd = req.Cwd
 			m.updatedAt = time.Now()
 			s.mu.Unlock()
 		}
@@ -528,6 +530,7 @@ func (s *Service) info(id string, m *managed) control.SessionInfo {
 	}
 	info := control.SessionInfo{ID: id, Title: title}
 	if m != nil {
+		info.Cwd = m.cwd
 		info.CreatedAt = m.createdAt
 		info.UpdatedAt = m.updatedAt
 	}

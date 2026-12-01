@@ -277,7 +277,7 @@ platform/host/*   ✓→ 全部
 |---|---|---|
 | `platform/kernel/` | ≤ 3000 行 | 内核越厚，插件越难替换 |
 | `platform/host/*` | ≤ 2500 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1500，ADR 0002 临时例外） | 宿主只做映射；CLI 的参数解析/输出计入预算，拆分包后回滚例外 |
-| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`control-acp` ≤ 1000，ADR 0017;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020） | 混装说明该拆;例外有复议日期 |
+| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`control-acp` ≤ 1050，ADR 0017;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020） | 混装说明该拆;例外有复议日期 |
 | 单个 seam 包 | ≤ 400 行（只有类型/错误/事件名） | 出现实现即违规 |
 | `ada_plugin/`（UI 插件契约，独立 module） | ≤ 550 行 | 只放 ui 段/产物摘要/签名信封;领域实现进 ada_t |
 

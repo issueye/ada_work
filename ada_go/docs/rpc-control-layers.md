@@ -180,8 +180,9 @@ ACP 适配器从会话事件里提取文本，而不是把整段 JSON 当文本�
 只做 ACP 方法翻译：
 
 ```
-initialize          -> capabilities
+initialize          -> capabilities(含 agentCapabilities.sessionCapabilities.list)
 session/new         -> Client.Create(cwd 经 workspace.Locator 映射为工作区 ID)
+session/list        -> Client.List(按 cwd 过滤)
 session/load        -> Client.Load(cwd 可选,重新绑定工作区) + Client.History,回放 session/update 后返回 null
 session/prompt      -> Client.Prompt
 session/cancel      -> Client.Cancel

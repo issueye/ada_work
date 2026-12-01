@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // ProtocolVersion 是本客户端实现的 ACP 协议版本。
@@ -160,6 +161,42 @@ func (c *Client) Initialize(ctx context.Context) (*Capabilities, error) {
 		return nil, fmt.Errorf("acp: 协议版本不匹配: agent=%d client=%d", res.ProtocolVersion, ProtocolVersion)
 	}
 	return res.Meta.Ada.Capabilities, nil
+}
+
+// SessionInfo 是 session/list 返回的一条 agent 会话。
+type SessionInfo struct {
+	SessionID string    `json:"sessionId"`
+	Cwd       string    `json:"cwd,omitempty"`
+	Title     string    `json:"title,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+}
+
+// ListSessions 列出 agent 知道的会话;cwd 非空时按工作区过滤。
+func (c *Client) ListSessions(ctx context.Context, cwd string) ([]SessionInfo, error) {
+	params := map[string]any{}
+	if cwd != "" {
+		params["cwd"] = cwd
+	}
+	var res struct {
+		Sessions []SessionInfo `json:"sessions"`
+	}
+	if err := c.Call(ctx, "session/list", params, &res); err != nil {
+		return nil, err
+	}
+	return res.Sessions, nil
+}
+
+// LoadSession 让 agent 恢复指定会话并回放历史。
+//
+// 回放期间的 session/update 会先到;本方法不建立会话绑定,宿主的
+// 通知处理会忽略它们,界面继续使用本机已保存的消息。
+func (c *Client) LoadSession(ctx context.Context, sessionID, cwd string) error {
+	params := map[string]any{"sessionId": sessionID}
+	if cwd != "" {
+		params["cwd"] = cwd
+	}
+	var res any
+	return c.Call(ctx, "session/load", params, &res)
 }
 
 // NewSession 在 agent 上创建一个会话,返回 agent 侧的 sessionId。

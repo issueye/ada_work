@@ -99,7 +99,7 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 (`text`/`shell`/`memory`/`http`/`plugin`/`skill`/`git`/`task`/`command-helper`);发布
 preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里的插件):
 
-- `agent-release`: agent-loop、plan、session-memory/stats、system-prompt、seam-llm + llm-replay、
+- `agent-release`: agent-loop、plan、session-jsonl/session-memory/session-stats、system-prompt、seam-llm + llm-replay、
   seam-fs + fs-local、seam-tools、compaction-basic、text/memory/task/tool/schedule-helper(TS/Go)、
   llm-retry(可重试错误自动退避重试 2 次)、context-inject(把 AGENTS.md/README.md 注入
   system prompt,文件缺失跳过),以及 shell 栈(seam-shell + shell-local +
@@ -114,10 +114,11 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
 - `agent-real-release`(可选): 用 `llm-openai` 替换 `llm-replay`,同样带 shell 栈。
 
 未启用的插件仍以清单形式随包发布,方便后续在 preset 中启用;启用时必须补上它自己的配置。
-保持默认关闭的只有三类:**互斥实现**(`llm-openai` 对 `llm-replay`、`session-jsonl` 对
-`session-memory`)、**审批人**(`approval-cli`/`approval-deny`)、**守卫/策略**(`fs-sandbox`、`caps-gate`、
-`approval-gate`、`audit-log`、`*-redact`/`*-observe`、`llm-retry`、`tool-timeout`、
-`secrets-guard`、`workspace-guard` 等——它们会改变默认行为,是否开启属于产品口径)。
+保持默认关闭的只有三类:**互斥实现**(`llm-openai` 对 `llm-replay`)、**审批人**(`approval-cli`/`approval-deny`)、
+**守卫/策略**(`fs-sandbox`、`caps-gate`、`approval-gate`、`audit-log`、`*-redact`/`*-observe`、`llm-retry`、
+`tool-timeout`、`secrets-guard`、`workspace-guard` 等——它们会改变默认行为,是否开启属于产品口径)。
+`session-jsonl` 与 `session-memory` 同时启用,默认选 `session-jsonl`(排序在前),这样 ACP
+`session/load` 能在进程重启后恢复。
 
 ## 5. 自检
 

@@ -331,10 +331,6 @@ func (s *Supervisor) startACP(r *instance, b *app.Bot, runtimePath string) error
 		return err
 	}
 	r.cmd, r.log, r.acp = cmd, logPath, cli
-	// 新进程没有旧的 agent 会话:同一工作区里所有机器人的 Todo/Usage 都已失效。
-	for _, id := range s.app.BotIDsInWorkspace(b) {
-		s.app.ClearBotDerived(id)
-	}
 	s.bindACP(r)
 	go s.acpConnect(r, b)
 	go s.wait(r)
@@ -538,6 +534,17 @@ func (s *Supervisor) acpSessionFor(ctx context.Context, r *instance, b *app.Bot,
 	if id != "" {
 		return id, false, nil
 	}
+	// agent 进程重启后可以按上次记录的 sessionId 恢复;回放通知没有绑定,
+	// 会被 acpNotification 丢掉,界面继续用本机消息。
+	if pid := s.app.SessionACPID(sessionID); pid != "" {
+		if err := r.acp.LoadSession(ctx, pid, b.Workspace); err == nil {
+			s.mu.Lock()
+			r.acpSessions[sessionID] = pid
+			s.mu.Unlock()
+			return pid, false, nil
+		}
+		s.app.SetSessionACPID(sessionID, "")
+	}
 	id, err := r.acp.NewSession(ctx, b.Workspace)
 	if err != nil {
 		return "", false, err
@@ -545,6 +552,7 @@ func (s *Supervisor) acpSessionFor(ctx context.Context, r *instance, b *app.Bot,
 	// 进程内重建了 agent 会话:清掉旧会话遗留的计划/用量,避免任务面板与
 	// plan_show 各自显示一份。
 	s.app.ClearAgentDerived(sessionID)
+	s.app.SetSessionACPID(sessionID, id)
 	s.mu.Lock()
 	r.acpSessions[sessionID] = id
 	s.mu.Unlock()

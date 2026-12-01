@@ -33,6 +33,19 @@ func TestHistoryPromptExcludesCurrentMessage(t *testing.T) {
 	}
 }
 
+func TestSessionACPIDPersists(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
+	a := &App{Sessions: []*Session{{ID: 2, BotID: 1}}}
+	a.SetSessionACPID(2, "sess-1")
+	if got := a.SessionACPID(2); got != "sess-1" {
+		t.Fatalf("SessionACPID = %q", got)
+	}
+	a.SetSessionACPID(2, "")
+	if got := a.SessionACPID(2); got != "" {
+		t.Fatalf("清空后 SessionACPID = %q", got)
+	}
+}
+
 func TestClearAgentDerived(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
 	a := &App{
@@ -48,13 +61,6 @@ func TestClearAgentDerived(t *testing.T) {
 	}
 	if s := a.SessionByID(3); s == nil || s.Todo != nil {
 		t.Fatalf("其它会话不受影响: %+v", s)
-	}
-
-	a.SessionByID(2).Todo = &Todo{Steps: []TodoStep{{Content: "旧计划"}}}
-	a.SessionByID(2).Usage = &Usage{InputTokens: 10}
-	a.ClearBotDerived(1)
-	if s := a.SessionByID(2); s == nil || s.Todo != nil || s.Usage != nil {
-		t.Fatalf("进程重启后 bot 的派生状态应清空: %+v", s)
 	}
 }
 

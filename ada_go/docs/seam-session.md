@@ -101,6 +101,9 @@ type Projection interface {
 
 - `plugins/provider/session-jsonl` 的 `Store` / `Journal` 是持久化抽象:
   以后换 SQLite、bbolt 或内存后端时,只实现这两个接口,`Session` 与 `Provider` 的并发语义不变。
+- 发布 preset 默认同时带 `session-jsonl` 与 `session-memory`;同名 provider 中
+  `session-jsonl` 排序在前,因此 agent 默认会话落盘到 `.ada/sessions`,重启后可用
+  ACP `session/load` 恢复。`ada acp` 会把 `dir` 指到启动 cwd 的 `.ada/sessions`。
 - `Store` 负责打开/创建/复制日志;`Journal` 负责单会话的 append、read、compact。
 - **每会话 actor**:`Append` / `Compact` 进入该会话的命令队列,由同一个 goroutine 落盘;
   不同会话各有 actor 与文件,没有共享写锁,因此不会出现 SQLite 那样的全局写队列。

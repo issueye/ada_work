@@ -207,17 +207,21 @@ supervisor 直接持有子进程的 stdin/stdout，按 ACP 通讯：
 |---|---|
 | `initialize` | 声明客户端能力（当前不声明 fs/terminal）；读回 agent 的能力清单 `_meta.ada.capabilities`（工具名与插件 id，ada 的扩展字段，标准客户端会忽略） |
 | `session/new` | 每个 ada_chat 对话懒创建一个 agent session，`cwd` 是机器人工作目录 |
+| `session/list` | 列出 agent 已知会话（按 `cwd` 过滤），供恢复/诊断 |
+| `session/load` | 用已保存的 `acpSessionId` 恢复 agent 会话并回放历史；回放不重复写 UI |
 | `session/prompt` | 发送一轮文本 |
 | `session/cancel` | 用户点「停止生成」时发通知 |
 | `session/update` | `agent_message_chunk` / `agent_thought_chunk` / `tool_call` / `tool_call_update` / `plan` 映射到消息、思考块、工具卡片与任务面板 |
 | `session/request_permission` | agent → 宿主反向请求，接到现有「需要审批」面板；允许/拒绝回 `selected`，超时回 `cancelled` |
 
 限制：`user_message_chunk` 与 ACP 的 fs/terminal 反向能力暂未映射；接其它 ACP agent 时，
-只有 `session/new|prompt|cancel`、`session/update` 与 `session/request_permission` 是必需的。
-ACP session 不落盘：重启 ada_chat 后旧对话会重新 `session/new`。新 agent 会话的第一条消息会把
-本机 `state.json` 里「最后一条用户消息之前」的对话压成一段 history preamble（约 12K runes，
-工具调用带名字/状态/结果摘要），让模型接上已有讨论；之后同一进程内继续用这个 agent session。
-新建会话不带旧上下文。ACP 期间的机器人身份/系统提示来自 preset，不能按机器人逐轮替换。
+只有 `session/new|load|list|prompt|cancel`、`session/update` 与 `session/request_permission` 是必需的。
+Ada Chat 把 agent 返回的 `sessionId` 存在 `Session.acpSessionId`；机器人进程重启后先尝试
+`session/load`（需要 agent 侧 `session-jsonl` 落盘），恢复成功就沿用原 agent 上下文。
+如果旧对话没有记录 id、或 agent 侧会话文件缺失，则退回 `session/new`，并把本机
+`state.json` 里「最后一条用户消息之前」的对话压成一段 history preamble（约 12K runes，
+工具调用带名字/状态/结果摘要），让模型接上已有讨论；新建会话不带旧上下文。
+ACP 期间的机器人身份/系统提示来自 preset，不能按机器人逐轮替换。
 ACP 进程的 `cwd` 是机器人工作目录，preset 里的相对路径（例如 replay 脚本）会按这个 cwd 解析，
 建议写绝对路径。
 
@@ -257,8 +261,8 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   - 上下文占比 = `contextUsed / contextWindow`，`contextUsed` 取最后一次请求的 prompt+completion；
     上限**优先用「供应商 → 该模型」设置里的上下文长度**（例如 1,000,000 显示为 `1M`），
     设置里没填时才回落到 agent 上报的值（agent 没拿到模型元数据时会报保守的 8192）；
-  - 用量随会话持久化；重启宿主后仍能看到上一轮数值，但机器人进程重启会让旧
-    agent 会话失效，此时用量/计划会随新进程启动一起清空（避免展示不存在的上下文）；
+  - 用量随会话持久化；重启宿主后仍能看到上一轮数值。机器人进程重启时会先尝试
+    `session/load`；只有恢复失败、新建 agent 会话时才清空计划/用量，避免展示新会话里不存在的事实；
 - **MCP 服务器管理**：左下角用户区的 Popover 里单独一扇「MCP 服务器」门，弹窗本身
   （标题、内容、开合、Esc/遮罩关闭）全部由内置 UI 插件 `chat-mcp` 画在宿主的
   `dialog.layer` 槽位上，不混在常规设置里。弹窗宽高各占窗口 70%，内容超出时内部滚动。
@@ -268,7 +272,7 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   保存后重启机器人进程即可拿到远端工具。弹窗通过 `host.mcp.get` / `host.mcp.save` /
   `host.mcp.test` 读写，不自己注册工具。
 - **任务面板**：agent 的计划走 ACP 的 `plan` 更新，写进会话的 `Todo`（随 `state.json` 持久化；
-  agent 进程重启后旧计划会清空，因为新会话里没有这些 plan 事件），
+  `session/load` 恢复成功时保留，新 agent 会话才清空），
   显示在右侧悬浮信息栏的最上方（能力面板之上）。面板**由内置 UI 插件 `chat-todo` 渲染**
   （`plugins/TodoCard.aui` 随二进制嵌入，启动时编译并走 ada_t 的槽位/能力白名单），宿主只通过
   `host.todo.get` 与 `todo` 事件提供数据；与能力面板**同宽（238）**、沿用同一套标题与列表排版，

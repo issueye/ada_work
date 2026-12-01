@@ -58,6 +58,8 @@ type Session struct {
 	Todo *Todo `json:"todo,omitempty"`
 	// Usage 是最近一轮的模型用量;输入框下方显示缓存命中率与上下文占比。
 	Usage *Usage `json:"usage,omitempty"`
+	// ACPSessionID 是 agent 侧的会话 id;进程重建时用它 session/load 恢复历史。
+	ACPSessionID string `json:"acpSessionId,omitempty"`
 	// PendingHistory 是本轮发送前在 UI 线程算好的历史 preamble;只在
 	// 新建 agent 会话时被 bot 取走,不随 state.json 持久化。
 	PendingHistory string `json:"-"`

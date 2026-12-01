@@ -83,6 +83,7 @@ func New(conn *jsonrpc2.Conn, ctl *control.Client, opts ...Options) *Endpoint {
 	conn.Handle("initialize", e.initialize)
 	conn.Handle("session/new", e.newSession)
 	conn.Handle("session/load", e.loadSession)
+	conn.Handle("session/list", e.listSessions)
 	conn.Handle("session/prompt", e.prompt)
 	conn.Handle("session/cancel", e.cancel)
 	go e.forwardUpdates()
@@ -167,6 +168,9 @@ func (e *Endpoint) initialize(_ context.Context, raw json.RawMessage) (any, erro
 		"protocolVersion": ProtocolVersion,
 		"agentCapabilities": map[string]any{
 			"loadSession": true,
+			"sessionCapabilities": map[string]any{
+				"list": map[string]any{},
+			},
 			"promptCapabilities": map[string]any{
 				"image": false, "audio": false, "embeddedContext": false,
 			},
@@ -542,6 +546,40 @@ func sessionUpdateParams(u control.Update) map[string]any {
 		return nil
 	}
 	return map[string]any{"sessionId": u.SessionID, "update": update}
+}
+
+// listSessions 把 control 的会话表映射成 ACP session/list。
+//
+// cwd 是可选过滤条件;cursor 目前不分页(会话表由控制层一次给出)。
+func (e *Endpoint) listSessions(ctx context.Context, raw json.RawMessage) (any, error) {
+	var p struct {
+		Cwd    string `json:"cwd,omitempty"`
+		Cursor string `json:"cursor,omitempty"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, &jsonrpc2.Error{Code: jsonrpc2.CodeInvalidParams, Message: "session/list 参数非法"}
+		}
+	}
+	list, err := e.ctl.List(ctx)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	sessions := make([]map[string]any, 0, len(list))
+	for _, s := range list {
+		if p.Cwd != "" && s.Cwd != "" && s.Cwd != p.Cwd {
+			continue
+		}
+		entry := map[string]any{"sessionId": s.ID, "cwd": s.Cwd}
+		if s.Title != "" {
+			entry["title"] = s.Title
+		}
+		if !s.UpdatedAt.IsZero() {
+			entry["updatedAt"] = s.UpdatedAt
+		}
+		sessions = append(sessions, entry)
+	}
+	return map[string]any{"sessions": sessions}, nil
 }
 
 // replayUpdateParams 用于 session/load 回放:把 user/message 还原成

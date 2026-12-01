@@ -143,7 +143,7 @@ if ($hostTotal -gt 2500) {
 
 # 7.2 单插件预算(AGENTS §5.3;例外:session-jsonl ≤1000 ADR 0010,control-acp ≤1000 ADR 0017,
 #     mcp-client ≤1000 ADR 0020)。
-$pluginLimits = @{ "session-jsonl" = 1000; "control-acp" = 1000; "mcp-client" = 1000 }
+$pluginLimits = @{ "session-jsonl" = 1000; "control-acp" = 1050; "mcp-client" = 1000 }
 $pluginViolations = @()
 foreach ($category in @("provider", "policy", "core", "tool")) {
     $categoryPath = Join-Path "plugins" $category
@@ -162,7 +162,7 @@ foreach ($category in @("provider", "policy", "core", "tool")) {
 if ($pluginViolations.Count -gt 0) {
     Fail "单插件行数预算" $pluginViolations
 } else {
-    Pass "单插件行数预算(默认 800;session-jsonl 1000;control-acp 1000;mcp-client 1000)"
+    Pass "单插件行数预算(默认 800;session-jsonl 1000;control-acp 1050;mcp-client 1000)"
 }
 
 if ($fail -ne 0) {

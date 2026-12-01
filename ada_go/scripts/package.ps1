@@ -261,7 +261,7 @@ try {
     $agentBase = @(
         "agent-loop", "plan", "compaction-basic", "fs-local", "llm-replay",
         "seam-fs", "seam-llm", "seam-prompts", "seam-session", "seam-tools",
-        "session-memory", "session-stats", "system-prompt",
+        "session-jsonl", "session-memory", "session-stats", "system-prompt",
         "text-helper", "memory-helper", "task-helper", "tool-helper", "schedule-helper"
     )
     # shell 栈只在 agent preset 里打开;workspace preset 保持无命令执行。
@@ -326,6 +326,8 @@ try {
             path = "data/agent-replay.jsonl"; models = $replayModels; defaultModel = "replay"
         }
         "fs-local" = @{ workspace = "workspace"; tmp = "workspace/.ada-tmp" }
+        # 会话落盘:桌面重启后可按 sessionId 恢复历史;ACP 会把 dir 指到启动 cwd。
+        "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
         # http_search 的 DeepSeek key 走 seam/secrets:allow 只放这一个名字,其它 secret 仍读不到。
         "secrets-env" = @{ allow = @("DEEPSEEK_API_KEY") }
         # 记忆工具默认随包启用;模型需要知道什么时候写入/检索/忘记。
@@ -376,6 +378,7 @@ try {
                 path = "data/workspace-replay.jsonl"; models = $replayModels; defaultModel = "replay"
             }
             "fs-local" = @{ workspace = ""; tmp = "workspace/.ada-tmp" }
+            "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
             "memory-helper" = @{ autoRecall = $true }
             "system-prompt" = @{
                 tools = "长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n计划:
@@ -431,6 +434,7 @@ try {
             "agent-loop" = @{ model = $LLMModel }
             "llm-openai" = @{ endpoint = $LLMEndpoint; model = $LLMModel; apiKeyEnv = "ADA_LLM_API_KEY"; maxTokens = 512 }
             "fs-local" = @{ workspace = "workspace"; tmp = "workspace/.ada-tmp" }
+            "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
         }
         foreach ($k in $shellPatch.Keys) { $realPatch[$k] = $shellPatch[$k] }
         $realPreset = [ordered]@{

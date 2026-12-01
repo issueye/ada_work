@@ -549,11 +549,8 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	return 0
 }
 
-// bindWorkspaceToCwd 把 ACP 会话的工作区根绑到 agent 进程的 cwd。
-//
-// ACP 是客户端驱动的:客户端(ada_chat、编辑器)把 agent 启动在用户项目目录里,
-// session/new 的 cwd 也是同一个目录。preset 里写死的 workspace/ 只适合示例;
-// 不覆盖时 agent 会读写发布包自己的 workspace/,而不是用户的项目。
+// bindWorkspaceToCwd 把 ACP 会话的工作区根绑到 agent 进程的 cwd:
+// 启动时的用户项目目录才是 workspace,preset 里写死的 workspace/ 只适合示例。
 func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 	if cwd == "" {
 		return
@@ -571,6 +568,8 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 			setManifestConfig(m, "tmp", filepath.Join(cwd, ".ada-tmp"))
 		case "mcp-client":
 			setManifestConfig(m, "file", filepath.Join(cwd, ".ada", "mcp.json"))
+		case "session-jsonl":
+			setManifestConfig(m, "dir", filepath.Join(cwd, ".ada", "sessions"))
 		case "shell-local":
 			// 有 workspace 服务时根由链解析,不覆盖;独立模式才落到 cwd。
 			if managed {

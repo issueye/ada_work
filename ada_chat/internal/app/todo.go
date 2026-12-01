@@ -8,8 +8,9 @@ import (
 // Todo 是会话级任务列表,对应 agent 的计划(ada_go 的 plan 事件或 ACP 的 plan 更新)。
 //
 // 它不是内存里的临时视图:随 Session 写进 state.json,宿主重启后仍能看到上一轮
-// 的计划;但机器人进程重启会建立新的 agent 会话,此时由 ClearBotDerived/ClearAgentDerived
-// 清空——新会话里没有这些 plan 事件,继续展示会让 plan_show 与面板互相矛盾。
+// 的计划;agent 会话能 session/load 恢复时计划保留,恢复失败/新建会话时由
+// ClearAgentDerived 清空——新会话里没有这些 plan 事件,继续展示会让 plan_show
+// 与面板互相矛盾。
 type Todo struct {
 	Title   string     `json:"title,omitempty"`
 	Steps   []TodoStep `json:"steps,omitempty"`
@@ -77,11 +78,31 @@ func (a *App) BotUsage(botID, turn int, usage Usage) {
 	})
 }
 
+// SessionACPID 返回 agent 侧会话 id;没有时返回空串。
+func (a *App) SessionACPID(sessionID int) string {
+	if s := a.SessionByID(sessionID); s != nil {
+		return s.ACPSessionID
+	}
+	return ""
+}
+
+// SetSessionACPID 记录/清除 agent 侧会话 id 并落盘。
+func (a *App) SetSessionACPID(sessionID int, id string) {
+	a.apply(func() {
+		s := a.SessionByID(sessionID)
+		if s == nil || s.ACPSessionID == id {
+			return
+		}
+		s.ACPSessionID = id
+		a.persist()
+	})
+}
+
 // ClearAgentDerived 在 agent 会话重建后清掉派生展示状态。
 //
-// ACP 的会话在 agent 进程里;进程重启后 Ada Chat 仍保存消息与计划,但新
-// agent 会话没有这些计划事实。不清掉会出现「右侧任务面板有计划、plan_show
-// 却返回当前没有计划」的矛盾。用量同样属于旧会话,一并清掉。
+// ACP 的会话在 agent 进程里;进程重启后优先 session/load 恢复,恢复失败才
+// 新建会话。新会话没有旧的 plan 事实,不清掉会出现「右侧任务面板有计划、
+// plan_show 却返回当前没有计划」的矛盾。用量同样属于旧会话,一并清掉。
 func (a *App) ClearAgentDerived(sessionID int) {
 	a.apply(func() {
 		s := a.SessionByID(sessionID)
@@ -91,27 +112,6 @@ func (a *App) ClearAgentDerived(sessionID int) {
 		s.Todo = nil
 		s.Usage = nil
 		a.persist()
-	})
-}
-
-// ClearBotDerived 在机器人进程重启时清掉该 bot 所有会话的派生展示状态。
-// 进程重启意味着 agent 侧会话全部丢失,不等用户发第一条消息再清。
-func (a *App) ClearBotDerived(botID int) {
-	a.apply(func() {
-		changed := false
-		for _, s := range a.Sessions {
-			if s.BotID != botID {
-				continue
-			}
-			if s.Todo != nil || s.Usage != nil {
-				s.Todo = nil
-				s.Usage = nil
-				changed = true
-			}
-		}
-		if changed {
-			a.persist()
-		}
 	})
 }
 
