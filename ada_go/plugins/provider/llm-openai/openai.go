@@ -32,7 +32,10 @@ const DefaultEndpoint = "https://api.openai.com/v1"
 const DefaultModel = "gpt-4o-mini"
 
 // DefaultTimeout 是单次请求默认超时。
-const DefaultTimeout = 120 * time.Second
+//
+// 它覆盖整个流式响应(直到 [DONE]),不是首包超时:设计/长文任务的一次
+// 生成经常超过 2 分钟,120s 会在中途切断并表现为「读取流式响应失败」。
+const DefaultTimeout = 10 * time.Minute
 
 // Options 构造 provider。
 type Options struct {
@@ -149,7 +152,7 @@ func (p *Provider) do(ctx context.Context, req llm.Request, stream bool, onDelta
 
 	resp, err := p.http.Do(httpReq)
 	if err != nil {
-		return llm.Response{}, seamerr.Wrap(seamerr.ErrUnavailable, ProviderName, "连接模型端点失败", err)
+		return llm.Response{}, seamerr.WrapRetryable(seamerr.ErrUnavailable, ProviderName, "连接模型端点失败", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -175,7 +178,9 @@ func (p *Provider) readComplete(body io.Reader) (llm.Response, error) {
 
 func (p *Provider) readStream(ctx context.Context, body io.Reader, onDelta func(llm.Delta) error) (llm.Response, error) {
 	sc := bufio.NewScanner(body)
-	sc.Buffer(make([]byte, 0, 64<<10), 2<<20)
+	// 某些兼容端点会把一整段工具参数放在单个 data 行里;2 MiB 不足以覆盖
+	// 大型画布/设计 JSON,读到一半会报 token too long。放宽到 8 MiB。
+	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	var content, reasoning strings.Builder
 	calls := map[int]*wireToolCall{}
 	var usage *llm.Usage
@@ -194,7 +199,7 @@ func (p *Provider) readStream(ctx context.Context, body io.Reader, onDelta func(
 		}
 		var chunk wireChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			return llm.Response{}, seamerr.Wrap(seamerr.ErrUnavailable, ProviderName, "解析流式块失败", err)
+			return llm.Response{}, seamerr.WrapRetryable(seamerr.ErrUnavailable, ProviderName, "解析流式块失败", err)
 		}
 		if chunk.Usage != nil {
 			u := usageFromWire(*chunk.Usage)
@@ -244,7 +249,7 @@ func (p *Provider) readStream(ctx context.Context, body io.Reader, onDelta func(
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return llm.Response{}, seamerr.Wrap(seamerr.ErrUnavailable, ProviderName, "读取流式响应失败", err)
+		return llm.Response{}, seamerr.WrapRetryable(seamerr.ErrUnavailable, ProviderName, "读取流式响应失败", err)
 	}
 	if err := onDelta(llm.Delta{Kind: llm.DeltaDone}); err != nil {
 		return llm.Response{}, err

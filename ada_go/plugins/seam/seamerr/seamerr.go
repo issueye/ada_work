@@ -39,10 +39,16 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
+	base := fmt.Sprintf("%s: %s", e.Code, e.Message)
 	if e.Provider != "" {
-		return fmt.Sprintf("%s: %s: %s", e.Code, e.Provider, e.Message)
+		base = fmt.Sprintf("%s: %s: %s", e.Code, e.Provider, e.Message)
 	}
-	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+	// 把底层原因带出来:网络层的意外 EOF、客户端超时与协议错误是不同问题,
+	// 只显示「读取流式响应失败」会让宿主无法判断该调大超时还是换端点。
+	if e.Err != nil {
+		return base + ": " + e.Err.Error()
+	}
+	return base
 }
 
 func (e *Error) Unwrap() error { return e.Err }
@@ -55,6 +61,12 @@ func New(code Code, provider, message string, retryable bool) *Error {
 // Wrap 在保留错误码的前提下附上下层错误。
 func Wrap(code Code, provider, message string, err error) *Error {
 	return &Error{Code: code, Provider: provider, Message: message, Err: err}
+}
+
+// WrapRetryable 是 Wrap 的可重试版本:网络抖动、流读取中断等瞬态错误
+// 应由 policy/llm-retry 再试一次,而不是直接结束整轮。
+func WrapRetryable(code Code, provider, message string, err error) *Error {
+	return &Error{Code: code, Provider: provider, Message: message, Retryable: true, Err: err}
 }
 
 // Unimplemented 表示「seam 在位,但没有可用的 provider」。
