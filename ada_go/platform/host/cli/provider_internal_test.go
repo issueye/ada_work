@@ -1,12 +1,23 @@
 package cli
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 )
+
+func TestBindWorkspaceToCwdMCPFile(t *testing.T) {
+	cwd := t.TempDir()
+	m := &plugin.Manifest{ID: "mcp-client"}
+	bindWorkspaceToCwd([]*plugin.Manifest{m}, cwd)
+	want := filepath.Join(cwd, ".ada", "mcp.json")
+	if got, _ := m.Config["file"].(string); got != want {
+		t.Fatalf("mcp-client file = %q, want %q", got, want)
+	}
+}
 
 func providerManifests() []*plugin.Manifest {
 	return []*plugin.Manifest{

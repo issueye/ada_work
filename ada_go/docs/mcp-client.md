@@ -46,8 +46,9 @@ mcp__<server>__<tool>
 ```
 
 - `servers` 与 `mcpServers` 是同一形状的两种拼写；同时存在时只读 `servers`。
-- **没有显式 `servers` 时**，插件读 `file`（缺省 `.ada/mcp.json`，相对 agent
-  工作区）。Ada Chat 设置里的「MCP 服务器」页写的就是同一个文件：桌面端改完，
+- **没有显式 `servers` 时**，插件读 `file`（缺省 `.ada/mcp.json`）。`ada acp` 会在
+  装配时把 `file` 指到 **启动时 cwd** 的 `.ada/mcp.json`（即用户项目目录），因为
+  preset 装配会临时切到包目录；桌面 MCP 管理页写的也是这个文件。桌面端改完，
   重启机器人进程即可生效。文件格式是 `{"servers": {"<name>": {...}}}`。
 - `command` 走 stdio（不经过 shell，参数按数组传给进程）；`url` 走
   Streamable HTTP（POST JSON-RPC，响应可为 `application/json` 或

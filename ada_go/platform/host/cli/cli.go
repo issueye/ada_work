@@ -570,6 +570,13 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 		case "fs-local":
 			setManifestConfig(m, "workspace", cwd)
 			setManifestConfig(m, "tmp", filepath.Join(cwd, ".ada-tmp"))
+		case "mcp-client":
+			// loadTarget 会把进程切到装配基目录;mcp-client 的默认 .ada/mcp.json
+			// 若按进程 cwd 找会落到发布包目录。ACP 的工作区根是启动时的 cwd,
+			// 这里显式指到用户项目的 .ada/mcp.json,和桌面 MCP 管理页写的是同一个文件。
+			if _, ok := m.Config["file"]; !ok {
+				setManifestConfig(m, "file", filepath.Join(cwd, ".ada", "mcp.json"))
+			}
 		case "shell-local":
 			// 有 workspace 服务时根由链解析,不覆盖;独立模式才落到 cwd。
 			if managed {
