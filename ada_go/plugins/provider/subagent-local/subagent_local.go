@@ -141,10 +141,12 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 	out, runErr := b.runner.RunScoped(runCtx, child, req.Prompt, seamagent.RunOptions{
 		Model: req.Model, PromptSuffix: req.PromptSuffix, Tools: req.Tools,
 	})
+	// 先停订阅(它会把排队的事件发完),再发 done:运行期快照不能因为
+	// 队列里还有事件就被 done 抢先关掉。
+	stopWatch()
 	if req.OnUpdate != nil {
 		req.OnUpdate(subagent.Update{Kind: "done", ChildSessionID: child.ID()})
 	}
-	stopWatch()
 	res := subagent.Result{
 		ChildSessionID: child.ID(),
 		Status:         tools.StatusOK,
@@ -211,8 +213,10 @@ func (b *backend) watch(ctx context.Context, child session.Session, req subagent
 
 	updates, dispose := child.Subscribe(1)
 	stop := make(chan struct{})
+	exited := make(chan struct{})
 	var once sync.Once
 	go func() {
+		defer close(exited)
 		for {
 			select {
 			case ev, ok := <-updates:
@@ -223,7 +227,21 @@ func (b *backend) watch(ctx context.Context, child session.Session, req subagent
 					emit(u)
 				}
 			case <-stop:
-				return
+				// 停止前先把已排队的事件交给 OnUpdate:通道有缓冲,调度慢时
+				// 这些事件还停在队列里,直接关停会让运行期快照只剩 start。
+				for {
+					select {
+					case ev, ok := <-updates:
+						if !ok {
+							return
+						}
+						if u, ok := updateOf(ev, child.ID()); ok {
+							emit(u)
+						}
+					default:
+						return
+					}
+				}
 			}
 		}
 	}()
@@ -246,6 +264,7 @@ func (b *backend) watch(ctx context.Context, child session.Session, req subagent
 	return func() {
 		once.Do(func() {
 			close(stop)
+			<-exited
 			_ = dispose(ctx)
 			if deltaDispose != nil {
 				_ = deltaDispose(ctx)

@@ -6,8 +6,10 @@ package subagentlocal_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/kernel"
@@ -122,9 +124,13 @@ func TestSubagentEndToEnd(t *testing.T) {
 	if res.Text != "父结论" || res.Steps != 2 {
 		t.Fatalf("父结果 = %+v", res)
 	}
+	// 进度事件是同步广播,但子代理的收尾与 token 增量可能晚于父轮返回:
+	// 用带超时的等待收集,避免把调度时序当成契约。
 	var liveRunning bool
 	var liveKinds map[string]bool
-	for {
+	var seen []string
+	deadline := time.After(2 * time.Second)
+	for liveKinds == nil || (!liveKinds["assistant"] && !liveKinds["tool"]) {
 		select {
 		case p := <-progress:
 			var d struct {
@@ -138,6 +144,7 @@ func TestSubagentEndToEnd(t *testing.T) {
 			if json.Unmarshal(p.Details, &d) != nil {
 				continue
 			}
+			seen = append(seen, fmt.Sprintf("%s/%d", d.Subagent.Status, len(d.Subagent.Transcript)))
 			if d.Subagent.Status == "running" {
 				liveRunning = true
 				if len(d.Subagent.Transcript) > 0 {
@@ -147,15 +154,12 @@ func TestSubagentEndToEnd(t *testing.T) {
 					}
 				}
 			}
-		default:
-			goto done
+		case <-deadline:
+			// 至少应看到一条带 transcript 的 running 快照;具体条目取决于事件顺序。
+			t.Fatalf("没有拿到带内容的子代理运行期快照: running=%v kinds=%v events=%v", liveRunning, liveKinds, seen)
 		}
 	}
-done:
-	if !liveRunning || (!liveKinds["assistant"] && !liveKinds["tool"]) {
-		// 至少应看到一条带 transcript 的 running 快照;具体条目取决于事件顺序。
-		t.Fatalf("没有拿到带内容的子代理运行期快照: running=%v kinds=%v", liveRunning, liveKinds)
-	}
+
 	// 用量包含子代理的两步(20/3、30/4)与父两步。
 	if res.Usage.InputTokens != 100 || res.Usage.OutputTokens != 14 {
 		t.Fatalf("父轮用量未累加子代理: %+v", res.Usage)
