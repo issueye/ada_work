@@ -26,7 +26,8 @@ import (
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/platform/preset"
-	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
+	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
+	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	seamsession "github.com/issueye/ada_go_v2/plugins/seam/session"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
@@ -437,14 +438,16 @@ func cmdAgent(args []string, out, errOut io.Writer) int {
 	}
 	defer func() { _ = app.Stop(context.Background()) }()
 
-	raw, err := app.Root().Service("agent")
+	// 走 seam/agent 而不是 core/agent-loop 的具体类型:换一个 agent 实现时
+	// ada agent 仍能工作,控制层也不必认识 core 插件的内部类型。
+	raw, err := app.Root().Service("agent.runner")
 	if err != nil {
-		fmt.Fprintln(errOut, "没有 agent 服务:", err)
+		fmt.Fprintln(errOut, "没有 agent.runner 服务(需要在 preset 里启用 agent-loop):", err)
 		return 1
 	}
-	ag, ok := raw.(*agentloop.Agent)
+	ag, ok := raw.(seamagent.Runner)
 	if !ok {
-		fmt.Fprintln(errOut, "agent 服务类型不正确")
+		fmt.Fprintln(errOut, "agent.runner 类型不正确")
 		return 1
 	}
 	ctx := context.Background()
@@ -521,7 +524,7 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	}
 	// 宿主的供应商选择(ada_chat 的模型设置)在 ACP 模式下也生效:
 	// 不读这套环境变量时,acp-release 的 llm-replay 会一直用回放脚本作答。
-	if err := catalog.ApplyProviderOverride(manifests, catalog.ProviderOverrideFromEnv(os.Getenv)); err != nil {
+	if err := providerOverride(manifests, os.Getenv); err != nil {
 		fmt.Fprintln(errOut, "供应商覆盖失败:", err)
 		return 1
 	}
@@ -575,6 +578,22 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 			setManifestConfig(m, "workspace", cwd)
 			setManifestConfig(m, "tmp", filepath.Join(cwd, ".ada-tmp"))
 		}
+	}
+}
+
+// providerOverride 把宿主注入的供应商选择折成清单覆盖:环境变量语义属于宿主,
+// catalog 只做机械改写。未知 provider 报错,不静默回落。
+func providerOverride(manifests []*plugin.Manifest, getenv func(string) string) error {
+	switch provider := strings.ToLower(strings.TrimSpace(getenv("ADA_LLM_PROVIDER"))); provider {
+	case "":
+		return nil
+	case "openai":
+		model := catalog.PickNonBlank(getenv("ADA_LLM_MODEL"), openai.DefaultModel)
+		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-openai", DisableID: "llm-replay", AgentID: "agent-loop", Model: model, Config: map[string]any{"endpoint": catalog.PickNonBlank(getenv("ADA_LLM_ENDPOINT"), openai.DefaultEndpoint), "model": model, "apiKeyEnv": "ADA_LLM_API_KEY"}})
+	case "replay":
+		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-replay", DisableID: "llm-openai", AgentID: "agent-loop", Model: catalog.PickModel(manifests, "llm-replay", getenv("ADA_LLM_MODEL"), "replay")})
+	default:
+		return fmt.Errorf("未知的 LLM provider: %q(只支持 openai / replay)", provider)
 	}
 }
 

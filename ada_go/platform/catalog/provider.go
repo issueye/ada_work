@@ -5,75 +5,85 @@ import (
 	"strings"
 
 	"github.com/issueye/ada_go_v2/platform/plugin"
-	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 )
 
-// DefaultAPIKeyEnv 是 llm-openai 读取密钥的环境变量名。
-const DefaultAPIKeyEnv = "ADA_LLM_API_KEY"
-
-// ProviderOverride 是宿主对 LLM 供应商的运行期选择;Provider 为空表示跟随 preset。
-//
-// 它属于「清单推导」而不是某个宿主适配器:CLI 与 server 都用它把
-// 同一套宿主环境变量折成清单的 disable/config;放在 host/* 会让三处各写一份。
-type ProviderOverride struct {
-	Provider  string // openai | replay
-	Endpoint  string
-	Model     string
-	APIKeyEnv string // 密钥所在环境变量名;空用 DefaultAPIKeyEnv
+// Switch 描述一次「按宿主选择改清单」的机械动作:启用一个 provider、停用另一个、
+// 合并配置并改写 agent 的模型。它不读环境变量、不认识具体 provider:
+// 清单 id、配置与默认值全部由调用方(host)传入,catalog 只做清单推导。
+type Switch struct {
+	// EnableID 是要启用的 provider 清单 id,必须存在于 manifests。
+	EnableID string
+	// DisableID 是要停用的另一个 provider 清单 id;不存在时忽略。
+	DisableID string
+	// AgentID 是要改写 model 的 agent 清单 id;为空时不改写。
+	AgentID string
+	// Config 合并进启用清单的配置。
+	Config map[string]any
+	// Model 写进 AgentID 清单的 model;为空时保持 preset 原值。
+	Model string
 }
 
-// ProviderOverrideFromEnv 读取宿主注入的供应商选择环境变量。
-func ProviderOverrideFromEnv(getenv func(string) string) ProviderOverride {
-	return ProviderOverride{
-		Provider:  strings.TrimSpace(getenv("ADA_LLM_PROVIDER")),
-		Endpoint:  strings.TrimSpace(getenv("ADA_LLM_ENDPOINT")),
-		Model:     strings.TrimSpace(getenv("ADA_LLM_MODEL")),
-		APIKeyEnv: DefaultAPIKeyEnv,
+// ApplySwitch 按宿主的 Switch 改清单;EnableID 不在 preset 时报错,不静默回落
+// (否则宿主会以为自己选的 provider 生效了,实际仍在用 preset 默认)。
+func ApplySwitch(manifests []*plugin.Manifest, sw Switch) error {
+	enable := findManifest(manifests, sw.EnableID)
+	if enable == nil {
+		return fmt.Errorf("preset 不包含 %s,无法按宿主选择启用", sw.EnableID)
 	}
-}
-
-// ApplyProviderOverride 按宿主选择打开一个 provider、关掉另一个,并把 agent-loop
-// 指到对应模型;它只改清单的配置与 disable 状态,不碰插件身份与依赖图。
-//
-// 目标插件不在 preset 里(或还没被 enable 收口)时报错:静默回落会让宿主以为
-// 自己选的模型生效了,实际仍在用 preset 的默认回放。
-func ApplyProviderOverride(manifests []*plugin.Manifest, ov ProviderOverride) error {
-	provider := strings.ToLower(strings.TrimSpace(ov.Provider))
-	if provider == "" {
-		return nil // 跟随 preset
+	enable.Disabled = false
+	if disable := findManifest(manifests, sw.DisableID); disable != nil {
+		disable.Disabled = true
 	}
-	openaiM := findManifest(manifests, "llm-openai")
-	replayM := findManifest(manifests, "llm-replay")
-	switch provider {
-	case "openai":
-		if openaiM == nil {
-			return fmt.Errorf("preset 不包含 llm-openai,无法切到 OpenAI 兼容端点")
-		}
-		openaiM.Disabled = false
-		if replayM != nil {
-			replayM.Disabled = true
-		}
-		endpoint := firstNonBlank(ov.Endpoint, openai.DefaultEndpoint)
-		model := firstNonBlank(ov.Model, openai.DefaultModel)
-		setManifestConfig(openaiM, "endpoint", endpoint)
-		setManifestConfig(openaiM, "model", model)
-		setManifestConfig(openaiM, "apiKeyEnv", firstNonBlank(ov.APIKeyEnv, DefaultAPIKeyEnv))
-		setManifestConfig(findManifest(manifests, "agent-loop"), "model", model)
-	case "replay":
-		if replayM == nil {
-			return fmt.Errorf("preset 不包含 llm-replay,无法切到回放")
-		}
-		replayM.Disabled = false
-		if openaiM != nil {
-			openaiM.Disabled = true
-		}
-		// 宿主按机器人选了回放模型时,只有 preset 的 models 里确实有它才采用;
-		// 不在列表里就用 preset 默认,避免 agent-loop 指向一个不存在的模型。
-		setManifestConfig(findManifest(manifests, "agent-loop"), "model", replayModel(replayM, ov.Model))
-	default:
-		return fmt.Errorf("未知的 LLM provider: %q(只支持 openai / replay)", provider)
+	for key, value := range sw.Config {
+		setManifestConfig(enable, key, value)
+	}
+	if sw.AgentID != "" && sw.Model != "" {
+		setManifestConfig(findManifest(manifests, sw.AgentID), "model", sw.Model)
 	}
 	return nil
+}
+
+// PickModel 按 provider 清单的 models/defaultModel 选模型:want 在列表里就用它,
+// 否则回落到清单默认模型,再退到 fallback。它只读清单数据,不判断 provider 类型。
+func PickModel(manifests []*plugin.Manifest, id, want, fallback string) string {
+	m := findManifest(manifests, id)
+	if m == nil {
+		return fallback
+	}
+	want = strings.TrimSpace(want)
+	if want != "" {
+		if models, ok := m.Config["models"].([]any); ok {
+			for _, item := range models {
+				if mm, ok := item.(map[string]any); ok {
+					if mid, ok := mm["id"].(string); ok && strings.TrimSpace(mid) == want {
+						return want
+					}
+				}
+			}
+		}
+	}
+	if v, ok := m.Config["defaultModel"].(string); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	if models, ok := m.Config["models"].([]any); ok && len(models) > 0 {
+		if first, ok := models[0].(map[string]any); ok {
+			if mid, ok := first["id"].(string); ok && strings.TrimSpace(mid) != "" {
+				return strings.TrimSpace(mid)
+			}
+		}
+	}
+	return fallback
+}
+
+// PickNonBlank 返回第一个去掉空白后非空的值;全为空时返回空串。
+// 它只做字符串选择,宿主把「缺省值」作为参数传进来。
+func PickNonBlank(values ...string) string {
+	for _, v := range values {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // findManifest 按 id 查找清单;preset 收口后清单可能不存在。
@@ -95,46 +105,4 @@ func setManifestConfig(m *plugin.Manifest, key string, value any) {
 		m.Config = map[string]any{}
 	}
 	m.Config[key] = value
-}
-
-// replayModel 选择回放模型:宿主给 want 且 preset 的 models 里确实有它就用它,
-// 否则回落到 preset 默认模型。
-func replayModel(m *plugin.Manifest, want string) string {
-	want = strings.TrimSpace(want)
-	if want != "" {
-		if models, ok := m.Config["models"].([]any); ok {
-			for _, item := range models {
-				if mm, ok := item.(map[string]any); ok {
-					if id, ok := mm["id"].(string); ok && strings.TrimSpace(id) == want {
-						return want
-					}
-				}
-			}
-		}
-	}
-	return replayDefaultModel(m)
-}
-
-// replayDefaultModel 取回放清单的默认模型,没有就回落到 "replay"。
-func replayDefaultModel(m *plugin.Manifest) string {
-	if v, ok := m.Config["defaultModel"].(string); ok && strings.TrimSpace(v) != "" {
-		return strings.TrimSpace(v)
-	}
-	if models, ok := m.Config["models"].([]any); ok && len(models) > 0 {
-		if first, ok := models[0].(map[string]any); ok {
-			if id, ok := first["id"].(string); ok && strings.TrimSpace(id) != "" {
-				return strings.TrimSpace(id)
-			}
-		}
-	}
-	return "replay"
-}
-
-func firstNonBlank(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
 }

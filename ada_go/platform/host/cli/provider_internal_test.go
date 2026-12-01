@@ -1,0 +1,103 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/plugin"
+	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
+)
+
+func providerManifests() []*plugin.Manifest {
+	return []*plugin.Manifest{
+		{ID: "agent-loop", Config: map[string]any{"model": "replay"}},
+		{ID: "llm-replay", Config: map[string]any{"defaultModel": "replay", "models": []any{
+			map[string]any{"id": "replay"},
+			map[string]any{"id": "replay-fast"},
+		}}},
+		{ID: "llm-openai", Disabled: true, Config: map[string]any{}},
+	}
+}
+
+// TestProviderOverrideOpenAI 宿主选 OpenAI 兼容端点:启用 openai、停用 replay,
+// 端点/模型取环境变量,缺省用 provider 默认值。
+func TestProviderOverrideOpenAI(t *testing.T) {
+	ms := providerManifests()
+	env := map[string]string{
+		"ADA_LLM_PROVIDER": "openai",
+		"ADA_LLM_ENDPOINT": "https://example.com/v1",
+		"ADA_LLM_MODEL":    "mock-model",
+	}
+	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
+		t.Fatalf("覆盖失败: %v", err)
+	}
+	openaiM := manifestByID(ms, "llm-openai")
+	replayM := manifestByID(ms, "llm-replay")
+	if openaiM.Disabled || !replayM.Disabled {
+		t.Fatalf("openai/replay 启用状态不符: openai=%v replay=%v", openaiM.Disabled, replayM.Disabled)
+	}
+	if openaiM.Config["endpoint"] != "https://example.com/v1" || openaiM.Config["model"] != "mock-model" {
+		t.Fatalf("端点/模型未写入: %v", openaiM.Config)
+	}
+	if openaiM.Config["apiKeyEnv"] != "ADA_LLM_API_KEY" {
+		t.Fatalf("apiKeyEnv=%v", openaiM.Config["apiKeyEnv"])
+	}
+	if got := manifestByID(ms, "agent-loop").Config["model"]; got != "mock-model" {
+		t.Fatalf("agent-loop model=%v", got)
+	}
+
+	// 只给 provider 时用 llm-openai 的默认端点与模型。
+	ms = providerManifests()
+	env = map[string]string{"ADA_LLM_PROVIDER": "openai"}
+	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
+		t.Fatalf("覆盖失败: %v", err)
+	}
+	if got := manifestByID(ms, "llm-openai").Config; got["endpoint"] != openai.DefaultEndpoint || got["model"] != openai.DefaultModel {
+		t.Fatalf("默认值未生效: %v", got)
+	}
+}
+
+// TestProviderOverrideReplay 切回回放:选 preset 里存在的模型,未知模型回落默认。
+func TestProviderOverrideReplay(t *testing.T) {
+	ms := providerManifests()
+	env := map[string]string{"ADA_LLM_PROVIDER": "replay", "ADA_LLM_MODEL": "replay-fast"}
+	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
+		t.Fatalf("覆盖失败: %v", err)
+	}
+	if got := manifestByID(ms, "agent-loop").Config["model"]; got != "replay-fast" {
+		t.Fatalf("应使用列表里的回放模型: %v", got)
+	}
+
+	ms = providerManifests()
+	env = map[string]string{"ADA_LLM_PROVIDER": "replay", "ADA_LLM_MODEL": "no-such-model"}
+	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
+		t.Fatalf("覆盖失败: %v", err)
+	}
+	if got := manifestByID(ms, "agent-loop").Config["model"]; got != "replay" {
+		t.Fatalf("未知模型应回落默认: %v", got)
+	}
+}
+
+// TestProviderOverrideEmptyAndUnknown 空 provider 跟随 preset;未知 provider 与缺插件报错。
+func TestProviderOverrideEmptyAndUnknown(t *testing.T) {
+	ms := providerManifests()
+	if err := providerOverride(ms, func(string) string { return "" }); err != nil {
+		t.Fatalf("空 provider 应跟随 preset: %v", err)
+	}
+	if err := providerOverride(ms, func(string) string { return "vendor-x" }); err == nil ||
+		!strings.Contains(err.Error(), "未知的 LLM provider") {
+		t.Fatalf("未知 provider 应报错,得到 %v", err)
+	}
+	if err := providerOverride(nil, func(string) string { return "openai" }); err == nil {
+		t.Fatal("preset 缺 llm-openai 时应报错,不能静默回落")
+	}
+}
+
+func manifestByID(manifests []*plugin.Manifest, id string) *plugin.Manifest {
+	for _, m := range manifests {
+		if m.ID == id {
+			return m
+		}
+	}
+	return nil
+}
