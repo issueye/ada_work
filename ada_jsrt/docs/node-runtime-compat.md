@@ -34,7 +34,25 @@
 | `util` / `assert` | C1 | 常用函数；`inspect` 为简化实现 |
 | `readline` / `readline/promises` | C1 | 基于流；无完整终端能力 |
 | `tty` / `perf_hooks` | C1 | 轻量实现 |
+| `fetch` 与 Web API | C1 | moejs `webapi`（见下节）；逐请求（含重定向）走 `Net` 规则，受请求/响应字节上限与拨号/空闲超时约束 |
 | `worker_threads` / `inspector` / `cluster` | C0 | 不提供 |
+
+## Web API（`jsrt/webapi.go`）
+
+| 全局 | 状态 | 说明 |
+| --- | --- | --- |
+| `fetch`、`Headers`、`Request`、`Response` | C1 | 响应体为流式 `ReadableStream`；body 方法只有 `text/json/arrayBuffer/bytes` |
+| `URL`、`URLSearchParams` | C1 | WHATWG URL；与 `node:url` 模块的 `URL` 不是同一个类 |
+| `ReadableStream` / `WritableStream` / `TransformStream` | C1 | webapi 的 WHATWG 实现；`node:stream/web` 仍是最小互操作层 |
+| `AbortController` / `AbortSignal` | C1 | 含 `timeout`/`any`；`reason` 默认是 `DOMException`（见「已知差异」第 8 条） |
+| `DOMException`、`Event`、`EventTarget`、`performance` | C1 | 由 webapi 提供 |
+| `Blob`、`File`、`FormData`、`WebSocket` | C0 | 不提供；`Response.blob()/formData()` 会失败 |
+
+- 有没有网络能力与 `node:net`/`node:http` 同一判定：宿主装了出站网络（`Host.NetDial`/`HTTPDo`/`TLSDial`）或启用 `NetPermission` 才有；两者都没有时 `fetch` 每次以 `TypeError`（cause `no network`）失败。
+- 未配置 `NetPermission` 策略时 fetch 直连（与 `node:net`/`node:http` 一致，守卫无策略时是空操作）；启用后逐请求判定 scheme/host/port、`Deny`、`Protocols` 与解析后的 IP（私网/CIDR），重定向目标同样判定。
+- `MaxRequestBytes`：已知长度在发出前拒绝，流式请求体边写边数；`MaxResponseBytes`：`Content-Length` 超限在响应头失败，流式超限读时报 `TypeError`；`DialTimeout`/`IdleTimeout` 落到 Transport；`MaxConnections` 不适用于 fetch。
+- Transport 从 `http.DefaultTransport` 克隆，`HTTP_PROXY` 等环境变量与 `node:http` 一致；走代理时 Allow 与 IP 检查看到的是代理地址。
+- Scoped 模式下在途请求跟随本次调用 ctx；`Close` 中止在途请求并收回连接池。
 
 ## 权限
 
@@ -57,11 +75,14 @@
 
 1. Scoped 下 HTTP 客户端整包缓冲；Resident 下为流式。
 2. zlib 流式实现有 8MiB 输出上限，超过会报错；压缩级别不逐档开放。
-3. Web Streams 只覆盖 `toWeb/fromWeb` 所需的 reader/writer，不是完整 WHATWG。
+3. `node:stream/web` 只覆盖 `toWeb/fromWeb` 所需的 reader/writer；全局 `ReadableStream`/`WritableStream` 由 webapi 提供，是另一套类，两者不保证互相 `instanceof` 成立。
 4. 核心 fs 的瞬态 fd 不精确计入 `MaxOpenFiles`（由 `FSWorkers` 限制）。
 5. `process.nextTick` 使用微任务近似，不保证与 Promise 队列的 Node 级顺序。
 6. 核心 fs 的 `watch` 为轮询，不是 fsnotify；延迟与事件合并不同。
 7. HTTP 请求发出后无法 abort（宿主同步调用不可中断）。
+8. `AbortSignal.reason` 默认是 `DOMException`（`code` 为数字旧码）；`node:net`/`node:http` 会把它归一成 `code=ABORT_ERR` 的 `AbortError`，`fetch` 则按 Fetch 标准原样给出 reason。
+9. fetch 走代理（`HTTP_PROXY` 等）时，IP/私网检查针对的是代理地址，目标主机由代理解析；脚本自己设置的 `Host` 头不参与判定，判定只认 URL。
+10. fetch 不参与 `MaxConnections` 计数（连接池由 Transport 管理）。
 
 ## 验证
 
@@ -73,5 +94,5 @@ go test -count=1 ./...
 go test -race -count=1 ./...
 ```
 
-兼容层端到端用例见 `jsrt/compat_e2e_test.go`；基准见 `jsrt/bench_test.go`；fuzz 种子见 `jsrt/fuzz_test.go` 与 `compile/fuzz_test.go`。  
+兼容层端到端用例见 `jsrt/compat_e2e_test.go`，Web API / fetch 的用例见 `jsrt/webapi_test.go`（另有 `ada_go` 的 `platform/bridge/webapi_test.go` 覆盖插件侧整链）；基准见 `jsrt/bench_test.go`；fuzz 种子见 `jsrt/fuzz_test.go` 与 `compile/fuzz_test.go`。  
 错误堆栈在 `compile.Options{SourceMap: true}` 时会通过 `Artifact.SourceMap` 映射回源文件。

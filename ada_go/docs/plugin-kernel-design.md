@@ -1238,8 +1238,9 @@ Reload(fiber)：
 | `node:child_process` | **仅当授权**，无 shell | `exec` |
 
 全局:`setTimeout`/`setInterval`/`setImmediate`(事件循环,**调用边界内**生效,见
-[event-loop.md](event-loop.md) 与 ADR 0014)、`structuredClone`(引擎自带);
-`console`、`fetch`(webapi)仍是未实现项——裸 Runtime 没有它们,宿主也尚未安装。
+[event-loop.md](event-loop.md) 与 ADR 0014)、`structuredClone`(引擎自带)、
+`fetch`/`URL`/Streams/`AbortController`(执行层安装的 moejs `webapi`,见
+[node-compat.md](node-compat.md) §5.4);`console` 仍未安装——日志走 `ctx.log`。
 
 **数据面规则**（继承 v1 的核心经验）：大对象不过边界。图片/音频/大文件由 Go 侧持有，JS 只拿 URL 或一次性小句柄；模型流式增量以 `emit` 回调推送（每帧小 JSON），不累积成大数组跨边界。
 
@@ -1761,7 +1762,7 @@ func (b *Broker) Authorize(ctx context.Context, p PluginRef, cap caps.Cap, targe
 
 | 默认 | 值 | 理由 |
 |---|---|---|
-| 网络 | 关闭（无 `fetch`） | 与 v1 一致：`Client == nil` 时每次 `fetch` 报 TypeError |
+| 网络 | 直连（无逐主机门禁） | ADR 0011/0012：网络不改变本地文件，不在强制点范围；`fetch` 与 `node:http` 同一策略 |
 | 文件 | 只读工作区 | 写需显式 `fs.write` |
 | exec/process | 关闭 | 需 `verified` 及以上 + 显式同意 |
 | 动态代码 | 关闭 | 防 `eval` 绕过静态审计 |

@@ -121,6 +121,10 @@ export function apply(ctx, config) {
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec）、
   `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history）、
   `ada:store`、`node:*`（宿主内置的 Node 兼容模块，见 [node-compat.md](node-compat.md)）。
+- 可用全局：`fetch`/`Headers`/`Request`/`Response`/`URL`/`ReadableStream`/`AbortController`
+  （执行层安装的 moejs `webapi`，见 [node-compat.md](node-compat.md) §5.4）；没有 `console`，
+  日志用 `ctx.log`。`fetch` 与 `node:http` 一样是直连（无逐主机门禁），需要超时/取消时用
+  `AbortSignal`。
 - 工具 `input` 是 JSON Schema；`readOnly` 参与审批与并行判定；
   返回值可以是字符串，或 `{status, content, details}`。
 - `ada:fs` / `ada:shell` 会经过策略装饰器链：沙箱、workspace、caps、审批仍然生效。

@@ -148,8 +148,8 @@ moejs 的 `node` 包只实现了一部分 `node:fs`;常用但缺失的元数据�
 末尾没有换行的最后一段也会产出。
 
 `readableWebStream` 只提供**最小 WHATWG 形状**:`getReader()` 的 `read()`/`cancel()`、
-`[Symbol.asyncIterator]`;`pipeTo`/`tee` 明确抛"未实现"。原因是运行时没有全局
-`ReadableStream`(moejs 的 `webapi` 未安装),这里不冒充完整 Streams 标准。
+`[Symbol.asyncIterator]`;`pipeTo`/`tee` 明确抛"未实现"。它与执行层安装的全局
+`ReadableStream`(moejs `webapi`,见 §5.4)不是同一个类,两者不能互相 `instanceof`。
 
 **`opendir` / `Dir`**:`opendirSync`+`readSync`+`closeSync`(同步)、
 `opendir`+`Dir.read(cb)`/`close(cb)`(回调)、`fs.promises.opendir`(返回的 `Dir` 支持
@@ -281,16 +281,41 @@ zlib 校验失败)一律抛错,不返回近似结果。
 边界:跨边界只传 base64(不传二进制对象);单次输入 ≤ 8 MiB;算法白名单在 JS 侧校验,
 未知算法抛 `ERR_CRYPTO_INVALID_DIGEST`。
 
+## 5.4 Web API 全局:`fetch` / `URL` / Streams / `AbortController`
+
+执行层(`ada_jsrt/jsrt/webapi.go`)在装配时用 moejs 的 `webapi` 安装 Web 全局:
+
+- **有**:`fetch`、`Headers`、`Request`、`Response`、`URL`、`URLSearchParams`、
+  `ReadableStream`/`WritableStream`/`TransformStream`、`DOMException`、`Event`/`EventTarget`、
+  `AbortController`/`AbortSignal`(含 `timeout`/`any`)、`performance`;
+- **没有**:`Blob`/`File`/`FormData`/`WebSocket`;`Response` 只有 `text/json/arrayBuffer/bytes`;
+- **网络仍然直连**:与 §5 的 `node:http`/`net`/`dns` 一致,`Permissions.Net` 零值时不做逐主机门禁
+  (ADR 0011/0012 的结论没有变);fetch 在网络能力的判定上也与它们一致——宿主装了
+  `NetDial`/`HTTPDo`/`TLSDial` 或启用 `NetPermission` 才有出口(本仓库两者都有:bridge 注入
+  `nodeDial`/`nodeHTTPDo`,所以插件可以直接 `await fetch(...)`);两者都没有时 `fetch` 每次以
+  `TypeError`(cause `no network`)失败。宿主若显式配置 `NetPermission`,fetch 与 node 模块共用同一套
+  Allow/Deny/私网 IP 规则,重定向目标也逐跳判定;
+- **上限**:`MaxRequestBytes`/`MaxResponseBytes` 在配置了 `NetPermission` 时生效;`DialTimeout`/
+  `IdleTimeout` 落到 Go Transport;`MaxConnections` 不适用于 fetch;
+- **中止只有一套**:`AbortController` 由 webapi 提供,`prelude` 不再自建 polyfill;`node:net`/`node:http`
+  把它给出的 `DOMException` 归一成 `code=ABORT_ERR` 的 `AbortError`;
+- **代理**:Transport 从 `http.DefaultTransport` 克隆,`HTTP_PROXY` 等环境变量与 `node:http` 一致;
+  走代理时 IP/私网检查作用在代理地址上。
+
+`fetch` 与 `node:http` 的分工:`node:http` 是同步、整包、不跟随重定向的最小客户端(§5);
+`fetch` 是标准形状、可流式读响应体、可 `await`,需要 Web 生态写法时用它。
+
 ## 6. 测试
 
 ```powershell
-go test ./platform/bridge -run 'NodeBuiltins|NodeHTTP|NodeZlib|NodeChild|JSShell|JSTool'
+go test ./platform/bridge -run 'NodeBuiltins|NodeHTTP|NodeZlib|NodeChild|JSShell|JSTool|FetchGlobal'
 (cd ../ada_jsrt; go test ./jsrt)
 (cd ../ada_jsrt; go test ./jsrt -run 'Await|Timer|Loop')   # 事件循环(见 event-loop.md)
 (cd ../ada_jsrt; go test ./jsrt -run 'NodeFSExt')          # node:fs 补齐 API 的三形态与错误码
 (cd ../ada_jsrt; go test ./jsrt -run 'TestNodeTimers|TestNodeStream|TestNodeReadline|TestNodePerfHooks|TestNodeTty')
 (cd ../ada_jsrt; go test ./jsrt -run 'TestNodeCrypto')     # 摘要/HMAC/PBKDF2 向量与随机、定长比较
 (cd ../ada_jsrt; go test ./jsrt -run 'TestNodeFS')        # fd 族 / 文件流 / FileHandle / Dir / watch 轮询
+(cd ../ada_jsrt; go test ./jsrt -run 'TestFetch|TestWebAPIGlobals')  # fetch/Web API 与 AbortSignal
 ```
 
 `TestNodeBuiltins` 覆盖:

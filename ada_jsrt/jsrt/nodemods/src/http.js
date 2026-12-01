@@ -81,12 +81,20 @@ function httpError(message, code) {
   return err;
 }
 
+// abortErrorFrom 把 signal.reason 归一成 Node 形状的 AbortError。
+//
+// webapi 的 AbortSignal 默认 reason 是 DOMException（Error 的子类，但 code 是
+// 数字旧码），直接透出会让 `err.code` 变成 20 而不是 node:http 约定的
+// ABORT_ERR；所以这里把 DOMException 重新包成 AbortError，脚本自己传的
+// reason（真正的 Error）仍然原样返回。DOMException 本体保留在 cause 上。
 function abortErrorFrom(signal) {
   const reason = signal && signal.reason;
-  if (reason instanceof Error) return reason;
+  const isDOMException = typeof DOMException === "function" && reason instanceof DOMException;
+  if (reason instanceof Error && !isDOMException) return reason;
   const err = new Error("The operation was aborted");
   err.name = "AbortError";
   err.code = "ABORT_ERR";
+  if (reason !== undefined && reason !== null) err.cause = reason;
   return err;
 }
 

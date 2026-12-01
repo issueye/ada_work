@@ -176,6 +176,14 @@ func (r *Runtime) runCall(build func(rt *moejs.Runtime, ok, fail moejs.Value) er
 	}
 
 	c := &loopCall{res: make(chan callResult, 1)}
+	// Scoped 模式下让 fetch 的请求跟随本次调用的 ctx：调用超时/取消时在途请求
+	// 立刻失败，而不是一直挂到运行时关闭。常驻模式不加这层——那里的 fetch
+	// 属于进程生命周期，不该被某一次调用带走。
+	if r.mode != LoopResident {
+		if api := r.webAPIHandle(); api != nil {
+			api.SetContext(r.currentContext())
+		}
+	}
 	runErr := loop.Run(func(rt *moejs.Runtime) error {
 		ok := rt.Function("__adaOK", 1, func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
 			var v any

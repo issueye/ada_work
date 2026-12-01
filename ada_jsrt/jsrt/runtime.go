@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,6 +27,7 @@ import (
 	"github.com/MoeForge/moejs/engine"
 	"github.com/MoeForge/moejs/eventloop"
 	mojsnode "github.com/MoeForge/moejs/node"
+	"github.com/MoeForge/moejs/webapi"
 
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_jsrt/jsrt/nodemods"
@@ -217,6 +219,8 @@ type Options struct {
 	// Logf 接收 JS 侧 ctx.log / __adaLog 的日志;nil 表示丢弃。
 	Logf func(format string, args ...any)
 	// OnEvent 接收权限、异常、退出等可观测事件;nil 表示丢弃。
+	// 多数事件在 worker goroutine 上产生,但 fetch 的权限判定发生在请求 goroutine,
+	// 所以实现必须线程安全(只碰共享状态时自己加锁)。
 	OnEvent func(Event)
 	// Host 提供 ctx.provide / ctx.emit 的落地实现。
 	Host Host
@@ -265,8 +269,13 @@ type Runtime struct {
 	mu      sync.Mutex
 	raw     *moejs.Runtime
 	nodeAPI *mojsnode.API
-	hooks   map[string]moejs.Hook
-	host    moejs.Value // 传给 apply 的 ctx 对象;只在 worker goroutine 上使用
+	// webAPI 是 moejs webapi 的安装句柄(见 webapi.go):fetch/URL/Streams/
+	// AbortController 由它提供,Close 时必须一起停掉在途请求。
+	webAPI *webapi.API
+	// webAPITransport 是 fetch 用的连接池,随运行时收回 idle 连接。
+	webAPITransport *http.Transport
+	hooks           map[string]moejs.Hook
+	host            moejs.Value // 传给 apply 的 ctx 对象;只在 worker goroutine 上使用
 	// loop 是这个运行时的事件循环(见 loop.go)。它在 worker goroutine 上以
 	// 「一次调用一次 Run」的方式驱动,不后台常驻。
 	loop   *eventloop.Loop
@@ -596,6 +605,11 @@ func (r *Runtime) load(ctx context.Context) error {
 	r.mu.Lock()
 	r.loop = loop
 	r.mu.Unlock()
+	// Web API 先于 Node 模块与插件模块求值存在:AbortController 由它提供,
+	// prelude 只补 queueMicrotask 这类引擎缺少的边角。
+	if err := r.installWebAPI(ctx, loop); err != nil {
+		return err
+	}
 	if err := r.installNode(raw, loop); err != nil {
 		return err
 	}
@@ -2780,6 +2794,9 @@ func (r *Runtime) Close(ctx context.Context) error {
 	if api != nil {
 		_ = api.Close()
 	}
+	// fetch 在途请求与连接池都要在循环停掉之前收:webapi 的 Close 会取消请求上下文,
+	// 让它们的 promise 在循环还能跑的时候结算成 TypeError。
+	r.closeWebAPI()
 	r.closeAllFDs()
 	r.closeNodeRoot()
 	r.releaseLoopHold()
@@ -2810,6 +2827,7 @@ func (r *Runtime) shutdown() {
 	if api != nil {
 		_ = api.Close()
 	}
+	r.closeWebAPI()
 	r.closeAllFDs()
 	r.closeNodeRoot()
 	r.releaseLoopHold()

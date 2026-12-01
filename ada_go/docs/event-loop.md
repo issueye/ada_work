@@ -121,7 +121,8 @@ export function __adaInvokeFn(fn, thisArg, argsJSON, onOK, onErr) { ... }
 - `waterfall` 中间件保持同步(`next` 是同步回落),不要在里面 await;
 - `node:fs` 有 fs/workspace 装饰器时仍不可用(策略绕不过去,这是有意的);
 - Resident 下 `fs.watch/watchFile` 是轮询实现,不是 fsnotify(ADR 0016 §8);
-- `console`/`fetch`/`URL` 全局仍未安装(见 [node-compat.md](node-compat.md) §5.1)。
+- `console` 全局仍未安装(日志走 `ctx.log`);`fetch`/`URL`/Streams/`AbortController` 由执行层安装的
+  moejs `webapi` 提供,`fetch` 在 Scoped 下的在途请求跟随本次调用 ctx(见 [node-compat.md](node-compat.md) §5.4)。
 
 ## 6. 测试
 

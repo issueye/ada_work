@@ -119,7 +119,7 @@
 - 进程/OS 级隔离；本权限模型是**同进程 API 级白名单**，不是沙箱；
 - CPU 抢占；事件循环被死循环卡住时无法恢复（scoped 模式可中断，resident 模式视为损坏）；
 - `process.exit` 直接杀宿主进程；
-- HTTP/2、QUIC、WebSocket、`fetch`（可作为后续扩展）；
+- HTTP/2、QUIC、WebSocket、`Blob/File/FormData`（可作为后续扩展；`fetch` 已接入，见 §4.7 与兼容矩阵）；
 - 性能与 Node 对齐。
 
 ---
@@ -136,7 +136,7 @@
 ┌───────────────┴──────────────────────────────────────────────┐
 │ JS 运行时（Go）                                               │
 │  Runtime / Loop（Scoped | Resident） / 模块装载 / 生命周期     │
-│  __adaHost / __adaEntry / 全局（AbortController 等）           │
+│  __adaHost / __adaEntry / 全局（fetch / URL / AbortController 等，来自 webapi）│
 └───────────────▲──────────────────────────────────────────────┘
                 │ 原生调用（JSON / base64 / handle）
 ┌───────────────┴──────────────────────────────────────────────┐
@@ -241,14 +241,15 @@ globalThis.__adaReady?.();
 
 `process.exitCode` 可写；`beforeExit` 暂不支持（eventloop 没有 idle 回调），列为后续项。
 
-### 4.7 AbortController / AbortSignal
+### 4.7 AbortController / AbortSignal 与 Web API（fetch）
 
-moejs 未安装 `webapi`，当前没有全局 `AbortController`。在 boot 中提供一个最小 polyfill：
+`AbortController` / `AbortSignal` 现在由 moejs 的 `webapi` 提供（`jsrt/webapi.go` 在创建事件循环后立即 `webapi.Install`），prelude 不再手写 polyfill：
 
-- `AbortController { signal, abort(reason) }`；
-- `AbortSignal { aborted, reason, addEventListener/removeEventListener, throwIfAborted }`；
-- 可选 `AbortSignal.timeout(ms)`、`AbortSignal.any([...])`；
-- `http`、`fs`（支持 signal 的 API）、`timers/promises`、`stream` 使用它。
+- **为什么只能有一个来源**：fetch 只接受 webapi 自己的 `AbortSignal` 实例，自建 polyfill 会在 `instanceof` 处被当成非法类型；fs、`timers/promises`、`http`、`net` 又共用同一个全局，所以不能并存两套。
+- **中止语义**：webapi 的默认 `reason` 是 `DOMException`（`name=AbortError`，`code` 是数字旧码）。`node:net`、`node:http` 的 `abortErrorFrom` 会把它归一成 `code=ABORT_ERR` 的 `AbortError`（`DOMException` 留在 `cause` 上），脚本自定义的 `reason` 原样透出——与改造前的 polyfill 行为一致。
+- **fetch 的出口与上限**：有没有网络能力与 `node:net`/`node:http` 同一判定（宿主装 `NetDial`/`HTTPDo`/`TLSDial`，或启用 `NetPermission`）；都没有时 `fetch` 仍存在，但每次以 `TypeError`（cause `no network`）失败。有网络时 `webapi.Options.Allow` 逐请求（含每次重定向）调用 `checkNetHTTP`，与 `node:net`/`node:http` 共用 `NetPermission`；`Client` 用每个运行时自己的 Transport，落地 `DialTimeout`/`IdleTimeout` 与 `MaxResponseBytes`（流式读取时越界即报错），`MaxRequestBytes` 在发出前或边写边数。未配置策略时与既有网络能力一致：直连，约束交给宿主网络环境。
+- **生命周期**：Scoped 模式下在途请求跟随本次调用的 ctx；`Close` 停掉所有在途请求并收回连接池。
+- **没有提供**：`Blob/File/FormData/WebSocket`，`Response` 无 `blob()/formData()`。
 
 ### 4.8 已知偏差（必须写进文档与测试）
 
@@ -901,7 +902,7 @@ await new Promise((resolve, reject) => {
 4. **HTTP 服务端**：`net/http` 的 `Request/ResponseWriter` 与 Node 的 `IncomingMessage/ServerResponse` 映射成本；是否需要支持 `Upgrade`？
 5. **TLS**：是否支持客户端证书、自定义 CA、`rejectUnauthorized` 的默认值。
 6. **child_process**：是否开放 `spawn`（stdio 流）？建议先只做 `execFile` + 严格权限。
-7. **Web API**：`fetch`、`WebSocket`、`Blob/File`、`TextEncoder` 是否纳入下一阶段。
+7. **Web API**：`fetch` 已接入（moejs `webapi` + `NetPermission`，见 §4.7）；`WebSocket`、`Blob/File/FormData` 仍未提供，是否纳入下一阶段待定。
 8. **权限审批**：是否需要动态审批/临时提权（类似 `ada_go` 的 approval seam）？
 9. **与 `jscore` 的关系**：本设计先在 `jsrt` 内实现；若后续抽 `jscore`，权限 Guard 与 Provider 应留在适配层还是核心层？
 
@@ -925,7 +926,8 @@ await new Promise((resolve, reject) => {
 | `child_process` | C1 execFile | C1 + 权限 + 限额 |
 | `process` | C1 受限（env 白名单、exit 策略、process.on） | C1 + process 事件 |
 | `worker_threads`/`cluster`/`inspector`/`vm` | 不支持 | 保持不支持 |
-| `fetch`/`WebSocket` | 无 | 后续可选 |
+| `fetch`（含 `Headers`/`Request`/`Response`/`URL`/Streams/`AbortController`） | C1：moejs `webapi` 安装，逐请求（含重定向）走 `NetPermission`，受 `MaxRequestBytes`/`MaxResponseBytes`/`DialTimeout`/`IdleTimeout` 约束 | C2（连接配额、Blob/FormData 待定） |
+| `WebSocket`/`Blob`/`File`/`FormData` | 无 | 后续可选 |
 
 ### 参考
 

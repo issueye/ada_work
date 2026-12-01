@@ -99,7 +99,7 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 | `Permissions` | 文件/网络/子进程/env 白名单；四种作用域均已接入执行入口 |
 | `Limits` | 启动/调用/关闭超时与配额；当前内存上限、FSWorkers、启动超时生效 |
 | `ExitPolicy` | `ExitDeny`（默认，`process.exit` 抛错）或 `ExitRequest`（请求关闭，`Wait` 返回 `ExitError`） |
-| `OnEvent` | 权限拒绝、未处理拒绝等事件回调 |
+| `OnEvent` | 权限拒绝、未处理拒绝等事件回调；可能从请求 goroutine 调用（`fetch` 的权限判定），实现需线程安全 |
 | `MemoryLimit` | JS 堆上限（字节），0 表示不限 |
 | `DisableDynamicCode` | 关闭 `eval` / `Function` 构造器 |
 | `Logf` | 接收 JS 侧 `ctx.log` 与运行时诊断；nil 丢弃 |
@@ -136,6 +136,19 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 - **`node:fs` 补齐层**（`fsx.js` + 宿主原生实现）：`mkdtemp`、`symlink`、`link`、`chmod`、`chown`、`truncate`、`utimes`、文件描述符族、`FileHandle`、`opendir`、文件流等。根固定为 `NodeFSOptions.Root`，脚本看到的是 `Mount`（默认 `/workspace`）；`fs.watch/watchFile` 在 `LoopResident` + `FSPermission.Watch` 下提供轮询实现，`unwatchFile` 可停止 `watchFile`。
 
 进程级能力默认是关闭的：`process.exit` 默认抛错（`ExitRequest` 才请求关闭），`env` 只暴露 `EnvPermission` 白名单，没有 `worker_threads` / `inspector`。
+
+## Web API（fetch / URL / Streams）
+
+`jsrt` 用 moejs 的 `webapi` 安装 Web 全局（见 `jsrt/webapi.go`）。webapi 本身只负责形状，出口、权限与上限由本库决定：
+
+- **有**：`fetch`、`Headers`、`Request`、`Response`、`URL`、`URLSearchParams`、`ReadableStream` / `WritableStream` / `TransformStream`（含 reader/writer、`asyncIterator`）、`DOMException`、`Event` / `EventTarget`、`AbortController` / `AbortSignal`（含 `timeout` / `any`）、`performance`；
+- **没有**：`Blob`、`File`、`FormData`、`WebSocket`；`Response` 的 body 方法只有 `text/json/arrayBuffer/bytes`，没有 `blob()/formData()`；
+- **出口**：有没有网络能力与 `node:net`/`node:http` 同一判定——宿主装了出站网络（`Host.NetDial`/`HTTPDo`/`TLSDial`）或显式启用 `NetPermission` 才有；两者都没有时 `fetch` 仍然存在，但每次以 `TypeError`（cause 为 `no network`）失败，不会给裸运行时凭空开出口；
+- **出口的检查**：`fetch` 走 Go 的 `http.Client`，不经过 `__adaHost`。启用 `NetPermission` 时，每个请求（**含每次重定向**）都过 `checkNetHTTP`：scheme/host/port 规则、`Deny`、`Protocols`、DNS 解析后的私网/CIDR 检查；未配置策略时与 `node:net`/`node:http` 一致直连（约束在宿主网络环境，见 `ada_go` 的 ADR 0011/0012）；
+- **上限与超时**：`MaxRequestBytes`（已知长度在发出前拒绝，流式请求体边写边数）、`MaxResponseBytes`（`Content-Length` 超限在响应头就失败，流式超限在读的过程中让 body 报 `TypeError`）、`DialTimeout` / `IdleTimeout` 落到 Transport；`MaxConnections` 不适用于 fetch（连接池由 Transport 管理）；
+- **代理**：Transport 从 `http.DefaultTransport` 克隆，`HTTP_PROXY` 等环境变量与 `node:http` 行为一致；一旦走代理，Allow 与 IP 检查看到的是代理地址，目标由代理解析；
+- **生命周期**：Scoped 模式下在途请求跟随本次调用的 ctx（调用取消即中止）；Resident 模式下 fetch 属于进程生命周期；`Close` 会中止所有在途请求并收回连接池；
+- **AbortController 只有一个来源**：由 webapi 提供，`prelude` 不再手写 polyfill（两套 `AbortSignal` 互不 `instanceof`，fetch 只认自己的实例）。`node:net`/`node:http` 仍把中止归一成 `code=ABORT_ERR` 的 `AbortError`，脚本自定义的 `reason` 原样透出。
 
 ## 错误
 
@@ -186,7 +199,7 @@ rt, err := jsrt.New(ctx, jsrt.Options{
 - 默认拒绝、`Deny` 优先；`Access=FSReadWrite` 才允许写，写还可由 `WriteAllow` 收窄；
 - 核心 `node:fs` 走 moejs 的 `FSOptions.Allow`，fsx 的每个操作也会检查；fsx 先解析符号链接再判定，避免「允许的链接目录指向被拒绝目录」；
 - `fs.watch` / `fs.watchFile` 已提供轮询实现（需 `LoopResident` 与 `FSPermission.Watch`），默认 500ms，可传 `{ interval }`；`fs.unwatchFile` 可停止 `watchFile`；
-- `Host.NetDial/HTTPDo/DNSLookup` 前会检查 host/port/scheme、DNS 规则，并解析域名后逐个检查 IP（默认拒绝私网/环回，防 DNS rebinding）；
+- `Host.NetDial/HTTPDo/DNSLookup` 前会检查 host/port/scheme、DNS 规则，并解析域名后逐个检查 IP（默认拒绝私网/环回，防 DNS rebinding）；`fetch` 的出站走同一套规则（含重定向）；
 - `node:net` 的 `connect` 现在是异步的（成功后 `connect` 事件，数据经 `readAsync` 泵以 `data` 事件到达，连接前写入会排队），支持 `signal` 中止；`read(n)` 保留为同步扩展；
 - `net.createServer/listen` 可用（需要 `Mode: LoopResident` 与 `NetPermission.Inbound + Listen`）；`http.createServer` 提供 HTTP/1.1 服务端，支持 keep-alive、chunked 请求/响应、`headersTimeout`/`requestTimeout` 与 `maxBodyBytes`；
 - `node:http`/`https` 客户端在 `LoopResident` 下为流式（请求体增量写入、响应 `data` 按到达顺序派发，支持 Content-Length/chunked）；Scoped 下仍是同步整包；`signal` 在请求真正发出前中止，服务端支持 keep-alive/chunked；

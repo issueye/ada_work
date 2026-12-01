@@ -123,8 +123,9 @@ ADA_SECRET_DEEPSEEK_API_KEY=sk-...
 ## 为什么需要补内置库
 
 `node:http` 只提供「一次请求、回调同步投递」的最小客户端
-(见 [node-compat.md](node-compat.md) §5):不跟随重定向(与 Node 一致)、不解压、
-不提供 `fetch`,也**没有 `node:zlib`**。搜索则多一个缺口:JS 侧原本没有任何
+(见 [node-compat.md](node-compat.md) §5):不跟随重定向(与 Node 一致)、不做解码,
+也不负责 HTML 清洗;执行层现在也装了 `fetch`(§5.4),它是标准形状、可流式响应,
+但对 `br` 与归档格式没有解码能力。搜索则还缺一个东西:JS 侧原本没有任何
 **按名读取 secret** 的路径,而 DeepSeek 需要 API key,又不能在 config/日志里出现。
 所以先补执行层,再写插件,而不是在 TS 里绕:
 

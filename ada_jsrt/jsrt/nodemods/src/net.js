@@ -8,12 +8,19 @@ import { EventEmitter } from "node:events";
 
 const host = globalThis.__adaHost;
 
+// abortErrorFrom 把 signal.reason 归一成带 code=ABORT_ERR 的 AbortError。
+//
+// webapi 的 AbortSignal 默认 reason 是 DOMException（Error 的子类，code 却是
+// 数字旧码），直接透出会让脚本拿到的 code 变成 20；这里把它重新包一层，
+// 脚本自己传的 reason（真正的 Error）原样返回，DOMException 保留在 cause 上。
 function abortErrorFrom(signal) {
   const reason = signal && signal.reason;
-  if (reason instanceof Error) return reason;
+  const isDOMException = typeof DOMException === "function" && reason instanceof DOMException;
+  if (reason instanceof Error && !isDOMException) return reason;
   const err = new Error("The operation was aborted");
   err.name = "AbortError";
   err.code = "ABORT_ERR";
+  if (reason !== undefined && reason !== null) err.cause = reason;
   return err;
 }
 
