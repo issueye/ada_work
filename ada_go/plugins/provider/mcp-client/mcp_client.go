@@ -138,15 +138,20 @@ func Plugin() kernel.Plugin {
 		}
 		for _, name := range sortedNames(servers) {
 			sc := servers[name]
+			before := len(h.disposers)
 			conn, err := h.connect(ctx.Context(), name, sc, startup)
 			if err != nil {
-				cleanup(ctx.Context())
-				return nil, kernel.Fail(kernel.CodeInvalid, "mcp-client: 连接 MCP server %q 失败: %v", name, err)
+				// 一个 MCP server 不可用不应该让整个 agent 起不来:记日志、跳过,
+				// 其余 server 与内置工具照常可用。配置错误在日志里可见。
+				ctx.Log().Warn("mcp-client: 跳过 MCP server", "server", name, "err", err)
+				continue
 			}
 			conns = append(conns, conn)
 			if err := h.registerTools(ctx.Context(), conn); err != nil {
-				cleanup(ctx.Context())
-				return nil, kernel.Fail(kernel.CodeInvalid, "mcp-client: 注册 MCP server %q 的工具失败: %v", name, err)
+				ctx.Log().Warn("mcp-client: 注册 MCP 工具失败,跳过", "server", name, "err", err)
+				_ = conn.tr.close()
+				h.rollback(ctx.Context(), before)
+				continue
 			}
 		}
 		return func(c context.Context) error { cleanup(c); return nil }, nil
@@ -165,6 +170,14 @@ func (h *pluginState) close(ctx context.Context) {
 		_ = h.disposers[i](ctx)
 	}
 	h.disposers = nil
+}
+
+// rollback 撤销某个 server 已注册的工具;连接失败/列工具失败时用。
+func (h *pluginState) rollback(ctx context.Context, first int) {
+	for i := len(h.disposers) - 1; i >= first; i-- {
+		_ = h.disposers[i](ctx)
+	}
+	h.disposers = h.disposers[:first]
 }
 
 func (h *pluginState) connect(ctx context.Context, name string, sc serverConfig, startup time.Duration) (*connection, error) {

@@ -55,8 +55,10 @@ mcp__<server>__<tool>
   preset**（尤其是 `args`，会出现在进程列表里）。
 - `timeoutMs` 可按 server 覆盖 `callTimeoutMs`。
 - `startupTimeoutMs` 覆盖每个 server 的 initialize 与首个 `tools/list`。
-- 配置为空时插件挂载但注册 0 个工具；任一 server 连接/初始化/列工具失败会让
-  装配失败（fail-fast），不会静默跳过。
+- 默认 agent/acp 发布 preset 已启用本插件；没有 `.ada/mcp.json` 时注册 0 个工具，
+  不会因为没配 MCP 而增加启动失败。
+- 配置为空时插件挂载但注册 0 个工具；单个 server 连接/初始化/列工具失败只记日志并跳过
+  （不拖垮 agent），其它 server 与内置工具继续可用。
 
 ### 2.1 桌面管理弹窗
 
@@ -121,7 +123,7 @@ go test ./platform/catalog ./platform/host/builtins
 | `TestMCPMcpServersAliasAndPrefix` | `mcpServers` 别名与工具前缀 |
 | `TestMCPLoadsServersFromFile` | 从 `.ada/mcp.json` 读取 server |
 | `TestMCPDefaultFile` | 未写 `file` 时默认读 `.ada/mcp.json` |
-| `TestMCPBadServerFailsMount` | server 500 时装配失败 |
+| `TestMCPBadServerIsSkipped` | server 500 时只跳过该 server,插件与内置工具仍可用 |
 | `TestCatalogManifestsMatchRegistry` | 生成的 `plugin.json` 与注册表一致 |
 
 ## 7. 预算例外

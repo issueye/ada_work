@@ -287,7 +287,7 @@ func TestMCPSSEToolsList(t *testing.T) {
 	}
 }
 
-func TestMCPBadServerFailsMount(t *testing.T) {
+func TestMCPBadServerIsSkipped(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "nope", http.StatusInternalServerError)
 	}))
@@ -305,11 +305,24 @@ func TestMCPBadServerFailsMount(t *testing.T) {
 		"servers": map[string]any{"bad": map[string]any{"url": srv.URL}},
 	}))
 	if err != nil {
-		t.Logf("mcp-client 挂载即失败: %v", err)
-		return
+		t.Fatalf("坏 server 不应让插件挂载失败: %v", err)
 	}
-	if err := mf.Ready(context.Background()); err == nil {
-		t.Fatal("坏 server 应在 Ready 时失败")
+	if err := mf.Ready(context.Background()); err != nil {
+		t.Fatalf("坏 server 应被跳过而不是让 agent 起不来: %v", err)
+	}
+	// 坏 server 被跳过,工具表里不应出现它的工具;内置工具仍然可用。
+	reg, _ := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	if reg == nil {
+		t.Fatal("tools 服务缺失")
+	}
+	list, err := reg.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, info := range list {
+		if strings.HasPrefix(info.Name, "mcp__bad__") {
+			t.Fatalf("坏 server 的工具不应注册: %s", info.Name)
+		}
 	}
 }
 
