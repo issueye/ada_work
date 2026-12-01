@@ -1,11 +1,8 @@
 # ada_chat × ada_go_v2：两条产品方向与职责分析
 
-> 本文基于当前代码状态：ada_chat 是「工作区进程 + ACP 客户端」，删除了预置对话、固定回答、测试和快照；
-> ada_go_v2 的 `ada acp` 把 agent preset 做成可被桌面宿主启动的 ACP agent（stdio 上的 JSON-RPC 2.0）。
->
-> **历史说明**：早期 ada_chat 曾实现 seam RPC v1 客户端并与 `cmd/ada-rpc-agent` 通讯；该 RPC 路径
-> 已整体移除（`internal/rpc`、私有 pipe/token 端点、`chat.send`/`chat.approve` 事件面），只保留 ACP。
-> 下文提到 RPC 的地方都是历史基线或 ada_go_v2 侧仍保留的能力，不代表 ada_chat 现状。
+> 当前基线：ada_chat 是「工作区进程 + ACP 客户端」；ada_go_v2 的 `ada acp` 把 agent preset
+> 做成可被桌面宿主启动的 ACP agent（stdio 上的 JSON-RPC 2.0）。
+> 早期 RPC 路径（`internal/rpc`、`cmd/ada-rpc-agent`、`chat.send`/`chat.approve` 事件面）已整体移除（ADR 0018），本文只保留 ACP 口径。
 
 ## 0. 结论摘要
 
@@ -45,9 +42,8 @@
   - 在 stdin/stdout 上说 ACP：`initialize` / `session/new|load|prompt|cancel` / `session/update` /
     `session/request_permission`；
   - 每个 ada_chat 对话一个 agent session（同进程共享 agent 配置、模型与 preset）。
-- `cmd/ada-rpc-agent` 与 `provider/control-rpc` 已随本仓库的 RPC 运行时一起移除；seam RPC 栈
-  （`seam/rpc` + `rpc-json`/`net`/`pipe`/`tls` + guard/observe）作为通用通讯能力保留，
-  但没有内置宿主入口。
+- 原 RPC 运行时（`cmd/ada-rpc-agent`、`provider/control-rpc`、`seam/rpc` 与 `rpc-*` 栈）已按
+  [ADR 0018](../../ada_go/docs/adr/0018-remove-rpc-stack.md) 整体移除；宿主通讯只剩 ACP。
 
 ### 1.3 已实际验证
 
@@ -112,16 +108,16 @@
 | 模型与会话 | LLM provider + session | per-session/per-agent 模型与 prompt 配置；会话持久化（JSONL/内存可选） |
 | 工具与文件 | tools、fs、shell、workspace 已有 | 工具/审批事件通过 ACP 暴露；大对象走句柄而不是 JSON |
 | 工作区 | workspace-local、fs-local；动态根由宿主 patch | 正式 `workspace.configure`/`workspace.info` 方法，不用装配期改 manifest |
-| 安全 | caps/guard/approval、TLS、RPC guard 已有 | 与桌面宿主的信任边界：签名、密钥来源、审计出口 |
+| 安全 | caps/guard/approval 已有（RPC 栈已移除） | 与桌面宿主的信任边界：签名、密钥来源、审计出口 |
 | 进程模型 | 每个工作区一个宿主进程（原型） | 进程内多 session；进程级健康/关闭；标准输入输出/日志约定 |
 
 ### 2.4 契约需要补的方法（个人助手）
 
 - `runtime.hello`：版本、features、工作区、可用 agent 列表。
 - `agent.configure`/`agent.list`：每个机器人的名称、instruction、模型、工具集。
-- `session.create`/`session.list`：宿主显式创建与恢复会话。
-- `chat.send` 明确 `agentId`/`sessionId`，返回可取消的 turn id。
-- `tool.*` 事件（开始/参数/结果/失败）、`approval.request`/`response`。
+- `session/new`/`session/list`：宿主显式创建与恢复会话（ACP 已有 new，恢复待补）。
+- `session/prompt` 带 `agentId`/`sessionId`，返回可取消的 turn；`session/cancel` 已落地。
+- `session/update` 的工具事件与 `session/request_permission` 审批往返。
 - `process.health`/`process.shutdown`：宿主重启与优雅退出。
 - `workspace.info`/`workspace.watch`：工作目录、文件变更、只读状态。
 
@@ -153,20 +149,20 @@
 | 职责 | 现状 | 需要补充 |
 |---|---|---|
 | 多 agent 运行时 | `agent-loop` 是单 agent；flow/fanout/sched 是编排层 | 进程内 agent registry：多 agent、每 agent 独立 prompt/模型/session |
-| 路由 | `chat.send` 只带文本（原型后已带 botId，但仅分 session） | `agent.*`/`group.send`/`handoff` 协议；群消息与定向消息 |
+| 路由 | `session/prompt` 只带文本（原型后已带 botId，但仅分 session） | agent 列表、群消息/定向消息与 handoff 路由 |
 | 编排 | M4 flow/fanout/sched 已有 | 面向项目的任务分配、并发/回压、失败重试、取消 |
 | 共享工作区 | workspace/fs 共享根 | 多 agent 文件冲突/锁/只读策略；文件变更事件 |
-| 权限与审批 | caps/guard/approval 已有 | 按 agent/项目角色授予能力；审批事件跨 RPC |
+| 权限与审批 | caps/guard/approval 已有 | 按 agent/项目角色授予能力；审批与审计事件回传 |
 | 会话与记忆 | session/session-jsonl | 群共享记忆 + 每 agent 私有记忆；交接摘要；会话恢复 |
 | 观测 | audit-log/observe | 项目级活动流、agent 用量/步骤/工具统计 |
 
 ### 3.4 需要补的协议（项目群组）
 
 - `agent.register`（角色、指令、模型、工具集、权限）。
-- `group.create`/`group.members`/`group.send`（或统一 `chat.send` 带 `groupId`/`mention`）。
+- `group.create`/`group.members`/群消息 prompt（带 `groupId`/`mention`）。
 - `task.assign`/`task.status`/`handoff`：agent 间任务转移。
 - `workspace.watch` 文件树与变更；`artifact.put/get` 句柄。
-- `approval.request`/`response` 与项目级审批队列。
+- 项目级审批队列（汇总 `session/request_permission`）。
 - `agent.health`/`metrics`：运行状态、步骤、token/工具用量。
 - 并发/取消/回压：同一工作区的多 turn 调度与限流。
 
@@ -190,7 +186,7 @@
 | 工作区 | 让用户选择目录、授权、绑定项目 | fs/workspace 解析与策略、虚拟路径 | 目录选择是宿主策略 |
 | 持久化 | 桌面配置、会话/项目元数据、窗口状态 | 运行时 session/turn 记录、审计 | 两者各有状态，需明确归属 |
 | 安全 | 进程来源、用户授权、密钥入口 | caps/guard/approval、工具执行边界 | 强制执行必须在执行侧 |
-| RPC | 客户端与宿主适配 | 服务端与 handler | 契约由两边共同演进，客户端/服务端分离 |
+| 宿主通讯 | ACP 客户端 | ACP agent（`ada acp`） | 契约由两边共同演进，客户端/服务端分离 |
 
 ---
 
@@ -202,11 +198,10 @@
    运行中实例、pid、日志、重启按钮与运行时诊断，以及 API Key 的安全存储。
 2. **持久化**：机器人、对话、设置、最近工作区已落盘并恢复；剩余窗口状态、审批历史与会话搜索/导出。
    会话存储优先放宿主，turn/tool 记录可由 ada_go_v2 的 session 提供。
-3. **显式 agent/session 协议**：`agent.list`、`session.create`、`chat.send` 带 agentId/sessionId；
+3. **显式 agent/session 协议**：`agent.list`、`session/new`、`session/prompt` 带 agentId/sessionId；
    agent 配置从宿主传入（替代装配期 patch manifest）。
 4. **事件回传**：tool 开始/结果、错误、审批请求/响应、取消；接到现有工具卡片与审批 UI。
-5. **补回测试**：当前按本轮要求移除了测试；重做时至少补 `supervisor`（同工作区单进程）、
-   RPC 契约、真实 runtime 端到端三类测试。
+5. **补测试**：同目录单进程 supervisor、ACP 契约、真实 runtime 端到端三类。
 
 ### P1（个人助手）
 
@@ -225,20 +220,18 @@
 ### P2
 
 - 项目共享记忆/交接摘要；文件冲突与锁；用量/成本统计。
-- 远程/多人协作（TLS/网关）；项目模板与 agent 市场。
+- 远程/多人协作（传输与网关方案另定）；项目模板与 agent 市场。
 
 ---
 
 ## 6. 当前验证与未验证
 
-- 已验证：`go build ./...`、`go vet ./...`；跨仓库互操作测试（`internal/rpc/interop_test.go`，
-  需要 `ADA_INTEROP_*`）覆盖握手/`bot.info`/`chat.send`/事件流、每 session 的身份替换与审批往返；
-  审批队列另有 `internal/app/approval_test.go`；临时探针确认同工作区两机器人一个进程；
-  外部 runtime（`ada-rpc-agent` + replay preset）能读工作目录 `a.txt` 并返回真实回答；
-  移除一个机器人不杀进程，移除最后一个杀进程。
+- 已验证：`go build ./...`、`go vet ./...`；ACP 互操作（`internal/bot/acp_interop_test.go`，
+  配置 `ADA_ACP_INTEROP_*` 才拉起真实 agent）；审批队列、状态归一化、UI 等单测；手工探针确认
+  同工作区两机器人只启一个进程、移除最后成员才杀进程。
 - 未验证 / 未实现：多 bot 在共享进程下的独立 model/provider（replay 耗尽暴露了这一点）；
-  发布预设的审批（默认未启用）；窗口状态与审批历史持久化；进程面板；群聊/项目模型；chat 侧 TLS/远程传输。
-- 自动化测试仍然很少（只有上面两组）；其余靠 `go build`、`go vet` 与临时探针。
+  发布预设的审批（默认未启用）；窗口状态与审批历史持久化；进程面板；群聊/项目模型。
+- 自动化测试以 ACP 客户端、状态/审批与 UI 单测为主；真实进程集成仍需手工探针配置环境变量。
 
 ## 7. 待确认的产品决策
 

@@ -2,7 +2,7 @@
 
 > 本文件把里程碑验收项映射到**实现位置、证据命令与已知边界**。口径来源:
 > [plugin-kernel-design.md](plugin-kernel-design.md) §17、AGENTS §10。
-> 最近更新:2026-11-24(583 个 Test + 5 个 Benchmark;不做 v1 插件迁移)。
+> 最近更新:2026-12-01(不做 v1 插件迁移;测试与预算数字见 §3)。
 >
 > 执行层在 2026-11-24 接入**调用边界驱动的事件循环**(`await`/`fs.promises`/`setTimeout 调用内生效),
 > 见 [event-loop.md](event-loop.md) 与 [ADR 0014](adr/0014-call-scoped-event-loop.md);后台常驻定时器仍不支持。
@@ -132,9 +132,9 @@ go run ./cmd/ada agent --preset examples/workspace/workspace.preset.json --works
 
 当前实测:
 
-- 测试 **532 个 Test + 4 个 Benchmark**,`go test -race ./...` 全绿;
+- 测试 **622 个 Test + 4 个 Benchmark**,`go test -race ./...` 全绿;
 - kernel 生产 **2396 / 3000** 行;
-- host 生产 **2367 / 2500**(cli 1443 / 1500,其它最大 408 / 800);
+- host 生产 **2499 / 2500**(cli 1484 / 1500,其它最大 408 / 800);
 - bench:ServiceResolve 58ns、Emit 1.61μs、waterfall 5.55μs、50 插件 348μs;
 - 本机默认 `staticcheck 2025.1.1` 与 Go 1.27 export data 不兼容;用 `2026.2.2` 覆盖 PATH 后 guard 全绿(CI 用 `@latest`)。
 

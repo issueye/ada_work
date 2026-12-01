@@ -472,7 +472,7 @@ if id := sess.Meta().Workspace; id != "" {
 | W5 | `shell-local` 托管模式 + 测试 | 总 ≤ 800 | ✅ 已完成 |
 | W6 | `agent-loop` 绑定传播 + 测试 | 少量 | ✅ 已完成 |
 | W7 | `policy/workspace-guard` + 拒绝矩阵 | ~125 / 800 | ✅ 已完成 |
-| W8 | CLI `--workspace <id>`、示例 preset、文档 | host 1443 / 1500 | ✅ 已完成 |
+| W8 | CLI `--workspace <id>`、示例 preset、文档 | host/cli 预算通过 | ✅ 已完成 |
 | W9 | jsrt/bridge 原生 fs/shell 继承工具 ctx | 少量 | ✅ 已完成 |
 
 每个切片独立可回滚：W1/W2 不改变任何旧 preset 行为；W4/W5 只在 workspace provider 存在时走新路径。W8 增加 `examples/workspace/` 示例，不把 workspace 栈塞进默认 `examples/agent`，避免一次改动影响既有 golden。

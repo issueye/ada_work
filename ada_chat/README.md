@@ -337,13 +337,14 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
 
 ## 验证
 
-自动化测试按此前的约定基本移除，但保留了一个跨仓库的端到端互操作测试（默认跳过，只有配置了
-外部 ACP agent 才真正拉起进程）：
+自动化测试覆盖 ACP 客户端、状态/审批、进程环境与 UI；ACP 互操作默认跳过，只有配置了
+外部 ACP agent 才真正拉起进程：
 
 ```bash
 go build ./...
 go vet ./...
 GOOS=linux CGO_ENABLED=0 go build ./...   # 非 Windows 也能构建
+go test ./...                              # 单测；ACP 互操作用下面的环境变量开启
 ```
 
 ACP 互操作（先构建 `ada_go/bin/ada.exe`）：
@@ -374,7 +375,5 @@ go test ./internal/bot -run TestACPInterop -v -count=1
 - 发布包风格 preset（`data/…` 相对包根 + `.ada-base` 锚点）可以经 `ada acp` 装配，
   不再要求从包根启动。
 
-仍建议补：工作区单进程的 supervisor 测试。
-
-
+仍需补：同工作区单进程的 supervisor 端到端测试（当前靠手工探针）。
 
