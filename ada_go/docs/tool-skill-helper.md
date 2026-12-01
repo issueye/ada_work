@@ -32,6 +32,15 @@ description: 需要拆分/合并/抽取 PDF 时使用
 
 没有头部时整篇都是正文，技能名取目录名。
 
+## 随包附带的技能
+
+`ada_go/skills/` 下的目录会随发布包复制到 `<包>/workspace/skills`：
+
+- `ada-plugin-authoring`:ada 插件清单/ctx API/接入 preset 的最短路径;
+- `problem-solving`:排障/实现/设计任务的收敛流程——先目标与证据、一次只验证一个假设、
+  同一假设最多试两次、连续三个无信息动作就停,避免重复搜索/空转思考/无效工具调用。
+  当前项目也可以把它复制到工作区的 `skills/` 或 `.ada/skills/` 立即使用。
+
 ## 工具
 
 | 工具 | 输入 | 行为 |
