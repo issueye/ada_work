@@ -287,6 +287,25 @@ func TestMCPSSEToolsList(t *testing.T) {
 	}
 }
 
+func TestMCPDisabledServerIsSkipped(t *testing.T) {
+	srv := fakeMCP(t)
+	defer srv.Close()
+	_, reg := mountWithConfig(t, map[string]any{
+		"servers": map[string]any{
+			"off": map[string]any{"url": srv.URL, "enabled": false},
+		},
+	})
+	list, err := reg.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, info := range list {
+		if strings.HasPrefix(info.Name, "mcp__off__") {
+			t.Fatalf("enabled=false 的 server 不应注册工具: %s", info.Name)
+		}
+	}
+}
+
 func TestMCPBadServerIsSkipped(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "nope", http.StatusInternalServerError)

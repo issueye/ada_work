@@ -472,6 +472,9 @@ func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "mcp.save", func(servers []MCPServerInfo) (MCPInfo, error) {
 		return h.saveMCP(servers)
 	})
+	_ = h.adat.ExposeHost("host", "mcp.test", func(s MCPServerInfo) MCPProbeResult {
+		return h.testMCP(s)
+	})
 }
 
 // onUI 把 fn 送到 UI 线程并等待完成(超时只记日志,不阻塞 JS loop 太久)。

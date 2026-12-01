@@ -255,7 +255,7 @@ app.UnloadPlugin("hello")                                                 // 视
 | Split | a-model = 第一面板宽度(DIP,可拖拽双向)/ vertical 上下分栏 | input |
 | Switch / Checkbox | a-model 布尔 / label | change |
 | AlertDialog | a-model 开关(双向)/ title / message / buttons="取消,确定" | action({index,label})、dismiss |
-| Modal | a-model 开关(双向)/ width;子节点就是弹窗内容(标题/表单自己画) | change({value}) |
+| Modal | a-model 开关(双向)/ width;子节点就是弹窗内容(标题/表单自己画);width/height 支持 `"70%"` 这种百分比 | change({value}) |
 | Progress | value / width / grow | — |
 | Table | a-model = 选中行下标 / a-bind:rows = 行对象数组 / columns="标题1,标题2" / fields="字段1,字段2" / follow-end 贴底 | change({value}) |
 | Rating | a-model = 星数(int)/ max | change({value}) |

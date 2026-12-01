@@ -2,33 +2,41 @@
 { "name": "McpCard" }
 </meta>
 <template>
-  <Modal a-model="state.open" width="560" gap="0" padding="0" radius="12" a-bind:background="theme.elevated">
-    <Column gap="0">
+  <Modal a-model="state.open" width="70%" height="70%" gap="0" padding="0" radius="12" a-bind:background="theme.elevated">
+    <Column fill gap="0">
       <Row height="48" padding="0,16" justify="space-between" align="center">
         <Text font-size="14" font-weight="600" a-bind:color="theme.fg">MCP 服务器</Text>
         <Row a-on:click="close" width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
           <Text font-size="18" a-bind:color="theme.tertiary">×</Text>
         </Row>
       </Row>
-      <Column padding="0,16,16,16" gap="10">
-        <Text font-size="12" a-bind:color="theme.tertiary">这些服务器只对当前机器人生效；新增或删除后记得点「保存」。</Text>
-        <Row justify="space-between" align="center" gap="8">
-          <Text font-size="11" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
-          <Button a-on:click="refresh">刷新</Button>
-        </Row>
-        <Text a-if="state.error !== ''" font-size="11" color="#c92a2a">{{ state.error }}</Text>
-        <Text font-size="10" a-bind:color="theme.tertiary">保存后重启机器人进程生效;token 用 ${VAR} 占位,不要写进这里。</Text>
-        <Text a-if="state.status !== ''" font-size="10" a-bind:color="theme.tertiary">{{ state.status }}</Text>
-
-        <Column a-if="state.available" gap="6">
-          <Text a-if="state.servers.length === 0" font-size="11" a-bind:color="theme.tertiary">还没有配置 MCP 服务器。</Text>
-          <Row a-for="s in state.servers" a-key="s.name" gap="8" align="center" padding="6,0" transition="150" transition-ease="out" enter exit>
-            <Column gap="1" grow>
-              <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ s.name }}</Text>
-              <Text font-size="10" single-line a-bind:color="theme.tertiary">{{ transport(s) }}</Text>
-            </Column>
-            <Button a-on:click="remove(s.name)">删除</Button>
+      <Scroll fill-y grow>
+        <Column padding="0,16,16,16" gap="10">
+          <Text font-size="12" a-bind:color="theme.tertiary">这些服务器只对当前机器人生效；新增、启停或删除后记得点「保存」。</Text>
+          <Row justify="space-between" align="center" gap="8">
+            <Text font-size="11" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
+            <Button a-on:click="refresh">刷新</Button>
           </Row>
+          <Text a-if="state.error !== ''" font-size="11" color="#c92a2a">{{ state.error }}</Text>
+          <Text font-size="10" a-bind:color="theme.tertiary">保存后重启机器人进程生效;token 用 ${VAR} 占位,不要写进这里。</Text>
+          <Text a-if="state.status !== ''" font-size="10" a-bind:color="theme.tertiary">{{ state.status }}</Text>
+
+          <Column a-if="state.available" gap="6">
+            <Text a-if="state.servers.length === 0" font-size="11" a-bind:color="theme.tertiary">还没有配置 MCP 服务器。</Text>
+            <Row a-for="s in state.servers" a-key="s.name" gap="8" align="center" padding="6,0" transition="150" transition-ease="out" enter exit>
+              <Column gap="1" grow>
+                <Row gap="6" align="center">
+                  <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ s.name }}</Text>
+                  <Text a-if="!enabled(s)" font-size="10" color="#c92a2a">已停用</Text>
+                </Row>
+                <Text font-size="10" single-line a-bind:color="theme.tertiary">{{ transport(s) }}</Text>
+                <Text a-if="state.testName === s.name" font-size="10" a-bind:color="testColor()">{{ state.testText }}</Text>
+              </Column>
+              <Button a-on:click="probe(s)">测试</Button>
+              <Button a-if="enabled(s)" a-on:click="toggle(s)">停用</Button>
+              <Button a-if="!enabled(s)" a-on:click="toggle(s)">启用</Button>
+              <Button a-on:click="remove(s.name)">删除</Button>
+            </Row>
           <Divider a-bind:color="theme.border" />
           <Text font-size="11" font-weight="600" a-bind:color="theme.muted">新增服务器</Text>
           <Row gap="6" align="center">
@@ -40,8 +48,9 @@
             <TextInput a-model="state.newURL" placeholder="HTTP URL" grow />
             <Button a-on:click="add">添加</Button>
           </Row>
+          </Column>
         </Column>
-      </Column>
+      </Scroll>
       <Row padding="12,16" justify="end" gap="8" align="center">
         <Button a-on:click="close">取消</Button>
         <PrimaryButton a-on:click="save">保存</PrimaryButton>
@@ -69,6 +78,9 @@ export default {
       newArgs: '',
       newURL: '',
       status: '',
+      testName: '',
+      testText: '',
+      testOK: true,
     })
 
     function apply(info) {
@@ -92,7 +104,44 @@ export default {
 
     function refresh() {
       state.status = ''
+      state.testName = ''
       reload()
+    }
+
+    function enabled(s) {
+      return s.enabled !== false
+    }
+
+    function toggle(s) {
+      s.enabled = !enabled(s)
+      state.status = '未保存'
+      state.testName = ''
+    }
+
+    function testColor() {
+      return state.testOK ? (theme.tertiary || '#666666') : '#c92a2a'
+    }
+
+    async function probe(s) {
+      state.testName = s.name
+      state.testText = '测试中…'
+      state.testOK = true
+      try {
+        const r = await ctx.api.callAsync('host', 'mcp.test', s)
+        state.testOK = !!r.ok
+        const server = r.serverName || s.name
+        const version = r.serverVersion ? ' ' + r.serverVersion : ''
+        const message = r.ok
+          ? '连接成功 · ' + server + version + ' · ' + r.tools + ' 个工具 · ' + r.milliseconds + 'ms'
+          : '连接失败 · ' + (r.error || '未知错误')
+        state.testText = message
+        // 状态在异步回调里可能来不及触发重绘;toast 由宿主直接画,保证结果可见。
+        ctx.toast(message)
+      } catch (e) {
+        state.testOK = false
+        state.testText = '测试失败: ' + String(e)
+        ctx.toast('测试失败: ' + String(e))
+      }
     }
 
     function add() {
@@ -116,6 +165,7 @@ export default {
         url: state.newURL.trim(),
         headers: {},
         timeoutMs: 0,
+        enabled: true,
       })
       state.newName = ''
       state.newCommand = ''
@@ -126,6 +176,7 @@ export default {
 
     function remove(name) {
       state.servers = state.servers.filter((s) => s.name !== name)
+      if (state.testName === name) state.testName = ''
       state.status = '未保存'
     }
 
@@ -152,13 +203,14 @@ export default {
     // 宿主只发「打开」这一件事;关闭由弹窗自己(Esc/遮罩/取消)写回 open。
     ctx.on('open', function () {
       state.status = ''
+      state.testName = ''
       reload()
       state.open = true
     })
     function close() {
       state.open = false
     }
-    return { state, theme, refresh, add, remove, save, transport, close }
+    return { state, theme, refresh, add, remove, save, transport, close, enabled, toggle, probe, testColor }
   },
 }
 </script>

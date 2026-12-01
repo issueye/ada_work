@@ -257,10 +257,12 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   - 用量随会话持久化，重启后仍能看到上一轮数值；
 - **MCP 服务器管理**：左下角用户区的 Popover 里单独一扇「MCP 服务器」门，弹窗本身
   （标题、内容、开合、Esc/遮罩关闭）全部由内置 UI 插件 `chat-mcp` 画在宿主的
-  `dialog.layer` 槽位上，不混在常规设置里。它列出当前会话所属机器人工作区的
-  `.ada/mcp.json`，支持新增/删除并保存；agent 侧 `provider/mcp-client` 默认读同一个文件，
-  保存后重启机器人进程即可拿到远端工具。弹窗通过 `host.mcp.get` / `host.mcp.save` 读写，
-  不自己执行 server。
+  `dialog.layer` 槽位上，不混在常规设置里。弹窗宽高各占窗口 70%，内容超出时内部滚动。
+  它列出当前会话所属机器人工作区的 `.ada/mcp.json`，支持新增/删除、**启用/停用**与逐条
+  **测试连接**（连接一次 MCP server，统计 `tools/list` 的工具数并显示耗时/错误）；测试只
+  读不写，停用状态保存为 `enabled:false`。agent 侧 `provider/mcp-client` 默认读同一个文件，
+  保存后重启机器人进程即可拿到远端工具。弹窗通过 `host.mcp.get` / `host.mcp.save` /
+  `host.mcp.test` 读写，不自己注册工具。
 - **任务面板**：agent 的计划走 ACP 的 `plan` 更新，写进会话的 `Todo`（随 `state.json` 持久化），
   显示在右侧悬浮信息栏的最上方（能力面板之上）。面板**由内置 UI 插件 `chat-todo` 渲染**
   （`plugins/TodoCard.aui` 随二进制嵌入，启动时编译并走 ada_t 的槽位/能力白名单），宿主只通过

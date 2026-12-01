@@ -875,14 +875,18 @@ func applyLayout(el ui.Element, props map[string]any) ui.Element {
 }
 
 func applySize(el ui.Element, props map[string]any) ui.Element {
-	if v, ok := propFloat(props, "width"); ok {
+	if p, ok := propPercent(props, "width"); ok {
+		el = el.WidthPercent(p)
+	} else if v, ok := propFloat(props, "width"); ok {
 		w := float32(v)
 		if a, ok := animFor(props, false); ok {
 			w = el.AnimateTo("width", w, a)
 		}
 		el = el.Width(w)
 	}
-	if v, ok := propFloat(props, "height"); ok {
+	if p, ok := propPercent(props, "height"); ok {
+		el = el.HeightPercent(p)
+	} else if v, ok := propFloat(props, "height"); ok {
 		h := float32(v)
 		if a, ok := animFor(props, false); ok {
 			h = el.AnimateTo("height", h, a)
@@ -1202,6 +1206,27 @@ func propFloat(props map[string]any, key string) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// propPercent 读取 "70%" 这种百分比尺寸;和 propFloat 分开,避免把百分比
+// 误当 DIP。只接受 0–100 的有限值,超出按 100 截断。
+func propPercent(props map[string]any, key string) (float32, bool) {
+	s, ok := props[key].(string)
+	if !ok {
+		return 0, false
+	}
+	s = strings.TrimSpace(s)
+	if !strings.HasSuffix(s, "%") {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 32)
+	if err != nil || f < 0 {
+		return 0, false
+	}
+	if f > 100 {
+		f = 100
+	}
+	return float32(f), true
 }
 
 func propBool(props map[string]any, key string) bool {

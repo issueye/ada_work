@@ -32,7 +32,8 @@ mcp__<server>__<tool>
         "filesystem": {
           "command": "npx",
           "args": ["-y", "@modelcontextprotocol/server-filesystem", "/workspace"],
-          "env": { "MCP_LOG": "info" }
+          "env": { "MCP_LOG": "info" },
+          "enabled": true
         },
         "remote": {
           "url": "https://mcp.example.com/mcp",
@@ -53,6 +54,8 @@ mcp__<server>__<tool>
   `text/event-stream`）。两者只能选一个。
 - `env` / `headers` / `args` 的值支持 `${VAR}` 展开；**不要把 token 直接写进
   preset**（尤其是 `args`，会出现在进程列表里）。
+- `enabled` 缺省为 `true`;设为 `false` 时进程启动会跳过该 server. 桌面 MCP 管理页的
+  「停用/启用」写这个字段,保存后重启机器人生效。
 - `timeoutMs` 可按 server 覆盖 `callTimeoutMs`。
 - `startupTimeoutMs` 覆盖每个 server 的 initialize 与首个 `tools/list`。
 - 默认 agent/acp 发布 preset 已启用本插件；没有 `.ada/mcp.json` 时注册 0 个工具，
@@ -64,8 +67,9 @@ mcp__<server>__<tool>
 
 Ada Chat 左下角用户区的「MCP 服务器」是一扇独立弹窗(不混在常规设置里)，
 由内置 UI 插件 `chat-mcp` **自己画**(`<Modal>` 在宿主的 `dialog.layer` 槽位上)：
-标题、列表、表单、关闭与 Esc 都由组件负责。它列出当前会话所属机器人工作区的
-MCP server，支持新增/删除并保存到 `.ada/mcp.json`。保存后页面提示“重启机器人进程生效”；
+标题、列表、表单、关闭与 Esc 都由组件负责。它列出当前会话所属机器人的
+MCP server，支持新增/删除、启用/停用与逐条「测试」(连接一次并统计 `tools/list`)，
+宽度和高度各占宿主窗口的 70%，内容超出时内部滚动。保存到 `.ada/mcp.json` 后页面提示“重启机器人进程生效”；
 agent 侧 `mcp-client` 在重启时读同一文件，所以不需要手改 preset。
 
 弹窗的数据/写入通过 `host.mcp.get` / `host.mcp.save` 两个宿主服务提供；

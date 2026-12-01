@@ -9,6 +9,45 @@ import (
 	"github.com/issueye/ada_t/widget"
 )
 
+// TestReplayModalPercentSize 守住 Modal 的百分比宽高:桌面 MCP 管理页要求
+// 宽高都占宿主的 70%,以前只支持 DIP 数字。
+func TestReplayModalPercentSize(t *testing.T) {
+	in := newWinInput()
+	fire := func(string, string, any) {}
+	tree := &widget.Node{
+		ID: "dlg", Tag: "Modal", Model: "state.open",
+		Props: map[string]any{
+			"open": true, "width": "70%", "height": "70%",
+			"padding": float64(0), "radius": float64(0),
+		},
+		Children: []*widget.Node{{
+			ID: "body", Tag: "Column",
+			Props:    map[string]any{"fill": true, "background": "#ff0000"},
+			Children: []*widget.Node{},
+		}},
+	}
+	tt := ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", in, fire) }, 900, 700)
+	tt.Frame()
+	img := tt.Image()
+	minX, maxX, minY, maxY := img.Bounds().Max.X, -1, img.Bounds().Max.Y, -1
+	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
+		for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			if c.R > 200 && c.G < 40 && c.B < 40 {
+				minX, maxX = min(minX, x), max(maxX, x)
+				minY, maxY = min(minY, y), max(maxY, y)
+			}
+		}
+	}
+	if maxX < 0 || maxY < 0 {
+		t.Fatal("没有找到 Modal 的红色面板")
+	}
+	w, h := maxX-minX+1, maxY-minY+1
+	if w != 630 || h != 490 {
+		t.Fatalf("Modal 70%% 尺寸应为 630x490,实际 %dx%d", w, h)
+	}
+}
+
 // TestReplayModalOpenAndDismiss 守住 Modal 的两端:
 // open=true 时子内容画在窗口 overlay 上;点遮罩关闭后本地 open 变 false,
 // 并把这次关闭经 change 回传给插件(下一帧不会被旧的 open=true 重新打开)。

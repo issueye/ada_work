@@ -35,7 +35,11 @@ type serverConfig struct {
 	URL       string            `json:"url,omitempty"`
 	Headers   map[string]string `json:"headers,omitempty"`
 	TimeoutMs int               `json:"timeoutMs,omitempty"`
+	// Enabled 缺省 true;桌面管理页的「停用」写 false,进程重启后跳过该 server。
+	Enabled *bool `json:"enabled,omitempty"`
 }
+
+func (s serverConfig) active() bool { return s.Enabled == nil || *s.Enabled }
 
 type config struct {
 	// Servers 与 McpServers 是同一形状的两种拼写:后者兼容常见的
@@ -138,6 +142,9 @@ func Plugin() kernel.Plugin {
 		}
 		for _, name := range sortedNames(servers) {
 			sc := servers[name]
+			if !sc.active() {
+				continue
+			}
 			before := len(h.disposers)
 			conn, err := h.connect(ctx.Context(), name, sc, startup)
 			if err != nil {

@@ -40,6 +40,8 @@ type MCPServerInfo struct {
 	URL       string            `json:"url,omitempty"`
 	Headers   map[string]string `json:"headers,omitempty"`
 	TimeoutMs int               `json:"timeoutMs,omitempty"`
+	// Enabled 缺省 true;false 时 agent 侧 mcp-client 跳过该 server。
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // MCPInfo 是当前工作区的 MCP 配置快照;Error 用于把坏文件直接显示在页面上。
@@ -69,7 +71,7 @@ func (h *Host) loadBuiltinMCP() error {
 			APIVersion: ada_plugin.APIVersion, Dir: ".", Entry: "McpCard",
 			Components:   []string{"McpCard"},
 			Slots:        []ada_plugin.Slot{{Slot: SlotDialogLayer, Component: "McpCard", Order: 10, Title: "MCP 服务器", Width: 640}},
-			Capabilities: []string{"host.mcp.get", "host.mcp.save"},
+			Capabilities: []string{"host.mcp.get", "host.mcp.save", "host.mcp.test"},
 		},
 	}
 	if err := h.checkCapabilities(m); err != nil {
@@ -195,7 +197,7 @@ func normalizeMCPServer(s MCPServerInfo) (MCPServerInfo, error) {
 		return MCPServerInfo{}, fmt.Errorf("MCP 服务器 %s 的参数超过 64 个", name)
 	}
 	return MCPServerInfo{Name: name, Command: command, Args: args,
-		Env: s.Env, URL: url, Headers: s.Headers, TimeoutMs: s.TimeoutMs}, nil
+		Env: s.Env, URL: url, Headers: s.Headers, TimeoutMs: s.TimeoutMs, Enabled: s.Enabled}, nil
 }
 
 func writeMCPFile(path string, servers map[string]MCPServerInfo) error {
