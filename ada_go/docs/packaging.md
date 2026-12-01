@@ -95,7 +95,7 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 
 ## 4. preset 的 allowlist
 
-`plugins/` 是唯一的插件目录,共 **51 个 Go 内置插件 + 9 个内置 TS 插件**
+`plugins/` 是唯一的插件目录,共 **52 个 Go 内置插件 + 9 个内置 TS 插件**
 (`text`/`shell`/`memory`/`http`/`plugin`/`skill`/`git`/`task`/`command-helper`);发布
 preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里的插件):
 

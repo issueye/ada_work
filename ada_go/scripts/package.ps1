@@ -267,7 +267,7 @@ try {
     # shell 栈只在 agent preset 里打开;workspace preset 保持无命令执行。
     $shellAllow = @(
         "seam-shell", "shell-local", "shell-guard", "seam-sandbox", "sandbox-none",
-        "shell-helper", "git-helper", "command-helper"
+        "shell-helper", "background-helper", "git-helper", "command-helper"
     )
         # 插件开发工具随默认 agent preset 启用:生成/体检只动工作区文件,写入仍受 fs 策略约束;
     # Go 插件不在生成范围内(见 docs/tool-plugin-helper.md)。
@@ -318,6 +318,8 @@ try {
         "shell-local" = @{ workspace = "workspace"; tmp = "workspace/.ada-tmp" }
         "shell-guard" = @{ backend = "sandbox-none"; allowShell = $false }
         "shell-helper" = @{ program = $shellProgram; args = $shellArgs; maxTimeoutSeconds = 120 }
+        # 长命令/脚本后台执行:默认 10 分钟,最长 30 分钟;结果完成后自动注入同一会话。
+        "background-helper" = @{ program = $shellProgram; args = $shellArgs; maxConcurrent = 4; defaultTimeoutSeconds = 600; maxTimeoutSeconds = 1800 }
     }
 
     $agentPatch = [ordered]@{

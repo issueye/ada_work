@@ -1,0 +1,79 @@
+# tool-background-helper.md — 后台命令/脚本
+
+`plugins/tool/background-helper` 是 Go 工具插件:把长命令/脚本交给后台 goroutine 执行,
+立即返回 `job id`,让模型继续当前轮;完成结果在下一次模型请求时自动注入同一会话。
+
+它解决的是「命令/脚本必须同步等待、把一轮对话卡住」的问题,不是又一条命令执行通道:
+实际执行仍走 `seam/shell`(shell-local / shell-guard / sandbox / workspace 绑定),
+本插件只负责排队、查询与把结果带回上下文。
+
+## 工具
+
+| 工具 | 参数 | 行为 |
+|---|---|---|
+| `background_run` | `command`(必填)、`label?`、`cwd?`、`timeoutSeconds?` | 启动后台任务,立即返回 `job-N`;默认超时 600s,最长 1800s |
+| `background_status` | `id` | 查询状态与已有输出(不阻塞);已结束则标记结果已投递 |
+| `background_list` | `includeDone?`(默认 false) | 列出当前会话的任务;默认只看运行中的 |
+| `background_wait` | `id`、`timeoutSeconds?`(默认 300,最大 300) | 最多等 5 分钟;完成返回输出,超时返回「仍在运行」 |
+| `background_cancel` | `id` | 取消仍在运行的任务(ctx 取消,shell-local 杀掉进程组) |
+
+`background_run` 的 `command` 交给配置的解释器执行:
+Windows 默认 `cmd.exe /C`,其它平台默认 `/bin/sh -c`;`program` / `args` 可在 preset
+里覆盖。`cwd` 是虚拟路径(如 `/workspace/sub`),仍受 workspace 根约束。
+
+## 完成结果自动注入
+
+插件监听 `llm/request`;每次模型请求前,把该 `SessionID` 下**尚未投递**的结束任务
+拼成一条 system 消息:
+
+```text
+【后台任务完成】
+job-1 completed · `python build.py` · 12s
+输出:
+...
+```
+
+- 只投递一次;`background_status` / `background_wait` 已经返回过结果的任务不会再注入。
+- 只投递到启动它的会话;不会串到同进程的其它对话。
+- 运行中的任务不自动注入(避免每轮塞进度);需要时用 `background_list` / `status`。
+- 单条与整段都有输出预算,超出截断;`maxInjectBytes` 默认 16 KiB。
+
+## 配置
+
+```json
+{
+  "background-helper": {
+    "program": "cmd.exe",
+    "args": ["/C"],
+    "maxConcurrent": 4,
+    "defaultTimeoutSeconds": 600,
+    "maxTimeoutSeconds": 1800,
+    "maxInjectBytes": 16384,
+    "injectCompletedResults": true
+  }
+}
+```
+
+`maxConcurrent` 限制每个 agent 进程同时运行的任务数;超过直接返回错误结果,
+不会静默排队。`injectCompletedResults` 关掉后只保留 `status/list/wait` 查询。
+
+## 与用户点「停止生成」的关系
+
+后台任务不绑定单轮 prompt 的 ctx:`background_run` 使用
+`context.WithoutCancel(callCtx)` 保留 workspace/身份值,再叠加自己的 timeout。
+因此用户点「停止生成」不会杀掉已启动的后台命令;需要停时用 `background_cancel`。
+
+## 已知边界
+
+1. **job 在进程内存里**:agent 进程重启即丢;跨重启的持久任务应走 jobs/seam(尚未落地)。
+2. **不持久化输出**:输出只在内存,大小受 shell `MaxOutputBytes` 限制。
+3. **不自动回收记录**:已完成任务保留到进程退出,方便 `includeDone` 查看;没有 prune。
+4. **命令仍受 shell 策略约束**:shell-guard/sandbox/approval 拒绝时,任务直接失败。
+5. **不是终端**:没有交互 stdin;长驻交互进程应走 terminal/acp 或 jobs seam。
+
+## 验证
+
+```powershell
+go test ./plugins/tool/background-helper ./platform/host/builtins
+go run ./cmd/ada plan --preset <启用了 background-helper 的 preset>
+```

@@ -107,6 +107,7 @@
 | [tool-plugin-helper.md](docs/tool-plugin-helper.md) | TS 工具插件:plugin-helper(清单体检 / 生成 TS 插件骨架 / 改 preset) |
 | [tool-skill-helper.md](docs/tool-skill-helper.md) | TS 工具插件:skill-helper(技能清单 / 读取 SKILL.md / 生成技能目录) |
 | [tool-schedule-helper.md](docs/tool-schedule-helper.md) | Go 工具插件:schedule-helper(定时任务清单一 `.ada/schedules.json`,到点由桌面宿主执行) |
+| [tool-background-helper.md](docs/tool-background-helper.md) | Go 工具插件:background-helper(长命令/脚本后台执行、查询/等待/取消、完成结果自动注入) |
 | [tool-subagent-helper.md](docs/tool-subagent-helper.md) | Go 工具插件:subagent-helper 的 `subagent`(档案、工具范围、摘要与 details) |
 | [tool-memory-helper.md](docs/tool-memory-helper.md) | TS 长期记忆:memory-helper + ada:fs/node:crypto/Intl.Segmenter |
 | [tool-tool-helper.md](docs/tool-tool-helper.md) | Go 工具插件:tool-helper 的 tool_find / tool_exec |
