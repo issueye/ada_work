@@ -24,6 +24,12 @@ func newFSExtRuntime(t *testing.T, files map[string]string, readOnly bool) (*jsr
 
 // 1. 补齐层三种形态都能用:sync / callback / promise,并且真的落到磁盘。
 func TestNodeFSExtThreeForms(t *testing.T) {
+	// Windows 未启用开发者模式/无符号链接权限时,symlinkSync 会因缺少特权失败;
+	// 先探测再决定跳过,与 permissions_e2e 的处理一致。
+	probe := filepath.Join(t.TempDir(), "probe")
+	if err := os.Symlink(probe, probe+".link"); err != nil {
+		t.Skipf("当前环境无法创建符号链接: %v", err)
+	}
 	rt, dir := newFSExtRuntime(t, map[string]string{
 		"plugin.ts": `
 import fs from "node:fs"
