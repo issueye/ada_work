@@ -94,13 +94,50 @@ func (u *UI) botSection(c *mui.Context) {
 	mui.Column(c).Gap(2).Children(func() {
 		mui.Row(c).Padding(10, 8, 2, 8).Gap(6).AlignItems(mui.Center).Children(func() {
 			display.Text(c, "机器人", display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
-			// mui.Spacer(c)
-			// display.Text(c, strconv.Itoa(len(bots)), display.TextProps{Type: display.TextSecondary, FontSize: 11})
 		})
 		for _, b := range bots {
 			u.botRow(c, tk, b, active == b.ID)
+			u.botSessions(c, tk, b)
 		}
+		u.orphanSessions(c, tk)
 	})
+}
+
+// botSessions 把某个机器人下的会话缩进挂在机器人行下面,形成二级目录。
+// 没有会话就不画空分组;归档仍默认收缩。
+func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
+	var items []*app.Session
+	for _, s := range u.App.Sessions {
+		if s.BotID == b.ID {
+			items = append(items, s)
+		}
+	}
+	if len(items) == 0 {
+		return
+	}
+	active := ""
+	if s := u.App.Current(); s != nil {
+		active = keyOf(s.ID)
+	}
+	u.sessionGroupsBlock(c, tk, groupSessions(items, "", c.Now()), 14, active)
+}
+
+// orphanSessions 兜底:机器人已经被删除,但会话还留着;放在机器人列表末尾。
+func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
+	var items []*app.Session
+	for _, s := range u.App.Sessions {
+		if s.BotID == 0 || u.App.BotByID(s.BotID) == nil {
+			items = append(items, s)
+		}
+	}
+	if len(items) == 0 {
+		return
+	}
+	active := ""
+	if s := u.App.Current(); s != nil {
+		active = keyOf(s.ID)
+	}
+	u.sessionGroupsBlock(c, tk, groupSessions(items, "", c.Now()), 0, active)
 }
 
 func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {

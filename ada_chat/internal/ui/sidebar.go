@@ -46,7 +46,9 @@ func (u *UI) sidebar(c *mui.Context) {
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
 				mui.Column(c).PaddingX(4).PaddingY(4).Gap(14).Children(func() {
 					u.botSection(c)
-					u.sessionSections(c)
+					if strings.TrimSpace(u.query) != "" || len(u.App.Bots) == 0 {
+						u.sessionSections(c)
+					}
 					u.pluginSidebarSection(c)
 				})
 			})
@@ -89,23 +91,30 @@ func (u *UI) sidebarSearch(c *mui.Context) {
 	})
 }
 
+// sessionSections 是无机器人时/搜索时的平铺会话列表。
+//
+// 正常状态下会话挂在对应机器人行下面(见 botSection);这里只负责
+// 「搜索结果」与没有机器人时的兜底,避免两种导航结构同时出现。
 func (u *UI) sessionSections(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	now := c.Now()
 	active := ""
 	if s := u.App.Current(); s != nil {
 		active = keyOf(s.ID)
 	}
-	for _, g := range groupSessions(u.App.Sessions, u.query, now) {
+	u.sessionGroupsBlock(c, tk, groupSessions(u.App.Sessions, u.query, c.Now()), 0, active)
+}
+
+// sessionGroupsBlock 画一组「分组标题 + 会话行」;indent 用于机器人下的二级目录。
+func (u *UI) sessionGroupsBlock(c *mui.Context, tk *theme.Tokens, groups []sessionGroup, indent float32, active string) {
+	for _, g := range groups {
 		if len(g.items) == 0 {
 			continue
 		}
-		mui.Row(c).Padding(10, 8, 2, 8).Gap(6).AlignItems(mui.Center).Children(func() {
-			display.Text(c, strings.ToUpper(g.label), display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
-			mui.Spacer(c)
-			display.Text(c, strconv.Itoa(len(g.items)), display.TextProps{Type: display.TextSecondary, FontSize: 11})
-		})
-		mui.Column(c).Gap(2).AlignSelf(mui.Stretch).Children(func() {
+		u.sessionGroupHeader(c, tk, g.label, len(g.items), indent, g.label == "归档")
+		if g.label == "归档" && !u.archiveOpen {
+			continue
+		}
+		mui.Column(c).Gap(2).AlignSelf(mui.Stretch).Padding(0, 0, 0, indent).Children(func() {
 			for _, s := range g.items {
 				if u.sessionRow(c, tk, s, keyOf(s.ID) == active) {
 					u.App.SelectSession(s.ID)
@@ -113,6 +122,37 @@ func (u *UI) sessionSections(c *mui.Context) {
 			}
 		})
 	}
+}
+
+func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, count int, indent float32, collapsible bool) {
+	labelText := strings.ToUpper(label)
+	if collapsible {
+		row := mui.ButtonBase(c).Label(label).Row().Gap(4).AlignItems(mui.Center).
+			Padding(6, 8, 2, 8+indent).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
+			AlignSelf(mui.Stretch)
+		if row.Hovered() {
+			row.Background(tk.FillTertiary)
+		}
+		row.Children(func() {
+			icon := lucide.ChevronRight()
+			if u.archiveOpen {
+				icon = lucide.ChevronDown()
+			}
+			mui.Icon(c, icon).FontSize(12).TextColor(tk.TextTertiary)
+			display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
+			mui.Spacer(c)
+			display.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: 11})
+		})
+		if row.Clicked() {
+			u.archiveOpen = !u.archiveOpen
+		}
+		return
+	}
+	mui.Row(c).Padding(10, 8, 2, 8+indent).Gap(6).AlignItems(mui.Center).Children(func() {
+		display.Text(c, labelText, display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
+		mui.Spacer(c)
+		display.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: 11})
+	})
 }
 
 var listRowTransition = mui.ElementTransition{Duration: 150 * time.Millisecond, Ease: motion.EaseOut, Colors: true}

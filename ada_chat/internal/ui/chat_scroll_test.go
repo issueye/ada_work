@@ -70,6 +70,12 @@ func TestScrollToEndButton(t *testing.T) {
 	if !ok {
 		t.Fatalf("滚离末尾后应出现回到底部按钮")
 	}
+	if center := rect.X + rect.W/2; center < 580 || center > 700 {
+		t.Fatalf("回到底部按钮应在对话区水平居中, center=%.1f", center)
+	}
+	if footer, ok := tt.Find("本机运行"); ok && rect.Y+rect.H >= footer.Y {
+		t.Fatalf("回到底部按钮应在输入框上方: button.bottom=%.1f footer.y=%.1f", rect.Y+rect.H, footer.Y)
+	}
 	shot(t, tt, "chat-scroll-button.png")
 
 	// 点它:回到末尾,按钮消失。

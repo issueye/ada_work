@@ -79,6 +79,34 @@ func TestRunningSessionSpins(t *testing.T) {
 	shot(t, tt, "sidebar-idle.png")
 }
 
+// TestSessionsNestUnderBot 守住「机器人是一级目录、会话是二级目录」:
+// 会话行的 X/Y 都应落在机器人行内侧/下方，而不是与机器人行对齐。
+func TestSessionsNestUnderBot(t *testing.T) {
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "甲机器人", Workspace: t.TempDir(), State: app.BotStopped}}
+	a.Sessions[0].BotID = 1
+	a.Sessions[0].Title = "乙会话"
+
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	bot, ok := tt.Access("甲机器人")
+	if !ok {
+		t.Fatalf("机器人行应可访问")
+	}
+	session, ok := tt.Access("乙会话")
+	if !ok {
+		t.Fatalf("会话行应可访问")
+	}
+	if session.Bounds.X <= bot.Bounds.X {
+		t.Fatalf("会话应缩进在机器人下: bot.x=%.1f session.x=%.1f", bot.Bounds.X, session.Bounds.X)
+	}
+	if session.Bounds.Y <= bot.Bounds.Y {
+		t.Fatalf("会话应排在机器人行下方: bot.y=%.1f session.y=%.1f", bot.Bounds.Y, session.Bounds.Y)
+	}
+	shot(t, tt, "sidebar-bot-tree.png")
+}
+
 func copyRGBA(img *image.RGBA) *image.RGBA {
 	dst := image.NewRGBA(img.Bounds())
 	copy(dst.Pix, img.Pix)

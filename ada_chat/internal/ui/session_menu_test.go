@@ -51,12 +51,20 @@ func TestSessionContextMenuCopyAndArchive(t *testing.T) {
 	if _, ok := tt.Find("归档"); !ok {
 		t.Fatalf("归档后应出现「归档」分组")
 	}
+	if info, ok := tt.Access("你好"); ok && info.Bounds.X < 240 {
+		t.Fatalf("归档分组默认应收缩,侧栏会话行不应直接显示")
+	}
 	if !a.Sessions[0].Archived {
 		t.Fatalf("会话没有被标记为归档")
 	}
 	shot(t, tt, "session-archived.png")
 
-	// 取消归档回到主列表。
+	// 展开归档分组,再取消归档回到主列表。
+	if err := tt.Click("归档"); err != nil {
+		t.Fatalf("展开归档分组失败: %v", err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
 	menuFrame(t, tt, "你好")
 	choose(t, tt, "取消归档")
 	if a.Sessions[0].Archived {

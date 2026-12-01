@@ -228,8 +228,8 @@ func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
 	u.scrollAway = len(msgs) > 0 && !u.chatList.AtEnd()
 }
 
-// scrollToEndButton 是对话区右下角的浮动按钮:列表不在末尾时出现,点击回到底部。
-// 它挂在对话区域的右下角(Attach 不进布局),所以不会挤动消息与输入框。
+// scrollToEndButton 是消息区底部中央的浮动按钮:列表不在末尾时出现,点击回到底部。
+// 它挂消息区底部(Attach 不进布局),所以不会挤动消息与输入框;位置在输入框正上方。
 func (u *UI) scrollToEndButton(c *mui.Context, tk *theme.Tokens) {
 	if !u.scrollAway {
 		return
@@ -248,8 +248,8 @@ func (u *UI) scrollToEndButton(c *mui.Context, tk *theme.Tokens) {
 		u.chatList.ScrollToEnd()
 		u.scrollAway = false
 	}
-	// 右下角留出与输入框一致的内边距。
-	b.Attach(mui.AnchorBottomRight, mui.AnchorBottomRight).Margin(0, 16, 16, 0)
+	// 它贴在消息区底部中央,位于输入框正上方,不占消息布局。
+	b.Attach(mui.AnchorBottom, mui.AnchorBottom).Margin(0, 0, 10, 0)
 }
 
 func (u *UI) emptyChat(c *mui.Context, tk *theme.Tokens) {

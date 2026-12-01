@@ -101,8 +101,10 @@ type UI struct {
 
 	chatList mui.ListState
 	activeID int
-	// scrollAway 表示对话列表不在末尾:此时右下角显示「回到底部」按钮。
+	// scrollAway 表示对话列表不在末尾:此时输入框上方显示「回到底部」按钮。
 	scrollAway bool
+	// archiveOpen 是侧栏「归档」分组是否展开;默认收缩。
+	archiveOpen bool
 	// pending 是列表行发起的改动，等列表建完再执行。
 	pending func()
 	// capsOpen 是对话区右上角「能力」悬浮面板的展开状态;默认展开。
