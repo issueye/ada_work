@@ -23,12 +23,12 @@ const PolicyName = "shell-guard"
 const Priority = 100
 
 // New 构造装饰器。approval 为 nil 表示没有审批服务:shell 门/白名单拒绝一律不放行。
-func New(inner seamshell.Shell, registry *seamsandbox.Registry, backend string, allow []string, allowShell bool, approvalRegistry *seamapproval.Registry, approvalBackend string, emit func(string, any)) seamshell.Shell {
+func New(inner seamshell.Shell, registry *seamsandbox.Registry, backend string, allow []string, allowShell bool, approvalRegistry *seamapproval.Registry, approvalBackend string, emit func(context.Context, string, any)) seamshell.Shell {
 	return NewWithCaps(inner, registry, backend, allow, allowShell, approvalRegistry, approvalBackend, emit, nil)
 }
 
 // NewWithCaps 额外注入 caps.Broker:非 nil 时每条命令要求 principal + exec 能力。
-func NewWithCaps(inner seamshell.Shell, registry *seamsandbox.Registry, backend string, allow []string, allowShell bool, approvalRegistry *seamapproval.Registry, approvalBackend string, emit func(string, any), broker *caps.Broker) seamshell.Shell {
+func NewWithCaps(inner seamshell.Shell, registry *seamsandbox.Registry, backend string, allow []string, allowShell bool, approvalRegistry *seamapproval.Registry, approvalBackend string, emit func(context.Context, string, any), broker *caps.Broker) seamshell.Shell {
 	allowed := make(map[string]bool, len(allow))
 	for _, p := range allow {
 		allowed[p] = true
@@ -51,7 +51,7 @@ type guard struct {
 
 	approval        *seamapproval.Registry
 	approvalBackend string
-	emit            func(string, any)
+	emit            func(context.Context, string, any)
 }
 
 func (g *guard) Env() seamshell.Env { return g.inner.Env() }
@@ -125,7 +125,8 @@ func (g *guard) check(ctx context.Context, cmd seamshell.Command) error {
 				reason = err.Error()
 				allow = false
 			}
-			g.emit("approval/decided", map[string]any{
+			// 用调用方 ctx 广播:监听器才能拿到 principal,并在取消时一起停。
+			g.emit(ctx, "approval/decided", map[string]any{
 				"source": "shell", "target": cmd.Program, "allow": allow, "approver": dec.Approver, "reason": reason,
 			})
 		}
@@ -165,7 +166,7 @@ func Plugin() kernel.Plugin {
 		return chain.Decorate(func(inner seamshell.Shell) seamshell.Shell {
 			return NewWithCaps(inner, registry, backend, cfg.Strings("allow"), cfg.Bool("allowShell"),
 				approvalRegistry, cfg.String("approvalBackend"),
-				func(name string, payload any) { ctx.EmitContext(context.Background(), name, payload) }, broker)
+				func(c context.Context, name string, payload any) { ctx.EmitContext(c, name, payload) }, broker)
 		}, Priority)
 	}).WithOptional("caps").WithInject("shell", "sandbox").WithOptional("approval")
 }
