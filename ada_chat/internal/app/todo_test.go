@@ -2,9 +2,36 @@ package app
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestHistoryPromptExcludesCurrentMessage(t *testing.T) {
+	a := &App{Sessions: []*Session{{
+		ID: 2, BotID: 1,
+		Messages: []*Message{
+			{ID: 1, Role: RoleUser, Text: "旧问题"},
+			{ID: 2, Role: RoleAssistant, Text: "旧回答", Tools: []*ToolCall{{Name: "plan_set", State: ToolDone, Result: "已更新计划"}}},
+			{ID: 3, Role: RoleUser, Text: "当前问题"},
+			{ID: 4, Role: RoleAssistant, Streaming: true},
+		},
+	}}}
+	got := a.HistoryPrompt(2)
+	if !strings.Contains(got, "旧问题") || !strings.Contains(got, "旧回答") || !strings.Contains(got, "plan_set") {
+		t.Fatalf("历史 preamble 不完整: %q", got)
+	}
+	if strings.Contains(got, "当前问题") {
+		t.Fatalf("历史 preamble 不应包含当前用户消息: %q", got)
+	}
+	a.SessionByID(2).PendingHistory = "上下文"
+	if taken := a.TakeHistoryPrompt(2); taken != "上下文" {
+		t.Fatalf("TakeHistoryPrompt = %q", taken)
+	}
+	if a.TakeHistoryPrompt(2) != "" {
+		t.Fatal("preamble 只能取一次")
+	}
+}
 
 func TestClearAgentDerived(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))

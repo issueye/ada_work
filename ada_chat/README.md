@@ -138,6 +138,7 @@ ada_chat/
 ├── internal/
 │   ├── app/                    # 状态与行为（只依赖标准库）
 │   │   ├── app.go              # 机器人、会话、消息、偏好、事件回写
+│   │   ├── history.go          # agent 会话重建时的历史 preamble(重用 state.json 对话)
 │   │   ├── todo.go             # 会话任务列表(agent 计划)与持久化
 │   │   ├── capabilities.go     # agent 报告的工具/插件清单、工作区技能扫描
 │   │   ├── cron.go             # 5 段 cron 解析与「下一次触发」
@@ -213,8 +214,10 @@ supervisor 直接持有子进程的 stdin/stdout，按 ACP 通讯：
 
 限制：`user_message_chunk` 与 ACP 的 fs/terminal 反向能力暂未映射；接其它 ACP agent 时，
 只有 `session/new|prompt|cancel`、`session/update` 与 `session/request_permission` 是必需的。
-ACP session 不落盘：重启 ada_chat 后旧对话会重新 `session/new`，不会恢复 agent 侧上下文。
-ACP 期间的机器人身份/系统提示来自 preset，不能按机器人逐轮替换。
+ACP session 不落盘：重启 ada_chat 后旧对话会重新 `session/new`。新 agent 会话的第一条消息会把
+本机 `state.json` 里「最后一条用户消息之前」的对话压成一段 history preamble（约 12K runes，
+工具调用带名字/状态/结果摘要），让模型接上已有讨论；之后同一进程内继续用这个 agent session。
+新建会话不带旧上下文。ACP 期间的机器人身份/系统提示来自 preset，不能按机器人逐轮替换。
 ACP 进程的 `cwd` 是机器人工作目录，preset 里的相对路径（例如 replay 脚本）会按这个 cwd 解析，
 建议写绝对路径。
 

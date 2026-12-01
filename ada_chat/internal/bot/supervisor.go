@@ -522,12 +522,13 @@ func (s *Supervisor) acpNotification(r *instance, n acp.Notification) {
 }
 
 // acpSessionFor 返回 ada_chat 会话对应的 agent sessionId;首次发送时创建。
-func (s *Supervisor) acpSessionFor(ctx context.Context, r *instance, b *app.Bot, sessionID int) (string, error) {
+// created 为 true 表示这是新的 agent 会话,调用方需要补历史上下文。
+func (s *Supervisor) acpSessionFor(ctx context.Context, r *instance, b *app.Bot, sessionID int) (string, bool, error) {
 	s.mu.Lock()
 	id := r.acpSessions[sessionID]
 	s.mu.Unlock()
 	if id != "" {
-		return id, nil
+		return id, false, nil
 	}
 	r.acpCreateMu.Lock()
 	defer r.acpCreateMu.Unlock()
@@ -535,11 +536,11 @@ func (s *Supervisor) acpSessionFor(ctx context.Context, r *instance, b *app.Bot,
 	id = r.acpSessions[sessionID]
 	s.mu.Unlock()
 	if id != "" {
-		return id, nil
+		return id, false, nil
 	}
 	id, err := r.acp.NewSession(ctx, b.Workspace)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	// 进程内重建了 agent 会话:清掉旧会话遗留的计划/用量,避免任务面板与
 	// plan_show 各自显示一份。
@@ -547,7 +548,7 @@ func (s *Supervisor) acpSessionFor(ctx context.Context, r *instance, b *app.Bot,
 	s.mu.Lock()
 	r.acpSessions[sessionID] = id
 	s.mu.Unlock()
-	return id, nil
+	return id, true, nil
 }
 
 // acpPermission 把 agent 的反向权限请求转成宿主审批面板,并等待用户决定。
@@ -819,7 +820,7 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ses
 			s.app.BotTurnFailed(b.ID, turn, "ACP 尚未就绪: "+errText(err))
 			return
 		}
-		session, err := s.acpSessionFor(maxCtx, r, b, sessionID)
+		session, created, err := s.acpSessionFor(maxCtx, r, b, sessionID)
 		if err != nil {
 			if s.takeCanceled(turn) {
 				s.app.BotTurnDone(b.ID, turn, "")
@@ -838,7 +839,19 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ses
 		r.acpTurns[turn] = session
 		s.mu.Unlock()
 
-		pr, perr := r.acp.Prompt(maxCtx, session, text)
+		prompt := text
+		if created {
+			// ACP agent 的会话随进程重建;宿主还有对话记录,把最后一条用户
+			// 消息之前的上下文作为 preamble 发过去,接上已存在的会话。
+			if hist := s.app.TakeHistoryPrompt(sessionID); hist != "" {
+				prompt = "以下是本会话此前已经发生的对话,用于恢复上下文。请把它当作背景,不要逐条复述,也不要直接回答其中的旧问题。\n\n" +
+					hist + "\n\n当前用户消息:\n" + text
+			}
+		} else {
+			// 旧会话已经有 agent 上下文,预计算的 preamble 不再使用。
+			_ = s.app.TakeHistoryPrompt(sessionID)
+		}
+		pr, perr := r.acp.Prompt(maxCtx, session, prompt)
 		// 用量在取消/成功两种结局都可能带回来:先落盘,再决定这一轮怎么结束。
 		if perr == nil && pr.Usage != nil {
 			s.app.BotUsage(b.ID, turn, app.Usage{

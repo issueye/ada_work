@@ -58,6 +58,9 @@ type Session struct {
 	Todo *Todo `json:"todo,omitempty"`
 	// Usage 是最近一轮的模型用量;输入框下方显示缓存命中率与上下文占比。
 	Usage *Usage `json:"usage,omitempty"`
+	// PendingHistory 是本轮发送前在 UI 线程算好的历史 preamble;只在
+	// 新建 agent 会话时被 bot 取走,不随 state.json 持久化。
+	PendingHistory string `json:"-"`
 }
 
 // Prefs 是用户在设置里保存的偏好。它同时写进本机配置文件。
@@ -648,6 +651,8 @@ func (a *App) StopTurn() bool {
 // sendToBot 把一轮问题交给机器人进程；回答由 RPC 事件流式写回。
 func (a *App) sendToBot(s *Session, text string) {
 	bot := a.BotByID(s.BotID)
+	// 在 UI 线程读取对话记录,避免 bot goroutine 与消息写入并发访问。
+	s.PendingHistory = a.HistoryPrompt(s.ID)
 	m := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true}
 	s.Messages = append(s.Messages, m)
 	if bot == nil {
