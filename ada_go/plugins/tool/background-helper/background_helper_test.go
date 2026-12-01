@@ -39,17 +39,21 @@ type fakeEnv struct{}
 func (fakeEnv) Get(string) (string, bool)   { return "", false }
 func (fakeEnv) Snapshot() map[string]string { return nil }
 
-func newTestManager() *manager {
-	return newManager(&fakeShell{
+func newTestManager() (*manager, *fakeShell) {
+	fake := &fakeShell{
 		started: make(chan seamshell.Command, 1),
 		release: make(chan struct{}),
 		result:  seamshell.Result{ExitCode: 0, Stdout: []byte("done"), Duration: time.Second},
-	}, config{})
+	}
+	chain := seamshell.NewChain()
+	if _, err := chain.Install(fake); err != nil {
+		panic(err)
+	}
+	return newManager(chain, config{}), fake
 }
 
 func TestBackgroundRunWaitsAndDelivers(t *testing.T) {
-	m := newTestManager()
-	sh := m.shell.(*fakeShell)
+	m, sh := newTestManager()
 	res, err := m.run(context.Background(), tools.CallInfo{SessionID: "s1", Args: []byte(`{"command":"echo hi","label":"构建"}`)})
 	if err != nil || res.Status != tools.StatusOK || !strings.Contains(text(res), "job-1") {
 		t.Fatalf("启动后台任务失败: %v %+v", err, res)
@@ -73,9 +77,9 @@ func TestBackgroundRunWaitsAndDelivers(t *testing.T) {
 }
 
 func TestBackgroundStatusMarksDelivered(t *testing.T) {
-	m := newTestManager()
+	m, sh := newTestManager()
 	_, _ = m.run(context.Background(), tools.CallInfo{SessionID: "s1", Args: []byte(`{"command":"echo hi"}`)})
-	close(m.shell.(*fakeShell).release)
+	close(sh.release)
 	time.Sleep(50 * time.Millisecond)
 	res, _ := m.status(context.Background(), tools.CallInfo{SessionID: "s1", Args: []byte(`{"id":"job-1"}`)})
 	if !strings.Contains(text(res), "completed") || !strings.Contains(text(res), "done") {
@@ -87,7 +91,7 @@ func TestBackgroundStatusMarksDelivered(t *testing.T) {
 }
 
 func TestBackgroundCancel(t *testing.T) {
-	m := newTestManager()
+	m, _ := newTestManager()
 	_, _ = m.run(context.Background(), tools.CallInfo{SessionID: "s1", Args: []byte(`{"command":"sleep"}`)})
 	time.Sleep(20 * time.Millisecond)
 	res, _ := m.cancelJob(context.Background(), tools.CallInfo{SessionID: "s1", Args: []byte(`{"id":"job-1"}`)})
@@ -97,7 +101,7 @@ func TestBackgroundCancel(t *testing.T) {
 }
 
 func TestBackgroundConcurrencyLimit(t *testing.T) {
-	m := newTestManager()
+	m, _ := newTestManager()
 	m.maxConc = 1
 	_, _ = m.run(context.Background(), tools.CallInfo{SessionID: "s1", Args: []byte(`{"command":"one"}`)})
 	res, _ := m.run(context.Background(), tools.CallInfo{SessionID: "s1", Args: []byte(`{"command":"two"}`)})
@@ -107,9 +111,9 @@ func TestBackgroundConcurrencyLimit(t *testing.T) {
 }
 
 func TestBackgroundInjectAddsSystemMessage(t *testing.T) {
-	m := newTestManager()
+	m, sh := newTestManager()
 	_, _ = m.run(context.Background(), tools.CallInfo{SessionID: "s1", Args: []byte(`{"command":"echo hi"}`)})
-	close(m.shell.(*fakeShell).release)
+	close(sh.release)
 	time.Sleep(50 * time.Millisecond)
 	req := &seamllm.Request{SessionID: "s1", Messages: []seamllm.Message{{Role: seamllm.RoleSystem, Content: []seamllm.Block{{Kind: seamllm.BlockText, Text: "system"}}}}}
 	next := func(v any) (any, error) { return v, nil }

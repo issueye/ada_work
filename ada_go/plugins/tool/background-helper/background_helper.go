@@ -73,6 +73,7 @@ type job struct {
 }
 
 type manager struct {
+	chain    *seamshell.Chain
 	shell    seamshell.Shell
 	program  string
 	args     []string
@@ -102,11 +103,7 @@ func Plugin() kernel.Plugin {
 		if err != nil {
 			return nil, err
 		}
-		shell, err := chainVal.Get()
-		if err != nil {
-			return nil, kernel.Fail(kernel.CodeServiceMissing, "background-helper: shell 未就绪: %v", err)
-		}
-		m := newManager(shell, conf)
+		m := newManager(chainVal, conf)
 		defs := []tools.ToolDef{runDef(), statusDef(), listDef(), waitDef(), cancelDef()}
 		var disposers []kernel.Dispose
 		for _, def := range defs {
@@ -134,7 +131,7 @@ func Plugin() kernel.Plugin {
 	}).WithInject("tools", "shell")
 }
 
-func newManager(shell seamshell.Shell, conf config) *manager {
+func newManager(chain *seamshell.Chain, conf config) *manager {
 	program := strings.TrimSpace(conf.Program)
 	if program == "" {
 		if runtime.GOOS == "windows" {
@@ -175,7 +172,7 @@ func newManager(shell seamshell.Shell, conf config) *manager {
 		inject = *conf.InjectCompletedResults
 	}
 	return &manager{
-		shell: shell, program: program, args: args,
+		chain: chain, program: program, args: args,
 		maxConc: maxConc, timeout: timeout, maxTime: maxTimeout, maxBytes: maxBytes,
 		inject: inject, jobs: map[string]*job{},
 	}
@@ -218,6 +215,18 @@ func (m *manager) run(ctx context.Context, call tools.CallInfo) (tools.Result, e
 	if timeout > m.maxTime {
 		timeout = m.maxTime
 	}
+	cmd := seamshell.Command{
+		Program: m.program,
+		Args:    append(append([]string{}, m.args...), command),
+		Timeout: timeout,
+	}
+	if strings.TrimSpace(args.Cwd) != "" {
+		cmd.Dir = seamshell.Path(strings.TrimSpace(args.Cwd))
+	}
+	shell, err := m.getShell()
+	if err != nil {
+		return fail("shell 未就绪: " + err.Error()), nil
+	}
 	m.mu.Lock()
 	running := 0
 	for _, j := range m.jobs {
@@ -229,14 +238,6 @@ func (m *manager) run(ctx context.Context, call tools.CallInfo) (tools.Result, e
 		m.mu.Unlock()
 		return fail(fmt.Sprintf("后台任务已达上限 %d;先 wait/status 或等一个完成", m.maxConc)), nil
 	}
-	cmd := seamshell.Command{
-		Program: m.program,
-		Args:    append(append([]string{}, m.args...), command),
-		Timeout: timeout,
-	}
-	if strings.TrimSpace(args.Cwd) != "" {
-		cmd.Dir = seamshell.Path(strings.TrimSpace(args.Cwd))
-	}
 	jobCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	j := &job{
 		id: fmt.Sprintf("job-%d", m.seq.Add(1)), session: call.SessionID,
@@ -246,14 +247,14 @@ func (m *manager) run(ctx context.Context, call tools.CallInfo) (tools.Result, e
 	}
 	m.jobs[j.id] = j
 	m.mu.Unlock()
-	go m.execute(jobCtx, j, cmd)
+	go m.execute(jobCtx, j, cmd, shell)
 	return ok(fmt.Sprintf("已启动后台任务 %s\n命令: %s\n超时: %s\n它不会阻塞本轮;用 %s id=%s 查询,完成后结果会自动进入下一轮上下文。",
 		j.id, command, timeout, statusTool, j.id)), nil
 }
 
-func (m *manager) execute(ctx context.Context, j *job, cmd seamshell.Command) {
+func (m *manager) execute(ctx context.Context, j *job, cmd seamshell.Command, shell seamshell.Shell) {
 	defer close(j.done)
-	res, err := m.shell.Run(ctx, cmd)
+	res, err := shell.Run(ctx, cmd)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	j.stdout = res.Stdout
@@ -387,6 +388,24 @@ func (m *manager) cancelJob(_ context.Context, call tools.CallInfo) (tools.Resul
 		j.cancel()
 	}
 	return ok("已请求取消后台任务 " + id), nil
+}
+
+func (m *manager) getShell() (seamshell.Shell, error) {
+	m.mu.Lock()
+	if m.shell != nil {
+		s := m.shell
+		m.mu.Unlock()
+		return s, nil
+	}
+	m.mu.Unlock()
+	shell, err := m.chain.Get()
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.shell = shell
+	m.mu.Unlock()
+	return shell, nil
 }
 
 func (m *manager) close() {
