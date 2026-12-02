@@ -1,3 +1,4 @@
 {
-  "main": "./cmd/ada_chat"
+  "main": "./cmd/ada_chat",
+  "icon": "resources/icon.png"
 }

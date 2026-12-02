@@ -60,6 +60,9 @@ func main() {
 	mygo.App.WhenReady(func() {
 		win = mygo.NewWindow(ui.WindowOptions(view))
 		view.SetWindow(win)
+		if err := win.SetIcon(ui.AppIcon()); err != nil {
+			log.Printf("设置窗口图标失败: %v", err)
+		}
 	})
 	runErr := mygo.App.Run()
 	stopSchedules()

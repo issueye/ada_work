@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo/ada-logo-128.png" width="96" alt="Ada panda logo" /></p>
+
 # ada_work
 
 五个独立 Go 模块的单体工作区：同一个仓库，各自保留 `go.mod`。
