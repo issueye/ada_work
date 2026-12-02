@@ -658,6 +658,10 @@ func permissionOverride(manifests []*plugin.Manifest, getenv func(string) string
 			setManifestConfig(m, "protectHost", protect)
 		}
 	}
+	// 命令的工作目录同样支持 /host(例如在工作区外的 git 仓库里跑 git)。
+	if m := byID["shell-local"]; m != nil {
+		setManifestConfig(m, "allowHost", mode == seamsandbox.ModeDanger)
+	}
 
 	if mode == seamsandbox.ModeReadOnly {
 		// 只读档必须让文件写真的失败:fs-sandbox 打开后,ada:fs 的写入被拒绝,

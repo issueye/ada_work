@@ -47,14 +47,14 @@ plugins/provider/sandbox-none/  后端:policy-only(只在策略层限制,Enforce
 |---|---|---|
 | `read-only`(仅可查看) | `read-only` | 强制启用 `fs-sandbox`:写/编辑被拒绝(`Escalatable=true`,有审批人时可逐次升级);`node:fs` 随策略链关闭;停掉 `shell-helper` / `background-helper` / `command-helper`;`shell-guard` 的白名单照旧生效 |
 | `workspace-write`(工作区修改,默认) | `workspace-write` | `fs-local` 只暴露 `/workspace` 与 `/tmp`;根外的 `/host` 绝对路径明确拒绝。命令只要 preset 允许就执行 |
-| `danger-full-access`(完全权限) | `danger-full-access` | 文件、命令与网络全开;`fs-local.allowHost` 打开,`/host` 可读写任意宿主路径,但 `protectHost`(插件/运行时目录)只可读。`fs-sandbox` 已启用时 `/plugin` 写入仍被拒绝,未启用时这条保护不生效 |
+| `danger-full-access`(完全权限) | `danger-full-access` | 文件、命令与网络全开;`fs-local.allowHost` / `shell-local.allowHost` 打开,`/host` 可读写任意宿主路径、命令可在根外目录执行,但 `protectHost`(插件/运行时目录)只可读。`fs-sandbox` 已启用时 `/plugin` 写入仍被拒绝,未启用时这条保护不生效 |
 
 装配规则(`platform/host/cli` 的 `permissionOverride`):模式写进 `sandbox-none`(有 shell 能力或
 只读档有 fs 能力时强制启用 `seam-sandbox` / `sandbox-none`);只有只读档强制启用 `fs-sandbox`,
 另外两档保持 preset 原状——启用策略装饰器会连带关闭 `node:fs`(见
 `platform/bridge.nodePermissions`),没必要为没有额外约束的档位付这个代价。
-`fs-local.allowHost` 按档位写成「完全权限 = true,其它 = false」,并把清单里的插件目录写进
-`fs-local.protectHost`(完全权限也不许改插件代码)。空值跟随 preset,
+`fs-local.allowHost` / `shell-local.allowHost` 按档位写成「完全权限 = true,其它 = false」,
+并把清单里的插件目录写进 `fs-local.protectHost`(完全权限也不许改插件代码)。空值跟随 preset,
 未知档位报错。没有 `fs`/`shell` 能力的 preset(例如只挂 `tool-helper` 的示例)不改动任何清单。
 
 **边界(如实说明)**:

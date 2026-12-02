@@ -66,9 +66,11 @@ func TestPermissionOverrideModes(t *testing.T) {
 			}
 		}
 
-		// 只有完全权限打开 /host 宿主路径;另外两档保持关闭。
-		if got := manifestByID(ms, "fs-local").Config["allowHost"]; got != (tt.mode == seamsandbox.ModeDanger) {
-			t.Fatalf("%s 档位 fs-local allowHost=%v", tt.perm, got)
+		// 只有完全权限打开 /host 宿主路径;另外两档保持关闭(文件与命令目录同一开关)。
+		for _, id := range []string{"fs-local", "shell-local"} {
+			if got := manifestByID(ms, id).Config["allowHost"]; got != (tt.mode == seamsandbox.ModeDanger) {
+				t.Fatalf("%s 档位 %s allowHost=%v", tt.perm, id, got)
+			}
 		}
 
 		// 只读档停掉会执行命令的工具;git_status 这类只读工具保留。

@@ -19,7 +19,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 |---|---|
 | `Command.Program` | 程序名/路径,**不含空白**;`echo; rm -rf` 这类串被拒绝(不交给 shell) |
 | `Command.Args` | 直接 exec 参数,不经 shell 解析 |
-| `Command.Dir` | 虚拟路径(`/workspace`、`/tmp`);越界拒绝;缺省为 workspace 根 |
+| `Command.Dir` | 虚拟路径(`/workspace`、`/tmp`);`/host/<宿主绝对路径>` 默认关闭,仅完全权限打开;越界拒绝;缺省为 workspace 根 |
 | `Command.Env` | 只接受受管变量(白名单 ∩ 宿主 + `ADA_*`);注入其它键 → `EINVALID` |
 | `Command.Timeout` | 缺省 120s;上限 30m(更长请走 jobs) |
 | `Command.Shell` | 默认 false;true 需要 `allowShell` 授权,否则 `EDENIED` |
@@ -34,7 +34,9 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
   Windows 上大小写不敏感;`PATH`/`PATHEXT` 缺失时补系统默认值(不覆盖显式值)。
 - **超时终止**:`context.WithTimeout` + 显式 `terminate`;POSIX 用进程组杀整棵树。
 - **输出上限**:收集器截断并取消命令;超限返回 `Truncated=true`(不是静默截断)。
-- **工作目录**:虚拟路径解析,`..`/反斜杠/NUL/未知根拒绝。
+- **工作目录**:虚拟路径解析,`..`/反斜杠/NUL/未知根拒绝。`Dir` 走 `/host/...` 时:
+  工作区内的路径交回 `/workspace` 解析(保留符号链接检查);根外目录只在 `allowHost`
+  打开(完全权限)时放行,其它档位明确 `EDENIED`,不退化成 git/命令自身的错误。
 - **非零退出不是错误**:退出码是结果的一部分;seam 错误只表示「没跑起来/被拒绝/超时」。
 
 ## 4. 偏差与边界(诚实记录)
@@ -50,7 +52,8 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 6. **能力位可选、审批已实现**:注入 `caps` 服务时,`shell-guard` 要求 principal + `exec` 能力(fail-closed);`approval` 升级已有;`allowShell` 仍是配置开关。
 7. **流式顺序**:stdout/stderr 由两个 reader 并发推送,`Seq` 只保证每路递增,不保证两路全序。
 8. **后台任务**:超过 30s 的命令被拒绝(未接 jobs seam)。
-9. **Windows 路径特性**(盘符/UNC/保留名)未覆盖;`Dir` 的符号链接已解析并校验 root(`TestDirSymlinkEscape`)。
+9. **Windows 路径特性只覆盖常见路径**:`/host` 支持盘符绝对路径(UNC 未支持);`Dir` 的符号链接
+   已解析并校验 root(`TestDirSymlinkEscape`);完全权限的根外 `Dir` 不做符号链接限制(与文件访问一致)。
 10. **Windows 环境变量名大小写与 PATH 兜底**:系统环境块常见写法是 `Path`/`SystemRoot`,而白名单按
     `PATH`/`SYSTEMROOT` 书写;实现按大小写不敏感匹配,避免整条 PATH 被丢弃导致
     `where`/`git`/`curl` 等外部命令全部「不是内部或外部命令」。若父进程完全没有 PATH/PATHEXT
@@ -92,6 +95,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 | `Shell=true` 默认拒绝 | `shelllocal.TestShellModeDenied` |
 | 非零退出码是结果不是错误 | `shelllocal.TestNonZeroExit` |
 | `Dir` 越界拒绝 | `shelllocal.TestDirEscape` |
+| `/host` 工作目录:工作区内可进、根外默认拒绝、AllowHost 后放行 | `shelllocal.TestHostDir` |
 | 只读白名单 / shell 授权 / 内核装配 / 无 provider | `shellguard.TestReadOnlyAllowlist`、`TestShellFlag`、`TestKernelIntegration`、`TestKernelWithoutProvider`、`TestProviderRequiresWorkspace` |
 
 ## 6. 下一步

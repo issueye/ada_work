@@ -6,11 +6,15 @@
 
 `git-helper` 是一个 **TypeScript 插件**,本身不实现 git 调用,只做:
 
-- 参数校验(路径/limit/stat);
+- 参数校验(目录/pathspec/limit/stat);
 - 通过 `ctx.tool(spec, handler)` 注册 `git_status` / `git_diff` / `git_log`;
 - 通过宿主注入的 moejs 模块 `ada:shell` 调用 `shell` seam。
 
 git 的实际执行由 `shell` seam 完成;命令白名单/沙箱/审批由 shell 策略负责。
+
+`dir` 是 **仓库工作目录**:相对路径按 `/workspace` 解析,虚拟路径原样,宿主绝对路径
+(`E:/codes/x`)编成 `/host/E:/codes/x`——工作区外仅「完全权限」放行。`path` 仍是
+git pathspec,不是工作目录;兼容旧调用:只给一个宿主绝对 `path` 时按 `dir` 处理。
 
 ## 2. 实现
 
@@ -49,13 +53,16 @@ go run ./cmd/ada agent --preset examples/git-ts/git.preset.json -message "看看
 |---|---|
 | TS 插件装配 + `ctx.tool` + 注入模块 | `platform/host/cli.TestAgentGitScriptPlugin` |
 | tools/bridge 基础 | `platform/bridge` 既有用例;`platform/host/builtins` |
+| 工作区外仓库目录(绝对 path/dir) | `bridge.TestGitHelperHostDir` |
 | 真实环境 | `ada agent` 真实端点手工验证(读取 git 状态并总结) |
 
 ## 5. 已知边界
 
 1. **无流式/增量输出**:工具 handler 同步返回字符串。
 2. **取消随工具 ctx 传播到原生 shell**:`jsrt` 把当前 worker 任务的 ctx 传给 `ada:shell`,但 JS 侧没有 `AbortSignal`;超时仍由 `tools` 的 30s 与 shell-local 超时兜底。
-3. **参数只做最小校验**:路径拒绝 `-` 前缀/NUL;命令固定为 `git status/diff/log`,不接受任意程序。
+3. **参数只做最小校验**:`dir`/`path` 拒绝 `-` 前缀/NUL,宿主绝对路径按 `/host` 规则编码;
+   命令固定为 `git status/diff/log`,不接受任意程序。`dir` 指向的不是 git 仓库时仍会得到
+   git 自己的 `exit 128`,需要模型改用正确目录或 `run_shell`。
 4. **依赖宿主注入模块名**:目前固定为 `ada:shell`;没有版本化/多模块注册表。
 5. **TS 类型仅示例内声明**:`@ada/sdk` 尚未补 `ctx.tool`/`ada:shell` 类型。
 6. **无审批/沙箱**:示例 `git-ts` 只挂 shell-local;生产应挂 `shell-guard`/sandbox/caps。

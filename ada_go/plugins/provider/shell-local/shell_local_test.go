@@ -323,3 +323,44 @@ func TestManagedNotReady(t *testing.T) {
 		t.Fatalf("provider 未就绪应 EUNIMPLEMENTED,实际 %v", err)
 	}
 }
+
+// hostVirtual 把宿主绝对路径编成 /host/...(与 fs-local/text-helper 的规则一致)。
+func hostVirtual(p string) seamshell.Path {
+	if runtime.GOOS == "windows" {
+		return seamshell.Path("/host/" + filepath.ToSlash(p))
+	}
+	return seamshell.Path("/host" + p)
+}
+
+// TestHostDir 守住命令工作目录:工作区内绝对路径默认可进;根外默认 EDENIED,
+// AllowHost(完全权限)打开后可在这里执行。
+func TestHostDir(t *testing.T) {
+	ctx := context.Background()
+	ws := t.TempDir()
+	inside := filepath.Join(ws, "sub")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+
+	closed := newShell(t, shelllocal.Options{Workspace: ws})
+	if _, err := closed.Run(ctx, seamshell.Command{
+		Program: echoCommand().Program, Args: echoCommand().Args, Dir: hostVirtual(inside),
+	}); err != nil {
+		t.Fatalf("工作区内宿主目录应可执行: %v", err)
+	}
+	cmd := echoCommand()
+	cmd.Dir = hostVirtual(outside)
+	if _, err := closed.Run(ctx, cmd); err == nil || errCode(err) != seamshell.CodeDenied {
+		t.Fatalf("根外目录默认应 EDENIED,实际 %v", err)
+	} else if !strings.Contains(err.Error(), "不在工作区内") {
+		t.Fatalf("拒绝原因应说明工作区边界: %v", err)
+	}
+
+	open := newShell(t, shelllocal.Options{Workspace: ws, AllowHost: true})
+	cmd = echoCommand()
+	cmd.Dir = hostVirtual(outside)
+	if _, err := open.Run(ctx, cmd); err != nil {
+		t.Fatalf("AllowHost 打开后根外目录应可执行: %v", err)
+	}
+}

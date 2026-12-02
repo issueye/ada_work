@@ -29,6 +29,9 @@ import (
 // ProviderName 是 provider 名与插件 id。
 const ProviderName = "shell-local"
 
+// hostMount 与 fs-local 一致:宿主绝对路径的虚拟根(仅完全权限打开)。
+const hostMount = "/host"
+
 // Options 配置本地执行。
 type Options struct {
 	// Workspace 是独立模式的 /workspace 根;托管模式下可为空。
@@ -39,8 +42,10 @@ type Options struct {
 	WorkspaceChain *workspace.Chain
 	AllowedEnv     []string
 	AllowShell     bool
-	ShellProgram   string
-	MaxOutput      int64
+	// AllowHost 允许命令在 /host/<宿主绝对路径> 目录里执行(完全权限才打开)。
+	AllowHost    bool
+	ShellProgram string
+	MaxOutput    int64
 }
 
 // Shell 是本地实现。
@@ -49,6 +54,7 @@ type Shell struct {
 	tm           string
 	env          *managedEnv
 	allowShell   bool
+	allowHost    bool
 	shellProgram string
 	maxOutput    int64
 	wschain      *workspace.Chain
@@ -85,6 +91,7 @@ func New(opts Options) (*Shell, error) {
 		workspace: ws, tm: tm, wschain: opts.WorkspaceChain,
 		env:          newManagedEnv(opts.AllowedEnv, os.Environ()),
 		allowShell:   opts.AllowShell,
+		allowHost:    opts.AllowHost,
 		shellProgram: opts.ShellProgram,
 		maxOutput:    maxOutput,
 	}, nil
@@ -262,6 +269,9 @@ func (s *Shell) resolveDir(ctx context.Context, p seamshell.Path) (string, error
 		return "", seamshell.Invalid("shell-local: Dir 必须是虚拟路径")
 	}
 	clean := path.Clean(v)
+	if clean == hostMount || strings.HasPrefix(clean, hostMount+"/") {
+		return s.resolveHostDir(ctx, clean)
+	}
 
 	// 托管模式只接管 /workspace;/tmp 仍是本 provider 自己的目录。
 	if s.wschain != nil && (clean == workspace.MountRoot || strings.HasPrefix(clean, workspace.MountRoot+"/")) {
@@ -325,6 +335,79 @@ func (s *Shell) resolveDir(ctx context.Context, p seamshell.Path) (string, error
 		return "", seamshell.Invalid(fmt.Sprintf("shell-local: Dir 不是目录: %s", p))
 	}
 	return target, nil
+}
+
+// resolveHostDir 处理 /host/<宿主绝对路径> 作为命令工作目录:
+// 工作区/临时目录内的路径交回原解析(保留符号链接检查),根外目录只在 allowHost 打开时放行。
+func (s *Shell) resolveHostDir(ctx context.Context, v string) (string, error) {
+	rel := strings.TrimPrefix(v, hostMount)
+	rel = strings.TrimPrefix(rel, "/")
+	if rel == "" {
+		return "", seamshell.Invalid("shell-local: 宿主工作目录不能为空")
+	}
+	host, ok := hostPathFromSlash(rel)
+	if !ok {
+		return "", seamshell.Denied("sandbox", fmt.Sprintf("不支持的宿主工作目录: %s", v))
+	}
+	host = filepath.Clean(host)
+	if !filepath.IsAbs(host) {
+		return "", seamshell.Invalid("shell-local: 宿主工作目录必须是绝对路径")
+	}
+	if s.workspace != "" && withinLexical(s.workspace, host) {
+		relWS, err := filepath.Rel(s.workspace, host)
+		if err == nil {
+			return s.resolveDir(ctx, seamshell.Path(path.Join("/workspace", filepath.ToSlash(relWS))))
+		}
+	}
+	if withinLexical(s.tm, host) {
+		relTmp, err := filepath.Rel(s.tm, host)
+		if err == nil {
+			return s.resolveDir(ctx, seamshell.Path(path.Join("/tmp", filepath.ToSlash(relTmp))))
+		}
+	}
+	if !s.allowHost {
+		return "", seamshell.Denied("sandbox", fmt.Sprintf("宿主目录 %s 不在工作区内;当前权限不允许在这里执行命令", filepath.ToSlash(host)))
+	}
+	info, err := os.Stat(host)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", &seamerr.Error{Code: seamshell.CodeNotFound, Provider: ProviderName, Message: fmt.Sprintf("工作目录不存在: %s", v)}
+		}
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", seamshell.Invalid(fmt.Sprintf("shell-local: Dir 不是目录: %s", v))
+	}
+	return host, nil
+}
+
+func hostPathFromSlash(rel string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		if len(rel) < 2 || rel[1] != ':' {
+			return "", false
+		}
+		if len(rel) == 2 {
+			rel += "/"
+		}
+		return filepath.FromSlash(rel), true
+	}
+	return "/" + rel, true
+}
+
+// withinLexical 是大小写不敏感(仅 Windows)的词法包含判断;真正的越界仍由
+// resolveDir 的 EvalSymlinks 复核。
+func withinLexical(root, p string) bool {
+	if root == "" {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		root, p = strings.ToLower(root), strings.ToLower(p)
+	}
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 // sameDirectory 用 os.SameFile 比较两个目录,避免大小写/符号链接导致的误判。
@@ -583,6 +666,7 @@ func Plugin() kernel.Plugin {
 			WorkspaceChain: wschain,
 			AllowedEnv:     cfg.Strings("env"),
 			AllowShell:     cfg.Bool("allowShell"),
+			AllowHost:      cfg.Bool("allowHost"),
 			ShellProgram:   cfg.String("shellProgram"),
 		})
 		if err != nil {
