@@ -352,3 +352,36 @@ func text(res seamtools.Result) string {
 	}
 	return b.String()
 }
+
+// 桌面端 .ada/mcp.json 会带 name 与 enabled 字段;agent 侧必须容忍 name,
+// 并按 enabled=false 跳过该 server(两边写同一个文件,字段不能各认一半)。
+func TestMCPDisabledServerFromFile(t *testing.T) {
+	srv := fakeMCP(t)
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	doc := map[string]any{"servers": map[string]any{
+		"fake": map[string]any{"name": "fake", "url": srv.URL},
+		"off":  map[string]any{"name": "off", "command": "no-such-binary", "enabled": false},
+	}}
+	raw, _ := json.Marshal(doc)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, reg := mountWithConfig(t, map[string]any{"file": path})
+	list, err := reg.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, info := range list {
+		names[info.Name] = true
+	}
+	if !names["mcp__fake__echo"] {
+		t.Fatalf("启用的 server 未注册: %+v", list)
+	}
+	for name := range names {
+		if strings.Contains(name, "off") {
+			t.Fatalf("enabled=false 的 server 不应注册: %+v", list)
+		}
+	}
+}
