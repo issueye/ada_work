@@ -76,6 +76,8 @@ type UI struct {
 	// subagentCalls 复用子会话工具卡片的指针,折叠状态才不会每帧重建后丢失。
 	subagentCalls map[string]*app.ToolCall
 
+	// 插件列表弹窗:桌面已装载的 UI 插件 + 当前机器人报告的 agent 插件。
+	pluginListUp bool
 	// 定时任务对话框:当前草稿与校验错误。
 	schedUp                            bool
 	schedTitle, schedCron, schedPrompt string
@@ -170,6 +172,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.renameDialog(c)
 		u.deleteDialog(c)
 		u.botDialog(c)
+		u.pluginListDialog(c)
 		u.approvalDialog(c)
 		u.subagentDrawer(c)
 		u.scheduleDialog(c)
