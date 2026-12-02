@@ -193,7 +193,8 @@ app.UnloadPlugin("hello")                                                 // 视
 - **能力**:插件 `ctx.api.call('host', 'bots.list')` 必须在 `capabilities` 声明 `host.bots.list`,
   否则抛异常;`HostCapabilities()` 可生成白名单文档。
 - **事件**:插件 `ctx.on` 只订阅 `plugin.<id>.*`;`ctx.emitHost` → 宿主 `OnPluginEvent`。
-- **主题**:`ctx.theme()` 读宿主下发的 token,模板里 `a-bind:color="theme.fg"`。
+- **主题**:`ctx.theme()` 读宿主下发的 token(实时只读视图,`SetTheme` 后立即生效),
+  模板里 `a-bind:color="theme.fg"`;初始 token 用 `AppOptions.Theme` 在启动前注入。
 - **信任**:`PluginTrust{RequireDigest, PublicKeys}`;内部插件用 `adat plugin build -write` 写摘要,
   第三方用 ed25519 签名。
 - **边界**:同进程,安全靠编译期(受限表达式/无 eval)+ 能力白名单,**不是进程隔离**。

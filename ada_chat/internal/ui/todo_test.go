@@ -4,6 +4,7 @@ package ui_test
 // 计划变化由宿主用 todo 事件推送;折叠状态由组件自己按会话记住。
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -64,6 +65,12 @@ func TestTodoPanel(t *testing.T) {
 			{Content: "跑测试", Status: "in_progress"},
 			{Content: "上线", Status: "pending"},
 		},
+	}
+	// 面板贴在对话右上角:放满一屏消息垫在下面,截图里才能看出面板是否透字。
+	for i := 0; i < 14; i++ {
+		a.Sessions[0].Messages = append(a.Sessions[0].Messages, &app.Message{
+			ID: i + 1, Role: app.RoleAssistant, Text: strings.Repeat("背景文字用于检查面板不透明度。", 8),
+		})
 	}
 	h := todoHost(t, a)
 	u := ui.New(a)

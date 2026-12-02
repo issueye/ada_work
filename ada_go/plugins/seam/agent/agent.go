@@ -42,10 +42,24 @@ type Result struct {
 	ContextUsed   int       `json:"contextUsed,omitempty"`
 }
 
+// Image 是一张随用户消息发送的图片(Data 为 base64,不含 data: 前缀)。
+type Image struct {
+	MimeType string
+	Data     string
+}
+
 // Runner 是 agent 执行能力;由 core/agent-loop 提供。
 type Runner interface {
 	Open(ctx context.Context, meta session.Meta) (session.Session, error)
 	Run(ctx context.Context, sess session.Session, userText string) (Result, error)
+}
+
+// ImageRunner 是 Runner 的可选扩展:一轮输入带图片。
+//
+// 控制层用类型断言取它;不实现时带图请求返回 EUNIMPLEMENTED,
+// 调用方不得把图片静默降级成文字。
+type ImageRunner interface {
+	RunImages(ctx context.Context, sess session.Session, userText string, images []Image) (Result, error)
 }
 
 // RunOptions 是同一次运行的临时参数;只影响这一次 Run,不改全局注册。

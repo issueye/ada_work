@@ -6,6 +6,7 @@
 
 # 二进制文件不做文本转换
 *.png binary
+*.syso binary
 *.jpg binary
 *.jpeg binary
 *.gif binary

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -28,6 +29,10 @@ import (
 // ProviderName 是 provider 名与插件 id。
 const ProviderName = "fs-local"
 
+// hostMount 是宿主绝对路径的虚拟根:Windows 的 E:\x 编码为 /host/E:/x,
+// 其它平台 /home/x 编码为 /host/home/x。它默认关闭,由权限档位显式打开。
+const hostMount = "/host"
+
 // Options 配置根目录。
 type Options struct {
 	// Workspace 是独立模式的 /workspace 根;托管模式下可为空。
@@ -37,6 +42,12 @@ type Options struct {
 	Tmp string
 	// WorkspaceChain 非 nil 时启用托管模式:优先用 workspace 服务解析 /workspace。
 	WorkspaceChain *workspace.Chain
+	// AllowHost 打开 /host/<宿主绝对路径>:权限档位为完全权限时才由宿主打开。
+	// 它是「允许访问工作区以外的文件」的显式开关,默认关闭。
+	AllowHost bool
+	// ProtectHost 是允许访问宿主路径时仍禁止写入的目录(插件/运行时)。
+	// 读不拦;写/编辑命中这些目录一律 EDENIED,对应「极危险操作」。
+	ProtectHost []string
 }
 
 // FS 是本地实现。
@@ -46,6 +57,8 @@ type FS struct {
 	resolvedWS  string
 	resolvedTmp string
 	wschain     *workspace.Chain
+	allowHost   bool
+	protectHost []string
 }
 
 // New 创建实现;根目录必须是绝对路径。
@@ -72,7 +85,18 @@ func New(opts Options) (*FS, error) {
 	if err != nil {
 		return nil, seamfs.Invalid(fmt.Sprintf("fs-local: Tmp 非法: %v", err))
 	}
-	f := &FS{workspace: ws, tmp: tmp, wschain: opts.WorkspaceChain}
+	var protect []string
+	for _, p := range opts.ProtectHost {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		abs, perr := filepath.Abs(p)
+		if perr != nil {
+			return nil, seamfs.Invalid(fmt.Sprintf("fs-local: 受保护目录非法: %v", perr))
+		}
+		protect = append(protect, filepath.Clean(abs))
+	}
+	f := &FS{workspace: ws, tmp: tmp, wschain: opts.WorkspaceChain, allowHost: opts.AllowHost, protectHost: protect}
 	f.resolvedWS = resolvedOrSelf(ws)
 	f.resolvedTmp = resolvedOrSelf(tmp)
 	return f, nil
@@ -121,6 +145,9 @@ func (f *FS) resolve(ctx context.Context, op workspace.Op, v seamfs.Path) (host 
 	clean := path.Clean(s)
 	if clean == ".." || strings.HasPrefix(clean, "../") {
 		return "", "", seamfs.Denied("sandbox", fmt.Sprintf("路径越界: %s", s))
+	}
+	if clean == hostMount || strings.HasPrefix(clean, hostMount+"/") {
+		return f.resolveHost(ctx, op, clean)
 	}
 
 	// 托管模式只接管 /workspace;/tmp 仍由本 provider 自己拥有。
@@ -172,6 +199,95 @@ func (f *FS) resolve(ctx context.Context, op workspace.Op, v seamfs.Path) (host 
 		return "", "", err
 	}
 	return target, root, nil
+}
+
+// resolveHost 处理 /host/<宿主绝对路径>。它只做三件事:
+//
+//  1. 解码成宿主绝对路径(Windows 盘符 / POSIX 绝对路径);
+//  2. 落在工作区/临时目录里的绝对路径交回原根内解析,复用符号链接与越界检查;
+//  3. 根外路径只在 allowHost 打开时放行(完全权限档位),否则明确拒绝。
+func (f *FS) resolveHost(ctx context.Context, op workspace.Op, v string) (string, string, error) {
+	rel := strings.TrimPrefix(v, hostMount)
+	rel = strings.TrimPrefix(rel, "/")
+	if rel == "" {
+		return "", "", seamfs.Denied("sandbox", "宿主路径不能为空")
+	}
+	host, ok := hostPathFromSlash(rel)
+	if !ok {
+		return "", "", seamfs.Denied("sandbox", fmt.Sprintf("不支持的宿主路径: %s", v))
+	}
+	host = filepath.Clean(host)
+	if !filepath.IsAbs(host) {
+		return "", "", seamfs.Denied("sandbox", fmt.Sprintf("宿主路径不是绝对路径: %s", v))
+	}
+	// 「完全权限」也不允许改插件/运行时目录:读可以,写/编辑拒绝。
+	if op.Mutating() && f.hostProtected(host) {
+		return "", "", seamfs.Denied("sandbox", fmt.Sprintf("宿主路径 %s 属于插件/运行时目录,拒绝写入", filepath.ToSlash(host)))
+	}
+
+	// 工作区内的绝对路径:走原来的 /workspace 解析,继续享受根内符号链接检查,
+	// 结果也继续显示为 /workspace,不因为写法不同而换一套权限。
+	if f.workspace != "" && withinPath(f.workspace, host) {
+		relWS, rerr := filepath.Rel(f.workspace, host)
+		if rerr == nil {
+			return f.resolve(ctx, op, seamfs.Path(path.Join("/workspace", filepath.ToSlash(relWS))))
+		}
+	}
+	if withinPath(f.tmp, host) {
+		relTmp, rerr := filepath.Rel(f.tmp, host)
+		if rerr == nil {
+			return f.resolve(ctx, op, seamfs.Path(path.Join("/tmp", filepath.ToSlash(relTmp))))
+		}
+	}
+	if !f.allowHost {
+		return "", "", seamfs.Denied("sandbox", fmt.Sprintf("宿主路径 %s 不在工作区内;当前权限只允许访问工作区", filepath.ToSlash(host)))
+	}
+	return host, hostRoot(host), nil
+}
+
+// hostPathFromSlash 把 /host 后面的相对段还原成宿主绝对路径。
+// Windows 必须是盘符路径(UNC 暂不支持);其它平台补一个前导 /。
+func hostPathFromSlash(rel string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		if len(rel) < 2 || rel[1] != ':' {
+			return "", false
+		}
+		if len(rel) == 2 {
+			rel += "/" // 盘符根 E: → E:/
+		}
+		return filepath.FromSlash(rel), true
+	}
+	return "/" + rel, true
+}
+
+// hostRoot 返回宿主路径的挂载根:Windows 是盘符根,其它平台是文件系统根。
+// 它只用于 List/Search 把结果拼回 /host/... 的虚拟路径。
+func hostRoot(host string) string {
+	if runtime.GOOS == "windows" {
+		if vol := filepath.VolumeName(host); vol != "" {
+			return vol + string(filepath.Separator)
+		}
+	}
+	return string(filepath.Separator)
+}
+
+// withinPath 是 within 的大小写不敏感版本(仅 Windows):宿主路径的盘符/目录
+// 大小写常与配置不一致,不能因此把工作区内的路径判成根外。
+func withinPath(root, p string) bool {
+	if runtime.GOOS == "windows" {
+		root, p = strings.ToLower(root), strings.ToLower(p)
+	}
+	return within(root, p)
+}
+
+// hostProtected 判断宿主路径是否落在受保护目录里。
+func (f *FS) hostProtected(host string) bool {
+	for _, p := range f.protectHost {
+		if withinPath(p, host) {
+			return true
+		}
+	}
+	return false
 }
 
 // secureTarget 返回一个解析掉符号链接、且确定在 root 内的宿主路径。
@@ -553,10 +669,19 @@ func (f *FS) List(ctx context.Context, req seamfs.ListRequest) ([]seamfs.DirEntr
 var errListLimit = fmt.Errorf("fs-local: 列表超过上限")
 
 func virtualPrefix(root string, f *FS) string {
-	if filepath.Clean(root) == filepath.Clean(f.tmp) {
+	clean := filepath.Clean(root)
+	if clean == filepath.Clean(f.tmp) {
 		return "/tmp"
 	}
-	return "/workspace"
+	if f.workspace != "" && clean == filepath.Clean(f.workspace) {
+		return "/workspace"
+	}
+	// 宿主根:Windows 的 E:\ 编成 /host/E:,其它平台的 / 编成 /host。
+	mount := strings.TrimSuffix(filepath.ToSlash(clean), "/")
+	if runtime.GOOS == "windows" {
+		return hostMount + "/" + mount
+	}
+	return hostMount + mount
 }
 
 // Search 在工作区/临时目录内按字面量搜索文本文件。
@@ -733,6 +858,8 @@ func Plugin() kernel.Plugin {
 			Workspace:      workspaceCfg,
 			Tmp:            cfg.String("tmp"),
 			WorkspaceChain: wschain,
+			AllowHost:      cfg.Bool("allowHost"),
+			ProtectHost:    cfg.Strings("protectHost"),
 		})
 		if err != nil {
 			return nil, err

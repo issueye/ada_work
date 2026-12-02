@@ -4,9 +4,11 @@ package bot
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -277,6 +279,7 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 		EnvModel+"="+b.Model,
 		EnvInstruction+"="+b.Instruction,
 		EnvWorkspace+"="+b.Workspace,
+		EnvPermission+"="+app.EffectivePermission(b.Permission),
 	)
 	if preset := strings.TrimSpace(s.app.Prefs.AgentPreset); preset != "" {
 		env = setEnv(env, "ADA_GO_AGENT_PRESET", preset)
@@ -723,7 +726,7 @@ func applyBotEnv(env []string, extra map[string]string) []string {
 // reservedBotEnv 是宿主自己写入、机器人不能覆盖的变量。
 var reservedBotEnv = map[string]bool{
 	EnvName: true, EnvModel: true,
-	EnvInstruction: true, EnvWorkspace: true, "ADA_GO_AGENT_PRESET": true,
+	EnvInstruction: true, EnvWorkspace: true, EnvPermission: true, "ADA_GO_AGENT_PRESET": true,
 }
 
 func setEnv(env []string, key, value string) []string {
@@ -782,6 +785,15 @@ func (s *Supervisor) failed(r *instance, reason string) {
 // Send 让工作区进程回答一轮;流式更新经 session/update 回到发起这一轮的会话。
 // sessionID 标识宿主侧的对话,runtime 按它隔离 agent session。
 func (s *Supervisor) Send(b *app.Bot, turn int, text string, sessionID int) error {
+	return s.send(b, turn, text, nil, sessionID)
+}
+
+// SendImages 是带图片版本:图片在这里读成 base64 并随 prompt 一起发送。
+func (s *Supervisor) SendImages(b *app.Bot, turn int, text string, images []app.ImageAttachment, sessionID int) error {
+	return s.send(b, turn, text, images, sessionID)
+}
+
+func (s *Supervisor) send(b *app.Bot, turn int, text string, images []app.ImageAttachment, sessionID int) error {
 	key := app.InstanceKey(b)
 	s.mu.Lock()
 	r := s.instances[key]
@@ -799,11 +811,43 @@ func (s *Supervisor) Send(b *app.Bot, turn int, text string, sessionID int) erro
 	if r == nil {
 		return errors.New("这个工作区的机器人进程还没有运行")
 	}
-	return s.sendACP(r, b, turn, text, sessionID)
+	acpImages, err := encodeImages(images)
+	if err != nil {
+		return err
+	}
+	return s.sendACP(r, b, turn, text, acpImages, sessionID)
+}
+
+// encodeImages 把附件读成 ACP 的 base64 图片块;总量按 ACP 单行上限收口。
+func encodeImages(images []app.ImageAttachment) ([]acp.Image, error) {
+	if len(images) == 0 {
+		return nil, nil
+	}
+	if len(images) > app.MaxImagesPerMessage {
+		return nil, fmt.Errorf("一条消息最多带 %d 张图片", app.MaxImagesPerMessage)
+	}
+	out := make([]acp.Image, 0, len(images))
+	total := 0
+	for _, img := range images {
+		data, err := os.ReadFile(img.Path)
+		if err != nil {
+			return nil, fmt.Errorf("读取图片 %s 失败: %w", img.Name, err)
+		}
+		total += len(data)
+		if total > app.MaxImagesTotalBytes {
+			return nil, fmt.Errorf("图片合计超过 %d KB,请减少图片或先压缩", app.MaxImagesTotalBytes/1024)
+		}
+		mime := img.Mime
+		if mime == "" {
+			mime = strings.SplitN(http.DetectContentType(data), ";", 2)[0]
+		}
+		out = append(out, acp.Image{MimeType: mime, Data: base64.StdEncoding.EncodeToString(data)})
+	}
+	return out, nil
 }
 
 // sendACP 在 ACP 连接上跑一轮:创建/复用 agent session,转发流式更新,最后结束消息。
-func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, sessionID int) error {
+func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, images []acp.Image, sessionID int) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	maxCtx, maxCancel := context.WithTimeout(ctx, turnMaxTimeout)
 	s.mu.Lock()
@@ -859,7 +903,7 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ses
 			// 旧会话已经有 agent 上下文,预计算的 preamble 不再使用。
 			_ = s.app.TakeHistoryPrompt(sessionID)
 		}
-		pr, perr := r.acp.Prompt(maxCtx, session, prompt)
+		pr, perr := r.acp.PromptWithImages(maxCtx, session, prompt, images)
 		// 用量在取消/成功两种结局都可能带回来:先落盘,再决定这一轮怎么结束。
 		if perr == nil && pr.Usage != nil {
 			s.app.BotUsage(b.ID, turn, app.Usage{

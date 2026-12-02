@@ -138,7 +138,10 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 		Backend:     b,
 		SlotMode:    true,
 		PluginTrust: pluginTrust(),
-		Logf:        func(f string, args ...any) { log.Printf("[plugin] "+f, args...) },
+		// 初始主题必须在 runtime 启动前注入:组件 setup 会捕获 ctx.theme(),
+		// 晚到的 SetTheme 只能等下一次渲染,首帧会拿到空令牌(背景/边框失效)。
+		Theme: defaultTokens(),
+		Logf:  func(f string, args ...any) { log.Printf("[plugin] "+f, args...) },
 	})
 	if err != nil {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
@@ -169,7 +172,6 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 		return nil, fmt.Errorf("MCP 管理插件不可用: %w", err)
 	}
 	aa.OnPluginEvent(h.onPluginEvent)
-	aa.SetTheme(defaultTokens()) // 首帧前给一份默认主题,后续随外观切换
 	return h, nil
 }
 
@@ -560,17 +562,10 @@ func (h *Host) onPluginEvent(pluginID, event string, payload any) {
 
 // —— 主题 token 映射 ——
 
+// defaultTokens 是 runtime 启动前的初始主题:直接用亮色 Lobe 令牌，
+// 保证组件 setup 时捕获到的 theme 与随后 SyncTheme 下发的键集合一致。
 func defaultTokens() map[string]any {
-	return map[string]any{
-		"dark":   false,
-		"bg":     "#f8f8f8",
-		"panel":  "#ffffff",
-		"fg":     "#1f1f1f",
-		"muted":  "#666666",
-		"accent": "#333333",
-		"border": "#e5e5e5",
-		"radius": 6,
-	}
+	return tokensOf(theme.Light())
 }
 
 func tokensOf(tk *theme.Tokens) map[string]any {

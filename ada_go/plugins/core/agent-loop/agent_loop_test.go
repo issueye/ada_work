@@ -14,6 +14,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
+	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -508,5 +509,94 @@ func TestWorkspaceBindingPropagates(t *testing.T) {
 		}
 	default:
 		t.Fatalf("工具没有收到绑定")
+	}
+}
+
+// TestRunImagesRecordsImageBlock 守住带图的一轮:user 消息里既有文字块,
+// 也有 image 块(MimeType + base64 Resource),而不是把图片降级成文字。
+func TestRunImagesRecordsImageBlock(t *testing.T) {
+	ctx := context.Background()
+	app := kernel.New(kernel.Options{})
+	defer func() { _ = app.Stop(ctx) }()
+	mount := func(id string, cfg map[string]any) {
+		t.Helper()
+		mk, ok := builtins.Plugins()[id]
+		if !ok {
+			t.Fatalf("内置插件缺失: %s", id)
+		}
+		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		if err != nil {
+			t.Fatalf("挂载 %s 失败: %v", id, err)
+		}
+		if err := f.Ready(ctx); err != nil {
+			t.Fatalf("等待 %s 就绪失败: %v", id, err)
+		}
+	}
+	mount("seam-session", nil)
+	mount("session-memory", nil)
+	mount("seam-prompts", map[string]any{"budget": 4096})
+	mount("system-prompt", map[string]any{"identity": "你是测试助手"})
+	mount("seam-llm", nil)
+	mount("llm-replay", map[string]any{
+		"steps": []replay.Step{{Response: llm.Response{
+			Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "ok"}}},
+			Finish:  llm.FinishStop,
+		}}},
+		"models": []llm.ModelInfo{{ID: "replay", ContextWindow: 8192, MaxOutput: 1024}}, "defaultModel": "replay",
+	})
+	mount("seam-tools", nil)
+	mount("agent-loop", map[string]any{"model": "replay"})
+
+	runner, err := app.Root().Service("agent.runner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := runner.(seamagent.ImageRunner); !ok {
+		t.Fatalf("agent.runner 必须实现 ImageRunner: %T", runner)
+	}
+	raw, err := app.Root().Service("agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag := raw.(*agentloop.Agent)
+	sess, err := ag.Open(ctx, session.Meta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := seamagent.Image{MimeType: "image/png", Data: "aGVsbG8="}
+	res, err := ag.RunImages(ctx, sess, "看图", []seamagent.Image{img})
+	if err != nil {
+		t.Fatalf("带图运行失败: %v", err)
+	}
+	if res.Text != "ok" {
+		t.Fatalf("回复不正确: %+v", res)
+	}
+
+	events, err := sess.Events(0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, ev := range events {
+		if ev.Type != session.TypeUserMessage {
+			continue
+		}
+		var msg llm.Message
+		if err := json.Unmarshal(ev.Data, &msg); err != nil {
+			t.Fatalf("解析 user 消息失败: %v", err)
+		}
+		found = true
+		if len(msg.Content) != 2 {
+			t.Fatalf("user 消息应有文字+图片两块: %+v", msg.Content)
+		}
+		if msg.Content[0].Kind != llm.BlockText || msg.Content[0].Text != "看图" {
+			t.Fatalf("文字块不正确: %+v", msg.Content[0])
+		}
+		if msg.Content[1].Kind != llm.BlockImage || msg.Content[1].MimeType != "image/png" || msg.Content[1].Resource != img.Data {
+			t.Fatalf("图片块不正确: %+v", msg.Content[1])
+		}
+	}
+	if !found {
+		t.Fatal("会话里没有 user 消息")
 	}
 }

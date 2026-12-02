@@ -234,15 +234,35 @@ type TurnResult struct {
 	Usage      *Usage
 }
 
+// Image 是一张随 prompt 发送的图片:Data 是 base64(不含 data: 前缀)。
+type Image struct {
+	MimeType string
+	Data     string
+}
+
 // Prompt 发送一轮用户输入,返回 stopReason(通常 end_turn/cancelled)与用量。
 func (c *Client) Prompt(ctx context.Context, sessionID, text string) (TurnResult, error) {
+	return c.PromptWithImages(ctx, sessionID, text, nil)
+}
+
+// PromptWithImages 发送「文字 + 图片」内容块;文字为空时只发图片。
+func (c *Client) PromptWithImages(ctx context.Context, sessionID, text string, images []Image) (TurnResult, error) {
+	parts := make([]map[string]any, 0, 1+len(images))
+	if text != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": text})
+	}
+	for _, img := range images {
+		parts = append(parts, map[string]any{
+			"type": "image", "mimeType": img.MimeType, "data": img.Data,
+		})
+	}
 	var res struct {
 		StopReason string `json:"stopReason"`
 		Usage      *Usage `json:"usage,omitempty"`
 	}
 	err := c.Call(ctx, "session/prompt", map[string]any{
 		"sessionId": sessionID,
-		"prompt":    []map[string]any{{"type": "text", "text": text}},
+		"prompt":    parts,
 	}, &res)
 	return TurnResult{StopReason: res.StopReason, Usage: res.Usage}, err
 }

@@ -258,8 +258,8 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	if err := json.Unmarshal(raw, &req); err != nil || req.SessionID == "" {
 		return nil, control.Invalid("session.prompt 需要 sessionId")
 	}
-	if req.Text == "" {
-		return nil, control.Invalid("session.prompt 需要 text")
+	if req.Text == "" && len(req.Images) == 0 {
+		return nil, control.Invalid("session.prompt 需要 text 或 image")
 	}
 	s.mu.Lock()
 	m := s.sessions[req.SessionID]
@@ -269,6 +269,11 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	}
 	if s.runner == nil {
 		return nil, control.Unimplemented("没有 agent.runner")
+	}
+	if len(req.Images) > 0 {
+		if _, ok := s.runner.(seamagent.ImageRunner); !ok {
+			return nil, control.Unimplemented("当前 agent 不支持图片输入")
+		}
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
@@ -393,7 +398,17 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 		})
 	}
 
-	res, err := s.runner.Run(runCtx, m.sess, req.Text)
+	var res seamagent.Result
+	var err error
+	if len(req.Images) > 0 {
+		imgs := make([]seamagent.Image, 0, len(req.Images))
+		for _, img := range req.Images {
+			imgs = append(imgs, seamagent.Image{MimeType: img.MimeType, Data: img.Data})
+		}
+		res, err = s.runner.(seamagent.ImageRunner).RunImages(runCtx, m.sess, req.Text, imgs)
+	} else {
+		res, err = s.runner.Run(runCtx, m.sess, req.Text)
+	}
 	cancel()
 	if updates != nil {
 		close(stop)

@@ -36,7 +36,7 @@ examples/text-ts/
 
 | 工具 | 行为 | 加固点 |
 |---|---|---|
-| `read_file` | 读取文本 | 只读;`path` 只做词法归一,越界由策略判定 |
+| `read_file` | 读取文本 | 只读;`path` 只做词法归一(含宿主绝对路径 → `/host`),越界/权限由 fs 实现与策略判定 |
 | `write_file` | 原子写入(自动建目录) | 回执带 UTF-8 字节数 |
 | `edit_file` | 精确替换(read-before-edit) | `old` 必填校验 |
 | `search_files` | 搜索文本,返回 `path:line: text` | `limit` 缺省 200、上限 1000 |
@@ -44,6 +44,15 @@ examples/text-ts/
 
 五个工具都声明 `timeoutMs: 30000`,错误统一包成中文上下文
 (`读取 /workspace/x 失败: …`),不把底层错误原样丢给模型。
+
+路径归一化(`asPath`):
+
+- 相对路径 → `/workspace/<p>`;
+- 虚拟路径(`/workspace`、`/tmp`、`/host`、`/plugin` 开头)→ 原样;
+- 宿主绝对路径(`E:\codes\x` / `E:/codes/x` / `/home/x`)→ `/host/...`(`E:` 编成
+  `/host/E:/...`)。工作区内的绝对路径会由 `fs-local` 交回 `/workspace` 解析;根外路径
+  在「仅可查看 / 工作区修改」档位得到明确的 `EDENIED`,在「完全权限」档位可读写。
+- UNC 与盘符相对路径(`E:foo`)直接拒绝,避免把非法路径塞进虚拟路径。
 
 ## 4. 注入模块
 

@@ -284,3 +284,45 @@ func TestInitializeRejectsMismatchedVersion(t *testing.T) {
 		t.Fatal("协议版本不匹配应失败")
 	}
 }
+
+// TestPromptWithImages 守住图片输入:session/prompt 里是 text + image 内容块,
+// image 带 mimeType 与 base64 data;纯文字调用仍只发一个 text 块。
+func TestPromptWithImages(t *testing.T) {
+	client, agent := newFake(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	go func() {
+		req := agent.read()
+		if req.Method != "session/prompt" {
+			t.Errorf("应为 session/prompt,实际 %s", req.Method)
+		}
+		params := string(req.Params)
+		for _, want := range []string{`"type":"text"`, `"text":"看图"`, `"type":"image"`, `"mimeType":"image/png"`, `"data":"aGVsbG8="`} {
+			if !strings.Contains(params, want) {
+				t.Errorf("prompt 参数缺少 %s: %s", want, params)
+			}
+		}
+		agent.respond(req.ID, map[string]any{"stopReason": "end_turn"})
+	}()
+
+	got, err := client.PromptWithImages(ctx, "s1", "看图", []Image{{MimeType: "image/png", Data: "aGVsbG8="}})
+	if err != nil || got.StopReason != "end_turn" {
+		t.Fatalf("prompt 失败: %+v %v", got, err)
+	}
+
+	// 没有文字时只发图片块。
+	go func() {
+		req := agent.read()
+		if !strings.Contains(string(req.Params), `"type":"image"`) {
+			t.Errorf("纯图片 prompt 缺少 image: %s", req.Params)
+		}
+		if strings.Contains(string(req.Params), `"type":"text"`) {
+			t.Errorf("没有文字时不应有 text 块: %s", req.Params)
+		}
+		agent.respond(req.ID, map[string]any{"stopReason": "end_turn"})
+	}()
+	if _, err := client.PromptWithImages(ctx, "s1", "", []Image{{MimeType: "image/jpeg", Data: "aGVsbG8="}}); err != nil {
+		t.Fatalf("纯图片 prompt 失败: %v", err)
+	}
+}

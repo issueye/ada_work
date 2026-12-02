@@ -27,7 +27,8 @@ func TestSaveAndRestoreState(t *testing.T) {
 	app := &App{
 		Bots: []*Bot{{
 			ID: 3, Name: "小张", Description: "测试机器人", Instruction: "先读文件",
-			Model: "replay", Workspace: workspace, Icon: "bot", Color: "#3366ff",
+			Permission: PermissionReadOnly, Model: "replay", Workspace: workspace,
+			Icon: "bot", Color: "#3366ff",
 		}},
 		Sessions: []*Session{{
 			ID: 4, BotID: 3, Title: "你好", Preview: "读 a.txt",
@@ -50,6 +51,7 @@ func TestSaveAndRestoreState(t *testing.T) {
 		t.Fatalf("恢复结果 = bots=%d sessions=%d", len(b.Bots), len(b.Sessions))
 	}
 	if got := b.Bots[0]; got.Name != "小张" || got.Workspace != workspace ||
+		got.Permission != PermissionReadOnly ||
 		got.State != BotStopped || got.PID != 0 {
 		t.Errorf("机器人恢复不对: %+v", got)
 	}

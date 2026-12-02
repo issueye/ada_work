@@ -334,6 +334,30 @@ const eventHandlers = new Map() // event → Set<{inst, fn}>(Go → 组件事件
 const componentPlugins = new Map() // 组件名 → 插件 id(宿主组件为空)
 const pluginScopes = new Map()      // 插件 id → Set<能力名>(默认拒绝)
 let themeTokens = {}                // 宿主主题令牌(ctx.theme / 模板里 theme.* 用)
+
+// themeView 是 themeTokens 的实时只读视图:组件在 setup 里 const theme = ctx.theme()
+// 之后，宿主再 setTheme（首帧同步/明暗切换）也能读到新值。旧实现返回一份拷贝，
+// 组件捕获后主题永远停在 setup 那一刻，背景/边框这类绑定会一直取到空值。
+const themeView = new Proxy({}, {
+  get(_t, key) {
+    if (typeof key === 'symbol') return undefined
+    const v = themeTokens[String(key)]
+    return v === undefined ? '' : v
+  },
+  has(_t, key) {
+    return Object.prototype.hasOwnProperty.call(themeTokens, String(key))
+  },
+  ownKeys() {
+    return Reflect.ownKeys(themeTokens)
+  },
+  getOwnPropertyDescriptor(_t, key) {
+    if (!Object.prototype.hasOwnProperty.call(themeTokens, String(key))) return undefined
+    return {
+      enumerable: true, configurable: true,
+      value: themeTokens[String(key)],
+    }
+  },
+})
 let seq = 0
 let renderGen = 0 // 渲染代数:每轮渲染递增;旧代 handler 渲染后被清扫
 let renderCount = 0 // 渲染 pass 计数(stats 暴露,回归「一次变更一次渲染」)
@@ -387,8 +411,8 @@ function makeCtx(inst) {
     pluginId: inst.plugin || '',
     // theme(key?):宿主主题令牌;不传 key 返回整个对象,缺失 key 返回 ''
     theme(key) {
-      // 返回副本:插件不能改写宿主的主题对象
-      if (key === undefined) return Object.assign({}, themeTokens)
+      // 返回实时只读视图(Proxy):插件不能写回,但能读到后续 setTheme 的值。
+      if (key === undefined) return themeView
       const v = themeTokens[String(key)]
       return v === undefined ? '' : v
     },

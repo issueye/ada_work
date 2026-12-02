@@ -297,9 +297,10 @@ func (u *UI) openBotDialog() {
 	icon := botGlyphs[0].key
 	u.botEditID = 0
 	u.botDraft = app.Bot{
-		Workspace: u.App.Workspace,
-		Icon:      icon,
-		Color:     botGlyphColor(icon),
+		Workspace:  u.App.Workspace,
+		Icon:       icon,
+		Color:      botGlyphColor(icon),
+		Permission: app.PermissionWorkspace,
 	}
 	u.botErr = ""
 	u.botDirErr = ""
@@ -320,6 +321,7 @@ func (u *UI) openBotEdit(b *app.Bot) {
 		Description: b.Description,
 		Instruction: b.Instruction,
 		Workspace:   b.Workspace,
+		Permission:  app.EffectivePermission(b.Permission),
 		Icon:        b.Icon,
 		Model:       b.Model,
 		Color:       b.Color,
@@ -399,7 +401,7 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 	mui.Column(c).Gap(12).Children(func() {
 		u.botPreview(c, tk)
 		if u.botEditID != 0 {
-			mui.Text(c, "改名与图标立即生效；工作目录或环境变量改动会重启该机器人的进程；系统提示词在下一次进程启动时生效。").
+			mui.Text(c, "改名与图标立即生效；工作目录、权限、模型或环境变量改动会重启该机器人的进程；系统提示词在下一次进程启动时生效。").
 				FontSize(11).TextColor(tk.TextTertiary)
 		}
 		nav.Tabs(c, &u.botTab, nav.TabsProps{
@@ -466,6 +468,9 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 				if u.botDirErr != "" {
 					mui.Text(c, u.botDirErr).FontSize(11).TextColor(tk.Error).Margin(4, 0, 0, 0)
 				}
+			})
+			botField(c, tk, "权限", false, "决定它能改哪些文件、能不能执行命令；改档位会重启它的进程", func() {
+				u.botPermissionPicker(c, tk)
 			})
 			botField(c, tk, "介绍", false, "一句话说明它擅长什么", func() {
 				field.TextArea(c, &d.Description, field.TextAreaProps{
@@ -592,6 +597,50 @@ func (u *UI) modelOption(c *mui.Context, tk *theme.Tokens, value, label string, 
 		d.Model = value
 	}
 }
+
+// botPermissionOptions 与 ada_go 的 sandbox 模式同名:宿主把值注入
+// ADA_BOT_PERMISSION,agent 装配前据此改沙箱模式与 fs 策略。
+var botPermissionOptions = []struct {
+	value, label, desc string
+	icon               func() *mui.SVG
+}{
+	{app.PermissionReadOnly, "仅可查看", "可以读文件与搜索；不能写文件，执行命令的工具会停用", lucide.Eye},
+	{app.PermissionWorkspace, "工作区修改", "只能改工作目录与 /tmp 里的文件；命令沿用 preset 的判定", lucide.PenLine},
+	{app.PermissionFull, "完全权限", "文件、命令与网络全开；以当前用户身份运行，只建议给可信任务", lucide.ShieldAlert},
+}
+
+// permissionDesc 给出档位的一句话说明;空值按工作区修改。
+func permissionDesc(value string) string {
+	value = app.EffectivePermission(value)
+	for _, opt := range botPermissionOptions {
+		if opt.value == value {
+			return opt.desc
+		}
+	}
+	return ""
+}
+
+// botPermissionPicker 是三档权限的下拉:选择立刻写进草稿,下方说明随选择更新。
+// 不用三行卡片是为了让对话框在较矮的窗口里也放得下。
+func (u *UI) botPermissionPicker(c *mui.Context, tk *theme.Tokens) {
+	d := &u.botDraft
+	if !app.ValidPermission(d.Permission) {
+		d.Permission = app.EffectivePermission(d.Permission)
+	}
+	options := make([]field.SelectOption, 0, len(botPermissionOptions))
+	for _, opt := range botPermissionOptions {
+		options = append(options, field.SelectOption{
+			Value: opt.value, Label: opt.label, Icon: opt.icon(),
+		})
+	}
+	mui.Column(c).Gap(4).Children(func() {
+		field.Select(c, &d.Permission, field.SelectProps{
+			Variant: field.InputOutlined, Options: options,
+		}).Label("权限")
+		mui.Text(c, permissionDesc(d.Permission)).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+	})
+}
+
 func (u *UI) iconPicker(c *mui.Context, tk *theme.Tokens) {
 	f := &u.botDraft
 	mui.RadioGroup(c, func() {

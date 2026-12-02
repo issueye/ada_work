@@ -72,10 +72,21 @@ type CreateRequest struct {
 	Meta  map[string]any `json:"meta,omitempty"`
 }
 
+// PromptImage 是随一次用户输入发送的图片(Data 为 base64,不含 data: 前缀)。
+//
+// 它与 Text 并列而不是把 base64 塞进文本:agent 侧才能把它交给模型的
+// image 内容块,而不是让模型把一串 base64 当文字读。
+type PromptImage struct {
+	MimeType string `json:"mimeType"`
+	Data     string `json:"data"`
+}
+
 // PromptRequest 是一次用户输入。
 type PromptRequest struct {
 	SessionID string `json:"sessionId"`
 	Text      string `json:"text"`
+	// Images 是图片输入;为空表示纯文字。带图时 Text 可以为空。
+	Images []PromptImage `json:"images,omitempty"`
 }
 
 // TurnUsage 是一轮的模型用量,协议适配器据此算出缓存命中率与上下文占比。

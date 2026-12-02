@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/issueye/ada_go_v2/platform/assemble"
@@ -29,6 +30,7 @@ import (
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
+	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
 	seamsession "github.com/issueye/ada_go_v2/plugins/seam/session"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
@@ -522,6 +524,12 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	if cwdErr == nil {
 		bindWorkspaceToCwd(manifests, cwd)
 	}
+	// 宿主给每个机器人选的权限档位在 ACP 模式下生效:它必须真的改变沙箱模式,
+	// 否则界面上的三档只是装饰。
+	if err := permissionOverride(manifests, os.Getenv); err != nil {
+		fmt.Fprintln(errOut, "机器人权限覆盖失败:", err)
+		return 1
+	}
 	// 宿主的供应商选择(ada_chat 的模型设置)在 ACP 模式下也生效:
 	// 不读这套环境变量时,acp-release 的 llm-replay 会一直用回放脚本作答。
 	if err := providerOverride(manifests, os.Getenv); err != nil {
@@ -579,6 +587,126 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 			setManifestConfig(m, "tmp", filepath.Join(cwd, ".ada-tmp"))
 		}
 	}
+}
+
+// PermissionEnv 是宿主为每个机器人选择权限档位的环境变量。
+const PermissionEnv = "ADA_BOT_PERMISSION"
+
+// permissionOverride 把宿主注入的权限档位折成沙箱配置。
+//
+// 只读档必须启用 fs-sandbox:fs-local 只负责把虚拟路径映射到根目录,不做只读判定;
+// 不启用策略层时,read-only 只是把 shell 白名单收紧,文件照样能写。工作区修改与完全
+// 权限只写模式,文件写入靠 fs-local 的根目录(只暴露 /workspace 与 /tmp)约束。
+//
+// 只读档还会停掉会执行命令的工具插件(shell-helper / background-helper /
+// command-helper):它们经 shell 服务绕开文件沙箱,而 preset 不一定接了 shell-guard。
+//
+// 只有真正读模式的消费者才要求沙箱栈:接了 shell-guard 的 shell 栈、或只读档带 fs 能力。
+// 没有 fs/shell 能力的 preset(例如只跑 tool-helper 的示例)不做改动,档位没有可约束的对象;
+// 未知档位直接报错,需要沙箱栈却缺插件也报错,否则界面上的档位只是装饰。
+func permissionOverride(manifests []*plugin.Manifest, getenv func(string) string) error {
+	raw := strings.TrimSpace(getenv(PermissionEnv))
+	if raw == "" {
+		return nil
+	}
+	mode := seamsandbox.Mode(raw)
+	if !seamsandbox.ValidMode(mode) {
+		return fmt.Errorf("未知的机器人权限 %q(只支持 %s / %s / %s)",
+			raw, seamsandbox.ModeReadOnly, seamsandbox.ModeWorkspaceWrite, seamsandbox.ModeDanger)
+	}
+
+	byID := make(map[string]*plugin.Manifest, len(manifests))
+	for _, m := range manifests {
+		if m != nil {
+			byID[m.ID] = m
+		}
+	}
+	fsActive := enabled(byID["seam-fs"]) && enabled(byID["fs-local"])
+	shellActive := enabled(byID["seam-shell"]) && enabled(byID["shell-local"])
+	if !fsActive && !shellActive {
+		// preset 没有文件/命令能力,权限档位没有可约束的对象。
+		return nil
+	}
+
+	// 沙箱模式必须写进后端:shell-guard 读它决定只读白名单,fs-sandbox 读它决定写入。
+	// 工作区修改/完全权限不强制打开 fs-sandbox —— fs-local 本身只暴露 /workspace 与
+	// /tmp,而启用策略装饰器会让 node:fs 整体关闭(见 bridge.nodePermissions)。
+	// 只有真正读模式的消费者才算「需要沙箱栈」:shell-guard 决定命令门,只读档的
+	// fs-sandbox 决定文件写。只有 shell 而没有 shell-guard 的 preset 不必报错,
+	// 那种 preset 的命令本来就不受模式约束。
+	needSandbox := (shellActive && enabled(byID["shell-guard"])) ||
+		(mode == seamsandbox.ModeReadOnly && fsActive)
+	if needSandbox {
+		for _, id := range []string{"seam-sandbox", "sandbox-none"} {
+			m := byID[id]
+			if m == nil {
+				return fmt.Errorf("preset 缺少 %s,无法应用机器人权限 %q", id, raw)
+			}
+			m.Disabled = false
+		}
+	}
+	// 后端在候选清单里就写模式:即使它没被启用(例如没有 shell 的 preset),
+	// 以后接上 shell-guard 时也不会读到旧模式。
+	if m := byID["sandbox-none"]; m != nil {
+		setManifestConfig(m, "mode", string(mode))
+	}
+	// 完全权限才打开 /host 宿主路径;其它档位保持默认关闭。
+	// 即使打开,也把插件目录列为禁写:改 agent 自己的代码属于「极危险操作」。
+	if m := byID["fs-local"]; m != nil {
+		setManifestConfig(m, "allowHost", mode == seamsandbox.ModeDanger)
+		if protect := pluginHostDirs(manifests); len(protect) > 0 {
+			setManifestConfig(m, "protectHost", protect)
+		}
+	}
+
+	if mode == seamsandbox.ModeReadOnly {
+		// 只读档必须让文件写真的失败:fs-sandbox 打开后,ada:fs 的写入被拒绝,
+		// node:fs 也因策略链存在而关闭。
+		if fsActive {
+			m := byID["fs-sandbox"]
+			if m == nil {
+				return fmt.Errorf("preset 缺少 fs-sandbox,无法应用机器人权限 %q", raw)
+			}
+			m.Disabled = false
+			if backend, _ := m.Config["backend"].(string); strings.TrimSpace(backend) == "" {
+				setManifestConfig(m, "backend", "sandbox-none")
+			}
+		}
+		// 会执行命令的工具绕开文件沙箱,而 preset 不一定接了 shell-guard。
+		for _, id := range []string{"shell-helper", "background-helper", "command-helper"} {
+			if m := byID[id]; m != nil {
+				m.Disabled = true
+			}
+		}
+	}
+	return nil
+}
+
+// enabled 报告清单存在且未被 preset 停用。
+func enabled(m *plugin.Manifest) bool { return m != nil && !m.Disabled }
+
+// pluginHostDirs 返回候选清单的宿主目录(去重、绝对、排序)。
+// 它们交给 fs-local 作为 /host 的禁写目录:完全权限仍不许改插件/运行时。
+func pluginHostDirs(manifests []*plugin.Manifest) []string {
+	seen := make(map[string]bool, len(manifests))
+	out := make([]string, 0, len(manifests))
+	for _, m := range manifests {
+		if m == nil || strings.TrimSpace(m.Dir) == "" {
+			continue
+		}
+		abs, err := filepath.Abs(m.Dir)
+		if err != nil {
+			continue
+		}
+		abs = filepath.Clean(abs)
+		if seen[abs] {
+			continue
+		}
+		seen[abs] = true
+		out = append(out, abs)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // providerOverride 把宿主注入的供应商选择折成清单覆盖:环境变量语义属于宿主,

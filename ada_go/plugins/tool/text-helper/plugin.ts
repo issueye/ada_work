@@ -20,13 +20,33 @@ type Ctx = {
 type Match = { Path: string; Line: number; Text: string }
 type Entry = { Path: string; Name: string; Kind: string; Size: number }
 
-// asPath 只做词法归一:绝对路径原样,相对路径挂到 /workspace;
-// 真实越界、符号链接与只读判定由 fs 实现与策略负责。
+// VIRTUAL_ROOTS 是 fs 实现认识的虚拟根:这些路径不再嵌套 /host。
+const VIRTUAL_ROOTS = ["/workspace", "/tmp", "/host", "/plugin"]
+
+// hostVirtual 把宿主绝对路径编成 /host/...:E:\codes\x → /host/E:/codes/x,
+// /home/x → /host/home/x。工作区内的绝对路径同样走这里,由 fs-local 交回
+// /workspace 解析;根外路径是否放行由权限档位决定。
+function hostVirtual(p: string): string {
+  const slash = p.replace(/\\/g, "/")
+  return slash.startsWith("/") ? "/host" + slash : "/host/" + slash
+}
+
+// asPath 只做词法归一:相对路径挂到 /workspace,虚拟路径原样,宿主绝对路径
+// 编成 /host/...;真实越界、符号链接与权限判定由 fs 实现与策略负责。
 function asPath(value: unknown): string {
   if (typeof value !== "string" || value.trim() === "") throw new Error("path 不能为空")
   const p = value.trim()
   if (p.includes("\u0000")) throw new Error("path 非法")
-  return p.startsWith("/") ? p : "/workspace/" + p
+  if (p.startsWith("\\\\") || p.startsWith("//")) throw new Error("不支持 UNC 路径: " + p)
+  if (/^[A-Za-z]:/.test(p)) {
+    if (!/^[A-Za-z]:[\\/]/.test(p)) throw new Error("盘符路径必须是绝对路径: " + p)
+    return hostVirtual(p)
+  }
+  if (p.startsWith("/")) {
+    if (VIRTUAL_ROOTS.some((root) => p === root || p.startsWith(root + "/"))) return p
+    return hostVirtual(p)
+  }
+  return "/workspace/" + p
 }
 
 // clampLimit 给搜索/列目录一个有界默认值:不传就用 200,超过 1000 直接截到上限,
@@ -69,14 +89,14 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "read_file",
-      summary: "读取工作区内的文本文件",
+      summary: "读取文本文件(工作区内,或完全权限下的宿主绝对路径)",
       readOnly: true,
       timeoutMs: 30000,
       input: {
         type: "object",
         required: ["path"],
         properties: {
-          path: { type: "string", description: "相对 /workspace 的路径,或以 / 开头的虚拟路径" },
+          path: { type: "string", description: "相对 /workspace 的路径、虚拟路径,或宿主绝对路径(如 E:/codes/x;工作区外仅完全权限可读)" },
         },
       },
     },
@@ -99,7 +119,7 @@ export function apply(ctx: Ctx): void {
         type: "object",
         required: ["path", "content"],
         properties: {
-          path: { type: "string" },
+          path: { type: "string", description: "虚拟路径或宿主绝对路径(工作区外仅完全权限可写)" },
           content: { type: "string" },
         },
       },
@@ -125,7 +145,7 @@ export function apply(ctx: Ctx): void {
         type: "object",
         required: ["path", "old", "new"],
         properties: {
-          path: { type: "string" },
+          path: { type: "string", description: "虚拟路径或宿主绝对路径(工作区外仅完全权限可编辑)" },
           old: { type: "string" },
           new: { type: "string" },
           all: { type: "boolean", description: "是否替换全部" },
@@ -156,7 +176,7 @@ export function apply(ctx: Ctx): void {
         required: ["query"],
         properties: {
           query: { type: "string" },
-          path: { type: "string", description: "缺省为 /workspace" },
+          path: { type: "string", description: "缺省为 /workspace;可给虚拟路径或宿主绝对路径(工作区外仅完全权限可搜)" },
           limit: { type: "integer", description: "缺省 200,上限 1000" },
         },
       },
@@ -185,7 +205,7 @@ export function apply(ctx: Ctx): void {
       input: {
         type: "object",
         properties: {
-          path: { type: "string", description: "缺省为 /workspace" },
+          path: { type: "string", description: "缺省为 /workspace;可给虚拟路径或宿主绝对路径(工作区外仅完全权限可列)" },
           recursive: { type: "boolean" },
           limit: { type: "integer", description: "缺省 200,上限 1000" },
         },

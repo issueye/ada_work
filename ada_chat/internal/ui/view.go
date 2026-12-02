@@ -94,6 +94,12 @@ type UI struct {
 
 	dirPicking bool
 	pickDir    func() (string, error)
+	// 图片附件:imgPicking/pickImages 让测试注入文件选择;imageCache 缓存解码后的
+	// 位图,避免每帧重新读盘解码;attachErr 显示添加失败的最近原因。
+	imgPicking bool
+	pickImages func() ([]string, error)
+	imageCache map[string]*mui.Bitmap
+	attachErr  string
 
 	pathPicking string
 	pickFile    func(kind string) (string, error)
@@ -126,6 +132,7 @@ func New(a *app.App) *UI {
 		botDraft:     app.Bot{Workspace: a.Workspace},
 		activeID:     a.ActiveID,
 		capsOpen:     true,
+		imageCache:   map[string]*mui.Bitmap{},
 	}
 }
 

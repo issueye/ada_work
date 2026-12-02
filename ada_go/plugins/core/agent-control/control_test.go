@@ -763,3 +763,50 @@ func TestGoControlLoadRebindsWorkspace(t *testing.T) {
 		t.Fatalf("恢复后应绑定工作区 one,实际 %q", runner.ranWorkspace)
 	}
 }
+
+// imageRunner 是实现了可选 ImageRunner 的假执行器:记录图片是否真的传到了执行层。
+type imageRunner struct {
+	fakeRunner
+	text   string
+	images []seamagent.Image
+}
+
+func (r *imageRunner) RunImages(_ context.Context, _ session.Session, text string, images []seamagent.Image) (seamagent.Result, error) {
+	r.text, r.images = text, images
+	return seamagent.Result{TurnID: "t1", Text: "img:" + text}, nil
+}
+
+// TestPromptImagesToRunner 守住图片透传:控制层把 images 交给 ImageRunner,
+// 不支持的执行器则明确报错,而不是把图片静默丢掉。
+func TestPromptImagesToRunner(t *testing.T) {
+	var runner *imageRunner
+	_, c := mount(t, func(reg *session.Registry) seamagent.Runner {
+		runner = &imageRunner{fakeRunner: fakeRunner{reg: reg}}
+		return runner
+	})
+	info, err := c.Create(context.Background(), control.CreateRequest{Title: "img"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := control.PromptImage{MimeType: "image/png", Data: "aGVsbG8="}
+	turn, err := c.Prompt(context.Background(), control.PromptRequest{SessionID: info.ID, Text: "看图", Images: []control.PromptImage{img}})
+	if err != nil {
+		t.Fatalf("带图 prompt 失败: %v", err)
+	}
+	if turn.Text != "img:看图" || runner.text != "看图" || len(runner.images) != 1 ||
+		runner.images[0].MimeType != img.MimeType || runner.images[0].Data != img.Data {
+		t.Fatalf("图片没有透传到执行层: turn=%+v text=%q images=%+v", turn, runner.text, runner.images)
+	}
+
+	// 只有文字的执行器收到图片时必须报错。
+	_, plain := mount(t, func(reg *session.Registry) seamagent.Runner { return fakeRunner{reg: reg} })
+	plainInfo, err := plain.Create(context.Background(), control.CreateRequest{Title: "plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plain.Prompt(context.Background(), control.PromptRequest{
+		SessionID: plainInfo.ID, Text: "看图", Images: []control.PromptImage{img},
+	}); err == nil {
+		t.Fatal("不支持图片的执行器应报错")
+	}
+}

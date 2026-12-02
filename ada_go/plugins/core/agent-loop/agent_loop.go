@@ -71,6 +71,13 @@ func (r seamRunner) Run(ctx context.Context, sess session.Session, userText stri
 	return seamResult(res, err)
 }
 
+// RunImages 必须显式转发:RunImages 的接收者是 *Agent,而这里提供的 seamRunner
+// 是值,方法集不会自动带上指针接收者的方法;漏了它控制层会以为 agent 不支持图片。
+func (r seamRunner) RunImages(ctx context.Context, sess session.Session, userText string, images []seamagent.Image) (seamagent.Result, error) {
+	res, err := r.Agent.RunImages(ctx, sess, userText, images)
+	return seamResult(res, err)
+}
+
 func (r seamRunner) RunScoped(ctx context.Context, sess session.Session, userText string, opts seamagent.RunOptions) (seamagent.Result, error) {
 	res, err := r.Agent.RunScoped(ctx, sess, userText, opts)
 	return seamResult(res, err)
@@ -87,6 +94,7 @@ func seamResult(res TurnResult, err error) (seamagent.Result, error) {
 var (
 	_ seamagent.Runner       = seamRunner{}
 	_ seamagent.ScopedRunner = seamRunner{}
+	_ seamagent.ImageRunner  = seamRunner{}
 )
 
 // Open 创建一个新会话。
@@ -116,20 +124,25 @@ func (a *Agent) Resume(ctx context.Context, id string) (session.Session, error) 
 
 // Run 跑一轮:append user → assemble → stream → tools → append turn/end。
 func (a *Agent) Run(ctx context.Context, sess session.Session, userText string) (TurnResult, error) {
-	return a.run(ctx, sess, userText, seamagent.RunOptions{})
+	return a.run(ctx, sess, userText, nil, seamagent.RunOptions{})
+}
+
+// RunImages 是 Run 的带图版本:图片作为 image 内容块与文字一起写进用户消息。
+func (a *Agent) RunImages(ctx context.Context, sess session.Session, userText string, images []seamagent.Image) (TurnResult, error) {
+	return a.run(ctx, sess, userText, images, seamagent.RunOptions{})
 }
 
 // RunScoped 在这一次运行上叠加模型/提示/工具范围/步数限制;
 // 不改变全局注册,也不影响同一 agent 的其它会话。
 func (a *Agent) RunScoped(ctx context.Context, sess session.Session, userText string, opts seamagent.RunOptions) (TurnResult, error) {
-	return a.run(ctx, sess, userText, opts)
+	return a.run(ctx, sess, userText, nil, opts)
 }
 
-func (a *Agent) run(ctx context.Context, sess session.Session, userText string, opts seamagent.RunOptions) (TurnResult, error) {
+func (a *Agent) run(ctx context.Context, sess session.Session, userText string, images []seamagent.Image, opts seamagent.RunOptions) (TurnResult, error) {
 	if sess == nil {
 		return TurnResult{}, fmt.Errorf("agent-loop: session 不能为 nil")
 	}
-	if userText == "" {
+	if userText == "" && len(images) == 0 {
 		return TurnResult{}, fmt.Errorf("agent-loop: 用户消息不能为空")
 	}
 	// 会话上下文:工具/策略需要把控制面事件(计划等)写到正确的会话。
@@ -168,7 +181,16 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	}); err != nil {
 		return TurnResult{}, err
 	}
-	user := llm.Message{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: userText}}}
+	blocks := make([]llm.Block, 0, 1+len(images))
+	if userText != "" {
+		blocks = append(blocks, llm.Block{Kind: llm.BlockText, Text: userText})
+	}
+	for _, img := range images {
+		blocks = append(blocks, llm.Block{
+			Kind: llm.BlockImage, MimeType: img.MimeType, Resource: img.Data,
+		})
+	}
+	user := llm.Message{Role: llm.RoleUser, Content: blocks}
 	if _, err := sess.Append(session.Event{
 		Type: session.TypeUserMessage, TurnID: turn.ID,
 		Data: mustJSON(user), Source: "core/agent-loop",

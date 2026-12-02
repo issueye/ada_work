@@ -109,8 +109,19 @@ ACP 示例 preset 的 replay 路径按机器人工作目录解析：把工作目
 
 机器人对话框的内容按**三个标签页**归类，避免表单越加越长：
 
-- **基本**：名称、**模型**、工作目录、介绍、图标（顶部保留头像/名字/目录的即时预览）；
-  模型可以选「跟随供应商（<默认模型>）」或当前供应商下的某个模型，**只对这个机器人生效**；
+- **基本**：名称、工作目录、**权限**、**模型**、介绍、图标（顶部保留头像/名字/目录的即时预览）；
+  权限可选「仅可查看 / 工作区修改（默认）/ 完全权限」三档，**只对这个机器人生效**：
+  - **仅可查看**：能读工作区内的文件与搜索（含只读的 git 查看），不能写文件；会执行命令的工具被停用；
+    需要写入时弹一次审批，拒绝或超时按 fail-closed；
+  - **工作区修改**：文件读写限制在工作目录与 `/tmp`（工具参数里的宿主绝对路径只要落在工作区内也可用）；
+    命令只要 preset 允许就执行；
+  - **完全权限**：文件、命令与网络全开，文件工具可以直接读写工作区外的宿主绝对路径（如 `E:\codes\x`），
+    以当前用户身份运行；插件目录等极危险位置由策略层尽量拦住
+    （policy-only 下命令内容不解析，不能承诺绝对拦住）。
+
+  三档落地为 `read-only` / `workspace-write` / `danger-full-access`，随
+  `ADA_BOT_PERMISSION` 注入进程；点选后保存会重启该机器人的进程。模型可以选
+  「跟随供应商（<默认模型>）」或当前供应商下的某个模型，同样只对这个机器人生效；
 - **提示词**：系统提示词；
 - **环境变量**：每个机器人自己的环境变量（每行 变量名 + 值，可增删）。
 
@@ -119,8 +130,9 @@ ACP 示例 preset 的 replay 路径按机器人工作目录解析：把工作目
 机器人的进程**；同工作区的不同模型会各起一个进程，互不影响。
 
 环境变量只注入到**这个机器人**的 ACP agent 进程：同名变量覆盖全局供应商设置，宿主保留的
-`ADA_BOT_*` / `ADA_GO_AGENT_PRESET` 不能被覆盖。`App.InstanceKey = 工作目录 + 模型 + 环境指纹`——
-同目录且同模型同环境的机器人仍共享一个进程，否则各起一个（否则后加入的机器人会用上前一个的 key/模型）。
+`ADA_BOT_*` / `ADA_GO_AGENT_PRESET` 不能被覆盖。`App.InstanceKey = 工作目录 + 模型 + 权限 + 环境指纹`——
+同目录且同模型、同权限、同环境的机器人仍共享一个进程，否则各起一个（否则后加入的机器人会用上
+前一个的 key/模型/权限）。权限为空按「工作区修改」处理，旧状态文件不需要迁移。
 值保存在本机 `state.json`（0600）；改环境变量会重启该机器人的进程。
 
 ```bat
@@ -129,6 +141,12 @@ build.bat -q     :: 构建后直接返回
 ```
 
 构建使用 MyGo 发布参数（`-trimpath`、`-tags mygo_noinspector`、GUI 子系统），产物在 `bin\ada_chat.exe`。
+
+Windows 资源管理器里的**文件图标**来自 `cmd/ada_chat/rsrc_windows_amd64.syso`：Go 会把同目录下
+匹配目标平台的 `.syso` 自动链接进 PE。换 logo 后用
+`rsrc -arch amd64 -ico ..\assets\logo\ada.ico -o cmd\ada_chat\rsrc_windows_amd64.syso`
+重新生成（`rsrc` 来自 `github.com/akavel/rsrc`）。窗口/任务栏图标另由 `mygo.json` 的
+`resources/icon.png` 提供；两者要一起更新。
 
 ## 当前结构
 
@@ -213,7 +231,7 @@ supervisor 直接持有子进程的 stdin/stdout，按 ACP 通讯：
 | `session/new` | 每个 ada_chat 对话懒创建一个 agent session，`cwd` 是机器人工作目录 |
 | `session/list` | 列出 agent 已知会话（按 `cwd` 过滤），供恢复/诊断 |
 | `session/load` | 用已保存的 `acpSessionId` 恢复 agent 会话并回放历史；回放不重复写 UI |
-| `session/prompt` | 发送一轮文本 |
+| `session/prompt` | 发送一轮输入（text + image 内容块） |
 | `session/cancel` | 用户点「停止生成」时发通知 |
 | `session/update` | `agent_message_chunk` / `agent_thought_chunk` / `tool_call` / `tool_call_update` / `plan` 映射到消息、思考块、工具卡片与任务面板 |
 | `session/request_permission` | agent → 宿主反向请求，接到现有「需要审批」面板；允许/拒绝回 `selected`，超时回 `cancelled` |
@@ -243,6 +261,12 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   `session/cancel`，模型/工具随之停止，消息保留并标注「已停止生成」，进程本身继续运行，
   可以直接发下一条。对话头部的「…」菜单里也有同一个「停止生成」；
 - 本轮结束后输入框恢复成发送箭头，草稿保留；
+- **图片**：输入框左侧的图片按钮打开系统选择器（png/jpeg/gif/bmp），选中的图片复制到
+  `state.json` 同级的 `images/`，在输入框上方显示缩略图并可单张移除；发送时文字与图片一起
+  作为 ACP `session/prompt` 的 text + image 内容块交给 agent，消息气泡里按比例显示图片。
+  限制单张 5 MiB、一条消息合计 5 MiB、最多 4 张（base64 后仍落在 ACP 8 MiB 单行内）。
+  图片要走模型的 image 内容块：OpenAI 兼容端点需选用支持视觉的模型；不支持视觉的端点会
+  返回 API 错误，界面按普通一轮失败显示。生成本轮期间不能发图片（文字仍可排队）。
 - **生成期间可以继续发送**：Enter 不再被挡住，而是把消息排进当前会话的 `Session.Queue`；
   输入框上方显示「待发送 N 条」与每条内容，可单条移除；这一轮结束（`BotTurnDone`/`BotTurnFailed`）
   后自动按顺序发出（`App.drainQueue`）；点「停止生成」会同时清空队列，避免停下来又自动发下一条。
@@ -310,11 +334,13 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   只有事件没到（进程断开等）才回落到错误文本与机器人日志末行。
 
 回答里出现 `run_shell` 卡片，说明这次 preset 启用了 ada_go_v2 的 `shell-helper` 插件。命令实际上由
-`ada_go_v2` 进程在本机执行：`agent-release` preset 使用 `sandbox-none`（**policy-only，不做 OS 级隔离**）
-与 `workspace-write` 模式，权限等同当前用户。只读模式下 `shell-guard` 白名单会拦住未列出的程序；
-发布预设没有接审批插件，拒绝一律 fail-closed（想试审批可把 preset 换成
-`ada_go/examples/agent/approval.preset.json`，它把 `read_file` 设为需要审批）。
-安全说明见 ada_go_v2 的 `docs/tool-shell-helper.md`。
+`ada_go_v2` 进程在本机执行：机器人对话框里选的权限档位在 ACP 装配前写进 `sandbox-none` 的模式
+（`read-only` / `workspace-write` / `danger-full-access`），但仍是 **policy-only，不做 OS 级隔离**，
+命令以当前用户权限运行。`仅可查看` 档会停用 `run_shell`、后台命令与 `cmd_run`，文件写入由
+`fs-sandbox` 拒绝；拒绝会作为 `session/request_permission` 弹到「需要审批」，不答复或拒绝按
+fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/approval.preset.json`，
+它把 `read_file` 设为需要审批）。
+安全说明见 ada_go_v2 的 `docs/tool-shell-helper.md` 与 `docs/seam-sandbox.md`。
 
 > 当前 ada_go_v2 宿主在一个进程内为每个 `botId` 建独立 session，并按 session 替换
 > system prompt 里的身份段（名称/指令下一轮生效）；但 preset、模型与 LLM provider 仍是进程级共享，

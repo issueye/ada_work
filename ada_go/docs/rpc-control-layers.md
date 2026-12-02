@@ -121,9 +121,9 @@ agent 能力，不进这个清单——宿主自己扫描工作区的 `skills/` 
 | `platform/bridge`（control 包装） | 2 适配 | ✅ TS `ctx.provide("control")` 自动包装 |
 | `core/agent-control` | 2 实现 | ✅ `agent.runner` → `control.Invoker`；create/load/list/prompt/history/cancel/permission/close；token 级 `assistant/delta`；取消返回 `cancelled`；`load` 可按 id 恢复；同一会话单轮串行 |
 | `core/plan` | 2 实现 | ✅ 会话级计划：`plan_set` / `plan_update` / `plan_show`；计划写成 `plugin:plan/updated` session 事件；ACP 映射成 `plan` |
-| `seam/agent` | 能力契约 | ✅ `Runner`（Open/Run） |
+| `seam/agent` | 能力契约 | ✅ `Runner`（Open/Run）+ 可选 `ImageRunner`（带图的一轮） |
 | `provider/jsonrpc2` | 4 | ✅ 双向 JSON-RPC 2.0 连接、id/错误/通知、行上限、`null` 结果；连接关闭会取消 handler ctx |
-| `provider/control-acp` | 3 | ✅ initialize/session/new/load/prompt/cancel；`session/load` 回放历史；`session/update` 实时转发（assistant 文本/推理 + tool_call/tool_call_update）；`session/request_permission` + `approval.Approver`；反向 fs/terminal 能力；`_meta.ada.capabilities` 能力清单扩展 |
+| `provider/control-acp` | 3 | ✅ initialize/session/new/load/prompt/cancel；`session/load` 回放历史；`session/update` 实时转发（assistant 文本/推理 + tool_call/tool_call_update）；prompt 支持 text/resource_link/image；`session/request_permission` + `approval.Approver`；反向 fs/terminal 能力；`_meta.ada.capabilities` 能力清单扩展 |
 | `seam/acp` | 2 契约 | ✅ client 能力契约 + `Registry`（单连接绑定） |
 | `platform/host/cli`（`ada acp`） | 宿主入口 | ✅ 装配 preset → control 服务 → stdio 上的 ACP；日志走 stderr |
 
@@ -219,9 +219,11 @@ session/update      <- control/update 事件
 另一个目录。没有 workspace 服务时保持 provider 默认根。`mcpServers` 非空时
 显式返回 `EUNIMPLEMENTED`，不做静默忽略。
 
-`session/prompt` 的内容块只接受 `text` 与 `resource_link`：后者渲染成
-`[file] 名称 <uri> (mime)`，由 agent 用工具读取；`image`/`audio`/
-`embeddedContext` 按 `initialize` 声明的能力拒绝，不做静默丢弃。控制层的
+`session/prompt` 接受 `text`、`resource_link` 与 `image`：`resource_link` 渲染成
+`[file] 名称 <uri> (mime)`，由 agent 用工具读取；`image` 校验 MIME/base64 与大小
+（单张 5 MiB、合计 5 MiB、最多 4 张）后作为 `PromptRequest.Images` 交给 agent 的
+`ImageRunner`，由它可以为空文字；`audio` / `embeddedContext` 仍按 `initialize`
+声明的能力拒绝，不做静默丢弃。控制层的
 `EINVALID` 映射成 JSON-RPC `-32602`，其余错误映射成 `-32603`。
 
 同一会话同时只允许一轮 prompt：第二个并发 `session/prompt` 返回 `EINVALID`，

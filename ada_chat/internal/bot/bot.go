@@ -9,4 +9,7 @@ const (
 	EnvModel       = "ADA_BOT_MODEL"
 	EnvInstruction = "ADA_BOT_INSTRUCTION"
 	EnvWorkspace   = "ADA_BOT_WORKSPACE"
+	// EnvPermission 是机器人权限档位（read-only / workspace-write /
+	// danger-full-access），agent 在装配前据此设置沙箱模式与 fs 策略。
+	EnvPermission = "ADA_BOT_PERMISSION"
 )

@@ -60,7 +60,7 @@ type Path string   // 虚拟路径：/workspace/a.txt、/tmp/x、/platform/plugi
 | `/workspace` | 会话工作区根 | ✓ | ✓（仅 workspace-write） | 主要工作面 |
 | `/tmp` | 会话私有临时目录 | ✓ | ✓ | 生命周期随会话 |
 | `/platform/plugin/<id>` | 已安装插件目录 | ✓ | 仅插件自己（`fs.write.plugin`） | 代码与资产 |
-| `/user/...` | 宿主绝对路径（显式映射） | ✓（`fs.read.host`） | ✗ | 兼容「读宿主文件」，默认关闭 |
+| `/host/...` | 宿主绝对路径（显式映射，`E:\x` → `/host/E:/x`） | ✓（工作区内；根外仅 `danger-full-access`） | ✓（仅 `danger-full-access`） | 默认关闭，由权限档位打开 |
 | `/attachment/<id>` | `seam/storage` 资源 | ✓ | ✗ | 图片/附件 |
 
 解析规则：
@@ -74,9 +74,9 @@ type Path string   // 虚拟路径：/workspace/a.txt、/tmp/x、/platform/plugi
 
 | 模式 | fs 读 | fs 写 | shell | 典型场景 |
 |---|---|---|---|---|
-| `read-only` | 允许（工作区+宿主可读面） | **拒绝** | 只读命令白名单（`ls`/`grep` 等） | 代码审阅、只读分析 |
+| `read-only` | 允许（仅工作区） | **拒绝** | 只读命令白名单（`ls`/`grep` 等） | 代码审阅、只读分析 |
 | `workspace-write` | 允许 | 仅 `/workspace` + `/tmp` | 允许，受同一模式约束 | 日常编码 |
-| `danger-full-access` | 允许 | 允许（除插件目录保护） | 允许 | 显式授权的自动化 |
+| `danger-full-access` | 允许（含 `/host` 根外） | 允许（含 `/host`；插件目录保护只在策略装饰器覆盖时生效） | 允许 | 显式授权的自动化 |
 
 - 模式来自 **session 的 permission preset**（DSH `dsh-permission-presets` 把 sandbox-mode 与 approval-policy 打成一个产品级选择），可在会话内变更；变更必须写 session 事件（可审计、可 replay）。
 - `danger-full-access` 仍需 ①能力授权；它放宽的是 ②，不是 ①。

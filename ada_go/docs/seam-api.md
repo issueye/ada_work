@@ -189,7 +189,7 @@ type Message struct {
 type Block struct {
     Kind     BlockKind // text | image | tool_result | reasoning
     Text     string
-    Resource string    // image: storage id
+    Resource string    // image: base64(不含 data: 前缀)或 data:/http(s) URL
     MimeType string
     Meta     map[string]string
 }
@@ -652,6 +652,12 @@ type RunOptions struct {
 
 type ScopedRunner interface {
     RunScoped(ctx context.Context, sess session.Session, userText string, opts RunOptions) (Result, error)
+}
+
+// ImageRunner 是可选的图片输入扩展:图片写成 llm.BlockImage(Resource=base64,
+// MimeType 原样),文字可以为空。不实现时控制层返回 EUNIMPLEMENTED。
+type ImageRunner interface {
+    RunImages(ctx context.Context, sess session.Session, userText string, images []Image) (Result, error)
 }
 ```
 

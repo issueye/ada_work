@@ -13,6 +13,7 @@ func TestApplyBotEnv(t *testing.T) {
 	out := applyBotEnv(env, map[string]string{
 		"ADA_LLM_API_KEY":     "sk-bot",
 		EnvName:               "hijack",
+		EnvPermission:         "danger-full-access",
 		"ADA_GO_AGENT_PRESET": "evil.json",
 	})
 	seen := map[string]string{}
@@ -32,6 +33,26 @@ func TestApplyBotEnv(t *testing.T) {
 	}
 	if _, ok := seen["ADA_GO_AGENT_PRESET"]; ok {
 		t.Fatalf("preset 不能被机器人环境覆盖: %v", seen)
+	}
+	if _, ok := seen[EnvPermission]; ok {
+		t.Fatalf("权限不能被机器人环境变量覆盖: %v", seen)
+	}
+}
+
+// TestBaseEnvInjectsPermission 守住权限注入:空权限按工作区修改注入,显式档位原样注入。
+func TestBaseEnvInjectsPermission(t *testing.T) {
+	a := &app.App{Prefs: app.Prefs{AgentPreset: "preset.json"}}
+	sup, err := NewSupervisor(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := &app.Bot{Name: "默认", Workspace: t.TempDir()}
+	if got := envValue(sup.baseEnv(empty), EnvPermission); got != app.PermissionWorkspace {
+		t.Fatalf("空权限应注入工作区修改,实际 %q", got)
+	}
+	ro := &app.Bot{Name: "只读", Workspace: t.TempDir(), Permission: app.PermissionReadOnly}
+	if got := envValue(sup.baseEnv(ro), EnvPermission); got != app.PermissionReadOnly {
+		t.Fatalf("应注入机器人自己的权限,实际 %q", got)
 	}
 }
 

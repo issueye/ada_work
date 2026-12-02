@@ -292,9 +292,20 @@ type streamOptions struct {
 	IncludeUsage bool `json:"include_usage"`
 }
 
+// wireContentPart 是 OpenAI 多模态消息里的一个片段:文字或图片。
+type wireContentPart struct {
+	Type     string        `json:"type"`
+	Text     string        `json:"text,omitempty"`
+	ImageURL *wireImageURL `json:"image_url,omitempty"`
+}
+
+type wireImageURL struct {
+	URL string `json:"url"`
+}
+
 type wireMessage struct {
 	Role             string         `json:"role"`
-	Content          string         `json:"content,omitempty"`
+	Content          any            `json:"content,omitempty"`
 	ReasoningContent string         `json:"reasoning_content,omitempty"`
 	ToolCalls        []wireToolCall `json:"tool_calls,omitempty"`
 	ToolCallID       string         `json:"tool_call_id,omitempty"`
@@ -364,13 +375,30 @@ func toWireMessages(msgs []llm.Message) []wireMessage {
 	out := make([]wireMessage, 0, len(msgs))
 	for _, m := range msgs {
 		wm := wireMessage{Role: string(m.Role)}
-		var parts []string
+		var texts []string
+		var parts []wireContentPart
 		for _, b := range m.Content {
-			if b.Kind == llm.BlockText {
-				parts = append(parts, b.Text)
+			switch b.Kind {
+			case llm.BlockText:
+				texts = append(texts, b.Text)
+			case llm.BlockImage:
+				if strings.TrimSpace(b.Resource) == "" {
+					continue
+				}
+				parts = append(parts, wireContentPart{
+					Type: "image_url", ImageURL: &wireImageURL{URL: imageDataURL(b)},
+				})
 			}
 		}
-		wm.Content = strings.Join(parts, "\n")
+		text := strings.Join(texts, "\n")
+		if len(parts) == 0 {
+			wm.Content = text
+		} else {
+			if text != "" {
+				parts = append([]wireContentPart{{Type: "text", Text: text}}, parts...)
+			}
+			wm.Content = parts
+		}
 		if len(m.ToolCalls) > 0 {
 			wm.ToolCalls = make([]wireToolCall, 0, len(m.ToolCalls))
 			for i, tc := range m.ToolCalls {
@@ -395,6 +423,41 @@ func toWireMessages(msgs []llm.Message) []wireMessage {
 		out = append(out, wm)
 	}
 	return out
+}
+
+// imageDataURL 把 image 块的 Resource 转成 OpenAI 能收的 URL:
+// 已是 data:/http(s) 的原样使用;否则按 base64 + mimeType 拼 data URL。
+func imageDataURL(b llm.Block) string {
+	res := strings.TrimSpace(b.Resource)
+	if strings.HasPrefix(res, "data:") || strings.HasPrefix(res, "http://") || strings.HasPrefix(res, "https://") {
+		return res
+	}
+	mime := strings.TrimSpace(b.MimeType)
+	if mime == "" {
+		mime = "image/png"
+	}
+	return "data:" + mime + ";base64," + res
+}
+
+// wireText 从响应内容里取文字:兼容 string 与多模态分段数组两种形态。
+func wireText(content any) string {
+	switch c := content.(type) {
+	case string:
+		return c
+	case []any:
+		var b strings.Builder
+		for _, item := range c {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if t, ok := m["text"].(string); ok {
+				b.WriteString(t)
+			}
+		}
+		return b.String()
+	}
+	return ""
 }
 
 func toWireTools(in []llm.ToolSchema) []wireTool {
@@ -434,8 +497,8 @@ func toWireChoice(c llm.ToolChoice) any {
 
 func fromWireChoice(ch wireChoice, usage wireUsage) (llm.Response, error) {
 	msg := llm.Message{Role: llm.RoleAssistant}
-	if ch.Message.Content != "" {
-		msg.Content = append(msg.Content, llm.Block{Kind: llm.BlockText, Text: ch.Message.Content})
+	if text := wireText(ch.Message.Content); text != "" {
+		msg.Content = append(msg.Content, llm.Block{Kind: llm.BlockText, Text: text})
 	}
 	if ch.Message.ReasoningContent != "" {
 		msg.Content = append(msg.Content, llm.Block{Kind: llm.BlockReasoning, Text: ch.Message.ReasoningContent})

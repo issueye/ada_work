@@ -447,7 +447,7 @@ func (a *App) fireSchedule(bot *Bot, task *ScheduleTask, now time.Time) error {
 		s.Queue = append(s.Queue, task.Prompt)
 		a.persist()
 	} else {
-		a.sendText(s, task.Prompt)
+		a.sendText(s, task.Prompt, nil)
 	}
 	// sendText 在空会话里会用 prompt 当标题;定时会话统一用「定时·标题」。
 	s.Title = "定时·" + title

@@ -69,6 +69,13 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
    回放模式下 `ADA_LLM_MODEL` 只有出现在 preset 的 `models` 列表里才采用,否则回落 preset 默认,
    避免 agent-loop 指向不存在的模型;供应商 id、默认端点与密钥变量名都属于宿主策略,由 host 传入,
    catalog 不读环境变量、也不认识具体 provider。
+9. **`ada acp` 认宿主的机器人权限档位**:`ADA_BOT_PERMISSION`(`read-only` / `workspace-write` /
+   `danger-full-access`)在 ACP 装配前写进 `sandbox-none.mode`,并据此设置
+   `fs-local.allowHost`(只有完全权限打开宿主绝对路径)与 `protectHost`(插件目录禁写);
+   只读档还会强制启用 `fs-sandbox`
+   (否则只读档不挡文件写)并停掉 `shell-helper` / `background-helper` / `command-helper`。
+   空值跟随 preset;未知档位报错,「只读档缺沙箱插件」也报错,不静默降级。
+   档位语义与边界见 [seam-sandbox.md](seam-sandbox.md) §4。
 
 ## 5. 下一步
 

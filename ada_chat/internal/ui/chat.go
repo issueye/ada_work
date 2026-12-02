@@ -278,11 +278,14 @@ func (u *UI) messageRow(c *mui.Context, tk *theme.Tokens, m *app.Message, view m
 
 func (u *UI) userMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
 	mui.Row(c).Justify(mui.End).PaddingY(10).Children(func() {
-		mui.Column(c).MaxWidthPercent(80).Gap(3).AlignItems(mui.End).Children(func() {
-			b := layout.Block(c, layout.BlockProps{Variant: layout.BlockFilled}).Padding(10, 14).Radius(tk.BorderRadiusLG)
-			b.Children(func() {
-				mui.Text(c, m.Text).FontSize(14).LineHeight(1.5).TextColor(tk.Text)
-			})
+		mui.Column(c).MaxWidthPercent(80).Gap(4).AlignItems(mui.End).Children(func() {
+			u.userImages(c, tk, m.Images)
+			if strings.TrimSpace(m.Text) != "" {
+				b := layout.Block(c, layout.BlockProps{Variant: layout.BlockFilled}).Padding(10, 14).Radius(tk.BorderRadiusLG)
+				b.Children(func() {
+					mui.Text(c, m.Text).FontSize(14).LineHeight(1.5).TextColor(tk.Text)
+				})
+			}
 			display.Text(c, app.RelativeTime(c.Now(), m.At)+" · "+view.userName(u), display.TextProps{
 				Type: display.TextSecondary, FontSize: 11,
 			})

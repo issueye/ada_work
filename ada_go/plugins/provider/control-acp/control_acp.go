@@ -14,6 +14,7 @@ package controlacp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -172,7 +173,7 @@ func (e *Endpoint) initialize(_ context.Context, raw json.RawMessage) (any, erro
 				"list": map[string]any{},
 			},
 			"promptCapabilities": map[string]any{
-				"image": false, "audio": false, "embeddedContext": false,
+				"image": true, "audio": false, "embeddedContext": false,
 			},
 		},
 	}
@@ -255,6 +256,8 @@ type promptPart struct {
 	Name     string `json:"name,omitempty"`
 	Title    string `json:"title,omitempty"`
 	MimeType string `json:"mimeType,omitempty"`
+	// Data 是 image 内容块的 base64(不含 data: 前缀)。
+	Data string `json:"data,omitempty"`
 }
 
 type promptParams struct {
@@ -262,13 +265,22 @@ type promptParams struct {
 	Prompt    []promptPart `json:"prompt"`
 }
 
-// renderPrompt 把 ACP prompt 内容块转成一条用户文本。
+// 图片输入的硬上限:ACP 单行消息 8 MiB,base64 约为原图的 4/3。
+const (
+	maxPromptImages      = 4
+	maxPromptImageBytes  = 5 << 20
+	maxPromptImagesTotal = 5 << 20
+)
+
+// renderPrompt 把 ACP prompt 内容块转成「文字 + 图片」。
 //
-// 只接受 text 与 resource_link:text 直接拼接,resource_link 渲染成路径提示,
-// 由 agent 用工具读取;image/audio/embeddedContext 未实现,按 ACP 声明的能力
-// 拒绝而不是静默丢弃。unknown 类型同样拒绝,避免客户端以为内容已送达。
-func renderPrompt(parts []promptPart) (string, error) {
+// text 与 resource_link 拼成文字(resource_link 渲染成路径提示,由 agent 用工具读取);
+// image 单独收进图片列表,交给模型的 image 内容块,而不是把 base64 当文字塞进历史。
+// audio/embeddedContext 未实现,按 ACP 声明的能力拒绝而不是静默丢弃;unknown 同理。
+func renderPrompt(parts []promptPart) (string, []control.PromptImage, error) {
 	var b strings.Builder
+	images := make([]control.PromptImage, 0, maxPromptImages)
+	total := 0
 	for _, part := range parts {
 		switch part.Type {
 		case "text":
@@ -282,7 +294,7 @@ func renderPrompt(parts []promptPart) (string, error) {
 				label = part.URI
 			}
 			if part.URI == "" && label == "" {
-				return "", fmt.Errorf("resource_link 缺少 uri")
+				return "", nil, fmt.Errorf("resource_link 缺少 uri")
 			}
 			b.WriteString("\n[file] ")
 			b.WriteString(label)
@@ -293,15 +305,37 @@ func renderPrompt(parts []promptPart) (string, error) {
 				b.WriteString(" (" + part.MimeType + ")")
 			}
 			b.WriteString("\n")
-		case "image", "audio":
-			return "", fmt.Errorf("未实现 %s prompt 内容", part.Type)
+		case "image":
+			if part.MimeType == "" || part.Data == "" {
+				return "", nil, fmt.Errorf("image 需要 mimeType 与 data")
+			}
+			if !strings.HasPrefix(part.MimeType, "image/") {
+				return "", nil, fmt.Errorf("不支持的 image MIME: %s", part.MimeType)
+			}
+			if len(images) >= maxPromptImages {
+				return "", nil, fmt.Errorf("一条消息最多 %d 张图片", maxPromptImages)
+			}
+			raw, err := base64.StdEncoding.DecodeString(part.Data)
+			if err != nil {
+				return "", nil, fmt.Errorf("image data 不是合法 base64: %w", err)
+			}
+			total += len(raw)
+			if len(raw) > maxPromptImageBytes {
+				return "", nil, fmt.Errorf("单张图片超过 %d KB", maxPromptImageBytes/1024)
+			}
+			if total > maxPromptImagesTotal {
+				return "", nil, fmt.Errorf("图片合计超过 %d KB", maxPromptImagesTotal/1024)
+			}
+			images = append(images, control.PromptImage{MimeType: part.MimeType, Data: part.Data})
+		case "audio":
+			return "", nil, fmt.Errorf("未实现 %s prompt 内容", part.Type)
 		case "resource":
-			return "", fmt.Errorf("未实现 embeddedContext prompt 内容")
+			return "", nil, fmt.Errorf("未实现 embeddedContext prompt 内容")
 		default:
-			return "", fmt.Errorf("未知 prompt 类型: %s", part.Type)
+			return "", nil, fmt.Errorf("未知 prompt 类型: %s", part.Type)
 		}
 	}
-	return strings.TrimSpace(b.String()), nil
+	return strings.TrimSpace(b.String()), images, nil
 }
 
 func (e *Endpoint) prompt(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -309,14 +343,14 @@ func (e *Endpoint) prompt(ctx context.Context, raw json.RawMessage) (any, error)
 	if err := json.Unmarshal(raw, &p); err != nil || p.SessionID == "" {
 		return nil, &jsonrpc2.Error{Code: jsonrpc2.CodeInvalidParams, Message: "session/prompt 参数非法"}
 	}
-	text, err := renderPrompt(p.Prompt)
+	text, images, err := renderPrompt(p.Prompt)
 	if err != nil {
 		return nil, &jsonrpc2.Error{Code: jsonrpc2.CodeInvalidParams, Message: err.Error()}
 	}
-	if text == "" {
-		return nil, &jsonrpc2.Error{Code: jsonrpc2.CodeInvalidParams, Message: "session/prompt 需要 text"}
+	if text == "" && len(images) == 0 {
+		return nil, &jsonrpc2.Error{Code: jsonrpc2.CodeInvalidParams, Message: "session/prompt 需要 text 或 image"}
 	}
-	res, err := e.ctl.Prompt(ctx, control.PromptRequest{SessionID: p.SessionID, Text: text})
+	res, err := e.ctl.Prompt(ctx, control.PromptRequest{SessionID: p.SessionID, Text: text, Images: images})
 	// prompt 返回前先把本轮已入队的 session/update 写完,避免响应先于
 	// 最后一批增量/工具更新到达客户端。失败路径同样要 flush(例如工具错误)。
 	e.flushUpdates(ctx)

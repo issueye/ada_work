@@ -52,6 +52,7 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) {
 			// 无边框输入区会保留一圈透明的 1 DIP 边框；负外边距把它抵消掉，
 			// 让文字落在卡片 12 DIP 的内边距上。
 			u.queuedMessages(c, tk)
+			u.composerImages(c, tk)
 			mui.Box(c).MinHeight(92).Margin(-1, -1, 0, -1).Children(func() {
 				placeholder := "给 " + u.assistantName() + " 发消息…"
 				if u.App.Busy() {
@@ -70,13 +71,19 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) {
 					if !send {
 						return false
 					}
+					if u.App.Busy() && len(u.App.DraftImages) > 0 {
+						feedback.ShowToast(c, feedback.ToastProps{
+							Title: "这一轮还在生成", Description: "等它结束后再发图片;文字可以先排队。", Type: feedback.ToastInfo,
+						})
+						return true
+					}
 					u.App.Send()
 					return true
 				})
 			})
 			mui.Row(c).Padding(4, 8, 8, 8).Gap(4).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
 				mui.Row(c).Gap(2).AlignItems(mui.Center).Children(func() {
-					attachButton(c)
+					u.attachButton(c)
 					u.pluginSlot(c, plugin.SlotComposerAction)
 					display.Tag(c, "本机运行", display.TagProps{
 						Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small, Icon: lucide.Database(),
@@ -103,13 +110,14 @@ func (u *UI) hintForSend() string {
 	return "Cmd/Ctrl+Enter 发送 · Enter 换行"
 }
 
-func attachButton(c *mui.Context) {
-	if action.ActionIcon(c, lucide.Paperclip(), action.ActionIconProps{Size: theme.Small, Title: "添加附件"}).Clicked() {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title:       "这个版本还没有接入附件",
-			Description: "等上传服务接好，把文件拖进窗口即可。",
-			Type:        feedback.ToastInfo,
-		})
+// attachButton 打开图片选择器;图片只支持随消息发送,不进入文本历史。
+func (u *UI) attachButton(c *mui.Context) {
+	label := "添加图片"
+	if u.imgPicking {
+		label = "选择中…"
+	}
+	if action.ActionIcon(c, lucide.ImagePlus(), action.ActionIconProps{Size: theme.Small, Title: label}).Clicked() && !u.imgPicking {
+		u.pickAndAttach()
 	}
 }
 
@@ -128,7 +136,7 @@ func (u *UI) sendButton(c *mui.Context, tk *theme.Tokens) {
 		}
 		return
 	}
-	empty := strings.TrimSpace(u.App.Draft) == ""
+	empty := strings.TrimSpace(u.App.Draft) == "" && len(u.App.DraftImages) == 0
 	b := mui.ButtonBase(c).Label("发送").Size(32, 32).Radius(16).Center().Disabled(empty).Cursor(mui.CursorPointer)
 	bg := tk.Primary
 	if b.Hovered() && !empty {

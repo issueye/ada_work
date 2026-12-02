@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -26,6 +27,14 @@ func newFS(t *testing.T) (*fslocal.FS, string) {
 }
 
 func ws(p string) seamfs.Path { return seamfs.Path("/workspace" + p) }
+
+// hostVirtual 把宿主绝对路径编成 /host/...(与 text-helper 的规则一致)。
+func hostVirtual(p string) seamfs.Path {
+	if runtime.GOOS == "windows" {
+		return seamfs.Path("/host/" + filepath.ToSlash(p))
+	}
+	return seamfs.Path("/host" + p)
+}
 
 func errCode(err error) seamerr.Code {
 	var e *seamerr.Error
@@ -321,4 +330,81 @@ func TestManagedNotReady(t *testing.T) {
 		t.Fatalf("provider 未就绪应 EUNIMPLEMENTED,实际 %v", err)
 	}
 	_ = f
+}
+
+// 10. /host 宿主路径:工作区内默认可读,根外默认拒绝;AllowHost 打开后读写/列目录放行。
+func TestHostPaths(t *testing.T) {
+	wsDir := t.TempDir()
+	inside := filepath.Join(wsDir, "inside.txt")
+	if err := os.WriteFile(inside, []byte("in"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outDir := t.TempDir()
+	outside := filepath.Join(outDir, "outside.txt")
+	if err := os.WriteFile(outside, []byte("out"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	closed, err := fslocal.New(fslocal.Options{Workspace: wsDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	// 工作区内的绝对路径不需要 AllowHost:交回 /workspace 解析。
+	r, err := closed.Read(ctx, seamfs.ReadRequest{Path: hostVirtual(inside)})
+	if err != nil || r.Content != "in" {
+		t.Fatalf("工作区内绝对路径应可读: %q %v", r.Content, err)
+	}
+
+	// 根外默认拒绝,并且是明确的 EDENIED,不是底层 CreateFile 错误。
+	if _, err := closed.Read(ctx, seamfs.ReadRequest{Path: hostVirtual(outside)}); err == nil || errCode(err) != seamfs.CodeDenied {
+		t.Fatalf("根外路径默认应 EDENIED,实际 %v", err)
+	} else if !strings.Contains(err.Error(), "不在工作区内") {
+		t.Fatalf("拒绝原因应说明工作区边界: %v", err)
+	}
+
+	// 完全权限:AllowHost 打开后读、写、列目录都可用。
+	open, err := fslocal.New(fslocal.Options{Workspace: wsDir, AllowHost: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := open.Read(ctx, seamfs.ReadRequest{Path: hostVirtual(outside)}); err != nil {
+		t.Fatalf("AllowHost 下根外读失败: %v", err)
+	}
+	written := filepath.Join(outDir, "written.txt")
+	if _, err := open.Write(ctx, seamfs.WriteRequest{Path: hostVirtual(written), Content: []byte("w")}); err != nil {
+		t.Fatalf("AllowHost 下根外写失败: %v", err)
+	}
+	if data, err := os.ReadFile(written); err != nil || string(data) != "w" {
+		t.Fatalf("根外写入未落盘: %q %v", data, err)
+	}
+	entries, err := open.List(ctx, seamfs.ListRequest{Path: hostVirtual(outDir), Limit: 10})
+	if err != nil {
+		t.Fatalf("AllowHost 下列目录失败: %v", err)
+	}
+	found := false
+	for _, e := range entries {
+		if e.Name == "outside.txt" {
+			found = true
+			if !strings.HasPrefix(string(e.Path), "/host/") {
+				t.Fatalf("宿主路径应显示为 /host/...: %q", e.Path)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("根外列目录应包含 outside.txt: %+v", entries)
+	}
+
+	// 受保护目录:读仍可,写/编辑一律拒绝(完全权限也不改插件/运行时)。
+	guarded, err := fslocal.New(fslocal.Options{Workspace: wsDir, AllowHost: true, ProtectHost: []string{outDir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := guarded.Read(ctx, seamfs.ReadRequest{Path: hostVirtual(outside)}); err != nil {
+		t.Fatalf("受保护目录的读不应被拦: %v", err)
+	}
+	if _, err := guarded.Write(ctx, seamfs.WriteRequest{Path: hostVirtual(filepath.Join(outDir, "blocked.txt")), Content: []byte("x")}); err == nil || errCode(err) != seamfs.CodeDenied {
+		t.Fatalf("受保护目录的写应 EDENIED,实际 %v", err)
+	}
 }

@@ -26,6 +26,7 @@ import (
 type fakeControl struct {
 	created  int
 	prompt   string
+	images   []control.PromptImage
 	create   control.CreateRequest
 	loadID   string
 	loadCwd  string
@@ -53,6 +54,7 @@ func (f *fakeControl) Invoke(_ context.Context, method string, params json.RawMe
 		var req control.PromptRequest
 		_ = json.Unmarshal(params, &req)
 		f.prompt = req.Text
+		f.images = req.Images
 		if f.onPrompt != nil {
 			f.onPrompt()
 		}
@@ -131,6 +133,28 @@ func TestACPInitializeAndPrompt(t *testing.T) {
 	if usage["inputTokens"] != float64(100) || usage["cacheRead"] != float64(60) ||
 		usage["contextWindow"] != float64(8192) || usage["model"] != "deepseek-chat" {
 		t.Fatalf("usage 字段不符: %+v", usage)
+	}
+	caps, _ := init["agentCapabilities"].(map[string]any)
+	if pc, _ := caps["promptCapabilities"].(map[string]any); pc["image"] != true {
+		t.Fatalf("initialize 应声明支持图片输入: %+v", init)
+	}
+
+	// 图片内容块不能丢:控制层要拿到 images,而不是塞进 text。
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	fake.prompt, fake.images = "", nil
+	var imagePrompt map[string]any
+	if err := client.Call(ctx, "session/prompt", map[string]any{
+		"sessionId": "s1",
+		"prompt": []map[string]any{
+			{"type": "text", "text": "看图"},
+			{"type": "image", "mimeType": "image/png", "data": png},
+		},
+	}, &imagePrompt); err != nil {
+		t.Fatalf("图片 prompt 失败: %v", err)
+	}
+	if fake.prompt != "看图" || len(fake.images) != 1 ||
+		fake.images[0].MimeType != "image/png" || fake.images[0].Data != png {
+		t.Fatalf("图片 prompt 未到控制层: text=%q images=%+v", fake.prompt, fake.images)
 	}
 
 	updates := make(chan control.Update, 1)

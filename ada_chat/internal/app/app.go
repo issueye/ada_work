@@ -25,6 +25,18 @@ const (
 	RoleAssistant
 )
 
+// ImageAttachment 是用户随消息发送的一张图片。
+//
+// 图片在添加时复制到本机聊天目录(state.json 同级 images/),Path 指向这份副本;
+// 发送时再读出字节、转成 base64 交给 ACP/模型,state.json 里只存路径。
+type ImageAttachment struct {
+	Path string `json:"path"`
+	Mime string `json:"mime"`
+	Name string `json:"name,omitempty"`
+	// Bytes 是图片文件大小;发送前做总量校验,不用每次 stat。
+	Bytes int `json:"bytes,omitempty"`
+}
+
 // Message 是一轮消息，可以带着先跑完的工具调用。
 // Message 是对话里的一条消息。Parts 记录一轮回答的真实顺序。
 type Message struct {
@@ -34,6 +46,8 @@ type Message struct {
 	At        time.Time   `json:"at"`
 	Streaming bool        `json:"streaming,omitempty"`
 	Tools     []*ToolCall `json:"tools,omitempty"`
+	// Images 是用户消息附带的图片;助手消息不从模型读图,保持为空。
+	Images []ImageAttachment `json:"images,omitempty"`
 	// Parts 保留一轮回答的真实顺序：模型先写的文字、工具调用、工具之后的文字。
 	// 历史/非流式消息可能只有 Text 而没有 Parts。
 	Parts []Part `json:"parts,omitempty"`
@@ -211,12 +225,45 @@ const (
 	BotError
 )
 
+// 机器人权限档位。值直接采用 ada_go 的 sandbox 模式名，宿主把它注入
+// ADA_BOT_PERMISSION，agent 侧映射成 sandbox-none 的模式，决定文件写入与命令的门槛。
+const (
+	// PermissionReadOnly 仅可查看：能读文件与搜索，不能写文件；命令由只读白名单拒绝。
+	PermissionReadOnly = "read-only"
+	// PermissionWorkspace 工作区修改：文件写入只允许工作目录与 /tmp；命令沿用 preset 的
+	// 判定（当前用户权限），这是创建机器人的默认档位。
+	PermissionWorkspace = "workspace-write"
+	// PermissionFull 完全权限：文件、命令与网络全开；插件目录仍受保护。
+	PermissionFull = "danger-full-access"
+)
+
+// ValidPermission 判断权限档位是否合法。
+func ValidPermission(p string) bool {
+	switch p {
+	case PermissionReadOnly, PermissionWorkspace, PermissionFull:
+		return true
+	}
+	return false
+}
+
+// EffectivePermission 返回机器人实际生效的档位。空值与未知值按工作区修改处理：
+// 它是创建表单的默认值，也让旧状态文件里的机器人保持当前行为。
+func EffectivePermission(p string) string {
+	if ValidPermission(p) {
+		return p
+	}
+	return PermissionWorkspace
+}
+
 // Bot 是一个机器人。它对应一个进程实例：Workspace 是这个进程的工作目录。
 type Bot struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
+	// Permission 是这个机器人进程的权限档位：read-only / workspace-write /
+	// danger-full-access。空值按工作区修改处理；它注入 ADA_BOT_PERMISSION，进程级生效。
+	Permission string `json:"permission,omitempty"`
 	// Model 是这个机器人自己选的模型 ID；空表示跟随当前供应商的默认模型。
 	// 它只对这个机器人的进程生效（通过 ADA_LLM_MODEL 注入），不改变全局设置。
 	Model     string   `json:"model,omitempty"`
@@ -248,13 +295,22 @@ type BotEngine interface {
 	Close() error
 }
 
+// BotImageEngine 是 BotEngine 的可选扩展:带图片的一轮输入。
+// 不实现时 App 明确报「当前 agent 不支持图片输入」,不把图片静默丢掉。
+type BotImageEngine interface {
+	SendImages(b *Bot, turn int, text string, images []ImageAttachment, sessionID int) error
+}
+
 // App 是窗口显示的唯一一份状态。事件处理改它，视图每帧读它。
 type App struct {
 	Sessions []*Session
 	ActiveID int
 	Draft    string
-	Prefs    Prefs
-	Bots     []*Bot
+	// DraftImages 是输入框里还没发出、已复制到本机缓存的图片;
+	// 发送或清空草稿时一起清掉,不写进 state.json。
+	DraftImages []ImageAttachment
+	Prefs       Prefs
+	Bots        []*Bot
 	// Workspace 是最近一个机器人使用的目录，添加下一个机器人时作为默认值。
 	Workspace string
 	Engine    BotEngine
@@ -497,19 +553,26 @@ func (a *App) ArchiveSession(id int, archived bool) bool {
 // 这样用户可以在等待时继续输入,而不是被输入框挡住。
 func (a *App) Send() {
 	text := strings.TrimSpace(a.Draft)
-	if text == "" {
-		return
-	}
-	if a.Busy() {
-		a.Enqueue(text)
+	images := append([]ImageAttachment(nil), a.DraftImages...)
+	if text == "" && len(images) == 0 {
 		return
 	}
 	s := a.Current()
 	if s == nil || s.BotID == 0 {
 		return
 	}
+	if a.Busy() {
+		// 图片不进文本队列:排队的是纯文字。生成中带图发送时保留草稿,
+		// 由界面提示「等这一轮结束再发」。
+		if len(images) > 0 {
+			return
+		}
+		a.Enqueue(text)
+		return
+	}
 	a.Draft = ""
-	a.sendText(s, text)
+	a.DraftImages = nil
+	a.sendText(s, text, images)
 }
 
 // Enqueue 把一条消息排进当前会话的待发送队列(不立刻交给机器人)。
@@ -550,15 +613,25 @@ func (a *App) ClearQueue(s *Session) int {
 }
 
 // sendText 是真正落一条用户消息并交给机器人的路径;Send 与队列排空都走这里。
-func (a *App) sendText(s *Session, text string) {
-	if len(s.Messages) == 0 {
-		s.Title = Clip(text, 48)
+func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
+	title, preview := text, text
+	if title == "" {
+		title = "图片消息"
+		preview = "[图片]"
 	}
-	s.Messages = append(s.Messages, &Message{ID: a.id(), Role: RoleUser, Text: text, At: a.now()})
-	s.Preview = Clip(text, 88)
+	if len(s.Messages) == 0 {
+		s.Title = Clip(title, 48)
+	}
+	s.Messages = append(s.Messages, &Message{
+		ID: a.id(), Role: RoleUser, Text: text, Images: images, At: a.now(),
+	})
+	if preview == "" {
+		preview = "[图片]"
+	}
+	s.Preview = Clip(preview, 88)
 	s.Updated = a.now()
 	s.Unread = 0
-	a.sendToBot(s, text)
+	a.sendToBot(s, text, images)
 }
 
 // drainQueue 在当前一轮结束后按顺序发出队列里的下一条;只在没有在途回答时前进。
@@ -568,7 +641,7 @@ func (a *App) drainQueue(s *Session, engine BotEngine) {
 	}
 	text := s.Queue[0]
 	s.Queue = s.Queue[1:]
-	a.sendText(s, text)
+	a.sendText(s, text, nil)
 }
 
 // AppendExternal 向当前会话追加一条消息（插件/外部服务用，不触发机器人）。
@@ -651,7 +724,7 @@ func (a *App) StopTurn() bool {
 }
 
 // sendToBot 把一轮问题交给机器人进程；回答由 RPC 事件流式写回。
-func (a *App) sendToBot(s *Session, text string) {
+func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 	bot := a.BotByID(s.BotID)
 	// 在 UI 线程读取对话记录,避免 bot goroutine 与消息写入并发访问。
 	s.PendingHistory = a.HistoryPrompt(s.ID)
@@ -678,8 +751,19 @@ func (a *App) sendToBot(s *Session, text string) {
 			return
 		}
 	}
-	if err := a.Engine.Send(bot, m.ID, text, s.ID); err != nil {
-		a.BotTurnFailed(bot.ID, m.ID, err.Error())
+	var sendErr error
+	if len(images) > 0 {
+		imgEngine, ok := a.Engine.(BotImageEngine)
+		if !ok {
+			sendErr = fmt.Errorf("当前 agent 不支持图片输入")
+		} else {
+			sendErr = imgEngine.SendImages(bot, m.ID, text, images, s.ID)
+		}
+	} else {
+		sendErr = a.Engine.Send(bot, m.ID, text, s.ID)
+	}
+	if sendErr != nil {
+		a.BotTurnFailed(bot.ID, m.ID, sendErr.Error())
 	}
 	a.persist()
 }
@@ -691,8 +775,9 @@ func (a *App) Regenerate(s *Session) {
 			continue
 		}
 		prompt := s.Messages[i].Text
+		images := s.Messages[i].Images
 		s.Messages = s.Messages[:i+1]
-		a.sendToBot(s, prompt)
+		a.sendToBot(s, prompt, images)
 		return
 	}
 }
@@ -750,19 +835,20 @@ func (a *App) BotIDsInWorkspace(b *Bot) []int {
 	return out
 }
 
-// InstanceKey 是进程实例的键:规范化工作目录 + 环境变量指纹。
+// InstanceKey 是进程实例的键:规范化工作目录 + 模型 + 权限档位 + 环境变量指纹。
 //
 // ada_chat 默认「一个工作目录一个进程」;但每个机器人可以带自己的环境变量
-// (API key、endpoint、ADA_SECRET_*),它们必须进到子进程的环境里。环境不同时
-// 强行共享进程会让后加入的机器人用上前一个的 key,所以把环境指纹并进键:
-// 同目录且同环境 → 共享;否则各起一个进程。
+// (API key、endpoint、ADA_SECRET_*)、模型与权限档位,它们必须进到子进程的环境里。
+// 这些进程级配置不同时强行共享进程会让后加入的机器人用上前一个的 key/模型/权限,
+// 所以把它们并进键:同目录且同模型同权限同环境 → 共享;否则各起一个进程。
 func InstanceKey(b *Bot) string {
 	if b == nil {
 		return ""
 	}
 	base := workspaceKey(b.Workspace)
 	model := strings.TrimSpace(b.Model)
-	if len(b.Env) == 0 && model == "" {
+	perm := EffectivePermission(b.Permission)
+	if len(b.Env) == 0 && model == "" && perm == PermissionWorkspace {
 		return base
 	}
 	names := make([]string, 0, len(b.Env))
@@ -773,6 +859,9 @@ func InstanceKey(b *Bot) string {
 	var sb strings.Builder
 	sb.WriteString("model=")
 	sb.WriteString(model)
+	sb.WriteString("\x00")
+	sb.WriteString("perm=")
+	sb.WriteString(perm)
 	sb.WriteString("\x00")
 	for _, name := range names {
 		sb.WriteString(name)
@@ -833,6 +922,7 @@ func (a *App) AddBot(b Bot) (*Bot, error) {
 	b.Description = strings.TrimSpace(b.Description)
 	b.Instruction = strings.TrimSpace(b.Instruction)
 	b.Model = strings.TrimSpace(b.Model)
+	b.Permission = EffectivePermission(b.Permission)
 	ws := strings.TrimSpace(b.Workspace)
 	if ws == "" {
 		return nil, fmt.Errorf("请选择机器人进程的工作目录")
@@ -872,6 +962,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	description := strings.TrimSpace(patch.Description)
 	instruction := strings.TrimSpace(patch.Instruction)
 	model := strings.TrimSpace(patch.Model)
+	permission := EffectivePermission(patch.Permission)
 	ws := strings.TrimSpace(patch.Workspace)
 	if ws == "" {
 		return nil, fmt.Errorf("请选择机器人进程的工作目录")
@@ -890,6 +981,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	candidate := *bot
 	candidate.Workspace = abs
 	candidate.Model = model
+	candidate.Permission = permission
 	candidate.Env = normalizeBotEnv(patch.Env)
 	newKey := InstanceKey(&candidate)
 	running := bot.State == BotRunning || bot.State == BotStarting
@@ -900,6 +992,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	bot.Description = description
 	bot.Instruction = instruction
 	bot.Model = model
+	bot.Permission = permission
 	bot.Workspace = abs
 	bot.Env = normalizeBotEnv(patch.Env)
 	if strings.TrimSpace(patch.Icon) != "" {
