@@ -13,7 +13,7 @@ agent 再通过反向请求使用这些能力：
 | `fs/read_text_file` | agent → client | `clientCapabilities.fs.readTextFile` |
 | `fs/write_text_file` | agent → client | `clientCapabilities.fs.writeTextFile` |
 | `terminal/create` / `output` / `wait_for_exit` / `kill` / `release` | agent → client | `clientCapabilities.terminal` |
-| `bot/list` / `bot/send` | agent → client | `clientCapabilities._meta.ada_chat.extensions` 含 `bot` |
+| `bot/list` / `bot/send` / `bot/read` | agent → client | `clientCapabilities._meta.ada_chat.extensions` 含 `bot` |
 
 `seam/acp` 把这组能力收敛成语言中立的 Go 契约，`provider/control-acp` 的
 `Endpoint` 实现它；宿主（`ada acp`）在连接建立后把实现绑定到 `acp` 服务。

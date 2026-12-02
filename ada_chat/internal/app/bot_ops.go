@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -16,12 +17,14 @@ const MaxBotMessageRunes = 8000
 
 // BotOpsInfo 是 bot/list 返回的机器人只读视图。
 type BotOpsInfo struct {
-	ID         int    `json:"id"`
-	Name       string `json:"name"`
-	Workspace  string `json:"workspace"`
-	Permission string `json:"permission"`
-	State      string `json:"state"`
-	Self       bool   `json:"self,omitempty"`
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Workspace   string `json:"workspace"`
+	Permission  string `json:"permission"`
+	Model       string `json:"model,omitempty"`
+	State       string `json:"state"`
+	Self        bool   `json:"self,omitempty"`
 }
 
 // BotSendResult 是一次跨机器人发送的结果。
@@ -31,11 +34,27 @@ type BotSendResult struct {
 	Queued    bool       `json:"queued"`
 }
 
+// BotMessageInfo 是 bot/read 返回的一条消息只读视图。
+type BotMessageInfo struct {
+	ID        int       `json:"id"`
+	Role      string    `json:"role"`
+	Text      string    `json:"text"`
+	At        time.Time `json:"at,omitempty"`
+	Streaming bool      `json:"streaming,omitempty"`
+}
+
+// BotReadResult 是 bot/read 的结果。
+type BotReadResult struct {
+	To        BotOpsInfo       `json:"to"`
+	SessionID int              `json:"sessionId,omitempty"`
+	Messages  []BotMessageInfo `json:"messages"`
+}
+
 // BotList 返回当前工作台里的机器人;selfID 标记调用方自己。
 func (a *App) BotList(selfID int) []BotOpsInfo {
 	out := make([]BotOpsInfo, 0, len(a.Bots))
 	for _, b := range a.Bots {
-		out = append(out, botOpsInfo(b, b.ID == selfID))
+		out = append(out, botOpsInfo(a, b, b.ID == selfID))
 	}
 	return out
 }
@@ -68,12 +87,12 @@ func (a *App) ResolveBot(ref string) (*Bot, error) {
 	return match, nil
 }
 
-// SendBotMessage 把 from 的一条消息发给 to:复用 to 最近一条未归档会话,
-// 没有会话就新建一条;to 正在生成时进队列,等这一轮结束再发。
+// SendBotMessage 把 from 的一条消息发给 to:默认复用 to 最近一条未归档会话,
+// newSession 为 true 时强制新建一条;to 正在生成时进队列,等这一轮结束再发。
 //
 // 消息正文带「来自 X」前缀,让目标机器人看到的用户消息自带来源;否则同一个
 // 会话里用户与机器人之间的消息无法区分。
-func (a *App) SendBotMessage(fromID, toID int, text string) (BotSendResult, error) {
+func (a *App) SendBotMessage(fromID, toID int, text string, newSession bool) (BotSendResult, error) {
 	from, to := a.BotByID(fromID), a.BotByID(toID)
 	if from == nil {
 		return BotSendResult{}, fmt.Errorf("发送方机器人不存在")
@@ -93,10 +112,12 @@ func (a *App) SendBotMessage(fromID, toID int, text string) (BotSendResult, erro
 	}
 
 	var s *Session
-	for _, cand := range a.Sessions {
-		if cand.BotID == toID && !cand.Archived {
-			s = cand
-			break
+	if !newSession {
+		for _, cand := range a.Sessions {
+			if cand.BotID == toID && !cand.Archived {
+				s = cand
+				break
+			}
 		}
 	}
 	if s == nil {
@@ -107,24 +128,80 @@ func (a *App) SendBotMessage(fromID, toID int, text string) (BotSendResult, erro
 		a.Sessions = append([]*Session{s}, a.Sessions...)
 	}
 	body := "【来自 " + from.Name + "】" + text
-	res := BotSendResult{To: botOpsInfo(to, false), SessionID: s.ID}
+	res := BotSendResult{To: botOpsInfo(a, to, false), SessionID: s.ID}
 	if s.Running() {
 		s.Queue = append(s.Queue, body)
 		s.Updated = a.now()
 		a.persist()
 		res.Queued = true
+	} else {
+		a.sendText(s, body, nil)
+	}
+	// 用户不在目标会话上时给未读标记,让侧栏能提示收到跨机器人消息。
+	if s.ID != a.ActiveID {
+		s.Unread++
+		a.persist()
+	}
+	return res, nil
+}
+
+// BotRecentMessages 返回目标机器人指定会话的最后 limit 条消息;targetSessionID
+// 为 0 时取最近一条未归档会话。它用于 A 查看 B 对自己消息的回复;没有会话时
+// 返回空列表而不是报错,让调用方区分「还没发过消息」与「目标不存在」。
+func (a *App) BotRecentMessages(toID, targetSessionID, limit int) (BotReadResult, error) {
+	to := a.BotByID(toID)
+	if to == nil {
+		return BotReadResult{}, fmt.Errorf("目标机器人不存在")
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	res := BotReadResult{To: botOpsInfo(a, to, false)}
+	var s *Session
+	if targetSessionID != 0 {
+		s = a.SessionByID(targetSessionID)
+		if s == nil || s.BotID != toID {
+			return BotReadResult{}, fmt.Errorf("会话 #%d 不属于 %s", targetSessionID, to.Name)
+		}
+	} else {
+		for _, cand := range a.Sessions {
+			if cand.BotID == toID && !cand.Archived {
+				s = cand
+				break
+			}
+		}
+	}
+	if s == nil {
+		res.Messages = []BotMessageInfo{}
 		return res, nil
 	}
-	a.sendText(s, body, nil)
+	res.SessionID = s.ID
+	start := len(s.Messages) - limit
+	if start < 0 {
+		start = 0
+	}
+	res.Messages = make([]BotMessageInfo, 0, len(s.Messages)-start)
+	for _, m := range s.Messages[start:] {
+		role := "user"
+		if m.Role == RoleAssistant {
+			role = "assistant"
+		}
+		res.Messages = append(res.Messages, BotMessageInfo{
+			ID: m.ID, Role: role, Text: m.Text, At: m.At, Streaming: m.Streaming,
+		})
+	}
 	return res, nil
 }
 
 // botOpsInfo 把 Bot 映射成只读快照,状态用界面可读的中文。
-func botOpsInfo(b *Bot, self bool) BotOpsInfo {
+func botOpsInfo(a *App, b *Bot, self bool) BotOpsInfo {
 	return BotOpsInfo{
-		ID: b.ID, Name: b.Name, Workspace: b.Workspace,
-		Permission: EffectivePermission(b.Permission), State: botStateName(b.State),
-		Self: self,
+		ID: b.ID, Name: b.Name, Description: b.Description, Workspace: b.Workspace,
+		Permission: EffectivePermission(b.Permission), Model: a.EffectiveModel(b),
+		State: botStateName(b.State), Self: self,
 	}
 }
 

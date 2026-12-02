@@ -385,6 +385,9 @@ func (s *Supervisor) bindACP(r *instance) {
 	r.acp.Handle("bot/send", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.acpBotSend(r, params)
 	})
+	r.acp.Handle("bot/read", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpBotRead(r, params)
+	})
 }
 
 // acpBotList 返回机器人只读列表;调用方由 sessionId 的绑定确定。
@@ -410,9 +413,10 @@ func (s *Supervisor) acpBotList(r *instance, params json.RawMessage) (any, error
 // 发送失败不自动重试;是否等待 B 的回答由 B 自己的会话继续处理。
 func (s *Supervisor) acpBotSend(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
-		SessionID string `json:"sessionId"`
-		To        string `json:"to"`
-		Text      string `json:"text"`
+		SessionID  string `json:"sessionId"`
+		To         string `json:"to"`
+		Text       string `json:"text"`
+		NewSession bool   `json:"newSession,omitempty"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, errors.New("bot/send 参数非法")
@@ -434,7 +438,7 @@ func (s *Supervisor) acpBotSend(r *instance, params json.RawMessage) (any, error
 			op = rerr
 			return
 		}
-		sent, serr := s.app.SendBotMessage(self, target.ID, p.Text)
+		sent, serr := s.app.SendBotMessage(self, target.ID, p.Text, p.NewSession)
 		if serr != nil {
 			op = serr
 			return
@@ -447,6 +451,55 @@ func (s *Supervisor) acpBotSend(r *instance, params json.RawMessage) (any, error
 		return nil, op
 	}
 	return res, nil
+}
+
+// acpBotRead 返回目标机器人最近一条会话的末尾消息,用于查看回复。
+func (s *Supervisor) acpBotRead(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID       string `json:"sessionId"`
+		To              string `json:"to"`
+		TargetSessionID int    `json:"targetSessionId,omitempty"`
+		Limit           int    `json:"limit,omitempty"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, errors.New("bot/read 参数非法")
+	}
+	if p.SessionID == "" {
+		return nil, errors.New("bot/read 需要 sessionId")
+	}
+	if _, err := s.bindingBot(r, p.SessionID); err != nil {
+		return nil, err
+	}
+	var (
+		res BotReadResultView
+		op  error
+	)
+	if !s.app.OnUI(func() {
+		target, rerr := s.app.ResolveBot(p.To)
+		if rerr != nil {
+			op = rerr
+			return
+		}
+		got, rerr := s.app.BotRecentMessages(target.ID, p.TargetSessionID, p.Limit)
+		if rerr != nil {
+			op = rerr
+			return
+		}
+		res = BotReadResultView{To: got.To, SessionID: got.SessionID, Messages: got.Messages}
+	}) {
+		return nil, errors.New("界面线程未响应")
+	}
+	if op != nil {
+		return nil, op
+	}
+	return res, nil
+}
+
+// BotReadResultView 是 ACP 返回的只读消息结果;显式定义跨进程 JSON 契约。
+type BotReadResultView struct {
+	To        app.BotOpsInfo       `json:"to"`
+	SessionID int                  `json:"sessionId,omitempty"`
+	Messages  []app.BotMessageInfo `json:"messages"`
 }
 
 // BotSendResultView 是 ACP 返回的发送结果;与 app.BotSendResult 同形,

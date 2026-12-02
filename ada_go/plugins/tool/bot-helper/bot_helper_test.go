@@ -43,6 +43,17 @@ func (f *fakeClient) Invoke(_ context.Context, sessionID, method string, params 
 		raw, _ := json.Marshal(map[string]any{"bots": f.botList})
 		return json.Unmarshal(raw, out)
 	}
+	if method == "bot/read" {
+		raw, _ := json.Marshal(map[string]any{
+			"to":        map[string]any{"id": 2, "name": "小张", "state": "运行中"},
+			"sessionId": 9,
+			"messages": []map[string]any{
+				{"role": "user", "text": "【来自 小李】你好"},
+				{"role": "assistant", "text": "收到", "streaming": true},
+			},
+		})
+		return json.Unmarshal(raw, out)
+	}
 	raw, _ := json.Marshal(map[string]any{
 		"to":        map[string]any{"id": 2, "name": "小张", "state": "运行中"},
 		"sessionId": 9,
@@ -150,12 +161,18 @@ func TestBotHelperListAndSend(t *testing.T) {
 	if res.Status != seamtools.StatusOK || !strings.Contains(text(res), "小张") || !strings.Contains(text(res), "当前") {
 		t.Fatalf("列表结果不符: %+v", res)
 	}
-	send := invoke(t, reg, "bot_send", "s1", map[string]any{"to": "小李", "text": "你好"})
+	send := invoke(t, reg, "bot_send", "s1", map[string]any{"to": "小李", "text": "你好", "newSession": true})
 	if send.Status != seamtools.StatusOK || !strings.Contains(text(send), "小张") {
 		t.Fatalf("发送结果不符: %+v", send)
 	}
-	if fake.sentParams()["to"] != "小李" || fake.sentParams()["text"] != "你好" {
+	if fake.sentParams()["to"] != "小李" || fake.sentParams()["text"] != "你好" ||
+		fake.sentParams()["newSession"] != true {
 		t.Fatalf("发送参数不符: %+v", fake.sentParams())
+	}
+	read := invoke(t, reg, "bot_read", "s1", map[string]any{"to": "小李", "limit": 2})
+	if read.Status != seamtools.StatusOK || !strings.Contains(text(read), "收到") ||
+		!strings.Contains(text(read), "生成中") {
+		t.Fatalf("读取结果不符: %+v", read)
 	}
 }
 

@@ -1,7 +1,7 @@
 # bot-helper — 桌面宿主的机器人操作
 
 > 契约来源：[seam-acp.md](seam-acp.md) 的扩展命名空间、`ada_chat` 的 ACP 客户端。
-> 本页记录已实现的 `bot_list` / `bot_send`、身份归属与安全边界。
+> 本页记录已实现的 `bot_list` / `bot_send` / `bot_read`、身份归属与安全边界。
 
 ## 1. 它解决什么
 
@@ -10,11 +10,13 @@
 
 | 工具 | 作用 | 宿主方法 |
 |---|---|---|
-| `bot_list` | 列出机器人：id、名字、工作目录、运行状态、当前标记 | `bot/list` |
+| `bot_list` | 列出机器人：id、名字、描述、工作目录、模型、运行状态、当前标记 | `bot/list` |
 | `bot_send` | 以**当前会话所属机器人**的身份给目标机器人发一条消息 | `bot/send` |
+| `bot_read` | 读取目标机器人最近一条会话的末尾消息，用于查看回复 | `bot/read` |
 
 `bot_send` 不等待回复：目标机器人如果空闲就立刻开始一轮；如果正在生成，消息进入它的
-待发送队列，当前这一轮结束后再发。回复留在目标机器人的会话里，不会自动回传给发送方。
+待发送队列，当前这一轮结束后再发。`bot_read` 让发送方可以再次调用、查看对方的回复；
+消息只读，不会改变目标会话状态。
 
 ## 2. 身份与目标
 
@@ -22,8 +24,13 @@
   发起这一轮的机器人；模型只能选 `to`（目标 id 或唯一名字），不能冒充别的机器人。
 - `to` 先按整数 id 解析，再按名字（忽略大小写、要求唯一）解析；重名时要求改用 id。
 - 不允许发给自己；正文上限 8000 字符；空白消息直接拒绝。
-- 目标会话优先复用最近一条未归档会话；没有就新建。消息正文带 `【来自 X】` 前缀，
-  让目标机器人看到来源，也让界面能区分普通用户消息。
+- 目标会话默认复用最近一条未归档会话；`newSession: true` 时强制新建，适合把跨机器人
+  协作与目标机器人自己的对话分开。没有会话时自动新建。
+- 消息正文带 `【来自 X】` 前缀，让目标机器人看到来源，也让界面能区分普通用户消息。
+- `bot_read` 默认读目标最近一条会话的 10 条（最多 50 条）；传入 `targetSessionId`
+  可读取 `bot_send` 返回的那条会话，避免目标机器人之后又开了新会话。会话必须属于
+  目标机器人；没有会话时返回空列表。它读取的是目标机器人的会话内容，只应在同一
+  桌面用户的机器人之间使用。
 
 ## 3. 能力与失败语义
 
@@ -52,11 +59,12 @@ client 在 `initialize` 的 `clientCapabilities._meta.ada_chat.extensions` 里�
 方法参数由端点统一加 `sessionId`，调用方不能自带：
 
 ```text
-bot/list  {}                     → { "bots": [ {id,name,workspace,permission,state,self} ] }
-bot/send  {to,text}              → { "to": {id,name,...}, "sessionId": 9, "queued": false }
+bot/list  {}                                  → { "bots": [ {id,name,description,workspace,model,state,self} ] }
+bot/send  {to,text,newSession?}               → { "to": {id,name,...}, "sessionId": 9, "queued": false }
+bot/read  {to,targetSessionId?,limit?}         → { "to": {...}, "sessionId": 9, "messages": [ {role,text,streaming} ] }
 ```
 
-`seam/acp` 的 `Client.Invoke` 只允许 client 已声明的命名空间；标准能力（fs/terminal）
+`seam/acp` 的 `HostInvoker.Invoke` 只允许 client 已声明的命名空间；标准能力（fs/terminal）
 仍走各自的强类型方法与能力位，不经过这条通道。
 
 ## 5. 启用与验证

@@ -106,6 +106,19 @@ func TestACPBotMethodsOverRPC(t *testing.T) {
 	if sent.To.Name != "小李" || sent.SessionID != 1 {
 		t.Fatalf("bot/send 结果不符: %+v", sent)
 	}
+
+	var read BotReadResultView
+	if err := agent.Call(ctx, "bot/read", map[string]any{
+		"sessionId": "s1", "to": "小李", "limit": 2,
+	}, &read); err != nil {
+		t.Fatalf("bot/read 失败: %v", err)
+	}
+	if read.SessionID != 1 || len(read.Messages) != 2 {
+		t.Fatalf("bot/read 结果不符: %+v", read)
+	}
+	if !strings.HasPrefix(read.Messages[0].Text, "【来自 小张】") {
+		t.Fatalf("应读到跨机器人消息: %+v", read.Messages)
+	}
 }
 
 func TestACPBotOpsRequireBinding(t *testing.T) {
