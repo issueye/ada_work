@@ -12,6 +12,7 @@
 //   - 检索是词典匹配(非向量语义),同义改写不一定命中;
 //   - 记忆文件是工作区里的普通文本,只读/沙箱/caps 策略同样约束它。
 import { read, write } from "ada:fs"
+import { insertSystemSection, hasSystemSection } from "ada:prompt"
 import { createHash, randomUUID } from "node:crypto"
 
 type ToolSpec = {
@@ -24,7 +25,7 @@ type ToolSpec = {
 type Ctx = {
   log: (msg: string) => void
   tool: (spec: ToolSpec, handler: (args: any) => any) => void
-  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any) => void
+  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
 }
 
 // Config 与 preset 里 memory-helper 的 patch 对应;缺省值在 normalizeConfig 补齐。
@@ -909,22 +910,11 @@ function applyAutoRecall(s: Settings, ctx: Ctx, req: any, next: (v: any) => any)
     if (messages === null) return out
     const query = lastUserText(messages)
     if (query === "") return out
-    // 已经注入过(同一请求被重复派发)就不要重复占预算。
-    for (let i = 0; i < messages.length; i++) {
-      const m = messages[i]
-      if (m === null || typeof m !== "object" || m.role !== "system") continue
-      const blocks = Array.isArray(m.content) ? m.content : []
-      for (let j = 0; j < blocks.length; j++) {
-        const b = blocks[j]
-        if (b !== null && typeof b === "object" && typeof b.text === "string" &&
-          b.text.indexOf("【长期记忆】") === 0) return out
-      }
-    }
+    if (hasSystemSection(messages, "【长期记忆】")) return out
     const digest = recallDigest(s, query)
     if (digest === "") return out
-    // 插在首条 system(角色/规则)之后,保持系统提示在最前面。
-    const at = messages.length > 0 ? 1 : 0
-    messages.splice(at, 0, { role: "system", content: [{ kind: "text", text: digest }] })
+    // 去重与插入位置由 ada:prompt 统一,避免每个注入者各写一份 splice。
+    insertSystemSection(messages, "【长期记忆】", digest)
     return out
   } catch (err) {
     ctx.log("memory auto-recall 跳过: " + errorText(err))
@@ -941,7 +931,8 @@ export function apply(ctx: Ctx, config?: Config): void {
 
   if (s.autoRecall) {
     if (typeof ctx.waterfall !== "function") throw new Error("autoRecall 需要宿主提供 ctx.waterfall")
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoRecall(s, ctx, req, next))
+    // 120 让记忆召回排在 context-inject(200)与 background(150)之后,技能(100)之前。
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoRecall(s, ctx, req, next), 120)
   }
 
   ctx.tool(

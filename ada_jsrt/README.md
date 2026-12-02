@@ -119,6 +119,7 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 | `On` | `ctx.on(event, fn)` | 注册「宿主 → JS」回调；`invoke` 可在任意 goroutine 调用 |
 | `Effect` | `ctx.effect(label, fn)` | 登记清理函数，由宿主决定何时按逆序执行 |
 | `Waterfall` | `ctx.waterfall(event, fn)` | 注册可改写/否决的中间件，JS 侧同步调用 `next` |
+| `WaterfallPriority` | `ctx.waterfall(event, fn, priority)` | 可选：带优先级的注册（越大越先执行）；nil 时第三个参数被忽略 |
 | `Shell` / `ShellExec` | `ctx.shell` / `ada:shell` | 执行外部程序；`Permissions.Child` 生效时先检查程序白名单 |
 | `Tool` | `ctx.tool(spec, fn)` | 注册工具 |
 | `FSRead` / `FSWrite` / `FSEdit` / `FSSearch` / `FSList` | `ada:fs` | 宿主文件能力（是否沙箱化由宿主决定） |

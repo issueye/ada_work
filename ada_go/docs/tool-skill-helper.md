@@ -107,7 +107,9 @@ description: 需要拆分/合并/抽取 PDF 时使用
 - **没有技能时不注入**（避免每轮塞一条空消息）；扫描失败只记日志，不影响模型请求。
 - 清单只列名称、id 与一行描述；`always` 技能的正文按 `maxPreloadBytes` 截断。
 - 请求里已经带 `【可用技能】` 标记时跳过，防止同一请求被重复派发时重复插入。
-- 位置在首条 system 之后（与 `context-inject` / `memory-helper` 的注入消息并列）。
+- 位置在首条 system 之后（与 `context-inject` / `memory-helper` 的注入消息并列）；
+  注册优先级 **100**（记忆 120、后台结果 150、工作区上下文 200 之后），
+  去重与插入由 `ada:prompt` 的 `hasSystemSection` / `insertSystemSection` 统一。
 - 需要宿主提供 `ctx.waterfall`；没有时装配期直接报错，不静默降级。
 
 ## 安全边界

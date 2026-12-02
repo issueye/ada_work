@@ -117,10 +117,13 @@ export function apply(ctx, config) {
 - ESM only；`apply` 必须可重入、无模块级状态；状态进 `ctx.store`。
 - 允许 `async`：`apply`、工具处理器、事件监听器都可以 `await`（由执行层事件循环驱动，
   见 [event-loop.md](event-loop.md)）。**不要靠遗留定时器做后台工作**，周期性任务用 `sched`。
-- ctx 能力：`log` / `tool` / `provide` / `emit` / `on` / `effect` / `store` / `inject`。
+- ctx 能力：`log` / `tool` / `provide` / `emit` / `on` / `effect` / `store` / `inject` / `waterfall`。
+  `ctx.waterfall(event, handler, priority)` 的优先级越大越先执行（0 与省略等价）；需要确定顺序的
+  请求改写类插件应显式给值，例如 `context-inject` 200、后台结果 150、记忆 120、技能 100。
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec）、
   `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history）、
-  `ada:store`、`node:*`（宿主内置的 Node 兼容模块，见 [node-compat.md](node-compat.md)）。
+  `ada:store`、`ada:prompt`（hasSystemSection / insertSystemSection：判断或插入一条系统段，按 marker 去重）、
+  `node:*`（宿主内置的 Node 兼容模块，见 [node-compat.md](node-compat.md)）。
 - 可用全局：`fetch`/`Headers`/`Request`/`Response`/`URL`/`ReadableStream`/`AbortController`
   （执行层安装的 moejs `webapi`，见 [node-compat.md](node-compat.md) §5.4）；没有 `console`，
   日志用 `ctx.log`。`fetch` 与 `node:http` 一样是直连（无逐主机门禁），需要超时/取消时用

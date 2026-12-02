@@ -139,6 +139,10 @@ preset 里对 `memory-helper` 的 patch 会作为 `apply(ctx, config)` 的第二
 4. 在首条 system 提示之后插入一条 `system` 消息,正文以 `【长期记忆】` 开头;
 5. 没有命中、查询为空、记忆文件读失败都**原样放行**——召回失败不能让模型请求失败。
 
+中间件注册在优先级 **120**:`context-inject`(200)与后台结果注入(150)之后、技能清单(100)之前;
+去重与插入位置由宿主模块 `ada:prompt` 的 `hasSystemSection` / `insertSystemSection` 统一,
+不再由插件自己拼 `messages`。
+
 这条链路能成立,是因为执行层的 waterfall 现在会把 JS 返回的 JSON 还原成输入的具体类型
 (`*llm.Request`),否则 `agent-loop` 的 `v.(*llm.Request)` 会失败、消息被丢弃
 (见 [m2-execution.md](m2-execution.md) §3 的 waterfall 语义)。

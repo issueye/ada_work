@@ -8,7 +8,7 @@
 // getUTC* 是所有实现都认的形态;偏移可以用配置钉死,不依赖机器时区。
 type Ctx = {
   log: (msg: string) => void
-  waterfall: (event: string, h: (input: any, next: (v: any) => any) => any) => void
+  waterfall: (event: string, h: (input: any, next: (v: any) => any) => any, priority?: number) => void
 }
 
 type Config = {
@@ -105,6 +105,7 @@ export function apply(ctx: Ctx, config?: Config): void {
       ",时区=" + (pinned === null ? "跟随机器 " + offsetLabel(systemEastMinutes()) : offsetLabel(pinned)) + ")",
   )
 
+  // 50:时间是最轻的附加信息,放在所有上下文注入之后。
   ctx.waterfall(EVENT_REQUEST, (input: any, next: (v: any) => any) => {
     const req = input
     if (req === null || typeof req !== "object" || !Array.isArray(req.messages)) {
@@ -114,5 +115,5 @@ export function apply(ctx: Ctx, config?: Config): void {
     const body = marker + "\n" + formatNow(east, includeSeconds)
     req.messages = mergeSystem(req.messages, body, marker)
     return next(req)
-  })
+  }, 50)
 }

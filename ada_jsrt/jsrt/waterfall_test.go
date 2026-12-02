@@ -195,3 +195,56 @@ export function run(ctx: Ctx) {
 		t.Fatalf("同运行时嵌套应返回 ErrReentrant,实际 %v", err)
 	}
 }
+
+//  15. ctx.waterfall 的第三个参数是优先级:有 Host.WaterfallPriority 时走新钩子,
+//     不传时仍走旧 Host.Waterfall,保持既有宿主兼容。
+func TestWaterfallPriority(t *testing.T) {
+	art := newArtifact(t, map[string]string{"plugin.ts": `type Ctx = { waterfall: (e: string, h: (x: any, next: (v: any) => any) => any, p?: number) => void }
+export function run(ctx: Ctx) {
+  ctx.waterfall("prio", (x, next) => next(x), 7)
+  ctx.waterfall("plain", (x, next) => next(x))
+}`})
+	priorities := map[string]int{}
+	fallbacks := map[string]bool{}
+	rt, err := jsrt.New(context.Background(), jsrt.Options{
+		Artifact: art,
+		Host: jsrt.Host{
+			Waterfall: func(event string, _ func(context.Context, any, func(any) (any, error)) (any, error)) error {
+				fallbacks[event] = true
+				return nil
+			},
+			WaterfallPriority: func(event string, priority int, _ func(context.Context, any, func(any) (any, error)) (any, error)) error {
+				priorities[event] = priority
+				return nil
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("装配失败: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close(context.Background()) })
+	if _, err := rt.CallWithHost(context.Background(), "run"); err != nil {
+		t.Fatalf("调用 run 失败: %v", err)
+	}
+	if got := priorities["prio"]; got != 7 {
+		t.Fatalf("优先级应为 7,实际 %d", got)
+	}
+	if !fallbacks["plain"] {
+		t.Fatal("不带优先级时应回落到 Host.Waterfall")
+	}
+
+	// 非整数优先级在注册时就拒绝,不能静默变成 0。
+	bad := newArtifact(t, map[string]string{"plugin.ts": `type Ctx = { waterfall: (e: string, h: (x: any, next: (v: any) => any) => any, p?: any) => void }
+export function run(ctx: Ctx) { ctx.waterfall("bad", (x, next) => next(x), "high") }`})
+	badRT, err := jsrt.New(context.Background(), jsrt.Options{Artifact: bad, Host: jsrt.Host{
+		Waterfall:         func(string, func(context.Context, any, func(any) (any, error)) (any, error)) error { return nil },
+		WaterfallPriority: func(string, int, func(context.Context, any, func(any) (any, error)) (any, error)) error { return nil },
+	}})
+	if err != nil {
+		t.Fatalf("装配失败: %v", err)
+	}
+	t.Cleanup(func() { _ = badRT.Close(context.Background()) })
+	if _, err := badRT.CallWithHost(context.Background(), "run"); err == nil || !strings.Contains(err.Error(), "优先级必须是整数") {
+		t.Fatalf("非整数优先级应报错,实际 %v", err)
+	}
+}

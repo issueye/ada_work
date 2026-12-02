@@ -43,7 +43,7 @@ type Ctx = {
   emit: (e: string, p: unknown) => void
   on: (e: string, h: (p: any) => void) => void
   effect: (l: string, f: () => void) => void
-  waterfall: (e: string, h: (x: any, next: (v: any) => any) => any) => void
+  waterfall: (e: string, h: (x: any, next: (v: any) => any) => any, p?: number) => void
 }
 export function apply(ctx: Ctx, cfg: { name: string }) {
   ctx.log(greet(cfg.name))
@@ -58,6 +58,7 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
   ctx.effect("second", () => ctx.log("cleanup:second"))
   ctx.waterfall("ts/pipeline", (x, next) => next(x + 1))
   ctx.waterfall("ts/veto", (x, next) => "blocked")
+  ctx.waterfall("ts/order", (x, next) => next(x + "!"), 10)
 }`,
 		"util.ts": `export function greet(name: string): string { return "hello, " + name }`,
 	})
@@ -152,6 +153,18 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 	}
 	if !pipelineRan || toInt(got) != 4 {
 		t.Fatalf("waterfall 结果应为 4 且下游应执行,实际 %v(ran=%v)", got, pipelineRan)
+	}
+
+	// 优先级:JS 监听器(10)先于 Go 监听器(5)执行 → 先加 "!",再被包成 "[...]"。
+	orderRan := false
+	a.Root().OnWaterfall("ts/order", func(_ context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+		orderRan = true
+		s, _ := in.(string)
+		return next("[" + s + "]")
+	}, kernel.WithPriority(5))
+	orderGot, err := a.Root().Waterfall(context.Background(), "ts/order", "a")
+	if err != nil || orderGot != "[a!]" || !orderRan {
+		t.Fatalf("waterfall 优先级顺序不符: %v(ran=%v)", orderGot, orderRan)
 	}
 
 	// 否决:JS 不调 next,Go 侧下游不得执行。

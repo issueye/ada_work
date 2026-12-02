@@ -73,8 +73,9 @@ type effectReq struct {
 }
 
 type wfReq struct {
-	event  string
-	invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)
+	event    string
+	priority int
+	invoke   func(ctx context.Context, input any, next func(any) (any, error)) (any, error)
 }
 
 // stager 收集 JS 侧 ctx.provide / ctx.emit 的请求,等回到内核协程再提交。
@@ -103,12 +104,18 @@ func (s *stager) on(event string, invoke func(ctx context.Context, payload any) 
 }
 
 func (s *stager) waterfall(event string, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error {
+	return s.waterfallPriority(event, 0, invoke)
+}
+
+// waterfallPriority 是 ctx.waterfall(event, handler, priority) 的落点:
+// 优先级数值越大越先执行,同级按注册顺序;0 与不传一致。
+func (s *stager) waterfallPriority(event string, priority int, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return fmt.Errorf("ctx.waterfall 只能在 apply 期间调用")
 	}
-	s.waterfalls = append(s.waterfalls, wfReq{event: event, invoke: invoke})
+	s.waterfalls = append(s.waterfalls, wfReq{event: event, priority: priority, invoke: invoke})
 	return nil
 }
 
@@ -355,6 +362,33 @@ export function recent(limit) { return JSON.parse(host.session.recent(Number(lim
 		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:session"] = sessionMod
+	// ada:prompt 只做「往 messages 里插一条系统段」的纯函数:
+	// 多个 llm/request 注入者共用同一套去重/定位逻辑,避免各自手写 splice。
+	promptMod, cerr := moejs.Compile("ada:prompt", `const norm = (s) => s.replace(/^\s+/, "");
+const injected = (m, marker) => {
+  if (!m || m.role !== "system") return false;
+  const blocks = Array.isArray(m.content) ? m.content : [];
+  for (const b of blocks) if (b && typeof b.text === "string" && norm(b.text).indexOf(marker) === 0) return true;
+  return false;
+};
+export function hasSystemSection(messages, marker) {
+  if (!Array.isArray(messages) || typeof marker !== "string" || marker === "") return false;
+  for (const m of messages) if (injected(m, marker)) return true;
+  return false;
+}
+export function insertSystemSection(messages, marker, text) {
+  if (!Array.isArray(messages) || typeof marker !== "string" || marker === "" ||
+      typeof text !== "string" || text === "") return messages;
+  if (hasSystemSection(messages, marker)) return messages;
+  const at = messages.length > 0 && messages[0] && messages[0].role === "system" ? 1 : 0;
+  messages.splice(at, 0, { role: "system", content: [{ kind: "text", text: text }] });
+  return messages;
+}
+`)
+	if cerr != nil {
+		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+	}
+	modules["ada:prompt"] = promptMod
 	// ada:store 是 ctx.store 的模块形式:插件私有、进程内 KV;重启不保留。
 	storeMod, cerr := moejs.Compile("ada:store", `const host = globalThis.__adaHost;
 export function get(key) { return host.store.get(String(key)); }
@@ -375,11 +409,12 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 		// 注入宿主 OS,供 ada:shell 选择默认 shell(cmd.exe / /bin/sh)。
 		Globals: map[string]any{"__adaOS": runtime.GOOS},
 		Host: jsrt.Host{
-			Provide:   stage.provide,
-			Emit:      func(event string, payload any) error { return p.emitTo(stage, event, payload) },
-			On:        stage.on,
-			Effect:    stage.effect,
-			Waterfall: stage.waterfall,
+			Provide:           stage.provide,
+			Emit:              func(event string, payload any) error { return p.emitTo(stage, event, payload) },
+			On:                stage.on,
+			Effect:            stage.effect,
+			Waterfall:         stage.waterfall,
+			WaterfallPriority: stage.waterfallPriority,
 			// 网络能力直连标准库(ADR 0011/0012):约束只针对文件与写入,仓库已无 net seam/policy。
 			// 仍然是宿主注入的 JSON 入口,脚本没有直接 syscall 的路径。
 			HTTPDo:    nodeHTTPDo,
@@ -643,7 +678,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 		req := req
 		ctx.OnWaterfall(req.event, func(lctx context.Context, _ *kernel.Context, input any, next kernel.Next) (any, error) {
 			return req.invoke(lctx, input, next)
-		})
+		}, kernel.WithPriority(req.priority))
 	}
 
 	// 提交顺序 = JS 调用顺序语义:先挂监听器,再注册服务,最后派发事件。

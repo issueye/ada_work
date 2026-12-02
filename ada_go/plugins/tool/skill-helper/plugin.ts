@@ -5,6 +5,7 @@
 // 实际文件操作全部经宿主注入的 ada:fs;路径限制、只读与沙箱由 fs 策略负责。
 
 import { list, read, write } from "ada:fs"
+import { insertSystemSection, hasSystemSection } from "ada:prompt"
 
 type ToolSpec = {
   name: string
@@ -16,7 +17,7 @@ type ToolSpec = {
 type Ctx = {
   log: (msg: string) => void
   tool: (spec: ToolSpec, handler: (args: any) => any) => void
-  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any) => void
+  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
 }
 type Entry = { Path: string; Name: string; Kind: string; Size: number }
 
@@ -293,16 +294,7 @@ function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any)
     if (base === null || typeof base !== "object") return out
     const messages = Array.isArray(base.messages) ? base.messages : null
     if (messages === null) return out
-    // 同一请求被重复派发时不重复插入。
-    for (let i = 0; i < messages.length; i++) {
-      const m = messages[i]
-      if (m === null || typeof m !== "object" || m.role !== "system") continue
-      const blocks = Array.isArray(m.content) ? m.content : []
-      for (let j = 0; j < blocks.length; j++) {
-        const b = blocks[j]
-        if (b !== null && typeof b === "object" && typeof b.text === "string" && b.text.indexOf(INDEX_MARK) === 0) return out
-      }
-    }
+    if (hasSystemSection(messages, INDEX_MARK)) return out
     const { skills } = scan(s.roots)
     if (skills.length === 0) return out
     let text = skillIndexText(skills, s.maxIndexSkills, s.maxDescRune)
@@ -311,9 +303,8 @@ function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any)
     }
     const preload = alwaysPreloadText(skills, s.maxPreloadBytes)
     if (preload !== "") text += "\n\n" + preload
-    const first = messages.length > 0 && messages[0] !== null && typeof messages[0] === "object" ? messages[0] : null
-    const at = first !== null && first.role === "system" ? 1 : 0
-    messages.splice(at, 0, { role: "system", content: [{ kind: "text", text }] })
+    // 去重与插入位置由 ada:prompt 统一,避免每个注入者各写一份 splice。
+    insertSystemSection(messages, INDEX_MARK, text)
     return out
   } catch (err) {
     ctx.log("skill 清单注入跳过: " + errorText(err))
@@ -329,7 +320,8 @@ export function apply(ctx: Ctx, config?: any): void {
   // autoInject 打开时把技能清单挂到 llm/request:每个新会话的第一轮请求就带着它。
   if (s.autoInject) {
     if (typeof ctx.waterfall !== "function") throw new Error("autoInject 需要宿主提供 ctx.waterfall")
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(s, ctx, req, next))
+    // 100 排在记忆(120)之后:技能清单是通用方法,记忆是本次请求的具体事实。
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(s, ctx, req, next), 100)
   }
 
   ctx.tool(

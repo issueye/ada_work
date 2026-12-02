@@ -124,6 +124,9 @@ type Host struct {
 	// Waterfall 注册一个可改写/否决的中间件。invoke 接收宿主的 next,
 	// JS 侧通过同步调用 next 继续下游并拿到结果。
 	Waterfall func(event string, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error
+	// WaterfallPriority 是 Waterfall 的可选带优先级版本:JS 侧
+	// ctx.waterfall(event, handler, priority) 走这里;nil 时忽略第三个参数。
+	WaterfallPriority func(event string, priority int, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error
 	// Shell 是 JS 侧 ctx.shell / 注入模块的宿主实现。
 	Shell func(ctx context.Context, program string, args []string, dir string) (string, error)
 	// ShellExec 是 ada:shell.exec 的宿主实现:options 是 JSON 字符串,
@@ -2578,12 +2581,40 @@ func (r *Runtime) nativeWaterfall(raw *moejs.Runtime) moejs.NativeFunc {
 		if !engine.IsCallable(args[1]) {
 			return engine.Undefined(), fmt.Errorf("ctx.waterfall 的第二个参数必须是函数")
 		}
+		priority := 0
+		hasPriority := len(args) >= 3 && !args[2].IsUndefined() && !args[2].IsNull()
+		if hasPriority {
+			rawPriority, err := raw.ToGo(args[2])
+			if err != nil {
+				return engine.Undefined(), fmt.Errorf("ctx.waterfall 的优先级无法转换: %w", err)
+			}
+			switch v := rawPriority.(type) {
+			case int:
+				priority = v
+			case int64:
+				priority = int(v)
+			case float64:
+				if v != float64(int(v)) {
+					return engine.Undefined(), fmt.Errorf("ctx.waterfall 的优先级必须是整数")
+				}
+				priority = int(v)
+			default:
+				return engine.Undefined(), fmt.Errorf("ctx.waterfall 的优先级必须是整数")
+			}
+		}
 		r.nextID++
 		id := r.nextID
 		r.handlers[id] = handlerEntry{fn: args[1], this: engine.Undefined()}
-		if err := r.opts.Host.Waterfall(event, func(ctx context.Context, input any, next func(any) (any, error)) (any, error) {
+		invoke := func(ctx context.Context, input any, next func(any) (any, error)) (any, error) {
 			return r.invokeWaterfall(ctx, id, input, next)
-		}); err != nil {
+		}
+		register := func() error {
+			if hasPriority && r.opts.Host.WaterfallPriority != nil {
+				return r.opts.Host.WaterfallPriority(event, priority, invoke)
+			}
+			return r.opts.Host.Waterfall(event, invoke)
+		}
+		if err := register(); err != nil {
 			delete(r.handlers, id)
 			return engine.Undefined(), err
 		}
