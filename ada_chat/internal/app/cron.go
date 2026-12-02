@@ -10,6 +10,8 @@ import (
 // Cron 是解析后的 5 段 cron(分 时 日 月 周)。语义与 ada_go 的 platform/sched 一致:
 // 只支持 *、*/step、a、a-b、a-b/step、逗号列表与月份/星期的英文缩写;
 // 日与周都受限时「任一满足」。
+// ada_chat 不能依赖 ada_go 模块,这里是平台的独立副本;改语义时同步
+// platform/sched/cron.go 与两边同源的 cron_contract_test.go。
 //
 // 桌面宿主用它算「下一次该跑了吗」;时区取传入 time.Location(任务按本机时区执行)。
 type Cron struct {

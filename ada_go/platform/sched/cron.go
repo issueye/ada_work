@@ -11,6 +11,9 @@ import (
 
 // Cron 是解析后的 5 段 cron 表达式(分 时 日 月 周)。
 //
+// 宿主端 ada_chat 有一份同语义副本(internal/app/cron.go):模块边界不跨依赖,
+// 改这里的解析/下一次触发语义时,同步改那份与它的 cron_contract_test.go。
+//
 // 只支持「纯计算」的语法:不支持秒、不支持 @every/@reboot(那些用 Every/After 表达),
 // 也不支持时区后缀——时区由传入的 time.Location 决定。
 type Cron struct {
