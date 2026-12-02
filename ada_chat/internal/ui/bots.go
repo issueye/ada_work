@@ -19,6 +19,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	chatplugins "ada_chat/internal/plugins"
 )
 
 // botGlyph is one icon choice; its color tints the avatar and the process
@@ -172,6 +173,13 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 	}
 }
 
+// botMenuInfo 把侧栏机器人转成插件可见的摘要(与 plugins.BotInfo 同构)。
+func botMenuInfo(b *app.Bot) chatplugins.BotInfo {
+	return chatplugins.BotInfo{
+		ID: b.ID, Name: b.Name, State: int(b.State), Workspace: b.Workspace, Model: b.Model,
+	}
+}
+
 // botContextMenu 让机器人的侧栏行可以右键：新建会话、编辑资料，或重启它的进程。
 func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	startLabel := "重启进程"
@@ -183,7 +191,29 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
 		{Key: "restart", Label: startLabel, Icon: lucide.RefreshCw(), Disabled: b.State == app.BotStarting},
 	}
+	// 插件贡献的菜单项(bot.menu 点位):宿主只画 title,选中后把机器人交给插件。
+	var pluginItems map[string]chatplugins.BotMenuEntry
+	if u.Plugins != nil {
+		entries := u.Plugins.BotMenuEntries()
+		if len(entries) > 0 {
+			items = append(items, overlay.MenuItem{Divider: true})
+			pluginItems = make(map[string]chatplugins.BotMenuEntry, len(entries))
+			for i, e := range entries {
+				key := "plugin:" + strconv.Itoa(i)
+				pluginItems[key] = e
+				items = append(items, overlay.MenuItem{Key: key, Label: e.Label, Icon: lucide.ListChecks()})
+			}
+		}
+	}
 	chosen := overlay.ContextMenu(c, row, overlay.DropdownMenuProps{Items: items})
+	if e, ok := pluginItems[chosen]; ok {
+		if err := u.Plugins.ActivateBotMenu(e, botMenuInfo(b)); err != nil {
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title: "插件菜单执行失败", Description: err.Error(), Type: feedback.ToastError,
+			})
+		}
+		return
+	}
 	switch chosen {
 	case "new":
 		u.newBotSession(c, b)

@@ -47,6 +47,23 @@ var slots = []string{
 // 与 settings.tab 等内联槽位不同,这里的组件画在窗口 overlay 层上。
 const SlotDialogLayer = "dialog.layer"
 
+// SlotBotMenu 是机器人右键菜单的扩展点位:插件在 ui.slots 里用
+// { slot: "bot.menu", component, title } 贡献一条菜单项。宿主只拿 title 画菜单,
+// 选中后通过 EmitTo(plugin, "bot.menu", { bot, component }) 通知插件;
+// 菜单项对应的组件通常只做占位(真正弹窗放在 dialog.layer)。
+const SlotBotMenu = "bot.menu"
+
+// EventBotMenu 是宿主 → 插件的「机器人右键菜单被选中」事件。
+const EventBotMenu = "bot.menu"
+
+// BotMenuEntry 是宿主从插件槽位里读出的一条机器人菜单项。
+type BotMenuEntry struct {
+	PluginID  string
+	Component string
+	Label     string
+	Order     int
+}
+
 // BotInfo 是暴露给插件的机器人摘要。
 type BotInfo struct {
 	ID        int    `json:"id"`
@@ -127,7 +144,7 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
 	}
 	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa}
-	allSlots := append(append([]string(nil), slots...), SlotTodoPanel, SlotComposerStats, SlotDialogLayer)
+	allSlots := append(append([]string(nil), slots...), SlotTodoPanel, SlotComposerStats, SlotDialogLayer, SlotBotMenu)
 	for _, s := range allSlots {
 		if err := aa.RegisterSlot(s); err != nil {
 			_ = aa.Stop()
@@ -138,6 +155,10 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 	if err := h.loadBuiltinTodo(); err != nil {
 		_ = aa.Stop()
 		return nil, fmt.Errorf("任务面板插件不可用: %w", err)
+	}
+	if err := h.loadBuiltinTask(); err != nil {
+		_ = aa.Stop()
+		return nil, fmt.Errorf("工作区任务插件不可用: %w", err)
 	}
 	if err := h.loadBuiltinUsage(); err != nil {
 		_ = aa.Stop()
@@ -432,6 +453,36 @@ func (h *Host) emitAll(event string, payload any) {
 	}
 }
 
+// BotMenuEntries 返回插件贡献的机器人右键菜单项,按 order/id 排序。
+// 宿主在画机器人的 overlay.ContextMenu 时把它们追加到内置项之后。
+func (h *Host) BotMenuEntries() []BotMenuEntry {
+	if h == nil {
+		return nil
+	}
+	views := h.adat.SlotViews(SlotBotMenu)
+	out := make([]BotMenuEntry, 0, len(views))
+	for _, v := range views {
+		label := strings.TrimSpace(v.Title)
+		if label == "" {
+			label = v.Component
+		}
+		out = append(out, BotMenuEntry{
+			PluginID: v.Plugin, Component: v.Component, Label: label, Order: v.Order,
+		})
+	}
+	return out
+}
+
+// ActivateBotMenu 把选中的菜单项交给插件;插件用 ctx.on("bot.menu", fn) 接收。
+func (h *Host) ActivateBotMenu(entry BotMenuEntry, bot BotInfo) error {
+	if h == nil {
+		return fmt.Errorf("插件宿主不可用")
+	}
+	return h.adat.EmitTo(entry.PluginID, EventBotMenu, map[string]any{
+		"bot": bot, "component": entry.Component,
+	})
+}
+
 func (h *Host) snapshot() *Snapshot {
 	if s := h.snap.Load(); s != nil {
 		return s
@@ -467,6 +518,7 @@ func (h *Host) exposeServices() {
 	})
 	_ = h.adat.ExposeHost("host", "settings.get", func() PrefsInfo { return h.snapshot().Prefs })
 	_ = h.adat.ExposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
+	_ = h.adat.ExposeHost("host", "task.get", func(botID int) (TaskInfo, error) { return h.taskInfo(botID) })
 	_ = h.adat.ExposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
 	_ = h.adat.ExposeHost("host", "mcp.get", func() MCPInfo { return h.mcpInfo() })
 	_ = h.adat.ExposeHost("host", "mcp.save", func(servers []MCPServerInfo) (MCPInfo, error) {

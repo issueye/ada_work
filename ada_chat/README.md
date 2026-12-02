@@ -157,7 +157,9 @@ ada_chat/
 │   │   ├── usage.go            # 内置用量插件:host.usage.get、usage 事件、上下文上限归一
 │   │   ├── UsageCard.aui       # 用量行 + 上下文/缓存 Popover 组件
 │   │   ├── mcp.go              # 内置 MCP 管理:读写工作区 .ada/mcp.json、host.mcp.get/save
-│   │   └── McpCard.aui         # MCP 管理弹窗的服务器列表/新增/删除/保存组件
+│   │   ├── McpCard.aui         # MCP 管理弹窗的服务器列表/新增/删除/保存组件
+│   │   ├── task.go             # 内置工作区任务插件:bot.menu 菜单项 + host.task.get
+│   │   └── TaskCard.aui        # 「查看 task 列表」弹窗:只读工作区 .ada/tasks.json
 │   └── ui/                     # 视图，读 app 并用 MyGo + Lobe 绘制
 │       ├── sidebar.go          # 添加机器人、机器人行、对话分组
 │       ├── bots.go             # 机器人图标/状态、工作目录选择、添加弹窗
@@ -332,6 +334,13 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   `plugin.sig.json` 签名，`ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名；没有 keyring = 本地开发模式，允许源码。
 - **内置任务面板插件**：`chat-todo`（`kind:"ui"`，槽位 `panel.todo`，能力 `host.todo.get`）
   在宿主启动时装载，随二进制发布，不经过签名/安装根；源码在 `internal/plugins/TodoCard.aui`。
+- **内置工作区任务插件**：`chat-task`（`kind:"ui"`，槽位 `bot.menu` + `dialog.layer`，能力
+  `host.task.get`）在宿主启动时装载。机器人右键菜单里的「查看 task 列表」由它贡献；
+  弹窗只读展示该机器人工作区的 `.ada/tasks.json`，不修改任务。
+- **机器人右键菜单点位**：`bot.menu`。插件在 `ui.slots` 里写
+  `{ "slot": "bot.menu", "component": "X", "title": "菜单文案" }`，宿主把 `title` 追加到
+  机器人右键菜单；选中后发 `ctx.on('bot.menu', ({ bot, component }) => …)`。`component`
+  通常只做占位，真正的弹窗仍放 `dialog.layer`。
 - **内置用量插件**：`chat-usage`（`kind:"ui"`，槽位 `composer.stats`，能力 `host.usage.get`）
   同样随二进制装载；缓存比、上下文比与点击后的 Popover 都在 `internal/plugins/UsageCard.aui`，
   宿主的 Go 输入框不再拼用量文字。
@@ -345,8 +354,8 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   （标题栏 + 右上角 × + 底部取消/保存）。Esc/点遮罩关闭会经 `change` 写回
   `state.open`。宿主在插件树更新后请求重绘（`embed.Options.OnTree`），不开新窗口。
 - **宿主服务**：插件在 `ui.capabilities` 里声明后可用 `host.bots.list`、`host.sessions.list`、
-  `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、`host.usage.get`、
-  `host.mcp.get`、`host.mcp.save`、`host.mcp.test`；声明了未暴露的服务会拒绝装载。
+  `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、`host.task.get`、
+  `host.usage.get`、`host.mcp.get`、`host.mcp.save`、`host.mcp.test`；声明了未暴露的服务会拒绝装载。
 - **主题**：宿主下发 Lobe token，组件里用 `ctx.theme()` / `theme.fg` 读取。
 - **边界**：插件与桌面同进程、完全可信；签名只保证产物没被换，不是能力沙箱（见 `docs/plugins.md`）。
 

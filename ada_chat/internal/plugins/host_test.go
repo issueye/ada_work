@@ -222,3 +222,76 @@ func TestBuiltinTodoPlugin(t *testing.T) {
 	}
 	t.Fatalf("任务面板未绘制出标题: %v", tt.Texts())
 }
+
+// 内置工作区任务插件:bot.menu 点位贡献「查看 task 列表」,
+// 数据从机器人工作区 .ada/tasks.json 读取,弹窗在 dialog.layer。
+func TestBuiltinTaskPlugin(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".ada"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tasks := `[{"id":2,"title":"跑测试","priority":5,"status":"open"},{"id":1,"title":"写代码","priority":3,"status":"done"}]`
+	if err := os.WriteFile(filepath.Join(dir, ".ada", "tasks.json"), []byte(tasks), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{ActiveID: 1}
+	a.Bots = []*app.Bot{{ID: 1, Name: "bot", Workspace: dir}}
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+	found := false
+	for _, p := range h.Plugins() {
+		if p.ID == taskPluginID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("内置工作区任务插件未装载: %+v", h.Plugins())
+	}
+	h.Publish(a)
+	info, err := h.taskInfo(1)
+	if err != nil {
+		t.Fatalf("读取任务: %v", err)
+	}
+	if !info.Available || len(info.Items) != 2 || info.Items[0].ID != 1 || info.Items[1].ID != 2 {
+		t.Fatalf("任务快照不正确(应按 id 排序): %+v", info)
+	}
+	entries := h.BotMenuEntries()
+	if len(entries) != 1 {
+		t.Fatalf("bot.menu 菜单项 = %+v, want 1", entries)
+	}
+	if entries[0].PluginID != taskPluginID || entries[0].Label != "查看 task 列表" {
+		t.Fatalf("菜单项不正确: %+v", entries[0])
+	}
+	if err := h.ActivateBotMenu(entries[0], BotInfo{ID: 1, Name: "bot", Workspace: dir}); err != nil {
+		t.Fatalf("激活菜单: %v", err)
+	}
+
+	// 弹窗确实由插件绘制出来,且任务标题来自 host.task.get。
+	var taskView string
+	for _, v := range h.adat.SlotViews(SlotDialogLayer) {
+		if v.Plugin == taskPluginID {
+			taskView = v.ID
+		}
+	}
+	if taskView == "" {
+		t.Fatalf("任务插件未在 dialog.layer 挂载视图")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for h.embed.Tree(taskView) == nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, taskView) }, 560, 400)
+	for i := 0; i < 100; i++ {
+		tt.Frame()
+		if _, ok := tt.Find("工作区任务"); ok {
+			if _, ok := tt.Find("跑测试"); ok {
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("任务弹窗未绘制出标题/任务: %v", tt.Texts())
+}
