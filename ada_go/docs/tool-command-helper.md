@@ -1,6 +1,9 @@
 # 脚本插件:command-helper(TS + 注入 ada:shell)
 
-> 示例插件:通过注入模块执行**受控命令**,用于真实环境下的工具链验证。
+> 示例/演示插件:通过注入模块执行**受控命令**。它**不在发布 preset 中启用**:
+> 发布包的命令执行统一走 `shell-helper`(同步)与 `background-helper`(异步),
+> 白名单只由 `shell-guard` 负责;本插件的 `allow` 不是安全边界(见 §6)。
+> 需要在示例 preset 里单独启用时,仍按 [examples/command-ts](../examples/command-ts) 的方式使用。
 
 ## 1. 目的
 

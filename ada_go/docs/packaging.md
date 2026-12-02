@@ -62,7 +62,7 @@ dist/ada-<version>-<goos>-<goarch>/
     memory-helper/              # TS 实现:长期记忆(默认启用)
     git-helper/                 # 示例脚本插件(examples/git-ts),随包但默认禁用
     task-helper/                # 示例脚本插件(examples/task-ts)
-    command-helper/             # 示例脚本插件(examples/command-ts)
+    command-helper/             # 示例脚本插件(examples/command-ts),随包但发布 preset 不启用
     ui-demo/                    # 可选:全栈 UI 插件(plugin.ts + ui/ 预编译产物)
   presets/
     agent-release.preset.json
@@ -103,10 +103,12 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
   seam-fs + fs-local、seam-tools、compaction-basic、text/memory/task/tool/schedule-helper(TS/Go)、
   llm-retry(可重试错误自动退避重试 2 次)、context-inject(把 AGENTS.md/README.md 注入
   system prompt,文件缺失跳过),以及 shell 栈(seam-shell + shell-local +
-  shell-guard + seam-sandbox + sandbox-none + shell-helper、git-helper、command-helper);
+  shell-guard + seam-sandbox + sandbox-none + shell-helper、background-helper、git-helper);
+  `command-helper` 只作为示例随包,不进入发布 preset(命令执行统一走 shell-helper/background-helper,
+  白名单只在 shell-guard);
   `system-prompt.tools` 会附上记忆、计划
-  (`plan_set`/`plan_update`/`plan_show`)、定时任务(`schedule_create` 等)与
-  `tool_find`/`tool_exec` 的使用规则;子代理的使用说明由 `subagent-helper` 自己注入
+  (`plan_set`/`plan_update`/`plan_show`)、工作区任务(`task_add`/`task_list`/`task_done`/`task_remove`)、
+  定时任务(`schedule_create` 等)与 `tool_find`/`tool_exec` 的使用规则;子代理的使用说明由 `subagent-helper` 自己注入
   （`injectPrompt`，默认开启），发布 preset 默认启用只读 `explore` 档案
   (`subagent-helper` / `subagent-local` / `seam-subagent`);
 - `workspace-release`: 再增加 seam/workspace + workspace-local + workspace-guard + workspace-helper,
