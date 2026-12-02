@@ -1,0 +1,12 @@
+{
+  "id": "bot-helper",
+  "name": "bot-helper",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "tools",
+      "acp"
+    ]
+  }
+}

@@ -26,6 +26,20 @@ type Capabilities struct {
 	ReadTextFile  bool `json:"readTextFile"`
 	WriteTextFile bool `json:"writeTextFile"`
 	Terminal      bool `json:"terminal"`
+	// Extensions 是 client 额外声明的命名空间(如 ada_chat 的 "bot")。
+	// 只有声明的命名空间才允许通过 Invoke 发反向方法,避免把 ACP 标准能力
+	// 之外的调用变成无门禁的透传。
+	Extensions []string `json:"extensions,omitempty"`
+}
+
+// HasExtension 判断 client 是否声明了某个扩展命名空间。
+func (c Capabilities) HasExtension(name string) bool {
+	for _, ext := range c.Extensions {
+		if ext == name {
+			return true
+		}
+	}
+	return false
 }
 
 // TerminalRequest 是 terminal/create 的参数。
@@ -66,6 +80,16 @@ type Client interface {
 	ReleaseTerminal(ctx context.Context, sessionID, terminalID string) error
 }
 
+// HostInvoker 是可选扩展:实现它的 client 才能接收扩展命名空间的调用。
+//
+// 它不并进 Client:没有扩展能力的宿主(编辑器、其它 ACP client)仍应满足基础契约,
+// 调用方用类型断言判断,缺失时按 EUNIMPLEMENTED 处理。
+type HostInvoker interface {
+	// Invoke 调用 client 声明的扩展方法(方法名形如 "命名空间/动作")。
+	// params 里不能带 sessionId:它由实现统一填入,避免调用方伪造归属。
+	Invoke(ctx context.Context, sessionID, method string, params map[string]any, out any) error
+}
+
 // Registry 持有当前连接的 client。
 //
 // 一个宿主进程同一时刻只有一个 ACP 连接,所以用 Set/Dispose 绑定而不是多实现
@@ -73,6 +97,9 @@ type Client interface {
 type Registry struct {
 	mu     sync.RWMutex
 	client Client
+	// gen 标记绑定代数:Dispose 只在代数未变时解绑。它避免比较 client 接口
+	// (实现值可能不可比较),也避免旧连接的 Dispose 清掉新连接。
+	gen uint64
 }
 
 // NewRegistry 构造空注册表。
@@ -89,10 +116,12 @@ func (r *Registry) Set(c Client) (kernel.Dispose, error) {
 		return nil, Invalid("ACP client 已绑定")
 	}
 	r.client = c
+	r.gen++
+	gen := r.gen
 	r.mu.Unlock()
 	return func(context.Context) error {
 		r.mu.Lock()
-		if r.client == c {
+		if r.gen == gen {
 			r.client = nil
 		}
 		r.mu.Unlock()

@@ -5,6 +5,7 @@
   ],
   "enable": [
     "acp-helper",
+    "bot-helper",
     "agent-control",
     "agent-loop",
     "llm-replay",

@@ -102,6 +102,27 @@ func TestInitializeNewSessionPrompt(t *testing.T) {
 		if req.Method != "initialize" {
 			t.Errorf("第一个方法应为 initialize,实际 %s", req.Method)
 		}
+		var init struct {
+			ClientCapabilities struct {
+				Meta struct {
+					AdaChat struct {
+						Extensions []string `json:"extensions"`
+					} `json:"ada_chat"`
+				} `json:"_meta"`
+			} `json:"clientCapabilities"`
+		}
+		if err := json.Unmarshal(req.Params, &init); err != nil {
+			t.Errorf("initialize 参数解析失败: %v", err)
+		}
+		found := false
+		for _, ext := range init.ClientCapabilities.Meta.AdaChat.Extensions {
+			if ext == "bot" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("initialize 应声明 bot 扩展: %s", req.Params)
+		}
 		agent.respond(req.ID, map[string]any{
 			"protocolVersion": 1,
 			"_meta": map[string]any{"ada": map[string]any{"capabilities": map[string]any{

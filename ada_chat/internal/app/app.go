@@ -432,6 +432,26 @@ func (a *App) SavePrefs() error {
 // SetDispatch 让应用在运行中的窗口里异步写回状态；不设时一切同步执行。
 func (a *App) SetDispatch(fn func(func())) { a.dispatch = fn }
 
+// OnUI 把 fn 送到 UI 线程并等待完成,返回 false 表示超时未执行。
+// 机器人进程的 ACP 反向请求运行在独立 goroutine,读取/修改会话必须回到 UI 线程。
+func (a *App) OnUI(fn func()) bool {
+	if a.dispatch == nil {
+		fn()
+		return true
+	}
+	done := make(chan struct{})
+	a.dispatch(func() {
+		fn()
+		close(done)
+	})
+	select {
+	case <-done:
+		return true
+	case <-time.After(5 * time.Second):
+		return false
+	}
+}
+
 // UserName 是显示用户自己的名字；未设置时用「我」。
 func (a *App) UserName() string {
 	if name := strings.TrimSpace(a.Prefs.Name); name != "" {

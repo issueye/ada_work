@@ -377,6 +377,95 @@ func (s *Supervisor) bindACP(r *instance) {
 	r.acp.Handle("session/request_permission", func(ctx context.Context, params json.RawMessage) (any, error) {
 		return s.acpPermission(r, ctx, params)
 	})
+	// ada_chat 扩展:机器人列表与跨机器人发消息。会话绑定决定发送方,
+	// 模型只能选目标,不能冒充别的机器人。
+	r.acp.Handle("bot/list", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpBotList(r, params)
+	})
+	r.acp.Handle("bot/send", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpBotSend(r, params)
+	})
+}
+
+// acpBotList 返回机器人只读列表;调用方由 sessionId 的绑定确定。
+func (s *Supervisor) acpBotList(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" {
+		return nil, errors.New("bot/list 需要 sessionId")
+	}
+	self, err := s.bindingBot(r, p.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	var bots []app.BotOpsInfo
+	if !s.app.OnUI(func() { bots = s.app.BotList(self) }) {
+		return nil, errors.New("界面线程未响应")
+	}
+	return map[string]any{"bots": bots}, nil
+}
+
+// acpBotSend 把当前会话所属机器人 A 的消息发给目标机器人 B。
+// 发送失败不自动重试;是否等待 B 的回答由 B 自己的会话继续处理。
+func (s *Supervisor) acpBotSend(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID string `json:"sessionId"`
+		To        string `json:"to"`
+		Text      string `json:"text"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, errors.New("bot/send 参数非法")
+	}
+	if p.SessionID == "" {
+		return nil, errors.New("bot/send 需要 sessionId")
+	}
+	self, err := s.bindingBot(r, p.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		res BotSendResultView
+		op  error
+	)
+	if !s.app.OnUI(func() {
+		target, rerr := s.app.ResolveBot(p.To)
+		if rerr != nil {
+			op = rerr
+			return
+		}
+		sent, serr := s.app.SendBotMessage(self, target.ID, p.Text)
+		if serr != nil {
+			op = serr
+			return
+		}
+		res = BotSendResultView{To: sent.To, SessionID: sent.SessionID, Queued: sent.Queued}
+	}) {
+		return nil, errors.New("界面线程未响应")
+	}
+	if op != nil {
+		return nil, op
+	}
+	return res, nil
+}
+
+// BotSendResultView 是 ACP 返回的发送结果;与 app.BotSendResult 同形,
+// 但显式定义让跨进程 JSON 契约不依赖内部类型改动。
+type BotSendResultView struct {
+	To        app.BotOpsInfo `json:"to"`
+	SessionID int            `json:"sessionId"`
+	Queued    bool           `json:"queued"`
+}
+
+// bindingBot 从 ACP sessionId 找到发起这一轮的机器人;没有绑定就拒绝。
+func (s *Supervisor) bindingBot(r *instance, sessionID string) (int, error) {
+	s.mu.Lock()
+	bind, ok := r.acpBindings[sessionID]
+	s.mu.Unlock()
+	if !ok {
+		return 0, errors.New("会话没有绑定机器人")
+	}
+	return bind.BotID, nil
 }
 
 // appCapabilities 把 ACP 客户端的能力类型转成界面用的类型;nil 原样返回,

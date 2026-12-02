@@ -421,7 +421,7 @@ try {
         (($workspacePreset | ConvertTo-Json -Depth 10) + "`n"), $utf8)
     # acp-release:在 agent-release 基础上额外启用 agent-control / seam-acp / seam-approval,
     # 让 `ada acp` 的 ACP 控制层(control 服务 / 编辑器能力 / 审批路由)可用;否则报"没有 control 服务"。
-    $acpAllow = $agentAllow + @("agent-control", "seam-acp", "seam-approval", "acp-helper")
+    $acpAllow = $agentAllow + @("agent-control", "seam-acp", "seam-approval", "acp-helper", "bot-helper")
     $missingAcp = @($acpAllow | Where-Object { $_ -notin $ids })
     if ($missingAcp.Count -gt 0) {
         throw "acp allowlist 引用了不存在的插件: $($missingAcp -join ', ')"

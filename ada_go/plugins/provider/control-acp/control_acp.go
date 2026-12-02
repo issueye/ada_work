@@ -148,6 +148,12 @@ type clientCapabilities struct {
 		WriteTextFile bool `json:"writeTextFile"`
 	} `json:"fs"`
 	Terminal bool `json:"terminal"`
+	// Meta 是 ACP 之外的扩展:ada_chat 用它声明 bot 等宿主扩展命名空间。
+	Meta struct {
+		AdaChat struct {
+			Extensions []string `json:"extensions"`
+		} `json:"ada_chat"`
+	} `json:"_meta"`
 }
 
 func (e *Endpoint) initialize(_ context.Context, raw json.RawMessage) (any, error) {

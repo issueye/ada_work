@@ -731,6 +731,48 @@ func TestACPRejectsMCPServers(t *testing.T) {
 	}
 }
 
+// TestACPInvokeExtension 守住 client 扩展命名空间:声明后才允许反向方法,
+// 参数里的 sessionId 由端点统一填入,调用方不能自带。
+func TestACPInvokeExtension(t *testing.T) {
+	client, ep, ctx := acpClient(t, &fakeControl{})
+	var seen map[string]any
+	client.Handle("bot/list", func(_ context.Context, params json.RawMessage) (any, error) {
+		if err := json.Unmarshal(params, &seen); err != nil {
+			return nil, err
+		}
+		return map[string]any{"bots": []any{map[string]any{"id": 1, "name": "小张"}}}, nil
+	})
+	if err := client.Call(ctx, "initialize", map[string]any{
+		"protocolVersion": 1,
+		"clientCapabilities": map[string]any{
+			"_meta": map[string]any{"ada_chat": map[string]any{"extensions": []string{"bot"}}},
+		},
+	}, nil); err != nil {
+		t.Fatalf("initialize 失败: %v", err)
+	}
+	var out struct {
+		Bots []struct {
+			ID int `json:"id"`
+		} `json:"bots"`
+	}
+	if err := ep.Invoke(ctx, "s1", "bot/list", map[string]any{}, &out); err != nil {
+		t.Fatalf("bot/list 调用失败: %v", err)
+	}
+	if len(out.Bots) != 1 || out.Bots[0].ID != 1 || seen["sessionId"] != "s1" {
+		t.Fatalf("扩展调用结果不符: %+v seen=%+v", out, seen)
+	}
+	if err := ep.Invoke(ctx, "s1", "bot/send", map[string]any{"to": "2"}, nil); err != nil {
+		// 客户端没有注册 bot/send,应得到 MethodNotFound;这里只验证能发出请求。
+		t.Logf("未注册方法返回: %v", err)
+	}
+	if err := ep.Invoke(ctx, "s1", "unknown/call", nil, nil); err == nil {
+		t.Fatal("未声明命名空间应拒绝")
+	}
+	if err := ep.Invoke(ctx, "s1", "bot/list", map[string]any{"sessionId": "fake"}, nil); err == nil {
+		t.Fatal("调用方自带 sessionId 应拒绝")
+	}
+}
+
 func TestACPInitializeRejectsUnsupportedVersion(t *testing.T) {
 	client, _, ctx := acpClient(t, &fakeControl{})
 	var out map[string]any

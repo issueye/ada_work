@@ -123,8 +123,8 @@ agent 能力，不进这个清单——宿主自己扫描工作区的 `skills/` 
 | `core/plan` | 2 实现 | ✅ 会话级计划：`plan_set` / `plan_update` / `plan_show`；计划写成 `plugin:plan/updated` session 事件；ACP 映射成 `plan` |
 | `seam/agent` | 能力契约 | ✅ `Runner`（Open/Run）+ 可选 `ImageRunner`（带图的一轮） |
 | `provider/jsonrpc2` | 4 | ✅ 双向 JSON-RPC 2.0 连接、id/错误/通知、行上限、`null` 结果；连接关闭会取消 handler ctx |
-| `provider/control-acp` | 3 | ✅ initialize/session/new/load/prompt/cancel；`session/load` 回放历史；`session/update` 实时转发（assistant 文本/推理 + tool_call/tool_call_update）；prompt 支持 text/resource_link/image；`session/request_permission` + `approval.Approver`；反向 fs/terminal 能力；`_meta.ada.capabilities` 能力清单扩展 |
-| `seam/acp` | 2 契约 | ✅ client 能力契约 + `Registry`（单连接绑定） |
+| `provider/control-acp` | 3 | ✅ initialize/session/new/load/prompt/cancel；`session/load` 回放历史；`session/update` 实时转发（assistant 文本/推理 + tool_call/tool_call_update）；prompt 支持 text/resource_link/image；`session/request_permission` + `approval.Approver`；反向 fs/terminal 能力；`_meta.ada.capabilities` 能力清单扩展；扩展命名空间（`_meta.ada_chat.extensions`）+ `Invoke` |
+| `seam/acp` | 2 契约 | ✅ client 能力契约 + `Registry`（单连接绑定）+ 可选 `HostInvoker` 扩展 |
 | `platform/host/cli`（`ada acp`） | 宿主入口 | ✅ 装配 preset → control 服务 → stdio 上的 ACP；日志走 stderr |
 
 ## 4. 为什么 TS 实现不破坏插件系统

@@ -2,6 +2,7 @@ package controlacp
 
 import (
 	"context"
+	"strings"
 
 	acpseam "github.com/issueye/ada_go_v2/plugins/seam/acp"
 )
@@ -25,6 +26,11 @@ func (e *Endpoint) setCapabilities(c *clientCapabilities) {
 		caps.ReadTextFile = c.FS.ReadTextFile
 		caps.WriteTextFile = c.FS.WriteTextFile
 		caps.Terminal = c.Terminal
+		for _, ext := range c.Meta.AdaChat.Extensions {
+			if ext = strings.TrimSpace(ext); ext != "" {
+				caps.Extensions = append(caps.Extensions, ext)
+			}
+		}
 	}
 	e.capMu.Lock()
 	e.caps = caps
@@ -151,5 +157,40 @@ func (e *Endpoint) ReleaseTerminal(ctx context.Context, sessionID, terminalID st
 	return e.terminalQuery(ctx, sessionID, terminalID, "terminal/release", nil)
 }
 
-// 编译期确认 Endpoint 实现 seam/acp.Client。
-var _ acpseam.Client = (*Endpoint)(nil)
+// Invoke 调用 client 声明的扩展方法;命名空间必须已在 initialize 里声明。
+//
+// 它不替代 fs/terminal 的强类型方法:标准能力仍有独立的能力位与参数校验;
+// 这里只承载宿主自定义扩展(例如 ada_chat 的 bot/*),避免为核心协议开口子。
+func (e *Endpoint) Invoke(ctx context.Context, sessionID, method string, params map[string]any, out any) error {
+	if e == nil || e.conn == nil {
+		return acpseam.Unavailable("ACP 连接不可用")
+	}
+	if sessionID == "" {
+		return acpseam.Invalid("ACP 扩展调用需要 sessionId")
+	}
+	ns, _, ok := strings.Cut(method, "/")
+	if !ok || ns == "" {
+		return acpseam.Invalid("ACP 扩展方法名必须带命名空间: " + method)
+	}
+	if !e.Capabilities().HasExtension(ns) {
+		return acpseam.Unimplemented("ACP client 未声明扩展 " + ns)
+	}
+	merged := make(map[string]any, len(params)+1)
+	for k, v := range params {
+		if k == "sessionId" {
+			return acpseam.Invalid("扩展参数不能自带 sessionId")
+		}
+		merged[k] = v
+	}
+	merged["sessionId"] = sessionID
+	if err := e.conn.Call(ctx, method, merged, out); err != nil {
+		return acpseam.Unavailable(method + " 调用失败: " + err.Error())
+	}
+	return nil
+}
+
+// 编译期确认 Endpoint 实现 seam/acp.Client 与可选扩展接口。
+var (
+	_ acpseam.Client      = (*Endpoint)(nil)
+	_ acpseam.HostInvoker = (*Endpoint)(nil)
+)

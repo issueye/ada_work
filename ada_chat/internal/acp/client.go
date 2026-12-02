@@ -144,6 +144,10 @@ func (c *Client) Initialize(ctx context.Context) (*Capabilities, error) {
 		"clientCapabilities": map[string]any{
 			"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
 			"terminal": false,
+			// 桌面宿主向 agent 暴露的自定义能力命名空间;标准 ACP 客户端可以忽略。
+			"_meta": map[string]any{
+				"ada_chat": map[string]any{"extensions": []string{"bot"}},
+			},
 		},
 	}
 	var res struct {

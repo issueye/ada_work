@@ -18,6 +18,8 @@ func (fakeClient) ReadTextFile(context.Context, string, string, int, int) (strin
 
 func (fakeClient) WriteTextFile(context.Context, string, string, string) error { return nil }
 
+func (fakeClient) Invoke(context.Context, string, string, map[string]any, any) error { return nil }
+
 func (fakeClient) CreateTerminal(context.Context, string, acpseam.TerminalRequest) (string, error) {
 	return "", nil
 }

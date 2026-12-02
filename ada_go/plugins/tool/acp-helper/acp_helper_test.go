@@ -41,6 +41,8 @@ func (f *fakeClient) ReadTextFile(_ context.Context, sessionID, path string, lin
 	return f.content, nil
 }
 
+func (f *fakeClient) Invoke(context.Context, string, string, map[string]any, any) error { return nil }
+
 func (f *fakeClient) WriteTextFile(_ context.Context, sessionID, path, content string) error {
 	f.record("write")
 	f.mu.Lock()

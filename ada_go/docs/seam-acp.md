@@ -13,6 +13,7 @@ agent 再通过反向请求使用这些能力：
 | `fs/read_text_file` | agent → client | `clientCapabilities.fs.readTextFile` |
 | `fs/write_text_file` | agent → client | `clientCapabilities.fs.writeTextFile` |
 | `terminal/create` / `output` / `wait_for_exit` / `kill` / `release` | agent → client | `clientCapabilities.terminal` |
+| `bot/list` / `bot/send` | agent → client | `clientCapabilities._meta.ada_chat.extensions` 含 `bot` |
 
 `seam/acp` 把这组能力收敛成语言中立的 Go 契约，`provider/control-acp` 的
 `Endpoint` 实现它；宿主（`ada acp`）在连接建立后把实现绑定到 `acp` 服务。
@@ -24,6 +25,7 @@ type Capabilities struct {
     ReadTextFile  bool
     WriteTextFile bool
     Terminal      bool
+    Extensions    []string // client 声明的扩展命名空间
 }
 
 type Client interface {
@@ -45,7 +47,12 @@ type Client interface {
 - **所有方法都要求 `sessionID`**：ACP 用会话限定文件与终端的归属。
 - **路径是客户端视角的绝对路径**，不是 `seam/fs` 的虚拟路径。
 - `Registry` 负责「当前连接」：`Set` 绑定、`Dispose` 解绑；没有连接时
-  `Get` 返回 `EUNIMPLEMENTED`。
+  `Get` 返回 `EUNIMPLEMENTED`。解绑按绑定代数判断，不比较 client 接口值
+  （实现值可能不可比较），旧连接的 Dispose 也不会清掉新连接。
+- **扩展调用必须声明命名空间**：`HostInvoker` 是可选接口（不并进 `Client`，
+  没有扩展能力的宿主仍满足基础契约）；`Invoke` 只允许 client 在
+  `_meta.ada_chat.extensions` 里声明过的前缀（如 `bot`）；`sessionId` 由端点注入，
+  参数里自带会被拒绝。标准能力仍走强类型方法，不经过这条通道。
 
 ## 3. 为什么不接入 seam/fs、seam/shell
 
@@ -82,7 +89,8 @@ type Client interface {
 | `control-acp` 实现 | ✅ capability 记录 + 7 个反向方法 |
 | `ada acp` 绑定 | ✅ 有 `acp` 服务时 `Registry.Set(endpoint)`，退出时解绑 |
 | `tool/acp-helper` | ✅ 消费 `acp` 服务：`acp_read_file` / `acp_write_file` / `acp_run` |
-| 单元测试 | ✅ 能力门禁、参数映射、terminal 全流程、Registry 生命周期 |
+| `tool/bot-helper` | ✅ 消费 `acp` 扩展：`bot_list` / `bot_send`（见 [tool-bot-helper.md](tool-bot-helper.md)） |
+| 单元测试 | ✅ 能力门禁、参数映射、terminal 全流程、扩展命名空间、Registry 生命周期 |
 
 ## 6. 安全边界
 
@@ -104,7 +112,7 @@ type Client interface {
 ## 8. 验证
 
 ```powershell
-go test ./plugins/seam/acp ./plugins/provider/control-acp
-go test -race ./plugins/seam/acp ./plugins/provider/control-acp
+go test ./plugins/seam/acp ./plugins/provider/control-acp ./plugins/tool/bot-helper
+go test -race ./plugins/seam/acp ./plugins/provider/control-acp ./plugins/tool/bot-helper
 go run ./cmd/ada plan --preset examples/acp/acp.preset.json
 ```

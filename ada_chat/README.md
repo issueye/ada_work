@@ -66,6 +66,13 @@ Windows 的自绘最大化按钮不提供 Windows 11 的 Snap Layouts 悬浮面�
 三个弹窗共用同一份表单，保存时只校验自己负责的字段（Agent 校验路径、供应商校验
 Endpoint 格式），所以一处填错不会挡住另一处的保存。
 
+### 机器人协作
+
+桌面宿主向 agent 声明 `bot` 扩展；启用 `bot-helper` 后，机器人可以用 `bot_list`
+查看工作台上的机器人，用 `bot_send` 以**当前机器人**的身份给另一个机器人发消息。
+发送方由 ACP 会话绑定决定，模型只能选目标；目标正在生成时消息进入它的待发送队列。
+回复留在目标机器人的会话里，不会自动回传。
+
 保存时会校验运行时/preset 文件、Endpoint 格式，并写入
 `os.UserConfigDir()/ada_chat/config.json`（Windows 为 `%AppData%\ada_chat\config.json`），
 下次启动自动加载。保存过的设置优先；对应项留空时回落到环境变量：
