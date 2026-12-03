@@ -162,3 +162,23 @@ go run ./cmd/ada plan --preset examples/retrospect/preset.json
 `/workspace` 落到宿主进程的工作目录(在 `ada_go` 下运行就是 `ada_go/.ada/retrospect.json`);
 产品宿主绑定了真实工作区时,它落在那个工作区里。`ada agent` 这类一次性命令只完成回合、
 不等回顾,所以看不到文件——这是 §8 记录的同一条边界。
+
+## 10. 发布 preset 里怎么启用
+
+「内置」指插件随包发布、Go 侧已注册(`builtins`)；默认是否启用在 preset 里决定:
+
+| preset | 默认 | 为什么 |
+|---|---|---|
+| `agent-release` / `acp-release`(回放演示) | 关闭 | 回放 provider 按顺序取定长响应;回顾会多要一次模型调用,把演示脚本打乱 |
+| `agent-real-release`(真实 provider) | 开启(`minChars=200`) | 真实模型没有顺序约束;默认带上会话回顾 |
+| `examples/retrospect` | 开启 | 示例自带两条回放:一条回合、一条回顾判定 |
+
+桌面宿主(`ada_chat`)的 agent preset 由 `AgentPreset` 指定:用真实 provider 时把它指到
+`presets/agent-real-release.preset.json`,或在自定义 preset 里加:
+
+```json
+{
+  "enable": ["retrospect", "retrospect-driver"],
+  "patch": { "retrospect": { "minChars": 200 }, "retrospect-driver": { "timeoutMs": 60000 } }
+}
+```

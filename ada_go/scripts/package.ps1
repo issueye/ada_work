@@ -447,13 +447,17 @@ try {
         (($acpPreset | ConvertTo-Json -Depth 10) + "`n"), $utf8)
 
     if ($LLMEndpoint -and $LLMModel) {
-        $realAllow = @($agentAllow | Where-Object { $_ -ne "llm-replay" }) + @("llm-openai")
+        $realAllow = @($agentAllow | Where-Object { $_ -ne "llm-replay" }) + @("llm-openai", "retrospect", "retrospect-driver")
         $disableReal = @($ids | Where-Object { $_ -notin $realAllow })
         $realPatch = [ordered]@{
             "agent-loop" = @{ model = $LLMModel }
             "llm-openai" = @{ endpoint = $LLMEndpoint; model = $LLMModel; apiKeyEnv = "ADA_LLM_API_KEY"; maxTokens = 512 }
             "fs-local" = @{ workspace = "workspace"; tmp = "workspace/.ada-tmp" }
             "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
+            # 会话回顾只在真实模型上默认开启:回放 preset 的演示脚本是定长响应,
+            # 回顾多出来的那次模型调用会把演示打乱;默认值留在插件里,这里是显式选择。
+            "retrospect" = @{ enabled = $true; minChars = 200; maxMemories = 3 }
+            "retrospect-driver" = @{ timeoutMs = 60000 }
         }
         foreach ($k in $shellPatch.Keys) { $realPatch[$k] = $shellPatch[$k] }
         $realPreset = [ordered]@{
