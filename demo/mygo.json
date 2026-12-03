@@ -1,0 +1,12 @@
+{
+  "name": "小样",
+  "identifier": "com.example.xiaoyang",
+  "version": "0.1.0",
+  "out": "dist",
+  "ios": { "minimumSystemVersion": "17.0" },
+  "android": {
+    "minSdk": 26,
+    "adaptiveIcon": { "foreground": "resources/icon-foreground.png", "background": "#6366f1" },
+    "splash": "#6366f1"
+  }
+}

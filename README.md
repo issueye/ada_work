@@ -11,6 +11,7 @@
 | [ada_plugin](ada_plugin) | `github.com/issueye/ada_plugin` | UI 插件契约：`ui` 段、`ui.manifest.json` 摘要、签名信封；被 `ada_go`/`ada_t`/`ada_chat` 共用 |
 | [ada_t](ada_t) | `github.com/issueye/ada_t` | 运行时模板/脚本编译与原生控件 UI |
 | [ada_chat](ada_chat) | `ada_chat` | 桌面聊天客户端，依赖 `ada_t` 与 `ada_plugin`（通过 `ada_t`） |
+| [demo](demo) | `demo/mygo-sample` | 用 MyGo 写的安卓示例「小样」：原生 UI 记账 demo，可打 APK/AAB，见 [demo/README.md](demo/README.md) |
 | `dist/` | — | 发布打包产物，不入库 |
 
 ## 验证
