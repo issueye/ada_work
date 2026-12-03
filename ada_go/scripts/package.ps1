@@ -449,16 +449,18 @@ try {
     if ($LLMEndpoint -and $LLMModel) {
         $realAllow = @($agentAllow | Where-Object { $_ -ne "llm-replay" }) + @("llm-openai", "retrospect", "retrospect-driver")
         $disableReal = @($ids | Where-Object { $_ -notin $realAllow })
-        $realPatch = [ordered]@{
-            "agent-loop" = @{ model = $LLMModel }
-            "llm-openai" = @{ endpoint = $LLMEndpoint; model = $LLMModel; apiKeyEnv = "ADA_LLM_API_KEY"; maxTokens = 512 }
-            "fs-local" = @{ workspace = "workspace"; tmp = "workspace/.ada-tmp" }
-            "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
-            # 会话回顾只在真实模型上默认开启:回放 preset 的演示脚本是定长响应,
-            # 回顾多出来的那次模型调用会把演示打乱;默认值留在插件里,这里是显式选择。
-            "retrospect" = @{ enabled = $true; minChars = 200; maxMemories = 3 }
-            "retrospect-driver" = @{ timeoutMs = 60000 }
-        }
+        # 真实 preset = agent 默认配置去掉回放、换成 openai;从 agentPatch 复制而不是重写,
+        # 否则 subagent-helper 的 agents、memory/skill/context-inject 等配置会漏掉,
+        # 装配期就会因为「agents 不能为空」这类默认值缺失而失败。
+        $realPatch = [ordered]@{}
+        foreach ($key in $agentPatch.Keys) { $realPatch[$key] = $agentPatch[$key] }
+        $realPatch.Remove("llm-replay")
+        $realPatch["agent-loop"] = @{ model = $LLMModel }
+        $realPatch["llm-openai"] = @{ endpoint = $LLMEndpoint; model = $LLMModel; apiKeyEnv = "ADA_LLM_API_KEY"; maxTokens = 512 }
+        # 会话回顾只在真实模型上默认开启:回放 preset 的演示脚本是定长响应,
+        # 回顾多出来的那次模型调用会把演示打乱;默认值留在插件里,这里是显式选择。
+        $realPatch["retrospect"] = @{ enabled = $true; minChars = 200; maxMemories = 3 }
+        $realPatch["retrospect-driver"] = @{ timeoutMs = 60000 }
         foreach ($k in $shellPatch.Keys) { $realPatch[$k] = $shellPatch[$k] }
         $realPreset = [ordered]@{
             name = "agent-real-release"
