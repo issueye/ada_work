@@ -482,9 +482,16 @@ func (r *Runtime) worker() {
 func (r *Runtime) enqueue(ctx context.Context, job func()) error {
 	r.mu.Lock()
 	closed := r.closed
+	broken := r.broken
 	r.mu.Unlock()
 	if closed {
 		return ErrClosed
+	}
+	// 损坏之后 worker 可能还卡在不可中断的宿主调用里(中断只能停 JS,
+	// 停不了正在跑的 Go 代码)。这时再排一个任务只会让调用方等到自己的
+	// 超时,直接拒绝,让调用方立刻拿到明确原因。
+	if broken {
+		return ErrBroken
 	}
 	// 在 worker 执行任务期间保存调用 ctx;原生 shell/fs 回调据此继承
 	// workspace 绑定、取消与超时,而不是退回 context.Background。

@@ -29,6 +29,7 @@ policy/fs-sandbox ──inject "fs"──▶ Chain.Decorate(沙箱包装,priorit
 | `FS.Write` | 原子写(临时文件 + rename);`IfVersion` 版本守卫;默认上限 4 MiB |
 | `FS.Edit` | 精确替换;必须带 `IfVersion`(read-before-edit);多处命中需 `All` |
 | `FS.List` | 递归受 `MaxDepth` 约束;最多返回 `Limit` 条(默认 2000),更大目录截断而不是报错 |
+| `FS.List` / `FS.Search` 的取消 | 同步遍历,每个条目检查 `ctx`;取消/超时在毫秒级生效,不会跑完整棵树 |
 | `Version` | 内容哈希 + mtime + size;provider 与测试共用 `VersionOf` |
 | `Chain.Decorate` | priority 高者在外层(先判);同优先级后注册者在外层 |
 | `Chain.Root` | 返回底座实现的宿主根;供 `node:fs` 安装与诊断使用,不进入 `FS` 接口 |
@@ -82,6 +83,7 @@ policy/fs-sandbox ──inject "fs"──▶ Chain.Decorate(沙箱包装,priorit
 | text-helper 绝对路径:默认拒绝、完全权限可读、工作区内绝对/相对路径可读 | `bridge.TestTextHelperHostAbsolutePath` |
 | 超限写、有界读、二进制 | `fslocal.TestBoundsAndBinary` |
 | 列目录(非递归/递归/上限) | `fslocal.TestList` |
+| 大目录遍历中途取消(不跑完整棵树) | `fslocal.TestListStopsOnCancel`、`fslocal.TestSearchStopsOnCancel` |
 | 符号链接指向根外 | `fslocal.TestSymlinkEscape`(平台不支持时跳过) |
 | CRLF 原样返回 | `fslocal.TestPreservesCRLF` |
 | 三模式 × 写路径矩阵、拒绝不触底 | `fssandbox.TestModeMatrix`、`fssandbox.TestDeniedDoesNotReachInner` |

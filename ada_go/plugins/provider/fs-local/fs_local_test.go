@@ -3,11 +3,13 @@ package fslocal_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
@@ -406,5 +408,93 @@ func TestHostPaths(t *testing.T) {
 	}
 	if _, err := guarded.Write(ctx, seamfs.WriteRequest{Path: hostVirtual(filepath.Join(outDir, "blocked.txt")), Content: []byte("x")}); err == nil || errCode(err) != seamfs.CodeDenied {
 		t.Fatalf("受保护目录的写应 EDENIED,实际 %v", err)
+	}
+}
+
+// seedWalkTree 生成足够多的文件,让「遍历」有可观察的耗时窗口。
+// 文件内容带 7KB 前缀:List 的 kindFor 会读文件前缀,Search 会整读比较,
+// 两者都真的碰磁盘,不是空目录遍历。
+func seedWalkTree(t *testing.T, dir string, n int) {
+	t.Helper()
+	body := []byte(strings.Repeat("package x\n", 700))
+	for i := 0; i < n; i++ {
+		p := filepath.Join(dir, fmt.Sprintf("f%04d.go", i))
+		if err := os.WriteFile(p, body, 0o644); err != nil {
+			t.Fatalf("写测试文件失败: %v", err)
+		}
+	}
+}
+
+// walkProbe 先热身再测一次遍历耗时;太快时跳过,避免用绝对时间做断言。
+func walkProbe(t *testing.T, run func(context.Context) error) time.Duration {
+	t.Helper()
+	if err := run(context.Background()); err != nil {
+		t.Fatalf("热身遍历失败: %v", err)
+	}
+	start := time.Now()
+	if err := run(context.Background()); err != nil {
+		t.Fatalf("探测遍历失败: %v", err)
+	}
+	return time.Since(start)
+}
+
+// TestListStopsOnCancel 守住「取消要在大目录遍历中途生效」:
+// fs 宿主调用在 JS 运行时的工作协程上同步执行,遍历不查 ctx 的话,
+// 一次慢 list 会独占运行时,后续工具只能排队超时,最后报运行时损坏。
+func TestListStopsOnCancel(t *testing.T) {
+	f, dir := newFS(t)
+	seedWalkTree(t, dir, 600)
+	probe := walkProbe(t, func(ctx context.Context) error {
+		_, err := f.List(ctx, seamfs.ListRequest{Path: ws("/"), Recursive: true, Limit: 10000})
+		return err
+	})
+	if probe < 25*time.Millisecond {
+		t.Skipf("测试树遍历太快(%s),跳过中途取消断言", probe)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(probe/4, cancel)
+	defer cancel()
+	start := time.Now()
+	_, err := f.List(ctx, seamfs.ListRequest{Path: ws("/"), Recursive: true, Limit: 10000})
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatalf("取消后仍返回了完整列表(耗时 %s)", elapsed)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("取消应映射成 context.Canceled: %v", err)
+	}
+	if elapsed >= probe {
+		t.Fatalf("取消没有打断遍历: 已取消 %s,正常遍历 %s", elapsed, probe)
+	}
+}
+
+// TestSearchStopsOnCancel 与 List 同理:全树搜索是同步遍历,必须能在
+// 中途被工具超时/取消打断。
+func TestSearchStopsOnCancel(t *testing.T) {
+	f, dir := newFS(t)
+	seedWalkTree(t, dir, 600)
+	probe := walkProbe(t, func(ctx context.Context) error {
+		_, err := f.Search(ctx, seamfs.SearchRequest{Path: ws("/"), Query: "no-such-symbol-anywhere", Limit: 50})
+		return err
+	})
+	if probe < 25*time.Millisecond {
+		t.Skipf("测试树搜索太快(%s),跳过中途取消断言", probe)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(probe/4, cancel)
+	defer cancel()
+	start := time.Now()
+	_, err := f.Search(ctx, seamfs.SearchRequest{Path: ws("/"), Query: "no-such-symbol-anywhere", Limit: 50})
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatalf("取消后仍返回了搜索结果(耗时 %s)", elapsed)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("取消应映射成 context.Canceled: %v", err)
+	}
+	if elapsed >= probe {
+		t.Fatalf("取消没有打断搜索: 已取消 %s,正常搜索 %s", elapsed, probe)
 	}
 }

@@ -618,6 +618,12 @@ func (f *FS) List(ctx context.Context, req seamfs.ListRequest) ([]seamfs.DirEntr
 
 	var out []seamfs.DirEntry
 	err = filepath.WalkDir(host, func(p string, d os.DirEntry, err error) error {
+		// 遍历可能很长(大目录/递归列目录),而调用方(JS 运行时)在同一个
+		// 工作协程上同步等它返回:每进一个条目检查一次取消,才能让工具超时
+		// 及时收尾,不至于把整个运行时钉死。
+		if cerr := f.checkCtx(ctx); cerr != nil {
+			return cerr
+		}
 		if err != nil {
 			return err
 		}
@@ -737,6 +743,11 @@ func (f *FS) Search(ctx context.Context, req seamfs.SearchRequest) (seamfs.Searc
 
 	if info.IsDir() {
 		err = filepath.WalkDir(host, func(p string, d os.DirEntry, werr error) error {
+			// 与 List 同理:全树搜索是同步遍历,逐条检查 ctx 才能被工具超时
+			// 及时打断;否则搜索会一直跑到遍历结束,独占 JS 运行时。
+			if cerr := f.checkCtx(ctx); cerr != nil {
+				return cerr
+			}
 			if werr != nil {
 				return werr
 			}
@@ -749,6 +760,9 @@ func (f *FS) Search(ctx context.Context, req seamfs.SearchRequest) (seamfs.Searc
 			return addFile(p)
 		})
 	} else {
+		if cerr := f.checkCtx(ctx); cerr != nil {
+			return seamfs.SearchResult{}, cerr
+		}
 		err = addFile(host)
 	}
 	if err == errSearchLimit {

@@ -123,6 +123,9 @@ export function __adaInvokeFn(fn, thisArg, argsJSON, onOK, onErr) { ... }
 - Resident 下 `fs.watch/watchFile` 是轮询实现,不是 fsnotify(ADR 0016 §8);
 - `console` 全局仍未安装(日志走 `ctx.log`);`fetch`/`URL`/Streams/`AbortController` 由执行层安装的
   moejs `webapi` 提供,`fetch` 在 Scoped 下的在途请求跟随本次调用 ctx(见 [node-compat.md](node-compat.md) §5.4)。
+- **中断只能停 JS,停不了正在跑的 Go 宿主调用**:遍历、扫描这类宿主能力必须在自己的循环里检查 ctx
+  (`FS.List`/`FS.Search` 已逐条目检查),否则一次慢调用会把运行时钉死;宽限期(2s)后运行时被标记
+  `ErrBroken`,**同一插件进程内不会自动重建**,后续调用立刻返回该错误(不再排队等超时),需要重启机器人才恢复文件工具。
 
 ## 6. 测试
 

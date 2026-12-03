@@ -75,7 +75,7 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 1. **一个 Runtime 一个所有者 goroutine。** Scoped 模式下是 worker；Resident 模式下是常驻 loop goroutine。外部调用都投递到所有者上串行执行。
 2. **跨边界只传 JSON。** `Call`、`CallWithHost`、`Service.Call` 都会把参数与返回值做 JSON 编解码，不能传函数、Promise、生成器或循环引用。
 3. **两种事件循环模式。** 默认 `LoopScoped`：一次调用跑一次 `loop.Run`，调用结束清理定时器；`Mode: LoopResident`：`loop.Start()` 常驻，定时器、异步 I/O 与后台任务跨调用存活，用 `Wait` / `Close` 管理生命周期。
-4. **取消是中断，不是抢占。** 调用 ctx 取消时向 JS 发 `Interrupt`；若 2 秒内仍不收尾，运行时会标记为损坏（`ErrBroken`）。Scoped 下清中断后可继续复用；Resident 下循环已停，只能关闭/重建。
+4. **取消是中断，不是抢占。** 调用 ctx 取消时向 JS 发 `Interrupt`；若 2 秒内仍不收尾，运行时会标记为损坏（`ErrBroken`）。Scoped 下清中断后可继续复用；Resident 下循环已停，只能关闭/重建。注意 `Interrupt` 只能停 JS，停不了宿主正在跑的 Go 代码：宿主能力（遍历、扫描等）必须自己逐段检查 ctx，否则宽限期一过就判损坏。损坏后 `enqueue` 直接返回 `ErrBroken`（不再把任务排到可能还卡着的 worker 后面等超时），进程内不自动重建。
 5. **字节码不落盘。** moejs 的字节码不可序列化；需要跨进程缓存时只能缓存 `Artifact`（JS 源码 + 可选 sourcemap）。
 
 ## 入口与调用
@@ -156,7 +156,7 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 | 错误 | 含义 |
 | --- | --- |
 | `ErrClosed` | 运行时已关闭或尚未就绪 |
-| `ErrBroken` | 中断后未能收尾，运行时不可复用 |
+| `ErrBroken` | 中断后未能收尾，运行时不可复用；后续调用立刻返回它，不排队 |
 | `ErrUnsettled` | 入口的 Promise 永远不会结算：循环已无别的事可做 |
 | `ErrReentrant` | 同一运行时在自己的回调链里被再次调用，必然死锁 |
 | `*moejs.Exception` | JS 异常；`wrap` 会带上堆栈（`Artifact.SourceMap` 存在时映射回源文件） |
