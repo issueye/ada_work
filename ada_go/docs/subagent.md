@@ -278,7 +278,7 @@ JSON 增量字段，旧 jsonl 读取不受影响；`session-jsonl`/`session-memo
    - `Content`：`[完成] <agent> · <steps> 步 / <toolCalls> 次工具\n<summary>`；
    - `Usage`: 子代理用量（父 loop 会累加）；
    - `Details`: `{"subagent":{"childSessionId":…,"agent":…,"model":…,"steps":…,"toolCalls":…,"usage":{…},"truncated":…,"transcript":[…],"startedAt":…,"endedAt":…}}`（只给 UI/审计，不进模型）。
-6. 运行中通过 `tools.Registry.ReportProgress` 上报实时快照：`status=running`、当前步数/工具数、逐步增长的 `transcript`（任务/流式发言/工具调用与结果）；`agent-control` 把它映射成 ACP `tool_call_update`，桌面抽屉不必等结束再打开。实时快照有 64 条 / 48K runes 的独立预算，最终 `Result` 是 256 条 / 128K runes 的回放（超出保留最近记录）。
+6. 运行中通过 `tools.Registry.ReportProgress` 上报实时快照：`status=running`、当前步数/工具数、逐步增长的 `transcript`（任务/流式发言/工具调用与结果）；`agent-control` 把它映射成 ACP `tool_call_update`，桌面抽屉不必等结束再打开。实时快照是滑动窗口：任务说明固定保留且不计入预算，其余按 64 条 / 48K runes 从最早的过程记录开始丢（单条正文 ≤8K、参数 ≤2K），最新一步总能进窗口；最终 `Result` 是 256 条 / 128K runes 的回放（超出同样保留最近记录）。
 7. 工具自身 `Timeout` 取配置上限（默认 900s，profile 只能更小）；`policy/tool-timeout` 仍可收紧。
 
 档案配置（preset patch，数据不是代码）：
@@ -412,7 +412,7 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 ### 7.4 数据边界
 
 - 子代理看不到父对话（除非父模型显式放进 `context`）；不要把 secret 放进 `prompt`（会进子会话/日志）。
-- 子结果进父上下文前按 `resultMaxChars` 截断；`details.transcript` 只给 UI 回放（≤64 条/32K runes），不自动回灌模型。
+- 子结果进父上下文前按 `resultMaxChars` 截断；`details.transcript` 只给 UI 回放（运行期快照 ≤64 条/48K runes，最终回放 ≤256 条/128K runes，单条 ≤8K），不自动回灌模型。
 
 ## 8. 控制层与桌面（ACP / Ada Chat）
 
@@ -436,6 +436,7 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
   `ReadOnly=true`：任务用同样的用户气泡，子代理发言用同样的头像/正文，工具用同样的可展开卡片；
   复制/重新生成与嵌套「查看子会话」在只读模式下隐藏。
 - 抽屉每帧从 App 读最新 details（不是打开时的一份快照），所以工具的进度更新到达后不需要重开抽屉。
+- 运行期 details 是滑动窗口（`subagent-helper` 的 `maxLiveChars`/`maxLiveEntries`）：任务说明固定保留，超预算时丢最早的过程记录，单条正文/参数另有上限；这样多步、大文件读取的子代理跑到后面，最新一步仍在抽屉里可见。
 - 参数用可折行的代码块渲染，长 JSON 不会只显示前半截。
 
 ### 8.3 控制层
@@ -519,7 +520,7 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 
 - 子代理不能再嵌套：`subagent-helper` 固定把 `subagent` 放进子范围 `Deny`；`maxDepth` 仍由后端兜底。
 - 子会话不进 ACP 会话/聊天列表；桌面只通过父工具 details 的只读回放查看（没有输入框）。
-- 运行期进度是快照而不是完整事件流：实时 transcript 上限 64 条 / 48K runes，最终 `Result` 是 256 条 / 128K（单条 ≤8K）；超出预算时保留最近记录并在开头标注省略，抽屉不会展示超出部分。
+- 运行期进度是快照而不是完整事件流：实时 transcript 上限 64 条 / 48K runes（单条 ≤8K），按滑动窗口丢最早的过程记录、固定保留任务说明，因此最新一步始终在抽屉里；最终 `Result` 是 256 条 / 128K（单条 ≤8K），超出时保留最近记录并在开头标注省略。
 - 审批归因已打通到 ACP `sessionId=父`，但桌面审批卡的子代理标签属于 P1。
 - 后台/异步子代理、`subagent_resume`、fork 模式、远端后端均未实现（P2）。
 - 发布 preset 默认启用只读 `explore`；写/命令档案需产品 preset 显式配置。

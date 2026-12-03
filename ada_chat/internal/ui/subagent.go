@@ -160,7 +160,9 @@ func subagentMessages(d subagentDetails, calls map[string]*app.ToolCall) []*app.
 			a := ensureAssistant()
 			id := "child-" + strconv.Itoa(i) + "-" + e.Name
 			call := calls[id]
-			if call == nil {
+			// 运行期窗口会向前滑动(最早的过程记录被丢掉),同一槽位可能换成
+			// 另一次调用;参数变了就重建卡片,免得把上一条的展开状态带过来。
+			if call == nil || call.Name != e.Name || call.Args != e.Args {
 				call = &app.ToolCall{ID: id}
 				calls[id] = call
 			}

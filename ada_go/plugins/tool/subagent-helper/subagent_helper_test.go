@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/kernel"
@@ -23,11 +25,16 @@ type fakeBackend struct {
 	req    subagent.Request
 	result *subagent.Result
 	err    error
+	// run 在返回结果前回放运行期更新,用来验证实时快照的聚合。
+	run func(subagent.Request)
 }
 
 func (f *fakeBackend) Name() string { return f.name }
 func (f *fakeBackend) Run(_ context.Context, req subagent.Request) (subagent.Result, error) {
 	f.req = req
+	if f.run != nil {
+		f.run(req)
+	}
 	if f.err != nil || f.result != nil {
 		res := subagent.Result{}
 		if f.result != nil {
@@ -168,6 +175,136 @@ func TestBackendErrorKeepsTranscript(t *testing.T) {
 	}
 	if len(res.Details) == 0 || !strings.Contains(string(res.Content[0].Text), "已经找到一半") {
 		t.Fatalf("错误路径也应带进展与 details: %+v", res)
+	}
+}
+
+// TestLiveWindowKeepsLatestTool 守住运行期快照的滑动窗口:前面一条大结果吃掉
+// 字符预算后,后续步骤仍要进窗口。旧实现「放不下就不收」,抽屉会停在最初几步,
+// 看上去就是「子代理没有实时更新」。
+func TestLiveWindowKeepsLatestTool(t *testing.T) {
+	huge := strings.Repeat("甲", 46<<10)
+	late := strings.Repeat("乙", 20<<10)
+	var mu sync.Mutex
+	var progress []tools.Progress
+	fake := &fakeBackend{name: "fake", run: func(req subagent.Request) {
+		if req.OnUpdate == nil {
+			return // 没有订阅就没有运行期快照,下面的断言会给出原因。
+		}
+		for _, u := range []subagent.Update{
+			{Kind: "user", Text: "任务:审查 UI 渲染层"},
+			{Kind: "step", Step: 1},
+			{Kind: "tool", Name: "list_dir", Args: `{"path":"."}`, Status: "running"},
+			{Kind: "tool", Name: "list_dir", Args: `{"path":"."}`, Status: "ok", Text: "a.go\nb.go"},
+			{Kind: "tool", Name: "read_file", Args: `{"path":"huge.go"}`, Status: "running"},
+			{Kind: "tool", Name: "read_file", Args: `{"path":"huge.go"}`, Status: "ok", Text: huge},
+			{Kind: "step", Step: 2},
+			{Kind: "tool", Name: "read_file", Args: `{"path":"late.go"}`, Status: "running"},
+			{Kind: "tool", Name: "read_file", Args: `{"path":"late.go"}`, Status: "ok", Text: late},
+			{Kind: "step", Step: 3},
+			{Kind: "tool", Name: "todo_write", Args: `{"step":"review"}`, Status: "running"},
+			{Kind: "tool", Name: "todo_write", Args: `{"step":"review"}`, Status: "ok", Text: "3 步完成"},
+		} {
+			req.OnUpdate(u)
+		}
+	}}
+	app, tr := newApp(t, map[string]any{
+		"defaultAgent": "explore",
+		"agents":       map[string]any{"explore": map[string]any{}},
+	}, fake)
+	app.Root().On(tools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+		if len(args) == 0 {
+			return nil, nil
+		}
+		if p, ok := args[0].(tools.Progress); ok {
+			mu.Lock()
+			progress = append(progress, p)
+			mu.Unlock()
+		}
+		return nil, nil
+	})
+	ctx := parentCtx(t, app)
+	parent, ok := session.FromContext(ctx)
+	if !ok || parent == nil {
+		t.Fatal("缺少父会话上下文")
+	}
+	if _, err := tr.Invoke(ctx, tools.CallInfo{
+		Name: "subagent", ID: "call-sub-live", SessionID: parent.ID(), TurnID: "t", StepID: "s",
+		Args: json.RawMessage(`{"description":"审查","prompt":"看 UI 渲染层"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(progress) == 0 {
+		t.Fatal("没有运行期进度")
+	}
+	var sawStepStart bool
+	for _, p := range progress {
+		var step struct {
+			Subagent struct {
+				Steps     int `json:"steps"`
+				ToolCalls int `json:"toolCalls"`
+			} `json:"subagent"`
+		}
+		if json.Unmarshal(p.Details, &step) != nil {
+			continue
+		}
+		// 新一步开始时应立即上报,而不是等下一次工具事件顺带刷新。
+		if step.Subagent.Steps == 1 && step.Subagent.ToolCalls == 0 {
+			sawStepStart = true
+		}
+	}
+	if !sawStepStart {
+		t.Fatal("进入新一步后没有立即更新步数")
+	}
+	var snap struct {
+		Subagent struct {
+			Status     string                     `json:"status"`
+			Steps      int                        `json:"steps"`
+			ToolCalls  int                        `json:"toolCalls"`
+			Transcript []subagent.TranscriptEntry `json:"transcript"`
+		} `json:"subagent"`
+	}
+	if err := json.Unmarshal(progress[len(progress)-1].Details, &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Subagent.Status != "running" || snap.Subagent.Steps != 3 {
+		t.Fatalf("最后一条进度应带最新步数: %+v", snap.Subagent)
+	}
+	if len(snap.Subagent.Transcript) == 0 {
+		t.Fatal("运行期快照丢了整段回放")
+	}
+	first := snap.Subagent.Transcript[0]
+	if first.Kind != "user" || first.Text != "任务:审查 UI 渲染层" {
+		t.Fatalf("任务说明应固定保留在窗口开头: %+v", first)
+	}
+	var sawLate bool
+	processChars := 0
+	for _, e := range snap.Subagent.Transcript[1:] {
+		processChars += utf8.RuneCountInString(e.Text) + utf8.RuneCountInString(e.Args)
+		if e.Name == "read_file" && strings.Contains(e.Args, "late.go") {
+			sawLate = true
+		}
+		// 单条超过上限的结果不能占满窗口,否则后续记录又会被挤掉。
+		if n := utf8.RuneCountInString(e.Text); n > (8<<10)+1 {
+			t.Fatalf("单条正文未按上限截断: %d", n)
+		}
+		if n := utf8.RuneCountInString(e.Args); n > (2<<10)+1 {
+			t.Fatalf("单条参数未按上限截断: %d", n)
+		}
+	}
+	if !sawLate {
+		t.Fatal("最新一步的工具被早期大结果挤出窗口")
+	}
+	if last := snap.Subagent.Transcript[len(snap.Subagent.Transcript)-1]; last.Name != "todo_write" {
+		t.Fatalf("窗口末尾应是最新记录: %+v", last)
+	}
+	if processChars > 48<<10 {
+		t.Fatalf("运行期窗口超出字符预算: %d", processChars)
+	}
+	if len(snap.Subagent.Transcript) > 64 {
+		t.Fatalf("运行期窗口超出条数预算: %d", len(snap.Subagent.Transcript))
 	}
 }
 

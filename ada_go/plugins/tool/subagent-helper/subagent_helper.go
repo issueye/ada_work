@@ -370,6 +370,10 @@ const (
 	// 最终 Result 另有独立、更大的回放预算。
 	maxLiveEntries = 64
 	maxLiveChars   = 48 << 10
+	// 单条记录的正文/参数上限:一条超大工具结果不该吃掉整个窗口,
+	// 否则同一步里后面的记录都会被挤出运行期快照。
+	maxLiveEntryText = 8 << 10
+	maxLiveEntryArgs = 2 << 10
 )
 
 func newLiveState(start time.Time, agent, description, model string) *liveState {
@@ -408,7 +412,8 @@ func (h *helper) applyLive(ctx context.Context, call tools.CallInfo, l *liveStat
 		if u.Step > l.steps {
 			l.steps = u.Step
 		}
-		force = false
+		// 步数是运行中快照的骨架,不参与节流:新一步开始时卡片与抽屉应立即
+		// 从「N 步」变成「N+1 步」,而不是等下一次工具事件顺带刷新。
 	case "user":
 		l.addLocked(subagent.TranscriptEntry{Kind: "user", Text: u.Text})
 	case "assistant_delta":
@@ -463,23 +468,61 @@ func entryChars(e subagent.TranscriptEntry) int {
 	return utf8.RuneCountInString(e.Text) + utf8.RuneCountInString(e.Args)
 }
 
-// addLocked 追加一条记录,超出条数时保留任务条目、丢弃最早的过程条目;
-// 超出字符预算时停止追加(最终 Result 仍会给完整回放)。
+// addLocked 追加一条记录,并按预算滑动窗口:保留开头的任务说明与最新的记录,
+// 超出条数/字符预算时从最早的过程记录开始丢。窗口不能「放不下就不收」:那样
+// 只要前面几条大结果吃满预算,运行期快照就停在最初几步,抽屉看起来不再刷新。
 func (l *liveState) addLocked(e subagent.TranscriptEntry) {
+	e = clipEntry(e)
 	if e.Text == "" && e.Args == "" {
 		return
 	}
-	for len(l.transcript) >= maxLiveEntries && len(l.transcript) > 1 {
-		drop := 1
+	l.transcript = append(l.transcript, e)
+	l.chars += entryChars(e)
+	l.trimLocked()
+}
+
+// clipEntry 给单条记录套上正文/参数上限;截断只影响运行期快照,最终回放另有预算。
+func clipEntry(e subagent.TranscriptEntry) subagent.TranscriptEntry {
+	e.Text = clipRunes(e.Text, maxLiveEntryText)
+	e.Args = clipRunes(e.Args, maxLiveEntryArgs)
+	return e
+}
+
+// clipRunes 按字符(不是字节)截断,末尾补省略号避免切坏多字节字符。
+func clipRunes(s string, max int) string {
+	if max <= 0 || utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	return string([]rune(s)[:max]) + "…"
+}
+
+// trimLocked 把窗口修剪到预算内。第一条任务说明固定保留,且不计入字符预算;
+// 预算只约束会持续变长的过程记录,因此最新一步永远进得来。
+func (l *liveState) trimLocked() {
+	for len(l.transcript) > 1 {
+		if len(l.transcript) <= maxLiveEntries && l.processCharsLocked() <= maxLiveChars {
+			return
+		}
+		drop := 0
+		if l.transcript[0].Kind == "user" {
+			drop = 1
+		}
+		// 至少留下任务说明与最新一条:窗口不能把自己修剪空。
+		if drop >= len(l.transcript)-1 {
+			return
+		}
 		l.chars -= entryChars(l.transcript[drop])
 		l.transcript = append(l.transcript[:drop], l.transcript[drop+1:]...)
 	}
-	n := entryChars(e)
-	if l.chars+n > maxLiveChars && len(l.transcript) > 0 {
-		return
+}
+
+// processCharsLocked 是不含任务说明的字符数;任务说明只保留一份,不参与滑动。
+func (l *liveState) processCharsLocked() int {
+	n := l.chars
+	if len(l.transcript) > 0 && l.transcript[0].Kind == "user" {
+		n -= entryChars(l.transcript[0])
 	}
-	l.transcript = append(l.transcript, e)
-	l.chars += n
+	return n
 }
 
 func (l *liveState) deltaLocked(text string) {
@@ -491,11 +534,12 @@ func (l *liveState) deltaLocked(text string) {
 		if l.transcript[n-1].Status != "streaming" {
 			return
 		}
-		if l.chars+utf8.RuneCountInString(text) > maxLiveChars {
+		if utf8.RuneCountInString(l.transcript[n-1].Text)+utf8.RuneCountInString(text) > maxLiveEntryText {
 			return
 		}
 		l.transcript[n-1].Text += text
 		l.chars += utf8.RuneCountInString(text)
+		l.trimLocked()
 		return
 	}
 	l.addLocked(subagent.TranscriptEntry{Kind: "assistant", Status: "streaming", Text: text})
@@ -505,28 +549,32 @@ func (l *liveState) replaceAssistantLocked(text string) {
 	if n := len(l.transcript); n > 0 && l.transcript[n-1].Kind == "assistant" &&
 		l.transcript[n-1].Status == "streaming" {
 		l.chars -= entryChars(l.transcript[n-1])
-		l.transcript[n-1].Text = text
-		l.transcript[n-1].Status = ""
+		l.transcript[n-1] = clipEntry(subagent.TranscriptEntry{Kind: "assistant", Text: text})
 		l.chars += entryChars(l.transcript[n-1])
+		l.trimLocked()
 		return
 	}
 	l.addLocked(subagent.TranscriptEntry{Kind: "assistant", Text: text})
 }
 
 func (l *liveState) toolLocked(u subagent.Update) {
-	entry := subagent.TranscriptEntry{
+	// 入窗时参数会按 maxLiveEntryArgs 截断,匹配 running 记录也要用同一形态,
+	// 否则长参数调用的结果会另起一条,抽屉里出现两条同名工具。
+	args := clipRunes(u.Args, maxLiveEntryArgs)
+	entry := clipEntry(subagent.TranscriptEntry{
 		Kind: "tool", Name: u.Name, Args: u.Args, Status: u.Status, Text: u.Text,
-	}
+	})
 	if u.Status == "running" {
 		l.addLocked(entry)
 		return
 	}
 	for i := len(l.transcript) - 1; i >= 0; i-- {
 		e := &l.transcript[i]
-		if e.Kind == "tool" && e.Name == u.Name && e.Args == u.Args && e.Status == "running" {
+		if e.Kind == "tool" && e.Name == u.Name && e.Args == args && e.Status == "running" {
 			l.chars -= entryChars(*e)
 			*e = entry
 			l.chars += entryChars(*e)
+			l.trimLocked()
 			return
 		}
 	}
