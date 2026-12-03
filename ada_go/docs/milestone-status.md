@@ -133,9 +133,9 @@ go run ./cmd/ada agent --preset examples/workspace/workspace.preset.json --works
 
 当前实测:
 
-- 测试 **622 个 Test + 4 个 Benchmark**,`go test -race ./...` 全绿;
+- 测试 **670 个 Test + 4 个 Benchmark**,`go test -race ./...` 全绿;
 - kernel 生产 **2396 / 3000** 行;
-- host 生产 **2499 / 2500**(cli 1484 / 1500,其它最大 408 / 800);
+- host 生产 **2637 / 2700**(cli 1618 / 1700,其它最大 408 / 800;ADR 0022 复议 2027-06-30);
 - bench:ServiceResolve 58ns、Emit 1.61μs、waterfall 5.55μs、50 插件 348μs;
 - 本机默认 `staticcheck 2025.1.1` 与 Go 1.27 export data 不兼容;用 `2026.2.2` 覆盖 PATH 后 guard 全绿(CI 用 `@latest`)。
 

@@ -1,6 +1,6 @@
 # ADR 0002:host 层代码预算例外(CLI 适配器)
 
-- 状态:已接受(临时例外)
+- 状态:已接受(临时例外);**host 总预算与 cli 阈值已由 ADR 0022 重新校准为 2700 / 1700,本 ADR 保留作历史依据**
 - 日期:2026-11-20
 - 复议日期:2027-01-15
 - 相关:AGENTS §5.3、[host-cli.md](../host-cli.md)、[host-server.md](../host-server.md)、[host-registry.md](../host-registry.md)、[host-desktop.md](../host-desktop.md)

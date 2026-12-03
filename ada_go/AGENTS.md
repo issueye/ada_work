@@ -136,6 +136,7 @@
 | [adr/0016](docs/adr/0016-no-fs-watch.md) | ADR:不实现 fs.watch / fs.watchFile(复议 2027-06-30) |
 | [adr/0017](docs/adr/0017-control-acp-budget.md) | ADR:control-acp 单插件预算例外(复议 2027-06-30) |
 | [adr/0018](docs/adr/0018-remove-rpc-stack.md) | ADR:移除 seam/rpc 与 rpc-* 通讯栈、撤销 ADR 0009(复议 2027-06-30) |
+| [adr/0022](docs/adr/0022-budget-recalibration.md) | ADR:代码预算重新校准(host 2700/cli 1700、fs-local 880;复议 2027-06-30) |
 | [seam-secrets.md](docs/seam-secrets.md) | M5 secret 能力:seam/secrets 与 provider/secrets-env |
 | [seam-fs.md](docs/seam-fs.md) | M5 安全第一刀:seam/fs、fs-local 实现与 fs-sandbox 策略 |
 | [workspace-plugin.md](docs/workspace-plugin.md) | 工作区:seam/workspace、workspace-local、workspace-guard、workspace-helper 与会话绑定 |
@@ -279,8 +280,8 @@ platform/host/*   ✓→ 全部
 | 范围 | 预算 | 理由 |
 |---|---|---|
 | `platform/kernel/` | ≤ 3000 行 | 内核越厚，插件越难替换 |
-| `platform/host/*` | ≤ 2500 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1500，ADR 0002 临时例外） | 宿主只做映射；CLI 的参数解析/输出计入预算，拆分包后回滚例外 |
-| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`control-acp` ≤ 1150，ADR 0017;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020） | 混装说明该拆;例外有复议日期 |
+| `platform/host/*` | ≤ 2700 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1700，ADR 0002 + ADR 0022） | 宿主只做映射；CLI 的参数解析/输出计入预算，拆分包后回滚例外 |
+| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`control-acp` ≤ 1150，ADR 0017;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020;`fs-local` ≤ 880，ADR 0022） | 混装说明该拆;例外有复议日期 |
 | 单个 seam 包 | ≤ 400 行（只有类型/错误/事件名） | 出现实现即违规 |
 | `ada_plugin/`（UI 插件契约，独立 module） | ≤ 550 行 | 只放 ui 段/产物摘要/签名信封;领域实现进 ada_t |
 

@@ -157,7 +157,7 @@ go run ../ada_t/cmd/adat plugin verify <插件目录>/ui      # 校验 UI 产物
 | 插件测试 | 行为用例（含失败/拒绝路径）+ golden（事件序列、Plan/Report） |
 | 文档 | `docs/<插件>.md`：范围、配置、事件、错误码、已知边界 |
 | 清单 | `plugin.json` 由 builtins-dump 生成，一致性测试通过 |
-| 预算 | 单插件 ≤ 800 行（例外需 ADR），见 AGENTS §5.3 |
+| 预算 | 单插件 ≤ 800 行（例外见 AGENTS §5.3，如 fs-local 880 / ADR 0022） |
 
 ## 7. 硬约束（评审直接拒）
 

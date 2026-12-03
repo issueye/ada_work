@@ -1,4 +1,4 @@
-# 内核门禁脚本(M1 起接入 CI)。
+﻿# 内核门禁脚本(M1 起接入 CI)。
 # 用法:pwsh scripts/guard.ps1
 # 退出码非 0 表示违反 AGENTS.md §5 的硬规则。
 
@@ -131,19 +131,27 @@ foreach ($file in $hostFiles) {
 }
 $otherMax = ($perAdapter.GetEnumerator() | Where-Object { $_.Key -ne 'cli' } |
     Measure-Object -Property Value -Maximum).Maximum
-if ($hostTotal -gt 2500) {
-    Fail "host 行数预算" @("生产合计 $hostTotal 行,超过 2500(ADR 0002)")
-} elseif ($perAdapter['cli'] -gt 1500) {
-    Fail "host 行数预算" @("host/cli $($perAdapter['cli']) 行,超过 1500(ADR 0002)")
-} elseif ($otherMax -gt 800) {
-    Fail "host 行数预算" @("其它适配器最大 $otherMax 行,超过 800")
+# 阈值:总 2700 / cli 1700(ADR 0022,复议 2027-06-30);其它适配器仍 800(ADR 0002)。
+# 三条都要检查:原来用 elseif,总预算一超就把 cli 的超限遮住了(ADR 0022 记了这笔账)。
+$hostFail = @()
+if ($hostTotal -gt 2700) {
+    $hostFail += "生产合计 $hostTotal 行,超过 2700(ADR 0022)"
+}
+if ($perAdapter['cli'] -gt 1700) {
+    $hostFail += "host/cli $($perAdapter['cli']) 行,超过 1700(ADR 0022)"
+}
+if ($otherMax -gt 800) {
+    $hostFail += "其它适配器最大 $otherMax 行,超过 800(ADR 0002)"
+}
+if ($hostFail.Count -gt 0) {
+    Fail "host 行数预算" $hostFail
 } else {
-    Pass "host 行数预算(总 $hostTotal / 2500,cli $($perAdapter['cli']) / 1500,其它最大 $otherMax / 800)"
+    Pass "host 行数预算(总 $hostTotal / 2700,cli $($perAdapter['cli']) / 1700,其它最大 $otherMax / 800)"
 }
 
 # 7.2 单插件预算(AGENTS §5.3;例外:session-jsonl ≤1000 ADR 0010,control-acp ≤1150 ADR 0017,
 #     mcp-client ≤1000 ADR 0020)。
-$pluginLimits = @{ "session-jsonl" = 1000; "control-acp" = 1150; "mcp-client" = 1000 }
+$pluginLimits = @{ "session-jsonl" = 1000; "control-acp" = 1150; "mcp-client" = 1000; "fs-local" = 880 }
 $pluginViolations = @()
 foreach ($category in @("provider", "policy", "core", "tool")) {
     $categoryPath = Join-Path "plugins" $category
@@ -162,7 +170,7 @@ foreach ($category in @("provider", "policy", "core", "tool")) {
 if ($pluginViolations.Count -gt 0) {
     Fail "单插件行数预算" $pluginViolations
 } else {
-    Pass "单插件行数预算(默认 800;session-jsonl 1000;control-acp 1150;mcp-client 1000)"
+    Pass "单插件行数预算(默认 800;session-jsonl 1000;control-acp 1150;mcp-client 1000;fs-local 880)"
 }
 
 if ($fail -ne 0) {
