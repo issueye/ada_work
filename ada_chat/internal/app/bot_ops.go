@@ -28,6 +28,7 @@ type BotOpsInfo struct {
 	Workspace   string   `json:"workspace"`
 	Permission  string   `json:"permission"`
 	Model       string   `json:"model,omitempty"`
+	Thinking    string   `json:"thinking,omitempty"`
 	State       string   `json:"state"`
 	Self        bool     `json:"self,omitempty"`
 	WaitingFor  []string `json:"waitingFor,omitempty"`
@@ -174,13 +175,15 @@ func (a *App) SendBotMessage(fromID, fromSessionID, toID int, text string, newSe
 	return res, nil
 }
 
-// BotCreateInput 是 bot/add 的输入:模型只能填资料,不能指定 id,也不能带环境变量
+// BotCreateInput 是 bot/add 的输入:模型与思考等级只能填资料,不能指定 id,也不能带环境变量
 // (环境变量里可能是 API key,只应由用户在界面里填)。
 type BotCreateInput struct {
-	Name        string `json:"name"`
-	Workspace   string `json:"workspace,omitempty"`
-	Permission  string `json:"permission,omitempty"`
-	Model       string `json:"model,omitempty"`
+	Name       string `json:"name"`
+	Workspace  string `json:"workspace,omitempty"`
+	Permission string `json:"permission,omitempty"`
+	Model      string `json:"model,omitempty"`
+	// Thinking 是思考等级标签;不传时跟随模型配置,原样注入 ADA_LLM_THINKING。
+	Thinking    string `json:"thinking,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
 	Description string `json:"description,omitempty"`
 }
@@ -230,7 +233,7 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 	}
 	bot, err := a.AddBot(Bot{
 		Name: name, Description: in.Description, Instruction: in.Instruction,
-		Workspace: ws, Permission: permission, Model: in.Model, Icon: "bot",
+		Workspace: ws, Permission: permission, Model: in.Model, Thinking: in.Thinking, Icon: "bot",
 	})
 	if err != nil {
 		return BotOpsInfo{}, err
@@ -247,15 +250,16 @@ type BotUpdateInput struct {
 	Workspace   *string `json:"workspace,omitempty"`
 	Permission  *string `json:"permission,omitempty"`
 	Model       *string `json:"model,omitempty"`
+	Thinking    *string `json:"thinking,omitempty"`
 }
 
 // UpdateBotByOps 由某个机器人(通常经 bot-helper 的 bot_update)修改另一个机器人的资料。
 //
 // 约束:
 //   - 权限档位不能高于发起方(与 bot/add 同一条门禁);
-//   - 不能改自己的工作目录/权限/模型:那会重启承载当前这一轮的进程,回答会当场中断;
+//   - 不能改自己的工作目录/权限/模型/思考等级:那会重启承载当前这一轮的进程,回答会当场中断;
 //   - 名字不能与其它机器人重名;工作目录必须是已存在的绝对路径;
-//   - 工作目录/权限/模型真的变了,UpdateBot 会重启目标机器人的进程;名称与介绍立即生效,
+//   - 工作目录/权限/模型/思考等级真的变了,UpdateBot 会重启目标机器人的进程;名称与介绍立即生效,
 //     系统提示词与模型等进程级配置在它下一次启动时生效。
 func (a *App) UpdateBotByOps(fromID int, ref string, in BotUpdateInput) (BotOpsInfo, error) {
 	from := a.BotByID(fromID)
@@ -267,7 +271,7 @@ func (a *App) UpdateBotByOps(fromID int, ref string, in BotUpdateInput) (BotOpsI
 		return BotOpsInfo{}, err
 	}
 	if in.Name == nil && in.Description == nil && in.Instruction == nil &&
-		in.Workspace == nil && in.Permission == nil && in.Model == nil {
+		in.Workspace == nil && in.Permission == nil && in.Model == nil && in.Thinking == nil {
 		// 空请求不该白白走一次 UpdateBot(可能触发重启与落盘),也让调用方知道参数没生效。
 		return BotOpsInfo{}, fmt.Errorf("至少需要一个要修改的字段")
 	}
@@ -311,11 +315,17 @@ func (a *App) UpdateBotByOps(fromID int, ref string, in BotUpdateInput) (BotOpsI
 	if in.Model != nil {
 		model = strings.TrimSpace(*in.Model)
 	}
+	thinking := patch.Thinking
+	if in.Thinking != nil {
+		thinking = strings.TrimSpace(*in.Thinking)
+	}
 	if target.ID == from.ID &&
-		(workspace != patch.Workspace || permission != EffectivePermission(patch.Permission) || model != patch.Model) {
-		return BotOpsInfo{}, fmt.Errorf("不能修改自己的工作目录、权限或模型: 那会重启当前进程,这一轮回答会中断")
+		(workspace != patch.Workspace || permission != EffectivePermission(patch.Permission) ||
+			model != patch.Model || thinking != patch.Thinking) {
+		return BotOpsInfo{}, fmt.Errorf("不能修改自己的工作目录、权限、模型或思考等级: 那会重启当前进程,这一轮回答会中断")
 	}
 	patch.Name, patch.Permission, patch.Workspace, patch.Model = name, permission, workspace, model
+	patch.Thinking = thinking
 	if in.Description != nil {
 		patch.Description = strings.TrimSpace(*in.Description)
 	}
@@ -396,7 +406,8 @@ func botOpsInfo(a *App, b *Bot, self bool) BotOpsInfo {
 	return BotOpsInfo{
 		ID: b.ID, Name: b.Name, Description: b.Description, Workspace: b.Workspace,
 		Permission: EffectivePermission(b.Permission), Model: a.EffectiveModel(b),
-		State: botStateName(b.State), Self: self, WaitingFor: a.WaitingNames(b.ID),
+		Thinking: a.EffectiveThinking(b),
+		State:    botStateName(b.State), Self: self, WaitingFor: a.WaitingNames(b.ID),
 	}
 }
 

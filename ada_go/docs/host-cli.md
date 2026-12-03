@@ -63,9 +63,11 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 7. **`ada acp` 以进程 cwd 为工作区根**:ACP 是客户端驱动的,宿主把 agent 启动在用户项目目录里;装配前会把
    `fs-local.workspace`、`shell-local.workspace` 与两者的 `tmp` 绑到该目录(有 `workspace` 服务时 shell 根仍由链解析),
    这样模型读写的是用户项目,而不是发布包自带的 `workspace/`。
-8. **`ada acp` 认宿主的供应商环境变量**:`ADA_LLM_PROVIDER` / `ADA_LLM_ENDPOINT` / `ADA_LLM_MODEL`
-   (环境变量解析在 `platform/host/cli`,清单改写只做机械动作,见 `platform/catalog.ApplySwitch`)在 ACP 装配前生效,
-   启停 `llm-openai`/`llm-replay` 并把 `agent-loop` 指到所选模型;不设则跟随 preset(发布 preset 默认回放)。
+8. **`ada acp` 认宿主的供应商环境变量**:`ADA_LLM_PROVIDER` / `ADA_LLM_ENDPOINT` / `ADA_LLM_MODEL` /
+   `ADA_LLM_THINKING`(环境变量解析在 `platform/host/cli`,清单改写只做机械动作,见 `platform/catalog.ApplySwitch`)
+   在 ACP 装配前生效,启停 `llm-openai`/`llm-replay` 并把 `agent-loop` 指到所选模型;不设则跟随 preset(发布 preset 默认回放)。
+   `ADA_LLM_THINKING` 写进 `llm-openai.reasoningEffort`,由 provider 作为 `reasoning_effort` 随请求发送;
+   没显式选 provider 时,只有 preset 已启用 `llm-openai` 才应用它(不会把一个被禁用的实现打开)。
    回放模式下 `ADA_LLM_MODEL` 只有出现在 preset 的 `models` 列表里才采用,否则回落 preset 默认,
    避免 agent-loop 指向不存在的模型;供应商 id、默认端点与密钥变量名都属于宿主策略,由 host 传入,
    catalog 不读环境变量、也不认识具体 provider。

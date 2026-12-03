@@ -88,6 +88,9 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		if model := u.App.EffectiveModel(bot); model != "" {
 			h.Meta = append(h.Meta, headerChip{Label: model})
 		}
+		if thinking := u.App.EffectiveThinking(bot); thinking != "" {
+			h.Meta = append(h.Meta, headerChip{Label: "思考 " + thinking, Tip: "思考等级: " + thinking})
+		}
 		h.Meta = append(h.Meta, headerChip{
 			Label: compactPath(bot.Workspace), Icon: lucide.FolderClosed(),
 			Tip: "工作目录: " + bot.Workspace,

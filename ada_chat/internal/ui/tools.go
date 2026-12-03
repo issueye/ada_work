@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
@@ -98,6 +99,11 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 						}
 					}
 					if call.State == app.ToolRunning {
+						// 长任务的运行期摘要(例如子代理的步数/工具数)直接显示出来,
+						// 用户不展开抽屉也能看到进展。
+						if text := strings.TrimSpace(call.Result); text != "" {
+							mui.Text(c, text).FontSize(11).TextColor(tk.TextSecondary).SingleLine()
+						}
 						return
 					}
 					mui.Text(c, "结果").FontSize(11).FontWeight(600).TextColor(tk.TextTertiary).Margin(4, 0, 0, 0)

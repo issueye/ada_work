@@ -65,6 +65,19 @@ func httpProbeServer(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/html-nocontent", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`<html><head><title>无类型</title><script>var x=1</script></head><body><p>正文</p></body></html>`))
 	})
+	mux.HandleFunc("/large-json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var b strings.Builder
+		b.WriteString(`{"data":[`)
+		for i := 0; i < 150; i++ {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			fmt.Fprintf(&b, `{"index":%d,"text":"%s"}`, i, strings.Repeat("x", 80))
+		}
+		b.WriteString(`]}`)
+		_, _ = w.Write([]byte(b.String()))
+	})
 	mux.HandleFunc("/big", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte(strings.Repeat("x", 8192)))
@@ -250,6 +263,23 @@ func TestJSToolHTTPHelper(t *testing.T) {
 	}
 	if got := text(res); !strings.Contains(got, "<html") || !strings.Contains(got, "var secret") {
 		t.Fatalf("clean=false 应返回原文: %q", got)
+	}
+	// 5.3) 清洗后要标出原文/可见文本的字节差,避免模型把「清洗变短」误判成截断。
+	res, err = call(map[string]any{"url": srv.URL + "/html"})
+	if err != nil {
+		t.Fatalf("HTML 请求失败: %v", err)
+	}
+	if got := text(res); !strings.Contains(got, "HTML 已清洗") || !strings.Contains(got, "clean:false") {
+		t.Fatalf("清洗提示缺失: %q", got)
+	}
+	// 5.4) 大于 4.9KB 的 JSON 不能被工具层截断(这是子代理报告过的误判点)。
+	res, err = call(map[string]any{"url": srv.URL + "/large-json"})
+	if err != nil {
+		t.Fatalf("大 JSON 请求失败: %v", err)
+	}
+	large := text(res)
+	if strings.Contains(large, "结果已截断") || len(large) < 15_000 {
+		t.Fatalf("15KB 级 JSON 不应被截断: len=%d tail=%q", len(large), large[len(large)-min(len(large), 200):])
 	}
 	// 6) 截断:maxBytes 小于响应体时,正文被宿主截断并告知模型。
 	res, err = call(map[string]any{"url": srv.URL + "/big", "maxBytes": 100})

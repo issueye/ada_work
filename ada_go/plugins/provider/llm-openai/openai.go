@@ -45,6 +45,9 @@ type Options struct {
 	APIKey    string
 	Timeout   time.Duration
 	MaxTokens int
+	// ReasoningEffort 是每次请求附带的推理强度(low/medium/high 或端点自定义值)。
+	// 空值表示不发送:没有推理能力的模型不接受这个字段。
+	ReasoningEffort string
 }
 
 // Provider 是 OpenAI 兼容实现。
@@ -54,6 +57,7 @@ type Provider struct {
 	models    []llm.ModelInfo
 	apiKey    string
 	maxTokens int
+	effort    string
 	http      *http.Client
 }
 
@@ -75,6 +79,7 @@ func New(opts Options) (*Provider, error) {
 		endpoint: endpoint, model: model,
 		models: opts.Models, apiKey: opts.APIKey,
 		maxTokens: opts.MaxTokens,
+		effort:    strings.TrimSpace(opts.ReasoningEffort),
 		http:      &http.Client{Timeout: timeout},
 	}
 	if len(p.models) == 0 {
@@ -121,15 +126,16 @@ func (p *Provider) do(ctx context.Context, req llm.Request, stream bool, onDelta
 		model = p.model
 	}
 	wire := wireRequest{
-		Model:       model,
-		Messages:    toWireMessages(req.Messages),
-		Tools:       toWireTools(req.Tools),
-		ToolChoice:  toWireChoice(req.ToolChoice),
-		Temperature: req.Temperature,
-		TopP:        req.TopP,
-		MaxTokens:   req.MaxTokens,
-		Stop:        req.Stop,
-		Stream:      stream,
+		Model:           model,
+		Messages:        toWireMessages(req.Messages),
+		Tools:           toWireTools(req.Tools),
+		ToolChoice:      toWireChoice(req.ToolChoice),
+		Temperature:     req.Temperature,
+		TopP:            req.TopP,
+		MaxTokens:       req.MaxTokens,
+		Stop:            req.Stop,
+		ReasoningEffort: p.effort,
+		Stream:          stream,
 	}
 	if wire.MaxTokens <= 0 {
 		wire.MaxTokens = p.maxTokens
@@ -276,16 +282,17 @@ func (p *Provider) readStream(ctx context.Context, body io.Reader, onDelta func(
 
 // 下面是 OpenAI 兼容的 wire 类型(只覆盖用到的子集)。
 type wireRequest struct {
-	Model         string         `json:"model"`
-	Messages      []wireMessage  `json:"messages"`
-	Tools         []wireTool     `json:"tools,omitempty"`
-	ToolChoice    any            `json:"tool_choice,omitempty"`
-	Temperature   *float64       `json:"temperature,omitempty"`
-	TopP          *float64       `json:"top_p,omitempty"`
-	MaxTokens     int            `json:"max_tokens,omitempty"`
-	Stop          []string       `json:"stop,omitempty"`
-	Stream        bool           `json:"stream,omitempty"`
-	StreamOptions *streamOptions `json:"stream_options,omitempty"`
+	Model           string         `json:"model"`
+	Messages        []wireMessage  `json:"messages"`
+	Tools           []wireTool     `json:"tools,omitempty"`
+	ToolChoice      any            `json:"tool_choice,omitempty"`
+	Temperature     *float64       `json:"temperature,omitempty"`
+	TopP            *float64       `json:"top_p,omitempty"`
+	MaxTokens       int            `json:"max_tokens,omitempty"`
+	Stop            []string       `json:"stop,omitempty"`
+	ReasoningEffort string         `json:"reasoning_effort,omitempty"`
+	Stream          bool           `json:"stream,omitempty"`
+	StreamOptions   *streamOptions `json:"stream_options,omitempty"`
 }
 
 type streamOptions struct {
@@ -591,13 +598,14 @@ func statusError(status int, body string) error {
 }
 
 type config struct {
-	Endpoint   string          `json:"endpoint,omitempty"`
-	Model      string          `json:"model,omitempty"`
-	Models     []llm.ModelInfo `json:"models,omitempty"`
-	APIKeyName string          `json:"apiKeyName,omitempty"`
-	APIKeyEnv  string          `json:"apiKeyEnv,omitempty"`
-	TimeoutMs  int             `json:"timeoutMs,omitempty"`
-	MaxTokens  int             `json:"maxTokens,omitempty"`
+	Endpoint        string          `json:"endpoint,omitempty"`
+	Model           string          `json:"model,omitempty"`
+	Models          []llm.ModelInfo `json:"models,omitempty"`
+	APIKeyName      string          `json:"apiKeyName,omitempty"`
+	APIKeyEnv       string          `json:"apiKeyEnv,omitempty"`
+	TimeoutMs       int             `json:"timeoutMs,omitempty"`
+	MaxTokens       int             `json:"maxTokens,omitempty"`
+	ReasoningEffort string          `json:"reasoningEffort,omitempty"`
 }
 
 // Plugin 返回 llm-openai 插件:inject llm seam,可选 secrets,注册 provider。
@@ -618,7 +626,7 @@ func Plugin() kernel.Plugin {
 		p, err := New(Options{
 			Endpoint: conf.Endpoint, Model: conf.Model, Models: conf.Models,
 			APIKey: key, Timeout: time.Duration(conf.TimeoutMs) * time.Millisecond,
-			MaxTokens: conf.MaxTokens,
+			MaxTokens: conf.MaxTokens, ReasoningEffort: conf.ReasoningEffort,
 		})
 		if err != nil {
 			return nil, kernel.Fail(kernel.CodeInvalid, "llm-openai: %v", err)

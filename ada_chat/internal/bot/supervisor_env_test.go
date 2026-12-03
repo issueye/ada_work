@@ -56,6 +56,59 @@ func TestBaseEnvInjectsPermission(t *testing.T) {
 	}
 }
 
+// TestBaseEnvInjectsThinking 守住思考等级注入:机器人自己的选择 > 模型的设置;
+// 都没有时不注入(不发送 reasoning_effort)。
+func TestBaseEnvInjectsThinking(t *testing.T) {
+	a := &app.App{Prefs: app.Prefs{
+		Model: "global-model", ActiveProvider: "p",
+		Providers: []app.Provider{{
+			ID: "p", Model: "global-model",
+			Models: []app.ModelSpec{{ID: "global-model", Thinking: "medium"}},
+		}},
+		AgentPreset: "preset.json",
+	}}
+	sup, err := NewSupervisor(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &app.Bot{Name: "小张", Workspace: t.TempDir(), Thinking: "high"}
+	if got := envValue(sup.baseEnv(b), "ADA_LLM_THINKING"); got != "high" {
+		t.Fatalf("应注入机器人自己选的思考等级,实际 %q", got)
+	}
+
+	// 没选时跟随模型配置。
+	other := &app.Bot{Name: "小李", Workspace: t.TempDir()}
+	if got := envValue(sup.baseEnv(other), "ADA_LLM_THINKING"); got != "medium" {
+		t.Fatalf("没选思考等级时应跟随模型,实际 %q", got)
+	}
+
+	// 模型也没配置时不注入空变量。
+	empty := &app.App{Prefs: app.Prefs{
+		Model: "plain", ActiveProvider: "p",
+		Providers:   []app.Provider{{ID: "p", Model: "plain", Models: []app.ModelSpec{{ID: "plain"}}}},
+		AgentPreset: "preset.json",
+	}}
+	sup2, err := NewSupervisor(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := &app.Bot{Name: "小王", Workspace: t.TempDir()}
+	if _, ok := envLookup(sup2.baseEnv(plain), "ADA_LLM_THINKING"); ok {
+		t.Fatalf("没有思考等级时不应注入 ADA_LLM_THINKING")
+	}
+}
+
+// envLookup 报告 env 里是否有这个变量;与 envValue 分开,空值也要能区分「没注入」。
+func envLookup(env []string, key string) (string, bool) {
+	prefix := key + "="
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			return strings.TrimPrefix(kv, prefix), true
+		}
+	}
+	return "", false
+}
+
 // envValue 从 KEY=VALUE 列表里取一个值。
 func envValue(env []string, key string) string {
 	prefix := key + "="

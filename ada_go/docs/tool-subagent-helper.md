@@ -18,9 +18,10 @@
 | `subagent` | `description`（必填，一句话任务名）、`prompt`（必填，子代理看不到父对话）、`agent`（档案名，缺省 defaultAgent）、`context`（可选补充数据） | 状态 + 摘要 + `details.subagent`（childSessionId/agent/model/steps/toolCalls/usage/truncated/**transcript**） |
 
 - `Status`：`ok` / `denied` / `timeout` / `error`；失败仍回给模型。
+- 超时/失败且没有最终正文时，摘要从回放的最后一条助手正文（或最后一次工具结果）回退，并标注「运行未完成」；此时 `details.subagent.transcript` 仍会保留，父代理可基于已完成部分继续。
 - 结果文本按 `resultMaxChars`（默认 8192 runes）截断，超出提示子会话 id。
-- `transcript` 是只读回放（≤64 条/32K runes），只给桌面抽屉查看，不进模型上下文；桌面点「查看子会话」打开右侧只读抽屉，没有输入框。
-- 运行中 `subagent-helper` 经 `tools.Registry.ReportProgress` 发 `status=running` 的实时快照（≤24 条/12K runes）：开始事件、每一步、流式发言、工具调用与结果。ACP 客户端据此在工具卡片上实时展开，不必等结果。
+- `transcript` 是只读回放（≤256 条/128K runes、单条 ≤8K），只给桌面抽屉查看，不进模型上下文；超出时保留最近记录并在开头标出省略，桌面点「查看子会话」打开右侧只读抽屉，没有输入框。
+- 运行中 `subagent-helper` 经 `tools.Registry.ReportProgress` 发 `status=running` 的实时快照（≤64 条/48K runes）：开始事件、每一步、流式发言、工具调用与结果。ACP 客户端据此在工具卡片上实时展开，不必等结果。
 - 工具自身超时默认 15 分钟（`maxTimeoutSeconds` 可调，上限 30 分钟）；档案 timeout 只能更小。
 
 ## 3. 配置（preset 数据）
@@ -38,7 +39,7 @@
         "description": "只读探索",
         "prompt": "你是只读探索子代理……",
         "model": "fast",
-        "timeoutSeconds": 300,
+        "timeoutSeconds": 600,
         "tools": {"allow": ["read_file", "search_files", "list_dir"]}
       }
     }
@@ -63,8 +64,8 @@
 | 未知档案 / prompt 为空 / 参数非法 | `StatusError`，不执行 |
 | 档案 allow 引用父不可见工具 | `StatusError`，不执行 |
 | 子代理深度超上限 | `StatusDenied`（后端） |
-| 子超时/取消 | `StatusTimeout`，返回已生成的部分摘要 |
-| 子模型/工具报错 | `StatusError`，摘要带错误；子会话 id 仍返回 |
+| 子超时/取消 | `StatusTimeout`，返回已生成的部分摘要；没有最终正文时从回放取最后一条助手正文/工具结果，`details.transcript` 仍保留 |
+| 子模型/工具报错 | `StatusError`，摘要带简短原因（技术错误留在 details），子会话 id 与回放仍返回 |
 
 ## 5. 验证
 

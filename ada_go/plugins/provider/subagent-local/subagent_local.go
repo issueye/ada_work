@@ -25,8 +25,11 @@ import (
 )
 
 const (
-	maxTranscriptEntries = 64
-	maxTranscriptChars   = 32 << 10
+	// 回放预算:够长到覆盖一次多步探索(29 次工具/18 步),又不至于把 details
+	// 撑到影响 ACP 行与 state.json。超出时保留最近的记录并在开头说明。
+	maxTranscriptEntries = 256
+	maxTranscriptChars   = 128 << 10
+	maxTranscriptEntry   = 8 << 10
 )
 
 // PluginName 是后端名(也是插件 id)。
@@ -170,7 +173,35 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 			res.Status = tools.StatusError
 		}
 	}
+	// 超时/失败时模型往往还没产出最终正文;用回放里的最后进展补一个摘要,
+	// 否则父代理只拿到一行错误,无法基于已完成的部分继续。
+	if strings.TrimSpace(res.Summary) == "" {
+		if last := transcriptFallback(res.Transcript); last != "" {
+			res.Summary = last
+			if runErr != nil {
+				res.Summary = "（运行未完成，以下是最后的进展）\n" + res.Summary
+			}
+		}
+	}
 	return res, nil
+}
+
+// transcriptFallback 从回放里挑一段还能用的进展:优先最后一条助手正文,
+// 没有再退到最后一次工具结果。它只用于摘要缺失的降级路径。
+func transcriptFallback(entries []subagent.TranscriptEntry) string {
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		if e.Kind == "assistant" && strings.TrimSpace(e.Text) != "" {
+			return clipRunes(strings.TrimSpace(e.Text), 2000)
+		}
+	}
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		if e.Kind == "tool" && strings.TrimSpace(e.Text) != "" {
+			return "最后工具结果:\n" + clipRunes(strings.TrimSpace(e.Text), 1200)
+		}
+	}
+	return ""
 }
 
 func (b *backend) openChild(ctx context.Context, req subagent.Request) (session.Session, error) {
@@ -344,7 +375,8 @@ func clipRunes(s string, n int) string {
 }
 
 // transcriptOf 把子会话里模型可见的事件压成只读回放,给宿主弹窗用。
-// 上限 64 条/32K runes,超出时追加一条截断提示;它不进模型上下文。
+// 预算:256 条 / 128K runes,单条不超过 8K runes。超出时保留最近的记录,
+// 在开头标注省略;它不进模型上下文。
 func transcriptOf(sess session.Session) []subagent.TranscriptEntry {
 	evs, err := sess.Events(0, 0)
 	if err != nil {
@@ -352,6 +384,7 @@ func transcriptOf(sess session.Session) []subagent.TranscriptEntry {
 	}
 	var out []subagent.TranscriptEntry
 	total := 0
+	trimmed := false
 	for _, ev := range evs {
 		var entry subagent.TranscriptEntry
 		switch ev.Type {
@@ -384,8 +417,8 @@ func transcriptOf(sess session.Session) []subagent.TranscriptEntry {
 				}
 			}
 			entry = subagent.TranscriptEntry{
-				Kind: "tool", Name: p.Call.Name, Args: string(p.Call.Args),
-				Status: string(p.Result.Status), Text: b.String(),
+				Kind: "tool", Name: p.Call.Name, Args: clipRunes(string(p.Call.Args), maxTranscriptEntry/2),
+				Status: string(p.Result.Status), Text: clipRunes(b.String(), maxTranscriptEntry),
 			}
 		case session.TypeCompactSummary:
 			var v map[string]any
@@ -401,17 +434,37 @@ func transcriptOf(sess session.Session) []subagent.TranscriptEntry {
 		if entry.Text == "" && entry.Args == "" {
 			continue
 		}
-		n := utf8.RuneCountInString(entry.Text) + utf8.RuneCountInString(entry.Args)
-		if len(out) >= maxTranscriptEntries || total+n > maxTranscriptChars {
-			out = append(out, subagent.TranscriptEntry{Kind: "info", Text: "（子会话记录已截断,完整内容在子会话里）"})
-			break
+		if e := utf8.RuneCountInString(entry.Text); e > maxTranscriptEntry {
+			entry.Text = clipRunes(entry.Text, maxTranscriptEntry)
 		}
-		total += n
 		out = append(out, entry)
+		total += entryChars(entry)
+		for len(out) > maxTranscriptEntries || total > maxTranscriptChars {
+			// 保留第一条任务说明与最近的记录;从第二条开始丢。
+			drop := 0
+			if len(out) > 1 {
+				drop = 1
+			} else {
+				break
+			}
+			total -= entryChars(out[drop])
+			out = append(out[:drop], out[drop+1:]...)
+			trimmed = true
+		}
 	}
-	if total > 0 && !(len(out) > 0 && out[len(out)-1].Kind == "info" && strings.Contains(out[len(out)-1].Text, "截断")) {
-		// 预留占位,便于 UI 知道这是摘要回放而不是完整日志。
-		out = append(out, subagent.TranscriptEntry{Kind: "info", Text: "（以上为子会话的只读回放,完整记录在子会话里）"})
+	if len(out) > 0 {
+		// 只有发生省略时才提示;恰好放得下的回放不需要噪音。
+		if trimmed {
+			out = append([]subagent.TranscriptEntry{{Kind: "info",
+				Text: "（较早的记录已省略，完整记录在子会话 " + sess.ID() + "）"}}, out...)
+		}
+		out = append(out, subagent.TranscriptEntry{Kind: "info",
+			Text: "（以上为子会话的只读回放，完整记录在子会话 " + sess.ID() + "）"})
 	}
 	return out
+}
+
+// entryChars 估算一条回放占用的字符预算。
+func entryChars(e subagent.TranscriptEntry) int {
+	return utf8.RuneCountInString(e.Text) + utf8.RuneCountInString(e.Args)
 }

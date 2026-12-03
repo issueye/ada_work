@@ -278,7 +278,7 @@ JSON 增量字段，旧 jsonl 读取不受影响；`session-jsonl`/`session-memo
    - `Content`：`[完成] <agent> · <steps> 步 / <toolCalls> 次工具\n<summary>`；
    - `Usage`: 子代理用量（父 loop 会累加）；
    - `Details`: `{"subagent":{"childSessionId":…,"agent":…,"model":…,"steps":…,"toolCalls":…,"usage":{…},"truncated":…,"transcript":[…],"startedAt":…,"endedAt":…}}`（只给 UI/审计，不进模型）。
-6. 运行中通过 `tools.Registry.ReportProgress` 上报实时快照：`status=running`、当前步数/工具数、逐步增长的 `transcript`（任务/流式发言/工具调用与结果）；`agent-control` 把它映射成 ACP `tool_call_update`，桌面抽屉不必等结束再打开。实时快照有 24 条 / 12K runes 的独立预算，最终 `Result` 仍是完整回放。
+6. 运行中通过 `tools.Registry.ReportProgress` 上报实时快照：`status=running`、当前步数/工具数、逐步增长的 `transcript`（任务/流式发言/工具调用与结果）；`agent-control` 把它映射成 ACP `tool_call_update`，桌面抽屉不必等结束再打开。实时快照有 64 条 / 48K runes 的独立预算，最终 `Result` 是 256 条 / 128K runes 的回放（超出保留最近记录）。
 7. 工具自身 `Timeout` 取配置上限（默认 900s，profile 只能更小）；`policy/tool-timeout` 仍可收紧。
 
 档案配置（preset patch，数据不是代码）：
@@ -351,7 +351,7 @@ tool/result {status, summary, usage, details.childSessionId}
 | 限制 | 默认 | 位置 | 超出时 |
 |---|---|---|---|
 | `maxDepth` | 1（子代理不能再开） | `subagent-local` 配置 | `StatusDenied`，不发请求 |
-| `maxConcurrent` | 2（每进程） | `subagent-local` 配置 | `ctx` 等待信号量；父取消即退出 |
+| `maxConcurrent` | 2（默认；发布 preset 为 4） | `subagent-local` 配置 | `ctx` 等待信号量；父取消即退出 |
 | `timeoutSeconds` | 档案 300–900；工具上限 900 | `subagent.Request.Timeout` | kill 子 ctx，父 `StatusTimeout` |
 | 子结果长度 | 8192 runes | `subagent-helper` 配置 | 截断 + `truncated=true` |
 | 子会话数/父轮 | 不额外限制（并发受 maxConcurrent） | — | 由父步内工具数决定 |
@@ -519,7 +519,7 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 
 - 子代理不能再嵌套：`subagent-helper` 固定把 `subagent` 放进子范围 `Deny`；`maxDepth` 仍由后端兜底。
 - 子会话不进 ACP 会话/聊天列表；桌面只通过父工具 details 的只读回放查看（没有输入框）。
-- 运行期进度是快照而不是完整事件流：实时 transcript 上限 24 条 / 12K runes，最终 `Result` 仍是 64 条 / 32K；抽屉不能往回翻已滚出实时窗口的条目。
+- 运行期进度是快照而不是完整事件流：实时 transcript 上限 64 条 / 48K runes，最终 `Result` 是 256 条 / 128K（单条 ≤8K）；超出预算时保留最近记录并在开头标注省略，抽屉不会展示超出部分。
 - 审批归因已打通到 ACP `sessionId=父`，但桌面审批卡的子代理标签属于 P1。
 - 后台/异步子代理、`subagent_resume`、fork 模式、远端后端均未实现（P2）。
 - 发布 preset 默认启用只读 `explore`；写/命令档案需产品 preset 显式配置。

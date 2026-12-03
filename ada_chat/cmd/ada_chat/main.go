@@ -19,6 +19,11 @@ func main() {
 	mygo.App.SetLocale("zh-Hans")
 
 	state := app.New()
+	// 启动时把状态文件位置与恢复出的数量写进日志:重新打包/换包后如果机器人不见了,
+	// 第一眼能看出是「读错了文件」还是「文件真的空了」。
+	if path, err := app.StateFilePath(); err == nil {
+		log.Printf("状态文件: %s(机器人 %d / 会话 %d)", path, len(state.Bots), len(state.Sessions))
+	}
 	supervisor, err := bot.NewSupervisor(state)
 	if err != nil {
 		log.Printf("机器人进程管理不可用: %v", err)

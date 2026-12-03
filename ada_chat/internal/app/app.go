@@ -269,7 +269,10 @@ type Bot struct {
 	Permission string `json:"permission,omitempty"`
 	// Model 是这个机器人自己选的模型 ID；空表示跟随当前供应商的默认模型。
 	// 它只对这个机器人的进程生效（通过 ADA_LLM_MODEL 注入），不改变全局设置。
-	Model     string   `json:"model,omitempty"`
+	Model string `json:"model,omitempty"`
+	// Thinking 是这个机器人自己选的思考等级（low/medium/high 或供应商里配置的自定义标签）；
+	// 空表示跟随模型的设置。它通过 ADA_LLM_THINKING 注入，最终映射成请求的 reasoning_effort。
+	Thinking  string   `json:"thinking,omitempty"`
 	Workspace string   `json:"workspace"`
 	State     BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
 	PID       int      `json:"-"`
@@ -327,6 +330,9 @@ type App struct {
 	// dispatch 把改状态并重绘的闭包送到 UI 线程；为空时在当前帧同步执行，测试因此是确定的。
 	dispatch func(func())
 	nextID   int
+	// stateHealthy 表示当前 state.json 可解析;只有健康时才把旧文件写进 .bak,
+	// 避免「主文件损坏 → 下次保存把损坏内容覆盖到唯一备份」。
+	stateHealthy bool
 	// Approvals 是等待用户决定的升级审批，界面按队列显示；超时由 runtime 自己拒绝。
 	Approvals []Approval
 	// Waiters 是「等待唤醒」登记（见 wake.go）；只在内存里，宿主重启后清空。
@@ -890,20 +896,21 @@ func (a *App) BotIDsInWorkspace(b *Bot) []int {
 	return out
 }
 
-// InstanceKey 是进程实例的键:规范化工作目录 + 模型 + 权限档位 + 环境变量指纹。
+// InstanceKey 是进程实例的键:规范化工作目录 + 模型 + 思考等级 + 权限档位 + 环境变量指纹。
 //
 // ada_chat 默认「一个工作目录一个进程」;但每个机器人可以带自己的环境变量
-// (API key、endpoint、ADA_SECRET_*)、模型与权限档位,它们必须进到子进程的环境里。
-// 这些进程级配置不同时强行共享进程会让后加入的机器人用上前一个的 key/模型/权限,
-// 所以把它们并进键:同目录且同模型同权限同环境 → 共享;否则各起一个进程。
+// (API key、endpoint、ADA_SECRET_*)、模型、思考等级与权限档位,它们必须进到子进程的环境里。
+// 这些进程级配置不同时强行共享进程会让后加入的机器人用上前一个的 key/模型/权限/思考等级,
+// 所以把它们并进键:同目录且同模型同思考等级同权限同环境 → 共享;否则各起一个进程。
 func InstanceKey(b *Bot) string {
 	if b == nil {
 		return ""
 	}
 	base := workspaceKey(b.Workspace)
 	model := strings.TrimSpace(b.Model)
+	thinking := strings.TrimSpace(b.Thinking)
 	perm := EffectivePermission(b.Permission)
-	if len(b.Env) == 0 && model == "" && perm == PermissionWorkspace {
+	if len(b.Env) == 0 && model == "" && thinking == "" && perm == PermissionWorkspace {
 		return base
 	}
 	names := make([]string, 0, len(b.Env))
@@ -914,6 +921,9 @@ func InstanceKey(b *Bot) string {
 	var sb strings.Builder
 	sb.WriteString("model=")
 	sb.WriteString(model)
+	sb.WriteString("\x00")
+	sb.WriteString("thinking=")
+	sb.WriteString(thinking)
 	sb.WriteString("\x00")
 	sb.WriteString("perm=")
 	sb.WriteString(perm)
@@ -977,6 +987,7 @@ func (a *App) AddBot(b Bot) (*Bot, error) {
 	b.Description = strings.TrimSpace(b.Description)
 	b.Instruction = strings.TrimSpace(b.Instruction)
 	b.Model = strings.TrimSpace(b.Model)
+	b.Thinking = strings.TrimSpace(b.Thinking)
 	b.Permission = EffectivePermission(b.Permission)
 	ws := strings.TrimSpace(b.Workspace)
 	if ws == "" {
@@ -1003,8 +1014,9 @@ func (a *App) AddBot(b Bot) (*Bot, error) {
 	return bot, nil
 }
 
-// UpdateBot 修改机器人的资料。工作目录改变时，运行中的实例会停掉并在新目录重启；
-// 其余字段立即生效，系统提示词要等该机器人的进程下一次启动才会重新装配。
+// UpdateBot 修改机器人的资料。工作目录、模型、思考等级、权限或环境变量改变时，
+// 运行中的实例会停掉并按新的进程级配置重启；其余字段立即生效，系统提示词要等
+// 该机器人的进程下一次启动才会重新装配。
 func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	bot := a.BotByID(id)
 	if bot == nil {
@@ -1017,6 +1029,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	description := strings.TrimSpace(patch.Description)
 	instruction := strings.TrimSpace(patch.Instruction)
 	model := strings.TrimSpace(patch.Model)
+	thinking := strings.TrimSpace(patch.Thinking)
 	permission := EffectivePermission(patch.Permission)
 	ws := strings.TrimSpace(patch.Workspace)
 	if ws == "" {
@@ -1036,6 +1049,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	candidate := *bot
 	candidate.Workspace = abs
 	candidate.Model = model
+	candidate.Thinking = thinking
 	candidate.Permission = permission
 	candidate.Env = normalizeBotEnv(patch.Env)
 	newKey := InstanceKey(&candidate)
@@ -1047,6 +1061,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	bot.Description = description
 	bot.Instruction = instruction
 	bot.Model = model
+	bot.Thinking = thinking
 	bot.Permission = permission
 	bot.Workspace = abs
 	bot.Env = normalizeBotEnv(patch.Env)
@@ -1172,6 +1187,57 @@ func (a *App) EffectiveModel(b *Bot) string {
 		}
 	}
 	return strings.TrimSpace(a.Prefs.Model)
+}
+
+// ModelThinking 返回机器人当前模型在供应商设置里配的思考等级；空表示模型没配置。
+//
+// 它是「跟随模型」的落点:机器人没显式选思考等级时,用这个值。
+func (a *App) ModelThinking(b *Bot) string {
+	model := a.EffectiveModel(b)
+	if model == "" {
+		return ""
+	}
+	if prov, ok := a.Prefs.ActiveProviderSpec(); ok {
+		for _, m := range prov.Models {
+			if strings.TrimSpace(m.ID) == model {
+				return strings.TrimSpace(m.Thinking)
+			}
+		}
+	}
+	return ""
+}
+
+// EffectiveThinking 是机器人实际生效的思考等级:机器人自己的选择优先,
+// 否则跟随模型配置;两者都没有时为空(不发送 reasoning_effort)。
+func (a *App) EffectiveThinking(b *Bot) string {
+	if b != nil {
+		if v := strings.TrimSpace(b.Thinking); v != "" {
+			return v
+		}
+	}
+	return a.ModelThinking(b)
+}
+
+// ThinkingChoices 返回机器人可选的思考等级标签(按设置顺序,去重)。
+//
+// 候选来自「供应商」页维护的标签集合;一个都没有时退回默认三档,
+// 保证旧状态文件里的机器人对话框也有可选项。
+func (a *App) ThinkingChoices() []string {
+	tags := a.Prefs.ThinkingTags
+	if len(tags) == 0 {
+		tags = []string{"low", "medium", "high"}
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		tag = strings.TrimSpace(tag)
+		if tag == "" || seen[tag] {
+			continue
+		}
+		seen[tag] = true
+		out = append(out, tag)
+	}
+	return out
 }
 
 // ModelChoices 返回当前供应商可选的模型 ID(按配置顺序,去重)。

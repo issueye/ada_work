@@ -50,7 +50,7 @@ Go 版本不存在:插件目录只有 `plugin.json` 与 `plugin.ts`,由 esbuild 
   无法解压,会返回说明而不是半个乱码。
 - **状态码不是错误**:任何已完成的响应(含 4xx/5xx)都返回 `StatusOK`,状态码放进正文与
   `Details`;只有连不上、超时、URL 非法、编码不支持这类才返回 `StatusError`。
-- **可见正文**上限 64 KiB(UTF-8 安全截断),与 `shell-helper` 同口径。
+- **可见正文**上限 64 KiB(UTF-8 安全截断),与 `shell-helper` 同口径;这只影响超长文本,15 KB 级的 JSON/文本会完整返回。\n- **HTML 清洗不等于截断**:清洗只保留可见文本,脚本、内联 JSON、表格属性会消失;结果开头会写明「原文 X B → 可见文本 Y B」,需要完整原文时传 `clean:false`。
 
 正文形态:
 
@@ -153,7 +153,7 @@ ADA_SECRET_DEEPSEEK_API_KEY=sk-...
   不再硬转 UTF-8,只报类型与大小;
 - 非 UTF-8 页面(`charset=gbk` 等)会在开头提示"按 UTF-8 解码可能出现乱码"——转码不在本插件范围内。
 
-调用时传 `clean: false` 可拿原文;结果 `details` 里带 `cleaned`(是否清洗过)与
+调用时传 `clean: false` 可拿原文(页面的脚本/内联数据也只会出现在原文里);结果 `details` 里带 `cleaned`(是否清洗过)与
 `kind`(`html`/`text`/`binary`),便于模型或调试判断。`http_search` 本身只返回归一化后的
 标题/链接/摘要,不走这条清洗。
 ## 安全边界

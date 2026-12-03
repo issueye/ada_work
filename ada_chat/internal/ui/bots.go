@@ -153,7 +153,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 		bg = tk.FillSecondary
 	}
 	row.Background(bg)
-	overlay.Tooltip(c, row, botTooltip(b, u.App.WaitingNames(b.ID)), overlay.TooltipProps{})
+	overlay.Tooltip(c, row, botTooltip(b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
 	row.Children(func() {
 		mui.Box(c).Shrink(0).Children(func() { botAvatar(c, b.Icon, b.Color, 24) })
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
@@ -348,8 +348,8 @@ func botSubtitle(b *app.Bot, waiting []string) (text string, warning bool) {
 	return compactPath(b.Workspace), false
 }
 
-// botTooltip 把机器人状态、模型、等待与保活信息拼成悬停提示。
-func botTooltip(b *app.Bot, waiting []string) string {
+// botTooltip 把机器人状态、模型、思考等级、等待与保活信息拼成悬停提示。
+func botTooltip(b *app.Bot, waiting []string, thinking string) string {
 	state := botStateLabel(b.State)
 	if len(waiting) > 0 {
 		state += " · 等待 " + strings.Join(waiting, "、") + " 完成后唤醒"
@@ -368,6 +368,9 @@ func botTooltip(b *app.Bot, waiting []string) string {
 	}
 	if b.Model != "" {
 		state += "\n模型 " + b.Model
+	}
+	if thinking != "" {
+		state += "\n思考 " + thinking
 	}
 	return b.Name + "\n" + b.Workspace + "\n" + state
 }
@@ -430,6 +433,7 @@ func (u *UI) openBotEdit(b *app.Bot) {
 		Permission:  app.EffectivePermission(b.Permission),
 		Icon:        b.Icon,
 		Model:       b.Model,
+		Thinking:    b.Thinking,
 		Color:       b.Color,
 	}
 	u.botErr = ""
@@ -555,6 +559,9 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			botField(c, tk, "模型", false, "只对这个机器人生效；换模型会在它下次启动时重新装配", func() {
 				u.botModelPicker(c, tk)
 			})
+			botField(c, tk, "思考等级", false, "只对这个机器人生效；决定模型在回答前花多少时间思考", func() {
+				u.botThinkingPicker(c, tk)
+			})
 			botField(c, tk, "工作目录", true, "机器人进程在这个目录里启动，也是它的工作区", func() {
 				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
@@ -662,6 +669,47 @@ func (u *UI) botModelPicker(c *mui.Context, tk *theme.Tokens) {
 					FontSize(11).TextColor(tk.TextTertiary).Margin(4, 0, 0, 0)
 			}
 		})
+	})
+}
+
+// botThinkingPicker 是机器人自己的思考等级选择:第一项「跟随模型」,其余是
+// 「供应商」页维护的标签;已保存但不在当前集合里的标签仍然列出来,避免选择消失。
+//
+// 它只改 Bot.Thinking(空 = 跟随);保存时 supervisor 把这个值作为 ADA_LLM_THINKING
+// 注入该机器人的进程,最终变成模型请求里的 reasoning_effort。
+func (u *UI) botThinkingPicker(c *mui.Context, tk *theme.Tokens) {
+	d := &u.botDraft
+	choices := u.App.ThinkingChoices()
+	options := []field.SelectOption{{Value: "", Label: "跟随模型"}}
+	for _, tag := range choices {
+		options = append(options, field.SelectOption{Value: tag, Label: tag})
+	}
+	if d.Thinking != "" {
+		known := false
+		for _, tag := range choices {
+			if tag == d.Thinking {
+				known = true
+				break
+			}
+		}
+		if !known {
+			options = append(options, field.SelectOption{Value: d.Thinking, Label: d.Thinking})
+		}
+	}
+	mui.Column(c).Gap(4).Children(func() {
+		field.Select(c, &d.Thinking, field.SelectProps{
+			Variant: field.InputOutlined, Options: options, Placeholder: "跟随模型",
+		}).Label("思考等级")
+		desc := "跟随模型"
+		if def := u.App.ModelThinking(d); def != "" {
+			desc += "（" + def + "）"
+		} else {
+			desc += "（模型未配置思考等级）"
+		}
+		if d.Thinking != "" {
+			desc = "发送 reasoning_effort=" + d.Thinking
+		}
+		mui.Text(c, desc).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
 	})
 }
 

@@ -62,6 +62,20 @@ func TestUpdateBotByOps(t *testing.T) {
 		t.Fatal("目标不存在应报错")
 	}
 
+	// 改目标的思考等级:写回并重启它的进程。
+	target.State = BotRunning
+	beforeThinkStart, beforeThinkStop := len(a.Engine.(*stubEngine).started), len(a.Engine.(*stubEngine).stopped)
+	if _, err := a.UpdateBotByOps(1, "新名字", BotUpdateInput{Thinking: strp("high")}); err != nil {
+		t.Fatalf("改思考等级应允许: %v", err)
+	}
+	gotThink := a.Engine.(*stubEngine)
+	if len(gotThink.stopped) != beforeThinkStop+1 || len(gotThink.started) != beforeThinkStart+1 {
+		t.Fatalf("思考等级变化应重启进程: started=%v stopped=%v", gotThink.started, gotThink.stopped)
+	}
+	if a.BotByID(2).Thinking != "high" {
+		t.Fatalf("思考等级没有写回: %q", a.BotByID(2).Thinking)
+	}
+
 	// 把目标从工作区修改提到完全权限:发起方也是完全权限,允许,且会重启它的进程。
 	beforeStart, beforeStop := len(a.Engine.(*stubEngine).started), len(a.Engine.(*stubEngine).stopped)
 	target.State = BotRunning
@@ -90,6 +104,10 @@ func TestUpdateBotByOps(t *testing.T) {
 	}
 	if _, err := a.UpdateBotByOps(1, "小张", BotUpdateInput{Model: strp("other-model")}); err == nil {
 		t.Fatal("改自己的模型应拒绝")
+	}
+	if _, err := a.UpdateBotByOps(1, "小张", BotUpdateInput{Thinking: strp("high")}); err == nil ||
+		!strings.Contains(err.Error(), "不能修改自己") {
+		t.Fatalf("改自己的思考等级应拒绝,实际 %v", err)
 	}
 	// 改自己的名字与介绍是允许的。
 	if _, err := a.UpdateBotByOps(1, "小张", BotUpdateInput{Description: strp("改个介绍")}); err != nil {

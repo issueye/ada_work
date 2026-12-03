@@ -192,6 +192,10 @@ func addDef(h *helper) tools.ToolDef {
 					"type":        "string",
 					"description": "模型 id;不传时跟随当前供应商的默认模型",
 				},
+				"thinking": map[string]any{
+					"type":        "string",
+					"description": "思考等级标签(如 low/medium/high);不传时跟随模型配置",
+				},
 				"instruction": map[string]any{
 					"type": "string", "description": "系统提示词,描述这个机器人该怎么做事",
 				},
@@ -237,6 +241,10 @@ func updateDef(h *helper) tools.ToolDef {
 					"type":        "string",
 					"description": "模型 id;空串表示跟随供应商默认,改它会重启目标机器人的进程",
 				},
+				"thinking": map[string]any{
+					"type":        "string",
+					"description": "思考等级标签;空串表示跟随模型配置,改它会重启目标机器人的进程",
+				},
 			},
 		}),
 		Handler: h.update,
@@ -251,6 +259,7 @@ type botInfo struct {
 	Workspace   string   `json:"workspace"`
 	Permission  string   `json:"permission"`
 	Model       string   `json:"model"`
+	Thinking    string   `json:"thinking"`
 	State       string   `json:"state"`
 	Self        bool     `json:"self"`
 	WaitingFor  []string `json:"waitingFor"`
@@ -328,6 +337,9 @@ func (h *helper) list(ctx context.Context, call tools.CallInfo) (tools.Result, e
 		}
 		if bot.Model != "" {
 			b.WriteString(", 模型: " + bot.Model)
+		}
+		if bot.Thinking != "" {
+			b.WriteString(", 思考: " + bot.Thinking)
 		}
 		if bot.Permission != "" {
 			b.WriteString(", 权限: " + permissionLabel(bot.Permission))
@@ -455,6 +467,7 @@ func (h *helper) add(ctx context.Context, call tools.CallInfo) (tools.Result, er
 		Workspace   string `json:"workspace"`
 		Permission  string `json:"permission"`
 		Model       string `json:"model"`
+		Thinking    string `json:"thinking"`
 		Instruction string `json:"instruction"`
 		Description string `json:"description"`
 	}
@@ -470,6 +483,7 @@ func (h *helper) add(ctx context.Context, call tools.CallInfo) (tools.Result, er
 		"workspace":   args.Workspace,
 		"permission":  args.Permission,
 		"model":       args.Model,
+		"thinking":    args.Thinking,
 		"instruction": args.Instruction,
 		"description": args.Description,
 	}, &out); err != nil {
@@ -510,6 +524,7 @@ func (h *helper) update(ctx context.Context, call tools.CallInfo) (tools.Result,
 		Workspace   *string `json:"workspace"`
 		Permission  *string `json:"permission"`
 		Model       *string `json:"model"`
+		Thinking    *string `json:"thinking"`
 	}
 	if err := json.Unmarshal(call.Args, &args); err != nil {
 		return failed("参数解析失败: " + err.Error()), nil
@@ -542,6 +557,10 @@ func (h *helper) update(ctx context.Context, call tools.CallInfo) (tools.Result,
 	if args.Model != nil {
 		params["model"] = *args.Model
 		changed = append(changed, "模型")
+	}
+	if args.Thinking != nil {
+		params["thinking"] = *args.Thinking
+		changed = append(changed, "思考等级")
 	}
 	if len(changed) == 0 {
 		return failed("没有要修改的字段"), nil

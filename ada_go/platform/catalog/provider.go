@@ -43,6 +43,13 @@ func ApplySwitch(manifests []*plugin.Manifest, sw Switch) error {
 	return nil
 }
 
+// Enabled 报告 preset 里是否有这个清单 id 且未被禁用。它只读清单数据,
+// 让宿主在「没显式选 provider」时判断某实现是否已经在生效,而不改写它的启用状态。
+func Enabled(manifests []*plugin.Manifest, id string) bool {
+	m := findManifest(manifests, id)
+	return m != nil && !m.Disabled
+}
+
 // PickModel 按 provider 清单的 models/defaultModel 选模型:want 在列表里就用它,
 // 否则回落到清单默认模型,再退到 fallback。它只读清单数据,不判断 provider 类型。
 func PickModel(manifests []*plugin.Manifest, id, want, fallback string) string {

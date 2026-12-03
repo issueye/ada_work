@@ -269,15 +269,44 @@ func (h *helper) run(ctx context.Context, call tools.CallInfo) (tools.Result, er
 	res, err := h.subagents.Run(ctx, h.backend, req)
 	live.close()
 	if err != nil {
-		return statusErr(err), nil
+		// 后端在「建子会话前」失败时没有可回放的内容;有子会话/回放时把两者一起带回。
+		if strings.TrimSpace(res.ChildSessionID) == "" && len(res.Transcript) == 0 {
+			return statusErr(err), nil
+		}
+		res.Error = err.Error()
+		if res.Status == "" {
+			switch {
+			case seamerr.Is(err, seamerr.ErrTimeout):
+				res.Status = tools.StatusTimeout
+			case seamerr.Is(err, seamerr.ErrDenied):
+				res.Status = tools.StatusDenied
+			default:
+				res.Status = tools.StatusError
+			}
+		}
 	}
 	summary := strings.TrimSpace(res.Summary)
+	if summary == "" {
+		summary = transcriptFallback(res.Transcript)
+	}
 	if res.Error != "" {
-		if summary == "" {
-			summary = res.Error
-		} else {
-			summary += "\n(" + res.Error + ")"
+		// 技术错误留在 details;对父模型只说清楚「为什么没完成」,避免把
+		// EUNAVAILABLE/context deadline 这类底层串当结论。
+		reason := res.Error
+		switch res.Status {
+		case tools.StatusTimeout:
+			reason = "超过运行时限"
+		case tools.StatusDenied:
+			reason = "被策略拒绝"
 		}
+		if summary == "" {
+			summary = reason
+		} else {
+			summary += "\n(" + reason + ")"
+		}
+	}
+	if summary == "" {
+		summary = "（子代理运行结束，但没有产出文本摘要）"
 	}
 	text, truncated := clip(summary, h.resultMax)
 	if truncated {
@@ -301,7 +330,7 @@ func (h *helper) run(ctx context.Context, call tools.CallInfo) (tools.Result, er
 		"childSessionId": res.ChildSessionID, "agent": name, "description": in.Description,
 		"model": res.Model, "status": st, "steps": res.Steps, "toolCalls": res.ToolCalls,
 		"usage": res.Usage, "truncated": truncated, "transcript": res.Transcript,
-		"startedAt": res.Started, "endedAt": res.Ended,
+		"error": res.Error, "startedAt": res.Started, "endedAt": res.Ended,
 	}})
 	var usage *llm.Usage
 	if res.Usage.InputTokens != 0 || res.Usage.OutputTokens != 0 || res.Usage.CacheRead != 0 {
@@ -336,9 +365,11 @@ type liveState struct {
 }
 
 const (
-	liveInterval   = 200 * time.Millisecond
-	maxLiveEntries = 24
-	maxLiveChars   = 12 << 10
+	liveInterval = 200 * time.Millisecond
+	// 运行期快照要覆盖一次多步探索的可见过程(实时抽屉直接读它);
+	// 最终 Result 另有独立、更大的回放预算。
+	maxLiveEntries = 64
+	maxLiveChars   = 48 << 10
 )
 
 func newLiveState(start time.Time, agent, description, model string) *liveState {
@@ -523,6 +554,26 @@ func (h *helper) scope(ctx context.Context, want tools.Scope) (tools.Scope, erro
 		}
 	}
 	return out, nil
+}
+
+// transcriptFallback 在子代理没有返回摘要时,从回放里取最后一段可用进展:
+// 优先最后一条助手正文,没有再退到最后一次工具结果。
+func transcriptFallback(entries []subagent.TranscriptEntry) string {
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		if e.Kind == "assistant" && strings.TrimSpace(e.Text) != "" {
+			s, _ := clip(strings.TrimSpace(e.Text), 2000)
+			return s
+		}
+	}
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		if e.Kind == "tool" && strings.TrimSpace(e.Text) != "" {
+			s, _ := clip(strings.TrimSpace(e.Text), 1200)
+			return "最后工具结果:\n" + s
+		}
+	}
+	return ""
 }
 
 func clip(s string, max int) (string, bool) {

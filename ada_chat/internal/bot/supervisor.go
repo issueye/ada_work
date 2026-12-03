@@ -315,6 +315,11 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	if model != "" {
 		env = setEnv(env, "ADA_LLM_MODEL", model)
 	}
+	// 思考等级同样只对这个机器人生效:显式选择优先,否则跟随模型配置。
+	// 空值不注入,让 agent 不必区分「没设置」与「设为空」。
+	if thinking := strings.TrimSpace(s.app.EffectiveThinking(b)); thinking != "" {
+		env = setEnv(env, "ADA_LLM_THINKING", thinking)
+	}
 	if key := strings.TrimSpace(s.app.Prefs.APIKey); key != "" {
 		env = setEnv(env, "ADA_LLM_API_KEY", key)
 	}

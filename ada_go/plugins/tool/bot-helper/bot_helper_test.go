@@ -207,7 +207,7 @@ func TestBotHelperAdd(t *testing.T) {
 	reg := mount(t, fake)
 	res := invoke(t, reg, "bot_add", "s1", map[string]any{
 		"name": "小林", "workspace": "E:/c", "permission": "workspace-write",
-		"instruction": "先读代码", "description": "代码助手",
+		"thinking": "high", "instruction": "先读代码", "description": "代码助手",
 	})
 	if res.Status != seamtools.StatusOK {
 		t.Fatalf("添加结果不符: %+v", res)
@@ -219,7 +219,7 @@ func TestBotHelperAdd(t *testing.T) {
 	}
 	params := fake.sentParams()
 	if params["workspace"] != "E:/c" || params["permission"] != "workspace-write" ||
-		params["instruction"] != "先读代码" {
+		params["thinking"] != "high" || params["instruction"] != "先读代码" {
 		t.Fatalf("添加参数没有原样传给宿主: %+v", params)
 	}
 	if !fake.called("bot/add") {
@@ -244,7 +244,7 @@ func TestBotHelperUpdate(t *testing.T) {
 	fake := &fakeClient{caps: acpseam.Capabilities{Extensions: []string{"bot"}}}
 	reg := mount(t, fake)
 	res := invoke(t, reg, "bot_update", "s1", map[string]any{
-		"to": "小林", "name": "新名字", "permission": "workspace-write",
+		"to": "小林", "name": "新名字", "permission": "workspace-write", "thinking": "low",
 	})
 	if res.Status != seamtools.StatusOK {
 		t.Fatalf("修改结果不符: %+v", res)
@@ -254,7 +254,8 @@ func TestBotHelperUpdate(t *testing.T) {
 		t.Fatalf("结果文本应带上名字与改动的字段: %s", out)
 	}
 	params := fake.sentParams()
-	if params["to"] != "小林" || params["name"] != "新名字" || params["permission"] != "workspace-write" {
+	if params["to"] != "小林" || params["name"] != "新名字" || params["permission"] != "workspace-write" ||
+		params["thinking"] != "low" {
 		t.Fatalf("修改参数没有原样传给宿主: %+v", params)
 	}
 	// 没传的字段不应带过去:宿主用 nil 表示「保持原值」,多传一个空串会把它清空。

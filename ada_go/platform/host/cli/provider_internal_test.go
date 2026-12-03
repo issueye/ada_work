@@ -104,6 +104,53 @@ func TestProviderOverrideEmptyAndUnknown(t *testing.T) {
 	}
 }
 
+// TestProviderOverrideThinking 守住思考等级的宿主通道:ADA_LLM_THINKING 写进
+// llm-openai 的 reasoningEffort;没设置时不覆盖 preset 的配置。
+func TestProviderOverrideThinking(t *testing.T) {
+	ms := providerManifests()
+	env := map[string]string{"ADA_LLM_PROVIDER": "openai", "ADA_LLM_THINKING": "high"}
+	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
+		t.Fatalf("覆盖失败: %v", err)
+	}
+	if got := manifestByID(ms, "llm-openai").Config["reasoningEffort"]; got != "high" {
+		t.Fatalf("思考等级未写入: %v", got)
+	}
+
+	ms = providerManifests()
+	env = map[string]string{"ADA_LLM_PROVIDER": "openai"}
+	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
+		t.Fatalf("覆盖失败: %v", err)
+	}
+	if _, ok := manifestByID(ms, "llm-openai").Config["reasoningEffort"]; ok {
+		t.Fatalf("没设置思考等级时不应写配置: %v", manifestByID(ms, "llm-openai").Config)
+	}
+}
+
+// TestProviderOverrideThinkingWithoutProvider 没显式选 provider 时,preset 已启用
+// llm-openai 才应用思考等级;被禁用时不把它打开,也不动它的配置。
+func TestProviderOverrideThinkingWithoutProvider(t *testing.T) {
+	ms := providerManifests()
+	ms[2].Disabled = false
+	env := map[string]string{"ADA_LLM_THINKING": "low"}
+	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
+		t.Fatalf("覆盖失败: %v", err)
+	}
+	if got := manifestByID(ms, "llm-openai").Config["reasoningEffort"]; got != "low" {
+		t.Fatalf("已启用的 llm-openai 应拿到思考等级: %v", got)
+	}
+
+	ms = providerManifests()
+	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
+		t.Fatalf("覆盖失败: %v", err)
+	}
+	if !manifestByID(ms, "llm-openai").Disabled {
+		t.Fatal("preset 禁用的 provider 不应被思考等级打开")
+	}
+	if _, ok := manifestByID(ms, "llm-openai").Config["reasoningEffort"]; ok {
+		t.Fatal("被禁用的 provider 不应写入思考等级")
+	}
+}
+
 func manifestByID(manifests []*plugin.Manifest, id string) *plugin.Manifest {
 	for _, m := range manifests {
 		if m.ID == id {

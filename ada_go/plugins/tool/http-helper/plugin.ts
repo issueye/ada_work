@@ -415,6 +415,11 @@ function responseText(res: Response, method: string, clean: boolean): renderedBo
 			cleaned = true
 		}
 	}
+	if (cleaned) {
+		// 清洗只保留可见文本:脚本、内联 JSON、表格属性都会消失。模型常把
+		// 「清洗后变短」误判成宿主截断,这里把两个大小都写出来并给出原文开关。
+		lines.push("[HTML 已清洗: 原文 " + res.body.length + " B → 可见文本 " + utf8Len(text) + " B;脚本/内联 JSON 不保留,需要完整原文请传 clean:false]")
+	}
 	lines.push("---")
 	lines.push(text === "" ? "(空响应)" : text)
 	let joined = lines.join("\n")

@@ -4,6 +4,8 @@ package subagentlocal_test
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,7 +43,7 @@ func (f *fakeRunner) RunScoped(ctx context.Context, sess session.Session, _ stri
 		Usage: llm.Usage{InputTokens: 5, OutputTokens: 2}}, nil
 }
 
-func newApp(t *testing.T, cfg map[string]any, runner *fakeRunner) *kernel.App {
+func newApp(t *testing.T, cfg map[string]any, runner seamagent.ScopedRunner) *kernel.App {
 	t.Helper()
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
@@ -92,6 +94,46 @@ func TestLocalCreatesChildSession(t *testing.T) {
 	}
 	if res.Summary != "child done" {
 		t.Fatalf("摘要 = %q", res.Summary)
+	}
+}
+
+// fallbackRunner 模拟「超时且没有最终正文」:只写一条助手进展,然后返回空文本+超时错误。
+type fallbackRunner struct{}
+
+func (f *fallbackRunner) Open(context.Context, session.Meta) (session.Session, error) {
+	return nil, nil
+}
+func (f *fallbackRunner) Run(context.Context, session.Session, string) (seamagent.Result, error) {
+	return seamagent.Result{}, nil
+}
+func (f *fallbackRunner) RunScoped(_ context.Context, sess session.Session, _ string, _ seamagent.RunOptions) (seamagent.Result, error) {
+	msg := llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "最后进展:已定位到传输层"}}}
+	data, _ := json.Marshal(map[string]any{"message": msg})
+	if _, err := sess.Append(session.Event{Type: session.TypeAssistantMessage, Data: data}); err != nil {
+		return seamagent.Result{}, err
+	}
+	return seamagent.Result{}, context.DeadlineExceeded
+}
+
+// TestLocalTimeoutKeepsPartialSummary 守住超时摘要:没有最终正文时,用回放里的最后进展补摘要。
+func TestLocalTimeoutKeepsPartialSummary(t *testing.T) {
+	app := newApp(t, map[string]any{"maxDepth": 1}, &fallbackRunner{})
+	raw, _ := app.Root().Service("subagent")
+	reg := raw.(*subagent.Registry)
+	res, err := reg.Run(context.Background(), "", subagent.Request{
+		ParentSessionID: "p", Agent: "explore", Prompt: "x", Depth: 1,
+	})
+	if err != nil {
+		t.Fatalf("Run 应把错误放进 Result: %v", err)
+	}
+	if res.Status != tools.StatusTimeout {
+		t.Fatalf("状态 = %s", res.Status)
+	}
+	if !strings.Contains(res.Summary, "最后进展") || !strings.Contains(res.Summary, "运行未完成") {
+		t.Fatalf("超时摘要应带最后进展: %q", res.Summary)
+	}
+	if len(res.Transcript) == 0 {
+		t.Fatal("应保留子会话回放")
 	}
 }
 

@@ -718,10 +718,19 @@ func pluginHostDirs(manifests []*plugin.Manifest) []string {
 func providerOverride(manifests []*plugin.Manifest, getenv func(string) string) error {
 	switch provider := strings.ToLower(strings.TrimSpace(getenv("ADA_LLM_PROVIDER"))); provider {
 	case "":
-		return nil
+		// 没显式选 provider 时仍然要让思考等级生效:preset 已启用 llm-openai 才写进它的配置。
+		thinking := strings.TrimSpace(getenv("ADA_LLM_THINKING"))
+		if thinking == "" || !catalog.Enabled(manifests, "llm-openai") {
+			return nil
+		}
+		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-openai", Config: map[string]any{"reasoningEffort": thinking}})
 	case "openai":
 		model := catalog.PickNonBlank(getenv("ADA_LLM_MODEL"), openai.DefaultModel)
-		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-openai", DisableID: "llm-replay", AgentID: "agent-loop", Model: model, Config: map[string]any{"endpoint": catalog.PickNonBlank(getenv("ADA_LLM_ENDPOINT"), openai.DefaultEndpoint), "model": model, "apiKeyEnv": "ADA_LLM_API_KEY"}})
+		conf := map[string]any{"endpoint": catalog.PickNonBlank(getenv("ADA_LLM_ENDPOINT"), openai.DefaultEndpoint), "model": model, "apiKeyEnv": "ADA_LLM_API_KEY"}
+		if thinking := strings.TrimSpace(getenv("ADA_LLM_THINKING")); thinking != "" {
+			conf["reasoningEffort"] = thinking
+		}
+		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-openai", DisableID: "llm-replay", AgentID: "agent-loop", Model: model, Config: conf})
 	case "replay":
 		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-replay", DisableID: "llm-openai", AgentID: "agent-loop", Model: catalog.PickModel(manifests, "llm-replay", getenv("ADA_LLM_MODEL"), "replay")})
 	default:

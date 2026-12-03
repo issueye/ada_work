@@ -69,6 +69,44 @@ func TestRealOpenAI(t *testing.T) {
 	}
 }
 
+// TestWireReasoningEffort 守住思考等级:配置了 reasoningEffort 就随每次请求发送
+// reasoning_effort;没配置时请求体里不出现这个字段(不支持推理的端点才不会 400)。
+func TestWireReasoningEffort(t *testing.T) {
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer srv.Close()
+
+	req := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: "hi"}}}}}
+	with := openai.Options{Endpoint: srv.URL, Model: "m", ReasoningEffort: " high "}
+	p, err := openai.New(with)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Complete(context.Background(), req); err != nil {
+		t.Fatalf("Complete 失败: %v", err)
+	}
+	if got := bodies[0]["reasoning_effort"]; got != "high" {
+		t.Fatalf("reasoning_effort = %v", got)
+	}
+
+	plain, err := openai.New(openai.Options{Endpoint: srv.URL, Model: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plain.Complete(context.Background(), req); err != nil {
+		t.Fatalf("Complete 失败: %v", err)
+	}
+	if _, ok := bodies[1]["reasoning_effort"]; ok {
+		t.Fatalf("没配置思考等级时不应发送 reasoning_effort: %v", bodies[1])
+	}
+}
+
 func reasoningOf(m llm.Message) string {
 	for _, b := range m.Content {
 		if b.Kind == llm.BlockReasoning {

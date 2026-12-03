@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,11 +9,115 @@ import (
 )
 
 // withStatePath 把状态文件换到临时路径；返回恢复函数。
+// 同时关闭历史位置探测,避免把本机真实的 state.json 读进夹具。
 func withStatePath(t *testing.T, path string) {
 	t.Helper()
 	old := statePath
+	oldProbe := probeLegacy
+	probeLegacy = false
 	statePath = func() (string, error) { return path, nil }
-	t.Cleanup(func() { statePath = old })
+	t.Cleanup(func() {
+		statePath = old
+		probeLegacy = oldProbe
+	})
+}
+
+// TestRestoreFallsBackToBackup 守住「状态文件损坏时不静默空工作台」:
+// 从 .bak 恢复,且下一次保存不能把损坏的主文件覆盖进唯一备份。
+func TestRestoreFallsBackToBackup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	withStatePath(t, path)
+
+	bak, err := json.Marshal(savedState{
+		Version: stateSchema, NextID: 8,
+		Bots:     []*Bot{{ID: 3, Name: "小张", Workspace: dir}},
+		Sessions: []*Session{{ID: 4, BotID: 3, Title: "旧会话"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".bak", bak, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{ broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	a := &App{}
+	a.restore()
+	if len(a.Bots) != 1 || a.Bots[0].Name != "小张" || len(a.Sessions) != 1 {
+		t.Fatalf("应从备份恢复机器人与会话: bots=%d sessions=%d", len(a.Bots), len(a.Sessions))
+	}
+	if a.stateHealthy {
+		t.Fatal("从备份恢复后主文件仍不健康,不应标记为 healthy")
+	}
+
+	// 保存后主文件恢复健康;备份不能被刚才的坏文件覆盖。
+	if err := a.SaveState(); err != nil {
+		t.Fatalf("保存失败: %v", err)
+	}
+	var kept savedState
+	raw, err := os.ReadFile(path + ".bak")
+	if err != nil || json.Unmarshal(raw, &kept) != nil || len(kept.Bots) != 1 {
+		t.Fatalf("保存后备份应保持可用: %v %+v", err, kept)
+	}
+	if _, ok := readState(path); !ok {
+		t.Fatal("保存后主文件应可解析")
+	}
+}
+
+// TestRestoreMissingMainUsesBackup 守住主文件丢失但备份还在的场景(重新打包/换包后)。
+func TestRestoreMissingMainUsesBackup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	withStatePath(t, path)
+	bak, _ := json.Marshal(savedState{
+		Version: stateSchema, Bots: []*Bot{{ID: 2, Name: "通用助手", Workspace: dir}},
+	})
+	if err := os.WriteFile(path+".bak", bak, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{}
+	a.restore()
+	if len(a.Bots) != 1 || a.Bots[0].Name != "通用助手" {
+		t.Fatalf("主文件缺失时应回退到备份: %+v", a.Bots)
+	}
+}
+
+// TestRestoreLegacyLocation 守住换包/换安装位置后的旧状态找回:默认位置没有文件时,
+// 探测历史目录并把解析出的状态恢复到内存(下一次保存写到当前默认位置)。
+func TestRestoreLegacyLocation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	withStatePath(t, path)
+	// 这个用例本身就是验证历史位置探测,单独打开它。
+	probeLegacy = true
+	local := t.TempDir()
+	t.Setenv("LOCALAPPDATA", local)
+	legacy := filepath.Join(local, "ada_chat", "state.json")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bak, _ := json.Marshal(savedState{
+		Version: stateSchema, Bots: []*Bot{{ID: 5, Name: "旧位置机器人", Workspace: dir}},
+	})
+	if err := os.WriteFile(legacy, bak, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	a := &App{}
+	a.restore()
+	if len(a.Bots) != 1 || a.Bots[0].Name != "旧位置机器人" {
+		t.Fatalf("应从历史位置恢复机器人: %+v", a.Bots)
+	}
+	// 保存后数据落到当前默认路径,旧位置保持只读来源。
+	if err := a.SaveState(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readState(path); !ok {
+		t.Fatal("保存后当前 state.json 应可解析")
+	}
 }
 
 func TestSaveAndRestoreState(t *testing.T) {

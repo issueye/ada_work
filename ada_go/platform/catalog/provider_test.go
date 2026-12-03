@@ -69,6 +69,20 @@ func TestApplySwitchKeepsModelWithoutValue(t *testing.T) {
 	}
 }
 
+// TestEnabled 守住「preset 里是否已有一个生效的实现」:存在且未禁用才算启用。
+func TestEnabled(t *testing.T) {
+	ms := manifestsForProvider()
+	if Enabled(ms, "llm-openai") {
+		t.Fatal("Disabled 的清单不算启用")
+	}
+	if !Enabled(ms, "llm-replay") {
+		t.Fatal("未禁用的清单应算启用")
+	}
+	if Enabled(ms, "missing") {
+		t.Fatal("不存在的清单不算启用")
+	}
+}
+
 // TestPickModel 守住模型选择:want 在 models 列表里就用它;否则回落默认模型与 fallback。
 func TestPickModel(t *testing.T) {
 	ms := []*plugin.Manifest{

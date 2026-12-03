@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,10 @@ const stateSchema = 1
 
 // statePath 定位机器人/对话的状态文件；测试里替换成临时路径。
 var statePath = defaultStatePath
+
+// probeLegacy 控制是否探测历史状态位置;测试/自定义状态路径时关闭,
+// 避免把本机真实的 state.json 读进夹具。
+var probeLegacy = true
 
 func defaultStatePath() (string, error) {
 	dir, err := os.UserConfigDir()
@@ -35,6 +40,9 @@ type savedState struct {
 }
 
 // SaveState 把机器人、对话与 id 计数原子写入状态文件。
+//
+// 只有主文件当前是健康的,才在覆盖前留一份上一版 .bak;主文件损坏时恢复流程
+// 会用 .bak 兜底,若这里再无条件拷贝会把唯一备份覆盖成坏文件。
 func (a *App) SaveState() error {
 	path, err := statePath()
 	if err != nil {
@@ -47,9 +55,16 @@ func (a *App) SaveState() error {
 	if err != nil {
 		return err
 	}
-	// 覆盖前留一份上一版:测试/误操作把状态写空时,还能把机器人捞回来。
-	if old, rerr := os.ReadFile(path); rerr == nil && len(old) > 0 {
-		_ = os.WriteFile(path+".bak", old, 0o600)
+	if a.stateHealthy {
+		if old, rerr := os.ReadFile(path); rerr == nil && len(old) > 0 {
+			_ = os.WriteFile(path+".bak", old, 0o600)
+		}
+	} else if _, ok := readState(path); ok {
+		// 还没有经过 restore(例如测试或首次运行状态健康)时,主文件能解析才备份;
+		// 损坏的主文件不能覆盖唯一的 .bak。
+		if old, rerr := os.ReadFile(path); rerr == nil && len(old) > 0 {
+			_ = os.WriteFile(path+".bak", old, 0o600)
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -62,32 +77,102 @@ func (a *App) SaveState() error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	a.stateHealthy = true
 	return nil
 }
 
 // SetStatePath 覆盖状态文件位置,返回恢复函数。只给宿主集成测试/工具用;生产代码不要调用。
 func SetStatePath(path string) (restore func()) {
 	old := statePath
+	oldProbe := probeLegacy
+	probeLegacy = false
 	statePath = func() (string, error) { return path, nil }
-	return func() { statePath = old }
+	return func() {
+		statePath = old
+		probeLegacy = oldProbe
+	}
 }
 
 // persist 是保存的尽力而为版本：保存失败不该打断聊天。
 func (a *App) persist() { _ = a.SaveState() }
 
-// restore 读取上次落盘的机器人、对话与 id 计数；文件缺失或损坏时保持空工作台。
+// legacyStatePaths 返回历史安装可能使用的状态文件位置。
+// 只读探测:找不到就忽略,不作为新的写入位置。
+func legacyStatePaths(current string) []string {
+	var out []string
+	add := func(p string) {
+		p = filepath.Clean(p)
+		if p == "" || p == current {
+			return
+		}
+		for _, seen := range out {
+			if seen == p {
+				return
+			}
+		}
+		out = append(out, p)
+	}
+	// 旧版本可能把状态放在 LocalAppData,或直接放在包/可执行文件旁。
+	if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
+		add(filepath.Join(local, "ada_chat", "state.json"))
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		add(filepath.Join(dir, "state.json"))
+		add(filepath.Join(dir, "..", "state.json"))
+	}
+	return out
+}
+
+// StateFilePath 返回状态文件的绝对位置;给启动日志与诊断用。
+func StateFilePath() (string, error) { return statePath() }
+
+// readState 读取并校验一份状态文件;缺失、损坏或版本不符都返回 false。
+func readState(path string) (savedState, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return savedState{}, false
+	}
+	var st savedState
+	if err := json.Unmarshal(data, &st); err != nil || st.Version != stateSchema {
+		return savedState{}, false
+	}
+	return st, true
+}
+
+// restore 读取上次落盘的机器人、对话与 id 计数;主文件缺失或损坏时回退到 .bak。
+//
+// 之前这里静默返回空工作台:用户重新打包后如果状态文件一时不可读,界面就是空的,
+// 下一条操作还会覆盖掉旧文件。现在优先恢复备份,并把失败写进日志而不是静默。
 func (a *App) restore() {
 	path, err := statePath()
 	if err != nil {
 		return
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	var st savedState
-	if err := json.Unmarshal(data, &st); err != nil || st.Version != stateSchema {
-		return
+	st, ok := readState(path)
+	if ok {
+		a.stateHealthy = true
+	} else if st, ok = readState(path + ".bak"); ok {
+		log.Printf("状态文件不可用,已从备份恢复: %s.bak", path)
+	} else {
+		// 换包/换安装位置后,旧状态可能落在别的目录:只读探测几个历史位置,
+		// 恢复出的内容会在下一次保存时写到当前默认路径。
+		probes := []string{}
+		if probeLegacy {
+			probes = legacyStatePaths(path)
+		}
+		for _, legacy := range probes {
+			if st, ok = readState(legacy); ok {
+				log.Printf("已从旧位置恢复状态: %s", legacy)
+				break
+			}
+		}
+		if !ok {
+			if _, statErr := os.Stat(path); statErr == nil {
+				log.Printf("状态文件损坏且没有可用备份或旧状态: %s", path)
+			}
+			return
+		}
 	}
 	a.Bots, a.Sessions = st.Bots, st.Sessions
 	a.ActiveID, a.Workspace = st.ActiveID, st.Workspace

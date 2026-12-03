@@ -12,19 +12,29 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
+	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 type fakeBackend struct {
-	name string
-	req  subagent.Request
+	name   string
+	req    subagent.Request
+	result *subagent.Result
+	err    error
 }
 
 func (f *fakeBackend) Name() string { return f.name }
 func (f *fakeBackend) Run(_ context.Context, req subagent.Request) (subagent.Result, error) {
 	f.req = req
+	if f.err != nil || f.result != nil {
+		res := subagent.Result{}
+		if f.result != nil {
+			res = *f.result
+		}
+		return res, f.err
+	}
 	return subagent.Result{
 		ChildSessionID: "child-1", Status: tools.StatusOK, Summary: strings.Repeat("摘", 30),
 		Model: "fast", Steps: 2, ToolCalls: 1,
@@ -87,6 +97,78 @@ func parentCtx(t *testing.T, app *kernel.App) context.Context {
 		t.Fatal(err)
 	}
 	return session.WithSession(context.Background(), sess)
+}
+
+// TestTimeoutKeepsReplayAndFallbackSummary 守住超时/失败路径:即使没有最终摘要,
+// 也要把回放里的最后进展带回给父代理,并保留 transcript details。
+func TestTimeoutKeepsReplayAndFallbackSummary(t *testing.T) {
+	fake := &fakeBackend{name: "fake", result: &subagent.Result{
+		ChildSessionID: "child-timeout", Status: tools.StatusTimeout, Steps: 18, ToolCalls: 29,
+		Transcript: []subagent.TranscriptEntry{
+			{Kind: "user", Text: "分析核心层"},
+			{Kind: "assistant", Text: "最后进展:已看完 internal/netnode 的传输层"},
+		},
+	}}
+	app, tr := newApp(t, map[string]any{
+		"defaultAgent": "explore",
+		"agents": map[string]any{
+			"explore": map[string]any{"prompt": "只读探索"},
+		},
+	}, fake)
+	res, err := tr.Invoke(parentCtx(t, app), tools.CallInfo{
+		Name: "subagent", TurnID: "t", StepID: "s",
+		Args: json.RawMessage(`{"description":"查核心层","prompt":"分析"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != tools.StatusTimeout {
+		t.Fatalf("状态应保留超时: %+v", res)
+	}
+	text := string(res.Content[0].Text)
+	if !strings.Contains(text, "最后进展") || !strings.Contains(text, "[timeout]") {
+		t.Fatalf("超时结果应带最后进展: %q", text)
+	}
+	var details struct {
+		Subagent struct {
+			ChildSessionID string                     `json:"childSessionId"`
+			Status         string                     `json:"status"`
+			Transcript     []subagent.TranscriptEntry `json:"transcript"`
+		} `json:"subagent"`
+	}
+	if err := json.Unmarshal(res.Details, &details); err != nil {
+		t.Fatal(err)
+	}
+	if details.Subagent.ChildSessionID != "child-timeout" || details.Subagent.Status != "timeout" ||
+		len(details.Subagent.Transcript) != 2 {
+		t.Fatalf("details 应保留回放: %+v", details.Subagent)
+	}
+}
+
+// TestBackendErrorKeepsTranscript 守住后端返回 error 且带子会话时的路径:
+// 不能直接丢弃 details。
+func TestBackendErrorKeepsTranscript(t *testing.T) {
+	fake := &fakeBackend{
+		name: "fake",
+		result: &subagent.Result{
+			ChildSessionID: "child-err", Status: tools.StatusError,
+			Transcript: []subagent.TranscriptEntry{{Kind: "assistant", Text: "已经找到一半"}},
+		},
+		err: seamerr.New(seamerr.ErrTimeout, "fake", "读取流式响应失败", false),
+	}
+	app, tr := newApp(t, map[string]any{
+		"defaultAgent": "explore",
+		"agents":       map[string]any{"explore": map[string]any{}},
+	}, fake)
+	res, err := tr.Invoke(parentCtx(t, app), tools.CallInfo{
+		Name: "subagent", Args: json.RawMessage(`{"description":"x","prompt":"x"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Details) == 0 || !strings.Contains(string(res.Content[0].Text), "已经找到一半") {
+		t.Fatalf("错误路径也应带进展与 details: %+v", res)
+	}
 }
 
 func TestToolBuildsRequest(t *testing.T) {
