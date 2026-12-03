@@ -426,18 +426,6 @@ func TestServiceBridge(t *testing.T) {
 	}, "Go 错误未传播到组件")
 }
 
-// findAnyText 返回树里任意非空文本(宽松断言用)。
-func findAnyText(tree *widget.Node) string {
-	var got string
-	tree.Walk(func(n *widget.Node) bool {
-		if got == "" && n.Text() != "" {
-			got = n.Text()
-		}
-		return got == ""
-	})
-	return got
-}
-
 // TestHostEvent:Go → 组件事件(Notify + ctx.on),并验证卸载退订。
 const eventAUI = `
 <template>

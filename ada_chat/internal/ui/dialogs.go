@@ -218,64 +218,6 @@ func (u *UI) agentPane(c *mui.Context) {
 	})
 }
 
-func (u *UI) providerPane(c *mui.Context) {
-	f := u.settings
-	form.View(c, f, form.Props[app.Prefs]{
-		Variant: form.Borderless, Layout: form.Vertical, Gap: 8,
-	}, func() {
-		form.Group(c, f, form.GroupProps{
-			Title: "模型供应商",
-			Desc:  "选择新机器人进程使用的 LLM 供应商；已运行的进程不受影响",
-			Fixed: true,
-		}, func() {
-			form.Field(c, f, form.FieldProps{
-				Name: "provider", Label: "供应商",
-				Desc:  "跟随 preset 时由 agent.preset.json 决定",
-				Value: f.Values.Provider,
-			}, func() {
-				field.Select(c, &f.Values.Provider, field.SelectProps{
-					Variant: field.InputOutlined,
-					Options: []field.SelectOption{
-						{Value: "", Label: "跟随 preset"},
-						{Value: "openai", Label: "OpenAI 兼容", Icon: lucide.Cloud()},
-						{Value: "replay", Label: "Replay（离线脚本）", Icon: lucide.Play()},
-					},
-				}).Label("供应商")
-			})
-			switch f.Values.Provider {
-			case "openai":
-				form.Field(c, f, form.FieldProps{
-					Name: "endpoint", Label: "Endpoint",
-					Desc:  "OpenAI 兼容的 /v1 地址；留空用官方端点",
-					Value: f.Values.Endpoint,
-				}, func() {
-					field.Input(c, &f.Values.Endpoint, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "https://api.openai.com/v1",
-					}).Label("Endpoint")
-				})
-				form.Field(c, f, form.FieldProps{
-					Name: "model", Label: "模型",
-					Desc:  "请求时使用的模型 ID；留空用 gpt-4o-mini",
-					Value: f.Values.Model,
-				}, func() {
-					field.Input(c, &f.Values.Model, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "gpt-4o-mini",
-					}).Label("模型")
-				})
-				form.Field(c, f, form.FieldProps{
-					Name: "apiKey", Label: "API Key",
-					Desc:  "保存在本机 config.json；留空时读 ADA_LLM_API_KEY",
-					Value: f.Values.APIKey,
-				}, func() { u.apiKeyInput(c, &f.Values.APIKey) })
-			case "replay":
-				display.Text(c, "Replay 使用 preset 里的离线脚本，不会访问网络。", display.TextProps{
-					Type: display.TextSecondary, FontSize: 12,
-				})
-			}
-		})
-	})
-}
-
 func (u *UI) generalPane(c *mui.Context) {
 	f := u.settings
 	form.View(c, f, form.Props[app.Prefs]{

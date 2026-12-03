@@ -365,13 +365,6 @@ func newFSPolicy(p FSPermission) (*fsPolicy, error) {
 	return pol, nil
 }
 
-func (p *fsPolicy) mount() string {
-	if p == nil {
-		return ""
-	}
-	return p.perm.Mount
-}
-
 func (p *fsPolicy) virtual(v string) (string, error) {
 	if strings.TrimSpace(v) == "" {
 		return "", deny("fs", "read", v, "空路径", "EACCES")

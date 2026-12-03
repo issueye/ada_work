@@ -17,9 +17,6 @@ import (
 	"ada_chat/internal/app"
 )
 
-// defaultThinkingTags 是思考级别的默认标签;用户可以在模型编辑器里移除/新增。
-var defaultThinkingTags = []string{"low", "medium", "high"}
-
 // —— 供应商管理:左侧列表 + 右侧[供应商信息][模型列表] ——
 
 func (u *UI) providerManager(c *mui.Context) {
