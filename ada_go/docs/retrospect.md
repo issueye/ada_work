@@ -137,14 +137,28 @@ memory-helper 记住的是「用户说过的稳定事实」。**不要**把同�
 - 事件里的文本已截断,长回答的尾部不参与判定;
 - 记忆是词面召回,同义改写的问法可能命中不到;
 - 记忆文件是工作区普通文件,只读工作区/沙箱/caps 策略下会写入失败(失败只记日志);
+- 回顾在 goroutine 里跑,进程退出或插件卸载时这次回顾会丢:一次性宿主(`ada agent`)只完成回合就退出,
+  看不到记忆;要看到就用常驻宿主(ACP、桌面);
 - 回顾驱动串行执行,同一时刻只有一次回顾,避免读改写丢更新。
 
 ## 9. 验证
 
 ```powershell
-go test ./plugins/core/retrospect-driver/...   # 触发、aborted 跳过
+go test ./plugins/core/retrospect-driver/...                # 触发、aborted 跳过
 go test ./platform/bridge/ -run TestJSSessionRetrospect -v  # 判定→写文件→召回
 go run ./cmd/ada plan --preset examples/retrospect/preset.json
 ```
 
-示例: [examples/retrospect/](../examples/retrospect/)(回放 provider + 空工作区)。
+端到端要用**常驻宿主**(ACP):回顾在事件之后异步跑,一次性命令退出会把它掐掉。
+用 [examples/retrospect/](../examples/retrospect/) 的回放 provider,按 ACP 顺序
+`initialize → session/new → session/prompt` 发一轮,约 2 秒后记忆文件出现:
+
+```text
+  [js] 回顾已装配:/workspace/.ada/retrospect.json
+  [js] 回顾:写入 1 条 总结 — 用户明确了语言偏好
+```
+
+写入位置是 `/workspace/.ada/retrospect.json`。没有挂 workspace provider 时,
+`/workspace` 落到宿主进程的工作目录(在 `ada_go` 下运行就是 `ada_go/.ada/retrospect.json`);
+产品宿主绑定了真实工作区时,它落在那个工作区里。`ada agent` 这类一次性命令只完成回合、
+不等回顾,所以看不到文件——这是 §8 记录的同一条边界。

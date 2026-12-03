@@ -4,6 +4,7 @@
     "../../plugins"
   ],
   "enable": [
+    "agent-control",
     "agent-loop",
     "approval-gate",
     "compaction-basic",
@@ -13,6 +14,7 @@
     "plan",
     "retrospect",
     "retrospect-driver",
+    "seam-acp",
     "seam-approval",
     "seam-fs",
     "seam-llm",
@@ -39,9 +41,6 @@
     },
     "compaction-basic": {
       "keepRecent": 8
-    },
-    "fs-local": {
-      "workspace": "examples/retrospect/workspace"
     },
     "llm-replay": {
       "defaultModel": "replay",
