@@ -203,7 +203,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	// 自然结束。调用方必须通过 ctx 超时或取消承担兜底责任。
 	for step := 1; ; step++ {
 		if err := ctx.Err(); err != nil {
-			return a.abort(sess, turn, res, err)
+			return a.abort(ctx, sess, turn, res, userText, err)
 		}
 		res.Steps = step
 
@@ -227,11 +227,11 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		}
 		asm, err := a.prompts.Assemble(ctx, asmInput)
 		if err != nil {
-			return a.abort(sess, turn, res, err)
+			return a.abort(ctx, sess, turn, res, userText, err)
 		}
 
 		if err := a.checkContext(ctx, sess); err != nil {
-			return a.abort(sess, turn, res, err)
+			return a.abort(ctx, sess, turn, res, userText, err)
 		}
 		req := llm.Request{
 			Model: model.ID, Messages: a.render(sess),
@@ -242,14 +242,14 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 
 		if a.bus != nil {
 			if v, err := a.bus.Waterfall(ctx, llm.EventRequest, &req); err != nil {
-				return a.abort(sess, turn, res, err)
+				return a.abort(ctx, sess, turn, res, userText, err)
 			} else if r, ok := v.(*llm.Request); ok && r != nil {
 				req = *r
 			}
 		}
 		provider, err := a.llms.Get("")
 		if err != nil {
-			return a.abort(sess, turn, res, err)
+			return a.abort(ctx, sess, turn, res, userText, err)
 		}
 		resp, err := provider.Stream(ctx, req, func(d llm.Delta) error {
 			if a.bus != nil {
@@ -273,7 +273,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			if a.bus != nil {
 				a.bus.EmitContext(ctx, llm.EventError, err)
 			}
-			return a.abort(sess, turn, res, err)
+			return a.abort(ctx, sess, turn, res, userText, err)
 		}
 		res.Usage.InputTokens += resp.Usage.InputTokens
 		res.Usage.OutputTokens += resp.Usage.OutputTokens
@@ -300,7 +300,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			}); err != nil {
 				return TurnResult{}, err
 			}
-			return a.finish(sess, turn, res)
+			return a.finish(ctx, sess, turn, res, userText)
 		}
 
 		terminate := false
@@ -316,7 +316,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			return TurnResult{}, err
 		}
 		if terminate {
-			return a.finish(sess, turn, res)
+			return a.finish(ctx, sess, turn, res, userText)
 		}
 	}
 }
@@ -455,7 +455,7 @@ func (a *Agent) compactedTo(sess session.Session) uint64 {
 	return 0
 }
 
-func (a *Agent) finish(sess session.Session, turn session.TurnInfo, res TurnResult) (TurnResult, error) {
+func (a *Agent) finish(ctx context.Context, sess session.Session, turn session.TurnInfo, res TurnResult, userText string) (TurnResult, error) {
 	turn.State = session.TurnDone
 	if _, err := sess.Append(session.Event{
 		Type: session.TypeTurnEnd, TurnID: turn.ID,
@@ -463,16 +463,56 @@ func (a *Agent) finish(sess session.Session, turn session.TurnInfo, res TurnResu
 	}); err != nil {
 		return TurnResult{}, err
 	}
+	a.emitTurnEnd(ctx, sess, turn, res, userText)
 	return res, nil
 }
 
-func (a *Agent) abort(sess session.Session, turn session.TurnInfo, res TurnResult, cause error) (TurnResult, error) {
+func (a *Agent) abort(ctx context.Context, sess session.Session, turn session.TurnInfo, res TurnResult, userText string, cause error) (TurnResult, error) {
 	turn.State = session.TurnAborted
 	_, _ = sess.Append(session.Event{
 		Type: session.TypeTurnEnd, TurnID: turn.ID,
 		Data: mustJSON(turn), Source: "core/agent-loop",
 	})
+	a.emitTurnEnd(ctx, sess, turn, res, userText)
 	return res, cause
+}
+
+// turnEndTextLimit 是 EventTurnEnd 里每段文本的字数上限。
+//
+// 事件会跨 JSON 边界并广播给所有监听者;把整段会话抄进去既违反 AGENTS §5.6,
+// 也会让每个监听者都为它付一次解码成本。需要全文的插件用 ada:session.history 分页。
+const turnEndTextLimit = 4000
+
+// emitTurnEnd 广播一轮结束。它是观察事件:失败不影响这一轮的结果,
+// 也不作为任何门禁——门禁只在装饰器/服务方法里。
+func (a *Agent) emitTurnEnd(ctx context.Context, sess session.Session, turn session.TurnInfo, res TurnResult, userText string) {
+	if a.bus == nil {
+		return
+	}
+	state := string(session.TurnDone)
+	if turn.State == session.TurnAborted {
+		state = string(session.TurnAborted)
+	}
+	a.bus.EmitContext(ctx, seamagent.EventTurnEnd, seamagent.TurnEndEvent{
+		SessionID:     sess.ID(),
+		TurnID:        turn.ID,
+		State:         state,
+		Model:         res.Model,
+		UserText:      clipText(userText, turnEndTextLimit),
+		AssistantText: clipText(res.Text, turnEndTextLimit),
+		Steps:         res.Steps,
+		ToolCalls:     res.ToolCalls,
+		Usage:         res.Usage,
+	})
+}
+
+// clipText 按字数截断,并留下一个「被截断」的标记。
+func clipText(s string, limit int) string {
+	r := []rune(s)
+	if len(r) <= limit {
+		return s
+	}
+	return string(r[:limit]) + "…"
 }
 
 func (a *Agent) model(ctx context.Context, override string) (llm.ModelInfo, error) {

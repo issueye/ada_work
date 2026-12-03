@@ -123,6 +123,7 @@ export function apply(ctx, config) {
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec）、
   `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history）、
   `ada:store`、`ada:prompt`（hasSystemSection / insertSystemSection：判断或插入一条系统段，按 marker 去重）、
+  `ada:llm`（complete：一次独立的模型调用，见 [retrospect.md](retrospect.md) §6）、
   `node:*`（宿主内置的 Node 兼容模块，见 [node-compat.md](node-compat.md)）。
 - 可用全局：`fetch`/`Headers`/`Request`/`Response`/`URL`/`ReadableStream`/`AbortController`
   （执行层安装的 moejs `webapi`，见 [node-compat.md](node-compat.md) §5.4）；没有 `console`，

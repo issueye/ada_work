@@ -1700,6 +1700,8 @@ preset 的形态（数据，不是代码）：
 
 **网络不在强制点范围内**：ADR 0011 决定 Node 网络模块直连标准库，ADR 0012 进一步移除了 `seam/net`、`net-guard`、`net-observe`。因此本表与 §13.3 都不再列 `net.fetch`；需要「能读文件但不能外传」的产品，应靠 `secrets` 按名授权 + 不在 preset 里启用网络相关工具，而不是假设出站被门禁拦住。
 
+**模型调用（`ada:llm.complete`）也不在强制点范围内**：TS 插件可以发起一次独立的模型调用，与主循环共用 provider 及其装饰器（重试、计量），但不经过 `llm/request` 的 waterfall（原因见 [retrospect.md](retrospect.md) §6）。它不读写文件，成本边界由 preset 选择的模型、调用上限与触发频率决定（例如 `retrospect` 用 `minChars` 收口）；需要收紧时，在 preset 里关掉插件或在 provider 侧限流，而不是假设桥接层会拦。
+
 ### 13.2 信任等级与能力上限
 
 | trust | 来源 | 能力上限 | 签名 |

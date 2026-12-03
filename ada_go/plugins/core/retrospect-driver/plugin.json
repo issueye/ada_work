@@ -1,0 +1,11 @@
+{
+  "id": "retrospect-driver",
+  "name": "retrospect-driver",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "retrospect"
+    ]
+  }
+}

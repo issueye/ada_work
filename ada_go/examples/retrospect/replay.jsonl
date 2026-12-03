@@ -1,0 +1,2 @@
+{"response":{"message":{"role":"assistant","content":[{"kind":"text","text":"好的,以后我都用中文回答,代码注释也用中文。"}]},"usage":{"inputTokens":30,"outputTokens":12},"finish":"stop"}}
+{"response":{"message":{"role":"assistant","content":[{"kind":"text","text":"{\"action\":\"remember\",\"reason\":\"用户明确了语言偏好\",\"kinds\":[\"总结\"],\"memories\":[{\"text\":\"用户要求始终用中文回答,代码注释也用中文。\",\"tags\":[\"preference\",\"中文\"],\"importance\":4}]}"}]},"usage":{"inputTokens":120,"outputTokens":40},"finish":"stop"}}

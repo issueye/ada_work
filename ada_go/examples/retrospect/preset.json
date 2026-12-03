@@ -1,0 +1,71 @@
+{
+  "name": "retrospect",
+  "plugins": [
+    "../../plugins"
+  ],
+  "enable": [
+    "agent-loop",
+    "approval-gate",
+    "compaction-basic",
+    "fs-local",
+    "llm-openai",
+    "llm-replay",
+    "plan",
+    "retrospect",
+    "retrospect-driver",
+    "seam-approval",
+    "seam-fs",
+    "seam-llm",
+    "seam-prompts",
+    "seam-session",
+    "seam-tools",
+    "session-jsonl",
+    "session-memory",
+    "session-stats",
+    "system-prompt",
+    "tool-helper"
+  ],
+  "disable": [
+    "llm-openai",
+    "session-jsonl"
+  ],
+  "patch": {
+    "agent-loop": {
+      "model": "replay"
+    },
+    "approval-gate": {
+      "timeoutMs": 20000,
+      "tools": []
+    },
+    "compaction-basic": {
+      "keepRecent": 8
+    },
+    "fs-local": {
+      "workspace": "examples/retrospect/workspace"
+    },
+    "llm-replay": {
+      "defaultModel": "replay",
+      "models": [
+        {
+          "contextWindow": 8192,
+          "id": "replay",
+          "maxOutput": 1024
+        }
+      ],
+      "path": "examples/retrospect/replay.jsonl"
+    },
+    "retrospect": {
+      "minChars": 40
+    },
+    "retrospect-driver": {
+      "timeoutMs": 60000
+    },
+    "system-prompt": {
+      "identity": "你是 ada 的最小测试 agent。",
+      "rules": [
+        "回答尽量短。"
+      ],
+      "tools": ""
+    }
+  }
+}

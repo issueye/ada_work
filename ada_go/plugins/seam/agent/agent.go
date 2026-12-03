@@ -19,6 +19,28 @@ import (
 // 也不会写进 session。
 const EventDelta = "agent/delta"
 
+// EventTurnEnd 是一轮结束后的事件(emit,不是门禁):回顾、记忆、统计类插件
+// 从这里起步,不需要知道 agent-loop 的内部结构。
+//
+// 载荷是 TurnEndEvent,文本字段由 agent-loop 截断:事件跨 JSON 边界,
+// 不能把整段会话抄进去;需要全文的插件用 ada:session.history 自己分页读。
+const EventTurnEnd = "agent/turn-end"
+
+// TurnEndEvent 是 EventTurnEnd 的载荷。
+type TurnEndEvent struct {
+	SessionID string `json:"sessionId"`
+	TurnID    string `json:"turnId"`
+	// State 是 done 或 aborted;aborted 表示这一轮以错误或取消收场,
+	// 回顾类插件通常应当跳过它。
+	State         string    `json:"state"`
+	Model         string    `json:"model,omitempty"`
+	UserText      string    `json:"userText,omitempty"`
+	AssistantText string    `json:"assistantText,omitempty"`
+	Steps         int       `json:"steps,omitempty"`
+	ToolCalls     int       `json:"toolCalls,omitempty"`
+	Usage         llm.Usage `json:"usage,omitempty"`
+}
+
 // DeltaEvent 是 EventDelta 的载荷。
 type DeltaEvent struct {
 	SessionID string `json:"sessionId"`

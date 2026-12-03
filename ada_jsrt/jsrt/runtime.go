@@ -155,6 +155,10 @@ type Host struct {
 	// 返回事件数组 JSON;读取范围与大小上限由宿主决定。
 	SessionHistory func(ctx context.Context, from uint64, limit int) (string, error)
 	SessionRecent  func(ctx context.Context, limit int) (string, error)
+	// LLMComplete 执行一次独立的、非流式的模型调用:messagesJSON 是 llm.Message 数组,
+	// optionsJSON 是 {model, maxTokens, temperature};返回值是结果的 JSON。
+	// 用哪个 provider、是否受策略约束由宿主决定,jsrt 只负责转发。
+	LLMComplete func(ctx context.Context, messagesJSON, optionsJSON string) (string, error)
 	// StoreGet/StoreSet/StoreDelete/StoreList 是 ctx.store / ada:store 的宿主实现。
 	// 值是 JSON 字符串;Get 在键不存在时返回 "null"。
 	StoreGet    func(ctx context.Context, key string) (string, error)
@@ -777,6 +781,15 @@ func (r *Runtime) load(ctx context.Context) error {
 		}
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("session"), engine.ObjectValue(sessionObj)); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.session 失败: %w", err)
+		}
+	}
+	if r.opts.Host.LLMComplete != nil {
+		llmObj := realm.NewObject()
+		if err := llmObj.SetProp(realm, realm.KeyFromGoString("complete"), raw.Function("complete", 2, r.nativeLLMComplete(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.llm.complete 失败: %w", err)
+		}
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("llm"), engine.ObjectValue(llmObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.llm 失败: %w", err)
 		}
 	}
 	if r.opts.Host.StoreGet != nil || r.opts.Host.StoreSet != nil || r.opts.Host.StoreDelete != nil || r.opts.Host.StoreList != nil {
@@ -1845,6 +1858,34 @@ func (r *Runtime) nativeSessionRecent(raw *moejs.Runtime) moejs.NativeFunc {
 	}
 }
 
+
+// nativeLLMComplete 实现 __adaHost.llm.complete(messagesJSON, optionsJSON)。
+func (r *Runtime) nativeLLMComplete(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.LLMComplete == nil {
+			return engine.Undefined(), fmt.Errorf("llm.complete 未启用")
+		}
+		if len(args) < 1 {
+			return engine.Undefined(), fmt.Errorf("llm.complete(messagesJSON, optionsJSON) 需要参数")
+		}
+		messages, err := toString(raw, args[0])
+		if err != nil || messages == "" {
+			return engine.Undefined(), fmt.Errorf("llm.complete 的 messages 必须是非空 JSON 字符串")
+		}
+		options := ""
+		if len(args) > 1 {
+			options, err = toString(raw, args[1])
+			if err != nil {
+				return engine.Undefined(), fmt.Errorf("llm.complete 的 options 无法转换: %w", err)
+			}
+		}
+		out, err := r.opts.Host.LLMComplete(r.currentContext(), messages, options)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
 // nativeStoreGet 实现 ctx.store.get / __adaHost.store.get(key)。
 func (r *Runtime) nativeStoreGet(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {

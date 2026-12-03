@@ -120,13 +120,17 @@ func TestProvider(t *testing.T) {
 
 | 命名空间 | 例子 | 谁定义 |
 |---|---|---|
-| **总线事件**（`ctx.Emit/On/Waterfall`） | `llm/request`、`tools/pre-execute`、`fs/observe`、`turn/before` | 各 seam / core 契约 |
+| **总线事件**（`ctx.Emit/On/Waterfall`） | `llm/request`、`tools/pre-execute`、`fs/observe`、`turn/before`、`agent/turn-end` | 各 seam / core 契约 |
 | **会话事件类型**（写入 session 的 `Event.Type`） | `user/message`、`assistant/message`、`tool/result`、`turn/end` | `seam/session` §4.3 |
 
 规则：
 
 - 总线事件用**服务复数**作域（`tools/*`、`sources/*`），会话事件类型用**单数**（`tool/result`），避免同名。
 - 新增任何事件名必须先写进契约文档（AGENTS.md §7），命名不可复用。
+
+> `agent/turn-end`（`seam/agent` 的 `EventTurnEnd`）是**观察事件**:agent-loop 在一轮结束
+> (以及中止)后广播,载荷 `TurnEndEvent` 的文本已截断;它不参与任何拒绝,
+> 回顾/记忆/统计类插件从这里起步([retrospect.md](retrospect.md))。
 
 
 ---

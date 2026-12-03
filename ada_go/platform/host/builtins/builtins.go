@@ -10,6 +10,7 @@ import (
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	compaction "github.com/issueye/ada_go_v2/plugins/core/compaction-basic"
 	coreplan "github.com/issueye/ada_go_v2/plugins/core/plan"
+	retrospectdriver "github.com/issueye/ada_go_v2/plugins/core/retrospect-driver"
 	sessionstats "github.com/issueye/ada_go_v2/plugins/core/session-stats"
 	systemprompt "github.com/issueye/ada_go_v2/plugins/core/system-prompt"
 	approvalgate "github.com/issueye/ada_go_v2/plugins/policy/approval-gate"
@@ -76,6 +77,7 @@ func Plugins() map[string]func() kernel.Plugin {
 		"agent-loop":        agentloop.Plugin,
 		"agent-control":     controlgo.Plugin,
 		"session-stats":     sessionstats.Plugin,
+		"retrospect-driver": retrospectdriver.Plugin,
 		"plan":              coreplan.Plugin,
 		"compaction-basic":  compaction.Plugin,
 		"approval-gate":     approvalgate.Plugin,

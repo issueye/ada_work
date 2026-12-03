@@ -289,6 +289,12 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	if v, ok := ctx.TryService("tools"); ok {
 		toolsReg, _ = v.(*tools.Registry)
 	}
+	// llm 是可选能力:没有装 seam/llm 时 ada:llm 仍然可导入,
+	// 调用 complete 会得到「llm 服务不可用」的明确错误。
+	var llms *llm.Registry
+	if v, ok := ctx.TryService("llm"); ok {
+		llms, _ = v.(*llm.Registry)
+	}
 	var shellChain *shell.Chain
 	if v, ok := ctx.TryService("shell"); ok {
 		shellChain, _ = v.(*shell.Chain)
@@ -400,6 +406,17 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:store"] = storeMod
+	// ada:llm 让脚本发起一次独立的模型调用;模型与上限由宿主定,
+	// 并且和 agent-loop 一样先走 llm/request 的改写链。
+	llmMod, cerr := moejs.Compile("ada:llm", `const host = globalThis.__adaHost;
+export function complete(messages, options) {
+  return JSON.parse(host.llm.complete(JSON.stringify(messages || []), JSON.stringify(options || {})));
+}
+`)
+	if cerr != nil {
+		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+	}
+	modules["ada:llm"] = llmMod
 	rt, err := jsrt.New(actx, jsrt.Options{
 		Artifact:    p.opts.Artifact,
 		Logf:        p.record,
@@ -618,6 +635,10 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			StoreSet:    store.set,
 			StoreDelete: store.del,
 			StoreList:   store.list,
+			// ada:llm 的宿主实现:一次独立的模型调用,受 llm/request 策略链约束。
+			LLMComplete: func(lctx context.Context, messagesJSON, optionsJSON string) (string, error) {
+				return hostLLMComplete(llms, p.opts.Name, lctx, messagesJSON, optionsJSON)
+			},
 			Tool: func(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, invoke func(ctx context.Context, args any) (any, error)) error {
 				if toolsReg == nil {
 					return fmt.Errorf("tools 服务不可用")
