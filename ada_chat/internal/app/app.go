@@ -65,9 +65,12 @@ type Session struct {
 	// Archived 归档的对话从「今天/更早」移到「归档」;消息与 id 都保留。
 	Archived bool `json:"archived,omitempty"`
 	// Queue 是生成中排队的用户消息;当前这一轮结束时按顺序自动发出。
-	Queue    []string   `json:"queue,omitempty"`
-	BotID    int        `json:"botId"`
-	Messages []*Message `json:"messages,omitempty"`
+	Queue []string `json:"queue,omitempty"`
+	// QueueTags 与 Queue 逐项对齐:>0 表示这条排队消息是某个「等待唤醒」的触发点
+	// (值是 BotWait.ID)。等待本身不跨重启,所以它也不落盘。
+	QueueTags []int      `json:"-"`
+	BotID     int        `json:"botId"`
+	Messages  []*Message `json:"messages,omitempty"`
 	// Todo 是 agent 当前的任务计划;随会话持久化,重启后仍可查看。
 	Todo *Todo `json:"todo,omitempty"`
 	// Usage 是最近一轮的模型用量;输入框下方显示缓存命中率与上下文占比。
@@ -281,6 +284,12 @@ type Bot struct {
 	// 它注入到 ada-rpc-agent 的环境里（优先级高于全局供应商设置，低于宿主保留变量），
 	// 适合放每个机器人自己的 ADA_LLM_API_KEY / ADA_SECRET_* / endpoint 等。
 	Env map[string]string `json:"env,omitempty"`
+
+	// 保活状态是瞬时的，不落盘：Retries 是连续失败次数，-1 表示自动重启已暂停；
+	// NextRetry 是计划中的下一次自动重启；LastExit 是最近一次退出原因。
+	Retries   int       `json:"-"`
+	NextRetry time.Time `json:"-"`
+	LastExit  string    `json:"-"`
 }
 
 // BotEngine 管理机器人进程与 RPC 连接。它把状态回调到 App 的 Bot 方法。
@@ -320,6 +329,9 @@ type App struct {
 	nextID   int
 	// Approvals 是等待用户决定的升级审批，界面按队列显示；超时由 runtime 自己拒绝。
 	Approvals []Approval
+	// Waiters 是「等待唤醒」登记（见 wake.go）；只在内存里，宿主重启后清空。
+	Waiters    []BotWait
+	nextWaitID int
 	// approvalOwner 是审批 id → 请求 的同步副本：窗口运行时 a.apply 是异步投递，
 	// DecideApproval 不能只靠界面队列来判断请求属于哪个机器人。
 	approvalMu    sync.Mutex
@@ -508,6 +520,7 @@ func (a *App) DeleteSession(id int) (int, bool) {
 		if s.ID != id {
 			continue
 		}
+		a.dropWaitersForSession(id)
 		a.Sessions = append(a.Sessions[:i], a.Sessions[i+1:]...)
 		if a.ActiveID == id {
 			if len(a.Sessions) == 0 {
@@ -552,6 +565,10 @@ func (a *App) ArchiveSession(id int, archived bool) bool {
 			continue
 		}
 		s.Archived = archived
+		if archived {
+			// 归档的会话不会再被唤醒:它相关等待直接作废,避免目标完成时往归档会话里塞消息。
+			a.dropWaitersForSession(id)
+		}
 		if archived && a.ActiveID == id {
 			a.ActiveID = 0
 			for _, other := range a.Sessions {
@@ -605,7 +622,7 @@ func (a *App) Enqueue(text string) bool {
 	if s == nil || s.BotID == 0 {
 		return false
 	}
-	s.Queue = append(s.Queue, text)
+	s.enqueue(text, 0)
 	a.Draft = ""
 	a.persist()
 	return true
@@ -617,6 +634,9 @@ func (a *App) DropQueued(s *Session, index int) bool {
 		return false
 	}
 	s.Queue = append(s.Queue[:index], s.Queue[index+1:]...)
+	if index < len(s.QueueTags) {
+		s.QueueTags = append(s.QueueTags[:index], s.QueueTags[index+1:]...)
+	}
 	a.persist()
 	return true
 }
@@ -628,6 +648,7 @@ func (a *App) ClearQueue(s *Session) int {
 	}
 	n := len(s.Queue)
 	s.Queue = nil
+	s.QueueTags = nil
 	a.persist()
 	return n
 }
@@ -659,9 +680,15 @@ func (a *App) drainQueue(s *Session, engine BotEngine) {
 	if s == nil || engine == nil || s.Running() || len(s.Queue) == 0 {
 		return
 	}
-	text := s.Queue[0]
-	s.Queue = s.Queue[1:]
+	text, tag := s.dequeue()
 	a.sendText(s, text, nil)
+	if tag != 0 {
+		// 这条排队消息属于某个「等待唤醒」:它真正开始一轮了,把等待绑定到这一轮。
+		turn := lastTurnID(s)
+		a.bindWaitTurn(tag, turn)
+		// 出队即失败(没有引擎/进程没起来)时,绑定之后补一次唤醒。
+		a.wakeIfTurnFinished(s.BotID, s, turn)
+	}
 }
 
 // AppendExternal 向当前会话追加一条消息（插件/外部服务用，不触发机器人）。
@@ -702,8 +729,13 @@ func (a *App) Busy() bool {
 }
 
 // StopTurn 终止当前会话正在生成的一轮回答；消息保留，并标注已停止。
-func (a *App) StopTurn() bool {
-	s := a.Current()
+func (a *App) StopTurn() bool { return a.stopTurn(a.Current()) }
+
+// stopTurn 收尾一条会话上正在生成的一轮回答；没有正在生成的一轮时返回 false。
+//
+// 删除会话/机器人前也走这条路径:先让 agent 停手、把消息标成已停止,撤销回来的
+// 会话才不会永远停在「生成中」。它只改给定会话,与当前选中哪条无关。
+func (a *App) stopTurn(s *Session) bool {
 	if s == nil || len(s.Messages) == 0 {
 		return false
 	}
@@ -739,6 +771,9 @@ func (a *App) StopTurn() bool {
 	a.removeApprovals(s.BotID, last.ID)
 	// 停止是「不要再继续」:排队的消息也一并丢掉,避免停下来又自动发下一条。
 	s.Queue = nil
+	s.QueueTags = nil
+	// 在等这个机器人完成的其他机器人也要知道:这一轮不会有结果了。
+	a.notifyWaiters(s.BotID, s.ID, last.ID, "这一轮被用户停止")
 	a.persist()
 	return true
 }
@@ -1040,6 +1075,8 @@ func (a *App) StartBot(id int) {
 	bot.Err = ""
 	bot.PID = 0
 	bot.Caps = nil
+	// 手动启动是「再试一次」:清掉保活重试的展示状态;Supervisor 也会清零预算。
+	bot.Retries, bot.NextRetry, bot.LastExit = 0, time.Time{}, ""
 	if a.Engine == nil {
 		bot.State = BotStopped
 		return
@@ -1050,7 +1087,8 @@ func (a *App) StartBot(id int) {
 	}
 }
 
-// StopBot 停掉机器人的进程实例。
+// StopBot 停掉机器人的进程实例。它也是「不要再自动拉起」的表达:
+// Supervisor 会把该机器人从保活成员里摘掉。
 func (a *App) StopBot(id int) {
 	bot := a.BotByID(id)
 	if bot == nil {
@@ -1063,6 +1101,7 @@ func (a *App) StopBot(id int) {
 	bot.Err = ""
 	bot.PID = 0
 	bot.Caps = nil
+	bot.Retries, bot.NextRetry, bot.LastExit = 0, time.Time{}, ""
 }
 
 // SetBotState 由引擎在进程/RPC 状态变化时调用；它总是回到 UI 线程再改状态。
@@ -1079,6 +1118,20 @@ func (a *App) SetBotState(id int, state BotState, pid int, errText string) {
 		if state != BotRunning {
 			bot.Caps = nil
 		}
+	})
+}
+
+// SetBotRetry 记录保活的瞬时状态：连续失败次数、下次自动重启与最近退出原因。
+// retries 为 -1 表示自动重启已暂停（熔断），等用户手动启动才恢复。
+func (a *App) SetBotRetry(id, retries int, nextAt time.Time, lastExit string) {
+	a.apply(func() {
+		bot := a.BotByID(id)
+		if bot == nil {
+			return
+		}
+		bot.Retries = retries
+		bot.NextRetry = nextAt
+		bot.LastExit = lastExit
 	})
 }
 
@@ -1398,6 +1451,10 @@ func (a *App) removeApprovals(botID, turn int) {
 func (a *App) BotTurnDone(botID, turn int, final string) {
 	a.apply(func() {
 		if m, s := a.botTurn(botID, turn); m != nil {
+			// 幂等:进程崩溃时 Supervisor 已经收尾过这一轮,提示 goroutine 迟到时不能再写一条。
+			if !m.Streaming {
+				return
+			}
 			if strings.TrimSpace(m.Text) == "" && strings.TrimSpace(final) != "" {
 				m.Text = final
 				// 只有工具、没有文本增量时，最终文本也要落到顺序里，否则界面只显示卡片。
@@ -1412,6 +1469,7 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			s.Updated = a.now()
 			a.removeApprovals(botID, turn)
 			a.persist()
+			a.notifyWaiters(botID, s.ID, turn, m.Text)
 			a.drainQueue(s, a.Engine)
 		}
 	})
@@ -1422,6 +1480,9 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 	a.apply(func() {
 		m, s := a.botTurn(botID, turn)
 		if m == nil {
+			return
+		}
+		if !m.Streaming {
 			return
 		}
 		if strings.TrimSpace(m.Text) == "" {
@@ -1439,6 +1500,7 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		s.Preview = Clip(m.Text, 88)
 		a.removeApprovals(botID, turn)
 		a.persist()
+		a.notifyWaiters(botID, s.ID, turn, "没有完成: "+reason)
 		a.drainQueue(s, a.Engine)
 	})
 }

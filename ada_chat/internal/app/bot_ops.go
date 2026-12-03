@@ -1,4 +1,4 @@
-// bot_ops.go 是桌面宿主提供给 agent 的机器人操作:列表与跨机器人发消息。
+// bot_ops.go 是桌面宿主提供给 agent 的机器人操作:列表、跨机器人发消息与新建机器人。
 //
 // 这些方法都只能在 UI 线程调用(由 ACP 反向请求经 App.OnUI 投递),因为
 // 会话、消息与 nextID 都由 UI 线程独占;工具层只拿到返回的快照。
@@ -6,6 +6,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -15,16 +16,21 @@ import (
 // MaxBotMessageRunes 是一条跨机器人消息的正文上限;它是交互消息,不是文件传输。
 const MaxBotMessageRunes = 8000
 
+// MaxBots 是工作台里机器人数量上限。机器人各自带进程,不设上限时一个循环里的
+// agent 可以无限拉起子进程;这个值只约束 agent 新建(bot/add),用户手动添加不受限。
+const MaxBots = 20
+
 // BotOpsInfo 是 bot/list 返回的机器人只读视图。
 type BotOpsInfo struct {
-	ID          int    `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Workspace   string `json:"workspace"`
-	Permission  string `json:"permission"`
-	Model       string `json:"model,omitempty"`
-	State       string `json:"state"`
-	Self        bool   `json:"self,omitempty"`
+	ID          int      `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Workspace   string   `json:"workspace"`
+	Permission  string   `json:"permission"`
+	Model       string   `json:"model,omitempty"`
+	State       string   `json:"state"`
+	Self        bool     `json:"self,omitempty"`
+	WaitingFor  []string `json:"waitingFor,omitempty"`
 }
 
 // BotSendResult 是一次跨机器人发送的结果。
@@ -32,6 +38,7 @@ type BotSendResult struct {
 	To        BotOpsInfo `json:"to"`
 	SessionID int        `json:"sessionId"`
 	Queued    bool       `json:"queued"`
+	Waiting   bool       `json:"waiting,omitempty"`
 }
 
 // BotMessageInfo 是 bot/read 返回的一条消息只读视图。
@@ -92,7 +99,10 @@ func (a *App) ResolveBot(ref string) (*Bot, error) {
 //
 // 消息正文带「来自 X」前缀,让目标机器人看到的用户消息自带来源;否则同一个
 // 会话里用户与机器人之间的消息无法区分。
-func (a *App) SendBotMessage(fromID, toID int, text string, newSession bool) (BotSendResult, error) {
+//
+// await 为 true 时先登记一条「等待唤醒」:目标这一轮完成后宿主会唤醒发起方。
+// 先把等待登记好再发送,登记失败就不发,避免「消息发了却没人等」的悬空状态。
+func (a *App) SendBotMessage(fromID, fromSessionID, toID int, text string, newSession, await bool, note string) (BotSendResult, error) {
 	from, to := a.BotByID(fromID), a.BotByID(toID)
 	if from == nil {
 		return BotSendResult{}, fmt.Errorf("发送方机器人不存在")
@@ -127,15 +137,34 @@ func (a *App) SendBotMessage(fromID, toID int, text string, newSession bool) (Bo
 		}
 		a.Sessions = append([]*Session{s}, a.Sessions...)
 	}
+
+	// 等待登记必须在发送之前:发起会话、目标会话、重复/互等都在这里一次性校验。
+	var wait BotWait
+	if await {
+		w, err := a.AddWaiter(fromID, fromSessionID, toID, s.ID, 0, note)
+		if err != nil {
+			return BotSendResult{}, err
+		}
+		wait = w
+	}
+
 	body := "【来自 " + from.Name + "】" + text
-	res := BotSendResult{To: botOpsInfo(a, to, false), SessionID: s.ID}
+	res := BotSendResult{To: botOpsInfo(a, to, false), SessionID: s.ID, Waiting: await}
 	if s.Running() {
-		s.Queue = append(s.Queue, body)
+		// 排队消息带等待标记:真正被发出、绑定到某一轮之后才可能唤醒发起方。
+		s.enqueue(body, wait.ID)
 		s.Updated = a.now()
 		a.persist()
 		res.Queued = true
 	} else {
 		a.sendText(s, body, nil)
+		if await {
+			turn := lastTurnID(s)
+			a.bindWaitTurn(wait.ID, turn)
+			// 发送当场失败(进程没起来/没有引擎)时这一轮已经结束;
+			// 此刻绑定后再唤醒一次,免得发起方等到 TTL 超时。
+			a.wakeIfTurnFinished(toID, s, turn)
+		}
 	}
 	// 用户不在目标会话上时给未读标记,让侧栏能提示收到跨机器人消息。
 	if s.ID != a.ActiveID {
@@ -143,6 +172,172 @@ func (a *App) SendBotMessage(fromID, toID int, text string, newSession bool) (Bo
 		a.persist()
 	}
 	return res, nil
+}
+
+// BotCreateInput 是 bot/add 的输入:模型只能填资料,不能指定 id,也不能带环境变量
+// (环境变量里可能是 API key,只应由用户在界面里填)。
+type BotCreateInput struct {
+	Name        string `json:"name"`
+	Workspace   string `json:"workspace,omitempty"`
+	Permission  string `json:"permission,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Instruction string `json:"instruction,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// AddBotByOps 由某个机器人(通常经 bot-helper 的 bot_add)新建一个机器人并立即启动它。
+//
+// 约束:
+//   - 新机器人的权限档位不能高于发起方:agent 可以管理机器人,但不能替用户提权;
+//   - 工作目录为空时用发起方的工作目录,新机器人通常和它共享同一个进程实例;
+//   - 名字不能与已有机器人重名:bot_send / bot_read 用名字寻址,重名会让目标不唯一;
+//   - 机器人总数受 MaxBots 限制,避免一个循环里的 agent 无限拉起子进程。
+func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
+	from := a.BotByID(fromID)
+	if from == nil {
+		return BotOpsInfo{}, fmt.Errorf("发起方机器人不存在")
+	}
+	name := Clip(strings.TrimSpace(in.Name), 40)
+	if name == "" {
+		return BotOpsInfo{}, fmt.Errorf("机器人名字不能为空")
+	}
+	if len(a.Bots) >= MaxBots {
+		return BotOpsInfo{}, fmt.Errorf("机器人数量已达上限 %d", MaxBots)
+	}
+	for _, b := range a.Bots {
+		if strings.EqualFold(strings.TrimSpace(b.Name), name) {
+			return BotOpsInfo{}, fmt.Errorf("已有同名机器人 %q,请换一个名字", b.Name)
+		}
+	}
+	permission := strings.TrimSpace(in.Permission)
+	if permission == "" {
+		permission = PermissionWorkspace
+	}
+	if !ValidPermission(permission) {
+		return BotOpsInfo{}, fmt.Errorf("权限档位非法: %q,可选 %s / %s / %s",
+			permission, PermissionReadOnly, PermissionWorkspace, PermissionFull)
+	}
+	if permissionRank(permission) > permissionRank(EffectivePermission(from.Permission)) {
+		return BotOpsInfo{}, fmt.Errorf("新建机器人的权限(%s)不能高于发起方(%s)",
+			permission, EffectivePermission(from.Permission))
+	}
+	ws := strings.TrimSpace(in.Workspace)
+	if ws == "" {
+		ws = from.Workspace
+	} else if !filepath.IsAbs(ws) {
+		// 相对路径会按宿主进程(cwd 与机器人不同)解析,结果不可预期,直接拒绝。
+		return BotOpsInfo{}, fmt.Errorf("workspace 必须是绝对路径: %q", ws)
+	}
+	bot, err := a.AddBot(Bot{
+		Name: name, Description: in.Description, Instruction: in.Instruction,
+		Workspace: ws, Permission: permission, Model: in.Model, Icon: "bot",
+	})
+	if err != nil {
+		return BotOpsInfo{}, err
+	}
+	return botOpsInfo(a, bot, false), nil
+}
+
+// BotUpdateInput 是 bot/update 的输入。字段用指针表示「改不改」:
+// nil 是保持原值,显式空串是清空(名字、工作目录、权限不能清空)。
+type BotUpdateInput struct {
+	Name        *string `json:"name,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Instruction *string `json:"instruction,omitempty"`
+	Workspace   *string `json:"workspace,omitempty"`
+	Permission  *string `json:"permission,omitempty"`
+	Model       *string `json:"model,omitempty"`
+}
+
+// UpdateBotByOps 由某个机器人(通常经 bot-helper 的 bot_update)修改另一个机器人的资料。
+//
+// 约束:
+//   - 权限档位不能高于发起方(与 bot/add 同一条门禁);
+//   - 不能改自己的工作目录/权限/模型:那会重启承载当前这一轮的进程,回答会当场中断;
+//   - 名字不能与其它机器人重名;工作目录必须是已存在的绝对路径;
+//   - 工作目录/权限/模型真的变了,UpdateBot 会重启目标机器人的进程;名称与介绍立即生效,
+//     系统提示词与模型等进程级配置在它下一次启动时生效。
+func (a *App) UpdateBotByOps(fromID int, ref string, in BotUpdateInput) (BotOpsInfo, error) {
+	from := a.BotByID(fromID)
+	if from == nil {
+		return BotOpsInfo{}, fmt.Errorf("发起方机器人不存在")
+	}
+	target, err := a.ResolveBot(ref)
+	if err != nil {
+		return BotOpsInfo{}, err
+	}
+	if in.Name == nil && in.Description == nil && in.Instruction == nil &&
+		in.Workspace == nil && in.Permission == nil && in.Model == nil {
+		// 空请求不该白白走一次 UpdateBot(可能触发重启与落盘),也让调用方知道参数没生效。
+		return BotOpsInfo{}, fmt.Errorf("至少需要一个要修改的字段")
+	}
+	// 用副本走完校验,最后交给 UpdateBot;Env 等未暴露的字段保持目标的原值。
+	patch := *target
+	permission := EffectivePermission(patch.Permission)
+	if in.Permission != nil {
+		permission = strings.TrimSpace(*in.Permission)
+		if !ValidPermission(permission) {
+			return BotOpsInfo{}, fmt.Errorf("权限档位非法: %q,可选 %s / %s / %s",
+				permission, PermissionReadOnly, PermissionWorkspace, PermissionFull)
+		}
+		if permissionRank(permission) > permissionRank(EffectivePermission(from.Permission)) {
+			return BotOpsInfo{}, fmt.Errorf("权限(%s)不能高于发起方(%s)",
+				permission, EffectivePermission(from.Permission))
+		}
+	}
+	workspace := patch.Workspace
+	if in.Workspace != nil {
+		workspace = strings.TrimSpace(*in.Workspace)
+		if workspace == "" {
+			return BotOpsInfo{}, fmt.Errorf("workspace 不能为空")
+		}
+		if !filepath.IsAbs(workspace) {
+			return BotOpsInfo{}, fmt.Errorf("workspace 必须是绝对路径: %q", workspace)
+		}
+	}
+	name := patch.Name
+	if in.Name != nil {
+		name = Clip(strings.TrimSpace(*in.Name), 40)
+		if name == "" {
+			return BotOpsInfo{}, fmt.Errorf("机器人名字不能为空")
+		}
+		for _, b := range a.Bots {
+			if b.ID != target.ID && strings.EqualFold(strings.TrimSpace(b.Name), name) {
+				return BotOpsInfo{}, fmt.Errorf("已有同名机器人 %q,请换一个名字", b.Name)
+			}
+		}
+	}
+	model := patch.Model
+	if in.Model != nil {
+		model = strings.TrimSpace(*in.Model)
+	}
+	if target.ID == from.ID &&
+		(workspace != patch.Workspace || permission != EffectivePermission(patch.Permission) || model != patch.Model) {
+		return BotOpsInfo{}, fmt.Errorf("不能修改自己的工作目录、权限或模型: 那会重启当前进程,这一轮回答会中断")
+	}
+	patch.Name, patch.Permission, patch.Workspace, patch.Model = name, permission, workspace, model
+	if in.Description != nil {
+		patch.Description = strings.TrimSpace(*in.Description)
+	}
+	if in.Instruction != nil {
+		patch.Instruction = strings.TrimSpace(*in.Instruction)
+	}
+	updated, err := a.UpdateBot(target.ID, patch)
+	if err != nil {
+		return BotOpsInfo{}, err
+	}
+	return botOpsInfo(a, updated, false), nil
+}
+
+// permissionRank 把权限档位排成可比较的高低:仅可查看 < 工作区修改 < 完全权限。
+func permissionRank(p string) int {
+	switch EffectivePermission(p) {
+	case PermissionFull:
+		return 2
+	case PermissionReadOnly:
+		return 0
+	}
+	return 1
 }
 
 // BotRecentMessages 返回目标机器人指定会话的最后 limit 条消息;targetSessionID
@@ -201,7 +396,7 @@ func botOpsInfo(a *App, b *Bot, self bool) BotOpsInfo {
 	return BotOpsInfo{
 		ID: b.ID, Name: b.Name, Description: b.Description, Workspace: b.Workspace,
 		Permission: EffectivePermission(b.Permission), Model: a.EffectiveModel(b),
-		State: botStateName(b.State), Self: self,
+		State: botStateName(b.State), Self: self, WaitingFor: a.WaitingNames(b.ID),
 	}
 }
 

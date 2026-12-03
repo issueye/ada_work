@@ -426,11 +426,21 @@ try {
     if ($missingAcp.Count -gt 0) {
         throw "acp allowlist 引用了不存在的插件: $($missingAcp -join ', ')"
     }
+    # 机器人协作的用法只写进 acp preset:bot-helper 只在桌面宿主这条线启用,
+    # agent-release 没有这些工具,写进共享 prompt 会让模型去找不存在的工具。
+    $acpPatch = [ordered]@{}
+    foreach ($key in $agentPatch.Keys) { $acpPatch[$key] = $agentPatch[$key] }
+    $acpSystemPrompt = [ordered]@{}
+    foreach ($key in $agentPatch["system-prompt"].Keys) {
+        $acpSystemPrompt[$key] = $agentPatch["system-prompt"][$key]
+    }
+    $acpSystemPrompt.tools = $acpSystemPrompt.tools + "`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。"
+    $acpPatch["system-prompt"] = $acpSystemPrompt
     $acpPreset = [ordered]@{
         name = "acp-release"
         plugins = @("../plugins")
         disable = @($ids | Where-Object { $_ -notin $acpAllow })
-        patch = $agentPatch
+        patch = $acpPatch
     }
     [System.IO.File]::WriteAllText((Join-Path $presetsDir "acp-release.preset.json"),
         (($acpPreset | ConvertTo-Json -Depth 10) + "`n"), $utf8)

@@ -13,7 +13,7 @@ agent 再通过反向请求使用这些能力：
 | `fs/read_text_file` | agent → client | `clientCapabilities.fs.readTextFile` |
 | `fs/write_text_file` | agent → client | `clientCapabilities.fs.writeTextFile` |
 | `terminal/create` / `output` / `wait_for_exit` / `kill` / `release` | agent → client | `clientCapabilities.terminal` |
-| `bot/list` / `bot/send` / `bot/read` | agent → client | `clientCapabilities._meta.ada_chat.extensions` 含 `bot` |
+| `bot/list` / `bot/send` / `bot/read` / `bot/add` / `bot/update` / `bot/wake` | agent → client | `clientCapabilities._meta.ada_chat.extensions` 含 `bot` |
 
 `seam/acp` 把这组能力收敛成语言中立的 Go 契约，`provider/control-acp` 的
 `Endpoint` 实现它；宿主（`ada acp`）在连接建立后把实现绑定到 `acp` 服务。
@@ -89,7 +89,7 @@ type Client interface {
 | `control-acp` 实现 | ✅ capability 记录 + 7 个反向方法 |
 | `ada acp` 绑定 | ✅ 有 `acp` 服务时 `Registry.Set(endpoint)`，退出时解绑 |
 | `tool/acp-helper` | ✅ 消费 `acp` 服务：`acp_read_file` / `acp_write_file` / `acp_run` |
-| `tool/bot-helper` | ✅ 消费 `acp` 扩展：`bot_list` / `bot_send`（见 [tool-bot-helper.md](tool-bot-helper.md)） |
+| `tool/bot-helper` | ✅ 消费 `acp` 扩展：`bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`（见 [tool-bot-helper.md](tool-bot-helper.md)） |
 | 单元测试 | ✅ 能力门禁、参数映射、terminal 全流程、扩展命名空间、Registry 生命周期 |
 
 ## 6. 安全边界

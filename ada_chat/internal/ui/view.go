@@ -93,6 +93,9 @@ type UI struct {
 	// botTab 是机器人对话框当前的页:0 基本 / 1 提示词 / 2 环境变量。
 	botTab int
 	botUp  bool
+	// botDeleteUp/botDeleteID 是「移除机器人」的确认弹窗与目标机器人。
+	botDeleteUp bool
+	botDeleteID int
 
 	dirPicking bool
 	pickDir    func() (string, error)
@@ -172,6 +175,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.renameDialog(c)
 		u.deleteDialog(c)
 		u.botDialog(c)
+		u.botDeleteDialog(c)
 		u.pluginListDialog(c)
 		u.approvalDialog(c)
 		u.subagentDrawer(c)

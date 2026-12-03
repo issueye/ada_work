@@ -336,7 +336,11 @@ func (a *App) StartScheduleLoop(every time.Duration) func() {
 				return
 			case now := <-ticker.C:
 				// 所有状态改动都在 UI 线程做:到点触发会写会话、启动进程、落盘,不能和用户操作并发。
-				a.apply(func() { a.runDueSchedules(now) })
+				a.apply(func() {
+					// 等待唤醒的超时也在这里收尾:同一个循环,不需要第二个定时器。
+					a.sweepWaiters(now)
+					a.runDueSchedules(now)
+				})
 			}
 		}
 	}()
@@ -444,7 +448,7 @@ func (a *App) fireSchedule(bot *Bot, task *ScheduleTask, now time.Time) error {
 	}
 	a.StartBot(bot.ID)
 	if s.Running() {
-		s.Queue = append(s.Queue, task.Prompt)
+		s.enqueue(task.Prompt, 0)
 		a.persist()
 	} else {
 		a.sendText(s, task.Prompt, nil)

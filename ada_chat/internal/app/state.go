@@ -134,6 +134,11 @@ func (a *App) normalizeRestored() {
 			msgs = append(msgs, m)
 		}
 		s.Messages = msgs
+		// 队列与等待标记必须逐项对齐;等待不落盘,恢复后标记一律补 0,
+		// 这样排队消息仍会正常发出,只是不会触发已经不存在的唤醒。
+		for len(s.QueueTags) < len(s.Queue) {
+			s.QueueTags = append(s.QueueTags, 0)
+		}
 		if s.Todo != nil {
 			normalizeTodo(s.Todo)
 			if len(s.Todo.Steps) == 0 {

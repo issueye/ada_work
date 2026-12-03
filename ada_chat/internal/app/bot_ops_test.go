@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func TestSendBotMessage(t *testing.T) {
 		Engine:   &recordingBotEngine{},
 	}
 	a.nextID = 1
-	res, err := a.SendBotMessage(1, 2, "你好", false)
+	res, err := a.SendBotMessage(1, 0, 2, "你好", false, false, "")
 	if err != nil {
 		t.Fatalf("发送失败: %v", err)
 	}
@@ -92,7 +93,7 @@ func TestSendBotMessageQueuesWhenBusy(t *testing.T) {
 		Engine: &recordingBotEngine{},
 	}
 	a.nextID = 1
-	res, err := a.SendBotMessage(1, 2, "排队", false)
+	res, err := a.SendBotMessage(1, 0, 2, "排队", false, false, "")
 	if err != nil {
 		t.Fatalf("发送失败: %v", err)
 	}
@@ -114,7 +115,7 @@ func TestSendBotMessageNewSession(t *testing.T) {
 		Engine:   &recordingBotEngine{},
 	}
 	a.nextID = 1
-	res, err := a.SendBotMessage(1, 2, "开个新会话", true)
+	res, err := a.SendBotMessage(1, 0, 2, "开个新会话", true, false, "")
 	if err != nil {
 		t.Fatalf("发送失败: %v", err)
 	}
@@ -163,13 +164,93 @@ func TestBotRecentMessages(t *testing.T) {
 
 func TestSendBotMessageRejectsBadInput(t *testing.T) {
 	a := &App{Bots: []*Bot{{ID: 1, Name: "小张"}, {ID: 2, Name: "小李"}}}
-	if _, err := a.SendBotMessage(1, 1, "hi", false); err == nil {
+	if _, err := a.SendBotMessage(1, 0, 1, "hi", false, false, ""); err == nil {
 		t.Fatal("发给自己应拒绝")
 	}
-	if _, err := a.SendBotMessage(1, 2, "  ", false); err == nil {
+	if _, err := a.SendBotMessage(1, 0, 2, "  ", false, false, ""); err == nil {
 		t.Fatal("空消息应拒绝")
 	}
-	if _, err := a.SendBotMessage(1, 2, strings.Repeat("字", MaxBotMessageRunes+1), false); err == nil {
+	if _, err := a.SendBotMessage(1, 0, 2, strings.Repeat("字", MaxBotMessageRunes+1), false, false, ""); err == nil {
 		t.Fatal("超长消息应拒绝")
+	}
+}
+
+// TestAddBotByOps 守住 agent 新建机器人的规则:默认落在发起方的工作目录、
+// 默认工作区修改权限、名字不能重名、权限不能高于发起方。
+func TestAddBotByOps(t *testing.T) {
+	dir := t.TempDir()
+	withStatePath(t, filepath.Join(dir, "state.json"))
+
+	a := &App{nextID: 10}
+	a.Bots = []*Bot{{
+		ID: 1, Name: "小张", Workspace: dir, Permission: PermissionFull,
+	}}
+	a.Engine = &recordingBotEngine{}
+
+	info, err := a.AddBotByOps(1, BotCreateInput{Name: "小林", Instruction: "先读代码"})
+	if err != nil {
+		t.Fatalf("新建机器人失败: %v", err)
+	}
+	if info.Name != "小林" || info.Workspace != dir {
+		t.Fatalf("新建机器人应落在发起方的工作目录: %+v", info)
+	}
+	if info.Permission != PermissionWorkspace {
+		t.Fatalf("默认权限应为工作区修改: %+v", info)
+	}
+	if got := a.BotByID(info.ID); got == nil || got.Instruction != "先读代码" || got.Icon != "bot" {
+		t.Fatalf("机器人资料没有落进工作台: %+v", got)
+	}
+	if len(a.Bots) != 2 || a.Bots[0].Name != "小林" {
+		t.Fatalf("新机器人应排在侧栏最前面: %d 个", len(a.Bots))
+	}
+
+	// 重名会让 bot_send / bot_read 的名字寻址不唯一,应当拒绝。
+	if _, err := a.AddBotByOps(1, BotCreateInput{Name: "小林"}); err == nil ||
+		!strings.Contains(err.Error(), "同名") {
+		t.Fatalf("重名应拒绝,实际 %v", err)
+	}
+	if _, err := a.AddBotByOps(1, BotCreateInput{Name: " "}); err == nil {
+		t.Fatal("空名字应拒绝")
+	}
+	if _, err := a.AddBotByOps(1, BotCreateInput{Name: "新人", Permission: "root"}); err == nil {
+		t.Fatal("非法权限档位应拒绝")
+	}
+	// 相对路径会按宿主自己的 cwd 解析,和机器人的工作目录无关,必须拒绝。
+	if _, err := a.AddBotByOps(1, BotCreateInput{Name: "相对目录", Workspace: "sub"}); err == nil ||
+		!strings.Contains(err.Error(), "绝对路径") {
+		t.Fatalf("相对工作目录应拒绝,实际 %v", err)
+	}
+
+	// 权限上限:发起方是工作区修改时,不能替用户新建完全权限的机器人。
+	a.BotByID(1).Permission = PermissionWorkspace
+	if _, err := a.AddBotByOps(1, BotCreateInput{Name: "越权", Permission: PermissionFull}); err == nil ||
+		!strings.Contains(err.Error(), "不能高于") {
+		t.Fatalf("提权应拒绝,实际 %v", err)
+	}
+	// 发起方是完全权限时可以新建完全权限的机器人。
+	a.BotByID(1).Permission = PermissionFull
+	if info, err := a.AddBotByOps(1, BotCreateInput{Name: "全权", Permission: PermissionFull}); err != nil {
+		t.Fatalf("同档位应允许: %v", err)
+	} else if info.Permission != PermissionFull {
+		t.Fatalf("权限没有落到新机器人: %+v", info)
+	}
+
+	// 仅可查看的发起方只能新建仅可查看的机器人。
+	a.BotByID(1).Permission = PermissionReadOnly
+	if _, err := a.AddBotByOps(1, BotCreateInput{Name: "只读伙伴", Permission: PermissionReadOnly}); err != nil {
+		t.Fatalf("同档位应允许: %v", err)
+	}
+}
+
+// TestAddBotByOpsCapsBotCount 守住上限:agent 新建机器人不能无限拉起子进程。
+func TestAddBotByOpsCapsBotCount(t *testing.T) {
+	bots := make([]*Bot, 0, MaxBots)
+	for i := 1; i <= MaxBots; i++ {
+		bots = append(bots, &Bot{ID: i, Name: "bot" + string(rune('a'+i-1)), Workspace: "E:/a"})
+	}
+	a := &App{Bots: bots, nextID: MaxBots + 1}
+	if _, err := a.AddBotByOps(1, BotCreateInput{Name: "再来一个"}); err == nil ||
+		!strings.Contains(err.Error(), "上限") {
+		t.Fatalf("超过上限应拒绝,实际 %v", err)
 	}
 }

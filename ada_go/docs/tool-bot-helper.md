@@ -1,18 +1,21 @@
 # bot-helper — 桌面宿主的机器人操作
 
 > 契约来源：[seam-acp.md](seam-acp.md) 的扩展命名空间、`ada_chat` 的 ACP 客户端。
-> 本页记录已实现的 `bot_list` / `bot_send` / `bot_read`、身份归属与安全边界。
+> 本页记录已实现的 `bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`、身份归属与安全边界。
 
 ## 1. 它解决什么
 
 `ada` 进程 (ACP agent) 默认只认识自己的工作区；它不知道桌面宿主里还有哪些机器人，
-也不能给别的机器人发消息。`bot-helper` 通过 ACP client 的反向扩展把这两件事暴露给模型：
+也不能给别的机器人发消息。`bot-helper` 通过 ACP client 的反向扩展把这几件事暴露给模型：
 
 | 工具 | 作用 | 宿主方法 |
 |---|---|---|
-| `bot_list` | 列出机器人：id、名字、描述、工作目录、模型、运行状态、当前标记 | `bot/list` |
+| `bot_list` | 列出机器人：id、名字、描述、工作目录、权限、模型、运行状态、当前标记 | `bot/list` |
 | `bot_send` | 以**当前会话所属机器人**的身份给目标机器人发一条消息 | `bot/send` |
 | `bot_read` | 读取目标机器人最近一条会话的末尾消息，用于查看回复 | `bot/read` |
+| `bot_add` | 新建一个机器人并启动它 | `bot/add` |
+| `bot_update` | 修改一个机器人的名称、介绍、提示词、工作目录、权限或模型 | `bot/update` |
+| `bot_wake` | 主动唤醒另一个机器人:把消息送进它的会话并开始一轮 | `bot/wake` |
 
 `bot_send` 不等待回复：目标机器人如果空闲就立刻开始一轮；如果正在生成，消息进入它的
 待发送队列，当前这一轮结束后再发。`bot_read` 让发送方可以再次调用、查看对方的回复；
@@ -31,6 +34,60 @@
   可读取 `bot_send` 返回的那条会话，避免目标机器人之后又开了新会话。会话必须属于
   目标机器人；没有会话时返回空列表。它读取的是目标机器人的会话内容，只应在同一
   桌面用户的机器人之间使用。
+
+## 2.1 新建机器人（`bot_add`）
+
+输入只包含资料：`name`（必填）、`workspace`、`permission`、`model`、`instruction`、
+`description`。id 由宿主分配，**环境变量不能经工具写入**（里面可能是 API key，只由用户在
+界面里填）。宿主按下面的规则收口：
+
+| 规则 | 原因 |
+|---|---|
+| 权限档位不能高于发起方（仅可查看 < 工作区修改 < 完全权限） | 模型不能借「新建机器人」绕过自己的沙箱档位 |
+| 工作目录为空时用发起方的工作目录 | 新机器人通常和发起方同目录，可直接共享进程 |
+| 名字不能与已有机器人重名（忽略大小写） | `bot_send`/`bot_read` 用名字寻址，重名会让目标不唯一 |
+| 机器人总数上限 20（只约束 agent 新建） | 防止一个循环里的 agent 无限拉起子进程 |
+| 工作目录必须是已存在的绝对路径，否则拒绝 | 相对路径会按宿主自己的 cwd 解析，与机器人工作目录无关 |
+
+新机器人会立刻启动：与发起方同工作目录且同模型、权限、环境时，`InstanceKey` 相同，
+宿主把新机器人加进已有进程实例；否则另起一个 `ada` 进程。权限默认工作区修改。
+
+## 2.2 修改机器人（`bot_update`）
+
+`to` 是目标 id 或唯一名字，其余字段都是可选的：**只改传了的字段**，没传的保持原值；
+显式空串表示清空（介绍、提示词、模型可以清空；名字、工作目录、权限不能清空）。
+宿主按下面的规则收口：
+
+| 规则 | 原因 |
+|---|---|
+| 权限档位不能高于发起方 | 与 `bot_add` 同一条门禁，不能借修改别人提权 |
+| 不能改自己的**工作目录/权限/模型** | 这些是进程级配置，改它要重启承载当前这一轮的进程，回答会当场中断；改自己的名字/介绍/提示词可以 |
+| 名字不能与其它机器人重名 | `bot_send`/`bot_read` 用名字寻址，重名会让目标不唯一 |
+| 工作目录必须是已存在的绝对路径 | 相对路径会按宿主自己的 cwd 解析，与机器人工作目录无关 |
+| 至少要给一个字段 | 空请求不该白白触发一次落盘 |
+| 工作目录/权限/模型真的变了才重启 | 目标正在运行时，`UpdateBot` 先停进程再按新配置启动；名称与介绍立即生效，系统提示词等进程级配置在下一次启动生效 |
+
+`bot_update` 返回更新后的机器人快照（与 `bot_list` 同构），模型可以据此确认结果。
+
+## 2.3 等待唤醒与主动唤醒（`bot_wake`）
+
+跨机器人协作有两种「叫醒对方」的方式，它们不是同一件事：
+
+| 模式 | 发起 | 触发 | 语义 |
+|---|---|---|---|
+| 等待唤醒 | `bot_send { await: true, note? }` | 目标这一轮完成/失败/被停止时由宿主投递 | A 交任务给 B 后可以先结束这一轮;B 完成后结果摘要送回 A 的会话并开始一轮 |
+| 主动唤醒 | `bot_wake { to, text?, targetSessionId? }` | 发起方随时调用 | B 直接把消息送进 A 的会话并开始一轮;A 忙则排队 |
+
+宿主强制:
+
+- 一条「发起会话 → 目标会话」只允许一条等待;重复登记、直接互相等待都拒绝。
+- 每个机器人最多 5 条等待,整个工作台最多 50 条。
+- 等待 30 分钟超时:宿主给发起方投一条「等待唤醒超时」,不会永远显示等待。
+- 发起方会话被删除/归档、任一机器人被删除时,相关等待作废。
+- 唤醒消息前缀是 `【A 唤醒】` / `【B 已完成】`,在会话里可见,不做隐式旁路。
+- `bot_wake` 不能唤醒自己;目标会话必须属于目标机器人且不能已归档。
+
+`bot_list` 会带 `waitingFor`(正在等哪些机器人),列表文本显示「等待唤醒:…」。
 
 ## 3. 能力与失败语义
 
@@ -59,10 +116,17 @@ client 在 `initialize` 的 `clientCapabilities._meta.ada_chat.extensions` 里�
 方法参数由端点统一加 `sessionId`，调用方不能自带：
 
 ```text
-bot/list  {}                                  → { "bots": [ {id,name,description,workspace,model,state,self} ] }
-bot/send  {to,text,newSession?}               → { "to": {id,name,...}, "sessionId": 9, "queued": false }
+bot/list  {}                                  → { "bots": [ {id,name,description,workspace,permission,model,state,self,waitingFor?} ] }
+bot/send  {to,text,newSession?,await?,note?}   → { "to": {id,name,...}, "sessionId": 9, "queued": false, "waiting": true }
 bot/read  {to,targetSessionId?,limit?}         → { "to": {...}, "sessionId": 9, "messages": [ {role,text,streaming} ] }
+bot/add   {name,workspace?,permission?,model?,instruction?,description?} → { "bot": {id,name,workspace,permission,state} }
+bot/update {to,name?,description?,instruction?,workspace?,permission?,model?} → { "bot": {id,name,workspace,permission,state} }
+bot/wake  {to,text?,targetSessionId?}          → { "to": {...}, "sessionId": 9, "queued": false }
 ```
+
+`bot/add` / `bot/update` 的错误（重名、越权、目录不存在、相对路径、改自己的进程级配置、
+超过上限、空字段）以 JSON-RPC error 返回，工具层映射成 `StatusError`；它不会被静默忽略，
+也不会退化成「先建一个再改名」之类的旁路。
 
 `seam/acp` 的 `HostInvoker.Invoke` 只允许 client 已声明的命名空间；标准能力（fs/terminal）
 仍走各自的强类型方法与能力位，不经过这条通道。

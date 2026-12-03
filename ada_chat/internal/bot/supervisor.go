@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,6 +40,16 @@ type Supervisor struct {
 	instances map[string]*instance
 	nextID    int
 	closing   atomic.Bool
+	// keeper 是「期望运行」的集合,按 InstanceKey 索引;崩溃后按退避重试,
+	// 用户主动停止或成员被删光就撤掉目标。字段初始化见 keeperNew。
+	desired       map[string]*keepTarget
+	restartBase   time.Duration
+	restartMax    time.Duration
+	restartLimit  int
+	restartWindow time.Duration
+	stableAfter   time.Duration
+	// startFn 让测试替换实际启动(默认是 s.start);保活策略与进程启动解耦。
+	startFn func(*app.Bot, bool) error
 	// cancels 保存每一轮正在进行的调用；canceled 标记由用户主动终止的轮次。
 	cancels  map[int]context.CancelFunc
 	canceled map[int]bool
@@ -129,6 +138,8 @@ func (s *Supervisor) watchIdle(r *instance, turn int, idle time.Duration, maxCtx
 type acpBinding struct {
 	BotID int
 	Turn  int
+	// SessionID 是宿主侧会话 id;等待唤醒登记与「完成后唤醒发起方」需要它。
+	SessionID int
 }
 
 // acpOptionInfo 是 session/request_permission 里的一个选项。
@@ -146,9 +157,15 @@ func NewSupervisor(a *app.App) (*Supervisor, error) {
 	}
 	return &Supervisor{
 		app: a, args: args,
-		instances: map[string]*instance{},
-		cancels:   map[int]context.CancelFunc{},
-		canceled:  map[int]bool{},
+		instances:     map[string]*instance{},
+		cancels:       map[int]context.CancelFunc{},
+		canceled:      map[int]bool{},
+		desired:       map[string]*keepTarget{},
+		restartBase:   defaultRestartBase,
+		restartMax:    defaultRestartMax,
+		restartLimit:  defaultRestartLimit,
+		restartWindow: defaultRestartWindow,
+		stableAfter:   defaultStableAfter,
 	}, nil
 }
 
@@ -191,22 +208,13 @@ func (s *Supervisor) Instances() []InstanceInfo {
 	return out
 }
 
-func workspaceKey(path string) string {
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
-	}
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		path = resolved
-	}
-	path = filepath.Clean(path)
-	if runtime.GOOS == "windows" {
-		path = strings.ToLower(path)
-	}
-	return path
-}
-
 // Start 确保机器人的工作区有一个进程,并把它加为成员。
-func (s *Supervisor) Start(b *app.Bot) error {
+// 这是手动/按需入口(用户点机器人、发消息、agent 调 bot_send),会清零保活预算。
+func (s *Supervisor) Start(b *app.Bot) error { return s.start(b, true) }
+
+// start 是 Start 的实现。manual 为 false 时是保活重试:不能把重试预算清零,
+// 否则会退化成无限重启。
+func (s *Supervisor) start(b *app.Bot, manual bool) error {
 	if b == nil {
 		return errors.New("机器人不存在")
 	}
@@ -215,15 +223,20 @@ func (s *Supervisor) Start(b *app.Bot) error {
 		runtimePath = strings.TrimSpace(os.Getenv("ADA_BOT_RUNTIME"))
 	}
 	if runtimePath == "" {
-		return errors.New("没有配置 Agent 路径，请在设置里选择 ada（或其他 ACP agent）")
+		return configErrorf("没有配置 Agent 路径，请在设置里选择 ada（或其他 ACP agent）")
 	}
-	if abs, err := filepath.Abs(runtimePath); err == nil {
+	if abs, err := filepath.Abs(runtimePath); err != nil {
+		return configErrorf("Agent 路径非法: %v", err)
+	} else {
 		runtimePath = abs
 	}
 	if info, err := os.Stat(runtimePath); err != nil || info.IsDir() {
-		return fmt.Errorf("Agent 路径不存在或不是文件: %s", runtimePath)
+		return configErrorf("Agent 路径不存在或不是文件: %s", runtimePath)
 	}
 	key := app.InstanceKey(b)
+	if manual {
+		s.resetForManualStart(key)
+	}
 	s.mu.Lock()
 	if s.closing.Load() {
 		s.mu.Unlock()
@@ -231,9 +244,10 @@ func (s *Supervisor) Start(b *app.Bot) error {
 	}
 	if r, ok := s.instances[key]; ok {
 		r.bots[b.ID] = struct{}{}
+		s.mu.Unlock()
+		s.noteMember(key, b.ID)
 		state, pid, errText := r.state, r.pid, r.err
 		workspace, caps := r.workspace, r.caps
-		s.mu.Unlock()
 		s.app.SetBotState(b.ID, state, pid, errText)
 		// 同工作区的机器人共享进程,也共享这份能力清单。
 		s.app.SetBotCaps(b.ID, caps)
@@ -245,7 +259,7 @@ func (s *Supervisor) Start(b *app.Bot) error {
 	info, err := os.Stat(b.Workspace)
 	if err != nil || !info.IsDir() {
 		s.mu.Unlock()
-		return fmt.Errorf("工作目录不存在或不是文件夹: %s", key)
+		return configErrorf("工作目录不存在或不是文件夹: %s", b.Workspace)
 	}
 	s.nextID++
 	members := s.app.BotIDsInWorkspace(b)
@@ -267,6 +281,9 @@ func (s *Supervisor) Start(b *app.Bot) error {
 	}
 	s.instances[key] = r
 	s.mu.Unlock()
+	for _, id := range members {
+		s.noteMember(key, id)
+	}
 
 	s.setState(r, app.BotStarting, 0, "")
 	return s.startACP(r, b, runtimePath)
@@ -388,6 +405,15 @@ func (s *Supervisor) bindACP(r *instance) {
 	r.acp.Handle("bot/read", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.acpBotRead(r, params)
 	})
+	r.acp.Handle("bot/add", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpBotAdd(r, params)
+	})
+	r.acp.Handle("bot/update", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpBotUpdate(r, params)
+	})
+	r.acp.Handle("bot/wake", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpBotWake(r, params)
+	})
 }
 
 // acpBotList 返回机器人只读列表;调用方由 sessionId 的绑定确定。
@@ -417,6 +443,8 @@ func (s *Supervisor) acpBotSend(r *instance, params json.RawMessage) (any, error
 		To         string `json:"to"`
 		Text       string `json:"text"`
 		NewSession bool   `json:"newSession,omitempty"`
+		Await      bool   `json:"await,omitempty"`
+		Note       string `json:"note,omitempty"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, errors.New("bot/send 参数非法")
@@ -424,7 +452,7 @@ func (s *Supervisor) acpBotSend(r *instance, params json.RawMessage) (any, error
 	if p.SessionID == "" {
 		return nil, errors.New("bot/send 需要 sessionId")
 	}
-	self, err := s.bindingBot(r, p.SessionID)
+	bind, err := s.binding(r, p.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -438,12 +466,60 @@ func (s *Supervisor) acpBotSend(r *instance, params json.RawMessage) (any, error
 			op = rerr
 			return
 		}
-		sent, serr := s.app.SendBotMessage(self, target.ID, p.Text, p.NewSession)
+		sent, serr := s.app.SendBotMessage(bind.BotID, bind.SessionID, target.ID, p.Text, p.NewSession, p.Await, p.Note)
 		if serr != nil {
 			op = serr
 			return
 		}
-		res = BotSendResultView{To: sent.To, SessionID: sent.SessionID, Queued: sent.Queued}
+		res = BotSendResultView{To: sent.To, SessionID: sent.SessionID, Queued: sent.Queued, Waiting: sent.Waiting}
+	}) {
+		return nil, errors.New("界面线程未响应")
+	}
+	if op != nil {
+		return nil, op
+	}
+	return res, nil
+}
+
+// BotWakeResultView 是 bot/wake 的结果。
+type BotWakeResultView struct {
+	To        app.BotOpsInfo `json:"to"`
+	SessionID int            `json:"sessionId"`
+	Queued    bool           `json:"queued"`
+}
+
+// acpBotWake 是「主动唤醒」:发起方把消息送进目标机器人的会话并开始一轮。
+func (s *Supervisor) acpBotWake(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID       string `json:"sessionId"`
+		To              string `json:"to"`
+		Text            string `json:"text,omitempty"`
+		TargetSessionID int    `json:"targetSessionId,omitempty"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, errors.New("bot/wake 参数非法")
+	}
+	if p.SessionID == "" {
+		return nil, errors.New("bot/wake 需要 sessionId")
+	}
+	if strings.TrimSpace(p.To) == "" {
+		return nil, errors.New("bot/wake 需要 to")
+	}
+	self, err := s.bindingBot(r, p.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		res BotWakeResultView
+		op  error
+	)
+	if !s.app.OnUI(func() {
+		got, werr := s.app.WakeBot(self, p.To, p.TargetSessionID, p.Text)
+		if werr != nil {
+			op = werr
+			return
+		}
+		res = BotWakeResultView{To: got.To, SessionID: got.SessionID, Queued: got.Queued}
 	}) {
 		return nil, errors.New("界面线程未响应")
 	}
@@ -502,21 +578,119 @@ type BotReadResultView struct {
 	Messages  []app.BotMessageInfo `json:"messages"`
 }
 
+// BotAddResultView 是 bot/add 的结果:新建机器人的只读快照。
+type BotAddResultView struct {
+	Bot app.BotOpsInfo `json:"bot"`
+}
+
+// BotUpdateResultView 是 bot/update 的结果:更新后机器人的只读快照。
+type BotUpdateResultView struct {
+	Bot app.BotOpsInfo `json:"bot"`
+}
+
+// acpBotAdd 新建一个机器人。发起方由 sessionId 的绑定确定,权限档位不能高于发起方
+// (见 App.AddBotByOps);工作目录为空时落在发起方的工作目录。
+func (s *Supervisor) acpBotAdd(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID string `json:"sessionId"`
+		app.BotCreateInput
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, errors.New("bot/add 参数非法")
+	}
+	if p.SessionID == "" {
+		return nil, errors.New("bot/add 需要 sessionId")
+	}
+	self, err := s.bindingBot(r, p.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		res BotAddResultView
+		op  error
+	)
+	if !s.app.OnUI(func() {
+		info, aerr := s.app.AddBotByOps(self, p.BotCreateInput)
+		if aerr != nil {
+			op = aerr
+			return
+		}
+		res = BotAddResultView{Bot: info}
+	}) {
+		return nil, errors.New("界面线程未响应")
+	}
+	if op != nil {
+		return nil, op
+	}
+	return res, nil
+}
+
+// acpBotUpdate 修改一个机器人的资料。目标先按 id 或唯一名字解析;权限上限、
+// 「不能改自己的进程级配置」等规则都在 App.UpdateBotByOps 里。
+func (s *Supervisor) acpBotUpdate(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID string `json:"sessionId"`
+		To        string `json:"to"`
+		app.BotUpdateInput
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, errors.New("bot/update 参数非法")
+	}
+	if p.SessionID == "" {
+		return nil, errors.New("bot/update 需要 sessionId")
+	}
+	if strings.TrimSpace(p.To) == "" {
+		return nil, errors.New("bot/update 需要 to")
+	}
+	self, err := s.bindingBot(r, p.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		res BotUpdateResultView
+		op  error
+	)
+	if !s.app.OnUI(func() {
+		info, uerr := s.app.UpdateBotByOps(self, p.To, p.BotUpdateInput)
+		if uerr != nil {
+			op = uerr
+			return
+		}
+		res = BotUpdateResultView{Bot: info}
+	}) {
+		return nil, errors.New("界面线程未响应")
+	}
+	if op != nil {
+		return nil, op
+	}
+	return res, nil
+}
+
 // BotSendResultView 是 ACP 返回的发送结果;与 app.BotSendResult 同形,
 // 但显式定义让跨进程 JSON 契约不依赖内部类型改动。
 type BotSendResultView struct {
 	To        app.BotOpsInfo `json:"to"`
 	SessionID int            `json:"sessionId"`
 	Queued    bool           `json:"queued"`
+	Waiting   bool           `json:"waiting,omitempty"`
 }
 
-// bindingBot 从 ACP sessionId 找到发起这一轮的机器人;没有绑定就拒绝。
-func (s *Supervisor) bindingBot(r *instance, sessionID string) (int, error) {
+// binding 从 ACP sessionId 找到发起这一轮的绑定;没有绑定就拒绝。
+func (s *Supervisor) binding(r *instance, sessionID string) (acpBinding, error) {
 	s.mu.Lock()
 	bind, ok := r.acpBindings[sessionID]
 	s.mu.Unlock()
 	if !ok {
-		return 0, errors.New("会话没有绑定机器人")
+		return acpBinding{}, errors.New("会话没有绑定机器人")
+	}
+	return bind, nil
+}
+
+// bindingBot 是 binding 的只取机器人版本。
+func (s *Supervisor) bindingBot(r *instance, sessionID string) (int, error) {
+	bind, err := s.binding(r, sessionID)
+	if err != nil {
+		return 0, err
 	}
 	return bind.BotID, nil
 }
@@ -555,6 +729,9 @@ func (s *Supervisor) acpConnect(r *instance, b *app.Bot) {
 		return
 	}
 	s.setState(r, app.BotRunning, r.cmd.Process.Pid, "")
+	// 跑起来不等于稳定:连续失败预算要等它稳定运行一段时间才清零,
+	// 否则「启动 2 秒后崩」也会被当成成功。
+	s.markStable(r.key)
 	s.mu.Lock()
 	members := s.members(r)
 	s.mu.Unlock()
@@ -889,29 +1066,22 @@ func (s *Supervisor) wait(r *instance) {
 	if r.stopping.Load() || s.closing.Load() {
 		return
 	}
-	reason := "机器人进程已退出"
+	reason := "进程退出"
 	if err != nil {
 		reason += ": " + logTail(r.log)
 	}
-	s.lost(r, reason)
-}
-
-func (s *Supervisor) lost(r *instance, reason string) {
-	already := r.stopping.Swap(true)
-	if !already {
-		s.removeInstance(r)
-		if r.acp != nil {
-			_ = r.acp.Close()
-		}
-		if r.cmd != nil && r.cmd.Process != nil {
-			_ = r.cmd.Process.Kill()
-		}
-	}
-	s.setState(r, app.BotError, 0, strings.TrimSpace(reason))
+	s.dropped(r, reason, false)
 }
 
 func (s *Supervisor) failed(r *instance, reason string) {
+	s.dropped(r, reason, false)
+}
+
+// dropped 收尾一个不再可用的实例:摘出实例表、关连接、杀进程、结束在途轮次,
+// 最后按保活策略安排重启。fatal 表示「重试也不会成功」的配置类失败。
+func (s *Supervisor) dropped(r *instance, reason string, fatal bool) {
 	already := r.stopping.Swap(true)
+	members := s.membersSnapshot(r)
 	if !already {
 		s.removeInstance(r)
 		if r.acp != nil {
@@ -920,8 +1090,62 @@ func (s *Supervisor) failed(r *instance, reason string) {
 		if r.cmd != nil && r.cmd.Process != nil {
 			_ = r.cmd.Process.Kill()
 		}
+		// 先把状态与重试安排好,再收尾轮次:收尾可能触发 drainQueue 立即重发排队消息,
+		// 那条路径会启动新实例;收尾放在后面才不会把新实例的状态又改回 Error。
+		s.setState(r, app.BotError, 0, strings.TrimSpace(reason))
+		s.scheduleRestart(r.key, members, reason, fatal)
+		s.finalizeTurns(r, reason)
+		return
 	}
 	s.setState(r, app.BotError, 0, strings.TrimSpace(reason))
+}
+
+// membersSnapshot 返回实例当前成员的副本;需要在加锁时读。
+func (s *Supervisor) membersSnapshot(r *instance) map[int]struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[int]struct{}, len(r.bots))
+	for id := range r.bots {
+		out[id] = struct{}{}
+	}
+	return out
+}
+
+// finalizeTurns 在进程消失时收尾它名下的轮次:通知 UI 失败、解除本地等待、
+// 拒绝挂起的审批。它只做一次(由 dropped 的 stopping.Swap 保证)。
+func (s *Supervisor) finalizeTurns(r *instance, reason string) {
+	s.mu.Lock()
+	bindings := make([]acpBinding, 0, len(r.acpBindings))
+	for _, b := range r.acpBindings {
+		bindings = append(bindings, b)
+	}
+	cancels := make([]context.CancelFunc, 0, len(r.acpTurns))
+	for turn := range r.acpTurns {
+		if c := s.cancels[turn]; c != nil {
+			cancels = append(cancels, c)
+		}
+	}
+	approvals := make([]chan bool, 0, len(r.acpApprovals))
+	for id, ch := range r.acpApprovals {
+		approvals = append(approvals, ch)
+		delete(r.acpApprovals, id)
+	}
+	r.acpBindings = map[string]acpBinding{}
+	r.acpTurns = map[int]string{}
+	s.mu.Unlock()
+
+	for _, b := range bindings {
+		s.app.BotTurnFailed(b.BotID, b.Turn, "机器人进程已退出（"+reason+"）")
+	}
+	for _, cancel := range cancels {
+		cancel()
+	}
+	for _, ch := range approvals {
+		select {
+		case ch <- false:
+		default:
+		}
+	}
 }
 
 // Send 让工作区进程回答一轮;流式更新经 session/update 回到发起这一轮的会话。
@@ -1029,7 +1253,7 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 			s.app.BotTurnFailed(b.ID, turn, "机器人进程已经停止")
 			return
 		}
-		r.acpBindings[session] = acpBinding{BotID: b.ID, Turn: turn}
+		r.acpBindings[session] = acpBinding{BotID: b.ID, Turn: turn, SessionID: sessionID}
 		r.acpTurns[turn] = session
 		s.mu.Unlock()
 
@@ -1146,7 +1370,7 @@ func (s *Supervisor) Approve(botID int, id string, allow bool, reason string) er
 }
 
 // Stop detaches one bot. The shared process is killed only when its last bot
-// leaves.
+// leaves. 同时把它从保活目标里摘掉:主动停止的机器人不会被自动拉起。
 func (s *Supervisor) Stop(id int) error {
 	s.mu.Lock()
 	var r *instance
@@ -1158,6 +1382,9 @@ func (s *Supervisor) Stop(id int) error {
 	}
 	if r == nil {
 		s.mu.Unlock()
+		s.dropMember(id)
+		// 主动停止是明确的「不要再跑」:清掉重试展示,别让界面停在「X 秒后重启」。
+		s.setRetry(map[int]struct{}{id: {}}, 0, time.Time{}, "")
 		return nil
 	}
 	delete(r.bots, id)
@@ -1167,6 +1394,8 @@ func (s *Supervisor) Stop(id int) error {
 		r.stopping.Store(true)
 	}
 	s.mu.Unlock()
+	s.dropMember(id)
+	s.setRetry(map[int]struct{}{id: {}}, 0, time.Time{}, "")
 	if !last {
 		return nil
 	}
@@ -1179,7 +1408,7 @@ func (s *Supervisor) Stop(id int) error {
 	return nil
 }
 
-// Close stops every workspace process instance.
+// Close stops every workspace process instance, 并取消所有待执行的重启。
 func (s *Supervisor) Close() error {
 	s.closing.Store(true)
 	s.mu.Lock()
@@ -1188,6 +1417,15 @@ func (s *Supervisor) Close() error {
 		r.stopping.Store(true)
 		runs = append(runs, r)
 		delete(s.instances, key)
+	}
+	for key, t := range s.desired {
+		if t.timer != nil {
+			t.timer.Stop()
+		}
+		if t.stableTimer != nil {
+			t.stableTimer.Stop()
+		}
+		delete(s.desired, key)
 	}
 	s.mu.Unlock()
 	for _, r := range runs {

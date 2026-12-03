@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -152,18 +153,17 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 		bg = tk.FillSecondary
 	}
 	row.Background(bg)
-	overlay.Tooltip(c, row, botTooltip(b), overlay.TooltipProps{})
+	overlay.Tooltip(c, row, botTooltip(b, u.App.WaitingNames(b.ID)), overlay.TooltipProps{})
 	row.Children(func() {
 		mui.Box(c).Shrink(0).Children(func() { botAvatar(c, b.Icon, b.Color, 24) })
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 			mui.Text(c, b.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine()
-			path := b.Workspace
-			if path == "" {
-				path = "未选择工作目录"
+			subtitle, warning := botSubtitle(b, u.App.WaitingNames(b.ID))
+			if warning {
+				mui.Text(c, subtitle).FontSize(11).TextColor(tk.Warning).SingleLine()
 			} else {
-				path = compactPath(path)
+				display.Text(c, subtitle, display.TextProps{Type: display.TextSecondary, FontSize: 11})
 			}
-			display.Text(c, path, display.TextProps{Type: display.TextSecondary, FontSize: 11})
 		})
 		mui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(botStateColor(tk, b.State))
 	})
@@ -180,15 +180,23 @@ func botMenuInfo(b *app.Bot) chatplugins.BotInfo {
 	}
 }
 
-// botContextMenu 让机器人的侧栏行可以右键：新建会话、编辑资料，或重启它的进程。
+// botContextMenu 让机器人的侧栏行可以右键：新建会话、编辑资料、启停进程。
 func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	startLabel := "重启进程"
 	if b.State == app.BotStopped || b.State == app.BotError {
 		startLabel = "启动进程"
 	}
+	running := b.State == app.BotRunning || b.State == app.BotStarting
+	stopLabel, stopEnabled := "停止进程", running
+	if b.State == app.BotError && !b.NextRetry.IsZero() {
+		// 崩溃后正在等下一次自动重启:同样要能「停下来」。
+		stopLabel, stopEnabled = "停止自动重启", true
+	}
 	items := []overlay.MenuItem{
 		{Key: "new", Label: "新建会话", Icon: lucide.MessageSquarePlus()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
+		// 停止是「别再自动拉起」:保活会把该机器人从期望运行集合里摘掉。
+		{Key: "stop", Label: stopLabel, Icon: lucide.Power(), Disabled: !stopEnabled},
 		{Key: "restart", Label: startLabel, Icon: lucide.RefreshCw(), Disabled: b.State == app.BotStarting},
 	}
 	// 插件贡献的菜单项(bot.menu 点位):宿主只画 title,选中后把机器人交给插件。
@@ -205,6 +213,10 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 			}
 		}
 	}
+	// 移除单独成组:它有确认弹窗与撤销,但仍属于「少点一次」的那类操作,
+	// 所以放在最后,并与常规操作之间留一条分隔线。
+	items = append(items, overlay.MenuItem{Divider: true},
+		overlay.MenuItem{Key: "remove", Label: "移除机器人", Icon: lucide.Trash2(), Danger: true})
 	chosen := overlay.ContextMenu(c, row, overlay.DropdownMenuProps{Items: items})
 	if e, ok := pluginItems[chosen]; ok {
 		if err := u.Plugins.ActivateBotMenu(e, botMenuInfo(b)); err != nil {
@@ -219,8 +231,16 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		u.newBotSession(c, b)
 	case "edit":
 		u.openBotEdit(b)
+	case "stop":
+		u.App.StopBot(b.ID)
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "机器人进程已停止", Description: b.Name + " 不会再被自动拉起", Type: feedback.ToastInfo,
+		})
 	case "restart":
 		u.restartBot(c, b)
+	case "remove":
+		u.botDeleteID = b.ID
+		u.botDeleteUp = true
 	}
 }
 
@@ -252,10 +272,96 @@ func (u *UI) restartBot(c *mui.Context, b *app.Bot) {
 	})
 }
 
-func botTooltip(b *app.Bot) string {
+// botDeleteDialog 是「移除机器人」的确认框：写清楚会连同名下对话一起移除，
+// 并说明提示里的「撤销」能把机器人和对话一起放回来。
+func (u *UI) botDeleteDialog(c *mui.Context) {
+	// Modal 只在「确认」那一帧返回 true,其余帧都返回 false(取消/关闭由它自己把
+	// botDeleteUp 置空)。所以不能拿 false 当作「弹窗已结束」,否则目标机器人会在
+	// 第一帧就被清掉,弹窗立刻消失。
+	if !u.botDeleteUp {
+		u.botDeleteID = 0
+		return
+	}
+	b := u.App.BotByID(u.botDeleteID)
+	if b == nil {
+		u.botDeleteUp, u.botDeleteID = false, 0
+		return
+	}
+	tk := theme.TokensOf(c)
+	sessions := 0
+	for _, s := range u.App.Sessions {
+		if s.BotID == b.ID {
+			sessions++
+		}
+	}
+	detail := "这个机器人会从侧栏移除，它的进程会停下。"
+	if sessions > 0 {
+		detail = fmt.Sprintf("它名下的 %d 条对话会一起移除；提示里的「撤销」能把机器人和对话一起放回来。", sessions)
+	}
+	ok := feedback.Modal(c, &u.botDeleteUp, feedback.ModalProps{
+		Title: "移除机器人", Width: 440, OkText: "确认移除", CancelText: "保留",
+	}, func() {
+		mui.Column(c).Gap(8).Children(func() {
+			mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+				mui.Box(c).Shrink(0).Children(func() { botAvatar(c, b.Icon, b.Color, 26) })
+				mui.Text(c, b.Name).FontSize(14).FontWeight(500).TextColor(tk.Text).SingleLine()
+			})
+			mui.Text(c, b.Workspace).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
+			mui.Text(c, detail).FontSize(13).TextColor(tk.TextTertiary)
+		})
+	})
+	if !ok {
+		return
+	}
+	rem, removed := u.App.DeleteBot(b.ID)
+	u.botDeleteUp, u.botDeleteID = false, 0
+	if !removed {
+		return
+	}
+	svc := c.Services()
+	feedback.ShowToast(c, feedback.ToastProps{
+		Title: "机器人已移除", Description: app.Clip(b.Name, 40), Type: feedback.ToastInfo,
+		Action: "撤销",
+		OnAction: func() {
+			u.App.RestoreBot(rem)
+			svc.Invalidate()
+		},
+	})
+}
+
+// botSubtitle 是机器人行下面那行小字:优先显示等待唤醒,其次是保活状态,
+// 最后才是工作目录。warning 为 true 时用警示色,让中间状态一眼可见。
+func botSubtitle(b *app.Bot, waiting []string) (text string, warning bool) {
+	if len(waiting) > 0 {
+		return "等待唤醒 · " + strings.Join(waiting, "、"), true
+	}
+	if b.Retries > 0 && !b.NextRetry.IsZero() {
+		// 不显示倒计时:视图只在状态变化时重绘,秒数会停在旧值上骗人。
+		return "自动重启中 · 第 " + strconv.Itoa(b.Retries) + " 次", true
+	}
+	if b.Retries < 0 {
+		return "自动重启已暂停 · 右键启动可重试", true
+	}
+	if b.Workspace == "" {
+		return "未选择工作目录", false
+	}
+	return compactPath(b.Workspace), false
+}
+
+// botTooltip 把机器人状态、模型、等待与保活信息拼成悬停提示。
+func botTooltip(b *app.Bot, waiting []string) string {
 	state := botStateLabel(b.State)
+	if len(waiting) > 0 {
+		state += " · 等待 " + strings.Join(waiting, "、") + " 完成后唤醒"
+	}
 	if b.PID > 0 && b.State == app.BotRunning {
 		state += " · pid " + strconv.Itoa(b.PID)
+	}
+	if b.Retries > 0 && !b.NextRetry.IsZero() {
+		state += " · 自动重启第 " + strconv.Itoa(b.Retries) + " 次"
+	}
+	if b.Retries < 0 {
+		state += " · 自动重启已暂停"
 	}
 	if b.Err != "" && b.State == app.BotError {
 		state += " · " + b.Err
