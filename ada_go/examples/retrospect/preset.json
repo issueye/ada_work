@@ -13,7 +13,6 @@
     "llm-replay",
     "plan",
     "retrospect",
-    "retrospect-driver",
     "seam-acp",
     "seam-approval",
     "seam-fs",
@@ -54,9 +53,7 @@
       "path": "examples/retrospect/replay.jsonl"
     },
     "retrospect": {
-      "minChars": 40
-    },
-    "retrospect-driver": {
+      "minChars": 40,
       "timeoutMs": 60000
     },
     "system-prompt": {

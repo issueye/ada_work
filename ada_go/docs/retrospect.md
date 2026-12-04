@@ -1,7 +1,8 @@
 # retrospect:会话结束后的回顾与记忆
 
-> 目录:`plugins/core/retrospect`(TS,决策与记忆)+ `plugins/core/retrospect-driver`(Go,触发与调度)。
-> 相关:`agent/turn-end`([seam-api.md](seam-api.md))、`ada:llm`([plugin-authoring.md](plugin-authoring.md))、长期记忆 [tool-memory-helper.md](tool-memory-helper.md)。
+> 目录:`plugins/core/retrospect`(TS,触发、决策与记忆,单插件)。
+> 相关:`agent/turn-end`([seam-api.md](seam-api.md))、`ada:llm`([plugin-authoring.md](plugin-authoring.md))、
+> 后台监听 [ts-background.md](ts-background.md)、长期记忆 [tool-memory-helper.md](tool-memory-helper.md)。
 
 ## 1. 一句话
 
@@ -9,19 +10,28 @@
 值得留时,模型从 **归纳 / 汇总 / 反思 / 总结** 里选类型,浓缩成一句话,写进会话回顾记忆文件;
 下次请求里,与当前问题有词面重叠的记忆会被注入系统提示。
 
-## 2. 为什么是两段式
+## 2. 为什么用后台监听
 
-| 段 | 归属 | 职责 |
-|---|---|---|
-| `retrospect-driver`(Go) | 机制 | 监听 `agent/turn-end`;只做一次拷贝,在 goroutine 里调回顾服务 |
-| `retrospect`(TS) | 决策 | 判定规则、提示词、解析 JSON、写记忆、召回注入 |
-
-**模型调用不能放在事件监听器里**:内核给单个监听器的上限是 200ms
+**模型调用不能放在同步监听器里**:内核给单个监听器的上限是 200ms
 (`platform/kernel/event.go` 的 `maxListenerTimeout`),一次模型调用远超它。
-所以 Go 驱动负责「叫醒 + 后台执行 + 超时/日志」,TS 负责「想什么、记什么」。
+TS 也不适合自己留定时器:执行层按调用边界驱动,未 await 的工作在调用结束时会被清掉
+([event-loop.md](event-loop.md))。
 
-反过来,TS 也不适合自己监听事件做长任务:执行层的事件循环按调用边界驱动,
-未 await 的工作在调用结束时会被清掉([event-loop.md](event-loop.md))。
+所以回顾注册成**后台监听**:
+
+```ts
+ctx.on("agent/turn-end", (payload) => review(ctx, s, payload), {
+  background: true,
+  timeoutMs: s.timeoutMs,
+})
+```
+
+事件到达时 bridge 只做一次 JSON 拷贝就返回,回顾在插件自己的运行时里按 `timeoutMs`
+(默认 120s、上限 120s)执行;超时或插件卸载会中断该次调用。这套能力见
+[ts-background.md](ts-background.md)。
+
+> 历史:`retrospect` 曾经拆成「TS 决策 + Go 驱动(`retrospect-driver`)」两段。
+> 后台监听落地后 Go 驱动已删除——它只是在补一个通用能力的缺口。
 
 ## 3. 数据流
 
@@ -29,8 +39,8 @@
 agent-loop 一轮结束
   └─ append turn/end(session 事件,事实来源)
   └─ emit agent/turn-end(总线观察事件,文本已截断)
-       └─ retrospect-driver:监听器返回 → goroutine
-            └─ retrospect.review(payload)  [TS 服务]
+       └─ retrospect 的后台监听(bridge 拷贝载荷后立即返回)
+            └─ review(payload)  [同一运行时,任务预算内]
                  ├─ 跳过?state!=done / 太短 / 没内容
                  ├─ ada:llm.complete(system+transcript)  ← seam/llm
                  ├─ 解析 JSON 决策
@@ -64,12 +74,13 @@ llm/request(下一轮)
 
 ## 4. 配置
 
-preset 的 `patch` 分别作用于两个插件:
+preset 的 `patch` 作用于 `retrospect`:
 
 | 插件 | 字段 | 默认 | 说明 |
 |---|---|---|---|
 | `retrospect` | `enabled` | `true` | 关掉后只保留召回,不再触发回顾 |
 | | `path` | `/workspace/.ada/retrospect.json` | 记忆文件虚拟路径 |
+| | `timeoutMs` | 120000 | 一次回顾的总预算(模型 + 写文件),即后台监听的任务上限 |
 | | `minChars` | 200 | 一轮的问答总字数低于它就不问模型 |
 | | `maxTranscriptChars` | 6000 | 每段送进提示的字数上限 |
 | | `model` | 空 | 空表示用 provider 声明的第一个模型 |
@@ -81,7 +92,6 @@ preset 的 `patch` 分别作用于两个插件:
 | | `recallLimit` | 4 | 每次最多注入几条 |
 | | `recallMaxChars` | 1200 | 注入段的总字数 |
 | | `recallMinScore` | 0.15 | 词面重叠的最低分 |
-| `retrospect-driver` | `timeoutMs` | 120000 | 一次回顾的总预算(模型 + 写文件) |
 
 ## 5. 事件与错误
 
@@ -92,7 +102,7 @@ preset 的 `patch` 分别作用于两个插件:
 - `state=aborted` 的一轮不回顾:错误不适合当教训记下来。
 - 回顾失败(模型超时、JSON 解析失败、写文件失败)只写日志并返回 `action=skip`,
   **不影响对话结果**;它属于增强能力,不是事实来源。
-- 回顾在 goroutine 里跑:进程退出或插件卸载时这次回顾会丢。
+- 回顾是后台任务:进程退出或插件卸载会中断这次回顾;同一插件的后台任务是串行的。
 
 ## 6. `ada:llm.complete`
 
@@ -137,15 +147,14 @@ memory-helper 记住的是「用户说过的稳定事实」。**不要**把同�
 - 事件里的文本已截断,长回答的尾部不参与判定;
 - 记忆是词面召回,同义改写的问法可能命中不到;
 - 记忆文件是工作区普通文件,只读工作区/沙箱/caps 策略下会写入失败(失败只记日志);
-- 回顾在 goroutine 里跑,进程退出或插件卸载时这次回顾会丢:一次性宿主(`ada agent`)只完成回合就退出,
+- 回顾在后台任务里跑,进程退出或插件卸载时这次回顾会丢:一次性宿主(`ada agent`)只完成回合就退出,
   看不到记忆;要看到就用常驻宿主(ACP、桌面);
-- 回顾驱动串行执行,同一时刻只有一次回顾,避免读改写丢更新。
+- 后台任务串行执行(每插件并发 1),同一时刻只有一次回顾,避免读改写丢更新。
 
 ## 9. 验证
 
 ```powershell
-go test ./plugins/core/retrospect-driver/...                # 触发、aborted 跳过
-go test ./platform/bridge/ -run TestJSSessionRetrospect -v  # 判定→写文件→召回
+go test ./platform/bridge/ -run "TestJSSessionRetrospect|TestBackground" -v  # 判定→写文件→召回、后台监听
 go run ./cmd/ada plan --preset examples/retrospect/preset.json
 ```
 
@@ -178,7 +187,7 @@ go run ./cmd/ada plan --preset examples/retrospect/preset.json
 
 ```json
 {
-  "enable": ["retrospect", "retrospect-driver"],
-  "patch": { "retrospect": { "minChars": 200 }, "retrospect-driver": { "timeoutMs": 60000 } }
+  "enable": ["retrospect"],
+  "patch": { "retrospect": { "minChars": 200, "timeoutMs": 60000 } }
 }
 ```

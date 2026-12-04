@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
+	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 )
 
@@ -50,6 +52,66 @@ func asInt(v any) int64 {
 		return int64(n)
 	}
 	return -1
+}
+
+// TestJSSessionRetrospectViaTurnEnd 验证迁移后的触发链:agent/turn-end 事件
+// 经后台监听进入回顾(不再需要 Go 驱动),事件立即返回、记忆随后写出。
+func TestJSSessionRetrospectViaTurnEnd(t *testing.T) {
+	dir := t.TempDir()
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+
+	mountBuiltin(t, app, "seam-llm", nil)
+	raw, err := app.Root().Service("llm")
+	if err != nil {
+		t.Fatalf("取 llm 服务失败: %v", err)
+	}
+	reg := raw.(*llm.Registry)
+	if _, err := reg.Register(fakeLLM{text: `{"action":"remember","reason":"用户要求中文","kinds":["总结"],"memories":[{"text":"用户要求始终用中文回答。","tags":["preference"],"importance":4}]}`}); err != nil {
+		t.Fatalf("注册假 provider 失败: %v", err)
+	}
+	mountBuiltin(t, app, "seam-fs", nil)
+	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
+
+	manifest, err := plugin.Load("../../plugins/core/retrospect")
+	if err != nil {
+		t.Fatalf("读取清单失败: %v", err)
+	}
+	lookup := loader.Lookup(loader.Options{Go: builtins.Plugins()})
+	p, err := lookup(manifest)
+	if err != nil {
+		t.Fatalf("构造插件失败: %v", err)
+	}
+	f, err := app.Plugin(p, kernel.NewConfig(map[string]any{"minChars": 40}))
+	if err != nil {
+		t.Fatalf("挂载插件失败: %v", err)
+	}
+	if err := f.Ready(context.Background()); err != nil {
+		t.Fatalf("插件未就绪: %v", err)
+	}
+
+	start := time.Now()
+	app.Root().Emit("agent/turn-end", seamagent.TurnEndEvent{
+		SessionID: "s1", TurnID: "turn-1", State: "done",
+		UserText:      "以后回答都用中文,代码注释也用中文,不要再写英文注释了。",
+		AssistantText: "好的,记住了:以后一律用中文回答,代码注释也用中文。",
+		ToolCalls:     1,
+	})
+	if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
+		t.Fatalf("turn-end 派发被回顾阻塞了 %s", elapsed)
+	}
+
+	path := filepath.Join(dir, ".ada", "retrospect.json")
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if body, err := os.ReadFile(path); err == nil && strings.Contains(string(body), "中文") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("后台回顾没有写出记忆文件")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // 一轮回顾:模型判定值得记 → 脚本写入记忆文件 → 下一次请求里能召回。

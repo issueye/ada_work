@@ -64,7 +64,7 @@
 | 静态能力授权 | `plugins/provider/caps-static`,`platform/caps/` | `caps`(7)、`caps-static`(1) | 安装根按 index trust 回填;普通磁盘目录 third-party |
 | 调用点强制 | `policy/caps-gate` | `caps-gate`(4) | fs/shell 调用点 |
 | C13 拒绝矩阵 | `platform/securitytest` | `TestFSMatrix`、`TestFSNoCapDenied`、`TestShellMatrix` | 覆盖 fs/shell;caps 拒绝已入审计;通用 payload 脱敏待补 |
-| C14 会话回顾与记忆 | `plugins/core/retrospect`(TS)、`plugins/core/retrospect-driver`(Go)、`plugins/seam/agent` 的 `agent/turn-end`、`platform/bridge`(`ada:llm`) | `bridge.TestJSSessionRetrospect`(判定→写文件→召回)、`retrospect-driver` 两个用例、`ada plan --preset examples/retrospect/preset.json` | 事件文本截断在 4000 字;回顾串行、进程退出会丢;不走 `llm/request` waterfall(bridge 层文档说明) |
+| C14 会话回顾与记忆 | `plugins/core/retrospect`(TS,单插件)、`agent/turn-end`、`platform/bridge`(`ada:llm` + 后台监听) | `bridge.TestJSSessionRetrospect`(判定→写文件→召回)、`bridge.TestBackground*`(后台监听按时返回/超时取消)、`ada plan --preset examples/retrospect/preset.json` | 事件文本截断在 4000 字;回顾后台串行、进程退出会丢;不走 `llm/request` waterfall(bridge 层文档说明);Go 驱动已删除 |
 | ~~网络升级审批~~ | ~~`policy/net-guard`~~ | 已移除 | ADR 0012:网络不再有受控 seam |
 
 ### 2.3 网络与 secret

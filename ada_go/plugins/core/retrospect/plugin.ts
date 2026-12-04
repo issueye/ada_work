@@ -1,15 +1,15 @@
 // retrospect:一轮对话结束后的「回顾与记忆」(TypeScript 主实现)。
 //
 // 分层(与 AGENTS §3 的决策树一致):
-//   - 由谁触发、什么时候触发,属于机制:core/retrospect-driver(Go)在
-//     agent/turn-end 之后调用本插件提供的 retrospect 服务;
+//   - 由谁触发、什么时候触发,属于机制:本插件用 ctx.on("agent/turn-end", …,
+//     { background: true }) 注册后台监听,事件到达后由 bridge 在任务预算里执行;
 //   - 问模型什么、怎么判定值不值得记、怎么写与去重、怎么召回,都在本脚本里;
 //   - 模型调用经 ada:llm(宿主用 seam/llm 与同一条 llm/request 策略链);
 //     记忆文件经 ada:fs(走 fs seam 与沙箱/workspace/caps 策略链)。
 //
-// 为什么模型调用不放在事件监听器里:内核给单个监听器的上限是 200ms
-// (platform/kernel/event.go),一次模型调用远超它;所以事件只负责「叫醒」
-// Go 驱动,真正的回顾跑在驱动开的 goroutine 里。
+// 为什么用后台监听:内核给单个监听器的上限是 200ms(platform/kernel/event.go),
+// 一次模型调用远超它。后台监听让事件只做一次 JSON 拷贝就返回,回顾在插件自己的
+// 运行时里按 timeoutMs 预算执行,不再需要一个 Go 驱动(见 docs/ts-background.md)。
 //
 // 已知边界:
 //   - 事件里的文本已被 agent-loop 截断(每段 4000 字),更长的历史要读
@@ -30,12 +30,14 @@ const MAX_FILE_BYTES = 256 << 10
 type Ctx = {
   log: (msg: string) => void
   provide: (name: string, value: any) => void
+  on?: (event: string, handler: (payload: any) => any, options?: { background?: boolean; timeoutMs?: number }) => void
   waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
 }
 
 type Config = {
   enabled?: boolean
   path?: string
+  timeoutMs?: number
   minChars?: number
   maxTranscriptChars?: number
   model?: string
@@ -52,6 +54,7 @@ type Config = {
 type Settings = {
   enabled: boolean
   path: string
+  timeoutMs: number
   minChars: number
   maxTranscriptChars: number
   model: string
@@ -138,6 +141,8 @@ function normalizeConfig(config?: Config): Settings {
   return {
     enabled: c.enabled !== false,
     path: typeof c.path === "string" && c.path.trim() !== "" ? c.path.trim() : DEFAULT_PATH,
+    // 一次回顾的总预算(模型 + 写文件);后台监听的上限是 120s。
+    timeoutMs: num(c.timeoutMs, 120_000, 1_000, 120_000),
     minChars: num(c.minChars, 200, 0, 20000),
     maxTranscriptChars: num(c.maxTranscriptChars, 6000, 200, 20000),
     model: typeof c.model === "string" ? c.model.trim() : "",
@@ -404,9 +409,16 @@ function recallText(s: Settings, userText: string): string {
 
 export function apply(ctx: Ctx, config?: Config): void {
   const s = normalizeConfig(config)
-  ctx.provide(SERVICE, {
-    review: (payload: TurnEnd) => review(ctx, s, payload || {}),
-  })
+  const run = (payload: TurnEnd): ReviewResult => review(ctx, s, payload || {})
+  ctx.provide(SERVICE, { review: run })
+  // 一轮结束后触发回顾:事件立即返回(内核监听器只有 200ms),回顾在任务预算里跑。
+  // 中止的一轮由 review 自己跳过(state !== "done")。
+  if (ctx.on) {
+    ctx.on("agent/turn-end", (payload: TurnEnd) => run(payload), {
+      background: true,
+      timeoutMs: s.timeoutMs,
+    })
+  }
   if (s.recall && ctx.waterfall) {
     // 优先级 90:排在 context-inject(200)、后台结果(150)、memory-helper(120)、
     // 技能(100)之后,只补一段回顾,不抢别人的系统段。
