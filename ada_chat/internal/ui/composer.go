@@ -36,26 +36,31 @@ func (u *UI) composerAbove(c *mui.Context) {
 	left := u.hasPluginSlot(chatplugins.SlotComposerAboveLeft)
 	center := u.hasPluginSlot(chatplugins.SlotComposerAboveCenter)
 	right := u.hasPluginSlot(chatplugins.SlotComposerAboveRight)
-	if row {
-		mui.Row(c).Padding(0, 4, 6, 4).AlignItems(mui.Center).Children(func() {
-			u.pluginSlot(c, chatplugins.SlotComposerAboveRow)
+	box := mui.Box(c).Absolute().Left(0).Right(0).Bottom(u.composerCardH + 22).ZIndex(2)
+	box.Children(func() {
+		mui.Column(c).Gap(6).Children(func() {
+			if row {
+				mui.Row(c).Padding(0, 4, 6, 4).AlignItems(mui.Center).Children(func() {
+					u.pluginSlot(c, chatplugins.SlotComposerAboveRow)
+				})
+			}
+			if !left && !center && !right {
+				return
+			}
+			mui.Row(c).Padding(0, 4, 6, 4).Gap(8).AlignItems(mui.Center).Children(func() {
+				if left {
+					u.pluginSlot(c, chatplugins.SlotComposerAboveLeft)
+				}
+				mui.Spacer(c)
+				if center {
+					u.pluginSlot(c, chatplugins.SlotComposerAboveCenter)
+				}
+				mui.Spacer(c)
+				if right {
+					u.pluginSlot(c, chatplugins.SlotComposerAboveRight)
+				}
+			})
 		})
-	}
-	if !left && !center && !right {
-		return
-	}
-	mui.Row(c).Padding(0, 4, 6, 4).Gap(8).AlignItems(mui.Center).Children(func() {
-		if left {
-			u.pluginSlot(c, chatplugins.SlotComposerAboveLeft)
-		}
-		mui.Spacer(c)
-		if center {
-			u.pluginSlot(c, chatplugins.SlotComposerAboveCenter)
-		}
-		mui.Spacer(c)
-		if right {
-			u.pluginSlot(c, chatplugins.SlotComposerAboveRight)
-		}
 	})
 }
 
@@ -72,12 +77,12 @@ func (u *UI) composerUsage(c *mui.Context) {
 	})
 }
 
-func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 	edge := tk.Fill
 	if tk.Dark {
 		edge = tk.FillSecondary
 	}
-	mui.Column(c).Radius(20).Border(1, edge).Background(tk.BgElevated).ZIndex(1).
+	return mui.Column(c).Radius(20).Border(1, edge).Background(tk.BgElevated).ZIndex(1).
 		Shadow(0, 1, 2, 0, mui.RGBA(0, 0, 0, 0.03)).Shadow(0, 12, 32, 0, mui.RGBA(0, 0, 0, 0.04)).
 		Children(func() {
 			// 无边框输入区会保留一圈透明的 1 DIP 边框；负外边距把它抵消掉，

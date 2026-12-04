@@ -73,6 +73,7 @@ type UI struct {
 	questionUp     bool
 	questionID     string
 	questionStep   int
+	composerCardH  float32
 	questionPicks  map[string]string
 	questionDrafts map[string]string
 	// subagentUp 是子代理会话的只读抽屉:只展示,不给输入框。
