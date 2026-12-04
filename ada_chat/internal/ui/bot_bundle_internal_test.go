@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	mui "github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
 )
@@ -91,6 +94,20 @@ func TestBundlePickerCancelIsQuiet(t *testing.T) {
 	}
 	if len(a.Bots) != 1 {
 		t.Fatalf("取消导入不应新增机器人")
+	}
+}
+
+// TestBundleToastRenders 导出结果确实画成 toast(下一帧消费队列)。
+func TestBundleToastRenders(t *testing.T) {
+	u, _, bot := bundleUI(t)
+	u.pickSaveBundle = func(string) (string, error) { return filepath.Join(t.TempDir(), "b.adabot"), nil }
+	u.exportBot(bot)
+	tt := mui.NewTester(u.Root, 900, 700)
+	tt.Frame()
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("已导出机器人"); !ok {
+		t.Fatalf("导出结果应显示为 toast: %v", tt.Texts())
 	}
 }
 
