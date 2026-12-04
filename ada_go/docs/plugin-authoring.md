@@ -96,6 +96,10 @@ plugins/<id>/
 ```
 
 - 组件放 `<id>/ui/*.aui`（`ui.dir`，缺省 `ui`）；顶层 `entry` 是后端入口，**不是组件名**。
+- 桌面宿主槽位（`ui.slots[].slot`）：`sidebar.item`、`composer.action`、`chat.header`、
+  `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层），以及输入框
+  上方浮动区的 `composer.above.left` / `composer.above.center` / `composer.above.right`
+  （同一行左/中/右三段）与 `composer.above.row`（整行，独占一行）。
 - `ui.capabilities` 是桌面宿主服务白名单（`service.method`），**不进入** `caps`；
   `caps` 必须另写 `"ui"`，安装同意页据此展示「会往界面里放东西」。
 - `kind:"ui"` 表示纯界面；它不能出现在 agent preset（计划期报 `ui-plugin`），

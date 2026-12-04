@@ -22,9 +22,40 @@ var sendGlyph = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg"
 func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
 	mui.Column(c).Shrink(0).Padding(12, 16, 14, 16).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Width(conversationWidth).MaxWidthPercent(100).AlignItems(mui.Stretch).Children(func() {
+			u.composerAbove(c)
 			u.composerCard(c, tk)
 			u.composerUsage(c)
 		})
+	})
+}
+
+// composerAbove 画输入框上方的浮动区:整行 row + 左/中/右三个槽位。
+// 插件没声明任何一个时整块不占高度。
+func (u *UI) composerAbove(c *mui.Context) {
+	row := u.hasPluginSlot(chatplugins.SlotComposerAboveRow)
+	left := u.hasPluginSlot(chatplugins.SlotComposerAboveLeft)
+	center := u.hasPluginSlot(chatplugins.SlotComposerAboveCenter)
+	right := u.hasPluginSlot(chatplugins.SlotComposerAboveRight)
+	if row {
+		mui.Row(c).Padding(0, 4, 6, 4).AlignItems(mui.Center).Children(func() {
+			u.pluginSlot(c, chatplugins.SlotComposerAboveRow)
+		})
+	}
+	if !left && !center && !right {
+		return
+	}
+	mui.Row(c).Padding(0, 4, 6, 4).Gap(8).AlignItems(mui.Center).Children(func() {
+		if left {
+			u.pluginSlot(c, chatplugins.SlotComposerAboveLeft)
+		}
+		mui.Spacer(c)
+		if center {
+			u.pluginSlot(c, chatplugins.SlotComposerAboveCenter)
+		}
+		mui.Spacer(c)
+		if right {
+			u.pluginSlot(c, chatplugins.SlotComposerAboveRight)
+		}
 	})
 }
 

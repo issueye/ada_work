@@ -40,6 +40,10 @@ var slots = []string{
 	plugin.SlotChatHeader,
 	plugin.SlotSettingsTab,
 	plugin.SlotCommand,
+	SlotComposerAboveLeft,
+	SlotComposerAboveCenter,
+	SlotComposerAboveRight,
+	SlotComposerAboveRow,
 }
 
 // SlotDialogLayer 是插件自绘模态弹窗的常驻槽位:宿主每帧画一次,
@@ -52,6 +56,15 @@ const SlotDialogLayer = "dialog.layer"
 // 选中后通过 EmitTo(plugin, "bot.menu", { bot, component }) 通知插件;
 // 菜单项对应的组件通常只做占位(真正弹窗放在 dialog.layer)。
 const SlotBotMenu = "bot.menu"
+
+// 输入框上方浮动区:左/中/右三段 + 整行 row;插件在 ui.slots 里声明。
+// 宿主在输入卡片上方画一行:左端/居中/右端各一个槽位,row 独占一行。
+const (
+	SlotComposerAboveLeft   = "composer.above.left"
+	SlotComposerAboveCenter = "composer.above.center"
+	SlotComposerAboveRight  = "composer.above.right"
+	SlotComposerAboveRow    = "composer.above.row"
+)
 
 // EventBotMenu 是宿主 → 插件的「机器人右键菜单被选中」事件。
 const EventBotMenu = "bot.menu"
