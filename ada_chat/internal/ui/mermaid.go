@@ -115,10 +115,19 @@ func markdownView(c *mui.Context, src string, p markdown.MarkdownProps) {
 }
 
 // mermaidDiagram 排版并绘制一张图;失败时回退成 mermaid 代码块。
+//
+// 宽度取容器的上一帧布局:第一帧还没有尺寸时用一个保守值,之后按真实可用宽度
+// 让 limu 自己换行收窄(MaxWidth)。不用横向滚动容器——它会限制高度,
+// 图被纵向裁掉;宽度已经收窄,不需要滚动。
 func mermaidDiagram(c *mui.Context, src string) {
-	sc, err := layoutMermaid(src)
+	box := mui.Column(c).AlignSelf(mui.Stretch)
+	width := float64(box.LayoutBounds().W)
+	if width < 120 {
+		width = 640
+	}
+	sc, err := layoutMermaid(src, width-8)
 	if err != nil {
-		mui.Column(c).AlignSelf(mui.Stretch).Gap(4).Children(func() {
+		box.Children(func() {
 			code.Highlighter(c, src, code.HighlighterProps{Language: "mermaid"})
 			mui.Text(c, "图表无法解析: "+err.Error()).FontSize(11).TextColor(ltheme.TokensOf(c).Error)
 		})
@@ -128,14 +137,19 @@ func mermaidDiagram(c *mui.Context, src string) {
 	if c.Theme().Dark {
 		theme = style.KohuDark()
 	}
-	// 横向滚动兜底:图比正文列宽时仍能看全,不强行缩放(缩放会让描边糊)。
-	mui.ScrollHorizontal(c).AlignSelf(mui.Stretch).Children(func() {
+	box.Children(func() {
 		w := limumygo.View(c, sc, &limumygo.Options{
 			Look:  style.Look{Theme: theme},
 			Fonts: limumygo.DefaultFonts,
 		})
 		w.Element().AlignSelf(mui.Start)
 	})
+}
+
+// mermaidKey 是排版缓存的键:源码 + 可用宽度(宽度不同排版结果不同)。
+type mermaidKey struct {
+	src   [32]byte
+	width int
 }
 
 type mermaidCacheEntry struct {
@@ -145,24 +159,24 @@ type mermaidCacheEntry struct {
 
 var mermaidCache struct {
 	sync.Mutex
-	m map[[32]byte]mermaidCacheEntry
+	m map[mermaidKey]mermaidCacheEntry
 }
 
 // layoutMermaid 缓存排版结果:聊天每帧都会重建视图,limu.Layout 不能每帧跑。
-// key 只含源码(排版与配色无关),失败也缓存,避免坏图每帧重试。
-func layoutMermaid(src string) (*scene.Scene, error) {
-	key := sha256.Sum256([]byte(src))
+// key 是源码 + 宽度;失败也缓存,避免坏图每帧重试。width <= 0 表示不限宽。
+func layoutMermaid(src string, width float64) (*scene.Scene, error) {
+	key := mermaidKey{src: sha256.Sum256([]byte(src)), width: int(width)}
 	mermaidCache.Lock()
 	defer mermaidCache.Unlock()
 	if mermaidCache.m == nil {
-		mermaidCache.m = map[[32]byte]mermaidCacheEntry{}
+		mermaidCache.m = map[mermaidKey]mermaidCacheEntry{}
 	}
 	if e, ok := mermaidCache.m[key]; ok {
 		return e.sc, e.err
 	}
-	sc, err := limu.Layout(src, &layout.Options{Measurer: limumygo.DefaultFonts})
+	sc, err := limu.Layout(src, &layout.Options{Measurer: limumygo.DefaultFonts, MaxWidth: width})
 	if len(mermaidCache.m) >= 64 {
-		mermaidCache.m = map[[32]byte]mermaidCacheEntry{}
+		mermaidCache.m = map[mermaidKey]mermaidCacheEntry{}
 	}
 	mermaidCache.m[key] = mermaidCacheEntry{sc: sc, err: err}
 	if err != nil {
