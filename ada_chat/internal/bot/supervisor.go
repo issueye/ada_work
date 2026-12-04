@@ -75,7 +75,7 @@ type instance struct {
 	acpTurns      map[int]string
 	acpApprovals  map[string]chan bool
 	acpPermission int
-	acpQuestions  map[string]chan app.QuestionAnswer
+	acpQuestions  map[string]chan []app.ItemAnswer
 	acpAskSeq     int
 	// caps 是 agent 在 initialize 里报告的能力清单;进程级,同工作区的机器人共享。
 	// nil 表示对端没报告(非 ada 的 ACP agent),界面显示「未知」而不是 0。
@@ -280,7 +280,7 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 		acpBindings:  map[string]acpBinding{},
 		acpTurns:     map[int]string{},
 		acpApprovals: map[string]chan bool{},
-		acpQuestions: map[string]chan app.QuestionAnswer{},
+		acpQuestions: map[string]chan []app.ItemAnswer{},
 	}
 	s.instances[key] = r
 	s.mu.Unlock()
@@ -1361,21 +1361,24 @@ func (s *Supervisor) takeCanceled(turn int) bool {
 }
 
 // Approve 回答一次 ACP 权限请求;请求只能经发起它的工作区实例送达。
-// acpAsk 把 agent 的提问转成界面弹窗,并等待用户回答;取消/超时返回 cancelled。
+// acpAsk 把 agent 的提问(一题或多题)转成界面表单,并等待用户一次答完。
 func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
 	r.touch()
 	var p struct {
 		SessionID      string `json:"sessionId"`
-		Question       string `json:"question"`
-		AllowFreeText  bool   `json:"allowFreeText"`
 		TimeoutSeconds int    `json:"timeoutSeconds"`
-		Options        []struct {
-			ID          string `json:"id"`
-			Label       string `json:"label"`
-			Description string `json:"description"`
-		} `json:"options"`
+		Questions      []struct {
+			ID            string `json:"id"`
+			Question      string `json:"question"`
+			AllowFreeText bool   `json:"allowFreeText"`
+			Options       []struct {
+				ID          string `json:"id"`
+				Label       string `json:"label"`
+				Description string `json:"description"`
+			} `json:"options"`
+		} `json:"questions"`
 	}
-	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || strings.TrimSpace(p.Question) == "" {
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || len(p.Questions) == 0 {
 		return acpAskCancelled(), nil
 	}
 	s.mu.Lock()
@@ -1384,12 +1387,30 @@ func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMes
 	if !ok {
 		return acpAskCancelled(), nil
 	}
-	options := make([]app.QuestionOption, 0, len(p.Options))
-	for _, o := range p.Options {
-		if strings.TrimSpace(o.ID) == "" || strings.TrimSpace(o.Label) == "" {
+	items := make([]app.QuestionItem, 0, len(p.Questions))
+	for i, q := range p.Questions {
+		id := strings.TrimSpace(q.ID)
+		if id == "" {
+			id = fmt.Sprintf("q%d", i+1)
+		}
+		question := strings.TrimSpace(q.Question)
+		if question == "" {
 			continue
 		}
-		options = append(options, app.QuestionOption{ID: o.ID, Label: o.Label, Description: o.Description})
+		item := app.QuestionItem{ID: id, Question: question, AllowFreeText: q.AllowFreeText}
+		for _, o := range q.Options {
+			if strings.TrimSpace(o.ID) == "" || strings.TrimSpace(o.Label) == "" {
+				continue
+			}
+			item.Options = append(item.Options, app.QuestionOption{ID: o.ID, Label: o.Label, Description: o.Description})
+		}
+		if len(item.Options) == 0 {
+			item.AllowFreeText = true
+		}
+		items = append(items, item)
+	}
+	if len(items) == 0 {
+		return acpAskCancelled(), nil
 	}
 	timeout := 5 * time.Minute
 	if p.TimeoutSeconds > 0 {
@@ -1403,7 +1424,7 @@ func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMes
 	r.acpAskSeq++
 	seq := r.acpAskSeq
 	id := fmt.Sprintf("ask:%d:%d", bind.BotID, seq)
-	ch := make(chan app.QuestionAnswer, 1)
+	ch := make(chan []app.ItemAnswer, 1)
 	r.acpQuestions[id] = ch
 	s.mu.Unlock()
 	defer func() {
@@ -1413,18 +1434,21 @@ func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMes
 	}()
 
 	s.app.BotQuestion(bind.BotID, bind.Turn, app.Question{
-		ID: id, Question: p.Question, Options: options,
-		AllowFreeText: p.AllowFreeText || len(options) == 0, Timeout: timeout, At: time.Now(),
+		ID: id, Items: items, Timeout: timeout, At: time.Now(),
 	})
 
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case ans := <-ch:
-		if ans.OptionID == "" && strings.TrimSpace(ans.Text) == "" {
+	case answers := <-ch:
+		if len(answers) == 0 {
 			return acpAskCancelled(), nil
 		}
-		return map[string]any{"outcome": "answered", "optionId": ans.OptionID, "text": ans.Text}, nil
+		out := make([]map[string]any, 0, len(answers))
+		for _, a := range answers {
+			out = append(out, map[string]any{"id": a.ID, "optionId": a.OptionID, "text": a.Text})
+		}
+		return map[string]any{"outcome": "answered", "answers": out}, nil
 	case <-timer.C:
 		return acpAskCancelled(), nil
 	case <-ctx.Done():
@@ -1459,7 +1483,7 @@ func acpAskCancelled() map[string]any {
 }
 
 // Answer 把用户回答路由回等待中的 ACP 提问;找不到请求时宽容处理。
-func (s *Supervisor) Answer(botID int, id, optionID, text string) error {
+func (s *Supervisor) Answer(botID int, id string, answers []app.ItemAnswer) error {
 	s.mu.Lock()
 	for _, r := range s.instances {
 		if _, ok := r.bots[botID]; !ok {
@@ -1470,7 +1494,7 @@ func (s *Supervisor) Answer(botID int, id, optionID, text string) error {
 		s.mu.Unlock()
 		if ch != nil {
 			select {
-			case ch <- app.QuestionAnswer{OptionID: optionID, Text: text}:
+			case ch <- answers:
 			default:
 			}
 		}

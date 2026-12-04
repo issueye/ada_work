@@ -2,8 +2,9 @@ package app
 
 // 提问与通知:agent 通过 ACP 扩展 `_ada/ask` / `_ada/notify` 向用户提问或提醒。
 //
+// 一次可以问多题:桌面用一张表单收齐所有回答,agent 侧按题号取回。
 // 与审批的区别:审批是 fail-closed 的门禁(拒绝是安全结果);提问的「用户没答」
-// 只是超时/取消,由 agent 侧决定怎么回给模型。这里只做队列、展示与回传。
+// 只是超时/取消,由 agent 侧决定怎么回给模型。
 
 import (
 	"fmt"
@@ -18,20 +19,27 @@ type QuestionOption struct {
 	Description string
 }
 
-// Question 是一条等待用户回答的提问。
-type Question struct {
-	BotID         int
-	Turn          int
+// QuestionItem 是一道题。
+type QuestionItem struct {
 	ID            string
 	Question      string
 	Options       []QuestionOption
 	AllowFreeText bool
-	Timeout       time.Duration
-	At            time.Time
 }
 
-// QuestionAnswer 是用户的回答:选项或自由文本。
-type QuestionAnswer struct {
+// Question 是一次等待用户回答的提问(一题或多题)。
+type Question struct {
+	BotID   int
+	Turn    int
+	ID      string
+	Items   []QuestionItem
+	Timeout time.Duration
+	At      time.Time
+}
+
+// ItemAnswer 是一道题的回答:选项或自由文本。
+type ItemAnswer struct {
+	ID       string
 	OptionID string
 	Text     string
 }
@@ -49,7 +57,7 @@ type Notice struct {
 // questionAnswerer 是引擎的可选能力:把回答路由回等待中的 ACP 请求。
 // 用可选接口而不是改 BotEngine,避免所有测试替身都被迫实现它。
 type questionAnswerer interface {
-	Answer(botID int, id, optionID, text string) error
+	Answer(botID int, id string, answers []ItemAnswer) error
 }
 
 // BotQuestion 收到一次提问;同一 id 只入队一次。
@@ -80,9 +88,9 @@ func (a *App) BotQuestion(botID, turn int, q Question) {
 	})
 }
 
-// AnswerQuestion 回答一条提问;optionID 与 text 至少有一个非空。
+// AnswerQuestion 回答一条提问;answers 覆盖所有题目,空列表表示取消。
 // 找不到 id 时按「已超时/该轮已结束」宽容处理,不报错。
-func (a *App) AnswerQuestion(id, optionID, text string) error {
+func (a *App) AnswerQuestion(id string, answers []ItemAnswer) error {
 	a.questionMu.Lock()
 	q, ok := a.questionOwner[id]
 	delete(a.questionOwner, id)
@@ -105,7 +113,7 @@ func (a *App) AnswerQuestion(id, optionID, text string) error {
 	if !ok {
 		return fmt.Errorf("当前引擎不支持回答提问")
 	}
-	return qa.Answer(q.BotID, id, optionID, text)
+	return qa.Answer(q.BotID, id, answers)
 }
 
 // removeQuestions 丢掉属于某一轮的提问;回合结束/失败/停止后用户不必再回答。

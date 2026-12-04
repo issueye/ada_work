@@ -1,8 +1,8 @@
 // Package askcli 是 `provider/ask-cli`:命令行交互式提问通道。
 //
-// 一次只问一个问题(串行化),避免多个插件同时抢同一行输入;选项既可按编号
-// 回答,也可以输入选项 id/label;允许自由输入时,其它文本原样作为回答。
-// 超时、EOF 都按错误返回,由 seam 映射成 ETIMEOUT / EINVALID。
+// 一次可能有多题:逐题打印、逐题读一行,全部答完才返回;中途超时/EOF 都按
+// 错误返回,由 seam 映射成 ETIMEOUT / EINVALID。选项既可按编号回答,也可以
+// 输入选项 id/label;允许自由输入时,其它文本原样作为回答。
 package askcli
 
 import (
@@ -42,29 +42,49 @@ func NewAsker(r io.Reader, out io.Writer) *Asker {
 // Name 实现 ask.Asker。
 func (a *Asker) Name() string { return Name }
 
-// Ask 展示问题并读取一行回答。
+// Ask 逐题展示并读取回答。
 func (a *Asker) Ask(ctx context.Context, req ask.Request) (ask.Answer, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-
-	fmt.Fprintf(a.out, "\n提问: %s\n", req.Question)
-	for i, o := range req.Options {
-		line := fmt.Sprintf("  %d) %s", i+1, o.Label)
-		if o.Description != "" {
-			line += " — " + o.Description
-		}
-		fmt.Fprintln(a.out, line)
-	}
-	if req.AllowFreeText {
-		if len(req.Options) > 0 {
-			fmt.Fprint(a.out, "回答(编号/选项名,或直接输入): ")
+	ans := ask.Answer{Answers: make([]ask.ItemAnswer, 0, len(req.Questions))}
+	for i, q := range req.Questions {
+		if len(req.Questions) > 1 {
+			fmt.Fprintf(a.out, "\n[%d/%d] ", i+1, len(req.Questions))
 		} else {
-			fmt.Fprint(a.out, "回答: ")
+			fmt.Fprintln(a.out)
 		}
-	} else {
-		fmt.Fprint(a.out, "选择编号: ")
+		fmt.Fprintf(a.out, "提问: %s\n", q.Question)
+		for j, o := range q.Options {
+			line := fmt.Sprintf("  %d) %s", j+1, o.Label)
+			if o.Description != "" {
+				line += " — " + o.Description
+			}
+			fmt.Fprintln(a.out, line)
+		}
+		if q.AllowFreeText {
+			if len(q.Options) > 0 {
+				fmt.Fprint(a.out, "回答(编号/选项名,或直接输入): ")
+			} else {
+				fmt.Fprint(a.out, "回答: ")
+			}
+		} else {
+			fmt.Fprint(a.out, "选择编号: ")
+		}
+		line, err := a.readLine(ctx)
+		if err != nil {
+			return ask.Answer{}, err
+		}
+		item, ierr := parseAnswer(q, line)
+		if ierr != nil {
+			return ask.Answer{}, ierr
+		}
+		ans.Answers = append(ans.Answers, item)
 	}
+	return ans, nil
+}
 
+// readLine 读一行;超时返回 ctx 错误,EOF 返回 ECANCELED。
+func (a *Asker) readLine(ctx context.Context) (string, error) {
 	type readResult struct {
 		line string
 		err  error
@@ -74,30 +94,34 @@ func (a *Asker) Ask(ctx context.Context, req ask.Request) (ask.Answer, error) {
 		line, err := a.reader.ReadString('\n')
 		ch <- readResult{line: line, err: err}
 	}()
-
 	select {
 	case <-ctx.Done():
 		fmt.Fprintln(a.out, "(提问超时)")
-		return ask.Answer{}, ctx.Err()
+		return "", ctx.Err()
 	case rr := <-ch:
 		line := strings.TrimSpace(rr.line)
 		if line == "" {
 			if rr.err != nil {
-				return ask.Answer{}, seamerr.New(seamerr.ErrCanceled, "ask", "没有输入", false)
+				return "", seamerr.New(seamerr.ErrCanceled, "ask", "没有输入", false)
 			}
-			return ask.Answer{}, seamerr.New(seamerr.ErrInvalid, "ask", "回答不能为空", false)
+			return "", seamerr.New(seamerr.ErrInvalid, "ask", "回答不能为空", false)
 		}
-		if n, err := strconv.Atoi(line); err == nil && n >= 1 && n <= len(req.Options) {
-			return ask.Answer{OptionID: req.Options[n-1].ID, Text: req.Options[n-1].Label}, nil
-		}
-		if opt, ok := ask.FindOption(req.Options, line); ok {
-			return ask.Answer{OptionID: opt.ID, Text: opt.Label}, nil
-		}
-		if req.AllowFreeText {
-			return ask.Answer{Text: line}, nil
-		}
-		return ask.Answer{}, seamerr.New(seamerr.ErrInvalid, "ask", "无效选择: "+line, false)
+		return line, nil
 	}
+}
+
+// parseAnswer 把一行输入映射成某题的回答。
+func parseAnswer(q ask.Question, line string) (ask.ItemAnswer, error) {
+	if n, err := strconv.Atoi(line); err == nil && n >= 1 && n <= len(q.Options) {
+		return ask.ItemAnswer{ID: q.ID, OptionID: q.Options[n-1].ID, Text: q.Options[n-1].Label}, nil
+	}
+	if opt, ok := ask.FindOption(q.Options, line); ok {
+		return ask.ItemAnswer{ID: q.ID, OptionID: opt.ID, Text: opt.Label}, nil
+	}
+	if q.AllowFreeText {
+		return ask.ItemAnswer{ID: q.ID, Text: line}, nil
+	}
+	return ask.ItemAnswer{}, seamerr.New(seamerr.ErrInvalid, "ask", "无效选择: "+line, false)
 }
 
 // Notify 打印一条通知。

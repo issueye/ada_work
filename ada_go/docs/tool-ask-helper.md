@@ -6,7 +6,7 @@
 
 | 工具 | 参数 | 行为 |
 |---|---|---|
-| `ask_user` | `question`（必填）、`options[]`（≤6，字符串）、`allowFreeText?`、`timeoutSeconds?` | 提问并等待回答；有选项时默认只让用户选（可显式允许自由输入），没有选项时允许自由输入 |
+| `ask_user` | `question` 或 `questions[]`（≤5 题，每题 `question`/`options[]`/`allowFreeText`）、`timeoutSeconds?` | 提问并等待回答；多题时一次收齐，回答按题号列出；有选项时默认只让用户选（可显式允许自由输入），没有选项时允许自由输入 |
 | `confirm` | `question`（必填）、`timeoutSeconds?` | 是/否确认，等价于带「是/否」两个选项的提问 |
 | `notify_user` | `text`（必填）、`title?`、`level?`（info/success/warning/error） | 单向通知，立即返回 |
 

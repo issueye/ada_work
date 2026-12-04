@@ -337,7 +337,7 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   图按可用宽度自动换行收窄（limu 的 `MaxWidth`），解析失败回退成代码块并在其下给出
   一行错误。流式期间仍按代码块显示，收尾后再换成图。见 [docs/mermaid.md](docs/mermaid.md)。
 - **向用户提问/通知**：agent 通过 ACP 扩展 `_ada/ask` / `_ada/notify` 与桌面交互；
-  提问弹窗支持选项按钮与自由输入（「提交回答」/「取消」），通知用 toast 展示后立即
+  提问弹窗支持多题（一张表单收齐所有回答）、选项按钮与自由输入（「提交回答」/「取消」），通知用 toast 展示后立即
   从队列丢弃。工具侧是 `ask_user` / `confirm` / `notify_user`，见 ada_go 的
   `docs/tool-ask-helper.md`。
 - **生成期间可以继续发送**：Enter 不再被挡住，而是把消息排进当前会话的 `Session.Queue`；

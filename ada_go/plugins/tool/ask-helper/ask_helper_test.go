@@ -15,16 +15,19 @@ import (
 )
 
 type fakeAsker struct {
-	answer ask.Answer
-	err    error
-	req    ask.Request
-	notify *ask.Notification
+	answers func(req ask.Request) ask.Answer
+	err     error
+	req     ask.Request
+	notify  *ask.Notification
 }
 
 func (f *fakeAsker) Name() string { return "fake" }
 func (f *fakeAsker) Ask(_ context.Context, req ask.Request) (ask.Answer, error) {
 	f.req = req
-	return f.answer, f.err
+	if f.answers != nil {
+		return f.answers(req), f.err
+	}
+	return ask.Answer{}, f.err
 }
 func (f *fakeAsker) Notify(_ context.Context, n ask.Notification) error {
 	f.notify = &n
@@ -47,7 +50,13 @@ func mount(t *testing.T) (*tools.Registry, *fakeAsker) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeAsker{answer: ask.Answer{OptionID: "opt-1", Text: "继续"}}
+	fake := &fakeAsker{answers: func(req ask.Request) ask.Answer {
+		out := ask.Answer{}
+		for _, q := range req.Questions {
+			out.Answers = append(out.Answers, ask.ItemAnswer{ID: q.ID, OptionID: "opt-1", Text: "继续"})
+		}
+		return out
+	}}
 	if _, err := reg.Register(fake); err != nil {
 		t.Fatal(err)
 	}
@@ -95,23 +104,55 @@ func TestAskUser(t *testing.T) {
 	if res.Status != tools.StatusOK || !strings.Contains(text(res), "用户选择: 继续") {
 		t.Fatalf("ask_user 结果不对: %+v", res)
 	}
-	if fake.req.Question != "要继续吗?" || len(fake.req.Options) != 2 || fake.req.AllowFreeText {
-		t.Fatalf("提问请求不对: %+v", fake.req)
+	if len(fake.req.Questions) != 1 {
+		t.Fatalf("应只有一题: %+v", fake.req)
 	}
-	if fake.req.Options[0].ID != "opt-1" || fake.req.Options[1].Label != "停止" {
-		t.Fatalf("选项编号不对: %+v", fake.req.Options)
+	q := fake.req.Questions[0]
+	if q.Question != "要继续吗?" || len(q.Options) != 2 || q.AllowFreeText || q.ID != "q1" {
+		t.Fatalf("提问请求不对: %+v", q)
+	}
+	if q.Options[0].ID != "opt-1" || q.Options[1].Label != "停止" {
+		t.Fatalf("选项编号不对: %+v", q.Options)
 	}
 }
 
 func TestAskUserFreeText(t *testing.T) {
 	reg, fake := mount(t)
-	fake.answer = ask.Answer{Text: "换一种方式"}
+	fake.answers = func(req ask.Request) ask.Answer {
+		return ask.Answer{Answers: []ask.ItemAnswer{{ID: req.Questions[0].ID, Text: "换一种方式"}}}
+	}
 	res := call(t, reg, "ask_user", `{"question":"怎么做?"}`)
 	if res.Status != tools.StatusOK || !strings.Contains(text(res), "用户回答: 换一种方式") {
 		t.Fatalf("自由输入结果不对: %+v", res)
 	}
-	if !fake.req.AllowFreeText {
+	if !fake.req.Questions[0].AllowFreeText {
 		t.Fatal("没有选项时应允许自由输入")
+	}
+}
+
+func TestAskUserMultiple(t *testing.T) {
+	reg, fake := mount(t)
+	fake.answers = func(req ask.Request) ask.Answer {
+		return ask.Answer{Answers: []ask.ItemAnswer{
+			{ID: "q1", OptionID: "opt-2", Text: "停止"},
+			{ID: "q2", Text: "部署前先跑测试"},
+		}}
+	}
+	res := call(t, reg, "ask_user", `{"questions":[
+		{"question":"要继续吗?","options":["继续","停止"],"allowFreeText":true},
+		{"question":"有什么补充?"}
+	]}`)
+	if res.Status != tools.StatusOK {
+		t.Fatalf("多题结果不对: %+v", res)
+	}
+	got := text(res)
+	for _, want := range []string{"1. 要继续吗? → 用户选择: 停止", "2. 有什么补充? → 用户回答: 部署前先跑测试"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("多题文本缺少 %q:\n%s", want, got)
+		}
+	}
+	if len(fake.req.Questions) != 2 || fake.req.Questions[1].Question != "有什么补充?" {
+		t.Fatalf("多题请求不对: %+v", fake.req.Questions)
 	}
 }
 
@@ -126,13 +167,15 @@ func TestAskUserTimeout(t *testing.T) {
 
 func TestConfirm(t *testing.T) {
 	reg, fake := mount(t)
-	fake.answer = ask.Answer{OptionID: "yes", Text: "是"}
+	fake.answers = func(req ask.Request) ask.Answer {
+		return ask.Answer{Answers: []ask.ItemAnswer{{ID: req.Questions[0].ID, OptionID: "yes", Text: "是"}}}
+	}
 	res := call(t, reg, "confirm", `{"question":"继续吗?"}`)
 	if res.Status != tools.StatusOK || !strings.Contains(text(res), "用户选择: 是") {
 		t.Fatalf("confirm 结果不对: %+v", res)
 	}
-	if len(fake.req.Options) != 2 || fake.req.AllowFreeText {
-		t.Fatalf("confirm 请求不对: %+v", fake.req)
+	if len(fake.req.Questions) != 1 || len(fake.req.Questions[0].Options) != 2 || fake.req.Questions[0].AllowFreeText {
+		t.Fatalf("confirm 请求不对: %+v", fake.req.Questions)
 	}
 }
 

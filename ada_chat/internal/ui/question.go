@@ -2,11 +2,12 @@ package ui
 
 // 提问弹窗与通知 toast:agent 通过 ACP 扩展 _ada/ask / _ada/notify 发起。
 //
-// 与审批弹窗的区别:审批只有允许/拒绝;提问可以带选项、可以自由输入。
-// 点击选项立即作答;自由输入在输入框里写,点「提交回答」发送;取消按空回答
-// 回给 agent(seam 侧映射成 cancelled)。
+// 一次可能问多题:弹窗用一张表单收齐所有回答——每题可以点选项(可反选),
+// 也可以自由输入;「提交回答」一次回传全部题目,「取消」按取消处理。
+// 通知用 toast 展示后立即丢弃。
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -27,31 +28,41 @@ func (u *UI) questionDialog(c *mui.Context) {
 	q := u.App.Questions[0]
 	if u.questionID != q.ID {
 		u.questionID = q.ID
-		u.questionDraft = ""
+		u.questionPicks = map[string]string{}
+		u.questionDrafts = map[string]string{}
 	}
 	tk := theme.TokensOf(c)
 	u.questionUp = true
 	ok := feedback.Modal(c, &u.questionUp, feedback.ModalProps{
-		Title: "提问", Width: 480, OkText: "提交回答", CancelText: "取消",
+		Title: "提问", Width: 520, OkText: "提交回答", CancelText: "取消",
 	}, func() {
-		mui.Column(c).Gap(8).Children(func() {
-			mui.Text(c, q.Question).FontSize(14).TextColor(tk.Text)
-			if q.AllowFreeText {
-				mui.TextInput(c, &u.questionDraft).Placeholder("输入回答…")
-			}
-			if len(q.Options) > 0 {
-				mui.Row(c).Gap(8).Wrap().Children(func() {
-					for _, opt := range q.Options {
-						o := opt
-						if action.Button(c, o.Label, action.ButtonProps{Size: theme.Small}).Clicked() {
-							u.answerQuestion(q.ID, o.ID, "")
+		mui.Column(c).Gap(10).Children(func() {
+			for i, item := range q.Items {
+				title := fmt.Sprintf("%d. %s", i+1, item.Question)
+				mui.Text(c, title).FontSize(13).TextColor(tk.Text)
+				if len(item.Options) > 0 {
+					mui.Row(c).Gap(8).Wrap().Children(func() {
+						for _, opt := range item.Options {
+							o := opt
+							label := o.Label
+							if u.questionPicks[item.ID] == o.ID {
+								label = "✓ " + label
+							}
+							if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+								u.questionPicks[item.ID] = o.ID
+							}
+						}
+					})
+					for _, opt := range item.Options {
+						if opt.Description != "" {
+							mui.Text(c, opt.Label+" — "+opt.Description).FontSize(11).TextColor(tk.TextTertiary)
 						}
 					}
-				})
-				for _, opt := range q.Options {
-					if opt.Description != "" {
-						mui.Text(c, opt.Label+" — "+opt.Description).FontSize(11).TextColor(tk.TextTertiary)
-					}
+				}
+				if item.AllowFreeText {
+					draft := u.questionDrafts[item.ID]
+					mui.TextInput(c, &draft).Placeholder("输入回答…")
+					u.questionDrafts[item.ID] = draft
 				}
 			}
 			if q.Timeout > 0 {
@@ -61,24 +72,44 @@ func (u *UI) questionDialog(c *mui.Context) {
 		})
 	})
 	if ok {
-		text := strings.TrimSpace(u.questionDraft)
-		if text == "" && len(q.Options) > 0 {
-			// 没输入也没点选项:按取消处理,不把空串当答案。
-			u.answerQuestion(q.ID, "", "")
+		answers, missing := u.collectAnswers(q)
+		if missing > 0 {
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title:       "还有题目没有回答",
+				Description: fmt.Sprintf("还有 %d 题没选或没填", missing),
+				Type:        feedback.ToastWarning,
+			})
+			// Modal 已经关掉;把开关拨回去,下一帧继续显示。
+			u.questionUp = true
+			c.Invalidate()
 			return
 		}
-		u.answerQuestion(q.ID, "", text)
+		_ = u.App.AnswerQuestion(q.ID, answers)
+		u.questionID = ""
 		return
 	}
 	if !u.questionUp {
-		u.answerQuestion(q.ID, "", "")
+		u.questionID = ""
+		_ = u.App.AnswerQuestion(q.ID, nil)
 	}
 }
 
-// answerQuestion 把回答交给 App;空回答表示取消。
-func (u *UI) answerQuestion(id, optionID, text string) {
-	u.questionDraft = ""
-	_ = u.App.AnswerQuestion(id, optionID, text)
+// collectAnswers 收集表单:选项优先,其次是自由输入;返回未答题数。
+func (u *UI) collectAnswers(q app.Question) ([]app.ItemAnswer, int) {
+	out := make([]app.ItemAnswer, 0, len(q.Items))
+	missing := 0
+	for _, item := range q.Items {
+		a := app.ItemAnswer{
+			ID:       item.ID,
+			OptionID: u.questionPicks[item.ID],
+			Text:     strings.TrimSpace(u.questionDrafts[item.ID]),
+		}
+		if a.OptionID == "" && a.Text == "" {
+			missing++
+		}
+		out = append(out, a)
+	}
+	return out, missing
 }
 
 // flushNotices 把待展示的通知变成 toast;每条只弹一次。

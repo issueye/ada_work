@@ -6,22 +6,29 @@
 
 提问是**交互**，不是审批：审批是 fail-closed 的门禁（拒绝是安全结果），
 提问的「用户没回答」只是超时/取消，由调用方决定怎么回给模型。
+一次可以问多题（表单式），通道负责一次收齐所有回答。
 
 ## 1. 契约
 
 ```go
 type Option struct { ID, Label, Description string }
 
-type Request struct {
-    SessionID     string
+type Question struct {
+    ID            string
     Question      string
     Options       []Option
     AllowFreeText bool
-    Timeout       time.Duration // 0 = 5 分钟
-    Details       map[string]any
 }
 
-type Answer struct { OptionID, Text string }
+type Request struct {
+    SessionID string
+    Questions []Question
+    Timeout   time.Duration // 0 = 5 分钟
+    Details   map[string]any
+}
+
+type ItemAnswer struct { ID, OptionID, Text string }
+type Answer struct { Answers []ItemAnswer } // 顺序与 Questions 一致
 
 type Notification struct { SessionID, Title, Text, Level string }
 
@@ -34,16 +41,19 @@ type Asker interface {
 
 - `Registry.Register` / `Get`：选择规则与其它 seam 一致，按名字排序取第一个；
   ACP 通道固定叫 `acp-client`，CLI 叫 `cli`。
-- 校验：`question` 非空；没有选项时必须允许自由输入；选项 `id`/`label` 非空且不重复。
+- 校验：至少一题、最多 10 题；题目 `id` 缺省补 `q1..`，不可重复；`question` 非空；
+  选项 `id`/`label` 非空且不重复；每题要么有选项，要么允许自由输入。
+- 回答校验：每道题都要有回答；`OptionID` 必须属于该题；空回答按 `EINVALID` 拒绝
+  （调用方不能把「没答」当成「用户选了空」）。
 - 超时映射：`context.DeadlineExceeded` → `ETIMEOUT`；`context.Canceled` → `ECANCELED`；
-  没有通道 → `EUNIMPLEMENTED`；空回答 → `EINVALID`。
+  没有通道 → `EUNIMPLEMENTED`。
 
 ## 2. 实现
 
 | 实现 | 行为 |
 |---|---|
-| `ask-cli` | 终端打印问题与编号选项，读一行；支持编号、选项 id/label 或自由文本；超时/EOF 报错 |
-| `control-acp` | 通过 ACP 反向方法 `_ada/ask` 提问、`_ada/notify` 通知；`BindAsk` 注册为 `acp-client` |
+| `ask-cli` | 逐题打印问题与编号选项，逐题读一行；支持编号、选项 id/label 或自由文本；超时/EOF 报错 |
+| `control-acp` | 通过 ACP 反向方法 `_ada/ask` 一次发出所有题目、一次收齐回答；`_ada/notify` 发通知；`BindAsk` 注册为 `acp-client` |
 
 ### 2.1 ACP 扩展
 
@@ -52,9 +62,10 @@ type Asker interface {
 ```json
 {
   "sessionId": "s1",
-  "question": "要继续吗?",
-  "options": [{"id": "yes", "label": "继续"}, {"id": "no", "label": "停止"}],
-  "allowFreeText": true,
+  "questions": [
+    {"id": "q1", "question": "要继续吗?", "options": [{"id": "yes", "label": "继续"}, {"id": "no", "label": "停止"}], "allowFreeText": true},
+    {"id": "q2", "question": "还有什么补充?", "allowFreeText": true}
+  ],
   "timeoutSeconds": 300
 }
 ```
@@ -62,7 +73,7 @@ type Asker interface {
 响应：
 
 ```json
-{"outcome": "answered", "optionId": "yes", "text": "继续"}
+{"outcome": "answered", "answers": [{"id": "q1", "optionId": "yes", "text": "继续"}, {"id": "q2", "text": "无"}]}
 {"outcome": "cancelled"}
 ```
 
@@ -82,5 +93,6 @@ go test ./plugins/seam/ask ./plugins/provider/ask-cli ./plugins/provider/control
 go test ./plugins/tool/ask-helper
 ```
 
-覆盖：校验与选项去重、超时/取消映射、无通道、通知内容必填；CLI 的编号/选项名/自由输入/
-超时/通知输出；ACP 的参数映射、取消映射、通知参数与 `BindAsk` 注册。
+覆盖：多题校验与选项去重、缺题/越界选项拒绝、超时/取消映射、无通道、通知内容必填；
+CLI 的逐题编号/选项名/自由输入/多题/超时/通知输出；ACP 的题目与回答映射、取消映射、
+通知参数与 `BindAsk` 注册。

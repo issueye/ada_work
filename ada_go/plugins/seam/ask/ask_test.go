@@ -2,7 +2,6 @@ package ask_test
 
 import (
 	"context"
-
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
@@ -13,11 +12,13 @@ import (
 type fakeAsker struct {
 	answer ask.Answer
 	err    error
+	req    ask.Request
 	notify *ask.Notification
 }
 
 func (f *fakeAsker) Name() string { return "fake" }
-func (f *fakeAsker) Ask(_ context.Context, _ ask.Request) (ask.Answer, error) {
+func (f *fakeAsker) Ask(_ context.Context, req ask.Request) (ask.Answer, error) {
+	f.req = req
 	return f.answer, f.err
 }
 func (f *fakeAsker) Notify(_ context.Context, n ask.Notification) error {
@@ -36,7 +37,7 @@ func mount(t *testing.T) (*ask.Registry, *fakeAsker) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeAsker{answer: ask.Answer{OptionID: "a"}}
+	fake := &fakeAsker{answer: ask.Answer{Answers: []ask.ItemAnswer{{ID: "q1", OptionID: "a"}}}}
 	if _, err := reg.Register(fake); err != nil {
 		t.Fatal(err)
 	}
@@ -44,37 +45,71 @@ func mount(t *testing.T) (*ask.Registry, *fakeAsker) {
 }
 
 func TestAskValidatesAndAnswers(t *testing.T) {
-	reg, _ := mount(t)
+	reg, fake := mount(t)
 	ctx := context.Background()
 
 	if _, err := ask.Ask(ctx, reg, "", ask.Request{}); err == nil {
-		t.Fatal("空问题应报错")
+		t.Fatal("没有题目应报错")
 	}
-	if _, err := ask.Ask(ctx, reg, "", ask.Request{Question: "选哪个?"}); err == nil {
+	if _, err := ask.Ask(ctx, reg, "", ask.Request{Questions: []ask.Question{{Question: "选哪个?"}}}); err == nil {
 		t.Fatal("没有选项且不允许自由输入应报错")
 	}
-	if _, err := ask.Ask(ctx, reg, "", ask.Request{
-		Question: "选哪个?", Options: []ask.Option{{ID: "a", Label: "A"}, {ID: "a", Label: "B"}},
-	}); err == nil {
-		t.Fatal("重复选项 id 应报错")
+	if _, err := ask.Ask(ctx, reg, "", ask.Request{Questions: []ask.Question{
+		{ID: "a", Question: "一", AllowFreeText: true},
+		{ID: "a", Question: "二", AllowFreeText: true},
+	}}); err == nil {
+		t.Fatal("题目 id 重复应报错")
 	}
-	ans, err := ask.Ask(ctx, reg, "", ask.Request{
+	if _, err := ask.Ask(ctx, reg, "", ask.Request{Questions: []ask.Question{{
+		Question: "选哪个?",
+		Options:  []ask.Option{{ID: "a", Label: "A"}, {ID: "a", Label: "B"}},
+	}}}); err == nil {
+		t.Fatal("选项 id 重复应报错")
+	}
+	ans, err := ask.Ask(ctx, reg, "", ask.Request{Questions: []ask.Question{{
 		Question: "选哪个?", Options: []ask.Option{{ID: "a", Label: "A"}},
-	})
-	if err != nil || ans.OptionID != "a" {
+	}}})
+	if err != nil || len(ans.Answers) != 1 || ans.Answers[0].OptionID != "a" {
 		t.Fatalf("回答不对: %+v %v", ans, err)
+	}
+	// 题目没给 id 时自动补 q1..。
+	if len(fake.req.Questions) != 1 || fake.req.Questions[0].ID != "q1" {
+		t.Fatalf("题目 id 没有自动补: %+v", fake.req.Questions)
+	}
+}
+
+func TestAskRequiresEveryAnswer(t *testing.T) {
+	reg, fake := mount(t)
+	fake.answer = ask.Answer{Answers: []ask.ItemAnswer{{ID: "q1", OptionID: "a"}}}
+	_, err := ask.Ask(context.Background(), reg, "", ask.Request{Questions: []ask.Question{
+		{ID: "q1", Question: "一", Options: []ask.Option{{ID: "a", Label: "A"}}},
+		{ID: "q2", Question: "二", AllowFreeText: true},
+	}})
+	if !seamerr.Is(err, seamerr.ErrInvalid) {
+		t.Fatalf("缺一道题的回答应拒绝: %v", err)
+	}
+}
+
+func TestAskRejectsUnknownOption(t *testing.T) {
+	reg, fake := mount(t)
+	fake.answer = ask.Answer{Answers: []ask.ItemAnswer{{ID: "q1", OptionID: "zzz"}}}
+	_, err := ask.Ask(context.Background(), reg, "", ask.Request{Questions: []ask.Question{
+		{ID: "q1", Question: "一", Options: []ask.Option{{ID: "a", Label: "A"}}},
+	}})
+	if !seamerr.Is(err, seamerr.ErrInvalid) {
+		t.Fatalf("选项不属于该题应拒绝: %v", err)
 	}
 }
 
 func TestAskMapsTimeoutAndCancel(t *testing.T) {
 	reg, fake := mount(t)
 	fake.err = context.DeadlineExceeded
-	_, err := ask.Ask(context.Background(), reg, "", ask.Request{Question: "q", AllowFreeText: true})
+	_, err := ask.Ask(context.Background(), reg, "", ask.Single("s1", "q", nil, true))
 	if !seamerr.Is(err, seamerr.ErrTimeout) {
 		t.Fatalf("超时应映射成 ETIMEOUT: %v", err)
 	}
 	fake.err = context.Canceled
-	_, err = ask.Ask(context.Background(), reg, "", ask.Request{Question: "q", AllowFreeText: true})
+	_, err = ask.Ask(context.Background(), reg, "", ask.Single("s1", "q", nil, true))
 	if !seamerr.Is(err, seamerr.ErrCanceled) {
 		t.Fatalf("取消应映射成 ECANCELED: %v", err)
 	}
@@ -90,7 +125,7 @@ func TestAskNoChannel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ask.Ask(context.Background(), reg, "", ask.Request{Question: "q", AllowFreeText: true}); !seamerr.Is(err, seamerr.ErrUnimplemented) {
+	if _, err := ask.Ask(context.Background(), reg, "", ask.Single("s1", "q", nil, true)); !seamerr.Is(err, seamerr.ErrUnimplemented) {
 		t.Fatalf("没有通道应报 EUNIMPLEMENTED: %v", err)
 	}
 }
@@ -119,5 +154,4 @@ func TestFindOption(t *testing.T) {
 	if _, ok := ask.FindOption(options, "cherry"); ok {
 		t.Fatal("不存在的选项不应命中")
 	}
-
 }

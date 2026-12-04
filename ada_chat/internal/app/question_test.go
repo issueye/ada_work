@@ -1,20 +1,19 @@
 package app
 
-// 提问/通知的队列与回传:入队去重、回答路由、回合清理、通知展示后丢弃。
+// 提问/通知的队列与回传:入队去重、多题回答路由、回合清理、通知展示后丢弃。
 
 import (
 	"testing"
-	"time"
 )
 
 type askEngine struct {
 	queueEngine
-	answers []QuestionAnswer
+	answers [][]ItemAnswer
 	ids     []string
 }
 
-func (e *askEngine) Answer(botID int, id, optionID, text string) error {
-	e.answers = append(e.answers, QuestionAnswer{OptionID: optionID, Text: text})
+func (e *askEngine) Answer(botID int, id string, answers []ItemAnswer) error {
+	e.answers = append(e.answers, answers)
 	e.ids = append(e.ids, id)
 	return nil
 }
@@ -26,25 +25,32 @@ func questionApp() (*App, *askEngine) {
 	return a, eng
 }
 
+func singleItem() QuestionItem {
+	return QuestionItem{
+		ID: "q1", Question: "要继续吗?",
+		Options: []QuestionOption{{ID: "yes", Label: "是"}, {ID: "no", Label: "否"}},
+	}
+}
+
 func TestQuestionQueueAndAnswer(t *testing.T) {
 	a, eng := questionApp()
-	q := Question{ID: "ask-1", Question: "要继续吗?", Options: []QuestionOption{{ID: "yes", Label: "是"}, {ID: "no", Label: "否"}}}
+	q := Question{ID: "ask-1", Items: []QuestionItem{singleItem()}}
 	a.BotQuestion(1, 3, q)
 	a.BotQuestion(1, 3, q) // 重复 id 只入队一次
 	if len(a.Questions) != 1 || a.Questions[0].BotID != 1 || a.Questions[0].Turn != 3 {
 		t.Fatalf("提问队列不对: %+v", a.Questions)
 	}
-	if err := a.AnswerQuestion("ask-1", "yes", ""); err != nil {
+	if err := a.AnswerQuestion("ask-1", []ItemAnswer{{ID: "q1", OptionID: "yes"}}); err != nil {
 		t.Fatal(err)
 	}
 	if len(a.Questions) != 0 {
 		t.Fatalf("回答后队列应清空: %+v", a.Questions)
 	}
-	if len(eng.answers) != 1 || eng.answers[0].OptionID != "yes" || eng.ids[0] != "ask-1" {
+	if len(eng.answers) != 1 || len(eng.answers[0]) != 1 || eng.answers[0][0].OptionID != "yes" || eng.ids[0] != "ask-1" {
 		t.Fatalf("回答没有回传: %+v %+v", eng.ids, eng.answers)
 	}
 	// 重复回答/未知 id:宽容处理。
-	if err := a.AnswerQuestion("ask-1", "no", ""); err != nil {
+	if err := a.AnswerQuestion("ask-1", []ItemAnswer{{ID: "q1", OptionID: "no"}}); err != nil {
 		t.Fatal(err)
 	}
 	if len(eng.answers) != 1 {
@@ -52,16 +58,31 @@ func TestQuestionQueueAndAnswer(t *testing.T) {
 	}
 }
 
-func TestQuestionCancelAndCleanup(t *testing.T) {
+func TestQuestionMultipleItems(t *testing.T) {
 	a, eng := questionApp()
-	a.BotQuestion(1, 4, Question{ID: "ask-2", Question: "q", AllowFreeText: true})
-	if err := a.AnswerQuestion("ask-2", "", ""); err != nil {
+	a.BotQuestion(1, 4, Question{ID: "ask-2", Items: []QuestionItem{
+		singleItem(),
+		{ID: "q2", Question: "还有什么?", AllowFreeText: true},
+	}})
+	answers := []ItemAnswer{{ID: "q1", OptionID: "no"}, {ID: "q2", Text: "没了"}}
+	if err := a.AnswerQuestion("ask-2", answers); err != nil {
 		t.Fatal(err)
 	}
-	if len(eng.answers) != 1 || eng.answers[0] != (QuestionAnswer{}) {
+	if len(eng.answers) != 1 || len(eng.answers[0]) != 2 || eng.answers[0][1].Text != "没了" {
+		t.Fatalf("多题回答没有完整回传: %+v", eng.answers)
+	}
+}
+
+func TestQuestionCancelAndCleanup(t *testing.T) {
+	a, eng := questionApp()
+	a.BotQuestion(1, 4, Question{ID: "ask-2", Items: []QuestionItem{{ID: "q1", Question: "q", AllowFreeText: true}}})
+	if err := a.AnswerQuestion("ask-2", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(eng.answers) != 1 || len(eng.answers[0]) != 0 {
 		t.Fatalf("取消应回传空回答: %+v", eng.answers)
 	}
-	a.BotQuestion(1, 5, Question{ID: "ask-3", Question: "q2", AllowFreeText: true})
+	a.BotQuestion(1, 5, Question{ID: "ask-3", Items: []QuestionItem{{ID: "q1", Question: "q2", AllowFreeText: true}}})
 	a.removeQuestions(1, 5)
 	if len(a.Questions) != 0 {
 		t.Fatalf("回合结束后提问应清掉: %+v", a.Questions)
@@ -87,5 +108,4 @@ func TestNoticesAppearAndDrop(t *testing.T) {
 	if len(a.Notices) != 1 {
 		t.Fatalf("空通知不应入队: %+v", a.Notices)
 	}
-	_ = time.Second
 }
