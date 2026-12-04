@@ -36,6 +36,8 @@ type UI struct {
 	searchOpen bool
 	// botExpanded 记录哪些机器人的会话列表被手动展开。
 	botExpanded map[int]bool
+	// botCollapsed 记录哪些机器人的会话列表被整个收起:只留机器人行,侧栏更紧凑。
+	botCollapsed map[int]bool
 
 	chatMenu bool
 
@@ -150,6 +152,7 @@ func New(a *app.App) *UI {
 		capsOpen:     true,
 		imageCache:   map[string]*mui.Bitmap{},
 		botExpanded:  map[int]bool{},
+		botCollapsed: map[int]bool{},
 	}
 }
 

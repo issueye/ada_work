@@ -104,7 +104,11 @@ func (u *UI) botSection(c *mui.Context) {
 
 // botSessions 把某个机器人下的会话缩进挂在机器人行下面,形成二级目录。
 // 默认只露出最近 3 条,其余用一行「展开其余 N 个会话」承载,和桌面工作区一致。
+// 机器人行右侧的折叠按钮(或右键菜单)可以把整组会话收起来,只留机器人行。
 func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
+	if u.botCollapsed[b.ID] {
+		return
+	}
 	var items []*app.Session
 	for _, s := range u.App.Sessions {
 		if s.BotID == b.ID {
@@ -182,16 +186,60 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 	}
 	row.Background(bg)
 	overlay.Tooltip(c, row, botTooltip(b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
+	hasSessions := u.botSessionCount(b.ID) > 0
+	collapsed := u.botCollapsed[b.ID]
+	var chev mui.Element
+	hasChev := false
 	row.Children(func() {
 		mui.Box(c).Shrink(0).Children(func() { botAvatar(c, b.Icon, b.Color, 22) })
 		mui.Text(c, b.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().
 			Grow(1).Basis(0).MinWidth(0)
+		// 折叠按钮只负责收起/展开会话;机器人行本身仍是「打开对话」。
+		if hasSessions {
+			hasChev = true
+			label := "收起会话"
+			icon := lucide.ChevronDown()
+			if collapsed {
+				label, icon = "展开会话", lucide.ChevronRight()
+			}
+			chev = mui.ButtonBase(c).Label(label).Size(22, 22).Shrink(0).Center().
+				Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
+			if chev.Hovered() {
+				chev.Background(tk.FillTertiary)
+			}
+			chev.Children(func() {
+				mui.Icon(c, icon).FontSize(14).TextColor(tk.TextTertiary)
+			})
+		}
 		mui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(botStateColor(tk, b.State))
 	})
 	u.botContextMenu(c, row, b)
+	if hasChev && chev.Clicked() {
+		u.toggleBotCollapsed(b.ID)
+		return
+	}
 	if row.Clicked() {
 		u.App.OpenBotChat(b.ID)
 	}
+}
+
+// botSessionCount 数一个机器人名下有多少条会话(折叠按钮只在有会话时出现)。
+func (u *UI) botSessionCount(botID int) int {
+	n := 0
+	for _, s := range u.App.Sessions {
+		if s.BotID == botID {
+			n++
+		}
+	}
+	return n
+}
+
+// toggleBotCollapsed 收起/展开一个机器人下面的全部会话。
+func (u *UI) toggleBotCollapsed(botID int) {
+	if u.botCollapsed == nil {
+		u.botCollapsed = map[int]bool{}
+	}
+	u.botCollapsed[botID] = !u.botCollapsed[botID]
 }
 
 // botMenuInfo 把侧栏机器人转成插件可见的摘要(与 plugins.BotInfo 同构)。
@@ -199,6 +247,15 @@ func botMenuInfo(b *app.Bot) chatplugins.BotInfo {
 	return chatplugins.BotInfo{
 		ID: b.ID, Name: b.Name, State: int(b.State), Workspace: b.Workspace, Model: b.Model,
 	}
+}
+
+// botCollapseMenu 生成「收起会话 / 展开会话」菜单项;机器人名下没有会话时置灰。
+func botCollapseMenu(collapsed, hasSessions bool) overlay.MenuItem {
+	label, icon := "收起会话", lucide.ChevronDown()
+	if collapsed {
+		label, icon = "展开会话", lucide.ChevronRight()
+	}
+	return overlay.MenuItem{Key: "collapse", Label: label, Icon: icon, Disabled: !hasSessions}
 }
 
 // botContextMenu 让机器人的侧栏行可以右键：新建会话、编辑资料、启停进程。
@@ -217,6 +274,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		{Key: "new", Label: "新建会话", Icon: lucide.MessageSquarePlus()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
 		{Key: "export", Label: "导出机器人…", Icon: lucide.Download()},
+		botCollapseMenu(u.botCollapsed[b.ID], u.botSessionCount(b.ID) > 0),
 		// 停止是「别再自动拉起」:保活会把该机器人从期望运行集合里摘掉。
 		{Key: "stop", Label: stopLabel, Icon: lucide.Power(), Disabled: !stopEnabled},
 		{Key: "restart", Label: startLabel, Icon: lucide.RefreshCw(), Disabled: b.State == app.BotStarting},
@@ -255,6 +313,8 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		u.openBotEdit(b)
 	case "export":
 		u.exportBot(b)
+	case "collapse":
+		u.toggleBotCollapsed(b.ID)
 	case "stop":
 		u.App.StopBot(b.ID)
 		feedback.ShowToast(c, feedback.ToastProps{
