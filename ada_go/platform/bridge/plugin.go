@@ -24,6 +24,7 @@ import (
 	"github.com/MoeForge/moejs"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
+	acp "github.com/issueye/ada_go_v2/plugins/seam/acp"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -372,6 +373,11 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	if v, ok := ctx.TryService(subagent.ServiceName); ok {
 		subagents, _ = v.(*subagent.Registry)
 	}
+	// acp 是可选能力:没有 ACP 连接时 ada:acp 不注册。
+	var acpReg *acp.Registry
+	if v, ok := ctx.TryService(acp.ServiceName); ok {
+		acpReg, _ = v.(*acp.Registry)
+	}
 	// llm 是可选能力:没有装 seam/llm 时 ada:llm 仍然可导入,
 	// 调用 complete 会得到「llm 服务不可用」的明确错误。
 	var llms *llm.Registry
@@ -502,6 +508,19 @@ export function run(spec) { return JSON.parse(host.subagent.run(JSON.stringify(s
 			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 		}
 		modules["ada:subagent"] = subMod
+	}
+	// ada:acp:ACP client 反向能力(读文件/写文件/终端)。
+	if acpReg != nil {
+		acpMod, cerr := moejs.Compile("ada:acp", `const host = globalThis.__adaHost;
+export function read(path, line, limit) { return host.acp.read(String(path), Number(line) || 0, Number(limit) || 0); }
+export function write(path, content) { return host.acp.write(String(path), String(content)); }
+export function run(spec) { return JSON.parse(host.acp.run(JSON.stringify(spec === undefined ? {} : spec))); }
+export function caps() { return JSON.parse(host.acp.caps()); }
+`)
+		if cerr != nil {
+			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+		}
+		modules["ada:acp"] = acpMod
 	}
 	// ada:jobs:后台命令(经 shell seam),按会话隔离。
 	if shellChain != nil {
@@ -647,6 +666,19 @@ export function complete(messages, options) {
 			},
 			JobsTakeCompleted: func(jctx context.Context) (string, error) {
 				return jobs.takeCompleted(p.jobSession(jctx))
+			},
+			// ACP client 反向能力:会话取自当前工具调用。
+			AcpRead: func(actx context.Context, path string, line, limit int) (string, error) {
+				return hostAcpRead(actx, acpReg, p.jobSession(actx), path, line, limit)
+			},
+			AcpWrite: func(actx context.Context, path, content string) (string, error) {
+				return hostAcpWrite(actx, acpReg, p.jobSession(actx), path, content)
+			},
+			AcpRun: func(actx context.Context, specJSON string) (string, error) {
+				return hostAcpRun(actx, acpReg, p.jobSession(actx), specJSON)
+			},
+			AcpCaps: func(_ context.Context) (string, error) {
+				return hostAcpCaps(acpReg)
 			},
 			Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
 				if shellChain == nil {

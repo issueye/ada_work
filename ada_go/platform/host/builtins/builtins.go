@@ -50,7 +50,6 @@ import (
 	seamsubagent "github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
-	acphelper "github.com/issueye/ada_go_v2/plugins/tool/acp-helper"
 	bothelper "github.com/issueye/ada_go_v2/plugins/tool/bot-helper"
 )
 
@@ -81,7 +80,6 @@ func Plugins() map[string]func() kernel.Plugin {
 		"seam-workspace":   seamworkspace.Plugin,
 		"workspace-local":  workspacelocal.Plugin,
 		"workspace-guard":  workspaceguard.Plugin,
-		"acp-helper":       acphelper.Plugin,
 		"bot-helper":       bothelper.Plugin,
 		"seam-shell":       seamshell.Plugin,
 		"shell-local":      shelllocal.Plugin,

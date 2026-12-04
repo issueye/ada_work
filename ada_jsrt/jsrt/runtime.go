@@ -213,7 +213,14 @@ type Host struct {
 	JobsList          func(ctx context.Context, includeDone bool) (string, error)
 	JobsWait          func(ctx context.Context, id string, timeoutMs int64) (string, error)
 	JobsCancel        func(ctx context.Context, id string) (string, error)
-	JobsTakeCompleted func(ctx context.Context) (string, error) // PromptSection 注册一条系统提示 section(Title/Body/Order),由 prompts 引擎
+	JobsTakeCompleted func(ctx context.Context) (string, error)
+	// AcpRead/AcpWrite/AcpRun/AcpCaps 是 ada:acp 的宿主实现(ACP client 反向能力);
+	// 会话 id 取自当前工具调用,客户端能力在宿主侧再校验一次。
+	AcpRead  func(ctx context.Context, path string, line, limit int) (string, error)
+	AcpWrite func(ctx context.Context, path, content string) (string, error)
+	AcpRun   func(ctx context.Context, specJSON string) (string, error)
+	AcpCaps  func(ctx context.Context) (string, error)
+	// PromptSection 注册一条系统提示 section(Title/Body/Order),由 prompts 引擎
 	// 合并进请求;比 llm/request waterfall 更适合「稳定说明」——它不占 JS 调用,
 	// 子代理运行期间也不会因为同一运行时忙而超时。
 	PromptSection func(ctx context.Context, title, body string, order int) error
@@ -1027,7 +1034,25 @@ func (r *Runtime) load(ctx context.Context) error {
 			return fmt.Errorf("jsrt: 注入 __adaHost.prompt 失败: %w", err)
 		}
 	}
-	// 后台命令:ada:jobs.run/get/list/wait/cancel/takeCompleted。
+	// ACP client 反向能力:ada:acp.read/write/run/caps。
+	if r.opts.Host.AcpRead != nil {
+		acpObj := realm.NewObject()
+		if err := acpObj.SetProp(realm, realm.KeyFromGoString("read"), raw.Function("read", 3, r.nativeAcpRead(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.acp.read 失败: %w", err)
+		}
+		if err := acpObj.SetProp(realm, realm.KeyFromGoString("write"), raw.Function("write", 2, r.nativeAcpWrite(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.acp.write 失败: %w", err)
+		}
+		if err := acpObj.SetProp(realm, realm.KeyFromGoString("run"), raw.Function("run", 1, r.nativeAcpRun(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.acp.run 失败: %w", err)
+		}
+		if err := acpObj.SetProp(realm, realm.KeyFromGoString("caps"), raw.Function("caps", 0, r.nativeAcpCaps(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.acp.caps 失败: %w", err)
+		}
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("acp"), engine.ObjectValue(acpObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.acp 失败: %w", err)
+		}
+	} // 后台命令:ada:jobs.run/get/list/wait/cancel/takeCompleted。
 	if r.opts.Host.JobsRun != nil {
 		jobsObj := realm.NewObject()
 		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("run"), raw.Function("run", 1, r.nativeJobsRun(raw))); err != nil {
@@ -2288,6 +2313,86 @@ func argAt(args []engine.Value, i int) engine.Value {
 		return args[i]
 	}
 	return engine.Undefined()
+}
+
+// nativeAcpRead 实现 __adaHost.acp.read(path, line, limit)。
+func (r *Runtime) nativeAcpRead(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.AcpRead == nil {
+			return engine.Undefined(), fmt.Errorf("acp.read 未启用")
+		}
+		path, err := toString(raw, argAt(args, 0))
+		if err != nil || strings.TrimSpace(path) == "" {
+			return engine.Undefined(), fmt.Errorf("acp.read 需要非空 path")
+		}
+		line, limit := 0, 0
+		if v, convErr := raw.ToGo(argAt(args, 1)); convErr == nil {
+			if n, ok := toInt64(v); ok {
+				line = int(n)
+			}
+		}
+		if v, convErr := raw.ToGo(argAt(args, 2)); convErr == nil {
+			if n, ok := toInt64(v); ok {
+				limit = int(n)
+			}
+		}
+		out, err := r.opts.Host.AcpRead(r.currentContext(), path, line, limit)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeAcpWrite 实现 __adaHost.acp.write(path, content)。
+func (r *Runtime) nativeAcpWrite(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.AcpWrite == nil {
+			return engine.Undefined(), fmt.Errorf("acp.write 未启用")
+		}
+		path, err := toString(raw, argAt(args, 0))
+		if err != nil || strings.TrimSpace(path) == "" {
+			return engine.Undefined(), fmt.Errorf("acp.write 需要非空 path")
+		}
+		content, _ := toString(raw, argAt(args, 1))
+		out, err := r.opts.Host.AcpWrite(r.currentContext(), path, content)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeAcpRun 实现 __adaHost.acp.run(specJSON)。
+func (r *Runtime) nativeAcpRun(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.AcpRun == nil {
+			return engine.Undefined(), fmt.Errorf("acp.run 未启用")
+		}
+		spec, err := toString(raw, argAt(args, 0))
+		if err != nil || strings.TrimSpace(spec) == "" {
+			return engine.Undefined(), fmt.Errorf("acp.run 的 spec 必须是非空 JSON 字符串")
+		}
+		out, err := r.opts.Host.AcpRun(r.currentContext(), spec)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeAcpCaps 实现 __adaHost.acp.caps()。
+func (r *Runtime) nativeAcpCaps(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
+		if r.opts.Host.AcpCaps == nil {
+			return engine.Undefined(), fmt.Errorf("acp.caps 未启用")
+		}
+		out, err := r.opts.Host.AcpCaps(r.currentContext())
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
 }
 
 // nativeStoreGet 实现 ctx.store.get / __adaHost.store.get(key)。

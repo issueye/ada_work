@@ -59,8 +59,7 @@ ACP client 可以在 `initialize` 里声明 `fs/read_text_file`、`fs/write_text
 ## 6. 测试
 
 ```powershell
-go test ./plugins/tool/acp-helper
-go test -race ./plugins/tool/acp-helper
+go test ./platform/bridge -run TestJSACP -v
 ```
 
 覆盖：读写参数与结果、未声明能力拒绝且不发请求、缺少 sessionId、没有连接、

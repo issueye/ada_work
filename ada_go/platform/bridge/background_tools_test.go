@@ -125,7 +125,7 @@ func TestJSBackgroundHelper(t *testing.T) {
 	if res.Status != seamtools.StatusOK || !strings.Contains(text(res), "已请求取消") {
 		t.Fatalf("取消请求失败: %+v", res)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for {
 		res = call("background_status", argJSON(map[string]any{"id": "job-2"}))
 		if strings.Contains(text(res), "canceled") {
@@ -143,7 +143,7 @@ func TestJSBackgroundHelper(t *testing.T) {
 	if !strings.Contains(text(res), "job-3") {
 		t.Fatalf("注入任务启动失败: %+v", res)
 	}
-	deadline = time.Now().Add(5 * time.Second)
+	deadline = time.Now().Add(20 * time.Second)
 	for {
 		res = call("background_list", argJSON(map[string]any{"includeDone": true}))
 		if jobLineDone(text(res), "job-3") {

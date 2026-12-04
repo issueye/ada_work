@@ -112,7 +112,7 @@
 | [tool-memory-helper.md](docs/tool-memory-helper.md) | TS 长期记忆:memory-helper + ada:fs/node:crypto/Intl.Segmenter |
 | [retrospect.md](docs/retrospect.md) | 会话回顾:agent/turn-end → 模型判定 归纳/汇总/反思/总结 → 写记忆并召回(retrospect TS 单插件 + 后台监听 + ada:llm) |
 | [tool-tool-helper.md](docs/tool-tool-helper.md) | TS 工具插件:tool-helper 的 tool_find / tool_exec(ada:tools) |
-| [tool-acp-helper.md](docs/tool-acp-helper.md) | Go 工具插件:acp-helper 的 acp_read_file / acp_write_file / acp_run |
+| [tool-acp-helper.md](docs/tool-acp-helper.md) | TS 工具插件:acp-helper 的 acp_read_file / acp_write_file / acp_run(经 `ada:acp`) |
 | [tool-bot-helper.md](docs/tool-bot-helper.md) | Go 工具插件:bot-helper(桌面宿主的 bot_list / bot_send / bot_read / bot_add / bot_update / bot_wake,发送方由 ACP 会话绑定,新建与修改受权限上限约束) |
 | [plan-plugin.md](docs/plan-plugin.md) | core/plan:会话级计划、plan_set/update/show、ACP plan 映射 |
 | [bridge-session-store.md](docs/bridge-session-store.md) | bridge:`ada:session` 会话身份/插件事件、`ctx.store`/`ada:store` 私有 KV |
