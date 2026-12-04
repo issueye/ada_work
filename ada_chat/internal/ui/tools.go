@@ -113,7 +113,7 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 						})
 						return
 					}
-					markdown.Markdown(c, call.Result, markdown.MarkdownProps{Variant: markdown.Chat, FontSize: 12})
+					markdownView(c, call.Result, markdown.MarkdownProps{Variant: markdown.Chat, FontSize: 12})
 				})
 			})
 		})

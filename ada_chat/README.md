@@ -332,6 +332,10 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   限制单张 5 MiB、一条消息合计 5 MiB、最多 4 张（base64 后仍落在 ACP 8 MiB 单行内）。
   图片要走模型的 image 内容块：OpenAI 兼容端点需选用支持视觉的模型；不支持视觉的端点会
   返回 API 错误，界面按普通一轮失败显示。生成本轮期间不能发图片（文字仍可排队）。
+- **Mermaid 图表**：正文或工具结果里的 ` ```mermaid ` 围栏，在本轮收尾后由
+  [limu](https://github.com/firede/limu) 排版、`limumygo` 原生绘制；主题跟随明暗切换，
+  图比正文宽时横向滚动，解析失败回退成代码块并在其下给出一行错误。流式期间仍按代码块
+  显示，收尾后再换成图。见 [docs/mermaid.md](docs/mermaid.md)。
 - **生成期间可以继续发送**：Enter 不再被挡住，而是把消息排进当前会话的 `Session.Queue`；
   输入框上方显示「待发送 N 条」与每条内容，可单条移除；这一轮结束（`BotTurnDone`/`BotTurnFailed`）
   后自动按顺序发出（`App.drainQueue`）；点「停止生成」会同时清空队列，避免停下来又自动发下一条。

@@ -330,7 +330,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 							}
 							// 只有最后一段文本还在流入时做打字动画；被工具打断的那段已经定型。
 							animated := m.Streaming && i == len(m.Parts)-1
-							markdown.Markdown(c, part.Text, markdown.MarkdownProps{
+							markdownView(c, part.Text, markdown.MarkdownProps{
 								Variant:  markdown.Chat,
 								Animated: animated,
 							})
@@ -363,7 +363,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 				case m.Text == "" && m.Streaming && len(m.Tools) == 0:
 					feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
 				case m.Text != "":
-					markdown.Markdown(c, m.Text, markdown.MarkdownProps{
+					markdownView(c, m.Text, markdown.MarkdownProps{
 						Variant:  markdown.Chat,
 						Animated: m.Streaming,
 					})
