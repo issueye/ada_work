@@ -185,6 +185,18 @@ func TestBotBundleRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(imported.Workspace, "skills", "notes")); err == nil {
 		t.Fatal("非技能目录不应被导入")
 	}
+
+	// 同一个包再导一次:名字继续加序号,工作区也不会撞车。
+	again, err := a.ImportBot(dst)
+	if err != nil {
+		t.Fatalf("第二次 ImportBot: %v", err)
+	}
+	if again.Name != "甲 3" {
+		t.Fatalf("第二次导入应继续加序号,得到 %q", again.Name)
+	}
+	if again.Workspace == imported.Workspace || !strings.HasSuffix(again.Workspace, "-2") {
+		t.Fatalf("第二次导入应使用新的工作区目录,得到 %s", again.Workspace)
+	}
 }
 
 // TestBotBundleRejectsUnsafeEntries 守住解压边界:越界/绝对/带盘符的条目一律拒绝,

@@ -8,7 +8,7 @@
 导出产物是一个 `.adabot` 文件，本质是 zip：
 
 ```
-manifest.json                     资料与统计（format/version/bot/counts）
+manifest.json                     资料与统计（format/version/bot/skills/memorySize）
 files/.ada/memory.json            长期记忆（memory-helper 的单文档 JSON，可选）
 files/skills/<id>/...             工作区技能（可选）
 files/.ada/skills/<id>/...        隐藏目录里的技能（可选）
@@ -81,4 +81,5 @@ go test ./internal/ui -run 'TestBundle|TestBotMenuHasBundle' -v
 2. **记忆是整文件覆盖**：导入只在新工作区写 `memory.json`，不会与已有记忆合并；
 3. **不含会话**：对话与消息不随机器人走，导入后从空会话开始；
 4. **导入在 UI 线程执行**：包里是文本资源（上限 32 MiB），换取「创建机器人」的线程安全；
-5. **没有签名**：`.adabot` 不做来源校验，只应导入自己信任的包。
+5. **权限原样恢复**：包里的 `permission` 会照单恢复（含 `danger-full-access`），只应导入信任的包；
+6. **没有签名**：`.adabot` 不做来源校验，也不校验文件内容。

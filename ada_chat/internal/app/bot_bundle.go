@@ -8,7 +8,7 @@ package app
 //
 // 包结构:
 //
-//	manifest.json          资料与统计(format/version/bot/counts)
+//	manifest.json          资料与统计(format/version/bot/skills/memorySize)
 //	files/.ada/memory.json 长期记忆(可选)
 //	files/skills/...       工作区技能(可选)
 //	files/.ada/skills/...  隐藏技能(可选)
