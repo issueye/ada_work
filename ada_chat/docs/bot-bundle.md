@@ -10,6 +10,7 @@
 ```
 manifest.json                     资料与统计（format/version/bot/skills/memorySize）
 files/.ada/memory.json            长期记忆（memory-helper 的单文档 JSON，可选）
+files/.ada/tasks.json             工作区任务清单（可选）
 files/skills/<id>/...             工作区技能（可选）
 files/.ada/skills/<id>/...        隐藏目录里的技能（可选）
 ```
@@ -44,14 +45,14 @@ files/.ada/skills/<id>/...        隐藏目录里的技能（可选）
 
 - **环境变量**（`Bot.Env`）：常放 `ADA_LLM_API_KEY` / `ADA_SECRET_*`，不属于可搬运的资料；
 - **MCP 配置**（`.ada/mcp.json`）：可能含 token/header；
-- **本机绝对路径**、机器人 id、会话与对话、审批与定时任务；
-- 工作区里的其它文件（代码、日志、构建产物）——包只承诺带记忆与技能。
+- **本机绝对路径**、机器人 id、会话与对话、审批与定时任务（`schedules`）；
+- 工作区里的其它文件（代码、日志、构建产物）——包只承诺带记忆、任务清单与技能。
 
 ## 3. 导入行为
 
 1. 在用户配置目录下新建工作区：`<配置目录>/ada_chat/bots/<名字>`（重名自动加 `-2`、`-3`）；
 2. 按 manifest 重建机器人：名字重名时侧栏里加序号（`小助手 2`），环境变量为空；
-3. 把记忆与技能按原相对路径写回新工作区；
+3. 把记忆、任务清单与技能按原相对路径写回新工作区；
 4. 新机器人随创建流程启动（与「添加机器人」一致）；权限/模型/思考等级等资料原样保留。
 
 **权限默认值**：包里的 `permission` 非法或缺失时按 `workspace-write` 处理（`EffectivePermission`）。
@@ -71,7 +72,7 @@ go test ./internal/app -run TestBotBundle -v
 go test ./internal/ui -run 'TestBundle|TestBotMenuHasBundle' -v
 ```
 
-覆盖：导出→导入 round-trip（资料/记忆/技能）、密钥与 MCP 配置不进包、重名序号、
+覆盖：导出→导入 round-trip（资料/记忆/任务/技能）、密钥与 MCP 配置不进包、重名序号、
 导入工作区落在 `bots/` 下、越界/绝对/盘符/反斜杠条目拒绝、格式与版本校验、空工作区报错、
 取消文件对话框静默、坏包提示。
 

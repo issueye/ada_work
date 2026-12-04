@@ -93,6 +93,10 @@ func TestBotBundleRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, ".ada", "memory.json"), []byte(memory), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	tasks := `[{"id":1,"title":"跑测试","status":"open"}]`
+	if err := os.WriteFile(filepath.Join(ws, ".ada", "tasks.json"), []byte(tasks), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	a := &App{Engine: &queueEngine{}}
 	bot, err := a.AddBot(Bot{
@@ -121,7 +125,7 @@ func TestBotBundleRoundTrip(t *testing.T) {
 
 	names := zipNames(t, dst)
 	for _, want := range []string{
-		"manifest.json", "files/.ada/memory.json",
+		"manifest.json", "files/.ada/memory.json", "files/.ada/tasks.json",
 		"files/skills/alpha/SKILL.md", "files/.ada/skills/beta/SKILL.md",
 	} {
 		if !names[want] {
@@ -181,6 +185,10 @@ func TestBotBundleRoundTrip(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(imported.Workspace, filepath.FromSlash(rel))); err != nil {
 			t.Fatalf("技能没有还原(%s): %v", rel, err)
 		}
+	}
+	gotTasks, err := os.ReadFile(filepath.Join(imported.Workspace, ".ada", "tasks.json"))
+	if err != nil || string(gotTasks) != tasks {
+		t.Fatalf("任务清单没有还原: %v %q", err, gotTasks)
 	}
 	if _, err := os.Stat(filepath.Join(imported.Workspace, "skills", "notes")); err == nil {
 		t.Fatal("非技能目录不应被导入")

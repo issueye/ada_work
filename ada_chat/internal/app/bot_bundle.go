@@ -10,6 +10,7 @@ package app
 //
 //	manifest.json          资料与统计(format/version/bot/skills/memorySize)
 //	files/.ada/memory.json 长期记忆(可选)
+//	files/.ada/tasks.json  工作区任务清单(可选)
 //	files/skills/...       工作区技能(可选)
 //	files/.ada/skills/...  隐藏技能(可选)
 
@@ -141,11 +142,17 @@ func collectBotFiles(ws string) ([]bundleFile, int, int64, error) {
 		files = append(files, bundleFile{rel: rel, abs: abs})
 		return nil
 	}
-	// 长期记忆:memory-helper 的单文档 JSON。
-	mem := filepath.Join(ws, ".ada", "memory.json")
-	if info, err := os.Stat(mem); err == nil && info.Mode().IsRegular() {
-		memSize = info.Size()
-		if err := add(".ada/memory.json", mem, memSize); err != nil {
+	// 长期记忆:memory-helper 的单文档 JSON;任务清单也随机器人走。
+	for _, rel := range []string{".ada/memory.json", ".ada/tasks.json"} {
+		p := filepath.Join(ws, filepath.FromSlash(rel))
+		info, err := os.Stat(p)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if rel == ".ada/memory.json" {
+			memSize = info.Size()
+		}
+		if err := add(rel, p, info.Size()); err != nil {
 			return nil, 0, 0, err
 		}
 	}
