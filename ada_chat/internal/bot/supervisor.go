@@ -801,6 +801,7 @@ func (s *Supervisor) acpNotification(r *instance, n acp.Notification) {
 			Status   string `json:"status"`
 			Priority string `json:"priority"`
 		} `json:"entries"`
+		Usage json.RawMessage `json:"usage"`
 	}
 	if json.Unmarshal(p.Update, &u) != nil {
 		return
@@ -851,7 +852,38 @@ func (s *Supervisor) acpNotification(r *instance, n acp.Notification) {
 			})
 		}
 		s.app.BotTodo(bind.BotID, bind.Turn, app.Todo{Title: u.Title, Steps: steps})
+	case "_ada/usage":
+		// 生成过程中的用量快照:输入框下方的缓存命中/上下文占比要跟着模型调用走。
+		if usage, ok := acpUsage(u.Usage); ok {
+			s.app.BotUsageLive(bind.BotID, bind.Turn, usage)
+		}
 	}
+}
+
+// acpUsage 解析 ACP 扩展 `_ada/usage` 的用量字段;没有有效 token 时返回 false。
+// 字段与 session/prompt 结果里的 usage 一致(camelCase)。
+func acpUsage(raw json.RawMessage) (app.Usage, bool) {
+	if len(raw) == 0 {
+		return app.Usage{}, false
+	}
+	var p struct {
+		InputTokens   int    `json:"inputTokens"`
+		OutputTokens  int    `json:"outputTokens"`
+		CacheRead     int    `json:"cacheRead"`
+		ContextUsed   int    `json:"contextUsed"`
+		ContextWindow int    `json:"contextWindow"`
+		Model         string `json:"model"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return app.Usage{}, false
+	}
+	if p.InputTokens == 0 && p.OutputTokens == 0 && p.CacheRead == 0 {
+		return app.Usage{}, false
+	}
+	return app.Usage{
+		InputTokens: p.InputTokens, OutputTokens: p.OutputTokens, CacheRead: p.CacheRead,
+		ContextUsed: p.ContextUsed, ContextWindow: p.ContextWindow, Model: p.Model,
+	}, true
 }
 
 // acpSessionFor 返回 ada_chat 会话对应的 agent sessionId;首次发送时创建。

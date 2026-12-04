@@ -90,3 +90,30 @@ func TestComposerUsageHidden(t *testing.T) {
 		}
 	}
 }
+
+// TestComposerUsageUpdatesLive 守住生成过程中的实时刷新:会话用量变化后,
+// 输入框下方的用量行跟着变,不用等这一轮结束。
+func TestComposerUsageUpdatesLive(t *testing.T) {
+	a := baseApp(t)
+	a.Prefs.Providers = []app.Provider{{
+		Models: []app.ModelSpec{{ID: "m1", ContextWindow: 100000}},
+	}}
+	a.Sessions[0].Usage = &app.Usage{
+		InputTokens: 100, OutputTokens: 20, CacheRead: 60,
+		ContextUsed: 120, ContextWindow: 100000, Model: "m1",
+	}
+	h := todoHost(t, a)
+	u := ui.New(a)
+	u.SetPlugins(h)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	waitText(t, tt, "缓存命中 60%")
+
+	// 模拟生成过程里的一次模型调用:累计输入/缓存与上下文占用都变了。
+	a.Sessions[0].Usage = &app.Usage{
+		InputTokens: 200, OutputTokens: 40, CacheRead: 180,
+		ContextUsed: 40000, ContextWindow: 100000, Model: "m1",
+	}
+	waitText(t, tt, "缓存命中 90%")
+	waitText(t, tt, "上下文 40% (40K/100K)")
+}

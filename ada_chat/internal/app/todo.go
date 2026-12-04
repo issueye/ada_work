@@ -63,6 +63,17 @@ func (a *App) BotTodo(botID, turn int, todo Todo) {
 // 它只影响展示(输入框下方的缓存命中率/上下文占比),不参与模型请求;
 // 用量为 nil 时什么也不做——供应商没报就保留上一轮的值,不显示假 0%。
 func (a *App) BotUsage(botID, turn int, usage Usage) {
+	a.applyUsage(botID, turn, usage, true)
+}
+
+// BotUsageLive 是生成过程中的用量快照:只更新内存与界面,不落盘。
+// 一轮结束时 Supervisor 会再用最终结果调 BotUsage,把快照写进 state.json,
+// 避免每跑一步模型都写一次状态文件。
+func (a *App) BotUsageLive(botID, turn int, usage Usage) {
+	a.applyUsage(botID, turn, usage, false)
+}
+
+func (a *App) applyUsage(botID, turn int, usage Usage, persist bool) {
 	if usage.InputTokens == 0 && usage.OutputTokens == 0 && usage.CacheRead == 0 {
 		return
 	}
@@ -74,7 +85,9 @@ func (a *App) BotUsage(botID, turn int, usage Usage) {
 		u := usage
 		u.At = a.now()
 		s.Usage = &u
-		a.persist()
+		if persist {
+			a.persist()
+		}
 	})
 }
 

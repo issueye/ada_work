@@ -378,6 +378,9 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   `host.usage.get` 与 `usage` 事件提供数据，不再在 Go 里拼用量文字：
   - 缓存命中率 = `cacheRead / inputTokens`（整轮累加）；始终显示，供应商没报或本轮无命中时为 0%；
   - 上下文占比 = `contextUsed / contextWindow`，`contextUsed` 取最后一次请求的 prompt+completion；
+  - **生成过程中实时刷新**：agent 每完成一次模型调用就通过 ACP 扩展 `_ada/usage`
+    推一次快照（不落盘），用量行跟着涨，不用等整轮结束；最终结果再按 `session/prompt`
+    的 `usage` 覆盖并持久化；
     上限**优先用「供应商 → 该模型」设置里的上下文长度**（例如 1,000,000 显示为 `1M`），
     设置里没填时才回落到 agent 上报的值（agent 没拿到模型元数据时会报保守的 8192）；
   - 用量随会话持久化；重启宿主后仍能看到上一轮数值。机器人进程重启时会先尝试
