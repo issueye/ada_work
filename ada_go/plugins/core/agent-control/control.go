@@ -398,6 +398,28 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 		})
 	}
 
+	// 用量快照:每次模型调用后转发一次,宿主据此实时刷新输入框下方的用量行。
+	// 它不是本轮结果,失败/取消时最终值仍由 TurnResult.Usage 覆盖。
+	var disposeUsage kernel.Dispose
+	if s.bus != nil {
+		disposeUsage = s.bus.On(seamagent.EventUsage, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+			if len(args) == 0 {
+				return nil, nil
+			}
+			ev, ok := args[0].(seamagent.UsageEvent)
+			if !ok || ev.SessionID != req.SessionID {
+				return nil, nil
+			}
+			data, _ := json.Marshal(control.TurnUsage{
+				InputTokens: ev.Usage.InputTokens, OutputTokens: ev.Usage.OutputTokens,
+				CacheRead: ev.Usage.CacheRead, ContextUsed: ev.ContextUsed,
+				ContextWindow: ev.ContextWindow, Model: ev.Model,
+			})
+			out <- control.Update{SessionID: ev.SessionID, TurnID: ev.TurnID, Kind: control.UpdateUsage, Data: data}
+			return nil, nil
+		})
+	}
+
 	var res seamagent.Result
 	var err error
 	if len(req.Images) > 0 {
@@ -416,6 +438,9 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	}
 	if disposeDelta != nil {
 		_ = disposeDelta(context.Background())
+	}
+	if disposeUsage != nil {
+		_ = disposeUsage(context.Background())
 	}
 	close(out)
 	<-forwardDone

@@ -26,6 +26,23 @@ const EventDelta = "agent/delta"
 // 不能把整段会话抄进去;需要全文的插件用 ada:session.history 自己分页读。
 const EventTurnEnd = "agent/turn-end"
 
+// EventUsage 是模型调用后的用量快照(emit,不是门禁):每完成一次模型调用广播一次。
+//
+// 控制层把它转成 ACP 的 `_ada/usage` 更新,宿主的「缓存命中/上下文占比」在生成
+// 过程中就能动起来,不必等整轮结束;一轮的最终结果仍以 Result.Usage 为准。
+const EventUsage = "agent/usage"
+
+// UsageEvent 是 EventUsage 的载荷:Usage 是本轮累计,ContextUsed 取最近一次请求。
+type UsageEvent struct {
+	SessionID     string    `json:"sessionId"`
+	TurnID        string    `json:"turnId,omitempty"`
+	Step          int       `json:"step,omitempty"`
+	Usage         llm.Usage `json:"usage,omitempty"`
+	ContextUsed   int       `json:"contextUsed,omitempty"`
+	ContextWindow int       `json:"contextWindow,omitempty"`
+	Model         string    `json:"model,omitempty"`
+}
+
 // TurnEndEvent 是 EventTurnEnd 的载荷。
 type TurnEndEvent struct {
 	SessionID string `json:"sessionId"`

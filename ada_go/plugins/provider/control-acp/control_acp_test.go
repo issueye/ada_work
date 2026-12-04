@@ -438,6 +438,21 @@ func TestACPToolUpdates(t *testing.T) {
 	if failed["status"] != "failed" {
 		t.Fatalf("失败状态应映射为 failed: %+v", failed)
 	}
+
+	// 生成过程中的用量快照映射成项目扩展 `_ada/usage`。
+	updates <- control.Update{
+		SessionID: "s1", Kind: control.UpdateUsage,
+		Data: json.RawMessage(`{"inputTokens":100,"outputTokens":20,"cacheRead":60,"contextUsed":120,"contextWindow":8192,"model":"m1"}`),
+	}
+	usageUpdate := waitUpdate(t, notifications, ctx)
+	if usageUpdate["sessionUpdate"] != "_ada/usage" {
+		t.Fatalf("用量更新应映射成 _ada/usage: %+v", usageUpdate)
+	}
+	usage, _ := usageUpdate["usage"].(map[string]any)
+	if usage["inputTokens"] != float64(100) || usage["cacheRead"] != float64(60) ||
+		usage["contextUsed"] != float64(120) || usage["contextWindow"] != float64(8192) || usage["model"] != "m1" {
+		t.Fatalf("用量字段不符: %+v", usage)
+	}
 }
 
 func TestACPSessionList(t *testing.T) {

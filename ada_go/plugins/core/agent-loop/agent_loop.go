@@ -282,6 +282,13 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		res.ContextUsed = resp.Usage.InputTokens + resp.Usage.OutputTokens
 		if a.bus != nil {
 			a.bus.EmitContext(ctx, llm.EventResponse, &resp)
+			// 用量快照随每次模型调用广播:宿主据此实时更新输入框下方的
+			// 缓存命中率与上下文占比,不用等到整轮结束。
+			a.bus.EmitContext(ctx, seamagent.EventUsage, seamagent.UsageEvent{
+				SessionID: sess.ID(), TurnID: turn.ID, Step: step,
+				Usage: res.Usage, ContextUsed: res.ContextUsed,
+				ContextWindow: res.ContextWindow, Model: res.Model,
+			})
 		}
 
 		payload := assistantPayload{Message: resp.Message, ToolCalls: resp.ToolCalls, Usage: resp.Usage}

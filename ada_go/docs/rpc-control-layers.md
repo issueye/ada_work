@@ -123,7 +123,7 @@ agent 能力，不进这个清单——宿主自己扫描工作区的 `skills/` 
 | `core/plan` | 2 实现 | ✅ 会话级计划：`plan_set` / `plan_update` / `plan_show`；计划写成 `plugin:plan/updated` session 事件；ACP 映射成 `plan` |
 | `seam/agent` | 能力契约 | ✅ `Runner`（Open/Run）+ 可选 `ImageRunner`（带图的一轮） |
 | `provider/jsonrpc2` | 4 | ✅ 双向 JSON-RPC 2.0 连接、id/错误/通知、行上限、`null` 结果；连接关闭会取消 handler ctx |
-| `provider/control-acp` | 3 | ✅ initialize/session/new/load/prompt/cancel；`session/load` 回放历史；`session/update` 实时转发（assistant 文本/推理 + tool_call/tool_call_update）；prompt 支持 text/resource_link/image；`session/request_permission` + `approval.Approver`；反向 fs/terminal 能力；`_meta.ada.capabilities` 能力清单扩展；扩展命名空间（`_meta.ada_chat.extensions`）+ `Invoke` |
+| `provider/control-acp` | 3 | ✅ initialize/session/new/load/prompt/cancel；`session/load` 回放历史；`session/update` 实时转发（assistant 文本/推理 + tool_call/tool_call_update）；prompt 支持 text/resource_link/image；`session/request_permission` + `approval.Approver`；反向 fs/terminal 能力；`_meta.ada.capabilities` 能力清单扩展；`_ada/usage` 生成中用量快照；扩展命名空间（`_meta.ada_chat.extensions`）+ `Invoke` |
 | `seam/acp` | 2 契约 | ✅ client 能力契约 + `Registry`（单连接绑定）+ 可选 `HostInvoker` 扩展 |
 | `platform/host/cli`（`ada acp`） | 宿主入口 | ✅ 装配 preset → control 服务 → stdio 上的 ACP；日志走 stderr |
 
@@ -169,6 +169,11 @@ ACP 适配器从会话事件里提取文本，而不是把整段 JSON 当文本�
 | `tool/call` | `tool_call` | `toolCallId`、`title`、`kind`（read/edit/execute/…）、`status=in_progress`、`rawInput` |
 | `tool/result` | `tool_call_update` | `toolCallId`、`status=completed/failed`、`content`（文本块）、`rawOutput` |
 | `tools/progress`（经 `control.Update{Kind:tool/progress}`） | `tool_call_update` | `toolCallId`、`status=in_progress`、`content`（进度摘要）、`rawOutput`（工具自定义 details） |
+| `agent/usage`（经 `control.Update{Kind:usage}`） | `_ada/usage` | `usage`：`inputTokens`/`outputTokens`/`cacheRead`/`contextUsed`/`contextWindow`/`model` |
+
+`_ada/usage` 是项目扩展:标准客户端会忽略未知 `sessionUpdate`;`ada_chat` 用它
+在生成过程中刷新输入框下方的缓存命中率与上下文占比(最终值仍取 `session/prompt`
+响应里的 `usage`)。
 
 纯工具调用的 assistant 消息（没有文本）不产生空 `agent_message_chunk`；
 未知工具状态按 `failed` 处理（fail-closed）。

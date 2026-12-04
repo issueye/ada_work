@@ -568,6 +568,14 @@ func sessionUpdateParams(u control.Update) map[string]any {
 		if update == nil {
 			return nil
 		}
+	case control.UpdateUsage:
+		var usage control.TurnUsage
+		if json.Unmarshal(u.Data, &usage) != nil {
+			return nil
+		}
+		// 项目扩展:`_ada/usage` 在生成过程中刷新宿主的用量行(缓存命中/上下文占比)。
+		// 标准客户端会忽略未知 sessionUpdate;ada_chat 按扩展字段解析。
+		update = map[string]any{"sessionUpdate": "_ada/usage", "usage": usage}
 	case planseam.EventUpdated:
 		p, derr := planseam.Decode(u.Data)
 		if derr != nil || len(p.Steps) == 0 {

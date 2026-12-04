@@ -120,7 +120,7 @@ func TestProvider(t *testing.T) {
 
 | 命名空间 | 例子 | 谁定义 |
 |---|---|---|
-| **总线事件**（`ctx.Emit/On/Waterfall`） | `llm/request`、`tools/pre-execute`、`fs/observe`、`turn/before`、`agent/turn-end` | 各 seam / core 契约 |
+| **总线事件**（`ctx.Emit/On/Waterfall`） | `llm/request`、`tools/pre-execute`、`fs/observe`、`turn/before`、`agent/turn-end`、`agent/usage` | 各 seam / core 契约 |
 | **会话事件类型**（写入 session 的 `Event.Type`） | `user/message`、`assistant/message`、`tool/result`、`turn/end` | `seam/session` §4.3 |
 
 规则：
@@ -131,6 +131,10 @@ func TestProvider(t *testing.T) {
 > `agent/turn-end`（`seam/agent` 的 `EventTurnEnd`）是**观察事件**:agent-loop 在一轮结束
 > (以及中止)后广播,载荷 `TurnEndEvent` 的文本已截断;它不参与任何拒绝,
 > 回顾/记忆/统计类插件从这里起步([retrospect.md](retrospect.md))。
+>
+> `agent/usage`（`EventUsage`）同样是观察事件:每次模型调用后广播本轮累计用量与
+> 上下文占用,控制层转成 `control/update{kind:usage}` → ACP `_ada/usage`,
+> 让宿主的用量行在生成过程中实时刷新;它不写 session。
 
 
 ---

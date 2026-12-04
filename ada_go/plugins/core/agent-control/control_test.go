@@ -319,6 +319,11 @@ func (r *streamingRunner) Run(ctx context.Context, sess session.Session, _ strin
 	emit("reasoning", "想")
 	emit("text", "你")
 	emit("text", "好")
+	r.bus.EmitContext(ctx, seamagent.EventUsage, seamagent.UsageEvent{
+		SessionID: sess.ID(), TurnID: "t1", Step: 1,
+		Usage:       llm.Usage{InputTokens: 100, OutputTokens: 20, CacheRead: 60},
+		ContextUsed: 120, ContextWindow: 8192, Model: "m1",
+	})
 	if _, err := sess.Append(session.Event{
 		Type: session.TypeAssistantMessage, TurnID: "t1", StepID: "s1",
 		Data: json.RawMessage(`{"message":{"content":[{"kind":"text","text":"你好"}]}}`),
@@ -355,11 +360,20 @@ func TestGoControlStreamsDeltas(t *testing.T) {
 		t.Fatalf("prompt 结果不符: %+v err=%v", turn, err)
 	}
 	var texts, kinds []string
+	var usage *control.TurnUsage
 	for {
 		select {
 		case u := <-updates:
 			if u.Kind == session.TypeAssistantMessage {
 				t.Fatalf("已有增量时不应再发整条 assistant 消息: %+v", u)
+			}
+			if u.Kind == control.UpdateUsage {
+				var got control.TurnUsage
+				if err := json.Unmarshal(u.Data, &got); err != nil {
+					t.Fatalf("用量更新不是合法 JSON: %v", err)
+				}
+				usage = &got
+				continue
 			}
 			if u.Kind == control.UpdateAssistantDelta || u.Kind == control.UpdateAssistantReasoning {
 				var d struct {
@@ -382,6 +396,13 @@ drained:
 	}
 	if len(texts) != 3 || texts[0] != "想" || texts[1] != "你" || texts[2] != "好" {
 		t.Fatalf("增量顺序不符: %+v", texts)
+	}
+	if usage == nil {
+		t.Fatal("应转发一次用量快照")
+	}
+	if usage.InputTokens != 100 || usage.OutputTokens != 20 || usage.CacheRead != 60 ||
+		usage.ContextUsed != 120 || usage.ContextWindow != 8192 || usage.Model != "m1" {
+		t.Fatalf("用量快照字段不符: %+v", usage)
 	}
 }
 

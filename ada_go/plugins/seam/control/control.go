@@ -47,6 +47,9 @@ const (
 	// UpdateToolProgress 是工具执行中的进度(rawOutput 由工具定义);适配器
 	// 映射成 ACP tool_call_update,状态仍是 in_progress。
 	UpdateToolProgress = "tool/progress"
+	// UpdateUsage 是一轮进行中的用量快照:Data 是 control.TurnUsage 的 JSON。
+	// 适配器映射成 ACP 扩展 `_ada/usage`,宿主在生成过程中就能刷新用量行。
+	UpdateUsage = "usage"
 )
 
 // Invoker 是控制层的语言中立服务值。

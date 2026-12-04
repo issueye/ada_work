@@ -15,7 +15,7 @@ import (
 )
 
 // mountTurn 搭一个只回一句「ok」的最小 agent,并把 agent/turn-end 收进通道。
-func mountTurn(t *testing.T, steps []replay.Step) (*agentloop.Agent, <-chan seamagent.TurnEndEvent) {
+func mountTurn(t *testing.T, steps []replay.Step) (*agentloop.Agent, <-chan seamagent.TurnEndEvent, <-chan seamagent.UsageEvent) {
 	t.Helper()
 	ctx := context.Background()
 	app := kernel.New(kernel.Options{})
@@ -57,6 +57,16 @@ func mountTurn(t *testing.T, steps []replay.Step) (*agentloop.Agent, <-chan seam
 		}
 		return nil, nil
 	})
+	usageEvents := make(chan seamagent.UsageEvent, 8)
+	app.Root().On(seamagent.EventUsage, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+		if len(args) == 0 {
+			return nil, nil
+		}
+		if ev, ok := args[0].(seamagent.UsageEvent); ok {
+			usageEvents <- ev
+		}
+		return nil, nil
+	})
 
 	raw, err := app.Root().Service("agent")
 	if err != nil {
@@ -66,7 +76,7 @@ func mountTurn(t *testing.T, steps []replay.Step) (*agentloop.Agent, <-chan seam
 	if !ok {
 		t.Fatalf("agent 服务类型不对: %T", raw)
 	}
-	return ag, events
+	return ag, events, usageEvents
 }
 
 // 一轮正常结束必须广播 agent/turn-end:回顾类插件只有这一个起点。
@@ -76,7 +86,7 @@ func TestTurnEndEventOnDone(t *testing.T) {
 		Finish:  llm.FinishStop,
 		Usage:   llm.Usage{InputTokens: 12, OutputTokens: 3},
 	}}}
-	ag, events := mountTurn(t, oneStep)
+	ag, events, usage := mountTurn(t, oneStep)
 	ctx := context.Background()
 	sess, err := ag.Open(ctx, session.Meta{Title: "turn-end"})
 	if err != nil {
@@ -105,12 +115,28 @@ func TestTurnEndEventOnDone(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("没有收到 agent/turn-end")
 	}
+
+	// 同一次模型调用后还要广播 agent/usage:宿主用量行据此实时刷新。
+	select {
+	case ev := <-usage:
+		if ev.SessionID != sess.ID() || ev.TurnID == "" || ev.Step != 1 {
+			t.Fatalf("用量事件坐标不完整: %+v", ev)
+		}
+		if ev.Usage.InputTokens != 12 || ev.Usage.OutputTokens != 3 {
+			t.Fatalf("用量事件 token 不符: %+v", ev.Usage)
+		}
+		if ev.ContextUsed != 15 || ev.ContextWindow != 8192 || ev.Model != "replay" {
+			t.Fatalf("用量事件上下文/模型不符: %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("没有收到 agent/usage")
+	}
 }
 
 // 中止的一轮也要广播,并带上 aborted:驱动据此跳过回顾,避免把错误当教训。
 func TestTurnEndEventOnAbort(t *testing.T) {
 	// 回放脚本为空:模型调用失败,这一轮走 abort 路径。
-	ag, events := mountTurn(t, nil)
+	ag, events, _ := mountTurn(t, nil)
 	ctx := context.Background()
 	sess, err := ag.Open(context.Background(), session.Meta{Title: "aborted"})
 	if err != nil {
