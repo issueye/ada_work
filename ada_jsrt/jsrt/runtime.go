@@ -205,7 +205,15 @@ type Host struct {
 	// model/promptSuffix/tools/timeoutMs);运行期进度由宿主上报,
 	// 返回 subagent.Result 的 JSON。
 	SubagentRun func(ctx context.Context, specJSON string) (string, error)
-	// PromptSection 注册一条系统提示 section(Title/Body/Order),由 prompts 引擎
+	// JobsRun/JobsGet/JobsList/JobsWait/JobsCancel/JobsTakeCompleted 是 ada:jobs
+	// 的宿主实现:后台命令经 shell seam(与前台命令同一条策略链);job 状态在
+	// agent 进程内存里,进程重启即丢。
+	JobsRun           func(ctx context.Context, specJSON string) (string, error)
+	JobsGet           func(ctx context.Context, id string) (string, error)
+	JobsList          func(ctx context.Context, includeDone bool) (string, error)
+	JobsWait          func(ctx context.Context, id string, timeoutMs int64) (string, error)
+	JobsCancel        func(ctx context.Context, id string) (string, error)
+	JobsTakeCompleted func(ctx context.Context) (string, error) // PromptSection 注册一条系统提示 section(Title/Body/Order),由 prompts 引擎
 	// 合并进请求;比 llm/request waterfall 更适合「稳定说明」——它不占 JS 调用,
 	// 子代理运行期间也不会因为同一运行时忙而超时。
 	PromptSection func(ctx context.Context, title, body string, order int) error
@@ -1019,7 +1027,31 @@ func (r *Runtime) load(ctx context.Context) error {
 			return fmt.Errorf("jsrt: 注入 __adaHost.prompt 失败: %w", err)
 		}
 	}
-	// 子代理委派:ada:subagent.run。父会话/工具范围/实时进度都由宿主负责。
+	// 后台命令:ada:jobs.run/get/list/wait/cancel/takeCompleted。
+	if r.opts.Host.JobsRun != nil {
+		jobsObj := realm.NewObject()
+		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("run"), raw.Function("run", 1, r.nativeJobsRun(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.run 失败: %w", err)
+		}
+		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("get"), raw.Function("get", 1, r.nativeJobsGet(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.get 失败: %w", err)
+		}
+		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("list"), raw.Function("list", 1, r.nativeJobsList(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.list 失败: %w", err)
+		}
+		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("wait"), raw.Function("wait", 2, r.nativeJobsWait(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.wait 失败: %w", err)
+		}
+		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("cancel"), raw.Function("cancel", 1, r.nativeJobsCancel(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.cancel 失败: %w", err)
+		}
+		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("takeCompleted"), raw.Function("takeCompleted", 0, r.nativeJobsTakeCompleted(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.takeCompleted 失败: %w", err)
+		}
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("jobs"), engine.ObjectValue(jobsObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.jobs 失败: %w", err)
+		}
+	} // 子代理委派:ada:subagent.run。父会话/工具范围/实时进度都由宿主负责。
 	if r.opts.Host.SubagentRun != nil {
 		subObj := realm.NewObject()
 		if err := subObj.SetProp(realm, realm.KeyFromGoString("run"), raw.Function("run", 1, r.nativeSubagentRun(raw))); err != nil {
@@ -2133,6 +2165,129 @@ func (r *Runtime) nativePromptSection(raw *moejs.Runtime) moejs.NativeFunc {
 		}
 		return engine.Undefined(), nil
 	}
+}
+
+// nativeJobsRun 实现 __adaHost.jobs.run(specJSON)。
+func (r *Runtime) nativeJobsRun(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.JobsRun == nil {
+			return engine.Undefined(), fmt.Errorf("jobs.run 未启用")
+		}
+		if len(args) < 1 {
+			return engine.Undefined(), fmt.Errorf("jobs.run(specJSON) 需要参数")
+		}
+		spec, err := toString(raw, args[0])
+		if err != nil || strings.TrimSpace(spec) == "" {
+			return engine.Undefined(), fmt.Errorf("jobs.run 的 spec 必须是非空 JSON 字符串")
+		}
+		out, err := r.opts.Host.JobsRun(r.currentContext(), spec)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeJobsGet 实现 __adaHost.jobs.get(id)。
+func (r *Runtime) nativeJobsGet(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.JobsGet == nil {
+			return engine.Undefined(), fmt.Errorf("jobs.get 未启用")
+		}
+		id, err := toString(raw, argAt(args, 0))
+		if err != nil || id == "" {
+			return engine.Undefined(), fmt.Errorf("jobs.get 需要 id")
+		}
+		out, err := r.opts.Host.JobsGet(r.currentContext(), id)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeJobsList 实现 __adaHost.jobs.list(includeDone)。
+func (r *Runtime) nativeJobsList(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.JobsList == nil {
+			return engine.Undefined(), fmt.Errorf("jobs.list 未启用")
+		}
+		include := false
+		if v, convErr := raw.ToGo(argAt(args, 0)); convErr == nil {
+			if b, ok := v.(bool); ok {
+				include = b
+			}
+		}
+		out, err := r.opts.Host.JobsList(r.currentContext(), include)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeJobsWait 实现 __adaHost.jobs.wait(id, timeoutMs)。
+func (r *Runtime) nativeJobsWait(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.JobsWait == nil {
+			return engine.Undefined(), fmt.Errorf("jobs.wait 未启用")
+		}
+		id, err := toString(raw, argAt(args, 0))
+		if err != nil || id == "" {
+			return engine.Undefined(), fmt.Errorf("jobs.wait 需要 id")
+		}
+		var timeoutMs int64
+		if v, convErr := raw.ToGo(argAt(args, 1)); convErr == nil {
+			if n, ok := toInt64(v); ok {
+				timeoutMs = n
+			}
+		}
+		out, err := r.opts.Host.JobsWait(r.currentContext(), id, timeoutMs)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeJobsCancel 实现 __adaHost.jobs.cancel(id)。
+func (r *Runtime) nativeJobsCancel(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.JobsCancel == nil {
+			return engine.Undefined(), fmt.Errorf("jobs.cancel 未启用")
+		}
+		id, err := toString(raw, argAt(args, 0))
+		if err != nil || id == "" {
+			return engine.Undefined(), fmt.Errorf("jobs.cancel 需要 id")
+		}
+		out, err := r.opts.Host.JobsCancel(r.currentContext(), id)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeJobsTakeCompleted 实现 __adaHost.jobs.takeCompleted()。
+func (r *Runtime) nativeJobsTakeCompleted(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
+		if r.opts.Host.JobsTakeCompleted == nil {
+			return engine.Undefined(), fmt.Errorf("jobs.takeCompleted 未启用")
+		}
+		out, err := r.opts.Host.JobsTakeCompleted(r.currentContext())
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// argAt 返回第 i 个参数;越界时返回 undefined,便于统一走 toString/ToGo。
+func argAt(args []engine.Value, i int) engine.Value {
+	if i < len(args) {
+		return args[i]
+	}
+	return engine.Undefined()
 }
 
 // nativeStoreGet 实现 ctx.store.get / __adaHost.store.get(key)。

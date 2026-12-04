@@ -2,7 +2,8 @@
   "id": "background-helper",
   "name": "background-helper",
   "version": "0.1.0",
-  "kind": "go",
+  "kind": "ts",
+  "entry": "plugin.ts",
   "inject": {
     "required": [
       "tools",

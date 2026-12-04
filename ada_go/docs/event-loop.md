@@ -129,6 +129,9 @@ export function __adaInvokeFn(fn, thisArg, argsJSON, onOK, onErr) { ... }
 - **后台监听是宿主调度,不是 JS 定时器**:`ctx.on(..., {background:true})` 由 bridge 在事件返回后
   再次投递到同一运行时执行（`docs/ts-background.md`）；它不依赖调用边界内的定时器，也不受 200ms
   监听上限约束，代价是与工具调用共用同一个工作协程。
+- **JS waterfall 在脚本正忙时会被跳过**:同一插件的工具调用（例如 `background_wait` 在等）会让
+  worker 占住;此时 `llm/request` 的 JS 改写不投递到脚本（否则会撞 200ms 监听上限、让整次模型
+  请求失败）,而是直接 `next(input)`。需要「一定会发生」的改写应改用 `prompts` section 或宿主能力。
 
 ## 6. 测试
 

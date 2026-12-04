@@ -1,0 +1,356 @@
+// background-helper:把命令/脚本放到后台执行,返回 job id;完成后结果在下一轮
+// llm/request 自动进入同一会话。
+//
+// 执行仍走 shell 链(guard/sandbox/approval/workspace 照常);后台与 job 状态由
+// 宿主 `ada:jobs` 管理(agent 进程内存,重启即丢)。本脚本负责配置、工具文案与
+// 「完成结果注入请求」的格式化。
+
+import { run, get, list, wait, cancel, takeCompleted } from "ada:jobs"
+
+const RUN_TOOL = "background_run"
+const STATUS_TOOL = "background_status"
+const LIST_TOOL = "background_list"
+const WAIT_TOOL = "background_wait"
+const CANCEL_TOOL = "background_cancel"
+
+const DEFAULT_MAX_CONCURRENT = 4
+const DEFAULT_TIMEOUT_SECONDS = 600
+const DEFAULT_MAX_TIMEOUT_SECONDS = 1800
+const DEFAULT_MAX_INJECT_BYTES = 16 << 10
+const WAIT_LIMIT_SECONDS = 300
+const COMPLETED_MARKER = "【后台任务完成】"
+
+type Ctx = {
+  log: (msg: string) => void
+  tool: (spec: any, handler: (args: any) => any) => void
+  waterfall: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
+}
+
+type Config = {
+  program?: string
+  args?: string[]
+  maxConcurrent?: number
+  defaultTimeoutSeconds?: number
+  maxTimeoutSeconds?: number
+  maxInjectBytes?: number
+  injectCompletedResults?: boolean
+}
+
+type Settings = {
+  program: string
+  args: string[]
+  maxConcurrent: number
+  timeoutMs: number
+  maxTimeoutMs: number
+  maxInjectBytes: number
+  inject: boolean
+}
+
+type Job = {
+  id: string
+  session?: string
+  label?: string
+  command?: string
+  status: string
+  exitCode: number
+  stdout?: string
+  stderr?: string
+  error?: string
+  started?: string
+  durationMs?: number
+  notified?: boolean
+}
+
+function errText(err: any): string {
+  return String(err).replace(/^Error:\s*/, "")
+}
+
+function ok(text: string): any {
+  return { status: "ok", content: text }
+}
+
+function fail(text: string): any {
+  return { status: "error", content: text }
+}
+
+function runeLen(s: string): number {
+  return Array.from(s).length
+}
+
+function clip(s: string, n: number): string {
+  if (n <= 0 || runeLen(s) <= n) return s
+  return Array.from(s).slice(0, n).join("") + "…"
+}
+
+function clampInt(v: any, lo: number, hi: number, fallback: number): number {
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < lo) return fallback
+  return Math.min(Math.floor(n), hi)
+}
+
+function normalizeConfig(config?: Config): Settings {
+  const c = config || {}
+  let timeoutMs = Number(c.defaultTimeoutSeconds) > 0
+    ? Math.floor(Number(c.defaultTimeoutSeconds)) * 1000
+    : DEFAULT_TIMEOUT_SECONDS * 1000
+  let maxTimeoutMs = Number(c.maxTimeoutSeconds) > 0
+    ? Math.floor(Number(c.maxTimeoutSeconds)) * 1000
+    : DEFAULT_MAX_TIMEOUT_SECONDS * 1000
+  if (timeoutMs > maxTimeoutMs) timeoutMs = maxTimeoutMs
+  return {
+    program: typeof c.program === "string" ? c.program.trim() : "",
+    args: Array.isArray(c.args) ? c.args.map(String) : [],
+    maxConcurrent: clampInt(c.maxConcurrent, 1, 32, DEFAULT_MAX_CONCURRENT),
+    timeoutMs,
+    maxTimeoutMs,
+    maxInjectBytes: clampInt(c.maxInjectBytes, 256, 1 << 20, DEFAULT_MAX_INJECT_BYTES),
+    inject: c.injectCompletedResults !== false,
+  }
+}
+
+// humanDuration 近似 Go 的 Duration.Round(time.Second).String()。
+function humanDuration(ms: number): string {
+  let total = Math.round(ms / 1000)
+  if (total < 0) total = 0
+  if (total < 60) return String(total) + "s"
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  if (h > 0) return String(h) + "h" + String(m) + "m" + String(s) + "s"
+  return String(m) + "m" + String(s) + "s"
+}
+
+function output(j: Job): string {
+  const parts: string[] = []
+  if (j.stdout) parts.push(String(j.stdout))
+  if (j.stderr) parts.push("stderr:\n" + String(j.stderr))
+  return parts.length === 0 ? "(无输出)" : parts.join("\n")
+}
+
+function renderLine(j: Job): string {
+  let line = j.id
+  if (j.session) line += " [session " + j.session + "]"
+  line += " " + (j.status || "running")
+  if (j.label) line += " · " + j.label
+  if (j.command) line += " · `" + clip(String(j.command), 80) + "`"
+  if (j.status === "running") {
+    const started = Date.parse(String(j.started || ""))
+    line += " · " + humanDuration(Number.isFinite(started) ? Date.now() - started : 0)
+  } else {
+    if (j.exitCode) line += " · exit=" + String(j.exitCode)
+    line += " · " + humanDuration(Number(j.durationMs) || 0)
+  }
+  return line
+}
+
+function render(j: Job): string {
+  let text = renderLine(j)
+  if (j.error) text += "\n错误: " + j.error
+  text += "\n输出:\n" + clip(output(j), 4000)
+  return text
+}
+
+function renderCompleted(jobs: Job[], maxBytes: number): string {
+  let text = COMPLETED_MARKER + "\n"
+  for (let i = 0; i < jobs.length; i++) {
+    text += render(jobs[i]) + "\n"
+    if (runeLen(text) >= maxBytes) {
+      text += "…(其余结果已省略)"
+      break
+    }
+  }
+  return clip(text, maxBytes)
+}
+
+export function apply(ctx: Ctx, config?: Config): void {
+  const s = normalizeConfig(config)
+
+  // 完成结果注入:排在其它请求策略之后(优先级 150),每个任务只投递一次。
+  if (s.inject) {
+    ctx.waterfall(
+      "llm/request",
+      (req: any, next: (v: any) => any) => {
+        try {
+          if (req && Array.isArray(req.messages) && req.sessionId) {
+            const done = takeCompleted() as Job[]
+            if (Array.isArray(done) && done.length > 0) {
+              const text = renderCompleted(done, s.maxInjectBytes)
+              let at = 0
+              for (let i = 0; i < req.messages.length; i++) {
+                if (req.messages[i] && req.messages[i].role === "system") {
+                  at = i + 1
+                  break
+                }
+              }
+              req.messages.splice(at, 0, { role: "system", content: [{ kind: "text", text }] })
+            }
+          }
+        } catch (err) {
+          ctx.log("后台结果注入失败: " + errText(err))
+        }
+        return next(req)
+      },
+      150,
+    )
+  }
+
+  ctx.tool(
+    {
+      name: RUN_TOOL,
+      summary: "把命令/脚本放到后台执行,立即返回 job id;完成后结果自动进入会话上下文",
+      timeoutMs: 30_000,
+      input: {
+        type: "object",
+        required: ["command"],
+        properties: {
+          command: { type: "string", description: "要执行的命令/脚本(交给 cmd.exe /C 或 sh -c)" },
+          label: { type: "string", description: "给人看的一句话说明" },
+          cwd: { type: "string", description: "可选工作目录(虚拟路径,如 /workspace/sub)" },
+          timeoutSeconds: {
+            type: "integer",
+            minimum: 1,
+            maximum: Math.floor(s.maxTimeoutMs / 1000),
+            description: "超时秒数,默认 " + String(Math.floor(s.timeoutMs / 1000)) + ",最长 " + String(Math.floor(s.maxTimeoutMs / 1000)),
+          },
+        },
+      },
+    },
+    (args: any) => {
+      const command = String((args && args.command) || "").trim()
+      if (command === "") return fail("command 不能为空")
+      let timeoutMs = s.timeoutMs
+      if (Number(args && args.timeoutSeconds) > 0) timeoutMs = Math.floor(Number(args.timeoutSeconds)) * 1000
+      if (timeoutMs > s.maxTimeoutMs) timeoutMs = s.maxTimeoutMs
+      let job: Job
+      try {
+        job = run({
+          command,
+          label: String((args && args.label) || ""),
+          cwd: String((args && args.cwd) || ""),
+          timeoutMs,
+          program: s.program,
+          args: s.args,
+          maxConcurrent: s.maxConcurrent,
+        }) as Job
+      } catch (err) {
+        return fail(errText(err))
+      }
+      return ok(
+        "已启动后台任务 " + job.id + "\n命令: " + command +
+        "\n超时: " + humanDuration(timeoutMs) +
+        "\n它不会阻塞本轮;用 " + STATUS_TOOL + " id=" + job.id + " 查询,完成后结果会自动进入下一轮上下文。",
+      )
+    },
+  )
+
+  ctx.tool(
+    {
+      name: STATUS_TOOL,
+      summary: "查询后台任务状态与已有输出(不阻塞)",
+      readOnly: true,
+      timeoutMs: 10_000,
+      input: {
+        type: "object",
+        required: ["id"],
+        properties: { id: { type: "string", description: "background_run 返回的 job id" } },
+      },
+    },
+    (args: any) => {
+      const id = String((args && args.id) || "").trim()
+      if (id === "") return fail("id 不能为空")
+      try {
+        return ok(render(get(id) as Job))
+      } catch (err) {
+        return fail(errText(err))
+      }
+    },
+  )
+
+  ctx.tool(
+    {
+      name: LIST_TOOL,
+      summary: "列出当前会话的后台任务",
+      readOnly: true,
+      timeoutMs: 10_000,
+      input: {
+        type: "object",
+        properties: {
+          includeDone: { type: "boolean", description: "是否包含已结束任务;默认只看运行中的" },
+        },
+      },
+    },
+    (args: any) => {
+      let jobs: Job[]
+      try {
+        jobs = list(args && args.includeDone === true) as Job[]
+      } catch (err) {
+        return fail(errText(err))
+      }
+      if (!Array.isArray(jobs) || jobs.length === 0) return ok("没有后台任务")
+      let text = "后台任务(" + String(jobs.length) + " 个):"
+      for (const j of jobs) text += "\n- " + renderLine(j)
+      return ok(text)
+    },
+  )
+
+  ctx.tool(
+    {
+      name: WAIT_TOOL,
+      summary: "等待后台任务完成(最多 5 分钟),完成则返回输出",
+      readOnly: true,
+      timeoutMs: (WAIT_LIMIT_SECONDS + 30) * 1000,
+      input: {
+        type: "object",
+        required: ["id"],
+        properties: {
+          id: { type: "string" },
+          timeoutSeconds: {
+            type: "integer", minimum: 1, maximum: WAIT_LIMIT_SECONDS,
+            description: "本次最多等多久,默认 " + String(WAIT_LIMIT_SECONDS) + " 秒",
+          },
+        },
+      },
+    },
+    (args: any) => {
+      const id = String((args && args.id) || "").trim()
+      if (id === "") return fail("id 不能为空")
+      let waitSeconds = WAIT_LIMIT_SECONDS
+      if (Number(args && args.timeoutSeconds) > 0) waitSeconds = Math.floor(Number(args.timeoutSeconds))
+      let job: Job
+      try {
+        job = wait(id, waitSeconds * 1000) as Job
+      } catch (err) {
+        return fail("等待被取消: " + errText(err))
+      }
+      if (!job || job.status === "running") {
+        return ok("后台任务 " + id + " 仍在运行(已等待 " + humanDuration(waitSeconds * 1000) + ");可稍后 status/list 或继续当前工作。")
+      }
+      return ok(render(job))
+    },
+  )
+
+  ctx.tool(
+    {
+      name: CANCEL_TOOL,
+      summary: "取消一个仍在运行的后台任务",
+      timeoutMs: 10_000,
+      input: {
+        type: "object",
+        required: ["id"],
+        properties: { id: { type: "string" } },
+      },
+    },
+    (args: any) => {
+      const id = String((args && args.id) || "").trim()
+      if (id === "") return fail("id 不能为空")
+      let res: any
+      try {
+        res = cancel(id)
+      } catch (err) {
+        return fail(errText(err))
+      }
+      if (!res || res.running !== true) return ok("后台任务 " + id + " 已结束,无需取消")
+      return ok("已请求取消后台任务 " + id)
+    },
+  )
+}

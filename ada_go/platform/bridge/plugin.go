@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/MoeForge/moejs"
@@ -248,6 +249,9 @@ type Plugin struct {
 	// SessionID/TurnID/StepID/Origin。JS 调用在 worker 上串行执行,这里只做
 	// 栈式读写,不参与调度。
 	calls callStack
+	// busy 表示 JS worker 正在执行一次工具调用;llm/request 的 JS waterfall
+	// 在这期间不能调用脚本(会撞 200ms 监听上限),只能跳过本次改写。
+	busy atomic.Int32
 }
 
 // callStack 是当前工具调用的栈:嵌套调用(如果将来开放)只需补全最内层。
@@ -378,6 +382,8 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	if v, ok := ctx.TryService("shell"); ok {
 		shellChain, _ = v.(*shell.Chain)
 	}
+	// 后台命令:job 状态挂在插件实例上,卸载时取消在跑的任务。
+	jobs := newJobManager(shellChain, ctx.Log().With("plugin", p.opts.Name))
 	var fsChain *seamfs.Chain
 	if v, ok := ctx.TryService("fs"); ok {
 		fsChain, _ = v.(*seamfs.Chain)
@@ -497,6 +503,21 @@ export function run(spec) { return JSON.parse(host.subagent.run(JSON.stringify(s
 		}
 		modules["ada:subagent"] = subMod
 	}
+	// ada:jobs:后台命令(经 shell seam),按会话隔离。
+	if shellChain != nil {
+		jobsMod, cerr := moejs.Compile("ada:jobs", `const host = globalThis.__adaHost;
+export function run(spec) { return JSON.parse(host.jobs.run(JSON.stringify(spec === undefined ? {} : spec))); }
+export function get(id) { return JSON.parse(host.jobs.get(String(id))); }
+export function list(includeDone) { return JSON.parse(host.jobs.list(includeDone === true)); }
+export function wait(id, timeoutMs) { return JSON.parse(host.jobs.wait(String(id), Number(timeoutMs) || 0)); }
+export function cancel(id) { return JSON.parse(host.jobs.cancel(String(id))); }
+export function takeCompleted() { return JSON.parse(host.jobs.takeCompleted()); }
+`)
+		if cerr != nil {
+			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+		}
+		modules["ada:jobs"] = jobsMod
+	}
 	// ada:prompt 只做「往 messages 里插一条系统段」的纯函数:
 	// 多个 llm/request 注入者共用同一套去重/定位逻辑,避免各自手写 splice。
 	promptMod, cerr := moejs.Compile("ada:prompt", `const norm = (s) => s.replace(/^\s+/, "");
@@ -601,12 +622,31 @@ export function complete(messages, options) {
 			SchedNext: func(sctx context.Context, cron, from string) (string, error) {
 				return hostSchedNext(sctx, cron, from)
 			},
-			// 子代理委派:父会话/工具范围/实时进度由宿主补全。
 			// 系统提示 section:由 prompts 引擎合并,不占 JS 调用。
 			PromptSection: stage.promptSection,
+			// 子代理委派:父会话/工具范围/实时进度由宿主补全。
 			SubagentRun: func(sctx context.Context, specJSON string) (string, error) {
 				call, ok := p.calls.current()
 				return hostSubagentRun(sctx, specJSON, subagents, toolsReg, call, ok)
+			},
+			// 后台命令:经同一个 shell 链执行,按会话隔离。
+			JobsRun: func(jctx context.Context, specJSON string) (string, error) {
+				return jobs.run(jctx, specJSON, p.jobSession(jctx))
+			},
+			JobsGet: func(jctx context.Context, id string) (string, error) {
+				return jobs.get(id, p.jobSession(jctx))
+			},
+			JobsList: func(jctx context.Context, includeDone bool) (string, error) {
+				return jobs.list(includeDone, p.jobSession(jctx))
+			},
+			JobsWait: func(jctx context.Context, id string, timeoutMs int64) (string, error) {
+				return jobs.wait(jctx, id, p.jobSession(jctx), timeoutMs)
+			},
+			JobsCancel: func(jctx context.Context, id string) (string, error) {
+				return jobs.cancel(id, p.jobSession(jctx))
+			},
+			JobsTakeCompleted: func(jctx context.Context) (string, error) {
+				return jobs.takeCompleted(p.jobSession(jctx))
 			},
 			Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
 				if shellChain == nil {
@@ -819,6 +859,8 @@ export function complete(messages, options) {
 						// SessionID/TurnID/StepID/Origin(审批与审计归因)。
 						p.calls.push(call)
 						defer p.calls.pop()
+						p.busy.Add(1)
+						defer p.busy.Add(-1)
 						out, err := invoke(tctx, args)
 						if err != nil {
 							return tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: err.Error()}}}, nil
@@ -860,6 +902,11 @@ export function complete(messages, options) {
 	for _, req := range waterfalls {
 		req := req
 		ctx.OnWaterfall(req.event, func(lctx context.Context, _ *kernel.Context, input any, next kernel.Next) (any, error) {
+			// 脚本 worker 正忙(例如 background_wait 在等):跳过本次改写,而不是
+			// 让模型请求因 200ms 监听上限失败;结果留到下一次请求再处理。
+			if p.busy.Load() > 0 {
+				return next(input)
+			}
 			return req.invoke(lctx, input, next)
 		}, kernel.WithPriority(req.priority))
 	}
@@ -988,6 +1035,8 @@ export function complete(messages, options) {
 		if tasks != nil {
 			tasks.close()
 		}
+		// 后台命令随插件卸载取消(与任务队列同寿命)。
+		jobs.close()
 		// 工具先注销,再跑 JS 清理,最后关闭运行时。
 		var errs []error
 		for i := len(toolDisposers) - 1; i >= 0; i-- {

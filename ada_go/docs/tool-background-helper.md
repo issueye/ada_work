@@ -1,7 +1,10 @@
 # tool-background-helper.md — 后台命令/脚本
 
-`plugins/tool/background-helper` 是 Go 工具插件:把长命令/脚本交给后台 goroutine 执行,
+`plugins/tool/background-helper` 是 TS 工具插件:长命令/脚本经宿主 `ada:jobs` 在后台执行,
 立即返回 `job id`,让模型继续当前轮;完成结果在下一次模型请求时自动注入同一会话。
+
+后台 job 的状态在 agent 进程内存里(重启即丢),按会话隔离;`background_wait` 会占住
+同一插件的 JS worker,此时该插件的 `llm/request` 改写会被跳过(见 [event-loop.md](event-loop.md))。
 
 它解决的是「命令/脚本必须同步等待、把一轮对话卡住」的问题,不是又一条命令执行通道:
 实际执行仍走 `seam/shell`(shell-local / shell-guard / sandbox / workspace 绑定),
@@ -74,6 +77,6 @@ job-1 completed · `python build.py` · 12s
 ## 验证
 
 ```powershell
-go test ./plugins/tool/background-helper ./platform/host/builtins
+go test ./platform/bridge -run TestJSBackgroundHelper -v
 go run ./cmd/ada plan --preset <启用了 background-helper 的 preset>
 ```
