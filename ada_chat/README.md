@@ -235,7 +235,9 @@ ada_chat/
 │   │   ├── mcp.go              # 内置 MCP 管理:读写工作区 .ada/mcp.json、host.mcp.get/save
 │   │   ├── McpCard.aui         # MCP 管理弹窗的服务器列表/新增/删除/保存组件
 │   │   ├── task.go             # 内置工作区任务插件:bot.menu 菜单项 + host.task.get
-│   │   └── TaskCard.aui        # 「查看 task 列表」弹窗:只读工作区 .ada/tasks.json
+│   │   ├── TaskCard.aui        # 「查看 task 列表」弹窗:只读工作区 .ada/tasks.json
+│   │   ├── ask.go              # 内置提问插件:host.ask.pending/answer/cancel、ask 事件
+│   │   └── AskForm.aui         # 提问表单:多题向导、选项/自由输入、上一题/下一题/提交
 │   └── ui/                     # 视图，读 app 并用 MyGo + Lobe 绘制
 │       ├── sidebar.go          # 添加机器人、机器人行、对话分组
 │       ├── bots.go             # 机器人图标/状态、工作目录选择、添加/编辑/移除弹窗
