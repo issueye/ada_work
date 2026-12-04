@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -312,7 +313,11 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 				display.Text(c, name, display.TextProps{FontSize: 13, Strong: true})
 				display.Text(c, app.RelativeTime(c.Now(), m.At), display.TextProps{Type: display.TextSecondary, FontSize: 11})
 				if m.Streaming {
-					display.Text(c, view.streamingLabel(), display.TextProps{Type: display.TextSecondary, FontSize: 11, Shiny: true})
+					label := view.streamingLabel()
+					if m.Retry != nil {
+						label = "正在重试"
+					}
+					display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11, Shiny: true})
 				}
 			})
 			if len(m.Parts) > 0 {
@@ -344,7 +349,8 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					// 正文、工具都画完后,如果这一轮还在跑,补一个尾部的 loading:
 					// 模型在写下一段、或工具在长时间执行时,界面必须有「还在动」的信号。
 					// 最后一段是仍在流入的思考块时跳过——思考卡片自己已经有 spinner。
-					if m.Streaming && !tailReasoning(m) {
+					// 正在自动重试时只画重试行,避免同时出现两个 spinner。
+					if m.Streaming && m.Retry == nil && !tailReasoning(m) {
 						mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
 							feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
 							display.Text(c, "生成中", display.TextProps{Type: display.TextSecondary, FontSize: 11})
@@ -369,10 +375,30 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					})
 				}
 			}
+			// 重试状态放在内容之后:这一轮没有结束,不显示失败,也不触发上游唤醒。
+			if m.Retry != nil {
+				u.retryStatus(c, m.Retry)
+			}
 			if !m.Streaming && !view.ReadOnly {
 				u.messageActions(c, m)
 			}
 		})
+	})
+}
+
+// retryStatus 显示「连接中断，正在重试(N/M)」:这一轮还没判失败,只是传输层在重发。
+// 它替代「生成中」行,让用户看到进展,也让等待结果的其它机器人继续等。
+func (u *UI) retryStatus(c *mui.Context, r *app.RetryState) {
+	if r == nil {
+		return
+	}
+	label := fmt.Sprintf("连接中断，正在重试（%d/%d）", r.Attempt, r.Max)
+	if reason := strings.TrimSpace(r.Reason); reason != "" {
+		label += " · " + app.Clip(reason, 60)
+	}
+	mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+		feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
+		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11, Rows: 1})
 	})
 }
 

@@ -344,6 +344,10 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   选项按钮与自由输入并存，关闭/取消按取消回传；通知用 toast 展示后立即
   从队列丢弃。工具侧是 `ask_user` / `confirm` / `notify_user`，见 ada_go 的
   `docs/tool-ask-helper.md`。
+- **请求失败自动重试**：一轮 ACP 请求遇到超时/连接中断/内部错误时，先在同一条会话上重试
+  （最多 3 次尝试，退避 0.8s / 2s），重发时要求「从中断处继续、不重复已成功的工具调用」；
+  界面标题显示「正在重试」、内容末尾显示「连接中断，正在重试（1/3）」，只有最终失败才写
+  失败并唤醒等结果的机器人。见 [docs/auto-retry.md](docs/auto-retry.md)。
 - **机器人导出/导入**：右键机器人「导出机器人…」把资料、长期记忆（`.ada/memory.json`）、
   任务清单（`.ada/tasks.json`）与技能（`skills/`、`.ada/skills/`）打成 `.adabot` 包；
   侧栏顶部「导入机器人」图标选择包，导入会在用户配置目录的 `bots/` 下新建工作区并还原。

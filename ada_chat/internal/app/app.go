@@ -51,6 +51,16 @@ type Message struct {
 	// Parts 保留一轮回答的真实顺序：模型先写的文字、工具调用、工具之后的文字。
 	// 历史/非流式消息可能只有 Text 而没有 Parts。
 	Parts []Part `json:"parts,omitempty"`
+	// Retry 是这一轮正在自动重试的状态(ACP 请求失败/超时);成功后清空。
+	// 它是瞬时状态,不落盘:重启后这一轮本来就会按「中断」收尾。
+	Retry *RetryState `json:"-"`
+}
+
+// RetryState 描述一次自动重试:第几次、总共几次、上一次失败的原因。
+type RetryState struct {
+	Attempt int    `json:"attempt"`
+	Max     int    `json:"max"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // Session 是一条对话。BotID 非零时，回答来自那个机器人的进程实例。
@@ -778,6 +788,7 @@ func (a *App) stopTurn(s *Session) bool {
 		}
 	}
 	last.Streaming = false
+	last.Retry = nil
 	collapseReasoning(last)
 	collapseTools(last)
 	s.Preview = Clip(last.Text, 88)
@@ -1537,6 +1548,7 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 				}
 			}
 			m.Streaming = false
+			m.Retry = nil
 			collapseReasoning(m)
 			collapseTools(m)
 			s.Preview = Clip(m.Text, 88)
@@ -1547,6 +1559,19 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			a.notifyWaiters(botID, s.ID, turn, m.Text)
 			a.drainQueue(s, a.Engine)
 		}
+	})
+}
+
+// BotTurnRetrying 标记这一轮正在自动重试。它不算失败:不结束流式消息,
+// 也不唤醒等这一轮结果的其它机器人;界面据此显示「正在重试」。
+func (a *App) BotTurnRetrying(botID, turn, attempt, max int, reason string) {
+	a.apply(func() {
+		m, _ := a.botTurn(botID, turn)
+		if m == nil || !m.Streaming {
+			return
+		}
+		m.Retry = &RetryState{Attempt: attempt, Max: max, Reason: strings.TrimSpace(reason)}
+		m.Streaming = true
 	})
 }
 
@@ -1570,6 +1595,7 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 			m.Parts = append(m.Parts, Part{Kind: PartText, Text: "（连接中断：" + reason + "）"})
 		}
 		m.Streaming = false
+		m.Retry = nil
 		collapseReasoning(m)
 		collapseTools(m)
 		s.Preview = Clip(m.Text, 88)

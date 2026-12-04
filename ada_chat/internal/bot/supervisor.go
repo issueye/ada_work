@@ -1287,7 +1287,7 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 			// 旧会话已经有 agent 上下文,预计算的 preamble 不再使用。
 			_ = s.app.TakeHistoryPrompt(sessionID)
 		}
-		pr, perr := r.acp.PromptWithImages(maxCtx, session, prompt, images)
+		pr, perr, retries := s.promptWithRetry(maxCtx, r, b, turn, session, prompt, text, images)
 		// 用量在取消/成功两种结局都可能带回来:先落盘,再决定这一轮怎么结束。
 		if perr == nil && pr.Usage != nil {
 			s.app.BotUsage(b.ID, turn, app.Usage{
@@ -1314,12 +1314,109 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 				s.app.BotTurnFailed(b.ID, turn, "长时间没有新进展("+turnIdleTimeout.String()+"),已中止这一轮")
 				return
 			}
-			s.app.BotTurnFailed(b.ID, turn, "ACP 请求失败: "+errText(perr))
+			reason := "ACP 请求失败: " + errText(perr)
+			if retries > 0 {
+				reason = fmt.Sprintf("自动重试 %d 次后仍失败: %s", retries, errText(perr))
+			}
+			s.app.BotTurnFailed(b.ID, turn, reason)
 			return
 		}
 		s.app.BotTurnDone(b.ID, turn, "")
 	}()
 	return nil
+}
+
+// promptAttempts 是一轮 ACP 请求的总尝试次数(首次 + 2 次重试)。超时与传输中断
+// 往往是瞬时的:直接结束这一轮会让上游机器人以为任务失败,重试期间界面显示「正在重试」。
+const promptAttempts = 3
+
+// promptRetryDelayFor 是两次尝试之间的等待:第 1 次短一点,第 2 次给进程/磁盘缓一口气。
+func promptRetryDelayFor(retry int) time.Duration {
+	if retry <= 1 {
+		return 800 * time.Millisecond
+	}
+	return 2 * time.Second
+}
+
+// promptWithRetry 发一轮 prompt;可重试的错误先报「重试中」再重发,返回用掉的额外重试次数。
+// 只在同一条 ACP 会话上重发:进程已经退出时交给保活与排队逻辑,不在半死的连接上打转。
+func (s *Supervisor) promptWithRetry(ctx context.Context, r *instance, b *app.Bot, turn int, session, first, original string, images []acp.Image) (acp.TurnResult, error, int) {
+	return retryACPPrompt(first, original,
+		func(text string) (acp.TurnResult, error) {
+			return r.acp.PromptWithImages(ctx, session, text, images)
+		},
+		func(used int, err error) bool {
+			if r.stopping.Load() || s.canceledNow(turn) || ctx.Err() != nil {
+				return false
+			}
+			if !retryablePromptError(err) {
+				return false
+			}
+			s.app.BotTurnRetrying(b.ID, turn, used+1, promptAttempts, errText(err))
+			return true
+		},
+		func(next int) bool {
+			select {
+			case <-time.After(promptRetryDelayFor(next)):
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		})
+}
+
+// retryACPPrompt 是重试循环本体:call 发一次请求,shouldRetry 决定要不要再试一次,
+// wait 负责退避(返回 false 表示被打断)。返回值里的 used 是已经用掉的额外重试次数。
+func retryACPPrompt(first, original string, call func(string) (acp.TurnResult, error), shouldRetry func(used int, err error) bool, wait func(next int) bool) (acp.TurnResult, error, int) {
+	text := first
+	for used := 0; ; {
+		pr, err := call(text)
+		if err == nil {
+			return pr, nil, used
+		}
+		if used >= promptAttempts-1 || !shouldRetry(used, err) {
+			return pr, err, used
+		}
+		used++
+		if !wait(used) {
+			return pr, err, used
+		}
+		text = retryPromptText(original, err)
+	}
+}
+
+// canceledNow 只读地看用户是否按过停止;真正的清理仍由 takeCanceled 做。
+func (s *Supervisor) canceledNow(turn int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.canceled[turn]
+}
+
+// retryablePromptError 判断 ACP 请求失败是否值得重试:用户取消、参数/权限/会话不存在
+// 这类错误重发也不会成功;超时、连接中断、内部错误按瞬时故障处理。
+func retryablePromptError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, bad := range []string{
+		"invalid params", "einvalid", "permission denied", "not supported",
+		"unauthorized", "forbidden", "no such session", "session not found",
+		"已经停止", "已取消", "取消", "cancel",
+	} {
+		if strings.Contains(msg, bad) {
+			return false
+		}
+	}
+	return true
+}
+
+// retryPromptText 是重发时的提示:带上原任务,要求从中断处继续。
+// 已完成的工具调用不重放,避免重复写文件、重复跑命令。
+func retryPromptText(original string, err error) string {
+	return "（系统提示）上一轮请求在传输中被中断了（" + errText(err) + "）。" +
+		"请从中断处继续完成原任务，不要重复已经成功完成的工具调用；" +
+		"如果工作已经完成，直接给出最终结论。\n\n原任务：\n" + original
 }
 
 // Cancel 终止某轮正在进行的调用:先发 session/cancel 通知,再取消本地等待。
