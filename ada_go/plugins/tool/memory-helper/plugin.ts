@@ -602,7 +602,13 @@ function saveStore(s: Settings, store: MemoryStore): number {
   if (utf8Len(body) > MAX_FILE_BYTES) {
     throw new Error("记忆文件超过 " + MAX_FILE_BYTES + " 字节上限,请先 memory_forget 一些条目")
   }
-  write(s.path, body, true)
+  try {
+    write(s.path, body, true)
+  } catch (err) {
+    // 写失败时缓存里可能已经有未落盘的改动,丢掉缓存,下一次重新读盘。
+    s.cache = null
+    throw err
+  }
   // 写成功才刷新缓存:失败时保持旧库,下一次读还能读到磁盘上的版本。
   rememberStore(s, store)
   return evicted
