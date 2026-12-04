@@ -12,6 +12,7 @@
     "llm-replay",
     "plan",
     "seam-approval",
+    "seam-ask",
     "seam-fs",
     "seam-llm",
     "seam-prompts",
@@ -22,7 +23,9 @@
     "session-stats", "schedule-helper",
     "system-prompt",
     "text-helper",
-    "tool-helper"
+    "tool-helper",
+    "ask-helper",
+    "ask-cli"
   ],
   "disable": [
     "llm-openai",

@@ -145,6 +145,8 @@
 | [context-inject.md](docs/context-inject.md) | 工作区上下文注入:llm/request 改写策略、配置与不变量 |
 | [plugin-authoring.md](docs/plugin-authoring.md) | 插件编写规范:形态、清单、ctx API、接入 preset 与验证 |
 | [seam-approval.md](docs/seam-approval.md) | M5 安全第四刀:seam/approval、approval-deny 与 fs 升级审批 |
+| [seam-ask.md](docs/seam-ask.md) | 向用户提问/通知:ask seam、CLI/ACP 通道与 `_ada/ask` 扩展 |
+| [tool-ask-helper.md](docs/tool-ask-helper.md) | Go 工具插件:ask_user / confirm / notify_user |
 | [caps.md](docs/caps.md) | M5 能力授权:caps 语法、信任等级与 Broker |
 | [install.md](docs/install.md) | M5 安装与签名:清单/摘要/Ed25519/原子安装 |
 | [packaging.md](docs/packaging.md) | 编译与发布打包:builtins 自动导出清单、发布 preset 与包内自检 |

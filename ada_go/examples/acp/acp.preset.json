@@ -12,12 +12,14 @@
     "plan",
     "seam-acp",
     "seam-approval",
+    "seam-ask",
     "seam-llm",
     "seam-prompts",
     "seam-session",
     "seam-tools",
     "session-memory",
-    "tool-helper"
+    "tool-helper",
+    "ask-helper"
   ],
   "patch": {
     "agent-loop": {

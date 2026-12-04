@@ -48,6 +48,14 @@ func Serve(ctx context.Context, app *kernel.App, in io.Reader, out io.Writer) er
 		}
 		defer func() { _ = disposeApproval(ctx) }()
 	}
+	// 有 ask 服务时把提问/通知交给 ACP client;没有通道时工具会如实报错。
+	if _, ok := app.Root().TryService("ask"); ok {
+		disposeAsk, err := ep.BindAsk(app.Root())
+		if err != nil {
+			return fmt.Errorf("注册 ACP 提问通道失败: %w", err)
+		}
+		defer func() { _ = disposeAsk(ctx) }()
+	}
 	// 有 seam/acp 时把当前连接暴露成服务,供工具/插件按会话调用编辑器能力。
 	if raw, ok := app.Root().TryService(seamacp.ServiceName); ok {
 		reg, ok := raw.(*seamacp.Registry)

@@ -1,0 +1,161 @@
+package app
+
+// 提问与通知:agent 通过 ACP 扩展 `_ada/ask` / `_ada/notify` 向用户提问或提醒。
+//
+// 与审批的区别:审批是 fail-closed 的门禁(拒绝是安全结果);提问的「用户没答」
+// 只是超时/取消,由 agent 侧决定怎么回给模型。这里只做队列、展示与回传。
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// QuestionOption 是问题的一个选项。
+type QuestionOption struct {
+	ID          string
+	Label       string
+	Description string
+}
+
+// Question 是一条等待用户回答的提问。
+type Question struct {
+	BotID         int
+	Turn          int
+	ID            string
+	Question      string
+	Options       []QuestionOption
+	AllowFreeText bool
+	Timeout       time.Duration
+	At            time.Time
+}
+
+// QuestionAnswer 是用户的回答:选项或自由文本。
+type QuestionAnswer struct {
+	OptionID string
+	Text     string
+}
+
+// Notice 是一条单向通知,界面用 toast 展示后丢弃。
+type Notice struct {
+	ID    string
+	BotID int
+	Title string
+	Text  string
+	Level string
+	At    time.Time
+}
+
+// questionAnswerer 是引擎的可选能力:把回答路由回等待中的 ACP 请求。
+// 用可选接口而不是改 BotEngine,避免所有测试替身都被迫实现它。
+type questionAnswerer interface {
+	Answer(botID int, id, optionID, text string) error
+}
+
+// BotQuestion 收到一次提问;同一 id 只入队一次。
+func (a *App) BotQuestion(botID, turn int, q Question) {
+	q.BotID, q.Turn = botID, turn
+	if q.ID == "" {
+		a.questionSeq++
+		q.ID = fmt.Sprintf("ask-%d-%d", botID, a.questionSeq)
+	}
+	a.questionMu.Lock()
+	if a.questionOwner == nil {
+		a.questionOwner = map[string]Question{}
+	}
+	if _, ok := a.questionOwner[q.ID]; ok {
+		a.questionMu.Unlock()
+		return
+	}
+	a.questionOwner[q.ID] = q
+	a.questionMu.Unlock()
+
+	a.apply(func() {
+		for _, x := range a.Questions {
+			if x.ID == q.ID {
+				return
+			}
+		}
+		a.Questions = append(a.Questions, q)
+	})
+}
+
+// AnswerQuestion 回答一条提问;optionID 与 text 至少有一个非空。
+// 找不到 id 时按「已超时/该轮已结束」宽容处理,不报错。
+func (a *App) AnswerQuestion(id, optionID, text string) error {
+	a.questionMu.Lock()
+	q, ok := a.questionOwner[id]
+	delete(a.questionOwner, id)
+	a.questionMu.Unlock()
+	if !ok {
+		return nil
+	}
+	a.apply(func() {
+		for i := range a.Questions {
+			if a.Questions[i].ID == id {
+				a.Questions = append(a.Questions[:i], a.Questions[i+1:]...)
+				return
+			}
+		}
+	})
+	if a.Engine == nil {
+		return fmt.Errorf("机器人进程还没有接上")
+	}
+	qa, ok := a.Engine.(questionAnswerer)
+	if !ok {
+		return fmt.Errorf("当前引擎不支持回答提问")
+	}
+	return qa.Answer(q.BotID, id, optionID, text)
+}
+
+// removeQuestions 丢掉属于某一轮的提问;回合结束/失败/停止后用户不必再回答。
+func (a *App) removeQuestions(botID, turn int) {
+	a.questionMu.Lock()
+	for id, q := range a.questionOwner {
+		if q.BotID == botID && q.Turn == turn {
+			delete(a.questionOwner, id)
+		}
+	}
+	a.questionMu.Unlock()
+
+	kept := a.Questions[:0]
+	for _, q := range a.Questions {
+		if q.BotID == botID && q.Turn == turn {
+			continue
+		}
+		kept = append(kept, q)
+	}
+	a.Questions = kept
+}
+
+// BotNotice 收到一条单向通知,界面用 toast 展示。
+func (a *App) BotNotice(botID int, title, text, level string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	a.noticeSeq++
+	n := Notice{
+		ID: fmt.Sprintf("notice-%d", a.noticeSeq), BotID: botID,
+		Title: title, Text: text, Level: level, At: time.Now(),
+	}
+	a.apply(func() {
+		a.Notices = append(a.Notices, n)
+		if len(a.Notices) > 8 {
+			a.Notices = a.Notices[len(a.Notices)-8:]
+		}
+	})
+}
+
+// DropNotice 丢掉已经展示过的通知。
+func (a *App) DropNotice(id string) {
+	a.apply(func() {
+		kept := a.Notices[:0]
+		for _, n := range a.Notices {
+			if n.ID != id {
+				kept = append(kept, n)
+			}
+		}
+		a.Notices = kept
+	})
+}

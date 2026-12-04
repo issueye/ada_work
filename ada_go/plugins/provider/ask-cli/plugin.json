@@ -1,0 +1,11 @@
+{
+  "id": "ask-cli",
+  "name": "ask-cli",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "ask"
+    ]
+  }
+}

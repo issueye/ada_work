@@ -75,6 +75,8 @@ type instance struct {
 	acpTurns      map[int]string
 	acpApprovals  map[string]chan bool
 	acpPermission int
+	acpQuestions  map[string]chan app.QuestionAnswer
+	acpAskSeq     int
 	// caps 是 agent 在 initialize 里报告的能力清单;进程级,同工作区的机器人共享。
 	// nil 表示对端没报告(非 ada 的 ACP agent),界面显示「未知」而不是 0。
 	caps *app.Capabilities
@@ -278,6 +280,7 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 		acpBindings:  map[string]acpBinding{},
 		acpTurns:     map[int]string{},
 		acpApprovals: map[string]chan bool{},
+		acpQuestions: map[string]chan app.QuestionAnswer{},
 	}
 	s.instances[key] = r
 	s.mu.Unlock()
@@ -398,6 +401,13 @@ func (s *Supervisor) bindACP(r *instance) {
 	r.acp.OnNotification(func(n acp.Notification) { s.acpNotification(r, n) })
 	r.acp.Handle("session/request_permission", func(ctx context.Context, params json.RawMessage) (any, error) {
 		return s.acpPermission(r, ctx, params)
+	})
+	// ada_chat 扩展:向用户提问/发通知(_ada/ask、_ada/notify)。
+	r.acp.Handle("_ada/ask", func(ctx context.Context, params json.RawMessage) (any, error) {
+		return s.acpAsk(r, ctx, params)
+	})
+	r.acp.Handle("_ada/notify", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpNotify(r, params)
 	})
 	// ada_chat 扩展:机器人列表与跨机器人发消息。会话绑定决定发送方,
 	// 模型只能选目标,不能冒充别的机器人。
@@ -1130,6 +1140,9 @@ func (s *Supervisor) finalizeTurns(r *instance, reason string) {
 			cancels = append(cancels, c)
 		}
 	}
+	for id := range r.acpQuestions {
+		delete(r.acpQuestions, id)
+	}
 	approvals := make([]chan bool, 0, len(r.acpApprovals))
 	for id, ch := range r.acpApprovals {
 		approvals = append(approvals, ch)
@@ -1348,6 +1361,125 @@ func (s *Supervisor) takeCanceled(turn int) bool {
 }
 
 // Approve 回答一次 ACP 权限请求;请求只能经发起它的工作区实例送达。
+// acpAsk 把 agent 的提问转成界面弹窗,并等待用户回答;取消/超时返回 cancelled。
+func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
+	r.touch()
+	var p struct {
+		SessionID      string `json:"sessionId"`
+		Question       string `json:"question"`
+		AllowFreeText  bool   `json:"allowFreeText"`
+		TimeoutSeconds int    `json:"timeoutSeconds"`
+		Options        []struct {
+			ID          string `json:"id"`
+			Label       string `json:"label"`
+			Description string `json:"description"`
+		} `json:"options"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || strings.TrimSpace(p.Question) == "" {
+		return acpAskCancelled(), nil
+	}
+	s.mu.Lock()
+	bind, ok := r.acpBindings[p.SessionID]
+	s.mu.Unlock()
+	if !ok {
+		return acpAskCancelled(), nil
+	}
+	options := make([]app.QuestionOption, 0, len(p.Options))
+	for _, o := range p.Options {
+		if strings.TrimSpace(o.ID) == "" || strings.TrimSpace(o.Label) == "" {
+			continue
+		}
+		options = append(options, app.QuestionOption{ID: o.ID, Label: o.Label, Description: o.Description})
+	}
+	timeout := 5 * time.Minute
+	if p.TimeoutSeconds > 0 {
+		timeout = time.Duration(p.TimeoutSeconds) * time.Second
+	}
+	if timeout > 15*time.Minute {
+		timeout = 15 * time.Minute
+	}
+
+	s.mu.Lock()
+	r.acpAskSeq++
+	seq := r.acpAskSeq
+	id := fmt.Sprintf("ask:%d:%d", bind.BotID, seq)
+	ch := make(chan app.QuestionAnswer, 1)
+	r.acpQuestions[id] = ch
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(r.acpQuestions, id)
+		s.mu.Unlock()
+	}()
+
+	s.app.BotQuestion(bind.BotID, bind.Turn, app.Question{
+		ID: id, Question: p.Question, Options: options,
+		AllowFreeText: p.AllowFreeText || len(options) == 0, Timeout: timeout, At: time.Now(),
+	})
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case ans := <-ch:
+		if ans.OptionID == "" && strings.TrimSpace(ans.Text) == "" {
+			return acpAskCancelled(), nil
+		}
+		return map[string]any{"outcome": "answered", "optionId": ans.OptionID, "text": ans.Text}, nil
+	case <-timer.C:
+		return acpAskCancelled(), nil
+	case <-ctx.Done():
+		return acpAskCancelled(), nil
+	}
+}
+
+// acpNotify 处理单向通知:立刻返回,不等用户。
+func (s *Supervisor) acpNotify(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID string `json:"sessionId"`
+		Title     string `json:"title"`
+		Text      string `json:"text"`
+		Level     string `json:"level"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || strings.TrimSpace(p.Text) == "" {
+		return map[string]any{}, nil
+	}
+	s.mu.Lock()
+	bind, ok := r.acpBindings[p.SessionID]
+	s.mu.Unlock()
+	if !ok {
+		return map[string]any{}, nil
+	}
+	s.app.BotNotice(bind.BotID, p.Title, p.Text, p.Level)
+	return map[string]any{}, nil
+}
+
+// acpAskCancelled 是统一的取消响应。
+func acpAskCancelled() map[string]any {
+	return map[string]any{"outcome": "cancelled"}
+}
+
+// Answer 把用户回答路由回等待中的 ACP 提问;找不到请求时宽容处理。
+func (s *Supervisor) Answer(botID int, id, optionID, text string) error {
+	s.mu.Lock()
+	for _, r := range s.instances {
+		if _, ok := r.bots[botID]; !ok {
+			continue
+		}
+		ch := r.acpQuestions[id]
+		delete(r.acpQuestions, id)
+		s.mu.Unlock()
+		if ch != nil {
+			select {
+			case ch <- app.QuestionAnswer{OptionID: optionID, Text: text}:
+			default:
+			}
+		}
+		return nil
+	}
+	s.mu.Unlock()
+	return nil
+}
+
 func (s *Supervisor) Approve(botID int, id string, allow bool, reason string) error {
 	_ = reason // ACP 的 outcome 只带 optionId,没有自由文本理由
 	if s.app.BotByID(botID) == nil {

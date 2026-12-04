@@ -69,6 +69,10 @@ type UI struct {
 	// deleteID 是「移除」要删的对话;0 表示用当前对话(旧入口的默认)。
 	deleteID   int
 	approvalUp bool
+	// questionUp 是提问弹窗的开合;questionID/questionDraft 跟着问题变化重置。
+	questionUp    bool
+	questionID    string
+	questionDraft string
 	// subagentUp 是子代理会话的只读抽屉:只展示,不给输入框。
 	// 保存来源(turn/tool id),每帧从 App 读最新 details,运行中也能持续刷新。
 	subagentUp        bool
@@ -183,6 +187,8 @@ func (u *UI) Root(c *mui.Context) {
 		u.botDeleteDialog(c)
 		u.pluginListDialog(c)
 		u.approvalDialog(c)
+		u.questionDialog(c)
+		u.flushNotices(c)
 		u.subagentDrawer(c)
 		u.scheduleDialog(c)
 		// 插件自绘弹窗:宿主只提供这层常驻画布,开合与内容都归插件。

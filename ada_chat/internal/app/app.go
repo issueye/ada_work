@@ -335,6 +335,14 @@ type App struct {
 	stateHealthy bool
 	// Approvals 是等待用户决定的升级审批，界面按队列显示；超时由 runtime 自己拒绝。
 	Approvals []Approval
+	// Questions 是等待用户回答的提问；一次只展示队首，回答/超时后移除。
+	Questions     []Question
+	questionMu    sync.Mutex
+	questionOwner map[string]Question
+	questionSeq   int
+	// Notices 是待展示的单向通知（toast）；展示后由界面丢弃。
+	Notices   []Notice
+	noticeSeq int
 	// Waiters 是「等待唤醒」登记（见 wake.go）；只在内存里，宿主重启后清空。
 	Waiters    []BotWait
 	nextWaitID int
@@ -1534,6 +1542,7 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			s.Preview = Clip(m.Text, 88)
 			s.Updated = a.now()
 			a.removeApprovals(botID, turn)
+			a.removeQuestions(botID, turn)
 			a.persist()
 			a.notifyWaiters(botID, s.ID, turn, m.Text)
 			a.drainQueue(s, a.Engine)
@@ -1565,6 +1574,7 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		collapseTools(m)
 		s.Preview = Clip(m.Text, 88)
 		a.removeApprovals(botID, turn)
+		a.removeQuestions(botID, turn)
 		a.persist()
 		a.notifyWaiters(botID, s.ID, turn, "没有完成: "+reason)
 		a.drainQueue(s, a.Engine)

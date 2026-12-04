@@ -1,0 +1,10 @@
+{
+  "id": "seam-ask",
+  "name": "seam-ask",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {},
+  "provide": [
+    "ask"
+  ]
+}

@@ -26,6 +26,7 @@ import (
 	workspaceguard "github.com/issueye/ada_go_v2/plugins/policy/workspace-guard"
 	approvalcli "github.com/issueye/ada_go_v2/plugins/provider/approval-cli"
 	approvaldeny "github.com/issueye/ada_go_v2/plugins/provider/approval-deny"
+	askcli "github.com/issueye/ada_go_v2/plugins/provider/ask-cli"
 	capsstatic "github.com/issueye/ada_go_v2/plugins/provider/caps-static"
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
@@ -40,6 +41,7 @@ import (
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
 	seamacp "github.com/issueye/ada_go_v2/plugins/seam/acp"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
+	seamask "github.com/issueye/ada_go_v2/plugins/seam/ask"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
 	seamprompts "github.com/issueye/ada_go_v2/plugins/seam/prompts"
@@ -50,6 +52,7 @@ import (
 	seamsubagent "github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
+	askhelper "github.com/issueye/ada_go_v2/plugins/tool/ask-helper"
 	bothelper "github.com/issueye/ada_go_v2/plugins/tool/bot-helper"
 )
 
@@ -81,14 +84,17 @@ func Plugins() map[string]func() kernel.Plugin {
 		"workspace-local":  workspacelocal.Plugin,
 		"workspace-guard":  workspaceguard.Plugin,
 		"bot-helper":       bothelper.Plugin,
+		"ask-helper":       askhelper.Plugin,
 		"seam-shell":       seamshell.Plugin,
 		"shell-local":      shelllocal.Plugin,
 		"shell-guard":      shellguard.Plugin,
 		"seam-sandbox":     seamsandbox.Plugin,
 		"sandbox-none":     sandboxnone.Plugin,
 		"seam-approval":    seamapproval.Plugin,
+		"seam-ask":         seamask.Plugin,
 		"approval-deny":    approvaldeny.Plugin,
 		"approval-cli":     approvalcli.Plugin,
+		"ask-cli":          askcli.Plugin,
 		"seam-session":     seamsession.Plugin,
 		"session-memory":   memory.Plugin,
 		"session-jsonl":    sessionjsonl.Plugin,
