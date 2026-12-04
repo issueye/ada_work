@@ -344,6 +344,10 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   选项按钮与自由输入并存，关闭/取消按取消回传；通知用 toast 展示后立即
   从队列丢弃。工具侧是 `ask_user` / `confirm` / `notify_user`，见 ada_go 的
   `docs/tool-ask-helper.md`。
+- **机器人导出/导入**：右键机器人「导出机器人…」把资料、长期记忆（`.ada/memory.json`）与技能
+  （`skills/`、`.ada/skills/`）打成 `.adabot` 包；侧栏顶部「导入机器人」图标选择包，导入会在
+  用户配置目录的 `bots/` 下新建工作区并还原记忆与技能。环境变量与 MCP 配置不进包，
+  解压有路径穿越/大小上限保护。见 [docs/bot-bundle.md](docs/bot-bundle.md)。
 - **生成期间可以继续发送**：Enter 不再被挡住，而是把消息排进当前会话的 `Session.Queue`；
   输入框上方显示「待发送 N 条」与每条内容，可单条移除；这一轮结束（`BotTurnDone`/`BotTurnFailed`）
   后自动按顺序发出（`App.drainQueue`）；点「停止生成」会同时清空队列，避免停下来又自动发下一条。

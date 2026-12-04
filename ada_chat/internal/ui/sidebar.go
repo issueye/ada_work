@@ -78,6 +78,7 @@ func (u *UI) sidebarHeader(c *mui.Context) {
 				u.searchOpen = true
 			}
 		})
+		u.sidebarIconButton(c, tk, lucide.Upload(), "导入机器人", false, u.importBot)
 		u.sidebarIconButton(c, tk, lucide.Plus(), "添加机器人", false, u.openBotDialog)
 	})
 }

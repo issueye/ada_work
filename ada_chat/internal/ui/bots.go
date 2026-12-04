@@ -216,6 +216,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	items := []overlay.MenuItem{
 		{Key: "new", Label: "新建会话", Icon: lucide.MessageSquarePlus()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
+		{Key: "export", Label: "导出机器人…", Icon: lucide.Download()},
 		// 停止是「别再自动拉起」:保活会把该机器人从期望运行集合里摘掉。
 		{Key: "stop", Label: stopLabel, Icon: lucide.Power(), Disabled: !stopEnabled},
 		{Key: "restart", Label: startLabel, Icon: lucide.RefreshCw(), Disabled: b.State == app.BotStarting},
@@ -252,6 +253,8 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		u.newBotSession(c, b)
 	case "edit":
 		u.openBotEdit(b)
+	case "export":
+		u.exportBot(b)
 	case "stop":
 		u.App.StopBot(b.ID)
 		feedback.ShowToast(c, feedback.ToastProps{

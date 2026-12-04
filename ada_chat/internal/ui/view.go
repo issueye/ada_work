@@ -114,7 +114,12 @@ type UI struct {
 
 	pathPicking string
 	pickFile    func(kind string) (string, error)
-	dispatch    func(func())
+	// 机器人包:导入/导出进行中时禁用重复入口;结果作为下一帧的 toast 展示。
+	bundleBusy     string
+	bundleToast    *feedback.ToastProps
+	pickOpenBundle func() (string, error)
+	pickSaveBundle func(name string) (string, error)
+	dispatch       func(func())
 
 	chatList mui.ListState
 	activeID int
@@ -188,6 +193,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.pluginListDialog(c)
 		u.approvalDialog(c)
 		u.flushNotices(c)
+		u.flushBundleToast(c)
 		u.subagentDrawer(c)
 		u.scheduleDialog(c)
 		// 插件自绘弹窗:宿主只提供这层常驻画布,开合与内容都归插件。
