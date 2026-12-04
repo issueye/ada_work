@@ -232,9 +232,10 @@ return { theme, state }        // 模板里 a-bind:color="theme.fg" / a-bind:bac
 ```
 
 `ctx.theme()` 返回的是**实时只读视图**(Proxy),不是拷贝:组件在 `setup` 里保存的
-`theme` 在后续 `SetTheme`(首帧同步、明暗切换)之后仍能读到新值。宿主应在创建
-`adat.App` 时通过 `AppOptions.Theme` 注入初始令牌;只在启动后 `SetTheme` 的话,
-组件首帧拿到的仍是空表,背景/边框这类绑定会渲染成透明。
+`theme` 在后续 `SetTheme`(首帧同步、明暗切换)之后仍能读到新值。`SetTheme` 会顺带
+触发一次重渲染,所以明暗切换后已经挂载的组件(包括打开的弹窗)立即按新令牌换色,
+不必等下一次状态写入。宿主应在创建 `adat.App` 时通过 `AppOptions.Theme` 注入初始令牌;
+只在启动后 `SetTheme` 的话,组件首帧拿到的仍是空表,背景/边框这类绑定会渲染成透明。
 
 ```aui
 <Column a-bind:background="theme.panel" radius="6">

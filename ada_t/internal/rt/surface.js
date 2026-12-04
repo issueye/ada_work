@@ -1260,6 +1260,14 @@ export function setTheme(json) {
   themeTokens = json === null || json === undefined || json === ''
     ? {}
     : JSON.parse(json)
+  // 令牌变化本身就是一次「渲染输入」变化:不 notify 的话,已挂载的组件
+  // (尤其是打开的弹窗)会一直用旧配色,明暗切换后要等下一次状态写入才跟上。
+  if (renderDepth === 0) {
+    stateDirty = true
+    __adatHost.notify()
+  } else {
+    renderStateDirty = true
+  }
 }
 
 // serviceCapabilities 返回已暴露的服务方法(service.method),供宿主
