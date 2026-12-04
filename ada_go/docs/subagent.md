@@ -339,8 +339,8 @@ tool/result {status, summary, usage, details.childSessionId}
 - 父 `tool/call` 先写，子会话随后开始；父 `tool/result` 在子 `turn/end` 之后写。
 - 子会话事件**不会**出现在父会话里；父只看得到摘要（模型）与 details（UI）。
 - 运行期：`subagent-local` 订阅子会话事件与 `agent/delta`，用 `Request.OnUpdate` 把
-  `start/step/user/assistant/assistant_delta/tool/info` 交给 `subagent-helper`；
-  helper 经 `tools/progress` 持续上报 `status=running` 的快照，ACP 映射成
+  `start/step/user/assistant/assistant_delta/tool/info` 交给宿主 `ada:subagent`；
+  宿主经 `tools/progress` 持续上报 `status=running` 的快照，ACP 映射成
   `tool_call_update`。这条链路只用于观察，不改变子会话事件日志。
 - 并行子代理：父一步里多个 `subagent` 调用 → 多个子 session 并行；父按调用顺序写 `tool/result`。子会话之间没有顺序约束。
 - 子代理内部再调 `subagent`：仅当档案显式允许 `subagent` 且 `Depth < maxDepth`；否则工具不可见/`StatusDenied`。
@@ -436,7 +436,7 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
   `ReadOnly=true`：任务用同样的用户气泡，子代理发言用同样的头像/正文，工具用同样的可展开卡片；
   复制/重新生成与嵌套「查看子会话」在只读模式下隐藏。
 - 抽屉每帧从 App 读最新 details（不是打开时的一份快照），所以工具的进度更新到达后不需要重开抽屉。
-- 运行期 details 是滑动窗口（`subagent-helper` 的 `maxLiveChars`/`maxLiveEntries`）：任务说明固定保留，超预算时丢最早的过程记录，单条正文/参数另有上限；这样多步、大文件读取的子代理跑到后面，最新一步仍在抽屉里可见。
+- 运行期 details 是滑动窗口（宿主 `ada:subagent` 的 `subLiveChars`/`subLiveEntries`）：任务说明固定保留，超预算时丢最早的过程记录，单条正文/参数另有上限；这样多步、大文件读取的子代理跑到后面，最新一步仍在抽屉里可见。
 - 参数用可折行的代码块渲染，长 JSON 不会只显示前半截。
 
 ### 8.3 控制层
@@ -510,9 +510,9 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 | 提示追加 | `plugins/seam/prompts.AssembleInput.Extra` | `prompts_test.go`：只作用本次、仍受预算裁剪 |
 | 会话血统 | `session.Meta.Agent/Depth`（`Parent` 已有） | `subagent-local` 测试断言子会话 Meta |
 | 执行后端 | `plugins/provider/subagent-local`：子会话、深度、超时、并发信号量、只读 transcript 回放 | `subagent_local_test.go`、`e2e_test.go` |
-| 模型工具 | `plugins/tool/subagent-helper`：档案、工具交集、摘要裁剪、details、`prompts` 使用说明 section（`injectPrompt`，默认开启） | `subagent_helper_test.go` |
+| 模型工具 | `plugins/tool/subagent-helper`（TS，委派走 `ada:subagent`）：档案、工具交集、摘要裁剪、details、使用说明（`injectPrompt`，默认开启） | `bridge.TestJSSubagent*` |
 | 桌面查看 | `ada_chat` 工具卡片「查看运行中的子会话/查看子会话」只读抽屉；与主对话共用 `conversationHeader`/`messageRow`，每帧读最新 details，运行中自动跟随；参数用 `code.Highlighter` 折行 | `subagent_ui_test.go`（含 live/close）、`chat_scroll_test.go` |
-| 运行期进度 | `subagent.Request.OnUpdate` + `subagent-local` 事件/增量订阅 + `subagent-helper` 快照 + `tools.EventProgress` + `agent-control`/`control-acp` 映射 | `e2e_test.go`（running 快照）、`control_test.go`、`control_acp_test.go` |
+| 运行期进度 | `subagent.Request.OnUpdate` + `subagent-local` 事件/增量订阅 + 宿主 `ada:subagent` 快照 + `tools.EventProgress` + `agent-control`/`control-acp` 映射 | `bridge.TestJSSubagent*`、`control_test.go`、`control_acp_test.go` |
 | 审批归因 | `seam/approval.WithUISession` + `Ask` 写 `Details.sessionId/agent`；`control-acp` 标题带 agent | `control-acp` 现有 approval 测试链路（P1 补桌面标签） |
 | 示例 | `examples/subagent/subagent.preset.json` + `replay.jsonl` | `ada agent --preset examples/subagent/...` 可跑通 |
 

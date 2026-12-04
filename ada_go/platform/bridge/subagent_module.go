@@ -1,0 +1,328 @@
+package bridge
+
+// ada:subagent 的宿主实现:一次委派 + 运行期快照上报。
+//
+// 脚本只传「档案参数与任务」;父会话/轮次/步骤、工具范围求交、实时进度与
+// 最终 Result 的落盘语义都在宿主完成。运行期快照仍走 tools.ReportProgress,
+// 细节结构与桌面抽屉一致(docs/tool-subagent-helper.md)。
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
+	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+// subagentSpec 是脚本给的委派参数(档案字段由 preset 决定,脚本只选档案与任务)。
+type subagentSpec struct {
+	Agent        string   `json:"agent"`
+	Description  string   `json:"description"`
+	Prompt       string   `json:"prompt"`
+	Model        string   `json:"model,omitempty"`
+	PromptSuffix string   `json:"promptSuffix,omitempty"`
+	ToolsAllow   []string `json:"toolsAllow,omitempty"`
+	ToolsDeny    []string `json:"toolsDeny,omitempty"`
+	TimeoutMs    int64    `json:"timeoutMs,omitempty"`
+}
+
+// hostSubagentRun 执行一次子代理委派,返回 subagent.Result 的 JSON。
+func hostSubagentRun(ctx context.Context, specJSON string, reg *subagent.Registry,
+	toolsReg *tools.Registry, call tools.CallInfo, hasCall bool) (string, error) {
+	if reg == nil {
+		return "", fmt.Errorf("subagent 服务不可用:请挂载 seam-subagent 与 provider/subagent-local")
+	}
+	if toolsReg == nil {
+		return "", fmt.Errorf("tools 服务不可用:请挂载 seam-tools")
+	}
+	if !hasCall || call.SessionID == "" {
+		return "", fmt.Errorf("子代理只能由工具调用发起:缺少当前调用的会话信息")
+	}
+	parent, ok := session.FromContext(ctx)
+	if !ok || parent == nil {
+		return "", fmt.Errorf("子代理需要父会话上下文")
+	}
+	var spec subagentSpec
+	if err := json.Unmarshal([]byte(specJSON), &spec); err != nil {
+		return "", fmt.Errorf("子代理参数不是合法 JSON: %w", err)
+	}
+	spec.Agent = strings.TrimSpace(spec.Agent)
+	if spec.Agent == "" {
+		return "", fmt.Errorf("子代理档案不能为空")
+	}
+	if strings.TrimSpace(spec.Prompt) == "" {
+		return "", fmt.Errorf("prompt 不能为空")
+	}
+
+	// 工具范围与父可见集合取交集;subagent 永远 deny(默认不允许递归)。
+	visible, err := toolsReg.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	parentTools := make(map[string]bool, len(visible))
+	for _, info := range visible {
+		parentTools[info.Name] = true
+	}
+	scope := tools.Scope{Deny: append([]string(nil), spec.ToolsDeny...)}
+	scope.Deny = append(scope.Deny, "subagent")
+	for _, name := range spec.ToolsAllow {
+		if !parentTools[name] {
+			return "", fmt.Errorf("档案工具 %q 不在父可见集合里", name)
+		}
+		scope.Allow = append(scope.Allow, name)
+	}
+
+	req := subagent.Request{
+		ParentSessionID:  parent.ID(),
+		ParentTurnID:     call.TurnID,
+		ParentStepID:     call.StepID,
+		ParentToolCallID: call.ID,
+		Agent:            spec.Agent,
+		Description:      spec.Description,
+		Prompt:           spec.Prompt,
+		Workspace:        parent.Meta().Workspace,
+		Model:            spec.Model,
+		PromptSuffix:     spec.PromptSuffix,
+		Tools:            scope,
+		Depth:            parent.Meta().Depth + 1,
+	}
+	if spec.TimeoutMs > 0 {
+		req.Timeout = time.Duration(spec.TimeoutMs) * time.Millisecond
+	}
+	live := newSubagentLive(time.Now().UTC(), spec.Agent, spec.Description, spec.Model)
+	req.OnUpdate = func(u subagent.Update) {
+		live.apply(ctx, call, toolsReg, u)
+	}
+	res, runErr := reg.Run(ctx, "", req)
+	live.close()
+	if runErr != nil {
+		res.Error = runErr.Error()
+	}
+	body, err := json.Marshal(res)
+	if err != nil {
+		return "", fmt.Errorf("ada:subagent.run 编码失败: %w", err)
+	}
+	return string(body), nil
+}
+
+// subagentLive 聚合运行期快照并节流上报;窗口按预算滑动(与旧 Go 工具一致)。
+type subagentLive struct {
+	mu sync.Mutex
+
+	childID     string
+	model       string
+	agent       string
+	description string
+	started     time.Time
+
+	steps      int
+	toolCalls  int
+	transcript []subagent.TranscriptEntry
+	chars      int
+	closed     bool
+	lastEmit   time.Time
+}
+
+const (
+	subLiveInterval = 200 * time.Millisecond
+	subLiveEntries  = 64
+	subLiveChars    = 48 << 10
+	subLiveTextMax  = 8 << 10
+	subLiveArgsMax  = 2 << 10
+)
+
+func newSubagentLive(start time.Time, agent, description, model string) *subagentLive {
+	return &subagentLive{started: start, agent: agent, description: description, model: model}
+}
+
+func (l *subagentLive) close() {
+	l.mu.Lock()
+	l.closed = true
+	l.mu.Unlock()
+}
+
+// apply 把一条运行期更新并入快照,并按节流上报;开始/步骤/工具/完整发言立即上报。
+func (l *subagentLive) apply(ctx context.Context, call tools.CallInfo, reg *tools.Registry, u subagent.Update) {
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	force := true
+	switch u.Kind {
+	case "done":
+		l.closed = true
+		l.mu.Unlock()
+		return
+	case "start":
+		if u.ChildSessionID != "" {
+			l.childID = u.ChildSessionID
+		}
+		if u.Model != "" {
+			l.model = u.Model
+		}
+	case "step":
+		if u.Step > l.steps {
+			l.steps = u.Step
+		}
+	case "user":
+		l.addLocked(subagent.TranscriptEntry{Kind: "user", Text: u.Text})
+	case "assistant_delta":
+		force = false
+		l.deltaLocked(u.Text)
+	case "assistant":
+		l.replaceAssistantLocked(u.Text)
+	case "tool":
+		if u.Status == "running" {
+			l.toolCalls++
+		}
+		l.toolLocked(u)
+	case "info":
+		l.addLocked(subagent.TranscriptEntry{Kind: "info", Text: u.Text})
+	default:
+		l.mu.Unlock()
+		return
+	}
+	if !force && now.Sub(l.lastEmit) < subLiveInterval {
+		l.mu.Unlock()
+		return
+	}
+	l.lastEmit = now
+	snap := l.snapshotLocked()
+	l.mu.Unlock()
+
+	details, _ := json.Marshal(map[string]any{"subagent": map[string]any{
+		"childSessionId": snap.childID, "agent": snap.agent, "description": snap.description,
+		"model": snap.model, "status": "running", "steps": snap.steps, "toolCalls": snap.toolCalls,
+		"startedAt": snap.started, "transcript": snap.transcript,
+	}})
+	reg.ReportProgress(ctx, call, fmt.Sprintf("子代理运行中 · %d 步 / %d 次工具", snap.steps, snap.toolCalls), details)
+}
+
+type subagentSnap struct {
+	childID, model, agent, description string
+	started                            time.Time
+	steps, toolCalls                   int
+	transcript                         []subagent.TranscriptEntry
+}
+
+func (l *subagentLive) snapshotLocked() subagentSnap {
+	return subagentSnap{
+		childID: l.childID, model: l.model, agent: l.agent, description: l.description,
+		started: l.started, steps: l.steps, toolCalls: l.toolCalls,
+		transcript: append([]subagent.TranscriptEntry(nil), l.transcript...),
+	}
+}
+
+func subEntryChars(e subagent.TranscriptEntry) int {
+	return utf8.RuneCountInString(e.Text) + utf8.RuneCountInString(e.Args)
+}
+
+func clipSubText(s string, max int) string {
+	if max <= 0 || utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	return string([]rune(s)[:max]) + "…"
+}
+
+func clipSubEntry(e subagent.TranscriptEntry) subagent.TranscriptEntry {
+	e.Text = clipSubText(e.Text, subLiveTextMax)
+	e.Args = clipSubText(e.Args, subLiveArgsMax)
+	return e
+}
+
+// addLocked 追加记录并滑动窗口:任务说明固定保留,超预算丢最早的过程记录。
+func (l *subagentLive) addLocked(e subagent.TranscriptEntry) {
+	e = clipSubEntry(e)
+	if e.Text == "" && e.Args == "" {
+		return
+	}
+	l.transcript = append(l.transcript, e)
+	l.chars += subEntryChars(e)
+	l.trimLocked()
+}
+
+func (l *subagentLive) trimLocked() {
+	for len(l.transcript) > 1 {
+		if len(l.transcript) <= subLiveEntries && l.processCharsLocked() <= subLiveChars {
+			return
+		}
+		drop := 0
+		if l.transcript[0].Kind == "user" {
+			drop = 1
+		}
+		if drop >= len(l.transcript)-1 {
+			return
+		}
+		l.chars -= subEntryChars(l.transcript[drop])
+		l.transcript = append(l.transcript[:drop], l.transcript[drop+1:]...)
+	}
+}
+
+func (l *subagentLive) processCharsLocked() int {
+	n := l.chars
+	if len(l.transcript) > 0 && l.transcript[0].Kind == "user" {
+		n -= subEntryChars(l.transcript[0])
+	}
+	return n
+}
+
+func (l *subagentLive) deltaLocked(text string) {
+	if text == "" {
+		return
+	}
+	if n := len(l.transcript); n > 0 && l.transcript[n-1].Kind == "assistant" {
+		if l.transcript[n-1].Status != "streaming" {
+			return
+		}
+		if utf8.RuneCountInString(l.transcript[n-1].Text)+utf8.RuneCountInString(text) > subLiveTextMax {
+			return
+		}
+		l.transcript[n-1].Text += text
+		l.chars += utf8.RuneCountInString(text)
+		l.trimLocked()
+		return
+	}
+	l.addLocked(subagent.TranscriptEntry{Kind: "assistant", Status: "streaming", Text: text})
+}
+
+func (l *subagentLive) replaceAssistantLocked(text string) {
+	if n := len(l.transcript); n > 0 && l.transcript[n-1].Kind == "assistant" &&
+		l.transcript[n-1].Status == "streaming" {
+		l.chars -= subEntryChars(l.transcript[n-1])
+		l.transcript[n-1] = clipSubEntry(subagent.TranscriptEntry{Kind: "assistant", Text: text})
+		l.chars += subEntryChars(l.transcript[n-1])
+		l.trimLocked()
+		return
+	}
+	l.addLocked(subagent.TranscriptEntry{Kind: "assistant", Text: text})
+}
+
+func (l *subagentLive) toolLocked(u subagent.Update) {
+	args := clipSubText(u.Args, subLiveArgsMax)
+	entry := clipSubEntry(subagent.TranscriptEntry{
+		Kind: "tool", Name: u.Name, Args: u.Args, Status: u.Status, Text: u.Text,
+	})
+	if u.Status == "running" {
+		l.addLocked(entry)
+		return
+	}
+	for i := len(l.transcript) - 1; i >= 0; i-- {
+		e := &l.transcript[i]
+		if e.Kind == "tool" && e.Name == u.Name && e.Args == args && e.Status == "running" {
+			l.chars -= subEntryChars(*e)
+			*e = entry
+			l.chars += subEntryChars(*e)
+			l.trimLocked()
+			return
+		}
+	}
+	l.addLocked(entry)
+}

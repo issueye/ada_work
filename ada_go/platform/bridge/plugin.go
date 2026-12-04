@@ -26,8 +26,10 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	seamsecrets "github.com/issueye/ada_go_v2/plugins/seam/secrets"
 	"github.com/issueye/ada_go_v2/plugins/seam/shell"
+	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
 	"github.com/issueye/ada_jsrt/compile"
@@ -87,6 +89,7 @@ type stager struct {
 	closed      bool
 	ons         []onReq
 	backgrounds []bgReq
+	promptSecs  []promptReq
 	tools       []toolReq
 	waterfalls  []wfReq
 	effects     []effectReq
@@ -112,6 +115,24 @@ func (s *stager) on(event string, invoke func(ctx context.Context, payload any) 
 }
 
 // onBackground 暂存后台监听;真正注册在内核协程上,执行交给 taskRunner。
+// promptReq 是 ctx.prompt.section(标题/正文/顺序)的暂存项:注册必须回到内核协程。
+type promptReq struct {
+	title string
+	body  string
+	order int
+}
+
+// promptSection 暂存一条系统提示 section。
+func (s *stager) promptSection(_ context.Context, title, body string, order int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return fmt.Errorf("prompt.section 只能在 apply 期间调用")
+	}
+	s.promptSecs = append(s.promptSecs, promptReq{title: title, body: body, order: order})
+	return nil
+}
+
 func (s *stager) onBackground(event string, invoke func(ctx context.Context, payload any) (any, error), timeout time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -180,11 +201,11 @@ func (s *stager) emit(event string, payload any) error {
 
 // drain 关闭入口并取出暂存请求。之后 JS 再调用会被拒绝:
 // 没有提交点的调用必须报错,而不是静默丢失。
-func (s *stager) drain() ([]wfReq, []onReq, []bgReq, []effectReq, []provideReq, []emitReq, []toolReq) {
+func (s *stager) drain() ([]wfReq, []onReq, []bgReq, []promptReq, []effectReq, []provideReq, []emitReq, []toolReq) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	return s.waterfalls, s.ons, s.backgrounds, s.effects, s.provides, s.emits, s.tools
+	return s.waterfalls, s.ons, s.backgrounds, s.promptSecs, s.effects, s.provides, s.emits, s.tools
 }
 
 func (s *stager) close() {
@@ -342,6 +363,11 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	if v, ok := ctx.TryService("tools"); ok {
 		toolsReg, _ = v.(*tools.Registry)
 	}
+	// subagent 是可选能力:没有它时 ada:subagent 不注册(依赖它的插件按缺失处理)。
+	var subagents *subagent.Registry
+	if v, ok := ctx.TryService(subagent.ServiceName); ok {
+		subagents, _ = v.(*subagent.Registry)
+	}
 	// llm 是可选能力:没有装 seam/llm 时 ada:llm 仍然可导入,
 	// 调用 complete 会得到「llm 服务不可用」的明确错误。
 	var llms *llm.Registry
@@ -461,6 +487,16 @@ export function next(cron, from) { return host.sched.next(String(cron), from ? S
 		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:sched"] = schedMod
+	// ada:subagent:一次委派(档案与任务由脚本给,父会话与范围由宿主补全)。
+	if subagents != nil {
+		subMod, cerr := moejs.Compile("ada:subagent", `const host = globalThis.__adaHost;
+export function run(spec) { return JSON.parse(host.subagent.run(JSON.stringify(spec === undefined ? {} : spec))); }
+`)
+		if cerr != nil {
+			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+		}
+		modules["ada:subagent"] = subMod
+	}
 	// ada:prompt 只做「往 messages 里插一条系统段」的纯函数:
 	// 多个 llm/request 注入者共用同一套去重/定位逻辑,避免各自手写 splice。
 	promptMod, cerr := moejs.Compile("ada:prompt", `const norm = (s) => s.replace(/^\s+/, "");
@@ -475,6 +511,8 @@ export function hasSystemSection(messages, marker) {
   for (const m of messages) if (injected(m, marker)) return true;
   return false;
 }
+export function section(title, body, order) { host.prompt.section(String(title), String(body), Number(order) || 0); }
+
 export function insertSystemSection(messages, marker, text) {
   if (!Array.isArray(messages) || typeof marker !== "string" || marker === "" ||
       typeof text !== "string" || text === "") return messages;
@@ -562,6 +600,13 @@ export function complete(messages, options) {
 			// cron 计算:与桌面宿主共用 platform/sched。
 			SchedNext: func(sctx context.Context, cron, from string) (string, error) {
 				return hostSchedNext(sctx, cron, from)
+			},
+			// 子代理委派:父会话/工具范围/实时进度由宿主补全。
+			// 系统提示 section:由 prompts 引擎合并,不占 JS 调用。
+			PromptSection: stage.promptSection,
+			SubagentRun: func(sctx context.Context, specJSON string) (string, error) {
+				call, ok := p.calls.current()
+				return hostSubagentRun(sctx, specJSON, subagents, toolsReg, call, ok)
 			},
 			Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
 				if shellChain == nil {
@@ -809,7 +854,7 @@ export function complete(messages, options) {
 		return nil, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 的 apply 失败", p.opts.Name)
 	}
 
-	waterfalls, ons, backgrounds, effects, provides, emits, toolDefs := stage.drain()
+	waterfalls, ons, backgrounds, promptSecs, effects, provides, emits, toolDefs := stage.drain()
 
 	// waterfall 先于普通监听器注册:中间件通常要包住整条链的其余部分。
 	for _, req := range waterfalls {
@@ -860,6 +905,32 @@ export function complete(messages, options) {
 			tasks.submit(lctx, req.event, req.timeout, payload, req.invoke)
 			return nil, nil
 		})
+	}
+	// 系统提示 section:注册进 prompts 引擎,随插件 fiber 卸载自动撤销。
+	// 比 llm/request waterfall 更适合稳定说明——不占 JS 调用,子代理运行期间
+	// 也不会因为同一运行时忙而超时。
+	var promptsEngine *prompts.Engine
+	if v, ok := ctx.TryService("prompts"); ok {
+		promptsEngine, _ = v.(*prompts.Engine)
+	}
+	for _, req := range promptSecs {
+		if promptsEngine == nil {
+			runEffects(p.opts.Name, effects, context.Background())
+			_ = rt.Close(context.Background())
+			return nil, kernel.Wrap(kernel.CodeInvalid,
+				fmt.Errorf("prompts 服务不可用:请挂载 seam-prompts"), "JS 插件 %s 注册提示 section 失败", p.opts.Name)
+		}
+		sec := prompts.Section{
+			Key: p.opts.Name + "/" + req.title, Title: req.title, Body: req.body,
+			Order: req.order, Scope: prompts.ScopeSession,
+		}
+		if _, err := ctx.Effect("prompt/"+sec.Key, func() (kernel.Dispose, error) {
+			return promptsEngine.Section(sec)
+		}); err != nil {
+			runEffects(p.opts.Name, effects, context.Background())
+			_ = rt.Close(context.Background())
+			return nil, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 注册提示 section 失败", p.opts.Name)
+		}
 	}
 	for _, req := range provides {
 		value := any(req.value)
@@ -996,6 +1067,16 @@ func toolResultFromJS(out any) (tools.Result, bool) {
 	}
 	if t, ok := m["terminate"].(bool); ok {
 		res.Terminate = t
+	}
+	// 工具可以带用量(子代理、MCP 等);计入本轮总量与缓存命中率。
+	if raw, ok := m["usage"]; ok && raw != nil {
+		if body, err := json.Marshal(raw); err == nil {
+			var usage llm.Usage
+			if err := json.Unmarshal(body, &usage); err == nil &&
+				(usage.InputTokens != 0 || usage.OutputTokens != 0 || usage.CacheRead != 0) {
+				res.Usage = &usage
+			}
+		}
 	}
 	return res, true
 }

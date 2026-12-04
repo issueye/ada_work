@@ -126,8 +126,8 @@ export function apply(ctx, config) {
   请求改写类插件应显式给值，例如 `context-inject` 200、后台结果 150、记忆 120、技能 100。
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec）、
   `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history）、
-  `ada:store`、`ada:prompt`（hasSystemSection / insertSystemSection：判断或插入一条系统段，按 marker 去重）、
-  `ada:workspace`（info/list：当前工作区、会话绑定与已配置列表，只读，不含宿主路径）、`ada:tools`（list/invoke：可见工具枚举与按名调用，内层仍走 scope/审批/超时）、`ada:sched`（next：5 段 cron 的下一次触发，语义与桌面宿主共用 `platform/sched`）、
+  `ada:store`、`ada:prompt`（section：注册一条系统提示 section；hasSystemSection / insertSystemSection：判断或插入一条系统段，按 marker 去重）、
+  `ada:workspace`（info/list：当前工作区、会话绑定与已配置列表，只读，不含宿主路径）、`ada:tools`（list/invoke：可见工具枚举与按名调用，内层仍走 scope/审批/超时）、`ada:sched`（next：5 段 cron 的下一次触发，语义与桌面宿主共用 `platform/sched`）、`ada:subagent`（run：一次委派，父会话/工具范围/实时进度由宿主补全）、
   `ada:llm`（complete：一次独立的模型调用，见 [retrospect.md](retrospect.md) §6）、
   `node:*`（宿主内置的 Node 兼容模块，见 [node-compat.md](node-compat.md)）。
 - 可用全局：`fetch`/`Headers`/`Request`/`Response`/`URL`/`ReadableStream`/`AbortController`

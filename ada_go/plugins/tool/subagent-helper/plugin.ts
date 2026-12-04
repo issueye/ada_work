@@ -1,0 +1,271 @@
+// subagent-helper:把子代理委派暴露成模型工具 `subagent`。
+//
+// 档案(agents)是 preset 数据:prompt、模型、工具范围、超时都由配置决定,
+// 模型只能选档案名与任务文本,不能改范围/上限。子代理只回摘要,完整 transcript
+// 留在子会话;默认不允许再嵌套子代理。
+//
+// 委派与实时进度由宿主 `ada:subagent.run` 完成(父会话/轮次、工具范围求交、
+// 进度上报都在宿主);脚本负责档案选择、提示词与结果格式化。
+
+import { run as runSubagent } from "ada:subagent"
+import { section as registerSection } from "ada:prompt"
+
+const TOOL_NAME = "subagent"
+const DEFAULT_RESULT_CHARS = 8192
+const DEFAULT_TOOL_TIMEOUT_MS = 15 * 60 * 1000
+const MAX_TOOL_TIMEOUT_MS = 30 * 60 * 1000
+
+type Ctx = {
+  log: (msg: string) => void
+  tool: (spec: any, handler: (args: any) => any) => void
+}
+
+type Profile = {
+  description?: string
+  prompt?: string
+  model?: string
+  timeoutSeconds?: number
+  tools?: { allow?: string[]; deny?: string[] }
+}
+
+type Config = {
+  defaultAgent?: string
+  resultMaxChars?: number
+  maxTimeoutSeconds?: number
+  backend?: string
+  agents?: Record<string, Profile>
+  injectPrompt?: boolean
+  prompt?: string
+}
+
+type Settings = {
+  defaultAgent: string
+  names: string[]
+  agents: Record<string, Profile>
+  resultMaxChars: number
+  toolTimeoutMs: number
+  injectPrompt: boolean
+  prompt: string
+}
+
+type TranscriptEntry = {
+  kind: string
+  name?: string
+  text?: string
+  args?: string
+  status?: string
+}
+
+type SubagentResult = {
+  childSessionId?: string
+  status?: string
+  summary?: string
+  model?: string
+  steps?: number
+  toolCalls?: number
+  usage?: any
+  truncated?: boolean
+  transcript?: TranscriptEntry[]
+  started?: string
+  ended?: string
+  error?: string
+}
+
+function errText(err: any): string {
+  return String(err).replace(/^Error:\s*/, "")
+}
+
+function fail(text: string): any {
+  return { status: "error", content: text }
+}
+
+function runeLen(s: string): number {
+  return Array.from(s).length
+}
+
+// clip 按字符数截断并补省略号(与 Go 版 clip 一致)。
+function clip(s: string, max: number): { text: string; truncated: boolean } {
+  if (max <= 0 || runeLen(s) <= max) return { text: s, truncated: false }
+  return { text: Array.from(s).slice(0, max).join("") + "…", truncated: true }
+}
+
+function normalizeSettings(config?: Config): Settings {
+  const c = config || {}
+  const agents = c.agents && typeof c.agents === "object" ? c.agents : {}
+  const names = Object.keys(agents).sort()
+  if (names.length === 0) throw new Error("agents 不能为空")
+  let defaultAgent = String(c.defaultAgent || "").trim()
+  if (!agents[defaultAgent]) defaultAgent = names[0]
+  let resultMaxChars = Number(c.resultMaxChars)
+  if (!Number.isFinite(resultMaxChars) || resultMaxChars <= 0) resultMaxChars = DEFAULT_RESULT_CHARS
+  let toolTimeoutMs = DEFAULT_TOOL_TIMEOUT_MS
+  const maxSeconds = Number(c.maxTimeoutSeconds)
+  if (Number.isFinite(maxSeconds) && maxSeconds > 0) toolTimeoutMs = Math.floor(maxSeconds) * 1000
+  if (toolTimeoutMs > MAX_TOOL_TIMEOUT_MS) toolTimeoutMs = MAX_TOOL_TIMEOUT_MS
+  return {
+    defaultAgent,
+    names,
+    agents,
+    resultMaxChars: Math.floor(resultMaxChars),
+    toolTimeoutMs,
+    injectPrompt: c.injectPrompt !== false,
+    prompt: typeof c.prompt === "string" ? c.prompt.trim() : "",
+  }
+}
+
+// defaultPrompt 与 Go 版文案一致:什么时候用、怎么用、有哪些档案。
+function defaultPrompt(s: Settings): string {
+  let out = "独立、可并行的子任务用 subagent 委派;不要在父上下文里一边做一边把所有中间过程塞进来。\n"
+  out += "- 什么时候用:只读探索/独立审查、多个互不依赖的调查、任务会产生大量日志或中间结果、需要隔离上下文时。\n"
+  out += "- 什么时候不用:答案只差一步、必须用到父对话里未写进 prompt 的上下文、需要连续多轮追问同一件事时。\n"
+  out += "- 怎么用:description 写一句话任务名;prompt 必须自包含(子代理看不到父对话),写清目标、范围、约束与验收标准;"
+  out += "可用 context 补充文件片段、报错或约束。\n"
+  out += "- 可用档案:"
+  for (let i = 0; i < s.names.length; i++) {
+    if (i > 0) out += "、"
+    const name = s.names[i]
+    out += "`" + name + "`"
+    const desc = String((s.agents[name] && s.agents[name].description) || "").trim()
+    if (desc !== "") out += "(" + desc + ")"
+  }
+  out += ";不填 agent 用 `" + s.defaultAgent + "`。\n"
+  out += "- 子代理只回摘要与用量;完整过程在子会话里。需要更多信息时,重新委派并把新线索放进 prompt/context。\n"
+  out += "- 子代理只做交办的那一段,不会继承父会话的对话或计划;不要让它\"继续刚才的对话\"。"
+  return out
+}
+
+// transcriptFallback 在子代理没有返回摘要时,从回放里取最后一段可用进展。
+function transcriptFallback(entries: TranscriptEntry[]): string {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]
+    if (e.kind === "assistant" && String(e.text || "").trim() !== "") {
+      return clip(String(e.text).trim(), 2000).text
+    }
+  }
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]
+    if (e.kind === "tool" && String(e.text || "").trim() !== "") {
+      return "最后工具结果:\n" + clip(String(e.text).trim(), 1200).text
+    }
+  }
+  return ""
+}
+
+function statusFromError(text: string): string {
+  if (/拒绝|denied/i.test(text)) return "denied"
+  if (/超时|timeout|deadline/i.test(text)) return "timeout"
+  return "error"
+}
+
+export function apply(ctx: Ctx, config?: Config): void {
+  let s: Settings
+  try {
+    s = normalizeSettings(config)
+  } catch (err) {
+    ctx.log("subagent-helper 配置无效: " + errText(err))
+    return
+  }
+
+  // 说明注入:注册成 prompts 引擎的一个 section(优先级 30),而不是
+  // llm/request waterfall——子代理运行期间同一运行时正忙,waterfall 会超时。
+  const promptText = s.prompt !== "" ? s.prompt : defaultPrompt(s)
+  if (s.injectPrompt) {
+    try {
+      registerSection("Subagent", promptText, 30)
+    } catch (err) {
+      ctx.log("subagent 提示注册失败: " + errText(err))
+    }
+  }
+
+  ctx.tool(
+    {
+      name: TOOL_NAME,
+      summary: "委派一个子代理完成独立任务;子代理有独立会话与工具范围,只返回摘要",
+      timeoutMs: s.toolTimeoutMs,
+      input: {
+        type: "object",
+        required: ["description", "prompt"],
+        properties: {
+          description: { type: "string", description: "一句话任务名,用于 UI 与日志" },
+          agent: { type: "string", enum: s.names, description: "档案名;缺省 " + s.defaultAgent },
+          prompt: { type: "string", description: "完整任务说明;子代理看不到父对话" },
+          context: { type: "string", description: "可选补充数据(片段、约束、验收标准)" },
+        },
+      },
+    },
+    (args: any) => {
+      const name = String((args && args.agent) || "").trim() || s.defaultAgent
+      const prof = s.agents[name]
+      if (!prof) return fail("未知子代理档案: " + name)
+      const prompt = String((args && args.prompt) || "")
+      if (prompt.trim() === "") return fail("prompt 不能为空")
+      let fullPrompt = prompt
+      const extra = String((args && args.context) || "").trim()
+      if (extra !== "") fullPrompt += "\n\n补充上下文:\n" + extra
+
+      let res: SubagentResult
+      try {
+        res = runSubagent({
+          agent: name,
+          description: String((args && args.description) || ""),
+          prompt: fullPrompt,
+          model: String(prof.model || ""),
+          promptSuffix: String(prof.prompt || ""),
+          toolsAllow: Array.isArray(prof.tools && prof.tools.allow) ? prof.tools!.allow : [],
+          toolsDeny: Array.isArray(prof.tools && prof.tools.deny) ? prof.tools!.deny : [],
+          timeoutMs: Number(prof.timeoutSeconds) > 0 ? Math.floor(Number(prof.timeoutSeconds)) * 1000 : 0,
+        }) as SubagentResult
+      } catch (err) {
+        const msg = errText(err)
+        return { status: statusFromError(msg), content: msg }
+      }
+
+      const transcript = Array.isArray(res.transcript) ? res.transcript : []
+      let summary = String(res.summary || "").trim()
+      if (summary === "") summary = transcriptFallback(transcript)
+      if (res.error) {
+        let reason = String(res.error)
+        if (res.status === "timeout") reason = "超过运行时限"
+        else if (res.status === "denied") reason = "被策略拒绝"
+        if (summary === "") summary = reason
+        else summary += "\n(" + reason + ")"
+      }
+      if (summary === "") summary = "（子代理运行结束，但没有产出文本摘要）"
+      const clipped = clip(summary, s.resultMaxChars)
+      let text = clipped.text
+      if (clipped.truncated) {
+        text += "\n…(已截断,子会话: " + String(res.childSessionId || "") + ")"
+      }
+
+      let status = String(res.status || "")
+      if (status === "") status = res.error ? "error" : "ok"
+      let prefix = "[" + status + "] " + name + " · " + String(res.steps || 0) + " 步 / " + String(res.toolCalls || 0) + " 次工具"
+      if (res.childSessionId) prefix += " · 子会话 " + res.childSessionId
+
+      const details = {
+        subagent: {
+          childSessionId: res.childSessionId || "",
+          agent: name,
+          description: String((args && args.description) || ""),
+          model: res.model || "",
+          status,
+          steps: Number(res.steps) || 0,
+          toolCalls: Number(res.toolCalls) || 0,
+          usage: res.usage || {},
+          truncated: clipped.truncated,
+          transcript,
+          error: res.error || "",
+          startedAt: res.started || "",
+          endedAt: res.ended || "",
+        },
+      }
+      return {
+        status,
+        content: [{ kind: "text", text: prefix + "\n" + text }],
+        details,
+        // 子代理用量计入父轮(与旧 Go 版一致)。
+        usage: res.usage || {},
+      }
+    },
+  )
+}

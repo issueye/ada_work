@@ -201,6 +201,14 @@ type Host struct {
 	// SchedNext 计算 5 段 cron 的下一次触发(本地时间,格式 "2006-01-02 15:04");
 	// from 为空表示现在。解析失败返回错误,5 年内无解返回空串。
 	SchedNext func(ctx context.Context, cron, from string) (string, error)
+	// SubagentRun 执行一次子代理委派(specJSON: agent/description/prompt/
+	// model/promptSuffix/tools/timeoutMs);运行期进度由宿主上报,
+	// 返回 subagent.Result 的 JSON。
+	SubagentRun func(ctx context.Context, specJSON string) (string, error)
+	// PromptSection 注册一条系统提示 section(Title/Body/Order),由 prompts 引擎
+	// 合并进请求;比 llm/request waterfall 更适合「稳定说明」——它不占 JS 调用,
+	// 子代理运行期间也不会因为同一运行时忙而超时。
+	PromptSection func(ctx context.Context, title, body string, order int) error
 }
 
 // ErrReentrant 表示同一运行时在自己的回调链里被再次调用。
@@ -999,6 +1007,26 @@ func (r *Runtime) load(ctx context.Context) error {
 		}
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("sched"), engine.ObjectValue(schedObj)); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.sched 失败: %w", err)
+		}
+	}
+	// 系统提示 section:ada:prompt.section。由 prompts 引擎合并,不占 JS 调用。
+	if r.opts.Host.PromptSection != nil {
+		promptObj := realm.NewObject()
+		if err := promptObj.SetProp(realm, realm.KeyFromGoString("section"), raw.Function("section", 3, r.nativePromptSection(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.prompt.section 失败: %w", err)
+		}
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("prompt"), engine.ObjectValue(promptObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.prompt 失败: %w", err)
+		}
+	}
+	// 子代理委派:ada:subagent.run。父会话/工具范围/实时进度都由宿主负责。
+	if r.opts.Host.SubagentRun != nil {
+		subObj := realm.NewObject()
+		if err := subObj.SetProp(realm, realm.KeyFromGoString("run"), raw.Function("run", 1, r.nativeSubagentRun(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.subagent.run 失败: %w", err)
+		}
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("subagent"), engine.ObjectValue(subObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.subagent 失败: %w", err)
 		}
 	}
 	// node:fs 的补齐层(mkdtemp/symlink/link/chmod/chown/truncate/utimes):
@@ -2051,6 +2079,59 @@ func (r *Runtime) nativeSchedNext(raw *moejs.Runtime) moejs.NativeFunc {
 			return engine.Undefined(), err
 		}
 		return raw.FromGo(out)
+	}
+}
+
+// nativeSubagentRun 实现 __adaHost.subagent.run(specJSON)。
+func (r *Runtime) nativeSubagentRun(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.SubagentRun == nil {
+			return engine.Undefined(), fmt.Errorf("subagent.run 未启用")
+		}
+		if len(args) < 1 {
+			return engine.Undefined(), fmt.Errorf("subagent.run(specJSON) 需要参数")
+		}
+		spec, err := toString(raw, args[0])
+		if err != nil || strings.TrimSpace(spec) == "" {
+			return engine.Undefined(), fmt.Errorf("subagent.run 的 spec 必须是非空 JSON 字符串")
+		}
+		out, err := r.opts.Host.SubagentRun(r.currentContext(), spec)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativePromptSection 实现 __adaHost.prompt.section(title, body, order)。
+func (r *Runtime) nativePromptSection(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.PromptSection == nil {
+			return engine.Undefined(), fmt.Errorf("prompt.section 未启用")
+		}
+		if len(args) < 2 {
+			return engine.Undefined(), fmt.Errorf("prompt.section(title, body, order) 需要 title 与 body")
+		}
+		title, err := toString(raw, args[0])
+		if err != nil || strings.TrimSpace(title) == "" {
+			return engine.Undefined(), fmt.Errorf("prompt.section 的 title 必须是非空字符串")
+		}
+		body, err := toString(raw, args[1])
+		if err != nil || strings.TrimSpace(body) == "" {
+			return engine.Undefined(), fmt.Errorf("prompt.section 的 body 必须是非空字符串")
+		}
+		order := 0
+		if len(args) > 2 {
+			if v, convErr := raw.ToGo(args[2]); convErr == nil {
+				if n, ok := toInt64(v); ok {
+					order = int(n)
+				}
+			}
+		}
+		if err := r.opts.Host.PromptSection(r.currentContext(), title, body, order); err != nil {
+			return engine.Undefined(), err
+		}
+		return engine.Undefined(), nil
 	}
 }
 

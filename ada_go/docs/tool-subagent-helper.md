@@ -1,7 +1,7 @@
 # tool-subagent-helper — 子代理委派工具
 
 > 设计：[subagent.md](subagent.md)；执行边界：[ADR 0021](adr/0021-subagent-execution.md)。
-> 插件 id `subagent-helper`，Go 实现，`inject: tools + subagent`。
+> 插件 id `subagent-helper`，TS 实现（委派走 `ada:subagent`），`inject: tools + subagent`。
 
 ## 1. 它解决什么
 
@@ -24,6 +24,7 @@
 - 运行中 `subagent-helper` 经 `tools.Registry.ReportProgress` 发 `status=running` 的实时快照（≤64 条/48K runes）：开始事件、每一步、流式发言、工具调用与结果。ACP 客户端据此在工具卡片上实时展开，不必等结果。
   快照是**滑动窗口**：首条任务说明固定保留且不计入字符预算，其余记录超预算时从最早的一条开始丢，最新一步永远进得来；单条正文 ≤8K runes、参数 ≤2K runes。窗口不能写成「放不下就不收」——那样早期几条大工具结果会吃满预算，抽屉停在最初几步，看起来就是「子代理没有实时更新」。
 - 工具自身超时默认 15 分钟（`maxTimeoutSeconds` 可调，上限 30 分钟）；档案 timeout 只能更小。
+- 使用说明（`injectPrompt`，默认开启）注册成 `prompts` 引擎的一个 section（`ada:prompt.section`，Order 30），而不是 `llm/request` waterfall：子代理运行期间同一 JS 运行时正忙，waterfall 会撞上 200ms 监听上限。
 
 ## 3. 配置（preset 数据）
 
@@ -71,13 +72,16 @@
 ## 5. 验证
 
 ```powershell
-go test ./plugins/tool/subagent-helper
+go test ./platform/bridge -run TestJSSubagent -v
 go test ./plugins/provider/subagent-local
 go test ./plugins/core/agent-control ./plugins/provider/control-acp
 go run ./cmd/ada agent --preset examples/subagent/subagent.preset.json -message "查 foo"
 ```
 
-运行期链路：`subagent-local` 订阅子会话事件与 `agent/delta` → `Request.OnUpdate`
-→ `subagent-helper` 聚合快照 → `tools/progress` → `agent-control` 的
+实现是 TS（[plugin.ts](../plugins/tool/subagent-helper/plugin.ts)）：档案选择、提示词与
+结果格式化在脚本里；父会话/轮次、工具范围求交、运行期进度与 `subagent.Result`
+由宿主 `ada:subagent.run` 完成。运行期链路：
+`subagent-local` 订阅子会话事件与 `agent/delta` → `Request.OnUpdate`
+→ 宿主聚合快照 → `tools/progress` → `agent-control` 的
 `control.Update{Kind:tool/progress}` → `control-acp` 的 `tool_call_update`。
 P0 边界（无 ACP 子会话、无后台/追问/嵌套）见 [subagent.md](subagent.md) §14。

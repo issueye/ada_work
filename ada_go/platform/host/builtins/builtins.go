@@ -53,7 +53,6 @@ import (
 	acphelper "github.com/issueye/ada_go_v2/plugins/tool/acp-helper"
 	backgroundhelper "github.com/issueye/ada_go_v2/plugins/tool/background-helper"
 	bothelper "github.com/issueye/ada_go_v2/plugins/tool/bot-helper"
-	subagenthelper "github.com/issueye/ada_go_v2/plugins/tool/subagent-helper"
 )
 
 // Plugins 返回编译进宿主的内置 Go 插件注册表。
@@ -99,7 +98,6 @@ func Plugins() map[string]func() kernel.Plugin {
 		"session-jsonl":     sessionjsonl.Plugin,
 		"seam-subagent":     seamsubagent.Plugin,
 		"subagent-local":    subagentlocal.Plugin,
-		"subagent-helper":   subagenthelper.Plugin,
 		"caps-static":       capsstatic.Plugin,
 		"seam-secrets":      seamsecrets.Plugin,
 		"secrets-env":       secretsenv.Plugin,

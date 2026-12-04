@@ -108,7 +108,7 @@
 | [tool-skill-helper.md](docs/tool-skill-helper.md) | TS 工具插件:skill-helper(技能清单 / 读取 SKILL.md / 生成技能目录) |
 | [tool-schedule-helper.md](docs/tool-schedule-helper.md) | TS 工具插件:schedule-helper(定时任务清单一 `.ada/schedules.json`,cron 经 `ada:sched`,到点由桌面宿主执行) |
 | [tool-background-helper.md](docs/tool-background-helper.md) | Go 工具插件:background-helper(长命令/脚本后台执行、查询/等待/取消、完成结果自动注入) |
-| [tool-subagent-helper.md](docs/tool-subagent-helper.md) | Go 工具插件:subagent-helper 的 `subagent`(档案、工具范围、摘要与 details) |
+| [tool-subagent-helper.md](docs/tool-subagent-helper.md) | TS 工具插件:subagent-helper 的 `subagent`(档案、工具范围、摘要与 details,委派走 `ada:subagent`) |
 | [tool-memory-helper.md](docs/tool-memory-helper.md) | TS 长期记忆:memory-helper + ada:fs/node:crypto/Intl.Segmenter |
 | [retrospect.md](docs/retrospect.md) | 会话回顾:agent/turn-end → 模型判定 归纳/汇总/反思/总结 → 写记忆并召回(retrospect TS 单插件 + 后台监听 + ada:llm) |
 | [tool-tool-helper.md](docs/tool-tool-helper.md) | TS 工具插件:tool-helper 的 tool_find / tool_exec(ada:tools) |

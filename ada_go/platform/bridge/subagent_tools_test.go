@@ -1,0 +1,395 @@
+package bridge_test
+
+// subagent-helper 已迁到 TS:ada:subagent.run 负责父会话/范围/实时进度,
+// 脚本负责档案选择与结果格式化。这里守住结果、details、进度与边界。
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/issueye/ada_go_v2/platform/host/builtins"
+	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/schema"
+	"github.com/issueye/ada_go_v2/platform/loader"
+	"github.com/issueye/ada_go_v2/platform/plugin"
+	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
+	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
+	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
+	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+// fakeSubagent 回放一段运行期更新并返回固定结果;hook 可替换默认更新序列。
+type fakeSubagent struct {
+	req  subagent.Request
+	hook func(req subagent.Request)
+}
+
+func (f *fakeSubagent) Name() string { return "fake" }
+func (f *fakeSubagent) Run(_ context.Context, req subagent.Request) (subagent.Result, error) {
+	f.req = req
+	if f.hook != nil {
+		f.hook(req)
+	} else {
+		for _, u := range []subagent.Update{
+			{Kind: "start", ChildSessionID: "child-1", Model: "fast"},
+			{Kind: "user", Text: "任务"},
+			{Kind: "step", Step: 1},
+			{Kind: "tool", Name: "read_file", Args: `{"path":"a.go"}`, Status: "running"},
+			{Kind: "tool", Name: "read_file", Args: `{"path":"a.go"}`, Status: "ok", Text: "package a"},
+			{Kind: "step", Step: 2},
+		} {
+			if req.OnUpdate != nil {
+				req.OnUpdate(u)
+			}
+		}
+	}
+	return subagent.Result{
+		ChildSessionID: "child-1", Status: seamtools.StatusOK, Summary: "结论",
+		Model: "fast", Steps: 2, ToolCalls: 1,
+		Usage: llm.Usage{InputTokens: 3, OutputTokens: 2},
+		Transcript: []subagent.TranscriptEntry{
+			{Kind: "user", Text: "任务"},
+			{Kind: "tool", Name: "read_file", Args: `{"path":"a.go"}`, Status: "ok", Text: "package a"},
+			{Kind: "assistant", Text: "结论"},
+		},
+		Started: time.Now().UTC().Add(-time.Second), Ended: time.Now().UTC(),
+	}, nil
+}
+
+func mountSubagentHelper(t *testing.T, cfg map[string]any, fake *fakeSubagent) (*kernel.App, *seamtools.Registry, *session.Registry, *subagent.Registry) {
+	t.Helper()
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	mount := func(p kernel.Plugin) {
+		t.Helper()
+		if _, err := app.Plugin(p, kernel.NewConfig(nil)); err != nil {
+			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
+		}
+	}
+	mount(session.Plugin())
+	mount(memory.Plugin())
+	mount(seamtools.Plugin())
+	mount(prompts.Plugin())
+	mount(subagent.Plugin())
+
+	subs, err := kernel.Service[*subagent.Registry](app.Root(), subagent.ServiceName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := subs.Register(fake); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Register(seamtools.ToolDef{
+		Name: "read_file", Summary: "读文件", ReadOnly: true,
+		Input: schema.FromMap(map[string]any{"type": "object"}),
+		Handler: func(context.Context, seamtools.CallInfo) (seamtools.Result, error) {
+			return seamtools.Result{Status: seamtools.StatusOK, Content: []llm.Block{{Kind: llm.BlockText, Text: "package a"}}}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	manifest, err := plugin.Load("../../plugins/tool/subagent-helper")
+	if err != nil {
+		t.Fatalf("读取 subagent-helper 清单失败: %v", err)
+	}
+	lookup := loader.Lookup(loader.Options{Go: builtins.Plugins()})
+	p, err := lookup(manifest)
+	if err != nil {
+		t.Fatalf("构造 subagent-helper 失败: %v", err)
+	}
+	f, err := app.Plugin(p, kernel.NewConfig(cfg))
+	if err != nil {
+		t.Fatalf("挂载 subagent-helper 失败: %v", err)
+	}
+	if err := f.Ready(context.Background()); err != nil {
+		t.Fatalf("subagent-helper 未就绪: %v", err)
+	}
+	sessions, err := kernel.Service[*session.Registry](app.Root(), "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app, reg, sessions, subs
+}
+
+func subagentConfig() map[string]any {
+	return map[string]any{
+		"defaultAgent": "explore",
+		"agents": map[string]any{
+			"explore": map[string]any{
+				"description": "只读探索", "prompt": "只读", "model": "fast",
+				"timeoutSeconds": 60,
+				"tools":          map[string]any{"allow": []any{"read_file"}},
+			},
+		},
+	}
+}
+
+func TestJSSubagentTool(t *testing.T) {
+	fake := &fakeSubagent{}
+	app, reg, sessions, _ := mountSubagentHelper(t, subagentConfig(), fake)
+
+	var mu sync.Mutex
+	var progress []seamtools.Progress
+	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+		if len(args) > 0 {
+			if p, ok := args[0].(seamtools.Progress); ok {
+				mu.Lock()
+				progress = append(progress, p)
+				mu.Unlock()
+			}
+		}
+		return nil, nil
+	})
+
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub", Workspace: "ws"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := session.WithSession(context.Background(), sess)
+	res, err := reg.Invoke(ctx, seamtools.CallInfo{
+		ID: "call-sub", Name: "subagent", SessionID: sess.ID(), TurnID: "t1", StepID: "s1",
+		Args: json.RawMessage(`{"description":"查 a","prompt":"找 a.go","context":"只看 a.go"}`),
+	})
+	if err != nil {
+		t.Fatalf("调用失败: %v", err)
+	}
+	if res.Status != seamtools.StatusOK {
+		t.Fatalf("结果状态不对: %+v", res)
+	}
+	text := res.Content[0].Text
+	for _, want := range []string{"[ok] explore · 2 步 / 1 次工具", "子会话 child-1", "结论"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("结果文本缺少 %q:\n%s", want, text)
+		}
+	}
+
+	// 宿主请求:父坐标、深度、工作区、工具范围(含强制 deny subagent)。
+	req := fake.req
+	if req.ParentSessionID != sess.ID() || req.ParentTurnID != "t1" || req.ParentStepID != "s1" ||
+		req.ParentToolCallID != "call-sub" || req.Agent != "explore" || req.Depth != 1 ||
+		req.Workspace != "ws" || req.Timeout != 60*time.Second {
+		t.Fatalf("宿主请求字段不对: %+v", req)
+	}
+	if len(req.Tools.Allow) != 1 || req.Tools.Allow[0] != "read_file" {
+		t.Fatalf("工具范围不对: %+v", req.Tools)
+	}
+	denied := false
+	for _, d := range req.Tools.Deny {
+		if d == "subagent" {
+			denied = true
+		}
+	}
+	if !denied {
+		t.Fatalf("嵌套 subagent 应默认 deny: %+v", req.Tools)
+	}
+	if !strings.Contains(req.Prompt, "找 a.go") || !strings.Contains(req.Prompt, "补充上下文") {
+		t.Fatalf("prompt 没有合并 context: %q", req.Prompt)
+	}
+
+	// details:UI 抽屉依赖的字段齐全。
+	var details struct {
+		Subagent struct {
+			ChildSessionID string                     `json:"childSessionId"`
+			Agent          string                     `json:"agent"`
+			Status         string                     `json:"status"`
+			Steps          int                        `json:"steps"`
+			ToolCalls      int                        `json:"toolCalls"`
+			Transcript     []subagent.TranscriptEntry `json:"transcript"`
+		} `json:"subagent"`
+	}
+	if err := json.Unmarshal(res.Details, &details); err != nil {
+		t.Fatalf("details 不是 JSON: %v", err)
+	}
+	if details.Subagent.ChildSessionID != "child-1" || details.Subagent.Status != "ok" ||
+		details.Subagent.Steps != 2 || details.Subagent.ToolCalls != 1 ||
+		len(details.Subagent.Transcript) != 3 {
+		t.Fatalf("details 内容不对: %+v", details.Subagent)
+	}
+
+	// 用量进父轮。
+	if res.Usage == nil || res.Usage.InputTokens != 3 || res.Usage.OutputTokens != 2 {
+		t.Fatalf("usage 没有透传: %+v", res.Usage)
+	}
+
+	// 运行期进度:running 快照带步数/工具数与回放。
+	mu.Lock()
+	defer mu.Unlock()
+	if len(progress) == 0 {
+		t.Fatal("没有运行期进度")
+	}
+	var last struct {
+		Subagent struct {
+			Status     string                     `json:"status"`
+			Steps      int                        `json:"steps"`
+			ToolCalls  int                        `json:"toolCalls"`
+			Transcript []subagent.TranscriptEntry `json:"transcript"`
+		} `json:"subagent"`
+	}
+	if err := json.Unmarshal(progress[len(progress)-1].Details, &last); err != nil {
+		t.Fatal(err)
+	}
+	if last.Subagent.Status != "running" || last.Subagent.Steps != 2 || last.Subagent.ToolCalls != 1 {
+		t.Fatalf("进度快照不对: %+v", last.Subagent)
+	}
+	sawTool := false
+	for _, e := range last.Subagent.Transcript {
+		if e.Kind == "tool" && e.Name == "read_file" && e.Status == "ok" {
+			sawTool = true
+		}
+	}
+	if !sawTool {
+		t.Fatalf("进度回放缺少工具结果: %+v", last.Subagent.Transcript)
+	}
+}
+
+// TestJSSubagentLiveWindowSlides 守住运行期窗口:早期大结果吃满预算后,
+// 最新一步仍要在快照里(与旧 Go 实现同一语义)。
+func TestJSSubagentLiveWindowSlides(t *testing.T) {
+	big := strings.Repeat("甲", 46<<10)
+	late := strings.Repeat("乙", 20<<10)
+	fake := &fakeSubagent{hook: func(req subagent.Request) {
+		emit := func(u subagent.Update) {
+			if req.OnUpdate != nil {
+				req.OnUpdate(u)
+			}
+		}
+		emit(subagent.Update{Kind: "user", Text: "任务:审查 UI"})
+		emit(subagent.Update{Kind: "step", Step: 1})
+		for i := 0; i < 8; i++ {
+			emit(subagent.Update{Kind: "tool", Name: "read_file", Args: `{"path":"big.go"}`, Status: "ok", Text: big})
+		}
+		emit(subagent.Update{Kind: "step", Step: 2})
+		emit(subagent.Update{Kind: "tool", Name: "read_file", Args: `{"path":"late.go"}`, Status: "ok", Text: late})
+		emit(subagent.Update{Kind: "step", Step: 3})
+		emit(subagent.Update{Kind: "tool", Name: "todo_write", Args: `{"step":"review"}`, Status: "ok", Text: "完成"})
+	}}
+	app, reg, sessions, _ := mountSubagentHelper(t, subagentConfig(), fake)
+
+	var mu sync.Mutex
+	var progress []seamtools.Progress
+	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+		if len(args) > 0 {
+			if p, ok := args[0].(seamtools.Progress); ok {
+				mu.Lock()
+				progress = append(progress, p)
+				mu.Unlock()
+			}
+		}
+		return nil, nil
+	})
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Invoke(session.WithSession(context.Background(), sess), seamtools.CallInfo{
+		ID: "call-live", Name: "subagent", SessionID: sess.ID(), TurnID: "t1", StepID: "s1",
+		Args: json.RawMessage(`{"description":"审查","prompt":"看 UI"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(progress) == 0 {
+		t.Fatal("没有运行期进度")
+	}
+	var snap struct {
+		Subagent struct {
+			Steps      int                        `json:"steps"`
+			Transcript []subagent.TranscriptEntry `json:"transcript"`
+		} `json:"subagent"`
+	}
+	if err := json.Unmarshal(progress[len(progress)-1].Details, &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Subagent.Steps != 3 {
+		t.Fatalf("最后一条进度应带最新步数: %+v", snap.Subagent)
+	}
+	if len(snap.Subagent.Transcript) == 0 {
+		t.Fatal("窗口为空")
+	}
+	first := snap.Subagent.Transcript[0]
+	if first.Kind != "user" || first.Text != "任务:审查 UI" {
+		t.Fatalf("任务说明应固定保留: %+v", first)
+	}
+	var sawLate, sawLast bool
+	processChars := 0
+	for _, e := range snap.Subagent.Transcript[1:] {
+		processChars += utf8.RuneCountInString(e.Text) + utf8.RuneCountInString(e.Args)
+		if e.Name == "read_file" && strings.Contains(e.Args, "late.go") {
+			sawLate = true
+		}
+		if e.Name == "todo_write" {
+			sawLast = true
+		}
+		if n := utf8.RuneCountInString(e.Text); n > (8<<10)+1 {
+			t.Fatalf("单条正文未截断: %d", n)
+		}
+	}
+	if !sawLate || !sawLast {
+		t.Fatalf("最新记录被早期大结果挤出窗口: late=%v last=%v", sawLate, sawLast)
+	}
+	if processChars > 48<<10 {
+		t.Fatalf("窗口超出字符预算: %d", processChars)
+	}
+}
+
+func TestJSSubagentToolErrors(t *testing.T) {
+	fake := &fakeSubagent{}
+	_, reg, sessions, _ := mountSubagentHelper(t, subagentConfig(), fake)
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := session.WithSession(context.Background(), sess)
+	invoke := func(args string) seamtools.Result {
+		t.Helper()
+		res, err := reg.Invoke(ctx, seamtools.CallInfo{
+			ID: "call-err", Name: "subagent", SessionID: sess.ID(), Args: json.RawMessage(args),
+		})
+		if err != nil {
+			t.Fatalf("调用失败: %v", err)
+		}
+		return res
+	}
+
+	// 档案名是 schema enum:未知档案在 schema 层就被拒(与旧 Go 版同一份 schema)。
+	res := invoke(`{"description":"x","prompt":"y","agent":"missing"}`)
+	if res.Status != seamtools.StatusError || !strings.Contains(res.Content[0].Text, "agent") {
+		t.Fatalf("未知档案应被拒绝: %+v", res)
+	}
+	res = invoke(`{"description":"x","prompt":"   "}`)
+	if res.Status != seamtools.StatusError || !strings.Contains(res.Content[0].Text, "prompt 不能为空") {
+		t.Fatalf("空 prompt 应报错: %+v", res)
+	}
+	// 档案 allow 引用父不可见工具:宿主拒绝。
+	cfg := subagentConfig()
+	cfg["agents"].(map[string]any)["explore"].(map[string]any)["tools"] = map[string]any{"allow": []any{"nosuch"}}
+	_, reg2, sessions2, _ := mountSubagentHelper(t, cfg, fake)
+	sess2, err := sessions2.Open(context.Background(), "", session.Meta{Title: "sub2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2, err := reg2.Invoke(session.WithSession(context.Background(), sess2), seamtools.CallInfo{
+		ID: "call-err2", Name: "subagent", SessionID: sess2.ID(),
+		Args: json.RawMessage(`{"description":"x","prompt":"y"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Status != seamtools.StatusError || !strings.Contains(res2.Content[0].Text, "不在父可见集合") {
+		t.Fatalf("越界 allow 应报错: %+v", res2)
+	}
+}

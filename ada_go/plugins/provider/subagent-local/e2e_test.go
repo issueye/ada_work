@@ -13,6 +13,8 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/loader"
+	"github.com/issueye/ada_go_v2/platform/plugin"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -87,7 +89,25 @@ func TestSubagentEndToEnd(t *testing.T) {
 	mount("seam-subagent", nil)
 	mount("agent-loop", map[string]any{"model": "replay"})
 	mount("subagent-local", map[string]any{"maxDepth": 1})
-	mount("subagent-helper", map[string]any{
+	mountTS := func(dir string, cfg map[string]any) {
+		t.Helper()
+		manifest, err := plugin.Load(dir)
+		if err != nil {
+			t.Fatalf("读取清单 %s: %v", dir, err)
+		}
+		p, err := loader.Lookup(loader.Options{Go: builtins.Plugins()})(manifest)
+		if err != nil {
+			t.Fatalf("构造 %s: %v", dir, err)
+		}
+		f, err := app.Plugin(p, kernel.NewConfig(cfg))
+		if err != nil {
+			t.Fatalf("挂载 %s: %v", dir, err)
+		}
+		if err := f.Ready(context.Background()); err != nil {
+			t.Fatalf("等待 %s: %v", dir, err)
+		}
+	}
+	mountTS("../../tool/subagent-helper", map[string]any{
 		"defaultAgent": "explore",
 		"agents": map[string]any{
 			"explore": map[string]any{
