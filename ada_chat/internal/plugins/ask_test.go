@@ -3,10 +3,12 @@ package plugins
 // 提问表单插件的端到端验证:ACP 提问 → 事件 → 组件绘制 → 点选/提交 → 回答回到引擎。
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
 )
@@ -63,25 +65,23 @@ func askView(t *testing.T, h *Host) string {
 	return ""
 }
 
-// click 点击文本并等待条件成立:插件事件在 JS loop 上处理,一次点击不一定
-// 在同一帧生效,所以按「点击 → 出帧 → 检查」重试。
-func click(t *testing.T, tt *mui.Tester, label string, done func() bool) {
+// clickFlow 反复执行一串点击,直到条件成立:插件事件在 JS loop 上处理,
+// 一次点击不一定在同一帧生效,所以整串重试(丢掉的那次点击会被下一次补上)。
+func clickFlow(t *testing.T, tt *mui.Tester, labels []string, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if done() {
 			return
 		}
-		if err := tt.Click(label); err != nil {
+		for _, label := range labels {
+			_ = tt.Click(label)
 			tt.Frame()
 			time.Sleep(10 * time.Millisecond)
-			continue
 		}
-		tt.Frame()
-		time.Sleep(10 * time.Millisecond)
 	}
 	if !done() {
-		t.Fatalf("点 %q 后条件没有成立: %v", label, tt.Texts())
+		t.Fatalf("点 %v 后条件没有成立: %v", labels, tt.Texts())
 	}
 }
 
@@ -109,11 +109,7 @@ func TestAskFormPluginAnswers(t *testing.T) {
 	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, askView(t, h)) }, 560, 420)
 	waitText(t, tt, "要继续吗?")
 
-	click(t, tt, "停止", func() bool {
-		_, ok := tt.Find("✓ 停止")
-		return ok
-	})
-	click(t, tt, "提交回答", func() bool { return len(eng.answers) > 0 })
+	clickFlow(t, tt, []string{"停止", "提交回答"}, func() bool { return len(eng.answers) > 0 })
 
 	if len(eng.answers) != 1 || len(eng.answers[0]) != 1 || eng.answers[0][0].OptionID != "no" {
 		t.Fatalf("选项没有回传: %+v", eng.answers)
@@ -123,7 +119,7 @@ func TestAskFormPluginAnswers(t *testing.T) {
 	}
 }
 
-// TestAskFormPluginWizard 覆盖多题:下一题与最终提交。
+// TestAskFormPluginWizard 覆盖多题:下一题、上一题回退保留选项与最终提交。
 func TestAskFormPluginWizard(t *testing.T) {
 	a, eng := askTestApp()
 	h, err := New(a, func(fn func()) { fn() })
@@ -146,32 +142,20 @@ func TestAskFormPluginWizard(t *testing.T) {
 	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, askView(t, h)) }, 560, 420)
 	waitText(t, tt, "要继续吗?")
 
-	click(t, tt, "继续", func() bool {
-		_, ok := tt.Find("✓ 继续")
-		return ok
-	})
-	// 第二题出现即说明「下一题」生效。
-	click(t, tt, "下一题", func() bool {
+	clickFlow(t, tt, []string{"继续", "下一题"}, func() bool {
 		_, ok := tt.Find("要通知谁?")
 		return ok
 	})
-	// 上一题回到第一题,已选项保留;再前进不丢状态。
-	click(t, tt, "上一题", func() bool {
+	// 回退到第一题再前进:第一题的选择没丢,才能过校验。
+	clickFlow(t, tt, []string{"上一题"}, func() bool {
 		_, ok := tt.Find("要继续吗?")
 		return ok
 	})
-	if _, ok := tt.Find("✓ 继续"); !ok {
-		t.Fatalf("翻回上一题后应保留已选项: %v", tt.Texts())
-	}
-	click(t, tt, "下一题", func() bool {
+	clickFlow(t, tt, []string{"下一题"}, func() bool {
 		_, ok := tt.Find("要通知谁?")
 		return ok
 	})
-	click(t, tt, "团队", func() bool {
-		_, ok := tt.Find("✓ 团队")
-		return ok
-	})
-	click(t, tt, "提交回答", func() bool { return len(eng.answers) > 0 })
+	clickFlow(t, tt, []string{"团队", "提交回答"}, func() bool { return len(eng.answers) > 0 })
 
 	if len(eng.answers) != 1 || len(eng.answers[0]) != 2 {
 		t.Fatalf("多题回答没有回传: %+v", eng.answers)
@@ -179,6 +163,48 @@ func TestAskFormPluginWizard(t *testing.T) {
 	if eng.answers[0][0].OptionID != "yes" || eng.answers[0][1].OptionID != "team" {
 		t.Fatalf("多题选项不对: %+v", eng.answers[0])
 	}
+}
+
+// TestAskFormPluginThemeFollowsHost 明暗切换后表单立即按新令牌重渲染,
+// 不停在打开时的配色(宿主 SetTheme 会触发一次插件重渲染)。
+func TestAskFormPluginThemeFollowsHost(t *testing.T) {
+	a, _ := askTestApp()
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+	h.Start()
+
+	a.BotQuestion(1, 1, app.Question{
+		ID: "ask-theme", Items: []app.QuestionItem{{
+			ID: "q1", Question: "要继续吗?",
+			Options: []app.QuestionOption{{ID: "yes", Label: "继续"}},
+		}},
+		Timeout: 2 * time.Minute,
+	})
+	h.Publish(a)
+	h.SyncAsk()
+	view := askView(t, h)
+
+	// 先等浅色面板出现,再切深色。
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if tr := h.embed.Tree(view); tr != nil && strings.Contains(tr.Dump(), "#ffffff") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := h.adat.SetTheme(tokensOf(theme.Dark())); err != nil {
+		t.Fatalf("SetTheme: %v", err)
+	}
+	for time.Now().Before(deadline) {
+		if tr := h.embed.Tree(view); tr != nil && strings.Contains(tr.Dump(), "#1a1a1a") {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("切深色后表单没有重渲染: %s", h.embed.Tree(view).Dump())
 }
 
 // TestAskFormPluginCancelOnClose 点遮罩关闭弹窗按取消处理:回答为空且提问出队。

@@ -604,6 +604,8 @@ func tokensOf(tk *theme.Tokens) map[string]any {
 		"tertiary":    hexOf(tk.TextTertiary),
 		"accent":      hexOf(tk.Primary),
 		"accentHover": hexOf(tk.PrimaryHover),
+		// accentBg 是选中项/选中行的浅色底(与 ada_chat 原生列表一致)。
+		"accentBg": hexOf(tk.PrimaryBg),
 		"border":      hexOf(tk.Border),
 		"radius":      float64(tk.BorderRadiusSM),
 	}
