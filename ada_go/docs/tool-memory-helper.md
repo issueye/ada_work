@@ -191,6 +191,10 @@ go test ./platform/host/cli -run 'TestUpMemoryScriptPlugin|TestAgentMemoryScript
    自动同步记忆,多会话共享同一文件。
 6. **自动召回只覆盖 llm/request**:`prompts/assemble` 的静态 Section 仍不参与;注入的是
    一条 system 消息,不改变首条系统提示。`autoRecall` 默认关,发布 preset 才打开。
+7. **进程内缓存**:解析后的记忆库与分词结果按插件实例缓存,写盘后同步刷新;
+   `llm/request` 不再每次读盘 + 全库分词(那是 200ms waterfall 预算下的超时来源)。
+   另一个进程改了同一文件时,本进程要等到下一次写入或重启才看到,记忆是提示性上下文,
+   允许短暂陈旧;需要强一致时重启机器人进程。
 7. **`node:crypto` 只收字符串**:跨边界不传 Buffer/TypedArray,`Hash.update` 收到非字符串
    会明确报 `TypeError`,不是静默按 UTF-8 近似。
 

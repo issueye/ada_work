@@ -57,6 +57,16 @@ type Settings = {
   recallLimit: number
   recallMaxChars: number
   recallMinScore: number
+  // cache 是进程内读缓存:auto-recall 每个 llm/request 都要读记忆,
+  // 每次重新读盘 + 分词会撞上 200ms 的 waterfall 预算;写盘后同步刷新。
+  cache?: StoreCache | null
+}
+
+// StoreCache 缓存解析后的记忆库与每条记录的分词结果。
+// docs 的键带 updatedAt:同 id 改过内容会换键,淘汰后自然回收。
+type StoreCache = {
+  store: MemoryStore
+  docs: Map<string, Map<string, number>>
 }
 
 type Scope = "project" | "user" | "global"
@@ -411,7 +421,9 @@ function filterRecords(records: MemoryRecord[], scope: string, tags: string[]): 
 }
 
 // rank 做 BM25 + 精确短语 + 重要度/新鲜度/作用域加成;返回有上限的命中列表。
-function rank(records: MemoryRecord[], query: string, scope: string, tags: string[], limit: number): Hit[] {
+// docCache 可省略;传了就把每条记录的分词结果按「id + updatedAt」缓存下来,
+// auto-recall 不必每次请求都给全库重新分词。
+function rank(records: MemoryRecord[], query: string, scope: string, tags: string[], limit: number, docCache?: Map<string, Map<string, number>>): Hit[] {
   const q = tokenize(query)
   if (q.size === 0) throw new Error("query 里没有可用于检索的词")
   const candidates = filterRecords(records, scope, tags)
@@ -421,7 +433,12 @@ function rank(records: MemoryRecord[], query: string, scope: string, tags: strin
   let total = 0
   for (let i = 0; i < candidates.length; i++) {
     const rec = candidates[i]
-    const doc = tokenize(rec.text + " " + rec.tags.join(" "))
+    const key = rec.id + "\u0000" + rec.updatedAt
+    let doc = docCache !== undefined ? docCache.get(key) : undefined
+    if (doc === undefined) {
+      doc = tokenize(rec.text + " " + rec.tags.join(" "))
+      if (docCache !== undefined) docCache.set(key, doc)
+    }
     docs.push(doc)
     total += tokenCount(doc)
   }
@@ -502,14 +519,15 @@ function normalizeRecord(value: any): MemoryRecord | null {
 }
 
 function loadStore(s: Settings): MemoryStore {
+  if (s.cache !== undefined && s.cache !== null) return s.cache.store
   let raw = ""
   try {
     raw = read(s.path)
   } catch (err) {
-    if (isMissing(err)) return emptyStore()
+    if (isMissing(err)) return rememberStore(s, emptyStore())
     throw new Error("读取记忆文件 " + s.path + " 失败: " + errorText(err))
   }
-  if (raw.trim() === "") return emptyStore()
+  if (raw.trim() === "") return rememberStore(s, emptyStore())
   let parsed: any
   try {
     parsed = JSON.parse(raw)
@@ -526,11 +544,22 @@ function loadStore(s: Settings): MemoryStore {
     const rec = normalizeRecord(listed[i])
     if (rec !== null) records.push(rec)
   }
-  return {
+  return rememberStore(s, {
     version: 1,
     updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : nowISO(),
     records,
-  }
+  })
+}
+
+// rememberStore 把刚读到的库放进缓存;分词缓存随库一起重建。
+function rememberStore(s: Settings, store: MemoryStore): MemoryStore {
+  s.cache = { store: store, docs: new Map() }
+  return store
+}
+
+// docCacheOf 返回当前的分词缓存;未装载缓存时返回 undefined(rank 会现算)。
+function docCacheOf(s: Settings): Map<string, Map<string, number>> | undefined {
+  return s.cache !== undefined && s.cache !== null ? s.cache.docs : undefined
 }
 
 // evictIndex 返回「最该被淘汰」的下标:先按重要度、再按更新时间;
@@ -574,6 +603,8 @@ function saveStore(s: Settings, store: MemoryStore): number {
     throw new Error("记忆文件超过 " + MAX_FILE_BYTES + " 字节上限,请先 memory_forget 一些条目")
   }
   write(s.path, body, true)
+  // 写成功才刷新缓存:失败时保持旧库,下一次读还能读到磁盘上的版本。
+  rememberStore(s, store)
   return evicted
 }
 
@@ -710,7 +741,7 @@ function memorySearch(s: Settings, args: any): string {
   const tags = normalizeTags(args === undefined ? undefined : args.tags)
   const limit = clampInt(args === undefined ? undefined : args.limit, s.searchLimit, 1, 50)
   const store = loadStore(s)
-  const hits = rank(store.records, query, scope, tags, limit)
+  const hits = rank(store.records, query, scope, tags, limit, docCacheOf(s))
   if (hits.length === 0) {
     return "没有匹配的记忆(可用 memory_write 添加,或换一个关键词)。"
   }
@@ -874,7 +905,7 @@ function lastUserText(messages: any[]): string {
 // 并按 recallMaxChars 截断,避免自动召回把上下文预算吃光。
 function recallDigest(s: Settings, query: string): string {
   const store = loadStore(s)
-  const hits = rank(store.records, query, "", [], s.recallLimit)
+  const hits = rank(store.records, query, "", [], s.recallLimit, docCacheOf(s))
   const lines: string[] = []
   let used = 0
   for (let i = 0; i < hits.length; i++) {
