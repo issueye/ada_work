@@ -83,7 +83,7 @@
 | workspace 契约与链 | `plugins/seam/workspace` | `workspace`(5) | Chain/绑定/错误码;seam 无实现 |
 | 本地工作区 provider | `plugins/provider/workspace-local` | `workspace-local`(8) | 多根/只读/符号链接;根在装配期校验 |
 | 路径策略 | `plugins/policy/workspace-guard` | `workspace-guard`(5) | 段前缀 + 单段 glob;非完整 gitignore |
-| 工作区查询工具 | `plugins/tool/workspace-helper` | `workspace-helper`(3) | 只读;结果不含宿主根 |
+| 工作区查询工具 | `plugins/tool/workspace-helper`（TS，经 `ada:workspace`） | `bridge.TestJSWorkspaceTools`（info/list、绑定、不泄露宿主根） | 只读;结果不含宿主根 |
 | fs/shell 托管解析 | `provider/fs-local`、`provider/shell-local` | `fs-local` 托管模式 3 例、`shell-local` 托管模式 3 例 | 旧 preset 仍走独立模式;`/tmp` 仍本地 |
 | 会话绑定 / CLI | `core/agent-loop`、`platform/host/cli` | `agentloop.TestWorkspaceBindingPropagates`、`cli.TestAgentWorkspace` | 绑定来自 `session.Meta.Workspace`;模型无切换工具 |
 | 真实端点回归 | `examples/workspace/real.preset.json`、`platform/bridge.TestJSNativeFSInheritsCallBinding` | 2026-11-21 手工:docs 查询/读取、docs 只读写拒绝、repo 写读、policy 拒绝、workspace_list、shell 托管 cwd | JS 原生 fs/shell 已继承工具 ctx;事件/waterfall 回调仍用事件 ctx(落 `Current`) |

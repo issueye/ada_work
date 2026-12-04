@@ -322,6 +322,11 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	if v, ok := ctx.TryService("fs"); ok {
 		fsChain, _ = v.(*seamfs.Chain)
 	}
+	// workspace 是可选能力:没有它时 ada:workspace 不注册(依赖它的插件按缺失处理)。
+	var workspaceChain *seamworkspace.Chain
+	if v, ok := ctx.TryService(seamworkspace.ServiceName); ok {
+		workspaceChain, _ = v.(*seamworkspace.Chain)
+	}
 	// secrets 是可选能力:没有装 seam/secrets 时不提供,模块本身仍然可导入,
 	// 调用 get 会得到「宿主未安装 secrets」的明确错误(而不是链接期失败)。
 	var secretsChain *seamsecrets.Chain
@@ -387,6 +392,18 @@ export function recent(limit) { return JSON.parse(host.session.recent(Number(lim
 		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:session"] = sessionMod
+	// ada:workspace 只做只读查询:当前工作区、会话绑定与已配置列表。
+	// 工作区根的切换属于宿主/用户,不暴露成脚本能力。
+	if workspaceChain != nil {
+		wsMod, cerr := moejs.Compile("ada:workspace", `const host = globalThis.__adaHost;
+export function info() { return JSON.parse(host.workspace.info()); }
+export function list() { return JSON.parse(host.workspace.list()); }
+`)
+		if cerr != nil {
+			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+		}
+		modules["ada:workspace"] = wsMod
+	}
 	// ada:prompt 只做「往 messages 里插一条系统段」的纯函数:
 	// 多个 llm/request 注入者共用同一套去重/定位逻辑,避免各自手写 splice。
 	promptMod, cerr := moejs.Compile("ada:prompt", `const norm = (s) => s.replace(/^\s+/, "");
@@ -469,6 +486,13 @@ export function complete(messages, options) {
 					return "", gerr
 				}
 				return getter.Get(sctx, name)
+			},
+			// 工作区只读查询:ada:workspace 的宿主实现(不含 Host 根)。
+			WorkspaceInfo: func(wctx context.Context) (string, error) {
+				return hostWorkspaceInfo(workspaceChain, wctx)
+			},
+			WorkspaceList: func(wctx context.Context) (string, error) {
+				return hostWorkspaceList(workspaceChain, wctx)
 			},
 			Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
 				if shellChain == nil {

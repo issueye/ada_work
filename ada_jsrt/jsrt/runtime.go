@@ -188,6 +188,11 @@ type Host struct {
 	// 授权与审计由 policy 装饰器负责;没有 secrets 服务时返回错误而不是空串,
 	// 让调用方知道「不能读」与「读到了空值」是两件事。
 	Secrets func(ctx context.Context, name string) (string, error)
+	// WorkspaceInfo/WorkspaceList 是 ada:workspace 的宿主实现:只读查询
+	// 当前工作区、会话绑定与已配置列表(JSON)。工作区根属于宿主选择,
+	// 脚本没有切换能力。
+	WorkspaceInfo func(ctx context.Context) (string, error)
+	WorkspaceList func(ctx context.Context) (string, error)
 }
 
 // ErrReentrant 表示同一运行时在自己的回调链里被再次调用。
@@ -940,6 +945,23 @@ func (r *Runtime) load(ctx context.Context) error {
 	if r.opts.Host.Secrets != nil {
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("secretsGet"), raw.Function("secretsGet", 1, r.nativeSecretsGet(raw))); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.secretsGet 失败: %w", err)
+		}
+	}
+	// 工作区只读查询:ada:workspace.info/list。工作区根与切换属于宿主,不暴露给脚本。
+	if r.opts.Host.WorkspaceInfo != nil || r.opts.Host.WorkspaceList != nil {
+		wsObj := realm.NewObject()
+		if r.opts.Host.WorkspaceInfo != nil {
+			if err := wsObj.SetProp(realm, realm.KeyFromGoString("info"), raw.Function("info", 0, r.nativeWorkspaceInfo(raw))); err != nil {
+				return fmt.Errorf("jsrt: 注入 __adaHost.workspace.info 失败: %w", err)
+			}
+		}
+		if r.opts.Host.WorkspaceList != nil {
+			if err := wsObj.SetProp(realm, realm.KeyFromGoString("list"), raw.Function("list", 0, r.nativeWorkspaceList(raw))); err != nil {
+				return fmt.Errorf("jsrt: 注入 __adaHost.workspace.list 失败: %w", err)
+			}
+		}
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("workspace"), engine.ObjectValue(wsObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.workspace 失败: %w", err)
 		}
 	}
 	// node:fs 的补齐层(mkdtemp/symlink/link/chmod/chown/truncate/utimes):
@@ -1884,6 +1906,34 @@ func (r *Runtime) nativeLLMComplete(raw *moejs.Runtime) moejs.NativeFunc {
 			}
 		}
 		out, err := r.opts.Host.LLMComplete(r.currentContext(), messages, options)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeWorkspaceInfo 实现 __adaHost.workspace.info():返回 JSON 字符串。
+func (r *Runtime) nativeWorkspaceInfo(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
+		if r.opts.Host.WorkspaceInfo == nil {
+			return engine.Undefined(), fmt.Errorf("workspace.info 未启用")
+		}
+		out, err := r.opts.Host.WorkspaceInfo(r.currentContext())
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeWorkspaceList 实现 __adaHost.workspace.list():返回 JSON 数组字符串。
+func (r *Runtime) nativeWorkspaceList(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
+		if r.opts.Host.WorkspaceList == nil {
+			return engine.Undefined(), fmt.Errorf("workspace.list 未启用")
+		}
+		out, err := r.opts.Host.WorkspaceList(r.currentContext())
 		if err != nil {
 			return engine.Undefined(), err
 		}

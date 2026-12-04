@@ -16,7 +16,7 @@ func TestBuiltinGoPlugins(t *testing.T) {
 		"agent-loop", "agent-control", "session-stats", "compaction-basic", "approval-gate",
 		"audit-log", "llm-retry", "tool-timeout", "session-jsonl",
 		"seam-secrets", "secrets-env", "secrets-guard",
-		"seam-workspace", "workspace-local", "workspace-guard", "workspace-helper",
+		"seam-workspace", "workspace-local", "workspace-guard",
 		"tool-helper", "acp-helper", "schedule-helper",
 	} {
 		if _, ok := got[id]; !ok {

@@ -11,7 +11,7 @@
 |---|---|---|
 | W1 | [`plugins/seam/workspace`](../plugins/seam/workspace/workspace.go) | Chain/绑定/错误码契约测试 |
 | W2 | [`plugins/provider/workspace-local`](../plugins/provider/workspace-local/workspace_local.go) | 多根/越界/只读/符号链接/切换测试 |
-| W3 | [`plugins/tool/workspace-helper`](../plugins/tool/workspace-helper/workspace.go) | info/list、绑定、无 provider 测试 |
+| W3 | [`plugins/tool/workspace-helper`](../plugins/tool/workspace-helper/plugin.ts)（TS，经 `ada:workspace`） | info/list、绑定、无 provider 测试 |
 | W4 | [`plugins/provider/fs-local`](../plugins/provider/fs-local/fs_local.go) | 独立/托管/不一致/未就绪测试 |
 | W5 | [`plugins/provider/shell-local`](../plugins/provider/shell-local/shell_local.go) | 默认 cwd/绑定/只读/不一致测试 |
 | W6 | [`plugins/core/agent-loop`](../plugins/core/agent-loop/agent_loop.go) | 绑定传播到工具 ctx |
@@ -376,16 +376,17 @@ if id := sess.Meta().Workspace; id != "" {
 
 ## 9. 工具
 
-`plugins/tool/workspace-helper`，只读，不提供切换：
+`plugins/tool/workspace-helper`（TS，实现用 `ada:workspace`），只读，不提供切换：
 
 | 工具 | 参数 | 返回 |
 |---|---|---|
 | `workspace_info` | 无 | 当前会话绑定（若有）与 `Current`；`{id,name,mount,readOnly,ignore}`，**无宿主路径** |
 | `workspace_list` | 无 | 所有已配置工作区的 ID/名称/只读标记，按 ID 排序 |
 
-- 工具 Handler 从 ctx 的 `BindingFrom` 读取绑定；没有绑定时报告 `Current`。
-- 两个工具都声明 `ReadOnly: true`，不触发审批。
+- `ada:workspace.info()` 从调用 ctx 的 `BindingFrom` 读取绑定；没有绑定时报告 `Current`。
+- 两个工具都声明 `readOnly: true`，不触发审批。
 - 不提供 `workspace_use`；工作区选择是宿主能力，不是模型能力。
+- 脚本拿到的只有 Info；`Target.Host`/根路径不出现在 `ada:workspace` 的返回值里。
 
 ## 10. policy/workspace-guard
 
