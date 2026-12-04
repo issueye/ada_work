@@ -26,19 +26,6 @@ func waitingApp(t *testing.T) *app.App {
 	return a
 }
 
-// TestBotRowShowsWaiting 守住等待唤醒的可见状态:机器人行副标题显示「等待唤醒 · 目标」。
-func TestBotRowShowsWaiting(t *testing.T) {
-	a := waitingApp(t)
-	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
-	tt.Frame()
-
-	if _, ok := tt.Find("等待唤醒 · 小跑"); !ok {
-		t.Fatalf("机器人行应显示等待唤醒")
-	}
-	shot(t, tt, "bot-waiting.png")
-}
-
 // TestBotContextMenuHasStop 守住「停止进程」入口:运行中的机器人可以主动停止,
 // 停止后不再被保活自动拉起。
 func TestBotContextMenuHasStop(t *testing.T) {

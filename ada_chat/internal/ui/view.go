@@ -32,6 +32,10 @@ type UI struct {
 	sidebarOpen  bool
 
 	query string
+	// searchOpen 控制侧栏搜索框是否展开;默认收起,把空间留给列表。
+	searchOpen bool
+	// botExpanded 记录哪些机器人的会话列表被手动展开。
+	botExpanded map[int]bool
 
 	chatMenu bool
 
@@ -138,6 +142,7 @@ func New(a *app.App) *UI {
 		activeID:     a.ActiveID,
 		capsOpen:     true,
 		imageCache:   map[string]*mui.Bitmap{},
+		botExpanded:  map[int]bool{},
 	}
 }
 

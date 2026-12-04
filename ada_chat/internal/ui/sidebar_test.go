@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -105,6 +106,40 @@ func TestSessionsNestUnderBot(t *testing.T) {
 		t.Fatalf("会话应排在机器人行下方: bot.y=%.1f session.y=%.1f", bot.Bounds.Y, session.Bounds.Y)
 	}
 	shot(t, tt, "sidebar-bot-tree.png")
+}
+
+// TestSidebarCollapsesLongSessionList 守住「机器人下默认只露最近 3 条会话」:
+// 其余会话收进一行「展开其余 N 个会话」,点开后出现。
+func TestSidebarCollapsesLongSessionList(t *testing.T) {
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "甲机器人", Workspace: t.TempDir()}}
+	a.Sessions = nil
+	now := time.Now()
+	for i := 1; i <= 5; i++ {
+		a.Sessions = append(a.Sessions, &app.Session{
+			ID: i, Title: fmt.Sprintf("会话%d", i), BotID: 1, Updated: now,
+		})
+	}
+	a.ActiveID = 1
+
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	if _, ok := tt.Find("会话4"); ok {
+		t.Fatalf("超过 3 条的会话应默认收起")
+	}
+	if _, ok := tt.Find("展开其余 2 个会话"); !ok {
+		t.Fatalf("应收起另外 2 条会话")
+	}
+	shot(t, tt, "sidebar-collapsed-initial.png")
+	if err := tt.Click("展开其余 2 个会话"); err != nil {
+		t.Fatalf("展开失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("会话4"); !ok {
+		t.Fatalf("展开后应显示其余会话")
+	}
+	shot(t, tt, "sidebar-collapsed.png")
 }
 
 func copyRGBA(img *image.RGBA) *image.RGBA {

@@ -40,9 +40,15 @@ func (u *UI) sidebar(c *mui.Context) {
 		NoBorder:  true,
 	}, func() {
 		tk := theme.TokensOf(c)
+		// 搜索框默认收起,但 Ctrl/⌘+K 仍要能直接打开它。
+		if mods, key, ok := display.HotkeyBinding("mod+k", display.HotkeyAuto); ok && c.Shortcut(mods, key) {
+			u.searchOpen = true
+		}
 		mui.Column(c).Fill().TextColor(tk.TextSecondary).Children(func() {
 			u.sidebarHeader(c)
-			u.sidebarSearch(c)
+			if u.searchOpen || strings.TrimSpace(u.query) != "" {
+				u.sidebarSearch(c)
+			}
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
 				mui.Column(c).PaddingX(4).PaddingY(4).Gap(14).Children(func() {
 					u.botSection(c)
@@ -57,26 +63,42 @@ func (u *UI) sidebar(c *mui.Context) {
 	})
 }
 
-// sidebarHeader 顶部的整行按钮：侧栏里不再有工作区下拉，改用一条“添加机器人”入口。
+// sidebarHeader 是参考桌面工作区的顶部行:标题 + 搜索/添加两个图标。
+// 常驻的大按钮收进图标,详情与动作交给 tooltip / 右键菜单。
 func (u *UI) sidebarHeader(c *mui.Context) {
-	mui.Column(c).Shrink(0).Padding(8, 10, 2, 10).Children(func() { u.addBotButton(c) })
+	tk := theme.TokensOf(c)
+	mui.Row(c).Shrink(0).Padding(8, 10, 4, 10).Gap(4).AlignItems(mui.Center).Children(func() {
+		display.Text(c, "机器人", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+		mui.Spacer(c)
+		u.sidebarIconButton(c, tk, lucide.Search(), "搜索对话", u.searchOpen, func() {
+			if u.searchOpen {
+				u.searchOpen = false
+				u.query = ""
+			} else {
+				u.searchOpen = true
+			}
+		})
+		u.sidebarIconButton(c, tk, lucide.Plus(), "添加机器人", false, u.openBotDialog)
+	})
 }
 
-func (u *UI) addBotButton(c *mui.Context) {
-	tk := theme.TokensOf(c)
-	b := mui.ButtonBase(c).Label("添加机器人").Height(36).AlignSelf(mui.Stretch).
-		Justify(mui.Center).Gap(8).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).TextColor(tk.Text)
-	bg := tk.FillSecondary
-	if b.Hovered() {
-		bg = tk.Fill
+// sidebarIconButton 是侧栏顶部的小图标按钮;hover 时加底色,tooltip 说明动作。
+func (u *UI) sidebarIconButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, label string, active bool, onClick func()) {
+	b := mui.ButtonBase(c).Label(label).Size(24, 24).Center().
+		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
+	if active || b.Hovered() {
+		b.Background(tk.FillTertiary)
 	}
-	b.Background(bg)
 	b.Children(func() {
-		mui.Icon(c, lucide.Plus()).FontSize(15).TextColor(tk.Primary)
-		mui.Text(c, "添加机器人").FontSize(13).FontWeight(500).SingleLine()
+		col := tk.TextSecondary
+		if active {
+			col = tk.Text
+		}
+		mui.Icon(c, icon).FontSize(15).TextColor(col)
 	})
+	overlay.Tooltip(c, b, label, overlay.TooltipProps{})
 	if b.Clicked() {
-		u.openBotDialog()
+		onClick()
 	}
 }
 
@@ -106,11 +128,18 @@ func (u *UI) sessionSections(c *mui.Context) {
 
 // sessionGroupsBlock 画一组「分组标题 + 会话行」;indent 用于机器人下的二级目录。
 func (u *UI) sessionGroupsBlock(c *mui.Context, tk *theme.Tokens, groups []sessionGroup, indent float32, active string) {
+	nonEmpty := make([]sessionGroup, 0, len(groups))
 	for _, g := range groups {
-		if len(g.items) == 0 {
-			continue
+		if len(g.items) > 0 {
+			nonEmpty = append(nonEmpty, g)
 		}
-		u.sessionGroupHeader(c, tk, g.label, len(g.items), indent, g.label == "归档")
+	}
+	for _, g := range nonEmpty {
+		// 只有「今天」一组时不再画分组标题,把一行高度让给会话本身;
+		// 多组(置顶/更早/归档)仍保留标题,否则无法区分。
+		if len(nonEmpty) > 1 || g.label != "今天" {
+			u.sessionGroupHeader(c, tk, g.label, len(g.items), indent, g.label == "归档")
+		}
 		if g.label == "归档" && !u.archiveOpen {
 			continue
 		}
@@ -157,15 +186,14 @@ func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, 
 
 var listRowTransition = mui.ElementTransition{Duration: 150 * time.Millisecond, Ease: motion.EaseOut, Colors: true}
 
-// sessionRow 画一行会话:头像 + 标题/预览 + 尾部状态。
+// sessionRow 画一行会话:单行标题 + 尾部状态;预览放到 tooltip。
 //
 // 尾部状态按优先级:正在生成 → loading 动画;有未读 → 「新」;其余 → 相对时间。
-// display.List 的 Extra 只能是字符串,放不下动画,所以这一行由本包自绘:
-// 布局、字号与 display.List 的 Compact 行保持一致(32 高、12 间距、8 内边距)。
+// 参考工作区列表的做法,行里只保留标题与状态,减少纵向噪音。
 func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active bool) bool {
-	row := mui.ButtonBase(c).Label(s.Title).Row().Gap(12).AlignItems(mui.Center).
-		Justify(mui.Start).MinHeight(32).PaddingY(6).PaddingX(8).Radius(tk.BorderRadius).
-		FontSize(14).AlignSelf(mui.Stretch).Transition(listRowTransition)
+	row := mui.ButtonBase(c).Label(s.Title).Row().Gap(8).AlignItems(mui.Center).
+		Justify(mui.Start).MinHeight(30).PaddingY(5).PaddingX(8).Radius(tk.BorderRadius).
+		FontSize(13).AlignSelf(mui.Stretch).Transition(listRowTransition)
 	fg := tk.TextSecondary
 	switch {
 	case active:
@@ -178,31 +206,20 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 		row.Cursor(mui.CursorPointer)
 	}
 	row.TextColor(fg)
+	overlay.Tooltip(c, row, u.sessionTooltip(s, c.Now()), overlay.TooltipProps{})
 	row.Children(func() {
-		mui.Box(c).Shrink(0).Children(func() {
-			if b := u.botForSession(s); b != nil {
-				botAvatar(c, b.Icon, b.Color, 22)
-				return
-			}
-			display.Avatar(c, s.Title, display.AvatarProps{Size: 22})
-		})
-		mui.Column(c).Gap(1).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			label := mui.Text(c, s.Title).SingleLine()
-			if active {
-				label.FontWeight(500)
-			}
-			if s.Preview != "" {
-				mui.Text(c, s.Preview).SingleLine().FontSize(12).LineHeight(1.4).TextColor(tk.TextDescription)
-			}
-		})
+		label := mui.Text(c, s.Title).SingleLine().Grow(1).Basis(0).MinWidth(0)
+		if active {
+			label.FontWeight(500)
+		}
 		switch {
 		case s.Running():
 			// 这一行的「正在运行」就是动画本身:spinner 每帧请求帧,直到这一轮结束。
 			feedback.Spin(c, feedback.SpinProps{CustomSize: 14}, nil).AlignSelf(mui.Center)
 		case s.Unread > 0:
-			display.Text(c, "新", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			display.Text(c, "新", display.TextProps{Type: display.TextSecondary, FontSize: 11})
 		default:
-			display.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			display.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: 11})
 		}
 	})
 	// 右键菜单与会话行、机器人行共用 overlay.ContextMenu:
@@ -230,6 +247,23 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 		u.confirmDel = true
 	}
 	return row.Clicked()
+}
+
+// sessionTooltip 把列表里放不下的内容收进悬停提示:预览、工作目录、时间与运行态。
+func (u *UI) sessionTooltip(s *app.Session, now time.Time) string {
+	parts := make([]string, 0, 4)
+	if preview := strings.TrimSpace(s.Preview); preview != "" {
+		parts = append(parts, preview)
+	}
+	if b := u.botForSession(s); b != nil && b.Workspace != "" {
+		parts = append(parts, b.Workspace)
+	}
+	state := "空闲"
+	if s.Running() {
+		state = "正在生成"
+	}
+	parts = append(parts, app.RelativeTime(now, s.Updated)+" · "+state)
+	return strings.Join(parts, "\n")
 }
 
 func keyOf(id int) string { return "s-" + strconv.Itoa(id) }

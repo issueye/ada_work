@@ -94,9 +94,6 @@ func (u *UI) botSection(c *mui.Context) {
 		active = s.BotID
 	}
 	mui.Column(c).Gap(2).Children(func() {
-		mui.Row(c).Padding(10, 8, 2, 8).Gap(6).AlignItems(mui.Center).Children(func() {
-			display.Text(c, "机器人", display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
-		})
 		for _, b := range bots {
 			u.botRow(c, tk, b, active == b.ID)
 			u.botSessions(c, tk, b)
@@ -106,7 +103,7 @@ func (u *UI) botSection(c *mui.Context) {
 }
 
 // botSessions 把某个机器人下的会话缩进挂在机器人行下面,形成二级目录。
-// 没有会话就不画空分组;归档仍默认收缩。
+// 默认只露出最近 3 条,其余用一行「展开其余 N 个会话」承载,和桌面工作区一致。
 func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
 	var items []*app.Session
 	for _, s := range u.App.Sessions {
@@ -117,11 +114,42 @@ func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
 	if len(items) == 0 {
 		return
 	}
+	const collapsed = 3
+	visible, hidden := items, 0
+	if !u.botExpanded[b.ID] && len(items) > collapsed {
+		visible = items[:collapsed]
+		hidden = len(items) - collapsed
+	}
 	active := ""
 	if s := u.App.Current(); s != nil {
 		active = keyOf(s.ID)
 	}
-	u.sessionGroupsBlock(c, tk, groupSessions(items, "", c.Now()), 14, active)
+	u.sessionGroupsBlock(c, tk, groupSessions(visible, "", c.Now()), 30, active)
+	if hidden > 0 {
+		u.botSessionToggle(c, tk, b.ID, hidden, false)
+	} else if u.botExpanded[b.ID] && len(items) > collapsed {
+		u.botSessionToggle(c, tk, b.ID, 0, true)
+	}
+}
+
+// botSessionToggle 是机器人下的「展开其余 N 个会话 / 收起会话」小行。
+func (u *UI) botSessionToggle(c *mui.Context, tk *theme.Tokens, botID, hidden int, expanded bool) {
+	label := "收起会话"
+	if !expanded {
+		label = fmt.Sprintf("展开其余 %d 个会话", hidden)
+	}
+	b := mui.ButtonBase(c).Label(label).Row().Gap(4).AlignItems(mui.Center).
+		Justify(mui.Start).Padding(4, 8, 4, 38).Radius(tk.BorderRadiusSM).
+		Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+	if b.Hovered() {
+		b.Background(tk.FillTertiary)
+	}
+	b.Children(func() {
+		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11})
+	})
+	if b.Clicked() {
+		u.botExpanded[botID] = !u.botExpanded[botID]
+	}
 }
 
 // orphanSessions 兜底:机器人已经被删除,但会话还留着;放在机器人列表末尾。
@@ -143,7 +171,7 @@ func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
 }
 
 func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
-	row := mui.ButtonBase(c).Label(b.Name).Height(44).PaddingX(8).Gap(8).AlignItems(mui.Center).
+	row := mui.ButtonBase(c).Label(b.Name).Height(32).PaddingX(8).Gap(8).AlignItems(mui.Center).
 		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	bg := mui.Transparent
 	if active {
@@ -155,17 +183,10 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 	row.Background(bg)
 	overlay.Tooltip(c, row, botTooltip(b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
 	row.Children(func() {
-		mui.Box(c).Shrink(0).Children(func() { botAvatar(c, b.Icon, b.Color, 24) })
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			mui.Text(c, b.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine()
-			subtitle, warning := botSubtitle(b, u.App.WaitingNames(b.ID))
-			if warning {
-				mui.Text(c, subtitle).FontSize(11).TextColor(tk.Warning).SingleLine()
-			} else {
-				display.Text(c, subtitle, display.TextProps{Type: display.TextSecondary, FontSize: 11})
-			}
-		})
-		mui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(botStateColor(tk, b.State))
+		mui.Box(c).Shrink(0).Children(func() { botAvatar(c, b.Icon, b.Color, 22) })
+		mui.Text(c, b.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().
+			Grow(1).Basis(0).MinWidth(0)
+		mui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(botStateColor(tk, b.State))
 	})
 	u.botContextMenu(c, row, b)
 	if row.Clicked() {
@@ -327,25 +348,6 @@ func (u *UI) botDeleteDialog(c *mui.Context) {
 			svc.Invalidate()
 		},
 	})
-}
-
-// botSubtitle 是机器人行下面那行小字:优先显示等待唤醒,其次是保活状态,
-// 最后才是工作目录。warning 为 true 时用警示色,让中间状态一眼可见。
-func botSubtitle(b *app.Bot, waiting []string) (text string, warning bool) {
-	if len(waiting) > 0 {
-		return "等待唤醒 · " + strings.Join(waiting, "、"), true
-	}
-	if b.Retries > 0 && !b.NextRetry.IsZero() {
-		// 不显示倒计时:视图只在状态变化时重绘,秒数会停在旧值上骗人。
-		return "自动重启中 · 第 " + strconv.Itoa(b.Retries) + " 次", true
-	}
-	if b.Retries < 0 {
-		return "自动重启已暂停 · 右键启动可重试", true
-	}
-	if b.Workspace == "" {
-		return "未选择工作目录", false
-	}
-	return compactPath(b.Workspace), false
 }
 
 // botTooltip 把机器人状态、模型、思考等级、等待与保活信息拼成悬停提示。
