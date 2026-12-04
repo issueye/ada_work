@@ -1,6 +1,6 @@
 # core/plan — 会话级计划
 
-> 契约：[seam/plan](../plugins/seam/plan/plan.go)；工具：[plugins/core/plan](../plugins/core/plan/plan.go)；
+> 契约：[seam/plan](../plugins/seam/plan/plan.go)；实现：[plugins/core/plan/plugin.ts](../plugins/core/plan/plugin.ts)（TS）；
 > ACP 映射见 [rpc-control-layers.md](rpc-control-layers.md)。
 
 ## 1. 它是什么
@@ -30,8 +30,9 @@ ignorable: true
 约束：最多 50 步、每步内容 ≤ 200 字符、标题 ≤ 100 字符；空状态补 `pending`，
 空优先级补 `medium`；`plan_update` 的越界 index 与非法 status 都返回工具错误。
 
-工具只能由 agent-loop 调用：它从调用 ctx 取会话（`session.FromContext`），
-没有会话上下文或 `CallInfo.SessionID` 与会话不一致时直接拒绝，不猜会话。
+工具只能由 agent-loop 调用：`ada:plan` 从调用 ctx 取会话（`session.FromContext`），
+没有会话上下文时直接拒绝，不猜会话。TS 实现不再检查 `CallInfo.SessionID`
+（脚本拿不到调用元数据）：会话始终来自工具调用的 ctx，agent-loop 不会给出不一致的组合。
 
 ## 3. 模型如何看到计划
 
@@ -98,19 +99,19 @@ sess, ok := session.FromContext(ctx)
 ```
 
 agent-loop 在 `Run` 开始时注入；作用域是一次 Run，不是跨会话索引。
-这是给 Go 工具/策略写控制面事件用的；TS 工具目前拿不到 session，见
-[seam-session.md](seam-session.md)。
+这是给 Go 工具/策略写控制面事件用的；TS 脚本拿不到原始 session 对象，计划相关的
+读写统一走 `ada:plan`（宿主按调用 ctx 解析会话），见 [bridge-session-store.md](bridge-session-store.md)。
 
 ## 7. 测试
 
 ```powershell
-go test ./plugins/core/plan
+go test ./platform/bridge -run TestJSPlanTools -v
 go test ./plugins/core/agent-loop -run TestPlanInjectedBeforeLastUserMessage
 go test ./plugins/provider/control-acp -run TestPlanMapping
 go test ./platform/host/cli -run TestACPServe
 ```
 
-- `plan_set/update/show` 与事件落盘、越界/非法参数、缺失会话上下文；
+- `plan_set/update/show` 与事件落盘、越界/非法参数、缺失会话上下文（TS 实现在 bridge 测试里）；
 - 注入位置（system 消息在最后一条 user 消息之前）与只注入一次；
 - ACP `plan` entries 映射；
 - 真实 `ada acp` 会话里 `plan_set` 能到达客户端。
