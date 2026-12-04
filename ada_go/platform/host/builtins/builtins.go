@@ -55,7 +55,6 @@ import (
 	bothelper "github.com/issueye/ada_go_v2/plugins/tool/bot-helper"
 	toolschedule "github.com/issueye/ada_go_v2/plugins/tool/schedule-helper"
 	subagenthelper "github.com/issueye/ada_go_v2/plugins/tool/subagent-helper"
-	toolhelper "github.com/issueye/ada_go_v2/plugins/tool/tool-helper"
 )
 
 // Plugins 返回编译进宿主的内置 Go 插件注册表。
@@ -85,7 +84,6 @@ func Plugins() map[string]func() kernel.Plugin {
 		"seam-workspace":    seamworkspace.Plugin,
 		"workspace-local":   workspacelocal.Plugin,
 		"workspace-guard":   workspaceguard.Plugin,
-		"tool-helper":       toolhelper.Plugin,
 		"acp-helper":        acphelper.Plugin,
 		"bot-helper":        bothelper.Plugin,
 		"background-helper": backgroundhelper.Plugin,

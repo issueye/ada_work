@@ -193,6 +193,11 @@ type Host struct {
 	// 脚本没有切换能力。
 	WorkspaceInfo func(ctx context.Context) (string, error)
 	WorkspaceList func(ctx context.Context) (string, error)
+	// ToolsList/ToolsInvoke 是 ada:tools 的宿主实现:只读枚举与按名调用。
+	// invoke 的会话/轮次/步骤与 Origin 由宿主按当前工具调用补全;内层工具
+	// 仍走完整的 guard、审批、超时与作用域链。
+	ToolsList   func(ctx context.Context) (string, error)
+	ToolsInvoke func(ctx context.Context, name string, argsJSON string, timeoutMs int64) (string, error)
 }
 
 // ErrReentrant 表示同一运行时在自己的回调链里被再次调用。
@@ -962,6 +967,24 @@ func (r *Runtime) load(ctx context.Context) error {
 		}
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("workspace"), engine.ObjectValue(wsObj)); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.workspace 失败: %w", err)
+		}
+	}
+	// 工具枚举与按名调用:ada:tools.list/invoke。只暴露宿主决定的可见集合,
+	// 内层调用仍会经过 tools 注册表的 scope/guard/approval/超时。
+	if r.opts.Host.ToolsList != nil || r.opts.Host.ToolsInvoke != nil {
+		toolsObj := realm.NewObject()
+		if r.opts.Host.ToolsList != nil {
+			if err := toolsObj.SetProp(realm, realm.KeyFromGoString("list"), raw.Function("list", 0, r.nativeToolsList(raw))); err != nil {
+				return fmt.Errorf("jsrt: 注入 __adaHost.tools.list 失败: %w", err)
+			}
+		}
+		if r.opts.Host.ToolsInvoke != nil {
+			if err := toolsObj.SetProp(realm, realm.KeyFromGoString("invoke"), raw.Function("invoke", 3, r.nativeToolsInvoke(raw))); err != nil {
+				return fmt.Errorf("jsrt: 注入 __adaHost.tools.invoke 失败: %w", err)
+			}
+		}
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("tools"), engine.ObjectValue(toolsObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.tools 失败: %w", err)
 		}
 	}
 	// node:fs 的补齐层(mkdtemp/symlink/link/chmod/chown/truncate/utimes):
@@ -1934,6 +1957,55 @@ func (r *Runtime) nativeWorkspaceList(raw *moejs.Runtime) moejs.NativeFunc {
 			return engine.Undefined(), fmt.Errorf("workspace.list 未启用")
 		}
 		out, err := r.opts.Host.WorkspaceList(r.currentContext())
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeToolsList 实现 __adaHost.tools.list():返回可见工具信息(JSON 数组)。
+func (r *Runtime) nativeToolsList(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
+		if r.opts.Host.ToolsList == nil {
+			return engine.Undefined(), fmt.Errorf("tools.list 未启用")
+		}
+		out, err := r.opts.Host.ToolsList(r.currentContext())
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeToolsInvoke 实现 __adaHost.tools.invoke(name, argsJSON, timeoutMs)。
+func (r *Runtime) nativeToolsInvoke(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.ToolsInvoke == nil {
+			return engine.Undefined(), fmt.Errorf("tools.invoke 未启用")
+		}
+		if len(args) < 1 {
+			return engine.Undefined(), fmt.Errorf("tools.invoke(name, argsJSON, timeoutMs) 需要 name")
+		}
+		name, err := toString(raw, args[0])
+		if err != nil || name == "" {
+			return engine.Undefined(), fmt.Errorf("tools.invoke 的 name 必须是非空字符串")
+		}
+		argsJSON := "{}"
+		if len(args) > 1 {
+			if s, convErr := toString(raw, args[1]); convErr == nil && s != "" {
+				argsJSON = s
+			}
+		}
+		var timeoutMs int64
+		if len(args) > 2 {
+			if v, convErr := raw.ToGo(args[2]); convErr == nil {
+				if n, ok := toInt64(v); ok {
+					timeoutMs = n
+				}
+			}
+		}
+		out, err := r.opts.Host.ToolsInvoke(r.currentContext(), name, argsJSON, timeoutMs)
 		if err != nil {
 			return engine.Undefined(), err
 		}

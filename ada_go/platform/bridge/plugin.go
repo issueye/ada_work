@@ -222,6 +222,40 @@ type Plugin struct {
 	logs []string
 	rt   *jsrt.Runtime
 	kctx *kernel.Context // 运行期 emit 用;卸载时清空
+
+	// calls 记录当前正在执行的工具调用,供 ada:tools.invoke 补全
+	// SessionID/TurnID/StepID/Origin。JS 调用在 worker 上串行执行,这里只做
+	// 栈式读写,不参与调度。
+	calls callStack
+}
+
+// callStack 是当前工具调用的栈:嵌套调用(如果将来开放)只需补全最内层。
+type callStack struct {
+	mu    sync.Mutex
+	items []tools.CallInfo
+}
+
+func (s *callStack) push(call tools.CallInfo) {
+	s.mu.Lock()
+	s.items = append(s.items, call)
+	s.mu.Unlock()
+}
+
+func (s *callStack) pop() {
+	s.mu.Lock()
+	if n := len(s.items); n > 0 {
+		s.items = s.items[:n-1]
+	}
+	s.mu.Unlock()
+}
+
+func (s *callStack) current() (tools.CallInfo, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.items) == 0 {
+		return tools.CallInfo{}, false
+	}
+	return s.items[len(s.items)-1], true
 }
 
 // New 构造 JS 插件。它不装配运行时——装配发生在 Apply,失败时内核会把 fiber 置为 failed。
@@ -404,6 +438,21 @@ export function list() { return JSON.parse(host.workspace.list()); }
 		}
 		modules["ada:workspace"] = wsMod
 	}
+	// ada:tools:枚举可见工具与按名调用(内层仍走 scope/guard/approval/超时)。
+	if toolsReg != nil {
+		toolsMod, cerr := moejs.Compile("ada:tools", `const host = globalThis.__adaHost;
+export function list() { return JSON.parse(host.tools.list()); }
+export function invoke(name, args, options) {
+  const payload = JSON.stringify(args === undefined ? {} : args);
+  const timeoutMs = Number(options && options.timeoutMs) || 0;
+  return JSON.parse(host.tools.invoke(String(name), payload, timeoutMs));
+}
+`)
+		if cerr != nil {
+			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+		}
+		modules["ada:tools"] = toolsMod
+	}
 	// ada:prompt 只做「往 messages 里插一条系统段」的纯函数:
 	// 多个 llm/request 注入者共用同一套去重/定位逻辑,避免各自手写 splice。
 	promptMod, cerr := moejs.Compile("ada:prompt", `const norm = (s) => s.replace(/^\s+/, "");
@@ -493,6 +542,14 @@ export function complete(messages, options) {
 			},
 			WorkspaceList: func(wctx context.Context) (string, error) {
 				return hostWorkspaceList(workspaceChain, wctx)
+			},
+			// 工具枚举与按名调用:ada:tools 的宿主实现。
+			ToolsList: func(tctx context.Context) (string, error) {
+				return hostToolsList(toolsReg, tctx)
+			},
+			ToolsInvoke: func(tctx context.Context, name, argsJSON string, timeoutMs int64) (string, error) {
+				call, ok := p.calls.current()
+				return hostToolsInvoke(toolsReg, tctx, call, ok, name, argsJSON, timeoutMs)
 			},
 			Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
 				if shellChain == nil {
@@ -701,6 +758,10 @@ export function complete(messages, options) {
 								return tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: "参数解析失败: " + err.Error()}}}, nil
 							}
 						}
+						// 记录当前工具调用:ada:tools.invoke 用它补全内层调用的
+						// SessionID/TurnID/StepID/Origin(审批与审计归因)。
+						p.calls.push(call)
+						defer p.calls.pop()
 						out, err := invoke(tctx, args)
 						if err != nil {
 							return tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: err.Error()}}}, nil
@@ -949,7 +1010,25 @@ func blocksFromJS(v any) []llm.Block {
 					kind = llm.BlockKind(k)
 				}
 				text, _ := it["text"].(string)
-				out = append(out, llm.Block{Kind: kind, Text: text})
+				block := llm.Block{Kind: kind, Text: text}
+				// 透传资源块与展示元数据:ada:tools.invoke 会把内层工具的结果原样
+				// 交回脚本,丢掉这些字段会让图片/附件类工具的返回失真。
+				if resource, ok := it["resource"].(string); ok {
+					block.Resource = resource
+				}
+				if mime, ok := it["mimeType"].(string); ok {
+					block.MimeType = mime
+				}
+				if rawMeta, ok := it["meta"].(map[string]any); ok && len(rawMeta) > 0 {
+					meta := make(map[string]string, len(rawMeta))
+					for k, v := range rawMeta {
+						if s, ok := v.(string); ok {
+							meta[k] = s
+						}
+					}
+					block.Meta = meta
+				}
+				out = append(out, block)
 			}
 		}
 		return out

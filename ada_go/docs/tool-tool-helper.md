@@ -1,7 +1,9 @@
 # tool-helper:工具发现与按名调用
 
-> 目录:`plugins/tool/tool-helper`(Go 插件)。它不实现任何具体能力,只是把
+> 目录:`plugins/tool/tool-helper`(TS 插件)。它不实现任何具体能力,只是把
 > `tools` 注册表本身暴露成两个模型工具:`tool_find` 与 `tool_exec`。
+> 脚本侧入口是 `ada:tools`(`list` / `invoke`),见
+> [plugin-authoring.md](plugin-authoring.md)。
 
 ## 1. 目的
 
@@ -17,16 +19,15 @@
 
 ```text
 plugins/tool/tool-helper/
-  tool_helper.go        插件与两个工具的实现
-  tool_helper_test.go   过滤/转发/错误/递归拒绝的单测
+  plugin.ts             插件与两个工具的实现(ada:tools)
 examples/tool-helper/
   toolhelper.preset.json  agent 栈 + tool-helper + text-helper
   replay.jsonl           find → exec(write_file) → 汇总
   workspace/a.txt        只读示例文件
 ```
 
-Go 插件必须编译进宿主:注册在 `platform/host/builtins` 的
-`builtins.Plugins()` 里;发布包的 `plugin.json` 由 `builtins-dump` 自动导出。
+实现是 TS:不再注册进 `platform/host/builtins`;`ada:tools.list/invoke` 由 bridge
+按调用作用域提供,内层调用仍走同一个 `tools.Registry.Invoke`。
 
 ## 3. 工具
 
@@ -51,8 +52,10 @@ Go 插件必须编译进宿主:注册在 `platform/host/builtins` 的
 2. **不绕过 caps**:目标工具检查调用方能力时看到的是同一个会话与调用点。
 3. **递归防护**:
    - `tool_exec` 永远不能调用 `tool_exec` 自身(默认 deny,即使配置漏写也强制加回);
-   - 额外用私有 context key 记录嵌套深度,超过 `maxDepth`(默认 1)直接拒绝;
-   - 间接递归(目标工具又调用 `tool_exec`)同样受深度限制。
+   - 间接递归(目标 JS 工具再调 `tool_exec`)会触发执行层的「同一运行时嵌套调用」保护,
+     以错误收场,不会死锁;
+   - TS 版不再使用 `maxDepth` 的 context 计数(脚本拿不到调用链 ctx),`deny` 是唯一开关;
+     需要更严格的隔离时用 `deny` 把相关工具列进来。
 4. **超时**:`timeoutMs` 作为本次嵌套调用的外层 `context` 截止时间;目标工具自己的
    `ToolDef.Timeout` 仍然生效,取更早的那个。
 5. **JS 工具可被调用**:`tool_exec` 是 Go 工具,目标 JS 工具运行在自己的 worker 上;
@@ -65,10 +68,10 @@ preset 里对 `tool-helper` 的 patch:
 | 字段 | 默认 | 说明 |
 |---|---|---|
 | `deny` | `[]`(另有强制 `tool_exec`) | 禁止被 `tool_exec` 调用的工具名列表 |
-| `maxDepth` | 1(1–5) | 嵌套深度上限;1 表示不允许再嵌套 `tool_exec` |
 | `defaultLimit` | 20(1–100) | `tool_find` 的默认返回条数 |
 
 `deny: []` 不可能放开对 `tool_exec` 自身的禁止——代码在读取配置后无条件加回。
+`maxDepth` 在 TS 版不再使用(见 §4.3)。
 
 ## 6. 运行
 
@@ -83,17 +86,16 @@ go run ./cmd/ada agent --preset examples/tool-helper/toolhelper.preset.json -mes
 ## 7. 测试
 
 ```powershell
-go test ./plugins/tool/tool-helper -v
+go test ./platform/bridge -run TestJSToolHelper -v
 go test ./platform/host/cli -run 'TestUpToolHelper|TestAgentToolHelper'
 ```
 
 | 场景 | 用例 |
 |---|---|
-| 过滤/limit/verbose schema | `toolhelper.TestToolFind` |
-| 转发、状态透传、未知工具、自身递归拒绝 | `toolhelper.TestToolExec` |
-| 内置注册表存在 tool-helper | `builtins.TestBuiltinGoPlugins` |
-| 装配(Go 插件 + 清单) | `cli.TestUpToolHelper` |
-| 端到端:Go 工具调用 TS 工具并落盘 | `cli.TestAgentToolHelper` |
+| 过滤/limit/verbose schema | `bridge.TestJSToolHelper` |
+| 转发、状态与 details 透传、未知工具、自身递归拒绝、deny、timeoutMs、内层调用元数据 | `bridge.TestJSToolHelper` |
+| 装配(TS 插件 + 清单) | `cli.TestUpToolHelper` |
+| 端到端:TS 工具调用另一个 TS 工具并落盘 | `cli.TestAgentToolHelper` |
 
 ## 8. 已知边界
 
@@ -106,3 +108,5 @@ go test ./platform/host/cli -run 'TestUpToolHelper|TestAgentToolHelper'
 5. **正则/模糊匹配**:`tool_find` 只做子串匹配,不做同义词或向量检索。
 6. **发布默认开启**:`agent-release`/`workspace-release` 的 allowlist 包含 `tool-helper`;
    若要收紧,可在 preset 的 `disable` 里去掉它,或配置 `deny` 列表。
+7. **内层调用与脚本同运行时**:`tool_exec` 是 TS 工具,它调用另一个 TS 工具时走的是
+   对方的运行时;调用自己会被 deny 挡住,间接回到自己由执行层的可重入保护兜底。
