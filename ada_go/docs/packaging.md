@@ -100,7 +100,7 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里的插件):
 
 - `agent-release`: agent-loop、plan、session-jsonl/session-memory/session-stats、system-prompt、seam-llm + llm-replay、
-  seam-fs + fs-local、seam-tools、compaction-basic、text/memory/task/tool/schedule-helper(TS/Go)、
+  seam-fs + fs-local、seam-tools、compaction-basic、text/memory/task/tool/schedule-helper(TS)、
   llm-retry(可重试错误自动退避重试 2 次)、context-inject(把 AGENTS.md/README.md 注入
   system prompt,文件缺失跳过),以及 shell 栈(seam-shell + shell-local +
   shell-guard + seam-sandbox + sandbox-none + shell-helper、background-helper、git-helper);

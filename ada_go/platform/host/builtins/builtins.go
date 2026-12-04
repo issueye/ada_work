@@ -53,7 +53,6 @@ import (
 	acphelper "github.com/issueye/ada_go_v2/plugins/tool/acp-helper"
 	backgroundhelper "github.com/issueye/ada_go_v2/plugins/tool/background-helper"
 	bothelper "github.com/issueye/ada_go_v2/plugins/tool/bot-helper"
-	toolschedule "github.com/issueye/ada_go_v2/plugins/tool/schedule-helper"
 	subagenthelper "github.com/issueye/ada_go_v2/plugins/tool/subagent-helper"
 )
 
@@ -87,7 +86,6 @@ func Plugins() map[string]func() kernel.Plugin {
 		"acp-helper":        acphelper.Plugin,
 		"bot-helper":        bothelper.Plugin,
 		"background-helper": backgroundhelper.Plugin,
-		"schedule-helper":   toolschedule.Plugin,
 		"seam-shell":        seamshell.Plugin,
 		"shell-local":       shelllocal.Plugin,
 		"shell-guard":       shellguard.Plugin,

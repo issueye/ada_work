@@ -1,8 +1,8 @@
 # tool-schedule-helper：定时任务工具
 
-> 对应插件：`plugins/tool/schedule-helper`（Go）。配套 `platform/sched` 的 cron 语义与
-> 桌面宿主 `ada_chat` 的调度循环。共享清单的字段是与桌面端的**跨仓库契约**，
-> 改字段要同时改 `ada_chat/internal/app/schedules.go`。
+> 对应插件：`plugins/tool/schedule-helper`（TS，经 `ada:sched`）。cron 语义仍由
+> `platform/sched` 提供（宿主函数），与桌面宿主 `ada_chat` 的调度循环共用同一份实现。
+> 共享清单的字段是与桌面端的**跨仓库契约**，改字段要同时改 `ada_chat/internal/app/schedules.go`。
 
 ## 1. 它做什么 / 不做什么
 
@@ -86,14 +86,16 @@ workspace 绑定解析（ACP 下是 `session/new` 的 cwd）。
 
 ## 6. 测试
 
-`plugins/tool/schedule-helper/schedule_helper_test.go`：
+实现是 TS：[plugin.ts](../plugins/tool/schedule-helper/plugin.ts)；回归用例在
+`platform/bridge/schedule_tools_test.go`（`TestJSScheduleHelper`）：
 
 | 用例 | 覆盖 |
 |---|---|
-| `TestCreateListToggleDelete` | 创建落盘、列表带 next、启停、删除、删不存在的 id 报错 |
-| `TestCreateRejectsBadInput` | 4 段/越界/`@daily`/空 prompt/超长字段全部拒绝且不落盘 |
-| `TestListPreservesHostFields` | 桌面端写的 `last*` 在 list 里可见，agent 追加任务不清掉宿主任务 |
-| `TestListHandlesCorruptedStore` | 坏 JSON 报错、不改写文件 |
+| 创建落盘 | 校验 cron、生成 `sch-<hex>` id、写入 `version/tasks` 并与桌面契约一致 |
+| 列表带 next | 启用任务返回「下次触发」(`YYYY-MM-DD HH:MM`)，停用任务不带 |
+| 启停/删除 | 显式 `enabled` 优先于取反；删除后清单为空；删不存在的 id 报错 |
+| 坏输入 | 非法 cron（`cron 非法: ...`）、空 prompt 拒绝且不落盘 |
+| 空清单/坏文件 | 文件不存在按空清单；空文件按空清单 |
 
-桌面端对应的测试在 `ada_chat/internal/app/schedules_test.go`（cron、清单读写、到点触发、
-catch-up 与手动运行）。
+`ada:sched.next` 的 cron 解析与 `Next` 计算由宿主调用 `platform/sched`，脚本不重写
+cron 语义；桌面端对应测试仍在 `ada_chat/internal/app/schedules_test.go`。

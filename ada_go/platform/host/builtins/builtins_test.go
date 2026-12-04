@@ -17,7 +17,7 @@ func TestBuiltinGoPlugins(t *testing.T) {
 		"audit-log", "llm-retry", "tool-timeout", "session-jsonl",
 		"seam-secrets", "secrets-env", "secrets-guard",
 		"seam-workspace", "workspace-local", "workspace-guard",
-		"acp-helper", "schedule-helper",
+		"acp-helper",
 	} {
 		if _, ok := got[id]; !ok {
 			t.Fatalf("内置注册表缺少 %q", id)

@@ -198,6 +198,9 @@ type Host struct {
 	// 仍走完整的 guard、审批、超时与作用域链。
 	ToolsList   func(ctx context.Context) (string, error)
 	ToolsInvoke func(ctx context.Context, name string, argsJSON string, timeoutMs int64) (string, error)
+	// SchedNext 计算 5 段 cron 的下一次触发(本地时间,格式 "2006-01-02 15:04");
+	// from 为空表示现在。解析失败返回错误,5 年内无解返回空串。
+	SchedNext func(ctx context.Context, cron, from string) (string, error)
 }
 
 // ErrReentrant 表示同一运行时在自己的回调链里被再次调用。
@@ -985,6 +988,17 @@ func (r *Runtime) load(ctx context.Context) error {
 		}
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("tools"), engine.ObjectValue(toolsObj)); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.tools 失败: %w", err)
+		}
+	}
+	// cron 计算:ada:sched.next。语义与宿主 platform/sched 完全一致(5 段、本地时间),
+	// 脚本不自己实现 cron,避免与桌面宿主的触发判断漂移。
+	if r.opts.Host.SchedNext != nil {
+		schedObj := realm.NewObject()
+		if err := schedObj.SetProp(realm, realm.KeyFromGoString("next"), raw.Function("next", 2, r.nativeSchedNext(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.sched.next 失败: %w", err)
+		}
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("sched"), engine.ObjectValue(schedObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.sched 失败: %w", err)
 		}
 	}
 	// node:fs 的补齐层(mkdtemp/symlink/link/chmod/chown/truncate/utimes):
@@ -2006,6 +2020,33 @@ func (r *Runtime) nativeToolsInvoke(raw *moejs.Runtime) moejs.NativeFunc {
 			}
 		}
 		out, err := r.opts.Host.ToolsInvoke(r.currentContext(), name, argsJSON, timeoutMs)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeSchedNext 实现 __adaHost.sched.next(cron, from):返回 "YYYY-MM-DD HH:MM"。
+func (r *Runtime) nativeSchedNext(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.SchedNext == nil {
+			return engine.Undefined(), fmt.Errorf("sched.next 未启用")
+		}
+		if len(args) < 1 {
+			return engine.Undefined(), fmt.Errorf("sched.next(cron, from) 需要 cron")
+		}
+		cron, err := toString(raw, args[0])
+		if err != nil || cron == "" {
+			return engine.Undefined(), fmt.Errorf("sched.next 的 cron 必须是非空字符串")
+		}
+		from := ""
+		if len(args) > 1 {
+			if s, convErr := toString(raw, args[1]); convErr == nil {
+				from = s
+			}
+		}
+		out, err := r.opts.Host.SchedNext(r.currentContext(), cron, from)
 		if err != nil {
 			return engine.Undefined(), err
 		}

@@ -453,6 +453,14 @@ export function invoke(name, args, options) {
 		}
 		modules["ada:tools"] = toolsMod
 	}
+	// ada:sched:cron 的校验与下次触发,语义与桌面宿主一致。
+	schedMod, cerr := moejs.Compile("ada:sched", `const host = globalThis.__adaHost;
+export function next(cron, from) { return host.sched.next(String(cron), from ? String(from) : ""); }
+`)
+	if cerr != nil {
+		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+	}
+	modules["ada:sched"] = schedMod
 	// ada:prompt 只做「往 messages 里插一条系统段」的纯函数:
 	// 多个 llm/request 注入者共用同一套去重/定位逻辑,避免各自手写 splice。
 	promptMod, cerr := moejs.Compile("ada:prompt", `const norm = (s) => s.replace(/^\s+/, "");
@@ -550,6 +558,10 @@ export function complete(messages, options) {
 			ToolsInvoke: func(tctx context.Context, name, argsJSON string, timeoutMs int64) (string, error) {
 				call, ok := p.calls.current()
 				return hostToolsInvoke(toolsReg, tctx, call, ok, name, argsJSON, timeoutMs)
+			},
+			// cron 计算:与桌面宿主共用 platform/sched。
+			SchedNext: func(sctx context.Context, cron, from string) (string, error) {
+				return hostSchedNext(sctx, cron, from)
 			},
 			Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
 				if shellChain == nil {
