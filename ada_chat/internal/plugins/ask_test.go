@@ -155,6 +155,18 @@ func TestAskFormPluginWizard(t *testing.T) {
 		_, ok := tt.Find("要通知谁?")
 		return ok
 	})
+	// 上一题回到第一题,已选项保留;再前进不丢状态。
+	click(t, tt, "上一题", func() bool {
+		_, ok := tt.Find("要继续吗?")
+		return ok
+	})
+	if _, ok := tt.Find("✓ 继续"); !ok {
+		t.Fatalf("翻回上一题后应保留已选项: %v", tt.Texts())
+	}
+	click(t, tt, "下一题", func() bool {
+		_, ok := tt.Find("要通知谁?")
+		return ok
+	})
 	click(t, tt, "团队", func() bool {
 		_, ok := tt.Find("✓ 团队")
 		return ok
@@ -166,5 +178,46 @@ func TestAskFormPluginWizard(t *testing.T) {
 	}
 	if eng.answers[0][0].OptionID != "yes" || eng.answers[0][1].OptionID != "team" {
 		t.Fatalf("多题选项不对: %+v", eng.answers[0])
+	}
+}
+
+// TestAskFormPluginCancelOnClose 点遮罩关闭弹窗按取消处理:回答为空且提问出队。
+func TestAskFormPluginCancelOnClose(t *testing.T) {
+	a, eng := askTestApp()
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+	h.Start()
+
+	a.BotQuestion(1, 1, app.Question{
+		ID: "ask-close", Items: []app.QuestionItem{{
+			ID: "q1", Question: "要继续吗?",
+			Options: []app.QuestionOption{{ID: "yes", Label: "继续"}, {ID: "no", Label: "停止"}},
+		}},
+		Timeout: 2 * time.Minute,
+	})
+	h.Publish(a)
+	h.SyncAsk()
+
+	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, askView(t, h)) }, 560, 420)
+	waitText(t, tt, "要继续吗?")
+
+	// 点遮罩(面板之外)关闭弹窗。
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && len(eng.answers) == 0 {
+		tt.ClickAt(5, 5)
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(eng.answers) != 1 {
+		t.Fatalf("关闭弹窗应按取消回传: %+v", eng.answers)
+	}
+	if len(eng.answers[0]) != 0 {
+		t.Fatalf("取消时不应带回答: %+v", eng.answers[0])
+	}
+	if len(a.Questions) != 0 {
+		t.Fatalf("取消后提问应出队: %+v", a.Questions)
 	}
 }
