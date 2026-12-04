@@ -72,6 +72,7 @@ type UI struct {
 	// questionUp 是提问弹窗的开合;questionID/questionDraft 跟着问题变化重置。
 	questionUp     bool
 	questionID     string
+	questionStep   int
 	questionPicks  map[string]string
 	questionDrafts map[string]string
 	// subagentUp 是子代理会话的只读抽屉:只展示,不给输入框。

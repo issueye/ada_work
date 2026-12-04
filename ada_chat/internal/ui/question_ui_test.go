@@ -83,6 +83,10 @@ func TestQuestionDialogHandlesMultiple(t *testing.T) {
 		t.Fatalf("第一题点选失败: %v", err)
 	}
 	tt.Frame()
+	if err := tt.Click("下一题"); err != nil {
+		t.Fatalf("下一题失败: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("团队"); err != nil {
 		t.Fatalf("第二题点选失败: %v", err)
 	}
