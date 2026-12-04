@@ -1,0 +1,37 @@
+package ui
+
+// 通知 toast:agent 通过 ACP 扩展 `_ada/notify` 发起,展示后从队列丢掉。
+// 提问弹窗已交给 ada_t 插件(chat-ask),这里只留单向通知。
+
+import (
+	"github.com/lobehub/lobe-mygo/pkg/feedback"
+
+	mui "github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+)
+
+// flushNotices 把待展示的通知变成 toast;每条只弹一次。
+func (u *UI) flushNotices(c *mui.Context) {
+	if len(u.App.Notices) == 0 {
+		return
+	}
+	notices := append([]app.Notice(nil), u.App.Notices...)
+	for _, n := range notices {
+		typ := feedback.ToastInfo
+		switch n.Level {
+		case "success":
+			typ = feedback.ToastSuccess
+		case "warning":
+			typ = feedback.ToastWarning
+		case "error":
+			typ = feedback.ToastError
+		}
+		title := n.Title
+		if title == "" {
+			title = "通知"
+		}
+		feedback.ShowToast(c, feedback.ToastProps{Title: title, Description: n.Text, Type: typ})
+		u.App.DropNotice(n.ID)
+	}
+}

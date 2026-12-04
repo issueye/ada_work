@@ -162,7 +162,8 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 贡献里的 `width`/`height` 只是**建议**,宿主可忽略。
 
 宿主也可以注册自己的扩展点位;ada_chat 目前有 `panel.todo`、`composer.stats`、
-`dialog.layer` 与 `bot.menu`(机器人右键菜单项,选中后以同名事件把机器人摘要交给插件)。
+`dialog.layer`、`composer.above.left` / `.center` / `.right` / `.row`(输入框上方浮动区,
+不占布局)与 `bot.menu`(机器人右键菜单项,选中后以同名事件把机器人摘要交给插件)。
 
 ### 自绘模态弹窗(宿主的常驻槽位)
 

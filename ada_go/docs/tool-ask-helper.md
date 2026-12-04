@@ -1,6 +1,6 @@
 # tool-ask-helper — 向用户提问与通知
 
-> 插件 id `ask-helper`（Go），`inject: tools + ask`。契约见 [seam-ask.md](seam-ask.md)。
+> 插件 id `ask-helper`（TS），`inject: tools + ask`。契约见 [seam-ask.md](seam-ask.md)。
 
 ## 1. 工具
 
@@ -20,10 +20,13 @@
 | 场景 | 通道 | 说明 |
 |---|---|---|
 | `ada agent`（终端） | `provider/ask-cli` | 打印问题与编号选项；支持编号、选项名或自由输入 |
-| `ada acp`（桌面） | `provider/control-acp` | `_ada/ask` / `_ada/notify`；`ada_chat` 弹提问对话框、通知用 toast |
+| `ada acp`（桌面） | `provider/control-acp` | `_ada/ask` / `_ada/notify`；`ada_chat` 把提问交给 `chat-ask`（ada_t 插件）渲染，通知用 toast |
 
-`ada_chat` 侧：提问弹窗支持选项按钮与输入框，「提交回答」发送文本，取消按取消处理；
-通知展示后立即从队列丢弃，不打断对话。
+`ada_chat` 侧：`chat-ask` 是 `kind:"ui"` 的 ada_t 插件（组件 `AskForm.aui`，挂在
+`dialog.layer`），多题时是一张分步表单——「上一题 / 下一题 / 提交回答」，提交前逐题校验；
+组件经 `host.ask.pending` / `host.ask.answer` / `host.ask.cancel` 读写待答提问，
+待答真源在 `ada_chat` 的 `app.Questions`，所以插件重载不会丢问题。
+通知仍由宿主直接转成 toast，展示后立即从队列丢弃，不打断对话。
 
 ## 3. 配置与 preset
 
@@ -38,15 +41,17 @@
 ```powershell
 go test ./plugins/tool/ask-helper -v
 go test ./plugins/seam/ask ./plugins/provider/ask-cli ./plugins/provider/control-acp
-go test ./internal/app ./internal/ui -run 'Question|Notify'   # ada_chat
+go test ./internal/plugins -run 'Ask|Notify'    # ada_chat 的 chat-ask 表单
 ```
 
 覆盖：选项编号与文案、自由输入、超时/取消状态、空问题/空通知、通知级别、
-ACP 参数与绑定、桌面弹窗点选与通知 toast。
+ACP 参数与绑定、桌面表单点选/翻页/提交与通知 toast。
 
 ## 5. 已知边界
 
 1. **桌面端只支持 ada_chat**：`_ada/ask` 是项目扩展，通用 ACP 客户端不认识，会返回方法不存在；
-2. **一次只问一个问题**：CLI 串行化输入，桌面按队列逐个展示；
-3. **没有历史记录**：问答只存在于当前轮，不进会话事件；需要留痕时用 `notify_user` 或记忆插件；
-4. **超时上限 15 分钟**（seam 侧），工具参数上限 900 秒；等人的场景不要把超时开得太短。
+2. **一次只展示一条提问**：桌面按队列逐条展示；多题是同一条提问里的分步表单；
+3. **表单是内置插件**：`chat-ask` 随桌面二进制装载（不走安装根），要替换成安装版插件
+   需同时提供同名 `dialog.layer` 组件；没有装载时提问只能等到超时（不会退回内置弹窗）；
+4. **没有历史记录**：问答只存在于当前轮，不进会话事件；需要留痕时用 `notify_user` 或记忆插件；
+5. **超时上限 15 分钟**（seam 侧），工具参数上限 900 秒；等人的场景不要把超时开得太短。

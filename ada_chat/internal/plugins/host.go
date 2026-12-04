@@ -114,6 +114,8 @@ type Snapshot struct {
 	Prefs       PrefsInfo
 	Todo        TodoInfo
 	Usage       UsageInfo
+	// Ask 是队首待答提问;nil 表示没有待答提问。
+	Ask *AskForm
 	// TodoKey 只用于宿主自己的变化检测,不暴露给插件。
 	TodoKey string
 	// UsageKey 同上:插件只读 Usage,键留在宿主。
@@ -131,6 +133,7 @@ type Host struct {
 
 	mu      sync.Mutex
 	themeID string
+	askID   string
 	stopped bool
 }
 
@@ -183,6 +186,10 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 	if err := h.loadBuiltinMCP(); err != nil {
 		_ = aa.Stop()
 		return nil, fmt.Errorf("MCP 管理插件不可用: %w", err)
+	}
+	if err := h.loadBuiltinAsk(); err != nil {
+		_ = aa.Stop()
+		return nil, fmt.Errorf("提问表单插件不可用: %w", err)
 	}
 	aa.OnPluginEvent(h.onPluginEvent)
 	return h, nil
@@ -436,6 +443,10 @@ func (h *Host) Publish(a *app.App) {
 		s.Usage = usageInfoOf(a, cur)
 		s.UsageKey = usageKeyOf(a, cur)
 	}
+	// 队首待答提问交给表单插件;插件只读快照,回答仍走 app.AnswerQuestion。
+	if len(a.Questions) > 0 {
+		s.Ask = askFormOf(a.Questions[0])
+	}
 	old := h.snap.Swap(s)
 	if old == nil {
 		// 首帧也要发一次 session:依赖当前会话的插件(如 MCP 管理)
@@ -542,6 +553,7 @@ func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "mcp.test", func(s MCPServerInfo) MCPProbeResult {
 		return h.testMCP(s)
 	})
+	h.exposeAsk()
 }
 
 // onUI 把 fn 送到 UI 线程并等待完成(超时只记日志,不阻塞 JS loop 太久)。
