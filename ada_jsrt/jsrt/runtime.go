@@ -119,6 +119,11 @@ type Host struct {
 	// On 注册「宿主 → JS」的回调。invoke 可以在任意 goroutine 上调用:
 	// 它会把请求投递到 worker 并在 ctx 取消时中断 JS。
 	On func(event string, invoke func(ctx context.Context, payload any) (any, error)) error
+	// OnBackground 注册「后台监听」:事件到达时宿主只做一次 JSON 拷贝就返回,
+	// 真正的处理在独立调用里跑(timeout 是该次调用的预算)。用于会被内核
+	// 监听器上限(默认 200ms)截断的长任务;不支持时返回错误而不是静默降级。
+	// 空实现表示宿主没有后台调度能力。
+	OnBackground func(event string, invoke func(ctx context.Context, payload any) (any, error), timeout time.Duration) error
 	// Effect 登记一个 JS 清理函数;桥接层负责在卸载时按逆序调用 dispose。
 	Effect func(label string, dispose func(ctx context.Context) error) error
 	// Waterfall 注册一个可改写/否决的中间件。invoke 接收宿主的 next,
@@ -1858,7 +1863,6 @@ func (r *Runtime) nativeSessionRecent(raw *moejs.Runtime) moejs.NativeFunc {
 	}
 }
 
-
 // nativeLLMComplete 实现 __adaHost.llm.complete(messagesJSON, optionsJSON)。
 func (r *Runtime) nativeLLMComplete(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
@@ -1886,6 +1890,7 @@ func (r *Runtime) nativeLLMComplete(raw *moejs.Runtime) moejs.NativeFunc {
 		return raw.FromGo(out)
 	}
 }
+
 // nativeStoreGet 实现 ctx.store.get / __adaHost.store.get(key)。
 func (r *Runtime) nativeStoreGet(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
@@ -2381,14 +2386,53 @@ func (r *Runtime) nativeOn(raw *moejs.Runtime) moejs.NativeFunc {
 		if !engine.IsCallable(args[1]) {
 			return engine.Undefined(), fmt.Errorf("ctx.on 的第二个参数必须是函数")
 		}
+		// 第三个参数是选项:{ background?: boolean, timeoutMs?: number }。
+		// 后台监听交给宿主调度:内核给单个监听器的上限(默认 200ms)装不下
+		// 一次模型调用/大文件扫描,不能在 worker 上直接 await。
+		background := false
+		var timeout time.Duration
+		if len(args) >= 3 && args[2].Type() != engine.TypeUndefined && args[2].Type() != engine.TypeNull {
+			opts, err := raw.ToGo(args[2])
+			if err != nil {
+				return engine.Undefined(), fmt.Errorf("ctx.on 的选项无法转换: %w", err)
+			}
+			obj, ok := opts.(map[string]any)
+			if !ok {
+				return engine.Undefined(), fmt.Errorf("ctx.on 的选项必须是对象")
+			}
+			if v, ok := obj["background"]; ok {
+				b, isBool := v.(bool)
+				if !isBool {
+					return engine.Undefined(), fmt.Errorf("ctx.on 的 background 必须是布尔值")
+				}
+				background = b
+			}
+			if v, ok := obj["timeoutMs"]; ok {
+				n, isNum := toInt64(v)
+				if !isNum || n < 0 {
+					return engine.Undefined(), fmt.Errorf("ctx.on 的 timeoutMs 必须是非负数字")
+				}
+				timeout = time.Duration(n) * time.Millisecond
+			}
+		}
+		if background && r.opts.Host.OnBackground == nil {
+			return engine.Undefined(), fmt.Errorf("ctx.on 不支持 background: 宿主没有后台调度能力")
+		}
 		r.nextID++
 		id := r.nextID
 		r.handlers[id] = handlerEntry{fn: args[1], this: engine.Undefined()}
-		if err := r.opts.Host.On(event, func(ctx context.Context, payload any) (any, error) {
+		invoke := func(ctx context.Context, payload any) (any, error) {
 			return r.invokeHandler(ctx, id, payload)
-		}); err != nil {
+		}
+		var onErr error
+		if background {
+			onErr = r.opts.Host.OnBackground(event, invoke, timeout)
+		} else {
+			onErr = r.opts.Host.On(event, invoke)
+		}
+		if onErr != nil {
 			delete(r.handlers, id)
-			return engine.Undefined(), err
+			return engine.Undefined(), onErr
 		}
 		return engine.Undefined(), nil
 	}

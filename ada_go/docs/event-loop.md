@@ -126,6 +126,9 @@ export function __adaInvokeFn(fn, thisArg, argsJSON, onOK, onErr) { ... }
 - **中断只能停 JS,停不了正在跑的 Go 宿主调用**:遍历、扫描这类宿主能力必须在自己的循环里检查 ctx
   (`FS.List`/`FS.Search` 已逐条目检查),否则一次慢调用会把运行时钉死;宽限期(2s)后运行时被标记
   `ErrBroken`,**同一插件进程内不会自动重建**,后续调用立刻返回该错误(不再排队等超时),需要重启机器人才恢复文件工具。
+- **后台监听是宿主调度,不是 JS 定时器**:`ctx.on(..., {background:true})` 由 bridge 在事件返回后
+  再次投递到同一运行时执行（`docs/ts-background.md`）；它不依赖调用边界内的定时器，也不受 200ms
+  监听上限约束，代价是与工具调用共用同一个工作协程。
 
 ## 6. 测试
 

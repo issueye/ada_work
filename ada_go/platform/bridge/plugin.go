@@ -83,14 +83,22 @@ type wfReq struct {
 // 为什么必须暂存而不是「加锁直接写」:加锁只能消除数据竞争,消除不了语义竞争——
 // 内核的 recompute 依赖「单协程推进」,第二个协程插进来会造成半新半旧的依赖图。
 type stager struct {
-	mu         sync.Mutex
-	closed     bool
-	ons        []onReq
-	tools      []toolReq
-	waterfalls []wfReq
-	effects    []effectReq
-	provides   []provideReq
-	emits      []emitReq
+	mu          sync.Mutex
+	closed      bool
+	ons         []onReq
+	backgrounds []bgReq
+	tools       []toolReq
+	waterfalls  []wfReq
+	effects     []effectReq
+	provides    []provideReq
+	emits       []emitReq
+}
+
+// bgReq 是 ctx.on(..., {background:true}) 的暂存项。
+type bgReq struct {
+	event   string
+	timeout time.Duration
+	invoke  func(ctx context.Context, payload any) (any, error)
 }
 
 func (s *stager) on(event string, invoke func(ctx context.Context, payload any) (any, error)) error {
@@ -100,6 +108,17 @@ func (s *stager) on(event string, invoke func(ctx context.Context, payload any) 
 		return fmt.Errorf("ctx.on 只能在 apply 期间调用")
 	}
 	s.ons = append(s.ons, onReq{event: event, invoke: invoke})
+	return nil
+}
+
+// onBackground 暂存后台监听;真正注册在内核协程上,执行交给 taskRunner。
+func (s *stager) onBackground(event string, invoke func(ctx context.Context, payload any) (any, error), timeout time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return fmt.Errorf("ctx.on 只能在 apply 期间调用")
+	}
+	s.backgrounds = append(s.backgrounds, bgReq{event: event, invoke: invoke, timeout: timeout})
 	return nil
 }
 
@@ -161,11 +180,11 @@ func (s *stager) emit(event string, payload any) error {
 
 // drain 关闭入口并取出暂存请求。之后 JS 再调用会被拒绝:
 // 没有提交点的调用必须报错,而不是静默丢失。
-func (s *stager) drain() ([]wfReq, []onReq, []effectReq, []provideReq, []emitReq, []toolReq) {
+func (s *stager) drain() ([]wfReq, []onReq, []bgReq, []effectReq, []provideReq, []emitReq, []toolReq) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	return s.waterfalls, s.ons, s.effects, s.provides, s.emits, s.tools
+	return s.waterfalls, s.ons, s.backgrounds, s.effects, s.provides, s.emits, s.tools
 }
 
 func (s *stager) close() {
@@ -429,6 +448,7 @@ export function complete(messages, options) {
 			Provide:           stage.provide,
 			Emit:              func(event string, payload any) error { return p.emitTo(stage, event, payload) },
 			On:                stage.on,
+			OnBackground:      stage.onBackground,
 			Effect:            stage.effect,
 			Waterfall:         stage.waterfall,
 			WaterfallPriority: stage.waterfallPriority,
@@ -692,7 +712,7 @@ export function complete(messages, options) {
 		return nil, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 的 apply 失败", p.opts.Name)
 	}
 
-	waterfalls, ons, effects, provides, emits, toolDefs := stage.drain()
+	waterfalls, ons, backgrounds, effects, provides, emits, toolDefs := stage.drain()
 
 	// waterfall 先于普通监听器注册:中间件通常要包住整条链的其余部分。
 	for _, req := range waterfalls {
@@ -718,6 +738,29 @@ export function complete(messages, options) {
 			if _, err := req.invoke(lctx, payload); err != nil {
 				return nil, err
 			}
+			return nil, nil
+		})
+	}
+	// 后台监听:监听器只拷贝一次载荷就返回(内核默认 200ms 上限装不下长任务),
+	// 真正的处理由 taskRunner 在插件自己的运行时上执行(docs/ts-background.md)。
+	// 只有真的注册了后台监听的插件才起调度协程,普通插件不付这份开销。
+	var tasks *taskRunner
+	if len(backgrounds) > 0 {
+		tasks = newTaskRunner(ctx.Log().With("plugin", p.opts.Name))
+	}
+	for _, req := range backgrounds {
+		req := req
+		ctx.On(req.event, func(lctx context.Context, _ *kernel.Context, args []any) (any, error) {
+			if len(args) == 0 {
+				return nil, nil
+			}
+			payload, merr := json.Marshal(listenerPayload(args))
+			if merr != nil {
+				ctx.Log().Warn("JS 插件后台监听载荷无法序列化,已跳过",
+					"plugin", p.opts.Name, "event", req.event, "err", merr)
+				return nil, nil
+			}
+			tasks.submit(lctx, req.event, req.timeout, payload, req.invoke)
 			return nil, nil
 		})
 	}
@@ -761,7 +804,8 @@ export function complete(messages, options) {
 	p.mu.Unlock()
 
 	ctx.Log().Info("JS 插件已装配",
-		"exports", rt.Exports(), "ons", len(ons), "waterfalls", len(waterfalls), "effects", len(effects),
+		"exports", rt.Exports(), "ons", len(ons), "backgrounds", len(backgrounds),
+		"waterfalls", len(waterfalls), "effects", len(effects),
 		"provides", len(provides), "emits", len(emits), "tools", len(toolDefs), "result", res)
 	return func(dctx context.Context) error {
 		p.mu.Lock()
@@ -771,6 +815,10 @@ export function complete(messages, options) {
 		p.mu.Unlock()
 		if r == nil {
 			return nil
+		}
+		// 先取消后台任务(它会中断在跑的 JS 调用),再注销工具、跑清理、关运行时。
+		if tasks != nil {
+			tasks.close()
 		}
 		// 工具先注销,再跑 JS 清理,最后关闭运行时。
 		var errs []error

@@ -118,6 +118,10 @@ export function apply(ctx, config) {
 - 允许 `async`：`apply`、工具处理器、事件监听器都可以 `await`（由执行层事件循环驱动，
   见 [event-loop.md](event-loop.md)）。**不要靠遗留定时器做后台工作**，周期性任务用 `sched`。
 - ctx 能力：`log` / `tool` / `provide` / `emit` / `on` / `effect` / `store` / `inject` / `waterfall`。
+  `ctx.on(event, handler, { background: true, timeoutMs })` 注册**后台监听**：事件到达时
+  宿主只做一次 JSON 拷贝就返回，处理在插件自己的运行时里按任务预算执行（默认 30s，
+  上限 120s），适合回顾、索引这类「由事件触发、但超过监听器 200ms 上限」的工作；详见
+  [ts-background.md](ts-background.md)。不传选项时仍是同步监听。
   `ctx.waterfall(event, handler, priority)` 的优先级越大越先执行（0 与省略等价）；需要确定顺序的
   请求改写类插件应显式给值，例如 `context-inject` 200、后台结果 150、记忆 120、技能 100。
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec）、
