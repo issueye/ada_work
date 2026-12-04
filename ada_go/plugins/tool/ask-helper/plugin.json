@@ -2,7 +2,8 @@
   "id": "ask-helper",
   "name": "ask-helper",
   "version": "0.1.0",
-  "kind": "go",
+  "kind": "ts",
+  "entry": "plugin.ts",
   "inject": {
     "required": [
       "tools",

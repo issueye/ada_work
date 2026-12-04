@@ -224,6 +224,9 @@ type Host struct {
 	// 合并进请求;比 llm/request waterfall 更适合「稳定说明」——它不占 JS 调用,
 	// 子代理运行期间也不会因为同一运行时忙而超时。
 	PromptSection func(ctx context.Context, title, body string, order int) error
+	// Ask/Notify 是 ada:ask 的宿主实现(问答/通知)。
+	Ask    func(ctx context.Context, specJSON string) (string, error)
+	Notify func(ctx context.Context, specJSON string) (string, error)
 }
 
 // ErrReentrant 表示同一运行时在自己的回调链里被再次调用。
@@ -1022,6 +1025,18 @@ func (r *Runtime) load(ctx context.Context) error {
 		}
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("sched"), engine.ObjectValue(schedObj)); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.sched 失败: %w", err)
+		}
+	}
+	if r.opts.Host.Ask != nil {
+		askObj := realm.NewObject()
+		if err := askObj.SetProp(realm, realm.KeyFromGoString("ask"), raw.Function("ask", 1, r.nativeAsk(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.ask.ask 失败: %w", err)
+		}
+		if err := askObj.SetProp(realm, realm.KeyFromGoString("notify"), raw.Function("notify", 1, r.nativeNotify(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.ask.notify 失败: %w", err)
+		}
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("ask"), engine.ObjectValue(askObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.ask 失败: %w", err)
 		}
 	}
 	// 系统提示 section:ada:prompt.section。由 prompts 引擎合并,不占 JS 调用。
@@ -2153,6 +2168,42 @@ func (r *Runtime) nativeSubagentRun(raw *moejs.Runtime) moejs.NativeFunc {
 			return engine.Undefined(), fmt.Errorf("subagent.run 的 spec 必须是非空 JSON 字符串")
 		}
 		out, err := r.opts.Host.SubagentRun(r.currentContext(), spec)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeAsk 实现 __adaHost.ask.ask(specJSON)。
+func (r *Runtime) nativeAsk(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.Ask == nil {
+			return engine.Undefined(), fmt.Errorf("ask 未启用")
+		}
+		spec, err := toString(raw, argAt(args, 0))
+		if err != nil || strings.TrimSpace(spec) == "" {
+			return engine.Undefined(), fmt.Errorf("ask(specJSON) 需要参数")
+		}
+		out, err := r.opts.Host.Ask(r.currentContext(), spec)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeNotify 实现 __adaHost.ask.notify(specJSON)。
+func (r *Runtime) nativeNotify(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.Notify == nil {
+			return engine.Undefined(), fmt.Errorf("ask.notify 未启用")
+		}
+		spec, err := toString(raw, argAt(args, 0))
+		if err != nil || strings.TrimSpace(spec) == "" {
+			return engine.Undefined(), fmt.Errorf("ask.notify(specJSON) 需要参数")
+		}
+		out, err := r.opts.Host.Notify(r.currentContext(), spec)
 		if err != nil {
 			return engine.Undefined(), err
 		}

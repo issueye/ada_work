@@ -25,6 +25,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	acp "github.com/issueye/ada_go_v2/plugins/seam/acp"
+	"github.com/issueye/ada_go_v2/plugins/seam/ask"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -369,6 +370,10 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 		toolsReg, _ = v.(*tools.Registry)
 	}
 	// subagent 是可选能力:没有它时 ada:subagent 不注册(依赖它的插件按缺失处理)。
+	var askReg *ask.Registry
+	if v, ok := ctx.TryService(ask.ServiceName); ok {
+		askReg, _ = v.(*ask.Registry)
+	}
 	var subagents *subagent.Registry
 	if v, ok := ctx.TryService(subagent.ServiceName); ok {
 		subagents, _ = v.(*subagent.Registry)
@@ -522,6 +527,17 @@ export function caps() { return JSON.parse(host.acp.caps()); }
 		}
 		modules["ada:acp"] = acpMod
 	}
+	// ada:ask:向用户提问/通知(seam/ask)。
+	if askReg != nil {
+		askMod, cerr := moejs.Compile("ada:ask", `const host = globalThis.__adaHost;
+export function ask(spec) { return JSON.parse(host.ask.ask(JSON.stringify(spec === undefined ? {} : spec))); }
+export function notify(spec) { return JSON.parse(host.ask.notify(JSON.stringify(spec === undefined ? {} : spec))); }
+`)
+		if cerr != nil {
+			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+		}
+		modules["ada:ask"] = askMod
+	}
 	// ada:jobs:后台命令(经 shell seam),按会话隔离。
 	if shellChain != nil {
 		jobsMod, cerr := moejs.Compile("ada:jobs", `const host = globalThis.__adaHost;
@@ -643,6 +659,13 @@ export function complete(messages, options) {
 			},
 			// 系统提示 section:由 prompts 引擎合并,不占 JS 调用。
 			PromptSection: stage.promptSection,
+			// 问答/通知:会话取自当前工具调用。
+			Ask: func(actx context.Context, specJSON string) (string, error) {
+				return hostAsk(actx, askReg, p.jobSession(actx), specJSON)
+			},
+			Notify: func(actx context.Context, specJSON string) (string, error) {
+				return hostNotify(actx, askReg, p.jobSession(actx), specJSON)
+			},
 			// 子代理委派:父会话/工具范围/实时进度由宿主补全。
 			SubagentRun: func(sctx context.Context, specJSON string) (string, error) {
 				call, ok := p.calls.current()
