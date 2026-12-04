@@ -7,7 +7,7 @@
 ## 1. 范围
 
 ```
-plugins/policy/context-inject/   监听 llm/request,把文件内容并入第一条 system 消息
+plugins/policy/context-inject/   监听 llm/request,把文件内容并入第一条 system 消息(TS)
 ```
 
 它解决的是「模型不知道项目约定」：AGENTS.md / README.md 里的规则、目录说明、
@@ -51,10 +51,15 @@ plugins/policy/context-inject/   监听 llm/request,把文件内容并入第一�
 3. 每轮调用都重新读文件（保持最新,但大文件有 IO 成本）;
 4. 依赖 `fs` 服务；没有 fs 时只能注入 `text`。
 
+实现是 TS（[plugin.ts](../plugins/policy/context-inject/plugin.ts)）：读取直接走
+宿主的 `__adaHost.fs`（与 `ada:fs` 同一条策略链），不静态 import `ada:fs`——没有 fs
+的 preset 里该模块不会注册，静态导入会让插件装配失败。
+
 ## 6. 验证
 
 ```powershell
-go test ./plugins/policy/context-inject
-go run ./cmd/ada plan --preset examples/agent/agent.preset.json   # 看 context-inject 在顺序里
-go run ./cmd/ada inspect --preset examples/agent/agent.preset.json --chain   # 装饰器链
+go test ./platform/bridge -run TestJSContextInject -v
+# 在一个启用了 context-inject 的 preset 上:
+go run ./cmd/ada plan --preset <preset>             # 看它在顺序里
+go run ./cmd/ada inspect --preset <preset> --chain  # 装饰器链
 ```

@@ -2,7 +2,8 @@
   "id": "context-inject",
   "name": "context-inject",
   "version": "0.1.0",
-  "kind": "go",
+  "kind": "ts",
+  "entry": "plugin.ts",
   "inject": {
     "optional": [
       "fs"
