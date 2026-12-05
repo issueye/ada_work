@@ -54,6 +54,8 @@ try {
     # 允许绝对路径;相对路径一律相对仓库根,避免受调用方 cwd 影响。
     $outRoot = if ([IO.Path]::IsPathRooted($OutputDir)) { $OutputDir } else { Join-Path $root $OutputDir }
     New-Item -ItemType Directory -Force -Path $outRoot | Out-Null
+    # 归一化:调用方常写 ../dist;带着 .. 的前缀会让下面的「拒绝删除非输出目录」误判。
+    $outRoot = (Resolve-Path -LiteralPath $outRoot).Path
     $pkg = Join-Path $outRoot $pkgName
     $binDir = Join-Path $pkg "bin"
     if ((Test-Path $pkg) -and $SkipBuild) {
