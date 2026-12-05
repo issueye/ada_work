@@ -1,4 +1,4 @@
-name: CI
+name: CI (ada_t)
 
 on:
   push:
@@ -7,6 +7,13 @@ on:
 
 permissions:
   contents: read
+
+# workflow 只有放在仓库根的 .github/workflows 下才会被 GitHub Actions 加载,
+# 而 ada_t 是子目录:所有 run 步骤都在 ada_t/ 里执行;只有 setup-go 的路径
+# 相对仓库根,要写成 ada_t/...。
+defaults:
+  run:
+    working-directory: ada_t
 
 jobs:
   # Linux:验证纯 Go 可构建与核心测试(CGO 关闭,不需要桌面/OpenGL 依赖)。
@@ -19,12 +26,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: ada_t/go.mod
+          cache-dependency-path: ada_t/go.sum
           cache: true
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
       - name: Vet
         run: go vet ./...
+      - name: Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
       - name: Build all packages
         run: go build ./...
       - name: Test core packages
@@ -39,7 +49,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: ada_t/go.mod
+          cache-dependency-path: ada_t/go.sum
           cache: true
       - name: Vet
         run: go vet ./...

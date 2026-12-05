@@ -1,0 +1,50 @@
+name: CI (ada_plugin / ada_jsrt)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # 两个库都只依赖 moejs/esbuild 与标准库,不需要桌面或 CGO。
+  # gofmt / vet / staticcheck / 测试在 Linux 与 Windows 上都跑;-race 只在 Linux 跑。
+  # 这两个模块各有自己的 go.mod,所以每一步先进到模块目录。
+  test:
+    name: ${{ matrix.module }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [ada_plugin, ada_jsrt]
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      MODULE: ${{ matrix.module }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+          cache: true
+      - name: Check formatting
+        run: cd "$MODULE" && test -z "$(gofmt -l .)"
+      - name: Vet
+        run: cd "$MODULE" && go vet ./...
+      # 用 go run 而不是 go install + PATH:两个平台的 GOPATH 写法不同(反斜杠/正斜杠),
+      # go run pkg@version 不依赖可执行文件落在哪里。
+      - name: Staticcheck
+        run: cd "$MODULE" && go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+      - name: Build
+        run: cd "$MODULE" && go build ./...
+      - name: Test
+        run: cd "$MODULE" && go test ./...
+      - name: Race
+        if: runner.os == 'Linux'
+        run: cd "$MODULE" && go test -race -count=1 ./...

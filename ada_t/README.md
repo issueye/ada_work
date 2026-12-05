@@ -505,7 +505,7 @@ dist/ui/
 运行时测试在 headless 后端上跑:`waitFor` 轮询树状态,等价于真实后端把原生事件翻译成 handler 调用。
 原生重放测试用 mygo 的 `ui.Tester` 在内存里渲染并注入点击/输入,不需要显示器。
 
-CI 见 [.github/workflows/ci.yml](.github/workflows/ci.yml):Linux(CGO=0)做 gofmt/vet/构建 + 核心测试,
+CI 见仓库根的 [../.github/workflows/ada_t.yml](../.github/workflows/ada_t.yml)(workflow 只有放在仓库根的 `.github/workflows` 下才会被 GitHub Actions 加载):Linux(CGO=0)做 gofmt/vet/staticcheck/构建 + 核心测试,
 Windows 做全量测试、race 与基准冒烟。`backend/mygoui` 的集成测试依赖 mygo 的 headless 渲染,
 只在 Windows 门禁跑;race 覆盖 `. /internal/... /plugin /widget /backend/headless /backend/mygoui /backend/embed /cmd/adat`。
 
