@@ -178,6 +178,8 @@ type Host struct {
 	// NetDial 建立一条 TCP 连接;连接句柄由运行时登记,Close 时统一关闭。
 	NetDial func(ctx context.Context, network, address string, timeout time.Duration) (NetConn, error)
 	// TLSDial 建立一条 TLS 连接;ServerName/Insecure/ALPN 来自 node:tls 的 options。
+	// opts.Timeout 是连接加握手的合计上限(脚本 timeout 或 NetPermission.DialTimeout),
+	// 零值表示未指定;实现必须尊重它,否则策略里的超时在这条路上形同虚设。
 	// 未实现时 node:tls 模块不可用。
 	TLSDial func(ctx context.Context, network, address string, opts TLSOptions) (NetConn, error)
 	// NetListen 监听一个 TCP 地址;未实现时 net.createServer 不可用。

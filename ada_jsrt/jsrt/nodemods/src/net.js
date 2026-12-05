@@ -211,7 +211,12 @@ export class Socket extends EventEmitter {
       this.pending = false;
       this.readyState = "closed";
       const cause = err && err.message ? err.message : String(err);
-      const code = /ERR_ACCESS_DENIED|拒绝/.test(cause) ? "ERR_ACCESS_DENIED" : "ECONNREFUSED";
+      // 超时单独成一类:脚本常按 code 决定是否重试,把 ETIMEDOUT 混进 ECONNREFUSED
+      // 会让「对端不应答」看起来像「端口没开」。宿主的超时有两种写法:拨号阶段的
+      // i/o timeout,与 TLS 握手阶段的 context deadline exceeded。
+      const code = /ERR_ACCESS_DENIED|拒绝/.test(cause) ? "ERR_ACCESS_DENIED"
+        : /i\/o timeout|deadline exceeded|timed out/i.test(cause) ? "ETIMEDOUT"
+        : "ECONNREFUSED";
       const failure = netError("TCP 连接 " + address + " 失败: " + cause, code);
       if (this.listenerCount("error") === 0) {
         queueMicrotask(() => { throw failure; });

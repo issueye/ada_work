@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
 	"github.com/issueye/ada_go_v2/platform/kernel"
@@ -331,5 +332,76 @@ export function apply(ctx: any): Promise<void> {
 	text, _ := data["text"].(string)
 	if !strings.Contains(text, "200") || !strings.Contains(text, "secure-tls") {
 		t.Fatalf("tls.connect 响应不对: %+v", data)
+	}
+}
+
+// TestNodeTLSConnectTimeout 守住 tls.connect 的 timeout 真能截断「连接 + 握手」:
+// 对端只接 TCP、不应答握手。旧实现在 jsrt 侧把 timeout 丢掉、宿主侧固定等 30 秒,
+// 脚本给的短超时形同虚设。
+func TestNodeTLSConnectTimeout(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := make(chan net.Conn, 1)
+	go func() {
+		c, aerr := ln.Accept()
+		if aerr != nil {
+			return
+		}
+		held <- c // 握手永不应答:把连接攥到测试结束
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		select {
+		case c := <-held:
+			_ = c.Close()
+		default:
+		}
+	})
+	host, portText, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	script := fmt.Sprintf(`import tls from "node:tls"
+export function apply(ctx: any): Promise<void> {
+  return new Promise((resolve) => {
+    const sock = tls.connect({ host: %q, port: %d, timeout: 300, rejectUnauthorized: false })
+    sock.on("secureConnect", () => { ctx.provide("tls.timeout", { text: "" }); resolve() })
+    sock.on("error", (e: any) => {
+      ctx.provide("tls.timeout", { text: String((e && (e.code + " " + e.message)) || e) })
+      resolve()
+    })
+  })
+}`, host, port)
+
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	art := buildArtifact(t, map[string]string{"plugin.ts": script})
+	p, err := bridge.New(bridge.Options{Name: "node-tls-timeout", Artifact: art})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	mount(t, app, p)
+
+	raw, err := app.Root().Service("tls.timeout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := raw.(*jsrt.Service).Data()["text"].(string)
+	if !strings.Contains(text, "deadline exceeded") && !strings.Contains(text, "i/o timeout") {
+		t.Fatalf("期望握手超时,实际 %q", text)
+	}
+	if !strings.Contains(text, "ETIMEDOUT") {
+		t.Fatalf("超时的错误码应是 ETIMEDOUT(与 Node 一致),而不是 ECONNREFUSED: %q", text)
+	}
+	if el := time.Since(start); el > 5*time.Second {
+		t.Fatalf("300ms 的 timeout 应在 5 秒内结束,实际等了 %v", el)
 	}
 }

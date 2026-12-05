@@ -36,6 +36,10 @@ type TLSOptions struct {
 	ServerName string
 	Insecure   bool
 	ALPN       []string
+	// Timeout 是「建立连接 + TLS 握手」合计的上限:脚本给 tls.connect 传的 timeout,
+	// 没传时取 NetPermission.DialTimeout;两者都没有时为零,由宿主决定默认值。
+	// 握手可能比 TCP 连接慢得多,宿主要把它算进总时长,而不是只用于拨号。
+	Timeout time.Duration
 }
 
 // nodeNetRead 是 __adaHost.netRead 的返回值。
@@ -384,6 +388,7 @@ func (r *Runtime) nativeTLSDialAsync(raw *moejs.Runtime) moejs.NativeFunc {
 				ServerName: cfg.ServerName,
 				Insecure:   cfg.Insecure,
 				ALPN:       cfg.ALPN,
+				Timeout:    timeout,
 			})
 			if derr != nil {
 				r.releaseConnReservation()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_jsrt/jsrt"
@@ -110,5 +111,70 @@ export function echo(host: string, port: number): Promise<string> {
 	}
 	if s, _ := got.(string); s == "ok" || !strings.Contains(s, "ERR_ACCESS_DENIED") {
 		t.Fatalf("期望 ERR_ACCESS_DENIED，实际 %v", got)
+	}
+}
+
+// TestTLSConnectTimeout 守住 tls.connect 的超时传到宿主:脚本传入的 timeout 原样给
+// Host.TLSDial,没传时用 NetPermission.DialTimeout 兜底,两者都没有才留零值。
+// 旧实现把算好的 timeout 丢在 tlsDialAsync 里,宿主只能等自己的固定默认值。
+func TestTLSConnectTimeout(t *testing.T) {
+	const script = `
+import tls from "node:tls";
+
+export function dial(host: string, port: number, timeout: number): Promise<string> {
+  return new Promise((resolve) => {
+    const s = tls.connect({ host, port, timeout, rejectUnauthorized: false });
+    s.on("secureConnect", () => resolve("ok"));
+    s.on("error", () => resolve("error"));
+  });
+}
+`
+	cases := []struct {
+		name    string
+		timeout float64
+		policy  time.Duration
+		want    time.Duration
+	}{
+		{name: "脚本指定", timeout: 1500, want: 1500 * time.Millisecond},
+		{name: "回落到策略", policy: 3 * time.Second, want: 3 * time.Second},
+		{name: "都未指定", want: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			art, err := compile.Build("tls-timeout", "plugin.ts", map[string]string{"plugin.ts": script}, compile.Options{})
+			if err != nil {
+				t.Fatalf("构建 Artifact 失败: %v", err)
+			}
+			var gotTimeout time.Duration
+			rt, err := jsrt.New(context.Background(), jsrt.Options{
+				Artifact: art,
+				Host: jsrt.Host{
+					TLSDial: func(_ context.Context, _ string, _ string, opts jsrt.TLSOptions) (jsrt.NetConn, error) {
+						gotTimeout = opts.Timeout
+						return &scriptedConn{}, nil
+					},
+				},
+				Permissions: jsrt.Permissions{Net: jsrt.NetPermission{
+					Enabled:         true,
+					Outbound:        true,
+					AllowPrivateIPs: true,
+					Protocols:       []string{"tls"},
+					Allow:           []string{"tls://127.0.0.1:9"},
+					DialTimeout:     tc.policy,
+				}},
+			})
+			if err != nil {
+				t.Fatalf("装配失败: %v", err)
+			}
+			t.Cleanup(func() { _ = rt.Close(context.Background()) })
+
+			got, err := rt.Call(context.Background(), "dial", "127.0.0.1", 9, tc.timeout)
+			if err != nil || got != "ok" {
+				t.Fatalf("TLS 异步结果不符: got=%v err=%v", got, err)
+			}
+			if gotTimeout != tc.want {
+				t.Fatalf("Host.TLSDial 收到的超时 = %v, 期望 %v", gotTimeout, tc.want)
+			}
+		})
 	}
 }

@@ -412,7 +412,13 @@ func nodeTLSDial(ctx context.Context, network, address string, opts jsrt.TLSOpti
 			cfg.ServerName = host
 		}
 	}
-	dialer := &net.Dialer{Timeout: defaultNetTimeout}
+	// 脚本的 timeout 或 NetPermission.DialTimeout 给了上限就用它(DialWithDialer 的
+	// Timeout 覆盖连接 + 握手);都没给才回落到默认值,与 nodeDial 一致。
+	timeout := defaultNetTimeout
+	if opts.Timeout > 0 {
+		timeout = opts.Timeout
+	}
+	dialer := &net.Dialer{Timeout: timeout}
 	conn, err := tls.DialWithDialer(dialer, network, address, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("node:tls 连接 %s 失败: %w", address, err)
