@@ -275,6 +275,55 @@ func TestBotBundleRejectsUnknownFormat(t *testing.T) {
 	}
 }
 
+// TestBotBundleImportUsesBotRoot 守住「机器人根目录」偏好:导入的工作区建在它下面,
+// 而不是配置目录旁的默认 bots/;根目录里已有同名目录时也只在这个根里换名字。
+func TestBotBundleImportUsesBotRoot(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
+	root := filepath.Join(t.TempDir(), "runtime-bots")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{Engine: &queueEngine{}}
+	a.Prefs.BotRoot = root
+	src := filepath.Join(t.TempDir(), "远端.adabot")
+	writeRawBundle(t, src, bundleManifest("远端"), map[string]string{
+		"files/.ada/memory.json": `{"records":[]}`,
+	})
+	bot, err := a.ImportBot(src)
+	if err != nil {
+		t.Fatalf("ImportBot: %v", err)
+	}
+	if filepath.Dir(bot.Workspace) != root {
+		t.Fatalf("导入工作区应落在根目录 %s 下,得到 %s", root, bot.Workspace)
+	}
+	if _, err := os.Stat(filepath.Join(bot.Workspace, ".ada", "memory.json")); err != nil {
+		t.Fatalf("记忆应写进新工作区: %v", err)
+	}
+	again, err := a.ImportBot(src)
+	if err != nil {
+		t.Fatalf("第二次 ImportBot: %v", err)
+	}
+	if filepath.Dir(again.Workspace) != root || again.Workspace == bot.Workspace {
+		t.Fatalf("第二次导入应仍在根目录下换个目录,得到 %s", again.Workspace)
+	}
+}
+
+// TestBotBundleImportRejectsRelativeRoot 守住根目录必须是绝对路径:相对路径会被
+// 宿主进程的 cwd 解析,导入后工作区落在哪里不可预期。
+func TestBotBundleImportRejectsRelativeRoot(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
+	a := &App{Engine: &queueEngine{}}
+	a.Prefs.BotRoot = "bots-root"
+	src := filepath.Join(t.TempDir(), "相对.adabot")
+	writeRawBundle(t, src, bundleManifest("相对"), map[string]string{"files/skills/a/SKILL.md": "x"})
+	if _, err := a.ImportBot(src); err == nil {
+		t.Fatal("相对路径的机器人根目录应被拒绝")
+	}
+	if len(a.Bots) != 0 {
+		t.Fatalf("失败的导入不应留下机器人: %d", len(a.Bots))
+	}
+}
+
 // TestBotBundleExportRequiresWorkspace 守住空工作目录的报错。
 func TestBotBundleExportRequiresWorkspace(t *testing.T) {
 	a := &App{Engine: &queueEngine{}}

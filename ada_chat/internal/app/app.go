@@ -102,6 +102,9 @@ type Prefs struct {
 	RuntimePath string `json:"runtimePath,omitempty"`
 	// AgentPreset 是传给 agent 的 ACP preset 文件路径。
 	AgentPreset string `json:"agentPreset,omitempty"`
+	// BotRoot 是机器人工作区的根目录:导入机器人时在它下面按名字新建工作区。
+	// 留空表示回落到配置目录旁的 bots/(与 state.json 同级)。
+	BotRoot string `json:"botRoot,omitempty"`
 	// Provider 是模型供应商覆盖："openai"/"replay"；空表示跟随 preset。
 	Provider string `json:"provider,omitempty"`
 	Endpoint string `json:"endpoint,omitempty"`

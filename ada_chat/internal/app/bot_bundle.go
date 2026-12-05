@@ -3,8 +3,8 @@ package app
 // 机器人导出/导入:一个机器人包(.adabot,zip)装着资料、长期记忆与技能。
 //
 // 包里刻意不含:本机工作区路径、机器人 id、会话与对话、环境变量(可能含密钥)、
-// MCP 配置(可能含 token)。导入时新建工作区(用户配置目录下的 bots/<名字>),
-// 资料按清单重建,记忆与技能按原相对路径写回;任何越界路径都拒绝。
+// MCP 配置(可能含 token)。导入时按「机器人根目录」新建工作区(默认是配置目录下的
+// bots/<名字>),资料按清单重建,记忆与技能按原相对路径写回;任何越界路径都拒绝。
 //
 // 包结构:
 //
@@ -298,7 +298,11 @@ func (a *App) ImportBot(src string) (*Bot, error) {
 	if err != nil {
 		return nil, err
 	}
-	ws, err := createBundleWorkspace(man.Bot.Name)
+	root, err := a.bundleRoot()
+	if err != nil {
+		return nil, err
+	}
+	ws, err := createBundleWorkspace(root, man.Bot.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -461,13 +465,25 @@ func pathWithin(root, p string) bool {
 		!filepath.IsAbs(rel)
 }
 
-// createBundleWorkspace 在用户配置目录下给导入的机器人新建一个工作区。
-// 导入的包不还原原机器的绝对路径:那会把两台机器的目录结构混在一起。
-func createBundleWorkspace(name string) (string, error) {
-	root, err := bundleWorkspaceRoot()
-	if err != nil {
-		return "", err
+// bundleRoot 是导入机器人时新建工作区的根目录:设置里的「机器人根目录」优先,
+// 留空回落到配置目录旁的 bots/。
+//
+// 相对路径不认:导入在 UI 线程完成,但宿主进程的 cwd 和用户选目录时看到的位置
+// 没有关系,相对路径会落到不可预期的位置。
+func (a *App) bundleRoot() (string, error) {
+	root := strings.TrimSpace(a.Prefs.BotRoot)
+	if root == "" {
+		return bundleWorkspaceRoot()
 	}
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("机器人根目录必须是绝对路径: %s", root)
+	}
+	return root, nil
+}
+
+// createBundleWorkspace 在 root 下给导入的机器人新建一个工作区。
+// 导入的包不还原原机器的绝对路径:那会把两台机器的目录结构混在一起。
+func createBundleWorkspace(root, name string) (string, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", fmt.Errorf("创建导入目录失败: %w", err)
 	}
@@ -486,7 +502,8 @@ func createBundleWorkspace(name string) (string, error) {
 	return "", fmt.Errorf("同名机器人太多,请先整理导入目录")
 }
 
-// bundleWorkspaceRoot 是导入机器人的工作区根:与 state.json 同级的 bots/。
+// bundleWorkspaceRoot 是导入机器人的默认工作区根:与 state.json 同级的 bots/。
+// 设置里填了「机器人根目录」时由 bundleRoot 覆盖。
 func bundleWorkspaceRoot() (string, error) {
 	path, err := statePath()
 	if err != nil {

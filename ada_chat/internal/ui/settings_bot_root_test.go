@@ -1,0 +1,101 @@
+package ui
+
+// 常规设置里的「机器人根目录」:目录选择器写回表单,保存进偏好并落盘;
+// 选到不存在的目录时拒绝保存,弹窗保持打开。
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	mui "github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+)
+
+// settingsApp 造一个只开常规设置弹窗的最小应用,并把状态/偏好文件指到临时目录:
+// 保存会写真文件,绝不能落到本机真实的 config.json。
+func settingsApp(t *testing.T) (*UI, *app.App, string) {
+	t.Helper()
+	dir := t.TempDir()
+	restoreState := app.SetStatePath(filepath.Join(dir, "state.json"))
+	t.Cleanup(restoreState)
+	restoreCfg := app.SetConfigPath(filepath.Join(dir, "config.json"))
+	t.Cleanup(restoreCfg)
+	a := &app.App{}
+	a.Prefs.Name = "老王"
+	u := New(a)
+	u.openSettings()
+	return u, a, dir
+}
+
+// TestSettingsBotRootPickedAndSaved 守住:常规设置里有这一项,选好目录保存后
+// 写进偏好并落盘——导入机器人时用它当工作区根(app 侧见 TestBotBundleImportUsesBotRoot)。
+func TestSettingsBotRootPickedAndSaved(t *testing.T) {
+	u, a, dir := settingsApp(t)
+	root := filepath.Join(dir, "bots-root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	u.pickDir = func() (string, error) { return root, nil }
+	tt := mui.NewTester(u.Root, 980, 780)
+	tt.Frame()
+	if _, ok := tt.Find("机器人根目录"); !ok {
+		t.Fatalf("常规设置应显示机器人根目录: %v", tt.Texts())
+	}
+	if err := tt.Click("选择目录"); err != nil {
+		t.Fatalf("点选择目录失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("点保存失败: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if u.settingsUp {
+		t.Fatal("保存成功后设置弹窗应关闭")
+	}
+	if a.Prefs.BotRoot != root {
+		t.Fatalf("机器人根目录应为 %q,得到 %q", root, a.Prefs.BotRoot)
+	}
+	cfg := filepath.Join(dir, "config.json")
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatalf("读取配置文件失败: %v", err)
+	}
+	// 落盘的是 JSON:反序列化后比较,不然 Windows 路径里的反斜杠会被转义掉。
+	var saved app.Prefs
+	if err := json.Unmarshal(data, &saved); err != nil || saved.BotRoot != root {
+		t.Fatalf("机器人根目录没有落盘(%v): %s", err, data)
+	}
+}
+
+// TestSettingsBotRootRejectsMissingDir 守住校验:选到不存在的目录不落盘,
+// 弹窗保持打开并在字段上报错,免得下一次导入才发现根目录写错。
+func TestSettingsBotRootRejectsMissingDir(t *testing.T) {
+	u, a, dir := settingsApp(t)
+	missing := filepath.Join(dir, "not-created")
+	u.pickDir = func() (string, error) { return missing, nil }
+	tt := mui.NewTester(u.Root, 980, 780)
+	tt.Frame()
+	if err := tt.Click("选择目录"); err != nil {
+		t.Fatalf("点选择目录失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("点保存失败: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.BotRoot != "" {
+		t.Fatalf("不存在的目录不应写进偏好: %q", a.Prefs.BotRoot)
+	}
+	if !u.settingsUp {
+		t.Fatal("校验失败时弹窗应保持打开")
+	}
+	if !tt.HasText("目录不存在") {
+		t.Fatalf("字段上应提示目录不存在: %v", tt.Texts())
+	}
+}

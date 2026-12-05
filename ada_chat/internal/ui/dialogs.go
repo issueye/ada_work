@@ -108,11 +108,15 @@ func (u *UI) savePrefs(c *mui.Context, scope string) {
 	v.Name = strings.TrimSpace(v.Name)
 	v.RuntimePath = strings.TrimSpace(v.RuntimePath)
 	v.AgentPreset = strings.TrimSpace(v.AgentPreset)
+	v.BotRoot = strings.TrimSpace(v.BotRoot)
 	v.Provider = strings.ToLower(strings.TrimSpace(v.Provider))
 	v.Endpoint = strings.TrimSpace(v.Endpoint)
 	v.Model = strings.TrimSpace(v.Model)
 	v.APIKey = strings.TrimSpace(v.APIKey)
 	if scope == "agent" && !u.checkAgent(c, &v) {
+		return
+	}
+	if scope == "general" && !u.checkGeneral(c, &v) {
 		return
 	}
 	if scope == "provider" && !u.checkProvider(c, &v) {
@@ -164,6 +168,26 @@ func (u *UI) checkAgent(c *mui.Context, v *app.Prefs) bool {
 		}
 		v.AgentPreset = abs
 	}
+	return true
+}
+
+// checkGeneral 校验常规设置自己的字段:机器人根目录留空表示跟随默认
+// (配置目录旁的 bots/),否则必须是一个已存在的目录——导入时直接在它下面建工作区,
+// 存一个打错的路径只会让下一次导入失败。
+func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) bool {
+	if v.BotRoot == "" {
+		return true
+	}
+	abs, err := filepath.Abs(v.BotRoot)
+	if err != nil {
+		u.fieldError(c, "botroot", "路径非法")
+		return false
+	}
+	if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+		u.fieldError(c, "botroot", "目录不存在")
+		return false
+	}
+	v.BotRoot = abs
 	return true
 }
 
@@ -236,6 +260,15 @@ func (u *UI) generalPane(c *mui.Context) {
 				})
 			})
 		})
+		form.Group(c, f, form.GroupProps{Title: "机器人", Fixed: true}, func() {
+			form.Field(c, f, form.FieldProps{
+				Name: "botroot", Label: "机器人根目录",
+				Desc:  "导入机器人时在它下面按名字新建工作目录；留空用配置目录旁的 bots",
+				Value: f.Values.BotRoot,
+			}, func() {
+				u.settingsDirPath(c, &f.Values.BotRoot, "botroot", "机器人根目录", "留空使用默认目录")
+			})
+		})
 		form.Group(c, f, form.GroupProps{Title: "输入", Fixed: true}, func() {
 			form.Group(c, f, form.GroupProps{Title: "外观", Fixed: true}, func() {
 				form.Field(c, f, form.FieldProps{
@@ -301,6 +334,54 @@ func (u *UI) settingsPath(c *mui.Context, value *string, kind, label, placeholde
 			u.pickSettingsFile(kind, value)
 		}
 	})
+}
+
+// settingsDirPath 是设置页的一行目录:输入框 + 系统目录选择器。
+// 选择器与机器人对话框的「选择目录」是同一个(Dialog.Open 的 Directory 模式)。
+func (u *UI) settingsDirPath(c *mui.Context, value *string, kind, label, placeholder string) {
+	mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+			field.Input(c, value, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: placeholder,
+			}).Label(label)
+		})
+		text := "选择目录"
+		if u.pathPicking == kind {
+			text = "选择中…"
+		}
+		if action.Button(c, text, action.ButtonProps{Size: theme.Small}).Clicked() && u.pathPicking == "" {
+			u.pickSettingsDir(kind, value)
+		}
+	})
+}
+
+// pickSettingsDir 在 UI 线程之外弹目录选择框,再把选中的目录写回表单。
+// 与 pickSettingsFile 共用 pathPicking:同一时刻只允许一个选择框。
+func (u *UI) pickSettingsDir(kind string, dst *string) {
+	if u.pathPicking != "" {
+		return
+	}
+	u.pathPicking = kind
+	pick := u.pickDir
+	if pick == nil {
+		pick = pickFolder
+	}
+	apply := func(dir string, err error) {
+		u.pathPicking = ""
+		if err == nil && dir != "" {
+			*dst = dir
+		}
+	}
+	dispatch := u.dispatch
+	if dispatch == nil {
+		dir, err := pick()
+		apply(dir, err)
+		return
+	}
+	go func() {
+		dir, err := pick()
+		dispatch(func() { apply(dir, err) })
+	}()
 }
 
 // pickSettingsFile opens the native file picker off the UI thread and writes

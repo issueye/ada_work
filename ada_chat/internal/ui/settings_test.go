@@ -72,6 +72,32 @@ func TestUserPopoverHasSettingsEntries(t *testing.T) {
 	shot(t, tt, "agent-dialog.png")
 }
 
+// TestGeneralSettingsHasBotRoot 守住常规设置里的「机器人根目录」:字段与目录选择器
+// 都在常规设置里(不是 Agent 弹窗);选择与保存的路径见内部测试 settings_bot_root_test.go。
+func TestGeneralSettingsHasBotRoot(t *testing.T) {
+	a := baseApp(t)
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 780)
+	tt.Frame()
+
+	if err := tt.Click("老王"); err != nil {
+		t.Fatalf("点用户区失败: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("常规设置"); err != nil {
+		t.Fatalf("点常规设置失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	for _, want := range []string{"机器人根目录", "选择目录"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("常规设置缺少 %q: %v", want, tt.Texts())
+		}
+	}
+	shot(t, tt, "settings-bot-root.png")
+}
+
 // TestProviderDialogIndependent 守住「供应商」是独立弹窗:
 // 它显示供应商字段,且不显示 Agent 的路径字段。
 func TestProviderDialogIndependent(t *testing.T) {
