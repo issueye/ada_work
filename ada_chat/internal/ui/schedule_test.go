@@ -71,9 +71,9 @@ func TestScheduleDialog(t *testing.T) {
 	}
 	shot(t, tt, "schedule-dialog-added.png")
 
-	// 启停:切到停用。
-	if err := tt.Click("启停"); err != nil {
-		t.Fatalf("点启停失败: %v", err)
+	// 启停:启用中的任务按钮是「停用」,点一下切到停用。
+	if err := tt.Click("停用"); err != nil {
+		t.Fatalf("点停用失败: %v", err)
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
@@ -84,6 +84,16 @@ func TestScheduleDialog(t *testing.T) {
 		t.Fatalf("列表应显示停用状态")
 	}
 
+	// 停用后按钮变成「启用」,再点一次切回启用。
+	if err := tt.Click("启用"); err != nil {
+		t.Fatalf("点启用失败: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if list := a.Schedules(1); len(list) != 1 || !list[0].Enabled {
+		t.Fatalf("任务应已启用: %+v", list)
+	}
+
 	// 删除:清空。
 	if err := tt.Click("删除"); err != nil {
 		t.Fatalf("点删除失败: %v", err)
@@ -92,5 +102,44 @@ func TestScheduleDialog(t *testing.T) {
 	tt.Frame()
 	if list := a.Schedules(1); len(list) != 0 {
 		t.Fatalf("删除后应为空: %+v", list)
+	}
+}
+
+// TestScheduleCloseAfterMenuOpen 守住「从左侧用户菜单打开定时任务后,点一次关闭就生效」。
+// 旧实现没在 openSchedules 里收起 Popover:第一次点击只是把菜单关掉,弹窗要再点一次才关。
+func TestScheduleCloseAfterMenuOpen(t *testing.T) {
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir()}}
+	a.Sessions[0].BotID = 1
+
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 1180, 820)
+	tt.Frame()
+
+	if err := tt.Click("老王"); err != nil {
+		t.Fatalf("点用户区失败: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("定时任务"); err != nil {
+		t.Fatalf("点定时任务入口失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+
+	if _, ok := tt.Find("新建任务"); !ok {
+		t.Fatalf("定时任务弹窗应已打开")
+	}
+	if _, ok := tt.Find("明暗切换"); ok {
+		t.Fatalf("打开弹窗后 Popover 应已收起")
+	}
+
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatalf("点关闭失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("新建任务"); ok {
+		t.Fatalf("第一次点关闭就该收起弹窗")
 	}
 }

@@ -17,6 +17,9 @@ import (
 // openSchedules 打开「定时任务」对话框:列出当前机器人工作区的任务,
 // 并允许新增/启停/立即运行/删除。
 func (u *UI) openSchedules() {
+	// 和其它设置入口一致:先收起左下角菜单。Popover 开着时它的「点外面关闭」
+	// 会吃掉第一下点击,弹窗里的按钮要点两次才生效。
+	u.userMenu = false
 	u.schedUp = true
 	u.schedTitle, u.schedCron, u.schedPrompt, u.schedErr = "", "", "", ""
 }
@@ -68,7 +71,10 @@ func (u *UI) scheduleList(c *mui.Context, tk *theme.Tokens, bot *app.Bot, tasks 
 						if title == "" {
 							title = app.Clip(t.Prompt, 40)
 						}
-						mui.Text(c, title).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine()
+						// 标题占满剩余宽度并省略;否则长标题会把状态标签挤出可视区,
+						// 行里只剩一个「…」看不出任务是否启用。
+						mui.Text(c, title).Grow(1).Basis(0).MinWidth(0).
+							FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine()
 						color := display.TagGray
 						if t.Enabled {
 							color = display.TagSuccess
@@ -79,20 +85,30 @@ func (u *UI) scheduleList(c *mui.Context, tk *theme.Tokens, bot *app.Bot, tasks 
 						}
 						display.Tag(c, state, display.TagProps{
 							Variant: display.TagBorderless, Color: color, Size: theme.Small,
-						})
+						}).Shrink(0)
+						if _, err := app.ParseCron(t.Cron); err != nil {
+							display.Tag(c, "cron 非法", display.TagProps{
+								Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
+							}).Shrink(0)
+						}
 						if t.LastStatus == "error" {
 							display.Tag(c, "上次失败", display.TagProps{
 								Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
-							})
+							}).Shrink(0)
 						}
 					})
 					mui.Text(c, scheduleMeta(t)).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
 				})
+				// 启停按钮跟着当前状态走:启用中的任务显示「停用」,停用的显示「启用」。
+				toggleIcon, toggleLabel := lucide.CirclePause(), "停用"
+				if !t.Enabled {
+					toggleIcon, toggleLabel = lucide.CirclePlay(), "启用"
+				}
 				chosen := action.ActionIconGroup(c, action.ActionIconGroupProps{
 					Variant: action.GroupBorderless, Size: theme.Small,
 					Items: []action.ActionGroupItem{
 						{Key: "run:" + t.ID, Icon: lucide.Play(), Label: "立即运行"},
-						{Key: "toggle:" + t.ID, Icon: lucide.Pause(), Label: "启停"},
+						{Key: "toggle:" + t.ID, Icon: toggleIcon, Label: toggleLabel},
 						{Key: "delete:" + t.ID, Icon: lucide.Trash2(), Label: "删除"},
 					},
 				})
@@ -158,9 +174,12 @@ func (u *UI) scheduleForm(c *mui.Context, tk *theme.Tokens, bot *app.Bot) {
 }
 
 // scheduleMeta 是每行第二段的说明:cron、下次触发与上次运行。
+// cron 非法时不再算「下次触发」,直接标出来,免得列表看起来一切正常。
 func scheduleMeta(t app.ScheduleTask) string {
 	meta := t.Cron
-	if t.Enabled {
+	if _, err := app.ParseCron(t.Cron); err != nil {
+		meta += " · cron 非法"
+	} else if t.Enabled {
 		if next, ok, err := app.NextCron(t.Cron, time.Now()); err == nil && ok {
 			meta += " · 下次 " + next.Format("01-02 15:04")
 		}
