@@ -235,13 +235,11 @@ func (r *Runtime) init() error {
 	// 合成 root:副作用导入 surface + 每个 loader
 	var rootSrc strings.Builder
 	rootSrc.WriteString("import \"ada:surface\"\n")
-	loaderNames := make([]string, 0, len(r.pkg.Components))
 	for _, comp := range r.pkg.Components {
 		r.knownMu.Lock()
 		r.knownComps[comp.Name] = true
 		r.knownMu.Unlock()
 		loaderName := "adopt:" + comp.Name
-		loaderNames = append(loaderNames, loaderName)
 		loader, lerr := moejs.Compile(loaderName, r.loaderSource(comp))
 		if lerr != nil {
 			return fmt.Errorf("rt: 生成 %s 失败: %w", loaderName, lerr)

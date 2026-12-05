@@ -735,7 +735,9 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		})
 		// 面板默认是 mygo 素样式(space5 内边距、背景色、10 圆角);组件可以用
 		// background/radius/padding/gap 等布局属性把它调成宿主对话框的样子。
-		panel = applyLayout(panel, n.Props)
+		// Element 是指向节点的句柄,applyLayout 的方法原地改写节点,所以不必接住
+		// 返回值(弹层画在 overlay 层,下面返回的只是零尺寸占位)。
+		applyLayout(panel, n.Props)
 		if wasOpen != *ptr {
 			fireEvent(n, winID, "change", map[string]any{"value": *ptr}, fire)
 		}
