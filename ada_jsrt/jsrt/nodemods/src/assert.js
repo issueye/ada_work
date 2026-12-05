@@ -94,12 +94,17 @@ function assert(value, message) {
   }
 }
 
-// isDeepStrict 是 deepStrictEqual 的比较核心：不做隐式转换，处理循环引用。
-function isDeepStrict(a, b, memo) {
+// isDeep 是 deepStrictEqual 与(旧版、宽松的)deepEqual 的比较核心，处理循环引用。
+// strict 为 false 时原始值按 == 比较(Node 的 deepEqual 语义：1 与 "1" 相等)，
+// 对象的结构仍然要求一致。
+function isDeep(a, b, memo, strict) {
   if (Object.is(a, b)) return true;
-  if (typeof a !== typeof b) return false;
-  if (a === null || b === null) return false;
-  if (typeof a !== "object") return false;
+  const aObject = a !== null && typeof a === "object";
+  const bObject = b !== null && typeof b === "object";
+  if (!aObject || !bObject) {
+    // eslint-disable-next-line eqeqeq
+    return strict ? false : a == b;
+  }
 
   if (a instanceof Date || b instanceof Date) {
     return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
@@ -115,7 +120,7 @@ function isDeepStrict(a, b, memo) {
     const aEntries = [];
     a.forEach((v, k) => aEntries.push([k, v]));
     for (const [k, v] of aEntries) {
-      if (!b.has(k) || !isDeepStrict(v, b.get(k), memo)) return false;
+      if (!b.has(k) || !isDeep(v, b.get(k), memo, strict)) return false;
     }
     return true;
   }
@@ -128,7 +133,10 @@ function isDeepStrict(a, b, memo) {
   }
   if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
     if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b) || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    for (let i = 0; i < a.length; i++) {
+      // eslint-disable-next-line eqeqeq
+      if (strict ? a[i] !== b[i] : a[i] != b[i]) return false;
+    }
     return true;
   }
   if (Array.isArray(a) !== Array.isArray(b)) return false;
@@ -145,7 +153,7 @@ function isDeepStrict(a, b, memo) {
   if (aKeys.length !== bKeys.length) return false;
   for (const key of aKeys) {
     if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-    if (!isDeepStrict(a[key], b[key], memo)) return false;
+    if (!isDeep(a[key], b[key], memo, strict)) return false;
   }
   return true;
 }
@@ -177,23 +185,28 @@ function notEqual(actual, expected, message) {
 }
 
 function deepStrictEqual(actual, expected, message) {
-  if (!isDeepStrict(actual, expected)) {
+  if (!isDeep(actual, expected, undefined, true)) {
     innerFail(actual, expected, message, "deepStrictEqual");
   }
 }
 
 function notDeepStrictEqual(actual, expected, message) {
-  if (isDeepStrict(actual, expected)) {
+  if (isDeep(actual, expected, undefined, true)) {
     innerFail(actual, expected, message, "notDeepStrictEqual");
   }
 }
 
+// 旧版 deepEqual 是宽松比较:原始值按 == 相等即可(与 Node 一致)。
 function deepEqual(actual, expected, message) {
-  deepStrictEqual(actual, expected, message);
+  if (!isDeep(actual, expected, undefined, false)) {
+    innerFail(actual, expected, message, "deepEqual");
+  }
 }
 
 function notDeepEqual(actual, expected, message) {
-  notDeepStrictEqual(actual, expected, message);
+  if (isDeep(actual, expected, undefined, false)) {
+    innerFail(actual, expected, message, "notDeepEqual");
+  }
 }
 
 function matchesExpectation(err, expected) {
@@ -325,6 +338,9 @@ function doesNotReject(promiseOrFn, message) {
 
 function ifError(value) {
   if (value !== null && value !== undefined) {
+    // 与 Node 一致:传入的是错误就原样抛出,保留它的 code、stack 与身份,
+    // 调用方才能按 code 分支;包成 AssertionError 会把这些信息藏起来。
+    if (value instanceof Error) throw value;
     throw new AssertionError({ actual: value, expected: null, operator: "ifError", generatedMessage: true });
   }
 }

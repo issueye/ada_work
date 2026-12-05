@@ -203,7 +203,9 @@ export class StringDecoder {
       case "latin1":
         return { text: decodeLatin1(bytes), rest: new Uint8Array(0) };
       case "ascii": {
-        const text = decodeLatin1(bytes).replace(/[\u0080-\uFFFF]/g, "");
+        // Node 解码 ascii 是先清掉每个字节的最高位再按 latin1 解,不是把 ≥0x80 的字符丢掉。
+        let text = "";
+        for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i] & 0x7f);
         return { text, rest: new Uint8Array(0) };
       }
       case "hex": {

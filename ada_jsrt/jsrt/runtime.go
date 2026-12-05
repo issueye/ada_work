@@ -1412,6 +1412,40 @@ func isNodeAlias(spec string) bool {
 	return false
 }
 
+// nodePlatform / nodeOSType / nodeArch 把 Go 的 GOOS/GOARCH 换成 Node 的写法。
+// 脚本按 Node 的取值分支(os.platform() === "win32"、os.arch() === "x64");
+// 直接给它们 windows / amd64 会让这类判断在 Windows 与 x86-64 上全部落空。
+func nodePlatform(goos string) string {
+	if goos == "windows" {
+		return "win32"
+	}
+	return goos
+}
+
+func nodeOSType(goos string) string {
+	switch goos {
+	case "windows":
+		return "Windows_NT"
+	case "darwin":
+		return "Darwin"
+	case "linux":
+		return "Linux"
+	}
+	return goos
+}
+
+func nodeArch(goarch string) string {
+	switch goarch {
+	case "amd64":
+		return "x64"
+	case "386":
+		return "ia32"
+	case "mipsle":
+		return "mipsel"
+	}
+	return goarch
+}
+
 // installNode 安装 Node 内置模块。
 //
 // node:path / node:os / node:buffer 始终可用;node:fs 只有给出 FS 根时才会安装。
@@ -1421,9 +1455,9 @@ func isNodeAlias(spec string) bool {
 // 来做 Hold/Post,否则「异步」只是形状,结算时间无法保证。
 func (r *Runtime) installNode(raw *moejs.Runtime, loop *eventloop.Loop) error {
 	info := map[string]any{
-		"platform": runtime.GOOS,
-		"arch":     runtime.GOARCH,
-		"type":     runtime.GOOS,
+		"platform": nodePlatform(runtime.GOOS),
+		"arch":     nodeArch(runtime.GOARCH),
+		"type":     nodeOSType(runtime.GOOS),
 		"release":  "",
 		"version":  "",
 		"cpus":     runtime.NumCPU(),

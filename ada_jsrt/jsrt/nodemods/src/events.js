@@ -219,8 +219,10 @@ function on(emitter, name) {
   return iterator;
 }
 
-// getEventListeners(emitter, name)：返回 { eventName: [原始监听器] }。
+// getEventListeners(emitter, name)：给定单个事件名时返回它的监听器数组(Node 的签名与
+// 返回形状);省略事件名或传数组时返回 { eventName: [原始监听器] },这是本实现的扩展。
 function getEventListeners(emitter, name) {
+  if (typeof name === "string" || typeof name === "symbol") return emitter.listeners(name);
   const out = {};
   const names = name === undefined ? emitter.eventNames() : Array.isArray(name) ? name : [name];
   for (let i = 0; i < names.length; i += 1) {
