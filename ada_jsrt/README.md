@@ -2,7 +2,9 @@
 
 `ada_jsrt` 是一个**不依赖 Node、不依赖 CGO** 的脚本执行层：用 esbuild 把 TypeScript 降级成 ES2022，用 [moejs](https://github.com/MoeForge/moejs) 在 Go 进程内执行，并按 Node 的常用形状补齐内置模块与文件系统能力。
 
-本库从 `ada_go_v2/platform/{compile,jsrt}` 抽出，作为可被多个宿主复用的独立 Go 模块。它只依赖 `moejs`、`esbuild` 与标准库，不认识任何 agent/内核概念。
+本库从 `ada_go_v2/platform/{compile,jsrt}` 抽出，作为可被多个宿主复用的独立 Go 模块。它只依赖 `moejs`、`esbuild` 与标准库。
+
+运行时核心（编译、事件循环、Node 兼容层、权限）不认识任何 agent/内核概念；但 `jsrt.Host` 里另有一组为 Ada 宿主准备的桥接回调（`plan` / `session` / `llm` / `subagent` / `jobs` / `acp` 等，见「宿主能力」）。本库只负责把它们挂到 `__adaHost.*` 上并做 JSON 转发，语义与实现都在宿主侧，对应的 `ada:xxx` 模块也由宿主注册。
 
 ## 包结构
 
@@ -112,11 +114,14 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 
 回调在 JS worker goroutine 上执行，实现方必须自己保证线程安全；回调返回的 error 会变成 JS 异常。
 
+下表列全 `jsrt.Host` 的 53 个字段。前 17 行（22 个字段）是通用能力；最后一组「Ada 桥接」（13 行、31 个字段）是 Ada 宿主专用的：本库只把它们挂到 `__adaHost.<组>.<方法>` 上并做 JSON 转发，语义与实现都在宿主侧，对应的 `ada:xxx` ESM 模块也由宿主（`ada_go` 的 `platform/bridge`）注册。新增字段时同步更新这张表。
+
 | 字段 | JS 侧入口 | 说明 |
 | --- | --- | --- |
 | `Provide` | `ctx.provide(name, value)` | 对象上的函数成员变成可调用方法，其余成员按 JSON 暴露 |
 | `Emit` | `ctx.emit(event, payload)` | 广播事件 |
 | `On` | `ctx.on(event, fn)` | 注册「宿主 → JS」回调；`invoke` 可在任意 goroutine 调用 |
+| `OnBackground` | `ctx.on(event, fn, { background: true, timeoutMs })` | 后台监听：事件到达时宿主只做一次 JSON 拷贝就返回，处理在独立调用里跑（`timeoutMs` 是该次调用的预算）；宿主没给实现时 `ctx.on` 直接报错，不静默降级 |
 | `Effect` | `ctx.effect(label, fn)` | 登记清理函数，由宿主决定何时按逆序执行 |
 | `Waterfall` | `ctx.waterfall(event, fn)` | 注册可改写/否决的中间件，JS 侧同步调用 `next` |
 | `WaterfallPriority` | `ctx.waterfall(event, fn, priority)` | 可选：带优先级的注册（越大越先执行）；nil 时第三个参数被忽略 |
@@ -126,15 +131,32 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 | `HTTPDo` | `node:http` / `node:https` | 一次 HTTP(S) 请求，入参与返回值都是 JSON |
 | `DNSLookup` | `node:dns` / `node:dns/promises` | 域名解析 |
 | `NetDial` | `node:net` | 建立 TCP 连接，句柄由运行时登记、`Close` 时统一关闭 |
-| `TLSDial` | `node:tls` | 建立 TLS 连接；`ServerName`/`Insecure`/`ALPN` 来自 JS options |
+| `TLSDial` | `node:tls` | 建立 TLS 连接；`ServerName`/`Insecure`/`ALPN` 来自 JS options，`Timeout` 是「连接 + 握手」的合计上限（脚本的 `timeout` 或 `NetPermission.DialTimeout`，零值表示未指定），实现必须尊重它 |
+| `NetListen` | `node:net` 的 `createServer().listen()` | 监听一个 TCP 地址；未实现时 `net.createServer` 不可用 |
 | `TLSListen` | `node:tls` / `node:https` | TLS 监听与握手；返回 `NetListener`，服务端需 `LoopResident` |
 | `Secrets` | `ada:secrets` | 按名读取宿主 secret；没有服务时返回错误而不是空串 |
+| **Ada 桥接** | | 以下 13 行（31 个字段）是 Ada 宿主专用；其它宿主全部留空即可，脚本里对应的入口不会出现 |
+| `PlanGet` / `PlanSet` / `PlanUpdate` | `__adaHost.plan.get/set/update`（宿主包装成 `ada:plan`） | 会话计划的读取、整体替换与单步状态更新；计划属于会话，没有会话时返回错误 |
+| `SessionCurrent` / `SessionAppend` | `__adaHost.session.current/append`（`ada:session`） | 当前会话的 JSON 或 `"null"`；`Append` 只能写插件自有事件（kind 由宿主加前缀） |
+| `SessionHistory` / `SessionRecent` | `__adaHost.session.history/recent` | 只读事件接口，返回事件数组 JSON；读取范围与大小上限由宿主决定 |
+| `LLMComplete` | `__adaHost.llm.complete`（`ada:llm`） | 一次独立的非流式模型调用：入参是 messages 与 `{model, maxTokens, temperature}` 的 JSON；用哪个 provider、是否受策略约束由宿主决定 |
+| `StoreGet` / `StoreSet` / `StoreDelete` / `StoreList` | `ctx.store.*` / `__adaHost.store.*`（`ada:store`） | 插件私有 KV；值是 JSON 字符串，`Get` 在键不存在时返回 `"null"` |
+| `WorkspaceInfo` / `WorkspaceList` | `__adaHost.workspace.info/list`（`ada:workspace`） | 只读查询当前工作区、会话绑定与已配置列表；工作区根属于宿主选择，脚本没有切换能力 |
+| `ToolsList` / `ToolsInvoke` | `__adaHost.tools.list/invoke`（`ada:tools`） | 只读枚举与按名调用工具；内层工具仍走完整的 guard、审批、超时与作用域链 |
+| `SchedNext` | `__adaHost.sched.next`（`ada:sched`） | 计算 5 段 cron 的下一次触发（本地时间）；5 年内无解返回空串 |
+| `SubagentRun` | `__adaHost.subagent.run`（`ada:subagent`） | 一次子代理委派，入参是 `{agent, description, prompt, model, promptSuffix, tools, timeoutMs}` 的 JSON，返回 `subagent.Result` 的 JSON |
+| `JobsRun` / `JobsGet` / `JobsList` / `JobsWait` / `JobsCancel` / `JobsTakeCompleted` | `__adaHost.jobs.*`（`ada:jobs`） | 后台命令：经 shell seam（与前台同一条策略链）；job 状态只在 agent 进程内存里，重启即丢 |
+| `AcpRead` / `AcpWrite` / `AcpRun` / `AcpCaps` | `__adaHost.acp.*`（`ada:acp`） | ACP client 的反向能力；会话 id 取自当前工具调用，客户端能力在宿主侧再校验一次 |
+| `PromptSection` | `__adaHost.prompt.section`（`ada:prompt`） | 注册一条系统提示 section（Title/Body/Order）；比 `llm/request` waterfall 更适合「稳定说明」，不占 JS 调用 |
+| `Ask` / `Notify` | `__adaHost.ask.ask/notify`（`ada:ask`） | 向用户提问 / 发通知，入参是 spec 的 JSON |
 
 ## Node 内置模块
 
 - **moejs `node` 包直接提供**：`node:fs`、`node:fs/promises`、`node:buffer`（同时安装全局 `Buffer`）。
 - **本库自建**（`jsrt/nodemods`）：`node:path`、`node:os`、`node:events`、`node:util`、`node:assert`、`node:url`、`node:querystring`、`node:string_decoder`、`node:process`、`node:child_process`、`node:http`、`node:https`、`node:dns`、`node:dns/promises`、`node:net`、`node:tls`、`node:crypto`、`node:zlib`、`node:timers`、`node:timers/promises`、`node:stream`、`node:stream/promises`、`node:stream/web`、`node:readline`、`node:readline/promises`、`node:tty`、`node:perf_hooks`。
 - **`node:fs` 补齐层**（`fsx.js` + 宿主原生实现）：`mkdtemp`、`symlink`、`link`、`chmod`、`chown`、`truncate`、`utimes`、文件描述符族、`FileHandle`、`opendir`、文件流等。根固定为 `NodeFSOptions.Root`，脚本看到的是 `Mount`（默认 `/workspace`）；`fs.watch/watchFile` 在 `LoopResident` + `FSPermission.Watch` 下提供轮询实现，`unwatchFile` 可停止 `watchFile`。
+
+- **平台标识按 Node 的取值**：`os.platform()` / `process.platform` 在 Windows 上是 `win32`，`os.arch()` 在 x86-64 上是 `x64`，`os.type()` 是 `Windows_NT` / `Linux` / `Darwin`（不是 Go 的 `windows` / `amd64`），脚本可以按 Node 的习惯分支；
 
 进程级能力默认是关闭的：`process.exit` 默认抛错（`ExitRequest` 才请求关闭），`env` 只暴露 `EnvPermission` 白名单，没有 `worker_threads` / `inspector`。
 
@@ -168,6 +190,8 @@ go test ./...
 ```
 
 `compile` 覆盖 TS 降级与装饰器；`jsrt` 覆盖多模块、循环依赖、事件循环、`ctx.*`、服务、Node 内置模块与 fs 补齐。`-race` 也可直接跑。
+
+CI 见仓库根的 [`.github/workflows/libs.yml`](../.github/workflows/libs.yml)（与 `ada_plugin` 共用）：Linux 与 Windows 都跑 gofmt / vet / staticcheck / 测试，Linux 另跑 `-race`。
 
 ## 权限（部分实现）
 
@@ -204,7 +228,7 @@ rt, err := jsrt.New(ctx, jsrt.Options{
 - `node:net` 的 `connect` 现在是异步的（成功后 `connect` 事件，数据经 `readAsync` 泵以 `data` 事件到达，连接前写入会排队），支持 `signal` 中止；`read(n)` 保留为同步扩展；
 - `net.createServer/listen` 可用（需要 `Mode: LoopResident` 与 `NetPermission.Inbound + Listen`）；`http.createServer` 提供 HTTP/1.1 服务端，支持 keep-alive、chunked 请求/响应、`headersTimeout`/`requestTimeout` 与 `maxBodyBytes`；
 - `node:http`/`https` 客户端在 `LoopResident` 下为流式（请求体增量写入、响应 `data` 按到达顺序派发，支持 Content-Length/chunked）；Scoped 下仍是同步整包；`signal` 在请求真正发出前中止，服务端支持 keep-alive/chunked；
-- `node:tls` 的 `connect` 复用 `net.Socket`，由宿主 `Host.TLSDial` 完成握手，并补 `secureConnect`；`tls.createServer` 通过 `Host.TLSListen` 提供 TLS 服务端（需 `LoopResident`），`https.createServer` 复用同一监听器；
+- `node:tls` 的 `connect` 复用 `net.Socket`，由宿主 `Host.TLSDial` 完成握手，并补 `secureConnect`；`timeout`（没传时取 `NetPermission.DialTimeout`）覆盖「TCP 连接 + TLS 握手」的合计时长，超时错误码是 `ETIMEDOUT`；`tls.createServer` 通过 `Host.TLSListen` 提供 TLS 服务端（需 `LoopResident`），`https.createServer` 复用同一监听器；
 - `NetPermission.MaxConnections` / `MaxRequestBytes` / `MaxResponseBytes` 已接入连接预留与 HTTP 请求/响应体限制；
 - `FSPermission.MaxFileBytes` / `MaxOpenFiles` / `MaxDirEntries` 已在 fsx 的读写、fd、opendir/readdir 上强制，核心 `readFile/writeFile/appendFile/readdir` 的 sync/callback/promises 形态也加了配额包装；`MaxOpenFiles` 的核心 fs 瞬态 fd 仍由 Workers 限制；
 - `node:dns` 的回调形态与 `node:dns/promises` 已走宿主异步解析（`dnsLookupAsync`）；无回调调用仍保留同步便利返回。
