@@ -1,5 +1,10 @@
 # 脚本插件:git-helper(TS + 注入 moejs 模块)
 
+> **设计变更(2026-12-07)**:内置 git 工具将迁移到 `seam/git` +
+> `provider/git-gogit`(go-git),不再依赖系统 `git`;本文描述的是**当前**
+> TS + shell 实现。迁移计划、能力矩阵与无 git 降级见
+> [git-client.md](git-client.md)。迁移落地前,现有行为仍然有效。
+>
 > 示例插件,用于验证「脚本插件 + 注入 moejs 模块 + 工具注册」在真实环境下的链路。
 
 ## 1. 目的
