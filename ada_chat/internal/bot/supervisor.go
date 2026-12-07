@@ -329,8 +329,8 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	}
 	if team := s.app.TeamOfBot(b.ID); team != nil {
 		ws := s.app.EffectiveWorkspace(b)
-		// 团队工作区的 plugins/ 作为额外插件目录；copy 任务用副本里的 plugins/。
-		env = setEnv(env, "ADA_ACP_PLUGIN_DIRS", filepath.Join(ws, "plugins"))
+		// 项目自带的插件放 .ada/plugins；copy 任务用副本里的同一路径。
+		env = setEnv(env, "ADA_ACP_PLUGIN_DIRS", filepath.Join(ws, ".ada", "plugins"))
 		// MCP 配置跟工作区走:shared 用团队基准，copy 用任务副本（创建副本时物化）。
 		env = setEnv(env, "ADA_ACP_MCP_FILE", filepath.Join(ws, ".ada", "mcp.json"))
 		// copy/worktree 任务用工作区里的 .ada/memory.json（宿主物化/读回），

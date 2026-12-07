@@ -44,6 +44,7 @@
 
 ## 4. 存储与注入
 
+- 团队工作区 `.ada/plugins/` 通过 `ADA_ACP_PLUGIN_DIRS` 装配（成员进程与 copy 任务副本都是这一路径）；
 - 团队记忆：`<teamWorkspace>/.ada/team/memory.json`，宿主原子写；
 - 人可读视图：`<teamWorkspace>/.ada/team/memory.md`；
 - 每轮项目组前置说明注入最多 6 条/4 KiB 的摘要（固定优先 + 最近）；

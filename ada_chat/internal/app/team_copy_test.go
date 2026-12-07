@@ -193,10 +193,16 @@ func TestCopyTaskMaterializesMCPAndSkills(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(ws, ".ada", "skills", "demo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(ws, ".ada", "plugins", "project-status"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(ws, ".ada", "mcp.json"), []byte(`{"servers":{}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(ws, ".ada", "skills", "demo", "SKILL.md"), []byte("# demo"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, ".ada", "plugins", "project-status", "plugin.json"), []byte(`{"id":"project-status"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "物化", "x", "", false, nil)
@@ -208,6 +214,10 @@ func TestCopyTaskMaterializesMCPAndSkills(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(task.CopyPath, ".ada", "skills", "demo", "SKILL.md")); err != nil || string(got) != "# demo" {
 		t.Fatalf("skills 没复制: %v %s", err, got)
+	}
+	if got, err := os.ReadFile(filepath.Join(task.CopyPath, ".ada", "plugins", "project-status", "plugin.json")); err != nil ||
+		!strings.Contains(string(got), "project-status") {
+		t.Fatalf(".ada/plugins 没复制: %v %s", err, got)
 	}
 }
 

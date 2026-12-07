@@ -39,7 +39,7 @@ func TestBaseEnvUsesTeamWorkspace(t *testing.T) {
 	if got := envValue(sup.baseEnv(b), "ADA_ACP_DISABLE_PLUGINS"); !strings.Contains(got, "task-helper") {
 		t.Fatalf("团队成员应禁用共享任务文件工具, got %q", got)
 	}
-	if got := envValue(sup.baseEnv(b), "ADA_ACP_PLUGIN_DIRS"); got != filepath.Join(ws, "plugins") {
+	if got := envValue(sup.baseEnv(b), "ADA_ACP_PLUGIN_DIRS"); got != filepath.Join(ws, ".ada", "plugins") {
 		t.Fatalf("团队插件目录不对, got %q", got)
 	}
 	if got := envValue(sup.baseEnv(b), "ADA_ACP_MCP_FILE"); got != filepath.Join(ws, ".ada", "mcp.json") {
@@ -52,7 +52,7 @@ func TestBaseEnvUsesTeamWorkspace(t *testing.T) {
 	if got := envValue(sup.baseEnv(&clone), EnvWorkspace); got != copyPath {
 		t.Fatalf("任务实例应使用任务副本 cwd, got %q", got)
 	}
-	if got := envValue(sup.baseEnv(&clone), "ADA_ACP_PLUGIN_DIRS"); got != filepath.Join(copyPath, "plugins") {
+	if got := envValue(sup.baseEnv(&clone), "ADA_ACP_PLUGIN_DIRS"); got != filepath.Join(copyPath, ".ada", "plugins") {
 		t.Fatalf("任务实例插件目录应指向副本, got %q", got)
 	}
 	if got := envValue(sup.baseEnv(&clone), "ADA_ACP_MEMORY_FILE"); got != "" {

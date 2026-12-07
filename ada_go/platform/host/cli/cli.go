@@ -605,7 +605,10 @@ func loadExtraPlugins(manifests *[]*plugin.Manifest, getenv func(string) string)
 		}
 		extra, err := plugin.LoadDir(abs)
 		if err != nil {
-			return fmt.Errorf("读取 %s: %w", abs, err)
+			// 团队工作区里的插件是用户/agent 生成的，单个坏清单不能拖垮
+			// 整个成员进程：跳过该目录，把原因写到 stderr 供排查。
+			fmt.Fprintf(os.Stderr, "跳过无效团队插件目录 %s: %v\n", abs, err)
+			continue
 		}
 		for _, m := range extra {
 			if m == nil || m.Kind == "ui" || seen[m.ID] {

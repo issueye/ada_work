@@ -13,7 +13,7 @@
 | leader 如何指派 | 新工具 `team_assign`：宿主把任务写成成员的一条独立会话，默认**等待成员完成**并拿到结构化结果；一次模型步骤里可以并发派多个。 |
 | 共享文件 | 团队工作区是**基准**；默认每个任务在**项目副本**里执行，完成后按基线应用/标记冲突；`shared` 模式才直接在同一个目录里写。 |
 | 共享记忆 | **团队记忆 + 个人记忆**：团队记忆由宿主串行维护 `.ada/team/memory.json` 并注入摘要；个人记忆按机器人独立文件，`memory-*` 仍可用。 |
-| 共享插件 | 团队工作区的 `plugins/` 通过宿主注入 `ADA_ACP_PLUGIN_DIRS` 自动装配；创建团队时默认开启；`.ada/mcp.json`、`skills/`、`.ada/skills/` 随工作区共享。 |
+| 共享插件 | 团队工作区的 `.ada/plugins/` 通过宿主注入 `ADA_ACP_PLUGIN_DIRS` 自动装配；创建团队时默认开启；`.ada/mcp.json`、`skills/`、`.ada/skills/` 随工作区共享。 |
 | 并发 | 默认**项目副本隔离**：每个任务一份副本，任务间不共享可写文件；leader 决定并行或串行；`shared` 模式退回写集调度；跨进程用团队工作区锁。 |
 | 隔离模式 | `copy`（默认，项目副本）/ `shared`（同目录，写集 + 基线 + 检测）/ `worktree`（git 分支，**默认关闭**）。 |
 | 任务隔离 | **每个任务一条独立会话**；任务会话默认只读，防止用户输入干扰任务（“接管”是 P1）。 |
@@ -63,7 +63,7 @@ flowchart LR
   L --> W
   W --- F[文件/AGENTS.md]
   W --- MEM[.ada/team/memory.json<br/>MEMORY.md]
-  W --- P[plugins/ · .ada/mcp.json<br/>skills/]
+  W --- P[.ada/plugins · .ada/mcp.json<br/>skills/]
 ```
 
 | 概念 | 定义 |
@@ -92,7 +92,7 @@ flowchart LR
 1. 侧栏“项目组”标题右侧 `+`。
 2. 填名字、描述，选 **基准工作区**（默认 = 所选 leader 的当前工作区；也可以选别的目录）。
 3. 选 leader（单选），再勾成员（多选；已在其它项目组的机器人灰掉）。
-4. 隔离模式默认 **项目副本**（`copy`）；“共享插件”默认开，旁边一行风险提示：*团队工作区 `plugins/` 里的 TS 插件会在成员进程内运行；只加入你信任的目录。*
+4. 隔离模式默认 **项目副本**（`copy`）；“共享插件”默认开，旁边一行风险提示：*团队工作区 `.ada/plugins/` 里的 TS 插件会在成员进程内运行；只加入你信任的目录。*
 5. 创建后：写 `.ada/team/` 元数据、建 leader 会话、重启正在运行的成员进程（有在途轮次时先确认），并打开团队页。任务开始时才复制项目副本。
 
 > 默认用 leader 的工作区作为基准，是为了让 leader 不丢上下文。创建对话框必须显示一行：
@@ -251,15 +251,15 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 flowchart LR
   H[ada_chat Supervisor] -->|注入 env| P[ada acp 进程]
   P -->|loadTarget preset| M[内置插件]
-  P -->|ADA_ACP_PLUGIN_DIRS| E[LoadDir 团队 plugins/]
+  P -->|ADA_ACP_PLUGIN_DIRS| E[LoadDir 团队 .ada/plugins]
   E --> A[装配 Plan]
   M --> A
   A --> R[ACP Serve]
 ```
 
-- 团队工作区 `<teamWorkspace>/plugins/<id>/plugin.json` 是共享插件目录。
+- 团队工作区 `<teamWorkspace>/.ada/plugins/<id>/plugin.json` 是共享插件目录。
 - 宿主启动成员进程时加环境变量：
-  `ADA_ACP_PLUGIN_DIRS=<teamWorkspace>/plugins`（多个目录按平台路径分隔符：Windows `;`、Unix `:`）。
+  `ADA_ACP_PLUGIN_DIRS=<teamWorkspace>/.ada/plugins`（多个目录按平台路径分隔符：Windows `;`、Unix `:`）。
 - `ada acp` 在 `loadTarget` 之后、`assemble.Plan` 之前，把每个目录 `plugin.LoadDir` 进来的清单追加到列表；目录不存在就忽略。
 - 追加的插件仍受 preset 的 `enable`/`disable` 语义约束：preset 用了 `enable` 白名单时，把团队插件的 id 也追加进 `enable`，否则会被白名单挡掉；`disable` 优先级更高。
 - 团队设置里“共享插件”关闭时，不注入这个变量。
@@ -353,7 +353,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 - **省略** = 未声明（unmanaged）；
 - `readOnly: true` = 只读任务（不写）；
 - `writeSet: []` 且 `readOnly: false` = 在 `shared` 里按“未声明”处理；在 `copy` 里应用全部改动。
-- 保留路径不可写：`.ada/team/**`、`.ada/mcp.json`、`plugins/**`（团队记忆、任务产物、MCP、插件由宿主/用户维护）。
+- 保留路径不可写：`.ada/team/**`、`.ada/mcp.json`、`.ada/plugins/**`（团队记忆、任务产物、MCP、插件由宿主/用户维护）。
 
 重叠判定采用**保守**策略：能证明不相交才并行，否则按冲突处理。
 
@@ -445,7 +445,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
   - 通过 `session.FromContext(ctx)` 取当前会话 ID，读租约；
   - 没有租约（非团队）→ 直接放行；
   - 有租约 → 写/编辑/删除路径必须在 `writeSet` 内，否则拒绝并返回“超出任务写集”；
-  - 允许 `/tmp`、`.ada-tmp`；拒绝写 `.ada/team/**`、`.ada/mcp.json`、`plugins/**`；
+  - 允许 `/tmp`、`.ada-tmp`；拒绝写 `.ada/team/**`、`.ada/mcp.json`、`.ada/plugins/**`；
   - 由 preset 启用；`ADA_ACP_LEASE_DIR` 由宿主注入，指向团队租约目录。
 - shell 命令绕过 fs 装饰器：团队默认 `shell-guard.allowShell=false`；用户给成员开 shell 时，租约只对 fs 工具生效，shell 写入靠完成校验发现（文档必须写明，不假装拦住）。
 
@@ -487,7 +487,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 | `.ada/schedules.json` | `schedule-helper` | 团队成员**禁用 `schedule-helper`**；P1 再做宿主级团队定时任务 |
 | `.ada/mcp.json` | `chat-mcp` / 用户 | 仅宿主/UI 写；原子写；成员前置说明禁止直接改；完成校验发现越界 |
 | `skills/`、`.ada/skills/` | `skill-helper`（读）/ `skill_scaffold`（写） | 读共享；写按“leader/用户维护”约定；同名目录先检查 |
-| `plugins/` | 用户 / `plugin-helper` | 保留路径，任务不可写；改完重启成员；不做并发装配 |
+| `.ada/plugins/` | 用户 / `plugin-helper` | 保留路径，任务不可写；改完重启成员；不做并发装配 |
 | `AGENTS.md`、`README.md` | 成员 / 用户 | 普通文件：靠写集与基线 |
 | `state.json` | 宿主 | 单实例 + 原子写 + `.bak`（现有逻辑） |
 
@@ -555,7 +555,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
    - 先读回 `<copy>/.ada/memory.json` 到个人记忆权威文件（失败/取消也读回，避免丢失本轮的私人记忆）；
    - 对比副本与源 manifest，得到 `Changes`（新增/修改/删除）；
    - 若任务声明了 `writeSet`，写集外的改动记 `OutOfScope`，**默认不应用**，但副本保留供查看；
-   - 保留路径永远不应用：`.ada/**`（其中 `<copy>/.ada/memory.json` 由个人记忆读回单独处理）、`.ada/mcp.json`、`plugins/**`；只记 `OutOfScope`。
+   - 保留路径永远不应用：`.ada/**`（其中 `<copy>/.ada/memory.json` 由个人记忆读回单独处理）、`.ada/mcp.json`、`.ada/plugins/**`；只记 `OutOfScope`。
    - 应用规则（逐路径）：
      | 源文件当前状态 | 副本改动 | 动作 |
      |---|---|---|
@@ -580,7 +580,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 | 源码 | 任务副本 | 包括未跟踪文件；任务结束按规则应用 |
 | 团队记忆/任务/租约 | 主工作区 `.ada/team/` | 宿主访问，不进副本 |
 | 个人记忆 | 主工作区 `.ada/team/memory/private-<botID>.json` ↔ 副本 `.ada/memory.json` | §4.3 物化/读回 |
-| 插件 | 主工作区 `plugins/`（绝对路径） | `ADA_ACP_PLUGIN_DIRS` |
+| 插件 | 主工作区 `.ada/plugins/`（绝对路径） | `ADA_ACP_PLUGIN_DIRS` |
 | MCP | 主工作区 `.ada/mcp.json` | `ADA_ACP_MCP_FILE` |
 | 技能 | 副本里的 `skills/`、`.ada/skills/` | 复制时带上 |
 | 构建产物/依赖 | 排除项 | 副本里要重新安装；重构建任务不适合 copy 模式 |
@@ -677,7 +677,7 @@ sequenceDiagram
 | 源码 | 成员 worktree（分支快照） | 任务期间彼此不可见，合并后进入主工作区 |
 | 团队记忆 / 任务 / 租约 | 主工作区 `.ada/team/` | 宿主访问，不进 worktree |
 | 个人记忆 | 主工作区 `.ada/team/memory/private-<botID>.json` ↔ worktree `.ada/memory.json` | 按 §4.3 物化/读回 |
-| 插件 | 主工作区 `plugins/`（绝对路径） | `ADA_ACP_PLUGIN_DIRS` 指主工作区，不受 worktree 影响 |
+| 插件 | 主工作区 `.ada/plugins/`（绝对路径） | `ADA_ACP_PLUGIN_DIRS` 指主工作区，不受 worktree 影响 |
 | MCP | 主工作区 `.ada/mcp.json` | 新增 `ADA_ACP_MCP_FILE` 指向它；worktree 里不复制 token 文件 |
 | 技能 / AGENTS.md / README.md | worktree 的 git 快照 | **必须已提交**；未跟踪的团队技能在 worktree 里不可见 |
 | 构建产物 / node_modules / `.env` | 不在 worktree | 依赖要重新安装；需要本地未跟踪配置的任务不适合 worktree 模式 |
@@ -1230,12 +1230,12 @@ stateDiagram-v2
 | 工作区 | 团队工作区必须是已存在的目录；不允许嵌套在另一个团队工作区内 |
 | 进程 | 成员一人一进程；`copy` 任务级进程（cwd=副本）；权限档位仍按各自 `Permission`，加入团队不提升权限 |
 | 记忆 | 团队记忆所有成员可读、宿主单写；个人记忆只属于该 bot；删除限作者/leader；跨进程由团队工作区锁保护 |
-| 并发 | 默认项目副本隔离；`shared` 下写集必须是工作区相对路径，`.ada/team/**`、`.ada/mcp.json`、`plugins/**` 保留；`strict` 下写集不相交才并行 |
+| 并发 | 默认项目副本隔离；`shared` 下写集必须是工作区相对路径，`.ada/team/**`、`.ada/mcp.json`、`.ada/plugins/**` 保留；`strict` 下写集不相交才并行 |
 | 副本 | 复制前检查文件/字节上限；排除 `.git`/`node_modules` 等；副本不提交、不对外共享；应用时源文件冲突不覆盖 |
 | 锁 | 拿不到团队工作区锁时团队只读：禁止派单、写记忆、重启成员，避免双宿主互相覆盖 |
 | shell | 团队成员默认关闭 shell；`shared` 下 shell 写入不受 fs 租约约束，只靠完成校验发现；`copy` 下只改副本 |
 | worktree | 只在 git 仓库根、干净树上启用；宿主不替用户提交未跟踪改动；合并冲突时 abort，不留下半合并状态 |
-| 插件 | 创建团队时“共享插件”默认开启并提示风险；只加载 `<workspace>/plugins`，改完重启成员 |
+| 插件 | 创建团队时“共享插件”默认开启并提示风险；只加载 `<workspace>/.ada/plugins`，改完重启成员 |
 | 密钥 | 不共享 `Env`；团队记忆/任务说明会进多个模型上下文，**禁止写密钥**；`copy` 会把未跟踪的 `.env` 带进副本，必须排除；`.ada/mcp.json` 可能含 token |
 | 审批 | 成员仍需用户审批；审批弹窗归因到具体成员会话 |
 | 审计 | 任务 brief/result 落盘；后续可接 `audit-log`（P2） |

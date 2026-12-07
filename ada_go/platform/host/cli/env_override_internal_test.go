@@ -94,4 +94,24 @@ func TestLoadExtraPlugins(t *testing.T) {
 	if len(manifests) != 2 || manifests[1].ID != "team-extra" {
 		t.Fatalf("额外插件没加载: %#v", manifests)
 	}
+
+	bad := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bad, "plugin.json"), []byte(`{
+  "id": "bad-extra", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
+  "caps": ["fs.list"]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manifests = []*plugin.Manifest{{ID: "other"}}
+	if err := loadExtraPlugins(&manifests, func(k string) string {
+		if k == "ADA_ACP_PLUGIN_DIRS" {
+			return bad
+		}
+		return ""
+	}); err != nil {
+		t.Fatalf("坏插件目录不应拖垮宿主: %v", err)
+	}
+	if len(manifests) != 1 {
+		t.Fatalf("坏插件不应被加载: %#v", manifests)
+	}
 }

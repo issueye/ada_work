@@ -117,6 +117,13 @@ func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 			return err
 		}
 	}
+	// 项目自带的插件也要进副本，否则任务进程看不到 .ada/plugins 里的工具。
+	if srcPlugins := filepath.Join(src, ".ada", "plugins"); dirExists(srcPlugins) {
+		if err := copyTree(srcPlugins, filepath.Join(dst, ".ada", "plugins")); err != nil {
+			_ = os.RemoveAll(dst)
+			return err
+		}
+	}
 	// 个人记忆物化到任务工作区；任务结束后再合并回权威文件。
 	private := teamPersonalMemoryPath(t, task.BotID)
 	if data, rerr := os.ReadFile(private); rerr == nil {
@@ -356,10 +363,9 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 
 func teamTaskCanApply(rel string) bool {
 	rel = filepath.ToSlash(rel)
+	// .ada/ 是宿主管辖（记忆/技能/插件/MCP）；任务副本的改动不回写这里，
+	// 否则成员任务可以悄悄改掉别人的技能和插件。
 	if strings.HasPrefix(rel, ".ada/") || rel == ".ada" {
-		return false
-	}
-	if strings.HasPrefix(rel, "plugins/") || rel == "plugins" {
 		return false
 	}
 	for _, part := range strings.Split(rel, "/") {
