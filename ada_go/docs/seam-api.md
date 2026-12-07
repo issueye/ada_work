@@ -349,6 +349,12 @@ type Guard func(ctx context.Context, call CallInfo) error // 返回 EDENIED 即�
 - `Result.Content` 直接进 session（`tool/result` 事件），下轮由 `session`→`llm.Request` 还原。
 - `Details` 只给 UI/诊断，**不进模型上下文**（避免把调试信息喂给模型）。
 - `Status=denied|timeout|error` 也要以 `tool_result` 形态回给模型（模型需要知道失败原因），但不再重试。
+- `Content` 可以含 `llm.BlockImage`：`Resource` 是 base64 文件字节，`MimeType` 如 `image/png`。
+  图片只留在 Go 侧（AGENTS §5.6），由 provider 映射到各自的 wire 格式；`computer_screenshot`
+  是第一个消费者（[seam-computer.md](seam-computer.md)）。
+- `role=tool` 消息不能携带图片的 wire（例如 OpenAI Chat Completions）由 provider 负责改写：
+  文字留在 tool 消息，图片挪到紧随其后的一条 `role=user` 消息；`platform/bridge` 的
+  `ada:tools.invoke` 则把 image 块换成文字占位，避免 base64 过 JSON 边界。
 
 ### 3.3 执行管线（固定顺序，插件在固定点介入）
 

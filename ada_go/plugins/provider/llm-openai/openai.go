@@ -378,12 +378,31 @@ type wireUsage struct {
 	} `json:"prompt_tokens_details"`
 }
 
+// toolImageNote 顶替「只剩图片」的 tool 消息:OpenAI 不接受空 content 的 tool 消息。
+const toolImageNote = "工具返回的图片见随后的消息。"
+
 func toWireMessages(msgs []llm.Message) []wireMessage {
 	out := make([]wireMessage, 0, len(msgs))
+	// pending 攒着连续几条 tool 消息里的图片。OpenAI 兼容端点不接受 tool 消息带图
+	// (会直接 400),所以 tool 消息只发文字,图片挪到这组 tool 消息之后的一条 user
+	// 消息里;并行工具调用产生的多条 tool 结果因此只补一条。
+	var pending []wireContentPart
+	flush := func() {
+		if len(pending) == 0 {
+			return
+		}
+		out = append(out, wireMessage{Role: string(llm.RoleUser), Content: pending})
+		pending = nil
+	}
 	for _, m := range msgs {
+		isTool := m.Role == llm.RoleTool
+		if !isTool {
+			flush()
+		}
 		wm := wireMessage{Role: string(m.Role)}
 		var texts []string
 		var parts []wireContentPart
+		moved := 0
 		for _, b := range m.Content {
 			switch b.Kind {
 			case llm.BlockText:
@@ -392,12 +411,25 @@ func toWireMessages(msgs []llm.Message) []wireMessage {
 				if strings.TrimSpace(b.Resource) == "" {
 					continue
 				}
-				parts = append(parts, wireContentPart{
+				part := wireContentPart{
 					Type: "image_url", ImageURL: &wireImageURL{URL: imageDataURL(b)},
-				})
+				}
+				if isTool {
+					// 图片离开 tool 消息后就没有 tool_call_id 了,靠工具名把它对回那次调用。
+					if name := b.Meta["toolName"]; name != "" {
+						pending = append(pending, wireContentPart{Type: "text", Text: "工具 " + name + " 返回的图片:"})
+					}
+					pending = append(pending, part)
+					moved++
+					continue
+				}
+				parts = append(parts, part)
 			}
 		}
 		text := strings.Join(texts, "\n")
+		if isTool && text == "" && moved > 0 {
+			text = toolImageNote
+		}
 		if len(parts) == 0 {
 			wm.Content = text
 		} else {
@@ -429,6 +461,7 @@ func toWireMessages(msgs []llm.Message) []wireMessage {
 		}
 		out = append(out, wm)
 	}
+	flush()
 	return out
 }
 

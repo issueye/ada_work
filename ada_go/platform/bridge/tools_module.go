@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -93,7 +94,7 @@ func hostToolsInvoke(reg *tools.Registry, ctx context.Context, cur tools.CallInf
 	if err != nil {
 		return "", err
 	}
-	payload := map[string]any{"status": res.Status, "content": res.Content}
+	payload := map[string]any{"status": res.Status, "content": stripImages(res.Content)}
 	if len(res.Details) > 0 {
 		payload["details"] = res.Details
 	}
@@ -102,4 +103,29 @@ func hostToolsInvoke(reg *tools.Registry, ctx context.Context, cur tools.CallInf
 		return "", fmt.Errorf("ada:tools.invoke 编码失败: %w", err)
 	}
 	return string(body), nil
+}
+
+// stripImages 把 image 块换成文字占位。
+//
+// ada:tools.invoke 的结果要整份转成 JSON 交给脚本,图片的 base64 有几百 KB 到 1 MB:
+// 既触发 AGENTS §5.6 的「大对象不过 JSON 边界」,脚本也拿不到像素(只能看到一个字符串)。
+// 模型需要看图时应直接调用 computer_screenshot,那条路径的 image 块留在 Go 侧,
+// 由 agent-loop 原样渲染进模型消息。
+func stripImages(blocks []llm.Block) []llm.Block {
+	out := make([]llm.Block, 0, len(blocks))
+	for _, block := range blocks {
+		if block.Kind != llm.BlockImage {
+			out = append(out, block)
+			continue
+		}
+		kind := block.MimeType
+		if kind == "" {
+			kind = "图片"
+		}
+		out = append(out, llm.Block{
+			Kind: llm.BlockText,
+			Text: "(已省略 " + kind + " 图片:图片不能经 ada:tools 传给脚本,需要看图请直接调用 computer_screenshot。)",
+		})
+	}
+	return out
 }

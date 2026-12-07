@@ -1,0 +1,14 @@
+{
+  "id": "computer-helper",
+  "name": "computer-helper",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "tools"
+    ],
+    "optional": [
+      "computer"
+    ]
+  }
+}

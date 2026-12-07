@@ -424,7 +424,11 @@ try {
         (($workspacePreset | ConvertTo-Json -Depth 10) + "`n"), $utf8)
     # acp-release:在 agent-release 基础上额外启用 agent-control / seam-acp / seam-approval,
     # 让 `ada acp` 的 ACP 控制层(control 服务 / 编辑器能力 / 审批路由)可用;否则报"没有 control 服务"。
-    $acpAllow = $agentAllow + @("agent-control", "seam-acp", "seam-approval", "acp-helper", "bot-helper")
+    # computer 截屏只进桌面线:agent-release 没有审批通道,computer-guard 会恒拒绝。
+    $acpAllow = $agentAllow + @(
+        "agent-control", "seam-acp", "seam-approval", "acp-helper", "bot-helper",
+        "seam-computer", "computer-win32", "computer-guard", "computer-helper"
+    )
     $missingAcp = @($acpAllow | Where-Object { $_ -notin $ids })
     if ($missingAcp.Count -gt 0) {
         throw "acp allowlist 引用了不存在的插件: $($missingAcp -join ', ')"
@@ -437,8 +441,10 @@ try {
     foreach ($key in $agentPatch["system-prompt"].Keys) {
         $acpSystemPrompt[$key] = $agentPatch["system-prompt"][$key]
     }
-    $acpSystemPrompt.tools = $acpSystemPrompt.tools + "`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。"
+    $acpSystemPrompt.tools = $acpSystemPrompt.tools + "`n屏幕:`n- 用户问「屏幕上是什么」或需要看界面时,先 computer_displays 选屏,再 computer_screenshot;首次会请求授权(完全权限档除外)。`n- 小字看不清时用 region 只截关心的区域(物理像素,原点在所选显示器左上角),局部不会被缩小。`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。"
     $acpPatch["system-prompt"] = $acpSystemPrompt
+    # 每个会话首次截屏问一次;桌面端「完全权限」档由 computer-guard 直接放行。
+    $acpPatch["computer-guard"] = @{ approval = "session" }
     $acpPreset = [ordered]@{
         name = "acp-release"
         plugins = @("../plugins")

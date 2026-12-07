@@ -1,0 +1,15 @@
+{
+  "id": "computer-guard",
+  "name": "computer-guard",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "computer"
+    ],
+    "optional": [
+      "sandbox",
+      "approval"
+    ]
+  }
+}

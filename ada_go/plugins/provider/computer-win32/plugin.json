@@ -1,0 +1,11 @@
+{
+  "id": "computer-win32",
+  "name": "computer-win32",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "computer"
+    ]
+  }
+}

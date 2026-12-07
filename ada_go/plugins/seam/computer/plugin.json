@@ -1,0 +1,10 @@
+{
+  "id": "seam-computer",
+  "name": "seam-computer",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {},
+  "provide": [
+    "computer"
+  ]
+}

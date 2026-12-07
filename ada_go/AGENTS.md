@@ -114,6 +114,8 @@
 | [tool-tool-helper.md](docs/tool-tool-helper.md) | TS 工具插件:tool-helper 的 tool_find / tool_exec(ada:tools) |
 | [tool-acp-helper.md](docs/tool-acp-helper.md) | TS 工具插件:acp-helper 的 acp_read_file / acp_write_file / acp_run(经 `ada:acp`) |
 | [tool-bot-helper.md](docs/tool-bot-helper.md) | Go 工具插件:bot-helper(桌面宿主的 bot_list / bot_send / bot_read / bot_add / bot_update / bot_wake,发送方由 ACP 会话绑定,新建与修改受权限上限约束) |
+| [seam-computer.md](docs/seam-computer.md) | computer 能力:seam/computer、computer-win32 与 computer-guard(显示器枚举、截屏、授权、测试矩阵与扩展路径) |
+| [tool-computer-helper.md](docs/tool-computer-helper.md) | Go 工具插件:computer-helper(computer_displays / computer_screenshot;图片进模型上下文,首次截图走审批) |
 | [plan-plugin.md](docs/plan-plugin.md) | core/plan:会话级计划、plan_set/update/show、ACP plan 映射 |
 | [bridge-session-store.md](docs/bridge-session-store.md) | bridge:`ada:session` 会话身份/插件事件、`ctx.store`/`ada:store` 私有 KV |
 | [node-compat.md](docs/node-compat.md) | Node 内置模块兼容层:node:fs/path/os/events/util 等 |
@@ -149,6 +151,7 @@
 | [tool-ask-helper.md](docs/tool-ask-helper.md) | Go 工具插件:ask_user / confirm / notify_user |
 | [caps.md](docs/caps.md) | M5 能力授权:caps 语法、信任等级与 Broker |
 | [install.md](docs/install.md) | M5 安装与签名:清单/摘要/Ed25519/原子安装 |
+| [third-party-licenses.md](docs/third-party-licenses.md) | 第三方许可证与代码出处(koma 的截屏 GDI 实现、依赖许可) |
 | [packaging.md](docs/packaging.md) | 编译与发布打包:builtins 自动导出清单、发布 preset 与包内自检 |
 
 ---

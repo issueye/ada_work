@@ -14,6 +14,7 @@ import (
 	approvalgate "github.com/issueye/ada_go_v2/plugins/policy/approval-gate"
 	auditlog "github.com/issueye/ada_go_v2/plugins/policy/audit-log"
 	capsgate "github.com/issueye/ada_go_v2/plugins/policy/caps-gate"
+	computerguard "github.com/issueye/ada_go_v2/plugins/policy/computer-guard"
 	fsobserve "github.com/issueye/ada_go_v2/plugins/policy/fs-observe"
 	fsredact "github.com/issueye/ada_go_v2/plugins/policy/fs-redact"
 	fssandbox "github.com/issueye/ada_go_v2/plugins/policy/fs-sandbox"
@@ -28,6 +29,7 @@ import (
 	approvaldeny "github.com/issueye/ada_go_v2/plugins/provider/approval-deny"
 	askcli "github.com/issueye/ada_go_v2/plugins/provider/ask-cli"
 	capsstatic "github.com/issueye/ada_go_v2/plugins/provider/caps-static"
+	computerwin32 "github.com/issueye/ada_go_v2/plugins/provider/computer-win32"
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
@@ -42,6 +44,7 @@ import (
 	seamacp "github.com/issueye/ada_go_v2/plugins/seam/acp"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	seamask "github.com/issueye/ada_go_v2/plugins/seam/ask"
+	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
 	seamprompts "github.com/issueye/ada_go_v2/plugins/seam/prompts"
@@ -53,6 +56,7 @@ import (
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
 	bothelper "github.com/issueye/ada_go_v2/plugins/tool/bot-helper"
+	computerhelper "github.com/issueye/ada_go_v2/plugins/tool/computer-helper"
 )
 
 // Plugins 返回编译进宿主的内置 Go 插件注册表。
@@ -107,6 +111,10 @@ func Plugins() map[string]func() kernel.Plugin {
 		"fs-observe":       fsobserve.Plugin,
 		"shell-redact":     shellredact.Plugin,
 		"shell-observe":    shellobserve.Plugin,
+		"seam-computer":    seamcomputer.Plugin,
+		"computer-win32":   computerwin32.Plugin,
+		"computer-guard":   computerguard.Plugin,
+		"computer-helper":  computerhelper.Plugin,
 	}
 }
 
