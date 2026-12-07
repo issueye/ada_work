@@ -80,6 +80,7 @@ Go 与 TS 必须实现同一组方法：
 | `session.load` | `{sessionId, cwd?}` | `SessionInfo` |
 | `session.list` | `{}` | `SessionInfo[]` |
 | `session.prompt` | `PromptRequest` | `TurnResult` |
+| `session.inject` | `{sessionId, text}` | `{injected:true}` |
 | `session.history` | `{sessionId}` | `Update[]` |
 | `session.cancel` | `{sessionId}` | `{}` |
 | `session.permission` | `PermissionRequest` | `PermissionDecision` |
@@ -190,6 +191,7 @@ session/new         -> Client.Create(cwd 经 workspace.Locator 映射为工作�
 session/list        -> Client.List(按 cwd 过滤)
 session/load        -> Client.Load(cwd 可选,重新绑定工作区) + Client.History,回放 session/update 后返回 null
 session/prompt      -> Client.Prompt
+session/inject      -> Client.Inject(向运行中的 turn 追加 user 事件)
 session/cancel      -> Client.Cancel
 session/update      <- control/update 事件
   assistant/delta   -> agent_message_chunk
@@ -233,6 +235,10 @@ session/update      <- control/update 事件
 
 同一会话同时只允许一轮 prompt：第二个并发 `session/prompt` 返回 `EINVALID`，
 避免事件、取消与历史互相踩踏。
+
+`session/inject` 是 prompt 进行中的补充上下文：`agent-control` 把一段 user 事件
+追加到当前 turn，不另起 turn；`agent-loop` 在下一步 `render(sess)` 时读到它。
+它只允许在 `m.cancel != nil`（有运行中 prompt）时调用，否则返回 `EINVALID`。
 
 `session/load` 的响应是 `null`：先按 `session.history` 回放 `session/update`，再返回。
 回放把 `user/message` 映射成 `user_message_chunk` 并跳过 `turn/*`、`step/*` 等

@@ -1,0 +1,632 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// 项目组的规模与隔离模式。任务/记忆的常量在各自的文件里。
+const (
+	MaxTeams       = 8
+	MaxTeamMembers = 8
+
+	TeamIsolationCopy     = "copy"
+	TeamIsolationShared   = "shared"
+	TeamIsolationWorktree = "worktree"
+
+	TeamRoleLeader = "leader"
+	TeamRoleMember = "member"
+)
+
+// Team 是一个项目组：共享基准工作区 + 一个 leader + 若干成员机器人。
+//
+// 成员自己的 Bot.Workspace 不被改写；进程实际使用的目录由 EffectiveWorkspace
+// 决定（copy 默认会在任务里换成任务副本，见后续 team_task.go）。
+type Team struct {
+	ID          int          `json:"id"`
+	Name        string       `json:"name"`
+	Description string       `json:"description,omitempty"`
+	Workspace   string       `json:"workspace"`
+	LeaderID    int          `json:"leaderId"`
+	Members     []TeamMember `json:"members,omitempty"`
+	// SessionID 是 leader 的主会话；被删后下次打开团队页时重建。
+	SessionID int    `json:"sessionId,omitempty"`
+	Icon      string `json:"icon,omitempty"`
+	Color     string `json:"color,omitempty"`
+	// SharePlugins 在创建团队时默认开启；false 才关闭共享插件。
+	SharePlugins bool `json:"sharePlugins,omitempty"`
+	// Isolation 是隔离模式：copy（默认，项目副本）| shared（同目录）| worktree（git 分支，默认关闭）。
+	Isolation string    `json:"isolation,omitempty"`
+	CreatedAt time.Time `json:"createdAt,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+}
+
+// TeamMember 是项目组里的一个机器人；leader 也是成员，role 为 leader。
+type TeamMember struct {
+	BotID    int       `json:"botId"`
+	Role     string    `json:"role"`
+	JoinedAt time.Time `json:"joinedAt,omitempty"`
+}
+
+// TeamInput 是创建/修改项目组的输入；Members 必须包含 LeaderID。
+type TeamInput struct {
+	Name         string
+	Description  string
+	Workspace    string
+	LeaderID     int
+	Members      []int
+	Icon         string
+	Color        string
+	SharePlugins *bool
+	Isolation    string
+}
+
+// TeamByID 返回项目组；不存在时返回 nil。
+func (a *App) TeamByID(id int) *Team {
+	for _, t := range a.Teams {
+		if t != nil && t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+// TeamOfBot 返回机器人所属的项目组；一个机器人最多属于一个项目组。
+func (a *App) TeamOfBot(botID int) *Team {
+	if botID == 0 {
+		return nil
+	}
+	for _, t := range a.Teams {
+		if t != nil && t.HasMember(botID) {
+			return t
+		}
+	}
+	return nil
+}
+
+// HasMember 判断机器人是不是项目组成员。
+func (t *Team) HasMember(botID int) bool {
+	if t == nil {
+		return false
+	}
+	for _, m := range t.Members {
+		if m.BotID == botID {
+			return true
+		}
+	}
+	return false
+}
+
+// MemberRole 返回成员角色；不是成员时为空。
+func (t *Team) MemberRole(botID int) string {
+	if t == nil {
+		return ""
+	}
+	for _, m := range t.Members {
+		if m.BotID == botID {
+			return m.Role
+		}
+	}
+	return ""
+}
+
+// MemberIDs 返回成员 id 的稳定副本（按加入顺序）。
+func (t *Team) MemberIDs() []int {
+	if t == nil {
+		return nil
+	}
+	out := make([]int, 0, len(t.Members))
+	for _, m := range t.Members {
+		out = append(out, m.BotID)
+	}
+	return out
+}
+
+// EffectiveWorkspace 返回机器人进程实际使用的工作区：
+// 正式版会按 copy/worktree 任务细分；当前先返回项目组基准工作区。
+func (a *App) EffectiveWorkspace(b *Bot) string {
+	if b == nil {
+		return ""
+	}
+	if b.TaskWorkspace != "" {
+		return b.TaskWorkspace
+	}
+	if t := a.TeamOfBot(b.ID); t != nil {
+		return t.Workspace
+	}
+	return b.Workspace
+}
+
+// CreateTeam 创建项目组并落盘。成员必须包含 leader，且所有机器人都不在其它项目组。
+func (a *App) CreateTeam(in TeamInput) (*Team, error) {
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return nil, fmt.Errorf("项目组名字不能为空")
+	}
+	if len([]rune(name)) > 48 {
+		return nil, fmt.Errorf("项目组名字不能超过 48 个字符")
+	}
+	if a.teamNameTaken(name, 0) {
+		return nil, fmt.Errorf("已有同名项目组: %s", name)
+	}
+	if len(a.Teams) >= MaxTeams {
+		return nil, fmt.Errorf("项目组数量已达上限 %d", MaxTeams)
+	}
+	ws, err := a.teamWorkspace(in.Workspace, 0)
+	if err != nil {
+		return nil, err
+	}
+	leader := in.LeaderID
+	if leader == 0 {
+		return nil, fmt.Errorf("必须选择一个 leader")
+	}
+	if a.BotByID(leader) == nil {
+		return nil, fmt.Errorf("leader 机器人不存在")
+	}
+	members, err := a.teamMembers(leader, in.Members, 0)
+	if err != nil {
+		return nil, err
+	}
+	now := a.now()
+	t := &Team{
+		ID:          a.id(),
+		Name:        name,
+		Description: strings.TrimSpace(in.Description),
+		Workspace:   ws,
+		LeaderID:    leader,
+		Members:     members,
+		Icon:        in.Icon,
+		Color:       in.Color,
+		Isolation:   normalizeTeamIsolation(in.Isolation),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if in.SharePlugins == nil || *in.SharePlugins {
+		t.SharePlugins = true
+	}
+	if err := ensureTeamDirs(t); err != nil {
+		return nil, err
+	}
+	a.Teams = append(a.Teams, t)
+	for _, id := range t.MemberIDs() {
+		if b := a.BotByID(id); b != nil {
+			b.TeamID = t.ID
+			a.stopForTeamWorkspaceChange(id)
+		}
+	}
+	a.persist()
+	return t, nil
+}
+
+// UpdateTeam 只改资料字段；工作区/成员/leader 有各自的入口，避免一次改太多。
+func (a *App) UpdateTeam(id int, in TeamInput) (*Team, error) {
+	t := a.TeamByID(id)
+	if t == nil {
+		return nil, fmt.Errorf("项目组不存在")
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return nil, fmt.Errorf("项目组名字不能为空")
+	}
+	if len([]rune(name)) > 48 {
+		return nil, fmt.Errorf("项目组名字不能超过 48 个字符")
+	}
+	if a.teamNameTaken(name, id) {
+		return nil, fmt.Errorf("已有同名项目组: %s", name)
+	}
+	t.Name = name
+	t.Description = strings.TrimSpace(in.Description)
+	t.Icon, t.Color = in.Icon, in.Color
+	if in.SharePlugins != nil {
+		t.SharePlugins = *in.SharePlugins
+	}
+	if strings.TrimSpace(in.Isolation) != "" {
+		t.Isolation = normalizeTeamIsolation(in.Isolation)
+	}
+	t.UpdatedAt = a.now()
+	a.persist()
+	return t, nil
+}
+
+// DeleteTeam 删除项目组记录；不删工作区、不删机器人，但清掉它名下的任务和会话。
+func (a *App) DeleteTeam(id int) error {
+	for i, t := range a.Teams {
+		if t == nil || t.ID != id {
+			continue
+		}
+		for _, task := range a.Tasks {
+			if task == nil || task.TeamID != id {
+				continue
+			}
+			if task.Status == TeamTaskRunning {
+				if a.Engine != nil && task.Turn != 0 {
+					_ = a.Engine.Cancel(task.BotID, task.Turn)
+				}
+				if engine, ok := a.Engine.(BotTaskEngine); ok {
+					if b := a.BotByID(task.BotID); b != nil {
+						clone := *b
+						clone.TaskID = task.ID
+						clone.TaskWorkspace = task.CopyPath
+						_ = engine.StopTask(&clone, task.ID)
+					}
+				}
+			}
+			_ = os.RemoveAll(teamTaskCopyDir(t, task.ID))
+			_ = os.RemoveAll(teamTaskDir(t, task.ID))
+			a.closeTeamTaskWait(task)
+		}
+		tasks := a.Tasks[:0]
+		for _, task := range a.Tasks {
+			if task != nil && task.TeamID != id {
+				tasks = append(tasks, task)
+			}
+		}
+		a.Tasks = tasks
+		sessions := a.Sessions[:0]
+		removedActive := false
+		for _, s := range a.Sessions {
+			if s != nil && s.TeamID == id {
+				if s.ID == a.ActiveID {
+					removedActive = true
+				}
+				continue
+			}
+			sessions = append(sessions, s)
+		}
+		a.Sessions = sessions
+		if removedActive {
+			a.ActiveID = 0
+		}
+		for _, botID := range t.MemberIDs() {
+			if b := a.BotByID(botID); b != nil && b.TeamID == t.ID {
+				b.TeamID = 0
+				a.stopForTeamWorkspaceChange(botID)
+			}
+		}
+		a.Teams = append(a.Teams[:i], a.Teams[i+1:]...)
+		a.persist()
+		return nil
+	}
+	return fmt.Errorf("项目组不存在")
+}
+
+// SetTeamWorkspace 修改基准工作区；项目组有运行中任务时由调用方先确认。
+func (a *App) SetTeamWorkspace(id int, workspace string) error {
+	t := a.TeamByID(id)
+	if t == nil {
+		return fmt.Errorf("项目组不存在")
+	}
+	ws, err := a.teamWorkspace(workspace, id)
+	if err != nil {
+		return err
+	}
+	t.Workspace = ws
+	if err := ensureTeamDirs(t); err != nil {
+		return err
+	}
+	t.UpdatedAt = a.now()
+	for _, id := range t.MemberIDs() {
+		a.stopForTeamWorkspaceChange(id)
+	}
+	a.persist()
+	return nil
+}
+
+// AddTeamMember 把机器人加入项目组；不能同时在两个项目组。
+func (a *App) AddTeamMember(teamID, botID int) error {
+	t := a.TeamByID(teamID)
+	if t == nil {
+		return fmt.Errorf("项目组不存在")
+	}
+	if a.BotByID(botID) == nil {
+		return fmt.Errorf("机器人不存在")
+	}
+	if t.HasMember(botID) {
+		return fmt.Errorf("机器人已经在项目组里")
+	}
+	if other := a.TeamOfBot(botID); other != nil {
+		return fmt.Errorf("机器人已在项目组「%s」里", other.Name)
+	}
+	if len(t.Members) >= MaxTeamMembers {
+		return fmt.Errorf("项目组成员已达上限 %d", MaxTeamMembers)
+	}
+	t.Members = append(t.Members, TeamMember{BotID: botID, Role: TeamRoleMember, JoinedAt: a.now()})
+	if b := a.BotByID(botID); b != nil {
+		b.TeamID = t.ID
+		a.stopForTeamWorkspaceChange(botID)
+	}
+	t.UpdatedAt = a.now()
+	a.persist()
+	return nil
+}
+
+// RemoveTeamMember 移出成员；leader 必须先转移，避免项目组没有 leader。
+func (a *App) RemoveTeamMember(teamID, botID int) error {
+	t := a.TeamByID(teamID)
+	if t == nil {
+		return fmt.Errorf("项目组不存在")
+	}
+	if t.LeaderID == botID {
+		return fmt.Errorf("先转移 leader 再移出")
+	}
+	for i, m := range t.Members {
+		if m.BotID != botID {
+			continue
+		}
+		t.Members = append(t.Members[:i], t.Members[i+1:]...)
+		if b := a.BotByID(botID); b != nil && b.TeamID == t.ID {
+			b.TeamID = 0
+			a.stopForTeamWorkspaceChange(botID)
+		}
+		t.UpdatedAt = a.now()
+		a.persist()
+		return nil
+	}
+	return fmt.Errorf("机器人不在项目组里")
+}
+
+// SetTeamLeader 把 leader 转给现有成员，并同步 Members 里的 role。
+func (a *App) SetTeamLeader(teamID, botID int) error {
+	t := a.TeamByID(teamID)
+	if t == nil {
+		return fmt.Errorf("项目组不存在")
+	}
+	if !t.HasMember(botID) {
+		return fmt.Errorf("leader 必须是项目组成员")
+	}
+	for i := range t.Members {
+		if t.Members[i].BotID == botID {
+			t.Members[i].Role = TeamRoleLeader
+		} else if t.Members[i].Role == TeamRoleLeader {
+			t.Members[i].Role = TeamRoleMember
+		}
+	}
+	t.LeaderID = botID
+	t.UpdatedAt = a.now()
+	a.persist()
+	return nil
+}
+
+// TeamSnapshot 返回给 UI/测试的只读成员列表（按加入顺序）。
+func (a *App) TeamSnapshot(id int) ([]TeamMember, bool) {
+	t := a.TeamByID(id)
+	if t == nil {
+		return nil, false
+	}
+	return append([]TeamMember(nil), t.Members...), true
+}
+
+// TeamBots 返回项目组的成员机器人（顺序与 Members 一致）。
+func (a *App) TeamBots(id int) []*Bot {
+	t := a.TeamByID(id)
+	if t == nil {
+		return nil
+	}
+	out := make([]*Bot, 0, len(t.Members))
+	for _, m := range t.Members {
+		if b := a.BotByID(m.BotID); b != nil {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// OpenTeamChat 打开项目组的 leader 主会话；没有时新建一条。
+// 团队页/侧栏都用它，避免每次点项目组都新建会话。
+func (a *App) OpenTeamChat(teamID int) *Session {
+	t := a.TeamByID(teamID)
+	if t == nil {
+		return nil
+	}
+	if s := a.SessionByID(t.SessionID); s != nil && s.TeamID == t.ID && !s.Archived {
+		a.SelectSession(s.ID)
+		return s
+	}
+	leader := a.BotByID(t.LeaderID)
+	if leader == nil {
+		return nil
+	}
+	s := &Session{
+		ID: a.id(), Title: "项目组 · " + t.Name, Preview: "项目组 leader 会话",
+		Updated: a.now(), BotID: leader.ID, TeamID: t.ID,
+	}
+	a.Sessions = append([]*Session{s}, a.Sessions...)
+	t.SessionID = s.ID
+	t.UpdatedAt = a.now()
+	a.SelectSession(s.ID)
+	a.persist()
+	return s
+}
+
+// stopForTeamWorkspaceChange 在成员加入/退出/换基准工作区时停掉旧进程:
+// 进程的 cwd 在启动时确定，不重启就会继续用旧目录。
+func (a *App) stopForTeamWorkspaceChange(botID int) {
+	b := a.BotByID(botID)
+	if b == nil {
+		return
+	}
+	if b.State == BotRunning || b.State == BotStarting {
+		a.StopBot(botID)
+	}
+}
+
+func (a *App) teamNameTaken(name string, exceptID int) bool {
+	for _, t := range a.Teams {
+		if t == nil || t.ID == exceptID {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(t.Name), name) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeTeamIsolation(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case TeamIsolationShared:
+		return TeamIsolationShared
+	case TeamIsolationWorktree:
+		return TeamIsolationWorktree
+	default:
+		return TeamIsolationCopy
+	}
+}
+
+func (a *App) teamWorkspace(raw string, exceptID int) (string, error) {
+	ws := strings.TrimSpace(raw)
+	if ws == "" {
+		return "", fmt.Errorf("项目组工作区不能为空")
+	}
+	abs, err := filepath.Abs(ws)
+	if err != nil {
+		return "", fmt.Errorf("工作区路径非法: %w", err)
+	}
+	info, err := os.Stat(abs)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("工作区不存在或不是文件夹: %s", abs)
+	}
+	for _, t := range a.Teams {
+		if t == nil || t.ID == exceptID {
+			continue
+		}
+		if samePath(t.Workspace, abs) {
+			return "", fmt.Errorf("工作区已被项目组「%s」使用", t.Name)
+		}
+		if pathWithin(t.Workspace, abs) || pathWithin(abs, t.Workspace) {
+			return "", fmt.Errorf("工作区不能与项目组「%s」的工作区嵌套", t.Name)
+		}
+	}
+	return abs, nil
+}
+
+func (a *App) teamMembers(leader int, ids []int, exceptTeam int) ([]TeamMember, error) {
+	seen := map[int]bool{}
+	order := make([]int, 0, len(ids)+1)
+	add := func(id int) error {
+		if id == 0 || seen[id] {
+			return nil
+		}
+		b := a.BotByID(id)
+		if b == nil {
+			return fmt.Errorf("机器人 #%d 不存在", id)
+		}
+		if other := a.TeamOfBot(id); other != nil && other.ID != exceptTeam {
+			return fmt.Errorf("机器人「%s」已在项目组「%s」里", b.Name, other.Name)
+		}
+		seen[id] = true
+		order = append(order, id)
+		return nil
+	}
+	if err := add(leader); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if err := add(id); err != nil {
+			return nil, err
+		}
+	}
+	if len(order) < 2 {
+		return nil, fmt.Errorf("项目组至少需要 2 个机器人（含 leader）")
+	}
+	if len(order) > MaxTeamMembers {
+		return nil, fmt.Errorf("项目组成员不能超过 %d 个", MaxTeamMembers)
+	}
+	now := a.now()
+	out := make([]TeamMember, 0, len(order))
+	for _, id := range order {
+		role := TeamRoleMember
+		if id == leader {
+			role = TeamRoleLeader
+		}
+		out = append(out, TeamMember{BotID: id, Role: role, JoinedAt: now})
+	}
+	return out, nil
+}
+
+func samePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	aa, errA := filepath.Abs(a)
+	bb, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	if filepath.Clean(aa) == filepath.Clean(bb) {
+		return true
+	}
+	// Windows 盘符/大小写不敏感;其它平台按原样比较。
+	if os.PathSeparator == '\\' {
+		return strings.EqualFold(filepath.Clean(aa), filepath.Clean(bb))
+	}
+	return false
+}
+
+// normalizeRestoredTeams 清理落盘的项目组：丢弃坏成员、补默认隔离模式、
+// 处理 leader 缺失/重复归属。返回清理后的团队；调用方在 normalizeRestored 里赋值。
+func (a *App) normalizeRestoredTeams(teams []*Team) []*Team {
+	out := make([]*Team, 0, len(teams))
+	claimed := map[int]bool{}
+	for _, b := range a.Bots {
+		if b != nil {
+			b.TeamID = 0
+		}
+	}
+	for _, t := range teams {
+		if t == nil || t.ID == 0 || strings.TrimSpace(t.Name) == "" || strings.TrimSpace(t.Workspace) == "" {
+			continue
+		}
+		t.Isolation = normalizeTeamIsolation(t.Isolation)
+		members := make([]TeamMember, 0, len(t.Members))
+		seen := map[int]bool{}
+		for _, m := range t.Members {
+			if m.BotID == 0 || seen[m.BotID] || a.BotByID(m.BotID) == nil {
+				continue
+			}
+			if claimed[m.BotID] {
+				continue
+			}
+			seen[m.BotID] = true
+			claimed[m.BotID] = true
+			role := TeamRoleMember
+			if m.BotID == t.LeaderID {
+				role = TeamRoleLeader
+			}
+			members = append(members, TeamMember{BotID: m.BotID, Role: role, JoinedAt: m.JoinedAt})
+		}
+		if len(members) < 2 {
+			continue
+		}
+		leaderOK := false
+		for _, m := range members {
+			if m.BotID == t.LeaderID {
+				leaderOK = true
+				break
+			}
+		}
+		if !leaderOK {
+			t.LeaderID = members[0].BotID
+			for i := range members {
+				if members[i].BotID == t.LeaderID {
+					members[i].Role = TeamRoleLeader
+				} else {
+					members[i].Role = TeamRoleMember
+				}
+			}
+		}
+		t.Members = members
+		for _, m := range members {
+			if b := a.BotByID(m.BotID); b != nil {
+				b.TeamID = t.ID
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// teamTaskIDs 给恢复时推进 nextID 用；任务/记忆层加入后继续扩展。

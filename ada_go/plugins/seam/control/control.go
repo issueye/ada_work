@@ -28,6 +28,7 @@ const (
 	MethodSessionLoad       = "session.load"
 	MethodSessionList       = "session.list"
 	MethodSessionPrompt     = "session.prompt"
+	MethodSessionInject     = "session.inject"
 	MethodSessionHistory    = "session.history"
 	MethodSessionCancel     = "session.cancel"
 	MethodSessionPermission = "session.permission"
@@ -239,6 +240,22 @@ func (c *Client) Prompt(ctx context.Context, req PromptRequest) (TurnResult, err
 		return TurnResult{}, Invalid("session.prompt 结果非法: " + err.Error())
 	}
 	return result, nil
+}
+
+// InjectRequest 把一段用户上下文插入正在运行的会话。
+//
+// 它不是新一轮 prompt:agent 在下一步组上下文时读取这条 user 事件。
+type InjectRequest struct {
+	SessionID string `json:"sessionId"`
+	Text      string `json:"text"`
+}
+
+// Inject 在会话进行中追加一条用户上下文。
+func (c *Client) Inject(ctx context.Context, req InjectRequest) error {
+	if _, err := c.invoke(ctx, MethodSessionInject, req); err != nil {
+		return err
+	}
+	return nil
 }
 
 // History 返回会话历史更新(按 seq 升序),供 ACP session/load 等场景回放。

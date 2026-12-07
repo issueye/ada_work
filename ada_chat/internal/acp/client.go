@@ -146,7 +146,7 @@ func (c *Client) Initialize(ctx context.Context) (*Capabilities, error) {
 			"terminal": false,
 			// 桌面宿主向 agent 暴露的自定义能力命名空间;标准 ACP 客户端可以忽略。
 			"_meta": map[string]any{
-				"ada_chat": map[string]any{"extensions": []string{"bot"}},
+				"ada_chat": map[string]any{"extensions": []string{"bot", "team"}},
 			},
 		},
 	}
@@ -269,6 +269,14 @@ func (c *Client) PromptWithImages(ctx context.Context, sessionID, text string, i
 		"prompt":    parts,
 	}, &res)
 	return TurnResult{StopReason: res.StopReason, Usage: res.Usage}, err
+}
+
+// Inject 在会话进行中追加一条用户上下文；agent 在下一步组上下文时读取。
+func (c *Client) Inject(ctx context.Context, sessionID, text string) error {
+	return c.Call(ctx, "session/inject", map[string]any{
+		"sessionId": sessionID,
+		"text":      text,
+	}, nil)
 }
 
 // Cancel 发送 session/cancel 通知。

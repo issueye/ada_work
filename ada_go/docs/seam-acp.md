@@ -14,6 +14,7 @@ agent 再通过反向请求使用这些能力：
 | `fs/write_text_file` | agent → client | `clientCapabilities.fs.writeTextFile` |
 | `terminal/create` / `output` / `wait_for_exit` / `kill` / `release` | agent → client | `clientCapabilities.terminal` |
 | `bot/list` / `bot/send` / `bot/read` / `bot/add` / `bot/update` / `bot/wake` | agent → client | `clientCapabilities._meta.ada_chat.extensions` 含 `bot` |
+| `team/info` / `team/memory/*` | agent → client | `clientCapabilities._meta.ada_chat.extensions` 含 `team` |
 
 `seam/acp` 把这组能力收敛成语言中立的 Go 契约，`provider/control-acp` 的
 `Endpoint` 实现它；宿主（`ada acp`）在连接建立后把实现绑定到 `acp` 服务。
@@ -53,6 +54,10 @@ type Client interface {
   没有扩展能力的宿主仍满足基础契约）；`Invoke` 只允许 client 在
   `_meta.ada_chat.extensions` 里声明过的前缀（如 `bot`）；`sessionId` 由端点注入，
   参数里自带会被拒绝。标准能力仍走强类型方法，不经过这条通道。
+- **脚本入口是 `ada:acp.invoke`**：TS 插件通过它调用 `HostInvoker`，会话 id 由桥
+  从当前工具调用补全；宿主在阻塞期间用当前 `CallInfo` 发 `tools/progress` 心跳
+  （`ada:tools.reportProgress` 未开放，桥内部完成）。这样 `bot-helper` 等工具可以
+  完全用 TS 实现，Go 只保留 ACP 客户端与桥接。
 
 ## 3. 为什么不接入 seam/fs、seam/shell
 
@@ -89,7 +94,8 @@ type Client interface {
 | `control-acp` 实现 | ✅ capability 记录 + 7 个反向方法 |
 | `ada acp` 绑定 | ✅ 有 `acp` 服务时 `Registry.Set(endpoint)`，退出时解绑 |
 | `tool/acp-helper` | ✅ 消费 `acp` 服务：`acp_read_file` / `acp_write_file` / `acp_run` |
-| `tool/bot-helper` | ✅ 消费 `acp` 扩展：`bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`（见 [tool-bot-helper.md](tool-bot-helper.md)） |
+| `tool/bot-helper` | ✅ **TS** 消费 `acp` 扩展：`bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`（见 [tool-bot-helper.md](tool-bot-helper.md)） |
+| `tool/team-helper` | ✅ **TS** 消费 `team` 扩展：`team_info` / `team_memory_*`（见 [tool-team-helper.md](tool-team-helper.md)） |
 | 单元测试 | ✅ 能力门禁、参数映射、terminal 全流程、扩展命名空间、Registry 生命周期 |
 
 ## 6. 安全边界
@@ -112,7 +118,8 @@ type Client interface {
 ## 8. 验证
 
 ```powershell
-go test ./plugins/seam/acp ./plugins/provider/control-acp ./plugins/tool/bot-helper
-go test -race ./plugins/seam/acp ./plugins/provider/control-acp ./plugins/tool/bot-helper
+go test ./plugins/seam/acp ./plugins/provider/control-acp
+go test ./platform/bridge -run 'TestTSBotHelper|TestHostAcpInvoke'
+go test -race ./plugins/seam/acp ./plugins/provider/control-acp
 go run ./cmd/ada plan --preset examples/acp/acp.preset.json
 ```

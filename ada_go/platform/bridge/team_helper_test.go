@@ -1,0 +1,247 @@
+package bridge_test
+
+// team-helper 是 TS 插件:team/info 与 team_memory_* 都经 ada:acp.invoke 走宿主。
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/host/builtins"
+	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/loader"
+	"github.com/issueye/ada_go_v2/platform/plugin"
+	acp "github.com/issueye/ada_go_v2/plugins/seam/acp"
+	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+type fakeTeamHost struct {
+	caps   acp.Capabilities
+	method string
+	params map[string]any
+	calls  int
+}
+
+func (f *fakeTeamHost) Capabilities() acp.Capabilities { return f.caps }
+func (f *fakeTeamHost) ReadTextFile(context.Context, string, string, int, int) (string, error) {
+	return "", nil
+}
+func (f *fakeTeamHost) WriteTextFile(context.Context, string, string, string) error { return nil }
+func (f *fakeTeamHost) CreateTerminal(context.Context, string, acp.TerminalRequest) (string, error) {
+	return "", nil
+}
+func (f *fakeTeamHost) TerminalOutput(context.Context, string, string) (acp.TerminalOutput, error) {
+	return acp.TerminalOutput{}, nil
+}
+func (f *fakeTeamHost) WaitForExit(context.Context, string, string) (acp.ExitStatus, error) {
+	return acp.ExitStatus{}, nil
+}
+func (f *fakeTeamHost) KillTerminal(context.Context, string, string) error    { return nil }
+func (f *fakeTeamHost) ReleaseTerminal(context.Context, string, string) error { return nil }
+
+func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params map[string]any, out any) error {
+	f.calls++
+	f.method, f.params = method, params
+	var payload any
+	switch method {
+	case "team/info":
+		payload = map[string]any{
+			"id": 3, "name": "前端组", "workspace": "E:/proj", "leaderId": 1,
+			"isolation": "copy", "sharePlugins": true, "memoryCount": 2,
+			"self": map[string]any{"botId": 1, "name": "小A", "role": "leader"},
+			"members": []map[string]any{
+				{"botId": 1, "name": "小A", "role": "leader", "state": "运行中", "permission": "workspace-write"},
+				{"botId": 2, "name": "小B", "role": "member", "state": "已停止", "permission": "read-only"},
+			},
+			"taskCounts": map[string]any{"running": 1, "done": 2},
+		}
+	case "team/memory/add":
+		payload = map[string]any{
+			"id": "m-7", "text": params["text"], "tags": params["tags"], "pinned": params["pinned"],
+			"botName": "小A",
+		}
+	case "team/memory/search", "team/memory/list":
+		payload = map[string]any{
+			"revision": 3, "count": 2,
+			"records": []map[string]any{
+				{"id": "m-1", "text": "登录页错误码统一用 4xxx", "pinned": true, "tags": []string{"决策"}},
+				{"id": "m-2", "text": "接口层先用 mock", "tags": []string{"api"}},
+			},
+		}
+	case "team/memory/forget":
+		payload = map[string]any{"removed": true, "id": params["id"]}
+	case "team/assign":
+		payload = map[string]any{
+			"id": 9, "botId": 2, "title": params["title"], "status": "done",
+			"sessionId": 5, "result": "已修复 src/login.tsx",
+		}
+	case "team/tasks":
+		payload = map[string]any{
+			"tasks": []map[string]any{
+				{"id": 9, "botId": 2, "title": "修复登录页", "status": "done"},
+				{"id": 10, "botId": 2, "title": "补测试", "status": "running"},
+			},
+			"counts": map[string]any{"done": 1, "running": 1},
+		}
+	case "team/result":
+		payload = map[string]any{
+			"taskId": params["taskId"], "status": "done", "text": "已修复 src/login.tsx",
+			"nextOffset": 0, "done": true,
+		}
+	case "team/cancel":
+		payload = map[string]any{"id": params["taskId"], "status": "canceled"}
+	default:
+		payload = map[string]any{}
+	}
+	raw, _ := json.Marshal(payload)
+	return json.Unmarshal(raw, out)
+}
+
+func mountTeamHelper(t *testing.T, fake *fakeTeamHost) *seamtools.Registry {
+	t.Helper()
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	mount := func(p kernel.Plugin) {
+		t.Helper()
+		f, err := app.Plugin(p, kernel.NewConfig(nil))
+		if err != nil {
+			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
+		}
+		if err := f.Ready(context.Background()); err != nil {
+			t.Fatalf("%s 未就绪: %v", p.Name(), err)
+		}
+	}
+	mount(seamtools.Plugin())
+	mount(acp.Plugin())
+	reg, err := kernel.Service[*acp.Registry](app.Root(), acp.ServiceName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Set(fake); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := plugin.Load("../../plugins/tool/team-helper")
+	if err != nil {
+		t.Fatalf("读取 team-helper 清单失败: %v", err)
+	}
+	lookup := loader.Lookup(loader.Options{Go: builtins.Plugins()})
+	p, err := lookup(manifest)
+	if err != nil {
+		t.Fatalf("构造 team-helper 失败: %v", err)
+	}
+	mount(p)
+	tools, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tools
+}
+
+func callTeam(t *testing.T, reg *seamtools.Registry, name string, args map[string]any) seamtools.Result {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: name, SessionID: "s1", Args: raw})
+	if err != nil {
+		t.Fatalf("%s 调用失败: %v", name, err)
+	}
+	return res
+}
+
+func teamText(res seamtools.Result) string {
+	if len(res.Content) == 0 {
+		return ""
+	}
+	return res.Content[0].Text
+}
+
+func TestTSTeamHelperInfoAndMemory(t *testing.T) {
+	fake := &fakeTeamHost{caps: acp.Capabilities{Extensions: []string{"team"}}}
+	reg := mountTeamHelper(t, fake)
+
+	info := callTeam(t, reg, "team_info", map[string]any{})
+	if info.Status != seamtools.StatusOK || !strings.Contains(teamText(info), "前端组") ||
+		!strings.Contains(teamText(info), "小B") || !strings.Contains(teamText(info), "共享记忆：2 条") ||
+		!strings.Contains(teamText(info), "running 1") {
+		t.Fatalf("team_info 结果不符: %+v", info)
+	}
+
+	add := callTeam(t, reg, "team_memory_add", map[string]any{
+		"text": "登录页错误码统一用 4xxx", "tags": []string{"决策"}, "pinned": true, "key": "k1",
+	})
+	if add.Status != seamtools.StatusOK || !strings.Contains(teamText(add), "m-7") {
+		t.Fatalf("memory add 结果不符: %+v", add)
+	}
+	if fake.params["text"] != "登录页错误码统一用 4xxx" || fake.params["pinned"] != true ||
+		fake.params["key"] != "k1" {
+		t.Fatalf("memory add 参数没有透传: %+v", fake.params)
+	}
+
+	search := callTeam(t, reg, "team_memory_search", map[string]any{"query": "4xxx", "limit": 5})
+	if search.Status != seamtools.StatusOK || !strings.Contains(teamText(search), "4xxx") ||
+		!strings.Contains(teamText(search), "[固定]") || !strings.Contains(teamText(search), "m-1") {
+		t.Fatalf("memory search 结果不符: %+v", search)
+	}
+	if fake.params["query"] != "4xxx" || fake.params["limit"] != float64(5) {
+		t.Fatalf("search 参数没有透传: %+v", fake.params)
+	}
+
+	forget := callTeam(t, reg, "team_memory_forget", map[string]any{"id": "m-1"})
+	if forget.Status != seamtools.StatusOK || fake.method != "team/memory/forget" || fake.params["id"] != "m-1" {
+		t.Fatalf("memory forget 不符: %+v params=%+v", forget, fake.params)
+	}
+}
+
+func TestTSTeamHelperAssignTasksResultCancel(t *testing.T) {
+	fake := &fakeTeamHost{caps: acp.Capabilities{Extensions: []string{"team"}}}
+	reg := mountTeamHelper(t, fake)
+
+	assign := callTeam(t, reg, "team_assign", map[string]any{
+		"to": "小B", "title": "修复登录页", "brief": "统一错误码", "writeSet": []string{"src/**"},
+	})
+	if assign.Status != seamtools.StatusOK || !strings.Contains(teamText(assign), "任务 #9") ||
+		!strings.Contains(teamText(assign), "已修复 src/login.tsx") {
+		t.Fatalf("assign 结果不符: %+v", assign)
+	}
+	if fake.method != "team/assign" || fake.params["to"] != "小B" ||
+		fake.params["wait"] != false || fake.params["writeSet"] == nil {
+		t.Fatalf("assign 参数不符: %s %+v", fake.method, fake.params)
+	}
+
+	tasks := callTeam(t, reg, "team_tasks", map[string]any{"status": "done"})
+	if tasks.Status != seamtools.StatusOK || !strings.Contains(teamText(tasks), "修复登录页") ||
+		!strings.Contains(teamText(tasks), "done 1") {
+		t.Fatalf("tasks 结果不符: %+v", tasks)
+	}
+
+	result := callTeam(t, reg, "team_result", map[string]any{"taskId": 9})
+	if result.Status != seamtools.StatusOK || !strings.Contains(teamText(result), "src/login.tsx") {
+		t.Fatalf("result 结果不符: %+v", result)
+	}
+	if fake.params["taskId"] != float64(9) {
+		t.Fatalf("result taskId 没传: %+v", fake.params)
+	}
+
+	cancel := callTeam(t, reg, "team_cancel", map[string]any{"taskId": 9})
+	if cancel.Status != seamtools.StatusOK || !strings.Contains(teamText(cancel), "已取消") {
+		t.Fatalf("cancel 结果不符: %+v", cancel)
+	}
+}
+
+func TestTSTeamHelperDeniedAndErrors(t *testing.T) {
+	fake := &fakeTeamHost{}
+	reg := mountTeamHelper(t, fake)
+	if res := callTeam(t, reg, "team_info", map[string]any{}); res.Status != seamtools.StatusDenied || fake.calls != 0 {
+		t.Fatalf("未声明 team 扩展应 denied 且不发请求: %+v calls=%d", res, fake.calls)
+	}
+	fake.caps = acp.Capabilities{Extensions: []string{"team"}}
+	if res := callTeam(t, reg, "team_memory_add", map[string]any{"text": " "}); res.Status != seamtools.StatusError {
+		t.Fatalf("空 text 应 error: %+v", res)
+	}
+	if res := callTeam(t, reg, "team_memory_search", map[string]any{"query": " "}); res.Status != seamtools.StatusError {
+		t.Fatalf("空 query 应 error: %+v", res)
+	}
+}

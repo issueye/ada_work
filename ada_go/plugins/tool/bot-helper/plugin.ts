@@ -1,0 +1,404 @@
+// bot-helper:把桌面宿主(ada_chat)的机器人操作暴露给模型。
+//
+// 它只消费 ACP client 声明的 bot 扩展;没有连接、没有声明扩展或宿主不支持时
+// 直接拒绝,不回退到文件/日志等旁路。发送方由 ACP 会话绑定决定,模型只能选
+// 目标,不能伪造「我是谁」。
+//
+// 工具逻辑全部在 TS;宿主扩展调用走 ada:acp.invoke,会话 id 由桥自动补。
+
+import { caps, invoke } from "ada:acp"
+
+const LIST_TOOL = "bot_list"
+const SEND_TOOL = "bot_send"
+const READ_TOOL = "bot_read"
+const ADD_TOOL = "bot_add"
+const UPDATE_TOOL = "bot_update"
+const WAKE_TOOL = "bot_wake"
+
+const EXTENSION = "bot"
+const MAX_SEND_RUNES = 8000
+const MAX_WAKE_RUNES = 4000
+const MAX_READ_RUNES = 32000
+const MAX_MESSAGE_RUNES = 1500
+
+type Ctx = { log: (msg: string) => void; tool: (spec: any, handler: (args: any) => any) => void }
+
+type Bot = {
+  id?: number
+  name?: string
+  description?: string
+  workspace?: string
+  permission?: string
+  model?: string
+  thinking?: string
+  state?: string
+  self?: boolean
+  waitingFor?: string[]
+}
+type SendResult = { to?: Bot; sessionId?: number; queued?: boolean; waiting?: boolean }
+type WakeResult = { to?: Bot; sessionId?: number; queued?: boolean }
+type ReadResult = {
+  to?: Bot
+  sessionId?: number
+  messages?: { role?: string; text?: string; streaming?: boolean }[]
+}
+type AddResult = { bot?: Bot }
+type UpdateResult = { bot?: Bot }
+
+function errText(err: any): string {
+  return String(err).replace(/^Error:\s*/, "")
+}
+function ok(text: string): any {
+  return { status: "ok", content: text }
+}
+function denied(text: string): any {
+  return { status: "denied", content: text }
+}
+function failed(text: string): any {
+  return { status: "error", content: text }
+}
+function clip(s: string, max: number): string {
+  const chars = Array.from(s)
+  if (chars.length <= max) return s
+  return chars.slice(0, max).join("") + "\n(内容已截断)"
+}
+function str(v: any): string {
+  return typeof v === "string" ? v : ""
+}
+function has(v: any): boolean {
+  return typeof v === "string"
+}
+function permissionLabel(p: string): string {
+  switch (p) {
+    case "read-only":
+      return "仅可查看"
+    case "danger-full-access":
+      return "完全权限"
+    case "workspace-write":
+      return "工作区修改"
+    default:
+      return p
+  }
+}
+
+// ensureExtension 返回 null 表示可用;否则返回给模型的拒绝原因。
+function ensureExtension(): string | null {
+  try {
+    const c = caps() as any
+    if (!c || !Array.isArray(c.extensions) || c.extensions.indexOf(EXTENSION) < 0) {
+      return "宿主没有声明 bot 扩展"
+    }
+    return null
+  } catch (err) {
+    return "ACP client 不可用: " + errText(err)
+  }
+}
+
+// invokeError 把「宿主未实现/未声明」映射成 denied,其余失败映射成 error。
+function invokeError(prefix: string, err: any): any {
+  const msg = errText(err)
+  if (/缺少会话上下文|未声明|不支持扩展|不可用|未实现|Unimplemented|EUNIMPLEMENTED/i.test(msg)) {
+    return denied(prefix + ": " + msg)
+  }
+  return failed(prefix + ": " + msg)
+}
+
+function withHelper(prefix: string, fn: () => any): any {
+  const problem = ensureExtension()
+  if (problem !== null) return denied(problem)
+  try {
+    return fn()
+  } catch (err) {
+    return invokeError(prefix, err)
+  }
+}
+
+function listText(bots: Bot[]): string {
+  if (bots.length === 0) return "桌面宿主里还没有机器人。"
+  const lines: string[] = ["桌面宿主里的机器人:"]
+  for (const bot of bots) {
+    let line = "- " + String(bot.id) + ". " + String(bot.name || "")
+    if (bot.self) line += "(当前)"
+    line += " — "
+    if (bot.description) line += bot.description + ", "
+    line += "状态: " + (bot.state || "")
+    if (bot.model) line += ", 模型: " + bot.model
+    if (bot.thinking) line += ", 思考: " + bot.thinking
+    if (bot.permission) line += ", 权限: " + permissionLabel(bot.permission)
+    if (bot.waitingFor && bot.waitingFor.length > 0) {
+      line += ", 等待唤醒: " + bot.waitingFor.join("、")
+    }
+    if (bot.workspace) line += ", 工作目录: " + bot.workspace
+    lines.push(line)
+  }
+  return lines.join("\n")
+}
+
+function readText(out: ReadResult): string {
+  const name = (out.to && out.to.name) || "目标机器人"
+  const messages = out.messages || []
+  if (!out.sessionId || messages.length === 0) {
+    return name + " 还没有可读取的消息。"
+  }
+  const lines: string[] = [
+    name + " 的会话 #" + String(out.sessionId) + " 最近 " + String(messages.length) + " 条消息:",
+  ]
+  for (const m of messages) {
+    const role = m.role === "assistant" ? name : "用户"
+    let text = clip(String(m.text || "").trim(), MAX_MESSAGE_RUNES)
+    if (text === "") text = "(无文本)"
+    let line = "[" + role + "] " + text
+    if (m.streaming) line += "(生成中)"
+    lines.push(line)
+  }
+  return clip(lines.join("\n"), MAX_READ_RUNES)
+}
+
+function sendText(out: SendResult): string {
+  const name = (out.to && out.to.name) || "目标机器人"
+  const sid = Number(out.sessionId || 0)
+  if (out.waiting) {
+    return "已发送给 " + name + "(会话 #" + String(sid) + "),并登记等待唤醒;它完成这一轮后,结果会送回你的会话并开始一轮。"
+  }
+  if (out.queued) {
+    return "已排入 " + name + " 的会话队列(会话 #" + String(sid) + "),等它当前这一轮结束后发送。"
+  }
+  return "已发送给 " + name + "(会话 #" + String(sid) + ")。"
+}
+
+function addText(bot: Bot): string {
+  let desc = "已添加机器人 " + String(bot.name || "") + "(#" + String(bot.id || 0) + "):工作目录 " + String(bot.workspace || "")
+  if (bot.permission) desc += ", 权限 " + permissionLabel(bot.permission)
+  if (bot.state) desc += ", 状态 " + bot.state
+  return desc + "。"
+}
+
+function updateText(bot: Bot, changed: string[]): string {
+  let desc = "已更新机器人 " + String(bot.name || "") + "(#" + String(bot.id || 0) + ")(" + changed.join("、") + ")"
+  if (bot.permission) desc += ", 权限 " + permissionLabel(bot.permission)
+  if (bot.workspace) desc += ", 工作目录 " + bot.workspace
+  if (bot.state) desc += ", 状态 " + bot.state
+  return desc + "。"
+}
+
+export function apply(ctx: Ctx): void {
+  ctx.tool(
+    {
+      name: LIST_TOOL,
+      summary: "列出桌面宿主里的机器人:id、名字、工作目录与运行状态",
+      readOnly: true,
+      input: { type: "object", properties: {} },
+    },
+    () =>
+      withHelper("列出机器人失败", () => {
+        const out = invoke("bot/list", {}) as { bots?: Bot[] }
+        return ok(listText(out.bots || []))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: SEND_TOOL,
+      summary: "以当前机器人的身份给另一个机器人发一条消息(不等待回复);await=true 时对方完成后唤醒你",
+      input: {
+        type: "object",
+        required: ["to", "text"],
+        properties: {
+          to: { type: "string", description: "目标机器人 id 或唯一名字;先 bot_list 查询" },
+          text: { type: "string", maxLength: MAX_SEND_RUNES, description: "消息正文" },
+          newSession: { type: "boolean", description: "true 时新建一条会话,不复用目标机器人最近的会话" },
+          await: {
+            type: "boolean",
+            description:
+              "true 时登记「等待唤醒」:目标这一轮完成后,宿主把结果送回你的会话并开始一轮;" +
+              "你的这一轮可以先结束。默认 false(纯异步,之后可 bot_read 查看回复)",
+          },
+          note: { type: "string", description: "等待说明,写进登记与提醒里,便于知道在等什么" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("发送失败", () => {
+        const to = str(args && args.to).trim()
+        const text = str(args && args.text)
+        if (to === "") return failed("to 不能为空")
+        if (text.trim() === "") return failed("text 不能为空")
+        const out = invoke("bot/send", {
+          to,
+          text,
+          newSession: !!(args && args.newSession),
+          await: !!(args && args.await),
+          note: str(args && args.note),
+        }) as SendResult
+        return ok(sendText(out))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: READ_TOOL,
+      summary: "读取另一个机器人最近一条会话的末尾消息(用于查看回复)",
+      readOnly: true,
+      input: {
+        type: "object",
+        required: ["to"],
+        properties: {
+          to: { type: "string", description: "目标机器人 id 或唯一名字;先 bot_list 查询" },
+          targetSessionId: {
+            type: "integer",
+            description: "要读取的会话 id,通常用 bot_send 返回的 sessionId;不传则读最近一条会话",
+          },
+          limit: { type: "integer", minimum: 1, maximum: 50, description: "最多读取多少条,默认 10" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("读取消息失败", () => {
+        const to = str(args && args.to).trim()
+        if (to === "") return failed("to 不能为空")
+        const out = invoke("bot/read", {
+          to,
+          targetSessionId: Number(args && args.targetSessionId) || 0,
+          limit: Number(args && args.limit) || 0,
+        }) as ReadResult
+        return ok(readText(out))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: ADD_TOOL,
+      summary: "在桌面宿主里新建一个机器人并启动它;权限不能高于当前机器人",
+      input: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string", description: "机器人名字,不能与已有机器人重名" },
+          workspace: { type: "string", description: "新机器人进程的工作目录(绝对路径);不传时用当前机器人的工作目录" },
+          permission: {
+            type: "string",
+            enum: ["read-only", "workspace-write", "danger-full-access"],
+            description: "权限档位,默认 workspace-write;不能高于当前机器人的档位",
+          },
+          model: { type: "string", description: "模型 id;不传时跟随当前供应商的默认模型" },
+          thinking: { type: "string", description: "思考等级标签(如 low/medium/high);不传时跟随模型配置" },
+          instruction: { type: "string", description: "系统提示词,描述这个机器人该怎么做事" },
+          description: { type: "string", description: "一句话说明这个机器人擅长什么" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("添加机器人失败", () => {
+        const name = str(args && args.name)
+        if (name.trim() === "") return failed("name 不能为空")
+        const out = invoke("bot/add", {
+          name,
+          workspace: str(args && args.workspace),
+          permission: str(args && args.permission),
+          model: str(args && args.model),
+          thinking: str(args && args.thinking),
+          instruction: str(args && args.instruction),
+          description: str(args && args.description),
+        }) as AddResult
+        return ok(addText(out.bot || {}))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: UPDATE_TOOL,
+      summary: "修改一个机器人的名称、介绍、提示词、工作目录、权限或模型;只改传入的字段",
+      input: {
+        type: "object",
+        required: ["to"],
+        properties: {
+          to: { type: "string", description: "目标机器人 id 或唯一名字;先 bot_list 查询" },
+          name: { type: "string", description: "新名字,不能与其它机器人重名" },
+          description: { type: "string", description: "一句话介绍;空串表示清空" },
+          instruction: { type: "string", description: "系统提示词;空串表示清空,下一次进程启动生效" },
+          workspace: { type: "string", description: "新的工作目录(绝对路径,必须已存在);改它会重启目标机器人的进程" },
+          permission: {
+            type: "string",
+            enum: ["read-only", "workspace-write", "danger-full-access"],
+            description: "权限档位;不能高于当前机器人,改它会重启目标机器人的进程",
+          },
+          model: { type: "string", description: "模型 id;空串表示跟随供应商默认,改它会重启目标机器人的进程" },
+          thinking: { type: "string", description: "思考等级标签;空串表示跟随模型配置,改它会重启目标机器人的进程" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("修改机器人失败", () => {
+        const to = str(args && args.to).trim()
+        if (to === "") return failed("to 不能为空")
+        const params: any = { to }
+        const changed: string[] = []
+        if (has(args && args.name)) {
+          params.name = args.name
+          changed.push("名称")
+        }
+        if (has(args && args.description)) {
+          params.description = args.description
+          changed.push("介绍")
+        }
+        if (has(args && args.instruction)) {
+          params.instruction = args.instruction
+          changed.push("系统提示词")
+        }
+        if (has(args && args.workspace)) {
+          params.workspace = args.workspace
+          changed.push("工作目录")
+        }
+        if (has(args && args.permission)) {
+          params.permission = args.permission
+          changed.push("权限")
+        }
+        if (has(args && args.model)) {
+          params.model = args.model
+          changed.push("模型")
+        }
+        if (has(args && args.thinking)) {
+          params.thinking = args.thinking
+          changed.push("思考等级")
+        }
+        if (changed.length === 0) return failed("没有要修改的字段")
+        const out = invoke("bot/update", params) as UpdateResult
+        return ok(updateText(out.bot || {}, changed))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: WAKE_TOOL,
+      summary: "主动唤醒另一个机器人:把一条消息送进它的会话并开始一轮",
+      input: {
+        type: "object",
+        required: ["to"],
+        properties: {
+          to: { type: "string", description: "目标机器人 id 或唯一名字" },
+          text: { type: "string", maxLength: MAX_WAKE_RUNES, description: "唤醒内容;不传时用「请继续处理之前的任务」。" },
+          targetSessionId: {
+            type: "integer",
+            description: "要唤醒的会话 id;不传时用目标最近一条未归档会话,没有就新建",
+          },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("唤醒失败", () => {
+        const to = str(args && args.to).trim()
+        if (to === "") return failed("to 不能为空")
+        const out = invoke("bot/wake", {
+          to,
+          text: str(args && args.text),
+          targetSessionId: Number(args && args.targetSessionId) || 0,
+        }) as WakeResult
+        const name = (out.to && out.to.name) || "目标机器人"
+        const sid = Number(out.sessionId || 0)
+        if (out.queued) {
+          return ok("已唤醒 " + name + "(会话 #" + String(sid) + "):它正在生成,这条唤醒进了队列,等这一轮结束再处理。")
+        }
+        return ok("已唤醒 " + name + "(会话 #" + String(sid) + "),它开始处理你的消息。")
+      }),
+  )
+}

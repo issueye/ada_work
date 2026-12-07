@@ -86,6 +86,7 @@ func New(conn *jsonrpc2.Conn, ctl *control.Client, opts ...Options) *Endpoint {
 	conn.Handle("session/load", e.loadSession)
 	conn.Handle("session/list", e.listSessions)
 	conn.Handle("session/prompt", e.prompt)
+	conn.Handle("session/inject", e.inject)
 	conn.Handle("session/cancel", e.cancel)
 	go e.forwardUpdates()
 	return e
@@ -384,6 +385,20 @@ func (e *Endpoint) prompt(ctx context.Context, raw json.RawMessage) (any, error)
 		result["usage"] = usage
 	}
 	return result, nil
+}
+
+func (e *Endpoint) inject(ctx context.Context, raw json.RawMessage) (any, error) {
+	var p struct {
+		SessionID string `json:"sessionId"`
+		Text      string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil || p.SessionID == "" || strings.TrimSpace(p.Text) == "" {
+		return nil, &jsonrpc2.Error{Code: jsonrpc2.CodeInvalidParams, Message: "session/inject 参数非法"}
+	}
+	if err := e.ctl.Inject(ctx, control.InjectRequest{SessionID: p.SessionID, Text: p.Text}); err != nil {
+		return nil, rpcError(err)
+	}
+	return map[string]any{"injected": true}, nil
 }
 
 func (e *Endpoint) cancel(ctx context.Context, raw json.RawMessage) (any, error) {

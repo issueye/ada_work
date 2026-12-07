@@ -79,6 +79,10 @@ func (a *App) BotQuestion(botID, turn int, q Question) {
 	a.questionMu.Unlock()
 
 	a.apply(func() {
+		// 提问说明 agent 已经跑到需要用户决定的步骤,重试状态到此清掉。
+		if m, _ := a.botTurn(botID, turn); m != nil {
+			m.clearRetry()
+		}
 		for _, x := range a.Questions {
 			if x.ID == q.ID {
 				return

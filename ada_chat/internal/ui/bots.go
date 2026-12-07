@@ -111,7 +111,7 @@ func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
 	}
 	var items []*app.Session
 	for _, s := range u.App.Sessions {
-		if s.BotID == b.ID {
+		if s.BotID == b.ID && s.TaskID == 0 {
 			items = append(items, s)
 		}
 	}
@@ -227,7 +227,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 func (u *UI) botSessionCount(botID int) int {
 	n := 0
 	for _, s := range u.App.Sessions {
-		if s.BotID == botID {
+		if s.BotID == botID && s.TaskID == 0 {
 			n++
 		}
 	}

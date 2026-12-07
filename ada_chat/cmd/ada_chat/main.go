@@ -18,6 +18,13 @@ import (
 func main() {
 	mygo.App.SetLocale("zh-Hans")
 
+	// 项目组的团队记忆/任务应用是单写者；第二个宿主会把状态写乱。
+	lock, err := app.AcquireInstanceLock()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer lock.Release()
+
 	state := app.New()
 	// 启动时把状态文件位置与恢复出的数量写进日志:重新打包/换包后如果机器人不见了,
 	// 第一眼能看出是「读错了文件」还是「文件真的空了」。

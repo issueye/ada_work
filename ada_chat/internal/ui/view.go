@@ -86,6 +86,30 @@ type UI struct {
 	// subagentCalls 复用子会话工具卡片的指针,折叠状态才不会每帧重建后丢失。
 	subagentCalls map[string]*app.ToolCall
 
+	// 项目组对话框:名字/基准工作区/leader/成员/共享插件。
+	teamUp           bool
+	teamDraftName    string
+	teamDraftDesc    string
+	teamDraftWS      string
+	teamDraftLeader  int
+	teamDraftMembers map[int]bool
+	teamSharePlugins bool
+	teamErr          string
+	teamDirPicking   bool
+	pickTeamDir      func() (string, error)
+	teamEditID       int
+	// 任务板弹窗：团队行右键打开。
+	teamBoardUp     bool
+	teamBoardID     int
+	teamDeleteUp    bool
+	teamDeleteID    int
+	teamOverviewUp  bool
+	teamOverviewID  int
+	teamOverviewTab int
+	contextUp       bool
+	contextDraft    string
+	contextErr      string
+
 	// 插件列表弹窗:桌面已装载的 UI 插件 + 当前机器人报告的 agent 插件。
 	pluginListUp bool
 	// 定时任务对话框:当前草稿与校验错误。
@@ -201,6 +225,11 @@ func (u *UI) Root(c *mui.Context) {
 		u.renameDialog(c)
 		u.deleteDialog(c)
 		u.botDialog(c)
+		u.teamDialog(c)
+		u.teamBoardDialog(c)
+		u.teamDeleteDialog(c)
+		u.teamOverviewDialog(c)
+		u.contextDialog(c)
 		u.botDeleteDialog(c)
 		u.pluginListDialog(c)
 		u.approvalDialog(c)

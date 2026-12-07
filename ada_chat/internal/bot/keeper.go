@@ -102,6 +102,24 @@ func (s *Supervisor) resetForManualStart(key string) {
 }
 
 // dropMember 从所有保活目标里摘掉一个机器人;目标成员被删空时取消它的定时器。
+// dropTarget 按 InstanceKey 撤掉期望运行目标；任务实例结束用，不能按 bot id
+// 掉成员（会误伤同机器人自己的常驻实例）。
+func (s *Supervisor) dropTarget(key string) {
+	s.mu.Lock()
+	t := s.desired[key]
+	if t != nil {
+		if t.timer != nil {
+			t.timer.Stop()
+		}
+		if t.stableTimer != nil {
+			t.stableTimer.Stop()
+		}
+		delete(s.desired, key)
+	}
+	s.mu.Unlock()
+}
+
+// dropMember 把一个机器人从所有期望运行目标里摘掉；目标空了就删。
 func (s *Supervisor) dropMember(id int) {
 	s.mu.Lock()
 	for key, t := range s.desired {

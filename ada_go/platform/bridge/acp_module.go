@@ -13,12 +13,17 @@ import (
 	"time"
 
 	acp "github.com/issueye/ada_go_v2/plugins/seam/acp"
+	tools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 const (
 	acpDefaultTimeout = 120 * time.Second
 	acpMaxTimeout     = 600 * time.Second
 )
+
+// acpInvokeHeartbeat 是扩展调用阻塞期间的进度心跳间隔。
+// 测试可以调小它;生产固定 20 秒,小于宿主的 2 分钟空闲超时。
+var acpInvokeHeartbeat = 20 * time.Second
 
 // acpRunSpec 是 ada:acp.run 的参数。
 type acpRunSpec struct {
@@ -76,6 +81,81 @@ func hostAcpCaps(reg *acp.Registry) (string, error) {
 	body, merr := json.Marshal(client.Capabilities())
 	if merr != nil {
 		return "", fmt.Errorf("ada:acp.caps 编码失败: %w", merr)
+	}
+	return string(body), nil
+}
+
+// hostAcpInvoke 调用 client 声明的扩展方法。
+//
+// 工具逻辑可以完全留在 TS;这里只补「脚本够不到」的 HostInvoker 通道,
+// 并在阻塞期间用当前工具调用发进度心跳,避免 leader 的 2 分钟空闲超时。
+func hostAcpInvoke(ctx context.Context, reg *acp.Registry, toolsReg *tools.Registry,
+	call tools.CallInfo, hasCall bool, method, paramsJSON, progressText string) (string, error) {
+	client, err := acpClient(reg)
+	if err != nil {
+		return "", err
+	}
+	if !hasCall || call.SessionID == "" {
+		return "", fmt.Errorf("缺少会话上下文(sessionId)")
+	}
+	inv, ok := client.(acp.HostInvoker)
+	if !ok {
+		return "", fmt.Errorf("ACP client 不支持扩展调用")
+	}
+	method = strings.TrimSpace(method)
+	if method == "" || !strings.Contains(method, "/") {
+		return "", fmt.Errorf("扩展方法名必须带命名空间: %s", method)
+	}
+	var params map[string]any
+	if strings.TrimSpace(paramsJSON) != "" {
+		if err := json.Unmarshal([]byte(paramsJSON), &params); err != nil {
+			return "", fmt.Errorf("扩展参数不是合法 JSON 对象: %w", err)
+		}
+	}
+	if params == nil {
+		params = map[string]any{}
+	}
+	if _, bad := params["sessionId"]; bad {
+		return "", fmt.Errorf("扩展参数不能自带 sessionId")
+	}
+
+	if hasCall && toolsReg != nil && call.ID != "" {
+		text := strings.TrimSpace(progressText)
+		if text == "" {
+			text = "等待宿主扩展 " + method + "…"
+		}
+		done := make(chan struct{})
+		go func() {
+			interval := acpInvokeHeartbeat
+			if interval <= 0 {
+				interval = 20 * time.Second
+			}
+			t := time.NewTicker(interval)
+			defer t.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					toolsReg.ReportProgress(ctx, call, text, nil)
+				}
+			}
+		}()
+		defer close(done)
+	}
+
+	var out any
+	if err := inv.Invoke(ctx, call.SessionID, method, params, &out); err != nil {
+		return "", err
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		return "", fmt.Errorf("扩展结果编码失败: %w", err)
+	}
+	if len(body) == 0 {
+		body = []byte("null")
 	}
 	return string(body), nil
 }

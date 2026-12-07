@@ -1,0 +1,100 @@
+package bot
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"ada_chat/internal/app"
+)
+
+func TestACPTeamInfoAndMemory(t *testing.T) {
+	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	defer restore()
+
+	a := &app.App{Bots: []*app.Bot{
+		{ID: 1, Name: "小A", Workspace: t.TempDir(), State: app.BotRunning},
+		{ID: 2, Name: "小B", Workspace: t.TempDir()},
+	}}
+	tm, err := a.CreateTeam(app.TeamInput{
+		Name: "前端组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1, 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := a.OpenTeamChat(tm.ID)
+	a.SetDispatch(func(fn func()) { fn() })
+	s := &Supervisor{app: a}
+	r := &instance{acpBindings: map[string]acpBinding{"s1": {BotID: 1, SessionID: sess.ID}}}
+
+	params, _ := json.Marshal(map[string]string{"sessionId": "s1"})
+	raw, err := s.acpTeamInfo(r, params)
+	if err != nil {
+		t.Fatalf("team/info 失败: %v", err)
+	}
+	info, ok := raw.(app.TeamOpsInfo)
+	if !ok || info.Name != "前端组" || info.LeaderID != 1 || len(info.Members) != 2 ||
+		info.Self.BotID != 1 || info.Workspace != tm.Workspace {
+		t.Fatalf("team/info 结果不符: %#v", raw)
+	}
+
+	addParams, _ := json.Marshal(map[string]any{
+		"sessionId": "s1", "text": "登录页错误码统一用 4xxx", "tags": []string{"决策"}, "pinned": true,
+	})
+	raw, err = s.acpTeamMemoryAdd(r, addParams)
+	if err != nil {
+		t.Fatalf("team/memory/add 失败: %v", err)
+	}
+	rec, ok := raw.(*app.TeamMemoryRecord)
+	if !ok || rec.ID == "" || rec.BotID != 1 || rec.Text == "" {
+		t.Fatalf("memory add 结果不符: %#v", raw)
+	}
+
+	listParams, _ := json.Marshal(map[string]any{"sessionId": "s1", "query": "4xxx", "limit": 5})
+	raw, err = s.acpTeamMemoryList(r, listParams, true)
+	if err != nil {
+		t.Fatalf("team/memory/search 失败: %v", err)
+	}
+	list, ok := raw.(app.TeamMemoryInfo)
+	if !ok || len(list.Records) != 1 || list.Records[0].ID != rec.ID {
+		t.Fatalf("memory search 结果不符: %#v", raw)
+	}
+
+	forgetParams, _ := json.Marshal(map[string]any{"sessionId": "s1", "id": rec.ID})
+	if _, err := s.acpTeamMemoryForget(r, forgetParams); err != nil {
+		t.Fatalf("memory forget 失败: %v", err)
+	}
+	if info, _ := a.TeamMemoryList(tm.ID, "", 10); info.Count != 0 {
+		t.Fatalf("删除后应清空: %+v", info)
+	}
+
+	// 非成员不能通过 team/info 拿到项目组。
+	other := &app.Bot{ID: 3, Name: "小C", Workspace: t.TempDir()}
+	a.Bots = append(a.Bots, other)
+	r2 := &instance{acpBindings: map[string]acpBinding{"s2": {BotID: 3, SessionID: 1}}}
+	raw, err = s.acpTeamInfo(r2, mustJSON(t, map[string]string{"sessionId": "s2"}))
+	if err == nil {
+		t.Fatalf("非成员应报错: %#v", raw)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestACPTeamMemoryRequiresBinding(t *testing.T) {
+	a := &app.App{Bots: []*app.Bot{{ID: 1, Name: "小A"}}}
+	a.SetDispatch(func(fn func()) { fn() })
+	s := &Supervisor{app: a}
+	r := &instance{acpBindings: map[string]acpBinding{}}
+	if _, err := s.acpTeamInfo(r, mustJSON(t, map[string]string{"sessionId": "s1"})); err == nil ||
+		!strings.Contains(err.Error(), "没有绑定") {
+		t.Fatalf("未绑定会话应报错: %v", err)
+	}
+}

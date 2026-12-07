@@ -521,8 +521,16 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "加载失败:", err)
 		return 1
 	}
+	if err := loadExtraPlugins(&manifests, os.Getenv); err != nil {
+		fmt.Fprintln(errOut, "加载团队插件失败:", err)
+		return 1
+	}
 	if cwdErr == nil {
 		bindWorkspaceToCwd(manifests, cwd)
+	}
+	if err := envOverrides(manifests, os.Getenv); err != nil {
+		fmt.Fprintln(errOut, "宿主环境覆盖失败:", err)
+		return 1
 	}
 	// 宿主给每个机器人选的权限档位在 ACP 模式下生效:它必须真的改变沙箱模式,
 	// 否则界面上的三档只是装饰。
@@ -557,6 +565,59 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	return 0
 }
 
+// loadExtraPlugins 加载桌面宿主注入的额外插件目录（团队工作区的 plugins/）。
+// 同 id 的第一份清单优先:内置/发布 preset 不应被工作区里的同名插件悄悄替换。
+func loadExtraPlugins(manifests *[]*plugin.Manifest, getenv func(string) string) error {
+	if getenv == nil {
+		return nil
+	}
+	raw := strings.TrimSpace(getenv("ADA_ACP_PLUGIN_DIRS"))
+	if raw == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, m := range *manifests {
+		if m != nil {
+			seen[m.ID] = true
+		}
+	}
+	for i, dir := range strings.Split(raw, string(os.PathListSeparator)) {
+		if i >= 32 {
+			return fmt.Errorf("ADA_ACP_PLUGIN_DIRS 最多 32 个目录")
+		}
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			continue
+		}
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(abs)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return err
+		}
+		if !info.IsDir() {
+			continue
+		}
+		extra, err := plugin.LoadDir(abs)
+		if err != nil {
+			return fmt.Errorf("读取 %s: %w", abs, err)
+		}
+		for _, m := range extra {
+			if m == nil || m.Kind == "ui" || seen[m.ID] {
+				continue
+			}
+			seen[m.ID] = true
+			*manifests = append(*manifests, m)
+		}
+	}
+	return nil
+}
+
 // bindWorkspaceToCwd 把 ACP 会话的工作区根绑到 agent 进程的 cwd:
 // 启动时的用户项目目录才是 workspace,preset 里写死的 workspace/ 只适合示例。
 func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
@@ -587,6 +648,57 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 			setManifestConfig(m, "tmp", filepath.Join(cwd, ".ada-tmp"))
 		}
 	}
+}
+
+// envOverrides 处理桌面宿主按进程注入的 ACP 覆盖：
+//
+//   - ADA_ACP_MEMORY_FILE:覆盖 memory-helper.path（团队成员的私有记忆文件）；
+//   - ADA_ACP_DISABLE_PLUGINS:逗号分隔的插件 id，在装配前标记 disabled。
+//
+// 只由 host adapter 读取；preset 仍是装配的底稿，这里只做进程级覆盖。
+func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) error {
+	if getenv == nil {
+		return nil
+	}
+	if path := strings.TrimSpace(getenv("ADA_ACP_MEMORY_FILE")); path != "" {
+		for _, m := range manifests {
+			if m != nil && m.ID == "memory-helper" {
+				setManifestConfig(m, "path", path)
+			}
+		}
+	}
+	if file := strings.TrimSpace(getenv("ADA_ACP_MCP_FILE")); file != "" {
+		for _, m := range manifests {
+			if m != nil && m.ID == "mcp-client" {
+				setManifestConfig(m, "file", file)
+			}
+		}
+	}
+	raw := strings.TrimSpace(getenv("ADA_ACP_DISABLE_PLUGINS"))
+	if raw == "" {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, m := range manifests {
+		if m != nil {
+			known[m.ID] = true
+		}
+	}
+	for _, id := range strings.Split(raw, ",") {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if !known[id] {
+			return fmt.Errorf("ADA_ACP_DISABLE_PLUGINS 引用了不存在的插件 %q", id)
+		}
+		for _, m := range manifests {
+			if m != nil && m.ID == id {
+				m.Disabled = true
+			}
+		}
+	}
+	return nil
 }
 
 // PermissionEnv 是宿主为每个机器人选择权限档位的环境变量。

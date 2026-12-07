@@ -99,6 +99,7 @@
 | [host-registry.md](docs/host-registry.md) | 在线仓库服务端:platform/host/registry 只读 HTTP |
 | [audit-log.md](docs/audit-log.md) | M5 审计落盘:policy/audit-log JSONL |
 | [tool-git-helper.md](docs/tool-git-helper.md) | 脚本插件示例:TS git-helper + 注入 ada:shell + ctx.tool |
+| [git-client.md](docs/git-client.md) | 设计提案:内置 git 客户端(seam/git + go-git),无 git 环境的能力矩阵与降级 |
 | [tool-task-helper.md](docs/tool-task-helper.md) | 脚本插件示例:TS task-helper + 注入 ada:fs |
 | [tool-command-helper.md](docs/tool-command-helper.md) | 脚本插件示例:TS command-helper + 注入 ada:shell |
 | [tool-text-helper.md](docs/tool-text-helper.md) | 唯一文件工具:text-helper(TS)+ ada:fs 读写/编辑/搜索/列目录 |
@@ -113,7 +114,8 @@
 | [retrospect.md](docs/retrospect.md) | 会话回顾:agent/turn-end → 模型判定 归纳/汇总/反思/总结 → 写记忆并召回(retrospect TS 单插件 + 后台监听 + ada:llm) |
 | [tool-tool-helper.md](docs/tool-tool-helper.md) | TS 工具插件:tool-helper 的 tool_find / tool_exec(ada:tools) |
 | [tool-acp-helper.md](docs/tool-acp-helper.md) | TS 工具插件:acp-helper 的 acp_read_file / acp_write_file / acp_run(经 `ada:acp`) |
-| [tool-bot-helper.md](docs/tool-bot-helper.md) | Go 工具插件:bot-helper(桌面宿主的 bot_list / bot_send / bot_read / bot_add / bot_update / bot_wake,发送方由 ACP 会话绑定,新建与修改受权限上限约束) |
+| [tool-bot-helper.md](docs/tool-bot-helper.md) | TS 工具插件:bot-helper(桌面宿主的 bot_list / bot_send / bot_read / bot_add / bot_update / bot_wake,经 `ada:acp.invoke`;发送方由 ACP 会话绑定,新建与修改受权限上限约束) |
+| [tool-team-helper.md](docs/tool-team-helper.md) | TS 工具插件:team-helper(项目组 team_info / team_assign / team_tasks / team_result / team_cancel / team_memory_*;经 `ada:acp.invoke`,身份由 ACP 会话绑定) |
 | [seam-computer.md](docs/seam-computer.md) | computer 能力:seam/computer、computer-win32 与 computer-guard(显示器枚举、截屏、授权、测试矩阵与扩展路径) |
 | [tool-computer-helper.md](docs/tool-computer-helper.md) | Go 工具插件:computer-helper(computer_displays / computer_screenshot;图片进模型上下文,首次截图走审批) |
 | [plan-plugin.md](docs/plan-plugin.md) | core/plan:会话级计划、plan_set/update/show、ACP plan 映射 |
@@ -139,6 +141,7 @@
 | [adr/0017](docs/adr/0017-control-acp-budget.md) | ADR:control-acp 单插件预算例外(复议 2027-06-30) |
 | [adr/0018](docs/adr/0018-remove-rpc-stack.md) | ADR:移除 seam/rpc 与 rpc-* 通讯栈、撤销 ADR 0009(复议 2027-06-30) |
 | [adr/0022](docs/adr/0022-budget-recalibration.md) | ADR:代码预算重新校准(host 2700/cli 1700、fs-local 880;复议 2027-06-30) |
+| [adr/0023](docs/adr/0023-git-client-gogit.md) | ADR(提案):引入 go-git v5.19.4 作为内置 git 客户端(复议 2027-06-30) |
 | [seam-secrets.md](docs/seam-secrets.md) | M5 secret 能力:seam/secrets 与 provider/secrets-env |
 | [seam-fs.md](docs/seam-fs.md) | M5 安全第一刀:seam/fs、fs-local 实现与 fs-sandbox 策略 |
 | [workspace-plugin.md](docs/workspace-plugin.md) | 工作区:seam/workspace、workspace-local、workspace-guard、workspace-helper 与会话绑定 |

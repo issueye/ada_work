@@ -20,6 +20,10 @@ var sendGlyph = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg"
 
 // composerArea 在对话底部放输入框卡片。
 func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
+	if s := u.App.Current(); s != nil && s.TaskID != 0 {
+		u.taskLockedBar(c, s, tk)
+		return
+	}
 	mui.Column(c).Shrink(0).Padding(12, 16, 14, 16).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Width(conversationWidth).MaxWidthPercent(100).AlignItems(mui.Stretch).Children(func() {
 			u.composerAbove(c)
@@ -120,6 +124,13 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 			mui.Row(c).Padding(4, 8, 8, 8).Gap(4).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
 				mui.Row(c).Gap(2).AlignItems(mui.Center).Children(func() {
 					u.attachButton(c)
+					if u.App.Busy() {
+						if action.Button(c, "插入上下文", action.ButtonProps{Size: theme.Small}).Clicked() {
+							u.contextDraft = ""
+							u.contextErr = ""
+							u.contextUp = true
+						}
+					}
 					u.pluginSlot(c, plugin.SlotComposerAction)
 					display.Tag(c, "本机运行", display.TagProps{
 						Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small, Icon: lucide.Database(),
@@ -131,6 +142,42 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 				})
 			})
 		})
+}
+
+// contextDialog 在运行中的回合里插入一段用户上下文。
+func (u *UI) contextDialog(c *mui.Context) {
+	if !u.contextUp {
+		return
+	}
+	tk := theme.TokensOf(c)
+	ok := feedback.Modal(c, &u.contextUp, feedback.ModalProps{
+		Title: "插入上下文", Width: 560, OkText: "插入", CancelText: "取消",
+	}, func() {
+		mui.Column(c).Gap(8).Children(func() {
+			display.Text(c, "这段内容会通过 session/inject 插入当前回合，agent 在下一步读取；不会结束当前生成。", display.TextProps{
+				Type: display.TextSecondary, FontSize: 11,
+			})
+			field.TextArea(c, &u.contextDraft, field.TextAreaProps{
+				Variant: field.InputOutlined, Placeholder: "例如：补充约束、接口约定、刚查到的文件内容…",
+				MinRows: 4, MaxRows: 8,
+			}).Label("上下文")
+			if u.contextErr != "" {
+				mui.Text(c, u.contextErr).FontSize(11).TextColor(tk.Error)
+			}
+		})
+	})
+	if !ok {
+		return
+	}
+	u.contextErr = ""
+	if err := u.App.InjectContextText(u.contextDraft); err != nil {
+		u.contextErr = err.Error()
+		u.contextUp = true
+		c.Invalidate()
+		return
+	}
+	u.contextUp = false
+	feedback.ShowToast(c, feedback.ToastProps{Title: "上下文已插入", Type: feedback.ToastSuccess})
 }
 
 func (u *UI) hintForSend() string {
@@ -196,6 +243,7 @@ func (u *UI) queuedMessages(c *mui.Context, tk *theme.Tokens) {
 		return
 	}
 	remove := -1
+	inject := -1
 	shown := len(s.Queue)
 	if shown > 4 {
 		shown = 4
@@ -210,6 +258,9 @@ func (u *UI) queuedMessages(c *mui.Context, tk *theme.Tokens) {
 			mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
 				mui.Text(c, app.Clip(s.Queue[i], 96)).FontSize(12).TextColor(tk.TextSecondary).
 					SingleLine().Grow(1).Basis(0).MinWidth(0)
+				if action.Button(c, "插入", action.ButtonProps{Size: theme.Small}).Clicked() {
+					inject = i
+				}
 				if action.ActionIcon(c, lucide.X(), small("移除排队消息")).Clicked() {
 					remove = i
 				}
@@ -219,6 +270,13 @@ func (u *UI) queuedMessages(c *mui.Context, tk *theme.Tokens) {
 			mui.Text(c, "还有 "+strconv.Itoa(len(s.Queue)-4)+" 条…").FontSize(11).TextColor(tk.TextTertiary)
 		}
 	})
+	if inject >= 0 {
+		if err := u.App.InjectQueued(inject); err != nil {
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title: "插入上下文失败", Description: err.Error(), Type: feedback.ToastError,
+			})
+		}
+	}
 	if remove >= 0 {
 		u.App.DropQueued(s, remove)
 	}

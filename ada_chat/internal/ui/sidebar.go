@@ -51,6 +51,7 @@ func (u *UI) sidebar(c *mui.Context) {
 			}
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
 				mui.Column(c).PaddingX(4).PaddingY(4).Gap(14).Children(func() {
+					u.teamSection(c)
 					u.botSection(c)
 					if strings.TrimSpace(u.query) != "" || len(u.App.Bots) == 0 {
 						u.sessionSections(c)

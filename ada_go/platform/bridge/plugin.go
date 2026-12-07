@@ -521,6 +521,7 @@ export function read(path, line, limit) { return host.acp.read(String(path), Num
 export function write(path, content) { return host.acp.write(String(path), String(content)); }
 export function run(spec) { return JSON.parse(host.acp.run(JSON.stringify(spec === undefined ? {} : spec))); }
 export function caps() { return JSON.parse(host.acp.caps()); }
+export function invoke(method, params, options) { return JSON.parse(host.acp.invoke(String(method), JSON.stringify(params === undefined ? {} : params), options && options.progress ? String(options.progress) : "")); }
 `)
 		if cerr != nil {
 			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
@@ -702,6 +703,10 @@ export function complete(messages, options) {
 			},
 			AcpCaps: func(_ context.Context) (string, error) {
 				return hostAcpCaps(acpReg)
+			},
+			AcpInvoke: func(actx context.Context, method, paramsJSON, progress string) (string, error) {
+				call, ok := p.calls.current()
+				return hostAcpInvoke(actx, acpReg, toolsReg, call, ok, method, paramsJSON, progress)
 			},
 			Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
 				if shellChain == nil {

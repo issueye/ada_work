@@ -57,6 +57,40 @@ func TestBotTurnRetryingClearedOnFailure(t *testing.T) {
 	}
 }
 
+// TestRetryClearedWhenTurnResumes 重发的那一轮一旦又有事件回来,就说明工作已经恢复:
+// 重试状态必须清掉,界面回到「生成中」;下一次尝试再失败时重新标记。
+func TestRetryClearedWhenTurnResumes(t *testing.T) {
+	a, _, m := retryTestApp(t)
+	a.BotTurnRetrying(1, 5, 1, 3, "ETIMEOUT: waterfall 监听器超时")
+
+	a.BotReasoning(1, 5, "先看看第 42 行")
+	if m.Retry != nil {
+		t.Fatalf("思考增量到达后应清掉重试状态: %+v", m.Retry)
+	}
+	if !m.Streaming {
+		t.Fatal("清掉重试状态只是恢复显示,不等于结束这一轮")
+	}
+
+	a.BotTurnRetrying(1, 5, 2, 3, "EUNAVAILABLE")
+	if m.Retry == nil || m.Retry.Attempt != 2 {
+		t.Fatalf("再次失败时重新标记第 2 次尝试: %+v", m.Retry)
+	}
+
+	a.BotTool(1, 5, ToolEvent{ID: "call-1", Name: "read_file", Status: "running"})
+	if m.Retry != nil {
+		t.Fatalf("工具事件到达后应清掉重试状态: %+v", m.Retry)
+	}
+
+	a.BotTurnRetrying(1, 5, 3, 3, "ETIMEOUT")
+	a.BotDelta(1, 5, "继续")
+	if m.Retry != nil {
+		t.Fatalf("正文增量到达后应清掉重试状态: %+v", m.Retry)
+	}
+	if m.Text != "继续" {
+		t.Fatalf("增量应照常写入消息: %q", m.Text)
+	}
+}
+
 // TestStopTurnClearsRetry 用户停止时也要清掉重试状态。
 func TestStopTurnClearsRetry(t *testing.T) {
 	a, _, m := retryTestApp(t)

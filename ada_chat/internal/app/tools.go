@@ -71,6 +71,9 @@ const (
 	PartText PartKind = iota
 	PartReasoning
 	PartTool
+	// PartContext 是运行中插入的用户上下文；它只用于展示，文本已通过
+	// ACP session/inject 写进 agent 会话。
+	PartContext
 )
 
 // Part 记录一轮回答里思考、文本与工具调用的先后顺序：模型可能先思考再调用工具，

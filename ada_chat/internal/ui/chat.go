@@ -93,12 +93,29 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		if thinking := u.App.EffectiveThinking(bot); thinking != "" {
 			h.Meta = append(h.Meta, headerChip{Label: "思考 " + thinking, Tip: "思考等级: " + thinking})
 		}
+		ws := u.App.EffectiveWorkspace(bot)
+		tip := "工作目录: " + ws
+		if team := u.App.TeamOfBot(bot.ID); team != nil {
+			tip = "项目组「" + team.Name + "」共享工作区: " + ws
+		}
 		h.Meta = append(h.Meta, headerChip{
-			Label: compactPath(bot.Workspace), Icon: lucide.FolderClosed(),
-			Tip: "工作目录: " + bot.Workspace,
+			Label: compactPath(ws), Icon: lucide.FolderClosed(),
+			Tip: tip,
 		})
 	}
 	h.Trailing = func() {
+		if s.TeamID != 0 {
+			if action.Button(c, "团队", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.teamOverviewID = s.TeamID
+				u.teamOverviewTab = 0
+				u.teamOverviewUp = true
+			}
+			n := len(u.App.TeamTaskList(s.TeamID, "", 0))
+			if action.Button(c, "任务 "+strconv.Itoa(n), action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.teamBoardID = s.TeamID
+				u.teamBoardUp = true
+			}
+		}
 		u.pluginSlot(c, plugin.SlotChatHeader)
 		u.conversationMenu(c, s)
 	}
@@ -262,7 +279,12 @@ func (u *UI) emptyChat(c *mui.Context, tk *theme.Tokens) {
 	title, desc := "开始一次对话", "消息会交给这个工作目录里的机器人进程。"
 	if bot != nil {
 		title = "和 " + bot.Name + " 对话"
-		desc = "它运行在 " + bot.Workspace + "，第一句话会发到那个进程。"
+		ws := u.App.EffectiveWorkspace(bot)
+		if team := u.App.TeamOfBot(bot.ID); team != nil {
+			desc = "它是项目组「" + team.Name + "」的成员，进程运行在共享工作区 " + ws + "。"
+		} else {
+			desc = "它运行在 " + ws + "，第一句话会发到那个进程。"
+		}
 	}
 	mui.Column(c).Gap(20).Padding(24, 0, 8, 0).AlignItems(mui.Center).Children(func() {
 		display.Empty(c, display.EmptyProps{
@@ -357,6 +379,8 @@ func (u *UI) messageBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 					if call := toolByID(m, part.ToolID); call != nil {
 						u.toolCard(c, tk, m, call, view.ReadOnly)
 					}
+				case app.PartContext:
+					u.contextInjectionRow(c, tk, part.Text)
 				case app.PartText:
 					if strings.TrimSpace(part.Text) == "" {
 						continue
@@ -457,6 +481,8 @@ func (u *UI) processBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 				if call := toolByID(m, part.ToolID); call != nil {
 					u.toolCard(c, tk, m, call, view.ReadOnly)
 				}
+			case app.PartContext:
+				u.contextInjectionRow(c, tk, part.Text)
 			case app.PartText:
 				if strings.TrimSpace(part.Text) == "" {
 					continue
@@ -471,6 +497,20 @@ func (u *UI) processBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 				u.reasoningCard(c, tk, m, i, &m.Parts[i], false)
 			}
 		}
+	})
+}
+
+// contextInjectionRow 是「上下文注入 · label」的过程行，和工具/思考并列。
+func (u *UI) contextInjectionRow(c *mui.Context, tk *theme.Tokens, label string) {
+	if strings.TrimSpace(label) == "" {
+		label = "用户上下文"
+	}
+	mui.Row(c).Gap(6).AlignItems(mui.Center).Padding(2, 0).Children(func() {
+		mui.Icon(c, lucide.MessageSquare()).FontSize(12).TextColor(tk.TextTertiary).Shrink(0)
+		display.Text(c, "上下文注入", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+		display.Text(c, "·", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11}).
+			SingleLine().Grow(1).Basis(0).MinWidth(0)
 	})
 }
 

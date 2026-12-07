@@ -1,0 +1,443 @@
+// team-helper:项目组的只读信息与团队共享记忆。
+//
+// 全部逻辑在 TS;宿主扩展调用走 ada:acp.invoke,会话 id 由桥自动补。
+// 身份由 ACP 会话绑定决定:模型只能看到自己所在的项目组,不能伪造归属。
+
+import { caps, invoke } from "ada:acp"
+
+const INFO_TOOL = "team_info"
+const ASSIGN_TOOL = "team_assign"
+const TASKS_TOOL = "team_tasks"
+const RESULT_TOOL = "team_result"
+const CANCEL_TOOL = "team_cancel"
+const MEMORY_ADD = "team_memory_add"
+const MEMORY_SEARCH = "team_memory_search"
+const MEMORY_LIST = "team_memory_list"
+const MEMORY_FORGET = "team_memory_forget"
+
+const EXTENSION = "team"
+
+type Ctx = { log: (msg: string) => void; tool: (spec: any, handler: (args: any) => any) => void }
+type Member = {
+  botId?: number
+  name?: string
+  role?: string
+  state?: string
+  model?: string
+  permission?: string
+  workspace?: string
+}
+type TeamInfo = {
+  id?: number
+  name?: string
+  description?: string
+  workspace?: string
+  leaderId?: number
+  isolation?: string
+  sharePlugins?: boolean
+  self?: Member
+  members?: Member[]
+  memoryCount?: number
+  memoryError?: string
+  taskCounts?: Record<string, number>
+}
+type MemoryRecord = {
+  id?: string
+  text?: string
+  tags?: string[]
+  pinned?: boolean
+  botName?: string
+  taskId?: number
+  updatedAt?: string
+}
+type MemoryList = { revision?: number; count?: number; records?: MemoryRecord[] }
+type Task = {
+  id?: number
+  botId?: number
+  title?: string
+  status?: string
+  result?: string
+  error?: string
+  sessionId?: number
+  elapsed?: number
+  readOnly?: boolean
+  writeSet?: string[]
+  conflicts?: string[]
+}
+type TaskList = { tasks?: Task[]; counts?: Record<string, number> }
+type TaskResult = { taskId?: number; status?: string; text?: string; nextOffset?: number; done?: boolean }
+
+function errText(err: any): string {
+  return String(err).replace(/^Error:\s*/, "")
+}
+function ok(text: string): any {
+  return { status: "ok", content: text }
+}
+function denied(text: string): any {
+  return { status: "denied", content: text }
+}
+function failed(text: string): any {
+  return { status: "error", content: text }
+}
+function str(v: any): string {
+  return typeof v === "string" ? v : ""
+}
+function clip(s: string, max: number): string {
+  const chars = Array.from(s)
+  return chars.length <= max ? s : chars.slice(0, max).join("") + "…"
+}
+
+function ensureExtension(): string | null {
+  try {
+    const c = caps() as any
+    if (!c || !Array.isArray(c.extensions) || c.extensions.indexOf(EXTENSION) < 0) {
+      return "宿主没有声明 team 扩展"
+    }
+    return null
+  } catch (err) {
+    return "ACP client 不可用: " + errText(err)
+  }
+}
+
+function invokeError(prefix: string, err: any): any {
+  const msg = errText(err)
+  if (/缺少会话上下文|未声明|不支持扩展|不可用|未实现|Unimplemented|EUNIMPLEMENTED/i.test(msg)) {
+    return denied(prefix + ": " + msg)
+  }
+  return failed(prefix + ": " + msg)
+}
+
+function withHelper(prefix: string, fn: () => any): any {
+  const problem = ensureExtension()
+  if (problem !== null) return denied(problem)
+  try {
+    return fn()
+  } catch (err) {
+    return invokeError(prefix, err)
+  }
+}
+
+function infoText(info: TeamInfo): string {
+  const name = info.name || "项目组"
+  const lines: string[] = []
+  lines.push("项目组：" + name)
+  if (info.workspace) lines.push("基准工作区：" + info.workspace)
+  const leader = (info.members || []).find((m) => m.botId === info.leaderId)
+  lines.push("leader：" + (leader && leader.name ? leader.name : String(info.leaderId || "")))
+  lines.push("隔离模式：" + (info.isolation || "copy") + "；共享插件：" + (info.sharePlugins ? "开启" : "关闭"))
+  lines.push("成员：")
+  for (const m of info.members || []) {
+    let line = "- " + String(m.botId || "") + ". " + String(m.name || "")
+    if (m.botId === info.leaderId) line += "（leader）"
+    if (info.self && m.botId === info.self.botId) line += "（你）"
+    if (m.state) line += " · " + m.state
+    if (m.permission) line += " · 权限 " + m.permission
+    lines.push(line)
+  }
+  lines.push("共享记忆：" + String(info.memoryCount || 0) + " 条")
+  if (info.memoryError) lines.push("共享记忆读取失败：" + info.memoryError)
+  const counts = info.taskCounts || {}
+  const taskBits: string[] = []
+  for (const key of ["running", "queued", "done", "failed", "canceled", "timeout"]) {
+    if (counts[key]) taskBits.push(key + " " + String(counts[key]))
+  }
+  if (taskBits.length > 0) lines.push("任务：" + taskBits.join(" / "))
+  return lines.join("\n")
+}
+
+function memoryLine(r: MemoryRecord): string {
+  let line = "- "
+  if (r.pinned) line += "[固定] "
+  line += clip(String(r.text || "").replace(/\n/g, " "), 400)
+  if (r.tags && r.tags.length > 0) line += " (" + r.tags.join(", ") + ")"
+  if (r.id) line += " [id:" + r.id + "]"
+  return line
+}
+
+function memoryText(info: MemoryList, query: string): string {
+  const records = info.records || []
+  if (records.length === 0) {
+    return query ? "没有找到匹配的团队记忆。" : "团队记忆还是空的。"
+  }
+  const lines: string[] = []
+  lines.push(query ? "团队记忆中匹配 " + JSON.stringify(query) + " 的记录：" : "团队共享记忆（最近 " + String(records.length) + " 条，共 " + String(info.count || records.length) + " 条）：")
+  for (const r of records) lines.push(memoryLine(r))
+  return lines.join("\n")
+}
+
+function taskLine(t: Task): string {
+  let line = "- #" + String(t.id || "") + " " + String(t.title || "") + " · " + String(t.status || "")
+  if (t.botId) line += " · bot " + String(t.botId)
+  if (t.elapsed && t.elapsed > 0) line += " · " + Math.round(t.elapsed / 1e9) + "s"
+  if (t.readOnly) line += " · 只读"
+  if (t.error) line += " · " + t.error
+  return line
+}
+
+function invokeTask(args: any, timeoutSeconds: number): Task {
+  const params: any = {
+    to: str(args && args.to),
+    title: str(args && args.title),
+    brief: str(args && args.brief),
+    // 默认异步：先返回任务 id，完成后宿主把结果送回 leader 会话。
+    // 阻塞等待会占住 TS 运行时，让同一轮里的 bot_send 等工具无法执行。
+    wait: args && typeof args.wait === "boolean" ? args.wait : false,
+    key: str(args && args.key),
+    readOnly: !!(args && args.readOnly),
+    writeSet: Array.isArray(args && args.writeSet) ? args.writeSet.map((x: any) => String(x)) : [],
+  }
+  if (timeoutSeconds > 0) params.timeoutSeconds = timeoutSeconds
+  const progress = "指派 " + (params.to || "成员") + "…"
+  return invoke("team/assign", params, { progress }) as Task
+}
+
+function assignText(t: Task): string {
+  const id = String(t.id || "")
+  let text = "已指派任务 #" + id + " 给 bot " + String(t.botId || "") + "：" + String(t.title || "") + "\n"
+  text += "状态：" + String(t.status || "")
+  if (t.sessionId) text += " · 任务会话 #" + String(t.sessionId)
+  if (t.status === "done" && t.result) {
+    text += "\n\n结果：\n" + clip(t.result, 6000)
+  } else if (t.status === "failed" && t.error) {
+    text += "\n\n失败：" + t.error
+  } else if (t.status === "timeout") {
+    text += "\n\n等待超时，成员可能仍在执行；用 team_tasks / team_result 查看。"
+  } else {
+    text += "\n\n任务已开始，完成后宿主会把结果送回你的会话；也可以 team_tasks / team_result 查看。"
+  }
+  return text
+}
+
+export function apply(ctx: Ctx): void {
+  ctx.tool(
+    {
+      name: INFO_TOOL,
+      summary: "查看当前项目组：成员、leader、基准工作区、共享记忆与任务统计",
+      readOnly: true,
+      input: { type: "object", properties: {} },
+    },
+    () =>
+      withHelper("读取项目组失败", () => {
+        const info = invoke("team/info", {}) as TeamInfo
+        return ok(infoText(info))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: ASSIGN_TOOL,
+      summary: "把一件可独立完成的工作指派给项目组成员；默认立即返回，完成后结果回到 leader 会话",
+      timeoutMs: 25 * 60 * 1000,
+      input: {
+        type: "object",
+        required: ["to", "title", "brief"],
+        properties: {
+          to: { type: "string", description: "成员 id 或唯一名字（只能指派给其他成员）" },
+          title: { type: "string", maxLength: 80, description: "任务标题" },
+          brief: { type: "string", maxLength: 8000, description: "任务说明：目标、范围、验收方式" },
+          wait: {
+            type: "boolean",
+            description: "默认 false：立即返回，完成后宿主通知 leader。true 会阻塞本工具（并行工具会被卡住），只在确实需要同步结果时用",
+          },
+          timeoutSeconds: { type: "integer", minimum: 1, maximum: 1500, description: "等待上限，默认 600 秒" },
+          key: { type: "string", description: "幂等键；同 key 重试返回已有任务" },
+          writeSet: { type: "array", items: { type: "string" }, description: "预计改动的路径（可选，用于调度/提示）" },
+          readOnly: { type: "boolean", description: "只读任务：不允许修改文件" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("指派任务失败", () => {
+        const to = str(args && args.to).trim()
+        const title = str(args && args.title).trim()
+        const brief = str(args && args.brief).trim()
+        if (to === "") return failed("to 不能为空")
+        if (title === "") return failed("title 不能为空")
+        if (brief === "") return failed("brief 不能为空")
+        const timeout = Number(args && args.timeoutSeconds) || 0
+        return ok(assignText(invokeTask(args, timeout)))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: TASKS_TOOL,
+      summary: "列出项目组任务；可按状态/成员过滤",
+      readOnly: true,
+      input: {
+        type: "object",
+        properties: {
+          status: {
+            type: "string",
+            enum: ["queued", "running", "done", "failed", "canceled", "timeout"],
+            description: "只列这个状态",
+          },
+          bot: { type: "string", description: "只列这个成员的任务（id 或名字）" },
+          limit: { type: "integer", minimum: 1, maximum: 100, description: "最多返回多少条，默认 50" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("读取任务失败", () => {
+        const out = invoke("team/tasks", {
+          status: str(args && args.status),
+          bot: str(args && args.bot),
+          limit: Number(args && args.limit) || 50,
+        }) as TaskList
+        const tasks = out.tasks || []
+        if (tasks.length === 0) return ok("没有符合条件的项目组任务。")
+        const lines: string[] = ["项目组任务："]
+        for (const t of tasks) lines.push(taskLine(t))
+        const counts = out.counts || {}
+        const bits: string[] = []
+        for (const key of Object.keys(counts)) bits.push(key + " " + String(counts[key]))
+        if (bits.length > 0) lines.push("统计：" + bits.join(" / "))
+        return ok(lines.join("\n"))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: RESULT_TOOL,
+      summary: "读取任务结果（可分段读取）",
+      readOnly: true,
+      input: {
+        type: "object",
+        required: ["taskId"],
+        properties: {
+          taskId: { type: "integer", description: "任务 id" },
+          offset: { type: "integer", minimum: 0, description: "从第几个字符开始，默认 0" },
+          maxChars: { type: "integer", minimum: 1, maximum: 16000, description: "本次最多读多少字符，默认 6000" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("读取任务结果失败", () => {
+        const id = Number(args && args.taskId) || 0
+        if (id <= 0) return failed("taskId 不能为空")
+        const out = invoke("team/result", {
+          taskId: id,
+          offset: Number(args && args.offset) || 0,
+          maxChars: Number(args && args.maxChars) || 6000,
+        }) as TaskResult
+        let text = "任务 #" + String(id) + " · " + String(out.status || "") + "\n"
+        text += out.text || "(空结果)"
+        if (!out.done && out.nextOffset) text += "\n\n还有更多内容；下次用 offset=" + String(out.nextOffset)
+        return ok(text)
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: CANCEL_TOOL,
+      summary: "取消一个任务（leader 或任务执行者）",
+      input: {
+        type: "object",
+        required: ["taskId"],
+        properties: { taskId: { type: "integer", description: "任务 id" } },
+      },
+    },
+    (args: any) =>
+      withHelper("取消任务失败", () => {
+        const id = Number(args && args.taskId) || 0
+        if (id <= 0) return failed("taskId 不能为空")
+        const out = invoke("team/cancel", { taskId: id }) as Task
+        return ok("已取消任务 #" + String(out.id || id) + "（" + String(out.status || "") + "）")
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: MEMORY_ADD,
+      summary: "写一条团队共享记忆（所有成员可见）；个人偏好请用 memory_write",
+      input: {
+        type: "object",
+        required: ["text"],
+        properties: {
+          text: { type: "string", maxLength: 2000, description: "要记住的内容" },
+          tags: { type: "array", maxItems: 8, items: { type: "string" }, description: "可选标签" },
+          pinned: { type: "boolean", description: "固定记录：摘要优先、不会被淘汰" },
+          key: { type: "string", description: "幂等键；同 key 重复写入返回已有记录" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("写团队记忆失败", () => {
+        const text = str(args && args.text)
+        if (text.trim() === "") return failed("text 不能为空")
+        const rec = invoke("team/memory/add", {
+          text,
+          tags: Array.isArray(args && args.tags) ? args.tags.map((x: any) => String(x)) : [],
+          pinned: !!(args && args.pinned),
+          key: str(args && args.key),
+        }) as MemoryRecord
+        return ok("已写入团队记忆：" + String(rec.id || "") + "\n" + memoryLine(rec))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: MEMORY_SEARCH,
+      summary: "搜索团队共享记忆（大小写不敏感的正文/标签子串）",
+      readOnly: true,
+      input: {
+        type: "object",
+        required: ["query"],
+        properties: {
+          query: { type: "string", description: "搜索词" },
+          limit: { type: "integer", minimum: 1, maximum: 100, description: "最多返回多少条，默认 20" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("搜索团队记忆失败", () => {
+        const query = str(args && args.query).trim()
+        if (query === "") return failed("query 不能为空")
+        const info = invoke("team/memory/search", {
+          query,
+          limit: Number(args && args.limit) || 20,
+        }) as MemoryList
+        return ok(memoryText(info, query))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: MEMORY_LIST,
+      summary: "列出团队共享记忆（固定/最近优先）",
+      readOnly: true,
+      input: {
+        type: "object",
+        properties: {
+          limit: { type: "integer", minimum: 1, maximum: 100, description: "最多返回多少条，默认 20" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("读取团队记忆失败", () => {
+        const info = invoke("team/memory/list", { limit: Number(args && args.limit) || 20 }) as MemoryList
+        return ok(memoryText(info, ""))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: MEMORY_FORGET,
+      summary: "删除一条团队记忆（作者本人或 leader）",
+      input: {
+        type: "object",
+        required: ["id"],
+        properties: {
+          id: { type: "string", description: "记录 id，例如 m-12" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("删除团队记忆失败", () => {
+        const id = str(args && args.id).trim()
+        if (id === "") return failed("id 不能为空")
+        invoke("team/memory/forget", { id })
+        return ok("已删除团队记忆 " + id)
+      }),
+  )
+}

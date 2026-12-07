@@ -216,12 +216,13 @@ type Host struct {
 	JobsWait          func(ctx context.Context, id string, timeoutMs int64) (string, error)
 	JobsCancel        func(ctx context.Context, id string) (string, error)
 	JobsTakeCompleted func(ctx context.Context) (string, error)
-	// AcpRead/AcpWrite/AcpRun/AcpCaps 是 ada:acp 的宿主实现(ACP client 反向能力);
+	// AcpRead/AcpWrite/AcpRun/AcpCaps/AcpInvoke 是 ada:acp 的宿主实现(ACP client 反向能力);
 	// 会话 id 取自当前工具调用,客户端能力在宿主侧再校验一次。
-	AcpRead  func(ctx context.Context, path string, line, limit int) (string, error)
-	AcpWrite func(ctx context.Context, path, content string) (string, error)
-	AcpRun   func(ctx context.Context, specJSON string) (string, error)
-	AcpCaps  func(ctx context.Context) (string, error)
+	AcpRead   func(ctx context.Context, path string, line, limit int) (string, error)
+	AcpWrite  func(ctx context.Context, path, content string) (string, error)
+	AcpRun    func(ctx context.Context, specJSON string) (string, error)
+	AcpCaps   func(ctx context.Context) (string, error)
+	AcpInvoke func(ctx context.Context, method, paramsJSON, progress string) (string, error)
 	// PromptSection 注册一条系统提示 section(Title/Body/Order),由 prompts 引擎
 	// 合并进请求;比 llm/request waterfall 更适合「稳定说明」——它不占 JS 调用,
 	// 子代理运行期间也不会因为同一运行时忙而超时。
@@ -1052,7 +1053,7 @@ func (r *Runtime) load(ctx context.Context) error {
 		}
 	}
 	// ACP client 反向能力:ada:acp.read/write/run/caps。
-	if r.opts.Host.AcpRead != nil {
+	if r.opts.Host.AcpRead != nil || r.opts.Host.AcpInvoke != nil {
 		acpObj := realm.NewObject()
 		if err := acpObj.SetProp(realm, realm.KeyFromGoString("read"), raw.Function("read", 3, r.nativeAcpRead(raw))); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.acp.read 失败: %w", err)
@@ -1065,6 +1066,11 @@ func (r *Runtime) load(ctx context.Context) error {
 		}
 		if err := acpObj.SetProp(realm, realm.KeyFromGoString("caps"), raw.Function("caps", 0, r.nativeAcpCaps(raw))); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.acp.caps 失败: %w", err)
+		}
+		if r.opts.Host.AcpInvoke != nil {
+			if err := acpObj.SetProp(realm, realm.KeyFromGoString("invoke"), raw.Function("invoke", 3, r.nativeAcpInvoke(raw))); err != nil {
+				return fmt.Errorf("jsrt: 注入 __adaHost.acp.invoke 失败: %w", err)
+			}
 		}
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("acp"), engine.ObjectValue(acpObj)); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.acp 失败: %w", err)
@@ -2475,6 +2481,39 @@ func (r *Runtime) nativeAcpCaps(raw *moejs.Runtime) moejs.NativeFunc {
 			return engine.Undefined(), fmt.Errorf("acp.caps 未启用")
 		}
 		out, err := r.opts.Host.AcpCaps(r.currentContext())
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeAcpInvoke 实现 __adaHost.acp.invoke(method, paramsJSON, progress)。
+//
+// 它只承载 ACP client 的扩展命名空间;方法名与命名空间是否允许由宿主侧
+// HostInvoker 再校验,jsrt 不替它做白名单。
+func (r *Runtime) nativeAcpInvoke(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.AcpInvoke == nil {
+			return engine.Undefined(), fmt.Errorf("acp.invoke 未启用")
+		}
+		method, err := toString(raw, argAt(args, 0))
+		if err != nil || strings.TrimSpace(method) == "" {
+			return engine.Undefined(), fmt.Errorf("acp.invoke 的 method 必须是非空字符串")
+		}
+		params := "{}"
+		if len(args) > 1 {
+			if v, convErr := toString(raw, args[1]); convErr == nil && strings.TrimSpace(v) != "" {
+				params = v
+			}
+		}
+		progress := ""
+		if len(args) > 2 {
+			if v, convErr := toString(raw, args[2]); convErr == nil {
+				progress = strings.TrimSpace(v)
+			}
+		}
+		out, err := r.opts.Host.AcpInvoke(r.currentContext(), strings.TrimSpace(method), params, progress)
 		if err != nil {
 			return engine.Undefined(), err
 		}

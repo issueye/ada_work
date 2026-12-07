@@ -43,10 +43,12 @@ func (t *Todo) Counts() (done, total int) {
 // 这与工具卡片/流式文本使用同一套路由。
 func (a *App) BotTodo(botID, turn int, todo Todo) {
 	a.apply(func() {
-		_, s := a.botTurn(botID, turn)
+		m, s := a.botTurn(botID, turn)
 		if s == nil {
 			return
 		}
+		// 计划更新也是「agent 还在跑」的信号:重试状态到此清掉。
+		m.clearRetry()
 		normalizeTodo(&todo)
 		if len(todo.Steps) == 0 {
 			s.Todo = nil

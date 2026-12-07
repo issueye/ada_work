@@ -1,0 +1,632 @@
+package app
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	MaxTeamTaskTitle   = 80
+	MaxTeamTaskBrief   = 8000
+	MaxTeamResultRunes = 32000
+	// MaxTeamRunningTasks 是全工作台同时运行的项目组任务上限。
+	MaxTeamRunningTasks = 8
+	// MaxTeamQueuedPerBot 是单个成员的任务排队上限。
+	MaxTeamQueuedPerBot = 4
+)
+
+var closedTaskWait = func() chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}()
+
+// TeamTaskAssign 由 leader 指派一个任务给成员。它是 UI 线程方法。
+//
+// wait 只影响 ACP 侧是否阻塞等待，不进入 App。任务默认在共享工作区执行；
+// copy 工作区接入后再按 team.Isolation 分派。
+func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string, readOnly bool, writeSet []string) (*TeamTask, error) {
+	t := a.TeamByID(teamID)
+	if t == nil {
+		return nil, fmt.Errorf("项目组不存在")
+	}
+	if t.LeaderID != leaderID {
+		return nil, fmt.Errorf("只有 leader 能指派任务")
+	}
+	target, err := a.ResolveBot(to)
+	if err != nil {
+		return nil, err
+	}
+	if !t.HasMember(target.ID) {
+		return nil, fmt.Errorf("目标机器人不在项目组里")
+	}
+	if target.ID == leaderID {
+		return nil, fmt.Errorf("不能把任务指派给自己")
+	}
+	title = strings.TrimSpace(title)
+	brief = strings.TrimSpace(brief)
+	if title == "" {
+		return nil, fmt.Errorf("任务标题不能为空")
+	}
+	if utf8.RuneCountInString(title) > MaxTeamTaskTitle {
+		return nil, fmt.Errorf("任务标题不能超过 %d 字符", MaxTeamTaskTitle)
+	}
+	if brief == "" {
+		return nil, fmt.Errorf("任务说明不能为空")
+	}
+	if utf8.RuneCountInString(brief) > MaxTeamTaskBrief {
+		return nil, fmt.Errorf("任务说明不能超过 %d 字符", MaxTeamTaskBrief)
+	}
+	key = strings.TrimSpace(key)
+	if key != "" {
+		for _, old := range a.Tasks {
+			if old != nil && old.TeamID == teamID && old.Key == key {
+				return old, nil
+			}
+		}
+	}
+	running, queued := 0, 0
+	for _, task := range a.Tasks {
+		if task == nil || task.TeamID != teamID {
+			continue
+		}
+		if task.Status == TeamTaskRunning {
+			running++
+		}
+		if task.Status == TeamTaskQueued && task.BotID == target.ID {
+			queued++
+		}
+	}
+	if running >= MaxTeamRunningTasks {
+		return nil, fmt.Errorf("项目组同时运行的任务已达上限 %d", MaxTeamRunningTasks)
+	}
+	if queued >= MaxTeamQueuedPerBot {
+		return nil, fmt.Errorf("成员「%s」的排队任务已达上限 %d", target.Name, MaxTeamQueuedPerBot)
+	}
+	// 写集只做最基本的路径校验；真正的调度/应用在 copy 与 shared 的后续实现里。
+	cleanSet := make([]string, 0, len(writeSet))
+	for _, p := range writeSet {
+		p = strings.TrimSpace(strings.ReplaceAll(p, "\\", "/"))
+		if p == "" {
+			continue
+		}
+		if strings.HasPrefix(p, "/") || strings.Contains(p, "..") {
+			return nil, fmt.Errorf("非法写集路径: %s", p)
+		}
+		cleanSet = append(cleanSet, p)
+	}
+	now := a.now()
+	task := &TeamTask{
+		ID: a.id(), TeamID: teamID, BotID: target.ID, Title: title, Brief: brief,
+		Key: key, Status: TeamTaskQueued, Isolation: TeamIsolationShared,
+		WriteSet: cleanSet, Managed: len(cleanSet) > 0, ReadOnly: readOnly,
+		CreatedAt: now, wait: make(chan struct{}),
+	}
+	if t.Isolation == TeamIsolationCopy {
+		if err := a.createTeamTaskCopy(t, task); err != nil {
+			return nil, err
+		}
+	} else {
+		task.Isolation = TeamIsolationShared
+	}
+	a.Tasks = append(a.Tasks, task)
+	a.persist()
+	if task.Isolation == TeamIsolationCopy {
+		if a.teamBotBusy(target.ID) {
+			return task, nil
+		}
+	} else if !a.teamSharedCanStart(task) {
+		return task, nil
+	}
+	a.startTeamTask(task)
+	return task, nil
+}
+
+// botForSend 返回发送这一轮应使用的机器人视图：copy 任务用任务副本 cwd 的克隆，
+// 普通会话用自己的 Workspace。克隆不写回 a.Bots，避免污染成员常驻实例。
+func (a *App) botForSend(s *Session) *Bot {
+	b := a.BotByID(s.BotID)
+	if b == nil || s.TaskID == 0 {
+		return b
+	}
+	task := a.TeamTaskByID(s.TaskID)
+	if task == nil || task.CopyPath == "" {
+		return b
+	}
+	clone := *b
+	clone.TaskID = task.ID
+	clone.TaskWorkspace = task.CopyPath
+	clone.State = BotRunning
+	return &clone
+}
+
+func (a *App) teamBotBusy(botID int) bool {
+	for _, task := range a.Tasks {
+		if task != nil && task.BotID == botID && task.Status == TeamTaskRunning {
+			return true
+		}
+	}
+	return false
+}
+
+// teamSharedCanStart 是 shared 模式的严格调度：只读任务可并行；写任务要求
+// 双方都声明了写集且互不相交；未声明写集的任务在没有任何写任务运行时才启动。
+func (a *App) teamSharedCanStart(task *TeamTask) bool {
+	if task == nil || a.teamBotBusy(task.BotID) {
+		return false
+	}
+	for _, other := range a.Tasks {
+		if other == nil || other.TeamID != task.TeamID || other.Status != TeamTaskRunning || other.ID == task.ID {
+			continue
+		}
+		if other.CopyPath != "" || other.Isolation == TeamIsolationCopy {
+			continue // copy 任务在副本里，不和共享工作区抢文件
+		}
+		if task.ReadOnly || other.ReadOnly {
+			continue
+		}
+		if len(task.WriteSet) == 0 || len(other.WriteSet) == 0 {
+			return false
+		}
+		if teamWriteSetsOverlap(task.WriteSet, other.WriteSet) {
+			return false
+		}
+	}
+	return true
+}
+
+func teamWriteSetsOverlap(a, b []string) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if x == y || strings.HasPrefix(x, strings.TrimSuffix(y, "/")+"/") ||
+				strings.HasPrefix(y, strings.TrimSuffix(x, "/")+"/") {
+				return true
+			}
+			if matchTeamWriteSet(x, []string{y}) || matchTeamWriteSet(y, []string{x}) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *App) startTeamTask(task *TeamTask) {
+	if task == nil || task.Status != TeamTaskQueued {
+		return
+	}
+	t := a.TeamByID(task.TeamID)
+	b := a.BotByID(task.BotID)
+	if t == nil || b == nil {
+		task.Status = TeamTaskFailed
+		task.Error = "项目组或成员不存在"
+		task.EndedAt = a.now()
+		a.closeTeamTaskWait(task)
+		a.persist()
+		a.dispatchNextTeamTask(task.BotID)
+		return
+	}
+	leader := a.BotByID(t.LeaderID)
+	s := &Session{
+		ID: a.id(), Title: "任务 · " + task.Title, Preview: "项目组任务",
+		Updated: a.now(), BotID: b.ID, TeamID: t.ID, TaskID: task.ID,
+	}
+	a.Sessions = append([]*Session{s}, a.Sessions...)
+	task.SessionID = s.ID
+	task.Status = TeamTaskRunning
+	task.StartedAt = a.now()
+	task.TimeoutAt = task.StartedAt.Add(30 * time.Minute)
+	if task.CopyPath == "" {
+		task.Isolation = TeamIsolationShared
+		if err := a.snapshotSharedTaskBase(t, task); err != nil {
+			task.Status = TeamTaskFailed
+			task.Error = "共享任务基线失败: " + err.Error()
+			task.EndedAt = a.now()
+			a.closeTeamTaskWait(task)
+			a.persist()
+			a.dispatchNextTeamTask(task.BotID)
+			return
+		}
+	} else {
+		task.Isolation = TeamIsolationCopy
+		if engine, ok := a.Engine.(BotTaskEngine); ok {
+			clone := *b
+			clone.TaskID = task.ID
+			clone.TaskWorkspace = task.CopyPath
+			clone.State = BotStarting
+			if err := engine.StartTask(&clone, task.ID); err != nil {
+				task.Status = TeamTaskFailed
+				task.Error = "任务进程启动失败: " + err.Error()
+				task.EndedAt = a.now()
+				a.closeTeamTaskWait(task)
+				a.persist()
+				a.dispatchNextTeamTask(task.BotID)
+				return
+			}
+		}
+	}
+	a.writeTeamTaskFile(t, task, "brief.md", teamTaskPrompt(task, leader))
+	a.persist()
+	a.sendText(s, teamTaskPrompt(task, leader), nil)
+	// sendText 会把空会话标题改成正文；任务会话固定用自己的标题。
+	s.Title = "任务 · " + task.Title
+	s.Preview = "来自 " + leader.Name + " 的任务"
+	task.Turn = lastTurnID(s)
+	a.persist()
+}
+
+func teamTaskPrompt(task *TeamTask, leader *Bot) string {
+	leaderName := "leader"
+	if leader != nil {
+		leaderName = leader.Name
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "【项目组任务】#%d · %s\n", task.ID, task.Title)
+	fmt.Fprintf(&sb, "leader「%s」指派给你。\n\n%s\n\n", leaderName, task.Brief)
+	sb.WriteString("要求：\n")
+	sb.WriteString("- 完成后直接回答，回答会作为任务结果交给 leader；\n")
+	if task.ReadOnly {
+		sb.WriteString("- 这是只读任务：不要修改文件。\n")
+	} else if task.Isolation == TeamIsolationCopy {
+		sb.WriteString("- 这是你的任务副本：改动不会直接影响其他成员；完成后宿主会按基线应用并报告冲突。\n")
+	} else {
+		sb.WriteString("- 列出你改动/新增/删除的文件路径；共享工作区里的改动所有成员都能看到。\n")
+	}
+	if len(task.WriteSet) > 0 {
+		sb.WriteString("- 尽量只改这些路径：" + strings.Join(task.WriteSet, ", ") + "\n")
+	}
+	sb.WriteString("- 需要用户决策时直接说明阻塞点，不要假装完成。\n")
+	return sb.String()
+}
+
+// finishTeamTask 由 BotTurnDone/BotTurnFailed 调用；它把成员这一轮映射回任务。
+func (a *App) finishTeamTask(botID, sessionID, turn int, text string, failed bool, reason string) {
+	for _, task := range a.Tasks {
+		if task == nil || task.SessionID != sessionID || task.BotID != botID {
+			continue
+		}
+		if task.Status != TeamTaskRunning {
+			return
+		}
+		if task.Turn != 0 && turn != 0 && task.Turn != turn {
+			continue
+		}
+		task.Result = clipTaskResult(strings.TrimSpace(text))
+		task.EndedAt = a.now()
+		if task.StartedAt.IsZero() {
+			task.StartedAt = task.EndedAt
+		}
+		task.Elapsed = task.EndedAt.Sub(task.StartedAt)
+		task.Turn = turn
+		if failed {
+			task.Status = TeamTaskFailed
+			task.Error = strings.TrimSpace(reason)
+		} else {
+			task.Status = TeamTaskDone
+		}
+		team := a.TeamByID(task.TeamID)
+		if task.CopyPath == "" && task.Isolation == TeamIsolationShared && team != nil {
+			a.checkSharedTaskChanges(team, task)
+		}
+		if task.CopyPath != "" {
+			if b := a.BotByID(task.BotID); b != nil {
+				if engine, ok := a.Engine.(BotTaskEngine); ok {
+					clone := *b
+					clone.TaskID = task.ID
+					clone.TaskWorkspace = task.CopyPath
+					_ = engine.StopTask(&clone, task.ID)
+				}
+			}
+			if !failed && team != nil {
+				a.applyTeamTaskCopy(team, task)
+			}
+		}
+		if team != nil {
+			body := fmt.Sprintf("状态：%s\n耗时：%s\n\n%s", task.Status, task.Elapsed.Round(time.Second), task.Result)
+			if task.Error != "" {
+				body += "\n\n错误：" + task.Error
+			}
+			if task.MergeStatus != "" {
+				body += "\n\n应用状态：" + task.MergeStatus
+			}
+			if len(task.ChangedFiles) > 0 {
+				body += "\n变化：\n- " + strings.Join(task.ChangedFiles, "\n- ")
+			}
+			if len(task.OutOfScope) > 0 {
+				body += "\n写集外/只读越界：\n- " + strings.Join(task.OutOfScope, "\n- ")
+			}
+			if len(task.Conflicts) > 0 {
+				body += "\n冲突：\n- " + strings.Join(task.Conflicts, "\n- ")
+			}
+			a.writeTeamTaskFile(team, task, "result.md", body)
+		}
+		a.closeTeamTaskWait(task)
+		a.persist()
+		a.notifyTeamTask(task)
+		if team != nil && team.Isolation == TeamIsolationShared {
+			a.dispatchTeamTasks(team.ID)
+		} else {
+			a.dispatchNextTeamTask(botID)
+		}
+		return
+	}
+}
+
+func clipTaskResult(text string) string {
+	if utf8.RuneCountInString(text) <= MaxTeamResultRunes {
+		return text
+	}
+	return string([]rune(text)[:MaxTeamResultRunes]) + "\n(结果已截断)"
+}
+
+// writeTeamTaskFile 把任务 brief/result 写到团队工作区，便于事后追溯。
+func (a *App) writeTeamTaskFile(t *Team, task *TeamTask, name, body string) {
+	if t == nil || task == nil {
+		return
+	}
+	dir := filepath.Join(teamMemoryDir(t), "tasks", fmt.Sprintf("%d", task.ID))
+	path := filepath.Join(dir, name)
+	_ = writeFileAtomic(path, []byte(body))
+}
+
+func (a *App) closeTeamTaskWait(task *TeamTask) {
+	if task == nil || task.wait == nil {
+		return
+	}
+	close(task.wait)
+	task.wait = nil
+}
+
+func (a *App) dispatchNextTeamTask(botID int) {
+	for _, task := range a.Tasks {
+		if task != nil && task.BotID == botID && task.Status == TeamTaskQueued {
+			if t := a.TeamByID(task.TeamID); t != nil && t.Isolation == TeamIsolationShared {
+				a.dispatchTeamTasks(t.ID)
+				return
+			}
+			a.startTeamTask(task)
+			return
+		}
+	}
+}
+
+// dispatchTeamTasks 反复启动 shared 模式下当前可运行的任务；copy 任务
+// 仍按 bot 串行，不在这个循环里抢跑。
+func (a *App) dispatchTeamTasks(teamID int) {
+	for {
+		started := false
+		for _, task := range a.Tasks {
+			if task == nil || task.TeamID != teamID || task.Status != TeamTaskQueued {
+				continue
+			}
+			if task.Isolation == TeamIsolationCopy {
+				continue
+			}
+			if a.teamSharedCanStart(task) {
+				a.startTeamTask(task)
+				started = true
+			}
+		}
+		if !started {
+			return
+		}
+	}
+}
+
+// TeamTaskWaitChan 返回任务完成通知；任务已结束则返回已关闭的通道。
+func (a *App) TeamTaskWaitChan(id int) <-chan struct{} {
+	task := a.TeamTaskByID(id)
+	if task == nil || task.wait == nil {
+		return closedTaskWait
+	}
+	return task.wait
+}
+
+// TeamTaskList 返回项目组任务；status/botID 为 0 表示不过滤。
+func (a *App) TeamTaskList(teamID int, status string, botID int) []*TeamTask {
+	out := make([]*TeamTask, 0)
+	for _, task := range a.Tasks {
+		if task == nil || task.TeamID != teamID {
+			continue
+		}
+		if status != "" && task.Status != status {
+			continue
+		}
+		if botID != 0 && task.BotID != botID {
+			continue
+		}
+		out = append(out, task)
+	}
+	return out
+}
+
+// TeamTaskResult 返回任务结果；offset 用于分页（按 rune）。
+func (a *App) TeamTaskResult(teamID, taskID, offset, maxChars int) (string, int, string, error) {
+	task := a.TeamTaskByID(taskID)
+	if task == nil || task.TeamID != teamID {
+		return "", 0, "", fmt.Errorf("任务不存在")
+	}
+	runes := []rune(task.Result)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(runes) {
+		offset = len(runes)
+	}
+	if maxChars <= 0 || maxChars > 16000 {
+		maxChars = 6000
+	}
+	end := offset + maxChars
+	if end > len(runes) {
+		end = len(runes)
+	}
+	next := 0
+	if end < len(runes) {
+		next = end
+	}
+	return string(runes[offset:end]), next, task.Status, nil
+}
+
+// CancelTeamTask 取消一个任务；leader 或执行者可以取消。
+func (a *App) CancelTeamTask(teamID, actorID, taskID int) (*TeamTask, error) {
+	t := a.TeamByID(teamID)
+	task := a.TeamTaskByID(taskID)
+	if t == nil || task == nil || task.TeamID != teamID {
+		return nil, fmt.Errorf("任务不存在")
+	}
+	if actorID != t.LeaderID && actorID != task.BotID {
+		return nil, fmt.Errorf("只有 leader 或执行者能取消任务")
+	}
+	switch task.Status {
+	case TeamTaskQueued:
+		task.Status = TeamTaskCanceled
+		task.EndedAt = a.now()
+		task.Error = "已取消"
+		a.closeTeamTaskWait(task)
+	case TeamTaskRunning:
+		if a.Engine != nil && task.Turn != 0 {
+			_ = a.Engine.Cancel(task.BotID, task.Turn)
+		}
+		task.Status = TeamTaskCanceled
+		task.EndedAt = a.now()
+		task.Error = "已取消"
+		a.closeTeamTaskWait(task)
+	default:
+		return task, fmt.Errorf("任务已经结束")
+	}
+	a.persist()
+	a.notifyTeamTask(task)
+	if t.Isolation == TeamIsolationShared {
+		a.dispatchTeamTasks(t.ID)
+	} else {
+		a.dispatchNextTeamTask(task.BotID)
+	}
+	return task, nil
+}
+
+// sweepTeamTaskTimeouts 由宿主定时循环调用：超过任务上限的轮次显式收尾。
+// 它不应用 copy 副本，保留现场供 leader 查看。
+func (a *App) sweepTeamTaskTimeouts(now time.Time) {
+	teams := map[int]bool{}
+	bots := map[int]bool{}
+	for _, task := range a.Tasks {
+		if task == nil || task.Status != TeamTaskRunning || task.TimeoutAt.IsZero() || now.Before(task.TimeoutAt) {
+			continue
+		}
+		if a.Engine != nil && task.Turn != 0 {
+			_ = a.Engine.Cancel(task.BotID, task.Turn)
+		}
+		if engine, ok := a.Engine.(BotTaskEngine); ok {
+			if b := a.BotByID(task.BotID); b != nil {
+				clone := *b
+				clone.TaskID = task.ID
+				clone.TaskWorkspace = task.CopyPath
+				_ = engine.StopTask(&clone, task.ID)
+			}
+		}
+		task.Status = TeamTaskTimeout
+		task.Error = "任务超过 30 分钟上限"
+		task.EndedAt = now
+		task.Elapsed = task.EndedAt.Sub(task.StartedAt)
+		if t := a.TeamByID(task.TeamID); t != nil {
+			a.writeTeamTaskFile(t, task, "result.md", fmt.Sprintf("状态：timeout\n错误：%s\n", task.Error))
+		}
+		a.closeTeamTaskWait(task)
+		a.notifyTeamTask(task)
+		teams[task.TeamID] = true
+		bots[task.BotID] = true
+	}
+	if len(teams) == 0 {
+		return
+	}
+	a.persist()
+	for teamID := range teams {
+		if t := a.TeamByID(teamID); t != nil && t.Isolation == TeamIsolationShared {
+			a.dispatchTeamTasks(teamID)
+		}
+	}
+	for botID := range bots {
+		a.dispatchNextTeamTask(botID)
+	}
+}
+
+// CancelTeamTaskByUser 是 UI 入口：用户可以直接取消团队任务，不要求是 leader/执行者。
+func (a *App) CancelTeamTaskByUser(teamID, taskID int) (*TeamTask, error) {
+	task := a.TeamTaskByID(taskID)
+	if task == nil || task.TeamID != teamID {
+		return nil, fmt.Errorf("任务不存在")
+	}
+	return a.CancelTeamTask(teamID, task.BotID, taskID)
+}
+
+// SetTeamTaskOrigin 记录 leader 会话，供 wait:false 的任务完成后唤醒 leader。
+func (a *App) SetTeamTaskOrigin(taskID, botID, sessionID int) {
+	task := a.TeamTaskByID(taskID)
+	if task == nil {
+		return
+	}
+	task.OriginBotID, task.OriginSessionID = botID, sessionID
+	a.persist()
+	// 任务可能在设置 origin 前已经结束（极快任务）；补一次通知。
+	if task.Status != TeamTaskRunning && task.Status != TeamTaskQueued {
+		a.notifyTeamTask(task)
+	}
+}
+
+// notifyTeamTask 把任务结果作为一条新消息送回 leader 会话，启动下一轮 leader。
+// 它只在 wait:false 的指派上设置 origin，避免和同步返回重复。
+func (a *App) notifyTeamTask(task *TeamTask) {
+	if task == nil || task.Notified || task.OriginSessionID == 0 || task.OriginBotID == 0 {
+		return
+	}
+	s := a.SessionByID(task.OriginSessionID)
+	if s == nil || s.Archived {
+		return
+	}
+	task.Notified = true
+	result := clipTaskResult(strings.TrimSpace(task.Result))
+	if len([]rune(result)) > 6000 {
+		result = string([]rune(result)[:6000]) + "\n…（结果已截断，可在任务板查看）"
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "【项目组任务 #%d %s】状态：%s\n", task.ID, task.Title, task.Status)
+	if task.Error != "" {
+		sb.WriteString("原因：" + task.Error + "\n")
+	}
+	if task.MergeStatus != "" {
+		sb.WriteString("应用状态：" + task.MergeStatus + "\n")
+	}
+	if len(task.Conflicts) > 0 {
+		sb.WriteString("冲突：" + strings.Join(task.Conflicts, ", ") + "\n")
+	}
+	if len(task.OutOfScope) > 0 {
+		sb.WriteString("写集外：" + strings.Join(task.OutOfScope, ", ") + "\n")
+	}
+	if result != "" {
+		sb.WriteString("\n" + result)
+	}
+	sb.WriteString("\n\n请据此继续：汇总结果、决定是否重试/继续派发，或回答用户。")
+	text := sb.String()
+	if s.Running() {
+		if err := a.injectContext(s, text, fmt.Sprintf("任务 #%d 结果", task.ID)); err == nil {
+			return
+		}
+		s.enqueue(text, 0)
+		a.persist()
+		return
+	}
+	a.sendText(s, text, nil)
+}
+
+// TeamTaskCounts 返回任务状态计数，供 team/info 与 UI 用。
+func (a *App) TeamTaskCounts(teamID int) map[string]int {
+	out := map[string]int{}
+	for _, task := range a.Tasks {
+		if task != nil && task.TeamID == teamID {
+			out[task.Status]++
+		}
+	}
+	return out
+}

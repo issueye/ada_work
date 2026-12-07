@@ -51,7 +51,9 @@ type Message struct {
 	// Parts 保留一轮回答的真实顺序：模型先写的文字、工具调用、工具之后的文字。
 	// 历史/非流式消息可能只有 Text 而没有 Parts。
 	Parts []Part `json:"parts,omitempty"`
-	// Retry 是这一轮正在自动重试的状态(ACP 请求失败/超时);成功后清空。
+	// Retry 是这一轮正在自动重试的状态(ACP 请求失败/超时)。它只覆盖「上一次失败之后、
+	// 重发的那一轮还没有任何事件」这段窗口:一旦又收到增量(文本/思考/工具/审批/提问)
+	// 就说明 agent 已经接着干活,状态清空;再失败时由 Supervisor 重新标记。
 	// 它是瞬时状态,不落盘:重启后这一轮本来就会按「中断」收尾。
 	Retry *RetryState `json:"-"`
 	// Elapsed 是一轮从开始到结束的耗时;结束后界面把过程折成一行时显示它。
@@ -65,6 +67,17 @@ type RetryState struct {
 	Attempt int    `json:"attempt"`
 	Max     int    `json:"max"`
 	Reason  string `json:"reason,omitempty"`
+}
+
+// clearRetry 是「这一轮又活过来了」的唯一出口。
+//
+// 重发的一轮只要还有事件进来(文本、思考、工具、审批、提问),就说明 agent 已经在
+// 接着执行原任务:继续显示「正在重试」会让用户以为还卡在重试里,实际工作早就恢复了。
+// 清掉不会漏掉真正的重试——下一次尝试再失败时 Supervisor 会重新标记。
+func (m *Message) clearRetry() {
+	if m != nil {
+		m.Retry = nil
+	}
 }
 
 // Session 是一条对话。BotID 非零时，回答来自那个机器人的进程实例。
@@ -82,9 +95,12 @@ type Session struct {
 	Queue []string `json:"queue,omitempty"`
 	// QueueTags 与 Queue 逐项对齐:>0 表示这条排队消息是某个「等待唤醒」的触发点
 	// (值是 BotWait.ID)。等待本身不跨重启,所以它也不落盘。
-	QueueTags []int      `json:"-"`
-	BotID     int        `json:"botId"`
-	Messages  []*Message `json:"messages,omitempty"`
+	QueueTags []int `json:"-"`
+	BotID     int   `json:"botId"`
+	// TeamID 非零时属于某个项目组；TaskID 非零时是托管任务会话（默认只读）。
+	TeamID   int        `json:"teamId,omitempty"`
+	TaskID   int        `json:"taskId,omitempty"`
+	Messages []*Message `json:"messages,omitempty"`
 	// Todo 是 agent 当前的任务计划;随会话持久化,重启后仍可查看。
 	Todo *Todo `json:"todo,omitempty"`
 	// Usage 是最近一轮的模型用量;输入框下方显示缓存命中率与上下文占比。
@@ -94,6 +110,8 @@ type Session struct {
 	// PendingHistory 是本轮发送前在 UI 线程算好的历史 preamble;只在
 	// 新建 agent 会话时被 bot 取走,不随 state.json 持久化。
 	PendingHistory string `json:"-"`
+	// PendingPreamble 是项目组角色/成员/工作区说明;每轮发送前计算,不落盘。
+	PendingPreamble string `json:"-"`
 }
 
 // Prefs 是用户在设置里保存的偏好。它同时写进本机配置文件。
@@ -292,8 +310,13 @@ type Bot struct {
 	Thinking  string   `json:"thinking,omitempty"`
 	Workspace string   `json:"workspace"`
 	State     BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
-	PID       int      `json:"-"`
-	Err       string   `json:"-"`
+	// TeamID 是所属项目组；非零时进程 cwd 使用项目组基准工作区。
+	TeamID int `json:"teamId,omitempty"`
+	// TaskID/TaskWorkspace 只在 copy 任务实例上临时设置；不进 state.json。
+	TaskID        int    `json:"-"`
+	TaskWorkspace string `json:"-"`
+	PID           int    `json:"-"`
+	Err           string `json:"-"`
 	// Caps 是 agent 进程在 ACP initialize 里报告的工具/插件清单；进程级运行时数据，
 	// 不落盘。nil 表示还没握到手（或对端不报告能力）。
 	Caps *Capabilities `json:"-"`
@@ -330,6 +353,18 @@ type BotImageEngine interface {
 	SendImages(b *Bot, turn int, text string, images []ImageAttachment, sessionID int) error
 }
 
+// BotTaskEngine 是 copy 任务级进程的可选扩展:任务 cwd 与成员常驻实例不同,
+// 必须按 task 维度单独起停进程。
+type BotTaskEngine interface {
+	StartTask(b *Bot, taskID int) error
+	StopTask(b *Bot, taskID int) error
+}
+
+// BotContextEngine 是运行中会话的上下文插入能力；ACP agent 在下一步读取。
+type BotContextEngine interface {
+	InjectContext(sessionID int, text string) error
+}
+
 // App 是窗口显示的唯一一份状态。事件处理改它，视图每帧读它。
 type App struct {
 	Sessions []*Session
@@ -340,6 +375,9 @@ type App struct {
 	DraftImages []ImageAttachment
 	Prefs       Prefs
 	Bots        []*Bot
+	// Teams/Tasks 是项目组与任务；和 Bots 一样由 UI 线程独占，整体落盘。
+	Teams []*Team
+	Tasks []*TeamTask
 	// Workspace 是最近一个机器人使用的目录，添加下一个机器人时作为默认值。
 	Workspace string
 	Engine    BotEngine
@@ -629,6 +667,10 @@ func (a *App) Send() {
 	if s == nil || s.BotID == 0 {
 		return
 	}
+	if s.TaskID != 0 {
+		// 托管任务会话由宿主写入；用户输入必须先「接管」，当前版本不支持。
+		return
+	}
 	if a.Busy() {
 		// 图片不进文本队列:排队的是纯文字。生成中带图发送时保留草稿,
 		// 由界面提示「等这一轮结束再发」。
@@ -650,13 +692,72 @@ func (a *App) Enqueue(text string) bool {
 		return false
 	}
 	s := a.Current()
-	if s == nil || s.BotID == 0 {
+	if s == nil || s.BotID == 0 || s.TaskID != 0 {
 		return false
 	}
 	s.enqueue(text, 0)
 	a.Draft = ""
 	a.persist()
 	return true
+}
+
+// InjectContextText 把用户输入的一段上下文插入当前运行中的回合。
+func (a *App) InjectContextText(text string) error {
+	s := a.Current()
+	if s == nil {
+		return fmt.Errorf("当前没有对话")
+	}
+	label := Clip(strings.ReplaceAll(strings.TrimSpace(text), "\n", " "), 24)
+	return a.injectContext(s, text, label)
+}
+
+func (a *App) injectContext(s *Session, text, label string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return fmt.Errorf("上下文不能为空")
+	}
+	if !s.Running() {
+		return fmt.Errorf("当前没有运行中的回合")
+	}
+	engine, ok := a.Engine.(BotContextEngine)
+	if !ok {
+		return fmt.Errorf("当前 agent 不支持插入上下文")
+	}
+	var target *Message
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		if s.Messages[i].Role == RoleAssistant && s.Messages[i].Streaming {
+			target = s.Messages[i]
+			break
+		}
+	}
+	if target == nil {
+		return fmt.Errorf("没有正在生成的回合")
+	}
+	if err := engine.InjectContext(s.ID, text); err != nil {
+		return err
+	}
+	target.Parts = append(target.Parts, Part{Kind: PartContext, Text: label})
+	s.Updated = a.now()
+	a.persist()
+	return nil
+}
+
+// InjectQueued 把一条排队消息插入当前正在生成的回合，而不是等本轮结束。
+// 它通过 ACP session/inject 追加用户上下文，agent 在下一步组上下文时读取。
+func (a *App) InjectQueued(index int) error {
+	s := a.Current()
+	if s == nil || index < 0 || index >= len(s.Queue) {
+		return fmt.Errorf("排队消息不存在")
+	}
+	if err := a.injectContext(s, s.Queue[index], "排队消息"); err != nil {
+		return err
+	}
+	s.Queue = append(s.Queue[:index], s.Queue[index+1:]...)
+	if index < len(s.QueueTags) {
+		s.QueueTags = append(s.QueueTags[:index], s.QueueTags[index+1:]...)
+	}
+	a.persist()
+	return nil
 }
 
 // DropQueued 移除队列里的一条(按索引),用于输入框上方的待发送列表。
@@ -691,6 +792,8 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 		title = "图片消息"
 		preview = "[图片]"
 	}
+	// 项目组说明每轮重算；它只进模型上下文，不写进对话记录。
+	s.PendingPreamble = a.teamPreamble(s)
 	if len(s.Messages) == 0 {
 		s.Title = Clip(title, 48)
 	}
@@ -826,7 +929,7 @@ func (a *App) stopTurn(s *Session) bool {
 
 // sendToBot 把一轮问题交给机器人进程；回答由 RPC 事件流式写回。
 func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
-	bot := a.BotByID(s.BotID)
+	bot := a.botForSend(s)
 	// 在 UI 线程读取对话记录,避免 bot goroutine 与消息写入并发访问。
 	s.PendingHistory = a.HistoryPrompt(s.ID)
 	m := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true}
@@ -947,11 +1050,24 @@ func InstanceKey(b *Bot) string {
 		return ""
 	}
 	base := workspaceKey(b.Workspace)
+	if b.TaskWorkspace != "" {
+		base = workspaceKey(b.TaskWorkspace)
+	}
+	teamPart := ""
+	if b.TeamID != 0 {
+		// 团队成员即使自己的目录相同,也不能和非团队机器人共用进程:
+		// 后者的 cwd 是自己的目录,前者是团队基准工作区。团队内也按 bot 分开,
+		// 避免 ADA_BOT_* 身份与权限被同一个进程的另一个成员覆盖。
+		teamPart = "|team:" + strconv.Itoa(b.TeamID) + "|bot:" + strconv.Itoa(b.ID)
+	}
+	if b.TaskID != 0 {
+		teamPart += "|task:" + strconv.Itoa(b.TaskID)
+	}
 	model := strings.TrimSpace(b.Model)
 	thinking := strings.TrimSpace(b.Thinking)
 	perm := EffectivePermission(b.Permission)
 	if len(b.Env) == 0 && model == "" && thinking == "" && perm == PermissionWorkspace {
-		return base
+		return base + teamPart
 	}
 	names := make([]string, 0, len(b.Env))
 	for name := range b.Env {
@@ -975,7 +1091,7 @@ func InstanceKey(b *Bot) string {
 		sb.WriteString("\x00")
 	}
 	sum := sha256.Sum256([]byte(sb.String()))
-	return base + "|env:" + hex.EncodeToString(sum[:8])
+	return base + teamPart + "|env:" + hex.EncodeToString(sum[:8])
 }
 
 // envNameRe 限制环境变量名:与 shell 的变量名一致。
@@ -1375,6 +1491,8 @@ func (a *App) BotDelta(botID, turn int, chunk string) {
 			}
 			for _, m := range s.Messages {
 				if m.ID == turn && m.Streaming {
+					// 有增量就说明重发的这一轮跑起来了,重试状态到此为止。
+					m.clearRetry()
 					m.Text += chunk
 					// 工具调用会把一段文本截断：后续增量要开一个新的文本块，
 					// 这样界面按真实顺序显示“文字 → 工具 → 文字”。
@@ -1404,6 +1522,7 @@ func (a *App) BotReasoning(botID, turn int, chunk string) {
 				if m.ID != turn || !m.Streaming {
 					continue
 				}
+				m.clearRetry()
 				if n := len(m.Parts); n == 0 || m.Parts[n-1].Kind != PartReasoning {
 					collapseReasoning(m)
 					m.Parts = append(m.Parts, Part{Kind: PartReasoning, Text: chunk, Open: true})
@@ -1428,6 +1547,8 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		if !m.Streaming {
 			return
 		}
+		// 工具事件是「agent 正在干活」最直接的证据:重试状态到此清掉。
+		m.clearRetry()
 		var call *ToolCall
 		for _, c := range m.Tools {
 			if c.ID == ev.ID {
@@ -1498,6 +1619,10 @@ func (a *App) BotApproval(botID, turn int, ap Approval) {
 	a.approvalMu.Unlock()
 
 	a.apply(func() {
+		// 审批请求说明 agent 已经在执行需要授权的工具,重试状态到此清掉。
+		if m, _ := a.botTurn(botID, turn); m != nil {
+			m.clearRetry()
+		}
 		for _, x := range a.Approvals {
 			if x.ID == ap.ID {
 				return
@@ -1580,6 +1705,7 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			a.persist()
 			a.notifyWaiters(botID, s.ID, turn, m.Text)
 			a.drainQueue(s, a.Engine)
+			a.finishTeamTask(botID, s.ID, turn, m.Text, false, "")
 		}
 	})
 }
@@ -1628,6 +1754,7 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		a.persist()
 		a.notifyWaiters(botID, s.ID, turn, "没有完成: "+reason)
 		a.drainQueue(s, a.Engine)
+		a.finishTeamTask(botID, s.ID, turn, m.Text, true, reason)
 	})
 }
 

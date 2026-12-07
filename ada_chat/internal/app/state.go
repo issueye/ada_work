@@ -31,12 +31,14 @@ func defaultStatePath() (string, error) {
 // 进程状态（State/PID/Err）与审批队列是瞬时数据，不进文件；重启后统一按
 // BotStopped 恢复，等用户发消息或点机器人时再启动进程。
 type savedState struct {
-	Version   int        `json:"version"`
-	NextID    int        `json:"nextId"`
-	ActiveID  int        `json:"activeId"`
-	Workspace string     `json:"workspace,omitempty"`
-	Bots      []*Bot     `json:"bots,omitempty"`
-	Sessions  []*Session `json:"sessions,omitempty"`
+	Version   int         `json:"version"`
+	NextID    int         `json:"nextId"`
+	ActiveID  int         `json:"activeId"`
+	Workspace string      `json:"workspace,omitempty"`
+	Bots      []*Bot      `json:"bots,omitempty"`
+	Sessions  []*Session  `json:"sessions,omitempty"`
+	Teams     []*Team     `json:"teams,omitempty"`
+	Tasks     []*TeamTask `json:"tasks,omitempty"`
 }
 
 // SaveState 把机器人、对话与 id 计数原子写入状态文件。
@@ -51,6 +53,7 @@ func (a *App) SaveState() error {
 	data, err := json.MarshalIndent(savedState{
 		Version: stateSchema, NextID: a.nextID, ActiveID: a.ActiveID,
 		Workspace: a.Workspace, Bots: a.Bots, Sessions: a.Sessions,
+		Teams: a.Teams, Tasks: a.Tasks,
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -175,6 +178,7 @@ func (a *App) restore() {
 		}
 	}
 	a.Bots, a.Sessions = st.Bots, st.Sessions
+	a.Teams, a.Tasks = st.Teams, st.Tasks
 	a.ActiveID, a.Workspace = st.ActiveID, st.Workspace
 	a.normalizeRestored()
 }
@@ -199,10 +203,37 @@ func (a *App) normalizeRestored() {
 	}
 	a.Bots = bots
 
+	a.Teams = a.normalizeRestoredTeams(a.Teams)
+	for _, t := range a.Teams {
+		if t.ID > maxID {
+			maxID = t.ID
+		}
+	}
+	tasks := make([]*TeamTask, 0, len(a.Tasks))
+	for _, task := range a.Tasks {
+		if task == nil || task.ID == 0 || a.TeamByID(task.TeamID) == nil || a.BotByID(task.BotID) == nil {
+			continue
+		}
+		if task.Status == TeamTaskQueued || task.Status == TeamTaskRunning {
+			// 宿主重启后任务进程已经不在，不能假装它还在跑。
+			task.Status = TeamTaskFailed
+			task.Error = "宿主已重启,任务中断"
+			task.EndedAt = a.now()
+		}
+		if task.ID > maxID {
+			maxID = task.ID
+		}
+		tasks = append(tasks, task)
+	}
+	a.Tasks = tasks
+
 	sessions := make([]*Session, 0, len(a.Sessions))
 	for _, s := range a.Sessions {
 		if s == nil || !a.hasBot(s.BotID) {
 			continue
+		}
+		if s.TeamID != 0 && a.TeamByID(s.TeamID) == nil {
+			s.TeamID, s.TaskID = 0, 0
 		}
 		if s.ID > maxID {
 			maxID = s.ID

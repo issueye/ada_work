@@ -1,0 +1,92 @@
+package app
+
+import "time"
+
+// 任务状态。done 之后仍可能带冲突字段；超时后完成用 Late 标记。
+const (
+	TeamTaskQueued   = "queued"
+	TeamTaskRunning  = "running"
+	TeamTaskDone     = "done"
+	TeamTaskFailed   = "failed"
+	TeamTaskCanceled = "canceled"
+	TeamTaskTimeout  = "timeout"
+)
+
+// 结果应用/合并状态（copy/worktree 用）。
+const (
+	TeamMergeNone     = ""
+	TeamMergePending  = "pending"
+	TeamMergeApplied  = "applied"
+	TeamMergeMerged   = "merged"
+	TeamMergeConflict = "conflict"
+	TeamMergeNoChange = "no-changes"
+)
+
+// TeamTask 是一次指派。会话与轮次都记下来，方便把完成回调对回任务。
+type TeamTask struct {
+	ID        int    `json:"id"`
+	TeamID    int    `json:"teamId"`
+	BotID     int    `json:"botId"`
+	SessionID int    `json:"sessionId,omitempty"`
+	Turn      int    `json:"turn,omitempty"`
+	Title     string `json:"title"`
+	Brief     string `json:"brief,omitempty"`
+	Key       string `json:"key,omitempty"`
+	// OriginBotID/OriginSessionID 是发起指派的 leader 会话；wait:false 完成任务后
+	// 宿主把结果送回这里，形成新一轮 leader 回合，而不是让工具调用一直阻塞。
+	OriginBotID     int    `json:"originBotId,omitempty"`
+	OriginSessionID int    `json:"originSessionId,omitempty"`
+	Notified        bool   `json:"notified,omitempty"`
+	Status          string `json:"status"`
+	Result          string `json:"result,omitempty"`
+	Error           string `json:"error,omitempty"`
+	Late            bool   `json:"late,omitempty"`
+	// 并发控制：WriteSet 为空且 Managed=false 表示“未声明写集”；
+	// ReadOnly=true 表示只读任务；copy 模式下未声明写集=应用全部改动。
+	WriteSet []string `json:"writeSet,omitempty"`
+	Managed  bool     `json:"managed,omitempty"`
+	ReadOnly bool     `json:"readOnly,omitempty"`
+	// 隔离模式与 copy/worktree 的现场。
+	Isolation      string   `json:"isolation,omitempty"`
+	CopyPath       string   `json:"copyPath,omitempty"`
+	Branch         string   `json:"branch,omitempty"`
+	BaseRef        string   `json:"baseRef,omitempty"`
+	BaseBranch     string   `json:"baseBranch,omitempty"`
+	Commit         string   `json:"commit,omitempty"`
+	Worktree       string   `json:"worktree,omitempty"`
+	MergeStatus    string   `json:"mergeStatus,omitempty"`
+	MergeConflicts []string `json:"mergeConflicts,omitempty"`
+	Conflicts      []string `json:"conflicts,omitempty"`
+	OutOfScope     []string `json:"outOfScope,omitempty"`
+	ForeignChanges []string `json:"foreignChanges,omitempty"`
+	// ChangedFiles 是 shared 任务完成时相对基线的全部变化。
+	ChangedFiles []string      `json:"changedFiles,omitempty"`
+	CreatedAt    time.Time     `json:"createdAt,omitempty"`
+	StartedAt    time.Time     `json:"startedAt,omitempty"`
+	TimeoutAt    time.Time     `json:"timeoutAt,omitempty"`
+	EndedAt      time.Time     `json:"endedAt,omitempty"`
+	Elapsed      time.Duration `json:"elapsed,omitempty"`
+	// wait 是宿主侧等待通道；不落盘，进程重启后由下次查询重新判断。
+	wait chan struct{}
+}
+
+// TeamTaskByID 返回任务；不存在时返回 nil。
+func (a *App) TeamTaskByID(id int) *TeamTask {
+	for _, t := range a.Tasks {
+		if t != nil && t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+// TeamTasksOf 返回项目组的任务（按创建顺序的副本）。
+func (a *App) TeamTasksOf(teamID int) []*TeamTask {
+	out := make([]*TeamTask, 0)
+	for _, t := range a.Tasks {
+		if t != nil && t.TeamID == teamID {
+			out = append(out, t)
+		}
+	}
+	return out
+}

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,6 +74,8 @@ func (s *Service) Invoke(ctx context.Context, method string, params json.RawMess
 		return s.list()
 	case control.MethodSessionPrompt:
 		return s.prompt(ctx, params)
+	case control.MethodSessionInject:
+		return s.inject(params)
 	case control.MethodSessionHistory:
 		return s.history(params)
 	case control.MethodSessionCancel:
@@ -251,6 +254,36 @@ func (s *Service) list() (json.RawMessage, error) {
 	}
 	s.mu.Unlock()
 	return json.Marshal(out)
+}
+
+func (s *Service) inject(raw json.RawMessage) (json.RawMessage, error) {
+	var req control.InjectRequest
+	if err := json.Unmarshal(raw, &req); err != nil || req.SessionID == "" || strings.TrimSpace(req.Text) == "" {
+		return nil, control.Invalid("session.inject 需要 sessionId 与 text")
+	}
+	s.mu.Lock()
+	m := s.sessions[req.SessionID]
+	s.mu.Unlock()
+	if m == nil || m.sess == nil {
+		return nil, control.Invalid("会话不存在: " + req.SessionID)
+	}
+	if m.cancel == nil {
+		return nil, control.Invalid("会话没有进行中的 prompt")
+	}
+	turn := m.sess.Turn()
+	// 极简 runner 可能没有写 turn/start；注入只需要在下一步被 render 读到，
+	// TurnID 为空不影响 agent-loop 按事件顺序组装。
+	msg := llm.Message{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: req.Text}}}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return nil, control.Invalid("session.inject 编码失败: " + err.Error())
+	}
+	if _, err := m.sess.Append(session.Event{
+		Type: session.TypeUserMessage, TurnID: turn.ID, Data: data, Source: "control.inject",
+	}); err != nil {
+		return nil, control.Unavailable("写入注入上下文失败: " + err.Error())
+	}
+	return json.Marshal(map[string]any{"injected": true, "turnId": turn.ID})
 }
 
 func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {

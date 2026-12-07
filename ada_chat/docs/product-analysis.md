@@ -158,6 +158,9 @@
 
 ### 3.4 需要补的协议（项目群组）
 
+> 落地版设计已单独成文：[team.md](team.md)（共享工作区 + leader 调度 + 任务板 + 宿主串行化的团队记忆）。
+> 本文保留为方向分析；两者冲突时以 `team.md` 为准。
+
 - `agent.register`（角色、指令、模型、工具集、权限）。
 - `group.create`/`group.members`/群消息 prompt（带 `groupId`/`mention`）。
 - `task.assign`/`task.status`/`handoff`：agent 间任务转移。

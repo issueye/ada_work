@@ -103,6 +103,56 @@ func mount(t *testing.T, mk func(*session.Registry) seamagent.Runner) (*kernel.A
 	return app, control.New(inv)
 }
 
+func TestInjectWhilePromptRunning(t *testing.T) {
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+
+	_, c := mount(t, func(reg *session.Registry) seamagent.Runner {
+		return blockingRunner{reg: reg, release: release}
+	})
+	info, err := c.Create(context.Background(), control.CreateRequest{Title: "inject"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, perr := c.Prompt(context.Background(), control.PromptRequest{SessionID: info.ID, Text: "hi"})
+		done <- perr
+	}()
+	// 等控制层进入 running；inject 只允许在 prompt 进行中。
+	time.Sleep(20 * time.Millisecond)
+	if err := c.Inject(context.Background(), control.InjectRequest{
+		SessionID: info.ID, Text: "补充上下文",
+	}); err != nil {
+		t.Fatalf("inject 失败: %v", err)
+	}
+	history, err := c.History(context.Background(), info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, u := range history {
+		if strings.Contains(string(u.Data), "补充上下文") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("注入事件没进会话历史: %+v", history)
+	}
+	unblock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("prompt 失败: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("prompt 没有结束")
+	}
+}
+
 func TestGoControlPlugin(t *testing.T) {
 	app, c := mount(t, func(reg *session.Registry) seamagent.Runner { return fakeRunner{reg: reg} })
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "demo"})

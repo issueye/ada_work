@@ -1,0 +1,265 @@
+package bridge_test
+
+// bot-helper 已迁到 TS:工具逻辑在 plugin.ts,宿主扩展调用走 ada:acp.invoke。
+// 这里从清单装载 TS 源码,验证六个工具、参数透传与拒绝语义。
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/host/builtins"
+	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/loader"
+	"github.com/issueye/ada_go_v2/platform/plugin"
+	acp "github.com/issueye/ada_go_v2/plugins/seam/acp"
+	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+type fakeBotHost struct {
+	caps    acp.Capabilities
+	invoked bool
+	method  string
+	session string
+	params  map[string]any
+	listErr error
+}
+
+func (f *fakeBotHost) Capabilities() acp.Capabilities { return f.caps }
+
+func (f *fakeBotHost) ReadTextFile(context.Context, string, string, int, int) (string, error) {
+	return "", nil
+}
+
+func (f *fakeBotHost) WriteTextFile(context.Context, string, string, string) error { return nil }
+
+func (f *fakeBotHost) CreateTerminal(context.Context, string, acp.TerminalRequest) (string, error) {
+	return "", nil
+}
+
+func (f *fakeBotHost) TerminalOutput(context.Context, string, string) (acp.TerminalOutput, error) {
+	return acp.TerminalOutput{}, nil
+}
+
+func (f *fakeBotHost) WaitForExit(context.Context, string, string) (acp.ExitStatus, error) {
+	return acp.ExitStatus{}, nil
+}
+
+func (f *fakeBotHost) KillTerminal(context.Context, string, string) error    { return nil }
+func (f *fakeBotHost) ReleaseTerminal(context.Context, string, string) error { return nil }
+
+func (f *fakeBotHost) Invoke(_ context.Context, sessionID, method string, params map[string]any,
+	out any) error {
+	f.invoked = true
+	f.method, f.session, f.params = method, sessionID, params
+	if method == "bot/list" && f.listErr != nil {
+		return f.listErr
+	}
+	var payload any
+	switch method {
+	case "bot/list":
+		payload = map[string]any{"bots": []map[string]any{
+			{"id": 1, "name": "小张", "workspace": "E:/a", "state": "运行中", "self": true},
+			{"id": 2, "name": "小李", "workspace": "E:/b", "state": "已停止", "waitingFor": []string{"小张"}},
+		}}
+	case "bot/send":
+		payload = map[string]any{
+			"to":        map[string]any{"id": 2, "name": "小张", "state": "运行中"},
+			"sessionId": 9, "queued": false, "waiting": params["await"] == true,
+		}
+	case "bot/read":
+		payload = map[string]any{
+			"to": map[string]any{"id": 2, "name": "小张", "state": "运行中"}, "sessionId": 9,
+			"messages": []map[string]any{
+				{"role": "user", "text": "【来自 小李】你好"},
+				{"role": "assistant", "text": "收到", "streaming": true},
+			},
+		}
+	case "bot/add":
+		payload = map[string]any{"bot": map[string]any{
+			"id": 3, "name": "小林", "workspace": "E:/c", "permission": "workspace-write", "state": "启动中",
+		}}
+	case "bot/update":
+		payload = map[string]any{"bot": map[string]any{
+			"id": 2, "name": "新名字", "workspace": "E:/b", "permission": "workspace-write", "state": "运行中",
+		}}
+	case "bot/wake":
+		payload = map[string]any{
+			"to":        map[string]any{"id": 2, "name": "小张", "state": "运行中"},
+			"sessionId": 9, "queued": false,
+		}
+	default:
+		payload = map[string]any{}
+	}
+	raw, _ := json.Marshal(payload)
+	return json.Unmarshal(raw, out)
+}
+
+func mountBotHelper(t *testing.T, fake *fakeBotHost) *seamtools.Registry {
+	t.Helper()
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	mount := func(p kernel.Plugin) {
+		t.Helper()
+		f, err := app.Plugin(p, kernel.NewConfig(nil))
+		if err != nil {
+			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
+		}
+		if err := f.Ready(context.Background()); err != nil {
+			t.Fatalf("%s 未就绪: %v", p.Name(), err)
+		}
+	}
+	mount(seamtools.Plugin())
+	mount(acp.Plugin())
+	reg, err := kernel.Service[*acp.Registry](app.Root(), acp.ServiceName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Set(fake); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := plugin.Load("../../plugins/tool/bot-helper")
+	if err != nil {
+		t.Fatalf("读取 bot-helper 清单失败: %v", err)
+	}
+	lookup := loader.Lookup(loader.Options{Go: builtins.Plugins()})
+	p, err := lookup(manifest)
+	if err != nil {
+		t.Fatalf("构造 bot-helper 失败: %v", err)
+	}
+	mount(p)
+	tools, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tools
+}
+
+func callBot(t *testing.T, reg *seamtools.Registry, name, session string, args map[string]any) seamtools.Result {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: name, SessionID: session, Args: raw})
+	if err != nil {
+		t.Fatalf("%s 调用失败: %v", name, err)
+	}
+	return res
+}
+
+func botText(res seamtools.Result) string {
+	if len(res.Content) == 0 {
+		return ""
+	}
+	return res.Content[0].Text
+}
+
+func TestTSBotHelperListSendRead(t *testing.T) {
+	fake := &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	reg := mountBotHelper(t, fake)
+
+	res := callBot(t, reg, "bot_list", "s1", map[string]any{})
+	if res.Status != seamtools.StatusOK || !strings.Contains(botText(res), "小张") ||
+		!strings.Contains(botText(res), "当前") || !strings.Contains(botText(res), "等待唤醒") {
+		t.Fatalf("列表结果不符: %+v", res)
+	}
+	if fake.method != "bot/list" || fake.session != "s1" {
+		t.Fatalf("扩展调用参数不符: method=%s session=%s", fake.method, fake.session)
+	}
+
+	send := callBot(t, reg, "bot_send", "s1", map[string]any{
+		"to": "小李", "text": "你好", "newSession": true, "await": true, "note": "等结果",
+	})
+	if send.Status != seamtools.StatusOK || !strings.Contains(botText(send), "等待唤醒") {
+		t.Fatalf("发送结果不符: %+v", send)
+	}
+	if fake.params["to"] != "小李" || fake.params["text"] != "你好" ||
+		fake.params["newSession"] != true || fake.params["await"] != true || fake.params["note"] != "等结果" {
+		t.Fatalf("发送参数不符: %+v", fake.params)
+	}
+
+	read := callBot(t, reg, "bot_read", "s1", map[string]any{"to": "小李", "limit": 2})
+	if read.Status != seamtools.StatusOK || !strings.Contains(botText(read), "收到") ||
+		!strings.Contains(botText(read), "生成中") {
+		t.Fatalf("读取结果不符: %+v", read)
+	}
+}
+
+func TestTSBotHelperAddUpdateWake(t *testing.T) {
+	fake := &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	reg := mountBotHelper(t, fake)
+
+	add := callBot(t, reg, "bot_add", "s1", map[string]any{
+		"name": "小林", "workspace": "E:/c", "permission": "workspace-write",
+		"thinking": "high", "instruction": "先读代码", "description": "代码助手",
+	})
+	if add.Status != seamtools.StatusOK || !strings.Contains(botText(add), "小林") ||
+		!strings.Contains(botText(add), "工作区修改") || !strings.Contains(botText(add), "启动中") {
+		t.Fatalf("添加结果不符: %+v", add)
+	}
+	if fake.params["workspace"] != "E:/c" || fake.params["permission"] != "workspace-write" ||
+		fake.params["thinking"] != "high" {
+		t.Fatalf("添加参数没有透传: %+v", fake.params)
+	}
+
+	update := callBot(t, reg, "bot_update", "s1", map[string]any{
+		"to": "小林", "name": "新名字", "permission": "workspace-write", "thinking": "low",
+	})
+	if update.Status != seamtools.StatusOK || !strings.Contains(botText(update), "新名字") ||
+		!strings.Contains(botText(update), "名称") {
+		t.Fatalf("修改结果不符: %+v", update)
+	}
+	if fake.params["to"] != "小林" || fake.params["name"] != "新名字" ||
+		fake.params["thinking"] != "low" {
+		t.Fatalf("修改参数没有透传: %+v", fake.params)
+	}
+	for _, key := range []string{"description", "instruction", "workspace", "model"} {
+		if _, has := fake.params[key]; has {
+			t.Fatalf("未传字段 %q 不应出现在请求里: %+v", key, fake.params)
+		}
+	}
+
+	wake := callBot(t, reg, "bot_wake", "s1", map[string]any{"to": "小李", "text": "继续"})
+	if wake.Status != seamtools.StatusOK || !strings.Contains(botText(wake), "已唤醒") {
+		t.Fatalf("唤醒结果不符: %+v", wake)
+	}
+	if fake.params["to"] != "小李" || fake.params["text"] != "继续" {
+		t.Fatalf("唤醒参数没有透传: %+v", fake.params)
+	}
+}
+
+func TestTSBotHelperDeniedAndErrors(t *testing.T) {
+	// 没声明扩展:直接拒绝,不能发请求。
+	fake := &fakeBotHost{}
+	reg := mountBotHelper(t, fake)
+	res := callBot(t, reg, "bot_list", "s1", map[string]any{})
+	if res.Status != seamtools.StatusDenied || fake.invoked {
+		t.Fatalf("未声明扩展应拒绝且不发请求: %+v invoked=%v", res, fake.invoked)
+	}
+
+	// 声明了扩展但缺 session:host 拒绝,映射成 denied。
+	fake = &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	reg = mountBotHelper(t, fake)
+	res = callBot(t, reg, "bot_send", "", map[string]any{"to": "2", "text": "hi"})
+	if res.Status != seamtools.StatusDenied || !strings.Contains(botText(res), "缺少会话") {
+		t.Fatalf("缺会话应 denied: %+v", res)
+	}
+
+	// 参数错误是 error,不是 denied。
+	if res := callBot(t, reg, "bot_send", "s1", map[string]any{"to": "2", "text": " "}); res.Status != seamtools.StatusError {
+		t.Fatalf("空消息应 error: %+v", res)
+	}
+	if res := callBot(t, reg, "bot_update", "s1", map[string]any{"to": "2"}); res.Status != seamtools.StatusError {
+		t.Fatalf("没有字段要改应 error: %+v", res)
+	}
+
+	// 宿主未实现:映射成 denied。
+	fake = &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}, listErr: acp.Unimplemented("宿主不支持")}
+	reg = mountBotHelper(t, fake)
+	res = callBot(t, reg, "bot_list", "s1", map[string]any{})
+	if res.Status != seamtools.StatusDenied {
+		t.Fatalf("未实现应 denied: %+v", res)
+	}
+}

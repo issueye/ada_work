@@ -258,10 +258,11 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 		}
 		return nil
 	}
-	info, err := os.Stat(b.Workspace)
+	ws := s.app.EffectiveWorkspace(b)
+	info, err := os.Stat(ws)
 	if err != nil || !info.IsDir() {
 		s.mu.Unlock()
-		return configErrorf("工作目录不存在或不是文件夹: %s", b.Workspace)
+		return configErrorf("工作目录不存在或不是文件夹: %s", ws)
 	}
 	s.nextID++
 	members := s.app.BotIDsInWorkspace(b)
@@ -273,7 +274,7 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 		bots[id] = struct{}{}
 	}
 	r := &instance{
-		id: s.nextID, workspace: b.Workspace, key: key,
+		id: s.nextID, workspace: ws, key: key,
 		state: app.BotStarting, bots: bots,
 		acpReady:     make(chan struct{}),
 		acpSessions:  map[int]string{},
@@ -298,7 +299,7 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 		EnvName+"="+b.Name,
 		EnvModel+"="+b.Model,
 		EnvInstruction+"="+b.Instruction,
-		EnvWorkspace+"="+b.Workspace,
+		EnvWorkspace+"="+s.app.EffectiveWorkspace(b),
 		EnvPermission+"="+app.EffectivePermission(b.Permission),
 	)
 	if preset := strings.TrimSpace(s.app.Prefs.AgentPreset); preset != "" {
@@ -325,6 +326,21 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	}
 	if key := strings.TrimSpace(s.app.Prefs.APIKey); key != "" {
 		env = setEnv(env, "ADA_LLM_API_KEY", key)
+	}
+	if team := s.app.TeamOfBot(b.ID); team != nil {
+		ws := s.app.EffectiveWorkspace(b)
+		// 团队工作区的 plugins/ 作为额外插件目录；copy 任务用副本里的 plugins/。
+		env = setEnv(env, "ADA_ACP_PLUGIN_DIRS", filepath.Join(ws, "plugins"))
+		// MCP 配置跟工作区走:shared 用团队基准，copy 用任务副本（创建副本时物化）。
+		env = setEnv(env, "ADA_ACP_MCP_FILE", filepath.Join(ws, ".ada", "mcp.json"))
+		// copy/worktree 任务用工作区里的 .ada/memory.json（宿主物化/读回），
+		// 不能指向团队基准目录；shared 模式才按 bot 分文件。
+		if b.TaskID == 0 {
+			env = setEnv(env, "ADA_ACP_MEMORY_FILE",
+				"/workspace/.ada/team/memory/private-"+strconv.Itoa(b.ID)+".json")
+		}
+		// 成员共写 .ada/tasks.json / schedules.json 会丢数据;团队任务走任务板。
+		env = setEnv(env, "ADA_ACP_DISABLE_PLUGINS", "task-helper,schedule-helper")
 	}
 	return applyBotEnv(env, b.Env)
 }
@@ -371,7 +387,7 @@ func (s *Supervisor) spawnACP(b *app.Bot, runtimePath string, args []string) (*e
 		return nil, "", nil, fmt.Errorf("创建机器人日志失败: %w", err)
 	}
 	cmd := exec.Command(runtimePath, args...)
-	cmd.Dir = b.Workspace
+	cmd.Dir = s.app.EffectiveWorkspace(b)
 	cmd.Env = s.baseEnv(b)
 	cmd.Stderr = f
 	hideWindow(cmd)
@@ -428,6 +444,34 @@ func (s *Supervisor) bindACP(r *instance) {
 	})
 	r.acp.Handle("bot/wake", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.acpBotWake(r, params)
+	})
+	// 项目组扩展:身份同样由会话绑定确定,模型不能伪造自己属于哪个组。
+	r.acp.Handle("team/info", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpTeamInfo(r, params)
+	})
+	r.acp.Handle("team/memory/add", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpTeamMemoryAdd(r, params)
+	})
+	r.acp.Handle("team/memory/search", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpTeamMemoryList(r, params, true)
+	})
+	r.acp.Handle("team/memory/list", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpTeamMemoryList(r, params, false)
+	})
+	r.acp.Handle("team/memory/forget", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpTeamMemoryForget(r, params)
+	})
+	r.acp.Handle("team/assign", func(ctx context.Context, params json.RawMessage) (any, error) {
+		return s.acpTeamAssign(r, ctx, params)
+	})
+	r.acp.Handle("team/tasks", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpTeamTasks(r, params)
+	})
+	r.acp.Handle("team/result", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpTeamResult(r, params)
+	})
+	r.acp.Handle("team/cancel", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpTeamCancel(r, params)
 	})
 }
 
@@ -752,7 +796,11 @@ func (s *Supervisor) acpConnect(r *instance, b *app.Bot) {
 	s.mu.Unlock()
 	for _, id := range members {
 		s.app.SetBotCaps(id, appCaps)
-		s.app.SetBotInfo(id, b.Workspace)
+		// 进程 cwd 可能是团队基准工作区,但机器人自己的 Workspace 不能被覆盖:
+		// 退出项目组后还要回到原目录。
+		if mb := s.app.BotByID(id); mb != nil {
+			s.app.SetBotInfo(id, mb.Workspace)
+		}
 	}
 }
 
@@ -906,7 +954,7 @@ func (s *Supervisor) acpSessionFor(ctx context.Context, r *instance, b *app.Bot,
 	// agent 进程重启后可以按上次记录的 sessionId 恢复;回放通知没有绑定,
 	// 会被 acpNotification 丢掉,界面继续用本机消息。
 	if pid := s.app.SessionACPID(sessionID); pid != "" {
-		if err := r.acp.LoadSession(ctx, pid, b.Workspace); err == nil {
+		if err := r.acp.LoadSession(ctx, pid, s.app.EffectiveWorkspace(b)); err == nil {
 			s.mu.Lock()
 			r.acpSessions[sessionID] = pid
 			s.mu.Unlock()
@@ -914,7 +962,7 @@ func (s *Supervisor) acpSessionFor(ctx context.Context, r *instance, b *app.Bot,
 		}
 		s.app.SetSessionACPID(sessionID, "")
 	}
-	id, err := r.acp.NewSession(ctx, b.Workspace)
+	id, err := r.acp.NewSession(ctx, s.app.EffectiveWorkspace(b))
 	if err != nil {
 		return "", false, err
 	}
@@ -1093,6 +1141,8 @@ func applyBotEnv(env []string, extra map[string]string) []string {
 var reservedBotEnv = map[string]bool{
 	EnvName: true, EnvModel: true,
 	EnvInstruction: true, EnvWorkspace: true, EnvPermission: true, "ADA_GO_AGENT_PRESET": true,
+	"ADA_ACP_MEMORY_FILE": true, "ADA_ACP_DISABLE_PLUGINS": true,
+	"ADA_ACP_PLUGIN_DIRS": true, "ADA_ACP_MCP_FILE": true,
 }
 
 func setEnv(env []string, key, value string) []string {
@@ -1204,6 +1254,32 @@ func (s *Supervisor) Send(b *app.Bot, turn int, text string, sessionID int) erro
 	return s.send(b, turn, text, nil, sessionID)
 }
 
+// InjectContext 把用户补充上下文插入正在运行的 ACP 会话。
+func (s *Supervisor) InjectContext(sessionID int, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return errors.New("插入上下文不能为空")
+	}
+	s.mu.Lock()
+	var (
+		client  *acp.Client
+		acpSess string
+	)
+	for _, r := range s.instances {
+		if id, ok := r.acpSessions[sessionID]; ok && id != "" && r.acp != nil {
+			client, acpSess = r.acp, id
+			break
+		}
+	}
+	s.mu.Unlock()
+	if client == nil || acpSess == "" {
+		return errors.New("当前会话没有运行中的 agent")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return client.Inject(ctx, acpSess, text)
+}
+
 // SendImages 是带图片版本:图片在这里读成 base64 并随 prompt 一起发送。
 func (s *Supervisor) SendImages(b *app.Bot, turn int, text string, images []app.ImageAttachment, sessionID int) error {
 	return s.send(b, turn, text, images, sessionID)
@@ -1308,18 +1384,24 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 		s.mu.Unlock()
 
 		prompt := text
+		original := text
+		if pre := s.app.TakePreamble(sessionID); pre != "" {
+			prompt = pre + "\n\n" + prompt
+			// 重试时也要带项目组说明，否则重发的一轮会失去自己的角色。
+			original = pre + "\n\n" + original
+		}
 		if created {
 			// ACP agent 的会话随进程重建;宿主还有对话记录,把最后一条用户
 			// 消息之前的上下文作为 preamble 发过去,接上已存在的会话。
 			if hist := s.app.TakeHistoryPrompt(sessionID); hist != "" {
 				prompt = "以下是本会话此前已经发生的对话,用于恢复上下文。请把它当作背景,不要逐条复述,也不要直接回答其中的旧问题。\n\n" +
-					hist + "\n\n当前用户消息:\n" + text
+					hist + "\n\n当前用户消息:\n" + prompt
 			}
 		} else {
 			// 旧会话已经有 agent 上下文,预计算的 preamble 不再使用。
 			_ = s.app.TakeHistoryPrompt(sessionID)
 		}
-		pr, perr, retries := s.promptWithRetry(maxCtx, r, b, turn, session, prompt, text, images)
+		pr, perr, retries := s.promptWithRetry(maxCtx, r, b, turn, session, prompt, original, images)
 		// 用量在取消/成功两种结局都可能带回来:先落盘,再决定这一轮怎么结束。
 		if perr == nil && pr.Usage != nil {
 			s.app.BotUsage(b.ID, turn, app.Usage{
@@ -1656,6 +1738,46 @@ func (s *Supervisor) Approve(botID int, id string, allow bool, reason string) er
 	}
 	s.mu.Unlock()
 	// 找不到等待中的请求:多半已超时或该轮已结束,与 DecideApproval 的宽容语义一致。
+	return nil
+}
+
+// StartTask 为 copy 任务启动独立实例:cwd 是任务副本,InstanceKey 带 task 维度。
+func (s *Supervisor) StartTask(b *app.Bot, taskID int) error {
+	if b == nil {
+		return errors.New("任务机器人不存在")
+	}
+	clone := *b
+	clone.TaskID = taskID
+	clone.TeamID = b.TeamID
+	clone.State = app.BotStarting
+	return s.Start(&clone)
+}
+
+// StopTask 只停任务实例，不影响成员自己的常驻进程。
+func (s *Supervisor) StopTask(b *app.Bot, taskID int) error {
+	if b == nil {
+		return nil
+	}
+	clone := *b
+	clone.TaskID = taskID
+	clone.TeamID = b.TeamID
+	key := app.InstanceKey(&clone)
+	s.mu.Lock()
+	r := s.instances[key]
+	if r == nil {
+		s.mu.Unlock()
+		return nil
+	}
+	delete(s.instances, key)
+	r.stopping.Store(true)
+	s.mu.Unlock()
+	s.dropTarget(key)
+	if r.acp != nil {
+		_ = r.acp.Close()
+	}
+	if r.cmd != nil && r.cmd.Process != nil {
+		_ = r.cmd.Process.Kill()
+	}
 	return nil
 }
 

@@ -2,6 +2,9 @@
 
 > 契约来源：[seam-acp.md](seam-acp.md) 的扩展命名空间、`ada_chat` 的 ACP 客户端。
 > 本页记录已实现的 `bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`、身份归属与安全边界。
+>
+> 实现：**TS**（`plugins/tool/bot-helper/plugin.ts`），通过 `ada:acp.invoke` 调用宿主的 `bot/*`；
+> 不再有 Go 实现。工具文案、参数校验与结果格式化都在 TS，宿主只做身份/权限/落盘。
 
 ## 1. 它解决什么
 
@@ -17,9 +20,10 @@
 | `bot_update` | 修改一个机器人的名称、介绍、提示词、工作目录、权限、模型或思考等级 | `bot/update` |
 | `bot_wake` | 主动唤醒另一个机器人:把消息送进它的会话并开始一轮 | `bot/wake` |
 
-`bot_send` 不等待回复：目标机器人如果空闲就立刻开始一轮；如果正在生成，消息进入它的
-待发送队列，当前这一轮结束后再发。`bot_read` 让发送方可以再次调用、查看对方的回复；
-消息只读，不会改变目标会话状态。
+`bot_send` 不等待回复：目标机器人如果空闲就立刻开始一轮；如果正在生成，消息会作为
+「上下文注入」直接插入目标当前回合（不弹窗、不排队），由 agent 在下一步读取。
+只有目标没有运行中的可注入回合、或 agent 不支持 `session/inject` 时才退回待发送队列。
+`bot_read` 让发送方可以再次调用、查看对方的回复；消息只读，不会改变目标会话状态。
 
 ## 2. 身份与目标
 
@@ -138,6 +142,10 @@ bot/wake  {to,text?,targetSessionId?}          → { "to": {...}, "sessionId": 9
 `agent-release` 不启用（非桌面场景没有 bot 扩展）。
 
 ```powershell
-go test ./plugins/tool/bot-helper ./plugins/provider/control-acp ./plugins/seam/acp
+go test ./platform/bridge -run 'TestTSBotHelper'
+go test ./plugins/provider/control-acp ./plugins/seam/acp
 go run ./cmd/ada plan --preset examples/acp/acp.preset.json
 ```
+
+> `bot-helper` 是 TS 插件，测试在 `platform/bridge`（从清单编译 `plugin.ts`），不再有
+> `plugins/tool/bot-helper/*_test.go`。
