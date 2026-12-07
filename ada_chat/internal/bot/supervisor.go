@@ -436,6 +436,9 @@ func (s *Supervisor) bindACP(r *instance) {
 	r.acp.Handle("bot/read", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.acpBotRead(r, params)
 	})
+	r.acp.Handle("bot/search", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpBotSearch(r, params)
+	})
 	r.acp.Handle("bot/add", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.acpBotAdd(r, params)
 	})
@@ -635,6 +638,61 @@ type BotReadResultView struct {
 	To        app.BotOpsInfo       `json:"to"`
 	SessionID int                  `json:"sessionId,omitempty"`
 	Messages  []app.BotMessageInfo `json:"messages"`
+}
+
+// acpBotSearch 在会话历史里做跨机器人检索(context_find)。
+//
+// 身份仍由会话绑定确定:模型只能给过滤条件(query/to/sessionId/role),
+// 不能冒充别的机器人或越权改数据;它只读会话快照。
+func (s *Supervisor) acpBotSearch(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID       string `json:"sessionId"`
+		Query           string `json:"query"`
+		To              string `json:"to,omitempty"`
+		TargetSessionID int    `json:"targetSessionId,omitempty"`
+		Role            string `json:"role,omitempty"`
+		Limit           int    `json:"limit,omitempty"`
+		IncludeArchived bool   `json:"includeArchived,omitempty"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, errors.New("bot/search 参数非法")
+	}
+	if p.SessionID == "" {
+		return nil, errors.New("bot/search 需要 sessionId")
+	}
+	if strings.TrimSpace(p.Query) == "" {
+		return nil, errors.New("bot/search 需要 query")
+	}
+	if _, err := s.bindingBot(r, p.SessionID); err != nil {
+		return nil, err
+	}
+	var (
+		res app.BotContextResult
+		op  error
+	)
+	if !s.app.OnUI(func() {
+		q := app.BotContextQuery{
+			SessionID:       p.TargetSessionID,
+			Role:            p.Role,
+			Limit:           p.Limit,
+			IncludeArchived: p.IncludeArchived,
+		}
+		if strings.TrimSpace(p.To) != "" {
+			target, rerr := s.app.ResolveBot(p.To)
+			if rerr != nil {
+				op = rerr
+				return
+			}
+			q.To = target.ID
+		}
+		res, op = s.app.SearchBotContext(p.Query, q)
+	}) {
+		return nil, errors.New("界面线程未响应")
+	}
+	if op != nil {
+		return nil, op
+	}
+	return res, nil
 }
 
 // BotAddResultView 是 bot/add 的结果:新建机器人的只读快照。

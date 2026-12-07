@@ -16,6 +16,7 @@
 | `bot_list` | 列出机器人：id、名字、描述、工作目录、权限、模型、思考等级、运行状态、当前标记 | `bot/list` |
 | `bot_send` | 以**当前会话所属机器人**的身份给目标机器人发一条消息 | `bot/send` |
 | `bot_read` | 读取目标机器人最近一条会话的末尾消息，用于查看回复 | `bot/read` |
+| `context_find` | 在会话历史里跨机器人检索关键词 | `bot/search` |
 | `bot_add` | 新建一个机器人并启动它 | `bot/add` |
 | `bot_update` | 修改一个机器人的名称、介绍、提示词、工作目录、权限、模型或思考等级 | `bot/update` |
 | `bot_wake` | 主动唤醒另一个机器人:把消息送进它的会话并开始一轮 | `bot/wake` |
@@ -26,7 +27,6 @@
 `bot_read` 让发送方可以再次调用、查看对方的回复；消息只读，不会改变目标会话状态。
 
 ## 2. 身份与目标
-
 - **发送方不能由模型指定**：`bot/send` 的 `sessionId` 由 ACP 会话绑定，宿主据此找到
   发起这一轮的机器人；模型只能选 `to`（目标 id 或唯一名字），不能冒充别的机器人。
 - `to` 先按整数 id 解析，再按名字（忽略大小写、要求唯一）解析；重名时要求改用 id。
@@ -94,6 +94,34 @@
 
 `bot_list` 会带 `waitingFor`(正在等哪些机器人),列表文本显示「等待唤醒:…」。
 
+## 2.4 跨会话检索（`context_find`）
+
+`bot_read` 只看「目标机器人最近一条会话的末尾几条」;要在整个工作台里找「之前谁提过这件事」用
+`context_find`。
+
+| 参数 | 作用 |
+|---|---|
+| `query` | 必填，大小写不敏感的子串；最多 200 字符 |
+| `to` | 只搜这个机器人（id 或唯一名字）；不传搜全部机器人 |
+| `targetSessionId` | 只搜这一条会话；不传搜该机器人所有会话 |
+| `role` | `user` / `assistant`；不传两者都算 |
+| `limit` | 命中上限，默认 20、最多 50 |
+| `includeArchived` | 连归档会话一起搜，默认 `false` |
+
+宿主行为：
+
+- 只读会话快照，不改任何状态；身份仍由 `sessionId` 的 ACP 绑定确定；
+- 命中按**时间倒序**返回（先排序再截断，最近的不会因为截断丢掉）；
+- 返回机器人、会话（含标题）、消息 id、角色、时间与**命中片段**（前后各 80 字符，空白折叠，最长 400）；
+- 扫描上限 20000 条消息；超出时 `truncated=true`，提示调用方用 `to` / `targetSessionId` / `role` / `limit` 收窄。
+
+典型用法：
+
+```text
+context_find { "query": "SQLite", "role": "assistant", "limit": 10 }
+context_find { "query": "骨架", "to": "高级编码助手", "includeArchived": true }
+```
+
 ## 3. 能力与失败语义
 
 ```text
@@ -124,6 +152,9 @@ client 在 `initialize` 的 `clientCapabilities._meta.ada_chat.extensions` 里�
 bot/list  {}                                  → { "bots": [ {id,name,description,workspace,permission,model,state,self,waitingFor?} ] }
 bot/send  {to,text,newSession?,await?,note?}   → { "to": {id,name,...}, "sessionId": 9, "queued": false, "waiting": true }
 bot/read  {to,targetSessionId?,limit?}         → { "to": {...}, "sessionId": 9, "messages": [ {role,text,streaming} ] }
+bot/search {query,to?,targetSessionId?,role?,limit?,includeArchived?}
+                                                → { "query": "...", "total": 3, "scanned": 40, "truncated": false,
+                                                    "hits": [ {botId,botName,sessionId,sessionTitle?,messageId,role,at?,snippet,teamId?,taskId?} ] }
 bot/add   {name,workspace?,permission?,model?,instruction?,description?} → { "bot": {id,name,workspace,permission,state} }
 bot/update {to,name?,description?,instruction?,workspace?,permission?,model?} → { "bot": {id,name,workspace,permission,state} }
 bot/wake  {to,text?,targetSessionId?}          → { "to": {...}, "sessionId": 9, "queued": false }
@@ -146,6 +177,10 @@ go test ./platform/bridge -run 'TestTSBotHelper'
 go test ./plugins/provider/control-acp ./plugins/seam/acp
 go run ./cmd/ada plan --preset examples/acp/acp.preset.json
 ```
+
+`context_find` 是只读的 `bot/search`，不需要额外能力位；宿主侧实现在
+`ada_chat/internal/app/bot_context.go`，测试在 `bot_context_test.go` 与
+`internal/bot/bot_search_test.go`。
 
 > `bot-helper` 是 TS 插件，测试在 `platform/bridge`（从清单编译 `plugin.ts`），不再有
 > `plugins/tool/bot-helper/*_test.go`。

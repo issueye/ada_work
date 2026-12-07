@@ -76,6 +76,20 @@ func (f *fakeBotHost) Invoke(_ context.Context, sessionID, method string, params
 				{"role": "assistant", "text": "收到", "streaming": true},
 			},
 		}
+	case "bot/search":
+		payload = map[string]any{
+			"query": params["query"], "total": 2, "scanned": 40, "truncated": false,
+			"hits": []map[string]any{
+				{
+					"botId": 2, "botName": "小李", "sessionId": 9, "sessionTitle": "骨架讨论",
+					"messageId": 31, "role": "assistant", "snippet": "…骨架用 internal/ 分层的理由…",
+				},
+				{
+					"botId": 1, "botName": "小张", "sessionId": 4, "messageId": 12,
+					"role": "user", "snippet": "…把骨架方案写到 docs/tech…", "taskId": 7,
+				},
+			},
+		}
 	case "bot/add":
 		payload = map[string]any{"bot": map[string]any{
 			"id": 3, "name": "小林", "workspace": "E:/c", "permission": "workspace-write", "state": "启动中",
@@ -184,6 +198,39 @@ func TestTSBotHelperListSendRead(t *testing.T) {
 	if read.Status != seamtools.StatusOK || !strings.Contains(botText(read), "收到") ||
 		!strings.Contains(botText(read), "生成中") {
 		t.Fatalf("读取结果不符: %+v", read)
+	}
+}
+
+// context_find 是跨会话检索:验证参数透传与结果文案(机器人、会话、角色、命中片段)。
+func TestTSBotHelperContextFind(t *testing.T) {
+	fake := &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	reg := mountBotHelper(t, fake)
+
+	res := callBot(t, reg, "context_find", "s1", map[string]any{
+		"query": "骨架", "to": "小李", "role": "assistant", "limit": 5,
+	})
+	if res.Status != seamtools.StatusOK {
+		t.Fatalf("context_find 应成功: %+v", res)
+	}
+	text := botText(res)
+	for _, want := range []string{"骨架", "命中 2 条", "小李", "助手", "会话 #9", "任务 #7"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("结果缺少 %q:\n%s", want, text)
+		}
+	}
+	if fake.method != "bot/search" || fake.session != "s1" {
+		t.Fatalf("应调用 bot/search 且绑定会话: method=%s session=%s", fake.method, fake.session)
+	}
+	if fake.params["query"] != "骨架" || fake.params["to"] != "小李" ||
+		fake.params["role"] != "assistant" || fake.params["limit"] != float64(5) {
+		t.Fatalf("检索参数不符: %+v", fake.params)
+	}
+
+	// 空 query 直接失败,不发请求。
+	fake.method = ""
+	empty := callBot(t, reg, "context_find", "s1", map[string]any{"query": "   "})
+	if empty.Status != seamtools.StatusError || fake.method != "" {
+		t.Fatalf("空 query 应本地拒绝: %+v method=%s", empty, fake.method)
 	}
 }
 

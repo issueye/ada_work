@@ -11,6 +11,7 @@ import { caps, invoke } from "ada:acp"
 const LIST_TOOL = "bot_list"
 const SEND_TOOL = "bot_send"
 const READ_TOOL = "bot_read"
+const SEARCH_TOOL = "context_find"
 const ADD_TOOL = "bot_add"
 const UPDATE_TOOL = "bot_update"
 const WAKE_TOOL = "bot_wake"
@@ -44,6 +45,25 @@ type ReadResult = {
 }
 type AddResult = { bot?: Bot }
 type UpdateResult = { bot?: Bot }
+type ContextHit = {
+  botId?: number
+  botName?: string
+  sessionId?: number
+  sessionTitle?: string
+  messageId?: number
+  role?: string
+  at?: string
+  snippet?: string
+  teamId?: number
+  taskId?: number
+}
+type ContextResult = {
+  query?: string
+  total?: number
+  scanned?: number
+  truncated?: boolean
+  hits?: ContextHit[]
+}
 
 function errText(err: any): string {
   return String(err).replace(/^Error:\s*/, "")
@@ -181,6 +201,30 @@ function updateText(bot: Bot, changed: string[]): string {
   return desc + "。"
 }
 
+function contextText(out: ContextResult): string {
+  const query = String(out.query || "")
+  const hits = out.hits || []
+  if (hits.length === 0) {
+    return "没有找到包含 " + JSON.stringify(query) + " 的会话消息。"
+  }
+  const total = Number(out.total || hits.length)
+  const head = "「" + query + "」命中 " + String(total) + " 条，按时间倒序显示 " + String(hits.length) + " 条："
+  const lines: string[] = [head]
+  for (const h of hits) {
+    const who = String(h.botName || "") + " · " + String(h.role === "assistant" ? "助手" : "用户")
+    let where = "会话 #" + String(h.sessionId || "")
+    if (h.sessionTitle) where += " " + JSON.stringify(clip(String(h.sessionTitle), 40))
+    if (h.taskId) where += " · 任务 #" + String(h.taskId)
+    if (h.teamId && !h.taskId) where += " · 项目组 #" + String(h.teamId)
+    lines.push("- " + who + " @ " + where)
+    lines.push("  " + String(h.snippet || ""))
+  }
+  if (out.truncated) {
+    lines.push("（结果已截断；可用 to / targetSessionId / role / limit 收窄范围）")
+  }
+  return clip(lines.join("\n"), MAX_READ_RUNES)
+}
+
 export function apply(ctx: Ctx): void {
   ctx.tool(
     {
@@ -262,6 +306,40 @@ export function apply(ctx: Ctx): void {
           limit: Number(args && args.limit) || 0,
         }) as ReadResult
         return ok(readText(out))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: SEARCH_TOOL,
+      summary: "在桌面宿主的会话历史里检索关键词,找出别的机器人/会话里提过的内容",
+      readOnly: true,
+      input: {
+        type: "object",
+        required: ["query"],
+        properties: {
+          query: { type: "string", maxLength: 200, description: "检索词;大小写不敏感的子串匹配" },
+          to: { type: "string", description: "只搜这个机器人(id 或唯一名字);不传搜全部机器人" },
+          targetSessionId: { type: "integer", description: "只搜这一条会话 id;不传搜该机器人所有会话" },
+          role: { type: "string", enum: ["user", "assistant"], description: "只看用户消息或助手回复" },
+          limit: { type: "integer", minimum: 1, maximum: 50, description: "最多返回多少条,默认 20" },
+          includeArchived: { type: "boolean", description: "连归档会话一起搜,默认 false" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("检索上下文失败", () => {
+        const query = str(args && args.query).trim()
+        if (query === "") return failed("query 不能为空")
+        const out = invoke("bot/search", {
+          query,
+          to: str(args && args.to).trim(),
+          targetSessionId: Number(args && args.targetSessionId) || 0,
+          role: str(args && args.role),
+          limit: Number(args && args.limit) || 0,
+          includeArchived: !!(args && args.includeArchived),
+        }) as ContextResult
+        return ok(contextText(out))
       }),
   )
 
