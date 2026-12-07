@@ -323,14 +323,13 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 			})
 			if len(m.Parts) > 0 || len(m.Tools) > 0 {
 				// 一轮结束后把过程(思考/工具/中间文字)折成一行,只留最终汇报;
-				// 运行中或用户手动展开时,仍按真实顺序全部画出来。
+				// 运行中或用户手动展开时,过程按原顺序展开在最终汇报之前。
 				if !m.Streaming && !view.ReadOnly && hasCollapsibleProcess(m) {
 					u.processSummary(c, tk, m)
 					if u.processOpen[m.ID] {
-						u.messageBody(c, tk, m, view)
-					} else {
-						u.collapsedBody(c, m)
+						u.processBody(c, tk, m, view)
 					}
+					u.finalText(c, m)
 				} else {
 					u.messageBody(c, tk, m, view)
 				}
@@ -417,6 +416,85 @@ func (u *UI) collapsedBody(c *mui.Context, m *app.Message) {
 	}
 }
 
+// finalText 画最终汇报:最后一段非空正文;没有 Parts 的旧数据退回 m.Text。
+func (u *UI) finalText(c *mui.Context, m *app.Message) {
+	if idx := lastTextPartIndex(m); idx >= 0 {
+		markdownView(c, m.Parts[idx].Text, markdown.MarkdownProps{Variant: markdown.Chat})
+		return
+	}
+	if len(m.Parts) == 0 && strings.TrimSpace(m.Text) != "" {
+		markdownView(c, m.Text, markdown.MarkdownProps{Variant: markdown.Chat})
+	}
+}
+
+// processSlot 是折叠箭头/图标槽的边长;processIndent 是行文字所在列,
+// 中间段落缩进到这里,文字与图标因此排在同一列。
+const (
+	processSlot   = 14
+	processGap    = 6
+	processIndent = 2*processSlot + 2*processGap
+)
+
+// processBody 展开一轮的过程:工具、思考与中间文字;最终汇报由 finalText 单独画。
+func (u *UI) processBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
+	final := lastTextPartIndex(m)
+	if len(m.Parts) == 0 {
+		mui.Column(c).Gap(8).Children(func() {
+			for _, call := range m.Tools {
+				u.toolCard(c, tk, m, call, view.ReadOnly)
+			}
+		})
+		return
+	}
+	mui.Column(c).Gap(6).Children(func() {
+		for i, part := range m.Parts {
+			if i == final {
+				continue
+			}
+			switch part.Kind {
+			case app.PartTool:
+				if call := toolByID(m, part.ToolID); call != nil {
+					u.toolCard(c, tk, m, call, view.ReadOnly)
+				}
+			case app.PartText:
+				if strings.TrimSpace(part.Text) == "" {
+					continue
+				}
+				mui.Box(c).Padding(0, 0, 0, processIndent).Children(func() {
+					markdownView(c, part.Text, markdown.MarkdownProps{Variant: markdown.Chat})
+				})
+			case app.PartReasoning:
+				if strings.TrimSpace(part.Text) == "" {
+					continue
+				}
+				u.reasoningCard(c, tk, m, i, &m.Parts[i], false)
+			}
+		}
+	})
+}
+
+// hoverChevron 是行首的折叠箭头槽:固定宽度,平时透明、悬停才显示。
+// 槽位始终占位,文字不会因为箭头出现而左右跳。
+func hoverChevron(c *mui.Context, tk *theme.Tokens, open, hovered bool) {
+	slot := mui.Row(c).Size(processSlot, processSlot).Shrink(0).Center()
+	if !hovered {
+		slot.Opacity(0)
+	}
+	slot.Children(func() {
+		icon := lucide.ChevronRight()
+		if open {
+			icon = lucide.ChevronDown()
+		}
+		mui.Icon(c, icon).FontSize(12).TextColor(tk.TextTertiary)
+	})
+}
+
+// rowIcon 把图标放进固定槽里,并让同一行的文字与图标垂直居中。
+func rowIcon(c *mui.Context, icon *mui.SVG, color mui.Color) {
+	slot := mui.Row(c).Size(processSlot, processSlot).Shrink(0).Center()
+	slot.Children(func() { mui.Icon(c, icon).FontSize(13).TextColor(color) })
+}
+
 // lastTextPartIndex 返回最后一段非空正文的下标;没有时返回 -1。
 func lastTextPartIndex(m *app.Message) int {
 	for i := len(m.Parts) - 1; i >= 0; i-- {
@@ -449,23 +527,25 @@ func hasCollapsibleProcess(m *app.Message) bool {
 func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	label := processSummaryLabel(m)
 	tone := tk.TextSecondary
+	icon := lucide.CheckCircle2()
 	if m.Failed {
-		tone = tk.Error
+		tone, icon = tk.Error, lucide.CircleAlert()
+	} else if strings.Contains(m.Text, "（已停止生成）") {
+		icon = lucide.CircleX()
 	}
-	row := mui.ButtonBase(c).Label(label).Row().FillWidth().Padding(2, 10).Gap(6).
+	row := mui.ButtonBase(c).Label(label).Row().FillWidth().Padding(2, 0).Gap(processGap).
 		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
-	if row.Hovered() {
+	hovered := row.Hovered()
+	if hovered {
 		row.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
 	}
+	open := u.processOpen[m.ID]
 	row.Children(func() {
-		mui.Icon(c, lucide.History()).FontSize(13).TextColor(tone)
-		mui.Text(c, label).FontSize(11).FontWeight(500).TextColor(tone)
+		// 展开/收起在左侧,悬停才显形;槽位固定,文字不跳。
+		hoverChevron(c, tk, open, hovered)
+		rowIcon(c, icon, tone)
+		mui.Text(c, label).FontSize(11).FontWeight(500).TextColor(tone).AlignSelf(mui.Center)
 		mui.Spacer(c)
-		icon := lucide.ChevronDown()
-		if !u.processOpen[m.ID] {
-			icon = lucide.ChevronRight()
-		}
-		mui.Icon(c, icon).FontSize(13).TextColor(tk.TextTertiary)
 	})
 	if row.Clicked() {
 		if u.processOpen == nil {
@@ -537,20 +617,21 @@ func (u *UI) retryStatus(c *mui.Context, r *app.RetryState) {
 // 让报告(正文 markdown)始终是视觉重点。
 func (u *UI) reasoningCard(c *mui.Context, tk *theme.Tokens, m *app.Message, index int, part *app.Part, streaming bool) {
 	p := mui.CollapsibleBase(c.Key("reasoning:"+strconv.Itoa(m.ID)+":"+strconv.Itoa(index)), &part.Open)
-	tr := p.Trigger.Label("思考过程").Row().FillWidth().Padding(2, 10).Gap(6).AlignItems(mui.Center).
+	tr := p.Trigger.Label("思考过程").Row().FillWidth().Padding(2, 0).Gap(processGap).AlignItems(mui.Center).
 		Cursor(mui.CursorPointer).Unselectable()
-	if tr.Hovered() {
+	hovered := tr.Hovered()
+	if hovered {
 		tr.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
 	}
 	tr.Children(func() {
-		mui.Icon(c, lucide.Brain()).FontSize(13).TextColor(tk.TextTertiary)
-		mui.Text(c, "思考过程").FontSize(11).FontWeight(500).TextColor(tk.TextTertiary)
+		hoverChevron(c, tk, part.Open, hovered)
+		rowIcon(c, lucide.Brain(), tk.TextTertiary)
+		mui.Text(c, "思考过程").FontSize(11).FontWeight(500).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
 		if streaming {
 			// Spin 自带 AlignSelf(Start);在居中行里要改回 Center，否则会比文字高一截。
 			feedback.Spin(c, feedback.SpinProps{CustomSize: 10}, nil).AlignSelf(mui.Center)
 		}
 		mui.Spacer(c)
-		mui.Icon(c, lucide.ChevronDown()).FontSize(13).TextColor(tk.TextTertiary).Rotate(180 * p.Progress())
 	})
 	p.Panel(func() {
 		// 展开后的思考正文是卡片;收起时只留一行低对比度标题。

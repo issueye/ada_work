@@ -155,3 +155,52 @@ func TestTurnDoneCollapsesDetails(t *testing.T) {
 		t.Fatalf("再次收起后工具卡片应隐藏")
 	}
 }
+
+// TestProcessTextAlignsWithRowText 守住展开后的对齐:中间段落缩进到与
+// 工具/思考行的文字同一列,而不是贴在图标列下面。
+func TestProcessTextAlignsWithRowText(t *testing.T) {
+	a := baseApp(t)
+	call := &app.ToolCall{ID: "c1", Name: "plugin_guide", State: app.ToolDone, Result: "ok"}
+	paragraph := "能。我先看一下当前环境的插件规范和现有的插件，再给你准确的说法。"
+	a.Sessions[0].BotID = 1
+	a.Sessions[0].Messages = []*app.Message{{
+		ID: 1, Role: app.RoleAssistant, At: time.Now().Add(-2 * time.Minute),
+		Streaming: false, Elapsed: 2 * time.Minute,
+		Parts: []app.Part{
+			{Kind: app.PartReasoning, Text: "先确认插件规范"},
+			{Kind: app.PartTool, ToolID: "c1"},
+			{Kind: app.PartText, Text: paragraph},
+			{Kind: app.PartText, Text: "按插件规范，这里应使用 TS 工具插件。"},
+		},
+		Tools: []*app.ToolCall{call},
+	}}
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 1100, 900)
+	tt.Frame()
+	summary := "已完成 · 用时 2 分钟 · 1 个工具"
+	if err := tt.Click(summary); err != nil {
+		t.Fatalf("展开过程失败: %v", err)
+	}
+	tt.Frame()
+
+	sumRect, ok := tt.Find(summary)
+	if !ok {
+		t.Fatalf("汇总行不见了: %v", tt.Texts())
+	}
+	rowRect, ok := tt.Find("思考过程")
+	if !ok {
+		t.Fatalf("思考行不见了: %v", tt.Texts())
+	}
+	parRect, ok := tt.Find(paragraph)
+	if !ok {
+		t.Fatalf("中间段落不见了: %v", tt.Texts())
+	}
+	// 列布局:箭头槽 14 + 间距 6 + 图标 14 + 间距 6 = 40。
+	const indent = 40
+	if d := parRect.X - rowRect.X; d < indent-0.5 || d > indent+0.5 {
+		t.Fatalf("段落应与行文字同列: row.x=%.1f paragraph.x=%.1f", rowRect.X, parRect.X)
+	}
+	if d := parRect.X - sumRect.X; d < indent-0.5 || d > indent+0.5 {
+		t.Fatalf("段落应与汇总行文字同列: summary.x=%.1f paragraph.x=%.1f", sumRect.X, parRect.X)
+	}
+}

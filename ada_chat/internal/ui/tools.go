@@ -57,20 +57,21 @@ func toolKey(call *app.ToolCall) string {
 // 也走无边框样式,避免每次调用都在对话里砸出一个方块。
 func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *app.ToolCall, readOnly bool) {
 	p := mui.CollapsibleBase(c.Key(toolKey(call)), &call.Open)
-	tr := p.Trigger.Label(call.Name).Row().FillWidth().Padding(2, 10).Gap(6).AlignItems(mui.Center).
+	tr := p.Trigger.Label(call.Name).Row().FillWidth().Padding(2, 0).Gap(processGap).AlignItems(mui.Center).
 		Cursor(mui.CursorPointer).Unselectable()
-	if tr.Hovered() {
+	hovered := tr.Hovered()
+	if hovered {
 		tr.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
 	}
 	tr.Children(func() {
-		mui.Icon(c, toolIcon(call.Name)).FontSize(13).TextColor(tk.TextTertiary)
-		mui.Text(c, call.Name).FontSize(12).FontWeight(500).TextColor(tk.TextSecondary)
+		hoverChevron(c, tk, call.Open, hovered)
+		rowIcon(c, toolIcon(call.Name), tk.TextTertiary)
+		mui.Text(c, call.Name).FontSize(12).FontWeight(500).TextColor(tk.TextSecondary).AlignSelf(mui.Center)
 		toolStatus(c, tk, call)
 		mui.Spacer(c)
 		if took := toolTook(call); took != "" {
-			mui.Text(c, took).FontSize(11).TextColor(tk.TextTertiary)
+			mui.Text(c, took).FontSize(11).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
 		}
-		mui.Icon(c, lucide.ChevronDown()).FontSize(13).TextColor(tk.TextTertiary).Rotate(180 * p.Progress())
 	})
 	p.Panel(func() {
 		// 展开后的参数/结果是卡片:(收起时只有一行标题,展开才有框)。
