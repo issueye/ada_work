@@ -123,7 +123,13 @@ type UI struct {
 	bundleToast    *feedback.ToastProps
 	pickOpenBundle func() (string, error)
 	pickSaveBundle func(name string) (string, error)
-	dispatch       func(func())
+	// 导入会再选一次目标文件夹;暂存状态用于「覆盖导入」确认弹窗。
+	pickBundleDir   func(start string) (string, error)
+	bundleSrc       string
+	bundleDir       string
+	bundleConflicts []string
+	bundleConfirmUp bool
+	dispatch        func(func())
 
 	chatList mui.ListState
 	activeID int
@@ -198,6 +204,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.botDeleteDialog(c)
 		u.pluginListDialog(c)
 		u.approvalDialog(c)
+		u.bundleConfirmDialog(c)
 		u.flushNotices(c)
 		u.flushBundleToast(c)
 		u.subagentDrawer(c)

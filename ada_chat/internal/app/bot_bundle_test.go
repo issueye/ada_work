@@ -335,3 +335,54 @@ func TestBotBundleExportRequiresWorkspace(t *testing.T) {
 		t.Fatal("不存在的机器人应报错")
 	}
 }
+
+// TestBotBundleImportToChosenFolder 导入到用户选的文件夹:直接用它当工作区,
+// 已有无关文件保留;导入前后都能列出会被覆盖的同名文件。
+func TestBotBundleImportToChosenFolder(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
+	ws := t.TempDir()
+	writeSkill(t, filepath.Join(ws, "skills", "alpha"), "---\nname: Alpha\n---")
+	if err := os.MkdirAll(filepath.Join(ws, ".ada"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, ".ada", "memory.json"), []byte(`{"records":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{Engine: &queueEngine{}}
+	bot, err := a.AddBot(Bot{Name: "甲", Workspace: ws})
+	if err != nil {
+		t.Fatalf("AddBot: %v", err)
+	}
+	dst := filepath.Join(t.TempDir(), "甲.adabot")
+	if _, err := a.ExportBot(bot.ID, dst); err != nil {
+		t.Fatalf("ExportBot: %v", err)
+	}
+
+	target := t.TempDir()
+	keep := filepath.Join(target, "keep.txt")
+	if err := os.WriteFile(keep, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if conflicts, err := CheckBotBundleConflicts(dst, target); err != nil || len(conflicts) != 0 {
+		t.Fatalf("空文件夹不应有冲突: %v %v", conflicts, err)
+	}
+	imported, err := a.ImportBotTo(dst, target)
+	if err != nil {
+		t.Fatalf("ImportBotTo: %v", err)
+	}
+	if imported.Workspace != target {
+		t.Fatalf("应直接使用所选文件夹: %s", imported.Workspace)
+	}
+	if body, err := os.ReadFile(keep); err != nil || string(body) != "keep" {
+		t.Fatalf("无关文件不应被删: %q %v", body, err)
+	}
+	if _, err := os.Stat(filepath.Join(target, ".ada", "memory.json")); err != nil {
+		t.Fatalf("记忆应写入所选文件夹: %v", err)
+	}
+	if conflicts, err := CheckBotBundleConflicts(dst, target); err != nil || len(conflicts) < 2 {
+		t.Fatalf("导入后应列出同名文件: %v %v", conflicts, err)
+	}
+	if _, err := a.ImportBotTo(dst, filepath.Join(target, "missing")); err == nil {
+		t.Fatal("目标文件夹不存在时应报错")
+	}
+}

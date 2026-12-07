@@ -277,9 +277,17 @@ func writeBotBundle(dst string, man BotBundleManifest, files []bundleFile) error
 	return nil
 }
 
-// ImportBot 读取机器人包,新建工作区并加入一个机器人。
+// ImportBot 读取机器人包,在「机器人根目录」下新建工作区并加入一个机器人。
 // 文件写入与 AddBot 都在调用线程完成:它要改 App 状态,必须留在 UI 线程。
-func (a *App) ImportBot(src string) (*Bot, error) {
+func (a *App) ImportBot(src string) (*Bot, error) { return a.ImportBotTo(src, "") }
+
+// ImportBotTo 把机器人包导入到指定工作目录;dir 为空时与 ImportBot 相同
+// (在机器人根目录下按名字新建子目录)。
+//
+// 指定 dir 时直接把它当工作区:记忆/任务/技能按包内相对路径写入,同名文件会被覆盖;
+// 界面应在导入前用 CheckBotBundleConflicts 列出会覆盖的文件并让用户确认。
+// 用户选的文件夹不会被删除:只有本次新建的托管目录在失败时清理。
+func (a *App) ImportBotTo(src, dir string) (*Bot, error) {
 	src = strings.TrimSpace(src)
 	if src == "" {
 		return nil, fmt.Errorf("请选择机器人包")
@@ -298,16 +306,14 @@ func (a *App) ImportBot(src string) (*Bot, error) {
 	if err != nil {
 		return nil, err
 	}
-	root, err := a.bundleRoot()
-	if err != nil {
-		return nil, err
-	}
-	ws, err := createBundleWorkspace(root, man.Bot.Name)
+	ws, created, err := a.prepareImportWorkspace(man.Bot.Name, dir)
 	if err != nil {
 		return nil, err
 	}
 	if err := extractBundleFiles(entries, ws); err != nil {
-		_ = os.RemoveAll(ws)
+		if created {
+			_ = os.RemoveAll(ws)
+		}
 		return nil, err
 	}
 	bot := Bot{
@@ -323,10 +329,71 @@ func (a *App) ImportBot(src string) (*Bot, error) {
 	}
 	added, err := a.AddBot(bot)
 	if err != nil {
-		_ = os.RemoveAll(ws)
+		if created {
+			_ = os.RemoveAll(ws)
+		}
 		return nil, fmt.Errorf("创建机器人失败: %w", err)
 	}
 	return added, nil
+}
+
+// prepareImportWorkspace 决定导入的工作区:dir 为空时在机器人根目录下新建,
+// 否则直接使用用户选的文件夹(必须已存在)。created 表示目录是本次新建的。
+func (a *App) prepareImportWorkspace(name, dir string) (string, bool, error) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		root, err := a.bundleRoot()
+		if err != nil {
+			return "", false, err
+		}
+		ws, err := createBundleWorkspace(root, name)
+		return ws, true, err
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false, fmt.Errorf("目标文件夹非法: %w", err)
+	}
+	info, err := os.Stat(abs)
+	if err != nil || !info.IsDir() {
+		return "", false, fmt.Errorf("目标文件夹不存在或不是文件夹: %s", abs)
+	}
+	return abs, false, nil
+}
+
+// CheckBotBundleConflicts 列出导入到 dir 时会覆盖的文件(相对工作区,斜杠路径)。
+// 界面用它决定是否需要弹「覆盖导入」确认;没有冲突直接导入。
+func CheckBotBundleConflicts(src, dir string) ([]string, error) {
+	src = strings.TrimSpace(src)
+	if src == "" {
+		return nil, fmt.Errorf("请选择机器人包")
+	}
+	abs, err := filepath.Abs(strings.TrimSpace(dir))
+	if err != nil {
+		return nil, fmt.Errorf("目标文件夹非法: %w", err)
+	}
+	if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("目标文件夹不存在或不是文件夹: %s", abs)
+	}
+	zr, err := zip.OpenReader(src)
+	if err != nil {
+		return nil, fmt.Errorf("打开机器人包失败: %w", err)
+	}
+	defer func() { _ = zr.Close() }()
+	if _, err := readBundleManifest(zr); err != nil {
+		return nil, err
+	}
+	entries, err := planBundleFiles(zr)
+	if err != nil {
+		return nil, err
+	}
+	conflicts := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if _, err := os.Stat(filepath.Join(abs, filepath.FromSlash(e.rel))); err == nil {
+			conflicts = append(conflicts, e.rel)
+		}
+	}
+	sort.Strings(conflicts)
+	return conflicts, nil
 }
 
 // readBundleManifest 读取并校验 manifest.json。

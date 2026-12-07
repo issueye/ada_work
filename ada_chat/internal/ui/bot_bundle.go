@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
 )
@@ -60,7 +61,8 @@ func (u *UI) applyExportResult(msg string, err error) {
 	u.finishBundle("export", msg, err)
 }
 
-// importBot 选择机器人包并导入;导入在 UI 线程完成(要创建机器人并落盘状态)。
+// importBot 选择机器人包与目标文件夹,再在 UI 线程完成导入。
+// 选文件夹是为了让导入的机器人直接落在用户的项目目录,而不是只能用配置的根目录。
 func (u *UI) importBot() {
 	if u.bundleBusy != "" {
 		return
@@ -72,31 +74,130 @@ func (u *UI) importBot() {
 	}
 	if u.dispatch == nil {
 		src, err := pick()
-		u.afterBundlePick(src, err)
+		u.stageBundleFile(src, err)
 		return
 	}
 	go func() {
 		src, err := pick()
-		u.dispatch(func() { u.afterBundlePick(src, err) })
+		u.dispatch(func() { u.stageBundleFile(src, err) })
 	}()
 }
 
-// afterBundlePick 处理选中的包:取消时只复位状态,出错时提示原因。
-func (u *UI) afterBundlePick(src string, err error) {
+// stageBundleFile 收到包后弹文件夹选择;取消文件或文件夹都安静复位。
+func (u *UI) stageBundleFile(src string, err error) {
 	if err != nil {
 		u.finishBundle("import", "", err)
 		return
 	}
 	if strings.TrimSpace(src) == "" {
-		u.bundleBusy = ""
+		u.resetBundle()
 		return
 	}
-	bot, ierr := u.App.ImportBot(src)
+	u.bundleSrc = src
+	pickDir := u.pickBundleDir
+	if pickDir == nil {
+		pickDir = pickBundleFolder
+	}
+	start := u.importFolderStart()
+	if u.dispatch == nil {
+		dir, derr := pickDir(start)
+		u.stageBundleDir(dir, derr)
+		return
+	}
+	go func() {
+		dir, derr := pickDir(start)
+		u.dispatch(func() { u.stageBundleDir(dir, derr) })
+	}()
+}
+
+// importFolderStart 是文件夹选择框的起始位置:配置的机器人根目录优先,
+// 其次最近使用的机器人工作目录。
+func (u *UI) importFolderStart() string {
+	for _, p := range []string{u.App.Prefs.BotRoot, u.App.Workspace} {
+		p = strings.TrimSpace(p)
+		if p != "" && filepath.IsAbs(p) {
+			return p
+		}
+	}
+	return ""
+}
+
+// stageBundleDir 拿到目标文件夹:有同名文件先确认,没有就直接导入。
+func (u *UI) stageBundleDir(dir string, err error) {
+	if err != nil {
+		u.finishBundle("import", "", err)
+		return
+	}
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		u.resetBundle()
+		return
+	}
+	conflicts, cerr := app.CheckBotBundleConflicts(u.bundleSrc, dir)
+	if cerr != nil {
+		u.finishBundle("import", "", cerr)
+		return
+	}
+	u.bundleDir = dir
+	if len(conflicts) > 0 {
+		u.bundleConflicts = conflicts
+		u.bundleConfirmUp = true
+		return
+	}
+	u.importBundle()
+}
+
+// importBundle 执行真正的导入并复位暂存状态。
+func (u *UI) importBundle() {
+	src, dir := u.bundleSrc, u.bundleDir
+	u.bundleSrc, u.bundleDir, u.bundleConflicts = "", "", nil
+	bot, ierr := u.App.ImportBotTo(src, dir)
 	if ierr != nil {
 		u.finishBundle("import", "", ierr)
 		return
 	}
 	u.finishBundle("import", fmt.Sprintf("「%s」· %s", bot.Name, bot.Workspace), nil)
+}
+
+// resetBundle 取消导入:清掉暂存状态与忙碌标记。
+func (u *UI) resetBundle() {
+	u.bundleBusy = ""
+	u.bundleSrc, u.bundleDir, u.bundleConflicts = "", "", nil
+	u.bundleConfirmUp = false
+}
+
+// bundleConfirmDialog 在目标文件夹已有同名文件时确认覆盖;取消则放弃导入。
+func (u *UI) bundleConfirmDialog(c *mui.Context) {
+	if !u.bundleConfirmUp {
+		return
+	}
+	tk := theme.TokensOf(c)
+	ok := feedback.Modal(c, &u.bundleConfirmUp, feedback.ModalProps{
+		Title: "覆盖导入机器人?", Width: 520, OkText: "覆盖导入", CancelText: "取消",
+	}, func() {
+		mui.Column(c).Gap(8).Children(func() {
+			mui.Text(c, "目标文件夹里已有下列文件,继续会覆盖它们:").
+				FontSize(13).TextColor(tk.Text)
+			for i, rel := range u.bundleConflicts {
+				if i >= 6 {
+					break
+				}
+				mui.Text(c, "· "+rel).FontSize(12).TextColor(tk.TextSecondary).SingleLine()
+			}
+			if n := len(u.bundleConflicts); n > 6 {
+				mui.Text(c, fmt.Sprintf("… 其余 %d 个", n-6)).FontSize(12).TextColor(tk.TextSecondary)
+			}
+			mui.Text(c, "文件夹:"+u.bundleDir).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+		})
+	})
+	if ok {
+		u.bundleConfirmUp = false
+		u.importBundle()
+		return
+	}
+	if !u.bundleConfirmUp {
+		u.resetBundle()
+	}
 }
 
 // finishBundle 复位忙碌状态,并把结果排成下一帧的 toast。
@@ -125,6 +226,22 @@ func (u *UI) flushBundleToast(c *mui.Context) {
 	t := *u.bundleToast
 	u.bundleToast = nil
 	feedback.ShowToast(c, t)
+}
+
+// pickBundleFolder 让用户选择导入后的工作文件夹:文件夹必须已存在,
+// 对话框里可以新建;取消返回空串,调用方安静复位。
+func pickBundleFolder(start string) (string, error) {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Title:             "选择机器人工作文件夹",
+		DefaultPath:       start,
+		ButtonLabel:       "导入到此处",
+		Directory:         true,
+		CreateDirectories: true,
+	})
+	if err != nil || len(paths) == 0 {
+		return "", err
+	}
+	return paths[0], nil
 }
 
 // withBundleExt 保证保存名带扩展名:对话框默认名合法时用户可能改成无后缀。
