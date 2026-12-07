@@ -57,15 +57,14 @@ func toolKey(call *app.ToolCall) string {
 // 也走无边框样式,避免每次调用都在对话里砸出一个方块。
 func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *app.ToolCall, readOnly bool) {
 	p := mui.CollapsibleBase(c.Key(toolKey(call)), &call.Open)
-	tr := p.Trigger.Label(call.Name).Row().FillWidth().Padding(2, 0).Gap(processGap).AlignItems(mui.Center).
+	tr := p.Trigger.Label(call.Name).Row().FillWidth().Padding(2, processPadX).Gap(processGap).AlignItems(mui.Center).
 		Cursor(mui.CursorPointer).Unselectable()
 	hovered := tr.Hovered()
 	if hovered {
 		tr.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
 	}
 	tr.Children(func() {
-		hoverChevron(c, tk, call.Open, hovered)
-		rowIcon(c, toolIcon(call.Name), tk.TextTertiary)
+		rowIcon(c, tk, toolIcon(call.Name), tk.TextTertiary, call.Open, hovered)
 		mui.Text(c, call.Name).FontSize(12).FontWeight(500).TextColor(tk.TextSecondary).AlignSelf(mui.Center)
 		toolStatus(c, tk, call)
 		mui.Spacer(c)

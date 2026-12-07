@@ -195,8 +195,8 @@ func TestProcessTextAlignsWithRowText(t *testing.T) {
 	if !ok {
 		t.Fatalf("中间段落不见了: %v", tt.Texts())
 	}
-	// 列布局:箭头槽 14 + 间距 6 + 图标 14 + 间距 6 = 40。
-	const indent = 40
+	// 列布局:行内边距 10 + 图标槽 14 + 间距 6 = 30。
+	const indent = 30
 	if d := parRect.X - rowRect.X; d < indent-0.5 || d > indent+0.5 {
 		t.Fatalf("段落应与行文字同列: row.x=%.1f paragraph.x=%.1f", rowRect.X, parRect.X)
 	}

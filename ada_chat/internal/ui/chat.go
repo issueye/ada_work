@@ -427,12 +427,13 @@ func (u *UI) finalText(c *mui.Context, m *app.Message) {
 	}
 }
 
-// processSlot 是折叠箭头/图标槽的边长;processIndent 是行文字所在列,
-// 中间段落缩进到这里,文字与图标因此排在同一列。
+// processSlot 是行首图标槽的边长;悬停时箭头替换图标,位置与宽度都不变。
+// processIndent 是行文字所在列,中间段落缩进到这里。
 const (
 	processSlot   = 14
 	processGap    = 6
-	processIndent = 2*processSlot + 2*processGap
+	processPadX   = 10
+	processIndent = processPadX + processSlot + processGap
 )
 
 // processBody 展开一轮的过程:工具、思考与中间文字;最终汇报由 finalText 单独画。
@@ -473,26 +474,21 @@ func (u *UI) processBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 	})
 }
 
-// hoverChevron 是行首的折叠箭头槽:固定宽度,平时透明、悬停才显示。
-// 槽位始终占位,文字不会因为箭头出现而左右跳。
-func hoverChevron(c *mui.Context, tk *theme.Tokens, open, hovered bool) {
+// rowIcon 是行首的图标槽:平时显示工具/状态图标,悬停时原位置换成折叠箭头。
+// 槽位固定大小,图标与箭头互换不会推挤文字。
+func rowIcon(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, color mui.Color, open, hovered bool) {
 	slot := mui.Row(c).Size(processSlot, processSlot).Shrink(0).Center()
-	if !hovered {
-		slot.Opacity(0)
-	}
 	slot.Children(func() {
-		icon := lucide.ChevronRight()
-		if open {
-			icon = lucide.ChevronDown()
+		if hovered {
+			arrow := lucide.ChevronRight()
+			if open {
+				arrow = lucide.ChevronDown()
+			}
+			mui.Icon(c, arrow).FontSize(12).TextColor(tk.TextTertiary)
+			return
 		}
-		mui.Icon(c, icon).FontSize(12).TextColor(tk.TextTertiary)
+		mui.Icon(c, icon).FontSize(13).TextColor(color)
 	})
-}
-
-// rowIcon 把图标放进固定槽里,并让同一行的文字与图标垂直居中。
-func rowIcon(c *mui.Context, icon *mui.SVG, color mui.Color) {
-	slot := mui.Row(c).Size(processSlot, processSlot).Shrink(0).Center()
-	slot.Children(func() { mui.Icon(c, icon).FontSize(13).TextColor(color) })
 }
 
 // lastTextPartIndex 返回最后一段非空正文的下标;没有时返回 -1。
@@ -533,7 +529,7 @@ func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	} else if strings.Contains(m.Text, "（已停止生成）") {
 		icon = lucide.CircleX()
 	}
-	row := mui.ButtonBase(c).Label(label).Row().FillWidth().Padding(2, 0).Gap(processGap).
+	row := mui.ButtonBase(c).Label(label).Row().FillWidth().Padding(2, processPadX).Gap(processGap).
 		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
 	hovered := row.Hovered()
 	if hovered {
@@ -541,9 +537,8 @@ func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	}
 	open := u.processOpen[m.ID]
 	row.Children(func() {
-		// 展开/收起在左侧,悬停才显形;槽位固定,文字不跳。
-		hoverChevron(c, tk, open, hovered)
-		rowIcon(c, icon, tone)
+		// 悬停时状态图标原地换成展开/收起箭头。
+		rowIcon(c, tk, icon, tone, open, hovered)
 		mui.Text(c, label).FontSize(11).FontWeight(500).TextColor(tone).AlignSelf(mui.Center)
 		mui.Spacer(c)
 	})
@@ -617,15 +612,14 @@ func (u *UI) retryStatus(c *mui.Context, r *app.RetryState) {
 // 让报告(正文 markdown)始终是视觉重点。
 func (u *UI) reasoningCard(c *mui.Context, tk *theme.Tokens, m *app.Message, index int, part *app.Part, streaming bool) {
 	p := mui.CollapsibleBase(c.Key("reasoning:"+strconv.Itoa(m.ID)+":"+strconv.Itoa(index)), &part.Open)
-	tr := p.Trigger.Label("思考过程").Row().FillWidth().Padding(2, 0).Gap(processGap).AlignItems(mui.Center).
+	tr := p.Trigger.Label("思考过程").Row().FillWidth().Padding(2, processPadX).Gap(processGap).AlignItems(mui.Center).
 		Cursor(mui.CursorPointer).Unselectable()
 	hovered := tr.Hovered()
 	if hovered {
 		tr.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
 	}
 	tr.Children(func() {
-		hoverChevron(c, tk, part.Open, hovered)
-		rowIcon(c, lucide.Brain(), tk.TextTertiary)
+		rowIcon(c, tk, lucide.Brain(), tk.TextTertiary, part.Open, hovered)
 		mui.Text(c, "思考过程").FontSize(11).FontWeight(500).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
 		if streaming {
 			// Spin 自带 AlignSelf(Start);在居中行里要改回 Center，否则会比文字高一截。
