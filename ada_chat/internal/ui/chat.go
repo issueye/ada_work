@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
@@ -320,59 +321,18 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11, Shiny: true})
 				}
 			})
-			if len(m.Parts) > 0 {
-				// 按真实顺序渲染：模型可能先写一句话，再调用工具，工具之后再继续写。
-				mui.Column(c).Gap(6).Children(func() {
-					for i, part := range m.Parts {
-						switch part.Kind {
-						case app.PartTool:
-							if call := toolByID(m, part.ToolID); call != nil {
-								u.toolCard(c, tk, m, call, view.ReadOnly)
-							}
-						case app.PartText:
-							if strings.TrimSpace(part.Text) == "" {
-								continue
-							}
-							// 只有最后一段文本还在流入时做打字动画；被工具打断的那段已经定型。
-							animated := m.Streaming && i == len(m.Parts)-1
-							markdownView(c, part.Text, markdown.MarkdownProps{
-								Variant:  markdown.Chat,
-								Animated: animated,
-							})
-						case app.PartReasoning:
-							if strings.TrimSpace(part.Text) == "" {
-								continue
-							}
-							u.reasoningCard(c, tk, m, i, &m.Parts[i], m.Streaming && i == len(m.Parts)-1)
-						}
+			if len(m.Parts) > 0 || len(m.Tools) > 0 {
+				// 一轮结束后把过程(思考/工具/中间文字)折成一行,只留最终汇报;
+				// 运行中或用户手动展开时,仍按真实顺序全部画出来。
+				if !m.Streaming && !view.ReadOnly && hasCollapsibleProcess(m) {
+					u.processSummary(c, tk, m)
+					if u.processOpen[m.ID] {
+						u.messageBody(c, tk, m, view)
+					} else {
+						u.collapsedBody(c, m)
 					}
-					// 正文、工具都画完后,如果这一轮还在跑,补一个尾部的 loading:
-					// 模型在写下一段、或工具在长时间执行时,界面必须有「还在动」的信号。
-					// 最后一段是仍在流入的思考块时跳过——思考卡片自己已经有 spinner。
-					// 正在自动重试时只画重试行,避免同时出现两个 spinner。
-					if m.Streaming && m.Retry == nil && !tailReasoning(m) {
-						mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
-							feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
-							display.Text(c, "生成中", display.TextProps{Type: display.TextSecondary, FontSize: 11})
-						})
-					}
-				})
-			} else {
-				if len(m.Tools) > 0 {
-					mui.Column(c).Gap(8).Children(func() {
-						for _, call := range m.Tools {
-							u.toolCard(c, tk, m, call, view.ReadOnly)
-						}
-					})
-				}
-				switch {
-				case m.Text == "" && m.Streaming && len(m.Tools) == 0:
-					feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-				case m.Text != "":
-					markdownView(c, m.Text, markdown.MarkdownProps{
-						Variant:  markdown.Chat,
-						Animated: m.Streaming,
-					})
+				} else {
+					u.messageBody(c, tk, m, view)
 				}
 			}
 			// 重试状态放在内容之后:这一轮没有结束,不显示失败,也不触发上游唤醒。
@@ -384,6 +344,175 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 			}
 		})
 	})
+}
+
+// messageBody 按真实顺序画一轮的全部内容:文字、思考、工具卡片与尾部 loading。
+// 运行中、或用户把折起的过程展开后走这里。
+func (u *UI) messageBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
+	if len(m.Parts) > 0 {
+		// 按真实顺序渲染：模型可能先写一句话，再调用工具，工具之后再继续写。
+		mui.Column(c).Gap(6).Children(func() {
+			for i, part := range m.Parts {
+				switch part.Kind {
+				case app.PartTool:
+					if call := toolByID(m, part.ToolID); call != nil {
+						u.toolCard(c, tk, m, call, view.ReadOnly)
+					}
+				case app.PartText:
+					if strings.TrimSpace(part.Text) == "" {
+						continue
+					}
+					// 只有最后一段文本还在流入时做打字动画；被工具打断的那段已经定型。
+					animated := m.Streaming && i == len(m.Parts)-1
+					markdownView(c, part.Text, markdown.MarkdownProps{
+						Variant:  markdown.Chat,
+						Animated: animated,
+					})
+				case app.PartReasoning:
+					if strings.TrimSpace(part.Text) == "" {
+						continue
+					}
+					u.reasoningCard(c, tk, m, i, &m.Parts[i], m.Streaming && i == len(m.Parts)-1)
+				}
+			}
+			// 正文、工具都画完后,如果这一轮还在跑,补一个尾部的 loading:
+			// 模型在写下一段、或工具在长时间执行时,界面必须有「还在动」的信号。
+			// 最后一段是仍在流入的思考块时跳过——思考卡片自己已经有 spinner。
+			// 正在自动重试时只画重试行,避免同时出现两个 spinner。
+			if m.Streaming && m.Retry == nil && !tailReasoning(m) {
+				mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+					feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
+					display.Text(c, "生成中", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+				})
+			}
+		})
+		return
+	}
+	if len(m.Tools) > 0 {
+		mui.Column(c).Gap(8).Children(func() {
+			for _, call := range m.Tools {
+				u.toolCard(c, tk, m, call, view.ReadOnly)
+			}
+		})
+	}
+	switch {
+	case m.Text == "" && m.Streaming && len(m.Tools) == 0:
+		feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
+	case m.Text != "":
+		markdownView(c, m.Text, markdown.MarkdownProps{
+			Variant:  markdown.Chat,
+			Animated: m.Streaming,
+		})
+	}
+}
+
+// collapsedBody 是过程折起后留下的内容:只画最终汇报(最后一段非空正文)。
+func (u *UI) collapsedBody(c *mui.Context, m *app.Message) {
+	if idx := lastTextPartIndex(m); idx >= 0 {
+		markdownView(c, m.Parts[idx].Text, markdown.MarkdownProps{Variant: markdown.Chat})
+		return
+	}
+	if len(m.Parts) == 0 && strings.TrimSpace(m.Text) != "" {
+		markdownView(c, m.Text, markdown.MarkdownProps{Variant: markdown.Chat})
+	}
+}
+
+// lastTextPartIndex 返回最后一段非空正文的下标;没有时返回 -1。
+func lastTextPartIndex(m *app.Message) int {
+	for i := len(m.Parts) - 1; i >= 0; i-- {
+		if m.Parts[i].Kind == app.PartText && strings.TrimSpace(m.Parts[i].Text) != "" {
+			return i
+		}
+	}
+	return -1
+}
+
+// hasCollapsibleProcess 判断有没有可折起的过程:工具卡片、思考段,或最终汇报之前的正文。
+func hasCollapsibleProcess(m *app.Message) bool {
+	if len(m.Tools) > 0 {
+		return true
+	}
+	final := lastTextPartIndex(m)
+	for i, part := range m.Parts {
+		if part.Kind == app.PartText && strings.TrimSpace(part.Text) == "" {
+			continue
+		}
+		if i != final {
+			return true
+		}
+	}
+	return false
+}
+
+// processSummary 是折起过程后的那一行:结果、耗时、工具数;点开才看过程。
+// 默认收起,只留最终汇报,和 DSH 的「已完成,用时 …」一致。
+func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
+	label := processSummaryLabel(m)
+	tone := tk.TextSecondary
+	if m.Failed {
+		tone = tk.Error
+	}
+	row := mui.ButtonBase(c).Label(label).Row().FillWidth().Padding(2, 10).Gap(6).
+		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
+	if row.Hovered() {
+		row.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
+	}
+	row.Children(func() {
+		mui.Icon(c, lucide.History()).FontSize(13).TextColor(tone)
+		mui.Text(c, label).FontSize(11).FontWeight(500).TextColor(tone)
+		mui.Spacer(c)
+		icon := lucide.ChevronDown()
+		if !u.processOpen[m.ID] {
+			icon = lucide.ChevronRight()
+		}
+		mui.Icon(c, icon).FontSize(13).TextColor(tk.TextTertiary)
+	})
+	if row.Clicked() {
+		if u.processOpen == nil {
+			u.processOpen = map[int]bool{}
+		}
+		u.processOpen[m.ID] = !u.processOpen[m.ID]
+	}
+}
+
+// processSummaryLabel 是过程行的文字:结果 + 耗时 + 工具数。
+func processSummaryLabel(m *app.Message) string {
+	label := "已完成"
+	if m.Failed {
+		label = "已中断"
+	} else if strings.Contains(m.Text, "（已停止生成）") {
+		label = "已停止"
+	}
+	if m.Elapsed > 0 {
+		label += " · 用时 " + formatElapsed(m.Elapsed)
+	}
+	if n := len(m.Tools); n > 0 {
+		label += fmt.Sprintf(" · %d 个工具", n)
+	}
+	return label
+}
+
+// formatElapsed 把耗时写成「2 分 36 秒」;不足 1 秒时不显示假的 0 秒。
+func formatElapsed(d time.Duration) string {
+	if d < time.Second {
+		return "不到 1 秒"
+	}
+	secs := int(d / time.Second)
+	if secs < 60 {
+		return fmt.Sprintf("%d 秒", secs)
+	}
+	mins, rem := secs/60, secs%60
+	if mins < 60 {
+		if rem == 0 {
+			return fmt.Sprintf("%d 分钟", mins)
+		}
+		return fmt.Sprintf("%d 分 %d 秒", mins, rem)
+	}
+	hours, mins := mins/60, mins%60
+	if mins == 0 {
+		return fmt.Sprintf("%d 小时", hours)
+	}
+	return fmt.Sprintf("%d 小时 %d 分", hours, mins)
 }
 
 // retryStatus 显示「连接中断，正在重试(N/M)」:这一轮还没判失败,只是传输层在重发。

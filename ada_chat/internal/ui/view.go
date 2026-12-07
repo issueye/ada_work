@@ -38,6 +38,8 @@ type UI struct {
 	botExpanded map[int]bool
 	// botCollapsed 记录哪些机器人的会话列表被整个收起:只留机器人行,侧栏更紧凑。
 	botCollapsed map[int]bool
+	// processOpen 记录哪些已结束的「过程」行被手动展开;默认收起,只留最终汇报。
+	processOpen map[int]bool
 
 	chatMenu bool
 
@@ -153,6 +155,7 @@ func New(a *app.App) *UI {
 		imageCache:   map[string]*mui.Bitmap{},
 		botExpanded:  map[int]bool{},
 		botCollapsed: map[int]bool{},
+		processOpen:  map[int]bool{},
 	}
 }
 

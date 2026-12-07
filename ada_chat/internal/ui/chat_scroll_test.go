@@ -21,7 +21,7 @@ func TestToolCardScrollsInternally(t *testing.T) {
 		Result: strings.Repeat("很长的结果行，需要在卡片内部滚动。\n", 400),
 	}
 	a.Sessions[0].Messages = []*app.Message{{
-		ID: 1, Role: app.RoleAssistant, Streaming: false,
+		ID: 1, Role: app.RoleAssistant, At: time.Now(), Streaming: true,
 		Parts: []app.Part{
 			{Kind: app.PartReasoning, Text: "先想一想", Open: false},
 			{Kind: app.PartTool, ToolID: call.ID},
@@ -99,7 +99,8 @@ func TestTurnDoneCollapsesDetails(t *testing.T) {
 	}
 	now := time.Now()
 	m := &app.Message{
-		ID: 1, Role: app.RoleAssistant, At: now, Streaming: true, Text: "报告：已经完成",
+		ID: 1, Role: app.RoleAssistant, At: now.Add(-2*time.Minute - 36*time.Second),
+		Streaming: true, Text: "报告：已经完成",
 		Parts: []app.Part{
 			{Kind: app.PartReasoning, Text: "先想一想", Open: true},
 			{Kind: app.PartTool, ToolID: call.ID},
@@ -128,5 +129,29 @@ func TestTurnDoneCollapsesDetails(t *testing.T) {
 	if _, ok := tt.Find("报告：已经完成"); !ok {
 		t.Fatalf("报告正文应保持可见")
 	}
+	// 过程折成一行:结果、耗时、工具数;工具卡片整行消失。
+	summary := "已完成 · 用时 2 分 36 秒 · 1 个工具"
+	if _, ok := tt.Find(summary); !ok {
+		t.Fatalf("过程应折成一行 %q: %v", summary, tt.Texts())
+	}
+	if _, ok := tt.Find("run_shell"); ok {
+		t.Fatalf("折起后工具卡片不应占行: %v", tt.Texts())
+	}
 	shot(t, tt, "chat-turn-done-collapsed.png")
+
+	// 点这一行才展开过程;再点一次收起。
+	if err := tt.Click(summary); err != nil {
+		t.Fatalf("展开过程失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("run_shell"); !ok {
+		t.Fatalf("展开后应看到工具卡片: %v", tt.Texts())
+	}
+	if err := tt.Click(summary); err != nil {
+		t.Fatalf("收起过程失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("run_shell"); ok {
+		t.Fatalf("再次收起后工具卡片应隐藏")
+	}
 }

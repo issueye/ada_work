@@ -54,6 +54,10 @@ type Message struct {
 	// Retry 是这一轮正在自动重试的状态(ACP 请求失败/超时);成功后清空。
 	// 它是瞬时状态,不落盘:重启后这一轮本来就会按「中断」收尾。
 	Retry *RetryState `json:"-"`
+	// Elapsed 是一轮从开始到结束的耗时;结束后界面把过程折成一行时显示它。
+	Elapsed time.Duration `json:"elapsed,omitempty"`
+	// Failed 标记这一轮以失败收场(连接中断/超时);折起的过程行据此显示「已中断」。
+	Failed bool `json:"failed,omitempty"`
 }
 
 // RetryState 描述一次自动重试:第几次、总共几次、上一次失败的原因。
@@ -758,6 +762,19 @@ func (a *App) Busy() bool {
 // StopTurn 终止当前会话正在生成的一轮回答；消息保留，并标注已停止。
 func (a *App) StopTurn() bool { return a.stopTurn(a.Current()) }
 
+// elapsedSince 返回从这一轮开始到现在的耗时;旧数据没有 At 时返回 0,
+// 界面据此决定过程行里是否显示「用时 …」。
+func (a *App) elapsedSince(at time.Time) time.Duration {
+	if at.IsZero() {
+		return 0
+	}
+	d := a.now().Sub(at)
+	if d < 0 {
+		return 0
+	}
+	return d
+}
+
 // stopTurn 收尾一条会话上正在生成的一轮回答；没有正在生成的一轮时返回 false。
 //
 // 删除会话/机器人前也走这条路径:先让 agent 停手、把消息标成已停止,撤销回来的
@@ -792,6 +809,7 @@ func (a *App) stopTurn(s *Session) bool {
 	}
 	last.Streaming = false
 	last.Retry = nil
+	last.Elapsed = a.elapsedSince(last.At)
 	collapseReasoning(last)
 	collapseTools(last)
 	s.Preview = Clip(last.Text, 88)
@@ -1552,6 +1570,7 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			}
 			m.Streaming = false
 			m.Retry = nil
+			m.Elapsed = a.elapsedSince(m.At)
 			collapseReasoning(m)
 			collapseTools(m)
 			s.Preview = Clip(m.Text, 88)
@@ -1599,6 +1618,8 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		}
 		m.Streaming = false
 		m.Retry = nil
+		m.Failed = true
+		m.Elapsed = a.elapsedSince(m.At)
 		collapseReasoning(m)
 		collapseTools(m)
 		s.Preview = Clip(m.Text, 88)

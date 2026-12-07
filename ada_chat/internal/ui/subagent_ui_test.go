@@ -46,6 +46,12 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 1100, 900)
 	tt.Frame()
+	// 一轮结束后过程默认折起:先展开那一行,才能看到工具卡片里的入口。
+	if err := tt.Click("已完成 · 1 个工具"); err != nil {
+		t.Fatalf("展开过程失败: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
 	if _, ok := tt.Find("查看子会话"); !ok {
 		t.Fatal("subagent 工具卡片应有查看子会话入口")
 	}
