@@ -147,6 +147,7 @@
 | [adr/0026](docs/adr/0026-rpc-replaces-acp.md) | ADR(提案):自研 RPC 取代 ACP 作为唯一宿主协议(线格式/方法集/事件/反向能力、删除三个 provider;复议 2027-03-31) |
 | [adr/0027](docs/adr/0027-plugin-manifest-unification.md) | ADR:插件清单单一并集 struct + 双校验器(`ada_go` 与 `ada_t` 共用)、`ada_plugin` 预算 800(复议 2027-06-30) |
 | [adr/0028](docs/adr/0028-nodehost-sink.md) | ADR:网络 provider 下沉 `ada_jsrt/nodehost`(已接受 2026-12-09;`bridge` 只做装配,mmnode 用同一份;复议 2027-03-31) |
+| [adr/0029](docs/adr/0029-mmnode-watch-polling.md) | ADR(提案):mmnode --watch 用 ticker 驱动的 mtime 采样(不引 fsnotify;复议 2027-03-31) |
 | [seam-secrets.md](docs/seam-secrets.md) | M5 secret 能力:seam/secrets 与 provider/secrets-env |
 | [seam-fs.md](docs/seam-fs.md) | M5 安全第一刀:seam/fs、fs-local 实现与 fs-sandbox 策略 |
 | [workspace-plugin.md](docs/workspace-plugin.md) | 工作区:seam/workspace、workspace-local、workspace-guard、workspace-helper 与会话绑定 |

@@ -960,10 +960,10 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 3. **`eventloop` 空闲回调**：要不要给上游提 issue/PR？不提，v2 也做不了「自然退出」。
 4. **`--watch` 的重跑粒度**：进程级重跑（简单）还是只重建 Runtime（快但状态会串）；
    v2 取进程级，因为它与「取消即损坏」的语义一致。
-5. **`--watch` 的变更检测方式（实现前必须定）**：mtime 轮询违反 AGENTS §5.6「禁止 sleep 轮询」，
-   而原生 watcher(inotify / ReadDirectoryChangesW)要走 `golang.org/x/sys`(已是间接依赖)
-   或引入 `fsnotify`(新依赖 → 需要 ADR)。两条都要写清平台差异(Windows 的网络盘/UNC、
-   编辑器「先删后建」的 rename 语义),因此 `--watch` 单独一条 ADR,不塞进功能提交。
+5. **`--watch` 的变更检测方式** → **[ADR 0029](../../ada_go/docs/adr/0029-mmnode-watch-polling.md)**(提案):
+   `time.Ticker` 驱动的 mtime 采样(默认 200 ms,`--watch-interval` 可调),不引入 `fsnotify`、
+   不写三套平台 watcher;ADR 里写清了它与 AGENTS §5.6「禁止 sleep 轮询」的关系(等待的是文件系统
+   外部事件,没有事件源时定时采样是唯一实现)以及将来换成事件源的撤换点。
 
 ---
 
