@@ -1,6 +1,6 @@
 # ADR 0025:JSON-RPC 2.0 编解码下沉到 `ada_jsrt/ipc`,删除 `provider/jsonrpc2`
 
-- 状态:**提案(已按 ADR 0026 收窄)**——`ada_jsrt/ipc` 只服务 mmnode 的内部通道,`ada_go` 不再引用;见 §7
+- 状态:**已落地(收窄版)**——`ada_jsrt/ipc` 只服务 mmnode 的内部通道,`ada_go` 不引用;见 §7.2
 - 日期:2026-12-08
 - 复议日期:2027-03-31
 - 相关:AGENTS §5.1/§5.3、[rpc-control-layers.md](../rpc-control-layers.md) §1 第 4 层、[mmnode 设计](../../../ada_jsrt/docs/mmnode-design.md) §4.11
@@ -87,3 +87,19 @@ ADR 0026 决定用自研 RPC 取代 ACP 作为宿主协议,`provider/jsonrpc2` �
 - `ada_go` 的插件仍不许 import `ada_jsrt/ipc`(AGENTS §5.1 的允许项在 ADR 0026 S4 后删除);
 - `provider/jsonrpc2` 不搬去 `ada_jsrt`,而是由 ADR 0026 S4 直接删除;
 - `ada_chat` 的 `maxLine` 手抄注释指向本 ADR,等它换自研协议时一并解决。
+
+### 2026-12-09:落地记录(收窄版)
+
+1. **「删 `provider/jsonrpc2`」已由 ADR 0026 S4 提前完成**:它随 `control-acp`/`acpmap` 一起删除,
+   所以本次没有「改 3 处 import」这一步 —— 那条路径已经不存在了。
+2. **`ada_jsrt/ipc` 已实现**(`ipc/ipc.go` + `ipc/conn.go` + 测试),标识符与 §2 第 3 条的表一致
+   (`Conn`/`New`/`Message`/`Error`/`Handler`/`Option(s)`/`WithMaxLine`/`WithNotificationHandler`/`Code*`/
+   `Version`/`DefaultMaxLine`)。`ada_go` 一行都没有引用它,§2 第 3 条对 `ada_go` 的替换要求自动失效。
+3. **两处超出原计划**(按 mmnode 通道的健壮性要求,已写进 mmnode 设计 §4.11.1):
+   - `Handler` 收 `Request{ID,Method,Params}` 而不是只收 params —— 取消帧要按 id 对上在途请求;
+   - 帧超限/解析失败/版本不符**只回一条诊断帧并继续读**,不再断连;诊断帧不吃 `maxLine`,
+     否则「超限」的告警会被上限自己吞掉。
+4. **行数**:代码 517 行(conn.go 382 + ipc.go 135),超 §4 写的 450 预算 67 行,
+   原因见上一条(诊断帧与续读是原实现没有的语义)。不另立预算例外:本包只服务 mmnode,
+   与 `ada_go` 的 §5.3 无关,数字记在这里即可。
+5. **`ada_chat` 的客户端仍不换**:§2 第 5 条不变(它是独立 module),等接 worker 时再统一。

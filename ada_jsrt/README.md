@@ -13,7 +13,8 @@
 | `compile` | 逐文件 TS/TSX → ES2022 ESM；产出可落盘、可摘要校验的 `Artifact` |
 | `jsrt` | 运行时：每个实例一个 moejs Runtime、一个专属 goroutine、一个事件循环与宿主能力桥 |
 | `jsrt/nodemods` | 自建的 Node 内置模块（`embed` 的 ESM 源码） |
-| `mmnode` | **只跑 TS 的迷你运行时**：程序语义（argv/cwd/console/退出码）、从磁盘装载、本地宿主。见 [`docs/mmnode-design.md`](docs/mmnode-design.md) |
+| `mmnode` | **只跑 TS 的迷你运行时**：程序语义（argv/cwd/console/退出码）、从磁盘装载、本地宿主、父子 IPC（`serve`/`Spawn`/`Serve`）。见 [`docs/mmnode-design.md`](docs/mmnode-design.md) |
+| `ipc` | 最小的双向 JSON-RPC 2.0 NDJSON 编解码与连接（只服务 `mmnode` 的父子通道；`ada_go` 不引用） |
 
 ## 接入
 
@@ -75,14 +76,40 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 
 `mmnode` 是第二个宿主：同一份 TS 脚本既能当 agent 插件，也能当独立程序跑。
 
-> 状态：**P0 已实现**（`run` / `check` / `build` / `version`）。**`serve`（父子 IPC）未实现**，
-> 它依赖 P1 的 `ada_jsrt/ipc` 与 ADR 0024 的 `seam/shell` `Open`；网络 provider、
-> `--watch`、信号也都在 P2/P3。设计稿里这些位置标 ⬜。
+> 状态：**P0 已实现**（`run` / `check` / `build` / `version`）；**P1 的 IPC 已实现**
+> （`ipc` 包 + `mmnode:ipc` + `serve` + `Spawn`/`Serve`）。仍未做：父侧接入 `seam/shell` 的
+> `Open`（ADR 0024）、网络 provider、`--watch`、`import()`、`stdin`、信号（P2/P3）。
+> 设计稿里这些位置标 ⬜。
 
 ```powershell
 go run ./cmd/mmnode run   hello.ts -- a b    # 当作程序执行（console/argv/退出码）
 go run ./cmd/mmnode check hello.ts           # 只编译 + 规范体检
 go run ./cmd/mmnode build hello.ts -o app.artifact.json --manifest-out plugin.json
+go run ./cmd/mmnode serve  worker.ts         # 常驻服务:stdin/stdout 是 IPC 帧
+```
+
+```ts
+// worker.ts：被父进程按帧调用，也可以回调父侧（白名单在握手里下发）
+import { handle, request, ready } from "mmnode:ipc";
+
+export function setup() {
+  handle("index/build", async ({ root }) => {
+    await request("session/append", { kind: "plugin:index/updated", data: { root } });
+    return { files: 3 };
+  });
+  ready();
+}
+```
+
+```go
+// 父侧（Go）：spawn 子进程 → 握手 → 调 handler；handler 里的 request 会回到 Router。
+w, err := mmnode.Spawn(ctx, "worker.ts", mmnode.ServeOptions{
+    Router:      router,                           // host/* 的落点
+    HostMethods: []string{"session/append"},       // 子能调父的方法白名单
+})
+var out struct{ Files int `json:"files"` }
+err = w.Call(ctx, "index/build", map[string]any{"root": "/workspace"}, &out)
+_ = w.Close(ctx)
 ```
 
 ```ts
@@ -271,7 +298,7 @@ rt, err := jsrt.New(ctx, jsrt.Options{
 
 - [Node 风格运行时设计（fs / net / IO / 异步 / 权限）](docs/node-runtime-design.md)：现状差距、双循环模式、文件与网络权限 `Options` 草案、分阶段实施计划。
 - [Node 运行时兼容矩阵](docs/node-runtime-compat.md)：按模块记录 C1/C2 状态、权限要求、运行模式与已知差异。**核心阶段已落地，兼容矩阵持续更新。**
-- [mmnode 设计（只跑 TS 的迷你运行时 + 父子 IPC）](docs/mmnode-design.md)：以同一份 TS 脚本规范做第二个宿主，复用 `compile`+`jsrt`；`node:fs` 一个文件 API、`mmnode build` 产物可当插件 `artifact`、`mmnode serve` 走 JSON-RPC 2.0 stdio 与父进程互调。**P0 已实现**（`run`/`check`/`build`/`version` + `mmnode` 包）；**P1–P3 未开始**，即 `serve`/IPC、网络 provider、`--watch` 与信号都还没有——设计稿里这些位置标了 ⬜。
+- [mmnode 设计（只跑 TS 的迷你运行时 + 父子 IPC）](docs/mmnode-design.md)：以同一份 TS 脚本规范做第二个宿主，复用 `compile`+`jsrt`；`node:fs` 一个文件 API、`mmnode build` 产物可当插件 `artifact`、`mmnode serve` 走 JSON-RPC 2.0 stdio 与父进程互调。**P0 已实现**（`run`/`check`/`build`/`version`）；**P1 的 IPC 已实现**（`ipc` + `mmnode:ipc` + `serve` + `Spawn`/`Serve`，stdio 与 inproc 同一组断言）；仍未做：父侧接 `seam/shell.Open`（ADR 0024）、网络 provider、`--watch`、`import()`、stdin、信号。
 
 ## 来源
 

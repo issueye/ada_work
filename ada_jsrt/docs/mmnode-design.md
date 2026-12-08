@@ -1,6 +1,8 @@
 # mmnode 设计（mini moe node：只跑 TS 的迷你运行时）
 
-> 状态：**P0 已实现**（`mmnode` 包 + `cmd/mmnode` + 一处执行层修复）；P1–P3 未开始
+> 状态：**P0 已实现**（`mmnode` 包 + `cmd/mmnode` + 一处执行层修复）；**P1 的 IPC 已实现**
+> （`ada_jsrt/ipc` + `mmnode:ipc` + `serve` + `Spawn`/`Serve` + 握手/取消/关闭；见 §4.11.1），
+> P1 的 `Shell.Open`（ADR 0024）与 P2–P3 未开始
 > 范围：`ada_jsrt`（`compile` + `jsrt` + 新增 `mmnode`、`ipc`）+ `cmd/mmnode`
 > 目标：在不引入 Node、不引入新依赖的前提下，用现有 `moejs + esbuild` 做出一个
 > 「只跑 TS 脚本」的迷你运行时，脚本形状与 [TS 插件规范](../../ada_go/docs/plugin-authoring.md) §4 对齐，
@@ -12,6 +14,10 @@
 ---
 
 ## 0. 结论
+
+**P1 的 IPC 半程已落地**：`mmnode serve` 能起、父进程能 `Spawn` 或进程内 `Serve`、
+握手/派发/取消/关闭/退出码都通，stdio 与 inproc 跑同一组断言。
+**P1 的另一半（`Shell.Open`，ADR 0024）还没做**：父侧接入 `seam/shell` 的那条链仍在设计里。
 
 **P0 已落地**：`mmnode run/check/build/version` 能跑、能出可当插件 artifact 的产物，
 `go test ./...` 与 `-race` 全绿。
@@ -44,7 +50,7 @@
 | 阶段 | 内容 | 估算 |
 |---|---|---|---|
 | P0 | `mmnode` 包 + `cmd/mmnode`（run/check/build）+ `process.js` 一处兼容改动 | 4–5 天 |
-| P1 | IPC：`ipc/` 编解码 + `mmnode:ipc` + `serve` + 进程内直连；**同批**完成 ADR 0025 的合并（删 `provider/jsonrpc2`）与 ADR 0024 的 `Shell.Open` | 6–8 天 |
+| P1 | IPC：`ipc/` 编解码 + `mmnode:ipc` + `serve` + 进程内直连；**同批**完成 ADR 0025 的合并与 ADR 0024 的 `Shell.Open` | 6–8 天（IPC 半程 2026-12-09 已落地；ADR 0025 的合并在 ADR 0026 S4 已随 jsonrpc2 删除而提前完成，见 ADR 0025 §7.2） |
 | P2 | 网络 provider 下沉（`node:http`/`dns`/`net`/`tls`/`fetch`）、`check` 全量、`--watch`、缓存、`import()`、stdin | 5–7 天 |
 | P3 | 信号、`--keep-alive`、示例、门禁与文档、`ada_chat` 进程管理器接入 worker | 3–5 天 |
 
@@ -171,36 +177,40 @@ Secrets
 ```text
 ada_jsrt/
   compile/                 不动
-  jsrt/                    不动（除 nodemods/process.js 的兼容改动 + Resident 回调修复 + Host.Print）
+  jsrt/                    不动（除 nodemods/process.js 的兼容改动 + Resident 回调修复 + Host.Print
+                           + 两个通用扩展点 ModuleSources / Invoke，见 §4.9 的 A7/A8）
   mmnode/                  ✅ P0：宿主实现
-    mmnode.go              Run/BuildArtifact/Options、入口分发、退出码
+    mmnode.go              Run/BuildArtifact/Options、入口分发、退出码；assemble 与 serve 共用
     loader.go              磁盘入口 → esbuild metafile 依赖图 → 合成入口
-    host.go                jsrt.Host 的本地实现（provide/emit/on/effect/waterfall/tool/store）
+    host.go                jsrt.Host 的本地实现(provide/emit/on/effect/waterfall/tool/store)
     defaults.go            默认权限/配额、process 注入、输出落点
     artifact.go            产物落盘 + plugin.json 草稿
-  ipc/                     ⬜ P1：JSON-RPC 2.0 NDJSON 编解码 + 连接（无业务词汇）
+    serve.go               ✅ P1：子侧 serve + 父侧 Worker/Spawn/Serve + 握手/取消/关闭
+    ipcmodule.go           ✅ P1：mmnode:ipc 的 JS 源码与 handler 服务前缀
+  ipc/                     ✅ P1：JSON-RPC 2.0 NDJSON 编解码 + 连接（无业务词汇）
   cmd/mmnode/
-    main.go                ✅ P0：run / check / build / version
+    main.go                ✅ P0：run / check / build / version；✅ P1：serve
   docs/mmnode-design.md    本文件
 ```
 
-尚不存在的文件在设计里出现时都标了 ⬜（`ipc/`、`nodehost/`、`serve`、`mmnode:ipc`），
-以免读者按图去找一个还没写的包。
+尚不存在的文件在设计里出现时都标了 ⬜（`nodehost/`、`Shell.Open` 相关、`--watch`），
+以免读者按图去找一个还没写的东西。
 
 预算与实际（P0 落地后回填，**估算偏低，如实记录**）：
 
 | 范围 | 设计估算 | 实际 | 说明 |
 |---|---|---|---|
-| `mmnode/` | ≤ 900 | **1323** | `host.go` 410（7 个能力 + 限额 + 输出落点）、`mmnode.go` 386（Run/分发/退出码）、`loader.go` 238（依赖图 + 提示文案）、`artifact.go` 184（产物 + 清单草稿）、`defaults.go` 105 |
-| `cmd/mmnode/` | ≤ 250 | **515** | 参数解析（混排重排、单位解析、`--` 切分）+ 四个子命令 + 用法文本；用法文本本身占约 50 行 |
+| `mmnode/` | ≤ 900 | **2063** | P0 的 1323 + P1 的 `serve.go` 1001（两侧 + 握手/取消/关闭/限额）、`ipcmodule.go` 133；`mmnode.go`/`host.go` 各增约 20 行（assemble 共用、OnService 接缝） |
+| `cmd/mmnode/` | ≤ 250 | **623** | 参数解析（混排重排、单位解析、`--` 切分）+ 五个子命令 + 用法文本 |
+| `ipc/` | ≤ 450 | **517** | 诊断帧与「超限继续读」是新增语义（见 §4.11.1），比原 `provider/jsonrpc2` 多 100 行 |
 
 估算错在哪：我按「一个 main + 一个 Host 结构体」估的，但**程序语义的实际面比插件大** ——
 退出码有三条来源（main 返回值 / `process.exit` / 信号）、产物要同时管 Artifact 与清单、
-规范提示要能直接照着改。要不要拆（`artifact.go` 已独立，`host.go` 可再拆
-`hostbus.go` + `hoststore.go`）留到 P1 与 IPC 一起做，现在拆会让 P0 的 diff 失真。
+规范提示要能直接照着改。P1 又验证了同一件事：两侧协议 + 取消 + 限额不是「再加一个文件」。
 
-这两个数字都不受 `ada_go` 的 §5.3 插件预算约束（本包属于 `ada_jsrt`，不是插件），
-但既然设计里写了预算，就该在超的时候写清楚为什么。
+P1 之后的拆分计划（**下一步就要做，不是待办清单**）：`serve.go` 按「子侧（serve.go）/
+父侧（worker.go）/ 桥接（bridge.go）」拆成三个文件，总行数不变但职责单一；
+`mmnode/` 的预算按 2200 重估（与 `cmd/mmnode/` 同理，本包不受 `ada_go` §5.3 的插件预算约束）。
 
 ### 4.2 程序契约（mmnode TS 脚本规范 v1）
 
@@ -514,15 +524,17 @@ CLI → Options 映射（只列差异项）：
 |---|---|---|---|---|
 | A1 | `nodemods/src/process.js` 读 `__adaProcess` / `__adaExitState`，缺省保持现有常量 | ✅ 已做 | 向后兼容（默认路径不变） | `TestProcessEnvPermission`/`TestProcessExit*` 原样通过；`TestProcessEnvInjected` 守注入 |
 | A2 | `jsrt.Host.Print(stream, text)` + `__adaLog` 的流识别 | ✅ 已做（**P0 就做了**，不是 P2） | 纯追加；nil 时回落 `Logf`，现有宿主行为不变 | `TestRunStreamSplit`、`TestResidentCallbackPaths` |
-| A5 | 新增 `ipc/` 包 | ⬜ P1 | 纯新增 | §7 的 IPC 矩阵 |
+| A5 | 新增 `ipc/` 包 | ✅ 已做(P1) | 纯新增,ada_go 不引用 | `ipc_test.go` 的 10 条 + mmnode 的 IPC 矩阵 |
 | A6 | **修 `jsrt` 缺陷：Resident 下三类 JS 回调走 `loop.Run`** | ✅ 已做（P0 暴露） | 修 bug：新增 `runOnResident`，Scoped 路径不变 | `TestResidentCallbackPaths`（回退修复即红） |
 | A3 | `jsrt.Options.Importer` 透传 `*moejs.Importer`（可选） | ⬜ P2 | 纯追加；nil 时 `import()` 仍 reject | `import()`/`import.meta` |
+| A7 | `jsrt.Options.ModuleSources`（模块名 → JS 源码，Link 时现场编译） | ✅ 已做(P1) | 纯追加;`Modules` 优先,宿主不必构造 `moejs.Module` | `TestModuleSourcesProvide`、`TestModuleSourceNotLeaking` |
+| A8 | `__adaHost` 补 ctx 等价面(provide/emit/on/effect)+ 异步 `__adaHost.invoke`(`jsrt.Options.Invoke`) | ✅ 已做(P1) | 纯追加;未接线时这两组属性不存在 | `TestHostInvokeAsync`、`TestHostInvokeErrorRejects` |
 | A4 | （上游）`eventloop.Options.OnIdle` 或 `Loop.Pending()` | ⬜ 上游 | 不在本仓库；不阻塞 | —— |
 
 > A1 与 A6 是唯一碰现有行为的地方：A1 的缺省值不变，A6 只影响 Resident 路径
-> （`ada_go` 全量测试零失败，因为它走 Scoped）。
->
-> **A2 为什么提前到 P0**：原生实现是 `Logf("%v", parts)`，宿主只拿到一个切片，
+> （`ada_go` 全量测试零失败，因为它走 Scoped）。A7/A8 是 P1 为 `mmnode:ipc` 加的纯追加扩展点：
+> 没有它们，宿主要么直接构造 `moejs.Module`（把引擎类型拖进宿主），要么没法把 JS 回调交回宿主。
+>> **A2 为什么提前到 P0**：原生实现是 `Logf("%v", parts)`，宿主只拿到一个切片，
 > 既分不了 out/err 也做不了逐参数格式化 —— P0 的冒烟立刻撞上（`[out [参数: a,b]]`）。
 > 与其在 mmnode 里猜第一段是流标记，不如在执行层把流信息如实传出来。
 
@@ -716,7 +728,34 @@ inproc 实现都满足它；`mmnode:ipc` 的 native 只是把 JS 调用转给当
 | 隔离 | `serve` 默认只走 stdio（**不开 TCP/命名管道**）；文件/网络/child 仍由 mmnode 的 `Permissions` 决定 |
 | 信任 | 子默认**不能**调父（白名单空）；父侧每次调用再校验一遍 |
 
+#### 4.11.1 实现记录（P1 的 IPC 半程，2026-12-09）
+
+**已落地**：`ada_jsrt/ipc`（编解码 + 连接）、`mmnode:ipc`（JS 侧 API）、
+`mmnode serve`（stdio 与 inproc 同一实现）、`Worker` / `Spawn` / `Serve` / `RunServer`、
+`cmd/mmnode serve`（含 `--ipc-timeout` / `--ipc-max-inflight` / `--host-method`）。
+
+实现时和上面草案有出入的地方，逐条写清（都是「不改就做不到」的取舍）：
+
+| # | 草案 | 实际 | 为什么 |
+|---|---|---|---|
+| 1 | 取消 = abort 该请求的 `AbortSignal` | 取消走**宿主事件** `mmnode:ipc/cancel`，由脚本侧的模块监听后 `abort()` | jsrt 的调用由 `callMu` 串行，在途 handler 正占着那个位；再调一次服务方法会一直等到 handler 结束（等于永远不生效）。事件走 `runOnResident`（为「其它 goroutine 触发 JS」设计的路径），才能在 handler 挂起时送达 |
+| 2 | 超时先发 cancel，仍不收尾则回 `-32002` | 超时**不**把请求 ctx 传进 JS：只回 `-32002` 并派发取消事件 | Resident 下取消调用会 `interrupt` 并把 runtime 标 `broken`（`runtime.go` 的既有语义），那等于杀掉 worker。设计 §4.11 明令「不对 JS 发中断」，实际做下来必须贯彻到这一步 |
+| 3 | `shutdown → 子 result → 子退出 0` | shutdown 帧只是**尽力而为**的通知；真正的退出信号是父侧关 stdin（EOF） | 响应帧由 ipc 在 handler 返回后写出，子侧无法在「已经收尾」与「响应还在路上」之间确定顺序；而 EOF 是确定事件（设计 §4.11 本就有这一条） |
+| 4 | handler 注册名字由命令行/initialize 下发 | 由 `mmnode:ipc.handle(name, fn)` 经 `__adaHost.provide` 注册成服务，宿主按帧调用 | 这样脚本自己声明 handler，握手只要 `ready` 之后回一份名单；父侧再按 `ServeOptions.Handlers` 收紧 |
+| 5 | 子侧 `capabilities` 由子声明 | **父侧下发** `hostMethods` 白名单，子侧不信任自己声明 | 与 D14 同思路：能力要父侧授权；父侧 `Router` 只注册这些方法的 handler |
+| 6 | 错误码 `err.code` 透传 | 脚本抛出的错误一律收敛成 `-32603`（文本保留、截断 400 rune） | `jsrt.Service.Call` 只回文本，不保留 JS 错误对象上的 `code`；要对齐需要执行层扩展，留给 P2 的 `Importer` 那批一起做 |
+| 7 | `ipc` 预算 450 | 实际 517 | 诊断帧（`-32006/-32700/-32004`）与「超限继续读」是原 `jsonrpc2` 没有的语义：它们不能在出错时断连，否则通道一坏就静默 |
+
+**握手顺序**（实际）：父侧 `Spawn` → 子侧先建连接与协议 handler（`initialize`/`cancel`/`shutdown`）
+→ 编译装载 → 装配运行时 → 调 `setup()`（若导出）→ 发 `mmnode/ready{handlers}` →
+父侧握手返回。所以 `initialize` 的响应可能早于 `ready`，父侧以 `ready` 为「可以调 handler」的信号。
+
+**未做（明确留给 P2/P3）**：`--watch`、缓存、`import()`、stdin、信号监听
+（`process.on('SIGINT')` 仍未接线）、`ada_chat` 的进程管理器接入。
+
 #### 与 `ada` 的接入（决策 5/6/7）
+
+> 这一节仍然**未开始**：它是 P1 的另一半（`Shell.Open`），归 `ada_go` 的 seam/provider/policy。
 
 **不新增 `seam/worker`**：父侧走的是一条受管的交互式子进程通道，它是 `seam/shell` 的第三个形态
 （[ADR 0024](../../ada_go/docs/adr/0024-shell-interactive-stdio.md)）：
@@ -811,7 +850,7 @@ mmnode IPC **仍然是两套语义**（ACP 是 agent 会话协议，mmnode IPC �
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | **P0 最小闭环** ✅ | `mmnode` 包（New/Run/Options/合成入口/Host 通用面/产物与清单草稿）、`cmd/mmnode run|check|build|version`、`loader.go`、A1（`process.js`）、A2（`Host.Print`）、A6（Resident 回调修复） | ✅ 跑通「console.log + `main(ctx,args)` + `process.exit(3)` + 顶层 await + 相对导入多文件」；`--` 传参；堆栈映射回 `.ts`；`build` 产物 `ParseArtifact` 通过；`go test ./...` 与 `-race` 全绿 |
-| **P1 IPC + 契约收口** | `ipc/` 包、`mmnode:ipc`、`mmnode serve`（stdio）、inproc 直连、`Worker`/`Spawn`、握手/取消/关闭/限额；**ADR 0025 合并**（删 `provider/jsonrpc2`、改 3 处 import）；**ADR 0024 `Shell.Open`**（seam + `shell-local` + 4 个 policy + 3 处 fake） | 父进程 spawn → 握手 → `Call` handler → handler 回调 `host/*` → 取消/超时/关闭全通；stdout 无杂讯；`ada acp` 端到端用例全绿；`go test -race ./...` + `guard.ps1` 通过 |
+| **P1 IPC + 契约收口** | ✅ **IPC 半程已落地**(2026-12-09):`ipc/` 包、`mmnode:ipc`、`mmnode serve`(stdio)、inproc 直连、`Worker`/`Spawn`、握手/取消/关闭/限额;  ⬜ **未做**:ADR 0024 `Shell.Open`(seam + `shell-local` + 4 个 policy + 3 处 fake)。ADR 0025 的「删 `provider/jsonrpc2`、改 import」已由 ADR 0026 S4 提前完成(见 ADR 0025 §7.2) | ✅ 父进程 spawn → 握手 → `Call` handler → handler 回调 `host/*` → 超时/cancel/关闭/退出码全通(stdio 与 inproc 同一组断言);stdout 只走帧(console 一律 stderr);`go test ./...` 与 `-race` 全绿。⬜ 待:父侧接入 `seam/shell` 后 `ada acp` 的端到端用例 + `guard.ps1` |
 | **P2 能力面** | 网络 provider 下沉 + `bridge` 切换、`--watch`、缓存、`import()`（A3）、stdin | `fetch`/`node:http` 打通；`ada_go` 全量测试 + `guard.ps1` 通过；二次启动命中缓存 |
 | **P3 收口** | `--list-tools/--list-services`、示例、README/文档、CI job、**`ada_chat` 进程管理器接 worker** | 三平台 `CGO_ENABLED=0` 构建；崩溃退出由桌面管理器按退避重启、`shutdown` 不重启（同一条用例断言两次） |
 
@@ -820,8 +859,10 @@ P0 顺手做完的两项（原计划在 P3）：**信号**（`signal.NotifyConte
 `process.exit` 或信号收尾）。它们与 P0 的退出码模型是同一件事，分开做会留下
 「退出码对了但 Ctrl-C 不生效」的中间态。
 
-依赖：P0 → P1 → P2 → P3。P1 的三件事（IPC / 合并 / `Shell.Open`）必须**同一个提交**：
-`Shell` 加方法会让所有实现编译失败，合并会让所有引用失效，分两次提交中间态不可编译。
+依赖：P0 → P1 → P2 → P3。P1 原本要求三件事同一个提交（IPC / 合并 / `Shell.Open`），
+实际按「IPC 先走」拆成了两个提交：`Shell` 加方法只会让 `ada_go` 的实现编译失败，
+`ipc` 只服务 `ada_jsrt`，两者之间没有编译依赖，所以中间态是可编译的（ADR 0026 之后
+合并那一半已经不存在）。`Shell.Open` 落地时仍需一次性改完 seam + provider + policy + fake。
 
 P1 的 IPC 不依赖 P2 的网络；P2 的 `nodehost` 下沉可与 `check` 并行。
 P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go` 已有退避/停止/窗口用例可扩）。
@@ -840,9 +881,9 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 | 输出 | `run` 下 out/err 分流；`serve` 下全部进 stderr、stdout 只有帧；管道下不串流 |
 | 权限 | `--read-only` → `EROFS`；`--deny` → `EACCES`；`--allow-run` 白名单外拒绝；`--env` 收窄 |
 | 模块 | `node:fs/path/os/events/stream/zlib/crypto` 冒烟；`node:worker_threads` 链接失败；`ada:fs` 在 `check` 报迁移 |
-| IPC 协议 | 握手版本不匹配 → `-32004`；未知 handler → `-32601`；未授权 `host/*` → `-32001`；超时 → `-32002`；取消 → 在途 `host/request` 以 `-32003` 失败且 `signal.aborted`；超长行 → `-32006` 且连接可用 |
-| IPC 生命周期 | ready 前调用被拒 / shutdown 等在途 / stdin EOF / 子进程非 0 退出带 stderr 尾部 / 父侧 kill 后无僵尸进程 |
-| IPC 一致性 | 同一脚本 stdio 与 inproc 两种传输行为一致（同一组断言跑两遍） |
+| IPC 协议 | ✅ 握手版本不匹配 → `-32004`；未授权 `host/*` → `-32001`（父侧 Router 未注册该方法的 handler）；超时 → `-32002` 且脚本侧 `signal.aborted`；超长行 → `-32006` 且连接继续可用；⬜ 未知 handler → `-32601`（父侧名单先拦成 `-32001`，子侧未知帧路径未单独测）；⬜ `-32003`（父侧主动 `mmnode/cancel` 无公开 API，只有超时路径） |
+| IPC 生命周期 | ✅ stdin EOF / 显式 shutdown 后退出 0（stdio 与 inproc）；✅ ready 之前父侧不派发（`Worker.Call` 过名单）；⬜ 子进程非 0 退出带 stderr 尾部（`ExitError` 已实现但未写用例）；⬜ 父侧 kill 后无僵尸进程 |
+| IPC 一致性 | ✅ 同一脚本 `TestServeInprocCall`（inproc）与 `TestServeStdio`（spawn 子进程）跑同一组断言（handler 名单/调用结果/关闭） |
 | 进程管理 | 崩溃退出（非 0）→ 桌面管理器按退避重启；`shutdown` 后**不**重启；窗口内连续失败触发熔断（扩 `keeper_test.go`） |
 | 模型边界 | `--timeout` 中断死循环 → 124；SIGINT → 130；`Close` 后无 goroutine/fd 泄漏（`-race`） |
 | 性能 | 冷启动（编译 + Link + Load）≤ 150 ms；`Call` 开销仍 ≤ 20 µs；IPC 往返（本机 echo）≤ 1 ms |
@@ -860,8 +901,12 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 7. **IPC 只有 stdio 与 inproc**：没有 TCP/命名管道；没有自动重连/重启（归父侧）。
 8. **IPC 只能传 JSON**：>256 KiB 的负载请传路径/句柄；没有共享内存。
 9. **IPC 取消是协作式的**：没有抢占；纯 CPU 死循环只能由父侧 kill。`shutdown{force:true}` 才会中断 JS（并让 worker 作废）。
+   补充（P1 实测）：取消靠 `AbortSignal`，**不响应 abort 的 handler 会继续占着调用位**——
+   jsrt 的 `callMu` 让调用串行，后续 `Call` 会排队而不是并行；父侧超时只回 `-32002`，不杀进程。
 10. **不是沙箱**：与 `go run` 同级信任；`--read-only` 是防手滑，不是防恶意。
 11. **moejs 是 alpha**：API 可能变；mmnode 的依赖面保持在 `jsrt.Options/Host/Runtime` 与 `compile` 两层，不直接碰 `moejs`。
+12. **脚本错误没有 `code`**（P1）：`handle` 抛出的错误一律是 `-32603` + 文本；JS 错误对象上的 `code` 还没跨边界。
+13. **`serve` 的 stdout 被独占**：`console.*`、`ctx.log`、运行时诊断全部进 stderr；脚本自己 `process.stdout.write` 会污染帧（v1 不做隔离）。
 
 ---
 
