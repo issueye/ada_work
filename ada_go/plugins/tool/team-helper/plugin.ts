@@ -1,9 +1,9 @@
 // team-helper:项目组的只读信息与团队共享记忆。
 //
-// 全部逻辑在 TS;宿主扩展调用走 ada:acp.invoke,会话 id 由桥自动补。
+// 全部逻辑在 TS;宿主扩展调用走 ada:host.invoke,会话 id 由桥自动补。
 // 身份由 ACP 会话绑定决定:模型只能看到自己所在的项目组,不能伪造归属。
 
-import { caps, invoke } from "ada:acp"
+import { caps, invoke } from "ada:host"
 
 const INFO_TOOL = "team_info"
 const ASSIGN_TOOL = "team_assign"

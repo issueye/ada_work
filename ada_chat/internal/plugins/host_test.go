@@ -7,10 +7,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
+
+	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
 )
@@ -27,20 +30,62 @@ func TestHasUI(t *testing.T) {
 		manifest string
 		want     bool
 	}{
-		"新清单 ui 段":  {`{"id":"ui","version":"0.1.0","kind":"ui","ui":{"apiVersion":1,"entry":"E"}}`, true},
+		"新清单 ui 段":  {`{"id":"ui","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":1,"entry":"E"}}`, true},
 		"旧清单无 kind": {`{"id":"old","version":"0.1.0","entry":"E","slots":[]}`, true},
 		"agent 清单":  {`{"id":"tool","version":"0.1.0","kind":"ts","entry":"plugin.ts","inject":{"required":["tools"]}}`, false},
 	}
 	for name, c := range cases {
 		dir := t.TempDir()
 		writeManifest(t, dir, c.manifest)
-		got, err := hasUI(dir)
+		m, err := plugin.Load(dir)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got != c.want {
+		if got := hasUI(m); got != c.want {
 			t.Fatalf("%s: hasUI = %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+// 安装索引优先:index.json 里的 trust/signed 是安装期验签结论,桌面直接用。
+// 内置 UI 插件与外部插件走同一条清单解析路径:plugin.json 里字段写错(未知字段、
+// 缺 caps ui、槽位非法)在启动时就会失败,而不是靠 Go 字面量绕过校验(ADR 0027 §4)。
+func TestBuiltinManifests(t *testing.T) {
+	for _, id := range []string{todoPluginID, usagePluginID, mcpPluginID, taskPluginID, askPluginID} {
+		m, err := builtinManifest(id)
+		if err != nil {
+			t.Fatalf("%s 内置清单解析失败: %v", id, err)
+		}
+		if m.Kind != "ui" || m.Trust != "builtin" {
+			t.Fatalf("%s 应是内置 UI 插件: kind=%q trust=%q", id, m.Kind, m.Trust)
+		}
+		if _, err := builtinSource(id, m.UIEntry()); err != nil {
+			t.Fatalf("%s 的组件源码缺失: %v", id, err)
+		}
+	}
+}
+
+func TestPluginTrustFromIndex(t *testing.T) {
+	t.Setenv("ADA_CHAT_PLUGIN_KEYS", "")
+	root := t.TempDir()
+	body := `{"entries":[{"id":"ui-demo","version":"0.1.0","trust":"official","signed":true,` +
+		`"digest":"sha256:` + strings.Repeat("a", 64) + `"}]}`
+	if err := os.WriteFile(filepath.Join(root, "index.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := pluginTrust(root)
+	if tr.RequireSignature || len(tr.Keys) != 0 {
+		t.Fatalf("有安装索引时不该再要求 keyring 验签: %+v", tr)
+	}
+	rec, ok := tr.Index["ui-demo"]
+	if !ok || rec.Trust != "official" || !rec.Signed {
+		t.Fatalf("索引结论未生效: %+v", tr.Index)
+	}
+
+	// 没有索引的根是开发模式:不要求签名,也不产生 trust 记录。
+	dev := pluginTrust(t.TempDir())
+	if dev.RequireSignature || len(dev.Index) != 0 {
+		t.Fatalf("无索引时应退化为开发模式: %+v", dev)
 	}
 }
 

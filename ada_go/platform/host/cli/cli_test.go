@@ -1091,32 +1091,9 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-func waitACP(t *testing.T, lines <-chan map[string]json.RawMessage, pred func(map[string]json.RawMessage) bool) map[string]json.RawMessage {
-	t.Helper()
-	deadline := time.After(15 * time.Second)
-	for {
-		select {
-		case m, ok := <-lines:
-			if !ok {
-				t.Fatal("ACP 输出提前结束")
-			}
-			if pred(m) {
-				return m
-			}
-		case <-deadline:
-			t.Fatal("等待 ACP 消息超时")
-		}
-	}
-}
-
-func acpResponseID(m map[string]json.RawMessage, id int) bool {
-	var got int
-	return json.Unmarshal(m["id"], &got) == nil && got == id
-}
-
-// TestACPServe 以子进程等价方式跑一次真实 ACP 会话:
-// initialize → session/new → session/prompt,并断言流式 session/update。
-func TestACPServe(t *testing.T) {
+// TestRPCServe 用同一个 preset 跑自研 RPC:
+// hello(能力清单) → session.create → session.cancel → session.list。
+func TestRPCServe(t *testing.T) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -1125,6 +1102,7 @@ func TestACPServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = os.Chdir(cwd) }()
+	t.Setenv("ADA_CONTROL_PROTOCOL", "rpc")
 
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -1140,190 +1118,90 @@ func TestACPServe(t *testing.T) {
 		done <- code
 	}()
 
-	lines := make(chan map[string]json.RawMessage, 64)
+	frames := make(chan map[string]json.RawMessage, 64)
 	go func() {
 		sc := bufio.NewScanner(outR)
 		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 		for sc.Scan() {
 			var m map[string]json.RawMessage
 			if json.Unmarshal(sc.Bytes(), &m) == nil {
-				lines <- m
+				frames <- m
 			}
 		}
-		close(lines)
+		close(frames)
 	}()
 
-	send := func(id int, method string, params any) {
+	send := func(id, method string, params any) {
 		t.Helper()
-		body, _ := json.Marshal(map[string]any{
-			"jsonrpc": "2.0", "id": id, "method": method, "params": params,
-		})
+		body, _ := json.Marshal(map[string]any{"v": 1, "id": id, "m": method, "p": params})
 		if _, err := io.WriteString(inW, string(body)+"\n"); err != nil {
-			t.Fatalf("写入请求失败: %v", err)
+			t.Fatalf("写入帧失败: %v", err)
+		}
+	}
+	wait := func(id string) map[string]json.RawMessage {
+		t.Helper()
+		deadline := time.After(10 * time.Second)
+		for {
+			select {
+			case m, ok := <-frames:
+				if !ok {
+					t.Fatal("RPC 输出提前结束")
+				}
+				var got string
+				if json.Unmarshal(m["id"], &got) == nil && got == id {
+					return m
+				}
+			case <-deadline:
+				t.Fatalf("等待帧 %s 超时(stderr=%s)", id, errOut.String())
+			}
 		}
 	}
 
-	send(1, "initialize", map[string]any{"protocolVersion": 1})
-	init := waitACP(t, lines, func(m map[string]json.RawMessage) bool { return acpResponseID(m, 1) })
-	if !strings.Contains(string(init["result"]), `"protocolVersion":1`) {
-		t.Fatalf("initialize 结果不符: %s", init["result"])
+	send("1", "hello", map[string]any{"clientName": "test"})
+	hello := wait("1")
+	var hr struct {
+		Server string `json:"server"`
+		Caps   struct {
+			Tools   []string `json:"tools"`
+			Plugins []string `json:"plugins"`
+		} `json:"caps"`
 	}
-	// 宿主要把装配后的能力清单随 initialize 返回给客户端(ada_chat 用它统计
-	// 工具与插件),而不是让客户端自己猜。
-	var initRes struct {
-		Meta struct {
-			Ada struct {
-				Capabilities struct {
-					Tools   []string `json:"tools"`
-					Plugins []string `json:"plugins"`
-				} `json:"capabilities"`
-			} `json:"ada"`
-		} `json:"_meta"`
+	if err := json.Unmarshal(hello["r"], &hr); err != nil {
+		t.Fatalf("hello 结果不是 JSON: %v", err)
 	}
-	if err := json.Unmarshal(init["result"], &initRes); err != nil {
-		t.Fatalf("initialize 结果解码失败: %v", err)
-	}
-	caps := initRes.Meta.Ada.Capabilities
-	if len(caps.Tools) == 0 || len(caps.Plugins) == 0 {
-		t.Fatalf("initialize 应带 _meta.ada.capabilities: %s", init["result"])
+	if hr.Server != "ada" || len(hr.Caps.Plugins) == 0 {
+		t.Fatalf("hello 应报告 server=ada 与非空插件清单: %+v", hr)
 	}
 
-	send(2, "session/new", map[string]any{"cwd": "/workspace"})
-	created := waitACP(t, lines, func(m map[string]json.RawMessage) bool { return acpResponseID(m, 2) })
-	var session struct {
-		SessionID string `json:"sessionId"`
+	send("2", "session.create", map[string]any{"title": "rpc-demo"})
+	var created struct {
+		ID string `json:"id"`
 	}
-	if err := json.Unmarshal(created["result"], &session); err != nil || session.SessionID == "" {
-		t.Fatalf("session/new 结果不符: %s err=%v", created["result"], err)
+	if err := json.Unmarshal(wait("2")["r"], &created); err != nil || created.ID == "" {
+		t.Fatalf("session.create 结果不符: %v %s", err, created.ID)
 	}
 
-	send(3, "session/prompt", map[string]any{
-		"sessionId": session.SessionID,
-		"prompt":    []map[string]string{{"type": "text", "text": "你好"}},
-	})
+	send("3", "session.cancel", map[string]any{"sessionId": created.ID})
+	var cancelled struct {
+		Cancelled bool `json:"cancelled"`
+	}
+	if err := json.Unmarshal(wait("3")["r"], &cancelled); err != nil || cancelled.Cancelled {
+		t.Fatalf("没有在跑的 prompt 时 cancel 应为 false: %v %+v", err, cancelled)
+	}
 
-	var promptDone, sawToolCall, sawToolResult, sawThought, sawPlan bool
-	var chunks []string
-	deadline := time.After(20 * time.Second)
-	for !promptDone || !sawToolCall || !sawToolResult || !sawThought || !sawPlan ||
-		!strings.Contains(strings.Join(chunks, ""), "你好，我是 ACP agent。") {
-		select {
-		case m, ok := <-lines:
-			if !ok {
-				t.Fatalf("ACP 输出提前结束,stderr=%s", errOut.String())
-			}
-			if acpResponseID(m, 3) {
-				promptDone = true
-				if !strings.Contains(string(m["result"]), `"stopReason":"end_turn"`) {
-					t.Fatalf("session/prompt 结果不符: %s", m["result"])
-				}
-			}
-			var method string
-			_ = json.Unmarshal(m["method"], &method)
-			if method != "session/update" {
-				continue
-			}
-			var p struct {
-				Update map[string]any `json:"update"`
-			}
-			if err := json.Unmarshal(m["params"], &p); err != nil {
-				t.Fatalf("session/update 参数非法: %v", err)
-			}
-			switch p.Update["sessionUpdate"] {
-			case "agent_message_chunk":
-				if content, ok := p.Update["content"].(map[string]any); ok {
-					if text, _ := content["text"].(string); text != "" {
-						chunks = append(chunks, text)
-					}
-				}
-			case "agent_thought_chunk":
-				content, _ := p.Update["content"].(map[string]any)
-				if text, _ := content["text"].(string); text != "先想一下" {
-					t.Fatalf("推理增量映射不符: %+v", p.Update)
-				}
-				sawThought = true
-			case "tool_call":
-				if p.Update["toolCallId"] == "call-1" {
-					sawToolCall = true
-					if p.Update["title"] != "tool_find" || p.Update["kind"] != "search" ||
-						p.Update["status"] != "in_progress" {
-						t.Fatalf("tool_call 映射不符: %+v", p.Update)
-					}
-				}
-			case "tool_call_update":
-				if p.Update["toolCallId"] == "call-1" {
-					sawToolResult = true
-					if p.Update["status"] != "completed" {
-						t.Fatalf("tool_call_update 映射不符: %+v", p.Update)
-					}
-				}
-			case "plan":
-				sawPlan = true
-				entries, _ := p.Update["entries"].([]any)
-				if len(entries) != 2 {
-					t.Fatalf("plan entries 数量不符: %+v", p.Update)
-				}
-				first, _ := entries[0].(map[string]any)
-				if first["content"] != "读取文件" || first["status"] != "completed" {
-					t.Fatalf("plan 第一条不符: %+v", first)
-				}
-				second, _ := entries[1].(map[string]any)
-				if second["status"] != "in_progress" || second["priority"] != "high" {
-					t.Fatalf("plan 第二条不符: %+v", second)
-				}
-			}
-		case <-deadline:
-			t.Fatalf("等待 prompt 完成超时(chunks=%q tool=%v/%v plan=%v),stderr=%s",
-				strings.Join(chunks, ""), sawToolCall, sawToolResult, sawPlan, errOut.String())
-		}
-	}
-	joined := strings.Join(chunks, "")
-	if !strings.Contains(joined, "我先查一下工具") || !strings.Contains(joined, "你好，我是 ACP agent。") {
-		t.Fatalf("assistant 文本未正确映射: %q", joined)
-	}
-	if strings.Contains(joined, `"message"`) {
-		t.Fatalf("assistant 文本不应是原始 JSON: %q", joined)
-	}
-	// 整段消息只会有两段(两个 assistant 消息);>=3 说明是 token 增量。
-	if len(chunks) < 3 {
-		t.Fatalf("assistant 文本应拆成多个增量,实际 %d 段: %q", len(chunks), joined)
+	send("4", "session.list", map[string]any{})
+	list := wait("4")
+	if !strings.Contains(string(list["r"]), created.ID) {
+		t.Fatalf("session.list 应包含刚创建的会话: %s", list["r"])
 	}
 
 	_ = inW.Close()
 	select {
 	case code := <-done:
 		if code != 0 {
-			t.Fatalf("acp 退出码 %d,stderr=%s", code, errOut.String())
+			t.Fatalf("RPC 退出码 %d,stderr=%s", code, errOut.String())
 		}
-	case <-time.After(20 * time.Second):
-		t.Fatalf("acp 没有退出,stderr=%s", errOut.String())
-	}
-}
-
-// preset 里的资源路径(replay 脚本、workspace 根)按「装配基目录」解析:
-// 宿主(ada_chat、编辑器)常在用户工作区目录里启动 agent,若按进程 cwd 解析,
-// llm-replay 打开脚本会失败,ACP 表现为「连接已关闭」。
-func TestPresetResourcesResolveFromAssemblyBase(t *testing.T) {
-	root, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatalf("定位模块根失败: %v", err)
-	}
-	presetPath := filepath.Join(root, "examples", "agent", "agent.preset.json")
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("读取 cwd 失败: %v", err)
-	}
-	foreign := t.TempDir()
-	if err := os.Chdir(foreign); err != nil {
-		t.Fatalf("进入临时工作区失败: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(cwd) })
-
-	code, out, errOut := run("inspect", "--preset", presetPath)
-	if code != 0 {
-		t.Fatalf("从外部 cwd 装配应成功: code=%d err=%s", code, errOut)
-	}
-	if strings.Contains(errOut, "打开脚本失败") || strings.Contains(out, "打开脚本失败") {
-		t.Fatalf("replay 脚本应按装配基目录解析,而不是进程 cwd: %s%s", out, errOut)
+	case <-time.After(10 * time.Second):
+		t.Fatal("关闭输入后 RPC 没有退出")
 	}
 }

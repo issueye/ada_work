@@ -1,0 +1,228 @@
+package bot
+
+// 自研 RPC 的更新映射:control.Update 直接落到 app 的状态调用,不经过 ACP 词表。
+//
+// 与 ACP 路径的 acpNotification 并存到 S4(S4 删除 ACP 后只剩这一份)。
+// 这里刻意照 acpmap 的载荷解析规则(它是同一份线格式的既有实现),但**不**把
+// 事件再翻译成协议形状——宿主直接用 control.Update 的语义更新界面。
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
+	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
+
+	"ada_chat/internal/app"
+)
+
+// maxContextReportRunes 是「上下文注入」上报正文的上限:注入段可能很长,
+// 宿主只需要够回看的量(与 acpmap 的口径一致)。
+const maxContextReportRunes = 8000
+
+// rpcUpdate 处理一条控制层更新。没有会话绑定时丢弃:回放期间没有绑定,
+// 与 ACP 路径一致,界面继续用本机消息。
+func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
+	if u.Kind == "" || u.SessionID == "" {
+		return
+	}
+	s.mu.Lock()
+	bind, ok := r.acpBindings[u.SessionID]
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	switch u.Kind {
+	case control.UpdateAssistantDelta:
+		if text := deltaText(u.Data); text != "" {
+			s.app.BotDelta(bind.BotID, bind.Turn, text)
+		}
+	case control.UpdateAssistantReasoning:
+		if text := deltaText(u.Data); text != "" {
+			s.app.BotReasoning(bind.BotID, bind.Turn, text)
+		}
+	case session.TypeAssistantMessage:
+		// 流式时 agent 侧已抑制整段消息;这里只处理没流式的完整回复。
+		if text := messageText(u.Data); text != "" {
+			s.app.BotDelta(bind.BotID, bind.Turn, text)
+		}
+	case session.TypeToolCall:
+		if ev, ok := toolCallEvent(u.Data); ok {
+			s.app.BotTool(bind.BotID, bind.Turn, ev)
+		}
+	case session.TypeToolResult:
+		if ev, ok := toolResultEvent(u.Data, false); ok {
+			s.app.BotTool(bind.BotID, bind.Turn, ev)
+		}
+	case control.UpdateToolProgress:
+		if ev, ok := toolResultEvent(u.Data, true); ok {
+			s.app.BotTool(bind.BotID, bind.Turn, ev)
+		}
+	case control.UpdateUsage:
+		var usage control.TurnUsage
+		if json.Unmarshal(u.Data, &usage) == nil &&
+			(usage.InputTokens != 0 || usage.OutputTokens != 0 || usage.CacheRead != 0) {
+			s.app.BotUsageLive(bind.BotID, bind.Turn, app.Usage{
+				InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens,
+				CacheRead: usage.CacheRead, ContextUsed: usage.ContextUsed,
+				ContextWindow: usage.ContextWindow, Model: usage.Model,
+			})
+		}
+	case control.UpdateContext:
+		var in control.ContextInjected
+		if json.Unmarshal(u.Data, &in) == nil && strings.TrimSpace(in.Source) != "" {
+			s.app.NoteAgentContext(bind.BotID, bind.Turn, app.InjectedContext{
+				Source: in.Source, Text: clipContextText(in.Text),
+			})
+		}
+	case planseam.EventUpdated:
+		if todo, ok := planTodo(u.Data); ok {
+			s.app.BotTodo(bind.BotID, bind.Turn, todo)
+		}
+	}
+}
+
+// deltaText 取流式增量载荷 {"text":...}。
+func deltaText(raw json.RawMessage) string {
+	var p struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(raw, &p)
+	return p.Text
+}
+
+// messageText 从 assistant/user 事件里取文本,兼容 {"message":{content:[...]}}、
+// 直接 llm.Message 与 {"text":...} 三种形状(与 acpmap 的口径一致)。
+func messageText(raw json.RawMessage) string {
+	var envelope struct {
+		Message json.RawMessage `json:"message"`
+		Content []struct {
+			Kind string `json:"kind"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Text *string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return ""
+	}
+	blocks := envelope.Content
+	if envelope.Message != nil {
+		var msg struct {
+			Content []struct {
+				Kind string `json:"kind"`
+				Text string `json:"text"`
+			} `json:"content"`
+		}
+		if err := json.Unmarshal(envelope.Message, &msg); err == nil {
+			blocks = msg.Content
+		}
+	}
+	var b strings.Builder
+	for _, c := range blocks {
+		if c.Kind == "" || c.Kind == "text" {
+			b.WriteString(c.Text)
+		}
+	}
+	if b.Len() > 0 {
+		return b.String()
+	}
+	if envelope.Text != nil {
+		return *envelope.Text
+	}
+	return ""
+}
+
+// toolCallEvent 把 tool/call 载荷映射成一条工具卡片(状态 running)。
+func toolCallEvent(raw json.RawMessage) (app.ToolEvent, bool) {
+	var info struct {
+		ID   string          `json:"id"`
+		Name string          `json:"name"`
+		Args json.RawMessage `json:"args"`
+	}
+	if json.Unmarshal(raw, &info) != nil || info.ID == "" {
+		return app.ToolEvent{}, false
+	}
+	name := info.Name
+	if name == "" {
+		name = info.ID
+	}
+	return app.ToolEvent{ID: info.ID, Name: name, Args: rawText(info.Args), Status: "running"}, true
+}
+
+// toolResultEvent 把 tool/result 与 tool/progress 载荷映射成工具卡片更新。
+// inProgress 为真时状态保持 running,文本取进度摘要。
+func toolResultEvent(raw json.RawMessage, inProgress bool) (app.ToolEvent, bool) {
+	var p struct {
+		Call struct {
+			ID string `json:"id"`
+		} `json:"call"`
+		Text    string          `json:"text"`
+		Details json.RawMessage `json:"details"`
+		Result  struct {
+			Content []struct {
+				Kind string `json:"kind"`
+				Text string `json:"text"`
+			} `json:"content"`
+			Status  string          `json:"status"`
+			Details json.RawMessage `json:"details"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(raw, &p) != nil || p.Call.ID == "" {
+		return app.ToolEvent{}, false
+	}
+	if inProgress {
+		return app.ToolEvent{
+			ID: p.Call.ID, Status: "running", Text: p.Text, Details: rawText(p.Details),
+		}, true
+	}
+	var b strings.Builder
+	for _, block := range p.Result.Content {
+		if block.Kind == "" || block.Kind == "text" {
+			b.WriteString(block.Text)
+		}
+	}
+	status := "error"
+	if p.Result.Status == "ok" || p.Result.Status == "" {
+		status = "ok"
+	}
+	return app.ToolEvent{
+		ID: p.Call.ID, Status: status, Text: b.String(), Details: rawText(p.Result.Details),
+	}, true
+}
+
+// planTodo 把 plan/updated 载荷解码成宿主任务列表。
+func planTodo(raw json.RawMessage) (app.Todo, bool) {
+	p, err := planseam.Decode(raw)
+	if err != nil || len(p.Steps) == 0 {
+		return app.Todo{}, false
+	}
+	steps := make([]app.TodoStep, 0, len(p.Steps))
+	for _, st := range p.Steps {
+		steps = append(steps, app.TodoStep{
+			Content: st.Content, Status: string(st.Status), Priority: string(st.Priority),
+		})
+	}
+	return app.Todo{Title: p.Title, Steps: steps}, true
+}
+
+// clipContextText 截断上报正文,避免把整段 system prompt 推给界面。
+func clipContextText(s string) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= maxContextReportRunes {
+		return string(r)
+	}
+	return string(r[:maxContextReportRunes]) + "\n(已截断)"
+}
+
+// rawText 把任意 JSON 载荷转成界面显示的字符串:字符串原样,对象用 JSON 原文。
+func rawText(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return string(raw)
+}

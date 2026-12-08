@@ -54,12 +54,14 @@ func main() {
 	stopSchedules := state.StartScheduleLoop(20 * time.Second)
 
 	// 插件宿主(可选):没有插件时界面不变;单个插件失败只记日志。
-	host, err := plugins.New(state, dispatch)
+	// 搜索根只解析一次:New 用它们读安装索引(index.json)决定信任来源,LoadRoots 用它们找插件。
+	roots := pluginRoots()
+	host, err := plugins.New(state, dispatch, roots...)
 	if err != nil {
 		log.Printf("插件宿主不可用: %v", err)
 	} else {
 		view.SetPlugins(host)
-		ids, loadErrs := host.LoadRoots(pluginRoots()...)
+		ids, loadErrs := host.LoadRoots(roots...)
 		if len(ids) > 0 {
 			log.Printf("插件: 已装载 %v", ids)
 		}

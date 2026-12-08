@@ -216,7 +216,7 @@ type Host struct {
 	JobsWait          func(ctx context.Context, id string, timeoutMs int64) (string, error)
 	JobsCancel        func(ctx context.Context, id string) (string, error)
 	JobsTakeCompleted func(ctx context.Context) (string, error)
-	// AcpRead/AcpWrite/AcpRun/AcpCaps/AcpInvoke 是 ada:acp 的宿主实现(ACP client 反向能力);
+// AcpRead/AcpWrite/AcpRun/AcpCaps/AcpInvoke 是 ada:host 的宿主实现(宿主反向能力,seam/host);
 	// 会话 id 取自当前工具调用,客户端能力在宿主侧再校验一次。
 	AcpRead   func(ctx context.Context, path string, line, limit int) (string, error)
 	AcpWrite  func(ctx context.Context, path, content string) (string, error)
@@ -1058,7 +1058,7 @@ func (r *Runtime) load(ctx context.Context) error {
 			return fmt.Errorf("jsrt: 注入 __adaHost.prompt 失败: %w", err)
 		}
 	}
-	// ACP client 反向能力:ada:acp.read/write/run/caps。
+// 宿主反向能力:ada:host.read/write/run/caps（run 已随 ADR 0026 移除，仅保留历史回调位）。
 	if r.opts.Host.AcpRead != nil || r.opts.Host.AcpInvoke != nil {
 		acpObj := realm.NewObject()
 		if err := acpObj.SetProp(realm, realm.KeyFromGoString("read"), raw.Function("read", 3, r.nativeAcpRead(raw))); err != nil {

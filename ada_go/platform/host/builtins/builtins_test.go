@@ -11,7 +11,7 @@ import (
 func TestBuiltinGoPlugins(t *testing.T) {
 	got := builtins.Plugins()
 	for _, id := range []string{
-		"seam-fs", "seam-acp", "fs-local", "caps-static", "caps-gate", "shell-local", "seam-approval",
+		"seam-fs", "seam-host", "fs-local", "caps-static", "caps-gate", "shell-local", "seam-approval",
 		"seam-llm", "llm-replay", "llm-openai", "seam-prompts", "system-prompt", "seam-tools",
 		"agent-loop", "agent-control", "session-stats", "compaction-basic", "approval-gate",
 		"audit-log", "llm-retry", "tool-timeout", "session-jsonl",

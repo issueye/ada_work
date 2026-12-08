@@ -1,4 +1,8 @@
-# seam/acp — ACP client 反向能力
+# seam/acp — ACP client 反向能力（**已被 seam/host 取代**）
+
+> **状态：已删除（ADR 0026 S4，2026-12-08）。** 本文件保留为历史说明：ACP 的
+> `fs/read_text_file`、`fs/write_text_file`、`terminal/*` 与扩展命名空间门禁都已移除，
+> 现行契约见 [seam-host.md](seam-host.md)。下文仅记录删除前的形状，不要按它实现。
 
 > 契约来源：[rpc-control-layers.md](rpc-control-layers.md)、ACP（Agent Client Protocol）。
 > 本页记录**已实现子集**、与 `seam/fs` / `seam/shell` 的边界、以及安全约束。
@@ -54,7 +58,7 @@ type Client interface {
   没有扩展能力的宿主仍满足基础契约）；`Invoke` 只允许 client 在
   `_meta.ada_chat.extensions` 里声明过的前缀（如 `bot`）；`sessionId` 由端点注入，
   参数里自带会被拒绝。标准能力仍走强类型方法，不经过这条通道。
-- **脚本入口是 `ada:acp.invoke`**：TS 插件通过它调用 `HostInvoker`，会话 id 由桥
+- **脚本入口是 `ada:host.invoke`**：TS 插件通过它调用 `HostInvoker`，会话 id 由桥
   从当前工具调用补全；宿主在阻塞期间用当前 `CallInfo` 发 `tools/progress` 心跳
   （`ada:tools.reportProgress` 未开放，桥内部完成）。这样 `bot-helper` 等工具可以
   完全用 TS 实现，Go 只保留 ACP 客户端与桥接。
@@ -93,7 +97,7 @@ type Client interface {
 | `plugins/seam/acp` | ✅ 契约 + `Registry` + 插件 |
 | `control-acp` 实现 | ✅ capability 记录 + 7 个反向方法 |
 | `ada acp` 绑定 | ✅ 有 `acp` 服务时 `Registry.Set(endpoint)`，退出时解绑 |
-| `tool/acp-helper` | ✅ 消费 `acp` 服务：`acp_read_file` / `acp_write_file` / `acp_run` |
+| `tool/host-helper` | ✅ 消费 `acp` 服务：`host_read_file` / `host_write_file` / `acp_run` |
 | `tool/bot-helper` | ✅ **TS** 消费 `acp` 扩展：`bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`（见 [tool-bot-helper.md](tool-bot-helper.md)） |
 | `tool/team-helper` | ✅ **TS** 消费 `team` 扩展：`team_info` / `team_memory_*`（见 [tool-team-helper.md](tool-team-helper.md)） |
 | 单元测试 | ✅ 能力门禁、参数映射、terminal 全流程、扩展命名空间、Registry 生命周期 |

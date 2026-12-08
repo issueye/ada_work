@@ -32,6 +32,9 @@ type PluginInfo struct {
 	Components   []string
 	Capabilities []string
 	Slots        []plugin.Contribution
+	// Trust 是信任等级;Signed 表示安装期验签通过(取自安装索引,见 adat.PluginTrust.Index)。
+	Trust  string
+	Signed bool
 }
 
 // LoadPlugin 装载一个插件包。manifest 必须已通过校验;组件名不能与
@@ -40,7 +43,7 @@ func (r *Runtime) LoadPlugin(m *plugin.Manifest, pkg *compile.Package) error {
 	if m == nil || pkg == nil {
 		return fmt.Errorf("rt: 插件清单与组件包都不能为 nil")
 	}
-	if err := m.Validate(); err != nil {
+	if err := plugin.Validate(m); err != nil {
 		return err
 	}
 	if _, exists := r.plugin(m.ID); exists {
@@ -298,6 +301,7 @@ func infoOf(pl *loadedPlugin) PluginInfo {
 		Components:   append([]string(nil), pl.components...),
 		Capabilities: append([]string(nil), m.UICapabilities()...),
 		Slots:        append([]plugin.Contribution(nil), m.UISlots()...),
+		Trust:        m.Trust,
 	}
 }
 

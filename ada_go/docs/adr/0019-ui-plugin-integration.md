@@ -1,6 +1,6 @@
 # ADR 0019:UI 插件接入——一份插件包、两个运行时
 
-- 状态:**已接受**(S1–S5 落地中;2026-11-28)
+- 状态:**已接受**(S1–S5 落地中;2026-11-28;2026-12-08 按 ADR 0027 修订,见 §7)
 - 日期:2026-11-28
 - 复议日期:2027-06-30
 - 相关:[ui-plugin-integration.md](../ui-plugin-integration.md)、[plugin-authoring.md](../plugin-authoring.md)、
@@ -57,3 +57,15 @@
 - 浏览器 SPA（ADR 0005/0006）重新成为主线，native 桌面让位 → 本 ADR 的运行时选择需重评。
 - 桌面需要「UI 直接调用 agent 工具」→ 另立跨进程通路 ADR（`host.tools.*`），不在本 ADR 内。
 - `ui.digest`/组合摘要公式变更 → 必须同步 `ada_plugin`、install、`ada_t` 与全部发布包。
+
+## 7. 修订记录
+
+### 2026-12-08(ADR 0027):清单是并集,内置 UI 插件也走 `plugin.json`
+
+- `plugin.json` 的字段定义收进 `ada_plugin.PluginManifest`（并集 struct）,
+  `ada_go`/`ada_t` 不再各写一份;本 ADR 的字段规则（`kind:"ui"`、`ui` 段、`caps` 含 `ui`）**不变**。
+- 内置 UI 插件（`chat-todo`/`chat-usage`/`chat-mcp`/`chat-task`/`chat-ask`）从 Go 里的
+  `plugin.Manifest` 字面量改为 `ada_chat/internal/plugins/builtin/<id>/plugin.json` + `go:embed`,
+  与外部插件走同一条 `plugin.Parse`/校验路径;信任来源标 `builtin`,不再「无校验」。
+- 安装索引（`index.json`）成为桌面信任的优先来源（`PluginTrust.Index`,见 ADR 0027 §2.4）,
+  桌面不再用 keyring 自己推 rank;没有索引的根退化为开发模式。

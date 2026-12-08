@@ -26,7 +26,7 @@ func validManifest() *Manifest {
 }
 
 func TestValidateOK(t *testing.T) {
-	if err := validManifest().Validate(); err != nil {
+	if err := Validate(validManifest()); err != nil {
 		t.Fatalf("最小合法清单被拒绝: %v", err)
 	}
 }
@@ -50,7 +50,7 @@ func TestValidateErrors(t *testing.T) {
 	for name, mutate := range cases {
 		m := validManifest()
 		mutate(m)
-		if err := m.Validate(); err == nil {
+		if err := Validate(m); err == nil {
 			t.Errorf("%s 应被拒绝", name)
 		}
 	}
@@ -105,6 +105,44 @@ func TestParseAndLoad(t *testing.T) {
 	}
 }
 
+// 跨模块 golden:与 ada_go 读同一份 fixture(ada_plugin/testdata/manifest,ADR 0027)。
+// 关键回归:没有 ui 段的后端清单不再因为「缺少 ui 段」被桌面拒绝,
+// 桌面改由宿主按 UI == nil 跳过,而不是靠解析失败来分类。
+func TestSharedManifestFixture(t *testing.T) {
+	root := filepath.Join("..", "..", "ada_plugin", "testdata", "manifest")
+	cases := map[string]bool{ // 值:是否有 ui 段
+		"full-stack.json":   true,
+		"backend-only.json": false,
+		"ui-only.json":      true,
+		"legacy-ui.json":    true, // 旧清单归一后合成 ui 段
+	}
+	for name, wantUI := range cases {
+		b, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatalf("读取 fixture %s: %v", name, err)
+		}
+		m, err := Parse(b)
+		if err != nil {
+			t.Fatalf("桌面侧应解析 %s: %v", name, err)
+		}
+		if got := m.UI != nil; got != wantUI {
+			t.Fatalf("%s: UI != nil = %v, want %v", name, got, wantUI)
+		}
+	}
+	// 全栈清单的两个运行时字段都要能读到。
+	b, err := os.ReadFile(filepath.Join(root, "full-stack.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Parse(b)
+	if err != nil {
+		t.Fatalf("全栈 fixture 解析失败: %v", err)
+	}
+	if m.Kind != "ts" || m.Description != "一份清单,两个运行时都能解析" || m.Engines["ada"] != ">=2.0.0" {
+		t.Fatalf("并集字段没读全: %+v", m)
+	}
+}
+
 func TestSignature(t *testing.T) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -115,25 +153,25 @@ func TestSignature(t *testing.T) {
 	if err := Sign(m, priv); err != nil {
 		t.Fatalf("Sign: %v", err)
 	}
-	if err := m.VerifySignature(pub); err != nil {
+	if err := VerifySignature(m, pub); err != nil {
 		t.Fatalf("验签失败: %v", err)
 	}
 	// 摘要被改 → 验签失败
 	bad := *m
 	bad.SHA256 = "sha256:" + strings.Repeat("c", 64)
-	if err := bad.VerifySignature(pub); err == nil {
+	if err := VerifySignature(&bad, pub); err == nil {
 		t.Fatal("摘要被改后验签应失败")
 	}
 	// 错公钥
 	otherPub, _, _ := ed25519.GenerateKey(rand.Reader)
-	if err := m.VerifySignature(otherPub); err == nil {
+	if err := VerifySignature(m, otherPub); err == nil {
 		t.Fatal("错误公钥应验签失败")
 	}
 	// 没有签名/摘要
-	if err := (&Manifest{ID: "x"}).VerifySignature(pub); err == nil {
+	if err := VerifySignature(&Manifest{ID: "x"}, pub); err == nil {
 		t.Fatal("无签名应报错")
 	}
-	if err := m.VerifySignature(); err == nil {
+	if err := VerifySignature(m); err == nil {
 		t.Fatal("无公钥应报错")
 	}
 }

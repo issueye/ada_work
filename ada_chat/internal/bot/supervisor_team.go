@@ -130,7 +130,7 @@ func (s *Supervisor) acpTeamMemoryForget(r *instance, params json.RawMessage) (a
 }
 
 // acpTeamAssign 是 leader → 成员的任务指派。wait=true 时等成员完成再返回；
-// 等待期间 ada:acp.invoke 的桥会发 tools/progress 心跳，不会触发 2 分钟空闲超时。
+// 等待期间 ada:host.invoke 的桥会发 tools/progress 心跳，不会触发 2 分钟空闲超时。
 func (s *Supervisor) acpTeamAssign(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID      string   `json:"sessionId"`

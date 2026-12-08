@@ -2,17 +2,13 @@ package plugins
 
 // 内置任务面板插件:把 ada_chat 右上角的「任务」浮窗交给 ada_t 的 UI 插件运行时。
 //
-// 组件源码随二进制嵌入(TodoCard.aui),启动时编译并通过 LoadBuiltinPlugin 装载:
-// 它是宿主的一部分,不需要磁盘目录/签名,但清单、槽位与能力白名单照常校验。
+// 清单与组件源码在 builtin/chat-todo/(plugin.json + TodoCard.aui),随二进制嵌入,
+// 启动时用与外部插件相同的 plugin.Parse/编译入口装载:它是宿主的一部分,
+// 不需要安装根/签名,但清单、槽位与能力白名单照常校验。
 // 面板数据由 host.todo.get 提供,计划变化时宿主用 plugin.<id>.todo 事件推送。
 
 import (
-	_ "embed"
 	"fmt"
-
-	"github.com/issueye/ada_plugin"
-	"github.com/issueye/ada_t"
-	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
 )
@@ -36,34 +32,12 @@ type TodoInfo struct {
 	Steps     []TodoStepInfo `json:"steps"`
 }
 
-//go:embed TodoCard.aui
-var todoAUI string
-
 const todoPluginID = "chat-todo"
 
-// loadBuiltinTodo 编译并装载内置任务面板;失败时宿主创建失败(源码在仓库里,属构建期错误)。
+// loadBuiltinTodo 装载内置任务面板:清单在 builtin/chat-todo/plugin.json,
+// 组件源码在同目录的 TodoCard.aui,二者都随二进制嵌入;解析/编译走与外部插件相同的入口。
 func (h *Host) loadBuiltinTodo() error {
-	pkg, err := adat.CompileSource("TodoCard.aui", todoAUI)
-	if err != nil {
-		return fmt.Errorf("编译任务面板组件: %w", err)
-	}
-	m := &plugin.Manifest{
-		ID: todoPluginID, Name: "任务面板", Version: "0.1.0", Kind: "ui",
-		Caps: []string{"ui"},
-		UI: &ada_plugin.Spec{
-			APIVersion: ada_plugin.APIVersion, Dir: ".", Entry: "TodoCard",
-			Components:   []string{"TodoCard"},
-			Slots:        []ada_plugin.Slot{{Slot: SlotTodoPanel, Component: "TodoCard", Order: 10}},
-			Capabilities: []string{"host.todo.get"},
-		},
-	}
-	if err := h.checkCapabilities(m); err != nil {
-		return err
-	}
-	if _, err := h.adat.LoadBuiltinPlugin(pkg, m); err != nil {
-		return fmt.Errorf("装载任务面板插件: %w", err)
-	}
-	return nil
+	return h.loadBuiltin(todoPluginID, "任务面板插件")
 }
 
 // todoInfoOf 把会话里的任务计划转成插件可见的快照。

@@ -24,10 +24,10 @@ import (
 	"github.com/MoeForge/moejs"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
-	acp "github.com/issueye/ada_go_v2/plugins/seam/acp"
 	"github.com/issueye/ada_go_v2/plugins/seam/ask"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
+	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	seamsecrets "github.com/issueye/ada_go_v2/plugins/seam/secrets"
@@ -378,10 +378,10 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	if v, ok := ctx.TryService(subagent.ServiceName); ok {
 		subagents, _ = v.(*subagent.Registry)
 	}
-	// acp 是可选能力:没有 ACP 连接时 ada:acp 不注册。
-	var acpReg *acp.Registry
-	if v, ok := ctx.TryService(acp.ServiceName); ok {
-		acpReg, _ = v.(*acp.Registry)
+	// host 是可选能力:没有控制连接时 ada:host(历史模块名)不注册。
+	var acpReg *seamhost.Registry
+	if v, ok := ctx.TryService(seamhost.ServiceName); ok {
+		acpReg, _ = v.(*seamhost.Registry)
 	}
 	// llm 是可选能力:没有装 seam/llm 时 ada:llm 仍然可导入,
 	// 调用 complete 会得到「llm 服务不可用」的明确错误。
@@ -514,19 +514,19 @@ export function run(spec) { return JSON.parse(host.subagent.run(JSON.stringify(s
 		}
 		modules["ada:subagent"] = subMod
 	}
-	// ada:acp:ACP client 反向能力(读文件/写文件/终端)。
+	// ada:host:宿主反向能力(读文件/写文件/扩展调用)。模块名沿用 ada:host,
+	// 背后服务是 seam/host(ADR 0026)。terminal/run 已删除。
 	if acpReg != nil {
-		acpMod, cerr := moejs.Compile("ada:acp", `const host = globalThis.__adaHost;
+		acpMod, cerr := moejs.Compile("ada:host", `const host = globalThis.__adaHost;
 export function read(path, line, limit) { return host.acp.read(String(path), Number(line) || 0, Number(limit) || 0); }
 export function write(path, content) { return host.acp.write(String(path), String(content)); }
-export function run(spec) { return JSON.parse(host.acp.run(JSON.stringify(spec === undefined ? {} : spec))); }
 export function caps() { return JSON.parse(host.acp.caps()); }
 export function invoke(method, params, options) { return JSON.parse(host.acp.invoke(String(method), JSON.stringify(params === undefined ? {} : params), options && options.progress ? String(options.progress) : "")); }
 `)
 		if cerr != nil {
 			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 		}
-		modules["ada:acp"] = acpMod
+		modules["ada:host"] = acpMod
 	}
 	// ada:ask:向用户提问/通知(seam/ask)。
 	if askReg != nil {
@@ -691,15 +691,12 @@ export function complete(messages, options) {
 			JobsTakeCompleted: func(jctx context.Context) (string, error) {
 				return jobs.takeCompleted(p.jobSession(jctx))
 			},
-			// ACP client 反向能力:会话取自当前工具调用。
+			// 宿主反向能力:会话取自当前工具调用。
 			AcpRead: func(actx context.Context, path string, line, limit int) (string, error) {
 				return hostAcpRead(actx, acpReg, p.jobSession(actx), path, line, limit)
 			},
 			AcpWrite: func(actx context.Context, path, content string) (string, error) {
 				return hostAcpWrite(actx, acpReg, p.jobSession(actx), path, content)
-			},
-			AcpRun: func(actx context.Context, specJSON string) (string, error) {
-				return hostAcpRun(actx, acpReg, p.jobSession(actx), specJSON)
 			},
 			AcpCaps: func(_ context.Context) (string, error) {
 				return hostAcpCaps(acpReg)

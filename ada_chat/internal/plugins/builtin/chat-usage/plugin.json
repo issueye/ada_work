@@ -1,0 +1,22 @@
+{
+  "id": "chat-usage",
+  "name": "用量",
+  "version": "0.1.0",
+  "kind": "ui",
+  "trust": "builtin",
+  "caps": ["ui"],
+  "ui": {
+    "apiVersion": 1,
+    "dir": ".",
+    "entry": "UsageCard",
+    "components": ["UsageCard"],
+    "slots": [
+      {
+        "slot": "composer.stats",
+        "component": "UsageCard",
+        "order": 10
+      }
+    ],
+    "capabilities": ["host.usage.get"]
+  }
+}

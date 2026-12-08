@@ -38,6 +38,11 @@ type PluginTrust struct {
 	PublicKeys []ed25519.PublicKey
 	// Keys 是新信封的 keyring:keyId → 公钥。
 	Keys map[string]ed25519.PublicKey
+	// Index 是安装索引(ada install 写出的 index.json)给出的信任结论:插件 id → 结论。
+	//
+	// 有它就优先采信:安装期已经验过签名,桌面没有发布者公钥也重验不了;
+	// 未列出的插件仍走下面的 keyring/PublicKeys 规则(手工投放的开发模式)。
+	Index map[string]TrustRecord
 }
 
 func (t PluginTrust) verify(pkg *compile.Package, m *plugin.Manifest) error {
@@ -74,6 +79,14 @@ func (t PluginTrust) verify(pkg *compile.Package, m *plugin.Manifest) error {
 			return fmt.Errorf("adat: 插件 %s 缺少摘要(信任策略要求)", m.ID)
 		}
 	}
+	// 安装索引优先:它是安装期验签的结论,桌面直接采信,不再要求 plugin.sig.json。
+	// 摘要仍做一次交叉核对——索引与清单对同一份安装记录给出不同摘要,说明其一被改过。
+	if rec, ok := t.Index[m.ID]; ok {
+		if rec.Digest != "" && m.Digest != "" && rec.Digest != m.Digest {
+			return fmt.Errorf("adat: 插件 %s 的清单摘要与安装索引不符(索引 %s,清单 %s)", m.ID, rec.Digest, m.Digest)
+		}
+		return nil
+	}
 	if t.RequireSignature {
 		if pkg == nil || pkg.Artifact == nil {
 			return fmt.Errorf("adat: 插件 %s 缺少预编译产物,无法验签", m.ID)
@@ -86,7 +99,7 @@ func (t PluginTrust) verify(pkg *compile.Package, m *plugin.Manifest) error {
 		}
 	}
 	if len(t.PublicKeys) > 0 {
-		if err := m.VerifySignature(t.PublicKeys...); err != nil {
+		if err := plugin.VerifySignature(m, t.PublicKeys...); err != nil {
 			return fmt.Errorf("adat: %w", err)
 		}
 	}
@@ -196,7 +209,7 @@ func (a *App) loadPlugin(pkg *compile.Package, m *plugin.Manifest, verifyTrust b
 	if m == nil || pkg == nil {
 		return PluginInfo{}, fmt.Errorf("adat: 插件清单与组件包都不能为 nil")
 	}
-	if err := m.Validate(); err != nil {
+	if err := plugin.Validate(m); err != nil {
 		return PluginInfo{}, err
 	}
 	if verifyTrust {
@@ -217,6 +230,12 @@ func (a *App) loadPlugin(pkg *compile.Package, m *plugin.Manifest, verifyTrust b
 		return PluginInfo{}, err
 	}
 	info, _ := a.rt.PluginInfo(m.ID)
+	// 信任结论以安装索为准(安装期验签);内置包不经索引,标 builtin。
+	if rec, ok := a.opts.PluginTrust.Index[m.ID]; ok {
+		info.Trust, info.Signed = rec.Trust, rec.Signed
+	} else if !verifyTrust {
+		info.Trust = "builtin"
+	}
 
 	if !a.opts.SlotMode || len(m.UISlots()) == 0 {
 		return info, nil
@@ -414,23 +433,38 @@ func CompilePlugin(dir string) (*compile.Package, *plugin.Manifest, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	pkg, err := CompilePluginManifest(dir, m)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pkg, m, nil
+}
+
+// CompilePluginManifest 用已经解析好的清单编译插件目录。
+//
+// 供「先读清单判断有没有界面、再编译」的宿主使用:清单只解析一次,
+// 分类与编译不会读到两份不同的解释(ADR 0027 §4)。
+func CompilePluginManifest(dir string, m *plugin.Manifest) (*compile.Package, error) {
+	if m == nil {
+		return nil, fmt.Errorf("adat: 插件清单为 nil")
+	}
 	uiDir := dir
 	if !m.Legacy {
 		uiDir = filepath.Join(dir, m.UIDir())
 	}
 	pkg, err := compilePluginDir(uiDir, m)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if _, ok := componentByName(pkg, m.UIEntry()); !ok {
-		return nil, nil, fmt.Errorf("adat: 插件 %s 的入口组件 %q 不存在", m.ID, m.UIEntry())
+		return nil, fmt.Errorf("adat: 插件 %s 的入口组件 %q 不存在", m.ID, m.UIEntry())
 	}
 	for _, c := range m.UISlots() {
 		if _, ok := componentByName(pkg, c.Component); !ok {
-			return nil, nil, fmt.Errorf("adat: 插件 %s 的槽位 %s 引用了不存在的组件 %q", m.ID, c.Slot, c.Component)
+			return nil, fmt.Errorf("adat: 插件 %s 的槽位 %s 引用了不存在的组件 %q", m.ID, c.Slot, c.Component)
 		}
 	}
-	return pkg, m, nil
+	return pkg, nil
 }
 
 // compilePluginDir 先在 uiDir 找预编译产物,找不到才编译 .aui 源码。

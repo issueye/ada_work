@@ -1,16 +1,17 @@
 # ada_chat × ada_go_v2：两条产品方向与职责分析
 
-> 当前基线：ada_chat 是「工作区进程 + ACP 客户端」；ada_go_v2 的 `ada acp` 把 agent preset
-> 做成可被桌面宿主启动的 ACP agent（stdio 上的 JSON-RPC 2.0）。
-> 早期 RPC 路径（`internal/rpc`、`cmd/ada-rpc-agent`、`chat.send`/`chat.approve` 事件面）已整体移除（ADR 0018），本文只保留 ACP 口径。
+> 当前基线：ada_chat 是「工作区进程 + 自研 RPC 客户端」；ada_go_v2 的 `ada acp` 把 agent preset
+> 做成可被桌面宿主启动的 agent 进程（stdio 上的 `{v,id,m,p}`/`{v,ev,p}` 帧，ADR 0026）。
+> 更早的 `internal/rpc`/`cmd/ada-rpc-agent` 通讯栈已按 ADR 0018 移除；控制协议现只有自研 RPC，
+> 契约与反向能力见 [seam-host.md](../../ada_go/docs/seam-host.md)。
 
 ## 0. 结论摘要
 
 | 问题 | 结论 |
 |---|---|
-| 谁管理进程 | **ada_chat**。它按**工作目录**（工作区）管理进程实例，相同目录只保留一个进程和一条 ACP 连接。 |
+| 谁管理进程 | **ada_chat**。它按**工作目录**（工作区）管理进程实例，相同目录只保留一个进程和一条控制连接。 |
 | 谁运行 agent | **ada_go_v2**。kernel、agent loop、tools、LLM、session、workspace/policy 都在它这一侧。 |
-| 两者边界 | ada_chat 负责「人、工作区、进程、对话、持久化、操作系统集成」；ada_go_v2 负责「agent 执行、模型、工具、会话、权限与编排」。ACP 是契约，ada_chat 是客户端，ada_go_v2 是服务端。 |
+| 两者边界 | ada_chat 负责「人、工作区、进程、对话、持久化、操作系统集成」；ada_go_v2 负责「agent 执行、模型、工具、会话、权限与编排」。自研 RPC 是契约(ADR 0026)，ada_chat 是客户端，ada_go_v2 是服务端。 |
 | 个人助手方向 | 现有原型可跑；最先缺的是 runtime 配置 UI、持久化、进程面板、工具/审批事件回传。 |
 | 项目群组方向 | 进程/工作区底座已经有了，但缺少「项目」实体、群聊/任务路由、多 agent 运行时与权限模型。 |
 
@@ -22,7 +23,7 @@
 
 - 原生桌面窗口：侧栏、机器人、对话、输入框、设置（MyGo + Lobe）。
 - **工作区进程管理**：`internal/bot.Supervisor` 以规范化后的工作目录为 key（绝对路径 + 解析符号链接 +
-  Windows 小写）；同一个目录（包括带尾斜杠/大小写不同的写法）的多个机器人共享一个进程、一条 ACP 连接。
+  Windows 小写）；同一个目录（包括带尾斜杠/大小写不同的写法）的多个机器人共享一个进程、一条控制连接。
 - 进程生命周期：添加机器人或点击机器人时确保该工作区进程运行；最后一个机器人离开时停止进程；
   应用关闭时统一停止所有实例。
 - 每轮消息的路由：每个 `sessionId` 绑定 `botID/turn`，共享进程返回的 `session/update` 仍更新正确机器人的会话。
@@ -37,17 +38,17 @@
 ### 1.2 ada_go_v2 现在负责什么
 
 - kernel/plugin/preset 装配，agent loop、tools、LLM provider、session、prompts、workspace、fs/shell、approval、caps 等业务插件。
-- `ada acp` 宿主适配器（`platform/host/acp` + `platform/host/cli`）：
+- `ada acp` 宿主适配器（`platform/host/rpc` + `platform/host/cli`）：
   - 按宿主给的 preset 装配 agent，把工作区根绑到 agent 进程的 cwd；
-  - 在 stdin/stdout 上说 ACP：`initialize` / `session/new|load|prompt|cancel` / `session/update` /
+  - 在 stdin/stdout 上说自研 RPC：`hello` / `session.create|load|prompt|cancel` / `ev:"update"` /
     `session/request_permission`；
   - 每个 ada_chat 对话一个 agent session（同进程共享 agent 配置、模型与 preset）。
 - 原 RPC 运行时（`cmd/ada-rpc-agent`、`provider/control-rpc`、`seam/rpc` 与 `rpc-*` 栈）已按
-  [ADR 0018](../../ada_go/docs/adr/0018-remove-rpc-stack.md) 整体移除；宿主通讯只剩 ACP。
+  [ADR 0018](../../ada_go/docs/adr/0018-remove-rpc-stack.md) 整体移除；宿主通讯只有自研 RPC。
 
 ### 1.3 已实际验证
 
-- 两个机器人指向同一个临时工作目录：只启动 **1 个** ACP agent 进程，`InstanceInfo.Bots == 2`。
+- 两个机器人指向同一个临时工作目录：只启动 **1 个** agent 进程，`InstanceInfo.Bots == 2`。
 - ACP 互操作（`TestACPInterop`）：真实 `ada acp` 进程 → 文本/工具/计划更新落到会话。
 - 移除第一个机器人后进程仍在（`Bots == 1`）；移除最后一个后实例为 0。
 - 设置页保存的 `Agent 路径`/`Agent preset` 写入配置文件；重启后自动加载，新进程使用保存的路径启动
@@ -98,7 +99,7 @@
 | 审批/工具 | 工具卡片 + 审批弹窗已接入（`session/request_permission`，超时 fail-closed） | 把审批按项目/角色配置；审批历史与审计视图 |
 | 身份与密钥 | 无 | 用户显示名；模型密钥进 OS keychain/秘密存储，不写日志 |
 | 系统集成 | 有窗口 | 单实例锁、托盘/开机启动、通知、关闭窗口时的进程策略 |
-| 安全边界 | ACP stdio + 子进程 | 进程权限、可执行文件签名/来源、工作目录授权提示 |
+| 安全边界 | RPC stdio + 子进程 | 进程权限、可执行文件签名/来源、工作目录授权提示 |
 
 ### 2.3 ada_go_v2 的角色
 
@@ -106,7 +107,7 @@
 |---|---|---|
 | agent 执行 | `agent-loop` 已可用 | 面向宿主的稳定生命周期 API（初始化/健康/关闭） |
 | 模型与会话 | LLM provider + session | per-session/per-agent 模型与 prompt 配置；会话持久化（JSONL/内存可选） |
-| 工具与文件 | tools、fs、shell、workspace 已有 | 工具/审批事件通过 ACP 暴露；大对象走句柄而不是 JSON |
+| 工具与文件 | tools、fs、shell、workspace 已有 | 工具/审批事件通过控制协议暴露；大对象走句柄而不是 JSON |
 | 工作区 | workspace-local、fs-local；动态根由宿主 patch | 正式 `workspace.configure`/`workspace.info` 方法，不用装配期改 manifest |
 | 安全 | caps/guard/approval 已有（RPC 栈已移除） | 与桌面宿主的信任边界：签名、密钥来源、审计出口 |
 | 进程模型 | 每个工作区一个宿主进程（原型） | 进程内多 session；进程级健康/关闭；标准输入输出/日志约定 |
@@ -115,7 +116,7 @@
 
 - `runtime.hello`：版本、features、工作区、可用 agent 列表。
 - `agent.configure`/`agent.list`：每个机器人的名称、instruction、模型、工具集。
-- `session/new`/`session/list`：宿主显式创建与恢复会话（ACP 已有 new，恢复待补）。
+- `session/new`/`session/list`：宿主显式创建与恢复会话（控制层已有 create，恢复待补）。
 - `session/prompt` 带 `agentId`/`sessionId`，返回可取消的 turn；`session/cancel` 已落地。
 - `session/update` 的工具事件与 `session/request_permission` 审批往返。
 - `process.health`/`process.shutdown`：宿主重启与优雅退出。

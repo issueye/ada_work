@@ -1,0 +1,326 @@
+// Package ada_plugin 的清单契约:plugin.json 的并集字段与两侧校验器。
+//
+// 为什么是一份并集而不是两份 struct:同一份 plugin.json 要同时被 ada_go(agent 运行时)
+// 与 ada_t(桌面渲染)解析。两份 struct 必然在字段上分叉,而两边都开
+// DisallowUnknownFields,分叉的字段就变成「这份清单对方解析失败」——
+// 每多一个字段,就多一处只能靠字段互斥来维持的假统一(ADR 0027)。
+//
+// 语义校验不合并:依赖 ada_go 的 caps/version 词表的规则留在它的包装层
+// (ada_go/platform/plugin),本包只做两侧都能判定的形状规则。
+package ada_plugin
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// Inject 是依赖声明:服务名。必需缺失 → 不装配;可选缺失 → 只告警。
+type Inject struct {
+	Required []string `json:"required,omitempty"`
+	Optional []string `json:"optional,omitempty"`
+}
+
+// PluginManifest 是 plugin.json 的并集模型。
+//
+// 字段分三组:通用字段(两侧都读)、legacy 字段(只有 ada_t 为了兼容旧清单而读,
+// agent 侧出现即拒绝)、辅助字段(Dir/Raw 等,不来自 JSON)。
+// JSON 标签沿用原两份 struct 的并集,其中 inject/kind 保留必现写法,
+// 以免 ada_go 生成的内置清单字节发生变化。
+type PluginManifest struct {
+	// —— 通用字段 ——
+	ID          string            `json:"id"`
+	Name        string            `json:"name,omitempty"`
+	Version     string            `json:"version"`
+	Kind        string            `json:"kind"` // go | ts | ui;空=旧清单(仅 ada_t 兼容)
+	Description string            `json:"description,omitempty"`
+	Publisher   string            `json:"publisher,omitempty"`
+	Entry       string            `json:"entry,omitempty"`
+	Artifact    string            `json:"artifact,omitempty"`
+	Inject      Inject            `json:"inject"`
+	Provide     []string          `json:"provide,omitempty"`
+	Caps        []string          `json:"caps,omitempty"`
+	Trust       string            `json:"trust,omitempty"`
+	Engines     map[string]string `json:"engines,omitempty"`
+	Config      map[string]any    `json:"config,omitempty"`
+	Disabled    bool              `json:"disabled,omitempty"`
+	Activation  string            `json:"activation,omitempty"`
+	Digest      string            `json:"digest,omitempty"`
+	// UI 是可选的前端功能包声明;kind=ui 时必填,ts/go 插件可带一段 ui。
+	// ui.capabilities 是桌面宿主服务白名单,不进入 caps.Parse。
+	UI *Spec `json:"ui,omitempty"`
+
+	// —— legacy 字段(仅 ada_t 兼容旧清单;agent 侧一律拒绝) ——
+	//
+	// 第一组与第二组同名不同义:新清单的 entry 是后端入口,旧清单的 entry 是组件名;
+	// 顶层 capabilities/slots 是旧清单的 ui 声明,已在 Normalize 里折进 UI 段。
+	Deps         []string `json:"deps,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Slots        []Slot   `json:"slots,omitempty"`
+	SHA256       string   `json:"sha256,omitempty"`
+	Signature    string   `json:"signature,omitempty"`
+
+	// —— 辅助(不序列化) ——
+	Dir        string `json:"-"` // 清单所在目录,加载器回填
+	Raw        []byte `json:"-"` // 清单原文,验签用
+	Legacy     bool   `json:"-"` // 旧清单(kind 缺省)
+	normalized bool   `json:"-"` // Normalize 只做一次
+}
+
+var (
+	idPattern      = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+	versionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$`)
+	depPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+)
+
+// Normalize 把旧清单折算成 ui 段,并标记 Legacy。
+//
+// 旧清单没有 kind,entry 是组件名,slots/capabilities 在顶层;新清单把这三样
+// 搬进 ui 段,顶层 entry 让给后端入口(plugin.ts)——同名字段语义不同,
+// 所以必须以 kind 是否存在来分界,不能猜。
+func (m *PluginManifest) Normalize() {
+	if m.normalized {
+		return
+	}
+	m.normalized = true
+	if m.Kind != "" {
+		m.Legacy = false
+		return
+	}
+	m.Legacy = true
+	m.UI = &Spec{
+		APIVersion:   APIVersion,
+		Dir:          ".",
+		Entry:        m.Entry,
+		Slots:        append([]Slot(nil), m.Slots...),
+		Capabilities: append([]string(nil), m.Capabilities...),
+	}
+}
+
+// UIEntry 返回入口组件名(两种清单都适用)。
+func (m *PluginManifest) UIEntry() string {
+	if m.UI != nil {
+		return m.UI.Entry
+	}
+	return m.Entry
+}
+
+// UIDir 返回 UI 产物目录:旧清单与清单同目录,新清单默认 "ui"。
+func (m *PluginManifest) UIDir() string {
+	if m.Legacy {
+		return "."
+	}
+	if m.UI != nil {
+		return m.UI.UIDir()
+	}
+	return "."
+}
+
+// UISlots 返回槽位贡献(两种清单都适用)。
+func (m *PluginManifest) UISlots() []Slot {
+	if m.UI != nil {
+		return m.UI.Slots
+	}
+	return m.Slots
+}
+
+// UICapabilities 返回桌面宿主服务白名单。注意这不是 agent 侧的 caps:
+// 后者是资源授权(seam 调用),这里是宿主服务(host.*)的调用白名单。
+func (m *PluginManifest) UICapabilities() []string {
+	if m.UI != nil {
+		return m.UI.Capabilities
+	}
+	return m.Capabilities
+}
+
+// IsUIOnly 报告插件是否只有界面、没有 agent 后端。
+func (m *PluginManifest) IsUIOnly() bool { return m.Kind == "ui" || m.Legacy }
+
+// Allows 报告清单是否声明了某个宿主服务能力。支持分段通配:
+// "host.*" 匹配 "host.bots.list","*" 匹配全部。
+func (m *PluginManifest) Allows(capability string) bool {
+	if m == nil {
+		return false
+	}
+	for _, c := range m.UICapabilities() {
+		if c == capability || wildcardMatch(c, capability) {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowsCall 报告是否允许调用 service.method。
+func (m *PluginManifest) AllowsCall(service, method string) bool {
+	return m.Allows(service + "." + strings.TrimPrefix(method, service+"."))
+}
+
+// DigestHex 返回不带 "sha256:" 前缀的旧摘要串(旧清单签名消息体)。
+func (m *PluginManifest) DigestHex() string {
+	return strings.TrimPrefix(m.SHA256, "sha256:")
+}
+
+// ValidateAgent 是 agent 侧(ada_go)的形状校验,不含 caps/version 语义:
+//
+// 那两条规则依赖 ada_go 的 caps 与 version 词表,放进独立 module 会制造第二真相源,
+// 所以由 ada_go/platform/plugin.Validate 在调用本方法之后再校验(ADR 0027 §2.3)。
+//
+// legacy 字段在这里出现即拒绝:agent 清单不许写旧清单的 deps/capabilities/slots/sha256/signature,
+// 否则同一份文件在两个运行时里会走两条不同的解释路径。
+func (m *PluginManifest) ValidateAgent() error {
+	if m == nil {
+		return fmt.Errorf("plugin: 清单为 nil")
+	}
+	legacy := []string{}
+	if len(m.Deps) > 0 {
+		legacy = append(legacy, "deps")
+	}
+	if len(m.Capabilities) > 0 {
+		legacy = append(legacy, "capabilities")
+	}
+	if len(m.Slots) > 0 {
+		legacy = append(legacy, "slots")
+	}
+	if m.SHA256 != "" {
+		legacy = append(legacy, "sha256")
+	}
+	if m.Signature != "" {
+		legacy = append(legacy, "signature")
+	}
+	if len(legacy) > 0 {
+		return fmt.Errorf("plugin %s: agent 清单不允许 legacy 字段 %v(旧清单只由桌面侧兼容)", m.ID, legacy)
+	}
+	if !idPattern.MatchString(m.ID) {
+		return fmt.Errorf("plugin: 非法插件 id %q(kebab-case,≤64)", m.ID)
+	}
+	if !versionPattern.MatchString(m.Version) {
+		return fmt.Errorf("plugin %s: version 必须是 semver,得到 %q", m.ID, m.Version)
+	}
+	switch m.Kind {
+	case "go":
+	case "ts":
+		if m.Entry == "" && m.Artifact == "" {
+			return fmt.Errorf("plugin %s: kind=ts 时必须声明 entry 或 artifact", m.ID)
+		}
+	case "ui":
+		// 纯 UI 插件没有 agent 后端:不允许 entry/artifact,依赖也必须为空。
+		if m.Entry != "" || m.Artifact != "" {
+			return fmt.Errorf("plugin %s: kind=ui 时不能声明 entry/artifact(UI 插件没有 agent 后端)", m.ID)
+		}
+		if len(m.Inject.Required) > 0 || len(m.Inject.Optional) > 0 {
+			return fmt.Errorf("plugin %s: kind=ui 时 inject 必须为空(UI 插件不参与 agent 装配)", m.ID)
+		}
+		if m.UI == nil {
+			return fmt.Errorf("plugin %s: kind=ui 时必须声明 ui 段", m.ID)
+		}
+	default:
+		return fmt.Errorf("plugin %s: kind 必须是 go、ts 或 ui,得到 %q", m.ID, m.Kind)
+	}
+	// 有 ui 段就要在 caps 里声明 ui,安装同意页才能展示「这个插件会往界面里放东西」。
+	if m.UI != nil {
+		if err := m.UI.Validate(); err != nil {
+			return fmt.Errorf("plugin %s: ui 段非法: %w", m.ID, err)
+		}
+		if !hasCapability(m.Caps, "ui") {
+			return fmt.Errorf("plugin %s: 带 ui 段的插件必须在 caps 里声明 ui", m.ID)
+		}
+	}
+	if m.Digest != "" && !IsDigest(m.Digest) {
+		return fmt.Errorf("plugin %s: digest 必须是 sha256:<64 位十六进制>,得到 %q", m.ID, m.Digest)
+	}
+	switch m.Activation {
+	case "", "startup", "on-demand":
+	default:
+		return fmt.Errorf("plugin %s: activation 非法(只允许 startup/on-demand),得到 %q", m.ID, m.Activation)
+	}
+	for name := range m.Engines {
+		if name != "ada" {
+			return fmt.Errorf("plugin %s: engines 目前只支持 ada,得到 %q", m.ID, name)
+		}
+	}
+	return nil
+}
+
+// ValidateUI 是桌面侧(ada_t)的形状校验:旧清单归一 + ui 段规则。
+//
+// 与 ValidateAgent 的差异是**语义,不是严格性**:这里允许没有 ui 段的后端插件
+// (桌面用 UI != nil 过滤,不靠解析失败来分类),但仍拒绝出现不该出现的字段。
+func (m *PluginManifest) ValidateUI() error {
+	if m == nil {
+		return fmt.Errorf("plugin: 清单为 nil")
+	}
+	m.Normalize()
+	if !idPattern.MatchString(m.ID) {
+		return fmt.Errorf("plugin: 非法插件 id %q(kebab-case,≤64)", m.ID)
+	}
+	if !versionPattern.MatchString(m.Version) {
+		return fmt.Errorf("plugin %s: version 必须是 semver,得到 %q", m.ID, m.Version)
+	}
+	switch m.Kind {
+	case "ui":
+		if m.Entry != "" || m.Artifact != "" {
+			return fmt.Errorf("plugin %s: kind=ui 时不能声明 entry/artifact", m.ID)
+		}
+		if len(m.Inject.Required) > 0 || len(m.Inject.Optional) > 0 {
+			return fmt.Errorf("plugin %s: kind=ui 时 inject 必须为空", m.ID)
+		}
+		if m.UI == nil {
+			return fmt.Errorf("plugin %s: kind=ui 时必须声明 ui 段", m.ID)
+		}
+	case "ts":
+		if m.Entry == "" && m.Artifact == "" {
+			return fmt.Errorf("plugin %s: kind=ts 时必须声明 entry 或 artifact", m.ID)
+		}
+	case "go":
+	case "":
+		// 旧清单(Legacy)没有 kind,已在 Normalize 里折成 ui 段。
+	default:
+		return fmt.Errorf("plugin %s: kind 必须是 ui/ts/go,得到 %q", m.ID, m.Kind)
+	}
+	if m.UI != nil {
+		if err := m.UI.Validate(); err != nil {
+			return err
+		}
+		// ADR 0019 / AGENTS §5.4:带 ui 段的插件必须在 caps 里声明 ui(旧清单豁免)。
+		if !m.Legacy && !hasCapability(m.Caps, "ui") {
+			return fmt.Errorf("plugin %s: 带 ui 段的插件必须在 caps 里声明 ui", m.ID)
+		}
+	}
+	seenDeps := map[string]bool{}
+	for _, d := range m.Deps {
+		if d == m.ID {
+			return fmt.Errorf("plugin %s: deps 不能包含自己", m.ID)
+		}
+		if !depPattern.MatchString(d) {
+			return fmt.Errorf("plugin %s: 非法依赖 id %q", m.ID, d)
+		}
+		if seenDeps[d] {
+			return fmt.Errorf("plugin %s: 依赖 %q 重复", m.ID, d)
+		}
+		seenDeps[d] = true
+	}
+	if m.SHA256 != "" {
+		h := strings.TrimPrefix(m.SHA256, "sha256:")
+		if len(h) != 64 || !isHex(h) {
+			return fmt.Errorf("plugin %s: sha256 必须是 64 位十六进制", m.ID)
+		}
+	}
+	if m.Digest != "" && !IsDigest(m.Digest) {
+		return fmt.Errorf("plugin %s: digest 必须是 sha256:<64 位十六进制>", m.ID)
+	}
+	return nil
+}
+
+// String 便于日志与报告。
+func (m *PluginManifest) String() string {
+	return fmt.Sprintf("%s@%s(%s)", m.ID, m.Version, m.Kind)
+}
+
+func hasCapability(caps []string, want string) bool {
+	for _, c := range caps {
+		if c == want {
+			return true
+		}
+	}
+	return false
+}

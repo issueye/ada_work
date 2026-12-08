@@ -13,7 +13,7 @@
     "llm-replay",
     "plan",
     "retrospect",
-    "seam-acp",
+    "seam-host",
     "seam-approval",
     "seam-fs",
     "seam-llm",

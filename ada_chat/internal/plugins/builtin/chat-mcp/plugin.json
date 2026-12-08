@@ -1,0 +1,24 @@
+{
+  "id": "chat-mcp",
+  "name": "MCP 服务器",
+  "version": "0.1.0",
+  "kind": "ui",
+  "trust": "builtin",
+  "caps": ["ui"],
+  "ui": {
+    "apiVersion": 1,
+    "dir": ".",
+    "entry": "McpCard",
+    "components": ["McpCard"],
+    "slots": [
+      {
+        "slot": "dialog.layer",
+        "component": "McpCard",
+        "order": 10,
+        "title": "MCP 服务器",
+        "width": 640
+      }
+    ],
+    "capabilities": ["host.mcp.get", "host.mcp.save", "host.mcp.test"]
+  }
+}

@@ -19,8 +19,8 @@ import (
 	"github.com/issueye/ada_go_v2/platform/caps"
 	"github.com/issueye/ada_go_v2/platform/catalog"
 	"github.com/issueye/ada_go_v2/platform/cli"
-	hostacp "github.com/issueye/ada_go_v2/platform/host/acp"
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
+	hostrpc "github.com/issueye/ada_go_v2/platform/host/rpc"
 	"github.com/issueye/ada_go_v2/platform/install"
 	installcli "github.com/issueye/ada_go_v2/platform/install/cli"
 	"github.com/issueye/ada_go_v2/platform/kernel"
@@ -120,7 +120,8 @@ func usage(w io.Writer) {
   ada serve   -root <目录> -addr <地址> [-token <token>] [-rate-limit N]
   ada update  <插件 id> -repo <仓库目录> |-repo-url <索引 URL> -dest <安装根> [-keys 密钥文件] [-require-signature] [-require-repo-signature] [-yes]
 
-acp 在 stdin/stdout 上说 JSON-RPC 2.0(ACP);stdout 只输出协议消息,日志一律走 stderr。
+acp 在 stdin/stdout 上说控制协议:默认 ACP(JSON-RPC 2.0 信封),设 ADA_CONTROL_PROTOCOL=rpc 则走自研 RPC(ADR 0026);
+stdout 只输出协议消息,日志一律走 stderr。
 
 退出码:0=成功,1=计划不可执行/装配或校验失败,2=用法错误。
 `)
@@ -504,9 +505,10 @@ func cmdAgent(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
-// cmdACP 在 stdin/stdout 上跑 ACP:装配 preset 后交给 host/acp。
+// cmdACP 在 stdin/stdout 上跑自研 RPC(ADR 0026):装配 preset 后交给 host/rpc。
 //
-// stdout 只放协议消息;日志/警告/装配输出全部走 stderr,避免污染 JSON-RPC。
+// ACP 适配层已删除,协议唯一;ADA_CONTROL_PROTOCOL 仍被桌面写入,但这里不再分支。
+// stdout 只放协议消息;日志/警告/装配输出全部走 stderr,避免污染协议流。
 func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	t := parseTarget(args)
 	if t.bad != "" {
@@ -559,8 +561,8 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 1
 	}
 	defer func() { _ = app.Stop(context.Background()) }()
-	if err := hostacp.Serve(context.Background(), app, in, out); err != nil {
-		fmt.Fprintln(errOut, "ACP 服务失败:", err)
+	if err := hostrpc.Serve(context.Background(), app, in, out); err != nil {
+		fmt.Fprintln(errOut, "控制服务失败:", err)
 		return 1
 	}
 	return 0

@@ -1,6 +1,6 @@
 package bridge
 
-// ada:acp.invoke 的内部测试:会话绑定、参数校验与阻塞期心跳。
+// ada:host.invoke 的内部测试:会话绑定、参数校验与阻塞期心跳。
 // 这里直接调用 hostAcpInvoke,避免为了心跳去等 20 秒。
 
 import (
@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
-	acp "github.com/issueye/ada_go_v2/plugins/seam/acp"
+	acp "github.com/issueye/ada_go_v2/plugins/seam/host"
 	tools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
@@ -22,23 +22,12 @@ type blockingACP struct {
 }
 
 func (b *blockingACP) Capabilities() acp.Capabilities {
-	return acp.Capabilities{Extensions: []string{"bot"}}
+	return acp.Capabilities{}
 }
 func (b *blockingACP) ReadTextFile(context.Context, string, string, int, int) (string, error) {
 	return "", nil
 }
 func (b *blockingACP) WriteTextFile(context.Context, string, string, string) error { return nil }
-func (b *blockingACP) CreateTerminal(context.Context, string, acp.TerminalRequest) (string, error) {
-	return "", nil
-}
-func (b *blockingACP) TerminalOutput(context.Context, string, string) (acp.TerminalOutput, error) {
-	return acp.TerminalOutput{}, nil
-}
-func (b *blockingACP) WaitForExit(context.Context, string, string) (acp.ExitStatus, error) {
-	return acp.ExitStatus{}, nil
-}
-func (b *blockingACP) KillTerminal(context.Context, string, string) error    { return nil }
-func (b *blockingACP) ReleaseTerminal(context.Context, string, string) error { return nil }
 func (b *blockingACP) Invoke(ctx context.Context, sessionID, method string, params map[string]any, out any) error {
 	b.method, b.params = method, params
 	select {

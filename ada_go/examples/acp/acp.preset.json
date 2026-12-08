@@ -4,14 +4,14 @@
     "../../plugins"
   ],
   "enable": [
-    "acp-helper",
+    "host-helper",
     "bot-helper",
     "team-helper",
     "agent-control",
     "agent-loop",
     "llm-replay",
     "plan",
-    "seam-acp",
+    "seam-host",
     "seam-approval",
     "seam-ask",
     "seam-llm",

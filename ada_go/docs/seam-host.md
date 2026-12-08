@@ -1,0 +1,50 @@
+# seam-host：宿主反向能力契约（取代 seam-acp）
+
+> 归属：`plugins/seam/host`（契约 + Registry，无实现）。实现是 `provider/control-rpc` 的
+> `HostAdapter`/`Asker`；宿主入口在 `platform/host/rpc`。
+> 背景：ADR 0026 用自研 RPC 取代 ACP，`seam/acp` 的 `fs/*_text_file`、`terminal/*` 与
+> 扩展命名空间门禁随之删除。
+
+## 1. 服务
+
+- 服务名 `host`，插件 id `seam-host`，`plugin.json` 提供 `host`。
+- `Registry`：一个进程同时只有一条控制连接，`Set`/`Dispose` 绑定；没有连接时 `Get` 返回 `EUNIMPLEMENTED`。
+
+## 2. 契约
+
+```go
+type Capabilities struct {
+  ReadTextFile  bool
+  WriteTextFile bool
+  Extensions    []string // 信息性声明（bot/team/ask），不是调用门禁
+}
+
+type Client interface {
+  Capabilities() Capabilities
+  ReadTextFile(ctx, sessionID, path string, line, limit int) (string, error)
+  WriteTextFile(ctx, sessionID, path, content string) error
+}
+
+type HostInvoker interface { // 可选
+  Invoke(ctx, sessionID, method string, params map[string]any, out any) error
+}
+```
+
+## 3. 线方法（自研 RPC）
+
+| 方法 | 方向 | 说明 |
+|---|---|---|
+| `fs.read` | agent → 宿主 | `{sessionId,path,line,limit}` → `{text}`；宿主未声明时 `EUNIMPLEMENTED` |
+| `fs.write` | agent → 宿主 | `{sessionId,path,content}`；同上 |
+| `ask.request` | agent → 宿主 | `ask.Request` → `ask.Answer`（`ask` seam 的通道实现） |
+| `notify` | agent → 宿主 | `ask.Notification`，单向 |
+| `bot.*` / `team.*` | agent → 宿主 | 普通扩展方法，`sessionId` 由适配器填入；宿主在 `hello` 里声明扩展名 |
+| `session.permission` | agent → 宿主 | 审批请求/应答（`BindApproval`） |
+
+`terminal/*` **不存在**：ADR 0026 判定它是绕过 shell-guard 的第二条执行路径，且没有消费者。
+
+## 4. 边界
+
+- 路径是宿主视角的绝对路径，不接入 `seam/fs` 链；需要工作区策略的文件操作仍走 `seam/fs`。
+- 未声明的能力一律 `EUNIMPLEMENTED`（fail-closed），不静默回退。
+- 扩展方法名是普通 RPC 方法名，不再有 `_ada/*` 前缀与 `_meta.ada_chat.extensions` 白名单。

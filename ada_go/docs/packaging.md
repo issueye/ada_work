@@ -90,7 +90,7 @@ bin/ada.exe agent --preset presets/agent-release.preset.json -message "读取 a.
 bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace docs -message "查询工作区并读取 a.txt"
 ```
 
-`acp-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-acp` / `seam-approval` / `acp-helper`,
+`acp-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-host` / `seam-approval` / `host-helper`,
 用于 `ada acp --preset presets/acp-release.preset.json`(ACP 模式;`ada acp` 需要 `agent-control` 提供 control 服务)。
 
 ## 4. preset 的 allowlist

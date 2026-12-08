@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ada_chat/internal/acp"
+	"ada_chat/internal/rpcclient"
 )
 
 func TestRetryablePromptError(t *testing.T) {
@@ -53,13 +53,13 @@ func TestRetryACPPromptSucceedsAfterRetries(t *testing.T) {
 	var texts []string
 	var progress []int
 	res, err, used := retryACPPrompt("原任务正文", "原任务正文",
-		func(text string) (acp.TurnResult, error) {
+		func(text string) (rpcclient.TurnResult, error) {
 			calls++
 			texts = append(texts, text)
 			if calls < 3 {
-				return acp.TurnResult{}, errors.New("ETIMEOUT: waterfall 监听器超时")
+				return rpcclient.TurnResult{}, errors.New("ETIMEOUT: waterfall 监听器超时")
 			}
-			return acp.TurnResult{StopReason: "end_turn"}, nil
+			return rpcclient.TurnResult{StopReason: "end_turn"}, nil
 		},
 		func(n int, err error) bool {
 			progress = append(progress, n+1)
@@ -85,9 +85,9 @@ func TestRetryACPPromptSucceedsAfterRetries(t *testing.T) {
 func TestRetryACPPromptStopsAtLimit(t *testing.T) {
 	calls := 0
 	_, err, used := retryACPPrompt("任务", "任务",
-		func(string) (acp.TurnResult, error) {
+		func(string) (rpcclient.TurnResult, error) {
 			calls++
-			return acp.TurnResult{}, errors.New("ETIMEOUT")
+			return rpcclient.TurnResult{}, errors.New("ETIMEOUT")
 		},
 		func(int, error) bool { return true },
 		func(int) bool { return true })
@@ -100,9 +100,9 @@ func TestRetryACPPromptStopsAtLimit(t *testing.T) {
 func TestRetryACPPromptStopsWhenNotRetryable(t *testing.T) {
 	calls := 0
 	_, err, used := retryACPPrompt("任务", "任务",
-		func(string) (acp.TurnResult, error) {
+		func(string) (rpcclient.TurnResult, error) {
 			calls++
-			return acp.TurnResult{}, errors.New("invalid params")
+			return rpcclient.TurnResult{}, errors.New("invalid params")
 		},
 		func(int, error) bool { return retryablePromptError(errors.New("invalid params")) },
 		func(int) bool { return true })
@@ -115,9 +115,9 @@ func TestRetryACPPromptStopsWhenNotRetryable(t *testing.T) {
 func TestRetryACPPromptStopsWhenInterrupted(t *testing.T) {
 	calls := 0
 	_, err, used := retryACPPrompt("任务", "任务",
-		func(string) (acp.TurnResult, error) {
+		func(string) (rpcclient.TurnResult, error) {
 			calls++
-			return acp.TurnResult{}, errors.New("ETIMEOUT")
+			return rpcclient.TurnResult{}, errors.New("ETIMEOUT")
 		},
 		func(int, error) bool { return true },
 		func(int) bool { return false })

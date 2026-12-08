@@ -1,0 +1,10 @@
+{
+  "id": "seam-host",
+  "name": "seam-host",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {},
+  "provide": [
+    "host"
+  ]
+}

@@ -1,8 +1,18 @@
-# 控制层五层架构(ACP)
+# 控制层架构(自研 RPC)
 
-> 状态：**第 2 层控制契约 + Go/TS 实现、第 3 层 ACP 适配、第 4 层 jsonrpc2、第 5 层 stdio、宿主入口 `ada acp` 已落地**；ACP 的 permission、fs/terminal 反向能力与 `acp-helper` 已接，MCP 客户端改由独立插件 `provider/mcp-client` 提供，ACP 的 `session/new.mcpServers` 与会话级路由待做。
+> **状态(2026-12-08,S5 收口):ACP 已删除,自研 RPC 是唯一宿主协议(ADR 0026)。**
+> 分层继续有效(控制层契约 / 协议适配 / 编解码 / 传输),但第 3~4 层已换成
+> `provider/control-rpc`(含 `wire` 子包)与 `platform/host/rpc`;
+> `provider/control-acp`(1063)/`acpmap`(279)/`provider/jsonrpc2`(366) 与 `platform/host/acp`
+> 已整体删除,ADR 0017 的预算例外随之作废。
+>
+> 关键收益已兑现:错误码 `seamerr` 原样过线、`control.Update` 零映射直达宿主、
+> `session.cancel` 返回 `{cancelled}`、`session.load` 一次带回历史。
+> 旧协议记录保留在 [seam-acp.md](seam-acp.md)(历史)与 ADR 0026。
+> 关联:[seam-host.md](seam-host.md)、[ADR 0026](adr/0026-rpc-replaces-acp.md)、[AGENTS §2/§3](../AGENTS.md)。
+
 > RPC 侧已整体移除：`control-rpc` 适配器、`cmd/ada-rpc-agent` 宿主与整个 `seam/rpc` / `rpc-*` 通讯栈（ADR 0018）；ACP 是唯一控制面。
-> 关联：[seam-rpc.md](seam-rpc.md)（已移除说明）、[seam-acp.md](seam-acp.md)、[AGENTS §2/§3](../AGENTS.md)。
+> 关联：[seam-rpc.md](seam-rpc.md)（已移除说明）、[seam-acp.md](seam-acp.md)、[ADR 0026](adr/0026-rpc-replaces-acp.md)、[AGENTS §2/§3](../AGENTS.md)。
 
 ## 0. 结论
 
@@ -76,15 +86,26 @@ Go 与 TS 必须实现同一组方法：
 
 | 方法 | 入参 | 返回 |
 |---|---|---|
+| `hello` | `HelloRequest{clientName, extensions[], features{}}` | `HelloReply{server, version, caps{tools,plugins}, extensions}` |
 | `session.create` | `CreateRequest` | `SessionInfo` |
-| `session.load` | `{sessionId, cwd?}` | `SessionInfo` |
+| `session.load` | `LoadRequest{sessionId, cwd?, history?}` | `SessionInfo`(`history=false`)或 `LoadReply{session, updates}` |
 | `session.list` | `{}` | `SessionInfo[]` |
 | `session.prompt` | `PromptRequest` | `TurnResult` |
 | `session.inject` | `{sessionId, text}` | `{injected:true}` |
 | `session.history` | `{sessionId}` | `Update[]` |
-| `session.cancel` | `{sessionId}` | `{}` |
+| `session.cancel` | `{sessionId}` | `CancelReply{cancelled}` |
 | `session.permission` | `PermissionRequest` | `PermissionDecision` |
 | `session.close` | `{sessionId}` | `{}` |
+
+S1 的三条语义增量（[ADR 0026](adr/0026-rpc-replaces-acp.md) §5）：
+
+- `hello` 取代 ACP 的 `initialize`：版本、扩展与能力清单（`_meta.ada.capabilities` 的未来落点）都在这里，
+  它不建立会话，可重复调用。
+- `session.cancel` 的结果从 `{}` 变成 `{cancelled}`：ACP 的 `session/cancel` 是通知，只能丢掉结果；
+  RPC 适配器则能把「是否真的中断了一轮」返回给宿主。
+- `session.load` 支持 `history=true`，一次往返拿到会话与历史（`load` 带 `updates`），
+  消灭 ACP「回放期无主更新」的问题；`history=false` 保持旧形状，ACP 适配器继续用
+  `Load` + `History` 两条调用，不需要改动。
 
 流式片段不放在 `session.prompt` 的返回值里，而是发 `control/update` 事件；
 ACP 协议适配器把它映射成 `session/update`，RPC 适配器映射成事件订阅。
@@ -190,6 +211,41 @@ ACP 适配器从会话事件里提取文本，而不是把整段 JSON 当文本�
 未知工具状态按 `failed` 处理（fail-closed）。
 
 ## 6. 协议适配方向
+
+> ADR 0026 之后,ACP 适配器只保留到 S4 删除;新适配层是 `provider/control-rpc`(帧/连接/端点已落地,
+> 宿主入口 `platform/host/rpc` 在 S2 后续切片)。线格式:`{"v":1,"id","m","p"}` / `{"v":1,"id","r"|"e"}` /
+> `{"v":1,"ev","p"}`——**没有** `"jsonrpc":"2.0"`,错误码用 `seamerr` 字符串码。
+
+### control-rpc
+
+`plugins/provider/control-rpc` 是 ADR 0026 的协议适配层,分三块:
+
+| 文件 | 内容 |
+|---|---|
+| `wire/frame.go` | 线格式:请求/响应/事件帧的编解码与形状校验,单行 8 MiB,`frame_test.go` 是按字节的 golden |
+| `wire/conn.go` | 双向连接:`Serve` 读循环、请求 id 配对、事件回调、关闭传播;传输错误映射成 `seamerr`(`ELIMIT`/`ECANCELED`/`EUNAVAILABLE`) |
+| `endpoint.go` | `Server`(agent 侧):请求 → `seam/control.Invoker`,错误码原样过线;`BindUpdates` 把 `control.Update` 零映射成 `ev:"update"`;`BindApproval` 把审批请求作为反向 `session.permission` 发回宿主 |
+
+`wire` 单独成子包是为了模块边界:桌面 `ada_chat` 只 import 这一份编解码与 `seam/control`,
+不 import 任何 agent 实现(端点、approval、kernel 插件)。桌面客户端在
+`ada_chat/internal/rpcclient`(typed 方法 + 事件 + 反向请求应答),与 agent 端共用 `wire`。
+
+反向能力(S4a 已落地):
+
+| 层 | 内容 |
+|---|---|
+| 契约 | `plugins/seam/host`(由 `seam/acp` 收窄而来):`Capabilities{readTextFile,writeTextFile}` + `Client` + 可选 `HostInvoker`;**没有** `terminal/*` 与命名空间门禁 |
+| 方法 | `fs.read` / `fs.write` / `ask.request` / `notify`,以及扩展命名空间里的普通方法(`bot.list`、`team.assign`…) |
+| agent 侧 | `provider/control-rpc` 的 `HostAdapter`(文件 + `Invoke`)与 `Asker`(提问/通知);`Server.BindAsk` 注册 ask 通道 |
+| 宿主侧 | `platform/host/rpc` 在 `seam-host` 服务存在时 `Registry.Set(NewHostAdapter(...))`;文件能力默认 false(fail-closed) |
+
+与 ACP 的三个差别:
+
+1. **错误码不抹平**:`codeOf(err)` 读 `seamerr.Error`/`kernel.Error` 的码,宿主拿到的就是 `EDENIED`/`ECONTEXT`/`ELIMIT`;
+2. **事件零映射**:载荷就是 `control.Update`,不再有 `acpmap.controlPlaneKinds` 黑名单;
+3. **取消是请求**:`session.cancel` 返回 `{cancelled}`,宿主能区分「确实中断了一轮」与「本来就没在跑」。
+
+`platform/host/rpc`(宿主入口:接 CLI/桌面)尚未落地,见 ADR 0026 S2/S3。
 
 ### control-acp
 
@@ -301,25 +357,43 @@ ada acp --preset examples/acp/acp.preset.json
 ```
 
 `platform/host/cli` 的 `cmdACP` 只做宿主该做的事：装配 preset、取 `control` 服务、
-用 stdin/stdout 构造 `jsonrpc2` 连接、交给 `control-acp`。stdout 只写协议消息，
-日志与装配警告一律走 stderr（否则会污染 JSON-RPC 行）。
+用 stdin/stdout 构造连接、交给 `control-acp` 或 `control-rpc`。协议由
+`ADA_CONTROL_PROTOCOL` 选（默认 `acp`，`rpc` 走自研 RPC）；stdout 只写协议消息，
+日志与装配警告一律走 stderr（否则会污染协议行）。
+
+`platform/host/rpc` 是自研 RPC 的宿主入口（ADR 0026 S2）：
+
+- 复用 `platform/host/hostcaps` 汇总能力清单（与 ACP `initialize` 的 `_meta.ada.capabilities` 同源），
+  在 `hello` 里返回 `{server:"ada", caps:{tools,plugins}}`；
+- 绑 `BindUpdates`（`control/update` → `ev:"update"`）与 `BindApproval`（审批 → 反向 `session.permission`）；
+- 反向能力里的 `ask`/`fs`/`bot`/`team` 仍留在 ACP 适配器，等 S4 迁到 `seam/host`（本切片不含）。
+
+桌面侧（`ada_chat`）同样按 `ADA_CONTROL_PROTOCOL` 选协议：`internal/bot/engine.go` 把
+`*acp.Client` 与 `internal/rpcclient.Client` 收在同一个接口后面，`update_map.go` 把
+`control.Update` 直接映射成消息/思考/工具/计划/用量；审批载荷在适配层转换成 supervisor
+认的 ACP 形状后回 `{optionId}`，其余反向扩展把 ACP 方法名翻译成 `bot.*`/`team.*`。
 
 示例 preset 在 `examples/acp/`：llm-replay + session-memory + agent-loop +
 agent-control + tool-helper，不依赖网络与磁盘会话；回放里带一次 `tool_find` 调用，
 端到端测试同时验证 `agent_message_chunk`、`tool_call`、`tool_call_update` 三种 update。
 它要求 preset 显式启用 `agent-control`——**CLI 不会偷偷加插件**，产品差异仍然只来自 preset。
+同一个 preset 也用来跑 RPC（`TestRPCServe`：hello → session.create → session.cancel → session.list）。
 
 ## 7. 迁移顺序
 
+> ADR 0026 起,本节的 ACP 路线只保留到 S4;双跑与等价性见 §8。
+
 1. 控制契约 + Go/TS 实现通路（已完成；Go 由 `core/agent-control`，TS 由 bridge 包装）；
-2. `provider/jsonrpc2`（已完成）；
-3. `provider/control-acp` 最小聊天闭环（已完成）；
+2. `provider/jsonrpc2`（已完成；S4 随 ACP 一起删除）；
+3. `provider/control-acp` 最小聊天闭环（已完成；S4 删除）；
 4. 权限（已完成）：`session/request_permission` ↔ `approval.Approver`；
 5. 宿主入口（已完成）：`ada acp` + `examples/acp`；
 6. 会话恢复（已完成）：`session.history` + `session.Resumer` + `session/load` 回放；
-7. 文件/终端反向能力（已完成契约、适配与 `acp-helper` 工具）；MCP 客户端由
+7. 文件/终端反向能力（已完成契约、适配与 `host-helper` 工具）；MCP 客户端由
    `provider/mcp-client` 插件提供，ACP 的 `session/new.mcpServers` 与会话级路由待做。
-   RPC 侧的 `control-rpc` 适配器与 `cmd/ada-rpc-agent` 宿主已移除（ada_chat 改用 ACP）。
+   自研 RPC 的反向能力（fs/ask/bot/team）在 S4 迁到 `seam/host` 后上线。
+8. 自研 RPC（已完成 S2）：`provider/control-rpc` + `platform/host/rpc`，桌面 `ada_chat`
+   经 `engine` 接口双协议切换；S3 双跑等价性由 `TestProtocolEquivalence` 守住。
 
 ## 8. 验证
 
@@ -327,6 +401,8 @@ agent-control + tool-helper，不依赖网络与磁盘会话；回放里带一�
 go test ./plugins/seam/control ./plugins/provider/control-acp
 go test -race ./plugins/seam/control ./plugins/provider/control-acp ./plugins/core/agent-control
 go test -run TestACPServe -v ./platform/host/cli
+go test -run TestRPCServe -v ./platform/host/cli
+go test -run TestProtocolEquivalence -v ./platform/host/cli
 ```
 
 Go 与 TS 的契约测试应共享同一组 JSON fixture；任何新增方法必须同时更新

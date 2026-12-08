@@ -99,6 +99,12 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
     - `ADA_ACP_MCP_FILE`：覆盖 `mcp-client.file`，copy 任务指向副本里的 `.ada/mcp.json`。
     这四个变量只由宿主写入，机器人自己的 Env 不能覆盖（`reservedBotEnv`）。
 
+11. **`ada acp` 的协议由 `ADA_CONTROL_PROTOCOL` 选**（ADR 0026）：默认 `acp`（ACP/JSON-RPC 2.0 信封），
+    设成 `rpc`（也接受 `control-rpc`）则走自研 RPC：帧是 `{"v":1,"id","m","p"}` / `{"v":1,"id,"r"|"e"}` /
+    `{"v":1,"ev","p"}`，错误码是 `seamerr` 字符串码（不再抹成 `-32603`），`hello` 取代 `initialize`。
+    未知取值按 ACP 处理（向后兼容旧脚本与旧桌面）；S3 双跑期间两种协议用同一个 preset 验证等价，
+    S4 删除 ACP 后只剩 `rpc`。入口实现分别在 `platform/host/acp` 与 `platform/host/rpc`。
+
 ## 5. 下一步
 
 1. `platform/host/desktop`(mygo):窗口、主线程、命令面板映射。

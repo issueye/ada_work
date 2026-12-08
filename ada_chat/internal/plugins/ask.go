@@ -7,21 +7,13 @@ package plugins
 // 再路由到等待中的 ACP 请求。超时由 agent 侧决定,组件只展示提示。
 
 import (
-	_ "embed"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 
-	"github.com/issueye/ada_plugin"
-	"github.com/issueye/ada_t"
-	"github.com/issueye/ada_t/plugin"
-
 	"ada_chat/internal/app"
 )
-
-//go:embed AskForm.aui
-var askAUI string
 
 const (
 	askPluginID = "chat-ask"
@@ -61,31 +53,10 @@ type AskAnswer struct {
 	Text     string `json:"text,omitempty"`
 }
 
-// loadBuiltinAsk 编译并装载提问表单组件。
+// loadBuiltinAsk 装载提问表单组件:清单与 AskForm.aui 都在
+// builtin/chat-ask/ 下随二进制嵌入,解析/编译走与外部插件相同的入口。
 func (h *Host) loadBuiltinAsk() error {
-	pkg, err := adat.CompileSource("AskForm.aui", askAUI)
-	if err != nil {
-		return fmt.Errorf("编译提问表单: %w", err)
-	}
-	m := &plugin.Manifest{
-		ID: askPluginID, Name: "提问表单", Version: "0.1.0", Kind: "ui",
-		Caps: []string{"ui"},
-		UI: &ada_plugin.Spec{
-			APIVersion:   ada_plugin.APIVersion,
-			Dir:          ".",
-			Entry:        "AskForm",
-			Components:   []string{"AskForm"},
-			Slots:        []ada_plugin.Slot{{Slot: SlotDialogLayer, Component: "AskForm", Order: 20, Title: "提问", Width: 520}},
-			Capabilities: []string{"host.ask.pending", "host.ask.answer", "host.ask.cancel"},
-		},
-	}
-	if err := h.checkCapabilities(m); err != nil {
-		return err
-	}
-	if _, err := h.adat.LoadBuiltinPlugin(pkg, m); err != nil {
-		return fmt.Errorf("装载提问表单插件: %w", err)
-	}
-	return nil
+	return h.loadBuiltin(askPluginID, "提问表单插件")
 }
 
 // exposeAsk 暴露提问表单用到的宿主服务(默认拒绝,需在清单 capabilities 声明)。

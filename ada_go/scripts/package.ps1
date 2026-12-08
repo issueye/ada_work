@@ -435,7 +435,7 @@ try {
     # 让 `ada acp` 的 ACP 控制层(control 服务 / 编辑器能力 / 审批路由)可用;否则报"没有 control 服务"。
     # computer 截屏只进桌面线:agent-release 没有审批通道,computer-guard 会恒拒绝。
     $acpAllow = $agentAllow + @(
-        "agent-control", "seam-acp", "seam-approval", "acp-helper", "bot-helper", "team-helper",
+        "agent-control", "seam-host", "seam-approval", "host-helper", "bot-helper", "team-helper",
         "seam-computer", "computer-win32", "computer-guard", "computer-helper"
     )
     $missingAcp = @($acpAllow | Where-Object { $_ -notin $ids })

@@ -60,7 +60,7 @@ func BuiltinManifest(id string) (plugin.Manifest, error) {
 // PluginSourceDir 在插件源码根(root)下定位 id 对应的目录。
 //
 // 目录名就是 id,唯一例外是 seam:seam 插件 id 带 `seam-` 前缀、目录去掉前缀
-// (plugins/seam/acp → seam-acp)。seam 目录下只放契约,不参与无前缀 id 的查找——
+// (plugins/seam/host → seam-host)。seam 目录下只放契约,不参与无前缀 id 的查找——
 // plugins/seam/plan 是 plan 的契约包,plugins/core/plan 才是插件实现。
 func PluginSourceDir(root, id string) (string, bool) {
 	if name, ok := strings.CutPrefix(id, "seam-"); ok {

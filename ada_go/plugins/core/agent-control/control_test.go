@@ -495,8 +495,12 @@ func TestGoControlCancelReturnsCancelled(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("prompt 没有启动")
 	}
-	if err := c.Cancel(context.Background(), info.ID); err != nil {
+	cancelled, err := c.Cancel(context.Background(), info.ID)
+	if err != nil {
 		t.Fatalf("cancel 失败: %v", err)
+	}
+	if !cancelled {
+		t.Fatal("prompt 正在跑时 cancel 应返回 cancelled=true")
 	}
 	select {
 	case res := <-done:
@@ -579,6 +583,41 @@ func TestGoControlHistory(t *testing.T) {
 	}
 	if _, err := c.History(context.Background(), "missing"); err == nil {
 		t.Fatal("未知会话的 history 应失败")
+	}
+}
+
+// hello 是 S1 新增的握手契约:不建立会话,返回 agent 侧识别信息。
+func TestGoControlHello(t *testing.T) {
+	_, c := mount(t, func(reg *session.Registry) seamagent.Runner { return fakeRunner{reg: reg} })
+	rep, err := c.Hello(context.Background(), control.HelloRequest{ClientName: "ada_chat"})
+	if err != nil {
+		t.Fatalf("hello 失败: %v", err)
+	}
+	if rep.Server != "ada" {
+		t.Fatalf("hello 应报告 server=ada,实际 %+v", rep)
+	}
+}
+
+// session.load(history=true) 一次带回会话与历史,且与 session.history 完全一致。
+func TestGoControlLoadWithHistory(t *testing.T) {
+	_, c := mount(t, func(reg *session.Registry) seamagent.Runner { return fakeRunner{reg: reg} })
+	info, err := c.Create(context.Background(), control.CreateRequest{Title: "load-history"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Prompt(context.Background(), control.PromptRequest{SessionID: info.ID, Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	load, err := c.LoadWithHistory(context.Background(), control.LoadRequest{SessionID: info.ID})
+	if err != nil || load.Session.ID != info.ID || len(load.Updates) == 0 {
+		t.Fatalf("loadWithHistory 结果不符: %+v err=%v", load, err)
+	}
+	history, err := c.History(context.Background(), info.ID)
+	if err != nil || len(history) != len(load.Updates) {
+		t.Fatalf("load 带的历史应与 history 一致: load=%d history=%d err=%v", len(load.Updates), len(history), err)
+	}
+	if _, err := c.LoadWithHistory(context.Background(), control.LoadRequest{SessionID: "missing"}); err == nil {
+		t.Fatal("未知会话的 loadWithHistory 应失败")
 	}
 }
 
@@ -674,8 +713,12 @@ func TestGoControlRejectsConcurrentPrompt(t *testing.T) {
 	if _, err := c.Prompt(context.Background(), control.PromptRequest{SessionID: info.ID, Text: "second"}); err == nil {
 		t.Fatal("并发 prompt 应被拒绝")
 	}
-	if err := c.Cancel(context.Background(), info.ID); err != nil {
+	cancelled, err := c.Cancel(context.Background(), info.ID)
+	if err != nil {
 		t.Fatalf("cancel 失败: %v", err)
+	}
+	if !cancelled {
+		t.Fatal("prompt 正在跑时 cancel 应返回 cancelled=true")
 	}
 	select {
 	case <-done:

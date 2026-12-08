@@ -1,6 +1,6 @@
 package bridge_test
 
-// bot-helper 已迁到 TS:工具逻辑在 plugin.ts,宿主扩展调用走 ada:acp.invoke。
+// bot-helper 已迁到 TS:工具逻辑在 plugin.ts,宿主扩展调用走 ada:host.invoke。
 // 这里从清单装载 TS 源码,验证六个工具、参数透传与拒绝语义。
 
 import (
@@ -13,7 +13,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
-	acp "github.com/issueye/ada_go_v2/plugins/seam/acp"
+	acp "github.com/issueye/ada_go_v2/plugins/seam/host"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
@@ -33,21 +33,6 @@ func (f *fakeBotHost) ReadTextFile(context.Context, string, string, int, int) (s
 }
 
 func (f *fakeBotHost) WriteTextFile(context.Context, string, string, string) error { return nil }
-
-func (f *fakeBotHost) CreateTerminal(context.Context, string, acp.TerminalRequest) (string, error) {
-	return "", nil
-}
-
-func (f *fakeBotHost) TerminalOutput(context.Context, string, string) (acp.TerminalOutput, error) {
-	return acp.TerminalOutput{}, nil
-}
-
-func (f *fakeBotHost) WaitForExit(context.Context, string, string) (acp.ExitStatus, error) {
-	return acp.ExitStatus{}, nil
-}
-
-func (f *fakeBotHost) KillTerminal(context.Context, string, string) error    { return nil }
-func (f *fakeBotHost) ReleaseTerminal(context.Context, string, string) error { return nil }
 
 func (f *fakeBotHost) Invoke(_ context.Context, sessionID, method string, params map[string]any,
 	out any) error {

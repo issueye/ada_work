@@ -798,6 +798,10 @@ var FSTools = kernel.Func("tools-fs", func(ctx *kernel.Context, cfg kernel.Confi
 
 ### 9.2 `plugin.json`（v2 schema）
 
+> 实际实现的清单字段由 `ada_plugin.PluginManifest` 定义：与桌面侧(`ada_t`)共用一份并集 struct,
+> 两侧各跑一个校验器(`ValidateAgent` / `ValidateUI`),见 [ADR 0027](adr/0027-plugin-manifest-unification.md)。
+> 下面这段是设计期草案,字段形状以实际 struct 与 `docs/version.md` 为准。
+
 ```jsonc
 {
   "id": "tools-fs",                       // ^[a-z][a-z0-9-]{1,63}$，必须等于目录名

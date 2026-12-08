@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"ada_chat/internal/acp"
 	"ada_chat/internal/app"
+	"ada_chat/internal/rpcclient"
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/wire"
 )
 
 type recordingEngine struct{ sent []string }
@@ -43,21 +44,21 @@ func TestACPBotListAndSend(t *testing.T) {
 	params, _ := json.Marshal(map[string]string{"sessionId": "s1"})
 	raw, err := s.acpBotList(r, params)
 	if err != nil {
-		t.Fatalf("bot/list 失败: %v", err)
+		t.Fatalf("bot.list 失败: %v", err)
 	}
 	bots, ok := raw.(map[string]any)["bots"].([]app.BotOpsInfo)
 	if !ok || len(bots) != 2 || !bots[0].Self {
-		t.Fatalf("bot/list 结果不符: %#v", raw)
+		t.Fatalf("bot.list 结果不符: %#v", raw)
 	}
 
 	params, _ = json.Marshal(map[string]string{"sessionId": "s1", "to": "小李", "text": "你好"})
 	raw, err = s.acpBotSend(r, params)
 	if err != nil {
-		t.Fatalf("bot/send 失败: %v", err)
+		t.Fatalf("bot.send 失败: %v", err)
 	}
 	res, ok := raw.(BotSendResultView)
 	if !ok || res.SessionID != 1 || res.To.Name != "小李" {
-		t.Fatalf("bot/send 结果不符: %#v", raw)
+		t.Fatalf("bot.send 结果不符: %#v", raw)
 	}
 	msgs := a.SessionByID(1).Messages
 	if len(msgs) != 2 || !strings.HasPrefix(msgs[0].Text, "【来自 小张】") {
@@ -79,43 +80,51 @@ func TestACPBotMethodsOverRPC(t *testing.T) {
 	a.SetDispatch(func(fn func()) { fn() })
 	s := &Supervisor{app: a}
 	hostEnd, agentEnd := net.Pipe()
-	host := acp.New(hostEnd, hostEnd)
+	host := rpcclient.New(hostEnd, hostEnd)
 	t.Cleanup(func() { _ = host.Close(); _ = agentEnd.Close() })
-	agent := acp.New(agentEnd, agentEnd)
+	agent := wire.NewConn(context.Background(), agentEnd, agentEnd)
+	go func() { _ = agent.Serve() }()
 	t.Cleanup(func() { _ = agent.Close() })
-	r := &instance{acp: host, acpBindings: map[string]acpBinding{"s1": {BotID: 1}}}
+	r := &instance{acp: &rpcEngine{cli: host}, acpBindings: map[string]acpBinding{"s1": {BotID: 1}}}
 	s.bindACP(r)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	call := func(method string, params any, out any) error {
+		raw, rerr := agent.Request(ctx, method, params)
+		if rerr != nil {
+			return rerr
+		}
+		return json.Unmarshal(raw, out)
+	}
 	var list struct {
 		Bots []app.BotOpsInfo `json:"bots"`
 	}
-	if err := agent.Call(ctx, "bot/list", map[string]string{"sessionId": "s1"}, &list); err != nil {
-		t.Fatalf("bot/list 失败: %v", err)
+	if err := call("bot.list", map[string]string{"sessionId": "s1"}, &list); err != nil {
+		t.Fatalf("bot.list 失败: %v", err)
 	}
 	if len(list.Bots) != 2 || !list.Bots[0].Self {
-		t.Fatalf("bot/list 结果不符: %+v", list.Bots)
+		t.Fatalf("bot.list 结果不符: %+v", list.Bots)
 	}
 
 	var sent BotSendResultView
-	if err := agent.Call(ctx, "bot/send", map[string]string{
+	if err := call("bot.send", map[string]string{
 		"sessionId": "s1", "to": "小李", "text": "你好",
 	}, &sent); err != nil {
-		t.Fatalf("bot/send 失败: %v", err)
+		t.Fatalf("bot.send 失败: %v", err)
 	}
 	if sent.To.Name != "小李" || sent.SessionID != 1 {
-		t.Fatalf("bot/send 结果不符: %+v", sent)
+		t.Fatalf("bot.send 结果不符: %+v", sent)
 	}
 
 	var read BotReadResultView
-	if err := agent.Call(ctx, "bot/read", map[string]any{
+	if err := call("bot.read", map[string]any{
 		"sessionId": "s1", "to": "小李", "limit": 2,
 	}, &read); err != nil {
-		t.Fatalf("bot/read 失败: %v", err)
+		t.Fatalf("bot.read 失败: %v", err)
 	}
 	if read.SessionID != 1 || len(read.Messages) != 2 {
-		t.Fatalf("bot/read 结果不符: %+v", read)
+		t.Fatalf("bot.read 结果不符: %+v", read)
 	}
 	if !strings.HasPrefix(read.Messages[0].Text, "【来自 小张】") {
 		t.Fatalf("应读到跨机器人消息: %+v", read.Messages)
@@ -163,11 +172,11 @@ func TestACPBotAdd(t *testing.T) {
 	})
 	raw, err := s.acpBotAdd(r, params)
 	if err != nil {
-		t.Fatalf("bot/add 失败: %v", err)
+		t.Fatalf("bot.add 失败: %v", err)
 	}
 	res, ok := raw.(BotAddResultView)
 	if !ok || res.Bot.Name != "小林" {
-		t.Fatalf("bot/add 结果不符: %#v", raw)
+		t.Fatalf("bot.add 结果不符: %#v", raw)
 	}
 	if res.Bot.Workspace != filepath.Clean(a.BotByID(1).Workspace) {
 		t.Fatalf("工作目录应默认落在发起方: %+v", res.Bot)
@@ -203,11 +212,11 @@ func TestACPBotUpdate(t *testing.T) {
 	})
 	raw, err := s.acpBotUpdate(r, params)
 	if err != nil {
-		t.Fatalf("bot/update 失败: %v", err)
+		t.Fatalf("bot.update 失败: %v", err)
 	}
 	res, ok := raw.(BotUpdateResultView)
 	if !ok || res.Bot.Name != "新名字" {
-		t.Fatalf("bot/update 结果不符: %#v", raw)
+		t.Fatalf("bot.update 结果不符: %#v", raw)
 	}
 	if got := a.BotByID(2); got.Name != "新名字" || got.Description != "代码助手" {
 		t.Fatalf("字段没有写回机器人: %+v", got)
@@ -259,7 +268,7 @@ func TestACPBotSendAwaitAndWake(t *testing.T) {
 	})
 	raw, err := s.acpBotSend(r, params)
 	if err != nil {
-		t.Fatalf("bot/send 失败: %v", err)
+		t.Fatalf("bot.send 失败: %v", err)
 	}
 	res := raw.(BotSendResultView)
 	if !res.Waiting {
@@ -293,7 +302,7 @@ func TestACPBotSendAwaitAndWake(t *testing.T) {
 	})
 	raw, err = s.acpBotWake(r, params)
 	if err != nil {
-		t.Fatalf("bot/wake 失败: %v", err)
+		t.Fatalf("bot.wake 失败: %v", err)
 	}
 	woke := raw.(BotWakeResultView)
 	if woke.SessionID != target.ID || woke.Queued {
@@ -311,24 +320,32 @@ func TestACPBotAddOverRPC(t *testing.T) {
 	a := opsApp(t)
 	s := &Supervisor{app: a}
 	hostEnd, agentEnd := net.Pipe()
-	host := acp.New(hostEnd, hostEnd)
+	host := rpcclient.New(hostEnd, hostEnd)
 	t.Cleanup(func() { _ = host.Close(); _ = agentEnd.Close() })
-	agent := acp.New(agentEnd, agentEnd)
+	agent := wire.NewConn(context.Background(), agentEnd, agentEnd)
+	go func() { _ = agent.Serve() }()
 	t.Cleanup(func() { _ = agent.Close() })
-	r := &instance{acp: host, acpBindings: map[string]acpBinding{"s1": {BotID: 1}}}
+	r := &instance{acp: &rpcEngine{cli: host}, acpBindings: map[string]acpBinding{"s1": {BotID: 1}}}
 	s.bindACP(r)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	call := func(method string, params any, out any) error {
+		raw, rerr := agent.Request(ctx, method, params)
+		if rerr != nil {
+			return rerr
+		}
+		return json.Unmarshal(raw, out)
+	}
 	var added BotAddResultView
-	if err := agent.Call(ctx, "bot/add", map[string]any{
+	if err := call("bot.add", map[string]any{
 		"sessionId": "s1", "name": "小林", "permission": app.PermissionWorkspace,
 		"workspace": filepath.Dir(filepath.Dir(a.BotByID(1).Workspace)),
 	}, &added); err != nil {
-		t.Fatalf("bot/add 失败: %v", err)
+		t.Fatalf("bot.add 失败: %v", err)
 	}
 	if added.Bot.ID == 0 || added.Bot.Name != "小林" {
-		t.Fatalf("bot/add 结果不符: %+v", added.Bot)
+		t.Fatalf("bot.add 结果不符: %+v", added.Bot)
 	}
 	if a.BotByID(added.Bot.ID) == nil {
 		t.Fatalf("机器人没有进工作台: %+v", added.Bot)
@@ -336,13 +353,13 @@ func TestACPBotAddOverRPC(t *testing.T) {
 
 	// 同一通道再改一次名,验证 *string 字段在 JSON 编解码里只带给出的那一项。
 	var updated BotUpdateResultView
-	if err := agent.Call(ctx, "bot/update", map[string]any{
+	if err := call("bot.update", map[string]any{
 		"sessionId": "s1", "to": "小林", "name": "小林二号",
 	}, &updated); err != nil {
-		t.Fatalf("bot/update 失败: %v", err)
+		t.Fatalf("bot.update 失败: %v", err)
 	}
 	if updated.Bot.Name != "小林二号" {
-		t.Fatalf("bot/update 结果不符: %+v", updated.Bot)
+		t.Fatalf("bot.update 结果不符: %+v", updated.Bot)
 	}
 	if got := a.BotByID(added.Bot.ID); got.Name != "小林二号" || got.Permission != app.PermissionWorkspace {
 		t.Fatalf("改名不应动到其它字段: %+v", got)

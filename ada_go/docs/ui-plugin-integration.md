@@ -119,6 +119,7 @@
 - **D2**：`ui.capabilities` 不进入 `caps.Parse`；它是桌面宿主服务的白名单，由 ada_t 运行时强制。
 - **D3**：清单规范放独立 module `ada_plugin`（同级目录，`replace` 引用，像 `ada_jsrt`），
   避免 ada_go↔ada_t 互相依赖，也避免摘要/签名公式两份实现。
+  后续（ADR 0027）把**整份清单**的并集 struct 与两侧校验器也收进该 module，见 §6.5。
 - **D4**：安装根是唯一生产来源；`plugins/` 里的源码目录只用于本地开发与仓库发布打包。
 
 ## 6. 清单契约
@@ -196,6 +197,27 @@
 4. id 一律 kebab-case、version 一律 semver（ada_t 侧同步收紧）。
 5. 未知字段仍报错（两边一致）；`ui` 段内部同样严格。
 
+### 6.5 一份并集清单 + 两个校验器（ADR 0027）
+
+清单字段不再各写一份：`ada_plugin/manifest.go` 定义并集 `PluginManifest`（通用字段 + legacy 字段），
+`ada_go` 与 `ada_t` 都用 `type Manifest = ada_plugin.PluginManifest` 别名。
+
+| 位置 | 职责 |
+|---|---|
+| `(*PluginManifest).ValidateAgent()` | agent 侧形状：`kind`/`entry`/`artifact`/`activation`/`digest`；**legacy 字段出现即拒绝** |
+| `(*PluginManifest).ValidateUI()` | 桌面侧形状：旧清单归一 + `ui` 段 + `caps` 含 `ui` |
+| `ada_go/platform/plugin.Validate` | 在 `ValidateAgent` 之后叠加 `caps.Parse`/`version`/`trust` 语义（这些词表属于 ada_go） |
+| `ada_t/plugin.Validate` | 转发 `ValidateUI` |
+
+约束：
+
+1. 两边仍开 `DisallowUnknownFields`；并集意味着「另一侧才用的字段」不再算未知字段。
+2. **桌面不再要求每份清单都有 `ui` 段**：没有 `ui` 段的清单只是「不是界面插件」，由宿主按
+   `UI == nil` 跳过，不再靠解析失败来分类（`ada_chat` 的 `map[string]json.RawMessage` 第三次解析随之删除）。
+3. 带 `ui` 段的插件仍必须在 `caps` 里声明 `ui`（ADR 0019 不变；旧清单豁免）。
+4. 跨模块 golden：`ada_plugin/testdata/manifest/` 的四份 fixture（全栈并集 / 只有后端 / 纯 UI / 旧清单）
+   同时被 `ada_plugin`、`ada_go`、`ada_t` 的测试读取——今天之前没有任何测试覆盖这件事。
+
 ## 7. 摘要与签名
 
 ### 7.1 定义
@@ -239,8 +261,8 @@ sigDigest     = backendDigest                                   // 无 ui：与�
 |---|---|
 | `ada install` / `ada verify` | 清单 → `ui.manifest.json` 摘要与文件表 → `sigDigest` → 验签 → 索引 |
 | agent 装配 | 只用后端；`ui/` 不参与后端 Artifact（Loader 跳过）；`kind:"ui"` 在计划期阻断 |
-| 桌面装载（生产） | `Verify(ui dir)` 重算 `uiDigest` 并比对 `ui.digest` → 验 `plugin.sig.json`（含 `digest`） → 校验 `planVersion`/`apiVersion` |
-| 桌面装载（开发） | 允许源码目录现场编译；不验签，日志标注 `dev` |
+| 桌面装载（生产） | 读 `<installRoot>/index.json` 取 `trust`/`signed`/`digest`（ADR 0027 §2.4，见 `adat.ReadInstallIndex`） → 摘要交叉核对 → `Verify(ui dir)` 重算 `uiDigest` 并比对 `ui.digest` → 校验 `planVersion`/`apiVersion`；桌面**不再**用 keyring 重推 rank |
+| 桌面装载（开发） | 没有 `index.json` 时退化为原策略：允许源码目录现场编译；未配置 keyring 则不验签，日志标注「未经安装索引验签」 |
 
 `planVersion` 的语义检查（是否等于运行时支持的版本）只能在 ada_t 装载时做；
 安装端只保证「字节没被换」。文档必须写清这个分工。

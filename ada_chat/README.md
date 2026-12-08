@@ -5,10 +5,10 @@
 [Lobe MyGo](https://mygo.lobehub.com) 的组件与 token。
 
 ada_chat 是**宿主/桌面壳**：它管理「工作区 → 进程实例」、机器人、对话和进程生命周期；
-真正的 agent 运行在外部进程里，只通过 **ACP**（Agent Client Protocol，stdio 上的
-JSON-RPC 2.0）通讯——`ada acp` 或任意兼容的 ACP agent 都可以接。
+真正的 agent 运行在外部进程里，通过自研 RPC(ADR 0026)通讯：`{"v":1,"id","m","p"}` 帧、
+`seamerr` 字符串错误码、事件直传 `control.Update`。ACP 适配层已删除，协议唯一。
 
-启动时没有预置对话或固定回答，需要配置一个外部 ACP agent。
+启动时没有预置对话或固定回答，需要配置一个外部 agent(`ada acp`，唯一入口)。
 
 > 产品方向、职责边界和待补能力见 [docs/product-analysis.md](docs/product-analysis.md)
 > （个人机器人助手 / 项目群组）。
@@ -16,7 +16,7 @@ JSON-RPC 2.0）通讯——`ada acp` 或任意兼容的 ACP agent 都可以接�
 ## 运行
 
 ```powershell
-# 1. 构建 ada_go 的 ACP 入口
+# 1. 构建 ada_go 的控制入口
 Push-Location ..\ada_go
 go build -o bin\ada.exe .\cmd\ada
 Pop-Location
@@ -25,13 +25,14 @@ Pop-Location
 go run ./cmd/ada_chat
 ```
 
-Agent 设置里填 ACP agent：
+Agent 设置里填：
 
-- `Agent 路径`：`ada.exe`（或其它 ACP agent 的可执行文件）；
-- `Agent preset`：ACP 用的 `*.preset.json`（例如 `examples/acp/acp.preset.json`）。
+- `Agent 路径`：`ada.exe`；
+- `Agent preset`：agent 用的 `*.preset.json`（例如 `examples/acp/acp.preset.json`）。
 
-ada_chat 默认以 `acp --preset <preset>` 启动它。接其它 ACP agent 时用
-`ADA_BOT_RUNTIME_ARGS` 覆盖整组参数（JSON 字符串数组）。
+ada_chat 以 `acp --preset <preset>` 启动它；`ADA_BOT_RUNTIME_ARGS` 可覆盖整组参数（
+JSON 字符串数组）。桌面侧的传输层抽象成 `engine` 接口（`internal/bot/engine.go`），
+目前只有自研 RPC 一个实现。
 
 左侧栏参考桌面工作区:顶部只保留「机器人」标题与搜索、添加两个图标;机器人行只显示
 名称与状态点,工作目录、模型、思考等级与等待/保活信息进 tooltip;会话行只保留标题与
@@ -79,7 +80,7 @@ macOS/Linux 仍使用隐藏系统标题栏（TitleBarHidden），保留系统自
 Windows 的自绘最大化按钮不提供 Windows 11 的 Snap Layouts 悬浮面板；窗口拖动与
 双击标题栏最大化/还原仍可用。
 
-- **Agent**（Popover → Agent）：`Agent 路径`（`ada` 或其它 ACP agent）与
+- **Agent**（Popover → Agent）：`Agent 路径`（`ada`）与
   `Agent preset`（ACP preset），路径都可以直接输入或打开文件选择器；
 - **供应商**（Popover → 供应商）：**左右布局的供应商管理**——左边是供应商列表（可添加/切换/删除），
   右边是两页签：
@@ -256,22 +257,27 @@ ada_chat/
 │   │   ├── schedules.go        # 定时任务清单(.ada/schedules.json)、CRUD 与调度循环
 │   │   ├── tools.go            # 工具调用类型与工具状态
 │   │   └── state.go            # 机器人/对话的 state.json 读写与重启后归一化
-│   ├── acp/                    # ACP 客户端：stdio JSON-RPC 2.0、session/update、反向权限
+
+│   ├── rpcclient/              # 自研 RPC 客户端：wire 编解码、typed 方法、事件、反向请求
 │   ├── bot/                    # 工作区进程管理
-│   │   ├── supervisor.go       # 工作目录 → 一个 ACP 进程/一条连接
+│   │   ├── supervisor.go       # 工作目录 → 一个 agent 进程/一条连接
+│   │   ├── engine.go           # 传输接口:ACP 与 RPC 两个实现挂在同一组方法后面
+│   │   ├── update_map.go       # RPC 事件映射:control.Update → 消息/思考/工具/计划/用量
 │   │   ├── keeper.go           # 保活:期望运行集合、退避/熔断、崩溃后自动重启
 │   │   └── bot.go              # agent 环境契约
 │   ├── plugins/                # 插件宿主(ada_t):槽位、能力白名单、信任、发现根
-│   │   ├── todo.go             # 内置任务面板插件:编译 TodoCard.aui、host.todo.get、todo 事件
-│   │   ├── TodoCard.aui        # 任务面板组件(嵌入二进制,走 UI 插件运行时)
-│   │   ├── usage.go            # 内置用量插件:host.usage.get、usage 事件、上下文上限归一
-│   │   ├── UsageCard.aui       # 用量行 + 上下文/缓存 Popover 组件
-│   │   ├── mcp.go              # 内置 MCP 管理:读写工作区 .ada/mcp.json、host.mcp.get/save
-│   │   ├── McpCard.aui         # MCP 管理弹窗的服务器列表/新增/删除/保存组件
-│   │   ├── task.go             # 内置工作区任务插件:bot.menu 菜单项 + host.task.get
-│   │   ├── TaskCard.aui        # 「查看 task 列表」弹窗:只读工作区 .ada/tasks.json
-│   │   ├── ask.go              # 内置提问插件:host.ask.pending/answer/cancel、ask 事件
-│   │   └── AskForm.aui         # 提问表单:多题向导、选项/自由输入、上一题/下一题/提交
+│   │   ├── builtin.go          # 内置 UI 插件的嵌入清单/源码装载(plugin.Parse + CompileSource)
+│   │   ├── builtin/            # 内置 UI 插件:每个目录 = plugin.json + 组件 .aui(随二进制嵌入)
+│   │   │   ├── chat-todo/      # 任务面板:panel.todo、host.todo.get、todo 事件
+│   │   │   ├── chat-usage/     # 用量:composer.stats、host.usage.get、上下文上限归一
+│   │   │   ├── chat-mcp/       # MCP 管理:dialog.layer、读写 .ada/mcp.json、host.mcp.*
+│   │   │   ├── chat-task/      # 工作区任务:bot.menu + dialog.layer、host.task.get
+│   │   │   └── chat-ask/       # 提问表单:dialog.layer、host.ask.pending/answer/cancel
+│   │   ├── todo.go             # 任务面板插件的数据侧(host.todo.get、todo 事件)
+│   │   ├── usage.go            # 用量插件的数据侧(host.usage.get、usage 事件)
+│   │   ├── mcp.go              # MCP 配置读写(.ada/mcp.json)与 host.mcp.get/save/test
+│   │   ├── task.go             # 工作区任务读取(.ada/tasks.json)与 host.task.get
+│   │   └── ask.go              # 提问桥:host.ask.* 与 app.Questions 往返
 │   └── ui/                     # 视图，读 app 并用 MyGo + Lobe 绘制
 │       ├── sidebar.go          # 添加机器人、机器人行、对话分组
 │       ├── bots.go             # 机器人图标/状态、工作目录选择、添加/编辑/移除弹窗
@@ -288,9 +294,9 @@ ada_chat/
 └── README.md
 ```
 
-分层：`internal/app` 不知道 MyGo 与 ACP；`internal/ui` 只读应用状态；
-`internal/bot` 实现 `app.BotEngine` 并把 ACP 事件回写到 App；
-`internal/plugins` 只做界面扩展（ada_t 槽位），不装配 agent 插件；
+分层：`internal/app` 不知道 MyGo 与控制协议；`internal/ui` 只读应用状态；
+`internal/bot` 实现 `app.BotEngine` 并把控制事件（ACP 形状或 RPC 的 `control.Update`）
+回写到 App；`internal/plugins` 只做界面扩展（ada_t 槽位），不装配 agent 插件；
 `cmd/ada_chat` 把四者装进窗口。
 
 ## 进程与工作区模型
@@ -322,30 +328,32 @@ Agent 环境契约（ada_chat 启动外部 ACP 进程时设置）：
 
 `ADA_BOT_RUNTIME_ARGS` 只由 ada_chat 读取，不注入子进程。
 
-### ACP 协议面
+### 控制协议（自研 RPC）
 
-supervisor 直接持有子进程的 stdin/stdout，按 ACP 通讯：
+线格式与端点实现在 ada_go 的 `plugins/provider/control-rpc`（`wire` 子包与桌面共用同一份编解码）。
+桌面客户端是 `internal/rpcclient`，`internal/bot` 通过 `engine` 接口调用；ACP 适配层已按 ADR 0026 删除。
 
-| ACP 方法 | 用途 |
+| RPC 方法 | 用途 |
 |---|---|
-| `initialize` | 声明客户端能力（当前不声明 fs/terminal）；读回 agent 的能力清单 `_meta.ada.capabilities`（工具名与插件 id，ada 的扩展字段，标准客户端会忽略） |
-| `session/new` | 每个 ada_chat 对话懒创建一个 agent session，`cwd` 是机器人工作目录 |
-| `session/list` | 列出 agent 已知会话（按 `cwd` 过滤），供恢复/诊断 |
-| `session/load` | 用已保存的 `acpSessionId` 恢复 agent 会话并回放历史；回放不重复写 UI |
-| `session/prompt` | 发送一轮输入（text + image 内容块） |
-| `session/cancel` | 用户点「停止生成」时发通知 |
-| `session/update` | `agent_message_chunk` / `agent_thought_chunk` / `tool_call` / `tool_call_update` / `plan` 映射到消息、思考块、工具卡片与任务面板 |
-| `session/request_permission` | agent → 宿主反向请求，接到现有「需要审批」面板；允许/拒绝回 `selected`，超时回 `cancelled` |
+| `hello` | 握手：返回 `{server, version, caps:{tools,plugins}}`；桌面在请求里声明 `bot`/`team`/`ask` 扩展 |
+| `session.create` | 每个对话懒创建一个 agent session，`cwd` 是机器人工作目录 |
+| `session.load`（`history:true`） | 用已保存的 sessionId 恢复会话并一次带回历史；回放不重复写 UI |
+| `session.prompt` | 发送一轮输入（text + images） |
+| `session.cancel` | 用户点「停止生成」；返回 `{cancelled}`，能区分「真中断」与「本来就空闲」 |
+| `session.list` | 列出 agent 已知会话（按 `cwd` 过滤），供恢复/诊断 |
+| `ev:"update"` | 流式更新；载荷**直接是** `control.Update`（`assistant/delta`、`tool/call`、`tool/result`、`tool/progress`、`usage`、`context/injected`、`plan/updated`…） |
 
-限制：`user_message_chunk` 与 ACP 的 fs/terminal 反向能力暂未映射；接其它 ACP agent 时，
-只有 `session/new|load|list|prompt|cancel`、`session/update` 与 `session/request_permission` 是必需的。
-Ada Chat 把 agent 返回的 `sessionId` 存在 `Session.acpSessionId`；机器人进程重启后先尝试
-`session/load`（需要 agent 侧 `session-jsonl` 落盘），恢复成功就沿用原 agent 上下文。
-如果旧对话没有记录 id、或 agent 侧会话文件缺失，则退回 `session/new`，并把本机
-`state.json` 里「最后一条用户消息之前」的对话压成一段 history preamble（约 12K runes，
+反向能力（agent → 桌面）：`session.permission`（审批）、`bot.*`/`team.*`（平台扩展）、
+`ask.request`/`notify`（提问/通知）、`fs.read`/`fs.write`（宿主文件视图，桌面当前未声明）。
+错误码是 `seamerr` 字符串（例如 `EDENIED`），不再被抹成 JSON-RPC 的 `-32603`。
+
+Ada Chat 把 agent 返回的 sessionId 存在 `Session.acpSessionId`；机器人进程重启后先尝试
+`session.load`（需要 agent 侧 `session-jsonl` 落盘），恢复成功就沿用原 agent 上下文。
+如果旧对话没有记录 id、或 agent 侧会话文件缺失，则退回 `session.create`（`session/new`），
+并把本机 `state.json` 里「最后一条用户消息之前」的对话压成一段 history preamble（约 12K runes，
 工具调用带名字/状态/结果摘要），让模型接上已有讨论；新建会话不带旧上下文。
-ACP 期间的机器人身份/系统提示来自 preset，不能按机器人逐轮替换。
-ACP 进程的 `cwd` 是机器人工作目录，preset 里的相对路径（例如 replay 脚本）会按这个 cwd 解析，
+机器人身份/系统提示来自 preset，不能按机器人逐轮替换。
+agent 进程的 `cwd` 是机器人工作目录，preset 里的相对路径（例如 replay 脚本）会按这个 cwd 解析，
 建议写绝对路径。
 
 ## 流式回答与工具卡片
@@ -414,7 +422,7 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
 - **输入框下方居中显示本轮用量**：`缓存命中 60% · 上下文 1% (120/8.2K)`，点这一行会弹出
   上下文/缓存明细的**原生 Popover**（`上下文已用 1%`、进度条、缓存读取、本轮输入/输出、
   剩余上下文、模型）。整行与弹层**由内置 UI 插件 `chat-usage` 渲染**
-  （`plugins/UsageCard.aui` 随二进制嵌入，槽位 `composer.stats`），宿主只通过
+  （`builtin/chat-usage/UsageCard.aui` 随二进制嵌入，槽位 `composer.stats`），宿主只通过
   `host.usage.get` 与 `usage` 事件提供数据，不再在 Go 里拼用量文字：
   - 缓存命中率 = `cacheRead / inputTokens`（整轮累加）；始终显示，供应商没报或本轮无命中时为 0%；
   - 上下文占比 = `contextUsed / contextWindow`，`contextUsed` 取最后一次请求的 prompt+completion；
@@ -436,7 +444,7 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
 - **任务面板**：agent 的计划走 ACP 的 `plan` 更新，写进会话的 `Todo`（随 `state.json` 持久化；
   `session/load` 恢复成功时保留，新 agent 会话才清空），
   显示在右侧悬浮信息栏的最上方（能力面板之上）。面板**由内置 UI 插件 `chat-todo` 渲染**
-  （`plugins/TodoCard.aui` 随二进制嵌入，启动时编译并走 ada_t 的槽位/能力白名单），宿主只通过
+  （`builtin/chat-todo/TodoCard.aui` 随二进制嵌入，启动时编译并走 ada_t 的槽位/能力白名单），宿主只通过
   `host.todo.get` 与 `todo` 事件提供数据；与能力面板**同宽（238）**、沿用同一套标题与列表排版，
   默认展开，折叠后只留一条「任务 1/2」的窄条，按会话记住折叠状态；
 - **右上角悬浮能力面板**：统计当前机器人有多少**工具 / 技能 / 插件**，位于任务面板下方、
@@ -494,10 +502,11 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   `go run ../ada_t/cmd/adat plugin verify <dir>/ui` 校验产物。
 - **发现根**：`ADA_CHAT_PLUGINS`（多个按系统分隔符）→ `ADA_CHAT_INSTALL_ROOT`（缺省包内 `data/plugins`）
   → 用户配置目录 → cwd/`plugins` → exe 旁 `plugins`。没有 `ui` 段的目录（agent 插件）只记一条“跳过”，不影响启动。
-- **信任**：`ADA_CHAT_PLUGIN_KEYS` 指向 `{ "keyId": {"public": "<base64>"} }`；有 keyring 时要求预编译产物 +
-  `plugin.sig.json` 签名，`ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名；没有 keyring = 本地开发模式，允许源码。
+- **信任**：优先读安装根的 `index.json`（`ada install` 写出的 trust/signed/digest），直接采信安装期验签结论；
+  没有索引的根退化为开发模式：`ADA_CHAT_PLUGIN_KEYS` 指向 `{ "keyId": {"public": "<base64>"} }` 时才要求预编译产物 +
+  `plugin.sig.json` 签名，`ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名；两者都没有 = 允许源码，日志会标注。
 - **内置任务面板插件**：`chat-todo`（`kind:"ui"`，槽位 `panel.todo`，能力 `host.todo.get`）
-  在宿主启动时装载，随二进制发布，不经过签名/安装根；源码在 `internal/plugins/TodoCard.aui`。
+  在宿主启动时装载，随二进制发布，不经过签名/安装根；清单与组件在 `internal/plugins/builtin/chat-todo/`。
 - **内置工作区任务插件**：`chat-task`（`kind:"ui"`，槽位 `bot.menu` + `dialog.layer`，能力
   `host.task.get`）在宿主启动时装载。机器人右键菜单里的「查看 task 列表」由它贡献；
   弹窗只读展示该机器人工作区的 `.ada/tasks.json`，不修改任务。
@@ -506,8 +515,8 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   机器人右键菜单；选中后发 `ctx.on('bot.menu', ({ bot, component }) => …)`。`component`
   通常只做占位，真正的弹窗仍放 `dialog.layer`。
 - **内置用量插件**：`chat-usage`（`kind:"ui"`，槽位 `composer.stats`，能力 `host.usage.get`）
-  同样随二进制装载；缓存比、上下文比与点击后的 Popover 都在 `internal/plugins/UsageCard.aui`，
-  宿主的 Go 输入框不再拼用量文字。
+  同样随二进制装载；缓存比、上下文比与点击后的 Popover 都在
+  `internal/plugins/builtin/chat-usage/UsageCard.aui`，宿主的 Go 输入框不再拼用量文字。
 - **内置 MCP 管理插件**：`chat-mcp`（`kind:"ui"`，槽位 `dialog.layer`，能力
   `host.mcp.get` / `host.mcp.save`）；弹窗是组件自己的 `<Modal a-model="state.open">`，
   宿主只发一次 `open` 事件并每帧画这个槽位；只读写工作区 `.ada/mcp.json`，server
@@ -525,17 +534,17 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
 
 ## 验证
 
-自动化测试覆盖 ACP 客户端、状态/审批、进程环境与 UI；ACP 互操作默认跳过，只有配置了
-外部 ACP agent 才真正拉起进程：
+自动化测试覆盖 RPC 客户端、状态/审批、进程环境与 UI；互操作测试默认跳过，只有配置了
+运行时与 preset 才真正拉起进程：
 
 ```bash
 go build ./...
 go vet ./...
 GOOS=linux CGO_ENABLED=0 go build ./...   # 非 Windows 也能构建
-go test ./...                              # 单测；ACP 互操作用下面的环境变量开启
+go test ./...                              # 单测；互操作用下面的环境变量开启
 ```
 
-ACP 互操作（先构建 `ada_go/bin/ada.exe`）：
+互操作（先构建 `ada_go/bin/ada.exe`；测试名 `TestACPInterop` 沿用历史命名）：
 
 ```powershell
 $env:ADA_ACP_INTEROP_AGENT  = "E:\codes\go_projects\ada_work\ada_go\bin\ada.exe"

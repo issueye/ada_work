@@ -1,0 +1,117 @@
+package bot
+
+// RPC 路径的事件映射:control.Update 直接落成界面状态,不经过 ACP 词表。
+// 测试按 acpmap 的既有载荷形状构造数据(它是同一条线的 agent 侧实现)。
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
+	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
+
+	"ada_chat/internal/app"
+)
+
+// fixture 建一个最小 App 与一条已绑定的 turn。
+func fixture() (*app.App, *Supervisor, *instance) {
+	a := &app.App{Bots: []*app.Bot{{ID: 2, Name: "b"}}}
+	a.Sessions = []*app.Session{{
+		ID: 1, BotID: 2,
+		Messages: []*app.Message{{ID: 5, Role: app.RoleAssistant, Streaming: true}},
+	}}
+	s := &Supervisor{app: a}
+	r := &instance{acpBindings: map[string]acpBinding{
+		"s1": {BotID: 2, Turn: 5, SessionID: 1},
+	}}
+	return a, s, r
+}
+
+// feed 走真实的事件入口:supervisor 在 OnUpdate 里调用 rpcUpdate。
+func feed(t *testing.T, s *Supervisor, r *instance, u control.Update) {
+	t.Helper()
+	r.touch()
+	s.rpcUpdate(r, u)
+}
+
+func TestRPCUpdateDeltaAndMessage(t *testing.T) {
+	a, s, r := fixture()
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateAssistantDelta, Data: json.RawMessage(`{"text":"你好"}`)})
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateAssistantReasoning, Data: json.RawMessage(`{"text":"想想"}`)})
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: session.TypeAssistantMessage,
+		Data: json.RawMessage(`{"message":{"content":[{"kind":"text","text":"，世界"}]}}`)})
+
+	msg := a.Sessions[0].Messages[0]
+	if msg.Text != "你好，世界" {
+		t.Fatalf("正文增量/整段消息映射不符: %q", msg.Text)
+	}
+	reasoning := false
+	for _, p := range msg.Parts {
+		if p.Kind == app.PartReasoning && p.Text == "想想" {
+			reasoning = true
+		}
+	}
+	if !reasoning {
+		t.Fatalf("推理段映射不符: %+v", msg.Parts)
+	}
+}
+
+func TestRPCUpdateTools(t *testing.T) {
+	a, s, r := fixture()
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: session.TypeToolCall,
+		Data: json.RawMessage(`{"id":"call-1","name":"write_file","args":{"path":"out.txt"}}`)})
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateToolProgress,
+		Data: json.RawMessage(`{"call":{"id":"call-1"},"text":"写到一半"}`)})
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: session.TypeToolResult,
+		Data: json.RawMessage(`{"call":{"id":"call-1"},"result":{"status":"ok","content":[{"kind":"text","text":"已写入"}]}}`)})
+
+	msg := a.Sessions[0].Messages[0]
+	if len(msg.Tools) != 1 {
+		t.Fatalf("应有一条工具卡片: %+v", msg.Tools)
+	}
+	tc := msg.Tools[0]
+	if tc.ID != "call-1" || tc.Name != "write_file" || tc.Args == "" {
+		t.Fatalf("工具调用字段不符: %+v", tc)
+	}
+	if tc.State != app.ToolDone || tc.Result != "已写入" {
+		t.Fatalf("工具结果没写回: %+v", tc)
+	}
+}
+
+func TestRPCUpdateUsageContextPlan(t *testing.T) {
+	a, s, r := fixture()
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateUsage,
+		Data: json.RawMessage(`{"inputTokens":100,"outputTokens":20,"cacheRead":60,"contextWindow":8192,"model":"m1"}`)})
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateContext,
+		Data: json.RawMessage(`{"source":"当前时间","text":"2026-12-08 14:00"}`)})
+	plan := planseam.Encode(planseam.Plan{Title: "计划", Steps: []planseam.Step{
+		{Content: "第一步", Status: planseam.StatusInProgress},
+		{Content: "第二步", Status: planseam.StatusPending, Priority: planseam.PriorityHigh},
+	}})
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: planseam.EventUpdated, Data: plan})
+
+	sess := a.Sessions[0]
+	if u := sess.Usage; u == nil || u.InputTokens != 100 || u.ContextWindow != 8192 || u.Model != "m1" {
+		t.Fatalf("用量快照不符: %+v", u)
+	}
+	msg := sess.Messages[0]
+	if len(msg.Parts) == 0 || msg.Parts[len(msg.Parts)-1].Kind != app.PartContext ||
+		msg.Parts[len(msg.Parts)-1].Text != "当前时间" {
+		t.Fatalf("上下文注入没落成一行: %+v", msg.Parts)
+	}
+	if sess.Todo == nil || len(sess.Todo.Steps) != 2 || sess.Todo.Title != "计划" {
+		t.Fatalf("计划映射不符: %+v", sess.Todo)
+	}
+}
+
+// 没有会话绑定的更新(例如回放期)直接丢弃,不写进界面。
+func TestRPCUpdateIgnoresUnboundSession(t *testing.T) {
+	a, s, _ := fixture()
+	r := &instance{acpBindings: map[string]acpBinding{}}
+	feed(t, s, r, control.Update{SessionID: "unknown", Kind: control.UpdateAssistantDelta,
+		Data: json.RawMessage(`{"text":"不该出现"}`)})
+	if got := a.Sessions[0].Messages[0].Text; got != "" {
+		t.Fatalf("未绑定会话的更新不应落进界面: %q", got)
+	}
+}

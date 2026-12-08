@@ -1,6 +1,6 @@
 # ADR 0018:移除 seam/rpc 与 rpc-* 通讯栈
 
-- 状态:**已接受**
+- 状态:**已接受**(2026-12-08 按 ADR 0026 增补:新通讯 seam 已落地,见 §7)
 - 日期:2026-11-27
 - 相关:[seam-rpc.md](../seam-rpc.md)(已改写为移除说明)、[rpc-control-layers.md](../rpc-control-layers.md)、[ADR 0009](0009-rpc-json-budget.md)(本 ADR 撤销其预算例外)、AGENTS §0/§2.2/§5.3/§12
 - 复议日期:2027-06-30
@@ -78,3 +78,11 @@
 
 2027-06-30 前重新评估一次:若出现**具体的**非 ACP 宿主接入需求(有产品、有契约、有测试),
 应写新 ADR 设计该通讯 seam,并说明与 ACP 的边界;不得直接复活 `rpc-json` 的帧格式。
+
+## 7. 增补(2026-12-08):新通讯 seam 已按 ADR 0026 落地
+
+§4「未来加通讯端口」要求的『新的 seam + ADR』已经发生:Needle 自研 RPC(plugins/provider/control-rpc + platform/host/rpc)取代 ACP 成为唯一宿主协议,旧 pc-json 帧格式**没有**被复活(ADR 0026 §3 方案 C 明确禁止)。
+
+- 原 seam/acp 收窄为 plugins/seam/host;seam/rpc 仍保持删除,新协议不走 seam/rpc。
+- provider/jsonrpc2、provider/control-acp、provider/acpmap 因 ADR 0026 S4 删除,与本 ADR 的『移除 rpc-*』方向一致(不恢复)。
+- 复议(2027-06-30)改为:只复核『是否还需要第三方通讯协议』,不再讨论复活 pc-json。

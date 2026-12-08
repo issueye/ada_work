@@ -146,7 +146,9 @@ type Host struct {
 }
 
 // New 创建插件宿主(尚不装载插件)。dispatch 是宿主用来把改动送回 UI 线程的函数。
-func New(a *app.App, dispatch func(func())) (*Host, error) {
+// roots 是插件搜索根:只有它们里面的 index.json 会被当成安装期验签结论;
+// 不传表示开发模式(不读索引,按 keyring 策略自证)。
+func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 	pkg, err := adat.CompileSource("Host.aui", "<template><Column><Text>host</Text></Column></template>")
 	if err != nil {
 		return nil, fmt.Errorf("编译宿主占位组件: %w", err)
@@ -161,7 +163,7 @@ func New(a *app.App, dispatch func(func())) (*Host, error) {
 	aa, err := adat.NewApp(pkg, adat.AppOptions{
 		Backend:     b,
 		SlotMode:    true,
-		PluginTrust: pluginTrust(),
+		PluginTrust: pluginTrust(roots...),
 		// 初始主题必须在 runtime 启动前注入:组件 setup 会捕获 ctx.theme(),
 		// 晚到的 SetTheme 只能等下一次渲染,首帧会拿到空令牌(背景/边框失效)。
 		Theme: defaultTokens(),
@@ -218,9 +220,39 @@ func (h *Host) Stop() {
 	_ = h.adat.Stop()
 }
 
-// pluginTrust 从 ADA_CHAT_PLUGIN_KEYS 读取 keyring:{ "keyId": {"public": "<base64>"} }。
-// 有 keyring 即要求签名与预编译产物(fail-closed);本地开发不配置即可。
-func pluginTrust() adat.PluginTrust {
+// pluginTrust 构造信任策略:**安装索引优先**。
+//
+// index.json 由 ada install(ada_go/platform/install)写出,条目里的 trust 与 signed
+// 是安装期验签的结论;桌面直接采信,不再读 keyring 自己推 rank——
+// 桌面本来也没有发布者公钥,无法重验同一个结论。
+//
+// 没有索引的根(开发模式)退化为原规则:ADA_CHAT_PLUGIN_KEYS 指向 keyring 才要求
+// 签名与预编译产物,否则全部放行;两条路径都会打日志说明当前信任来源。
+func pluginTrust(roots ...string) adat.PluginTrust {
+	records := map[string]adat.TrustRecord{}
+	indexed := false
+	for _, root := range roots {
+		recs, found, err := adat.ReadInstallIndex(root)
+		if err != nil {
+			log.Printf("[plugin] %v(该根下的插件按未经验签索引处理)", err)
+			continue
+		}
+		if !found {
+			continue
+		}
+		indexed = true
+		for id, rec := range recs {
+			// 多个根同时有同一 id 时先到先得:搜索顺序就是优先级(与 LoadRoots 一致)。
+			if _, dup := records[id]; !dup {
+				records[id] = rec
+			}
+		}
+	}
+	if indexed {
+		log.Printf("[plugin] 按安装索引信任 %d 个插件(不再读 keyring)", len(records))
+		return adat.PluginTrust{Index: records}
+	}
+	log.Printf("[plugin] 没有安装索引 index.json(开发模式),插件未经安装期验签")
 	path := strings.TrimSpace(os.Getenv("ADA_CHAT_PLUGIN_KEYS"))
 	if path == "" {
 		return adat.PluginTrust{}
@@ -260,6 +292,10 @@ func pluginTrust() adat.PluginTrust {
 // LoadRoots 扫描若干目录:每个含 plugin.json 的子目录是一个插件;
 // 根目录自身含 plugin.json 时也作为一个插件。
 // 返回装载成功的插件 id 与每个失败项的错误(宿主不因单个插件失败而退出)。
+//
+// 是否装载只看清单里的 ui 段(ada_chat 是界面宿主):清单只解析一次,
+// 同一个 *plugin.Manifest 既用于分类也用于编译,不再用 map[string]json.RawMessage
+// 二次猜测(ADR 0027 §4)。
 func (h *Host) LoadRoots(roots ...string) ([]string, []error) {
 	var loaded []string
 	var errs []error
@@ -269,12 +305,11 @@ func (h *Host) LoadRoots(roots ...string) ([]string, []error) {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(root, plugin.ManifestName)); err == nil {
-			if ok, err := hasUI(root); err != nil {
+			id, err := h.loadRootPlugin(root)
+			if err != nil {
 				errs = append(errs, err)
-			} else if !ok {
+			} else if id == "" {
 				log.Printf("[plugin] 跳过非 UI 插件 %s", root)
-			} else if id, err := h.LoadDir(root); err != nil {
-				errs = append(errs, err)
 			} else {
 				loaded = append(loaded, id)
 			}
@@ -295,56 +330,61 @@ func (h *Host) LoadRoots(roots ...string) ([]string, []error) {
 			if _, err := os.Stat(filepath.Join(dir, plugin.ManifestName)); err != nil {
 				continue
 			}
-			if ok, err := hasUI(dir); err != nil {
+			id, err := h.loadRootPlugin(dir)
+			if err != nil {
 				errs = append(errs, err)
 				continue
-			} else if !ok {
+			}
+			if id == "" {
 				log.Printf("[plugin] 跳过非 UI 插件 %s", dir)
 				continue
 			}
-			if id, err := h.LoadDir(dir); err != nil {
-				errs = append(errs, err)
-			} else {
-				loaded = append(loaded, id)
-			}
+			loaded = append(loaded, id)
 		}
 	}
 	sort.Strings(loaded)
 	return loaded, errs
 }
 
-// hasUI 判断一个插件目录是否声明了 ui 段(纯 UI 插件 kind=ui 也算)。
-// 不调用 plugin.Load:agent 的清单(没有 ui 段)对 ada_t 是不合法的,
-// 这里只需要分类,真正的解析留给 LoadDir。
-func hasUI(dir string) (bool, error) {
-	b, err := os.ReadFile(filepath.Join(dir, plugin.ManifestName))
+// hasUI 报告清单是否声明了界面:kind=ui、带 ui 段,或旧清单归一后合成的 ui 段。
+// 这里只看解析结果,不再自己扫 JSON——分类与编译必须看同一份解释(ADR 0027 §4)。
+func hasUI(m *plugin.Manifest) bool { return m != nil && m.UI != nil }
+
+// loadRootPlugin 解析插件清单并判断有没有界面;没有 ui 段就返回空 id,
+// 由调用方记一条「跳过」日志。只有界面插件才进入编译与装载。
+func (h *Host) loadRootPlugin(dir string) (string, error) {
+	m, err := plugin.Load(dir)
 	if err != nil {
-		return false, fmt.Errorf("读取插件清单 %s: %w", dir, err)
+		return "", fmt.Errorf("读取插件清单 %s: %w", dir, err)
 	}
-	var head map[string]json.RawMessage
-	if err := json.Unmarshal(b, &head); err != nil {
-		return false, fmt.Errorf("插件清单 %s 不是合法 JSON: %w", dir, err)
+	if !hasUI(m) {
+		return "", nil
 	}
-	if _, ok := head["ui"]; ok {
-		return true, nil
-	}
-	if _, ok := head["kind"]; ok {
-		return false, nil
-	}
-	// 没有 kind 的旧清单:entry 是组件名,按 UI 插件处理。
-	return true, nil
+	return h.loadManifest(dir, m)
 }
 
 // LoadDir 编译并装载一个插件目录。
 func (h *Host) LoadDir(dir string) (string, error) {
-	pkg, man, err := adat.CompilePlugin(dir)
+	m, err := plugin.Load(dir)
+	if err != nil {
+		return "", fmt.Errorf("读取插件清单 %s: %w", dir, err)
+	}
+	return h.loadManifest(dir, m)
+}
+
+// loadManifest 编译并装载一个已经解析过清单的插件目录。
+//
+// 清单只读一次的好处不只是省 IO:分类与编译看的是同一份解释,
+// 不会出现「按 map 猜是 UI 插件、按 struct 解析却失败」的错位。
+func (h *Host) loadManifest(dir string, m *plugin.Manifest) (string, error) {
+	pkg, err := adat.CompilePluginManifest(dir, m)
 	if err != nil {
 		return "", fmt.Errorf("编译插件 %s: %w", dir, err)
 	}
-	if err := h.checkCapabilities(man); err != nil {
+	if err := h.checkCapabilities(m); err != nil {
 		return "", err
 	}
-	info, err := h.adat.LoadPlugin(pkg, man)
+	info, err := h.adat.LoadPlugin(pkg, m)
 	if err != nil {
 		return "", fmt.Errorf("装载插件 %s: %w", dir, err)
 	}

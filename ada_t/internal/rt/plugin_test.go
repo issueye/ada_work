@@ -88,7 +88,7 @@ func mustPlugin(t *testing.T, id, prefix string, caps []string, slots []plugin.C
 		ID: id, Name: id, Version: "0.1.0", Entry: entry,
 		Capabilities: caps, Slots: slots,
 	}
-	if err := m.Validate(); err != nil {
+	if err := plugin.Validate(m); err != nil {
 		t.Fatalf("清单非法: %v", err)
 	}
 	return m, pkg

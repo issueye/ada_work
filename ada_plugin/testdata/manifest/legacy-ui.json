@@ -1,0 +1,16 @@
+{
+  "id": "legacy-card",
+  "name": "旧清单卡片",
+  "version": "0.1.0",
+  "entry": "LegacyCard",
+  "deps": ["host-ui"],
+  "capabilities": ["host.bots.list"],
+  "slots": [
+    {
+      "slot": "sidebar.item",
+      "component": "LegacyCard",
+      "order": 5
+    }
+  ],
+  "sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}

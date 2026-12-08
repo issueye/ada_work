@@ -1,0 +1,12 @@
+{
+  "id": "backend-only",
+  "name": "只有后端的插件",
+  "version": "1.0.0",
+  "kind": "go",
+  "provide": ["demo-service"],
+  "caps": ["fs.read"],
+  "engines": {
+    "ada": ">=1.0.0"
+  },
+  "activation": "startup"
+}

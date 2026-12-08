@@ -1,0 +1,39 @@
+{
+  "id": "full-stack-demo",
+  "name": "全栈示例",
+  "version": "0.2.0",
+  "kind": "ts",
+  "description": "一份清单,两个运行时都能解析",
+  "publisher": "ada",
+  "entry": "plugin.ts",
+  "inject": {
+    "required": ["tools"],
+    "optional": ["telemetry"]
+  },
+  "provide": ["demo-panel"],
+  "caps": ["ui", "fs.read"],
+  "trust": "official",
+  "engines": {
+    "ada": ">=2.0.0"
+  },
+  "activation": "on-demand",
+  "config": {
+    "greet": "hi"
+  },
+  "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "HelloCard",
+    "components": ["HelloCard"],
+    "slots": [
+      {
+        "slot": "sidebar.item",
+        "component": "HelloCard",
+        "order": 10,
+        "title": "示例"
+      }
+    ],
+    "capabilities": ["host.bots.list"]
+  }
+}

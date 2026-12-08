@@ -1,6 +1,6 @@
 # ADR 0025:JSON-RPC 2.0 编解码下沉到 `ada_jsrt/ipc`,删除 `provider/jsonrpc2`
 
-- 状态:**提案**(待评审)
+- 状态:**提案(已按 ADR 0026 收窄)**——`ada_jsrt/ipc` 只服务 mmnode 的内部通道,`ada_go` 不再引用;见 §7
 - 日期:2026-12-08
 - 复议日期:2027-03-31
 - 相关:AGENTS §5.1/§5.3、[rpc-control-layers.md](../rpc-control-layers.md) §1 第 4 层、[mmnode 设计](../../../ada_jsrt/docs/mmnode-design.md) §4.11
@@ -74,3 +74,16 @@
 
 - `ada_chat` 要接 mmnode worker 时,顺带把它的客户端也换成 `ipc`(那就变成三处统一);
 - 或出现第二套线格式需求(例如需要 msgpack/二进制帧)时,再评估是否抽象 `Transport` 接口。
+
+## 7. 修订记录
+
+### 2026-12-08(ADR 0026):收窄为「mmnode 内部通道」
+
+ADR 0026 决定用自研 RPC 取代 ACP 作为宿主协议,`provider/jsonrpc2` 会在其 S4 阶段随
+`control-acp`/`acpmap` 一起删除。原计划"把 JSON-RPC 2.0 编解码下沉 `ada_jsrt/ipc`、
+`ada_go` 引用它"会变成**为即将删除的协议写编解码**,故收窄:
+
+- `ada_jsrt/ipc` 只为 `ada_jsrt/mmnode` 的父子进程通道服务,不再承诺成为 `ada_go` 的依赖;
+- `ada_go` 的插件仍不许 import `ada_jsrt/ipc`(AGENTS §5.1 的允许项在 ADR 0026 S4 后删除);
+- `provider/jsonrpc2` 不搬去 `ada_jsrt`,而是由 ADR 0026 S4 直接删除;
+- `ada_chat` 的 `maxLine` 手抄注释指向本 ADR,等它换自研协议时一并解决。

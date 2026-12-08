@@ -66,6 +66,8 @@ func New(runner seamagent.Runner, approvalReg *approval.Registry) *Service {
 // Invoke 实现 control.Invoker。
 func (s *Service) Invoke(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
 	switch method {
+	case control.MethodHello:
+		return s.hello(params)
 	case control.MethodSessionCreate:
 		return s.create(ctx, params)
 	case control.MethodSessionLoad:
@@ -87,6 +89,20 @@ func (s *Service) Invoke(ctx context.Context, method string, params json.RawMess
 	default:
 		return nil, control.Unimplemented("未知控制方法: " + method)
 	}
+}
+
+// hello 返回 agent 侧的握手信息。
+//
+// 版本号留空(ada 没有编译期版本变量,空表示未知);能力表空表示「未枚举」,
+// 宿主不应据此禁用方法——具体扩展仍由运行时的扩展协商决定。
+func (s *Service) hello(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) > 0 && string(raw) != "null" {
+		var req control.HelloRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, control.Invalid("hello 参数非法: " + err.Error())
+		}
+	}
+	return json.Marshal(control.HelloReply{Server: "ada"})
 }
 
 func (s *Service) create(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
@@ -118,10 +134,7 @@ func (s *Service) create(ctx context.Context, raw json.RawMessage) (json.RawMess
 }
 
 func (s *Service) load(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
-	var req struct {
-		SessionID string `json:"sessionId"`
-		Cwd       string `json:"cwd,omitempty"`
-	}
+	var req control.LoadRequest
 	if err := json.Unmarshal(raw, &req); err != nil || req.SessionID == "" {
 		return nil, control.Invalid("session.load 需要 sessionId")
 	}
@@ -154,7 +167,16 @@ func (s *Service) load(ctx context.Context, raw json.RawMessage) (json.RawMessag
 			s.mu.Unlock()
 		}
 	}
-	return json.Marshal(s.info(req.SessionID, m))
+	info := s.info(req.SessionID, m)
+	if !req.History {
+		// 旧语义(ACP session/load):只返回会话;历史由 session.history 单独拿。
+		return json.Marshal(info)
+	}
+	updates, err := s.updates(req.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(control.LoadReply{Session: info, Updates: updates})
 }
 
 // rebindWorkspace 复制当前 meta 并覆盖 Workspace;不改底层 provider 的持久化 meta。
@@ -222,11 +244,21 @@ func (s *Service) history(raw json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal(raw, &req); err != nil || req.SessionID == "" {
 		return nil, control.Invalid("session.history 需要 sessionId")
 	}
+	out, err := s.updates(req.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(out)
+}
+
+// updates 把会话既有事件投影成控制层更新;session.load(history=true) 与
+// session.history 共用,保证「回放」和「单独取历史」看到同一份内容。
+func (s *Service) updates(id string) ([]control.Update, error) {
 	s.mu.Lock()
-	m := s.sessions[req.SessionID]
+	m := s.sessions[id]
 	s.mu.Unlock()
 	if m == nil || m.sess == nil {
-		return nil, control.Invalid("会话不存在: " + req.SessionID)
+		return nil, control.Invalid("会话不存在: " + id)
 	}
 	events, err := m.sess.Events(0, 0)
 	if err != nil {
@@ -235,10 +267,10 @@ func (s *Service) history(raw json.RawMessage) (json.RawMessage, error) {
 	out := make([]control.Update, 0, len(events))
 	for _, ev := range events {
 		out = append(out, control.Update{
-			SessionID: req.SessionID, TurnID: ev.TurnID, Kind: ev.Type, Data: ev.Data,
+			SessionID: id, TurnID: ev.TurnID, Kind: ev.Type, Data: ev.Data,
 		})
 	}
-	return json.Marshal(out)
+	return out, nil
 }
 
 func (s *Service) list() (json.RawMessage, error) {
@@ -527,11 +559,12 @@ func (s *Service) cancel(raw json.RawMessage) (json.RawMessage, error) {
 	}
 	s.mu.Lock()
 	m := s.sessions[req.SessionID]
-	if m != nil && m.cancel != nil {
+	cancelled := m != nil && m.cancel != nil
+	if cancelled {
 		m.cancel()
 	}
 	s.mu.Unlock()
-	return json.RawMessage(`{}`), nil
+	return json.Marshal(control.CancelReply{Cancelled: cancelled})
 }
 
 func (s *Service) permission(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {

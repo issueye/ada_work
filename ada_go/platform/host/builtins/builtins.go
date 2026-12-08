@@ -41,11 +41,11 @@ import (
 	shelllocal "github.com/issueye/ada_go_v2/plugins/provider/shell-local"
 	subagentlocal "github.com/issueye/ada_go_v2/plugins/provider/subagent-local"
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
-	seamacp "github.com/issueye/ada_go_v2/plugins/seam/acp"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	seamask "github.com/issueye/ada_go_v2/plugins/seam/ask"
 	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
+	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
 	seamprompts "github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
@@ -78,7 +78,7 @@ func Plugins() map[string]func() kernel.Plugin {
 		"audit-log":        auditlog.Plugin,
 		"llm-retry":        llmretry.Plugin,
 		"tool-timeout":     tooltimeout.Plugin,
-		"seam-acp":         seamacp.Plugin,
+		"seam-host":        seamhost.Plugin,
 		"seam-fs":          seamfs.Plugin,
 		"fs-local":         fslocal.Plugin,
 		"fs-sandbox":       fssandbox.Plugin,

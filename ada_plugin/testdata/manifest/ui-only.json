@@ -1,0 +1,19 @@
+{
+  "id": "ui-only",
+  "name": "纯界面插件",
+  "version": "0.1.0",
+  "kind": "ui",
+  "caps": ["ui"],
+  "ui": {
+    "apiVersion": 1,
+    "dir": ".",
+    "entry": "Panel",
+    "components": ["Panel"],
+    "slots": [
+      {
+        "slot": "settings.tab",
+        "component": "Panel"
+      }
+    ]
+  }
+}

@@ -139,17 +139,17 @@ func TestLoadDirCategoryLayout(t *testing.T) {
 func TestCapsAndTrust(t *testing.T) {
 	valid := &plugin.Manifest{ID: "p", Version: "0.1.0", Kind: "go",
 		Caps: []string{"fs.read", "exec"}, Trust: "official"}
-	if err := valid.Validate(); err != nil {
+	if err := plugin.Validate(valid); err != nil {
 		t.Fatalf("合法能力/信任等级应通过: %v", err)
 	}
 
 	badCaps := &plugin.Manifest{ID: "p", Version: "0.1.0", Kind: "go", Caps: []string{"fs.exec"}}
-	if err := badCaps.Validate(); err == nil {
+	if err := plugin.Validate(badCaps); err == nil {
 		t.Fatalf("非法能力名应被拒绝")
 	}
 
 	badTrust := &plugin.Manifest{ID: "p", Version: "0.1.0", Kind: "go", Trust: "root"}
-	if err := badTrust.Validate(); err == nil {
+	if err := plugin.Validate(badTrust); err == nil {
 		t.Fatalf("非法信任等级应被拒绝")
 	}
 }
@@ -158,18 +158,41 @@ func TestCapsAndTrust(t *testing.T) {
 func TestEngines(t *testing.T) {
 	valid := &plugin.Manifest{ID: "p", Version: "0.1.0", Kind: "go",
 		Engines: map[string]string{"ada": ">=2.0.0"}}
-	if err := valid.Validate(); err != nil {
+	if err := plugin.Validate(valid); err != nil {
 		t.Fatalf("合法 engines 应通过: %v", err)
 	}
 	badConstraint := &plugin.Manifest{ID: "p", Version: "0.1.0", Kind: "go",
 		Engines: map[string]string{"ada": "^2.0.0"}}
-	if err := badConstraint.Validate(); err == nil {
+	if err := plugin.Validate(badConstraint); err == nil {
 		t.Fatalf("非法约束应被拒绝")
 	}
 	unknownKey := &plugin.Manifest{ID: "p", Version: "0.1.0", Kind: "go",
 		Engines: map[string]string{"node": ">=1.0.0"}}
-	if err := unknownKey.Validate(); err == nil {
+	if err := plugin.Validate(unknownKey); err == nil {
 		t.Fatalf("未知 engine key 应被拒绝")
+	}
+}
+
+// 跨模块 golden:与 ada_t 读同一份 fixture(ada_plugin/testdata/manifest,ADR 0027)。
+// 这条用例证明「同一份清单能被两个运行时同时解析」——旧的两份 struct 做不到。
+func TestSharedManifestFixture(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "ada_plugin", "testdata", "manifest")
+	for _, name := range []string{"full-stack.json", "backend-only.json", "ui-only.json"} {
+		b, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatalf("读取 fixture %s: %v", name, err)
+		}
+		if _, err := plugin.Parse(b, ""); err != nil {
+			t.Fatalf("agent 侧应解析 %s: %v", name, err)
+		}
+	}
+	// 旧清单(无 kind、legacy 字段)只由桌面侧兼容,agent 侧必须拒绝。
+	legacy, err := os.ReadFile(filepath.Join(root, "legacy-ui.json"))
+	if err != nil {
+		t.Fatalf("读取旧清单 fixture: %v", err)
+	}
+	if _, err := plugin.Parse(legacy, ""); err == nil {
+		t.Fatalf("旧清单不该被 agent 侧接受")
 	}
 }
 
@@ -192,12 +215,12 @@ func TestLoadDirDowngradesDiskTrust(t *testing.T) {
 // activation 只允许 startup / on-demand。
 func TestActivation(t *testing.T) {
 	valid := &plugin.Manifest{ID: "p", Version: "0.1.0", Kind: "go", Activation: "on-demand"}
-	if err := valid.Validate(); err != nil {
+	if err := plugin.Validate(valid); err != nil {
 		t.Fatalf("合法 activation 应通过: %v", err)
 	}
 	for _, bad := range []string{"lazy", "OnDemand", "cold"} {
 		m := &plugin.Manifest{ID: "p", Version: "0.1.0", Kind: "go", Activation: bad}
-		if err := m.Validate(); err == nil {
+		if err := plugin.Validate(m); err == nil {
 			t.Fatalf("非法 activation %q 应被拒绝", bad)
 		}
 	}

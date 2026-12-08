@@ -291,6 +291,22 @@ adat.AppOptions{PluginTrust: adat.PluginTrust{
 - 旧清单的内嵌 `signature`(对 `sha256` 字符串签名)仍支持(`PublicKeys`),逐步弃用。
 - 签名覆盖清单原文与组合摘要,所以**能力白名单也随摘要一起受保护**——改清单必须重算摘要并重新签名。
 
+### 安装索引(桌面信任的优先来源)
+
+`ada install` 会把安装期验签结论写进安装根的 `index.json`(trust/signed/digest)。
+桌面用 `adat.ReadInstallIndex(root)` 读它,填进 `PluginTrust.Index`:
+
+```go
+recs, found, err := adat.ReadInstallIndex(installRoot) // found=false:该根没有索引
+adat.AppOptions{PluginTrust: adat.PluginTrust{Index: recs}}
+```
+
+- 有索引时**直接采信**:不再读 keyring 自己推 rank(桌面本来也没有发布者公钥),
+  但仍做一次摘要交叉核对——索引与清单对同一条安装记录给出不同摘要就拒绝。
+- 未列入索引的插件仍走 `RequireSignature`/`Keys`/`PublicKeys` 规则(手工投放的开发模式)。
+- 没有 `index.json` 的根退化为原策略,宿主应打一条日志说明「未经安装索引验签」。
+- `PluginInfo` 增加 `Trust`/`Signed`,取自索引结论;内置包(`LoadBuiltinPlugin`)标 `builtin`。
+
 ### 默认拒绝清单
 
 - 插件没有文件/网络 API(JS 侧不存在 `require('fs')`/`fetch`);

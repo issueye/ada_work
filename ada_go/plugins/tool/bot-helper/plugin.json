@@ -7,7 +7,7 @@
   "inject": {
     "required": [
       "tools",
-      "acp"
+      "host"
     ]
   }
 }

@@ -75,8 +75,8 @@
 | [subagent.md](docs/subagent.md) | 子代理(P0):seam/provider/tool 三段、逐轮工具范围、深度/并发/审批归因 |
 | [seam-api-security.md](docs/seam-api-security.md) | 安全 seam 契约：sandbox / fs / shell |
 | [seam-rpc.md](docs/seam-rpc.md) | **已移除**:原 seam/rpc + rpc-* 通讯栈的移除说明与替代路径(ADR 0018) |
-| [rpc-control-layers.md](docs/rpc-control-layers.md) | 五层控制架构(ACP):control 契约、Go/TS 实现、control-acp、`ada acp` |
-| [seam-acp.md](docs/seam-acp.md) | ACP client 反向能力:fs/read_text_file、fs/write_text_file、terminal/* |
+| [rpc-control-layers.md](docs/rpc-control-layers.md) | 控制层与协议:control 契约、Go/TS 实现、自研 RPC(ACP 适配已按 ADR 0026 删除) |
+| [seam-host.md](docs/seam-host.md) | 宿主反向能力契约:fs.read/fs.write、ask/notify、bot/team 扩展方法(取代 seam-acp) |
 | [mcp-client.md](docs/mcp-client.md) | MCP 客户端插件:stdio/Streamable HTTP、tools/list 注册、安全边界与已知边界 |
 | [ui-framework.md](docs/ui-framework.md) | 提案:无 Node 的插件化 SPA(未实现;浏览器路线延后) |
 | [ui-plugin-integration.md](docs/ui-plugin-integration.md) | 方案:native UI 插件接入(一份包、两个运行时;`ada_plugin`/`kind=ui`/组合摘要) |
@@ -113,9 +113,9 @@
 | [tool-memory-helper.md](docs/tool-memory-helper.md) | TS 长期记忆:memory-helper + ada:fs/node:crypto/Intl.Segmenter |
 | [retrospect.md](docs/retrospect.md) | 会话回顾:agent/turn-end → 模型判定 归纳/汇总/反思/总结 → 写记忆并召回(retrospect TS 单插件 + 后台监听 + ada:llm) |
 | [tool-tool-helper.md](docs/tool-tool-helper.md) | TS 工具插件:tool-helper 的 tool_find / tool_exec(ada:tools) |
-| [tool-acp-helper.md](docs/tool-acp-helper.md) | TS 工具插件:acp-helper 的 acp_read_file / acp_write_file / acp_run(经 `ada:acp`) |
-| [tool-bot-helper.md](docs/tool-bot-helper.md) | TS 工具插件:bot-helper(桌面宿主的 bot_list / bot_send / bot_read / context_find / bot_add / bot_update / bot_wake,经 `ada:acp.invoke`;发送方由 ACP 会话绑定,新建与修改受权限上限约束) |
-| [tool-team-helper.md](docs/tool-team-helper.md) | TS 工具插件:team-helper(项目组 team_info / team_assign / team_tasks / team_result / team_cancel / team_memory_*;经 `ada:acp.invoke`,身份由 ACP 会话绑定) |
+| [tool-host-helper.md](docs/tool-host-helper.md) | TS 工具插件:host-helper 的 host_read_file / host_write_file(经 `ada:host`,背后是 seam/host;terminal/run 已删除) |
+| [tool-bot-helper.md](docs/tool-bot-helper.md) | TS 工具插件:bot-helper(桌面宿主的 bot_list / bot_send / bot_read / context_find / bot_add / bot_update / bot_wake,经 `ada:host.invoke`;发送方由控制会话绑定,新建与修改受权限上限约束) |
+| [tool-team-helper.md](docs/tool-team-helper.md) | TS 工具插件:team-helper(项目组 team_info / team_assign / team_tasks / team_result / team_cancel / team_memory_*;经 `ada:host.invoke`,身份由控制会话绑定) |
 | [seam-computer.md](docs/seam-computer.md) | computer 能力:seam/computer、computer-win32 与 computer-guard(显示器枚举、截屏、授权、测试矩阵与扩展路径) |
 | [tool-computer-helper.md](docs/tool-computer-helper.md) | Go 工具插件:computer-helper(computer_displays / computer_screenshot;图片进模型上下文,首次截图走审批) |
 | [plan-plugin.md](docs/plan-plugin.md) | core/plan:会话级计划、plan_set/update/show、ACP plan 映射 |
@@ -138,12 +138,14 @@
 | [adr/0014](docs/adr/0014-call-scoped-event-loop.md) | ADR:执行层事件循环按调用边界驱动(已接受,复议 2027-03-31) |
 | [adr/0015](docs/adr/0015-refused-node-modules.md) | ADR:不实现 worker_threads / inspector / async_hooks / trace_events(复议 2027-06-30) |
 | [adr/0016](docs/adr/0016-no-fs-watch.md) | ADR:不实现 fs.watch / fs.watchFile(复议 2027-06-30) |
-| [adr/0017](docs/adr/0017-control-acp-budget.md) | ADR:control-acp 单插件预算例外(复议 2027-06-30) |
+| [adr/0017](docs/adr/0017-control-acp-budget.md) | ADR:**已作废**:control-acp 预算例外(随 ADR 0026 S4 删除该插件) |
 | [adr/0018](docs/adr/0018-remove-rpc-stack.md) | ADR:移除 seam/rpc 与 rpc-* 通讯栈、撤销 ADR 0009(复议 2027-06-30) |
 | [adr/0022](docs/adr/0022-budget-recalibration.md) | ADR:代码预算重新校准(host 2700/cli 1700、fs-local 880;复议 2027-06-30) |
 | [adr/0023](docs/adr/0023-git-client-gogit.md) | ADR(提案):引入 go-git v5.19.4 作为内置 git 客户端(复议 2027-06-30) |
 | [adr/0024](docs/adr/0024-shell-interactive-stdio.md) | ADR(提案):seam/shell 增加交互式 stdio(`Shell.Open` → `Session`),不新增 seam/worker(复议 2027-03-31) |
-| [adr/0025](docs/adr/0025-ipc-jsonrpc-consolidation.md) | ADR(提案):JSON-RPC 2.0 编解码下沉 `ada_jsrt/ipc`,删除 `provider/jsonrpc2`(复议 2027-03-31) |
+| [adr/0025](docs/adr/0025-ipc-jsonrpc-consolidation.md) | ADR(提案):JSON-RPC 2.0 编解码下沉 `ada_jsrt/ipc`,删除 `provider/jsonrpc2`(已按 ADR 0026 收窄为 mmnode 内部通道) |
+| [adr/0026](docs/adr/0026-rpc-replaces-acp.md) | ADR(提案):自研 RPC 取代 ACP 作为唯一宿主协议(线格式/方法集/事件/反向能力、删除三个 provider;复议 2027-03-31) |
+| [adr/0027](docs/adr/0027-plugin-manifest-unification.md) | ADR:插件清单单一并集 struct + 双校验器(`ada_go` 与 `ada_t` 共用)、`ada_plugin` 预算 800(复议 2027-06-30) |
 | [seam-secrets.md](docs/seam-secrets.md) | M5 secret 能力:seam/secrets 与 provider/secrets-env |
 | [seam-fs.md](docs/seam-fs.md) | M5 安全第一刀:seam/fs、fs-local 实现与 fs-sandbox 策略 |
 | [workspace-plugin.md](docs/workspace-plugin.md) | 工作区:seam/workspace、workspace-local、workspace-guard、workspace-helper 与会话绑定 |
@@ -186,7 +188,7 @@
 | 类别 | 内容 | 判据 |
 |---|---|---|
 | **内核** | Context / Fiber / Service / Effect / Event / Config / Registry / Provider 接口 | 只懂「作用域、服务、副作用、事件、配置」，不懂业务 |
-| **基础设施** | assemble / bridge / compile+jsrt(独立库 `ada_jsrt`,esbuild+moejs) / plugin(清单/安装/签名) / catalog(内置插件清单导出) / caps(授权) / observe / redact(脱敏正则) / `ada_plugin`(UI 插件契约:ui 段/产物摘要/签名信封,独立 module) | 是「装载与执行机制」，没有领域语义 |
+| **基础设施** | assemble / bridge / compile+jsrt(独立库 `ada_jsrt`,esbuild+moejs) / plugin(清单/安装/签名) / catalog(内置插件清单导出) / caps(授权) / observe / redact(脱敏正则) / `ada_plugin`(插件清单契约:并集 struct + 两个校验器/ui 段/产物摘要/签名信封,独立 module) | 是「装载与执行机制」，没有领域语义 |
 | **组合数据** | preset / bundle / patch | 是数据不是代码 |
 | **宿主适配器** | `platform/host/desktop`（mygo）、`platform/host/cli`、`platform/host/server` | 只做平台映射（窗口、协议、主线程、进程入口），不做业务 |
 
@@ -292,9 +294,9 @@ platform/host/*   ✓→ 全部
 |---|---|---|
 | `platform/kernel/` | ≤ 3000 行 | 内核越厚，插件越难替换 |
 | `platform/host/*` | ≤ 2700 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1700，ADR 0002 + ADR 0022） | 宿主只做映射；CLI 的参数解析/输出计入预算。install 家族命令在 `platform/install/cli`、ACP 映射在 `plugins/provider/acpmap`，所以这两条阈值已有余量（ADR 0022 §7）；预算按**目录整树**统计，拆子目录不算拆分 |
-| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`control-acp` ≤ 1150，ADR 0017;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020;`fs-local` ≤ 880，ADR 0022） | 混装说明该拆;例外有复议日期 |
+| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020;`fs-local` ≤ 880，ADR 0022。原 `control-acp` ≤1150 的例外已随 ADR 0026 S4 删除该插件而作废） | 混装说明该拆;例外有复议日期 |
 | 单个 seam 包 | ≤ 400 行（只有类型/错误/事件名） | 出现实现即违规 |
-| `ada_plugin/`（UI 插件契约，独立 module） | ≤ 550 行 | 只放 ui 段/产物摘要/签名信封;领域实现进 ada_t |
+| `ada_plugin/`（插件清单契约，独立 module） | ≤ 800 行（ADR 0027；原 550） | 整份 `plugin.json` 的并集 struct + 两侧校验器 + ui 段/产物摘要/签名信封;领域实现进 ada_t |
 
 ### 5.4 命名与结构约定
 

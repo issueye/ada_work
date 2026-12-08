@@ -2,7 +2,7 @@
 //
 // 计划不存内存:每次变更由 ada:plan 写成 `plugin:plan/updated` session 事件,
 // 因此 fork/resume/replay 都能恢复;agent-loop 在下一轮请求里注入最新计划,
-// control-acp 把它映射成 ACP 的 plan 更新。
+// 宿主把 plan/updated 事件映射成任务面板更新。
 //
 // 本脚本只负责:工具参数校验、状态/优先级补全与模型可读文本。
 // 落盘格式、Normalize 与事件写入由宿主的 ada:plan 负责(同一份 seam/plan 语义)。

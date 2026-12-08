@@ -318,10 +318,10 @@ P5 (1.5d) 5 个内置 UI 插件改为 plugin.json + embed
 
 | ADR | 主题 | 状态 |
 |---|---|---|
-| **新 0026** | 用自研 RPC 取代 ACP 作为唯一宿主协议（含：废弃"可接任意 ACP agent"，撤销 ADR 0018 §6 的部分限制、ADR 0017 预算例外作废） | 必写 |
-| **修订 0025** | 收窄为"mmnode 内部通道"，`ada_go` 不再引用 | 改状态即可（仍是提案） |
-| **新 0027** | 插件清单单一 struct + 双校验器（说明为什么守住 `DisallowUnknownFields`） | 必写 |
-| **修订 0019** | `kind:"ui"` 与 `ui` 段的规则不变，但补充"内置 UI 插件也走 plugin.json" | 补一节 |
+| **新 0026** | 用自研 RPC 取代 ACP 作为唯一宿主协议（含：废弃"可接任意 ACP agent"，撤销 ADR 0018 §6 的部分限制、ADR 0017 预算例外作废） | ✅ 2026-12-08 提案落盘 |
+| **修订 0025** | 收窄为"mmnode 内部通道"，`ada_go` 不再引用 | ✅ 2026-12-08 |
+| **新 0027** | 插件清单单一 struct + 双校验器（说明为什么守住 `DisallowUnknownFields`） | ✅ 已接受（2026-12-08） |
+| **修订 0019** | `kind:"ui"` 与 `ui` 段的规则不变，但补充"内置 UI 插件也走 plugin.json" | ✅ 2026-12-08（ADR 0019 §7） |
 
 ADR 0026 必须回答的问题（AGENTS §12 要求至少两个替代方案）：
 - 替代 A：保留 ACP，只做插件收拢 → 否决理由：错误码抹平、回放无主更新是协议形状问题，收拢解决不了；
@@ -347,11 +347,50 @@ ADR 0026 必须回答的问题（AGENTS §12 要求至少两个替代方案）�
 
 命题二：插件统一
 ├── 要统一：清单(struct) + 信任(rank)          ❌ 不统一：装配(fiber vs slot)
-├── 阻塞只有 5 个字段 + 3 行代码：
-│     ada_t/plugin/plugin.go:191-193  无条件要求 ui 段
-│     ada_t/plugin/plugin.go:197-201  非 legacy 必须 caps 含 ui
-├── 代价：ada_plugin 488 → ~660 行（AGENTS 现规定 ≤550，需提预算）
-├── 删：host.go hasUI() 三次解析(120 行)、pluginTrust() keyring(40 行)
-├── 删：5 份内联 Manifest 字面量 → 5 份 plugin.json + embed
-└── 今天没有任何测试证明"同一份清单两边都能解析"——先补这个 golden
+├── 阻塞已清(P0–P3 已落地,ADR 0027):三行硬要求只剩一份并集 struct,无条件 ui 段要求已删
+├── 代价：ada_plugin 488 → 795 行(ADR 0027 把预算从 550 提到 800)
+├── 删：host.go hasUI() 三次解析、ada_t 的无条件 ui 段要求
+├── 已做：清单并集 struct、安装索引信任(P4)、内置 UI 插件 plugin.json + embed(P5)
+├── 待做：命题一 S0–S5（先决：ADR 0025 收窄为「mmnode 内部通道」）
+└── golden：ada_plugin/testdata/manifest/ 四份 fixture 由三个模块的测试共用
 ```
+
+---
+
+## 6. 实施进度
+
+> 按 §3 的顺序推进:先命题二 P0–P3,再命题一。每完成一段在本节追加一行,并指向证据。
+
+| 阶段 | 状态 | 落地内容 | 证据 |
+|---|---|---|---|
+| **P0** | ✅ 2026-12-08 | `ada_plugin/manifest.go`:并集 `PluginManifest` + `ValidateAgent`/`ValidateUI` + `Normalize`/UI 访问器;ADR 0027 | `ada_plugin/manifest_test.go`、`ada_plugin/testdata/manifest/` 四份 fixture |
+| **P1** | ✅ 2026-12-08 | `ada_go/platform/plugin.Manifest` 改为别名;caps/version/trust 语义留在 `platform/plugin.Validate` | `go test ./...`(ada_go) |
+| **P2** | ✅ 2026-12-08 | `ada_t/plugin.Manifest` 改为别名;删除「无条件要求 ui 段」;`VerifySignature` 改包级函数 | `ada_t/plugin`、`ada_t/internal/rt` 测试 |
+| **P3** | ✅ 2026-12-08 | 删除 `ada_chat` 的 `hasUI()` 三次解析;新增 `adat.CompilePluginManifest`,清单只解析一次 | `ada_chat/internal/plugins` 测试 |
+| **P4** | ✅ 2026-12-08 | `ada_chat` 启动时读各搜索根的 `index.json`;`PluginTrust.Index` 采信安装期 `trust`/`signed`(带摘要交叉核对),`PluginInfo` 暴露 `Trust`/`Signed`;无索引时退化为 keyring 开发模式并打日志 | `ada_t/install_index_test.go`、`ada_chat/internal/plugins`(TestPluginTrustFromIndex) |
+| **P5** | ✅ 2026-12-08 | 5 个内置 UI 插件改 `internal/plugins/builtin/<id>/plugin.json` + `go:embed`;清单走 `plugin.Parse`(与外部同一路径),组件 .aui 同目录,信任标 `builtin` | `ada_chat/internal/plugins`(builtin.go、TestBuiltinManifests) |
+| **S0** | ✅ 2026-12-08 | ACP 冻结:不再新增 ACP 方法;记录 `control-acp` 余量(1063/1150);ADR 0026 提案落盘,ADR 0025 收窄为「mmnode 内部通道」 | `ada_go/docs/rpc-control-layers.md` 冻结横幅、ADR 0026/0025、ADR 0017 状态 |
+| **S1** | ✅ 2026-12-08 | `seam/control` 补 `hello`、`session.cancel` 返回 `{cancelled}`、`session.load` 带 `history`/`updates`;`core/agent-control` 实现三条语义;ACP 适配器零改动继续走旧路径 | `plugins/seam/control/control_test.go`、`plugins/core/agent-control/control_test.go`(Hello/LoadWithHistory/Cancel) |
+| **S2** | ✅ 2026-12-08 | `provider/control-rpc` 帧/连接/端点;`platform/host/rpc` + `ADA_CONTROL_PROTOCOL` 双协议 CLI;`control-rpc/wire` 子包;桌面 `ada_chat` 的 `engine` 接口同时接 ACP 与 RPC(`internal/rpcclient`、`update_map.go`、反向审批形状转换) | `TestRPCServe`/`TestACPServe`、`ada_chat/internal/rpcclient` 与 `bot` 的映射/权限转换测试 |
+| **S3** | ✅ 2026-12-08 | 双跑等价:`TestProtocolEquivalence` 用同一个 replay preset 跑 ACP 与 RPC,断言能力清单、最终文本、工具 call/result 数、计划更新数与 `stopReason` 全部一致 | `platform/host/cli/protocol_equivalence_test.go` |
+| **S4a** | ✅ 2026-12-08 | `plugins/seam/host`(由 seam/acp 收窄:去 terminal/命名空间门禁,服务名 `host`、插件 id `seam-host`,已进 builtins 与 `examples/acp` preset);`provider/control-rpc` 补 `HostAdapter`(fs.read/fs.write/Invoke)与 `Asker`(ask.request/notify);`platform/host/rpc` 接线 | `plugins/provider/control-rpc/reverse_test.go`、`platform/catalog`、`TestProtocolEquivalence` |
+| **S4b** | ✅ 2026-12-08 | 删除 `control-acp`(1063)/`acpmap`(279)/`jsonrpc2`(366)、`platform/host/acp`、`seam/acp`、`ada_chat/internal/acp`;bridge `ada:acp` 改接 `seam/host`;`acp-helper` 去 `acp_run`、注入 `host`;preset/package/builtins 切 `seam-host`;CLI 与桌面唯一走 RPC(supervisor 直接消费 `control.Update`,审批拒绝/放行用 `control.PermissionDecision`) | `ada_go`/`ada_chat` 全量测试、`TestRPCServe`、bridge 工具测试、bot 反向请求(经 wire)测试 |
+| **S5** | ✅ 2026-12-08 | ADR 0018 增补「新通讯 seam 已按 0026 落地」、ADR 0017 作废、ADR 0026 转已接受;README/product-analysis/host-cli/packaging/seam 文档收口;`ada:acp`→`ada:host`、`acp-helper`→`host-helper`(含 `host_read_file`/`host_write_file`)命名统一 | 全仓 `grep` 残留检查、`seam-host.md`/`tool-host-helper.md`、`ada_go`/`ada_chat` 全量测试 |
+
+## 7. 结论
+
+命题一(自研 RPC 取代 ACP)与命题二(插件清单统一)的里程碑均已落地:
+
+- **命题二**:`ada_plugin.PluginManifest` 并集 + `ValidateAgent`/`ValidateUI`,两侧共享同一 fixture;
+  安装索引成为桌面信任来源;内置 UI 插件改走 `plugin.json` + embed。
+- **命题一**:ACP 三件套与 `seam/acp` 已删除(约 1700 行),自研 RPC(`control-rpc` + `host/rpc` +
+  `wire`)是唯一协议;桌面与 CLI 共用同一份编解码,事件零映射(`control.Update`),错误码原样过线;
+  反向能力在 `seam/host` 上重建,`terminal/*` 按 ADR 删除。
+- 历史 ACP 文档(ADR 0017/0018、`seam-acp.md`)保留为记录,不再作为实现指引。
+
+与文档原方案的两处偏差(均已写进 ADR 0027):
+
+1. **`ValidateAgent` 不含 `caps.Parse`/`version` 约束语义**——这两个词表属于 `ada_go`,
+   下推到被它依赖的 `ada_plugin` 会制造第二套实现;改由 `ada_go/platform/plugin.Validate` 叠加。
+2. **保留「带 `ui` 段 ⇒ `caps` 含 `ui`」**——ADR 0019 / AGENTS §5.4 明文要求,§2.6 P2 的「连这条一起删」
+   与 §4「ADR 0019 规则不变」自相矛盾;冲突时以红线为准。真正的阻塞点是「无条件要求 ui 段」,已删除。

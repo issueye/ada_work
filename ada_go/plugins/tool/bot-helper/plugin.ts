@@ -4,9 +4,9 @@
 // 直接拒绝,不回退到文件/日志等旁路。发送方由 ACP 会话绑定决定,模型只能选
 // 目标,不能伪造「我是谁」。
 //
-// 工具逻辑全部在 TS;宿主扩展调用走 ada:acp.invoke,会话 id 由桥自动补。
+// 工具逻辑全部在 TS;宿主扩展调用走 ada:host.invoke,会话 id 由桥自动补。
 
-import { caps, invoke } from "ada:acp"
+import { caps, invoke } from "ada:host"
 
 const LIST_TOOL = "bot_list"
 const SEND_TOOL = "bot_send"

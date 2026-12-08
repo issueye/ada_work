@@ -18,7 +18,7 @@
 | 隔离模式 | `copy`（默认，项目副本）/ `shared`（同目录，写集 + 基线 + 检测）/ `worktree`（git 分支，**默认关闭**）。 |
 | 任务隔离 | **每个任务一条独立会话**；任务会话默认只读，防止用户输入干扰任务（“接管”是 P1）。 |
 | 每机器人进程 | 团队成员**一人一进程**；`copy` 模式按任务起停（cwd = 任务副本），`shared`/`worktree` 按成员常驻。 |
-| 归属 | 编排与 UI 在 `ada_chat`；agent 侧只加一个 **TS** 工具插件 `team-helper`、一层 ACP 扩展调用桥 `ada:acp.invoke`（Go 底层），以及宿主环境变量（§8.1）。 |
+| 归属 | 编排与 UI 在 `ada_chat`；agent 侧只加一个 **TS** 工具插件 `team-helper`、一层 宿主扩展调用桥 `ada:host.invoke`（Go 底层），以及宿主环境变量（§8.1）。 |
 
 一句话：**项目组不是“群聊”，而是“leader 带一块共享工作区 + 一张任务板”**。群聊式 @成员、多人远程协作不在本期。
 
@@ -725,7 +725,7 @@ flowchart TB
     ACP[internal/acp<br/>extension: bot, team]
   end
   subgraph ada_go
-    TH[plugins/tool/team-helper<br/>TS 工具 + ada:acp.invoke]
+    TH[plugins/tool/team-helper<br/>TS 工具 + ada:host.invoke]
     CLI[platform/host/cli<br/>ADA_ACP_PLUGIN_DIRS / DISABLE]
     AG[agent-loop / tools / fs / mcp / skills]
   end
@@ -744,9 +744,9 @@ flowchart TB
 | `ada_chat/internal/bot` | `supervisor_team.go`（ACP 处理器）、`supervisor.go`（cwd/env/团队维度） | 把 ACP 调用映射到 App |
 | `ada_chat/internal/ui` | `team.go`、`team_dialog.go`、`team_board.go`；改 `sidebar.go`、`view.go`、`chat.go`、`composer.go` | 原生 Go UI，不进 ada_t 插件 |
 | `ada_chat/internal/acp` | initialize 的 extensions 增加 `"team"` | 客户端声明 |
-| `ada_go` | 新插件 `plugins/tool/team-helper`（**TS**）；`platform/bridge` 增加 `ada:acp.invoke`；`platform/host/cli` 四个环境变量；catalog/打包清单 | 工具逻辑在 TS；Go 只补 ACP 扩展调用与宿主覆盖 |
-| `ada_go/platform/bridge` | `ada:acp.invoke`（含阻塞期心跳） | 底层能力，不含团队业务 |
-| `ada_go/docs` | 新增 `tool-team-helper.md`；`host-cli.md` 补四个变量；`seam-acp.md`/`plugin-authoring.md` 补 `ada:acp.invoke` | 契约文档 |
+| `ada_go` | 新插件 `plugins/tool/team-helper`（**TS**）；`platform/bridge` 增加 `ada:host.invoke`；`platform/host/cli` 四个环境变量；catalog/打包清单 | 工具逻辑在 TS；Go 只补 ACP 扩展调用与宿主覆盖 |
+| `ada_go/platform/bridge` | `ada:host.invoke`（含阻塞期心跳） | 底层能力，不含团队业务 |
+| `ada_go/docs` | 新增 `tool-team-helper.md`；`host-cli.md` 补四个变量；`seam-acp.md`/`plugin-authoring.md` 补 `ada:host.invoke` | 契约文档 |
 | `ada_chat/docs` | 本文；README 增加“项目组”一节（实现后） | |
 
 **为什么编排放在 ada_chat 而不是 ada_go 的 `core/team`：**
@@ -932,12 +932,12 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 新增 **TS** 工具插件 `ada_go/plugins/tool/team-helper`，与 `ask-helper`/`subagent-helper` 同构：
 
 - `kind: "ts"`，`inject: tools + acp`，入口 `plugin.ts`；
-- 调用链：`plugin.ts` → `ada:acp.invoke("team/assign", {...})` → 宿主 ACP 反向方法；`sessionId` 由桥从当前工具调用自动补，脚本不能伪造归属；
+- 调用链：`plugin.ts` → `ada:host.invoke("team/assign", {...})` → 宿主反向方法；`sessionId` 由桥从当前工具调用自动补，脚本不能伪造归属；
 - 只在 client 声明 `team` 扩展时可用；没有连接/没有扩展/不在项目组时**明确拒绝**，不回退到文件旁路；
 - 工具名与 ACP 方法一一对应，参数基本透传；结果文案/截断/`details` 都在 TS 里做；
-- **Go 只加底层能力**：`platform/bridge` 的 `ada:acp.invoke`（通用扩展调用）与 P1 的 `policy/write-lease`（TS 不能注册 fs 装饰器）；工具逻辑不写 Go。
+- **Go 只加底层能力**：`platform/bridge` 的 `ada:host.invoke`（通用扩展调用）与 P1 的 `policy/write-lease`（TS 不能注册 fs 装饰器）；工具逻辑不写 Go。
 
-> `bot-helper` 已经迁到 TS，和 `team-helper` 使用同一个 `ada:acp.invoke` 桥；工具逻辑不再写 Go。
+> `bot-helper` 已经迁到 TS，和 `team-helper` 使用同一个 `ada:host.invoke` 桥；工具逻辑不再写 Go。
 
 | 工具 | 用途 | 关键参数 |
 |---|---|---|
@@ -998,12 +998,12 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 
 实现位置：`cmdACP` 里 `loadTarget` 之后、`permissionOverride` 之前；只影响 ACP 进程，不影响 `ada agent`/CLI。目录缺失忽略；目录里清单非法时报错退出（不能静默半装配）。`ADA_ACP_MCP_FILE` 在 `bindWorkspaceToCwd` 之后覆盖 `mcp-client.file`；`ADA_ACP_MEMORY_FILE` 同位置覆盖 `memory-helper.path`。
 
-### 8.2 `ada:acp.invoke`：TS 调用宿主扩展的底层桥
+### 8.2 `ada:host.invoke`：TS 调用宿主扩展的底层桥
 
-`bot-helper` 原先之所以是 Go，是因为脚本侧只能调用 `ada:acp` 的标准反向能力（read/write/run），不能调用宿主自定义的 `bot/*`。现在补上 `ada:acp.invoke`，`bot-helper` 与 `team-helper` 都留在 TS：
+`bot-helper` 原先之所以是 Go，是因为脚本侧只能调用 `ada:host` 的标准反向能力（read/write），不能调用宿主自定义的 `bot/*`。现在补上 `ada:host.invoke`，`bot-helper` 与 `team-helper` 都留在 TS：
 
 ```ts
-import { invoke } from "ada:acp"
+import { invoke } from "ada:host"
 
 // 自动补 sessionId；返回值是宿主 ACP 结果的 JSON
 const task = invoke("team/assign",
@@ -1016,7 +1016,7 @@ Go 侧：
 - `platform/bridge/acp_module.go` 增加 `hostAcpInvoke(ctx, reg, toolsReg, call, method, paramsJSON, progressText)`；
 - 取 `acp.Registry` 的 client，类型断言 `acp.HostInvoker`（没有连接/不支持扩展时返回明确错误）；
 - 命名空间必须已由 client 在 initialize 里声明（`HostInvoker.Invoke` 已强制），参数里禁止自带 `sessionId`（由桥填当前会话）；
-- `plugin.go` 编译 `ada:acp` 时增加 `invoke` 导出，返回 `JSON.parse(...)`；仅当插件 `inject` 了 `acp` 才可用；
+- `plugin.go` 编译 `ada:host` 时增加 `invoke` 导出，返回 `JSON.parse(...)`；仅当插件 `inject` 了 `acp` 才可用；
 - 错误映射：未声明扩展 → `denied`，其余 → `error`，TS 工具结果统一格式化。
 
 **心跳为什么在 Go，不在 TS**：`invoke` 和 `ada:fs` 一样是同步宿主调用；它阻塞期间 JS 事件循环不跑，`setInterval` 不会触发。所以桥在等待 `Invoke` 返回期间自己起一个 20 秒 ticker，用当前 `tools.CallInfo` 调 `tools.Registry.ReportProgress`：
@@ -1095,7 +1095,7 @@ stateDiagram-v2
 处理（复用已有的工具进度通知，不改 supervisor 的空闲判定）：
 
 - `team-helper`（TS）给 `team_assign` / `team_wait` 的工具定义设 `timeoutMs: 25 * 60 * 1000`（默认工具超时只有 30 秒，必须放宽）；
-- 调用 `ada:acp.invoke("team/assign", …, { progress: "等待 小B 完成…" })`；桥在阻塞期间每 20 秒自动发一次 `tools/progress`（§8.2），TS 不需要自己起定时器；
+- 调用 `ada:host.invoke("team/assign", …, { progress: "等待 小B 完成…" })`；桥在阻塞期间每 20 秒自动发一次 `tools/progress`（§8.2），TS 不需要自己起定时器；
 - 它走 `tools/progress` → `control.UpdateToolProgress` → ACP `tool/progress` 通知；宿主的 `acpNotification` 会 `r.touch()`，2 分钟空闲计时被重置；
 - 心跳 goroutine 在 handler 返回或 ctx 结束时退出；进度文本同时让 leader 的工具卡显示“正在等待谁”；
 - 等待上限 25 分钟（小于 30 分钟的轮次上限）；超时返回 `running`，成员继续执行，结果用 `team_tasks` / `team_result` 查看；
@@ -1332,7 +1332,7 @@ stateDiagram-v2
 | 测试 | 覆盖 |
 |---|---|
 | `bridge/team_helper_test.go` | TS `plugin.ts` 装载/编译；扩展缺失/无连接拒绝；参数校验；结果文案；`wait:false`；`writeSet` 透传 |
-| `bridge/acp_invoke_test.go` | `ada:acp.invoke` 绑定会话、禁止 sessionId、未知命名空间拒绝、结果 JSON、阻塞期间心跳 |
+| `bridge/acp_invoke_test.go` | `ada:host.invoke` 绑定会话、禁止 sessionId、未知命名空间拒绝、结果 JSON、阻塞期间心跳 |
 | `cli` 测试 | 额外插件目录装配、目录缺失忽略、id 冲突报错、disable 生效、`ADA_ACP_MCP_FILE`、`ADA_ACP_MEMORY_FILE` |
 | `policy/write-lease`（P1） | 租约解析、越界拒绝、无租约放行、保留路径、过期租约 |
 | catalog/清单 | TS 插件清单与 `plugins/tool/team-helper` 目录一致；打包包含 `plugin.ts`；文档存在 |
@@ -1358,7 +1358,7 @@ stateDiagram-v2
 
 ### P0（必须）
 
-1. **ada_go**：TS `team-helper` + `ada:acp.invoke` 底层桥 + 四个环境变量 + catalog/打包 + 文档/契约测试；重建发布包。
+1. **ada_go**：TS `team-helper` + `ada:host.invoke` 底层桥 + 四个环境变量 + catalog/打包 + 文档/契约测试；重建发布包。
 2. **app**：Team/TeamTask/TeamMemory 数据模型；有效工作区；任务派发/完成/排队/超时/取消；幂等；前置说明；**默认 copy 副本、应用/冲突、个人记忆私有文件、团队记忆原子写、工作区锁**；shared 写入集/基线/检测作为可选模式。
 3. **bot**：ACP `team/*` 处理器；cwd/env（copy 任务级进程）；`InstanceKey` 团队/任务维度；等待心跳；shared 租约文件生命周期。
 4. **ui**：侧栏项目组、创建/编辑对话框、团队页、任务板、任务只读会话、团队/个人记忆管理、副本/冲突徽标/详情。
@@ -1459,7 +1459,7 @@ ada_chat/internal/ui/team_dialog.go       创建/编辑/记忆对话框
 ada_chat/internal/ui/team_board.go        任务板与冲突详情
 ada_chat/docs/team.md                     本文档
 ada_go/plugins/tool/team-helper/          plugin.json + plugin.ts（TS）+ 测试在 bridge
-ada_go/platform/bridge/acp_module.go     ada:acp.invoke（含阻塞期心跳）
+ada_go/platform/bridge/acp_module.go     ada:host.invoke（含阻塞期心跳）
 ada_go/platform/bridge/plugin.go         注入 invoke
 ada_go/platform/host/cli/cli.go          四个环境变量覆盖
 ada_go/plugins/policy/write-lease/         P1：Go fs 租约策略 + 测试（TS 不能注册 fs 装饰器）

@@ -1,6 +1,6 @@
 package bridge_test
 
-// team-helper 是 TS 插件:team/info 与 team_memory_* 都经 ada:acp.invoke 走宿主。
+// team-helper 是 TS 插件:team/info 与 team_memory_* 都经 ada:host.invoke 走宿主。
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
-	acp "github.com/issueye/ada_go_v2/plugins/seam/acp"
+	acp "github.com/issueye/ada_go_v2/plugins/seam/host"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
@@ -28,17 +28,6 @@ func (f *fakeTeamHost) ReadTextFile(context.Context, string, string, int, int) (
 	return "", nil
 }
 func (f *fakeTeamHost) WriteTextFile(context.Context, string, string, string) error { return nil }
-func (f *fakeTeamHost) CreateTerminal(context.Context, string, acp.TerminalRequest) (string, error) {
-	return "", nil
-}
-func (f *fakeTeamHost) TerminalOutput(context.Context, string, string) (acp.TerminalOutput, error) {
-	return acp.TerminalOutput{}, nil
-}
-func (f *fakeTeamHost) WaitForExit(context.Context, string, string) (acp.ExitStatus, error) {
-	return acp.ExitStatus{}, nil
-}
-func (f *fakeTeamHost) KillTerminal(context.Context, string, string) error    { return nil }
-func (f *fakeTeamHost) ReleaseTerminal(context.Context, string, string) error { return nil }
 
 func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params map[string]any, out any) error {
 	f.calls++

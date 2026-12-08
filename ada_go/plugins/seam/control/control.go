@@ -8,7 +8,7 @@
 //   - TS 实现:插件 ctx.provide("control", { invoke(method, params) {...} }),
 //     bridge 会把它包装成 Invoker 后再注册,插件系统本身不变。
 //
-// 协议适配层(control-acp)只依赖 Client,不关心底层是 Go 还是 TS。
+// 协议适配层(provider/control-rpc)只依赖 Client,不关心底层是 Go 还是 TS。
 package control
 
 import (
@@ -24,6 +24,9 @@ const ServiceName = "control"
 
 // 控制方法名。Go 与 TS 实现必须实现同一组方法。
 const (
+	// MethodHello 是握手:交换版本、扩展与能力,取代 ACP 的 initialize(不建立会话)。
+	MethodHello = "hello"
+
 	MethodSessionCreate     = "session.create"
 	MethodSessionLoad       = "session.load"
 	MethodSessionList       = "session.list"
@@ -72,6 +75,27 @@ type SessionInfo struct {
 	Cwd       string    `json:"cwd,omitempty"`
 	CreatedAt time.Time `json:"createdAt,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+}
+
+// HelloRequest 是宿主发起的握手请求。
+type HelloRequest struct {
+	ClientName string          `json:"clientName,omitempty"`
+	Extensions []string        `json:"extensions,omitempty"`
+	Features   map[string]bool `json:"features,omitempty"`
+}
+
+// ServerCaps 是 agent 在 hello 里报告的能力;空列表表示「未枚举」,不是「不支持」。
+type ServerCaps struct {
+	Tools   []string `json:"tools,omitempty"`
+	Plugins []string `json:"plugins,omitempty"`
+}
+
+// HelloReply 是 hello 的结果。
+type HelloReply struct {
+	Server     string     `json:"server"`
+	Version    string     `json:"version,omitempty"`
+	Caps       ServerCaps `json:"caps,omitempty"`
+	Extensions []string   `json:"extensions,omitempty"`
 }
 
 // CreateRequest 创建一个新会话。
@@ -123,6 +147,24 @@ type TurnResult struct {
 	Usage      *TurnUsage `json:"usage,omitempty"`
 }
 
+// CancelReply 是 session.cancel 的结果:cancelled 表示确实中断了一轮在跑的 prompt。
+type CancelReply struct {
+	Cancelled bool `json:"cancelled"`
+}
+
+// LoadRequest 是 session.load 的参数。History=true 时结果里带 Updates(一次往返拿会话 + 历史)。
+type LoadRequest struct {
+	SessionID string `json:"sessionId"`
+	Cwd       string `json:"cwd,omitempty"`
+	History   bool   `json:"history,omitempty"`
+}
+
+// LoadReply 是带历史的加载结果:Session 与 Updates 同回,Updates 按 seq 升序。
+type LoadReply struct {
+	Session SessionInfo `json:"session"`
+	Updates []Update    `json:"updates,omitempty"`
+}
+
 // ContextInjected 是 UpdateContext 的载荷:agent 侧注入策略已经把 Text 并入请求,
 // 这里只是把它报给宿主展示(宿主不会再 session/inject 一次)。
 type ContextInjected struct {
@@ -138,6 +180,45 @@ type Update struct {
 	TurnID    string          `json:"turnId,omitempty"`
 	Kind      string          `json:"kind"`
 	Data      json.RawMessage `json:"data,omitempty"`
+}
+
+// CoerceUpdate 归一 control/update 的载荷:Go 实现发 Update,TS 实现/策略插件经
+// ctx.emit 发普通对象(JS 没有 Go 类型)。两个适配器必须共用这份逻辑,否则
+// 同一个 TS 控制在 ACP 与 RPC 两条线上会得到不同事件。
+func CoerceUpdate(v any) (Update, bool) {
+	switch u := v.(type) {
+	case Update:
+		return u, true
+	case map[string]any:
+		out := Update{
+			SessionID: stringOf(u["sessionId"]),
+			TurnID:    stringOf(u["turnId"]),
+			Kind:      stringOf(u["kind"]),
+		}
+		if out.Kind == "" {
+			return Update{}, false
+		}
+		// data 可能是已编码的 JSON 字符串,也可能是对象:两种都归一成 RawMessage。
+		switch d := u["data"].(type) {
+		case nil:
+		case string:
+			if json.Valid([]byte(d)) {
+				out.Data = json.RawMessage(d)
+			}
+		default:
+			if b, err := json.Marshal(d); err == nil {
+				out.Data = b
+			}
+		}
+		return out, true
+	default:
+		return Update{}, false
+	}
+}
+
+func stringOf(v any) string {
+	s, _ := v.(string)
+	return s
 }
 
 // 权限选项的语义类别;协议适配器据此判断「允许 / 拒绝」,不靠文案猜。
@@ -162,7 +243,7 @@ type PermissionRequest struct {
 	Tool       string `json:"tool,omitempty"`
 	ToolCallID string `json:"toolCallId,omitempty"`
 	// Backend 指定审批人;空表示由 approval 取默认审批人。
-	// ACP 场景下调用方应显式传 control-acp 的审批人名,避免与宿主审批人混淆。
+	// 协议适配层应显式传自己的审批人名(如 control-rpc),避免与宿主审批人混淆。
 	Backend string             `json:"backend,omitempty"`
 	Title   string             `json:"title"`
 	Detail  string             `json:"detail,omitempty"`
@@ -202,6 +283,19 @@ func (c *Client) invoke(ctx context.Context, method string, params any) (json.Ra
 	return c.inv.Invoke(ctx, method, b)
 }
 
+// Hello 交换版本、扩展与能力。它不建立会话,可以重复调用。
+func (c *Client) Hello(ctx context.Context, req HelloRequest) (HelloReply, error) {
+	out, err := c.invoke(ctx, MethodHello, req)
+	if err != nil {
+		return HelloReply{}, err
+	}
+	var rep HelloReply
+	if err := json.Unmarshal(out, &rep); err != nil {
+		return HelloReply{}, Invalid("hello 结果非法: " + err.Error())
+	}
+	return rep, nil
+}
+
 func (c *Client) Create(ctx context.Context, req CreateRequest) (SessionInfo, error) {
 	out, err := c.invoke(ctx, MethodSessionCreate, req)
 	if err != nil {
@@ -230,6 +324,23 @@ func (c *Client) Load(ctx context.Context, id string, cwd ...string) (SessionInf
 		return SessionInfo{}, Invalid("session.load 结果非法: " + err.Error())
 	}
 	return info, nil
+}
+
+// LoadWithHistory 是 session.load 的新语义:一次请求同时拿到会话与历史更新。
+//
+// 与 Load 的差别只是参数里的 history 标记;引入它是为了让「回放」不再依赖
+// 一串无主更新(ACP 的 session/load 就是这样丢更新的)。
+func (c *Client) LoadWithHistory(ctx context.Context, req LoadRequest) (LoadReply, error) {
+	req.History = true
+	out, err := c.invoke(ctx, MethodSessionLoad, req)
+	if err != nil {
+		return LoadReply{}, err
+	}
+	var rep LoadReply
+	if err := json.Unmarshal(out, &rep); err != nil {
+		return LoadReply{}, Invalid("session.load 结果非法: " + err.Error())
+	}
+	return rep, nil
 }
 
 func (c *Client) List(ctx context.Context) ([]SessionInfo, error) {
@@ -287,9 +398,17 @@ func (c *Client) History(ctx context.Context, sessionID string) ([]Update, error
 	return list, nil
 }
 
-func (c *Client) Cancel(ctx context.Context, sessionID string) error {
-	_, err := c.invoke(ctx, MethodSessionCancel, map[string]string{"sessionId": sessionID})
-	return err
+// Cancel 中断会话当前的 prompt,返回是否真的有一轮在跑(取消成功)。
+func (c *Client) Cancel(ctx context.Context, sessionID string) (bool, error) {
+	out, err := c.invoke(ctx, MethodSessionCancel, map[string]string{"sessionId": sessionID})
+	if err != nil {
+		return false, err
+	}
+	var rep CancelReply
+	if err := json.Unmarshal(out, &rep); err != nil {
+		return false, Invalid("session.cancel 结果非法: " + err.Error())
+	}
+	return rep.Cancelled, nil
 }
 
 func (c *Client) RequestPermission(ctx context.Context, req PermissionRequest) (PermissionDecision, error) {

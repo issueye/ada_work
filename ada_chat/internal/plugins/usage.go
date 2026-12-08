@@ -8,12 +8,7 @@ package plugins
 // 与任务面板(chat-todo)走同一条编译、能力白名单与事件通道。
 
 import (
-	_ "embed"
 	"fmt"
-
-	"github.com/issueye/ada_plugin"
-	"github.com/issueye/ada_t"
-	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
 )
@@ -34,34 +29,12 @@ type UsageInfo struct {
 	Model         string `json:"model"`
 }
 
-//go:embed UsageCard.aui
-var usageAUI string
-
 const usagePluginID = "chat-usage"
 
-// loadBuiltinUsage 编译并装载内置用量插件;源码随二进制嵌入,属构建期资源。
+// loadBuiltinUsage 装载内置用量插件:清单在 builtin/chat-usage/plugin.json,
+// 组件源码在同目录的 UsageCard.aui,二者都随二进制嵌入。
 func (h *Host) loadBuiltinUsage() error {
-	pkg, err := adat.CompileSource("UsageCard.aui", usageAUI)
-	if err != nil {
-		return fmt.Errorf("编译用量组件: %w", err)
-	}
-	m := &plugin.Manifest{
-		ID: usagePluginID, Name: "用量", Version: "0.1.0", Kind: "ui",
-		Caps: []string{"ui"},
-		UI: &ada_plugin.Spec{
-			APIVersion: ada_plugin.APIVersion, Dir: ".", Entry: "UsageCard",
-			Components:   []string{"UsageCard"},
-			Slots:        []ada_plugin.Slot{{Slot: SlotComposerStats, Component: "UsageCard", Order: 10}},
-			Capabilities: []string{"host.usage.get"},
-		},
-	}
-	if err := h.checkCapabilities(m); err != nil {
-		return err
-	}
-	if _, err := h.adat.LoadBuiltinPlugin(pkg, m); err != nil {
-		return fmt.Errorf("装载用量插件: %w", err)
-	}
-	return nil
+	return h.loadBuiltin(usagePluginID, "用量插件")
 }
 
 // usageInfoOf 把会话最近一轮用量转成插件可见的快照。

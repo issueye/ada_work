@@ -5,7 +5,6 @@ package plugins
 // agent 侧的 provider/mcp-client 默认读同一个文件,因此桌面改完、重启机器人进程即可生效。
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,14 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-
-	"github.com/issueye/ada_plugin"
-	"github.com/issueye/ada_t"
-	"github.com/issueye/ada_t/plugin"
 )
-
-//go:embed McpCard.aui
-var mcpAUI string
 
 const (
 	mcpPluginID = "chat-mcp"
@@ -58,29 +50,10 @@ type mcpDoc struct {
 	McpServers map[string]MCPServerInfo `json:"mcpServers,omitempty"`
 }
 
-// loadBuiltinMCP 编译并装载自绘弹窗的 MCP 管理组件。
+// loadBuiltinMCP 装载自绘弹窗的 MCP 管理组件:清单与 McpCard.aui 都在
+// builtin/chat-mcp/ 下随二进制嵌入,解析/编译走与外部插件相同的入口。
 func (h *Host) loadBuiltinMCP() error {
-	pkg, err := adat.CompileSource("McpCard.aui", mcpAUI)
-	if err != nil {
-		return fmt.Errorf("编译 MCP 管理组件: %w", err)
-	}
-	m := &plugin.Manifest{
-		ID: mcpPluginID, Name: "MCP 服务器", Version: "0.1.0", Kind: "ui",
-		Caps: []string{"ui"},
-		UI: &ada_plugin.Spec{
-			APIVersion: ada_plugin.APIVersion, Dir: ".", Entry: "McpCard",
-			Components:   []string{"McpCard"},
-			Slots:        []ada_plugin.Slot{{Slot: SlotDialogLayer, Component: "McpCard", Order: 10, Title: "MCP 服务器", Width: 640}},
-			Capabilities: []string{"host.mcp.get", "host.mcp.save", "host.mcp.test"},
-		},
-	}
-	if err := h.checkCapabilities(m); err != nil {
-		return err
-	}
-	if _, err := h.adat.LoadBuiltinPlugin(pkg, m); err != nil {
-		return fmt.Errorf("装载 MCP 管理插件: %w", err)
-	}
-	return nil
+	return h.loadBuiltin(mcpPluginID, "MCP 管理插件")
 }
 
 // mcpWorkspace 取当前会话所属机器人的工作区;没有会话时不猜目录。
