@@ -266,8 +266,6 @@ func (h *localHost) provide(name string, svc *jsrt.Service) error {
 }
 
 // serviceNames 返回已提供服务的名字(排序),供 CLI 的 --list-services。
-//
-//lint:ignore U1000 预留给 mmnode CLI 的 --list-services,目前无调用点
 func (h *localHost) serviceNames() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -448,7 +446,6 @@ func (h *localHost) tool(name, summary string, _ map[string]any, readOnly bool, 
 
 // toolNames 返回已注册的工具名(排序),供 CLI 的 --list-tools。
 //
-//lint:ignore U1000 预留给 mmnode CLI 的 --list-tools,目前无调用点
 func (h *localHost) toolNames() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()

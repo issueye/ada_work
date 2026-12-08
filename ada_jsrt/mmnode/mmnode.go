@@ -81,6 +81,9 @@ type Options struct {
 	// 为什么不直接读 os.Stdin:serve 模式下 stdin 是 IPC 帧的通道,绝不能当成脚本文本输入;
 	// 由调用方(CLI)决定要不要给,mmnode 只负责把它包装成异步读。
 	Stdin io.Reader
+	// ListOnly 装配完就返回,不执行 main/apply(供 `--list-tools`/`--list-services`)。
+	// 它不影响脚本顶层,也不改变权限:列清单不是另一种运行模式。
+	ListOnly bool
 	// Watch 打开 `--watch`:每次跑完等依赖图变化再跑,直到 ctx 结束(ADR 0029)。
 	// 默认关闭:它只服务本地开发,批处理与 serve 不该继承这个行为。
 	Watch bool
@@ -131,6 +134,10 @@ type Result struct {
 	Exports []string
 	// Artifact 是这次运行实际装配的产物,可用于 `build` 与缓存。
 	Artifact *compile.Artifact
+	// Services 是装配期已提供的服务名(排序),供 `--list-services`。
+	Services []string
+	// Tools 是装配期已注册的工具名(排序),供 `--list-tools`。
+	Tools []string
 	// Err 是导致非零退出码的错误(退出请求时为 nil)。
 	Err error
 }
@@ -156,10 +163,37 @@ func runArtifact(ctx context.Context, opts Options, art *compile.Artifact, entry
 		res.ExitCode, res.Err = ExitFailed, err
 		return res, err
 	}
-	_ = host
-
 	res.Exports = rt.Exports()
+	if opts.ListOnly {
+		// 列清单不是另一种运行模式:清单来自 apply(注册在这一步),但 main 不执行 ——
+		// 「看一眼有什么工具」不该顺带把程序跑起来。
+		if hasExport(res.Exports, "apply") {
+			cfg := opts.Config
+			if cfg == nil {
+				cfg = map[string]any{}
+			}
+			if _, applyErr := rt.CallWithHost(ctx, "apply", cfg); applyErr != nil {
+				_ = effects.close(ctx)
+				_ = rt.Close(context.Background())
+				res.ExitCode, res.Err = ExitFailed, applyErr
+				return res, res.Err
+			}
+			res.Services = host.serviceNames()
+			res.Tools = host.toolNames()
+		}
+		effectErrs := effects.close(ctx)
+		closeErr := rt.Close(context.Background())
+		res.Err = firstErr(closeErr, joinErrs(effectErrs))
+		if res.Err != nil {
+			res.ExitCode = ExitFailed
+		}
+		return res, res.Err
+	}
+
 	code, callErr := dispatch(ctx, rt, opts, res.Exports)
+	// 清单在入口执行之后再读:注册发生在 apply 里(诊断与 --list-* 都依赖这一点)。
+	res.Services = host.serviceNames()
+	res.Tools = host.toolNames()
 	// 先跑清理(逆序),再关运行时:清理里可能还要用 node:fs 与 ctx.emit。
 	effectErrs := effects.close(ctx)
 	closeErr := rt.Close(context.Background())
@@ -332,6 +366,15 @@ func BuildArtifact(opts Options) (*compile.Artifact, string, error) {
 // 合成入口存在两个理由:console 必须先于用户代码定义(否则模块顶层就调不到),
 // 以及给程序和插件两种形态一个共同的文件名(Artifact.Entry 必须真实存在于 Files)。
 func compileWith(opts Options, userEntry string, sources map[string]string) (*compile.Artifact, error) {
+	if opts.ForPlugin {
+		// 插件产物不能依赖 mmnode:*:插件宿主不注册它们(设计 §4.12)。这里提前失败,
+		// 而不是让装配期在 Link 阶段报一句「无法解析 mmnode:ipc」。
+		for name, src := range sources {
+			if strings.Contains(src, "\"mmnode:") {
+				return nil, fmt.Errorf("mmnode: %s 引用了 mmnode:* 模块;插件产物里不可用(它们只在 serve/嵌入模式注册)", name)
+			}
+		}
+	}
 	sources[globalsFile] = globalsSource()
 	sources[entryFile] = entrySource(userEntry, opts.ForPlugin)
 	return compile.Build(moduleID(userEntry), entryFile, sources, compile.Options{

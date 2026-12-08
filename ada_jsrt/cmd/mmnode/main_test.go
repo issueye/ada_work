@@ -155,6 +155,35 @@ func TestCheckReportsModules(t *testing.T) {
 	}
 }
 
+// TestListToolsAndServices 守住 P3 的 `--list-tools/--list-services`:列清单不执行 main。
+func TestListToolsAndServices(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"script.ts": `export function apply(ctx: any) {
+  ctx.tool({ name: "alpha", summary: "工具" }, () => null)
+  ctx.provide("svc/one", { ping() { return "pong" } })
+}
+export function main(): number { console.log("main-was-called"); return 0 }
+`,
+	})
+	var stdout, stderr bytes.Buffer
+	if code := run("run", []string{"script.ts", "--root", root, "--list-tools"}, &stdout, &stderr); code != mmnode.ExitOK {
+		t.Fatalf("--list-tools 应成功,实际 %d(%s)", code, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "alpha") {
+		t.Fatalf("应列出工具 alpha:\n%s", out)
+	}
+	if strings.Contains(out, "main-was-called") {
+		t.Fatalf("列清单不该执行 main:\n%s", out)
+	}
+	var out2, err2 bytes.Buffer
+	if code := run("run", []string{"script.ts", "--root", root, "--list-services"}, &out2, &err2); code != mmnode.ExitOK {
+		t.Fatalf("--list-services 应成功,实际 %d(%s)", code, err2.String())
+	}
+	if !strings.Contains(out2.String(), "svc/one") {
+		t.Fatalf("应列出服务 svc/one:\n%s", out2.String())
+	}
+}
 // TestCheckFailsOnSpecProblems 守住「规范问题按失败退出」:CI 不该静默放行。
 func TestCheckFailsOnSpecProblems(t *testing.T) {
 	root := writeTree(t, map[string]string{

@@ -102,6 +102,8 @@ type prelude struct {
 	cache    bool
 	watch    bool
 	watchInt string
+	listTools    bool
+	listServices bool
 	verbose  bool
 }
 
@@ -130,6 +132,8 @@ func registerPrelude(p *prelude, fs *flag.FlagSet) {
 	fs.BoolVar(&p.cache, "cache", false, "复用 .mmnode/cache 里的编译产物(同一输入 → 同一产物)")
 	fs.BoolVar(&p.watch, "watch", false, "文件变化重跑(ADR 0029:按 mtime 采样,默认 200ms)")
 	fs.StringVar(&p.watchInt, "watch-interval", "", "采样间隔(50ms–5s,默认 200ms)")
+	fs.BoolVar(&p.listTools, "list-tools", false, "只装配并打印 ctx.tool 注册的工具名,不执行 main/apply")
+	fs.BoolVar(&p.listServices, "list-services", false, "只装配并打印 ctx.provide 注册的服务名,不执行 main/apply")
 	fs.BoolVar(&p.verbose, "v", false, "打印装载与产物信息到 stderr")
 }
 
@@ -212,6 +216,7 @@ func (p prelude) options() (mmnode.Options, error) {
 		KeepAlive: p.keep,
 		Cache:     p.cache,
 		Watch:     p.watch,
+		ListOnly:  p.listTools || p.listServices,
 	}
 	if p.timeout != "" {
 		d, err := parseDuration(p.timeout)
@@ -346,6 +351,16 @@ func cmdRun(argv []string, stdout, stderr io.Writer) int {
 	res, runErr := mmnode.WatchRun(ctx, opts)
 	if runErr != nil && res.ExitCode != mmnode.ExitOK {
 		reportError(stderr, runErr)
+	}
+	if p.listTools {
+		for _, name := range res.Tools {
+			fmt.Fprintln(stdout, name)
+		}
+	}
+	if p.listServices {
+		for _, name := range res.Services {
+			fmt.Fprintln(stdout, name)
+		}
 	}
 	if p.verbose {
 		fmt.Fprintf(stdout, "entry=%s exports=%v exit=%d\n", res.Entry, res.Exports, res.ExitCode)
@@ -646,6 +661,8 @@ func usage(w io.Writer) {
   --cache                   复用 .mmnode/cache 的编译产物(同一输入 → 同一产物)
   --watch                   文件变化重跑(mtime 采样,默认 200ms;ADR 0029)
   --watch-interval <dur>    采样间隔(50ms–5s;默认 200ms)
+  --list-tools              只装配并打印注册的工具名(不执行 main/apply)
+  --list-services           只装配并打印注册的服务名(不执行 main/apply)
   -v                        打印装载与产物信息到 stderr
 
 build 专用:
