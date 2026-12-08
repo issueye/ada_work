@@ -293,7 +293,8 @@ func errorsIsTimeout(err error) bool  { return errors.Is(err, context.DeadlineEx
 func errorsIsCanceled(err error) bool { return errors.Is(err, context.Canceled) }
 
 // Plugin 返回 seam/ask 插件:只提供 Registry 服务,不连接任何通道。
-func Plugin() kernel.Plugin {	return kernel.Func("seam-ask", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
+func Plugin() kernel.Plugin {
+	return kernel.Func("seam-ask", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
 		_, err := ctx.Provide(ServiceName, NewRegistry(), kernel.WithVersion(1), kernel.WithKind("object"))
 		return nil, err
 	}).WithProvide(ServiceName)

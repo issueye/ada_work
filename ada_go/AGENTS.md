@@ -289,7 +289,7 @@ platform/host/*   ✓→ 全部
 | 范围 | 预算 | 理由 |
 |---|---|---|
 | `platform/kernel/` | ≤ 3000 行 | 内核越厚，插件越难替换 |
-| `platform/host/*` | ≤ 2700 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1700，ADR 0002 + ADR 0022） | 宿主只做映射；CLI 的参数解析/输出计入预算，拆分包后回滚例外 |
+| `platform/host/*` | ≤ 2700 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1700，ADR 0002 + ADR 0022） | 宿主只做映射；CLI 的参数解析/输出计入预算。install 家族命令在 `platform/install/cli`、ACP 映射在 `plugins/provider/acpmap`，所以这两条阈值已有余量（ADR 0022 §7）；预算按**目录整树**统计，拆子目录不算拆分 |
 | 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`control-acp` ≤ 1150，ADR 0017;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020;`fs-local` ≤ 880，ADR 0022） | 混装说明该拆;例外有复议日期 |
 | 单个 seam 包 | ≤ 400 行（只有类型/错误/事件名） | 出现实现即违规 |
 | `ada_plugin/`（UI 插件契约，独立 module） | ≤ 550 行 | 只放 ui 段/产物摘要/签名信封;领域实现进 ada_t |

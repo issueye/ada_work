@@ -5,7 +5,8 @@
 ## 1. 范围
 
 ```
-platform/host/cli/    命令实现:参数解析、输出、退出码
+platform/host/cli/        装配类命令:plan / up / inspect / agent / acp / caps / check / serve*
+platform/install/cli/     install 家族:verify / install / upgrade / uninstall / list / rollback / repo / update
 cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 ```
 
@@ -14,6 +15,15 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 - **可测试**:`Run(args, out, errOut)` 注入 writer,测试不必启动子进程;
 - **可嵌入**:其它宿主(desktop/server)可以复用同一套命令;
 - **只做映射**:不做业务,业务仍在内核/插件/基础设施。
+
+**为什么 install 家族单独一个包**:装配类命令要读 preset、起 kernel;install 家族只面对
+插件目录与安装根,不碰 kernel。放在一起时 `host/cli` 会随「安装/签名/仓库」这类功能
+一起变厚,而 AGENTS §5.3 的 host 预算按**目录整树**统计——子目录也会计入,所以只能真的
+移出 `platform/host`。`installcli.Runner` 只持有一个 `printUsage` 回调,参数错误时打出的
+仍是同一条总用法表(单一来源留在 `host/cli`);命令的退出码与输出口径不变。
+
+这次拆分把两处预算从那笔欠账里还清(ADR 0022 §3 方案 A):`host/cli` 1731 → 1226,
+`host` 合计 2750 → 2245,都在阈值内,不再依赖例外。
 
 ## 2. 命令与退出码
 

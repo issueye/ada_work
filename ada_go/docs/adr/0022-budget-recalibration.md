@@ -1,6 +1,6 @@
 # ADR 0022:代码预算重新校准(host 总预算与 fs-local)
 
-- 状态:已接受(临时例外)
+- 状态:**部分回滚**——`host` 与 `host/cli` 两条已由实质性拆分还清(2026-12-08,见 §7),剩下 `fs-local` 仍按本 ADR 的 880 执行
 - 日期:2026-12-04
 - 复议日期:2027-06-30
 - 相关:AGENTS §5.3、[ADR 0002](0002-host-budget-exception.md)、[host-cli.md](../host-cli.md)、[seam-fs.md](../seam-fs.md)、`scripts/guard.ps1`
@@ -60,3 +60,26 @@ AGENTS §5.3 的预算在 2026-11-20(ADR 0002)之后没有跟着演进,`scripts/
 - 三处余额任一处被新一轮功能吃掉;
 - 或 `host/cli/commands` 拆分落地;
 - 或 `fs-local` 的路径守卫找到不依赖 provider 内部结构的归属。
+
+## 7. 后续:host 两条已实质还清(2026-12-08)
+
+复议条件里的「`host/cli/commands` 拆分落地」已经做了,而且证明本 ADR §3 方案 A 的
+判断是错的——**拆成 `host/cli/commands` 子包不会让指标变好**,因为 `guard.ps1` 按
+目录**整树递归**统计,子目录一样计入。要真正降下来只能移出 `platform/host`。
+
+实际做法:
+
+| 项 | 做法 | 之前 | 之后 |
+|---|---|---|---|
+| `host/cli` / `host` 合计 | install 家族命令移到 `platform/install/cli`(verify/install/upgrade/uninstall/list/rollback/repo/update) | 1731 / 2750 | **1226 / 2245** |
+| `plugins/provider/control-acp` | ACP 映射层移到兄弟包 `plugins/provider/acpmap`(与 `jsonrpc2` 同型:插件旁工具包,无 plugin.json) | 1261 | **1063** |
+
+因此:
+
+1. `host` 与 `host/cli` 不再依赖本 ADR 的例外,阈值 2700 / 1700 **保留不回退**
+   (留出余量,避免下次又靠例外);本 ADR 对这两条的授权作废。
+2. `control-acp` 回到 1150 以内,ADR 0017 的例外暂时不再被吃满。
+3. `fs-local` 仍按 880 执行(它的路径守卫确实只能在 provider 内)。
+
+复盘点:若 `host` 再次逼近 2700,按 §5 的原口径先拆 `host/cli` 的 serve 家族
+(`serve`/`serve-repo` 属只读服务,与 `platform/host/server` 同层),而不是再抬阈值。
