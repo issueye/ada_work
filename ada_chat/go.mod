@@ -7,6 +7,7 @@ require (
 	github.com/firede/limu v0.5.1
 	github.com/firede/limu/limumygo v0.5.1
 	github.com/issueye/ada_go_v2 v0.0.0
+	github.com/issueye/ada_jsrt v0.0.0
 	github.com/issueye/ada_plugin v0.0.0
 	github.com/issueye/ada_t v0.0.0-20261124083554-a4f16242a7af
 	github.com/lobehub/lobe-mygo v0.0.0-20261116124832-d88b4ad7f238
@@ -22,6 +23,8 @@ replace github.com/issueye/ada_plugin => ../ada_plugin
 // seam/control、seamerr),不 import 任何 agent 实现;这样两端共用同一份
 // 编解码,S3 的 ACP/RPC 双跑才是在比同一件事(ADR 0026)。
 replace github.com/issueye/ada_go_v2 => ../ada_go
+
+replace github.com/issueye/ada_jsrt => ../ada_jsrt
 
 require (
 	github.com/MoeForge/moejs v0.1.0-alpha.11 // indirect
