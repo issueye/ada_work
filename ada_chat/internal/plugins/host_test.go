@@ -86,6 +86,75 @@ func TestPluginTrustDisabled(t *testing.T) {
 	}
 }
 
+// pluginCtxEngine 是只实现「插入上下文」的最小引擎,用来验证 host.context.insert
+// 真的把正文送到了 agent 侧。
+type pluginCtxEngine struct {
+	sessionID int
+	text      string
+}
+
+func (e *pluginCtxEngine) Start(*app.Bot) error                    { return nil }
+func (e *pluginCtxEngine) Stop(int) error                          { return nil }
+func (e *pluginCtxEngine) Send(*app.Bot, int, string, int) error   { return nil }
+func (e *pluginCtxEngine) Cancel(int, int) error                   { return nil }
+func (e *pluginCtxEngine) Approve(int, string, bool, string) error { return nil }
+func (e *pluginCtxEngine) Close() error                            { return nil }
+func (e *pluginCtxEngine) InjectContext(id int, text string) error {
+	e.sessionID, e.text = id, text
+	return nil
+}
+
+// TestHostContextInsert 守住插件插入上下文的唯一入口：服务已暴露、正文进 agent、
+// 聊天里留下一条带来源与正文的「上下文注入」记录。
+func TestHostContextInsert(t *testing.T) {
+	a := &app.App{ActiveID: 1}
+	a.Bots = []*app.Bot{{ID: 1, Name: "bot", Workspace: t.TempDir()}}
+	s := &app.Session{ID: 1, BotID: 1, Messages: []*app.Message{
+		{ID: 1, Role: app.RoleUser, Text: "开始"},
+		{ID: 2, Role: app.RoleAssistant, Streaming: true},
+	}}
+	a.Sessions = []*app.Session{s}
+	eng := &pluginCtxEngine{}
+	a.Engine = eng
+
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+
+	exposed := false
+	for _, c := range h.adat.HostCapabilities() {
+		if c == "host.context.insert" {
+			exposed = true
+		}
+	}
+	if !exposed {
+		t.Fatalf("host.context.insert 未暴露: %v", h.adat.HostCapabilities())
+	}
+
+	// sessionId 为 0 表示当前会话。
+	ok, err := h.insertContext(InsertContextInput{Text: "插件读到的补充", Source: "插件测试"})
+	if err != nil || !ok {
+		t.Fatalf("插入上下文失败: ok=%v err=%v", ok, err)
+	}
+	if eng.sessionID != 1 || eng.text != "插件读到的补充" {
+		t.Fatalf("正文没有送到 agent: %+v", eng)
+	}
+	part := s.Messages[1].Parts[0]
+	if part.Kind != app.PartContext || part.Text != "插件测试" ||
+		part.Detail != "插件读到的补充" || part.Open {
+		t.Fatalf("上下文记录不正确（应默认收起）: %+v", part)
+	}
+
+	if _, err := h.insertContext(InsertContextInput{Text: "   "}); err == nil {
+		t.Fatal("空上下文应拒绝")
+	}
+	if _, err := h.insertContext(InsertContextInput{SessionID: 99, Text: "x"}); err == nil {
+		t.Fatal("未知会话应拒绝")
+	}
+}
+
 // 内置用量插件随宿主启动装载,并把当前会话的用量发布进快照。
 func TestBuiltinUsagePlugin(t *testing.T) {
 	a := &app.App{ActiveID: 1}

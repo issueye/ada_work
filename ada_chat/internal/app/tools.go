@@ -76,12 +76,27 @@ const (
 	PartContext
 )
 
+// InjectedContext 是 agent 侧注入策略上报的一段上下文(ACP 扩展 `_ada/context`)。
+//
+// 它和 PartContext 的区别只有一个:正文已经在 agent 的那次请求里了,
+// 宿主不再 session/inject,只按同一套「上下文注入」行展示。
+type InjectedContext struct {
+	// Source 是来源标签(如「当前时间」「工作区上下文」)。
+	Source string
+	// Text 是注入的正文;宿主持久化前会截断。
+	Text string
+}
+
 // Part 记录一轮回答里思考、文本与工具调用的先后顺序：模型可能先思考再调用工具，
 // 也可能在工具结果之后继续写。Text 在 PartText / PartReasoning 上有值，
-// ToolID 只在 PartTool 上有值；Open 只用于思考块的展开状态。
+// ToolID 只在 PartTool 上有值；Open 只用于思考块与上下文注入行的展开状态。
+//
+// PartContext 的 Text 是来源标签（如「来自 小B」），Detail 才是插进这一轮的正文：
+// 正文已经通过 ACP session/inject 交给 agent，这里留一份是为了让用户回看。
 type Part struct {
 	Kind   PartKind `json:"kind"`
 	Text   string   `json:"text,omitempty"`
+	Detail string   `json:"detail,omitempty"`
 	ToolID string   `json:"toolId,omitempty"`
 	Open   bool     `json:"open,omitempty"`
 }

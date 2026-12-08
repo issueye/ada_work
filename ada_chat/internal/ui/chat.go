@@ -380,7 +380,7 @@ func (u *UI) messageBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 						u.toolCard(c, tk, m, call, view.ReadOnly)
 					}
 				case app.PartContext:
-					u.contextInjectionRow(c, tk, part.Text)
+					u.contextInjectionRow(c, tk, m, i, &m.Parts[i])
 				case app.PartText:
 					if strings.TrimSpace(part.Text) == "" {
 						continue
@@ -482,7 +482,7 @@ func (u *UI) processBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 					u.toolCard(c, tk, m, call, view.ReadOnly)
 				}
 			case app.PartContext:
-				u.contextInjectionRow(c, tk, part.Text)
+				u.contextInjectionRow(c, tk, m, i, &m.Parts[i])
 			case app.PartText:
 				if strings.TrimSpace(part.Text) == "" {
 					continue
@@ -500,17 +500,43 @@ func (u *UI) processBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 	})
 }
 
-// contextInjectionRow 是「上下文注入 · label」的过程行，和工具/思考并列。
-func (u *UI) contextInjectionRow(c *mui.Context, tk *theme.Tokens, label string) {
-	if strings.TrimSpace(label) == "" {
+// contextInjectionRow 是「上下文注入 · 来源」的过程行，和工具/思考行并列：
+// 同样的行首缩进、固定图标槽与悬停高亮，点开看插进这一轮的实际内容（Part.Detail）。
+func (u *UI) contextInjectionRow(c *mui.Context, tk *theme.Tokens, m *app.Message, index int, part *app.Part) {
+	label := strings.TrimSpace(part.Text)
+	if label == "" {
 		label = "用户上下文"
 	}
-	mui.Row(c).Gap(6).AlignItems(mui.Center).Padding(2, 0).Children(func() {
-		mui.Icon(c, lucide.MessageSquare()).FontSize(12).TextColor(tk.TextTertiary).Shrink(0)
-		display.Text(c, "上下文注入", display.TextProps{Type: display.TextSecondary, FontSize: 11})
-		display.Text(c, "·", display.TextProps{Type: display.TextSecondary, FontSize: 11})
-		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11}).
+	body := strings.TrimSpace(part.Detail)
+	if body == "" {
+		// 旧状态里没存正文：至少把标签展开给用户，别点了什么都没有。
+		body = label
+	}
+	p := mui.CollapsibleBase(c.Key("context:"+strconv.Itoa(m.ID)+":"+strconv.Itoa(index)), &part.Open)
+	tr := p.Trigger.Label("上下文注入 · "+label).Row().FillWidth().Padding(2, processPadX).
+		Gap(processGap).AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
+	hovered := tr.Hovered()
+	if hovered {
+		tr.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
+	}
+	tr.Children(func() {
+		rowIcon(c, tk, lucide.MessageSquare(), tk.TextTertiary, part.Open, hovered)
+		mui.Text(c, "上下文注入").FontSize(11).FontWeight(500).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
+		mui.Text(c, "· "+label).FontSize(11).TextColor(tk.TextTertiary).AlignSelf(mui.Center).
 			SingleLine().Grow(1).Basis(0).MinWidth(0)
+	})
+	p.Panel(func() {
+		card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth()
+		card.Background(tk.FillQuaternary)
+		card.Children(func() {
+			// 插入的可能是整段说明/文档，限高并在卡片内部滚动，别把对话顶穿。
+			mui.Scroll(c).MaxHeight(320).MaxWidthPercent(100).Children(func() {
+				mui.Column(c).Padding(8, 10, 10, 10).Gap(6).Children(func() {
+					mui.Text(c, "插入内容").FontSize(11).FontWeight(600).TextColor(tk.TextTertiary)
+					markdownView(c, body, markdown.MarkdownProps{Variant: markdown.Chat, FontSize: 12})
+				})
+			})
+		})
 	})
 }
 

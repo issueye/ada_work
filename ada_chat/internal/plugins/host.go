@@ -86,6 +86,14 @@ type BotInfo struct {
 	Model     string `json:"model"`
 }
 
+// InsertContextInput 是 host.context.insert 的参数：SessionID 为 0 表示当前会话。
+// Text 是插进这一轮的正文，Source 是「上下文注入 · source」行显示的来源标签。
+type InsertContextInput struct {
+	SessionID int    `json:"sessionId"`
+	Text      string `json:"text"`
+	Source    string `json:"source"`
+}
+
 // SessionInfo 是暴露给插件的会话摘要。
 type SessionInfo struct {
 	ID      int    `json:"id"`
@@ -543,6 +551,8 @@ func (h *Host) exposeServices() {
 		return true, nil
 	})
 	_ = h.adat.ExposeHost("host", "settings.get", func() PrefsInfo { return h.snapshot().Prefs })
+	// 插入上下文的口子：插件和宿主走同一个入口，聊天里统一显示成上下文注入行。
+	_ = h.adat.ExposeHost("host", "context.insert", h.insertContext)
 	_ = h.adat.ExposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
 	_ = h.adat.ExposeHost("host", "task.get", func(botID int) (TaskInfo, error) { return h.taskInfo(botID) })
 	_ = h.adat.ExposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
@@ -554,6 +564,31 @@ func (h *Host) exposeServices() {
 		return h.testMCP(s)
 	})
 	h.exposeAsk()
+}
+
+// insertContext 是 host.context.insert 的实现：插件把一段上下文插进会话，
+// 由 App.InsertContext 统一落成「上下文注入」过程行。SessionID 为 0 时用当前会话。
+func (h *Host) insertContext(in InsertContextInput) (bool, error) {
+	text := strings.TrimSpace(in.Text)
+	if text == "" {
+		return false, fmt.Errorf("上下文不能为空")
+	}
+	source := strings.TrimSpace(in.Source)
+	if source == "" {
+		source = "插件"
+	}
+	var err error
+	h.onUI(func() {
+		id := in.SessionID
+		if id == 0 {
+			id = h.app.ActiveID
+		}
+		err = h.app.InsertContext(id, text, source)
+	})
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // onUI 把 fn 送到 UI 线程并等待完成(超时只记日志,不阻塞 JS loop 太久)。
@@ -606,8 +641,8 @@ func tokensOf(tk *theme.Tokens) map[string]any {
 		"accentHover": hexOf(tk.PrimaryHover),
 		// accentBg 是选中项/选中行的浅色底(与 ada_chat 原生列表一致)。
 		"accentBg": hexOf(tk.PrimaryBg),
-		"border":      hexOf(tk.Border),
-		"radius":      float64(tk.BorderRadiusSM),
+		"border":   hexOf(tk.Border),
+		"radius":   float64(tk.BorderRadiusSM),
 	}
 }
 

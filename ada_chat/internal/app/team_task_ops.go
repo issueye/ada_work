@@ -610,7 +610,7 @@ func (a *App) notifyTeamTask(task *TeamTask) {
 	sb.WriteString("\n\n请据此继续：汇总结果、决定是否重试/继续派发，或回答用户。")
 	text := sb.String()
 	if s.Running() {
-		if err := a.injectContext(s, text, fmt.Sprintf("任务 #%d 结果", task.ID)); err == nil {
+		if err := a.InsertContext(s.ID, text, fmt.Sprintf("任务 #%d 结果", task.ID)); err == nil {
 			return
 		}
 		s.enqueue(text, 0)

@@ -701,6 +701,60 @@ func (a *App) Enqueue(text string) bool {
 	return true
 }
 
+// InsertContext 是宿主唯一的「插入上下文」入口：把 text 插进 sessionID 这一轮，
+// 并在过程里留一条「上下文注入 · source」记录（source 是那行显示的来源标签）。
+//
+// 任何调用方都走这里——对话框、排队消息、机器人互发、插件（host.context.insert）
+// 以及后续新增的入口；这样聊天里统一显示成上下文注入行，Detail 也能展开回看。
+//
+// 会话必须有正在生成的回合；没有时返回错误，由调用方决定退回排队还是提示用户。
+// 必须在 UI 线程调用（插件侧先经 Host.onUI，机器人侧经 App.OnUI）。
+func (a *App) InsertContext(sessionID int, text, source string) error {
+	s := a.SessionByID(sessionID)
+	if s == nil {
+		return fmt.Errorf("对话不存在")
+	}
+	source = Clip(strings.ReplaceAll(strings.TrimSpace(source), "\n", " "), 40)
+	if source == "" {
+		source = "外部上下文"
+	}
+	return a.injectContext(s, text, source)
+}
+
+// NoteAgentContext 记录一条 agent 侧注入策略上报的上下文(ACP `_ada/context`)。
+//
+// 与 InsertContext 的区别:正文已经在 agent 的那次请求里,宿主不再 session/inject,
+// 只把「上下文注入 · 来源」行补到这一轮的过程里。同一轮同一来源重复上报时只保留
+// 最新一条(多步工具循环每步都会报一次,叠起来会把过程撑满)。
+func (a *App) NoteAgentContext(botID, turn int, in InjectedContext) {
+	source := Clip(strings.ReplaceAll(strings.TrimSpace(in.Source), "\n", " "), 40)
+	if source == "" {
+		return
+	}
+	text := strings.TrimSpace(in.Text)
+	if len([]rune(text)) > MaxInjectedContextRunes {
+		text = string([]rune(text)[:MaxInjectedContextRunes]) + "\n(已截断)"
+	}
+	a.apply(func() {
+		m, _ := a.botTurn(botID, turn)
+		if m == nil || !m.Streaming {
+			return
+		}
+		for i := range m.Parts {
+			if m.Parts[i].Kind == PartContext && m.Parts[i].Text == source {
+				// 同一来源:就地更新正文,不新增行(时间每步只该有一行)。
+				m.Parts[i].Detail = text
+				return
+			}
+		}
+		// 默认收起:和工具/思考行一致,过程行只占一行,点开才看注入的内容。
+		m.Parts = append(m.Parts, Part{Kind: PartContext, Text: source, Detail: text})
+	})
+}
+
+// MaxInjectedContextRunes 是留存的上报正文上限:够回看,不把会话日志撑爆。
+const MaxInjectedContextRunes = 8000
+
 // InjectContextText 把用户输入的一段上下文插入当前运行中的回合。
 func (a *App) InjectContextText(text string) error {
 	s := a.Current()
@@ -708,7 +762,7 @@ func (a *App) InjectContextText(text string) error {
 		return fmt.Errorf("当前没有对话")
 	}
 	label := Clip(strings.ReplaceAll(strings.TrimSpace(text), "\n", " "), 24)
-	return a.injectContext(s, text, label)
+	return a.InsertContext(s.ID, text, label)
 }
 
 func (a *App) injectContext(s *Session, text, label string) error {
@@ -736,7 +790,9 @@ func (a *App) injectContext(s *Session, text, label string) error {
 	if err := engine.InjectContext(s.ID, text); err != nil {
 		return err
 	}
-	target.Parts = append(target.Parts, Part{Kind: PartContext, Text: label})
+	// Detail 留住插入的正文，界面才能展开回看，而不只是看到一个「来自谁」的标签。
+	// 默认收起:与工具/思考行一致,过程区只多一行,想看内容再点开。
+	target.Parts = append(target.Parts, Part{Kind: PartContext, Text: label, Detail: text})
 	s.Updated = a.now()
 	a.persist()
 	return nil
@@ -749,7 +805,7 @@ func (a *App) InjectQueued(index int) error {
 	if s == nil || index < 0 || index >= len(s.Queue) {
 		return fmt.Errorf("排队消息不存在")
 	}
-	if err := a.injectContext(s, s.Queue[index], "排队消息"); err != nil {
+	if err := a.InsertContext(s.ID, s.Queue[index], "排队消息"); err != nil {
 		return err
 	}
 	s.Queue = append(s.Queue[:index], s.Queue[index+1:]...)

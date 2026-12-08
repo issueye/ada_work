@@ -908,6 +908,9 @@ func (s *Supervisor) acpNotification(r *instance, n acp.Notification) {
 			Priority string `json:"priority"`
 		} `json:"entries"`
 		Usage json.RawMessage `json:"usage"`
+		// _ada/context 扩展:agent 侧注入策略上报的来源与正文。
+		Source string `json:"source"`
+		Text   string `json:"text"`
 	}
 	if json.Unmarshal(p.Update, &u) != nil {
 		return
@@ -963,7 +966,22 @@ func (s *Supervisor) acpNotification(r *instance, n acp.Notification) {
 		if usage, ok := acpUsage(u.Usage); ok {
 			s.app.BotUsageLive(bind.BotID, bind.Turn, usage)
 		}
+	case "_ada/context":
+		// agent 侧注入策略(time-inject / context-inject)已把这段并入请求,
+		// 宿主只补一行「上下文注入」,不再 session/inject 一次。
+		if in, ok := acpInjectedContext(u.Source, u.Text); ok {
+			s.app.NoteAgentContext(bind.BotID, bind.Turn, in)
+		}
 	}
+}
+
+// acpInjectedContext 把 `_ada/context` 的字段转成宿主记录;来源为空时忽略。
+func acpInjectedContext(source, text string) (app.InjectedContext, bool) {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return app.InjectedContext{}, false
+	}
+	return app.InjectedContext{Source: source, Text: text}, true
 }
 
 // acpUsage 解析 ACP 扩展 `_ada/usage` 的用量字段;没有有效 token 时返回 false。

@@ -155,7 +155,7 @@ func (a *App) SendBotMessage(fromID, fromSessionID, toID int, text string, newSe
 		// 跨机器人回复直接插入目标当前回合，不再排到「待发送」等本轮结束。
 		// 只有目标没有运行中的可注入回合（或 agent 不支持 session/inject）时才退回队列。
 		injected := false
-		if err := a.injectContext(s, body, "来自 "+from.Name); err == nil {
+		if err := a.InsertContext(s.ID, body, "来自 "+from.Name); err == nil {
 			injected = true
 			s.Updated = a.now()
 			a.persist()

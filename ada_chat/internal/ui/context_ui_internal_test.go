@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"path/filepath"
 	"testing"
 	"time"
@@ -66,5 +67,71 @@ func TestContextDialogInjectsIntoRunningTurn(t *testing.T) {
 	}
 	if u.contextUp {
 		t.Fatal("成功后弹窗应关闭")
+	}
+}
+
+// TestContextInjectionRowAlignsAndExpands 守住上下文注入行的三点:
+// 缩进要和工具/思考行对齐;默认收起(过程区只多一行);点开能看到真正插进去的正文。
+func TestContextInjectionRowAlignsAndExpands(t *testing.T) {
+	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	defer restore()
+
+	call := &app.ToolCall{ID: "call-1", Name: "list_dir", State: app.ToolDone}
+	msg := &app.Message{
+		ID: 2, Role: app.RoleAssistant, Streaming: true, At: time.Now(),
+		Tools: []*app.ToolCall{call},
+		Parts: []app.Part{
+			{Kind: app.PartTool, ToolID: call.ID},
+			{Kind: app.PartContext, Text: "来自 心理咨询专家", Detail: "补充：先看 docs/team.md 再改"},
+		},
+	}
+	a := &app.App{
+		ActiveID: 1,
+		Bots:     []*app.Bot{{ID: 2, Name: "小A", Workspace: t.TempDir()}},
+		Sessions: []*app.Session{{
+			ID: 1, BotID: 2, Updated: time.Now(), Messages: []*app.Message{msg},
+		}},
+	}
+	u := New(a)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	// 工具行与注入行都是整行触发器：左边缘必须一致，才对得齐图标槽与文字列。
+	toolRow, ok := tt.Find("list_dir")
+	if !ok {
+		t.Fatal("应显示工具行")
+	}
+	ctxRow, ok := tt.Find("上下文注入 · 来自 心理咨询专家")
+	if !ok {
+		t.Fatal("应显示上下文注入行")
+	}
+	if math.Abs(float64(ctxRow.X-toolRow.X)) > 0.5 {
+		t.Fatalf("上下文注入行没有和工具行对齐: 注入 x=%.1f，工具 x=%.1f", ctxRow.X, toolRow.X)
+	}
+	// 文字列应在图标槽之后（与工具/思考行共用 processIndent）。
+	ctxText, ok := tt.Find("上下文注入")
+	if !ok {
+		t.Fatal("应显示上下文注入行的文字")
+	}
+	if math.Abs(float64(ctxText.X-(ctxRow.X+processIndent))) > 0.5 {
+		t.Fatalf("上下文注入文字没有落在图标槽之后: 文字 x=%.1f，应为 %.1f", ctxText.X, ctxRow.X+processIndent)
+	}
+	// 默认收起:正文不该占地方,过程区只多一行。
+	if tt.HasText("docs/team.md") {
+		t.Fatal("注入内容应默认收起,不直接铺开")
+	}
+	teamShot(t, tt, "context-inject-row.png")
+	if err := tt.Click("上下文注入"); err != nil {
+		t.Fatalf("点上下文注入失败: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !msg.Parts[1].Open {
+		t.Fatal("点击后应记住展开状态")
+	}
+	if !tt.HasText("docs/team.md") {
+		t.Fatal("展开后应能看到插入的正文")
 	}
 }
