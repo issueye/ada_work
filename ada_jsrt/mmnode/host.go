@@ -202,16 +202,28 @@ func (h *localHost) logLines() []string {
 }
 
 // provide 实现 ctx.provide(name, value)。
+//
+// OnService 是 serve 模式的接缝:脚本注册 mmnode:ipc 的 handler 时,宿主要拿到
+// 这个可调用的 Service 才能把帧派发进去。它在锁外调用(回调里可能再去碰宿主状态)。
 func (h *localHost) provide(name string, svc *jsrt.Service) error {
 	if svc == nil {
 		return fmt.Errorf("ctx.provide: 服务 %q 为 nil", name)
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if _, exists := h.services[name]; exists {
+		h.mu.Unlock()
 		return fmt.Errorf("ctx.provide: 服务 %q 已存在", name)
 	}
 	h.services[name] = svc
+	h.mu.Unlock()
+	if h.opts.OnService != nil {
+		if err := h.opts.OnService(name, svc); err != nil {
+			h.mu.Lock()
+			delete(h.services, name)
+			h.mu.Unlock()
+			return err
+		}
+	}
 	return nil
 }
 

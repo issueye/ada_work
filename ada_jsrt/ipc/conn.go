@@ -98,6 +98,14 @@ func (c *Conn) Handle(method string, h Handler) func() {
 
 // Call 发起请求并等待响应;result 为 nil 表示不关心结果。
 func (c *Conn) Call(ctx context.Context, method string, params, result any) error {
+	return c.CallID(ctx, fmt.Sprintf("c-%d", c.seq.Add(1)), method, params, result)
+}
+
+// CallID 是 Call 的显式 id 版本:调用方自己定 id,才能把 id 交给对端用于取消。
+//
+// id 必须是字符串:JSON-RPC 允许数字 id,但调用方自己的坐标用字符串更稳
+// (数字会在 JS 的 number 里丢精度,长期跑下来迟早撞上)。
+func (c *Conn) CallID(ctx context.Context, id, method string, params, result any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -105,13 +113,16 @@ func (c *Conn) Call(ctx context.Context, method string, params, result any) erro
 	if err != nil {
 		return fmt.Errorf("ipc: 参数编码失败: %w", err)
 	}
-	id := json.RawMessage(fmt.Sprintf("%q", fmt.Sprintf("c-%d", c.seq.Add(1))))
+	rawID, err := json.Marshal(id)
+	if err != nil {
+		return fmt.Errorf("ipc: id 编码失败: %w", err)
+	}
+	msg := Message{JSONRPC: Version, ID: rawID, Method: method, Params: raw}
 	ch := make(chan Message, 1)
-	key := string(id)
+	key := string(rawID)
 	c.mu.Lock()
 	c.pending[key] = ch
 	c.mu.Unlock()
-	msg := Message{JSONRPC: Version, ID: id, Method: method, Params: raw}
 	if werr := c.write(msg); werr != nil {
 		c.mu.Lock()
 		delete(c.pending, key)
@@ -306,7 +317,7 @@ func (c *Conn) dispatch(msg Message, reply bool) {
 		}
 		return
 	}
-	out, err := h(c.ctx, msg.Params)
+	out, err := h(c.ctx, Request{ID: msg.ID, Method: msg.Method, Params: msg.Params})
 	if !reply {
 		return
 	}

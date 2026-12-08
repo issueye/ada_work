@@ -46,6 +46,8 @@ func run(cmd string, argv []string, stdout, stderr io.Writer) int {
 		return cmdRun(argv, stdout, stderr)
 	case "check":
 		err = cmdCheck(argv, stdout)
+	case "serve":
+		return cmdServe(argv, stderr)
 	case "build":
 		return cmdBuild(argv, stdout, stderr)
 	case "version":
@@ -331,6 +333,71 @@ func cmdRun(argv []string, stdout, stderr io.Writer) int {
 	return res.ExitCode
 }
 
+// cmdServe 把脚本跑成常驻服务:stdin/stdout 只走 IPC 帧,日志全部进 stderr。
+//
+// 它不调 main(那是程序模式的入口):顶层求值 + setup() 才是服务。
+// 退出码:0 正常关闭(父侧 shutdown/EOF);非 0 表示启动失败或脚本 process.exit。
+func cmdServe(argv []string, stderr io.Writer) int {
+	var p prelude
+	var (
+		ipcTimeout  string
+		maxInflight int
+		hostMethods []string
+	)
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	registerPrelude(&p, fs)
+	fs.StringVar(&ipcTimeout, "ipc-timeout", "", "单请求预算(默认 30s)")
+	fs.IntVar(&maxInflight, "ipc-max-inflight", 0, "同时在跑的 handler 上限(默认 8)")
+	fs.Func("host-method", "允许回调父侧的方法名(可重复)", func(v string) error {
+		if v = strings.TrimSpace(v); v != "" {
+			hostMethods = append(hostMethods, v)
+		}
+		return nil
+	})
+	if err := parsePrelude(fs, argv, &p); err != nil {
+		return reportUsage(err, stderr)
+	}
+	opts, err := p.options()
+	if err != nil {
+		return reportUsage(err, stderr)
+	}
+
+	serve := mmnode.ServeOptions{
+		Root:        opts.Root,
+		Mount:       opts.Mount,
+		Cwd:         opts.Cwd,
+		Permissions: opts.Permissions,
+		Limits:      opts.Limits,
+		SourceMap:   opts.SourceMap,
+		Stderr:      stderr,
+		MaxInflight: maxInflight,
+		HostMethods: hostMethods,
+	}
+	if p.verbose {
+		serve.Logf = func(format string, args ...any) {
+			fmt.Fprintf(stderr, format+"\n", args...)
+		}
+	}
+	if ipcTimeout != "" {
+		d, perr := parseDuration(ipcTimeout)
+		if perr != nil {
+			return reportUsage(usageErrorf("--ipc-timeout: %v", perr), stderr)
+		}
+		serve.Timeout = d
+	}
+
+	// 信号 → ctx 取消:子侧收尾后按 130/143 退出(与 run 一致)。
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	code, runErr := mmnode.RunServer(ctx, p.script, serve)
+	if runErr != nil {
+		reportError(stderr, runErr)
+	}
+	return code
+}
+
 // cmdCheck 只编译并报告规范问题,不执行脚本。
 func cmdCheck(argv []string, stdout io.Writer) error {
 	var p prelude
@@ -516,6 +583,7 @@ func usage(w io.Writer) {
 
 用法:
   mmnode run   <script.ts> [flags] [-- args...]   把脚本当程序跑
+  mmnode serve <script.ts> [flags]                常驻服务(stdin/stdout 是 IPC 帧)
   mmnode check <script.ts> [flags]                只编译 + 规范体检
   mmnode build <script.ts> -o app.json [flags]    产出可当插件 artifact 的产物
   mmnode version
@@ -541,6 +609,11 @@ build 专用:
   --manifest-out <path>     plugin.json 草稿路径
   --id <plugin-id>          清单草稿的 id(默认取产物目录名)
   --version <semver>        清单草稿的 version(默认 0.0.1)
+
+serve 专用:
+  --ipc-timeout <dur>       单请求预算(默认 30s)
+  --ipc-max-inflight <n>    同时在跑的 handler 上限(默认 8)
+  --host-method <name>      允许回调父侧的方法名(可重复;默认一个都不允许)
 
 脚本规范(与 TS 插件规范同源,参见 docs/mmnode-design.md):
   · ESM only;只允许相对导入与 node:*,没有 node_modules

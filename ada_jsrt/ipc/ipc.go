@@ -125,11 +125,21 @@ func Marshal(v any) (json.RawMessage, error) {
 	return json.Marshal(v)
 }
 
-// Handler 处理一个入站请求或通知;params 是原始 JSON,返回值会被序列化进 result。
+// Request 是一次入站调用:handler 拿到 id 才能与对端的取消/超时对上号。
+//
+// 为什么不只给 params:id 是调用方的坐标,取消帧(mmnode/cancel{id})与在途表
+// 都依赖它;把它藏起来会逼调用方再建一张 `params → id` 的旁表。
+type Request struct {
+	ID     json.RawMessage
+	Method string
+	Params json.RawMessage
+}
+
+// Handler 处理一个入站请求或通知;返回值会被序列化进 result。
 //
 // 返回 *Error 时错误码原样透传;其它 error 按 CodeInternalError 处理,
 // 且只在 Message 里带通用文案 —— 内部错误文本不该越过进程边界。
-type Handler func(ctx context.Context, params json.RawMessage) (any, error)
+type Handler func(ctx context.Context, req Request) (any, error)
 
 // 编译期确认两处:Error 能当 error 用,Handler 的参数类型不被隐式改变。
 var _ error = (*Error)(nil)

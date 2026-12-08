@@ -88,11 +88,11 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // TestCallEcho 是最小闭环:注册、调用、结果解码。
 func TestCallEcho(t *testing.T) {
 	a, b := connPair(t)
-	b.Handle("echo", func(_ context.Context, params json.RawMessage) (any, error) {
+	b.Handle("echo", func(_ context.Context, req ipc.Request) (any, error) {
 		var in struct {
 			Text string `json:"text"`
 		}
-		if err := json.Unmarshal(params, &in); err != nil {
+		if err := json.Unmarshal(req.Params, &in); err != nil {
 			return nil, ipc.NewError(ipc.CodeInvalidParams, "参数不是对象")
 		}
 		return map[string]any{"text": in.Text}, nil
@@ -122,9 +122,9 @@ func TestNotificationHandler(t *testing.T) {
 		observed = append(observed, m.Method)
 		mu.Unlock()
 	}))
-	b.Handle("noise", func(_ context.Context, params json.RawMessage) (any, error) {
+	b.Handle("noise", func(_ context.Context, req ipc.Request) (any, error) {
 		mu.Lock()
-		handled = append(handled, string(params))
+		handled = append(handled, string(req.Params))
 		mu.Unlock()
 		return nil, nil
 	})
@@ -154,10 +154,10 @@ func TestUnknownMethod(t *testing.T) {
 // TestHandlerErrorPassthrough 守住「*Error 透传、普通 error 收敛成内部错误」。
 func TestHandlerErrorPassthrough(t *testing.T) {
 	a, b := connPair(t)
-	b.Handle("denied", func(context.Context, json.RawMessage) (any, error) {
+	b.Handle("denied", func(context.Context, ipc.Request) (any, error) {
 		return nil, ipc.NewError(ipc.CodeUnauthorized, "方法未授权")
 	})
-	b.Handle("boom", func(context.Context, json.RawMessage) (any, error) {
+	b.Handle("boom", func(context.Context, ipc.Request) (any, error) {
 		return nil, errors.New("内部细节不该越过边界")
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -178,7 +178,7 @@ func TestHandlerErrorPassthrough(t *testing.T) {
 // TestNullResult 守住「成功但没有返回值时显式写 result:null」。
 func TestNullResult(t *testing.T) {
 	a, b := connPair(t)
-	b.Handle("nothing", func(context.Context, json.RawMessage) (any, error) { return nil, nil })
+	b.Handle("nothing", func(context.Context, ipc.Request) (any, error) { return nil, nil })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var out struct {
@@ -192,7 +192,7 @@ func TestNullResult(t *testing.T) {
 // TestOversizedLineKeepsConnection 守住「超限回 -32006 且连接继续可用」。
 func TestOversizedLineKeepsConnection(t *testing.T) {
 	conn, in, out := rawPair(t, ipc.WithMaxLine(64))
-	conn.Handle("ok", func(context.Context, json.RawMessage) (any, error) {
+	conn.Handle("ok", func(context.Context, ipc.Request) (any, error) {
 		return map[string]any{"fine": true}, nil
 	})
 	if _, err := io.WriteString(in, `{"jsonrpc":"2.0","id":"x","method":"ok","params":{"pad":"`+
@@ -243,7 +243,7 @@ func TestMalformedAndVersionFrames(t *testing.T) {
 func TestCallCanceledByContext(t *testing.T) {
 	a, b := connPair(t)
 	release := make(chan struct{})
-	b.Handle("slow", func(ctx context.Context, _ json.RawMessage) (any, error) {
+	b.Handle("slow", func(ctx context.Context, _ ipc.Request) (any, error) {
 		select {
 		case <-release:
 			return map[string]any{"done": true}, nil
@@ -268,7 +268,7 @@ func TestCallCanceledByContext(t *testing.T) {
 func TestCloseFailsInflight(t *testing.T) {
 	a, b := connPair(t)
 	block := make(chan struct{})
-	b.Handle("wait", func(context.Context, json.RawMessage) (any, error) {
+	b.Handle("wait", func(context.Context, ipc.Request) (any, error) {
 		<-block
 		return nil, nil
 	})
@@ -305,7 +305,7 @@ func TestMaxLineBoundary(t *testing.T) {
 		mu    sync.Mutex
 		calls int
 	)
-	conn.Handle("m", func(context.Context, json.RawMessage) (any, error) {
+	conn.Handle("m", func(context.Context, ipc.Request) (any, error) {
 		mu.Lock()
 		calls++
 		mu.Unlock()

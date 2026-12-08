@@ -91,6 +91,17 @@ type Options struct {
 	// 它只影响生成的合成入口,不影响用户源码:同一份 TS 先 `mmnode run` 本地跑、
 	// 再 `--for-plugin` 打进插件,两处行为一致。
 	ForPlugin bool
+
+	// Modules 是额外注入给脚本的模块源码(模块名 → JS 源码);`mmnode serve` 用它挂
+	// `mmnode:ipc`。程序模式为空,所以脚本在 run 下 import "mmnode:ipc" 会链接失败
+	// (设计 §4.11:去掉 IPC 帧的语义,程序模式不该假装自己是服务)。
+	Modules map[string]string
+	// Invoke 是这些注入模块的宿主调用口(方法名 + JSON → JSON 文本)。
+	// serve 模式把它接到父子通道;程序模式为 nil(此时 __adaHost.invoke 不存在)。
+	Invoke func(ctx context.Context, method, argsJSON string) (string, error)
+	// OnService 在脚本注册服务时回调一次(serve 模式据此把 mmnode:ipc 的
+	// handle(name, fn) 接成可派发的帧处理函数)。返回 error 会让注册失败。
+	OnService func(name string, svc *jsrt.Service) error
 }
 
 // Result 是一次运行的结果。
@@ -123,26 +134,12 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 func runArtifact(ctx context.Context, opts Options, art *compile.Artifact, entry string) (Result, error) {
 	res := Result{Entry: entry, Artifact: art, ExitCode: ExitOK}
 
-	host, effects := newHost(opts)
-	rt, err := jsrt.New(ctx, jsrt.Options{
-		Artifact:           art,
-		Mode:               jsrt.LoopResident,
-		ExitPolicy:         jsrt.ExitRequest,
-		Permissions:        permissionsOf(opts),
-		Limits:             limitsOf(opts),
-		DisableDynamicCode: true,
-		Logf:               opts.Logf,
-		Print:              host.print,
-		OnEvent:            host.onEvent,
-		Host:               host.host(),
-		// __adaProcess 是「程序语义」的注入点:process.js 缺省值与插件宿主完全一致。
-		Globals: map[string]any{"__adaProcess": processInfo(opts, entry)},
-	})
+	rt, host, effects, err := assemble(ctx, opts, art, entry)
 	if err != nil {
-		effects.close(context.Background())
 		res.ExitCode, res.Err = ExitFailed, err
 		return res, err
 	}
+	_ = host
 
 	res.Exports = rt.Exports()
 	code, callErr := dispatch(ctx, rt, opts, res.Exports)
@@ -156,6 +153,33 @@ func runArtifact(ctx context.Context, opts Options, art *compile.Artifact, entry
 	res.Err = firstErr(callErr, closeErr, joinErrs(effectErrs))
 	res.ExitCode = pickExitCode(code, waitErr, res.Err)
 	return res, res.Err
+}
+
+// assemble 把「程序语义」翻译成一次 jsrt 装配:主机、注入模块、权限、配额。
+// run 与 serve 两个入口共用它,两处的能力面因此不会漂移。
+func assemble(ctx context.Context, opts Options, art *compile.Artifact, entry string) (*jsrt.Runtime, *localHost, *closeOnce, error) {
+	host, effects := newHost(opts)
+	rt, err := jsrt.New(ctx, jsrt.Options{
+		Artifact:           art,
+		Mode:               jsrt.LoopResident,
+		ExitPolicy:         jsrt.ExitRequest,
+		Permissions:        permissionsOf(opts),
+		Limits:             limitsOf(opts),
+		DisableDynamicCode: true,
+		Logf:               opts.Logf,
+		Print:              host.print,
+		OnEvent:            host.onEvent,
+		Host:               host.host(),
+		ModuleSources:      opts.Modules,
+		Invoke:             opts.Invoke,
+		// __adaProcess 是「程序语义」的注入点:process.js 缺省值与插件宿主完全一致。
+		Globals: map[string]any{"__adaProcess": processInfo(opts, entry)},
+	})
+	if err != nil {
+		effects.close(context.Background())
+		return nil, nil, nil, err
+	}
+	return rt, host, effects, nil
 }
 
 // dispatch 调用入口并返回脚本自己给出的退出码。
