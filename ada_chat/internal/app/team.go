@@ -23,6 +23,9 @@ const (
 
 // Team 是一个项目组：共享基准工作区 + 一个 leader + 若干成员机器人。
 //
+// 组可以先建、组员后建：没有成员时 LeaderID 为 0；第一个加入的成员自动成为 leader，
+// 此后 leader 一定是成员（组里至少要有一个成员时才有 leader）。
+//
 // 成员自己的 Bot.Workspace 不被改写；进程实际使用的目录由 EffectiveWorkspace
 // 决定（copy 默认会在任务里换成任务副本，见后续 team_task.go）。
 type Team struct {
@@ -51,7 +54,8 @@ type TeamMember struct {
 	JoinedAt time.Time `json:"joinedAt,omitempty"`
 }
 
-// TeamInput 是创建/修改项目组的输入；Members 必须包含 LeaderID。
+// TeamInput 是创建/修改项目组的输入；给了成员就必须给 LeaderID（它会自动并入成员），
+// 两者都不给表示先建一个空组。
 type TeamInput struct {
 	Name         string
 	Description  string
@@ -140,7 +144,10 @@ func (a *App) EffectiveWorkspace(b *Bot) string {
 	return b.Workspace
 }
 
-// CreateTeam 创建项目组并落盘。成员必须包含 leader，且所有机器人都不在其它项目组。
+// CreateTeam 创建项目组并落盘。
+//
+// 允许先建空组（LeaderID=0 且不给成员），之后再从组里新建组员；
+// 给了 leader 时 leader 会并入成员，且所有机器人都不在其它项目组。
 func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
@@ -160,15 +167,21 @@ func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 		return nil, err
 	}
 	leader := in.LeaderID
+	var members []TeamMember
 	if leader == 0 {
-		return nil, fmt.Errorf("必须选择一个 leader")
-	}
-	if a.BotByID(leader) == nil {
-		return nil, fmt.Errorf("leader 机器人不存在")
-	}
-	members, err := a.teamMembers(leader, in.Members, 0)
-	if err != nil {
-		return nil, err
+		// 空组：先有组、后建组员。给了成员却没给 leader 说明调用方漏了字段，
+		// 静默替它选一个 leader 会让「谁是组长」变成隐式行为。
+		if len(in.Members) > 0 {
+			return nil, fmt.Errorf("选择成员前先指定 leader")
+		}
+	} else {
+		if a.BotByID(leader) == nil {
+			return nil, fmt.Errorf("leader 机器人不存在")
+		}
+		members, err = a.teamMembers(leader, in.Members, 0)
+		if err != nil {
+			return nil, err
+		}
 	}
 	now := a.now()
 	t := &Team{
@@ -316,6 +329,7 @@ func (a *App) SetTeamWorkspace(id int, workspace string) error {
 }
 
 // AddTeamMember 把机器人加入项目组；不能同时在两个项目组。
+// 组里还没有 leader 时（空组），加入的机器人自动成为 leader。
 func (a *App) AddTeamMember(teamID, botID int) error {
 	t := a.TeamByID(teamID)
 	if t == nil {
@@ -333,14 +347,46 @@ func (a *App) AddTeamMember(teamID, botID int) error {
 	if len(t.Members) >= MaxTeamMembers {
 		return fmt.Errorf("项目组成员已达上限 %d", MaxTeamMembers)
 	}
-	t.Members = append(t.Members, TeamMember{BotID: botID, Role: TeamRoleMember, JoinedAt: a.now()})
+	a.attachTeamMember(t, botID)
+	a.persist()
+	return nil
+}
+
+// CreateTeamMember 直接在项目组里新建一名组员：机器人记录、成员身份与进程
+// 一次成型——进程启动时团队身份（cwd 与 InstanceKey）已经写好。
+// 组里还没有 leader 时，它自动成为 leader。
+func (a *App) CreateTeamMember(teamID int, b Bot) (*Bot, error) {
+	t := a.TeamByID(teamID)
+	if t == nil {
+		return nil, fmt.Errorf("项目组不存在")
+	}
+	if len(t.Members) >= MaxTeamMembers {
+		return nil, fmt.Errorf("项目组成员已达上限 %d", MaxTeamMembers)
+	}
+	bot, err := a.newBot(b)
+	if err != nil {
+		return nil, err
+	}
+	a.attachTeamMember(t, bot.ID)
+	a.StartBot(bot.ID)
+	a.persist()
+	return bot, nil
+}
+
+// attachTeamMember 把机器人挂到组里并同步 Bot.TeamID；调用方负责校验与落盘。
+// 组里没有 leader 时补成 leader：空组加入的第一个成员就是组长，不需要再单独指定。
+func (a *App) attachTeamMember(t *Team, botID int) {
+	role := TeamRoleMember
+	if t.LeaderID == 0 {
+		role = TeamRoleLeader
+		t.LeaderID = botID
+	}
+	t.Members = append(t.Members, TeamMember{BotID: botID, Role: role, JoinedAt: a.now()})
 	if b := a.BotByID(botID); b != nil {
 		b.TeamID = t.ID
 		a.stopForTeamWorkspaceChange(botID)
 	}
 	t.UpdatedAt = a.now()
-	a.persist()
-	return nil
 }
 
 // RemoveTeamMember 移出成员；leader 必须先转移，避免项目组没有 leader。
@@ -529,9 +575,6 @@ func (a *App) teamMembers(leader int, ids []int, exceptTeam int) ([]TeamMember, 
 			return nil, err
 		}
 	}
-	if len(order) < 2 {
-		return nil, fmt.Errorf("项目组至少需要 2 个机器人（含 leader）")
-	}
 	if len(order) > MaxTeamMembers {
 		return nil, fmt.Errorf("项目组成员不能超过 %d 个", MaxTeamMembers)
 	}
@@ -598,7 +641,11 @@ func (a *App) normalizeRestoredTeams(teams []*Team) []*Team {
 			}
 			members = append(members, TeamMember{BotID: m.BotID, Role: role, JoinedAt: m.JoinedAt})
 		}
-		if len(members) < 2 {
+		if len(members) == 0 {
+			// 空组要保留：用户可以先建组、再在组里创建组员。
+			// 以前把成员数不足的组当作脏数据丢掉，重启后空组会无声消失。
+			t.Members, t.LeaderID = nil, 0
+			out = append(out, t)
 			continue
 		}
 		leaderOK := false

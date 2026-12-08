@@ -227,4 +227,86 @@ func TestTeamPreamble(t *testing.T) {
 	}
 }
 
+func TestCreateEmptyTeamThenFirstMemberBecomesLeader(t *testing.T) {
+	a, _ := newTeamFixture(t, 0)
+	ws := t.TempDir()
+	team, err := a.CreateTeam(TeamInput{Name: "空组", Workspace: ws})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(team.Members) != 0 || team.LeaderID != 0 {
+		t.Fatalf("先建组应得到空组: %+v", team)
+	}
+	// 空组没有 leader，也就没有可开的 leader 会话。
+	if s := a.OpenTeamChat(team.ID); s != nil {
+		t.Fatalf("空组不应创建会话: %+v", s)
+	}
+
+	first, err := a.CreateTeamMember(team.ID, Bot{Name: "小A", Workspace: ws})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if team.LeaderID != first.ID || team.MemberRole(first.ID) != TeamRoleLeader {
+		t.Fatalf("第一个组员应自动成为 leader: %+v", team)
+	}
+	if a.TeamOfBot(first.ID) != team || first.TeamID != team.ID {
+		t.Fatalf("组员身份没写进机器人: %+v", first)
+	}
+	if got := a.EffectiveWorkspace(first); got != ws {
+		t.Fatalf("组员应使用项目组工作区: %s", got)
+	}
+
+	second, err := a.CreateTeamMember(team.ID, Bot{Name: "小B", Workspace: ws})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if team.MemberRole(second.ID) != TeamRoleMember {
+		t.Fatalf("后加入的组员应是普通成员: %+v", team.Members)
+	}
+	if s := a.OpenTeamChat(team.ID); s == nil || s.BotID != first.ID {
+		t.Fatalf("leader 会话应挂在第一个组员上: %+v", s)
+	}
+}
+
+func TestEmptyTeamSurvivesRestore(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state.json")
+	withStatePath(t, state)
+	a, _ := newTeamFixture(t, 0)
+	ws := t.TempDir()
+	team, err := a.CreateTeam(TeamInput{Name: "空组", Workspace: ws})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveState(); err != nil {
+		t.Fatal(err)
+	}
+
+	b := &App{}
+	b.restore()
+	if len(b.Teams) != 1 {
+		t.Fatalf("空组重启后不应消失: %+v", b.Teams)
+	}
+	got := b.Teams[0]
+	if got.ID != team.ID || len(got.Members) != 0 || got.LeaderID != 0 {
+		t.Fatalf("空组字段不对: %+v", got)
+	}
+	// 恢复后仍然按同一规则补 leader。
+	bot, err := b.CreateTeamMember(got.ID, Bot{Name: "小A", Workspace: ws})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LeaderID != bot.ID || got.MemberRole(bot.ID) != TeamRoleLeader {
+		t.Fatalf("恢复后的空组第一个组员应成为 leader: %+v", got)
+	}
+}
+
+func TestCreateTeamWithMembersRequiresLeader(t *testing.T) {
+	a, bots := newTeamFixture(t, 1)
+	if _, err := a.CreateTeam(TeamInput{
+		Name: "组", Workspace: t.TempDir(), Members: []int{bots[0].ID},
+	}); err == nil {
+		t.Fatal("给了成员却没给 leader 应拒绝")
+	}
+}
+
 func boolPtr(v bool) *bool { return &v }

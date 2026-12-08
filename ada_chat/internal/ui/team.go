@@ -3,6 +3,7 @@ package ui
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
@@ -76,6 +77,7 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 	chosen := overlay.ContextMenu(c, row, overlay.DropdownMenuProps{Items: []overlay.MenuItem{
 		{Key: "overview", Label: "团队概览", Icon: lucide.ListChecks()},
 		{Key: "board", Label: "任务板", Icon: lucide.ListChecks()},
+		{Key: "member", Label: "创建组员", Icon: lucide.Plus()},
 		{Key: "chat", Label: "打开 leader 会话", Icon: lucide.MessageSquare()},
 		{Key: "edit", Label: "编辑项目组", Icon: lucide.Pencil()},
 		{Divider: true},
@@ -83,16 +85,17 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 	}})
 	switch chosen {
 	case "overview":
-		u.teamOverviewID = t.ID
-		u.teamOverviewTab = 0
-		u.teamOverviewUp = true
+		u.openTeamOverview(t.ID)
 		return
 	case "board":
 		u.teamBoardID = t.ID
 		u.teamBoardUp = true
 		return
+	case "member":
+		u.openTeamMemberDialog(c, t)
+		return
 	case "chat":
-		u.App.OpenTeamChat(t.ID)
+		u.openTeamLeaderChat(t)
 		return
 	case "edit":
 		u.openTeamEdit(t)
@@ -103,38 +106,78 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 		return
 	}
 	if row.Clicked() {
-		u.App.OpenTeamChat(t.ID)
+		u.openTeamLeaderChat(t)
 	}
 }
 
-func (u *UI) openTeamDialog(c *mui.Context) {
-	if len(u.App.Bots) < 2 {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "先添加至少 2 个机器人", Description: "项目组需要 leader 和成员", Type: feedback.ToastWarning,
-		})
+// dialogExitDelay 是弹窗退场动画的上限（feedback.Modal 用 160ms 淡出）。
+// 关掉一个弹窗后要等它退场结束再打开下一个，否则退场动画会被打断。
+const dialogExitDelay = 200 * time.Millisecond
+
+// deferAfterDialogClose 把「打开下一个弹窗」排到当前弹窗退场之后：
+// 同一帧里关一个、开一个，正在淡出的弹窗会直接消失，新弹窗看起来像凭空闪出来。
+func (u *UI) deferAfterDialogClose(c *mui.Context, fn func()) {
+	u.pendingDialog = fn
+	u.pendingDialogAt = c.Now().Add(dialogExitDelay)
+	c.After(dialogExitDelay)
+}
+
+// flushDeferredDialog 在排队的时刻执行弹窗动作；早到的帧什么都不做，
+// c.After 已经保证到点的帧会来。
+func (u *UI) flushDeferredDialog(c *mui.Context) {
+	if u.pendingDialog == nil || c.Now().Before(u.pendingDialogAt) {
 		return
 	}
+	fn := u.pendingDialog
+	u.pendingDialog, u.pendingDialogAt = nil, time.Time{}
+	fn()
+	c.Invalidate()
+}
+
+// openTeamOverview 打开团队页;团队页也是空组唯一能继续做事的地方
+// (创建组员),所以点项目组、右键菜单都收口到这里。
+func (u *UI) openTeamOverview(teamID int) {
+	u.teamOverviewID = teamID
+	u.teamOverviewTab = 0
+	u.teamOverviewUp = true
+}
+
+// openTeamLeaderChat 打开 leader 会话;组里还没有 leader(空组)时退到团队页,
+// 让用户先创建组员,而不是点了没反应。
+func (u *UI) openTeamLeaderChat(t *app.Team) {
+	if t == nil {
+		return
+	}
+	if t.LeaderID == 0 {
+		u.openTeamOverview(t.ID)
+		return
+	}
+	u.App.OpenTeamChat(t.ID)
+}
+
+func (u *UI) openTeamDialog(c *mui.Context) {
 	u.teamDraftName = ""
 	u.teamDraftDesc = ""
 	u.teamDraftWS = ""
 	u.teamDraftLeader = 0
 	u.teamEditID = 0
+	u.teamDraftMembers = map[int]bool{}
+	// 默认 leader 用第一个不在其它项目组里的机器人；一个可用的都没有也不拦着：
+	// 空组建好后在团队页里「创建组员」，第一个组员自动成为 leader。
 	for _, b := range u.App.Bots {
 		if b != nil && u.App.TeamOfBot(b.ID) == nil {
 			u.teamDraftLeader = b.ID
 			break
 		}
 	}
-	if u.teamDraftLeader == 0 {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "没有可用机器人", Description: "所有机器人都已在项目组里", Type: feedback.ToastWarning,
-		})
-		return
-	}
 	if leader := u.App.BotByID(u.teamDraftLeader); leader != nil {
 		u.teamDraftWS = u.App.EffectiveWorkspace(leader)
+	} else {
+		u.teamDraftWS = u.App.Workspace
 	}
-	u.teamDraftMembers = map[int]bool{u.teamDraftLeader: true}
+	if u.teamDraftLeader != 0 {
+		u.teamDraftMembers[u.teamDraftLeader] = true
+	}
 	u.teamSharePlugins = true
 	u.teamErr = ""
 	u.teamUp = true
@@ -158,11 +201,10 @@ func (u *UI) openTeamEdit(team *app.Team) {
 	u.teamUp = true
 }
 
+// teamDialog 不再在关闭时提前返回：feedback.Modal 要靠每帧调用才能播完 160ms 的
+// 退场动画，提前 return 会让它「啪」地消失，下一个弹窗看起来像是凭空闪出来的。
 func (u *UI) teamDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	if !u.teamUp {
-		return
-	}
 	title, okText := "新建项目组", "创建"
 	if u.teamEditID != 0 {
 		title, okText = "编辑项目组", "保存"
@@ -171,7 +213,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 		Title: title, Width: 620, OkText: okText, CancelText: "取消",
 	}, func() {
 		mui.Column(c).Gap(12).Children(func() {
-			mui.Text(c, "项目组是一块共享基准工作区 + 一个 leader + 若干成员；任务默认在项目副本里执行，结果按基线应用。").FontSize(11).TextColor(tk.TextTertiary)
+			mui.Text(c, "项目组是一块共享基准工作区 + 一个 leader + 若干成员；可以先建组，再在团队页里创建组员。任务默认在项目副本里执行，结果按基线应用。").FontSize(11).TextColor(tk.TextTertiary)
 			botField(c, tk, "名称", true, "侧栏和对话里都用这个名字", func() {
 				field.Input(c, &u.teamDraftName, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "例如：前端重构组",
@@ -221,6 +263,11 @@ func (u *UI) teamDialog(c *mui.Context) {
 						u.teamDraftMembers = map[int]bool{}
 					}
 					u.teamDraftMembers[id] = true
+				}
+				if u.teamDraftLeader == 0 {
+					display.Text(c, "可以先不指定 leader：创建后在团队页里「创建组员」，第一个组员会成为 leader。", display.TextProps{
+						Type: display.TextSecondary, FontSize: 11,
+					})
 				}
 			})
 			mui.Column(c).Gap(4).Children(func() {
@@ -272,25 +319,23 @@ func (u *UI) teamDialog(c *mui.Context) {
 		c.Invalidate()
 		return
 	}
-	if u.teamDraftLeader == 0 {
-		u.teamErr = "请选择一个 leader"
-		u.teamUp = true
-		c.Invalidate()
-		return
-	}
 	if u.teamDraftMembers == nil {
 		u.teamDraftMembers = map[int]bool{}
 	}
-	// leader 必须始终在成员里；选择 leader 时补齐，避免保存后组内没有 leader。
-	u.teamDraftMembers[u.teamDraftLeader] = true
+	if u.teamDraftLeader != 0 {
+		// leader 必须始终在成员里；选择 leader 时补齐，避免保存后组内没有 leader。
+		u.teamDraftMembers[u.teamDraftLeader] = true
+	}
 	members := make([]int, 0, len(u.teamDraftMembers))
 	for id, on := range u.teamDraftMembers {
 		if on && id != 0 {
 			members = append(members, id)
 		}
 	}
-	if len(members) < 2 {
-		u.teamErr = "至少选择 2 个机器人（含 leader）"
+	// 空组是合法起点：先建组、之后再在组里创建组员。反之，选了成员就必须有 leader，
+	// 否则「谁是组长」会变成落盘后由恢复逻辑随手挑一个的隐式结果。
+	if u.teamDraftLeader == 0 && len(members) > 0 {
+		u.teamErr = "选了成员就要指定 leader；也可以先建空组，再创建组员"
 		u.teamUp = true
 		c.Invalidate()
 		return
@@ -334,7 +379,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 				}
 			}
 		}
-		if team.LeaderID != u.teamDraftLeader {
+		if u.teamDraftLeader != 0 && team.LeaderID != u.teamDraftLeader {
 			if err := u.App.SetTeamLeader(team.ID, u.teamDraftLeader); err != nil {
 				u.teamErr = err.Error()
 				u.teamUp = true
@@ -372,7 +417,12 @@ func (u *UI) teamDialog(c *mui.Context) {
 		return
 	}
 	u.teamUp = false
-	u.App.OpenTeamChat(team.ID)
+	if team.LeaderID != 0 {
+		u.App.OpenTeamChat(team.ID)
+	} else {
+		// 空组没有 leader 会话可打开：等弹窗退场后进团队页，那里有「创建组员」。
+		u.deferAfterDialogClose(c, func() { u.openTeamOverview(team.ID) })
+	}
 	feedback.ShowToast(c, feedback.ToastProps{
 		Title: "项目组已创建", Description: team.Name, Type: feedback.ToastSuccess,
 	})
@@ -386,11 +436,9 @@ func (u *UI) sharePluginsLabel() string {
 }
 
 // teamBoardDialog 是团队行的「任务板」：列出任务、状态、执行者，点击进任务会话。
+// teamBoardDialog 同样在关闭时继续调用 Modal，让任务板也能淡出。
 func (u *UI) teamBoardDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	if !u.teamBoardUp {
-		return
-	}
 	team := u.App.TeamByID(u.teamBoardID)
 	if team == nil {
 		u.teamBoardUp = false
@@ -465,11 +513,9 @@ func (u *UI) teamBoardDialog(c *mui.Context) {
 	}
 }
 
+// teamDeleteDialog 也是：确认框淡出，而不是瞬间消失。
 func (u *UI) teamDeleteDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	if !u.teamDeleteUp {
-		return
-	}
 	team := u.App.TeamByID(u.teamDeleteID)
 	if team == nil {
 		u.teamDeleteUp = false
@@ -499,11 +545,10 @@ func (u *UI) teamDeleteDialog(c *mui.Context) {
 	})
 }
 
+// teamOverviewDialog 与 teamDialog 同理：关闭时仍然调用 Modal，让退场动画播完；
+// 从团队页打开「新建组员」时，团队页在下面淡出、表单在上面淡入，而不是直接闪出来。
 func (u *UI) teamOverviewDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	if !u.teamOverviewUp {
-		return
-	}
 	team := u.App.TeamByID(u.teamOverviewID)
 	if team == nil {
 		u.teamOverviewUp = false
@@ -605,7 +650,7 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 		})
 	default:
 		leader := u.App.BotByID(team.LeaderID)
-		leaderName := "?"
+		leaderName := "未指定（第一个组员自动成为 leader）"
 		if leader != nil {
 			leaderName = leader.Name
 		}
@@ -620,7 +665,30 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 			for _, line := range rows {
 				mui.Text(c, line).FontSize(12).TextColor(tk.Text)
 			}
-			mui.Text(c, "成员").FontSize(12).FontWeight(600).TextColor(tk.Text).Margin(8, 0, 0, 0)
+			if len(team.Members) > 0 {
+				mui.Row(c).Gap(8).AlignItems(mui.Center).Margin(8, 0, 0, 0).Children(func() {
+					mui.Text(c, "成员").FontSize(12).FontWeight(600).TextColor(tk.Text)
+					mui.Spacer(c)
+					// 空组的「创建组员」在下面的空态里，这里只给已有成员的组补人入口。
+					if len(team.Members) < app.MaxTeamMembers {
+						if action.Button(c, "创建组员", action.ButtonProps{Size: theme.Small}).Clicked() {
+							u.openTeamMemberDialog(c, team)
+						}
+					}
+				})
+			}
+			if len(team.Members) == 0 {
+				display.Empty(c, display.EmptyProps{
+					Icon: lucide.Bot(), Title: "还没有组员",
+					Description: "先建组、再建组员：创建后的组员自动加入这个项目组，第一个组员会成为 leader。",
+					Action: func() {
+						if action.Button(c, "创建组员", action.ButtonProps{Variant: action.Primary, Size: theme.Small}).Clicked() {
+							u.openTeamMemberDialog(c, team)
+						}
+					},
+				})
+				return
+			}
 			for _, m := range team.Members {
 				b := u.App.BotByID(m.BotID)
 				if b == nil {
@@ -632,6 +700,10 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 				}
 				mui.Text(c, "· "+b.Name+"（"+role+"）"+workspaceSuffix(u.App.EffectiveWorkspace(b))).
 					FontSize(11).TextColor(tk.TextSecondary)
+			}
+			if len(team.Members) >= app.MaxTeamMembers {
+				mui.Text(c, "成员已达上限 "+strconv.Itoa(app.MaxTeamMembers)+" 个；先把不用的成员移出再加。").
+					FontSize(11).TextColor(tk.TextTertiary)
 			}
 		})
 	}

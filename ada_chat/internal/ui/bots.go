@@ -470,6 +470,7 @@ func botStateColor(tk *theme.Tokens, s app.BotState) mui.Color {
 func (u *UI) openBotDialog() {
 	icon := botGlyphs[0].key
 	u.botEditID = 0
+	u.botTeamID = 0
 	u.botDraft = app.Bot{
 		Workspace:  u.App.Workspace,
 		Icon:       icon,
@@ -509,6 +510,27 @@ func (u *UI) openBotEdit(b *app.Bot) {
 	u.botUp = true
 }
 
+// openTeamMemberDialog 在项目组里直接新建一名组员：保存时机器人记录与成员身份
+// 一次写成（见 App.CreateTeamMember），组里还没有 leader 时它自动成为 leader。
+// 进程的工作目录固定为项目组基准工作区，所以表单里不再给「工作目录」输入框。
+func (u *UI) openTeamMemberDialog(c *mui.Context, team *app.Team) {
+	if team == nil {
+		return
+	}
+	if len(team.Members) >= app.MaxTeamMembers {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title:       "项目组成员已满",
+			Description: "每个项目组最多 " + strconv.Itoa(app.MaxTeamMembers) + " 个成员",
+			Type:        feedback.ToastWarning,
+		})
+		return
+	}
+	u.openBotDialog()
+	u.botTeamID = team.ID
+	u.botDraft.Workspace = team.Workspace
+	// 团队页保持打开、画在表单下面：取消就回到团队页，创建完也能直接看到新组员。
+}
+
 func (u *UI) botDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	u.botDraft.Color = botGlyphColor(u.botDraft.Icon)
@@ -516,12 +538,17 @@ func (u *UI) botDialog(c *mui.Context) {
 	if u.botEditID != 0 {
 		title, okText = "编辑机器人", "保存"
 	}
+	if u.botTeamID != 0 {
+		title = "新建组员"
+	}
 	ok := feedback.Modal(c, &u.botUp, feedback.ModalProps{
 		Title: title, Width: 560, OkText: okText, CancelText: "取消",
 	}, func() {
 		u.botFormBody(c, tk)
 	})
 	if !ok {
+		// 注意：Modal 在「还没点确认」时也返回 false，这里不能据此当作取消去改状态，
+		// 否则每一帧都会把组员上下文清掉。botTeamID 由下一次 openBotDialog 统一重置。
 		return
 	}
 	// 每次提交都从干净的错误状态开始，失败原因只保留到下一次提交。
@@ -556,7 +583,15 @@ func (u *UI) botDialog(c *mui.Context) {
 		})
 		return
 	}
-	bot, err := u.App.AddBot(u.botDraft)
+	teamID := u.botTeamID
+	var bot *app.Bot
+	var err error
+	if teamID != 0 {
+		// 组员的机器人记录、成员身份与进程一次成型：启动时 cwd 与 InstanceKey 已是团队口径。
+		bot, err = u.App.CreateTeamMember(teamID, u.botDraft)
+	} else {
+		bot, err = u.App.AddBot(u.botDraft)
+	}
 	if err != nil {
 		u.botDirErr = err.Error()
 		u.botTab = 0
@@ -564,6 +599,19 @@ func (u *UI) botDialog(c *mui.Context) {
 		return
 	}
 	u.botUp = false
+	u.botTeamID = 0
+	if teamID != 0 {
+		if team := u.App.TeamByID(teamID); team != nil {
+			// 等组员表单退场后再回团队页（团队页本来就开着时这个调用是幂等的）；
+			// leader 会话等用户点项目组时再打开。
+			u.deferAfterDialogClose(c, func() { u.openTeamOverview(team.ID) })
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title: "组员已创建", Description: bot.Name + " 已加入「" + team.Name + "」",
+				Type: feedback.ToastSuccess,
+			})
+			return
+		}
+	}
 	u.App.OpenBotChat(bot.ID)
 	feedback.ShowToast(c, feedback.ToastProps{
 		Title: "机器人已添加", Description: bot.Name, Type: feedback.ToastSuccess,
@@ -627,26 +675,38 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			botField(c, tk, "思考等级", false, "只对这个机器人生效；决定模型在回答前花多少时间思考", func() {
 				u.botThinkingPicker(c, tk)
 			})
-			botField(c, tk, "工作目录", true, "机器人进程在这个目录里启动，也是它的工作区", func() {
-				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-						field.Input(c, &d.Workspace, field.InputProps{
-							Variant: field.InputOutlined, Placeholder: "选择或输入一个目录",
-							Invalid: u.botDirErr != "",
-						}).Label("工作目录")
+			if u.botTeamID != 0 {
+				// 组员的 cwd 由项目组决定（EffectiveWorkspace），单独给输入框只会
+				// 让用户以为能改：想换目录就去改项目组的基准工作区。
+				botField(c, tk, "工作目录", false, "组员的进程在项目组基准工作区里启动；换目录请改项目组的基准工作区", func() {
+					mui.Text(c, compactPath(d.Workspace)).FontSize(12).TextColor(tk.TextSecondary).SingleLine()
+				})
+			} else {
+				botField(c, tk, "工作目录", true, "机器人进程在这个目录里启动，也是它的工作区", func() {
+					mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+						mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+							field.Input(c, &d.Workspace, field.InputProps{
+								Variant: field.InputOutlined, Placeholder: "选择或输入一个目录",
+								Invalid: u.botDirErr != "",
+							}).Label("工作目录")
+						})
+						label := "选择目录"
+						if u.dirPicking {
+							label = "选择中…"
+						}
+						if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.dirPicking {
+							u.pickWorkspaceDir()
+						}
 					})
-					label := "选择目录"
-					if u.dirPicking {
-						label = "选择中…"
-					}
-					if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.dirPicking {
-						u.pickWorkspaceDir()
+					if u.botDirErr != "" {
+						mui.Text(c, u.botDirErr).FontSize(11).TextColor(tk.Error).Margin(4, 0, 0, 0)
 					}
 				})
-				if u.botDirErr != "" {
-					mui.Text(c, u.botDirErr).FontSize(11).TextColor(tk.Error).Margin(4, 0, 0, 0)
-				}
-			})
+			}
+			// 组员表单没有工作目录输入框，保存失败的原因要单独有一条落点。
+			if u.botTeamID != 0 && u.botDirErr != "" {
+				mui.Text(c, u.botDirErr).FontSize(11).TextColor(tk.Error).Margin(4, 0, 0, 0)
+			}
 			botField(c, tk, "权限", false, "决定它能改哪些文件、能不能执行命令；改档位会重启它的进程", func() {
 				u.botPermissionPicker(c, tk)
 			})

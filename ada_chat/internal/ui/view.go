@@ -2,6 +2,8 @@
 package ui
 
 import (
+	"time"
+
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/form"
@@ -87,7 +89,11 @@ type UI struct {
 	subagentCalls map[string]*app.ToolCall
 
 	// 项目组对话框:名字/基准工作区/leader/成员/共享插件。
-	teamUp           bool
+	teamUp bool
+	// pendingDialog/pendingDialogAt 是「等当前弹窗退场动画播完再打开下一个」的排队动作：
+	// 同一帧里关一个、开一个会打断退场动画，新弹窗看起来像是凭空闪出来的。
+	pendingDialog    func()
+	pendingDialogAt  time.Time
 	teamDraftName    string
 	teamDraftDesc    string
 	teamDraftWS      string
@@ -119,6 +125,9 @@ type UI struct {
 
 	botDraft  app.Bot
 	botEditID int
+	// botTeamID 非零表示这次创建是在给哪个项目组建组员：保存后自动入组，
+	// 组里还没有 leader 时它就是 leader。
+	botTeamID int
 	botErr    string
 	botDirErr string
 	// botEnvRows/botEnvErr 是「环境变量」编辑器的行与校验错误。
@@ -224,16 +233,20 @@ func (u *UI) Root(c *mui.Context) {
 		u.providerDialog(c)
 		u.renameDialog(c)
 		u.deleteDialog(c)
+		// 团队页要画在机器人/项目组弹窗下面：从这些弹窗里点「创建组员」或
+		// 建完空组时，团队页立刻打开，但旧弹窗还有 160ms 的关闭动画；
+		// 画在上面会让团队页「闪」出来盖住正在淡出的弹窗。
+		u.teamOverviewDialog(c)
 		u.botDialog(c)
 		u.teamDialog(c)
 		u.teamBoardDialog(c)
 		u.teamDeleteDialog(c)
-		u.teamOverviewDialog(c)
 		u.contextDialog(c)
 		u.botDeleteDialog(c)
 		u.pluginListDialog(c)
 		u.approvalDialog(c)
 		u.bundleConfirmDialog(c)
+		u.flushDeferredDialog(c)
 		u.flushNotices(c)
 		u.flushBundleToast(c)
 		u.subagentDrawer(c)

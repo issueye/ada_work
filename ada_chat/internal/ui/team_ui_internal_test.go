@@ -78,6 +78,173 @@ func TestTeamDialogCreatesTeamAndOpensLeaderChat(t *testing.T) {
 	}
 }
 
+// TestCreateTeamWithoutBotsThenCreateMember 守住「先建组、再建组员」：
+// 一个机器人都没有时也能创建项目组，随后从团队页新建的组员自动成为 leader。
+func TestCreateTeamWithoutBotsThenCreateMember(t *testing.T) {
+	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	defer restore()
+
+	ws := t.TempDir()
+	a := &app.App{Workspace: ws}
+	u := New(a)
+	u.teamUp = true
+	u.teamDraftName = "空组"
+	u.teamDraftWS = ws
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("新建项目组"); !ok {
+		t.Fatal("应显示新建项目组弹窗")
+	}
+	if err := tt.Click("创建"); err != nil {
+		t.Fatalf("点创建失败: %v", err)
+	}
+	tt.Frame()
+	// 先播退场动画，再打开团队页：同一帧切换会让新弹窗看起来像闪出来。
+	if _, ok := tt.Find("创建"); !ok {
+		t.Fatal("创建项目组后应保留退场动画")
+	}
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	if u.teamOverviewUp {
+		t.Fatal("退场动画结束前不应打开团队页")
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	if len(a.Teams) != 1 {
+		t.Fatalf("应创建 1 个项目组, got %d", len(a.Teams))
+	}
+	team := a.Teams[0]
+	if len(team.Members) != 0 || team.LeaderID != 0 {
+		t.Fatalf("先建组应得到空组: %+v", team)
+	}
+	if !u.teamOverviewUp {
+		t.Fatal("空组创建后应打开团队页")
+	}
+	if _, ok := tt.Find("还没有组员"); !ok {
+		t.Fatal("团队页空态应提示还没有组员")
+	}
+	teamShot(t, tt, "team-empty-overview.png")
+	if err := tt.Click("创建组员"); err != nil {
+		t.Fatalf("点创建组员失败: %v", err)
+	}
+	tt.Frame()
+	if !u.botUp || u.botTeamID != team.ID {
+		t.Fatalf("应打开组员表单: up=%v team=%d", u.botUp, u.botTeamID)
+	}
+	if u.botDraft.Workspace != team.Workspace {
+		t.Fatalf("组员默认工作目录应是项目组工作区: %q", u.botDraft.Workspace)
+	}
+	if _, ok := tt.Find("新建组员"); !ok {
+		t.Fatal("组员表单标题应是新建组员")
+	}
+	// 弹窗是在上一帧中途打开的：等它的进入动画走完，截图才是带表单的画面。
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	teamShot(t, tt, "team-member-dialog.png")
+	u.botDraft.Name = "小A"
+	tt.Frame()
+	// 等创建项目组的 toast 消失：它盖在弹窗右下角，会挡住确认按钮。
+	tt.Advance(5 * time.Second)
+	tt.Frame()
+	if err := tt.Click("创建"); err != nil {
+		t.Fatalf("点创建组员失败: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	if len(team.Members) != 1 {
+		t.Fatalf("应新增 1 个组员: %+v", team.Members)
+	}
+	bot := a.BotByID(team.Members[0].BotID)
+	if bot == nil || bot.Name != "小A" {
+		t.Fatalf("组员没建好: %+v", bot)
+	}
+	if team.LeaderID != bot.ID || team.MemberRole(bot.ID) != app.TeamRoleLeader {
+		t.Fatalf("第一个组员应成为 leader: %+v", team)
+	}
+	if bot.TeamID != team.ID {
+		t.Fatalf("组员的 TeamID 没写: %+v", bot)
+	}
+	if !u.teamOverviewUp {
+		t.Fatal("保存组员后应回到团队页")
+	}
+	if _, ok := tt.Find("还没有组员"); ok {
+		t.Fatal("有组员后不该再显示空态")
+	}
+}
+
+// TestTeamDialogClosesWithTransition 守住关闭时的退场动画：teamDialog 以前在
+// !teamUp 时提前 return，弹窗会「啪」地消失，紧跟着打开的团队页看起来像是闪出来的。
+func TestTeamDialogClosesWithTransition(t *testing.T) {
+	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	defer restore()
+
+	a := &app.App{Workspace: t.TempDir()}
+	u := New(a)
+	u.openTeamDialog(nil)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("点取消失败: %v", err)
+	}
+	if !tt.FramePending() {
+		t.Fatal("关闭项目组弹窗应播放退场动画，而不是直接消失")
+	}
+	tt.Advance(16 * time.Millisecond)
+	// 标题「新建项目组」与侧栏的 + 按钮同名，用只有弹窗里才有的「创建」按钮判断在不在。
+	if _, ok := tt.Find("创建"); !ok {
+		t.Fatal("退场动画期间弹窗应该还在")
+	}
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("创建"); ok {
+		t.Fatal("动画结束后弹窗应消失")
+	}
+}
+
+// TestTeamMemberCancelKeepsOverview 守住「从团队页创建组员、取消后回到团队页」：
+// 组员表单画在团队页上面，团队页保持打开，不会被一起关掉。
+func TestTeamMemberCancelKeepsOverview(t *testing.T) {
+	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	defer restore()
+
+	a := &app.App{Bots: []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}}
+	tm, err := a.CreateTeam(app.TeamInput{
+		Name: "前端组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := New(a)
+	u.openTeamOverview(tm.ID)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("创建组员"); err != nil {
+		t.Fatalf("点创建组员失败: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !u.botUp || !u.teamOverviewUp {
+		t.Fatalf("组员表单应叠在团队页上面: botUp=%v overview=%v", u.botUp, u.teamOverviewUp)
+	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("取消组员表单失败: %v", err)
+	}
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	if u.botUp {
+		t.Fatal("取消后组员表单应关闭")
+	}
+	if !u.teamOverviewUp {
+		t.Fatal("取消后应回到团队页")
+	}
+}
+
 func TestTeamBoardShowsTasksAndOpensSession(t *testing.T) {
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},

@@ -1136,6 +1136,19 @@ func workspaceKey(path string) string {
 // AddBot 记下对话框里填好的机器人，放到侧栏列表的前面，并启动它的进程。
 // 工作目录必须是已存在的目录：它是机器人进程的工作目录。
 func (a *App) AddBot(b Bot) (*Bot, error) {
+	bot, err := a.newBot(b)
+	if err != nil {
+		return nil, err
+	}
+	a.StartBot(bot.ID)
+	a.persist()
+	return bot, nil
+}
+
+// newBot 校验并插入机器人记录：只改内存，不启动进程、不落盘。
+// 需要「先写好成员身份再启动」的调用方（CreateTeamMember）用它，
+// 否则进程会先用非团队的身份起来一次，随即又被成员加入的副作用停掉。
+func (a *App) newBot(b Bot) (*Bot, error) {
 	b.Name = Clip(strings.TrimSpace(b.Name), 40)
 	if b.Name == "" {
 		b.Name = "新机器人"
@@ -1164,10 +1177,7 @@ func (a *App) AddBot(b Bot) (*Bot, error) {
 	b.ID = a.id()
 	a.Workspace = abs
 	a.Bots = append([]*Bot{&b}, a.Bots...)
-	bot := a.Bots[0]
-	a.StartBot(bot.ID)
-	a.persist()
-	return bot, nil
+	return a.Bots[0], nil
 }
 
 // UpdateBot 修改机器人的资料。工作目录、模型、思考等级、权限或环境变量改变时，
