@@ -252,6 +252,8 @@ func TestPluginHelperGuide(t *testing.T) {
 	for _, want := range []string{
 		"ada 插件编写规范", "plugin.json", "kind", "inject",
 		"重启机器人进程", "ada:fs", "plugin_scaffold",
+		// 注入类插件必须知道怎么让用户看见(见 docs/plugin-authoring.md §4.1)。
+		"上下文注入", "context/injected", "host.context.insert",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("规范缺少 %q:\n%s", want, text)

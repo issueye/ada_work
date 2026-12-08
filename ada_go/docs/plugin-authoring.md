@@ -142,6 +142,59 @@ export function apply(ctx, config) {
   返回值可以是字符串，或 `{status, content, details}`。
 - `ada:fs` / `ada:shell` 会经过策略装饰器链：沙箱、workspace、caps、审批仍然生效。
 
+### 4.1 注入上下文（以及怎么让用户看见）
+
+「上下文注入」指的是**在模型调用前把一段内容并入请求**，而不是发一条用户消息。
+它是 `policy/*` 的典型形态：监听 `llm/request` waterfall，往第一条 `system` 里并内容
+（见 [context-inject.md](context-inject.md)、[time-inject.md](time-inject.md)）。
+
+**它默认是隐形的**：只改请求、不写会话，界面没有任何痕迹。用户只能看到模型「好像知道」
+某些信息，却无法确认到底注入了什么。所以注入类插件应当**上报**自己注入了什么——
+上报只是展示，不改变注入行为，失败也不阻断本轮（AGENTS P7：门禁才用装饰器）。
+
+两种上报方式，按插件跑在哪一侧选：
+
+| 插件形态 | 上报方式 | 落到哪里 |
+|---|---|---|
+| 桌面 UI 插件（`ada_chat` 侧） | `ctx.api.callAsync('host', 'context.insert', { sessionId, text, source })`，清单 `ui.capabilities` 声明 `host.context.insert` | `App.InsertContext`：**真的**把正文插进 agent 当前回合，并留一行注入记录 |
+| agent 侧插件（`ada_go` 侧，TS 或 Go） | `ctx.emit('control/update', { sessionId, turnId, kind: 'context/injected', data: { source, text } })` | 控制层 → ACP 扩展 `_ada/context` → 宿主 `App.NoteAgentContext`：**只记录展示**，不再二次注入 |
+
+两者在聊天里显示成同一种过程行：`上下文注入 · <source>`，和工具/思考行同样缩进、
+同样可折叠，**默认收起**，点开看到 `<text>` 正文。
+
+```ts
+// agent 侧:注入完再上报(只上报、不阻断)
+ctx.waterfall("llm/request", (req, next) => {
+  if (req && Array.isArray(req.messages)) {
+    req.messages = mergeSystem(req.messages, body)   // 真正注入
+    if (typeof req.sessionId === "string" && req.sessionId !== "") {
+      try {
+        ctx.emit("control/update", {
+          sessionId: req.sessionId,
+          turnId: req.turnId ?? "",
+          kind: "context/injected",
+          data: { source: title, text: body },
+        })
+      } catch (_err) { /* 上报是展示层能力,失败不影响注入 */ }
+    }
+  }
+  return next(req)
+}, 50)
+```
+
+约定：
+
+- `source` 是给人看的来源标签（如「当前时间」「工作区上下文」），为空则整条忽略；
+- `text` 是实际注入的正文，宿主按 8000 字截断（够回看，不撑爆会话日志）；
+- **同一轮同一 `source` 只保留一行**，多步工具循环重复上报时只更新正文——
+  否则每步一行会把过程区刷满；
+- 宿主侧上报**不会**再 `session/inject`：正文已经在这次请求里了，重复注入会让模型看到两份；
+- 会话没有正在生成的回合时上报被丢弃，不会凭空出现一条注入行。
+
+现状：`policy/time-inject` 已按上面的方式上报；`policy/context-inject` 仍然只注入、
+不上报（补上只是多一处 `ctx.emit`，接口已就绪）。
+
+
 ## 5. 接入并生效
 
 1. `plugin_scaffold` 生成骨架（或手写清单 + 源码）；
@@ -185,6 +238,8 @@ go run ../ada_t/cmd/adat plugin verify <插件目录>/ui      # 校验 UI 产物
 | 插件显示 pending | `inject.required` 的服务没有被启用 | 在 preset 里启用 provider，或改成 optional 并自己降级 |
 | `kind=go 插件没有注册实现` | Go 插件没进 builtins | 注册进 `platform/host/builtins` 并重新编译 |
 | 生成插件后对话里看不到 | 装配只在启动时发生 | 把插件接进 preset，重启机器人进程 |
+| 注入了内容但界面没有「上下文注入」行 | 注入插件没有上报（只改写请求，宿主不知道） | agent 侧 `ctx.emit('control/update', …)`，桌面侧 `host.context.insert`，见 §4.1 |
+| 注入行出现了两次 / 每步多一行 | 多步循环每步都上报且 `source` 不同 | 同一轮用固定 `source`，宿主会就地更新而不是新增 |
 | `kind:"ui"` 被 plan 拒绝（`ui-plugin`） | 纯界面插件不参与 agent 装配 | 装进桌面安装根（`ada_chat` 的 `data/plugins`），不要写进 agent preset |
 | 桌面找不到界面 | 没编译 UI 产物 / 目录不在插件根 | `adat plugin build <dir> -write`，并检查 `ADA_CHAT_PLUGINS` / `ADA_CHAT_INSTALL_ROOT` |
 | 写工作区被拒绝 | fs 策略/workspace 只读 | 让用户打开写权限，或改写到允许目录 |

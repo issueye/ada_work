@@ -55,6 +55,13 @@ plugins/policy/context-inject/   监听 llm/request,把文件内容并入第一�
 宿主的 `__adaHost.fs`（与 `ada:fs` 同一条策略链），不静态 import `ada:fs`——没有 fs
 的 preset 里该模块不会注册，静态导入会让插件装配失败。
 
+> **界面可见性（当前缺口）**：本插件还没有把注入的内容上报给宿主，所以桌面端聊天里
+> 不会出现「上下文注入 · 工作区上下文」行——用户只能感觉模型知道工作区规则，无法确认
+> 注入了哪些文件。补法与 `time-inject` 相同：注入后
+> `ctx.emit("control/update", {sessionId, turnId, kind:"context/injected", data:{source, text}})`，
+> 由 `control-acp` 映射成 `_ada/context`。两种上报通道与写作约定见
+> [plugin-authoring.md](plugin-authoring.md) §4.1。
+
 ## 6. 验证
 
 ```powershell

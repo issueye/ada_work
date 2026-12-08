@@ -124,7 +124,7 @@ agent 能力，不进这个清单——宿主自己扫描工作区的 `skills/` 
 | `core/plan` | 2 实现 | ✅ 会话级计划：`plan_set` / `plan_update` / `plan_show`；计划写成 `plugin:plan/updated` session 事件；ACP 映射成 `plan` |
 | `seam/agent` | 能力契约 | ✅ `Runner`（Open/Run）+ 可选 `ImageRunner`（带图的一轮） |
 | `provider/jsonrpc2` | 4 | ✅ 双向 JSON-RPC 2.0 连接、id/错误/通知、行上限、`null` 结果；连接关闭会取消 handler ctx |
-| `provider/control-acp` | 3 | ✅ initialize/session/new/load/prompt/cancel；`session/load` 回放历史；`session/update` 实时转发（assistant 文本/推理 + tool_call/tool_call_update）；prompt 支持 text/resource_link/image；`session/request_permission` + `approval.Approver`；反向 fs/terminal 能力；`_meta.ada.capabilities` 能力清单扩展；`_ada/usage` 生成中用量快照；扩展命名空间（`_meta.ada_chat.extensions`）+ `Invoke` |
+| `provider/control-acp` | 3 | ✅ initialize/session/new/load/prompt/cancel；`session/load` 回放历史；`session/update` 实时转发（assistant 文本/推理 + tool_call/tool_call_update）；prompt 支持 text/resource_link/image；`session/request_permission` + `approval.Approver`；反向 fs/terminal 能力；`_meta.ada.capabilities` 能力清单扩展；`_ada/usage` 生成中用量快照；`_ada/context` 注入策略上报；扩展命名空间（`_meta.ada_chat.extensions`）+ `Invoke` |
 | `seam/acp` | 2 契约 | ✅ client 能力契约 + `Registry`（单连接绑定）+ 可选 `HostInvoker` 扩展 |
 | `platform/host/cli`（`ada acp`） | 宿主入口 | ✅ 装配 preset → control 服务 → stdio 上的 ACP；日志走 stderr |
 
@@ -171,6 +171,15 @@ ACP 适配器从会话事件里提取文本，而不是把整段 JSON 当文本�
 | `tool/result` | `tool_call_update` | `toolCallId`、`status=completed/failed`、`content`（文本块）、`rawOutput` |
 | `tools/progress`（经 `control.Update{Kind:tool/progress}`） | `tool_call_update` | `toolCallId`、`status=in_progress`、`content`（进度摘要）、`rawOutput`（工具自定义 details） |
 | `agent/usage`（经 `control.Update{Kind:usage}`） | `_ada/usage` | `usage`：`inputTokens`/`outputTokens`/`cacheRead`/`contextUsed`/`contextWindow`/`model` |
+| 注入策略上报（经 `control.Update{Kind:context/injected}`） | `_ada/context` | `source`（来源标签）、`text`（注入正文，截断到 8000 字） |
+
+`_ada/context` 也是项目扩展：agent 侧的注入策略（`policy/time-inject` 等）在
+`llm/request` waterfall 里已经把 `text` 并入请求，随后用
+`ctx.emit("control/update", {sessionId, turnId, kind: "context/injected", data: {source, text}})`
+上报；`control-acp` 只做字段映射，宿主（`ada_chat`）按来源**只记录展示**，
+不再 `session/inject` 二次注入——正文已经在这次请求里了，再插一次模型会看到两份。
+标准客户端忽略未知 `sessionUpdate`。写作约定见
+[plugin-authoring.md](plugin-authoring.md) §4.1。
 
 `_ada/usage` 是项目扩展:标准客户端会忽略未知 `sessionUpdate`;`ada_chat` 用它
 在生成过程中刷新输入框下方的缓存命中率与上下文占比(最终值仍取 `session/prompt`
@@ -201,6 +210,7 @@ session/update      <- control/update 事件
   tool/result       -> tool_call_update
   tool/progress     -> tool_call_update(in_progress)
   plan/updated      -> plan
+  context/injected  -> _ada/context(source/text,注入策略上报,不二次注入)
 ```
 
 `session/cancel` 取消当前轮后，`session/prompt` 返回 `stopReason: "cancelled"`
