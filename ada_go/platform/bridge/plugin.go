@@ -556,7 +556,8 @@ export function takeCompleted() { return JSON.parse(host.jobs.takeCompleted()); 
 	}
 	// ada:prompt 只做「往 messages 里插一条系统段」的纯函数:
 	// 多个 llm/request 注入者共用同一套去重/定位逻辑,避免各自手写 splice。
-	promptMod, cerr := moejs.Compile("ada:prompt", `const norm = (s) => s.replace(/^\s+/, "");
+	promptMod, cerr := moejs.Compile("ada:prompt", `const host = globalThis.__adaHost;
+const norm = (s) => s.replace(/^\s+/, "");
 const injected = (m, marker) => {
   if (!m || m.role !== "system") return false;
   const blocks = Array.isArray(m.content) ? m.content : [];

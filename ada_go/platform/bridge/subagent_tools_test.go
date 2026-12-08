@@ -136,6 +136,38 @@ func subagentConfig() map[string]any {
 	}
 }
 
+// 说明注入走 ada:prompt.section:注册进 prompts 引擎(Order 30),不是 llm/request
+// waterfall(子代理运行期间同一运行时正忙,waterfall 会撞监听上限)。
+// 这条链路是「JS 模块 → 宿主回调 → 内核 effect」,只断言「没报错」会漏掉静默失败:
+// 模块源码漏声明 host 时,异常正好被插件自己的 try 吞掉,section 始终没进引擎。
+func TestSubagentHelperPromptSection(t *testing.T) {
+	app, _, _, _ := mountSubagentHelper(t, subagentConfig(), &fakeSubagent{})
+
+	engine, err := kernel.Service[*prompts.Engine](app.Root(), "prompts")
+	if err != nil {
+		t.Fatalf("取 prompts 服务失败: %v", err)
+	}
+	asm, err := engine.Assemble(context.Background(), prompts.AssembleInput{})
+	if err != nil {
+		t.Fatalf("组装提示失败: %v", err)
+	}
+	for _, s := range asm.Sections {
+		if s.Title != "Subagent" {
+			continue
+		}
+		if s.Order != 30 {
+			t.Fatalf("section 顺序不对: %d", s.Order)
+		}
+		for _, want := range []string{"subagent", "explore"} {
+			if !strings.Contains(s.Body, want) {
+				t.Fatalf("section 正文缺少 %q: %s", want, s.Body)
+			}
+		}
+		return
+	}
+	t.Fatalf("没有注册 Subagent section(说明注入静默失败),已有 section: %+v", asm.Sections)
+}
+
 func TestJSSubagentTool(t *testing.T) {
 	fake := &fakeSubagent{}
 	app, reg, sessions, _ := mountSubagentHelper(t, subagentConfig(), fake)
