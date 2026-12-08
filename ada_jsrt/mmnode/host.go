@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/issueye/ada_jsrt/jsrt"
+	"github.com/issueye/ada_jsrt/nodehost"
 )
 
 // 本地总线与工具的限额:它们是「误用保护」,不是业务流程。
@@ -93,7 +94,7 @@ func newHost(opts Options) (*localHost, *closeOnce) {
 // 全部留 nil:文件走 node:fs(由 Permissions.FS 决定),网络走 node:* 的直连实现,
 // 子进程要 --allow-run 由 CLI 单独注入(见 cmd/mmnode)。
 func (h *localHost) host() jsrt.Host {
-	return jsrt.Host{
+	hst := jsrt.Host{
 		Provide:           h.provide,
 		Emit:              h.emit,
 		On:                h.on,
@@ -107,6 +108,10 @@ func (h *localHost) host() jsrt.Host {
 		StoreDelete:       h.storeDelete,
 		StoreList:         h.storeList,
 	}
+	// 网络能力与插件侧同一份实现(ADR 0028):HTTPDo/DNSLookup/NetDial/TLSDial 都交给 nodehost。
+	// 是否真的能出网仍由 Permissions.Net 决定(`--deny-net` 时 jsrt 在调用点拒绝),
+	// 宿主只负责「实现成一个直连」,不做策略。
+	return nodehost.Bind(hst)
 }
 
 // onEvent 是 jsrt 的可观测事件出口:权限拒绝与未处理拒绝都要在 stderr 可见。

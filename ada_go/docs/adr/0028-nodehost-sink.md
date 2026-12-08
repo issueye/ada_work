@@ -1,6 +1,6 @@
 # ADR 0028:网络 provider 下沉 `ada_jsrt/nodehost`,bridge 改为调用
 
-- 状态:**提案**(评审中)
+- 状态:**已接受**(2026-12-09 落地;实施记录见 §7)
 - 日期:2026-12-09
 - 复议日期:2027-03-31
 - 相关:AGENTS §5.1/§12、[mmnode 设计](../../../ada_jsrt/docs/mmnode-design.md) §4.10、[ADR 0011](0011-node-network-direct.md)、[ADR 0012](0012-remove-seam-net.md)、[node-runtime-compat.md](../../../ada_jsrt/docs/node-runtime-compat.md)
@@ -69,3 +69,19 @@ mmnode 是第二个宿主,它同样要跑这些模块(设计 §4.10 的 B1),但*
 - 出现第三个消费者(例如 `ada_chat` 的独立进程也要跑 JS 网络模块);
 - 或网络模块需要**按策略**收口(逐主机白名单、审计)时 —— 那时要评估是否把策略放进
   `nodehost` 的 `Options`,而不是现在的「无策略直连」。
+
+## 7. 实施记录(2026-12-09)
+
+| 项 | 实际 |
+|---|---|
+| 新包 | `ada_jsrt/nodehost`(单文件 `nodehost.go` 443 行,预算 500):`HTTPDo`/`DNSLookup`/`NetDial`/`TLSDial` + `Bind(jsrt.Host) jsrt.Host` |
+| 拆文件 | **未按 §2.2 的 http/dns/conn 三文件拆**:迁移后的实现是 443 行、三段边界清晰,拆成三个文件只会让 import 重复三遍;等它再长到一个文件读不动时再拆(预算内不拆) |
+| `bridge` | `node_net.go`(427 行)删除;`plugin.go` 的 Host 字面量改成 `nodehost.HTTPDo/DNSLookup/NetDial/TLSDial`(只做装配) |
+| `mmnode` | `localHost.host()` 用 `nodehost.Bind` 接线:与插件侧同一份实现;出网仍由 `Permissions.Net` 在 jsrt 的调用点判定 |
+| 能力面 | **只搬 4 个回调**:`NetListen`/`TLSListen` 保持留空(服务端监听 v1 从未实现,这次搬代码不扩大能力面);真要做时按同一条路径加并同步 `node-runtime-compat.md` |
+| 行为 | 逐字保留:4 MiB 正文上限、不跟随重定向(`http.ErrUseLastResponse`)、30s 默认超时、DNS 记录形状、TLS `ServerName/Insecure/ALPN`、`NetConn.Read/Write` 的 ctx deadline |
+| 测试 | `nodehost_test.go` 8 条(GET/截断/重定向/协议拒绝/DNS 错误/dial+read/TLS/Bind 语义);`bridge` 的 `webapi_test.go`(fetch 取本地服务)一条不改地跑绿;`mmnode` 新增 3 条(fetch、node:http、`--deny-net` 拒绝) |
+| 门禁 | `ada_go` `go test -p 1 ./...` 全绿;`ada_jsrt` `go test ./...` 全绿;`gofmt -l` 干净 |
+
+**遗留**:`ada_go` 的 `platform/bridge` 仍 import `ada_jsrt/nodehost`(L2 基础设施互相引用,依赖方向正确);
+`plugins/*` 不许 import `nodehost`(策略层不许直接开网络),由 AGENTS §5.1 的依赖禁令覆盖。

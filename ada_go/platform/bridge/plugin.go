@@ -37,6 +37,7 @@ import (
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_jsrt/jsrt"
+	"github.com/issueye/ada_jsrt/nodehost"
 )
 
 // applyTimeout 是装配预算。装配只做编译 + 加载 + 一次 apply,
@@ -623,11 +624,11 @@ export function complete(messages, options) {
 			Waterfall:         stage.waterfall,
 			WaterfallPriority: stage.waterfallPriority,
 			// 网络能力直连标准库(ADR 0011/0012):约束只针对文件与写入,仓库已无 net seam/policy。
-			// 仍然是宿主注入的 JSON 入口,脚本没有直接 syscall 的路径。
-			HTTPDo:    nodeHTTPDo,
-			DNSLookup: nodeDNSLookup,
-			NetDial:   nodeDial,
-			TLSDial:   nodeTLSDial,
+			// 实现已下沉 `ada_jsrt/nodehost`(ADR 0028):bridge 只做装配,mmnode 用同一份。
+			HTTPDo:    nodehost.HTTPDo,
+			DNSLookup: nodehost.DNSLookup,
+			NetDial:   nodehost.NetDial,
+			TLSDial:   nodehost.TLSDial,
 			// secret 按名读,走 seam/secrets 链:provider 决定来源,policy 决定授权,
 			// 桥接层不缓存、不写日志,避免 secret 出现在事件或审计里。
 			Secrets: func(sctx context.Context, name string) (string, error) {

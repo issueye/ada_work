@@ -1,4 +1,4 @@
-package bridge
+package nodehost
 
 // 本文件是 Node 网络模块(node:http / node:https / node:dns / node:net)的宿主实现。
 //
@@ -6,7 +6,7 @@ package bridge
 // 决策依据是产品约束只针对「文件与写入」:网络请求不改变本地文件,
 // 不需要第二道审批。保留的硬限制有两类:
 //   - 只支持 http/https,不做任意协议透传;
-//   - 请求体与响应体都受 JSON 边界上限约束(见 maxNodeHTTPBody)。
+//   - 请求体与响应体都受 JSON 边界上限约束(见 MaxHTTPBody)。
 //
 // 所有入口都接收调用级 ctx:工具超时、取消与插件卸载都会中断在途请求。
 
@@ -30,17 +30,17 @@ import (
 )
 
 const (
-	// maxNodeHTTPBody 是单次请求/响应的字节上限。跨 JSON 边界传 base64,
+	// MaxHTTPBody 是单次请求/响应的字节上限。跨 JSON 边界传 base64,
 	// 4 MiB 原文约 5.4 MiB 文本,仍在内存可接受范围内。
-	maxNodeHTTPBody = 4 << 20
-	// defaultHTTPTimeout 是没有显式 timeout 时的请求上限。
-	defaultHTTPTimeout = 30 * time.Second
-	// defaultNetTimeout 是 TCP 读写的默认等待上限。
-	defaultNetTimeout = 30 * time.Second
+	MaxHTTPBody = 4 << 20
+	// DefaultHTTPTimeout 是没有显式 timeout 时的请求上限。
+	DefaultHTTPTimeout = 30 * time.Second
+	// DefaultNetTimeout 是 TCP 读写的默认等待上限。
+	DefaultNetTimeout = 30 * time.Second
 )
 
-// nodeHTTPRequest 是 __adaHost.httpDo 的入参。
-type nodeHTTPRequest struct {
+// httpRequest 是 __adaHost.httpDo 的入参。
+type httpRequest struct {
 	URL       string            `json:"url"`
 	Method    string            `json:"method"`
 	Headers   map[string]string `json:"headers"`
@@ -50,8 +50,8 @@ type nodeHTTPRequest struct {
 	MaxBody   int64             `json:"maxBody"`
 }
 
-// nodeHTTPResponse 是 __adaHost.httpDo 的返回值。
-type nodeHTTPResponse struct {
+// httpResponse 是 __adaHost.httpDo 的返回值。
+type httpResponse struct {
 	URL         string            `json:"url"`
 	Status      int               `json:"status"`
 	StatusText  string            `json:"statusText"`
@@ -64,15 +64,15 @@ type nodeHTTPResponse struct {
 }
 
 var (
-	nodeHTTPOnce      sync.Once
-	nodeHTTPClientV   *http.Client
-	nodeHTTPSInsecure *http.Client
+	httpClientOnce      sync.Once
+	httpClient          *http.Client
+	httpsInsecureClient *http.Client
 )
 
-// nodeHTTPClient 返回复用连接池的客户端。Node 的 http 不跟随重定向,
+// httpClientFor 返回复用连接池的客户端。Node 的 http 不跟随重定向,
 // 这里保持一致:3xx 原样返回,由脚本自己决定下一步。
-func nodeHTTPClient(insecure bool) *http.Client {
-	nodeHTTPOnce.Do(func() {
+func httpClientFor(insecure bool) *http.Client {
+	httpClientOnce.Do(func() {
 		base, ok := http.DefaultTransport.(*http.Transport)
 		if !ok {
 			base = &http.Transport{}
@@ -88,18 +88,18 @@ func nodeHTTPClient(insecure bool) *http.Client {
 				},
 			}
 		}
-		nodeHTTPClientV = newClient(secureTransport)
-		nodeHTTPSInsecure = newClient(insecureTransport)
+		httpClient = newClient(secureTransport)
+		httpsInsecureClient = newClient(insecureTransport)
 	})
 	if insecure {
-		return nodeHTTPSInsecure
+		return httpsInsecureClient
 	}
-	return nodeHTTPClientV
+	return httpClient
 }
 
-// nodeHTTPDo 执行一次 HTTP(S) 请求,入参与返回值都是 JSON 字符串。
-func nodeHTTPDo(ctx context.Context, spec string) (string, error) {
-	var req nodeHTTPRequest
+// HTTPDo 执行一次 HTTP(S) 请求,入参与返回值都是 JSON 字符串。
+func HTTPDo(ctx context.Context, spec string) (string, error) {
+	var req httpRequest
 	if err := json.Unmarshal([]byte(spec), &req); err != nil {
 		return "", fmt.Errorf("node:http 请求参数非法: %w", err)
 	}
@@ -129,7 +129,7 @@ func nodeHTTPDo(ctx context.Context, spec string) (string, error) {
 		}
 		body = bytes.NewReader(decoded)
 	}
-	timeout := defaultHTTPTimeout
+	timeout := DefaultHTTPTimeout
 	if req.TimeoutMs > 0 {
 		timeout = time.Duration(req.TimeoutMs) * time.Millisecond
 	}
@@ -146,15 +146,15 @@ func nodeHTTPDo(ctx context.Context, spec string) (string, error) {
 		hreq.Header.Set(k, v)
 	}
 	start := time.Now()
-	resp, err := nodeHTTPClient(req.Insecure).Do(hreq)
+	resp, err := httpClientFor(req.Insecure).Do(hreq)
 	if err != nil {
 		return "", fmt.Errorf("node:http 请求失败: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	limit := req.MaxBody
-	if limit <= 0 || limit > maxNodeHTTPBody {
-		limit = maxNodeHTTPBody
+	if limit <= 0 || limit > MaxHTTPBody {
+		limit = MaxHTTPBody
 	}
 	buf, rerr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if rerr != nil {
@@ -181,7 +181,7 @@ func nodeHTTPDo(ctx context.Context, spec string) (string, error) {
 	if version == "" {
 		version = "HTTP/1.1"
 	}
-	out, err := json.Marshal(nodeHTTPResponse{
+	out, err := json.Marshal(httpResponse{
 		URL:         u.String(),
 		Status:      resp.StatusCode,
 		StatusText:  http.StatusText(resp.StatusCode),
@@ -198,14 +198,14 @@ func nodeHTTPDo(ctx context.Context, spec string) (string, error) {
 	return string(out), nil
 }
 
-// nodeDNSLookup 执行一次域名解析。op 取值:
+// DNSLookup 执行一次域名解析。op 取值:
 //
 //	lookup / lookupAll / resolve4 / resolve6 / resolveCname / resolveNs
 //	/ resolveMx / resolveTxt / resolveSrv / reverse
 //
 // 返回值统一是 JSON:lookup 系返回 {address,family} 或 [{address,family}],
 // resolve 系返回 Node 形状的数组。空结果返回 "[]" 而不是 nil,避免 JS 侧多一个分支。
-func nodeDNSLookup(ctx context.Context, op, host, rrtype string) (string, error) {
+func DNSLookup(ctx context.Context, op, host, rrtype string) (string, error) {
 	host = strings.TrimSpace(host)
 	if host == "" {
 		return "", fmt.Errorf("node:dns 缺少域名")
@@ -346,17 +346,17 @@ func nodeDNSLookup(ctx context.Context, op, host, rrtype string) (string, error)
 	}
 }
 
-// nodeNetConn 是 node:net 的一条 TCP 连接。
+// netConn 是 node:net 的一条 TCP 连接。
 //
 // 句柄由 jsrt 分配与持有;插件卸载时 jsrt 会关闭全部连接,
 // 所以桥接层不另建连接表,避免两套生命周期。
-type nodeNetConn struct {
+type netConn struct {
 	conn net.Conn
 }
 
 // Read 读一次;没有 deadline 时用默认上限,避免脚本写出永久阻塞的调用。
-func (c *nodeNetConn) Read(ctx context.Context, p []byte) (int, error) {
-	deadline := time.Now().Add(defaultNetTimeout)
+func (c *netConn) Read(ctx context.Context, p []byte) (int, error) {
+	deadline := time.Now().Add(DefaultNetTimeout)
 	if d, ok := ctx.Deadline(); ok {
 		deadline = d
 	}
@@ -365,8 +365,8 @@ func (c *nodeNetConn) Read(ctx context.Context, p []byte) (int, error) {
 }
 
 // Write 写一次,超时语义与 Read 一致。
-func (c *nodeNetConn) Write(ctx context.Context, p []byte) (int, error) {
-	deadline := time.Now().Add(defaultNetTimeout)
+func (c *netConn) Write(ctx context.Context, p []byte) (int, error) {
+	deadline := time.Now().Add(DefaultNetTimeout)
 	if d, ok := ctx.Deadline(); ok {
 		deadline = d
 	}
@@ -375,33 +375,33 @@ func (c *nodeNetConn) Write(ctx context.Context, p []byte) (int, error) {
 }
 
 // Close 关闭连接。
-func (c *nodeNetConn) Close() error { return c.conn.Close() }
+func (c *netConn) Close() error { return c.conn.Close() }
 
 // RemoteAddr 返回对端地址。
-func (c *nodeNetConn) RemoteAddr() string { return c.conn.RemoteAddr().String() }
+func (c *netConn) RemoteAddr() string { return c.conn.RemoteAddr().String() }
 
 // LocalAddr 返回本端地址。
-func (c *nodeNetConn) LocalAddr() string { return c.conn.LocalAddr().String() }
+func (c *netConn) LocalAddr() string { return c.conn.LocalAddr().String() }
 
-// nodeDial 建立一条 TCP 连接。
-func nodeDial(ctx context.Context, network, address string, timeout time.Duration) (jsrt.NetConn, error) {
+// NetDial 建立一条 TCP 连接。
+func NetDial(ctx context.Context, network, address string, timeout time.Duration) (jsrt.NetConn, error) {
 	if timeout <= 0 {
-		timeout = defaultNetTimeout
+		timeout = DefaultNetTimeout
 	}
 	dialer := &net.Dialer{Timeout: timeout}
 	conn, err := dialer.DialContext(ctx, network, address)
 	if err != nil {
 		return nil, fmt.Errorf("node:net 连接 %s 失败: %w", address, err)
 	}
-	return &nodeNetConn{conn: conn}, nil
+	return &netConn{conn: conn}, nil
 }
 
 // 编译期确认实现了 jsrt 的连接契约。
-var _ jsrt.NetConn = (*nodeNetConn)(nil)
+var _ jsrt.NetConn = (*netConn)(nil)
 
-// nodeTLSDial 是 jsrt.Host.TLSDial 的宿主实现：标准库 TLS 客户端。
+// TLSDial 是 jsrt.Host.TLSDial 的宿主实现：标准库 TLS 客户端。
 // 证书校验默认开启；只有脚本显式 rejectUnauthorized:false 才跳过。
-func nodeTLSDial(ctx context.Context, network, address string, opts jsrt.TLSOptions) (jsrt.NetConn, error) {
+func TLSDial(ctx context.Context, network, address string, opts jsrt.TLSOptions) (jsrt.NetConn, error) {
 	cfg := &tls.Config{
 		ServerName:         opts.ServerName,
 		InsecureSkipVerify: opts.Insecure, //nolint:gosec // 只在脚本显式 rejectUnauthorized:false 时使用
@@ -413,8 +413,8 @@ func nodeTLSDial(ctx context.Context, network, address string, opts jsrt.TLSOpti
 		}
 	}
 	// 脚本的 timeout 或 NetPermission.DialTimeout 给了上限就用它(DialWithDialer 的
-	// Timeout 覆盖连接 + 握手);都没给才回落到默认值,与 nodeDial 一致。
-	timeout := defaultNetTimeout
+	// Timeout 覆盖连接 + 握手);都没给才回落到默认值,与 NetDial 一致。
+	timeout := DefaultNetTimeout
 	if opts.Timeout > 0 {
 		timeout = opts.Timeout
 	}
@@ -423,5 +423,21 @@ func nodeTLSDial(ctx context.Context, network, address string, opts jsrt.TLSOpti
 	if err != nil {
 		return nil, fmt.Errorf("node:tls 连接 %s 失败: %w", address, err)
 	}
-	return &nodeNetConn{conn: conn}, nil
+	return &netConn{conn: conn}, nil
+}
+
+// Bind 把这四个网络能力填进给定的 jsrt.Host,其余字段原样保留。
+//
+// 为什么用 Bind 而不是让调用方自己拼:宿主(bridge 与 mmnode)各有一份 Host 字面量,
+// 网络能力只该有一处实现;调用方只写 `Host: nodehost.Bind(jsrt.Host{...})`,
+// 就不会出现「一边接了 HTTPDo、另一边忘了接 DNSLookup」这种能力面漂移。
+//
+// NetListen/TLSListen 仍留空:服务端监听(v1)从未实现,这次搬代码不扩大能力面;
+// 真要做时按同一条路径加,并同步 node-runtime-compat 的模块矩阵。
+func Bind(h jsrt.Host) jsrt.Host {
+	h.HTTPDo = HTTPDo
+	h.DNSLookup = DNSLookup
+	h.NetDial = NetDial
+	h.TLSDial = TLSDial
+	return h
 }

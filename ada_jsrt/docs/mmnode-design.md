@@ -2,8 +2,8 @@
 
 > 状态：**P0 已实现**；**P1 已实现**(`ada_jsrt/ipc` + `mmnode:ipc` + `serve` +
 > `Spawn`/`Serve` + 握手/取消/关闭,见 §4.11.1;`Shell.Open` 已随 ADR 0024 落地,见 §4.11.1 末段);
-> **P2 进行中**:`check` 全量(§4.6.1)、缓存(`--cache`)、`import()`(A3)已落地;
-> 网络 provider 下沉 / `--watch` / stdin 未开始;P3 未开始
+> **P2 进行中**:`check` 全量(§4.6.1)、缓存(`--cache`)、`import()`(A3)、网络 provider 下沉
+> (`ada_jsrt/nodehost`,ADR 0028)已落地;`--watch` / stdin 未开始;P3 未开始
 > 范围：`ada_jsrt`（`compile` + `jsrt` + 新增 `mmnode`、`ipc`）+ `cmd/mmnode`
 > 目标：在不引入 Node、不引入新依赖的前提下，用现有 `moejs + esbuild` 做出一个
 > 「只跑 TS 脚本」的迷你运行时，脚本形状与 [TS 插件规范](../../ada_go/docs/plugin-authoring.md) §4 对齐，
@@ -499,8 +499,8 @@ export * from "./<用户入口>";
 | `node:fs` / `node:fs/promises` | ✅ | moejs `node` 包 + `Permissions.FS`（`Allow` 逐路径） |
 | `node:child_process` | ✅（`--allow-run`） | `Host.ShellExec`：`os/exec` + `ChildPermission` 白名单 + 超时/输出截断 |
 | `ada:fs` / `ada:shell` / `ada:store` / `ada:secrets` | ❌ | 决策 3；`check` 给 `node:*` 迁移表 |
-| `node:http`/`https`/`dns`/`net`/`tls` | P2 | 需要 §4.10 的 provider |
-| `fetch` | P2 | 出口判定是 `Host.NetDial/HTTPDo/TLSDial` 或 `NetPermission` |
+| `node:http`/`https`/`dns`/`net`/`tls` | ✅ P2(2026-12-09) | `nodehost`(ADR 0028)提供 HTTPDo/DNSLookup/NetDial/TLSDial;`net.createServer`/https 服务端仍不可用 |
+| `fetch` | ✅ P2(2026-12-09) | 出口判定是 `Host.HTTPDo`/`NetDial`/`TLSDial`(nodehost)或 `NetPermission` |
 | `mmnode:ipc` | ✅（`serve`/嵌入） | §4.11 |
 | `ada:plan`/`session`/`llm`/`tools`/`subagent`/`jobs`/`acp`/`prompt`/`ask` | ❌ | 不注册；`check` 报「这是 agent 能力」 |
 | `node:tty` / `worker_threads` / `vm` / `inspector` / `cluster` | ❌ | 与 `nodemods` 一致，不伪造 |
@@ -578,12 +578,13 @@ Scoped 的插件从不触发这条路径，所以 `ada_go` 一直没暴露它；
 
 | 方案 | 做法 | 评价 |
 |---|---|---|
-| **B1（选）下沉** | 在 `ada_jsrt/mmnode/nodehost` 实现，`bridge` 改为调用并删掉重复 | 一份实现两处用；符合「机制下沉、产品在上」；ADR 0011 结论不变 |
+| **B1（选）下沉** ✅ **已落地(2026-12-09)** | 在 `ada_jsrt/nodehost` 实现,`bridge` 改为调用并删掉重复 | 一份实现两处用；符合「机制下沉、产品在上」；ADR 0011 结论不变(ADR 0028) |
 | B2 复制 | mmnode 抄一份 | 两套 `node:http` 行为会漂移（超时、4 MiB 上限、TLS 参数） |
 | B3 不做 | v1 不支持网络 | 不能 `fetch` 的「mini node」价值折半 |
 
-迁移：① 在 `ada_jsrt` 新增包 + 单测；② `bridge` 改调用、删实现；③ `ada_go` 全量测试 +
-`guard.ps1`。跨模块搬代码，**需要一条 ADR**。
+迁移：① `ada_jsrt/nodehost`(HTTPDo/DNSLookup/NetDial/TLSDial + `Bind`)；② `bridge` 改调用、删实现
+(427 行 → 只剩装配)；③ `mmnode` 的 `Host` 用 `nodehost.Bind` 接同一份实现。ADR 0028 记录全过程。
+`NetListen`/`TLSListen` 仍留空:服务端监听 v1 从未实现,这次搬代码不扩大能力面。
 
 ### 4.11 IPC（父子进程通道）
 
@@ -868,7 +869,7 @@ mmnode IPC **仍然是两套语义**（ACP 是 agent 会话协议，mmnode IPC �
 |---|---|---|
 | **P0 最小闭环** ✅ | `mmnode` 包（New/Run/Options/合成入口/Host 通用面/产物与清单草稿）、`cmd/mmnode run|check|build|version`、`loader.go`、A1（`process.js`）、A2（`Host.Print`）、A6（Resident 回调修复） | ✅ 跑通「console.log + `main(ctx,args)` + `process.exit(3)` + 顶层 await + 相对导入多文件」；`--` 传参；堆栈映射回 `.ts`；`build` 产物 `ParseArtifact` 通过；`go test ./...` 与 `-race` 全绿 |
 | **P1 IPC + 契约收口** | ✅ **IPC 半程已落地**(2026-12-09):`ipc/` 包、`mmnode:ipc`、`mmnode serve`(stdio)、inproc 直连、`Worker`/`Spawn`、握手/取消/关闭/限额;  ⬜ **未做**:ADR 0024 `Shell.Open`(seam + `shell-local` + 4 个 policy + 3 处 fake)。ADR 0025 的「删 `provider/jsonrpc2`、改 import」已由 ADR 0026 S4 提前完成(见 ADR 0025 §7.2) | ✅ 父进程 spawn → 握手 → `Call` handler → handler 回调 `host/*` → 超时/cancel/关闭/退出码全通(stdio 与 inproc 同一组断言);stdout 只走帧(console 一律 stderr);`go test ./...` 与 `-race` 全绿。⬜ 待:父侧接入 `seam/shell` 后 `ada acp` 的端到端用例 + `guard.ps1` |
-| **P2 能力面** | ✅ `check` 全量(2026-12-09);✅ 缓存(2026-12-09,`--cache`);✅ `import()`(2026-12-09,A3:`jsrt.NewArtifactImporter` + 模块缓存);⬜ 网络 provider 下沉 + `bridge` 切换、`--watch`、stdin | ✅ `mmnode check` 报出 CJS/动态代码问题并带行列,有任一问题按 1 退出(CI 不静默放行);未完成的四项仍按原验收 |
+| **P2 能力面** | ✅ `check` 全量(2026-12-09);✅ 缓存(2026-12-09,`--cache`);✅ `import()`(2026-12-09,A3);✅ 网络 provider 下沉(`nodehost`,ADR 0028:bridge 只装配、mmnode 同一份);⬜ `--watch`、stdin | ✅ `mmnode check` 报出 CJS/动态代码问题并带行列,有任一问题按 1 退出(CI 不静默放行);未完成的四项仍按原验收 |
 | **P3 收口** | `--list-tools/--list-services`、示例、README/文档、CI job、**`ada_chat` 进程管理器接 worker** | 三平台 `CGO_ENABLED=0` 构建；崩溃退出由桌面管理器按退避重启、`shutdown` 不重启（同一条用例断言两次） |
 
 P0 顺手做完的两项（原计划在 P3）：**信号**（`signal.NotifyContext` → ctx 取消 →
@@ -898,7 +899,7 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 | 动态导入 | ✅ Artifact 内求值(`TestDynamicImportFromArtifact`)/ 产物外 reject 且文案可读(`TestDynamicImportMissingRejects`)/ 同一模块只求值一次(`TestDynamicImportEvaluatesOnce`) |
 | 输出 | `run` 下 out/err 分流；`serve` 下全部进 stderr、stdout 只有帧；管道下不串流 |
 | 权限 | `--read-only` → `EROFS`；`--deny` → `EACCES`；`--allow-run` 白名单外拒绝；`--env` 收窄 |
-| 模块 | `node:fs/path/os/events/stream/zlib/crypto` 冒烟；`node:worker_threads` 链接失败；✅ `ada:fs` 在 `check` 报迁移(`mmnode.TestCheckAdaMigrationHint`);✅ CJS/动态代码体检(`TestCheckReportsCJSDynamic`/`TestCheckIgnoresComments`/`TestCheckCleanScript` + CLI `TestCheckFailsOnSpecProblems`) |
+| 模块 | `node:fs/path/os/events/stream/zlib/crypto` 冒烟；`node:worker_threads` 链接失败；✅ `ada:fs` 在 `check` 报迁移;✅ CJS/动态代码体检;✅ `fetch`/`node:http` 经 `nodehost` 打通(`mmnode.TestFetchThroughNodehost`/`TestNodeHTTPThroughNodehost`),`--deny-net` 仍在调用点拒绝(`TestFetchDeniedByPermission`) |
 | IPC 协议 | ✅ 握手版本不匹配 → `-32004`；未授权 `host/*` → `-32001`（父侧 Router 未注册该方法的 handler）；超时 → `-32002` 且脚本侧 `signal.aborted`；超长行 → `-32006` 且连接继续可用；⬜ 未知 handler → `-32601`（父侧名单先拦成 `-32001`，子侧未知帧路径未单独测）；⬜ `-32003`（父侧主动 `mmnode/cancel` 无公开 API，只有超时路径） |
 | IPC 生命周期 | ✅ stdin EOF / 显式 shutdown 后退出 0（stdio 与 inproc）；✅ ready 之前父侧不派发（`Worker.Call` 过名单）；⬜ 子进程非 0 退出带 stderr 尾部（`ExitError` 已实现但未写用例）；⬜ 父侧 kill 后无僵尸进程 |
 | IPC 一致性 | ✅ 同一脚本 `TestServeInprocCall`（inproc）与 `TestServeStdio`（spawn 子进程）跑同一组断言（handler 名单/调用结果/关闭） |
