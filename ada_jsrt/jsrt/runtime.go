@@ -286,6 +286,19 @@ type Options struct {
 	Host Host
 	// Modules 是宿主注入的 moejs 模块(如 "ada:shell");Link 时优先于相对路径。
 	Modules map[string]*moejs.Module
+	// ModuleSources 是按名注入的模块源码(宿主给自己的 JS 模块):Link 时现场编译。
+	//
+	// 与 Modules 同语义、Modules 优先。它存在的理由:宿主不该为了注入一个模块
+	// 就构造 moejs.Module——那会把执行层的引擎类型拖进宿主的依赖面
+	// (mmnode 的 "mmnode:ipc" 走这条路,见 mmnode 设计 §4.11)。
+	ModuleSources map[string]string
+	// Invoke 是宿主给**注入模块**用的通用调用口:模块侧 __adaHost.invoke(method, argsJSON)
+	// 拿到一个 Promise,宿主的本函数在 goroutine 里跑,完成后结算。
+	//
+	// 为什么是异步:IPC 这类调用要等对端,同步返回会把 JS worker 按住,
+	// 同一条通道上的其它帧就再也没人处理(死锁);错误会 reject Promise,
+	// 文本原样带到 JS。它不承载任何 agent 语义,没接线时 __adaHost.invoke 不存在。
+	Invoke func(ctx context.Context, method, argsJSON string) (string, error)
 	// Globals 是加载前注入的全局变量(宿主能力对象)。
 	Globals map[string]any
 	// Node 配置 Node 内置模块;nil 表示只装默认的 path/os/buffer。
@@ -748,6 +761,31 @@ func (r *Runtime) load(ctx context.Context) error {
 	host := engine.ObjectValue(ctxObj)
 	// __adaHost 是注入 moejs 模块可用的宿主能力对象。
 	hostObj := realm.NewObject()
+	// 注入模块(Options.Modules/ModuleSources)拿不到 apply(ctx) 的参数,所以把 ctx 的
+	// 「注册类」方法同等暴露在 __adaHost 上:provide/emit/on/effect。
+	//
+	// 只给这四个:log/tool/store 属于插件表面,宿主已有专用入口(Print/Logf、Tool、Store*);
+	// waterfall 的 next 语义只对 ctx 的调用链成立,注入模块用它会绕过链序。
+	hostCtxFns := []struct {
+		name string
+		fn   moejs.NativeFunc
+	}{
+		{"provide", r.nativeProvide(raw)},
+		{"emit", r.nativeEmit(raw)},
+		{"on", r.nativeOn(raw)},
+		{"effect", r.nativeEffect(raw)},
+	}
+	for _, item := range hostCtxFns {
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString(item.name), raw.Function(item.name, 2, item.fn)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.%s 失败: %w", item.name, err)
+		}
+	}
+	// 宿主调用口:模块用异步 invoke 回调宿主(mmnode:ipc 就是这条路)。
+	if r.opts.Invoke != nil {
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("invoke"), raw.Function("invoke", 2, r.nativeInvoke(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.invoke 失败: %w", err)
+		}
+	}
 	if r.opts.Host.Shell != nil {
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("shell"), raw.Function("shell", 3, r.nativeShell(raw))); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.shell 失败: %w", err)
@@ -1183,6 +1221,14 @@ func (r *Runtime) load(ctx context.Context) error {
 			return mojsnode.Resolver(nil)(ref, "node:fs/promises")
 		}
 		if m, ok := r.opts.Modules[spec]; ok {
+			return m, nil
+		}
+		// 宿主给的模块源码:现场编译,一个运行时一份(模块状态因此不跨运行时)。
+		if src, ok := r.opts.ModuleSources[spec]; ok {
+			m, cerr := moejs.Compile(spec, src)
+			if cerr != nil {
+				return nil, fmt.Errorf("jsrt: 注入模块 %q 编译失败: %w", spec, cerr)
+			}
 			return m, nil
 		}
 		// Node 内置模块优先:node:path / node:os 是宿主源码,node:fs / node:buffer
@@ -1677,6 +1723,53 @@ func (r *Runtime) nativeProvide(raw *moejs.Runtime) moejs.NativeFunc {
 			return engine.Undefined(), err
 		}
 		return engine.Undefined(), nil
+	}
+}
+
+// nativeInvoke 实现 __adaHost.invoke(method, argsJSON):把调用交给宿主,返回 Promise。
+//
+// 参数与返回值只走字符串(JSON 文本):跨边界不传引用,宿主也就不必认识 engine.Value。
+// 失败通过 settle 的 error 变成 Promise reject —— 错的文案就是宿主给的文案,
+// 调用方(脚本)据此区分「对端拒绝」与「对端没回」。
+func (r *Runtime) nativeInvoke(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if len(args) < 1 {
+			return engine.Undefined(), fmt.Errorf("invoke(method, argsJSON) 需要 method")
+		}
+		method, err := toString(raw, args[0])
+		if err != nil || method == "" {
+			return engine.Undefined(), fmt.Errorf("invoke method 必须是非空字符串")
+		}
+		argsJSON := "{}"
+		if len(args) > 1 {
+			if s, cerr := toString(raw, args[1]); cerr == nil && s != "" {
+				argsJSON = s
+			}
+		}
+		invoke := r.opts.Invoke
+		if invoke == nil {
+			return engine.Undefined(), fmt.Errorf("宿主没有接 invoke")
+		}
+		r.mu.Lock()
+		loop := r.loop
+		r.mu.Unlock()
+		if loop == nil {
+			return engine.Undefined(), fmt.Errorf("invoke: 事件循环不可用")
+		}
+		// ctx 是当前 JS 任务的作用域:调用方超时/取消时,宿主的等待也随之结束,
+		// 而不是挂到进程退出(见 Host 的约定:不得退化成 context.Background)。
+		ctx := r.currentContext()
+		p, settle := loop.NewPromise()
+		go func() {
+			out, callErr := invoke(ctx, method, argsJSON)
+			settle(func(rt *moejs.Runtime) (engine.Value, error) {
+				if callErr != nil {
+					return engine.Undefined(), callErr
+				}
+				return rt.FromGo(out)
+			})
+		}()
+		return p, nil
 	}
 }
 
