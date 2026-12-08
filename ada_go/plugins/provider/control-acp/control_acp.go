@@ -443,13 +443,55 @@ func (e *Endpoint) BindUpdates(ctx *kernel.Context) kernel.Dispose {
 	}
 	dispose := ctx.On(control.EventUpdate, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
 		if len(args) > 0 {
-			if u, ok := args[0].(control.Update); ok {
+			if u, ok := coerceUpdate(args[0]); ok {
 				e.enqueue(u)
 			}
 		}
 		return nil, nil
 	})
 	return func(c context.Context) error { return dispose(c) }
+}
+
+// coerceUpdate 接受两种载荷:Go 控制层直接发的 control.Update,
+// 以及 TS 控制层/策略插件经 ctx.emit 发的普通对象。
+//
+// 后者是必要的:JS 侧没有 Go 类型,emit 出来的是 map;不认它,
+// 插件就只能放弃 control/update 这条通道(或让桥接层为它加一个专属模块)。
+func coerceUpdate(v any) (control.Update, bool) {
+	switch u := v.(type) {
+	case control.Update:
+		return u, true
+	case map[string]any:
+		out := control.Update{
+			SessionID: stringOf(u["sessionId"]),
+			TurnID:    stringOf(u["turnId"]),
+			Kind:      stringOf(u["kind"]),
+		}
+		if out.Kind == "" {
+			return control.Update{}, false
+		}
+		// data 可能是已编码的 JSON 字符串,也可能是对象:两种都归一成 RawMessage。
+		switch d := u["data"].(type) {
+		case nil:
+		case string:
+			if json.Valid([]byte(d)) {
+				out.Data = json.RawMessage(d)
+			}
+		default:
+			if b, err := json.Marshal(d); err == nil {
+				out.Data = b
+			}
+		}
+		return out, true
+	default:
+		return control.Update{}, false
+	}
+}
+
+// stringOf 读一个可能为 nil 的字符串字段。
+func stringOf(v any) string {
+	s, _ := v.(string)
+	return s
 }
 
 // claimSource 保证同一个端点只有一个更新来源;重复设置会被忽略。
@@ -545,6 +587,19 @@ var controlPlaneKinds = map[string]bool{
 	"compact/summary": true, "error": true,
 }
 
+// maxContextReportRunes 是 `_ada/context` 上报正文的上限:
+// 注入段可能很长(system prompt 片段),宿主只需要够回看的量。
+const maxContextReportRunes = 8000
+
+// clipContextText 截断上报的正文,避免把整段 system prompt 推给宿主。
+func clipContextText(s string) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= maxContextReportRunes {
+		return string(r)
+	}
+	return string(r[:maxContextReportRunes]) + "\n(已截断)"
+}
+
 func sessionUpdateParams(u control.Update) map[string]any {
 	if controlPlaneKinds[u.Kind] {
 		return nil
@@ -591,6 +646,18 @@ func sessionUpdateParams(u control.Update) map[string]any {
 		// 项目扩展:`_ada/usage` 在生成过程中刷新宿主的用量行(缓存命中/上下文占比)。
 		// 标准客户端会忽略未知 sessionUpdate;ada_chat 按扩展字段解析。
 		update = map[string]any{"sessionUpdate": "_ada/usage", "usage": usage}
+	case control.UpdateContext:
+		var injected control.ContextInjected
+		if json.Unmarshal(u.Data, &injected) != nil || strings.TrimSpace(injected.Source) == "" {
+			return nil
+		}
+		// 项目扩展:`_ada/context` 让宿主把 agent 侧已并入请求的上下文显示成
+		// 「上下文注入」行。宿主只展示,不再二次 session/inject(正文已在请求里)。
+		update = map[string]any{
+			"sessionUpdate": "_ada/context",
+			"source":        injected.Source,
+			"text":          clipContextText(injected.Text),
+		}
 	case planseam.EventUpdated:
 		p, derr := planseam.Decode(u.Data)
 		if derr != nil || len(p.Steps) == 0 {

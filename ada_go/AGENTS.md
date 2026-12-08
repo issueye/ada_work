@@ -148,6 +148,7 @@
 | [seam-shell.md](docs/seam-shell.md) | M5 安全第二刀:seam/shell、shell-local 实现与 shell-guard 策略 |
 | [seam-sandbox.md](docs/seam-sandbox.md) | M5 安全第三刀:seam/sandbox 与 sandbox-none(policy-only) |
 | [context-inject.md](docs/context-inject.md) | 工作区上下文注入:llm/request 改写策略、配置与不变量 |
+| [time-inject.md](docs/time-inject.md) | 当前时间注入:llm/request 改写策略、时区钉死、去重与不变量 |
 | [plugin-authoring.md](docs/plugin-authoring.md) | 插件编写规范:形态、清单、ctx API、接入 preset 与验证 |
 | [seam-approval.md](docs/seam-approval.md) | M5 安全第四刀:seam/approval、approval-deny 与 fs 升级审批 |
 | [seam-ask.md](docs/seam-ask.md) | 向用户提问/通知:ask seam、CLI/ACP 通道与 `_ada/ask` 扩展 |

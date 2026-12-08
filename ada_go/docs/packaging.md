@@ -102,7 +102,8 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
 - `agent-release`: agent-loop、plan、session-jsonl/session-memory/session-stats、system-prompt、seam-llm + llm-replay、
   seam-fs + fs-local、seam-tools、compaction-basic、text/memory/task/tool/schedule-helper(TS)、
   llm-retry(可重试错误自动退避重试 2 次)、context-inject(把 AGENTS.md/README.md 注入
-  system prompt,文件缺失跳过),以及 shell 栈(seam-shell + shell-local +
+  system prompt,文件缺失跳过)、time-inject(每次模型调用前把当前时间并入 system prompt,
+  固定东八区、不带秒,见 [time-inject.md](time-inject.md)),以及 shell 栈(seam-shell + shell-local +
   shell-guard + seam-sandbox + sandbox-none + shell-helper、background-helper、git-helper);
   `command-helper` 只作为示例随包,不进入发布 preset(命令执行统一走 shell-helper/background-helper,
   白名单只在 shell-guard);
@@ -112,7 +113,7 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
   （`injectPrompt`，默认开启），发布 preset 默认启用只读 `explore` 档案
   (`subagent-helper` / `subagent-local` / `seam-subagent`);
 - `workspace-release`: 再增加 seam/workspace + workspace-local + workspace-guard + workspace-helper,
-  不启用 shell 栈;
+  不启用 shell 栈;同样带 time-inject(时间注入与命令执行能力无关,四个 release preset 口径一致);
 - `agent-real-release`(可选): 用 `llm-openai` 替换 `llm-replay`,同样带 shell 栈。
 
 未启用的插件仍以清单形式随包发布,方便后续在 preset 中启用;启用时必须补上它自己的配置。

@@ -9,6 +9,7 @@
 type Ctx = {
   log: (msg: string) => void
   waterfall: (event: string, h: (input: any, next: (v: any) => any) => any, priority?: number) => void
+  emit: (event: string, payload: any) => void
 }
 
 type Config = {
@@ -21,6 +22,10 @@ type Block = { kind: string; text: string }
 type Message = { role: string; content?: Block[] }
 
 const EVENT_REQUEST = "llm/request"
+// EVENT_UPDATE 是控制层的流式更新通道:借它把「已注入上下文」报给宿主展示。
+// 宿主只展示,不会再 session/inject 一次——正文已经在这次请求里了。
+const EVENT_UPDATE = "control/update"
+const KIND_CONTEXT_INJECTED = "context/injected"
 const DEFAULT_TITLE = "当前时间"
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"]
 
@@ -114,6 +119,21 @@ export function apply(ctx: Ctx, config?: Config): void {
     const east = pinned === null ? systemEastMinutes() : pinned
     const body = marker + "\n" + formatNow(east, includeSeconds)
     req.messages = mergeSystem(req.messages, body, marker)
+    // 上报给宿主,让这次注入在聊天里显示成「上下文注入 · 当前时间」。
+    // 只上报、不阻断:上报失败(宿主不支持该扩展)不影响注入本身。
+    const sessionId = typeof req.sessionId === "string" ? req.sessionId : ""
+    if (sessionId !== "") {
+      try {
+        ctx.emit(EVENT_UPDATE, {
+          sessionId: sessionId,
+          turnId: typeof req.turnId === "string" ? req.turnId : "",
+          kind: KIND_CONTEXT_INJECTED,
+          data: { source: title, text: body },
+        })
+      } catch (e) {
+        // 上报是展示层能力,失败不让整轮失败。
+      }
+    }
     return next(req)
   }, 50)
 }

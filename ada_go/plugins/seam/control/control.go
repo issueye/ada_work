@@ -51,6 +51,11 @@ const (
 	// UpdateUsage 是一轮进行中的用量快照:Data 是 control.TurnUsage 的 JSON。
 	// 适配器映射成 ACP 扩展 `_ada/usage`,宿主在生成过程中就能刷新用量行。
 	UpdateUsage = "usage"
+	// UpdateContext 是「agent 侧已把这段上下文并入请求」的上报:
+	// Data 是 {"source": 来源标签, "text": 注入正文}。适配器映射成 ACP 扩展
+	// `_ada/context`,宿主只记录展示,不再二次 session/inject(正文已在请求里)。
+	// 当前由 policy/time-inject 等注入策略使用。
+	UpdateContext = "context/injected"
 )
 
 // Invoker 是控制层的语言中立服务值。
@@ -116,6 +121,15 @@ type TurnResult struct {
 	StopReason string     `json:"stopReason,omitempty"`
 	Text       string     `json:"text,omitempty"`
 	Usage      *TurnUsage `json:"usage,omitempty"`
+}
+
+// ContextInjected 是 UpdateContext 的载荷:agent 侧注入策略已经把 Text 并入请求,
+// 这里只是把它报给宿主展示(宿主不会再 session/inject 一次)。
+type ContextInjected struct {
+	// Source 是宿主显示「上下文注入 · source」用的来源标签。
+	Source string `json:"source"`
+	// Text 是注入的正文;宿主截断后展示,避免把整段 system prompt 塞进 UI。
+	Text string `json:"text,omitempty"`
 }
 
 // Update 是控制层的流式更新;Kind 由控制层定义,ACP 适配器再映射成 session/update。

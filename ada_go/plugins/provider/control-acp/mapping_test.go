@@ -240,6 +240,46 @@ func TestPlanMapping(t *testing.T) {
 	}
 }
 
+// TestContextInjectedMapping 守住 agent 侧注入策略的上报:映射成 `_ada/context`,
+// 带来源与正文;没有来源或正文过长都要按规则处理。
+func TestContextInjectedMapping(t *testing.T) {
+	data, err := json.Marshal(control.ContextInjected{Source: "当前时间", Text: "## 当前时间\n2026-12-08 13:40 星期二 UTC+08:00"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := sessionUpdateParams(control.Update{SessionID: "s1", Kind: control.UpdateContext, Data: data})
+	if params == nil {
+		t.Fatal("上下文上报应产生 session/update")
+	}
+	if params["sessionId"] != "s1" {
+		t.Fatalf("sessionId 不符: %+v", params)
+	}
+	update := params["update"].(map[string]any)
+	if update["sessionUpdate"] != "_ada/context" || update["source"] != "当前时间" {
+		t.Fatalf("上下文上报映射不符: %+v", update)
+	}
+	if !strings.Contains(update["text"].(string), "2026-12-08") {
+		t.Fatalf("正文没带上: %+v", update)
+	}
+
+	// 没有来源 → 不发明一个空标签。
+	noSource, _ := json.Marshal(control.ContextInjected{Text: "x"})
+	if p := sessionUpdateParams(control.Update{SessionID: "s1", Kind: control.UpdateContext, Data: noSource}); p != nil {
+		t.Fatalf("缺少来源不应发给 ACP: %+v", p)
+	}
+
+	// 超长正文按上限截断,不把整段 system prompt 推给宿主。
+	long, _ := json.Marshal(control.ContextInjected{Source: "大段", Text: strings.Repeat("字", maxContextReportRunes+100)})
+	p := sessionUpdateParams(control.Update{SessionID: "s1", Kind: control.UpdateContext, Data: long})
+	if p == nil {
+		t.Fatal("超长正文仍应上报(截断后)")
+	}
+	text := p["update"].(map[string]any)["text"].(string)
+	if !strings.HasSuffix(text, "(已截断)") || len([]rune(text)) > maxContextReportRunes+8 {
+		t.Fatalf("正文没有按上限截断: %d", len([]rune(text)))
+	}
+}
+
 func TestPluginEventSkipped(t *testing.T) {
 	if params := sessionUpdateParams(control.Update{
 		SessionID: "s1", Kind: "plugin:js-session/note",
