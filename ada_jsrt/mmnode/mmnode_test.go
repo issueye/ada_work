@@ -322,3 +322,19 @@ export async function main(): Promise<void> {
 		t.Fatalf("协程疑似泄漏: before=%d after=%d", before, after)
 	}
 }
+
+// TestForPluginRejectsIPCModule 守住「插件产物不能带 mmnode:* 依赖」(设计 §4.12)。
+//
+// `mmnode build` 总是产出插件形态(opts.ForPlugin=true),而插件宿主不注册
+// mmnode:ipc —— 不提前失败的话,装配期只会在 Link 阶段报一句难懂的「无法解析」。
+func TestForPluginRejectsIPCModule(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "script.ts"),
+		[]byte("import { handle } from \"mmnode:ipc\"\nexport function setup(): void { handle(\"x\", () => null) }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := mmnode.BuildArtifact(mmnode.Options{Root: root, Entry: "script.ts", ForPlugin: true})
+	if err == nil || !strings.Contains(err.Error(), "插件产物里不可用") {
+		t.Fatalf("应拒绝 mmnode:* 依赖: %v", err)
+	}
+}

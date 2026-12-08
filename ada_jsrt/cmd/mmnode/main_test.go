@@ -184,6 +184,7 @@ export function main(): number { console.log("main-was-called"); return 0 }
 		t.Fatalf("应列出服务 svc/one:\n%s", out2.String())
 	}
 }
+
 // TestCheckFailsOnSpecProblems 守住「规范问题按失败退出」:CI 不该静默放行。
 func TestCheckFailsOnSpecProblems(t *testing.T) {
 	root := writeTree(t, map[string]string{

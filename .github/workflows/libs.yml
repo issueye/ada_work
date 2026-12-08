@@ -48,3 +48,20 @@ jobs:
       - name: Race
         if: runner.os == 'Linux'
         run: cd "$MODULE" && go test -race -count=1 ./...
+      # 交叉编译门禁(AGENTS §5.2):CGO_ENABLED=0 时三个目标平台都必须能编过。
+      # 放在 libs 里而不是各自的 guard:这两个库都没有平台特定的构建脚本。
+      - name: Cross compile (CGO_ENABLED=0)
+        env:
+          CGO_ENABLED: 0
+        run: |
+          cd "$MODULE"
+          for target in linux/amd64 darwin/arm64 windows/amd64; do
+            GOOS=${target%/*} GOARCH=${target#*/} go build ./...
+          done
+      # mmnode 的示例脚本是「同一份 TS 规范」的活文档:用 check 跑一遍,防止它们写坏。
+      - name: mmnode examples (check)
+        if: matrix.module == 'ada_jsrt'
+        run: |
+          cd ada_jsrt
+          go run ./cmd/mmnode check hello.ts --root examples/mmnode
+          go run ./cmd/mmnode check worker.ts --root examples/mmnode

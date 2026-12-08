@@ -79,7 +79,7 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 
 > 状态：**P0 已实现**（`run` / `check` / `build` / `version`）；**P1 的 IPC 已实现**
 > （`ipc` + `mmnode:ipc` + `serve` + `Spawn`/`Serve` + `Shell.Open`）;**P2 已做** `check` 全量/缓存/`import()`/网络(`nodehost`)。
-> 仍未做：信号（P3）。
+> 仍未做：`ada_chat` 进程管理器接 worker（P3）。
 > 设计稿里这些位置标 ⬜。
 
 ```powershell
@@ -88,6 +88,7 @@ go run ./cmd/mmnode check hello.ts           # 只编译 + 规范体检
 go run ./cmd/mmnode build hello.ts -o app.artifact.json --manifest-out plugin.json
 go run ./cmd/mmnode run   --watch hello.ts   # 文件变化重跑(ADR 0029:mtime 采样)
 go run ./cmd/mmnode serve  worker.ts         # 常驻服务:stdin/stdout 是 IPC 帧
+go run ./cmd/mmnode run   hello.ts --list-tools   # 只装配并列出 ctx.tool 注册的工具名
 ```
 
 ```ts
@@ -126,6 +127,11 @@ export async function main(_ctx: unknown, argv: string[]): Promise<number> {
 刻意不同的部分：提供 `console`、没有 `ada:*`（文件走 `node:fs`）、Resident 循环 +
 `process.exit` 可用、默认权限按「跑自己的代码」给。全部边界见
 [`docs/mmnode-design.md`](docs/mmnode-design.md)。
+
+## 示例
+
+`examples/mmnode/` 下有同一份 TS 规范的两个形态(`hello.ts` 程序模式、`worker.ts` 服务模式),
+直接用 `go run ./cmd/mmnode` 跑,不需要 Node;CI 用 `mmnode check` 守住它们(见仓库根 `libs.yml`)。
 
 ## 线程模型与硬边界
 

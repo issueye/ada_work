@@ -83,28 +83,28 @@ func usageErrorf(format string, args ...any) error {
 
 // prelude 是三个子命令共用的参数。
 type prelude struct {
-	script   string
-	args     []string
-	root     string
-	mount    string
-	cwd      string
-	readOnly bool
-	deny     []string
-	env      string
-	allowRun string
-	noNet    bool
-	allowNet string
-	maxMem   string
-	startup  string
-	timeout  string
-	config   string
-	keep     bool
-	cache    bool
-	watch    bool
-	watchInt string
+	script       string
+	args         []string
+	root         string
+	mount        string
+	cwd          string
+	readOnly     bool
+	deny         []string
+	env          string
+	allowRun     string
+	noNet        bool
+	allowNet     string
+	maxMem       string
+	startup      string
+	timeout      string
+	config       string
+	keep         bool
+	cache        bool
+	watch        bool
+	watchInt     string
 	listTools    bool
 	listServices bool
-	verbose  bool
+	verbose      bool
 }
 
 // registerPrelude 把共用 flag 注册到 fs 上。

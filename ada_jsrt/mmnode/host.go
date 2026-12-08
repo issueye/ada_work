@@ -445,7 +445,6 @@ func (h *localHost) tool(name, summary string, _ map[string]any, readOnly bool, 
 }
 
 // toolNames 返回已注册的工具名(排序),供 CLI 的 --list-tools。
-//
 func (h *localHost) toolNames() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
