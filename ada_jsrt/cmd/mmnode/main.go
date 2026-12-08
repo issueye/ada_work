@@ -100,6 +100,8 @@ type prelude struct {
 	config   string
 	keep     bool
 	cache    bool
+	watch    bool
+	watchInt string
 	verbose  bool
 }
 
@@ -126,6 +128,8 @@ func registerPrelude(p *prelude, fs *flag.FlagSet) {
 	fs.StringVar(&p.config, "config", "", "apply(ctx, config) 的配置(JSON 文本或 @文件)")
 	fs.BoolVar(&p.keep, "keep-alive", false, "main 结算后继续运行,直到 process.exit 或信号")
 	fs.BoolVar(&p.cache, "cache", false, "复用 .mmnode/cache 里的编译产物(同一输入 → 同一产物)")
+	fs.BoolVar(&p.watch, "watch", false, "文件变化重跑(ADR 0029:按 mtime 采样,默认 200ms)")
+	fs.StringVar(&p.watchInt, "watch-interval", "", "采样间隔(50ms–5s,默认 200ms)")
 	fs.BoolVar(&p.verbose, "v", false, "打印装载与产物信息到 stderr")
 }
 
@@ -207,6 +211,7 @@ func (p prelude) options() (mmnode.Options, error) {
 		Args:      p.args,
 		KeepAlive: p.keep,
 		Cache:     p.cache,
+		Watch:     p.watch,
 	}
 	if p.timeout != "" {
 		d, err := parseDuration(p.timeout)
@@ -228,6 +233,13 @@ func (p prelude) options() (mmnode.Options, error) {
 			return opts, usageErrorf("--max-memory: %v", err)
 		}
 		opts.Limits.MemoryBytes = n
+	}
+	if p.watchInt != "" {
+		d, err := parseDuration(p.watchInt)
+		if err != nil {
+			return opts, usageErrorf("--watch-interval: %v", err)
+		}
+		opts.WatchInterval = d
 	}
 	if p.config != "" {
 		cfg, err := loadConfig(p.config)
@@ -326,7 +338,12 @@ func cmdRun(argv []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	res, runErr := mmnode.Run(ctx, opts)
+	if p.watch {
+		opts.OnRerun = func() {
+			fmt.Fprintln(stderr, "文件变化,重跑")
+		}
+	}
+	res, runErr := mmnode.WatchRun(ctx, opts)
 	if runErr != nil && res.ExitCode != mmnode.ExitOK {
 		reportError(stderr, runErr)
 	}
@@ -627,6 +644,8 @@ func usage(w io.Writer) {
   --config <json|@file>     apply(ctx, config) 的配置
   --keep-alive              main 结算后继续运行,直到 process.exit 或信号
   --cache                   复用 .mmnode/cache 的编译产物(同一输入 → 同一产物)
+  --watch                   文件变化重跑(mtime 采样,默认 200ms;ADR 0029)
+  --watch-interval <dur>    采样间隔(50ms–5s;默认 200ms)
   -v                        打印装载与产物信息到 stderr
 
 build 专用:

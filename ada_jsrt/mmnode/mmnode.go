@@ -81,6 +81,13 @@ type Options struct {
 	// 为什么不直接读 os.Stdin:serve 模式下 stdin 是 IPC 帧的通道,绝不能当成脚本文本输入;
 	// 由调用方(CLI)决定要不要给,mmnode 只负责把它包装成异步读。
 	Stdin io.Reader
+	// Watch 打开 `--watch`:每次跑完等依赖图变化再跑,直到 ctx 结束(ADR 0029)。
+	// 默认关闭:它只服务本地开发,批处理与 serve 不该继承这个行为。
+	Watch bool
+	// WatchInterval 是 mtime 采样间隔;零值 200ms,范围被收进 [50ms, 5s](ADR 0029)。
+	WatchInterval time.Duration
+	// OnRerun 在每次「检测到变更、准备重跑」时调用一次(CLI 用它打印提示)。
+	OnRerun func()
 	// Cache 打开产物缓存(设计 §4.6):命中时跳过 esbuild,直接读 `compile.ParseArtifact`。
 	// 默认关闭:缓存是开发体验项,不该在「同一份脚本、不同权限」的调用里悄悄生效——
 	// 调用方显式打开它,才说明它接受「同一份源码 + 同一组选项 → 同一份产物」。

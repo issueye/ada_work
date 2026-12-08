@@ -1,6 +1,6 @@
 # ADR 0029:`mmnode --watch` 的变更检测方式(轮询 mtime,不引入 fsnotify)
 
-- 状态:**提案**(待评审)
+- 状态:**已接受**(2026-12-09 落地;实施记录见 §7)
 - 日期:2026-12-09
 - 复议日期:2027-03-31
 - 相关:AGENTS §5.6(禁止 sleep 轮询)、§12、[mmnode 设计](../../../ada_jsrt/docs/mmnode-design.md) §9「仍待定」第 5 条
@@ -63,3 +63,18 @@ ADR 记录这个取舍 + 复议日期,满足 §12「例外必须有 ADR」;将�
 - 采样间隔成为实际痛点(例如 monorepo 里 200 ms 仍嫌慢、或 CPU 占用可观测);
 - `ada_chat` 的进程管理器也需要「监视脚本变更」时 —— 那时把检测实现抽成共享函数,
   再评估是否引入 `fsnotify` 统一两处。
+
+## 7. 实施记录(2026-12-09)
+
+| 项 | 实际 |
+|---|---|
+| 采样 | `mmnode.WaitForSourceChange(ctx, opts, rels, interval)`:`time.Ticker` + (路径, size, mtime) 快照;间隔被收进 [50ms, 5s],默认 200ms |
+| 重跑 | `mmnode.WatchRun(ctx, opts)`:每轮 `Run` 之后等一次变更再跑;`Options.OnRerun` 给 CLI 打印「文件变化,重跑」 |
+| 监听清单 | 上一轮产物的**用户源码**文件(`__mmnode_globals.ts`/`__mmnode_entry.ts` 这类生成文件不盯);首轮就编译失败时只盯入口文件(沿用上一次清单的规则见代码注释) |
+| 失败不退出 | 编译/运行失败之后继续等下一次变更(ADR §2 第 5 条) |
+| 退出 | ctx 取消(Ctrl-C/SIGTERM)时 `WatchRun` 返回 ctx 错误,CLI 按 130/143 退出;不打印「重跑」 |
+| CLI | `--watch` / `--watch-interval`(prelude 级 flag,`run` 生效;`serve` 不继承) |
+| 测试 | `TestWaitForSourceChangeDetectsEdit` / `TestWaitForSourceChangeExitsOnCancel` / `TestWatchRunRerunsOnChange`(真改文件 → 真重跑,50ms 间隔) |
+
+**已知边界**(与 ADR §2.3 一致):只盯「上一轮产物里的文件」——新增一个被 import 的文件时,
+要先改一次入口(或任一被监听文件)才会被发现;目录本身不做监听。

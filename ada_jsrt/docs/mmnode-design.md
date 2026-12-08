@@ -2,8 +2,9 @@
 
 > 状态：**P0 已实现**；**P1 已实现**(`ada_jsrt/ipc` + `mmnode:ipc` + `serve` +
 > `Spawn`/`Serve` + 握手/取消/关闭,见 §4.11.1;`Shell.Open` 已随 ADR 0024 落地,见 §4.11.1 末段);
-> **P2 进行中**:`check` 全量(§4.6.1)、缓存(`--cache`)、`import()`(A3)、网络 provider 下沉
-> (`ada_jsrt/nodehost`,ADR 0028)、stdin(§4.4)已落地;只剩 `--watch`(需一条单独 ADR);P3 未开始
+> **P2 已全部实现**:`check` 全量(§4.6.1)、缓存(`--cache`)、`import()`(A3)、
+> 网络下沉(`ada_jsrt/nodehost`)、stdin(§4.4)、`--watch`(ADR 0029,§4.3.1);
+> P3 未开始
 > 范围：`ada_jsrt`（`compile` + `jsrt` + 新增 `mmnode`、`ipc`）+ `cmd/mmnode`
 > 目标：在不引入 Node、不引入新依赖的前提下，用现有 `moejs + esbuild` 做出一个
 > 「只跑 TS 脚本」的迷你运行时，脚本形状与 [TS 插件规范](../../ada_go/docs/plugin-authoring.md) §4 对齐，
@@ -334,6 +335,19 @@ goroutine 上被调用，**不能直接 `Close`**（`Terminate` 会等循环，�
 所以 `--watch` 必须「关旧 Runtime、建新 Runtime」。
 
 **`--keep-alive`**：`main` 结算后不退出，转 `Wait`，直到 `process.exit` 或信号。
+
+#### 4.3.1 `--watch`(ADR 0029,✅ P2 已落地)
+
+`mmnode run --watch script.ts` 跑完不退出:每轮 `Run` 之后用 `WaitForSourceChange`(ticker 采样
+(路径, size, mtime),默认 200ms、`--watch-interval` 收进 50ms–5s)等一次变更,再整进程重跑。
+
+| 项 | 行为 |
+|---|---|
+| 监听范围 | 上一轮产物的**用户源码**文件;生成文件(`__mmnode_*`)不盯 |
+| 首轮就编译失败 | 只盯入口文件 —— 改到能编译为止,不退出 |
+| 提示 | `OnRerun` → CLI 打印「文件变化,重跑」到 stderr |
+| 退出 | `Ctrl-C`/`SIGTERM` → ctx 取消 → 130/143,不打印「重跑」 |
+| 已知边界 | 新增一个被 import 的文件时,要先改一次被监听文件才被发现(不监听目录) |
 （`serve` 模式天然常驻，不需要它。）
 
 ### 4.4 console 与 stdio
@@ -873,7 +887,7 @@ mmnode IPC **仍然是两套语义**（ACP 是 agent 会话协议，mmnode IPC �
 |---|---|---|
 | **P0 最小闭环** ✅ | `mmnode` 包（New/Run/Options/合成入口/Host 通用面/产物与清单草稿）、`cmd/mmnode run|check|build|version`、`loader.go`、A1（`process.js`）、A2（`Host.Print`）、A6（Resident 回调修复） | ✅ 跑通「console.log + `main(ctx,args)` + `process.exit(3)` + 顶层 await + 相对导入多文件」；`--` 传参；堆栈映射回 `.ts`；`build` 产物 `ParseArtifact` 通过；`go test ./...` 与 `-race` 全绿 |
 | **P1 IPC + 契约收口** | ✅ **IPC 半程已落地**(2026-12-09):`ipc/` 包、`mmnode:ipc`、`mmnode serve`(stdio)、inproc 直连、`Worker`/`Spawn`、握手/取消/关闭/限额;  ⬜ **未做**:ADR 0024 `Shell.Open`(seam + `shell-local` + 4 个 policy + 3 处 fake)。ADR 0025 的「删 `provider/jsonrpc2`、改 import」已由 ADR 0026 S4 提前完成(见 ADR 0025 §7.2) | ✅ 父进程 spawn → 握手 → `Call` handler → handler 回调 `host/*` → 超时/cancel/关闭/退出码全通(stdio 与 inproc 同一组断言);stdout 只走帧(console 一律 stderr);`go test ./...` 与 `-race` 全绿。⬜ 待:父侧接入 `seam/shell` 后 `ada acp` 的端到端用例 + `guard.ps1` |
-| **P2 能力面** | ✅ `check` 全量(2026-12-09);✅ 缓存(`--cache`);✅ `import()`(A3);✅ 网络 provider 下沉(`nodehost`,ADR 0028);✅ stdin(2026-12-09:异步 `Host.StdinRead` + 最小 Readable,serve 模式不提供);⬜ `--watch`(需单独 ADR) | ✅ `mmnode check` 报出 CJS/动态代码问题并带行列,有任一问题按 1 退出(CI 不静默放行);未完成的四项仍按原验收 |
+| **P2 能力面** | ✅ `check` 全量(2026-12-09);✅ 缓存(`--cache`);✅ `import()`(A3);✅ 网络 provider 下沉(`nodehost`,ADR 0028);✅ stdin(异步 `Host.StdinRead` + 最小 Readable,serve 模式不提供);✅ `--watch`(ADR 0029:ticker 采样 + 整进程重跑) —— **P2 完成** | ✅ `mmnode check` 报出 CJS/动态代码问题并带行列,有任一问题按 1 退出(CI 不静默放行);未完成的四项仍按原验收 |
 | **P3 收口** | `--list-tools/--list-services`、示例、README/文档、CI job、**`ada_chat` 进程管理器接 worker** | 三平台 `CGO_ENABLED=0` 构建；崩溃退出由桌面管理器按退避重启、`shutdown` 不重启（同一条用例断言两次） |
 
 P0 顺手做完的两项（原计划在 P3）：**信号**（`signal.NotifyContext` → ctx 取消 →
@@ -902,6 +916,7 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 | 事件循环 | 顶层 await / 定时器 / 未处理拒绝的退出码 / 取消后的 `broken` 不可复用 |
 | 动态导入 | ✅ Artifact 内求值(`TestDynamicImportFromArtifact`)/ 产物外 reject 且文案可读(`TestDynamicImportMissingRejects`)/ 同一模块只求值一次(`TestDynamicImportEvaluatesOnce`) |
 | stdin | ✅ node:readline 逐行(TestStdinReadline)/ 没有来源时 process.stdin 为 undefined(TestStdinAbsentWithoutReader)/ data+end 直连(TestStdinDataEvent)/ serve 模式没有 stdin(TestServeHasNoStdin) |
+| watch | ✅ 采样等到变更(TestWaitForSourceChangeDetectsEdit)/ ctx 结束返回错误(TestWaitForSourceChangeExitsOnCancel)/ 改文件后真重跑(TestWatchRunRerunsOnChange) |
 | 输出 | `run` 下 out/err 分流；`serve` 下全部进 stderr、stdout 只有帧；管道下不串流 |
 | 权限 | `--read-only` → `EROFS`；`--deny` → `EACCES`；`--allow-run` 白名单外拒绝；`--env` 收窄 |
 | 模块 | `node:fs/path/os/events/stream/zlib/crypto` 冒烟；`node:worker_threads` 链接失败；✅ `ada:fs` 在 `check` 报迁移;✅ CJS/动态代码体检;✅ `fetch`/`node:http` 经 `nodehost` 打通(`mmnode.TestFetchThroughNodehost`/`TestNodeHTTPThroughNodehost`),`--deny-net` 仍在调用点拒绝(`TestFetchDeniedByPermission`) |
@@ -960,10 +975,10 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 3. **`eventloop` 空闲回调**：要不要给上游提 issue/PR？不提，v2 也做不了「自然退出」。
 4. **`--watch` 的重跑粒度**：进程级重跑（简单）还是只重建 Runtime（快但状态会串）；
    v2 取进程级，因为它与「取消即损坏」的语义一致。
-5. **`--watch` 的变更检测方式** → **[ADR 0029](../../ada_go/docs/adr/0029-mmnode-watch-polling.md)**(提案):
-   `time.Ticker` 驱动的 mtime 采样(默认 200 ms,`--watch-interval` 可调),不引入 `fsnotify`、
+5. **`--watch` 的变更检测方式** → **[ADR 0029](../../ada_go/docs/adr/0029-mmnode-watch-polling.md)**(✅ 已接受):
+   `time.Ticker` 驱动的 mtime 采样(默认 200 ms,`--watch-interval` 收进 50ms–5s),不引入 `fsnotify`、
    不写三套平台 watcher;ADR 里写清了它与 AGENTS §5.6「禁止 sleep 轮询」的关系(等待的是文件系统
-   外部事件,没有事件源时定时采样是唯一实现)以及将来换成事件源的撤换点。
+   外部事件,没有事件源时定时采样是唯一实现)、已知边界(新增依赖文件需先改一次被监听文件)与换事件源的撤换点。
 
 ---
 

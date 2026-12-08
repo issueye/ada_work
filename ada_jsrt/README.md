@@ -79,13 +79,14 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 
 > 状态：**P0 已实现**（`run` / `check` / `build` / `version`）；**P1 的 IPC 已实现**
 > （`ipc` + `mmnode:ipc` + `serve` + `Spawn`/`Serve` + `Shell.Open`）;**P2 已做** `check` 全量/缓存/`import()`/网络(`nodehost`)。
-> 仍未做：`--watch`、信号（P2/P3）。
+> 仍未做：信号（P3）。
 > 设计稿里这些位置标 ⬜。
 
 ```powershell
 go run ./cmd/mmnode run   hello.ts -- a b    # 当作程序执行（console/argv/退出码）
 go run ./cmd/mmnode check hello.ts           # 只编译 + 规范体检
 go run ./cmd/mmnode build hello.ts -o app.artifact.json --manifest-out plugin.json
+go run ./cmd/mmnode run   --watch hello.ts   # 文件变化重跑(ADR 0029:mtime 采样)
 go run ./cmd/mmnode serve  worker.ts         # 常驻服务:stdin/stdout 是 IPC 帧
 ```
 
