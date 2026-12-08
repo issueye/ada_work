@@ -286,6 +286,8 @@ type Options struct {
 	Host Host
 	// Modules 是宿主注入的 moejs 模块(如 "ada:shell");Link 时优先于相对路径。
 	Modules map[string]*moejs.Module
+	// Importer 解析 import() 与 import.meta 的模块;nil 时 import() reject(TypeError)。
+	Importer *moejs.Importer
 	// ModuleSources 是按名注入的模块源码(宿主给自己的 JS 模块):Link 时现场编译。
 	//
 	// 与 Modules 同语义、Modules 优先。它存在的理由:宿主不该为了注入一个模块
@@ -662,6 +664,7 @@ func (r *Runtime) load(ctx context.Context) error {
 	raw := moejs.NewRuntime(moejs.Options{
 		MemoryLimit:        r.memoryLimit,
 		DisableDynamicCode: r.opts.DisableDynamicCode,
+		Importer:           r.opts.Importer,
 	})
 	// 未处理的 Promise 拒绝至少要被宿主看见（Node 的 unhandledRejection）。
 	// process 事件面在后续阶段接入；这里先统一走 OnEvent，避免静默丢失。

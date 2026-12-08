@@ -99,6 +99,7 @@ type prelude struct {
 	timeout  string
 	config   string
 	keep     bool
+	cache    bool
 	verbose  bool
 }
 
@@ -124,6 +125,7 @@ func registerPrelude(p *prelude, fs *flag.FlagSet) {
 	fs.StringVar(&p.timeout, "timeout", "", "单次调用上限,0 表示不限")
 	fs.StringVar(&p.config, "config", "", "apply(ctx, config) 的配置(JSON 文本或 @文件)")
 	fs.BoolVar(&p.keep, "keep-alive", false, "main 结算后继续运行,直到 process.exit 或信号")
+	fs.BoolVar(&p.cache, "cache", false, "复用 .mmnode/cache 里的编译产物(同一输入 → 同一产物)")
 	fs.BoolVar(&p.verbose, "v", false, "打印装载与产物信息到 stderr")
 }
 
@@ -204,6 +206,7 @@ func (p prelude) options() (mmnode.Options, error) {
 		Cwd:       p.cwd,
 		Args:      p.args,
 		KeepAlive: p.keep,
+		Cache:     p.cache,
 	}
 	if p.timeout != "" {
 		d, err := parseDuration(p.timeout)
@@ -620,6 +623,7 @@ func usage(w io.Writer) {
   --timeout <dur>           单次调用上限,0 表示不限
   --config <json|@file>     apply(ctx, config) 的配置
   --keep-alive              main 结算后继续运行,直到 process.exit 或信号
+  --cache                   复用 .mmnode/cache 的编译产物(同一输入 → 同一产物)
   -v                        打印装载与产物信息到 stderr
 
 build 专用:

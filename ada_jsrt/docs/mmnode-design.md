@@ -2,8 +2,8 @@
 
 > 状态：**P0 已实现**；**P1 已实现**(`ada_jsrt/ipc` + `mmnode:ipc` + `serve` +
 > `Spawn`/`Serve` + 握手/取消/关闭,见 §4.11.1;`Shell.Open` 已随 ADR 0024 落地,见 §4.11.1 末段);
-> **P2 进行中**:`check` 全量已落地(规范体检,见 §4.6.1),网络 provider 下沉 / `--watch` / 缓存 /
-> `import()`(A3) / stdin 未开始;P3 未开始
+> **P2 进行中**:`check` 全量(§4.6.1)、缓存(`--cache`)、`import()`(A3)已落地;
+> 网络 provider 下沉 / `--watch` / stdin 未开始;P3 未开始
 > 范围：`ada_jsrt`（`compile` + `jsrt` + 新增 `mmnode`、`ipc`）+ `cmd/mmnode`
 > 目标：在不引入 Node、不引入新依赖的前提下，用现有 `moejs + esbuild` 做出一个
 > 「只跑 TS 脚本」的迷你运行时，脚本形状与 [TS 插件规范](../../ada_go/docs/plugin-authoring.md) §4 对齐，
@@ -433,8 +433,10 @@ bundle 输出。
 - 图外的文件（`../outside.ts`）默认拒绝，`--allow-outside` 放开；
 - `tsconfig.json` 存在时读出透传 `TsconfigRaw`（装饰器、`useDefineForClassFields`）；
 - 默认 `SourceMap: true`，堆栈经 `mapStack` 映射回 `.ts`；
-- 缓存（P2）：`.mmnode/cache/<sha256(options+sources)>.artifact.json`，命中直接
-  `compile.ParseArtifact`（自带 digest 校验）；不缓存字节码（moejs 硬约束）。
+- 缓存（P2，✅ 已落地 2026-12-09）：`.mmnode/cache/<sha256(options+sources)>.artifact.json`，
+  命中直接 `compile.ParseArtifact`（自带 digest 校验）；不缓存字节码（moejs 硬约束）。
+  key = 缓存版本 + entry + SourceMap + TsconfigRaw + ForPlugin + 每个源文件的 (路径, sha256)；
+  原子写（temp → rename）；损坏/截断只当未命中（缓存不能变成故障源）。默认关闭，`--cache` 显式打开。
 
 **合成入口**（`loader.go` 生成，`run` 与 `build` 共用同一份）：
 
@@ -541,7 +543,7 @@ CLI → Options 映射（只列差异项）：
 | A2 | `jsrt.Host.Print(stream, text)` + `__adaLog` 的流识别 | ✅ 已做（**P0 就做了**，不是 P2） | 纯追加；nil 时回落 `Logf`，现有宿主行为不变 | `TestRunStreamSplit`、`TestResidentCallbackPaths` |
 | A5 | 新增 `ipc/` 包 | ✅ 已做(P1) | 纯新增,ada_go 不引用 | `ipc_test.go` 的 10 条 + mmnode 的 IPC 矩阵 |
 | A6 | **修 `jsrt` 缺陷：Resident 下三类 JS 回调走 `loop.Run`** | ✅ 已做（P0 暴露） | 修 bug：新增 `runOnResident`，Scoped 路径不变 | `TestResidentCallbackPaths`（回退修复即红） |
-| A3 | `jsrt.Options.Importer` 透传 `*moejs.Importer`（可选） | ⬜ P2 | 纯追加；nil 时 `import()` 仍 reject | `import()`/`import.meta` |
+| A3 | `jsrt.Options.Importer` 透传 + `jsrt.NewArtifactImporter(art)`(从产物解析动态导入) | ✅ 已做(P2) | 纯追加；nil 时 `import()` 仍 reject(ada 桥接未接) | `mmnode.TestDynamicImport*` 三条 |
 | A7 | `jsrt.Options.ModuleSources`（模块名 → JS 源码，Link 时现场编译） | ✅ 已做(P1) | 纯追加;`Modules` 优先,宿主不必构造 `moejs.Module` | `TestModuleSourcesProvide`、`TestModuleSourceNotLeaking` |
 | A8 | `__adaHost` 补 ctx 等价面(provide/emit/on/effect)+ 异步 `__adaHost.invoke`(`jsrt.Options.Invoke`) | ✅ 已做(P1) | 纯追加;未接线时这两组属性不存在 | `TestHostInvokeAsync`、`TestHostInvokeErrorRejects` |
 | A4 | （上游）`eventloop.Options.OnIdle` 或 `Loop.Pending()` | ⬜ 上游 | 不在本仓库；不阻塞 | —— |
@@ -866,7 +868,7 @@ mmnode IPC **仍然是两套语义**（ACP 是 agent 会话协议，mmnode IPC �
 |---|---|---|
 | **P0 最小闭环** ✅ | `mmnode` 包（New/Run/Options/合成入口/Host 通用面/产物与清单草稿）、`cmd/mmnode run|check|build|version`、`loader.go`、A1（`process.js`）、A2（`Host.Print`）、A6（Resident 回调修复） | ✅ 跑通「console.log + `main(ctx,args)` + `process.exit(3)` + 顶层 await + 相对导入多文件」；`--` 传参；堆栈映射回 `.ts`；`build` 产物 `ParseArtifact` 通过；`go test ./...` 与 `-race` 全绿 |
 | **P1 IPC + 契约收口** | ✅ **IPC 半程已落地**(2026-12-09):`ipc/` 包、`mmnode:ipc`、`mmnode serve`(stdio)、inproc 直连、`Worker`/`Spawn`、握手/取消/关闭/限额;  ⬜ **未做**:ADR 0024 `Shell.Open`(seam + `shell-local` + 4 个 policy + 3 处 fake)。ADR 0025 的「删 `provider/jsonrpc2`、改 import」已由 ADR 0026 S4 提前完成(见 ADR 0025 §7.2) | ✅ 父进程 spawn → 握手 → `Call` handler → handler 回调 `host/*` → 超时/cancel/关闭/退出码全通(stdio 与 inproc 同一组断言);stdout 只走帧(console 一律 stderr);`go test ./...` 与 `-race` 全绿。⬜ 待:父侧接入 `seam/shell` 后 `ada acp` 的端到端用例 + `guard.ps1` |
-| **P2 能力面** | ✅ `check` 全量(2026-12-09):`mmnode.Check` + 规范规则(CJS/动态代码)+ `ada:*` 迁移表;⬜ 网络 provider 下沉 + `bridge` 切换、`--watch`、缓存、`import()`(A3)、stdin | ✅ `mmnode check` 报出 CJS/动态代码问题并带行列,有任一问题按 1 退出(CI 不静默放行);未完成的四项仍按原验收 |
+| **P2 能力面** | ✅ `check` 全量(2026-12-09);✅ 缓存(2026-12-09,`--cache`);✅ `import()`(2026-12-09,A3:`jsrt.NewArtifactImporter` + 模块缓存);⬜ 网络 provider 下沉 + `bridge` 切换、`--watch`、stdin | ✅ `mmnode check` 报出 CJS/动态代码问题并带行列,有任一问题按 1 退出(CI 不静默放行);未完成的四项仍按原验收 |
 | **P3 收口** | `--list-tools/--list-services`、示例、README/文档、CI job、**`ada_chat` 进程管理器接 worker** | 三平台 `CGO_ENABLED=0` 构建；崩溃退出由桌面管理器按退避重启、`shutdown` 不重启（同一条用例断言两次） |
 
 P0 顺手做完的两项（原计划在 P3）：**信号**（`signal.NotifyContext` → ctx 取消 →
@@ -889,10 +891,11 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 | 层 | 用例 |
 |---|---|
 | 装载 | 单文件 / 多文件 / 省略扩展名 / `/index.ts` / 图外文件拒绝 / 裸说明符与 `ada:*` 的报错文案 |
-| 编译 | 枚举与装饰器（`TsconfigRaw`）/ 语法错误带行列 / sourcemap 映射 / 缓存命中与 digest 不符 |
+| 编译 | 枚举与装饰器(`TsconfigRaw`)/ 语法错误带行列 / sourcemap 映射 / ✅ 缓存命中、损坏回退与 key 随源码变化(`mmnode.TestCache*`) |
 | 程序语义 | `argv`（含 `--`）/ `cwd` / `env` 读写 / `process.exit(0/3)` / `main` 返回数字 / 无导出 / `apply` 兼容模式 / `--keep-alive` |
 | 产物 | `build` 的 Artifact 能被 `ParseArtifact` 读入；`--for-plugin` 的导出面与源码一致（无程序专用名）；顺带生成的 `plugin.json` 不覆盖作者的 `id`/`version`/`inject`，且不含 `inject`/`caps`/`ui`/`digest` |
 | 事件循环 | 顶层 await / 定时器 / 未处理拒绝的退出码 / 取消后的 `broken` 不可复用 |
+| 动态导入 | ✅ Artifact 内求值(`TestDynamicImportFromArtifact`)/ 产物外 reject 且文案可读(`TestDynamicImportMissingRejects`)/ 同一模块只求值一次(`TestDynamicImportEvaluatesOnce`) |
 | 输出 | `run` 下 out/err 分流；`serve` 下全部进 stderr、stdout 只有帧；管道下不串流 |
 | 权限 | `--read-only` → `EROFS`；`--deny` → `EACCES`；`--allow-run` 白名单外拒绝；`--env` 收窄 |
 | 模块 | `node:fs/path/os/events/stream/zlib/crypto` 冒烟；`node:worker_threads` 链接失败；✅ `ada:fs` 在 `check` 报迁移(`mmnode.TestCheckAdaMigrationHint`);✅ CJS/动态代码体检(`TestCheckReportsCJSDynamic`/`TestCheckIgnoresComments`/`TestCheckCleanScript` + CLI `TestCheckFailsOnSpecProblems`) |
@@ -909,7 +912,8 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 
 1. **没有空闲退出**：`main` 结算就退出，未跑完的定时器随 `Close` 丢弃；要等定时器用 `--keep-alive` + `process.exit`。
 2. **没有 stdin**（P2 之前）；`serve` 模式下 stdin 归 IPC，永远没有 `process.stdin`。
-3. **没有 `import()` / `import.meta`**（A3 之前）；静态图之外的模块不可达。
+3. **`import()` 只能取 Artifact 内的模块**(A3 已做):说明符走 `Artifact.Resolve`(相对路径/省略扩展名/`/index`),
+   产物之外的一律 reject;`import.meta` 仍是空对象(Meta 未接)。
 4. **没有信号监听**：`process.on('SIGINT')` 不触发（宿主捕获信号后直接关）。
 5. **没有 `ada:*`**：agent 能力不属于 mmnode；`ada:fs` 请用 `node:fs`。
 6. **虚拟路径**：脚本看到 `/workspace`，看不到宿主真实路径；报错里不泄露宿主根。

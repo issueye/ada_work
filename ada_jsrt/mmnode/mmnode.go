@@ -75,6 +75,10 @@ type Options struct {
 	SourceMap bool
 	// TsconfigRaw 透传给 esbuild 的 tsconfig 片段(装饰器、useDefineForClassFields)。
 	TsconfigRaw string
+	// Cache 打开产物缓存(设计 §4.6):命中时跳过 esbuild,直接读 `compile.ParseArtifact`。
+	// 默认关闭:缓存是开发体验项,不该在「同一份脚本、不同权限」的调用里悄悄生效——
+	// 调用方显式打开它,才说明它接受「同一份源码 + 同一组选项 → 同一份产物」。
+	Cache bool
 
 	// Logf 接收 ctx.log 与运行时诊断;nil 表示丢弃。
 	Logf func(format string, args ...any)
@@ -172,6 +176,9 @@ func assemble(ctx context.Context, opts Options, art *compile.Artifact, entry st
 		Host:               host.host(),
 		ModuleSources:      opts.Modules,
 		Invoke:             opts.Invoke,
+		// import() 从 Artifact 解析(设计 §4.6 的 P2 项):动态导入不绕过装载规则,
+		// 仍然只有 Artifact 里的相对路径;说明符在产物之外时 reject 并给出来源。
+		Importer: jsrt.NewArtifactImporter(art),
 		// __adaProcess 是「程序语义」的注入点:process.js 缺省值与插件宿主完全一致。
 		Globals: map[string]any{"__adaProcess": processInfo(opts, entry)},
 	})
@@ -287,9 +294,22 @@ func BuildArtifact(opts Options) (*compile.Artifact, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	var cachePath string
+	if opts.Cache {
+		cachePath = cacheFilePath(root, cacheKey(opts, files.rel, sources))
+		if art, ok := loadCachedArtifact(cachePath); ok {
+			return art, files.vpath, nil
+		}
+	}
 	art, err := compileWith(opts, files.rel, sources)
 	if err != nil {
 		return nil, "", err
+	}
+	if opts.Cache {
+		// 缓存写失败不该让脚本跑不起来:它只是开发体验,不是正确性的一环。
+		if err := storeCachedArtifact(cachePath, art); err != nil && opts.Logf != nil {
+			opts.Logf("缓存写入失败(%s): %v", cachePath, err)
+		}
 	}
 	return art, files.vpath, nil
 }
