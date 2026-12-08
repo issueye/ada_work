@@ -8,10 +8,10 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"strconv"
 
 	"github.com/issueye/ada_go_v2/platform/assemble"
 	"github.com/issueye/ada_go_v2/platform/caps"
+	"github.com/issueye/ada_go_v2/platform/cli"
 	"github.com/issueye/ada_go_v2/platform/host/registry"
 	"github.com/issueye/ada_go_v2/platform/host/server"
 	"github.com/issueye/ada_go_v2/platform/install"
@@ -147,39 +147,38 @@ type serveFlags struct {
 	rateLimit int
 }
 
-// parseServeFlags 解析共用参数;地址缺省是 127.0.0.1:8080。
+// serveFlagParser 是 serve / serve-repo 共用的开关声明。
 //
-// 两个 serve 子命令的开关集完全相同(仓库服务多一个可选 -rate-limit 的默认值),
-// 因此共用一份解析:分成两份曾让 cmdServe 里出现重复分支。
+// 两个子命令的开关集完全相同（仓库服务多一个可选 -rate-limit 的默认值），
+// 因此共用一份声明；分成两份曾让 cmdServe 里出现重复分支。
+var serveFlagParser = cli.New(
+	cli.Flag{Name: "-root", HasValue: true},
+	cli.Flag{Name: "-addr", HasValue: true},
+	cli.Flag{Name: "-token", HasValue: true},
+	cli.Flag{Name: "-cert", HasValue: true},
+	cli.Flag{Name: "-key", HasValue: true},
+	cli.Flag{Name: "-rate-limit", HasValue: true},
+)
+
+// parseServeFlags 解析共用参数;地址缺省是 127.0.0.1:8080。
 func parseServeFlags(args []string) (serveFlags, string) {
 	f := serveFlags{addr: "127.0.0.1:8080"}
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if i+1 >= len(args) {
-			return f, a + " 缺少参数"
-		}
-		switch a {
-		case "-root":
-			f.root = args[i+1]
-		case "-addr":
-			f.addr = args[i+1]
-		case "-token":
-			f.token = args[i+1]
-		case "-cert":
-			f.certFile = args[i+1]
-		case "-key":
-			f.keyFile = args[i+1]
-		case "-rate-limit":
-			n, err := strconv.Atoi(args[i+1])
-			if err != nil {
-				return f, "-rate-limit 必须是整数"
-			}
-			f.rateLimit = n
-		default:
-			return f, "未知参数 " + a
-		}
-		i++
+	p, err := serveFlagParser.Parse(args, 0)
+	if err != nil {
+		return f, err.Error()
 	}
+	f.root = p.String("-root")
+	if v := p.String("-addr"); v != "" {
+		f.addr = v
+	}
+	f.token = p.String("-token")
+	f.certFile = p.String("-cert")
+	f.keyFile = p.String("-key")
+	n, err := p.Int("-rate-limit")
+	if err != nil {
+		return f, err.Error()
+	}
+	f.rateLimit = n
 	if f.root == "" {
 		return f, "需要 -root 根目录"
 	}

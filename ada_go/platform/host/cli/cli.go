@@ -18,6 +18,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/assemble"
 	"github.com/issueye/ada_go_v2/platform/caps"
 	"github.com/issueye/ada_go_v2/platform/catalog"
+	"github.com/issueye/ada_go_v2/platform/cli"
 	hostacp "github.com/issueye/ada_go_v2/platform/host/acp"
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/install"
@@ -125,6 +126,16 @@ acp 在 stdin/stdout 上说 JSON-RPC 2.0(ACP);stdout 只输出协议消息,日�
 `)
 }
 
+// targetFlagParser 是「目录 | --preset」这套目标参数的唯一声明。
+//
+// 所有装配类命令（plan/up/inspect/agent/acp/caps/check）共用它：参数的形状是数据，
+// 不再每条命令各写一遍遍历循环。
+var targetFlagParser = cli.New(
+	cli.Flag{Name: "-json"},
+	cli.Flag{Name: "-chain", Aliases: []string{"--chain"}},
+	cli.Flag{Name: "-preset", Aliases: []string{"--preset"}, HasValue: true},
+)
+
 type target struct {
 	dir       string
 	preset    string
@@ -134,33 +145,21 @@ type target struct {
 	bad       string
 }
 
+// parseTarget 解析目标参数。它保留 bad 字段而不是返回 error，
+// 是因为调用方已经有「打错误 + 打用法 + 退出码 2」的统一出口（runAssemble）。
 func parseTarget(args []string) target {
 	var t target
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case a == "-json":
-			t.json = true
-		case a == "-chain" || a == "--chain":
-			t.chain = true
-		case a == "--preset" || a == "-preset":
-			if i+1 >= len(args) {
-				t.bad = "--preset 缺少文件参数"
-				return t
-			}
-			t.preset = args[i+1]
-			i++
-		case strings.HasPrefix(a, "-"):
-			t.bad = "未知参数 " + a
-			return t
-		default:
-			if t.dir == "" {
-				t.dir = a
-			} else {
-				t.bad = "多余的参数 " + a
-				return t
-			}
-		}
+	// 位置参数只允许一个（目录）；多余的位置参数由框架报「多余的参数」。
+	p, err := targetFlagParser.Parse(args, 1)
+	if err != nil {
+		t.bad = err.Error()
+		return t
+	}
+	t.json = p.Has("-json")
+	t.chain = p.Has("-chain")
+	t.preset = p.String("-preset")
+	if len(p.Positional) > 0 {
+		t.dir = p.Positional[0]
 	}
 	if t.dir != "" && t.preset != "" {
 		t.bad = "目录与 --preset 不能同时给出"
