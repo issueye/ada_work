@@ -1,4 +1,4 @@
-﻿# 内核门禁脚本(M1 起接入 CI)。
+# 内核门禁脚本(M1 起接入 CI)。
 # 用法:pwsh scripts/guard.ps1
 # 退出码非 0 表示违反 AGENTS.md §5 的硬规则。
 
@@ -149,9 +149,14 @@ if ($hostFail.Count -gt 0) {
     Pass "host 行数预算(总 $hostTotal / 2700,cli $($perAdapter['cli']) / 1700,其它最大 $otherMax / 800)"
 }
 
-# 7.2 单插件预算(AGENTS §5.3;例外:session-jsonl ≤1000 ADR 0010,control-acp ≤1150 ADR 0017,
-#     mcp-client ≤1000 ADR 0020)。
-$pluginLimits = @{ "session-jsonl" = 1000; "control-acp" = 1150; "mcp-client" = 1000; "fs-local" = 880 }
+# 7.2 单插件预算(AGENTS §5.3;例外:session-jsonl ≤1000 ADR 0010,
+#     mcp-client ≤1000 ADR 0020,fs-local ≤880 ADR 0022,shell-local ≤1250 ADR 0024,
+#     memory-helper ≤1100 / http-helper ≤900 ADR 0013)。
+#     control-acp 的 1150 例外已随 ADR 0026 S4 删除该插件而作废,不再列在这里。
+$pluginLimits = @{
+    "session-jsonl" = 1000; "mcp-client" = 1000; "fs-local" = 880; "shell-local" = 1250
+    "memory-helper" = 1100; "http-helper" = 900
+}
 $pluginViolations = @()
 foreach ($category in @("provider", "policy", "core", "tool")) {
     $categoryPath = Join-Path "plugins" $category
@@ -170,7 +175,7 @@ foreach ($category in @("provider", "policy", "core", "tool")) {
 if ($pluginViolations.Count -gt 0) {
     Fail "单插件行数预算" $pluginViolations
 } else {
-    Pass "单插件行数预算(默认 800;session-jsonl 1000;control-acp 1150;mcp-client 1000;fs-local 880)"
+    Pass "单插件行数预算(默认 800;session-jsonl 1000;mcp-client 1000;fs-local 880;shell-local 1250;memory-helper 1100;http-helper 900)"
 }
 
 if ($fail -ne 0) {
