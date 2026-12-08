@@ -134,8 +134,8 @@ func TestServeInprocCall(t *testing.T) {
 	root := writeWorker(t, basicWorker)
 	sink := &logSink{}
 	w, err := mmnode.Serve(context.Background(), "worker.ts", mmnode.ServeOptions{
-		Root:   root,
-		OnLog:  sink.add,
+		Root:    root,
+		OnLog:   sink.add,
 		Timeout: 5 * time.Second,
 	})
 	if err != nil {
@@ -149,7 +149,7 @@ func TestServeInprocCall(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var out struct {
-		Sum    int `json:"sum"`
+		Sum     int `json:"sum"`
 		Doubled int `json:"doubled"`
 	}
 	if err := w.Call(ctx, "add", map[string]any{"a": 2, "b": 3}, &out); err != nil {

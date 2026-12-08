@@ -215,7 +215,7 @@ type Worker struct {
 	closeOnce sync.Once
 	closeErr  error
 
-	seq uint64
+	seq   uint64
 	seqMu sync.Mutex
 }
 
@@ -428,7 +428,7 @@ func (w *Worker) exitResult(code int) error {
 	}
 	tail := ""
 	if w.stderr != nil {
-		 tail = w.stderr.String()
+		tail = w.stderr.String()
 	}
 	return &ExitError{Code: code, Stderr: tail}
 }
@@ -599,18 +599,18 @@ type ipcBridge struct {
 	conn *ipc.Conn
 	opts ServeOptions
 
-	mu           sync.RWMutex
-	hostMethods  map[string]struct{}
-	services     map[string]*jsrt.Service
-	readySent    bool
-	reqs         map[string]*inflight
+	mu          sync.RWMutex
+	hostMethods map[string]struct{}
+	services    map[string]*jsrt.Service
+	readySent   bool
+	reqs        map[string]*inflight
 
 	slots chan struct{}
 
 	queueMu sync.Mutex
 	queued  int
 
-	rt *jsrt.Runtime
+	rt   *jsrt.Runtime
 	host *localHost
 
 	stopOnce sync.Once

@@ -38,11 +38,12 @@ func handlerNameOf(service string) (string, bool) {
 // ipcModuleSource 是 mmnode:ipc 的源码。
 //
 // 约定(与设计 §4.11 的 JS API 一致):
-//   handle(name, fn)         fn(params, {signal}) 可以是 async,返回值按 JSON 回给父侧
-//   request(method, params)  await 父侧能力,白名单由握手决定;失败 throw(带 code)
-//   notify(method, params)   单向通知,不等父侧
-//   log(level, text, fields) 结构化日志(mmnode/log 通知,由父侧落盘)
-//   ready()                  在 setup 之后发 mmnode/ready(不调也会自动发)
+//
+//	handle(name, fn)         fn(params, {signal}) 可以是 async,返回值按 JSON 回给父侧
+//	request(method, params)  await 父侧能力,白名单由握手决定;失败 throw(带 code)
+//	notify(method, params)   单向通知,不等父侧
+//	log(level, text, fields) 结构化日志(mmnode/log 通知,由父侧落盘)
+//	ready()                  在 setup 之后发 mmnode/ready(不调也会自动发)
 const ipcModuleSource = `const host = globalThis.__adaHost;
 const controllers = new Map();
 

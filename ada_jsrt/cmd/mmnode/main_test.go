@@ -155,6 +155,23 @@ func TestCheckReportsModules(t *testing.T) {
 	}
 }
 
+// TestCheckFailsOnSpecProblems 守住「规范问题按失败退出」:CI 不该静默放行。
+func TestCheckFailsOnSpecProblems(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"script.ts": "const x = (globalThis as any).require(\"y\")\neval(\"1\")\nexport function main(): number { return 0 }\n",
+	})
+	var stdout, stderr bytes.Buffer
+	if code := run("check", []string{"script.ts", "--root", root}, &stdout, &stderr); code != mmnode.ExitFailed {
+		t.Fatalf("有规范问题时应失败,实际 %d", code)
+	}
+	out := stdout.String()
+	for _, want := range []string{"规范体检:2 条问题", "[cjs]", "[dynamic]", "script.ts:1", "script.ts:2"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("check 输出缺少 %q:\n%s", want, out)
+		}
+	}
+}
+
 // TestBuildWritesArtifactAndManifest 守住产物与清单草稿。
 func TestBuildWritesArtifactAndManifest(t *testing.T) {
 	root := writeTree(t, map[string]string{

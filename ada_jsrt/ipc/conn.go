@@ -257,7 +257,6 @@ func (c *Conn) writeDiag(id json.RawMessage, code int, text string) {
 	_ = c.writeRaw(b)
 }
 
-
 func (c *Conn) readLoop() {
 	for {
 		line, tooLong, err := readLine(c.br, c.opt.maxLine)

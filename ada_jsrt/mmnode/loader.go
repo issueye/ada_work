@@ -198,14 +198,36 @@ func unresolvedSpecifier(m api.Message) string {
 }
 
 // specifierHint 给规范违规一句明确替代,而不是让作者猜。
+//
+// `ada:*` 的迁移表(设计 §4.2):mmnode 一个 agent 能力都不提供,但每个都有等价的
+// node:* 写法 —— 直接给出对照,作者才知道要改哪一句。
 func specifierHint(spec string) string {
-	switch {
-	case strings.HasPrefix(spec, "ada:"):
-		return fmt.Sprintf("  mmnode 不提供 %s(那是 agent 能力;文件请用 node:fs,命令请用 node:child_process)", spec)
-	case strings.HasPrefix(spec, "node:"):
+	if strings.HasPrefix(spec, "ada:") {
+		return fmt.Sprintf("  mmnode 不提供 %s(那是 agent 能力):%s", spec, adaMigration(strings.TrimPrefix(spec, "ada:")))
+	}
+	if strings.HasPrefix(spec, "node:") {
 		return fmt.Sprintf("  mmnode 没有实现 %s(见 node-runtime-compat.md 的模块矩阵)", spec)
+	}
+	return fmt.Sprintf("  mmnode 没有 node_modules:%q 无法解析;只支持相对导入与 node:*", spec)
+}
+
+// adaMigration 是 `ada:*` → `node:*` 的对照表(设计 §4.2 的迁移表)。
+func adaMigration(name string) string {
+	switch name {
+	case "fs":
+		return "文件读写用 node:fs / node:fs/promises(同一套 Permissions.FS)"
+	case "shell":
+		return "命令用 node:child_process 的 execFile(需要 --allow-run)"
+	case "store":
+		return "私有 KV 用 ctx.store(apply 模式),或自己用 node:fs 落盘"
+	case "secrets":
+		return "secret 读 process.env(--env 白名单收窄)"
+	case "plan":
+		return "计划属于 agent 会话;脚本自己用 node:fs 维护即可"
+	case "llm":
+		return "模型调用属于 agent;脚本要调 provider 请自己起进程或直接用宿主能力"
 	default:
-		return fmt.Sprintf("  mmnode 没有 node_modules:%q 无法解析;只支持相对导入与 node:*", spec)
+		return "改用 node:* 或脚本自己的实现(ada:* 一个都不注册)"
 	}
 }
 

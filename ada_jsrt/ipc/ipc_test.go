@@ -26,7 +26,7 @@ type dualPipe struct {
 
 func (d *dualPipe) Read(p []byte) (int, error)  { return d.r.Read(p) }
 func (d *dualPipe) Write(p []byte) (int, error) { return d.w.Write(p) }
-func (d *dualPipe) Close() error               { _ = d.r.Close(); return d.w.Close() }
+func (d *dualPipe) Close() error                { _ = d.r.Close(); return d.w.Close() }
 
 // rawPair 返回「连接 + 写帧的入口 + 读响应的入口」。
 func rawPair(t *testing.T, opts ...ipc.Option) (*ipc.Conn, io.Writer, *bufio.Reader) {

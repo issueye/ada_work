@@ -45,7 +45,7 @@ func run(cmd string, argv []string, stdout, stderr io.Writer) int {
 	case "run":
 		return cmdRun(argv, stdout, stderr)
 	case "check":
-		err = cmdCheck(argv, stdout)
+		return cmdCheck(argv, stdout, stderr)
 	case "serve":
 		return cmdServe(argv, stderr)
 	case "build":
@@ -399,32 +399,50 @@ func cmdServe(argv []string, stderr io.Writer) int {
 }
 
 // cmdCheck 只编译并报告规范问题,不执行脚本。
-func cmdCheck(argv []string, stdout io.Writer) error {
+//
+// 两类问题一次打完:规范体检结论(CheckResult.Problems)与编译错误(err)。
+// 有任一规范问题也按失败退出(1):它们是「能跑但违反规范」,不该让 CI 静默放行。
+func cmdCheck(argv []string, stdout, stderr io.Writer) int {
 	var p prelude
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	registerPrelude(&p, fs)
 	if err := parsePrelude(fs, argv, &p); err != nil {
-		return err
+		return reportUsage(err, stderr)
 	}
 	opts, err := p.options()
 	if err != nil {
-		return err
+		return reportUsage(err, stderr)
 	}
-	art, entry, err := mmnode.BuildArtifact(opts)
+	res, err := mmnode.Check(opts)
 	if err != nil {
-		return err
+		reportError(stderr, err)
+		// 编译失败时规范结论可能已经有了(依赖图读成功、语法错),照样打出来。
+		printProblems(stdout, res.Problems)
+		return mmnode.ExitFailed
 	}
-	fmt.Fprintf(stdout, "ok %s:%d 个模块,entry=%s\n", entry, len(art.Files), art.Entry)
-	files := make([]string, 0, len(art.Files))
-	for name := range art.Files {
-		files = append(files, name)
+	fmt.Fprintf(stdout, "ok %s:%d 个模块,entry=%s\n", res.Entry, len(res.Artifact.Files), res.Artifact.Entry)
+	names := make([]string, 0, len(res.Artifact.Files))
+	for name := range res.Artifact.Files {
+		names = append(names, name)
 	}
-	sort.Strings(files)
-	for _, name := range files {
+	sort.Strings(names)
+	for _, name := range names {
 		fmt.Fprintf(stdout, "  %s\n", name)
 	}
-	return nil
+	if len(res.Problems) > 0 {
+		fmt.Fprintf(stdout, "规范体检:%d 条问题\n", len(res.Problems))
+		printProblems(stdout, res.Problems)
+		return mmnode.ExitFailed
+	}
+	return mmnode.ExitOK
+}
+
+// printProblems 打规范体检结论;它不碰 stderr(stdout 与 stderr 分工见 CLI 约定)。
+func printProblems(w io.Writer, problems []mmnode.Problem) {
+	for _, pr := range problems {
+		fmt.Fprintf(w, "%s\n", pr.String())
+	}
 }
 
 // cmdBuild 产出可当插件 artifact 的 JSON,并顺带生成 plugin.json 草稿。
