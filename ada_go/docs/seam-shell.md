@@ -2,6 +2,7 @@
 
 > 契约来源:[seam-api-security.md](seam-api-security.md) §4。本页记录**已实现子集**、偏差与边界。
 > `Command.Dir` 的 `/workspace` 可由 [workspace-plugin.md](workspace-plugin.md) 托管；cwd 限制仍不是 OS 级沙箱。
+> `Open`(交互式会话)是 **ADR 0024 提案、尚未实现**，见 §6.1；已实现的部分不含它。
 
 ## 1. 范围
 
@@ -97,6 +98,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 | `Dir` 越界拒绝 | `shelllocal.TestDirEscape` |
 | `/host` 工作目录:工作区内可进、根外默认拒绝、AllowHost 后放行 | `shelllocal.TestHostDir` |
 | 只读白名单 / shell 授权 / 内核装配 / 无 provider | `shellguard.TestReadOnlyAllowlist`、`TestShellFlag`、`TestKernelIntegration`、`TestKernelWithoutProvider`、`TestProviderRequiresWorkspace` |
+| 会话与一次性命令判定一致 / 空闲超时杀树 / 主动停止不重启 | `shellguard.TestOpenSameGateAsRun`、`shelllocal.TestSessionIdleTimeout`、`keeper.TestKeeperStopCancelsRestart`(已有) |
 
 ## 6. 下一步
 
@@ -105,6 +107,22 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 3. `policy/shell-env` 独立装饰器(env 过滤从 provider 移出)。
 4. `seam/jobs`:长任务、后台、交互。
 5. ~~caps broker~~ 已实现(可选注入);下一步把 `allowShell` 也纳入授权流程。
+6. **`Open` 交互式会话**(ADR 0024,提案):接口 + `shell-local` 实现 + 4 个 policy 直通;
+   第一个消费者是 `ada_jsrt` 的 `mmnode serve`(父子 IPC)。注意它改的是公开接口,
+   实现与装饰器必须同批改完,否则编译失败。
+
+### 6.1 交互式会话(ADR 0024,提案)
+
+| 项 | 约定 |
+|---|---|
+| 形态 | `Shell.Open(ctx, cmd) (Session, error)`;`Session` = `Write/Read/Stderr/Wait/Kill/Close` |
+| 与 `Run/Stream` 的差别 | 双向、长存活、由调用方分帧;不是「能力更强」 |
+| 门禁 | 与 `Run` **同一个** `check`(sandbox → caps → shell 门 → 白名单 → 审批),不复制 |
+| 时限 | `Command.Timeout` = **空闲上限**(连续无读写才判超时);总时长归调用方 ctx |
+| 输出 | 不适用 4 MiB 整包上限;`Stderr` 保留 4 KiB 尾部 |
+| 脱敏 | `shell-redact` **透传**(字节级正则会改坏分帧);调用方在自己那层脱敏 |
+| 观测 | `shell-observe` 照发 `shell/start` 与 `shell/exited`(exit/duration/bytes 同字段) |
+| 重启 | 不在 provider:崩溃后的退避/熔断归桌面宿主的进程管理器(`ada_chat` 的 `Supervisor`/`Keeper`) |
 
 ## 7. 验证命令
 

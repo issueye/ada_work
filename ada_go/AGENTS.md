@@ -142,6 +142,8 @@
 | [adr/0018](docs/adr/0018-remove-rpc-stack.md) | ADR:移除 seam/rpc 与 rpc-* 通讯栈、撤销 ADR 0009(复议 2027-06-30) |
 | [adr/0022](docs/adr/0022-budget-recalibration.md) | ADR:代码预算重新校准(host 2700/cli 1700、fs-local 880;复议 2027-06-30) |
 | [adr/0023](docs/adr/0023-git-client-gogit.md) | ADR(提案):引入 go-git v5.19.4 作为内置 git 客户端(复议 2027-06-30) |
+| [adr/0024](docs/adr/0024-shell-interactive-stdio.md) | ADR(提案):seam/shell 增加交互式 stdio(`Shell.Open` → `Session`),不新增 seam/worker(复议 2027-03-31) |
+| [adr/0025](docs/adr/0025-ipc-jsonrpc-consolidation.md) | ADR(提案):JSON-RPC 2.0 编解码下沉 `ada_jsrt/ipc`,删除 `provider/jsonrpc2`(复议 2027-03-31) |
 | [seam-secrets.md](docs/seam-secrets.md) | M5 secret 能力:seam/secrets 与 provider/secrets-env |
 | [seam-fs.md](docs/seam-fs.md) | M5 安全第一刀:seam/fs、fs-local 实现与 fs-sandbox 策略 |
 | [workspace-plugin.md](docs/workspace-plugin.md) | 工作区:seam/workspace、workspace-local、workspace-guard、workspace-helper 与会话绑定 |
@@ -259,9 +261,9 @@
 platform/kernel/  ✗→ ada_jsrt/jsrt, ada_jsrt/compile, platform/assemble, platform/flow, platform/sched, platform/host/*, plugins/*
                   ✗→ 任何 agent 词汇（Turn/Message/ToolCall/Model/Session/Agent）
 plugins/seam/*    ✗→ plugins/provider/*, plugins/policy/*, platform/host/*  （只允许 kernel + 标准库）
-plugins/provider/* ✗→ plugins/policy/*, platform/host/*                    （只允许 seam + kernel）
+plugins/provider/* ✗→ plugins/policy/*, platform/host/*                    （只允许 seam + kernel + ada_jsrt/ipc）
 plugins/policy/*  ✓→ plugins/seam/*，✗→ provider 内部实现
-plugins/*         ✗→ platform/host/*
+plugins/*         ✗→ platform/host/*（`ada_jsrt/ipc` 是纯 JSON-RPC 编解码，见 ADR 0025，允许）
 platform/host/*   ✓→ 全部
 ```
 

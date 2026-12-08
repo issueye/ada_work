@@ -325,8 +325,24 @@ type Shell interface {
     // Stream 边跑边推增量（stdout/stderr 交错，带句柄）。
     Stream(ctx context.Context, cmd Command, onChunk func(Chunk) error) (Result, error)
 
+    // Open 启动一条交互式会话：有可写 stdin 与可读 stdout，调用方自己分帧。
+    // 与 Run/Stream 的区别是「双向、长存活」，不是「能力更强」：门禁完全一致。
+    // 见 ADR 0024；mmnode 的父子 IPC 是它的第一个消费者。
+    Open(ctx context.Context, cmd Command) (Session, error)
+
     // Env 是受管环境变量注册表（DSH 的 dsh-shell-env 同款）。
     Env() Env
+}
+
+// Session 是一条存活的外部程序会话。调用方负责协议（帧格式/超时/退出），
+// seam 只保证字节流、进程树与生命周期。
+type Session interface {
+    Write(ctx context.Context, p []byte) (int, error)  // 写 stdin
+    Read(ctx context.Context, p []byte) (int, error)   // 读 stdout；EOF 返回 io.EOF
+    Stderr() []byte                                    // 有界 stderr 尾部（默认 4 KiB）
+    Wait(ctx context.Context) (Result, error)          // 等退出；取消/超时由实现杀树
+    Kill() error                                       // 立即杀整棵树（幂等）
+    Close() error                                      // 释放管道；不隐式 Kill
 }
 
 type Command struct {
@@ -364,14 +380,22 @@ type Chunk struct {
 4. **输出**：累计 4 MB 截断；流式模式每 chunk ≤ 64 KiB，且回压（慢消费者阻塞 Loop）。
 5. **沙箱事实**：`Result.Facts` 必须来自 `sandbox`，并在工具结果里可见（模型会据此判断「能做什么」）。
 6. **后台任务**：超过 30 s 或需要交互的，转 `seam/jobs`（v1 `cap_exec_background` 的经验），shell seam 不做长驻进程。
+7. **交互式会话**（`Open`，ADR 0024）：门禁与 `Run` **同一套**（sandbox → caps → shell 门 → 白名单 → 审批），
+   `cmd.Stdin` 必须为空；`Command.Timeout` 解释为**空闲上限**（连续无读写才判超时），总时长由调用方 ctx 控制；
+   `Run/Stream` 的 4 MB 整包上限**不适用**（会话不攒 stdout），`Stderr` 保留 4 KiB 尾部；
+   **不做字节级脱敏**（会改坏分帧），调用方只把结构化通知交给自己那一层脱敏。
+8. **重启不在这里**：崩溃后的退避/熔断归桌面宿主的进程管理器（`ada_chat` 的 `Supervisor`/`Keeper`），
+   provider 不自行拉起，避免两处抢同一个进程。
 
 ### 4.3 装饰器
 
 | 装饰器 | 作用 |
 |---|---|
-| `policy/shell-sandbox` | 每次 `Run/Stream` 前 `sandbox.Resolve(shell.exec, program)`；`Escalatable` 时走审批 |
+| `policy/shell-sandbox` | 每次 `Run/Stream/Open` 前 `sandbox.Resolve(shell.exec, program)`；`Escalatable` 时走审批 |
 | `policy/shell-env` | 过滤 env；拒绝 `ADA_*` 之外的注入 |
 | `policy/shell-allowlist` | 程序级白名单（可选；默认靠沙箱路径隔离） |
+
+> 装饰器对 `Open` 与 `Run/Stream` **走同一个判定函数**：新增形态不允许出现第二条门禁路径。
 
 ### 4.4 事件
 
@@ -391,6 +415,9 @@ type Chunk struct {
 | 超时杀树 | 子进程再起子进程，超时后全部消失（用进程快照断言） |
 | 输出截断 | 超过 4 MB 时 `Truncated=true` 且命令被终止 |
 | 沙箱事实 | `Facts.Enforced` 为 false 时结果里可见（UI 提示未隔离） |
+| 会话门禁一致 | `Open` 与 `Run` 对同一程序得到**相同**判定（白名单外/只读模式/无沙箱后端 → 同样 `EDENIED`） |
+| 会话空闲超时 | 会话建立后不读写，超过 `Command.Timeout` 时 `Wait` 返回 `ETIMEOUT` 且进程树被杀 |
+| 会话主动停止 | `shutdown`（调用方语义的 `Kill`）后桌面管理器**不**重启；崩溃退出才重启 |
 
 ---
 
