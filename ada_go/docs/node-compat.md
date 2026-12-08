@@ -34,7 +34,7 @@ const p = path.join("/workspace", "out.txt")
 | `node:url` | `ada_jsrt/jsrt/nodemods` | `URL`/`URLSearchParams`/`fileURLToPath` 子集 |
 | `node:querystring` | `ada_jsrt/jsrt/nodemods` | Node 形状子集 |
 | `node:string_decoder` | `ada_jsrt/jsrt/nodemods` | 仅 UTF-8 |
-| `node:process` | `ada_jsrt/jsrt/nodemods` | `cwd()` 固定 `/workspace`;`env` 为空;`exit` 抛错 |
+| `node:process` | `ada_jsrt/jsrt/nodemods` | 插件宿主:`cwd()` 固定 `/workspace`、`env` 为空、`exit` 抛错、`argv` 为空;程序宿主(mmnode)通过注入 `__adaProcess` 提供 argv/cwd/execPath,`exitCode` 始终可读写 |
 | `node:crypto` | `ada_jsrt/jsrt/nodemods` | `createHash`/`createHmac`(md5/sha1/sha256/sha384/sha512)、`pbkdf2`/`pbkdf2Sync`、`randomBytes`/`randomFill`/`randomFillSync`/`randomInt`/`randomUUID`、`timingSafeEqual`;输入收 string/Buffer/Uint8Array;随机源是宿主 `crypto/rand`(§5.3) |
 | `node:zlib` | `ada_jsrt/jsrt/nodemods` | 同步 `gzipSync`/`gunzipSync`/`deflateSync`/`inflateSync`/`deflateRawSync`/`inflateRawSync`/`unzipSync`;无流式接口与 brotli |
 | `node:child_process` | `ada_jsrt/jsrt/nodemods` | 只有 `execFile`/`execFileSync`;经 shell seam、无 shell;`cwd` 限 `/workspace` |

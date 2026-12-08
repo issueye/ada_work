@@ -5,11 +5,13 @@
 package jsrt
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/engine"
@@ -249,6 +251,78 @@ func (r *Runtime) runOnLoop(fn func(*moejs.Runtime) error) error {
 		return r.wrap(raw, err)
 	}
 	return nil
+}
+
+// runOnResident 在**已经常驻**的循环上投递一次调用,并等它结算。
+//
+// 为什么需要它:runCall 走的是 loop.Run,而常驻模式的循环已经在跑
+// (loop.Start),再 Run 一次会返回 eventloop.ErrRunning。所以 Resident 下的
+// 所有 JS 回调(ctx.on / ctx.effect / 服务方法 / waterfall)都必须走这条路径。
+//
+// ctx 取消时向 JS 发中断。与 Call 不同,这里**不**把运行时标记成 broken:
+// 回调是副产物,它卡住不该毁掉整个运行时(调用方拿到的是一次失败的清理/监听)。
+func (r *Runtime) runOnResident(ctx context.Context, build func(rt *moejs.Runtime, ok, fail moejs.Value) error) (any, error) {
+	if r.mode != LoopResident {
+		return r.runCall(build)
+	}
+	r.mu.Lock()
+	raw, resident, broken := r.raw, r.resident, r.broken
+	r.mu.Unlock()
+	switch {
+	case broken:
+		return nil, ErrBroken
+	case raw == nil || !resident:
+		return nil, ErrClosed
+	}
+
+	c := &loopCall{res: make(chan callResult, 1)}
+	posted := r.postToLoop(func(rt *moejs.Runtime) {
+		ok := rt.Function("__adaOK", 1, func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			var v any
+			if len(args) > 0 {
+				got, err := rt.ToGo(args[0])
+				if err != nil {
+					c.settle(nil, &returnConvError{err: err})
+					return engine.Undefined(), nil
+				}
+				v = got
+			}
+			c.settle(v, nil)
+			return engine.Undefined(), nil
+		})
+		fail := rt.Function("__adaFail", 1, func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			msg := "未知错误"
+			if len(args) > 0 {
+				if s, err := rt.ToGo(args[0]); err == nil {
+					msg = fmt.Sprint(s)
+				}
+			}
+			c.settle(nil, fmt.Errorf("jsrt: JS 异常: %s", msg))
+			return engine.Undefined(), nil
+		})
+		if err := build(rt, ok, fail); err != nil {
+			c.settle(nil, err)
+		}
+	})
+	if !posted {
+		return nil, ErrClosed
+	}
+
+	select {
+	case got := <-c.res:
+		return got.value, got.err
+	case <-ctx.Done():
+		r.interrupt(ctx.Err())
+		select {
+		case got := <-c.res:
+			if got.err != nil {
+				return nil, got.err
+			}
+			return got.value, fmt.Errorf("jsrt: 回调已取消: %w", ctx.Err())
+		case <-time.After(interruptGrace):
+			return nil, fmt.Errorf("jsrt: 回调在 %s 内未响应取消: %w", interruptGrace, ctx.Err())
+		}
+	}
 }
 
 // joinPayload 把逐个 JSON 编码的参数拼成一个数组字面量。

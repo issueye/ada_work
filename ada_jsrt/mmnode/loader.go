@@ -1,0 +1,252 @@
+// 本文件是「磁盘 → Artifact」的装载步:入口定位、依赖图、源码收集、合成入口。
+//
+// 为什么依赖图用 esbuild 的 metafile 而不是正则扫 import:注释、模板串、动态
+// import() 都会让正则误判;metafile 是解析器的权威结果,而且裸说明符在它那里
+// 天然报 "Could not resolve",正好就是规范体检要的那条错。
+package mmnode
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/evanw/esbuild/pkg/api"
+)
+
+// globalsFile / entryFile 是生成文件在 Artifact 里的名字。
+//
+// 它们固定挂在根目录;collectSources 会拒绝与它们重名的用户文件,而不是静默覆盖。
+const (
+	globalsFile = "__mmnode_globals.ts"
+	entryFile   = "__mmnode_entry.ts"
+)
+
+// sourceExts 是会被当作源码收集的扩展名。
+var sourceExts = map[string]bool{
+	".ts": true, ".tsx": true, ".js": true, ".jsx": true, ".mjs": true,
+}
+
+// entryFiles 定位入口后得到的三个名字。
+type entryFiles struct {
+	// abs 是宿主绝对路径,给 esbuild 用。
+	abs string
+	// rel 是相对 Root 的 Artifact 键(`/` 分隔),给合成入口 import 用。
+	rel string
+	// vpath 是脚本看到的虚拟路径,进 process.argv[1] 与报错信息。
+	vpath string
+}
+
+// locateEntry 解析入口:绝对路径必须在 Root 内,相对路径按 Root 解析。
+func locateEntry(root, entry, mount string) (entryFiles, error) {
+	if strings.TrimSpace(entry) == "" {
+		return entryFiles{}, fmt.Errorf("mmnode: 缺少入口文件")
+	}
+	p := entry
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(root, p)
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return entryFiles{}, fmt.Errorf("mmnode: 入口 %q 无法解析: %w", entry, err)
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return entryFiles{}, fmt.Errorf("mmnode: 入口不可用: %w", err)
+	}
+	if info.IsDir() {
+		return entryFiles{}, fmt.Errorf("mmnode: 入口是目录,需要具体文件: %s", abs)
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil {
+		return entryFiles{}, fmt.Errorf("mmnode: 入口不在 Root 内: %w", err)
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return entryFiles{}, fmt.Errorf("mmnode: 入口 %s 不在 Root %s 内(--root 之外的文件不装载)", abs, root)
+	}
+	if !sourceExts[strings.ToLower(filepath.Ext(rel))] {
+		return entryFiles{}, fmt.Errorf("mmnode: 入口必须是 TS/JS 源码: %s", abs)
+	}
+	clean := filepath.ToSlash(rel)
+	return entryFiles{abs: abs, rel: clean, vpath: virtualEntryPath(clean, mount)}, nil
+}
+
+// virtualEntryPath 把相对入口映射成脚本看到的虚拟路径。
+//
+// 一律挂在挂载点下:即使命令行给的是绝对路径,脚本看到的也是虚拟路径
+// (与 node:fs 的路径空间一致,报错里不会泄露宿主目录结构)。
+func virtualEntryPath(rel, mount string) string {
+	if mount == "" {
+		mount = "/workspace"
+	}
+	return strings.TrimSuffix(mount, "/") + "/" + rel
+}
+
+// collectSources 用 esbuild 解析依赖图,再逐文件读源码。
+//
+// 只收**依赖图里出现过的**文件:目录里无关文件的语法错误不该让脚本跑不起来,
+// 而入口真正 import 到的文件出错必须在编译期报出来。
+func collectSources(root string, files entryFiles, opts Options) (map[string]string, error) {
+	graph, err := resolveGraph(root, files.abs, opts)
+	if err != nil {
+		return nil, err
+	}
+	sources := make(map[string]string, len(graph)+2)
+	for _, rel := range graph {
+		// 生成文件名被用户占用时直接失败:静默覆盖会让人以为 import 到了自己的文件。
+		if rel == globalsFile || rel == entryFile {
+			return nil, fmt.Errorf("mmnode: 源码里有保留文件名 %s(生成文件专用),请改名", rel)
+		}
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		data, err := os.ReadFile(abs)
+		if err != nil {
+			return nil, fmt.Errorf("mmnode: 读取 %s 失败: %w", rel, err)
+		}
+		sources[rel] = string(data)
+	}
+	if _, ok := sources[files.rel]; !ok {
+		return nil, fmt.Errorf("mmnode: 依赖图里没有入口 %s", files.rel)
+	}
+	return sources, nil
+}
+
+// resolveGraph 返回入口可达的源文件(相对 Root、`/` 分隔、按名排序)。
+//
+// 做法:用 esbuild 打一次 in-memory bundle 拿 metafile。它解析的路径规则与我们
+// 需要的完全一致(相对导入、省略扩展名、/index),而 External 里的 node:* 与
+// mmnode:* 会原样留在 imports 里供规范体检使用。
+func resolveGraph(root, entryAbs string, opts Options) ([]string, error) {
+	res := api.Build(api.BuildOptions{
+		EntryPoints:   []string{entryAbs},
+		AbsWorkingDir: root,
+		Bundle:        true,
+		Write:         false,
+		Metafile:      true,
+		Format:        api.FormatESModule,
+		Target:        api.ES2022,
+		Platform:      api.PlatformNeutral,
+		TsconfigRaw:   opts.TsconfigRaw,
+		LogLevel:      api.LogLevelSilent,
+		// node:* / mmnode:* 交给宿主,不参与打包;ada:* 不在表里,
+		// 于是它和裸说明符一样报 "Could not resolve",正是我们要的规范体检。
+		External: []string{"node:*", "mmnode:*"},
+	})
+	if len(res.Errors) > 0 {
+		return nil, graphError(res.Errors)
+	}
+	var meta struct {
+		Inputs map[string]json.RawMessage `json:"inputs"`
+	}
+	if err := json.Unmarshal([]byte(res.Metafile), &meta); err != nil {
+		return nil, fmt.Errorf("mmnode: 解析依赖图失败: %w", err)
+	}
+	out := make([]string, 0, len(meta.Inputs))
+	for name := range meta.Inputs {
+		if !sourceExts[strings.ToLower(filepath.Ext(name))] {
+			// metafile 里可能混进 tsconfig.json 之类的输入;它们不是模块。
+			continue
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	if len(out) == 0 {
+		return nil, fmt.Errorf("mmnode: 入口没有任何可执行源码")
+	}
+	return out, nil
+}
+
+// graphError 把 esbuild 的诊断翻成一句能照着修的话。
+//
+// 两种错误要区别对待:裸说明符/ada:* 是**规范问题**(意味着用了 node_modules 或
+// agent 能力),语法错误是**代码问题**。两者的修法完全不同。
+//
+// 文案不带 "mmnode: " 前缀:调用方(CLI)会统一加,这里重复会让错误读起来像
+// 「mmnode: mmnode: 编译失败」。
+func graphError(msgs []api.Message) error {
+	var hints, details []string
+	for _, m := range msgs {
+		loc := ""
+		if m.Location != nil {
+			loc = fmt.Sprintf("%s:%d:%d: ", m.Location.File, m.Location.Line, m.Location.Column)
+		}
+		details = append(details, loc+m.Text)
+		if spec := unresolvedSpecifier(m); spec != "" {
+			hints = append(hints, specifierHint(spec))
+		}
+	}
+	base := fmt.Sprintf("编译失败:\n  %s", strings.Join(details, "\n  "))
+	if len(hints) > 0 {
+		return fmt.Errorf("%s\n%s", base, strings.Join(hints, "\n"))
+	}
+	return fmt.Errorf("%s", base)
+}
+
+// unresolvedSpecifier 从 `Could not resolve "X"` 里取出说明符。
+func unresolvedSpecifier(m api.Message) string {
+	const prefix = `Could not resolve "`
+	text := m.Text
+	if !strings.HasPrefix(text, prefix) {
+		return ""
+	}
+	rest := strings.TrimPrefix(text, prefix)
+	if i := strings.Index(rest, `"`); i > 0 {
+		return rest[:i]
+	}
+	return ""
+}
+
+// specifierHint 给规范违规一句明确替代,而不是让作者猜。
+func specifierHint(spec string) string {
+	switch {
+	case strings.HasPrefix(spec, "ada:"):
+		return fmt.Sprintf("  mmnode 不提供 %s(那是 agent 能力;文件请用 node:fs,命令请用 node:child_process)", spec)
+	case strings.HasPrefix(spec, "node:"):
+		return fmt.Sprintf("  mmnode 没有实现 %s(见 node-runtime-compat.md 的模块矩阵)", spec)
+	default:
+		return fmt.Sprintf("  mmnode 没有 node_modules:%q 无法解析;只支持相对导入与 node:*", spec)
+	}
+}
+
+// globalsSource 是合成入口的第一个 import:把 console 定义在用户代码之前。
+//
+// 为什么不用 Options.Globals 注入函数:SetGlobal 走 FromGo,函数值会变成空对象
+// (jsrt 的注释里已记录过这个坑)。所以只能在 JS 侧定义。
+func globalsSource() string {
+	return `// 由 mmnode 生成:console 必须先于用户模块求值存在。
+const sink = globalThis.__adaLog || function () {};
+const emit = (stream: string) => (...args: unknown[]) => sink(stream, args);
+(globalThis as any).console = {
+  log: emit("out"),
+  info: emit("out"),
+  debug: emit("out"),
+  warn: emit("err"),
+  error: emit("err"),
+  trace: emit("err"),
+};
+`
+}
+
+// entrySource 生成合成入口。
+//
+// 它只做两件事:先装 globals,再把用户的导出原样透传。宿主靠 Exports() 判断
+// 用户模块有没有 main/apply;这里不新增导出名 —— __mmnode 前缀会被 jsrt 的
+// Exports() 过滤掉,正好不会污染用户表面。
+//
+// pluginOnly 时额外剥掉程序专用的表面:产物要装进插件时,它的导出面必须与
+// 源码声明的一致,否则 `ada check` 的「导出面对表」会看到不该有的东西。
+func entrySource(userEntry string, pluginOnly bool) string {
+	if pluginOnly {
+		return fmt.Sprintf(`// 由 mmnode 生成(插件产物):只装 console,导出面与源码一致。
+import "./%s";
+export * from "./%s";
+`, globalsFile, userEntry)
+	}
+	return fmt.Sprintf(`// 由 mmnode 生成:先装 console,再透传用户入口。
+import "./%s";
+import * as user from "./%s";
+export * from "./%s";
+void user;
+`, globalsFile, userEntry, userEntry)
+}

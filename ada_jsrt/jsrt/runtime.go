@@ -272,6 +272,12 @@ type Options struct {
 	DisableDynamicCode bool
 	// Logf 接收 JS 侧 ctx.log / __adaLog 的日志;nil 表示丢弃。
 	Logf func(format string, args ...any)
+	// Print 接收 console 的结构化输出:stream 是 "out" 或 "err",text 是已格式化的一行。
+	//
+	// 为什么与 Logf 分开:console 要能按流分流(stdout/stderr)并逐参数格式化,
+	// 而 Logf 的契约是「一个格式化串 + 参数」,拿不到流也拿不到原始参数表。
+	// nil 时回落到 Logf(插件宿主的行为不变)。
+	Print func(stream, text string)
 	// OnEvent 接收权限、异常、退出等可观测事件;nil 表示丢弃。
 	// 多数事件在 worker goroutine 上产生,但 fetch 的权限判定发生在请求 goroutine,
 	// 所以实现必须线程安全(只碰共享状态时自己加锁)。
@@ -1560,9 +1566,13 @@ func (r *Runtime) nativeMonoMs(raw *moejs.Runtime) moejs.NativeFunc {
 }
 
 // nativeLog 把 JS 的 ctx.log(...args) 转成宿主日志。
+//
+// 约定:第一个参数是流("out"/"err")时走 Print(结构化、逐参数格式化),
+// 否则保持历史行为(Logf 收到 "%v" + 值)。mmnode 的 console 用前者,
+// 插件宿主的 ctx.log 用后者 —— 现有宿主不受影响。
 func (r *Runtime) nativeLog(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Logf == nil || len(args) == 0 {
+		if len(args) == 0 {
 			return engine.Undefined(), nil
 		}
 		parts := make([]any, 0, len(args))
@@ -1573,6 +1583,17 @@ func (r *Runtime) nativeLog(raw *moejs.Runtime) moejs.NativeFunc {
 			}
 			parts = append(parts, v)
 		}
+		if stream, text, ok := splitConsole(parts); ok {
+			if r.opts.Print != nil {
+				r.opts.Print(stream, text)
+				return engine.Undefined(), nil
+			}
+			// 没有 Print 的宿主:把流前缀保留在文本里,至少不丢信息。
+			parts = []any{stream + ": " + text}
+		}
+		if r.opts.Logf == nil {
+			return engine.Undefined(), nil
+		}
 		if len(parts) == 1 {
 			r.opts.Logf("%v", parts[0])
 		} else {
@@ -1580,6 +1601,55 @@ func (r *Runtime) nativeLog(raw *moejs.Runtime) moejs.NativeFunc {
 		}
 		return engine.Undefined(), nil
 	}
+}
+
+// splitConsole 识别 console 的输出形态:第一个参数是流标记,第二个是参数数组。
+//
+// 判定要严格:只有恰好两段、第一段是 "out"/"err"、第二段是数组时才认,
+// 免得把脚本自己 `ctx.log("out", x)` 的调用误判成 console。
+func splitConsole(parts []any) (stream, text string, ok bool) {
+	if len(parts) != 2 {
+		return "", "", false
+	}
+	stream, isStream := parts[0].(string)
+	if !isStream || (stream != "out" && stream != "err") {
+		return "", "", false
+	}
+	values, isList := parts[1].([]any)
+	if !isList {
+		return "", "", false
+	}
+	return stream, formatConsole(values), true
+}
+
+// formatConsole 按 console 的语义格式化参数:首参是格式串时走 %v 展开,
+// 否则空格拼接(与 node 的 util.format 主路径一致)。
+func formatConsole(values []any) string {
+	if len(values) == 0 {
+		return ""
+	}
+	if format, ok := values[0].(string); ok && looksLikeFormat(format) && len(values) > 1 {
+		return fmt.Sprintf(format, values[1:]...)
+	}
+	texts := make([]string, 0, len(values))
+	for _, v := range values {
+		texts = append(texts, consoleText(v))
+	}
+	return strings.Join(texts, " ")
+}
+
+// looksLikeFormat 判断首参是否真的是格式串。
+//
+// 只看是否含 `%`:含就按格式串处理(与 console.log 的惯例一致);
+// 不含则空格拼接,避免把普通文本里的 % 当成动词。
+func looksLikeFormat(s string) bool { return strings.ContainsRune(s, '%') }
+
+// consoleText 把一个参数渲染成文本;字符串原样,其余用 %v。
+func consoleText(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return fmt.Sprintf("%v", v)
 }
 
 // nativeProvide 实现 ctx.provide(name, value):值经 JSON 转成 Go 值后交给桥接层。
@@ -3115,9 +3185,16 @@ func (r *Runtime) invokeHandler(ctx context.Context, id uint64, payload any) (an
 }
 
 // invokeCallback 在 worker 上调用一个已登记的函数;payload 为逐个 JSON 编码的参数。
+//
+// 两种模式分开走:Scoped 用 worker 队列(一次调用一次循环),Resident 必须投递到
+// **已经在跑的那条循环**上——此时 worker goroutine 是空闲的,而 raw 归循环所有,
+// 从 worker 上碰它会同时踩「非所有者 goroutine」和「loop 已在运行」两个错误。
 func (r *Runtime) invokeCallback(ctx context.Context, id uint64, payload [][]byte) (any, error) {
 	if r.reentrant() {
 		return nil, ErrReentrant
+	}
+	if r.mode == LoopResident {
+		return r.runOnResident(ctx, r.callbackBuild(id, payload))
 	}
 	res := make(chan callResult, 1)
 	if err := r.enqueue(ctx, func() { res <- r.invokeOnWorker(id, payload) }); err != nil {
@@ -3138,6 +3215,26 @@ func (r *Runtime) invokeCallback(ctx context.Context, id uint64, payload [][]byt
 			r.mu.Unlock()
 			return nil, fmt.Errorf("%w: 回调 %d 在 %s 内未响应取消", ErrBroken, id, interruptGrace)
 		}
+	}
+}
+
+// callbackBuild 把「调用一个已登记函数」包成 runCall / runOnResident 需要的形状。
+func (r *Runtime) callbackBuild(id uint64, payload [][]byte) func(rt *moejs.Runtime, ok, fail moejs.Value) error {
+	return func(rt *moejs.Runtime, ok, fail moejs.Value) error {
+		entry, found := r.handlers[id]
+		if !found {
+			return fmt.Errorf("jsrt: 回调 %d 不存在", id)
+		}
+		invokeFn, found := r.hooks[invokeFnExport]
+		if !found {
+			return fmt.Errorf("jsrt: 运行时引导模块缺少 %s", invokeFnExport)
+		}
+		argsVal, err := rt.FromGo(joinPayload(payload))
+		if err != nil {
+			return fmt.Errorf("jsrt: 回调参数无法转换: %w", err)
+		}
+		_, err = rt.Call(invokeFn, entry.fn, engine.Undefined(), argsVal, ok, fail)
+		return err
 	}
 }
 
@@ -3163,6 +3260,7 @@ func (r *Runtime) invokeOnWorker(id uint64, payload [][]byte) callResult {
 	if err != nil {
 		return callResult{err: fmt.Errorf("jsrt: 回调参数无法转换: %w", err)}
 	}
+	// Scoped 下只有这条路径;Resident 在 invokeCallback 里已经改走 runOnResident。
 	v, err := r.runCall(func(rt *moejs.Runtime, ok, fail moejs.Value) error {
 		_, callErr := rt.Call(invokeFn, entry.fn, engine.Undefined(), argsVal, ok, fail)
 		return callErr
@@ -3224,9 +3322,14 @@ func (r *Runtime) describeService(raw *moejs.Runtime, name string, v moejs.Value
 }
 
 // invokeMethod 调用 JS 服务方法;可从任意 goroutine 调用。
+//
+// 与 invokeCallback 同理:Resident 下必须投递到常驻循环,不能走 worker 队列。
 func (r *Runtime) invokeMethod(ctx context.Context, id uint64, payload [][]byte) (any, error) {
 	if r.reentrant() {
 		return nil, ErrReentrant
+	}
+	if r.mode == LoopResident {
+		return r.runOnResident(ctx, r.methodBuild(id, payload))
 	}
 	res := make(chan callResult, 1)
 	if err := r.enqueue(ctx, func() { res <- r.invokeMethodOnWorker(id, payload) }); err != nil {
@@ -3250,6 +3353,29 @@ func (r *Runtime) invokeMethod(ctx context.Context, id uint64, payload [][]byte)
 	}
 }
 
+// methodBuild 把「调用一个服务方法」包成 runCall / runOnResident 需要的形状。
+func (r *Runtime) methodBuild(id uint64, payload [][]byte) func(rt *moejs.Runtime, ok, fail moejs.Value) error {
+	return func(rt *moejs.Runtime, ok, fail moejs.Value) error {
+		entry, found := r.handlers[id]
+		if !found {
+			return fmt.Errorf("jsrt: 服务方法 %d 不存在", id)
+		}
+		invokeFn, found := r.hooks[invokeFnExport]
+		if !found {
+			return fmt.Errorf("jsrt: 运行时引导模块缺少 %s", invokeFnExport)
+		}
+		argsVal, err := rt.FromGo(joinPayload(payload))
+		if err != nil {
+			return fmt.Errorf("jsrt: 方法参数无法转换: %w", err)
+		}
+		// this 绑定到服务对象本身:方法里的 this.x 才能读到兄弟成员。
+		_, err = rt.Call(invokeFn, entry.fn, entry.this, argsVal, ok, fail)
+		return err
+	}
+}
+
+// invokeMethodOnWorker 是被 enqueue 到 worker 上的同步版;只在 Scoped 下使用
+// (Resident 走 runOnResident,不会到这里)。
 func (r *Runtime) invokeMethodOnWorker(id uint64, payload [][]byte) callResult {
 	r.mu.Lock()
 	raw, hooks, broken := r.raw, r.hooks, r.broken

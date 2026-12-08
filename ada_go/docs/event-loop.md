@@ -110,9 +110,23 @@ export function __adaInvokeFn(fn, thisArg, argsJSON, onOK, onErr) { ... }
 |---|---|
 | `newLoop` | `eventloop.New` + `OnError` 落到 `Logf` |
 | `runCall` | 一次完整调用:`Run` → 等结算 → 映射错误 → 清理定时器 |
+| `runOnResident` | **Resident 专用**:把回调投递到已在跑的循环并等结算(`Run` 会报 `ErrRunning`) |
 | `runOnLoop` | 不需要 await 的同步入口(waterfall 中间件) |
 | `dropLoop` / `ensureLoop` | `Close` 时 `Terminate`;重建只发生在装配失败路径 |
 | `interrupt` | 有循环走 `Loop.Interrupt`(能唤醒睡眠中的循环),否则退回 `Runtime.Interrupt` |
+
+### 4.4 `ctx.on` / `ctx.effect` / 服务方法在两种模式下的路径
+
+这三类 JS 回调**不能**走 `runCall`:它的实现是 `loop.Run(...)`,而 Resident 的循环已经由
+`loop.Start()` 启动,再 `Run` 一次必然返回 `eventloop.ErrRunning`。所以:
+
+| 模式 | 路径 |
+|---|---|
+| `LoopScoped` | worker 队列 → `invoke*OnWorker` → `runCall` |
+| `LoopResident` | `runOnResident` → `postToLoop` → 在常驻循环上执行 |
+
+Resident 下中断回调**不**把运行时标记成 `broken`:回调是副产物,它卡住不该毁掉整个运行时。
+这条路径由 `jsrt.TestResidentCallbackPaths` 守着(回退修复即红)。
 
 ## 5. 已知边界
 
@@ -145,6 +159,7 @@ export function __adaInvokeFn(fn, thisArg, argsJSON, onOK, onErr) { ... }
 | `TestAsyncRejectionSurfaces` | 异步拒绝带堆栈回到宿主 |
 | `TestTimerErrorDoesNotFailCall` | 定时器回调抛错只记日志 |
 | `TestLoopReuseAcrossCalls` | 同一运行时多次调用互不串味 |
+| `TestResidentCallbackPaths` | Resident 下 `ctx.on`/`ctx.effect`/服务方法都能执行（曾因走 `loop.Run` 全部失败） |
 
 ```powershell
 (cd ../ada_jsrt; go test ./jsrt -run 'Await|Timer|Loop' -count=1)

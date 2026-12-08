@@ -13,6 +13,7 @@
 | `compile` | 逐文件 TS/TSX → ES2022 ESM；产出可落盘、可摘要校验的 `Artifact` |
 | `jsrt` | 运行时：每个实例一个 moejs Runtime、一个专属 goroutine、一个事件循环与宿主能力桥 |
 | `jsrt/nodemods` | 自建的 Node 内置模块（`embed` 的 ESM 源码） |
+| `mmnode` | **只跑 TS 的迷你运行时**：程序语义（argv/cwd/console/退出码）、从磁盘装载、本地宿主。见 [`docs/mmnode-design.md`](docs/mmnode-design.md) |
 
 ## 接入
 
@@ -69,6 +70,29 @@ func main() {
 ```go
 _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 ```
+
+## 只跑 TS 的迷你运行时（mmnode）
+
+`mmnode` 是第二个宿主：同一份 TS 脚本既能当 agent 插件，也能当独立程序跑。
+
+```powershell
+go run ./cmd/mmnode run   hello.ts -- a b    # 当作程序执行（console/argv/退出码）
+go run ./cmd/mmnode check hello.ts           # 只编译 + 规范体检
+go run ./cmd/mmnode build hello.ts -o app.artifact.json --manifest-out plugin.json
+```
+
+```ts
+// hello.ts
+export async function main(_ctx: unknown, argv: string[]): Promise<number> {
+  console.log("参数:", argv.join(","));
+  return argv.includes("--fail") ? 3 : 0;
+}
+```
+
+与插件规范一致的部分：ESM only、只允许相对导入与 `node:*`、禁止 `eval`、`ctx` 通用面可用。
+刻意不同的部分：提供 `console`、没有 `ada:*`（文件走 `node:fs`）、Resident 循环 +
+`process.exit` 可用、默认权限按「跑自己的代码」给。全部边界见
+[`docs/mmnode-design.md`](docs/mmnode-design.md)。
 
 ## 线程模型与硬边界
 
@@ -243,6 +267,7 @@ rt, err := jsrt.New(ctx, jsrt.Options{
 
 - [Node 风格运行时设计（fs / net / IO / 异步 / 权限）](docs/node-runtime-design.md)：现状差距、双循环模式、文件与网络权限 `Options` 草案、分阶段实施计划。
 - [Node 运行时兼容矩阵](docs/node-runtime-compat.md)：按模块记录 C1/C2 状态、权限要求、运行模式与已知差异。**核心阶段已落地，兼容矩阵持续更新。**
+- [mmnode 设计（只跑 TS 的迷你运行时 + 父子 IPC）](docs/mmnode-design.md)：以同一份 TS 脚本规范做第二个宿主，复用 `compile`+`jsrt`；`node:fs` 一个文件 API、`mmnode build` 产物可当插件 `artifact`、`mmnode serve` 走 JSON-RPC 2.0 stdio 与父进程互调。**设计稿 v2，未实现。**
 
 ## 来源
 
