@@ -953,6 +953,10 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 3. **`eventloop` 空闲回调**：要不要给上游提 issue/PR？不提，v2 也做不了「自然退出」。
 4. **`--watch` 的重跑粒度**：进程级重跑（简单）还是只重建 Runtime（快但状态会串）；
    v2 取进程级，因为它与「取消即损坏」的语义一致。
+5. **`--watch` 的变更检测方式（实现前必须定）**：mtime 轮询违反 AGENTS §5.6「禁止 sleep 轮询」，
+   而原生 watcher(inotify / ReadDirectoryChangesW)要走 `golang.org/x/sys`(已是间接依赖)
+   或引入 `fsnotify`(新依赖 → 需要 ADR)。两条都要写清平台差异(Windows 的网络盘/UNC、
+   编辑器「先删后建」的 rename 语义),因此 `--watch` 单独一条 ADR,不塞进功能提交。
 
 ---
 
