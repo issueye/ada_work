@@ -182,6 +182,40 @@ func TestServeInprocCall(t *testing.T) {
 	}
 }
 
+// TestServeHasNoStdin 守住「serve 模式下 stdin 归 IPC,脚本没有 process.stdin」。
+//
+// 这条不是边角:如果 serve 模式也提供 stdin,mmnode 就会去读 IPC 帧的字节,
+// 两边的协议会当场乱掉。用 inproc 直连验证(stdio 的 stdin 是帧通道,同理)。
+func TestServeHasNoStdin(t *testing.T) {
+	root := writeWorker(t, `
+import process from "node:process";
+import { handle, ready } from "mmnode:ipc";
+
+export function setup() {
+  handle("probe", () => ({ stdin: typeof process.stdin }));
+  ready();
+}
+`)
+	w, err := mmnode.Serve(context.Background(), "worker.ts", mmnode.ServeOptions{
+		Root: root, Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Serve 失败: %v", err)
+	}
+	t.Cleanup(func() { _ = w.Close(context.Background()) })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var out struct {
+		Stdin string `json:"stdin"`
+	}
+	if err := w.Call(ctx, "probe", nil, &out); err != nil {
+		t.Fatalf("调用失败: %v", err)
+	}
+	if out.Stdin != "undefined" {
+		t.Fatalf("serve 模式不该有 process.stdin,实际 %q", out.Stdin)
+	}
+}
+
 // TestServeHostRequest 守住「handler 回调父侧」:白名单内的方法真的到 Router,
 // 结果按 JSON 回到脚本;白名单外的方法在子侧就被拒(-32001)。
 func TestServeHostRequest(t *testing.T) {

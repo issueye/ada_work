@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,6 +76,11 @@ type Options struct {
 	SourceMap bool
 	// TsconfigRaw 透传给 esbuild 的 tsconfig 片段(装饰器、useDefineForClassFields)。
 	TsconfigRaw string
+	// Stdin 是 process.stdin 的来源;nil 表示**不提供** stdin(设计 §4.4 的 P2 项)。
+	//
+	// 为什么不直接读 os.Stdin:serve 模式下 stdin 是 IPC 帧的通道,绝不能当成脚本文本输入;
+	// 由调用方(CLI)决定要不要给,mmnode 只负责把它包装成异步读。
+	Stdin io.Reader
 	// Cache 打开产物缓存(设计 §4.6):命中时跳过 esbuild,直接读 `compile.ParseArtifact`。
 	// 默认关闭:缓存是开发体验项,不该在「同一份脚本、不同权限」的调用里悄悄生效——
 	// 调用方显式打开它,才说明它接受「同一份源码 + 同一组选项 → 同一份产物」。

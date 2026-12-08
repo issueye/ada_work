@@ -230,6 +230,13 @@ type Host struct {
 	// Ask/Notify 是 ada:ask 的宿主实现(问答/通知)。
 	Ask    func(ctx context.Context, specJSON string) (string, error)
 	Notify func(ctx context.Context, specJSON string) (string, error)
+	// StdinRead 读一段标准输入(最多 maxBytes 字节),返回已解码的 UTF-8 文本。
+	//
+	// 契约:空串表示 EOF(输入结束),不是错误;error 只表示「读失败」。
+	// 未实现时进程没有 `process.stdin`(插件宿主如此,mmnode 的 serve 模式亦然:
+	// 那里的 stdin 归 IPC 帧)。实现必须是**异步**的:同步读会把 worker 按住,
+	// 而 stdin 可能永远没有数据。
+	StdinRead func(ctx context.Context, maxBytes int) (string, error)
 }
 
 // ErrReentrant 表示同一运行时在自己的回调链里被再次调用。
@@ -1089,6 +1096,13 @@ func (r *Runtime) load(ctx context.Context) error {
 			return fmt.Errorf("jsrt: 注入 __adaHost.ask 失败: %w", err)
 		}
 	}
+	// 标准输入:__adaHost.stdinReadAsync(maxBytes) → Promise<string>。
+	// 只有宿主实现了 StdinRead 才注入 —— 没有 stdin 的宿主不该让脚本看到一个永远读不到东西的流。
+	if r.opts.Host.StdinRead != nil {
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("stdinReadAsync"), raw.Function("stdinReadAsync", 1, r.nativeStdinReadAsync(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.stdinReadAsync 失败: %w", err)
+		}
+	}
 	// 系统提示 section:ada:prompt.section。由 prompts 引擎合并,不占 JS 调用。
 	if r.opts.Host.PromptSection != nil {
 		promptObj := realm.NewObject()
@@ -1770,6 +1784,53 @@ func (r *Runtime) nativeInvoke(raw *moejs.Runtime) moejs.NativeFunc {
 					return engine.Undefined(), callErr
 				}
 				return rt.FromGo(out)
+			})
+		}()
+		return p, nil
+	}
+}
+
+// stdin 的读取分块:默认一次 64 KiB,上限 1 MiB(再大就分多次读,避免一次占住内存)。
+const (
+	defaultStdinChunk = 64 << 10
+	maxStdinChunk     = 1 << 20
+)
+
+// nativeStdinReadAsync 实现 __adaHost.stdinReadAsync(maxBytes):Promise<string>。
+//
+// 为什么必须异步:stdin 可能永远没有数据(管道没人写、终端没人敲),同步读会把
+// 整个 worker 按住;这里在 goroutine 里读,完成后回循环结算 —— 与 node:fs 的
+// 异步形状同一套机制。
+func (r *Runtime) nativeStdinReadAsync(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		read := r.opts.Host.StdinRead
+		if read == nil {
+			return engine.Undefined(), fmt.Errorf("stdin 未启用")
+		}
+		maxBytes := defaultStdinChunk
+		if len(args) > 0 {
+			if n, err := intArg(raw, args, 0, "maxBytes"); err == nil && n > 0 {
+				maxBytes = int(n)
+				if maxBytes > maxStdinChunk {
+					maxBytes = maxStdinChunk
+				}
+			}
+		}
+		r.mu.Lock()
+		loop := r.loop
+		r.mu.Unlock()
+		if loop == nil {
+			return engine.Undefined(), fmt.Errorf("stdin: 事件循环不可用")
+		}
+		ctx := r.currentContext()
+		p, settle := loop.NewPromise()
+		go func() {
+			chunk, readErr := read(ctx, maxBytes)
+			settle(func(rt *moejs.Runtime) (engine.Value, error) {
+				if readErr != nil {
+					return engine.Undefined(), readErr
+				}
+				return rt.FromGo(chunk)
 			})
 		}()
 		return p, nil

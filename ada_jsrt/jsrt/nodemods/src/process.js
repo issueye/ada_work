@@ -148,6 +148,97 @@ globalThis.__adaProcessEmit = function __adaProcessEmit(name, payload) {
   emitter.emit(name, payload);
 };
 
+// buildStdin 把宿主的异步读包装成最小的 node:stream Readable 形状。
+//
+// 为什么只做这么小:`node:readline` 只要求 input 上有 on('data')/on('end')/on('error')
+// (见 readline.js),真正的流语义(背压、pipe、高阶方法)这里给不了也不该假装给。
+// 约定:chunk 是 UTF-8 文本(宿主按文本读),空串代表 EOF;没有 stdin 能力的宿主
+// (插件宿主、mmnode 的 serve 模式)根本不会注入 stdinReadAsync,于是没有 process.stdin ——
+// 一个永远读不到东西的流比「没有流」更难排查。
+function buildStdin(readFn) {
+  const listeners = { data: [], end: [], error: [] };
+  const state = { flowing: false, ended: false, reading: false };
+  const emit = (name, arg) => {
+    for (const fn of listeners[name].slice()) fn.call(stdin, arg);
+  };
+  const pump = () => {
+    if (!state.flowing || state.reading || state.ended) return;
+    state.reading = true;
+    Promise.resolve(readFn(65536)).then(
+      (chunk) => {
+        state.reading = false;
+        if (typeof chunk !== "string" || chunk === "") {
+          state.ended = true;
+          stdin.readableEnded = true;
+          emit("end");
+          return;
+        }
+        emit("data", chunk);
+        pump();
+      },
+      (err) => {
+        state.reading = false;
+        state.ended = true;
+        emit("error", err);
+        emit("end");
+      },
+    );
+  };
+  const stdin = {
+    readable: true,
+    readableEnded: false,
+    isTTY: false,
+    on(name, fn) {
+      if (listeners[name] && typeof fn === "function") listeners[name].push(fn);
+      // Node 的 Readable 在第一个 data 监听器挂上时自动进入 flowing:readline 依赖这一点。
+      if (name === "data") {
+        state.flowing = true;
+        pump();
+      }
+      return stdin;
+    },
+    once(name, fn) {
+      const wrap = (arg) => {
+        stdin.off(name, wrap);
+        fn.call(stdin, arg);
+      };
+      return stdin.on(name, wrap);
+    },
+    off(name, fn) {
+      if (!listeners[name]) return stdin;
+      const idx = listeners[name].indexOf(fn);
+      if (idx >= 0) listeners[name].splice(idx, 1);
+      return stdin;
+    },
+    removeListener(name, fn) {
+      return stdin.off(name, fn);
+    },
+    pause() {
+      state.flowing = false;
+      return stdin;
+    },
+    resume() {
+      state.flowing = true;
+      pump();
+      return stdin;
+    },
+    read() {
+      return null;
+    },
+    setEncoding() {
+      return stdin;
+    },
+    destroy() {
+      state.flowing = false;
+      return stdin;
+    },
+  };
+  return stdin;
+}
+
+const stdinRead = globalThis.__adaHost && globalThis.__adaHost.stdinReadAsync;
+export const stdin = typeof stdinRead === "function" ? buildStdin(stdinRead) : undefined;
+
 export default {
   platform,
   arch,
@@ -157,6 +248,7 @@ export default {
   env,
   argv,
   execPath,
+  stdin,
   // exitCode 走访问器:读是当前值,写进同一个盒子(与 exit() 共享)。
   get exitCode() {
     return getExitCode();

@@ -306,6 +306,9 @@ func cmdRun(argv []string, stdout, stderr io.Writer) int {
 	opts.Logf = func(format string, args ...any) {
 		fmt.Fprintf(stderr, format+"\n", args...)
 	}
+	// run 模式:stdin 是脚本的输入源(process.stdin / node:readline)。
+	// serve 模式不设(那里 stdin 是 IPC 帧通道,见 ServeOptions.runOptions)。
+	opts.Stdin = os.Stdin
 	// console 按流分流:log/info/debug → stdout,warn/error/trace → stderr。
 	// 这是「mini node」与插件的关键差别(插件没有 console,日志走 ctx.log)。
 	opts.Print = func(stream, text string) {

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -72,6 +73,8 @@ type localHost struct {
 	logs       []string
 	background int
 
+	stdinMu sync.Mutex
+
 	effects closeOnce
 }
 
@@ -108,10 +111,40 @@ func (h *localHost) host() jsrt.Host {
 		StoreDelete:       h.storeDelete,
 		StoreList:         h.storeList,
 	}
+	// stdin 只在调用方给了来源时才接(serve 模式的 stdin 归 IPC,见 Options.Stdin)。
+	if h.opts.Stdin != nil {
+		host := h
+		hst.StdinRead = func(ctx context.Context, maxBytes int) (string, error) {
+			return host.stdinRead(ctx, maxBytes)
+		}
+	}
 	// 网络能力与插件侧同一份实现(ADR 0028):HTTPDo/DNSLookup/NetDial/TLSDial 都交给 nodehost。
 	// 是否真的能出网仍由 Permissions.Net 决定(`--deny-net` 时 jsrt 在调用点拒绝),
 	// 宿主只负责「实现成一个直连」,不做策略。
 	return nodehost.Bind(hst)
+}
+
+// stdinRead 读一段标准输入。空串表示 EOF(jsrt 的约定),读取本身在调用方的 goroutine 上。
+//
+// 读串行化:os.Stdin 的并发读没有意义,也不该让两个读者各抢一半字节。
+func (h *localHost) stdinRead(_ context.Context, maxBytes int) (string, error) {
+	if maxBytes <= 0 {
+		maxBytes = 64 << 10
+	}
+	h.stdinMu.Lock()
+	defer h.stdinMu.Unlock()
+	buf := make([]byte, maxBytes)
+	n, err := h.opts.Stdin.Read(buf)
+	if n > 0 {
+		return string(buf[:n]), nil
+	}
+	if err == io.EOF {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return "", nil
 }
 
 // onEvent 是 jsrt 的可观测事件出口:权限拒绝与未处理拒绝都要在 stderr 可见。

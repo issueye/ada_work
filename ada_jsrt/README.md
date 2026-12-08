@@ -79,7 +79,7 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 
 > 状态：**P0 已实现**（`run` / `check` / `build` / `version`）；**P1 的 IPC 已实现**
 > （`ipc` + `mmnode:ipc` + `serve` + `Spawn`/`Serve` + `Shell.Open`）;**P2 已做** `check` 全量/缓存/`import()`/网络(`nodehost`)。
-> 仍未做：`--watch`、`stdin`、信号（P2/P3）。
+> 仍未做：`--watch`、信号（P2/P3）。
 > 设计稿里这些位置标 ⬜。
 
 ```powershell
