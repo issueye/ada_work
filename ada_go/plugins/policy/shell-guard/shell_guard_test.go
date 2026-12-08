@@ -2,6 +2,7 @@ package shellguard_test
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	shelllocal "github.com/issueye/ada_go_v2/plugins/provider/shell-local"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
+	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
 )
 
@@ -21,7 +23,8 @@ func (e mapEnv) Get(name string) (string, bool) { v, ok := e[name]; return v, ok
 func (e mapEnv) Snapshot() map[string]string    { return map[string]string(e) }
 
 type fakeShell struct {
-	runs []seamshell.Command
+	opens []seamshell.Command
+	runs  []seamshell.Command
 }
 
 func (f *fakeShell) Run(_ context.Context, cmd seamshell.Command) (seamshell.Result, error) {
@@ -33,6 +36,11 @@ func (f *fakeShell) Stream(_ context.Context, cmd seamshell.Command, onChunk fun
 	_ = onChunk(seamshell.Chunk{Stream: "stdout", Text: "ok", Seq: 1})
 	return seamshell.Result{Stdout: []byte("ok")}, nil
 }
+func (f *fakeShell) Open(_ context.Context, cmd seamshell.Command) (seamshell.Session, error) {
+	f.opens = append(f.opens, cmd)
+	return nil, seamshell.Invalid("fake 没有会话实现")
+}
+
 func (f *fakeShell) Env() seamshell.Env { return mapEnv{"PATH": "/usr/bin"} }
 
 func registryWith(t *testing.T, mode seamsandbox.Mode) *seamsandbox.Registry {
@@ -242,4 +250,34 @@ func TestCapsEnforcement(t *testing.T) {
 	if len(fake.runs) != 1 {
 		t.Fatalf("被拒绝的命令不应触底,实际 %d", len(fake.runs))
 	}
+}
+
+// 7. Open 与 Run/Stream 共用同一个 check:被拒的命令不触底,放行的命令触底。
+//
+// 这条用例是 ADR 0024 的核心:交互式会话同样能起任意程序、还能长时间活着,
+// 只要它绕过 check,「外部程序」就有第二条不受控路径。
+func TestOpenSameGateAsRun(t *testing.T) {
+	fake := &fakeShell{}
+	g := shellguard.New(fake, registryWith(t, seamsandbox.ModeReadOnly), "", []string{"echo"}, false, nil, "", nil)
+	if _, err := g.Open(context.Background(), seamshell.Command{Program: "whoami"}); err == nil || seamCode(err) != seamshell.CodeDenied {
+		t.Fatalf("白名单外 Open 应 EDENIED,实际 %v", err)
+	}
+	if len(fake.opens) != 0 {
+		t.Fatalf("被拒绝的会话不应触底,实际 %d", len(fake.opens))
+	}
+	if _, err := g.Open(context.Background(), seamshell.Command{Program: "echo"}); err == nil || seamCode(err) != seamshell.CodeInvalid {
+		t.Fatalf("放行后应触底(fake 返回 EINVALID),实际 %v", err)
+	}
+	if len(fake.opens) != 1 {
+		t.Fatalf("放行的会话应触底一次,实际 %d", len(fake.opens))
+	}
+}
+
+// seamCode 取 seam 错误码。
+func seamCode(err error) seamerr.Code {
+	var e *seamerr.Error
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return ""
 }

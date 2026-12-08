@@ -6,6 +6,8 @@ package shellobserve
 
 import (
 	"context"
+	"sync"
+	"time"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
@@ -80,6 +82,81 @@ func (o *observer) Stream(ctx context.Context, cmd seamshell.Command, onChunk fu
 }
 
 func (o *observer) Env() seamshell.Env { return o.inner.Env() }
+
+// Open 观察一条会话:启动时记 op=open,Wait/Close 时记一次 exited(带退出码/字节/时长)。
+//
+// 为什么不拆成两个事件:一次性命令的 Run/Stream 也是「开始 → 结束」两条记录,
+// 会话只是把两端的间隔拉长。事件名与字段保持一致,订阅方不必为会话写第二套。
+func (o *observer) Open(ctx context.Context, cmd seamshell.Command) (seamshell.Session, error) {
+	if o.emit == nil || o.skip["open"] {
+		return o.inner.Open(ctx, cmd)
+	}
+	sess, err := o.inner.Open(ctx, cmd)
+	if err != nil {
+		o.record(ctx, Record{Op: "open", Program: cmd.Program}, err)
+		return nil, err
+	}
+	start := time.Now()
+	return &observedSession{
+		Session: sess, obs: o, ctx: ctx, program: cmd.Program, start: start,
+	}, nil
+}
+
+// observedSession 把「会话结束」折算成一条 exited 记录:只记一次(Wait 或 Close 先到者)。
+type observedSession struct {
+	seamshell.Session
+	obs     *observer
+	ctx     context.Context
+	program string
+	start   time.Time
+
+	mu      sync.Mutex
+	bytes   int64
+	emitted bool
+}
+
+func (s *observedSession) Read(ctx context.Context, p []byte) (int, error) {
+	n, err := s.Session.Read(ctx, p)
+	s.mu.Lock()
+	s.bytes += int64(n)
+	s.mu.Unlock()
+	return n, err
+}
+
+func (s *observedSession) Write(ctx context.Context, p []byte) (int, error) {
+	n, err := s.Session.Write(ctx, p)
+	s.mu.Lock()
+	s.bytes += int64(n)
+	s.mu.Unlock()
+	return n, err
+}
+
+func (s *observedSession) Wait(ctx context.Context) (seamshell.Result, error) {
+	res, err := s.Session.Wait(ctx)
+	s.finish(res.ExitCode, err)
+	return res, err
+}
+
+func (s *observedSession) Close() error {
+	err := s.Session.Close()
+	s.finish(-1, err)
+	return err
+}
+
+func (s *observedSession) finish(exit int, err error) {
+	s.mu.Lock()
+	if s.emitted {
+		s.mu.Unlock()
+		return
+	}
+	s.emitted = true
+	bytes := s.bytes
+	s.mu.Unlock()
+	s.obs.record(s.ctx, Record{
+		Op: "open", Program: s.program, ExitCode: exit,
+		Bytes: bytes, Duration: time.Since(s.start).Milliseconds(),
+	}, err)
+}
 
 type config struct {
 	SkipOps []string `json:"skipOps,omitempty"`

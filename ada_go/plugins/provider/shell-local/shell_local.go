@@ -117,48 +117,17 @@ func (s *Shell) Stream(ctx context.Context, cmd seamshell.Command, onChunk func(
 }
 
 func (s *Shell) exec(ctx context.Context, cmd seamshell.Command, onChunk func(seamshell.Chunk) error) (seamshell.Result, error) {
-	if err := ctx.Err(); err != nil {
-		return seamshell.Result{}, seamerr.Wrap(seamerr.ErrCanceled, ProviderName, "执行前已取消", err)
-	}
-	if err := validateProgram(cmd.Program); err != nil {
-		return seamshell.Result{}, err
-	}
-	timeout := cmd.Timeout
-	if timeout == 0 {
-		timeout = seamshell.DefaultTimeout
-	}
-	if timeout < 0 || timeout > seamshell.MaxTimeout {
-		return seamshell.Result{}, seamshell.Invalid(fmt.Sprintf("shell-local: Timeout 非法(%s)", timeout))
-	}
-	dir, err := s.resolveDir(ctx, cmd.Dir)
-	if err != nil {
-		return seamshell.Result{}, err
-	}
-	env, err := s.buildEnv(cmd.Env)
+	inv, err := s.prepare(ctx, cmd)
 	if err != nil {
 		return seamshell.Result{}, err
 	}
 
-	program := cmd.Program
-	args := append([]string(nil), cmd.Args...)
-	if cmd.Shell {
-		if !s.allowShell {
-			return seamshell.Result{}, seamshell.Denied("sandbox", "shell 模式未启用(默认拒绝)")
-		}
-		if s.shellProgram == "" {
-			return seamshell.Result{}, seamshell.Invalid("shell-local: ShellProgram 未配置")
-		}
-		line := strings.Join(append([]string{cmd.Program}, cmd.Args...), " ")
-		program = s.shellProgram
-		args = append(append([]string(nil), cmd.ShellArgs...), line)
-	}
-
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	runCtx, cancel := context.WithTimeout(ctx, inv.idle)
 	defer cancel()
 
-	command := exec.CommandContext(runCtx, program, args...)
-	command.Dir = dir
-	command.Env = env
+	command := exec.CommandContext(runCtx, inv.program, inv.args...)
+	command.Dir = inv.dir
+	command.Env = inv.env
 	if len(cmd.Stdin) > 0 {
 		command.Stdin = bytes.NewReader(cmd.Stdin)
 	}
@@ -233,7 +202,7 @@ func (s *Shell) exec(ctx context.Context, cmd seamshell.Command, onChunk func(se
 	}
 	if waitErr != nil {
 		if runCtx.Err() == context.DeadlineExceeded {
-			return result, seamshell.Timeout(fmt.Sprintf("命令超时(%s)", timeout), waitErr)
+			return result, seamshell.Timeout(fmt.Sprintf("命令超时(%s)", inv.idle), waitErr)
 		}
 		if runCtx.Err() == context.Canceled {
 			return result, seamerr.Wrap(seamerr.ErrCanceled, ProviderName, "命令被取消", waitErr)

@@ -27,6 +27,10 @@ func (f *fakeShell) Stream(_ context.Context, _ seamshell.Command, onChunk func(
 	}
 	return f.result, f.err
 }
+func (f *fakeShell) Open(_ context.Context, _ seamshell.Command) (seamshell.Session, error) {
+	return nil, seamshell.Invalid("fake 没有会话实现")
+}
+
 func (f *fakeShell) Env() seamshell.Env { return nil }
 
 // 1. stdout/stderr 命中脱敏。
@@ -104,5 +108,18 @@ func TestErrorResultRedacted(t *testing.T) {
 	}
 	if strings.Contains(string(res.Stdout), "ghp_") {
 		t.Fatalf("失败结果也应脱敏: %q", res.Stdout)
+	}
+}
+
+// Open 只透传、不做字节级脱敏:正则替换会把分帧的字节流改坏(ADR 0024 §2)。
+func TestOpenPassesThrough(t *testing.T) {
+	fake := &fakeShell{}
+	shell, err := shellredact.New(fake, nil, "")
+	if err != nil {
+		t.Fatalf("构造失败: %v", err)
+	}
+	if _, err := shell.Open(context.Background(), seamshell.Command{Program: "svc"}); err == nil ||
+		!strings.Contains(err.Error(), "fake 没有会话实现") {
+		t.Fatalf("Open 应原样透传给内层,实际 %v", err)
 	}
 }

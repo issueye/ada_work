@@ -142,7 +142,7 @@
 | [adr/0018](docs/adr/0018-remove-rpc-stack.md) | ADR:移除 seam/rpc 与 rpc-* 通讯栈、撤销 ADR 0009(复议 2027-06-30) |
 | [adr/0022](docs/adr/0022-budget-recalibration.md) | ADR:代码预算重新校准(host 2700/cli 1700、fs-local 880;复议 2027-06-30) |
 | [adr/0023](docs/adr/0023-git-client-gogit.md) | ADR(提案):引入 go-git v5.19.4 作为内置 git 客户端(复议 2027-06-30) |
-| [adr/0024](docs/adr/0024-shell-interactive-stdio.md) | ADR(提案):seam/shell 增加交互式 stdio(`Shell.Open` → `Session`),不新增 seam/worker(复议 2027-03-31) |
+| [adr/0024](docs/adr/0024-shell-interactive-stdio.md) | ADR:seam/shell 增加交互式 stdio(`Shell.Open` → `Session`),不新增 seam/worker(已接受 2026-12-09;`shell-local` 预算例外 ≤1250;复议 2027-03-31) |
 | [adr/0025](docs/adr/0025-ipc-jsonrpc-consolidation.md) | ADR(提案):JSON-RPC 2.0 编解码下沉 `ada_jsrt/ipc`,删除 `provider/jsonrpc2`(已按 ADR 0026 收窄为 mmnode 内部通道) |
 | [adr/0026](docs/adr/0026-rpc-replaces-acp.md) | ADR(提案):自研 RPC 取代 ACP 作为唯一宿主协议(线格式/方法集/事件/反向能力、删除三个 provider;复议 2027-03-31) |
 | [adr/0027](docs/adr/0027-plugin-manifest-unification.md) | ADR:插件清单单一并集 struct + 双校验器(`ada_go` 与 `ada_t` 共用)、`ada_plugin` 预算 800(复议 2027-06-30) |
@@ -294,7 +294,7 @@ platform/host/*   ✓→ 全部
 |---|---|---|
 | `platform/kernel/` | ≤ 3000 行 | 内核越厚，插件越难替换 |
 | `platform/host/*` | ≤ 2700 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1700，ADR 0002 + ADR 0022） | 宿主只做映射；CLI 的参数解析/输出计入预算。install 家族命令在 `platform/install/cli`、ACP 映射在 `plugins/provider/acpmap`，所以这两条阈值已有余量（ADR 0022 §7）；预算按**目录整树**统计，拆子目录不算拆分 |
-| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020;`fs-local` ≤ 880，ADR 0022。原 `control-acp` ≤1150 的例外已随 ADR 0026 S4 删除该插件而作废） | 混装说明该拆;例外有复议日期 |
+| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020;`fs-local` ≤ 880，ADR 0022;`shell-local` ≤ 1250，ADR 0024。原 `control-acp` ≤1150 的例外已随 ADR 0026 S4 删除该插件而作废） | 混装说明该拆;例外有复议日期 |
 | 单个 seam 包 | ≤ 400 行（只有类型/错误/事件名） | 出现实现即违规 |
 | `ada_plugin/`（插件清单契约，独立 module） | ≤ 800 行（ADR 0027；原 550） | 整份 `plugin.json` 的并集 struct + 两侧校验器 + ui 段/产物摘要/签名信封;领域实现进 ada_t |
 

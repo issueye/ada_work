@@ -37,6 +37,10 @@ func (f *fakeShell) Stream(ctx context.Context, cmd seamshell.Command, _ func(se
 	return f.Run(ctx, cmd)
 }
 
+func (f *fakeShell) Open(_ context.Context, _ seamshell.Command) (seamshell.Session, error) {
+	return nil, seamshell.Denied("sandbox", "fake 没有会话实现")
+}
+
 func (f *fakeShell) Env() seamshell.Env { return fakeEnv{} }
 
 func mount(t *testing.T, app *kernel.App, p kernel.Plugin) *kernel.Fiber {

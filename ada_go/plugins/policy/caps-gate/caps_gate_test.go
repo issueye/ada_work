@@ -2,6 +2,7 @@ package capsgate_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	capsstatic "github.com/issueye/ada_go_v2/plugins/provider/caps-static"
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
+	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
 )
 
@@ -50,6 +52,11 @@ func (f *fakeShell) Stream(_ context.Context, _ seamshell.Command, onChunk func(
 	_ = onChunk(seamshell.Chunk{Stream: "stdout", Text: "ok", Seq: 1})
 	return seamshell.Result{}, nil
 }
+func (f *fakeShell) Open(_ context.Context, _ seamshell.Command) (seamshell.Session, error) {
+	f.runs++
+	return nil, seamshell.Invalid("fake 没有会话实现")
+}
+
 func (f *fakeShell) Env() seamshell.Env { return nil }
 
 func brokerWith(t *testing.T, grants map[string][]string) *caps.Broker {
@@ -208,4 +215,28 @@ func TestServiceBrokerPreferred(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err != nil {
 		t.Fatalf("写入应落盘: %v", err)
 	}
+}
+
+// Open 与 Run/Stream 同一条 caps 判定:会话也是「执行外部程序」。
+func TestShellOpenAuthorization(t *testing.T) {
+	fake := &fakeShell{}
+	gate := capsgate.NewShell(fake, brokerWith(t, map[string][]string{"p1": {"exec"}}))
+	auth := kernel.WithPrincipal(context.Background(), "p1")
+	if _, err := gate.Open(auth, seamshell.Command{Program: "echo"}); err == nil || capCode(err) != seamshell.CodeInvalid {
+		t.Fatalf("已授权 exec 的 Open 应触底(fake 返回 EINVALID),实际 %v", err)
+	}
+	if _, err := gate.Open(kernel.WithPrincipal(context.Background(), "p2"), seamshell.Command{Program: "echo"}); err == nil || capCode(err) != seamshell.CodeDenied {
+		t.Fatalf("未授权 Open 应拒绝,实际 %v", err)
+	}
+	if fake.runs != 1 {
+		t.Fatalf("底层只应被触达一次,实际 %d", fake.runs)
+	}
+}
+
+func capCode(err error) seamerr.Code {
+	var e *seamerr.Error
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return ""
 }

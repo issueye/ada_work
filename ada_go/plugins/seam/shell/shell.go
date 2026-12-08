@@ -29,6 +29,8 @@ const (
 	MaxTimeout     = 30 * time.Minute
 	MaxOutputBytes = 4 << 20
 	MaxChunkBytes  = 64 << 10
+	// SessionStderrBytes 是会话保留的 stderr 尾部上限:失败诊断只要尾部,不攒整包。
+	SessionStderrBytes = 4 << 10
 )
 
 // Path 是虚拟路径(与 seam/fs 同一路径空间):/workspace/...、/tmp/...。
@@ -76,10 +78,39 @@ type Env interface {
 	Snapshot() map[string]string
 }
 
+// Session 是一条双向存活的外部程序会话(交互式 stdio)。
+//
+// 与 Run/Stream 的区别:Run/Stream 是「一次调用、整包或单向流」;Session 有可写 stdin,
+// 且生命周期由调用方控制。谁分帧、帧多大、协议是什么属于调用方 —— seam 只保证字节流
+// 与生命周期,所以它不认识 JSON-RPC 或 mmnode(见 ADR 0024)。
+type Session interface {
+	// Write 写 stdin;实现必须尊重 ctx,不能无限阻塞(管道写本身不可取消,实现只保证
+	// 「ctx 结束就返回」,底层写可能仍在飞,调用方据此决定要不要 Kill)。
+	Write(ctx context.Context, p []byte) (int, error)
+	// Read 读 stdout 的下一段(不保证与写对齐);进程结束且输完返回 io.EOF。
+	Read(ctx context.Context, p []byte) (int, error)
+	// Stderr 返回已攒下的 stderr 尾部(有界,SessionStderrBytes),用于失败诊断。
+	Stderr() []byte
+	// Wait 等进程退出;ctx 取消/超时返回 error,进程由实现终止。
+	// 非零退出码不算 error:退出码就在 Result 里(与 Run 一致)。
+	Wait(ctx context.Context) (Result, error)
+	// Kill 立即终止整棵进程树(幂等)。之后仍需 Wait 收尾。
+	Kill() error
+	// Close 释放管道与句柄,不隐式 Kill(调用方决定 Kill/Wait/Close 的顺序)。
+	Close() error
+}
+
 // Shell 是命令执行契约。
+//
+// Open 是第三个形态(ADR 0024):Run/Stream 是「一次性命令」,Open 是「受管交互式
+// 子进程」。它必须与 Run 走同一套门禁(沙箱 → caps → 门 → 白名单 → 审批),
+// 否则「外部程序」就有第二条不受控路径(AGENTS §4 #6)。
 type Shell interface {
 	Run(ctx context.Context, cmd Command) (Result, error)
 	Stream(ctx context.Context, cmd Command, onChunk func(Chunk) error) (Result, error)
+	// Open 启动一条会话;cmd.Stdin 必须为空(交互式没有初始输入)。
+	// cmd.Timeout 的解释是**空闲上限**(连续 Timeout 没有任何读写则超时),不是总时长。
+	Open(ctx context.Context, cmd Command) (Session, error)
 	Env() Env
 }
 

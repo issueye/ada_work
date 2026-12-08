@@ -70,6 +70,17 @@ func (g *guard) Stream(ctx context.Context, cmd seamshell.Command, onChunk func(
 	return g.inner.Stream(ctx, cmd, onChunk)
 }
 
+// Open 走与 Run/Stream 完全同一个 check(ADR 0024 §2「门禁」一栏)。
+//
+// 这是这条契约最要紧的一行:交互式会话同样能起任意程序、还能长时间活着;
+// 只要它绕过 check,「外部程序」就有第二条不受控路径(AGENTS §4 #6)。
+func (g *guard) Open(ctx context.Context, cmd seamshell.Command) (seamshell.Session, error) {
+	if err := g.check(ctx, cmd); err != nil {
+		return nil, err
+	}
+	return g.inner.Open(ctx, cmd)
+}
+
 func (g *guard) check(ctx context.Context, cmd seamshell.Command) error {
 	if g.registry == nil {
 		return seamshell.Denied("sandbox", "sandbox 服务不可用")

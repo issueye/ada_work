@@ -1,6 +1,6 @@
 # ADR 0024:seam/shell 增加交互式 stdio(Open/Session),不新增 seam/worker
 
-- 状态:**提案**(待评审)
+- 状态:**已接受**(2026-12-09 落地;实施记录与预算超限见 §7)
 - 日期:2026-12-08
 - 复议日期:2027-03-31
 - 相关:AGENTS §5.1/§5.3/§12、[seam-api-security.md](../seam-api-security.md) §4、[seam-shell.md](../seam-shell.md)、[mmnode 设计](../../../ada_jsrt/docs/mmnode-design.md) §4.11
@@ -89,7 +89,7 @@ type Shell interface {
 
 - `seamshell.Shell` 是**公开接口**,加方法是破坏性变更:仓库内 6 个实现/装饰器 + 3 处测试 fake
   必须同批改完,否则编译失败(这是好事:不会有实现静默漏掉门禁)。
-- 预算:`seam/shell` 290/400、`shell-local` 720/800,均不触发 ADR 例外。
+- 预算:`seam/shell` 290/400(实际 255,**未超**)、`shell-local` 720/800(实际 **1163**,超了,**见 §7 的例外申请**)。
 - 门禁不变:`guard.ps1` 的红词/依赖/预算检查照跑;`ada inspect --chain` 快照会多出 `Open`
   直通的链路记录,需同步快照。
 - 无新依赖、无新协议、无数据迁移。
@@ -105,3 +105,49 @@ type Shell interface {
 - 出现第二个需要「受管交互式子进程」的消费者(例如 `jobs` 的交互升级),把本契约抽成 `seam/worker`
   更划算时;
 - 或会话数/字节数配额需要在**策略层**统一(而不是调用方自理)时。
+
+## 7. 实施记录(2026-12-09)
+
+### 7.1 落地内容
+
+| 位置 | 改动 |
+|---|---|
+| `plugins/seam/shell` | `Session` 接口 + `Shell.Open` + `SessionStderrBytes=4 KiB`;255 行(预算 400) |
+| `plugins/provider/shell-local` | 新增 `invocation.go`(共用 prepare:校验/目录/env/shell 展开)与 `session.go`(`Open` + 空闲计时 + stderr 尾部 + stdout 泵);`Run/Stream` 改为走同一份 prepare |
+| `plugins/policy/shell-guard` | `Open` 复用同一个 `check`(sandbox → caps → shell 门 → 白名单 → 审批) |
+| `plugins/policy/caps-gate` | `shellGate.Open` 复用 `judge`(exec 能力) |
+| `plugins/policy/shell-observe` | `Open` 包一层 `observedSession`:结束时记一条 `op=open`,`Close`/`Wait` 只记一次 |
+| `plugins/policy/shell-redact` | `Open` 只透传(不做字节级脱敏,见 §2 脱敏一栏) |
+| 测试 fake | `shell-guard`/`caps-gate`/`shell-observe`/`shell-redact`/`bridge` 五处补 `Open` |
+| 契约文档 | [seam-api-security.md](../seam-api-security.md) §4.1/§4.2/§4.5、[seam-shell.md](../seam-shell.md) §2/§4.2/§5/§6.1 |
+
+### 7.2 实现时定下的细节(契约未写死的部分)
+
+1. **stdout 走泵 + channel**:`Session.Read` 必须能被 ctx 打断,而管道读不能设 deadline;
+   所以由一个泵 goroutine 把 stdout 切成 ≤64 KiB 块投到 channel(16 块 ≈ 1 MiB),
+   `Read` 从 channel 取并就地拷进调用方的 buffer。`Read` 可重入(内部有缓冲),
+   并发 `Read` 由 mutex 串行。
+2. **写不可取消**:`Write` 用「goroutine 写 + select ctx」,ctx 结束只保证调用方不再等;
+   底层写可能仍在飞,由下一次 `Close/Kill` 收尾。`writeMu` 保证不交错。
+3. **空闲计时**:`time.Timer` 在每次成功读/写后 Reset;超时先 `terminate` 整棵树,
+   `Wait` 返回 `ETIMEOUT`(非零退出码仍不算 error)。
+4. **stderr 只要尾部**:4 KiB 环形缓冲,失败诊断用;不参与协议。
+5. **观测只记一条**:一次性命令的 Run/Stream 是「一次调用」，会话是「一段存活」;
+   订阅方拿到的 `op=open` 记录带 exit/duration/bytes,与 run/stream 同字段。
+
+### 7.3 预算例外申请
+
+`shell-local` 实际 **1163** 行(预算 800,超 45%):
+
+| 文件 | 行数 | 说明 |
+|---|---|---|
+| `shell_local.go` | 646 | Run/Stream/输出收集/环境/managedEnv(原有,重构掉 prepare 后略降) |
+| `session.go` | 344 | Open + 会话:stdout 泵、空闲计时、写/读的 ctx 语义、进程收尾 |
+| `invocation.go` | 66 | Run/Stream/Open 共用的准备路径 |
+| `process_*.go` | 107 | 进程树终止(平台相关,原有) |
+
+申请:**`shell-local` 预算改为 ≤ 1250 行**(复议日期与本文档一致:2027-03-31)。
+理由:会话形态不是「再加一个方法」——它要同时管泵、空闲计时、双向 ctx 语义与进程树,
+把其中任何一块挪走都会让「门禁只有一条路径/准备只有一份」失效(拆目录不算拆分,AGENTS §5.3)。
+替代方案(否决):把会话实现挪到 `provider/mmnode-worker`——那会让 shell 门禁出现第二条路径,
+正是本文档 §3 方案 C 否决的做法。

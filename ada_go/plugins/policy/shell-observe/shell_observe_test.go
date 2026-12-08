@@ -3,6 +3,7 @@ package shellobserve_test
 import (
 	"context"
 	"errors"
+	"io"
 	"os/exec"
 	"testing"
 
@@ -13,8 +14,10 @@ import (
 )
 
 type fakeShell struct {
-	runErr error
-	result seamshell.Result
+	opens   int
+	session seamshell.Session
+	runErr  error
+	result  seamshell.Result
 }
 
 func (f *fakeShell) Run(context.Context, seamshell.Command) (seamshell.Result, error) {
@@ -23,6 +26,14 @@ func (f *fakeShell) Run(context.Context, seamshell.Command) (seamshell.Result, e
 func (f *fakeShell) Stream(_ context.Context, _ seamshell.Command, _ func(seamshell.Chunk) error) (seamshell.Result, error) {
 	return f.result, f.runErr
 }
+func (f *fakeShell) Open(_ context.Context, _ seamshell.Command) (seamshell.Session, error) {
+	f.opens++
+	if f.session == nil {
+		return nil, seamshell.Invalid("fake 没有会话")
+	}
+	return f.session, f.runErr
+}
+
 func (f *fakeShell) Env() seamshell.Env { return nil }
 
 // 1. Run 成功记录 program/exit/bytes/plugin。
@@ -124,5 +135,41 @@ func TestKernelIntegration(t *testing.T) {
 
 	if payload == nil || payload["op"] != "run" || payload["program"] != "go" || payload["plugin"] != "consumer" {
 		t.Fatalf("shell/observe payload 不正确: %+v", payload)
+	}
+}
+
+// fakeSession 是最小会话实现:Wait/Close 只回固定结果。
+type fakeSession struct{ res seamshell.Result }
+
+func (s *fakeSession) Write(context.Context, []byte) (int, error)     { return 0, nil }
+func (s *fakeSession) Read(context.Context, []byte) (int, error)      { return 0, io.EOF }
+func (s *fakeSession) Stderr() []byte                                 { return nil }
+func (s *fakeSession) Wait(context.Context) (seamshell.Result, error) { return s.res, nil }
+func (s *fakeSession) Kill() error                                    { return nil }
+func (s *fakeSession) Close() error                                   { return nil }
+
+// 会话:Open 只记一条结束记录(等待/关闭先到者),字段与一次性命令一致。
+func TestObservesOpen(t *testing.T) {
+	fake := &fakeShell{session: &fakeSession{res: seamshell.Result{ExitCode: 2}}}
+	var recs []shellobserve.Record
+	shell := shellobserve.New(fake, func(_ context.Context, r shellobserve.Record) {
+		recs = append(recs, r)
+	}, nil)
+	sess, err := shell.Open(context.Background(), seamshell.Command{Program: "svc"})
+	if err != nil {
+		t.Fatalf("Open 失败: %v", err)
+	}
+	if _, werr := sess.Wait(context.Background()); werr != nil {
+		t.Fatalf("Wait 失败: %v", werr)
+	}
+	// Close 之后不应再记一条。
+	if err := sess.Close(); err != nil {
+		t.Fatalf("Close 失败: %v", err)
+	}
+	if len(recs) != 1 {
+		t.Fatalf("应只记一条会话记录,实际 %d: %+v", len(recs), recs)
+	}
+	if recs[0].Op != "open" || recs[0].Program != "svc" || recs[0].ExitCode != 2 {
+		t.Fatalf("记录字段不对: %+v", recs[0])
 	}
 }

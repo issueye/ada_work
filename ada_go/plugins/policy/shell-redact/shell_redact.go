@@ -59,6 +59,14 @@ func (r *redactor) Stream(ctx context.Context, cmd seamshell.Command, onChunk fu
 
 func (r *redactor) Env() seamshell.Env { return r.inner.Env() }
 
+// Open 只透传,不做字节级脱敏(ADR 0024 §2「脱敏」一栏)。
+//
+// 原因:脱敏是按正则替换文本,而会话字节流是分帧的(JSON 引号/转义会被替换坏),
+// 一次替换就能让对端解析失败。结构化日志的脱敏属于上层的 mmnode/log 通知。
+func (r *redactor) Open(ctx context.Context, cmd seamshell.Command) (seamshell.Session, error) {
+	return r.inner.Open(ctx, cmd)
+}
+
 type config struct {
 	Patterns    []string `json:"patterns,omitempty"`
 	Replacement string   `json:"replacement,omitempty"`

@@ -2,13 +2,13 @@
 
 > 契约来源:[seam-api-security.md](seam-api-security.md) §4。本页记录**已实现子集**、偏差与边界。
 > `Command.Dir` 的 `/workspace` 可由 [workspace-plugin.md](workspace-plugin.md) 托管；cwd 限制仍不是 OS 级沙箱。
-> `Open`(交互式会话)是 **ADR 0024 提案、尚未实现**，见 §6.1；已实现的部分不含它。
+> `Open`(交互式会话)已随 **ADR 0024** 落地(2026-12-09):`Session` 契约 + `shell-local` 实现 + 4 个 policy 直通/观察,见 §6.1。
 
 ## 1. 范围
 
 ```
-plugins/seam/shell/             契约:Command / Result / Chunk / Env / Chain / seam 插件
-plugins/provider/shell-local/   实现:无 shell 直接 exec、受管环境、超时、输出上限、流式
+plugins/seam/shell/             契约:Command / Result / Chunk / Env / Session / Chain / seam 插件
+plugins/provider/shell-local/   实现:无 shell 直接 exec、受管环境、超时、输出上限、流式、交互式会话(Open)
 plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒绝
 ```
 
@@ -27,6 +27,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 | `Result.Facts` | 本次实际约束;未接沙箱时 `Enforced=false`,结果如实反映 |
 | `Result.Truncated` | 输出超限(默认 4 MiB,可配)时置 true,命令被终止 |
 | `Stream` | 按 pipe 读取块回调(**≤64 KiB**),同步回调形成回压;回调失败 → 终止命令 |
+| `Open` | 交互式会话:`Session.Write/Read` 双向字节流,`Stderr()` 有界尾部(4 KiB);`Command.Timeout` 是**空闲上限**;`cmd.Stdin` 必须为空 |
 
 ## 3. 安全不变量(实现侧)
 
@@ -71,7 +72,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `op` | string | `run` / `stream` |
+| `op` | string | `run` / `stream` / `open`(会话结束记一次) |
 | `program` | string | 程序名;**不含 args**(参数可能含 secret) |
 | `exit` | int | 退出码 |
 | `bytes` | int64 | stdout+stderr 字节数 |
@@ -98,7 +99,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 | `Dir` 越界拒绝 | `shelllocal.TestDirEscape` |
 | `/host` 工作目录:工作区内可进、根外默认拒绝、AllowHost 后放行 | `shelllocal.TestHostDir` |
 | 只读白名单 / shell 授权 / 内核装配 / 无 provider | `shellguard.TestReadOnlyAllowlist`、`TestShellFlag`、`TestKernelIntegration`、`TestKernelWithoutProvider`、`TestProviderRequiresWorkspace` |
-| 会话与一次性命令判定一致 / 空闲超时杀树 / 主动停止不重启 | `shellguard.TestOpenSameGateAsRun`、`shelllocal.TestSessionIdleTimeout`、`keeper.TestKeeperStopCancelsRestart`(已有) |
+| 会话与一次性命令判定一致 / 空闲超时杀树 | `shellguard.TestOpenSameGateAsRun`、`shelllocal.TestSessionIdleTimeout`、`shelllocal.TestSessionEcho`、`shelllocal.TestSessionKill`、`capsgate.TestShellOpenAuthorization`、`shellobserve.TestObservesOpen`、`shellredact.TestOpenPassesThrough`;主动停止不重启见 `keeper.TestKeeperStopCancelsRestart`(已有) |
 
 ## 6. 下一步
 
@@ -107,11 +108,11 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 3. `policy/shell-env` 独立装饰器(env 过滤从 provider 移出)。
 4. `seam/jobs`:长任务、后台、交互。
 5. ~~caps broker~~ 已实现(可选注入);下一步把 `allowShell` 也纳入授权流程。
-6. **`Open` 交互式会话**(ADR 0024,提案):接口 + `shell-local` 实现 + 4 个 policy 直通;
+6. ✅ **`Open` 交互式会话**(ADR 0024,已实现 2026-12-09):接口 + `shell-local` 实现 + 4 个 policy 直通/观察;
    第一个消费者是 `ada_jsrt` 的 `mmnode serve`(父子 IPC)。注意它改的是公开接口,
    实现与装饰器必须同批改完,否则编译失败。
 
-### 6.1 交互式会话(ADR 0024,提案)
+### 6.1 交互式会话(ADR 0024,已实现)
 
 | 项 | 约定 |
 |---|---|
@@ -121,7 +122,9 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 | 时限 | `Command.Timeout` = **空闲上限**(连续无读写才判超时);总时长归调用方 ctx |
 | 输出 | 不适用 4 MiB 整包上限;`Stderr` 保留 4 KiB 尾部 |
 | 脱敏 | `shell-redact` **透传**(字节级正则会改坏分帧);调用方在自己那层脱敏 |
-| 观测 | `shell-observe` 照发 `shell/start` 与 `shell/exited`(exit/duration/bytes 同字段) |
+| 空闲实现 | `shell-local` 用 `time.Timer` 在每次读写成功时 Reset;超时先 `terminate` 整棵树,`Wait` 返回 `ETIMEOUT` |
+| 实现细节 | `prepare`(校验/目录/env/shell 展开)由 `Run/Stream/Open` 共用一份;`Open` 用 `StdinPipe/StdoutPipe/StderrPipe`,stdout 由单个泵线程进 channel(64 KiB × 16)供 `Read` 消费 |
+| 观测 | `shell-observe` 在会话结束时记一条 `op=open`(`exit/duration/bytes/plugin` 与一次性命令同字段);`Close` 与 `Wait` 只记一次 |
 | 重启 | 不在 provider:崩溃后的退避/熔断归桌面宿主的进程管理器(`ada_chat` 的 `Supervisor`/`Keeper`) |
 
 ## 7. 验证命令

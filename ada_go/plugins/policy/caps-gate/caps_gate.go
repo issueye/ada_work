@@ -120,6 +120,14 @@ func (g *shellGate) Stream(ctx context.Context, cmd seamshell.Command, onChunk f
 	return g.inner.Stream(ctx, cmd, onChunk)
 }
 
+// Open 与 Run/Stream 同一条 caps 判定:会话也是「执行外部程序」,不能绕过 exec 授权。
+func (g *shellGate) Open(ctx context.Context, cmd seamshell.Command) (seamshell.Session, error) {
+	if err := g.judge(ctx, cmd.Program); err != nil {
+		return nil, err
+	}
+	return g.inner.Open(ctx, cmd)
+}
+
 func (g *shellGate) Env() seamshell.Env { return g.inner.Env() }
 
 type grantsConfig struct {
