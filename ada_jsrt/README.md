@@ -75,6 +75,10 @@ _, err = rt.CallWithHost(ctx, "apply", map[string]any{"name": "demo"})
 
 `mmnode` 是第二个宿主：同一份 TS 脚本既能当 agent 插件，也能当独立程序跑。
 
+> 状态：**P0 已实现**（`run` / `check` / `build` / `version`）。**`serve`（父子 IPC）未实现**，
+> 它依赖 P1 的 `ada_jsrt/ipc` 与 ADR 0024 的 `seam/shell` `Open`；网络 provider、
+> `--watch`、信号也都在 P2/P3。设计稿里这些位置标 ⬜。
+
 ```powershell
 go run ./cmd/mmnode run   hello.ts -- a b    # 当作程序执行（console/argv/退出码）
 go run ./cmd/mmnode check hello.ts           # 只编译 + 规范体检
@@ -267,7 +271,7 @@ rt, err := jsrt.New(ctx, jsrt.Options{
 
 - [Node 风格运行时设计（fs / net / IO / 异步 / 权限）](docs/node-runtime-design.md)：现状差距、双循环模式、文件与网络权限 `Options` 草案、分阶段实施计划。
 - [Node 运行时兼容矩阵](docs/node-runtime-compat.md)：按模块记录 C1/C2 状态、权限要求、运行模式与已知差异。**核心阶段已落地，兼容矩阵持续更新。**
-- [mmnode 设计（只跑 TS 的迷你运行时 + 父子 IPC）](docs/mmnode-design.md)：以同一份 TS 脚本规范做第二个宿主，复用 `compile`+`jsrt`；`node:fs` 一个文件 API、`mmnode build` 产物可当插件 `artifact`、`mmnode serve` 走 JSON-RPC 2.0 stdio 与父进程互调。**设计稿 v2，未实现。**
+- [mmnode 设计（只跑 TS 的迷你运行时 + 父子 IPC）](docs/mmnode-design.md)：以同一份 TS 脚本规范做第二个宿主，复用 `compile`+`jsrt`；`node:fs` 一个文件 API、`mmnode build` 产物可当插件 `artifact`、`mmnode serve` 走 JSON-RPC 2.0 stdio 与父进程互调。**P0 已实现**（`run`/`check`/`build`/`version` + `mmnode` 包）；**P1–P3 未开始**，即 `serve`/IPC、网络 provider、`--watch` 与信号都还没有——设计稿里这些位置标了 ⬜。
 
 ## 来源
 
