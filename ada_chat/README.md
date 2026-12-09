@@ -268,7 +268,7 @@ ada_chat/
 │   ├── plugins/                # 插件宿主(ada_t):槽位、能力白名单、信任、发现根
 │   │   ├── builtin.go          # 内置 UI 插件的嵌入清单/源码装载(plugin.Parse + CompileSource)
 │   │   ├── builtin/            # 内置 UI 插件:每个目录 = plugin.json + 组件 .aui(随二进制嵌入)
-│   │   │   ├── chat-todo/      # 任务面板:panel.todo、host.todo.get、todo 事件
+│   │   │   ├── todo-panel/    # 任务面板:panel.right、host.todo.get、todo 事件
 │   │   │   ├── chat-usage/     # 用量:composer.stats、host.usage.get、上下文上限归一
 │   │   │   ├── chat-mcp/       # MCP 管理:dialog.layer、读写 .ada/mcp.json、host.mcp.*
 │   │   │   ├── chat-task/      # 工作区任务:bot.menu + dialog.layer、host.task.get
@@ -505,7 +505,7 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
 - **信任**：优先读安装根的 `index.json`（`ada install` 写出的 trust/signed/digest），直接采信安装期验签结论；
   没有索引的根退化为开发模式：`ADA_CHAT_PLUGIN_KEYS` 指向 `{ "keyId": {"public": "<base64>"} }` 时才要求预编译产物 +
   `plugin.sig.json` 签名，`ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名；两者都没有 = 允许源码，日志会标注。
-- **内置任务面板插件**：`chat-todo`（`kind:"ui"`，槽位 `panel.todo`，能力 `host.todo.get`）
+- **内置任务面板插件**：`todo-panel`（`kind:"ui"`，槽位 `panel.right`，能力 `host.todo.get`；没有计划时整卡不渲染）
   在宿主启动时装载，随二进制发布，不经过签名/安装根；清单与组件在 `internal/plugins/builtin/chat-todo/`。
 - **内置工作区任务插件**：`chat-task`（`kind:"ui"`，槽位 `bot.menu` + `dialog.layer`，能力
   `host.task.get`）在宿主启动时装载。机器人右键菜单里的「查看 task 列表」由它贡献；

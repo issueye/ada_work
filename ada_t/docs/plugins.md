@@ -161,7 +161,7 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 `SlotViews(slot)` 返回该槽位的视图(按 `slot`、`order`、`id` 排序),宿主逐条 `Draw`。
 贡献里的 `width`/`height` 只是**建议**,宿主可忽略。
 
-宿主也可以注册自己的扩展点位;ada_chat 目前有 `panel.todo`、`composer.stats`、
+宿主也可以注册自己的扩展点位;ada_chat 目前有 `panel.right`、`composer.stats`、
 `dialog.layer`、`composer.above.left` / `.center` / `.right` / `.row`(输入框上方浮动区,
 不占布局)与 `bot.menu`(机器人右键菜单项,选中后以同名事件把机器人摘要交给插件)。
 

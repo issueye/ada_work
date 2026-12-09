@@ -2,7 +2,13 @@
 { "name": "TodoCard" }
 </meta>
 <template>
+  <!-- 没有计划时整张卡不渲染。
+       它现在占的是通用位 panel.right(不是专用的 panel.todo),宿主不再替它判断
+       「当前会话有没有计划」——那条判断本来就该归组件自己:
+       否则一个没有计划的会话会永远挂着一个「任务 0/0」的空胶囊。
+       条件必须写在内层:编译器不允许根元素带 a-if(a-if 会替换掉整个根)。 -->
   <Column gap="0">
+    <Column a-if="state.total > 0" gap="0">
     <Column a-if="state.open" width="238" gap="0" radius="12" clip border="1" a-bind:border-color="theme.border" shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" a-bind:background="theme.elevated">
       <Row a-on:click="toggle" padding="9,10,9,10" gap="6" align="center" cursor="pointer" animate="160" animate-ease="out" a-bind:background="theme.elevated" a-bind:hover-background="theme.bg">
         <Icon name="list-todo" font-size="14" a-bind:color="theme.muted" />
@@ -31,6 +37,7 @@
         <Text font-size="11" font-weight="600" a-bind:color="theme.muted">任务</Text>
         <Text font-size="11" a-bind:color="progressColor()">{{ state.progress }}</Text>
       </Row>
+    </Column>
     </Column>
   </Column>
 </template>

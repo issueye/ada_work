@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "kind": "ui",
   "trust": "builtin",
+  "caps": ["ui"],
   "ui": {
     "apiVersion": 1,
     "dir": ".",
@@ -11,7 +12,7 @@
     "components": ["TodoCard"],
     "slots": [
       {
-        "slot": "panel.todo",
+        "slot": "panel.right",
         "component": "TodoCard",
         "order": 10
       }

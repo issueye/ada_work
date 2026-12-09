@@ -202,7 +202,7 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
 	}
 	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa}
-	allSlots := append(append([]string(nil), slots...), SlotTodoPanel, SlotComposerStats,
+	allSlots := append(append([]string(nil), slots...), SlotComposerStats,
 		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight, plugin.SlotPanelRight)
 	for _, s := range allSlots {
 		if err := aa.RegisterSlot(s); err != nil {

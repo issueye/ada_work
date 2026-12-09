@@ -343,9 +343,9 @@ func TestBuiltinTodoPlugin(t *testing.T) {
 	}
 
 	// 插件视图确实绘制出任务标题与步骤(embed 后端快照 → 宿主 Context 重放)。
-	views := h.adat.SlotViews(SlotTodoPanel)
+	views := h.adat.SlotViews(plugin.SlotPanelRight)
 	if len(views) != 1 {
-		t.Fatalf("任务面板槽位视图 = %+v", views)
+		t.Fatalf("任务面板应作为 panel.right 的卡出现: %+v", views)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for h.embed.Tree(views[0].ID) == nil && time.Now().Before(deadline) {

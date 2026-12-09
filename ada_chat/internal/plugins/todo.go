@@ -2,9 +2,8 @@ package plugins
 
 // 内置任务面板插件:把 ada_chat 右上角的「任务」浮窗交给 ada_t 的 UI 插件运行时。
 //
-// 清单与组件源码在 builtin/chat-todo/(plugin.json + TodoCard.aui),随二进制嵌入,
-// 启动时用与外部插件相同的 plugin.Parse/编译入口装载:它是宿主的一部分,
-// 不需要安装根/签名,但清单、槽位与能力白名单照常校验。
+// 清单与组件源码在 ada_go/plugins/ui/todo-panel/(与后端插件同一份目录),
+// 启动时用与外部插件相同的 plugin.Parse/编译入口从磁盘装载。
 // 面板数据由 host.todo.get 提供,计划变化时宿主用 plugin.<id>.todo 事件推送。
 
 import (
@@ -12,9 +11,6 @@ import (
 
 	"ada_chat/internal/app"
 )
-
-// SlotTodoPanel 是右侧信息栏里任务面板的槽位(宿主自定义槽位)。
-const SlotTodoPanel = "panel.todo"
 
 // TodoStepInfo 是暴露给插件的一步任务。
 type TodoStepInfo struct {
