@@ -338,7 +338,35 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 		// 成员共写 .ada/tasks.json / schedules.json 会丢数据;团队任务走任务板。
 		env = setEnv(env, "ADA_ACP_DISABLE_PLUGINS", "task-helper,schedule-helper")
 	}
+	// 用户在插件列表里停用的插件。与团队成员的固定停用取并集:
+	// 前者是用户意图,后者是数据一致性的硬约束,谁都不能覆盖谁。
+	if extra := disabledPluginsCSV(s.app); extra != "" {
+		merged := extra
+		if cur, ok := findEnv(env, "ADA_ACP_DISABLE_PLUGINS"); ok && cur != "" {
+			merged = cur + "," + extra
+		}
+		env = setEnv(env, "ADA_ACP_DISABLE_PLUGINS", merged)
+	}
 	return applyBotEnv(env, b.Env)
+}
+
+// disabledPluginsCSV 读用户的停用列表;App 可能为 nil(测试里的最小宿主)。
+func disabledPluginsCSV(a *app.App) string {
+	if a == nil {
+		return ""
+	}
+	return a.DisabledPluginsCSV()
+}
+
+// findEnv 在 key=value 列表里找一个变量。
+func findEnv(env []string, key string) (string, bool) {
+	prefix := key + "="
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			return strings.TrimPrefix(kv, prefix), true
+		}
+	}
+	return "", false
 }
 
 // acpArgs 返回 ACP 模式的命令行参数。

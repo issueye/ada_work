@@ -116,8 +116,12 @@ type UI struct {
 	contextDraft    string
 	contextErr      string
 
-	// 插件列表弹窗:桌面已装载的 UI 插件 + 当前机器人报告的 agent 插件。
-	pluginListUp bool
+	// 插件列表页:桌面与机器人插件合并成一张表,带启用/停用开关。
+	//
+	// 它是宿主自绘的整页(page.main 区域),不是弹窗:列表要放下来源、槽位、
+	// 能力与开关,弹窗高度不够;而且启停时用户还想对照侧栏的机器人/会话。
+	// 与插件自己占 page.main 互斥——宿主页优先,免得插件把列表盖掉。
+	pluginListPage bool
 
 	botDraft  app.Bot
 	botEditID int
@@ -226,6 +230,11 @@ func (u *UI) Root(c *mui.Context) {
 		u.titleBar(c)
 		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
 			u.sidebar(c)
+			// 宿主自绘的整页优先于插件页:插件列表不能被别的插件盖掉。
+			if u.pluginListPage {
+				u.pluginListPageView(c)
+				return
+			}
 			// 整页槽位:有插件占着 page.main 时,主区换它的页;否则是对话。
 			// 侧栏一直保留——用户要能随时切机器人/会话,而不是被锁在一页里。
 			if u.pluginPage(c) {
@@ -248,7 +257,6 @@ func (u *UI) Root(c *mui.Context) {
 		u.teamDeleteDialog(c)
 		u.contextDialog(c)
 		u.botDeleteDialog(c)
-		u.pluginListDialog(c)
 		u.approvalDialog(c)
 		u.bundleConfirmDialog(c)
 		u.flushDeferredDialog(c)

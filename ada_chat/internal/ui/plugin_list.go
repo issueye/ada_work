@@ -1,132 +1,304 @@
 package ui
 
+// 插件列表页:接管主区的一整页(page.main),不再是弹窗。
+//
+// 为什么改成整页:
+//   - 列表要展示「桌面 / 机器人 / 两者」三种来源、槽位、能力,还带启停开关,
+//     弹窗里放不下,只能滚动;整页有完整高度,左右分栏也更清楚;
+//   - 启停是「改配置」的动作,用户可能需要边看边对照侧栏的机器人/会话,
+//     弹窗会盖住它们,整页保留侧栏。
+//
+// 展示模型:桌面插件与机器人插件**合并成一张表**,一行一个 id;
+// 来源用列/标签标「桌面 / 机器人 / 桌面+机器人」,相同 id 只出现一次。
+
 import (
+	"sort"
 	"strconv"
 	"strings"
 
 	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/issueye/ada_t/plugin"
-
-	"ada_chat/internal/app"
 )
 
-// openPluginList 打开插件列表弹窗,并收起用户 Popover 与其它设置弹窗。
+// PluginSource 是一个插件出现在哪一侧。
+type PluginSource int
+
+const (
+	SourceDesktop PluginSource = 1 << 0
+	SourceBot     PluginSource = 1 << 1
+)
+
+// Has 报告来源是否包含某一侧。
+func (s PluginSource) Has(want PluginSource) bool { return s&want != 0 }
+
+// Label 是来源列的文案:桌面 / 机器人 / 桌面+机器人。
+func (s PluginSource) Label() string {
+	switch s {
+	case SourceDesktop:
+		return "桌面"
+	case SourceBot:
+		return "机器人"
+	case SourceDesktop | SourceBot:
+		return "桌面+机器人"
+	default:
+		return "—"
+	}
+}
+
+// pluginRow 是合并后的一行。
+type pluginRow struct {
+	ID      string
+	Name    string
+	Version string
+	Source  PluginSource
+	Slots   []plugin.Contribution
+	Caps    []string
+	// HasDesktop / HasBot 与 Source 同步,便于读代码时不必回忆位运算。
+	Enabled bool
+	// BotRunning 报告机器人那一侧是否已知(未启动时开关无意义)。
+	BotKnown bool
+}
+
+// openPluginList 打开插件列表页(整页,占主区)。
 func (u *UI) openPluginList() {
 	u.userMenu = false
 	u.settingsUp, u.agentUp, u.providerUp = false, false, false
-	u.pluginListUp = true
+	u.pluginListPage = true
 }
 
-// pluginListDialog 是只读的插件列表:
-// 上半部分是本机已装载的桌面 UI 插件(槽位/能力),下半部分是当前机器人进程
-// 在 ACP initialize 里报告的 agent 插件(工具/策略/执行层)。
-func (u *UI) pluginListDialog(c *mui.Context) {
-	_ = feedback.Modal(c, &u.pluginListUp, feedback.ModalProps{
-		Title: "插件列表", Width: 680, NoFooter: true,
-	}, func() { u.pluginListBody(c) })
+// closePluginList 返回对话。
+func (u *UI) closePluginList(c *mui.Context) {
+	u.pluginListPage = false
+	c.Invalidate()
 }
 
-func (u *UI) pluginListBody(c *mui.Context) {
+// pluginListPageView 是整页内容;由 view 在 page.main 区域内调用。
+func (u *UI) pluginListPageView(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	mui.Column(c).Gap(18).Children(func() {
-		u.desktopPluginSection(c, tk)
-		u.agentPluginSection(c, tk)
-	})
-}
+	rows, botName, botKnown := u.pluginRows()
 
-// pluginSectionTitle 是一组插件的标题行与说明。
-func pluginSectionTitle(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title string, count int, desc string) {
-	mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
-		mui.Icon(c, icon).FontSize(14).TextColor(tk.TextSecondary)
-		mui.Text(c, title).FontSize(13).FontWeight(600).TextColor(tk.Text)
-		display.Tag(c, strconv.Itoa(count), display.TagProps{
-			Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small,
+	mui.Column(c).Fill().Gap(0).Children(func() {
+		// 页头:标题 + 当前机器人 + 返回。
+		mui.Row(c).Height(44).Shrink(0).Padding(0, 12).Gap(8).AlignItems(mui.Center).Children(func() {
+			mui.Icon(c, lucide.Puzzle()).FontSize(16).TextColor(tk.TextSecondary)
+			mui.Text(c, "插件列表").FontSize(14).FontWeight(600).TextColor(tk.Text)
+			mui.Text(c, strconv.Itoa(len(rows))+" 个").FontSize(11).TextColor(tk.TextTertiary)
+			mui.Spacer(c)
+			if botName != "" {
+				display.Text(c, "机器人 "+botName, display.TextProps{
+					Type: display.TextSecondary, FontSize: 11,
+				})
+			}
+			if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.closePluginList(c)
+				return
+			}
+		})
+		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+
+		mui.Scroll(c).Fill().Grow(1).Children(func() {
+			mui.Column(c).Padding(14, 16).Gap(8).Children(func() {
+				// 说明与「重启进程后生效」的提醒放在最上面:用户要先知道
+				// 机器人那一侧的开关不是立即生效的。
+				mui.Text(c, "桌面插件在窗口内即时生效(下一帧起不再画它的槽位);机器人插件由 agent 进程装配,"+
+					"停用只影响**下一次启动**的进程。").
+					FontSize(11).TextColor(tk.TextTertiary)
+				if !botKnown {
+					mui.Text(c, "当前对话还没有绑定运行中的机器人;机器人插件一列显示为空。").
+						FontSize(11).TextColor(tk.TextTertiary)
+				}
+				if len(rows) == 0 {
+					mui.Text(c, "没有可展示的插件。").FontSize(12).TextColor(tk.TextTertiary)
+					return
+				}
+				u.pluginRowsTable(c, tk, rows)
+			})
 		})
 	})
-	if desc != "" {
-		mui.Text(c, desc).FontSize(11).TextColor(tk.TextTertiary)
-	}
 }
 
-func (u *UI) desktopPluginSection(c *mui.Context, tk *theme.Tokens) {
-	if u.Plugins == nil {
-		pluginSectionTitle(c, tk, lucide.Monitor(), "桌面插件", 0, "插件宿主没有启动;本机 UI 插件不可用。")
-		return
+// pluginRows 合并桌面与机器人两侧的插件;相同 id 只出现一次,来源取并集。
+func (u *UI) pluginRows() (rows []pluginRow, botName string, botKnown bool) {
+	byID := map[string]*pluginRow{}
+	order := make([]string, 0, 32)
+	get := func(id string) *pluginRow {
+		if r, ok := byID[id]; ok {
+			return r
+		}
+		// Enabled 默认 true:下面只把「被停用的」置 false。
+		// 别靠零值——那会让所有插件一上来就显示「已停用」。
+		r := &pluginRow{ID: id, Enabled: true}
+		byID[id] = r
+		order = append(order, id)
+		return r
 	}
-	plugins := u.Plugins.Plugins()
-	pluginSectionTitle(c, tk, lucide.Monitor(), "桌面插件", len(plugins),
-		"本机装载的 UI 插件:决定侧栏、输入框、任务/能力等槽位能画出什么。")
-	if len(plugins) == 0 {
-		mui.Text(c, "没有已装载的桌面插件。").FontSize(12).TextColor(tk.TextTertiary)
-		return
-	}
-	mui.Column(c).Gap(6).Children(func() {
-		for _, p := range plugins {
-			name := p.Name
-			if strings.TrimSpace(name) == "" {
-				name = p.ID
+
+	// 桌面侧:已装载的 UI 插件。
+	if u.Plugins != nil {
+		for _, p := range u.Plugins.Plugins() {
+			r := get(p.ID)
+			r.Source |= SourceDesktop
+			if r.Name == "" {
+				r.Name = p.Name
 			}
+			if r.Version == "" {
+				r.Version = p.Version
+			}
+			r.Slots = p.Slots
+			r.Caps = p.Capabilities
+		}
+	}
+
+	// 机器人侧:agent 在 initialize 里报告的已装配插件。
+	s := u.App.Current()
+	if s != nil {
+		if bot := u.botForSession(s); bot != nil {
+			botName = bot.Name
+			if bot.Caps != nil {
+				botKnown = true
+				for _, id := range bot.Caps.Plugins {
+					r := get(id)
+					r.Source |= SourceBot
+					r.BotKnown = true
+				}
+			}
+		}
+	}
+
+	// 用户停用了但当前没装载的插件也要列出来:否则关掉之后它从列表里消失,
+	// 用户再也没法打开它。
+	if u.App != nil {
+		for _, id := range u.App.DisabledPluginIDs() {
+			r := get(id)
+			if r.Source == 0 {
+				// 停用的桌面插件不装载,所以拿不到槽位/能力;只知道它存在。
+				r.Source = SourceDesktop
+			}
+			r.Enabled = false
+		}
+	}
+	for _, id := range order {
+		r := byID[id]
+		if r.Name == "" {
+			r.Name = r.ID
+		}
+		rows = append(rows, *r)
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
+	return rows, botName, botKnown
+}
+
+// pluginRowsTable 画插件表:每行 id/名称、来源、槽位/能力、启用开关。
+func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow) {
+	mui.Column(c).Gap(4).Children(func() {
+		for _, r := range rows {
+			r := r
 			card := mui.Column(c).Gap(3).Padding(8, 10).Radius(tk.BorderRadiusSM).
 				Background(tk.FillTertiary)
 			card.Children(func() {
-				mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
-					mui.Icon(c, lucide.Puzzle()).FontSize(14).TextColor(tk.TextSecondary)
-					mui.Text(c, name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
-					mui.Text(c, "#"+p.ID).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
-					mui.Spacer(c)
-					if p.Version != "" {
-						display.Tag(c, p.Version, display.TagProps{
-							Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small,
+				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+					mui.Icon(c, sourceIcon(r.Source)).FontSize(14).
+						TextColor(sourceColor(tk, r.Enabled))
+					mui.Text(c, r.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
+					mui.Text(c, "#"+r.ID).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+					display.Tag(c, r.Source.Label(), display.TagProps{
+						Variant: display.TagOutlined, Color: display.TagGray, Size: theme.Small,
+					})
+					if !r.Enabled {
+						display.Tag(c, "已停用", display.TagProps{
+							Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
 						})
 					}
+					mui.Spacer(c)
+					if r.Version != "" {
+						mui.Text(c, r.Version).FontSize(11).TextColor(tk.TextTertiary)
+					}
+					label := "停用"
+					if !r.Enabled {
+						label = "启用"
+					}
+					if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+						u.togglePlugin(c, r)
+						return
+					}
 				})
-				if slots := slotText(p.Slots); slots != "" {
-					display.Text(c, "槽位 "+slots, display.TextProps{
-						Type: display.TextSecondary, FontSize: 11,
-					})
-				}
-				if caps := strings.Join(p.Capabilities, " · "); caps != "" {
-					display.Text(c, "能力 "+caps, display.TextProps{
-						Type: display.TextSecondary, FontSize: 11,
-					})
+				if detail := pluginDetailLine(r); detail != "" {
+					display.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: 11})
 				}
 			})
 		}
 	})
 }
 
-func (u *UI) agentPluginSection(c *mui.Context, tk *theme.Tokens) {
-	s := u.App.Current()
-	bot := (*app.Bot)(nil)
-	if s != nil {
-		bot = u.botForSession(s)
-	}
-	if bot == nil {
-		pluginSectionTitle(c, tk, lucide.Bot(), "机器人插件", 0,
-			"当前对话还没有绑定机器人;选择一条机器人对话后再看。")
+// togglePlugin 切换启用状态:写配置,再让对应宿主生效。
+func (u *UI) togglePlugin(c *mui.Context, r pluginRow) {
+	enable := !r.Enabled
+	changed, err := u.App.SetPluginEnabled(r.ID, enable)
+	if err != nil {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "保存插件设置失败", Description: err.Error(), Type: feedback.ToastError,
+		})
 		return
 	}
-	if bot.Caps == nil {
-		pluginSectionTitle(c, tk, lucide.Bot(), "机器人插件", 0,
-			"机器人进程未启动,或对端不是 ada/没有报告能力;启动进程后这里会列出 ACP 报告的插件。")
+	if !changed {
 		return
 	}
-	pluginSectionTitle(c, tk, lucide.Bot(), "机器人插件", len(bot.Caps.Plugins),
-		"机器人「"+bot.Name+"」进程装配的插件(fiber),决定工具、策略与执行层;来自 ACP initialize。")
-	mui.Text(c, "工具 "+strconv.Itoa(len(bot.Caps.Tools))+" 个 · 插件 "+strconv.Itoa(len(bot.Caps.Plugins))+" 个").
-		FontSize(11).TextColor(tk.TextTertiary)
-	mui.Row(c).Gap(4).Wrap().Children(func() {
-		for _, id := range bot.Caps.Plugins {
-			display.Tag(c, id, display.TagProps{
-				Variant: display.TagOutlined, Color: display.TagGray, Size: theme.Small,
+	// 桌面插件:能运行期启停的就立刻生效(来自磁盘的那些)。
+	if u.Plugins != nil && r.Source.Has(SourceDesktop) {
+		if err := u.Plugins.SetEnabled(r.ID, enable); err != nil {
+			// 内置插件无法运行期启停(它们编译进二进制且没有来源目录):
+			// 如实告知,不要假装成功。
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title:       "已保存，但需要重启窗口才生效",
+				Description: err.Error(), Type: feedback.ToastWarning,
 			})
 		}
-	})
+	}
+	if r.Source.Has(SourceBot) {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title:       "机器人插件已记录",
+			Description: "重启该机器人的进程后生效(装配在进程启动时定死)。",
+			Type:        feedback.ToastInfo,
+		})
+	}
+	c.Invalidate()
+}
+
+// sourceIcon 按来源给图标:只桌面、只机器人、两侧都有。
+func sourceIcon(s PluginSource) *mui.SVG {
+	switch {
+	case s.Has(SourceDesktop) && s.Has(SourceBot):
+		return lucide.Puzzle()
+	case s.Has(SourceBot):
+		return lucide.Bot()
+	default:
+		return lucide.Monitor()
+	}
+}
+
+func sourceColor(tk *theme.Tokens, enabled bool) mui.Color {
+	if !enabled {
+		return tk.TextTertiary
+	}
+	return tk.TextSecondary
+}
+
+// pluginDetailLine 把槽位与能力压成一行,供列表展开时回看。
+func pluginDetailLine(r pluginRow) string {
+	parts := make([]string, 0, 2)
+	if slots := slotText(r.Slots); slots != "" {
+		parts = append(parts, "槽位 "+slots)
+	}
+	if caps := strings.Join(r.Caps, " · "); caps != "" {
+		parts = append(parts, "能力 "+caps)
+	}
+	return strings.Join(parts, "　")
 }
 
 // slotText 把槽位贡献压成「slot/component」一行;没有槽位返回空串。

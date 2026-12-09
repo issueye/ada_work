@@ -172,6 +172,12 @@ type Host struct {
 	// 空串表示没人占用(主区回到对话)。
 	pageOwner   atomic.Pointer[string]
 	drawerOwner atomic.Pointer[string]
+
+	// loaded 记录每个磁盘插件的来源目录:id → dir。
+	//
+	// 运行期「重新启用」要再装载一次,而 Plugins() 的摘要里没有目录。
+	// 内置插件不在这里(它们不从磁盘装载,也没有运行期启停)。
+	loaded map[string]string
 }
 
 // New 创建插件宿主(尚不装载插件)。dispatch 是宿主用来把改动送回 UI 线程的函数。
@@ -201,7 +207,7 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 	if err != nil {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
 	}
-	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa}
+	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa, loaded: map[string]string{}}
 	allSlots := append(append([]string(nil), slots...), SlotComposerStats,
 		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight, plugin.SlotPanelRight)
 	for _, s := range allSlots {
@@ -392,6 +398,15 @@ func (h *Host) LoadDir(dir string) (string, error) {
 // 清单只读一次的好处不只是省 IO:分类与编译看的是同一份解释,
 // 不会出现「按 map 猜是 UI 插件、按 struct 解析却失败」的错位。
 func (h *Host) loadManifest(dir string, m *plugin.Manifest) (string, error) {
+	// 用户在插件列表里停用的:不装载,也不报错——那是他的选择,不是故障。
+	// 记下来源目录,运行期「启用」时还要用它再装一次。
+	if h.app != nil && !h.app.PluginEnabled(m.ID) {
+		h.mu.Lock()
+		h.loaded[m.ID] = dir
+		h.mu.Unlock()
+		log.Printf("插件已跳过(用户停用): %s", m.ID)
+		return "", nil
+	}
 	pkg, err := adat.CompilePluginManifest(dir, m)
 	if err != nil {
 		return "", fmt.Errorf("编译插件 %s: %w", dir, err)
@@ -403,8 +418,25 @@ func (h *Host) loadManifest(dir string, m *plugin.Manifest) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("装载插件 %s: %w", dir, err)
 	}
+	h.mu.Lock()
+	h.loaded[info.ID] = dir
+	h.mu.Unlock()
 	log.Printf("插件已装载: %s v%s(%d 个槽位贡献)", info.ID, info.Version, len(info.Slots))
 	return info.ID, nil
+}
+
+// PluginDir 返回某个磁盘插件的来源目录;第二个返回值报告是否来自磁盘。
+//
+// 插件列表页用它判断「这个插件能不能在运行期启停」:内置插件不从磁盘装载,
+// 停用只能靠清单/配置,运行期 Unload 会连重装所需的目录都没有。
+func (h *Host) PluginDir(id string) (string, bool) {
+	if h == nil {
+		return "", false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	dir, ok := h.loaded[id]
+	return dir, ok
 }
 
 // checkCapabilities 拒绝声明了宿主未暴露服务的插件(拼错能力名的常见来源)。
@@ -430,6 +462,40 @@ func (h *Host) Unload(id string) error { return h.adat.UnloadPlugin(id) }
 
 // Plugins 返回已装载插件摘要。
 func (h *Host) Plugins() []adat.PluginInfo { return h.adat.Plugins() }
+
+// SetEnabled 在运行期启用/停用一个**已装载命中**的桌面插件。
+//
+// 停用走 Unload(下一帧起不再画它的槽位),启用走重新装载——两者都需要
+// 插件目录,所以按 id 在装载时记下的来源里找(见 loaded 表)。
+//
+// 调用方必须先写 app.SetPluginEnabled 再调这里:装载路径会再查一次
+// 「用户是否停用它」(loadManifest),所以只调 SetEnabled 而不改配置会被跳过。
+// 界面侧的 togglePlugin 就是按这个顺序做的。
+//
+// 机器人插件不在这里:它们的装配在 agent 进程启动时定死,改配置只影响
+// 下一次启动(见 app.SetPluginEnabled 的说明)。
+func (h *Host) SetEnabled(id string, enabled bool) error {
+	if h == nil {
+		return fmt.Errorf("插件宿主不可用")
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("插件 id 不能为空")
+	}
+	h.mu.Lock()
+	dir, known := h.loaded[id]
+	h.mu.Unlock()
+	if !known {
+		return fmt.Errorf("插件 %s 不来自磁盘(内置或未装载),无法在运行期启停", id)
+	}
+	if enabled {
+		if _, err := h.LoadDir(dir); err != nil {
+			return err
+		}
+		return nil
+	}
+	return h.Unload(id)
+}
 
 // OpenMCP 通知内置 MCP 插件打开它自己的管理弹窗。
 // 弹窗内容与开合都归插件;宿主只剩「入口」这件事。

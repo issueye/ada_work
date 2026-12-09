@@ -124,6 +124,13 @@ type Prefs struct {
 	RuntimePath string `json:"runtimePath,omitempty"`
 	// AgentPreset 是传给 agent 的 ACP preset 文件路径。
 	AgentPreset string `json:"agentPreset,omitempty"`
+	// DisabledPlugins 是用户在插件列表里停用的插件 id(桌面与机器人两侧共用一份)。
+	//
+	// 两侧的停用机制不同,所以这里只存「意图」,由各自的宿主实现:
+	//   - 桌面插件:跳过装载 / 运行期 Unload;
+	//   - 机器人插件:折算成 ADA_ACP_DISABLE_PLUGINS 注入新起的进程。
+	// 都只对新进程或下一次装载生效(机器人插件必须重启进程才能改装配)。
+	DisabledPlugins []string `json:"disabledPlugins,omitempty"`
 	// BotRoot 是机器人工作区的根目录:导入机器人时在它下面按名字新建工作区。
 	// 留空表示回落到配置目录旁的 bots/(与 state.json 同级)。
 	BotRoot string `json:"botRoot,omitempty"`
