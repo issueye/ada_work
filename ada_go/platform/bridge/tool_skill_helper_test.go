@@ -23,7 +23,15 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": workspace})
+	mountBuiltin(t, app, "fs-local", map[string]any{
+		"workspace": workspace,
+		// 作用域目录是宿主绝对路径,fs-local 需要一份只读白名单才读得到
+		// (生产里由 applySkillScopes 注入,见 platform/host/cli)。
+		"readRoots": []string{
+			filepath.Join(workspace, "skills"),
+			filepath.Join(workspace, ".ada", "bot-skills"),
+		},
+	})
 
 	manifest, err := plugin.Load("../../plugins/tool/skill-helper")
 	if err != nil {
@@ -38,6 +46,14 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	if len(cfg) > 0 {
 		conf = cfg[0]
 	}
+	if conf == nil {
+		conf = map[string]any{}
+	}
+	// 技能由宿主读好传进来(作用域目录是宿主绝对路径,ada:fs 只认虚拟根)。
+	// 测试里按工作区推出来,与生产一致:workspace = <ws>/skills。
+	if _, ok := conf["skillEntries"]; !ok {
+		conf["skillEntries"] = readSkillEntries(t, "workspace", filepath.Join(workspace, "skills"))
+	}
 	f, err := app.Plugin(p, kernel.NewConfig(conf))
 	if err != nil {
 		t.Fatalf("挂载 skill-helper 失败: %v", err)
@@ -50,6 +66,69 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 		t.Fatal(err)
 	}
 	return app, raw.(*tools.Registry)
+}
+
+// readSkillEntries 复刻宿主的装载:读一个作用域目录下所有技能的正文。
+//
+// 生产里这段在 platform/host/cli(readSkillDir),这里复刻一份是为了让插件测试
+// 不依赖宿主适配器;两边的形状必须一致(scope/id/path/body)。
+func readSkillEntries(t *testing.T, scope, dir string) []map[string]any {
+	t.Helper()
+	subs, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(subs))
+	for _, sub := range subs {
+		if !sub.IsDir() {
+			continue
+		}
+		var path string
+		for _, name := range []string{"SKILL.md", "skill.md"} {
+			cand := filepath.Join(dir, sub.Name(), name)
+			if info, serr := os.Stat(cand); serr == nil && !info.IsDir() {
+				path = cand
+				break
+			}
+		}
+		if path == "" {
+			out = append(out, map[string]any{
+				"scope": scope, "id": sub.Name(),
+				"path": filepath.ToSlash(filepath.Join(dir, sub.Name())), "problem": "缺少 SKILL.md",
+			})
+			continue
+		}
+		data, rerr := os.ReadFile(path)
+		if rerr != nil {
+			t.Fatalf("读取技能失败: %v", rerr)
+		}
+		out = append(out, map[string]any{
+			"scope": scope, "id": sub.Name(),
+			"path": filepath.ToSlash(path), "body": string(data),
+			"files": sideFiles(t, filepath.Join(dir, sub.Name())),
+		})
+	}
+	return out
+}
+
+// sideFiles 列技能目录里的附带文件(相对技能目录),与宿主的实现同形。
+func sideFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	out := []string{}
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d == nil || d.IsDir() {
+			return nil
+		}
+		if d.Name() == "SKILL.md" || d.Name() == "skill.md" {
+			return nil
+		}
+		rel, rerr := filepath.Rel(dir, p)
+		if rerr == nil {
+			out = append(out, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	return out
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -86,7 +165,7 @@ func TestSkillHelperListAndShow(t *testing.T) {
 
 	res := pluginCall(t, reg, "skill_list", map[string]any{})
 	text := resultText(res)
-	if !strings.Contains(text, "演示技能 (demo)") || !strings.Contains(text, "演示如何列出与读取技能") {
+	if !strings.Contains(text, "演示技能 (workspace/demo)") || !strings.Contains(text, "演示如何列出与读取技能") {
 		t.Fatalf("skill_list 缺少技能条目: %q", text)
 	}
 	if !strings.Contains(text, "broken") {
@@ -104,7 +183,7 @@ func TestSkillHelperListAndShow(t *testing.T) {
 
 	res = pluginCall(t, reg, "skill_show", map[string]any{"name": "demo"})
 	text = resultText(res)
-	if !strings.Contains(text, "技能: 演示技能 (demo)") || !strings.Contains(text, "描述: 演示如何列出与读取技能") {
+	if !strings.Contains(text, "技能: 演示技能 (workspace/demo)") || !strings.Contains(text, "描述: 演示如何列出与读取技能") {
 		t.Fatalf("skill_show 头部不对: %q", text)
 	}
 	if !strings.Contains(text, "步骤一:先看 references/note.md") {
@@ -161,12 +240,17 @@ func TestSkillHelperScaffold(t *testing.T) {
 		t.Fatalf("SKILL.md 头部不对: %s", raw)
 	}
 
-	res = pluginCall(t, reg, "skill_list", map[string]any{})
-	if got := resultText(res); !strings.Contains(got, "PDF tools (pdf-tools)") {
-		t.Fatalf("生成后 list 应能看到: %q", got)
+	// 新技能要等宿主下一次装载才会进清单:技能列表是宿主在装配时读好的
+	// (作用域目录是宿主绝对路径,插件自己不扫盘)。这里按同样的装载重挂一次,
+	// 模拟「下一次启动」。
+	app2, reg2 := mountSkillHelper(t, ws)
+	t.Cleanup(func() { _ = app2.Stop(context.Background()) })
+	res = pluginCall(t, reg2, "skill_list", map[string]any{})
+	if got := resultText(res); !strings.Contains(got, "PDF tools (workspace/pdf-tools)") {
+		t.Fatalf("下一次装载后 list 应能看到: %q", got)
 	}
 
-	res = pluginCall(t, reg, "skill_show", map[string]any{"name": "pdf-tools"})
+	res = pluginCall(t, reg2, "skill_show", map[string]any{"name": "workspace/pdf-tools"})
 	if got := resultText(res); !strings.Contains(got, "描述: 处理 PDF 时使用") {
 		t.Fatalf("生成后 show 读不到描述: %q", got)
 	}
@@ -205,7 +289,7 @@ func TestSkillHelperAutoInject(t *testing.T) {
 		t.Fatalf("注入消息应是 system: %+v", injected)
 	}
 	text := injected.Text()
-	if !strings.Contains(text, "【可用技能】") || !strings.Contains(text, "演示技能 (demo)") {
+	if !strings.Contains(text, "【可用技能】") || !strings.Contains(text, "演示技能 (workspace/demo)") {
 		t.Fatalf("清单缺少技能条目: %q", text)
 	}
 	if !strings.Contains(text, "演示如何列出与读取技能") {

@@ -149,6 +149,7 @@
 | [adr/0028](docs/adr/0028-nodehost-sink.md) | ADR:网络 provider 下沉 `ada_jsrt/nodehost`(已接受 2026-12-09;`bridge` 只做装配,mmnode 用同一份;复议 2027-03-31) |
 | [adr/0029](docs/adr/0029-mmnode-watch-polling.md) | ADR(提案):mmnode --watch 用 ticker 驱动的 mtime 采样(不引 fsnotify;复议 2027-03-31) |
 | [adr/0030](docs/adr/0030-mygo-upgrade-tray.md) | ADR(**已暂缓**):mygo 0.10.0 → 0.11.1 换取托盘 —— 实测编译通过但「编辑对话框下拉首击无效」,三条绕过均失败(复议 2027-03-31) |
+| [adr/0031](docs/adr/0031-fs-local-read-roots.md) | ADR:fs-local 增加只读绝对路径白名单(技能四作用域),预算 880 → 950(复议 2027-06-30) |
 | [seam-secrets.md](docs/seam-secrets.md) | M5 secret 能力:seam/secrets 与 provider/secrets-env |
 | [seam-fs.md](docs/seam-fs.md) | M5 安全第一刀:seam/fs、fs-local 实现与 fs-sandbox 策略 |
 | [workspace-plugin.md](docs/workspace-plugin.md) | 工作区:seam/workspace、workspace-local、workspace-guard、workspace-helper 与会话绑定 |
@@ -298,7 +299,7 @@ platform/bridge/*  ✓→ ada_jsrt/nodehost(网络实现下沉,ADR 0028);✗→ 
 |---|---|---|
 | `platform/kernel/` | ≤ 3000 行 | 内核越厚，插件越难替换 |
 | `platform/host/*` | ≤ 2700 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1700，ADR 0002 + ADR 0022） | 宿主只做映射；CLI 的参数解析/输出计入预算。install 家族命令在 `platform/install/cli`、ACP 映射在 `plugins/provider/acpmap`，所以这两条阈值已有余量（ADR 0022 §7）；预算按**目录整树**统计，拆子目录不算拆分 |
-| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020;`fs-local` ≤ 880，ADR 0022;`shell-local` ≤ 1250，ADR 0024。原 `control-acp` ≤1150 的例外已随 ADR 0026 S4 删除该插件而作废） | 混装说明该拆;例外有复议日期 |
+| 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020;`fs-local` ≤ 950，ADR 0031;`shell-local` ≤ 1250，ADR 0024。原 `control-acp` ≤1150 的例外已随 ADR 0026 S4 删除该插件而作废） | 混装说明该拆;例外有复议日期 |
 | 单个 seam 包 | ≤ 400 行（只有类型/错误/事件名） | 出现实现即违规 |
 | `ada_plugin/`（插件清单契约，独立 module） | ≤ 800 行（ADR 0027；原 550） | 整份 `plugin.json` 的并集 struct + 两侧校验器 + ui 段/产物摘要/签名信封;领域实现进 ada_t |
 

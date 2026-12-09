@@ -48,6 +48,9 @@ type Options struct {
 	// ProtectHost 是允许访问宿主路径时仍禁止写入的目录(插件/运行时)。
 	// 读不拦;写/编辑命中这些目录一律 EDENIED,对应「极危险操作」。
 	ProtectHost []string
+	// ReadRoots 是「可按宿主绝对路径只读访问」的目录(技能目录常在工作区之外,
+	// 虚拟根表达不了)。只放开读与列目录,写/编辑照旧走沙箱。
+	ReadRoots []string
 }
 
 // FS 是本地实现。
@@ -59,6 +62,7 @@ type FS struct {
 	wschain     *workspace.Chain
 	allowHost   bool
 	protectHost []string
+	readRoots   []string
 }
 
 // New 创建实现;根目录必须是绝对路径。
@@ -97,6 +101,7 @@ func New(opts Options) (*FS, error) {
 		protect = append(protect, filepath.Clean(abs))
 	}
 	f := &FS{workspace: ws, tmp: tmp, wschain: opts.WorkspaceChain, allowHost: opts.AllowHost, protectHost: protect}
+	f.readRoots = normalizeRoots(opts.ReadRoots)
 	f.resolvedWS = resolvedOrSelf(ws)
 	f.resolvedTmp = resolvedOrSelf(tmp)
 	return f, nil
@@ -135,6 +140,12 @@ func (f *FS) resolve(ctx context.Context, op workspace.Op, v seamfs.Path) (host 
 	}
 	if strings.ContainsRune(s, 0) {
 		return "", "", seamfs.Invalid("fs-local: 路径包含 NUL")
+	}
+	// 只读白名单优先:命中就能用宿主绝对路径读书,不受虚拟根限制。
+	// 放在最前面是因为绝对路径可能不带前导 /(Windows 盘符),下面那几条
+	// 虚拟路径的检查会直接把它当非法。
+	if host, root, ok, err := f.resolveReadRoot(op, s); ok {
+		return host, root, err
 	}
 	if strings.Contains(s, `\`) {
 		return "", "", seamfs.Invalid("fs-local: 路径不能包含反斜杠")
@@ -269,6 +280,55 @@ func hostRoot(host string) string {
 		}
 	}
 	return string(filepath.Separator)
+}
+
+// resolveReadRoot 处理「宿主绝对路径的只读访问」。
+//
+// 只在读与列目录时生效:写/编辑继续走虚拟根与沙箱策略,所以这份白名单不会
+// 变成第二条写入通道。虚拟根(/workspace、/tmp、/host)不在这里处理——
+// 它们各有解析与越界检查,让绝对路径插一脚会带来「同一路径两种根」的歧义。
+func (f *FS) resolveReadRoot(op workspace.Op, raw string) (host, root string, matched bool, err error) {
+	if (op != workspace.OpRead && op != workspace.OpList) || len(f.readRoots) == 0 {
+		return "", "", false, nil
+	}
+	norm := strings.ReplaceAll(raw, "\\", "/")
+	for _, v := range []string{workspace.MountRoot, "/tmp", hostMount} {
+		if norm == v || strings.HasPrefix(norm, v+"/") {
+			return "", "", false, nil
+		}
+	}
+	hostPath := filepath.FromSlash(norm)
+	if !filepath.IsAbs(hostPath) {
+		return "", "", false, nil
+	}
+	for _, r := range f.readRoots {
+		if !withinPath(r, hostPath) {
+			continue
+		}
+		target, terr := secureTarget(r, hostPath)
+		if terr != nil {
+			return "", "", true, terr
+		}
+		return target, r, true, nil
+	}
+	// 绝对路径但不在白名单里:交回虚拟根逻辑,由它给出「不支持的虚拟根」。
+	return "", "", false, nil
+}
+
+// normalizeRoots 把白名单目录规整成绝对、去重的形式;非法项丢弃。
+func normalizeRoots(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, p := range in {
+		if abs, err := filepath.Abs(strings.TrimSpace(p)); err == nil {
+			abs = filepath.Clean(abs)
+			if key := strings.ToLower(abs); !seen[key] {
+				seen[key] = true
+				out = append(out, abs)
+			}
+		}
+	}
+	return out
 }
 
 // withinPath 是 within 的大小写不敏感版本(仅 Windows):宿主路径的盘符/目录
@@ -874,6 +934,7 @@ func Plugin() kernel.Plugin {
 			WorkspaceChain: wschain,
 			AllowHost:      cfg.Bool("allowHost"),
 			ProtectHost:    cfg.Strings("protectHost"),
+			ReadRoots:      cfg.Strings("readRoots"),
 		})
 		if err != nil {
 			return nil, err

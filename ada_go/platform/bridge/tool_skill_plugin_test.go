@@ -61,11 +61,11 @@ func TestSkillHelperShowsPluginSkillBody(t *testing.T) {
 	}
 }
 
-// TestSkillHelperWorkspaceWinsOnSameID 守住同 id 时工作区优先:
-// 用户可以复制一份插件技能改出自己的版本,而不必关掉插件。
-func TestSkillHelperWorkspaceWinsOnSameID(t *testing.T) {
+// TestSkillHelperSameNameAcrossScopes 守住同名技能在多个作用域下各占一行,
+// 且裸名查找时**工作区优先**——用户在工作区改过的那份就是他想要的。
+func TestSkillHelperSameNameAcrossScopes(t *testing.T) {
 	ws := t.TempDir()
-	// 工作区里放一个与插件技能同目录名(bot-guide)的技能。
+	// 工作区里放一个与插件技能同名(bot-guide)的技能。
 	writeFile(t, filepath.Join(ws, "skills", "bot-guide", "SKILL.md"),
 		"---\nname: 我改过的说明\ndescription: 本机版本\n---\n\n本机正文\n")
 
@@ -81,10 +81,20 @@ func TestSkillHelperWorkspaceWinsOnSameID(t *testing.T) {
 
 	res := pluginCall(t, reg, "skill_list", map[string]any{})
 	text := resultText(res)
-	if !strings.Contains(text, "我改过的说明") {
-		t.Fatalf("工作区版本应优先:\n%s", text)
+	// 两个作用域各一行:同名不等于同 id。
+	for _, want := range []string{"workspace/bot-guide", "plugin/bot-guide"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("清单应同时列出 %q:\n%s", want, text)
+		}
 	}
-	if strings.Contains(text, "机器人使用说明") {
-		t.Fatalf("同 id 时不该再列插件版本:\n%s", text)
+	// 裸名解析到工作区那份。
+	show := pluginCall(t, reg, "skill_show", map[string]any{"name": "bot-guide"})
+	if got := resultText(show); !strings.Contains(got, "本机正文") {
+		t.Fatalf("裸名应解析到工作区版本:\n%s", got)
+	}
+	// 带作用域时能精确取到插件那份。
+	show = pluginCall(t, reg, "skill_show", map[string]any{"name": "plugin/bot-guide"})
+	if got := resultText(show); !strings.Contains(got, "插件正文") {
+		t.Fatalf("带作用域应取到插件版本:\n%s", got)
 	}
 }

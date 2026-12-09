@@ -150,11 +150,11 @@ if ($hostFail.Count -gt 0) {
 }
 
 # 7.2 单插件预算(AGENTS §5.3;例外:session-jsonl ≤1000 ADR 0010,
-#     mcp-client ≤1000 ADR 0020,fs-local ≤880 ADR 0022,shell-local ≤1250 ADR 0024,
+#     mcp-client ≤1000 ADR 0020,fs-local ≤950 ADR 0031,shell-local ≤1250 ADR 0024,
 #     memory-helper ≤1100 / http-helper ≤900 ADR 0013)。
 #     control-acp 的 1150 例外已随 ADR 0026 S4 删除该插件而作废,不再列在这里。
 $pluginLimits = @{
-    "session-jsonl" = 1000; "mcp-client" = 1000; "fs-local" = 880; "shell-local" = 1250
+    "session-jsonl" = 1000; "mcp-client" = 1000; "fs-local" = 950; "shell-local" = 1250
     "memory-helper" = 1100; "http-helper" = 900
 }
 $pluginViolations = @()
@@ -175,7 +175,7 @@ foreach ($category in @("provider", "policy", "core", "tool")) {
 if ($pluginViolations.Count -gt 0) {
     Fail "单插件行数预算" $pluginViolations
 } else {
-    Pass "单插件行数预算(默认 800;session-jsonl 1000;mcp-client 1000;fs-local 880;shell-local 1250;memory-helper 1100;http-helper 900)"
+    Pass "单插件行数预算(默认 800;session-jsonl 1000;mcp-client 1000;fs-local 950;shell-local 1250;memory-helper 1100;http-helper 900)"
 }
 
 if ($fail -ne 0) {

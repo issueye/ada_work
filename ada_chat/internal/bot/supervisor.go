@@ -323,6 +323,11 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	if key := strings.TrimSpace(s.app.Prefs.APIKey); key != "" {
 		env = setEnv(env, "ADA_LLM_API_KEY", key)
 	}
+	// 全局技能目录(所有机器人共享):配置目录旁的 skills/。
+	// 只给绝对路径;目录不存在也没关系,agent 侧按「没有全局技能」处理。
+	if cfgFile, err := app.ConfigFile(); err == nil && cfgFile != "" {
+		env = setEnv(env, "ADA_SKILL_GLOBAL", filepath.Join(filepath.Dir(cfgFile), "skills"))
+	}
 	if team := s.app.TeamOfBot(b.ID); team != nil {
 		ws := s.app.EffectiveWorkspace(b)
 		// 项目自带的插件放 .ada/plugins；copy 任务用副本里的同一路径。

@@ -21,8 +21,6 @@ type Ctx = {
 }
 type Entry = { Path: string; Name: string; Kind: string; Size: number }
 
-// 默认扫描两处:工作区根的 skills/,以及 .ada/skills(隐藏目录更贴近本机习惯)。
-const DEFAULT_ROOTS = ["/workspace/skills", "/workspace/.ada/skills"]
 const MAX_SKILLS = 200
 const MAX_BODY = 24 * 1024
 const MAX_FILES = 60
@@ -45,10 +43,37 @@ type PluginSkill = {
   body?: string
 }
 
-// Settings 是解析后的配置:工具用 roots,autoInject 决定是否在 llm/request 注入清单。
+// SkillScope 是技能作用域:global(全局)、bot(这个机器人私有)、
+// workspace(这个工作区)、plugin(插件自带)。技能 id 一律带作用域前缀,
+// 同名技能可以同时存在于不同作用域,不带前缀就分不清。
+const SCOPE_ORDER = ["workspace", "bot", "global", "plugin"]
+
+// SkillEntry 是宿主读好的技能:名称/描述/路径/正文都由宿主提供。
+//
+// 为什么由宿主读:作用域目录是宿主绝对路径,而 ada:fs 只认虚拟根,
+// 让插件拿绝对路径去读要穿过 seam 与沙箱策略;宿主装配时本来就拿着
+// 工作区与插件目录,直接读更稳,也让「只读技能」不必开写通道。
+type SkillEntry = {
+  scope?: string
+  id?: string
+  name?: string
+  description?: string
+  path?: string
+  body?: string
+  // problem 非空表示这条目有问题(如缺 SKILL.md),只用于在清单里说明原因。
+  problem?: string
+  // files 是技能目录里的附带文件(相对技能目录),由宿主列好——
+  // 技能目录在虚拟根之外,插件自己 list 不到。
+  files?: string[]
+}
+
+// Settings 是解析后的配置。
 type Settings = {
-  roots: string[]
-  pluginSkills: PluginSkill[]
+  // entries 是宿主读好的技能(四个作用域合在一起,id 由本地补前缀)。
+  entries: SkillEntry[]
+  // scaffold 是新建技能时写入的目录(虚拟路径):写必须走 fs 的虚拟根,
+  // 绝对作用域目录在虚拟根之外,只能读不能写。
+  scaffold: string
   autoInject: boolean
   maxIndexSkills: number
   maxDescRune: number
@@ -65,9 +90,21 @@ function clip(v: unknown, def: number, lo: number, hi: number): number {
 }
 
 function settingsOf(config: any): Settings {
+  const entries: SkillEntry[] = []
+  if (Array.isArray(config?.skillEntries)) {
+    entries.push(...(config.skillEntries as SkillEntry[]))
+  }
+  // 兼容旧配置:插件技能单独一项。统一成带 plugin/ 前缀的条目。
+  if (Array.isArray(config?.pluginSkills)) {
+    for (const p of config.pluginSkills as PluginSkill[]) {
+      entries.push({ ...p, scope: "plugin" })
+    }
+  }
   return {
-    roots: rootsOf(config),
-    pluginSkills: Array.isArray(config?.pluginSkills) ? (config.pluginSkills as PluginSkill[]) : [],
+    entries,
+    scaffold: typeof config?.scaffold === "string" && config.scaffold.trim() !== ""
+      ? config.scaffold.trim()
+      : "/workspace/skills",
     autoInject: config?.autoInject === true,
     maxIndexSkills: clip(config?.maxIndexSkills, DEFAULT_INDEX_SKILLS, 1, MAX_SKILLS),
     maxDescRune: clip(config?.maxDescRune, DEFAULT_INDEX_DESC_RUNE, 0, 400),
@@ -81,25 +118,6 @@ function settingsOf(config: any): Settings {
 function errorText(err: unknown): string {
   if (err instanceof Error) return err.message
   return String(err)
-}
-
-// asVirtual 只做词法归一:绝对路径原样,相对路径挂到 /workspace。
-function asVirtual(value: unknown): string {
-  if (typeof value !== "string" || value.trim() === "") throw new Error("path 不能为空")
-  const p = value.trim()
-  if (p.includes("\u0000")) throw new Error("path 非法")
-  return p.startsWith("/") ? p : "/workspace/" + p
-}
-
-function rootsOf(config: any): string[] {
-  const raw = config?.roots
-  if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_ROOTS
-  const out: string[] = []
-  for (const item of raw) {
-    if (typeof item !== "string" || item.trim() === "") continue
-    out.push(asVirtual(item))
-  }
-  return out.length === 0 ? DEFAULT_ROOTS : out
 }
 
 type Frontmatter = { name: string; description: string; body: string; always: boolean }
@@ -142,108 +160,108 @@ type Skill = {
   dir: string
   body: string
   always: boolean
+  // files 是宿主列好的附带文件(相对技能目录)。
+  files?: string[]
   // fromPlugin 表示这条技能来自插件清单:正文已由宿主读好,不再走 ada:fs。
   fromPlugin?: boolean
 }
+// parseFrontmatter 只从正文里取 name/description/always,正文原样保留。
+// 宿主已经给了名称与描述时(清单声明的),以宿主的为准。
+function fromEntry(e: SkillEntry): Skill | null {
+  const scope = typeof e.scope === "string" && e.scope !== "" ? e.scope : "workspace"
+  const path = typeof e.path === "string" ? e.path.replace(/\\/g, "/") : ""
+  if (path === "") return null
+  const local = (typeof e.id === "string" && e.id !== "")
+    ? e.id
+    : path.replace(/\/[^/]*$/, "").replace(/^.*\//, "")
+  if (local === "") return null
+  const body = typeof e.body === "string" ? e.body : ""
+  const fm = parseSkill(body)
+  const name = (typeof e.name === "string" && e.name.trim() !== "") ? e.name.trim() : (fm.name || local)
+  const description = typeof e.description === "string" && e.description !== ""
+    ? e.description
+    : fm.description
+  return {
+    id: scope + "/" + local,
+    name,
+    description,
+    path,
+    dir: path.replace(/\/[^/]*$/, ""),
+    body: fm.body === "" ? body : fm.body,
+    always: fm.always,
+    files: Array.isArray(e.files) ? e.files : undefined,
+    fromPlugin: scope === "plugin",
+  }
+}
 
-// scan 扫描所有根目录的下一层:每个目录里找 SKILL.md(或 skill.md)即为一个技能。
-function scan(roots: string[]): { skills: Skill[]; skipped: string[] } {
+// scanAll 把宿主给的技能合成一份清单。
+//
+// 每个技能的 id 都带作用域前缀(workspace/x、bot/x、global/x、plugin/x),
+// 所以同名技能在不同作用域下各占一行,不会互相盖住。
+function scanAll(s: Settings): { skills: Skill[]; skipped: string[] } {
   const skills: Skill[] = []
   const skipped: string[] = []
-  for (const root of roots) {
-    let entries: Entry[]
-    try {
-      entries = list(root, false, MAX_SKILLS) as Entry[]
-    } catch (err) {
-      const msg = errorText(err)
-      if (!/not found|no such|ENOENT|不存在/i.test(msg)) skipped.push(root + ": " + msg)
+  const seen: { [id: string]: boolean } = {}
+  for (const e of s.entries) {
+    // 宿主标了问题的条目(如目录里没有 SKILL.md):报出来,不当技能。
+    if (typeof e.problem === "string" && e.problem !== "") {
+      const where = typeof e.path === "string" && e.path !== "" ? e.path : String(e.id ?? "?")
+      skipped.push(where + ": " + e.problem)
       continue
     }
-    for (const entry of entries) {
-      if (entry.Kind !== "dir") continue
-      const dir = (entry.Path || root + "/" + entry.Name).replace(/\/+$/, "")
-      let fileName = ""
-      let raw = ""
-      for (const candidate of ["SKILL.md", "skill.md"]) {
-        try {
-          raw = read(dir + "/" + candidate)
-          fileName = candidate
-          break
-        } catch (err) {
-          continue
-        }
-      }
-      if (fileName === "") {
-        skipped.push(dir + ": 缺少 SKILL.md")
-        continue
-      }
-      const fm = parseSkill(raw)
-      skills.push({
-        id: entry.Name,
-        name: fm.name || entry.Name,
-        description: fm.description,
-        path: dir + "/" + fileName,
-        dir,
-        body: fm.body,
-        always: fm.always,
-      })
+    const sk = fromEntry(e)
+    if (sk === null) {
+      skipped.push((e && e.path ? String(e.path) : "(没有 path)") + ": 条目缺少可用的路径或目录名")
+      continue
     }
+    const key = sk.id.toLowerCase()
+    if (seen[key]) continue
+    seen[key] = true
+    skills.push(sk)
   }
-  skills.sort((a, b) => a.name.localeCompare(b.name))
+  skills.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
   return { skills, skipped }
 }
 
-// scanAll 是「工作区技能 + 插件自带技能」的合并结果。
+// findSkillAll 按 id、带作用域的 id 或名称找技能。
 //
-// 同 id 时**工作区优先**:用户可以把某个插件技能复制到工作区改出自己的版本,
-// 而不必关掉插件。
-function scanAll(s: Settings): { skills: Skill[]; skipped: string[] } {
-  const out = scan(s.roots)
-  const seen: { [id: string]: boolean } = {}
-  for (const sk of out.skills) seen[sk.id.toLowerCase()] = true
-  for (const p of s.pluginSkills) {
-    const name = typeof p.name === "string" ? p.name.trim() : ""
-    const path = typeof p.path === "string" ? p.path.trim() : ""
-    if (name === "" || path === "") continue
-    const dir = path.replace(/[\\/][^\\/]*$/, "")
-    const id = dir.replace(/^.*[\\/]/, "") || name
-    if (seen[id.toLowerCase()]) continue
-    seen[id.toLowerCase()] = true
-    out.skills.push({
-      id,
-      name,
-      description: typeof p.description === "string" ? p.description : "",
-      path,
-      dir,
-      // 正文由宿主读好送进来;这里不再解析 frontmatter,清单里的描述是权威的。
-      body: typeof p.body === "string" ? p.body : "",
-      always: false,
-      fromPlugin: true,
-    })
-  }
-  out.skills.sort((a, b) => a.name.localeCompare(b.name))
-  return out
-}
-
-// findSkillAll 按名称或 id 找技能,同时搜索插件自带技能。
+// 只给名称/裸 id 时按 SCOPE_ORDER 选最具体的一个:同名的 workspace 版本优先于
+// bot、global、plugin——用户在工作区改过的那份就是他想要的。
 function findSkillAll(s: Settings, name: unknown): Skill {
   if (typeof name !== "string" || name.trim() === "") throw new Error("name 不能为空")
   const want = name.trim().toLowerCase()
   const { skills } = scanAll(s)
+
   for (const sk of skills) {
-    if (sk.id.toLowerCase() === want || sk.name.toLowerCase() === want) return sk
+    if (sk.id.toLowerCase() === want) return sk
   }
+  let best: Skill | null = null
+  let bestRank = SCOPE_ORDER.length
+  for (const sk of skills) {
+    const local = sk.id.includes("/") ? sk.id.slice(sk.id.indexOf("/") + 1) : sk.id
+    const byName = sk.name.toLowerCase() === want
+    if (!byName && local.toLowerCase() !== want) continue
+    const rank = SCOPE_ORDER.indexOf(sk.id.split("/")[0])
+    if (rank >= 0 && rank < bestRank) {
+      best = sk
+      bestRank = rank
+    }
+  }
+  if (best !== null) return best
+
   const names = skills.map((sk) => sk.name + "(" + sk.id + ")").join(", ")
   throw new Error("找不到技能 " + name + ";可用技能: " + (names === "" ? "(无)" : names))
 }
 
-// format 把技能渲染成模型可读的几行:名称、目录、描述。
+// format 把技能渲染成模型可读的几行:名称、带作用域的 id、目录、描述。
 function formatOne(s: Skill): string {
   const desc = s.description === "" ? "(没有描述)" : s.description
   return "- " + s.name + " (" + s.id + "): " + desc + "  [" + s.dir + "]"
 }
 
 function siblings(s: Skill): string[] {
+  // 宿主已经列好的附带文件优先:技能目录在虚拟根之外,这里 list 不到。
+  if (s.files && s.files.length > 0) return s.files
   try {
     const entries = list(s.dir, true, MAX_FILES) as Entry[]
     const out: string[] = []
@@ -361,7 +379,7 @@ function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any)
 
 export function apply(ctx: Ctx, config?: any): void {
   const s = settingsOf(config)
-  ctx.log("skill-helper(ts) 装配完成,技能根: " + s.roots.join(", ") +
+  ctx.log("skill-helper(ts) 装配完成,技能数: " + String(s.entries.length) +
     ", autoInject=" + (s.autoInject ? "on" : "off"))
 
   // autoInject 打开时把技能清单挂到 llm/request:每个新会话的第一轮请求就带着它。
@@ -391,7 +409,11 @@ export function apply(ctx: Ctx, config?: any): void {
         (s) => q === "" || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q) || s.description.toLowerCase().includes(q),
       )
       if (shown.length === 0) {
-        return "没有技能。在 skills/<id>/SKILL.md 放置技能文件;扫描根: " + s.roots.join(", ")
+        let msg = "没有技能。技能 id 形如 <workspace|bot|global|plugin>/<skill-id>," +
+          "由宿主从 global / bot / workspace / plugin 四个作用域装载。"
+        // 读不到的原因要一起给出来:光说"没有技能"会让人以为目录是空的。
+        if (skipped.length > 0) msg += "\n跳过的条目: " + skipped.join("; ")
+        return msg
       }
       const lines = shown.map(formatOne)
       if (skipped.length > 0) lines.push("跳过的目录: " + skipped.join("; "))
@@ -471,7 +493,7 @@ export function apply(ctx: Ctx, config?: any): void {
       if (id === "" || !/^[a-z0-9][a-z0-9-]*$/.test(id)) {
         throw new Error("技能目录名必须是小写字母/数字/-: " + id)
       }
-      const root = s.roots[0]
+      const root = s.scaffold
       const dir = root + "/" + id
       const path = dir + "/SKILL.md"
       try {

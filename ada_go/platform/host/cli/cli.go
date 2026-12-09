@@ -538,6 +538,9 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	applyPluginSkills(manifests, func(format string, args ...any) {
 		fmt.Fprintf(errOut, "插件技能: "+format+"\n", args...)
 	})
+	applySkillScopes(manifests, resolveSkillScopes(cwd, os.Getenv), func(format string, args ...any) {
+		fmt.Fprintf(errOut, "技能作用域: "+format+"\n", args...)
+	})
 	// 宿主给每个机器人选的权限档位在 ACP 模式下生效:它必须真的改变沙箱模式,
 	// 否则界面上的三档只是装饰。
 	if err := permissionOverride(manifests, os.Getenv); err != nil {
@@ -708,6 +711,200 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) erro
 		}
 	}
 	return nil
+}
+
+// 技能作用域的目录环境变量。默认值由宿主按工作区推出:
+//
+//	global   <配置目录>/skills        ← 由桌面宿主经环境变量给出;没有就没有全局技能
+//	bot      <工作区>/.ada/bot-skills ← 只给这个机器人
+//	workspace <工作区>/skills         ← 给这个工作区里的一切
+//	plugin   各插件包里的 skills/     ← 由清单声明,见 applyPluginSkills
+//
+// 三者都是**绝对路径**:技能目录可能在虚拟根之外,靠 fs 的虚拟路径表达不了,
+// 所以 fs-local 拿到一份只读白名单(readRoots)才读得到。
+const (
+	// SkillGlobalEnv 指向全局技能目录(绝对路径)。
+	SkillGlobalEnv = "ADA_SKILL_GLOBAL"
+	// SkillBotEnv 覆盖「每个机器人私有技能目录」的默认位置。
+	SkillBotEnv = "ADA_SKILL_BOT"
+)
+
+// skillScopes 是算出来的四个作用域目录(plugin 由清单逐个给,这里只给前三个)。
+type skillScopes struct {
+	Global    string
+	Bot       string
+	Workspace string
+}
+
+// resolveSkillScopes 按工作区与宿主环境算出三个作用域目录。
+func resolveSkillScopes(workspace string, getenv func(string) string) skillScopes {
+	var sc skillScopes
+	if strings.TrimSpace(workspace) != "" {
+		abs, err := filepath.Abs(workspace)
+		if err == nil {
+			sc.Workspace = filepath.Join(abs, "skills")
+			sc.Bot = filepath.Join(abs, ".ada", "bot-skills")
+		}
+	}
+	if getenv != nil {
+		if v := strings.TrimSpace(getenv(SkillGlobalEnv)); v != "" {
+			if abs, err := filepath.Abs(v); err == nil {
+				sc.Global = abs
+			}
+		}
+		if v := strings.TrimSpace(getenv(SkillBotEnv)); v != "" {
+			if abs, err := filepath.Abs(v); err == nil {
+				sc.Bot = abs
+			}
+		}
+	}
+	return sc
+}
+
+// applySkillScopes 把四个作用域的技能交给 skill-helper,并给 fs-local 一份只读白名单。
+//
+// 技能目录由**宿主读**:作用域目录是宿主绝对路径,而 ada:fs 只认虚拟根;
+// 让 JS 拿绝对路径去读要穿过 seam/chain 与沙箱策略,既多一层不确定性,
+// 也把「只读技能目录」和「可写工作区」混在同一个通道里。宿主本来就在装配时
+// 拿着工作区与插件目录,直接读更稳。
+//
+// fs-local 的 readRoots 仍然注入:技能正文里可能引用同目录的附带文件,
+// 那些读取仍走 ada:fs。
+func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, warnf func(string, ...any)) []string {
+	roots := make([]string, 0, 3)
+	if sc.Global != "" {
+		roots = append(roots, sc.Global)
+	}
+	if sc.Bot != "" {
+		roots = append(roots, sc.Bot)
+	}
+	if sc.Workspace != "" {
+		roots = append(roots, sc.Workspace)
+	}
+	if len(roots) == 0 {
+		return nil
+	}
+
+	// 每个作用域目录下的一层子目录就是一个技能(有 SKILL.md 才算)。
+	var entries []map[string]any
+	for _, item := range []struct{ scope, dir string }{
+		{"global", sc.Global},
+		{"bot", sc.Bot},
+		{"workspace", sc.Workspace},
+	} {
+		entries = append(entries, readSkillDir(item.scope, item.dir, warnf)...)
+	}
+
+	for _, m := range manifests {
+		switch {
+		case m == nil:
+			continue
+		case m.ID == "skill-helper":
+			if len(entries) > 0 {
+				setManifestConfig(m, "skillEntries", entries)
+			}
+			// 新建技能只能写工作区:绝对作用域目录在 fs 虚拟根之外,只读。
+			if sc.Workspace != "" {
+				setManifestConfig(m, "scaffold", "/workspace/skills")
+			}
+		case m.ID == "fs-local":
+			all := append([]string(nil), roots...)
+			for _, p := range manifests {
+				if p != nil && len(p.Skills) > 0 && p.Dir != "" {
+					all = append(all, filepath.Join(p.Dir, "skills"))
+				}
+			}
+			setManifestConfig(m, "readRoots", all)
+		}
+	}
+	return roots
+}
+
+// skillSideFiles 列出技能目录里的附带文件(不含 SKILL.md),相对技能目录。
+//
+// 递归一层不够用:references/ 与 scripts/ 是子目录,所以整棵走一遍,
+// 但设上限防止某个技能目录被塞成仓库。
+func skillSideFiles(dir string) []string {
+	const maxFiles = 60
+	out := make([]string, 0, 8)
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d == nil {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if name == "SKILL.md" || name == "skill.md" {
+			return nil
+		}
+		rel, rerr := filepath.Rel(dir, p)
+		if rerr != nil {
+			return nil
+		}
+		out = append(out, filepath.ToSlash(rel))
+		if len(out) >= maxFiles {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return out
+}
+
+// readSkillDir 读一个作用域目录下的所有技能。
+//
+// 目录不存在是正常的(用户没建过),不告警;读单个 SKILL.md 失败才告警,
+// 否则「技能少了」会没人知道为什么。
+func readSkillDir(scope, dir string, warnf func(string, ...any)) []map[string]any {
+	if strings.TrimSpace(dir) == "" {
+		return nil
+	}
+	subs, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(subs))
+	for _, sub := range subs {
+		if !sub.IsDir() {
+			continue
+		}
+		skillDir := filepath.Join(dir, sub.Name())
+		var path string
+		for _, name := range []string{"SKILL.md", "skill.md"} {
+			cand := filepath.Join(skillDir, name)
+			if info, serr := os.Stat(cand); serr == nil && !info.IsDir() {
+				path = cand
+				break
+			}
+		}
+		if path == "" {
+			// 没有 SKILL.md 的子目录不是技能,但要让人看见:静默跳过会让
+			// 「我明明放了技能」查不出原因。
+			out = append(out, map[string]any{
+				"scope":   scope,
+				"id":      sub.Name(),
+				"path":    filepath.ToSlash(skillDir),
+				"problem": "缺少 SKILL.md",
+			})
+			continue
+		}
+		data, rerr := os.ReadFile(path)
+		if rerr != nil {
+			if warnf != nil {
+				warnf("读取技能 %s/%s 失败: %v", scope, sub.Name(), rerr)
+			}
+			continue
+		}
+		out = append(out, map[string]any{
+			"scope": scope,
+			"id":    sub.Name(),
+			"path":  filepath.ToSlash(path),
+			"body":  string(data),
+			// 附带文件也由宿主列:技能目录是宿主绝对路径,插件侧读不到。
+			"files": skillSideFiles(skillDir),
+		})
+	}
+	return out
 }
 
 // PermissionEnv 是宿主为每个机器人选择权限档位的环境变量。
