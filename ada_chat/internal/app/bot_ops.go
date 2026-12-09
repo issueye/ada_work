@@ -13,8 +13,16 @@ import (
 	"unicode/utf8"
 )
 
-// MaxBotMessageRunes 是一条跨机器人消息的正文上限;它是交互消息,不是文件传输。
-const MaxBotMessageRunes = 8000
+// MaxBotMessageRunes 是一条跨机器人消息的正文上限。
+//
+// 早先取 8000,把「机器人之间转发一份资料汇总」这种正常用法挡在门外
+// (用户看到的「回复内容被截断」就是它)。它是**防护**,不是交互语的语体约束:
+// 真正的失控是拿它当文件传输灌几十 MB,而不是 3 万字的情报。
+// 放到 256 KiB 级的 1/8:既容得下长文档,又仍能挡住整文件灌入。
+//
+// 与 inject 侧的兜底上限(app.MaxInjectedContextRunes、bot.maxContextReportRunes)
+// 同一口径:限高靠 UI 的 Scroll,不靠丢数据。
+const MaxBotMessageRunes = 64 << 10
 
 // MaxBots 是工作台里机器人数量上限。机器人各自带进程,不设上限时一个循环里的
 // agent 可以无限拉起子进程;这个值只约束 agent 新建(bot/add),用户手动添加不受限。
@@ -151,35 +159,42 @@ func (a *App) SendBotMessage(fromID, fromSessionID, toID int, text string, newSe
 
 	body := "【来自 " + from.Name + "】" + text
 	res := BotSendResult{To: botOpsInfo(a, to, false), SessionID: s.ID, Waiting: await}
-	if s.Running() {
-		// 跨机器人回复直接插入目标当前回合，不再排到「待发送」等本轮结束。
-		// 只有目标没有运行中的可注入回合（或 agent 不支持 session/inject）时才退回队列。
-		injected := false
-		if err := a.InsertContext(s.ID, body, "来自 "+from.Name); err == nil {
-			injected = true
-			s.Updated = a.now()
-			a.persist()
-			if await {
-				turn := lastTurnID(s)
-				a.bindWaitTurn(wait.ID, turn)
-				a.wakeIfTurnFinished(toID, s, turn)
-			}
+
+	// 先尝试注入,而不是先看 s.Running() 再决定:
+	//
+	// s.Running() 只认「最后一条消息是正在生成的 assistant」,而目标常常处于
+	// 「刚被唤醒、正在等模型第一步」或「工具执行中、最后一条还是 user」——
+	// 这些时候回合是活的、可以注入,单看消息形态却会判成 false,
+	// 于是消息被当成新一轮发出去或排进队列,用户还得手动点「插入」。
+	// 顺序改成:能注入就注入(回合还在);不能注入才发新一轮。
+	injected := false
+	if err := a.InsertContext(s.ID, body, "来自 "+from.Name); err == nil {
+		injected = true
+		s.Updated = a.now()
+		a.persist()
+		if await {
+			turn := lastTurnID(s)
+			a.bindWaitTurn(wait.ID, turn)
+			a.wakeIfTurnFinished(toID, s, turn)
 		}
-		if !injected {
-			// 排队消息带等待标记:真正被发出、绑定到某一轮之后才可能唤醒发起方。
+	}
+	if !injected {
+		if s.Running() {
+			// 回合在跑但 agent 不支持 session/inject:排进待发送,本轮结束后由
+			// drainQueue 发出。排队消息带等待标记,绑定到某一轮之后才可能唤醒发起方。
 			s.enqueue(body, wait.ID)
 			s.Updated = a.now()
 			a.persist()
 			res.Queued = true
-		}
-	} else {
-		a.sendText(s, body, nil)
-		if await {
-			turn := lastTurnID(s)
-			a.bindWaitTurn(wait.ID, turn)
-			// 发送当场失败(进程没起来/没有引擎)时这一轮已经结束;
-			// 此刻绑定后再唤醒一次,免得发起方等到 TTL 超时。
-			a.wakeIfTurnFinished(toID, s, turn)
+		} else {
+			a.sendText(s, body, nil)
+			if await {
+				turn := lastTurnID(s)
+				a.bindWaitTurn(wait.ID, turn)
+				// 发送当场失败(进程没起来/没有引擎)时这一轮已经结束;
+				// 此刻绑定后再唤醒一次,免得发起方等到 TTL 超时。
+				a.wakeIfTurnFinished(toID, s, turn)
+			}
 		}
 	}
 	// 用户不在目标会话上时给未读标记,让侧栏能提示收到跨机器人消息。

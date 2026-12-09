@@ -17,9 +17,17 @@ import (
 	"ada_chat/internal/app"
 )
 
-// maxContextReportRunes 是「上下文注入」上报正文的上限:注入段可能很长,
-// 宿主只需要够回看的量(与 acpmap 的口径一致)。
-const maxContextReportRunes = 8000
+// maxContextReportRunes 是「上下文注入」上报正文的兜底上限。
+//
+// 它是**防护**,不是产品行为:早先取 8000 并据此截断,结果一条正常的检索
+// 结果(截图里那条几千字的资料汇总)在界面上被腰斩成「…(已截断)」,
+// 用户看不到自己注入的内容。注入正文本来就该完整可回看——
+// 真正需要节制的是默认展示高度,那由 UI 的 Scroll 限高负责,
+// 不该靠丢数据实现。
+//
+// 放到 256 KiB 级:足以容纳长文档,又仍能挡住把整个会话/文件灌进一条 Part
+// 的失控情况(AGENTS §5.6 禁止把 > 256 KiB 的对象塞进 JSON 边界)。
+const maxContextReportRunes = 128 << 10
 
 // rpcUpdate 处理一条控制层更新。没有会话绑定时丢弃:回放期间没有绑定,
 // 与 ACP 路径一致,界面继续用本机消息。

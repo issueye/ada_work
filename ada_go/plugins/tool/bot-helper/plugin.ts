@@ -17,7 +17,10 @@ const UPDATE_TOOL = "bot_update"
 const WAKE_TOOL = "bot_wake"
 
 const EXTENSION = "bot"
-const MAX_SEND_RUNES = 8000
+// MAX_SEND_RUNES 与宿主 app.MaxBotMessageRunes 同一口径:早先都是 8000,
+// 把「转发一份资料汇总」这种正常用法挡在门外(界面上表现为回复被截断)。
+// 它是防护,不是语体约束:要挡的是整文件灌入,不是 3 万字的情报。
+const MAX_SEND_RUNES = 64 << 10
 const MAX_WAKE_RUNES = 4000
 const MAX_READ_RUNES = 32000
 const MAX_MESSAGE_RUNES = 1500

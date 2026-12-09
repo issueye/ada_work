@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -68,25 +69,33 @@ func TestInjectQueuedContext(t *testing.T) {
 	if external.Kind != PartContext || external.Text != "自动化脚本" || external.Detail != "外部补充：先跑测试" {
 		t.Fatalf("InsertContext 应落下来源标签与正文: %+v", external)
 	}
-	// 未知会话与没在生成的会话都拒绝，调用方据此退回排队或提示。
+	// 未知会话与「引擎明确拒绝」都拒绝，调用方据此退回排队或提示。
 	if err := a.InsertContext(99, "x", "y"); err == nil {
 		t.Fatal("未知会话应拒绝")
 	}
+	// 判据是**引擎**能否注入,不是消息形态:回合刚发出去(最后一条还是 user)、
+	// 或工具执行中,Streaming 可能是 false 但仍可把上下文并进下一次组装——
+	// 那正是用户要的「回复主动插入」。所以这里不再用 Streaming=false 当拒绝条件,
+	// 改成让引擎报错(它才是真正知道回合死活的那一层)。
 	s.Messages[1].Streaming = false
+	a.Engine = &injectEngine{err: errors.New("当前没有运行中的回合")}
 	if err := a.InsertContext(s.ID, "x", "y"); err == nil {
-		t.Fatal("没有运行中的回合应拒绝")
+		t.Fatal("引擎拒绝注入时应拒绝")
 	}
+	a.Engine = &injectEngine{}
 	s.Messages[1].Streaming = true
 
-	// 不在运行中：保留排队，返回明确错误。
+	// 引擎明确拒绝(回合真的结束了):保留排队,返回明确错误。
 	s.Messages[1].Streaming = false
 	s.Queue = []string{"稍后"}
+	a.Engine = &injectEngine{err: errors.New("当前没有运行中的回合")}
 	if err := a.InjectQueued(0); err == nil {
-		t.Fatal("非运行中应拒绝插入")
+		t.Fatal("引擎拒绝时不应插入")
 	}
 	if len(s.Queue) != 1 {
 		t.Fatalf("失败时不应丢掉排队消息: %+v", s.Queue)
 	}
+	a.Engine = &injectEngine{}
 
 	// agent 不支持：同样保留排队。
 	s.Messages[1].Streaming = true

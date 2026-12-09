@@ -752,8 +752,12 @@ func (a *App) NoteAgentContext(botID, turn int, in InjectedContext) {
 	})
 }
 
-// MaxInjectedContextRunes 是留存的上报正文上限:够回看,不把会话日志撑爆。
-const MaxInjectedContextRunes = 8000
+// MaxInjectedContextRunes 是留存的上报正文兜底上限。
+//
+// 与 agent 侧 update_map.maxContextReportRunes 同一口径、同一理由:
+// 这是防护(挡住失控的整文件灌入),不是产品截断。正常长度的注入正文
+// 必须完整可回看——限高靠 UI 的 Scroll,不靠丢数据。
+const MaxInjectedContextRunes = 128 << 10
 
 // InjectContextText 把用户输入的一段上下文插入当前运行中的回合。
 func (a *App) InjectContextText(text string) error {
@@ -770,12 +774,19 @@ func (a *App) injectContext(s *Session, text, label string) error {
 	if text == "" {
 		return fmt.Errorf("上下文不能为空")
 	}
-	if !s.Running() {
-		return fmt.Errorf("当前没有运行中的回合")
-	}
 	engine, ok := a.Engine.(BotContextEngine)
 	if !ok {
 		return fmt.Errorf("当前 agent 不支持插入上下文")
+	}
+	// 判据交给引擎:`Session.Running()` 只认「最后一条消息是 streaming 的
+	// assistant」,而回合刚发出去(最后一条还是 user)、或工具执行中都仍可注入——
+	// 那正是「并进下一次组装」的语义。用消息形态当闸门会让这些时刻的回复
+	// 被误判成「本轮已结束」,转而开新一轮或排进待发送(用户要手动点「插入」)。
+	//
+	// 注入目标:优先落到正在生成的那条 assistant(过程行挂在它上面);
+	// assistant 还没建出来时落到最近一条消息,界面照样能看到「上下文注入 · 来源」。
+	if err := engine.InjectContext(s.ID, text); err != nil {
+		return err
 	}
 	var target *Message
 	for i := len(s.Messages) - 1; i >= 0; i-- {
@@ -784,11 +795,15 @@ func (a *App) injectContext(s *Session, text, label string) error {
 			break
 		}
 	}
-	if target == nil {
-		return fmt.Errorf("没有正在生成的回合")
+	if target == nil && len(s.Messages) > 0 {
+		target = s.Messages[len(s.Messages)-1]
 	}
-	if err := engine.InjectContext(s.ID, text); err != nil {
-		return err
+	if target == nil {
+		// 引擎接受了注入但没有可挂的消息:不该发生(空会话引擎会拒绝),
+		// 但真出现时宁可少一行展示,也不要把注入算失败——正文已经进去了。
+		s.Updated = a.now()
+		a.persist()
+		return nil
 	}
 	// Detail 留住插入的正文，界面才能展开回看，而不只是看到一个「来自谁」的标签。
 	// 默认收起:与工具/思考行一致,过程区只多一行,想看内容再点开。
