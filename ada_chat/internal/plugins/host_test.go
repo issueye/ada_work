@@ -90,16 +90,6 @@ func TestBuiltinManifests(t *testing.T) {
 	}
 }
 
-// hasCapability 是清单 caps 的包含判断(测试用)。
-func hasCapability(caps []string, want string) bool {
-	for _, c := range caps {
-		if c == want {
-			return true
-		}
-	}
-	return false
-}
-
 func TestPluginTrustFromIndex(t *testing.T) {
 	t.Setenv("ADA_CHAT_PLUGIN_KEYS", "")
 	root := t.TempDir()

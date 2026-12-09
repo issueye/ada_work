@@ -28,6 +28,11 @@ const (
 	SlotMessageRenderer = "message.renderer"   // 自定义消息渲染
 	SlotSettingsTab     = "settings.tab"       // 设置页签
 	SlotCommand         = "command"            // 命令面板条目
+	// SlotPageMain 是「整页」:接管宿主的主内容区(旁边通常还留着导航)。
+	// 与弹窗的区别是「换一块区域、随时可以返回」,而不是「盖住一切、必须先处理」。
+	SlotPageMain = "page.main"
+	// SlotDrawerRight 是「右侧抽屉」:滑出、不铺遮罩、不抢主区输入。
+	SlotDrawerRight = "drawer.right"
 )
 
 // Contribution 是插件声明的一个槽位贡献(旧清单的 slots 字段类型)。

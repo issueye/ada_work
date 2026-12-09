@@ -97,9 +97,29 @@ plugins/<id>/
 
 - 组件放 `<id>/ui/*.aui`（`ui.dir`，缺省 `ui`）；顶层 `entry` 是后端入口，**不是组件名**。
 - 桌面宿主槽位（`ui.slots[].slot`）：`sidebar.item`、`composer.action`、`chat.header`、
-  `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层），以及输入框
+  `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层），
+  **`page.main`（整页）**、**`drawer.right`（右侧抽屉）**，以及输入框
   上方浮动区的 `composer.above.left` / `composer.above.center` / `composer.above.right`
   （同一行左/中/右三段）与 `composer.above.row`（整行，独占一行）。
+
+### 整页与抽屉（`page.main` / `drawer.right`）
+
+这两种槽位都要**插件主动请求**才会显示，且同一时刻只允许一个插件占用：
+
+| 槽位 | 形态 | 打开 / 关闭 | 宿主画的逃生入口 |
+|---|---|---|---|
+| `page.main` | 接管窗口右侧主区，侧栏保留 | `ctx.emitHost('page.open')` / `'page.close'` | 页顶「← 返回对话」 |
+| `drawer.right` | 右侧滑出、不铺遮罩、不抢主区输入 | `ctx.emitHost('drawer.open')` / `'drawer.close'` | 抽屉标题栏「×」 |
+
+规则：
+
+1. **不抢占**：已被别的插件占用时，后到的 `open` 被拒（打日志），用户正在看的页不会被换掉。
+2. **只有占用者能关自己**：`close` 发别人的槽位无效。
+3. **宿主可强制收回**：用户点逃生入口时宿主直接收回，再给插件发一次 `close` 让它收尾。
+4. **组件照常渲染，但开合由宿主决定**：组件收到 `close` 事件后应清掉内部 `open` 状态。
+5. 与 `dialog.layer` 的分工：模态弹窗是「盖住一切、必须先处理」；整页/抽屉是
+   「换一块区域、随时可返回」。需要用户在旁边继续对话的，用抽屉。
+
 - `ui.capabilities` 是桌面宿主服务白名单（`service.method`），**不进入** `caps`；
   `caps` 必须另写 `"ui"`，安装同意页据此展示「会往界面里放东西」。
 - `kind:"ui"` 表示纯界面；它不能出现在 agent preset（计划期报 `ui-plugin`），

@@ -226,6 +226,11 @@ func (u *UI) Root(c *mui.Context) {
 		u.titleBar(c)
 		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
 			u.sidebar(c)
+			// 整页槽位:有插件占着 page.main 时,主区换它的页;否则是对话。
+			// 侧栏一直保留——用户要能随时切机器人/会话,而不是被锁在一页里。
+			if u.pluginPage(c) {
+				return
+			}
 			u.chatPanel(c)
 		})
 		u.settingsDialog(c)
@@ -250,6 +255,8 @@ func (u *UI) Root(c *mui.Context) {
 		u.flushNotices(c)
 		u.flushBundleToast(c)
 		u.subagentDrawer(c)
+		// 插件抽屉:与子代理抽屉同一形态(右侧滑出、不铺遮罩)。
+		u.pluginDrawer(c)
 		// 插件自绘弹窗:宿主只提供这层常驻画布,开合与内容都归插件。
 		u.pluginSlot(c, plugins.SlotDialogLayer)
 		feedback.ToastHost(c, feedback.ToastHostProps{})

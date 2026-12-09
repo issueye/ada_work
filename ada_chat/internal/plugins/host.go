@@ -51,6 +51,28 @@ var slots = []string{
 // 与 settings.tab 等内联槽位不同,这里的组件画在窗口 overlay 层上。
 const SlotDialogLayer = "dialog.layer"
 
+// SlotPageMain 是「整页」槽位:插件接管窗口右侧的主内容区(对话区),
+// 侧栏保留,用户可以继续切机器人/会话。同一时刻只允许一个插件占着它。
+//
+// 与 dialog.layer 的分工:模态弹窗是「盖住一切、必须处理完才能走」;
+// 整页是「换一块主区域、随时可以返回对话」。所以宿主在页顶画一条自己的返回栏——
+// 插件忘了做退出入口时,用户也不会被困住。
+const SlotPageMain = "page.main"
+
+// SlotDrawerRight 是「右侧抽屉」槽位:从右侧滑出、不铺遮罩、不抢主对话的输入,
+// 与宿主自己的子代理抽屉同一形态。适合「一边看主对话一边浏览」的场景
+// (日志、文件树、任务详情)。同一时刻只允许一个插件占着它。
+const SlotDrawerRight = "drawer.right"
+
+// 插件请求宿主切页/开抽屉的事件名。插件用 ctx.emitHost(name) 发出,
+// 宿主只认发件人自己的槽位——A 插件不能替 B 插件开抽屉。
+const (
+	EventPageOpen    = "page.open"
+	EventPageClose   = "page.close"
+	EventDrawerOpen  = "drawer.open"
+	EventDrawerClose = "drawer.close"
+)
+
 // SlotBotMenu 是机器人右键菜单的扩展点位:插件在 ui.slots 里用
 // { slot: "bot.menu", component, title } 贡献一条菜单项。宿主只拿 title 画菜单,
 // 选中后通过 EmitTo(plugin, "bot.menu", { bot, component }) 通知插件;
@@ -143,6 +165,13 @@ type Host struct {
 	themeID string
 	askID   string
 	stopped bool
+
+	// pageOwner/drawerOwner 是当前占用 page.main / drawer.right 的插件 id。
+	//
+	// 用 atomic 而不是 mu:UI 线程每帧都要读它,不能和插件线程抢同一把锁。
+	// 空串表示没人占用(主区回到对话)。
+	pageOwner   atomic.Pointer[string]
+	drawerOwner atomic.Pointer[string]
 }
 
 // New 创建插件宿主(尚不装载插件)。dispatch 是宿主用来把改动送回 UI 线程的函数。
@@ -173,7 +202,8 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
 	}
 	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa}
-	allSlots := append(append([]string(nil), slots...), SlotTodoPanel, SlotComposerStats, SlotDialogLayer, SlotBotMenu)
+	allSlots := append(append([]string(nil), slots...), SlotTodoPanel, SlotComposerStats,
+		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight)
 	for _, s := range allSlots {
 		if err := aa.RegisterSlot(s); err != nil {
 			_ = aa.Stop()
@@ -639,10 +669,127 @@ func (h *Host) onUI(fn func()) {
 // onPluginEvent 处理插件 ctx.emitHost 发来的事件(独立 goroutine)。
 func (h *Host) onPluginEvent(pluginID, event string, payload any) {
 	switch event {
+	case EventPageOpen, EventPageClose, EventDrawerOpen, EventDrawerClose:
+		// 只认发件人自己的槽位:A 插件不能替 B 插件开抽屉。
+		// 同一个插件重复 open 是幂等的(插件常常在挂载时就请求一次)。
+		h.setSlotOwner(event, pluginID)
 	case "command":
 		log.Printf("[plugin:%s] command %v", pluginID, payload)
 	default:
 		log.Printf("[plugin:%s] event %s %v", pluginID, event, payload)
+	}
+}
+
+// OpenPage 让某个插件占住整页(page.main)。
+//
+// 两个来源共用它:插件自己 emitHost("page.open"),或宿主从菜单/命令里
+// 主动打开某插件的页(宿主知道插件 id,不需要插件先自报)。
+// 返回 false 表示被别的插件占着,没抢。
+func (h *Host) OpenPage(pluginID string) bool {
+	return h.setSlotOwner(EventPageOpen, pluginID)
+}
+
+// OpenDrawer 让某个插件占住右侧抽屉(drawer.right);语义同 OpenPage。
+func (h *Host) OpenDrawer(pluginID string) bool {
+	return h.setSlotOwner(EventDrawerOpen, pluginID)
+}
+
+// setSlotOwner 处理插件对 page/drawer 的占用请求,并请求一帧重绘。
+//
+// 冲突语义:已被别的插件占用时**拒绝**并记日志,不做抢占——抢占会让用户
+// 正在看的页在无提示的情况下被换掉。要换必须由当前占用者先 close。
+// 返回值表示这次请求是否生效。
+func (h *Host) setSlotOwner(event, pluginID string) bool {
+	if pluginID == "" {
+		return false
+	}
+	var (
+		slot  *atomic.Pointer[string]
+		label string
+		open  bool
+	)
+	switch event {
+	case EventPageOpen, EventPageClose:
+		slot, label, open = &h.pageOwner, "整页", event == EventPageOpen
+	case EventDrawerOpen, EventDrawerClose:
+		slot, label, open = &h.drawerOwner, "抽屉", event == EventDrawerOpen
+	default:
+		return false
+	}
+	cur := ownerOf(slot)
+	if open {
+		if cur != "" && cur != pluginID {
+			log.Printf("[plugin:%s] 请求打开%s被拒:已被 %s 占用", pluginID, label, cur)
+			return false
+		}
+		slot.Store(&pluginID)
+	} else {
+		// 关别人的槽位无效:只有占用者能关自己。
+		if cur != "" && cur != pluginID {
+			return false
+		}
+		slot.Store(nil)
+	}
+	log.Printf("[plugin:%s] %s %s", pluginID, label, map[bool]string{true: "打开", false: "关闭"}[open])
+	if h.dispatch != nil {
+		// UI 线程改状态后要重绘:layout 的取舍在 Root 里做。
+		h.dispatch(func() {})
+	}
+	return true
+}
+
+// ownerOf 读一个所有权指针;nil 表示空闲。
+func ownerOf(p *atomic.Pointer[string]) string {
+	if v := p.Load(); v != nil {
+		return *v
+	}
+	return ""
+}
+
+// PageOwner 返回当前占用整页的插件 id;空串表示主区显示对话。
+//
+// 只在 UI 线程调用(每帧一次),不要阻塞。
+func (h *Host) PageOwner() string {
+	if h == nil {
+		return ""
+	}
+	return ownerOf(&h.pageOwner)
+}
+
+// DrawerOwner 返回当前占用右侧抽屉的插件 id;空串表示没有抽屉。
+func (h *Host) DrawerOwner() string {
+	if h == nil {
+		return ""
+	}
+	return ownerOf(&h.drawerOwner)
+}
+
+// ClosePage 让宿主主动收回整页(用户点返回栏时调用),不等插件自己 close。
+//
+// 插件的状态里可能还认为自己是打开的,所以同时给它发一次 page.close 事件
+// 让它自己收尾(清内部 state、停止轮询)。
+func (h *Host) ClosePage() {
+	owner := h.PageOwner()
+	if owner == "" {
+		return
+	}
+	h.pageOwner.Store(nil)
+	_ = h.adat.EmitTo(owner, EventPageClose, nil)
+	if h.dispatch != nil {
+		h.dispatch(func() {})
+	}
+}
+
+// CloseDrawer 让宿主主动收回抽屉(用户点关闭按钮或按 Esc 时调用)。
+func (h *Host) CloseDrawer() {
+	owner := h.DrawerOwner()
+	if owner == "" {
+		return
+	}
+	h.drawerOwner.Store(nil)
+	_ = h.adat.EmitTo(owner, EventDrawerClose, nil)
+	if h.dispatch != nil {
+		h.dispatch(func() {})
 	}
 }
 
