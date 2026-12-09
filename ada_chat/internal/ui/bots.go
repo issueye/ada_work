@@ -471,6 +471,7 @@ func (u *UI) openBotDialog() {
 	icon := botGlyphs[0].key
 	u.botEditID = 0
 	u.botTeamID = 0
+	u.botTeamPick = 0
 	u.botDraft = app.Bot{
 		Workspace:  u.App.Workspace,
 		Icon:       icon,
@@ -598,8 +599,29 @@ func (u *UI) botDialog(c *mui.Context) {
 		c.Invalidate()
 		return
 	}
+	// 表单里选了项目组:机器人已建成,再补成员身份。
+	//
+	// 这里与 CreateTeamMember 的差别是顺序:先 AddBot 再入组,进程会用非团队身份起一次、
+	// 入组时被停掉重启(cwd 换成项目组基准工作区)。换来的是「入组失败不必回滚机器人」——
+	// 组满/已在别的组这类错误只影响成员身份,机器人本身仍然可用。失败要明说并保留表单,
+	// 不能让用户以为它进了组。
+	picked := u.botTeamPick
+	if err == nil && teamID == 0 && picked != 0 {
+		if joinErr := u.App.AddTeamMember(picked, bot.ID); joinErr != nil {
+			u.botUp = false
+			u.botTeamPick = 0
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title:       "机器人已添加，但没能加入项目组",
+				Description: bot.Name + "：" + joinErr.Error(),
+				Type:        feedback.ToastWarning,
+			})
+			u.App.OpenBotChat(bot.ID)
+			return
+		}
+	}
 	u.botUp = false
 	u.botTeamID = 0
+	u.botTeamPick = 0
 	if teamID != 0 {
 		if team := u.App.TeamByID(teamID); team != nil {
 			// 等组员表单退场后再回团队页（团队页本来就开着时这个调用是幂等的）；
@@ -710,6 +732,14 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			botField(c, tk, "权限", false, "决定它能改哪些文件、能不能执行命令；改档位会重启它的进程", func() {
 				u.botPermissionPicker(c, tk)
 			})
+			// 只有「添加」能选项目组：编辑时不提供，因为成员身份由团队页管
+			// （已有 AddTeamMember/RemoveTeamMember），在这里改会让两处入口互相打架。
+			// 从团队页「创建组员」进来时 botTeamID 已定，也不再给选择。
+			if u.botEditID == 0 && u.botTeamID == 0 && len(u.App.Teams) > 0 {
+				botField(c, tk, "项目组", false, "加入后它的进程在项目组基准工作区里启动；组里还没有 leader 时它成为 leader", func() {
+					u.botTeamPicker(c)
+				})
+			}
 			botField(c, tk, "介绍", false, "一句话说明它擅长什么", func() {
 				field.TextArea(c, &d.Description, field.TextAreaProps{
 					Variant: field.InputOutlined, Placeholder: "例如：帮我读代码，算清楚每一步",
@@ -719,6 +749,39 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			botField(c, tk, "图标", false, "挑一个一眼认得出的符号", func() { u.iconPicker(c, tk) })
 		})
 	}
+}
+
+// botTeamPicker 是「添加机器人」表单里的项目组选择:第一项「不加入」,其余是现有项目组。
+//
+// 它只决定保存后要不要顺带调用 AddTeamMember;机器人记录本身仍走 AddBot。
+// 不直接把 Bot.TeamID 塞进草稿,是因为入组有校验(不能同时在两个组、成员上限)
+// 且会停一次进程——那属于 App 的方法,不属于表单。
+func (u *UI) botTeamPicker(c *mui.Context) {
+	options := []field.SelectOption{{Value: "", Label: "不加入项目组"}}
+	for _, t := range u.App.Teams {
+		label := t.Name
+		if len(t.Members) >= app.MaxTeamMembers {
+			// 满了就别让用户白填一遍表单再报错。
+			label += "（成员已满）"
+		}
+		options = append(options, field.SelectOption{Value: strconv.Itoa(t.ID), Label: label})
+	}
+	// 选中值用字符串承载 Select,回写时再解析回 int;非法值一律当「不加入」。
+	current := ""
+	if u.botTeamPick != 0 {
+		current = strconv.Itoa(u.botTeamPick)
+	}
+	mui.Column(c).Gap(4).Children(func() {
+		field.Select(c, &current, field.SelectProps{
+			Variant: field.InputOutlined, Options: options, Placeholder: "不加入项目组",
+		}).Label("项目组")
+		id, err := strconv.Atoi(strings.TrimSpace(current))
+		if err != nil || id <= 0 || u.App.TeamByID(id) == nil {
+			u.botTeamPick = 0
+			return
+		}
+		u.botTeamPick = id
+	})
 }
 
 // botField 是对话框里紧凑的一栏：标题、说明在上，控件在下。

@@ -118,18 +118,18 @@ type UI struct {
 
 	// 插件列表弹窗:桌面已装载的 UI 插件 + 当前机器人报告的 agent 插件。
 	pluginListUp bool
-	// 定时任务对话框:当前草稿与校验错误。
-	schedUp                            bool
-	schedTitle, schedCron, schedPrompt string
-	schedErr                           string
 
 	botDraft  app.Bot
 	botEditID int
 	// botTeamID 非零表示这次创建是在给哪个项目组建组员：保存后自动入组，
 	// 组里还没有 leader 时它就是 leader。
 	botTeamID int
-	botErr    string
-	botDirErr string
+	// botTeamPick 是「添加机器人」表单里选中的项目组 id；0 表示不加入任何项目组。
+	// 它与 botTeamID 是两件事：botTeamID 由团队页入口写死（表单不可改），
+	// botTeamPick 由用户在表单里选，选中后走 AddBot + AddTeamMember。
+	botTeamPick int
+	botErr      string
+	botDirErr   string
 	// botEnvRows/botEnvErr 是「环境变量」编辑器的行与校验错误。
 	botEnvRows []botEnvRow
 	botEnvErr  string
@@ -250,7 +250,6 @@ func (u *UI) Root(c *mui.Context) {
 		u.flushNotices(c)
 		u.flushBundleToast(c)
 		u.subagentDrawer(c)
-		u.scheduleDialog(c)
 		// 插件自绘弹窗:宿主只提供这层常驻画布,开合与内容都归插件。
 		u.pluginSlot(c, plugins.SlotDialogLayer)
 		feedback.ToastHost(c, feedback.ToastHostProps{})
