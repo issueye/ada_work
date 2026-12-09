@@ -123,6 +123,12 @@ type UI struct {
 	// 与插件自己占 page.main 互斥——宿主页优先,免得插件把列表盖掉。
 	pluginListPage bool
 
+	// skillDraft/skillUp/skillErr 是「新建技能」对话框:作用域(机器人/项目组/
+	// 组内成员)+ 内容,保存前会预览将写入哪些目录。
+	skillDraft app.SkillCreateInput
+	skillUp    bool
+	skillErr   string
+
 	botDraft  app.Bot
 	botEditID int
 	// botTeamID 非零表示这次创建是在给哪个项目组建组员：保存后自动入组，
@@ -257,6 +263,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.teamDeleteDialog(c)
 		u.contextDialog(c)
 		u.botDeleteDialog(c)
+		u.skillDialog(c)
 		u.approvalDialog(c)
 		u.bundleConfirmDialog(c)
 		u.flushDeferredDialog(c)
