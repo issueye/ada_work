@@ -415,6 +415,10 @@ func (a *App) RemoveTeamMember(teamID, botID int) error {
 }
 
 // SetTeamLeader 把 leader 转给现有成员，并同步 Members 里的 role。
+//
+// 同时要让缓存的 leader 会话失效:它属于上一任,继续留着会让聊天头部显示
+// 旧机器人。这里清掉 SessionID,由 OpenTeamChat 按新 leader 重新找/建,
+// 并把新 leader 的进程按团队工作区重启(他是成员的自动入组)。
 func (a *App) SetTeamLeader(teamID, botID int) error {
 	t := a.TeamByID(teamID)
 	if t == nil {
@@ -431,6 +435,11 @@ func (a *App) SetTeamLeader(teamID, botID int) error {
 		}
 	}
 	t.LeaderID = botID
+	// 缓存的会话若不属于新 leader,立刻清掉——不要等下一次 OpenTeamChat
+	// 才发现(它虽然也会自愈,但在此之前界面已经渲染过旧机器人了)。
+	if s := a.SessionByID(t.SessionID); s == nil || s.BotID != botID {
+		t.SessionID = 0
+	}
 	t.UpdatedAt = a.now()
 	a.persist()
 	return nil
@@ -462,18 +471,33 @@ func (a *App) TeamBots(id int) []*Bot {
 
 // OpenTeamChat 打开项目组的 leader 主会话；没有时新建一条。
 // 团队页/侧栏都用它，避免每次点项目组都新建会话。
+//
+// 不变量:缓存会话必须属于**当前** leader。
+// 换过 leader 之后,旧会话的 BotID 还是上一任——直接复用会让聊天头部继续显示
+// 旧机器人(界面报的现象:leader 已改成「项目经理」,标题旁仍写着「通用助手」)。
+// 所以这里比对 BotID,不匹配就丢掉缓存、按新 leader 重新找/建。
 func (a *App) OpenTeamChat(teamID int) *Session {
 	t := a.TeamByID(teamID)
 	if t == nil {
 		return nil
 	}
-	if s := a.SessionByID(t.SessionID); s != nil && s.TeamID == t.ID && !s.Archived {
+	if s := a.SessionByID(t.SessionID); s != nil && s.TeamID == t.ID && !s.Archived &&
+		s.BotID == t.LeaderID {
 		a.SelectSession(s.ID)
 		return s
 	}
 	leader := a.BotByID(t.LeaderID)
 	if leader == nil {
 		return nil
+	}
+	// 换 leader 前可能已经有他的会话(他先前以成员身份聊过):优先复用,
+	// 免得同一个机器人挂出两条「项目组 · X」。
+	if s := a.teamSessionOf(leader.ID, t.ID); s != nil {
+		t.SessionID = s.ID
+		t.UpdatedAt = a.now()
+		a.SelectSession(s.ID)
+		a.persist()
+		return s
 	}
 	s := &Session{
 		ID: a.id(), Title: "项目组 · " + t.Name, Preview: "项目组 leader 会话",
@@ -485,6 +509,16 @@ func (a *App) OpenTeamChat(teamID int) *Session {
 	a.SelectSession(s.ID)
 	a.persist()
 	return s
+}
+
+// teamSessionOf 找某个机器人在这个项目组里已有的未归档会话(最新的一条)。
+func (a *App) teamSessionOf(botID, teamID int) *Session {
+	for _, s := range a.Sessions {
+		if s != nil && s.BotID == botID && s.TeamID == teamID && !s.Archived {
+			return s
+		}
+	}
+	return nil
 }
 
 // stopForTeamWorkspaceChange 在成员加入/退出/换基准工作区时停掉旧进程:
