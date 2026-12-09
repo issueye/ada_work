@@ -38,22 +38,22 @@ func (f *fakeBotHost) Invoke(_ context.Context, sessionID, method string, params
 	out any) error {
 	f.invoked = true
 	f.method, f.session, f.params = method, sessionID, params
-	if method == "bot/list" && f.listErr != nil {
+	if method == "bot.list" && f.listErr != nil {
 		return f.listErr
 	}
 	var payload any
 	switch method {
-	case "bot/list":
+	case "bot.list":
 		payload = map[string]any{"bots": []map[string]any{
 			{"id": 1, "name": "小张", "workspace": "E:/a", "state": "运行中", "self": true},
 			{"id": 2, "name": "小李", "workspace": "E:/b", "state": "已停止", "waitingFor": []string{"小张"}},
 		}}
-	case "bot/send":
+	case "bot.send":
 		payload = map[string]any{
 			"to":        map[string]any{"id": 2, "name": "小张", "state": "运行中"},
 			"sessionId": 9, "queued": false, "waiting": params["await"] == true,
 		}
-	case "bot/read":
+	case "bot.read":
 		payload = map[string]any{
 			"to": map[string]any{"id": 2, "name": "小张", "state": "运行中"}, "sessionId": 9,
 			"messages": []map[string]any{
@@ -61,7 +61,7 @@ func (f *fakeBotHost) Invoke(_ context.Context, sessionID, method string, params
 				{"role": "assistant", "text": "收到", "streaming": true},
 			},
 		}
-	case "bot/search":
+	case "bot.search":
 		payload = map[string]any{
 			"query": params["query"], "total": 2, "scanned": 40, "truncated": false,
 			"hits": []map[string]any{
@@ -75,15 +75,15 @@ func (f *fakeBotHost) Invoke(_ context.Context, sessionID, method string, params
 				},
 			},
 		}
-	case "bot/add":
+	case "bot.add":
 		payload = map[string]any{"bot": map[string]any{
 			"id": 3, "name": "小林", "workspace": "E:/c", "permission": "workspace-write", "state": "启动中",
 		}}
-	case "bot/update":
+	case "bot.update":
 		payload = map[string]any{"bot": map[string]any{
 			"id": 2, "name": "新名字", "workspace": "E:/b", "permission": "workspace-write", "state": "运行中",
 		}}
-	case "bot/wake":
+	case "bot.wake":
 		payload = map[string]any{
 			"to":        map[string]any{"id": 2, "name": "小张", "state": "运行中"},
 			"sessionId": 9, "queued": false,
@@ -164,7 +164,7 @@ func TestTSBotHelperListSendRead(t *testing.T) {
 		!strings.Contains(botText(res), "当前") || !strings.Contains(botText(res), "等待唤醒") {
 		t.Fatalf("列表结果不符: %+v", res)
 	}
-	if fake.method != "bot/list" || fake.session != "s1" {
+	if fake.method != "bot.list" || fake.session != "s1" {
 		t.Fatalf("扩展调用参数不符: method=%s session=%s", fake.method, fake.session)
 	}
 
@@ -203,7 +203,7 @@ func TestTSBotHelperContextFind(t *testing.T) {
 			t.Fatalf("结果缺少 %q:\n%s", want, text)
 		}
 	}
-	if fake.method != "bot/search" || fake.session != "s1" {
+	if fake.method != "bot.search" || fake.session != "s1" {
 		t.Fatalf("应调用 bot/search 且绑定会话: method=%s session=%s", fake.method, fake.session)
 	}
 	if fake.params["query"] != "骨架" || fake.params["to"] != "小李" ||

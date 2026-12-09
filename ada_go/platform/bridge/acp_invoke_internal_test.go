@@ -75,11 +75,11 @@ func TestHostAcpInvokeBindsSessionAndHeartbeats(t *testing.T) {
 
 	call := tools.CallInfo{ID: "call-1", SessionID: "sess-1"}
 	out, err := hostAcpInvoke(context.Background(), reg, toolsReg, call, true,
-		"bot/list", `{"x":1}`, "等待 小张 完成…")
+		"bot.list", `{"x":1}`, "等待 小张 完成…")
 	if err != nil {
 		t.Fatalf("invoke 失败: %v", err)
 	}
-	if fake.method != "bot/list" || fake.params["x"] != float64(1) {
+	if fake.method != "bot.list" || fake.params["x"] != float64(1) {
 		t.Fatalf("方法/参数未透传: %s %+v", fake.method, fake.params)
 	}
 	if !strings.Contains(out, "小张") || !strings.Contains(out, "sess-1") {
@@ -96,12 +96,12 @@ func TestHostAcpInvokeBindsSessionAndHeartbeats(t *testing.T) {
 
 	// 参数自带 sessionId:拒绝;由端点统一注入。
 	if _, err := hostAcpInvoke(context.Background(), reg, toolsReg, call, true,
-		"bot/list", `{"sessionId":"fake"}`, ""); err == nil {
+		"bot.list", `{"sessionId":"fake"}`, ""); err == nil {
 		t.Fatal("自带 sessionId 应被拒绝")
 	}
 	// 没有当前工具调用:拒绝,不能凭空发扩展请求。
 	if _, err := hostAcpInvoke(context.Background(), reg, toolsReg, tools.CallInfo{}, false,
-		"bot/list", "{}", ""); err == nil || !strings.Contains(err.Error(), "缺少会话") {
+		"bot.list", "{}", ""); err == nil || !strings.Contains(err.Error(), "缺少会话") {
 		t.Fatalf("无会话应拒绝: %v", err)
 	}
 	// 结果必须是 JSON 对象,不是字符串数组。

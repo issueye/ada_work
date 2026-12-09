@@ -263,9 +263,11 @@ func TestACPInteropPermission(t *testing.T) {
 		t.Skip("未配置 ADA_ACP_INTEROP_AGENT / ADA_ACP_INTEROP_PRESET")
 	}
 	workspace := t.TempDir()
-	// 在统一插件目录上追加 approval-gate:让 tool_find 走 ACP 权限请求。
+	// 在统一插件目录上追加 approval-gate:让 tool_find 走控制协议权限请求。
+	// backend 必须与 control-rpc 注册的审批人名一致(ADR 0026;原 ACP 的 "acp-client" 已随适配层删除),
+	// 写错会定向到不存在的审批人,请求要么被默认审批人静默拒绝、要么根本不发生。
 	tmpPreset := interopPreset(t, preset, []string{"approval-gate"}, map[string]any{
-		"approval-gate": map[string]any{"tools": []string{"tool_find"}, "backend": "acp-client", "timeoutMs": 20000},
+		"approval-gate": map[string]any{"tools": []string{"tool_find"}, "backend": "control-rpc", "timeoutMs": 20000},
 	})
 	restoreState := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
 	t.Cleanup(restoreState)

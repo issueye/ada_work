@@ -235,7 +235,7 @@ export function apply(ctx: Ctx): void {
     },
     () =>
       withHelper("列出机器人失败", () => {
-        const out = invoke("bot/list", {}) as { bots?: Bot[] }
+        const out = invoke("bot.list", {}) as { bots?: Bot[] }
         return ok(listText(out.bots || []))
       }),
   )
@@ -267,7 +267,7 @@ export function apply(ctx: Ctx): void {
         const text = str(args && args.text)
         if (to === "") return failed("to 不能为空")
         if (text.trim() === "") return failed("text 不能为空")
-        const out = invoke("bot/send", {
+        const out = invoke("bot.send", {
           to,
           text,
           newSession: !!(args && args.newSession),
@@ -300,7 +300,7 @@ export function apply(ctx: Ctx): void {
       withHelper("读取消息失败", () => {
         const to = str(args && args.to).trim()
         if (to === "") return failed("to 不能为空")
-        const out = invoke("bot/read", {
+        const out = invoke("bot.read", {
           to,
           targetSessionId: Number(args && args.targetSessionId) || 0,
           limit: Number(args && args.limit) || 0,
@@ -331,7 +331,7 @@ export function apply(ctx: Ctx): void {
       withHelper("检索上下文失败", () => {
         const query = str(args && args.query).trim()
         if (query === "") return failed("query 不能为空")
-        const out = invoke("bot/search", {
+        const out = invoke("bot.search", {
           query,
           to: str(args && args.to).trim(),
           targetSessionId: Number(args && args.targetSessionId) || 0,
@@ -369,7 +369,7 @@ export function apply(ctx: Ctx): void {
       withHelper("添加机器人失败", () => {
         const name = str(args && args.name)
         if (name.trim() === "") return failed("name 不能为空")
-        const out = invoke("bot/add", {
+        const out = invoke("bot.add", {
           name,
           workspace: str(args && args.workspace),
           permission: str(args && args.permission),
@@ -440,7 +440,7 @@ export function apply(ctx: Ctx): void {
           changed.push("思考等级")
         }
         if (changed.length === 0) return failed("没有要修改的字段")
-        const out = invoke("bot/update", params) as UpdateResult
+        const out = invoke("bot.update", params) as UpdateResult
         return ok(updateText(out.bot || {}, changed))
       }),
   )
@@ -466,7 +466,7 @@ export function apply(ctx: Ctx): void {
       withHelper("唤醒失败", () => {
         const to = str(args && args.to).trim()
         if (to === "") return failed("to 不能为空")
-        const out = invoke("bot/wake", {
+        const out = invoke("bot.wake", {
           to,
           text: str(args && args.text),
           targetSessionId: Number(args && args.targetSessionId) || 0,

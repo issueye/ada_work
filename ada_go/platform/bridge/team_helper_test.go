@@ -34,7 +34,7 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 	f.method, f.params = method, params
 	var payload any
 	switch method {
-	case "team/info":
+	case "team.info":
 		payload = map[string]any{
 			"id": 3, "name": "前端组", "workspace": "E:/proj", "leaderId": 1,
 			"isolation": "copy", "sharePlugins": true, "memoryCount": 2,
@@ -45,12 +45,12 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 			},
 			"taskCounts": map[string]any{"running": 1, "done": 2},
 		}
-	case "team/memory/add":
+	case "team.memory.add":
 		payload = map[string]any{
 			"id": "m-7", "text": params["text"], "tags": params["tags"], "pinned": params["pinned"],
 			"botName": "小A",
 		}
-	case "team/memory/search", "team/memory/list":
+	case "team.memory.search", "team.memory.list":
 		payload = map[string]any{
 			"revision": 3, "count": 2,
 			"records": []map[string]any{
@@ -58,14 +58,14 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 				{"id": "m-2", "text": "接口层先用 mock", "tags": []string{"api"}},
 			},
 		}
-	case "team/memory/forget":
+	case "team.memory.forget":
 		payload = map[string]any{"removed": true, "id": params["id"]}
-	case "team/assign":
+	case "team.assign":
 		payload = map[string]any{
 			"id": 9, "botId": 2, "title": params["title"], "status": "done",
 			"sessionId": 5, "result": "已修复 src/login.tsx",
 		}
-	case "team/tasks":
+	case "team.tasks":
 		payload = map[string]any{
 			"tasks": []map[string]any{
 				{"id": 9, "botId": 2, "title": "修复登录页", "status": "done"},
@@ -73,12 +73,12 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 			},
 			"counts": map[string]any{"done": 1, "running": 1},
 		}
-	case "team/result":
+	case "team.result":
 		payload = map[string]any{
 			"taskId": params["taskId"], "status": "done", "text": "已修复 src/login.tsx",
 			"nextOffset": 0, "done": true,
 		}
-	case "team/cancel":
+	case "team.cancel":
 		payload = map[string]any{"id": params["taskId"], "status": "canceled"}
 	default:
 		payload = map[string]any{}
@@ -179,7 +179,7 @@ func TestTSTeamHelperInfoAndMemory(t *testing.T) {
 	}
 
 	forget := callTeam(t, reg, "team_memory_forget", map[string]any{"id": "m-1"})
-	if forget.Status != seamtools.StatusOK || fake.method != "team/memory/forget" || fake.params["id"] != "m-1" {
+	if forget.Status != seamtools.StatusOK || fake.method != "team.memory.forget" || fake.params["id"] != "m-1" {
 		t.Fatalf("memory forget 不符: %+v params=%+v", forget, fake.params)
 	}
 }
@@ -195,7 +195,7 @@ func TestTSTeamHelperAssignTasksResultCancel(t *testing.T) {
 		!strings.Contains(teamText(assign), "已修复 src/login.tsx") {
 		t.Fatalf("assign 结果不符: %+v", assign)
 	}
-	if fake.method != "team/assign" || fake.params["to"] != "小B" ||
+	if fake.method != "team.assign" || fake.params["to"] != "小B" ||
 		fake.params["wait"] != false || fake.params["writeSet"] == nil {
 		t.Fatalf("assign 参数不符: %s %+v", fake.method, fake.params)
 	}

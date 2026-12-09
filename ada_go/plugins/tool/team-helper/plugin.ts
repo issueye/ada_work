@@ -188,7 +188,7 @@ function invokeTask(args: any, timeoutSeconds: number): Task {
   }
   if (timeoutSeconds > 0) params.timeoutSeconds = timeoutSeconds
   const progress = "指派 " + (params.to || "成员") + "…"
-  return invoke("team/assign", params, { progress }) as Task
+  return invoke("team.assign", params, { progress }) as Task
 }
 
 function assignText(t: Task): string {
@@ -218,7 +218,7 @@ export function apply(ctx: Ctx): void {
     },
     () =>
       withHelper("读取项目组失败", () => {
-        const info = invoke("team/info", {}) as TeamInfo
+        const info = invoke("team.info", {}) as TeamInfo
         return ok(infoText(info))
       }),
   )
@@ -279,7 +279,7 @@ export function apply(ctx: Ctx): void {
     },
     (args: any) =>
       withHelper("读取任务失败", () => {
-        const out = invoke("team/tasks", {
+        const out = invoke("team.tasks", {
           status: str(args && args.status),
           bot: str(args && args.bot),
           limit: Number(args && args.limit) || 50,
@@ -315,7 +315,7 @@ export function apply(ctx: Ctx): void {
       withHelper("读取任务结果失败", () => {
         const id = Number(args && args.taskId) || 0
         if (id <= 0) return failed("taskId 不能为空")
-        const out = invoke("team/result", {
+        const out = invoke("team.result", {
           taskId: id,
           offset: Number(args && args.offset) || 0,
           maxChars: Number(args && args.maxChars) || 6000,
@@ -341,7 +341,7 @@ export function apply(ctx: Ctx): void {
       withHelper("取消任务失败", () => {
         const id = Number(args && args.taskId) || 0
         if (id <= 0) return failed("taskId 不能为空")
-        const out = invoke("team/cancel", { taskId: id }) as Task
+        const out = invoke("team.cancel", { taskId: id }) as Task
         return ok("已取消任务 #" + String(out.id || id) + "（" + String(out.status || "") + "）")
       }),
   )
@@ -365,7 +365,7 @@ export function apply(ctx: Ctx): void {
       withHelper("写团队记忆失败", () => {
         const text = str(args && args.text)
         if (text.trim() === "") return failed("text 不能为空")
-        const rec = invoke("team/memory/add", {
+        const rec = invoke("team.memory.add", {
           text,
           tags: Array.isArray(args && args.tags) ? args.tags.map((x: any) => String(x)) : [],
           pinned: !!(args && args.pinned),
@@ -393,7 +393,7 @@ export function apply(ctx: Ctx): void {
       withHelper("搜索团队记忆失败", () => {
         const query = str(args && args.query).trim()
         if (query === "") return failed("query 不能为空")
-        const info = invoke("team/memory/search", {
+        const info = invoke("team.memory.search", {
           query,
           limit: Number(args && args.limit) || 20,
         }) as MemoryList
@@ -415,7 +415,7 @@ export function apply(ctx: Ctx): void {
     },
     (args: any) =>
       withHelper("读取团队记忆失败", () => {
-        const info = invoke("team/memory/list", { limit: Number(args && args.limit) || 20 }) as MemoryList
+        const info = invoke("team.memory.list", { limit: Number(args && args.limit) || 20 }) as MemoryList
         return ok(memoryText(info, ""))
       }),
   )
@@ -436,7 +436,7 @@ export function apply(ctx: Ctx): void {
       withHelper("删除团队记忆失败", () => {
         const id = str(args && args.id).trim()
         if (id === "") return failed("id 不能为空")
-        invoke("team/memory/forget", { id })
+        invoke("team.memory.forget", { id })
         return ok("已删除团队记忆 " + id)
       }),
   )
