@@ -43,6 +43,8 @@ type BotOpsInfo struct {
 	// Team 是所属项目组名字;空表示不在任何组里。
 	// bot_add 带 team 时用它回报「确实进组了」,而不是让调用方自己再查一遍。
 	Team string `json:"team,omitempty"`
+	// Template 是创建时用到的模板 key(空表示没用模板)。
+	Template string `json:"template,omitempty"`
 }
 
 // BotSendResult 是一次跨机器人发送的结果。
@@ -224,6 +226,10 @@ type BotCreateInput struct {
 	//
 	// 用名字而不是 id:模型看得到的是名字(bots.list / team_info),id 它记不住也用不上。
 	Team string `json:"team,omitempty"`
+	// Template 是机器人模板的 key:给了就用模板的资料做默认值,
+	// 本次请求里显式给的字段优先(见 applyTemplate)。
+	// 模板清单用 bot_template_list 查。
+	Template string `json:"template,omitempty"`
 }
 
 // AddBotByOps 由某个机器人(通常经 bot-helper 的 bot_add)新建一个机器人并立即启动它。
@@ -238,7 +244,16 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 	if from == nil {
 		return BotOpsInfo{}, fmt.Errorf("发起方机器人不存在")
 	}
-	name := Clip(strings.TrimSpace(in.Name), 40)
+	// 模板先展开成默认值,下面的校验与创建都用展开后的结果。
+	// 名字必填这一条在模板之后才判:只有模板、不填名字也是合法的。
+	draft, tpl, err := a.applyTemplate(Bot{
+		Name: in.Name, Description: in.Description, Instruction: in.Instruction,
+		Permission: in.Permission, Model: in.Model, Thinking: in.Thinking, Icon: "bot",
+	}, in.Template)
+	if err != nil {
+		return BotOpsInfo{}, err
+	}
+	name := Clip(strings.TrimSpace(draft.Name), 40)
 	if name == "" {
 		return BotOpsInfo{}, fmt.Errorf("机器人名字不能为空")
 	}
@@ -250,7 +265,7 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 			return BotOpsInfo{}, fmt.Errorf("已有同名机器人 %q,请换一个名字", b.Name)
 		}
 	}
-	permission := strings.TrimSpace(in.Permission)
+	permission := strings.TrimSpace(draft.Permission)
 	if permission == "" {
 		permission = PermissionWorkspace
 	}
@@ -284,25 +299,45 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 				team.Workspace, given)
 		}
 		bot, err := a.CreateTeamMember(team.ID, Bot{
-			Name: name, Description: in.Description, Instruction: in.Instruction,
-			Workspace: team.Workspace, Permission: permission, Model: in.Model,
-			Thinking: in.Thinking, Icon: "bot",
+			Name: name, Description: draft.Description, Instruction: draft.Instruction,
+			Workspace: team.Workspace, Permission: permission, Model: draft.Model,
+			Thinking: draft.Thinking, Icon: botIcon(draft.Icon), Color: draft.Color,
 		})
 		if err != nil {
 			return BotOpsInfo{}, err
 		}
 		info := botOpsInfo(a, bot, false)
 		info.Team = team.Name
+		info.Template = templateKey(tpl)
 		return info, nil
 	}
 	bot, err := a.AddBot(Bot{
-		Name: name, Description: in.Description, Instruction: in.Instruction,
-		Workspace: ws, Permission: permission, Model: in.Model, Thinking: in.Thinking, Icon: "bot",
+		Name: name, Description: draft.Description, Instruction: draft.Instruction,
+		Workspace: ws, Permission: permission, Model: draft.Model,
+		Thinking: draft.Thinking, Icon: botIcon(draft.Icon), Color: draft.Color,
 	})
 	if err != nil {
 		return BotOpsInfo{}, err
 	}
-	return botOpsInfo(a, bot, false), nil
+	info := botOpsInfo(a, bot, false)
+	info.Template = templateKey(tpl)
+	return info, nil
+}
+
+// botIcon 兜底图标:模板没给或给了空值时仍用通用图标。
+func botIcon(icon string) string {
+	if strings.TrimSpace(icon) == "" {
+		return "bot"
+	}
+	return icon
+}
+
+// templateKey 把模板折成结果里的 key(没有模板时为空串)。
+func templateKey(t *BotTemplate) string {
+	if t == nil {
+		return ""
+	}
+	return t.Key
 }
 
 // findTeamByName 按名字找项目组(大小写不敏感,忽略首尾空白)。

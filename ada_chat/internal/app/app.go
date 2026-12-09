@@ -124,6 +124,9 @@ type Prefs struct {
 	RuntimePath string `json:"runtimePath,omitempty"`
 	// AgentPreset 是传给 agent 的 ACP preset 文件路径。
 	AgentPreset string `json:"agentPreset,omitempty"`
+	// BotTemplates 是本机可复用的机器人模板(只存资料,不含路径/env/id)。
+	// 创建机器人时可指定一个模板 key,见 bot_template.go。
+	BotTemplates []BotTemplate `json:"botTemplates,omitempty"`
 	// DisabledPlugins 是用户在插件列表里停用的插件 id(桌面与机器人两侧共用一份)。
 	//
 	// 两侧的停用机制不同,所以这里只存「意图」,由各自的宿主实现:

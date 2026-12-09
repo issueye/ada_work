@@ -108,6 +108,34 @@ type BotInfo struct {
 	Model     string `json:"model"`
 }
 
+// BotTemplateInfo 是暴露给插件的机器人模板摘要。
+//
+// 只给「能判断该用哪个模板」的字段:key/名字/说明/权限。提示词正文不给——
+// 模型只要挑 key,bot_add 会自己把它展开,把长文本塞进上下文没有收益。
+type BotTemplateInfo struct {
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Permission  string `json:"permission,omitempty"`
+	Model       string `json:"model,omitempty"`
+}
+
+// botTemplates 把 App 的模板折成摘要列表。
+func (h *Host) botTemplates() []BotTemplateInfo {
+	if h == nil || h.app == nil {
+		return nil
+	}
+	list := h.app.BotTemplates()
+	out := make([]BotTemplateInfo, 0, len(list))
+	for _, t := range list {
+		out = append(out, BotTemplateInfo{
+			Key: t.Key, Name: t.Name, Description: t.Description,
+			Permission: t.Permission, Model: t.Model,
+		})
+	}
+	return out
+}
+
 // InsertContextInput 是 host.context.insert 的参数：SessionID 为 0 表示当前会话。
 // Text 是插进这一轮的正文，Source 是「上下文注入 · source」行显示的来源标签。
 type InsertContextInput struct {
@@ -649,6 +677,9 @@ func (h *Host) snapshot() *Snapshot {
 
 func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "bots.list", func() []BotInfo { return h.snapshot().Bots })
+	// bots.templates 让 bot-helper 在 bot_add 之前先看有没有模板可用。
+	// 只读摘要:不暴露模板之外的机器人资料(instruction 可能很长,这里给摘要)。
+	_ = h.adat.ExposeHost("host", "bots.templates", func() []BotTemplateInfo { return h.botTemplates() })
 	_ = h.adat.ExposeHost("host", "sessions.list", func() []SessionInfo { return h.snapshot().Sessions })
 	_ = h.adat.ExposeHost("host", "sessions.current", func() SessionInfo {
 		s := h.snapshot()

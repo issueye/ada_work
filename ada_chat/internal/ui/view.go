@@ -145,7 +145,9 @@ type UI struct {
 	botEnvErr  string
 	// botTab 是机器人对话框当前的页:0 基本 / 1 提示词 / 2 环境变量。
 	botTab int
-	botUp  bool
+	// botTemplateKey 是新建机器人对话框里选中的模板 key(空表示不用模板)。
+	botTemplateKey string
+	botUp          bool
 	// botDeleteUp/botDeleteID 是「移除机器人」的确认弹窗与目标机器人。
 	botDeleteUp bool
 	botDeleteID int

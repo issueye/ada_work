@@ -470,6 +470,11 @@ func (s *Supervisor) bindACP(r *instance) {
 	r.acp.Handle("bot.add", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.acpBotAdd(r, params)
 	})
+	// bot.templates:bot_add 之前先看有没有可复用的机器人模板。
+	// 只读、不含发起方信息:模板是宿主全局配置,与哪个机器人问无关。
+	r.acp.Handle("bot.templates", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpBotTemplates(r, params)
+	})
 	r.acp.Handle("bot.update", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.acpBotUpdate(r, params)
 	})
@@ -721,6 +726,42 @@ func (s *Supervisor) acpBotSearch(r *instance, params json.RawMessage) (any, err
 		return nil, op
 	}
 	return res, nil
+}
+
+// BotTemplateView 是 bot/templates 的结果:可用模板摘要。
+type BotTemplateView struct {
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Permission  string `json:"permission,omitempty"`
+	Model       string `json:"model,omitempty"`
+}
+
+// acpBotTemplates 列出宿主里的机器人模板。
+//
+// 不需要 sessionId:模板是全局配置,不因发起方不同而不同。
+// 给模型的作用是「先查有没有模板,有就用 key 创建」。
+func (s *Supervisor) acpBotTemplates(_ *instance, _ json.RawMessage) (any, error) {
+	var (
+		res []BotTemplateView
+		op  error
+	)
+	if !s.app.OnUI(func() {
+		list := s.app.BotTemplates()
+		res = make([]BotTemplateView, 0, len(list))
+		for _, t := range list {
+			res = append(res, BotTemplateView{
+				Key: t.Key, Name: t.Name, Description: t.Description,
+				Permission: t.Permission, Model: t.Model,
+			})
+		}
+	}) {
+		op = errors.New("bot.templates: UI 线程无响应")
+	}
+	if op != nil {
+		return nil, op
+	}
+	return map[string]any{"templates": res}, nil
 }
 
 // BotAddResultView 是 bot/add 的结果:新建机器人的只读快照。

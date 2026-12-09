@@ -24,6 +24,9 @@ type fakeBotHost struct {
 	session string
 	params  map[string]any
 	listErr error
+
+	// templates 是 bot.templates 的返回;nil 表示「没有模板」。
+	templates []map[string]any
 }
 
 func (f *fakeBotHost) Capabilities() acp.Capabilities { return f.caps }
@@ -83,6 +86,8 @@ func (f *fakeBotHost) Invoke(_ context.Context, sessionID, method string, params
 		payload = map[string]any{"bot": map[string]any{
 			"id": 2, "name": "新名字", "workspace": "E:/b", "permission": "workspace-write", "state": "运行中",
 		}}
+	case "bot.templates":
+		payload = map[string]any{"templates": f.templates}
 	case "bot.wake":
 		payload = map[string]any{
 			"to":        map[string]any{"id": 2, "name": "小张", "state": "运行中"},

@@ -15,6 +15,8 @@ const SEARCH_TOOL = "context_find"
 const ADD_TOOL = "bot_add"
 const UPDATE_TOOL = "bot_update"
 const WAKE_TOOL = "bot_wake"
+const GUIDE_TOOL = "bot_guide"
+const TEMPLATE_TOOL = "bot_template_list"
 
 const EXTENSION = "bot"
 // MAX_SEND_RUNES 与宿主 app.MaxBotMessageRunes 同一口径:早先都是 8000,
@@ -38,7 +40,17 @@ type Bot = {
   state?: string
   self?: boolean
   team?: string
+  template?: string
   waitingFor?: string[]
+}
+
+// Template 是 bot_template_list 看到的模板摘要(不含提示词正文)。
+type Template = {
+  key?: string
+  name?: string
+  description?: string
+  permission?: string
+  model?: string
 }
 type SendResult = { to?: Bot; sessionId?: number; queued?: boolean; waiting?: boolean }
 type WakeResult = { to?: Bot; sessionId?: number; queued?: boolean }
@@ -137,6 +149,45 @@ function withHelper(prefix: string, fn: () => any): any {
   }
 }
 
+// BOT_GUIDE 是给模型读的「机器人是什么」。
+//
+// 它以前不存在,于是模型对机器人的理解全靠工具 summary 拼凑:不知道权限档位的
+// 后果、不知道同名会冲突、不知道建之前该先看模板。这里一次讲清,并把
+// **「先查模板再建」写成流程的第一步**——那是用户明确要求的顺序。
+const BOT_GUIDE = [
+  "机器人 = 桌面宿主里一个独立的 agent 进程,有自己的工作区、权限、模型与提示词。",
+  "",
+  "【字段】",
+  "- name:名字,必须与已有机器人不重名(bot_send/bot_read 靠它寻址)。",
+  "- instruction:系统提示词,决定它怎么做事。这是机器人之间最大的差别。",
+  "- description:一句话说明它擅长什么,给人看,也方便挑目标。",
+  "- permission:read-only / workspace-write / danger-full-access。" +
+    "read-only 只能读;workspace-write 能改工作区与 /tmp;danger-full-access 不限。" +
+    "**新建的机器人权限不能高于你自己**,这是硬门禁。",
+  "- workspace:进程工作目录。不填就沿用你的目录;必须是绝对路径。",
+  "- model / thinking:可覆盖模型与思考等级,不填跟随全局。",
+  "- team:项目组名字。填了就在组里建,工作目录变成组的基准工作区(不能再指定 workspace);空组会把它补成 leader。",
+  "",
+  "【新建流程(按顺序做)】",
+  "1. 先调 bot_template_list,看有没有现成模板。",
+  "2. 有合适的 → bot_add 用 template=<key>,只补 name(和需要覆盖的字段)。" +
+    "模板已经带了 instruction/权限/模型,不要重复抄一遍,也不要凭记忆改写提示词。",
+  "3. 没有模板 → bot_add 自己填 name/instruction/permission 等。",
+  "4. 建完可以用 bot_send 给它派活;await=true 时它完成后会唤醒你。",
+  "",
+  "【模板】",
+  "- 模板是宿主里保存的机器人资料(key + 名字 + 提示词 + 权限 + 模型),不含工作区与路径。",
+  "- 用户可以在桌面端把某个机器人「存为模板」;模型侧只读:bot_template_list 查、bot_add 用。",
+  "- template 只是**默认值**:同一次调用里显式给的字段优先。",
+  "- 模板 key 不存在时 bot_add 会报错并列出可用 key,不会悄悄建一个空机器人。",
+  "",
+  "【常见错误】",
+  "- 用重名新建 → 报「已有同名机器人」,换名字。",
+  "- 想给比你自己更高的权限 → 报「不能高于发起方」。",
+  "- 团队里又指定 workspace → 报「工作目录固定为项目组基准工作区」。",
+  "- 把别人的提示词凭印象重写 → 别这么做,有模板就用模板。",
+].join("\n")
+
 function listText(bots: Bot[]): string {
   if (bots.length === 0) return "桌面宿主里还没有机器人。"
   const lines: string[] = ["桌面宿主里的机器人:"]
@@ -194,6 +245,7 @@ function addText(bot: Bot): string {
   let desc = "已添加机器人 " + String(bot.name || "") + "(#" + String(bot.id || 0) + "):"
   // 进组时工作目录由项目组基准决定,先说组名,免得调用方以为自定义目录生效了。
   if (bot.team) desc += "项目组 " + bot.team + ", "
+  if (bot.template) desc += "模板 " + bot.template + ", "
   desc += "工作目录 " + String(bot.workspace || "")
   if (bot.permission) desc += ", 权限 " + permissionLabel(bot.permission)
   if (bot.state) desc += ", 状态 " + bot.state
@@ -233,6 +285,45 @@ function contextText(out: ContextResult): string {
 }
 
 export function apply(ctx: Ctx): void {
+  ctx.tool(
+    {
+      name: GUIDE_TOOL,
+      summary: "机器人是什么、有哪些字段、怎么新建/委派;新建前必读(含模板用法)",
+      readOnly: true,
+      input: { type: "object", properties: {} },
+    },
+    () => ok(BOT_GUIDE),
+  )
+
+  ctx.tool(
+    {
+      name: TEMPLATE_TOOL,
+      summary: "列出现成的机器人模板(key/名字/说明);bot_add 前先查,有合适的就用 template=key 创建",
+      readOnly: true,
+      input: { type: "object", properties: {} },
+    },
+    () =>
+      withHelper("列出机器人模板失败", () => {
+        const out = invoke("bot.templates", {}) as { templates?: Template[] }
+        const list = out.templates || []
+        if (list.length === 0) {
+          return ok("当前没有机器人模板。直接 bot_add 逐个填字段即可;" +
+            "用户可以在桌面端把某个机器人「存为模板」,之后这里就能选。")
+        }
+        const lines = ["可用机器人模板(用 bot_add 的 template=key 创建):"]
+        for (const t of list) {
+          let line = "- " + String(t.key || "") + " · " + String(t.name || "")
+          if (t.description) line += " —— " + t.description
+          const meta: string[] = []
+          if (t.permission) meta.push("权限 " + permissionLabel(String(t.permission)))
+          if (t.model) meta.push("模型 " + t.model)
+          if (meta.length > 0) line += "(" + meta.join(", ") + ")"
+          lines.push(line)
+        }
+        return ok(lines.join("\n"))
+      }),
+  )
+
   ctx.tool(
     {
       name: LIST_TOOL,
@@ -353,7 +444,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: ADD_TOOL,
-      summary: "在桌面宿主里新建一个机器人并启动它;权限不能高于当前机器人",
+      summary: "新建一个机器人并启动它(权限不能高于当前机器人);有合适模板时用 template=key,先 bot_template_list 查",
       input: {
         type: "object",
         required: ["name"],
@@ -376,6 +467,12 @@ export function apply(ctx: Ctx): void {
               "它会共享该组的基准工作区,工作目录由组决定、不能再指定 workspace;" +
               "空组会把它补成 leader。不传则是普通机器人。",
           },
+          template: {
+            type: "string",
+            description:
+              "可选:机器人模板 key(**先用 bot_template_list 查**)。给了就用模板的资料" +
+              "(提示词/权限/模型)做默认值,本次显式传的字段优先。",
+          },
         },
       },
     },
@@ -392,6 +489,7 @@ export function apply(ctx: Ctx): void {
           instruction: str(args && args.instruction),
           description: str(args && args.description),
           team: str(args && args.team),
+          template: str(args && args.template),
         }) as AddResult
         return ok(addText(out.bot || {}))
       }),
