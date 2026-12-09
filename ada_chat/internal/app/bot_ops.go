@@ -40,6 +40,9 @@ type BotOpsInfo struct {
 	State       string   `json:"state"`
 	Self        bool     `json:"self,omitempty"`
 	WaitingFor  []string `json:"waitingFor,omitempty"`
+	// Team 是所属项目组名字;空表示不在任何组里。
+	// bot_add 带 team 时用它回报「确实进组了」,而不是让调用方自己再查一遍。
+	Team string `json:"team,omitempty"`
 }
 
 // BotSendResult 是一次跨机器人发送的结果。
@@ -216,6 +219,11 @@ type BotCreateInput struct {
 	Thinking    string `json:"thinking,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Team 是项目组名字:给了就**在组里**建这个机器人(成员身份先于进程启动写好,
+	// 见 CreateTeamMember),不给是普通机器人。空组会把它补成 leader。
+	//
+	// 用名字而不是 id:模型看得到的是名字(bots.list / team_info),id 它记不住也用不上。
+	Team string `json:"team,omitempty"`
 }
 
 // AddBotByOps 由某个机器人(通常经 bot-helper 的 bot_add)新建一个机器人并立即启动它。
@@ -261,6 +269,32 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 		// 相对路径会按宿主进程(cwd 与机器人不同)解析,结果不可预期,直接拒绝。
 		return BotOpsInfo{}, fmt.Errorf("workspace 必须是绝对路径: %q", ws)
 	}
+	// 项目组成员的进程工作目录由项目组基准工作区决定(EffectiveWorkspace),
+	// 机器人自己的 Workspace 不参与。用户/模型另给了目录时如实拒绝,
+	// 而不是默默忽略——那会让人以为新机器人跑在指定目录里。
+	teamName := strings.TrimSpace(in.Team)
+	if teamName != "" {
+		team := a.findTeamByName(teamName)
+		if team == nil {
+			return BotOpsInfo{}, fmt.Errorf("项目组 %q 不存在", teamName)
+		}
+		if given := strings.TrimSpace(in.Workspace); given != "" && !samePath(given, team.Workspace) {
+			return BotOpsInfo{}, fmt.Errorf(
+				"项目组成员的工作目录固定为项目组基准工作区 %s,不能再指定 workspace(%q)",
+				team.Workspace, given)
+		}
+		bot, err := a.CreateTeamMember(team.ID, Bot{
+			Name: name, Description: in.Description, Instruction: in.Instruction,
+			Workspace: team.Workspace, Permission: permission, Model: in.Model,
+			Thinking: in.Thinking, Icon: "bot",
+		})
+		if err != nil {
+			return BotOpsInfo{}, err
+		}
+		info := botOpsInfo(a, bot, false)
+		info.Team = team.Name
+		return info, nil
+	}
 	bot, err := a.AddBot(Bot{
 		Name: name, Description: in.Description, Instruction: in.Instruction,
 		Workspace: ws, Permission: permission, Model: in.Model, Thinking: in.Thinking, Icon: "bot",
@@ -269,6 +303,23 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 		return BotOpsInfo{}, err
 	}
 	return botOpsInfo(a, bot, false), nil
+}
+
+// findTeamByName 按名字找项目组(大小写不敏感,忽略首尾空白)。
+//
+// 模型用名字寻址(与 bot_send 一致);同名项目组在建组时已被 teamNameTaken 挡住,
+// 所以这里不会出现歧义。
+func (a *App) findTeamByName(name string) *Team {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	for _, t := range a.Teams {
+		if t != nil && strings.EqualFold(strings.TrimSpace(t.Name), name) {
+			return t
+		}
+	}
+	return nil
 }
 
 // BotUpdateInput 是 bot/update 的输入。字段用指针表示「改不改」:
@@ -433,12 +484,19 @@ func (a *App) BotRecentMessages(toID, targetSessionID, limit int) (BotReadResult
 
 // botOpsInfo 把 Bot 映射成只读快照,状态用界面可读的中文。
 func botOpsInfo(a *App, b *Bot, self bool) BotOpsInfo {
-	return BotOpsInfo{
+	info := BotOpsInfo{
 		ID: b.ID, Name: b.Name, Description: b.Description, Workspace: b.Workspace,
 		Permission: EffectivePermission(b.Permission), Model: a.EffectiveModel(b),
 		Thinking: a.EffectiveThinking(b),
 		State:    botStateName(b.State), Self: self, WaitingFor: a.WaitingNames(b.ID),
 	}
+	// 项目组成员的实际工作目录是基准工作区,不是 Bot.Workspace;
+	// 报给模型的是它真正会跑在哪,免得它按 Bot.Workspace 去算相对路径。
+	if t := a.TeamOfBot(b.ID); t != nil {
+		info.Team = t.Name
+		info.Workspace = a.EffectiveWorkspace(b)
+	}
+	return info
 }
 
 func botStateName(s BotState) string {

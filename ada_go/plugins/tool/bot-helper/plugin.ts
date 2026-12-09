@@ -37,6 +37,7 @@ type Bot = {
   thinking?: string
   state?: string
   self?: boolean
+  team?: string
   waitingFor?: string[]
 }
 type SendResult = { to?: Bot; sessionId?: number; queued?: boolean; waiting?: boolean }
@@ -190,7 +191,10 @@ function sendText(out: SendResult): string {
 }
 
 function addText(bot: Bot): string {
-  let desc = "已添加机器人 " + String(bot.name || "") + "(#" + String(bot.id || 0) + "):工作目录 " + String(bot.workspace || "")
+  let desc = "已添加机器人 " + String(bot.name || "") + "(#" + String(bot.id || 0) + "):"
+  // 进组时工作目录由项目组基准决定,先说组名,免得调用方以为自定义目录生效了。
+  if (bot.team) desc += "项目组 " + bot.team + ", "
+  desc += "工作目录 " + String(bot.workspace || "")
   if (bot.permission) desc += ", 权限 " + permissionLabel(bot.permission)
   if (bot.state) desc += ", 状态 " + bot.state
   return desc + "。"
@@ -365,6 +369,13 @@ export function apply(ctx: Ctx): void {
           thinking: { type: "string", description: "思考等级标签(如 low/medium/high);不传时跟随模型配置" },
           instruction: { type: "string", description: "系统提示词,描述这个机器人该怎么做事" },
           description: { type: "string", description: "一句话说明这个机器人擅长什么" },
+          team: {
+            type: "string",
+            description:
+              "可选:项目组名字(用 team_info 看到的那个名字)。给了就**在组里**建这个机器人," +
+              "它会共享该组的基准工作区,工作目录由组决定、不能再指定 workspace;" +
+              "空组会把它补成 leader。不传则是普通机器人。",
+          },
         },
       },
     },
@@ -380,6 +391,7 @@ export function apply(ctx: Ctx): void {
           thinking: str(args && args.thinking),
           instruction: str(args && args.instruction),
           description: str(args && args.description),
+          team: str(args && args.team),
         }) as AddResult
         return ok(addText(out.bot || {}))
       }),
