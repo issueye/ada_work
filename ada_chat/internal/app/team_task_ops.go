@@ -608,16 +608,9 @@ func (a *App) notifyTeamTask(task *TeamTask) {
 		sb.WriteString("\n" + result)
 	}
 	sb.WriteString("\n\n请据此继续：汇总结果、决定是否重试/继续派发，或回答用户。")
-	text := sb.String()
-	if s.Running() {
-		if err := a.InsertContext(s.ID, text, fmt.Sprintf("任务 #%d 结果", task.ID)); err == nil {
-			return
-		}
-		s.enqueue(text, 0)
-		a.persist()
-		return
-	}
-	a.sendText(s, text, nil)
+	// 走 deliverContext:leader 的回合若还活着就直接注入(它正等着结果),
+	// 真正的忙/闲分支与 bot_send、唤醒通知共用同一套判定,不再各自写一份。
+	a.deliverContext(s, sb.String(), fmt.Sprintf("任务 #%d 结果", task.ID))
 }
 
 // TeamTaskCounts 返回任务状态计数，供 team/info 与 UI 用。

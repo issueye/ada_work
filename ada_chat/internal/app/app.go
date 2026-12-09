@@ -766,6 +766,36 @@ func (a *App) NoteAgentContext(botID, turn int, in InjectedContext) {
 // 必须完整可回看——限高靠 UI 的 Scroll,不靠丢数据。
 const MaxInjectedContextRunes = 128 << 10
 
+// deliverContext 把一段「当前回合正在等的」外部信息送进会话。
+//
+// 顺序:能注入就注入,否则忙则排队、闲则开新一轮。
+//
+// 为什么不能先看 s.Running():Running 只认「最后一条消息是 streaming 的
+// assistant」,而回合常常处在「刚唤醒、等模型第一步」(最后一条还是 user)
+// 或「工具执行中」——那时回合是活的、可以注入,单看消息形态却会判成 false,
+// 于是消息进了待发送区,用户还得手动点「插入」,而模型这一轮**永远等不到**
+// 它要的结果。
+//
+// 只用于「信息」:机器人完成通知、团队任务结果、跨机器人消息。
+// 定时任务与用户输入不走这里——那是**新一轮的输入**,注入进当前回合会把
+// 两件事混成一件。
+func (a *App) deliverContext(s *Session, text, source string) bool {
+	if s == nil || strings.TrimSpace(text) == "" {
+		return false
+	}
+	if err := a.InsertContext(s.ID, text, source); err == nil {
+		return true
+	}
+	if s.Running() {
+		s.enqueue(text, 0)
+		s.Updated = a.now()
+		a.persist()
+		return true
+	}
+	a.sendText(s, text, nil)
+	return true
+}
+
 // InjectContextText 把用户输入的一段上下文插入当前运行中的回合。
 func (a *App) InjectContextText(text string) error {
 	s := a.Current()

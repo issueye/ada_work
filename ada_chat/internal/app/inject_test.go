@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+var errInjectClosed = errors.New("当前会话没有运行中的 agent")
+
 type injectEngine struct {
 	recordingBotEngine
 	sessionID int

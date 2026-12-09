@@ -258,18 +258,17 @@ func (a *App) deliverWake(w BotWait, text string) {
 	a.wakeSession(s, text)
 }
 
-// wakeSession 把一条消息送进会话:空闲就立刻开始一轮,正在生成就进它的队列。
+// wakeSession 把一条「机器人完成通知」送进会话。
+//
+// 走 deliverContext:回合还活着就注入——**这正是等待方要的语义**。
+// 发起方 bot_wake/bot_send 后通常还停在这一轮里等结果,注入让它下一步就能读到;
+// 早先只看 s.Running() 直接 enqueue,结果进了「待发送」,模型这一轮永远等不到,
+// 用户还得手动点「插入」。
 func (a *App) wakeSession(s *Session, text string) {
 	if s == nil {
 		return
 	}
-	if s.Running() {
-		s.enqueue(text, 0)
-		s.Updated = a.now()
-		a.persist()
-	} else {
-		a.sendText(s, text, nil)
-	}
+	a.deliverContext(s, text, "机器人结果")
 	if s.ID != a.ActiveID {
 		s.Unread++
 		a.persist()
