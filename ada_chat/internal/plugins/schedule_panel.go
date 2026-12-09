@@ -9,12 +9,7 @@ package plugins
 
 import "fmt"
 
-const schedulePluginID = "chat-schedule"
-
-// loadBuiltinSchedule 装载定时任务面板。
-func (h *Host) loadBuiltinSchedule() error {
-	return h.loadBuiltin(schedulePluginID, "定时任务插件")
-}
+const schedulePluginID = "schedule-helper"
 
 // OpenSchedule 通知内置定时任务插件打开它自己的面板。
 //

@@ -41,7 +41,8 @@ func TestPluginListDialog(t *testing.T) {
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 
-	for _, want := range []string{"桌面插件", "机器人插件", "chat-todo", "agent-loop", "git-helper"} {
+	// 桌面插件用**合并后**的 id:界面与后端在同一份 plugin.json 里(见 ada_go/plugins)。
+	for _, want := range []string{"桌面插件", "机器人插件", "todo-panel", "task-helper", "schedule-helper", "agent-loop", "git-helper"} {
 		if _, ok := tt.Find(want); !ok && !tt.HasText(want) {
 			t.Fatalf("插件列表缺少 %q\n文本: %v", want, tt.Texts())
 		}

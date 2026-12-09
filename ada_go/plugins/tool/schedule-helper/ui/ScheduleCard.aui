@@ -1,0 +1,192 @@
+<meta>
+{ "name": "ScheduleCard" }
+</meta>
+<template>
+  <Modal a-model="state.open" width="62%" height="76%" gap="0" padding="0" radius="12" a-bind:background="theme.elevated">
+    <Column fill gap="0">
+      <Row height="48" padding="0,16" justify="space-between" align="center">
+        <Text font-size="14" font-weight="600" a-bind:color="theme.fg">定时任务</Text>
+        <Row a-on:click="close" width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
+          <Text font-size="18" a-bind:color="theme.tertiary">×</Text>
+        </Row>
+      </Row>
+      <Scroll fill-y grow>
+        <Column padding="0,16,16,16" gap="10">
+          <Text font-size="12" a-bind:color="theme.tertiary">到点由这台电脑打开机器人，在这个工作区的「定时·标题」会话里跑一轮；关掉窗口后不再触发。</Text>
+          <Row justify="space-between" align="center" gap="8">
+            <Text font-size="11" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
+            <Button a-on:click="refresh">刷新</Button>
+          </Row>
+          <Text a-if="state.error !== ''" font-size="11" color="#c92a2a">{{ state.error }}</Text>
+          <Text a-if="state.status !== ''" font-size="10" a-bind:color="theme.tertiary">{{ state.status }}</Text>
+
+          <Column a-if="state.hasBot" gap="6">
+            <Text a-if="state.tasks.length === 0" font-size="11" a-bind:color="theme.tertiary">还没有定时任务。下面新建一条，或让机器人用 schedule_create 建。</Text>
+            <Row a-for="t in state.tasks" a-key="t.id" gap="8" align="center" padding="6,0" transition="150" transition-ease="out" enter exit>
+              <Column gap="1" grow>
+                <Row gap="6" align="center">
+                  <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ t.title }}</Text>
+                  <Text a-if="t.enabled" font-size="10" a-bind:color="theme.tertiary">启用</Text>
+                  <Text a-if="!t.enabled" font-size="10" a-bind:color="theme.tertiary">停用</Text>
+                  <Text a-if="t.cronBad" font-size="10" color="#c92a2a">cron 非法</Text>
+                  <Text a-if="t.lastStatus === 'error'" font-size="10" color="#c92a2a">上次失败</Text>
+                </Row>
+                <Text font-size="10" single-line a-bind:color="theme.tertiary">{{ meta(t) }}</Text>
+              </Column>
+              <Button a-on:click="run(t)">立即运行</Button>
+              <Button a-if="t.enabled" a-on:click="toggle(t)">停用</Button>
+              <Button a-if="!t.enabled" a-on:click="toggle(t)">启用</Button>
+              <Button a-on:click="remove(t)">删除</Button>
+            </Row>
+            <Divider a-bind:color="theme.border" />
+            <Text font-size="11" font-weight="600" a-bind:color="theme.muted">新建任务</Text>
+            <TextInput a-model="state.newTitle" placeholder="任务名(可空，默认取内容前 40 字)" />
+            <TextInput a-model="state.newCron" placeholder="0 9 * * *   (分 时 日 月 周；每天 9:00)" />
+            <TextInput a-model="state.newPrompt" placeholder="到点要做什么，例如「总结今天的 GitHub 趋势」" />
+            <Text a-if="state.formError !== ''" font-size="11" color="#c92a2a">{{ state.formError }}</Text>
+            <Row justify="end" align="center">
+              <PrimaryButton a-on:click="add">添加</PrimaryButton>
+            </Row>
+          </Column>
+        </Column>
+      </Scroll>
+      <Row padding="12,16" justify="end" gap="8" align="center">
+        <Button a-on:click="close">关闭</Button>
+      </Row>
+    </Column>
+  </Modal>
+</template>
+<script lang="ts">
+import { reactive } from 'ada:surface'
+
+export default {
+  name: 'ScheduleCard',
+  setup(props, ctx) {
+    const theme = ctx.theme() || {}
+    const state = reactive({
+      open: false,
+      hasBot: false,
+      workspace: '',
+      path: '',
+      pathText: '',
+      error: '',
+      tasks: [],
+      status: '',
+      newTitle: '',
+      newCron: '',
+      newPrompt: '',
+      formError: '',
+    })
+
+    function apply(info) {
+      if (!info) {
+        state.hasBot = false
+        state.pathText = ''
+        state.error = '宿主没有返回定时任务'
+        return
+      }
+      state.hasBot = !!info.hasBot
+      state.workspace = info.workspace || ''
+      state.path = info.path || ''
+      state.pathText = state.hasBot ? state.path : '先选择一个会话'
+      state.error = info.error || ''
+      state.tasks = info.tasks || []
+    }
+
+    function reload() {
+      apply(ctx.api.call('host', 'schedule.get'))
+    }
+
+    function refresh() {
+      state.status = ''
+      reload()
+    }
+
+    // meta 只做拼接:cron 合法性、下次触发与上次运行都由宿主算好,
+    // 插件这边再写一遍 cron 解析就会和宿主的结论漂移。
+    function meta(t) {
+      let text = t.cron
+      if (t.cronBad) {
+        text += ' · cron 非法'
+      } else if (t.enabled) {
+        if (t.nextAt) text += ' · 下次 ' + t.nextAt
+      } else {
+        text += ' · 已停用'
+      }
+      if (t.lastRunAt) {
+        text += ' · 上次 ' + t.lastRunAt
+        if (t.lastError) text += '(' + t.lastError + ')'
+      }
+      return text
+    }
+
+    function add() {
+      state.formError = ''
+      if (state.newPrompt.trim() === '') {
+        state.formError = '内容不能为空'
+        return
+      }
+      try {
+        apply(ctx.api.call('host', 'schedule.add', {
+          title: state.newTitle.trim(),
+          cron: state.newCron.trim(),
+          prompt: state.newPrompt.trim(),
+        }))
+        state.newTitle = ''
+        state.newCron = ''
+        state.newPrompt = ''
+        state.status = ''
+        ctx.toast('已添加定时任务')
+      } catch (e) {
+        // 校验失败(cron 非法、超过上限)由 App 给出原因,直接显示在表单里。
+        state.formError = String(e)
+      }
+    }
+
+    function remove(t) {
+      try {
+        apply(ctx.api.call('host', 'schedule.delete', t.id))
+        ctx.toast('定时任务已删除')
+      } catch (e) {
+        state.status = '删除失败: ' + String(e)
+      }
+    }
+
+    function toggle(t) {
+      try {
+        const r = ctx.api.call('host', 'schedule.toggle', t.id)
+        // 只改这一行:整表重读会把用户正在填的新建表单状态冲掉。
+        for (const x of state.tasks) {
+          if (x.id === r.id) x.enabled = !!r.enabled
+        }
+        reload()
+      } catch (e) {
+        state.status = '启停失败: ' + String(e)
+      }
+    }
+
+    function run(t) {
+      try {
+        apply(ctx.api.call('host', 'schedule.run', t.id))
+        ctx.toast('已触发一轮')
+      } catch (e) {
+        state.status = '没有跑起来: ' + String(e)
+      }
+    }
+
+    reload()
+    ctx.on('session', reload)
+    // 宿主只发「打开」这一件事;关闭由弹窗自己(Esc/遮罩/取消)写回 open。
+    ctx.on('open', function () {
+      state.status = ''
+      state.formError = ''
+      reload()
+      state.open = true
+    })
+    function close() {
+      state.open = false
+    }
+    return { state, theme, refresh, add, remove, toggle, run, meta, close }
+  },
+}
+</script>

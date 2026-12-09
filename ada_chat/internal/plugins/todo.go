@@ -32,13 +32,7 @@ type TodoInfo struct {
 	Steps     []TodoStepInfo `json:"steps"`
 }
 
-const todoPluginID = "chat-todo"
-
-// loadBuiltinTodo 装载内置任务面板:清单在 builtin/chat-todo/plugin.json,
-// 组件源码在同目录的 TodoCard.aui,二者都随二进制嵌入;解析/编译走与外部插件相同的入口。
-func (h *Host) loadBuiltinTodo() error {
-	return h.loadBuiltin(todoPluginID, "任务面板插件")
-}
+const todoPluginID = "todo-panel"
 
 // todoInfoOf 把会话里的任务计划转成插件可见的快照。
 func todoInfoOf(s *app.Session) TodoInfo {

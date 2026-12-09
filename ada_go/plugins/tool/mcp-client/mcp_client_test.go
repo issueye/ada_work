@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
-	mcpclient "github.com/issueye/ada_go_v2/plugins/provider/mcp-client"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
+	mcpclient "github.com/issueye/ada_go_v2/plugins/tool/mcp-client"
 )
 
 // fakeMCP 是一个最小的 MCP Streamable HTTP server:initialize、tools/list、

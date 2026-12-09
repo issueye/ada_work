@@ -9,13 +9,13 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
-	sessionstats "github.com/issueye/ada_go_v2/plugins/core/session-stats"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+	sessionstats "github.com/issueye/ada_go_v2/plugins/tool/session-stats"
 )
 
 // recordProvider 记录最后一次请求,用于断言计划被注入且位置正确。

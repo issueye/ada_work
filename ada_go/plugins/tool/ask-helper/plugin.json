@@ -1,6 +1,6 @@
 {
   "id": "ask-helper",
-  "name": "ask-helper",
+  "name": "ask helper (script)",
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
@@ -8,6 +8,28 @@
     "required": [
       "tools",
       "ask"
+    ]
+  },
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "AskForm",
+    "components": [
+      "AskForm"
+    ],
+    "slots": [
+      {
+        "slot": "dialog.layer",
+        "component": "AskForm",
+        "order": 20,
+        "title": "提问",
+        "width": 520
+      }
+    ],
+    "capabilities": [
+      "host.ask.pending",
+      "host.ask.answer",
+      "host.ask.cancel"
     ]
   }
 }

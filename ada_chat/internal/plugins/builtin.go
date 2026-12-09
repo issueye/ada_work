@@ -1,67 +1,182 @@
 package plugins
 
-// 内置 UI 插件:每个插件占用 builtin/<id>/ 目录(plugin.json + 组件 .aui),
-// 清单与源码都随二进制嵌入,启动时用**与外部插件相同**的入口解析与编译。
+// 内置 UI 插件的**磁盘**装载:清单与组件源码都只有一份,放在 ada_go/plugins/<分类>/<id>/。
 //
-// 与磁盘插件的唯一差别是信任来源:它们编译进二进制,不需要安装索引或签名,
-// 由 adat.LoadBuiltinPlugin 标成 builtin;清单、槽位与能力白名单照常校验
-// (ADR 0027 §4:内置插件不再跳过清单解析,而是同一路径 + 不同信任)。
+// 为什么不再 go:embed:
+//   - embed 的路径不能越出模块根(../ 报 invalid pattern syntax),而插件必须只有一份,
+//     不能"后端在 ada_go、界面在 ada_chat"各存一份;
+//   - 单一副本 + 磁盘装载让 plugin.json 就是唯一真相源,与外部插件走同一条解析/编译路径。
+//
+// 代价与对策:
+//   - 运行时必须能找到那份目录。发布包由 package.ps1 把它拷到 <pkg>/plugins/ 并写 .ada-base,
+//     源码开发时从可执行文件/cwd 向上找 go.mod 或 .ada-base 定位仓库根;
+//   - 找不到目录时内置面板不显示(打一条 warn),而不是让窗口起不来——
+//     内置 chrome 是体验增强,不是启动前提。
+//
+// 信任:仍走 LoadBuiltinPlugin(标 builtin),因为它们随发行包发布、不经安装根验签。
 
 import (
-	"embed"
 	"fmt"
-	"path"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/issueye/ada_t"
 	"github.com/issueye/ada_t/plugin"
 )
 
-//go:embed builtin/*/plugin.json builtin/*/*.aui
-var builtinFS embed.FS
+// builtinRootEnv 可以显式覆盖内置插件根(发布包与测试用)。
+const builtinRootEnv = "ADA_CHAT_BUILTIN_PLUGINS"
 
-// builtinManifest 读取并解析内置插件清单:走 plugin.Parse 的 DisallowUnknownFields
-// 与 ValidateUI,字段规则与磁盘插件完全一致(不再用 Go 字面量绕过)。
-func builtinManifest(id string) (*plugin.Manifest, error) {
-	b, err := builtinFS.ReadFile(path.Join("builtin", id, plugin.ManifestName))
-	if err != nil {
-		return nil, fmt.Errorf("读取内置插件清单 %s: %w", id, err)
-	}
-	m, err := plugin.Parse(b)
-	if err != nil {
-		return nil, fmt.Errorf("内置插件清单 %s 非法: %w", id, err)
-	}
-	return m, nil
+// builtinIDs 是随桌面发布的内置 UI 插件,顺序即装载顺序。
+//
+// 它们与后端插件同目录(ada_go/plugins/<分类>/<id>/):能配对的已经并进
+// task-helper / schedule-helper / ask-helper / mcp-client / session-stats 的 ui/ 段,
+// 只有整块都是界面的任务面板留在 plugins/ui/。
+var builtinIDs = []string{
+	"todo-panel",
+	"task-helper",
+	"session-stats",
+	"mcp-client",
+	"ask-helper",
+	"schedule-helper",
 }
 
-// builtinSource 读取内置组件源码。编译仍走 adat.CompileSource(内存编译入口):
-// 嵌入文件系统不是磁盘目录,compile 的目录入口读不到它。
-func builtinSource(id, entry string) (string, error) {
-	b, err := builtinFS.ReadFile(path.Join("builtin", id, entry+".aui"))
-	if err != nil {
-		return "", fmt.Errorf("读取内置组件 %s/%s: %w", id, entry, err)
+// builtinRoot 解析内置插件根(含 <分类>/<id>/plugin.json 的目录)。
+//
+// 顺序:环境变量 → 可执行文件旁的 ../plugins(发布包)→ 源码仓库的 ada_go/plugins。
+// 找不到返回空串,由调用方降级。
+func builtinRoot() string {
+	if p := strings.TrimSpace(os.Getenv(builtinRootEnv)); p != "" {
+		if isDir(p) {
+			return p
+		}
+		log.Printf("[plugin] %s 指向的目录不存在: %s", builtinRootEnv, p)
 	}
-	return string(b), nil
+	// 发布包:<pkg>/bin/ada_chat -> <pkg>/plugins
+	if exe, err := os.Executable(); err == nil {
+		if p := filepath.Join(filepath.Dir(exe), "..", "plugins"); isDir(p) {
+			return p
+		}
+	}
+	// 源码开发:从 cwd 与可执行文件位置向上找 ada_go 模块(有 go.mod 且含 plugins/ 子目录)。
+	for _, start := range startDirs() {
+		if p, ok := findRepoPlugins(start); ok {
+			return p
+		}
+	}
+	return ""
 }
 
-// loadBuiltin 编译并装载一个内置 UI 插件。
-func (h *Host) loadBuiltin(id, label string) error {
-	m, err := builtinManifest(id)
-	if err != nil {
-		return fmt.Errorf("%s不可用: %w", label, err)
+// startDirs 返回向上查找的起点:cwd 与可执行文件所在目录。
+func startDirs() []string {
+	var out []string
+	if wd, err := os.Getwd(); err == nil {
+		out = append(out, wd)
 	}
-	src, err := builtinSource(id, m.UIEntry())
-	if err != nil {
-		return fmt.Errorf("%s不可用: %w", label, err)
+	if exe, err := os.Executable(); err == nil {
+		out = append(out, filepath.Dir(exe))
 	}
-	pkg, err := adat.CompileSource(m.UIEntry()+".aui", src)
+	return out
+}
+
+// findRepoPlugins 从 dir 逐级向上,找到仓库布局下的 ada_go/plugins。
+//
+// 不能只看「当前目录有没有 plugins/」:ada_chat 自己也可能有(空的)plugins/ 目录,
+// 那会把内置插件根指错。判据是「同级有 ada_go 模块」——即仓库根。
+func findRepoPlugins(dir string) (string, bool) {
+	for i := 0; i < 12; i++ {
+		if p := filepath.Join(dir, "ada_go", "plugins"); isDir(p) {
+			return p, true
+		}
+		// 自己就在 ada_go 模块里时,(向上找到的是)模块根的 plugins/。
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			if p := filepath.Join(dir, "plugins"); isDir(p) {
+				if _, ok := builtinDir(p, "todo-panel"); ok {
+					return p, true
+				}
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", false
+		}
+		dir = parent
+	}
+	return "", false
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
+}
+
+// builtinDir 在内置插件根下按 id 找目录:先按已知分类,再兜底扫一层。
+func builtinDir(root, id string) (string, bool) {
+	if root == "" {
+		return "", false
+	}
+	for _, cat := range []string{"tool", "core", "provider", "policy", "ui"} {
+		if dir := filepath.Join(root, cat, id); isDir(dir) {
+			return dir, true
+		}
+	}
+	entries, err := os.ReadDir(root)
 	if err != nil {
-		return fmt.Errorf("编译%s组件: %w", label, err)
+		return "", false
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		if dir := filepath.Join(root, e.Name(), id); isDir(dir) {
+			return dir, true
+		}
+	}
+	return "", false
+}
+
+// loadBuiltins 装载全部内置 UI 插件;找不到根时只告警(面板不显示,窗口照常打开)。
+func (h *Host) loadBuiltins() []error {
+	root := builtinRoot()
+	if root == "" {
+		log.Printf("[plugin] 找不到内置插件根(设 %s 或用发布包布局);内置面板将不显示", builtinRootEnv)
+		return nil
+	}
+	var errs []error
+	for _, id := range builtinIDs {
+		if err := h.loadBuiltin(root, id); err != nil {
+			// 单个面板失败不拖垮窗口:内置 chrome 是体验增强。
+			errs = append(errs, fmt.Errorf("%s: %w", id, err))
+		}
+	}
+	return errs
+}
+
+// loadBuiltin 从磁盘装载一个内置 UI 插件:清单 + 组件源码,与外部插件同一入口解析/编译。
+func (h *Host) loadBuiltin(root, id string) error {
+	dir, ok := builtinDir(root, id)
+	if !ok {
+		return fmt.Errorf("内置插件目录不存在(%s)", id)
+	}
+	m, err := plugin.Load(dir)
+	if err != nil {
+		return fmt.Errorf("读取清单: %w", err)
+	}
+	if m.ID != id {
+		return fmt.Errorf("清单 id=%q 与目录名 %q 不一致", m.ID, id)
+	}
+	pkg, err := adat.CompilePluginManifest(dir, m)
+	if err != nil {
+		return fmt.Errorf("编译组件: %w", err)
 	}
 	if err := h.checkCapabilities(m); err != nil {
 		return err
 	}
 	if _, err := h.adat.LoadBuiltinPlugin(pkg, m); err != nil {
-		return fmt.Errorf("装载%s: %w", label, err)
+		return fmt.Errorf("装载: %w", err)
 	}
+	log.Printf("内置插件已装载: %s(%d 个槽位贡献)", m.ID, len(m.UISlots()))
 	return nil
 }

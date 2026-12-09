@@ -181,29 +181,10 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 		}
 	}
 	h.exposeServices()
-	if err := h.loadBuiltinTodo(); err != nil {
-		_ = aa.Stop()
-		return nil, fmt.Errorf("任务面板插件不可用: %w", err)
-	}
-	if err := h.loadBuiltinTask(); err != nil {
-		_ = aa.Stop()
-		return nil, fmt.Errorf("工作区任务插件不可用: %w", err)
-	}
-	if err := h.loadBuiltinUsage(); err != nil {
-		_ = aa.Stop()
-		return nil, fmt.Errorf("用量插件不可用: %w", err)
-	}
-	if err := h.loadBuiltinMCP(); err != nil {
-		_ = aa.Stop()
-		return nil, fmt.Errorf("MCP 管理插件不可用: %w", err)
-	}
-	if err := h.loadBuiltinAsk(); err != nil {
-		_ = aa.Stop()
-		return nil, fmt.Errorf("提问表单插件不可用: %w", err)
-	}
-	if err := h.loadBuiltinSchedule(); err != nil {
-		_ = aa.Stop()
-		return nil, fmt.Errorf("定时任务插件不可用: %w", err)
+	// 内置 UI 插件从磁盘装载(与后端插件同一份目录,不再 go:embed)。
+	// 单个面板失败只记日志:它们随发行包发布、是体验增强,不该让窗口起不来。
+	for _, err := range h.loadBuiltins() {
+		log.Printf("[plugin] 内置插件装载失败: %v", err)
 	}
 	aa.OnPluginEvent(h.onPluginEvent)
 	return h, nil

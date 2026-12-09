@@ -14,7 +14,7 @@ import (
 	"sort"
 )
 
-const taskPluginID = "chat-task"
+const taskPluginID = "task-helper"
 
 // TaskItem 是 .ada/tasks.json 里的一条任务(只暴露给 UI)。
 type TaskItem struct {
@@ -33,12 +33,6 @@ type TaskInfo struct {
 	Available bool       `json:"available"`
 	Items     []TaskItem `json:"items"`
 	Error     string     `json:"error,omitempty"`
-}
-
-// loadBuiltinTask 装载内置工作区任务插件:清单与 TaskCard.aui 都在
-// builtin/chat-task/ 下随二进制嵌入,解析/编译走与外部插件相同的入口。
-func (h *Host) loadBuiltinTask() error {
-	return h.loadBuiltin(taskPluginID, "工作区任务插件")
 }
 
 // taskInfo 读取某个机器人工作区的 .ada/tasks.json;读失败放进 Error 交给 UI 展示。

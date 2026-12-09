@@ -29,13 +29,7 @@ type UsageInfo struct {
 	Model         string `json:"model"`
 }
 
-const usagePluginID = "chat-usage"
-
-// loadBuiltinUsage 装载内置用量插件:清单在 builtin/chat-usage/plugin.json,
-// 组件源码在同目录的 UsageCard.aui,二者都随二进制嵌入。
-func (h *Host) loadBuiltinUsage() error {
-	return h.loadBuiltin(usagePluginID, "用量插件")
-}
+const usagePluginID = "session-stats"
 
 // usageInfoOf 把会话最近一轮用量转成插件可见的快照。
 //

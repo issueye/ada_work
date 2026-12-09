@@ -1,8 +1,36 @@
 {
   "id": "task-helper",
-  "name": "task helper (script)",
+  "name": "task-helper",
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
-  "inject": {"required": ["tools", "fs"]}
+  "inject": {
+    "required": [
+      "tools"
+    ]
+  },
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "TaskCard",
+    "components": [
+      "TaskCard"
+    ],
+    "slots": [
+      {
+        "slot": "bot.menu",
+        "component": "TaskCard",
+        "order": 10,
+        "title": "查看 task 列表"
+      },
+      {
+        "slot": "dialog.layer",
+        "component": "TaskCard",
+        "order": 10
+      }
+    ],
+    "capabilities": [
+      "host.task.get"
+    ]
+  }
 }

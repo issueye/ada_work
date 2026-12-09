@@ -9,7 +9,6 @@ import (
 	controlgo "github.com/issueye/ada_go_v2/plugins/core/agent-control"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	compaction "github.com/issueye/ada_go_v2/plugins/core/compaction-basic"
-	sessionstats "github.com/issueye/ada_go_v2/plugins/core/session-stats"
 	systemprompt "github.com/issueye/ada_go_v2/plugins/core/system-prompt"
 	approvalgate "github.com/issueye/ada_go_v2/plugins/policy/approval-gate"
 	auditlog "github.com/issueye/ada_go_v2/plugins/policy/audit-log"
@@ -33,7 +32,6 @@ import (
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
-	mcpclient "github.com/issueye/ada_go_v2/plugins/provider/mcp-client"
 	sandboxnone "github.com/issueye/ada_go_v2/plugins/provider/sandbox-none"
 	secretsenv "github.com/issueye/ada_go_v2/plugins/provider/secrets-env"
 	sessionjsonl "github.com/issueye/ada_go_v2/plugins/provider/session-jsonl"
@@ -56,6 +54,8 @@ import (
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
 	computerhelper "github.com/issueye/ada_go_v2/plugins/tool/computer-helper"
+	mcpclient "github.com/issueye/ada_go_v2/plugins/tool/mcp-client"
+	sessionstats "github.com/issueye/ada_go_v2/plugins/tool/session-stats"
 )
 
 // Plugins 返回编译进宿主的内置 Go 插件注册表。

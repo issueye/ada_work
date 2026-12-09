@@ -38,6 +38,17 @@ func BuiltinIDs() ([]string, error) {
 //
 // config 不写进清单:参数是 preset 的数据,清单只陈述「这个插件是谁、需要什么、提供什么」。
 func BuiltinManifest(id string) (plugin.Manifest, error) {
+	return BuiltinManifestAt(id, "")
+}
+
+// BuiltinManifestAt 与 BuiltinManifest 相同,但可以从插件源码根回读目录里已有的清单。
+//
+// ui 段是必要的例外:kernel.Plugin 表达不了界面声明,而 Go 插件现在也能带界面
+// (mcp-client / session-stats 的 ui/ 目录)。这类字段由目录里的现有清单保留,
+// 不从注册表重新生成——否则「重生成清单」会把界面声明抹掉。
+//
+// sourceRoot 为空时退回纯注册表生成(不读磁盘),保持旧的调用语义。
+func BuiltinManifestAt(id, sourceRoot string) (plugin.Manifest, error) {
 	mk, ok := builtins.Plugins()[id]
 	if !ok {
 		return plugin.Manifest{}, fmt.Errorf("内置插件 %s 没有注册实现", id)
@@ -50,11 +61,21 @@ func BuiltinManifest(id string) (plugin.Manifest, error) {
 		return plugin.Manifest{}, fmt.Errorf("内置插件 %s 返回 nil", id)
 	}
 	inject := p.Inject()
-	return plugin.Manifest{
+	m := plugin.Manifest{
 		ID: id, Name: p.Name(), Version: "0.1.0", Kind: "go",
 		Provide: p.Provide(),
 		Inject:  plugin.Inject{Required: inject.Names, Optional: inject.Optional},
-	}, nil
+	}
+	if sourceRoot == "" {
+		return m, nil
+	}
+	if dir, ok := PluginSourceDir(sourceRoot, id); ok {
+		if existing, err := plugin.Load(dir); err == nil {
+			m.UI = existing.UI
+			m.Caps = existing.Caps
+		}
+	}
+	return m, nil
 }
 
 // PluginSourceDir 在插件源码根(root)下定位 id 对应的目录。

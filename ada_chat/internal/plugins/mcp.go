@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	mcpPluginID = "chat-mcp"
+	mcpPluginID = "mcp-client"
 	mcpFile     = ".ada/mcp.json"
 )
 
@@ -48,12 +48,6 @@ type MCPInfo struct {
 type mcpDoc struct {
 	Servers    map[string]MCPServerInfo `json:"servers"`
 	McpServers map[string]MCPServerInfo `json:"mcpServers,omitempty"`
-}
-
-// loadBuiltinMCP 装载自绘弹窗的 MCP 管理组件:清单与 McpCard.aui 都在
-// builtin/chat-mcp/ 下随二进制嵌入,解析/编译走与外部插件相同的入口。
-func (h *Host) loadBuiltinMCP() error {
-	return h.loadBuiltin(mcpPluginID, "MCP 管理插件")
 }
 
 // mcpWorkspace 取当前会话所属机器人的工作区;没有会话时不猜目录。

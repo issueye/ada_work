@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
-	sessionstats "github.com/issueye/ada_go_v2/plugins/core/session-stats"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/session/sessiontest"
+	sessionstats "github.com/issueye/ada_go_v2/plugins/tool/session-stats"
 )
 
 func newTestProvider(t *testing.T) *Provider {

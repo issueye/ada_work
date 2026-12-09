@@ -147,7 +147,9 @@ try {
 
     # 从 compiled builtins 生成清单;不复制 examples 里的手写清单。
     $plugins = Join-Path $pkg "plugins"
-    & go run ./scripts/tools/builtins-dump -out $plugins
+    # -source 必须给:Go 插件也可能带 ui 段(mcp-client/session-stats),导出时要
+    # 从源码目录回读并保留界面声明 + 复制 ui/ 产物(ADR 0027 §7)。
+    & go run ./scripts/tools/builtins-dump -out $plugins -source plugins
     if ($LASTEXITCODE -ne 0) {
         throw "导出内置插件清单失败(exit $LASTEXITCODE)"
     }
@@ -185,6 +187,21 @@ try {
         if (-not $entry -or -not (Test-Path (Join-Path $dest $entry))) {
             throw "TS 插件 $id 的入口缺失: $src/plugin.json 的 entry($entry)不在复制结果里"
         }
+    }
+
+    # 纯界面插件(kind:"ui")没有 agent 后端,不进上面的 TS 名单;但桌面宿主的内置面板
+    # 需要它随包发布(它们与后端插件同一份目录,加载走磁盘,不再 go:embed)。
+    # 复制清单 + 预编译 ui/ 产物:桌面端按 ui.manifest.json 预编译装载,不再现场编源码。
+    $uiOnlyIds = @()
+    foreach ($mf in @(Get-ChildItem $sourcePlugins -Recurse -Filter "plugin.json" -File)) {
+        $manifest = Get-Content $mf.FullName -Raw | ConvertFrom-Json
+        if ($manifest.kind -ne "ui") { continue }
+        $id = Split-Path -Leaf $mf.DirectoryName
+        $dest = Join-Path $plugins $id
+        if (Test-Path $dest) { throw "UI 插件 $id 与已导出的插件同名" }
+        New-Item -ItemType Directory -Force -Path $dest | Out-Null
+        Copy-Item (Join-Path $mf.DirectoryName "*") -Destination $dest -Recurse -Force
+        $uiOnlyIds += $id
     }
 
     # —— UI 插件:预编译 ui/ 产物,发布包默认只带产物与清单 ——
@@ -249,6 +266,38 @@ try {
             Get-ChildItem $uiDir -Filter "*.js" -File |
                 Where-Object { $_.Name -notlike "*.module.js" -and $_.Name -notlike "dep_*" } |
                 Remove-Item -Force
+        }
+        $uiIds += $id
+    }
+
+    # 纯界面插件:与上面同一套「预编译 + 校验 + 剥源码」,只是没有后端 entry 可检查。
+    # Go 插件也可能带 ui 段(mcp-client/session-stats):builtins-dump 已把清单与
+    # ui/ 源码复制进包,这里同样要给它们预编译,否则桌面装载时缺 ui.manifest.json。
+    $goUIIds = @()
+    foreach ($d in @(Get-ChildItem $plugins -Directory)) {
+        $mf = Join-Path $d.FullName "plugin.json"
+        if (-not (Test-Path $mf)) { continue }
+        $m = Get-Content $mf -Raw | ConvertFrom-Json
+        if ($m.kind -ne "go" -or -not $m.ui) { continue }
+        $goUIIds += $d.Name
+    }
+    foreach ($id in ($uiOnlyIds + $goUIIds)) {
+        $dest = Join-Path $plugins $id
+        $mf = Get-Content (Join-Path $dest "plugin.json") -Raw | ConvertFrom-Json
+        $uiRel = if ($mf.ui.dir) { $mf.ui.dir } else { "ui" }
+        $uiDir = Join-Path $dest $uiRel
+        Push-Location $adatDir
+        try {
+            & go run ./cmd/adat plugin build $dest -write
+            if ($LASTEXITCODE -ne 0) { throw "UI 插件 $id 编译失败(exit $LASTEXITCODE)" }
+            & go run ./cmd/adat plugin verify $uiDir
+            if ($LASTEXITCODE -ne 0) { throw "UI 插件 $id 产物校验失败(exit $LASTEXITCODE)" }
+        } finally {
+            Pop-Location
+        }
+        if (-not $KeepUiSources) {
+            Get-ChildItem $uiDir -Filter "*.aui" -File | Remove-Item -Force
+            Get-ChildItem $uiDir -Filter "*.ts" -File | Remove-Item -Force
         }
         $uiIds += $id
     }
@@ -560,14 +609,20 @@ $chatSection
             }
             # 整目录自检:清单扫描 + 计划 + TS 现场编译。复制进包的示例脚本插件
             # 只有在这一步才会真正经过 esbuild,能发现漏拷源码或 entry 写错。
-            # UI 插件未签名,ui 能力的信任要求是 verified;先移出目录,单独用 verify 校验,
-            # 避免「打包示例必失败」与「放宽 caps 信任要求」二选一。
+            # UI 插件在 plugins/ 里会让 `ada check` 的「计划」不可执行(纯 UI 插件
+            # 不进 agent preset),install 也会拒绝 go+ui。它们随包发布是给桌面宿主用的,
+            # 不是 agent 插件,所以自检前先移出目录,单独用 verify 校验产物。
+            # 覆盖三类:ts+ui、kind:"ui"、go+ui —— 判据是「有 ui 段」。
             $staged = @()
             $stageRoot = Join-Path $pkg ".ui-staging"
             New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
-            foreach ($id in $uiIds) {
-                $from = Join-Path "plugins" $id
-                $to = Join-Path $stageRoot $id
+            foreach ($d in @(Get-ChildItem "plugins" -Directory)) {
+                $mf = Join-Path $d.FullName "plugin.json"
+                if (-not (Test-Path $mf)) { continue }
+                $m = Get-Content $mf -Raw | ConvertFrom-Json
+                if (-not $m.ui) { continue }
+                $from = Join-Path "plugins" $d.Name
+                $to = Join-Path $stageRoot $d.Name
                 Move-Item -LiteralPath $from -Destination $to -Force
                 $staged += [pscustomobject]@{ From = $from; To = $to }
             }

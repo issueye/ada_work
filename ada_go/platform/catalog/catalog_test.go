@@ -48,7 +48,7 @@ func TestCatalogManifestsMatchRegistry(t *testing.T) {
 		if m.Config != nil {
 			t.Fatalf("插件 %q 的清单写了 config;参数属于 preset,清单只陈述 id/依赖/提供", id)
 		}
-		want, merr := BuiltinManifest(id)
+		want, merr := BuiltinManifestAt(id, root)
 		if merr != nil {
 			t.Fatalf("生成插件 %q 的清单失败: %v", id, merr)
 		}

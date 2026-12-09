@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
-	sessionstats "github.com/issueye/ada_go_v2/plugins/core/session-stats"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
+	sessionstats "github.com/issueye/ada_go_v2/plugins/tool/session-stats"
 )
 
 func TestApplyStats(t *testing.T) {

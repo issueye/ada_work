@@ -1,0 +1,33 @@
+{
+  "id": "mcp-client",
+  "name": "mcp-client",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "tools"
+    ]
+  },
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "McpCard",
+    "components": [
+      "McpCard"
+    ],
+    "slots": [
+      {
+        "slot": "dialog.layer",
+        "component": "McpCard",
+        "order": 10,
+        "width": 640,
+        "title": "MCP 服务器"
+      }
+    ],
+    "capabilities": [
+      "host.mcp.get",
+      "host.mcp.save",
+      "host.mcp.test"
+    ]
+  }
+}

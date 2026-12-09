@@ -1,6 +1,6 @@
 {
   "id": "schedule-helper",
-  "name": "schedule-helper",
+  "name": "schedule helper (script)",
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
@@ -8,6 +8,30 @@
     "required": [
       "tools",
       "fs"
+    ]
+  },
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "ScheduleCard",
+    "components": [
+      "ScheduleCard"
+    ],
+    "slots": [
+      {
+        "slot": "dialog.layer",
+        "component": "ScheduleCard",
+        "order": 20,
+        "title": "定时任务",
+        "width": 620
+      }
+    ],
+    "capabilities": [
+      "host.schedule.get",
+      "host.schedule.add",
+      "host.schedule.delete",
+      "host.schedule.toggle",
+      "host.schedule.run"
     ]
   }
 }

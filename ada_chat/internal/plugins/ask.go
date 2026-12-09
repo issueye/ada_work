@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	askPluginID = "chat-ask"
+	askPluginID = "ask-helper"
 	// askEvent 是宿主 → 插件的「有新提问」事件,payload 为 AskForm。
 	askEvent = "ask"
 	// askClear 表示队首提问已结束(回答/取消/回合结束)。
@@ -51,12 +51,6 @@ type AskAnswer struct {
 	ID       string `json:"id"`
 	OptionID string `json:"optionId,omitempty"`
 	Text     string `json:"text,omitempty"`
-}
-
-// loadBuiltinAsk 装载提问表单组件:清单与 AskForm.aui 都在
-// builtin/chat-ask/ 下随二进制嵌入,解析/编译走与外部插件相同的入口。
-func (h *Host) loadBuiltinAsk() error {
-	return h.loadBuiltin(askPluginID, "提问表单插件")
 }
 
 // exposeAsk 暴露提问表单用到的宿主服务(默认拒绝,需在清单 capabilities 声明)。

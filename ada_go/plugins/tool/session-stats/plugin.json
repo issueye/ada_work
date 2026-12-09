@@ -1,0 +1,29 @@
+{
+  "id": "session-stats",
+  "name": "session-stats",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "session"
+    ]
+  },
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "UsageCard",
+    "components": [
+      "UsageCard"
+    ],
+    "slots": [
+      {
+        "slot": "composer.stats",
+        "component": "UsageCard",
+        "order": 10
+      }
+    ],
+    "capabilities": [
+      "host.usage.get"
+    ]
+  }
+}

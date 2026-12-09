@@ -1,0 +1,21 @@
+{
+  "id": "todo-panel",
+  "name": "任务面板",
+  "version": "0.1.0",
+  "kind": "ui",
+  "trust": "builtin",
+  "ui": {
+    "apiVersion": 1,
+    "dir": ".",
+    "entry": "TodoCard",
+    "components": ["TodoCard"],
+    "slots": [
+      {
+        "slot": "panel.todo",
+        "component": "TodoCard",
+        "order": 10
+      }
+    ],
+    "capabilities": ["host.todo.get"]
+  }
+}

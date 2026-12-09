@@ -50,19 +50,47 @@ func TestHasUI(t *testing.T) {
 // 安装索引优先:index.json 里的 trust/signed 是安装期验签结论,桌面直接用。
 // 内置 UI 插件与外部插件走同一条清单解析路径:plugin.json 里字段写错(未知字段、
 // 缺 caps ui、槽位非法)在启动时就会失败,而不是靠 Go 字面量绕过校验(ADR 0027 §4)。
+//
+// 它们现在**从磁盘装载**(不 go:embed):清单与 .aui 只有一份,在 ada_go/plugins/ 下。
+// 找不到那份目录时跳过——仓库外的单模块检出没有它,不该让测试假装通过。
 func TestBuiltinManifests(t *testing.T) {
-	for _, id := range []string{todoPluginID, usagePluginID, mcpPluginID, taskPluginID, askPluginID} {
-		m, err := builtinManifest(id)
+	root := builtinRoot()
+	if root == "" {
+		t.Skip("找不到内置插件根(ada_go/plugins);单模块检出时跳过")
+	}
+	for _, id := range builtinIDs {
+		dir, ok := builtinDir(root, id)
+		if !ok {
+			t.Fatalf("%s 的目录不存在(根=%s)", id, root)
+		}
+		m, err := plugin.Load(dir)
 		if err != nil {
-			t.Fatalf("%s 内置清单解析失败: %v", id, err)
+			t.Fatalf("%s 的清单解析失败: %v", id, err)
 		}
-		if m.Kind != "ui" || m.Trust != "builtin" {
-			t.Fatalf("%s 应是内置 UI 插件: kind=%q trust=%q", id, m.Kind, m.Trust)
+		if m.ID != id {
+			t.Fatalf("%s: 清单 id=%q 与目录名不一致", id, m.ID)
 		}
-		if _, err := builtinSource(id, m.UIEntry()); err != nil {
-			t.Fatalf("%s 的组件源码缺失: %v", id, err)
+		// 能配对的插件是 kind=ts/go + ui 段;整块都是界面的用 kind:"ui"。
+		// caps 与 ui 段正交(ADR 0027 §8):这里只要求 ui 段存在,不再要求 caps 含 ui。
+		if m.UI == nil {
+			t.Fatalf("%s 应带 ui 段: kind=%q", id, m.Kind)
+		}
+		uiDir := filepath.Join(dir, m.UIDir())
+		entry := filepath.Join(uiDir, m.UIEntry()+".aui")
+		if _, err := os.Stat(entry); err != nil {
+			t.Fatalf("%s 的组件源码缺失(%s): %v", id, entry, err)
 		}
 	}
+}
+
+// hasCapability 是清单 caps 的包含判断(测试用)。
+func hasCapability(caps []string, want string) bool {
+	for _, c := range caps {
+		if c == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestPluginTrustFromIndex(t *testing.T) {
