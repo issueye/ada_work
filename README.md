@@ -29,7 +29,7 @@ cd ../ada_chat; go test ./...
 
 ## 版本
 
-当前版本见仓库根的 [VERSION](VERSION)（现在是 `0.1.1`），变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本见仓库根的 [VERSION](VERSION)（本次发布 `0.1.2`），变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 - 版号只有一个来源：`VERSION`。`ada_go/scripts/build.ps1` 与 `package.ps1` 默认读它，
   经 `-ldflags -X` 注入二进制与桌面程序；发布包名因此是 `ada-0.1.1-<goos>-<goarch>`。

@@ -5,6 +5,22 @@
 
 > v0.1.1 是第一次正式标注的版本。更早的开发历史没有打 tag，见 `git log`。
 
+## v0.1.2 — 2026-12-09
+
+### ⚠️ 破坏性变更
+
+- **移除 `host_read_file` / `host_write_file`**（`plugins/tool/host-helper` 整插件退场）：
+  这两个工具让宿主替模型读写「宿主视角」的绝对路径，与本机 `text-helper`（`ada:fs` +
+  fs 策略）重复，而且在只读工作区与任务副本里语义容易被误解（虚拟根与宿主路径是两套东西）。
+  依赖它们的能力改用 `read_file` / `write_file`（走 fs seam，边界与审批照常生效）。
+  `seam/host` 契约保留：`bot-helper` / `team-helper` 仍消费 `ada:host.invoke`。
+
+### 其他
+
+- `examples/acp` 与发布包 `acp-release` 不再启用 `host-helper`；文档删除
+  `tool-host-helper.md`，`AGENTS.md` 索引与 `packaging.md` 同步，
+  `seam-acp.md` / `rpc-control-layers.md` 的历史行标注为已删除。
+
 ## v0.1.1 — 2026-12-09
 
 ### 新增
