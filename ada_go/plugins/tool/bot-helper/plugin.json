@@ -9,5 +9,12 @@
       "tools",
       "host"
     ]
-  }
+  },
+  "skills": [
+    {
+      "name": "机器人使用说明",
+      "description": "机器人是什么、有哪些字段、怎么新建与委派;新建机器人前先读这一份",
+      "path": "${PLUGIN_PATH}/skills/bot-guide/SKILL.md"
+    }
+  ]
 }

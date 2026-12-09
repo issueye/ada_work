@@ -35,9 +35,20 @@ const DEFAULT_INDEX_DESC_RUNE = 80
 const DEFAULT_INDEX_BYTES = 4096
 const DEFAULT_PRELOAD_BYTES = 16 * 1024
 
+// PluginSkill 是宿主装载进来的「插件自带技能」:名称/描述/路径由插件清单声明,
+// 正文由宿主读好一起送进来(插件目录通常不在 fs 的虚拟根下,JS 侧读不到)。
+type PluginSkill = {
+  name?: string
+  description?: string
+  path?: string
+  plugin?: string
+  body?: string
+}
+
 // Settings 是解析后的配置:工具用 roots,autoInject 决定是否在 llm/request 注入清单。
 type Settings = {
   roots: string[]
+  pluginSkills: PluginSkill[]
   autoInject: boolean
   maxIndexSkills: number
   maxDescRune: number
@@ -56,6 +67,7 @@ function clip(v: unknown, def: number, lo: number, hi: number): number {
 function settingsOf(config: any): Settings {
   return {
     roots: rootsOf(config),
+    pluginSkills: Array.isArray(config?.pluginSkills) ? (config.pluginSkills as PluginSkill[]) : [],
     autoInject: config?.autoInject === true,
     maxIndexSkills: clip(config?.maxIndexSkills, DEFAULT_INDEX_SKILLS, 1, MAX_SKILLS),
     maxDescRune: clip(config?.maxDescRune, DEFAULT_INDEX_DESC_RUNE, 0, 400),
@@ -130,6 +142,8 @@ type Skill = {
   dir: string
   body: string
   always: boolean
+  // fromPlugin 表示这条技能来自插件清单:正文已由宿主读好,不再走 ada:fs。
+  fromPlugin?: boolean
 }
 
 // scan 扫描所有根目录的下一层:每个目录里找 SKILL.md(或 skill.md)即为一个技能。
@@ -179,14 +193,47 @@ function scan(roots: string[]): { skills: Skill[]; skipped: string[] } {
   return { skills, skipped }
 }
 
-function findSkill(roots: string[], name: unknown): Skill {
+// scanAll 是「工作区技能 + 插件自带技能」的合并结果。
+//
+// 同 id 时**工作区优先**:用户可以把某个插件技能复制到工作区改出自己的版本,
+// 而不必关掉插件。
+function scanAll(s: Settings): { skills: Skill[]; skipped: string[] } {
+  const out = scan(s.roots)
+  const seen: { [id: string]: boolean } = {}
+  for (const sk of out.skills) seen[sk.id.toLowerCase()] = true
+  for (const p of s.pluginSkills) {
+    const name = typeof p.name === "string" ? p.name.trim() : ""
+    const path = typeof p.path === "string" ? p.path.trim() : ""
+    if (name === "" || path === "") continue
+    const dir = path.replace(/[\\/][^\\/]*$/, "")
+    const id = dir.replace(/^.*[\\/]/, "") || name
+    if (seen[id.toLowerCase()]) continue
+    seen[id.toLowerCase()] = true
+    out.skills.push({
+      id,
+      name,
+      description: typeof p.description === "string" ? p.description : "",
+      path,
+      dir,
+      // 正文由宿主读好送进来;这里不再解析 frontmatter,清单里的描述是权威的。
+      body: typeof p.body === "string" ? p.body : "",
+      always: false,
+      fromPlugin: true,
+    })
+  }
+  out.skills.sort((a, b) => a.name.localeCompare(b.name))
+  return out
+}
+
+// findSkillAll 按名称或 id 找技能,同时搜索插件自带技能。
+function findSkillAll(s: Settings, name: unknown): Skill {
   if (typeof name !== "string" || name.trim() === "") throw new Error("name 不能为空")
   const want = name.trim().toLowerCase()
-  const { skills } = scan(roots)
-  for (const s of skills) {
-    if (s.id.toLowerCase() === want || s.name.toLowerCase() === want) return s
+  const { skills } = scanAll(s)
+  for (const sk of skills) {
+    if (sk.id.toLowerCase() === want || sk.name.toLowerCase() === want) return sk
   }
-  const names = skills.map((s) => s.name + "(" + s.id + ")").join(", ")
+  const names = skills.map((sk) => sk.name + "(" + sk.id + ")").join(", ")
   throw new Error("找不到技能 " + name + ";可用技能: " + (names === "" ? "(无)" : names))
 }
 
@@ -295,7 +342,7 @@ function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any)
     const messages = Array.isArray(base.messages) ? base.messages : null
     if (messages === null) return out
     if (hasSystemSection(messages, INDEX_MARK)) return out
-    const { skills } = scan(s.roots)
+    const { skills } = scanAll(s)
     if (skills.length === 0) return out
     let text = skillIndexText(skills, s.maxIndexSkills, s.maxDescRune)
     if (text.length > s.maxIndexBytes) {
@@ -338,7 +385,7 @@ export function apply(ctx: Ctx, config?: any): void {
       },
     },
     (args: any) => {
-      const { skills, skipped } = scan(s.roots)
+      const { skills, skipped } = scanAll(s)
       const q = typeof args?.query === "string" ? args.query.trim().toLowerCase() : ""
       const shown = skills.filter(
         (s) => q === "" || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q) || s.description.toLowerCase().includes(q),
@@ -368,7 +415,7 @@ export function apply(ctx: Ctx, config?: any): void {
       },
     },
     (args: any) => {
-      const skill = findSkill(s.roots, args?.name)
+      const skill = findSkillAll(s, args?.name)
       if (typeof args?.file === "string" && args.file.trim() !== "") {
         const p = withinSkill(skill, args.file)
         try {
@@ -379,6 +426,9 @@ export function apply(ctx: Ctx, config?: any): void {
       }
       const fm = parseSkill(
         (() => {
+          // 插件自带技能的正文已由宿主读好送进来(插件目录不在 fs 的虚拟根下,
+          // 这里再 read() 只会得到 EDENIED)。工作区技能才走文件。
+          if (skill.fromPlugin) return skill.body
           try {
             return read(skill.path)
           } catch (err) {

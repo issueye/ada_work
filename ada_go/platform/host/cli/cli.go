@@ -535,6 +535,9 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "宿主环境覆盖失败:", err)
 		return 1
 	}
+	applyPluginSkills(manifests, func(format string, args ...any) {
+		fmt.Fprintf(errOut, "插件技能: "+format+"\n", args...)
+	})
 	// 宿主给每个机器人选的权限档位在 ACP 模式下生效:它必须真的改变沙箱模式,
 	// 否则界面上的三档只是装饰。
 	if err := permissionOverride(manifests, os.Getenv); err != nil {
@@ -709,6 +712,65 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) erro
 
 // PermissionEnv 是宿主为每个机器人选择权限档位的环境变量。
 const PermissionEnv = "ADA_BOT_PERMISSION"
+
+// applyPluginSkills 把插件自带的技能交给 skill-helper。
+//
+// 为什么在宿主里做、而不是让 skill-helper 自己去读:
+//   - 技能路径是**绝对路径**(或 ${PLUGIN_PATH} 展开后的绝对路径),而插件的文件
+//     访问走 ada:fs,只认 /workspace、/tmp 与 /host;插件目录通常不在这些根下,
+//     JS 侧根本读不到。
+//   - 宿主本来就在装配时拿到全部清单与插件目录,直接读文件最省事,也不需要给
+//     fs 开新的挂载点。
+//
+// 读不到的技能只跳过并记一条日志:一个技能文件缺失不该让整个 agent 起不来,
+// 但必须让人看得见(否则模型会"少一个技能"而没人知道为什么)。
+func applyPluginSkills(manifests []*plugin.Manifest, warnf func(string, ...any)) {
+	if len(manifests) == 0 {
+		return
+	}
+	var entries []map[string]any
+	for _, m := range manifests {
+		if m == nil || m.Disabled || len(m.Skills) == 0 {
+			continue
+		}
+		for _, s := range m.Skills {
+			abs, err := s.ResolvePath(m.Dir)
+			if err != nil {
+				if warnf != nil {
+					warnf("插件 %s: %v", m.ID, err)
+				}
+				continue
+			}
+			data, err := os.ReadFile(abs)
+			if err != nil {
+				if warnf != nil {
+					warnf("插件 %s: 读取技能 %q 失败(%s): %v", m.ID, s.Name, abs, err)
+				}
+				continue
+			}
+			entries = append(entries, map[string]any{
+				"name":        s.Name,
+				"description": s.Description,
+				"path":        filepath.ToSlash(abs),
+				"plugin":      m.ID,
+				"body":        string(data),
+			})
+		}
+	}
+	if len(entries) == 0 {
+		return
+	}
+	for _, m := range manifests {
+		if m != nil && m.ID == "skill-helper" {
+			setManifestConfig(m, "pluginSkills", entries)
+			return
+		}
+	}
+	// 没有 skill-helper 就没有技能能力,这些声明无处可用;说清楚而不是静默丢弃。
+	if warnf != nil {
+		warnf("有 %d 个插件技能,但 preset 里没有 skill-helper,它们不会对模型可见", len(entries))
+	}
+}
 
 // permissionOverride 把宿主注入的权限档位折成沙箱配置。
 //

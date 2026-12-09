@@ -49,6 +49,12 @@ type Inject = ada_plugin.Inject
 // 未知字段一律报错:清单是契约,拼错的字段如果被静默忽略,作者会以为它生效了。
 type Manifest = ada_plugin.PluginManifest
 
+// Skill 是插件自带技能的声明(名称/描述/路径)。
+type Skill = ada_plugin.Skill
+
+// PluginPathPlaceholder 在技能路径里代表插件目录的绝对路径。
+const PluginPathPlaceholder = ada_plugin.PluginPathPlaceholder
+
 // Parse 解析一份清单。dir 用于回填来源目录(可为空)。
 func Parse(data []byte, dir string) (*Manifest, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))

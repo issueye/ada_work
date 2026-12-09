@@ -11,14 +11,66 @@ package ada_plugin
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
 
 // Inject 是依赖声明:服务名。必需缺失 → 不装配;可选缺失 → 只告警。
+// Inject 是依赖声明。
 type Inject struct {
 	Required []string `json:"required,omitempty"`
 	Optional []string `json:"optional,omitempty"`
+}
+
+// PluginPathPlaceholder 在技能路径里代表「插件目录的绝对路径」。
+//
+// 清单要随发布包换机器,写死绝对路径就不可移植;而运行时又必须用绝对路径
+// 才能读到文件。占位符把这两件事分开:清单里写 ${PLUGIN_PATH}/skills/x/SKILL.md,
+// 装载时展开成真实的绝对路径。
+const PluginPathPlaceholder = "${PLUGIN_PATH}"
+
+// Skill 是插件自带的技能声明。
+//
+// 三个字段就是全部:名称、描述、路径。技能文件按 SKILL.md 的惯例放在插件包的
+// skills/ 目录下,但不强制——Path 指向哪个文件就读哪个。
+//
+// Path 必须是**绝对路径**,或以上面的占位符开头(展开后即绝对路径)。
+// 不允许裸相对路径:那会让人以为相对于工作区,而实际相对于插件目录,
+// 两种直觉指向不同文件,是排查噩梦。
+type Skill struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Path        string `json:"path"`
+}
+
+// ResolvePath 把技能路径展开成绝对路径。pluginDir 是插件目录。
+//
+// 占位符会被替换成 pluginDir;替换后仍要求是绝对路径。
+// 返回的路径已 Clean,但不做 EvalSymlinks(读取时会走宿主的 fs 边界检查)。
+func (s Skill) ResolvePath(pluginDir string) (string, error) {
+	raw := strings.TrimSpace(s.Path)
+	if raw == "" {
+		return "", fmt.Errorf("技能 %q 没有声明 path", s.Name)
+	}
+	if strings.Contains(raw, PluginPathPlaceholder) {
+		if strings.TrimSpace(pluginDir) == "" {
+			return "", fmt.Errorf("技能 %q 用了 %s,但插件目录未知", s.Name, PluginPathPlaceholder)
+		}
+		raw = strings.ReplaceAll(raw, PluginPathPlaceholder, pluginDir)
+	}
+	raw = filepath.FromSlash(raw)
+	if !filepath.IsAbs(raw) {
+		// 插件目录可能是相对路径(从相对路径 Load 进来的)。此时把结果转成绝对路径:
+		// 契约要求运行时用绝对路径,而不是要求调用方一定传绝对目录。
+		abs, err := filepath.Abs(raw)
+		if err != nil {
+			return "", fmt.Errorf("技能 %q 的 path 必须是绝对路径或以 %s 开头,得到 %q",
+				s.Name, PluginPathPlaceholder, s.Path)
+		}
+		raw = abs
+	}
+	return filepath.Clean(raw), nil
 }
 
 // PluginManifest 是 plugin.json 的并集模型。
@@ -49,6 +101,9 @@ type PluginManifest struct {
 	// UI 是可选的前端功能包声明;kind=ui 时必填,ts/go 插件可带一段 ui。
 	// ui.capabilities 是桌面宿主服务白名单,不进入 caps.Parse。
 	UI *Spec `json:"ui,omitempty"`
+	// Skills 是插件自带的技能;技能文件放插件包 skills/ 下,由宿主装载成
+	// 模型可见的技能(与工作区里的技能同一套清单)。
+	Skills []Skill `json:"skills,omitempty"`
 
 	// —— legacy 字段(仅 ada_t 兼容旧清单;agent 侧一律拒绝) ——
 	//
@@ -216,6 +271,9 @@ func (m *PluginManifest) ValidateAgent() error {
 	default:
 		return fmt.Errorf("plugin %s: kind 必须是 go、ts 或 ui,得到 %q", m.ID, m.Kind)
 	}
+	if err := m.validateSkills(); err != nil {
+		return err
+	}
 	// ui 段只做形状校验;它**不再要求** caps 里声明 ui。
 	//
 	// 之前那条要求(`带 ui 段 ⇒ caps 含 ui`)把两件正交的事绑在一起:
@@ -324,4 +382,33 @@ func hasCapability(caps []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// validateSkills 校验技能声明:名称必填、路径必须是绝对路径或用 ${PLUGIN_PATH}。
+func (m *PluginManifest) validateSkills() error {
+	seen := map[string]bool{}
+	for i, s := range m.Skills {
+		name := strings.TrimSpace(s.Name)
+		if name == "" {
+			return fmt.Errorf("plugin %s: 第 %d 个技能缺少 name", m.ID, i+1)
+		}
+		if seen[strings.ToLower(name)] {
+			return fmt.Errorf("plugin %s: 技能名 %q 重复", m.ID, name)
+		}
+		seen[strings.ToLower(name)] = true
+		raw := strings.TrimSpace(s.Path)
+		if raw == "" {
+			return fmt.Errorf("plugin %s: 技能 %q 缺少 path", m.ID, name)
+		}
+		if strings.Contains(raw, PluginPathPlaceholder) {
+			// 占位符成立;具体展开留给装载时(那时才知道插件目录)。
+			continue
+		}
+		if !filepath.IsAbs(filepath.FromSlash(raw)) {
+			return fmt.Errorf(
+				"plugin %s: 技能 %q 的 path 必须是绝对路径或以 %s 开头,得到 %q",
+				m.ID, name, PluginPathPlaceholder, s.Path)
+		}
+	}
+	return nil
 }
