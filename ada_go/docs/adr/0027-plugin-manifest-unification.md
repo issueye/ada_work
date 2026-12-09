@@ -87,3 +87,33 @@
   先评估它能否直接引用 `ada_plugin.Manifest`,而不是再写一份;
 - 若要为 `caps` 增加新信任等级(`caps.ValidTrust` 的语义),必须同时评估
   是否要把该词表也搬进 `ada_plugin`——那会让决策 3 反转,需要新 ADR。
+
+## 7. 补充:caps 与 ui 段正交(2026-12-09)
+
+**决策**:删除 `带 ui 段 ⇒ caps 含 ui` 这条校验(两个校验器各一处)。
+
+**为什么**:它把两件正交的事绑在了一起——
+- `caps` 是**资源授权**:`assemble` 会按它卡信任等级,而 `Requirement("ui")` 要求 `verified`,
+  磁盘上的 TS/Go 插件却一律被 `ApplySourceTrust` 降为 `third-party`;
+- `ui` 段是**界面存在性**:桌面宿主的 `LoadRoots` 只按 `UI != nil` 过滤。
+
+绑在一起后「在 `plugins/` 里放界面」与「能被 agent preset 装配」互斥,直接后果是
+`ada inspect --preset examples/agent/agent.preset.json` 报
+`插件 "session-stats" 的 trust "third-party" 不足以持有能力 "ui"(需要 "verified")`。
+既有代码早就知道这件事(packaging.md:148 要把 UI 插件移出 `plugins/` 才能过 `ada check`),
+但那是个绕法,不是理由。
+
+而 `caps["ui"]` 的本意(安装同意页提示「这个插件会往界面里放东西」)不需要这条耦合:
+同意页读的就是 `ui` 段本身;`install.VerifyDir` 也已按 `kind`/`ui` 分支校验产物。
+grep 全仓:**没有任何代码读取 `caps["ui"]` 做展示**。
+
+**代价**:签名的语义更单一了——`ui` 段不再能借 `caps` 提高自己的信任要求。
+如果未来确实需要「有界面的插件必须被更严格地签名」,应新增一项显式策略
+(例如 `install` 的 `RequireSignature` 对 `UI != nil` 生效),而不是复用资源授权词表。
+
+**影响面**:`ada_plugin.ValidateAgent`/`ValidateUI` 各删一段;6 个内置 UI 插件的清单
+(`mcp-client`/`session-stats`/`schedule-helper`/`ask-helper`/`task-helper`/`todo-panel`)
+去掉 `caps:["ui"]`;两份断言该规则的测试反转为「正交」断言。
+
+**回滚**:恢复两处校验与清单里的 `caps:["ui"]` 即可;无数据迁移
+(`ui` 段本身没变,签名信封不受影响)。

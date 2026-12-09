@@ -258,7 +258,6 @@ func TestUIPluginManifest(t *testing.T) {
 		"kind=ui 缺 ui 段":   `{"id":"a","version":"0.1.0","kind":"ui"}`,
 		"kind=ui 带 entry":  `{"id":"a","version":"0.1.0","kind":"ui","entry":"x.ts","caps":["ui"],"ui":{"apiVersion":1,"entry":"E"}}`,
 		"kind=ui 带 inject": `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"inject":{"required":["tools"]},"ui":{"apiVersion":1,"entry":"E"}}`,
-		"ui 没声明 caps ui":   `{"id":"a","version":"0.1.0","kind":"ts","entry":"p.ts","ui":{"apiVersion":1,"entry":"E"}}`,
 		"ui.apiVersion 错":  `{"id":"a","version":"0.1.0","kind":"ts","entry":"p.ts","caps":["ui"],"ui":{"apiVersion":2,"entry":"E"}}`,
 		"ui.dir 越界":        `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":1,"entry":"E","dir":"../x"}}`,
 		"ui 能力含空格":         `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":1,"entry":"E","capabilities":["host .x"]}}`,

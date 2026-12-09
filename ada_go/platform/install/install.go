@@ -157,9 +157,10 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 	}
 
 	if m.UI != nil {
-		if m.Kind == "go" {
-			return nil, fmt.Errorf("install: Go 插件 %s 不能带 ui 段(内置界面随宿主发布)", m.ID)
-		}
+		// Go 插件也可以带 ui 段:界面是独立产物(ui/ + ui.manifest.json),与
+		// 「后端编译进宿主、没有 Artifact 可签」不矛盾——UI 产物照常校验摘要。
+		// 早期禁止它是基于「界面随宿主发布」的假设;现在界面与后端在同一份目录、
+		// 由桌面宿主从磁盘装载,那条假设不再成立(ADR 0027 §7)。
 		uiDir := filepath.Join(srcDir, m.UI.UIDir())
 		um, err := ada_plugin.Verify(uiDir)
 		if err != nil {

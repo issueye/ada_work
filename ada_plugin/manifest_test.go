@@ -105,12 +105,25 @@ func TestAgentRejectsLegacyFieldsInNewManifest(t *testing.T) {
 	}
 }
 
-// 桌面侧仍按 ADR 0019 要求「带 ui 段 ⇒ caps 含 ui」,旧清单豁免。
-func TestUIRequiresUICapability(t *testing.T) {
+// caps 与 ui 段正交(ADR 0027 §8):界面存在性不再要求把 ui 写进资源授权。
+//
+// 这条原先断言的是**相反**的事(「带 ui 段 ⇒ caps 含 ui」)。那条耦合让
+// 「插件目录里放界面」与「能被 agent preset 装配」互斥:磁盘插件一律 third-party,
+// 而 caps 里的 ui 要求 verified。同意页读的是 ui 段本身,不需要这条耦合。
+func TestUIAndCapsAreOrthogonal(t *testing.T) {
 	m := decodeManifest(t, "full-stack.json")
 	m.Caps = []string{"fs.read"}
-	if err := m.ValidateUI(); err == nil {
-		t.Fatalf("带 ui 段却没声明 caps ui 应被拒绝")
+	if err := m.ValidateUI(); err != nil {
+		t.Fatalf("ui 段不该因为 caps 里没有 ui 而被拒绝: %v", err)
+	}
+	if err := m.ValidateAgent(); err != nil {
+		t.Fatalf("agent 侧同理: %v", err)
+	}
+	// 反过来也不能:声明 caps ui 但没有 ui 段,是"声称有界面却没有"——由 install 阶段
+	// 的产物校验兜底,清单层不猜。
+	m.UI = nil
+	if err := m.ValidateAgent(); err != nil {
+		t.Fatalf("没有 ui 段的后端清单应合法: %v", err)
 	}
 }
 

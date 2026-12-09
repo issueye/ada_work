@@ -216,13 +216,17 @@ func (m *PluginManifest) ValidateAgent() error {
 	default:
 		return fmt.Errorf("plugin %s: kind 必须是 go、ts 或 ui,得到 %q", m.ID, m.Kind)
 	}
-	// 有 ui 段就要在 caps 里声明 ui,安装同意页才能展示「这个插件会往界面里放东西」。
+	// ui 段只做形状校验;它**不再要求** caps 里声明 ui。
+	//
+	// 之前那条要求(`带 ui 段 ⇒ caps 含 ui`)把两件正交的事绑在一起:
+	// caps 是**资源授权**(assemble 会按它卡信任等级,ui 要求 verified),而 ui 段是
+	// **界面存在性**。绑在一起的后果是「插件目录里放界面」与「能被 agent preset 装配」
+	// 互斥——磁盘上的 TS/Go 插件一律 third-party,于是带 ui 段就无法装配。
+	// 而 caps["ui"] 的本意(安装同意页提示)并不需要这条耦合:同意页读的是 ui 段本身。
+	// 见 ADR 0027 §8。
 	if m.UI != nil {
 		if err := m.UI.Validate(); err != nil {
 			return fmt.Errorf("plugin %s: ui 段非法: %w", m.ID, err)
-		}
-		if !hasCapability(m.Caps, "ui") {
-			return fmt.Errorf("plugin %s: 带 ui 段的插件必须在 caps 里声明 ui", m.ID)
 		}
 	}
 	if m.Digest != "" && !IsDigest(m.Digest) {
@@ -281,10 +285,7 @@ func (m *PluginManifest) ValidateUI() error {
 		if err := m.UI.Validate(); err != nil {
 			return err
 		}
-		// ADR 0019 / AGENTS §5.4:带 ui 段的插件必须在 caps 里声明 ui(旧清单豁免)。
-		if !m.Legacy && !hasCapability(m.Caps, "ui") {
-			return fmt.Errorf("plugin %s: 带 ui 段的插件必须在 caps 里声明 ui", m.ID)
-		}
+		// 桌面侧与 agent 侧同一口径:caps 与 ui 段正交,不在这里互相要求(ADR 0027 §8)。
 	}
 	seenDeps := map[string]bool{}
 	for _, d := range m.Deps {
