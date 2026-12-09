@@ -97,7 +97,7 @@ type Client interface {
 | `plugins/seam/acp` | ✅ 契约 + `Registry` + 插件 |
 | `control-acp` 实现 | ✅ capability 记录 + 7 个反向方法 |
 | `ada acp` 绑定 | ✅ 有 `acp` 服务时 `Registry.Set(endpoint)`，退出时解绑 |
-| `tool/host-helper` | ✅ 消费 `acp` 服务：`host_read_file` / `host_write_file` / `acp_run` |
+| `tool/host-helper` | ~~✅ 消费 `acp` 服务：`host_read_file` / `host_write_file` / `acp_run`~~ **插件已删除**(2026-12-09) |
 | `tool/bot-helper` | ✅ **TS** 消费 `acp` 扩展：`bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`（见 [tool-bot-helper.md](tool-bot-helper.md)） |
 | `tool/team-helper` | ✅ **TS** 消费 `team` 扩展：`team_info` / `team_memory_*`（见 [tool-team-helper.md](tool-team-helper.md)） |
 | 单元测试 | ✅ 能力门禁、参数映射、terminal 全流程、扩展命名空间、Registry 生命周期 |

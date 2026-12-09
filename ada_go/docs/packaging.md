@@ -96,8 +96,10 @@ bin/ada.exe agent --preset presets/agent-release.preset.json -message "读取 a.
 bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace docs -message "查询工作区并读取 a.txt"
 ```
 
-`acp-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-host` / `seam-approval` / `host-helper`,
+`acp-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-host` / `seam-approval` / `bot-helper` / `team-helper` / computer 系列,
 用于 `ada acp --preset presets/acp-release.preset.json`(ACP 模式;`ada acp` 需要 `agent-control` 提供 control 服务)。
+`host-helper`(host_read_file / host_write_file)已删除:它只暴露宿主替模型读写文件的能力,
+与本机 fs 工具重复,且在只读/副本场景里语义容易误导。
 
 ## 4. preset 的 allowlist
 

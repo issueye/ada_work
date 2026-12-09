@@ -389,7 +389,8 @@ agent-control + tool-helper，不依赖网络与磁盘会话；回放里带一�
 4. 权限（已完成）：`session/request_permission` ↔ `approval.Approver`；
 5. 宿主入口（已完成）：`ada acp` + `examples/acp`；
 6. 会话恢复（已完成）：`session.history` + `session.Resumer` + `session/load` 回放；
-7. 文件/终端反向能力（已完成契约、适配与 `host-helper` 工具）；MCP 客户端由
+7. 文件/终端反向能力（已完成契约、适配；`host-helper` 工具已于 2026-12-09 删除，
+   读写改由本机 fs 工具统一提供）；MCP 客户端由
    `provider/mcp-client` 插件提供，ACP 的 `session/new.mcpServers` 与会话级路由待做。
    自研 RPC 的反向能力（fs/ask/bot/team）在 S4 迁到 `seam/host` 后上线。
 8. 自研 RPC（已完成 S2）：`provider/control-rpc` + `platform/host/rpc`，桌面 `ada_chat`

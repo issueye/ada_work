@@ -4,7 +4,6 @@
     "../../plugins"
   ],
   "enable": [
-    "host-helper",
     "bot-helper",
     "team-helper",
     "agent-control",
