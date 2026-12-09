@@ -335,7 +335,7 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 				u.menuRow(c, tk, lucide.Server(), "MCP 服务器", "工具", func() { u.openMCPManager(c) })
 				u.menuRow(c, tk, lucide.Puzzle(), "插件列表", "桌面 / 机器人", u.openPluginList)
 				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "名称", u.openSettings)
-				u.menuRow(c, tk, lucide.CalendarClock(), "定时任务", "cron", u.openSchedules)
+				u.menuRow(c, tk, lucide.CalendarClock(), "定时任务", "cron", func() { u.openSchedules(c) })
 				icon, hint := lucide.Moon(), "浅色"
 				if theme.TokensOf(c).Dark {
 					icon, hint = lucide.Sun(), "深色"

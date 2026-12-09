@@ -201,6 +201,10 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 		_ = aa.Stop()
 		return nil, fmt.Errorf("提问表单插件不可用: %w", err)
 	}
+	if err := h.loadBuiltinSchedule(); err != nil {
+		_ = aa.Stop()
+		return nil, fmt.Errorf("定时任务插件不可用: %w", err)
+	}
 	aa.OnPluginEvent(h.onPluginEvent)
 	return h, nil
 }
@@ -604,6 +608,7 @@ func (h *Host) exposeServices() {
 		return h.testMCP(s)
 	})
 	h.exposeAsk()
+	h.exposeSchedule()
 }
 
 // insertContext 是 host.context.insert 的实现：插件把一段上下文插进会话，

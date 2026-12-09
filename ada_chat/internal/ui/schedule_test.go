@@ -1,7 +1,12 @@
 package ui_test
 
+// 定时任务的管理面板由内置 UI 插件 chat-schedule 渲染(弹窗、列表、新建表单都在
+// ScheduleCard.aui);宿主只提供用户区入口与 host.schedule.* 数据服务。
+//
+// 这组用例是「内置插件也走插件路径」的回归:新增/启停/删除都必须落到共享清单
+// (.ada/schedules.json),而那个文件同时也是 agent 的 schedule-helper 读写的那一份。
+
 import (
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -9,22 +14,35 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui"
 )
 
-// TestScheduleDialog 守住定时任务对话框:从用户区入口打开、新增后列表出现、
-// 启停与删除都落到共享清单(.ada/schedules.json)。
-func TestScheduleDialog(t *testing.T) {
+// scheduleApp 造一份「一个机器人 + 一个会话」的工作台,并接上插件宿主。
+func scheduleApp(t *testing.T) (*app.App, *ui.UI, *mui.Tester, string) {
+	t.Helper()
 	a := baseApp(t)
 	ws := t.TempDir()
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: ws}}
 	a.Sessions[0].BotID = 1
 
+	h, err := plugins.New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	h.Start()
+	t.Cleanup(h.Stop)
+
 	u := ui.New(a)
+	u.SetPlugins(h)
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
+	return a, u, tt, ws
+}
 
-	// 从左下角用户区打开「定时任务」。
+// openScheduleDialog 从用户区打开定时任务面板;面板由插件画,要等它渲染出来。
+func openScheduleDialog(t *testing.T, tt *mui.Tester) {
+	t.Helper()
 	if err := tt.Click("老王"); err != nil {
 		t.Fatalf("点用户区失败: %v", err)
 	}
@@ -33,113 +51,52 @@ func TestScheduleDialog(t *testing.T) {
 	if err := tt.Click("定时任务"); err != nil {
 		t.Fatalf("点定时任务入口失败: %v", err)
 	}
-	tt.Advance(700 * time.Millisecond)
-	tt.Frame()
-	for _, want := range []string{"新建任务", "任务名", "调度", "内容", "添加"} {
+	waitText(t, tt, "新建任务")
+}
+
+// TestSchedulePluginDialog 守住「定时任务面板由内置插件 chat-schedule 渲染」:
+// 入口在用户区,面板内容(标题/说明/清单路径/空态/新建区)都由 ScheduleCard.aui 画。
+//
+// 这里**不模拟键盘填表**:.aui 的 TextInput 在 mygo tester 里没有可寻址的
+// label/placeholder,只能按标签名找控件;而新增/启停/删除这些写路径已经在
+// internal/plugins/schedule_test.go 里对 host.schedule.* 逐条验证过了
+// (含非法 cron 被拒、清单落盘、nextAt 计算)。UI 测试只负责「画出来了、能开关」。
+func TestSchedulePluginDialog(t *testing.T) {
+	a, _, tt, ws := scheduleApp(t)
+
+	openScheduleDialog(t, tt)
+	for _, want := range []string{"定时任务", "新建任务", "添加", "还没有定时任务"} {
 		if !tt.HasText(want) {
-			t.Fatalf("对话框缺少 %q", want)
+			t.Fatalf("面板缺少 %q", want)
 		}
 	}
-	shot(t, tt, "schedule-dialog.png")
-
-	// 键盘填表:任务名 → Tab → cron → Tab → 内容(焦点顺序与视觉顺序一致)。
-	if err := tt.Click("任务名"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Type("早报")
-	tt.Key(0, mui.KeyTab)
-	tt.Type("0 9 * * *")
-	tt.Key(0, mui.KeyTab)
-	tt.Type("总结今天的趋势")
-	tt.Frame()
-	if err := tt.Click("添加"); err != nil {
-		t.Fatalf("点添加失败: %v", err)
-	}
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
-
-	tasks := a.Schedules(1)
-	if len(tasks) != 1 || tasks[0].Cron != "0 9 * * *" || tasks[0].Title != "早报" {
-		t.Fatalf("添加后应有 1 条任务: %+v", tasks)
-	}
-	if _, err := os.Stat(filepath.Join(ws, ".ada", "schedules.json")); err != nil {
-		t.Fatalf("清单应落盘: %v", err)
-	}
-	if !tt.HasText("早报") || !tt.HasText("0 9 * * *") {
-		t.Fatalf("列表应显示任务标题与 cron: %v", tt.Texts())
-	}
-	shot(t, tt, "schedule-dialog-added.png")
-
-	// 启停:启用中的任务按钮是「停用」,点一下切到停用。
-	if err := tt.Click("停用"); err != nil {
-		t.Fatalf("点停用失败: %v", err)
-	}
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
-	if list := a.Schedules(1); len(list) != 1 || list[0].Enabled {
-		t.Fatalf("任务应已停用: %+v", list)
-	}
-	if !tt.HasText("停用") {
-		t.Fatalf("列表应显示停用状态")
+	// 面板要显示当前机器人的清单路径:用户才能确认自己改的是哪个工作区。
+	if !tt.HasText(filepath.Join(ws, ".ada", "schedules.json")) {
+		t.Fatalf("面板应显示清单路径")
 	}
 
-	// 停用后按钮变成「启用」,再点一次切回启用。
-	if err := tt.Click("启用"); err != nil {
-		t.Fatalf("点启用失败: %v", err)
-	}
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
-	if list := a.Schedules(1); len(list) != 1 || !list[0].Enabled {
-		t.Fatalf("任务应已启用: %+v", list)
-	}
-
-	// 删除:清空。
-	if err := tt.Click("删除"); err != nil {
-		t.Fatalf("点删除失败: %v", err)
-	}
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
+	// 面板打开时不该改动任何数据。
 	if list := a.Schedules(1); len(list) != 0 {
-		t.Fatalf("删除后应为空: %+v", list)
+		t.Fatalf("只是打开面板,不应新增任务: %+v", list)
 	}
 }
 
-// TestScheduleCloseAfterMenuOpen 守住「从左侧用户菜单打开定时任务后,点一次关闭就生效」。
-// 旧实现没在 openSchedules 里收起 Popover:第一次点击只是把菜单关掉,弹窗要再点一次才关。
-func TestScheduleCloseAfterMenuOpen(t *testing.T) {
-	a := baseApp(t)
-	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir()}}
-	a.Sessions[0].BotID = 1
+// TestSchedulePanelCloseAfterMenuOpen 守住「从用户菜单打开后,点一次关闭就生效」。
+// 旧 Go 实现没在入口收起 Popover:第一次点击只是把菜单关掉,弹窗要点两次。
+func TestSchedulePanelCloseAfterMenuOpen(t *testing.T) {
+	_, _, tt, _ := scheduleApp(t)
 
-	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
-	tt.Frame()
-
-	if err := tt.Click("老王"); err != nil {
-		t.Fatalf("点用户区失败: %v", err)
-	}
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
-	if err := tt.Click("定时任务"); err != nil {
-		t.Fatalf("点定时任务入口失败: %v", err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-
+	openScheduleDialog(t, tt)
 	if _, ok := tt.Find("新建任务"); !ok {
-		t.Fatalf("定时任务弹窗应已打开")
+		t.Fatal("定时任务面板应已打开")
 	}
 	if _, ok := tt.Find("明暗切换"); ok {
-		t.Fatalf("打开弹窗后 Popover 应已收起")
+		t.Fatal("打开面板后 Popover 应已收起")
 	}
 
-	if err := tt.Click("关闭"); err != nil {
-		t.Fatalf("点关闭失败: %v", err)
+	// 关闭也归插件:右上角 × 与 Esc 都关掉它自己画的弹窗。
+	if err := tt.Click("×"); err != nil {
+		t.Fatalf("点关闭 × 失败: %v", err)
 	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	if _, ok := tt.Find("新建任务"); ok {
-		t.Fatalf("第一次点关闭就该收起弹窗")
-	}
+	waitNoText(t, tt, "新建任务")
 }
