@@ -112,10 +112,21 @@ func isDir(p string) bool {
 	return err == nil && info.IsDir()
 }
 
-// builtinDir 在内置插件根下按 id 找目录:先按已知分类,再兜底扫一层。
+// builtinDir 在内置插件根下按 id 找目录。
+//
+// 两种布局都要认,因为它们来自不同的产出路径:
+//   - **平铺** `<root>/<id>/`:发布包由 builtins-dump 导出成这个形状;
+//   - **分类** `<root>/<分类>/<id>/`:源码仓库用这个形状组织。
+//
+// 必须先试平铺:发布包里 id 目录就是第一层,若不先试,后面的分类探测会把
+// `<root>/<id>/<id>` 这种不存在的路径试一遍,一个插件也装不上
+// (表现为 toast「adat: 插件 xxx 未装载」)。
 func builtinDir(root, id string) (string, bool) {
 	if root == "" {
 		return "", false
+	}
+	if dir := filepath.Join(root, id); isDir(dir) {
+		return dir, true
 	}
 	for _, cat := range []string{"tool", "core", "provider", "policy", "ui"} {
 		if dir := filepath.Join(root, cat, id); isDir(dir) {

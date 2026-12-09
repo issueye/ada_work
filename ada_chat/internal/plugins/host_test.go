@@ -76,9 +76,16 @@ func TestBuiltinManifests(t *testing.T) {
 			t.Fatalf("%s 应带 ui 段: kind=%q", id, m.Kind)
 		}
 		uiDir := filepath.Join(dir, m.UIDir())
-		entry := filepath.Join(uiDir, m.UIEntry()+".aui")
-		if _, err := os.Stat(entry); err != nil {
-			t.Fatalf("%s 的组件源码缺失(%s): %v", id, entry, err)
+		// 两种合法形态:
+		//   - 源码仓库:有 <entry>.aui,桌面现场编译;
+		//   - 发布包:源码被剥离,只有预编译产物 ui.manifest.json,桌面 ParseBuilt。
+		// 判据与 compilePluginDir 一致(有产物就预编译),所以测试也只要求
+		// 「两者有其一」,而不是写死源码存在——否则同一个包在两种形态下必有一个红。
+		_, srcErr := os.Stat(filepath.Join(uiDir, m.UIEntry()+".aui"))
+		_, builtErr := os.Stat(filepath.Join(uiDir, "ui.manifest.json"))
+		if srcErr != nil && builtErr != nil {
+			t.Fatalf("%s 既没有组件源码 %s.aui,也没有预编译产物 ui.manifest.json(目录 %s)",
+				id, m.UIEntry(), uiDir)
 		}
 	}
 }
