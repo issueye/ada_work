@@ -67,6 +67,52 @@ function gitArgs(args: any): { dir: string; pathspec?: string } {
   return { dir: "/workspace", pathspec: p }
 }
 
+// NOT_A_REPO 是 git 在「这个目录不是仓库」时的固定提示。
+const NOT_A_REPO = /not a git repository/i
+
+// EMPTY_REPO 是「仓库刚 init、还没有任何提交」时的提示(git log 会以 128 退出)。
+// 这也是正常状态:新仓库第一次看 log 必然是空的,不该显示成故障。
+const EMPTY_REPO = /does not have any commits yet|unknown revision or path not in the working tree/i
+
+// gitRun 跑一条 git 命令,并把**预期内的失败**变成可读结果而不是异常。
+//
+// 为什么需要它:ada:shell 在退出码非 0 时抛错,而下面两类都完全正常——
+//   - 目录不是 git 仓库(模型指错了目录、工作区本来就没初始化);
+//   - 仓库刚 init、还没有第一个提交(git log 必然 128)。
+//
+// 直接抛出去会让界面显示一坨 JS 堆栈(jsrt: JS 异常: Error: 命令退出码 128:
+// fatal: not a git repository ... at __adaInvokeFn),模型也只拿到异常文本,
+// 不知道该换目录、该 git init,还是「仓库是空的」。
+//
+// 这里只拦这两类;其它错误(权限、参数错、非法选项)照旧抛出,
+// 免得把真故障伪装成正常结果。
+function gitRun(args: string[], dir: string): any {
+  try {
+    return run("git", args, dir)
+  } catch (err: any) {
+    const text = String((err && (err.message || err.stderr)) || err || "")
+    if (EMPTY_REPO.test(text)) {
+      return {
+        ok: false,
+        reason: "empty-repository",
+        dir,
+        message:
+          "仓库 " + dir + " 还没有任何提交,所以没有可看的历史。" +
+          "先提交一次(git add . && git commit -m \"init\")再查看。",
+      }
+    }
+    if (!NOT_A_REPO.test(text)) throw err
+    return {
+      ok: false,
+      reason: "not-a-git-repository",
+      dir,
+      message:
+        "目录 " + dir + " 不是 git 仓库(或它的父目录里也没有 .git)。" +
+        "请把 dir 换成仓库目录;若确实要在这里用 git,先执行 git init。",
+    }
+  }
+}
+
 export function apply(ctx: Ctx): void {
   ctx.log("git-helper-ts 装配完成")
 
@@ -87,7 +133,7 @@ export function apply(ctx: Ctx): void {
       const { dir, pathspec } = gitArgs(args)
       const argv = ["status", "--porcelain=v1", "--branch"]
       if (pathspec) argv.push("--", pathspec)
-      return run("git", argv, dir)
+      return gitRun(argv, dir)
     },
   )
 
@@ -110,7 +156,7 @@ export function apply(ctx: Ctx): void {
       const argv = ["diff"]
       if (args?.stat === true) argv.push("--stat")
       if (pathspec) argv.push("--", pathspec)
-      return run("git", argv, dir)
+      return gitRun(argv, dir)
     },
   )
 
@@ -134,7 +180,7 @@ export function apply(ctx: Ctx): void {
       // 兼容只把仓库路径塞进 path 的旧调用:绝对宿主路径当目录,否则仍用工作区。
       const hint = pathArg(args?.path)
       const dir = workDir(args?.dir) || (hint && isHostAbsolute(hint) ? workDir(hint) as string : "/workspace")
-      return run("git", ["log", "--oneline", "-n", String(Math.trunc(limit))], dir)
+      return gitRun(["log", "--oneline", "-n", String(Math.trunc(limit))], dir)
     },
   )
 }
