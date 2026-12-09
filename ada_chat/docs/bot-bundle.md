@@ -13,6 +13,7 @@ files/.ada/memory.json            长期记忆（memory-helper 的单文档 JSON
 files/.ada/tasks.json             工作区任务清单（可选）
 files/skills/<id>/...             工作区技能（可选）
 files/.ada/skills/<id>/...        隐藏目录里的技能（可选）
+files/.ada/bot-skills/<id>/...    机器人私有技能（可选）
 ```
 
 `manifest.json`：

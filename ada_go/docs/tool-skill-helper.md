@@ -9,12 +9,30 @@
 
 ## 目录约定
 
+四个作用域，id 一律带作用域前缀：
+
 ```text
-<工作区>/skills/<id>/SKILL.md          # 默认扫描根 1
-<工作区>/.ada/skills/<id>/SKILL.md     # 默认扫描根 2(隐藏目录,更贴近本机习惯)
-<id>/references/*.md                   # 附带文件(按相对路径读取)
-<id>/scripts/*                         # 附带文件(本插件只读,不执行)
+<工作区>/skills/<id>/SKILL.md                 # workspace:工作区/项目组共享
+<工作区>/.ada/skills/<id>/SKILL.md            # workspace:旧位置,继续装载
+<工作区>/.ada/bot-skills/<机器人id>/<id>/SKILL.md   # bot:只给这个机器人
+<配置目录>/skills/<id>/SKILL.md               # global:所有机器人共享
+<插件目录>/skills/<id>/SKILL.md               # plugin:插件自带
+<id>/references/*.md                          # 附带文件(按相对路径读取)
+<id>/scripts/*                                # 附带文件(本插件只读,不执行)
 ```
+
+作用域目录由**宿主**算好交给插件（`platform/host/cli` 的 `resolveSkillScopes` /
+`applySkillScopes`），环境变量：
+
+| 变量 | 作用 |
+|---|---|
+| `ADA_SKILL_GLOBAL` | 全局技能目录（绝对路径）；没有就没有全局技能 |
+| `ADA_SKILL_BOT_ROOT` | bot 作用域根：`<工作区>/.ada/bot-skills` |
+| `ADA_BOT_ID` | 当前机器人 id；与上面一起定位到 `<根>/<id>` |
+| `ADA_SKILL_BOT` | 直接指定当前机器人的私有目录（优先级最高） |
+
+bot 作用域为什么按机器人 id 再分一层：项目组成员共享同一个基准工作区，一个共享目录
+表达不了「只给这个机器人」。没给 `ADA_BOT_ID` 时退回 `<根>` 本身（单机器人/CLI 场景）。
 
 `SKILL.md` 头部是简单 YAML 头（只解析 `key: value`，支持引号；不引入 YAML 库）：
 
@@ -45,32 +63,38 @@ description: 需要拆分/合并/抽取 PDF 时使用
 
 | 工具 | 输入 | 行为 |
 |---|---|---|
-| `skill_list` | `query?` | 扫描各根的下一层目录，找 `SKILL.md`/`skill.md`，输出「名称 (id): 描述 [目录]」；`query` 匹配名称/描述/目录名；缺 `SKILL.md` 的目录列进「跳过」 |
+| `skill_list` | `query?` | **每次调用都重扫**各作用域目录，找 `SKILL.md`/`skill.md`，输出「名称 (id): 描述 [目录]」（global/plugin 只给 id 不给宿主路径，免得模型顺着绝对路径去 `ada:fs` 里撞沙箱）；`query` 匹配名称/描述/目录名；缺 `SKILL.md` 的目录列进「跳过」 |
 | `skill_show` | `name`, `file?` | 按 id 或名称找到技能：默认读 `SKILL.md`，输出名称、描述、路径、附带文件列表与**去掉 frontmatter 的正文**；给 `file` 时只读该技能目录内的相对文件 |
-| `skill_scaffold` | `name`, `description?`, `id?` | 在第一个扫描根下创建 `<id>/SKILL.md`（`id` 缺省由名称 slug 化）；已存在则拒绝，不覆盖 |
+| `skill_scaffold` | `name`, `description?`, `id?`, `scope?`, `bot?` | `scope=workspace`（默认）写 `/workspace/skills`；`scope=bot` 写当前机器人的私有目录，`bot` 可指定别的机器人 id（先 `bot_list` 查）。已存在则拒绝，不覆盖 |
 
 结果边界：正文超过 24 KiB 截断并标注原长度；递归列附带文件上限 60 条；扫描技能上限 200 个。
 
 ## 配置
 
+宿主注入的键（由 `applySkillScopes` / `applyPluginSkills` 写入，一般不用手改）：
+
 ```json
 {
-  "plugins": ["plugins", "../../plugins/tool/skill-helper"],
-  "patch": {
-    "skill-helper": {
-      "roots": ["skills", ".ada/skills"],
-      "autoInject": true,
-      "maxIndexSkills": 50,
-      "maxDescRune": 80,
-      "maxIndexBytes": 4096,
-      "maxPreloadBytes": 16384
-    }
+  "skill-helper": {
+    "skillEntries": [{ "scope": "plugin", "id": "...", "path": "...", "body": "..." }],
+    "scopeDirs": [{ "scope": "workspace", "dir": "E:/proj/skills" }],
+    "scaffold": "/workspace/skills",
+    "scaffoldBotRoot": "/workspace/.ada/bot-skills",
+    "selfBot": "21",
+    "autoInject": true,
+    "maxIndexSkills": 50,
+    "maxDescRune": 80,
+    "maxIndexBytes": 4096,
+    "maxPreloadBytes": 16384
   }
 }
 ```
 
-`roots` 是**虚拟路径**（相对路径自动挂到 `/workspace`），缺省为
-`["/workspace/skills", "/workspace/.ada/skills"]`。
+- `skillEntries` 是宿主读好的插件技能（正文随配置送进来）；
+- `scopeDirs` 是**绝对路径**的作用域目录，插件每次调用都按它重扫——清单不能停在
+  装配期快照上，否则新建/删掉的技能要等进程重启才反映出来；
+- `scaffold` / `scaffoldBotRoot` 是**虚拟路径**的写入根（`scaffoldBotRoot` 为空表示
+  bot 作用域只读，例如任务副本指向基准工作区时）。
 
 `autoInject`（默认 `false`）打开后，技能清单会**随每次模型请求自动注入**一条 system 消息；
 其余键限制注入体积：最多列 `maxIndexSkills` 个技能、每条描述截到 `maxDescRune` 字符、
@@ -116,6 +140,8 @@ description: 需要拆分/合并/抽取 PDF 时使用
 
 - 全部文件操作走 `ada:fs`：`fs-sandbox` / `workspace-guard` / 只读工作区照常生效；
   本插件不直接 `os.ReadFile`，也没有第二条读写路径。
+- 作用域目录在虚拟根之外（global/plugin），靠 `fs-local` 的**只读白名单** `readRoots`
+  才读得到（由 `applySkillScopes` 注入，只放开 `OpRead`/`OpList`）；写入仍只走虚拟根。
 - `skill_show` 的 `file` 只接受**技能目录内的相对路径**：拒绝 `..` 与绝对路径，
   因此 `file: ../../etc/passwd` 会被挡在插件参数层。
 - 插件只读技能内容，**不执行** `scripts/` 里的任何东西；要执行交给 `shell-helper`（并受其策略约束）。

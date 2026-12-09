@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -328,6 +329,14 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	if cfgFile, err := app.ConfigFile(); err == nil && cfgFile != "" {
 		env = setEnv(env, "ADA_SKILL_GLOBAL", filepath.Join(filepath.Dir(cfgFile), "skills"))
 	}
+	// 机器人私有技能:项目组成员共享同一个工作区,所以私有目录必须按机器人 id
+	// 分开(见 app.skill_scope.go);不给这两条,agent 的 bot 作用域会退化成
+	// 「工作区里所有成员共享」,用户会看到「给他建技能却建成了项目组技能」。
+	if ws := s.app.SkillWorkspace(b); ws != "" {
+		env = setEnv(env, "ADA_BOT_ID", strconv.Itoa(b.ID))
+		env = setEnv(env, "ADA_SKILL_BOT_ROOT", app.BotSkillRoot(ws))
+		env = setEnv(env, "ADA_SKILL_BOT", app.BotSkillDir(ws, b.ID))
+	}
 	if team := s.app.TeamOfBot(b.ID); team != nil {
 		ws := s.app.EffectiveWorkspace(b)
 		// 项目自带的插件放 .ada/plugins；copy 任务用副本里的同一路径。
@@ -403,6 +412,9 @@ func (s *Supervisor) startACP(r *instance, b *app.Bot, runtimePath string) error
 		s.drop(r)
 		return err
 	}
+	// 宿主日志也记下进程生命周期:界面上的那行错误会被下一次操作覆盖,
+	// 日志不会,排查「为什么反复重启」只能靠它。
+	log.Printf("[bot] 已启动 %s(pid %d, 工作区 %s)", b.Name, cmd.Process.Pid, cmd.Dir)
 	r.cmd, r.log, r.acp = cmd, logPath, cli
 	s.bindACP(r)
 	go s.acpConnect(r, b)
@@ -411,9 +423,11 @@ func (s *Supervisor) startACP(r *instance, b *app.Bot, runtimePath string) error
 }
 
 func (s *Supervisor) spawnACP(b *app.Bot, runtimePath string, args []string) (*exec.Cmd, string, engine, error) {
-	f, err := os.CreateTemp("", "ada-acp-*.log")
+	// 日志落到 <配置目录>/logs/bot-<id>.log,用户能在「运行日志」面板里直接看到;
+	// 以前用 os.CreateTemp 丢在 %TEMP%,名字随机、没人会去找。
+	f, logPath, err := app.OpenBotLog(b.ID, "启动 agent("+b.Name+")")
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("创建机器人日志失败: %w", err)
+		return nil, "", nil, err
 	}
 	cmd := exec.Command(runtimePath, args...)
 	cmd.Dir = s.app.EffectiveWorkspace(b)
@@ -423,22 +437,21 @@ func (s *Supervisor) spawnACP(b *app.Bot, runtimePath string, args []string) (*e
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		_ = f.Close()
-		_ = os.Remove(f.Name())
 		return nil, "", nil, fmt.Errorf("ACP stdin 不可用: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = f.Close()
-		_ = os.Remove(f.Name())
 		return nil, "", nil, fmt.Errorf("ACP stdout 不可用: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
 		_ = f.Close()
-		_ = os.Remove(f.Name())
 		return nil, "", nil, fmt.Errorf("启动 ACP agent 失败: %w", err)
 	}
+	// 子进程已经继承了句柄;父进程这一份关掉,免得 Windows 上锁着文件
+	// 让面板/用户无法打开它。
 	_ = f.Close()
-	return cmd, f.Name(), newEngine(stdout, stdin), nil
+	return cmd, logPath, newEngine(stdout, stdin), nil
 }
 
 // bindACP 把 agent 的通知/反向请求接到当前实例;必须在 Initialize 前完成。
@@ -1136,6 +1149,7 @@ func (s *Supervisor) dropped(r *instance, reason string, fatal bool) {
 	already := r.stopping.Swap(true)
 	members := s.membersSnapshot(r)
 	if !already {
+		log.Printf("[bot] %s 退出: %s(成员 %d 个)", r.key, reason, len(members))
 		s.removeInstance(r)
 		if r.acp != nil {
 			_ = r.acp.Close()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -17,6 +18,12 @@ import (
 
 func main() {
 	mygo.App.SetLocale("zh-Hans")
+	// 宿主日志落盘:GUI 子系统没有控制台,log 默认写 stderr 等于写进虚空;
+	// 落到 <配置目录>/logs/ada_chat.log 之后,「启动失败/插件装载失败」才有据可查。
+	// 控制台版本仍同时输出 stderr,方便开发时直接看。
+	if closeLog := setupHostLog(); closeLog != nil {
+		defer closeLog()
+	}
 
 	// 项目组的团队记忆/任务应用是单写者；第二个宿主会把状态写乱。
 	lock, err := app.AcquireInstanceLock()
@@ -91,6 +98,30 @@ func main() {
 	if runErr != nil {
 		log.Fatal(runErr)
 	}
+}
+
+// setupHostLog 把标准库日志同时写到 <配置目录>/logs/ada_chat.log 与 stderr。
+//
+// 返回关闭函数;日志目录都建不出来时退回只写 stderr(不因为日志把应用弄挂)。
+// 每次启动前先按大小滚动一次,避免长期运行把单个文件写爆。
+func setupHostLog() func() {
+	path, err := app.HostLogPath()
+	if err != nil {
+		log.Printf("日志目录不可用,只写 stderr: %v", err)
+		return nil
+	}
+	if err := app.RotateLog(path, app.LogMaxBytes, app.LogKeepFiles); err != nil {
+		log.Printf("滚动日志失败: %v", err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		log.Printf("打开日志文件失败,只写 stderr: %v", err)
+		return nil
+	}
+	log.SetOutput(io.MultiWriter(f, os.Stderr))
+	log.SetFlags(log.LstdFlags)
+	log.Printf("===== 宿主启动,日志: %s =====", path)
+	return func() { _ = f.Close() }
 }
 
 // pluginRoots 返回插件搜索目录:ADA_CHAT_PLUGINS(可多个,按系统分隔符)、

@@ -67,13 +67,26 @@ type SkillEntry = {
   files?: string[]
 }
 
+// ScopeDir 是宿主交给插件的作用域目录(绝对路径),用于每次调用时实时重扫。
+//
+// 为什么需要它:宿主只在进程装配时读一次目录,新建/删除的技能在那之后一直反映
+// 不出来(要等进程重启)。技能是用户随时会改的数据,清单必须每次调用重扫。
+type ScopeDir = { scope?: string; dir?: string }
+
 // Settings 是解析后的配置。
 type Settings = {
   // entries 是宿主读好的技能(四个作用域合在一起,id 由本地补前缀)。
+  // 只用于没有 scopeDirs 覆盖的作用域(插件自带技能);其余作用域以扫盘为准。
   entries: SkillEntry[]
+  // scopeDirs 是可通过 ada:fs 实时重扫的作用域目录(绝对路径)。
+  scopeDirs: ScopeDir[]
   // scaffold 是新建技能时写入的目录(虚拟路径):写必须走 fs 的虚拟根,
   // 绝对作用域目录在虚拟根之外,只能读不能写。
   scaffold: string
+  // scaffoldBotRoot 是 bot 作用域的写入根(虚拟路径);空表示本会话不可写。
+  scaffoldBotRoot: string
+  // selfBot 是当前机器人 id;scope=bot 且没指定目标时用它。
+  selfBot: string
   autoInject: boolean
   maxIndexSkills: number
   maxDescRune: number
@@ -100,11 +113,19 @@ function settingsOf(config: any): Settings {
       entries.push({ ...p, scope: "plugin" })
     }
   }
+  const scopeDirs: ScopeDir[] = []
+  if (Array.isArray(config?.scopeDirs)) {
+    scopeDirs.push(...(config.scopeDirs as ScopeDir[]))
+  }
+  const text = (v: unknown, def: string): string => (typeof v === "string" && v.trim() !== "" ? v.trim() : def)
   return {
     entries,
+    scopeDirs,
     scaffold: typeof config?.scaffold === "string" && config.scaffold.trim() !== ""
       ? config.scaffold.trim()
       : "/workspace/skills",
+    scaffoldBotRoot: text(config?.scaffoldBotRoot, ""),
+    selfBot: text(config?.selfBot, ""),
     autoInject: config?.autoInject === true,
     maxIndexSkills: clip(config?.maxIndexSkills, DEFAULT_INDEX_SKILLS, 1, MAX_SKILLS),
     maxDescRune: clip(config?.maxDescRune, DEFAULT_INDEX_DESC_RUNE, 0, 400),
@@ -194,30 +215,92 @@ function fromEntry(e: SkillEntry): Skill | null {
   }
 }
 
-// scanAll 把宿主给的技能合成一份清单。
+// readScopeDir 实时扫一个作用域目录,读出其中的技能。
+//
+// 读不到目录(用户还没建过)不算错误,静默返回空;目录里有子目录却没有 SKILL.md
+// 要记进 skipped,否则「我明明放了技能」会变成没人能解释的问题。
+function readScopeDir(scope: string, dir: string, skipped: string[]): SkillEntry[] {
+  const out: SkillEntry[] = []
+  let kids: Entry[]
+  try {
+    kids = list(dir, false) as Entry[]
+  } catch (err) {
+    const msg = errorText(err)
+    // 目录不存在是常态(用户还没建过技能),宿主侧同样静默跳过;其它失败要报出来,
+    // 否则「技能明明建了却列不出来」无从排查。
+    if (!/ENOENT|不存在|no such/i.test(msg)) {
+      skipped.push(dir + ": 扫盘失败: " + msg)
+    }
+    return out
+  }
+  for (const k of kids) {
+    if (out.length >= MAX_SKILLS) break
+    if (k.Kind !== "dir") continue
+    const skillDir = dir + "/" + k.Name
+    let path = ""
+    let body = ""
+    // 两个大小写变体都认,与宿主的 readSkillDir 口径一致。
+    for (const name of ["SKILL.md", "skill.md"]) {
+      try {
+        body = read(skillDir + "/" + name)
+        path = skillDir + "/" + name
+        break
+      } catch (err) {
+        // 换下一个变体;都没有就是「缺 SKILL.md」。
+      }
+    }
+    if (path === "") {
+      skipped.push(skillDir + ": 缺少 SKILL.md")
+      continue
+    }
+    out.push({ scope, id: k.Name, path, body: truncate(body, MAX_BODY) })
+  }
+  return out
+}
+
+// scanAll 把宿主给的技能与实时扫盘的结果合成一份清单。
 //
 // 每个技能的 id 都带作用域前缀(workspace/x、bot/x、global/x、plugin/x),
 // 所以同名技能在不同作用域下各占一行,不会互相盖住。
+//
+// 有 scopeDirs 覆盖的作用域一律以扫盘为准:宿主的清单是装配期快照,删掉或新建的
+// 技能都不在里面,照抄快照会给出过期答案。
 function scanAll(s: Settings): { skills: Skill[]; skipped: string[] } {
   const skills: Skill[] = []
   const skipped: string[] = []
   const seen: { [id: string]: boolean } = {}
-  for (const e of s.entries) {
+  const liveScopes: { [scope: string]: boolean } = {}
+  for (const d of s.scopeDirs) {
+    if (typeof d?.dir === "string" && d.dir !== "") {
+      liveScopes[typeof d.scope === "string" && d.scope !== "" ? d.scope : "workspace"] = true
+    }
+  }
+  const push = (e: SkillEntry): void => {
     // 宿主标了问题的条目(如目录里没有 SKILL.md):报出来,不当技能。
     if (typeof e.problem === "string" && e.problem !== "") {
       const where = typeof e.path === "string" && e.path !== "" ? e.path : String(e.id ?? "?")
       skipped.push(where + ": " + e.problem)
-      continue
+      return
     }
     const sk = fromEntry(e)
     if (sk === null) {
       skipped.push((e && e.path ? String(e.path) : "(没有 path)") + ": 条目缺少可用的路径或目录名")
-      continue
+      return
     }
     const key = sk.id.toLowerCase()
-    if (seen[key]) continue
+    if (seen[key]) return
     seen[key] = true
     skills.push(sk)
+  }
+  for (const e of s.entries) {
+    const scope = typeof e.scope === "string" && e.scope !== "" ? e.scope : "workspace"
+    if (liveScopes[scope]) continue
+    push(e)
+  }
+  for (const d of s.scopeDirs) {
+    if (typeof d?.dir !== "string" || d.dir === "") continue
+    const scope = typeof d.scope === "string" && d.scope !== "" ? d.scope : "workspace"
+    for (const e of readScopeDir(scope, d.dir, skipped)) push(e)
   }
   skills.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
   return { skills, skipped }
@@ -254,9 +337,15 @@ function findSkillAll(s: Settings, name: unknown): Skill {
 }
 
 // format 把技能渲染成模型可读的几行:名称、带作用域的 id、目录、描述。
+//
+// 只给「模型能自己用 fs 读」的作用域打目录。global 与 plugin 目录在虚拟根之外,
+// 打印绝对宿主路径会诱导模型拿去 search_files/list_dir——那会被沙箱按
+// 「不在工作区内」拒绝,白烧一次调用。这两种作用域正文一律走 skill_show。
 function formatOne(s: Skill): string {
   const desc = s.description === "" ? "(没有描述)" : s.description
-  return "- " + s.name + " (" + s.id + "): " + desc + "  [" + s.dir + "]"
+  const scope = s.id.split("/")[0]
+  const where = scope === "workspace" || scope === "bot" ? s.dir : "宿主目录,用 skill_show 读"
+  return "- " + s.name + " (" + s.id + "): " + desc + "  [" + where + "]"
 }
 
 function siblings(s: Skill): string[] {
@@ -265,11 +354,14 @@ function siblings(s: Skill): string[] {
   try {
     const entries = list(s.dir, true, MAX_FILES) as Entry[]
     const out: string[] = []
+    // list 返回的 Path 是虚拟路径(/host/... 或 /workspace/...),不能直接和 s.dir
+    // 比前缀;按技能目录的最后一段定位,再把后面的相对路径截出来。
+    const base = s.dir.slice(s.dir.lastIndexOf("/") + 1)
     for (const e of entries) {
       if (e.Kind === "dir") continue
-      const rel = e.Path.startsWith(s.dir + "/") ? e.Path.slice(s.dir.length + 1) : e.Name
       if (e.Name === "SKILL.md" || e.Name === "skill.md") continue
-      out.push(rel)
+      const at = e.Path.lastIndexOf("/" + base + "/")
+      out.push(at >= 0 ? e.Path.slice(at + base.length + 2) : e.Name)
     }
     return out
   } catch (err) {
@@ -474,7 +566,7 @@ export function apply(ctx: Ctx, config?: any): void {
   ctx.tool(
     {
       name: "skill_scaffold",
-      summary: "新建一个技能目录与 SKILL.md(不覆盖已有技能)",
+      summary: "新建一个技能目录与 SKILL.md(不覆盖已有技能);scope=bot 时只给指定机器人",
       timeoutMs: 15000,
       input: {
         type: "object",
@@ -483,6 +575,17 @@ export function apply(ctx: Ctx, config?: any): void {
           name: { type: "string", description: "技能显示名,如 PDF 处理" },
           description: { type: "string", description: "一句话说明什么时候用这个技能" },
           id: { type: "string", description: "目录名(可选,默认由名称生成)" },
+          scope: {
+            type: "string",
+            enum: ["workspace", "bot"],
+            description:
+              "作用域:workspace=工作区/项目组共享(默认);bot=只给一个机器人私有," +
+              "团队里成员共享工作区时用这个才不会建到项目组作用域",
+          },
+          bot: {
+            type: "string",
+            description: "scope=bot 时的目标机器人 id(先 bot_list 查);缺省为当前机器人",
+          },
         },
       },
     },
@@ -493,7 +596,24 @@ export function apply(ctx: Ctx, config?: any): void {
       if (id === "" || !/^[a-z0-9][a-z0-9-]*$/.test(id)) {
         throw new Error("技能目录名必须是小写字母/数字/-: " + id)
       }
-      const root = s.scaffold
+      const scope = typeof args?.scope === "string" && args.scope.trim() !== "" ? args.scope.trim() : "workspace"
+      let botId = ""
+      let root = s.scaffold
+      if (scope === "bot") {
+        botId = typeof args?.bot === "string" && args.bot.trim() !== "" ? args.bot.trim() : s.selfBot
+        if (s.scaffoldBotRoot === "") {
+          throw new Error("bot 作用域在本会话不可写:机器人私有技能目录不在工作区内(任务副本里只读),改用 scope=workspace")
+        }
+        if (botId === "") {
+          throw new Error("scope=bot 需要机器人 id:当前机器人身份未知,请显式给 bot=<id>(先 bot_list 查)")
+        }
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(botId)) {
+          throw new Error("机器人 id 不合法: " + botId)
+        }
+        root = s.scaffoldBotRoot + "/" + botId
+      } else if (scope !== "workspace") {
+        throw new Error("未知作用域 " + scope + ";可用 workspace / bot")
+      }
       const dir = root + "/" + id
       const path = dir + "/SKILL.md"
       try {
@@ -518,9 +638,9 @@ export function apply(ctx: Ctx, config?: any): void {
       } catch (err) {
         throw new Error("写入 " + path + " 失败: " + errorText(err))
       }
-      return "已创建技能 " + path + "\n提示: skill_show name=" + id + " 可回读;" +
-        "skill_list 立刻能看到它(每次调用都重新扫描);" +
-        "如果开了 autoInject,下一次模型请求就会带上这份清单。"
+      const where = scope === "bot" ? "bot/" + id + " 只给机器人 " + botId : "workspace/" + id
+      return "已创建技能 " + path + "(" + where + ")\n提示: skill_list 立刻能看到它(每次调用都重新扫盘);" +
+        "自动注入的清单在下一次模型请求时刷新。"
     },
   )
 }

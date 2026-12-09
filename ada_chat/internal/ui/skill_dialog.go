@@ -74,9 +74,9 @@ func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 		botField(c, tk, "作用范围", true, "决定技能写到谁的工作区", func() {
 			mui.Column(c).Gap(4).Children(func() {
 				for _, opt := range []struct{ value, label, desc string }{
-					{app.SkillScopeBot, "指定机器人", "只写到这个机器人自己的工作区"},
+					{app.SkillScopeBot, "指定机器人", "只写到这个机器人的私有目录,别的机器人看不到"},
 					{app.SkillScopeTeam, "指定项目组", "写到项目组基准工作区,组内成员共享"},
-					{app.SkillScopeTeamBots, "项目组里的成员", "对选中的成员生效(共享组基准时会合并)"},
+					{app.SkillScopeTeamBots, "项目组里的成员", "给选中的成员各写一份私有技能"},
 				} {
 					opt := opt
 					scopeRow(c, tk, opt.value, opt.label, opt.desc, &d.Scope)
@@ -214,8 +214,8 @@ func (u *UI) skillTeamMemberField(c *mui.Context, tk *theme.Tokens) {
 
 // skillPreview 把解析结果(将写入哪些目录)提前画出来。
 //
-// 这一步是必须的:组成员共享组基准工作区,所以「选 3 个成员」可能只写 1 个目录;
-// 不预览的话用户会以为写了 3 份。
+// 这一步是必须的:不同作用域写到不同目录(机器人私有 vs 项目组共享),
+// 不预览的话用户会把「给它建」当成「给大家建」。
 //
 // 容器**恒定渲染**(没有目标时显示提示行),不让整棵树在「填了名称」那一刻变形:
 // 树形一变,输入框会被重建、焦点与光标位置当场丢失——实际表现是中文输入法

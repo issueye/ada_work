@@ -61,6 +61,13 @@ func (u *UI) settingsDialog(c *mui.Context) {
 		if u.hasPluginSlot(plugin.SlotSettingsTab) {
 			mui.Column(c).PaddingY(8).Children(func() { u.pluginSettingsPane(c) })
 		}
+		// 版本号放在设置页末尾:用户报问题时要能说清自己跑的是哪一版,
+		// 而顶部标题栏只显示「本地」。
+		mui.Row(c).PaddingY(6).Gap(6).AlignItems(mui.Center).Children(func() {
+			mui.Icon(c, lucide.Info()).FontSize(12).TextColor(theme.TokensOf(c).TextTertiary)
+			mui.Text(c, "Ada Chat "+app.VersionText()).
+				FontSize(11).TextColor(theme.TokensOf(c).TextTertiary)
+		})
 	})
 	if ok {
 		u.savePrefs(c, "general")

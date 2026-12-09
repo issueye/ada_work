@@ -1,19 +1,37 @@
 # 编译入口程序到本地目录。默认产出当前平台的 bin/<命令>[.exe]。
 # 产物不入库（.gitignore 已忽略 *.exe）；发布时用 -GOOS/-GOARCH 交叉编译。
+#
+# 版本号来自仓库根的 VERSION 文件，经 -ldflags -X 注入 platform/version.Build：
+# 源码直接 go build 时是 dev，走本脚本才是正式版。
 param(
     [string]$OutputDir = "bin",
     [string]$GOOS = "",
     [string]$GOARCH = "",
+    [string]$Version = "",
     [switch]$StripDebug
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+$repoRoot = Split-Path -Parent $root
 Push-Location $root
 try {
     $goosValue = if ($GOOS) { $GOOS } else { (& go env GOOS).Trim() }
     $goarchValue = if ($GOARCH) { $GOARCH } else { (& go env GOARCH).Trim() }
     $ext = if ($goosValue -eq "windows") { ".exe" } else { "" }
+
+    # 版本：显式参数 > 仓库根 VERSION > dev（没有版本文件时仍能构建，只是标 dev）。
+    $ver = if ($Version) { $Version } else { "" }
+    if (-not $ver) {
+        $versionFile = Join-Path $repoRoot "VERSION"
+        if (Test-Path $versionFile) {
+            $ver = (Get-Content $versionFile -Raw).Trim()
+        }
+    }
+    if (-not $ver) { $ver = "dev" }
+    $commit = ""
+    try { $commit = (& git rev-parse --short HEAD 2>$null).Trim() } catch { $commit = "" }
+    Write-Host "版本：$ver（提交 $(if ($commit) { $commit } else { '未知' })）"
 
     $commands = @("ada", "ada-demo", "ada-ts-demo")
     if (-not $OutputDir) { throw "-OutputDir 不能为空" }
@@ -29,13 +47,17 @@ try {
     $env:GOARCH = $goarchValue
     $env:CGO_ENABLED = "0"
     try {
-        $ldflags = if ($StripDebug) { "-s -w" } else { "" }
+        $flags = @()
+        if ($StripDebug) { $flags += @("-s", "-w") }
+        $flags += @(
+            "-X", "github.com/issueye/ada_go_v2/platform/version.Build=$ver",
+            "-X", "github.com/issueye/ada_go_v2/platform/version.Commit=$commit"
+        )
+        $ldflags = $flags -join " "
         foreach ($cmd in $commands) {
             $out = Join-Path $outAbs ($cmd + $ext)
             Write-Host "build $cmd -> $out ($goosValue/$goarchValue)"
-            $buildArgs = @("build", "-trimpath")
-            if ($ldflags) { $buildArgs += @("-ldflags", $ldflags) }
-            $buildArgs += @("-o", $out, "./cmd/$cmd")
+            $buildArgs = @("build", "-trimpath", "-ldflags", $ldflags, "-o", $out, "./cmd/$cmd")
             & go @buildArgs
             if ($LASTEXITCODE -ne 0) {
                 throw "编译 $cmd 失败（exit $LASTEXITCODE）"

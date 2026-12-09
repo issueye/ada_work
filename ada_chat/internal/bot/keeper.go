@@ -8,6 +8,7 @@ package bot
 import (
 	"errors"
 	"fmt"
+	"log"
 	"math/rand"
 	"time"
 
@@ -192,12 +193,15 @@ func (s *Supervisor) scheduleRestart(key string, members map[int]struct{}, reaso
 		}
 		membersCopy := copyMembers(t.members)
 		s.mu.Unlock()
+		// 宿主日志同步记一条:界面上的错误行会被下一次操作覆盖,日志不会。
+		log.Printf("[bot] 自动重启暂停(%s): %s", key, reason)
 		// -1 表示「自动重启已暂停」;UI 据此显示可手动重试。
 		s.setRetry(membersCopy, -1, time.Time{}, reason)
 		return
 	}
 
 	delay := s.backoff(t.attempts)
+	log.Printf("[bot] %s 将在 %s 后重启(第 %d 次): %s", key, delay.Round(time.Millisecond), t.attempts, reason)
 	t.gen++
 	gen := t.gen
 	t.nextAt = now.Add(delay)

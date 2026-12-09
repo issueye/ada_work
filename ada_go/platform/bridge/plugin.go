@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -827,7 +828,7 @@ export function complete(messages, options) {
 				if fsChain == nil {
 					return "", fmt.Errorf("fs 服务不可用")
 				}
-				if !strings.HasPrefix(path, "/") {
+				if !hostPathAbsolute(path) {
 					path = "/workspace/" + path
 				}
 				impl, err := fsChain.Get()
@@ -854,7 +855,7 @@ export function complete(messages, options) {
 				if fsChain == nil {
 					return "", fmt.Errorf("fs 服务不可用")
 				}
-				if !strings.HasPrefix(path, "/") {
+				if !hostPathAbsolute(path) {
 					path = "/workspace/" + path
 				}
 				impl, err := fsChain.Get()
@@ -1158,6 +1159,21 @@ type shellExecResult struct {
 
 // toolResultFromJS 识别脚本工具返回的结构化结果:
 // {status, content, details, terminate}。没有 status 的对象仍按旧契约转 JSON 文本。
+
+// hostPathAbsolute 判断路径是不是「本来就是绝对路径」。
+//
+// ada:fs 的虚拟路径一律以 / 开头;Windows 盘符路径(C:\... 或 C:/...)不以 / 开头,
+// 但它已经是绝对路径。若再补一次 /workspace,provider 会拿到 /workspace/C:\...
+// 这种非法串(表现为 EINVALID「路径不能包含反斜杠」),技能作用域的只读白名单
+// (宿主绝对路径)就会整条失效。
+func hostPathAbsolute(p string) bool {
+	if strings.HasPrefix(p, "/") {
+		return true
+	}
+	return filepath.IsAbs(filepath.FromSlash(p))
+}
+
+// toolResultFromJS 把 JS 返回的结果转换成工具结果。
 func toolResultFromJS(out any) (tools.Result, bool) {
 	m, ok := out.(map[string]any)
 	if !ok {

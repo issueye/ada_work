@@ -2,14 +2,14 @@ package app
 
 // 创建技能的作用域解析:为指定机器人 / 指定项目组 / 组内指定成员写 SKILL.md。
 //
-// 关键不变量:落点由**技能发现规则**决定——只有 <workspace>/skills/<id>/SKILL.md
-// 会被扫到。所以「为谁创建」必须化成「写到哪个工作区」,而项目组成员共享组基准
-// 工作区,多种选择会合并成同一个目录。这里把合并行为钉住,避免以后有人以为
-// 「选 3 个成员 = 写 3 份」。
+// 关键不变量:落点由**技能发现规则**决定(见 skill_scope.go)。机器人私有技能
+// 落在 .ada/bot-skills/<机器人 id>,与项目组共享的 skills/ 分开——否则项目组里
+// 「给他建技能」和「给组建技能」就分不出来。
 
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -33,7 +33,7 @@ func skillApp(t *testing.T) (*App, string, string, *Team) {
 	return a, own1, teamWS, team
 }
 
-// TestCreateSkillForBot 守住「指定机器人」:写进它自己的工作区。
+// TestCreateSkillForBot 守住「指定机器人」:写进它的私有目录,工作区共享根里没有。
 func TestCreateSkillForBot(t *testing.T) {
 	a, own1, _, _ := skillApp(t)
 	res, err := a.CreateSkill(SkillCreateInput{
@@ -42,7 +42,7 @@ func TestCreateSkillForBot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建失败: %v", err)
 	}
-	want := filepath.Join(own1, "skills", "pdf", "SKILL.md")
+	want := filepath.Join(own1, ".ada", "bot-skills", "1", "pdf", "SKILL.md")
 	if len(res.Written) != 1 || res.Written[0] != want {
 		t.Fatalf("应写到 %s,实际 %v", want, res.Written)
 	}
@@ -53,16 +53,23 @@ func TestCreateSkillForBot(t *testing.T) {
 	if !containsAll(string(data), "name: PDF 处理", "description: 拆分合并") {
 		t.Fatalf("SKILL.md 内容不符: %s", data)
 	}
-	// 目录名合法时立刻能被扫描到。
-	list := ScanSkills(own1)
+	// 私有技能:这个机器人扫得到……
+	list := ScanSkillsForBot(own1, 1)
 	found := false
 	for _, s := range list {
-		if s.ID == "pdf" {
+		if s.ID == "pdf" && s.Scope == SkillScopeBotDir {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("新技能应立刻可被扫描到: %+v", list)
+		t.Fatalf("新技能应立刻可被这个机器人扫描到: %+v", list)
+	}
+	// ……工作区共享根里没有,别的机器人也看不到。
+	if shared := ScanSkills(own1); len(shared) != 0 {
+		t.Fatalf("私有技能不该出现在工作区共享根: %+v", shared)
+	}
+	if other := ScanSkillsForBot(own1, 2); len(other) != 0 {
+		t.Fatalf("私有技能不该被别的机器人看到: %+v", other)
 	}
 }
 
@@ -91,9 +98,9 @@ func TestCreateSkillForTeamWritesTeamWorkspace(t *testing.T) {
 	}
 }
 
-// TestCreateSkillForTeamMembersMerges 守住合并:
-// 选中多个成员时,因为共享组基准工作区,只写一份而不是多份。
-func TestCreateSkillForTeamMembersMerges(t *testing.T) {
+// TestCreateSkillForTeamMembersWritesEachBot 守住「组内指定成员」:
+// 每个成员各写自己私有的 bot-skills 目录,不再合并成一份。
+func TestCreateSkillForTeamMembersWritesEachBot(t *testing.T) {
 	a, _, teamWS, team := skillApp(t)
 	res, err := a.CreateSkill(SkillCreateInput{
 		Name: "共同技能", ID: "shared", Scope: SkillScopeTeamBots,
@@ -102,14 +109,33 @@ func TestCreateSkillForTeamMembersMerges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建失败: %v", err)
 	}
-	if len(res.Written) != 1 {
-		t.Fatalf("共享组基准时应合并成 1 份,实际 %d: %v", len(res.Written), res.Written)
+	if len(res.Written) != 2 {
+		t.Fatalf("两个成员应各写一份,实际 %d: %v", len(res.Written), res.Written)
 	}
-	if want := filepath.Join(teamWS, "skills", "shared", "SKILL.md"); res.Written[0] != want {
-		t.Fatalf("应写 %s,实际 %s", want, res.Written[0])
+	for _, bid := range []int{2, 3} {
+		want := filepath.Join(teamWS, ".ada", "bot-skills", strconv.Itoa(bid), "shared", "SKILL.md")
+		if _, err := os.Stat(want); err != nil {
+			t.Fatalf("成员 #%d 的私有技能应写到 %s: %v", bid, want, err)
+		}
 	}
-	if len(res.Targets[0].Bots) != 2 {
-		t.Fatalf("落点应记录两名生效成员,实际 %v", res.Targets[0].Bots)
+	// 私有落点不是共享的:组基准的 skills/ 下不该有它。
+	if _, err := os.Stat(filepath.Join(teamWS, "skills", "shared", "SKILL.md")); err == nil {
+		t.Fatal("组内成员技能不该写进项目组共享的 skills/")
+	}
+	for _, tg := range res.Targets {
+		if tg.Shared {
+			t.Fatalf("私有落点不该标记共享: %+v", tg)
+		}
+		if len(tg.Bots) != 1 {
+			t.Fatalf("私有落点只对一个机器人生效,实际 %v", tg.Bots)
+		}
+	}
+	// 每个成员只看得见自己那一份。
+	for _, bid := range []int{2, 3} {
+		list := ScanSkillsForBot(teamWS, bid)
+		if len(list) != 1 || list[0].Scope != SkillScopeBotDir {
+			t.Fatalf("成员 #%d 应只看到自己那份私有技能: %+v", bid, list)
+		}
 	}
 }
 
@@ -120,7 +146,7 @@ func TestCreateSkillDoesNotOverwrite(t *testing.T) {
 	if _, err := a.CreateSkill(in); err != nil {
 		t.Fatalf("首次创建失败: %v", err)
 	}
-	path := filepath.Join(own1, "skills", "pdf", "SKILL.md")
+	path := filepath.Join(own1, ".ada", "bot-skills", "1", "pdf", "SKILL.md")
 	if err := os.WriteFile(path, []byte("用户自己写的内容"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +221,7 @@ func TestPreviewMatchesCreate(t *testing.T) {
 			t.Fatalf("预览目录 %s 与实际 %s 不一致", preview[i].Dir, res.Targets[i].Dir)
 		}
 	}
-	if preview[0].Dir != filepath.Join(teamWS, "skills", "preview") {
+	if preview[0].Dir != filepath.Join(BotSkillDir(teamWS, 2), "preview") {
 		t.Fatalf("预览目录不对: %s", preview[0].Dir)
 	}
 }

@@ -183,7 +183,8 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 | 工作区文件 | `<teamWorkspace>/**` | 基准；`shared` 直接写，`copy` 在任务副本，`worktree` 在分支 |
 | 个人记忆 | `.ada/team/memory/private-<botID>.json` | 每个 bot 一个文件（§4.3） |
 | 项目说明 | `AGENTS.md`、`README.md` | 随工作区/副本/分支 |
-| 技能 | `skills/`、`.ada/skills/` | `skill-helper` 扫当前工作区 |
+| 技能（共享） | `skills/`、`.ada/skills/` | `skill-helper` 扫当前工作区；项目组里对全体成员生效 |
+| 技能（私有） | `.ada/bot-skills/<botID>/` | 只对这个机器人生效；宿主注入 `ADA_SKILL_BOT` / `ADA_SKILL_BOT_ROOT` / `ADA_BOT_ID` |
 | MCP | `.ada/mcp.json` | `mcp-client` 默认路径；worktree 用 `ADA_ACP_MCP_FILE` |
 | 任务产物 | `.ada/team/tasks/<id>/brief.md`、`result.md` | 宿主写，成员可读 |
 | 团队说明 | `.ada/team/TEAM.md` | 宿主生成，人/agent 可读 |
@@ -488,6 +489,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 | `.ada/schedules.json` | `schedule-helper` | 团队成员**禁用 `schedule-helper`**；P1 再做宿主级团队定时任务 |
 | `.ada/mcp.json` | `chat-mcp` / 用户 | 仅宿主/UI 写；原子写；成员前置说明禁止直接改；完成校验发现越界 |
 | `skills/`、`.ada/skills/` | `skill-helper`（读）/ `skill_scaffold`（写） | 读共享；写按“leader/用户维护”约定；同名目录先检查 |
+| `.ada/bot-skills/<botID>/` | `skill_scaffold`（`scope=bot`）/ 技能面板 | 机器人私有：同一项目组里别的成员看不到；`skill_scaffold(scope=bot, bot=<id>)` 可替他建 |
 | `.ada/plugins/` | 用户 / `plugin-helper` | 保留路径，任务不可写；改完重启成员；不做并发装配 |
 | `AGENTS.md`、`README.md` | 成员 / 用户 | 普通文件：靠写集与基线 |
 | `state.json` | 宿主 | 单实例 + 原子写 + `.bak`（现有逻辑） |
@@ -541,9 +543,9 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 ```
 
 - 从 `<teamWorkspace>` 复制**当前状态**（包括未提交/未跟踪的用户文件），这样不要求干净树；复制时对源做一次 manifest（路径/大小/mtime/SHA-256）。
-- 默认排除 `.ada/`（但单独复制 `.ada/skills/` 供技能发现）、`.ada-tmp/`、`.git/`、`node_modules/`、`dist/`、`build/`、`bin/`、`target/`、`.venv/`、`__pycache__/`（团队设置可追加）；应用阶段永远不写 `.ada/**`。
-- 复制完主目录后，把源 `.ada/skills/` 单独复制到 `<copy>/.ada/skills/`；个人记忆物化到 `<copy>/.ada/memory.json`。
-- **保留** `skills/` 与 `.ada/skills/`（团队技能要能被成员看到）；`.ada/mcp.json` 不复制，MCP 走 `ADA_ACP_MCP_FILE` 指向主工作区；个人记忆由宿主按 §4.3 物化到 `<copy>/.ada/memory.json`。
+- 默认排除 `.ada/`（但单独复制 `.ada/skills/` 与 `.ada/bot-skills/` 供技能发现）、`.ada-tmp/`、`.git/`、`node_modules/`、`dist/`、`build/`、`bin/`、`target/`、`.venv/`、`__pycache__/`（团队设置可追加）；应用阶段永远不写 `.ada/**`。
+- 复制完主目录后，把源 `.ada/skills/` 单独复制到 `<copy>/.ada/skills/`，`.ada/bot-skills/` 整棵复制到 `<copy>/.ada/bot-skills/`；个人记忆物化到 `<copy>/.ada/memory.json`。
+- **保留** `skills/`、`.ada/skills/` 与 `.ada/bot-skills/`（技能要能被成员看到，私有技能也要能在任务副本里读到）；`.ada/mcp.json` 不复制，MCP 走 `ADA_ACP_MCP_FILE` 指向主工作区；个人记忆由宿主按 §4.3 物化到 `<copy>/.ada/memory.json`。
 - 上限：单任务复制 ≤ 20000 个文件 / 500 MiB；超过时拒绝并提示“改用 shared/worktree 或把大目录加入排除”，不静默截断。
 - 复制失败的半成品目录直接删除，任务 `failed`。
 

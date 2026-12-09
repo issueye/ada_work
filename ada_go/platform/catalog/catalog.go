@@ -34,6 +34,26 @@ func BuiltinIDs() ([]string, error) {
 	return ids, nil
 }
 
+// defaultPluginVersion 是内置 Go 插件的默认版本。
+//
+// 插件版本与**产品版本**（仓库根 VERSION）是两条线：产品改一次就升所有插件，
+// 会让「哪个插件真的变了」无从判断。只有确实改过行为的插件才在这里单列。
+const defaultPluginVersion = "0.1.0"
+
+// builtinVersions 是单列的高版本插件（id → 版本）。
+var builtinVersions = map[string]string{
+	// 0.1.1：只读绝对路径白名单（技能作用域）与「白名单目录不存在」的误报修复。
+	"fs-local": "0.1.1",
+}
+
+// builtinVersion 返回内置插件的版本号。
+func builtinVersion(id string) string {
+	if v, ok := builtinVersions[id]; ok {
+		return v
+	}
+	return defaultPluginVersion
+}
+
 // BuiltinManifest 从编译进宿主的插件定义生成清单。
 //
 // config 不写进清单:参数是 preset 的数据,清单只陈述「这个插件是谁、需要什么、提供什么」。
@@ -62,7 +82,7 @@ func BuiltinManifestAt(id, sourceRoot string) (plugin.Manifest, error) {
 	}
 	inject := p.Inject()
 	m := plugin.Manifest{
-		ID: id, Name: p.Name(), Version: "0.1.0", Kind: "go",
+		ID: id, Name: p.Name(), Version: builtinVersion(id), Kind: "go",
 		Provide: p.Provide(),
 		Inject:  plugin.Inject{Required: inject.Names, Optional: inject.Optional},
 	}

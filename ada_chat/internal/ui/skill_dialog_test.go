@@ -126,11 +126,11 @@ func TestSkillDialogCreatesFile(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
-	// 名称是纯字母,slug 与之一致。
-	path := filepath.Join(ws, "skills", "pdfskill", "SKILL.md")
+	// 名称是纯字母,slug 与之一致。默认「指定机器人」落到该机器人的私有目录。
+	path := filepath.Join(ws, ".ada", "bot-skills", "1", "pdfskill", "SKILL.md")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		matches, _ := filepath.Glob(filepath.Join(ws, "skills", "*", "SKILL.md"))
+		matches, _ := filepath.Glob(filepath.Join(ws, ".ada", "bot-skills", "*", "*", "SKILL.md"))
 		t.Fatalf("创建后应有 %s,实际找到 %v: %v", path, matches, err)
 	}
 	if !strings.Contains(string(data), "name: pdfskill") {

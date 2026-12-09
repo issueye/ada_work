@@ -18,16 +18,26 @@ type Capabilities struct {
 	Plugins []string `json:"plugins,omitempty"`
 }
 
-// SkillInfo 是工作区技能根里的一个技能:目录名是 id,名称与描述取自 SKILL.md 头。
+// SkillInfo 是技能目录里的一个技能:目录名是 id,名称与描述取自 SKILL.md 头。
 type SkillInfo struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	// Scope 是作用域:workspace(工作区/项目组共享)| bot(只给这个机器人)。
+	Scope string `json:"scope,omitempty"`
 }
 
-// skillRoots 是默认技能根,与 ada_go 的 skill-helper 保持一致:
+// skillRoots 是工作区共享技能根,与 ada_go 的 skill-helper 保持一致:
 // 工作区的 skills/ 与隐藏目录 .ada/skills/。
 var skillRoots = []string{"skills", filepath.Join(".ada", "skills")}
+
+// 技能作用域取值,与 ada_go 的 skill id 前缀同名。
+const (
+	// SkillScopeWorkspace 表示工作区(含项目组基准)共享。
+	SkillScopeWorkspace = "workspace"
+	// SkillScopeBotDir 表示只给一个机器人私有。
+	SkillScopeBotDir = "bot"
+)
 
 // skillsTTL 是技能扫描的缓存时长:面板每帧都读它,不能每帧扫盘,但也不能
 // 让用户新加的技能永远看不见。
@@ -39,61 +49,111 @@ type skillsEntry struct {
 	list []SkillInfo
 }
 
-// Skills 返回某个工作区的技能清单。结果按工作区缓存,过期后重新扫描磁盘。
+// Skills 返回某个工作区的技能清单(不含任何机器人的私有目录)。
 func (a *App) Skills(workspace string) []SkillInfo {
+	return a.skillsCached(workspace, "")
+}
+
+// SkillsForBot 返回某个机器人看得见的技能:工作区共享根 + 它的私有目录。
+//
+// 私有目录按 EffectiveWorkspace 定位:任务副本里也会复制一份 .ada/bot-skills,
+// 所以在副本里工作的成员照样能看到自己的技能。
+func (a *App) SkillsForBot(b *Bot) []SkillInfo {
+	if b == nil {
+		return nil
+	}
+	ws := a.EffectiveWorkspace(b)
+	return a.skillsCached(ws, BotSkillDir(ws, b.ID))
+}
+
+// skillsCached 按「工作区 + 私有目录」缓存扫描结果。
+func (a *App) skillsCached(workspace, botDir string) []SkillInfo {
 	workspace = strings.TrimSpace(workspace)
 	if workspace == "" {
 		return nil
 	}
+	key := workspace + "|" + botDir
 	now := a.now()
 	a.skillsMu.Lock()
-	if e, ok := a.skillsCache[workspace]; ok && now.Sub(e.at) < skillsTTL {
+	if e, ok := a.skillsCache[key]; ok && now.Sub(e.at) < skillsTTL {
 		list := e.list
 		a.skillsMu.Unlock()
 		return list
 	}
 	a.skillsMu.Unlock()
 
-	list := ScanSkills(workspace)
+	list := scanSkills(workspace, botDir)
 	a.skillsMu.Lock()
 	if a.skillsCache == nil {
 		a.skillsCache = map[string]skillsEntry{}
 	}
-	a.skillsCache[workspace] = skillsEntry{at: now, list: list}
+	a.skillsCache[key] = skillsEntry{at: now, list: list}
 	a.skillsMu.Unlock()
 	return list
 }
 
-// InvalidateSkills 丢掉某个工作区的技能缓存;用户手动刷新时调用。
+// InvalidateSkills 丢掉某个工作区的技能缓存;用户手动刷新或写入后调用。
+//
+// 缓存键是「工作区|私有目录」,所以按工作区前缀清,不能只删一个精确键——
+// 否则带私有目录的那份不会失效,刷新看起来没反应。
 func (a *App) InvalidateSkills(workspace string) {
+	prefix := strings.TrimSpace(workspace) + "|"
 	a.skillsMu.Lock()
-	delete(a.skillsCache, strings.TrimSpace(workspace))
+	for k := range a.skillsCache {
+		if strings.HasPrefix(k, prefix) {
+			delete(a.skillsCache, k)
+		}
+	}
 	a.skillsMu.Unlock()
 }
 
-// ScanSkills 扫描工作区的默认技能根:每个下一层目录里有 SKILL.md(或 skill.md)
-// 就是一个技能。两个根里同名的技能只算一个;读不到 SKILL.md 的目录跳过。
-func ScanSkills(workspace string) []SkillInfo {
+// ScanSkills 扫描工作区的共享技能根。
+func ScanSkills(workspace string) []SkillInfo { return scanSkills(workspace, "") }
+
+// ScanSkillsForBot 扫描工作区共享根 + 某个机器人的私有目录。
+func ScanSkillsForBot(workspace string, botID int) []SkillInfo {
+	if botID <= 0 {
+		return scanSkills(workspace, "")
+	}
+	return scanSkills(workspace, BotSkillDir(workspace, botID))
+}
+
+// scanSkills 扫若干个技能根:每个下一层目录里有 SKILL.md(或 skill.md)
+// 就是一个技能。同名技能在不同作用域下各算一个(它们的 scope 不同);
+// 读不到 SKILL.md 的目录跳过。
+func scanSkills(workspace, botDir string) []SkillInfo {
 	if strings.TrimSpace(workspace) == "" {
 		return nil
 	}
+	type root struct{ scope, dir string }
+	roots := make([]root, 0, len(skillRoots)+1)
+	for _, r := range skillRoots {
+		roots = append(roots, root{SkillScopeWorkspace, filepath.Join(workspace, r)})
+	}
+	if strings.TrimSpace(botDir) != "" {
+		roots = append(roots, root{SkillScopeBotDir, botDir})
+	}
 	out := make([]SkillInfo, 0, 8)
 	seen := make(map[string]bool, 8)
-	for _, root := range skillRoots {
-		dir := filepath.Join(workspace, root)
-		entries, err := os.ReadDir(dir)
+	for _, r := range roots {
+		entries, err := os.ReadDir(r.dir)
 		if err != nil {
 			continue
 		}
 		for _, e := range entries {
-			if !e.IsDir() || seen[e.Name()] {
+			if !e.IsDir() {
 				continue
 			}
-			info, ok := readSkill(filepath.Join(dir, e.Name()), e.Name())
+			key := r.scope + "/" + e.Name()
+			if seen[key] {
+				continue
+			}
+			info, ok := readSkill(filepath.Join(r.dir, e.Name()), e.Name())
 			if !ok {
 				continue
 			}
-			seen[e.Name()] = true
+			info.Scope = r.scope
+			seen[key] = true
 			out = append(out, info)
 		}
 	}

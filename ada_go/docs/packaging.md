@@ -34,9 +34,9 @@ TS 插件的 `plugin.ts` 与 `plugin.json` 本来就在同一目录。
 ## 2. 用法
 
 ```powershell
-pwsh scripts/package.ps1                                  # 当前平台,版本 dev-<commit>
-pwsh scripts/package.ps1 -Version 0.1.0                   # 指定版本
-pwsh scripts/package.ps1 -Version 0.1.0 -GOOS linux -GOARCH amd64
+pwsh scripts/package.ps1                                  # 当前平台,版本取仓库根 VERSION(当前 0.1.1)
+pwsh scripts/package.ps1 -Version 0.1.1                   # 显式指定版本(优先于 VERSION)
+pwsh scripts/package.ps1 -Version 0.1.1 -GOOS linux -GOARCH amd64
 pwsh scripts/package.ps1 -SkipBuild -NoZip                 # 复用已有 bin,只出目录
 pwsh scripts/package.ps1 -StripDebug                       # 发布 strip
 pwsh scripts/package.ps1 -LLMEndpoint http://127.0.0.1:3050/v1 -LLMModel tokenharbor/deepseek-v4.1-flash:free
@@ -46,6 +46,12 @@ pwsh scripts/package.ps1 -KeepUiSources                  # 保留 ui/ 下的 .au
 
 `-LLMEndpoint` + `-LLMModel` 同时给出时,额外生成
 `presets/agent-real-release.preset.json`;否则只生成回放 preset。
+
+版本号的来源是**仓库根的 `VERSION` 文件**:`scripts/package.ps1` 与 `scripts/build.ps1`
+都先读它,再经 `-ldflags -X` 写进二进制(`platform/version.Build` 与 `.Commit`)。
+包名、`ada version` 的输出、桌面的版本号因此永远一致。没有 `VERSION` 时回落到
+`dev-<commit>`,本地构建不会被误当成发布版。发布时先改 `VERSION`、再打 tag、
+最后打包,顺序反过来包名与 tag 会对不上。
 
 ## 3. 包结构
 

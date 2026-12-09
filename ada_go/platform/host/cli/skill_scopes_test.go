@@ -39,11 +39,22 @@ func TestResolveSkillScopes(t *testing.T) {
 			t.Fatalf("%s 必须是绝对路径,得到 %q", name, got)
 		}
 	}
+	if sc.Root != ws {
+		t.Fatalf("Root 应是工作区根 %q,得到 %q", ws, sc.Root)
+	}
 	if sc.Workspace != filepath.Join(ws, "skills") {
 		t.Fatalf("workspace 作用域应为 <ws>/skills,得到 %q", sc.Workspace)
 	}
+	// 旧位置的共享技能继续装载,否则升级后用户的技能会静默消失。
+	if sc.WorkspaceAlt != filepath.Join(ws, ".ada", "skills") {
+		t.Fatalf("兼容根应为 <ws>/.ada/skills,得到 %q", sc.WorkspaceAlt)
+	}
+	// 没有机器人 id 时 bot 就是根目录本身(单机器人/CLI 场景)。
 	if sc.Bot != filepath.Join(ws, ".ada", "bot-skills") {
 		t.Fatalf("bot 作用域应为 <ws>/.ada/bot-skills,得到 %q", sc.Bot)
+	}
+	if sc.BotRoot != filepath.Join(ws, ".ada", "bot-skills") {
+		t.Fatalf("bot 根应为 <ws>/.ada/bot-skills,得到 %q", sc.BotRoot)
 	}
 	if sc.Global != global {
 		t.Fatalf("global 应取环境变量,得到 %q", sc.Global)
@@ -52,6 +63,58 @@ func TestResolveSkillScopes(t *testing.T) {
 	sc = resolveSkillScopes(ws, func(string) string { return "" })
 	if sc.Global != "" {
 		t.Fatalf("没有环境变量时不该有 global 作用域: %q", sc.Global)
+	}
+}
+
+// TestResolveSkillScopesPerBot 守住「每个机器人一个私有子目录」:
+// 桌面宿主注入 ADA_SKILL_BOT_ROOT + ADA_BOT_ID,两个机器人因此互不可见。
+func TestResolveSkillScopesPerBot(t *testing.T) {
+	ws := t.TempDir()
+	root := filepath.Join(ws, ".ada", "bot-skills")
+	sc := resolveSkillScopes(ws, func(k string) string {
+		switch k {
+		case SkillBotRootEnv:
+			return root
+		case BotIDEnv:
+			return "21"
+		}
+		return ""
+	})
+	if sc.BotID != "21" {
+		t.Fatalf("BotID 应取环境变量,得到 %q", sc.BotID)
+	}
+	if want := filepath.Join(root, "21"); sc.Bot != want {
+		t.Fatalf("bot 作用域应为根/机器人 id(%q),得到 %q", want, sc.Bot)
+	}
+	// 显式 ADA_SKILL_BOT 优先级最高(宿主可以完全不按 <root>/<id> 的约定布局)。
+	custom := filepath.Join(ws, "custom-bot")
+	sc = resolveSkillScopes(ws, func(k string) string {
+		if k == SkillBotEnv {
+			return custom
+		}
+		return ""
+	})
+	if sc.Bot != custom {
+		t.Fatalf("ADA_SKILL_BOT 应覆盖推导值 %q,得到 %q", custom, sc.Bot)
+	}
+}
+
+// TestVirtualRootPath 守住可写通道的判定:虚拟根外的目录没有可写通道。
+func TestVirtualRootPath(t *testing.T) {
+	ws := t.TempDir()
+	for _, c := range []struct {
+		root, dir, want string
+	}{
+		{ws, filepath.Join(ws, ".ada", "bot-skills"), "/workspace/.ada/bot-skills"},
+		{ws, filepath.Join(ws, "skills"), "/workspace/skills"},
+		{ws, ws, ""},
+		{ws, filepath.Join(ws, "..", "outside"), ""},
+		{ws, "", ""},
+		{"", filepath.Join(ws, "skills"), ""},
+	} {
+		if got := virtualRootPath(c.root, c.dir); got != c.want {
+			t.Fatalf("virtualRootPath(%q, %q)=%q,期望 %q", c.root, c.dir, got, c.want)
+		}
 	}
 }
 
@@ -113,6 +176,58 @@ func TestApplySkillScopesReadsAllScopes(t *testing.T) {
 	roots, ok := fsl.Config["readRoots"].([]string)
 	if !ok || len(roots) == 0 {
 		t.Fatalf("fs-local 应拿到 readRoots: %+v", fsl.Config["readRoots"])
+	}
+}
+
+// TestApplySkillScopesWriteChannels 守住写入通道与实时重扫目录。
+//
+// 技能写入必须走 fs 虚拟根:bot 作用域落在工作区内时给插件一个虚拟根,
+// 落在工作区外(任务副本指向基准工作区)时不给,插件据此拒绝写入而不是硬写。
+func TestApplySkillScopesWriteChannels(t *testing.T) {
+	ws := t.TempDir()
+	botRoot := filepath.Join(ws, ".ada", "bot-skills")
+	sc := resolveSkillScopes(ws, nil)
+	sc.BotRoot = botRoot
+	sc.BotID = "21"
+	sc.Bot = filepath.Join(botRoot, "21")
+
+	helper := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
+	fsl := &plugin.Manifest{ID: "fs-local", Version: "0.1.0", Kind: "go"}
+	applySkillScopes([]*plugin.Manifest{helper, fsl}, sc, func(string, ...any) {})
+
+	if got := helper.Config["scaffold"]; got != "/workspace/skills" {
+		t.Fatalf("工作区写入目录应为 /workspace/skills,得到 %v", got)
+	}
+	if got := helper.Config["scaffoldBotRoot"]; got != "/workspace/.ada/bot-skills" {
+		t.Fatalf("bot 写入根应为 /workspace/.ada/bot-skills,得到 %v", got)
+	}
+	if got := helper.Config["selfBot"]; got != "21" {
+		t.Fatalf("selfBot 应为当前机器人 id,得到 %v", got)
+	}
+	// 实时重扫目录:扫描结果不能只停在装配期快照上。
+	dirs, ok := helper.Config["scopeDirs"].([]map[string]any)
+	if !ok || len(dirs) == 0 {
+		t.Fatalf("应交给插件 scopeDirs: %+v", helper.Config["scopeDirs"])
+	}
+	var sawBot bool
+	for _, d := range dirs {
+		if d["scope"] == "bot" && d["dir"] == sc.Bot {
+			sawBot = true
+		}
+	}
+	if !sawBot {
+		t.Fatalf("scopeDirs 应含 bot 目录 %q: %+v", sc.Bot, dirs)
+	}
+
+	// 任务副本:私有目录在虚拟根之外 → 没有可写通道。
+	clone := sc
+	clone.Root = t.TempDir()
+	clone.Bot = filepath.Join(t.TempDir(), "21")
+	clone.BotRoot = filepath.Dir(clone.Bot)
+	helper2 := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
+	applySkillScopes([]*plugin.Manifest{helper2}, clone, func(string, ...any) {})
+	if got, ok := helper2.Config["scaffoldBotRoot"]; ok && got != "" {
+		t.Fatalf("虚拟根之外的 bot 目录不该有写入通道,得到 %v", got)
 	}
 }
 

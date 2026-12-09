@@ -117,6 +117,14 @@ func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 			return err
 		}
 	}
+	// 机器人私有技能同理：副本里看不到自己的私有技能，任务中的 skill_list 会少东西。
+	// 整棵复制（含其它机器人的子目录）：副本不该因为「我是谁」而看不到已装载的技能。
+	if srcBotSkills := BotSkillRoot(src); dirExists(srcBotSkills) {
+		if err := copyTree(srcBotSkills, BotSkillRoot(dst)); err != nil {
+			_ = os.RemoveAll(dst)
+			return err
+		}
+	}
 	// 项目自带的插件也要进副本，否则任务进程看不到 .ada/plugins 里的工具。
 	if srcPlugins := filepath.Join(src, ".ada", "plugins"); dirExists(srcPlugins) {
 		if err := copyTree(srcPlugins, filepath.Join(dst, ".ada", "plugins")); err != nil {

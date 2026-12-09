@@ -193,6 +193,14 @@ func TestCopyTaskMaterializesMCPAndSkills(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(ws, ".ada", "skills", "demo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// 机器人私有技能也要进副本:否则成员在任务里 skill_list 会少掉自己那份。
+	botSkillDir := filepath.Join(BotSkillDir(ws, member.ID), "private-one")
+	if err := os.MkdirAll(botSkillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(botSkillDir, "SKILL.md"), []byte("# private"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(ws, ".ada", "plugins", "project-status"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -214,6 +222,9 @@ func TestCopyTaskMaterializesMCPAndSkills(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(task.CopyPath, ".ada", "skills", "demo", "SKILL.md")); err != nil || string(got) != "# demo" {
 		t.Fatalf("skills 没复制: %v %s", err, got)
+	}
+	if got, err := os.ReadFile(filepath.Join(BotSkillDir(task.CopyPath, member.ID), "private-one", "SKILL.md")); err != nil || string(got) != "# private" {
+		t.Fatalf("bot-skills 没复制: %v %s", err, got)
 	}
 	if got, err := os.ReadFile(filepath.Join(task.CopyPath, ".ada", "plugins", "project-status", "plugin.json")); err != nil ||
 		!strings.Contains(string(got), "project-status") {

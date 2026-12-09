@@ -305,6 +305,12 @@ func (f *FS) resolveReadRoot(op workspace.Op, raw string) (host, root string, ma
 		if !withinPath(r, hostPath) {
 			continue
 		}
+		// 白名单目录本身还不存在(用户从没建过技能):没有可解析的符号链接,
+		// 直接放行。否则 secureTarget 会把「根不存在」判成「父目录指向根外」,
+		// 让一个空作用域报 EDENIED——技能清单会因此多出一条吓人的噪音。
+		if _, serr := os.Stat(r); serr != nil {
+			return hostPath, r, true, nil
+		}
 		target, terr := secureTarget(r, hostPath)
 		if terr != nil {
 			return "", "", true, terr

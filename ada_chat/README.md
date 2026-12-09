@@ -244,6 +244,7 @@ ada_chat/
 ├── docs/product-analysis.md    # 两条产品方向与职责/缺口分析
 ├── docs/bot-keepalive.md       # 机器人保活:自动重启/退避熔断/崩溃收尾(P0 已实现)
 ├── docs/bot-wake.md            # 等待唤醒与主动唤醒:bot_send await / bot_wake
+├── docs/logs.md                # 运行日志:宿主与机器人 stderr 落盘、面板查看、滚动与清理
 ├── internal/
 │   ├── app/                    # 状态与行为（只依赖标准库）
 │   │   ├── app.go              # 机器人、会话、消息、偏好、事件回写
@@ -396,6 +397,10 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   选中的文件夹就是机器人的工作区；目标里已有同名记忆/任务/技能文件时先确认覆盖。
   不选文件夹的脚本调用仍在「机器人根目录」（默认用户配置目录的 `bots/`）下按名字新建。
   环境变量与 MCP 配置不进包，解压有路径穿越/大小上限保护。见 [docs/bot-bundle.md](docs/bot-bundle.md)。
+- **运行日志**：宿主日志与每个机器人进程的 stderr 落到 `<配置目录>/logs/`
+  （`ada_chat.log`、`bot-<id>.log`，超过 8 MiB 滚动保留 3 份）；左下角用户区菜单的
+  「运行日志」打开面板，左列选文件、右侧看最近 200 行（2 秒自动刷新），可打开日志目录
+  或清空当前文件。agent 的装配日志、插件报错与 JS 异常栈都在这里。见 [docs/logs.md](docs/logs.md)。
 - **生成期间可以继续发送**：Enter 不再被挡住，而是把消息排进当前会话的 `Session.Queue`；
   输入框上方显示「待发送 N 条」与每条内容，可单条移除；这一轮结束（`BotTurnDone`/`BotTurnFailed`）
   后自动按顺序发出（`App.drainQueue`）；点「停止生成」会同时清空队列，避免停下来又自动发下一条。

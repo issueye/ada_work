@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/host/cli"
 	"github.com/issueye/ada_go_v2/platform/install"
+	"github.com/issueye/ada_go_v2/platform/version"
 )
 
 // agentEnable 是 examples/agent/agent.preset.json 的候选插件集合:
@@ -72,6 +74,21 @@ func TestPlanJSON(t *testing.T) {
 	}
 	if !payload.OK || len(payload.Order) != 3 {
 		t.Fatalf("JSON 内容不正确: %+v", payload)
+	}
+}
+
+//  5. version → 打印版号与平台。版号由构建期注入,源码构建时是 dev;
+//     这里只守「命令在、格式对」,具体版号不写死(否则每升一次版都要改测试)。
+func TestVersionCommand(t *testing.T) {
+	code, out, _ := run("version")
+	if code != 0 {
+		t.Fatalf("version 应成功,code=%d", code)
+	}
+	if !strings.HasPrefix(out, "ada ") || !strings.Contains(out, version.Build) {
+		t.Fatalf("版本输出不对: %q(应为 ada %s…)", out, version.Build)
+	}
+	if !strings.Contains(out, runtime.GOOS+"/"+runtime.GOARCH) {
+		t.Fatalf("版本输出应带平台: %q", out)
 	}
 }
 

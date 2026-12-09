@@ -26,3 +26,15 @@ cd ../ada_chat; go test ./...
 
 `ada_go` / `ada_t` / `ada_chat` 都依赖同级目录的 `ada_plugin`（`replace ../ada_plugin`），
 `ada_go` 还依赖 `ada_jsrt`；检出时必须这些目录一起存在，否则 `go build` 会因 `replace` 找不到模块而失败。
+
+## 版本
+
+当前版本见仓库根的 [VERSION](VERSION)（现在是 `0.1.1`），变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+- 版号只有一个来源：`VERSION`。`ada_go/scripts/build.ps1` 与 `package.ps1` 默认读它，
+  经 `-ldflags -X` 注入二进制与桌面程序；发布包名因此是 `ada-0.1.1-<goos>-<goarch>`。
+- 源码直接 `go build` 的产物是 `dev`，不会被当成发布版。
+- 查自己跑的哪一版：`ada version`（输出例 `ada 0.1.1(提交 abc1234)(windows/amd64)`）；
+  桌面在「设置」页底部显示 `Ada Chat 0.1.1`。
+- 发布顺序：改 `VERSION` → 提交 → 打 tag `v0.1.1` → `pwsh ada_go/scripts/package.ps1 -IncludeChat -OutputDir ../dist`。
+  插件版本与产品版本是两条线，只有确实改了行为的插件才在 `platform/catalog` 里单列升版本。

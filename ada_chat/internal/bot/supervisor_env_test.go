@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -118,6 +119,54 @@ func envValue(env []string, key string) string {
 		}
 	}
 	return ""
+}
+
+// TestBaseEnvInjectsBotSkillScope 守住机器人私有技能的作用域注入:
+// 项目组成员共享同一个工作区,没有这两条环境变量,agent 的 bot 作用域就会
+// 退化成「组里所有成员共享」——用户看到的正是「给他建技能却建成了项目组技能」。
+func TestBaseEnvInjectsBotSkillScope(t *testing.T) {
+	a := &app.App{Prefs: app.Prefs{AgentPreset: "preset.json"}}
+	a.Bots = []*app.Bot{
+		{ID: 7, Name: "独立", Workspace: t.TempDir()},
+		{ID: 8, Name: "组长", Workspace: t.TempDir()},
+		{ID: 9, Name: "成员", Workspace: t.TempDir()},
+	}
+	teamWS := t.TempDir()
+	if _, err := a.CreateTeam(app.TeamInput{Name: "小组", Workspace: teamWS, LeaderID: 8, Members: []int{8, 9}}); err != nil {
+		t.Fatal(err)
+	}
+	sup, err := NewSupervisor(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 独立机器人:私有目录在它自己的工作区下。
+	own := a.BotByID(7)
+	root := filepath.Join(own.Workspace, ".ada", "bot-skills")
+	if got := envValue(sup.baseEnv(own), "ADA_SKILL_BOT_ROOT"); got != root {
+		t.Fatalf("ADA_SKILL_BOT_ROOT 应为 %q,实际 %q", root, got)
+	}
+	if got := envValue(sup.baseEnv(own), "ADA_SKILL_BOT"); got != filepath.Join(root, "7") {
+		t.Fatalf("ADA_SKILL_BOT 应为 <root>/7,实际 %q", got)
+	}
+	if got := envValue(sup.baseEnv(own), "ADA_BOT_ID"); got != "7" {
+		t.Fatalf("ADA_BOT_ID 应为 7,实际 %q", got)
+	}
+
+	// 组成员:落点跟组基准工作区走,且两个成员的目录**不同**——这正是「只给
+	// 这个机器人」能被表达出来的前提。
+	leader, member := a.BotByID(8), a.BotByID(9)
+	leaderDir := envValue(sup.baseEnv(leader), "ADA_SKILL_BOT")
+	memberDir := envValue(sup.baseEnv(member), "ADA_SKILL_BOT")
+	if leaderDir != filepath.Join(teamWS, ".ada", "bot-skills", "8") {
+		t.Fatalf("组长私有目录应在组基准下,实际 %q", leaderDir)
+	}
+	if memberDir != filepath.Join(teamWS, ".ada", "bot-skills", "9") {
+		t.Fatalf("成员私有目录应在组基准下,实际 %q", memberDir)
+	}
+	if leaderDir == memberDir {
+		t.Fatal("组内不同机器人的私有技能目录不能相同")
+	}
 }
 
 // TestBaseEnvUsesBotModel 守住模型注入优先级:机器人自己的选择 > 供应商默认;

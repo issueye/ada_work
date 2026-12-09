@@ -129,6 +129,14 @@ type UI struct {
 	skillUp    bool
 	skillErr   string
 
+	// logsUp/logSel/logBody 是「运行日志」面板:选中宿主或某个机器人的日志,
+	// 显示最近若干行并按 2 秒节拍自动刷新。logAt 是上次读盘时间(节拍控制)。
+	logsUp  bool
+	logSel  string
+	logBody string
+	logErr  string
+	logAt   time.Time
+
 	botDraft  app.Bot
 	botEditID int
 	// botTeamID 非零表示这次创建是在给哪个项目组建组员：保存后自动入组，
@@ -266,6 +274,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.contextDialog(c)
 		u.botDeleteDialog(c)
 		u.skillDialog(c)
+		u.logsDialog(c)
 		u.approvalDialog(c)
 		u.bundleConfirmDialog(c)
 		u.flushDeferredDialog(c)

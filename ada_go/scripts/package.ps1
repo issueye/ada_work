@@ -38,7 +38,16 @@ try {
     $hostGOARCH = (& go env GOARCH).Trim()
     $ext = if ($goosValue -eq "windows") { ".exe" } else { "" }
     $commit = (& git rev-parse --short HEAD).Trim()
-    $ver = if ($Version) { $Version } else { "dev-$commit" }
+    # 版本号优先级：-Version 参数 > 仓库根 VERSION > dev-<commit>。
+    # VERSION 是版号的唯一来源：发布包名与二进制的 `ada version` 都从这里来。
+    $ver = if ($Version) { $Version } else { "" }
+    if (-not $ver) {
+        $versionFile = Join-Path $repoRoot "VERSION"
+        if (Test-Path $versionFile) {
+            $ver = (Get-Content $versionFile -Raw).Trim()
+        }
+    }
+    if (-not $ver) { $ver = "dev-$commit" }
     if ($ver -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
         throw "版本号只能包含字母、数字、点、下划线与短横线: $ver"
     }
@@ -86,7 +95,7 @@ try {
         # 不在没有 pwsh 的机器上硬编码解释器名。
         $shell = (Get-Process -Id $PID).Path
         $buildArgs = @("-NoProfile", "-File", (Join-Path $root "scripts/build.ps1"),
-            "-OutputDir", $binDir, "-GOOS", $goosValue, "-GOARCH", $goarchValue)
+            "-OutputDir", $binDir, "-GOOS", $goosValue, "-GOARCH", $goarchValue, "-Version", $ver)
         if ($StripDebug) { $buildArgs += "-StripDebug" }
         & $shell @buildArgs
         if ($LASTEXITCODE -ne 0) {
@@ -116,10 +125,12 @@ try {
         } else {
             # 与 ada_chat/build.bat 同一组发布参数:GUI 子系统只在 Windows 目标成立,
             # 其它平台用普通控制台子系统,避免链接器拒绝 -H=windowsgui。
+            # 版号与 ada 二进制同源(仓库根 VERSION),桌面的「常规设置」据此显示版本。
+            $chatVersionLd = "-X ada_chat/internal/app.Version=$ver -X ada_chat/internal/app.Commit=$commit"
             $chatLd = if ($goosValue -eq "windows") {
-                "-s -w -H=windowsgui -X github.com/egoist/mygo.production=1"
+                "-s -w -H=windowsgui -X github.com/egoist/mygo.production=1 $chatVersionLd"
             } else {
-                "-s -w -X github.com/egoist/mygo.production=1"
+                "-s -w -X github.com/egoist/mygo.production=1 $chatVersionLd"
             }
             Write-Host "build ada_chat -> $chatExe ($goosValue/$goarchValue)"
             Push-Location $chatRoot

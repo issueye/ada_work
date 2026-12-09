@@ -156,53 +156,78 @@ func collectBotFiles(ws string) ([]bundleFile, int, int64, error) {
 			return nil, 0, 0, err
 		}
 	}
-	// 技能:skills/<id> 与 .ada/skills/<id>,只收真正的技能目录(含 SKILL.md)。
-	skills := 0
-	for _, root := range skillRoots {
-		rootAbs := filepath.Join(ws, root)
-		entries, err := os.ReadDir(rootAbs)
+	// 技能:skills/<id>、.ada/skills/<id> 与每个机器人的私有 .ada/bot-skills/<id>/<技能>。
+	// 只收真正的技能目录(含 SKILL.md),按目录数计数。
+	skillDirs := skillDirsIn(ws)
+	skills := len(skillDirs)
+	for _, dir := range skillDirs {
+		werr := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d == nil {
+				return nil
+			}
+			if d.Type()&fs.ModeSymlink != 0 {
+				if d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if d.IsDir() {
+				return nil
+			}
+			info, ierr := d.Info()
+			if ierr != nil || !info.Mode().IsRegular() {
+				return nil
+			}
+			rel, rerr := filepath.Rel(ws, p)
+			if rerr != nil {
+				return nil
+			}
+			return add(filepath.ToSlash(rel), p, info.Size())
+		})
+		if werr != nil {
+			return nil, 0, 0, werr
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].rel < files[j].rel })
+	return files, skills, memSize, nil
+}
+
+// skillDirsIn 列出工作区里所有技能目录:共享根 + 每个机器人的私有根。
+//
+// 私有根多一层机器人 id,所以不能只扫根的直接子目录;两层的结构必须一起认,
+// 否则打包/复制机器人时私有技能会丢。
+func skillDirsIn(ws string) []string {
+	var dirs []string
+	add := func(root string) {
+		entries, err := os.ReadDir(root)
 		if err != nil {
-			continue
+			return
 		}
 		for _, e := range entries {
 			if !e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
 				continue
 			}
-			dir := filepath.Join(rootAbs, e.Name())
-			if !hasSkillDoc(dir) {
-				continue
-			}
-			skills++
-			werr := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-				if err != nil || d == nil {
-					return nil
-				}
-				if d.Type()&fs.ModeSymlink != 0 {
-					if d.IsDir() {
-						return fs.SkipDir
-					}
-					return nil
-				}
-				if d.IsDir() {
-					return nil
-				}
-				info, ierr := d.Info()
-				if ierr != nil || !info.Mode().IsRegular() {
-					return nil
-				}
-				rel, rerr := filepath.Rel(ws, p)
-				if rerr != nil {
-					return nil
-				}
-				return add(filepath.ToSlash(rel), p, info.Size())
-			})
-			if werr != nil {
-				return nil, 0, 0, werr
+			dir := filepath.Join(root, e.Name())
+			if hasSkillDoc(dir) {
+				dirs = append(dirs, dir)
 			}
 		}
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].rel < files[j].rel })
-	return files, skills, memSize, nil
+	for _, root := range skillRoots {
+		add(filepath.Join(ws, root))
+	}
+	botRoot := BotSkillRoot(ws)
+	bots, err := os.ReadDir(botRoot)
+	if err != nil {
+		return dirs
+	}
+	for _, b := range bots {
+		if !b.IsDir() || b.Type()&fs.ModeSymlink != 0 {
+			continue
+		}
+		add(filepath.Join(botRoot, b.Name()))
+	}
+	return dirs
 }
 
 // hasSkillDoc 判断目录里是否有 SKILL.md(或小写),与技能扫描口径一致。

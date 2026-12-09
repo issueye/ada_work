@@ -54,6 +54,21 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	if _, ok := conf["skillEntries"]; !ok {
 		conf["skillEntries"] = readSkillEntries(t, "workspace", filepath.Join(workspace, "skills"))
 	}
+	// scopeDirs 让插件每次调用都重扫盘(生产里由 applySkillScopes 注入):
+	// 有了它,新建的技能不必等进程重启就能被 skill_list 看到。
+	// bot 目录按生产的布局:<ws>/.ada/bot-skills/<机器人 id>。
+	if _, ok := conf["scopeDirs"]; !ok {
+		conf["scopeDirs"] = []map[string]any{
+			{"scope": "bot", "dir": filepath.Join(workspace, ".ada", "bot-skills", "21")},
+			{"scope": "workspace", "dir": filepath.Join(workspace, "skills")},
+		}
+	}
+	if _, ok := conf["scaffoldBotRoot"]; !ok {
+		conf["scaffoldBotRoot"] = "/workspace/.ada/bot-skills"
+	}
+	if _, ok := conf["selfBot"]; !ok {
+		conf["selfBot"] = "21"
+	}
 	f, err := app.Plugin(p, kernel.NewConfig(conf))
 	if err != nil {
 		t.Fatalf("挂载 skill-helper 失败: %v", err)
@@ -240,22 +255,56 @@ func TestSkillHelperScaffold(t *testing.T) {
 		t.Fatalf("SKILL.md 头部不对: %s", raw)
 	}
 
-	// 新技能要等宿主下一次装载才会进清单:技能列表是宿主在装配时读好的
-	// (作用域目录是宿主绝对路径,插件自己不扫盘)。这里按同样的装载重挂一次,
-	// 模拟「下一次启动」。
-	app2, reg2 := mountSkillHelper(t, ws)
-	t.Cleanup(func() { _ = app2.Stop(context.Background()) })
-	res = pluginCall(t, reg2, "skill_list", map[string]any{})
+	// 新技能当场就要可见:清单不能停在装配期快照上,否则用户在会话里建完
+	// 技能会发现 skill_list 说「没有」——这正是「建了却看不到」的来源。
+	res = pluginCall(t, reg, "skill_list", map[string]any{})
 	if got := resultText(res); !strings.Contains(got, "PDF tools (workspace/pdf-tools)") {
-		t.Fatalf("下一次装载后 list 应能看到: %q", got)
+		t.Fatalf("同一次装配内 list 应立刻看到新技能: %q", got)
 	}
 
-	res = pluginCall(t, reg2, "skill_show", map[string]any{"name": "workspace/pdf-tools"})
+	res = pluginCall(t, reg, "skill_show", map[string]any{"name": "workspace/pdf-tools"})
 	if got := resultText(res); !strings.Contains(got, "描述: 处理 PDF 时使用") {
 		t.Fatalf("生成后 show 读不到描述: %q", got)
 	}
 
 	callSkillExpectError(t, reg, "skill_scaffold", map[string]any{"name": "PDF tools"}, "已存在")
+}
+
+// TestSkillHelperScaffoldBotScope 守住「只给某个机器人」:技能落在
+// <ws>/.ada/bot-skills/<机器人id>,id 带 bot/ 前缀,工作区作用域看不到它。
+func TestSkillHelperScaffoldBotScope(t *testing.T) {
+	ws := t.TempDir()
+	_, reg := mountSkillHelper(t, ws)
+
+	res := pluginCall(t, reg, "skill_scaffold", map[string]any{
+		"name": "机器人专用", "id": "bot-only", "description": "只给开发助手", "scope": "bot",
+	})
+	if got := resultText(res); !strings.Contains(got, "bot/bot-only") || !strings.Contains(got, "21") {
+		t.Fatalf("bot 作用域创建结果不对: %q", got)
+	}
+	path := filepath.Join(ws, ".ada", "bot-skills", "21", "bot-only", "SKILL.md")
+	if _, err := os.ReadFile(path); err != nil {
+		t.Fatalf("bot 私有技能没有落到 .ada/bot-skills/<id>: %v", err)
+	}
+
+	res = pluginCall(t, reg, "skill_list", map[string]any{"query": "机器人专用"})
+	if got := resultText(res); !strings.Contains(got, "bot/bot-only") {
+		t.Fatalf("bot 作用域技能应出现在清单里: %q", got)
+	}
+
+	// 显式指定别的机器人:落到对方的私有目录。
+	pluginCall(t, reg, "skill_scaffold", map[string]any{
+		"name": "给另一个机器人", "id": "for-other", "scope": "bot", "bot": "22",
+	})
+	other := filepath.Join(ws, ".ada", "bot-skills", "22", "for-other", "SKILL.md")
+	if _, err := os.ReadFile(other); err != nil {
+		t.Fatalf("应写到目标机器人的私有目录: %v", err)
+	}
+
+	// 不可写时只报错,不偷偷写到工作区作用域。
+	_, noWrite := mountSkillHelper(t, ws, map[string]any{"scaffoldBotRoot": "", "selfBot": ""})
+	callSkillExpectError(t, noWrite, "skill_scaffold", map[string]any{"name": "x", "scope": "bot"}, "不可写")
+	callSkillExpectError(t, noWrite, "skill_scaffold", map[string]any{"name": "y", "scope": "bot", "bot": "21"}, "不可写")
 }
 
 // TestSkillHelperAutoInject 守住 autoInject:打开后每轮请求都带技能清单,

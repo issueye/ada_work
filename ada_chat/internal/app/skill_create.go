@@ -1,20 +1,15 @@
 package app
 
-// 创建技能:把 SKILL.md 写到指定机器人 / 项目组 / 项目组里的机器人的工作区。
+// 创建技能:把 SKILL.md 写到指定机器人 / 项目组 / 项目组里的机器人的技能目录。
 //
-// 为什么作用域落在「工作区」:技能是**目录数据**,发现规则是扫
-// <workspace>/skills/<id>/SKILL.md(见 ScanSkills),没有别的注册表。
-// 所以「为谁创建」最终一定化成「写到哪些工作区」——这里把这一步做成显式的,
-// 并把解析结果回给界面预览,避免用户以为选中了某个机器人就等于写到了别处。
+// 落点由**技能发现规则**决定,见 skill_scope.go:
+//   - 机器人:  <工作区>/.ada/bot-skills/<机器人 id> —— 私有,别的机器人看不到;
+//   - 项目组:  <组基准工作区>/skills            —— 组内成员共享一份;
+//   - 组内成员: 各自私有的 bot-skills 目录       —— 各写一份,不再合并。
 //
-// 三种作用域的实际落点:
-//   - 机器人:  EffectiveWorkspace(bot) —— 它真正读的那个目录;
-//   - 项目组:  team.Workspace          —— 组基准,成员共享一份;
-//   - 组内成员: 各自 EffectiveWorkspace —— 但组成员共享组基准,
-//                所以选中的成员通常会**合并成同一个目录**;这里去重并如实说明。
-//
-// 最后一行的重合是设计的必然,不是 bug:技能发现只看工作区,而组员的工作区
-// 就是组基准。要「只给某个组员而不给别人」的技能,当前模型表达不了。
+// 机器人私有落进 .ada/bot-skills 而不是工作区的 skills/:项目组成员共享组基准
+// 工作区,写进 skills/ 就等于「项目组技能」——「给他建技能」与「给组建技能」
+// 必须能区分开。ada_go 侧按同一布局装载,两边口径一致。
 
 import (
 	"fmt"
@@ -50,8 +45,10 @@ type SkillCreateInput struct {
 type SkillCreateTarget struct {
 	// Workspace 是目标工作区(绝对路径)。
 	Workspace string `json:"workspace"`
-	// Dir 是技能目录 <workspace>/skills/<id>。
+	// Dir 是技能目录(绝对路径)。
 	Dir string `json:"dir"`
+	// Scope 是落点作用域:bot(私有)| workspace(共享)。
+	Scope string `json:"scope,omitempty"`
 	// Bots 是这份技能会生效的机器人名字,供界面说明「写给谁」。
 	Bots []string `json:"bots,omitempty"`
 	// Shared 表示这个目录由多名成员共享(项目组基准工作区)。
@@ -144,16 +141,17 @@ func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 		if bot == nil {
 			return nil, fmt.Errorf("机器人不存在")
 		}
-		ws := a.EffectiveWorkspace(bot)
+		ws := a.SkillWorkspace(bot)
 		if strings.TrimSpace(ws) == "" {
 			return nil, fmt.Errorf("机器人 %q 没有工作区", bot.Name)
 		}
-		t := SkillCreateTarget{Workspace: ws, Dir: filepath.Join(ws, "skills", id), Bots: []string{bot.Name}}
-		if team := a.TeamOfBot(bot.ID); team != nil {
-			t.Shared = true
-			t.Bots = a.teamMemberNames(team)
-		}
-		return []SkillCreateTarget{t}, nil
+		// 私有:同一项目组里其它成员看不到这一份。
+		return []SkillCreateTarget{{
+			Workspace: ws,
+			Dir:       filepath.Join(BotSkillDir(ws, bot.ID), id),
+			Scope:     SkillScopeBot,
+			Bots:      []string{bot.Name},
+		}}, nil
 
 	case SkillScopeTeam:
 		team := a.TeamByID(in.TeamID)
@@ -166,6 +164,7 @@ func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 		return []SkillCreateTarget{{
 			Workspace: team.Workspace,
 			Dir:       filepath.Join(team.Workspace, "skills", id),
+			Scope:     SkillScopeTeam,
 			Bots:      a.teamMemberNames(team),
 			Shared:    true,
 		}}, nil
@@ -178,37 +177,34 @@ func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 		if len(in.BotIDs) == 0 {
 			return nil, fmt.Errorf("请至少选择一个成员")
 		}
-		// 按工作区去重:组成员共享组基准,选多人通常落成同一个目录。
-		byWS := map[string]*SkillCreateTarget{}
-		var order []string
+		// 每个成员各写自己私有目录:再也不合并,「只给这个人」才成立。
+		out := make([]SkillCreateTarget, 0, len(in.BotIDs))
+		seen := map[int]bool{}
 		for _, bid := range in.BotIDs {
 			if !team.HasMember(bid) {
 				return nil, fmt.Errorf("机器人 #%d 不在项目组 %q 里", bid, team.Name)
 			}
+			if seen[bid] {
+				continue
+			}
+			seen[bid] = true
 			bot := a.BotByID(bid)
 			if bot == nil {
 				continue
 			}
-			ws := a.EffectiveWorkspace(bot)
+			ws := a.SkillWorkspace(bot)
 			if strings.TrimSpace(ws) == "" {
 				continue
 			}
-			if t, ok := byWS[ws]; ok {
-				t.Bots = append(t.Bots, bot.Name)
-				continue
-			}
-			byWS[ws] = &SkillCreateTarget{
-				Workspace: ws, Dir: filepath.Join(ws, "skills", id),
-				Bots: []string{bot.Name}, Shared: true,
-			}
-			order = append(order, ws)
+			out = append(out, SkillCreateTarget{
+				Workspace: ws,
+				Dir:       filepath.Join(BotSkillDir(ws, bot.ID), id),
+				Scope:     SkillScopeBot,
+				Bots:      []string{bot.Name},
+			})
 		}
-		if len(order) == 0 {
+		if len(out) == 0 {
 			return nil, fmt.Errorf("选中的成员都没有可用工作区")
-		}
-		out := make([]SkillCreateTarget, 0, len(order))
-		for _, ws := range order {
-			out = append(out, *byWS[ws])
 		}
 		return out, nil
 

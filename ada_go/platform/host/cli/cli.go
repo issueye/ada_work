@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/platform/preset"
+	"github.com/issueye/ada_go_v2/platform/version"
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
@@ -94,6 +96,8 @@ func RunWithIO(args []string, in io.Reader, out, errOut io.Writer) int {
 		return cmdServe(args[1:], out, errOut)
 	case "update":
 		return inst.Update(args[1:], out, errOut)
+	case "version":
+		return cmdVersion(out)
 	default:
 		usage(errOut)
 		return 2
@@ -102,6 +106,7 @@ func RunWithIO(args []string, in io.Reader, out, errOut io.Writer) int {
 
 func usage(w io.Writer) {
 	fmt.Fprint(w, `用法:
+  ada version                                 打印版本(发布包里的版号来自仓库 VERSION)
   ada plan    <插件目录|--preset 文件> [-json]
   ada up      <插件目录|--preset 文件>
   ada inspect <插件目录|--preset 文件> [-json] [-chain]
@@ -505,6 +510,15 @@ func cmdAgent(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
+// cmdVersion 打印版本号。
+//
+// 版号在构建期由 scripts/build.ps1 从仓库根的 VERSION 文件读出来、经 -ldflags -X
+// 注入 platform/version；源码直接 go build 时是 dev，一眼能看出「不是发布版」。
+func cmdVersion(out io.Writer) int {
+	fmt.Fprintf(out, "ada %s(%s/%s)\n", version.String(), runtime.GOOS, runtime.GOARCH)
+	return 0
+}
+
 // cmdACP 在 stdin/stdout 上跑自研 RPC(ADR 0026):装配 preset 后交给 host/rpc。
 //
 // ACP 适配层已删除,协议唯一;ADA_CONTROL_PROTOCOL 仍被桌面写入,但这里不再分支。
@@ -715,35 +729,56 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) erro
 
 // 技能作用域的目录环境变量。默认值由宿主按工作区推出:
 //
-//	global   <配置目录>/skills        ← 由桌面宿主经环境变量给出;没有就没有全局技能
-//	bot      <工作区>/.ada/bot-skills ← 只给这个机器人
-//	workspace <工作区>/skills         ← 给这个工作区里的一切
-//	plugin   各插件包里的 skills/     ← 由清单声明,见 applyPluginSkills
+//	global    <配置目录>/skills              ← 由桌面宿主经环境变量给出;没有就没有全局技能
+//	bot       <工作区>/.ada/bot-skills/<id>  ← 只给这个机器人;id 由宿主注入
+//	workspace <工作区>/skills                ← 给这个工作区里的一切
+//	plugin    各插件包里的 skills/           ← 由清单声明,见 applyPluginSkills
 //
-// 三者都是**绝对路径**:技能目录可能在虚拟根之外,靠 fs 的虚拟路径表达不了,
+// 四者都是**绝对路径**:技能目录可能在虚拟根之外,靠 fs 的虚拟路径表达不了,
 // 所以 fs-local 拿到一份只读白名单(readRoots)才读得到。
+//
+// bot 作用域为什么是「根目录 + 机器人 id」而不只是一个目录:项目组成员共享同一个
+// 基准工作区,一个共享目录表达不了「只给这个机器人」。桌面宿主给每个进程注入
+// 自己的 id,私有技能因此落在各自子目录里,互不可见;任务副本里则整棵复制。
 const (
 	// SkillGlobalEnv 指向全局技能目录(绝对路径)。
 	SkillGlobalEnv = "ADA_SKILL_GLOBAL"
-	// SkillBotEnv 覆盖「每个机器人私有技能目录」的默认位置。
+	// SkillBotEnv 直接指定当前机器人的私有技能目录(绝对路径),优先级最高。
 	SkillBotEnv = "ADA_SKILL_BOT"
+	// SkillBotRootEnv 指向 bot 作用域的根(各机器人私有目录的父目录,绝对路径)。
+	SkillBotRootEnv = "ADA_SKILL_BOT_ROOT"
+	// BotIDEnv 是当前机器人的 id;与 SkillBotRootEnv 一起定位私有技能目录。
+	BotIDEnv = "ADA_BOT_ID"
 )
 
-// skillScopes 是算出来的四个作用域目录(plugin 由清单逐个给,这里只给前三个)。
+// skillScopes 是算出来的作用域目录(plugin 由清单逐个给,这里只给前三个)。
 type skillScopes struct {
-	Global    string
-	Bot       string
+	// Root 是工作区根的绝对路径;虚拟路径 /workspace 就映射到它。
+	Root string
+	// Global 是全局技能目录(绝对路径);为空表示这个宿主没有全局技能。
+	Global string
+	// BotRoot 是 bot 作用域的根:每个机器人一个同名子目录,子目录名是机器人 id。
+	BotRoot string
+	// Bot 是当前机器人私有的技能目录(绝对路径)。
+	Bot string
+	// BotID 是当前机器人 id;空表示宿主没告诉我们是谁。
+	BotID string
+	// Workspace 是工作区共享技能目录。
 	Workspace string
+	// WorkspaceAlt 是旧位置的共享技能目录(<ws>/.ada/skills),继续装载以兼容。
+	WorkspaceAlt string
 }
 
-// resolveSkillScopes 按工作区与宿主环境算出三个作用域目录。
+// resolveSkillScopes 按工作区与宿主环境算出作用域目录。
 func resolveSkillScopes(workspace string, getenv func(string) string) skillScopes {
 	var sc skillScopes
 	if strings.TrimSpace(workspace) != "" {
 		abs, err := filepath.Abs(workspace)
 		if err == nil {
+			sc.Root = abs
 			sc.Workspace = filepath.Join(abs, "skills")
-			sc.Bot = filepath.Join(abs, ".ada", "bot-skills")
+			sc.WorkspaceAlt = filepath.Join(abs, ".ada", "skills")
+			sc.BotRoot = filepath.Join(abs, ".ada", "bot-skills")
 		}
 	}
 	if getenv != nil {
@@ -752,34 +787,71 @@ func resolveSkillScopes(workspace string, getenv func(string) string) skillScope
 				sc.Global = abs
 			}
 		}
+		if v := strings.TrimSpace(getenv(SkillBotRootEnv)); v != "" {
+			if abs, err := filepath.Abs(v); err == nil {
+				sc.BotRoot = abs
+			}
+		}
+		if v := strings.TrimSpace(getenv(BotIDEnv)); v != "" {
+			sc.BotID = v
+		}
 		if v := strings.TrimSpace(getenv(SkillBotEnv)); v != "" {
 			if abs, err := filepath.Abs(v); err == nil {
 				sc.Bot = abs
 			}
 		}
 	}
+	// 明确的 ADA_SKILL_BOT 优先;否则按「根目录 + 机器人 id」推。
+	if sc.Bot == "" && sc.BotRoot != "" {
+		sc.Bot = sc.BotRoot
+		if sc.BotID != "" {
+			sc.Bot = filepath.Join(sc.BotRoot, sc.BotID)
+		}
+	}
 	return sc
 }
 
-// applySkillScopes 把四个作用域的技能交给 skill-helper,并给 fs-local 一份只读白名单。
+// virtualRootPath 把虚拟根内的绝对路径换成 /workspace 下的虚拟路径。
 //
-// 技能目录由**宿主读**:作用域目录是宿主绝对路径,而 ada:fs 只认虚拟根;
+// 不在虚拟根内(或被参数省略)时返回空:没有可写通道,调用方据此关闭该作用域的写入,
+// 而不是让插件拿着绝对路径去 write —— 那会被 fs 沙箱按「不在工作区内」拒绝。
+func virtualRootPath(workspaceRoot, dir string) string {
+	if workspaceRoot == "" || dir == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(workspaceRoot, dir)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return "/workspace/" + filepath.ToSlash(rel)
+}
+
+// applySkillScopes 把作用域技能交给 skill-helper,并给 fs-local 一份只读白名单。
+//
+// 技能正文由**宿主读**:作用域目录是宿主绝对路径,而 ada:fs 只认虚拟根;
 // 让 JS 拿绝对路径去读要穿过 seam/chain 与沙箱策略,既多一层不确定性,
 // 也把「只读技能目录」和「可写工作区」混在同一个通道里。宿主本来就在装配时
 // 拿着工作区与插件目录,直接读更稳。
 //
+// 但**清单本身不能只吃装配期的快照**:用户在会话里新建/删掉技能后,进程没重启,
+// 快照就一直不变(skill_scaffold 的「立刻能看到」曾经是假的)。所以除了一初始清单,
+// 还把 scopeDirs 交给插件:每次 skill_list/skill_show 都按这些绝对目录重扫。
+//
 // fs-local 的 readRoots 仍然注入:技能正文里可能引用同目录的附带文件,
-// 那些读取仍走 ada:fs。
+// 那些读取仍走 ada:fs;实时重扫也要能 list 这些目录。
 func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, warnf func(string, ...any)) []string {
-	roots := make([]string, 0, 3)
-	if sc.Global != "" {
-		roots = append(roots, sc.Global)
+	// 作用域与目录:workspace 有两个根(新位置与兼容旧位置),scope 名相同。
+	sources := []struct{ scope, dir string }{
+		{"global", sc.Global},
+		{"bot", sc.Bot},
+		{"workspace", sc.Workspace},
+		{"workspace", sc.WorkspaceAlt},
 	}
-	if sc.Bot != "" {
-		roots = append(roots, sc.Bot)
-	}
-	if sc.Workspace != "" {
-		roots = append(roots, sc.Workspace)
+	roots := make([]string, 0, 5)
+	for _, d := range []string{sc.Global, sc.Bot, sc.BotRoot, sc.Workspace, sc.WorkspaceAlt} {
+		if strings.TrimSpace(d) != "" {
+			roots = append(roots, d)
+		}
 	}
 	if len(roots) == 0 {
 		return nil
@@ -787,12 +859,13 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, warnf func(s
 
 	// 每个作用域目录下的一层子目录就是一个技能(有 SKILL.md 才算)。
 	var entries []map[string]any
-	for _, item := range []struct{ scope, dir string }{
-		{"global", sc.Global},
-		{"bot", sc.Bot},
-		{"workspace", sc.Workspace},
-	} {
+	var scopeDirs []map[string]any
+	for _, item := range sources {
+		if strings.TrimSpace(item.dir) == "" {
+			continue
+		}
 		entries = append(entries, readSkillDir(item.scope, item.dir, warnf)...)
+		scopeDirs = append(scopeDirs, map[string]any{"scope": item.scope, "dir": item.dir})
 	}
 
 	for _, m := range manifests {
@@ -803,9 +876,19 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, warnf func(s
 			if len(entries) > 0 {
 				setManifestConfig(m, "skillEntries", entries)
 			}
+			if len(scopeDirs) > 0 {
+				setManifestConfig(m, "scopeDirs", scopeDirs)
+			}
 			// 新建技能只能写工作区:绝对作用域目录在 fs 虚拟根之外,只读。
 			if sc.Workspace != "" {
 				setManifestConfig(m, "scaffold", "/workspace/skills")
+			}
+			// bot 作用域只有在虚拟根内才可写:任务副本的私有目录指向基准工作区时只读。
+			if v := virtualRootPath(sc.Root, sc.BotRoot); v != "" {
+				setManifestConfig(m, "scaffoldBotRoot", v)
+			}
+			if sc.BotID != "" {
+				setManifestConfig(m, "selfBot", sc.BotID)
 			}
 		case m.ID == "fs-local":
 			all := append([]string(nil), roots...)
