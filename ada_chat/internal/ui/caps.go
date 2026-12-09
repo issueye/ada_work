@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	mui "github.com/egoist/mygo/ui"
+	"github.com/issueye/ada_t/plugin"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
@@ -17,22 +18,31 @@ import (
 // sidePanelWidth 是右侧信息栏的固定宽度:任务与能力两块浮窗共用,保证两张卡同宽。
 const sidePanelWidth float32 = 238
 
-// sidePanels 是对话区右上角的悬浮信息栏:任务在上、能力在下。
+// sidePanels 是对话区右上角的悬浮信息栏:任务在上、插件卡居中、能力在下。
 //
 // 整栏 Attach 在右上角(不进布局),滚动消息时一直可见,也不挤动消息与输入框;
-// 两张卡同宽、同右边缘,收缩后都变成靠右的窄条。
+// 各张卡同宽、同右边缘,收缩后都变成靠右的窄条。
+//
+// 「有内容才画」的判据把插件卡也算进来:插件占着 panel.right 时不能因为
+// 当前会话没有计划、也没有能力清单就把整栏藏掉。
 func (u *UI) sidePanels(c *mui.Context, tk *theme.Tokens) {
 	s := u.App.Current()
 	hasTodo := s != nil && s.Todo != nil && len(s.Todo.Steps) > 0
 	hasCaps := s != nil && u.botForSession(s) != nil
-	if !hasTodo && !hasCaps {
+	hasPluginCard := u.hasPluginSlot(plugin.SlotPanelRight)
+	if !hasTodo && !hasCaps && !hasPluginCard {
 		return
 	}
 	stack := mui.Column(c).Width(sidePanelWidth).Gap(8).AlignItems(mui.End).ZIndex(2)
 	stack.Children(func() {
-		// 任务面板由内置 UI 插件(chat-todo)渲染;没有宿主时整块不出现。
+		// 任务面板由内置 UI 插件(todo-panel)渲染;没有宿主时整块不出现。
 		if hasTodo {
 			u.pluginSlot(c, chatplugins.SlotTodoPanel)
+		}
+		// panel.right 是通用位:插件自己画卡,宿主只保证宽度与排列顺序。
+		// 放在任务与能力之间——任务最常看,能力是收尾的统计。
+		if hasPluginCard {
+			u.pluginSlot(c, plugin.SlotPanelRight)
 		}
 		u.capsPanel(c, tk)
 	})

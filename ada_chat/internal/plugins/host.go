@@ -203,7 +203,7 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 	}
 	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa}
 	allSlots := append(append([]string(nil), slots...), SlotTodoPanel, SlotComposerStats,
-		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight)
+		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight, plugin.SlotPanelRight)
 	for _, s := range allSlots {
 		if err := aa.RegisterSlot(s); err != nil {
 			_ = aa.Stop()

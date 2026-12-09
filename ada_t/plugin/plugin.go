@@ -33,6 +33,10 @@ const (
 	SlotPageMain = "page.main"
 	// SlotDrawerRight 是「右侧抽屉」:滑出、不铺遮罩、不抢主区输入。
 	SlotDrawerRight = "drawer.right"
+	// SlotPanelRight 是常驻右侧信息栏里的一张卡:与宿主的任务面板/能力面板
+	// 同宽、同右边缘,堆叠显示。适合「一直能看到的小结/状态」,
+	// 需要交互时仍应走抽屉或弹窗。
+	SlotPanelRight = "panel.right"
 )
 
 // Contribution 是插件声明的一个槽位贡献(旧清单的 slots 字段类型)。

@@ -97,10 +97,22 @@ plugins/<id>/
 
 - 组件放 `<id>/ui/*.aui`（`ui.dir`，缺省 `ui`）；顶层 `entry` 是后端入口，**不是组件名**。
 - 桌面宿主槽位（`ui.slots[].slot`）：`sidebar.item`、`composer.action`、`chat.header`、
-  `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层），
-  **`page.main`（整页）**、**`drawer.right`（右侧抽屉）**，以及输入框
-  上方浮动区的 `composer.above.left` / `composer.above.center` / `composer.above.right`
-  （同一行左/中/右三段）与 `composer.above.row`（整行，独占一行）。
+  `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层）、
+  **`panel.right`（右侧信息栏卡片）**、**`page.main`（整页）**、**`drawer.right`（右侧抽屉）**，
+  以及输入框上方浮动区的 `composer.above.left` / `composer.above.center` /
+  `composer.above.right`（同一行左/中/右三段）与 `composer.above.row`（整行，独占一行）。
+
+### 右侧信息栏卡片（`panel.right`）
+
+与宿主的任务面板、能力面板同栏堆叠（上→下：任务、插件卡、能力），同宽同右边缘，
+随对话区滚动常驻可见。适合「一直能看到的小结/状态」；需要交互的仍应走抽屉或弹窗。
+
+- 宿主把卡片放进宽度 238 的列里，插件应让卡**填满该宽度**（`fill`），不要自定宽度，
+  否则右侧会参差不齐。
+- 有插件声明这个槽位时，宿主**不会**因为「当前会话没有计划、也没有能力清单」而隐藏
+  整栏——插件卡自己就能撑起这一栏。
+- 一个插件最多一张卡；要多张就拆成多个插件，或在卡内自己分区。
+
 
 ### 整页与抽屉（`page.main` / `drawer.right`）
 
