@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"encoding/json"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -51,23 +53,107 @@ func toolKey(call *app.ToolCall) string {
 	return "tool:" + call.Name
 }
 
-// toolCard 是对话里的一次工具调用：一行标题（工具名、状态、耗时），展开后是参数和结果。
+// toolPrimaryKeys 是每个工具最该露在外面的那个参数:一行标题里能看懂的
+// 就是它(命令、路径、模式…),其余参数仍然只在展开后显示。
+var toolPrimaryKeys = []string{
+	"command", "cmd", "path", "file", "pattern", "query", "url", "name", "id", "preset",
+}
+
+// toolParamLine 把调用参数压成一行,跟在工具名后面。
+//
+// 只取**主参数**:run_shell 露出命令、读写露出路径。没有主参数的插件工具按
+// k=v 平铺(最多三个标量),这样新工具不加配置也能看得懂。
+// 值里的换行与连续空白压成单个空格——标题是一行,换行会把后面的状态挤走。
+func toolParamLine(call *app.ToolCall) string {
+	if call == nil || strings.TrimSpace(call.Args) == "" {
+		return ""
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(call.Args), &args); err != nil {
+		return ""
+	}
+	for _, key := range toolPrimaryKeys {
+		if v, ok := scalarArg(args[key]); ok && v != "" {
+			return v
+		}
+	}
+	// 没有主参数:按字段名排序平铺,拼成「k=v」——顺序稳定,同一工具每次一样。
+	keys := make([]string, 0, len(args))
+	for k := range args {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, 3)
+	for _, k := range keys {
+		if len(parts) == 3 {
+			parts = append(parts, "…")
+			break
+		}
+		v, ok := scalarArg(args[k])
+		if !ok || v == "" {
+			continue
+		}
+		parts = append(parts, k+"="+v)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// scalarArg 把参数值转成一行文本;对象/数组这类结构不展开(展开会把标题撑爆)。
+func scalarArg(v any) (string, bool) {
+	switch value := v.(type) {
+	case string:
+		return collapseSpace(value), true
+	case float64:
+		return strconv.FormatFloat(value, 'f', -1, 64), true
+	case bool:
+		return strconv.FormatBool(value), true
+	default:
+		return "", false
+	}
+}
+
+// collapseSpace 把换行与连续空白压成单个空格,并砍掉超长的值:
+// 标题只显示一行,真正的完整参数在展开的卡片里。
+func collapseSpace(s string) string {
+	const maxRunes = 200
+	s = strings.Join(strings.Fields(s), " ")
+	runes := []rune(s)
+	if len(runes) > maxRunes {
+		return string(runes[:maxRunes]) + "…"
+	}
+	return s
+}
+
+// ToolParamLineForTest 暴露给外部测试的薄包装:只测「参数压成一行」这一件事,
+// 不必为了断言标题文本去搭整套界面。
+func ToolParamLineForTest(call *app.ToolCall) string { return toolParamLine(call) }
+
+// toolCard 是对话里的一次工具调用：一行标题（工具名、参数、状态、耗时）,
+// 展开后是参数和结果。
 //
 // 工具是「过程」:默认只留一行低对比度的标题,不套外框、不用卡片底色;展开后的参数/结果
 // 也走无边框样式,避免每次调用都在对话里砸出一个方块。
 func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *app.ToolCall, readOnly bool) {
 	p := mui.CollapsibleBase(c.Key(toolKey(call)), &call.Open)
-	tr := p.Trigger.Label(call.Name).Row().FillWidth().Padding(2, processPadX).Gap(processGap).AlignItems(mui.Center).
-		Cursor(mui.CursorPointer).Unselectable()
+	tr := p.Trigger.Label(call.Name).Row().FillWidth().AlignSelf(mui.Stretch).Padding(2, processPadX).Gap(processGap).
+		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
 	hovered := tr.Hovered()
 	if hovered {
 		tr.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
 	}
 	tr.Children(func() {
 		rowIcon(c, tk, toolIcon(call.Name), tk.TextTertiary, call.Open, hovered)
-		mui.Text(c, call.Name).FontSize(12).FontWeight(500).TextColor(tk.TextSecondary).AlignSelf(mui.Center)
+		mui.Text(c, call.Name).FontSize(12).FontWeight(500).TextColor(tk.TextSecondary).
+			AlignSelf(mui.Center).Shrink(0)
+		// 参数平铺在工具名后面(DSH 的形态):它是最能说明「这次干了什么」的信息,
+		// 不该只在展开后才看得到。占满剩余宽度,放不下时由 SingleLine 收成省略号。
+		if param := toolParamLine(call); param != "" {
+			mui.Text(c, param).FontSize(11).TextColor(tk.TextTertiary).AlignSelf(mui.Center).
+				SingleLine().Grow(1).Shrink(1).Basis(0).MinWidth(0)
+		}
+		// 不再留 Spacer:参数占满剩余宽度,状态与耗时自然落到行尾;
+		// 两者都 Grow 时会把空档对半分,长参数反而更早被截断。
 		toolStatus(c, tk, call)
-		mui.Spacer(c)
 		if took := toolTook(call); took != "" {
 			mui.Text(c, took).FontSize(11).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
 		}
