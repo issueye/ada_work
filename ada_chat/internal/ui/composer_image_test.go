@@ -33,6 +33,38 @@ func writeTestPNG(t *testing.T, path string) {
 	}
 }
 
+// TestComposerAttachButtonAddsImage 守住「添加图片」按钮:选完图后真的挂到
+// 待发送列表上。AttachImage 只返回附件、由 App 自己入列,这里防的是
+// 调用方把返回值丢掉那种回归。
+func TestComposerAttachButtonAddsImage(t *testing.T) {
+	a := baseApp(t)
+	u := ui.New(a)
+	src := filepath.Join(t.TempDir(), "shot.png")
+	writeTestPNG(t, src)
+	picked := false
+	u.SetImagePicker(func() ([]string, error) {
+		picked = true
+		return []string{src}, nil
+	})
+
+	tt := mui.NewTester(u.Root, 1180, 780)
+	tt.Frame()
+	if err := tt.Click("添加图片"); err != nil {
+		t.Fatalf("点添加图片失败: %v", err)
+	}
+	tt.Frame()
+
+	if !picked {
+		t.Fatal("点添加图片应打开文件选择器")
+	}
+	if len(a.DraftImages) != 1 {
+		t.Fatalf("选完图后应有一张待发送图片,实际 %d 张", len(a.DraftImages))
+	}
+	if _, ok := tt.Find("移除图片"); !ok {
+		t.Fatalf("选完图后应显示缩略图的移除按钮")
+	}
+}
+
 // TestComposerImageAttachment 守住输入框图片:缩略图可移除;发送后消息记下图片,
 // 气泡里按图片渲染而不是当成文字。
 func TestComposerImageAttachment(t *testing.T) {
@@ -46,7 +78,6 @@ func TestComposerImageAttachment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("添加图片失败: %v", err)
 	}
-	a.DraftImages = []app.ImageAttachment{img}
 	a.Draft = "看图"
 
 	u := ui.New(a)

@@ -168,6 +168,12 @@ type UI struct {
 	pickImages func() ([]string, error)
 	imageCache map[string]*mui.Bitmap
 	attachErr  string
+	// previewImg 是正在看的大图(Path 为空表示没打开);previewBmp/previewFor/
+	// previewSide 缓存它按窗口尺寸解出来的位图,关闭时一起放掉。
+	previewImg  app.ImageAttachment
+	previewBmp  *mui.Bitmap
+	previewFor  string
+	previewSide int
 
 	pathPicking string
 	pickFile    func(kind string) (string, error)
@@ -220,6 +226,10 @@ func New(a *app.App) *UI {
 
 // SetDispatch 让目录选择这类异步 UI 改动回到 UI 线程。
 func (u *UI) SetDispatch(fn func(func())) { u.dispatch = fn }
+
+// SetImagePicker 换掉「添加图片」用的文件选择器,给测试注入用;
+// 传 nil 回到系统选择器。没有 dispatch 时同步调用。
+func (u *UI) SetImagePicker(fn func() ([]string, error)) { u.pickImages = fn }
 
 // SetWindow 把窗口交给视图，标题栏的窗口按钮用它最小化、最大化与关闭。
 func (u *UI) SetWindow(w *mygo.Window) { u.win = w }
@@ -285,6 +295,8 @@ func (u *UI) Root(c *mui.Context) {
 		u.pluginDrawer(c)
 		// 插件自绘弹窗:宿主只提供这层常驻画布,开合与内容都归插件。
 		u.pluginSlot(c, plugins.SlotDialogLayer)
+		// 图片预览盖在所有弹窗之上:它是对当前内容的一次性查看,不参与弹窗层级。
+		u.imagePreview(c, tk)
 		feedback.ToastHost(c, feedback.ToastHostProps{})
 	})
 }

@@ -98,6 +98,10 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 				if u.App.Busy() {
 					placeholder = "生成中…输入会排队，本轮结束后自动发送"
 				}
+				// 输入框按 key 定身份,而不是按在父节点里的兄弟序号:
+				// 卡片上下都是按需出现的节点(排队消息、待发送图片、插件槽位),
+				// 位置一变,id 就变,焦点、光标和撤销历史都会跟着断。
+				c.Key("composer-input")
 				area := field.TextArea(c, &u.App.Draft, field.TextAreaProps{
 					Variant:     field.InputBorderless,
 					Placeholder: placeholder,
@@ -105,6 +109,11 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 					MaxRows:     10,
 				}).Label("给 " + u.assistantName() + " 发消息")
 				area.Padding(0).FontSize(14).LineHeight(1.45)
+				// 粘贴先经过附件判定:剪贴板里是截图就挂成待发送图片,
+				// 否则按普通文字粘贴(返回 false 走默认插入)。
+				area.OnPaste(func(text string) bool {
+					return u.pasteAttachments(c, text)
+				})
 				area.OnTextKey(func(k mui.TextKey) bool {
 					send := k.Key == mui.KeyEnter &&
 						((k.Mods == 0 && u.App.Prefs.EnterToSend) || k.Mods == mui.Cmd)
@@ -237,9 +246,13 @@ func (u *UI) sendButton(c *mui.Context, tk *theme.Tokens) {
 
 // queuedMessages 是输入框上方的「待发送」列表:生成中按 Enter 的消息排在这里,
 // 本轮结束时由 App 自动发出;每条可以单条移除。
+//
+// 没有排队消息时建一个空 Box 占位,理由同 composerImages:保持输入框在父节点
+// 里的兄弟序号不变,焦点与光标才不会因为这块出现而丢。
 func (u *UI) queuedMessages(c *mui.Context, tk *theme.Tokens) {
 	s := u.App.Current()
 	if s == nil || len(s.Queue) == 0 {
+		mui.Box(c)
 		return
 	}
 	remove := -1

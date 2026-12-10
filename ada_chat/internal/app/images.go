@@ -39,14 +39,11 @@ func imageDir() (string, error) {
 	return filepath.Join(filepath.Dir(p), "images"), nil
 }
 
-// AttachImage 把一张本地图片复制进聊天目录,返回可随消息持久化的附件。
+// AttachImage 把一张本地图片复制进聊天目录,并挂到输入框的待发送列表。
 //
 // 复制而不是引用原路径:原图被移动/删除后，历史消息仍能显示与重发。
 // 同一张图按内容哈希去重，不会重复占空间。
 func (a *App) AttachImage(src string) (ImageAttachment, error) {
-	if len(a.DraftImages) >= MaxImagesPerMessage {
-		return ImageAttachment{}, fmt.Errorf("一条消息最多带 %d 张图片", MaxImagesPerMessage)
-	}
 	src = strings.TrimSpace(src)
 	if src == "" {
 		return ImageAttachment{}, fmt.Errorf("图片路径为空")
@@ -54,6 +51,17 @@ func (a *App) AttachImage(src string) (ImageAttachment, error) {
 	data, err := os.ReadFile(src)
 	if err != nil {
 		return ImageAttachment{}, fmt.Errorf("读取图片失败: %w", err)
+	}
+	return a.AttachImageBytes(data, filepath.Base(src))
+}
+
+// AttachImageBytes 把内存里的图片字节存进聊天目录,并挂到输入框的待发送列表。
+//
+// 给没有源文件的来源用:剪贴板里粘贴进来的截图只有字节,没有路径。
+// name 只用于「图片不可用」这类提示上的显示名,不影响落盘文件名。
+func (a *App) AttachImageBytes(data []byte, name string) (ImageAttachment, error) {
+	if len(a.DraftImages) >= MaxImagesPerMessage {
+		return ImageAttachment{}, fmt.Errorf("一条消息最多带 %d 张图片", MaxImagesPerMessage)
 	}
 	if len(data) == 0 {
 		return ImageAttachment{}, fmt.Errorf("图片是空文件")
@@ -74,9 +82,15 @@ func (a *App) AttachImage(src string) (ImageAttachment, error) {
 	if !ok {
 		return ImageAttachment{}, fmt.Errorf("不支持的图片格式 %q(支持 png/jpeg/gif/bmp)", mime)
 	}
+	if strings.TrimSpace(name) == "" {
+		// 没有来源文件名(剪贴板粘贴):按嗅探到的格式给个默认名。
+		name = "图片" + ext
+	}
 
+	// 落盘文件名按内容哈希:同一张图反复粘贴/选择只占一份,也与来源的
+	// 文件名无关(剪贴板粘贴根本没有文件名)。
 	sum := sha256.Sum256(data)
-	name := hex.EncodeToString(sum[:]) + ext
+	file := hex.EncodeToString(sum[:]) + ext
 	dir, err := imageDir()
 	if err != nil {
 		return ImageAttachment{}, fmt.Errorf("定位图片目录失败: %w", err)
@@ -84,13 +98,15 @@ func (a *App) AttachImage(src string) (ImageAttachment, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ImageAttachment{}, fmt.Errorf("创建图片目录失败: %w", err)
 	}
-	dst := filepath.Join(dir, name)
+	dst := filepath.Join(dir, file)
 	if info, serr := os.Stat(dst); serr != nil || info.Size() != int64(len(data)) {
 		if err := os.WriteFile(dst, data, 0o600); err != nil {
 			return ImageAttachment{}, fmt.Errorf("保存图片失败: %w", err)
 		}
 	}
-	return ImageAttachment{Path: dst, Mime: mime, Name: filepath.Base(src), Bytes: len(data)}, nil
+	img := ImageAttachment{Path: dst, Mime: mime, Name: name, Bytes: len(data)}
+	a.DraftImages = append(a.DraftImages, img)
+	return img, nil
 }
 
 // RemoveDraftImage 从输入框待发送列表里移除一张图(按索引)。

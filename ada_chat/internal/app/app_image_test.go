@@ -71,9 +71,11 @@ func TestSendWithImage(t *testing.T) {
 	if !strings.HasPrefix(img.Path, filepath.Join(dir, "images")) {
 		t.Fatalf("图片副本应落在 state 同级 images/: %s", img.Path)
 	}
+	if len(a.DraftImages) != 1 || a.DraftImages[0].Path != img.Path {
+		t.Fatalf("添加图片应挂到待发送列表: %+v", a.DraftImages)
+	}
 
 	a.Draft = "看图"
-	a.DraftImages = []ImageAttachment{img}
 	a.Send()
 
 	if eng.text != "看图" || len(eng.images) != 1 || eng.images[0].Path != img.Path {
