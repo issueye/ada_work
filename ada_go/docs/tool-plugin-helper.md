@@ -32,7 +32,7 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 | 文件 | 内容 |
 |---|---|
 | `SKILL.md` | 三问定归属、四类「不是插件」的东西、该读哪一份、最小可跑(TS / UI)、接入五步、硬约束、自检清单 |
-| `references/manifest.md` | 清单字段全表、三种 kind、ui 段、自带技能(skills)与路径占位符、Go 清单的生成与一致性、信任与安装位置 |
+| `references/manifest.md` | 清单字段全表、三种 kind、ui 段、Go 清单的生成与一致性、信任与安装位置 |
 | `references/ts-api.md` | TS 插件的 ctx 能力、可用模块(`ada:*` / `node:*`)、工具定义、事件、注入与上报 |
 | `references/ui-plugin.md` | UI 插件:槽位表、page/drawer 开合协议、`dialog.layer`、能力白名单与宿主服务表、主题、已知限制 |
 | `references/aui.md` | `.aui` 语法:模板指令、表达式、setup 契约、控件、样式、i18n、调试 |
@@ -53,7 +53,8 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 | `plugin_show` | ✅ | 读一个插件的清单,并做静态体检:目录名与 id 是否一致、入口文件是否存在、依赖是否为空 |
 | `plugin_scaffold` | | 生成新的 **TS** 插件骨架(清单 + `plugin.ts` + README) |
 | `plugin_guide` | ✅ | 插件编写规范速览(清单、目录、ctx API、注入上报、接入与验证);**细节在自带技能里** |
-| `plugin_preset` | | 改 preset:`add`/`remove` 插件目录,`enable`/`disable` 插件 id |
+| `plugin_preset` | | 改 preset:`add`/`remove` 插件目录,`enable`/`disable` 插件 id(白名单 `enable` 与黑名单 `disable` 两种写法都认) |
+
 
 ### `plugin_scaffold`
 
@@ -81,12 +82,26 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 
 | 参数 | 说明 |
 | --- | --- |
-| `preset` | preset 文件路径(相对 `/workspace` 或绝对虚拟路径) |
+| `preset` | preset 文件路径:相对路径按 `/workspace` 解析,也接受 `/workspace/...`;工作区外(含 Windows 盘符路径)直接报错 |
 | `action` | `add` / `remove` / `enable` / `disable` |
 | `id` | `enable`/`disable` 用;与清单 id 一致 |
 | `dir` | `add`/`remove` 用;缺省 `plugins/<id>`。**按原样写进 preset**——preset 里的路径是相对 preset 文件的真实路径,不是 `/workspace` 虚拟路径 |
 
 改完是合法 JSON(2 空格缩进 + 结尾换行);重复动作不会重复写条目。
+
+`enable` / `disable` 按 preset **用的是哪一张名单**来改,两张表互斥:
+
+| 写法 | 含义 | `enable` | `disable` |
+|---|---|---|---|
+| `enable: [...]`(白名单;`examples/acp` 与发布包里的 `acp-release` 都是这种) | 只装这些 | 加进 `enable` | 从 `enable` 里移除 |
+| `disable: [...]`(黑名单) | 装这些以外的 | 从 `disable` 里移除 | 加进 `disable` |
+
+只写回动过的那张表:往白名单 preset 里凭空加 `disable: []`,会让「两张表同时存在」
+这种歧义进入数据。
+
+**目标文件必须在工作区内**:preset 常放在宿主安装根或配置目录(`data/presets/…`),
+那些位置 `ada:fs` 读写不到,工具会直接说明,而不是把 `C:/…` 当成相对路径拼到
+`/workspace` 下、再抛一个 `CreateFile ... 文件名语法不正确`。
 
 ## 典型流程
 

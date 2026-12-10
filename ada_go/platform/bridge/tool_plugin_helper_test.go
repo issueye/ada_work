@@ -230,6 +230,91 @@ func TestPluginHelperPreset(t *testing.T) {
 	}
 }
 
+// TestPluginHelperPresetWhitelist 守住白名单写法:preset 用 enable（只装这些）时,
+// 启用/停用必须改 enable，而不是往一个不存在的 disable 里塞记录。
+//
+// 真实 preset（examples/acp、发布包里的 acp-release）都是 enable 白名单；
+// 以前对它们做 enable 只会返回「已经是目标状态」，什么都没改。
+func TestPluginHelperPresetWhitelist(t *testing.T) {
+	ws := t.TempDir()
+	reg, _ := mountPluginHelper(t, ws)
+
+	preset := filepath.Join(ws, "white.preset.json")
+	body := `{"name":"white","plugins":["plugins"],"enable":["seam-tools","tool-helper"]}`
+	if err := os.WriteFile(preset, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := pluginCall(t, reg, "plugin_preset", map[string]any{
+		"preset": "/workspace/white.preset.json",
+		"action": "enable",
+		"id":     "bot-helper",
+	})
+	if res.Status != tools.StatusOK {
+		t.Fatalf("白名单启用失败: %+v", res)
+	}
+	res = pluginCall(t, reg, "plugin_preset", map[string]any{
+		"preset": "/workspace/white.preset.json",
+		"action": "disable",
+		"id":     "tool-helper",
+	})
+	if res.Status != tools.StatusOK {
+		t.Fatalf("白名单停用失败: %+v", res)
+	}
+
+	raw, err := os.ReadFile(preset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Enable  []string `json:"enable"`
+		Disable []string `json:"disable"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("改完的 preset 不是合法 JSON: %v\n%s", err, raw)
+	}
+	if !hasString(got.Enable, "bot-helper") {
+		t.Fatalf("enable 里应加上 bot-helper: %+v", got.Enable)
+	}
+	if hasString(got.Enable, "tool-helper") {
+		t.Fatalf("disable 应从 enable 里移除 tool-helper: %+v", got.Enable)
+	}
+	if len(got.Disable) != 0 {
+		t.Fatalf("不该给白名单 preset 凭空加 disable 表: %+v", got.Disable)
+	}
+}
+
+// TestPluginHelperPresetOutsideWorkspace 守住「工作区外给一句人话」。
+//
+// 以前 Windows 绝对路径不被当成绝对路径，会被拼成 /workspace/C:/...
+// 最后报「CreateFile ... C:Users\... 文件名语法不正确」——报错里看不出
+// 真正的原因（这个文件根本不该被 fs 改）。
+func TestPluginHelperPresetOutsideWorkspace(t *testing.T) {
+	ws := t.TempDir()
+	reg, _ := mountPluginHelper(t, ws)
+
+	outside := filepath.Join(t.TempDir(), "b.preset.json")
+	if err := os.WriteFile(outside, []byte(`{"plugins":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 用反斜杠写法，模拟模型从宿主动作里抄过来的 Windows 路径。
+	win := strings.ReplaceAll(outside, "/", `\`)
+	res := pluginCall(t, reg, "plugin_preset", map[string]any{
+		"preset": win,
+		"action": "add",
+		"dir":    "plugins/demo-helper",
+	})
+	if res.Status != tools.StatusError {
+		t.Fatalf("工作区外应报错: %+v %q", res, resultText(res))
+	}
+	text := resultText(res)
+	if !strings.Contains(text, "工作区") {
+		t.Fatalf("错误信息应说明只能在工区内改: %q", text)
+	}
+	if strings.Contains(text, "C:Users") {
+		t.Fatalf("不该出现被拼坏的路径: %q", text)
+	}
+}
+
 func hasString(list []string, want string) bool {
 	for _, s := range list {
 		if s == want {

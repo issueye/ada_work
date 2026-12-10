@@ -172,6 +172,13 @@ function fail(msg: string): never {
   throw new Error(msg)
 }
 
+// hostAbsRe 认两种宿主绝对路径:POSIX 的 /x 与 Windows 的 C:/x。
+//
+// 只认前导 / 会把 Windows 绝对路径当成相对路径,拼出
+// /workspace/C:/Users/... 这种不可能存在的路径——报错信息会变成
+// 「CreateFile ... C:Users\... 文件名语法不正确」,看不出真正发生了什么。
+const hostAbsRe = /^(?:\/|[A-Za-z]:\/)/
+
 // asPath 只做词法归一:绝对路径原样,相对路径挂到 /workspace。
 // 真实的越界/只读/沙箱判定由 fs 实现与策略负责。
 function asPath(value: unknown, fallback: string): string {
@@ -180,7 +187,28 @@ function asPath(value: unknown, fallback: string): string {
   const p = value.trim().replace(/\\/g, "/")
   if (p === "") return fallback
   if (p.indexOf("\u0000") >= 0) fail("path 非法")
-  return p.startsWith("/") ? p : "/workspace/" + p.replace(/^\.\//, "")
+  return hostAbsRe.test(p) ? p : "/workspace/" + p.replace(/^\.\//, "")
+}
+
+// outsideWorkspace 报告一个宿主绝对路径是否落在 /workspace 或 /tmp 之外。
+//
+// 宿主绝对路径能表达,但 ada:fs 只放行工作区与两处技能目录;先自己判出来,
+// 好给一句「改不到,复制到工作区再改」,而不是把 fs 的「不支持的虚拟根」抛给模型。
+function outsideWorkspace(p: string): boolean {
+  if (!hostAbsRe.test(p)) return false
+  return !(p === "/workspace" || p.startsWith("/workspace/") ||
+    p === "/tmp" || p.startsWith("/tmp/"))
+}
+
+// outsideWorkspaceError 在工作区外时给出统一的说明;不在工作区外返回 null。
+// what 是「preset」「插件目录」这类给人看的名词。
+function outsideWorkspaceError(p: string, what: string): ToolResult | null {
+  if (!outsideWorkspace(p)) return null
+  return {
+    status: "error",
+    content: what + " 必须在工作区内:" + p + " 在宿主目录下,宿主不会把工作区外的路径交给插件读写。\n" +
+      "把它复制到 /workspace 下再操作,或让用户在宿主设置里改。",
+  }
 }
 
 function parentOf(p: string): string {
@@ -397,6 +425,8 @@ export function apply(ctx: Ctx): void {
     },
     (args: any): ToolResult => {
       const root = asPath(args?.root, "/workspace/plugins")
+      const rootErr = outsideWorkspaceError(root, "插件根目录")
+      if (rootErr) return rootErr
       try {
         const found = scanPlugins(root)
         if (found.length === 0) {
@@ -450,6 +480,8 @@ export function apply(ctx: Ctx): void {
     (args: any): ToolResult => {
       const dir = asPath(args?.dir, "")
       if (dir === "") return { status: "error", content: "dir 不能为空" }
+      const dirErr = outsideWorkspaceError(dir, "插件目录")
+      if (dirErr) return dirErr
       try {
         if (!hasFile(dir, "plugin.json")) {
           return { status: "error", content: dir + " 下没有 plugin.json" }
@@ -511,6 +543,8 @@ export function apply(ctx: Ctx): void {
       }
       const toolName = typeof args?.tool === "string" ? args.tool.trim() : ""
       const dir = asPath(args?.dir, "/workspace/plugins/" + id)
+      const dirErr = outsideWorkspaceError(dir, "插件目录")
+      if (dirErr) return dirErr
       const overwrite = args?.overwrite === true
 
       try {
@@ -562,6 +596,9 @@ export function apply(ctx: Ctx): void {
     (args: any): ToolResult => {
       const presetPath = asPath(args?.preset, "")
       if (presetPath === "") return { status: "error", content: "preset 不能为空" }
+      // 工作区外的 preset 改不到:先说清楚该怎么做,不要让调用方去猜那条 fs 报错。
+      const presetErr = outsideWorkspaceError(presetPath, "preset")
+      if (presetErr) return presetErr
       const action = typeof args?.action === "string" ? args.action : ""
       const id = typeof args?.id === "string" ? args.id.trim() : ""
       // preset 里的路径是**相对 preset 文件**的真实路径,不是 /workspace 虚拟路径;
@@ -584,7 +621,12 @@ export function apply(ctx: Ctx): void {
         if (preset === null || typeof preset !== "object" || Array.isArray(preset)) {
           return { status: "error", content: presetPath + " 的顶层必须是对象" }
         }
+        // 名单有两种写法,别混:enable 是白名单(只装这些),disable 是黑名单
+        // (装这些以外的)。启用/停用要按清单用的是哪一张表来改,否则对白名单
+        // preset 做 enable 只会往 disable 里塞一条无意义的记录,然后报「已是目标状态」。
+        const useEnable = Array.isArray(preset.enable)
         const plugins: string[] = Array.isArray(preset.plugins) ? preset.plugins.map(String) : []
+        const enable: string[] = useEnable ? preset.enable.map(String) : []
         const disable: string[] = Array.isArray(preset.disable) ? preset.disable.map(String) : []
         let changed = false
         switch (action) {
@@ -595,10 +637,20 @@ export function apply(ctx: Ctx): void {
             for (let i = plugins.length - 1; i >= 0; i--) { if (plugins[i] === dir) { plugins.splice(i, 1); changed = true } }
             break
           case "enable":
-            for (let i = disable.length - 1; i >= 0; i--) { if (disable[i] === id) { disable.splice(i, 1); changed = true } }
+            if (useEnable) {
+              if (enable.indexOf(id) < 0) { enable.push(id); changed = true }
+            } else {
+              for (let i = disable.length - 1; i >= 0; i--) { if (disable[i] === id) { disable.splice(i, 1); changed = true } }
+            }
             break
           case "disable":
-            if (disable.indexOf(id) < 0) { disable.push(id); changed = true }
+            if (useEnable) {
+              // 白名单里「停用」= 移出白名单。
+              for (let i = enable.length - 1; i >= 0; i--) { if (enable[i] === id) { enable.splice(i, 1); changed = true } }
+            } else if (disable.indexOf(id) < 0) {
+              disable.push(id)
+              changed = true
+            }
             break
           default:
             return { status: "error", content: "action 必须是 add/remove/enable/disable,得到 " + JSON.stringify(action) }
@@ -606,13 +658,17 @@ export function apply(ctx: Ctx): void {
         if (!changed) {
           return { status: "ok", content: presetPath + " 已经是目标状态(action=" + action + ")" }
         }
-        preset.plugins = plugins
-        preset.disable = disable
+        // 只写回动过的那几张表:往用 enable 的 preset 里凭空加一个 disable:[]
+        // 会让「两张表同时存在」这种歧义进入数据。
+        if (action === "add" || action === "remove") preset.plugins = plugins
+        if (useEnable) preset.enable = enable
+        else if (action === "enable" || action === "disable") preset.disable = disable
         write(presetPath, JSON.stringify(preset, null, 2) + "\n", false)
         return {
           status: "ok",
-          content: "已更新 " + presetPath + "(" + action + ")\nplugins=" + JSON.stringify(plugins) + "\ndisable=" + JSON.stringify(disable),
-          details: { preset: presetPath, action, plugins, disable },
+          content: "已更新 " + presetPath + "(" + action + ")" +
+            (useEnable ? "\nenable=" + JSON.stringify(enable) : "\ndisable=" + JSON.stringify(disable)),
+          details: { preset: presetPath, action, whitelist: useEnable, enable, disable, plugins },
         }
       } catch (err) {
         return { status: "error", content: "更新 preset 失败: " + errorText(err) }
