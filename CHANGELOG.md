@@ -5,6 +5,66 @@
 
 > v0.1.1 是第一次正式标注的版本。更早的开发历史没有打 tag，见 `git log`。
 
+## v0.1.3 — 2026-12-10
+
+### 新增
+
+- **工具两层暴露**：常用 20 个工具直接给 JSON Schema，其余工具只进一条「【工具索引】」
+  （工具名 + 一行说明），模型用 `tool_find(query, verbose)` 看参数、`tool_exec(name, args)`
+  按需调用。发布 preset 实测工具 schema 由 13.8 KB 降到 4.6 KB，每次请求省约 6.5–7 KB。
+  两层都由 preset 数据决定（`agent-loop.toolsCompact`/`toolsExpose` +
+  `tool-helper.autoInject`/`expose`/`exposeAll`），不是代码分支；
+  `tool_find`/`tool_exec` 在注册表里存在时自动暴露，漏配不会把工具锁死。
+  裁剪只发生在 schema 层，`tool_exec` 内层调用仍走同一注册表（scope / guard / 审批 /
+  超时 / caps 照常生效）。
+- **`team_create`**：agent 可以自己建项目组，不必回头让用户手动建。`leader` 只能是调用方
+  自己（身份取自会话绑定，不接受客户端传入）；一个机器人只能在一个组；工作区必须是绝对
+  路径，目录不存在时默认报错、显式 `createWorkspace` 才创建。宿主侧经 ACP `team/create` 落地。
+- **技能路径四个占位符**：`${GLOBAL_PATH}` / `${WORKSPACE_PATH}` / `${BOT_PATH}` /
+  `${WORKSPACE_BOT_PATH}`，宿主在装配期展开，默认全部落在 `.ada` 下；拼错占位符会点名拒绝；
+  旧位置 `<工作区>/skills` 仍作兼容装载。`fs-local` 新增独立的可写白名单 `WriteRoots`
+  （ADR 0032），技能写入不再走虚拟根。插件自带技能改为 `references/` 分级加载，
+  `plugin-helper` 随包带一份 `plugin-authoring` 技能。
+- **插件面板**：用户菜单只留原生功能（Agent / 供应商 / 常规设置 / 运行日志 / 明暗切换），
+  插件按图标进左侧抽屉，按形态进入（`page.main` / `drawer.right` / `dialog.layer` / 随对话）。
+  新增 `host.EventOpen` 与 `Host.Open(id)`。
+- **输入框粘贴图片**：剪贴板只有位图时挂成待发送附件，图片可点开看大图；
+  顺带修好「添加图片」按钮（附件只落盘不入列的根因）。
+- **待发送队列**改成输入框上方的浮动层，不再撑高输入卡片挤小对话区；
+  顺带修好自「槽位改为浮动层」起从未赋值的 `composerCardH`，`composer.above.*`
+  槽位终于真的浮在卡片上方。
+
+### 优化（提示词缓存）
+
+- 提示词缓存是**前缀缓存**：命中长度 = 第 0 个 token 到第一个不同 token。此前时间、
+  记忆召回、后台结果都在历史对话之前（时间甚至并进第一条 system），任何一处变化都会让
+  整段 system、技能清单、工具索引与全部历史对话重算。现在三者一律追加到请求最末尾：
+  `time-inject`（优先级 50 → 250、改为后序注入、新增 `position: "tail"|"inline"`）、
+  `memory-helper` 记忆召回、`background-helper` 后台结果。`ada:prompt` 新增
+  `appendSystemSection`（同名段原位替换、位置不漂移），与 `insertSystemSection` 分工：
+  稳定内容靠前、易变内容靠后。`TestVolatileInjectionsSitAtTail` 把缓存前提变成回归测试。
+- 实测一轮 36 次模型调用：29 步命中 99%+（额外损耗只有 64-token 块对齐的几十 token），
+  整轮命中 71%，上限 93.6%（首调必不命中 + 新增工具结果）。剩余缺口来自模型网关按请求
+  换后端（前缀缓存按后端分片），不是注入位置。
+
+### 修复
+
+- **`run_shell` 中文乱码**：Windows 子进程（`cmd.exe` 内建命令）按控制台代码页写管道，
+  中文系统上是 GBK，字节过 JSON 边界被替换成 `���`。`shell-local` 在读这一侧归一：
+  `utf8.Valid` 直接返回，否则按 ACP / OEM 两种代码页解码取可疑字符更少的一份
+  （`MultiByteToWideChar` 走 syscall，不引入第三方依赖）。`Run` 与 `Stream` 都接上。
+- **`plugin_preset`** 三个真 bug：Windows 绝对路径被拼成 `/workspace/C:/…`；
+  工作区外 preset 抛 fs 底层错误（现在给「必须在工作区内，复制过来再改」）；
+  `enable` / `disable` 只改 `disable` 黑名单，对用 `enable` 白名单的 preset 是空操作
+  （现在按 preset 实际用的那张表改，只写回动过的那张）。
+- **工具行参数平铺**在工具名后面（`command`/`path`/`pattern` 等主参数优先，其余按字段名
+  平铺最多三个，超宽收成省略号）；补上 mygo 缺的 `Shrink(1)`，长参数不再把「已完成」挤出可视区。
+
+### 构建与版本
+
+- `VERSION` → `0.1.3`；发布包名 `ada-0.1.3-<goos>-<goarch>`，`ada version` 与桌面「设置」
+  页显示同一个值。
+
 ## v0.1.2 — 2026-12-09
 
 ### ⚠️ 破坏性变更
