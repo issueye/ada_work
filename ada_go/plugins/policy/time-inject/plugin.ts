@@ -16,6 +16,8 @@ type Config = {
   title?: string
   includeSeconds?: boolean
   utcOffsetMinutes?: number
+  // position: "tail"(默认,放请求最末尾)或 "inline"(插在第一条 system 之后)。
+  position?: string
 }
 
 type Block = { kind: string; text: string }
@@ -74,25 +76,38 @@ function injectedIndex(content: Block[], marker: string): number {
   return -1
 }
 
-// mergeSystem 把时间并进第一条 system 消息;没有 system 消息时前置一条。
+// placeTime 把时间块放到请求的**最末尾**,并去重。
 //
-// 并进同一条而不是再插一条:有的 OpenAI 兼容端点对多条 system 的拼接方式不一致,
-// 单条 system 是各家都认的形态。
-function mergeSystem(messages: Message[], body: string, marker: string): Message[] {
-  const idx = messages.findIndex((m) => m && m.role === "system")
-  if (idx < 0) {
-    const head: Message = { role: "system", content: [{ kind: "text", text: body }] }
-    return [head].concat(messages)
+// 为什么放在最后(而不是并进第一条 system,也不插在 system 区):提示词缓存是**前缀
+// 缓存**——命中长度 = 从第 0 个 token 到第一个不同 token。时间默认每分钟变一次
+// (开秒后每秒),只要它出现在对话之前,整段对话都会跟着重算;放在最后,稳定的
+// system + 技能清单 + 工具索引 + **整段历史对话**全部继续命中,每轮只多算这一小块。
+//
+// 形态上是一条独立的 system 消息(不是并进别的 system):请求里的消息区本来就有
+// system 块(技能/工具索引/工作区上下文),多一条不改变各家端点的处理方式;
+// 若某个端点不接受尾部 system,把配置 `position` 设为 "inline" 退回「插在第一条
+// system 之后」的旧位置。
+//
+// 已经在请求里(重试/多步工具循环会反复走 waterfall)时原位替换正文:位置不漂移,
+// 也不会叠成好几段。
+function placeTime(messages: Message[], body: string, marker: string, tail: boolean): Message[] {
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]
+    if (!m || m.role !== "system" || !Array.isArray(m.content)) continue
+    const at = injectedIndex(m.content, marker)
+    if (at < 0) continue
+    const kept: Block[] = m.content.slice()
+    kept[at] = { kind: "text", text: body }
+    messages[i] = { role: "system", content: kept }
+    return messages
   }
-  const cur = messages[idx]
-  const src: Block[] = Array.isArray(cur.content) ? cur.content : []
-  const at = injectedIndex(src, marker)
-  const kept: Block[] = src.filter((b) => !isInjected(b, marker))
-  // 原本有注入段就放回原位,否则追加到末尾:位置稳定,内容不会每轮往后漂。
-  const pos = at < 0 ? kept.length : Math.min(at, kept.length)
-  const text = (pos > 0 ? "\n\n" : "") + body
-  kept.splice(pos, 0, { kind: "text", text: text })
-  messages[idx] = { role: "system", content: kept }
+  const block: Message = { role: "system", content: [{ kind: "text", text: body }] }
+  if (tail) {
+    messages.push(block)
+    return messages
+  }
+  const at = messages.length > 0 && messages[0] && messages[0].role === "system" ? 1 : 0
+  messages.splice(at, 0, block)
   return messages
 }
 
@@ -110,7 +125,9 @@ export function apply(ctx: Ctx, config?: Config): void {
       ",时区=" + (pinned === null ? "跟随机器 " + offsetLabel(systemEastMinutes()) : offsetLabel(pinned)) + ")",
   )
 
-  // 50:时间是最轻的附加信息,放在所有上下文注入之后。
+  // 50:最先执行——位置不受执行顺序影响(尾部追加),但早执行能让「已有时间块」
+  // 的判定发生在其它注入之前,重试路径更简单。
+  const tail = (typeof config?.position === "string" ? config.position.trim() : "") !== "inline"
   ctx.waterfall(EVENT_REQUEST, (input: any, next: (v: any) => any) => {
     const req = input
     if (req === null || typeof req !== "object" || !Array.isArray(req.messages)) {
@@ -118,7 +135,7 @@ export function apply(ctx: Ctx, config?: Config): void {
     }
     const east = pinned === null ? systemEastMinutes() : pinned
     const body = marker + "\n" + formatNow(east, includeSeconds)
-    req.messages = mergeSystem(req.messages, body, marker)
+    req.messages = placeTime(req.messages, body, marker, tail)
     // 上报给宿主,让这次注入在聊天里显示成「上下文注入 · 当前时间」。
     // 只上报、不阻断:上报失败(宿主不支持该扩展)不影响注入本身。
     const sessionId = typeof req.sessionId === "string" ? req.sessionId : ""

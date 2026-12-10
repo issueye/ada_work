@@ -1,6 +1,7 @@
 # policy/time-inject(当前时间注入)
 
-> 每次模型调用前,把「当前时间」并入第一条 system 消息。
+> 每次模型调用前,把「当前时间」作为**独立的一条 system 消息**注入,并放在所有稳定注入块
+> 之后(紧贴对话)——前缀缓存因此只到时间之前那一段为止失效。
 > 契约面:[seam-api.md](seam-api.md)(`llm/request` waterfall);同类策略见
 > [context-inject.md](context-inject.md)(工作区上下文注入)。
 
@@ -35,15 +36,18 @@ plugins/policy/time-inject/   监听 llm/request,把当前时间并入第一条 
 
 ## 3. 行为
 
-- 监听 `llm/request` waterfall(`Priority = 50`,排在工作区上下文之后),把时间**并入**
-  第一条 `system` 消息;没有 system 消息时前置一条。
+- 监听 `llm/request` waterfall(`Priority = 50`),把时间作为**独立的一条 `system` 消息**
+  追加到请求的**最末尾**(在所有历史对话之后);已有时间块时原位替换。
+- **为什么放在最末尾**(2026-12-10 调整):提示词缓存是**前缀缓存**——命中长度 = 从第 0 个
+  token 到第一个不同 token。时间默认每分钟变一次(开秒后每秒),一旦它出现在对话之前
+  (原先是并进第一条 system),整段 system、技能清单、工具索引与**全部历史对话**都会跟着重算。
+  放到末尾后,稳定的那一段与历史对话继续命中,每轮只多算时间这一小块。
+- 兼容开关 `position`:`"tail"`(默认,末尾)/ `"inline"`(插在第一条 system 之后,
+  给不接受尾部 system 的端点兜底)。
 - 时间每轮重新取:重试、多步工具循环拿到的都是最新值,不复用上一轮。
-- 以标题行 `## <title>` 作去重标记,重复经过 waterfall 时**替换**旧段而非叠加;
-  注入段在 system 消息里的位置保持稳定(原来在哪就放回原位)。
-- 每次都并进**同一条** system,不新增第二条:部分 OpenAI 兼容端点多条 system 的拼接方式不一致。
+- 以标题行 `## <title>` 作去重标记,重复经过 waterfall 时**原位替换**旧块而非叠加、位置不漂移。
 - 注入后经 `control/update`(`kind = context/injected`)上报 `{sessionId, turnId, data:{source,text}}`;
-  `control-acp` 把它映射成 ACP 扩展 `_ada/context`,桌面宿主据此在聊天里显示
-  「上下文注入 · 当前时间」行。**只上报、不阻断**:宿主不支持该扩展时注入照常生效。
+  桌面宿主据此在聊天里显示「上下文注入 · 当前时间」行。**只上报、不阻断**:宿主不支持该扩展时注入照常生效。
 
 ## 4. 不变量
 
@@ -51,7 +55,7 @@ plugins/policy/time-inject/   监听 llm/request,把当前时间并入第一条 
 |---|---|
 | 只改写请求,不阻断 | 注入失败(请求形态不对)只放行,不能让整轮失败(AGENTS P7:门禁才用装饰器) |
 | 不写 session | 时间不是会话事实;写进 append-only 会话日志会让 replay/resume 读到过期时钟 |
-| 只并进第一条 system | 多端点兼容 |
+| **放在请求最末尾** | 前缀缓存:易变段越靠后,可命中的前缀越长(见 `TestJSTimeInjectSitsDeepest`) |
 | 用 UTC 取数 + 手算偏移 | 不依赖 JS 引擎实现完整的本地时区栈 |
 
 ## 5. 已知边界
