@@ -1,0 +1,126 @@
+package ui_test
+
+// 左侧插件面板:侧栏底部、用户区上方的「插件」按钮打开一个抽屉,
+// 每个插件一块图标。原生功能(Agent / 供应商 / 常规设置 / 运行日志)留在用户菜单,
+// 插件(MCP 管理、定时任务、插件列表)只在这里,两边不混。
+
+import (
+	"testing"
+	"time"
+
+	mui "github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/ui"
+)
+
+// openPluginTray 点侧栏底部的「插件」按钮,等抽屉滑出来。
+func openPluginTray(t *testing.T, tt *mui.Tester) {
+	t.Helper()
+	if err := tt.Click("插件"); err != nil {
+		t.Fatalf("点「插件」按钮失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+}
+
+// openPluginFromTray 从插件面板进入一个插件;图标块的可访问名字是「打开插件 <名字>」。
+func openPluginFromTray(t *testing.T, tt *mui.Tester, name string) {
+	t.Helper()
+	openPluginTray(t, tt)
+	if err := tt.Click("打开插件 " + name); err != nil {
+		t.Fatalf("点插件图标 %q 失败: %v", name, err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+}
+
+// trayApp 造一个接上插件宿主的工作台(内置插件真的装载)。
+func trayApp(t *testing.T) (*app.App, *mui.Tester) {
+	t.Helper()
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir(), State: app.BotRunning}}
+	a.Sessions[0].BotID = 1
+	h := todoHost(t, a)
+	u := ui.New(a)
+	u.SetPlugins(h)
+	tt := mui.NewTester(u.Root, 1180, 820)
+	tt.Frame()
+	return a, tt
+}
+
+// TestPluginTrayShowsPluginsAsIcons 守住面板本身:一个插件一块图标,点得开也关得上。
+func TestPluginTrayShowsPluginsAsIcons(t *testing.T) {
+	_, tt := trayApp(t)
+
+	openPluginTray(t, tt)
+	// 内置插件按名字出现在栅格里(名字来自 plugin.json 的 name)。
+	for _, name := range []string{"mcp-client", "定时任务", "任务面板", "session-stats"} {
+		if _, ok := tt.Find("打开插件 " + name); !ok {
+			t.Fatalf("插件面板里缺少 %q 的图标\n文本: %v", name, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find("插件列表"); !ok {
+		t.Fatal("插件面板底部应有通往完整列表的入口")
+	}
+	shot(t, tt, "plugin-tray.png")
+
+	// Esc 关掉。
+	tt.Key(0, mui.KeyEscape)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("打开插件 mcp-client"); ok {
+		t.Fatalf("按 Esc 后插件面板应关闭\n文本: %v", tt.Texts())
+	}
+}
+
+// TestPluginTrayOpensDialogPlugin 守住「弹窗类插件点图标就打开」:
+// MCP 管理与定时任务没有 page/drawer 槽位,宿主按约定发 open 事件。
+func TestPluginTrayOpensDialogPlugin(t *testing.T) {
+	_, tt := trayApp(t)
+
+	openPluginFromTray(t, tt, "mcp-client")
+	waitText(t, tt, "新增服务器")
+	// 面板自己收起:否则它会盖住刚打开的弹窗左侧。
+	if _, ok := tt.Find("插件列表"); ok {
+		t.Fatal("进入插件后插件面板应已收起")
+	}
+}
+
+// TestPluginTrayAmbientGoesToDetail 守住「随对话出现」的插件:
+// 它没有可打开的一页,点图标进插件列表并高亮那一行。
+func TestPluginTrayAmbientGoesToDetail(t *testing.T) {
+	_, tt := trayApp(t)
+
+	openPluginFromTray(t, tt, "session-stats")
+	waitText(t, tt, "#session-stats")
+	if _, ok := tt.Find("从插件面板进入"); !ok {
+		t.Fatalf("进插件列表后应高亮被点的那一行\n文本: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("← 返回对话"); !ok {
+		t.Fatal("应该落到插件列表整页")
+	}
+}
+
+// TestPopoverKeepsNativeOnly 守住「原生和插件分开」:
+// 用户菜单里不该再有插件入口(它们都在侧栏底部的插件面板里)。
+func TestPopoverKeepsNativeOnly(t *testing.T) {
+	_, tt := trayApp(t)
+
+	if err := tt.Click("老王"); err != nil {
+		t.Fatalf("点用户区失败: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+
+	for _, pluginEntry := range []string{"插件列表", "定时任务", "MCP 服务器"} {
+		if _, ok := tt.Find(pluginEntry); ok {
+			t.Fatalf("用户菜单里不该有插件入口 %q", pluginEntry)
+		}
+	}
+	for _, nativeEntry := range []string{"Agent", "供应商", "常规设置", "运行日志"} {
+		if _, ok := tt.Find(nativeEntry); !ok {
+			t.Fatalf("用户菜单里缺少原生入口 %q", nativeEntry)
+		}
+	}
+}

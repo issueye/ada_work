@@ -1,0 +1,319 @@
+package ui
+
+// 左侧插件抽屉:侧栏底部「插件」按钮打开的启动器。
+//
+// 为什么单独做一个抽屉:
+//   - 插件会越装越多,它们的入口不该混在原生导航里(机器人 / 会话 / 用户菜单),
+//     否则用户分不清「这是应用自带的功能」还是「装上去的插件」;
+//   - 抽屉是插件专属的一侧:原生一侧只留自己的东西,插件集中在这里;
+//   - 图标栅格比列表更省纵向空间,一屏能放下十几个插件。
+//
+// 进入规则见 enterPlugin:有 page.main 的开整页,有 drawer.right 的开右侧抽屉,
+// 两者都没有的插件是「在对话里按需出现」的(待办 / 用量 / 定时任务…),
+// 点它打开插件列表并高亮那一行——槽位、能力与启停开关都在那里。
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+
+	mui "github.com/egoist/mygo/ui"
+	"github.com/issueye/ada_t"
+	"github.com/issueye/ada_t/plugin"
+	"github.com/lobehub/lobe-mygo/pkg/action"
+	"github.com/lobehub/lobe-mygo/pkg/display"
+	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/motion"
+	"github.com/lobehub/lobe-mygo/pkg/overlay"
+	"github.com/lobehub/lobe-mygo/pkg/theme"
+
+	"ada_chat/internal/plugins"
+)
+
+// pluginTrayState 记录抽屉的进出动画;和子代理抽屉一样,关闭时要再构建几帧
+// 让面板滑出去,不能一关就停止构建。
+type pluginTrayState struct {
+	shown, closing, entered bool
+}
+
+const (
+	pluginTrayWidth     = 296
+	pluginTrayTileWidth = 72
+)
+
+// pluginTray 画左侧插件抽屉。它盖在侧栏上,不铺遮罩(Esc、× 或再点一次入口关闭)。
+func (u *UI) pluginTray(c *mui.Context, tk *theme.Tokens) {
+	st := mui.Local(mui.Box(c).Absolute().Size(0, 0), "plugin-tray",
+		func() pluginTrayState { return pluginTrayState{} })
+	if u.pluginTrayUp {
+		st.shown, st.closing = true, false
+	} else if st.shown {
+		st.closing = true
+	}
+	if !st.shown {
+		return
+	}
+
+	gone := false
+	mui.Overlay(c, func() {
+		panel := mui.Box(c).Absolute().Top(TitleBarHeight).Left(0).Bottom(0).
+			Width(pluginTrayWidth).
+			Background(tk.BgElevated).TextColor(tk.Text).FontSize(tk.FontSize)
+		panel.OnClick(func() {}) // 吃掉面板空白处的点击
+		panel.Border(1, tk.BorderSecondary)
+		panel.Shadow(6, 0, 16, 0, mui.RGBA(0, 0, 0, 0.08))
+		panel.Shadow(3, 0, 6, -4, mui.RGBA(0, 0, 0, 0.12))
+
+		if !st.entered {
+			st.entered = true
+			panel.Jump("shown", 0)
+		}
+		tr := motion.Drawer(motion.Left)
+		target, anim := float32(1), mui.Animation{Duration: tr.Duration, Ease: tr.Ease}
+		if st.closing {
+			target, anim = 0, mui.Animation{Duration: tr.ExitDuration, Ease: tr.ExitEase}
+		}
+		shown := panel.AnimateTo("shown", target, anim)
+		panel.TranslatePercent(-100*(1-shown), 0)
+		if panel.OverlayShortcut(0, mui.KeyEscape) {
+			u.pluginTrayUp = false
+			c.Invalidate()
+		}
+
+		list := u.trayPlugins()
+		panel.Children(func() {
+			mui.Column(c).Fill().Children(func() {
+				u.pluginTrayHeader(c, tk, len(list))
+				mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+				mui.Scroll(c).Grow(1).Basis(0).Children(func() {
+					mui.Column(c).Padding(10).Gap(12).Children(func() {
+						u.pluginTrayGrid(c, tk, list)
+						// 显式声明了「侧栏入口」的插件仍按原样贡献自己的行:
+						// 那是插件自绘的组件,不是这里能代替的图标。
+						u.pluginCustomEntries(c)
+					})
+				})
+				mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+				u.pluginTrayFooter(c, tk, len(list))
+			})
+		})
+		if st.closing && shown <= 0 {
+			gone = true
+		}
+	})
+
+	switch {
+	case gone:
+		*st = pluginTrayState{}
+		u.pluginTrayUp = false
+	}
+}
+
+// pluginTrayHeader 是抽屉顶部:标题、数量、关闭。
+func (u *UI) pluginTrayHeader(c *mui.Context, tk *theme.Tokens, n int) {
+	mui.Row(c).Height(36).Shrink(0).Padding(0, 10).Gap(6).AlignItems(mui.Center).Children(func() {
+		mui.Icon(c, lucide.Puzzle()).FontSize(15).TextColor(tk.TextSecondary)
+		mui.Text(c, "插件").FontSize(13).FontWeight(600).TextColor(tk.Text)
+		mui.Text(c, strconv.Itoa(n)).FontSize(11).TextColor(tk.TextTertiary)
+		mui.Spacer(c)
+		if action.ActionIcon(c, lucide.X(), action.ActionIconProps{Size: theme.Small, Title: "关闭插件面板"}).Clicked() {
+			u.pluginTrayUp = false
+			c.Invalidate()
+		}
+	})
+}
+
+// pluginTrayGrid 是图标栅格:一个插件一块,点进去。
+func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.PluginInfo) {
+	if len(list) == 0 {
+		mui.Column(c).Padding(8, 4).Gap(4).Children(func() {
+			display.Text(c, "没有装载插件。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			display.Text(c, "在下面的「插件列表」里查看可用插件与启停状态。",
+				display.TextProps{Type: display.TextSecondary, FontSize: 11})
+		})
+		return
+	}
+	mui.Row(c).Wrap().Gap(8).Children(func() {
+		for _, p := range list {
+			p := p
+			tile := mui.ButtonBase(c).Label("打开插件 "+p.Name).Column().
+				Gap(6).AlignItems(mui.Center).Width(pluginTrayTileWidth).
+				Padding(6, 2, 6, 2).Radius(tk.BorderRadius).Cursor(mui.CursorPointer)
+			if tile.Hovered() {
+				tile.Background(tk.FillTertiary)
+			}
+			tile.Children(func() {
+				// 名称决定颜色:同一个插件每次都是同一块色,不需要给它配图标。
+				display.Avatar(c, p.Name, display.AvatarProps{Size: 40})
+				mui.Text(c, p.Name).FontSize(11).TextColor(tk.TextSecondary).
+					SingleLine().MaxWidth(pluginTrayTileWidth - 4)
+			})
+			overlay.Tooltip(c, tile, trayTooltip(p), overlay.TooltipProps{})
+			if tile.Clicked() {
+				u.enterPlugin(c, p)
+			}
+		}
+	})
+}
+
+// pluginTrayFooter 是抽屉底部:通往完整列表(启停、槽位、能力)。
+func (u *UI) pluginTrayFooter(c *mui.Context, tk *theme.Tokens, n int) {
+	mui.Column(c).Shrink(0).Padding(6, 8, 8, 8).Gap(2).Children(func() {
+		row := mui.ButtonBase(c).Label("插件列表").Row().Gap(8).AlignItems(mui.Center).
+			Padding(6, 8, 6, 8).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
+			AlignSelf(mui.Stretch)
+		if row.Hovered() {
+			row.Background(tk.FillTertiary)
+		}
+		row.Children(func() {
+			mui.Icon(c, lucide.ListOrdered()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)
+			mui.Text(c, "插件列表").FontSize(13).TextColor(tk.Text)
+			mui.Spacer(c)
+			mui.Text(c, "启停 / 槽位").FontSize(11).TextColor(tk.TextTertiary)
+		})
+		if row.Clicked() {
+			u.openPluginList()
+		}
+		if n == 0 {
+			display.Text(c, "桌面插件在窗口内即时生效;机器人插件下一次启动进程时生效。",
+				display.TextProps{Type: display.TextSecondary, FontSize: 11})
+		}
+	})
+}
+
+// pluginTrayButton 是侧栏底部、用户区上方的入口按钮。
+func (u *UI) pluginTrayButton(c *mui.Context, tk *theme.Tokens) {
+	n := 0
+	if u.Plugins != nil {
+		n = len(u.Plugins.Plugins())
+	}
+	// 与用户行同样的内边距,两行左边缘对齐;Grow 让整行都能点。
+	b := mui.ButtonBase(c).Label("插件").Row().Gap(8).AlignItems(mui.Center).
+		Grow(1).Basis(0).MinWidth(0).MinHeight(28).Padding(4, 4, 4, 6).
+		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+	if u.pluginTrayUp || b.Hovered() {
+		b.Background(tk.FillTertiary)
+	}
+	b.Children(func() {
+		mui.Icon(c, lucide.Puzzle()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)
+		mui.Text(c, "插件").FontSize(13).TextColor(tk.Text).SingleLine().Grow(1).Basis(0).MinWidth(0)
+		mui.Text(c, strconv.Itoa(n)).FontSize(11).TextColor(tk.TextTertiary)
+		mui.Icon(c, lucide.ChevronRight()).FontSize(14).TextColor(tk.TextTertiary).Shrink(0)
+	})
+	if b.Clicked() {
+		u.pluginTrayUp = !u.pluginTrayUp
+	}
+}
+
+// trayPlugins 返回抽屉里要展示的插件:已装载的那些,按名字排序。
+func (u *UI) trayPlugins() []adat.PluginInfo {
+	if u.Plugins == nil {
+		return nil
+	}
+	list := u.Plugins.Plugins()
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].Name != list[j].Name {
+			return list[i].Name < list[j].Name
+		}
+		return list[i].ID < list[j].ID
+	})
+	return list
+}
+
+// trayTooltip 是图标上的悬停提示:id、版本与它提供什么形态的界面。
+func trayTooltip(p adat.PluginInfo) string {
+	parts := []string{"#" + p.ID}
+	if p.Version != "" {
+		parts = append(parts, "v"+p.Version)
+	}
+	parts = append(parts, pluginForm(p))
+	if slots := slotText(p.Slots); slots != "" {
+		parts = append(parts, "槽位 "+slots)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// pluginForm 说这个插件以什么形态出现:整页 / 抽屉 / 弹窗 / 随对话。
+func pluginForm(p adat.PluginInfo) string {
+	switch {
+	case hasContribution(p, plugins.SlotPageMain):
+		return "整页"
+	case hasContribution(p, plugins.SlotDrawerRight):
+		return "抽屉"
+	case hasContribution(p, plugins.SlotDialogLayer):
+		return "弹窗"
+	default:
+		return "随对话"
+	}
+}
+
+// hasContribution 报告插件是否向某个槽位贡献了组件。
+func hasContribution(p adat.PluginInfo, slot string) bool {
+	for _, s := range p.Slots {
+		if s.Slot == slot {
+			return true
+		}
+	}
+	return false
+}
+
+// enterPlugin 从抽屉进入一个插件。
+//
+// 四种形态各有落点:整页 → 接管主区;抽屉 → 右侧滑出;面板自绘在 dialog.layer
+// 上的(MCP 管理、定时任务)→ 发 open 事件让它自己弹;其余是「随对话出现」的
+// (待办、用量、任务卡片…),它们没有可打开的一页,于是进插件列表并高亮那一行——
+// 那里的槽位与能力说明了它到底在哪儿出现。
+func (u *UI) enterPlugin(c *mui.Context, p adat.PluginInfo) {
+	if u.Plugins == nil {
+		return
+	}
+	switch {
+	case hasContribution(p, plugins.SlotPageMain):
+		u.pluginTrayUp = false
+		if !u.Plugins.OpenPage(p.ID) {
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title: "整页已被占用", Description: "先返回到对话,再打开「" + p.Name + "」。",
+				Type: feedback.ToastWarning,
+			})
+			return
+		}
+	case hasContribution(p, plugins.SlotDrawerRight):
+		u.pluginTrayUp = false
+		if !u.Plugins.OpenDrawer(p.ID) {
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title: "抽屉已被占用", Description: "先关掉当前的抽屉,再打开「" + p.Name + "」。",
+				Type: feedback.ToastWarning,
+			})
+			return
+		}
+	case u.Plugins.OpenableByEvent(p.ID):
+		u.pluginTrayUp = false
+		if err := u.Plugins.Open(p.ID); err != nil {
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title: "打开「" + p.Name + "」失败", Description: err.Error(), Type: feedback.ToastError,
+			})
+			return
+		}
+	default:
+		u.openPluginDetail(p.ID)
+		return
+	}
+	c.Invalidate()
+}
+
+// pluginCustomEntries 画插件自己贡献的侧栏入口(plugin.SlotSidebarItem)。
+//
+// 这些行以前混在原生侧栏列表里;现在收进抽屉的「插件入口」一节,
+// 原生导航里只剩机器人、会话与用户菜单。
+func (u *UI) pluginCustomEntries(c *mui.Context) {
+	if !u.hasPluginSlot(plugin.SlotSidebarItem) {
+		return
+	}
+	mui.Column(c).Gap(2).Children(func() {
+		mui.Row(c).Padding(6, 4, 2, 4).Gap(6).AlignItems(mui.Center).Children(func() {
+			display.Text(c, "插件入口", display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
+		})
+		u.pluginSlot(c, plugin.SlotSidebarItem)
+	})
+}

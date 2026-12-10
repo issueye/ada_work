@@ -32,17 +32,19 @@ func pluginPageApp(t *testing.T) (*app.App, *mui.Tester) {
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
 
-	if err := tt.Click("老王"); err != nil {
-		t.Fatalf("打开用户菜单失败: %v", err)
-	}
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
+	openPluginListPage(t, tt)
+	return a, tt
+}
+
+// openPluginListPage 从侧栏底部的插件面板进「插件列表」整页。
+func openPluginListPage(t *testing.T, tt *mui.Tester) {
+	t.Helper()
+	openPluginTray(t, tt)
 	if err := tt.Click("插件列表"); err != nil {
-		t.Fatalf("点插件入口失败: %v", err)
+		t.Fatalf("点插件列表入口失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	return a, tt
 }
 
 // TestPluginListIsPage 守住「列表是整页,不是弹窗」。
@@ -141,14 +143,7 @@ func TestPluginListShowsDisabledNotLoaded(t *testing.T) {
 	u.SetPlugins(h)
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
-	tt.Click("老王")
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
-	if err := tt.Click("插件列表"); err != nil {
-		t.Fatalf("点插件入口失败: %v", err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
+	openPluginListPage(t, tt)
 
 	if !tt.HasText("#ghost-plugin") {
 		t.Fatalf("停用但未装载的插件仍应列出(否则用户无法再启用它)\n文本: %v", tt.Texts())

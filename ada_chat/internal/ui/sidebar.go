@@ -56,7 +56,6 @@ func (u *UI) sidebar(c *mui.Context) {
 					if strings.TrimSpace(u.query) != "" || len(u.App.Bots) == 0 {
 						u.sessionSections(c)
 					}
-					u.pluginSidebarSection(c)
 				})
 			})
 			u.sidebarFooter(c)
@@ -305,6 +304,11 @@ func groupSessions(all []*app.Session, query string, now time.Time) []sessionGro
 func (u *UI) sidebarFooter(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	layout.Divider(c, layout.DividerProps{})
+	// 插件入口在用户区上方:插件集中在这一侧,用户菜单只留原生功能。
+	// 外边距与下面的用户行对齐,两行左边缘才落在同一条线上。
+	mui.Row(c).Shrink(0).Padding(6, 8, 0, 8).Gap(4).AlignItems(mui.Center).Children(func() {
+		u.pluginTrayButton(c, tk)
+	})
 	mui.Row(c).Shrink(0).Padding(8).Gap(4).AlignItems(mui.Center).Children(func() {
 		// 左下角用户区本身就是入口:点它弹出 Popover,里面分头进 Agent / 供应商 / MCP / 常规设置 / 定时任务。
 		user := mui.ButtonBase(c).Label(u.App.UserName()).Row().Gap(8).AlignItems(mui.Center).
@@ -330,12 +334,11 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 		}
 		mui.Popover(c, user, &u.userMenu, func() {
 			mui.Column(c).Gap(2).Width(300).Padding(4).Children(func() {
+				// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
+				// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
 				u.menuRow(c, tk, lucide.Bot(), "Agent", "路径", u.openAgentSettings)
 				u.menuRow(c, tk, lucide.Cpu(), "供应商", "模型", u.openProviderSettings)
-				u.menuRow(c, tk, lucide.Server(), "MCP 服务器", "工具", func() { u.openMCPManager(c) })
-				u.menuRow(c, tk, lucide.Puzzle(), "插件列表", "桌面 / 机器人", u.openPluginList)
 				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "名称", u.openSettings)
-				u.menuRow(c, tk, lucide.CalendarClock(), "定时任务", "cron", func() { u.openSchedules(c) })
 				u.menuRow(c, tk, lucide.ScrollText(), "运行日志", "宿主 / 机器人", u.openLogs)
 				icon, hint := lucide.Moon(), "浅色"
 				if theme.TokensOf(c).Dark {

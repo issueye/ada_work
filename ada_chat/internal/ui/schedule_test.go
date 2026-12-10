@@ -9,7 +9,6 @@ package ui_test
 import (
 	"path/filepath"
 	"testing"
-	"time"
 
 	mui "github.com/egoist/mygo/ui"
 
@@ -40,17 +39,11 @@ func scheduleApp(t *testing.T) (*app.App, *ui.UI, *mui.Tester, string) {
 	return a, u, tt, ws
 }
 
-// openScheduleDialog 从用户区打开定时任务面板;面板由插件画,要等它渲染出来。
+// openScheduleDialog 从侧栏底部的插件面板打开定时任务面板;面板由插件画,
+// 要等它渲染出来。
 func openScheduleDialog(t *testing.T, tt *mui.Tester) {
 	t.Helper()
-	if err := tt.Click("老王"); err != nil {
-		t.Fatalf("点用户区失败: %v", err)
-	}
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
-	if err := tt.Click("定时任务"); err != nil {
-		t.Fatalf("点定时任务入口失败: %v", err)
-	}
+	openPluginFromTray(t, tt, "定时任务")
 	waitText(t, tt, "新建任务")
 }
 
@@ -81,8 +74,8 @@ func TestSchedulePluginDialog(t *testing.T) {
 	}
 }
 
-// TestSchedulePanelCloseAfterMenuOpen 守住「从用户菜单打开后,点一次关闭就生效」。
-// 旧 Go 实现没在入口收起 Popover:第一次点击只是把菜单关掉,弹窗要点两次。
+// TestSchedulePanelCloseAfterMenuOpen 守住「从插件面板打开后,点一次关闭就生效」。
+// 旧 Go 实现没在入口收起入口弹层:第一次点击只是把菜单关掉,弹窗要点两次。
 func TestSchedulePanelCloseAfterMenuOpen(t *testing.T) {
 	_, _, tt, _ := scheduleApp(t)
 
@@ -91,7 +84,10 @@ func TestSchedulePanelCloseAfterMenuOpen(t *testing.T) {
 		t.Fatal("定时任务面板应已打开")
 	}
 	if _, ok := tt.Find("明暗切换"); ok {
-		t.Fatal("打开面板后 Popover 应已收起")
+		t.Fatal("打开面板后用户菜单应已收起")
+	}
+	if _, ok := tt.Find("插件列表"); ok {
+		t.Fatal("打开插件后插件面板应已收起")
 	}
 
 	// 关闭也归插件:右上角 × 与 Esc 都关掉它自己画的弹窗。

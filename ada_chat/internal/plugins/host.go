@@ -525,13 +525,43 @@ func (h *Host) SetEnabled(id string, enabled bool) error {
 	return h.Unload(id)
 }
 
-// OpenMCP 通知内置 MCP 插件打开它自己的管理弹窗。
-// 弹窗内容与开合都归插件;宿主只剩「入口」这件事。
-func (h *Host) OpenMCP() error {
+// EventOpen 是宿主 → 插件的「打开你自己」事件:用户在插件面板里点了它的图标。
+//
+// 有 page.main / drawer.right 的插件由宿主直接开槽位,不需要这个事件;
+// 面板自绘在 dialog.layer 上的插件(没有 page/drawer)只能靠它收指令。
+const EventOpen = "open"
+
+// openByEvent 是「靠 open 事件打开」的插件:面板画在 dialog.layer 上,
+// 没有 page.main / drawer.right 槽位,宿主从槽位上看不出它能不能被打开。
+//
+// 这是一项还没有清单声明的约定:等 ada_plugin 的 ui 段给出「可打开」标志,
+// 这张表就该删掉。它放在宿主而不是界面里,免得 UI 认识具体插件 id。
+var openByEvent = map[string]bool{
+	mcpPluginID:      true, // MCP 服务器管理
+	schedulePluginID: true, // 定时任务
+}
+
+// OpenableByEvent 报告这个插件是不是「靠 open 事件打开」的那一类。
+func (h *Host) OpenableByEvent(id string) bool {
+	return openByEvent[strings.TrimSpace(id)]
+}
+
+// Open 给插件发一次 open 事件,让它打开自己的面板。
+func (h *Host) Open(id string) error {
 	if h == nil {
 		return fmt.Errorf("插件宿主不可用")
 	}
-	return h.adat.EmitTo(mcpPluginID, "open", nil)
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("插件 id 不能为空")
+	}
+	return h.adat.EmitTo(id, EventOpen, nil)
+}
+
+// OpenMCP 通知内置 MCP 插件打开它自己的管理弹窗。
+// 弹窗内容与开合都归插件;宿主只剩「入口」这件事。
+func (h *Host) OpenMCP() error {
+	return h.Open(mcpPluginID)
 }
 
 // —— 绘制与主题 ——

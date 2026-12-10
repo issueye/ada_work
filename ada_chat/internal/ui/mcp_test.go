@@ -39,18 +39,11 @@ func mcpApp(t *testing.T) (*app.App, string) {
 	return a, dir
 }
 
-// openMCPDialog 从用户区打开 MCP 弹窗。弹窗由插件自己画,宿主只发一次
-// open 事件,所以要等插件把第一帧渲染出来。
+// openMCPDialog 从侧栏底部的插件面板打开 MCP 弹窗。弹窗由插件自己画,
+// 宿主只发一次 open 事件,所以要等插件把第一帧渲染出来。
 func openMCPDialog(t *testing.T, tt *mui.Tester) {
 	t.Helper()
-	if err := tt.Click("老王"); err != nil {
-		t.Fatalf("点用户区失败: %v", err)
-	}
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
-	if err := tt.Click("MCP 服务器"); err != nil {
-		t.Fatalf("打开 MCP 弹窗失败: %v", err)
-	}
+	openPluginFromTray(t, tt, "mcp-client")
 	waitText(t, tt, "新增服务器")
 }
 

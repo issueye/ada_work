@@ -22,17 +22,6 @@ func (u *UI) hasPluginSlot(slot string) bool {
 	return u.Plugins != nil && u.Plugins.Has(slot)
 }
 
-// pluginSidebarSection 在侧栏会话列表后加一段「插件」内容。
-func (u *UI) pluginSidebarSection(c *mui.Context) {
-	if !u.hasPluginSlot(plugin.SlotSidebarItem) {
-		return
-	}
-	mui.Row(c).Padding(10, 8, 2, 8).Gap(6).AlignItems(mui.Center).Children(func() {
-		display.Text(c, "插件", display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
-	})
-	u.pluginSlot(c, plugin.SlotSidebarItem)
-}
-
 // pluginSettingsPane 是设置页的「插件」页签:插件自己决定内容(只读宿主能力)。
 func (u *UI) pluginSettingsPane(c *mui.Context) {
 	mui.Column(c).Gap(10).Children(func() {

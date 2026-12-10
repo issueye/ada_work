@@ -203,6 +203,11 @@ type UI struct {
 	// capsLists 按类目(工具/技能/插件)保存名字列表的展开状态。
 	capsLists map[string]*bool
 
+	// pluginTrayUp 是左侧插件抽屉的开合;pluginTrayFocus 是「从抽屉进入插件」时
+	// 在插件列表页高亮的那一行(空串表示不高亮)。
+	pluginTrayUp    bool
+	pluginTrayFocus string
+
 	// Plugins 是插件宿主（可空：没有插件时界面与原来完全一致）。
 	Plugins *plugins.Host
 }
@@ -293,6 +298,8 @@ func (u *UI) Root(c *mui.Context) {
 		u.subagentDrawer(c)
 		// 插件抽屉:与子代理抽屉同一形态(右侧滑出、不铺遮罩)。
 		u.pluginDrawer(c)
+		// 左侧插件抽屉:所有插件集中在这里,原生导航里不再混入插件入口。
+		u.pluginTray(c, tk)
 		// 插件自绘弹窗:宿主只提供这层常驻画布,开合与内容都归插件。
 		u.pluginSlot(c, plugins.SlotDialogLayer)
 		// 图片预览盖在所有弹窗之上:它是对当前内容的一次性查看,不参与弹窗层级。

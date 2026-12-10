@@ -68,8 +68,17 @@ type pluginRow struct {
 // openPluginList 打开插件列表页(整页,占主区)。
 func (u *UI) openPluginList() {
 	u.userMenu = false
+	u.pluginTrayUp = false
 	u.settingsUp, u.agentUp, u.providerUp = false, false, false
+	u.pluginTrayFocus = ""
 	u.pluginListPage = true
+}
+
+// openPluginDetail 打开插件列表页并把某个插件推到前面:左侧抽屉点「对话内」
+// 插件走这里。它没有可打开的一页,详情就是「它在哪出现、有哪些能力、能不能停」。
+func (u *UI) openPluginDetail(id string) {
+	u.openPluginList()
+	u.pluginTrayFocus = id
 }
 
 // closePluginList 返回对话。
@@ -195,12 +204,19 @@ func (u *UI) pluginRows() (rows []pluginRow, botName string, botKnown bool) {
 }
 
 // pluginRowsTable 画插件表:每行 id/名称、来源、槽位/能力、启用开关。
+//
+// 从左侧插件抽屉点「对话内」插件进来时,那一行加一圈主色边框:
+// 用户点的是图标,落地要能一眼看到对应的是哪一行。
 func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow) {
 	mui.Column(c).Gap(4).Children(func() {
 		for _, r := range rows {
 			r := r
+			focused := u.pluginTrayFocus != "" && r.ID == u.pluginTrayFocus
 			card := mui.Column(c).Gap(3).Padding(8, 10).Radius(tk.BorderRadiusSM).
 				Background(tk.FillTertiary)
+			if focused {
+				card.Background(tk.PrimaryBg).Border(1, tk.Primary)
+			}
 			card.Children(func() {
 				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
 					mui.Icon(c, sourceIcon(r.Source)).FontSize(14).
@@ -213,6 +229,11 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 					if !r.Enabled {
 						display.Tag(c, "已停用", display.TagProps{
 							Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
+						})
+					}
+					if focused {
+						display.Tag(c, "从插件面板进入", display.TagProps{
+							Variant: display.TagBorderless, Color: display.TagBlue, Size: theme.Small,
 						})
 					}
 					mui.Spacer(c)
