@@ -42,12 +42,12 @@ func TestResolveSkillScopes(t *testing.T) {
 	if sc.Root != ws {
 		t.Fatalf("Root 应是工作区根 %q,得到 %q", ws, sc.Root)
 	}
-	if sc.Workspace != filepath.Join(ws, "skills") {
-		t.Fatalf("workspace 作用域应为 <ws>/skills,得到 %q", sc.Workspace)
+	if sc.Workspace != filepath.Join(ws, ".ada", "skills") {
+		t.Fatalf("workspace 作用域应为 <ws>/.ada/skills,得到 %q", sc.Workspace)
 	}
-	// 旧位置的共享技能继续装载,否则升级后用户的技能会静默消失。
-	if sc.WorkspaceAlt != filepath.Join(ws, ".ada", "skills") {
-		t.Fatalf("兼容根应为 <ws>/.ada/skills,得到 %q", sc.WorkspaceAlt)
+	// 旧位置(<ws>/skills)继续装载,否则升级后用户的技能会静默消失。
+	if sc.WorkspaceAlt != filepath.Join(ws, "skills") {
+		t.Fatalf("兼容根应为 <ws>/skills,得到 %q", sc.WorkspaceAlt)
 	}
 	// 没有机器人 id 时 bot 就是根目录本身(单机器人/CLI 场景)。
 	if sc.Bot != filepath.Join(ws, ".ada", "bot-skills") {
@@ -99,22 +99,58 @@ func TestResolveSkillScopesPerBot(t *testing.T) {
 	}
 }
 
-// TestVirtualRootPath 守住可写通道的判定:虚拟根外的目录没有可写通道。
-func TestVirtualRootPath(t *testing.T) {
+// TestWithinPath 守住可写通道的判定:只有落在本工作区里的目录才可写。
+func TestWithinPath(t *testing.T) {
 	ws := t.TempDir()
 	for _, c := range []struct {
-		root, dir, want string
+		root, dir string
+		want      bool
 	}{
-		{ws, filepath.Join(ws, ".ada", "bot-skills"), "/workspace/.ada/bot-skills"},
-		{ws, filepath.Join(ws, "skills"), "/workspace/skills"},
-		{ws, ws, ""},
-		{ws, filepath.Join(ws, "..", "outside"), ""},
-		{ws, "", ""},
-		{"", filepath.Join(ws, "skills"), ""},
+		{ws, filepath.Join(ws, ".ada", "bot-skills"), true},
+		{ws, filepath.Join(ws, ".ada", "skills"), true},
+		{ws, ws, true},
+		{ws, filepath.Join(ws, "..", "outside"), false},
+		{ws, "", false},
+		{"", filepath.Join(ws, "skills"), false},
 	} {
-		if got := virtualRootPath(c.root, c.dir); got != c.want {
-			t.Fatalf("virtualRootPath(%q, %q)=%q,期望 %q", c.root, c.dir, got, c.want)
+		if got := withinPath(c.root, c.dir); got != c.want {
+			t.Fatalf("withinPath(%q, %q)=%v,期望 %v", c.root, c.dir, got, c.want)
 		}
+	}
+}
+
+// TestPlaceholders 守住四个占位符展开成绝对路径;缺目录时给出可读错误而不是空串。
+func TestPlaceholders(t *testing.T) {
+	ws := t.TempDir()
+	sc := resolveSkillScopes(ws, func(k string) string {
+		if k == SkillGlobalEnv {
+			return filepath.Join(ws, "global-skills")
+		}
+		return ""
+	})
+	cases := map[string]string{
+		plugin.GlobalPathPlaceholder:       sc.Global,
+		plugin.WorkspacePathPlaceholder:    sc.Workspace,
+		plugin.BotPathPlaceholder:          sc.Bot,
+		plugin.WorkspaceBotPathPlaceholder: sc.BotRoot,
+	}
+	for ph, dir := range cases {
+		got, err := expandSkillPlaceholders(ph+"/x/SKILL.md", sc)
+		if err != nil {
+			t.Fatalf("%s 展开失败: %v", ph, err)
+		}
+		want := filepath.ToSlash(dir) + "/x/SKILL.md"
+		if got != want {
+			t.Fatalf("%s 应展开成 %q,得到 %q", ph, want, got)
+		}
+		if !filepath.IsAbs(filepath.FromSlash(got)) {
+			t.Fatalf("%s 展开后必须是绝对路径: %q", ph, got)
+		}
+	}
+	// 没有全局目录时不能悄悄替换成空串。
+	noGlobal := resolveSkillScopes(ws, func(string) string { return "" })
+	if _, err := expandSkillPlaceholders(plugin.GlobalPathPlaceholder+"/x", noGlobal); err == nil {
+		t.Fatal("没有全局技能目录时应报错")
 	}
 }
 
@@ -195,11 +231,21 @@ func TestApplySkillScopesWriteChannels(t *testing.T) {
 	fsl := &plugin.Manifest{ID: "fs-local", Version: "0.1.0", Kind: "go"}
 	applySkillScopes([]*plugin.Manifest{helper, fsl}, sc, func(string, ...any) {})
 
-	if got := helper.Config["scaffold"]; got != "/workspace/skills" {
-		t.Fatalf("工作区写入目录应为 /workspace/skills,得到 %v", got)
+	// 写入目标是绝对路径(技能这一层没有虚拟根),并且 fs-local 拿到可写白名单。
+	if got := helper.Config["scaffold"]; got != filepath.ToSlash(sc.Workspace) {
+		t.Fatalf("工作区写入目录应为 %q(绝对路径),得到 %v", sc.Workspace, got)
 	}
-	if got := helper.Config["scaffoldBotRoot"]; got != "/workspace/.ada/bot-skills" {
-		t.Fatalf("bot 写入根应为 /workspace/.ada/bot-skills,得到 %v", got)
+	if got := helper.Config["scaffoldBotRoot"]; got != filepath.ToSlash(sc.BotRoot) {
+		t.Fatalf("bot 写入根应为 %q(绝对路径),得到 %v", sc.BotRoot, got)
+	}
+	writeRoots, ok := fsl.Config["writeRoots"].([]string)
+	if !ok || len(writeRoots) != 2 {
+		t.Fatalf("fs-local 应拿到两个可写目录: %+v", fsl.Config["writeRoots"])
+	}
+	for _, r := range writeRoots {
+		if !filepath.IsAbs(r) {
+			t.Fatalf("可写目录必须是绝对路径: %q", r)
+		}
 	}
 	if got := helper.Config["selfBot"]; got != "21" {
 		t.Fatalf("selfBot 应为当前机器人 id,得到 %v", got)
@@ -219,15 +265,23 @@ func TestApplySkillScopesWriteChannels(t *testing.T) {
 		t.Fatalf("scopeDirs 应含 bot 目录 %q: %+v", sc.Bot, dirs)
 	}
 
-	// 任务副本:私有目录在虚拟根之外 → 没有可写通道。
+	// 任务副本:私有目录指向另一个工作区 → 不给 bot 写入口。
 	clone := sc
 	clone.Root = t.TempDir()
 	clone.Bot = filepath.Join(t.TempDir(), "21")
 	clone.BotRoot = filepath.Dir(clone.Bot)
 	helper2 := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
-	applySkillScopes([]*plugin.Manifest{helper2}, clone, func(string, ...any) {})
+	fsl2 := &plugin.Manifest{ID: "fs-local", Version: "0.1.0", Kind: "go"}
+	applySkillScopes([]*plugin.Manifest{helper2, fsl2}, clone, func(string, ...any) {})
 	if got, ok := helper2.Config["scaffoldBotRoot"]; ok && got != "" {
-		t.Fatalf("虚拟根之外的 bot 目录不该有写入通道,得到 %v", got)
+		t.Fatalf("本工作区之外的 bot 目录不该有写入口,得到 %v", got)
+	}
+	if roots, ok := fsl2.Config["writeRoots"].([]string); ok {
+		for _, r := range roots {
+			if filepath.Clean(r) == filepath.Clean(clone.BotRoot) {
+				t.Fatalf("本工作区之外的 bot 目录不该进可写白名单: %v", roots)
+			}
+		}
 	}
 }
 

@@ -1,6 +1,6 @@
 {
   "id": "schedule-helper",
-  "name": "schedule helper (script)",
+  "name": "定时任务",
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",

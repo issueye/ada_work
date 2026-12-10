@@ -324,10 +324,10 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	if key := strings.TrimSpace(s.app.Prefs.APIKey); key != "" {
 		env = setEnv(env, "ADA_LLM_API_KEY", key)
 	}
-	// 全局技能目录(所有机器人共享):配置目录旁的 skills/。
+	// 全局技能目录(所有机器人共享):配置目录下的 .ada/skills。
 	// 只给绝对路径;目录不存在也没关系,agent 侧按「没有全局技能」处理。
 	if cfgFile, err := app.ConfigFile(); err == nil && cfgFile != "" {
-		env = setEnv(env, "ADA_SKILL_GLOBAL", filepath.Join(filepath.Dir(cfgFile), "skills"))
+		env = setEnv(env, "ADA_SKILL_GLOBAL", filepath.Join(filepath.Dir(cfgFile), ".ada", "skills"))
 	}
 	// 机器人私有技能:项目组成员共享同一个工作区,所以私有目录必须按机器人 id
 	// 分开(见 app.skill_scope.go);不给这两条,agent 的 bot 作用域会退化成

@@ -80,10 +80,10 @@ type Settings = {
   entries: SkillEntry[]
   // scopeDirs 是可通过 ada:fs 实时重扫的作用域目录(绝对路径)。
   scopeDirs: ScopeDir[]
-  // scaffold 是新建技能时写入的目录(虚拟路径):写必须走 fs 的虚拟根,
-  // 绝对作用域目录在虚拟根之外,只能读不能写。
+  // scaffold 是新建技能时写入的目录(**绝对路径**):技能这一层没有虚拟根,
+  // 写入靠 fs-local 的可写白名单;宿主没给就退回到工作区的旧位置。
   scaffold: string
-  // scaffoldBotRoot 是 bot 作用域的写入根(虚拟路径);空表示本会话不可写。
+  // scaffoldBotRoot 是 bot 作用域的写入根(绝对路径);空表示本会话不可写。
   scaffoldBotRoot: string
   // selfBot 是当前机器人 id;scope=bot 且没指定目标时用它。
   selfBot: string
@@ -121,6 +121,8 @@ function settingsOf(config: any): Settings {
   return {
     entries,
     scopeDirs,
+    // 兜底用旧位置(工作区里的 skills/),那是 fs 虚拟根内可写的目录;
+    // 生产里宿主总会给绝对路径(<工作区>/.ada/skills)。
     scaffold: typeof config?.scaffold === "string" && config.scaffold.trim() !== ""
       ? config.scaffold.trim()
       : "/workspace/skills",
@@ -602,7 +604,7 @@ export function apply(ctx: Ctx, config?: any): void {
       if (scope === "bot") {
         botId = typeof args?.bot === "string" && args.bot.trim() !== "" ? args.bot.trim() : s.selfBot
         if (s.scaffoldBotRoot === "") {
-          throw new Error("bot 作用域在本会话不可写:机器人私有技能目录不在工作区内(任务副本里只读),改用 scope=workspace")
+          throw new Error("bot 作用域在本会话不可写:宿主没有给出属于本工作区的私有技能目录(任务副本里只读),改用 scope=workspace")
         }
         if (botId === "") {
           throw new Error("scope=bot 需要机器人 id:当前机器人身份未知,请显式给 bot=<id>(先 bot_list 查)")

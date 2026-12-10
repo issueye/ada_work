@@ -4,5 +4,17 @@
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
-  "inject": {"required": ["tools", "fs"]}
+  "inject": {
+    "required": [
+      "tools",
+      "fs"
+    ]
+  },
+  "skills": [
+    {
+      "name": "写一个插件",
+      "description": "从零写一个 ada 插件:先定归属再写代码;TS 工具插件、UI 组件插件、全栈插件的清单字段、API 与验证命令。开始写插件前先读这一份。",
+      "path": "${PLUGIN_PATH}/skills/plugin-authoring/SKILL.md"
+    }
+  ]
 }

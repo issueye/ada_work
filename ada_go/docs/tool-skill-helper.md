@@ -12,14 +12,27 @@
 四个作用域，id 一律带作用域前缀：
 
 ```text
-<工作区>/skills/<id>/SKILL.md                 # workspace:工作区/项目组共享
-<工作区>/.ada/skills/<id>/SKILL.md            # workspace:旧位置,继续装载
+<工作区>/.ada/skills/<id>/SKILL.md            # workspace:工作区/项目组共享(默认)
+<工作区>/skills/<id>/SKILL.md                 # workspace:旧位置,继续装载
 <工作区>/.ada/bot-skills/<机器人id>/<id>/SKILL.md   # bot:只给这个机器人
-<配置目录>/skills/<id>/SKILL.md               # global:所有机器人共享
+<配置目录>/.ada/skills/<id>/SKILL.md          # global:所有机器人共享
 <插件目录>/skills/<id>/SKILL.md               # plugin:插件自带
 <id>/references/*.md                          # 附带文件(按相对路径读取)
 <id>/scripts/*                                # 附带文件(本插件只读,不执行)
 ```
+
+**不再有虚拟环境**:这四个位置一律用**绝对路径**,清单与配置里用占位符表达,
+宿主在装配期展开(`platform/host/cli` 的 `expandSkillPlaceholders`):
+
+| 占位符 | 默认目录 |
+|---|---|
+| `${GLOBAL_PATH}` | `<配置目录>/.ada/skills` |
+| `${WORKSPACE_PATH}` | `<工作区>/.ada/skills` |
+| `${BOT_PATH}` | `<工作区>/.ada/bot-skills/<机器人 id>` |
+| `${WORKSPACE_BOT_PATH}` | `<工作区>/.ada/bot-skills` |
+
+读走 fs-local 的只读白名单(`ReadRoots`),新建技能走**可写白名单**(`WriteRoots`,
+见 [ADR 0032](adr/0032-fs-local-write-roots.md))——两张表都由宿主按自己算出来的目录注入。
 
 作用域目录由**宿主**算好交给插件（`platform/host/cli` 的 `resolveSkillScopes` /
 `applySkillScopes`），环境变量：
@@ -52,7 +65,7 @@ description: 需要拆分/合并/抽取 PDF 时使用
 
 ## 随包附带的技能
 
-`ada_go/skills/` 下的目录会随发布包复制到 `<包>/workspace/skills`：
+`ada_go/skills/` 下的目录会随发布包复制到 `<包>/workspace/.ada/skills`（agent 侧默认作用域位置）：
 
 - `ada-plugin-authoring`:ada 插件清单/ctx API/接入 preset 的最短路径;
 - `problem-solving`:排障/实现/设计任务的收敛流程——先目标与证据、一次只验证一个假设、
@@ -65,7 +78,7 @@ description: 需要拆分/合并/抽取 PDF 时使用
 |---|---|---|
 | `skill_list` | `query?` | **每次调用都重扫**各作用域目录，找 `SKILL.md`/`skill.md`，输出「名称 (id): 描述 [目录]」（global/plugin 只给 id 不给宿主路径，免得模型顺着绝对路径去 `ada:fs` 里撞沙箱）；`query` 匹配名称/描述/目录名；缺 `SKILL.md` 的目录列进「跳过」 |
 | `skill_show` | `name`, `file?` | 按 id 或名称找到技能：默认读 `SKILL.md`，输出名称、描述、路径、附带文件列表与**去掉 frontmatter 的正文**；给 `file` 时只读该技能目录内的相对文件 |
-| `skill_scaffold` | `name`, `description?`, `id?`, `scope?`, `bot?` | `scope=workspace`（默认）写 `/workspace/skills`；`scope=bot` 写当前机器人的私有目录，`bot` 可指定别的机器人 id（先 `bot_list` 查）。已存在则拒绝，不覆盖 |
+| `skill_scaffold` | `name`, `description?`, `id?`, `scope?`, `bot?` | `scope=workspace`（默认）写 `<工作区>/.ada/skills`；`scope=bot` 写当前机器人的私有目录（`.ada/bot-skills/<id>`），`bot` 可指定别的机器人 id（先 `bot_list` 查）。**目标都是绝对路径**；已存在则拒绝，不覆盖 |
 
 结果边界：正文超过 24 KiB 截断并标注原长度；递归列附带文件上限 60 条；扫描技能上限 200 个。
 
@@ -78,8 +91,8 @@ description: 需要拆分/合并/抽取 PDF 时使用
   "skill-helper": {
     "skillEntries": [{ "scope": "plugin", "id": "...", "path": "...", "body": "..." }],
     "scopeDirs": [{ "scope": "workspace", "dir": "E:/proj/skills" }],
-    "scaffold": "/workspace/skills",
-    "scaffoldBotRoot": "/workspace/.ada/bot-skills",
+    "scaffold": "E:/proj/.ada/skills",
+    "scaffoldBotRoot": "E:/proj/.ada/bot-skills",
     "selfBot": "21",
     "autoInject": true,
     "maxIndexSkills": 50,
@@ -93,8 +106,9 @@ description: 需要拆分/合并/抽取 PDF 时使用
 - `skillEntries` 是宿主读好的插件技能（正文随配置送进来）；
 - `scopeDirs` 是**绝对路径**的作用域目录，插件每次调用都按它重扫——清单不能停在
   装配期快照上，否则新建/删掉的技能要等进程重启才反映出来；
-- `scaffold` / `scaffoldBotRoot` 是**虚拟路径**的写入根（`scaffoldBotRoot` 为空表示
-  bot 作用域只读，例如任务副本指向基准工作区时）。
+- `scaffold` / `scaffoldBotRoot` 是**绝对路径**的写入根（`scaffoldBotRoot` 为空表示
+  bot 作用域只读：宿主没给出属于本工作区的私有目录，例如任务副本指向基准工作区时）。
+  这两个目录同时进 fs-local 的 `writeRoots`，否则写入会被按「不支持的虚拟根」拒绝。
 
 `autoInject`（默认 `false`）打开后，技能清单会**随每次模型请求自动注入**一条 system 消息；
 其余键限制注入体积：最多列 `maxIndexSkills` 个技能、每条描述截到 `maxDescRune` 字符、
@@ -140,8 +154,9 @@ description: 需要拆分/合并/抽取 PDF 时使用
 
 - 全部文件操作走 `ada:fs`：`fs-sandbox` / `workspace-guard` / 只读工作区照常生效；
   本插件不直接 `os.ReadFile`，也没有第二条读写路径。
-- 作用域目录在虚拟根之外（global/plugin），靠 `fs-local` 的**只读白名单** `readRoots`
-  才读得到（由 `applySkillScopes` 注入，只放开 `OpRead`/`OpList`）；写入仍只走虚拟根。
+- 作用域目录都在 fs 虚拟根之外（global/bot/workspace/plugin），靠 `fs-local` 的**只读白名单**
+  `readRoots` 才读得到（由 `applySkillScopes` 注入，只放开 `OpRead`/`OpList`）；
+  新建技能走**可写白名单** `writeRoots`（只放开 `OpWrite`/`OpEdit`，见 ADR 0032）。
 - `skill_show` 的 `file` 只接受**技能目录内的相对路径**：拒绝 `..` 与绝对路径，
   因此 `file: ../../etc/passwd` 会被挡在插件参数层。
 - 插件只读技能内容，**不执行** `scripts/` 里的任何东西；要执行交给 `shell-helper`（并受其策略约束）。

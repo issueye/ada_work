@@ -14,6 +14,37 @@
 写入受 fs 策略约束。注意 `plugin_preset` 的改动是**进程级**的——要让某个机器人用上新 preset 里的
 插件,需要重启它的进程(装配发生在进程启动时),已经跑着的那一轮不受影响。
 
+## 自带的技能:写一个插件(渐进引入)
+
+清单里声明了一个技能,模型侧看得到;细节按需读:
+
+```json
+"skills": [{
+  "name": "写一个插件",
+  "description": "从零写一个 ada 插件:先定归属再写代码;…",
+  "path": "${PLUGIN_PATH}/skills/plugin-authoring/SKILL.md"
+}]
+```
+
+`skills/plugin-authoring/` 是**分级**的:`SKILL.md` 只当入口(6 KB,占全部文档的 14%),
+API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.md` 一次取一份:
+
+| 文件 | 内容 |
+|---|---|
+| `SKILL.md` | 三问定归属、四类「不是插件」的东西、该读哪一份、最小可跑(TS / UI)、接入五步、硬约束、自检清单 |
+| `references/manifest.md` | 清单字段全表、三种 kind、ui 段、自带技能(skills)与路径占位符、Go 清单的生成与一致性、信任与安装位置 |
+| `references/ts-api.md` | TS 插件的 ctx 能力、可用模块(`ada:*` / `node:*`)、工具定义、事件、注入与上报 |
+| `references/ui-plugin.md` | UI 插件:槽位表、page/drawer 开合协议、`dialog.layer`、能力白名单与宿主服务表、主题、已知限制 |
+| `references/aui.md` | `.aui` 语法:模板指令、表达式、setup 契约、控件、样式、i18n、调试 |
+| `references/examples.md` | 五个完整例子:工具插件、右栏卡片、自绘弹窗、整页插件、全栈插件 |
+| `references/pitfalls.md` | 症状 → 原因 → 修法,以及三个常见误解 |
+
+为什么拆:一份 40 KB 的说明书会整份进上下文,而「写个工具插件」只需要其中一节。
+
+链路:装配时宿主把**正文**与**附带文件清单**一起交给 `skill-helper`(`files` 由宿主列,
+因为技能目录在 fs 虚拟根之外);`skill_show file=` 那一步走 fs 的只读白名单,
+所以 `platform/host/cli` 注入 `readRoots` 时必须含 `<插件目录>/skills`。
+
 ## 工具
 
 | 工具 | 只读 | 作用 |
@@ -21,6 +52,7 @@
 | `plugin_list` | ✅ | 从根目录(缺省 `/workspace/plugins`)往下两层找 `plugin.json`,输出 id/kind/版本/依赖/目录 |
 | `plugin_show` | ✅ | 读一个插件的清单,并做静态体检:目录名与 id 是否一致、入口文件是否存在、依赖是否为空 |
 | `plugin_scaffold` | | 生成新的 **TS** 插件骨架(清单 + `plugin.ts` + README) |
+| `plugin_guide` | ✅ | 插件编写规范速览(清单、目录、ctx API、注入上报、接入与验证);**细节在自带技能里** |
 | `plugin_preset` | | 改 preset:`add`/`remove` 插件目录,`enable`/`disable` 插件 id |
 
 ### `plugin_scaffold`

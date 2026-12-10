@@ -1,7 +1,10 @@
 # 插件编写规范(给人与模型）
 
-> 这篇是**新建插件的唯一口径**。模型侧同一份内容通过 `plugin_guide` 工具返回
-> （`plugins/tool/plugin-helper`），文件在 `plugins/<id>/README.md` 里也会留一句摘要。
+> 这篇是**新建插件的唯一口径**。模型侧分两级取:`plugin_guide` 工具给速览
+> （`plugins/tool/plugin-helper`），细则在它自带的技能「写一个插件」里
+> （`plugins/tool/plugin-helper/skills/plugin-authoring/`，`SKILL.md` 只当入口，
+> API 与例子拆在 `references/*.md`，用 `skill_show file=` 按需读）。
+> 文件在 `plugins/<id>/README.md` 里也会留一句摘要。
 >
 > 领域文档：[plugin-kernel-design.md](plugin-kernel-design.md)（内核与编排）、
 > [seam-api.md](seam-api.md)（seam 契约）、[m3-assembly.md](m3-assembly.md)（preset / 清单）、
@@ -96,7 +99,8 @@ plugins/<id>/
 ```
 
 - 组件放 `<id>/ui/*.aui`（`ui.dir`，缺省 `ui`）；顶层 `entry` 是后端入口，**不是组件名**。
-- 桌面宿主槽位（`ui.slots[].slot`）：`sidebar.item`、`composer.action`、`chat.header`、
+- 桌面宿主槽位（`ui.slots[].slot`）：`sidebar.item`（画在侧栏底部「插件」抽屉里的
+  「插件入口」一节，不在机器人/会话列表里）、`composer.action`、`chat.header`、
   `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层）、
   **`panel.right`（右侧信息栏卡片）**、**`page.main`（整页）**、**`drawer.right`（右侧抽屉）**，
   以及输入框上方浮动区的 `composer.above.left` / `composer.above.center` /

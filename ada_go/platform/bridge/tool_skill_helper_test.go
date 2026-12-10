@@ -23,12 +23,27 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	mountBuiltin(t, app, "seam-fs", nil)
+	// 作用域目录是宿主绝对路径,fs-local 需要一份只读白名单才读得到
+	// (生产里由 applySkillScopes 注入,见 platform/host/cli)。
+	// 插件技能目录同样在虚拟根之外:生产的 readRoots 里也含 <插件目录>/skills,
+	// 测试用 fsReadRoots 补上这一段。
+	readRoots := []string{
+		filepath.Join(workspace, ".ada", "skills"),
+		filepath.Join(workspace, ".ada", "skills"),
+		filepath.Join(workspace, ".ada", "bot-skills"),
+	}
+	if len(cfg) > 0 {
+		if extra, ok := cfg[0]["fsReadRoots"].([]string); ok {
+			readRoots = append(readRoots, extra...)
+		}
+	}
+	// 新建技能写绝对路径:可写白名单与只读对称,只给这两处技能目录
+	// (生产里同样由 applySkillScopes 注入,见 ADR 0032)。
 	mountBuiltin(t, app, "fs-local", map[string]any{
 		"workspace": workspace,
-		// 作用域目录是宿主绝对路径,fs-local 需要一份只读白名单才读得到
-		// (生产里由 applySkillScopes 注入,见 platform/host/cli)。
-		"readRoots": []string{
-			filepath.Join(workspace, "skills"),
+		"readRoots": readRoots,
+		"writeRoots": []string{
+			filepath.Join(workspace, ".ada", "skills"),
 			filepath.Join(workspace, ".ada", "bot-skills"),
 		},
 	})
@@ -49,10 +64,12 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	if conf == nil {
 		conf = map[string]any{}
 	}
+	// fsReadRoots 只给 fs-local 用,不要漏进 skill-helper 的配置。
+	delete(conf, "fsReadRoots")
 	// 技能由宿主读好传进来(作用域目录是宿主绝对路径,ada:fs 只认虚拟根)。
 	// 测试里按工作区推出来,与生产一致:workspace = <ws>/skills。
 	if _, ok := conf["skillEntries"]; !ok {
-		conf["skillEntries"] = readSkillEntries(t, "workspace", filepath.Join(workspace, "skills"))
+		conf["skillEntries"] = readSkillEntries(t, "workspace", filepath.Join(workspace, ".ada", "skills"))
 	}
 	// scopeDirs 让插件每次调用都重扫盘(生产里由 applySkillScopes 注入):
 	// 有了它,新建的技能不必等进程重启就能被 skill_list 看到。
@@ -60,11 +77,17 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	if _, ok := conf["scopeDirs"]; !ok {
 		conf["scopeDirs"] = []map[string]any{
 			{"scope": "bot", "dir": filepath.Join(workspace, ".ada", "bot-skills", "21")},
-			{"scope": "workspace", "dir": filepath.Join(workspace, "skills")},
+			{"scope": "workspace", "dir": filepath.Join(workspace, ".ada", "skills")},
 		}
 	}
+	// 写入目标是绝对路径(技能这一层没有虚拟根):生产里由 applySkillScopes 注入,
+	// 测试按工作区推出来,并让 fs-local 的可写白名单覆盖它。
+	scaffold := filepath.Join(workspace, ".ada", "skills")
+	if _, ok := conf["scaffold"]; !ok {
+		conf["scaffold"] = scaffold
+	}
 	if _, ok := conf["scaffoldBotRoot"]; !ok {
-		conf["scaffoldBotRoot"] = "/workspace/.ada/bot-skills"
+		conf["scaffoldBotRoot"] = filepath.Join(workspace, ".ada", "bot-skills")
 	}
 	if _, ok := conf["selfBot"]; !ok {
 		conf["selfBot"] = "21"
@@ -160,7 +183,7 @@ func writeFile(t *testing.T, path, content string) {
 func skillWorkspace(t *testing.T) string {
 	t.Helper()
 	ws := t.TempDir()
-	writeFile(t, filepath.Join(ws, "skills", "demo", "SKILL.md"), `---
+	writeFile(t, filepath.Join(ws, ".ada", "skills", "demo", "SKILL.md"), `---
 name: 演示技能
 description: 演示如何列出与读取技能
 ---
@@ -168,8 +191,8 @@ description: 演示如何列出与读取技能
 
 步骤一:先看 references/note.md。
 `)
-	writeFile(t, filepath.Join(ws, "skills", "demo", "references", "note.md"), "参考内容:先读这里。\n")
-	writeFile(t, filepath.Join(ws, "skills", "broken", "readme.txt"), "没有 SKILL.md\n")
+	writeFile(t, filepath.Join(ws, ".ada", "skills", "demo", "references", "note.md"), "参考内容:先读这里。\n")
+	writeFile(t, filepath.Join(ws, ".ada", "skills", "broken", "readme.txt"), "没有 SKILL.md\n")
 	return ws
 }
 
@@ -246,7 +269,7 @@ func TestSkillHelperScaffold(t *testing.T) {
 	if !strings.Contains(text, "已创建技能") {
 		t.Fatalf("生成结果不对: %q", text)
 	}
-	path := filepath.Join(ws, "skills", "pdf-tools", "SKILL.md")
+	path := filepath.Join(ws, ".ada", "skills", "pdf-tools", "SKILL.md")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("SKILL.md 没有落盘: %v", err)

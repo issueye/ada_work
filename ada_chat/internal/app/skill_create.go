@@ -4,7 +4,7 @@ package app
 //
 // 落点由**技能发现规则**决定,见 skill_scope.go:
 //   - 机器人:  <工作区>/.ada/bot-skills/<机器人 id> —— 私有,别的机器人看不到;
-//   - 项目组:  <组基准工作区>/skills            —— 组内成员共享一份;
+//   - 项目组:  <组基准工作区>/.ada/skills      —— 组内成员共享一份;
 //   - 组内成员: 各自私有的 bot-skills 目录       —— 各写一份,不再合并。
 //
 // 机器人私有落进 .ada/bot-skills 而不是工作区的 skills/:项目组成员共享组基准
@@ -163,7 +163,7 @@ func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 		}
 		return []SkillCreateTarget{{
 			Workspace: team.Workspace,
-			Dir:       filepath.Join(team.Workspace, "skills", id),
+			Dir:       filepath.Join(team.Workspace, ".ada", "skills", id),
 			Scope:     SkillScopeTeam,
 			Bots:      a.teamMemberNames(team),
 			Shared:    true,

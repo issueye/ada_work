@@ -40,7 +40,7 @@ func TestApplyPluginSkillsInjects(t *testing.T) {
 	_, demo := writePluginSkill(t, "# 演示\n正文内容")
 	helper := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
 
-	applyPluginSkills([]*plugin.Manifest{demo, helper}, func(string, ...any) {})
+	applyPluginSkills([]*plugin.Manifest{demo, helper}, skillScopes{}, func(string, ...any) {})
 
 	raw, ok := helper.Config["pluginSkills"]
 	if !ok {
@@ -67,14 +67,91 @@ func TestApplyPluginSkillsInjects(t *testing.T) {
 	}
 }
 
+// TestApplyPluginSkillsExpandsScopePlaceholder 守住「清单里写 ${WORKSPACE_PATH}」:
+// 作用域占位符由宿主展开成绝对路径,再读文件。
+func TestApplyPluginSkillsExpandsScopePlaceholder(t *testing.T) {
+	ws := t.TempDir()
+	skillDir := filepath.Join(ws, ".ada", "skills", "demo")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("# 演示\n作用域占位符"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	demo := &plugin.Manifest{ID: "demo-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
+	demo.Dir = t.TempDir()
+	demo.Skills = []plugin.Skill{{
+		Name: "演示技能",
+		Path: plugin.WorkspacePathPlaceholder + "/demo/SKILL.md",
+	}}
+	helper := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
+
+	sc := resolveSkillScopes(ws, nil)
+	applyPluginSkills([]*plugin.Manifest{demo, helper}, sc, func(string, ...any) {})
+
+	list, _ := helper.Config["pluginSkills"].([]map[string]any)
+	if len(list) != 1 {
+		t.Fatalf("应注入 1 条技能: %#v", helper.Config["pluginSkills"])
+	}
+	if got := list[0]["body"]; got != "# 演示\n作用域占位符" {
+		t.Fatalf("正文应由宿主读好送进去: %q", got)
+	}
+	if p, _ := list[0]["path"].(string); !filepath.IsAbs(filepath.FromSlash(p)) {
+		t.Fatalf("路径应是绝对路径: %q", p)
+	}
+}
+
 // TestApplyPluginSkillsSkipsDisabled 守住停用的插件不贡献技能。
 func TestApplyPluginSkillsSkipsDisabled(t *testing.T) {
 	_, demo := writePluginSkill(t, "x")
 	demo.Disabled = true
 	helper := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
-	applyPluginSkills([]*plugin.Manifest{demo, helper}, func(string, ...any) {})
+	applyPluginSkills([]*plugin.Manifest{demo, helper}, skillScopes{}, func(string, ...any) {})
 	if _, ok := helper.Config["pluginSkills"]; ok {
 		t.Fatal("停用插件的技能不该装载")
+	}
+}
+
+// TestApplyPluginSkillsListsSideFiles 守住渐进引入:SKILL.md 之外的文件
+// (references/*)必须由宿主列进 files,模型才知道该按需读哪一份。
+//
+// 为什么不让 JS 自己 list:技能目录在 fs 虚拟根之外,list 会撞沙箱;
+// 正文早就是宿主读的,files 走同一条路。
+func TestApplyPluginSkillsListsSideFiles(t *testing.T) {
+	dir, demo := writePluginSkill(t, "# 演示\n正文")
+	refs := filepath.Join(dir, "skills", "guide", "references")
+	if err := os.MkdirAll(refs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"api.md", "examples.md"} {
+		if err := os.WriteFile(filepath.Join(refs, name), []byte("# "+name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	helper := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
+	applyPluginSkills([]*plugin.Manifest{demo, helper}, skillScopes{}, func(string, ...any) {})
+
+	raw, ok := helper.Config["pluginSkills"]
+	if !ok {
+		t.Fatalf("skill-helper 没拿到 pluginSkills: %+v", helper.Config)
+	}
+	list, _ := raw.([]map[string]any)
+	if len(list) != 1 {
+		t.Fatalf("应注入 1 条技能: %#v", raw)
+	}
+	files, ok := list[0]["files"].([]string)
+	if !ok {
+		t.Fatalf("files 应是 []string: %#v", list[0]["files"])
+	}
+	want := map[string]bool{"references/api.md": true, "references/examples.md": true}
+	for _, f := range files {
+		delete(want, f)
+		if f == "SKILL.md" {
+			t.Fatal("SKILL.md 不该出现在附带文件里(它已经是正文)")
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("缺附带文件: %v(实际 %v)", want, files)
 	}
 }
 
@@ -85,7 +162,7 @@ func TestApplyPluginSkillsMissingFileWarns(t *testing.T) {
 	helper := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
 
 	var warned []string
-	applyPluginSkills([]*plugin.Manifest{demo, helper}, func(f string, a ...any) {
+	applyPluginSkills([]*plugin.Manifest{demo, helper}, skillScopes{}, func(f string, a ...any) {
 		warned = append(warned, f)
 	})
 	if len(warned) == 0 {
@@ -100,7 +177,7 @@ func TestApplyPluginSkillsMissingFileWarns(t *testing.T) {
 func TestApplyPluginSkillsWithoutHelperWarns(t *testing.T) {
 	_, demo := writePluginSkill(t, "x")
 	var warned []string
-	applyPluginSkills([]*plugin.Manifest{demo}, func(f string, a ...any) {
+	applyPluginSkills([]*plugin.Manifest{demo}, skillScopes{}, func(f string, a ...any) {
 		warned = append(warned, f)
 	})
 	if len(warned) == 0 {

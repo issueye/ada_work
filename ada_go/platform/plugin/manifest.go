@@ -55,6 +55,15 @@ type Skill = ada_plugin.Skill
 // PluginPathPlaceholder 在技能路径里代表插件目录的绝对路径。
 const PluginPathPlaceholder = ada_plugin.PluginPathPlaceholder
 
+// 技能作用域的路径占位符(默认都落在 .ada 下)。宿主展开成绝对路径,
+// 技能这一层不再有虚拟根;契约见 ada_plugin.SkillPathPlaceholders。
+const (
+	GlobalPathPlaceholder       = ada_plugin.GlobalPathPlaceholder
+	WorkspacePathPlaceholder    = ada_plugin.WorkspacePathPlaceholder
+	BotPathPlaceholder          = ada_plugin.BotPathPlaceholder
+	WorkspaceBotPathPlaceholder = ada_plugin.WorkspaceBotPathPlaceholder
+)
+
 // Parse 解析一份清单。dir 用于回填来源目录(可为空)。
 func Parse(data []byte, dir string) (*Manifest, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))

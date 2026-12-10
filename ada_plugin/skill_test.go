@@ -17,6 +17,33 @@ func baseSkillManifest(skills ...Skill) *PluginManifest {
 	}
 }
 
+// TestSkillScopePlaceholdersAccepted 守住四个作用域占位符:校验放行,
+// 真正展开交给宿主(它才知道目录在哪)。
+func TestSkillScopePlaceholdersAccepted(t *testing.T) {
+	for _, ph := range []string{
+		GlobalPathPlaceholder, WorkspacePathPlaceholder,
+		BotPathPlaceholder, WorkspaceBotPathPlaceholder,
+	} {
+		m := baseSkillManifest(Skill{Name: "技能", Path: ph + "/demo/SKILL.md"})
+		if err := m.ValidateAgent(); err != nil {
+			t.Fatalf("%s 应通过校验: %v", ph, err)
+		}
+	}
+}
+
+// TestSkillUnknownPlaceholderRejected 守住拼错占位符:要报出那个名字,
+// 而不是笼统地说「path 必须是绝对路径」——后者看不出是名字写错了。
+func TestSkillUnknownPlaceholderRejected(t *testing.T) {
+	m := baseSkillManifest(Skill{Name: "技能", Path: "${WORKSPACE_PATHS}/demo/SKILL.md"})
+	err := m.ValidateAgent()
+	if err == nil {
+		t.Fatal("未知占位符应被拒绝")
+	}
+	if !strings.Contains(err.Error(), "${WORKSPACE_PATHS}") {
+		t.Fatalf("错误信息应指出未知占位符,实际: %v", err)
+	}
+}
+
 // TestSkillPathPlaceholderAccepted 守住主用法。
 func TestSkillPathPlaceholderAccepted(t *testing.T) {
 	m := baseSkillManifest(Skill{

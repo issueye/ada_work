@@ -30,6 +30,37 @@ type Inject struct {
 // 装载时展开成真实的绝对路径。
 const PluginPathPlaceholder = "${PLUGIN_PATH}"
 
+// 技能作用域的路径占位符。宿主在装配期把它们展开成**绝对路径**——
+// 技能这一层不再有虚拟根(/workspace、/host 之类),凡是写到清单或配置里的
+// 位置都只用这几个名字,便于换机器、换工作区。
+//
+// 默认位置(都在 .ada 下,与工作区里其它运行时状态同一处):
+//
+//	${GLOBAL_PATH}         <配置目录>/.ada/skills
+//	${WORKSPACE_PATH}      <工作区>/.ada/skills
+//	${BOT_PATH}            <工作区>/.ada/bot-skills/<机器人 id>
+//	${WORKSPACE_BOT_PATH}  <工作区>/.ada/bot-skills
+//
+// 展开由宿主做(只有它知道目录在哪):见 ada_go/platform/host/cli 的
+// expandSkillPlaceholders。这里只声明名字与「允许出现在技能路径里」这件事。
+const (
+	GlobalPathPlaceholder       = "${GLOBAL_PATH}"
+	WorkspacePathPlaceholder    = "${WORKSPACE_PATH}"
+	BotPathPlaceholder          = "${BOT_PATH}"
+	WorkspaceBotPathPlaceholder = "${WORKSPACE_BOT_PATH}"
+)
+
+// SkillPathPlaceholders 是技能路径允许使用的全部占位符(含插件目录)。
+func SkillPathPlaceholders() []string {
+	return []string{
+		PluginPathPlaceholder,
+		GlobalPathPlaceholder,
+		WorkspacePathPlaceholder,
+		BotPathPlaceholder,
+		WorkspaceBotPathPlaceholder,
+	}
+}
+
 // Skill 是插件自带的技能声明。
 //
 // 三个字段就是全部:名称、描述、路径。技能文件按 SKILL.md 的惯例放在插件包的
@@ -46,8 +77,11 @@ type Skill struct {
 
 // ResolvePath 把技能路径展开成绝对路径。pluginDir 是插件目录。
 //
-// 占位符会被替换成 pluginDir;替换后仍要求是绝对路径。
-// 返回的路径已 Clean,但不做 EvalSymlinks(读取时会走宿主的 fs 边界检查)。
+// 只展开 ${PLUGIN_PATH}:作用域占位符(${GLOBAL_PATH} 等)要宿主给目录,
+// 由宿主在装配期先展开(ada_go/platform/host/cli/expandSkillPlaceholders),
+// 再交给这里收尾。
+// 替换后仍要求是绝对路径。返回的路径已 Clean,但不做 EvalSymlinks
+// (读取时会走宿主的 fs 边界检查)。
 func (s Skill) ResolvePath(pluginDir string) (string, error) {
 	raw := strings.TrimSpace(s.Path)
 	if raw == "" {
@@ -384,7 +418,7 @@ func hasCapability(caps []string, want string) bool {
 	return false
 }
 
-// validateSkills 校验技能声明:名称必填、路径必须是绝对路径或用 ${PLUGIN_PATH}。
+// validateSkills 校验技能声明:名称必填、路径要么是绝对路径、要么用已知占位符开头。
 func (m *PluginManifest) validateSkills() error {
 	seen := map[string]bool{}
 	for i, s := range m.Skills {
@@ -400,15 +434,60 @@ func (m *PluginManifest) validateSkills() error {
 		if raw == "" {
 			return fmt.Errorf("plugin %s: 技能 %q 缺少 path", m.ID, name)
 		}
-		if strings.Contains(raw, PluginPathPlaceholder) {
-			// 占位符成立;具体展开留给装载时(那时才知道插件目录)。
+		if bad := unknownPlaceholder(raw); bad != "" {
+			return fmt.Errorf("plugin %s: 技能 %q 的 path 用了未知占位符 %s(可用:%s)",
+				m.ID, name, bad, strings.Join(SkillPathPlaceholders(), " "))
+		}
+		if hasSkillPlaceholder(raw) {
+			// 占位符成立;具体展开留给装载时(那时才知道目录)。
 			continue
 		}
 		if !filepath.IsAbs(filepath.FromSlash(raw)) {
 			return fmt.Errorf(
-				"plugin %s: 技能 %q 的 path 必须是绝对路径或以 %s 开头,得到 %q",
-				m.ID, name, PluginPathPlaceholder, s.Path)
+				"plugin %s: 技能 %q 的 path 必须是绝对路径或以以下之一开头 %s,得到 %q",
+				m.ID, name, strings.Join(SkillPathPlaceholders(), " "), s.Path)
 		}
 	}
 	return nil
+}
+
+// hasSkillPlaceholder 报告路径里是否出现了允许的技能占位符。
+func hasSkillPlaceholder(p string) bool {
+	for _, ph := range SkillPathPlaceholders() {
+		if strings.Contains(p, ph) {
+			return true
+		}
+	}
+	return false
+}
+
+// unknownPlaceholder 找出路径里 ${...} 形式的、不在允许集合里的占位符。
+//
+// 不这样查的话,拼错的占位符(如 ${WORKSPACE_PATHS})会被当成绝对路径之外的
+// 相对路径,报一句「必须是绝对路径」,读的人很难意识到是名字写错了。
+func unknownPlaceholder(p string) string {
+	rest := p
+	for {
+		start := strings.Index(rest, "${")
+		if start < 0 {
+			return ""
+		}
+		rest = rest[start:]
+		end := strings.Index(rest, "}")
+		if end < 0 {
+			return ""
+		}
+		got := rest[:end+1]
+		known := false
+		for _, ph := range SkillPathPlaceholders() {
+			if got == ph {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return got
+		}
+		rest = rest[end+1:]
+	}
 }

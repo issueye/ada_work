@@ -1,0 +1,241 @@
+# 四个能跑的例子
+
+每个都是**完整文件**,可以照抄再改。都假设插件目录是 `plugins/<id>/`。
+
+## 1. 工具插件:读 + 写一个 JSON 任务清单
+
+`plugin.json`:
+
+```json
+{
+  "id": "taskboard-helper",
+  "name": "任务板",
+  "version": "0.1.0",
+  "kind": "ts",
+  "entry": "plugin.ts",
+  "inject": { "required": ["tools"] }
+}
+```
+
+`plugin.ts`:
+
+```ts
+import { read, write } from "ada:fs"
+
+const FILE = "/workspace/.ada/taskboard.json"
+
+type Task = { id: string; title: string; done: boolean }
+
+function load(): Task[] {
+  try {
+    return JSON.parse(read(FILE)) as Task[]
+  } catch (_err) {
+    return []      // 文件不存在 = 空任务板;别把「没建过」当故障
+  }
+}
+
+export function apply(ctx) {
+  ctx.tool(
+    {
+      name: "taskboard_list",
+      summary: "列出任务板上的任务",
+      readOnly: true,
+      input: { type: "object", properties: {} },
+    },
+    () => {
+      const tasks = load()
+      if (tasks.length === 0) return "任务板是空的"
+      return tasks.map((t) => (t.done ? "[x] " : "[ ] ") + t.id + " " + t.title).join("\n")
+    },
+  )
+
+  ctx.tool(
+    {
+      name: "taskboard_add",
+      summary: "往任务板加一条任务",
+      input: {
+        type: "object",
+        required: ["title"],
+        properties: { title: { type: "string", description: "任务标题" } },
+      },
+    },
+    (args) => {
+      const title = String(args?.title ?? "").trim()
+      if (title === "") return { status: "error", content: "title 不能为空" }
+      const tasks = load()
+      const task: Task = { id: "t" + (tasks.length + 1), title, done: false }
+      tasks.push(task)
+      write(FILE, JSON.stringify(tasks, null, 2))
+      return { status: "ok", content: "已加 " + task.id, details: task }
+    },
+  )
+}
+```
+
+要点:写文件走 `ada:fs`(沙箱/workspace 策略照常生效);读失败要能区分「没建过」与「读坏了」。
+
+## 2. UI 卡片:右侧信息栏显示当前会话统计
+
+`plugin.json`:
+
+```json
+{
+  "id": "session-badge",
+  "name": "会话徽标",
+  "version": "0.1.0",
+  "kind": "ui",
+  "caps": ["ui"],
+  "ui": {
+    "apiVersion": 1,
+    "entry": "SessionBadge",
+    "slots": [{ "slot": "panel.right", "component": "SessionBadge", "order": 20 }],
+    "capabilities": ["host.sessions.list", "host.sessions.current"]
+  }
+}
+```
+
+`ui/SessionBadge.aui`:
+
+```aui
+<template>
+  <Column fill padding="10" gap="4" radius="8" a-bind:background="theme.panel">
+    <Text font-size="12" font-weight="600" a-bind:color="theme.fg">会话</Text>
+    <Text font-size="11" a-bind:color="theme.muted">{{ state.current }}</Text>
+    <Text font-size="11" a-bind:color="theme.tertiary">{{ state.total }} 个会话</Text>
+  </Column>
+</template>
+
+<script lang="ts">
+export default {
+  setup(props, ctx) {
+    const theme = ctx.theme()
+    const state = { current: "", total: 0 }
+    const refresh = () => {
+      const cur = ctx.api.call("host", "sessions.current")
+      state.current = cur && cur.title ? cur.title : "(没有会话)"
+      state.total = (ctx.api.call("host", "sessions.list") || []).length
+    }
+    refresh()
+    return { theme, state }
+  },
+}
+</script>
+```
+
+要点:`panel.right` 的卡要 `fill` 宿主给的 238 宽列。
+
+## 3. 自绘弹窗:定时提醒(常驻 `dialog.layer`)
+
+`plugin.json` 的 ui 段:
+
+```json
+"ui": {
+  "apiVersion": 1,
+  "entry": "RemindCard",
+  "slots": [{ "slot": "dialog.layer", "component": "RemindCard" }],
+  "capabilities": ["host.sessions.current"]
+}
+```
+
+`ui/RemindCard.aui`:
+
+```aui
+<template>
+  <Modal a-model="state.open" width="520" padding="0" radius="12" a-bind:background="theme.elevated">
+    <Column gap="0">
+      <Row height="48" padding="0,16" align="center">
+        <Text font-size="14" font-weight="600" a-bind:color="theme.fg">提醒</Text>
+        <Spacer />
+        <Button a-on:click="close">关闭</Button>
+      </Row>
+      <Divider />
+      <Column padding="16" gap="8">
+        <TextInput a-model="state.text" placeholder="提醒内容" />
+        <PrimaryButton a-on:click="save" style="width: 96">保存</PrimaryButton>
+      </Column>
+    </Column>
+  </Modal>
+</template>
+
+<script lang="ts">
+export default {
+  setup(props, ctx) {
+    const theme = ctx.theme()
+    const state = { open: false, text: "" }
+    // 宿主在「插件」面板里点图标时发 open,自己弹自己
+    ctx.on("open", () => { state.open = true })
+    const close = () => { state.open = false }
+    const save = () => {
+      ctx.toast("已保存:" + state.text)
+      state.open = false
+    }
+    return { theme, state, close, save }
+  },
+}
+</script>
+```
+
+要点:槽位**每帧都画**,开合靠 `a-model`;别忘了处理 `open` 事件,否则「点图标没反应」。
+
+## 4. 整页插件:一个只读的文件浏览页
+
+ui 段:
+
+```json
+"ui": {
+  "apiVersion": 1,
+  "entry": "FilesPage",
+  "slots": [{ "slot": "page.main", "component": "FilesPage" }],
+  "capabilities": ["host.sessions.current"]
+}
+```
+
+`ui/FilesPage.aui`:
+
+```aui
+<template>
+  <Column fill gap="8" padding="14">
+    <Text font-size="13" font-weight="600" a-bind:color="theme.fg">当前会话</Text>
+    <Text font-size="11" a-bind:color="theme.muted">{{ state.title }}</Text>
+    <PrimaryButton a-on:click="openIt">打开</PrimaryButton>
+  </Column>
+</template>
+
+<script lang="ts">
+export default {
+  setup(props, ctx) {
+    const theme = ctx.theme()
+    const cur = ctx.api.call("host", "sessions.current")
+    const state = { title: cur && cur.title ? cur.title : "(没有会话)" }
+    const openIt = () => ctx.emitHost("page.open", null)
+    return { theme, state, openIt }
+  },
+}
+</script>
+```
+
+要点:打开要 `emitHost('page.open')`;宿主会画「← 返回对话」,插件不用自己做逃生入口。
+
+## 5. 全栈:一份清单,两侧一起装
+
+```json
+{
+  "id": "notes",
+  "name": "笔记",
+  "version": "0.1.0",
+  "kind": "ts",
+  "entry": "plugin.ts",
+  "inject": { "required": ["tools"] },
+  "caps": ["ui", "fs.read", "fs.write"],
+  "ui": {
+    "apiVersion": 1,
+    "entry": "NotesPanel",
+    "slots": [{ "slot": "panel.right", "component": "NotesPanel", "order": 30 }],
+    "capabilities": ["host.sessions.current"]
+  }
+}
+```
+
+- agent 侧只看到 `plugin.ts`(工具/服务);桌面侧只看到 `ui.NotesPanel`(界面);
+- 两侧共同点:同一份 `plugin.json`、同一个 id;界面侧**没有** `ada:fs`,要读写文件得经宿主服务;
+- `caps` 里 `"ui"` 只对桌面侧有意义,不影响 agent 装配。

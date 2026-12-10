@@ -49,8 +49,14 @@ type Options struct {
 	// 读不拦;写/编辑命中这些目录一律 EDENIED,对应「极危险操作」。
 	ProtectHost []string
 	// ReadRoots 是「可按宿主绝对路径只读访问」的目录(技能目录常在工作区之外,
-	// 虚拟根表达不了)。只放开读与列目录,写/编辑照旧走沙箱。
+	// 虚拟根表达不了)。只放开读与列目录。
 	ReadRoots []string
+	// WriteRoots 是「可按宿主绝对路径写入」的目录,与 ReadRoots 对称。
+	//
+	// 为什么需要它:技能这一层不再有虚拟根,新建技能要往 <工作区>/.ada/skills
+	// 这种绝对路径写。白名单只放行写与编辑,且只由宿主按自己算出来的技能目录注入
+	// (见 platform/host/cli);工作区其它位置仍走 /workspace 的沙箱与符号链接检查。
+	WriteRoots []string
 }
 
 // FS 是本地实现。
@@ -63,6 +69,7 @@ type FS struct {
 	allowHost   bool
 	protectHost []string
 	readRoots   []string
+	writeRoots  []string
 }
 
 // New 创建实现;根目录必须是绝对路径。
@@ -102,6 +109,7 @@ func New(opts Options) (*FS, error) {
 	}
 	f := &FS{workspace: ws, tmp: tmp, wschain: opts.WorkspaceChain, allowHost: opts.AllowHost, protectHost: protect}
 	f.readRoots = normalizeRoots(opts.ReadRoots)
+	f.writeRoots = normalizeRoots(opts.WriteRoots)
 	f.resolvedWS = resolvedOrSelf(ws)
 	f.resolvedTmp = resolvedOrSelf(tmp)
 	return f, nil
@@ -145,6 +153,9 @@ func (f *FS) resolve(ctx context.Context, op workspace.Op, v seamfs.Path) (host 
 	// 放在最前面是因为绝对路径可能不带前导 /(Windows 盘符),下面那几条
 	// 虚拟路径的检查会直接把它当非法。
 	if host, root, ok, err := f.resolveReadRoot(op, s); ok {
+		return host, root, err
+	}
+	if host, root, ok, err := f.resolveWriteRoot(op, s); ok {
 		return host, root, err
 	}
 	if strings.Contains(s, `\`) {
@@ -318,6 +329,44 @@ func (f *FS) resolveReadRoot(op workspace.Op, raw string) (host, root string, ma
 		return target, r, true, nil
 	}
 	// 绝对路径但不在白名单里:交回虚拟根逻辑,由它给出「不支持的虚拟根」。
+	return "", "", false, nil
+}
+
+// resolveWriteRoot 处理「宿主绝对路径的可写访问」。
+//
+// 与 resolveReadRoot 对称,但只在写与编辑时生效:读走只读白名单(那两张表由宿主
+// 分别注入,读白名单里不会有写白名单之外的东西)。同样跳过虚拟根——它们各有自己的
+// 解析与越界检查,让绝对路径插一脚会出现「同一路径两种根」的歧义。
+func (f *FS) resolveWriteRoot(op workspace.Op, raw string) (host, root string, matched bool, err error) {
+	if (op != workspace.OpWrite && op != workspace.OpEdit) || len(f.writeRoots) == 0 {
+		return "", "", false, nil
+	}
+	norm := strings.ReplaceAll(raw, "\\", "/")
+	for _, v := range []string{workspace.MountRoot, "/tmp", hostMount} {
+		if norm == v || strings.HasPrefix(norm, v+"/") {
+			return "", "", false, nil
+		}
+	}
+	hostPath := filepath.FromSlash(norm)
+	if !filepath.IsAbs(hostPath) {
+		return "", "", false, nil
+	}
+	for _, r := range f.writeRoots {
+		if !withinPath(r, hostPath) {
+			continue
+		}
+		// 根还不存在(用户第一次建技能)时没有可解析的符号链接:交给调用方
+		// 按 createDirs 去建。与只读白名单同一套判断,避免两边的行为分叉。
+		if _, serr := os.Stat(r); serr != nil {
+			return hostPath, r, true, nil
+		}
+		target, terr := secureTarget(r, hostPath)
+		if terr != nil {
+			return "", "", true, terr
+		}
+		return target, r, true, nil
+	}
+	// 绝对路径但不在写白名单里:交回虚拟根逻辑,由它给出「不支持的虚拟根」。
 	return "", "", false, nil
 }
 
@@ -941,6 +990,7 @@ func Plugin() kernel.Plugin {
 			AllowHost:      cfg.Bool("allowHost"),
 			ProtectHost:    cfg.Strings("protectHost"),
 			ReadRoots:      cfg.Strings("readRoots"),
+			WriteRoots:     cfg.Strings("writeRoots"),
 		})
 		if err != nil {
 			return nil, err

@@ -549,10 +549,13 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "宿主环境覆盖失败:", err)
 		return 1
 	}
-	applyPluginSkills(manifests, func(format string, args ...any) {
+	// 作用域目录先算出来:插件技能路径里的 ${WORKSPACE_PATH} 之类要靠它展开,
+	// 两边必须用同一份目录,否则清单里写的和实际读到的会分叉。
+	scopes := resolveSkillScopes(cwd, os.Getenv)
+	applyPluginSkills(manifests, scopes, func(format string, args ...any) {
 		fmt.Fprintf(errOut, "插件技能: "+format+"\n", args...)
 	})
-	applySkillScopes(manifests, resolveSkillScopes(cwd, os.Getenv), func(format string, args ...any) {
+	applySkillScopes(manifests, scopes, func(format string, args ...any) {
 		fmt.Fprintf(errOut, "技能作用域: "+format+"\n", args...)
 	})
 	// 宿主给每个机器人选的权限档位在 ACP 模式下生效:它必须真的改变沙箱模式,
@@ -727,15 +730,18 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) erro
 	return nil
 }
 
-// 技能作用域的目录环境变量。默认值由宿主按工作区推出:
+// 技能作用域的目录环境变量。默认位置**全部落在 .ada 下**(与工作区里其它运行时
+// 状态同一处;以前工作区那份在 <工作区>/skills,现在移进 .ada,旧位置仍兼容装载):
 //
-//	global    <配置目录>/skills              ← 由桌面宿主经环境变量给出;没有就没有全局技能
-//	bot       <工作区>/.ada/bot-skills/<id>  ← 只给这个机器人;id 由宿主注入
-//	workspace <工作区>/skills                ← 给这个工作区里的一切
+//	global    <配置目录>/.ada/skills        ← 由桌面宿主经环境变量给出;没有就没有全局技能
+//	bot       <工作区>/.ada/bot-skills/<id> ← 只给这个机器人;id 由宿主注入
+//	workspace <工作区>/.ada/skills          ← 给这个工作区里的一切
 //	plugin    各插件包里的 skills/           ← 由清单声明,见 applyPluginSkills
 //
-// 四者都是**绝对路径**:技能目录可能在虚拟根之外,靠 fs 的虚拟路径表达不了,
-// 所以 fs-local 拿到一份只读白名单(readRoots)才读得到。
+// 四者都是**绝对路径**:技能这一层没有虚拟根,清单与配置里用占位符表达
+// (${GLOBAL_PATH} / ${WORKSPACE_PATH} / ${BOT_PATH} / ${WORKSPACE_BOT_PATH}),
+// 宿主在装配期展开成绝对路径。读靠 fs 的只读白名单,写靠可写白名单
+// (见 fs-local 的 readRoots / writeRoots)。
 //
 // bot 作用域为什么是「根目录 + 机器人 id」而不只是一个目录:项目组成员共享同一个
 // 基准工作区,一个共享目录表达不了「只给这个机器人」。桌面宿主给每个进程注入
@@ -753,7 +759,7 @@ const (
 
 // skillScopes 是算出来的作用域目录(plugin 由清单逐个给,这里只给前三个)。
 type skillScopes struct {
-	// Root 是工作区根的绝对路径;虚拟路径 /workspace 就映射到它。
+	// Root 是工作区根的绝对路径。
 	Root string
 	// Global 是全局技能目录(绝对路径);为空表示这个宿主没有全局技能。
 	Global string
@@ -763,10 +769,39 @@ type skillScopes struct {
 	Bot string
 	// BotID 是当前机器人 id;空表示宿主没告诉我们是谁。
 	BotID string
-	// Workspace 是工作区共享技能目录。
+	// Workspace 是工作区共享技能目录(<工作区>/.ada/skills)。
 	Workspace string
-	// WorkspaceAlt 是旧位置的共享技能目录(<ws>/.ada/skills),继续装载以兼容。
+	// WorkspaceAlt 是旧位置的共享技能目录(<工作区>/skills),继续装载以兼容。
 	WorkspaceAlt string
+}
+
+// scopePlaceholders 把四个作用域占位符与目录配成对(目录可能为空。
+func (sc skillScopes) scopePlaceholders() []struct{ ph, dir string } {
+	return []struct{ ph, dir string }{
+		{plugin.GlobalPathPlaceholder, sc.Global},
+		{plugin.WorkspacePathPlaceholder, sc.Workspace},
+		{plugin.BotPathPlaceholder, sc.Bot},
+		{plugin.WorkspaceBotPathPlaceholder, sc.BotRoot},
+	}
+}
+
+// expandSkillPlaceholders 把技能路径里的作用域占位符换成绝对路径。
+//
+// 目录为空时报错而不是替换成空串:悄悄拼出 `/x/SKILL.md` 这种路径,
+// 排查成本比一句「没有这个目录」高得多。${PLUGIN_PATH} 不在这里处理,
+// 它要插件目录,由 plugin.Skill.ResolvePath 收尾。
+func expandSkillPlaceholders(raw string, sc skillScopes) (string, error) {
+	out := raw
+	for _, p := range sc.scopePlaceholders() {
+		if !strings.Contains(out, p.ph) {
+			continue
+		}
+		if strings.TrimSpace(p.dir) == "" {
+			return "", fmt.Errorf("用了占位符 %s,但当前宿主没有这个目录", p.ph)
+		}
+		out = strings.ReplaceAll(out, p.ph, filepath.ToSlash(p.dir))
+	}
+	return out, nil
 }
 
 // resolveSkillScopes 按工作区与宿主环境算出作用域目录。
@@ -776,8 +811,9 @@ func resolveSkillScopes(workspace string, getenv func(string) string) skillScope
 		abs, err := filepath.Abs(workspace)
 		if err == nil {
 			sc.Root = abs
-			sc.Workspace = filepath.Join(abs, "skills")
-			sc.WorkspaceAlt = filepath.Join(abs, ".ada", "skills")
+			// 共享技能进 .ada;旧位置(<工作区>/skills)只作兼容装载。
+			sc.Workspace = filepath.Join(abs, ".ada", "skills")
+			sc.WorkspaceAlt = filepath.Join(abs, "skills")
 			sc.BotRoot = filepath.Join(abs, ".ada", "bot-skills")
 		}
 	}
@@ -811,19 +847,19 @@ func resolveSkillScopes(workspace string, getenv func(string) string) skillScope
 	return sc
 }
 
-// virtualRootPath 把虚拟根内的绝对路径换成 /workspace 下的虚拟路径。
+// withinPath 报告 dir 是否在 root 之内(root 自己也算在内)。
 //
-// 不在虚拟根内(或被参数省略)时返回空:没有可写通道,调用方据此关闭该作用域的写入,
-// 而不是让插件拿着绝对路径去 write —— 那会被 fs 沙箱按「不在工作区内」拒绝。
-func virtualRootPath(workspaceRoot, dir string) string {
-	if workspaceRoot == "" || dir == "" {
-		return ""
+// 用来判断「这处目录是不是本工作区的」:技能写入只在目录确实属于本工作区时才开,
+// 指向别处的私有目录(任务副本指向基准工作区)一律只读。
+func withinPath(root, dir string) bool {
+	if root == "" || dir == "" {
+		return false
 	}
-	rel, err := filepath.Rel(workspaceRoot, dir)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return ""
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return false
 	}
-	return "/workspace/" + filepath.ToSlash(rel)
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 // applySkillScopes 把作用域技能交给 skill-helper,并给 fs-local 一份只读白名单。
@@ -853,7 +889,22 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, warnf func(s
 			roots = append(roots, d)
 		}
 	}
-	if len(roots) == 0 {
+	// 插件自带技能的目录也要进白名单:技能正文由宿主读,但正文里指向的
+	// references/* 是模型按需用 skill_show file= 读的,那条路走 ada:fs。
+	// 它与作用域目录无关,所以放在「作用域是否为空」的判断之外。
+	pluginRoots := make([]string, 0, 4)
+	for _, m := range manifests {
+		if m == nil || len(m.Skills) == 0 || m.Dir == "" {
+			continue
+		}
+		dir := filepath.Join(m.Dir, "skills")
+		// 用绝对路径:readRoots 按绝对路径比对才放行,清单里的 Dir 可能是相对写法。
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
+		pluginRoots = append(pluginRoots, dir)
+	}
+	if len(roots) == 0 && len(pluginRoots) == 0 {
 		return nil
 	}
 
@@ -879,25 +930,34 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, warnf func(s
 			if len(scopeDirs) > 0 {
 				setManifestConfig(m, "scopeDirs", scopeDirs)
 			}
-			// 新建技能只能写工作区:绝对作用域目录在 fs 虚拟根之外,只读。
+			// 写入目标是**绝对路径**(技能这一层没有虚拟根):工作区那份写
+			// <工作区>/.ada/skills,fs-local 靠可写白名单放行这一处。
 			if sc.Workspace != "" {
-				setManifestConfig(m, "scaffold", "/workspace/skills")
+				setManifestConfig(m, "scaffold", filepath.ToSlash(sc.Workspace))
 			}
-			// bot 作用域只有在虚拟根内才可写:任务副本的私有目录指向基准工作区时只读。
-			if v := virtualRootPath(sc.Root, sc.BotRoot); v != "" {
-				setManifestConfig(m, "scaffoldBotRoot", v)
+			// bot 作用域只在私有目录确实落在本工作区时可写:任务副本把私有目录
+			// 指到基准工作区时,那份不属于这次会话,写进去会让别人也看见。
+			if withinPath(sc.Root, sc.BotRoot) {
+				setManifestConfig(m, "scaffoldBotRoot", filepath.ToSlash(sc.BotRoot))
 			}
 			if sc.BotID != "" {
 				setManifestConfig(m, "selfBot", sc.BotID)
 			}
 		case m.ID == "fs-local":
-			all := append([]string(nil), roots...)
-			for _, p := range manifests {
-				if p != nil && len(p.Skills) > 0 && p.Dir != "" {
-					all = append(all, filepath.Join(p.Dir, "skills"))
-				}
-			}
+			all := append(append([]string(nil), roots...), pluginRoots...)
 			setManifestConfig(m, "readRoots", all)
+			// 可写白名单与只读白名单对称:只有宿主算出来的这两处技能目录可写,
+			// 工作区其余位置仍走 /workspace 的虚拟根与沙箱策略。
+			writable := make([]string, 0, 2)
+			if sc.Workspace != "" {
+				writable = append(writable, sc.Workspace)
+			}
+			if withinPath(sc.Root, sc.BotRoot) {
+				writable = append(writable, sc.BotRoot)
+			}
+			if len(writable) > 0 {
+				setManifestConfig(m, "writeRoots", writable)
+			}
 		}
 	}
 	return roots
@@ -996,15 +1056,15 @@ const PermissionEnv = "ADA_BOT_PERMISSION"
 // applyPluginSkills 把插件自带的技能交给 skill-helper。
 //
 // 为什么在宿主里做、而不是让 skill-helper 自己去读:
-//   - 技能路径是**绝对路径**(或 ${PLUGIN_PATH} 展开后的绝对路径),而插件的文件
-//     访问走 ada:fs,只认 /workspace、/tmp 与 /host;插件目录通常不在这些根下,
-//     JS 侧根本读不到。
+//   - 技能路径一律是**绝对路径**(清单里的 ${PLUGIN_PATH} / ${WORKSPACE_PATH}
+//     等占位符在装配期展开),而插件的文件访问走 ada:fs,只认 /workspace、/tmp
+//     与 /host;插件目录通常不在这些根下,JS 侧根本读不到。
 //   - 宿主本来就在装配时拿到全部清单与插件目录,直接读文件最省事,也不需要给
 //     fs 开新的挂载点。
 //
 // 读不到的技能只跳过并记一条日志:一个技能文件缺失不该让整个 agent 起不来,
 // 但必须让人看得见(否则模型会"少一个技能"而没人知道为什么)。
-func applyPluginSkills(manifests []*plugin.Manifest, warnf func(string, ...any)) {
+func applyPluginSkills(manifests []*plugin.Manifest, sc skillScopes, warnf func(string, ...any)) {
 	if len(manifests) == 0 {
 		return
 	}
@@ -1014,7 +1074,18 @@ func applyPluginSkills(manifests []*plugin.Manifest, warnf func(string, ...any))
 			continue
 		}
 		for _, s := range m.Skills {
-			abs, err := s.ResolvePath(m.Dir)
+			// 先展开作用域占位符(${WORKSPACE_PATH} 等),再由 ResolvePath 收尾
+			// ${PLUGIN_PATH} 并补成绝对路径。
+			expanded, perr := expandSkillPlaceholders(s.Path, sc)
+			if perr != nil {
+				if warnf != nil {
+					warnf("插件 %s: 技能 %q: %v", m.ID, s.Name, perr)
+				}
+				continue
+			}
+			skill := s
+			skill.Path = expanded
+			abs, err := skill.ResolvePath(m.Dir)
 			if err != nil {
 				if warnf != nil {
 					warnf("插件 %s: %v", m.ID, err)
@@ -1034,6 +1105,10 @@ func applyPluginSkills(manifests []*plugin.Manifest, warnf func(string, ...any))
 				"path":        filepath.ToSlash(abs),
 				"plugin":      m.ID,
 				"body":        string(data),
+				// 附带文件(渐进引入的那半):技能目录可能不在 fs 虚拟根下,
+				// 让 JS 自己 list 会撞沙箱,所以和正文一样由宿主列好。
+				// 文件名是相对技能目录的路径,skill_show file= 直接用它。
+				"files": skillSideFiles(filepath.Dir(abs)),
 			})
 		}
 	}

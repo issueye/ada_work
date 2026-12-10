@@ -147,6 +147,19 @@ const PLUGIN_GUIDE = [
   "- secret 不进 config、日志、事件、工具结果;按名从 ada:secrets 取;",
   "- 不在 kernel/host 加业务特判;产品差异写进 preset;",
   "- 注释用中文、标识符用英文;禁止 eval、npm 包、node_modules、.node。",
+  "",
+  "## 更细的文档(按需读,别全读)",
+  "",
+  "上面是速览。真动手时读技能「写一个插件」:`skill_show name=写一个插件`,再按缺口取一份:",
+  "",
+  "| 你要写的 | 读哪一份 |",
+  "|---|---|",
+  "| 给模型加工具 | references/ts-api.md(ctx API、可用模块、事件、注入上报) |",
+  "| 往桌面界面放一块 | references/ui-plugin.md(槽位、page/drawer 开合、能力白名单、宿主服务表) |",
+  "| 写 .aui 组件本身 | references/aui.md(模板指令、setup 契约、控件、样式、i18n) |",
+  "| 清单字段 / 种类 / 生成与校验 | references/manifest.md |",
+  "| 找一份能跑的完整例子 | references/examples.md |",
+  "| 报错对不上号 | references/pitfalls.md |",
 ].join("\n")
 const MAX_FOUND = 500
 

@@ -359,7 +359,8 @@ try {
     Copy-Item "examples/workspace/docs/a.txt" (Join-Path $docsDir "a.txt") -Force
     # 插件编写规范与技能:随包发给用户,模型可读 docs/,技能可 skill_list/skill_show。
     Copy-Item "docs/plugin-authoring.md" (Join-Path $docsDir "plugin-authoring.md") -Force
-    $skillsDir = Join-Path $workspaceDir "skills"
+    # 技能落在 .ada/skills:agent 侧的默认工作区作用域位置(旧位置 skills/ 仍兼容装载)。
+    $skillsDir = Join-Path $workspaceDir ".ada/skills"
     New-Item -ItemType Directory -Force -Path $skillsDir | Out-Null
     Copy-Item "skills/*" -Destination $skillsDir -Recurse -Force
 

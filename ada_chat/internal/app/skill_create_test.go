@@ -82,7 +82,7 @@ func TestCreateSkillForTeamWritesTeamWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建失败: %v", err)
 	}
-	want := filepath.Join(teamWS, "skills", "pm-flow", "SKILL.md")
+	want := filepath.Join(teamWS, ".ada", "skills", "pm-flow", "SKILL.md")
 	if len(res.Written) != 1 || res.Written[0] != want {
 		t.Fatalf("应写到组基准 %s,实际 %v", want, res.Written)
 	}
@@ -119,7 +119,7 @@ func TestCreateSkillForTeamMembersWritesEachBot(t *testing.T) {
 		}
 	}
 	// 私有落点不是共享的:组基准的 skills/ 下不该有它。
-	if _, err := os.Stat(filepath.Join(teamWS, "skills", "shared", "SKILL.md")); err == nil {
+	if _, err := os.Stat(filepath.Join(teamWS, ".ada", "skills", "shared", "SKILL.md")); err == nil {
 		t.Fatal("组内成员技能不该写进项目组共享的 skills/")
 	}
 	for _, tg := range res.Targets {
