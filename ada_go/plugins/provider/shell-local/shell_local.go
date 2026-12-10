@@ -181,8 +181,10 @@ func (s *Shell) exec(ctx context.Context, cmd seamshell.Command, onChunk func(se
 	}
 
 	result := seamshell.Result{
-		Stdout:    append([]byte(nil), outCap.bytes()...),
-		Stderr:    append([]byte(nil), errCap.bytes()...),
+		// 输出在这里就归一成 UTF-8:再往上走是 JSON 边界,非 UTF-8 字节会被替换成
+		// U+FFFD,界面上只剩一片「���」(见 text.go)。
+		Stdout:    append([]byte(nil), decodeText(outCap.bytes())...),
+		Stderr:    append([]byte(nil), decodeText(errCap.bytes())...),
 		Truncated: outCap.overLimit() || errCap.overLimit(),
 		Duration:  duration,
 		Facts:     seamshell.Facts{Enforced: false, Backend: "none"},
@@ -564,7 +566,9 @@ func (c *capture) Write(p []byte) (int, error) {
 		c.cancelOnce.Do(c.onLimit)
 	}
 	if c.onChunk != nil && len(p) > 0 && err == nil {
-		text := p
+		// 增量也做同样的归一。逐块判断的代价是「一个多字节字符横跨两块」时
+		// 首块末尾会变成替换符,但这只在旧式代码页输出上出现,比整段乱码轻得多。
+		text := decodeText(p)
 		if int64(len(text)) > seamshell.MaxChunkBytes {
 			text = text[:seamshell.MaxChunkBytes]
 		}

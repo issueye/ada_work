@@ -75,6 +75,12 @@ ada_chat 按 `turn` + `toolCallId` 更新对话里的工具卡片;卡片默认�
 - 没有接 `approval` 时,策略拒绝一律 fail-closed;本仓库不提供 GUI 审批,因此不启用审批插件。
 - 命令输出回到模型的体积上限为 64 KiB(UTF-8 安全截断);`shell-local` 自身还有 4 MiB 上限并置
   `Truncated`。
+- **输出编码在 shell-local 里就归一成 UTF-8**。Windows 上 `cmd.exe` 的内建命令按**控制台代码页**
+  写管道(中文系统是 GBK),这些字节原样变成字符串后过 JSON 边界会被替换成 U+FFFD——界面上就是
+  一片「���」。现在 `Run`/`Stream` 的结果在返回前做一次转码:合法 UTF-8 原样通过(git / node /
+  配了 `PYTHONUTF8` 的 python 走这条),不合法才按代码页解码(ACP 与 OEM 都试,取可疑字符更少的
+  那一份,实现在 `shell-local/text_windows.go`,用 syscall 调 `MultiByteToWideChar`,不新增依赖)。
+  不做「让子进程输出 UTF-8」:控制台代码页是进程级状态,GUI 起的 agent 没有控制台,`chcp` 设不上。
 
 > 注意:`shell-helper` 把 `program`/`args` 直接交给 shell 实现,**不会设置 `Command.Shell=true`**。
 > 因此 `shell-guard.allowShell` 对 `run_shell` 不构成门禁;真正的 workspace-write 放行由
