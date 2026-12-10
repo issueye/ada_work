@@ -26,46 +26,66 @@ func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
 	}
 	mui.Column(c).Shrink(0).Padding(12, 16, 14, 16).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Width(conversationWidth).MaxWidthPercent(100).AlignItems(mui.Stretch).Children(func() {
-			u.composerAbove(c)
-			u.composerCard(c, tk)
+			u.composerFloat(c, tk)
+			card := u.composerCard(c, tk)
+			// 卡片高度要等布局完才有,这里读的是上一帧的盒子,够浮动层定位用;
+			// 差一帧的位移在第一次出现时看不出来,之后高度变化会跟着追上。
+			if h := card.Bounds().H; h > 0 {
+				u.composerCardH = h
+			}
 			u.composerUsage(c)
 		})
 	})
 }
 
-// composerAbove 画输入框上方的浮动区:整行 row + 左/中/右三个槽位。
-// 插件没声明任何一个时整块不占高度。
-func (u *UI) composerAbove(c *mui.Context) {
+// composerFloat 是输入框上方的浮动层:待发送队列 + 插件槽位。
+//
+// 整层 absolute 叠在卡片上方(底边取卡片高度 + 8),不进布局——队列再长也不会
+// 把输入框顶下去或挤压对话区,它是「盖在对话之上」的一层。
+func (u *UI) composerFloat(c *mui.Context, tk *theme.Tokens) {
+	queue := u.hasQueue()
 	row := u.hasPluginSlot(chatplugins.SlotComposerAboveRow)
 	left := u.hasPluginSlot(chatplugins.SlotComposerAboveLeft)
 	center := u.hasPluginSlot(chatplugins.SlotComposerAboveCenter)
 	right := u.hasPluginSlot(chatplugins.SlotComposerAboveRight)
-	box := mui.Box(c).Absolute().Left(0).Right(0).Bottom(u.composerCardH + 22).ZIndex(2)
+	if !queue && !row && !left && !center && !right {
+		return
+	}
+	box := mui.Box(c).Absolute().Left(0).Right(0).Bottom(u.composerCardH + 8).ZIndex(2)
 	box.Children(func() {
 		mui.Column(c).Gap(6).Children(func() {
 			if row {
-				mui.Row(c).Padding(0, 4, 6, 4).AlignItems(mui.Center).Children(func() {
+				mui.Row(c).Padding(0, 4, 0, 4).AlignItems(mui.Center).Children(func() {
 					u.pluginSlot(c, chatplugins.SlotComposerAboveRow)
 				})
 			}
-			if !left && !center && !right {
-				return
+			if left || center || right {
+				mui.Row(c).Padding(0, 4, 0, 4).Gap(8).AlignItems(mui.Center).Children(func() {
+					if left {
+						u.pluginSlot(c, chatplugins.SlotComposerAboveLeft)
+					}
+					mui.Spacer(c)
+					if center {
+						u.pluginSlot(c, chatplugins.SlotComposerAboveCenter)
+					}
+					mui.Spacer(c)
+					if right {
+						u.pluginSlot(c, chatplugins.SlotComposerAboveRight)
+					}
+				})
 			}
-			mui.Row(c).Padding(0, 4, 6, 4).Gap(8).AlignItems(mui.Center).Children(func() {
-				if left {
-					u.pluginSlot(c, chatplugins.SlotComposerAboveLeft)
-				}
-				mui.Spacer(c)
-				if center {
-					u.pluginSlot(c, chatplugins.SlotComposerAboveCenter)
-				}
-				mui.Spacer(c)
-				if right {
-					u.pluginSlot(c, chatplugins.SlotComposerAboveRight)
-				}
-			})
+			// 队列紧贴输入框:它是马上要发出去的东西,离手指最近。
+			if queue {
+				u.queuedMessages(c, tk)
+			}
 		})
 	})
+}
+
+// hasQueue 报告当前会话有没有排队消息;浮层据此决定是否留出位置。
+func (u *UI) hasQueue() bool {
+	s := u.App.Current()
+	return s != nil && len(s.Queue) > 0
 }
 
 // composerUsage 把输入框下方的用量行交给内置 UI 插件(chat-usage)渲染。
@@ -91,16 +111,15 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 		Children(func() {
 			// 无边框输入区会保留一圈透明的 1 DIP 边框；负外边距把它抵消掉，
 			// 让文字落在卡片 12 DIP 的内边距上。
-			u.queuedMessages(c, tk)
 			u.composerImages(c, tk)
 			mui.Box(c).MinHeight(92).Margin(-1, -1, 0, -1).Children(func() {
 				placeholder := "给 " + u.assistantName() + " 发消息…"
 				if u.App.Busy() {
 					placeholder = "生成中…输入会排队，本轮结束后自动发送"
 				}
-				// 输入框按 key 定身份,而不是按在父节点里的兄弟序号:
-				// 卡片上下都是按需出现的节点(排队消息、待发送图片、插件槽位),
-				// 位置一变,id 就变,焦点、光标和撤销历史都会跟着断。
+				// 输入框按 key 定身份,而不是按在父节点里的兄弟序号:卡片里
+				// 待发送图片是按需出现的节点,位置一变 id 就变,焦点、光标和
+				// 撤销历史都会跟着断。
 				c.Key("composer-input")
 				area := field.TextArea(c, &u.App.Draft, field.TextAreaProps{
 					Variant:     field.InputBorderless,
@@ -244,15 +263,14 @@ func (u *UI) sendButton(c *mui.Context, tk *theme.Tokens) {
 	}
 }
 
-// queuedMessages 是输入框上方的「待发送」列表:生成中按 Enter 的消息排在这里,
-// 本轮结束时由 App 自动发出;每条可以单条移除。
+// queuedMessages 是输入框上方的「待发送」面板:生成中按 Enter 的消息排在这里,
+// 本轮结束时由 App 自动发出;每条可以插入上下文或移除。
 //
-// 没有排队消息时建一个空 Box 占位,理由同 composerImages:保持输入框在父节点
-// 里的兄弟序号不变,焦点与光标才不会因为这块出现而丢。
+// 它是浮动层里的一块卡片,不再塞进输入框内部——队列长短只改变浮层高度,
+// 输入框的位置和大小不受影响。最多列 4 条,其余折成「还有 N 条」。
 func (u *UI) queuedMessages(c *mui.Context, tk *theme.Tokens) {
 	s := u.App.Current()
 	if s == nil || len(s.Queue) == 0 {
-		mui.Box(c)
 		return
 	}
 	remove := -1
@@ -261,7 +279,9 @@ func (u *UI) queuedMessages(c *mui.Context, tk *theme.Tokens) {
 	if shown > 4 {
 		shown = 4
 	}
-	mui.Column(c).Gap(2).Padding(8, 12, 0, 12).Children(func() {
+	mui.Column(c).Gap(2).Padding(8, 12, 8, 12).Radius(tk.BorderRadiusLG).
+		Background(tk.BgElevated).Border(1, tk.BorderSecondary).
+		Shadow(0, 6, 18, 0, mui.RGBA(0, 0, 0, 0.10)).Children(func() {
 		mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
 			mui.Icon(c, lucide.ListOrdered()).FontSize(12).TextColor(tk.TextTertiary).Shrink(0)
 			mui.Text(c, "待发送 "+strconv.Itoa(len(s.Queue))+" 条").FontSize(11).TextColor(tk.TextTertiary)
