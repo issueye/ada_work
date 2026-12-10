@@ -12,7 +12,7 @@
 //   - 检索是词典匹配(非向量语义),同义改写不一定命中;
 //   - 记忆文件是工作区里的普通文本,只读/沙箱/caps 策略同样约束它。
 import { read, write } from "ada:fs"
-import { insertSystemSection, hasSystemSection } from "ada:prompt"
+import { appendSystemSection, hasSystemSection } from "ada:prompt"
 import { createHash, randomUUID } from "node:crypto"
 
 type ToolSpec = {
@@ -950,8 +950,10 @@ function applyAutoRecall(s: Settings, ctx: Ctx, req: any, next: (v: any) => any)
     if (hasSystemSection(messages, "【长期记忆】")) return out
     const digest = recallDigest(s, query)
     if (digest === "") return out
-    // 去重与插入位置由 ada:prompt 统一,避免每个注入者各写一份 splice。
-    insertSystemSection(messages, "【长期记忆】", digest)
+    // 召回内容每轮都可能变(换了问法就换了记忆),所以放到**请求最末尾**:
+    // 它是前缀缓存里最先失效的一块,前面稳定的 system / 技能 / 工具索引 / 历史对话
+    // 仍能命中。去重与定位由 ada:prompt 统一,避免每个注入者各写一份 splice。
+    appendSystemSection(messages, "【长期记忆】", digest)
     return out
   } catch (err) {
     ctx.log("memory auto-recall 跳过: " + errorText(err))

@@ -166,18 +166,16 @@ func TestJSBackgroundHelper(t *testing.T) {
 		t.Fatalf("llm/request waterfall 失败: %v", err)
 	}
 	injected := out.(*seamllm.Request)
-	var found bool
-	for _, m := range injected.Messages {
-		body := ""
-		for _, b := range m.Content {
-			body += b.Text
-		}
-		if m.Role == seamllm.RoleSystem && strings.Contains(body, "【后台任务完成】") && strings.Contains(body, nonce) {
-			found = true
-		}
+	// 后台结果是「这次才有的新事实」,每轮都可能变,所以必须排在**最末尾**
+	// (整段历史对话留在缓存前缀里);排在前面会让每分钟一次的变动废掉整段对话。
+	lastIdx := len(injected.Messages) - 1
+	body := ""
+	for _, b := range injected.Messages[lastIdx].Content {
+		body += b.Text
 	}
-	if !found {
-		t.Fatalf("完成结果没有注入 system 消息: %+v", injected.Messages)
+	if injected.Messages[lastIdx].Role != seamllm.RoleSystem ||
+		!strings.Contains(body, "【后台任务完成】") || !strings.Contains(body, nonce) {
+		t.Fatalf("完成结果应作为最后一条 system 注入: %+v", injected.Messages)
 	}
 
 	// 只投递一次:再请求一次不应重复注入。

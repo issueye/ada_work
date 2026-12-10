@@ -136,11 +136,12 @@ preset 里对 `memory-helper` 的 patch 会作为 `apply(ctx, config)` 的第二
 1. 先调 `next(req)` 让下游策略跑完;
 2. 从请求的 `messages` 里取**最后一条 user 消息**作为查询(工具结果不算查询);
 3. 用同一套 BM25 排序取 top `recallLimit` 条,受 `recallMinScore` 与 `recallMaxChars` 约束;
-4. 在首条 system 提示之后插入一条 `system` 消息,正文以 `【长期记忆】` 开头;
+4. 把一条 `system` 消息**追加到请求最末尾**,正文以 `【长期记忆】` 开头(召回内容每轮都可能变,
+   放在末尾才只废掉它自己之后的一小段,让整段历史对话留在缓存前缀里);
 5. 没有命中、查询为空、记忆文件读失败都**原样放行**——召回失败不能让模型请求失败。
 
 中间件注册在优先级 **120**:`context-inject`(200)与后台结果注入(150)之后、技能清单(100)之前;
-去重与插入位置由宿主模块 `ada:prompt` 的 `hasSystemSection` / `insertSystemSection` 统一,
+去重与位置由宿主模块 `ada:prompt` 的 `appendSystemSection` 统一(已有同名段时原位替换),
 不再由插件自己拼 `messages`。
 
 这条链路能成立,是因为执行层的 waterfall 现在会把 JS 返回的 JSON 还原成输入的具体类型

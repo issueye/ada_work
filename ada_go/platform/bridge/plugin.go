@@ -558,6 +558,11 @@ export function takeCompleted() { return JSON.parse(host.jobs.takeCompleted()); 
 	}
 	// ada:prompt 只做「往 messages 里插一条系统段」的纯函数:
 	// 多个 llm/request 注入者共用同一套去重/定位逻辑,避免各自手写 splice。
+	//
+	// 两个位置:
+	//   - insertSystemSection:插在第一条 system 之后(稳定内容,靠前=缓存前缀里)
+	//   - appendSystemSection:追加到最末尾(每轮易变的内容,靠后=只废掉它自己之后)
+	// 提示词缓存是前缀缓存,位置决定命中长度,所以这两件事必须是显式选择而不是随手 splice。
 	promptMod, cerr := moejs.Compile("ada:prompt", `const host = globalThis.__adaHost;
 const norm = (s) => s.replace(/^\s+/, "");
 const injected = (m, marker) => {
@@ -565,6 +570,15 @@ const injected = (m, marker) => {
   const blocks = Array.isArray(m.content) ? m.content : [];
   for (const b of blocks) if (b && typeof b.text === "string" && norm(b.text).indexOf(marker) === 0) return true;
   return false;
+};
+const blockAt = (m, marker) => {
+  if (!m || m.role !== "system") return -1;
+  const blocks = Array.isArray(m.content) ? m.content : [];
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b && typeof b.text === "string" && norm(b.text).indexOf(marker) === 0) return i;
+  }
+  return -1;
 };
 export function hasSystemSection(messages, marker) {
   if (!Array.isArray(messages) || typeof marker !== "string" || marker === "") return false;
@@ -579,6 +593,25 @@ export function insertSystemSection(messages, marker, text) {
   if (hasSystemSection(messages, marker)) return messages;
   const at = messages.length > 0 && messages[0] && messages[0].role === "system" ? 1 : 0;
   messages.splice(at, 0, { role: "system", content: [{ kind: "text", text: text }] });
+  return messages;
+}
+
+// appendSystemSection 把一段系统内容放到**请求最末尾**,已有同名段时原位替换。
+//
+// 用在「每轮都可能变」的注入上(时间、记忆召回、后台结果):它们排在所有稳定内容和
+// 历史对话之后,变动只让自身之后的一小段重算,前面整段仍命中前缀缓存。
+export function appendSystemSection(messages, marker, text) {
+  if (!Array.isArray(messages) || typeof marker !== "string" || marker === "" ||
+      typeof text !== "string" || text === "") return messages;
+  for (let i = 0; i < messages.length; i++) {
+    const at = blockAt(messages[i], marker);
+    if (at < 0) continue;
+    const kept = messages[i].content.slice();
+    kept[at] = { kind: "text", text: text };
+    messages[i] = { role: "system", content: kept };
+    return messages;
+  }
+  messages.push({ role: "system", content: [{ kind: "text", text: text }] });
   return messages;
 }
 `)

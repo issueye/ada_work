@@ -5,6 +5,7 @@
 // 宿主 `ada:jobs` 管理(agent 进程内存,重启即丢)。本脚本负责配置、工具文案与
 // 「完成结果注入请求」的格式化。
 
+import { appendSystemSection } from "ada:prompt"
 import { run, get, list, wait, cancel, takeCompleted } from "ada:jobs"
 
 const RUN_TOOL = "background_run"
@@ -175,14 +176,9 @@ export function apply(ctx: Ctx, config?: Config): void {
             const done = takeCompleted() as Job[]
             if (Array.isArray(done) && done.length > 0) {
               const text = renderCompleted(done, s.maxInjectBytes)
-              let at = 0
-              for (let i = 0; i < req.messages.length; i++) {
-                if (req.messages[i] && req.messages[i].role === "system") {
-                  at = i + 1
-                  break
-                }
-              }
-              req.messages.splice(at, 0, { role: "system", content: [{ kind: "text", text }] })
+              // 后台结果是「这次才有的新事实」,每轮都可能出现,所以追加到**请求最末尾**:
+              // 它排在稳定内容与历史对话之后,变化只废掉自身之后的一小段。
+              appendSystemSection(req.messages, COMPLETED_MARKER, text)
             }
           }
         } catch (err) {

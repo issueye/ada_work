@@ -6,6 +6,9 @@
 //
 // 为什么用 UTC 取数再手算偏移:宿主 JS 引擎不必实现完整的本地时区栈,
 // getUTC* 是所有实现都认的形态;偏移可以用配置钉死,不依赖机器时区。
+
+import { appendSystemSection } from "ada:prompt"
+
 type Ctx = {
   log: (msg: string) => void
   waterfall: (event: string, h: (input: any, next: (v: any) => any) => any, priority?: number) => void
@@ -21,6 +24,7 @@ type Config = {
 }
 
 type Block = { kind: string; text: string }
+
 type Message = { role: string; content?: Block[] }
 
 const EVENT_REQUEST = "llm/request"
@@ -88,9 +92,13 @@ function injectedIndex(content: Block[], marker: string): number {
 // 若某个端点不接受尾部 system,把配置 `position` 设为 "inline" 退回「插在第一条
 // system 之后」的旧位置。
 //
-// 已经在请求里(重试/多步工具循环会反复走 waterfall)时原位替换正文:位置不漂移,
-// 也不会叠成好几段。
+// 去重与定位由 ada:prompt 统一(appendSystemSection 原位替换 / appendSystemSection
+// 追加末尾),时间、记忆召回、后台结果因此共用同一套语义,位置不漂移、不叠段。
 function placeTime(messages: Message[], body: string, marker: string, tail: boolean): Message[] {
+  if (tail) {
+    appendSystemSection(messages, marker, body)
+    return messages
+  }
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i]
     if (!m || m.role !== "system" || !Array.isArray(m.content)) continue
@@ -101,13 +109,8 @@ function placeTime(messages: Message[], body: string, marker: string, tail: bool
     messages[i] = { role: "system", content: kept }
     return messages
   }
-  const block: Message = { role: "system", content: [{ kind: "text", text: body }] }
-  if (tail) {
-    messages.push(block)
-    return messages
-  }
   const at = messages.length > 0 && messages[0] && messages[0].role === "system" ? 1 : 0
-  messages.splice(at, 0, block)
+  messages.splice(at, 0, { role: "system", content: [{ kind: "text", text: body }] })
   return messages
 }
 
@@ -125,13 +128,21 @@ export function apply(ctx: Ctx, config?: Config): void {
       ",时区=" + (pinned === null ? "跟随机器 " + offsetLabel(systemEastMinutes()) : offsetLabel(pinned)) + ")",
   )
 
-  // 50:最先执行——位置不受执行顺序影响(尾部追加),但早执行能让「已有时间块」
-  // 的判定发生在其它注入之前,重试路径更简单。
+  // 250 + 后序注入(先 next 再注入)= 整条请求的**最后一块**。
+  //
+  // waterfall 里数值大的先执行;而「先 next、后注入」的处理器,其注入发生在更内层
+  // 之后(执行顺序与优先级相反)。两条合起来:优先级最大 → 包在最外层 → 它的注入
+  // 最后发生 → 追加到末尾。时间是最易变的一块(多步工具循环跨过整分钟也会变),
+  // 所以它必须是最后一个,保证前面的 system / 技能 / 工具索引 / 整段历史对话
+  // 都留在缓存前缀里。
   const tail = (typeof config?.position === "string" ? config.position.trim() : "") !== "inline"
   ctx.waterfall(EVENT_REQUEST, (input: any, next: (v: any) => any) => {
-    const req = input
+    // 先让内层处理:它们可能改写 messages(技能/工具索引/记忆召回),
+    // 时间要落在它们之后。
+    const out = next(input)
+    const req = out !== null && typeof out === "object" ? out : input
     if (req === null || typeof req !== "object" || !Array.isArray(req.messages)) {
-      return next(input) // 不是补全请求:原样放行,注入失败不该让整轮失败
+      return out // 不是补全请求:原样放行,注入失败不该让整轮失败
     }
     const east = pinned === null ? systemEastMinutes() : pinned
     const body = marker + "\n" + formatNow(east, includeSeconds)
@@ -151,6 +162,6 @@ export function apply(ctx: Ctx, config?: Config): void {
         // 上报是展示层能力,失败不让整轮失败。
       }
     }
-    return next(req)
-  }, 50)
+    return out
+  }, 250)
 }

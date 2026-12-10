@@ -38,6 +38,8 @@ job-1 completed · `python build.py` · 12s
 
 - 只投递一次;`background_status` / `background_wait` 已经返回过结果的任务不会再注入。
 - 只投递到启动它的会话;不会串到同进程的其它对话。
+- 注入位置是**请求最末尾**(`ada:prompt` 的 `appendSystemSection`):后台结果是「这次才有的
+  新事实」,排在稳定内容与历史对话之后,变化只废掉自身之后的一小段——前面整段仍命中前缀缓存。
 - 运行中的任务不自动注入(避免每轮塞进度);需要时用 `background_list` / `status`。
 - 单条与整段都有输出预算,超出截断;`maxInjectBytes` 默认 16 KiB。
 

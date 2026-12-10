@@ -82,7 +82,8 @@ func TestJSMemoryAutoRecall(t *testing.T) {
 	if len(req.Messages) != 3 {
 		t.Fatalf("应注入 1 条 system 消息,实际 %d 条: %+v", len(req.Messages), req.Messages)
 	}
-	injected := req.Messages[1]
+	// 召回内容每轮可能变,放在请求**最末尾**(整段历史对话留在缓存前缀里)。
+	injected := req.Messages[len(req.Messages)-1]
 	if injected.Role != llm.RoleSystem || injected.Text() == "" {
 		t.Fatalf("注入消息形状不正确: %+v", injected)
 	}
