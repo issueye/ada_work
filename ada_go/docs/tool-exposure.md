@@ -1,0 +1,88 @@
+# 工具暴露策略：重要工具直接加载，其余按索引按需取用
+
+> 目标：模型每轮只看到**常用**工具的完整 schema，其余工具以「名字 + 一行说明」的索引形式
+> 出现，需要时用 `tool_find` / `tool_exec` 访问。上下文省下来给对话与文件内容。
+
+## 问题
+
+每个工具的 JSON Schema 都要随每次模型请求发送。发布 preset 实测 48 个工具、schema 合计
+**13.8 KB**（还没算每条的模样板与 `additionalProperties` 包装），一轮对话里光"工具说明书"
+就占掉可观预算；工具越多，占比越大，且大多数工具一轮根本用不到。
+
+## 决策
+
+两层，都是**数据**（preset 配置），不是代码分支：
+
+1. **直接暴露**（写进 `llm.Request.Tools`）
+   `agent-loop` 的 `toolsCompact: true` + `toolsExpose: [...]`：只有名单里的工具生成 schema；
+   名单之外的完全不出现。
+2. **索引注入**（写进 system 消息，每次请求一条）
+   `tool-helper` 的 `autoInject: true` + `exposeAll: false` + `expose: [...]`：把**不在名单里**
+   的工具喂给模型：
+
+   ```text
+   【工具索引】
+   以下 28 个工具没有直接加载(为省上下文,只有常用的直接暴露):
+   需要时先 tool_find(query=<关键词>, verbose=true) 看参数,再 tool_exec(name=<工具名>, args={...}) 调用。
+   - background_run: 把命令/脚本放到后台执行,立即返回 job id;完成后结果自动进入会话上下文
+   - http_request: 发一次 HTTP(S) 请求,返回状态码、响应头概要与响应体…
+   ```
+
+   预算：`maxIndexTools`（默认 80，超了提示用 `tool_find` 查全部）、`maxDescRune`（默认 60）、
+   `maxIndexBytes`（默认 4096）。
+
+两份清单必须一致（`package.ps1` 里由同一个 `$exposeTools` 写进两个 patch；示例 preset 里
+也是各写一份，改一个要顺手改另一个）。不一致的后果：索引里列了已直接暴露的工具（白花
+token），或直接暴露了索引里没列的（模型看不出有它）。
+
+`tool_find` / `tool_exec` 是**唯一入口**，两份名单都不能漏配：`agent-loop` 在注册表里发现这两个名字
+就自动补进暴露集合；`tool-helper` 的 `expose` 也照常把它们算作已暴露。
+
+## 默认名单（发布 preset）
+
+| 组 | 工具 | 为什么必暴露 |
+|---|---|---|
+| 文件与命令 | `read_file`、`write_file`、`edit_file`、`list_dir`、`search_files`、`run_shell` | 每个任务都会用到；藏起来等于每轮都多一次 find |
+| 交互 | `ask_user`、`confirm`、`notify_user` | 需要打断用户时必须能立刻调 |
+| 工具入口 | `tool_find`、`tool_exec` | 访问隐藏工具的唯一入口 |
+| 计划 | `plan_set`、`plan_update`、`plan_show` | 多步骤任务的骨架，几乎每轮都会写 |
+| 待办 | `task_add`、`task_list`、`task_done`、`task_remove` | 会话内清单，schema 很小（合计约 0.5 KB） |
+| 技能 | `skill_list`、`skill_show` | 清单自动注入，正文要按需读 |
+
+其余（`http_*`、`git_*`、`memory_*`、`plugin_*`、`schedule_*`、`background_*`、`subagent`、
+`skill_scaffold`、MCP 动态工具、computer/bot/team 等）走索引 + find/exec。
+
+## 界面上能看到什么
+
+注入与上报是同一件事的两面：模型看到了索引，界面就必须能看到对应的一行。
+
+- `tool-helper` 在注入后经 `control/update`（`kind: context/injected`）上报，桌面把它落成
+  **「上下文注入 · 工具索引」** 过程行——与 `time-inject`（「上下文注入 · 当前时间」）、
+  `memory-helper`（记忆召回）走同一条通道、同一个渲染。
+- 行默认**收起**（只占一行，与工具/思考行同缩进）；点开显示**完整的工具清单**
+  （`【工具索引】` + 每个隐藏工具的名字与一行说明），入参可看 `tool_find`。
+- 没有隐藏工具（`exposeAll`）时不注入也不上报，界面不会出现空的过程行。
+- 来源标签可用 `injectSource` 改（默认 `工具索引`），显示为「上下文注入 · <标签>」。
+
+## 为什么不拦执行
+
+裁剪只发生在 **schema 层**：模型猜中了隐藏工具的名字照样能直接调，`tool_exec` 内层也走同一个
+注册表，`scope` / `guard` / `approval` / 超时 / `caps` 全部照常生效。换言之这是**上下文优化**，
+不是安全边界——安全边界仍然是装饰器与 guard，不能靠"模型看不见"来实现。
+
+## 已知边界
+
+- 索引只给名字与一行说明，不给参数 schema：模型要么 `tool_find(verbose=true)`，要么按常识传参
+  再依据错误信息修正。后者会多一次失败往返，这是省上下文的代价。
+- `toolsExpose` 里写了不存在的工具会被安静忽略（拼错、插件被禁用），不会回退成"全暴露"。
+- 子代理的工具范围（`tools.Scope`）先于裁剪生效：裁剪只会"少给"，不会把范围外的工具加回来。
+- 索引按请求注入、不写入 session，所以每轮都是最新的；同一请求里已有 `【工具索引】` 标记时
+  不重复插入。
+
+## 验证
+
+| 测试 | 覆盖 |
+|---|---|
+| `plugins/core/agent-loop/tools_compact_internal_test.go` | 名单保留 / 名单外裁剪 / find+exec 自动补 / 拼错忽略 / 不越权加工具 |
+| `platform/bridge/tool_index_test.go` | 索引内容（列隐藏、不列已暴露、带 find/exec 用法）、条数与描述预算、`exposeAll`/未开注入/重复标记三种跳过 |
+| `scripts/package.ps1` + 打包后 `ada check` | 生成的 preset 里两份清单来自同一个 `$exposeTools` |

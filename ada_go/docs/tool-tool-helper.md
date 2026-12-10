@@ -69,9 +69,22 @@ preset 里对 `tool-helper` 的 patch:
 |---|---|---|
 | `deny` | `[]`(另有强制 `tool_exec`) | 禁止被 `tool_exec` 调用的工具名列表 |
 | `defaultLimit` | 20(1–100) | `tool_find` 的默认返回条数 |
+| `autoInject` | `false` | 每次 `llm/request` 注入一条「工具索引」system 消息 |
+| `exposeAll` | `true` | `true`=所有工具都已直接暴露,不需要索引 |
+| `expose` | `[]` | 已直接暴露的工具名;须与 `agent-loop` 的 `toolsExpose` 同一份(见 [tool-exposure.md](tool-exposure.md)) |
+| `maxIndexTools` | 80(1–100) | 索引最多列多少个工具,超出提示用 `tool_find` 查全部 |
+| `maxDescRune` | 60(0–200) | 每条说明截断到多少字符 |
+| `maxIndexBytes` | 4096 | 索引总字节预算 |
 
 `deny: []` 不可能放开对 `tool_exec` 自身的禁止——代码在读取配置后无条件加回。
 `maxDepth` 在 TS 版不再使用(见 §4.3)。
+
+索引注入的优先级是 **90**(技能清单 100、记忆 120、后台结果 150 之后):技能是「怎么做」,
+工具索引是「能用什么」。开 `autoInject` 需要宿主提供 `ctx.waterfall`,缺失时装配期直接报错。
+
+注入后还会经 `control/update`（`kind: context/injected`）上报,桌面显示成
+**「上下文注入 · 工具索引」** 过程行(默认收起,展开是完整工具清单);来源标签用
+`injectSource` 改(默认 `工具索引`)。上报失败只影响展示,不影响本轮。
 
 ## 6. 运行
 

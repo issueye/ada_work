@@ -124,6 +124,10 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
   不启用 shell 栈;同样带 time-inject(时间注入与命令执行能力无关,四个 release preset 口径一致);
 - `agent-real-release`(可选): 用 `llm-openai` 替换 `llm-replay`,同样带 shell 栈。
 
+四个 preset 都写入**工具暴露策略**(`$exposeTools` 一个变量同时进 `agent-loop.toolsExpose` 与
+`tool-helper.expose`):约 20 个常用工具直接进模型 schema,其余工具只在每轮注入的
+「工具索引」里出现,模型用 `tool_find` / `tool_exec` 访问。详见 [tool-exposure.md](tool-exposure.md)。
+
 未启用的插件仍以清单形式随包发布,方便后续在 preset 中启用;启用时必须补上它自己的配置。
 保持默认关闭的只有三类:**互斥实现**(`llm-openai` 对 `llm-replay`)、**审批人**(`approval-cli`/`approval-deny`)、
 **守卫/策略**(`fs-sandbox`、`caps-gate`、`approval-gate`、`audit-log`、`*-redact`/`*-observe`、`llm-retry`、

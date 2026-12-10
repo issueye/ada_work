@@ -1,10 +1,12 @@
-// tool-helper:把「发现工具」和「按名字调用工具」暴露成模型工具。
+// tool-helper:把「发现工具」和「按名字调用工具」暴露成模型工具,并把没直接
+// 加载的工具做成一份索引随请求注入。
 //
 // 它解决的是工具很多时的上下文问题:模型先 tool_find 找到候选,再用 tool_exec
 // 只调用需要的那一个。两者都不是绕过工具策略的第二条路径——内层调用走同一个
 // tools 注册表(scope/guard/approval/超时/caps 照常执行)。
 
 import { list as listTools, invoke } from "ada:tools"
+import { insertSystemSection, hasSystemSection } from "ada:prompt"
 
 const FIND_TOOL = "tool_find"
 const EXEC_TOOL = "tool_exec"
@@ -13,9 +15,23 @@ const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 100
 const MAX_EXEC_TIMEOUT_MS = 600_000
 
+// 索引注入的默认预算:只放「工具名 + 一行说明」,不重复 schema。
+const INDEX_MARK = "【工具索引】"
+const DEFAULT_INDEX_TOOLS = 80
+const DEFAULT_INDEX_DESC_RUNE = 60
+const DEFAULT_INDEX_BYTES = 4096
+
+// 上报给宿主的控制层更新:与 time-inject 同一条通道,桌面据此显示
+// 「上下文注入 · 工具索引」过程行(默认收起,展开能看到完整的工具清单)。
+const EVENT_UPDATE = "control/update"
+const KIND_CONTEXT_INJECTED = "context/injected"
+const DEFAULT_INJECT_SOURCE = "工具索引"
+
 type Ctx = {
   log: (msg: string) => void
   tool: (spec: any, handler: (args: any) => any) => void
+  emit?: (event: string, payload: any) => void
+  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
 }
 
 type ToolInfo = {
@@ -24,6 +40,20 @@ type ToolInfo = {
   readOnly?: boolean
   tags?: string[]
   input?: any
+}
+
+// Settings 是索引注入的配置:哪些工具没直接暴露、注入多大、上报什么来源。
+type Settings = {
+  autoInject: boolean
+  // exposeAll=true 表示所有工具都已直接给模型,不需要索引(旧行为)。
+  exposeAll: boolean
+  // expose 是「已直接加载」的工具名:索引里只列不在其中的。
+  expose: string[]
+  maxIndexTools: number
+  maxDescRune: number
+  maxIndexBytes: number
+  // injectSource 是桌面「上下文注入 · <来源>」行显示的名字。
+  injectSource: string
 }
 
 function errText(err: any): string {
@@ -54,7 +84,135 @@ function matches(info: ToolInfo, query: string): boolean {
   return false
 }
 
+function clip(n: any, lo: number, hi: number, fallback: number): number {
+  const v = Number(n)
+  if (!Number.isFinite(v)) return fallback
+  const i = Math.floor(v)
+  if (i < lo) return lo
+  if (i > hi) return hi
+  return i
+}
+
+// clipRunes 按字符(而不是 UTF-16 单元)截断,避免把中文/emoji 截成半个。
+function clipRunes(s: string, n: number): string {
+  const chars = Array.from(s)
+  if (chars.length <= n) return s
+  return chars.slice(0, n).join("") + "…"
+}
+
+function settingsOf(config: any): Settings {
+  const c = config || {}
+  const expose: string[] = []
+  for (const name of Array.isArray(c.expose) ? c.expose : []) {
+    const trimmed = String(name).trim()
+    if (trimmed !== "") expose.push(trimmed)
+  }
+  return {
+    autoInject: c.autoInject === true,
+    // 缺省 behave like 旧版本:全部工具都直接给模型,不注入索引。
+    exposeAll: c.exposeAll !== false,
+    expose,
+    maxIndexTools: clip(c.maxIndexTools, 1, MAX_LIMIT, DEFAULT_INDEX_TOOLS),
+    maxDescRune: clip(c.maxDescRune, 0, 200, DEFAULT_INDEX_DESC_RUNE),
+    maxIndexBytes: clip(c.maxIndexBytes, 200, 32 * 1024, DEFAULT_INDEX_BYTES),
+    injectSource: typeof c.injectSource === "string" && c.injectSource.trim() !== ""
+      ? c.injectSource.trim()
+      : DEFAULT_INJECT_SOURCE,
+  }
+}
+
+// hiddenTools 列出「没直接暴露给模型」的工具。
+//
+// exposeAll 时返回空:调用方据此完全跳过注入,不产生多余消息。
+function hiddenTools(s: Settings): ToolInfo[] {
+  if (s.exposeAll) return []
+  let all: ToolInfo[] = []
+  try {
+    all = listTools() as ToolInfo[]
+  } catch (err) {
+    return []
+  }
+  const shown = new Set<string>(s.expose)
+  const out = all
+    .filter((info) => !shown.has(String(info.name)))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  return out
+}
+
+// toolIndexText 生成注入用的工具索引:只有「名字 + 一行说明」。
+//
+// 不写输入 schema:那正是要省掉的东西;模型需要参数时用 tool_find verbose=true 看,
+// 或者直接按其常识传参再按错误信息修正。
+function toolIndexText(s: Settings, hidden: ToolInfo[]): string {
+  const lines: string[] = [INDEX_MARK]
+  const picked = hidden.slice(0, s.maxIndexTools)
+  lines.push(
+    "以下 " + String(hidden.length) + " 个工具没有直接加载(为省上下文,只有常用的直接暴露):",
+    "需要时先 tool_find(query=<关键词>, verbose=true) 看参数,再 tool_exec(name=<工具名>, args={...}) 调用。",
+  )
+  for (const info of picked) {
+    const desc = s.maxDescRune > 0 && info.summary ? clipRunes(String(info.summary), s.maxDescRune) : ""
+    lines.push("- " + String(info.name) + (desc === "" ? "" : ": " + desc))
+  }
+  if (hidden.length > picked.length) {
+    lines.push("- ……另有 " + String(hidden.length - picked.length) + " 个未列出,用 tool_find 查全部")
+  }
+  let text = lines.join("\n")
+  if (text.length > s.maxIndexBytes) {
+    text = clipRunes(text, s.maxIndexBytes) + "\n…(工具索引已按预算截断,用 tool_find 查全部)"
+  }
+  return text
+}
+
+// applyAutoInject 是 llm/request 的中间件:先让下游处理,再把工具索引插进 system。
+//
+// 与技能清单同一语义:只改请求、不写进 session,所以每轮都重新扫描并注入;
+// 没有隐藏工具时不插入,避免每轮多一条空消息。
+//
+// 注入之后还要**上报**给宿主(control/update → context/injected):模型看到了什么,
+// 界面上就该有对应的一行——与 time-inject / memory-helper 的上下文注入行同一形态,
+// 默认收起、展开能看到完整的工具清单。上报失败只影响展示,不影响本轮。
+function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any): any {
+  const out = next(req)
+  if (!s.autoInject) return out
+  try {
+    const base = out !== null && typeof out === "object" ? out : req
+    if (base === null || typeof base !== "object") return out
+    const messages = Array.isArray(base.messages) ? base.messages : null
+    if (messages === null) return out
+    if (hasSystemSection(messages, INDEX_MARK)) return out
+    const hidden = hiddenTools(s)
+    if (hidden.length === 0) return out
+    const text = toolIndexText(s, hidden)
+    insertSystemSection(messages, INDEX_MARK, text)
+    reportInjected(ctx, s, base, text)
+    return out
+  } catch (err) {
+    ctx.log("工具索引注入跳过: " + errText(err))
+    return out
+  }
+}
+
+// reportInjected 把「这一轮注入了哪些工具」上报给宿主。
+//
+// 没有会话 id 时跳过:回放/单测里没有会话绑定,宿主那边也展示不了。
+function reportInjected(ctx: Ctx, s: Settings, req: any, text: string): void {
+  const sessionId = typeof req.sessionId === "string" ? req.sessionId : ""
+  if (sessionId === "" || typeof ctx.emit !== "function") return
+  try {
+    ctx.emit(EVENT_UPDATE, {
+      sessionId,
+      turnId: typeof req.turnId === "string" ? req.turnId : "",
+      kind: KIND_CONTEXT_INJECTED,
+      data: { source: s.injectSource, text },
+    })
+  } catch (err) {
+    // 上报是展示层能力:宿主不支持这个扩展时不该让整轮失败。
+  }
+}
+
 export function apply(ctx: Ctx, config?: any): void {
+  const settings = settingsOf(config)
   const c = config || {}
   // 默认拒绝 tool_exec 自身:即使配置漏写,也不能自己调自己。
   const deny = new Set<string>([EXEC_TOOL])
@@ -63,6 +221,15 @@ export function apply(ctx: Ctx, config?: any): void {
     if (trimmed !== "") deny.add(trimmed)
   }
   const defaultLimit = clamp(c.defaultLimit, 1, MAX_LIMIT, DEFAULT_LIMIT)
+
+  // 工具索引随每次请求注入(与技能清单同一挂载点,优先级 90;
+  // 技能 100 在前:清单是「怎么做」,索引是「能用什么」)。
+  if (settings.autoInject) {
+    if (typeof ctx.waterfall !== "function") {
+      throw new Error("autoInject 需要宿主提供 ctx.waterfall")
+    }
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(settings, ctx, req, next), 90)
+  }
 
   ctx.tool(
     {

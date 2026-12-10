@@ -23,7 +23,28 @@
   ],
   "patch": {
     "agent-loop": {
-      "model": "replay"
+      "model": "replay",
+      "toolsCompact": true,
+      "toolsExpose": [
+        "read_file", "write_file", "edit_file", "list_dir", "search_files", "run_shell",
+        "ask_user", "confirm", "notify_user",
+        "tool_find", "tool_exec",
+        "plan_set", "plan_update", "plan_show",
+        "task_add", "task_list", "task_done", "task_remove",
+        "skill_list", "skill_show"
+      ]
+    },
+    "tool-helper": {
+      "autoInject": true,
+      "exposeAll": false,
+      "expose": [
+        "read_file", "write_file", "edit_file", "list_dir", "search_files", "run_shell",
+        "ask_user", "confirm", "notify_user",
+        "tool_find", "tool_exec",
+        "plan_set", "plan_update", "plan_show",
+        "task_add", "task_list", "task_done", "task_remove",
+        "skill_list", "skill_show"
+      ]
     },
     "llm-replay": {
       "defaultModel": "replay",

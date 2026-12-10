@@ -36,6 +36,16 @@ type config struct {
 	PromptBudget  int    `json:"promptBudget,omitempty"`
 	ContextBudget int    `json:"contextBudget,omitempty"`
 	MaxParallel   int    `json:"maxParallelTools,omitempty"`
+	// Compact 为 true 时只把 ToolsExpose 里的工具直接写进请求的 tools 列表;
+	// 其余工具不进 schema,模型按「工具索引」用 tool_find / tool_exec 访问。
+	// 它是**策略**:由 preset 决定(工具多时省上下文),工具本身的能力不受影响,
+	// 走 tool_exec 调用时 scope / guard / approval / caps 照常生效。
+	Compact bool `json:"toolsCompact,omitempty"`
+	// ToolsExpose 是 Compact 时直接暴露的工具名。
+	//
+	// tool_find / tool_exec 会被自动补上(注册表里有才补):它们是访问隐藏工具的唯一
+	// 入口,漏配等于把工具全部锁死,这一条不能交给数据层「记得写对」。
+	ToolsExpose []string `json:"toolsExpose,omitempty"`
 }
 
 // Agent 是对外服务值:创建会话并跑一轮。
@@ -550,6 +560,9 @@ func (a *Agent) toolSchemas(ctx context.Context) []llm.ToolSchema {
 	if err != nil {
 		return nil
 	}
+	if a.conf.Compact {
+		list = compactTools(list, a.conf.ToolsExpose)
+	}
 	out := make([]llm.ToolSchema, 0, len(list))
 	for _, t := range list {
 		s := llm.ToolSchema{Name: t.Name, Description: t.Summary}
@@ -557,6 +570,42 @@ func (a *Agent) toolSchemas(ctx context.Context) []llm.ToolSchema {
 			s.Input = mustJSON(t.Input.Raw())
 		}
 		out = append(out, s)
+	}
+	return out
+}
+
+// escapeTools 是「访问隐藏工具」的两个入口,Compact 时必须始终暴露。
+const (
+	findToolName = "tool_find"
+	execToolName = "tool_exec"
+)
+
+// compactTools 按名单裁剪直接暴露的工具。
+//
+// 名单之外的名称(拼错了、插件被禁用)直接忽略:自动补 find/exec 也不能替数据层
+// 兜底到「全都暴露」——那会让上下文预算在不知不觉中回到旧状态。
+func compactTools(list []tools.ToolInfo, expose []string) []tools.ToolInfo {
+	allow := make(map[string]bool, len(expose)+2)
+	for _, name := range expose {
+		if strings.TrimSpace(name) != "" {
+			allow[strings.TrimSpace(name)] = true
+		}
+	}
+	// find / exec 是唯一入口:名单里没写、但企业里确实注册了,就补上。
+	registered := make(map[string]bool, len(list))
+	for _, t := range list {
+		registered[t.Name] = true
+	}
+	for _, name := range []string{findToolName, execToolName} {
+		if registered[name] {
+			allow[name] = true
+		}
+	}
+	out := make([]tools.ToolInfo, 0, len(allow))
+	for _, t := range list {
+		if allow[t.Name] {
+			out = append(out, t)
+		}
 	}
 	return out
 }
