@@ -1,10 +1,11 @@
-// team-helper:项目组的只读信息与团队共享记忆。
+// team-helper:项目组的创建、只读信息、任务指派与团队共享记忆。
 //
 // 全部逻辑在 TS;宿主扩展调用走 ada:host.invoke,会话 id 由桥自动补。
-// 身份由 ACP 会话绑定决定:模型只能看到自己所在的项目组,不能伪造归属。
+// 身份由 ACP 会话绑定决定:模型只能看到/操作自己所在的项目组,不能伪造归属。
 
 import { caps, invoke } from "ada:host"
 
+const CREATE_TOOL = "team_create"
 const INFO_TOOL = "team_info"
 const ASSIGN_TOOL = "team_assign"
 const TASKS_TOOL = "team_tasks"
@@ -174,6 +175,30 @@ function taskLine(t: Task): string {
   return line
 }
 
+// createdText 是 team_create 的返回:一眼能看到「我是谁、组在哪、还有什么成员」,
+// 并给出下一步该用哪个工具。
+function createdText(info: TeamInfo): string {
+  const id = String(info.id || "")
+  const lines: string[] = []
+  lines.push("已创建项目组「" + String(info.name || "") + "」(#" + id + ")")
+  if (info.description) lines.push("说明：" + info.description)
+  lines.push("基准工作区：" + String(info.workspace || ""))
+  lines.push("隔离方式：" + String(info.isolation || "copy") + " · 共享插件：" + (info.sharePlugins ? "是" : "否"))
+  const members = info.members || []
+  if (members.length > 0) {
+    const names: string[] = []
+    for (const m of members) {
+      names.push(String(m.name || "") + "(" + String(m.role || "") + ")")
+    }
+    lines.push("成员：" + names.join("、"))
+  }
+  if (info.self && info.self.botId) {
+    lines.push("你是 leader（#" + String(info.self.botId) + "）；新机器人用 bot_add 建好后按 team_assign 分工。")
+  }
+  lines.push("下一步：team_info 看详情，team_assign 指派任务，team_memory_add 记约定。")
+  return lines.join("\n")
+}
+
 function invokeTask(args: any, timeoutSeconds: number): Task {
   const params: any = {
     to: str(args && args.to),
@@ -209,6 +234,47 @@ function assignText(t: Task): string {
 }
 
 export function apply(ctx: Ctx): void {
+  ctx.tool(
+    {
+      name: CREATE_TOOL,
+      summary: "创建一个项目组并自任 leader;组目录不存在时会先建出来",
+      input: {
+        type: "object",
+        required: ["name"],
+        properties: {
+          name: { type: "string", maxLength: 48, description: "项目组名字,不能与已有组重名" },
+          workspace: {
+            type: "string",
+            description: "基准工作区:绝对路径;省略时沿用当前机器人自己的工作区",
+          },
+          description: { type: "string", maxLength: 200, description: "一句话说明这个组做什么" },
+          isolation: {
+            type: "string",
+            enum: ["copy", "shared", "worktree"],
+            description: "任务隔离方式,默认 copy(每个任务在副本里跑)",
+          },
+          createWorkspace: {
+            type: "boolean",
+            description: "目标目录不存在时是否自动创建(默认 false,目录不存在会报错)",
+          },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("创建项目组失败", () => {
+        const name = str(args && args.name).trim()
+        if (name === "") return failed("name 不能为空")
+        const info = invoke("team.create", {
+          name,
+          workspace: str(args && args.workspace).trim(),
+          description: str(args && args.description).trim(),
+          isolation: str(args && args.isolation).trim(),
+          createWorkspace: args && args.createWorkspace === true,
+        }) as TeamInfo
+        return ok(createdText(info))
+      }),
+  )
+
   ctx.tool(
     {
       name: INFO_TOOL,

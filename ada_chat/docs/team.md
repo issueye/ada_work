@@ -893,6 +893,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 
 | 方法 | 允许调用者 | 参数 | 返回 |
 |---|---|---|---|
+| `team/create` | 任一机器人（不能替别人建组，一个机器人只能在一个组） | `{sessionId,name,workspace?,description?,isolation?,createWorkspace?}` | `{team, self, members, counts}`（与 `team/info` 同形） |
 | `team/info` | 任一成员 | `{sessionId}` | `{team, self, members, counts}` |
 | `team/assign` | **仅 leader** | `{sessionId,to,title,brief,wait?,timeoutSeconds?,key?,writeSet?,readOnly?}` | `{task, member}`；`task` 带 `status/conflicts/outOfScope/copyPath/mergeStatus` |
 | `team/tasks` | 任一成员 | `{sessionId,status?,bot?,limit?}` | `{tasks}` |
@@ -943,6 +944,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 
 | 工具 | 用途 | 关键参数 |
 |---|---|---|
+| `team_create` | 由发起会话的机器人创建项目组并自任 leader | `name`、`workspace`（绝对路径，省略=沿用自己的工作区）、`description`、`isolation`、`createWorkspace`（目录不存在时自动创建） |
 | `team_info` | 我是谁、成员有谁、共享工作区、任务统计 | 无 |
 | `team_assign` | 指派任务；默认等待 | `to`、`title`、`brief`、`wait`（默认 true）、`timeoutSeconds`、`key`、`writeSet`（可选）、`readOnly` |
 | `team_merge` | 应用/合并任务结果（copy 应用副本改动；worktree 合并分支） | `taskId`、`deleteBranch`（worktree 用，默认 false） |

@@ -14,6 +14,7 @@
 
 | 工具 | 作用 | 宿主方法 |
 |---|---|---|
+| `team_create` | 创建一个项目组并**自任 leader**（名字必填；工作区绝对路径，省略则沿用自己的工作区；`createWorkspace` 可先把目录建出来） | `team/create` |
 | `team_info` | 项目组快照：成员、leader、工作区、隔离模式、共享插件、记忆/任务统计 | `team/info` |
 | `team_assign` | 把任务指派给成员；默认立即返回，完成后结果回到 leader 会话 | `team/assign` |
 | `team_tasks` | 列出任务，可按状态/成员过滤 | `team/tasks` |
@@ -27,6 +28,10 @@
 ## 2. 身份与权限
 
 - 机器人身份由 ACP 会话绑定决定，模型不能指定/伪造；`sessionId` 由 `ada:acp.invoke` 自动补。
+- **建组**：`team_create` 的 leader 就是发起会话的机器人（不能替别人建组）。
+  一个机器人只能在一个项目组里；已在组里时返回「先退出再加入」。
+  工作区必须是绝对路径且存在（或显式 `createWorkspace=true` 让宿主建出来）——
+  相对路径会随进程 cwd 漂移，而项目组要长期记住它。
 - 不在项目组里的机器人调用返回明确错误（“当前机器人不在项目组里”）。
 - 团队记忆的写由宿主 UI 线程串行；作者可删自己的记录，leader 可删任意记录。
 - 个人记忆继续走 `memory-helper`；宿主的 `ADA_ACP_MEMORY_FILE` 把团队成员指向

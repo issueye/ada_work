@@ -500,6 +500,9 @@ func (s *Supervisor) bindACP(r *instance) {
 		return s.acpBotWake(r, params)
 	})
 	// 项目组扩展:身份同样由会话绑定确定,模型不能伪造自己属于哪个组。
+	r.acp.Handle("team.create", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.acpTeamCreate(r, params)
+	})
 	r.acp.Handle("team.info", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.acpTeamInfo(r, params)
 	})

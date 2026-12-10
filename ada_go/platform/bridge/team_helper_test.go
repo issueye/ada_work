@@ -45,6 +45,18 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 			},
 			"taskCounts": map[string]any{"running": 1, "done": 2},
 		}
+	case "team.create":
+		// 创建成功后返回与 team/info 同形的快照(宿主实现如此)。
+		payload = map[string]any{
+			"id": 7, "name": params["name"], "description": params["description"],
+			"workspace": params["workspace"], "leaderId": 1,
+			"isolation": "copy", "sharePlugins": true,
+			"self": map[string]any{"botId": 1, "name": "小A", "role": "leader"},
+			"members": []map[string]any{
+				{"botId": 1, "name": "小A", "role": "leader"},
+			},
+			"taskCounts": map[string]any{},
+		}
 	case "team.memory.add":
 		payload = map[string]any{
 			"id": "m-7", "text": params["text"], "tags": params["tags"], "pinned": params["pinned"],
@@ -181,6 +193,40 @@ func TestTSTeamHelperInfoAndMemory(t *testing.T) {
 	forget := callTeam(t, reg, "team_memory_forget", map[string]any{"id": "m-1"})
 	if forget.Status != seamtools.StatusOK || fake.method != "team.memory.forget" || fake.params["id"] != "m-1" {
 		t.Fatalf("memory forget 不符: %+v params=%+v", forget, fake.params)
+	}
+}
+
+// TestTSTeamHelperCreate 守住 team_create:名字必填、参数透传、返回快照可直接读。
+func TestTSTeamHelperCreate(t *testing.T) {
+	fake := &fakeTeamHost{caps: acp.Capabilities{Extensions: []string{"team"}}}
+	reg := mountTeamHelper(t, fake)
+
+	created := callTeam(t, reg, "team_create", map[string]any{
+		"name": "mcp项目组", "workspace": "E:/codes/go_projects/ada_kaki",
+		"description": "MCP 工具组", "isolation": "copy", "createWorkspace": true,
+	})
+	if created.Status != seamtools.StatusOK {
+		t.Fatalf("team_create 失败: %+v", created)
+	}
+	text := teamText(created)
+	for _, want := range []string{"已创建项目组「mcp项目组」", "E:/codes/go_projects/ada_kaki", "隔离方式：copy", "你是 leader"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("返回缺少 %q:\n%s", want, text)
+		}
+	}
+	if fake.method != "team.create" || fake.params["name"] != "mcp项目组" ||
+		fake.params["workspace"] != "E:/codes/go_projects/ada_kaki" ||
+		fake.params["createWorkspace"] != true || fake.params["isolation"] != "copy" {
+		t.Fatalf("参数没有透传: %s %+v", fake.method, fake.params)
+	}
+
+	// 空名字在插件侧就拒绝,不该发请求到宿主。
+	calls := fake.calls
+	if res := callTeam(t, reg, "team_create", map[string]any{"name": " "}); res.Status != seamtools.StatusError {
+		t.Fatalf("空 name 应 error: %+v", res)
+	}
+	if fake.calls != calls {
+		t.Fatalf("空 name 不该请求宿主: calls %d → %d", calls, fake.calls)
 	}
 }
 

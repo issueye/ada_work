@@ -10,6 +10,33 @@ import (
 	"ada_chat/internal/app"
 )
 
+// acpTeamCreate 让发起会话的机器人创建项目组并自任 leader。
+//
+// 身份同样由会话绑定确定:模型不能凭空代别人建组。返回的快照与 team/info 同形,
+// agent 可以直接接着看成员与工作区。
+func (s *Supervisor) acpTeamCreate(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID string `json:"sessionId"`
+		app.CreateTeamOps
+	}
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || strings.TrimSpace(p.Name) == "" {
+		return nil, errors.New("team/create 参数非法:需要 sessionId 与 name")
+	}
+	botID, err := s.bindingBot(r, p.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	var out app.TeamOpsInfo
+	var op error
+	if !s.app.OnUI(func() { out, op = s.app.CreateTeamForBot(botID, p.CreateTeamOps) }) {
+		return nil, errors.New("界面线程未响应")
+	}
+	if op != nil {
+		return nil, op
+	}
+	return out, nil
+}
+
 // acpTeamInfo 返回当前会话所属机器人所在的项目组快照。
 func (s *Supervisor) acpTeamInfo(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
