@@ -101,10 +101,14 @@ type BotMenuEntry struct {
 
 // BotInfo 是暴露给插件的机器人摘要。
 type BotInfo struct {
-	ID        int    `json:"id"`
-	Name      string `json:"name"`
-	State     int    `json:"state"`
+	ID    int    `json:"id"`
+	Name  string `json:"name"`
+	State int    `json:"state"`
+	// Workspace 是用户填的项目目录;Resolved 是进程实际拿到的 cwd
+	// (项目目录为空时按机器人家目录解析)。插件要读「agent 看得见的文件」时必须用 Resolved,
+	// 否则会对着一个空的项目目录找 workflows/ 之类的数据。
 	Workspace string `json:"workspace"`
+	Resolved  string `json:"resolved"`
 	Model     string `json:"model"`
 }
 
@@ -617,7 +621,8 @@ func (h *Host) Publish(a *app.App) {
 		Provider: a.Prefs.Provider, Model: a.Prefs.Model, Endpoint: a.Prefs.Endpoint,
 	}}
 	for _, b := range a.Bots {
-		s.Bots = append(s.Bots, BotInfo{ID: b.ID, Name: b.Name, State: int(b.State), Workspace: b.Workspace, Model: b.Model})
+		s.Bots = append(s.Bots, BotInfo{ID: b.ID, Name: b.Name, State: int(b.State),
+			Workspace: b.Workspace, Resolved: a.EffectiveWorkspace(b), Model: b.Model})
 	}
 	for _, se := range a.Sessions {
 		s.Sessions = append(s.Sessions, SessionInfo{ID: se.ID, Title: se.Title, Preview: se.Preview, Unread: se.Unread, BotID: se.BotID})

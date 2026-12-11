@@ -5,6 +5,8 @@ package ui_test
 // 插件(MCP 管理、定时任务、插件列表)只在这里,两边不混。
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -116,6 +118,7 @@ func TestPluginTrayOpensWorkflowPanel(t *testing.T) {
 		t.Fatalf("流程编排弹窗没打开\n文本: %v", tt.Texts())
 	}
 	// 面板是可编辑的画布:有「新建」与三种步骤的入口,不是一张空列表。
+	shot(t, tt, "workflow-panel.png")
 	for _, want := range []string{"新建", "+ 工具步骤", "+ 子代理步骤", "+ 模型步骤", "保存"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("弹窗里应有 %q\n文本: %v", want, tt.Texts())
@@ -153,4 +156,41 @@ func TestPopoverKeepsNativeOnly(t *testing.T) {
 			t.Fatalf("用户菜单里缺少原生入口 %q", nativeEntry)
 		}
 	}
+}
+
+// TestWorkflowPanelShowsCanvasNodes 守住画布本身:定义里的步骤要画成节点链,
+// 节点带动作类型与「最近一次运行」的状态(完成/失败),顺序与定义一致。
+func TestWorkflowPanelShowsCanvasNodes(t *testing.T) {
+	a, tt := trayApp(t)
+	ws := a.Bots[0].Workspace
+	defDir := filepath.Join(ws, "workflows")
+	runDir := filepath.Join(ws, ".ada", "workflow", "runs")
+	for _, d := range []string{defDir, runDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	def := `{"workflow":"pipe","description":"两步流水","steps":[
+	  {"id":"build","tool":"run_shell","args":{"command":"go build ./..."}},
+	  {"id":"notes","llm":{"prompt":"总结"}}]}`
+	if err := os.WriteFile(filepath.Join(defDir, "pipe.json"), []byte(def), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := `{"runId":"wf-1","workflow":"pipe","failed":"notes",
+	  "updatedAt":"2026-12-11T21:30:00Z","completed":["build"],"skipped":[]}`
+	if err := os.WriteFile(filepath.Join(runDir, "wf-1.json"), []byte(run), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	openPluginFromTray(t, tt, "流程编排")
+	if !containsNodeText(tt, "两步流水") {
+		t.Fatalf("画布应显示定义里的说明\n文本: %v", tt.Texts())
+	}
+	// 节点按顺序出现,且带上最近一次运行的结论:build 完成、notes 失败。
+	for _, want := range []string{"build", "tool:run_shell", "完成", "notes", "llm", "失败"} {
+		if !containsNodeText(tt, want) {
+			t.Fatalf("画布缺少 %q\n文本: %v", want, tt.Texts())
+		}
+	}
+	shot(t, tt, "workflow-canvas.png")
 }

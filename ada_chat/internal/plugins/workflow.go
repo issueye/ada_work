@@ -77,7 +77,12 @@ func (h *Host) workflowInfo() WorkflowInfo {
 	if b == nil {
 		return WorkflowInfo{Error: "先选择一个会话:流程定义与运行记录都挂在机器人的工作区里"}
 	}
-	ws := strings.TrimSpace(b.Workspace)
+	// 进程实际拿到的 cwd 才算数:项目目录留空时 ada 会按机器人家目录解析,
+	// workflows/ 与 .ada/workflow/runs/ 都长在那个目录下。
+	ws := strings.TrimSpace(b.Resolved)
+	if ws == "" {
+		ws = strings.TrimSpace(b.Workspace)
+	}
 	if ws == "" {
 		return WorkflowInfo{Error: "这个机器人还没有工作区,先给它指定一个目录"}
 	}
@@ -248,7 +253,14 @@ type WorkflowSaveInput struct {
 // 不做锁——定义是数据,手改与模型写的冲突只影响下一次运行,不会损坏别的东西。
 func (h *Host) workflowSave(in WorkflowSaveInput) (WorkflowInfo, error) {
 	b := h.currentBot()
-	if b == nil || strings.TrimSpace(b.Workspace) == "" {
+	ws := ""
+	if b != nil {
+		ws = strings.TrimSpace(b.Resolved)
+		if ws == "" {
+			ws = strings.TrimSpace(b.Workspace)
+		}
+	}
+	if ws == "" {
 		return WorkflowInfo{}, &workflowParseError{msg: "先选择一个会话:流程定义挂在机器人的工作区里"}
 	}
 	name := strings.TrimSpace(in.Name)
@@ -274,7 +286,7 @@ func (h *Host) workflowSave(in WorkflowSaveInput) (WorkflowInfo, error) {
 	if err != nil {
 		return WorkflowInfo{}, err
 	}
-	dir := filepath.Join(b.Workspace, workflowDefDir)
+	dir := filepath.Join(ws, workflowDefDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return WorkflowInfo{}, err
 	}
@@ -329,13 +341,20 @@ func normalizeWorkflowSteps(raw []json.RawMessage) ([]map[string]json.RawMessage
 // workflowDelete 删掉一条定义(运行记录保留,面板会提示「定义文件被移走了」)。
 func (h *Host) workflowDelete(name string) (WorkflowInfo, error) {
 	b := h.currentBot()
-	if b == nil || strings.TrimSpace(b.Workspace) == "" {
+	if b == nil {
 		return WorkflowInfo{}, &workflowParseError{msg: "先选择一个会话"}
+	}
+	ws := strings.TrimSpace(b.Resolved)
+	if ws == "" {
+		ws = strings.TrimSpace(b.Workspace)
+	}
+	if ws == "" {
+		return WorkflowInfo{}, &workflowParseError{msg: "这个机器人还没有工作区"}
 	}
 	if !workflowNameRe.MatchString(name) {
 		return WorkflowInfo{}, &workflowParseError{msg: "流程名非法: " + name}
 	}
-	path := filepath.Join(b.Workspace, workflowDefDir, name+".json")
+	path := filepath.Join(ws, workflowDefDir, name+".json")
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return WorkflowInfo{}, err
 	}

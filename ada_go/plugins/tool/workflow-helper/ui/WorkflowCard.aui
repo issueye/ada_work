@@ -7,14 +7,14 @@
       <Row height="48" padding="0,16" justify="space-between" align="center">
         <Row gap="8" align="center">
           <Text font-size="14" font-weight="600" a-bind:color="theme.fg">流程编排</Text>
-          <Text font-size="10" a-bind:color="theme.tertiary">{{ state.hint }}</Text>
+          <Text font-size="10" single-line max-width="560" a-bind:color="state.hintColor">{{ state.hint }}</Text>
         </Row>
         <Row a-on:click="close" width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
           <Text font-size="18" a-bind:color="theme.tertiary">×</Text>
         </Row>
       </Row>
-      <Row fill gap="0">
-        <Column width="200" gap="6" padding="0,0,10,12" border="1" a-bind:border-color="theme.border">
+      <Row fill gap="0" align="start">
+        <Column width="210" fill-y gap="6" padding="10,10,10,10" border="1" a-bind:border-color="theme.border">
           <Row padding="0,12" justify="space-between" align="center">
             <Text font-size="11" font-weight="600" a-bind:color="theme.muted">工作区流程</Text>
             <Button a-on:click="newFlow">新建</Button>
@@ -22,17 +22,20 @@
           <Scroll fill-y grow>
             <Column gap="2" padding="0,8">
               <Text a-if="state.flows.length === 0" font-size="11" padding="0,4" a-bind:color="theme.tertiary">还没有流程,点「新建」画一条</Text>
-              <Row a-for="f in state.flows" a-key="f.name" gap="6" align="center" padding="6,8" radius="6" transition="120"
-                   a-bind:background="f.name === state.sel ? theme.border : theme.elevated" a-on:click="pick(f.name)">
-                <Text font-size="12" single-line grow a-bind:color="theme.fg">{{ f.name }}</Text>
-                <Text font-size="10" a-bind:color="theme.tertiary">{{ f.steps.length }} 步</Text>
-              </Row>
+              <Column a-for="f in state.flows" a-key="f.name" gap="1" padding="6,8" radius="6" transition="120"
+                      a-bind:background="f.name === state.sel ? theme.border : theme.elevated" a-on:click="pick(f.name)">
+                <Row gap="6" align="center">
+                  <Text font-size="12" single-line grow a-bind:color="theme.fg">{{ f.name }}</Text>
+                  <Text font-size="10" a-bind:color="theme.tertiary">{{ f.steps.length }} 步</Text>
+                </Row>
+                <Text a-if="f.description !== ''" font-size="10" single-line a-bind:color="theme.muted">{{ f.description }}</Text>
+              </Column>
             </Column>
           </Scroll>
           <Text a-if="state.error !== ''" font-size="10" padding="0,8" color="#c92a2a">{{ state.error }}</Text>
         </Column>
 
-        <Column fill gap="8" padding="0,12,12,12">
+        <Column grow fill-y gap="8" padding="10,12,12,12">
           <Row gap="6" align="center">
             <TextInput a-model="state.name" placeholder="流程名(字母/数字/点/下划线)" width="220" />
             <TextInput a-model="state.desc" placeholder="一句话说明(可空)" grow />
@@ -42,15 +45,17 @@
           </Row>
           <Text a-if="state.status !== ''" font-size="10" a-bind:color="theme.tertiary">{{ state.status }}</Text>
 
-          <Scroll height="330" clip radius="8" border="1" a-bind:border-color="theme.border" a-bind:background="theme.elevated">
-            <Column gap="0" align="center" padding="4,0">
-              <Text a-if="state.steps.length === 0" font-size="11" padding="14,16" a-bind:color="theme.tertiary">
-                空流程:下面「+ 工具 / 子代理 / 模型」加一步,节点会画在这块画布上。
-              </Text>
-              <Column a-for="s in state.steps" a-key="s.key" gap="0" align="center">
+          <Scroll grow fill-y fill-x clip radius="8" border="1" a-bind:border-color="theme.border" a-bind:background="theme.elevated">
+            <Column gap="0" fill-x padding="6,16">
+              <Column a-if="state.steps.length === 0" fill gap="6" padding="120,24,0,24" align="center">
+                <Text font-size="12" a-bind:color="theme.tertiary">这条流程还是空的</Text>
+                <Text font-size="11" a-bind:color="theme.muted">用下面「+ 工具 / 子代理 / 模型」加一步,节点会画在这块画布上</Text>
+              </Column>
+              <Column a-for="s in state.steps" a-key="s.key" fill-x gap="0" align="center">
                 <Column a-if="s.i > 0" width="2" height="18" a-bind:background="theme.border" />
-                <Row width="320" padding="8,10" radius="8" border="1" gap="6" cursor="pointer" transition="120"
+                <Row width="360" padding="8,10" radius="8" border="1" gap="6" cursor="pointer" transition="120"
                      a-bind:border-color="theme.border" a-bind:background="theme.elevated" a-on:click="pickStep(s.i)">
+                  <Text font-size="12" a-bind:color="s.statusColor">{{ s.dot }}</Text>
                   <Column gap="2" grow>
                     <Row gap="6" align="center">
                       <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ s.id }}</Text>
@@ -72,7 +77,8 @@
             <Button a-if="state.selStep >= 0" a-on:click="move(1)">下移</Button>
             <Button a-if="state.selStep >= 0" a-on:click="removeStep">删步骤</Button>
           </Row>
-          <Column a-if="state.selStep >= 0" gap="4" padding="8,0">
+          <Text a-if="state.selStep < 0" font-size="10" a-bind:color="theme.muted">点画布上的节点:可以改 id、工具名/提示词与 args,再上移/下移/删除</Text>
+          <Column a-if="state.selStep >= 0" gap="4" padding="2,0">
             <Row gap="6" align="center">
               <TextInput a-model="state.editID" placeholder="步骤 id" width="180" />
               <TextInput a-model="state.editBody" placeholder="工具名 / 提示词" grow />
@@ -99,6 +105,8 @@ import { reactive } from 'ada:surface'
 const STATUS_OK = '#2f9e44'
 const STATUS_FAIL = '#c92a2a'
 const STATUS_SKIP = '#868e96'
+const DOT_IDLE = '#ced4da'
+const IDLE_TEXT = '#868e96'
 
 export default {
   name: 'WorkflowCard',
@@ -118,6 +126,7 @@ export default {
       status: '',
       error: '',
       hint: '',
+      hintColor: '#868e96',
       confirmDel: false,
     })
 
@@ -144,7 +153,8 @@ export default {
         raw: s.raw || {},
         preview: previewOf(s.raw || {}, s.kind),
         status: statusOf(f, s.id),
-        statusColor: statusColorOf(f, s.id),
+        statusColor: statusColorOf(f, s.id) || DOT_IDLE,
+        dot: '●',
       }))
     }
 
@@ -154,6 +164,13 @@ export default {
         state.steps[i].i = i
         state.steps[i].key = state.sel + '/step/' + String(i)
       }
+    }
+
+    // shortPath 只留末尾两段:标题栏放不下整条绝对路径,而用户只关心「哪个工作区」。
+    function shortPath(p) {
+      const parts = String(p || '').split(/[\\\\/]/)
+      if (parts.length <= 2) return p
+      return '…/' + parts.slice(-2).join('/')
     }
 
     function previewOf(raw, kind) {
@@ -198,7 +215,8 @@ export default {
       }
       state.flows = info.workflows || []
       state.error = info.error || ''
-      state.hint = info.hasBot ? info.dir : '先选择一个会话'
+      state.hint = info.hasBot ? shortPath(info.dir) : '先选择一个会话'
+      state.hintColor = info.hasBot ? IDLE_TEXT : STATUS_FAIL
       if (state.sel === '' && state.flows.length > 0) loadDraft(state.flows[0].name)
     }
 
@@ -231,7 +249,7 @@ export default {
           : { id: id, llm: { prompt: '' } }
       const stepKind = kind === 'tool' ? 'tool:' + raw.tool : kind === 'agent' ? 'agent' : 'llm'
       return { i: i, key: state.sel + '/' + i + '/' + id, id: id, kind: stepKind, raw: raw,
-               preview: previewOf(raw, stepKind), status: '', statusColor: '' }
+               preview: previewOf(raw, stepKind), status: '', statusColor: DOT_IDLE, dot: '●' }
     }
 
     function addStep(kind) {
