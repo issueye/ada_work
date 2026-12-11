@@ -126,7 +126,7 @@ func WriteBotBundle(home string, info BotBundleInfo, dst string) (BotBundleManif
 		Format: BundleFormat, Version: BundleVersion, ExportedAt: time.Now().UTC(),
 		App: "ada_chat", Bot: info, Skills: skills, MemorySize: memSize,
 	}
-	if err := writeBotBundle(dst, man, files); err != nil {
+	if err := writeBundle(dst, man, files); err != nil {
 		return BotBundleManifest{}, err
 	}
 	return man, nil
@@ -135,9 +135,37 @@ func WriteBotBundle(home string, info BotBundleInfo, dst string) (BotBundleManif
 // collectBotFiles 收集家目录里的全部文件（技能、四个清单、自带插件）：
 // 机器人包 = 家目录，项目目录不进包（它属于用户，不属于机器人）。
 func collectBotFiles(home string) ([]bundleFile, int, int64, error) {
+	return collectHomeFiles(home, bundleCollectOpts{
+		// MCP 配置可能带 token:家目录里留着,但不进包(与 v1 的口径一致)。
+		skipFiles: []string{"data/mcp.json"},
+		memFile:   "data/memory.json",
+	})
+}
+
+// bundleCollectOpts 描述「哪些东西不进包」与记忆文件的位置(不同包的布局不同)。
+type bundleCollectOpts struct {
+	// memFile 是用来统计「记忆大小」的相对路径(斜杠)。
+	memFile string
+	// skipFiles 是逐个跳过的文件(相对路径),skipDirs 是整棵跳过的目录(相对路径)。
+	skipFiles []string
+	skipDirs  []string
+}
+
+// collectHomeFiles 收集某个家目录里的文件,返回技能数(含 SKILL.md 的目录数)与记忆大小。
+//
+// 符号链接与非常规文件一律跳过:包是纯数据,不该沿着链接把系统目录装进去。
+func collectHomeFiles(home string, opt bundleCollectOpts) ([]bundleFile, int, int64, error) {
 	var files []bundleFile
 	var total, memSize int64
 	skills := 0
+	skipFile := map[string]bool{}
+	for _, rel := range opt.skipFiles {
+		skipFile[rel] = true
+	}
+	skipDir := map[string]bool{}
+	for _, rel := range opt.skipDirs {
+		skipDir[rel] = true
+	}
 	err := filepath.WalkDir(home, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -148,7 +176,15 @@ func collectBotFiles(home string) ([]bundleFile, int, int64, error) {
 			}
 			return nil
 		}
+		rel, rerr := filepath.Rel(home, p)
+		if rerr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
+			if rel != "." && skipDir[rel] {
+				return fs.SkipDir
+			}
 			if hasSkillDoc(p) {
 				skills++
 			}
@@ -158,24 +194,18 @@ func collectBotFiles(home string) ([]bundleFile, int, int64, error) {
 		if ierr != nil || !info.Mode().IsRegular() {
 			return nil
 		}
-		rel, rerr := filepath.Rel(home, p)
-		if rerr != nil {
+		if skipFile[rel] {
 			return nil
 		}
-		rel = filepath.ToSlash(rel)
-		// MCP 配置可能带 token:家目录里留着,但不进包(与 v1 的口径一致)。
-		if rel == "data/mcp.json" {
-			return nil
-		}
-		if rel == "data/memory.json" {
+		if rel == opt.memFile {
 			memSize = info.Size()
 		}
 		if len(files) >= bundleMaxFiles {
-			return fmt.Errorf("机器人包文件数超过上限(%d)", bundleMaxFiles)
+			return fmt.Errorf("包内文件数超过上限(%d)", bundleMaxFiles)
 		}
 		total += info.Size()
 		if total > bundleMaxBytes {
-			return fmt.Errorf("机器人包超过 %d MiB", bundleMaxBytes>>20)
+			return fmt.Errorf("包超过 %d MiB", bundleMaxBytes>>20)
 		}
 		files = append(files, bundleFile{rel: rel, abs: p})
 		return nil
@@ -197,8 +227,9 @@ func hasSkillDoc(dir string) bool {
 	return false
 }
 
-// writeBotBundle 先写同目录临时文件再改名,避免中途失败留下半个包。
-func writeBotBundle(dst string, man BotBundleManifest, files []bundleFile) error {
+// writeBundle 先写同目录临时文件再改名,避免中途失败留下半个包。
+// man 可以是机器人包或项目组包的清单:这里只做 JSON 序列化与压缩。
+func writeBundle(dst string, man any, files []bundleFile) error {
 	dir := filepath.Dir(dst)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("创建目录失败: %w", err)
@@ -330,32 +361,15 @@ func (a *App) prepareImportWorkspace(name string) (string, bool, error) {
 	return ws, true, err
 }
 
-// readBundleManifest 读取并校验 manifest.json。
+// readBundleManifest 读取并校验机器人包的 manifest.json。
 func readBundleManifest(zr *zip.ReadCloser) (BotBundleManifest, error) {
-	var man BotBundleManifest
-	found := false
-	for _, f := range zr.File {
-		if f.Name != bundleManifestName {
-			continue
-		}
-		found = true
-		if f.UncompressedSize64 > bundleMaxManifest {
-			return man, fmt.Errorf("清单过大")
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return man, fmt.Errorf("读取清单失败: %w", err)
-		}
-		dec := json.NewDecoder(io.LimitReader(rc, bundleMaxManifest+1))
-		derr := dec.Decode(&man)
-		_ = rc.Close()
-		if derr != nil {
-			return man, fmt.Errorf("清单不是合法 JSON: %w", derr)
-		}
-		break
+	raw, err := readBundleManifestRaw(zr)
+	if err != nil {
+		return BotBundleManifest{}, err
 	}
-	if !found {
-		return man, fmt.Errorf("不是机器人包: 缺少 manifest.json")
+	var man BotBundleManifest
+	if err := json.Unmarshal(raw, &man); err != nil {
+		return man, fmt.Errorf("清单不是合法 JSON: %w", err)
 	}
 	if man.Format != BundleFormat || man.Version != BundleVersion {
 		return man, fmt.Errorf("不支持的机器人包格式: %s v%d", man.Format, man.Version)
@@ -365,6 +379,30 @@ func readBundleManifest(zr *zip.ReadCloser) (BotBundleManifest, error) {
 		man.Bot.Name = "导入的机器人"
 	}
 	return man, nil
+}
+
+// readBundleManifestRaw 只把 manifest.json 读成字节;格式与版本由调用方校验
+// (机器人包与项目组包共用这一层)。
+func readBundleManifestRaw(zr *zip.ReadCloser) ([]byte, error) {
+	for _, f := range zr.File {
+		if f.Name != bundleManifestName {
+			continue
+		}
+		if f.UncompressedSize64 > bundleMaxManifest {
+			return nil, fmt.Errorf("清单过大")
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, fmt.Errorf("读取清单失败: %w", err)
+		}
+		raw, rerr := io.ReadAll(io.LimitReader(rc, bundleMaxManifest+1))
+		_ = rc.Close()
+		if rerr != nil {
+			return nil, fmt.Errorf("读取清单失败: %w", rerr)
+		}
+		return raw, nil
+	}
+	return nil, fmt.Errorf("不是包: 缺少 manifest.json")
 }
 
 // planBundleFiles 先校验所有条目再解压:越界路径、符号链接、超限都在写盘前拒绝。

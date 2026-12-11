@@ -28,6 +28,7 @@ func (u *UI) teamSection(c *mui.Context) {
 		mui.Row(c).Padding(10, 8, 2, 8).Gap(4).AlignItems(mui.Center).Children(func() {
 			display.Text(c, "项目组", display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
 			mui.Spacer(c)
+			u.sidebarIconButton(c, tk, lucide.Upload(), "导入项目组", false, u.importTeam)
 			u.sidebarIconButton(c, tk, lucide.Plus(), "新建项目组", false, func() { u.openTeamDialog(c) })
 		})
 		if len(u.App.Teams) == 0 {
@@ -127,6 +128,7 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 		{Key: "member", Label: "创建组员", Icon: lucide.Plus()},
 		{Key: "chat", Label: "打开 leader 会话", Icon: lucide.MessageSquare()},
 		{Key: "edit", Label: "编辑项目组", Icon: lucide.Pencil()},
+		{Key: "export", Label: "导出项目组…", Icon: lucide.Download()},
 		{Divider: true},
 		{Key: "delete", Label: "删除项目组", Icon: lucide.Trash2(), Danger: true},
 	}})
@@ -146,6 +148,9 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 		return
 	case "edit":
 		u.openTeamEdit(t)
+		return
+	case "export":
+		u.exportTeam(t)
 		return
 	case "delete":
 		u.teamDeleteID = t.ID

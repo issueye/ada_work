@@ -260,6 +260,7 @@ P1 之前是纯增量：不注入新变量时行为与今天完全一致，可�
 | `ada_go/platform/host/cli` | `envOverrides` 认四份清单(必须是绝对路径)并把父目录加进 fs 白名单；技能作用域 5 层、`${TEAM_PATH}` |
 | `ada_go` 插件 | `task-helper` / `schedule-helper` 接受 `file` 配置；`skill-helper` 的 scope 变 `workspace/bot/team`，写入目录 `scaffoldWorkspace/scaffoldBot/scaffoldTeam` |
 | `ada_plugin` | 占位符：新增 `${TEAM_PATH}`，删除 `${WORKSPACE_BOT_PATH}` |
+| 界面的包 | 机器人 `.adabot` = 机器人家目录；项目组 `.adateam` = 组资料 + 组家目录（技能/团队记忆/插件；成员、MCP、tasks/copies 不进包） |
 | 界面 | 常规设置新增「数据目录」（`Prefs.HomeRoot`，留空显示并跟随默认 `home/`）；机器人行 tooltip 显示家目录；**项目组对话框可填/可选「项目组路径」**（`Team.Home`），团队页概览显示「项目目录 + 组家目录」；旧数据搬家后弹一次 toast |
 
 未做：机器人「没有项目目录」（决策 3）、会话历史按机器人拆分（决策 6）、

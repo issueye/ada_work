@@ -119,15 +119,20 @@ func (u *UI) finishBundle(kind, okMsg string, err error) {
 	u.bundleBusy = ""
 	if err != nil {
 		title := "导出失败"
-		if kind == "import" {
+		if kind == "import" || kind == "team-import" {
 			title = "导入失败"
 		}
 		u.bundleToast = &feedback.ToastProps{Title: title, Description: err.Error(), Type: feedback.ToastError}
 		return
 	}
 	title := "已导出机器人"
-	if kind == "import" {
+	switch kind {
+	case "import":
 		title = "已导入机器人"
+	case "team-export":
+		title = "已导出项目组"
+	case "team-import":
+		title = "已导入项目组"
 	}
 	u.bundleToast = &feedback.ToastProps{Title: title, Description: okMsg, Type: feedback.ToastSuccess}
 }
