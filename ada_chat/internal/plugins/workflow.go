@@ -169,14 +169,9 @@ func parseWorkflowDef(path string) (WorkflowDefInfo, string, error) {
 			continue
 		}
 		id := rawString(probe["id"])
-		kind := "缺少动作"
-		switch {
-		case probe["tool"] != nil:
-			kind = "tool:" + rawString(probe["tool"])
-		case probe["agent"] != nil:
-			kind = "agent"
-		case probe["llm"] != nil:
-			kind = "llm"
+		kind := "缺少成员"
+		if to := rawString(probe["bot"]); to != "" {
+			kind = "bot:" + to
 		}
 		steps = append(steps, WorkflowStepInfo{ID: id, Kind: kind, Raw: raw})
 	}
@@ -324,14 +319,11 @@ func normalizeWorkflowSteps(raw []json.RawMessage) ([]map[string]json.RawMessage
 			return nil, &workflowParseError{msg: "步骤 id 重复: " + id}
 		}
 		ids[id] = true
-		kinds := 0
-		for _, key := range []string{"tool", "agent", "llm"} {
-			if step[key] != nil {
-				kinds++
-			}
+		if rawString(step["bot"]) == "" {
+			return nil, &workflowParseError{msg: "步骤 " + id + " 缺少 bot(派给哪个成员)"}
 		}
-		if kinds != 1 {
-			return nil, &workflowParseError{msg: "步骤 " + id + " 必须在 tool / agent / llm 里选且只选一个"}
+		if rawString(step["task"]) == "" {
+			return nil, &workflowParseError{msg: "步骤 " + id + " 缺少 task(派什么活)"}
 		}
 		out = append(out, step)
 	}

@@ -1,23 +1,18 @@
-// workflow-helper:把多步工作写成一条流程,一次跑完,把每步结果交回模型。
+// workflow-helper:把多步工作写成**机器人之间的派活编排**。
 //
-// 为什么是数据:流程(顺序、条件、重试、超时)是配置不是代码。定义放在工作区
-// `workflows/*.json`,模型可以直接用 write_file 写一条新流程,不需要重启进程。
+// 它编排的是「谁做什么」,不是「模型按什么顺序调工具」:每一步 = 给项目组里某个成员
+// 派一条任务,按顺序或条件执行,并把结果回传给 leader。执行能力由宿主提供
+// (`ada:host.invoke("team.assign", …)`),因此工具 scope、审批、任务会话、结果回传
+// 全部沿用项目组那一套,插件只负责「按什么顺序派、派给谁、失败怎么办」。
 //
-// 为什么不用 platform/flow:flow 的步骤词汇是「调内核服务」(service/method),
-// 而模型要的是「调工具 / 派子代理 / 问模型」。这里只借 flow 的语义约定
-// (when 表达式、步骤结果写进值表、重试与超时、检查点),不复制它的实现——
-// 让 L2 引擎认识 agent 词汇会违反 P1/P2。
+// 为什么默认同步(wait:true):编排的意义就是「前一步的结果决定后一步」。
+// 异步派发会让后面的步骤拿不到上一步的输出,编排退化成一堆互不相关的任务。
+// 需要并行/纯派发时把 wait 写成 false。
 //
-// 已知边界(docs/tool-workflow-helper.md):
-//   - 并行分支不支持:jsrt 单线程、宿主工具调用是同步的,Promise.all 也不能真并发。
-//     需要并行时用 subagent(各自跑在宿主的执行链上)或 background-helper。
-//   - 检查点写 `<工作区>/.ada/workflow/runs/<runId>.json`,只用于本机「继续跑完」。
-//   - event 步骤(派发事件)不提供:流程只做「调能力」,不做广播。
+// 定义是数据:工作区 `workflows/*.json`,leader 用 write_file 就能加一条。
 
 import { list as listFs, read, write } from "ada:fs"
-import { invoke } from "ada:tools"
-import { run as runSubagent } from "ada:subagent"
-import { complete } from "ada:llm"
+import { invoke } from "ada:host"
 
 const LIST_TOOL = "workflow_list"
 const SHOW_TOOL = "workflow_show"
@@ -25,13 +20,12 @@ const RUN_TOOL = "workflow_run"
 
 const DEFAULT_DIR = "/workspace/workflows"
 const RUNS_DIR = "/workspace/.ada/workflow/runs"
-const DEFAULT_AGENT = "explore"
 
 const MAX_STEPS = 50
 const MAX_RETRY = 5
 const MAX_TEXT_RUNES = 4000
 const DEFAULT_TIMEOUT_MS = 600_000
-const MAX_TIMEOUT_MS = 1_800_000
+const MAX_TIMEOUT_MS = 1_500_000
 const MAX_BACKOFF_MS = 30_000
 
 const EVENT_UPDATE = "control/update"
@@ -46,17 +40,16 @@ type Ctx = {
 type Settings = {
   dir: string
   runsDir: string
-  agent: string
-  model: string
   defaultTimeoutMs: number
 }
 
 type Step = {
   id: string
-  tool?: string
-  toolArgs?: any
-  agent?: any
-  llm?: any
+  bot: string
+  task: string
+  title?: string
+  wait?: boolean
+  timeoutSeconds?: number
   when?: string
   retry?: any
   timeoutMs?: number
@@ -86,16 +79,6 @@ function clipRunes(s: string, n: number): string {
   return chars.slice(0, n).join("") + "…"
 }
 
-function textOfBlocks(blocks: any): string {
-  if (!Array.isArray(blocks)) return ""
-  const parts: string[] = []
-  for (const b of blocks) {
-    if (b && typeof b.text === "string" && b.text !== "") parts.push(b.text)
-    else if (b && b.kind === "image") parts.push("[图片]")
-  }
-  return parts.join("\n")
-}
-
 function clampInt(v: any, lo: number, hi: number, fallback: number): number {
   const n = Math.floor(Number(v))
   return Number.isFinite(n) ? Math.min(Math.max(n, lo), hi) : fallback
@@ -106,13 +89,11 @@ function settingsOf(config: any): Settings {
   return {
     dir: typeof c.dir === "string" && c.dir.trim() !== "" ? c.dir.trim() : DEFAULT_DIR,
     runsDir: typeof c.runsDir === "string" && c.runsDir.trim() !== "" ? c.runsDir.trim() : RUNS_DIR,
-    agent: typeof c.agent === "string" && c.agent.trim() !== "" ? c.agent.trim() : DEFAULT_AGENT,
-    model: typeof c.model === "string" ? c.model.trim() : "",
     defaultTimeoutMs: clampInt(c.defaultTimeoutMs, 1000, MAX_TIMEOUT_MS, DEFAULT_TIMEOUT_MS),
   }
 }
 
-// 定义文件:列出、读取、校验
+// —— 定义文件:列出、读取、校验 ——
 
 function defPath(dir: string, name: string): string {
   return dir.replace(/\/+$/, "") + "/" + name + ".json"
@@ -138,13 +119,12 @@ function listNames(s: Settings): string[] {
 
 function loadDefinition(s: Settings, name: string): Definition {
   if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) {
-    throw new Error("流程名只能包含字母、数字、点、下划线与短横线: " + name)
+    throw new Error("编排名只能包含字母、数字、点、下划线与短横线: " + name)
   }
   if (listNames(s).indexOf(name) < 0) {
-    throw new Error("没有流程 " + JSON.stringify(name) + ";先用 workflow_list 看有哪些")
+    throw new Error("没有编排 " + JSON.stringify(name) + ";先用 workflow_list 看有哪些")
   }
-  const text = String(read(defPath(s.dir, name)))
-  return parseDefinition(name, text)
+  return parseDefinition(name, String(read(defPath(s.dir, name))))
 }
 
 function parseDefinition(name: string, text: string): Definition {
@@ -157,9 +137,7 @@ function parseDefinition(name: string, text: string): Definition {
   if (!isMap(raw)) throw new Error("定义必须是 JSON 对象")
   const list = raw.steps
   if (!Array.isArray(list) || list.length === 0) throw new Error("steps 必须是非空数组")
-  if (list.length > MAX_STEPS) {
-    throw new Error("步骤过多(上限 " + String(MAX_STEPS) + "):拆成多条流程")
-  }
+  if (list.length > MAX_STEPS) throw new Error("步骤过多(上限 " + String(MAX_STEPS) + "):拆成多条编排")
   const steps: Step[] = []
   const ids = new Map<string, boolean>()
   for (const item of list) {
@@ -175,58 +153,28 @@ function parseDefinition(name: string, text: string): Definition {
   }
 }
 
-// normalizeStep 把一步收成统一形态:id 必有,tool/agent/llm 三选一;
-// 拼错的键直接报错(定义是数据契约,不能被静默忽略)。
+// normalizeStep 收一步:必须是「派给谁 + 做什么」;拼错的键直接报错(定义是数据契约)。
 function normalizeStep(item: any): Step {
   if (!isMap(item)) throw new Error("每个步骤必须是对象")
-  const allowed = ["id", "tool", "args", "agent", "llm", "when", "retry", "timeoutMs", "allowFailure", "note"]
+  const allowed = ["id", "bot", "task", "title", "wait", "timeoutSeconds", "when", "retry", "timeoutMs", "allowFailure", "note"]
   for (const key of Object.keys(item)) {
     if (allowed.indexOf(key) < 0) throw new Error("步骤里有未知字段 " + JSON.stringify(key))
   }
   const id = String(item.id || "").trim()
   if (id === "") throw new Error("步骤缺少 id")
-  const kinds = [item.tool !== undefined, item.agent !== undefined, item.llm !== undefined].filter(Boolean).length
-  if (kinds !== 1) throw new Error("步骤 " + id + " 必须在 tool / agent / llm 里选且只选一个")
-  const st: Step = { id }
-  if (item.tool !== undefined) {
-    st.tool = String(item.tool).trim()
-    if (st.tool === "") throw new Error("步骤 " + id + " 的 tool 不能为空")
-    st.toolArgs = item.args === undefined ? {} : item.args
-    if (!isMap(st.toolArgs)) throw new Error("步骤 " + id + " 的 args 必须是对象")
-  }
-  if (item.agent !== undefined) st.agent = normalizeAgent(id, item.agent)
-  if (item.llm !== undefined) st.llm = normalizeLLM(id, item.llm)
+  const bot = String(item.bot || "").trim()
+  if (bot === "") throw new Error("步骤 " + id + " 缺少 bot(派给哪个项目组成员)")
+  const task = String(item.task || "").trim()
+  if (task === "") throw new Error("步骤 " + id + " 缺少 task(派什么活)")
+  const st: Step = { id, bot, task }
+  if (item.title !== undefined) st.title = String(item.title).trim() || id
+  if (item.wait !== undefined) st.wait = item.wait === true
+  if (item.timeoutSeconds !== undefined) st.timeoutSeconds = clampInt(item.timeoutSeconds, 1, 1500, 0)
   if (item.when !== undefined) st.when = String(item.when)
   if (item.retry !== undefined) st.retry = normalizeRetry(id, item.retry)
   if (item.timeoutMs !== undefined) st.timeoutMs = clampInt(item.timeoutMs, 1, MAX_TIMEOUT_MS, 0)
   if (item.allowFailure !== undefined) st.allowFailure = item.allowFailure === true
   return st
-}
-
-function normalizeAgent(id: string, spec: any): any {
-  if (typeof spec === "string") return { prompt: spec }
-  if (!isMap(spec)) throw new Error("步骤 " + id + " 的 agent 必须是对象或字符串")
-  if (typeof spec.prompt !== "string" || spec.prompt.trim() === "") {
-    throw new Error("步骤 " + id + " 的 agent.prompt 不能为空")
-  }
-  const allowed = ["prompt", "agent", "profile", "description", "timeoutMs"]
-  for (const key of Object.keys(spec)) {
-    if (allowed.indexOf(key) < 0) throw new Error("步骤 " + id + " 的 agent 有未知字段 " + JSON.stringify(key))
-  }
-  return spec
-}
-
-function normalizeLLM(id: string, spec: any): any {
-  if (typeof spec === "string") return { prompt: spec }
-  if (!isMap(spec)) throw new Error("步骤 " + id + " 的 llm 必须是对象或字符串")
-  if (typeof spec.prompt !== "string" || spec.prompt.trim() === "") {
-    throw new Error("步骤 " + id + " 的 llm.prompt 不能为空")
-  }
-  const allowed = ["prompt", "system", "model", "maxTokens", "temperature"]
-  for (const key of Object.keys(spec)) {
-    if (allowed.indexOf(key) < 0) throw new Error("步骤 " + id + " 的 llm 有未知字段 " + JSON.stringify(key))
-  }
-  return spec
 }
 
 function normalizeRetry(id: string, spec: any): any {
@@ -237,14 +185,25 @@ function normalizeRetry(id: string, spec: any): any {
   }
 }
 
-// 值表:$.step.field 解析(与 flow 的 use.args 同一套写法)
+// —— 值表:$.步骤.字段(与 flow 的 use.args 同一套写法) ——
+
+// textOf 把值表里的结果压成一段可读文本(对象转 JSON,缺失留空)。
+function textOf(v: any): string {
+  if (v === null || v === undefined) return ""
+  if (typeof v === "string") return v
+  if (typeof v === "number" || typeof v === "boolean") return String(v)
+  try {
+    return JSON.stringify(v)
+  } catch (err) {
+    return String(v)
+  }
+}
 
 function lookup(values: any, path: string): any {
   const parts = path.replace(/^\$\./, "").split(".")
   let cur: any = values
   for (const key of parts) {
-    if (cur === null || cur === undefined) return null
-    if (typeof cur !== "object") return null
+    if (cur === null || cur === undefined || typeof cur !== "object") return null
     if (Array.isArray(cur)) {
       const idx = Number(key)
       if (!Number.isInteger(idx)) return null
@@ -256,10 +215,16 @@ function lookup(values: any, path: string): any {
   return cur === undefined ? null : cur
 }
 
-// resolveValue 递归解析字符串里的整段路径:整段是 "$\." 时保留原类型,
-// 混在文本里时由调用方自己拼(这里只处理「整段是路径」的常见写法)。
+// resolveValue 解析参数里的 $.路径:
+//   - 整段就是路径(如 "$.api.result")→ 保留原类型,便于 when 比较;
+//   - 路径嵌在文本里(如 "接 $.api.result 做页面")→ 按文本替换,对象取 JSON。
+// 任务说明本来就是写给人看的一句话,所以这里比 flow 的「只认整段」多支持一步。
 function resolveValue(v: any, values: any): any {
-  if (typeof v === "string" && v.indexOf("$.") === 0) return lookup(values, v)
+  if (typeof v === "string" && v.indexOf("$.") >= 0) {
+    const whole = /^\$\.([A-Za-z0-9_.\[\]]+)$/.exec(v)
+    if (whole) return lookup(values, "$." + whole[1])
+    return v.replace(/\$\.([A-Za-z0-9_.\[\]]+)/g, (_m, path) => textOf(lookup(values, "$." + path)))
+  }
   if (Array.isArray(v)) return v.map((x) => resolveValue(x, values))
   if (isMap(v)) {
     const out: any = {}
@@ -269,7 +234,7 @@ function resolveValue(v: any, values: any): any {
   return v
 }
 
-// when:受限表达式(路径 / 字面量 / 比较 / && || ! / 括号);没有函数调用与 I/O
+// —— when:受限表达式(路径 / 字面量 / 比较 / && || ! / 括号) ——
 
 function truthy(v: any): boolean {
   if (v === null || v === undefined || v === false) return false
@@ -286,25 +251,24 @@ function deepEqual(a: any, b: any): boolean {
   const ka = Object.keys(a)
   const kb = Object.keys(b)
   if (ka.length !== kb.length) return false
-  for (const key of ka) {
-    if (!deepEqual(a[key], b[key])) return false
-  }
+  for (const key of ka) if (!deepEqual(a[key], b[key])) return false
   return true
 }
 
 function compare(op: string, a: any, b: any, expr: string): boolean {
   if (op === "==") return deepEqual(a, b)
   if (op === "!=") return !deepEqual(a, b)
-  const na = Number(a)
-  const nb = Number(b)
-  const numeric = typeof a !== "boolean" && typeof b !== "boolean" && Number.isFinite(na) && Number.isFinite(nb) && a !== null && b !== null && String(a).trim() !== "" && String(b).trim() !== ""
-  const textual = typeof a === "string" && typeof b === "string"
-  if (!numeric && !textual) throw new Error("比较两侧类型不可比: " + expr)
+  const numeric = typeof a !== "boolean" && typeof b !== "boolean" && a !== null && b !== null &&
+    String(a).trim() !== "" && String(b).trim() !== "" &&
+    Number.isFinite(Number(a)) && Number.isFinite(Number(b))
+  if (!numeric && !(typeof a === "string" && typeof b === "string")) {
+    throw new Error("比较两侧类型不可比: " + expr)
+  }
   if (numeric) {
-    if (op === ">") return na > nb
-    if (op === ">=") return na >= nb
-    if (op === "<") return na < nb
-    return na <= nb
+    if (op === ">") return Number(a) > Number(b)
+    if (op === ">=") return Number(a) >= Number(b)
+    if (op === "<") return Number(a) < Number(b)
+    return Number(a) <= Number(b)
   }
   if (op === ">") return a > b
   if (op === ">=") return a >= b
@@ -374,21 +338,16 @@ function tokenize(expr: string): any[] {
       out.push({ kind: "path", value: word })
       continue
     }
-    if (word === "true") {
-      out.push({ kind: "lit", value: true })
-      continue
-    }
-    if (word === "false") {
-      out.push({ kind: "lit", value: false })
+    if (word === "true" || word === "false") {
+      out.push({ kind: "lit", value: word === "true" })
       continue
     }
     if (word === "null") {
       out.push({ kind: "lit", value: null })
       continue
     }
-    const num = Number(word)
-    if (word.trim() !== "" && Number.isFinite(num)) {
-      out.push({ kind: "lit", value: num })
+    if (Number.isFinite(Number(word))) {
+      out.push({ kind: "lit", value: Number(word) })
       continue
     }
     throw new Error("表达式里有不认识的字: " + word)
@@ -418,8 +377,7 @@ function evalWhen(expr: string, values: any): boolean {
       return v
     }
     next()
-    if (t.kind === "path") return lookup(values, t.value)
-    return t.value
+    return t.kind === "path" ? lookup(values, t.value) : t.value
   }
 
   function cmpExpr(): any {
@@ -436,8 +394,7 @@ function evalWhen(expr: string, values: any): boolean {
     let left = cmpExpr()
     while (peek() && peek().kind === "&&") {
       next()
-      const right = cmpExpr()
-      left = truthy(left) && truthy(right)
+      left = truthy(left) && truthy(cmpExpr())
     }
     return left
   }
@@ -446,8 +403,7 @@ function evalWhen(expr: string, values: any): boolean {
     let left = andExpr()
     while (peek() && peek().kind === "||") {
       next()
-      const right = andExpr()
-      left = truthy(left) || truthy(right)
+      left = truthy(left) || truthy(andExpr())
     }
     return left
   }
@@ -458,11 +414,13 @@ function evalWhen(expr: string, values: any): boolean {
   return v
 }
 
-// 执行
+// —— 运行记录(检查点) ——
 
 function newRunID(): string {
   return "wf-" + new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14) + "-" + Math.floor(Math.random() * 1e6).toString(36)
 }
+
+const statePath = (dir: string, runId: string): string => dir.replace(/\/+$/, "") + "/" + runId + ".json"
 
 function loadState(runsDir: string, runId: string): RunState {
   let text = ""
@@ -486,14 +444,13 @@ function loadState(runsDir: string, runId: string): RunState {
   }
 }
 
-// saveState 尽力写检查点:写不进去(只读工作区)只记日志,不让流程失败。
+// saveState 尽力写检查点:写不进去(只读工作区)只放弃,不让编排失败。
 function saveState(s: Settings, runId: string, state: RunState): boolean {
   try {
     const body = JSON.stringify(
       { runId, workflow: state.workflow || "", failed: state.failed || "", updatedAt: new Date().toISOString(),
         values: state.values, completed: state.completed, skipped: state.skipped },
-      null,
-      2,
+      null, 2,
     )
     write(statePath(s.runsDir, runId), body, true)
     return true
@@ -507,84 +464,46 @@ function sleep(ms: number): Promise<void> {
 }
 
 function report(ctx: Ctx, runId: string, step: string, text: string): void {
-  // 上报是展示能力:宿主不支持时不影响执行。
   try {
     if (typeof ctx.emit === "function") ctx.emit(EVENT_UPDATE, { kind: KIND_WORKFLOW, data: { runId, step, text } })
   } catch (err) {}
 }
 
+// —— 执行:一步 = 一次 team.assign ——
+
 function execStep(s: Settings, st: Step, values: any): any {
-  const timeoutMs = st.timeoutMs && st.timeoutMs > 0 ? st.timeoutMs : s.defaultTimeoutMs
-  if (st.tool !== undefined) {
-    const args = isMap(st.toolArgs) ? resolveValue(st.toolArgs, values) : {}
-    let res: any
-    try {
-      res = invoke(st.tool, args, { timeoutMs })
-    } catch (err) {
-      return { ok: false, status: "error", text: errText(err) }
-    }
-    const status = String((res && res.status) || "")
-    return {
-      ok: status === "ok",
-      status: status || "ok",
-      text: clipRunes(textOfBlocks(res && res.content), MAX_TEXT_RUNES),
-      details: res && res.details !== undefined ? res.details : undefined,
-    }
-  }
-  if (st.agent !== undefined) {
-    const spec = resolveValue(st.agent, values)
-    const profile = String((spec && (spec.agent || spec.profile)) || s.agent)
-    let res: any
-    try {
-      res = runSubagent({
-        agent: profile,
-        description: "workflow " + st.id,
-        prompt: String((spec && spec.prompt) || ""),
-        model: s.model,
-        timeoutMs: spec && Number(spec.timeoutMs) > 0 ? Math.floor(Number(spec.timeoutMs)) : timeoutMs,
-      })
-    } catch (err) {
-      return { ok: false, status: "error", text: errText(err) }
-    }
-    const status = String((res && res.status) || "")
-    let text = String((res && res.summary) || "").trim()
-    if (res && res.error) text = (text === "" ? "" : text + "\n") + "(" + String(res.error) + ")"
-    return {
-      ok: status === "ok",
-      status: status || "ok",
-      text: clipRunes(text === "" ? "(子代理没有产出摘要)" : text, MAX_TEXT_RUNES),
-      details: { childSessionId: res && res.childSessionId, steps: res && res.steps, toolCalls: res && res.toolCalls },
-    }
-  }
-  const spec = resolveValue(st.llm, values)
-  const messages: any[] = []
-  if (spec && typeof spec.system === "string" && spec.system.trim() !== "") {
-    messages.push({ role: "system", content: [{ kind: "text", text: spec.system }] })
-  }
-  messages.push({ role: "user", content: [{ kind: "text", text: String((spec && spec.prompt) || "") }] })
-  let res: any
+  const timeoutSeconds = st.timeoutSeconds && st.timeoutSeconds > 0
+    ? st.timeoutSeconds
+    : Math.floor((st.timeoutMs && st.timeoutMs > 0 ? st.timeoutMs : s.defaultTimeoutMs) / 1000)
+  const args = resolveValue(
+    { to: st.bot, title: st.title || st.id, brief: st.task, wait: st.wait !== false, timeoutSeconds },
+    values,
+  )
+  let task: any
   try {
-    res = complete(messages, {
-      model: String((spec && spec.model) || s.model),
-      maxTokens: spec && Number(spec.maxTokens) > 0 ? Math.floor(Number(spec.maxTokens)) : 0,
-      temperature: spec && spec.temperature !== undefined ? spec.temperature : undefined,
-    })
+    task = invoke("team.assign", args)
   } catch (err) {
     return { ok: false, status: "error", text: errText(err) }
   }
-  return {
-    ok: true,
-    status: "ok",
-    text: clipRunes(String((res && res.text) || ""), MAX_TEXT_RUNES),
-    details: { model: res && res.model, usage: res && res.usage },
-  }
+  if (!isMap(task)) return { ok: false, status: "error", text: "宿主没有返回任务" }
+  const status = String(task.status || "")
+  // done = 拿到结果;running = 异步派发成功(没要 wait);其余(failed/timeout)算失败,
+  // 好让 retry / allowFailure 把它们当失败处理。
+  const ok = status === "done" || status === "running"
+  let text = "任务 #" + String(task.id || "") + " · " + String(task.title || st.title || st.id) + " · " + status
+  if (status === "done" && task.result) text += "\n结果:\n" + clipRunes(String(task.result), MAX_TEXT_RUNES)
+  else if (status === "failed" && task.error) text += "\n失败: " + clipRunes(String(task.error), 600)
+  else if (status === "timeout") text += "\n等待超时,成员可能还在跑;用 team_tasks / team_result 查看"
+  else text += "\n已派发,完成后宿主会送回结果"
+  // text 是给人看的整段;result 是同一个值的别名,写定义时两种都认。
+  return { ok, status, text, result: text, taskId: task.id }
 }
 
 async function runFlow(ctx: Ctx, s: Settings, def: Definition, opts: any): Promise<any> {
   const state: RunState = opts.resume === true
     ? loadState(s.runsDir, String(opts.runId || ""))
     : { values: isMap(opts.input) ? opts.input : {}, completed: [], skipped: [], workflow: def.name }
-  const runId = opts.resume === true ? String(opts.runId || "") : String(opts.runId || newRunID())
+  const runId = String(opts.runId || (opts.resume === true ? "" : newRunID()))
   const results: any = {}
   let failure = ""
   for (const st of def.steps) {
@@ -610,7 +529,7 @@ async function runFlow(ctx: Ctx, s: Settings, def: Definition, opts: any): Promi
     const backoff = st.retry ? Number(st.retry.backoffMs || 0) : 0
     let out: any = { ok: false, status: "error", text: "没有执行" }
     for (let attempt = 1; attempt <= tries; attempt++) {
-      report(ctx, runId, st.id, attempt > 1 ? "重试第 " + String(attempt) + " 次" : "运行中")
+      report(ctx, runId, st.id, attempt > 1 ? "重试第 " + String(attempt) + " 次" : "派给 " + st.bot)
       out = execStep(s, st, state.values)
       if (out.ok) break
       if (attempt < tries && backoff > 0) await sleep(backoff)
@@ -631,20 +550,19 @@ async function runFlow(ctx: Ctx, s: Settings, def: Definition, opts: any): Promi
   return { runId, results, state, failure }
 }
 
-// 工具
+// —— 工具 ——
 
 function stepKind(st: Step): string {
-  if (st.tool !== undefined) return "tool:" + String(st.tool)
-  if (st.agent !== undefined) return "agent:" + String((st.agent && (st.agent.agent || st.agent.profile)) || "默认档案")
-  return "llm"
+  return "bot:" + st.bot
 }
 
 function describeSteps(def: Definition): string {
   const lines: string[] = []
   for (const st of def.steps) {
-    let line = "  " + st.id + "  " + stepKind(st)
+    let line = "  " + st.id + "  " + stepKind(st) + "  " + clipRunes(st.task, 60)
     if (st.when !== undefined) line += "  [when " + st.when + "]"
     if (st.retry) line += "  [重试 " + String(st.retry.max) + "]"
+    if (st.wait === false) line += "  [异步派发]"
     if (st.allowFailure) line += "  [失败继续]"
     lines.push(line)
   }
@@ -655,10 +573,9 @@ function resultText(def: Definition, run: any, persisted: boolean): string {
   const b: string[] = []
   const skipped: string[] = run.state.skipped || []
   const completed: string[] = run.state.completed || []
-  b.push("流程「" + def.name + "」" + (run.failure === "" ? "跑完了" : "中途失败") + "(runId " + run.runId + ")")
+  b.push("编排「" + def.name + "」" + (run.failure === "" ? "跑完了" : "中途失败") + "(runId " + run.runId + ")")
   if (run.failure !== "") b.push("失败原因:" + run.failure)
   b.push("步骤结果(" + String(completed.length) + "/" + String(def.steps.length) + " 完成):")
-  // 按定义顺序列全部步骤:跳过的与没轮到的也要看见,否则模型无法判断流程走到哪。
   for (const st of def.steps) {
     const out = run.results[st.id]
     if (!out || typeof out !== "object") {
@@ -667,24 +584,20 @@ function resultText(def: Definition, run: any, persisted: boolean): string {
       else b.push("- " + st.id + "(未执行)")
       continue
     }
-    const status = String(out.status || "ok")
-    b.push("- " + st.id + "(" + status + ")")
-    if (typeof out.text === "string" && out.text !== "") {
-      b.push(indent(out.text, "  "))
-    }
+    b.push("- " + st.id + "(" + String(out.status || "ok") + ")")
+    if (typeof out.text === "string" && out.text !== "") b.push(indent(out.text, "  "))
   }
   if (!persisted) b.push("注意:运行记录没能写盘(工作区可能只读),runId 无法用于续跑。")
   return b.join("\n")
 }
 
-const statePath = (dir: string, runId: string): string => dir.replace(/\/+$/, "") + "/" + runId + ".json"
 const indent = (text: string, pad: string): string => text.split("\n").map((line) => pad + line).join("\n")
 
 function listText(s: Settings): string {
   const names = listNames(s)
   if (names.length === 0) {
-    return "工作区 " + s.dir + " 下还没有流程定义。新建一条:在该目录下写 <name>.json," +
-      "形如 {\"workflow\":\"名字\",\"steps\":[{\"id\":\"build\",\"tool\":\"run_shell\",\"args\":{\"command\":\"go build ./...\"}}]}"
+    return "工作区 " + s.dir + " 下还没有编排定义。新建一条:在该目录写 <名字>.json," +
+      "形如 {\"workflow\":\"名字\",\"steps\":[{\"id\":\"api\",\"bot\":\"小B\",\"task\":\"补登录接口\"}]}"
   }
   const lines: string[] = []
   for (const name of names) {
@@ -699,7 +612,7 @@ function listText(s: Settings): string {
     }
     lines.push("- " + name + (count === "" ? "" : "(" + count + ")") + (desc === "" ? "" : ": " + desc))
   }
-  return "工作区流程(" + String(names.length) + " 条,目录 " + s.dir + "):\n" + lines.join("\n")
+  return "工作区编排(" + String(names.length) + " 条,目录 " + s.dir + "):\n" + lines.join("\n")
 }
 
 export function apply(ctx: Ctx, config?: any): void {
@@ -708,7 +621,7 @@ export function apply(ctx: Ctx, config?: any): void {
   ctx.tool(
     {
       name: LIST_TOOL,
-      summary: "列出工作区里定义好的流程(workflows/*.json);没有任何定义时会说明怎么写",
+      summary: "列出工作区里定义好的机器人派活编排(workflows/*.json);没有定义时说明怎么写",
       readOnly: true,
       timeoutMs: 30_000,
       input: { type: "object", properties: {} },
@@ -719,13 +632,13 @@ export function apply(ctx: Ctx, config?: any): void {
   ctx.tool(
     {
       name: SHOW_TOOL,
-      summary: "查看一条流程的步骤、条件、重试与超时设置;不确定跑不跑之前先看它",
+      summary: "查看一条派活编排:每一步派给谁、做什么、条件与重试;跑之前先看它",
       readOnly: true,
       timeoutMs: 30_000,
       input: {
         type: "object",
         required: ["name"],
-        properties: { name: { type: "string", description: "流程名(不带 .json)" } },
+        properties: { name: { type: "string", description: "编排名(不带 .json)" } },
       },
     },
     (args: any) => {
@@ -737,10 +650,11 @@ export function apply(ctx: Ctx, config?: any): void {
       } catch (err) {
         return { status: "error", content: errText(err) }
       }
-      const head = "流程「" + def.name + "」" + (def.description === "" ? "" : ":" + def.description)
+      const head = "编排「" + def.name + "」" + (def.description === "" ? "" : ":" + def.description)
       return {
         status: "ok",
-        content: head + "\n" + describeSteps(def) + "\n\n步骤里 " + '"$.' + '步骤id.字段" 会被替换成前一步的结果。',
+        content: head + "\n" + describeSteps(def) +
+          '\n\n步骤参数里整段 "$.步骤id.结果" 会被替换成前一步的结果;默认同步等待(wait:true)。',
       }
     },
   )
@@ -748,13 +662,13 @@ export function apply(ctx: Ctx, config?: any): void {
   ctx.tool(
     {
       name: RUN_TOOL,
-      summary: "跑一条流程并按步骤返回结果;步骤可以是工具、子代理或模型调用",
+      summary: "按顺序把编排里的任务派给项目组成员,并把每步结果拿回来",
       timeoutMs: 0,
       input: {
         type: "object",
         required: ["name"],
         properties: {
-          name: { type: "string", description: "流程名(不带 .json)" },
+          name: { type: "string", description: "编排名(不带 .json)" },
           input: { type: "object", description: "初始值表:键名不能和步骤 id 重名" },
           runId: { type: "string", description: "指定运行 id(续跑时用同一个)" },
           resume: { type: "boolean", description: "true 时从 runId 的检查点继续,跳过已完成的步骤" },
@@ -784,16 +698,15 @@ export function apply(ctx: Ctx, config?: any): void {
           resume: args && args.resume === true,
         })
       } catch (err) {
-        return { status: "error", content: "流程没有跑起来: " + errText(err) }
+        return { status: "error", content: "编排没有跑起来: " + errText(err) }
       }
-      const persisted = run.state.completed.length > 0
       return {
         status: run.failure === "" ? "ok" : "error",
-        content: resultText(def, run, persisted),
+        content: resultText(def, run, run.state.completed.length > 0),
         details: { runId: run.runId, completed: run.state.completed, skipped: run.state.skipped, results: run.results },
       }
     },
   )
 
-  ctx.log("workflow-helper 装配完成(定义目录 " + s.dir + ",子代理档案 " + s.agent + ")")
+  ctx.log("workflow-helper 装配完成(派活编排目录 " + s.dir + ")")
 }

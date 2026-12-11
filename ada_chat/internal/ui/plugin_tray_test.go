@@ -114,12 +114,12 @@ func TestPluginTrayOpensWorkflowPanel(t *testing.T) {
 	openPluginFromTray(t, tt, "流程编排")
 	// 面板文字是整段说明(不是可点击控件),所以按「节点文本包含」判断,
 	// 顺带确认它真的被打开成了弹窗,而不是落到插件列表。
-	if !containsNodeText(tt, "工作区流程") {
+	if !containsNodeText(tt, "工作区编排") {
 		t.Fatalf("流程编排弹窗没打开\n文本: %v", tt.Texts())
 	}
 	// 面板是可编辑的画布:有「新建」与三种步骤的入口,不是一张空列表。
 	shot(t, tt, "workflow-panel.png")
-	for _, want := range []string{"新建", "+ 工具步骤", "+ 子代理步骤", "+ 模型步骤", "保存"} {
+	for _, want := range []string{"新建", "+ 派活步骤", "保存", "删除"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("弹窗里应有 %q\n文本: %v", want, tt.Texts())
 		}
@@ -170,24 +170,24 @@ func TestWorkflowPanelShowsCanvasNodes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	def := `{"workflow":"pipe","description":"两步流水","steps":[
-	  {"id":"build","tool":"run_shell","args":{"command":"go build ./..."}},
-	  {"id":"notes","llm":{"prompt":"总结"}}]}`
+	def := `{"workflow":"pipe","description":"两步接力","steps":[
+	  {"id":"api","bot":"小B","task":"补登录接口"},
+	  {"id":"ui","bot":"小C","task":"接 $.api.result 做页面"}]}`
 	if err := os.WriteFile(filepath.Join(defDir, "pipe.json"), []byte(def), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run := `{"runId":"wf-1","workflow":"pipe","failed":"notes",
-	  "updatedAt":"2026-12-11T21:30:00Z","completed":["build"],"skipped":[]}`
+	run := `{"runId":"wf-1","workflow":"pipe","failed":"ui",
+	  "updatedAt":"2026-12-11T21:30:00Z","completed":["api"],"skipped":[]}`
 	if err := os.WriteFile(filepath.Join(runDir, "wf-1.json"), []byte(run), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	openPluginFromTray(t, tt, "流程编排")
-	if !containsNodeText(tt, "两步流水") {
+	if !containsNodeText(tt, "两步接力") {
 		t.Fatalf("画布应显示定义里的说明\n文本: %v", tt.Texts())
 	}
-	// 节点按顺序出现,且带上最近一次运行的结论:build 完成、notes 失败。
-	for _, want := range []string{"build", "tool:run_shell", "完成", "notes", "llm", "失败"} {
+	// 节点按顺序出现,每格写清「派给谁 + 做什么」,并带上最近一次运行的结论。
+	for _, want := range []string{"api", "小B", "补登录接口", "完成", "ui", "小C", "失败"} {
 		if !containsNodeText(tt, want) {
 			t.Fatalf("画布缺少 %q\n文本: %v", want, tt.Texts())
 		}

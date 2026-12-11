@@ -6,7 +6,7 @@
     <Column fill gap="0">
       <Row height="48" padding="0,16" justify="space-between" align="center">
         <Row gap="8" align="center">
-          <Text font-size="14" font-weight="600" a-bind:color="theme.fg">流程编排</Text>
+          <Text font-size="14" font-weight="600" a-bind:color="theme.fg">任务编排</Text>
           <Text font-size="10" single-line max-width="560" a-bind:color="state.hintColor">{{ state.hint }}</Text>
         </Row>
         <Row a-on:click="close" width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
@@ -15,13 +15,13 @@
       </Row>
       <Row fill gap="0" align="start">
         <Column width="210" fill-y gap="6" padding="10,10,10,10" border="1" a-bind:border-color="theme.border">
-          <Row padding="0,12" justify="space-between" align="center">
-            <Text font-size="11" font-weight="600" a-bind:color="theme.muted">工作区流程</Text>
+          <Row padding="0,8" justify="space-between" align="center">
+            <Text font-size="11" font-weight="600" a-bind:color="theme.muted">工作区编排</Text>
             <Button a-on:click="newFlow">新建</Button>
           </Row>
           <Scroll fill-y grow>
-            <Column gap="2" padding="0,8">
-              <Text a-if="state.flows.length === 0" font-size="11" padding="0,4" a-bind:color="theme.tertiary">还没有流程,点「新建」画一条</Text>
+            <Column gap="2">
+              <Text a-if="state.flows.length === 0" font-size="11" padding="0,8" a-bind:color="theme.tertiary">还没有编排,点「新建」画一条</Text>
               <Column a-for="f in state.flows" a-key="f.name" gap="1" padding="6,8" radius="6" transition="120"
                       a-bind:background="f.name === state.sel ? theme.border : theme.elevated" a-on:click="pick(f.name)">
                 <Row gap="6" align="center">
@@ -32,12 +32,11 @@
               </Column>
             </Column>
           </Scroll>
-          <Text a-if="state.error !== ''" font-size="10" padding="0,8" color="#c92a2a">{{ state.error }}</Text>
         </Column>
 
         <Column grow fill-y gap="8" padding="10,12,12,12">
           <Row gap="6" align="center">
-            <TextInput a-model="state.name" placeholder="流程名(字母/数字/点/下划线)" width="220" />
+            <TextInput a-model="state.name" placeholder="编排名(字母/数字/点/下划线)" width="220" />
             <TextInput a-model="state.desc" placeholder="一句话说明(可空)" grow />
             <PrimaryButton a-on:click="save">保存</PrimaryButton>
             <Button a-if="!state.confirmDel" a-on:click="askDelete">删除</Button>
@@ -48,21 +47,21 @@
           <Scroll grow fill-y fill-x clip radius="8" border="1" a-bind:border-color="theme.border" a-bind:background="theme.elevated">
             <Column gap="0" fill-x padding="6,16">
               <Column a-if="state.steps.length === 0" fill gap="6" padding="120,24,0,24" align="center">
-                <Text font-size="12" a-bind:color="theme.tertiary">这条流程还是空的</Text>
-                <Text font-size="11" a-bind:color="theme.muted">用下面「+ 工具 / 子代理 / 模型」加一步,节点会画在这块画布上</Text>
+                <Text font-size="12" a-bind:color="theme.tertiary">这条编排还是空的</Text>
+                <Text font-size="11" a-bind:color="theme.muted">用下面「+ 派活步骤」加一步:派给哪个成员、做什么</Text>
               </Column>
               <Column a-for="s in state.steps" a-key="s.key" fill-x gap="0" align="center">
                 <Column a-if="s.i > 0" width="2" height="18" a-bind:background="theme.border" />
-                <Row width="360" padding="8,10" radius="8" border="1" gap="6" cursor="pointer" transition="120"
+                <Row width="380" padding="8,10" radius="8" border="1" gap="8" cursor="pointer" transition="120"
                      a-bind:border-color="theme.border" a-bind:background="theme.elevated" a-on:click="pickStep(s.i)">
                   <Text font-size="12" a-bind:color="s.statusColor">{{ s.dot }}</Text>
                   <Column gap="2" grow>
                     <Row gap="6" align="center">
                       <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ s.id }}</Text>
-                      <Text font-size="10" a-bind:color="theme.tertiary">{{ s.kind }}</Text>
+                      <Text font-size="10" a-bind:color="theme.fg">{{ s.bot }}</Text>
                       <Text a-if="s.status !== ''" font-size="10" a-bind:color="s.statusColor">{{ s.status }}</Text>
                     </Row>
-                    <Text font-size="10" single-line a-bind:color="theme.tertiary">{{ s.preview }}</Text>
+                    <Text font-size="10" single-line a-bind:color="theme.tertiary">{{ s.task }}</Text>
                   </Column>
                 </Row>
               </Column>
@@ -70,24 +69,18 @@
           </Scroll>
 
           <Row gap="6" align="center">
-            <Button a-on:click="addStep('tool')">+ 工具步骤</Button>
-            <Button a-on:click="addStep('agent')">+ 子代理步骤</Button>
-            <Button a-on:click="addStep('llm')">+ 模型步骤</Button>
+            <Button a-on:click="addStep">+ 派活步骤</Button>
             <Button a-if="state.selStep >= 0" a-on:click="move(-1)">上移</Button>
             <Button a-if="state.selStep >= 0" a-on:click="move(1)">下移</Button>
             <Button a-if="state.selStep >= 0" a-on:click="removeStep">删步骤</Button>
           </Row>
-          <Text a-if="state.selStep < 0" font-size="10" a-bind:color="theme.muted">点画布上的节点:可以改 id、工具名/提示词与 args,再上移/下移/删除</Text>
-          <Column a-if="state.selStep >= 0" gap="4" padding="2,0">
-            <Row gap="6" align="center">
-              <TextInput a-model="state.editID" placeholder="步骤 id" width="180" />
-              <TextInput a-model="state.editBody" placeholder="工具名 / 提示词" grow />
-              <Button a-on:click="applyEdits">应用</Button>
-            </Row>
-            <Row gap="6" align="center">
-              <TextInput a-model="state.editArgs" placeholder="tool 的 args(JSON,可空)" grow />
-            </Row>
-          </Column>
+          <Text a-if="state.selStep < 0" font-size="10" a-bind:color="theme.muted">点画布上的节点:可以改成员、任务说明与 id,再上移/下移/删除</Text>
+          <Row a-if="state.selStep >= 0" gap="6" align="center">
+            <TextInput a-model="state.editID" placeholder="步骤 id" width="150" />
+            <TextInput a-model="state.editBot" placeholder="成员(id 或唯一名字)" width="220" />
+            <TextInput a-model="state.editTask" placeholder="任务说明(目标 / 范围 / 验收)" grow />
+            <Button a-on:click="applyEdits">应用</Button>
+          </Row>
         </Column>
       </Row>
       <Row padding="10,16" justify="end" gap="8" align="center">
@@ -98,9 +91,6 @@
 </template>
 <script lang="ts">
 import { reactive } from 'ada:surface'
-
-// 画布就是一条竖排节点链:引擎是顺序执行,节点顺序即执行顺序。
-// 连接条由模板画的(node.i > 0 时补一根),位置交给布局引擎,不需要绝对坐标。
 
 const STATUS_OK = '#2f9e44'
 const STATUS_FAIL = '#c92a2a'
@@ -121,12 +111,12 @@ export default {
       desc: '',
       selStep: -1,
       editID: '',
-      editBody: '',
-      editArgs: '',
+      editBot: '',
+      editTask: '',
       status: '',
       error: '',
       hint: '',
-      hintColor: '#868e96',
+      hintColor: IDLE_TEXT,
       confirmDel: false,
     })
 
@@ -135,63 +125,13 @@ export default {
       return null
     }
 
-    // loadDraft 从快照里取流程的步骤原始 JSON,再叠上面板自己的编辑状态。
-    function loadDraft(name) {
-      const f = flowOf(name)
-      state.sel = name
-      state.name = name
-      state.desc = f ? f.description : ''
-      state.selStep = -1
-      state.status = ''
-      state.confirmDel = false
-      const steps = f && Array.isArray(f.steps) ? f.steps : []
-      state.steps = steps.map((s, i) => ({
-        i: i,
-        key: name + '/' + i + '/' + s.id,
-        id: s.id,
-        kind: s.kind,
-        raw: s.raw || {},
-        preview: previewOf(s.raw || {}, s.kind),
-        status: statusOf(f, s.id),
-        statusColor: statusColorOf(f, s.id) || DOT_IDLE,
-        dot: '●',
-      }))
-    }
-
-    // reindex 只重排序号与 key:顺序变了要让模板按新顺序重画节点。
-    function reindex() {
-      for (let i = 0; i < state.steps.length; i++) {
-        state.steps[i].i = i
-        state.steps[i].key = state.sel + '/step/' + String(i)
-      }
-    }
-
-    // shortPath 只留末尾两段:标题栏放不下整条绝对路径,而用户只关心「哪个工作区」。
+    // shortPath 只留末尾两段:标题栏放不下整条绝对路径,用户只关心「哪个工作区」。
     function shortPath(p) {
-      const parts = String(p || '').split(/[\\\\/]/)
+      const parts = String(p || '').split(/[\\/]/)
       if (parts.length <= 2) return p
       return '…/' + parts.slice(-2).join('/')
     }
 
-    function previewOf(raw, kind) {
-      if (kind.indexOf('tool:') === 0 || raw.tool !== undefined) {
-        const args = raw.args && typeof raw.args === 'object' ? JSON.stringify(raw.args) : '{}'
-        return 'tool ' + String(raw.tool || '') + ' ' + args
-      }
-      if (raw.agent !== undefined) {
-        const spec = typeof raw.agent === 'string' ? { prompt: raw.agent } : raw.agent || {}
-        return 'agent ' + clip(String(spec.prompt || ''))
-      }
-      const spec = typeof raw.llm === 'string' ? { prompt: raw.llm } : raw.llm || {}
-      return 'llm ' + clip(String(spec.prompt || ''))
-    }
-
-    function clip(s) {
-      const chars = Array.from(s)
-      return chars.length > 60 ? chars.slice(0, 60).join('') + '…' : s
-    }
-
-    // statusOf 读最近一次运行的 completed/skipped/failed:只有三类事实,不猜。
     function statusOf(f, id) {
       if (!f || !f.run) return ''
       if (f.run.failed === id) return '失败'
@@ -205,12 +145,35 @@ export default {
       if (st === '失败') return STATUS_FAIL
       if (st === '跳过') return STATUS_SKIP
       if (st === '完成') return STATUS_OK
-      return ''
+      return DOT_IDLE
+    }
+
+    // loadDraft 取一条编排的步骤原始 JSON,叠上面板的编辑状态。
+    function loadDraft(name) {
+      const f = flowOf(name)
+      state.sel = name
+      state.name = name
+      state.desc = f ? f.description : ''
+      state.selStep = -1
+      state.status = ''
+      state.confirmDel = false
+      const steps = f && Array.isArray(f.steps) ? f.steps : []
+      state.steps = steps.map((s, i) => ({
+        i: i,
+        key: name + '/step/' + i,
+        id: s.id,
+        bot: String((s.raw && s.raw.bot) || ''),
+        task: String((s.raw && s.raw.task) || ''),
+        raw: s.raw || {},
+        status: statusOf(f, s.id),
+        statusColor: statusColorOf(f, s.id),
+        dot: '●',
+      }))
     }
 
     function apply(info) {
       if (!info) {
-        state.error = '宿主没有返回流程列表'
+        state.error = '宿主没有返回编排列表'
         return
       }
       state.flows = info.workflows || []
@@ -228,40 +191,40 @@ export default {
       loadDraft(name)
     }
 
+    function makeStep(i) {
+      const id = 's' + String(i + 1)
+      return { i: i, key: state.sel + '/step/' + i, id: id, bot: '', task: '',
+               raw: { id: id, bot: '', task: '' }, status: '', statusColor: DOT_IDLE, dot: '●' }
+    }
+
+    // reindex 只重排序号与 key:顺序变了要让模板按新顺序重画节点。
+    function reindex() {
+      for (let i = 0; i < state.steps.length; i++) {
+        state.steps[i].i = i
+        state.steps[i].key = state.sel + '/step/' + String(i)
+      }
+    }
+
     function newFlow() {
-      const name = 'flow-' + String(state.flows.length + 1)
+      const name = 'plan-' + String(state.flows.length + 1)
       state.sel = name
       state.name = name
       state.desc = ''
       state.selStep = -1
       state.confirmDel = false
-      state.status = '还没有保存:加一步然后点「保存」'
-      state.steps = [makeStep('tool', 0)]
+      state.status = '还没有保存:填好成员与任务再点「保存」'
+      state.steps = [makeStep(0)]
       reindex()
     }
 
-    function makeStep(kind, i) {
-      const id = 's' + String(i + 1)
-      const raw = kind === 'tool'
-        ? { id: id, tool: 'read_file', args: { path: '' } }
-        : kind === 'agent'
-          ? { id: id, agent: { prompt: '' } }
-          : { id: id, llm: { prompt: '' } }
-      const stepKind = kind === 'tool' ? 'tool:' + raw.tool : kind === 'agent' ? 'agent' : 'llm'
-      return { i: i, key: state.sel + '/' + i + '/' + id, id: id, kind: stepKind, raw: raw,
-               preview: previewOf(raw, stepKind), status: '', statusColor: DOT_IDLE, dot: '●' }
-    }
-
-    function addStep(kind) {
-      // 新 id 取一个没被占用的 s<n>,避免和人手写的 id 撞车。
+    function addStep() {
       const used = {}
       for (const s of state.steps) used[s.id] = true
       let n = state.steps.length + 1
       while (used['s' + String(n)]) n += 1
-      const step = makeStep(kind, state.steps.length)
+      const step = makeStep(state.steps.length)
       step.id = 's' + String(n)
       step.raw.id = step.id
-      step.key = state.sel + '/' + state.steps.length + '/' + step.id
       state.steps.push(step)
       state.status = '加了 ' + step.id + ',记得点「保存」'
       reindex()
@@ -271,26 +234,26 @@ export default {
       state.selStep = i
       const s = state.steps[i]
       state.editID = s.id
-      if (s.kind.indexOf('tool:') === 0) {
-        state.editBody = String(s.raw.tool || '')
-        state.editArgs = s.raw.args && typeof s.raw.args === 'object' ? JSON.stringify(s.raw.args) : '{}'
-      } else if (s.kind === 'agent') {
-        const spec = typeof s.raw.agent === 'string' ? { prompt: s.raw.agent } : s.raw.agent || {}
-        state.editBody = String(spec.prompt || '')
-        state.editArgs = ''
-      } else {
-        const spec = typeof s.raw.llm === 'string' ? { prompt: s.raw.llm } : s.raw.llm || {}
-        state.editBody = String(spec.prompt || '')
-        state.editArgs = ''
-      }
+      state.editBot = s.bot
+      state.editTask = s.task
     }
 
     function applyEdits() {
       if (state.selStep < 0) return
       const s = state.steps[state.selStep]
       const id = state.editID.trim()
+      const bot = state.editBot.trim()
+      const task = state.editTask.trim()
       if (id === '') {
         state.status = '步骤 id 不能为空'
+        return
+      }
+      if (bot === '') {
+        state.status = '要写派给哪个成员(id 或唯一名字)'
+        return
+      }
+      if (task === '') {
+        state.status = '任务说明不能为空:写目标 / 范围 / 验收'
         return
       }
       for (const other of state.steps) {
@@ -300,22 +263,11 @@ export default {
         }
       }
       s.id = id
+      s.bot = bot
+      s.task = task
       s.raw.id = id
-      if (s.kind.indexOf('tool:') === 0) {
-        s.raw.tool = state.editBody.trim()
-        try {
-          s.raw.args = state.editArgs.trim() === '' ? {} : JSON.parse(state.editArgs)
-        } catch (e) {
-          state.status = 'args 不是合法 JSON'
-          return
-        }
-        s.kind = 'tool:' + s.raw.tool
-      } else if (s.kind === 'agent') {
-        s.raw.agent = { prompt: state.editBody }
-      } else {
-        s.raw.llm = { prompt: state.editBody }
-      }
-      s.preview = previewOf(s.raw, s.kind)
+      s.raw.bot = bot
+      s.raw.task = task
       s.key = state.sel + '/step/' + String(state.selStep)
       state.status = '已改 ' + id + ',记得点「保存」'
     }
@@ -340,12 +292,14 @@ export default {
       reindex()
     }
 
-    // clean 把面板的展示字段剥掉,只留定义文件要的原始字段。
+    // clean 只留定义文件要的字段:展示字段一律剥掉。
     function clean() {
       const out = []
       for (const s of state.steps) {
         const raw = Object.assign({}, s.raw)
         raw.id = s.id
+        raw.bot = s.bot
+        raw.task = s.task
         out.push(raw)
       }
       return out
@@ -360,14 +314,12 @@ export default {
           steps: clean(),
         })
         apply(info)
-        state.status = '已保存 ' + state.name.trim()
-        if (info && info.workflows && info.workflows.length > 0) {
-          // 保存后按服务端算出的规范名重新选中:避免「文件名」与「workflow 字段」两套名字。
-          let sel = state.name.trim()
+        let sel = state.name.trim()
+        if (info && info.workflows) {
           for (const f of info.workflows) if (f.name === sel) sel = f.name
-          loadDraft(sel)
-          state.status = '已保存 ' + sel
         }
+        loadDraft(sel)
+        state.status = '已保存 ' + sel
       } catch (e) {
         state.status = '保存失败: ' + String(e)
       }

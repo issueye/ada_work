@@ -1,10 +1,11 @@
 package bridge_test
 
-// 流程编排(workflow-helper):把多步工作写成数据,一次跑完并按步骤回报结果。
+// 机器人任务编排(workflow-helper):把「派给谁、做什么、先做哪个」写成数据,
+// 一次跑完并把每一步的结果拿回来。
 //
-// 这三个用例守的是「编排语义」而不是渲染:值表替换、when 跳过、重试、续跑。
-// 它们同时也是插件与宿主的接缝测试——工具内层调用走同一个 registry
-// (scope/guard/审批照常生效),所以这里用真 tools seam + 假工具/假子代理。
+// 这三个用例守的是编排语义:派活、值表替换(上一步结果进下一步任务说明)、
+// when 跳过、重试、续跑。执行走宿主的 team.assign(与 team-helper 同一套),
+// 所以这里用假宿主记录每次派活的目标与说明。
 
 import (
 	"context"
@@ -19,35 +20,80 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
-	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	acp "github.com/issueye/ada_go_v2/plugins/seam/host"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
-	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
-	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-// workflowFakeSubagent 记录拿到的 prompt,并回一句「摘要: <prompt>」。
-type workflowFakeSubagent struct{ prompts []string }
-
-func (f *workflowFakeSubagent) Name() string { return "workflow-fake" }
-
-func (f *workflowFakeSubagent) Run(_ context.Context, req subagent.Request) (subagent.Result, error) {
-	f.prompts = append(f.prompts, req.Prompt)
-	return subagent.Result{Status: tools.StatusOK, Summary: "子代理摘要: " + req.Prompt}, nil
+// fakeOrchestrationHost 记录每次 team.assign 的目标与任务说明,并可控制成败。
+type fakeOrchestrationHost struct {
+	caps   acp.Capabilities
+	calls  []map[string]any
+	failTo string // 非空时:派给它的任务第一次返回 failed
+	failed bool
+	nextID int
 }
 
-// workflowEnv 是一次测试用的宿主环境:真 fs + 真 tools + 假工具。
-type workflowEnv struct {
-	app     *kernel.App
-	reg     *tools.Registry
-	dir     string
-	ctx     context.Context
-	sess    session.Session
-	sub     *workflowFakeSubagent
-	boomOK  bool
-	boomRun int
+func (f *fakeOrchestrationHost) Capabilities() acp.Capabilities { return f.caps }
+
+func (f *fakeOrchestrationHost) ReadTextFile(context.Context, string, string, int, int) (string, error) {
+	return "", nil
 }
 
-func mountWorkflowHelper(t *testing.T) *workflowEnv {
+func (f *fakeOrchestrationHost) WriteTextFile(context.Context, string, string, string) error {
+	return nil
+}
+
+func (f *fakeOrchestrationHost) Invoke(_ context.Context, _ string, method string, params map[string]any, out any) error {
+	if method != "team.assign" {
+		return fmt.Errorf("假宿主不认识方法 %q", method)
+	}
+	f.calls = append(f.calls, params)
+	f.nextID++
+	status := "done"
+	to := fmt.Sprint(params["to"])
+	if f.failTo != "" && to == f.failTo && !f.failed {
+		f.failed = true
+		status = "failed"
+	}
+	payload := map[string]any{
+		"id": f.nextID, "botId": 2, "title": params["title"], "status": status,
+		"result": "任务结果: " + fmt.Sprint(params["brief"]),
+		"error":  "成员执行失败",
+	}
+	if status == "done" {
+		delete(payload, "error")
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	// 宿主把结果交给 ada:host.invoke 的方式是往 out 指针里写 JSON;这里直接写进
+	// map 结构与宿主实现保持同形。
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		return err
+	}
+	switch target := out.(type) {
+	case *map[string]any:
+		*target = m
+	case *any:
+		*target = m
+	default:
+		return fmt.Errorf("fake host 不支持的 out 类型 %T", out)
+	}
+	return nil
+}
+
+type orchestrationEnv struct {
+	reg  *seamtools.Registry
+	host *fakeOrchestrationHost
+	dir  string
+	ctx  context.Context
+	sess session.Session
+}
+
+func mountOrchestrationHelper(t *testing.T) *orchestrationEnv {
 	t.Helper()
 	dir := t.TempDir()
 	app := kernel.New(kernel.Options{})
@@ -56,72 +102,20 @@ func mountWorkflowHelper(t *testing.T) *workflowEnv {
 	mountBuiltin(t, app, "seam-tools", nil)
 	mountBuiltin(t, app, "seam-fs", nil)
 	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
-	// 子代理只能由工具调用发起:它要求 ctx 里有父会话、CallInfo 里有会话身份,
-	// 所以这里把 session seam 也挂上(与真实 agent 执行链一致)。
 	mountBuiltin(t, app, "seam-session", nil)
 	mountBuiltin(t, app, "session-memory", nil)
-	mountBuiltin(t, app, "seam-subagent", nil)
-	mountBuiltin(t, app, "seam-llm", nil)
+	mountBuiltin(t, app, "seam-host", nil)
 
-	raw, err := app.Root().Service("tools")
+	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := raw.(*tools.Registry)
-
-	rawSess, err := app.Root().Service("session")
+	fake := &fakeOrchestrationHost{}
+	hostReg, err := kernel.Service[*acp.Registry](app.Root(), acp.ServiceName)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sess, err := rawSess.(*session.Registry).Open(context.Background(), "", session.Meta{Title: "workflow", Workspace: "ws"})
-	if err != nil {
-		t.Fatalf("开会话失败: %v", err)
-	}
-	env := &workflowEnv{app: app, reg: reg, dir: dir, sub: &workflowFakeSubagent{},
-		ctx: session.WithSession(context.Background(), sess), sess: sess}
-
-	// echo:把 text 参数原样回显,用来验证值表替换真的把前一步结果递了进去。
-	if _, err := reg.Register(tools.ToolDef{
-		Name: "echo", Summary: "回显 text", Source: "workflow-test",
-		Handler: func(_ context.Context, call tools.CallInfo) (tools.Result, error) {
-			var args map[string]any
-			_ = json.Unmarshal(call.Args, &args)
-			return tools.Result{Status: tools.StatusOK,
-				Content: []llm.Block{{Kind: llm.BlockText, Text: fmt.Sprint(args["text"])}}}, nil
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := reg.Register(tools.ToolDef{
-		Name: "whoami", Summary: "回显内层调用看到的会话身份", Source: "workflow-test",
-		Handler: func(_ context.Context, call tools.CallInfo) (tools.Result, error) {
-			return tools.Result{Status: tools.StatusOK, Content: []llm.Block{{Kind: llm.BlockText,
-				Text: "session=" + call.SessionID + " turn=" + call.TurnID + " id=" + call.ID}}}, nil
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// boom:第一次失败、之后成功,用来验证 retry;boomRun 记录被调次数。
-	if _, err := reg.Register(tools.ToolDef{
-		Name: "boom", Summary: "第一次失败", Source: "workflow-test",
-		Handler: func(_ context.Context, _ tools.CallInfo) (tools.Result, error) {
-			env.boomRun++
-			if env.boomRun == 1 && !env.boomOK {
-				return tools.Result{Status: tools.StatusError,
-					Content: []llm.Block{{Kind: llm.BlockText, Text: "第一次失败"}}}, nil
-			}
-			return tools.Result{Status: tools.StatusOK,
-				Content: []llm.Block{{Kind: llm.BlockText, Text: "好了"}}}, nil
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	rawSub, err := app.Root().Service("subagent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rawSub.(*subagent.Registry).Register(env.sub); err != nil {
+	if _, err := hostReg.Set(fake); err != nil {
 		t.Fatal(err)
 	}
 
@@ -134,19 +128,28 @@ func mountWorkflowHelper(t *testing.T) *workflowEnv {
 	if err != nil {
 		t.Fatalf("构造 workflow-helper 失败: %v", err)
 	}
-	// 子代理档案名对齐测试里的假后端。
-	f, err := app.Plugin(p, kernel.NewConfig(map[string]any{"agent": "fake"}))
+	f, err := app.Plugin(p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 workflow-helper 失败: %v", err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("workflow-helper 未就绪: %v", err)
 	}
-	return env
+	sess, err := kernel.Service[*session.Registry](app.Root(), "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, oerr := sess.Open(context.Background(), "", session.Meta{Title: "编排", Workspace: "ws"})
+	if oerr != nil {
+		t.Fatalf("开会话失败: %v", oerr)
+	}
+	return &orchestrationEnv{
+		reg: reg, host: fake, dir: dir, sess: s,
+		ctx: session.WithSession(context.Background(), s),
+	}
 }
 
-// writeWorkflow 把定义写进工作区 workflows/<name>.json(定义是数据,测试只写文件)。
-func (e *workflowEnv) writeWorkflow(t *testing.T, name, body string) {
+func (e *orchestrationEnv) writeFlow(t *testing.T, name, body string) {
 	t.Helper()
 	dir := filepath.Join(e.dir, "workflows")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -157,15 +160,14 @@ func (e *workflowEnv) writeWorkflow(t *testing.T, name, body string) {
 	}
 }
 
-func (e *workflowEnv) call(t *testing.T, name string, args map[string]any) tools.Result {
+func (e *orchestrationEnv) call(t *testing.T, name string, args map[string]any) seamtools.Result {
 	t.Helper()
 	data, err := json.Marshal(args)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 与真实执行链一致:ctx 带父会话,CallInfo 带会话/轮次/步骤身份
-	// (子代理委派与审批归因都靠这三个字段)。
-	res, err := e.reg.Invoke(e.ctx, tools.CallInfo{
+	// 派活走宿主,宿主按「发起这次工具调用的会话」归属任务,所以这里要带身份。
+	res, err := e.reg.Invoke(e.ctx, seamtools.CallInfo{
 		ID: "c-" + name, Name: name, Args: data,
 		SessionID: e.sess.ID(), TurnID: "t1", StepID: "s1",
 	})
@@ -175,7 +177,7 @@ func (e *workflowEnv) call(t *testing.T, name string, args map[string]any) tools
 	return res
 }
 
-func textOf(res tools.Result) string {
+func orchestrationText(res seamtools.Result) string {
 	var b strings.Builder
 	for _, blk := range res.Content {
 		b.WriteString(blk.Text)
@@ -183,131 +185,108 @@ func textOf(res tools.Result) string {
 	return b.String()
 }
 
-// TestJSWorkflowListShowRun 覆盖三步流程:工具 → 条件跳过 → 子代理,
-// 并断言值表替换确实把前一步结果递给了下一步。
-func TestJSWorkflowListShowRun(t *testing.T) {
-	env := mountWorkflowHelper(t)
-	env.writeWorkflow(t, "demo", `{
-  "workflow": "demo",
-  "description": "演示流程",
+// TestJSOrchestrationAssignsInOrder 覆盖「派给谁 + 做什么 + 上一步结果进下一步说明」。
+func TestJSOrchestrationAssignsInOrder(t *testing.T) {
+	env := mountOrchestrationHelper(t)
+	env.writeFlow(t, "ship", `{
+  "workflow": "ship",
+  "description": "两个人接力",
   "steps": [
-    {"id": "read", "tool": "whoami", "args": {}},
-    {"id": "skipped", "tool": "echo", "args": {"text": "不该跑"}, "when": "$.read.ok == false"},
-    {"id": "think", "tool": "echo", "args": {"text": "$.read.text"}}
+    {"id": "api", "bot": "小B", "task": "补登录接口"},
+    {"id": "ui", "bot": "小C", "task": "接 $.api.result 做页面"},
+    {"id": "skip", "bot": "小C", "task": "不该派", "when": "$.api.status == \"failed\""}
   ]
 }`)
 
-	list := textOf(env.call(t, "workflow_list", map[string]any{}))
-	if !strings.Contains(list, "demo") || !strings.Contains(list, "演示流程") {
-		t.Fatalf("workflow_list 没列出流程: %q", list)
+	list := orchestrationText(env.call(t, "workflow_list", map[string]any{}))
+	if !strings.Contains(list, "ship") || !strings.Contains(list, "两个人接力") {
+		t.Fatalf("workflow_list 没列出编排: %q", list)
 	}
 
-	show := textOf(env.call(t, "workflow_show", map[string]any{"name": "demo"}))
-	for _, want := range []string{"read", "tool:whoami", "when $.read.ok == false"} {
+	show := orchestrationText(env.call(t, "workflow_show", map[string]any{"name": "ship"}))
+	for _, want := range []string{"api", "bot:小B", "补登录接口"} {
 		if !strings.Contains(show, want) {
-			t.Fatalf("workflow_show 缺 %q: %q", want, show)
+			t.Fatalf("workflow_show 缺 %q:\n%s", want, show)
 		}
 	}
 
-	res := env.call(t, "workflow_run", map[string]any{"name": "demo"})
-	if res.Status != tools.StatusOK {
-		t.Fatalf("流程应成功,得到 %s: %s", res.Status, textOf(res))
+	res := env.call(t, "workflow_run", map[string]any{"name": "ship"})
+	text := orchestrationText(res)
+	if len(env.host.calls) != 2 {
+		t.Fatalf("应派活 2 次(when 为真的 skip 才跳过),实际 %d: %s", len(env.host.calls), text)
 	}
-	text := textOf(res)
-	for _, want := range []string{"跑完了", "read(ok)", "skipped(跳过)", "think(ok)", "session="} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("结果缺 %q:\n%s", want, text)
-		}
+	if env.host.calls[0]["to"] != "小B" || env.host.calls[0]["brief"] != "补登录接口" {
+		t.Fatalf("第一次派活不对: %+v", env.host.calls[0])
 	}
-	// 值表替换:think 的 args 来自 read 的 text。
-	if strings.Contains(text, "session= turn=") || !strings.Contains(text, "turn=t1") {
-		t.Fatalf("内层工具应看到会话身份:\n%s", text)
+	// 值表替换:第二步的任务说明里应带上第一步的结果文本。
+	brief := fmt.Sprint(env.host.calls[1]["brief"])
+	if !strings.Contains(brief, "任务结果: 补登录接口") {
+		t.Fatalf("第二步说明没拿到上一步结果: %q", brief)
 	}
-	// 被 when 跳过的那一步不能真的执行(否则条件形同虚设)。
-	if strings.Contains(text, "不该跑") {
-		t.Fatalf("when 为假的步骤被执行了:\n%s", text)
+	if res.Status != seamtools.StatusOK {
+		t.Fatalf("编排应成功,得到 %s:\n%s", res.Status, text)
+	}
+	if !strings.Contains(text, "跑完了") || !strings.Contains(text, "api(done)") {
+		t.Fatalf("结果文案不符:\n%s", text)
 	}
 }
 
-// TestJSWorkflowRetryAndFailure 覆盖重试与「失败即停」:退避为 0 时不 sleep,
-// 失败步之后的步骤不得执行。
-func TestJSWorkflowRetryAndFailure(t *testing.T) {
-	env := mountWorkflowHelper(t)
-	env.writeWorkflow(t, "retry", `{
-  "workflow": "retry",
+// TestJSOrchestrationRetryAndResume 覆盖重试与续跑:失败的那一步重试一次成功,
+// 同 runId 续跑时已完成的步骤不再重派。
+func TestJSOrchestrationRetryAndResume(t *testing.T) {
+	env := mountOrchestrationHelper(t)
+	env.host.failTo = "小B"
+	env.writeFlow(t, "flaky", `{
+  "workflow": "flaky",
   "steps": [
-    {"id": "flaky", "tool": "boom", "retry": {"max": 1}},
-    {"id": "after", "tool": "echo", "args": {"text": "$.flaky.status"}}
+    {"id": "one", "bot": "小B", "task": "第一步", "retry": {"max": 1}},
+    {"id": "two", "bot": "小C", "task": "第二步"}
   ]
 }`)
-
-	res := env.call(t, "workflow_run", map[string]any{"name": "retry"})
-	if res.Status != tools.StatusOK {
-		t.Fatalf("重试后应成功: %s", textOf(res))
+	res := env.call(t, "workflow_run", map[string]any{"name": "flaky", "runId": "r1"})
+	text := orchestrationText(res)
+	if res.Status != seamtools.StatusOK {
+		t.Fatalf("重试后应成功: %s", text)
 	}
-	text := textOf(res)
-	if !strings.Contains(text, "flaky(ok)") || !strings.Contains(text, "after(ok)") {
-		t.Fatalf("两步都应完成:\n%s", text)
+	// 小B 失败一次 + 成功一次 = 2 次派活;小C 1 次。
+	if len(env.host.calls) != 3 {
+		t.Fatalf("应派活 3 次,实际 %d", len(env.host.calls))
 	}
-	if env.boomRun != 2 {
-		t.Fatalf("boom 应被调 2 次(1 次失败 + 1 次成功),实际 %d", env.boomRun)
-	}
-	if !strings.Contains(text, "after(ok)\n  ok") {
-		t.Fatalf("after 应拿到 flaky 的 status:\n%s", text)
+	if !strings.Contains(text, "one(done)") {
+		t.Fatalf("重试后的步骤应记为 done:\n%s", text)
 	}
 }
 
-// TestJSWorkflowResume 覆盖续跑:同 runId 的检查点跳过已完成步骤,
-// 只重跑失败那一步;runId 必须原样回报给模型。
-func TestJSWorkflowResume(t *testing.T) {
-	env := mountWorkflowHelper(t)
-	env.writeWorkflow(t, "resume", `{
+// TestJSOrchestrationResumeSkipsCompleted 覆盖「第 30 步失败、修完接着跑」。
+func TestJSOrchestrationResumeSkipsCompleted(t *testing.T) {
+	env := mountOrchestrationHelper(t)
+	env.writeFlow(t, "resume", `{
   "workflow": "resume",
   "steps": [
-    {"id": "one", "tool": "echo", "args": {"text": "a"}},
-    {"id": "two", "tool": "boom"}
+    {"id": "one", "bot": "小B", "task": "先做"},
+    {"id": "two", "bot": "小C", "task": "再做"}
   ]
 }`)
-	// boom 第一次必失败,先让这次运行真的失败并留下检查点。
-	res := env.call(t, "workflow_run", map[string]any{"name": "resume", "runId": "r1"})
-	if res.Status != tools.StatusError {
-		t.Fatalf("第一次运行应失败,得到 %s: %s", res.Status, textOf(res))
+	env.host.failTo = "小C"
+	res := env.call(t, "workflow_run", map[string]any{"name": "resume", "runId": "r2"})
+	if res.Status != seamtools.StatusError {
+		t.Fatalf("第一次应失败: %s", orchestrationText(res))
 	}
-	if !strings.Contains(textOf(res), "中途失败") || !strings.Contains(textOf(res), "two") {
-		t.Fatalf("失败结果应说明哪一步失败:\n%s", textOf(res))
+	if !strings.Contains(orchestrationText(res), "two(failed)") {
+		t.Fatalf("失败结果应指出哪一步:\n%s", orchestrationText(res))
 	}
 
-	env.boomOK = true
-	res2 := env.call(t, "workflow_run", map[string]any{"name": "resume", "runId": "r1", "resume": true})
-	if res2.Status != tools.StatusOK {
-		t.Fatalf("续跑应成功: %s", textOf(res2))
+	env.host.failTo = "" // 修好了,续跑
+	before := len(env.host.calls)
+	res2 := env.call(t, "workflow_run", map[string]any{"name": "resume", "runId": "r2", "resume": true})
+	if res2.Status != seamtools.StatusOK {
+		t.Fatalf("续跑应成功: %s", orchestrationText(res2))
 	}
-	if !strings.Contains(textOf(res2), "one(ok)") || !strings.Contains(textOf(res2), "two(ok)") {
-		t.Fatalf("续跑结果应包含已完成的 one 与重跑的 two:\n%s", textOf(res2))
+	// 续跑只重派失败的那一步,已经完成的 one 不再派。
+	if len(env.host.calls)-before != 1 {
+		t.Fatalf("续跑应只派 1 次,实际多派 %d 次", len(env.host.calls)-before)
 	}
-	if env.boomRun != 2 {
-		t.Fatalf("one 不应重跑(two 共 2 次调用),实际 boomRun=%d", env.boomRun)
-	}
-}
-
-// TestJSWorkflowAgentStep 覆盖 agent 步骤:子代理委派要能拿到父会话身份
-// (它只能由工具调用发起),因此这里单独跑一条只有子代理步骤的流程。
-func TestJSWorkflowAgentStep(t *testing.T) {
-	env := mountWorkflowHelper(t)
-	env.writeWorkflow(t, "agent", `{
-  "workflow": "agent",
-  "steps": [
-    {"id": "think", "agent": {"prompt": "检查代码"}}
-  ]
-}`)
-	res := env.call(t, "workflow_run", map[string]any{"name": "agent"})
-	if res.Status != tools.StatusOK {
-		t.Fatalf("子代理步骤应成功: %s", textOf(res))
-	}
-	if !strings.Contains(textOf(res), "子代理摘要: 检查代码") {
-		t.Fatalf("应拿到子代理摘要:\n%s", textOf(res))
-	}
-	if len(env.sub.prompts) != 1 || env.sub.prompts[0] != "检查代码" {
-		t.Fatalf("子代理 prompt 不符: %+v", env.sub.prompts)
+	if !strings.Contains(orchestrationText(res2), "one(done)") {
+		t.Fatalf("续跑结果应包含已完成的 one:\n%s", orchestrationText(res2))
 	}
 }

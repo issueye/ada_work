@@ -8,8 +8,7 @@
     "required": [
       "tools",
       "fs",
-      "subagent",
-      "llm"
+      "host"
     ]
   },
   "ui": {

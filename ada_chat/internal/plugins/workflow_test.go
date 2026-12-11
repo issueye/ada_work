@@ -24,9 +24,9 @@ func writeWorkflowFixture(t *testing.T, ws string) {
   "workflow": "release-check",
   "description": "发布前检查",
   "steps": [
-    {"id": "build", "tool": "run_shell", "args": {"command": "go build ./..."}},
-    {"id": "review", "agent": {"prompt": "$.build.text"}},
-    {"id": "notes", "llm": {"prompt": "总结"}}
+    {"id": "build", "bot": "小B", "task": "跑构建"},
+    {"id": "review", "bot": "小C", "task": "看 $.build.result"},
+    {"id": "notes", "bot": "小A", "task": "总结"}
   ]
 }`
 	if err := os.WriteFile(filepath.Join(defDir, "release-check.json"), []byte(def), 0o644); err != nil {
@@ -92,7 +92,7 @@ func TestWorkflowHostServices(t *testing.T) {
 	if ok.Description != "发布前检查" {
 		t.Fatalf("描述不符: %q", ok.Description)
 	}
-	if len(ok.Steps) != 3 || ok.Steps[0].Kind != "tool:run_shell" || ok.Steps[1].Kind != "agent" || ok.Steps[2].Kind != "llm" {
+	if len(ok.Steps) != 3 || ok.Steps[0].Kind != "bot:小B" || ok.Steps[1].Kind != "bot:小C" || ok.Steps[2].Kind != "bot:小A" {
 		t.Fatalf("步骤动作类型不符: %+v", ok.Steps)
 	}
 	if ok.Steps[0].ID != "build" || ok.Steps[1].ID != "review" {
@@ -128,8 +128,8 @@ func TestWorkflowHostSave(t *testing.T) {
 	h, ws := scheduleHost(t)
 
 	steps := []json.RawMessage{
-		json.RawMessage(`{"id":"build","tool":"run_shell","args":{"command":"go build ./..."}}`),
-		json.RawMessage(`{"id":"notes","llm":{"prompt":"总结"}}`),
+		json.RawMessage(`{"id":"build","bot":"小B","task":"跑构建"}`),
+		json.RawMessage(`{"id":"notes","bot":"小A","task":"总结"}`),
 	}
 	info, err := h.workflowSave(WorkflowSaveInput{Name: "nightly", Description: "夜间检查", Steps: steps})
 	if err != nil {
@@ -163,15 +163,20 @@ func TestWorkflowHostSave(t *testing.T) {
 		t.Fatal("名字带空格应拒绝")
 	}
 	if _, err := h.workflowSave(WorkflowSaveInput{Name: "dup", Steps: []json.RawMessage{
-		json.RawMessage(`{"id":"a","tool":"run_shell"}`),
-		json.RawMessage(`{"id":"a","tool":"read_file"}`),
+		json.RawMessage(`{"id":"a","bot":"小B","task":"一"}`),
+		json.RawMessage(`{"id":"a","bot":"小C","task":"二"}`),
 	}}); err == nil {
 		t.Fatal("重复 id 应拒绝")
 	}
-	if _, err := h.workflowSave(WorkflowSaveInput{Name: "multi", Steps: []json.RawMessage{
-		json.RawMessage(`{"id":"a","tool":"run_shell","llm":{"prompt":"x"}}`),
+	if _, err := h.workflowSave(WorkflowSaveInput{Name: "nobot", Steps: []json.RawMessage{
+		json.RawMessage(`{"id":"a","task":"没写派给谁"}`),
 	}}); err == nil {
-		t.Fatal("一步里同时给 tool 与 llm 应拒绝")
+		t.Fatal("缺 bot 应拒绝")
+	}
+	if _, err := h.workflowSave(WorkflowSaveInput{Name: "notask", Steps: []json.RawMessage{
+		json.RawMessage(`{"id":"a","bot":"小B"}`),
+	}}); err == nil {
+		t.Fatal("缺 task 应拒绝")
 	}
 
 	// 删除:文件消失,快照回到空列表。
