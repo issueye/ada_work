@@ -55,7 +55,7 @@ func TestCreateSkillForBot(t *testing.T) {
 	list := a.SkillsForBot(a.BotByID(1))
 	found := false
 	for _, s := range list {
-		if s.ID == "pdf" && s.Scope == SkillScopeBotDir {
+		if s.ID == "pdf" && s.Scope == SkillScopeBot {
 			found = true
 		}
 	}
@@ -88,7 +88,7 @@ func TestCreateSkillForTeamWritesTeamHome(t *testing.T) {
 		list := a.SkillsForBot(a.BotByID(m.BotID))
 		found := false
 		for _, s := range list {
-			if s.ID == "pm-flow" && s.Scope == SkillScopeTeamDir {
+			if s.ID == "pm-flow" && s.Scope == SkillScopeTeam {
 				found = true
 			}
 		}
@@ -133,7 +133,7 @@ func TestCreateSkillForTeamMembersWritesEachBot(t *testing.T) {
 	// 每个成员只看得到自己那一份(组里没有别的技能)。
 	for _, bid := range []int{2, 3} {
 		list := a.SkillsForBot(a.BotByID(bid))
-		if len(list) != 1 || list[0].Scope != SkillScopeBotDir {
+		if len(list) != 1 || list[0].Scope != SkillScopeBot {
 			t.Fatalf("成员 #%d 应只看到自己那份私有技能: %+v", bid, list)
 		}
 	}

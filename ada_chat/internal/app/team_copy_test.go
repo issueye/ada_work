@@ -226,3 +226,22 @@ func TestTaskMemoryStaysInBotHome(t *testing.T) {
 	}
 	finishCopyTask(t, a, task, "完成")
 }
+
+// TestCopyTaskKeepsProjectSkills 守住「项目自带技能要进副本」:任务进程在副本里跑,
+// 项目 .ada/skills 不复制的话 skill_list 会少东西。
+func TestCopyTaskKeepsProjectSkills(t *testing.T) {
+	a, tm, leader, member, ws := copyTaskFixture(t)
+	if err := os.MkdirAll(filepath.Join(ws, ".ada", "skills", "proj-one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, ".ada", "skills", "proj-one", "SKILL.md"), []byte("# proj"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "技能", "x", "", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(task.CopyPath, ".ada", "skills", "proj-one", "SKILL.md")); err != nil || string(got) != "# proj" {
+		t.Fatalf("项目自带技能应复制进副本: %v %s", err, got)
+	}
+}

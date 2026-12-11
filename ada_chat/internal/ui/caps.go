@@ -129,7 +129,7 @@ func (u *UI) capsCard(c *mui.Context, tk *theme.Tokens, bot *app.Bot, tools, plu
 			u.capsRow(c, tk, "tools", "工具", lucide.Wrench(),
 				toolNames(bot), tools, "agent 在 ACP initialize 里报告的工具;「—」表示机器人没报告(未启动或不是 ada)")
 			u.capsRow(c, tk, "skills", "技能", lucide.Sparkles(),
-				skillNames(skills), len(skills), "扫描工作区/项目组的 skills/、.ada/skills 与该机器人私有的 .ada/bot-skills/<id>,每个含 SKILL.md 的目录算一个")
+				skillNames(skills), len(skills), "扫描项目目录的 skills/、.ada/skills,组家目录与机器人家目录的 skills/,每个含 SKILL.md 的目录算一个")
 			u.capsRow(c, tk, "plugins", "插件", lucide.Puzzle(),
 				pluginNames(bot), plugins, "agent 进程装配的插件(fiber);「—」表示机器人没报告(未启动或不是 ada)")
 		})
@@ -223,9 +223,12 @@ func skillNames(skills []app.SkillInfo) []string {
 		if s.Description != "" {
 			name += " · " + app.Clip(s.Description, 24)
 		}
-		// 私有技能必须能一眼看出来:它只在某一个机器人身上生效。
-		if s.Scope == app.SkillScopeBotDir {
+		// 作用域要能一眼看出来:私有只在这一个机器人身上生效,组技能全组共享。
+		switch s.Scope {
+		case app.SkillScopeBot:
 			name += "（私有）"
+		case app.SkillScopeTeam:
+			name += "（项目组）"
 		}
 		out = append(out, name)
 	}

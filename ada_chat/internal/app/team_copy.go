@@ -102,8 +102,14 @@ func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 		_ = os.RemoveAll(dst)
 		return err
 	}
-	// 技能不再跟着副本走:项目技能照旧在项目里(上来就复制了 .ada/skills),
-	// 组与机器人的技能在家目录,副本里的进程按绝对路径直接读同一份。
+	// 组与机器人的技能在家目录,副本里的进程按绝对路径直接读同一份,不用复制;
+	// 但**项目自带技能**(<项目>/.ada/skills)必须进副本,否则任务里 skill_list 会少东西。
+	if srcSkills := filepath.Join(src, ".ada", "skills"); dirExists(srcSkills) {
+		if err := copyTree(srcSkills, filepath.Join(dst, ".ada", "skills")); err != nil {
+			_ = os.RemoveAll(dst)
+			return err
+		}
+	}
 	// 项目自带的插件也要进副本，否则任务进程看不到 .ada/plugins 里的工具。
 	if srcPlugins := filepath.Join(src, ".ada", "plugins"); dirExists(srcPlugins) {
 		if err := copyTree(srcPlugins, filepath.Join(dst, ".ada", "plugins")); err != nil {

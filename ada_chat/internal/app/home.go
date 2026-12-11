@@ -23,6 +23,7 @@ package app
 // 组家目录没有这层：团队记忆/MCP 只由宿主读写，模型碰不到。
 
 import (
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -55,6 +56,22 @@ func homePath(home string, elem ...string) string {
 		return ""
 	}
 	return filepath.Join(append([]string{home}, elem...)...)
+}
+
+// ensureHomes 给每个机器人建好 data/：老机器人升级后家目录可能还不存在，
+// 而 memory/task/schedule 的第一次写要落进这个目录（fs 的绝对路径写入按目录放行）。
+func (a *App) ensureHomes() {
+	if a == nil {
+		return
+	}
+	for _, b := range a.Bots {
+		if b == nil {
+			continue
+		}
+		if dir := a.BotDataDir(b.ID); dir != "" {
+			_ = os.MkdirAll(dir, 0o755)
+		}
+	}
 }
 
 // BotHome 返回某个机器人的家目录。

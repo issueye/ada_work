@@ -156,44 +156,32 @@
 
 ## 6. 迁移（存量数据怎么搬）
 
-### 6.1 一次性迁移，幂等、可回滚
+**实现口径：一次性的静默搬家，不保留副本、不做审计、不提供回滚命令。**
 
-在 `App.restore` 之后、任何进程启动之前执行 `migrateHomes()`：
+启动时 `App.restore` → `normalizeRestored` 之后执行 `migrateLegacyHomes()`：
 
-1. 读 `state.json`（`normalizeRestored` 之后），对每个 bot / team 计算家目录。
-2. 从 `<ws>/.ada/bot-skills/<id>/` 搬到 `<botHome>/skills/`（已存在则跳过，冲突则加后缀保留两份）。
-3. 团队：`<teamWs>/.ada/team/*` → `<teamHome>/*`；成员个人记忆从 `memory/private-<id>.json`
-   **按记录 id 合并**到各自 `<botHome>/memory.json`（不整文件覆盖：两边可能各有新增）。
-4. 共享文件（`memory.json`、`tasks.json`、`schedules.json`、`mcp.json`）**只在「这个目录只属于它」时搬**：
+1. 每个机器人：`<旧目录>/.ada/bot-skills/<id>/` → `<botHome>/skills/`（永远是它自己的）。
+2. 同一个目录只归它时（`workspaceOwnerAlone`），再把 `memory.json` / `mcp.json` /
+   `tasks.json` / `schedules.json` 搬进 `<botHome>/data/`。共用目录**不搬**——
+   搬家等于抢别人的数据，宁可留给用户自己决定。
+3. 项目组：`<组项目>/.ada/team/` 合并进 `<teamHome>/`（memory.json、MEMORY.md、tasks/、copies/），
+   `<组项目>/.ada/mcp.json` 搬成 `<teamHome>/mcp.json`；成员的
+   `memory/private-<id>.json` 分发到各自 `<botHome>/data/memory.json`
+   （目标已有就按记录 id/updatedAt 合并，不整文件覆盖），旧文件删除。
+4. 幂等：目标已存在就跳过；跨盘 rename 失败退回复制 + 删除源；任何失败都不阻塞启动。
+5. 不写审计文件、不保留 `*.migrated-*` 副本、没有 `--rollback`：旧位置是临时数据，
+   文件还在 `git` 或用户的备份里。**迁移前建议备份 `<项目>/.ada`**。
 
-   | 情况 | 处理 |
-   |---|---|
-   | 目录里只有这一个机器人（或它是团队的唯一共享者） | 直接搬，原文件改名为 `*.migrated-<ts>` 保留 7 天 |
-   | 目录里有多个非团队机器人共用 | **不搬**，标记该 bot 为「共用手动处理」，界面提示「这个目录还被 A/B 共用，建议各自指定独立项目目录」 |
-   | 团队共享文件 | 搬到组家目录，原文件留标记 |
+### 6.1 不做兼容读
 
-5. 迁完写 `<配置目录>/ada_chat/.ada-migrated.json`（版本 + 每个 bot/team 的结果），
-   用于重启后不重复迁移、也用于界面上说明「你的数据搬到了哪里」。
-6. 回滚：迁移只改名不删除；`.ada-migrated.json` 里记原路径，提供 `--rollback-home-migration`。
+新代码只认家目录。旧 `.ada` 里的技能/记忆不会两边都读——那样「数据在哪」又会变成两套答案。
+项目自带的 `.ada/skills`、`.ada/plugins` 仍从项目目录读，这是**项目数据**，不是机器人数据。
 
-### 6.2 兼容读（过渡期）
+### 6.2 任务副本不搬记忆
 
-- 家目录不存在、而 `<ws>/.ada/bot-skills/<id>` 存在时，仍然读旧位置（只读）。
-- 项目级 `.ada/skills`、`.ada/plugins`、`.ada/mcp.json` 保留：它们是「项目自带」的数据，
-  解绑不针对项目（决策 4）。
-- 过渡期一个版本（0.1.x → 0.2.0）后删兼容读，写进 CHANGELOG。
-
-### 6.3 任务副本的记忆读写（可以简化）
-
-现在：任务开始把个人记忆物化到 `<copy>/.ada/memory.json`，结束按 id/updatedAt 合并回权威文件。
-解绑后：任务直接读写 `<botHome>/memory.json`，但**同一机器人只允许一个任务在跑**
-（现有任务板本来就是串行），所以：
-
-- 简单做法：任务进程挂 `ADA_ACP_MEMORY_FILE=<botHome>/memory.json`，改完立即生效，
-  彻底删掉 `team_copy.go` 里 40 行的物化/读回/合并逻辑。
-- 保守做法：保留物化到 `<teamHome>/tasks/<id>/memory.json`，结束合并回 bot home。
-  ——**推荐简单做法**，并在 `memory-helper` 写文件时加文件锁（已有原子写，缺锁）。
-
+`copy` / `worktree` 任务的进程直接读写 `<botHome>/data/memory.json`（绝对路径），
+副本里不再物化记忆、也不再读回合并：同一机器人同时只跑一个任务。
+`team_copy.go` 里原来那段物化/合并逻辑已删除。
 ## 7. 分阶段落地（每阶段都能独立发布）
 
 | 阶段 | 内容 | 验收 |
@@ -246,14 +234,15 @@ P1 之前是纯增量：不注入新变量时行为与今天完全一致，可�
 
 ## 10. 风险与边界
 
-- **绝对路径写权限被撑大**：`fs-local` 的 `WriteRoots` 会包含家目录。必须限定为
-  「宿主注入的那几个文件名」，不能按目录放开；模型不能通过 `write_file` 改自己的技能与记忆——
-  那是宿主/`skill-helper` 的事。
+- **绝对路径写权限被撑大**：`fs-local` 的 `WriteRoots` 现在包含三处技能目录与
+  `<botHome>/data`（后者的白名单按**目录**放行，不是按文件名）。所以 data 目录里只放
+  memory/tasks/schedules 这四份清单，不放别的东西；组家目录与 MCP 配置**不在**白名单里
+  （mcp-client 是 Go 插件，自己读文件）。
 - **同一目录多机器人共用**：迁移时识别并提示，不自动拆（拆错了等于删数据）。
 - **跨卷**：家目录与项目目录不在同一卷时，任务副本复制变慢；`copy` 模式本来就是复制，可接受。
 - **Windows 路径大小写/中文**：家目录 root 的用户可配置，必须用 `filepath` 全链路，不能拼字符串。
 - **与「全局技能」重复**：全局技能已经在家目录根旁边，布局上要一次说清三层关系，别做出四套。
-- **迁移不可逆的风险**：只改名不删，且写审计文件；默认不在后台静默删任何东西。
+- **迁移不可逆**：静默搬家、不保留副本、没有回滚命令；只在运行日志里留一行「搬了 N 个机器人」。\n  迁移前请自行备份 `<项目>/.ada`。
 
 ## 11. 实施记录（2026-12-11）
 

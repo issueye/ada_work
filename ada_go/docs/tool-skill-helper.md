@@ -12,8 +12,8 @@
 四个作用域，id 一律带作用域前缀：
 
 ```text
-<工作区>/.ada/skills/<id>/SKILL.md            # workspace:工作区/项目组共享(默认)
-<工作区>/skills/<id>/SKILL.md                 # workspace:旧位置,继续装载
+<项目目录>/.ada/skills/<id>/SKILL.md            # workspace:项目自带(默认)
+<项目目录>/skills/<id>/SKILL.md                 # workspace:旧位置,继续装载
 <家目录>/bots/<机器人id>/skills/<id>/SKILL.md      # bot:只给这个机器人
 <家目录>/teams/<项目组id>/skills/<id>/SKILL.md     # team:组内共享
 <配置目录>/.ada/skills/<id>/SKILL.md          # global:所有机器人共享
@@ -66,7 +66,7 @@ description: 需要拆分/合并/抽取 PDF 时使用
 
 ## 随包附带的技能
 
-`ada_go/skills/` 下的目录会随发布包复制到 `<包>/workspace/.ada/skills`（agent 侧默认作用域位置）：
+`ada_go/skills/` 下的目录会随发布包复制到 `<包>/workspace/.ada/skills`（没有桌面宿主时 CLI 的 workspace 作用域位置）：
 
 - `ada-plugin-authoring`:ada 插件清单/ctx API/接入 preset 的最短路径;
 - `problem-solving`:排障/实现/设计任务的收敛流程——先目标与证据、一次只验证一个假设、
@@ -92,7 +92,7 @@ description: 需要拆分/合并/抽取 PDF 时使用
   "skill-helper": {
     "skillEntries": [{ "scope": "plugin", "id": "...", "path": "...", "body": "..." }],
     "scopeDirs": [{ "scope": "workspace", "dir": "E:/proj/skills" }],
-    "scaffold": "E:/proj/.ada/skills",
+    "scaffoldWorkspace": "E:/proj/.ada/skills",
     "scaffoldBot": "C:/Users/me/.ada/home/bots/7/skills",
 "scaffoldTeam": "C:/Users/me/.ada/home/teams/2/skills",
     "selfBot": "21",
@@ -108,7 +108,7 @@ description: 需要拆分/合并/抽取 PDF 时使用
 - `skillEntries` 是宿主读好的插件技能（正文随配置送进来）；
 - `scopeDirs` 是**绝对路径**的作用域目录，插件每次调用都按它重扫——清单不能停在
   装配期快照上，否则新建/删掉的技能要等进程重启才反映出来；
-- `scaffold` / `scaffoldBotRoot` 是**绝对路径**的写入根（`scaffoldBotRoot` 为空表示
+- `scaffoldWorkspace` / `scaffoldBot` / `scaffoldTeam` 是**绝对路径**的写入目录（后两个为空表示
   bot 作用域只读：宿主没给出属于本工作区的私有目录，例如任务副本指向基准工作区时）。
   这两个目录同时进 fs-local 的 `writeRoots`，否则写入会被按「不支持的虚拟根」拒绝。
 

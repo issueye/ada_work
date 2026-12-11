@@ -73,7 +73,7 @@ func (h *Host) scheduleInfo() ScheduleInfo {
 	info := ScheduleInfo{Workspace: bot.Workspace, HasBot: true}
 	var tasks []app.ScheduleTask
 	h.onUI(func() { tasks = h.app.Schedules(bot.ID) })
-	info.Path = h.app.SchedulePath(bot.ID)
+	h.onUI(func() { info.Path = h.app.SchedulePath(bot.ID) })
 	info.Tasks = scheduleTaskInfos(tasks)
 	return info
 }

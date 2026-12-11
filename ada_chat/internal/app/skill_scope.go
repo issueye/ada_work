@@ -25,10 +25,10 @@ import (
 const (
 	// SkillScopeWorkspace 表示项目目录里的共享技能(跟着仓库走)。
 	SkillScopeWorkspace = "workspace"
-	// SkillScopeTeamDir 表示项目组共享技能(组家目录)。
-	SkillScopeTeamDir = "team"
-	// SkillScopeBotDir 表示只给一个机器人私有(机器人家目录)。
-	SkillScopeBotDir = "bot"
+	// SkillScopeTeam 表示项目组共享技能(组家目录)。
+	SkillScopeTeam = "team"
+	// SkillScopeBot 表示只给一个机器人私有(机器人家目录)。
+	SkillScopeBot = "bot"
 )
 
 // skillRoots 是项目目录下的技能根:仓库里的 skills/ 与隐藏的 .ada/skills/。
@@ -48,11 +48,11 @@ func (a *App) SkillDirs(project string, botID int) []skillDir {
 	if botID > 0 {
 		if t := a.TeamOfBot(botID); t != nil {
 			if dir := a.TeamSkillDir(t.ID); dir != "" {
-				out = append(out, skillDir{SkillScopeTeamDir, dir})
+				out = append(out, skillDir{SkillScopeTeam, dir})
 			}
 		}
 		if dir := a.BotSkillDir(botID); dir != "" {
-			out = append(out, skillDir{SkillScopeBotDir, dir})
+			out = append(out, skillDir{SkillScopeBot, dir})
 		}
 	}
 	return out

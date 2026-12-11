@@ -17,15 +17,9 @@ import (
 	"strings"
 )
 
-// 技能作用域。
-const (
-	// SkillScopeBot 只写给一个机器人(它的家目录)。
-	SkillScopeBot = "bot"
-	// SkillScopeTeam 写给整个项目组(组家目录,成员共享)。
-	SkillScopeTeam = "team"
-	// SkillScopeTeamBots 写给项目组里选中的成员(各自家目录,去重)。
-	SkillScopeTeamBots = "team-bots"
-)
+// SkillScopeTeamBots 是「给组里选中的几个成员」,落到各自家目录;其余作用域
+// 与 skill_scope.go 共用同一组常量(扫描结果里的 scope 也要用同一份词)。
+const SkillScopeTeamBots = "team-bots"
 
 // SkillCreateInput 是创建技能的表单。
 type SkillCreateInput struct {

@@ -86,7 +86,14 @@ func (h *Host) mcpInfo() MCPInfo {
 		info.Error = "先选择一个会话,才能看到它所属机器人的 MCP 配置"
 		return info
 	}
-	h.onUI(func() { info.Path = h.app.MCPFileFor(h.app.BotByID(botID)) })
+	if !h.onUI(func() { info.Path = h.app.MCPFileFor(h.app.BotByID(botID)) }) {
+		info.Error = "宿主界面线程繁忙,稍后再看 MCP 配置"
+		return info
+	}
+	if info.Path == "" {
+		info.Error = "这个机器人还没有家目录"
+		return info
+	}
 	servers, err := readMCPFile(info.Path)
 	if err != nil {
 		info.Error = err.Error()
@@ -147,7 +154,9 @@ func (h *Host) saveMCP(servers []MCPServerInfo) (MCPInfo, error) {
 		out[info.Name] = info
 	}
 	var path string
-	h.onUI(func() { path = h.app.MCPFileFor(h.app.BotByID(botID)) })
+	if !h.onUI(func() { path = h.app.MCPFileFor(h.app.BotByID(botID)) }) {
+		return MCPInfo{}, fmt.Errorf("宿主界面线程繁忙,稍后重试")
+	}
 	if path == "" {
 		return MCPInfo{}, fmt.Errorf("这个机器人还没有家目录")
 	}

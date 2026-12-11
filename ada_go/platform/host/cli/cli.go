@@ -545,7 +545,7 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	if cwdErr == nil {
 		bindWorkspaceToCwd(manifests, cwd)
 	}
-	homeDirs, err := envOverrides(manifests, os.Getenv)
+	readDirs, writeDirs, err := envOverrides(manifests, os.Getenv)
 	if err != nil {
 		fmt.Fprintln(errOut, "宿主环境覆盖失败:", err)
 		return 1
@@ -556,7 +556,7 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	applyPluginSkills(manifests, scopes, func(format string, args ...any) {
 		fmt.Fprintf(errOut, "插件技能: "+format+"\n", args...)
 	})
-	applySkillScopes(manifests, scopes, homeDirs, func(format string, args ...any) {
+	applySkillScopes(manifests, scopes, readDirs, writeDirs, func(format string, args ...any) {
 		fmt.Fprintf(errOut, "技能作用域: "+format+"\n", args...)
 	})
 	// 宿主给每个机器人选的权限档位在 ACP 模式下生效:它必须真的改变沙箱模式,
@@ -688,37 +688,56 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 //   - ADA_ACP_SCHEDULES_FILE:覆盖 schedule-helper.file;
 //   - ADA_ACP_DISABLE_PLUGINS:逗号分隔的插件 id,在装配前标记 disabled。
 //
-// 前四个是家目录里的清单:agent 的 cwd 是项目目录,它们不在 /workspace 下,
-// 所以必须是绝对路径。返回的目录给 fs 的可读写白名单(见 applySkillScopes)。
+// 这些变量是家目录里的清单:agent 的 cwd 是项目目录,它们不在 /workspace 下,
+// 所以必须是绝对路径。
+//
+// 返回值是**两组目录**,不能合成一组:fs-local 的读白名单与写白名单要分开。
+// memory / tasks / schedules 由插件经 ada:fs 读写,它们的目录进两张表;mcp 只由
+// 宿主自己的 Go 插件读,**不进白名单**:团队的 mcp.json 就在组家目录根上,放进去
+// 等于把组家目录(memory.json / tasks / copies)全开给模型。
+//
 // 只由 host adapter 读取;preset 仍是装配的底稿,这里只做进程级覆盖。
-func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) ([]string, error) {
+func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (readDirs, writeDirs []string, err error) {
 	if getenv == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	var homeDirs []string
 	for _, ov := range []struct{ env, pluginID, field string }{
-		{ProjectMemoryEnv, "memory-helper", "path"},
-		{ProjectMCPEnv, "mcp-client", "file"},
-		{ProjectTasksEnv, "task-helper", "file"},
-		{ProjectSchedulesEnv, "schedule-helper", "file"},
+		{HomeMemoryEnv, "memory-helper", "path"},
+		{HomeTasksEnv, "task-helper", "file"},
+		{HomeSchedulesEnv, "schedule-helper", "file"},
 	} {
 		path := strings.TrimSpace(getenv(ov.env))
 		if path == "" {
 			continue
 		}
 		if !filepath.IsAbs(path) {
-			return nil, fmt.Errorf("%s 必须是绝对路径: %s", ov.env, path)
+			return nil, nil, fmt.Errorf("%s 必须是绝对路径: %s", ov.env, path)
 		}
-		homeDirs = append(homeDirs, filepath.Dir(path))
+		dir := filepath.Dir(path)
+		readDirs = append(readDirs, dir)
+		writeDirs = append(writeDirs, dir)
 		for _, m := range manifests {
 			if m != nil && m.ID == ov.pluginID {
 				setManifestConfig(m, ov.field, path)
 			}
 		}
 	}
+	// MCP 配置**不进 fs 白名单**:mcp-client 是 Go 插件,自己用 os.ReadFile 读,
+	// 而团队的 mcp.json 就放在组家目录根上——把它的目录交给 ada:fs 等于把
+	// 整个组家目录(memory.json / tasks / copies)开给模型读。
+	if path := strings.TrimSpace(getenv(HomeMCPEnv)); path != "" {
+		if !filepath.IsAbs(path) {
+			return nil, nil, fmt.Errorf("%s 必须是绝对路径: %s", HomeMCPEnv, path)
+		}
+		for _, m := range manifests {
+			if m != nil && m.ID == "mcp-client" {
+				setManifestConfig(m, "file", path)
+			}
+		}
+	}
 	raw := strings.TrimSpace(getenv("ADA_ACP_DISABLE_PLUGINS"))
 	if raw == "" {
-		return homeDirs, nil
+		return readDirs, writeDirs, nil
 	}
 	known := map[string]bool{}
 	for _, m := range manifests {
@@ -732,7 +751,7 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) ([]s
 			continue
 		}
 		if !known[id] {
-			return homeDirs, fmt.Errorf("ADA_ACP_DISABLE_PLUGINS 引用了不存在的插件 %q", id)
+			return readDirs, writeDirs, fmt.Errorf("ADA_ACP_DISABLE_PLUGINS 引用了不存在的插件 %q", id)
 		}
 		for _, m := range manifests {
 			if m != nil && m.ID == id {
@@ -740,7 +759,7 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) ([]s
 			}
 		}
 	}
-	return homeDirs, nil
+	return readDirs, writeDirs, nil
 }
 
 // 技能作用域的目录环境变量。解绑工作区之后,技能不再跟着项目目录走:
@@ -765,12 +784,12 @@ const (
 	SkillBotEnv = "ADA_SKILL_BOT"
 	// SkillTeamEnv 指向当前机器人所在项目组的共享技能目录(绝对路径)。
 	SkillTeamEnv = "ADA_SKILL_TEAM"
-	// ProjectTasksEnv 等四个变量指向家目录里的清单:agent 的 cwd 是项目目录,
+	// 四个 Home*Env 指向家目录里的清单:agent 的 cwd 是项目目录,
 	// 这些文件不在 /workspace 下,插件必须拿绝对路径。
-	ProjectMemoryEnv    = "ADA_ACP_MEMORY_FILE"
-	ProjectMCPEnv       = "ADA_ACP_MCP_FILE"
-	ProjectTasksEnv     = "ADA_ACP_TASKS_FILE"
-	ProjectSchedulesEnv = "ADA_ACP_SCHEDULES_FILE"
+	HomeMemoryEnv    = "ADA_ACP_MEMORY_FILE"
+	HomeMCPEnv       = "ADA_ACP_MCP_FILE"
+	HomeTasksEnv     = "ADA_ACP_TASKS_FILE"
+	HomeSchedulesEnv = "ADA_ACP_SCHEDULES_FILE"
 )
 
 // skillScopes 是算出来的作用域目录(plugin 由清单逐个给,这里只给前四层)。
@@ -846,6 +865,12 @@ func resolveSkillScopes(workspace string, getenv func(string) string) skillScope
 			}
 		}
 	}
+	// 没有桌面宿主(CLI 直接跑 agent)时不注入家目录:Bot 作用域退回到
+	// <项目目录>/.ada/bot-skills —— 单进程只有「这个 agent 自己」,一层目录就够。
+	// Team 作用域在 CLI 下没有对应实体,保持为空(用到 ${TEAM_PATH} 的清单会点名报错)。
+	if sc.Bot == "" && sc.Root != "" {
+		sc.Bot = filepath.Join(sc.Root, ".ada", "bot-skills")
+	}
 	return sc
 }
 
@@ -862,7 +887,7 @@ func resolveSkillScopes(workspace string, getenv func(string) string) skillScope
 //
 // extraRoots 是宿主另外注入的绝对路径(家目录里那几个清单文件所在的目录),
 // 它们也要进 fs 白名单:memory/task/schedule 三个插件经 ada:fs 读写家目录。
-func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, extraRoots []string, warnf func(string, ...any)) []string {
+func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, extraRead, extraWrite []string, warnf func(string, ...any)) []string {
 	// 作用域与目录:workspace 有两个根(新位置与旧位置),scope 名相同。
 	sources := []struct{ scope, dir string }{
 		{"global", sc.Global},
@@ -892,7 +917,7 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, extraRoots [
 		}
 		pluginRoots = append(pluginRoots, dir)
 	}
-	if len(roots) == 0 && len(pluginRoots) == 0 && len(extraRoots) == 0 {
+	if len(roots) == 0 && len(pluginRoots) == 0 && len(extraRead) == 0 && len(extraWrite) == 0 {
 		return nil
 	}
 
@@ -930,7 +955,7 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, extraRoots [
 			}
 		case m.ID == "fs-local":
 			all := append(append([]string(nil), roots...), pluginRoots...)
-			all = append(all, extraRoots...)
+			all = append(all, extraRead...)
 			setManifestConfig(m, "readRoots", all)
 			// 可写白名单与只读白名单对称:技能目录 + 家目录里那几个清单目录可写,
 			// 项目目录其余位置仍走 /workspace 的虚拟根与沙箱策略。
@@ -940,7 +965,7 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, extraRoots [
 					writable = append(writable, d)
 				}
 			}
-			writable = append(writable, extraRoots...)
+			writable = append(writable, extraWrite...)
 			if len(writable) > 0 {
 				setManifestConfig(m, "writeRoots", writable)
 			}

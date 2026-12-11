@@ -48,7 +48,9 @@ func (h *Host) taskInfo(botID int) (TaskInfo, error) {
 		return TaskInfo{}, fmt.Errorf("机器人 %d 不存在", botID)
 	}
 	info := TaskInfo{BotID: botID, Name: found.Name, Workspace: found.Workspace}
-	h.onUI(func() { info.Path = h.app.BotTasksFile(botID) })
+	if !h.onUI(func() { info.Path = h.app.BotTasksFile(botID) }) {
+		return info, fmt.Errorf("宿主界面线程繁忙,稍后再看任务")
+	}
 	if info.Path == "" {
 		return info, fmt.Errorf("这个机器人还没有家目录")
 	}

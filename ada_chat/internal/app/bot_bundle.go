@@ -12,7 +12,7 @@ package app
 //	files/skills/...         机器人私有技能
 //	files/data/memory.json   个人长期记忆
 //	files/data/tasks.json    任务清单
-//	files/data/mcp.json      MCP 配置
+//	(MCP 配置不进包:可能含 token)
 //	files/data/schedules.json 定时任务
 //	files/plugins/...        机器人自带的插件(可选)
 //
@@ -287,8 +287,9 @@ func (a *App) ImportBot(src string) (*Bot, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 先建机器人:家目录按它的 id 定位;写文件失败就把机器人和项目目录一起撤掉。
-	added, err := a.AddBot(Bot{
+	// 先建记录但不启动进程:家目录按 id 定位,写文件失败就把机器人和项目目录一起撤掉。
+	// 先启动的话,agent 会在空家目录里跑一帧(技能/记忆都是空的),没必要。
+	added, err := a.newBot(Bot{
 		Name:        uniqueBotName(a, man.Bot.Name),
 		Description: man.Bot.Description,
 		Instruction: man.Bot.Instruction,
@@ -313,6 +314,8 @@ func (a *App) ImportBot(src string) (*Bot, error) {
 		}
 		return nil, err
 	}
+	a.StartBot(added.ID)
+	a.persist()
 	return added, nil
 }
 

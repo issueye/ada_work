@@ -54,9 +54,12 @@ func TestResolveSkillScopes(t *testing.T) {
 	if got := resolveSkillScopes(ws, func(string) string { return "" }).Global; got != "" {
 		t.Fatalf("没有环境变量时不该有 global 作用域: %q", got)
 	}
-	// bot / team 不由项目目录推出来:宿主不给就是没有。
-	if sc.Bot != "" || sc.Team != "" {
-		t.Fatalf("没注入家目录时不该有 bot/team 作用域: %q %q", sc.Bot, sc.Team)
+	// CLI(没有桌面宿主)下 Bot 作用域退回项目目录内的一层;Team 没有实体,保持空。
+	if want := filepath.Join(ws, ".ada", "bot-skills"); sc.Bot != want {
+		t.Fatalf("CLI 下 bot 作用域应为 %q,得到 %q", want, sc.Bot)
+	}
+	if sc.Team != "" {
+		t.Fatalf("CLI 下不该有 team 作用域: %q", sc.Team)
 	}
 }
 
@@ -156,7 +159,7 @@ func TestApplySkillScopesReadsAllScopes(t *testing.T) {
 
 	helper := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
 	fsl := &plugin.Manifest{ID: "fs-local", Version: "0.1.0", Kind: "go"}
-	applySkillScopes([]*plugin.Manifest{helper, fsl}, sc, nil, func(string, ...any) {})
+	applySkillScopes([]*plugin.Manifest{helper, fsl}, sc, nil, nil, func(string, ...any) {})
 
 	raw, ok := helper.Config["skillEntries"]
 	if !ok {
@@ -210,7 +213,7 @@ func TestApplySkillScopesWriteChannels(t *testing.T) {
 	helper := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
 	fsl := &plugin.Manifest{ID: "fs-local", Version: "0.1.0", Kind: "go"}
 	homeDir := filepath.Join(home, "bots", "21", "data")
-	applySkillScopes([]*plugin.Manifest{helper, fsl}, sc, []string{homeDir}, func(string, ...any) {})
+	applySkillScopes([]*plugin.Manifest{helper, fsl}, sc, []string{homeDir}, []string{homeDir}, func(string, ...any) {})
 
 	// 写入目标都是绝对路径(技能这一层没有虚拟根)。
 	if got := helper.Config["scaffoldWorkspace"]; got != filepath.ToSlash(sc.Workspace) {

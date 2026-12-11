@@ -776,10 +776,12 @@ func (h *Host) insertContext(in InsertContextInput) (bool, error) {
 
 // onUI 把 fn 送到 UI 线程并等待完成(超时只记日志,不阻塞 JS loop 太久)。
 // UI 线程从不反向等待 JS loop(主题走异步),因此不会互相死锁。
-func (h *Host) onUI(fn func()) {
+// onUI 把一段访问 App 的操作排到 UI 线程并等它执行完;返回 false 表示等了 2 秒
+// 还没轮到(界面线程被阻塞),调用方应报「宿主忙」而不是把空值当成缺文件。
+func (h *Host) onUI(fn func()) bool {
 	if h.dispatch == nil {
 		fn()
-		return
+		return true
 	}
 	done := make(chan struct{}, 1)
 	h.dispatch(func() {
@@ -788,8 +790,10 @@ func (h *Host) onUI(fn func()) {
 	})
 	select {
 	case <-done:
+		return true
 	case <-time.After(2 * time.Second):
 		log.Printf("[plugin] UI 线程 2s 未执行插件请求")
+		return false
 	}
 }
 

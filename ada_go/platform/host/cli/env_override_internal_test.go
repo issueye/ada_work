@@ -23,12 +23,15 @@ func TestEnvOverrides(t *testing.T) {
 		"ADA_ACP_MEMORY_FILE":     memFile,
 		"ADA_ACP_DISABLE_PLUGINS": "task-helper, text-helper",
 	}
-	dirs, err := envOverrides(manifests, func(k string) string { return env[k] })
+	readDirs, writeDirs, err := envOverrides(manifests, func(k string) string { return env[k] })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(dirs) != 1 || dirs[0] != filepath.Dir(env["ADA_ACP_MEMORY_FILE"]) {
-		t.Fatalf("家目录清单应回报所在目录: %+v", dirs)
+	if len(readDirs) != 1 || readDirs[0] != filepath.Dir(env["ADA_ACP_MEMORY_FILE"]) {
+		t.Fatalf("家目录清单应回报所在目录(读): %+v", readDirs)
+	}
+	if len(writeDirs) != 1 || writeDirs[0] != filepath.Dir(env["ADA_ACP_MEMORY_FILE"]) {
+		t.Fatalf("memory 文件所在目录应同时进可写白名单: %+v", writeDirs)
 	}
 	if got := manifests[0].Config["path"]; got != memFile {
 		t.Fatalf("memory-helper.path 没被覆盖: %#v", manifests[0].Config)
@@ -40,7 +43,7 @@ func TestEnvOverrides(t *testing.T) {
 		t.Fatalf("disable 没生效: %#v %#v", manifests[1], manifests[2])
 	}
 
-	if _, err := envOverrides(manifests, func(k string) string {
+	if _, _, err := envOverrides(manifests, func(k string) string {
 		if k == "ADA_ACP_DISABLE_PLUGINS" {
 			return "missing-helper"
 		}
@@ -53,13 +56,17 @@ func TestEnvOverrides(t *testing.T) {
 func TestEnvOverridesMCPFile(t *testing.T) {
 	m := &plugin.Manifest{ID: "mcp-client"}
 	mcpFile := filepath.Join(t.TempDir(), "mcp.json")
-	if _, err := envOverrides([]*plugin.Manifest{m}, func(k string) string {
+	readDirs, writeDirs, err := envOverrides([]*plugin.Manifest{m}, func(k string) string {
 		if k == "ADA_ACP_MCP_FILE" {
 			return mcpFile
 		}
 		return ""
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(writeDirs) != 0 || len(readDirs) != 0 {
+		t.Fatalf("MCP 配置是 Go 插件直读,不该进 fs 白名单: read=%+v write=%+v", readDirs, writeDirs)
 	}
 	if m.Config["file"] != mcpFile {
 		t.Fatalf("mcp-client.file 没覆盖: %#v", m.Config)

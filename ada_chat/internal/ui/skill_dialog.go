@@ -2,7 +2,7 @@ package ui
 
 // 新建技能对话框:选作用域(机器人 / 项目组 / 项目组里的成员)再填内容。
 //
-// 为什么要选作用域:技能是**按工作区**发现的(<workspace>/skills/<id>/SKILL.md),
+// 为什么要选作用域:技能**按目录**发现(项目 .ada/skills、组家目录 skills、机器人家目录 skills),
 // 界面上必须明确「写到谁的工作区」,否则用户建完发现目标机器人看不到它。
 // 这里在保存前就把解析结果(将写入哪些目录)预览出来。
 
@@ -71,7 +71,7 @@ func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 			field.Input(c, &d.Description, field.InputProps{Variant: field.InputOutlined, Placeholder: "处理 PDF 的拆分、合并与提取"}).Label("描述").FillWidth()
 		})
 
-		botField(c, tk, "作用范围", true, "决定技能写到谁的工作区", func() {
+		botField(c, tk, "作用范围", true, "决定技能写到哪个目录（机器人家目录 / 组家目录）", func() {
 			mui.Column(c).Gap(4).Children(func() {
 				for _, opt := range []struct{ value, label, desc string }{
 					{app.SkillScopeBot, "指定机器人", "只写到这个机器人的私有目录,别的机器人看不到"},

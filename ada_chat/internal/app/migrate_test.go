@@ -6,6 +6,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -101,5 +102,67 @@ func TestMigrateTeamDir(t *testing.T) {
 
 	if _, err := os.Stat(a.TeamMemoryMDFile(team.ID)); err != nil {
 		t.Fatalf("旧团队目录应搬进组家目录: %v", err)
+	}
+}
+
+// TestMigrateTeamMemoryAndMCP 守住团队里的两处老数据:
+// 成员的个人记忆从 .ada/team/memory/private-<id>.json 分发到各自家目录,
+// 组共享的 .ada/mcp.json 搬进组家目录。
+func TestMigrateTeamMemoryAndMCP(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
+	ws := t.TempDir()
+	a := &App{Bots: []*Bot{
+		{ID: 1, Name: "组长", Workspace: ws},
+		{ID: 2, Name: "成员", Workspace: ws},
+	}}
+	team, err := a.CreateTeam(TeamInput{Name: "组", Workspace: ws, LeaderID: 1, Members: []int{1, 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLegacyFile(t, filepath.Join(ws, ".ada", "team", "memory", "private-2.json"),
+		`{"version":1,"records":[{"id":"m1","text":"成员的旧记忆","updatedAt":"2026-12-01T10:00:00Z"}]}`)
+	writeLegacyFile(t, filepath.Join(ws, ".ada", "mcp.json"), `{"servers":{"fs":{"command":"npx"}}}`)
+
+	a.migrateLegacyHomes()
+
+	mem, err := os.ReadFile(a.BotMemoryFile(2))
+	if err != nil || !strings.Contains(string(mem), "成员的旧记忆") {
+		t.Fatalf("成员的个人记忆应搬到它自己的家目录: %v %s", err, mem)
+	}
+	if _, err := os.Stat(filepath.Join(a.TeamHome(team.ID), "memory", "private-2.json")); err == nil {
+		t.Fatal("分发之后旧文件应消失")
+	}
+	mcp, err := os.ReadFile(a.TeamMCPFile(team.ID))
+	if err != nil || !strings.Contains(string(mcp), "npx") {
+		t.Fatalf("组 MCP 配置应搬进组家目录: %v %s", err, mcp)
+	}
+}
+
+// TestMigrateMergesExistingMemory 守住「目标已有记忆」:按记录合并，不整文件覆盖。
+func TestMigrateMergesExistingMemory(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
+	ws := t.TempDir()
+	a := &App{Bots: []*Bot{
+		{ID: 1, Name: "组长", Workspace: ws},
+		{ID: 2, Name: "成员", Workspace: ws},
+	}}
+	if _, err := a.CreateTeam(TeamInput{Name: "组", Workspace: ws, LeaderID: 1, Members: []int{1, 2}}); err != nil {
+		t.Fatal(err)
+	}
+	writeLegacyFile(t, a.BotMemoryFile(2),
+		`{"version":1,"records":[{"id":"new","text":"新记忆","updatedAt":"2026-12-02T10:00:00Z"}]}`)
+	writeLegacyFile(t, filepath.Join(ws, ".ada", "team", "memory", "private-2.json"),
+		`{"version":1,"records":[{"id":"old","text":"旧记忆","updatedAt":"2026-12-01T10:00:00Z"}]}`)
+
+	a.migrateLegacyHomes()
+
+	raw, err := os.ReadFile(a.BotMemoryFile(2))
+	if err != nil {
+		t.Fatalf("读记忆失败: %v", err)
+	}
+	for _, want := range []string{"新记忆", "旧记忆"} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("合并后应同时保留新旧记录(%s): %s", want, raw)
+		}
 	}
 }
