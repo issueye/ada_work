@@ -5,6 +5,77 @@
 
 > v0.1.1 是第一次正式标注的版本。更早的开发历史没有打 tag，见 `git log`。
 
+## v0.1.4 — 2026-12-11
+
+### ⚠️ 数据布局变更（会自动迁移）
+
+- **机器人 / 项目组的「家目录」与工作区解绑**。此前 `ADA_WORKSPACE` 既是 agent 的 cwd，
+  也是 `ada:fs` 的虚拟根，而技能 / 记忆 / MCP / 任务清单 / 定时任务全按这个根定位：
+  换项目就丢家当、同目录的多个机器人共用 memory/tasks/schedules、删项目目录等于删记忆。
+  现在分成两个目录——**项目目录**（按路径，归用户，cwd 与 `/workspace`）与
+  **家目录**（按 id，归 ada，默认 `<配置目录>/ada_chat/home`，可在常规设置里改）：
+  `bots/<id>/{skills,data/{memory,mcp,tasks,schedules}.json,plugins}`、
+  `teams/<id>/{skills,memory.json,MEMORY.md,mcp.json,plugins,tasks,copies}`。
+  项目目录只保留「项目自带」的 `.ada/skills`、`.ada/plugins`。
+  技能作用域变为 `global / bot / team / workspace / plugin`（占位符新增 `${TEAM_PATH}`、
+  删除 `${WORKSPACE_BOT_PATH}`）；`.adabot` 包升 v2（= 整棵家目录，v1 包仍可读）。
+  启动时一次性把旧 `<项目目录>/.ada` 搬进家目录（只搬不复制、不抢共用目录的共享清单），
+  完成后弹一次 toast。**这是静默搬家、不保留副本、无回滚**（见 `ada_chat/docs/bot-home.md` §6）。
+  连带删掉了三条历史补丁：团队固定停用 task/schedule、`bot-skills` 的「根 + id」两层推导、
+  任务副本里的技能复制与记忆物化（`team_copy` 少 40 行）。
+
+### 新增
+
+- **项目组导出 / 导入**：包格式 `ada-chat-team/v1`、扩展名 `.adateam`，与机器人包共用
+  zip + 清单机制。包内只放「组自己」的东西（组技能、`memory.json` / `MEMORY.md` / `mcp.json`、
+  组插件）；**不**放成员机器人、MCP token、`tasks/` 与 `copies/`、项目目录路径与组 id。
+  导入会在机器人根目录下新建项目目录 + 空组，重名自动加序号，失败回滚。
+- **项目组可指定自己的家目录**（`Team.Home`，留空 = `<数据目录>/teams/<id>`）；
+  若两个组指向同一目录会拒绝（会互相踩记忆）。团队对话框把「基准工作区」正名为
+  「项目目录（基准工作区）」，旁边新增「组家目录」。
+- **常规设置里能看见并设置「数据目录」**（`Prefs.HomeRoot`），机器人行 tooltip 显示家目录；
+  目录选择按钮文案按字段名生成（「选择数据目录」/「选择机器人根目录」）。
+- **侧栏变成一棵树**：项目组 → 组员机器人 → 组员会话，组行可收起/展开；未入组的机器人在
+  「未分组」段。顺带修掉「删机器人不从项目组摘成员」的脏记录——删除时摘成员、leader 顺延、
+  撤销回到移除前的角色。
+- **提问支持多选**：`Question.Multiple` + `ItemAnswer.OptionIDs`（`OptionID` 永远等于第一项，
+  只填 `OptionID` 的通道照样合法）；单选题目收到多项明确拒绝，不静默截断。
+  `ask_user` 的 `question` / `questions[]` 都接受 `multiple`；回答文案列出全部选中项，
+  并带上用户额外写的补充说明。
+
+### 优化
+
+- **计划注入改到请求末尾**（`core/agent-loop` 把最新计划追加到渲染结果末尾），
+  `core/retrospect` 的回顾召回从 `insertSystemSection` 换成 `appendSystemSection`。
+  加上 v0.1.3 的时间 / 记忆 / 后台结果，现在「每轮都可能变」的内容全部落在请求尾部，
+  前缀缓存只废掉自己之后的一小段；新增 `cache_prefix_test` 守住这条前提。
+- **内核监听器超时默认 200ms → 2s、上限 2s → 10s**。`llm/request` 的 waterfall 监听器要读盘
+  （技能清单重扫、记忆召回、工具索引、上下文注入），200ms 在并发 + 磁盘忙时会被判超时，
+  整轮请求失败再被 `llm-retry` 重试两次后放弃。失败仍 fail-closed。
+- **「无进展中断」默认 2 分钟 → 10 分钟**，常规设置可调 1–60；单轮总时长上限 30 → 60 分钟。
+  长任务（构建、安装、遍历大目录）几分钟没有事件是正常的，不该被杀。
+- **随包技能 `skills/ada-context-injection`**：讲清上下文注入的三种落点与缓存影响；
+  `shipped_skills_test` 守住「应随包的技能清单、头部字段、正文大小」。
+
+### 修复（解绑带来的迁移问题，评审逐条确认）
+
+- 团队成员的个人记忆升级后消失（旧 `<组项目>/.ada/team/memory/private-<id>.json` 不再被读）
+  → 分发到各自家目录，目标已有就按记录 id / `updatedAt` 合并，不覆盖。
+- 组共享 MCP 没迁移（旧 `<组项目>/.ada/mcp.json`）→ 搬到 `<teamHome>/mcp.json`。
+- copy 任务丢失「项目自带技能」（`.ada/skills` 被整个排除又没显式复制）→ 恢复复制。
+- 组家目录曾被当成 fs 可写白名单（等于把 `memory.json`、`tasks/`、`copies/` 全开给模型）
+  → 读 / 写白名单拆开，MCP 目录两边都不进。
+- `scheduleInfo` 在插件 JS 线程直接读 App（与 UI 线程写 Prefs 竞争）→ 包进 `onUI`，
+  界面线程忙时给「宿主界面线程繁忙」而不是误报「还没有家目录」。
+- 迁移的「独占目录」判定用字符串相等，Windows 上 `c:\work` 与 `C:\work` 会被当成两个目录
+  → 改用 `samePath`（`Clean` + `EqualFold`）。
+- CLI（无桌面宿主）的 `${BOT_PATH}` 装载失败 → Bot 作用域兜底回 `<项目>/.ada/bot-skills`；
+  Team 没有实体时保持为空并点名报错。
+
+### 构建与版本
+
+- `VERSION` → `0.1.4`；发布包名 `ada-0.1.4-<goos>-<goarch>`。
+
 ## v0.1.3 — 2026-12-10
 
 ### 新增
