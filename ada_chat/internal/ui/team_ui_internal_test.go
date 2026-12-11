@@ -417,3 +417,28 @@ func TestTeamSectionShowsTeamAndOpensChat(t *testing.T) {
 		t.Fatalf("点项目组应打开 leader 会话: active=%d want=%d", a.ActiveID, tm.SessionID)
 	}
 }
+
+// TestTeamOverviewShowsHome 守住团队页把「项目目录」与「组家目录」分开显示:
+// 解绑之后组里的技能/记忆/MCP/任务都在家目录,用户得能看出它们在哪。
+func TestTeamOverviewShowsHome(t *testing.T) {
+	isolateStatePath(t)
+	a := &app.App{Bots: []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}}
+	tm, err := a.CreateTeam(app.TeamInput{
+		Name: "前端组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := New(a)
+	u.openTeamOverview(tm.ID)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("组家目录：" + a.TeamHome(tm.ID)) {
+		t.Fatalf("团队页应显示组家目录 %q: %v", a.TeamHome(tm.ID), tt.Texts())
+	}
+	if !tt.HasText("项目目录：" + tm.Workspace) {
+		t.Fatalf("团队页应显示项目目录 %q: %v", tm.Workspace, tt.Texts())
+	}
+}

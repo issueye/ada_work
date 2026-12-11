@@ -276,14 +276,14 @@ func (u *UI) teamDialog(c *mui.Context) {
 				}).Label("描述")
 			})
 			mui.Column(c).Gap(4).Children(func() {
-				display.Text(c, "基准工作区", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+				display.Text(c, "项目目录（基准工作区）", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 						field.Input(c, &u.teamDraftWS, field.InputProps{
 							Variant: field.InputOutlined, Placeholder: "选择项目文件夹",
 						}).Label("基准工作区")
 					})
-					label := "选择目录"
+					label := "选择基准工作区"
 					if u.teamDirPicking {
 						label = "选择中…"
 					}
@@ -291,6 +291,18 @@ func (u *UI) teamDialog(c *mui.Context) {
 						u.pickTeamWorkspace()
 					}
 				})
+				// 组家目录:技能/团队记忆/MCP/任务产物/副本都在这里,与项目目录解绑。
+				// 只显示不给改:它按组 id 定位,换根目录请去常规设置里的「数据目录」。
+				display.Text(c, "组家目录", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+				home := ""
+				if u.teamEditID != 0 {
+					home = u.App.TeamHome(u.teamEditID)
+				}
+				if home == "" {
+					mui.Text(c, "创建后按项目组 id 生成（<数据目录>/teams/<id>）").FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+				} else {
+					mui.Text(c, compactPath(home)).FontSize(12).TextColor(tk.TextSecondary).SingleLine()
+				}
 			})
 			mui.Column(c).Gap(4).Children(func() {
 				display.Text(c, "leader", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
@@ -706,7 +718,8 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 			leaderName = leader.Name
 		}
 		rows := []string{
-			"基准工作区：" + team.Workspace,
+			"项目目录：" + team.Workspace,
+			"组家目录：" + u.App.TeamHome(team.ID),
 			"leader：" + leaderName,
 			"隔离模式：" + team.Isolation,
 			"共享插件：" + boolLabel(team.SharePlugins),
