@@ -13,6 +13,9 @@ type BotRemoval struct {
 	ActiveID int
 	// WasRunning 表示移除前进程是否在跑；撤销时按原样重新启动，而不是留下一个停着的机器人。
 	WasRunning bool
+	// TeamID/TeamRole 是移除前的项目组归属（0 表示不在组里）；撤销时按原角色放回去。
+	TeamID   int
+	TeamRole string
 }
 
 // DeleteBot 移除机器人：先停掉它的进程，再把机器人与它名下的会话从工作台摘掉。
@@ -29,6 +32,15 @@ func (a *App) DeleteBot(id int) (BotRemoval, bool) {
 		Bot:        bot,
 		ActiveID:   a.ActiveID,
 		WasRunning: bot.State == BotRunning || bot.State == BotStarting,
+	}
+	// 先记下项目组归属，撤销时要按原角色放回去；记完之后再把它从组里摘掉。
+	if t := a.TeamOfBot(id); t != nil {
+		rem.TeamID = t.ID
+		for _, m := range t.Members {
+			if m.BotID == id {
+				rem.TeamRole = m.Role
+			}
+		}
 	}
 	// 先收尾正在生成的回合：会话马上会被摘掉，迟到的流式事件找不到落点；
 	// 不收尾的话，撤销回来的会话会一直显示「生成中」。
@@ -70,6 +82,8 @@ func (a *App) DeleteBot(id int) (BotRemoval, bool) {
 	a.dropBotApprovals(id)
 	// 等待唤醒也一样:它既不能再被唤醒,也不能再等别人。
 	a.DropWaitersForBot(id)
+	// 项目组里也不该再留着它:否则侧栏的人数和组员行对不上，团队页还会列一个点不开的成员。
+	a.detachDeletedBotFromTeam(id)
 	a.persist()
 	return rem, true
 }
@@ -98,6 +112,13 @@ func (a *App) RestoreBot(rem BotRemoval) {
 		a.ActiveID = rem.ActiveID
 	case len(rem.Sessions) > 0:
 		a.ActiveID = rem.Sessions[0].ID
+	}
+	// 项目组也是移除现场的一部分:按原角色放回去(撤销的是 leader 就夺回 leader 位)。
+	if rem.TeamID != 0 {
+		if t := a.TeamByID(rem.TeamID); t != nil {
+			bot.TeamID = t.ID
+			a.reattachRestoredBot(t, bot.ID, rem.TeamRole)
+		}
 	}
 	// 移除前在跑的，撤销后也恢复运行；启动失败会留在 BotError 里，由界面显示原因。
 	if rem.WasRunning {

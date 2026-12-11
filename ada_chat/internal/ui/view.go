@@ -40,6 +40,9 @@ type UI struct {
 	botExpanded map[int]bool
 	// botCollapsed 记录哪些机器人的会话列表被整个收起:只留机器人行,侧栏更紧凑。
 	botCollapsed map[int]bool
+	// teamCollapsed 记录哪些项目组把组员机器人收起来;默认展开——组员显示在
+	// 项目组下面才是「组」的样子,收起只是给侧栏太长时留的余地。
+	teamCollapsed map[int]bool
 	// processOpen 记录哪些已结束的「过程」行被手动展开;默认收起,只留最终汇报。
 	processOpen map[int]bool
 
@@ -215,17 +218,18 @@ type UI struct {
 // New 把视图接到一份应用状态上。
 func New(a *app.App) *UI {
 	return &UI{
-		App:          a,
-		sidebarWidth: sidebarDefault,
-		sidebarOpen:  true,
-		settings:     form.New(a.Prefs),
-		botDraft:     app.Bot{Workspace: a.Workspace},
-		activeID:     a.ActiveID,
-		capsOpen:     true,
-		imageCache:   map[string]*mui.Bitmap{},
-		botExpanded:  map[int]bool{},
-		botCollapsed: map[int]bool{},
-		processOpen:  map[int]bool{},
+		App:           a,
+		sidebarWidth:  sidebarDefault,
+		sidebarOpen:   true,
+		settings:      form.New(a.Prefs),
+		botDraft:      app.Bot{Workspace: a.Workspace},
+		activeID:      a.ActiveID,
+		capsOpen:      true,
+		imageCache:    map[string]*mui.Bitmap{},
+		botExpanded:   map[int]bool{},
+		botCollapsed:  map[int]bool{},
+		teamCollapsed: map[int]bool{},
+		processOpen:   map[int]bool{},
 	}
 }
 

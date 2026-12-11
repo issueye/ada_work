@@ -47,8 +47,36 @@ func (u *UI) teamSection(c *mui.Context) {
 				continue
 			}
 			u.teamRow(c, tk, t, active == t.ID)
+			// 组员机器人画在项目组下面:侧栏只有一棵树,组里的机器人才看得出归属。
+			u.teamMembers(c, tk, t)
 		}
 	})
+}
+
+// teamMemberIndent 是组员机器人相对项目组行的缩进;会话再在它下面深 30。
+const teamMemberIndent = 20
+
+// teamMembers 把项目组的组员机器人(连同各自的会话)缩进画在组下面。
+//
+// 默认展开:组里有哪些机器人本来就该一眼看到。收起只在该组行右侧的
+// 折叠按钮按下后生效,状态记在 u.teamCollapsed(只活到这次运行)。
+func (u *UI) teamMembers(c *mui.Context, tk *theme.Tokens, t *app.Team) {
+	if t == nil || u.teamCollapsed[t.ID] {
+		return
+	}
+	active := 0
+	if s := u.App.Current(); s != nil {
+		active = s.BotID
+	}
+	for _, m := range t.Members {
+		b := u.App.BotByID(m.BotID)
+		// 机器人被删了但成员记录还在:跳过,别画一行点不开的空气。
+		if b == nil {
+			continue
+		}
+		u.botRow(c, tk, b, active == b.ID, teamMemberIndent)
+		u.botSessions(c, tk, b, teamMemberIndent)
+	}
 }
 
 func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool) {
@@ -63,6 +91,9 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 		bg = tk.FillSecondary
 	}
 	row.Background(bg)
+	hasMembers := len(t.Members) > 0
+	collapsed := u.teamCollapsed[t.ID]
+	var chev mui.Element
 	row.Children(func() {
 		mui.Box(c).Shrink(0).Size(22, 22).Radius(tk.BorderRadiusSM).Background(tk.FillSecondary).
 			Center().Children(func() {
@@ -73,6 +104,22 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 		display.Text(c, strconv.Itoa(len(t.Members))+" 人", display.TextProps{
 			Type: display.TextSecondary, FontSize: 11,
 		})
+		// 折叠按钮与机器人行的「收起会话」同形:行本身还是「打开 leader 会话」。
+		if hasMembers {
+			label := "收起组员"
+			icon := lucide.ChevronDown()
+			if collapsed {
+				label, icon = "展开组员", lucide.ChevronRight()
+			}
+			chev = mui.ButtonBase(c).Label(label).Size(22, 22).Shrink(0).Center().
+				Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
+			if chev.Hovered() {
+				chev.Background(tk.FillTertiary)
+			}
+			chev.Children(func() {
+				mui.Icon(c, icon).FontSize(14).TextColor(tk.TextTertiary)
+			})
+		}
 	})
 	chosen := overlay.ContextMenu(c, row, overlay.DropdownMenuProps{Items: []overlay.MenuItem{
 		{Key: "overview", Label: "团队概览", Icon: lucide.ListChecks()},
@@ -103,6 +150,10 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 	case "delete":
 		u.teamDeleteID = t.ID
 		u.teamDeleteUp = true
+		return
+	}
+	if hasMembers && chev.Clicked() {
+		u.teamCollapsed[t.ID] = !u.teamCollapsed[t.ID]
 		return
 	}
 	if row.Clicked() {

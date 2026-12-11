@@ -389,6 +389,58 @@ func (a *App) attachTeamMember(t *Team, botID int) {
 	t.UpdatedAt = a.now()
 }
 
+// detachDeletedBotFromTeam 把刚被删掉的机器人从项目组里摘掉。
+//
+// 成员记录指向一个不存在的机器人时,侧栏的「N 人」会与实际画出来的组员对不上,
+// 团队页也会列一个点不开的成员。重启时的 normalizeRestoredTeams 会清掉这类脏记录,
+// 但用户删完立刻就看得到,所以删除路径自己先摘干净。
+//
+// leader 顺延给还在的第一个成员;组里一个人都不剩就退回空组
+// (空组合法:用户可以再往组里建组员)。
+func (a *App) detachDeletedBotFromTeam(botID int) {
+	t := a.TeamOfBot(botID)
+	if t == nil {
+		return
+	}
+	kept := make([]TeamMember, 0, len(t.Members))
+	for _, m := range t.Members {
+		if m.BotID != botID {
+			kept = append(kept, m)
+		}
+	}
+	t.Members = kept
+	if t.LeaderID == botID {
+		// leader 换了人:缓存的 leader 会话属于上一任,清掉,下次按新 leader 重建。
+		t.LeaderID, t.SessionID = 0, 0
+		if len(kept) > 0 {
+			t.LeaderID = kept[0].BotID
+			kept[0].Role = TeamRoleLeader
+		}
+	}
+	t.UpdatedAt = a.now()
+}
+
+// reattachRestoredBot 把「撤销移除」回来的机器人放回项目组。
+//
+// 撤销的是成员就按成员回去;撤销的是 leader 就夺回 leader 位,原来顺延上来的
+// 那个成员降回 member——撤销的语义是「回到移除前的样子」,不是「重新入组」。
+func (a *App) reattachRestoredBot(t *Team, botID int, role string) {
+	if t == nil || t.HasMember(botID) {
+		return
+	}
+	if role == TeamRoleLeader || t.LeaderID == 0 {
+		for i := range t.Members {
+			t.Members[i].Role = TeamRoleMember
+		}
+		role = TeamRoleLeader
+		t.LeaderID = botID
+		// 缓存的 leader 会话可能已经重建过,清掉让它重新指向这个人。
+		t.SessionID = 0
+	}
+	t.Members = append(t.Members, TeamMember{BotID: botID, Role: role, JoinedAt: a.now()})
+	t.UpdatedAt = a.now()
+}
+
 // RemoveTeamMember 移出成员；leader 必须先转移，避免项目组没有 leader。
 func (a *App) RemoveTeamMember(teamID, botID int) error {
 	t := a.TeamByID(teamID)

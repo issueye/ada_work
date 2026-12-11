@@ -82,30 +82,51 @@ func botAvatar(c *mui.Context, icon, color string, size float32) {
 	})
 }
 
-// botSection 列出已经添加的机器人；没有机器人时整段不占位置。
+// botSection 列出没有进项目组的机器人；组员由项目组那边画在组下面。
+// 没有这样的机器人时整段不占位置。
 func (u *UI) botSection(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	bots := u.App.Bots
-	if len(bots) == 0 || strings.TrimSpace(u.query) != "" {
+	if len(u.App.Bots) == 0 || strings.TrimSpace(u.query) != "" {
 		return
 	}
 	active := 0
 	if s := u.App.Current(); s != nil {
 		active = s.BotID
 	}
+	free := make([]*app.Bot, 0, len(u.App.Bots))
+	for _, b := range u.App.Bots {
+		if u.App.TeamOfBot(b.ID) == nil {
+			free = append(free, b)
+		}
+	}
 	mui.Column(c).Gap(2).Children(func() {
-		for _, b := range bots {
-			u.botRow(c, tk, b, active == b.ID)
-			u.botSessions(c, tk, b)
+		// 有项目组时,这批是「没进组」的:给一行小标题,用户才不会把它们
+		// 当成上面某个项目组的组员。
+		if len(free) > 0 && len(u.App.Teams) > 0 {
+			u.sectionLabel(c, "未分组")
+		}
+		for _, b := range free {
+			u.botRow(c, tk, b, active == b.ID, 0)
+			u.botSessions(c, tk, b, 0)
 		}
 		u.orphanSessions(c, tk)
+	})
+}
+
+// sectionLabel 是侧栏的分组小标题,与「项目组」用同一套字级与边距。
+func (u *UI) sectionLabel(c *mui.Context, label string) {
+	mui.Row(c).Padding(10, 8, 2, 8).Children(func() {
+		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
 	})
 }
 
 // botSessions 把某个机器人下的会话缩进挂在机器人行下面,形成二级目录。
 // 默认只露出最近 3 条,其余用一行「展开其余 N 个会话」承载,和桌面工作区一致。
 // 机器人行右侧的折叠按钮(或右键菜单)可以把整组会话收起来,只留机器人行。
-func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
+//
+// indent 是机器人行本身的缩进(组员在项目组下面是 20),会话比它再深 30,
+// 这样「组 → 组员 → 会话」三层在一条竖线上对齐。
+func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot, indent float32) {
 	if u.botCollapsed[b.ID] {
 		return
 	}
@@ -128,22 +149,22 @@ func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
 	if s := u.App.Current(); s != nil {
 		active = keyOf(s.ID)
 	}
-	u.sessionGroupsBlock(c, tk, groupSessions(visible, "", c.Now()), 30, active)
+	u.sessionGroupsBlock(c, tk, groupSessions(visible, "", c.Now()), sessionIndent+indent, active)
 	if hidden > 0 {
-		u.botSessionToggle(c, tk, b.ID, hidden, false)
+		u.botSessionToggle(c, tk, b.ID, hidden, false, indent)
 	} else if u.botExpanded[b.ID] && len(items) > collapsed {
-		u.botSessionToggle(c, tk, b.ID, 0, true)
+		u.botSessionToggle(c, tk, b.ID, 0, true, indent)
 	}
 }
 
 // botSessionToggle 是机器人下的「展开其余 N 个会话 / 收起会话」小行。
-func (u *UI) botSessionToggle(c *mui.Context, tk *theme.Tokens, botID, hidden int, expanded bool) {
+func (u *UI) botSessionToggle(c *mui.Context, tk *theme.Tokens, botID, hidden int, expanded bool, indent float32) {
 	label := "收起会话"
 	if !expanded {
 		label = fmt.Sprintf("展开其余 %d 个会话", hidden)
 	}
 	b := mui.ButtonBase(c).Label(label).Row().Gap(4).AlignItems(mui.Center).
-		Justify(mui.Start).Padding(4, 8, 4, 38).Radius(tk.BorderRadiusSM).
+		Justify(mui.Start).Padding(4, 8, 4, 8+sessionIndent+indent).Radius(tk.BorderRadiusSM).
 		Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if b.Hovered() {
 		b.Background(tk.FillTertiary)
@@ -155,6 +176,9 @@ func (u *UI) botSessionToggle(c *mui.Context, tk *theme.Tokens, botID, hidden in
 		u.botExpanded[botID] = !u.botExpanded[botID]
 	}
 }
+
+// sessionIndent 是会话行相对机器人行再缩进的宽度;机器人行本身缩进多少另算。
+const sessionIndent = 30
 
 // orphanSessions 兜底:机器人已经被删除,但会话还留着;放在机器人列表末尾。
 func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
@@ -174,9 +198,10 @@ func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
 	u.sessionGroupsBlock(c, tk, groupSessions(items, "", c.Now()), 0, active)
 }
 
-func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
-	row := mui.ButtonBase(c).Label(b.Name).Height(32).PaddingX(8).Gap(8).AlignItems(mui.Center).
-		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+// botRow 画一行机器人;indent 是它在侧栏里的层级缩进(项目组的组员缩进 20)。
+func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, indent float32) {
+	row := mui.ButtonBase(c).Label(b.Name).Height(32).Padding(0, 8, 0, 8+indent).Gap(8).
+		AlignItems(mui.Center).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	bg := mui.Transparent
 	if active {
 		bg = tk.FillTertiary
