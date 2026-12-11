@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,9 @@ const (
 	workflowRunDir   = ".ada/workflow/runs"
 	workflowStepMax  = 200
 )
+
+// workflowNameRe 与 agent 侧 workflow_run 的名字校验同一套:文件名即流程名。
+var workflowNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 // WorkflowInfo 是一次面板快照。
 type WorkflowInfo struct {
@@ -49,8 +53,9 @@ type WorkflowDefInfo struct {
 
 // WorkflowStepInfo 是一步:只有 id 与动作类型,正文在定义文件里。
 type WorkflowStepInfo struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
+	ID   string          `json:"id"`
+	Kind string          `json:"kind"`
+	Raw  json.RawMessage `json:"raw,omitempty"`
 }
 
 // WorkflowRunInfo 是某条流程最近一次运行的摘要。
@@ -61,6 +66,9 @@ type WorkflowRunInfo struct {
 	Skipped   int    `json:"skipped"`
 	Failed    string `json:"failed,omitempty"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
+	// CompletedIDs / SkippedIDs 给画布按步骤上色;计数另给一份,面板不用重算。
+	CompletedIDs []string `json:"completedIds,omitempty"`
+	SkippedIDs   []string `json:"skippedIds,omitempty"`
 }
 
 // workflowInfo 读当前机器人的工作区;没有会话或没有工作区时给出可读原因。
@@ -165,7 +173,7 @@ func parseWorkflowDef(path string) (WorkflowDefInfo, string, error) {
 		case probe["llm"] != nil:
 			kind = "llm"
 		}
-		steps = append(steps, WorkflowStepInfo{ID: id, Kind: kind})
+		steps = append(steps, WorkflowStepInfo{ID: id, Kind: kind, Raw: raw})
 	}
 	return WorkflowDefInfo{Description: strings.TrimSpace(f.Description), Steps: steps}, strings.TrimSpace(f.Workflow), nil
 }
@@ -206,6 +214,8 @@ func workflowRuns(dir string) map[string]WorkflowRunInfo {
 		run := WorkflowRunInfo{
 			RunID: f.RunID, Workflow: f.Workflow, Completed: len(f.Completed),
 			Skipped: len(f.Skipped), Failed: f.Failed, UpdatedAt: f.UpdatedAt,
+			CompletedIDs: append([]string(nil), f.Completed...),
+			SkippedIDs:   append([]string(nil), f.Skipped...),
 		}
 		if prev, ok := out[f.Workflow]; ok && prev.UpdatedAt >= run.UpdatedAt {
 			continue
@@ -223,7 +233,124 @@ func rawString(raw json.RawMessage) string {
 	return strings.TrimSpace(s)
 }
 
-// exposeWorkflow 注册 host.workflow.get:面板只读,不提供写接口。
+// —— 写入(新建/改流程)。面板是编辑器,不是执行器:这里只落盘定义文件。 ——
+
+// WorkflowSaveInput 是面板保存一条流程的参数。
+type WorkflowSaveInput struct {
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Steps       []json.RawMessage `json:"steps"`
+}
+
+// workflowSave 校验后原子写回 <工作区>/workflows/<name>.json。
+//
+// 写入与 agent 侧的 workflow-helper 共用同一份文件:两边都只写这一个文件,
+// 不做锁——定义是数据,手改与模型写的冲突只影响下一次运行,不会损坏别的东西。
+func (h *Host) workflowSave(in WorkflowSaveInput) (WorkflowInfo, error) {
+	b := h.currentBot()
+	if b == nil || strings.TrimSpace(b.Workspace) == "" {
+		return WorkflowInfo{}, &workflowParseError{msg: "先选择一个会话:流程定义挂在机器人的工作区里"}
+	}
+	name := strings.TrimSpace(in.Name)
+	if !workflowNameRe.MatchString(name) {
+		return WorkflowInfo{}, &workflowParseError{msg: "流程名只能包含字母、数字、点、下划线与短横线(1-64 字)"}
+	}
+	if len(in.Steps) == 0 {
+		return WorkflowInfo{}, &workflowParseError{msg: "至少要有一步"}
+	}
+	if len(in.Steps) > workflowStepMax {
+		return WorkflowInfo{}, &workflowParseError{msg: "步骤过多(上限 50)"}
+	}
+	steps, err := normalizeWorkflowSteps(in.Steps)
+	if err != nil {
+		return WorkflowInfo{}, err
+	}
+	doc := map[string]any{
+		"workflow":    name,
+		"description": strings.TrimSpace(in.Description),
+		"steps":       steps,
+	}
+	body, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return WorkflowInfo{}, err
+	}
+	dir := filepath.Join(b.Workspace, workflowDefDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return WorkflowInfo{}, err
+	}
+	path := filepath.Join(dir, name+".json")
+	// 原子写:先写同目录临时文件再改名,避免写一半留下坏定义。
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, body, 0o644); err != nil {
+		return WorkflowInfo{}, err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return WorkflowInfo{}, err
+	}
+	info := h.workflowInfo()
+	info.Error = ""
+	return info, nil
+}
+
+// normalizeWorkflowSteps 守住三条最低契约:id 唯一、tool/agent/llm 三选一、步骤是对象。
+// 更细的字段(参数、when、retry)交给 agent 侧的 workflow-helper 在运行前校验,
+// 宿主不复制它的规则,免得两套校验漂移。
+func normalizeWorkflowSteps(raw []json.RawMessage) ([]map[string]json.RawMessage, error) {
+	out := make([]map[string]json.RawMessage, 0, len(raw))
+	ids := map[string]bool{}
+	for i, item := range raw {
+		var step map[string]json.RawMessage
+		if err := json.Unmarshal(item, &step); err != nil {
+			return nil, &workflowParseError{msg: "第 " + strconv.Itoa(i+1) + " 步不是对象"}
+		}
+		id := rawString(step["id"])
+		if id == "" {
+			return nil, &workflowParseError{msg: "第 " + strconv.Itoa(i+1) + " 步缺少 id"}
+		}
+		if ids[id] {
+			return nil, &workflowParseError{msg: "步骤 id 重复: " + id}
+		}
+		ids[id] = true
+		kinds := 0
+		for _, key := range []string{"tool", "agent", "llm"} {
+			if step[key] != nil {
+				kinds++
+			}
+		}
+		if kinds != 1 {
+			return nil, &workflowParseError{msg: "步骤 " + id + " 必须在 tool / agent / llm 里选且只选一个"}
+		}
+		out = append(out, step)
+	}
+	return out, nil
+}
+
+// workflowDelete 删掉一条定义(运行记录保留,面板会提示「定义文件被移走了」)。
+func (h *Host) workflowDelete(name string) (WorkflowInfo, error) {
+	b := h.currentBot()
+	if b == nil || strings.TrimSpace(b.Workspace) == "" {
+		return WorkflowInfo{}, &workflowParseError{msg: "先选择一个会话"}
+	}
+	if !workflowNameRe.MatchString(name) {
+		return WorkflowInfo{}, &workflowParseError{msg: "流程名非法: " + name}
+	}
+	path := filepath.Join(b.Workspace, workflowDefDir, name+".json")
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return WorkflowInfo{}, err
+	}
+	info := h.workflowInfo()
+	info.Error = ""
+	return info, nil
+}
+
+// exposeWorkflow 注册 host.workflow.*;读取只读,写入只落定义文件。
 func (h *Host) exposeWorkflow() {
 	_ = h.adat.ExposeHost("host", "workflow.get", func() WorkflowInfo { return h.workflowInfo() })
+	_ = h.adat.ExposeHost("host", "workflow.save", func(in WorkflowSaveInput) (WorkflowInfo, error) {
+		return h.workflowSave(in)
+	})
+	_ = h.adat.ExposeHost("host", "workflow.delete", func(name string) (WorkflowInfo, error) {
+		return h.workflowDelete(name)
+	})
 }

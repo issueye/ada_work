@@ -111,16 +111,29 @@
 |---|---|
 | 组件 | `ui/WorkflowCard.aui` |
 | 槽位 | `dialog.layer`(`order 30`,标题「流程编排」) |
-| 宿主能力 | `host.workflow.get`(只读) |
+| 宿主能力 | `host.workflow.get`(读)、`host.workflow.save`(写定义)、`host.workflow.delete`(删定义) |
 
-面板回答三件事:**工作区里有哪些流程、每条流程有哪几步、最近一次跑到哪了**。
-它**不跑流程、不改文件**:执行仍由模型调 `workflow_run` 完成,定义仍由人/模型改文件——
-让一个只读面板同时能写,等于给界面开第二条执行路径,审批与 scope 都绕过去了。
+面板是**画布编辑器**:
+
+- 左侧是工作区里的流程清单(**可以有多条**),点一条切到它;
+- 右侧是画布:按步骤顺序画成一条竖排节点链(节点之间由模板画连接条),
+  每个节点显示 `id`、动作类型(`tool:xxx` / `agent` / `llm`)与内容预览,
+  并按**最近一次运行**给节点上色(完成 / 跳过 / 失败);
+- 编辑:`新建`一条流程 →「+ 工具 / 子代理 / 模型」加节点 → 点节点改 `id`/内容/args(JSON)
+  → 上移 / 下移 / 删步骤 → `保存`(写回 `<工作区>/workflows/<名字>.json`);`删除`是两步确认。
+
+为什么画布是竖排而不是自由连线的 DAG:引擎是**顺序执行**的,没有并行分支
+(见 §6)。画成一串节点就是它的真实语义;等引擎支持分支时再换布局,否则图会撒谎。
+
+**面板不跑流程**:执行仍由模型调 `workflow_run`(那里才有工具 scope、审批与超时)。
+面板写入只落定义文件——它与 agent 侧的 `workflow-helper` 共用同一份 JSON,冲突只影响下一次运行。
 
 宿主(`ada_chat/internal/plugins/workflow.go`)读两处数据:工作区 `workflows/*.json`
-(名称、说明、步骤 id 与动作类型)与 `.ada/workflow/runs/*.json`(最近一次:
-`completed`/`skipped`/`failed`/`updatedAt`)。运行记录里的 `workflow` 名字由插件落盘时写入,
+(名称、说明、步骤原始 JSON)与 `.ada/workflow/runs/*.json`(最近一次:
+`completedIds`/`skippedIds`/`failed`/`updatedAt`)。运行记录里的 `workflow` 名字由插件落盘时写入,
 面板据此把「运行」对到「定义」上;单条定义写坏只让那一行报错,不拖垮整块面板。
+保存时宿主只校验最低契约(名字合法、`id` 唯一、`tool/agent/llm` 三选一),更细的字段校验
+留在 agent 侧运行前做——两套校验各守一段,不互相复制。
 
 ## 9. 验证
 
@@ -132,6 +145,8 @@
 | `TestJSWorkflowAgentStep` | `agent` 步骤经 `ada:subagent` 委派成功(说明父会话身份传到了子代理) |
 | `TestWorkflowHostServices`(ada_chat) | 面板数据:列定义、步骤动作类型、最近一次运行只取最新、坏定义只影响自己 |
 | `TestWorkflowHostWithoutSession`(ada_chat) | 没有会话时给可读原因,而不是空列表 |
+| `TestWorkflowHostSave`(ada_chat) | 保存/覆盖只写一份定义文件、非法输入不落盘、删除后快照归零 |
+| `TestPluginTrayOpensWorkflowPanel`(ada_chat) | 抽屉图标点开的是画布面板(有新建/三种步骤/保存) |
 
 门禁:`go test ./platform/bridge/ -run TestJSWorkflow`、`ada check ./plugins/tool/workflow-helper`、
 `pwsh scripts/guard.ps1`。

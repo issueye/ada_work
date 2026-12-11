@@ -2,43 +2,89 @@
 { "name": "WorkflowCard" }
 </meta>
 <template>
-  <Modal a-model="state.open" width="62%" height="72%" gap="0" padding="0" radius="12" a-bind:background="theme.elevated">
+  <Modal a-model="state.open" width="80%" height="82%" gap="0" padding="0" radius="12" a-bind:background="theme.elevated">
     <Column fill gap="0">
       <Row height="48" padding="0,16" justify="space-between" align="center">
-        <Text font-size="14" font-weight="600" a-bind:color="theme.fg">流程编排</Text>
+        <Row gap="8" align="center">
+          <Text font-size="14" font-weight="600" a-bind:color="theme.fg">流程编排</Text>
+          <Text font-size="10" a-bind:color="theme.tertiary">{{ state.hint }}</Text>
+        </Row>
         <Row a-on:click="close" width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
           <Text font-size="18" a-bind:color="theme.tertiary">×</Text>
         </Row>
       </Row>
-      <Scroll fill-y grow>
-        <Column padding="0,16,16,16" gap="10">
-          <Text font-size="12" a-bind:color="theme.tertiary">流程是工作区 workflows/ 里的数据;这里是只读面板——要跑流程让机器人调 workflow_run,改流程直接改文件。</Text>
-          <Row justify="space-between" align="center" gap="8">
-            <Text font-size="11" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
-            <Button a-on:click="refresh">刷新</Button>
+      <Row fill gap="0">
+        <Column width="200" gap="6" padding="0,0,10,12" border="1" a-bind:border-color="theme.border">
+          <Row padding="0,12" justify="space-between" align="center">
+            <Text font-size="11" font-weight="600" a-bind:color="theme.muted">工作区流程</Text>
+            <Button a-on:click="newFlow">新建</Button>
           </Row>
-          <Text a-if="state.error !== ''" font-size="11" color="#c92a2a">{{ state.error }}</Text>
+          <Scroll fill-y grow>
+            <Column gap="2" padding="0,8">
+              <Text a-if="state.flows.length === 0" font-size="11" padding="0,4" a-bind:color="theme.tertiary">还没有流程,点「新建」画一条</Text>
+              <Row a-for="f in state.flows" a-key="f.name" gap="6" align="center" padding="6,8" radius="6" transition="120"
+                   a-bind:background="f.name === state.sel ? theme.border : theme.elevated" a-on:click="pick(f.name)">
+                <Text font-size="12" single-line grow a-bind:color="theme.fg">{{ f.name }}</Text>
+                <Text font-size="10" a-bind:color="theme.tertiary">{{ f.steps.length }} 步</Text>
+              </Row>
+            </Column>
+          </Scroll>
+          <Text a-if="state.error !== ''" font-size="10" padding="0,8" color="#c92a2a">{{ state.error }}</Text>
+        </Column>
+
+        <Column fill gap="8" padding="0,12,12,12">
+          <Row gap="6" align="center">
+            <TextInput a-model="state.name" placeholder="流程名(字母/数字/点/下划线)" width="220" />
+            <TextInput a-model="state.desc" placeholder="一句话说明(可空)" grow />
+            <PrimaryButton a-on:click="save">保存</PrimaryButton>
+            <Button a-if="!state.confirmDel" a-on:click="askDelete">删除</Button>
+            <PrimaryButton a-if="state.confirmDel" a-on:click="doDelete">确认删除</PrimaryButton>
+          </Row>
           <Text a-if="state.status !== ''" font-size="10" a-bind:color="theme.tertiary">{{ state.status }}</Text>
 
-          <Text a-if="state.hasBot && state.workflows.length === 0" font-size="11" a-bind:color="theme.tertiary">{{ state.emptyHint }}</Text>
-
-          <Row a-for="w in state.workflows" a-key="w.name" gap="10" align="start" padding="8,0" transition="150" transition-ease="out" enter exit>
-            <Column gap="3" grow>
-              <Row gap="6" align="center">
-                <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ w.name }}</Text>
-                <Text font-size="10" a-bind:color="theme.tertiary">{{ stepCount(w) }}</Text>
-                <Text a-if="w.run && w.run.failed !== ''" font-size="10" color="#c92a2a">上次停在 {{ w.run.failed }}</Text>
-                <Text a-if="!w.run" font-size="10" a-bind:color="theme.tertiary">还没跑过</Text>
-              </Row>
-              <Text a-if="w.description !== ''" font-size="10" a-bind:color="theme.tertiary">{{ w.description }}</Text>
-              <Text a-if="w.error !== ''" font-size="10" color="#c92a2a">{{ w.error }}</Text>
-              <Text font-size="10" single-line a-bind:color="theme.muted">{{ chain(w) }}</Text>
-              <Text a-if="w.run" font-size="10" single-line a-bind:color="theme.tertiary">{{ runText(w) }}</Text>
+          <Scroll height="330" clip radius="8" border="1" a-bind:border-color="theme.border" a-bind:background="theme.elevated">
+            <Column gap="0" align="center" padding="4,0">
+              <Text a-if="state.steps.length === 0" font-size="11" padding="14,16" a-bind:color="theme.tertiary">
+                空流程:下面「+ 工具 / 子代理 / 模型」加一步,节点会画在这块画布上。
+              </Text>
+              <Column a-for="s in state.steps" a-key="s.key" gap="0" align="center">
+                <Column a-if="s.i > 0" width="2" height="18" a-bind:background="theme.border" />
+                <Row width="320" padding="8,10" radius="8" border="1" gap="6" cursor="pointer" transition="120"
+                     a-bind:border-color="theme.border" a-bind:background="theme.elevated" a-on:click="pickStep(s.i)">
+                  <Column gap="2" grow>
+                    <Row gap="6" align="center">
+                      <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ s.id }}</Text>
+                      <Text font-size="10" a-bind:color="theme.tertiary">{{ s.kind }}</Text>
+                      <Text a-if="s.status !== ''" font-size="10" a-bind:color="s.statusColor">{{ s.status }}</Text>
+                    </Row>
+                    <Text font-size="10" single-line a-bind:color="theme.tertiary">{{ s.preview }}</Text>
+                  </Column>
+                </Row>
+              </Column>
             </Column>
+          </Scroll>
+
+          <Row gap="6" align="center">
+            <Button a-on:click="addStep('tool')">+ 工具步骤</Button>
+            <Button a-on:click="addStep('agent')">+ 子代理步骤</Button>
+            <Button a-on:click="addStep('llm')">+ 模型步骤</Button>
+            <Button a-if="state.selStep >= 0" a-on:click="move(-1)">上移</Button>
+            <Button a-if="state.selStep >= 0" a-on:click="move(1)">下移</Button>
+            <Button a-if="state.selStep >= 0" a-on:click="removeStep">删步骤</Button>
           </Row>
+          <Column a-if="state.selStep >= 0" gap="4" padding="8,0">
+            <Row gap="6" align="center">
+              <TextInput a-model="state.editID" placeholder="步骤 id" width="180" />
+              <TextInput a-model="state.editBody" placeholder="工具名 / 提示词" grow />
+              <Button a-on:click="applyEdits">应用</Button>
+            </Row>
+            <Row gap="6" align="center">
+              <TextInput a-model="state.editArgs" placeholder="tool 的 args(JSON,可空)" grow />
+            </Row>
+          </Column>
         </Column>
-      </Scroll>
-      <Row padding="12,16" justify="end" gap="8" align="center">
+      </Row>
+      <Row padding="10,16" justify="end" gap="8" align="center">
         <Button a-on:click="close">关闭</Button>
       </Row>
     </Column>
@@ -47,92 +93,301 @@
 <script lang="ts">
 import { reactive } from 'ada:surface'
 
+// 画布就是一条竖排节点链:引擎是顺序执行,节点顺序即执行顺序。
+// 连接条由模板画的(node.i > 0 时补一根),位置交给布局引擎,不需要绝对坐标。
+
+const STATUS_OK = '#2f9e44'
+const STATUS_FAIL = '#c92a2a'
+const STATUS_SKIP = '#868e96'
+
 export default {
   name: 'WorkflowCard',
   setup(props, ctx) {
     const theme = ctx.theme() || {}
     const state = reactive({
       open: false,
-      hasBot: false,
-      workspace: '',
-      dir: '',
-      pathText: '',
-      error: '',
+      flows: [],
+      sel: '',
+      steps: [],
+      name: '',
+      desc: '',
+      selStep: -1,
+      editID: '',
+      editBody: '',
+      editArgs: '',
       status: '',
-      emptyHint: '',
-      workflows: [],
+      error: '',
+      hint: '',
+      confirmDel: false,
     })
+
+    function flowOf(name) {
+      for (const f of state.flows) if (f.name === name) return f
+      return null
+    }
+
+    // loadDraft 从快照里取流程的步骤原始 JSON,再叠上面板自己的编辑状态。
+    function loadDraft(name) {
+      const f = flowOf(name)
+      state.sel = name
+      state.name = name
+      state.desc = f ? f.description : ''
+      state.selStep = -1
+      state.status = ''
+      state.confirmDel = false
+      const steps = f && Array.isArray(f.steps) ? f.steps : []
+      state.steps = steps.map((s, i) => ({
+        i: i,
+        key: name + '/' + i + '/' + s.id,
+        id: s.id,
+        kind: s.kind,
+        raw: s.raw || {},
+        preview: previewOf(s.raw || {}, s.kind),
+        status: statusOf(f, s.id),
+        statusColor: statusColorOf(f, s.id),
+      }))
+    }
+
+    // reindex 只重排序号与 key:顺序变了要让模板按新顺序重画节点。
+    function reindex() {
+      for (let i = 0; i < state.steps.length; i++) {
+        state.steps[i].i = i
+        state.steps[i].key = state.sel + '/step/' + String(i)
+      }
+    }
+
+    function previewOf(raw, kind) {
+      if (kind.indexOf('tool:') === 0 || raw.tool !== undefined) {
+        const args = raw.args && typeof raw.args === 'object' ? JSON.stringify(raw.args) : '{}'
+        return 'tool ' + String(raw.tool || '') + ' ' + args
+      }
+      if (raw.agent !== undefined) {
+        const spec = typeof raw.agent === 'string' ? { prompt: raw.agent } : raw.agent || {}
+        return 'agent ' + clip(String(spec.prompt || ''))
+      }
+      const spec = typeof raw.llm === 'string' ? { prompt: raw.llm } : raw.llm || {}
+      return 'llm ' + clip(String(spec.prompt || ''))
+    }
+
+    function clip(s) {
+      const chars = Array.from(s)
+      return chars.length > 60 ? chars.slice(0, 60).join('') + '…' : s
+    }
+
+    // statusOf 读最近一次运行的 completed/skipped/failed:只有三类事实,不猜。
+    function statusOf(f, id) {
+      if (!f || !f.run) return ''
+      if (f.run.failed === id) return '失败'
+      if ((f.run.skippedIds || []).indexOf(id) >= 0) return '跳过'
+      if ((f.run.completedIds || []).indexOf(id) >= 0) return '完成'
+      return ''
+    }
+
+    function statusColorOf(f, id) {
+      const st = statusOf(f, id)
+      if (st === '失败') return STATUS_FAIL
+      if (st === '跳过') return STATUS_SKIP
+      if (st === '完成') return STATUS_OK
+      return ''
+    }
 
     function apply(info) {
       if (!info) {
-        state.hasBot = false
-        state.pathText = ''
         state.error = '宿主没有返回流程列表'
-        state.workflows = []
         return
       }
-      state.hasBot = !!info.hasBot
-      state.workspace = info.workspace || ''
-      state.dir = info.dir || ''
-      state.pathText = state.hasBot ? state.dir : '先选择一个会话'
+      state.flows = info.workflows || []
       state.error = info.error || ''
-      state.workflows = info.workflows || []
-      // 空列表的区别交给文案:没有定义 vs 定义都写坏了,别让用户以为是同一个原因。
-      state.emptyHint = '还没有流程。在工作区 ' + (state.dir || 'workflows') +
-        ' 下建一个 <名字>.json,例如 {"workflow":"check","steps":[{"id":"build","tool":"run_shell","args":{"command":"go build ./..."}}]}'
+      state.hint = info.hasBot ? info.dir : '先选择一个会话'
+      if (state.sel === '' && state.flows.length > 0) loadDraft(state.flows[0].name)
     }
 
     function reload() {
       apply(ctx.api.call('host', 'workflow.get'))
     }
 
-    function refresh() {
-      state.status = ''
-      reload()
+    function pick(name) {
+      loadDraft(name)
     }
 
-    // stepCount 只在有定义时给「几步」,写坏的定义由红色错误行说明原因。
-    function stepCount(w) {
-      if (!w.steps || w.steps.length === 0) return '没有步骤'
-      return String(w.steps.length) + ' 步'
+    function newFlow() {
+      const name = 'flow-' + String(state.flows.length + 1)
+      state.sel = name
+      state.name = name
+      state.desc = ''
+      state.selStep = -1
+      state.confirmDel = false
+      state.status = '还没有保存:加一步然后点「保存」'
+      state.steps = [makeStep('tool', 0)]
+      reindex()
     }
 
-    // chain 把步骤压成一行:面板不展开每一步的参数,定义文件才是完整来源。
-    function chain(w) {
-      if (!w.steps || w.steps.length === 0) return ''
-      const parts = []
-      for (const s of w.steps) parts.push(s.id + '(' + s.kind + ')')
-      return parts.join(' → ')
+    function makeStep(kind, i) {
+      const id = 's' + String(i + 1)
+      const raw = kind === 'tool'
+        ? { id: id, tool: 'read_file', args: { path: '' } }
+        : kind === 'agent'
+          ? { id: id, agent: { prompt: '' } }
+          : { id: id, llm: { prompt: '' } }
+      const stepKind = kind === 'tool' ? 'tool:' + raw.tool : kind === 'agent' ? 'agent' : 'llm'
+      return { i: i, key: state.sel + '/' + i + '/' + id, id: id, kind: stepKind, raw: raw,
+               preview: previewOf(raw, stepKind), status: '', statusColor: '' }
     }
 
-    function runText(w) {
-      if (!w.run) return ''
-      let text = '最近一次 ' + w.run.runId + ':完成 ' + String(w.run.completed)
-      if (w.run.skipped > 0) text += ' · 跳过 ' + String(w.run.skipped)
-      if (w.run.failed) text += ' · 停在 ' + w.run.failed
-      if (w.run.updatedAt) text += ' · ' + shortTime(w.run.updatedAt)
-      return text
+    function addStep(kind) {
+      // 新 id 取一个没被占用的 s<n>,避免和人手写的 id 撞车。
+      const used = {}
+      for (const s of state.steps) used[s.id] = true
+      let n = state.steps.length + 1
+      while (used['s' + String(n)]) n += 1
+      const step = makeStep(kind, state.steps.length)
+      step.id = 's' + String(n)
+      step.raw.id = step.id
+      step.key = state.sel + '/' + state.steps.length + '/' + step.id
+      state.steps.push(step)
+      state.status = '加了 ' + step.id + ',记得点「保存」'
+      reindex()
     }
 
-    // shortTime 只做展示裁剪:ISO 串已经是宿主给的事实,这里不再解析时区。
-    function shortTime(s) {
-      const t = String(s)
-      if (t.length < 16) return t
-      return t.slice(0, 10) + ' ' + t.slice(11, 16)
+    function pickStep(i) {
+      state.selStep = i
+      const s = state.steps[i]
+      state.editID = s.id
+      if (s.kind.indexOf('tool:') === 0) {
+        state.editBody = String(s.raw.tool || '')
+        state.editArgs = s.raw.args && typeof s.raw.args === 'object' ? JSON.stringify(s.raw.args) : '{}'
+      } else if (s.kind === 'agent') {
+        const spec = typeof s.raw.agent === 'string' ? { prompt: s.raw.agent } : s.raw.agent || {}
+        state.editBody = String(spec.prompt || '')
+        state.editArgs = ''
+      } else {
+        const spec = typeof s.raw.llm === 'string' ? { prompt: s.raw.llm } : s.raw.llm || {}
+        state.editBody = String(spec.prompt || '')
+        state.editArgs = ''
+      }
+    }
+
+    function applyEdits() {
+      if (state.selStep < 0) return
+      const s = state.steps[state.selStep]
+      const id = state.editID.trim()
+      if (id === '') {
+        state.status = '步骤 id 不能为空'
+        return
+      }
+      for (const other of state.steps) {
+        if (other !== s && other.id === id) {
+          state.status = '步骤 id 重复: ' + id
+          return
+        }
+      }
+      s.id = id
+      s.raw.id = id
+      if (s.kind.indexOf('tool:') === 0) {
+        s.raw.tool = state.editBody.trim()
+        try {
+          s.raw.args = state.editArgs.trim() === '' ? {} : JSON.parse(state.editArgs)
+        } catch (e) {
+          state.status = 'args 不是合法 JSON'
+          return
+        }
+        s.kind = 'tool:' + s.raw.tool
+      } else if (s.kind === 'agent') {
+        s.raw.agent = { prompt: state.editBody }
+      } else {
+        s.raw.llm = { prompt: state.editBody }
+      }
+      s.preview = previewOf(s.raw, s.kind)
+      s.key = state.sel + '/step/' + String(state.selStep)
+      state.status = '已改 ' + id + ',记得点「保存」'
+    }
+
+    function move(delta) {
+      if (state.selStep < 0) return
+      const to = state.selStep + delta
+      if (to < 0 || to >= state.steps.length) return
+      const a = state.steps[state.selStep]
+      state.steps[state.selStep] = state.steps[to]
+      state.steps[to] = a
+      state.selStep = to
+      state.status = '顺序改了,保存后生效'
+      reindex()
+    }
+
+    function removeStep() {
+      if (state.selStep < 0) return
+      state.steps.splice(state.selStep, 1)
+      state.selStep = -1
+      state.status = '删了一步,保存后生效'
+      reindex()
+    }
+
+    // clean 把面板的展示字段剥掉,只留定义文件要的原始字段。
+    function clean() {
+      const out = []
+      for (const s of state.steps) {
+        const raw = Object.assign({}, s.raw)
+        raw.id = s.id
+        out.push(raw)
+      }
+      return out
+    }
+
+    function save() {
+      state.status = '保存中…'
+      try {
+        const info = ctx.api.call('host', 'workflow.save', {
+          name: state.name.trim(),
+          description: state.desc.trim(),
+          steps: clean(),
+        })
+        apply(info)
+        state.status = '已保存 ' + state.name.trim()
+        if (info && info.workflows && info.workflows.length > 0) {
+          // 保存后按服务端算出的规范名重新选中:避免「文件名」与「workflow 字段」两套名字。
+          let sel = state.name.trim()
+          for (const f of info.workflows) if (f.name === sel) sel = f.name
+          loadDraft(sel)
+          state.status = '已保存 ' + sel
+        }
+      } catch (e) {
+        state.status = '保存失败: ' + String(e)
+      }
+    }
+
+    function askDelete() {
+      state.confirmDel = true
+      state.status = '再点一次「确认删除」就真的删掉 ' + state.sel
+    }
+
+    function doDelete() {
+      try {
+        const info = ctx.api.call('host', 'workflow.delete', state.sel)
+        state.confirmDel = false
+        state.sel = ''
+        state.steps = []
+        state.selStep = -1
+        apply(info)
+        state.status = '已删除'
+      } catch (e) {
+        state.confirmDel = false
+        state.status = '删除失败: ' + String(e)
+      }
+    }
+
+    function close() {
+      state.open = false
     }
 
     reload()
     ctx.on('session', reload)
-    // 宿主只发「打开」这一件事;关闭由弹窗自己(Esc/遮罩/按钮)写回 open。
     ctx.on('open', function () {
       state.status = ''
+      state.error = ''
       reload()
       state.open = true
     })
-    function close() {
-      state.open = false
-    }
-    return { state, theme, refresh, stepCount, chain, runText, close }
+    return { state, theme, pick, newFlow, addStep, pickStep, applyEdits, move, removeStep, save, askDelete, doDelete, close }
   },
 }
 </script>

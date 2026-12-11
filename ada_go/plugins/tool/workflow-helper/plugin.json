@@ -29,7 +29,9 @@
       }
     ],
     "capabilities": [
-      "host.workflow.get"
+      "host.workflow.get",
+      "host.workflow.save",
+      "host.workflow.delete"
     ]
   }
 }

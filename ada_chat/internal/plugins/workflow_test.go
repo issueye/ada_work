@@ -121,3 +121,68 @@ func TestWorkflowHostWithoutSession(t *testing.T) {
 		t.Fatalf("没有会话时应给出原因: %+v", info)
 	}
 }
+
+// TestWorkflowHostSave 守住面板的写入:新建/覆盖都只落一份定义文件,校验不过就不写,
+// 保存后返回的快照要能立刻回读(面板保存完直接刷新,不重新拉一次)。
+func TestWorkflowHostSave(t *testing.T) {
+	h, ws := scheduleHost(t)
+
+	steps := []json.RawMessage{
+		json.RawMessage(`{"id":"build","tool":"run_shell","args":{"command":"go build ./..."}}`),
+		json.RawMessage(`{"id":"notes","llm":{"prompt":"总结"}}`),
+	}
+	info, err := h.workflowSave(WorkflowSaveInput{Name: "nightly", Description: "夜间检查", Steps: steps})
+	if err != nil {
+		t.Fatalf("保存失败: %v", err)
+	}
+	if len(info.Workflows) != 1 || info.Workflows[0].Name != "nightly" {
+		t.Fatalf("保存后快照应有这条流程: %+v", info.Workflows)
+	}
+	if info.Workflows[0].Description != "夜间检查" || len(info.Workflows[0].Steps) != 2 {
+		t.Fatalf("快照内容不符: %+v", info.Workflows[0])
+	}
+	// 落盘位置与 agent 的 workflow-helper 一致:换个进程/重启后它还要能跑这条流程。
+	path := filepath.Join(ws, workflowDefDir, "nightly.json")
+	data, rerr := os.ReadFile(path)
+	if rerr != nil {
+		t.Fatalf("定义应落盘: %v", rerr)
+	}
+	var doc struct {
+		Workflow string            `json:"workflow"`
+		Steps    []json.RawMessage `json:"steps"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("落盘内容不是合法 JSON: %v", err)
+	}
+	if doc.Workflow != "nightly" || len(doc.Steps) != 2 {
+		t.Fatalf("落盘内容不符: %+v", doc)
+	}
+
+	// 校验不过的一律不写:名字非法、id 重复、三选一违例。
+	if _, err := h.workflowSave(WorkflowSaveInput{Name: "has space", Steps: steps}); err == nil {
+		t.Fatal("名字带空格应拒绝")
+	}
+	if _, err := h.workflowSave(WorkflowSaveInput{Name: "dup", Steps: []json.RawMessage{
+		json.RawMessage(`{"id":"a","tool":"run_shell"}`),
+		json.RawMessage(`{"id":"a","tool":"read_file"}`),
+	}}); err == nil {
+		t.Fatal("重复 id 应拒绝")
+	}
+	if _, err := h.workflowSave(WorkflowSaveInput{Name: "multi", Steps: []json.RawMessage{
+		json.RawMessage(`{"id":"a","tool":"run_shell","llm":{"prompt":"x"}}`),
+	}}); err == nil {
+		t.Fatal("一步里同时给 tool 与 llm 应拒绝")
+	}
+
+	// 删除:文件消失,快照回到空列表。
+	if _, err := h.workflowDelete("nightly"); err != nil {
+		t.Fatalf("删除失败: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("删除后文件应不存在: %v", err)
+	}
+	after := h.workflowInfo()
+	if len(after.Workflows) != 0 {
+		t.Fatalf("删除后应没有定义: %+v", after.Workflows)
+	}
+}

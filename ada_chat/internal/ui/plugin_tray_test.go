@@ -112,11 +112,14 @@ func TestPluginTrayOpensWorkflowPanel(t *testing.T) {
 	openPluginFromTray(t, tt, "流程编排")
 	// 面板文字是整段说明(不是可点击控件),所以按「节点文本包含」判断,
 	// 顺带确认它真的被打开成了弹窗,而不是落到插件列表。
-	if !containsNodeText(tt, "只读面板") {
+	if !containsNodeText(tt, "工作区流程") {
 		t.Fatalf("流程编排弹窗没打开\n文本: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("刷新"); !ok {
-		t.Fatalf("弹窗里应有「刷新」按钮\n文本: %v", tt.Texts())
+	// 面板是可编辑的画布:有「新建」与三种步骤的入口,不是一张空列表。
+	for _, want := range []string{"新建", "+ 工具步骤", "+ 子代理步骤", "+ 模型步骤", "保存"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("弹窗里应有 %q\n文本: %v", want, tt.Texts())
+		}
 	}
 }
 
