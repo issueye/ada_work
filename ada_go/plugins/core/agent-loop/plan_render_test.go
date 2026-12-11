@@ -62,7 +62,7 @@ func (p *recordProvider) messages() []llm.Message {
 	return append([]llm.Message(nil), p.last.Messages...)
 }
 
-func TestPlanInjectedBeforeLastUserMessage(t *testing.T) {
+func TestPlanInjectedAtTail(t *testing.T) {
 	ctx := context.Background()
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(ctx) })
@@ -131,8 +131,11 @@ func TestPlanInjectedBeforeLastUserMessage(t *testing.T) {
 	if planCount != 1 {
 		t.Fatalf("计划应只注入一次,实际 %d: %+v", planCount, msgs)
 	}
-	if planIdx < 0 || userIdx < 0 || planIdx > userIdx {
-		t.Fatalf("计划应在最后一条用户消息之前: plan=%d user=%d", planIdx, userIdx)
+	if planIdx < 0 || userIdx < 0 || planIdx <= userIdx {
+		t.Fatalf("计划应排在最后一条用户消息之后(尾部注入): plan=%d user=%d", planIdx, userIdx)
+	}
+	if planIdx != len(msgs)-1 {
+		t.Fatalf("计划应是请求的最后一条消息(尾部注入,缓存前缀才不被它改写): plan=%d 共=%d", planIdx, len(msgs))
 	}
 	if !strings.Contains(msgs[planIdx].Text(), "2. [~] 第二步") {
 		t.Fatalf("计划文本不符: %q", msgs[planIdx].Text())

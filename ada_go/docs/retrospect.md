@@ -8,11 +8,12 @@
 
 一轮对话正常结束后,把「用户说了什么、助手答了什么」交给模型判一次:要不要留一条长期记忆。
 值得留时,模型从 **归纳 / 汇总 / 反思 / 总结** 里选类型,浓缩成一句话,写进会话回顾记忆文件;
-下次请求里,与当前问题有词面重叠的记忆会被注入系统提示。
+下次请求里,与当前问题有词面重叠的记忆会被追加到请求**末尾**(与记忆召回、时间同一位置约定,
+不破坏缓存前缀)。
 
 ## 2. 为什么用后台监听
 
-**模型调用不能放在同步监听器里**:内核给单个监听器的上限是 200ms
+**模型调用不能放在同步监听器里**:内核给单个监听器的上限是 2s
 (`platform/kernel/event.go` 的 `maxListenerTimeout`),一次模型调用远超它。
 TS 也不适合自己留定时器:执行层按调用边界驱动,未 await 的工作在调用结束时会被清掉
 ([event-loop.md](event-loop.md))。
@@ -45,10 +46,17 @@ agent-loop 一轮结束
                  ├─ ada:llm.complete(system+transcript)  ← seam/llm
                  ├─ 解析 JSON 决策
                  └─ ada:fs.read/write /workspace/.ada/retrospect.json
-llm/request(下一轮)
-  └─ retrospect 的 waterfall(优先级 90)
-       └─ 词面重叠够 → 插一段「【会话回顾】…」系统消息
+llm/request(下一次模型调用)
+  └─ retrospect 的 waterfall(优先级 90,后序注入)
+       └─ 词面重叠够 → 追加到请求末尾的「【会话回顾】…」系统段
 ```
+
+**注入位置**:召回走 `ada:prompt.appendSystemSection`,追加在**历史对话之后**,与
+`memory-helper` 的记忆召回、`background-helper` 的后台结果、`time-inject` 的时间同一条约定。
+提示词缓存是前缀缓存(命中长度 = 第 0 个 token 到第一个不同 token):召回按当前问题算,
+换个问法就变;放在末尾,变化只废掉它自己之后的一小段,前面的 system、技能清单、工具索引
+与整段历史对话继续命中。反过来插回第 1 条 system 之后,每个新问题都会让整段历史重算。
+回归用例:`TestRetrospectRecallSitsAtTail`(两个不同问法,头段必须逐字节相同)。
 
 记忆文件格式(单文档 JSON,和工作区其它文件一样受 fs 策略约束):
 
@@ -125,7 +133,7 @@ const res = complete(
 - 模型为空时用 provider 声明的第一个模型,不猜;
 - provider 的装饰器(重试、计量)生效;
 - **不走 `llm/request` 的 waterfall**:那条链上的监听器多由其它 TS 插件注册,
-  而一次回顾就在 JS 调用里,再进 JS 会让同一个运行时等自己(200ms 闸门先超时)。
+  而一次回顾就在 JS 调用里,再进 JS 会让同一个运行时等自己(2s 闸门先超时)。
   按模型改写请求的策略(截断、注入、切模型)仍只作用于主循环。
 
 ## 7. 与 memory-helper 的关系
@@ -154,13 +162,13 @@ memory-helper 记住的是「用户说过的稳定事实」。**不要**把同�
 ## 9. 验证
 
 ```powershell
-go test ./platform/bridge/ -run "TestJSSessionRetrospect|TestBackground" -v  # 判定→写文件→召回、后台监听
+go test ./platform/bridge/ -run "TestJSSessionRetrospect|TestRetrospectRecallSitsAtTail|TestBackground" -v  # 判定→写文件→召回、注入位置、后台监听
 go run ./cmd/ada plan --preset examples/retrospect/preset.json
 ```
 
-端到端要用**常驻宿主**(ACP):回顾在事件之后异步跑,一次性命令退出会把它掐掉。
-用 [examples/retrospect/](../examples/retrospect/) 的回放 provider,按 ACP 顺序
-`initialize → session/new → session/prompt` 发一轮,约 2 秒后记忆文件出现:
+端到端要用**常驻宿主**(自研 RPC):回顾在事件之后异步跑,一次性命令退出会把它掐掉。
+用 [examples/retrospect/](../examples/retrospect/) 的回放 provider,按 RPC 顺序
+`hello → session.create → session.prompt` 发一轮,约 2 秒后记忆文件出现:
 
 ```text
   [js] 回顾已装配:/workspace/.ada/retrospect.json

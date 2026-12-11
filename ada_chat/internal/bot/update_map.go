@@ -2,9 +2,9 @@ package bot
 
 // 自研 RPC 的更新映射:control.Update 直接落到 app 的状态调用,不经过 ACP 词表。
 //
-// 与 ACP 路径的 acpNotification 并存到 S4(S4 删除 ACP 后只剩这一份)。
-// 这里刻意照 acpmap 的载荷解析规则(它是同一份线格式的既有实现),但**不**把
-// 事件再翻译成协议形状——宿主直接用 control.Update 的语义更新界面。
+// ACP 路径与 acpmap 已按 ADR 0026 删除,这里只剩这一份映射。载荷解析仍兼容
+// 旧的 ACP 形状(assistant 消息 / tool/call 等),但**不**再翻译成协议形状——
+// 宿主直接用 control.Update 的语义更新界面。
 
 import (
 	"encoding/json"

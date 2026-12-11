@@ -1,25 +1,26 @@
 # bot-helper — 桌面宿主的机器人操作
 
-> 契约来源：[seam-acp.md](seam-acp.md) 的扩展命名空间、`ada_chat` 的 ACP 客户端。
+> 契约来源：[seam-host.md](seam-host.md) 的宿主反向能力、`ada_chat` 的 RPC 客户端。
 > 本页记录已实现的 `bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`、身份归属与安全边界。
 >
-> 实现：**TS**（`plugins/tool/bot-helper/plugin.ts`），通过 `ada:acp.invoke` 调用宿主的 `bot/*`；
+> 实现：**TS**（`plugins/tool/bot-helper/plugin.ts`），通过 `ada:host.invoke` 调用宿主的 `bot/*`；
 > 不再有 Go 实现。工具文案、参数校验与结果格式化都在 TS，宿主只做身份/权限/落盘。
 
 ## 1. 它解决什么
 
-`ada` 进程 (ACP agent) 默认只认识自己的工作区；它不知道桌面宿主里还有哪些机器人，
-也不能给别的机器人发消息。`bot-helper` 通过 ACP client 的反向扩展把这几件事暴露给模型：
+`ada` 进程（agent）默认只认识自己的工作区；它不知道桌面宿主里还有哪些机器人，
+也不能给别的机器人发消息。`bot-helper` 通过宿主反向能力（`ada:host.invoke` → 自研 RPC）
+把这几件事暴露给模型：
 
 | 工具 | 作用 | 宿主方法 |
 |---|---|---|
-| `bot_list` | 列出机器人：id、名字、描述、工作目录、权限、模型、思考等级、运行状态、当前标记 | `bot/list` |
-| `bot_send` | 以**当前会话所属机器人**的身份给目标机器人发一条消息 | `bot/send` |
-| `bot_read` | 读取目标机器人最近一条会话的末尾消息，用于查看回复 | `bot/read` |
-| `context_find` | 在会话历史里跨机器人检索关键词 | `bot/search` |
-| `bot_add` | 新建一个机器人并启动它 | `bot/add` |
-| `bot_update` | 修改一个机器人的名称、介绍、提示词、工作目录、权限、模型或思考等级 | `bot/update` |
-| `bot_wake` | 主动唤醒另一个机器人:把消息送进它的会话并开始一轮 | `bot/wake` |
+| `bot_list` | 列出机器人：id、名字、描述、工作目录、权限、模型、思考等级、运行状态、当前标记 | `bot.list` |
+| `bot_send` | 以**当前会话所属机器人**的身份给目标机器人发一条消息 | `bot.send` |
+| `bot_read` | 读取目标机器人最近一条会话的末尾消息，用于查看回复 | `bot.read` |
+| `context_find` | 在会话历史里跨机器人检索关键词 | `bot.search` |
+| `bot_add` | 新建一个机器人并启动它 | `bot.add` |
+| `bot_update` | 修改一个机器人的名称、介绍、提示词、工作目录、权限、模型或思考等级 | `bot.update` |
+| `bot_wake` | 主动唤醒另一个机器人:把消息送进它的会话并开始一轮 | `bot.wake` |
 
 `bot_send` 不等待回复：目标机器人如果空闲就立刻开始一轮；如果正在生成，消息会作为
 「上下文注入」直接插入目标当前回合（不弹窗、不排队），由 agent 在下一步读取。
@@ -27,7 +28,7 @@
 `bot_read` 让发送方可以再次调用、查看对方的回复；消息只读，不会改变目标会话状态。
 
 ## 2. 身份与目标
-- **发送方不能由模型指定**：`bot/send` 的 `sessionId` 由 ACP 会话绑定，宿主据此找到
+- **发送方不能由模型指定**：`bot.send` 的 `sessionId` 由控制连接绑定，宿主据此找到
   发起这一轮的机器人；模型只能选 `to`（目标 id 或唯一名字），不能冒充别的机器人。
 - `to` 先按整数 id 解析，再按名字（忽略大小写、要求唯一）解析；重名时要求改用 id。
 - 不允许发给自己；正文上限 8000 字符；空白消息直接拒绝。
@@ -110,7 +111,7 @@
 
 宿主行为：
 
-- 只读会话快照，不改任何状态；身份仍由 `sessionId` 的 ACP 绑定确定；
+- 只读会话快照，不改任何状态；身份仍由 `sessionId` 的控制连接绑定确定；
 - 命中按**时间倒序**返回（先排序再截断，最近的不会因为截断丢掉）；
 - 返回机器人、会话（含标题）、消息 id、角色、时间与**命中片段**（前后各 80 字符，空白折叠，最长 400）；
 - 扫描上限 20000 条消息；超出时 `truncated=true`，提示调用方用 `to` / `targetSessionId` / `role` / `limit` 收窄。
@@ -125,47 +126,39 @@ context_find { "query": "骨架", "to": "高级编码助手", "includeArchived":
 ## 3. 能力与失败语义
 
 ```text
-没有 ACP 连接            → StatusDenied(ACP client 不可用)
-client 没声明 bot 扩展   → StatusDenied(宿主没有声明 bot 扩展)
+没有宿主控制连接         → StatusDenied(控制连接不可用)
+宿主没声明 bot 扩展      → StatusDenied(宿主没有声明 bot 扩展)
 宿主返回 EUNIMPLEMENTED  → StatusDenied
 参数/目标/正文错误        → StatusError
 ```
 
-工具只有在 preset 里启用 `bot-helper` 且宿主是 `ada_chat` 时才有意义。其他 ACP client
-（编辑器、CLI）没有 `bot/*` 方法时调用会得到 `MethodNotFound`，不会回退到文件或 shell。
+工具只有在 preset 里启用 `bot-helper` 且宿主是 `ada_chat` 时才有意义。其他宿主
+（无 `bot/*` 方法的客户端）调用会得到 `EUNIMPLEMENTED`，不会回退到文件或 shell。
 
-## 4. ACP 扩展协议
+## 4. 宿主扩展协议（自研 RPC）
 
-client 在 `initialize` 的 `clientCapabilities._meta.ada_chat.extensions` 里声明 `bot`：
-
-```json
-{
-  "clientCapabilities": {
-    "_meta": { "ada_chat": { "extensions": ["bot"] } }
-  }
-}
-```
-
-方法参数由端点统一加 `sessionId`，调用方不能自带：
+宿主在 `hello` 的 `extensions` 里声明 `bot`（`platform/host/rpc` 把它回填到反向能力适配器）；
+方法名就是普通 RPC 方法，`sessionId` 由适配器统一填入，调用方不能自带：
 
 ```text
-bot/list  {}                                  → { "bots": [ {id,name,description,workspace,permission,model,state,self,waitingFor?} ] }
-bot/send  {to,text,newSession?,await?,note?}   → { "to": {id,name,...}, "sessionId": 9, "queued": false, "waiting": true }
-bot/read  {to,targetSessionId?,limit?}         → { "to": {...}, "sessionId": 9, "messages": [ {role,text,streaming} ] }
-bot/search {query,to?,targetSessionId?,role?,limit?,includeArchived?}
+bot.list  {}                                  → { "bots": [ {id,name,description,workspace,permission,model,state,self,waitingFor?} ] }
+bot.send  {to,text,newSession?,await?,note?}   → { "to": {id,name,...}, "sessionId": 9, "queued": false, "waiting": true }
+bot.read  {to,targetSessionId?,limit?}         → { "to": {...}, "sessionId": 9, "messages": [ {role,text,streaming} ] }
+bot.search {query,to?,targetSessionId?,role?,limit?,includeArchived?}
                                                 → { "query": "...", "total": 3, "scanned": 40, "truncated": false,
                                                     "hits": [ {botId,botName,sessionId,sessionTitle?,messageId,role,at?,snippet,teamId?,taskId?} ] }
-bot/add   {name,workspace?,permission?,model?,instruction?,description?} → { "bot": {id,name,workspace,permission,state} }
-bot/update {to,name?,description?,instruction?,workspace?,permission?,model?} → { "bot": {id,name,workspace,permission,state} }
-bot/wake  {to,text?,targetSessionId?}          → { "to": {...}, "sessionId": 9, "queued": false }
+bot.add   {name,workspace?,permission?,model?,instruction?,description?} → { "bot": {id,name,workspace,permission,state} }
+bot.update {to,name?,description?,instruction?,workspace?,permission?,model?} → { "bot": {id,name,workspace,permission,state} }
+bot.wake  {to,text?,targetSessionId?}          → { "to": {...}, "sessionId": 9, "queued": false }
 ```
 
-`bot/add` / `bot/update` 的错误（重名、越权、目录不存在、相对路径、改自己的进程级配置、
-超过上限、空字段）以 JSON-RPC error 返回，工具层映射成 `StatusError`；它不会被静默忽略，
-也不会退化成「先建一个再改名」之类的旁路。
+`bot.add` / `bot.update` 的错误（重名、越权、目录不存在、相对路径、改自己的进程级配置、
+超过上限、空字段）以 RPC 错误帧 `{"v":1,"id":"1","e":{"code":"EINVALID","msg":"..."}}` 返回，工具层映射成
+`StatusError`；它不会被静默忽略，也不会退化成「先建一个再改名」之类的旁路。
 
-`seam/acp` 的 `HostInvoker.Invoke` 只允许 client 已声明的命名空间；标准能力（fs/terminal）
-仍走各自的强类型方法与能力位，不经过这条通道。
+`seam/host` 的 `HostInvoker.Invoke` 把 `sessionId` 由适配器填入，调用方不能伪造归属；
+扩展方法名就是普通 RPC 方法（`bot.*` / `team.*`），没有 ACP 时代的命名空间白名单。
+标准能力（fs/ask）仍走各自的强类型方法与能力位，不经过这条通道。
 
 ## 5. 启用与验证
 
@@ -174,11 +167,11 @@ bot/wake  {to,text?,targetSessionId?}          → { "to": {...}, "sessionId": 9
 
 ```powershell
 go test ./platform/bridge -run 'TestTSBotHelper'
-go test ./plugins/provider/control-acp ./plugins/seam/acp
+go test ./plugins/provider/control-rpc ./plugins/seam/host
 go run ./cmd/ada plan --preset examples/acp/acp.preset.json
 ```
 
-`context_find` 是只读的 `bot/search`，不需要额外能力位；宿主侧实现在
+`context_find` 是只读的 `bot.search`，不需要额外能力位；宿主侧实现在
 `ada_chat/internal/app/bot_context.go`，测试在 `bot_context_test.go` 与
 `internal/bot/bot_search_test.go`。
 

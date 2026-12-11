@@ -1014,7 +1014,7 @@ export function capabilities(dir) { return call("capabilities", { dir }) }
 2. **桌面宿主自己的团队编排**(`ada_chat/docs/team.md`)若要在 UI 进程里直接
    做 worktree/merge,不能 import `ada_go/plugins/provider/git-gogit`
    (模块边界),有三个选择:
-   - 通过 ACP 让 agent 执行(推荐,复用同一套策略);
+   - 通过自研 RPC 让 agent 执行(推荐,复用同一套策略);
    - 把引擎抽成独立模块 `ada_git`(需要新的 go.mod、CI、README,以及 ADR);
    - 在 `ada_chat` 里重复实现(拒绝)。
 3. **本设计不抽 `ada_git`**。理由是当前只有 agent 工具一个真实消费者;

@@ -2,7 +2,7 @@
 
 > 给在本仓库工作的 AI 代理与人类协作者。**动代码之前先读这一份**；它与设计文档冲突时，以本文件的红线为准，并立刻提 issue 修正文档。
 
-**当前阶段:M1 内核、M2 执行层、M3 装配、M4 编排(`sched`/`quota`/`flow`(含 fanout/subflow)/`bundle`,内核回收 + 装配层 on-demand 延迟激活(含 onService/onCron/onEvent 触发 helper)+ jobs 跨进程锁)、M4.5 Agent Core 第一刀(`prompts`/`llm`/`tools`/`agent-loop` + `provider/llm-openai`/`llm-replay` + `provider/session-jsonl`(每会话 actor) + `core/session-stats`(turn-stats 投影) + `core/compaction-basic`(确定性摘要) + `agent-loop` 并行工具 + `policy/approval-gate`/`llm-retry`/`tool-timeout` + 最小 preset,已跑通「用户消息 → 模型 → 工具 → 结果」的最小回路)、M5 安全(`fs`/`fs-local`/`fs-sandbox`、`shell`/`shell-local`/`shell-guard`、`sandbox`/`sandbox-none`、`fs-redact` 脱敏、`fs-observe`/`shell-observe` 观察事件、`audit-log` 审计落盘、`shell-redact` 输出脱敏,且 fs/shell 策略已调用 sandbox.Resolve、可升级拒绝走 approval(含 CLI 交互审批)、caps 静态授权 + `caps-gate` 调用点强制(fs/shell)、install 校验/原子落盘/本机索引/CLI 安装同意、`platform/host/cli`/`platform/host/server`/`platform/host/desktop`(视图映射骨架)/`platform/host/registry`(只读仓库服务)宿主适配器(共享 `platform/host/builtins` 内置插件)、网络直连(`node:http`/`net`/`dns` 走宿主标准库,无 `seam/net`/`net-guard`,见 ADR 0011/0012)、`secrets`(seam/secrets + provider/secrets-env + secrets-guard 授权)、`workspace`(seam/workspace + provider/workspace-local + workspace-guard + workspace-helper + fs/shell 托管解析 + 会话绑定)已落地**,M5 剩余 desktop 真实窗口/OS 级沙箱(Linux 后端;见 ADR 0001,复议 2027-01-15);C13 拒绝矩阵与 `ada inspect --chain` 已落地;ACP 是唯一宿主协议,原 RPC 通讯栈(`seam/rpc` + `rpc-*`)已按 ADR 0018 移除。本文件始终生效:先用它约束设计,再用它约束实现。
+**当前阶段:M1 内核、M2 执行层、M3 装配、M4 编排(`sched`/`quota`/`flow`(含 fanout/subflow)/`bundle`,内核回收 + 装配层 on-demand 延迟激活(含 onService/onCron/onEvent 触发 helper)+ jobs 跨进程锁)、M4.5 Agent Core 第一刀(`prompts`/`llm`/`tools`/`agent-loop` + `provider/llm-openai`/`llm-replay` + `provider/session-jsonl`(每会话 actor) + `core/session-stats`(turn-stats 投影) + `core/compaction-basic`(确定性摘要) + `agent-loop` 并行工具 + `policy/approval-gate`/`llm-retry`/`tool-timeout` + 最小 preset,已跑通「用户消息 → 模型 → 工具 → 结果」的最小回路)、M5 安全(`fs`/`fs-local`/`fs-sandbox`、`shell`/`shell-local`/`shell-guard`、`sandbox`/`sandbox-none`、`fs-redact` 脱敏、`fs-observe`/`shell-observe` 观察事件、`audit-log` 审计落盘、`shell-redact` 输出脱敏,且 fs/shell 策略已调用 sandbox.Resolve、可升级拒绝走 approval(含 CLI 交互审批)、caps 静态授权 + `caps-gate` 调用点强制(fs/shell)、install 校验/原子落盘/本机索引/CLI 安装同意、`platform/host/cli`/`platform/host/server`/`platform/host/desktop`(视图映射骨架)/`platform/host/registry`(只读仓库服务)宿主适配器(共享 `platform/host/builtins` 内置插件)、网络直连(`node:http`/`net`/`dns` 走宿主标准库,无 `seam/net`/`net-guard`,见 ADR 0011/0012)、`secrets`(seam/secrets + provider/secrets-env + secrets-guard 授权)、`workspace`(seam/workspace + provider/workspace-local + workspace-guard + workspace-helper + fs/shell 托管解析 + 会话绑定)已落地**,M5 剩余 desktop 真实窗口/OS 级沙箱(Linux 后端;见 ADR 0001,复议 2027-01-15);C13 拒绝矩阵与 `ada inspect --chain` 已落地;自研 RPC 是唯一宿主协议(ACP 已按 ADR 0026 删除),原 RPC 通讯栈(`seam/rpc` + `rpc-*`)已按 ADR 0018 移除。本文件始终生效:先用它约束设计,再用它约束实现。
 
 ---
 
@@ -118,7 +118,7 @@
 | [tool-team-helper.md](docs/tool-team-helper.md) | TS 工具插件:team-helper(项目组 team_create / team_info / team_assign / team_tasks / team_result / team_cancel / team_memory_*;经 `ada:host.invoke`,身份由控制会话绑定) |
 | [seam-computer.md](docs/seam-computer.md) | computer 能力:seam/computer、computer-win32 与 computer-guard(显示器枚举、截屏、授权、测试矩阵与扩展路径) |
 | [tool-computer-helper.md](docs/tool-computer-helper.md) | Go 工具插件:computer-helper(computer_displays / computer_screenshot;图片进模型上下文,首次截图走审批) |
-| [plan-plugin.md](docs/plan-plugin.md) | core/plan:会话级计划、plan_set/update/show、ACP plan 映射 |
+| [plan-plugin.md](docs/plan-plugin.md) | core/plan:会话级计划、plan_set/update/show、控制层与桌面映射 |
 | [bridge-session-store.md](docs/bridge-session-store.md) | bridge:`ada:session` 会话身份/插件事件、`ctx.store`/`ada:store` 私有 KV |
 | [node-compat.md](docs/node-compat.md) | Node 内置模块兼容层:node:fs/path/os/events/util 等 |
 | [env-file.md](docs/env-file.md) | 环境变量文件(.env):加载位置、优先级、语法与安全边界 |
@@ -144,7 +144,7 @@
 | [adr/0023](docs/adr/0023-git-client-gogit.md) | ADR(提案):引入 go-git v5.19.4 作为内置 git 客户端(复议 2027-06-30) |
 | [adr/0024](docs/adr/0024-shell-interactive-stdio.md) | ADR:seam/shell 增加交互式 stdio(`Shell.Open` → `Session`),不新增 seam/worker(已接受 2026-12-09;`shell-local` 预算例外 ≤1250;复议 2027-03-31) |
 | [adr/0025](docs/adr/0025-ipc-jsonrpc-consolidation.md) | ADR(提案):JSON-RPC 2.0 编解码下沉 `ada_jsrt/ipc`,删除 `provider/jsonrpc2`(已按 ADR 0026 收窄为 mmnode 内部通道) |
-| [adr/0026](docs/adr/0026-rpc-replaces-acp.md) | ADR(提案):自研 RPC 取代 ACP 作为唯一宿主协议(线格式/方法集/事件/反向能力、删除三个 provider;复议 2027-03-31) |
+| [adr/0026](docs/adr/0026-rpc-replaces-acp.md) | ADR(已接受):自研 RPC 取代 ACP 作为唯一宿主协议(线格式/方法集/事件/反向能力、删除三个 provider;复议 2027-03-31) |
 | [adr/0027](docs/adr/0027-plugin-manifest-unification.md) | ADR:插件清单单一并集 struct + 双校验器(`ada_go` 与 `ada_t` 共用)、`ada_plugin` 预算 800(复议 2027-06-30) |
 | [adr/0028](docs/adr/0028-nodehost-sink.md) | ADR:网络 provider 下沉 `ada_jsrt/nodehost`(已接受 2026-12-09;`bridge` 只做装配,mmnode 用同一份;复议 2027-03-31) |
 | [adr/0029](docs/adr/0029-mmnode-watch-polling.md) | ADR(提案):mmnode --watch 用 ticker 驱动的 mtime 采样(不引 fsnotify;复议 2027-03-31) |
@@ -299,7 +299,7 @@ platform/bridge/*  ✓→ ada_jsrt/nodehost(网络实现下沉,ADR 0028);✗→ 
 | 范围 | 预算 | 理由 |
 |---|---|---|
 | `platform/kernel/` | ≤ 3000 行 | 内核越厚，插件越难替换 |
-| `platform/host/*` | ≤ 2700 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1700，ADR 0002 + ADR 0022） | 宿主只做映射；CLI 的参数解析/输出计入预算。install 家族命令在 `platform/install/cli`、ACP 映射在 `plugins/provider/acpmap`，所以这两条阈值已有余量（ADR 0022 §7）；预算按**目录整树**统计，拆子目录不算拆分 |
+| `platform/host/*` | ≤ 2700 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1700，ADR 0002 + ADR 0022） | 宿主只做映射；CLI 的参数解析/输出计入预算。install 家族命令在 `platform/install/cli`、控制协议适配在 `plugins/provider/control-rpc`，所以这两条阈值已有余量（ADR 0022 §7）；预算按**目录整树**统计，拆子目录不算拆分 |
 | 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020;`fs-local` ≤ 1000，ADR 0032;`shell-local` ≤ 1250，ADR 0024。原 `control-acp` ≤1150 的例外已随 ADR 0026 S4 删除该插件而作废） | 混装说明该拆;例外有复议日期 |
 | 单个 seam 包 | ≤ 400 行（只有类型/错误/事件名） | 出现实现即违规 |
 | `ada_plugin/`（插件清单契约，独立 module） | ≤ 800 行（ADR 0027；原 550） | 整份 `plugin.json` 的并集 struct + 两侧校验器 + ui 段/产物摘要/签名信封;领域实现进 ada_t |

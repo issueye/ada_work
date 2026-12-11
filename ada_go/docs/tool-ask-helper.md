@@ -36,10 +36,10 @@
 ## 3. 配置与 preset
 
 无配置项。CLI 示例（`examples/agent/agent.preset.json`）启用 `seam-ask`、`ask-cli`、
-`ask-helper`；ACP 示例（`examples/acp/acp.preset.json`）启用 `seam-ask` + `ask-helper`，
-提问通道由 ACP 连接提供，不要把 `ask-cli` 装进 ACP preset（它的 stdin/stdout 是协议流）。
+`ask-helper`；桌面示例（`examples/acp/acp.preset.json`）启用 `seam-ask` + `ask-helper`，
+提问通道由控制连接提供，不要把 `ask-cli` 装进桌面 preset（它的 stdin/stdout 是协议流）。
 
-发布包的 `agentAllow` 含 `seam-ask` / `ask-helper`，默认随包启用；桌面端通过 ACP 使用。
+发布包的 `agentAllow` 含 `seam-ask` / `ask-helper`，默认随包启用；桌面端通过自研 RPC 使用。
 
 ## 4. 测试
 

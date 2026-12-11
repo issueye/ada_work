@@ -76,7 +76,7 @@ const (
 	PartContext
 )
 
-// InjectedContext 是 agent 侧注入策略上报的一段上下文(ACP 扩展 `_ada/context`)。
+// InjectedContext 是 agent 侧注入策略上报的一段上下文(control.Update kind=context/injected)。
 //
 // 它和 PartContext 的区别只有一个:正文已经在 agent 的那次请求里了,
 // 宿主不再 session/inject,只按同一套「上下文注入」行展示。

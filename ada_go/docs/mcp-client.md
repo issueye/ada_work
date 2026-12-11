@@ -2,7 +2,7 @@
 
 > 状态：**stdio + Streamable HTTP 第一刀已落地**。插件连接 MCP server，把
 > `tools/list` 的工具注册进 `tools` seam；MCP resources/prompts/通知刷新与
-> ACP 的 `session/new.mcpServers` 不在本刀范围。
+> 会话级 `mcpServers` 不在本刀范围。
 
 ## 1. 它是什么
 
@@ -59,7 +59,7 @@ mcp__<server>__<tool>
   「停用/启用」写这个字段,保存后重启机器人生效。
 - `timeoutMs` 可按 server 覆盖 `callTimeoutMs`。
 - `startupTimeoutMs` 覆盖每个 server 的 initialize 与首个 `tools/list`。
-- 默认 agent/acp 发布 preset 已启用本插件；没有 `.ada/mcp.json` 时注册 0 个工具，
+- 默认 agent/桌面发布 preset 已启用本插件；没有 `.ada/mcp.json` 时注册 0 个工具，
   不会因为没配 MCP 而增加启动失败。
 - 配置为空时插件挂载但注册 0 个工具；单个 server 连接/初始化/列工具失败只记日志并跳过
   （不拖垮 agent），其它 server 与内置工具继续可用。
@@ -106,9 +106,9 @@ agent 侧 `mcp-client` 在重启时读同一文件，所以不需要手改 prese
 1. 只做 tools；MCP resources、prompts、sampling、roots 未接。
 2. `notifications/tools/list_changed` 不刷新已注册工具（需要重启进程）。
 3. HTTP 只支持 Streamable HTTP；旧版 HTTP+SSE（GET 事件流 + endpoint）不支持。
-4. 不实现 ACP `session/new` / `session/load` 的 `mcpServers`；客户端要连接
+4. 协议没有会话级 `mcpServers`（`session.create` 也不带这个字段）；客户端要连接
    MCP 时走 preset 的 `mcp-client`。两者是不同层次：前者是“每个会话临时带
-   server”，后者是“进程级装配”。
+   server”（不存在），后者是“进程级装配”。
 5. 连接是启动时建立的；server 中途退出后工具调用会返回可见错误，不会自动重连。
 6. 工具输入 schema 原样透传；超出 `platform/kernel/schema` 子集的关键字不会被
    本插件校验（由模型/provider 侧按 JSON Schema 使用）。

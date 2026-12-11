@@ -19,7 +19,7 @@
   超时 / caps 照常生效）。
 - **`team_create`**：agent 可以自己建项目组，不必回头让用户手动建。`leader` 只能是调用方
   自己（身份取自会话绑定，不接受客户端传入）；一个机器人只能在一个组；工作区必须是绝对
-  路径，目录不存在时默认报错、显式 `createWorkspace` 才创建。宿主侧经 ACP `team/create` 落地。
+  路径，目录不存在时默认报错、显式 `createWorkspace` 才创建。宿主侧经 `team.create` 落地。
 - **技能路径四个占位符**：`${GLOBAL_PATH}` / `${WORKSPACE_PATH}` / `${BOT_PATH}` /
   `${WORKSPACE_BOT_PATH}`，宿主在装配期展开，默认全部落在 `.ada` 下；拼错占位符会点名拒绝；
   旧位置 `<工作区>/skills` 仍作兼容装载。`fs-local` 新增独立的可写白名单 `WriteRoots`

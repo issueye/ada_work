@@ -97,7 +97,8 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 ```
 
 `acp-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-host` / `seam-approval` / `bot-helper` / `team-helper` / computer 系列,
-用于 `ada acp --preset presets/acp-release.preset.json`(ACP 模式;`ada acp` 需要 `agent-control` 提供 control 服务)。
+用于 `ada acp --preset presets/acp-release.preset.json`（桌面模式；`ada acp` 需要 `agent-control` 提供 control 服务，
+协议是自研 RPC，见 [rpc-control-layers.md](rpc-control-layers.md)）。
 `host-helper`(host_read_file / host_write_file)已删除:它只暴露宿主替模型读写文件的能力,
 与本机 fs 工具重复,且在只读/副本场景里语义容易误导。
 
@@ -132,8 +133,8 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
 保持默认关闭的只有三类:**互斥实现**(`llm-openai` 对 `llm-replay`)、**审批人**(`approval-cli`/`approval-deny`)、
 **守卫/策略**(`fs-sandbox`、`caps-gate`、`approval-gate`、`audit-log`、`*-redact`/`*-observe`、`llm-retry`、
 `tool-timeout`、`secrets-guard`、`workspace-guard` 等——它们会改变默认行为,是否开启属于产品口径)。
-`session-jsonl` 与 `session-memory` 同时启用,默认选 `session-jsonl`(排序在前),这样 ACP
-`session/load` 能在进程重启后恢复。
+`session-jsonl` 与 `session-memory` 同时启用,默认选 `session-jsonl`(排序在前),这样
+`session.load` 能在进程重启后恢复。
 
 ## 5. 自检
 

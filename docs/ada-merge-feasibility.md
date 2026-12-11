@@ -1,5 +1,10 @@
 # ada_go × ada_chat 合并 + 插件体系收拢：可行性分析
 
+> **注（2026-12-11）**：文中提到的 `control-acp` / `acpmap` / `seam/acp` 等已按 ADR 0026
+> 删除，ACP 不再是宿主协议；现行控制协议见
+> [../ada_go/docs/rpc-control-layers.md](../ada_go/docs/rpc-control-layers.md)。
+> 本文保留 2026-12-08 的可行性判断与当时的代码事实，作为决策历史。
+>
 > 分析对象：本仓库五个模块（`ada_go` / `ada_chat` / `ada_t` / `ada_jsrt` / `ada_plugin`）。
 > 时间基线：2026-12-08（HEAD `af8e9ac`）。
 > 所有结论都来自代码与文档事实，引用格式 `文件:行`。**本文只做可行性判断，不含实施。**

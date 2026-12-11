@@ -7,7 +7,7 @@
 //   - 模型调用经 ada:llm(宿主用 seam/llm 与同一条 llm/request 策略链);
 //     记忆文件经 ada:fs(走 fs seam 与沙箱/workspace/caps 策略链)。
 //
-// 为什么用后台监听:内核给单个监听器的上限是 200ms(platform/kernel/event.go),
+// 为什么用后台监听:内核给单个监听器的上限是 2s(platform/kernel/event.go),
 // 一次模型调用远超它。后台监听让事件只做一次 JSON 拷贝就返回,回顾在插件自己的
 // 运行时里按 timeoutMs 预算执行,不再需要一个 Go 驱动(见 docs/ts-background.md)。
 //
@@ -20,7 +20,7 @@
 
 import { read, write } from "ada:fs"
 import { complete } from "ada:llm"
-import { insertSystemSection } from "ada:prompt"
+import { appendSystemSection } from "ada:prompt"
 
 const SERVICE = "retrospect"
 const MARKER = "【会话回顾】"
@@ -411,7 +411,7 @@ export function apply(ctx: Ctx, config?: Config): void {
   const s = normalizeConfig(config)
   const run = (payload: TurnEnd): ReviewResult => review(ctx, s, payload || {})
   ctx.provide(SERVICE, { review: run })
-  // 一轮结束后触发回顾:事件立即返回(内核监听器只有 200ms),回顾在任务预算里跑。
+  // 一轮结束后触发回顾:事件立即返回(内核监听器只有 2s),回顾在任务预算里跑。
   // 中止的一轮由 review 自己跳过(state !== "done")。
   if (ctx.on) {
     ctx.on("agent/turn-end", (payload: TurnEnd) => run(payload), {
@@ -420,22 +420,31 @@ export function apply(ctx: Ctx, config?: Config): void {
     })
   }
   if (s.recall && ctx.waterfall) {
-    // 优先级 90:排在 context-inject(200)、后台结果(150)、memory-helper(120)、
-    // 技能(100)之后,只补一段回顾,不抢别人的系统段。
+    // 优先级 90(最内层)+ 后序注入(先 next 再改写)⇒ 召回段落在请求**最末尾**:
+    // 在记忆召回(120)、后台结果(150)、时间(250)之前。这几块都是「换个问法就变」
+    // 的内容,只有排在历史对话之后,变化才只废掉自身之后的一小段。
+    //
+    // 不能放回头部(insertSystemSection):召回按当前问题算,每个新问题都会让
+    // 第 1 条 system 之后的内容(技能清单、工具索引与整段历史)一起重算,等于
+    // 每轮从第 0 个 token 就失配。见 docs/retrospect.md §3。
     ctx.waterfall(
       "llm/request",
       (req: any, next: (v: any) => any) => {
+        const out = next(req)
         try {
-          const messages = req && Array.isArray(req.messages) ? req.messages : []
+          const base = out !== null && typeof out === "object" ? out : req
+          if (base === null || typeof base !== "object") return out
+          const messages = Array.isArray(base.messages) ? base.messages : null
+          if (messages === null) return out
           const query = lastUserText(messages)
           if (query !== "") {
             const text = recallText(s, query)
-            if (text !== "") insertSystemSection(messages, MARKER, text)
+            if (text !== "") appendSystemSection(messages, MARKER, text)
           }
         } catch (err) {
           ctx.log("回顾召回失败: " + String(err))
         }
-        return next(req)
+        return out
       },
       90,
     )

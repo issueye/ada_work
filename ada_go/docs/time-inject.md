@@ -8,7 +8,7 @@
 ## 1. 范围
 
 ```
-plugins/policy/time-inject/   监听 llm/request,把当前时间并入第一条 system 消息(TS)
+plugins/policy/time-inject/   监听 llm/request,把当前时间追加成请求末尾的一条 system 消息(TS)
 ```
 
 它解决的是「模型不知道现在几点」:模型训练数据里的时间感会过期,涉及
@@ -48,7 +48,8 @@ plugins/policy/time-inject/   监听 llm/request,把当前时间并入第一条 
 - 时间每轮重新取:重试、多步工具循环拿到的都是最新值,不复用上一轮。
 - 以标题行 `## <title>` 作去重标记,重复经过 waterfall 时**原位替换**旧块而非叠加、位置不漂移。
 - 注入后经 `control/update`(`kind = context/injected`)上报 `{sessionId, turnId, data:{source,text}}`;
-  桌面宿主据此在聊天里显示「上下文注入 · 当前时间」行。**只上报、不阻断**:宿主不支持该扩展时注入照常生效。
+  自研 RPC 把它作为 `{"v":1,"ev":"update"}` 原样转发，桌面宿主据此在聊天里显示
+  「上下文注入 · 当前时间」行。**只上报、不阻断**：宿主不展示或上报失败时注入照常生效。
 
 ## 4. 不变量
 
@@ -78,5 +79,6 @@ go run ./cmd/ada plan --preset <preset>             # 看它在顺序里
 go run ./cmd/ada inspect --preset <preset>          # 看 fiber 是否 active、waterfall 是否登记
 ```
 
-自动化用例覆盖三件事:并进已有 system 而不新增、没有 system 时前置一条、
-重复经过 waterfall 不叠加(只保留一个注入段)。
+自动化用例覆盖四件事:放请求末尾且不叠加、`position="inline"` 的兜底位置、
+重试/多步循环只保留一个时间块、注入后经 `control/update` 上报
+`context/injected`（桌面落成「上下文注入 · 当前时间」行）。

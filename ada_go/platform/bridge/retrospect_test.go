@@ -275,3 +275,125 @@ func TestJSSessionRetrospectSkipsShortTurn(t *testing.T) {
 		t.Fatalf("跳过时不应写文件: %v", err)
 	}
 }
+
+// mountRetrospectRecall 挂只做召回的最小装配:seam-llm / seam-fs / fs-local / retrospect。
+// 记忆文件直接写盘(不经过 review),把模型调用从这条用例里拿掉——要验证的是注入位置,
+// 不是判定链(判定链由上面两个用例覆盖)。
+func mountRetrospectRecall(t *testing.T, dir string) *kernel.App {
+	t.Helper()
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+
+	mountBuiltin(t, app, "seam-llm", nil)
+	mountBuiltin(t, app, "seam-fs", nil)
+	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
+
+	manifest, err := plugin.Load("../../plugins/core/retrospect")
+	if err != nil {
+		t.Fatalf("读取清单失败: %v", err)
+	}
+	p, err := loader.Lookup(loader.Options{Go: builtins.Plugins()})(manifest)
+	if err != nil {
+		t.Fatalf("构造插件失败: %v", err)
+	}
+	f, err := app.Plugin(p, kernel.NewConfig(map[string]any{}))
+	if err != nil {
+		t.Fatalf("挂载插件失败: %v", err)
+	}
+	if err := f.Ready(context.Background()); err != nil {
+		t.Fatalf("插件未就绪: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(dir, ".ada"), 0o755); err != nil {
+		t.Fatalf("建记忆目录失败: %v", err)
+	}
+	doc := `{"version":1,"updatedAt":"2026-12-11T00:00:00Z","records":[` +
+		`{"id":"r1","text":"用户要求始终用中文回答,代码注释也用中文。","tags":["preference","中文"],"importance":4}]}`
+	if err := os.WriteFile(filepath.Join(dir, ".ada", "retrospect.json"), []byte(doc), 0o644); err != nil {
+		t.Fatalf("写记忆文件失败: %v", err)
+	}
+	return app
+}
+
+// requestWithQuestion 用同一段历史 + 不同的当前问题跑一次 llm/request 改写。
+func requestWithQuestion(t *testing.T, app *kernel.App, question string) []llm.Message {
+	t.Helper()
+	req := &llm.Request{
+		Model: "fake",
+		Messages: []llm.Message{
+			{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: "你是助手"}}},
+			{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: "历史第一轮"}}},
+			{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "历史回复"}}},
+			{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: question}}},
+		},
+	}
+	out, err := app.Root().Waterfall(context.Background(), llm.EventRequest, req)
+	if err != nil {
+		t.Fatalf("waterfall 失败: %v", err)
+	}
+	got, ok := out.(*llm.Request)
+	if !ok || got == nil {
+		t.Fatalf("waterfall 返回形状不对: %T", out)
+	}
+	return got.Messages
+}
+
+// lastUserIndex 返回最后一条用户消息的下标(没有则 -1)。
+func lastUserIndex(msgs []llm.Message) int {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == llm.RoleUser {
+			return i
+		}
+	}
+	return -1
+}
+
+// TestRetrospectRecallSitsAtTail 守住缓存前提:召回按当前问题变化,必须追加在历史对话之后。
+//
+// 两个不同问法的请求共用同一段历史,最后一条 user 之前的消息必须逐字节相同:
+// 一旦召回被插回头部(旧实现),第 1 条 system 之后的内容都会随问法变化,
+// 前缀缓存在每轮第一个 token 处就失配。
+func TestRetrospectRecallSitsAtTail(t *testing.T) {
+	dir := t.TempDir()
+	app := mountRetrospectRecall(t, dir)
+
+	cases := map[string][]llm.Message{
+		"请用中文回答这个问题": requestWithQuestion(t, app, "请用中文回答这个问题"),
+		"中文的回答再详细一点": requestWithQuestion(t, app, "中文的回答再详细一点"),
+	}
+	for question, msgs := range cases {
+		lastUser := lastUserIndex(msgs)
+		if lastUser < 0 {
+			t.Fatalf("%s: 请求里没有用户消息: %+v", question, msgs)
+		}
+		recallAt := -1
+		for i, m := range msgs {
+			if strings.Contains(m.Text(), "【会话回顾】") {
+				recallAt = i
+			}
+		}
+		if recallAt < 0 {
+			t.Fatalf("%s: 没有注入回顾: %+v", question, msgs)
+		}
+		if recallAt <= lastUser {
+			t.Fatalf("%s: 回顾(%d)必须排在最后一条用户消息(%d)之后: %+v", question, recallAt, lastUser, msgs)
+		}
+		for i := 0; i < lastUser; i++ {
+			if strings.Contains(msgs[i].Text(), "【会话回顾】") {
+				t.Fatalf("%s: 回顾出现在历史对话里(下标 %d),每个新问题都会让缓存前缀失效: %+v",
+					question, i, msgs)
+			}
+		}
+	}
+
+	first, second := cases["请用中文回答这个问题"], cases["中文的回答再详细一点"]
+	a, b := first[:lastUserIndex(first)], second[:lastUserIndex(second)]
+	if len(a) != len(b) {
+		t.Fatalf("两个问法的前缀长度不同: %d vs %d", len(a), len(b))
+	}
+	for i := range a {
+		if a[i].Role != b[i].Role || a[i].Text() != b[i].Text() {
+			t.Fatalf("前缀第 %d 条随问法变化(缓存会从这里失效): %q vs %q", i, a[i].Text(), b[i].Text())
+		}
+	}
+}

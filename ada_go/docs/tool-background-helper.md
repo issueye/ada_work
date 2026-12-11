@@ -74,7 +74,7 @@ job-1 completed · `python build.py` · 12s
 2. **不持久化输出**:输出只在内存,大小受 shell `MaxOutputBytes` 限制。
 3. **不自动回收记录**:已完成任务保留到进程退出,方便 `includeDone` 查看;没有 prune。
 4. **命令仍受 shell 策略约束**:shell-guard/sandbox/approval 拒绝时,任务直接失败。
-5. **不是终端**:没有交互 stdin;长驻交互进程应走 terminal/acp 或 jobs seam。
+5. **不是终端**:没有交互 stdin;长驻交互进程应走 `Shell.Open` 或 jobs seam。
 
 ## 验证
 

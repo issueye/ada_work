@@ -39,7 +39,7 @@ const (
 )
 
 // EventUpdate 是控制层流式更新事件;TS 实现通过 ctx.emit 发送,
-// Go 实现通过 kernel 事件发送,协议适配器订阅后映射成 ACP session/update。
+// Go 实现通过 kernel 事件发送,协议适配器订阅后以 {"v":1,"ev":"update"} 原样转发。
 const EventUpdate = "control/update"
 
 // 控制层流式更新的 kind(Update.Kind);data 都是 {"text":...}。
@@ -48,16 +48,17 @@ const (
 	UpdateAssistantDelta = "assistant/delta"
 	// UpdateAssistantReasoning 是推理/思考增量,与正文分开,便于客户端折叠显示。
 	UpdateAssistantReasoning = "assistant/reasoning"
-	// UpdateToolProgress 是工具执行中的进度(rawOutput 由工具定义);适配器
-	// 映射成 ACP tool_call_update,状态仍是 in_progress。
+	// UpdateToolProgress 是工具执行中的进度(rawOutput 由工具定义);协议层
+	// 零映射转发,宿主把它落成状态仍是 in_progress 的工具卡片进度。
 	UpdateToolProgress = "tool/progress"
 	// UpdateUsage 是一轮进行中的用量快照:Data 是 control.TurnUsage 的 JSON。
-	// 适配器映射成 ACP 扩展 `_ada/usage`,宿主在生成过程中就能刷新用量行。
+	// 协议层零映射转发,宿主在生成过程中就能刷新用量行。
 	UpdateUsage = "usage"
 	// UpdateContext 是「agent 侧已把这段上下文并入请求」的上报:
-	// Data 是 {"source": 来源标签, "text": 注入正文}。适配器映射成 ACP 扩展
-	// `_ada/context`,宿主只记录展示,不再二次 session/inject(正文已在请求里)。
-	// 当前由 policy/time-inject 等注入策略使用。
+	// Data 是 {"source": 来源标签, "text": 注入正文}。协议层以
+	// {"v":1,"ev":"update"} 原样转发,宿主只记录展示,不再二次 session/inject
+	// (正文已在请求里)。当前由 policy/time-inject、memory-helper、
+	// background-helper、tool-helper、retrospect 等注入策略使用。
 	UpdateContext = "context/injected"
 )
 
@@ -174,7 +175,7 @@ type ContextInjected struct {
 	Text string `json:"text,omitempty"`
 }
 
-// Update 是控制层的流式更新;Kind 由控制层定义,ACP 适配器再映射成 session/update。
+// Update 是控制层的流式更新;Kind 由控制层定义,协议适配器零映射转发。
 type Update struct {
 	SessionID string          `json:"sessionId"`
 	TurnID    string          `json:"turnId,omitempty"`
@@ -183,8 +184,8 @@ type Update struct {
 }
 
 // CoerceUpdate 归一 control/update 的载荷:Go 实现发 Update,TS 实现/策略插件经
-// ctx.emit 发普通对象(JS 没有 Go 类型)。两个适配器必须共用这份逻辑,否则
-// 同一个 TS 控制在 ACP 与 RPC 两条线上会得到不同事件。
+// ctx.emit 发普通对象(JS 没有 Go 类型)。协议适配层共用这份逻辑,保证同一个 TS
+// 控制在事件总线上得到一致的事件。
 func CoerceUpdate(v any) (Update, bool) {
 	switch u := v.(type) {
 	case Update:
@@ -308,8 +309,8 @@ func (c *Client) Create(ctx context.Context, req CreateRequest) (SessionInfo, er
 	return info, nil
 }
 
-// Load 按 id 恢复会话。cwd 可选:ACP session/load 带 cwd 时传入,
-// 由控制层重新解析工作区;不传则保持会话已有的 meta。
+// Load 按 id 恢复会话。cwd 可选:需要重新绑定工作区时传入,
+// 由控制层重新解析;不传则保持会话已有的 meta。
 func (c *Client) Load(ctx context.Context, id string, cwd ...string) (SessionInfo, error) {
 	params := map[string]string{"sessionId": id}
 	if len(cwd) > 0 && cwd[0] != "" {
@@ -329,7 +330,7 @@ func (c *Client) Load(ctx context.Context, id string, cwd ...string) (SessionInf
 // LoadWithHistory 是 session.load 的新语义:一次请求同时拿到会话与历史更新。
 //
 // 与 Load 的差别只是参数里的 history 标记;引入它是为了让「回放」不再依赖
-// 一串无主更新(ACP 的 session/load 就是这样丢更新的)。
+// 一串无主更新(旧协议一次只回会话、历史另发通知时会丢失)。
 func (c *Client) LoadWithHistory(ctx context.Context, req LoadRequest) (LoadReply, error) {
 	req.History = true
 	out, err := c.invoke(ctx, MethodSessionLoad, req)
@@ -383,7 +384,7 @@ func (c *Client) Inject(ctx context.Context, req InjectRequest) error {
 	return nil
 }
 
-// History 返回会话历史更新(按 seq 升序),供 ACP session/load 等场景回放。
+// History 返回会话历史更新(按 seq 升序),供 session.load(history=true) 等场景回放。
 //
 // 返回的是控制层更新而不是具体协议消息;适配器负责再映射。
 func (c *Client) History(ctx context.Context, sessionID string) ([]Update, error) {

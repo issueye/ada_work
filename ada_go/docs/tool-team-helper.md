@@ -1,7 +1,7 @@
 # team-helper — 项目组信息与共享记忆
 
-> 契约来源：[seam-acp.md](seam-acp.md) 的扩展命名空间、`ada_chat` 的 ACP 客户端。
-> 实现：**TS**（`plugins/tool/team-helper/plugin.ts`），通过 `ada:acp.invoke` 调用宿主 `team/*`。
+> 契约来源：[seam-host.md](seam-host.md) 的宿主反向能力、`ada_chat` 的 RPC 客户端。
+> 实现：**TS**（`plugins/tool/team-helper/plugin.ts`），通过 `ada:host.invoke` 调用宿主 `team/*`。
 > 当前任务默认在团队工作区的项目副本里执行，结果按基线应用；冲突会保留副本并报告。
 
 ## 1. 它解决什么
@@ -14,20 +14,20 @@
 
 | 工具 | 作用 | 宿主方法 |
 |---|---|---|
-| `team_create` | 创建一个项目组并**自任 leader**（名字必填；工作区绝对路径，省略则沿用自己的工作区；`createWorkspace` 可先把目录建出来） | `team/create` |
-| `team_info` | 项目组快照：成员、leader、工作区、隔离模式、共享插件、记忆/任务统计 | `team/info` |
-| `team_assign` | 把任务指派给成员；默认立即返回，完成后结果回到 leader 会话 | `team/assign` |
-| `team_tasks` | 列出任务，可按状态/成员过滤 | `team/tasks` |
-| `team_result` | 读取任务结果（可分段） | `team/result` |
-| `team_cancel` | 取消任务（leader 或执行者） | `team/cancel` |
-| `team_memory_add` | 写一条团队记忆；支持 `tags` / `pinned` / 幂等 `key` | `team/memory/add` |
-| `team_memory_search` | 搜索团队记忆（正文/标签子串） | `team/memory/search` |
-| `team_memory_list` | 列出团队记忆（固定/最近优先） | `team/memory/list` |
-| `team_memory_forget` | 删除一条团队记忆（作者或 leader） | `team/memory/forget` |
+| `team_create` | 创建一个项目组并**自任 leader**（名字必填；工作区绝对路径，省略则沿用自己的工作区；`createWorkspace` 可先把目录建出来） | `team.create` |
+| `team_info` | 项目组快照：成员、leader、工作区、隔离模式、共享插件、记忆/任务统计 | `team.info` |
+| `team_assign` | 把任务指派给成员；默认立即返回，完成后结果回到 leader 会话 | `team.assign` |
+| `team_tasks` | 列出任务，可按状态/成员过滤 | `team.tasks` |
+| `team_result` | 读取任务结果（可分段） | `team.result` |
+| `team_cancel` | 取消任务（leader 或执行者） | `team.cancel` |
+| `team_memory_add` | 写一条团队记忆；支持 `tags` / `pinned` / 幂等 `key` | `team.memory.add` |
+| `team_memory_search` | 搜索团队记忆（正文/标签子串） | `team.memory.search` |
+| `team_memory_list` | 列出团队记忆（固定/最近优先） | `team.memory.list` |
+| `team_memory_forget` | 删除一条团队记忆（作者或 leader） | `team.memory.forget` |
 
 ## 2. 身份与权限
 
-- 机器人身份由 ACP 会话绑定决定，模型不能指定/伪造；`sessionId` 由 `ada:acp.invoke` 自动补。
+- 机器人身份由控制连接绑定决定，模型不能指定/伪造；`sessionId` 由 `ada:host.invoke` 自动补。
 - **建组**：`team_create` 的 leader 就是发起会话的机器人（不能替别人建组）。
   一个机器人只能在一个项目组里；已在组里时返回「先退出再加入」。
   工作区必须是绝对路径且存在（或显式 `createWorkspace=true` 让宿主建出来）——
@@ -58,15 +58,15 @@
 ## 5. 能力与失败语义
 
 ```text
-没有 ACP 连接                 → Denied(ACP client 不可用)
-client 没声明 team 扩展        → Denied(宿主没有声明 team 扩展)
-不在项目组里                   → ACP 错误，工具返回 error/denied
+没有宿主控制连接               → Denied(控制连接不可用)
+宿主没声明 team 扩展           → Denied(宿主没有声明 team 扩展)
+不在项目组里                   → 宿主错误，工具返回 error/denied
 团队记忆文件损坏               → 明确报错，不静默清空
 参数/权限错误                  → Error
 ```
 
 工具只在 preset 里启用 `team-helper`、且宿主声明 `team` 扩展时才有意义。
-`ada_chat` 在 `initialize` 的 `clientCapabilities._meta.ada_chat.extensions` 里声明 `team`。
+`ada_chat` 在 `hello` 的 `extensions` 里声明 `team`（经 `platform/host/rpc` 回填到反向能力适配器）。
 
 ## 6. 验证
 

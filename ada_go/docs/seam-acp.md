@@ -90,17 +90,17 @@ type Client interface {
 能力位在调用前检查，未声明时不会向 client 发出请求（否则会得到
 `MethodNotFound`，白白浪费一次往返）。
 
-## 5. 已落地
+## 5. 删除前的落地情况（历史）
 
 | 组件 | 状态 |
 |---|---|
-| `plugins/seam/acp` | ✅ 契约 + `Registry` + 插件 |
-| `control-acp` 实现 | ✅ capability 记录 + 7 个反向方法 |
-| `ada acp` 绑定 | ✅ 有 `acp` 服务时 `Registry.Set(endpoint)`，退出时解绑 |
+| `plugins/seam/acp` | ✅ 契约 + `Registry` + 插件（**已删除**） |
+| `control-acp` 实现 | ✅ capability 记录 + 7 个反向方法（**已删除**） |
+| `ada acp` 绑定 | ✅ 有 `acp` 服务时 `Registry.Set(endpoint)`，退出时解绑（**已改为 `host` 服务 + 自研 RPC**） |
 | `tool/host-helper` | ~~✅ 消费 `acp` 服务：`host_read_file` / `host_write_file` / `acp_run`~~ **插件已删除**(2026-12-09) |
-| `tool/bot-helper` | ✅ **TS** 消费 `acp` 扩展：`bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`（见 [tool-bot-helper.md](tool-bot-helper.md)） |
-| `tool/team-helper` | ✅ **TS** 消费 `team` 扩展：`team_info` / `team_memory_*`（见 [tool-team-helper.md](tool-team-helper.md)） |
-| 单元测试 | ✅ 能力门禁、参数映射、terminal 全流程、扩展命名空间、Registry 生命周期 |
+| `tool/bot-helper` | ✅ **TS** 消费 `acp` 扩展：`bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`（现走 `ada:host.invoke`，见 [tool-bot-helper.md](tool-bot-helper.md)） |
+| `tool/team-helper` | ✅ **TS** 消费 `team` 扩展：`team_info` / `team_memory_*`（现走 `ada:host.invoke`，见 [tool-team-helper.md](tool-team-helper.md)） |
+| 单元测试 | ✅ 能力门禁、参数映射、terminal 全流程、扩展命名空间、Registry 生命周期（**随包删除**） |
 
 ## 6. 安全边界
 
@@ -110,18 +110,22 @@ type Client interface {
   不要把 token 写进命令行（会进 client 的终端历史/日志）。
 - 输出可能很大：`OutputByteLimit` 是 client 侧上限，调用方仍需按工具输出上限截断。
 
-## 7. 尚未做
+## 7. 删除前尚未做（历史）
 
 1. 没有按会话选择「编辑器文件 or 本地文件」的路由策略；
 2. `session/new` / `session/load` 的 `mcpServers` 尚未实现：非空时显式返回
    `EUNIMPLEMENTED`，不再静默忽略客户端配置；
    需要 MCP 工具时走 agent preset 的 `mcp-client` 插件（进程级连接，见
    [mcp-client.md](mcp-client.md)），两者不是同一层。
-3. 终端输出没有接入 `control/update`（工具结果仍走 `tool/result`）。
+3. 终端输出没有接入 `control/update`。
 
-## 8. 验证
+## 8. 验证（历史命令，已无对应包）
+
+> 下面这些测试路径随 `seam/acp`、`control-acp`、`jsonrpc2` 一起删除，**不能再运行**。
+> 现行控制协议的验证见 [rpc-control-layers.md](rpc-control-layers.md) §7。
 
 ```powershell
+# 历史命令（仅记录删除前的验证方式）
 go test ./plugins/seam/acp ./plugins/provider/control-acp
 go test ./platform/bridge -run 'TestTSBotHelper|TestHostAcpInvoke'
 go test -race ./plugins/seam/acp ./plugins/provider/control-acp

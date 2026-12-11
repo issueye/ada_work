@@ -163,14 +163,14 @@ export function apply(ctx, config) {
 - ctx 能力：`log` / `tool` / `provide` / `emit` / `on` / `effect` / `store` / `inject` / `waterfall`。
   `ctx.on(event, handler, { background: true, timeoutMs })` 注册**后台监听**：事件到达时
   宿主只做一次 JSON 拷贝就返回，处理在插件自己的运行时里按任务预算执行（默认 30s，
-  上限 120s），适合回顾、索引这类「由事件触发、但超过监听器 200ms 上限」的工作；详见
+  上限 120s），适合回顾、索引这类「由事件触发、但超过监听器 2s 上限」的工作；详见
   [ts-background.md](ts-background.md)。不传选项时仍是同步监听。
   `ctx.waterfall(event, handler, priority)` 的优先级越大越先执行（0 与省略等价）；需要确定顺序的
   请求改写类插件应显式给值，例如 `context-inject` 200、后台结果 150、记忆 120、技能 100。
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec）、
   `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history）、
-  `ada:store`、`ada:prompt`（section：注册一条系统提示 section；hasSystemSection / insertSystemSection：判断或插入一条系统段，按 marker 去重）、
-  `ada:workspace`（info/list：当前工作区、会话绑定与已配置列表，只读，不含宿主路径）、`ada:tools`（list/invoke：可见工具枚举与按名调用，内层仍走 scope/审批/超时）、`ada:sched`（next：5 段 cron 的下一次触发，语义与桌面宿主共用 `platform/sched`）、`ada:subagent`（run：一次委派，父会话/工具范围/实时进度由宿主补全）、`ada:jobs`（run/get/list/wait/cancel/takeCompleted：后台命令，经 shell seam，按会话隔离）、`ada:acp`（read/write/run/caps/invoke：ACP client 反向能力与宿主扩展调用，能力声明在宿主侧复核）、`ada:ask`（ask/notify：向用户提问或发通知，走内置 ask seam，见 [seam-ask.md](seam-ask.md)）、
+  `ada:store`、`ada:prompt`（section：注册一条系统提示 section；hasSystemSection 判断；insertSystemSection 插在首条 system 之后（稳定内容）；appendSystemSection 追加到请求末尾、同名段原位替换（易变内容））、
+  `ada:workspace`（info/list：当前工作区、会话绑定与已配置列表，只读，不含宿主路径）、`ada:tools`（list/invoke：可见工具枚举与按名调用，内层仍走 scope/审批/超时）、`ada:sched`（next：5 段 cron 的下一次触发，语义与桌面宿主共用 `platform/sched`）、`ada:subagent`（run：一次委派，父会话/工具范围/实时进度由宿主补全）、`ada:jobs`（run/get/list/wait/cancel/takeCompleted：后台命令，经 shell seam，按会话隔离）、`ada:host`（read/write/invoke/caps：宿主反向能力与扩展方法调用，能力声明在宿主侧复核；`run` 与 terminal 能力已按 ADR 0026 删除）、`ada:ask`（ask/notify：向用户提问或发通知，走内置 ask seam，见 [seam-ask.md](seam-ask.md)）、
   `ada:llm`（complete：一次独立的模型调用，见 [retrospect.md](retrospect.md) §6）、
   `node:*`（宿主内置的 Node 兼容模块，见 [node-compat.md](node-compat.md)）。
 - 可用全局：`fetch`/`Headers`/`Request`/`Response`/`URL`/`ReadableStream`/`AbortController`
@@ -184,7 +184,8 @@ export function apply(ctx, config) {
 ### 4.1 注入上下文（以及怎么让用户看见）
 
 「上下文注入」指的是**在模型调用前把一段内容并入请求**，而不是发一条用户消息。
-它是 `policy/*` 的典型形态：监听 `llm/request` waterfall，往第一条 `system` 里并内容
+它是 `policy/*` 的典型形态：监听 `llm/request` waterfall，按内容的稳定性选位置——
+稳定内容插在第一条 `system` 之后，每轮易变的内容追加到请求末尾
 （见 [context-inject.md](context-inject.md)、[time-inject.md](time-inject.md)）。
 
 **它默认是隐形的**：只改请求、不写会话，界面没有任何痕迹。用户只能看到模型「好像知道」
@@ -196,7 +197,7 @@ export function apply(ctx, config) {
 | 插件形态 | 上报方式 | 落到哪里 |
 |---|---|---|
 | 桌面 UI 插件（`ada_chat` 侧） | `ctx.api.callAsync('host', 'context.insert', { sessionId, text, source })`，清单 `ui.capabilities` 声明 `host.context.insert` | `App.InsertContext`：**真的**把正文插进 agent 当前回合，并留一行注入记录 |
-| agent 侧插件（`ada_go` 侧，TS 或 Go） | `ctx.emit('control/update', { sessionId, turnId, kind: 'context/injected', data: { source, text } })` | 控制层 → ACP 扩展 `_ada/context` → 宿主 `App.NoteAgentContext`：**只记录展示**，不再二次注入 |
+| agent 侧插件（`ada_go` 侧，TS 或 Go） | `ctx.emit('control/update', { sessionId, turnId, kind: 'context/injected', data: { source, text } })` | 控制层 → 自研 RPC `{"v":1,"ev":"update"}`（载荷就是 `control.Update`，零映射）→ 宿主 `App.NoteAgentContext`：**只记录展示**，不再二次注入 |
 
 两者在聊天里显示成同一种过程行：`上下文注入 · <source>`，和工具/思考行同样缩进、
 同样可折叠，**默认收起**，点开看到 `<text>` 正文。
@@ -221,10 +222,22 @@ ctx.waterfall("llm/request", (req, next) => {
 }, 50)
 ```
 
+**位置按稳定性选**（前缀缓存的关键）：
+
+- 稳定内容（技能清单、工具索引、工作区上下文）用 `insertSystemSection` 插在首条 `system` 之后：
+  它们整段会话不变，留在缓存前缀里，只付一次全价；
+- 每轮/每次调用都可能变的内容（时间、记忆召回、后台结果、会话回顾）用 `appendSystemSection`
+  追加到请求末尾：变化只废掉它自己之后的一小段，前面的 system 与整段历史对话继续命中；
+- 把易变内容插在历史之前，等于每次变化都让整段历史重算——这是最贵的缓存失误，
+  已有回归用例 `TestVolatileInjectionsSitAtTail` / `TestRetrospectRecallSitsAtTail`
+  在守；组合用例 `TestCachePrefixStableAcrossQuestions` 把所有注入装进同一条请求，
+  换问法后头段必须逐字节相同——新增头部易变注入时它会先红。
+
 约定：
 
 - `source` 是给人看的来源标签（如「当前时间」「工作区上下文」），为空则整条忽略；
-- `text` 是实际注入的正文，宿主按 8000 字截断（够回看，不撑爆会话日志）；
+- `text` 是实际注入的正文；宿主侧上限只是**防护**（当前 128 KiB，挡住整文件灌入），
+  正常长度必须完整可回看——限高由界面滚动区负责，不靠截断数据；
 - **同一轮同一 `source` 只保留一行**，多步工具循环重复上报时只更新正文——
   否则每步一行会把过程区刷满；
 - 宿主侧上报**不会**再 `session/inject`：正文已经在这次请求里了，重复注入会让模型看到两份；
@@ -232,6 +245,10 @@ ctx.waterfall("llm/request", (req, next) => {
 
 现状：`policy/time-inject` 已按上面的方式上报；`policy/context-inject` 仍然只注入、
 不上报（补上只是多一处 `ctx.emit`，接口已就绪）。
+
+同一套口径也写成了随包技能 **`ada-context-injection`**（`skills/ada-context-injection/`）：
+写注入类插件前先 `skill_show name=ada-context-injection`，那里有模板、红线与自检清单，
+比这一节更适合直接照着做。
 
 
 ## 5. 接入并生效

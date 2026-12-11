@@ -133,8 +133,8 @@ func TestProvider(t *testing.T) {
 > 回顾/记忆/统计类插件从这里起步([retrospect.md](retrospect.md))。
 >
 > `agent/usage`（`EventUsage`）同样是观察事件:每次模型调用后广播本轮累计用量与
-> 上下文占用,控制层转成 `control/update{kind:usage}` → ACP `_ada/usage`,
-> 让宿主的用量行在生成过程中实时刷新;它不写 session。
+> 上下文占用,控制层转成 `control/update{kind:usage}`,再由自研 RPC 的 `ev:"update"`
+> 原样转发给宿主,让宿主的用量行在生成过程中实时刷新;它不写 session。
 
 
 ---
@@ -374,8 +374,8 @@ Invoke
 与 DSH 的对应：`tools/pre-execute`、`tools/execute`、`tools/post-execute` 是 waterfall；`tools/progress`、`tools/result` 是观察点；「拒绝必须与顺序无关」用 `Guard`，「按产品隐藏工具」用 `Restrict`。
 
 `tools/progress` 由 `agent-control` 翻译成 `control.Update{Kind:tool/progress}`，
-`control-acp` 再映射成 ACP `tool_call_update`（`status=in_progress`）。子代理的实时
-查看（`subagent.Update` → helper 快照）走的就是这条链路。
+自研 RPC 以 `ev:"update"` 零映射转发给宿主（`ada_chat` 落成工具卡片的 `in_progress`
+进度）。子代理的实时查看（`subagent.Update` → helper 快照）走的就是这条链路。
 
 ### 3.3.1 逐轮作用域（Scope）
 

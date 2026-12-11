@@ -70,19 +70,19 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 6. **`--preset` 按装配基目录加载**:CLI 从 preset 目录向上找 `go.mod`(源码)或 `.ada-base`(发布包)并切到该目录再装配,
    所以 `ada acp`/`ada agent` 可以在用户工作区目录里被宿主启动,而 preset 里的 `data/`、`workspace/` 仍按包根解析
    (见 [packaging.md](packaging.md) §6)。
-7. **`ada acp` 以进程 cwd 为工作区根**:ACP 是客户端驱动的,宿主把 agent 启动在用户项目目录里;装配前会把
+7. **`ada acp` 以进程 cwd 为工作区根**:控制协议是客户端驱动的,宿主把 agent 启动在用户项目目录里;装配前会把
    `fs-local.workspace`、`shell-local.workspace` 与两者的 `tmp` 绑到该目录(有 `workspace` 服务时 shell 根仍由链解析),
    这样模型读写的是用户项目,而不是发布包自带的 `workspace/`。
 8. **`ada acp` 认宿主的供应商环境变量**:`ADA_LLM_PROVIDER` / `ADA_LLM_ENDPOINT` / `ADA_LLM_MODEL` /
    `ADA_LLM_THINKING`(环境变量解析在 `platform/host/cli`,清单改写只做机械动作,见 `platform/catalog.ApplySwitch`)
-   在 ACP 装配前生效,启停 `llm-openai`/`llm-replay` 并把 `agent-loop` 指到所选模型;不设则跟随 preset(发布 preset 默认回放)。
+   在装配前生效,启停 `llm-openai`/`llm-replay` 并把 `agent-loop` 指到所选模型;不设则跟随 preset(发布 preset 默认回放)。
    `ADA_LLM_THINKING` 写进 `llm-openai.reasoningEffort`,由 provider 作为 `reasoning_effort` 随请求发送;
    没显式选 provider 时,只有 preset 已启用 `llm-openai` 才应用它(不会把一个被禁用的实现打开)。
    回放模式下 `ADA_LLM_MODEL` 只有出现在 preset 的 `models` 列表里才采用,否则回落 preset 默认,
    避免 agent-loop 指向不存在的模型;供应商 id、默认端点与密钥变量名都属于宿主策略,由 host 传入,
    catalog 不读环境变量、也不认识具体 provider。
 9. **`ada acp` 认宿主的机器人权限档位**:`ADA_BOT_PERMISSION`(`read-only` / `workspace-write` /
-   `danger-full-access`)在 ACP 装配前写进 `sandbox-none.mode`,并据此设置
+   `danger-full-access`)在装配前写进 `sandbox-none.mode`,并据此设置
    `fs-local.allowHost` / `shell-local.allowHost`(只有完全权限打开宿主绝对路径与根外工作目录)
    与 `protectHost`(插件目录禁写);
    只读档还会强制启用 `fs-sandbox`
@@ -99,11 +99,11 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
     - `ADA_ACP_MCP_FILE`：覆盖 `mcp-client.file`，copy 任务指向副本里的 `.ada/mcp.json`。
     这四个变量只由宿主写入，机器人自己的 Env 不能覆盖（`reservedBotEnv`）。
 
-11. **`ada acp` 的协议由 `ADA_CONTROL_PROTOCOL` 选**（ADR 0026）：默认 `acp`（ACP/JSON-RPC 2.0 信封），
-    设成 `rpc`（也接受 `control-rpc`）则走自研 RPC：帧是 `{"v":1,"id","m","p"}` / `{"v":1,"id,"r"|"e"}` /
-    `{"v":1,"ev","p"}`，错误码是 `seamerr` 字符串码（不再抹成 `-32603`），`hello` 取代 `initialize`。
-    未知取值按 ACP 处理（向后兼容旧脚本与旧桌面）；S3 双跑期间两种协议用同一个 preset 验证等价，
-    S4 删除 ACP 后只剩 `rpc`。入口实现分别在 `platform/host/acp` 与 `platform/host/rpc`。
+11. **`ada acp` 只跑自研 RPC**（ADR 0026）：命令名 `acp` 是历史命名，协议没有第二份可选——
+    帧是 `{"v":1,"id","m","p"}` / `{"v":1,"id","r"|"e"}` / `{"v":1,"ev","p"}`，
+    错误码是 `seamerr` 字符串码（不再抹成 JSON-RPC 数字码），`hello` 取代 `initialize`。
+    `ADA_CONTROL_PROTOCOL` 不再分支：旧桌面可能仍写入该变量，CLI 忽略它。
+    入口实现是 `platform/host/rpc`，协议细节见 [rpc-control-layers.md](rpc-control-layers.md)。
 
 ## 5. 下一步
 

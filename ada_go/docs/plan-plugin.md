@@ -1,13 +1,13 @@
 # core/plan — 会话级计划
 
 > 契约：[seam/plan](../plugins/seam/plan/plan.go)；实现：[plugins/core/plan/plugin.ts](../plugins/core/plan/plugin.ts)（TS）；
-> ACP 映射见 [rpc-control-layers.md](rpc-control-layers.md)。
+> 控制层与桌面映射见 [rpc-control-layers.md](rpc-control-layers.md)。
 
 ## 1. 它是什么
 
 `core/plan` 给每个会话一份可演进的计划：步骤、状态（`pending` / `in_progress` / `completed`）、
 优先级（`high` / `medium` / `low`）。模型通过工具创建与更新，下一轮请求里会自动看到
-最新计划；ACP 客户端通过 `session/update` 的 `plan` 收到同一份内容。
+最新计划；桌面宿主通过 `control/update` 的 `plugin:plan/updated` 收到同一份内容。
 
 **计划不是内存状态**：每次变更都写成一条 session 事件：
 
@@ -37,7 +37,7 @@ ignorable: true
 ## 3. 模型如何看到计划
 
 `agent-loop.render` 在还原历史时只保留**最新**一条计划事件，并把它作为一条
-system 消息插到「最后一条 user 消息之前」：
+system 消息**追加到渲染结果的末尾**（与 `time-inject` / `memory-helper` 的尾部注入同一约定）：
 
 ```text
 # 当前计划: 发布
@@ -46,34 +46,34 @@ system 消息插到「最后一条 user 消息之前」：
 ```
 
 这样每轮请求都带着当前计划，但不会因为历史里多次 `plan_set` 而重复刷屏。
+放在末尾还保住了前缀缓存：计划会被 `plan_update` 改写，而「最后一条 user」每轮都换人——
+插在它前面等于每轮开始都把上一轮整段对话重算；放末尾后，计划变化只废掉它自己这一小块，
+前面的 system、工具索引与整段历史继续命中。
 计划事件不受 compaction 边界影响：即使计划早于 `compactedTo`，仍会注入最新计划，
 否则压缩后模型会忘记仍在执行的计划。
 
-## 4. ACP 映射
+## 4. 控制层映射
 
-`control-acp` 把 `plugin:plan/updated` 映射成 ACP 的 plan 更新：
+计划事件是普通 session 事件，`agent-control` 把它投影成 `control.Update` 时**不改形状**：
 
-```json
-{
-  "sessionId": "mem-1",
-  "update": {
-    "sessionUpdate": "plan",
-    "entries": [
-      {"content": "写代码", "status": "completed", "priority": "high"},
-      {"content": "跑测试", "status": "in_progress", "priority": "medium"}
-    ]
-  }
-}
+```text
+plugin:plan/updated 会话事件
+  └─ control.Update{SessionID, TurnID, Kind:"plugin:plan/updated", Data:<原 payload>}
+       └─ provider/control-rpc：{"v":1,"ev":"update","p":{...}}（零映射）
+            └─ ada_chat/internal/bot/update_map.go: case planseam.EventUpdated
+                 └─ planTodo → app.BotTodo（任务面板）
 ```
 
-实时执行与 `session/load` 回放走同一套映射。
+实时执行与 `session.load(history=true)` 回放走同一份 `control.Update`：回放时
+`LoadReply.updates` 里同样带 `plugin:plan/updated`，宿主不需要第二套解析。
+不再有 ACP 的 `plan` / `entries` 形状转换（`control-acp`/`acpmap` 已按 ADR 0026 删除）。
 
 ## 5. 接入方式
 
 - `plan` 已注册为 builtin；
 - preset 里显式启用（`plugins/core/plan`，或 preset 的 `enable` 里写上 `plan`）；
-- 与 ACP 一起用时，`ada acp` 不需要额外配置：计划事件经 control 层进入
-  `session/update`；
+- 与桌面/CLI 一起用时不需要额外配置：计划事件经控制层进入 `control/update`，
+  宿主按 `plugin:plan/updated` 更新任务面板；
 - TS 插件可 `import { get, set, update } from "ada:plan"` 读写当前会话计划，
   但必须在有会话上下文的工具调用里使用（见 §8）：
 
@@ -105,16 +105,17 @@ agent-loop 在 `Run` 开始时注入；作用域是一次 Run，不是跨会话�
 ## 7. 测试
 
 ```powershell
-go test ./platform/bridge -run TestJSPlanTools -v
-go test ./plugins/core/agent-loop -run TestPlanInjectedBeforeLastUserMessage
-go test ./plugins/provider/control-acp -run TestPlanMapping
-go test ./platform/host/cli -run TestACPServe
+go test ./platform/bridge -run "TestJSPlanTools|TestJSPlanModule" -v
+go test ./plugins/core/agent-loop -run TestPlanInjectedAtTail
+go test ./plugins/core/agent-control -run "TestGoControlLoadWithHistory|TestGoControlHistory"
+go test ./platform/host/cli -run TestRPCServe
+cd ../ada_chat; go test ./internal/bot -run TestRPCUpdateUsageContextPlan
 ```
 
 - `plan_set/update/show` 与事件落盘、越界/非法参数、缺失会话上下文（TS 实现在 bridge 测试里）；
-- 注入位置（system 消息在最后一条 user 消息之前）与只注入一次；
-- ACP `plan` entries 映射；
-- 真实 `ada acp` 会话里 `plan_set` 能到达客户端。
+- 注入位置（system 消息在渲染结果的末尾、最后一条 user 消息之后）与只注入一次；
+- `plugin:plan/updated` 经 `control.Update` 与 RPC 事件到桌面任务面板的映射；
+- `TestRPCServe` 覆盖真实 `ada acp` 进程上的 hello / session.create / session.cancel / session.list 闭环。
 
 ## 8. 边界
 

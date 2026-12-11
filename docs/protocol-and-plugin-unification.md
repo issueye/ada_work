@@ -1,8 +1,16 @@
 # 方案设计：自研 RPC 取代 ACP + 插件体系统一
 
+> **实施状态（2026-12-11）**：本文两条命题均已落地，见 §6 实施进度与 §7 结论。
+> 命题一的自研 RPC（`provider/control-rpc` + `platform/host/rpc`）已是**唯一**宿主协议；
+> ACP 三件套（`control-acp`/`acpmap`/`jsonrpc2`）、`platform/host/acp` 与 `seam/acp` 已按
+> ADR 0026 删除。下文 §1–§5 保留 2026-12-08 的方案论证与当时的 ACP 形状，**不要**据此恢复
+> ACP；现行控制协议与上下文注入链路见
+> [../ada_go/docs/rpc-control-layers.md](../ada_go/docs/rpc-control-layers.md) 与
+> [../ada_go/docs/seam-host.md](../ada_go/docs/seam-host.md)。
+>
 > 前置：[ada-merge-feasibility.md](ada-merge-feasibility.md)（已证明"合并进程"不可行，本方案不重复论证）。
 > 时间基线：2026-12-08（HEAD `af8e9ac`）。
-> **本文是设计与决策请求，不是已实施记录。** 两件事都需要 ADR。
+> **§1–§5 是设计与决策请求，不是实现记录。**
 >
 > **行数口径**：本文所有行数用 `Get-Content | Measure-Object -Line`（**非空行**），
 > 与 `scripts/guard.ps1` 的预算门禁同一口径。物理行数会略高于此，不复用。

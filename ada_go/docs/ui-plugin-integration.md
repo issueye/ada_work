@@ -468,7 +468,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 5. **keyring 分发**：`ADA_CHAT_PLUGIN_KEYS` 是外部文件，包内不放 key；正式 keyring 分发另立 ADR。
 6. **内置插件的 UI**：`catalog.BuiltinManifest` 只从 `kernel.Plugin` 生成，
    无法表达 `ui` 段。内置 UI 仍建议走独立 UI 插件目录，不改 kernel。
-7. **UI→agent 联动**：`host.tools.*` 需要 desktop→supervisor→ACP 的通路、按 bot/session 授权、
+7. **UI→agent 联动**：`host.tools.*` 需要 desktop→supervisor→agent 进程（自研 RPC）的通路、按 bot/session 授权、
    超时与错误码；单独立项（S6），不在本方案验收。
 8. **Windows 路径/长路径**：安装根与产物文件名需纳入 `install` 的路径校验。
 

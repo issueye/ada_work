@@ -69,7 +69,7 @@
 ```
 
 `inject.required` 是 `tools` 与 `fs`：清单读写走 fs seam，工作区根由调用 ctx 的
-workspace 绑定解析（ACP 下是 `session/new` 的 cwd）。
+workspace 绑定解析（桌面宿主是 `session.create` 的 cwd）。
 
 发布 preset（`scripts/package.ps1` 的 `$agentBase`）与 `examples/agent/agent.preset.json`
 已启用它；`acp-release` 同样包含（桌面端 `ada_chat` 用的就是这份）。

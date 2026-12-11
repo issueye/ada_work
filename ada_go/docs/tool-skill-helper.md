@@ -69,6 +69,9 @@ description: 需要拆分/合并/抽取 PDF 时使用
 `ada_go/skills/` 下的目录会随发布包复制到 `<包>/workspace/.ada/skills`（没有桌面宿主时 CLI 的 workspace 作用域位置）：
 
 - `ada-plugin-authoring`:ada 插件清单/ctx API/接入 preset 的最短路径;
+- `ada-context-injection`:给会话补上下文的三条通道与正确用法——派生提醒走 `llm/request`
+  (稳定插头部、易变追加末尾,位置决定前缀缓存命中),会话事实走 `session.inject`,
+  展示只走 `control/update` 上报;附模板、红线与自检;
 - `problem-solving`:排障/实现/设计任务的收敛流程——先目标与证据、一次只验证一个假设、
   同一假设最多试两次、连续三个无信息动作就停,避免重复搜索/空转思考/无效工具调用。
   当前项目也可以把它复制到工作区的 `skills/` 或 `.ada/skills/` 立即使用。

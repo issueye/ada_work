@@ -189,7 +189,7 @@ func rebindWorkspace(sess session.Session, id string) session.Session {
 	return &metaSession{Session: sess, meta: meta}
 }
 
-// bindWorkspace 把 ACP 的 cwd 映射到已配置工作区。
+// bindWorkspace 把控制请求里的 cwd 映射到已配置工作区。
 //
 // 没有 workspace 服务或 provider 时保持 provider 的默认根(旧 preset 不受影响);
 // 有 provider 但 cwd 不在任何工作区根下时拒绝创建,避免会话悄悄编辑另一个目录。

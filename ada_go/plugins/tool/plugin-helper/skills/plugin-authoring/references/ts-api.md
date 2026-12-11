@@ -31,7 +31,7 @@ export function apply(ctx, config) {
 | `ctx.store` | 插件私有 KV(会话/插件作用域),不写模块级变量 |
 
 后台监听(`background: true`):事件到达时宿主只做一次 JSON 拷贝就返回,处理在插件自己的运行时里
-按任务预算执行(默认 30s,上限 120s)。适合回顾、索引这类「由事件触发、但超过监听器 200ms 上限」的工作。
+按任务预算执行(默认 30s,上限 120s)。适合回顾、索引这类「由事件触发、但超过监听器 2s 上限」的工作。
 
 `waterfall` 的优先级参考值:`context-inject` 200、后台结果 150、记忆 120、技能 100。
 需要确定顺序的插件应显式给值——事件顺序默认不可靠。
@@ -78,7 +78,7 @@ ctx.tool(
 | `ada:sched` | `next`(5 段 cron 的下一次触发) |
 | `ada:subagent` | `run`(一次委派,父会话/工具范围/实时进度由宿主补全) |
 | `ada:jobs` | `run` / `get` / `list` / `wait` / `cancel` / `takeCompleted`(后台命令) |
-| `ada:acp` | `read` / `write` / `run` / `caps` / `invoke`(宿主反向能力与扩展调用) |
+| `ada:host` | `read` / `write` / `caps` / `invoke`(宿主反向能力与扩展调用;`run` 与 terminal 已按 ADR 0026 删除) |
 | `ada:ask` | `ask` / `notify`(向用户提问或发通知) |
 | `ada:llm` | `complete`(一次独立的模型调用) |
 | `node:*` | 宿主内置的 Node 兼容模块(`node:fs` / `node:path` / `node:http` / `node:crypto` …) |
@@ -104,11 +104,12 @@ ctx.tool(
 
 「上下文注入」= 在模型调用前把一段内容并入请求,不是发一条用户消息。它默认**隐形**:
 只改请求、不写会话,界面上没痕迹。所以注入类插件应当**上报**(上报只是展示,不阻断本轮)。
+位置按稳定性选:稳定内容插在首条 `system` 之后,每轮易变的内容追加到请求末尾(前缀缓存)。
 
 | 插件形态 | 上报方式 | 效果 |
 |---|---|---|
 | 桌面 UI 插件 | `ctx.api.callAsync('host','context.insert',{sessionId,text,source})`,清单 `ui.capabilities` 声明 `host.context.insert` | 真的插进当前回合,并留一行注入记录 |
-| agent 侧插件 | `ctx.emit('control/update',{sessionId,turnId,kind:'context/injected',data:{source,text}})` | 控制层 → 宿主只记录展示,不再二次注入 |
+| agent 侧插件 | `ctx.emit('control/update',{sessionId,turnId,kind:'context/injected',data:{source,text}})` | 控制层 → 自研 RPC `ev:'update'`(`control.Update` 零映射)→ 宿主只记录展示,不再二次注入 |
 
 ```ts
 ctx.waterfall("llm/request", (req, next) => {
@@ -127,7 +128,8 @@ ctx.waterfall("llm/request", (req, next) => {
 }, 50)
 ```
 
-约定:`source` 为空则整条忽略;`text` 由宿主截断到 8000 字;**同一轮同一 source 只保留一行**
+约定:`source` 为空则整条忽略;`text` 的宿主侧上限只是防护(当前 128 KiB),正常长度
+必须完整可回看,限高交给界面滚动区;**同一轮同一 source 只保留一行**
 (多步循环重复上报只更新正文);宿主侧上报不会再 `session/inject`。
 
 ## 8. 验证

@@ -1,7 +1,7 @@
 // Package hostrpc 是自研 RPC(ADR 0026)的宿主入口:把已装配的 app 接到 stdio。
 //
 // 它只做平台映射:取 control 服务、建连接、绑事件与审批;协议实现在
-// provider/control-rpc,本包不做方法翻译。ACP 与它在 S2/S3 双跑,由宿主开关选。
+// provider/control-rpc,本包不做方法翻译。协议唯一(ACP 已按 ADR 0026 删除)。
 package hostrpc
 
 import (

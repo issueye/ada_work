@@ -160,7 +160,7 @@ type Service interface {
     Switch(ctx context.Context, id ID) (Info, error)
 }
 
-// Locator 是可选扩展：把宿主路径映射到已配置的工作区（例如 ACP 的 cwd）。
+// Locator 是可选扩展：把宿主路径映射到已配置的工作区（例如控制请求的 cwd）。
 // 只允许宿主/控制层使用；found=false 表示路径不属于任何工作区根。
 type Locator interface {
     Locate(ctx context.Context, hostPath string) (Info, bool, error)

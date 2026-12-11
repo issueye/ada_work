@@ -53,13 +53,14 @@ cmd.exe /C echo probe-ok
 耗时、`enforced`(是否 OS 级隔离)与 sandbox mode。非零退出码仍返回 `StatusOK`,让模型自己判断,
 真正的执行错误(拒绝/找不到目录/超时)返回 `StatusError`。
 
-桌面宿主经 ACP 收到工具过程(`tool_call` / `tool_call_update`);`ada acp` 把同一个
-`tools/pre-execute` / `tools/result` 翻译成这两条 `session/update`:
+桌面宿主经自研 RPC 收到工具过程（`control.Update` 的 `tool/call` / `tool/result`）；
+`ada acp` 把 `tools/pre-execute` / `tools/result` 作为控制层事件转发：
 
 | 事件 | 载荷 |
 | --- | --- |
-| `tool_call` | `toolCallId`、`title`、`kind`、`status="in_progress"`、`rawInput` |
-| `tool_call_update` | `toolCallId`、`status`(`completed`/`failed`)、`content` 或 `rawOutput` |
+| `tool/call` | `id`、`name`、`args` |
+| `tool/result` | `call.id`、`result.status`（`ok`/失败）、`result.content`、`result.details` |
+| `tool/progress` | `call.id`、`text`、`details`（状态仍是运行中） |
 
 ada_chat 按 `turn` + `toolCallId` 更新对话里的工具卡片;卡片默认折叠,只显示工具名、状态和耗时,
 点击标题才展开参数与结果。并行的工具调用按 id 合并,结果到达的顺序不影响卡片顺序。

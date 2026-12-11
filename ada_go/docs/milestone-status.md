@@ -14,7 +14,7 @@
 | M4 编排 | ✅ 完成(文档口径) | platform/sched/platform/quota/platform/flow/platform/bundle/回收/延迟激活/jobs 锁 |
 | M4.5 Agent Core | ⚠️ 第一刀完成 | prompts/llm/tools/agent-loop + 最小 preset + memory/jsonl session + turn-stats 投影 + compaction-basic;真实端点与策略已落地,模型摘要可选/并行工具 |
 | M5 安全与宿主 | ⚠️ 部分完成 | 安全 seam/caps/install/宿主/C13/inspect chain 已落地;仅剩 **OS 级沙箱强制** 与 **真实桌面窗口** |
-| RPC 通讯 | ❌ 已移除 | 原 seam/rpc + rpc-* 栈按 ADR 0018 整体删除;宿主通讯只剩 ACP(stdio + jsonrpc2) |
+| 旧 RPC 栈 | ❌ 已移除 | 原 seam/rpc + rpc-* 栈按 ADR 0018 整体删除；现行宿主通讯是自研 RPC（ADR 0026，stdio + `control-rpc/wire`） |
 
 ## 1. M4.5 验收矩阵
 
@@ -36,9 +36,9 @@
 | C5 agent-loop | `plugins/core/agent-loop` | `agentloop.TestTurnWithReplayAndTool`、`TestContextBudgetReturnsECONTEXT`、`TestCompactionFitsBudget`、`TestParallelTools` | 并行工具(maxParallelTools);contextBudget + compaction-basic;模型摘要可选;无 core/agent 拆分 |
 | C6 最小 preset + golden | `examples/agent` | `ada plan/up --preset examples/agent/agent.preset.json`;事件序列 golden;`TestRealAgentTurn` 实测真实端点 tool call | 默认回放模型;真实端点需 env |
 | C7 策略桩 | `plugins/policy/approval-gate`、`llm-retry`、`tool-timeout` | approval-gate 2、llm-retry 3、tool-timeout 1 | 全部落地;后续可加 tool-repeat-guard 等 |
-| C8 会话级计划 | `plugins/seam/plan`、`plugins/core/plan`、`platform/bridge`(`ada:plan`) | `core/plan` 单测、`agent-loop.TestPlanInjectedBeforeLastUserMessage`、`control-acp.TestPlanMapping`、`bridge.TestJSPlanModule`、`cli.TestACPServe` | 只注入最新计划;步骤状态由模型显式更新;TS 通过 `ada:plan` 访问 |
+| C8 会话级计划 | `plugins/seam/plan`、`plugins/core/plan`、`platform/bridge`(`ada:plan`) | `core/plan` 单测、`agent-loop.TestPlanInjectedAtTail`、`bridge.TestJSPlanTools`、`bridge.TestJSPlanModule`、`cli.TestRPCServe` | 只注入最新计划;步骤状态由模型显式更新;TS 通过 `ada:plan` 访问;宿主经 `control.Update` 收 `plugin:plan/updated` |
 | C9 脚本会话与私有状态 | `platform/bridge`(`ada:session`、`ctx.store`、`ada:store`)、`ada_jsrt/jsrt` | `bridge.TestJSSessionAndStore`、`bridge.TestJSSessionHistory`、`jsrt.TestHostPlanCallbacks` | 插件事件强制 `plugin:<id>/` + Ignorable;store 进程内、重启不保留;事件读取有界(≤200 条 / 256 KiB) |
-| C10 子代理（P0） | [subagent.md](subagent.md)：`seam/subagent`、`provider/subagent-local`、`tool/subagent-helper`、agent-loop `RunScoped`、`tools.Scope`、运行期 `tools/progress` | `plugins/seam/subagent`、`subagent-local`、`bridge.TestJSSubagent*`、`agent-loop` 的 `RunScoped`/`TestSubagentEndToEnd`；`examples/subagent` 可跑通；ACP 实时 `tool_call_update` 与桌面只读弹窗 | P0 只读档案、同步、不可嵌套；后台/追问/远端后端在 P1/P2；发布 preset 默认禁用 |
+| C10 子代理（P0） | [subagent.md](subagent.md)：`seam/subagent`、`provider/subagent-local`、`tool/subagent-helper`、agent-loop `RunScoped`、`tools.Scope`、运行期 `tools/progress` | `plugins/seam/subagent`、`subagent-local`、`bridge.TestJSSubagent*`、`agent-loop` 的 `RunScoped`/`TestSubagentEndToEnd`；`examples/subagent` 可跑通；`control.Update` 实时进度与桌面只读弹窗 | P0 只读档案、同步、不可嵌套；后台/追问/远端后端在 P1/P2；发布 preset 默认禁用 |
 
 ## 2. M5 验收矩阵
 
@@ -103,20 +103,20 @@
 | `ada inspect --chain` | `platform/host/cli` | `cli.TestInspectChain`、`cli.TestAgentWorkspace` | 显示 fs/shell/workspace 优先级 |
 | 内置栈接线 | `platform/host/builtins` | `builtins.TestBuiltinGoPlugins`、`cli.TestUpSecretsStack` | secrets 已接入宿主;其它 Go 插件仍需编译时注册 |
 
-### 2.6 RPC 通讯(已移除)
+### 2.6 旧 RPC 栈(已移除)
 
 原 P0–P4 RPC 栈(`seam/rpc` + `rpc-json`/`rpc-net`/`rpc-pipe`/`rpc-stdio`/`rpc-tls` +
 `rpc-guard`/`rpc-observe`)已按 [ADR 0018](adr/0018-remove-rpc-stack.md) 整体移除:
 
 | 原验收项 | 原实现位置 | 处理 |
 |---|---|---|
-| RPC 契约与链 | `plugins/seam/rpc` | 删除;跨进程控制面改由 ACP 承担 |
+| RPC 契约与链 | `plugins/seam/rpc` | 删除;跨进程控制面当时改由 ACP 承担,2026-12-08 起由自研 RPC 承担（ADR 0026） |
 | 帧/握手/调用/事件/取消 | `plugins/provider/rpc-json` | 删除(ADR 0009 预算例外一并撤销) |
-| tcp/unix、Windows 管道、stdio、TLS 传输 | `rpc-net`/`rpc-pipe`/`rpc-stdio`/`rpc-tls` | 删除;宿主只剩 stdio(ACP) |
-| 授权与观察 | `rpc-guard`/`rpc-observe` | 删除;ACP 权限由 `session/request_permission` 承担 |
+| tcp/unix、Windows 管道、stdio、TLS 传输 | `rpc-net`/`rpc-pipe`/`rpc-stdio`/`rpc-tls` | 删除;宿主只剩 stdio（现行自研 RPC） |
+| 授权与观察 | `rpc-guard`/`rpc-observe` | 删除;审批由 `session.permission` 承担 |
 
-替代路径与历史细节见 [seam-rpc.md](seam-rpc.md)、ADR 0018;`plugins/provider/jsonrpc2` 保留
-(ACP 的消息通道)。
+替代路径与历史细节见 [seam-rpc.md](seam-rpc.md)、ADR 0018；现行协议见
+[rpc-control-layers.md](rpc-control-layers.md) 与 ADR 0026。
 
 ## 3. 门禁与证据
 
@@ -124,7 +124,7 @@
 pwsh scripts/guard.ps1     # 词汇/依赖/gofmt/build/vet/staticcheck/race/交叉编译/kernel+host 预算
 pwsh scripts/bench.ps1     # 单次调用 ≤ 20 μs、50 插件冷启动 ≤ 150 ms
 go test -race -count=1 ./...
-go test -race -count=1 ./plugins/provider/control-acp ./plugins/provider/jsonrpc2
+go test -race -count=1 ./plugins/provider/control-rpc ./plugins/core/agent-control
 go run ./cmd/ada plan --preset examples/agent/agent.preset.json
 go run ./cmd/ada inspect --chain --preset examples/agent/agent.preset.json
 go run ./cmd/ada plan --preset examples/workspace/workspace.preset.json

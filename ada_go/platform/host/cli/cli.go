@@ -125,7 +125,7 @@ func usage(w io.Writer) {
   ada serve   -root <目录> -addr <地址> [-token <token>] [-rate-limit N]
   ada update  <插件 id> -repo <仓库目录> |-repo-url <索引 URL> -dest <安装根> [-keys 密钥文件] [-require-signature] [-require-repo-signature] [-yes]
 
-acp 在 stdin/stdout 上说控制协议:默认 ACP(JSON-RPC 2.0 信封),设 ADA_CONTROL_PROTOCOL=rpc 则走自研 RPC(ADR 0026);
+acp 在 stdin/stdout 上说自研 RPC 控制协议(ADR 0026;ACP 已删除);
 stdout 只输出协议消息,日志一律走 stderr。
 
 退出码:0=成功,1=计划不可执行/装配或校验失败,2=用法错误。
@@ -531,7 +531,7 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 2
 	}
 	// 先记下启动时的工作目录:loadTarget 会把进程切到装配基目录,
-	// 而 ACP 的工作区根要的是宿主启动 agent 时所在的目录(用户项目目录)。
+	// 而控制协议的工作区根要的是宿主启动 agent 时所在的目录(用户项目目录)。
 	cwd, cwdErr := os.Getwd()
 	manifests, err := loadTarget(t)
 	if err != nil {
@@ -559,13 +559,13 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	applySkillScopes(manifests, scopes, readDirs, writeDirs, func(format string, args ...any) {
 		fmt.Fprintf(errOut, "技能作用域: "+format+"\n", args...)
 	})
-	// 宿主给每个机器人选的权限档位在 ACP 模式下生效:它必须真的改变沙箱模式,
+	// 宿主给每个机器人选的权限档位在 acp 命令下生效:它必须真的改变沙箱模式,
 	// 否则界面上的三档只是装饰。
 	if err := permissionOverride(manifests, os.Getenv); err != nil {
 		fmt.Fprintln(errOut, "机器人权限覆盖失败:", err)
 		return 1
 	}
-	// 宿主的供应商选择(ada_chat 的模型设置)在 ACP 模式下也生效:
+	// 宿主的供应商选择(ada_chat 的模型设置)在 acp 命令下也生效:
 	// 不读这套环境变量时,acp-release 的 llm-replay 会一直用回放脚本作答。
 	if err := providerOverride(manifests, os.Getenv); err != nil {
 		fmt.Fprintln(errOut, "供应商覆盖失败:", err)
@@ -648,7 +648,7 @@ func loadExtraPlugins(manifests *[]*plugin.Manifest, getenv func(string) string)
 	return nil
 }
 
-// bindWorkspaceToCwd 把 ACP 会话的工作区根绑到 agent 进程的 cwd:
+// bindWorkspaceToCwd 把控制会话的工作区根绑到 agent 进程的 cwd:
 // 启动时的用户项目目录才是 workspace,preset 里写死的 workspace/ 只适合示例。
 func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 	if cwd == "" {
@@ -680,23 +680,13 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 	}
 }
 
-// envOverrides 处理桌面宿主按进程注入的绝对路径覆盖,并返回这些文件所在的目录。
-//
-//   - ADA_ACP_MEMORY_FILE:覆盖 memory-helper.path;
-//   - ADA_ACP_MCP_FILE:覆盖 mcp-client.file;
-//   - ADA_ACP_TASKS_FILE:覆盖 task-helper.file;
-//   - ADA_ACP_SCHEDULES_FILE:覆盖 schedule-helper.file;
-//   - ADA_ACP_DISABLE_PLUGINS:逗号分隔的插件 id,在装配前标记 disabled。
-//
-// 这些变量是家目录里的清单:agent 的 cwd 是项目目录,它们不在 /workspace 下,
-// 所以必须是绝对路径。
-//
-// 返回值是**两组目录**,不能合成一组:fs-local 的读白名单与写白名单要分开。
-// memory / tasks / schedules 由插件经 ada:fs 读写,它们的目录进两张表;mcp 只由
-// 宿主自己的 Go 插件读,**不进白名单**:团队的 mcp.json 就在组家目录根上,放进去
-// 等于把组家目录(memory.json / tasks / copies)全开给模型。
-//
-// 只由 host adapter 读取;preset 仍是装配的底稿,这里只做进程级覆盖。
+// envOverrides 处理桌面宿主按进程注入的绝对路径覆盖(前四个分别覆盖 memory-helper.path、
+// mcp-client.file、task-helper.file、schedule-helper.file;ADA_ACP_DISABLE_PLUGINS 是逗号
+// 分隔的插件 id,装配前标记 disabled),并返回这些文件所在的目录。
+// 它们都是家目录里的清单:agent 的 cwd 是项目目录,不在 /workspace 下,必须绝对路径。
+// 返回值是**两组目录**(读/写分开):memory、tasks、schedules 由插件经 ada:fs 读写,
+// 进两张表;mcp 只由宿主的 Go 插件读,不进白名单——团队的 mcp.json 在组家目录根上,
+// 放进去等于把 memory.json / tasks / copies 全开给模型。
 func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (readDirs, writeDirs []string, err error) {
 	if getenv == nil {
 		return nil, nil, nil

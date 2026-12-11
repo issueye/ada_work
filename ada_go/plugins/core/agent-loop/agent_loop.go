@@ -681,18 +681,17 @@ func (a *Agent) render(sess session.Session) []llm.Message {
 		}
 	}
 	if latestPlan != nil {
-		// 只注入最新计划,放在最后一条用户消息之前;旧的计划事件不重复出现。
-		msg := llm.Message{
+		// 只注入最新计划;旧的计划事件不重复出现。
+		//
+		// 位置:追加到渲染结果的**末尾**,而不是「最后一条 user 消息之前」。
+		// 提示词缓存是前缀缓存:计划会被 plan_update 改写,而「最后一条 user」
+		// 每轮都换人——放在它前面,每轮开始都要把上一轮整段对话重算;放在末尾,
+		// 计划变化只废掉它自己这一小块,前面的 system、工具索引与整段历史继续命中
+		// (与 time-inject / memory-helper 的尾部注入同一约定)。
+		out = append(out, llm.Message{
 			Role:    llm.RoleSystem,
 			Content: []llm.Block{{Kind: llm.BlockText, Text: planseam.Text(*latestPlan)}},
-		}
-		if last := lastUserIndex(out); last >= 0 {
-			out = append(out, llm.Message{})
-			copy(out[last+1:], out[last:])
-			out[last] = msg
-		} else {
-			out = append(out, msg)
-		}
+		})
 	}
 	return out
 }
@@ -706,16 +705,6 @@ func originOf(sess session.Session) string {
 		return "subagent:" + agent
 	}
 	return "model"
-}
-
-// lastUserIndex 返回最后一条 user 消息的下标;没有时返回 -1。
-func lastUserIndex(msgs []llm.Message) int {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == llm.RoleUser {
-			return i
-		}
-	}
-	return -1
 }
 
 func mustJSON(v any) json.RawMessage {
