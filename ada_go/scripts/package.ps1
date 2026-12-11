@@ -333,7 +333,7 @@ try {
     )
         # 插件开发工具随默认 agent preset 启用:生成/体检只动工作区文件,写入仍受 fs 策略约束;
     # Go 插件不在生成范围内(见 docs/tool-plugin-helper.md)。
-    $agentAllow = $agentBase + $shellAllow + @("plugin-helper", "skill-helper", "http-helper", "seam-secrets", "secrets-env", "llm-retry", "context-inject", "time-inject", "seam-subagent", "subagent-local", "subagent-helper", "mcp-client", "seam-ask", "ask-helper", "workflow-helper")
+    $agentAllow = $agentBase + $shellAllow + @("plugin-helper", "skill-helper", "http-helper", "seam-secrets", "secrets-env", "llm-retry", "context-inject", "time-inject", "seam-subagent", "subagent-local", "subagent-helper", "mcp-client", "seam-ask", "ask-helper")
     $workspaceAllow = $agentBase + @(
         "seam-workspace", "workspace-helper", "workspace-guard", "workspace-local",
         # 当前时间注入与工作区无关:只要有一次模型调用就该带时间,
@@ -520,6 +520,9 @@ try {
     # computer 截屏只进桌面线:agent-release 没有审批通道,computer-guard 会恒拒绝。
     $acpAllow = $agentAllow + @(
         "agent-control", "seam-host", "seam-approval", "bot-helper", "team-helper",
+        # 机器人任务编排只能在桌面宿主里跑(派活走 team.assign,成员来自项目组),
+        # 所以它跟 seam-host 一起只进 acp-release,不进通用 agent preset。
+        "workflow-helper",
         "seam-computer", "computer-win32", "computer-guard", "computer-helper"
     )
     $missingAcp = @($acpAllow | Where-Object { $_ -notin $ids })
