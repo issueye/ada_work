@@ -103,7 +103,26 @@
   (`scripts/package.ps1` 的 `$exposeTools`,同时写进 `agent-loop.toolsExpose` 与 `tool-helper.expose`),
   并把插件加进 `$agentAllow`;要关掉它就写进 preset 的 `disable`。
 
-## 8. 验证
+## 8. 界面(桌面插件)
+
+插件带一段 `ui`(`kind: ts`,见 [ui-plugin-integration.md](ui-plugin-integration.md)):
+
+| 项 | 值 |
+|---|---|
+| 组件 | `ui/WorkflowCard.aui` |
+| 槽位 | `dialog.layer`(`order 30`,标题「流程编排」) |
+| 宿主能力 | `host.workflow.get`(只读) |
+
+面板回答三件事:**工作区里有哪些流程、每条流程有哪几步、最近一次跑到哪了**。
+它**不跑流程、不改文件**:执行仍由模型调 `workflow_run` 完成,定义仍由人/模型改文件——
+让一个只读面板同时能写,等于给界面开第二条执行路径,审批与 scope 都绕过去了。
+
+宿主(`ada_chat/internal/plugins/workflow.go`)读两处数据:工作区 `workflows/*.json`
+(名称、说明、步骤 id 与动作类型)与 `.ada/workflow/runs/*.json`(最近一次:
+`completed`/`skipped`/`failed`/`updatedAt`)。运行记录里的 `workflow` 名字由插件落盘时写入,
+面板据此把「运行」对到「定义」上;单条定义写坏只让那一行报错,不拖垮整块面板。
+
+## 9. 验证
 
 | 用例 | 守的是什么 |
 |---|---|
@@ -111,6 +130,8 @@
 | `TestJSWorkflowRetryAndFailure` | `retry.max=1` 时失败一次后成功、`boom` 被调 2 次;失败步之后的步骤不执行 |
 | `TestJSWorkflowResume` | 第一次失败留下检查点,`resume:true` 跳过已完成步骤,只重跑失败那一步 |
 | `TestJSWorkflowAgentStep` | `agent` 步骤经 `ada:subagent` 委派成功(说明父会话身份传到了子代理) |
+| `TestWorkflowHostServices`(ada_chat) | 面板数据:列定义、步骤动作类型、最近一次运行只取最新、坏定义只影响自己 |
+| `TestWorkflowHostWithoutSession`(ada_chat) | 没有会话时给可读原因,而不是空列表 |
 
 门禁:`go test ./platform/bridge/ -run TestJSWorkflow`、`ada check ./plugins/tool/workflow-helper`、
 `pwsh scripts/guard.ps1`。

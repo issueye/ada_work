@@ -41,6 +41,7 @@ var builtinIDs = []string{
 	"mcp-client",
 	"ask-helper",
 	"schedule-helper",
+	"workflow-helper",
 }
 
 // builtinRoot 解析内置插件根(含 <分类>/<id>/plugin.json 的目录)。

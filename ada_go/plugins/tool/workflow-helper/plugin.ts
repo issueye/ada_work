@@ -69,7 +69,7 @@ type Definition = {
   steps: Step[]
 }
 
-type RunState = { values: any; completed: string[]; skipped: string[] }
+type RunState = { values: any; completed: string[]; skipped: string[]; workflow?: string; failed?: string }
 
 function errText(err: any): string {
   return String(err).replace(/^Error:\s*/, "")
@@ -481,6 +481,8 @@ function loadState(runsDir: string, runId: string): RunState {
     values: isMap(raw.values) ? raw.values : {},
     completed: Array.isArray(raw.completed) ? raw.completed.map((x: any) => String(x)) : [],
     skipped: Array.isArray(raw.skipped) ? raw.skipped.map((x: any) => String(x)) : [],
+    workflow: typeof raw.workflow === "string" ? raw.workflow : "",
+    failed: typeof raw.failed === "string" ? raw.failed : "",
   }
 }
 
@@ -488,7 +490,8 @@ function loadState(runsDir: string, runId: string): RunState {
 function saveState(s: Settings, runId: string, state: RunState): boolean {
   try {
     const body = JSON.stringify(
-      { runId, values: state.values, completed: state.completed, skipped: state.skipped },
+      { runId, workflow: state.workflow || "", failed: state.failed || "", updatedAt: new Date().toISOString(),
+        values: state.values, completed: state.completed, skipped: state.skipped },
       null,
       2,
     )
@@ -580,7 +583,7 @@ function execStep(s: Settings, st: Step, values: any): any {
 async function runFlow(ctx: Ctx, s: Settings, def: Definition, opts: any): Promise<any> {
   const state: RunState = opts.resume === true
     ? loadState(s.runsDir, String(opts.runId || ""))
-    : { values: isMap(opts.input) ? opts.input : {}, completed: [], skipped: [] }
+    : { values: isMap(opts.input) ? opts.input : {}, completed: [], skipped: [], workflow: def.name }
   const runId = opts.resume === true ? String(opts.runId || "") : String(opts.runId || newRunID())
   const results: any = {}
   let failure = ""
@@ -621,6 +624,8 @@ async function runFlow(ctx: Ctx, s: Settings, def: Definition, opts: any): Promi
       continue
     }
     failure = "步骤 " + st.id + " 失败(" + String(out.status) + "): " + String(out.text).split("\n")[0]
+    state.failed = st.id
+    saveState(s, runId, state)
     break
   }
   return { runId, results, state, failure }

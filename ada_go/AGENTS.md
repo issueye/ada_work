@@ -113,7 +113,7 @@
 | [tool-memory-helper.md](docs/tool-memory-helper.md) | TS 长期记忆:memory-helper + ada:fs/node:crypto/Intl.Segmenter |
 | [retrospect.md](docs/retrospect.md) | 会话回顾:agent/turn-end → 模型判定 归纳/汇总/反思/总结 → 写记忆并召回(retrospect TS 单插件 + 后台监听 + ada:llm) |
 | [tool-tool-helper.md](docs/tool-tool-helper.md) | TS 工具插件:tool-helper 的 tool_find / tool_exec(ada:tools) |
-| [tool-workflow-helper.md](docs/tool-workflow-helper.md) | TS 工具插件:workflow-helper(把多步工作写成 `workflows/*.json`,按 tool/agent/llm 三种步骤执行;when 表达式、重试、检查点续跑) |
+| [tool-workflow-helper.md](docs/tool-workflow-helper.md) | TS 工具插件:workflow-helper(把多步工作写成 `workflows/*.json`,按 tool/agent/llm 三种步骤执行;when 表达式、重试、检查点续跑;带只读面板 `ui/WorkflowCard.aui` + `host.workflow.get`) |
 | [tool-exposure.md](docs/tool-exposure.md) | 工具暴露策略:常用工具直接加载、其余以索引注入 + tool_find/tool_exec 按需取用 |
 | [tool-bot-helper.md](docs/tool-bot-helper.md) | TS 工具插件:bot-helper(桌面宿主的 bot_list / bot_send / bot_read / context_find / bot_add / bot_update / bot_wake,经 `ada:host.invoke`;发送方由控制会话绑定,新建与修改受权限上限约束) |
 | [tool-team-helper.md](docs/tool-team-helper.md) | TS 工具插件:team-helper(项目组 team_create / team_info / team_assign / team_tasks / team_result / team_cancel / team_memory_*;经 `ada:host.invoke`,身份由控制会话绑定) |

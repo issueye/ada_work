@@ -1,0 +1,138 @@
+<meta>
+{ "name": "WorkflowCard" }
+</meta>
+<template>
+  <Modal a-model="state.open" width="62%" height="72%" gap="0" padding="0" radius="12" a-bind:background="theme.elevated">
+    <Column fill gap="0">
+      <Row height="48" padding="0,16" justify="space-between" align="center">
+        <Text font-size="14" font-weight="600" a-bind:color="theme.fg">流程编排</Text>
+        <Row a-on:click="close" width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
+          <Text font-size="18" a-bind:color="theme.tertiary">×</Text>
+        </Row>
+      </Row>
+      <Scroll fill-y grow>
+        <Column padding="0,16,16,16" gap="10">
+          <Text font-size="12" a-bind:color="theme.tertiary">流程是工作区 workflows/ 里的数据;这里是只读面板——要跑流程让机器人调 workflow_run,改流程直接改文件。</Text>
+          <Row justify="space-between" align="center" gap="8">
+            <Text font-size="11" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
+            <Button a-on:click="refresh">刷新</Button>
+          </Row>
+          <Text a-if="state.error !== ''" font-size="11" color="#c92a2a">{{ state.error }}</Text>
+          <Text a-if="state.status !== ''" font-size="10" a-bind:color="theme.tertiary">{{ state.status }}</Text>
+
+          <Text a-if="state.hasBot && state.workflows.length === 0" font-size="11" a-bind:color="theme.tertiary">{{ state.emptyHint }}</Text>
+
+          <Row a-for="w in state.workflows" a-key="w.name" gap="10" align="start" padding="8,0" transition="150" transition-ease="out" enter exit>
+            <Column gap="3" grow>
+              <Row gap="6" align="center">
+                <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ w.name }}</Text>
+                <Text font-size="10" a-bind:color="theme.tertiary">{{ stepCount(w) }}</Text>
+                <Text a-if="w.run && w.run.failed !== ''" font-size="10" color="#c92a2a">上次停在 {{ w.run.failed }}</Text>
+                <Text a-if="!w.run" font-size="10" a-bind:color="theme.tertiary">还没跑过</Text>
+              </Row>
+              <Text a-if="w.description !== ''" font-size="10" a-bind:color="theme.tertiary">{{ w.description }}</Text>
+              <Text a-if="w.error !== ''" font-size="10" color="#c92a2a">{{ w.error }}</Text>
+              <Text font-size="10" single-line a-bind:color="theme.muted">{{ chain(w) }}</Text>
+              <Text a-if="w.run" font-size="10" single-line a-bind:color="theme.tertiary">{{ runText(w) }}</Text>
+            </Column>
+          </Row>
+        </Column>
+      </Scroll>
+      <Row padding="12,16" justify="end" gap="8" align="center">
+        <Button a-on:click="close">关闭</Button>
+      </Row>
+    </Column>
+  </Modal>
+</template>
+<script lang="ts">
+import { reactive } from 'ada:surface'
+
+export default {
+  name: 'WorkflowCard',
+  setup(props, ctx) {
+    const theme = ctx.theme() || {}
+    const state = reactive({
+      open: false,
+      hasBot: false,
+      workspace: '',
+      dir: '',
+      pathText: '',
+      error: '',
+      status: '',
+      emptyHint: '',
+      workflows: [],
+    })
+
+    function apply(info) {
+      if (!info) {
+        state.hasBot = false
+        state.pathText = ''
+        state.error = '宿主没有返回流程列表'
+        state.workflows = []
+        return
+      }
+      state.hasBot = !!info.hasBot
+      state.workspace = info.workspace || ''
+      state.dir = info.dir || ''
+      state.pathText = state.hasBot ? state.dir : '先选择一个会话'
+      state.error = info.error || ''
+      state.workflows = info.workflows || []
+      // 空列表的区别交给文案:没有定义 vs 定义都写坏了,别让用户以为是同一个原因。
+      state.emptyHint = '还没有流程。在工作区 ' + (state.dir || 'workflows') +
+        ' 下建一个 <名字>.json,例如 {"workflow":"check","steps":[{"id":"build","tool":"run_shell","args":{"command":"go build ./..."}}]}'
+    }
+
+    function reload() {
+      apply(ctx.api.call('host', 'workflow.get'))
+    }
+
+    function refresh() {
+      state.status = ''
+      reload()
+    }
+
+    // stepCount 只在有定义时给「几步」,写坏的定义由红色错误行说明原因。
+    function stepCount(w) {
+      if (!w.steps || w.steps.length === 0) return '没有步骤'
+      return String(w.steps.length) + ' 步'
+    }
+
+    // chain 把步骤压成一行:面板不展开每一步的参数,定义文件才是完整来源。
+    function chain(w) {
+      if (!w.steps || w.steps.length === 0) return ''
+      const parts = []
+      for (const s of w.steps) parts.push(s.id + '(' + s.kind + ')')
+      return parts.join(' → ')
+    }
+
+    function runText(w) {
+      if (!w.run) return ''
+      let text = '最近一次 ' + w.run.runId + ':完成 ' + String(w.run.completed)
+      if (w.run.skipped > 0) text += ' · 跳过 ' + String(w.run.skipped)
+      if (w.run.failed) text += ' · 停在 ' + w.run.failed
+      if (w.run.updatedAt) text += ' · ' + shortTime(w.run.updatedAt)
+      return text
+    }
+
+    // shortTime 只做展示裁剪:ISO 串已经是宿主给的事实,这里不再解析时区。
+    function shortTime(s) {
+      const t = String(s)
+      if (t.length < 16) return t
+      return t.slice(0, 10) + ' ' + t.slice(11, 16)
+    }
+
+    reload()
+    ctx.on('session', reload)
+    // 宿主只发「打开」这一件事;关闭由弹窗自己(Esc/遮罩/按钮)写回 open。
+    ctx.on('open', function () {
+      state.status = ''
+      reload()
+      state.open = true
+    })
+    function close() {
+      state.open = false
+    }
+    return { state, theme, refresh, stepCount, chain, runText, close }
+  },
+}
+</script>

@@ -1,6 +1,6 @@
 {
   "id": "workflow-helper",
-  "name": "workflow-helper",
+  "name": "流程编排",
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
@@ -10,6 +10,26 @@
       "fs",
       "subagent",
       "llm"
+    ]
+  },
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "WorkflowCard",
+    "components": [
+      "WorkflowCard"
+    ],
+    "slots": [
+      {
+        "slot": "dialog.layer",
+        "component": "WorkflowCard",
+        "order": 30,
+        "title": "流程编排",
+        "width": 660
+      }
+    ],
+    "capabilities": [
+      "host.workflow.get"
     ]
   }
 }

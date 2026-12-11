@@ -747,6 +747,7 @@ func (h *Host) exposeServices() {
 	})
 	h.exposeAsk()
 	h.exposeSchedule()
+	h.exposeWorkflow()
 }
 
 // insertContext 是 host.context.insert 的实现：插件把一段上下文插进会话，
