@@ -71,10 +71,12 @@ type UI struct {
 	modelDeleteUp    bool
 	modelDeleteIdx   int
 	userMenu         bool
-	showKey          bool
-	renameUp         bool
-	renameDraft      string
-	confirmDel       bool
+	// idleDraft 是「无进展中断(分钟)」的输入草稿;留空表示跟随默认(10 分钟)。
+	idleDraft   string
+	showKey     bool
+	renameUp    bool
+	renameDraft string
+	confirmDel  bool
 	// deleteID 是「移除」要删的对话;0 表示用当前对话(旧入口的默认)。
 	deleteID   int
 	approvalUp bool

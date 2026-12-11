@@ -1104,7 +1104,7 @@ stateDiagram-v2
 
 ### 9.3 等待、心跳与空闲超时
 
-`sendACP` 有 2 分钟的 `turnIdleTimeout`：leader 阻塞在 `team_assign` 时没有任何 ACP 通知，2 分钟后会被当成“长时间没有新进展”取消。
+`sendACP` 有「无进展」看门狗（默认 10 分钟，可在常规设置里改）：leader 阻塞在 `team_assign` 时没有任何 ACP 通知，超时后会被当成“长时间没有新进展”取消。
 
 处理（复用已有的工具进度通知，不改 supervisor 的空闲判定）：
 
@@ -1333,7 +1333,7 @@ stateDiagram-v2
 | `TestACPTeamPermission` | 成员指派被拒、非成员调用被拒、读别人结果被拒 |
 | `TestACPTeamWaitTimeout` | 超时返回 running，迟到结果仍可读 |
 | `TestACPTeamMerge`（P1） | 合并成功、脏树拒绝、分支不符拒绝、冲突 abort |
-| `TestTeamAssignHeartbeat` | 等待期间每 20s 发一次 `tool/progress`，不被 2 分钟空闲超时取消 |
+| `TestTeamAssignHeartbeat` | 等待期间每 20s 发一次 `tool/progress`，不被空闲超时取消 |
 | `TestTeamLeasePolicy`（P1） | fs 装饰器按会话租约拒绝越界写；无租约放行；只读任务拒绝所有写 |
 | `TestTeamEnvOverride` | `ADA_ACP_PLUGIN_DIRS` / `ADA_ACP_DISABLE_PLUGINS` / cwd |
 
@@ -1441,7 +1441,7 @@ stateDiagram-v2
 | leader 模型不遵守协议 | 不指派/乱指派 | 工具描述 + 前置说明；UI 可手动指派（P1）；测试用 replay 固定脚本 |
 | 阻塞式指派占用 leader 轮次 | 用户等待、无法插话 | 默认 600s 上限；可停止；`wait:false` 异步模式 |
 | 任务过多导致 token 成本上升 | 成本 | 成员数/并发上限；结果截断 6000 字符；任务板按需读取 |
-| 2 分钟空闲超时误杀等待 | 长任务被取消 | 等待期间每 20s 发 `tool/progress` 重置计时；等待上限 25 min；仍受 30 min 轮次上限 |
+| 空闲超时误杀等待 | 长任务被取消 | 等待期间每 20s 发 `tool/progress` 重置计时；默认阈值 10 分钟可调；等待上限 25 min；仍受 60 min 轮次上限 |
 
 ### 已确认的产品决策
 

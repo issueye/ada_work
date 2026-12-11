@@ -26,13 +26,9 @@ import (
 	"ada_chat/internal/rpcclient"
 )
 
-// 一轮回答的时长策略:真正判死的是「多久没有新进展」,不是总时长。
-// 固定 3 分钟会把工具多的长任务误杀 —— 用户看到的 context deadline exceeded
-// 就是这样来的;重试也只会再撞一次同一堵墙。
-const (
-	turnIdleTimeout = 2 * time.Minute
-	turnMaxTimeout  = 30 * time.Minute
-)
+// 一轮回答的时长策略见 app.TurnIdleTimeout / app.TurnMaxTimeout:
+// 真正判死的是「多久没有新进展」,不是总时长 —— 工具多的长任务几分钟没有事件
+// 是正常的,写死的短阈值会把它们误杀(context deadline exceeded 多半就是这么来的)。
 
 // Supervisor 按工作目录管理进程实例:同目录的多个机器人共享一个 ACP 进程与
 // 一条连接,也不会因此启动第二个进程。
@@ -1310,7 +1306,7 @@ func encodeImages(images []app.ImageAttachment) ([]rpcclient.Image, error) {
 // sendACP 在 ACP 连接上跑一轮:创建/复用 agent session,转发流式更新,最后结束消息。
 func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, images []rpcclient.Image, sessionID int) error {
 	ctx, cancel := context.WithCancel(context.Background())
-	maxCtx, maxCancel := context.WithTimeout(ctx, turnMaxTimeout)
+	maxCtx, maxCancel := context.WithTimeout(ctx, s.app.TurnMaxTimeout())
 	s.mu.Lock()
 	s.cancels[turn] = cancel
 	s.mu.Unlock()
@@ -1328,7 +1324,7 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 			delete(s.canceled, turn)
 			s.mu.Unlock()
 		}()
-		go s.watchIdle(r, turn, turnIdleTimeout, maxCtx, cancel, stopWatch)
+		go s.watchIdle(r, turn, s.app.TurnIdleTimeout(), maxCtx, cancel, stopWatch)
 		if err := s.waitACP(maxCtx, r); err != nil {
 			s.app.BotTurnFailed(b.ID, turn, "ACP 尚未就绪: "+errText(err))
 			return
@@ -1394,7 +1390,7 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 		}
 		if perr != nil {
 			if r.idleHit.Load() {
-				s.app.BotTurnFailed(b.ID, turn, "长时间没有新进展("+turnIdleTimeout.String()+"),已中止这一轮")
+				s.app.BotTurnFailed(b.ID, turn, "长时间没有新进展("+s.app.TurnIdleTimeout().String()+"),已中止这一轮")
 				return
 			}
 			reason := "ACP 请求失败: " + errText(perr)

@@ -44,7 +44,7 @@
 
 - **会话重建**：`acpSessionFor`（[#L761](../internal/bot/supervisor.go#L761)）在新进程里重新 `session/new`，宿主用 `TakeHistoryPrompt` 把已有对话作为 preamble 发过去，模型侧上下文能接上。
 - **共享实例**：`InstanceKey` 相同的机器人共用一个进程；`Start` 会把同键的成员一起挂上（[#L251](../internal/bot/supervisor.go#L251)）。
-- **按轮兜底**：`turnIdleTimeout = 2m`、`turnMaxTimeout = 30m`，挂死的**一轮**会在超时后失败（[#L1088](../internal/bot/supervisor.go#L1088)）。
+- **按轮兜底**：无进展 10 分钟（`app.TurnIdleTimeout`，可在常规设置里改，1–60 分钟）、单轮总时长 60 分钟，挂死的**一轮**会在超时后失败。
 
 ### 2.3 现存缺口
 
@@ -52,7 +52,7 @@
 |---|---|---|
 | G1 | 没有自动重启 | 进程崩一次，机器人就一直是「启动失败」，直到用户再点它 |
 | G2 | 没有退避/熔断 | （修 G1 时必须一起做，否则配置错误会变成进程风暴） |
-| G3 | 没有空闲期健康检查 | 进程活但挂死时，只有下一轮对话会踩到；每次都要等 2 分钟 idle 才失败 |
+| G3 | 没有空闲期健康检查 | 进程活但挂死时，只有下一轮对话会踩到；每次都要等 idle 阈值（默认 10 分钟）才失败 |
 | G4 | 崩溃不会立即收尾 | `lost` 只置 `BotError`；流式消息靠 prompt 调用失败或 30 分钟 maxCtx 才结束，审批请求最长挂 30 秒 |
 | G5 | 没有「用户主动停止」语义 | 只有删除机器人和关窗；保活无法区分「用户不想让它跑」与「它挂了」 |
 | G6 | 重启不可观察 | UI 只有「启动失败」+ 一行错误，用户不知道是否还会重试 |
@@ -76,9 +76,9 @@
 状态机（对单个机器人显示的状态，底层仍用现有 `BotState`）：
 
 ```
-已停止 ──(用户/agent 触发启动)──▶ 启动中 ──(initialize 成功)──▶ 运行中
+已停止 ──(用户/agent 触发启动)──▶ 启动中 ──(hello 成功)──▶ 运行中
    ▲                              │  │                            │
-   │                              │  └─(initialize 失败)─▶ 启动失败(可重试) ──(自动重启)──┐
+   │                              │  └─(hello 失败)─▶ 启动失败(可重试) ──(自动重启)──┐
    │                              └─(进程退出)────────────▶ 启动失败(可重试) ◀────────────┘
    │                                                              │
    └──(用户「停止进程」/删除)────────────── 已停止          (预算耗尽)──▶ 已熔断（等用户操作）
@@ -131,7 +131,7 @@ type keepTarget struct {
 | `Start` 成功创建实例 | ✅ | 加入 `desired` |
 | 加入已存在的实例 | ✅ | 实例已在 `desired`，补成员 |
 | 进程崩溃 / 被系统杀掉 | ✅（触发重启） | `lost` 时按 §6 调度 |
-| ACP initialize 失败 | ✅（有预算的重启） | 可能是临时 OOM/端口冲突；连续失败会熔断 |
+| hello 失败 | ✅（有预算的重启） | 可能是临时 OOM/端口冲突；连续失败会熔断 |
 | 健康检查连续失败 | ✅（触发重启） | 先杀掉旧进程，再按预算重启 |
 | 用户删除机器人 | ❌ | 成员移除；摘空即撤掉目标 |
 | 用户「停止进程」（新增入口） | ❌ | 主动停止，不进保活 |
@@ -190,11 +190,11 @@ type keepTarget struct {
 
 - 只在实例**空闲**（`len(r.acpTurns) == 0`）且 `state == Running` 时探活；生成中不打扰，交给 L3。
 - 连续 2 次探活失败（超时或连接错误）→ 判定挂死：`lost(r, "健康检查连续失败")` → 杀进程 → 按 §6 重启。
-- **兼容性降级**：首次探活若返回 `-32601 / MethodNotFound`（对端 ACP agent 不实现 `session/list`），关闭该实例的 L2，只保留 L1+L3，并在日志里记一次「该 agent 无心跳能力」。
+- **兼容性降级**：首次探活若返回 `EUNIMPLEMENTED` / 未知方法（对端 agent 不实现 `session.list`），关闭该实例的 L2，只保留 L1+L3，并在日志里记一次「该 agent 无心跳能力」。
 - 探活请求本身也有 5s 超时，避免健康检查把宿主线程卡住（在独立 goroutine 里跑）。
 - 探活频率与数据库式「每次请求都探活」不同：30s 一次，空闲实例通常个位数，开销可忽略。
 
-**P2 可选**：在 `ada_go` 的 `seam/acp` 增加 `ada/ping`（无副作用、不碰 session），宿主在 `initialize` 报告扩展时优先用它；`session/list` 退化为兼容路径。这条需要改 `ada_go`，不在本期。
+**P2 可选**：在 `ada_go` 的 `seam/control` 增加 `ping`（无副作用、不碰 session），宿主在 `hello` 报告扩展时优先用它；`session.list` 退化为兼容路径。这条需要改 `ada_go`，不在本期。
 
 ## 8. 崩溃收尾（修 G4）
 
@@ -270,7 +270,7 @@ LastExit string    // 最近一次退出原因（与 Err 区分：Err 是给用�
 |---|---|---|---|
 | **P0** | 崩溃收尾 + 自动重启 + 退避/熔断 + 停止入口 + 展示字段 | `supervisor.go`、`keeper.go`、`app.go`、`bots.go`、`view.go` | ✅ 已实现:杀掉 agent 进程自动回来;连续失败熔断;界面不再卡「生成中」 |
 | **P1** | L2 空闲探活（`session/list`）+ 兼容降级 + `Instances()` 扩展 | `supervisor.go` | 假 agent 挂死 → 30s 内被重启；不支持 `session/list` 的 agent 自动降级 |
-| **P2** | `ada/ping` 扩展（ada_go + seam/acp）+ 重启后 plan 恢复策略 | `ada_go/plugins/seam/acp`、`provider/control-acp`、`supervisor.go` | 探活不再依赖 `session/list`；plan 在重启后可续 |
+| **P2** | `ping` 扩展（ada_go + `seam/control`）+ 重启后 plan 恢复策略 | `ada_go/plugins/seam/control`、`provider/control-rpc`、`supervisor.go` | 探活不再依赖 `session.list`；plan 在重启后可续 |
 
 P0 是「保活」的语义闭环，P1 补挂死检测，P2 是可选的协议级优化。
 

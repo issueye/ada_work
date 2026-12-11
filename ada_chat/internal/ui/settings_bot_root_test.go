@@ -154,3 +154,55 @@ func TestSettingsHomeRootRejectsMissingDir(t *testing.T) {
 		t.Fatal("校验失败时设置弹窗应保持打开")
 	}
 }
+
+// TestSettingsIdleTimeoutSaved 守住「无进展中断」:填整数保存进偏好。
+func TestSettingsIdleTimeoutSaved(t *testing.T) {
+	u, a, _ := settingsApp(t)
+	tt := mui.NewTester(u.Root, 980, 940)
+	tt.Frame()
+	if _, ok := tt.Find("无进展中断"); !ok {
+		t.Fatalf("常规设置应显示无进展中断: %v", tt.Texts())
+	}
+	u.idleDraft = "25"
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("点保存失败: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.TurnIdleMinutes != 25 {
+		t.Fatalf("无进展中断应为 25 分钟,得到 %d", a.Prefs.TurnIdleMinutes)
+	}
+}
+
+// TestSettingsIdleTimeoutRejectsOutOfRange 越界值拒绝保存,弹窗保持打开。
+func TestSettingsIdleTimeoutRejectsOutOfRange(t *testing.T) {
+	u, a, _ := settingsApp(t)
+	u.idleDraft = "99"
+	tt := mui.NewTester(u.Root, 980, 940)
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("点保存失败: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.TurnIdleMinutes != 0 || !u.settingsUp {
+		t.Fatalf("越界值应被拒绝: 值=%d 弹窗=%v", a.Prefs.TurnIdleMinutes, u.settingsUp)
+	}
+}
+
+// TestSettingsIdleTimeoutEmptyUsesDefault 留空写 0(跟随默认 10 分钟)。
+func TestSettingsIdleTimeoutEmptyUsesDefault(t *testing.T) {
+	u, a, _ := settingsApp(t)
+	u.idleDraft = ""
+	tt := mui.NewTester(u.Root, 980, 940)
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("点保存失败: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.TurnIdleMinutes != 0 {
+		t.Fatalf("留空应写 0,得到 %d", a.Prefs.TurnIdleMinutes)
+	}
+}

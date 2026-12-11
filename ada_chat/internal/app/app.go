@@ -140,6 +140,9 @@ type Prefs struct {
 	// HomeRoot 是机器人/项目组私有目录的根(技能、记忆、MCP、任务、定时任务)。
 	// 留空表示 state.json 旁边的 home/;把它指到别的盘不影响工作区。
 	HomeRoot string `json:"homeRoot,omitempty"`
+	// TurnIdleMinutes 是「多久没有新进展就中止这一轮」的分钟数;0 表示用默认(10 分钟)。
+	// 工具多的长任务(构建、安装、遍历大目录)可能几分钟都没有事件,别设太小。
+	TurnIdleMinutes int `json:"turnIdleMinutes,omitempty"`
 	// Provider 是模型供应商覆盖："openai"/"replay"；空表示跟随 preset。
 	Provider string `json:"provider,omitempty"`
 	Endpoint string `json:"endpoint,omitempty"`
@@ -570,6 +573,24 @@ func (a *App) id() int {
 }
 
 func (a *App) now() time.Time { return time.Now() }
+
+// 一轮回答的时长策略:真正判死的是「多久没有新进展」,不是总时长。
+// 默认 10 分钟(工具多的长任务可能几分钟都没有事件);总时长 60 分钟兜底。
+const (
+	defaultTurnIdleTimeout = 10 * time.Minute
+	turnMaxTimeout         = 60 * time.Minute
+)
+
+// TurnIdleTimeout 返回「没有新进展就中止」的阈值:设置里填了分钟数就用它。
+func (a *App) TurnIdleTimeout() time.Duration {
+	if a != nil && a.Prefs.TurnIdleMinutes > 0 {
+		return time.Duration(a.Prefs.TurnIdleMinutes) * time.Minute
+	}
+	return defaultTurnIdleTimeout
+}
+
+// TurnMaxTimeout 是单轮的总时长上限(看门狗之外的最后一道闸)。
+func (a *App) TurnMaxTimeout() time.Duration { return turnMaxTimeout }
 
 // Current 返回窗口当前显示的会话。窗口总会有会话可显示。
 func (a *App) Current() *Session {

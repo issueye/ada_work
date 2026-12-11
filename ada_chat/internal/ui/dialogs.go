@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -124,8 +125,12 @@ func (u *UI) savePrefs(c *mui.Context, scope string) {
 	if scope == "agent" && !u.checkAgent(c, &v) {
 		return
 	}
-	if scope == "general" && !u.checkGeneral(c, &v) {
-		return
+	if scope == "general" {
+		idle, ok := u.checkGeneral(c, &v)
+		if !ok {
+			return
+		}
+		v.TurnIdleMinutes = idle
 	}
 	if scope == "provider" && !u.checkProvider(c, &v) {
 		return
@@ -181,36 +186,47 @@ func (u *UI) checkAgent(c *mui.Context, v *app.Prefs) bool {
 
 // checkGeneral 校验常规设置自己的字段:机器人根目录留空表示跟随默认
 // (配置目录旁的 bots/),否则必须是一个已存在的目录——导入时直接在它下面建工作区,
-// 存一个打错的路径只会让下一次导入失败。
-func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) bool {
-	// 数据目录(家目录根)可以为空(跟随默认),否则必须是已存在的目录:
-	// 它决定技能/记忆/任务落在哪,存一个打错的路径会让机器人「失忆」。
+// checkGeneral 校验常规设置自己的字段,并返回解析出的「无进展中断分钟数」。
+//
+// 三个字段的约束不同:数据目录与机器人根目录留空表示跟随默认,非空必须是已存在的
+// 目录;无进展中断留空表示用默认 10 分钟,填了必须是 1..60 的整数(太小会把工具多的
+// 长任务误杀,太大等于放羊)。
+func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
+	// 数据目录(家目录根):它决定技能/记忆/任务落在哪,存一个打错的路径会让机器人「失忆」。
 	if v.HomeRoot != "" {
 		abs, err := filepath.Abs(v.HomeRoot)
 		if err != nil {
 			u.fieldError(c, "homeroot", "路径非法")
-			return false
+			return 0, false
 		}
 		if info, err := os.Stat(abs); err != nil || !info.IsDir() {
 			u.fieldError(c, "homeroot", "目录不存在")
-			return false
+			return 0, false
 		}
 		v.HomeRoot = abs
 	}
-	if v.BotRoot == "" {
-		return true
+	if v.BotRoot != "" {
+		abs, err := filepath.Abs(v.BotRoot)
+		if err != nil {
+			u.fieldError(c, "botroot", "路径非法")
+			return 0, false
+		}
+		if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+			u.fieldError(c, "botroot", "目录不存在")
+			return 0, false
+		}
+		v.BotRoot = abs
 	}
-	abs, err := filepath.Abs(v.BotRoot)
-	if err != nil {
-		u.fieldError(c, "botroot", "路径非法")
-		return false
+	raw := strings.TrimSpace(u.idleDraft)
+	if raw == "" {
+		return 0, true
 	}
-	if info, err := os.Stat(abs); err != nil || !info.IsDir() {
-		u.fieldError(c, "botroot", "目录不存在")
-		return false
+	idle, err := strconv.Atoi(raw)
+	if err != nil || idle < 1 || idle > 60 {
+		u.fieldError(c, "idle", "填 1–60 的整数,或留空用默认 10 分钟")
+		return 0, false
 	}
-	v.BotRoot = abs
-	return true
+	return idle, true
 }
 
 func (u *UI) checkProvider(c *mui.Context, v *app.Prefs) bool {
@@ -296,6 +312,17 @@ func (u *UI) generalPane(c *mui.Context) {
 				Value: f.Values.BotRoot,
 			}, func() {
 				u.settingsDirPath(c, &f.Values.BotRoot, "botroot", "机器人根目录", "留空使用默认目录")
+			})
+			form.Field(c, f, form.FieldProps{
+				Name: "idle", Label: "无进展中断",
+				Desc:  "机器人多久没有任何进展(事件/工具/审批)就中止这一轮；留空用默认 10 分钟，填 1–60",
+				Value: u.idleDraft,
+			}, func() {
+				stretch(c, func() {
+					field.Input(c, &u.idleDraft, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "10",
+					}).Label("无进展中断(分钟)")
+				})
 			})
 		})
 		form.Group(c, f, form.GroupProps{Title: "输入", Fixed: true}, func() {
