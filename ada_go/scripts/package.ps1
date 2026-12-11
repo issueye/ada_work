@@ -333,7 +333,7 @@ try {
     )
         # 插件开发工具随默认 agent preset 启用:生成/体检只动工作区文件,写入仍受 fs 策略约束;
     # Go 插件不在生成范围内(见 docs/tool-plugin-helper.md)。
-    $agentAllow = $agentBase + $shellAllow + @("plugin-helper", "skill-helper", "http-helper", "seam-secrets", "secrets-env", "llm-retry", "context-inject", "time-inject", "seam-subagent", "subagent-local", "subagent-helper", "mcp-client", "seam-ask", "ask-helper")
+    $agentAllow = $agentBase + $shellAllow + @("plugin-helper", "skill-helper", "http-helper", "seam-secrets", "secrets-env", "llm-retry", "context-inject", "time-inject", "seam-subagent", "subagent-local", "subagent-helper", "mcp-client", "seam-ask", "ask-helper", "workflow-helper")
     $workspaceAllow = $agentBase + @(
         "seam-workspace", "workspace-helper", "workspace-guard", "workspace-local",
         # 当前时间注入与工作区无关:只要有一次模型调用就该带时间,
@@ -403,7 +403,9 @@ try {
         "plan_set", "plan_update", "plan_show",
         "task_add", "task_list", "task_done", "task_remove",
         # 技能:清单自动注入,正文按需读
-        "skill_list", "skill_show"
+        "skill_list", "skill_show",
+        # 流程编排:先看有哪些流程,再跑一条;步骤细节用 workflow_show 按需查
+        "workflow_list", "workflow_show", "workflow_run"
     )
 
     $agentPatch = [ordered]@{
