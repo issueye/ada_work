@@ -21,9 +21,10 @@ import (
 
 // 与 workflow-helper 的默认目录保持一致;插件配置改过目录时面板会显示实际路径。
 const (
-	workflowDefDir  = "workflows"
-	workflowRunDir  = ".ada/workflow/runs"
-	workflowStepMax = 200
+	workflowPluginID = "workflow-helper"
+	workflowDefDir   = "workflows"
+	workflowRunDir   = ".ada/workflow/runs"
+	workflowStepMax  = 200
 )
 
 // WorkflowInfo 是一次面板快照。

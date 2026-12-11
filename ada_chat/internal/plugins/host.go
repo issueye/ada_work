@@ -539,6 +539,7 @@ const EventOpen = "open"
 var openByEvent = map[string]bool{
 	mcpPluginID:      true, // MCP 服务器管理
 	schedulePluginID: true, // 定时任务
+	workflowPluginID: true, // 流程编排(只读面板)
 }
 
 // OpenableByEvent 报告这个插件是不是「靠 open 事件打开」的那一类。

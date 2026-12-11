@@ -5,6 +5,7 @@ package ui_test
 // 插件(MCP 管理、定时任务、插件列表)只在这里,两边不混。
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -102,8 +103,34 @@ func TestPluginTrayAmbientGoesToDetail(t *testing.T) {
 	}
 }
 
-// TestPopoverKeepsNativeOnly 守住「原生和插件分开」:
-// 用户菜单里不该再有插件入口(它们都在侧栏底部的插件面板里)。
+// TestPluginTrayOpensWorkflowPanel 守住流程编排面板的入口:它和 MCP、定时任务一样
+// 画在 dialog.layer 上,必须在 openByEvent 表里,否则点图标只会跳到插件列表——
+// 用户会以为「界面没做出来」(这条就是 0.1.4 包里发生的事)。
+func TestPluginTrayOpensWorkflowPanel(t *testing.T) {
+	_, tt := trayApp(t)
+
+	openPluginFromTray(t, tt, "流程编排")
+	// 面板文字是整段说明(不是可点击控件),所以按「节点文本包含」判断,
+	// 顺带确认它真的被打开成了弹窗,而不是落到插件列表。
+	if !containsNodeText(tt, "只读面板") {
+		t.Fatalf("流程编排弹窗没打开\n文本: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("刷新"); !ok {
+		t.Fatalf("弹窗里应有「刷新」按钮\n文本: %v", tt.Texts())
+	}
+}
+
+// containsNodeText 判断某个节点的文本里包含子串。
+func containsNodeText(tt *mui.Tester, want string) bool {
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestPopoverKeepsNativeOnly 守住「原生和插件分开」:// 用户菜单里不该再有插件入口(它们都在侧栏底部的插件面板里)。
 func TestPopoverKeepsNativeOnly(t *testing.T) {
 	_, tt := trayApp(t)
 
