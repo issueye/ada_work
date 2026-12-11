@@ -36,6 +36,7 @@ type AskItem struct {
 	Question      string      `json:"question"`
 	Options       []AskOption `json:"options,omitempty"`
 	AllowFreeText bool        `json:"allowFreeText,omitempty"`
+	Multiple      bool        `json:"multiple,omitempty"`
 }
 
 // AskForm 是一次提问(一题或多题)。
@@ -48,9 +49,10 @@ type AskForm struct {
 
 // AskAnswer 是组件回传的一道题的回答。
 type AskAnswer struct {
-	ID       string `json:"id"`
-	OptionID string `json:"optionId,omitempty"`
-	Text     string `json:"text,omitempty"`
+	ID        string   `json:"id"`
+	OptionID  string   `json:"optionId,omitempty"`
+	OptionIDs []string `json:"optionIds,omitempty"`
+	Text      string   `json:"text,omitempty"`
 }
 
 // exposeAsk 暴露提问表单用到的宿主服务(默认拒绝,需在清单 capabilities 声明)。
@@ -79,9 +81,10 @@ func (h *Host) answerAsk(id string, answers []AskAnswer) (bool, error) {
 	out := make([]app.ItemAnswer, 0, len(answers))
 	for _, a := range answers {
 		out = append(out, app.ItemAnswer{
-			ID:       a.ID,
-			OptionID: a.OptionID,
-			Text:     strings.TrimSpace(a.Text),
+			ID:        a.ID,
+			OptionID:  a.OptionID,
+			OptionIDs: a.OptionIDs,
+			Text:      strings.TrimSpace(a.Text),
 		})
 	}
 	var err error
@@ -125,7 +128,7 @@ func (h *Host) SyncAsk() {
 func askFormOf(q app.Question) *AskForm {
 	f := &AskForm{ID: q.ID, BotID: q.BotID, Items: make([]AskItem, 0, len(q.Items))}
 	for _, it := range q.Items {
-		item := AskItem{ID: it.ID, Question: it.Question, AllowFreeText: it.AllowFreeText}
+		item := AskItem{ID: it.ID, Question: it.Question, AllowFreeText: it.AllowFreeText, Multiple: it.Multiple}
 		for _, o := range it.Options {
 			item.Options = append(item.Options, AskOption{ID: o.ID, Label: o.Label, Description: o.Description})
 		}

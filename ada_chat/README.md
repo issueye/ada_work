@@ -398,11 +398,12 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   [limu](https://github.com/firede/limu) 排版、`limumygo` 原生绘制；主题跟随明暗切换，
   图按可用宽度自动换行收窄（limu 的 `MaxWidth`），解析失败回退成代码块并在其下给出
   一行错误。流式期间仍按代码块显示，收尾后再换成图。见 [docs/mermaid.md](docs/mermaid.md)。
-- **向用户提问/通知**：agent 通过 ACP 扩展 `_ada/ask` / `_ada/notify` 与桌面交互；
+- **向用户提问/通知**：agent 通过控制端点扩展 `ask.request` / `notify` 与桌面交互；
   提问由内置 ada_t 插件 `chat-ask`（`AskForm.aui`，`dialog.layer` 槽位）渲染：
   多题是一张分步表单（「上一题 / 下一题 / 提交回答」），提交前逐题校验，
-  选项按钮与自由输入并存，关闭/取消按取消回传；通知用 toast 展示后立即
-  从队列丢弃。工具侧是 `ask_user` / `confirm` / `notify_user`，见 ada_go 的
+  选项按钮与自由输入并存；题目带 `multiple` 时是勾选项（可点多个、再点取消，
+  提交回 `optionIds`），单选仍回 `optionId`。关闭/取消按取消回传；通知用 toast
+  展示后立即从队列丢弃。工具侧是 `ask_user` / `confirm` / `notify_user`，见 ada_go 的
   `docs/tool-ask-helper.md`。
 - **请求失败自动重试**：一轮 ACP 请求遇到超时/连接中断/内部错误时，先在同一条会话上重试
   （最多 3 次尝试，退避 0.8s / 2s），重发时要求「从中断处继续、不重复已成功的工具调用」；

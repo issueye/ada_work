@@ -16,6 +16,7 @@ type askQuestionSpec struct {
 	ID            string `json:"id"`
 	Question      string `json:"question"`
 	AllowFreeText bool   `json:"allowFreeText"`
+	Multiple      bool   `json:"multiple"`
 	Options       []struct {
 		ID          string `json:"id"`
 		Label       string `json:"label"`
@@ -44,7 +45,7 @@ func hostAsk(ctx context.Context, reg *ask.Registry, sessionID, specJSON string)
 	}
 	questions := make([]ask.Question, 0, len(spec.Questions))
 	for _, q := range spec.Questions {
-		item := ask.Question{ID: q.ID, Question: q.Question, AllowFreeText: q.AllowFreeText}
+		item := ask.Question{ID: q.ID, Question: q.Question, AllowFreeText: q.AllowFreeText, Multiple: q.Multiple}
 		for _, o := range q.Options {
 			item.Options = append(item.Options, ask.Option{ID: o.ID, Label: o.Label, Description: o.Description})
 		}

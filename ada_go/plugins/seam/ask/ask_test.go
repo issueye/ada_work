@@ -155,3 +155,88 @@ func TestFindOption(t *testing.T) {
 		t.Fatal("不存在的选项不应命中")
 	}
 }
+
+// TestAskMultipleSelect 覆盖多选:选中的多项都留下,回答归一成 OptionIDs + 第一项 OptionID。
+func TestAskMultipleSelect(t *testing.T) {
+	reg, fake := mount(t)
+	fake.answer = ask.Answer{Answers: []ask.ItemAnswer{{ID: "q1", OptionIDs: []string{"b", "a"}}}}
+	ans, err := ask.Ask(context.Background(), reg, "", ask.Request{Questions: []ask.Question{{
+		ID: "q1", Question: "要哪些?", Multiple: true,
+		Options: []ask.Option{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}, {ID: "c", Label: "C"}},
+	}}})
+	if err != nil {
+		t.Fatalf("多选应通过: %v", err)
+	}
+	if len(ans.Answers) != 1 {
+		t.Fatalf("回答数量不对: %+v", ans)
+	}
+	got := ans.Answers[0]
+	if len(got.OptionIDs) != 2 || got.OptionIDs[0] != "b" || got.OptionIDs[1] != "a" {
+		t.Fatalf("多选顺序应保持原样: %+v", got)
+	}
+	if got.OptionID != "b" {
+		t.Fatalf("OptionID 应取第一项: %+v", got)
+	}
+}
+
+// TestAskMultipleRejectsOnSingle 单选题目不允许一次选多项(漏配 Multiple 的提示要清楚)。
+func TestAskMultipleRejectsOnSingle(t *testing.T) {
+	reg, fake := mount(t)
+	fake.answer = ask.Answer{Answers: []ask.ItemAnswer{{ID: "q1", OptionIDs: []string{"a", "b"}}}}
+	_, err := ask.Ask(context.Background(), reg, "", ask.Request{Questions: []ask.Question{{
+		ID: "q1", Question: "选哪个?",
+		Options: []ask.Option{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}},
+	}}})
+	if !seamerr.Is(err, seamerr.ErrInvalid) {
+		t.Fatalf("单选选多项应拒绝: %v", err)
+	}
+}
+
+// TestAskMultipleNormalizesSingle 只填 OptionID 的旧通道在多选题里也归一成 OptionIDs。
+func TestAskMultipleNormalizesSingle(t *testing.T) {
+	reg, fake := mount(t)
+	fake.answer = ask.Answer{Answers: []ask.ItemAnswer{{ID: "q1", OptionID: "a"}}}
+	ans, err := ask.Ask(context.Background(), reg, "", ask.Request{Questions: []ask.Question{{
+		ID: "q1", Question: "要哪些?", Multiple: true,
+		Options: []ask.Option{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}},
+	}}})
+	if err != nil {
+		t.Fatalf("多选只选一项应通过: %v", err)
+	}
+	if len(ans.Answers[0].OptionIDs) != 1 || ans.Answers[0].OptionIDs[0] != "a" {
+		t.Fatalf("没有归一成 OptionIDs: %+v", ans.Answers[0])
+	}
+}
+
+// TestAskMultipleDedupesAndRejectsUnknown 重复项视为一项;多选里也有越界选项拒绝。
+func TestAskMultipleDedupesAndRejectsUnknown(t *testing.T) {
+	reg, fake := mount(t)
+	fake.answer = ask.Answer{Answers: []ask.ItemAnswer{{ID: "q1", OptionIDs: []string{"a", "a"}}}}
+	ans, err := ask.Ask(context.Background(), reg, "", ask.Request{Questions: []ask.Question{{
+		ID: "q1", Question: "要哪些?", Multiple: true,
+		Options: []ask.Option{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}},
+	}}})
+	if err != nil || len(ans.Answers[0].OptionIDs) != 1 {
+		t.Fatalf("重复项应去重: %+v %v", ans, err)
+	}
+	fake.answer = ask.Answer{Answers: []ask.ItemAnswer{{ID: "q1", OptionIDs: []string{"a", "zzz"}}}}
+	if _, err := ask.Ask(context.Background(), reg, "", ask.Request{Questions: []ask.Question{{
+		ID: "q1", Question: "要哪些?", Multiple: true,
+		Options: []ask.Option{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}},
+	}}}); !seamerr.Is(err, seamerr.ErrInvalid) {
+		t.Fatalf("多选里的越界选项应拒绝: %v", err)
+	}
+}
+
+// TestAskMultipleAllowsTextOnly 多选也可以只用自由输入回答(选项一个都不勾)。
+func TestAskMultipleAllowsTextOnly(t *testing.T) {
+	reg, fake := mount(t)
+	fake.answer = ask.Answer{Answers: []ask.ItemAnswer{{ID: "q1", Text: "都不选,先看一下"}}}
+	ans, err := ask.Ask(context.Background(), reg, "", ask.Request{Questions: []ask.Question{{
+		ID: "q1", Question: "要哪些?", Multiple: true, AllowFreeText: true,
+		Options: []ask.Option{{ID: "a", Label: "A"}},
+	}}})
+	if err != nil || ans.Answers[0].Text != "都不选,先看一下" {
+		t.Fatalf("多选自由输入应通过: %+v %v", ans, err)
+	}
+}

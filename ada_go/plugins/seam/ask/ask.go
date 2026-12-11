@@ -35,12 +35,17 @@ type Option struct {
 	Description string `json:"description,omitempty"`
 }
 
-// Question 是一道题:题干 + 选项 + 是否允许自由输入。
+// Question 是一道题:题干 + 选项 + 是否允许多选/自由输入。
+//
+// Multiple 是「可以勾选多项」,不是「必须选多项」:单选(默认)只收一项,
+// 多选至少选一项。它只影响选择的收集方式,不影响校验语义——无论单选多选,
+// 每道题都**必须**有回答,不允许空着过去。
 type Question struct {
 	ID            string   `json:"id"`
 	Question      string   `json:"question"`
 	Options       []Option `json:"options,omitempty"`
 	AllowFreeText bool     `json:"allowFreeText,omitempty"`
+	Multiple      bool     `json:"multiple,omitempty"`
 }
 
 // Request 是一次提问(一题或多题)。
@@ -51,11 +56,19 @@ type Request struct {
 	Details   map[string]any `json:"details,omitempty"`
 }
 
-// ItemAnswer 是一道题的回答:选项(OptionID)或自由文本(Text)。
+// ItemAnswer 是一道题的回答:选项(OptionIDs/OptionID)或自由文本(Text)。
+//
+// 单选与多选共用这一个结构:
+//   - OptionIDs 是选中的选项,单选时只有一项、多选时可多项;
+//   - OptionID 是 OptionIDs 的第一项(顺带保留,方便只读单项的通道与旧实现);
+//   - Text 是自由输入,也可以和选项一起出现(「选项 + 补充说明」)。
+//
+// 回答以 OptionIDs 为准:只填 OptionID 的通道照样合法,seam 会归一成两者都填。
 type ItemAnswer struct {
-	ID       string `json:"id"`
-	OptionID string `json:"optionId,omitempty"`
-	Text     string `json:"text,omitempty"`
+	ID        string   `json:"id"`
+	OptionID  string   `json:"optionId,omitempty"`
+	OptionIDs []string `json:"optionIds,omitempty"`
+	Text      string   `json:"text,omitempty"`
 }
 
 // Answer 是一次提问的回答集合,顺序与题目一致。
@@ -239,17 +252,50 @@ func validateAnswers(questions []Question, ans Answer) (Answer, error) {
 			return Answer{}, seamerr.New(seamerr.ErrInvalid, "ask", "有一道题没有回答: "+q.ID, true)
 		}
 		a.Text = strings.TrimSpace(a.Text)
-		if a.OptionID == "" && a.Text == "" {
+		ids := selectedIDs(a)
+		if len(ids) == 0 && a.Text == "" {
 			return Answer{}, seamerr.New(seamerr.ErrInvalid, "ask", "有一道题回答为空: "+q.ID, true)
 		}
-		if a.OptionID != "" {
-			if _, ok := FindOption(q.Options, a.OptionID); !ok {
-				return Answer{}, seamerr.New(seamerr.ErrInvalid, "ask", "选项不属于该题: "+a.OptionID, false)
+		if len(ids) > 1 && !q.Multiple {
+			return Answer{}, seamerr.New(seamerr.ErrInvalid, "ask", "该题是单选,不能选多项: "+q.ID, false)
+		}
+		for _, id := range ids {
+			if _, ok := FindOption(q.Options, id); !ok {
+				return Answer{}, seamerr.New(seamerr.ErrInvalid, "ask", "选项不属于该题: "+id, false)
 			}
+		}
+		// 归一:OptionIDs 权威,OptionID 取第一项;只填了 OptionID 的通道也落成两份。
+		a.OptionIDs = ids
+		a.OptionID = ""
+		if len(ids) > 0 {
+			a.OptionID = ids[0]
 		}
 		out.Answers = append(out.Answers, a)
 	}
 	return out, nil
+}
+
+// selectedIDs 收集回答里选中的选项 id(先 OptionIDs 后 OptionID),保持顺序并去重。
+// 空字符串与重复项都丢掉:前者是「没选」,后者是通道重复上报。
+func selectedIDs(a ItemAnswer) []string {
+	seen := make(map[string]bool, len(a.OptionIDs)+1)
+	ids := make([]string, 0, len(a.OptionIDs)+1)
+	add := func(raw string) {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	for _, id := range a.OptionIDs {
+		add(id)
+	}
+	add(a.OptionID)
+	if len(ids) == 0 {
+		return nil
+	}
+	return ids
 }
 
 // Notify 发一条单向通知;没有通道时返回错误,由调用方决定是否忽略。

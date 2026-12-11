@@ -3,6 +3,10 @@
 // 一次可能有多题:逐题打印、逐题读一行,全部答完才返回;中途超时/EOF 都按
 // 错误返回,由 seam 映射成 ETIMEOUT / EINVALID。选项既可按编号回答,也可以
 // 输入选项 id/label;允许自由输入时,其它文本原样作为回答。
+//
+// 多选(Multiple)在同一行里用逗号/顿号分隔多个编号或名称,例如 `1,3` 或
+// `继续、停止`;整行都解析成选项才算多选,只要有一个认不出来就退回自由输入
+// (允许自由输入时)或报错,不做「猜一半」。
 package askcli
 
 import (
@@ -63,10 +67,12 @@ func (a *Asker) Ask(ctx context.Context, req ask.Request) (ask.Answer, error) {
 		}
 		if q.AllowFreeText {
 			if len(q.Options) > 0 {
-				fmt.Fprint(a.out, "回答(编号/选项名,或直接输入): ")
+				fmt.Fprint(a.out, answerPrompt(q))
 			} else {
 				fmt.Fprint(a.out, "回答: ")
 			}
+		} else if q.Multiple {
+			fmt.Fprint(a.out, "选择编号(多个用逗号分隔): ")
 		} else {
 			fmt.Fprint(a.out, "选择编号: ")
 		}
@@ -112,6 +118,15 @@ func (a *Asker) readLine(ctx context.Context) (string, error) {
 
 // parseAnswer 把一行输入映射成某题的回答。
 func parseAnswer(q ask.Question, line string) (ask.ItemAnswer, error) {
+	if q.Multiple {
+		if item, ok := parseMultiple(q, line); ok {
+			return item, nil
+		}
+		if q.AllowFreeText {
+			return ask.ItemAnswer{ID: q.ID, Text: line}, nil
+		}
+		return ask.ItemAnswer{}, seamerr.New(seamerr.ErrInvalid, "ask", "无效选择: "+line, false)
+	}
 	if n, err := strconv.Atoi(line); err == nil && n >= 1 && n <= len(q.Options) {
 		return ask.ItemAnswer{ID: q.ID, OptionID: q.Options[n-1].ID, Text: q.Options[n-1].Label}, nil
 	}
@@ -122,6 +137,74 @@ func parseAnswer(q ask.Question, line string) (ask.ItemAnswer, error) {
 		return ask.ItemAnswer{ID: q.ID, Text: line}, nil
 	}
 	return ask.ItemAnswer{}, seamerr.New(seamerr.ErrInvalid, "ask", "无效选择: "+line, false)
+}
+
+// parseMultiple 按逗号/顿号拆分并逐个解析成选项;有一个认不出就整体失败,
+// 由调用方决定退回自由输入还是报错。Text 记选中的 label,便于通道/日志阅读。
+func parseMultiple(q ask.Question, line string) (ask.ItemAnswer, bool) {
+	if len(q.Options) == 0 {
+		return ask.ItemAnswer{}, false
+	}
+	tokens := splitList(line)
+	if len(tokens) == 0 {
+		return ask.ItemAnswer{}, false
+	}
+	ids := make([]string, 0, len(tokens))
+	labels := make([]string, 0, len(tokens))
+	for _, tk := range tokens {
+		if n, err := strconv.Atoi(tk); err == nil {
+			if n < 1 || n > len(q.Options) {
+				return ask.ItemAnswer{}, false
+			}
+			ids = append(ids, q.Options[n-1].ID)
+			labels = append(labels, q.Options[n-1].Label)
+			continue
+		}
+		opt, ok := ask.FindOption(q.Options, tk)
+		if !ok {
+			return ask.ItemAnswer{}, false
+		}
+		ids = append(ids, opt.ID)
+		labels = append(labels, opt.Label)
+	}
+	ids = dedupeIDs(ids)
+	return ask.ItemAnswer{ID: q.ID, OptionID: ids[0], OptionIDs: ids, Text: strings.Join(labels, "、")}, true
+}
+
+// splitList 按半角/全角逗号与顿号拆开,并去掉空白项。
+func splitList(line string) []string {
+	fields := strings.FieldsFunc(line, func(r rune) bool {
+		return r == ',' || r == '，' || r == '、'
+	})
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if v := strings.TrimSpace(f); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// dedupeIDs 去掉重复选中的编号(用户手滑写成 `1,1` 时不该算两项)。
+func dedupeIDs(ids []string) []string {
+	seen := make(map[string]bool, len(ids))
+	out := ids[:0]
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
+// answerPrompt 是「有选项 + 允许自由输入」时的提示语;多选要明说可勾多个。
+func answerPrompt(q ask.Question) string {
+	if q.Multiple {
+		return "回答(编号/选项名可多选,用逗号分隔,或直接输入): "
+	}
+	return "回答(编号/选项名,或直接输入): "
 }
 
 // Notify 打印一条通知。

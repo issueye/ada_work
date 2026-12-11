@@ -1544,35 +1544,54 @@ func (s *Supervisor) takeCanceled(turn int) bool {
 	return v
 }
 
-// Approve 回答一次 ACP 权限请求;请求只能经发起它的工作区实例送达。
-// acpAsk 把 agent 的提问(一题或多题)转成界面表单,并等待用户一次答完。
-func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
-	r.touch()
-	var p struct {
-		SessionID      string `json:"sessionId"`
-		TimeoutSeconds int    `json:"timeoutSeconds"`
-		Questions      []struct {
-			ID            string `json:"id"`
-			Question      string `json:"question"`
-			AllowFreeText bool   `json:"allowFreeText"`
-			Options       []struct {
-				ID          string `json:"id"`
-				Label       string `json:"label"`
-				Description string `json:"description"`
-			} `json:"options"`
-		} `json:"questions"`
+// acpAskOption 是 ask.request 里的一个选项。
+type acpAskOption struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+// acpAskQuestion 是 ask.request 里的一道题;Multiple 表示可勾选多项。
+type acpAskQuestion struct {
+	ID            string         `json:"id"`
+	Question      string         `json:"question"`
+	AllowFreeText bool           `json:"allowFreeText"`
+	Multiple      bool           `json:"multiple"`
+	Options       []acpAskOption `json:"options"`
+}
+
+// acpAskParams 是 ask.request 的参数形状。
+//
+// Timeout 是 agent 侧 seam 传下来的 time.Duration(JSON 里是纳秒);TimeoutSeconds
+// 是老形状。两者都有时以秒为准,都没有按 seam 的默认 5 分钟。
+type acpAskParams struct {
+	SessionID      string           `json:"sessionId"`
+	TimeoutSeconds int              `json:"timeoutSeconds"`
+	Timeout        int64            `json:"timeout"`
+	Questions      []acpAskQuestion `json:"questions"`
+}
+
+// acpAskTimeout 取这次提问在桌面侧最多等多久:与 agent 侧的等待时长对齐,
+// 否则表单会一直挂着,而 agent 早已按超时回了模型。上限 15 分钟(与 seam 一致)。
+func acpAskTimeout(p acpAskParams) time.Duration {
+	d := 5 * time.Minute
+	switch {
+	case p.TimeoutSeconds > 0:
+		d = time.Duration(p.TimeoutSeconds) * time.Second
+	case p.Timeout > 0:
+		d = time.Duration(p.Timeout)
 	}
-	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || len(p.Questions) == 0 {
-		return acpAskCancelled(), nil
+	if d > 15*time.Minute {
+		d = 15 * time.Minute
 	}
-	s.mu.Lock()
-	bind, ok := r.acpBindings[p.SessionID]
-	s.mu.Unlock()
-	if !ok {
-		return acpAskCancelled(), nil
-	}
-	items := make([]app.QuestionItem, 0, len(p.Questions))
-	for i, q := range p.Questions {
+	return d
+}
+
+// acpAskItems 把 agent 的题目映射成界面题目:空题干跳过、空选项跳过、
+// 没有选项时按自由输入处理(没有选项也就谈不上多选,不让界面画勾选框)。
+func acpAskItems(questions []acpAskQuestion) []app.QuestionItem {
+	items := make([]app.QuestionItem, 0, len(questions))
+	for i, q := range questions {
 		id := strings.TrimSpace(q.ID)
 		if id == "" {
 			id = fmt.Sprintf("q%d", i+1)
@@ -1591,18 +1610,30 @@ func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMes
 		if len(item.Options) == 0 {
 			item.AllowFreeText = true
 		}
+		item.Multiple = q.Multiple && len(item.Options) > 0
 		items = append(items, item)
 	}
+	return items
+}
+
+// acpAsk 把 agent 的提问(一题或多题)转成界面表单,并等待用户一次答完。
+func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
+	r.touch()
+	var p acpAskParams
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || len(p.Questions) == 0 {
+		return acpAskCancelled(), nil
+	}
+	s.mu.Lock()
+	bind, ok := r.acpBindings[p.SessionID]
+	s.mu.Unlock()
+	if !ok {
+		return acpAskCancelled(), nil
+	}
+	items := acpAskItems(p.Questions)
 	if len(items) == 0 {
 		return acpAskCancelled(), nil
 	}
-	timeout := 5 * time.Minute
-	if p.TimeoutSeconds > 0 {
-		timeout = time.Duration(p.TimeoutSeconds) * time.Second
-	}
-	if timeout > 15*time.Minute {
-		timeout = 15 * time.Minute
-	}
+	timeout := acpAskTimeout(p)
 
 	s.mu.Lock()
 	r.acpAskSeq++
@@ -1630,7 +1661,12 @@ func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMes
 		}
 		out := make([]map[string]any, 0, len(answers))
 		for _, a := range answers {
-			out = append(out, map[string]any{"id": a.ID, "optionId": a.OptionID, "text": a.Text})
+			m := map[string]any{"id": a.ID, "optionId": a.OptionID, "text": a.Text}
+			// 多选回 optionIds;单选不回空列表,免得 agent 侧以为漏了字段。
+			if len(a.OptionIDs) > 0 {
+				m["optionIds"] = a.OptionIDs
+			}
+			out = append(out, m)
 		}
 		return map[string]any{"outcome": "answered", "answers": out}, nil
 	case <-timer.C:
@@ -1688,6 +1724,7 @@ func (s *Supervisor) Answer(botID int, id string, answers []app.ItemAnswer) erro
 	return nil
 }
 
+// Approve 回答一次 ACP 权限请求;请求只能经发起它的工作区实例送达。
 func (s *Supervisor) Approve(botID int, id string, allow bool, reason string) error {
 	_ = reason // ACP 的 outcome 只带 optionId,没有自由文本理由
 	if s.app.BotByID(botID) == nil {

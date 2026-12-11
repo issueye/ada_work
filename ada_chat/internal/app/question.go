@@ -19,12 +19,13 @@ type QuestionOption struct {
 	Description string
 }
 
-// QuestionItem 是一道题。
+// QuestionItem 是一道题;Multiple 表示这题可以勾选多项(单选时点一下即替换)。
 type QuestionItem struct {
 	ID            string
 	Question      string
 	Options       []QuestionOption
 	AllowFreeText bool
+	Multiple      bool
 }
 
 // Question 是一次等待用户回答的提问(一题或多题)。
@@ -37,11 +38,12 @@ type Question struct {
 	At      time.Time
 }
 
-// ItemAnswer 是一道题的回答:选项或自由文本。
+// ItemAnswer 是一道题的回答:选项(单选 OptionID / 多选 OptionIDs)或自由文本。
 type ItemAnswer struct {
-	ID       string
-	OptionID string
-	Text     string
+	ID        string
+	OptionID  string
+	OptionIDs []string
+	Text      string
 }
 
 // Notice 是一条单向通知,界面用 toast 展示后丢弃。

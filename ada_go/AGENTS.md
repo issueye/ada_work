@@ -160,8 +160,8 @@
 | [time-inject.md](docs/time-inject.md) | 当前时间注入:llm/request 改写策略、时区钉死、去重与不变量 |
 | [plugin-authoring.md](docs/plugin-authoring.md) | 插件编写规范:形态、清单、ctx API、接入 preset 与验证 |
 | [seam-approval.md](docs/seam-approval.md) | M5 安全第四刀:seam/approval、approval-deny 与 fs 升级审批 |
-| [seam-ask.md](docs/seam-ask.md) | 向用户提问/通知:ask seam、CLI/ACP 通道与 `_ada/ask` 扩展 |
-| [tool-ask-helper.md](docs/tool-ask-helper.md) | Go 工具插件:ask_user / confirm / notify_user |
+| [seam-ask.md](docs/seam-ask.md) | 向用户提问/通知:ask seam、CLI/控制端点通道、单选/多选与 `ask.request` 扩展 |
+| [tool-ask-helper.md](docs/tool-ask-helper.md) | TS 工具插件:ask_user / confirm / notify_user(含单选/多选) |
 | [caps.md](docs/caps.md) | M5 能力授权:caps 语法、信任等级与 Broker |
 | [install.md](docs/install.md) | M5 安装与签名:清单/摘要/Ed25519/原子安装 |
 | [third-party-licenses.md](docs/third-party-licenses.md) | 第三方许可证与代码出处(koma 的截屏 GDI 实现、依赖许可) |

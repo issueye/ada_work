@@ -165,6 +165,52 @@ func TestAskFormPluginWizard(t *testing.T) {
 	}
 }
 
+// TestAskFormPluginMultiSelect 覆盖多选:勾选多项后提交,回传 optionIds。
+func TestAskFormPluginMultiSelect(t *testing.T) {
+	a, eng := askTestApp()
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+	h.Start()
+
+	a.BotQuestion(1, 1, app.Question{
+		ID: "ask-multi-select", Items: []app.QuestionItem{{
+			ID: "q1", Question: "要开哪些检查?",
+			Options: []app.QuestionOption{
+				{ID: "unit", Label: "单元测试"},
+				{ID: "it", Label: "集成测试"},
+				{ID: "lint", Label: "静态检查"},
+			},
+			Multiple: true,
+		}},
+		Timeout: 2 * time.Minute,
+	})
+	h.Publish(a)
+	h.SyncAsk()
+
+	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, askView(t, h)) }, 560, 420)
+	waitText(t, tt, "要开哪些检查?")
+	// 多选的提示要真的出现:模板里的 a-if 分支与 state.multi 都接通了。
+	waitText(t, tt, "可多选:勾选多项后提交")
+
+	// 多选是「再点一次取消」,所以整串(两次勾选 + 提交)一起重试:
+	// 每次重试把勾选翻回去,下一次又勾回来,最终必然落在「两项都勾」的提交上。
+	clickFlow(t, tt, []string{"单元测试", "集成测试", "提交回答"}, func() bool { return len(eng.answers) > 0 })
+
+	if len(eng.answers) != 1 || len(eng.answers[0]) != 1 {
+		t.Fatalf("多选回答没有回传: %+v", eng.answers)
+	}
+	got := eng.answers[0][0].OptionIDs
+	if len(got) != 2 || got[0] != "unit" || got[1] != "it" {
+		t.Fatalf("勾选的两项没有回传: %+v", eng.answers[0][0])
+	}
+	if len(a.Questions) != 0 {
+		t.Fatalf("回答后提问应出队: %+v", a.Questions)
+	}
+}
+
 // TestAskFormPluginThemeFollowsHost 明暗切换后表单立即按新令牌重渲染,
 // 不停在打开时的配色(宿主 SetTheme 会触发一次插件重渲染)。
 func TestAskFormPluginThemeFollowsHost(t *testing.T) {

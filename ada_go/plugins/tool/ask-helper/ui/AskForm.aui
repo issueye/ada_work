@@ -15,13 +15,14 @@
       </Row>
       <Column padding="0,16,16,16" gap="12">
         <Text font-size="14" a-bind:color="theme.fg">{{ state.question }}</Text>
+        <Text a-if="state.multi" font-size="11" a-bind:color="theme.tertiary">可多选:勾选多项后提交</Text>
         <Column a-if="state.opts.length > 0" gap="6">
           <Row a-for="opt in state.opts" a-key="opt.id" a-on:click="pick(opt.id)" gap="10" align="center" padding="8,10"
                radius="6" border="1" cursor="pointer"
                a-bind:border-color="picked(opt.id) ? theme.accent : theme.border"
                a-bind:background="picked(opt.id) ? theme.accentBg : theme.elevated"
                a-bind:hover-background="picked(opt.id) ? theme.accentBg : theme.panel">
-            <Icon a-bind:name="picked(opt.id) ? 'check-circle-2' : 'circle-dot'" font-size="14"
+            <Icon a-bind:name="iconFor(opt.id)" font-size="14"
                   a-bind:color="picked(opt.id) ? theme.accent : theme.tertiary" />
             <Column gap="2" grow min-width="0">
               <Text font-size="13" a-bind:color="theme.fg">{{ opt.label }}</Text>
@@ -46,6 +47,9 @@
 // 回答经 host.ask.answer / host.ask.cancel 回传。组件只持有向导状态,
 // 待答提问与超时仍由宿主和 agent 侧掌握,重载插件不会丢问题。
 //
+// 单选与多选共用一套向导:每题一项时点选即替换,多选(multiple)时点选是勾选/取消,
+// 提交一个 optionIds 列表;单选仍只回一项,宿主与 seam 都按同一结构接收。
+//
 // 外观对齐 ada_chat 的 feedback.Modal:标题行 48、内容 0/16/16/16、页脚 12/16 右对齐。
 import { reactive, watch, onMount } from 'ada:surface'
 
@@ -58,7 +62,8 @@ export default {
       id: '',
       items: [] as any[],
       step: 0,
-      picks: [] as string[],
+      // picks 按题存「选中的选项 id 列表」:单选恒为 1 项,多选可多项。
+      picks: [] as string[][],
       drafts: [] as string[],
       draft: '',
       opts: [] as any[],
@@ -67,6 +72,7 @@ export default {
       hint: '',
       error: '',
       free: false,
+      multi: false,
       last: true,
     })
 
@@ -83,6 +89,7 @@ export default {
       state.question = it.question
       state.opts = it.options || []
       state.free = !!it.allowFreeText
+      state.multi = !!it.multiple
       state.draft = state.drafts[state.step] || ''
       state.last = state.step === items.length - 1
       state.progress =
@@ -107,11 +114,25 @@ export default {
     }
 
     function picked(id) {
-      return state.picks[state.step] === id
+      const cur = state.picks[state.step]
+      return !!cur && cur.indexOf(id) >= 0
+    }
+
+    // iconFor 多选画空心圈/勾,单选画点/勾:一眼能看出这题能选几个。
+    function iconFor(id) {
+      if (picked(id)) return 'check-circle-2'
+      return state.multi ? 'circle' : 'circle-dot'
     }
 
     function pick(id) {
-      state.picks[state.step] = id
+      const cur = state.picks[state.step] || []
+      if (state.multi) {
+        state.picks[state.step] = cur.indexOf(id) >= 0
+          ? cur.filter((x) => x !== id)
+          : cur.concat([id])
+      } else {
+        state.picks[state.step] = [id]
+      }
       state.error = ''
     }
 
@@ -126,8 +147,9 @@ export default {
       const it = state.items[state.step]
       if (!it) return
       const text = (state.draft || '').trim()
-      if (!state.picks[state.step] && text === '') {
-        state.error = '请选择一项或填写回答'
+      const picks = state.picks[state.step] || []
+      if (picks.length === 0 && text === '') {
+        state.error = state.multi ? '请至少勾选一项,或填写回答' : '请选择一项或填写回答'
         return
       }
       state.drafts[state.step] = text
@@ -142,9 +164,13 @@ export default {
     function submit() {
       const answers = []
       for (let i = 0; i < state.items.length; i++) {
+        const picks = state.picks[i] || []
+        const it = state.items[i]
+        // 多选只发 optionIds(以列表为准);单选仍发 optionId,老宿主照样认。
         answers.push({
-          id: state.items[i].id,
-          optionId: state.picks[i] || '',
+          id: it.id,
+          optionId: it.multiple ? '' : (picks[0] || ''),
+          optionIds: it.multiple ? picks : [],
           text: (state.drafts[i] || '').trim(),
         })
       }
@@ -192,7 +218,7 @@ export default {
       }
     })
 
-    return { theme, state, pick, prev, next, cancel, picked }
+    return { theme, state, pick, prev, next, cancel, picked, iconFor }
   },
 }
 </script>
