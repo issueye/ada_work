@@ -5,6 +5,32 @@
 
 > v0.1.1 是第一次正式标注的版本。更早的开发历史没有打 tag，见 `git log`。
 
+## v0.1.5 — 2026-12-11
+
+### 新增
+
+- **流程编排 `workflow-helper`**：多步工作写成 `workflows/*.json`（数据，不是代码），
+  一次跑完并按步骤回报。步骤三种动作：`tool`（走同一个 tools 注册表，scope/guard/审批/caps 照常）、
+  `agent`（经 `ada:subagent` 委派，父会话由宿主补全）、`llm`（走同一条 `llm/request` 改写链）。
+  控制字段：`when`（受限表达式：路径/比较/`&& || !`/括号，无函数调用与 I/O）、`retry`（≤5）、
+  `timeoutMs`、`allowFailure`；值表替换支持「整段是 `$.步骤.字段`」的参数。
+  每完成一步写检查点（`.ada/workflow/runs/<runId>.json`），失败后 `workflow_run {runId, resume:true}`
+  跳过已完成步骤续跑。工具：`workflow_list` / `workflow_show` / `workflow_run`。
+  已知边界：没有并行分支（jsrt 单线程、宿主工具调用同步），需要并行用 `subagent` / `background-helper`。
+- **流程编排面板**（只读）：`ui/WorkflowCard.aui` 画在 `dialog.layer` 上，从插件抽屉的
+  「流程编排」图标进入；数据由桌面宿主 `host.workflow.get` 读当前机器人工作区的
+  `workflows/*.json` 与 `.ada/workflow/runs/*.json`，显示每条流程的步骤链与最近一次运行
+  停在哪一步。面板不跑流程、不改文件——执行仍归模型的 `workflow_run`。
+
+### 修复
+
+- **面板点图标落进「插件列表」**：`dialog.layer` 型插件靠宿主发 `open` 事件打开，
+  而 `openByEvent` 表里只登记了 MCP 与定时任务，点「流程编排」走的是「随对话出现」分支
+  （进插件列表并高亮），看起来就是「界面没出现」。已登记并补了回归用例。
+
+### 构建与版本
+
+- `VERSION` → `0.1.5`；发布包名 `ada-0.1.5-<goos>-<goarch>`。
 ## v0.1.4 — 2026-12-11
 
 ### ⚠️ 数据布局变更（会自动迁移）
