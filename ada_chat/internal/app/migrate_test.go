@@ -166,3 +166,19 @@ func TestMigrateMergesExistingMemory(t *testing.T) {
 		}
 	}
 }
+
+// TestMigrateSetsOneTimeNotice 守住界面提示:搬家后留一条一次性提示,取走即清空。
+func TestMigrateSetsOneTimeNotice(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
+	ws := t.TempDir()
+	a := &App{Bots: []*Bot{{ID: 1, Name: "小A", Workspace: ws}}}
+	writeLegacyFile(t, filepath.Join(ws, ".ada", "bot-skills", "1", "s1", "SKILL.md"), "---\nname: 旧技能\n---\n")
+	a.migrateLegacyHomes()
+	msg := a.TakeHomeNotice()
+	if !strings.Contains(msg, "搬进家目录") || !strings.Contains(msg, a.HomeRoot()) {
+		t.Fatalf("提示应说明搬了什么、搬到哪: %q", msg)
+	}
+	if again := a.TakeHomeNotice(); again != "" {
+		t.Fatalf("提示只该出现一次: %q", again)
+	}
+}

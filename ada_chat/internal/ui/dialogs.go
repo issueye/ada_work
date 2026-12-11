@@ -116,6 +116,7 @@ func (u *UI) savePrefs(c *mui.Context, scope string) {
 	v.RuntimePath = strings.TrimSpace(v.RuntimePath)
 	v.AgentPreset = strings.TrimSpace(v.AgentPreset)
 	v.BotRoot = strings.TrimSpace(v.BotRoot)
+	v.HomeRoot = strings.TrimSpace(v.HomeRoot)
 	v.Provider = strings.ToLower(strings.TrimSpace(v.Provider))
 	v.Endpoint = strings.TrimSpace(v.Endpoint)
 	v.Model = strings.TrimSpace(v.Model)
@@ -182,6 +183,20 @@ func (u *UI) checkAgent(c *mui.Context, v *app.Prefs) bool {
 // (配置目录旁的 bots/),否则必须是一个已存在的目录——导入时直接在它下面建工作区,
 // 存一个打错的路径只会让下一次导入失败。
 func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) bool {
+	// 数据目录(家目录根)可以为空(跟随默认),否则必须是已存在的目录:
+	// 它决定技能/记忆/任务落在哪,存一个打错的路径会让机器人「失忆」。
+	if v.HomeRoot != "" {
+		abs, err := filepath.Abs(v.HomeRoot)
+		if err != nil {
+			u.fieldError(c, "homeroot", "路径非法")
+			return false
+		}
+		if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+			u.fieldError(c, "homeroot", "目录不存在")
+			return false
+		}
+		v.HomeRoot = abs
+	}
 	if v.BotRoot == "" {
 		return true
 	}
@@ -269,8 +284,15 @@ func (u *UI) generalPane(c *mui.Context) {
 		})
 		form.Group(c, f, form.GroupProps{Title: "机器人", Fixed: true}, func() {
 			form.Field(c, f, form.FieldProps{
+				Name: "homeroot", Label: "数据目录",
+				Desc:  "技能、长期记忆、MCP、任务清单的家目录根；留空用 " + u.App.HomeRoot(),
+				Value: f.Values.HomeRoot,
+			}, func() {
+				u.settingsDirPath(c, &f.Values.HomeRoot, "homeroot", "数据目录", "留空使用 "+u.App.HomeRoot())
+			})
+			form.Field(c, f, form.FieldProps{
 				Name: "botroot", Label: "机器人根目录",
-				Desc:  "导入机器人时在它下面按名字新建工作目录；留空用配置目录旁的 bots",
+				Desc:  "导入机器人时在它下面按名字新建项目目录；留空用配置目录旁的 bots",
 				Value: f.Values.BotRoot,
 			}, func() {
 				u.settingsDirPath(c, &f.Values.BotRoot, "botroot", "机器人根目录", "留空使用默认目录")
@@ -352,7 +374,7 @@ func (u *UI) settingsDirPath(c *mui.Context, value *string, kind, label, placeho
 				Variant: field.InputOutlined, Placeholder: placeholder,
 			}).Label(label)
 		})
-		text := "选择目录"
+		text := "选择" + label
 		if u.pathPicking == kind {
 			text = "选择中…"
 		}

@@ -10,6 +10,7 @@ package app
 //   - 只改名/移动,不删:跨盘 rename 失败时退回复制 + 删除源。
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -70,7 +71,10 @@ func (a *App) migrateLegacyHomes() {
 	}
 	// 迁移是静默搬家:只在运行日志里留一行,用户至少能事后知道发生过。
 	if movedBots > 0 || movedTeams > 0 {
-		log.Printf("[migrate] 旧布局数据已搬进家目录: 机器人 %d 个、项目组 %d 个", movedBots, movedTeams)
+		msg := fmt.Sprintf("已把旧 .ada 数据搬进家目录:机器人 %d 个、项目组 %d 个", movedBots, movedTeams)
+		log.Printf("[migrate] %s", msg)
+		// 界面上弹一次 toast:搬了什么、搬到哪,用户至少能看到一次。
+		a.homeNotice = msg + "\n家目录:" + a.HomeRoot()
 	}
 }
 

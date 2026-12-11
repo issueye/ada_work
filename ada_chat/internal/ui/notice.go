@@ -12,7 +12,11 @@ import (
 )
 
 // flushNotices 把待展示的通知变成 toast;每条只弹一次。
+// 家目录迁移提示也在这里消费:它同样只该打扰用户一次。
 func (u *UI) flushNotices(c *mui.Context) {
+	if msg := u.App.TakeHomeNotice(); msg != "" {
+		feedback.ShowToast(c, feedback.ToastProps{Title: "数据已搬进家目录", Description: msg, Type: feedback.ToastInfo})
+	}
 	if len(u.App.Notices) == 0 {
 		return
 	}

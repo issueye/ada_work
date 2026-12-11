@@ -93,7 +93,8 @@ func TestGeneralSettingsHasBotRoot(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	for _, want := range []string{"机器人根目录", "选择目录"} {
+	// 两个目录字段各有一个选择按钮:数据目录(家目录根)与机器人根目录(项目目录)。
+	for _, want := range []string{"数据目录", "选择数据目录", "机器人根目录", "选择机器人根目录"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("常规设置缺少 %q: %v", want, tt.Texts())
 		}

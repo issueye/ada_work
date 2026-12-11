@@ -210,7 +210,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 		bg = tk.FillSecondary
 	}
 	row.Background(bg)
-	overlay.Tooltip(c, row, botTooltip(b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
+	overlay.Tooltip(c, row, botTooltip(u.App, b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
 	hasSessions := u.botSessionCount(b.ID) > 0
 	collapsed := u.botCollapsed[b.ID]
 	var chev mui.Element
@@ -442,8 +442,13 @@ func (u *UI) botDeleteDialog(c *mui.Context) {
 }
 
 // botTooltip 把机器人状态、模型、思考等级、等待与保活信息拼成悬停提示。
-func botTooltip(b *app.Bot, waiting []string, thinking string) string {
+func botTooltip(a *app.App, b *app.Bot, waiting []string, thinking string) string {
 	state := botStateLabel(b.State)
+	if a != nil {
+		if home := a.BotHome(b.ID); home != "" {
+			state += "\n家目录 " + home
+		}
+	}
 	if len(waiting) > 0 {
 		state += " · 等待 " + strings.Join(waiting, "、") + " 完成后唤醒"
 	}

@@ -411,6 +411,8 @@ type App struct {
 	// Notices 是待展示的单向通知（toast）；展示后由界面丢弃。
 	Notices   []Notice
 	noticeSeq int
+	// homeNotice 是「旧布局数据已搬进家目录」的一次性提示,由界面取走并弹一次 toast。
+	homeNotice string
 	// Waiters 是「等待唤醒」登记（见 wake.go）；只在内存里，宿主重启后清空。
 	Waiters    []BotWait
 	nextWaitID int
@@ -734,7 +736,7 @@ func (a *App) InsertContext(sessionID int, text, source string) error {
 	return a.injectContext(s, text, source)
 }
 
-// NoteAgentContext 记录一条 agent 侧注入策略上报的上下文(ACP `_ada/context`)。
+// NoteAgentContext 记录一条 agent 侧注入策略上报的上下文(control.Update kind=context/injected)。
 //
 // 与 InsertContext 的区别:正文已经在 agent 的那次请求里,宿主不再 session/inject,
 // 只把「上下文注入 · 来源」行补到这一轮的过程里。同一轮同一来源重复上报时只保留

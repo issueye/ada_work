@@ -45,7 +45,7 @@ func TestSettingsBotRootPickedAndSaved(t *testing.T) {
 	if _, ok := tt.Find("机器人根目录"); !ok {
 		t.Fatalf("常规设置应显示机器人根目录: %v", tt.Texts())
 	}
-	if err := tt.Click("选择目录"); err != nil {
+	if err := tt.Click("选择机器人根目录"); err != nil {
 		t.Fatalf("点选择目录失败: %v", err)
 	}
 	tt.Frame()
@@ -80,7 +80,7 @@ func TestSettingsBotRootRejectsMissingDir(t *testing.T) {
 	u.pickDir = func() (string, error) { return missing, nil }
 	tt := mui.NewTester(u.Root, 980, 780)
 	tt.Frame()
-	if err := tt.Click("选择目录"); err != nil {
+	if err := tt.Click("选择机器人根目录"); err != nil {
 		t.Fatalf("点选择目录失败: %v", err)
 	}
 	tt.Frame()
@@ -97,5 +97,60 @@ func TestSettingsBotRootRejectsMissingDir(t *testing.T) {
 	}
 	if !tt.HasText("目录不存在") {
 		t.Fatalf("字段上应提示目录不存在: %v", tt.Texts())
+	}
+}
+
+// TestSettingsHomeRootPickedAndSaved 守住「数据目录」:它是家目录根(技能/记忆/任务),
+// 选好目录保存后写进偏好并落盘;留空表示跟随默认(state.json 旁的 home/)。
+func TestSettingsHomeRootPickedAndSaved(t *testing.T) {
+	u, a, dir := settingsApp(t)
+	root := filepath.Join(dir, "home-root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	u.pickDir = func() (string, error) { return root, nil }
+	tt := mui.NewTester(u.Root, 980, 780)
+	tt.Frame()
+	if _, ok := tt.Find("数据目录"); !ok {
+		t.Fatalf("常规设置应显示数据目录: %v", tt.Texts())
+	}
+	if err := tt.Click("选择数据目录"); err != nil {
+		t.Fatalf("点选择数据目录失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("点保存失败: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.HomeRoot != root {
+		t.Fatalf("数据目录应为 %q,得到 %q", root, a.Prefs.HomeRoot)
+	}
+	if got := a.HomeRoot(); got != root {
+		t.Fatalf("家目录根应跟着设置走: %q", got)
+	}
+}
+
+// TestSettingsHomeRootRejectsMissingDir 守住校验:不存在的目录不落盘,
+// 否则技能/记忆会写到一个没人建得出来的路径。
+func TestSettingsHomeRootRejectsMissingDir(t *testing.T) {
+	u, a, dir := settingsApp(t)
+	u.pickDir = func() (string, error) { return filepath.Join(dir, "nope"), nil }
+	tt := mui.NewTester(u.Root, 980, 780)
+	tt.Frame()
+	if err := tt.Click("选择数据目录"); err != nil {
+		t.Fatalf("点选择数据目录失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("点保存失败: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.HomeRoot != "" {
+		t.Fatalf("不存在的目录不应写进偏好: %q", a.Prefs.HomeRoot)
+	}
+	if !u.settingsUp {
+		t.Fatal("校验失败时设置弹窗应保持打开")
 	}
 }

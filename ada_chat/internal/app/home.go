@@ -58,6 +58,16 @@ func homePath(home string, elem ...string) string {
 	return filepath.Join(append([]string{home}, elem...)...)
 }
 
+// TakeHomeNotice 取走「旧数据已搬家」的一次性提示;没有时返回空串。
+func (a *App) TakeHomeNotice() string {
+	if a == nil {
+		return ""
+	}
+	msg := a.homeNotice
+	a.homeNotice = ""
+	return msg
+}
+
 // ensureHomes 给每个机器人建好 data/：老机器人升级后家目录可能还不存在，
 // 而 memory/task/schedule 的第一次写要落进这个目录（fs 的绝对路径写入按目录放行）。
 func (a *App) ensureHomes() {

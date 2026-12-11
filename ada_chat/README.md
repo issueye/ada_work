@@ -62,7 +62,7 @@ JSON 字符串数组）。桌面侧的传输层抽象成 `engine` 接口（`inte
 团队设计、并发与边界见 [docs/team.md](docs/team.md)。
 
 生成中的对话可以插入上下文：排队消息右侧的「插入」或输入框上方的「插入上下文」会把内容
-通过 ACP `session/inject` 追加到当前回合，agent 在下一步读取，并显示为
+通过 RPC `session.inject` 追加到当前回合，agent 在下一步读取，并显示为
 「上下文注入 · 来源」过程行（与工具/思考行同样对齐）；点过程行可展开/收起，
 注入的正文默认收起、点开即读，不需要等这一轮结束再发。
 
@@ -83,7 +83,10 @@ Windows 的自绘最大化按钮不提供 Windows 11 的 Snap Layouts 悬浮面�
 双击标题栏最大化/还原仍可用。
 
 - **Agent**（Popover → Agent）：`Agent 路径`（`ada`）与
-  `Agent preset`（ACP preset），路径都可以直接输入或打开文件选择器；
+  `Agent preset`（agent preset），路径都可以直接输入或打开文件选择器；
+- **常规设置**（Popover → 常规设置）：显示名称、**数据目录**（机器人/项目组的技能、记忆、MCP、
+  任务清单都放这里，默认 `配置目录/ada_chat/home`，可改到别的盘）、**机器人根目录**
+  （导入机器人时新建项目目录的位置）、外观与 Enter 发送；
 - **供应商**（Popover → 供应商）：**左右布局的供应商管理**——左边是供应商列表（可添加/切换/删除），
   右边是两页签：
   - **供应商信息**：名称、类型（跟随 preset / OpenAI 兼容 / Replay）、Endpoint、API Key，
@@ -102,7 +105,7 @@ Windows 的自绘最大化按钮不提供 Windows 11 的 Snap Layouts 悬浮面�
   有插件贡献 `settings.tab` 时，插件页内容排在常规设置下面。
 - **插件列表**（侧栏底部「插件」→ 抽屉底部「插件列表」）：整页，分两组列出**桌面端已装载的 UI 插件**
   （ID、版本、槽位、能力白名单）与**当前机器人进程报告的 agent 插件**（工具/策略/执行层，
-  来自 ACP initialize）；数据随插件宿主与机器人能力实时读取，不缓存。
+  来自 RPC `hello`）；数据随插件宿主与机器人能力实时读取，不缓存。
 
 **原生与插件分开**：用户菜单里只有应用自带的东西（Agent / 供应商 / 常规设置 / 运行日志 /
 明暗切换）；插件一律在**侧栏底部、用户区上方的「插件」按钮**里。点它从左侧滑出一个抽屉，
@@ -120,7 +123,7 @@ Endpoint 格式），所以一处填错不会挡住另一处的保存。
 
 桌面宿主向 agent 声明 `bot` 扩展；启用 `bot-helper` 后，机器人可以用 `bot_list`
 查看工作台上的机器人，用 `bot_send` 以**当前机器人**的身份给另一个机器人发消息，
-再用 `bot_read` 查看对方最近的回复。发送方由 ACP 会话绑定决定，模型只能选目标；
+再用 `bot_read` 查看对方最近的回复。发送方由控制连接绑定决定，模型只能选目标；
 目标正在生成时消息进入它的待发送队列。`bot_send` 可用 `newSession` 新建一条独立会话。
 
 `bot_add` 让机器人自己新建一个机器人：名字必填，工作目录默认落在发起方的工作目录
@@ -172,7 +175,7 @@ $env:ADA_LLM_PROVIDER = "replay"
 go run ./cmd/ada_chat
 ```
 
-ACP 示例 preset 的 replay 路径按机器人工作目录解析：把工作目录选为 `ada_go` 根目录，
+桌面示例 preset 的 replay 路径按机器人工作目录解析：把工作目录选为 `ada_go` 根目录，
 或把 preset 里的 `examples/acp/replay.jsonl` 改成绝对路径。
 
 首次启动是空工作台；点「添加机器人」，选择、输入或浏览一个**工作目录**，再发送第一条消息。
@@ -227,7 +230,7 @@ ACP 示例 preset 的 replay 路径按机器人工作目录解析：把工作目
 （自定义标签需要端点认这个值；不支持推理参数的端点请保持「跟随模型」且不配思考等级）。
 换思考等级同样会重启进程；同工作区的不同思考等级也各起一个进程。
 
-环境变量只注入到**这个机器人**的 ACP agent 进程：同名变量覆盖全局供应商设置，宿主保留的
+环境变量只注入到**这个机器人**的 agent 进程：同名变量覆盖全局供应商设置，宿主保留的
 `ADA_BOT_*` / `ADA_GO_AGENT_PRESET` 不能被覆盖。`App.InstanceKey = 工作目录 + 模型 + 思考等级 + 权限 + 环境指纹`——
 同目录且同模型、同思考等级、同权限、同环境的机器人仍共享一个进程，否则各起一个（否则后加入的机器人会用上
 前一个的 key/模型/思考等级/权限）。权限为空按「工作区修改」处理，旧状态文件不需要迁移。
@@ -273,7 +276,7 @@ ada_chat/
 │   ├── rpcclient/              # 自研 RPC 客户端：wire 编解码、typed 方法、事件、反向请求
 │   ├── bot/                    # 工作区进程管理
 │   │   ├── supervisor.go       # 工作目录 → 一个 agent 进程/一条连接
-│   │   ├── engine.go           # 传输接口:ACP 与 RPC 两个实现挂在同一组方法后面
+│   │   ├── engine.go           # 传输接口：自研 RPC 实现挂在 supervisor 的方法后面
 │   │   ├── update_map.go       # RPC 事件映射:control.Update → 消息/思考/工具/计划/用量
 │   │   ├── keeper.go           # 保活:期望运行集合、退避/熔断、崩溃后自动重启
 │   │   └── bot.go              # agent 环境契约
@@ -307,7 +310,7 @@ ada_chat/
 ```
 
 分层：`internal/app` 不知道 MyGo 与控制协议；`internal/ui` 只读应用状态；
-`internal/bot` 实现 `app.BotEngine` 并把控制事件（ACP 形状或 RPC 的 `control.Update`）
+`internal/bot` 实现 `app.BotEngine` 并把控制事件（`control.Update`）
 回写到 App；`internal/plugins` 只做界面扩展（ada_t 槽位），不装配 agent 插件；
 `cmd/ada_chat` 把四者装进窗口。
 
@@ -318,7 +321,7 @@ ada_chat/
    **不会启动第二个进程**；所有成员共享同一个 pid、连接和日志。
 3. 新成员加入运行中的实例时立即拿到 `Running` 状态；进程失败时所有成员一起变成 `Error`。
    最后一个成员离开（或应用关闭）才关闭连接并杀掉进程。
-4. 每轮 prompt 都记录 `sessionId → botID/turn`；共享进程返回的 `session/update` 仍写回发起提问的那个机器人的会话。
+4. 每轮 prompt 都记录 `sessionId → botID/turn`；共享进程返回的 `control.Update` 事件仍写回发起提问的那个机器人的会话。
 5. 一个机器人可以有多条对话：每条对话在 agent 侧对应独立 session，
    所以「新建会话」等于开一个干净的模型上下文；同一个进程、preset、模型仍然共享。
 6. 进程状态、pid 与 agent 报告的模型/工作目录会广播给该工作区的全部机器人。
@@ -331,7 +334,7 @@ ada_chat/
    宿主自动把结果送回 A 的会话并开始一轮；B 也可以随时用 `bot_wake` 主动唤醒 A。等待最多 30 分钟，
    超时会唤醒 A 说明超时。设计见 [docs/bot-wake.md](docs/bot-wake.md)。
 
-Agent 环境契约（ada_chat 启动外部 ACP 进程时设置）：
+Agent 环境契约（ada_chat 启动外部 agent 进程时设置）：
 
 | 变量 | 说明 |
 |---|---|
@@ -352,8 +355,8 @@ Agent 环境契约（ada_chat 启动外部 ACP 进程时设置）：
 | `session.load`（`history:true`） | 用已保存的 sessionId 恢复会话并一次带回历史；回放不重复写 UI |
 | `session.prompt` | 发送一轮输入（text + images） |
 | `session.cancel` | 用户点「停止生成」；返回 `{cancelled}`，能区分「真中断」与「本来就空闲」 |
-| `session.list` | 列出 agent 已知会话（按 `cwd` 过滤），供恢复/诊断 |
-| `ev:"update"` | 流式更新；载荷**直接是** `control.Update`（`assistant/delta`、`tool/call`、`tool/result`、`tool/progress`、`usage`、`context/injected`、`plan/updated`…） |
+| `session.list` | 列出 agent 已知会话（供恢复/诊断） |
+| `ev:"update"` | 流式更新；载荷**直接是** `control.Update`（`assistant/delta`、`tool/call`、`tool/result`、`tool/progress`、`usage`、`context/injected`、`plugin:plan/updated`…） |
 
 反向能力（agent → 桌面）：`session.permission`（审批）、`bot.*`/`team.*`（平台扩展）、
 `ask.request`/`notify`（提问/通知）、`fs.read`/`fs.write`（宿主文件视图，桌面当前未声明）。
@@ -361,7 +364,7 @@ Agent 环境契约（ada_chat 启动外部 ACP 进程时设置）：
 
 Ada Chat 把 agent 返回的 sessionId 存在 `Session.acpSessionId`；机器人进程重启后先尝试
 `session.load`（需要 agent 侧 `session-jsonl` 落盘），恢复成功就沿用原 agent 上下文。
-如果旧对话没有记录 id、或 agent 侧会话文件缺失，则退回 `session.create`（`session/new`），
+如果旧对话没有记录 id、或 agent 侧会话文件缺失，则退回 `session.create`，
 并把本机 `state.json` 里「最后一条用户消息之前」的对话压成一段 history preamble（约 12K runes，
 工具调用带名字/状态/结果摘要），让模型接上已有讨论；新建会话不带旧上下文。
 机器人身份/系统提示来自 preset，不能按机器人逐轮替换。
@@ -370,22 +373,22 @@ agent 进程的 `cwd` 是机器人工作目录，preset 里的相对路径（例
 
 ## 流式回答与工具卡片
 
-agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
+agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat（载荷就是 `control.Update`）：
 
-- 文本增量走 `agent_message_chunk`，`App.BotDelta` 追加到消息，`Animated` Markdown 边到边渲染；
-- 模型的思考内容走 `agent_thought_chunk`，`App.BotReasoning` 按顺序保留为独立的思考块，
+- 文本增量是 `assistant/delta`，`App.BotDelta` 追加到消息，`Animated` Markdown 边到边渲染；
+- 模型的思考内容走 `assistant/reasoning`，`App.BotReasoning` 按顺序保留为独立的思考块，
   界面显示成默认展开的「思考过程」卡片，可点标题收起；它和正文、工具按真实先后排列；
 - **运行中的会话有 loading 动画**：侧栏里这一行的行尾把相对时间换成 spinner（`Session.Running()`，
   即最后一条回答仍在流式），所以切到别的对话也能看出哪条在跑；对话区在这一轮进行中、且最后一段
   不是思考块时，正文下方显示 spinner + 「生成中」。动画随这一轮结束自动停（不会留常驻帧）；
 - 机器人生成期间，输入框的发送按钮变成「停止生成」的方形停止图标；点击会发
-  `session/cancel`，模型/工具随之停止，消息保留并标注「已停止生成」，进程本身继续运行，
+  `session.cancel`，模型/工具随之停止，消息保留并标注「已停止生成」，进程本身继续运行，
   可以直接发下一条。对话头部的「…」菜单里也有同一个「停止生成」；
 - 本轮结束后输入框恢复成发送箭头，草稿保留；
 - **图片**：输入框左侧的图片按钮打开系统选择器（png/jpeg/gif/bmp），选中的图片复制到
   `state.json` 同级的 `images/`，在输入框上方显示缩略图并可单张移除；发送时文字与图片一起
-  作为 ACP `session/prompt` 的 text + image 内容块交给 agent，消息气泡里按比例显示图片。
-  限制单张 5 MiB、一条消息合计 5 MiB、最多 4 张（base64 后仍落在 ACP 8 MiB 单行内）。
+  作为 RPC `session.prompt` 的 text + image 内容块交给 agent，消息气泡里按比例显示图片。
+  限制单张 5 MiB、一条消息合计 5 MiB、最多 4 张（base64 后仍落在 8 MiB 单行帧内）。
   图片要走模型的 image 内容块：OpenAI 兼容端点需选用支持视觉的模型；不支持视觉的端点会
   返回 API 错误，界面按普通一轮失败显示。生成本轮期间不能发图片（文字仍可排队）。
   截图可以直接 `Ctrl/Cmd+V` 粘进输入框：剪贴板里没有文字、只有图片时按附件处理，
@@ -407,7 +410,7 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   提交回 `optionIds`），单选仍回 `optionId`。关闭/取消按取消回传；通知用 toast
   展示后立即从队列丢弃。工具侧是 `ask_user` / `confirm` / `notify_user`，见 ada_go 的
   `docs/tool-ask-helper.md`。
-- **请求失败自动重试**：一轮 ACP 请求遇到超时/连接中断/内部错误时，先在同一条会话上重试
+- **请求失败自动重试**：一轮控制请求遇到超时/连接中断/内部错误时，先在同一条会话上重试
   （最多 3 次尝试，退避 0.8s / 2s），重发时要求「从中断处继续、不重复已成功的工具调用」；
   界面标题显示「正在重试」、内容末尾显示「连接中断，正在重试（1/3）」，只有最终失败才写
   失败并唤醒等结果的机器人。见 [docs/auto-retry.md](docs/auto-retry.md)。
@@ -453,13 +456,13 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   `host.usage.get` 与 `usage` 事件提供数据，不再在 Go 里拼用量文字：
   - 缓存命中率 = `cacheRead / inputTokens`（整轮累加）；始终显示，供应商没报或本轮无命中时为 0%；
   - 上下文占比 = `contextUsed / contextWindow`，`contextUsed` 取最后一次请求的 prompt+completion；
-  - **生成过程中实时刷新**：agent 每完成一次模型调用就通过 ACP 扩展 `_ada/usage`
-    推一次快照（不落盘），用量行跟着涨，不用等整轮结束；最终结果再按 `session/prompt`
+  - **生成过程中实时刷新**：agent 每完成一次模型调用就通过 `control.Update{kind:"usage"}`
+    推一次快照（不落盘），用量行跟着涨，不用等整轮结束；最终结果再按 `session.prompt`
     的 `usage` 覆盖并持久化；
     上限**优先用「供应商 → 该模型」设置里的上下文长度**（例如 1,000,000 显示为 `1M`），
     设置里没填时才回落到 agent 上报的值（agent 没拿到模型元数据时会报保守的 8192）；
   - 用量随会话持久化；重启宿主后仍能看到上一轮数值。机器人进程重启时会先尝试
-    `session/load`；只有恢复失败、新建 agent 会话时才清空计划/用量，避免展示新会话里不存在的事实；
+    `session.load`；只有恢复失败、新建 agent 会话时才清空计划/用量，避免展示新会话里不存在的事实；
 - **MCP 服务器管理**：侧栏底部「插件」面板里单独一扇「MCP 服务器」门，弹窗本身
   （标题、内容、开合、Esc/遮罩关闭）全部由内置 UI 插件 `chat-mcp` 画在宿主的
   `dialog.layer` 槽位上，不混在常规设置里。弹窗宽高各占窗口 70%，内容超出时内部滚动。
@@ -468,16 +471,15 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   读不写，停用状态保存为 `enabled:false`。agent 侧 `provider/mcp-client` 默认读同一个文件，
   保存后重启机器人进程即可拿到远端工具。弹窗通过 `host.mcp.get` / `host.mcp.save` /
   `host.mcp.test` 读写，不自己注册工具。
-- **任务面板**：agent 的计划走 ACP 的 `plan` 更新，写进会话的 `Todo`（随 `state.json` 持久化；
-  `session/load` 恢复成功时保留，新 agent 会话才清空），
+- **任务面板**：agent 的计划走 `control.Update` 的 `plugin:plan/updated` 更新，写进会话的 `Todo`（随 `state.json` 持久化；
+  `session.load` 恢复成功时保留，新 agent 会话才清空），
   显示在右侧悬浮信息栏的最上方（能力面板之上）。面板**由内置 UI 插件 `chat-todo` 渲染**
   （`builtin/chat-todo/TodoCard.aui` 随二进制嵌入，启动时编译并走 ada_t 的槽位/能力白名单），宿主只通过
   `host.todo.get` 与 `todo` 事件提供数据；与能力面板**同宽（238）**、沿用同一套标题与列表排版，
   默认展开，折叠后只留一条「任务 1/2」的窄条，按会话记住折叠状态；
 - **右上角悬浮能力面板**：统计当前机器人有多少**工具 / 技能 / 插件**，位于任务面板下方、
-  与它同宽。工具与插件来自 agent 在
-  `initialize` 结果的扩展字段 `_meta.ada.capabilities`（进程一就绪就能显示；非 ada 的 ACP agent
-  显示「—」而不是假的 0）。技能由 ada_chat 扫描项目目录 `skills/`、`.ada/skills/`、组与机器人家目录
+  与它同宽。工具与插件来自 agent 在 `hello` 结果里的 `caps`（进程一就绪就能显示；非 ada
+  agent 显示「—」而不是假的 0）。技能由 ada_chat 扫描项目目录 `skills/`、`.ada/skills/`、组与机器人家目录
   （每个含 `SKILL.md` 的目录算一个，与 ada_go 的 skill-helper 同约定；自定义 `roots` 的 preset 暂不统计）。
   整条信息栏贴住对话区右上角（`Attach` 不进布局，不挤动消息与输入框），三个类目可以展开名字列表，
   点标题右侧箭头可收缩成一行「工具 N · 技能 M · 插件 K」，再点恢复；刷新按钮重新扫描技能；
@@ -488,7 +490,7 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   同一任务复用同一个会话，用户没在读时标未读，错过的触发点只补跑最近一次。
   cron 是 5 段（分 时 日 月 周，按本机时区），表单会先校验；**关掉窗口后不再执行**
   （没有桌面宿主时 agent 只能管理清单，不会自己跑）；
-- 工具开始/结束走 `tool_call` / `tool_call_update`，
+- 工具开始/结束走 `tool/call` / `tool/result`（经 `control.Update`），
   `App.BotTool` 按 `turn + id` 建卡片并更新参数、结果、耗时；卡片**默认折叠**，一行标题里是
   「工具名 + 参数摘要 + 状态 + 耗时」，点标题才展开完整参数和结果。参数摘要只取**主参数**
   （`run_shell` 露命令、读写露路径），插件工具按 `k=v` 平铺——新工具不加配置也看得懂；
@@ -496,17 +498,17 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
 - 一轮回答按真实顺序保存：`Message.Parts` 记录「文字 → 工具 → 文字」的先后，
   界面按这个顺序渲染，不再固定把工具卡片放在文字上方；工具并行执行时事件可能乱序，
   卡片顺序按首次出现固定，结果回填到对应 id。
-- 工具要越权时，agent 发 `session/request_permission`；界面弹出「需要审批」面板，显示机器人、
+- 工具要越权时，agent 发反向 `session.permission`；界面弹出「需要审批」面板，显示机器人、
   发起方、目标与原因，选「允许一次」/「拒绝」后回写。超时未答复按拒绝处理
   （fail-closed），面板会随该轮结束自动关闭。
-- 本轮失败时对话直接显示可读原因（`session/prompt` 的错误/取消都走这条路径）；
+- 本轮失败时对话直接显示可读原因（`session.prompt` 的错误/取消都走这条路径）；
   只有事件没到（进程断开等）才回落到错误文本与机器人日志末行。
 
 回答里出现 `run_shell` 卡片，说明这次 preset 启用了 ada_go_v2 的 `shell-helper` 插件。命令实际上由
-`ada_go_v2` 进程在本机执行：机器人对话框里选的权限档位在 ACP 装配前写进 `sandbox-none` 的模式
+`ada_go_v2` 进程在本机执行：机器人对话框里选的权限档位在装配前写进 `sandbox-none` 的模式
 （`read-only` / `workspace-write` / `danger-full-access`），但仍是 **policy-only，不做 OS 级隔离**，
 命令以当前用户权限运行。`仅可查看` 档会停用 `run_shell`、后台命令与 `cmd_run`，文件写入由
-`fs-sandbox` 拒绝；拒绝会作为 `session/request_permission` 弹到「需要审批」，不答复或拒绝按
+`fs-sandbox` 拒绝；拒绝会作为反向 `session.permission` 弹到「需要审批」，不答复或拒绝按
 fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/approval.preset.json`，
 它把 `read_file` 设为需要审批）。
 安全说明见 ada_go_v2 的 `docs/tool-shell-helper.md` 与 `docs/seam-sandbox.md`。
@@ -581,10 +583,10 @@ $env:ADA_ACP_INTEROP_PRESET = "E:\codes\go_projects\ada_work\ada_go\examples\acp
 go test ./internal/bot -run TestACPInterop -v -count=1
 ```
 
-- `TestACPInterop`：真实 `ada acp` 进程 → initialize → session/new → prompt →
-  `agent_message_chunk`/`tool_call` → 最终回答，断言文本与工具卡片都落到会话；
-- `TestACPInteropPermission`：在 ACP preset 上叠加 `approval-gate` 让 `tool_find` 需要审批，
-  测试自动允许一次，验证 `session/request_permission` 反向链路。
+- `TestACPInterop`：真实 `ada acp` 进程 → `hello` → `session.create` → `session.prompt` →
+  `assistant/delta`/`tool/call` → 最终回答，断言文本与工具卡片都落到会话；
+- `TestACPInteropPermission`：在桌面 preset 上叠加 `approval-gate` 让 `tool_find` 需要审批，
+  测试自动允许一次，验证反向 `session.permission` 链路。
 
 手工/临时探针验证过的行为：
 
