@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -29,12 +30,15 @@ const (
 // 成员自己的 Bot.Workspace 不被改写；进程实际使用的目录由 EffectiveWorkspace
 // 决定（copy 默认会在任务里换成任务副本，见后续 team_task.go）。
 type Team struct {
-	ID          int          `json:"id"`
-	Name        string       `json:"name"`
-	Description string       `json:"description,omitempty"`
-	Workspace   string       `json:"workspace"`
-	LeaderID    int          `json:"leaderId"`
-	Members     []TeamMember `json:"members,omitempty"`
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Workspace   string `json:"workspace"`
+	// Home 是项目组自己的目录(技能、团队记忆、MCP、任务产物与副本);
+	// 留空表示按 id 落在数据目录下(<数据目录>/teams/<id>),填了就按这个绝对路径。
+	Home     string       `json:"home,omitempty"`
+	LeaderID int          `json:"leaderId"`
+	Members  []TeamMember `json:"members,omitempty"`
 	// SessionID 是 leader 的主会话；被删后下次打开团队页时重建。
 	SessionID int    `json:"sessionId,omitempty"`
 	Icon      string `json:"icon,omitempty"`
@@ -60,6 +64,7 @@ type TeamInput struct {
 	Name         string
 	Description  string
 	Workspace    string
+	Home         string
 	LeaderID     int
 	Members      []int
 	Icon         string
@@ -144,9 +149,49 @@ func (a *App) EffectiveWorkspace(b *Bot) string {
 	return b.Workspace
 }
 
+// teamHomeInput 校验项目组自己的目录:留空表示跟随默认(按 id 落在数据目录下),
+// 非空必须是已存在的绝对路径,且不能和别的组共用——两个组共用一个家目录,
+// 记忆与任务产物会互相踩。
+func (a *App) teamHomeInput(raw string, selfID int) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	abs, err := filepath.Abs(raw)
+	if err != nil {
+		return "", fmt.Errorf("项目组目录非法: %w", err)
+	}
+	info, err := os.Stat(abs)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("项目组目录不存在或不是文件夹: %s", abs)
+	}
+	for _, other := range a.Teams {
+		if other == nil || other.ID == selfID {
+			continue
+		}
+		if samePath(a.teamHomeOf(other), abs) {
+			return "", fmt.Errorf("目录已被项目组「%s」使用: %s", other.Name, abs)
+		}
+	}
+	return abs, nil
+}
+
+// teamHomeOf 返回某个项目组的家目录:自定义优先,否则按 id 落在数据目录下。
+func (a *App) teamHomeOf(t *Team) string {
+	if t == nil {
+		return ""
+	}
+	if home := strings.TrimSpace(t.Home); home != "" {
+		if abs, err := filepath.Abs(home); err == nil {
+			return abs
+		}
+	}
+	return homePath(a.HomeRoot(), "teams", strconv.Itoa(t.ID))
+}
+
 // CreateTeam 创建项目组并落盘。
 //
-// 允许先建空组（LeaderID=0 且不给成员），之后再从组里新建组员；
+// 允许先建空组（LeaderID=0 且不给成员），之后再从组里新建成员；
 // 给了 leader 时 leader 会并入成员，且所有机器人都不在其它项目组。
 func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 	name := strings.TrimSpace(in.Name)
@@ -163,6 +208,10 @@ func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 		return nil, fmt.Errorf("项目组数量已达上限 %d", MaxTeams)
 	}
 	ws, err := a.teamWorkspace(in.Workspace, 0)
+	if err != nil {
+		return nil, err
+	}
+	home, err := a.teamHomeInput(in.Home, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +238,7 @@ func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 		Name:        name,
 		Description: strings.TrimSpace(in.Description),
 		Workspace:   ws,
+		Home:        home,
 		LeaderID:    leader,
 		Members:     members,
 		Icon:        in.Icon,
@@ -230,8 +280,13 @@ func (a *App) UpdateTeam(id int, in TeamInput) (*Team, error) {
 	if a.teamNameTaken(name, id) {
 		return nil, fmt.Errorf("已有同名项目组: %s", name)
 	}
+	home, err := a.teamHomeInput(in.Home, id)
+	if err != nil {
+		return nil, err
+	}
 	t.Name = name
 	t.Description = strings.TrimSpace(in.Description)
+	t.Home = home
 	t.Icon, t.Color = in.Icon, in.Color
 	if in.SharePlugins != nil {
 		t.SharePlugins = *in.SharePlugins

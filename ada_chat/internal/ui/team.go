@@ -210,6 +210,7 @@ func (u *UI) openTeamDialog(c *mui.Context) {
 	u.teamDraftName = ""
 	u.teamDraftDesc = ""
 	u.teamDraftWS = ""
+	u.teamDraftHome = ""
 	u.teamDraftLeader = 0
 	u.teamEditID = 0
 	u.teamDraftMembers = map[int]bool{}
@@ -242,6 +243,7 @@ func (u *UI) openTeamEdit(team *app.Team) {
 	u.teamDraftName = team.Name
 	u.teamDraftDesc = team.Description
 	u.teamDraftWS = team.Workspace
+	u.teamDraftHome = team.Home
 	u.teamDraftLeader = team.LeaderID
 	u.teamDraftMembers = map[int]bool{}
 	for _, m := range team.Members {
@@ -291,18 +293,28 @@ func (u *UI) teamDialog(c *mui.Context) {
 						u.pickTeamWorkspace()
 					}
 				})
-				// 组家目录:技能/团队记忆/MCP/任务产物/副本都在这里,与项目目录解绑。
-				// 只显示不给改:它按组 id 定位,换根目录请去常规设置里的「数据目录」。
-				display.Text(c, "组家目录", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-				home := ""
+				// 项目组路径:技能/团队记忆/MCP/任务产物/副本都在这里,与项目目录解绑。
+				// 留空按组 id 落在数据目录下;填了就用这个目录(必须是已存在、别的组没占用的)。
+				display.Text(c, "项目组路径", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+				defaultHint := "留空按项目组 id 生成"
 				if u.teamEditID != 0 {
-					home = u.App.TeamHome(u.teamEditID)
+					defaultHint = "留空使用 " + u.App.TeamHome(u.teamEditID)
 				}
-				if home == "" {
-					mui.Text(c, "创建后按项目组 id 生成（<数据目录>/teams/<id>）").FontSize(11).TextColor(tk.TextTertiary).SingleLine()
-				} else {
-					mui.Text(c, compactPath(home)).FontSize(12).TextColor(tk.TextSecondary).SingleLine()
-				}
+				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+						field.Input(c, &u.teamDraftHome, field.InputProps{
+							Variant: field.InputOutlined, Placeholder: defaultHint,
+						}).Label("项目组路径")
+					})
+					label := "选择项目组路径"
+					if u.teamHomePicking {
+						label = "选择中…"
+					}
+					if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.teamHomePicking {
+						u.pickTeamHome()
+					}
+				})
+				mui.Text(c, defaultHint).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
 			})
 			mui.Column(c).Gap(4).Children(func() {
 				display.Text(c, "leader", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
@@ -414,6 +426,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 		}
 		if _, err := u.App.UpdateTeam(team.ID, app.TeamInput{
 			Name: name, Description: strings.TrimSpace(u.teamDraftDesc), SharePlugins: &share,
+			Home: strings.TrimSpace(u.teamDraftHome),
 		}); err != nil {
 			u.teamErr = err.Error()
 			u.teamUp = true
@@ -470,7 +483,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 	}
 	team, err := u.App.CreateTeam(app.TeamInput{
 		Name: name, Description: strings.TrimSpace(u.teamDraftDesc),
-		Workspace: strings.TrimSpace(u.teamDraftWS), LeaderID: u.teamDraftLeader,
+		Workspace: strings.TrimSpace(u.teamDraftWS), Home: strings.TrimSpace(u.teamDraftHome), LeaderID: u.teamDraftLeader,
 		Members: members, SharePlugins: &share,
 	})
 	if err != nil {
@@ -851,5 +864,35 @@ func (u *UI) pickTeamWorkspace() {
 	go func() {
 		dir, err := pick()
 		dispatch(func() { apply(dir, err) })
+	}()
+}
+
+// pickTeamHome 选「项目组路径」:目录必须已存在;取消时不动草稿。
+func (u *UI) pickTeamHome() {
+	if u.teamHomePicking {
+		return
+	}
+	u.teamHomePicking = true
+	pick := u.pickTeamDir
+	if pick == nil {
+		pick = pickFolder
+	}
+	apply := func(dir string, err error) {
+		u.teamHomePicking = false
+		if err == nil && strings.TrimSpace(dir) != "" {
+			u.teamDraftHome = dir
+		}
+		if err != nil {
+			u.teamErr = err.Error()
+		}
+	}
+	if u.dispatch == nil {
+		dir, err := pick()
+		apply(dir, err)
+		return
+	}
+	go func() {
+		dir, err := pick()
+		u.dispatch(func() { apply(dir, err) })
 	}()
 }

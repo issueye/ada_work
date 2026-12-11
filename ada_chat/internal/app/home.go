@@ -127,10 +127,18 @@ func (a *App) BotPluginsDir(botID int) string {
 	return homePath(a.BotHome(botID), "plugins")
 }
 
-// TeamHome 返回某个项目组的家目录。
+// TeamHome 返回某个项目组的家目录:组上填了自家目录就用它,否则按 id 落在
+// 数据目录下(<数据目录>/teams/<id>)。
 func (a *App) TeamHome(teamID int) string {
 	if teamID <= 0 {
 		return ""
+	}
+	if t := a.TeamByID(teamID); t != nil {
+		if home := strings.TrimSpace(t.Home); home != "" {
+			if abs, err := filepath.Abs(home); err == nil {
+				return abs
+			}
+		}
 	}
 	return homePath(a.HomeRoot(), "teams", strconv.Itoa(teamID))
 }

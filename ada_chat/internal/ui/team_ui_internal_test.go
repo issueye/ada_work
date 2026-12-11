@@ -47,6 +47,8 @@ func TestTeamDialogCreatesTeamAndOpensLeaderChat(t *testing.T) {
 	u.teamUp = true
 	u.teamDraftName = "前端组"
 	u.teamDraftWS = ws
+	teamHome := t.TempDir()
+	u.teamDraftHome = teamHome
 	u.teamDraftLeader = 1
 	u.teamDraftMembers = map[int]bool{1: true, 2: true}
 	u.teamSharePlugins = true
@@ -71,6 +73,9 @@ func TestTeamDialogCreatesTeamAndOpensLeaderChat(t *testing.T) {
 	tm := a.Teams[0]
 	if tm.Name != "前端组" || tm.Workspace != ws || tm.LeaderID != 1 || len(tm.Members) != 2 {
 		t.Fatalf("项目组字段不对: %+v", tm)
+	}
+	if tm.Home != teamHome || a.TeamHome(tm.ID) != teamHome {
+		t.Fatalf("表单里选的「项目组路径」应写进组: Home=%q TeamHome=%q", tm.Home, a.TeamHome(tm.ID))
 	}
 	if !tm.SharePlugins || tm.Isolation != app.TeamIsolationCopy {
 		t.Fatalf("默认设置不对: %+v", tm)

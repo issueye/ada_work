@@ -95,11 +95,14 @@ type UI struct {
 	teamUp bool
 	// pendingDialog/pendingDialogAt 是「等当前弹窗退场动画播完再打开下一个」的排队动作：
 	// 同一帧里关一个、开一个会打断退场动画，新弹窗看起来像是凭空闪出来的。
-	pendingDialog    func()
-	pendingDialogAt  time.Time
-	teamDraftName    string
-	teamDraftDesc    string
-	teamDraftWS      string
+	pendingDialog   func()
+	pendingDialogAt time.Time
+	teamDraftName   string
+	teamDraftDesc   string
+	teamDraftWS     string
+	// teamDraftHome 是「项目组自己的目录」草稿;留空表示按 id 落在数据目录下。
+	teamDraftHome    string
+	teamHomePicking  bool
 	teamDraftLeader  int
 	teamDraftMembers map[int]bool
 	teamSharePlugins bool

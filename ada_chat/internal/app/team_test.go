@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -311,3 +312,61 @@ func TestCreateTeamWithMembersRequiresLeader(t *testing.T) {
 }
 
 func boolPtr(v bool) *bool { return &v }
+
+// TestTeamHomePathCustom 守住「项目组自己本身的路径」:可以指定,留空按 id 落在数据目录下,
+// 目录必须存在且不能与别的组共用;改/清空都生效。
+func TestTeamHomePathCustom(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
+	a, bots := newTeamFixture(t, 1)
+	home := t.TempDir()
+	team, err := a.CreateTeam(TeamInput{Name: "有家", Workspace: t.TempDir(), Home: home})
+	if err != nil {
+		t.Fatalf("建组失败: %v", err)
+	}
+	if team.Home != home || a.TeamHome(team.ID) != home {
+		t.Fatalf("自定义目录未生效: home=%q TeamHome=%q", team.Home, a.TeamHome(team.ID))
+	}
+	// 组技能/记忆等都跟着这个目录走。
+	if got := a.TeamSkillDir(team.ID); got != filepath.Join(home, "skills") {
+		t.Fatalf("组技能目录应在家目录下: %q", got)
+	}
+	if got := a.TeamMemoryFile(team.ID); got != filepath.Join(home, "memory.json") {
+		t.Fatalf("团队记忆应在家目录下: %q", got)
+	}
+
+	// 留空:按 id 落在 <数据根>/teams/<id>。
+	plain, err := a.CreateTeam(TeamInput{Name: "默认", Workspace: t.TempDir()})
+	if err != nil {
+		t.Fatalf("建组失败: %v", err)
+	}
+	want := filepath.Join(a.HomeRoot(), "teams", strconv.Itoa(plain.ID))
+	if plain.Home != "" || a.TeamHome(plain.ID) != want {
+		t.Fatalf("默认目录不对: Home=%q TeamHome=%q want=%q", plain.Home, a.TeamHome(plain.ID), want)
+	}
+	_ = bots
+
+	// 不存在的目录拒绝。
+	if _, err := a.CreateTeam(TeamInput{Name: "坏的", Workspace: t.TempDir(), Home: filepath.Join(home, "nope")}); err == nil {
+		t.Fatal("不存在的目录应被拒绝")
+	}
+	// 与已有组共用拒绝。
+	if _, err := a.CreateTeam(TeamInput{Name: "撞车的", Workspace: t.TempDir(), Home: home}); err == nil ||
+		!strings.Contains(err.Error(), "已被项目组") {
+		t.Fatalf("与已有组共用目录应被拒绝: %v", err)
+	}
+
+	// 改到另一个目录;再清空回到默认。
+	other := t.TempDir()
+	if _, err := a.UpdateTeam(plain.ID, TeamInput{Name: "默认", Home: other}); err != nil {
+		t.Fatalf("改目录失败: %v", err)
+	}
+	if a.TeamHome(plain.ID) != other {
+		t.Fatalf("改目录未生效: %q", a.TeamHome(plain.ID))
+	}
+	if _, err := a.UpdateTeam(plain.ID, TeamInput{Name: "默认", Home: ""}); err != nil {
+		t.Fatalf("清空目录失败: %v", err)
+	}
+	if a.TeamHome(plain.ID) != want {
+		t.Fatalf("清空后应回到默认: %q want %q", a.TeamHome(plain.ID), want)
+	}
+}

@@ -1,6 +1,15 @@
 # 项目组（Team）：leader 调度、任务副本与双记忆
 
-> 状态：**设计稿，未实现**。基线 `65b912e`。
+> 状态：**设计稿；P0 已部分落地**（`team_create` / `team_info` / `team_assign` / `team_tasks` /
+> `team_result` / `team_cancel` / `team_memory_*`、任务副本与团队/个人记忆）。基线 `65b912e`。
+> **协议注（2026-12-11）**：ACP 已按 ADR 0026 删除；文中旧的 `initialize` /
+> `clientCapabilities._meta.ada_chat.extensions` 形状仅为历史设计，现行做法是在 RPC `hello`
+> 的 `extensions` 里声明 `team`，工具经 `ada:host.invoke` → 自研 RPC 访问宿主。
+> **实现注**：下文的 `internal/acp`、`inject: acp`、`acp.Registry`、`acpNotification`、
+> `session/new` 等命名同样已随 ACP 删除；现行对应物是 `internal/rpcclient`、`inject: host`、
+> `seam/host`、`control.Update`、`session.create`。设计决策仍有效，实现细节以
+> [rpc-control-layers.md](../../ada_go/docs/rpc-control-layers.md) 与
+> [tool-team-helper.md](../../ada_go/docs/tool-team-helper.md) 为准。
 > 相关文档：[product-analysis.md](product-analysis.md) §3（项目群组方向）、
 > [bot-wake.md](bot-wake.md)（等待唤醒）、[bot-bundle.md](bot-bundle.md)（机器人包）、
 > [tool-bot-helper.md](../../ada_go/docs/tool-bot-helper.md)（跨机器人工具）。
@@ -743,10 +752,10 @@ flowchart TB
 | 层 | 改动 | 说明 |
 |---|---|---|
 | `ada_chat/internal/app` | `team.go`、`team_task.go`、`team_memory.go`、`team_conflict.go`、`team_copy.go`、`team_worktree.go`（P1）、`team_lock.go`、`team_prompt.go`、测试 | 唯一状态源；UI 线程串行；副本/写集/校验 |
-| `ada_chat/internal/bot` | `supervisor_team.go`（ACP 处理器）、`supervisor.go`（cwd/env/团队维度） | 把 ACP 调用映射到 App |
+| `ada_chat/internal/bot` | `supervisor_team.go`（宿主方法处理器）、`supervisor.go`（cwd/env/团队维度） | 把 `team.*` 扩展调用映射到 App |
 | `ada_chat/internal/ui` | `team.go`、`team_dialog.go`、`team_board.go`；改 `sidebar.go`、`view.go`、`chat.go`、`composer.go` | 原生 Go UI，不进 ada_t 插件 |
-| `ada_chat/internal/acp` | initialize 的 extensions 增加 `"team"` | 客户端声明 |
-| `ada_go` | 新插件 `plugins/tool/team-helper`（**TS**）；`platform/bridge` 增加 `ada:host.invoke`；`platform/host/cli` 四个环境变量；catalog/打包清单 | 工具逻辑在 TS；Go 只补 ACP 扩展调用与宿主覆盖 |
+| `ada_chat/internal/bot`（RPC 客户端） | `hello` 的 extensions 增加 `"team"` | 客户端声明 |
+| `ada_go` | 新插件 `plugins/tool/team-helper`（**TS**）；`platform/bridge` 增加 `ada:host.invoke`；`platform/host/cli` 四个环境变量；catalog/打包清单 | 工具逻辑在 TS；Go 只补宿主反向能力调用与宿主覆盖 |
 | `ada_go/platform/bridge` | `ada:host.invoke`（含阻塞期心跳） | 底层能力，不含团队业务 |
 | `ada_go/docs` | 新增 `tool-team-helper.md`；`host-cli.md` 补四个变量；`seam-acp.md`/`plugin-authoring.md` 补 `ada:host.invoke` | 契约文档 |
 | `ada_chat/docs` | 本文；README 增加“项目组”一节（实现后） | |
@@ -879,12 +888,13 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 
 ---
 
-## 7. ACP 扩展协议
+## 7. 宿主扩展协议（自研 RPC）
 
-在 `initialize` 的 `clientCapabilities._meta.ada_chat.extensions` 里增加 `"team"`：
+在 RPC `hello` 的 `extensions` 里声明 `"team"`（ACP 的
+`clientCapabilities._meta.ada_chat.extensions` 已随 ADR 0026 删除）：
 
 ```json
-"_meta": { "ada_chat": { "extensions": ["bot", "team"] } }
+{ "clientName": "ada_chat", "extensions": ["bot", "team"] }
 ```
 
 反向方法（agent → host），全部要求 `sessionId`，由会话绑定确定“我是谁”：
@@ -1019,7 +1029,7 @@ Go 侧：
 
 - `platform/bridge/acp_module.go` 增加 `hostAcpInvoke(ctx, reg, toolsReg, call, method, paramsJSON, progressText)`；
 - 取 `acp.Registry` 的 client，类型断言 `acp.HostInvoker`（没有连接/不支持扩展时返回明确错误）；
-- 命名空间必须已由 client 在 initialize 里声明（`HostInvoker.Invoke` 已强制），参数里禁止自带 `sessionId`（由桥填当前会话）；
+- 命名空间必须已由 client 在 `hello` 的 `extensions` 里声明（`HostInvoker.Invoke` 已强制），参数里禁止自带 `sessionId`（由适配器填当前会话）；
 - `plugin.go` 编译 `ada:host` 时增加 `invoke` 导出，返回 `JSON.parse(...)`；仅当插件 `inject` 了 `acp` 才可用；
 - 错误映射：未声明扩展 → `denied`，其余 → `error`，TS 工具结果统一格式化。
 
@@ -1266,7 +1276,7 @@ stateDiagram-v2
 1. `state.json` 增加 `teams`、`tasks`；`Session` 增加 `teamId`、`taskId`。旧文件可直接读，缺字段为零值。
 2. **不升 schema 版本**（理由见 §6.2）。
 3. 状态保存沿用 `a.persist()`；任务状态变化频繁，只在开始/结束/失败时落盘，流式过程不落。
-4. `<家目录>/teams/<teamID>/` 是项目组的私有目录（与项目目录解绑，见 [bot-home.md](bot-home.md)）：
+4. `<家目录>/teams/<teamID>/` 是项目组的私有目录（与项目目录解绑，见 [bot-home.md](bot-home.md)）；`Team.Home` 非空时用它，空则按 id 落在数据目录下：
    - `memory.json` / `MEMORY.md`（团队记忆，宿主单写者，原子写）
    - 个人记忆不在这里：在各自 `<家目录>/bots/<botID>/data/memory.json`
    - `TEAM.md`
