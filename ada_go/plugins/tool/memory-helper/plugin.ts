@@ -58,7 +58,7 @@ type Settings = {
   recallMaxChars: number
   recallMinScore: number
   // cache 是进程内读缓存:auto-recall 每个 llm/request 都要读记忆,
-  // 每次重新读盘 + 分词会撞上 200ms 的 waterfall 预算;写盘后同步刷新。
+  // 每次重新读盘 + 分词会撞上 waterfall 的监听预算;写盘后同步刷新。
   cache?: StoreCache | null
 }
 

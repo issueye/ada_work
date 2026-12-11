@@ -103,7 +103,7 @@ func hostLLMComplete(reg *llm.Registry, plugin string, ctx context.Context, mess
 	}
 	// 为什么不走 llm/request 的 waterfall:这条链上的监听器多由其它 TS 插件注册,
 	// 而一次回顾本身就在 JS 调用里;从 JS 再进 JS 会让同一个运行时等自己,
-	// 监听器的 200ms 闸门会先把它判成超时。provider 的装饰器(重试、计量)
+	// 监听器的 2s 闸门会先把它判成超时。provider 的装饰器(重试、计量)
 	// 仍在 Get 之后生效,所以重试与预算不受影响;按模型改写请求的策略留给主循环。
 	resp, err := provider.Complete(ctx, req)
 	if err != nil {

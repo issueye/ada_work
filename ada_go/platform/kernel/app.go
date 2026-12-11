@@ -16,7 +16,7 @@ import (
 type Options struct {
 	Logger        *slog.Logger  // 缺省丢弃日志；宿主应注入自己的 logger
 	EffectTimeout time.Duration // 单个副作用回收上限，缺省 5s
-	EventTimeout  time.Duration // 单个监听器执行上限，缺省 200ms
+	EventTimeout  time.Duration // 单个监听器执行上限，缺省 2s
 }
 
 // App 是一个内核实例：根作用域、服务表、事件总线、fiber 注册表。
@@ -57,7 +57,7 @@ func New(opts Options) *App {
 		opts.EffectTimeout = 5 * time.Second
 	}
 	if opts.EventTimeout <= 0 {
-		opts.EventTimeout = 200 * time.Millisecond
+		opts.EventTimeout = 2 * time.Second
 	}
 	a := &App{
 		opts:     opts,

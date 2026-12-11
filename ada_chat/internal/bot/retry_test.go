@@ -15,7 +15,7 @@ func TestRetryablePromptError(t *testing.T) {
 		err  error
 		want bool
 	}{
-		"超时":    {errors.New("acp: -32603 EUNAVAILABLE: ETIMEOUT: waterfall 监听器 \"llm/request\" 超时 (200ms)"), true},
+		"超时":    {errors.New("acp: -32603 EUNAVAILABLE: ETIMEOUT: waterfall 监听器 \"llm/request\" 超时 (2s)"), true},
 		"连接中断":  {errors.New("read: connection reset by peer"), true},
 		"内部错误":  {errors.New("acp: -32603 internal error"), true},
 		"空错误":   {nil, false},

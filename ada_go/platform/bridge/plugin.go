@@ -254,7 +254,7 @@ type Plugin struct {
 	// 栈式读写,不参与调度。
 	calls callStack
 	// busy 表示 JS worker 正在执行一次工具调用;llm/request 的 JS waterfall
-	// 在这期间不能调用脚本(会撞 200ms 监听上限),只能跳过本次改写。
+	// 在这期间不能调用脚本(会撞监听上限),只能跳过本次改写。
 	busy atomic.Int32
 }
 
@@ -996,7 +996,7 @@ export function complete(messages, options) {
 		req := req
 		ctx.OnWaterfall(req.event, func(lctx context.Context, _ *kernel.Context, input any, next kernel.Next) (any, error) {
 			// 脚本 worker 正忙(例如 background_wait 在等):跳过本次改写,而不是
-			// 让模型请求因 200ms 监听上限失败;结果留到下一次请求再处理。
+			// 让模型请求因监听上限失败;结果留到下一次请求再处理。
 			if p.busy.Load() > 0 {
 				return next(input)
 			}
@@ -1023,7 +1023,7 @@ export function complete(messages, options) {
 			return nil, nil
 		})
 	}
-	// 后台监听:监听器只拷贝一次载荷就返回(内核默认 200ms 上限装不下长任务),
+	// 后台监听:监听器只拷贝一次载荷就返回(内核默认 2s 上限装不下模型调用这种长任务),
 	// 真正的处理由 taskRunner 在插件自己的运行时上执行(docs/ts-background.md)。
 	// 只有真的注册了后台监听的插件才起调度协程,普通插件不付这份开销。
 	var tasks *taskRunner

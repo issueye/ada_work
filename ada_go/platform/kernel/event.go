@@ -28,7 +28,10 @@ type OnOption func(*listener)
 // maxListenerTimeout 是单个监听器的执行上限(design §7.3)。
 // 超时只能「停止等待」,不能杀死 goroutine;允许把上限设到几分钟,
 // 等于把内核的响应时间交给插件自行决定,所以这里截断。
-const maxListenerTimeout = 2 * time.Second
+//
+// 默认给 2s(见 app.go):llm/request 这类热路径上的监听器要读盘(技能清单、
+// 记忆召回、工具索引),200ms 在负载高时会误判成超时,进而让整轮请求失败。
+const maxListenerTimeout = 10 * time.Second
 
 // WithPriority 设置优先级:数值越大越先执行;同级按注册顺序。
 func WithPriority(p int) OnOption { return func(l *listener) { l.priority = p } }
@@ -70,7 +73,7 @@ type eventHub struct {
 
 func newEventHub(defTimeout time.Duration) *eventHub {
 	if defTimeout <= 0 {
-		defTimeout = 200 * time.Millisecond
+		defTimeout = 2 * time.Second
 	}
 	if defTimeout > maxListenerTimeout {
 		defTimeout = maxListenerTimeout

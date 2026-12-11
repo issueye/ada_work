@@ -644,7 +644,7 @@ kernel.WaterfallOn(ctx, events.ModelRequest, func(hctx context.Context, c *kerne
 ### 7.3 顺序、优先级与超时
 
 - 监听器默认按「注册顺序」；`OnOption{Priority: p}` 可调（越大越先，同级按 plugin id 稳定排序——沿用 v1 `HookChain` 的做法）。
-- 每个监听器有超时(默认 200ms,可用 `OnOption{Timeout: ...}` 放宽,上限 2s,超出被截断);超时按该模式的错误策略处理。
+- 每个监听器有超时(默认 2s,可用 `OnOption{Timeout: ...}` 放宽,上限 10s,超出被截断);超时按该模式的错误策略处理。`llm/request` 这类热路径上的监听器要读盘,默认值必须留出余量,否则负载高时会被误判成超时。
 - 监听器签名带 `context.Context`([ADR 0003](adr/0003-handler-context-and-timeout-gate.md)):它是「父上下文 + 本监听器超时」派生的子上下文,超时即取消,监听器应据此收尾。内核无法杀死 goroutine,只能停止等待。
 - **waterfall 超时闸门**:本次派发超时后 `Next` 一律返回 `ETIMEOUT`,下游绝不执行——即使监听器忽略取消信号。waterfall 是策略/拦截的唯一原语,超时后放行下游等于 fail-open(AGENTS P7)。
 - `Once` 只触发一次；`global` 监听器（`OnOption{Global: true}`）穿透 `isolate`，用于「全局面板/审计」。

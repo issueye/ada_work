@@ -7,7 +7,7 @@
 
 两处硬约束把「事件触发的长任务」逼出了 Go：
 
-1. 内核给单个事件监听器的默认上限是 **200ms**（`platform/kernel/event.go`，硬上限 2s）。
+1. 内核给单个事件监听器的默认上限是 **2s**（`platform/kernel/event.go`，硬上限 10s）。
    一次模型调用、一次大文件扫描都超过它，监听器不能在里面等。
 2. 执行层是「一次调用一次 `loop.Run`」，调用结束时遗留的定时器会被清掉
    （[event-loop.md](event-loop.md)）。TS 自己没法把工作留到调用之后。
@@ -33,7 +33,7 @@ export function apply(ctx) {
 - `background`（缺省 `false`）：`true` 时事件到达不等待处理结果，监听器在后台执行。
 - `timeoutMs`（缺省 30s，上限 120s）：单次任务预算；超时会中断该任务的 JS 调用并记日志。
 - 取消语义：任务被取消时执行层向 JS 发中断，**不会**额外传 `AbortSignal`；宿主调用（模型/文件/网络）按调用 ctx 取消，应尽早收尾。
-- 非 `background` 的 `ctx.on` 语义不变（同步等待、200ms 上限）。
+- 非 `background` 的 `ctx.on` 语义不变（同步等待、2s 上限）。
 
 ## 3. 语义与边界
 

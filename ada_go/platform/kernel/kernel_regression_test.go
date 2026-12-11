@@ -316,3 +316,45 @@ func TestInspectShowsEffects(t *testing.T) {
 		t.Fatalf("卸载后不应残留 effect 快照,实际 %d", got)
 	}
 }
+
+// N. 默认监听器上限必须给 llm/request 这类读盘监听器留出余量。
+// 曾经是 200ms:负载高时技能清单/记忆召回/工具索引读盘稍慢就被判成超时,
+// 整轮模型请求直接失败(用户看到「llm/request waterfall 监听器超时(200ms)」)。
+func TestDefaultListenerTimeoutHasHeadroom(t *testing.T) {
+	a := newApp(t)
+	var ran atomic.Bool
+	a.Root().On("x/slowish", func(_ context.Context, _ *kernel.Context, _ []any) (any, error) {
+		time.Sleep(400 * time.Millisecond) // 200ms 时代必超时;2s 下应通过
+		ran.Store(true)
+		return nil, nil
+	})
+	if err := a.Root().Serial(context.Background(), "x/slowish"); err != nil {
+		t.Fatalf("默认上限下 400ms 的监听器不该超时: %v", err)
+	}
+	if !ran.Load() {
+		t.Fatal("监听器没跑完")
+	}
+}
+
+// N+1. 放宽也不能无上限:WithTimeout 超过硬上限时被截断。
+func TestListenerTimeoutCapStays(t *testing.T) {
+	a := newApp(t)
+	seen := make(chan time.Duration, 1)
+	a.Root().On("x/capped", func(ctx context.Context, _ *kernel.Context, _ []any) (any, error) {
+		if dl, ok := ctx.Deadline(); ok {
+			seen <- time.Until(dl)
+		}
+		return nil, nil
+	}, kernel.WithTimeout(30*time.Second))
+	if err := a.Root().Serial(context.Background(), "x/capped"); err != nil {
+		t.Fatalf("派发失败: %v", err)
+	}
+	select {
+	case d := <-seen:
+		if d > 11*time.Second {
+			t.Fatalf("超时上限应被截断到 10s,实际 %v", d)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("监听器没拿到 deadline")
+	}
+}

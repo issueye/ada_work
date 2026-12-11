@@ -129,7 +129,7 @@ type EffectInfo struct{ Fiber, Plugin, Label string }
 6. **失败可复活**:`Apply` 失败后作用域会被换新,`Reload`/`Update`/依赖变化都能重新装配。同一依赖指纹下不自动重试——否则必然失败的插件会把 `recompute` 拖进死循环。
 7. **事件**:默认按 `priority` 降序、同级按注册顺序;`emit` 吞错并记日志;`parallel` 聚合错误;`serial` 遇错即停;`bail` 取首个非 nil 结果;`waterfall` 不调 `Next` 即短路。
    - 监听器收到「父 ctx + 本监听器超时」派生的子上下文,**超时即取消**;
-   - 单监听器超时默认 200ms,`WithTimeout` 可放宽,**上限 2s**(超出被截断);
+   - 单监听器超时默认 **2s**,`WithTimeout` 可放宽,**上限 10s**(超出被截断);
    - **waterfall 超时闸门**:本次派发超时后,`Next` 一律返回 `CodeTimeout`,下游绝不会被执行——无论监听器是否遵守 ctx。waterfall 是策略/拦截唯一原语,超时后放行下游等于 fail-open(AGENTS P7);
    - `Emit` 不携带调用方上下文;需要取消传导时用 `EmitContext`;
    - `Stop` 之后事件总线封口,不再派发。
