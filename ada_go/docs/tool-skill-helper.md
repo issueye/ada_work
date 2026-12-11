@@ -14,7 +14,8 @@
 ```text
 <工作区>/.ada/skills/<id>/SKILL.md            # workspace:工作区/项目组共享(默认)
 <工作区>/skills/<id>/SKILL.md                 # workspace:旧位置,继续装载
-<工作区>/.ada/bot-skills/<机器人id>/<id>/SKILL.md   # bot:只给这个机器人
+<家目录>/bots/<机器人id>/skills/<id>/SKILL.md      # bot:只给这个机器人
+<家目录>/teams/<项目组id>/skills/<id>/SKILL.md     # team:组内共享
 <配置目录>/.ada/skills/<id>/SKILL.md          # global:所有机器人共享
 <插件目录>/skills/<id>/SKILL.md               # plugin:插件自带
 <id>/references/*.md                          # 附带文件(按相对路径读取)
@@ -27,9 +28,9 @@
 | 占位符 | 默认目录 |
 |---|---|
 | `${GLOBAL_PATH}` | `<配置目录>/.ada/skills` |
-| `${WORKSPACE_PATH}` | `<工作区>/.ada/skills` |
-| `${BOT_PATH}` | `<工作区>/.ada/bot-skills/<机器人 id>` |
-| `${WORKSPACE_BOT_PATH}` | `<工作区>/.ada/bot-skills` |
+| `${WORKSPACE_PATH}` | `<项目目录>/.ada/skills`（跟着仓库走） |
+| `${BOT_PATH}` | `<家目录>/bots/<机器人 id>/skills` |
+| `${TEAM_PATH}` | `<家目录>/teams/<项目组 id>/skills` |
 
 读走 fs-local 的只读白名单(`ReadRoots`),新建技能走**可写白名单**(`WriteRoots`,
 见 [ADR 0032](adr/0032-fs-local-write-roots.md))——两张表都由宿主按自己算出来的目录注入。
@@ -40,7 +41,7 @@
 | 变量 | 作用 |
 |---|---|
 | `ADA_SKILL_GLOBAL` | 全局技能目录（绝对路径）；没有就没有全局技能 |
-| `ADA_SKILL_BOT_ROOT` | bot 作用域根：`<工作区>/.ada/bot-skills` |
+| `ADA_SKILL_TEAM` | 项目组共享技能目录（组家目录绝对路径；不在组里时不注入） |
 | `ADA_BOT_ID` | 当前机器人 id；与上面一起定位到 `<根>/<id>` |
 | `ADA_SKILL_BOT` | 直接指定当前机器人的私有目录（优先级最高） |
 
@@ -78,7 +79,7 @@ description: 需要拆分/合并/抽取 PDF 时使用
 |---|---|---|
 | `skill_list` | `query?` | **每次调用都重扫**各作用域目录，找 `SKILL.md`/`skill.md`，输出「名称 (id): 描述 [目录]」（global/plugin 只给 id 不给宿主路径，免得模型顺着绝对路径去 `ada:fs` 里撞沙箱）；`query` 匹配名称/描述/目录名；缺 `SKILL.md` 的目录列进「跳过」 |
 | `skill_show` | `name`, `file?` | 按 id 或名称找到技能：默认读 `SKILL.md`，输出名称、描述、路径、附带文件列表与**去掉 frontmatter 的正文**；给 `file` 时只读该技能目录内的相对文件 |
-| `skill_scaffold` | `name`, `description?`, `id?`, `scope?`, `bot?` | `scope=workspace`（默认）写 `<工作区>/.ada/skills`；`scope=bot` 写当前机器人的私有目录（`.ada/bot-skills/<id>`），`bot` 可指定别的机器人 id（先 `bot_list` 查）。**目标都是绝对路径**；已存在则拒绝，不覆盖 |
+| `skill_scaffold` | `name`, `description?`, `id?`, `scope?`（`workspace`/`bot`/`team`） | `workspace`（默认）写 `<项目目录>/.ada/skills`；`bot` 写当前机器人家目录的 `skills/`；`team` 写组家目录的 `skills/`。**目标都是绝对路径**；已存在则拒绝，不覆盖 |
 
 结果边界：正文超过 24 KiB 截断并标注原长度；递归列附带文件上限 60 条；扫描技能上限 200 个。
 
@@ -92,7 +93,8 @@ description: 需要拆分/合并/抽取 PDF 时使用
     "skillEntries": [{ "scope": "plugin", "id": "...", "path": "...", "body": "..." }],
     "scopeDirs": [{ "scope": "workspace", "dir": "E:/proj/skills" }],
     "scaffold": "E:/proj/.ada/skills",
-    "scaffoldBotRoot": "E:/proj/.ada/bot-skills",
+    "scaffoldBot": "C:/Users/me/.ada/home/bots/7/skills",
+"scaffoldTeam": "C:/Users/me/.ada/home/teams/2/skills",
     "selfBot": "21",
     "autoInject": true,
     "maxIndexSkills": 50,

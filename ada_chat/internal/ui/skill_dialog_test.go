@@ -97,7 +97,6 @@ func TestSkillDialogScopeSwitches(t *testing.T) {
 func TestSkillDialogCreatesFile(t *testing.T) {
 	a, tt := skillDialogApp(t)
 	// 默认作用域是「指定机器人」,默认机器人是当前会话的小张(ID 1)。
-	ws := a.BotByID(1).Workspace
 
 	name, ok := tt.AccessByRole(mui.RoleTextField, "名称")
 	if !ok {
@@ -127,10 +126,10 @@ func TestSkillDialogCreatesFile(t *testing.T) {
 	tt.Frame()
 
 	// 名称是纯字母,slug 与之一致。默认「指定机器人」落到该机器人的私有目录。
-	path := filepath.Join(ws, ".ada", "bot-skills", "1", "pdfskill", "SKILL.md")
+	path := filepath.Join(a.BotSkillDir(1), "pdfskill", "SKILL.md")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		matches, _ := filepath.Glob(filepath.Join(ws, ".ada", "bot-skills", "*", "*", "SKILL.md"))
+		matches, _ := filepath.Glob(filepath.Join(a.BotSkillDir(1), "*", "SKILL.md"))
 		t.Fatalf("创建后应有 %s,实际找到 %v: %v", path, matches, err)
 	}
 	if !strings.Contains(string(data), "name: pdfskill") {

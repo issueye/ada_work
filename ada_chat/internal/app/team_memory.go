@@ -47,30 +47,13 @@ type TeamMemoryInfo struct {
 	Records  []*TeamMemoryRecord `json:"records"`
 }
 
-func teamMemoryDir(t *Team) string {
-	return filepath.Join(t.Workspace, ".ada", "team")
-}
-
-func teamMemoryPath(t *Team) string {
-	return filepath.Join(teamMemoryDir(t), "memory.json")
-}
-
-func teamMemoryMDPath(t *Team) string {
-	return filepath.Join(teamMemoryDir(t), "MEMORY.md")
-}
-
-// personalMemoryPath 是每个机器人自己的记忆文件；shared 模式通过 ADA_ACP_MEMORY_FILE 指过来。
-func teamPersonalMemoryPath(t *Team, botID int) string {
-	return filepath.Join(teamMemoryDir(t), "memory", fmt.Sprintf("private-%d.json", botID))
-}
-
-// ensureTeamDirs 创建团队元数据目录；失败说明工作区不可写，项目组没法正常用。
-func ensureTeamDirs(t *Team) error {
-	if t == nil || strings.TrimSpace(t.Workspace) == "" {
-		return fmt.Errorf("项目组工作区为空")
+// ensureTeamDirs 创建组家目录的数据目录;失败说明家目录不可写，项目组没法正常用。
+func (a *App) ensureTeamDirs(t *Team) error {
+	if t == nil || a.TeamHome(t.ID) == "" {
+		return fmt.Errorf("项目组家目录不可用")
 	}
-	if err := os.MkdirAll(filepath.Join(teamMemoryDir(t), "memory"), 0o755); err != nil {
-		return fmt.Errorf("创建项目组目录失败: %w", err)
+	if err := os.MkdirAll(a.TeamHome(t.ID), 0o755); err != nil {
+		return fmt.Errorf("创建项目组家目录失败: %w", err)
 	}
 	return nil
 }
@@ -80,7 +63,7 @@ func (a *App) loadTeamMemory(t *Team) (teamMemoryDoc, error) {
 	if t == nil {
 		return doc, fmt.Errorf("项目组不存在")
 	}
-	raw, err := os.ReadFile(teamMemoryPath(t))
+	raw, err := os.ReadFile(a.TeamMemoryFile(t.ID))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return doc, nil
@@ -118,7 +101,7 @@ func (a *App) saveTeamMemory(t *Team, doc *teamMemoryDoc) error {
 	if t == nil {
 		return fmt.Errorf("项目组不存在")
 	}
-	if err := ensureTeamDirs(t); err != nil {
+	if err := a.ensureTeamDirs(t); err != nil {
 		return err
 	}
 	doc.Version = teamMemoryVersion
@@ -126,10 +109,10 @@ func (a *App) saveTeamMemory(t *Team, doc *teamMemoryDoc) error {
 	if err != nil {
 		return fmt.Errorf("编码团队记忆失败: %w", err)
 	}
-	if err := writeFileAtomic(teamMemoryPath(t), append(body, '\n')); err != nil {
+	if err := writeFileAtomic(a.TeamMemoryFile(t.ID), append(body, '\n')); err != nil {
 		return fmt.Errorf("写入团队记忆失败: %w", err)
 	}
-	if err := writeFileAtomic(teamMemoryMDPath(t), []byte(renderTeamMemoryMD(doc))); err != nil {
+	if err := writeFileAtomic(a.TeamMemoryMDFile(t.ID), []byte(renderTeamMemoryMD(doc))); err != nil {
 		return fmt.Errorf("写入团队记忆视图失败: %w", err)
 	}
 	return nil

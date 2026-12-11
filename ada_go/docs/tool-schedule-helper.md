@@ -10,7 +10,7 @@
 
 不做：到点执行。agent 进程不自己跑定时回合；
 
-- 清单落在工作区 `.ada/schedules.json`，桌面宿主 `ada_chat` 每 20 秒检查一次，
+- 清单落在**机器人家目录**的 `data/schedules.json`（宿主用 `ADA_ACP_SCHEDULES_FILE` 给出绝对路径），桌面宿主 `ada_chat` 每 20 秒检查一次，
   到点后把任务的 `prompt` 作为用户消息发进该工作区的会话，跑完整 agent 回合；
 - 没有桌面宿主在运行时任务**不会触发**（工具返回值里如实说明这一点）；
 - 清单是**两边共享**的：agent 用 fs seam 读写，桌面端用本地文件读写；两边都是整文件
@@ -34,7 +34,7 @@
 
 ## 3. 共享清单格式
 
-路径：`<workspace>/.ada/schedules.json`；`fs` 侧写作 `/workspace/.ada/schedules.json`。
+路径：`<家目录>/bots/<botID>/data/schedules.json`（绝对路径，由宿主注入）；没有注入时缺省是 `/workspace/.ada/schedules.json`（单独跑 agent 的场景）。
 
 ```json
 {

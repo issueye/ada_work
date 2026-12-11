@@ -266,7 +266,7 @@ ada_chat/
 │   │   ├── todo.go             # 会话任务列表(agent 计划)与持久化
 │   │   ├── capabilities.go     # agent 报告的工具/插件清单、工作区技能扫描
 │   │   ├── cron.go             # 5 段 cron 解析与「下一次触发」
-│   │   ├── schedules.go        # 定时任务清单(.ada/schedules.json)、CRUD 与调度循环
+│   │   ├── schedules.go        # 定时任务清单(家目录 data/schedules.json)、CRUD 与调度循环
 │   │   ├── tools.go            # 工具调用类型与工具状态
 │   │   └── state.go            # 机器人/对话的 state.json 读写与重启后归一化
 
@@ -282,13 +282,13 @@ ada_chat/
 │   │   ├── builtin/            # 内置 UI 插件:每个目录 = plugin.json + 组件 .aui(随二进制嵌入)
 │   │   │   ├── todo-panel/    # 任务面板:panel.right、host.todo.get、todo 事件
 │   │   │   ├── chat-usage/     # 用量:composer.stats、host.usage.get、上下文上限归一
-│   │   │   ├── chat-mcp/       # MCP 管理:dialog.layer、读写 .ada/mcp.json、host.mcp.*
+│   │   │   ├── chat-mcp/       # MCP 管理:dialog.layer、读写家目录 mcp.json、host.mcp.*
 │   │   │   ├── chat-task/      # 工作区任务:bot.menu + dialog.layer、host.task.get
 │   │   │   └── chat-ask/       # 提问表单:dialog.layer、host.ask.pending/answer/cancel
 │   │   ├── todo.go             # 任务面板插件的数据侧(host.todo.get、todo 事件)
 │   │   ├── usage.go            # 用量插件的数据侧(host.usage.get、usage 事件)
-│   │   ├── mcp.go              # MCP 配置读写(.ada/mcp.json)与 host.mcp.get/save/test
-│   │   ├── task.go             # 工作区任务读取(.ada/tasks.json)与 host.task.get
+│   │   ├── mcp.go              # MCP 配置读写(家目录 mcp.json)与 host.mcp.get/save/test
+│   │   ├── task.go             # 任务读取(家目录 data/tasks.json)与 host.task.get
 │   │   └── ask.go              # 提问桥:host.ask.* 与 app.Questions 往返
 │   └── ui/                     # 视图，读 app 并用 MyGo + Lobe 绘制
 │       ├── sidebar.go          # 添加机器人、机器人行、对话分组
@@ -411,8 +411,8 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
   （最多 3 次尝试，退避 0.8s / 2s），重发时要求「从中断处继续、不重复已成功的工具调用」；
   界面标题显示「正在重试」、内容末尾显示「连接中断，正在重试（1/3）」，只有最终失败才写
   失败并唤醒等结果的机器人。见 [docs/auto-retry.md](docs/auto-retry.md)。
-- **机器人导出/导入**：右键机器人「导出机器人…」把资料、长期记忆（`.ada/memory.json`）、
-  任务清单（`.ada/tasks.json`）与技能（`skills/`、`.ada/skills/`）打成 `.adabot` 包；
+- **机器人导出/导入**：右键机器人「导出机器人…」把资料与整个**家目录**（技能、长期记忆
+  `data/memory.json`、任务清单 `data/tasks.json`、自带插件）打成 `.adabot` 包（MCP 配置含 token，不进包）；
   侧栏顶部「导入机器人」图标先选包、**再选目标文件夹**（可直接选项目目录，对话框里能新建），
   选中的文件夹就是机器人的工作区；目标里已有同名记忆/任务/技能文件时先确认覆盖。
   不选文件夹的脚本调用仍在「机器人根目录」（默认用户配置目录的 `bots/`）下按名字新建。
@@ -463,7 +463,7 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
 - **MCP 服务器管理**：侧栏底部「插件」面板里单独一扇「MCP 服务器」门，弹窗本身
   （标题、内容、开合、Esc/遮罩关闭）全部由内置 UI 插件 `chat-mcp` 画在宿主的
   `dialog.layer` 槽位上，不混在常规设置里。弹窗宽高各占窗口 70%，内容超出时内部滚动。
-  它列出当前会话所属机器人工作区的 `.ada/mcp.json`，支持新增/删除、**启用/停用**与逐条
+  它列出当前会话所属机器人的家目录 `mcp.json`（团队成员用组共享那份），支持新增/删除、**启用/停用**与逐条
   **测试连接**（连接一次 MCP server，统计 `tools/list` 的工具数并显示耗时/错误）；测试只
   读不写，停用状态保存为 `enabled:false`。agent 侧 `provider/mcp-client` 默认读同一个文件，
   保存后重启机器人进程即可拿到远端工具。弹窗通过 `host.mcp.get` / `host.mcp.save` /
@@ -477,12 +477,12 @@ agent 把 ACP `session/update` 作为增量实时推给 ada_chat：
 - **右上角悬浮能力面板**：统计当前机器人有多少**工具 / 技能 / 插件**，位于任务面板下方、
   与它同宽。工具与插件来自 agent 在
   `initialize` 结果的扩展字段 `_meta.ada.capabilities`（进程一就绪就能显示；非 ada 的 ACP agent
-  显示「—」而不是假的 0）。技能是工作区数据，由 ada_chat 扫描 `skills/` 与 `.ada/skills/`
+  显示「—」而不是假的 0）。技能由 ada_chat 扫描项目目录 `skills/`、`.ada/skills/`、组与机器人家目录
   （每个含 `SKILL.md` 的目录算一个，与 ada_go 的 skill-helper 同约定；自定义 `roots` 的 preset 暂不统计）。
   整条信息栏贴住对话区右上角（`Attach` 不进布局，不挤动消息与输入框），三个类目可以展开名字列表，
   点标题右侧箭头可收缩成一行「工具 N · 技能 M · 插件 K」，再点恢复；刷新按钮重新扫描技能；
 - **定时任务**：侧栏底部「插件」面板 →「定时任务」打开管理面板（列表 / 新增 / 立即运行 / 启停 / 删除）。
-  任务写入工作区的 `.ada/schedules.json`，与 agent 的 `schedule_create` / `schedule_list` /
+  任务写入机器人家目录的 `data/schedules.json`，与 agent 的 `schedule_create` / `schedule_list` /
   `schedule_delete` / `schedule_toggle` **共用同一份清单**（agent 建的任务会出现在面板里）。
   宿主每 20 秒检查一次，到点把任务的 prompt 发进该工作区的「定时·标题」会话跑一轮；
   同一任务复用同一个会话，用户没在读时标未读，错过的触发点只补跑最近一次。
@@ -538,7 +538,7 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   在宿主启动时装载，随二进制发布，不经过签名/安装根；清单与组件在 `internal/plugins/builtin/chat-todo/`。
 - **内置工作区任务插件**：`chat-task`（`kind:"ui"`，槽位 `bot.menu` + `dialog.layer`，能力
   `host.task.get`）在宿主启动时装载。机器人右键菜单里的「查看 task 列表」由它贡献；
-  弹窗只读展示该机器人工作区的 `.ada/tasks.json`，不修改任务。
+  弹窗只读展示该机器人家目录的 `data/tasks.json`，不修改任务。
 - **机器人右键菜单点位**：`bot.menu`。插件在 `ui.slots` 里写
   `{ "slot": "bot.menu", "component": "X", "title": "菜单文案" }`，宿主把 `title` 追加到
   机器人右键菜单；选中后发 `ctx.on('bot.menu', ({ bot, component }) => …)`。`component`
@@ -548,7 +548,7 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   `internal/plugins/builtin/chat-usage/UsageCard.aui`，宿主的 Go 输入框不再拼用量文字。
 - **内置 MCP 管理插件**：`chat-mcp`（`kind:"ui"`，槽位 `dialog.layer`，能力
   `host.mcp.get` / `host.mcp.save`）；弹窗是组件自己的 `<Modal a-model="state.open">`，
-  宿主只发一次 `open` 事件并每帧画这个槽位；只读写工作区 `.ada/mcp.json`，server
+  宿主只发一次 `open` 事件并每帧画这个槽位；只读写机器人家目录 `mcp.json`，server
   由 agent 的 `provider/mcp-client` 在进程启动时连接。
 - **插件自绘弹窗**：`dialog.layer` 是宿主专为模态弹窗预留的常驻画布；插件在这里用
   `<Modal a-model="state.open">` 包住标题与内容，并用 `padding="0" radius="12"`、

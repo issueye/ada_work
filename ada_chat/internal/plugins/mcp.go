@@ -16,7 +16,7 @@ import (
 
 const (
 	mcpPluginID = "mcp-client"
-	mcpFile     = ".ada/mcp.json"
+	mcpFile     = "mcp.json"
 )
 
 // mcplName 与 agent 侧 mcp-client 的 server key 约束保持一致:它会成为工具名
@@ -36,7 +36,7 @@ type MCPServerInfo struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
-// MCPInfo 是当前工作区的 MCP 配置快照;Error 用于把坏文件直接显示在页面上。
+// MCPInfo 是当前机器人（或组）的 MCP 配置快照;Error 用于把坏文件直接显示在页面上。
 type MCPInfo struct {
 	Workspace string          `json:"workspace"`
 	Path      string          `json:"path"`
@@ -50,7 +50,7 @@ type mcpDoc struct {
 	McpServers map[string]MCPServerInfo `json:"mcpServers,omitempty"`
 }
 
-// mcpWorkspace 取当前会话所属机器人的工作区;没有会话时不猜目录。
+// mcpWorkspace 取当前会话所属机器人的工作区(仅用于界面显示);没有会话时不猜。
 func (h *Host) mcpWorkspace() string {
 	s := h.snapshot()
 	for _, se := range s.Sessions {
@@ -66,15 +66,27 @@ func (h *Host) mcpWorkspace() string {
 	return ""
 }
 
-// mcpInfo 读当前工作区的配置;文件不存在视为「还没配」,不是错误。
+// mcpBotID 取当前会话所属机器人的 id;没有会话时不猜。
+func (h *Host) mcpBotID() int {
+	s := h.snapshot()
+	for _, se := range s.Sessions {
+		if se.ID == s.ActiveID {
+			return se.BotID
+		}
+	}
+	return 0
+}
+
+// mcpInfo 读当前机器人的 MCP 配置;文件不存在视为「还没配」,不是错误。
 func (h *Host) mcpInfo() MCPInfo {
 	ws := h.mcpWorkspace()
 	info := MCPInfo{Workspace: ws, Available: ws != ""}
-	if ws == "" {
+	botID := h.mcpBotID()
+	if botID == 0 {
 		info.Error = "先选择一个会话,才能看到它所属机器人的 MCP 配置"
 		return info
 	}
-	info.Path = filepath.Join(ws, filepath.FromSlash(mcpFile))
+	h.onUI(func() { info.Path = h.app.MCPFileFor(h.app.BotByID(botID)) })
 	servers, err := readMCPFile(info.Path)
 	if err != nil {
 		info.Error = err.Error()
@@ -117,10 +129,10 @@ func readMCPFile(path string) (map[string]MCPServerInfo, error) {
 	return doc.Servers, nil
 }
 
-// saveMCP 校验并原子写入当前工作区的 .ada/mcp.json。
+// saveMCP 校验并原子写入当前机器人的 MCP 配置（团队成员写组共享那份）。
 func (h *Host) saveMCP(servers []MCPServerInfo) (MCPInfo, error) {
-	ws := h.mcpWorkspace()
-	if ws == "" {
+	botID := h.mcpBotID()
+	if botID == 0 {
 		return MCPInfo{}, fmt.Errorf("先选择一个会话")
 	}
 	out := map[string]MCPServerInfo{}
@@ -134,7 +146,11 @@ func (h *Host) saveMCP(servers []MCPServerInfo) (MCPInfo, error) {
 		}
 		out[info.Name] = info
 	}
-	path := filepath.Join(ws, filepath.FromSlash(mcpFile))
+	var path string
+	h.onUI(func() { path = h.app.MCPFileFor(h.app.BotByID(botID)) })
+	if path == "" {
+		return MCPInfo{}, fmt.Errorf("这个机器人还没有家目录")
+	}
 	if err := writeMCPFile(path, out); err != nil {
 		return MCPInfo{}, err
 	}

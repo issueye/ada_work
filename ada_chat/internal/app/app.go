@@ -134,9 +134,12 @@ type Prefs struct {
 	//   - 机器人插件:折算成 ADA_ACP_DISABLE_PLUGINS 注入新起的进程。
 	// 都只对新进程或下一次装载生效(机器人插件必须重启进程才能改装配)。
 	DisabledPlugins []string `json:"disabledPlugins,omitempty"`
-	// BotRoot 是机器人工作区的根目录:导入机器人时在它下面按名字新建工作区。
-	// 留空表示回落到配置目录旁的 bots/(与 state.json 同级)。
+	// BotRoot 是新建机器人时默认的工作区根目录:导入机器人时在它下面按名字新建
+	// 项目目录。留空表示回落到配置目录旁的 bots/(与 state.json 同级)。
 	BotRoot string `json:"botRoot,omitempty"`
+	// HomeRoot 是机器人/项目组私有目录的根(技能、记忆、MCP、任务、定时任务)。
+	// 留空表示 state.json 旁边的 home/;把它指到别的盘不影响工作区。
+	HomeRoot string `json:"homeRoot,omitempty"`
 	// Provider 是模型供应商覆盖："openai"/"replay"；空表示跟随 preset。
 	Provider string `json:"provider,omitempty"`
 	Endpoint string `json:"endpoint,omitempty"`
@@ -1286,6 +1289,14 @@ func (a *App) newBot(b Bot) (*Bot, error) {
 	b.State = BotStopped
 	b.Err = ""
 	b.ID = a.id()
+	// 家目录先建好:技能/记忆/清单的目录必须在插件第一次写之前存在。
+	// fs 的绝对路径写入按**目录**白名单放行,目录不存在时会退回虚拟根解析并报错;
+	// 这里建一次,memory/task/schedule 三个插件就不必各自处理「第一次写」。
+	if dir := a.BotDataDir(b.ID); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("创建机器人家目录失败: %w", err)
+		}
+	}
 	a.Workspace = abs
 	a.Bots = append([]*Bot{&b}, a.Bots...)
 	return a.Bots[0], nil

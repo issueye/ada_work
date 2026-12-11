@@ -1,7 +1,7 @@
 package app
 
 import (
-	"fmt"
+	// fmt
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,7 +64,7 @@ func TestTeamTaskAssignAndDone(t *testing.T) {
 	if got := a.TeamTaskCounts(tm.ID)[TeamTaskDone]; got != 1 {
 		t.Fatalf("任务计数不对: %+v", a.TeamTaskCounts(tm.ID))
 	}
-	raw, err := os.ReadFile(filepath.Join(teamMemoryDir(tm), "tasks", fmt.Sprintf("%d", task.ID), "result.md"))
+	raw, err := os.ReadFile(filepath.Join(a.TeamTaskDir(tm.ID, task.ID), "result.md"))
 	if err != nil || !strings.Contains(string(raw), "src/login.tsx") {
 		t.Fatalf("result.md 未落盘: %v %s", err, raw)
 	}

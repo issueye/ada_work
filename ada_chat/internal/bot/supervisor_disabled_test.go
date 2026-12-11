@@ -44,21 +44,27 @@ func TestDisabledPluginsReachBotEnv(t *testing.T) {
 	}
 }
 
-// TestDisabledPluginsMergeWithTeam 守住并集:用户停用不能覆盖团队成员的硬约束。
-func TestDisabledPluginsMergeWithTeam(t *testing.T) {
+// TestTeamNoLongerDisablesTaskHelpers 守住解绑后的简化:
+// 成员的记忆/任务/定时任务都在各自家目录,不再共写同一个文件,
+// 「团队成员固定停用 task-helper/schedule-helper」的硬约束随之取消。
+func TestTeamNoLongerDisablesTaskHelpers(t *testing.T) {
 	sup, a := newToggleSup(t)
-	if _, err := a.SetPluginEnabled("memory-helper", false); err != nil {
-		t.Fatal(err)
-	}
-	// 真实的团队记录:TeamOfBot 按成员判定,光设 bot.TeamID 不生效。
 	a.Teams = []*app.Team{{
 		ID: 7, Name: "小组", Workspace: t.TempDir(), LeaderID: 1,
 		Members: []app.TeamMember{{BotID: 1, Role: app.TeamRoleLeader}},
 	}}
+	if got := envValue(sup.baseEnv(a.BotByID(1)), "ADA_ACP_DISABLE_PLUGINS"); got != "" {
+		t.Fatalf("团队成员不该再被固定停用任务插件, got %q", got)
+	}
+	// 用户停用的插件仍然生效。
+	if _, err := a.SetPluginEnabled("memory-helper", false); err != nil {
+		t.Fatal(err)
+	}
 	got := envValue(sup.baseEnv(a.BotByID(1)), "ADA_ACP_DISABLE_PLUGINS")
-	for _, want := range []string{"memory-helper", "task-helper", "schedule-helper"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("缺少 %q(应为并集), got %q", want, got)
-		}
+	if !strings.Contains(got, "memory-helper") {
+		t.Fatalf("用户停用应注入, got %q", got)
+	}
+	if strings.Contains(got, "task-helper") {
+		t.Fatalf("团队成员不应再被固定停用 task-helper, got %q", got)
 	}
 }

@@ -295,7 +295,6 @@ func (u *UI) Root(c *mui.Context) {
 		u.skillDialog(c)
 		u.logsDialog(c)
 		u.approvalDialog(c)
-		u.bundleConfirmDialog(c)
 		u.flushDeferredDialog(c)
 		u.flushNotices(c)
 		u.flushBundleToast(c)

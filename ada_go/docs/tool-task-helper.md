@@ -7,7 +7,7 @@
 `task-helper` 是 TypeScript 脚本插件:
 
 - 通过 `ctx.tool` 注册 `task_add` / `task_list` / `task_done` / `task_remove`;
-- 通过宿主注入的 `ada:fs` 模块读写工作区 `.ada/tasks.json`;
+- 通过宿主注入的 `ada:fs` 模块读写**家目录**里的 `tasks.json`(宿主用 `ADA_ACP_TASKS_FILE` 给出绝对路径);
 - 不直接执行系统调用;fs seam 负责路径、配额与策略。
 
 ## 2. 文件
@@ -19,7 +19,7 @@ plugins/tool/task-helper/plugin.json kind=ts,inject: tools/fs
 examples/task-ts/
   task.preset.json                  agent 栈 + task-helper
   replay.jsonl                      回放:add → list
-  workspace/                        任务文件目录(.ada/tasks.json)
+  workspace/                        示例项目目录;清单实际落在机器人家目录的 data/tasks.json
 ```
 
 ## 3. 注入模块
@@ -63,11 +63,11 @@ go run ./cmd/ada agent --preset examples/task-ts/task.preset.json -message "添�
 |---|---|
 | TS 编译/注入 `ada:fs`/`ctx.tool` 装配 | `platform/host/cli.TestUpTaskScriptPlugin` |
 | 真实工具调用(add→list 写文件) | `platform/host/cli.TestAgentTaskScriptPlugin` |
-| 工具真实读写 | 手工/真实端点:add → list 写入 `.ada/tasks.json` |
+| 工具真实读写 | 手工/真实端点:add → list 写入家目录的 `data/tasks.json` |
 
 ## 7. 已知边界
 
-1. **任务文件不是会话事实**:状态在 `.ada/tasks.json`,不在 session 事件里;多会话共享同一文件,并发写没有锁。
+1. **任务文件不是会话事实**:状态在家目录的 `data/tasks.json`,不在 session 事件里;同一机器人的多会话共享同一文件,并发写没有锁。
 2. **无 fsync/原子事务**:`fs.Write` 单次原子写,但 read-modify-write 不是事务;并发 add 可能丢更新。
 3. **无删除确认/权限分级**:任何能调用工具的主体都可改任务文件;生产应挂 caps/策略。
 4. **没有 schema 强校验**:`task_add` 用 JS 侧最小校验;非法 JSON 会抛出。

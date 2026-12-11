@@ -1,46 +1,74 @@
 package app
 
-// 技能的落点:技能是**目录数据**,发现规则只看几个固定根,所以「给谁创建」
-// 最终一定化成「写到哪个目录」。
+// 技能的落点与发现规则。
 //
-// 三个落点:
+// 技能是**目录数据**,发现规则只看几个固定根,所以「给谁建技能」最终一定化成
+// 「写到哪个目录」。解绑工作区之后,技能全部落在**家目录**,与项目目录无关:
 //
-//	机器人私有  <工作区>/.ada/bot-skills/<机器人 id>/<技能 id>/SKILL.md
-//	项目组共享  <组基准工作区>/skills/<技能 id>/SKILL.md
-//	工作区共享  同上；机器人不属于项目组时就是它自己的工作区
+//	项目技能     <项目目录>/skills/ 与 <项目目录>/.ada/skills/   ← 跟着仓库走
+//	项目组技能   <家目录>/teams/<组 id>/skills/                  ← 组内成员共享
+//	机器人私有   <家目录>/bots/<机器人 id>/skills/               ← 只给它自己
+//	插件自带     各插件包里的 skills/                             ← 清单声明
 //
-// 机器人私有为什么还要再套一层机器人 id:项目组成员共享同一个基准工作区,
-// 一个共享目录表达不了「只给这个机器人」——这正是「给它建技能却建成了项目组
-// 技能」的来源。ada_go 侧按同一布局装载(ADA_SKILL_BOT_ROOT + ADA_BOT_ID,
-// 见 platform/host/cli 的 resolveSkillScopes)。
+// 项目技能留在项目里是刻意的:它是「这个工程开发环境的一部分」,跟着仓库分发才对;
+// 机器人自己的技能不该因为换项目就消失,所以进家目录。
+//
+// ada_go 侧按同一布局装载:宿主把三个绝对路径注入 agent 进程
+// (ADA_SKILL_GLOBAL / ADA_SKILL_TEAM / ADA_SKILL_BOT,见 platform/host/cli)。
 
 import (
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
-// BotSkillRoot 返回 bot 作用域的根(绝对路径):<工作区>/.ada/bot-skills。
-func BotSkillRoot(workspace string) string {
-	return filepath.Join(workspace, ".ada", "bot-skills")
+// 技能作用域取值,与 ada_go 的 skill id 前缀同名。
+const (
+	// SkillScopeWorkspace 表示项目目录里的共享技能(跟着仓库走)。
+	SkillScopeWorkspace = "workspace"
+	// SkillScopeTeamDir 表示项目组共享技能(组家目录)。
+	SkillScopeTeamDir = "team"
+	// SkillScopeBotDir 表示只给一个机器人私有(机器人家目录)。
+	SkillScopeBotDir = "bot"
+)
+
+// skillRoots 是项目目录下的技能根:仓库里的 skills/ 与隐藏的 .ada/skills/。
+var skillRoots = []string{"skills", filepath.Join(".ada", "skills")}
+
+// SkillDirs 是「这个机器人能看见哪些技能目录」:项目技能 + 组技能 + 它自己的。
+//
+// 顺序即优先级展示顺序;同名技能在不同作用域下各算一个(scope 不同,id 带前缀)。
+// project 是项目目录(可以是空的:没有项目目录时只剩组与机器人两层)。
+func (a *App) SkillDirs(project string, botID int) []skillDir {
+	out := make([]skillDir, 0, len(skillRoots)+2)
+	if strings.TrimSpace(project) != "" {
+		for _, r := range skillRoots {
+			out = append(out, skillDir{SkillScopeWorkspace, filepath.Join(project, r)})
+		}
+	}
+	if botID > 0 {
+		if t := a.TeamOfBot(botID); t != nil {
+			if dir := a.TeamSkillDir(t.ID); dir != "" {
+				out = append(out, skillDir{SkillScopeTeamDir, dir})
+			}
+		}
+		if dir := a.BotSkillDir(botID); dir != "" {
+			out = append(out, skillDir{SkillScopeBotDir, dir})
+		}
+	}
+	return out
 }
 
-// BotSkillDir 返回某个机器人私有的技能目录:<工作区>/.ada/bot-skills/<id>。
-//
-// 目录名用机器人 id 而不是名字:名字可以改,id 不会,改名不会让技能失联。
-func BotSkillDir(workspace string, botID int) string {
-	return filepath.Join(BotSkillRoot(workspace), strconv.Itoa(botID))
+// skillDir 是一个技能根与它的作用域。
+type skillDir struct {
+	scope string
+	dir   string
 }
 
-// SkillWorkspace 返回「给这个机器人建技能」用的基准工作区。
-//
-// 它**不看** TaskWorkspace:副本是任务临时的,技能写进去任务结束就没了。
-func (a *App) SkillWorkspace(b *Bot) string {
-	if b == nil {
+// TeamSkillDirOf 返回这个机器人所在组的组技能目录;不在组里返回空串。
+func (a *App) TeamSkillDirOf(botID int) string {
+	t := a.TeamOfBot(botID)
+	if t == nil {
 		return ""
 	}
-	if t := a.TeamOfBot(b.ID); t != nil && strings.TrimSpace(t.Workspace) != "" {
-		return t.Workspace
-	}
-	return b.Workspace
+	return a.TeamSkillDir(t.ID)
 }

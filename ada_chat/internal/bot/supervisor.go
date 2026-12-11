@@ -329,29 +329,25 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	if cfgFile, err := app.ConfigFile(); err == nil && cfgFile != "" {
 		env = setEnv(env, "ADA_SKILL_GLOBAL", filepath.Join(filepath.Dir(cfgFile), ".ada", "skills"))
 	}
-	// 机器人私有技能:项目组成员共享同一个工作区,所以私有目录必须按机器人 id
-	// 分开(见 app.skill_scope.go);不给这两条,agent 的 bot 作用域会退化成
-	// 「工作区里所有成员共享」,用户会看到「给他建技能却建成了项目组技能」。
-	if ws := s.app.SkillWorkspace(b); ws != "" {
-		env = setEnv(env, "ADA_BOT_ID", strconv.Itoa(b.ID))
-		env = setEnv(env, "ADA_SKILL_BOT_ROOT", app.BotSkillRoot(ws))
-		env = setEnv(env, "ADA_SKILL_BOT", app.BotSkillDir(ws, b.ID))
+	// 私有与组技能都在家目录:与工作区解绑,换项目/删项目都不影响。
+	env = setEnv(env, "ADA_SKILL_BOT", s.app.BotSkillDir(b.ID))
+	// 家目录里的四个清单交给插件:agent 进程的 cwd 是**项目目录**,这些文件不在
+	// /workspace 下,所以必须给绝对路径,由 fs 的白名单放行。
+	env = setEnv(env, "ADA_ACP_MEMORY_FILE", s.app.BotMemoryFile(b.ID))
+	env = setEnv(env, "ADA_ACP_MCP_FILE", s.app.MCPFileFor(b))
+	env = setEnv(env, "ADA_ACP_TASKS_FILE", s.app.BotTasksFile(b.ID))
+	env = setEnv(env, "ADA_ACP_SCHEDULES_FILE", s.app.BotSchedulesFile(b.ID))
+	// 插件目录:项目自带(跟随仓库)、组共享、机器人自带,三处都可以有。
+	pluginDirs := make([]string, 0, 3)
+	if ws := s.app.EffectiveWorkspace(b); ws != "" {
+		pluginDirs = append(pluginDirs, filepath.Join(ws, ".ada", "plugins"))
 	}
 	if team := s.app.TeamOfBot(b.ID); team != nil {
-		ws := s.app.EffectiveWorkspace(b)
-		// 项目自带的插件放 .ada/plugins；copy 任务用副本里的同一路径。
-		env = setEnv(env, "ADA_ACP_PLUGIN_DIRS", filepath.Join(ws, ".ada", "plugins"))
-		// MCP 配置跟工作区走:shared 用团队基准，copy 用任务副本（创建副本时物化）。
-		env = setEnv(env, "ADA_ACP_MCP_FILE", filepath.Join(ws, ".ada", "mcp.json"))
-		// copy/worktree 任务用工作区里的 .ada/memory.json（宿主物化/读回），
-		// 不能指向团队基准目录；shared 模式才按 bot 分文件。
-		if b.TaskID == 0 {
-			env = setEnv(env, "ADA_ACP_MEMORY_FILE",
-				"/workspace/.ada/team/memory.private-"+strconv.Itoa(b.ID)+".json")
-		}
-		// 成员共写 .ada/tasks.json / schedules.json 会丢数据;团队任务走任务板。
-		env = setEnv(env, "ADA_ACP_DISABLE_PLUGINS", "task-helper,schedule-helper")
+		env = setEnv(env, "ADA_SKILL_TEAM", s.app.TeamSkillDir(team.ID))
+		pluginDirs = append(pluginDirs, s.app.TeamPluginsDir(team.ID))
 	}
+	pluginDirs = append(pluginDirs, s.app.BotPluginsDir(b.ID))
+	env = setEnv(env, "ADA_ACP_PLUGIN_DIRS", strings.Join(pluginDirs, string(os.PathListSeparator)))
 	// 用户在插件列表里停用的插件。与团队成员的固定停用取并集:
 	// 前者是用户意图,后者是数据一致性的硬约束,谁都不能覆盖谁。
 	if extra := disabledPluginsCSV(s.app); extra != "" {

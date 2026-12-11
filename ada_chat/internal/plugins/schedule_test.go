@@ -32,7 +32,7 @@ func scheduleHost(t *testing.T) (*Host, string) {
 // TestScheduleHostServices 守住 host.schedule.* 的读写与校验:
 // 新增落到共享清单、启停与删除改同一份文件、非法 cron 由 App 拒绝。
 func TestScheduleHostServices(t *testing.T) {
-	h, ws := scheduleHost(t)
+	h, _ := scheduleHost(t)
 
 	info := h.scheduleInfo()
 	if !info.HasBot {
@@ -58,7 +58,7 @@ func TestScheduleHostServices(t *testing.T) {
 		t.Fatalf("启用中的合法 cron 应有下次触发时间: %+v", task)
 	}
 	// 与 agent 的 schedule-helper 共享同一份文件,落盘是契约的一部分。
-	if _, err := os.Stat(filepath.Join(ws, ".ada", "schedules.json")); err != nil {
+	if _, err := os.Stat(h.app.SchedulePath(1)); err != nil {
 		t.Fatalf("清单应落盘: %v", err)
 	}
 

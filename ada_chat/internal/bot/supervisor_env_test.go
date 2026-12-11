@@ -121,18 +121,18 @@ func envValue(env []string, key string) string {
 	return ""
 }
 
-// TestBaseEnvInjectsBotSkillScope 守住机器人私有技能的作用域注入:
-// 项目组成员共享同一个工作区,没有这两条环境变量,agent 的 bot 作用域就会
-// 退化成「组里所有成员共享」——用户看到的正是「给他建技能却建成了项目组技能」。
+// TestBaseEnvInjectsBotSkillScope 守住技能作用域注入:私有/组技能都在家目录,
+// 与工作区无关——同一组的两个成员家目录不同,「只给这个机器人」才表达得出来。
 func TestBaseEnvInjectsBotSkillScope(t *testing.T) {
+	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	defer restore()
 	a := &app.App{Prefs: app.Prefs{AgentPreset: "preset.json"}}
 	a.Bots = []*app.Bot{
 		{ID: 7, Name: "独立", Workspace: t.TempDir()},
 		{ID: 8, Name: "组长", Workspace: t.TempDir()},
 		{ID: 9, Name: "成员", Workspace: t.TempDir()},
 	}
-	teamWS := t.TempDir()
-	if _, err := a.CreateTeam(app.TeamInput{Name: "小组", Workspace: teamWS, LeaderID: 8, Members: []int{8, 9}}); err != nil {
+	if _, err := a.CreateTeam(app.TeamInput{Name: "小组", Workspace: t.TempDir(), LeaderID: 8, Members: []int{8, 9}}); err != nil {
 		t.Fatal(err)
 	}
 	sup, err := NewSupervisor(a)
@@ -140,32 +140,27 @@ func TestBaseEnvInjectsBotSkillScope(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 独立机器人:私有目录在它自己的工作区下。
+	// 独立机器人:私有技能在家目录,没有组技能目录。
 	own := a.BotByID(7)
-	root := filepath.Join(own.Workspace, ".ada", "bot-skills")
-	if got := envValue(sup.baseEnv(own), "ADA_SKILL_BOT_ROOT"); got != root {
-		t.Fatalf("ADA_SKILL_BOT_ROOT 应为 %q,实际 %q", root, got)
+	if got := envValue(sup.baseEnv(own), "ADA_SKILL_BOT"); got != a.BotSkillDir(7) {
+		t.Fatalf("ADA_SKILL_BOT 应为 %q,实际 %q", a.BotSkillDir(7), got)
 	}
-	if got := envValue(sup.baseEnv(own), "ADA_SKILL_BOT"); got != filepath.Join(root, "7") {
-		t.Fatalf("ADA_SKILL_BOT 应为 <root>/7,实际 %q", got)
-	}
-	if got := envValue(sup.baseEnv(own), "ADA_BOT_ID"); got != "7" {
-		t.Fatalf("ADA_BOT_ID 应为 7,实际 %q", got)
+	if got := envValue(sup.baseEnv(own), "ADA_SKILL_TEAM"); got != "" {
+		t.Fatalf("不在组里不该注入组技能目录, got %q", got)
 	}
 
-	// 组成员:落点跟组基准工作区走,且两个成员的目录**不同**——这正是「只给
-	// 这个机器人」能被表达出来的前提。
+	// 组成员:私有目录各自不同,组技能共享同一份。
 	leader, member := a.BotByID(8), a.BotByID(9)
 	leaderDir := envValue(sup.baseEnv(leader), "ADA_SKILL_BOT")
 	memberDir := envValue(sup.baseEnv(member), "ADA_SKILL_BOT")
-	if leaderDir != filepath.Join(teamWS, ".ada", "bot-skills", "8") {
-		t.Fatalf("组长私有目录应在组基准下,实际 %q", leaderDir)
-	}
-	if memberDir != filepath.Join(teamWS, ".ada", "bot-skills", "9") {
-		t.Fatalf("成员私有目录应在组基准下,实际 %q", memberDir)
+	if leaderDir != a.BotSkillDir(8) || memberDir != a.BotSkillDir(9) {
+		t.Fatalf("组员私有目录应在各自家目录, got %q / %q", leaderDir, memberDir)
 	}
 	if leaderDir == memberDir {
 		t.Fatal("组内不同机器人的私有技能目录不能相同")
+	}
+	if got := envValue(sup.baseEnv(leader), "ADA_SKILL_TEAM"); got != a.TeamSkillDir(a.TeamOfBot(8).ID) {
+		t.Fatalf("组技能目录应为组家目录, got %q", got)
 	}
 }
 

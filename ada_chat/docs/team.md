@@ -181,13 +181,13 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 | 资源 | 路径 | 共享方式 |
 |---|---|---|
 | 工作区文件 | `<teamWorkspace>/**` | 基准；`shared` 直接写，`copy` 在任务副本，`worktree` 在分支 |
-| 个人记忆 | `.ada/team/memory/private-<botID>.json` | 每个 bot 一个文件（§4.3） |
+| 个人记忆 | `<家目录>/bots/<botID>/data/memory.json` | 每个 bot 一个文件（§4.3） |
 | 项目说明 | `AGENTS.md`、`README.md` | 随工作区/副本/分支 |
-| 技能（共享） | `skills/`、`.ada/skills/` | `skill-helper` 扫当前工作区；项目组里对全体成员生效 |
-| 技能（私有） | `.ada/bot-skills/<botID>/` | 只对这个机器人生效；宿主注入 `ADA_SKILL_BOT` / `ADA_SKILL_BOT_ROOT` / `ADA_BOT_ID` |
-| MCP | `.ada/mcp.json` | `mcp-client` 默认路径；worktree 用 `ADA_ACP_MCP_FILE` |
-| 任务产物 | `.ada/team/tasks/<id>/brief.md`、`result.md` | 宿主写，成员可读 |
-| 团队说明 | `.ada/team/TEAM.md` | 宿主生成，人/agent 可读 |
+| 技能（组共享） | `<家目录>/teams/<teamID>/skills/` | `skill-helper` 的 team 作用域；对全体成员生效 |
+| 技能（私有） | `<家目录>/bots/<botID>/skills/` | 只对这个机器人生效；宿主注入 `ADA_SKILL_BOT` |
+| MCP | `<家目录>/teams/<teamID>/mcp.json` | 宿主注入 `ADA_ACP_MCP_FILE`；与项目目录无关 |
+| 任务产物 | `<家目录>/teams/<teamID>/tasks/<id>/brief.md`、`result.md` | 宿主写，成员可读 |
+| 团队说明 | `<家目录>/teams/<teamID>/TEAM.md` | 宿主生成，人/agent 可读 |
 
 > 并发写由**写集 + 调度 + 基线 + 完成校验**处理（§4.7）；任务结果仍要求成员列出“改动的文件”，leader 汇总时能看出越界与冲突。
 
@@ -199,14 +199,14 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 
 | 记忆 | 存储 | 谁写 | 工具 |
 |---|---|---|---|
-| **团队记忆（共享）** | `<teamWorkspace>/.ada/team/memory.json` | 宿主单写者（UI 线程 + 团队锁） | `team_memory_add/search/list/forget` |
-| **个人记忆（私有）** | `<teamWorkspace>/.ada/team/memory/private-<botID>.json` | 每个机器人自己的 `memory-helper`（每个 bot 一个文件） | `memory_write/search/forget`（现有工具） |
+| **团队记忆（共享）** | `<家目录>/teams/<teamID>/memory.json` | 宿主单写者（UI 线程 + 团队锁） | `team_memory_add/search/list/forget` |
+| **个人记忆（私有）** | `<家目录>/bots/<botID>/data/memory.json` | 每个机器人自己的 `memory-helper`（每个 bot 一个文件） | `memory_write/search/forget`（现有工具） |
 
-- 团队记忆渲染为 `.ada/team/MEMORY.md`，每轮前置说明注入截断摘要（固定优先 + 最近，≤ 4 KiB）。
+- 团队记忆渲染为 `<家目录>/teams/<teamID>/MEMORY.md`，每轮前置说明注入截断摘要（固定优先 + 最近，≤ 4 KiB）。
 - 个人记忆仍由 `memory-helper` 读写，保留自动召回；`memory-helper` **不禁用**。
 - 个人记忆文件按 bot 隔离，避免两个进程共写同一个 JSON；即使多个成员同时写，也是不同文件。
-- `shared` 模式：宿主注入 `ADA_ACP_MEMORY_FILE=/workspace/.ada/team/memory/private-<botID>.json`，`memory-helper` 直接写团队工作区里的私有文件，不需要复制。
-- `copy` / `worktree` 模式：任务工作区里没有 `.ada/team`；宿主在任务开始前把私有记忆复制到 `<taskWorkspace>/.ada/memory.json`，任务结束后读回并写回权威文件（每个 bot 只有一个写者）。
+- 记忆与工作区解绑：`ADA_ACP_MEMORY_FILE` 一律是 `<家目录>/bots/<botID>/data/memory.json` 的绝对路径，`shared` / `copy` / `worktree` 都一样。
+- 任务副本里不再物化记忆、也不再读回合并：任务进程直接写同一份家目录文件（同一机器人同时只跑一个任务）。
 - 成员离开团队时，可选择“把团队期间的私人记忆合并回自己的原工作区”（按记录 id/updatedAt 合并，不覆盖更新的记录）。
 
 团队记忆记录格式：
@@ -272,7 +272,7 @@ flowchart LR
 新增的宿主环境变量：
 
 - `ADA_ACP_DISABLE_PLUGINS=task-helper,schedule-helper`：按 id 把清单标记为 disabled，避免成员共写 `.ada/tasks.json` / `.ada/schedules.json`；
-- `ADA_ACP_MEMORY_FILE=/workspace/.ada/team/memory/private-<botID>.json`：`shared` 模式下把 `memory-helper` 指到每个 bot 的私有记忆文件（§4.3）。
+- `ADA_ACP_MEMORY_FILE=<家目录>/bots/<botID>/data/memory.json`：把 `memory-helper` 指到每个 bot 的私有记忆文件（§4.3），与项目目录无关。
 
 > 这些变量只由桌面宿主设置，属于 host adapter 的输入；仍然符合“产品差异来自 preset + host”的红线，不把团队逻辑写进内核或 provider。
 
@@ -489,7 +489,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 | `.ada/schedules.json` | `schedule-helper` | 团队成员**禁用 `schedule-helper`**；P1 再做宿主级团队定时任务 |
 | `.ada/mcp.json` | `chat-mcp` / 用户 | 仅宿主/UI 写；原子写；成员前置说明禁止直接改；完成校验发现越界 |
 | `skills/`、`.ada/skills/` | `skill-helper`（读）/ `skill_scaffold`（写） | 读共享；写按“leader/用户维护”约定；同名目录先检查 |
-| `.ada/bot-skills/<botID>/` | `skill_scaffold`（`scope=bot`）/ 技能面板 | 机器人私有：同一项目组里别的成员看不到；`skill_scaffold(scope=bot, bot=<id>)` 可替他建 |
+| `<家目录>/bots/<botID>/skills/` | `skill_scaffold`（`scope=bot`）/ 技能面板 | 机器人私有：同一项目组里别的成员看不到；技能面板可以替他建 |
 | `.ada/plugins/` | 用户 / `plugin-helper` | 保留路径，任务不可写；改完重启成员；不做并发装配 |
 | `AGENTS.md`、`README.md` | 成员 / 用户 | 普通文件：靠写集与基线 |
 | `state.json` | 宿主 | 单实例 + 原子写 + `.bak`（现有逻辑） |
@@ -543,9 +543,9 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 ```
 
 - 从 `<teamWorkspace>` 复制**当前状态**（包括未提交/未跟踪的用户文件），这样不要求干净树；复制时对源做一次 manifest（路径/大小/mtime/SHA-256）。
-- 默认排除 `.ada/`（但单独复制 `.ada/skills/` 与 `.ada/bot-skills/` 供技能发现）、`.ada-tmp/`、`.git/`、`node_modules/`、`dist/`、`build/`、`bin/`、`target/`、`.venv/`、`__pycache__/`（团队设置可追加）；应用阶段永远不写 `.ada/**`。
-- 复制完主目录后，把源 `.ada/skills/` 单独复制到 `<copy>/.ada/skills/`，`.ada/bot-skills/` 整棵复制到 `<copy>/.ada/bot-skills/`；个人记忆物化到 `<copy>/.ada/memory.json`。
-- **保留** `skills/`、`.ada/skills/` 与 `.ada/bot-skills/`（技能要能被成员看到，私有技能也要能在任务副本里读到）；`.ada/mcp.json` 不复制，MCP 走 `ADA_ACP_MCP_FILE` 指向主工作区；个人记忆由宿主按 §4.3 物化到 `<copy>/.ada/memory.json`。
+- 默认排除 `.ada/`（项目自带的 `.ada/plugins/` 单独复制进副本）、`.ada-tmp/`、`.git/`、`node_modules/`、`dist/`、`build/`、`bin/`、`target/`、`.venv/`、`__pycache__/`（团队设置可追加）；应用阶段永远不写 `.ada/**`。
+- 复制完主目录后，只把源项目自带的 `.ada/plugins/` 复制进副本；技能与记忆都在家目录，任务进程按绝对路径直接读，不进副本。
+- 技能由宿主的家目录注入（`ADA_SKILL_BOT` / `ADA_SKILL_TEAM`）直接读到，副本里不需要再放一份；MCP 走 `ADA_ACP_MCP_FILE` 指向组家目录；个人记忆同样直读家目录（§4.3）。
 - 上限：单任务复制 ≤ 20000 个文件 / 500 MiB；超过时拒绝并提示“改用 shared/worktree 或把大目录加入排除”，不静默截断。
 - 复制失败的半成品目录直接删除，任务 `failed`。
 
@@ -582,7 +582,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 |---|---|---|
 | 源码 | 任务副本 | 包括未跟踪文件；任务结束按规则应用 |
 | 团队记忆/任务/租约 | 主工作区 `.ada/team/` | 宿主访问，不进副本 |
-| 个人记忆 | 主工作区 `.ada/team/memory/private-<botID>.json` ↔ 副本 `.ada/memory.json` | §4.3 物化/读回 |
+| 个人记忆 | 家目录 `<botID>/data/memory.json`(任务里直读写) | §4.3 不再物化/读回 |
 | 插件 | 主工作区 `.ada/plugins/`（绝对路径） | `ADA_ACP_PLUGIN_DIRS` |
 | MCP | 主工作区 `.ada/mcp.json` | `ADA_ACP_MCP_FILE` |
 | 技能 | 副本里的 `skills/`、`.ada/skills/` | 复制时带上 |
@@ -679,7 +679,7 @@ sequenceDiagram
 |---|---|---|
 | 源码 | 成员 worktree（分支快照） | 任务期间彼此不可见，合并后进入主工作区 |
 | 团队记忆 / 任务 / 租约 | 主工作区 `.ada/team/` | 宿主访问，不进 worktree |
-| 个人记忆 | 主工作区 `.ada/team/memory/private-<botID>.json` ↔ worktree `.ada/memory.json` | 按 §4.3 物化/读回 |
+| 个人记忆 | 家目录 `<botID>/data/memory.json`(任务里直读写) | §4.3 不再物化/读回 |
 | 插件 | 主工作区 `.ada/plugins/`（绝对路径） | `ADA_ACP_PLUGIN_DIRS` 指主工作区，不受 worktree 影响 |
 | MCP | 主工作区 `.ada/mcp.json` | 新增 `ADA_ACP_MCP_FILE` 指向它；worktree 里不复制 token 文件 |
 | 技能 / AGENTS.md / README.md | worktree 的 git 快照 | **必须已提交**；未跟踪的团队技能在 worktree 里不可见 |
@@ -998,7 +998,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 | `ADA_ACP_PLUGIN_DIRS` | 按平台路径分隔符（Windows `;`、Unix `:`）分隔的额外插件目录，`ada acp` 在 preset 之后追加装配 |
 | `ADA_ACP_DISABLE_PLUGINS` | 逗号分隔的插件 id，装配前标记 disabled |
 | `ADA_ACP_MCP_FILE` | 覆盖 `mcp-client` 的配置文件路径；`copy`/`worktree` 指向团队主工作区的 `.ada/mcp.json`，不要把 token 文件复制进每个副本 |
-| `ADA_ACP_MEMORY_FILE` | 覆盖 `memory-helper` 的记忆文件；`shared` 模式指向 `/workspace/.ada/team/memory/private-<botID>.json`，`copy`/`worktree` 不设（用工作区 `.ada/memory.json`，由宿主物化/读回） |
+| `ADA_ACP_MEMORY_FILE` | 覆盖 `memory-helper` 的记忆文件，一律指向家目录 `<botID>/data/memory.json`（与 `shared`/`copy`/`worktree` 无关） |
 
 实现位置：`cmdACP` 里 `loadTarget` 之后、`permissionOverride` 之前；只影响 ACP 进程，不影响 `ada agent`/CLI。目录缺失忽略；目录里清单非法时报错退出（不能静默半装配）。`ADA_ACP_MCP_FILE` 在 `bindWorkspaceToCwd` 之后覆盖 `mcp-client.file`；`ADA_ACP_MEMORY_FILE` 同位置覆盖 `memory-helper.path`。
 
@@ -1081,7 +1081,7 @@ stateDiagram-v2
 
      2. 按模式准备任务工作区：
         - **shared**：展开写集、复制基线、记录 git 基线（§4.7.3）；
-        - **copy**：复制任务副本、物化个人记忆、记录源 manifest（§4.7.9），`CopyPath` 写进任务；
+        - **copy**：从项目源复制任务副本到组家目录、记录源 manifest（§4.7.9），`CopyPath` 写进任务；
         - **worktree**：预检并准备成员 worktree（重置到 `baseRef`、切任务分支），记录 `Branch/BaseRef/Worktree`，不复制基线；
      3. 启动**任务对应的进程实例**（copy 是任务级实例；shared/worktree 是成员实例；失败则 `failed`）；
      4. 用保留标题的发送变体写任务消息（普通 `sendText` 会把空会话标题改成正文），拿到 ACP 会话 ID 后**在 shared 模式**写租约（§4.7.4），`task.Turn = lastTurnID(s)`；状态 `running`。
@@ -1266,12 +1266,12 @@ stateDiagram-v2
 1. `state.json` 增加 `teams`、`tasks`；`Session` 增加 `teamId`、`taskId`。旧文件可直接读，缺字段为零值。
 2. **不升 schema 版本**（理由见 §6.2）。
 3. 状态保存沿用 `a.persist()`；任务状态变化频繁，只在开始/结束/失败时落盘，流式过程不落。
-4. `.ada/team/` 是团队工作区里的共享目录：
+4. `<家目录>/teams/<teamID>/` 是项目组的私有目录（与项目目录解绑，见 [bot-home.md](bot-home.md)）：
    - `memory.json` / `MEMORY.md`（团队记忆，宿主单写者，原子写）
-   - `memory/private-<botID>.json`（个人记忆，每个 bot 一个）
+   - 个人记忆不在这里：在各自 `<家目录>/bots/<botID>/data/memory.json`
    - `TEAM.md`
    - `tasks/<id>/brief.md` / `result.md` / `changes.json` / `diff.patch` / `meta.json` / `base/**`
-   - `copies/task-<id>/`（copy 模式的临时副本，成功应用后可清理；冲突时保留）
+   - `copies/task-<id>/`（copy 模式的任务副本，成功应用后可清理；冲突时保留）
    - `leases/<acpSessionID>.json`（shared 任务租约，TTL）
    - `owner.lock`（宿主工作区锁）
    - worktree 模式：`worktrees/member-<botID>/` 与 `ada/team/<teamSlug>/task-<id>` 分支（git 管理，不写进 state.json）

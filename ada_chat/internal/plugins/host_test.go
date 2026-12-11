@@ -265,6 +265,8 @@ func TestBuiltinUsagePlugin(t *testing.T) {
 // 内置 MCP 管理插件随宿主装载;配置落在当前机器人工作区的 .ada/mcp.json。
 func TestBuiltinMCPPlugin(t *testing.T) {
 	dir := t.TempDir()
+	restore := app.SetStatePath(filepath.Join(dir, "state.json"))
+	defer restore()
 	a := &app.App{ActiveID: 1}
 	a.Bots = []*app.Bot{{ID: 1, Name: "bot", Workspace: dir}}
 	a.Sessions = []*app.Session{{ID: 1, BotID: 1}}
@@ -287,7 +289,7 @@ func TestBuiltinMCPPlugin(t *testing.T) {
 	}
 	h.Publish(a)
 	info := h.mcpInfo()
-	if !info.Available || info.Path != filepath.Join(dir, ".ada", "mcp.json") {
+	if !info.Available || info.Path != a.BotMCPFile(1) {
 		t.Fatalf("MCP 配置路径不正确: %+v", info)
 	}
 	updated, err := h.saveMCP([]MCPServerInfo{{Name: "filesystem", Command: "npx",
@@ -366,14 +368,16 @@ func TestBuiltinTodoPlugin(t *testing.T) {
 // 数据从机器人工作区 .ada/tasks.json 读取,弹窗在 dialog.layer。
 func TestBuiltinTaskPlugin(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".ada"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	tasks := `[{"id":2,"title":"跑测试","priority":5,"status":"open"},{"id":1,"title":"写代码","priority":3,"status":"done"}]`
-	if err := os.WriteFile(filepath.Join(dir, ".ada", "tasks.json"), []byte(tasks), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	restore := app.SetStatePath(filepath.Join(dir, "state.json"))
+	defer restore()
 	a := &app.App{ActiveID: 1}
+	tasks := `[{"id":2,"title":"跑测试","priority":5,"status":"open"},{"id":1,"title":"写代码","priority":3,"status":"done"}]`
+	if err := os.MkdirAll(a.BotDataDir(1), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(a.BotTasksFile(1), []byte(tasks), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	a.Bots = []*app.Bot{{ID: 1, Name: "bot", Workspace: dir}}
 	h, err := New(a, func(fn func()) { fn() })
 	if err != nil {

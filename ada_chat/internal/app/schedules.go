@@ -47,18 +47,17 @@ type schedEntry struct {
 	list []ScheduleTask
 }
 
-// SchedulePath 返回某个工作区的定时任务清单路径;与 agent 的
-// `/workspace/.ada/schedules.json` 是同一个文件。
-func SchedulePath(workspace string) string {
-	return filepath.Join(workspace, ".ada", "schedules.json")
+// SchedulePath 返回某个机器人的定时任务清单:家目录里那份,与工作区无关。
+func (a *App) SchedulePath(botID int) string {
+	return a.BotSchedulesFile(botID)
 }
 
 // loadSchedules 读清单;文件不存在按空清单处理(不是错误)。
-func loadSchedules(workspace string) (*scheduleDoc, error) {
-	if strings.TrimSpace(workspace) == "" {
-		return nil, fmt.Errorf("工作区为空")
+func loadSchedules(path string) (*scheduleDoc, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, fmt.Errorf("清单路径为空")
 	}
-	data, err := os.ReadFile(SchedulePath(workspace))
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return &scheduleDoc{Version: scheduleVersion}, nil
@@ -70,28 +69,27 @@ func loadSchedules(workspace string) (*scheduleDoc, error) {
 	}
 	var doc scheduleDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("%s 不是合法 JSON: %w", SchedulePath(workspace), err)
+		return nil, fmt.Errorf("%s 不是合法 JSON: %w", path, err)
 	}
 	if doc.Version == 0 {
 		doc.Version = scheduleVersion
 	}
 	if doc.Version != scheduleVersion {
-		return nil, fmt.Errorf("%s 版本 %d 不认识(当前 %d)", SchedulePath(workspace), doc.Version, scheduleVersion)
+		return nil, fmt.Errorf("%s 版本 %d 不认识(当前 %d)", path, doc.Version, scheduleVersion)
 	}
 	return &doc, nil
 }
 
-// saveSchedules 原子写清单(临时文件 + rename);目录不存在时补 .ada。
-func saveSchedules(workspace string, doc *scheduleDoc) error {
-	if strings.TrimSpace(workspace) == "" {
-		return fmt.Errorf("工作区为空")
+// saveSchedules 原子写清单(临时文件 + rename);目录不存在时按需创建。
+func saveSchedules(path string, doc *scheduleDoc) error {
+	if strings.TrimSpace(path) == "" {
+		return fmt.Errorf("清单路径为空")
 	}
 	doc.Version = scheduleVersion
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err
 	}
-	path := SchedulePath(workspace)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -106,19 +104,18 @@ func saveSchedules(workspace string, doc *scheduleDoc) error {
 	return nil
 }
 
-// Schedules 返回某个机器人工作区的定时任务;结果按工作区缓存 2 秒。
+// Schedules 返回某个机器人的定时任务;结果按清单路径缓存 2 秒。
 func (a *App) Schedules(botID int) []ScheduleTask {
-	bot := a.BotByID(botID)
-	if bot == nil || strings.TrimSpace(bot.Workspace) == "" {
+	if a.BotByID(botID) == nil {
 		return nil
 	}
-	return a.schedulesFor(bot.Workspace)
+	return a.schedulesFor(a.SchedulePath(botID))
 }
 
-func (a *App) schedulesFor(workspace string) []ScheduleTask {
+func (a *App) schedulesFor(path string) []ScheduleTask {
 	now := a.now()
 	a.schedMu.Lock()
-	if e, ok := a.schedCache[workspace]; ok && now.Sub(e.at) < scheduleTTL {
+	if e, ok := a.schedCache[path]; ok && now.Sub(e.at) < scheduleTTL {
 		list := make([]ScheduleTask, len(e.list))
 		copy(list, e.list)
 		a.schedMu.Unlock()
@@ -126,7 +123,7 @@ func (a *App) schedulesFor(workspace string) []ScheduleTask {
 	}
 	a.schedMu.Unlock()
 
-	doc, err := loadSchedules(workspace)
+	doc, err := loadSchedules(path)
 	list := make([]ScheduleTask, 0, 8)
 	if err == nil {
 		for _, t := range doc.Tasks {
@@ -139,23 +136,23 @@ func (a *App) schedulesFor(workspace string) []ScheduleTask {
 	if a.schedCache == nil {
 		a.schedCache = map[string]schedEntry{}
 	}
-	a.schedCache[workspace] = schedEntry{at: now, list: make([]ScheduleTask, len(list))}
-	copy(a.schedCache[workspace].list, list)
+	a.schedCache[path] = schedEntry{at: now, list: make([]ScheduleTask, len(list))}
+	copy(a.schedCache[path].list, list)
 	a.schedMu.Unlock()
 	return list
 }
 
-// invalidateSchedules 丢掉某个工作区的缓存;清单改动后调用。
-func (a *App) invalidateSchedules(workspace string) {
+// invalidateSchedules 丢掉某个机器人清单的缓存;清单改动后调用。
+func (a *App) invalidateSchedules(botID int) {
 	a.schedMu.Lock()
-	delete(a.schedCache, workspace)
+	delete(a.schedCache, a.SchedulePath(botID))
 	a.schedMu.Unlock()
 }
 
 // InvalidateSchedules 让面板在下一帧重新读清单(手动刷新或外部改文件后)。
 func (a *App) InvalidateSchedules(botID int) {
-	if bot := a.BotByID(botID); bot != nil {
-		a.invalidateSchedules(bot.Workspace)
+	if a.BotByID(botID) != nil {
+		a.invalidateSchedules(botID)
 	}
 }
 
@@ -184,7 +181,7 @@ func (a *App) AddSchedule(botID int, title, cronExpr, prompt string) (*ScheduleT
 		title = Clip(title, 120)
 	}
 
-	doc, err := loadSchedules(bot.Workspace)
+	doc, err := loadSchedules(a.SchedulePath(bot.ID))
 	if err != nil {
 		return nil, err
 	}
@@ -201,10 +198,10 @@ func (a *App) AddSchedule(botID int, title, cronExpr, prompt string) (*ScheduleT
 		CreatedAt: a.now(),
 	}
 	doc.Tasks = append(doc.Tasks, t)
-	if err := saveSchedules(bot.Workspace, doc); err != nil {
+	if err := saveSchedules(a.SchedulePath(bot.ID), doc); err != nil {
 		return nil, err
 	}
-	a.invalidateSchedules(bot.Workspace)
+	a.invalidateSchedules(bot.ID)
 	out := *t
 	return &out, nil
 }
@@ -232,7 +229,7 @@ func (a *App) DeleteSchedule(botID int, id string) error {
 	if bot == nil {
 		return fmt.Errorf("机器人不存在")
 	}
-	doc, err := loadSchedules(bot.Workspace)
+	doc, err := loadSchedules(a.SchedulePath(bot.ID))
 	if err != nil {
 		return err
 	}
@@ -249,10 +246,10 @@ func (a *App) DeleteSchedule(botID int, id string) error {
 		return fmt.Errorf("没有这条任务: %s", id)
 	}
 	doc.Tasks = kept
-	if err := saveSchedules(bot.Workspace, doc); err != nil {
+	if err := saveSchedules(a.SchedulePath(bot.ID), doc); err != nil {
 		return err
 	}
-	a.invalidateSchedules(bot.Workspace)
+	a.invalidateSchedules(bot.ID)
 	return nil
 }
 
@@ -262,7 +259,7 @@ func (a *App) ToggleSchedule(botID int, id string) (bool, error) {
 	if bot == nil {
 		return false, fmt.Errorf("机器人不存在")
 	}
-	doc, err := loadSchedules(bot.Workspace)
+	doc, err := loadSchedules(a.SchedulePath(bot.ID))
 	if err != nil {
 		return false, err
 	}
@@ -277,10 +274,10 @@ func (a *App) ToggleSchedule(botID int, id string) (bool, error) {
 		return false, fmt.Errorf("没有这条任务: %s", id)
 	}
 	found.Enabled = !found.Enabled
-	if err := saveSchedules(bot.Workspace, doc); err != nil {
+	if err := saveSchedules(a.SchedulePath(bot.ID), doc); err != nil {
 		return false, err
 	}
-	a.invalidateSchedules(bot.Workspace)
+	a.invalidateSchedules(bot.ID)
 	return found.Enabled, nil
 }
 
@@ -290,7 +287,7 @@ func (a *App) RunScheduleNow(botID int, id string) error {
 	if bot == nil {
 		return fmt.Errorf("机器人不存在")
 	}
-	doc, err := loadSchedules(bot.Workspace)
+	doc, err := loadSchedules(a.SchedulePath(bot.ID))
 	if err != nil {
 		return err
 	}
@@ -312,10 +309,10 @@ func (a *App) RunScheduleNow(botID int, id string) error {
 	} else {
 		found.LastStatus, found.LastError = "ok", ""
 	}
-	if serr := saveSchedules(bot.Workspace, doc); serr != nil {
+	if serr := saveSchedules(a.SchedulePath(bot.ID), doc); serr != nil {
 		return serr
 	}
-	a.invalidateSchedules(bot.Workspace)
+	a.invalidateSchedules(bot.ID)
 	return err
 }
 
@@ -366,7 +363,7 @@ func (a *App) runDueSchedules(now time.Time) {
 		}
 		seen[key] = true
 
-		doc, err := loadSchedules(bot.Workspace)
+		doc, err := loadSchedules(a.SchedulePath(bot.ID))
 		if err != nil {
 			continue
 		}
@@ -419,8 +416,8 @@ func (a *App) runDueSchedules(now time.Time) {
 			dirty = true
 		}
 		if dirty {
-			if err := saveSchedules(bot.Workspace, doc); err == nil {
-				a.invalidateSchedules(bot.Workspace)
+			if err := saveSchedules(a.SchedulePath(bot.ID), doc); err == nil {
+				a.invalidateSchedules(bot.ID)
 			}
 		}
 	}

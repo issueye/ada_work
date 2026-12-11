@@ -28,6 +28,12 @@ func teamShot(t *testing.T, tt *mui.Tester, name string) {
 	}
 }
 
+// isolateStatePath 把 state 文件指到临时路径:家目录默认跟随 state.json 所在目录,
+// 所以这一句同时也隔离了机器人/项目组的家目录。
+func isolateStatePath(t *testing.T) {
+	t.Helper()
+	t.Cleanup(app.SetStatePath(filepath.Join(t.TempDir(), "state.json")))
+}
 func TestTeamDialogCreatesTeamAndOpensLeaderChat(t *testing.T) {
 	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
 	defer restore()
@@ -246,6 +252,7 @@ func TestTeamMemberCancelKeepsOverview(t *testing.T) {
 }
 
 func TestTeamBoardShowsTasksAndOpensSession(t *testing.T) {
+	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
 		{ID: 2, Name: "小B", Workspace: t.TempDir()},
@@ -286,6 +293,7 @@ func TestTeamBoardShowsTasksAndOpensSession(t *testing.T) {
 }
 
 func TestTeamEditAndDelete(t *testing.T) {
+	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
 		{ID: 2, Name: "小B", Workspace: t.TempDir()},
@@ -338,6 +346,7 @@ func TestTeamEditAndDelete(t *testing.T) {
 }
 
 func TestTeamOverviewShowsMembersMemoryTasks(t *testing.T) {
+	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
 		{ID: 2, Name: "小B", Workspace: t.TempDir()},
@@ -376,6 +385,7 @@ func TestTeamOverviewShowsMembersMemoryTasks(t *testing.T) {
 }
 
 func TestTeamSectionShowsTeamAndOpensChat(t *testing.T) {
+	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
 		{ID: 2, Name: "小B", Workspace: t.TempDir()},

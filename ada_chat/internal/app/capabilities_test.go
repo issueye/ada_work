@@ -111,7 +111,7 @@ func TestSkillsCacheAndInvalidate(t *testing.T) {
 	}
 
 	// 手动刷新后能看到新增的技能。
-	a.InvalidateSkills(ws)
+	a.InvalidateSkills()
 	if list := a.Skills(ws); len(list) != 2 {
 		t.Fatalf("刷新后应看到 2 个技能: %+v", list)
 	}

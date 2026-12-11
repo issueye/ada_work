@@ -366,7 +366,7 @@ func (a *App) writeTeamTaskFile(t *Team, task *TeamTask, name, body string) {
 	if t == nil || task == nil {
 		return
 	}
-	dir := filepath.Join(teamMemoryDir(t), "tasks", fmt.Sprintf("%d", task.ID))
+	dir := a.TeamTaskDir(t.ID, task.ID)
 	path := filepath.Join(dir, name)
 	_ = writeFileAtomic(path, []byte(body))
 }

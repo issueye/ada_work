@@ -545,7 +545,8 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	if cwdErr == nil {
 		bindWorkspaceToCwd(manifests, cwd)
 	}
-	if err := envOverrides(manifests, os.Getenv); err != nil {
+	homeDirs, err := envOverrides(manifests, os.Getenv)
+	if err != nil {
 		fmt.Fprintln(errOut, "宿主环境覆盖失败:", err)
 		return 1
 	}
@@ -555,7 +556,7 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	applyPluginSkills(manifests, scopes, func(format string, args ...any) {
 		fmt.Fprintf(errOut, "插件技能: "+format+"\n", args...)
 	})
-	applySkillScopes(manifests, scopes, func(format string, args ...any) {
+	applySkillScopes(manifests, scopes, homeDirs, func(format string, args ...any) {
 		fmt.Fprintf(errOut, "技能作用域: "+format+"\n", args...)
 	})
 	// 宿主给每个机器人选的权限档位在 ACP 模式下生效:它必须真的改变沙箱模式,
@@ -679,33 +680,45 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 	}
 }
 
-// envOverrides 处理桌面宿主按进程注入的 ACP 覆盖：
+// envOverrides 处理桌面宿主按进程注入的绝对路径覆盖,并返回这些文件所在的目录。
 //
-//   - ADA_ACP_MEMORY_FILE:覆盖 memory-helper.path（团队成员的私有记忆文件）；
-//   - ADA_ACP_DISABLE_PLUGINS:逗号分隔的插件 id，在装配前标记 disabled。
+//   - ADA_ACP_MEMORY_FILE:覆盖 memory-helper.path;
+//   - ADA_ACP_MCP_FILE:覆盖 mcp-client.file;
+//   - ADA_ACP_TASKS_FILE:覆盖 task-helper.file;
+//   - ADA_ACP_SCHEDULES_FILE:覆盖 schedule-helper.file;
+//   - ADA_ACP_DISABLE_PLUGINS:逗号分隔的插件 id,在装配前标记 disabled。
 //
-// 只由 host adapter 读取；preset 仍是装配的底稿，这里只做进程级覆盖。
-func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) error {
+// 前四个是家目录里的清单:agent 的 cwd 是项目目录,它们不在 /workspace 下,
+// 所以必须是绝对路径。返回的目录给 fs 的可读写白名单(见 applySkillScopes)。
+// 只由 host adapter 读取;preset 仍是装配的底稿,这里只做进程级覆盖。
+func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) ([]string, error) {
 	if getenv == nil {
-		return nil
+		return nil, nil
 	}
-	if path := strings.TrimSpace(getenv("ADA_ACP_MEMORY_FILE")); path != "" {
-		for _, m := range manifests {
-			if m != nil && m.ID == "memory-helper" {
-				setManifestConfig(m, "path", path)
-			}
+	var homeDirs []string
+	for _, ov := range []struct{ env, pluginID, field string }{
+		{ProjectMemoryEnv, "memory-helper", "path"},
+		{ProjectMCPEnv, "mcp-client", "file"},
+		{ProjectTasksEnv, "task-helper", "file"},
+		{ProjectSchedulesEnv, "schedule-helper", "file"},
+	} {
+		path := strings.TrimSpace(getenv(ov.env))
+		if path == "" {
+			continue
 		}
-	}
-	if file := strings.TrimSpace(getenv("ADA_ACP_MCP_FILE")); file != "" {
+		if !filepath.IsAbs(path) {
+			return nil, fmt.Errorf("%s 必须是绝对路径: %s", ov.env, path)
+		}
+		homeDirs = append(homeDirs, filepath.Dir(path))
 		for _, m := range manifests {
-			if m != nil && m.ID == "mcp-client" {
-				setManifestConfig(m, "file", file)
+			if m != nil && m.ID == ov.pluginID {
+				setManifestConfig(m, ov.field, path)
 			}
 		}
 	}
 	raw := strings.TrimSpace(getenv("ADA_ACP_DISABLE_PLUGINS"))
 	if raw == "" {
-		return nil
+		return homeDirs, nil
 	}
 	known := map[string]bool{}
 	for _, m := range manifests {
@@ -719,7 +732,7 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) erro
 			continue
 		}
 		if !known[id] {
-			return fmt.Errorf("ADA_ACP_DISABLE_PLUGINS 引用了不存在的插件 %q", id)
+			return homeDirs, fmt.Errorf("ADA_ACP_DISABLE_PLUGINS 引用了不存在的插件 %q", id)
 		}
 		for _, m := range manifests {
 			if m != nil && m.ID == id {
@@ -727,61 +740,62 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) erro
 			}
 		}
 	}
-	return nil
+	return homeDirs, nil
 }
 
-// 技能作用域的目录环境变量。默认位置**全部落在 .ada 下**(与工作区里其它运行时
-// 状态同一处;以前工作区那份在 <工作区>/skills,现在移进 .ada,旧位置仍兼容装载):
+// 技能作用域的目录环境变量。解绑工作区之后,技能不再跟着项目目录走:
 //
-//	global    <配置目录>/.ada/skills        ← 由桌面宿主经环境变量给出;没有就没有全局技能
-//	bot       <工作区>/.ada/bot-skills/<id> ← 只给这个机器人;id 由宿主注入
-//	workspace <工作区>/.ada/skills          ← 给这个工作区里的一切
-//	plugin    各插件包里的 skills/           ← 由清单声明,见 applyPluginSkills
+//	global    <配置目录>/.ada/skills            ← 所有机器人与项目共用
+//	bot       <家目录>/bots/<机器人 id>/skills   ← 只给这个机器人
+//	team      <家目录>/teams/<项目组 id>/skills  ← 组内成员共享
+//	workspace <项目目录>/.ada/skills             ← 项目自带的技能(跟着仓库走)
+//	plugin    各插件包里的 skills/                ← 由清单声明,见 applyPluginSkills
 //
-// 四者都是**绝对路径**:技能这一层没有虚拟根,清单与配置里用占位符表达
-// (${GLOBAL_PATH} / ${WORKSPACE_PATH} / ${BOT_PATH} / ${WORKSPACE_BOT_PATH}),
+// 前四者都是**绝对路径**:技能这一层没有虚拟根,清单与配置里用占位符表达
+// (${GLOBAL_PATH} / ${BOT_PATH} / ${TEAM_PATH} / ${WORKSPACE_PATH}),
 // 宿主在装配期展开成绝对路径。读靠 fs 的只读白名单,写靠可写白名单
 // (见 fs-local 的 readRoots / writeRoots)。
 //
-// bot 作用域为什么是「根目录 + 机器人 id」而不只是一个目录:项目组成员共享同一个
-// 基准工作区,一个共享目录表达不了「只给这个机器人」。桌面宿主给每个进程注入
-// 自己的 id,私有技能因此落在各自子目录里,互不可见;任务副本里则整棵复制。
+// bot/team 目录由宿主按家目录算好后直接给出(一个进程就是其中一个机器人),
+// 不再需要「根目录 + id」两步推导。
 const (
 	// SkillGlobalEnv 指向全局技能目录(绝对路径)。
 	SkillGlobalEnv = "ADA_SKILL_GLOBAL"
-	// SkillBotEnv 直接指定当前机器人的私有技能目录(绝对路径),优先级最高。
+	// SkillBotEnv 指向当前机器人的私有技能目录(绝对路径)。
 	SkillBotEnv = "ADA_SKILL_BOT"
-	// SkillBotRootEnv 指向 bot 作用域的根(各机器人私有目录的父目录,绝对路径)。
-	SkillBotRootEnv = "ADA_SKILL_BOT_ROOT"
-	// BotIDEnv 是当前机器人的 id;与 SkillBotRootEnv 一起定位私有技能目录。
-	BotIDEnv = "ADA_BOT_ID"
+	// SkillTeamEnv 指向当前机器人所在项目组的共享技能目录(绝对路径)。
+	SkillTeamEnv = "ADA_SKILL_TEAM"
+	// ProjectTasksEnv 等四个变量指向家目录里的清单:agent 的 cwd 是项目目录,
+	// 这些文件不在 /workspace 下,插件必须拿绝对路径。
+	ProjectMemoryEnv    = "ADA_ACP_MEMORY_FILE"
+	ProjectMCPEnv       = "ADA_ACP_MCP_FILE"
+	ProjectTasksEnv     = "ADA_ACP_TASKS_FILE"
+	ProjectSchedulesEnv = "ADA_ACP_SCHEDULES_FILE"
 )
 
-// skillScopes 是算出来的作用域目录(plugin 由清单逐个给,这里只给前三个)。
+// skillScopes 是算出来的作用域目录(plugin 由清单逐个给,这里只给前四层)。
 type skillScopes struct {
-	// Root 是工作区根的绝对路径。
+	// Root 是项目目录的绝对路径。
 	Root string
 	// Global 是全局技能目录(绝对路径);为空表示这个宿主没有全局技能。
 	Global string
-	// BotRoot 是 bot 作用域的根:每个机器人一个同名子目录,子目录名是机器人 id。
-	BotRoot string
-	// Bot 是当前机器人私有的技能目录(绝对路径)。
+	// Bot 是当前机器人私有的技能目录(绝对路径,在家目录里)。
 	Bot string
-	// BotID 是当前机器人 id;空表示宿主没告诉我们是谁。
-	BotID string
-	// Workspace 是工作区共享技能目录(<工作区>/.ada/skills)。
+	// Team 是当前机器人所在项目组的共享技能目录(绝对路径)。
+	Team string
+	// Workspace 是项目自带技能目录(<项目目录>/.ada/skills)。
 	Workspace string
-	// WorkspaceAlt 是旧位置的共享技能目录(<工作区>/skills),继续装载以兼容。
+	// WorkspaceAlt 是旧位置的共享技能目录(<项目目录>/skills),继续装载。
 	WorkspaceAlt string
 }
 
-// scopePlaceholders 把四个作用域占位符与目录配成对(目录可能为空。
+// scopePlaceholders 把四个作用域占位符与目录配成对(目录可能为空)。
 func (sc skillScopes) scopePlaceholders() []struct{ ph, dir string } {
 	return []struct{ ph, dir string }{
 		{plugin.GlobalPathPlaceholder, sc.Global},
 		{plugin.WorkspacePathPlaceholder, sc.Workspace},
 		{plugin.BotPathPlaceholder, sc.Bot},
-		{plugin.WorkspaceBotPathPlaceholder, sc.BotRoot},
+		{plugin.TeamPathPlaceholder, sc.Team},
 	}
 }
 
@@ -804,62 +818,35 @@ func expandSkillPlaceholders(raw string, sc skillScopes) (string, error) {
 	return out, nil
 }
 
-// resolveSkillScopes 按工作区与宿主环境算出作用域目录。
+// resolveSkillScopes 按项目目录与宿主环境算出作用域目录。
 func resolveSkillScopes(workspace string, getenv func(string) string) skillScopes {
 	var sc skillScopes
 	if strings.TrimSpace(workspace) != "" {
 		abs, err := filepath.Abs(workspace)
 		if err == nil {
 			sc.Root = abs
-			// 共享技能进 .ada;旧位置(<工作区>/skills)只作兼容装载。
+			// 项目自带的技能留在项目里(跟着仓库走);旧位置 <项目>/skills 继续装载。
 			sc.Workspace = filepath.Join(abs, ".ada", "skills")
 			sc.WorkspaceAlt = filepath.Join(abs, "skills")
-			sc.BotRoot = filepath.Join(abs, ".ada", "bot-skills")
 		}
 	}
 	if getenv != nil {
-		if v := strings.TrimSpace(getenv(SkillGlobalEnv)); v != "" {
-			if abs, err := filepath.Abs(v); err == nil {
-				sc.Global = abs
+		for _, item := range []struct {
+			key  string
+			dest *string
+		}{
+			{SkillGlobalEnv, &sc.Global},
+			{SkillBotEnv, &sc.Bot},
+			{SkillTeamEnv, &sc.Team},
+		} {
+			if v := strings.TrimSpace(getenv(item.key)); v != "" {
+				if abs, err := filepath.Abs(v); err == nil {
+					*item.dest = abs
+				}
 			}
-		}
-		if v := strings.TrimSpace(getenv(SkillBotRootEnv)); v != "" {
-			if abs, err := filepath.Abs(v); err == nil {
-				sc.BotRoot = abs
-			}
-		}
-		if v := strings.TrimSpace(getenv(BotIDEnv)); v != "" {
-			sc.BotID = v
-		}
-		if v := strings.TrimSpace(getenv(SkillBotEnv)); v != "" {
-			if abs, err := filepath.Abs(v); err == nil {
-				sc.Bot = abs
-			}
-		}
-	}
-	// 明确的 ADA_SKILL_BOT 优先;否则按「根目录 + 机器人 id」推。
-	if sc.Bot == "" && sc.BotRoot != "" {
-		sc.Bot = sc.BotRoot
-		if sc.BotID != "" {
-			sc.Bot = filepath.Join(sc.BotRoot, sc.BotID)
 		}
 	}
 	return sc
-}
-
-// withinPath 报告 dir 是否在 root 之内(root 自己也算在内)。
-//
-// 用来判断「这处目录是不是本工作区的」:技能写入只在目录确实属于本工作区时才开,
-// 指向别处的私有目录(任务副本指向基准工作区)一律只读。
-func withinPath(root, dir string) bool {
-	if root == "" || dir == "" {
-		return false
-	}
-	rel, err := filepath.Rel(root, dir)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 // applySkillScopes 把作用域技能交给 skill-helper,并给 fs-local 一份只读白名单。
@@ -867,24 +854,25 @@ func withinPath(root, dir string) bool {
 // 技能正文由**宿主读**:作用域目录是宿主绝对路径,而 ada:fs 只认虚拟根;
 // 让 JS 拿绝对路径去读要穿过 seam/chain 与沙箱策略,既多一层不确定性,
 // 也把「只读技能目录」和「可写工作区」混在同一个通道里。宿主本来就在装配时
-// 拿着工作区与插件目录,直接读更稳。
+// 拿着项目目录与插件目录,直接读更稳。
 //
 // 但**清单本身不能只吃装配期的快照**:用户在会话里新建/删掉技能后,进程没重启,
 // 快照就一直不变(skill_scaffold 的「立刻能看到」曾经是假的)。所以除了一初始清单,
 // 还把 scopeDirs 交给插件:每次 skill_list/skill_show 都按这些绝对目录重扫。
 //
-// fs-local 的 readRoots 仍然注入:技能正文里可能引用同目录的附带文件,
-// 那些读取仍走 ada:fs;实时重扫也要能 list 这些目录。
-func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, warnf func(string, ...any)) []string {
-	// 作用域与目录:workspace 有两个根(新位置与兼容旧位置),scope 名相同。
+// extraRoots 是宿主另外注入的绝对路径(家目录里那几个清单文件所在的目录),
+// 它们也要进 fs 白名单:memory/task/schedule 三个插件经 ada:fs 读写家目录。
+func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, extraRoots []string, warnf func(string, ...any)) []string {
+	// 作用域与目录:workspace 有两个根(新位置与旧位置),scope 名相同。
 	sources := []struct{ scope, dir string }{
 		{"global", sc.Global},
 		{"bot", sc.Bot},
+		{"team", sc.Team},
 		{"workspace", sc.Workspace},
 		{"workspace", sc.WorkspaceAlt},
 	}
 	roots := make([]string, 0, 5)
-	for _, d := range []string{sc.Global, sc.Bot, sc.BotRoot, sc.Workspace, sc.WorkspaceAlt} {
+	for _, d := range []string{sc.Global, sc.Bot, sc.Team, sc.Workspace, sc.WorkspaceAlt} {
 		if strings.TrimSpace(d) != "" {
 			roots = append(roots, d)
 		}
@@ -904,7 +892,7 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, warnf func(s
 		}
 		pluginRoots = append(pluginRoots, dir)
 	}
-	if len(roots) == 0 && len(pluginRoots) == 0 {
+	if len(roots) == 0 && len(pluginRoots) == 0 && len(extraRoots) == 0 {
 		return nil
 	}
 
@@ -930,31 +918,29 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, warnf func(s
 			if len(scopeDirs) > 0 {
 				setManifestConfig(m, "scopeDirs", scopeDirs)
 			}
-			// 写入目标是**绝对路径**(技能这一层没有虚拟根):工作区那份写
-			// <工作区>/.ada/skills,fs-local 靠可写白名单放行这一处。
+			// 写入目标都是**绝对路径**(技能这一层没有虚拟根),fs-local 靠可写白名单放行。
 			if sc.Workspace != "" {
-				setManifestConfig(m, "scaffold", filepath.ToSlash(sc.Workspace))
+				setManifestConfig(m, "scaffoldWorkspace", filepath.ToSlash(sc.Workspace))
 			}
-			// bot 作用域只在私有目录确实落在本工作区时可写:任务副本把私有目录
-			// 指到基准工作区时,那份不属于这次会话,写进去会让别人也看见。
-			if withinPath(sc.Root, sc.BotRoot) {
-				setManifestConfig(m, "scaffoldBotRoot", filepath.ToSlash(sc.BotRoot))
+			if sc.Bot != "" {
+				setManifestConfig(m, "scaffoldBot", filepath.ToSlash(sc.Bot))
 			}
-			if sc.BotID != "" {
-				setManifestConfig(m, "selfBot", sc.BotID)
+			if sc.Team != "" {
+				setManifestConfig(m, "scaffoldTeam", filepath.ToSlash(sc.Team))
 			}
 		case m.ID == "fs-local":
 			all := append(append([]string(nil), roots...), pluginRoots...)
+			all = append(all, extraRoots...)
 			setManifestConfig(m, "readRoots", all)
-			// 可写白名单与只读白名单对称:只有宿主算出来的这两处技能目录可写,
-			// 工作区其余位置仍走 /workspace 的虚拟根与沙箱策略。
-			writable := make([]string, 0, 2)
-			if sc.Workspace != "" {
-				writable = append(writable, sc.Workspace)
+			// 可写白名单与只读白名单对称:技能目录 + 家目录里那几个清单目录可写,
+			// 项目目录其余位置仍走 /workspace 的虚拟根与沙箱策略。
+			writable := make([]string, 0, 4)
+			for _, d := range []string{sc.Workspace, sc.Bot, sc.Team} {
+				if d != "" {
+					writable = append(writable, d)
+				}
 			}
-			if withinPath(sc.Root, sc.BotRoot) {
-				writable = append(writable, sc.BotRoot)
-			}
+			writable = append(writable, extraRoots...)
 			if len(writable) > 0 {
 				setManifestConfig(m, "writeRoots", writable)
 			}

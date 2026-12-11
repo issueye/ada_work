@@ -22,7 +22,7 @@ func baseSkillManifest(skills ...Skill) *PluginManifest {
 func TestSkillScopePlaceholdersAccepted(t *testing.T) {
 	for _, ph := range []string{
 		GlobalPathPlaceholder, WorkspacePathPlaceholder,
-		BotPathPlaceholder, WorkspaceBotPathPlaceholder,
+		BotPathPlaceholder, TeamPathPlaceholder,
 	} {
 		m := baseSkillManifest(Skill{Name: "技能", Path: ph + "/demo/SKILL.md"})
 		if err := m.ValidateAgent(); err != nil {

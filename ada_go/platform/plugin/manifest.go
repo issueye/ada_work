@@ -55,13 +55,13 @@ type Skill = ada_plugin.Skill
 // PluginPathPlaceholder 在技能路径里代表插件目录的绝对路径。
 const PluginPathPlaceholder = ada_plugin.PluginPathPlaceholder
 
-// 技能作用域的路径占位符(默认都落在 .ada 下)。宿主展开成绝对路径,
-// 技能这一层不再有虚拟根;契约见 ada_plugin.SkillPathPlaceholders。
+// 技能作用域的路径占位符:全局 / 机器人(家目录)/ 项目组(家目录)/ 项目目录。
+// 宿主展开成绝对路径,技能这一层不再有虚拟根;契约见 ada_plugin.SkillPathPlaceholders。
 const (
-	GlobalPathPlaceholder       = ada_plugin.GlobalPathPlaceholder
-	WorkspacePathPlaceholder    = ada_plugin.WorkspacePathPlaceholder
-	BotPathPlaceholder          = ada_plugin.BotPathPlaceholder
-	WorkspaceBotPathPlaceholder = ada_plugin.WorkspaceBotPathPlaceholder
+	GlobalPathPlaceholder    = ada_plugin.GlobalPathPlaceholder
+	WorkspacePathPlaceholder = ada_plugin.WorkspacePathPlaceholder
+	BotPathPlaceholder       = ada_plugin.BotPathPlaceholder
+	TeamPathPlaceholder      = ada_plugin.TeamPathPlaceholder
 )
 
 // Parse 解析一份清单。dir 用于回填来源目录(可为空)。

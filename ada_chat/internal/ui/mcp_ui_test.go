@@ -6,7 +6,6 @@ package ui_test
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -50,20 +49,19 @@ func TestMCPModalLayout(t *testing.T) {
 	}))
 	defer probe.Close()
 
-	if err := os.MkdirAll(filepath.Join(dir, ".ada"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	a := &app.App{ActiveID: 1}
+	a.Bots = []*app.Bot{{ID: 1, Name: "bot", Workspace: dir}}
+	a.Sessions = []*app.Session{{ID: 1, BotID: 1}}
 	raw, _ := json.Marshal(map[string]any{"servers": map[string]any{
 		"adago_design": map[string]any{"url": probe.URL},
 		"filesystem":   map[string]any{"command": "npx", "args": []any{"-y", "server"}},
 	}})
-	if err := os.WriteFile(filepath.Join(dir, ".ada", "mcp.json"), raw, 0o600); err != nil {
+	if err := os.MkdirAll(a.BotDataDir(1), 0o755); err != nil {
 		t.Fatal(err)
 	}
-
-	a := &app.App{ActiveID: 1}
-	a.Bots = []*app.Bot{{ID: 1, Name: "bot", Workspace: dir}}
-	a.Sessions = []*app.Session{{ID: 1, BotID: 1}}
+	if err := os.WriteFile(a.BotMCPFile(1), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	h, err := plugins.New(a, func(fn func()) { fn() })
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
@@ -117,7 +115,7 @@ func TestMCPModalLayout(t *testing.T) {
 			Enabled *bool `json:"enabled"`
 		} `json:"servers"`
 	}
-	data, err := os.ReadFile(filepath.Join(dir, ".ada", "mcp.json"))
+	data, err := os.ReadFile(a.BotMCPFile(1))
 	if err != nil {
 		t.Fatal(err)
 	}

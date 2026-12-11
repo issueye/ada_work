@@ -200,7 +200,7 @@ func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 	if in.SharePlugins == nil || *in.SharePlugins {
 		t.SharePlugins = true
 	}
-	if err := ensureTeamDirs(t); err != nil {
+	if err := a.ensureTeamDirs(t); err != nil {
 		return nil, err
 	}
 	a.Teams = append(a.Teams, t)
@@ -267,8 +267,8 @@ func (a *App) DeleteTeam(id int) error {
 					}
 				}
 			}
-			_ = os.RemoveAll(teamTaskCopyDir(t, task.ID))
-			_ = os.RemoveAll(teamTaskDir(t, task.ID))
+			_ = os.RemoveAll(a.TeamCopyDir(t.ID, task.ID))
+			_ = os.RemoveAll(a.TeamTaskDir(t.ID, task.ID))
 			a.closeTeamTaskWait(task)
 		}
 		tasks := a.Tasks[:0]
@@ -317,7 +317,7 @@ func (a *App) SetTeamWorkspace(id int, workspace string) error {
 		return err
 	}
 	t.Workspace = ws
-	if err := ensureTeamDirs(t); err != nil {
+	if err := a.ensureTeamDirs(t); err != nil {
 		return err
 	}
 	t.UpdatedAt = a.now()

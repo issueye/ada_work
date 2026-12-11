@@ -17,6 +17,11 @@ import (
 
 // mountSkillHelper 挂载 seam-tools + fs-local(临时工作区)+ skill-helper(TS)。
 // cfg 可选:不给时用清单默认配置(不注入技能清单)。
+// skillTestHome 是测试里的家目录约定:bats/21 与 teams/3 两处技能目录,
+// 与生产 (BotSkillDir/TeamSkillDir) 同形,便于断言。
+func skillTestHome(workspace string) string {
+	return filepath.Join(workspace, "home")
+}
 func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*kernel.App, *tools.Registry) {
 	t.Helper()
 	app := kernel.New(kernel.Options{})
@@ -27,10 +32,14 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	// (生产里由 applySkillScopes 注入,见 platform/host/cli)。
 	// 插件技能目录同样在虚拟根之外:生产的 readRoots 里也含 <插件目录>/skills,
 	// 测试用 fsReadRoots 补上这一段。
+	home := skillTestHome(workspace)
+	botSkills := filepath.Join(home, "bots", "21", "skills")
+	teamSkills := filepath.Join(home, "teams", "3", "skills")
 	readRoots := []string{
 		filepath.Join(workspace, ".ada", "skills"),
-		filepath.Join(workspace, ".ada", "skills"),
-		filepath.Join(workspace, ".ada", "bot-skills"),
+		filepath.Join(workspace, "skills"),
+		botSkills,
+		teamSkills,
 	}
 	if len(cfg) > 0 {
 		if extra, ok := cfg[0]["fsReadRoots"].([]string); ok {
@@ -44,7 +53,8 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 		"readRoots": readRoots,
 		"writeRoots": []string{
 			filepath.Join(workspace, ".ada", "skills"),
-			filepath.Join(workspace, ".ada", "bot-skills"),
+			botSkills,
+			teamSkills,
 		},
 	})
 
@@ -76,21 +86,22 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	// bot 目录按生产的布局:<ws>/.ada/bot-skills/<机器人 id>。
 	if _, ok := conf["scopeDirs"]; !ok {
 		conf["scopeDirs"] = []map[string]any{
-			{"scope": "bot", "dir": filepath.Join(workspace, ".ada", "bot-skills", "21")},
+			{"scope": "bot", "dir": botSkills},
+			{"scope": "team", "dir": teamSkills},
 			{"scope": "workspace", "dir": filepath.Join(workspace, ".ada", "skills")},
 		}
 	}
 	// 写入目标是绝对路径(技能这一层没有虚拟根):生产里由 applySkillScopes 注入,
 	// 测试按工作区推出来,并让 fs-local 的可写白名单覆盖它。
 	scaffold := filepath.Join(workspace, ".ada", "skills")
-	if _, ok := conf["scaffold"]; !ok {
-		conf["scaffold"] = scaffold
+	if _, ok := conf["scaffoldWorkspace"]; !ok {
+		conf["scaffoldWorkspace"] = scaffold
 	}
-	if _, ok := conf["scaffoldBotRoot"]; !ok {
-		conf["scaffoldBotRoot"] = filepath.Join(workspace, ".ada", "bot-skills")
+	if _, ok := conf["scaffoldBot"]; !ok {
+		conf["scaffoldBot"] = botSkills
 	}
-	if _, ok := conf["selfBot"]; !ok {
-		conf["selfBot"] = "21"
+	if _, ok := conf["scaffoldTeam"]; !ok {
+		conf["scaffoldTeam"] = teamSkills
 	}
 	f, err := app.Plugin(p, kernel.NewConfig(conf))
 	if err != nil {
@@ -293,21 +304,23 @@ func TestSkillHelperScaffold(t *testing.T) {
 	callSkillExpectError(t, reg, "skill_scaffold", map[string]any{"name": "PDF tools"}, "已存在")
 }
 
-// TestSkillHelperScaffoldBotScope 守住「只给某个机器人」:技能落在
-// <ws>/.ada/bot-skills/<机器人id>,id 带 bot/ 前缀,工作区作用域看不到它。
+// TestSkillHelperScaffoldBotScope 守住「只给当前机器人」与「给整个项目组」:
+// 技能落在**家目录**(bot 进 bots/<id>/skills、team 进 teams/<id>/skills),
+// id 带 bot/ 与 team/ 前缀,项目作用域看不到它们。
 func TestSkillHelperScaffoldBotScope(t *testing.T) {
 	ws := t.TempDir()
 	_, reg := mountSkillHelper(t, ws)
+	home := skillTestHome(ws)
 
 	res := pluginCall(t, reg, "skill_scaffold", map[string]any{
 		"name": "机器人专用", "id": "bot-only", "description": "只给开发助手", "scope": "bot",
 	})
-	if got := resultText(res); !strings.Contains(got, "bot/bot-only") || !strings.Contains(got, "21") {
+	if got := resultText(res); !strings.Contains(got, "bot/bot-only") {
 		t.Fatalf("bot 作用域创建结果不对: %q", got)
 	}
-	path := filepath.Join(ws, ".ada", "bot-skills", "21", "bot-only", "SKILL.md")
+	path := filepath.Join(home, "bots", "21", "skills", "bot-only", "SKILL.md")
 	if _, err := os.ReadFile(path); err != nil {
-		t.Fatalf("bot 私有技能没有落到 .ada/bot-skills/<id>: %v", err)
+		t.Fatalf("bot 私有技能没有落到家目录 skills/: %v", err)
 	}
 
 	res = pluginCall(t, reg, "skill_list", map[string]any{"query": "机器人专用"})
@@ -315,19 +328,19 @@ func TestSkillHelperScaffoldBotScope(t *testing.T) {
 		t.Fatalf("bot 作用域技能应出现在清单里: %q", got)
 	}
 
-	// 显式指定别的机器人:落到对方的私有目录。
+	// team 作用域:写组家目录,组里所有成员共享。
 	pluginCall(t, reg, "skill_scaffold", map[string]any{
-		"name": "给另一个机器人", "id": "for-other", "scope": "bot", "bot": "22",
+		"name": "组共享", "id": "team-only", "scope": "team",
 	})
-	other := filepath.Join(ws, ".ada", "bot-skills", "22", "for-other", "SKILL.md")
-	if _, err := os.ReadFile(other); err != nil {
-		t.Fatalf("应写到目标机器人的私有目录: %v", err)
+	teamPath := filepath.Join(home, "teams", "3", "skills", "team-only", "SKILL.md")
+	if _, err := os.ReadFile(teamPath); err != nil {
+		t.Fatalf("team 技能应写进组家目录: %v", err)
 	}
 
-	// 不可写时只报错,不偷偷写到工作区作用域。
-	_, noWrite := mountSkillHelper(t, ws, map[string]any{"scaffoldBotRoot": "", "selfBot": ""})
+	// 不可写时只报错,不偷偷写到项目作用域。
+	_, noWrite := mountSkillHelper(t, ws, map[string]any{"scaffoldBot": "", "scaffoldTeam": ""})
 	callSkillExpectError(t, noWrite, "skill_scaffold", map[string]any{"name": "x", "scope": "bot"}, "不可写")
-	callSkillExpectError(t, noWrite, "skill_scaffold", map[string]any{"name": "y", "scope": "bot", "bot": "21"}, "不可写")
+	callSkillExpectError(t, noWrite, "skill_scaffold", map[string]any{"name": "y", "scope": "team"}, "不可写")
 }
 
 // TestSkillHelperAutoInject 守住 autoInject:打开后每轮请求都带技能清单,

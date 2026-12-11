@@ -31,14 +31,6 @@ type teamCopyManifest struct {
 	Files  map[string]teamCopyEntry `json:"files"`
 }
 
-func teamTaskDir(t *Team, taskID int) string {
-	return filepath.Join(teamMemoryDir(t), "tasks", fmt.Sprintf("%d", taskID))
-}
-
-func teamTaskCopyDir(t *Team, taskID int) string {
-	return filepath.Join(teamMemoryDir(t), "copies", fmt.Sprintf("task-%d", taskID))
-}
-
 func teamCopyExcluded(name string) bool {
 	return teamCopySkipDirs[name]
 }
@@ -52,7 +44,7 @@ func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 		return fmt.Errorf("项目组或任务不存在")
 	}
 	src := t.Workspace
-	dst := teamTaskCopyDir(t, task.ID)
+	dst := a.TeamCopyDir(t.ID, task.ID)
 	if err := os.RemoveAll(dst); err != nil {
 		return fmt.Errorf("清理旧任务副本失败: %w", err)
 	}
@@ -110,21 +102,8 @@ func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 		_ = os.RemoveAll(dst)
 		return err
 	}
-	// skills 单独复制：.ada 被整体排除，但技能要能在任务里被发现。
-	if srcSkills := filepath.Join(src, ".ada", "skills"); dirExists(srcSkills) {
-		if err := copyTree(srcSkills, filepath.Join(dst, ".ada", "skills")); err != nil {
-			_ = os.RemoveAll(dst)
-			return err
-		}
-	}
-	// 机器人私有技能同理：副本里看不到自己的私有技能，任务中的 skill_list 会少东西。
-	// 整棵复制（含其它机器人的子目录）：副本不该因为「我是谁」而看不到已装载的技能。
-	if srcBotSkills := BotSkillRoot(src); dirExists(srcBotSkills) {
-		if err := copyTree(srcBotSkills, BotSkillRoot(dst)); err != nil {
-			_ = os.RemoveAll(dst)
-			return err
-		}
-	}
+	// 技能不再跟着副本走:项目技能照旧在项目里(上来就复制了 .ada/skills),
+	// 组与机器人的技能在家目录,副本里的进程按绝对路径直接读同一份。
 	// 项目自带的插件也要进副本，否则任务进程看不到 .ada/plugins 里的工具。
 	if srcPlugins := filepath.Join(src, ".ada", "plugins"); dirExists(srcPlugins) {
 		if err := copyTree(srcPlugins, filepath.Join(dst, ".ada", "plugins")); err != nil {
@@ -132,23 +111,10 @@ func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 			return err
 		}
 	}
-	// 个人记忆物化到任务工作区；任务结束后再合并回权威文件。
-	private := teamPersonalMemoryPath(t, task.BotID)
-	if data, rerr := os.ReadFile(private); rerr == nil {
-		if err := writeFileAtomic(filepath.Join(dst, ".ada", "memory.json"), data); err != nil {
-			_ = os.RemoveAll(dst)
-			return err
-		}
-	}
-	// MCP 配置物化到副本；任务里的 mcp-client 不能去读团队基准目录。
-	if data, rerr := os.ReadFile(filepath.Join(src, ".ada", "mcp.json")); rerr == nil {
-		if err := writeFileAtomic(filepath.Join(dst, ".ada", "mcp.json"), data); err != nil {
-			_ = os.RemoveAll(dst)
-			return err
-		}
-	}
+	// 记忆与 MCP 也不再物化:任务进程直接读写家目录里的那一份
+	// (见 supervisor 注入的 ADA_ACP_MEMORY_FILE / ADA_ACP_MCP_FILE)。
 	body, _ := json.MarshalIndent(manifest, "", "  ")
-	if err := writeFileAtomic(filepath.Join(teamTaskDir(t, task.ID), "base.json"), body); err != nil {
+	if err := writeFileAtomic(filepath.Join(a.TeamTaskDir(t.ID, task.ID), "base.json"), body); err != nil {
 		_ = os.RemoveAll(dst)
 		return err
 	}
@@ -165,7 +131,7 @@ func (a *App) snapshotSharedTaskBase(t *Team, task *TeamTask) error {
 	}
 	manifest := teamCopyManifest{Source: t.Workspace, Files: files}
 	body, _ := json.MarshalIndent(manifest, "", "  ")
-	return writeFileAtomic(filepath.Join(teamTaskDir(t, task.ID), "base.json"), body)
+	return writeFileAtomic(filepath.Join(a.TeamTaskDir(t.ID, task.ID), "base.json"), body)
 }
 
 func (a *App) checkSharedTaskChanges(t *Team, task *TeamTask) {
@@ -173,7 +139,7 @@ func (a *App) checkSharedTaskChanges(t *Team, task *TeamTask) {
 		return
 	}
 	base := teamCopyManifest{Files: map[string]teamCopyEntry{}}
-	if raw, err := os.ReadFile(filepath.Join(teamTaskDir(t, task.ID), "base.json")); err == nil {
+	if raw, err := os.ReadFile(filepath.Join(a.TeamTaskDir(t.ID, task.ID), "base.json")); err == nil {
 		_ = json.Unmarshal(raw, &base)
 	}
 	if base.Files == nil {
@@ -276,7 +242,7 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 		}
 	}()
 	manifest := teamCopyManifest{Files: map[string]teamCopyEntry{}}
-	if raw, err := os.ReadFile(filepath.Join(teamTaskDir(t, task.ID), "base.json")); err == nil {
+	if raw, err := os.ReadFile(filepath.Join(a.TeamTaskDir(t.ID, task.ID), "base.json")); err == nil {
 		_ = json.Unmarshal(raw, &manifest)
 	}
 	if manifest.Files == nil {
@@ -366,7 +332,7 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 	} else {
 		task.MergeStatus = TeamMergeApplied
 	}
-	a.syncPersonalMemoryFromCopy(t, task)
+	// 个人记忆不再从副本读回:任务进程直接写家目录里的那一份。
 }
 
 func teamTaskCanApply(rel string) bool {
@@ -408,20 +374,6 @@ func matchTeamWriteSet(rel string, patterns []string) bool {
 		}
 	}
 	return false
-}
-
-func (a *App) syncPersonalMemoryFromCopy(t *Team, task *TeamTask) {
-	copyPath := filepath.Join(task.CopyPath, ".ada", "memory.json")
-	copyRaw, err := os.ReadFile(copyPath)
-	if err != nil {
-		return
-	}
-	privatePath := teamPersonalMemoryPath(t, task.BotID)
-	privateRaw, _ := os.ReadFile(privatePath)
-	merged := mergeMemoryJSON(privateRaw, copyRaw)
-	if len(merged) > 0 {
-		_ = writeFileAtomic(privatePath, merged)
-	}
 }
 
 // mergeMemoryJSON 按 records[].id/updatedAt 合并两份 memory-helper 文件。

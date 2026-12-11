@@ -1,7 +1,7 @@
 # 机器人/项目组私有目录与工作区解绑（设计）
 
-> 状态：**设计定稿（2026-12-11）** — 决策 1/2/4 已拍板（方案 A、家目录根用户可选、项目级 `.ada` 保留）；
-> 决策 3/5/6 按 §9 的建议默认，实施到那一步再确认。
+> 状态：**已实现（2026-12-11）** — 方案 A 落地：技能/记忆/MCP/任务/定时任务都在家目录，
+> 项目级 `.ada` 保留在项目里，启动时一次性迁移旧数据。决策 3（无项目目录）与 6（会话拆分）未做，见 §11。
 > 相关：[team.md](team.md) §4 共享资源模型、`internal/app/skill_scope.go`、`platform/host/cli` 的技能作用域
 > 结论先行：走**方案 A**（cwd 仍是项目目录，家目录走绝对路径注入，改动面最小）；
 > 方案 B 更彻底，但要改 `ada:fs` 的虚拟根语义，见 §4。
@@ -75,15 +75,14 @@
   home/                                   # 新增:家目录根(可自定义)
     bots/<botID>/
       skills/<技能>/SKILL.md               # 私有技能(替代 .ada/bot-skills/<id>)
-      memory.json                         # 个人长期记忆
-      mcp.json                            # MCP 配置
-      tasks.json                          # 任务清单
-      schedules.json                      # 定时任务
-      sessions/                           # agent 侧 session-jsonl(可选)
+      data/memory.json                    # 个人长期记忆
+      data/mcp.json                       # MCP 配置
+      data/tasks.json                     # 任务清单
+      data/schedules.json                 # 定时任务
       plugins/                            # 机器人自带插件(可选,见决策 4)
     teams/<teamID>/
       skills/                             # 组内共享技能
-      memory.json / MEMORY.md             # 团队记忆
+      memory.json / MEMORY.md             # 团队记忆(直接放组家目录根,没有 data/)
       mcp.json                            # 共享 MCP
       plugins/                            # 共享插件
       tasks/<id>/{brief.md,meta.json,result.md,...}
@@ -241,9 +240,9 @@ P1 之前是纯增量：不注入新变量时行为与今天完全一致，可�
 | 1 | 走哪个路线 | **方案 A**（cwd=项目，家目录走绝对路径） | `/workspace` 语义不动，改动集中在宿主注入的 5 个路径；可随时回退 |
 | 2 | 家目录根默认放哪 | **用户可选，默认 `<配置目录>/ada_chat/home/`**（设置页「数据目录」，与 `Prefs.BotRoot` 合并） | 配置目录常在 C 盘，机器人数据（含任务副本）应该能挪到工作盘 |
 | 4 | 项目级 `.ada` 留不留 | **保留在项目里**，解绑只管机器人级数据 | 项目自带插件/技能是「这个工程的开发环境」，跟着仓库走才对 |
-| 3 | 机器人能不能没有项目目录 | 待定（建议允许 + 「临时目录」兜底） | 会影响新建机器人的第一步，放到 P4 再定 |
-| 5 | 技能作用域重排 | 待定（建议 全局/团队/机器人(+项目)） | 会碰 ada_go 的技能占位符契约，P3 之后单独做 |
-| 6 | 会话历史拆不拆 | 待定（建议先不动，仍放 `state.json`） | 与解绑无关，单独一次改造更安全 |
+| 3 | 机器人能不能没有项目目录 | **未做**（仍需项目目录） | 新建机器人第一步要选目录；想放开得先定「无项目时 /workspace 落哪」，留到下一轮 |
+| 5 | 技能作用域重排 | **已做**：global / bot / team / workspace / plugin，`${TEAM_PATH}` 新增、`${WORKSPACE_BOT_PATH}` 移除 | 团队共享技能进组家目录，项目技能留在项目里 |
+| 6 | 会话历史拆不拆 | **未做**（仍放 `state.json`） | 与解绑无关，单独一次改造更安全 |
 
 ## 10. 风险与边界
 
@@ -255,3 +254,23 @@ P1 之前是纯增量：不注入新变量时行为与今天完全一致，可�
 - **Windows 路径大小写/中文**：家目录 root 的用户可配置，必须用 `filepath` 全链路，不能拼字符串。
 - **与「全局技能」重复**：全局技能已经在家目录根旁边，布局上要一次说清三层关系，别做出四套。
 - **迁移不可逆的风险**：只改名不删，且写审计文件；默认不在后台静默删任何东西。
+
+## 11. 实施记录（2026-12-11）
+
+已落地（方案 A）：
+
+| 位置 | 变化 |
+|---|---|
+| `ada_chat/internal/app/home.go` | 家目录路径层：`HomeRoot` / `BotHome` / `TeamHome` 与全部派生路径；`Prefs.HomeRoot` 可自定义 |
+| `skill_scope.go` / `capabilities.go` | 技能发现改成「项目 + 组 + 机器人」三层；缓存按目录集合，失效一次清空 |
+| `supervisor.baseEnv` | 注入 `ADA_SKILL_BOT` / `ADA_SKILL_TEAM` / 四份清单绝对路径 / 三处插件目录；去掉 `ADA_SKILL_BOT_ROOT`、`ADA_BOT_ID`、团队固定停用 |
+| `app/team_*` / `app/schedules.go` / `plugins/{task,mcp,schedule}.go` | 团队记忆、任务产物、副本、清单全部改读家目录 |
+| `app/team_copy.go` | 删掉「个人记忆物化到副本」「结束读回合并」40 行；副本不再复制技能 |
+| `app/bot_bundle.go` | 包升 v2 = 家目录整棵（`files/data/*`、`files/skills/*`、`files/plugins/*`），MCP 仍不进包；导入不再问目标文件夹 |
+| `app/migrate.go` | 启动时一次性把旧 `<项目目录>/.ada` 搬进家目录；共用目录不抢共享清单；只搬不复制 |
+| `ada_go/platform/host/cli` | `envOverrides` 认四份清单(必须是绝对路径)并把父目录加进 fs 白名单；技能作用域 5 层、`${TEAM_PATH}` |
+| `ada_go` 插件 | `task-helper` / `schedule-helper` 接受 `file` 配置；`skill-helper` 的 scope 变 `workspace/bot/team`，写入目录 `scaffoldWorkspace/scaffoldBot/scaffoldTeam` |
+| `ada_plugin` | 占位符：新增 `${TEAM_PATH}`，删除 `${WORKSPACE_BOT_PATH}` |
+
+未做：机器人「没有项目目录」（决策 3）、会话历史按机器人拆分（决策 6）、
+家目录迁移的图形化回顾（迁移目前静默进行，日志进 `ada_chat` 运行日志）。

@@ -65,7 +65,7 @@ examples/memory-ts/
 }
 ```
 
-文件是单文档 JSON(默认 `/workspace/.ada/memory.json`,即工作区下 `.ada/memory.json`):
+文件是单文档 JSON(桌面宿主注入家目录的绝对路径 `<家目录>/bots/<botID>/data/memory.json`;单独跑 agent 时缺省 `/workspace/.ada/memory.json`):
 
 ```json
 {"version":1,"updatedAt":"...","records":[...]}
@@ -114,7 +114,7 @@ preset 里对 `memory-helper` 的 patch 会作为 `apply(ctx, config)` 的第二
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `path` | `/workspace/.ada/memory.json` | 记忆文件虚拟路径;相对路径挂到 `/workspace` |
+| `path` | `/workspace/.ada/memory.json` | 记忆文件路径;宿主注入**绝对路径**,缺省是虚拟路径(相对路径挂到 `/workspace`) |
 | `maxRecords` | 2000(50–10000) | 记录上限 |
 | `maxTextChars` | 4000(100–20000) | 单条正文上限 |
 | `searchLimit` | 8(1–50) | `memory_search` 默认条数 |

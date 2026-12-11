@@ -181,6 +181,8 @@ func (a *App) restore() {
 	a.Teams, a.Tasks = st.Teams, st.Tasks
 	a.ActiveID, a.Workspace = st.ActiveID, st.Workspace
 	a.normalizeRestored()
+	// 解绑工作区之前的数据还在 <项目目录>/.ada 里,搬一次家(幂等,失败不阻塞启动)。
+	a.migrateLegacyHomes()
 }
 
 // normalizeRestored 把落盘状态里的瞬时字段改成「重启后」的样子，并重建 id 计数。

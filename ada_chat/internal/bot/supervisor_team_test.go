@@ -8,8 +8,8 @@ import (
 	"ada_chat/internal/app"
 )
 
-// TestBaseEnvUsesTeamWorkspace 守住团队成员进程的 cwd/env 使用项目组基准工作区，
-// 而不是机器人自己的原工作区。
+// TestBaseEnvUsesTeamWorkspace 守住团队成员进程的 cwd/env:项目目录仍是组基准工作区,
+// 但技能/记忆/MCP/清单都指向**家目录**,不再落在工作区的 .ada 里。
 func TestBaseEnvUsesTeamWorkspace(t *testing.T) {
 	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
 	defer restore()
@@ -30,33 +30,45 @@ func TestBaseEnvUsesTeamWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := a.BotByID(1)
-	if got := envValue(sup.baseEnv(b), EnvWorkspace); got != ws {
+	env := sup.baseEnv(b)
+	if got := envValue(env, EnvWorkspace); got != ws {
 		t.Fatalf("团队成员应注入项目组工作区, got %q", got)
 	}
-	if got := envValue(sup.baseEnv(b), "ADA_ACP_MEMORY_FILE"); !strings.Contains(got, "private-1.json") {
-		t.Fatalf("团队成员应注入私有记忆路径, got %q", got)
+	if got := envValue(env, "ADA_SKILL_TEAM"); got != a.TeamSkillDir(team.ID) {
+		t.Fatalf("组技能目录应在组家目录, got %q", got)
 	}
-	if got := envValue(sup.baseEnv(b), "ADA_ACP_DISABLE_PLUGINS"); !strings.Contains(got, "task-helper") {
-		t.Fatalf("团队成员应禁用共享任务文件工具, got %q", got)
+	if got := envValue(env, "ADA_SKILL_BOT"); got != a.BotSkillDir(1) {
+		t.Fatalf("私有技能目录应在机器人家目录, got %q", got)
 	}
-	if got := envValue(sup.baseEnv(b), "ADA_ACP_PLUGIN_DIRS"); got != filepath.Join(ws, ".ada", "plugins") {
-		t.Fatalf("团队插件目录不对, got %q", got)
+	if got := envValue(env, "ADA_ACP_MEMORY_FILE"); got != a.BotMemoryFile(1) {
+		t.Fatalf("成员个人记忆应在自己家目录, got %q", got)
 	}
-	if got := envValue(sup.baseEnv(b), "ADA_ACP_MCP_FILE"); got != filepath.Join(ws, ".ada", "mcp.json") {
-		t.Fatalf("团队 MCP 文件不对, got %q", got)
+	if got := envValue(env, "ADA_ACP_MCP_FILE"); got != a.TeamMCPFile(team.ID) {
+		t.Fatalf("团队 MCP 应在组家目录, got %q", got)
 	}
-	copyPath := filepath.Join(ws, ".ada", "team", "copies", "task-9")
+	if got := envValue(env, "ADA_ACP_DISABLE_PLUGINS"); got != "" {
+		t.Fatalf("成员不再被固定停用任务插件, got %q", got)
+	}
+	dirs := envValue(env, "ADA_ACP_PLUGIN_DIRS")
+	for _, want := range []string{
+		filepath.Join(ws, ".ada", "plugins"), // 项目自带
+		a.TeamPluginsDir(team.ID),            // 组共享
+		a.BotPluginsDir(1),                   // 机器人自带
+	} {
+		if !strings.Contains(dirs, want) {
+			t.Fatalf("插件目录应含 %q, got %q", want, dirs)
+		}
+	}
+
+	// 任务实例:项目目录(副本)cwd 变,家目录里的清单不变。
 	clone := *b
 	clone.TaskID = 9
-	clone.TaskWorkspace = copyPath
-	if got := envValue(sup.baseEnv(&clone), EnvWorkspace); got != copyPath {
+	clone.TaskWorkspace = a.TeamCopyDir(team.ID, 9)
+	if got := envValue(sup.baseEnv(&clone), EnvWorkspace); got != clone.TaskWorkspace {
 		t.Fatalf("任务实例应使用任务副本 cwd, got %q", got)
 	}
-	if got := envValue(sup.baseEnv(&clone), "ADA_ACP_PLUGIN_DIRS"); got != filepath.Join(copyPath, ".ada", "plugins") {
-		t.Fatalf("任务实例插件目录应指向副本, got %q", got)
-	}
-	if got := envValue(sup.baseEnv(&clone), "ADA_ACP_MEMORY_FILE"); got != "" {
-		t.Fatalf("copy 任务不应注入 shared 私有记忆路径, got %q", got)
+	if got := envValue(sup.baseEnv(&clone), "ADA_ACP_MEMORY_FILE"); got != a.BotMemoryFile(1) {
+		t.Fatalf("任务实例也应读写家目录里的记忆, got %q", got)
 	}
 	if app.InstanceKey(&clone) == app.InstanceKey(b) {
 		t.Fatal("任务实例的 InstanceKey 应带 task 维度")

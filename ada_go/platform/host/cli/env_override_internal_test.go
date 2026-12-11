@@ -17,14 +17,20 @@ func TestEnvOverrides(t *testing.T) {
 		{ID: "task-helper"},
 		{ID: "text-helper"},
 	}
+	home := t.TempDir()
+	memFile := filepath.Join(home, "memory.json")
 	env := map[string]string{
-		"ADA_ACP_MEMORY_FILE":     "/workspace/.ada/team/memory/private-3.json",
+		"ADA_ACP_MEMORY_FILE":     memFile,
 		"ADA_ACP_DISABLE_PLUGINS": "task-helper, text-helper",
 	}
-	if err := envOverrides(manifests, func(k string) string { return env[k] }); err != nil {
+	dirs, err := envOverrides(manifests, func(k string) string { return env[k] })
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := manifests[0].Config["path"]; got != env["ADA_ACP_MEMORY_FILE"] {
+	if len(dirs) != 1 || dirs[0] != filepath.Dir(env["ADA_ACP_MEMORY_FILE"]) {
+		t.Fatalf("家目录清单应回报所在目录: %+v", dirs)
+	}
+	if got := manifests[0].Config["path"]; got != memFile {
 		t.Fatalf("memory-helper.path 没被覆盖: %#v", manifests[0].Config)
 	}
 	if manifests[0].Config["autoRecall"] != true {
@@ -34,7 +40,7 @@ func TestEnvOverrides(t *testing.T) {
 		t.Fatalf("disable 没生效: %#v %#v", manifests[1], manifests[2])
 	}
 
-	if err := envOverrides(manifests, func(k string) string {
+	if _, err := envOverrides(manifests, func(k string) string {
 		if k == "ADA_ACP_DISABLE_PLUGINS" {
 			return "missing-helper"
 		}
@@ -46,15 +52,16 @@ func TestEnvOverrides(t *testing.T) {
 
 func TestEnvOverridesMCPFile(t *testing.T) {
 	m := &plugin.Manifest{ID: "mcp-client"}
-	if err := envOverrides([]*plugin.Manifest{m}, func(k string) string {
+	mcpFile := filepath.Join(t.TempDir(), "mcp.json")
+	if _, err := envOverrides([]*plugin.Manifest{m}, func(k string) string {
 		if k == "ADA_ACP_MCP_FILE" {
-			return "/workspace/.ada/team/mcp.json"
+			return mcpFile
 		}
 		return ""
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if m.Config["file"] != "/workspace/.ada/team/mcp.json" {
+	if m.Config["file"] != mcpFile {
 		t.Fatalf("mcp-client.file 没覆盖: %#v", m.Config)
 	}
 }

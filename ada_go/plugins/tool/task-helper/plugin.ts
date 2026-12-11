@@ -1,6 +1,6 @@
 // 脚本插件示例:task-helper。
 //
-// 功能由宿主注入的 moejs 模块 `ada:fs` 提供;任务持久化在工作区 .ada/tasks.json。
+// 功能由宿主注入的 moejs 模块 `ada:fs` 提供;任务清单落在**机器人家目录**里,
 import { read, write } from "ada:fs"
 
 type Task = { id: number; title: string; priority: number; status: "open" | "done" }
@@ -10,11 +10,15 @@ type Ctx = {
   tool: (spec: ToolSpec, handler: (args: any) => any) => void
 }
 
-const FILE = "/workspace/.ada/tasks.json"
+// Config 由宿主按进程注入(ADA_ACP_TASKS_FILE):家目录里的 tasks.json。
+// 缺省值留给独立运行的 agent(没有桌面宿主的绝对路径)。
+type Config = { file?: string }
 
-function load(): Task[] {
+const DEFAULT_FILE = "/workspace/.ada/tasks.json"
+
+function load(file: string): Task[] {
   try {
-    const text = read(FILE)
+    const text = read(file)
     const parsed = JSON.parse(text)
     return Array.isArray(parsed) ? parsed : []
   } catch {
@@ -22,16 +26,17 @@ function load(): Task[] {
   }
 }
 
-function save(tasks: Task[]): void {
-  write(FILE, JSON.stringify(tasks, null, 2), true)
+function save(file: string, tasks: Task[]): void {
+  write(file, JSON.stringify(tasks, null, 2), true)
 }
 
 function render(task: Task): string {
   return `#${task.id} [${task.status}] p${task.priority} ${task.title}`
 }
 
-export function apply(ctx: Ctx): void {
-  ctx.log("task-helper-ts 装配完成")
+export function apply(ctx: Ctx, config?: Config): void {
+  const file = typeof config?.file === "string" && config.file.trim() !== "" ? config.file.trim() : DEFAULT_FILE
+  ctx.log("task-helper-ts 装配完成(file=" + file + ")")
 
   ctx.tool(
     {
@@ -52,11 +57,11 @@ export function apply(ctx: Ctx): void {
       let priority = Number(args?.priority)
       if (!Number.isFinite(priority)) priority = 3
       priority = Math.max(1, Math.min(5, Math.trunc(priority)))
-      const tasks = load()
+      const tasks = load(file)
       const id = tasks.reduce((max, t) => Math.max(max, t.id), 0) + 1
       const task: Task = { id, title, priority, status: "open" }
       tasks.push(task)
-      save(tasks)
+      save(file, tasks)
       return "已添加 " + render(task)
     },
   )
@@ -72,7 +77,7 @@ export function apply(ctx: Ctx): void {
     },
     (args: any) => {
       const includeDone = args?.includeDone === true
-      const tasks = load()
+      const tasks = load(file)
       const list = tasks.filter((t) => includeDone || t.status !== "done")
       if (list.length === 0) return "(没有任务)"
       return list.sort((a, b) => a.id - b.id).map(render).join("\n")
@@ -91,11 +96,11 @@ export function apply(ctx: Ctx): void {
     },
     (args: any) => {
       const id = Number(args?.id)
-      const tasks = load()
+      const tasks = load(file)
       const task = tasks.find((t) => t.id === id)
       if (!task) throw new Error("任务不存在: #" + id)
       task.status = "done"
-      save(tasks)
+      save(file, tasks)
       return "已完成 " + render(task)
     },
   )
@@ -112,11 +117,11 @@ export function apply(ctx: Ctx): void {
     },
     (args: any) => {
       const id = Number(args?.id)
-      const tasks = load()
+      const tasks = load(file)
       const idx = tasks.findIndex((t) => t.id === id)
       if (idx < 0) throw new Error("任务不存在: #" + id)
       const removed = tasks.splice(idx, 1)[0]
-      save(tasks)
+      save(file, tasks)
       return "已删除 " + render(removed)
     },
   )

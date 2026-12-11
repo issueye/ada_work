@@ -43,10 +43,10 @@ type PluginSkill = {
   body?: string
 }
 
-// SkillScope 是技能作用域:global(全局)、bot(这个机器人私有)、
-// workspace(这个工作区)、plugin(插件自带)。技能 id 一律带作用域前缀,
-// 同名技能可以同时存在于不同作用域,不带前缀就分不清。
-const SCOPE_ORDER = ["workspace", "bot", "global", "plugin"]
+// SkillScope 是技能作用域:global(全局)、bot(这个机器人私有,机器人家目录)、
+// team(项目组共享,组家目录)、workspace(项目目录自带)、plugin(插件自带)。
+// 技能 id 一律带作用域前缀,同名技能可以同时存在于不同作用域,不带前缀就分不清。
+const SCOPE_ORDER = ["bot", "team", "workspace", "global", "plugin"]
 
 // SkillEntry 是宿主读好的技能:名称/描述/路径/正文都由宿主提供。
 //
@@ -80,13 +80,14 @@ type Settings = {
   entries: SkillEntry[]
   // scopeDirs 是可通过 ada:fs 实时重扫的作用域目录(绝对路径)。
   scopeDirs: ScopeDir[]
-  // scaffold 是新建技能时写入的目录(**绝对路径**):技能这一层没有虚拟根,
-  // 写入靠 fs-local 的可写白名单;宿主没给就退回到工作区的旧位置。
-  scaffold: string
-  // scaffoldBotRoot 是 bot 作用域的写入根(绝对路径);空表示本会话不可写。
-  scaffoldBotRoot: string
-  // selfBot 是当前机器人 id;scope=bot 且没指定目标时用它。
-  selfBot: string
+  // 三个写入目录都是**绝对路径**:技能这一层没有虚拟根,写入靠 fs-local 的
+  // 可写白名单。宿主没给就是「这个作用域在本会话不可写」。
+  //   scaffoldWorkspace 项目目录里的 .ada/skills(跟着仓库走)
+  //   scaffoldBot       机器人家目录里的 skills
+  //   scaffoldTeam      项目组家目录里的 skills
+  scaffoldWorkspace: string
+  scaffoldBot: string
+  scaffoldTeam: string
   autoInject: boolean
   maxIndexSkills: number
   maxDescRune: number
@@ -121,13 +122,9 @@ function settingsOf(config: any): Settings {
   return {
     entries,
     scopeDirs,
-    // 兜底用旧位置(工作区里的 skills/),那是 fs 虚拟根内可写的目录;
-    // 生产里宿主总会给绝对路径(<工作区>/.ada/skills)。
-    scaffold: typeof config?.scaffold === "string" && config.scaffold.trim() !== ""
-      ? config.scaffold.trim()
-      : "/workspace/skills",
-    scaffoldBotRoot: text(config?.scaffoldBotRoot, ""),
-    selfBot: text(config?.selfBot, ""),
+    scaffoldWorkspace: text(config?.scaffoldWorkspace, "/workspace/.ada/skills"),
+    scaffoldBot: text(config?.scaffoldBot, ""),
+    scaffoldTeam: text(config?.scaffoldTeam, ""),
     autoInject: config?.autoInject === true,
     maxIndexSkills: clip(config?.maxIndexSkills, DEFAULT_INDEX_SKILLS, 1, MAX_SKILLS),
     maxDescRune: clip(config?.maxDescRune, DEFAULT_INDEX_DESC_RUNE, 0, 400),
@@ -262,7 +259,7 @@ function readScopeDir(scope: string, dir: string, skipped: string[]): SkillEntry
 
 // scanAll 把宿主给的技能与实时扫盘的结果合成一份清单。
 //
-// 每个技能的 id 都带作用域前缀(workspace/x、bot/x、global/x、plugin/x),
+// 每个技能的 id 都带作用域前缀(bot/x、team/x、workspace/x、global/x、plugin/x),
 // 所以同名技能在不同作用域下各占一行,不会互相盖住。
 //
 // 有 scopeDirs 覆盖的作用域一律以扫盘为准:宿主的清单是装配期快照,删掉或新建的
@@ -311,7 +308,7 @@ function scanAll(s: Settings): { skills: Skill[]; skipped: string[] } {
 // findSkillAll 按 id、带作用域的 id 或名称找技能。
 //
 // 只给名称/裸 id 时按 SCOPE_ORDER 选最具体的一个:同名的 workspace 版本优先于
-// bot、global、plugin——用户在工作区改过的那份就是他想要的。
+// bot、team、global、plugin——用户在工作区改过的那份就是他想要的。
 function findSkillAll(s: Settings, name: unknown): Skill {
   if (typeof name !== "string" || name.trim() === "") throw new Error("name 不能为空")
   const want = name.trim().toLowerCase()
@@ -346,7 +343,7 @@ function findSkillAll(s: Settings, name: unknown): Skill {
 function formatOne(s: Skill): string {
   const desc = s.description === "" ? "(没有描述)" : s.description
   const scope = s.id.split("/")[0]
-  const where = scope === "workspace" || scope === "bot" ? s.dir : "宿主目录,用 skill_show 读"
+  const where = scope === "workspace" || scope === "bot" || scope === "team" ? s.dir : "宿主目录,用 skill_show 读"
   return "- " + s.name + " (" + s.id + "): " + desc + "  [" + where + "]"
 }
 
@@ -568,7 +565,7 @@ export function apply(ctx: Ctx, config?: any): void {
   ctx.tool(
     {
       name: "skill_scaffold",
-      summary: "新建一个技能目录与 SKILL.md(不覆盖已有技能);scope=bot 时只给指定机器人",
+      summary: "新建一个技能目录与 SKILL.md(不覆盖已有技能);scope=bot 只给当前机器人,team 给整个项目组",
       timeoutMs: 15000,
       input: {
         type: "object",
@@ -579,14 +576,10 @@ export function apply(ctx: Ctx, config?: any): void {
           id: { type: "string", description: "目录名(可选,默认由名称生成)" },
           scope: {
             type: "string",
-            enum: ["workspace", "bot"],
+            enum: ["workspace", "bot", "team"],
             description:
-              "作用域:workspace=工作区/项目组共享(默认);bot=只给一个机器人私有," +
-              "团队里成员共享工作区时用这个才不会建到项目组作用域",
-          },
-          bot: {
-            type: "string",
-            description: "scope=bot 时的目标机器人 id(先 bot_list 查);缺省为当前机器人",
+              "作用域:workspace=这个项目自带(跟着仓库走,默认);bot=只给当前机器人(它自己的家目录);" +
+              "team=整个项目组共享(组家目录)",
           },
         },
       },
@@ -599,22 +592,19 @@ export function apply(ctx: Ctx, config?: any): void {
         throw new Error("技能目录名必须是小写字母/数字/-: " + id)
       }
       const scope = typeof args?.scope === "string" && args.scope.trim() !== "" ? args.scope.trim() : "workspace"
-      let botId = ""
-      let root = s.scaffold
+      let root = s.scaffoldWorkspace
       if (scope === "bot") {
-        botId = typeof args?.bot === "string" && args.bot.trim() !== "" ? args.bot.trim() : s.selfBot
-        if (s.scaffoldBotRoot === "") {
-          throw new Error("bot 作用域在本会话不可写:宿主没有给出属于本工作区的私有技能目录(任务副本里只读),改用 scope=workspace")
+        if (s.scaffoldBot === "") {
+          throw new Error("bot 作用域在本会话不可写:宿主没有给出当前机器人的家目录")
         }
-        if (botId === "") {
-          throw new Error("scope=bot 需要机器人 id:当前机器人身份未知,请显式给 bot=<id>(先 bot_list 查)")
+        root = s.scaffoldBot
+      } else if (scope === "team") {
+        if (s.scaffoldTeam === "") {
+          throw new Error("team 作用域在本会话不可写:当前机器人不在项目组里")
         }
-        if (!/^[a-z0-9][a-z0-9-]*$/.test(botId)) {
-          throw new Error("机器人 id 不合法: " + botId)
-        }
-        root = s.scaffoldBotRoot + "/" + botId
+        root = s.scaffoldTeam
       } else if (scope !== "workspace") {
-        throw new Error("未知作用域 " + scope + ";可用 workspace / bot")
+        throw new Error("未知作用域 " + scope + ";可用 workspace / bot / team")
       }
       const dir = root + "/" + id
       const path = dir + "/SKILL.md"
@@ -640,7 +630,7 @@ export function apply(ctx: Ctx, config?: any): void {
       } catch (err) {
         throw new Error("写入 " + path + " 失败: " + errorText(err))
       }
-      const where = scope === "bot" ? "bot/" + id + " 只给机器人 " + botId : "workspace/" + id
+      const where = scope === "bot" ? "bot/" + id + "(只给当前机器人)" : scope + "/" + id
       return "已创建技能 " + path + "(" + where + ")\n提示: skill_list 立刻能看到它(每次调用都重新扫盘);" +
         "自动注入的清单在下一次模型请求时刷新。"
     },

@@ -82,7 +82,7 @@ func TestSchedulesCRUD(t *testing.T) {
 		t.Fatalf("任务字段不符: %+v", task)
 	}
 	// 落盘路径就是 agent 读的同一份文件。
-	data, err := os.ReadFile(SchedulePath(ws))
+	data, err := os.ReadFile(a.SchedulePath(1))
 	if err != nil {
 		t.Fatalf("清单没有落盘: %v", err)
 	}
@@ -130,9 +130,9 @@ func TestSchedulesCRUD(t *testing.T) {
 // TestSchedulesReadsAgentFile 守住跨仓库格式:agent 写的 createdAt 字符串、botId/sessionId/
 // last* 字段都能被桌面端解析,status 原样透出。
 func TestSchedulesReadsAgentFile(t *testing.T) {
-	ws := t.TempDir()
-	a := &App{Bots: []*Bot{{ID: 1, Name: "小张", Workspace: ws}}}
-	if err := saveSchedules(ws, &scheduleDoc{Version: 1, Tasks: []*ScheduleTask{{
+	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
+	a := &App{Bots: []*Bot{{ID: 1, Name: "小张", Workspace: t.TempDir()}}}
+	if err := saveSchedules(a.SchedulePath(1), &scheduleDoc{Version: 1, Tasks: []*ScheduleTask{{
 		ID: "sch-agent1", Title: "agent 建的", Cron: "*/10 * * * *", Prompt: "跑一下",
 		Enabled: true, CreatedAt: time.Date(2026, 11, 28, 18, 0, 0, 0, time.Local),
 	}}}); err != nil {
@@ -236,12 +236,12 @@ func TestRunDueSchedulesCatchUpOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 把 lastRunAt 推到 5 小时前(模拟窗口关了一晚),下一次检查只补一次。
-	doc, err := loadSchedules(ws)
+	doc, err := loadSchedules(a.SchedulePath(1))
 	if err != nil || len(doc.Tasks) != 1 {
 		t.Fatalf("读清单失败: %v", err)
 	}
 	doc.Tasks[0].LastRunAt = time.Now().Add(-5 * time.Hour)
-	if err := saveSchedules(ws, doc); err != nil {
+	if err := saveSchedules(a.SchedulePath(1), doc); err != nil {
 		t.Fatal(err)
 	}
 
@@ -259,7 +259,7 @@ func TestRunDueSchedulesMarksBadCron(t *testing.T) {
 	doc := &scheduleDoc{Version: 1, Tasks: []*ScheduleTask{{
 		ID: "sch-bad", Title: "坏任务", Cron: "0 9 * *", Prompt: "x", Enabled: true,
 	}}}
-	if err := saveSchedules(ws, doc); err != nil {
+	if err := saveSchedules(a.SchedulePath(1), doc); err != nil {
 		t.Fatal(err)
 	}
 	a.runDueSchedules(time.Now())

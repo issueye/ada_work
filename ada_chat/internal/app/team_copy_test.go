@@ -188,66 +188,41 @@ func (e *taskRecordingEngine) StopTask(b *Bot, taskID int) error {
 	return nil
 }
 
-func TestCopyTaskMaterializesMCPAndSkills(t *testing.T) {
+func TestCopyTaskKeepsProjectPlugins(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
-	if err := os.MkdirAll(filepath.Join(ws, ".ada", "skills", "demo"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// 机器人私有技能也要进副本:否则成员在任务里 skill_list 会少掉自己那份。
-	botSkillDir := filepath.Join(BotSkillDir(ws, member.ID), "private-one")
-	if err := os.MkdirAll(botSkillDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(botSkillDir, "SKILL.md"), []byte("# private"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(filepath.Join(ws, ".ada", "plugins", "project-status"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(ws, ".ada", "mcp.json"), []byte(`{"servers":{}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(ws, ".ada", "skills", "demo", "SKILL.md"), []byte("# demo"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(ws, ".ada", "plugins", "project-status", "plugin.json"), []byte(`{"id":"project-status"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "物化", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "插件", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(filepath.Join(task.CopyPath, ".ada", "mcp.json")); err != nil || !strings.Contains(string(got), "servers") {
-		t.Fatalf("MCP 没物化: %v %s", err, got)
-	}
-	if got, err := os.ReadFile(filepath.Join(task.CopyPath, ".ada", "skills", "demo", "SKILL.md")); err != nil || string(got) != "# demo" {
-		t.Fatalf("skills 没复制: %v %s", err, got)
-	}
-	if got, err := os.ReadFile(filepath.Join(BotSkillDir(task.CopyPath, member.ID), "private-one", "SKILL.md")); err != nil || string(got) != "# private" {
-		t.Fatalf("bot-skills 没复制: %v %s", err, got)
-	}
 	if got, err := os.ReadFile(filepath.Join(task.CopyPath, ".ada", "plugins", "project-status", "plugin.json")); err != nil ||
 		!strings.Contains(string(got), "project-status") {
-		t.Fatalf(".ada/plugins 没复制: %v %s", err, got)
+		t.Fatalf("项目自带插件应进副本: %v %s", err, got)
+	}
+	// 家目录里的东西不复制进副本:任务进程直接读同一份家目录。
+	if _, err := os.Stat(filepath.Join(task.CopyPath, ".ada", "skills")); err == nil {
+		t.Fatal("家目录技能不该再复制进副本")
 	}
 }
 
-func TestCopyTaskMergesPersonalMemory(t *testing.T) {
+// TestTaskMemoryStaysInBotHome 守住「个人记忆不跟着副本走」:
+// 任务进程直接写家目录那份,结束后不需要读回合并。
+func TestTaskMemoryStaysInBotHome(t *testing.T) {
 	a, tm, leader, member, _ := copyTaskFixture(t)
 	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "记忆", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	copyMem := filepath.Join(task.CopyPath, ".ada", "memory.json")
-	if err := os.MkdirAll(filepath.Dir(copyMem), 0o755); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(task.CopyPath, ".ada", "memory.json")); err == nil {
+		t.Fatal("个人记忆不该物化到副本")
 	}
-	if err := os.WriteFile(copyMem, []byte(`{"version":1,"records":[{"id":"a","text":"任务里的私人记忆","updatedAt":"2026-12-07T10:00:00Z"}]}`), 0o644); err != nil {
-		t.Fatal(err)
+	if a.BotMemoryFile(member.ID) == "" || a.BotHome(member.ID) == "" {
+		t.Fatal("成员应有个家目录")
 	}
 	finishCopyTask(t, a, task, "完成")
-	private, err := os.ReadFile(teamPersonalMemoryPath(tm, member.ID))
-	if err != nil || !strings.Contains(string(private), "任务里的私人记忆") {
-		t.Fatalf("个人记忆未合并: %v %s", err, private)
-	}
 }

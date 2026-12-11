@@ -7,7 +7,6 @@ package ui_test
 // (.ada/schedules.json),而那个文件同时也是 agent 的 schedule-helper 读写的那一份。
 
 import (
-	"path/filepath"
 	"testing"
 
 	mui "github.com/egoist/mygo/ui"
@@ -55,7 +54,7 @@ func openScheduleDialog(t *testing.T, tt *mui.Tester) {
 // internal/plugins/schedule_test.go 里对 host.schedule.* 逐条验证过了
 // (含非法 cron 被拒、清单落盘、nextAt 计算)。UI 测试只负责「画出来了、能开关」。
 func TestSchedulePluginDialog(t *testing.T) {
-	a, _, tt, ws := scheduleApp(t)
+	a, _, tt, _ := scheduleApp(t)
 
 	openScheduleDialog(t, tt)
 	for _, want := range []string{"定时任务", "新建任务", "添加", "还没有定时任务"} {
@@ -64,7 +63,7 @@ func TestSchedulePluginDialog(t *testing.T) {
 		}
 	}
 	// 面板要显示当前机器人的清单路径:用户才能确认自己改的是哪个工作区。
-	if !tt.HasText(filepath.Join(ws, ".ada", "schedules.json")) {
+	if !tt.HasText(a.SchedulePath(1)) {
 		t.Fatalf("面板应显示清单路径")
 	}
 

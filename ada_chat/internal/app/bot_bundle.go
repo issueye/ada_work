@@ -8,11 +8,16 @@ package app
 //
 // 包结构:
 //
-//	manifest.json          资料与统计(format/version/bot/skills/memorySize)
-//	files/.ada/memory.json 长期记忆(可选)
-//	files/.ada/tasks.json  工作区任务清单(可选)
-//	files/skills/...       工作区技能(可选)
-//	files/.ada/skills/...  隐藏技能(可选)
+//	manifest.json            资料与统计(format/version/bot/skills/memorySize)
+//	files/skills/...         机器人私有技能
+//	files/data/memory.json   个人长期记忆
+//	files/data/tasks.json    任务清单
+//	files/data/mcp.json      MCP 配置
+//	files/data/schedules.json 定时任务
+//	files/plugins/...        机器人自带的插件(可选)
+//
+// v2 起包 = **家目录整棵**:解绑工作区之后,技能/记忆/清单都在家目录里,
+// 项目目录(用户自己的代码目录)不进包。
 
 import (
 	"archive/zip"
@@ -33,7 +38,7 @@ const (
 	// BundleFormat 是机器人包的格式标记;不认识就拒绝导入。
 	BundleFormat = "ada-chat-bot"
 	// BundleVersion 是机器人包的版本;字段语义变化时升版本。
-	BundleVersion = 1
+	BundleVersion = 2
 	// BundleExt 是默认扩展名(.adabot 本质是 zip)。
 	BundleExt = ".adabot"
 
@@ -99,21 +104,21 @@ func (a *App) ExportBot(id int, dst string) (BotBundleManifest, error) {
 	if bot == nil {
 		return BotBundleManifest{}, fmt.Errorf("机器人不存在")
 	}
-	return WriteBotBundle(bot.Workspace, BundleInfoOf(bot), dst)
+	return WriteBotBundle(a.BotHome(bot.ID), BundleInfoOf(bot), dst)
 }
 
 // WriteBotBundle 把工作区里的记忆与技能写成机器人包。
 // 它不读 App 状态,可以在 UI 线程之外执行(界面导出因此不阻塞渲染)。
-func WriteBotBundle(workspace string, info BotBundleInfo, dst string) (BotBundleManifest, error) {
-	ws := strings.TrimSpace(workspace)
-	if ws == "" {
-		return BotBundleManifest{}, fmt.Errorf("机器人没有工作目录")
+func WriteBotBundle(home string, info BotBundleInfo, dst string) (BotBundleManifest, error) {
+	home = strings.TrimSpace(home)
+	if home == "" {
+		return BotBundleManifest{}, fmt.Errorf("机器人没有家目录")
 	}
 	dst = strings.TrimSpace(dst)
 	if dst == "" {
 		return BotBundleManifest{}, fmt.Errorf("请选择保存位置")
 	}
-	files, skills, memSize, err := collectBotFiles(ws)
+	files, skills, memSize, err := collectBotFiles(home)
 	if err != nil {
 		return BotBundleManifest{}, err
 	}
@@ -127,107 +132,59 @@ func WriteBotBundle(workspace string, info BotBundleInfo, dst string) (BotBundle
 	return man, nil
 }
 
-// collectBotFiles 收集记忆与技能文件;返回技能数与记忆大小。
-func collectBotFiles(ws string) ([]bundleFile, int, int64, error) {
+// collectBotFiles 收集家目录里的全部文件（技能、四个清单、自带插件）：
+// 机器人包 = 家目录，项目目录不进包（它属于用户，不属于机器人）。
+func collectBotFiles(home string) ([]bundleFile, int, int64, error) {
 	var files []bundleFile
 	var total, memSize int64
-	add := func(rel, abs string, size int64) error {
+	skills := 0
+	err := filepath.WalkDir(home, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			if hasSkillDoc(p) {
+				skills++
+			}
+			return nil
+		}
+		info, ierr := d.Info()
+		if ierr != nil || !info.Mode().IsRegular() {
+			return nil
+		}
+		rel, rerr := filepath.Rel(home, p)
+		if rerr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		// MCP 配置可能带 token:家目录里留着,但不进包(与 v1 的口径一致)。
+		if rel == "data/mcp.json" {
+			return nil
+		}
+		if rel == "data/memory.json" {
+			memSize = info.Size()
+		}
 		if len(files) >= bundleMaxFiles {
 			return fmt.Errorf("机器人包文件数超过上限(%d)", bundleMaxFiles)
 		}
-		total += size
+		total += info.Size()
 		if total > bundleMaxBytes {
 			return fmt.Errorf("机器人包超过 %d MiB", bundleMaxBytes>>20)
 		}
-		files = append(files, bundleFile{rel: rel, abs: abs})
+		files = append(files, bundleFile{rel: rel, abs: p})
 		return nil
-	}
-	// 长期记忆:memory-helper 的单文档 JSON;任务清单也随机器人走。
-	for _, rel := range []string{".ada/memory.json", ".ada/tasks.json"} {
-		p := filepath.Join(ws, filepath.FromSlash(rel))
-		info, err := os.Stat(p)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		if rel == ".ada/memory.json" {
-			memSize = info.Size()
-		}
-		if err := add(rel, p, info.Size()); err != nil {
-			return nil, 0, 0, err
-		}
-	}
-	// 技能:skills/<id>、.ada/skills/<id> 与每个机器人的私有 .ada/bot-skills/<id>/<技能>。
-	// 只收真正的技能目录(含 SKILL.md),按目录数计数。
-	skillDirs := skillDirsIn(ws)
-	skills := len(skillDirs)
-	for _, dir := range skillDirs {
-		werr := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || d == nil {
-				return nil
-			}
-			if d.Type()&fs.ModeSymlink != 0 {
-				if d.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if d.IsDir() {
-				return nil
-			}
-			info, ierr := d.Info()
-			if ierr != nil || !info.Mode().IsRegular() {
-				return nil
-			}
-			rel, rerr := filepath.Rel(ws, p)
-			if rerr != nil {
-				return nil
-			}
-			return add(filepath.ToSlash(rel), p, info.Size())
-		})
-		if werr != nil {
-			return nil, 0, 0, werr
-		}
+	})
+	if err != nil {
+		return nil, 0, 0, err
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].rel < files[j].rel })
 	return files, skills, memSize, nil
-}
-
-// skillDirsIn 列出工作区里所有技能目录:共享根 + 每个机器人的私有根。
-//
-// 私有根多一层机器人 id,所以不能只扫根的直接子目录;两层的结构必须一起认,
-// 否则打包/复制机器人时私有技能会丢。
-func skillDirsIn(ws string) []string {
-	var dirs []string
-	add := func(root string) {
-		entries, err := os.ReadDir(root)
-		if err != nil {
-			return
-		}
-		for _, e := range entries {
-			if !e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
-				continue
-			}
-			dir := filepath.Join(root, e.Name())
-			if hasSkillDoc(dir) {
-				dirs = append(dirs, dir)
-			}
-		}
-	}
-	for _, root := range skillRoots {
-		add(filepath.Join(ws, root))
-	}
-	botRoot := BotSkillRoot(ws)
-	bots, err := os.ReadDir(botRoot)
-	if err != nil {
-		return dirs
-	}
-	for _, b := range bots {
-		if !b.IsDir() || b.Type()&fs.ModeSymlink != 0 {
-			continue
-		}
-		add(filepath.Join(botRoot, b.Name()))
-	}
-	return dirs
 }
 
 // hasSkillDoc 判断目录里是否有 SKILL.md(或小写),与技能扫描口径一致。
@@ -302,17 +259,12 @@ func writeBotBundle(dst string, man BotBundleManifest, files []bundleFile) error
 	return nil
 }
 
-// ImportBot 读取机器人包,在「机器人根目录」下新建工作区并加入一个机器人。
-// 文件写入与 AddBot 都在调用线程完成:它要改 App 状态,必须留在 UI 线程。
-func (a *App) ImportBot(src string) (*Bot, error) { return a.ImportBotTo(src, "") }
-
-// ImportBotTo 把机器人包导入到指定工作目录;dir 为空时与 ImportBot 相同
-// (在机器人根目录下按名字新建子目录)。
+// ImportBot 读取机器人包,新建一个机器人并把包里的文件写进它的家目录。
 //
-// 指定 dir 时直接把它当工作区:记忆/任务/技能按包内相对路径写入,同名文件会被覆盖;
-// 界面应在导入前用 CheckBotBundleConflicts 列出会覆盖的文件并让用户确认。
-// 用户选的文件夹不会被删除:只有本次新建的托管目录在失败时清理。
-func (a *App) ImportBotTo(src, dir string) (*Bot, error) {
+// 导入不再问「写到哪个文件夹」:家目录由机器人 id 决定,包里的相对路径就是家目录
+// 里的相对路径,不可能覆盖别人。项目目录另建一个(在「机器人根目录」下按名字),
+// 它只是 agent 干活的地方,包里的技能/记忆/清单都不在那里。
+func (a *App) ImportBot(src string) (*Bot, error) {
 	src = strings.TrimSpace(src)
 	if src == "" {
 		return nil, fmt.Errorf("请选择机器人包")
@@ -331,17 +283,12 @@ func (a *App) ImportBotTo(src, dir string) (*Bot, error) {
 	if err != nil {
 		return nil, err
 	}
-	ws, created, err := a.prepareImportWorkspace(man.Bot.Name, dir)
+	ws, created, err := a.prepareImportWorkspace(man.Bot.Name)
 	if err != nil {
 		return nil, err
 	}
-	if err := extractBundleFiles(entries, ws); err != nil {
-		if created {
-			_ = os.RemoveAll(ws)
-		}
-		return nil, err
-	}
-	bot := Bot{
+	// 先建机器人:家目录按它的 id 定位;写文件失败就把机器人和项目目录一起撤掉。
+	added, err := a.AddBot(Bot{
 		Name:        uniqueBotName(a, man.Bot.Name),
 		Description: man.Bot.Description,
 		Instruction: man.Bot.Instruction,
@@ -351,74 +298,33 @@ func (a *App) ImportBotTo(src, dir string) (*Bot, error) {
 		Icon:        man.Bot.Icon,
 		Color:       man.Bot.Color,
 		Workspace:   ws,
-	}
-	added, err := a.AddBot(bot)
+	})
 	if err != nil {
 		if created {
 			_ = os.RemoveAll(ws)
 		}
 		return nil, fmt.Errorf("创建机器人失败: %w", err)
 	}
+	home := a.BotHome(added.ID)
+	if err := extractBundleFiles(entries, home); err != nil {
+		a.DeleteBot(added.ID)
+		if created {
+			_ = os.RemoveAll(ws)
+		}
+		return nil, err
+	}
 	return added, nil
 }
 
-// prepareImportWorkspace 决定导入的工作区:dir 为空时在机器人根目录下新建,
-// 否则直接使用用户选的文件夹(必须已存在)。created 表示目录是本次新建的。
-func (a *App) prepareImportWorkspace(name, dir string) (string, bool, error) {
-	dir = strings.TrimSpace(dir)
-	if dir == "" {
-		root, err := a.bundleRoot()
-		if err != nil {
-			return "", false, err
-		}
-		ws, err := createBundleWorkspace(root, name)
-		return ws, true, err
-	}
-	abs, err := filepath.Abs(dir)
+// prepareImportWorkspace 在「机器人根目录」下按名字新建一个项目目录:
+// 导入的机器人也要有个干活的地方。created 表示目录是本次新建的。
+func (a *App) prepareImportWorkspace(name string) (string, bool, error) {
+	root, err := a.bundleRoot()
 	if err != nil {
-		return "", false, fmt.Errorf("目标文件夹非法: %w", err)
+		return "", false, err
 	}
-	info, err := os.Stat(abs)
-	if err != nil || !info.IsDir() {
-		return "", false, fmt.Errorf("目标文件夹不存在或不是文件夹: %s", abs)
-	}
-	return abs, false, nil
-}
-
-// CheckBotBundleConflicts 列出导入到 dir 时会覆盖的文件(相对工作区,斜杠路径)。
-// 界面用它决定是否需要弹「覆盖导入」确认;没有冲突直接导入。
-func CheckBotBundleConflicts(src, dir string) ([]string, error) {
-	src = strings.TrimSpace(src)
-	if src == "" {
-		return nil, fmt.Errorf("请选择机器人包")
-	}
-	abs, err := filepath.Abs(strings.TrimSpace(dir))
-	if err != nil {
-		return nil, fmt.Errorf("目标文件夹非法: %w", err)
-	}
-	if info, err := os.Stat(abs); err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("目标文件夹不存在或不是文件夹: %s", abs)
-	}
-	zr, err := zip.OpenReader(src)
-	if err != nil {
-		return nil, fmt.Errorf("打开机器人包失败: %w", err)
-	}
-	defer func() { _ = zr.Close() }()
-	if _, err := readBundleManifest(zr); err != nil {
-		return nil, err
-	}
-	entries, err := planBundleFiles(zr)
-	if err != nil {
-		return nil, err
-	}
-	conflicts := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if _, err := os.Stat(filepath.Join(abs, filepath.FromSlash(e.rel))); err == nil {
-			conflicts = append(conflicts, e.rel)
-		}
-	}
-	sort.Strings(conflicts)
-	return conflicts, nil
+	ws, err := createBundleWorkspace(root, name)
+	return ws, true, err
 }
 
 // readBundleManifest 读取并校验 manifest.json。

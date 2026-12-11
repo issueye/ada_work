@@ -23,56 +23,42 @@ type SkillInfo struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	// Scope 是作用域:workspace(工作区/项目组共享)| bot(只给这个机器人)。
+	// Scope 是作用域:workspace(项目目录) | team(项目组) | bot(只给这个机器人)。
 	Scope string `json:"scope,omitempty"`
 }
-
-// skillRoots 是工作区共享技能根,与 ada_go 的 skill-helper 保持一致:
-// 工作区的 skills/ 与隐藏目录 .ada/skills/。
-var skillRoots = []string{"skills", filepath.Join(".ada", "skills")}
-
-// 技能作用域取值,与 ada_go 的 skill id 前缀同名。
-const (
-	// SkillScopeWorkspace 表示工作区(含项目组基准)共享。
-	SkillScopeWorkspace = "workspace"
-	// SkillScopeBotDir 表示只给一个机器人私有。
-	SkillScopeBotDir = "bot"
-)
 
 // skillsTTL 是技能扫描的缓存时长:面板每帧都读它,不能每帧扫盘,但也不能
 // 让用户新加的技能永远看不见。
 const skillsTTL = 3 * time.Second
 
-// skillsEntry 是一份按工作区缓存的技能清单。
+// skillsEntry 是一份按「目录集合」缓存的技能清单。
 type skillsEntry struct {
 	at   time.Time
 	list []SkillInfo
 }
 
-// Skills 返回某个工作区的技能清单(不含任何机器人的私有目录)。
-func (a *App) Skills(workspace string) []SkillInfo {
-	return a.skillsCached(workspace, "")
+// Skills 返回某个项目目录里的共享技能(不含组与机器人私有目录)。
+func (a *App) Skills(project string) []SkillInfo {
+	return a.skillsCached(a.SkillDirs(project, 0))
 }
 
-// SkillsForBot 返回某个机器人看得见的技能:工作区共享根 + 它的私有目录。
+// SkillsForBot 返回某个机器人看得见的技能:项目技能 + 组技能 + 它自己的。
 //
-// 私有目录按 EffectiveWorkspace 定位:任务副本里也会复制一份 .ada/bot-skills,
-// 所以在副本里工作的成员照样能看到自己的技能。
+// 私有与组技能直接来自家目录(与项目目录无关),项目技能用 EffectiveWorkspace:
+// 任务副本里的成员仍然要看得到自己项目仓库里的技能。
 func (a *App) SkillsForBot(b *Bot) []SkillInfo {
 	if b == nil {
 		return nil
 	}
-	ws := a.EffectiveWorkspace(b)
-	return a.skillsCached(ws, BotSkillDir(ws, b.ID))
+	return a.skillsCached(a.SkillDirs(a.EffectiveWorkspace(b), b.ID))
 }
 
-// skillsCached 按「工作区 + 私有目录」缓存扫描结果。
-func (a *App) skillsCached(workspace, botDir string) []SkillInfo {
-	workspace = strings.TrimSpace(workspace)
-	if workspace == "" {
+// skillsCached 按目录集合缓存扫描结果;键就是目录集合本身,换项目/换组自然变键。
+func (a *App) skillsCached(dirs []skillDir) []SkillInfo {
+	if len(dirs) == 0 {
 		return nil
 	}
-	key := workspace + "|" + botDir
+	key := skillCacheKey(dirs)
 	now := a.now()
 	a.skillsMu.Lock()
 	if e, ok := a.skillsCache[key]; ok && now.Sub(e.at) < skillsTTL {
@@ -82,7 +68,7 @@ func (a *App) skillsCached(workspace, botDir string) []SkillInfo {
 	}
 	a.skillsMu.Unlock()
 
-	list := scanSkills(workspace, botDir)
+	list := scanSkills(dirs)
 	a.skillsMu.Lock()
 	if a.skillsCache == nil {
 		a.skillsCache = map[string]skillsEntry{}
@@ -92,50 +78,54 @@ func (a *App) skillsCached(workspace, botDir string) []SkillInfo {
 	return list
 }
 
-// InvalidateSkills 丢掉某个工作区的技能缓存;用户手动刷新或写入后调用。
-//
-// 缓存键是「工作区|私有目录」,所以按工作区前缀清,不能只删一个精确键——
-// 否则带私有目录的那份不会失效,刷新看起来没反应。
-func (a *App) InvalidateSkills(workspace string) {
-	prefix := strings.TrimSpace(workspace) + "|"
-	a.skillsMu.Lock()
-	for k := range a.skillsCache {
-		if strings.HasPrefix(k, prefix) {
-			delete(a.skillsCache, k)
-		}
+// skillCacheKey 把目录集合折成一个键:作用域 + 绝对路径,顺序敏感。
+func skillCacheKey(dirs []skillDir) string {
+	var b strings.Builder
+	for _, d := range dirs {
+		b.WriteString(d.scope)
+		b.WriteByte(':')
+		b.WriteString(d.dir)
+		b.WriteByte('|')
 	}
+	return b.String()
+}
+
+// InvalidateSkills 清空技能缓存;用户手动刷新、写入或换了项目/家目录后调用。
+//
+// 缓存规模很小(每个「项目 + 机器人」一份),整体清比按前缀算键更不容易漏。
+func (a *App) InvalidateSkills() {
+	a.skillsMu.Lock()
+	a.skillsCache = map[string]skillsEntry{}
 	a.skillsMu.Unlock()
 }
 
-// ScanSkills 扫描工作区的共享技能根。
-func ScanSkills(workspace string) []SkillInfo { return scanSkills(workspace, "") }
+// ScanSkills 扫描某个项目目录里的共享技能根。
+func ScanSkills(project string) []SkillInfo {
+	return scanSkills(dirListForProject(project))
+}
 
-// ScanSkillsForBot 扫描工作区共享根 + 某个机器人的私有目录。
-func ScanSkillsForBot(workspace string, botID int) []SkillInfo {
-	if botID <= 0 {
-		return scanSkills(workspace, "")
+// dirListForProject 是纯函数版本的项目技能目录表(给没有 App 的调用方用)。
+func dirListForProject(project string) []skillDir {
+	if strings.TrimSpace(project) == "" {
+		return nil
 	}
-	return scanSkills(workspace, BotSkillDir(workspace, botID))
+	out := make([]skillDir, 0, len(skillRoots))
+	for _, r := range skillRoots {
+		out = append(out, skillDir{SkillScopeWorkspace, filepath.Join(project, r)})
+	}
+	return out
 }
 
 // scanSkills 扫若干个技能根:每个下一层目录里有 SKILL.md(或 skill.md)
 // 就是一个技能。同名技能在不同作用域下各算一个(它们的 scope 不同);
 // 读不到 SKILL.md 的目录跳过。
-func scanSkills(workspace, botDir string) []SkillInfo {
-	if strings.TrimSpace(workspace) == "" {
-		return nil
-	}
-	type root struct{ scope, dir string }
-	roots := make([]root, 0, len(skillRoots)+1)
-	for _, r := range skillRoots {
-		roots = append(roots, root{SkillScopeWorkspace, filepath.Join(workspace, r)})
-	}
-	if strings.TrimSpace(botDir) != "" {
-		roots = append(roots, root{SkillScopeBotDir, botDir})
-	}
+func scanSkills(dirs []skillDir) []SkillInfo {
 	out := make([]SkillInfo, 0, 8)
 	seen := make(map[string]bool, 8)
-	for _, r := range roots {
+	for _, r := range dirs {
+		if strings.TrimSpace(r.dir) == "" {
+			continue
+		}
 		entries, err := os.ReadDir(r.dir)
 		if err != nil {
 			continue

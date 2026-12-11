@@ -1,7 +1,7 @@
 // schedule-helper:把定时任务(创建/查看/删除/启停)暴露成模型工具。
 //
 // 边界(与 Go 版一致):
-//   - 只管理任务清单,不负责到点执行:清单在 `/workspace/.ada/schedules.json`,
+//   - 只管理任务清单,不负责到点执行:清单在**机器人家目录**的 schedules.json,
 //     桌面宿主(ada_chat)的调度循环到点后把 prompt 发回工作区会话跑一轮;
 //   - 清单跨宿主共享,两边都整文件原子写,同时修改以后写者为准;
 //   - cron 是 5 段表达式,校验与下次触发由 `ada:sched`(宿主 platform/sched)计算,
@@ -16,7 +16,7 @@ const LIST_TOOL = "schedule_list"
 const DELETE_TOOL = "schedule_delete"
 const TOGGLE_TOOL = "schedule_toggle"
 
-const STORE_PATH = "/workspace/.ada/schedules.json"
+const DEFAULT_STORE_PATH = "/workspace/.ada/schedules.json"
 const STORE_VERSION = 1
 const STORE_READ_LIMIT = 1 << 20
 const MAX_TASKS = 200
@@ -29,6 +29,9 @@ type Ctx = {
   log: (msg: string) => void
   tool: (spec: any, handler: (args: any) => any) => void
 }
+
+// Config 由宿主按进程注入(ADA_ACP_SCHEDULES_FILE):家目录里的 schedules.json。
+type Config = { file?: string }
 
 type Task = {
   id: string
@@ -100,38 +103,38 @@ function nextText(cron: string): string {
   }
 }
 
-function loadStore(): Store {
+function loadStore(path: string): Store {
   let body = ""
   try {
-    body = String(read(STORE_PATH))
+    body = String(read(path))
   } catch (err) {
     if (isNotFound(err)) return { version: STORE_VERSION, tasks: [] }
-    throw new Error("读取 " + STORE_PATH + " 失败: " + errText(err))
+    throw new Error("读取 " + path + " 失败: " + errText(err))
   }
   if (body.length > STORE_READ_LIMIT) {
-    throw new Error(STORE_PATH + " 超过读取上限")
+    throw new Error(path + " 超过读取上限")
   }
   if (body.trim() === "") return { version: STORE_VERSION, tasks: [] }
   let doc: any
   try {
     doc = JSON.parse(body)
   } catch (err) {
-    throw new Error(STORE_PATH + " 不是合法 JSON: " + errText(err))
+    throw new Error(path + " 不是合法 JSON: " + errText(err))
   }
   if (!doc || typeof doc !== "object" || !Array.isArray(doc.tasks)) {
-    throw new Error(STORE_PATH + " 结构不认识(缺少 tasks 数组)")
+    throw new Error(path + " 结构不认识(缺少 tasks 数组)")
   }
   const version = Number(doc.version) || 0
   if (version === 0) doc.version = STORE_VERSION
   if (doc.version !== STORE_VERSION) {
-    throw new Error(STORE_PATH + " 版本 " + String(doc.version) + " 不认识(当前 " + String(STORE_VERSION) + ")")
+    throw new Error(path + " 版本 " + String(doc.version) + " 不认识(当前 " + String(STORE_VERSION) + ")")
   }
   return doc as Store
 }
 
-function saveStore(st: Store): void {
+function saveStore(path: string, st: Store): void {
   st.version = STORE_VERSION
-  write(STORE_PATH, JSON.stringify(st, null, 2) + "\n", true)
+  write(path, JSON.stringify(st, null, 2) + "\n", true)
 }
 
 // newID 生成不重复的 task id;随机后缀避免多实例同时创建时撞车。
@@ -150,7 +153,9 @@ function newID(st: Store): string {
   throw new Error("连续生成 8 个 id 都重复")
 }
 
-export function apply(ctx: Ctx): void {
+export function apply(ctx: Ctx, config?: Config): void {
+  const storePath = typeof config?.file === "string" && config.file.trim() !== "" ? config.file.trim() : DEFAULT_STORE_PATH
+  ctx.log("schedule-helper 装配完成(store=" + storePath + ")")
   ctx.tool(
     {
       name: CREATE_TOOL,
@@ -199,7 +204,7 @@ export function apply(ctx: Ctx): void {
 
       let st: Store
       try {
-        st = loadStore()
+        st = loadStore(storePath)
       } catch (err) {
         return fail(errText(err))
       }
@@ -218,7 +223,7 @@ export function apply(ctx: Ctx): void {
         createdAt: rfc3339Local(now),
       })
       try {
-        saveStore(st)
+        saveStore(storePath, st)
       } catch (err) {
         return fail("保存定时任务失败: " + errText(err))
       }
@@ -255,7 +260,7 @@ export function apply(ctx: Ctx): void {
       limit = Math.min(Math.floor(limit), MAX_TASKS)
       let st: Store
       try {
-        st = loadStore()
+        st = loadStore(storePath)
       } catch (err) {
         return fail(errText(err))
       }
@@ -296,7 +301,7 @@ export function apply(ctx: Ctx): void {
       if (id === "") return fail("id 不能为空")
       let st: Store
       try {
-        st = loadStore()
+        st = loadStore(storePath)
       } catch (err) {
         return fail(errText(err))
       }
@@ -312,7 +317,7 @@ export function apply(ctx: Ctx): void {
       if (!deleted) return fail("没有这条任务: " + id)
       st.tasks = kept
       try {
-        saveStore(st)
+        saveStore(storePath, st)
       } catch (err) {
         return fail("保存定时任务失败: " + errText(err))
       }
@@ -339,7 +344,7 @@ export function apply(ctx: Ctx): void {
       if (id === "") return fail("id 不能为空")
       let st: Store
       try {
-        st = loadStore()
+        st = loadStore(storePath)
       } catch (err) {
         return fail(errText(err))
       }
@@ -354,7 +359,7 @@ export function apply(ctx: Ctx): void {
       found.enabled = !found.enabled
       if (args && typeof args.enabled === "boolean") found.enabled = args.enabled
       try {
-        saveStore(st)
+        saveStore(storePath, st)
       } catch (err) {
         return fail("保存定时任务失败: " + errText(err))
       }

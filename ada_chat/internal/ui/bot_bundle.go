@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
 )
@@ -28,14 +27,14 @@ func (u *UI) exportBot(b *app.Bot) {
 	if pick == nil {
 		pick = saveBundleFile
 	}
-	ws, info := b.Workspace, app.BundleInfoOf(b)
+	home, info := u.App.BotHome(b.ID), app.BundleInfoOf(b)
 	work := func() (string, error) {
 		dst, err := pick(b.Name)
 		if err != nil || strings.TrimSpace(dst) == "" {
 			return "", err
 		}
 		dst = withBundleExt(dst)
-		man, err := app.WriteBotBundle(ws, info, dst)
+		man, err := app.WriteBotBundle(home, info, dst)
 		if err != nil {
 			return "", err
 		}
@@ -83,65 +82,15 @@ func (u *UI) importBot() {
 	}()
 }
 
-// stageBundleFile 收到包后弹文件夹选择;取消文件或文件夹都安静复位。
+// stageBundleFile 收到包后直接导入:家目录按机器人 id 定位,不再问目标文件夹。
 func (u *UI) stageBundleFile(src string, err error) {
 	if err != nil {
 		u.finishBundle("import", "", err)
 		return
 	}
-	if strings.TrimSpace(src) == "" {
+	u.bundleSrc = strings.TrimSpace(src)
+	if u.bundleSrc == "" {
 		u.resetBundle()
-		return
-	}
-	u.bundleSrc = src
-	pickDir := u.pickBundleDir
-	if pickDir == nil {
-		pickDir = pickBundleFolder
-	}
-	start := u.importFolderStart()
-	if u.dispatch == nil {
-		dir, derr := pickDir(start)
-		u.stageBundleDir(dir, derr)
-		return
-	}
-	go func() {
-		dir, derr := pickDir(start)
-		u.dispatch(func() { u.stageBundleDir(dir, derr) })
-	}()
-}
-
-// importFolderStart 是文件夹选择框的起始位置:配置的机器人根目录优先,
-// 其次最近使用的机器人工作目录。
-func (u *UI) importFolderStart() string {
-	for _, p := range []string{u.App.Prefs.BotRoot, u.App.Workspace} {
-		p = strings.TrimSpace(p)
-		if p != "" && filepath.IsAbs(p) {
-			return p
-		}
-	}
-	return ""
-}
-
-// stageBundleDir 拿到目标文件夹:有同名文件先确认,没有就直接导入。
-func (u *UI) stageBundleDir(dir string, err error) {
-	if err != nil {
-		u.finishBundle("import", "", err)
-		return
-	}
-	dir = strings.TrimSpace(dir)
-	if dir == "" {
-		u.resetBundle()
-		return
-	}
-	conflicts, cerr := app.CheckBotBundleConflicts(u.bundleSrc, dir)
-	if cerr != nil {
-		u.finishBundle("import", "", cerr)
-		return
-	}
-	u.bundleDir = dir
-	if len(conflicts) > 0 {
-		u.bundleConflicts = conflicts
-		u.bundleConfirmUp = true
 		return
 	}
 	u.importBundle()
@@ -149,55 +98,20 @@ func (u *UI) stageBundleDir(dir string, err error) {
 
 // importBundle 执行真正的导入并复位暂存状态。
 func (u *UI) importBundle() {
-	src, dir := u.bundleSrc, u.bundleDir
-	u.bundleSrc, u.bundleDir, u.bundleConflicts = "", "", nil
-	bot, ierr := u.App.ImportBotTo(src, dir)
+	src := u.bundleSrc
+	u.resetBundle()
+	bot, ierr := u.App.ImportBot(src)
 	if ierr != nil {
 		u.finishBundle("import", "", ierr)
 		return
 	}
-	u.finishBundle("import", fmt.Sprintf("「%s」· %s", bot.Name, bot.Workspace), nil)
+	u.finishBundle("import", fmt.Sprintf("「%s」· 家目录已就位", bot.Name), nil)
 }
 
 // resetBundle 取消导入:清掉暂存状态与忙碌标记。
 func (u *UI) resetBundle() {
 	u.bundleBusy = ""
-	u.bundleSrc, u.bundleDir, u.bundleConflicts = "", "", nil
-	u.bundleConfirmUp = false
-}
-
-// bundleConfirmDialog 在目标文件夹已有同名文件时确认覆盖;取消则放弃导入。
-func (u *UI) bundleConfirmDialog(c *mui.Context) {
-	if !u.bundleConfirmUp {
-		return
-	}
-	tk := theme.TokensOf(c)
-	ok := feedback.Modal(c, &u.bundleConfirmUp, feedback.ModalProps{
-		Title: "覆盖导入机器人?", Width: 520, OkText: "覆盖导入", CancelText: "取消",
-	}, func() {
-		mui.Column(c).Gap(8).Children(func() {
-			mui.Text(c, "目标文件夹里已有下列文件,继续会覆盖它们:").
-				FontSize(13).TextColor(tk.Text)
-			for i, rel := range u.bundleConflicts {
-				if i >= 6 {
-					break
-				}
-				mui.Text(c, "· "+rel).FontSize(12).TextColor(tk.TextSecondary).SingleLine()
-			}
-			if n := len(u.bundleConflicts); n > 6 {
-				mui.Text(c, fmt.Sprintf("… 其余 %d 个", n-6)).FontSize(12).TextColor(tk.TextSecondary)
-			}
-			mui.Text(c, "文件夹:"+u.bundleDir).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
-		})
-	})
-	if ok {
-		u.bundleConfirmUp = false
-		u.importBundle()
-		return
-	}
-	if !u.bundleConfirmUp {
-		u.resetBundle()
-	}
+	u.bundleSrc = ""
 }
 
 // finishBundle 复位忙碌状态,并把结果排成下一帧的 toast。

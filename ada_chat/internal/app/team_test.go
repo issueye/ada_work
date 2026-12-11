@@ -9,6 +9,7 @@ import (
 
 func newTeamFixture(t *testing.T, bots int) (*App, []*Bot) {
 	t.Helper()
+	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
 	a := &App{}
 	list := make([]*Bot, 0, bots)
 	id := 1

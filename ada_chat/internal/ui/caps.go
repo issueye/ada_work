@@ -116,7 +116,7 @@ func (u *UI) capsCard(c *mui.Context, tk *theme.Tokens, bot *app.Bot, tools, plu
 			}).Clicked() {
 				// 用 EffectiveWorkspace 而不是 bot.Workspace:项目组成员的技能读的是
 				// 组基准工作区,按 Bot.Workspace 失效会清错缓存键(刷新看起来没反应)。
-				u.App.InvalidateSkills(u.App.EffectiveWorkspace(bot))
+				u.App.InvalidateSkills()
 			}
 			if action.ActionIcon(c, lucide.ChevronRight(), action.ActionIconProps{
 				Size: theme.Small, Title: "收起面板",

@@ -6,7 +6,6 @@ package ui_test
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -30,10 +29,10 @@ func mcpApp(t *testing.T) (*app.App, string) {
 		},
 	}}
 	raw, _ := json.Marshal(doc)
-	if err := os.MkdirAll(filepath.Join(dir, ".ada"), 0o755); err != nil {
+	if err := os.MkdirAll(a.BotDataDir(1), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".ada", "mcp.json"), raw, 0o600); err != nil {
+	if err := os.WriteFile(a.BotMCPFile(1), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return a, dir
@@ -105,7 +104,7 @@ func TestMCPManagerIndependent(t *testing.T) {
 // TestMCPManagerAddAndSave 走一遍弹窗里的操作:填名称/命令/参数 → 添加 → 保存,
 // 确认 host.mcp.save 真的把新 server 写进 .ada/mcp.json。
 func TestMCPManagerAddAndSave(t *testing.T) {
-	a, dir := mcpApp(t)
+	a, _ := mcpApp(t)
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
@@ -152,7 +151,7 @@ func TestMCPManagerAddAndSave(t *testing.T) {
 	waitText(t, tt, "MCP 配置已保存,重启机器人进程生效")
 	waitNoText(t, tt, "新增服务器")
 
-	raw, err := os.ReadFile(filepath.Join(dir, ".ada", "mcp.json"))
+	raw, err := os.ReadFile(a.BotMCPFile(1))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,15 +1,12 @@
 package app
 
-// 创建技能:把 SKILL.md 写到指定机器人 / 项目组 / 项目组里的机器人的技能目录。
+// 创建技能:把 SKILL.md 写到指定机器人 / 项目组的家目录。
 //
-// 落点由**技能发现规则**决定,见 skill_scope.go:
-//   - 机器人:  <工作区>/.ada/bot-skills/<机器人 id> —— 私有,别的机器人看不到;
-//   - 项目组:  <组基准工作区>/.ada/skills      —— 组内成员共享一份;
-//   - 组内成员: 各自私有的 bot-skills 目录       —— 各写一份,不再合并。
-//
-// 机器人私有落进 .ada/bot-skills 而不是工作区的 skills/:项目组成员共享组基准
-// 工作区,写进 skills/ 就等于「项目组技能」——「给他建技能」与「给组建技能」
-// 必须能区分开。ada_go 侧按同一布局装载,两边口径一致。
+// 落点由**技能发现规则**决定,见 skill_scope.go。技能全部落在家目录,
+// 与项目目录无关——换项目不会丢技能,删项目也不会:
+//   - 机器人:  <家目录>/bots/<id>/skills           —— 私有,别的机器人看不到;
+//   - 项目组:  <家目录>/teams/<id>/skills          —— 组内成员共享一份;
+//   - 组内成员: 各自的家目录各写一份                 —— 只给选中的人。
 
 import (
 	"fmt"
@@ -22,11 +19,11 @@ import (
 
 // 技能作用域。
 const (
-	// SkillScopeBot 只写给一个机器人(按它的实际工作区)。
+	// SkillScopeBot 只写给一个机器人(它的家目录)。
 	SkillScopeBot = "bot"
-	// SkillScopeTeam 写给整个项目组(组基准工作区,成员共享)。
+	// SkillScopeTeam 写给整个项目组(组家目录,成员共享)。
 	SkillScopeTeam = "team"
-	// SkillScopeTeamBots 写给项目组里选中的成员(按各自实际工作区,去重)。
+	// SkillScopeTeamBots 写给项目组里选中的成员(各自家目录,去重)。
 	SkillScopeTeamBots = "team-bots"
 )
 
@@ -43,15 +40,15 @@ type SkillCreateInput struct {
 
 // SkillCreateTarget 是一个解析出来的落点。
 type SkillCreateTarget struct {
-	// Workspace 是目标工作区(绝对路径)。
-	Workspace string `json:"workspace"`
+	// Home 是这个落点所属的家目录(绝对路径),界面用来告诉用户「写到了哪」。
+	Home string `json:"home"`
 	// Dir 是技能目录(绝对路径)。
 	Dir string `json:"dir"`
-	// Scope 是落点作用域:bot(私有)| workspace(共享)。
+	// Scope 是落点作用域:bot(私有)| team(组共享)。
 	Scope string `json:"scope,omitempty"`
 	// Bots 是这份技能会生效的机器人名字,供界面说明「写给谁」。
 	Bots []string `json:"bots,omitempty"`
-	// Shared 表示这个目录由多名成员共享(项目组基准工作区)。
+	// Shared 表示这个目录由整个项目组共享。
 	Shared bool `json:"shared,omitempty"`
 }
 
@@ -106,8 +103,8 @@ func (a *App) CreateSkill(in SkillCreateInput) (SkillCreateResult, error) {
 			return res, fmt.Errorf("写入 %s 失败: %w", path, err)
 		}
 		res.Written = append(res.Written, path)
-		// 新技能要立刻可见:面板的扫描结果按工作区缓存,不主动失效会有几秒延迟。
-		a.InvalidateSkills(t.Workspace)
+		// 新技能要立刻可见:面板的扫描结果按目录集合缓存,不主动失效会有几秒延迟。
+		a.InvalidateSkills()
 	}
 	if len(res.Written) == 0 {
 		return res, fmt.Errorf("技能 %q 已存在,未覆盖: %s", id, strings.Join(res.Existing, ", "))
@@ -129,7 +126,7 @@ func (a *App) PreviewSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 	return a.resolveSkillTargets(in)
 }
 
-// resolveSkillTargets 把表单解析成去重后的工作区落点。
+// resolveSkillTargets 把表单解析成去重后的家目录落点。
 func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, error) {
 	id := strings.TrimSpace(in.ID)
 	if id == "" {
@@ -141,16 +138,11 @@ func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 		if bot == nil {
 			return nil, fmt.Errorf("机器人不存在")
 		}
-		ws := a.SkillWorkspace(bot)
-		if strings.TrimSpace(ws) == "" {
-			return nil, fmt.Errorf("机器人 %q 没有工作区", bot.Name)
-		}
-		// 私有:同一项目组里其它成员看不到这一份。
 		return []SkillCreateTarget{{
-			Workspace: ws,
-			Dir:       filepath.Join(BotSkillDir(ws, bot.ID), id),
-			Scope:     SkillScopeBot,
-			Bots:      []string{bot.Name},
+			Home:  a.BotHome(bot.ID),
+			Dir:   filepath.Join(a.BotSkillDir(bot.ID), id),
+			Scope: SkillScopeBot,
+			Bots:  []string{bot.Name},
 		}}, nil
 
 	case SkillScopeTeam:
@@ -158,15 +150,12 @@ func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 		if team == nil {
 			return nil, fmt.Errorf("项目组不存在")
 		}
-		if strings.TrimSpace(team.Workspace) == "" {
-			return nil, fmt.Errorf("项目组 %q 没有基准工作区", team.Name)
-		}
 		return []SkillCreateTarget{{
-			Workspace: team.Workspace,
-			Dir:       filepath.Join(team.Workspace, ".ada", "skills", id),
-			Scope:     SkillScopeTeam,
-			Bots:      a.teamMemberNames(team),
-			Shared:    true,
+			Home:   a.TeamHome(team.ID),
+			Dir:    filepath.Join(a.TeamSkillDir(team.ID), id),
+			Scope:  SkillScopeTeam,
+			Bots:   a.teamMemberNames(team),
+			Shared: true,
 		}}, nil
 
 	case SkillScopeTeamBots:
@@ -177,7 +166,7 @@ func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 		if len(in.BotIDs) == 0 {
 			return nil, fmt.Errorf("请至少选择一个成员")
 		}
-		// 每个成员各写自己私有目录:再也不合并,「只给这个人」才成立。
+		// 每个成员各写自己家目录:只给选中的人,不波及组里其他人。
 		out := make([]SkillCreateTarget, 0, len(in.BotIDs))
 		seen := map[int]bool{}
 		for _, bid := range in.BotIDs {
@@ -192,19 +181,15 @@ func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 			if bot == nil {
 				continue
 			}
-			ws := a.SkillWorkspace(bot)
-			if strings.TrimSpace(ws) == "" {
-				continue
-			}
 			out = append(out, SkillCreateTarget{
-				Workspace: ws,
-				Dir:       filepath.Join(BotSkillDir(ws, bot.ID), id),
-				Scope:     SkillScopeBot,
-				Bots:      []string{bot.Name},
+				Home:  a.BotHome(bot.ID),
+				Dir:   filepath.Join(a.BotSkillDir(bot.ID), id),
+				Scope: SkillScopeBot,
+				Bots:  []string{bot.Name},
 			})
 		}
 		if len(out) == 0 {
-			return nil, fmt.Errorf("选中的成员都没有可用工作区")
+			return nil, fmt.Errorf("选中的成员都没有家目录")
 		}
 		return out, nil
 

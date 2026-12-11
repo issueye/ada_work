@@ -2,6 +2,9 @@ package ui
 
 // 机器人包的 UI 入口:导出/导入在不弹原生对话框的前提下走完,
 // 结果以 toast 排队;取消不产生提示。
+//
+// 解绑工作区之后,机器人包 = 家目录;导入不再问「写到哪个文件夹」——
+// 家目录按新机器人 id 定位,项目目录在「机器人根目录」下自动新建。
 
 import (
 	"os"
@@ -15,28 +18,30 @@ import (
 	"ada_chat/internal/app"
 )
 
-// bundleUI 造一个最小界面:一个机器人、一个临时工作区。
+// bundleUI 造一个最小界面:一个机器人、一个临时项目目录。
 func bundleUI(t *testing.T) (*UI, *app.App, *app.Bot) {
 	t.Helper()
 	restore := app.SetStatePath(filepath.Join(t.TempDir(), "cfg", "state.json"))
 	t.Cleanup(restore)
 	ws := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(ws, ".ada"), 0o755); err != nil {
-		t.Fatal(err)
+	a := &app.App{ActiveID: 1}
+	bot, err := a.AddBot(app.Bot{ID: 1, Name: "小助手", Workspace: ws, Icon: "bot", Color: "#123456"})
+	if err != nil {
+		t.Fatalf("AddBot: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(ws, ".ada", "memory.json"), []byte(`{"records":[]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	skill := filepath.Join(ws, "skills", "alpha")
+	// 家目录里的技能与记忆才是包的内容。
+	skill := filepath.Join(a.BotSkillDir(bot.ID), "alpha")
 	if err := os.MkdirAll(skill, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: Alpha\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a := &app.App{ActiveID: 1, Bots: []*app.Bot{{
-		ID: 1, Name: "小助手", Workspace: ws, Icon: "bot", Color: "#123456",
-	}}}
+	if err := os.WriteFile(a.BotMemoryFile(bot.ID), []byte(`{"records":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.Bots[0].ID = 1
+	a.Bots[0].Name = "小助手"
 	return New(a), a, a.Bots[0]
 }
 
@@ -61,17 +66,19 @@ func TestBundleExportImportThroughUI(t *testing.T) {
 	}
 
 	u.pickOpenBundle = func() (string, error) { return dst, nil }
-	target := t.TempDir()
-	u.pickBundleDir = func(string) (string, error) { return target, nil }
 	u.importBot()
 	if len(a.Bots) != 2 {
 		t.Fatalf("导入后应有 2 个机器人,实际 %d", len(a.Bots))
 	}
-	if a.Bots[0].Workspace != target {
-		t.Fatalf("应导入到所选文件夹: %s", a.Bots[0].Workspace)
+	imported := a.Bots[0]
+	if imported.Name != "小助手 2" {
+		t.Fatalf("重名导入应加序号,得到 %q", imported.Name)
 	}
-	if a.Bots[0].Name != "小助手 2" {
-		t.Fatalf("重名导入应加序号,得到 %q", a.Bots[0].Name)
+	if imported.Workspace == bot.Workspace {
+		t.Fatal("导入的项目目录不能复用原目录")
+	}
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(imported.ID), "alpha", "SKILL.md")); err != nil {
+		t.Fatalf("技能应写进新家目录: %v", err)
 	}
 	if u.bundleToast == nil || u.bundleToast.Title != "已导入机器人" {
 		t.Fatalf("导入结果没有排队 toast: %+v", u.bundleToast)
@@ -100,17 +107,6 @@ func TestBundlePickerCancelIsQuiet(t *testing.T) {
 	if len(a.Bots) != 1 {
 		t.Fatalf("取消导入不应新增机器人")
 	}
-
-	// 文件选好了、取消目标文件夹:同样安静复位。
-	u.pickOpenBundle = func() (string, error) { return "x.adabot", nil }
-	u.pickBundleDir = func(string) (string, error) { return "", nil }
-	u.importBot()
-	if u.bundleBusy != "" || u.bundleToast != nil {
-		t.Fatalf("取消文件夹应安静复位: busy=%q toast=%+v", u.bundleBusy, u.bundleToast)
-	}
-	if len(a.Bots) != 1 {
-		t.Fatalf("取消文件夹不应新增机器人")
-	}
 }
 
 // TestBundleToastRenders 导出结果确实画成 toast(下一帧消费队列)。
@@ -135,7 +131,6 @@ func TestBundleErrorBecomesToast(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.pickOpenBundle = func() (string, error) { return bad, nil }
-	u.pickBundleDir = func(string) (string, error) { return t.TempDir(), nil }
 	u.importBot()
 	if len(a.Bots) != 1 {
 		t.Fatalf("坏包不应新增机器人")
@@ -145,72 +140,5 @@ func TestBundleErrorBecomesToast(t *testing.T) {
 	}
 	if u.bundleBusy != "" {
 		t.Fatal("失败后应复位忙碌状态")
-	}
-}
-
-// TestBundleImportFolderConflict 目标文件夹已有同名文件时先确认;取消不导入,
-// 确认后覆盖并落在所选文件夹。
-func TestBundleImportFolderConflict(t *testing.T) {
-	u, a, bot := bundleUI(t)
-	dst := filepath.Join(t.TempDir(), "小助手.adabot")
-	u.pickSaveBundle = func(string) (string, error) { return dst, nil }
-	u.exportBot(bot)
-
-	target := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(target, ".ada"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(target, ".ada", "memory.json"), []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	u.pickOpenBundle = func() (string, error) { return dst, nil }
-	u.pickBundleDir = func(string) (string, error) { return target, nil }
-	u.importBot()
-	if !u.bundleConfirmUp || len(u.bundleConflicts) == 0 {
-		t.Fatalf("有同名文件时应弹确认: up=%v conflicts=%v", u.bundleConfirmUp, u.bundleConflicts)
-	}
-	if len(a.Bots) != 1 {
-		t.Fatal("确认前不应导入")
-	}
-
-	tt := mui.NewTester(u.Root, 900, 700)
-	tt.Frame()
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
-	if _, ok := tt.Find("覆盖导入机器人?"); !ok {
-		t.Fatalf("应显示覆盖确认: %v", tt.Texts())
-	}
-	if _, ok := tt.Find("· .ada/memory.json"); !ok {
-		t.Fatalf("应列出会被覆盖的文件: %v", tt.Texts())
-	}
-
-	// 取消:不新增机器人,原文件保持原样。
-	if err := tt.Click("取消"); err != nil {
-		t.Fatalf("取消失败: %v", err)
-	}
-	tt.Frame()
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
-	if len(a.Bots) != 1 {
-		t.Fatal("取消后不应导入")
-	}
-	if body, err := os.ReadFile(filepath.Join(target, ".ada", "memory.json")); err != nil || string(body) != "old" {
-		t.Fatalf("取消后原文件不应被改: %q %v", body, err)
-	}
-
-	// 再导入并确认覆盖。
-	u.importBot()
-	tt.Frame()
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
-	if err := tt.Click("覆盖导入"); err != nil {
-		t.Fatalf("确认覆盖失败: %v", err)
-	}
-	tt.Frame()
-	if len(a.Bots) != 2 || a.Bots[0].Workspace != target {
-		t.Fatalf("确认后应导入到所选文件夹: bots=%d ws=%s", len(a.Bots), a.Bots[0].Workspace)
-	}
-	if body, err := os.ReadFile(filepath.Join(target, ".ada", "memory.json")); err != nil || string(body) == "old" {
-		t.Fatalf("确认后应覆盖同名文件: %q %v", body, err)
 	}
 }

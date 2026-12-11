@@ -57,22 +57,22 @@ func TestTeamMemoryAddSearchForget(t *testing.T) {
 	}
 
 	// JSON 与 MD 都落盘，摘要可用于前置说明。
-	raw, err := os.ReadFile(teamMemoryPath(team))
+	raw, err := os.ReadFile(a.TeamMemoryFile(team.ID))
 	if err != nil || !strings.Contains(string(raw), "接口层先用 mock") {
 		t.Fatalf("memory.json 未写入: %v %s", err, raw)
 	}
-	md, err := os.ReadFile(teamMemoryMDPath(team))
+	md, err := os.ReadFile(a.TeamMemoryMDFile(team.ID))
 	if err != nil || !strings.Contains(string(md), "团队共享记忆") {
 		t.Fatalf("memory.md 未写入: %v %s", err, md)
 	}
 	if digest := a.TeamMemoryDigest(team.ID); !strings.Contains(digest, "接口层先用 mock") {
 		t.Fatalf("摘要缺少记录: %s", digest)
 	}
-	if p := teamPersonalMemoryPath(team, bots[0].ID); !strings.Contains(p, "private-") {
-		t.Fatalf("个人记忆路径不对: %s", p)
+	if p := a.BotMemoryFile(bots[0].ID); !strings.Contains(p, "memory.json") {
+		t.Fatalf("个人记忆应落在机器人家目录: %s", p)
 	}
-	if _, err := os.Stat(filepath.Dir(teamPersonalMemoryPath(team, bots[0].ID))); err != nil {
-		t.Fatalf("个人记忆目录没有创建: %v", err)
+	if dir := a.BotHome(bots[0].ID); dir != filepath.Join(a.HomeRoot(), "bots", "1") {
+		t.Fatalf("家目录路径不对: %s", dir)
 	}
 }
 
@@ -105,10 +105,10 @@ func TestTeamMemoryCorruptAndNonMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(teamMemoryDir(team), 0o755); err != nil {
+	if err := os.MkdirAll(a.TeamHome(team.ID), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(teamMemoryPath(team), []byte("{bad"), 0o600); err != nil {
+	if err := os.WriteFile(a.TeamMemoryFile(team.ID), []byte("{bad"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.TeamMemoryList(team.ID, "", 10); err == nil {
