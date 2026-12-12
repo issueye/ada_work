@@ -16,13 +16,13 @@ AGENTS §5.3 的预算在 2026-11-20(ADR 0002)之后没有跟着演进,`scripts/
 | `plugins/provider/fs-local` | 800 | **834** | +34 |
 
 `guard.ps1` 原来先判总预算,总预算一超就不再检查 cli,所以 cli 的超限一直没被暴露。
-也就是说这两条门禁自 ACP 宿主与 workspace 托管上线后就没绿过——门禁失真的时间比超限本身更值得修。
+也就是说这两条门禁自 RPC 宿主与 workspace 托管上线后就没绿过——门禁失真的时间比超限本身更值得修。
 
 逐项原因(都是映射/实现,没有业务判断):
 
-- `host/cli` 从 1410 涨到 1618:ACP 时代的 `acp`、`install`、`serve`、`serve-repo`、
+- `host/cli` 从 1410 涨到 1618:旧协议时代的 `rpc`、`install`、`serve`、`serve-repo`、
   `repo` 等命令的参数解析与中文输出都在这里;每条命令要可测试,writer 注入留在 Go。
-- `host/*` 合计还多了 `host/acp`(93 行):ACP 会话入口的宿主映射,和 cli 分开是为了不复用 cli 的进程生命周期。
+- `host/*` 合计还多了 `host/rpc`(93 行):RPC 会话入口的宿主映射,和 cli 分开是为了不复用 cli 的进程生命周期。
 - `fs-local` 从 800 涨到 834:多了 workspace 托管路由(`Root`/`ResolveHost`,`/workspace` 按绑定解析)、
   宿主路径白名单(`allowHost`/`protectHost`)与 sandbox 模式下的路径校验。这些必须在 provider 内,
   因为策略层拿到的只是虚拟路径。
@@ -40,7 +40,7 @@ AGENTS §5.3 的预算在 2026-11-20(ADR 0002)之后没有跟着演进,`scripts/
 |---|---|---|
 | A. 立即拆 `host/cli/commands` | 命令实现移入子包,cli 只留 dispatch | 需要导出/下沉 parseTarget/loadTarget/consent;拆完总量仍 2000+,只是分布变化;留给复议期 |
 | B. 把 `fs-local` 的路径守卫下沉为 policy | 新增 `fs-path-guard` 装饰器 | 策略层只看到虚拟路径,`/workspace` 到宿主根的映射只有 provider 知道;硬拆会让策略与实现互相依赖 |
-| C. 把 `host/acp` 并回 cli | 复用 cli 进程生命周期 | ACP 会话要长期驻留、stdout 只走协议,与 cli 的一次性命令语义相反 |
+| C. 把 `host/rpc` 并回 cli | 复用 cli 进程生命周期 | RPC 会话要长期驻留、stdout 只走协议,与 cli 的一次性命令语义相反 |
 | D. 不检查预算 | 维持文档约定 | 正是这个选择让超限无声无息;门禁不能是口号 |
 
 ## 4. 影响面
@@ -72,13 +72,13 @@ AGENTS §5.3 的预算在 2026-11-20(ADR 0002)之后没有跟着演进,`scripts/
 | 项 | 做法 | 之前 | 之后 |
 |---|---|---|---|
 | `host/cli` / `host` 合计 | install 家族命令移到 `platform/install/cli`(verify/install/upgrade/uninstall/list/rollback/repo/update) | 1731 / 2750 | **1226 / 2245** |
-| `plugins/provider/control-acp` | ACP 映射层移到兄弟包 `plugins/provider/acpmap`(与 `jsonrpc2` 同型:插件旁工具包,无 plugin.json) | 1261 | **1063** |
+| `plugins/provider/control-rpc` | RPC 映射层移到兄弟包 `plugins/provider/rpcmap`(与 `jsonrpc2` 同型:插件旁工具包,无 plugin.json) | 1261 | **1063** |
 
 因此:
 
 1. `host` 与 `host/cli` 不再依赖本 ADR 的例外,阈值 2700 / 1700 **保留不回退**
    (留出余量,避免下次又靠例外);本 ADR 对这两条的授权作废。
-2. `control-acp` 回到 1150 以内,ADR 0017 的例外暂时不再被吃满。
+2. `control-rpc` 回到 1150 以内,ADR 0017 的例外暂时不再被吃满。
 3. `fs-local` 仍按 880 执行(它的路径守卫确实只能在 provider 内)。
 
 复盘点:若 `host` 再次逼近 2700,按 §5 的原口径先拆 `host/cli` 的 serve 家族

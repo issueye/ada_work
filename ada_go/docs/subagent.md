@@ -474,7 +474,7 @@ P0 不改 preset 默认启用：`subagent-helper` 默认在发布 preset 里**�
 
 | 方案 | 做法 | 否决理由 |
 |---|---|---|
-| A. 独立进程/`ada acp` 子进程 | 每个子代理起一个 agent 进程，经 RPC 调用 | P0 成本高：进程管理、session 映射、审批回传、用量归并全要另做；先证明单进程语义 |
+| A. 独立进程/`ada rpc` 子进程 | 每个子代理起一个 agent 进程，经 RPC 调用 | P0 成本高：进程管理、session 映射、审批回传、用量归并全要另做；先证明单进程语义 |
 | B. `session.Fork` 父会话 | 子代理继承父 transcript | 共享上下文=污染与膨胀；fork 是「分支」不是「委托」，保留给显式 fork 模式 |
 | C. 全局 `tools.Restrict` 临时收窄 | 子代理运行前 restrict，结束撤销 | 并发子代理 scope 互相污染；restrict 是产品级隐藏，不是逐轮作用域 |
 | D. 每个档案组装一套 kernel app | 子代理=独立 preset | 启动成本与双份服务；插件预算与装配复杂度不可控 |

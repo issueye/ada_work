@@ -98,7 +98,7 @@ type Binding struct {
 
 // Locator 是 workspace.Service 的可选扩展:把宿主路径映射到已配置的工作区。
 //
-// 只允许宿主/控制层使用(例如 ACP session/new 的 cwd);模型工具不得用它
+// 只允许宿主/控制层使用(例如 RPC session/new 的 cwd);模型工具不得用它
 // 在会话内切换工作区。返回 found=false 表示路径不在任何工作区根下,
 // 调用方不得静默回退到当前工作区。
 type Locator interface {

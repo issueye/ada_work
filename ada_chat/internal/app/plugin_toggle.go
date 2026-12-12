@@ -4,7 +4,7 @@ package app
 //
 // 两侧的机制不同,这里只维护「意图」(Prefs.DisabledPlugins),由各自宿主实现:
 //   - 桌面插件:装载时跳过,或运行期 Unload(下一帧起不再画它的槽位);
-//   - 机器人插件:折算成 ADA_ACP_DISABLE_PLUGINS 注入**新起**的进程,
+//   - 机器人插件:折算成 ADA_RPC_DISABLE_PLUGINS 注入**新起**的进程,
 //     已运行的进程不受影响(装配在进程启动时定死,与其它进程级设置一致)。
 //
 // 为什么不做「运行期热改机器人插件」:agent 的装配是依赖图的拓扑序,
@@ -70,7 +70,7 @@ func (a *App) SetPluginEnabled(id string, enabled bool) (bool, error) {
 	return true, nil
 }
 
-// DisabledPluginsCSV 返回逗号分隔的停用列表,供 ADA_ACP_DISABLE_PLUGINS 使用。
+// DisabledPluginsCSV 返回逗号分隔的停用列表,供 ADA_RPC_DISABLE_PLUGINS 使用。
 //
 // 空列表返回空串:宿主要按「空值不注入」处理,而不是注入一个空串
 // (后者在 ada_go 侧会被当成「没有停用」,但多一个环境变量没有意义)。

@@ -43,7 +43,7 @@
   </Modal>
 </template>
 <script lang="ts">
-// 提问表单:agent 侧经 ACP `_ada/ask` 发问,宿主把提问推给本组件(事件 ask),
+// 提问表单:agent 侧经 RPC `_ada/ask` 发问,宿主把提问推给本组件(事件 ask),
 // 回答经 host.ask.answer / host.ask.cancel 回传。组件只持有向导状态,
 // 待答提问与超时仍由宿主和 agent 侧掌握,重载插件不会丢问题。
 //

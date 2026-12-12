@@ -10,7 +10,7 @@ import (
 	"ada_chat/internal/app"
 )
 
-func TestACPTeamAssignTasksResultCancel(t *testing.T) {
+func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
 	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
 	defer restore()
 
@@ -29,13 +29,13 @@ func TestACPTeamAssignTasksResultCancel(t *testing.T) {
 	a.SetDispatch(func(fn func()) { fn() })
 	sess := a.OpenTeamChat(tm.ID)
 	s := &Supervisor{app: a}
-	r := &instance{acpBindings: map[string]acpBinding{"s1": {BotID: 1, SessionID: sess.ID}}}
+	r := &instance{rpcBindings: map[string]rpcBinding{"s1": {BotID: 1, SessionID: sess.ID}}}
 
 	assign, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "to": "小B", "title": "修复登录页", "brief": "统一错误码",
 		"wait": false, "key": "k1",
 	})
-	raw, err := s.acpTeamAssign(r, context.Background(), assign)
+	raw, err := s.rpcTeamAssign(r, context.Background(), assign)
 	if err != nil {
 		t.Fatalf("team/assign 失败: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestACPTeamAssignTasksResultCancel(t *testing.T) {
 	}
 
 	list, _ := json.Marshal(map[string]any{"sessionId": "s1"})
-	raw, err = s.acpTeamTasks(r, list)
+	raw, err = s.rpcTeamTasks(r, list)
 	if err != nil {
 		t.Fatalf("team/tasks 失败: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestACPTeamAssignTasksResultCancel(t *testing.T) {
 	memberSess := a.SessionByID(task.SessionID)
 	a.BotTurnDone(2, lastAssistantTurn(memberSess), "已修复 src/login.tsx")
 	resParams, _ := json.Marshal(map[string]any{"sessionId": "s1", "taskId": task.ID, "maxChars": 100})
-	raw, err = s.acpTeamResult(r, resParams)
+	raw, err = s.rpcTeamResult(r, resParams)
 	if err != nil {
 		t.Fatalf("team/result 失败: %v", err)
 	}
@@ -71,13 +71,13 @@ func TestACPTeamAssignTasksResultCancel(t *testing.T) {
 	assign2, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "to": "小B", "title": "补测试", "brief": "补充用例", "wait": false,
 	})
-	raw, err = s.acpTeamAssign(r, context.Background(), assign2)
+	raw, err = s.rpcTeamAssign(r, context.Background(), assign2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	task2 := raw.(app.TeamTask)
 	cancel, _ := json.Marshal(map[string]any{"sessionId": "s1", "taskId": task2.ID})
-	if _, err := s.acpTeamCancel(r, cancel); err != nil {
+	if _, err := s.rpcTeamCancel(r, cancel); err != nil {
 		t.Fatalf("team/cancel 失败: %v", err)
 	}
 	if got := a.TeamTaskByID(task2.ID); got.Status != app.TeamTaskCanceled {

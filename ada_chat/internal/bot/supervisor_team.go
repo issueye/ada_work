@@ -10,11 +10,11 @@ import (
 	"ada_chat/internal/app"
 )
 
-// acpTeamCreate 让发起会话的机器人创建项目组并自任 leader。
+// rpcTeamCreate 让发起会话的机器人创建项目组并自任 leader。
 //
 // 身份同样由会话绑定确定:模型不能凭空代别人建组。返回的快照与 team/info 同形,
 // agent 可以直接接着看成员与工作区。
-func (s *Supervisor) acpTeamCreate(r *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcTeamCreate(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 		app.CreateTeamOps
@@ -37,8 +37,8 @@ func (s *Supervisor) acpTeamCreate(r *instance, params json.RawMessage) (any, er
 	return out, nil
 }
 
-// acpTeamInfo 返回当前会话所属机器人所在的项目组快照。
-func (s *Supervisor) acpTeamInfo(r *instance, params json.RawMessage) (any, error) {
+// rpcTeamInfo 返回当前会话所属机器人所在的项目组快照。
+func (s *Supervisor) rpcTeamInfo(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 	}
@@ -60,7 +60,7 @@ func (s *Supervisor) acpTeamInfo(r *instance, params json.RawMessage) (any, erro
 	return out, nil
 }
 
-func (s *Supervisor) acpTeamMemoryAdd(r *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcTeamMemoryAdd(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string   `json:"sessionId"`
 		Text      string   `json:"text"`
@@ -93,7 +93,7 @@ func (s *Supervisor) acpTeamMemoryAdd(r *instance, params json.RawMessage) (any,
 	return rec, nil
 }
 
-func (s *Supervisor) acpTeamMemoryList(r *instance, params json.RawMessage, search bool) (any, error) {
+func (s *Supervisor) rpcTeamMemoryList(r *instance, params json.RawMessage, search bool) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 		Query     string `json:"query,omitempty"`
@@ -127,7 +127,7 @@ func (s *Supervisor) acpTeamMemoryList(r *instance, params json.RawMessage, sear
 	return out, nil
 }
 
-func (s *Supervisor) acpTeamMemoryForget(r *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcTeamMemoryForget(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 		ID        string `json:"id"`
@@ -156,9 +156,9 @@ func (s *Supervisor) acpTeamMemoryForget(r *instance, params json.RawMessage) (a
 	return map[string]any{"removed": true, "id": p.ID}, nil
 }
 
-// acpTeamAssign 是 leader → 成员的任务指派。wait=true 时等成员完成再返回；
+// rpcTeamAssign 是 leader → 成员的任务指派。wait=true 时等成员完成再返回；
 // 等待期间 ada:host.invoke 的桥会发 tools/progress 心跳，不会触发 2 分钟空闲超时。
-func (s *Supervisor) acpTeamAssign(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcTeamAssign(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID      string   `json:"sessionId"`
 		To             string   `json:"to"`
@@ -239,7 +239,7 @@ func taskSnapshot(t *app.TeamTask) app.TeamTask {
 	return *t
 }
 
-func (s *Supervisor) acpTeamTasks(r *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcTeamTasks(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 		Status    string `json:"status,omitempty"`
@@ -291,7 +291,7 @@ func (s *Supervisor) acpTeamTasks(r *instance, params json.RawMessage) (any, err
 	return map[string]any{"tasks": out, "counts": counts}, nil
 }
 
-func (s *Supervisor) acpTeamResult(r *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcTeamResult(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 		TaskID    int    `json:"taskId"`
@@ -327,7 +327,7 @@ func (s *Supervisor) acpTeamResult(r *instance, params json.RawMessage) (any, er
 	return map[string]any{"taskId": p.TaskID, "status": status, "text": text, "nextOffset": next, "done": next == 0}, nil
 }
 
-func (s *Supervisor) acpTeamCancel(r *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcTeamCancel(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 		TaskID    int    `json:"taskId"`

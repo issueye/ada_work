@@ -2,8 +2,8 @@ package bridge
 
 // ada:host 的宿主实现:宿主反向能力(读文件/写文件/扩展方法调用)。
 //
-// 术语说明:JS 模块名与回调名仍是 `ada:host` / `Acp*`(ada_jsrt 的宿主接口),
-// 但它背后的服务已经从 `seam/acp` 换成 `seam/host`(ADR 0026);terminal 能力
+// 术语说明:JS 模块名与回调名仍是 `ada:host` / `RPC*`(ada_jsrt 的宿主接口),
+// 但它背后的服务已经从 `seam/rpc` 换成 `seam/host`(ADR 0026);terminal 能力
 // 按该 ADR 删除,`ada:host.run` 不再提供。模块名统一改名放到 S5 的收尾提交,
 // 这样这一轮只换实现、不动 ada_jsrt 的公开回调。
 
@@ -18,9 +18,9 @@ import (
 	tools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-// acpInvokeHeartbeat 是扩展调用阻塞期间的进度心跳间隔。
+// rpcInvokeHeartbeat 是扩展调用阻塞期间的进度心跳间隔。
 // 测试可以调小它;生产固定 20 秒,小于宿主的 2 分钟空闲超时。
-var acpInvokeHeartbeat = 20 * time.Second
+var rpcInvokeHeartbeat = 20 * time.Second
 
 func hostClient(reg *seamhost.Registry) (seamhost.Client, error) {
 	if reg == nil {
@@ -29,7 +29,7 @@ func hostClient(reg *seamhost.Registry) (seamhost.Client, error) {
 	return reg.Get()
 }
 
-func hostAcpRead(ctx context.Context, reg *seamhost.Registry, sessionID, path string, line, limit int) (string, error) {
+func hostRPCRead(ctx context.Context, reg *seamhost.Registry, sessionID, path string, line, limit int) (string, error) {
 	client, err := hostClient(reg)
 	if err != nil {
 		return "", err
@@ -43,7 +43,7 @@ func hostAcpRead(ctx context.Context, reg *seamhost.Registry, sessionID, path st
 	return client.ReadTextFile(ctx, sessionID, path, line, limit)
 }
 
-func hostAcpWrite(ctx context.Context, reg *seamhost.Registry, sessionID, path, content string) (string, error) {
+func hostRPCWrite(ctx context.Context, reg *seamhost.Registry, sessionID, path, content string) (string, error) {
 	client, err := hostClient(reg)
 	if err != nil {
 		return "", err
@@ -60,7 +60,7 @@ func hostAcpWrite(ctx context.Context, reg *seamhost.Registry, sessionID, path, 
 	return fmt.Sprintf("已写入 %s(%d 字节)", path, len(content)), nil
 }
 
-func hostAcpCaps(reg *seamhost.Registry) (string, error) {
+func hostRPCCaps(reg *seamhost.Registry) (string, error) {
 	client, err := hostClient(reg)
 	if err != nil {
 		return "", err
@@ -72,17 +72,21 @@ func hostAcpCaps(reg *seamhost.Registry) (string, error) {
 	return string(body), nil
 }
 
-// hostAcpInvoke 调用宿主扩展方法。
+// hostRPCInvoke 调用宿主扩展方法。
 //
 // 工具逻辑可以完全留在 TS;这里只补「脚本够不到」的 HostInvoker 通道,
 // 并在阻塞期间用当前工具调用发进度心跳,避免 leader 的 2 分钟空闲超时。
-func hostAcpInvoke(ctx context.Context, reg *seamhost.Registry, toolsReg *tools.Registry,
-	call tools.CallInfo, hasCall bool, method, paramsJSON, progressText string) (string, error) {
+//
+// sessionID 由调用方给出:工具调用取 CallInfo,llm/request 等没有工具调用的
+// 场景取 ctx 上的会话(agent-loop 用 session.WithSession 挂上去)。它不信任
+// 脚本传入的 sessionId,脚本也不能借参数覆盖归属。
+func hostRPCInvoke(ctx context.Context, reg *seamhost.Registry, toolsReg *tools.Registry,
+	call tools.CallInfo, hasCall bool, sessionID, method, paramsJSON, progressText string) (string, error) {
 	client, err := hostClient(reg)
 	if err != nil {
 		return "", err
 	}
-	if !hasCall || call.SessionID == "" {
+	if sessionID == "" {
 		return "", fmt.Errorf("缺少会话上下文(sessionId)")
 	}
 	inv, ok := client.(seamhost.HostInvoker)
@@ -113,7 +117,7 @@ func hostAcpInvoke(ctx context.Context, reg *seamhost.Registry, toolsReg *tools.
 		}
 		done := make(chan struct{})
 		go func() {
-			interval := acpInvokeHeartbeat
+			interval := rpcInvokeHeartbeat
 			if interval <= 0 {
 				interval = 20 * time.Second
 			}
@@ -134,7 +138,7 @@ func hostAcpInvoke(ctx context.Context, reg *seamhost.Registry, toolsReg *tools.
 	}
 
 	var out any
-	if err := inv.Invoke(ctx, call.SessionID, method, params, &out); err != nil {
+	if err := inv.Invoke(ctx, sessionID, method, params, &out); err != nil {
 		return "", err
 	}
 	body, err := json.Marshal(out)

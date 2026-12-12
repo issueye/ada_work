@@ -21,7 +21,7 @@
 - 超时/失败且没有最终正文时，摘要从回放的最后一条助手正文（或最后一次工具结果）回退，并标注「运行未完成」；此时 `details.subagent.transcript` 仍会保留，父代理可基于已完成部分继续。
 - 结果文本按 `resultMaxChars`（默认 8192 runes）截断，超出提示子会话 id。
 - `transcript` 是只读回放（≤256 条/128K runes、单条 ≤8K），只给桌面抽屉查看，不进模型上下文；超出时保留最近记录并在开头标出省略，桌面点「查看子会话」打开右侧只读抽屉，没有输入框。
-- 运行中 `subagent-helper` 经 `tools.Registry.ReportProgress` 发 `status=running` 的实时快照（≤64 条/48K runes）：开始事件、每一步、流式发言、工具调用与结果。ACP 客户端据此在工具卡片上实时展开，不必等结果。
+- 运行中 `subagent-helper` 经 `tools.Registry.ReportProgress` 发 `status=running` 的实时快照（≤64 条/48K runes）：开始事件、每一步、流式发言、工具调用与结果。RPC 客户端据此在工具卡片上实时展开，不必等结果。
   快照是**滑动窗口**：首条任务说明固定保留且不计入字符预算，其余记录超预算时从最早的一条开始丢，最新一步永远进得来；单条正文 ≤8K runes、参数 ≤2K runes。窗口不能写成「放不下就不收」——那样早期几条大工具结果会吃满预算，抽屉停在最初几步，看起来就是「子代理没有实时更新」。
 - 工具自身超时默认 15 分钟（`maxTimeoutSeconds` 可调，上限 30 分钟）；档案 timeout 只能更小。
 - 使用说明（`injectPrompt`，默认开启）注册成 `prompts` 引擎的一个 section（`ada:prompt.section`，Order 30），而不是 `llm/request` waterfall：子代理运行期间同一 JS 运行时正忙，waterfall 会撞上监听上限。

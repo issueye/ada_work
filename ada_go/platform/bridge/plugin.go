@@ -381,9 +381,9 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 		subagents, _ = v.(*subagent.Registry)
 	}
 	// host 是可选能力:没有控制连接时 ada:host(历史模块名)不注册。
-	var acpReg *seamhost.Registry
+	var rpcReg *seamhost.Registry
 	if v, ok := ctx.TryService(seamhost.ServiceName); ok {
-		acpReg, _ = v.(*seamhost.Registry)
+		rpcReg, _ = v.(*seamhost.Registry)
 	}
 	// llm 是可选能力:没有装 seam/llm 时 ada:llm 仍然可导入,
 	// 调用 complete 会得到「llm 服务不可用」的明确错误。
@@ -518,17 +518,17 @@ export function run(spec) { return JSON.parse(host.subagent.run(JSON.stringify(s
 	}
 	// ada:host:宿主反向能力(读文件/写文件/扩展调用)。模块名沿用 ada:host,
 	// 背后服务是 seam/host(ADR 0026)。terminal/run 已删除。
-	if acpReg != nil {
-		acpMod, cerr := moejs.Compile("ada:host", `const host = globalThis.__adaHost;
-export function read(path, line, limit) { return host.acp.read(String(path), Number(line) || 0, Number(limit) || 0); }
-export function write(path, content) { return host.acp.write(String(path), String(content)); }
-export function caps() { return JSON.parse(host.acp.caps()); }
-export function invoke(method, params, options) { return JSON.parse(host.acp.invoke(String(method), JSON.stringify(params === undefined ? {} : params), options && options.progress ? String(options.progress) : "")); }
+	if rpcReg != nil {
+		rpcMod, cerr := moejs.Compile("ada:host", `const host = globalThis.__adaHost;
+export function read(path, line, limit) { return host.rpc.read(String(path), Number(line) || 0, Number(limit) || 0); }
+export function write(path, content) { return host.rpc.write(String(path), String(content)); }
+export function caps() { return JSON.parse(host.rpc.caps()); }
+export function invoke(method, params, options) { return JSON.parse(host.rpc.invoke(String(method), JSON.stringify(params === undefined ? {} : params), options && options.progress ? String(options.progress) : "")); }
 `)
 		if cerr != nil {
 			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 		}
-		modules["ada:host"] = acpMod
+		modules["ada:host"] = rpcMod
 	}
 	// ada:ask:向用户提问/通知(seam/ask)。
 	if askReg != nil {
@@ -727,19 +727,19 @@ export function complete(messages, options) {
 			JobsTakeCompleted: func(jctx context.Context) (string, error) {
 				return jobs.takeCompleted(p.jobSession(jctx))
 			},
-			// 宿主反向能力:会话取自当前工具调用。
-			AcpRead: func(actx context.Context, path string, line, limit int) (string, error) {
-				return hostAcpRead(actx, acpReg, p.jobSession(actx), path, line, limit)
+			// 宿主反向能力:会话取自当前工具调用;waterfall/事件里取 ctx 上的会话。
+			RPCRead: func(actx context.Context, path string, line, limit int) (string, error) {
+				return hostRPCRead(actx, rpcReg, p.jobSession(actx), path, line, limit)
 			},
-			AcpWrite: func(actx context.Context, path, content string) (string, error) {
-				return hostAcpWrite(actx, acpReg, p.jobSession(actx), path, content)
+			RPCWrite: func(actx context.Context, path, content string) (string, error) {
+				return hostRPCWrite(actx, rpcReg, p.jobSession(actx), path, content)
 			},
-			AcpCaps: func(_ context.Context) (string, error) {
-				return hostAcpCaps(acpReg)
+			RPCCaps: func(_ context.Context) (string, error) {
+				return hostRPCCaps(rpcReg)
 			},
-			AcpInvoke: func(actx context.Context, method, paramsJSON, progress string) (string, error) {
+			RPCInvoke: func(actx context.Context, method, paramsJSON, progress string) (string, error) {
 				call, ok := p.calls.current()
-				return hostAcpInvoke(actx, acpReg, toolsReg, call, ok, method, paramsJSON, progress)
+				return hostRPCInvoke(actx, rpcReg, toolsReg, call, ok, p.jobSession(actx), method, paramsJSON, progress)
 			},
 			Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
 				if shellChain == nil {

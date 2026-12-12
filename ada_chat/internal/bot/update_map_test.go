@@ -1,7 +1,7 @@
 package bot
 
-// RPC 路径的事件映射:control.Update 直接落成界面状态,不经过 ACP 词表。
-// 测试按 acpmap 的既有载荷形状构造数据(它是同一条线的 agent 侧实现)。
+// RPC 路径的事件映射:control.Update 直接落成界面状态,不经过 RPC 词表。
+// 测试按 rpcmap 的既有载荷形状构造数据(它是同一条线的 agent 侧实现)。
 
 import (
 	"encoding/json"
@@ -22,7 +22,7 @@ func fixture() (*app.App, *Supervisor, *instance) {
 		Messages: []*app.Message{{ID: 5, Role: app.RoleAssistant, Streaming: true}},
 	}}
 	s := &Supervisor{app: a}
-	r := &instance{acpBindings: map[string]acpBinding{
+	r := &instance{rpcBindings: map[string]rpcBinding{
 		"s1": {BotID: 2, Turn: 5, SessionID: 1},
 	}}
 	return a, s, r
@@ -108,7 +108,7 @@ func TestRPCUpdateUsageContextPlan(t *testing.T) {
 // 没有会话绑定的更新(例如回放期)直接丢弃,不写进界面。
 func TestRPCUpdateIgnoresUnboundSession(t *testing.T) {
 	a, s, _ := fixture()
-	r := &instance{acpBindings: map[string]acpBinding{}}
+	r := &instance{rpcBindings: map[string]rpcBinding{}}
 	feed(t, s, r, control.Update{SessionID: "unknown", Kind: control.UpdateAssistantDelta,
 		Data: json.RawMessage(`{"text":"不该出现"}`)})
 	if got := a.Sessions[0].Messages[0].Text; got != "" {

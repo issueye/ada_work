@@ -1,7 +1,7 @@
 // team-helper:项目组的创建、只读信息、任务指派与团队共享记忆。
 //
 // 全部逻辑在 TS;宿主扩展调用走 ada:host.invoke,会话 id 由桥自动补。
-// 身份由 ACP 会话绑定决定:模型只能看到/操作自己所在的项目组,不能伪造归属。
+// 身份由 RPC 会话绑定决定:模型只能看到/操作自己所在的项目组,不能伪造归属。
 
 import { caps, invoke } from "ada:host"
 
@@ -96,7 +96,7 @@ function ensureExtension(): string | null {
     }
     return null
   } catch (err) {
-    return "ACP client 不可用: " + errText(err)
+    return "RPC client 不可用: " + errText(err)
   }
 }
 

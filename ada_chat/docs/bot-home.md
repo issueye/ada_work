@@ -19,10 +19,10 @@
 | 工作区/项目技能 | `<ws>/.ada/skills/`、兼容 `<ws>/skills/` | 同上（`${WORKSPACE_PATH}`） |
 | 全局技能 | `<配置目录>/ada_chat/.ada/skills/` | 同上（`ADA_SKILL_GLOBAL`） |
 | 个人长期记忆 | `<ws>/.ada/memory.json` | `memory-helper` 的 `path`；团队里由宿主改成 `/workspace/.ada/team/memory/private-<id>.json` |
-| MCP 配置 | `<ws>/.ada/mcp.json` | `mcp-client` 的 `file`；`ADA_ACP_MCP_FILE` 可覆盖 |
+| MCP 配置 | `<ws>/.ada/mcp.json` | `mcp-client` 的 `file`；`ADA_RPC_MCP_FILE` 可覆盖 |
 | 任务清单 | `/workspace/.ada/tasks.json`（**硬编码**） | `task-helper` |
 | 定时任务 | `/workspace/.ada/schedules.json`（**硬编码**） | `schedule-helper` |
-| 项目自有插件 | `<ws>/.ada/plugins/` | `ADA_ACP_PLUGIN_DIRS` |
+| 项目自有插件 | `<ws>/.ada/plugins/` | `ADA_RPC_PLUGIN_DIRS` |
 | 团队记忆 | `<teamWs>/.ada/team/memory.json`、`MEMORY.md` | 宿主单写者 |
 | 团队成员个人记忆 | `<teamWs>/.ada/team/memory/private-<id>.json` | 每个 bot 一个文件 |
 | 团队任务产物 / 副本 | `<teamWs>/.ada/team/tasks/<id>/`、`.../copies/task-<id>/` | 宿主 |
@@ -31,7 +31,7 @@
 | 机器人资料 / 环境变量 | `<配置目录>/ada_chat/state.json` | 宿主 |
 
 团队为了绕开「多进程共写同一个 `.ada`」已经打了三个补丁：个人记忆按 bot 分文件、
-成员进程固定停用 `task-helper`/`schedule-helper`（`ADA_ACP_DISABLE_PLUGINS`）、
+成员进程固定停用 `task-helper`/`schedule-helper`（`ADA_RPC_DISABLE_PLUGINS`）、
 任务副本里物化一份 `.ada/memory.json` 再读回合并（`team_copy.go`）。
 这些都是「数据长在别人的目录里」的后果，不是设计。
 
@@ -106,11 +106,11 @@
 | 注入项 | 现状 | 方案 A |
 |---|---|---|
 | `ADA_SKILL_BOT` / `_BOT_ROOT` / `ADA_BOT_ID` | `<ws>/.ada/bot-skills/<id>` | `<botHome>/skills`（`_ROOT` 可去掉） |
-| `ADA_ACP_MEMORY_FILE` | 不注入（`memory-helper` 缺省 `/workspace/.ada/memory.json`）；团队里注入 `/workspace/.ada/team/memory/private-<id>.json` | 一律注入 `<botHome>/memory.json` |
-| `ADA_ACP_MCP_FILE` | 不注入（`mcp-client` 缺省 `.ada/mcp.json`）；团队里注入 `<ws>/.ada/mcp.json` | 一律注入 `<botHome>/mcp.json` |
-| 任务/定时任务 | TS 里硬编码 `/workspace/.ada/*.json` | 新增 `ADA_ACP_TASKS_FILE` / `ADA_ACP_SCHEDULES_FILE`，插件改成读注入的绝对路径（缺省仍是原虚拟路径） |
-| 团队个人记忆 | `/workspace/.ada/team/memory/private-<id>.json` | 同 `ADA_ACP_MEMORY_FILE`：`<botHome>/memory.json` |
-| `ADA_ACP_PLUGIN_DIRS` | 团队里 `<ws>/.ada/plugins` | 追加 `<teamHome>/plugins`；项目插件仍在项目里（决策 4） |
+| `ADA_RPC_MEMORY_FILE` | 不注入（`memory-helper` 缺省 `/workspace/.ada/memory.json`）；团队里注入 `/workspace/.ada/team/memory/private-<id>.json` | 一律注入 `<botHome>/memory.json` |
+| `ADA_RPC_MCP_FILE` | 不注入（`mcp-client` 缺省 `.ada/mcp.json`）；团队里注入 `<ws>/.ada/mcp.json` | 一律注入 `<botHome>/mcp.json` |
+| 任务/定时任务 | TS 里硬编码 `/workspace/.ada/*.json` | 新增 `ADA_RPC_TASKS_FILE` / `ADA_RPC_SCHEDULES_FILE`，插件改成读注入的绝对路径（缺省仍是原虚拟路径） |
+| 团队个人记忆 | `/workspace/.ada/team/memory/private-<id>.json` | 同 `ADA_RPC_MEMORY_FILE`：`<botHome>/memory.json` |
+| `ADA_RPC_PLUGIN_DIRS` | 团队里 `<ws>/.ada/plugins` | 追加 `<teamHome>/plugins`；项目插件仍在项目里（决策 4） |
 
 配套（必需，否则插件读不到家目录）：
 
@@ -187,7 +187,7 @@
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | P0 | 引入 `BotHome`/`TeamHome` 路径函数 + `Prefs.HomeRoot`；只加不迁（两处并存） | 单元测试：路径推导、自定义根、中文/空格路径 |
-| P1 | 技能 + 记忆搬到 home；`ADA_SKILL_BOT`/`ADA_ACP_MEMORY_FILE` 注入绝对值；fs 白名单 | 端到端：换项目目录后技能/记忆仍在；`skill_scope` 测试改家目录 |
+| P1 | 技能 + 记忆搬到 home；`ADA_SKILL_BOT`/`ADA_RPC_MEMORY_FILE` 注入绝对值；fs 白名单 | 端到端：换项目目录后技能/记忆仍在；`skill_scope` 测试改家目录 |
 | P2 | MCP / 任务清单 / 定时任务搬 home（新增两条 env + 插件绝对路径支持）；解除团队停用 | 并发测试：两个成员各写自己的 tasks/schedules 不串 |
 | P3 | 迁移工具 + `.adabot` v2 + 团队任务副本/产物进组家目录 | 迁移幂等/回滚测试；v1 包仍可导入 |
 | P4 | UI：设置页「数据目录」、机器人页显示「家目录」、共用户目录提示 | 截图 + 交互测试 |
@@ -214,8 +214,8 @@ P1 之前是纯增量：不注入新变量时行为与今天完全一致，可�
 
 | 文件 | 改什么 |
 |---|---|
-| `plugins/tool/task-helper/plugin.ts` | `FILE` 读 `ADA_ACP_TASKS_FILE`（缺省不变） |
-| `plugins/tool/schedule-helper/plugin.ts` | 同上 `ADA_ACP_SCHEDULES_FILE` |
+| `plugins/tool/task-helper/plugin.ts` | `FILE` 读 `ADA_RPC_TASKS_FILE`（缺省不变） |
+| `plugins/tool/schedule-helper/plugin.ts` | 同上 `ADA_RPC_SCHEDULES_FILE` |
 | `plugins/tool/memory-helper/plugin.ts` | 允许绝对路径（已有 `path` 配置，确认 fs 能读） |
 | `plugins/provider/fs-local` | `readRoots`/`writeRoots` 增家目录（已有机制，只加配置） |
 | `platform/host/cli/cli.go` | `envOverrides` 增加 tasks/schedules；技能 scope 改家目录（P3 才加 `${TEAM_PATH}`） |

@@ -28,7 +28,7 @@ func writePNG(t *testing.T, path string) []byte {
 	return buf.Bytes()
 }
 
-// TestEncodeImages 守住 ACP 图片块:读文件、base64 原样、MIME 保留;
+// TestEncodeImages 守住 RPC 图片块:读文件、base64 原样、MIME 保留;
 // 缺文件/数量超限都明确报错,不会发出半截 prompt。
 func TestEncodeImages(t *testing.T) {
 	dir := t.TempDir()

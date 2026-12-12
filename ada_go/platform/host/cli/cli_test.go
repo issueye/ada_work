@@ -1119,7 +1119,6 @@ func TestRPCServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = os.Chdir(cwd) }()
-	t.Setenv("ADA_CONTROL_PROTOCOL", "rpc")
 
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -1130,7 +1129,7 @@ func TestRPCServe(t *testing.T) {
 		_ = outR.Close()
 	})
 	go func() {
-		code := cli.RunWithIO([]string{"acp", "--preset", "examples/acp/acp.preset.json"}, inR, outW, errOut)
+		code := cli.RunWithIO([]string{"rpc", "--preset", "examples/rpc/rpc.preset.json"}, inR, outW, errOut)
 		_ = outW.Close()
 		done <- code
 	}()

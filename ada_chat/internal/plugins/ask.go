@@ -1,10 +1,10 @@
 package plugins
 
-// 提问表单插件:把 ACP 扩展 `_ada/ask` 的提问交给 ada_t 组件(AskForm.aui)渲染。
+// 提问表单插件:把 RPC 扩展 `_ada/ask` 的提问交给 ada_t 组件(AskForm.aui)渲染。
 //
 // 待答提问的真源仍然在 app.Questions:插件只是通道,重载或晚装载时用
 // host.ask.pending 补画;回答经 host.ask.answer 回到 app.AnswerQuestion,
-// 再路由到等待中的 ACP 请求。超时由 agent 侧决定,组件只展示提示。
+// 再路由到等待中的 RPC 请求。超时由 agent 侧决定,组件只展示提示。
 
 import (
 	"fmt"

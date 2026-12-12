@@ -162,7 +162,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		// tool_exec 这类 meta 工具无法借道越权。
 		ctx = tools.WithScope(ctx, opts.Tools)
 	}
-	// 子代理的审批落回父会话,而不是 ACP client 不认识的子会话 id。
+	// 子代理的审批落回父会话,而不是 RPC client 不认识的子会话 id。
 	if parent := sess.Meta().Parent; parent != "" {
 		ctx = approval.WithUISession(ctx, parent, originOf(sess))
 	}

@@ -1,6 +1,6 @@
 package app
 
-// 提问与通知:agent 通过 ACP 扩展 `_ada/ask` / `_ada/notify` 向用户提问或提醒。
+// 提问与通知:agent 通过 RPC 扩展 `_ada/ask` / `_ada/notify` 向用户提问或提醒。
 //
 // 一次可以问多题:桌面用一张表单收齐所有回答,agent 侧按题号取回。
 // 与审批的区别:审批是 fail-closed 的门禁(拒绝是安全结果);提问的「用户没答」
@@ -56,7 +56,7 @@ type Notice struct {
 	At    time.Time
 }
 
-// questionAnswerer 是引擎的可选能力:把回答路由回等待中的 ACP 请求。
+// questionAnswerer 是引擎的可选能力:把回答路由回等待中的 RPC 请求。
 // 用可选接口而不是改 BotEngine,避免所有测试替身都被迫实现它。
 type questionAnswerer interface {
 	Answer(botID int, id string, answers []ItemAnswer) error

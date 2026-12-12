@@ -13,12 +13,12 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
-	acp "github.com/issueye/ada_go_v2/plugins/seam/host"
+	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 type fakeBotHost struct {
-	caps    acp.Capabilities
+	caps    rpc.Capabilities
 	invoked bool
 	method  string
 	session string
@@ -29,7 +29,7 @@ type fakeBotHost struct {
 	templates []map[string]any
 }
 
-func (f *fakeBotHost) Capabilities() acp.Capabilities { return f.caps }
+func (f *fakeBotHost) Capabilities() rpc.Capabilities { return f.caps }
 
 func (f *fakeBotHost) ReadTextFile(context.Context, string, string, int, int) (string, error) {
 	return "", nil
@@ -115,8 +115,8 @@ func mountBotHelper(t *testing.T, fake *fakeBotHost) *seamtools.Registry {
 		}
 	}
 	mount(seamtools.Plugin())
-	mount(acp.Plugin())
-	reg, err := kernel.Service[*acp.Registry](app.Root(), acp.ServiceName)
+	mount(rpc.Plugin())
+	reg, err := kernel.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func botText(res seamtools.Result) string {
 }
 
 func TestTSBotHelperListSendRead(t *testing.T) {
-	fake := &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	fake := &fakeBotHost{caps: rpc.Capabilities{Extensions: []string{"bot"}}}
 	reg := mountBotHelper(t, fake)
 
 	res := callBot(t, reg, "bot_list", "s1", map[string]any{})
@@ -193,7 +193,7 @@ func TestTSBotHelperListSendRead(t *testing.T) {
 
 // context_find 是跨会话检索:验证参数透传与结果文案(机器人、会话、角色、命中片段)。
 func TestTSBotHelperContextFind(t *testing.T) {
-	fake := &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	fake := &fakeBotHost{caps: rpc.Capabilities{Extensions: []string{"bot"}}}
 	reg := mountBotHelper(t, fake)
 
 	res := callBot(t, reg, "context_find", "s1", map[string]any{
@@ -225,7 +225,7 @@ func TestTSBotHelperContextFind(t *testing.T) {
 }
 
 func TestTSBotHelperAddUpdateWake(t *testing.T) {
-	fake := &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	fake := &fakeBotHost{caps: rpc.Capabilities{Extensions: []string{"bot"}}}
 	reg := mountBotHelper(t, fake)
 
 	add := callBot(t, reg, "bot_add", "s1", map[string]any{
@@ -277,7 +277,7 @@ func TestTSBotHelperDeniedAndErrors(t *testing.T) {
 	}
 
 	// 声明了扩展但缺 session:host 拒绝,映射成 denied。
-	fake = &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	fake = &fakeBotHost{caps: rpc.Capabilities{Extensions: []string{"bot"}}}
 	reg = mountBotHelper(t, fake)
 	res = callBot(t, reg, "bot_send", "", map[string]any{"to": "2", "text": "hi"})
 	if res.Status != seamtools.StatusDenied || !strings.Contains(botText(res), "缺少会话") {
@@ -293,7 +293,7 @@ func TestTSBotHelperDeniedAndErrors(t *testing.T) {
 	}
 
 	// 宿主未实现:映射成 denied。
-	fake = &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}, listErr: acp.Unimplemented("宿主不支持")}
+	fake = &fakeBotHost{caps: rpc.Capabilities{Extensions: []string{"bot"}}, listErr: rpc.Unimplemented("宿主不支持")}
 	reg = mountBotHelper(t, fake)
 	res = callBot(t, reg, "bot_list", "s1", map[string]any{})
 	if res.Status != seamtools.StatusDenied {

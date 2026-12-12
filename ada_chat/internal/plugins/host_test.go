@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/bus"
 )
 
 func writeManifest(t *testing.T, dir, body string) {
@@ -172,6 +174,127 @@ func (e *pluginCtxEngine) Close() error                            { return nil 
 func (e *pluginCtxEngine) InjectContext(id int, text string) error {
 	e.sessionID, e.text = id, text
 	return nil
+}
+
+// TestHostBusList 守住总线面板的宿主服务：能力已暴露，快照含订阅与最近消息。
+func TestHostBusList(t *testing.T) {
+	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	defer restore()
+	a := &app.App{
+		Bots: []*app.Bot{
+			{ID: 1, Name: "A", Workspace: t.TempDir(), State: app.BotRunning},
+			{ID: 2, Name: "B", Workspace: t.TempDir(), State: app.BotRunning},
+		},
+		Sessions: []*app.Session{{ID: 1, BotID: 1}},
+	}
+	if _, err := a.BusSubscribe(1, 1, "topic/x", bus.ModePull, 0, nil, false); err != nil {
+		t.Fatalf("订阅失败: %v", err)
+	}
+	if _, err := a.BusPublish(2, 2, bus.PublishRequest{Topic: "topic/x", Text: "事件"}); err != nil {
+		t.Fatalf("发布失败: %v", err)
+	}
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+
+	caps := map[string]bool{}
+	for _, c := range h.adat.HostCapabilities() {
+		caps[c] = true
+	}
+	for _, want := range []string{"host.bus.list", "host.bus.publish", "host.bus.subscribe", "host.bus.unsubscribe", "host.bus.poll"} {
+		if !caps[want] {
+			t.Fatalf("%s 未暴露: %v", want, h.adat.HostCapabilities())
+		}
+	}
+	info := a.BusPanelInfo()
+	if !info.Available || len(info.Subscriptions) == 0 || len(info.Recent) == 0 {
+		t.Fatalf("总线面板快照不符: %+v", info)
+	}
+	if info.Summary.Queue != 1 {
+		t.Fatalf("队列计数不符: %+v", info.Summary)
+	}
+}
+
+// TestHostBusPluginSubscribe 守住 host.bus.subscribe/poll/unsubscribe 的实现：
+// 订阅归属插件、消息入队、poll 取到正文、卸载/停机回收。
+func TestHostBusPluginSubscribe(t *testing.T) {
+	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	defer restore()
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "A", Workspace: t.TempDir(), State: app.BotRunning}},
+		Sessions: []*app.Session{{ID: 1, BotID: 1}},
+	}
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+
+	sub, err := h.busSubscribe(BusSubscribeInput{PluginID: "bus-panel", Topic: "topic/#"})
+	if err != nil {
+		t.Fatalf("订阅失败: %v", err)
+	}
+	if sub.Topic != "topic/#" || sub.Mode != string(bus.ModePull) {
+		t.Fatalf("订阅返回不符: %+v", sub)
+	}
+	// 控制命名空间对 UI 插件开放（只读诊断），非法过滤器仍拒绝。
+	if _, err := h.busSubscribe(BusSubscribeInput{PluginID: "bus-panel", Topic: "sys/bus/#"}); err != nil {
+		t.Fatalf("sys/bus/# 应可订阅: %v", err)
+	}
+	if _, err := h.busSubscribe(BusSubscribeInput{PluginID: "bus-panel", Topic: "sys//x"}); err == nil {
+		t.Fatalf("非法过滤器应拒绝")
+	}
+
+	if _, err := a.BusPublish(1, 1, bus.PublishRequest{Topic: "topic/x", Text: "事件"}); err != nil {
+		t.Fatalf("发布失败: %v", err)
+	}
+	out, err := h.busPoll(BusPollInput{PluginID: "bus-panel", SubscriptionID: sub.ID, Limit: 5})
+	if err != nil || len(out.Messages) != 1 || out.Messages[0].Text != "事件" {
+		t.Fatalf("poll 结果不符: %+v err=%v", out, err)
+	}
+	if ok, err := h.busUnsubscribe(BusUnsubscribeInput{PluginID: "bus-panel", SubscriptionID: sub.ID}); err != nil || !ok {
+		t.Fatalf("取消订阅失败: %v %v", ok, err)
+	}
+
+	// 再订阅一条，停机时随运行时一起回收。
+	if _, err := h.busSubscribe(BusSubscribeInput{PluginID: "bus-panel", Topic: "topic/+/x"}); err != nil {
+		t.Fatalf("重新订阅失败: %v", err)
+	}
+	h.Stop()
+	if n := a.BusRemoveAllPluginSubs(); n != 0 {
+		t.Fatalf("停机后仍有插件订阅: %d", n)
+	}
+}
+
+// TestLoadRootsSkipsLoadedBuiltin 守住发布包布局:内置插件目录同时出现在搜索根里时,
+// 已装载的插件应被跳过,而不是报一串「已装载」错误。
+func TestLoadRootsSkipsLoadedBuiltin(t *testing.T) {
+	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	defer restore()
+	a := &app.App{}
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+
+	uiRoot := filepath.Join(builtinRoot(), "ui")
+	if !isDir(uiRoot) {
+		t.Skipf("找不到内置 UI 插件目录: %s", uiRoot)
+	}
+	ids, errs := h.LoadRoots(uiRoot)
+	if len(errs) != 0 {
+		t.Fatalf("重复目录不应产生装载错误: %v", errs)
+	}
+	if len(ids) == 0 {
+		t.Fatalf("重复目录里的插件应被识别为已装载: %v", ids)
+	}
+	for _, id := range ids {
+		if !slices.Contains(builtinIDs, id) {
+			t.Fatalf("返回了非内置插件 id: %s", id)
+		}
+	}
 }
 
 // TestHostContextInsert 守住插件插入上下文的唯一入口：服务已暴露、正文进 agent、

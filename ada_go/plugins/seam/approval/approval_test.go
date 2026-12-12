@@ -206,7 +206,7 @@ func (c *capture) Approve(_ context.Context, req seamapproval.Request) (seamappr
 	return seamapproval.Decision{Allow: true, Approver: "capture"}, nil
 }
 
-// 子代理审批:ctx 里的 UI 会话/来源写进 Details,ACP approver 能据此落回父会话。
+// 子代理审批:ctx 里的 UI 会话/来源写进 Details,RPC approver 能据此落回父会话。
 func TestAskUISessionAttribution(t *testing.T) {
 	registry := seamapproval.NewRegistry()
 	c := &capture{}

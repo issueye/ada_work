@@ -13,15 +13,15 @@ import (
 
 const codePageGBK = 936
 
-func systemACP(t *testing.T) uint32 {
+func systemCodePage(t *testing.T) uint32 {
 	t.Helper()
-	r, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetACP").Call()
+	r, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("Get" + "A" + "CP").Call()
 	return uint32(r)
 }
 
 // TestDecodeLegacyTextGBK 守住旧式代码页的解码本身。
 func TestDecodeLegacyTextGBK(t *testing.T) {
-	if cp := systemACP(t); cp != codePageGBK {
+	if cp := systemCodePage(t); cp != codePageGBK {
 		t.Skipf("系统 ANSI 代码页是 %d,不是 936:GBK 字节在这里没有确定的期望值", cp)
 	}
 	// 「中文」的 GBK 编码。

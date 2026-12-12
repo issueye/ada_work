@@ -11,7 +11,7 @@ import (
 )
 
 // context_find 的宿主侧：bot/search 只读会话快照，身份由会话绑定确定。
-func TestACPBotSearch(t *testing.T) {
+func TestRPCBotSearch(t *testing.T) {
 	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
 	defer restore()
 
@@ -32,10 +32,10 @@ func TestACPBotSearch(t *testing.T) {
 	}
 	a.SetDispatch(func(fn func()) { fn() })
 	s := &Supervisor{app: a}
-	r := &instance{acpBindings: map[string]acpBinding{"s1": {BotID: 1, SessionID: 1}}}
+	r := &instance{rpcBindings: map[string]rpcBinding{"s1": {BotID: 1, SessionID: 1}}}
 
 	params, _ := json.Marshal(map[string]any{"sessionId": "s1", "query": "骨架"})
-	raw, err := s.acpBotSearch(r, params)
+	raw, err := s.rpcBotSearch(r, params)
 	if err != nil {
 		t.Fatalf("bot/search 失败: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestACPBotSearch(t *testing.T) {
 
 	// 按 to 过滤。
 	params, _ = json.Marshal(map[string]any{"sessionId": "s1", "query": "骨架", "to": "小张"})
-	raw, err = s.acpBotSearch(r, params)
+	raw, err = s.rpcBotSearch(r, params)
 	if err != nil {
 		t.Fatalf("bot/search 过滤失败: %v", err)
 	}
@@ -60,12 +60,12 @@ func TestACPBotSearch(t *testing.T) {
 	}
 
 	// 参数与身份校验。
-	if _, err := s.acpBotSearch(r, mustJSON(t, map[string]any{"sessionId": "s1"})); err == nil ||
+	if _, err := s.rpcBotSearch(r, mustJSON(t, map[string]any{"sessionId": "s1"})); err == nil ||
 		!strings.Contains(err.Error(), "query") {
 		t.Fatalf("缺 query 应报错: %v", err)
 	}
-	unbound := &instance{acpBindings: map[string]acpBinding{}}
-	if _, err := s.acpBotSearch(unbound, mustJSON(t, map[string]any{
+	unbound := &instance{rpcBindings: map[string]rpcBinding{}}
+	if _, err := s.rpcBotSearch(unbound, mustJSON(t, map[string]any{
 		"sessionId": "s9", "query": "骨架",
 	})); err == nil {
 		t.Fatal("未绑定会话应报错")

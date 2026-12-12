@@ -1,8 +1,8 @@
 # 机器人保活方案（Bot Keepalive）
 
 > 状态：**P0 已实现**（自动重启、退避与熔断、崩溃收尾、停止入口、重试状态展示）；
-> **P1 空闲探活**（ACP `session/list`）与 **P2 `ada/ping`/plan 恢复**尚未实现。
-> 范围：`ada_chat` 的桌面宿主；不改 ACP 协议本身（P2 的可选心跳扩展除外）。
+> **P1 空闲探活**（RPC `session/list`）与 **P2 `ada/ping`/plan 恢复**尚未实现。
+> 范围：`ada_chat` 的桌面宿主；不改 RPC 协议本身（P2 的可选心跳扩展除外）。
 
 ## 1. 目标与非目标
 
@@ -37,12 +37,12 @@
 启动后进程一直保留（没有空闲回收），但**没有任何自动重启**：
 
 - 子进程退出 → `wait` → `lost`（[supervisor.go](../internal/bot/supervisor.go#L981)、[#L993](../internal/bot/supervisor.go#L993)）→ 实例从 `instances` 摘掉，成员机器人被置为 `BotError`，原因写进 `Bot.Err`。
-- ACP 握手失败 → `failed`（[#L1007](../internal/bot/supervisor.go#L1007)），同样只是置错。
+- RPC 握手失败 → `failed`（[#L1007](../internal/bot/supervisor.go#L1007)），同样只是置错。
 - 下一次用户操作/发消息/定时任务才会重新 `Start`（懒启动）。
 
 ### 2.2 已有的恢复能力
 
-- **会话重建**：`acpSessionFor`（[#L761](../internal/bot/supervisor.go#L761)）在新进程里重新 `session/new`，宿主用 `TakeHistoryPrompt` 把已有对话作为 preamble 发过去，模型侧上下文能接上。
+- **会话重建**：`rpcSessionFor`（[#L761](../internal/bot/supervisor.go#L761)）在新进程里重新 `session/new`，宿主用 `TakeHistoryPrompt` 把已有对话作为 preamble 发过去，模型侧上下文能接上。
 - **共享实例**：`InstanceKey` 相同的机器人共用一个进程；`Start` 会把同键的成员一起挂上（[#L251](../internal/bot/supervisor.go#L251)）。
 - **按轮兜底**：无进展 10 分钟（`app.TurnIdleTimeout`，可在常规设置里改，1–60 分钟）、单轮总时长 60 分钟，挂死的**一轮**会在超时后失败。
 
@@ -70,7 +70,7 @@
 
 - **Desired**：按 `InstanceKey`（工作目录 + 模型 + 权限 + 环境指纹）记录的「这个实例应当运行」，成员是当时挂在上面的机器人 id 集合。
 - **Observed**：`instances` 里的真实进程与 `Bot.State`。
-- **Health**：进程存活（`wait`）+ 可选 ACP 心跳。
+- **Health**：进程存活（`wait`）+ 可选 RPC 心跳。
 - **Retry budget**：连续失败次数、窗口内失败次数、下次重试时间。
 
 状态机（对单个机器人显示的状态，底层仍用现有 `BotState`）：
@@ -98,7 +98,7 @@
 │  instances[key] ── 真实进程（不变）                                        │
 │  keeper: desired[key] { members, attempts, window, nextAt, timer, gen }   │
 │  watcher: cmd.Wait（崩溃检测）                                             │
-│  health:  每 30s 的 ACP 探活（仅空闲实例）                                 │
+│  health:  每 30s 的 RPC 探活（仅空闲实例）                                 │
 │  finisher: 崩溃时结束在途轮次、清审批、清能力                              │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
@@ -183,12 +183,12 @@ type keepTarget struct {
 | 级别 | 手段 | 能发现 | 开销 |
 |---|---|---|---|
 | L1 进程存活 | `cmd.Wait` 已经在跑 | 崩溃、被杀 | 0 |
-| L2 空闲探活 | ACP `session/list`，5s 超时，30s 间隔 | 进程还在但事件循环/连接卡死 | 一条小请求 |
+| L2 空闲探活 | RPC `session/list`，5s 超时，30s 间隔 | 进程还在但事件循环/连接卡死 | 一条小请求 |
 | L3 轮内看门狗 | 现有 `turnIdleTimeout` / `turnMaxTimeout` | 某一轮卡住 | 已有 |
 
 **L2 细节**
 
-- 只在实例**空闲**（`len(r.acpTurns) == 0`）且 `state == Running` 时探活；生成中不打扰，交给 L3。
+- 只在实例**空闲**（`len(r.rpcTurns) == 0`）且 `state == Running` 时探活；生成中不打扰，交给 L3。
 - 连续 2 次探活失败（超时或连接错误）→ 判定挂死：`lost(r, "健康检查连续失败")` → 杀进程 → 按 §6 重启。
 - **兼容性降级**：首次探活若返回 `EUNIMPLEMENTED` / 未知方法（对端 agent 不实现 `session.list`），关闭该实例的 L2，只保留 L1+L3，并在日志里记一次「该 agent 无心跳能力」。
 - 探活请求本身也有 5s 超时，避免健康检查把宿主线程卡住（在独立 goroutine 里跑）。
@@ -200,9 +200,9 @@ type keepTarget struct {
 
 `lost` / `failed` 现在只置状态。保活方案要求把「这个实例上的未完成工作」当场收干净：
 
-1. **结束在途轮次**：遍历 `r.acpTurns`（turn → session）与 `r.acpBindings`（session → {bot, turn}），对每个仍 `Streaming` 的消息调用 `App.BotTurnFailed(botID, turn, "机器人进程已退出：<原因>")`。
-2. **取消本地等待**：调用 `s.cancels[turn]`，让 `sendACP` 的 goroutine 立刻返回（否则要等 maxCtx 的 30 分钟）。
-3. **关闭审批**：把 `r.acpApprovals` 里的 channel 全部关闭/置为拒绝，并让 `App.Approvals` 里属于该实例的请求消失（现在要等 30s 超时）。
+1. **结束在途轮次**：遍历 `r.rpcTurns`（turn → session）与 `r.rpcBindings`（session → {bot, turn}），对每个仍 `Streaming` 的消息调用 `App.BotTurnFailed(botID, turn, "机器人进程已退出：<原因>")`。
+2. **取消本地等待**：调用 `s.cancels[turn]`，让 `sendRPC` 的 goroutine 立刻返回（否则要等 maxCtx 的 30 分钟）。
+3. **关闭审批**：把 `r.rpcApprovals` 里的 channel 全部关闭/置为拒绝，并让 `App.Approvals` 里属于该实例的请求消失（现在要等 30s 超时）。
 4. **能力清单**：`SetBotState(..., BotError, ...)` 已清 `Caps`，保留。
 5. **幂等**：给 `App.BotTurnDone` / `BotTurnFailed` 增加 `if !m.Streaming { return }` 守卫，避免「finisher 已经收尾，prompt goroutine 又写一条中断」的重复文本。这是本方案的前置小修。
 
@@ -241,7 +241,7 @@ LastExit string    // 最近一次退出原因（与 Err 区分：Err 是给用�
 | 应用正在关窗 | `Close` 取消所有定时器、置 `closing`，不重启 |
 | 重启时 agent 路径被用户删掉 | `Start` 返回不可重试错误 → 熔断并显示原因 |
 | 进程被系统 OOM killer 杀掉 | `wait` 拿到退出原因，按 §6 重启；日志保留 logTail |
-| ACP 连接半开（进程在、通道死） | L2 探活超时 → 重启 |
+| RPC 连接半开（进程在、通道死） | L2 探活超时 → 重启 |
 | 探活与生成并发 | 生成中跳过 L2，不干扰这一轮 |
 | 审批请求跨重启 | 旧请求随进程失败而收尾；新进程不会复活旧审批（fail-closed） |
 | agent 侧会话/plan 状态 | 重启后宿主用历史 preamble 重建上下文（现有路径），agent 侧 plan 不保证恢复（§8.4） |
@@ -256,12 +256,12 @@ LastExit string    // 最近一次退出原因（与 Err 区分：Err 是给用�
    - 键变化时丢弃旧目标；
    - `gen` 取消后旧定时器不执行（single-flight）。
 2. **崩溃收尾测试**：构造实例 + 在途 turn + 审批 channel，调 `lost`，断言消息 `Streaming=false`、`BotTurnFailed` 只写一次、审批从 `App.Approvals` 消失、`Caps` 清空。
-3. **健康检查测试**：假 ACP 客户端（仓库已有 `net.Pipe` 夹具）：
+3. **健康检查测试**：假 RPC 客户端（仓库已有 `net.Pipe` 夹具）：
    - 正常响应不重启；
    - 连续 2 次超时触发 `lost`；
    - `MethodNotFound` 关闭 L2，后续不再探活。
 4. **进程级集成测试**：用测试二进制作为假 agent（`os.Executable()` + 环境变量开关，`TestMain` 里识别后直接 `os.Exit(1)`），验证：真实 `cmd.Wait` → 自动重启 → 第二次启动成功 → 机器人回到 Running；以及 5 次崩溃后熔断。
-5. **回归**：`go test -race ./internal/bot ./internal/app ./internal/ui`；确保 `TestACPBot*`、`TestDeleteBot*`、`TestStopDetachesMembers` 全绿。
+5. **回归**：`go test -race ./internal/bot ./internal/app ./internal/ui`；确保 `TestRPCBot*`、`TestDeleteBot*`、`TestStopDetachesMembers` 全绿。
 6. **手工验证**：在任务管理器杀掉 `ada.exe`，观察侧栏状态 → 重启 → 自动恢复；确认日志与 tooltip 一致。
 
 ## 13. 分阶段实施

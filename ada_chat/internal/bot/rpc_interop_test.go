@@ -103,11 +103,11 @@ func (l *lockedApp) todo(sessionID int) *app.Todo {
 	return &cp
 }
 
-// TestACPInterop 用真实 ada acp 进程跑一轮,验证 supervisor 的 ACP 分支。
+// TestRPCInterop 用真实 ada rpc 进程跑一轮,验证 supervisor 的 RPC 分支。
 // 未配置环境变量时跳过:
 //
-//	ADA_ACP_INTEROP_AGENT  ada(.exe) 路径
-//	ADA_ACP_INTEROP_PRESET examples/acp/acp.preset.json 的绝对路径
+//	ADA_RPC_INTEROP_AGENT  ada(.exe) 路径
+//	ADA_RPC_INTEROP_PRESET examples/rpc/rpc.preset.json 的绝对路径
 //
 // interopPreset 用给定 preset 克隆出一份临时 preset:插件目录指向统一目录
 // (preset 所在模块根的 plugins/),回放脚本按绝对路径写死,再叠 extras。
@@ -117,6 +117,12 @@ func interopPreset(t *testing.T, presetPath string, extraEnable []string, extraP
 	t.Helper()
 	base := filepath.Dir(presetPath)
 	root := filepath.Clean(filepath.Join(base, "..", ".."))
+	// 发布包的 preset 在 <pkg>/presets/,模块根就是 <pkg>;示例 preset 在
+	// examples/<示例>/,模块根是上两级。两种布局都要认,否则包内 preset 会指到
+	// <dist>/plugins（不存在）→ 装配失败 → control-rpc 连接关闭。
+	if filepath.Base(base) == "presets" {
+		root = filepath.Dir(base)
+	}
 	raw, err := os.ReadFile(presetPath)
 	if err != nil {
 		t.Fatalf("读取 preset 失败: %v", err)
@@ -153,11 +159,11 @@ func interopPreset(t *testing.T, presetPath string, extraEnable []string, extraP
 	}
 	return tmp
 }
-func TestACPInterop(t *testing.T) {
-	agent := strings.TrimSpace(os.Getenv("ADA_ACP_INTEROP_AGENT"))
-	preset := strings.TrimSpace(os.Getenv("ADA_ACP_INTEROP_PRESET"))
+func TestRPCInterop(t *testing.T) {
+	agent := strings.TrimSpace(os.Getenv("ADA_RPC_INTEROP_AGENT"))
+	preset := strings.TrimSpace(os.Getenv("ADA_RPC_INTEROP_PRESET"))
 	if agent == "" || preset == "" {
-		t.Skip("未配置 ADA_ACP_INTEROP_AGENT / ADA_ACP_INTEROP_PRESET")
+		t.Skip("未配置 ADA_RPC_INTEROP_AGENT / ADA_RPC_INTEROP_PRESET")
 	}
 	if _, err := os.Stat(agent); err != nil {
 		t.Fatalf("ada 不存在: %v", err)
@@ -167,7 +173,7 @@ func TestACPInterop(t *testing.T) {
 	}
 	workspace := t.TempDir()
 	// 统一插件目录后,示例 preset 自己就带相对模块根的 plugins 路径;这里仍克隆一份临时
-	// preset,把插件目录与回放路径写成绝对路径——ACP 进程的 cwd 是机器人工作目录,
+	// preset,把插件目录与回放路径写成绝对路径——RPC 进程的 cwd 是机器人工作目录,
 	// 临时 preset 又不在模块里,相对路径会失效。
 	tmpPreset := interopPreset(t, preset, nil, nil)
 	restoreState := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
@@ -185,7 +191,7 @@ func TestACPInterop(t *testing.T) {
 	var bot *app.Bot
 	l.run(func() {
 		var addErr error
-		bot, addErr = state.AddBot(app.Bot{Name: "acp", Workspace: workspace})
+		bot, addErr = state.AddBot(app.Bot{Name: "rpc", Workspace: workspace})
 		err = addErr
 	})
 	if err != nil {
@@ -196,13 +202,13 @@ func TestACPInterop(t *testing.T) {
 	for {
 		cur := l.bot(botID)
 		if cur.ID != 0 && cur.State == app.BotError {
-			t.Fatalf("ACP 进程启动失败: %s", cur.Err)
+			t.Fatalf("RPC 进程启动失败: %s", cur.Err)
 		}
 		if cur.ID != 0 && cur.State == app.BotRunning {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("等待 ACP 进程就绪超时")
+			t.Fatal("等待 RPC 进程就绪超时")
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -227,13 +233,13 @@ func TestACPInterop(t *testing.T) {
 	for {
 		text, streaming, tools, ok := l.lastMessage(sessionID)
 		if ok && !streaming {
-			if strings.Contains(text, "ACP agent") {
+			if strings.Contains(text, "RPC agent") {
 				if tools == 0 {
-					t.Fatal("ACP 工具事件没有映射成工具卡片")
+					t.Fatal("RPC 工具事件没有映射成工具卡片")
 				}
 				todo := l.todo(sessionID)
 				if todo == nil || len(todo.Steps) != 2 {
-					t.Fatalf("ACP plan 事件没有映射成任务列表: %+v", todo)
+					t.Fatalf("RPC plan 事件没有映射成任务列表: %+v", todo)
 				}
 				if us := l.usage(sessionID); us == nil || us.InputTokens == 0 || us.ContextWindow == 0 {
 					t.Fatalf("session/prompt 的 usage 应写进会话: %+v", us)
@@ -245,26 +251,26 @@ func TestACPInterop(t *testing.T) {
 				}
 				return
 			}
-			t.Fatalf("ACP 回答不符: %q", text)
+			t.Fatalf("RPC 回答不符: %q", text)
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("等待 ACP 回答超时")
+			t.Fatal("等待 RPC 回答超时")
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
 }
 
-// TestACPInteropPermission 用 approval-gate 让 tool_find 触发 ACP 权限请求,
+// TestRPCInteropPermission 用 approval-gate 让 tool_find 触发 RPC 权限请求,
 // 宿主侧自动允许一次,验证反向 session/request_permission 链路。
-func TestACPInteropPermission(t *testing.T) {
-	agent := strings.TrimSpace(os.Getenv("ADA_ACP_INTEROP_AGENT"))
-	preset := strings.TrimSpace(os.Getenv("ADA_ACP_INTEROP_PRESET"))
+func TestRPCInteropPermission(t *testing.T) {
+	agent := strings.TrimSpace(os.Getenv("ADA_RPC_INTEROP_AGENT"))
+	preset := strings.TrimSpace(os.Getenv("ADA_RPC_INTEROP_PRESET"))
 	if agent == "" || preset == "" {
-		t.Skip("未配置 ADA_ACP_INTEROP_AGENT / ADA_ACP_INTEROP_PRESET")
+		t.Skip("未配置 ADA_RPC_INTEROP_AGENT / ADA_RPC_INTEROP_PRESET")
 	}
 	workspace := t.TempDir()
 	// 在统一插件目录上追加 approval-gate:让 tool_find 走控制协议权限请求。
-	// backend 必须与 control-rpc 注册的审批人名一致(ADR 0026;原 ACP 的 "acp-client" 已随适配层删除),
+	// backend 必须与 control-rpc 注册的审批人名一致(ADR 0026;原 RPC 的 "rpc-client" 已随适配层删除),
 	// 写错会定向到不存在的审批人,请求要么被默认审批人静默拒绝、要么根本不发生。
 	tmpPreset := interopPreset(t, preset, []string{"approval-gate"}, map[string]any{
 		"approval-gate": map[string]any{"tools": []string{"tool_find"}, "backend": "control-rpc", "timeoutMs": 20000},
@@ -284,7 +290,7 @@ func TestACPInteropPermission(t *testing.T) {
 	var bot *app.Bot
 	l.run(func() {
 		var addErr error
-		bot, addErr = state.AddBot(app.Bot{Name: "acp-perm", Workspace: workspace})
+		bot, addErr = state.AddBot(app.Bot{Name: "rpc-perm", Workspace: workspace})
 		err = addErr
 	})
 	if err != nil {
@@ -295,13 +301,13 @@ func TestACPInteropPermission(t *testing.T) {
 	for {
 		cur := l.bot(botID)
 		if cur.ID != 0 && cur.State == app.BotError {
-			t.Fatalf("ACP 进程启动失败: %s", cur.Err)
+			t.Fatalf("RPC 进程启动失败: %s", cur.Err)
 		}
 		if cur.ID != 0 && cur.State == app.BotRunning {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("等待 ACP 进程就绪超时")
+			t.Fatal("等待 RPC 进程就绪超时")
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -336,15 +342,15 @@ func TestACPInteropPermission(t *testing.T) {
 		text, streaming, _, ok := l.lastMessage(sessionID)
 		if ok && !streaming {
 			if !approved {
-				t.Fatal("回答结束但从未收到 ACP 审批请求")
+				t.Fatal("回答结束但从未收到 RPC 审批请求")
 			}
-			if !strings.Contains(text, "ACP agent") {
-				t.Fatalf("ACP 回答不符: %q", text)
+			if !strings.Contains(text, "RPC agent") {
+				t.Fatalf("RPC 回答不符: %q", text)
 			}
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("等待 ACP 审批/回答超时, approved=%v approvals=%d", approved, len(l.approvals()))
+			t.Fatalf("等待 RPC 审批/回答超时, approved=%v approvals=%d", approved, len(l.approvals()))
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

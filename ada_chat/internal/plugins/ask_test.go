@@ -1,9 +1,10 @@
 package plugins
 
-// 提问表单插件的端到端验证:ACP 提问 → 事件 → 组件绘制 → 点选/提交 → 回答回到引擎。
+// 提问表单插件的端到端验证:RPC 提问 → 事件 → 组件绘制 → 点选/提交 → 回答回到引擎。
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,7 +15,11 @@ import (
 )
 
 // askEngine 只记录回传的回答,不真的起机器人进程。
+//
+// 回答由 UI 派发闭包（插件运行时 loop goroutine）写入，而用例在测试 goroutine
+// 上轮询/断言，所以读写都要过锁：这是测试夹具的线程边界，不是产品代码的语义。
 type askEngine struct {
+	mu      sync.Mutex
 	answers [][]app.ItemAnswer
 }
 
@@ -25,8 +30,17 @@ func (e *askEngine) Cancel(int, int) error                   { return nil }
 func (e *askEngine) Approve(int, string, bool, string) error { return nil }
 func (e *askEngine) Close() error                            { return nil }
 func (e *askEngine) Answer(_ int, _ string, answers []app.ItemAnswer) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	e.answers = append(e.answers, answers)
 	return nil
+}
+
+// Answers 返回回答快照；用例不要直接读字段，避免与运行时线程竞争。
+func (e *askEngine) Answers() [][]app.ItemAnswer {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([][]app.ItemAnswer(nil), e.answers...)
 }
 
 // askTestApp 造一份带提问引擎的最小状态。
@@ -109,10 +123,11 @@ func TestAskFormPluginAnswers(t *testing.T) {
 	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, askView(t, h)) }, 560, 420)
 	waitText(t, tt, "要继续吗?")
 
-	clickFlow(t, tt, []string{"停止", "提交回答"}, func() bool { return len(eng.answers) > 0 })
+	clickFlow(t, tt, []string{"停止", "提交回答"}, func() bool { return len(eng.Answers()) > 0 })
 
-	if len(eng.answers) != 1 || len(eng.answers[0]) != 1 || eng.answers[0][0].OptionID != "no" {
-		t.Fatalf("选项没有回传: %+v", eng.answers)
+	got := eng.Answers()
+	if len(got) != 1 || len(got[0]) != 1 || got[0][0].OptionID != "no" {
+		t.Fatalf("选项没有回传: %+v", got)
 	}
 	if len(a.Questions) != 0 {
 		t.Fatalf("回答后提问应出队: %+v", a.Questions)
@@ -155,13 +170,14 @@ func TestAskFormPluginWizard(t *testing.T) {
 		_, ok := tt.Find("要通知谁?")
 		return ok
 	})
-	clickFlow(t, tt, []string{"团队", "提交回答"}, func() bool { return len(eng.answers) > 0 })
+	clickFlow(t, tt, []string{"团队", "提交回答"}, func() bool { return len(eng.Answers()) > 0 })
 
-	if len(eng.answers) != 1 || len(eng.answers[0]) != 2 {
-		t.Fatalf("多题回答没有回传: %+v", eng.answers)
+	got := eng.Answers()
+	if len(got) != 1 || len(got[0]) != 2 {
+		t.Fatalf("多题回答没有回传: %+v", got)
 	}
-	if eng.answers[0][0].OptionID != "yes" || eng.answers[0][1].OptionID != "team" {
-		t.Fatalf("多题选项不对: %+v", eng.answers[0])
+	if got[0][0].OptionID != "yes" || got[0][1].OptionID != "team" {
+		t.Fatalf("多题选项不对: %+v", got[0])
 	}
 }
 
@@ -197,14 +213,15 @@ func TestAskFormPluginMultiSelect(t *testing.T) {
 
 	// 多选是「再点一次取消」,所以整串(两次勾选 + 提交)一起重试:
 	// 每次重试把勾选翻回去,下一次又勾回来,最终必然落在「两项都勾」的提交上。
-	clickFlow(t, tt, []string{"单元测试", "集成测试", "提交回答"}, func() bool { return len(eng.answers) > 0 })
+	clickFlow(t, tt, []string{"单元测试", "集成测试", "提交回答"}, func() bool { return len(eng.Answers()) > 0 })
 
-	if len(eng.answers) != 1 || len(eng.answers[0]) != 1 {
-		t.Fatalf("多选回答没有回传: %+v", eng.answers)
+	all := eng.Answers()
+	if len(all) != 1 || len(all[0]) != 1 {
+		t.Fatalf("多选回答没有回传: %+v", all)
 	}
-	got := eng.answers[0][0].OptionIDs
+	got := all[0][0].OptionIDs
 	if len(got) != 2 || got[0] != "unit" || got[1] != "it" {
-		t.Fatalf("勾选的两项没有回传: %+v", eng.answers[0][0])
+		t.Fatalf("勾选的两项没有回传: %+v", all[0][0])
 	}
 	if len(a.Questions) != 0 {
 		t.Fatalf("回答后提问应出队: %+v", a.Questions)
@@ -278,16 +295,17 @@ func TestAskFormPluginCancelOnClose(t *testing.T) {
 
 	// 点遮罩(面板之外)关闭弹窗。
 	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && len(eng.answers) == 0 {
+	for time.Now().Before(deadline) && len(eng.Answers()) == 0 {
 		tt.ClickAt(5, 5)
 		tt.Frame()
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(eng.answers) != 1 {
-		t.Fatalf("关闭弹窗应按取消回传: %+v", eng.answers)
+	all := eng.Answers()
+	if len(all) != 1 {
+		t.Fatalf("关闭弹窗应按取消回传: %+v", all)
 	}
-	if len(eng.answers[0]) != 0 {
-		t.Fatalf("取消时不应带回答: %+v", eng.answers[0])
+	if len(all[0]) != 0 {
+		t.Fatalf("取消时不应带回答: %+v", all[0])
 	}
 	if len(a.Questions) != 0 {
 		t.Fatalf("取消后提问应出队: %+v", a.Questions)

@@ -70,7 +70,7 @@ go run ./cmd/ada up --preset examples/agent/agent.preset.json      # 一次性�
 go run ./cmd/ada agent --preset examples/agent/agent.preset.json -message "读取 a.txt 并总结"
 go run ./cmd/ada inspect --chain --preset examples/agent/agent.preset.json  # 装饰器链快照
 go run ./cmd/ada check plugins                     # 清单/计划/caps/编译一键校验
-go run ./cmd/ada acp --preset examples/acp/acp.preset.json  # 控制宿主(stdio 上的自研 RPC)
+go run ./cmd/ada rpc --preset examples/rpc/rpc.preset.json  # 控制宿主(stdio 上的自研 RPC)
 ```
 
 更多子命令（安装/升级/仓库/验证）见 [host-cli.md](docs/host-cli.md)；示例 preset 在 [examples/](examples/)。
@@ -91,5 +91,5 @@ go run ./cmd/ada acp --preset examples/acp/acp.preset.json  # 控制宿主(stdio
 
 - 阶段与剩余项以 [milestone-status.md](docs/milestone-status.md) 为准；不再在 README 里重复“已完成”清单。
 - M4.5 剩余：摘要质量评估、投影检查点持久化、`core/agent` 拆分；M5 剩余 OS 级沙箱与真实桌面窗口（ADR 0001）。
-- 原 RPC 通讯栈已按 [ADR 0018](docs/adr/0018-remove-rpc-stack.md) 移除；现行宿主协议是自研 RPC（ACP 已按 [ADR 0026](docs/adr/0026-rpc-replaces-acp.md) 删除）。
+- 旧的 JSON-RPC 通讯栈已按 [ADR 0018](docs/adr/0018-remove-rpc-stack.md) 移除；现行宿主协议是自研 RPC（[ADR 0026](docs/adr/0026-rpc-host-protocol.md)）。
 - 文档跟随代码：示例必须能在 CI 装配；新增例外走 ADR（§12）。

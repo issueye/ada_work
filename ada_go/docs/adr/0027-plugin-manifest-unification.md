@@ -4,7 +4,7 @@
 - 日期:2026-12-08
 - 复议日期:2027-06-30
 - 相关:AGENTS §5.3/§5.4、[ADR 0019](0019-ui-plugin-integration.md)、
-  [`docs/protocol-and-plugin-unification.md`](../../../docs/protocol-and-plugin-unification.md) §2
+  [plugin-authoring.md](../plugin-authoring.md)
 
 ## 1. 背景
 
@@ -45,9 +45,8 @@
    会制造第二套信任词表与第二套 semver 约束实现,正是本 ADR 要消除的那类分叉。
 4. **`ada_t` 删除「无条件要求 `ui` 段」**,改为按字段判断:`kind:"ui"` 必须有 `ui`;
    其它 kind 允许没有 `ui`(后端插件清单自此可被桌面解析,但桌面只装载有 `ui` 段的)。
-5. **保留「带 `ui` 段的插件必须在 `caps` 里声明 `ui`」**:`docs/protocol-and-plugin-unification.md`
-   §2.6 P2 写的是连这条一起删,但 ADR 0019 与 AGENTS §5.4 明文规定这条,且本方案
-   §4 对 0019 的修订只补「内置 UI 插件也走 plugin.json」、不改规则。按 AGENTS「红线优先于文档」,
+5. **保留「带 `ui` 段的插件必须在 `caps` 里声明 `ui`」**:AGENTS §5.4 已明文规定这条，本方案
+   对 0019 的修订只补「内置 UI 插件也走 plugin.json」、不改规则。按 AGENTS「红线优先于文档」,
    本 ADR 保留该规则;真正的阻塞点是第 4 条,删它也解锁不了任何真实清单。
 6. **预算调整**:`ada_plugin` 从 ≤550 提高到 **≤800**(原口径是「只放 ui 段/产物摘要/签名信封」,
    现在它承担整份清单契约)。超出原预算的部分由本 ADR 授权,复议日期同上。

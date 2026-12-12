@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -26,7 +27,7 @@ var closedTaskWait = func() chan struct{} {
 
 // TeamTaskAssign 由 leader 指派一个任务给成员。它是 UI 线程方法。
 //
-// wait 只影响 ACP 侧是否阻塞等待，不进入 App。任务默认在共享工作区执行；
+// wait 只影响 RPC 侧是否阻塞等待，不进入 App。任务默认在共享工作区执行；
 // copy 工作区接入后再按 team.Isolation 分派。
 func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string, readOnly bool, writeSet []string) (*TeamTask, error) {
 	t := a.TeamByID(teamID)
@@ -114,6 +115,7 @@ func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string,
 	}
 	a.Tasks = append(a.Tasks, task)
 	a.persist()
+	a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
 	if task.Isolation == TeamIsolationCopy {
 		if a.teamBotBusy(target.ID) {
 			return task, nil
@@ -205,6 +207,7 @@ func (a *App) startTeamTask(task *TeamTask) {
 		task.EndedAt = a.now()
 		a.closeTeamTaskWait(task)
 		a.persist()
+		a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
 		a.dispatchNextTeamTask(task.BotID)
 		return
 	}
@@ -226,6 +229,7 @@ func (a *App) startTeamTask(task *TeamTask) {
 			task.EndedAt = a.now()
 			a.closeTeamTaskWait(task)
 			a.persist()
+			a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
 			a.dispatchNextTeamTask(task.BotID)
 			return
 		}
@@ -242,6 +246,7 @@ func (a *App) startTeamTask(task *TeamTask) {
 				task.EndedAt = a.now()
 				a.closeTeamTaskWait(task)
 				a.persist()
+				a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
 				a.dispatchNextTeamTask(task.BotID)
 				return
 			}
@@ -255,6 +260,7 @@ func (a *App) startTeamTask(task *TeamTask) {
 	s.Preview = "来自 " + leader.Name + " 的任务"
 	task.Turn = lastTurnID(s)
 	a.persist()
+	a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
 }
 
 func teamTaskPrompt(task *TeamTask, leader *Bot) string {
@@ -303,6 +309,11 @@ func (a *App) finishTeamTask(botID, sessionID, turn int, text string, failed boo
 		if failed {
 			task.Status = TeamTaskFailed
 			task.Error = strings.TrimSpace(reason)
+		} else if strings.TrimSpace(task.Result) == "" {
+			// 空回答不能算成功：编排里「等着消息但没等到」的任务会以空正文收尾，
+			// 静默判 done 会让 leader 以为有结论。显式标成失败并说明原因。
+			task.Status = TeamTaskFailed
+			task.Error = "empty-result: 模型没有输出正文"
 		} else {
 			task.Status = TeamTaskDone
 		}
@@ -320,7 +331,14 @@ func (a *App) finishTeamTask(botID, sessionID, turn int, text string, failed boo
 				}
 			}
 			if !failed && team != nil {
-				a.applyTeamTaskCopy(team, task)
+				if task.ReadOnly {
+					// 只读任务不回写基线，也不做写集审计：副本里的系统缓存/临时文件
+					// 不是工作区改动，逐条列成「写集外」只会污染审计。
+					task.MergeStatus = TeamMergeNoChange
+					_ = os.RemoveAll(task.CopyPath)
+				} else {
+					a.applyTeamTaskCopy(team, task)
+				}
 			}
 		}
 		if team != nil {
@@ -343,7 +361,9 @@ func (a *App) finishTeamTask(botID, sessionID, turn int, text string, failed boo
 			a.writeTeamTaskFile(team, task, "result.md", body)
 		}
 		a.closeTeamTaskWait(task)
+		a.releaseTaskSubscriptions(task)
 		a.persist()
+		a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
 		a.notifyTeamTask(task)
 		if team != nil && team.Isolation == TeamIsolationShared {
 			a.dispatchTeamTasks(team.ID)
@@ -377,6 +397,15 @@ func (a *App) closeTeamTaskWait(task *TeamTask) {
 	}
 	close(task.wait)
 	task.wait = nil
+}
+
+// releaseTaskSubscriptions 回收任务会话的总线订阅：任务结束后该会话不会再发模型
+// 请求，订阅与队列留着只会占配额、并把旧任务的「已丢弃」混进 bus_list。
+func (a *App) releaseTaskSubscriptions(task *TeamTask) {
+	if a.Bus == nil || task == nil || task.SessionID <= 0 {
+		return
+	}
+	a.Bus.RemoveForSession(task.BotID, task.SessionID)
 }
 
 func (a *App) dispatchNextTeamTask(botID int) {
@@ -496,7 +525,9 @@ func (a *App) CancelTeamTask(teamID, actorID, taskID int) (*TeamTask, error) {
 	default:
 		return task, fmt.Errorf("任务已经结束")
 	}
+	a.releaseTaskSubscriptions(task)
 	a.persist()
+	a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
 	a.notifyTeamTask(task)
 	if t.Isolation == TeamIsolationShared {
 		a.dispatchTeamTasks(t.ID)
@@ -530,10 +561,12 @@ func (a *App) sweepTeamTaskTimeouts(now time.Time) {
 		task.Error = "任务超过 30 分钟上限"
 		task.EndedAt = now
 		task.Elapsed = task.EndedAt.Sub(task.StartedAt)
+		a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
 		if t := a.TeamByID(task.TeamID); t != nil {
 			a.writeTeamTaskFile(t, task, "result.md", fmt.Sprintf("状态：timeout\n错误：%s\n", task.Error))
 		}
 		a.closeTeamTaskWait(task)
+		a.releaseTaskSubscriptions(task)
 		a.notifyTeamTask(task)
 		teams[task.TeamID] = true
 		bots[task.BotID] = true

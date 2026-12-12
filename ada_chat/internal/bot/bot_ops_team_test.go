@@ -12,7 +12,7 @@ import (
 	"ada_chat/internal/app"
 )
 
-func TestACPBotAddWithTeam(t *testing.T) {
+func TestRPCBotAddWithTeam(t *testing.T) {
 	a := opsApp(t)
 	if _, err := a.CreateTeam(app.TeamInput{
 		Name: "处方流转项目组", Workspace: t.TempDir(),
@@ -20,12 +20,12 @@ func TestACPBotAddWithTeam(t *testing.T) {
 		t.Fatalf("建组失败: %v", err)
 	}
 	s := &Supervisor{app: a}
-	r := &instance{acpBindings: map[string]acpBinding{"s1": {BotID: 1}}}
+	r := &instance{rpcBindings: map[string]rpcBinding{"s1": {BotID: 1}}}
 
 	params, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "name": "新组员", "team": "处方流转项目组",
 	})
-	raw, err := s.acpBotAdd(r, params)
+	raw, err := s.rpcBotAdd(r, params)
 	if err != nil {
 		t.Fatalf("bot.add 失败: %v", err)
 	}
@@ -46,16 +46,16 @@ func TestACPBotAddWithTeam(t *testing.T) {
 	}
 }
 
-// TestACPBotAddTeamUnknownRejected 守住未知项目组不会静默降级。
-func TestACPBotAddTeamUnknownRejected(t *testing.T) {
+// TestRPCBotAddTeamUnknownRejected 守住未知项目组不会静默降级。
+func TestRPCBotAddTeamUnknownRejected(t *testing.T) {
 	a := opsApp(t)
 	s := &Supervisor{app: a}
-	r := &instance{acpBindings: map[string]acpBinding{"s1": {BotID: 1}}}
+	r := &instance{rpcBindings: map[string]rpcBinding{"s1": {BotID: 1}}}
 
 	params, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "name": "想进组", "team": "不存在的组",
 	})
-	if _, err := s.acpBotAdd(r, params); err == nil {
+	if _, err := s.rpcBotAdd(r, params); err == nil {
 		t.Fatal("未知项目组应报错")
 	}
 }

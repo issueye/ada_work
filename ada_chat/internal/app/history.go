@@ -2,7 +2,7 @@ package app
 
 // HistoryPrompt 把「最后一条用户消息之前」的会话压成给新 agent 会话的上下文。
 //
-// ACP agent 的会话在进程内存里;宿主重启后新会话没有旧 transcript。宿主的
+// RPC agent 的会话在进程内存里;宿主重启后新会话没有旧 transcript。宿主的
 // 对话记录还在 state.json,所以首条消息重建 agent 会话时把历史作为一段
 // preamble 发过去。它不是界面消息,只用于让模型接上之前的讨论。
 //

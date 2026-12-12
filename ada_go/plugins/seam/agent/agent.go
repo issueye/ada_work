@@ -28,7 +28,7 @@ const EventTurnEnd = "agent/turn-end"
 
 // EventUsage 是模型调用后的用量快照(emit,不是门禁):每完成一次模型调用广播一次。
 //
-// 控制层把它转成 ACP 的 `_ada/usage` 更新,宿主的「缓存命中/上下文占比」在生成
+// 控制层把它转成 RPC 的 `_ada/usage` 更新,宿主的「缓存命中/上下文占比」在生成
 // 过程中就能动起来,不必等整轮结束;一轮的最终结果仍以 Result.Usage 为准。
 const EventUsage = "agent/usage"
 

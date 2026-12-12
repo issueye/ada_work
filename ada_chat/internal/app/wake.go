@@ -48,7 +48,7 @@ type WakeResult struct {
 	Queued    bool       `json:"queued"`
 }
 
-// AddWaiter 登记一次等待。它只在 UI 线程调用(由 ACP 反向请求经 OnUI 投递)。
+// AddWaiter 登记一次等待。它只在 UI 线程调用(由 RPC 反向请求经 OnUI 投递)。
 // toTurn 为 0 时表示目标会话里还没开始这一轮(排队消息),由 drainQueue 之后再绑定。
 func (a *App) AddWaiter(fromBotID, fromSessionID, toBotID, toSessionID, toTurn int, note string) (BotWait, error) {
 	from, to := a.BotByID(fromBotID), a.BotByID(toBotID)

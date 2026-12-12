@@ -63,7 +63,7 @@ plugins/policy/context-inject/   监听 llm/request,把文件内容并入第一�
 > 注入了哪些文件。补法与 `time-inject` 相同：注入后
 > `ctx.emit("control/update", {sessionId, turnId, kind:"context/injected", data:{source, text}})`，
 > 由自研 RPC 以 `{"v":1,"ev":"update"}` **原样转发**给桌面
-> （`update_map.go` → `App.NoteAgentContext`；不再有 ACP `_ada/context` 映射）。
+> （`update_map.go` → `App.NoteAgentContext`；不再有 RPC `_ada/context` 映射）。
 > 两种上报通道与写作约定见 [plugin-authoring.md](plugin-authoring.md) §4.1，
 > 链路全貌见 [rpc-control-layers.md](rpc-control-layers.md) §5。
 

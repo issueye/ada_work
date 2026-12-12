@@ -6,8 +6,6 @@ package bot
 import (
 	"context"
 	"io"
-	"os"
-	"strings"
 
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 
@@ -15,7 +13,7 @@ import (
 )
 
 // engine 是 supervisor 使用的客户端接口;类型都来自 rpcclient/seam/control,
-// 不再有 ACP 的形状。
+// 不再有旧协议的形状。
 type engine interface {
 	Initialize(ctx context.Context) (*rpcclient.Capabilities, error)
 	NewSession(ctx context.Context, cwd string) (string, error)
@@ -30,10 +28,8 @@ type engine interface {
 	Close() error
 }
 
-// newEngine 建客户端。协议唯一(自研 RPC);ADA_CONTROL_PROTOCOL 仍被桌面写入,
-// 但这里不再有分支,保留读取只为兼容旧配置的日志/诊断语义。
+// newEngine 建客户端。协议唯一(自研 RPC)。
 func newEngine(r io.Reader, w io.WriteCloser) engine {
-	_ = strings.TrimSpace(os.Getenv("ADA_CONTROL_PROTOCOL"))
 	return &rpcEngine{cli: rpcclient.New(r, w)}
 }
 

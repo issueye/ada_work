@@ -47,7 +47,7 @@ func (u *UI) sidePanels(c *mui.Context, tk *theme.Tokens) {
 // capsPanel 是悬浮信息栏里的能力面板:统计当前机器人拥有多少工具、技能与插件。
 //
 // 它由 sidePanels 放进右侧栏,本身不 Attach;面板可以收缩成一条只显示数字的宽条,
-// 展开后每个类别可以展开名字列表。数据来源:工具/插件来自 agent 在 ACP initialize
+// 展开后每个类别可以展开名字列表。数据来源:工具/插件来自 agent 在 RPC initialize
 // 里的能力清单,技能是工作区数据(skills/ 与 .ada/skills),见 app.Skills。
 func (u *UI) capsPanel(c *mui.Context, tk *theme.Tokens) {
 	bot := u.botForSession(u.App.Current())
@@ -127,7 +127,7 @@ func (u *UI) capsCard(c *mui.Context, tk *theme.Tokens, bot *app.Bot, tools, plu
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 		mui.Column(c).Padding(4, 4, 6, 4).Children(func() {
 			u.capsRow(c, tk, "tools", "工具", lucide.Wrench(),
-				toolNames(bot), tools, "agent 在 ACP initialize 里报告的工具;「—」表示机器人没报告(未启动或不是 ada)")
+				toolNames(bot), tools, "agent 在 RPC initialize 里报告的工具;「—」表示机器人没报告(未启动或不是 ada)")
 			u.capsRow(c, tk, "skills", "技能", lucide.Sparkles(),
 				skillNames(skills), len(skills), "扫描项目目录的 skills/、.ada/skills,组家目录与机器人家目录的 skills/,每个含 SKILL.md 的目录算一个")
 			u.capsRow(c, tk, "plugins", "插件", lucide.Puzzle(),

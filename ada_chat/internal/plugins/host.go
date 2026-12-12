@@ -91,6 +91,10 @@ const (
 // EventBotMenu 是宿主 → 插件的「机器人右键菜单被选中」事件。
 const EventBotMenu = "bot.menu"
 
+// EventBusMessage 是宿主 → 插件的「订阅有新消息」通知。JSON 只带订阅 id 与
+// 队列深度，正文由插件调用 host.bus.poll 取走：同一条消息只有一条投递路径。
+const EventBusMessage = "bus.event"
+
 // BotMenuEntry 是宿主从插件槽位里读出的一条机器人菜单项。
 type BotMenuEntry struct {
 	PluginID  string
@@ -146,6 +150,37 @@ type InsertContextInput struct {
 	SessionID int    `json:"sessionId"`
 	Text      string `json:"text"`
 	Source    string `json:"source"`
+}
+
+// BusPublishInput 是 UI 插件发布总线消息的入参；pluginId 用于审计，
+// 只能发布 topic/* 公共主题（ACL 在 app.BusPublishPlugin 里判定）。
+type BusPublishInput struct {
+	PluginID string            `json:"pluginId"`
+	Topic    string            `json:"topic"`
+	Text     string            `json:"text"`
+	Attrs    map[string]string `json:"attrs,omitempty"`
+}
+
+// BusSubscribeInput 是 host.bus.subscribe 的入参；pluginId 决定订阅归属，
+// 也是插件卸载时回收订阅的依据。expiresSec 为 0 表示不限期。
+type BusSubscribeInput struct {
+	PluginID   string            `json:"pluginId"`
+	Topic      string            `json:"topic"`
+	Where      map[string]string `json:"where,omitempty"`
+	ExpiresSec int               `json:"expiresSec,omitempty"`
+}
+
+// BusUnsubscribeInput 是 host.bus.unsubscribe 的入参。
+type BusUnsubscribeInput struct {
+	PluginID       string `json:"pluginId"`
+	SubscriptionID string `json:"subscriptionId"`
+}
+
+// BusPollInput 是 host.bus.poll 的入参；subscriptionId 为空时合并该插件的全部订阅。
+type BusPollInput struct {
+	PluginID       string `json:"pluginId"`
+	SubscriptionID string `json:"subscriptionId,omitempty"`
+	Limit          int    `json:"limit,omitempty"`
 }
 
 // SessionInfo 是暴露给插件的会话摘要。
@@ -240,6 +275,13 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
 	}
 	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa, loaded: map[string]string{}}
+	// UI 插件订阅的实时通知：只发订阅 id 与队列深度，正文由插件 poll 取走，
+	// 插件没装载/已卸载时 EmitTo 会报错，消息仍留在队列里等下次订阅。
+	a.SetBusUIHook(func(pluginID, subID string, queue int) {
+		_ = aa.EmitTo(pluginID, EventBusMessage, map[string]any{
+			"subscriptionId": subID, "queue": queue,
+		})
+	})
 	allSlots := append(append([]string(nil), slots...), SlotComposerStats,
 		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight, plugin.SlotPanelRight)
 	for _, s := range allSlots {
@@ -269,6 +311,11 @@ func (h *Host) Stop() {
 	h.mu.Unlock()
 	if stopped {
 		return
+	}
+	// 插件订阅属于运行时：JS 世界停掉后没人再 poll，队列留着只会占内存。
+	if h.app != nil {
+		h.app.SetBusUIHook(nil)
+		h.app.BusRemoveAllPluginSubs()
 	}
 	_ = h.adat.Stop()
 }
@@ -413,6 +460,12 @@ func (h *Host) loadRootPlugin(dir string) (string, error) {
 	if !hasUI(m) {
 		return "", nil
 	}
+	// 发布包把内置插件放在 <pkg>/plugins,而它同时也在搜索根里;
+	// 已装载的插件直接跳过,重复装载只会得到「已装载」错误,把日志刷满。
+	if _, ok := h.adat.PluginInfo(m.ID); ok {
+		log.Printf("[plugin] 跳过已装载的插件目录: %s", dir)
+		return m.ID, nil
+	}
 	return h.loadManifest(dir, m)
 }
 
@@ -489,8 +542,13 @@ func (h *Host) checkCapabilities(m *plugin.Manifest) error {
 	return nil
 }
 
-// Unload 卸载一个插件(UI 下一帧起不再画它的槽位)。
-func (h *Host) Unload(id string) error { return h.adat.UnloadPlugin(id) }
+// Unload 卸载一个插件(UI 下一帧起不再画它的槽位)，并回收它的总线订阅。
+func (h *Host) Unload(id string) error {
+	if h.app != nil {
+		h.app.BusRemovePlugin(id)
+	}
+	return h.adat.UnloadPlugin(id)
+}
 
 // Plugins 返回已装载插件摘要。
 func (h *Host) Plugins() []adat.PluginInfo { return h.adat.Plugins() }
@@ -535,6 +593,10 @@ func (h *Host) SetEnabled(id string, enabled bool) error {
 // 面板自绘在 dialog.layer 上的插件(没有 page/drawer)只能靠它收指令。
 const EventOpen = "open"
 
+// busPanelID 是消息总线诊断面板的插件 id。它只画在 dialog.layer 上，
+// 没有 page/drawer 槽位，入口只能靠 open 事件（见 openByEvent）。
+const busPanelID = "bus-panel"
+
 // openByEvent 是「靠 open 事件打开」的插件:面板画在 dialog.layer 上,
 // 没有 page.main / drawer.right 槽位,宿主从槽位上看不出它能不能被打开。
 //
@@ -544,6 +606,7 @@ var openByEvent = map[string]bool{
 	mcpPluginID:      true, // MCP 服务器管理
 	schedulePluginID: true, // 定时任务
 	workflowPluginID: true, // 流程编排(只读面板)
+	busPanelID:       true, // 消息总线诊断
 }
 
 // OpenableByEvent 报告这个插件是不是「靠 open 事件打开」的那一类。
@@ -739,6 +802,17 @@ func (h *Host) exposeServices() {
 		return true, nil
 	})
 	_ = h.adat.ExposeHost("host", "settings.get", func() PrefsInfo { return h.snapshot().Prefs })
+	// 消息总线：诊断快照 + UI 插件自己的发布/订阅/轮询。插件订阅只读，
+	// 消息进订阅队列，由 host.bus.poll 取走。
+	_ = h.adat.ExposeHost("host", "bus.list", func() app.BusPanelInfo {
+		var out app.BusPanelInfo
+		h.onUI(func() { out = h.app.BusPanelInfo() })
+		return out
+	})
+	_ = h.adat.ExposeHost("host", "bus.publish", h.busPublish)
+	_ = h.adat.ExposeHost("host", "bus.subscribe", h.busSubscribe)
+	_ = h.adat.ExposeHost("host", "bus.unsubscribe", h.busUnsubscribe)
+	_ = h.adat.ExposeHost("host", "bus.poll", h.busPoll)
 	// 插入上下文的口子：插件和宿主走同一个入口，聊天里统一显示成上下文注入行。
 	_ = h.adat.ExposeHost("host", "context.insert", h.insertContext)
 	_ = h.adat.ExposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
@@ -754,6 +828,66 @@ func (h *Host) exposeServices() {
 	h.exposeAsk()
 	h.exposeSchedule()
 	h.exposeWorkflow()
+}
+
+// busPublish 是 host.bus.publish 的实现：UI 插件只能发布 topic/* 公共主题。
+func (h *Host) busPublish(in BusPublishInput) (app.BusPublishView, error) {
+	var (
+		out app.BusPublishView
+		err error
+	)
+	if !h.onUI(func() {
+		out, err = h.app.BusPublishPlugin(in.PluginID, in.Topic, in.Text, in.Attrs)
+	}) {
+		return app.BusPublishView{}, fmt.Errorf("宿主忙，发布未执行")
+	}
+	return out, err
+}
+
+// busSubscribe 是 host.bus.subscribe 的实现：订阅归 pluginId 所有，不落盘。
+func (h *Host) busSubscribe(in BusSubscribeInput) (app.BusSubscribeView, error) {
+	var expires time.Duration
+	if in.ExpiresSec > 0 {
+		expires = time.Duration(in.ExpiresSec) * time.Second
+	}
+	var (
+		out app.BusSubscribeView
+		err error
+	)
+	if !h.onUI(func() {
+		out, err = h.app.BusSubscribePlugin(in.PluginID, in.Topic, in.Where, expires)
+	}) {
+		return app.BusSubscribeView{}, fmt.Errorf("宿主忙，订阅未执行")
+	}
+	return out, err
+}
+
+// busUnsubscribe 是 host.bus.unsubscribe 的实现。
+func (h *Host) busUnsubscribe(in BusUnsubscribeInput) (bool, error) {
+	var (
+		ok  bool
+		err error
+	)
+	if !h.onUI(func() {
+		ok, err = h.app.BusUnsubscribePlugin(in.PluginID, in.SubscriptionID)
+	}) {
+		return false, fmt.Errorf("宿主忙，取消订阅未执行")
+	}
+	return ok, err
+}
+
+// busPoll 是 host.bus.poll 的实现：取走订阅队列，返回给插件渲染。
+func (h *Host) busPoll(in BusPollInput) (app.BusUIDrain, error) {
+	var (
+		out app.BusUIDrain
+		err error
+	)
+	if !h.onUI(func() {
+		out, err = h.app.BusDrainPlugin(in.PluginID, in.SubscriptionID, in.Limit)
+	}) {
+		return app.BusUIDrain{Messages: []app.BusUIMessage{}}, fmt.Errorf("宿主忙，读取总线队列未执行")
+	}
+	return out, err
 }
 
 // insertContext 是 host.context.insert 的实现：插件把一段上下文插进会话，

@@ -233,10 +233,10 @@ func TestDroppedFinalizesInFlightWork(t *testing.T) {
 	s.restartBase = time.Hour
 	r := &instance{
 		key: "k", bots: map[int]struct{}{1: {}},
-		acpBindings:  map[string]acpBinding{"s": {BotID: 1, Turn: 7, SessionID: 1}},
-		acpTurns:     map[int]string{7: "s"},
-		acpApprovals: map[string]chan bool{"ap": approvalCh},
-		acpSessions:  map[int]string{},
+		rpcBindings:  map[string]rpcBinding{"s": {BotID: 1, Turn: 7, SessionID: 1}},
+		rpcTurns:     map[int]string{7: "s"},
+		rpcApprovals: map[string]chan bool{"ap": approvalCh},
+		rpcSessions:  map[int]string{},
 	}
 	s.instances["k"] = r
 	s.dropped(r, "进程退出", false)

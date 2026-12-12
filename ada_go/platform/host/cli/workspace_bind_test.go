@@ -1,6 +1,6 @@
 package cli
 
-// 本文件是包内测试(不是 cli_test 外部包):验证 ACP 的工作区绑定这类内部语义。
+// 本文件是包内测试(不是 cli_test 外部包):验证 RPC 的工作区绑定这类内部语义。
 
 import (
 	"path/filepath"
@@ -9,7 +9,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/plugin"
 )
 
-// TestBindWorkspaceToCwd 覆盖 ACP 的工作区语义:fs-local 一定绑到 cwd;
+// TestBindWorkspaceToCwd 覆盖 RPC 的工作区语义:fs-local 一定绑到 cwd;
 // shell-local 只在没有 workspace 服务时绑到 cwd(有服务时根由链解析)。
 func TestBindWorkspaceToCwd(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "项目")

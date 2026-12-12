@@ -1,7 +1,7 @@
 // Package host 是「agent 调用宿主」的反向能力契约。
 //
-// 它取代原来的 seam/acp:方向与语义不变——宿主在 hello 里声明可选能力,
-// 调用方先看 Capabilities,缺失时按 EUNIMPLEMENTED 处理;但线上不再有 ACP 的
+// 它取代原来的 seam/rpc:方向与语义不变——宿主在 hello 里声明可选能力,
+// 调用方先看 Capabilities,缺失时按 EUNIMPLEMENTED 处理;但线上不再有 RPC 的
 // `fs/*_text_file` 与 `terminal/*`,而是普通 RPC 方法(`fs.read`/`fs.write` +
 // 扩展命名空间里的方法),terminal 能力按 ADR 0026 删除。
 //
@@ -56,7 +56,7 @@ type Client interface {
 //
 // 它不并进 Client:只支持文件读写的宿主仍应满足基础契约;调用方用类型断言
 // 判断,缺失时按 EUNIMPLEMENTED 处理。方法名是普通 RPC 方法名(如 "bot.list"),
-// 不再有 ACP 的命名空间门禁。
+// 不再有 RPC 的命名空间门禁。
 type HostInvoker interface {
 	Invoke(ctx context.Context, sessionID, method string, params map[string]any, out any) error
 }

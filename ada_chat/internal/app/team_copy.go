@@ -118,7 +118,7 @@ func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 		}
 	}
 	// 记忆与 MCP 也不再物化:任务进程直接读写家目录里的那一份
-	// (见 supervisor 注入的 ADA_ACP_MEMORY_FILE / ADA_ACP_MCP_FILE)。
+	// (见 supervisor 注入的 ADA_RPC_MEMORY_FILE / ADA_RPC_MCP_FILE)。
 	body, _ := json.MarshalIndent(manifest, "", "  ")
 	if err := writeFileAtomic(filepath.Join(a.TeamTaskDir(t.ID, task.ID), "base.json"), body); err != nil {
 		_ = os.RemoveAll(dst)

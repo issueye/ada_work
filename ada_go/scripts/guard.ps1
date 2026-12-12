@@ -152,7 +152,7 @@ if ($hostFail.Count -gt 0) {
 # 7.2 单插件预算(AGENTS §5.3;例外:session-jsonl ≤1000 ADR 0010,
 #     mcp-client ≤1000 ADR 0020,fs-local ≤1000 ADR 0032,shell-local ≤1250 ADR 0024,
 #     memory-helper ≤1100 / http-helper ≤900 ADR 0013)。
-#     control-acp 的 1150 例外已随 ADR 0026 S4 删除该插件而作废,不再列在这里。
+#     control-rpc 的 1150 例外已随 ADR 0026 S4 删除该插件而作废,不再列在这里。
 $pluginLimits = @{
     "session-jsonl" = 1000; "mcp-client" = 1000; "fs-local" = 1000; "shell-local" = 1250
     "memory-helper" = 1100; "http-helper" = 900

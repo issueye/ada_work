@@ -4,7 +4,7 @@
 
 本库从 `ada_go_v2/platform/{compile,jsrt}` 抽出，作为可被多个宿主复用的独立 Go 模块。它只依赖 `moejs`、`esbuild` 与标准库。
 
-运行时核心（编译、事件循环、Node 兼容层、权限）不认识任何 agent/内核概念；但 `jsrt.Host` 里另有一组为 Ada 宿主准备的桥接回调（`plan` / `session` / `llm` / `subagent` / `jobs` / `acp` 等，见「宿主能力」）。本库只负责把它们挂到 `__adaHost.*` 上并做 JSON 转发，语义与实现都在宿主侧，对应的 `ada:xxx` 模块也由宿主注册。
+运行时核心（编译、事件循环、Node 兼容层、权限）不认识任何 agent/内核概念；但 `jsrt.Host` 里另有一组为 Ada 宿主准备的桥接回调（`plan` / `session` / `llm` / `subagent` / `jobs` / `rpc` 等，见「宿主能力」）。本库只负责把它们挂到 `__adaHost.*` 上并做 JSON 转发，语义与实现都在宿主侧，对应的 `ada:xxx` 模块也由宿主注册。
 
 ## 包结构
 
@@ -209,7 +209,7 @@ export async function main(_ctx: unknown, argv: string[]): Promise<number> {
 | `SchedNext` | `__adaHost.sched.next`（`ada:sched`） | 计算 5 段 cron 的下一次触发（本地时间）；5 年内无解返回空串 |
 | `SubagentRun` | `__adaHost.subagent.run`（`ada:subagent`） | 一次子代理委派，入参是 `{agent, description, prompt, model, promptSuffix, tools, timeoutMs}` 的 JSON，返回 `subagent.Result` 的 JSON |
 | `JobsRun` / `JobsGet` / `JobsList` / `JobsWait` / `JobsCancel` / `JobsTakeCompleted` | `__adaHost.jobs.*`（`ada:jobs`） | 后台命令：经 shell seam（与前台同一条策略链）；job 状态只在 agent 进程内存里，重启即丢 |
-| `AcpRead` / `AcpWrite` / `AcpRun` / `AcpCaps` | `__adaHost.acp.*`（`ada:acp`） | ACP client 的反向能力；会话 id 取自当前工具调用，客户端能力在宿主侧再校验一次 |
+| `RPCRead` / `RPCWrite` / `RPCRun` / `RPCCaps` | `__adaHost.rpc.*`（`ada:rpc`） | RPC client 的反向能力；会话 id 取自当前工具调用，客户端能力在宿主侧再校验一次 |
 | `PromptSection` | `__adaHost.prompt.section`（`ada:prompt`） | 注册一条系统提示 section（Title/Body/Order）；比 `llm/request` waterfall 更适合「稳定说明」，不占 JS 调用 |
 | `Ask` / `Notify` | `__adaHost.ask.ask/notify`（`ada:ask`） | 向用户提问 / 发通知，入参是 spec 的 JSON |
 

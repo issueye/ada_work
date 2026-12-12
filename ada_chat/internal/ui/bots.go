@@ -452,6 +452,20 @@ func botTooltip(a *app.App, b *app.Bot, waiting []string, thinking string) strin
 	if len(waiting) > 0 {
 		state += " · 等待 " + strings.Join(waiting, "、") + " 完成后唤醒"
 	}
+	if a != nil {
+		// 总线订阅与队列是瞬时状态；只显示非零值，避免每行多一段噪音。
+		if sum := a.BusSnapshot(b.ID); sum.Subscriptions > 0 || sum.Queue > 0 || sum.Dropped > 0 {
+			if sum.Subscriptions > 0 {
+				state += " · 总线订阅 " + strconv.Itoa(sum.Subscriptions)
+			}
+			if sum.Queue > 0 {
+				state += " · 总线队列 " + strconv.Itoa(sum.Queue)
+			}
+			if sum.Dropped > 0 {
+				state += " · 总线丢弃 " + strconv.Itoa(sum.Dropped)
+			}
+		}
+	}
 	if b.PID > 0 && b.State == app.BotRunning {
 		state += " · pid " + strconv.Itoa(b.PID)
 	}

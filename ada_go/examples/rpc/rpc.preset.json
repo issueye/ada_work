@@ -1,10 +1,11 @@
 {
-  "name": "acp",
+  "name": "rpc",
   "plugins": [
     "../../plugins"
   ],
   "enable": [
     "bot-helper",
+    "bus-helper",
     "team-helper",
     "agent-control",
     "agent-loop",
@@ -55,7 +56,7 @@
           "maxOutput": 1024
         }
       ],
-      "path": "examples/acp/replay.jsonl"
+      "path": "examples/rpc/replay.jsonl"
     }
   }
 }

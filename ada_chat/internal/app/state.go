@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"ada_chat/internal/bus"
 )
 
 // stateSchema 是 state.json 的版本；字段语义变化时升版本，旧文件按「没有状态」处理。
@@ -39,6 +41,8 @@ type savedState struct {
 	Sessions  []*Session  `json:"sessions,omitempty"`
 	Teams     []*Team     `json:"teams,omitempty"`
 	Tasks     []*TeamTask `json:"tasks,omitempty"`
+	// BusSubs 是 agent 的消息总线订阅（长期意图）；消息与队列不落盘。
+	BusSubs []bus.SubscriptionState `json:"busSubs,omitempty"`
 }
 
 // SaveState 把机器人、对话与 id 计数原子写入状态文件。
@@ -53,7 +57,7 @@ func (a *App) SaveState() error {
 	data, err := json.MarshalIndent(savedState{
 		Version: stateSchema, NextID: a.nextID, ActiveID: a.ActiveID,
 		Workspace: a.Workspace, Bots: a.Bots, Sessions: a.Sessions,
-		Teams: a.Teams, Tasks: a.Tasks,
+		Teams: a.Teams, Tasks: a.Tasks, BusSubs: a.busStates(),
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -181,6 +185,9 @@ func (a *App) restore() {
 	a.Teams, a.Tasks = st.Teams, st.Tasks
 	a.ActiveID, a.Workspace = st.ActiveID, st.Workspace
 	a.normalizeRestored()
+	// 订阅恢复放在机器人/会话归一化之后：owner 已删/归档的条目要按恢复后的
+	// 真实状态剪掉，而不是按落盘时的旧状态。
+	a.restoreBusSubs(st.BusSubs)
 	// 解绑工作区之前的数据还在 <项目目录>/.ada 里,搬一次家(幂等,失败不阻塞启动)。
 	a.migrateLegacyHomes()
 	a.ensureHomes()

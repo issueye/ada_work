@@ -196,7 +196,7 @@ func Ask(ctx context.Context, registry *Registry, backend string, req Request) (
 		return Decision{Allow: false, Reason: "没有 approval 服务"}, seamerr.New(seamerr.ErrUnimplemented, "approval", "没有 approval 服务", false)
 	}
 	// 子代理的审批归属父会话:调用方没显式写 Details 时按 ctx 补,
-	// 避免 ACP client 收到不认识的子会话 id。
+	// 避免 RPC client 收到不认识的子会话 id。
 	if id, origin, ok := UISessionFrom(ctx); ok {
 		if req.Details == nil {
 			req.Details = map[string]any{}

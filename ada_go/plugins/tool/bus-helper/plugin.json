@@ -1,0 +1,20 @@
+{
+  "id": "bus-helper",
+  "name": "bus-helper",
+  "version": "0.1.0",
+  "kind": "ts",
+  "entry": "plugin.ts",
+  "inject": {
+    "required": [
+      "tools",
+      "host"
+    ]
+  },
+  "skills": [
+    {
+      "name": "消息总线使用说明",
+      "description": "机器人之间如何发布/订阅事件;派活前先读",
+      "path": "${PLUGIN_PATH}/skills/bus-guide/SKILL.md"
+    }
+  ]
+}

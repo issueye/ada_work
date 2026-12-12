@@ -6,9 +6,9 @@
 
 ada_chat 是**宿主/桌面壳**：它管理「工作区 → 进程实例」、机器人、对话和进程生命周期；
 真正的 agent 运行在外部进程里，通过自研 RPC(ADR 0026)通讯：`{"v":1,"id","m","p"}` 帧、
-`seamerr` 字符串错误码、事件直传 `control.Update`。ACP 适配层已删除，协议唯一。
+`seamerr` 字符串错误码、事件直传 `control.Update`。旧协议适配层已删除，协议唯一。
 
-启动时没有预置对话或固定回答，需要配置一个外部 agent(`ada acp`，唯一入口)。
+启动时没有预置对话或固定回答，需要配置一个外部 agent(`ada rpc`，唯一入口)。
 
 > 产品方向、职责边界和待补能力见 [docs/product-analysis.md](docs/product-analysis.md)
 > （个人机器人助手 / 项目群组）。
@@ -28,9 +28,9 @@ go run ./cmd/ada_chat
 Agent 设置里填：
 
 - `Agent 路径`：`ada.exe`；
-- `Agent preset`：agent 用的 `*.preset.json`（例如 `examples/acp/acp.preset.json`）。
+- `Agent preset`：agent 用的 `*.preset.json`（例如 `examples/rpc/rpc.preset.json`）。
 
-ada_chat 以 `acp --preset <preset>` 启动它；`ADA_BOT_RUNTIME_ARGS` 可覆盖整组参数（
+ada_chat 以 `rpc --preset <preset>` 启动它；`ADA_BOT_RUNTIME_ARGS` 可覆盖整组参数（
 JSON 字符串数组）。桌面侧的传输层抽象成 `engine` 接口（`internal/bot/engine.go`），
 目前只有自研 RPC 一个实现。
 
@@ -147,6 +147,13 @@ B 完成（或失败、被停止）时宿主把结果摘要送回 A 的会话并
 等待最多 30 分钟，超时会唤醒 A 说明超时；同一会话对同一目标只允许一条等待，
 不能互相等待。细节见 [docs/bot-wake.md](docs/bot-wake.md)。
 
+启用 `bus-helper` 后，机器人还可以用**消息总线**解耦协作：`bus_send` 给另一个机器人发消息
+（复用已总线化的 `bot_send`，保留 `newSession`/`await`），`bus_publish` 把事件发布到主题，
+`bus_subscribe` 订阅别人的事件（默认 `pull`，在下一次模型请求末尾以「消息总线」段注入，
+不额外开一轮；`digest` 与 `pull` 同队列、宿主 5 秒窗口后合并投递；`auto` 才立刻开轮，
+有频率上限），`bus_list` 看订阅与限额。主题、`sys/*` 宿主事件、私有 `inbox` 与 ACL 见
+[docs/message-bus.md](docs/message-bus.md)。
+
 保存时会校验运行时/preset 文件、Endpoint 格式，并写入
 `os.UserConfigDir()/ada_chat/config.json`（Windows 为 `%AppData%\ada_chat\config.json`），
 下次启动自动加载。保存过的设置优先；对应项留空时回落到环境变量：
@@ -172,13 +179,13 @@ agent/供应商，重启应用即可（关闭时会回收所有进程）。
 
 ```powershell
 $env:ADA_BOT_RUNTIME = "E:\codes\go_projects\ada_work\ada_go\bin\ada.exe"
-$env:ADA_GO_AGENT_PRESET = "E:\codes\go_projects\ada_work\ada_go\examples\acp\acp.preset.json"
+$env:ADA_GO_AGENT_PRESET = "E:\codes\go_projects\ada_work\ada_go\examples\rpc\rpc.preset.json"
 $env:ADA_LLM_PROVIDER = "replay"
 go run ./cmd/ada_chat
 ```
 
 桌面示例 preset 的 replay 路径按机器人工作目录解析：把工作目录选为 `ada_go` 根目录，
-或把 preset 里的 `examples/acp/replay.jsonl` 改成绝对路径。
+或把 preset 里的 `examples/rpc/replay.jsonl` 改成绝对路径。
 
 首次启动是空工作台；点「添加机器人」，选择、输入或浏览一个**工作目录**，再发送第一条消息。
 
@@ -260,10 +267,13 @@ ada_chat/
 ├── docs/product-analysis.md    # 两条产品方向与职责/缺口分析
 ├── docs/bot-keepalive.md       # 机器人保活:自动重启/退避熔断/崩溃收尾(P0 已实现)
 ├── docs/bot-wake.md            # 等待唤醒与主动唤醒:bot_send await / bot_wake
+├── docs/message-bus.md         # 消息总线:订阅发布中心(P0/P1/P2 面板、UI 插件订阅、窗口 flush 已实现)
 ├── docs/logs.md                # 运行日志:宿主与机器人 stderr 落盘、面板查看、滚动与清理
 ├── internal/
 │   ├── app/                    # 状态与行为（只依赖标准库）
 │   │   ├── app.go              # 机器人、会话、消息、偏好、事件回写
+│   │   ├── bus.go              # 消息总线宿主集成:ACL、发布/订阅、投递、订阅持久化
+│   │   ├── bus_events.go       # 宿主事件主题/正文/attrs 的唯一落点
 │   │   ├── bot_remove.go       # 移除/撤销机器人:停进程、摘机器人与会话、保留撤销现场
 │   │   ├── wake.go             # 等待唤醒/主动唤醒:登记、完成投递、超时与清理
 │   │   ├── bot_ops.go          # 给 agent 的机器人列表/发消息/读取/新建/修改(bot/list、bot/send、bot/read、bot/add、bot/update)
@@ -276,6 +286,7 @@ ada_chat/
 │   │   └── state.go            # 机器人/对话的 state.json 读写与重启后归一化
 
 │   ├── rpcclient/              # 自研 RPC 客户端：wire 编解码、typed 方法、事件、反向请求
+│   ├── bus/                    # 消息总线:主题匹配、订阅表、队列、限额(纯逻辑,不认会话)
 │   ├── bot/                    # 工作区进程管理
 │   │   ├── supervisor.go       # 工作目录 → 一个 agent 进程/一条连接
 │   │   ├── engine.go           # 传输接口：自研 RPC 实现挂在 supervisor 的方法后面
@@ -348,7 +359,7 @@ Agent 环境契约（ada_chat 启动外部 agent 进程时设置）：
 ### 控制协议（自研 RPC）
 
 线格式与端点实现在 ada_go 的 `plugins/provider/control-rpc`（`wire` 子包与桌面共用同一份编解码）。
-桌面客户端是 `internal/rpcclient`，`internal/bot` 通过 `engine` 接口调用；ACP 适配层已按 ADR 0026 删除。
+桌面客户端是 `internal/rpcclient`，`internal/bot` 通过 `engine` 接口调用；旧协议适配层已按 ADR 0026 删除。
 
 | RPC 方法 | 用途 |
 |---|---|
@@ -360,11 +371,11 @@ Agent 环境契约（ada_chat 启动外部 agent 进程时设置）：
 | `session.list` | 列出 agent 已知会话（供恢复/诊断） |
 | `ev:"update"` | 流式更新；载荷**直接是** `control.Update`（`assistant/delta`、`tool/call`、`tool/result`、`tool/progress`、`usage`、`context/injected`、`plugin:plan/updated`…） |
 
-反向能力（agent → 桌面）：`session.permission`（审批）、`bot.*`/`team.*`（平台扩展）、
+反向能力（agent → 桌面）：`session.permission`（审批）、`bot.*`/`team.*`/`bus.*`（平台扩展）、
 `ask.request`/`notify`（提问/通知）、`fs.read`/`fs.write`（宿主文件视图，桌面当前未声明）。
 错误码是 `seamerr` 字符串（例如 `EDENIED`），不再被抹成 JSON-RPC 的 `-32603`。
 
-Ada Chat 把 agent 返回的 sessionId 存在 `Session.acpSessionId`；机器人进程重启后先尝试
+Ada Chat 把 agent 返回的 sessionId 存在 `Session.rpcSessionId`；机器人进程重启后先尝试
 `session.load`（需要 agent 侧 `session-jsonl` 落盘），恢复成功就沿用原 agent 上下文。
 如果旧对话没有记录 id、或 agent 侧会话文件缺失，则退回 `session.create`，
 并把本机 `state.json` 里「最后一条用户消息之前」的对话压成一段 history preamble（约 12K runes，
@@ -542,6 +553,12 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   `plugin.sig.json` 签名，`ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名；两者都没有 = 允许源码，日志会标注。
 - **内置任务面板插件**：`todo-panel`（`kind:"ui"`，槽位 `panel.right`，能力 `host.todo.get`；没有计划时整卡不渲染）
   在宿主启动时装载，随二进制发布，不经过签名/安装根；清单与组件在 `internal/plugins/builtin/chat-todo/`。
+- **内置消息总线面板**：`bus-panel`（`kind:"ui"`，槽位 `dialog.layer`，能力 `host.bus.list` /
+  `host.bus.publish` / `host.bus.subscribe` / `host.bus.unsubscribe` / `host.bus.poll`）
+  随宿主启动装载；插件抽屉点「消息总线」图标打开（`dialog.layer` 面板在宿主的 `openByEvent`
+  入口里登记，否则只能落到插件详情页）；展示所有订阅（owner、主题、模式、队列、丢弃、`where`/`allowSelf`）、最近消息与限额，
+  提供 `topic/*` 测试发布框，以及面板自己的订阅/取消与「实时消息」区（收到 `bus.event` 通知后
+  `host.bus.poll` 取正文）；清单与组件在 `ada_go/plugins/ui/bus-panel/`。
 - **内置工作区任务插件**：`chat-task`（`kind:"ui"`，槽位 `bot.menu` + `dialog.layer`，能力
   `host.task.get`）在宿主启动时装载。机器人右键菜单里的「查看 task 列表」由它贡献；
   弹窗只读展示该机器人家目录的 `data/tasks.json`，不修改任务。
@@ -563,7 +580,9 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   `state.open`。宿主在插件树更新后请求重绘（`embed.Options.OnTree`），不开新窗口。
 - **宿主服务**：插件在 `ui.capabilities` 里声明后可用 `host.bots.list`、`host.sessions.list`、
   `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、`host.task.get`、
-  `host.usage.get`、`host.mcp.get`、`host.mcp.save`、`host.mcp.test`；声明了未暴露的服务会拒绝装载。
+  `host.usage.get`、`host.mcp.get`、`host.mcp.save`、`host.mcp.test`、`host.bus.list`、`host.bus.publish`、
+  `host.bus.subscribe`、`host.bus.unsubscribe`、`host.bus.poll`；
+  声明了未暴露的服务会拒绝装载。
 - **主题**：宿主下发 Lobe token，组件里用 `ctx.theme()` / `theme.fg` 读取。
 - **边界**：插件与桌面同进程、完全可信；签名只保证产物没被换，不是能力沙箱（见 `docs/plugins.md`）。
 
@@ -579,17 +598,17 @@ GOOS=linux CGO_ENABLED=0 go build ./...   # 非 Windows 也能构建
 go test ./...                              # 单测；互操作用下面的环境变量开启
 ```
 
-互操作（先构建 `ada_go/bin/ada.exe`；测试名 `TestACPInterop` 沿用历史命名）：
+互操作（先构建 `ada_go/bin/ada.exe`；测试名 `TestRPCInterop` 沿用历史命名）：
 
 ```powershell
-$env:ADA_ACP_INTEROP_AGENT  = "E:\codes\go_projects\ada_work\ada_go\bin\ada.exe"
-$env:ADA_ACP_INTEROP_PRESET = "E:\codes\go_projects\ada_work\ada_go\examples\acp\acp.preset.json"
-go test ./internal/bot -run TestACPInterop -v -count=1
+$env:ADA_RPC_INTEROP_AGENT  = "E:\codes\go_projects\ada_work\ada_go\bin\ada.exe"
+$env:ADA_RPC_INTEROP_PRESET = "E:\codes\go_projects\ada_work\ada_go\examples\rpc\rpc.preset.json"
+go test ./internal/bot -run TestRPCInterop -v -count=1
 ```
 
-- `TestACPInterop`：真实 `ada acp` 进程 → `hello` → `session.create` → `session.prompt` →
+- `TestRPCInterop`：真实 `ada rpc` 进程 → `hello` → `session.create` → `session.prompt` →
   `assistant/delta`/`tool/call` → 最终回答，断言文本与工具卡片都落到会话；
-- `TestACPInteropPermission`：在桌面 preset 上叠加 `approval-gate` 让 `tool_find` 需要审批，
+- `TestRPCInteropPermission`：在桌面 preset 上叠加 `approval-gate` 让 `tool_find` 需要审批，
   测试自动允许一次，验证反向 `session.permission` 链路。
 
 手工/临时探针验证过的行为：
@@ -605,7 +624,7 @@ go test ./internal/bot -run TestACPInterop -v -count=1
   经 mock OpenAI SSE 端点验证：请求携带保存的 Bearer key，回复来自该供应商；
 - 真实 agent 调用 `run_shell` 执行 `echo probe-ok`：先收到工具卡片，再收到结果；
   首个文本增量早于轮次结束（真流式），卡片在 UI 里显示「已完成 / 84ms / probe-ok」；
-- 发布包风格 preset（`data/…` 相对包根 + `.ada-base` 锚点）可以经 `ada acp` 装配，
+- 发布包风格 preset（`data/…` 相对包根 + `.ada-base` 锚点）可以经 `ada rpc` 装配，
   不再要求从包根启动。
 
 仍需补：同工作区单进程的 supervisor 端到端测试（当前靠手工探针）。

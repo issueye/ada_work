@@ -8,9 +8,9 @@
 
 ## 1. 为什么移除
 
-- 宿主侧当时已改用 **ACP**:ada_chat 删掉了 `internal/rpc` 客户端与 `chat.send`/`chat.approve` 事件面,
-  ada_go 删掉了 RPC 宿主入口 `cmd/ada-rpc-agent` 与控制面适配 `provider/control-rpc`。
-  （2026-12-08 之后 ACP 本身也已被自研 RPC 取代,见 ADR 0026;这里的 `control-rpc` 是当时被删的旧实现,
+- 宿主侧当时已改用新的宿主协议:ada_chat 删掉了旧协议的 `internal/rpc` 客户端与 `chat.send`/`chat.approve` 事件面,
+  ada_go 删掉了旧协议的宿主入口 `cmd/ada-rpc-agent` 与控制面适配 `provider/control-rpc`。
+  （2026-12-08 之后旧通讯栈又由自研 RPC 取代,见 ADR 0026;这里的 `control-rpc` 是当时被删的旧实现,
   与今天的 `provider/control-rpc` 同名但不是同一份代码。）
 - 删除后核查依赖:整个 RPC 栈只剩 `platform/host/builtins` 的注册表与自身测试引用;
   **没有任何 preset 启用 `rpc-*`,没有任何产品路径调用**。

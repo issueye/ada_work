@@ -57,7 +57,7 @@ type BotContextResult struct {
 
 // SearchBotContext 在所有（或指定）机器人的会话里做大小写不敏感的子串检索。
 //
-// 它只读会话快照,不改任何状态;身份由 ACP 会话绑定确定,模型只能选过滤条件。
+// 它只读会话快照,不改任何状态;身份由 RPC 会话绑定确定,模型只能选过滤条件。
 func (a *App) SearchBotContext(query string, q BotContextQuery) (BotContextResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {

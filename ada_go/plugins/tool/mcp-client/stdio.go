@@ -40,7 +40,7 @@ func startStdio(name, command string, args, env []string) (*stdioTransport, erro
 	command, args = windowsBatch(command, args)
 	cmd := exec.Command(command, args...)
 	cmd.Env = append([]string(nil), env...)
-	// server 的日志走 stderr:ACP 的 stdout 只留给协议。
+	// server 的日志走 stderr:RPC 的 stdout 只留给协议。
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {

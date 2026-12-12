@@ -11,13 +11,13 @@ import (
 	"strings"
 	"testing"
 
-	acp "github.com/issueye/ada_go_v2/plugins/seam/host"
+	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 // TestTSBotHelperGuide 守住说明书存在且讲清了模板流程。
 func TestTSBotHelperGuide(t *testing.T) {
-	fake := &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	fake := &fakeBotHost{caps: rpc.Capabilities{Extensions: []string{"bot"}}}
 	reg := mountBotHelper(t, fake)
 
 	guide := callBot(t, reg, "bot_guide", "s1", map[string]any{})
@@ -39,7 +39,7 @@ func TestTSBotHelperGuide(t *testing.T) {
 
 // TestTSBotHelperTemplateList 守住模板清单与空态。
 func TestTSBotHelperTemplateList(t *testing.T) {
-	fake := &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}, templates: []map[string]any{
+	fake := &fakeBotHost{caps: rpc.Capabilities{Extensions: []string{"bot"}}, templates: []map[string]any{
 		{"key": "searcher", "name": "检索员", "description": "擅长检索", "permission": "read-only"},
 	}}
 	reg := mountBotHelper(t, fake)
@@ -59,7 +59,7 @@ func TestTSBotHelperTemplateList(t *testing.T) {
 
 // TestTSBotHelperTemplateListEmpty 守住空态给出可执行建议,而不是一句"没有"。
 func TestTSBotHelperTemplateListEmpty(t *testing.T) {
-	fake := &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	fake := &fakeBotHost{caps: rpc.Capabilities{Extensions: []string{"bot"}}}
 	reg := mountBotHelper(t, fake)
 	res := callBot(t, reg, "bot_template_list", "s1", map[string]any{})
 	if res.Status != seamtools.StatusOK {
@@ -72,7 +72,7 @@ func TestTSBotHelperTemplateListEmpty(t *testing.T) {
 
 // TestTSBotHelperAddPassesTemplate 守住 template 参数透传。
 func TestTSBotHelperAddPassesTemplate(t *testing.T) {
-	fake := &fakeBotHost{caps: acp.Capabilities{Extensions: []string{"bot"}}}
+	fake := &fakeBotHost{caps: rpc.Capabilities{Extensions: []string{"bot"}}}
 	reg := mountBotHelper(t, fake)
 
 	add := callBot(t, reg, "bot_add", "s1", map[string]any{

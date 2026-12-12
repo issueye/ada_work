@@ -1,7 +1,7 @@
 // bot-helper:把桌面宿主(ada_chat)的机器人操作暴露给模型。
 //
-// 它只消费 ACP client 声明的 bot 扩展;没有连接、没有声明扩展或宿主不支持时
-// 直接拒绝,不回退到文件/日志等旁路。发送方由 ACP 会话绑定决定,模型只能选
+// 它只消费 RPC client 声明的 bot 扩展;没有连接、没有声明扩展或宿主不支持时
+// 直接拒绝,不回退到文件/日志等旁路。发送方由 RPC 会话绑定决定,模型只能选
 // 目标,不能伪造「我是谁」。
 //
 // 工具逻辑全部在 TS;宿主扩展调用走 ada:host.invoke,会话 id 由桥自动补。
@@ -126,7 +126,7 @@ function ensureExtension(): string | null {
     }
     return null
   } catch (err) {
-    return "ACP client 不可用: " + errText(err)
+    return "RPC client 不可用: " + errText(err)
   }
 }
 

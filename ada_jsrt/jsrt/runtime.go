@@ -216,13 +216,13 @@ type Host struct {
 	JobsWait          func(ctx context.Context, id string, timeoutMs int64) (string, error)
 	JobsCancel        func(ctx context.Context, id string) (string, error)
 	JobsTakeCompleted func(ctx context.Context) (string, error)
-	// AcpRead/AcpWrite/AcpRun/AcpCaps/AcpInvoke 是 ada:host 的宿主实现(宿主反向能力,seam/host);
+	// RPCRead/RPCWrite/RPCRun/RPCCaps/RPCInvoke 是 ada:host 的宿主实现(宿主反向能力,seam/host);
 	// 会话 id 取自当前工具调用,客户端能力在宿主侧再校验一次。
-	AcpRead   func(ctx context.Context, path string, line, limit int) (string, error)
-	AcpWrite  func(ctx context.Context, path, content string) (string, error)
-	AcpRun    func(ctx context.Context, specJSON string) (string, error)
-	AcpCaps   func(ctx context.Context) (string, error)
-	AcpInvoke func(ctx context.Context, method, paramsJSON, progress string) (string, error)
+	RPCRead   func(ctx context.Context, path string, line, limit int) (string, error)
+	RPCWrite  func(ctx context.Context, path, content string) (string, error)
+	RPCRun    func(ctx context.Context, specJSON string) (string, error)
+	RPCCaps   func(ctx context.Context) (string, error)
+	RPCInvoke func(ctx context.Context, method, paramsJSON, progress string) (string, error)
 	// PromptSection 注册一条系统提示 section(Title/Body/Order),由 prompts 引擎
 	// 合并进请求;比 llm/request waterfall 更适合「稳定说明」——它不占 JS 调用,
 	// 子代理运行期间也不会因为同一运行时忙而超时。
@@ -1114,27 +1114,27 @@ func (r *Runtime) load(ctx context.Context) error {
 		}
 	}
 	// 宿主反向能力:ada:host.read/write/run/caps（run 已随 ADR 0026 移除，仅保留历史回调位）。
-	if r.opts.Host.AcpRead != nil || r.opts.Host.AcpInvoke != nil {
-		acpObj := realm.NewObject()
-		if err := acpObj.SetProp(realm, realm.KeyFromGoString("read"), raw.Function("read", 3, r.nativeAcpRead(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.acp.read 失败: %w", err)
+	if r.opts.Host.RPCRead != nil || r.opts.Host.RPCInvoke != nil {
+		rpcObj := realm.NewObject()
+		if err := rpcObj.SetProp(realm, realm.KeyFromGoString("read"), raw.Function("read", 3, r.nativeRPCRead(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.rpc.read 失败: %w", err)
 		}
-		if err := acpObj.SetProp(realm, realm.KeyFromGoString("write"), raw.Function("write", 2, r.nativeAcpWrite(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.acp.write 失败: %w", err)
+		if err := rpcObj.SetProp(realm, realm.KeyFromGoString("write"), raw.Function("write", 2, r.nativeRPCWrite(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.rpc.write 失败: %w", err)
 		}
-		if err := acpObj.SetProp(realm, realm.KeyFromGoString("run"), raw.Function("run", 1, r.nativeAcpRun(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.acp.run 失败: %w", err)
+		if err := rpcObj.SetProp(realm, realm.KeyFromGoString("run"), raw.Function("run", 1, r.nativeRPCRun(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.rpc.run 失败: %w", err)
 		}
-		if err := acpObj.SetProp(realm, realm.KeyFromGoString("caps"), raw.Function("caps", 0, r.nativeAcpCaps(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.acp.caps 失败: %w", err)
+		if err := rpcObj.SetProp(realm, realm.KeyFromGoString("caps"), raw.Function("caps", 0, r.nativeRPCCaps(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.rpc.caps 失败: %w", err)
 		}
-		if r.opts.Host.AcpInvoke != nil {
-			if err := acpObj.SetProp(realm, realm.KeyFromGoString("invoke"), raw.Function("invoke", 3, r.nativeAcpInvoke(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.acp.invoke 失败: %w", err)
+		if r.opts.Host.RPCInvoke != nil {
+			if err := rpcObj.SetProp(realm, realm.KeyFromGoString("invoke"), raw.Function("invoke", 3, r.nativeRPCInvoke(raw))); err != nil {
+				return fmt.Errorf("jsrt: 注入 __adaHost.rpc.invoke 失败: %w", err)
 			}
 		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("acp"), engine.ObjectValue(acpObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.acp 失败: %w", err)
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("rpc"), engine.ObjectValue(rpcObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.rpc 失败: %w", err)
 		}
 	} // 后台命令:ada:jobs.run/get/list/wait/cancel/takeCompleted。
 	if r.opts.Host.JobsRun != nil {
@@ -2635,15 +2635,15 @@ func argAt(args []engine.Value, i int) engine.Value {
 	return engine.Undefined()
 }
 
-// nativeAcpRead 实现 __adaHost.acp.read(path, line, limit)。
-func (r *Runtime) nativeAcpRead(raw *moejs.Runtime) moejs.NativeFunc {
+// nativeRPCRead 实现 __adaHost.rpc.read(path, line, limit)。
+func (r *Runtime) nativeRPCRead(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.AcpRead == nil {
-			return engine.Undefined(), fmt.Errorf("acp.read 未启用")
+		if r.opts.Host.RPCRead == nil {
+			return engine.Undefined(), fmt.Errorf("rpc.read 未启用")
 		}
 		path, err := toString(raw, argAt(args, 0))
 		if err != nil || strings.TrimSpace(path) == "" {
-			return engine.Undefined(), fmt.Errorf("acp.read 需要非空 path")
+			return engine.Undefined(), fmt.Errorf("rpc.read 需要非空 path")
 		}
 		line, limit := 0, 0
 		if v, convErr := raw.ToGo(argAt(args, 1)); convErr == nil {
@@ -2656,7 +2656,7 @@ func (r *Runtime) nativeAcpRead(raw *moejs.Runtime) moejs.NativeFunc {
 				limit = int(n)
 			}
 		}
-		out, err := r.opts.Host.AcpRead(r.currentContext(), path, line, limit)
+		out, err := r.opts.Host.RPCRead(r.currentContext(), path, line, limit)
 		if err != nil {
 			return engine.Undefined(), err
 		}
@@ -2664,18 +2664,18 @@ func (r *Runtime) nativeAcpRead(raw *moejs.Runtime) moejs.NativeFunc {
 	}
 }
 
-// nativeAcpWrite 实现 __adaHost.acp.write(path, content)。
-func (r *Runtime) nativeAcpWrite(raw *moejs.Runtime) moejs.NativeFunc {
+// nativeRPCWrite 实现 __adaHost.rpc.write(path, content)。
+func (r *Runtime) nativeRPCWrite(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.AcpWrite == nil {
-			return engine.Undefined(), fmt.Errorf("acp.write 未启用")
+		if r.opts.Host.RPCWrite == nil {
+			return engine.Undefined(), fmt.Errorf("rpc.write 未启用")
 		}
 		path, err := toString(raw, argAt(args, 0))
 		if err != nil || strings.TrimSpace(path) == "" {
-			return engine.Undefined(), fmt.Errorf("acp.write 需要非空 path")
+			return engine.Undefined(), fmt.Errorf("rpc.write 需要非空 path")
 		}
 		content, _ := toString(raw, argAt(args, 1))
-		out, err := r.opts.Host.AcpWrite(r.currentContext(), path, content)
+		out, err := r.opts.Host.RPCWrite(r.currentContext(), path, content)
 		if err != nil {
 			return engine.Undefined(), err
 		}
@@ -2683,17 +2683,17 @@ func (r *Runtime) nativeAcpWrite(raw *moejs.Runtime) moejs.NativeFunc {
 	}
 }
 
-// nativeAcpRun 实现 __adaHost.acp.run(specJSON)。
-func (r *Runtime) nativeAcpRun(raw *moejs.Runtime) moejs.NativeFunc {
+// nativeRPCRun 实现 __adaHost.rpc.run(specJSON)。
+func (r *Runtime) nativeRPCRun(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.AcpRun == nil {
-			return engine.Undefined(), fmt.Errorf("acp.run 未启用")
+		if r.opts.Host.RPCRun == nil {
+			return engine.Undefined(), fmt.Errorf("rpc.run 未启用")
 		}
 		spec, err := toString(raw, argAt(args, 0))
 		if err != nil || strings.TrimSpace(spec) == "" {
-			return engine.Undefined(), fmt.Errorf("acp.run 的 spec 必须是非空 JSON 字符串")
+			return engine.Undefined(), fmt.Errorf("rpc.run 的 spec 必须是非空 JSON 字符串")
 		}
-		out, err := r.opts.Host.AcpRun(r.currentContext(), spec)
+		out, err := r.opts.Host.RPCRun(r.currentContext(), spec)
 		if err != nil {
 			return engine.Undefined(), err
 		}
@@ -2701,13 +2701,13 @@ func (r *Runtime) nativeAcpRun(raw *moejs.Runtime) moejs.NativeFunc {
 	}
 }
 
-// nativeAcpCaps 实现 __adaHost.acp.caps()。
-func (r *Runtime) nativeAcpCaps(raw *moejs.Runtime) moejs.NativeFunc {
+// nativeRPCCaps 实现 __adaHost.rpc.caps()。
+func (r *Runtime) nativeRPCCaps(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
-		if r.opts.Host.AcpCaps == nil {
-			return engine.Undefined(), fmt.Errorf("acp.caps 未启用")
+		if r.opts.Host.RPCCaps == nil {
+			return engine.Undefined(), fmt.Errorf("rpc.caps 未启用")
 		}
-		out, err := r.opts.Host.AcpCaps(r.currentContext())
+		out, err := r.opts.Host.RPCCaps(r.currentContext())
 		if err != nil {
 			return engine.Undefined(), err
 		}
@@ -2715,18 +2715,18 @@ func (r *Runtime) nativeAcpCaps(raw *moejs.Runtime) moejs.NativeFunc {
 	}
 }
 
-// nativeAcpInvoke 实现 __adaHost.acp.invoke(method, paramsJSON, progress)。
+// nativeRPCInvoke 实现 __adaHost.rpc.invoke(method, paramsJSON, progress)。
 //
-// 它只承载 ACP client 的扩展命名空间;方法名与命名空间是否允许由宿主侧
+// 它只承载 RPC client 的扩展命名空间;方法名与命名空间是否允许由宿主侧
 // HostInvoker 再校验,jsrt 不替它做白名单。
-func (r *Runtime) nativeAcpInvoke(raw *moejs.Runtime) moejs.NativeFunc {
+func (r *Runtime) nativeRPCInvoke(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.AcpInvoke == nil {
-			return engine.Undefined(), fmt.Errorf("acp.invoke 未启用")
+		if r.opts.Host.RPCInvoke == nil {
+			return engine.Undefined(), fmt.Errorf("rpc.invoke 未启用")
 		}
 		method, err := toString(raw, argAt(args, 0))
 		if err != nil || strings.TrimSpace(method) == "" {
-			return engine.Undefined(), fmt.Errorf("acp.invoke 的 method 必须是非空字符串")
+			return engine.Undefined(), fmt.Errorf("rpc.invoke 的 method 必须是非空字符串")
 		}
 		params := "{}"
 		if len(args) > 1 {
@@ -2740,7 +2740,7 @@ func (r *Runtime) nativeAcpInvoke(raw *moejs.Runtime) moejs.NativeFunc {
 				progress = strings.TrimSpace(v)
 			}
 		}
-		out, err := r.opts.Host.AcpInvoke(r.currentContext(), strings.TrimSpace(method), params, progress)
+		out, err := r.opts.Host.RPCInvoke(r.currentContext(), strings.TrimSpace(method), params, progress)
 		if err != nil {
 			return engine.Undefined(), err
 		}

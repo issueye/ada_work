@@ -16,7 +16,7 @@ import (
 const (
 	// Version 是线格式版本;hello 里也报这个值,便于将来做协商。
 	Version = 1
-	// MaxLine 是单行上限(含 JSON,不含换行);与 ACP 传输沿用的 8 MiB 一致。
+	// MaxLine 是单行上限(含 JSON,不含换行);与 RPC 传输沿用的 8 MiB 一致。
 	MaxLine = 8 << 20
 	// EventUpdate 是控制层更新的线事件名;payload 是 control.Update,零映射。
 	EventUpdate = "update"

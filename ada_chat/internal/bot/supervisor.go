@@ -1,5 +1,5 @@
 // Package bot 管理机器人进程:一个工作目录一个 agent 进程,pty 外的事件
-// 都经 stdio 回到这里(默认 ACP,ADA_CONTROL_PROTOCOL=rpc 时是自研 RPC),
+// 都经 stdio 回到这里（自研 RPC）,
 // 再由这里写成会话消息/工具卡片/计划。
 package bot
 
@@ -30,7 +30,7 @@ import (
 // 真正判死的是「多久没有新进展」,不是总时长 —— 工具多的长任务几分钟没有事件
 // 是正常的,写死的短阈值会把它们误杀(context deadline exceeded 多半就是这么来的)。
 
-// Supervisor 按工作目录管理进程实例:同目录的多个机器人共享一个 ACP 进程与
+// Supervisor 按工作目录管理进程实例:同目录的多个机器人共享一个 RPC 进程与
 // 一条连接,也不会因此启动第二个进程。
 type Supervisor struct {
 	app  *app.App
@@ -66,19 +66,19 @@ type instance struct {
 	pid       int
 	err       string
 
-	acp           engine
-	acpReady      chan struct{}
-	acpErr        string
-	acpCreateMu   sync.Mutex
-	acpSessions   map[int]string
-	acpBindings   map[string]acpBinding
-	acpTurns      map[int]string
-	acpApprovals  map[string]chan bool
-	acpPermission int
-	acpQuestions  map[string]chan []app.ItemAnswer
-	acpAskSeq     int
+	rpc           engine
+	rpcReady      chan struct{}
+	rpcErr        string
+	rpcCreateMu   sync.Mutex
+	rpcSessions   map[int]string
+	rpcBindings   map[string]rpcBinding
+	rpcTurns      map[int]string
+	rpcApprovals  map[string]chan bool
+	rpcPermission int
+	rpcQuestions  map[string]chan []app.ItemAnswer
+	rpcAskSeq     int
 	// caps 是 agent 在 initialize 里报告的能力清单;进程级,同工作区的机器人共享。
-	// nil 表示对端没报告(非 ada 的 ACP agent),界面显示「未知」而不是 0。
+	// nil 表示对端没报告(非 ada 的 RPC agent),界面显示「未知」而不是 0。
 	caps *app.Capabilities
 
 	// lastActivity 是最近一次收到进展的时间(会话更新/工具事件/审批请求),
@@ -123,11 +123,11 @@ func (s *Supervisor) watchIdle(r *instance, turn int, idle time.Duration, maxCtx
 			}
 			r.idleHit.Store(true)
 			s.mu.Lock()
-			sid := r.acpTurns[turn]
+			sid := r.rpcTurns[turn]
 			s.mu.Unlock()
-			if sid != "" && r.acp != nil {
+			if sid != "" && r.rpc != nil {
 				cctx, ccancel := context.WithTimeout(context.Background(), 2*time.Second)
-				_ = r.acp.Cancel(cctx, sid)
+				_ = r.rpc.Cancel(cctx, sid)
 				ccancel()
 			}
 			cancel()
@@ -136,8 +136,8 @@ func (s *Supervisor) watchIdle(r *instance, turn int, idle time.Duration, maxCtx
 	}
 }
 
-// acpBinding 把 agent 侧 sessionId 关联到发起这一轮的会话。
-type acpBinding struct {
+// rpcBinding 把 agent 侧 sessionId 关联到发起这一轮的会话。
+type rpcBinding struct {
 	BotID int
 	Turn  int
 	// SessionID 是宿主侧会话 id;等待唤醒登记与「完成后唤醒发起方」需要它。
@@ -218,7 +218,7 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 		runtimePath = strings.TrimSpace(os.Getenv("ADA_BOT_RUNTIME"))
 	}
 	if runtimePath == "" {
-		return configErrorf("没有配置 Agent 路径，请在设置里选择 ada（或其他 ACP agent）")
+		return configErrorf("没有配置 Agent 路径，请在设置里选择 ada（或其他 RPC agent）")
 	}
 	if abs, err := filepath.Abs(runtimePath); err != nil {
 		return configErrorf("Agent 路径非法: %v", err)
@@ -269,12 +269,12 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 	r := &instance{
 		id: s.nextID, workspace: ws, key: key,
 		state: app.BotStarting, bots: bots,
-		acpReady:     make(chan struct{}),
-		acpSessions:  map[int]string{},
-		acpBindings:  map[string]acpBinding{},
-		acpTurns:     map[int]string{},
-		acpApprovals: map[string]chan bool{},
-		acpQuestions: map[string]chan []app.ItemAnswer{},
+		rpcReady:     make(chan struct{}),
+		rpcSessions:  map[int]string{},
+		rpcBindings:  map[string]rpcBinding{},
+		rpcTurns:     map[int]string{},
+		rpcApprovals: map[string]chan bool{},
+		rpcQuestions: map[string]chan []app.ItemAnswer{},
 	}
 	s.instances[key] = r
 	s.mu.Unlock()
@@ -283,7 +283,7 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 	}
 
 	s.setState(r, app.BotStarting, 0, "")
-	return s.startACP(r, b, runtimePath)
+	return s.startRPC(r, b, runtimePath)
 }
 
 // baseEnv 是 agent 进程的环境:机器人身份 + 供应商 + 机器人自定义变量。
@@ -329,10 +329,10 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	env = setEnv(env, "ADA_SKILL_BOT", s.app.BotSkillDir(b.ID))
 	// 家目录里的四个清单交给插件:agent 进程的 cwd 是**项目目录**,这些文件不在
 	// /workspace 下,所以必须给绝对路径,由 fs 的白名单放行。
-	env = setEnv(env, "ADA_ACP_MEMORY_FILE", s.app.BotMemoryFile(b.ID))
-	env = setEnv(env, "ADA_ACP_MCP_FILE", s.app.MCPFileFor(b))
-	env = setEnv(env, "ADA_ACP_TASKS_FILE", s.app.BotTasksFile(b.ID))
-	env = setEnv(env, "ADA_ACP_SCHEDULES_FILE", s.app.BotSchedulesFile(b.ID))
+	env = setEnv(env, "ADA_RPC_MEMORY_FILE", s.app.BotMemoryFile(b.ID))
+	env = setEnv(env, "ADA_RPC_MCP_FILE", s.app.MCPFileFor(b))
+	env = setEnv(env, "ADA_RPC_TASKS_FILE", s.app.BotTasksFile(b.ID))
+	env = setEnv(env, "ADA_RPC_SCHEDULES_FILE", s.app.BotSchedulesFile(b.ID))
 	// 插件目录:项目自带(跟随仓库)、组共享、机器人自带,三处都可以有。
 	pluginDirs := make([]string, 0, 3)
 	if ws := s.app.EffectiveWorkspace(b); ws != "" {
@@ -343,15 +343,15 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 		pluginDirs = append(pluginDirs, s.app.TeamPluginsDir(team.ID))
 	}
 	pluginDirs = append(pluginDirs, s.app.BotPluginsDir(b.ID))
-	env = setEnv(env, "ADA_ACP_PLUGIN_DIRS", strings.Join(pluginDirs, string(os.PathListSeparator)))
+	env = setEnv(env, "ADA_RPC_PLUGIN_DIRS", strings.Join(pluginDirs, string(os.PathListSeparator)))
 	// 用户在插件列表里停用的插件。与团队成员的固定停用取并集:
 	// 前者是用户意图,后者是数据一致性的硬约束,谁都不能覆盖谁。
 	if extra := disabledPluginsCSV(s.app); extra != "" {
 		merged := extra
-		if cur, ok := findEnv(env, "ADA_ACP_DISABLE_PLUGINS"); ok && cur != "" {
+		if cur, ok := findEnv(env, "ADA_RPC_DISABLE_PLUGINS"); ok && cur != "" {
 			merged = cur + "," + extra
 		}
-		env = setEnv(env, "ADA_ACP_DISABLE_PLUGINS", merged)
+		env = setEnv(env, "ADA_RPC_DISABLE_PLUGINS", merged)
 	}
 	return applyBotEnv(env, b.Env)
 }
@@ -375,30 +375,30 @@ func findEnv(env []string, key string) (string, bool) {
 	return "", false
 }
 
-// acpArgs 返回 ACP 模式的命令行参数。
+// rpcArgs 返回 RPC 模式的命令行参数。
 //
-// 默认是 `acp --preset <AgentPreset>`(ada_go 的 `ada acp`);
-// ADA_BOT_RUNTIME_ARGS 非空时按它整组覆盖,便于接任意 ACP agent。
-func (s *Supervisor) acpArgs() []string {
+// 默认是 `rpc --preset <AgentPreset>`(ada_go 的 `ada rpc`);
+// ADA_BOT_RUNTIME_ARGS 非空时按它整组覆盖,便于接任意 RPC agent。
+func (s *Supervisor) rpcArgs() []string {
 	if len(s.args) > 0 {
 		return append([]string(nil), s.args...)
 	}
 	if preset := strings.TrimSpace(s.app.Prefs.AgentPreset); preset != "" {
-		return []string{"acp", "--preset", preset}
+		return []string{"rpc", "--preset", preset}
 	}
 	return nil
 }
 
-// startACP 启动一个 ACP agent 进程;连接建立后由 acpConnect 完成握手。
-func (s *Supervisor) startACP(r *instance, b *app.Bot, runtimePath string) error {
-	args := s.acpArgs()
+// startRPC 启动一个 RPC agent 进程;连接建立后由 rpcConnect 完成握手。
+func (s *Supervisor) startRPC(r *instance, b *app.Bot, runtimePath string) error {
+	args := s.rpcArgs()
 	if len(args) == 0 {
 		err := errors.New("需要 Agent preset 或 ADA_BOT_RUNTIME_ARGS")
 		s.setState(r, app.BotError, 0, err.Error())
 		s.drop(r)
 		return err
 	}
-	cmd, logPath, cli, err := s.spawnACP(b, runtimePath, args)
+	cmd, logPath, cli, err := s.spawnRPC(b, runtimePath, args)
 	if err != nil {
 		s.setState(r, app.BotError, 0, err.Error())
 		s.drop(r)
@@ -407,14 +407,14 @@ func (s *Supervisor) startACP(r *instance, b *app.Bot, runtimePath string) error
 	// 宿主日志也记下进程生命周期:界面上的那行错误会被下一次操作覆盖,
 	// 日志不会,排查「为什么反复重启」只能靠它。
 	log.Printf("[bot] 已启动 %s(pid %d, 工作区 %s)", b.Name, cmd.Process.Pid, cmd.Dir)
-	r.cmd, r.log, r.acp = cmd, logPath, cli
-	s.bindACP(r)
-	go s.acpConnect(r, b)
+	r.cmd, r.log, r.rpc = cmd, logPath, cli
+	s.bindRPC(r)
+	go s.rpcConnect(r, b)
 	go s.wait(r)
 	return nil
 }
 
-func (s *Supervisor) spawnACP(b *app.Bot, runtimePath string, args []string) (*exec.Cmd, string, engine, error) {
+func (s *Supervisor) spawnRPC(b *app.Bot, runtimePath string, args []string) (*exec.Cmd, string, engine, error) {
 	// 日志落到 <配置目录>/logs/bot-<id>.log,用户能在「运行日志」面板里直接看到;
 	// 以前用 os.CreateTemp 丢在 %TEMP%,名字随机、没人会去找。
 	f, logPath, err := app.OpenBotLog(b.ID, "启动 agent("+b.Name+")")
@@ -429,16 +429,16 @@ func (s *Supervisor) spawnACP(b *app.Bot, runtimePath string, args []string) (*e
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		_ = f.Close()
-		return nil, "", nil, fmt.Errorf("ACP stdin 不可用: %w", err)
+		return nil, "", nil, fmt.Errorf("RPC stdin 不可用: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = f.Close()
-		return nil, "", nil, fmt.Errorf("ACP stdout 不可用: %w", err)
+		return nil, "", nil, fmt.Errorf("RPC stdout 不可用: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
 		_ = f.Close()
-		return nil, "", nil, fmt.Errorf("启动 ACP agent 失败: %w", err)
+		return nil, "", nil, fmt.Errorf("启动 RPC agent 失败: %w", err)
 	}
 	// 子进程已经继承了句柄;父进程这一份关掉,免得 Windows 上锁着文件
 	// 让面板/用户无法打开它。
@@ -446,86 +446,102 @@ func (s *Supervisor) spawnACP(b *app.Bot, runtimePath string, args []string) (*e
 	return cmd, logPath, newEngine(stdout, stdin), nil
 }
 
-// bindACP 把 agent 的通知/反向请求接到当前实例;必须在 Initialize 前完成。
-func (s *Supervisor) bindACP(r *instance) {
-	// 事件:control.Update 直达 rpcUpdate(见 update_map.go);没有 ACP 词表。
-	r.acp.OnUpdate(func(u control.Update) {
+// bindRPC 把 agent 的通知/反向请求接到当前实例;必须在 Initialize 前完成。
+func (s *Supervisor) bindRPC(r *instance) {
+	// 事件:control.Update 直达 rpcUpdate(见 update_map.go);没有 RPC 词表。
+	r.rpc.OnUpdate(func(u control.Update) {
 		r.touch()
 		s.rpcUpdate(r, u)
 	})
-	r.acp.Handle(control.MethodSessionPermission, func(ctx context.Context, params json.RawMessage) (any, error) {
+	r.rpc.Handle(control.MethodSessionPermission, func(ctx context.Context, params json.RawMessage) (any, error) {
 		return s.permission(r, ctx, params)
 	})
 	// ada_chat 扩展:向用户提问/发通知(_ada/ask、_ada/notify)。
-	r.acp.Handle("ask.request", func(ctx context.Context, params json.RawMessage) (any, error) {
-		return s.acpAsk(r, ctx, params)
+	r.rpc.Handle("ask.request", func(ctx context.Context, params json.RawMessage) (any, error) {
+		return s.rpcAsk(r, ctx, params)
 	})
-	r.acp.Handle("notify", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpNotify(r, params)
+	r.rpc.Handle("notify", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcNotify(r, params)
 	})
 	// ada_chat 扩展:机器人列表与跨机器人发消息。会话绑定决定发送方,
 	// 模型只能选目标,不能冒充别的机器人。
-	r.acp.Handle("bot.list", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpBotList(r, params)
+	r.rpc.Handle("bot.list", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotList(r, params)
 	})
-	r.acp.Handle("bot.send", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpBotSend(r, params)
+	r.rpc.Handle("bot.send", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotSend(r, params)
 	})
-	r.acp.Handle("bot.read", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpBotRead(r, params)
+	r.rpc.Handle("bot.read", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotRead(r, params)
 	})
-	r.acp.Handle("bot.search", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpBotSearch(r, params)
+	r.rpc.Handle("bot.search", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotSearch(r, params)
 	})
-	r.acp.Handle("bot.add", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpBotAdd(r, params)
+	r.rpc.Handle("bot.add", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotAdd(r, params)
 	})
 	// bot.templates:bot_add 之前先看有没有可复用的机器人模板。
 	// 只读、不含发起方信息:模板是宿主全局配置,与哪个机器人问无关。
-	r.acp.Handle("bot.templates", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpBotTemplates(r, params)
+	r.rpc.Handle("bot.templates", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTemplates(r, params)
 	})
-	r.acp.Handle("bot.update", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpBotUpdate(r, params)
+	r.rpc.Handle("bot.update", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotUpdate(r, params)
 	})
-	r.acp.Handle("bot.wake", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpBotWake(r, params)
+	r.rpc.Handle("bot.wake", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotWake(r, params)
+	})
+	// 消息总线：发布/订阅/取走。身份由会话绑定决定，模型只能选主题与内容。
+	r.rpc.Handle("bus.publish", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBusPublish(r, params)
+	})
+	r.rpc.Handle("bus.subscribe", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBusSubscribe(r, params)
+	})
+	r.rpc.Handle("bus.unsubscribe", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBusUnsubscribe(r, params)
+	})
+	r.rpc.Handle("bus.list", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBusList(r, params)
+	})
+	r.rpc.Handle("bus.drain", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBusDrain(r, params)
 	})
 	// 项目组扩展:身份同样由会话绑定确定,模型不能伪造自己属于哪个组。
-	r.acp.Handle("team.create", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpTeamCreate(r, params)
+	r.rpc.Handle("team.create", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamCreate(r, params)
 	})
-	r.acp.Handle("team.info", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpTeamInfo(r, params)
+	r.rpc.Handle("team.info", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamInfo(r, params)
 	})
-	r.acp.Handle("team.memory.add", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpTeamMemoryAdd(r, params)
+	r.rpc.Handle("team.memory.add", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamMemoryAdd(r, params)
 	})
-	r.acp.Handle("team.memory.search", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpTeamMemoryList(r, params, true)
+	r.rpc.Handle("team.memory.search", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamMemoryList(r, params, true)
 	})
-	r.acp.Handle("team.memory.list", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpTeamMemoryList(r, params, false)
+	r.rpc.Handle("team.memory.list", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamMemoryList(r, params, false)
 	})
-	r.acp.Handle("team.memory.forget", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpTeamMemoryForget(r, params)
+	r.rpc.Handle("team.memory.forget", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamMemoryForget(r, params)
 	})
-	r.acp.Handle("team.assign", func(ctx context.Context, params json.RawMessage) (any, error) {
-		return s.acpTeamAssign(r, ctx, params)
+	r.rpc.Handle("team.assign", func(ctx context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamAssign(r, ctx, params)
 	})
-	r.acp.Handle("team.tasks", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpTeamTasks(r, params)
+	r.rpc.Handle("team.tasks", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamTasks(r, params)
 	})
-	r.acp.Handle("team.result", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpTeamResult(r, params)
+	r.rpc.Handle("team.result", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamResult(r, params)
 	})
-	r.acp.Handle("team.cancel", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.acpTeamCancel(r, params)
+	r.rpc.Handle("team.cancel", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamCancel(r, params)
 	})
 }
 
-// acpBotList 返回机器人只读列表;调用方由 sessionId 的绑定确定。
-func (s *Supervisor) acpBotList(r *instance, params json.RawMessage) (any, error) {
+// rpcBotList 返回机器人只读列表;调用方由 sessionId 的绑定确定。
+func (s *Supervisor) rpcBotList(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 	}
@@ -543,9 +559,9 @@ func (s *Supervisor) acpBotList(r *instance, params json.RawMessage) (any, error
 	return map[string]any{"bots": bots}, nil
 }
 
-// acpBotSend 把当前会话所属机器人 A 的消息发给目标机器人 B。
+// rpcBotSend 把当前会话所属机器人 A 的消息发给目标机器人 B。
 // 发送失败不自动重试;是否等待 B 的回答由 B 自己的会话继续处理。
-func (s *Supervisor) acpBotSend(r *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcBotSend(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID  string `json:"sessionId"`
 		To         string `json:"to"`
@@ -596,8 +612,8 @@ type BotWakeResultView struct {
 	Queued    bool           `json:"queued"`
 }
 
-// acpBotWake 是「主动唤醒」:发起方把消息送进目标机器人的会话并开始一轮。
-func (s *Supervisor) acpBotWake(r *instance, params json.RawMessage) (any, error) {
+// rpcBotWake 是「主动唤醒」:发起方把消息送进目标机器人的会话并开始一轮。
+func (s *Supervisor) rpcBotWake(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID       string `json:"sessionId"`
 		To              string `json:"to"`
@@ -637,8 +653,8 @@ func (s *Supervisor) acpBotWake(r *instance, params json.RawMessage) (any, error
 	return res, nil
 }
 
-// acpBotRead 返回目标机器人最近一条会话的末尾消息,用于查看回复。
-func (s *Supervisor) acpBotRead(r *instance, params json.RawMessage) (any, error) {
+// rpcBotRead 返回目标机器人最近一条会话的末尾消息,用于查看回复。
+func (s *Supervisor) rpcBotRead(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID       string `json:"sessionId"`
 		To              string `json:"to"`
@@ -679,18 +695,18 @@ func (s *Supervisor) acpBotRead(r *instance, params json.RawMessage) (any, error
 	return res, nil
 }
 
-// BotReadResultView 是 ACP 返回的只读消息结果;显式定义跨进程 JSON 契约。
+// BotReadResultView 是 RPC 返回的只读消息结果;显式定义跨进程 JSON 契约。
 type BotReadResultView struct {
 	To        app.BotOpsInfo       `json:"to"`
 	SessionID int                  `json:"sessionId,omitempty"`
 	Messages  []app.BotMessageInfo `json:"messages"`
 }
 
-// acpBotSearch 在会话历史里做跨机器人检索(context_find)。
+// rpcBotSearch 在会话历史里做跨机器人检索(context_find)。
 //
 // 身份仍由会话绑定确定:模型只能给过滤条件(query/to/sessionId/role),
 // 不能冒充别的机器人或越权改数据;它只读会话快照。
-func (s *Supervisor) acpBotSearch(r *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcBotSearch(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID       string `json:"sessionId"`
 		Query           string `json:"query"`
@@ -750,11 +766,11 @@ type BotTemplateView struct {
 	Model       string `json:"model,omitempty"`
 }
 
-// acpBotTemplates 列出宿主里的机器人模板。
+// rpcBotTemplates 列出宿主里的机器人模板。
 //
 // 不需要 sessionId:模板是全局配置,不因发起方不同而不同。
 // 给模型的作用是「先查有没有模板,有就用 key 创建」。
-func (s *Supervisor) acpBotTemplates(_ *instance, _ json.RawMessage) (any, error) {
+func (s *Supervisor) rpcBotTemplates(_ *instance, _ json.RawMessage) (any, error) {
 	var (
 		res []BotTemplateView
 		op  error
@@ -787,9 +803,9 @@ type BotUpdateResultView struct {
 	Bot app.BotOpsInfo `json:"bot"`
 }
 
-// acpBotAdd 新建一个机器人。发起方由 sessionId 的绑定确定,权限档位不能高于发起方
+// rpcBotAdd 新建一个机器人。发起方由 sessionId 的绑定确定,权限档位不能高于发起方
 // (见 App.AddBotByOps);工作目录为空时落在发起方的工作目录。
-func (s *Supervisor) acpBotAdd(r *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcBotAdd(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 		app.BotCreateInput
@@ -824,9 +840,9 @@ func (s *Supervisor) acpBotAdd(r *instance, params json.RawMessage) (any, error)
 	return res, nil
 }
 
-// acpBotUpdate 修改一个机器人的资料。目标先按 id 或唯一名字解析;权限上限、
+// rpcBotUpdate 修改一个机器人的资料。目标先按 id 或唯一名字解析;权限上限、
 // 「不能改自己的进程级配置」等规则都在 App.UpdateBotByOps 里。
-func (s *Supervisor) acpBotUpdate(r *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcBotUpdate(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 		To        string `json:"to"`
@@ -865,7 +881,7 @@ func (s *Supervisor) acpBotUpdate(r *instance, params json.RawMessage) (any, err
 	return res, nil
 }
 
-// BotSendResultView 是 ACP 返回的发送结果;与 app.BotSendResult 同形,
+// BotSendResultView 是 RPC 返回的发送结果;与 app.BotSendResult 同形,
 // 但显式定义让跨进程 JSON 契约不依赖内部类型改动。
 type BotSendResultView struct {
 	To        app.BotOpsInfo `json:"to"`
@@ -874,13 +890,13 @@ type BotSendResultView struct {
 	Waiting   bool           `json:"waiting,omitempty"`
 }
 
-// binding 从 ACP sessionId 找到发起这一轮的绑定;没有绑定就拒绝。
-func (s *Supervisor) binding(r *instance, sessionID string) (acpBinding, error) {
+// binding 从 RPC sessionId 找到发起这一轮的绑定;没有绑定就拒绝。
+func (s *Supervisor) binding(r *instance, sessionID string) (rpcBinding, error) {
 	s.mu.Lock()
-	bind, ok := r.acpBindings[sessionID]
+	bind, ok := r.rpcBindings[sessionID]
 	s.mu.Unlock()
 	if !ok {
-		return acpBinding{}, errors.New("会话没有绑定机器人")
+		return rpcBinding{}, errors.New("会话没有绑定机器人")
 	}
 	return bind, nil
 }
@@ -894,7 +910,7 @@ func (s *Supervisor) bindingBot(r *instance, sessionID string) (int, error) {
 	return bind.BotID, nil
 }
 
-// appCapabilities 把 ACP 客户端的能力类型转成界面用的类型;nil 原样返回,
+// appCapabilities 把 RPC 客户端的能力类型转成界面用的类型;nil 原样返回,
 // 界面据此区分「对端没报告」与「报告了 0 个」。
 func appCapabilities(c *rpcclient.Capabilities) *app.Capabilities {
 	if c == nil {
@@ -903,27 +919,27 @@ func appCapabilities(c *rpcclient.Capabilities) *app.Capabilities {
 	return &app.Capabilities{Tools: c.Tools, Plugins: c.Plugins}
 }
 
-func (s *Supervisor) acpConnect(r *instance, b *app.Bot) {
+func (s *Supervisor) rpcConnect(r *instance, b *app.Bot) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	caps, err := r.acp.Initialize(ctx)
+	caps, err := r.rpc.Initialize(ctx)
 	if err != nil {
 		s.mu.Lock()
-		r.acpErr = "ACP 初始化失败: " + errText(err)
+		r.rpcErr = "RPC 初始化失败: " + errText(err)
 		s.mu.Unlock()
-		close(r.acpReady)
+		close(r.rpcReady)
 		if r.stopping.Load() || !s.current(r) {
 			return
 		}
-		s.failed(r, "ACP 初始化失败: "+errText(err))
+		s.failed(r, "RPC 初始化失败: "+errText(err))
 		return
 	}
-	// 能力清单在 acpReady 关闭前写入,后加入同工作区的机器人才能拿到它。
+	// 能力清单在 rpcReady 关闭前写入,后加入同工作区的机器人才能拿到它。
 	appCaps := appCapabilities(caps)
 	s.mu.Lock()
 	r.caps = appCaps
 	s.mu.Unlock()
-	close(r.acpReady)
+	close(r.rpcReady)
 	if r.stopping.Load() || !s.current(r) {
 		return
 	}
@@ -944,12 +960,12 @@ func (s *Supervisor) acpConnect(r *instance, b *app.Bot) {
 	}
 }
 
-// waitACP 等待 initialize 完成;失败时把初始化错误带回本轮。
-func (s *Supervisor) waitACP(ctx context.Context, r *instance) error {
+// waitRPC 等待 initialize 完成;失败时把初始化错误带回本轮。
+func (s *Supervisor) waitRPC(ctx context.Context, r *instance) error {
 	select {
-	case <-r.acpReady:
+	case <-r.rpcReady:
 		s.mu.Lock()
-		errText := r.acpErr
+		errText := r.rpcErr
 		s.mu.Unlock()
 		if errText != "" {
 			return errors.New(errText)
@@ -957,49 +973,49 @@ func (s *Supervisor) waitACP(ctx context.Context, r *instance) error {
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-r.acp.Done():
-		return errors.New("ACP 连接已关闭")
+	case <-r.rpc.Done():
+		return errors.New("RPC 连接已关闭")
 	}
 }
 
-// acpSessionFor 返回 ada_chat 会话对应的 agent sessionId;首次发送时创建。
+// rpcSessionFor 返回 ada_chat 会话对应的 agent sessionId;首次发送时创建。
 // created 为 true 表示这是新的 agent 会话,调用方需要补历史上下文。
-func (s *Supervisor) acpSessionFor(ctx context.Context, r *instance, b *app.Bot, sessionID int) (string, bool, error) {
+func (s *Supervisor) rpcSessionFor(ctx context.Context, r *instance, b *app.Bot, sessionID int) (string, bool, error) {
 	s.mu.Lock()
-	id := r.acpSessions[sessionID]
+	id := r.rpcSessions[sessionID]
 	s.mu.Unlock()
 	if id != "" {
 		return id, false, nil
 	}
-	r.acpCreateMu.Lock()
-	defer r.acpCreateMu.Unlock()
+	r.rpcCreateMu.Lock()
+	defer r.rpcCreateMu.Unlock()
 	s.mu.Lock()
-	id = r.acpSessions[sessionID]
+	id = r.rpcSessions[sessionID]
 	s.mu.Unlock()
 	if id != "" {
 		return id, false, nil
 	}
 	// agent 进程重启后可以按上次记录的 sessionId 恢复;回放通知没有绑定,
 	// 回放期没有会话绑定,update 会被 update_map 丢弃,界面继续用本机消息。
-	if pid := s.app.SessionACPID(sessionID); pid != "" {
-		if err := r.acp.LoadSession(ctx, pid, s.app.EffectiveWorkspace(b)); err == nil {
+	if pid := s.app.SessionRPCID(sessionID); pid != "" {
+		if err := r.rpc.LoadSession(ctx, pid, s.app.EffectiveWorkspace(b)); err == nil {
 			s.mu.Lock()
-			r.acpSessions[sessionID] = pid
+			r.rpcSessions[sessionID] = pid
 			s.mu.Unlock()
 			return pid, false, nil
 		}
-		s.app.SetSessionACPID(sessionID, "")
+		s.app.SetSessionRPCID(sessionID, "")
 	}
-	id, err := r.acp.NewSession(ctx, s.app.EffectiveWorkspace(b))
+	id, err := r.rpc.NewSession(ctx, s.app.EffectiveWorkspace(b))
 	if err != nil {
 		return "", false, err
 	}
 	// 进程内重建了 agent 会话:清掉旧会话遗留的计划/用量,避免任务面板与
 	// plan_show 各自显示一份。
 	s.app.ClearAgentDerived(sessionID)
-	s.app.SetSessionACPID(sessionID, id)
+	s.app.SetSessionRPCID(sessionID, id)
 	s.mu.Lock()
-	r.acpSessions[sessionID] = id
+	r.rpcSessions[sessionID] = id
 	s.mu.Unlock()
 	return id, true, nil
 }
@@ -1015,7 +1031,7 @@ func (s *Supervisor) permission(r *instance, ctx context.Context, params json.Ra
 		return control.PermissionDecision{Cancelled: true}, nil
 	}
 	s.mu.Lock()
-	bind, ok := r.acpBindings[p.SessionID]
+	bind, ok := r.rpcBindings[p.SessionID]
 	s.mu.Unlock()
 	if !ok {
 		return control.PermissionDecision{Cancelled: true}, nil
@@ -1026,8 +1042,8 @@ func (s *Supervisor) permission(r *instance, ctx context.Context, params json.Ra
 	}
 	rejectOption := permissionOption(p.Options, false)
 	s.mu.Lock()
-	r.acpPermission++
-	seq := r.acpPermission
+	r.rpcPermission++
+	seq := r.rpcPermission
 	s.mu.Unlock()
 	id := fmt.Sprintf("approval:%d:%d", bind.BotID, seq)
 	if p.ToolCallID != "" {
@@ -1035,11 +1051,11 @@ func (s *Supervisor) permission(r *instance, ctx context.Context, params json.Ra
 	}
 	ch := make(chan bool, 1)
 	s.mu.Lock()
-	r.acpApprovals[id] = ch
+	r.rpcApprovals[id] = ch
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		delete(r.acpApprovals, id)
+		delete(r.rpcApprovals, id)
 		s.mu.Unlock()
 	}()
 	title := p.Title
@@ -1105,8 +1121,8 @@ func applyBotEnv(env []string, extra map[string]string) []string {
 var reservedBotEnv = map[string]bool{
 	EnvName: true, EnvModel: true,
 	EnvInstruction: true, EnvWorkspace: true, EnvPermission: true, "ADA_GO_AGENT_PRESET": true,
-	"ADA_ACP_MEMORY_FILE": true, "ADA_ACP_DISABLE_PLUGINS": true,
-	"ADA_ACP_PLUGIN_DIRS": true, "ADA_ACP_MCP_FILE": true,
+	"ADA_RPC_MEMORY_FILE": true, "ADA_RPC_DISABLE_PLUGINS": true,
+	"ADA_RPC_PLUGIN_DIRS": true, "ADA_RPC_MCP_FILE": true,
 }
 
 func setEnv(env []string, key, value string) []string {
@@ -1146,8 +1162,8 @@ func (s *Supervisor) dropped(r *instance, reason string, fatal bool) {
 	if !already {
 		log.Printf("[bot] %s 退出: %s(成员 %d 个)", r.key, reason, len(members))
 		s.removeInstance(r)
-		if r.acp != nil {
-			_ = r.acp.Close()
+		if r.rpc != nil {
+			_ = r.rpc.Close()
 		}
 		if r.cmd != nil && r.cmd.Process != nil {
 			_ = r.cmd.Process.Kill()
@@ -1177,26 +1193,26 @@ func (s *Supervisor) membersSnapshot(r *instance) map[int]struct{} {
 // 拒绝挂起的审批。它只做一次(由 dropped 的 stopping.Swap 保证)。
 func (s *Supervisor) finalizeTurns(r *instance, reason string) {
 	s.mu.Lock()
-	bindings := make([]acpBinding, 0, len(r.acpBindings))
-	for _, b := range r.acpBindings {
+	bindings := make([]rpcBinding, 0, len(r.rpcBindings))
+	for _, b := range r.rpcBindings {
 		bindings = append(bindings, b)
 	}
-	cancels := make([]context.CancelFunc, 0, len(r.acpTurns))
-	for turn := range r.acpTurns {
+	cancels := make([]context.CancelFunc, 0, len(r.rpcTurns))
+	for turn := range r.rpcTurns {
 		if c := s.cancels[turn]; c != nil {
 			cancels = append(cancels, c)
 		}
 	}
-	for id := range r.acpQuestions {
-		delete(r.acpQuestions, id)
+	for id := range r.rpcQuestions {
+		delete(r.rpcQuestions, id)
 	}
-	approvals := make([]chan bool, 0, len(r.acpApprovals))
-	for id, ch := range r.acpApprovals {
+	approvals := make([]chan bool, 0, len(r.rpcApprovals))
+	for id, ch := range r.rpcApprovals {
 		approvals = append(approvals, ch)
-		delete(r.acpApprovals, id)
+		delete(r.rpcApprovals, id)
 	}
-	r.acpBindings = map[string]acpBinding{}
-	r.acpTurns = map[int]string{}
+	r.rpcBindings = map[string]rpcBinding{}
+	r.rpcTurns = map[int]string{}
 	s.mu.Unlock()
 
 	for _, b := range bindings {
@@ -1219,7 +1235,7 @@ func (s *Supervisor) Send(b *app.Bot, turn int, text string, sessionID int) erro
 	return s.send(b, turn, text, nil, sessionID)
 }
 
-// InjectContext 把用户补充上下文插入正在运行的 ACP 会话。
+// InjectContext 把用户补充上下文插入正在运行的 RPC 会话。
 func (s *Supervisor) InjectContext(sessionID int, text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -1228,21 +1244,21 @@ func (s *Supervisor) InjectContext(sessionID int, text string) error {
 	s.mu.Lock()
 	var (
 		client  engine
-		acpSess string
+		rpcSess string
 	)
 	for _, r := range s.instances {
-		if id, ok := r.acpSessions[sessionID]; ok && id != "" && r.acp != nil {
-			client, acpSess = r.acp, id
+		if id, ok := r.rpcSessions[sessionID]; ok && id != "" && r.rpc != nil {
+			client, rpcSess = r.rpc, id
 			break
 		}
 	}
 	s.mu.Unlock()
-	if client == nil || acpSess == "" {
+	if client == nil || rpcSess == "" {
 		return errors.New("当前会话没有运行中的 agent")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return client.Inject(ctx, acpSess, text)
+	return client.Inject(ctx, rpcSess, text)
 }
 
 // SendImages 是带图片版本:图片在这里读成 base64 并随 prompt 一起发送。
@@ -1268,14 +1284,14 @@ func (s *Supervisor) send(b *app.Bot, turn int, text string, images []app.ImageA
 	if r == nil {
 		return errors.New("这个工作区的机器人进程还没有运行")
 	}
-	acpImages, err := encodeImages(images)
+	rpcImages, err := encodeImages(images)
 	if err != nil {
 		return err
 	}
-	return s.sendACP(r, b, turn, text, acpImages, sessionID)
+	return s.sendRPC(r, b, turn, text, rpcImages, sessionID)
 }
 
-// encodeImages 把附件读成 ACP 的 base64 图片块;总量按 ACP 单行上限收口。
+// encodeImages 把附件读成 RPC 的 base64 图片块;总量按 RPC 单行上限收口。
 func encodeImages(images []app.ImageAttachment) ([]rpcclient.Image, error) {
 	if len(images) == 0 {
 		return nil, nil
@@ -1303,8 +1319,8 @@ func encodeImages(images []app.ImageAttachment) ([]rpcclient.Image, error) {
 	return out, nil
 }
 
-// sendACP 在 ACP 连接上跑一轮:创建/复用 agent session,转发流式更新,最后结束消息。
-func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, images []rpcclient.Image, sessionID int) error {
+// sendRPC 在 RPC 连接上跑一轮:创建/复用 agent session,转发流式更新,最后结束消息。
+func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, images []rpcclient.Image, sessionID int) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	maxCtx, maxCancel := context.WithTimeout(ctx, s.app.TurnMaxTimeout())
 	s.mu.Lock()
@@ -1325,17 +1341,17 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 			s.mu.Unlock()
 		}()
 		go s.watchIdle(r, turn, s.app.TurnIdleTimeout(), maxCtx, cancel, stopWatch)
-		if err := s.waitACP(maxCtx, r); err != nil {
-			s.app.BotTurnFailed(b.ID, turn, "ACP 尚未就绪: "+errText(err))
+		if err := s.waitRPC(maxCtx, r); err != nil {
+			s.app.BotTurnFailed(b.ID, turn, "RPC 尚未就绪: "+errText(err))
 			return
 		}
-		session, created, err := s.acpSessionFor(maxCtx, r, b, sessionID)
+		session, created, err := s.rpcSessionFor(maxCtx, r, b, sessionID)
 		if err != nil {
 			if s.takeCanceled(turn) {
 				s.app.BotTurnDone(b.ID, turn, "")
 				return
 			}
-			s.app.BotTurnFailed(b.ID, turn, "ACP 创建会话失败: "+errText(err))
+			s.app.BotTurnFailed(b.ID, turn, "RPC 创建会话失败: "+errText(err))
 			return
 		}
 		s.mu.Lock()
@@ -1344,8 +1360,8 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 			s.app.BotTurnFailed(b.ID, turn, "机器人进程已经停止")
 			return
 		}
-		r.acpBindings[session] = acpBinding{BotID: b.ID, Turn: turn, SessionID: sessionID}
-		r.acpTurns[turn] = session
+		r.rpcBindings[session] = rpcBinding{BotID: b.ID, Turn: turn, SessionID: sessionID}
+		r.rpcTurns[turn] = session
 		s.mu.Unlock()
 
 		prompt := text
@@ -1356,7 +1372,7 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 			original = pre + "\n\n" + original
 		}
 		if created {
-			// ACP agent 的会话随进程重建;宿主还有对话记录,把最后一条用户
+			// RPC agent 的会话随进程重建;宿主还有对话记录,把最后一条用户
 			// 消息之前的上下文作为 preamble 发过去,接上已存在的会话。
 			if hist := s.app.TakeHistoryPrompt(sessionID); hist != "" {
 				prompt = "以下是本会话此前已经发生的对话,用于恢复上下文。请把它当作背景,不要逐条复述,也不要直接回答其中的旧问题。\n\n" +
@@ -1377,10 +1393,10 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 		}
 
 		s.mu.Lock()
-		if bind, ok := r.acpBindings[session]; ok && bind.Turn == turn {
-			delete(r.acpBindings, session)
+		if bind, ok := r.rpcBindings[session]; ok && bind.Turn == turn {
+			delete(r.rpcBindings, session)
 		}
-		delete(r.acpTurns, turn)
+		delete(r.rpcTurns, turn)
 		s.mu.Unlock()
 
 		manual := s.takeCanceled(turn)
@@ -1393,7 +1409,7 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 				s.app.BotTurnFailed(b.ID, turn, "长时间没有新进展("+s.app.TurnIdleTimeout().String()+"),已中止这一轮")
 				return
 			}
-			reason := "ACP 请求失败: " + errText(perr)
+			reason := "RPC 请求失败: " + errText(perr)
 			if retries > 0 {
 				reason = fmt.Sprintf("自动重试 %d 次后仍失败: %s", retries, errText(perr))
 			}
@@ -1405,7 +1421,7 @@ func (s *Supervisor) sendACP(r *instance, b *app.Bot, turn int, text string, ima
 	return nil
 }
 
-// promptAttempts 是一轮 ACP 请求的总尝试次数(首次 + 2 次重试)。超时与传输中断
+// promptAttempts 是一轮 RPC 请求的总尝试次数(首次 + 2 次重试)。超时与传输中断
 // 往往是瞬时的:直接结束这一轮会让上游机器人以为任务失败,重试期间界面显示「正在重试」。
 const promptAttempts = 3
 
@@ -1418,11 +1434,11 @@ func promptRetryDelayFor(retry int) time.Duration {
 }
 
 // promptWithRetry 发一轮 prompt;可重试的错误先报「重试中」再重发,返回用掉的额外重试次数。
-// 只在同一条 ACP 会话上重发:进程已经退出时交给保活与排队逻辑,不在半死的连接上打转。
+// 只在同一条 RPC 会话上重发:进程已经退出时交给保活与排队逻辑,不在半死的连接上打转。
 func (s *Supervisor) promptWithRetry(ctx context.Context, r *instance, b *app.Bot, turn int, session, first, original string, images []rpcclient.Image) (rpcclient.TurnResult, error, int) {
-	return retryACPPrompt(first, original,
+	return retryRPCPrompt(first, original,
 		func(text string) (rpcclient.TurnResult, error) {
-			return r.acp.PromptWithImages(ctx, session, text, images)
+			return r.rpc.PromptWithImages(ctx, session, text, images)
 		},
 		func(used int, err error) bool {
 			if r.stopping.Load() || s.canceledNow(turn) || ctx.Err() != nil {
@@ -1444,9 +1460,9 @@ func (s *Supervisor) promptWithRetry(ctx context.Context, r *instance, b *app.Bo
 		})
 }
 
-// retryACPPrompt 是重试循环本体:call 发一次请求,shouldRetry 决定要不要再试一次,
+// retryRPCPrompt 是重试循环本体:call 发一次请求,shouldRetry 决定要不要再试一次,
 // wait 负责退避(返回 false 表示被打断)。返回值里的 used 是已经用掉的额外重试次数。
-func retryACPPrompt(first, original string, call func(string) (rpcclient.TurnResult, error), shouldRetry func(used int, err error) bool, wait func(next int) bool) (rpcclient.TurnResult, error, int) {
+func retryRPCPrompt(first, original string, call func(string) (rpcclient.TurnResult, error), shouldRetry func(used int, err error) bool, wait func(next int) bool) (rpcclient.TurnResult, error, int) {
 	text := first
 	for used := 0; ; {
 		pr, err := call(text)
@@ -1471,7 +1487,7 @@ func (s *Supervisor) canceledNow(turn int) bool {
 	return s.canceled[turn]
 }
 
-// retryablePromptError 判断 ACP 请求失败是否值得重试:用户取消、参数/权限/会话不存在
+// retryablePromptError 判断 RPC 请求失败是否值得重试:用户取消、参数/权限/会话不存在
 // 这类错误重发也不会成功;超时、连接中断、内部错误按瞬时故障处理。
 func retryablePromptError(err error) bool {
 	if err == nil {
@@ -1510,8 +1526,8 @@ func (s *Supervisor) Cancel(botID, turn int) error {
 	var client engine
 	var session string
 	for _, r := range s.instances {
-		if sid := r.acpTurns[turn]; sid != "" && r.acp != nil {
-			client, session = r.acp, sid
+		if sid := r.rpcTurns[turn]; sid != "" && r.rpc != nil {
+			client, session = r.rpc, sid
 			break
 		}
 	}
@@ -1536,36 +1552,36 @@ func (s *Supervisor) takeCanceled(turn int) bool {
 	return v
 }
 
-// acpAskOption 是 ask.request 里的一个选项。
-type acpAskOption struct {
+// rpcAskOption 是 ask.request 里的一个选项。
+type rpcAskOption struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	Description string `json:"description"`
 }
 
-// acpAskQuestion 是 ask.request 里的一道题;Multiple 表示可勾选多项。
-type acpAskQuestion struct {
+// rpcAskQuestion 是 ask.request 里的一道题;Multiple 表示可勾选多项。
+type rpcAskQuestion struct {
 	ID            string         `json:"id"`
 	Question      string         `json:"question"`
 	AllowFreeText bool           `json:"allowFreeText"`
 	Multiple      bool           `json:"multiple"`
-	Options       []acpAskOption `json:"options"`
+	Options       []rpcAskOption `json:"options"`
 }
 
-// acpAskParams 是 ask.request 的参数形状。
+// rpcAskParams 是 ask.request 的参数形状。
 //
 // Timeout 是 agent 侧 seam 传下来的 time.Duration(JSON 里是纳秒);TimeoutSeconds
 // 是老形状。两者都有时以秒为准,都没有按 seam 的默认 5 分钟。
-type acpAskParams struct {
+type rpcAskParams struct {
 	SessionID      string           `json:"sessionId"`
 	TimeoutSeconds int              `json:"timeoutSeconds"`
 	Timeout        int64            `json:"timeout"`
-	Questions      []acpAskQuestion `json:"questions"`
+	Questions      []rpcAskQuestion `json:"questions"`
 }
 
-// acpAskTimeout 取这次提问在桌面侧最多等多久:与 agent 侧的等待时长对齐,
+// rpcAskTimeout 取这次提问在桌面侧最多等多久:与 agent 侧的等待时长对齐,
 // 否则表单会一直挂着,而 agent 早已按超时回了模型。上限 15 分钟(与 seam 一致)。
-func acpAskTimeout(p acpAskParams) time.Duration {
+func rpcAskTimeout(p rpcAskParams) time.Duration {
 	d := 5 * time.Minute
 	switch {
 	case p.TimeoutSeconds > 0:
@@ -1579,9 +1595,9 @@ func acpAskTimeout(p acpAskParams) time.Duration {
 	return d
 }
 
-// acpAskItems 把 agent 的题目映射成界面题目:空题干跳过、空选项跳过、
+// rpcAskItems 把 agent 的题目映射成界面题目:空题干跳过、空选项跳过、
 // 没有选项时按自由输入处理(没有选项也就谈不上多选,不让界面画勾选框)。
-func acpAskItems(questions []acpAskQuestion) []app.QuestionItem {
+func rpcAskItems(questions []rpcAskQuestion) []app.QuestionItem {
 	items := make([]app.QuestionItem, 0, len(questions))
 	for i, q := range questions {
 		id := strings.TrimSpace(q.ID)
@@ -1608,35 +1624,35 @@ func acpAskItems(questions []acpAskQuestion) []app.QuestionItem {
 	return items
 }
 
-// acpAsk 把 agent 的提问(一题或多题)转成界面表单,并等待用户一次答完。
-func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
+// rpcAsk 把 agent 的提问(一题或多题)转成界面表单,并等待用户一次答完。
+func (s *Supervisor) rpcAsk(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
 	r.touch()
-	var p acpAskParams
+	var p rpcAskParams
 	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || len(p.Questions) == 0 {
-		return acpAskCancelled(), nil
+		return rpcAskCancelled(), nil
 	}
 	s.mu.Lock()
-	bind, ok := r.acpBindings[p.SessionID]
+	bind, ok := r.rpcBindings[p.SessionID]
 	s.mu.Unlock()
 	if !ok {
-		return acpAskCancelled(), nil
+		return rpcAskCancelled(), nil
 	}
-	items := acpAskItems(p.Questions)
+	items := rpcAskItems(p.Questions)
 	if len(items) == 0 {
-		return acpAskCancelled(), nil
+		return rpcAskCancelled(), nil
 	}
-	timeout := acpAskTimeout(p)
+	timeout := rpcAskTimeout(p)
 
 	s.mu.Lock()
-	r.acpAskSeq++
-	seq := r.acpAskSeq
+	r.rpcAskSeq++
+	seq := r.rpcAskSeq
 	id := fmt.Sprintf("ask:%d:%d", bind.BotID, seq)
 	ch := make(chan []app.ItemAnswer, 1)
-	r.acpQuestions[id] = ch
+	r.rpcQuestions[id] = ch
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		delete(r.acpQuestions, id)
+		delete(r.rpcQuestions, id)
 		s.mu.Unlock()
 	}()
 
@@ -1649,7 +1665,7 @@ func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMes
 	select {
 	case answers := <-ch:
 		if len(answers) == 0 {
-			return acpAskCancelled(), nil
+			return rpcAskCancelled(), nil
 		}
 		out := make([]map[string]any, 0, len(answers))
 		for _, a := range answers {
@@ -1662,14 +1678,14 @@ func (s *Supervisor) acpAsk(r *instance, ctx context.Context, params json.RawMes
 		}
 		return map[string]any{"outcome": "answered", "answers": out}, nil
 	case <-timer.C:
-		return acpAskCancelled(), nil
+		return rpcAskCancelled(), nil
 	case <-ctx.Done():
-		return acpAskCancelled(), nil
+		return rpcAskCancelled(), nil
 	}
 }
 
-// acpNotify 处理单向通知:立刻返回,不等用户。
-func (s *Supervisor) acpNotify(r *instance, params json.RawMessage) (any, error) {
+// rpcNotify 处理单向通知:立刻返回,不等用户。
+func (s *Supervisor) rpcNotify(r *instance, params json.RawMessage) (any, error) {
 	var p struct {
 		SessionID string `json:"sessionId"`
 		Title     string `json:"title"`
@@ -1680,7 +1696,7 @@ func (s *Supervisor) acpNotify(r *instance, params json.RawMessage) (any, error)
 		return map[string]any{}, nil
 	}
 	s.mu.Lock()
-	bind, ok := r.acpBindings[p.SessionID]
+	bind, ok := r.rpcBindings[p.SessionID]
 	s.mu.Unlock()
 	if !ok {
 		return map[string]any{}, nil
@@ -1689,20 +1705,20 @@ func (s *Supervisor) acpNotify(r *instance, params json.RawMessage) (any, error)
 	return map[string]any{}, nil
 }
 
-// acpAskCancelled 是统一的取消响应。
-func acpAskCancelled() map[string]any {
+// rpcAskCancelled 是统一的取消响应。
+func rpcAskCancelled() map[string]any {
 	return map[string]any{"outcome": "cancelled"}
 }
 
-// Answer 把用户回答路由回等待中的 ACP 提问;找不到请求时宽容处理。
+// Answer 把用户回答路由回等待中的 RPC 提问;找不到请求时宽容处理。
 func (s *Supervisor) Answer(botID int, id string, answers []app.ItemAnswer) error {
 	s.mu.Lock()
 	for _, r := range s.instances {
 		if _, ok := r.bots[botID]; !ok {
 			continue
 		}
-		ch := r.acpQuestions[id]
-		delete(r.acpQuestions, id)
+		ch := r.rpcQuestions[id]
+		delete(r.rpcQuestions, id)
 		s.mu.Unlock()
 		if ch != nil {
 			select {
@@ -1716,9 +1732,9 @@ func (s *Supervisor) Answer(botID int, id string, answers []app.ItemAnswer) erro
 	return nil
 }
 
-// Approve 回答一次 ACP 权限请求;请求只能经发起它的工作区实例送达。
+// Approve 回答一次 RPC 权限请求;请求只能经发起它的工作区实例送达。
 func (s *Supervisor) Approve(botID int, id string, allow bool, reason string) error {
-	_ = reason // ACP 的 outcome 只带 optionId,没有自由文本理由
+	_ = reason // RPC 的 outcome 只带 optionId,没有自由文本理由
 	if s.app.BotByID(botID) == nil {
 		return errors.New("机器人不存在")
 	}
@@ -1727,8 +1743,8 @@ func (s *Supervisor) Approve(botID int, id string, allow bool, reason string) er
 		if _, ok := r.bots[botID]; !ok {
 			continue
 		}
-		ch := r.acpApprovals[id]
-		delete(r.acpApprovals, id)
+		ch := r.rpcApprovals[id]
+		delete(r.rpcApprovals, id)
 		s.mu.Unlock()
 		if ch != nil {
 			select {
@@ -1774,8 +1790,8 @@ func (s *Supervisor) StopTask(b *app.Bot, taskID int) error {
 	r.stopping.Store(true)
 	s.mu.Unlock()
 	s.dropTarget(key)
-	if r.acp != nil {
-		_ = r.acp.Close()
+	if r.rpc != nil {
+		_ = r.rpc.Close()
 	}
 	if r.cmd != nil && r.cmd.Process != nil {
 		_ = r.cmd.Process.Kill()
@@ -1813,8 +1829,8 @@ func (s *Supervisor) Stop(id int) error {
 	if !last {
 		return nil
 	}
-	if r.acp != nil {
-		_ = r.acp.Close()
+	if r.rpc != nil {
+		_ = r.rpc.Close()
 	}
 	if r.cmd != nil && r.cmd.Process != nil {
 		_ = r.cmd.Process.Kill()
@@ -1843,8 +1859,8 @@ func (s *Supervisor) Close() error {
 	}
 	s.mu.Unlock()
 	for _, r := range runs {
-		if r.acp != nil {
-			_ = r.acp.Close()
+		if r.rpc != nil {
+			_ = r.rpc.Close()
 		}
 		if r.cmd != nil && r.cmd.Process != nil {
 			_ = r.cmd.Process.Kill()

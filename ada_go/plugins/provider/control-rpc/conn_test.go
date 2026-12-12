@@ -63,7 +63,7 @@ func TestRequestResponse(t *testing.T) {
 	}
 }
 
-// 错误码必须原样过线:EDENIED 不能被抹成 EINTERNAL(这是 ACP 路径的真实信息损失)。
+// 错误码必须原样过线:EDENIED 不能被抹成 EINTERNAL(这是 RPC 路径的真实信息损失)。
 func TestErrorCodeCrossesWire(t *testing.T) {
 	inv := &fakeInvoker{err: seamerr.New(seamerr.ErrDenied, "control", "审批拒绝", false)}
 	_, cli := newPipePair(t, inv)

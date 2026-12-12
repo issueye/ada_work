@@ -76,7 +76,7 @@ bot/wake  {to,text?,targetSessionId?}
 - 机器人行副标题：有等待时显示「等待唤醒 · <目标名字>」（警示色），优先于工作目录/重试状态；
 - tooltip 补充「等待 X 完成后唤醒」；
 - 唤醒投进非当前会话时给未读标记；唤醒消息在会话里可见，用户能审计「机器人为什么自己动了」；
-- `bot_list` 与插件/ACP 快照都能看到 `waitingFor`。
+- `bot_list` 与插件/RPC 快照都能看到 `waitingFor`。
 
 ## 5. 边界与依赖
 
@@ -100,7 +100,7 @@ bot/wake  {to,text?,targetSessionId?}
 
 ```powershell
 go test ./internal/app  -run 'TestWaiter|TestBotTurn|TestWakeBot|TestSweepWaiters|TestWaitersDrop'
-go test ./internal/bot  -run 'TestACPBotSendAwaitAndWake'
+go test ./internal/bot  -run 'TestRPCBotSendAwaitAndWake'
 go test ./internal/ui   -run 'TestBotRowShowsWaiting'
 go test ../ada_go/plugins/tool/bot-helper
 ```

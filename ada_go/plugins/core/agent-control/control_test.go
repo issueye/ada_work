@@ -12,12 +12,14 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	controlgo "github.com/issueye/ada_go_v2/plugins/core/agent-control"
+	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
@@ -101,6 +103,73 @@ func mount(t *testing.T, mk func(*session.Registry) seamagent.Runner) (*kernel.A
 		t.Fatalf("control 服务类型不对: %T", raw)
 	}
 	return app, control.New(inv)
+}
+
+// leadingRunner 复刻 agent-loop 的最小时序:Run 一开始就把用户问题写成 user 事件。
+// 开场上下文必须排在它之前,才符合 [历史][user(上下文)][user(问题)] 的形态。
+type leadingRunner struct {
+	reg *session.Registry
+}
+
+func (f leadingRunner) Open(ctx context.Context, meta session.Meta) (session.Session, error) {
+	return f.reg.Open(ctx, "", meta)
+}
+
+func (f leadingRunner) Run(_ context.Context, sess session.Session, text string) (seamagent.Result, error) {
+	msg := llm.Message{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: text}}}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return seamagent.Result{}, err
+	}
+	if _, err := sess.Append(session.Event{
+		Type: session.TypeUserMessage, TurnID: "t1", Data: data, Source: "core/agent-loop",
+	}); err != nil {
+		return seamagent.Result{}, err
+	}
+	return seamagent.Result{TurnID: "t1", Text: "echo:" + text}, nil
+}
+
+func TestPromptLeadingPrecedesQuestion(t *testing.T) {
+	_, c := mount(t, func(reg *session.Registry) seamagent.Runner { return leadingRunner{reg: reg} })
+	info, err := c.Create(context.Background(), control.CreateRequest{Title: "leading"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Prompt(context.Background(), control.PromptRequest{
+		SessionID: info.ID, Text: "问题",
+		Leading: []control.PromptLeading{
+			{Text: "## 工作区上下文\n- 代码注释用中文", Source: "工作区上下文"},
+			{Text: "   "}, // 空白项跳过:不能往会话里写空 user 事件
+		},
+	})
+	if err != nil {
+		t.Fatalf("带开场上下文的 prompt 失败: %v", err)
+	}
+
+	history, err := c.History(context.Background(), info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := make([]llm.Message, 0, 2)
+	for _, u := range history {
+		if u.Kind != session.TypeUserMessage {
+			continue
+		}
+		var m llm.Message
+		if err := json.Unmarshal(u.Data, &m); err != nil {
+			t.Fatalf("user 事件不是 llm.Message: %v", err)
+		}
+		users = append(users, m)
+	}
+	if len(users) != 2 {
+		t.Fatalf("应只有两条 user 消息(上下文 + 问题),实际 %d: %+v", len(users), users)
+	}
+	if users[0].Role != llm.RoleUser || !strings.Contains(users[0].Text(), "## 工作区上下文") {
+		t.Fatalf("第一条 user 应是开场上下文: %+v", users[0])
+	}
+	if users[1].Text() != "问题" {
+		t.Fatalf("第二条 user 应是问题本身: %+v", users[1])
+	}
 }
 
 func TestInjectWhilePromptRunning(t *testing.T) {
@@ -922,5 +991,113 @@ func TestPromptImagesToRunner(t *testing.T) {
 		SessionID: plainInfo.ID, Text: "看图", Images: []control.PromptImage{img},
 	}); err == nil {
 		t.Fatal("不支持图片的执行器应报错")
+	}
+}
+
+// recordProvider 记录最后一次 llm 请求,用来断言请求里 user(上下文) 排在 user(问题) 之前。
+type recordProvider struct {
+	mu   sync.Mutex
+	last llm.Request
+}
+
+func (p *recordProvider) Name() string { return "record" }
+func (p *recordProvider) Version() int { return 1 }
+func (p *recordProvider) Models(context.Context) ([]llm.ModelInfo, error) {
+	return []llm.ModelInfo{{ID: "record", ContextWindow: 8192}}, nil
+}
+
+func (p *recordProvider) Complete(_ context.Context, req llm.Request) (llm.Response, error) {
+	p.mu.Lock()
+	p.last = req
+	p.mu.Unlock()
+	return llm.Response{
+		Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "ok"}}},
+		Finish:  llm.FinishStop,
+	}, nil
+}
+
+func (p *recordProvider) Stream(ctx context.Context, req llm.Request, onDelta func(llm.Delta) error) (llm.Response, error) {
+	p.mu.Lock()
+	p.last = req
+	p.mu.Unlock()
+	if onDelta != nil {
+		_ = onDelta(llm.Delta{Kind: llm.DeltaText, Text: "ok"})
+	}
+	return llm.Response{
+		Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "ok"}}},
+		Finish:  llm.FinishStop,
+	}, nil
+}
+
+func (p *recordProvider) messages() []llm.Message {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]llm.Message(nil), p.last.Messages...)
+}
+
+// TestPromptLeadingRendersBeforeQuestion 用真实 agent-loop 验证请求形态:
+//
+//	[system][user(上下文)][user(问题)]
+//
+// 控制层在 Run 之前写开场上下文,agent-loop 之后才写问题,所以顺序由事件 seq 保证。
+func TestPromptLeadingRendersBeforeQuestion(t *testing.T) {
+	ctx := context.Background()
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(ctx) })
+	mount := func(p kernel.Plugin) {
+		t.Helper()
+		f, err := app.Plugin(p, kernel.NewConfig(nil))
+		if err != nil {
+			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
+		}
+		if err := f.Ready(ctx); err != nil {
+			t.Fatalf("%s 未就绪: %v", p.Name(), err)
+		}
+	}
+	mount(session.Plugin())
+	mount(memory.Plugin())
+	mount(prompts.Plugin())
+	mount(llm.Plugin())
+	mount(tools.Plugin())
+	mount(agentloop.Plugin())
+	mount(controlgo.Plugin())
+
+	rawLLM, err := app.Root().Service("llm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := &recordProvider{}
+	if _, err := rawLLM.(*llm.Registry).Register(provider); err != nil {
+		t.Fatal(err)
+	}
+	rawCtl, err := app.Root().Service(control.ServiceName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := control.New(rawCtl.(control.Invoker))
+
+	info, err := c.Create(ctx, control.CreateRequest{Title: "leading"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Prompt(ctx, control.PromptRequest{
+		SessionID: info.ID, Text: "问题",
+		Leading: []control.PromptLeading{{Text: "## 工作区上下文\n- 代码注释用中文", Source: "测试"}},
+	}); err != nil {
+		t.Fatalf("带开场上下文的 prompt 失败: %v", err)
+	}
+
+	msgs := provider.messages()
+	if len(msgs) != 3 {
+		t.Fatalf("无历史时应为 [system][user(上下文)][user(问题)],实际 %d 条: %+v", len(msgs), msgs)
+	}
+	if msgs[0].Role != llm.RoleSystem {
+		t.Fatalf("第 1 条应是 system: %+v", msgs[0])
+	}
+	if msgs[1].Role != llm.RoleUser || !strings.Contains(msgs[1].Text(), "## 工作区上下文") {
+		t.Fatalf("第 2 条应是 user(开场上下文): %+v", msgs[1])
+	}
+	if msgs[2].Role != llm.RoleUser || msgs[2].Text() != "问题" {
+		t.Fatalf("第 3 条应是 user(问题): %+v", msgs[2])
 	}
 }

@@ -10,13 +10,13 @@ import (
 	"strings"
 )
 
-// 图片按文件字节大小限制:ACP 单行 JSON 上限 8 MiB,base64 约为原文件的 4/3。
+// 图片按文件字节大小限制:RPC 单行 JSON 上限 8 MiB,base64 约为原文件的 4/3。
 // 5 MiB 原图 + 文字还能落在同一行内;更大的图请先压缩。
 const (
 	// MaxImageBytes 是单张图片上限。
 	MaxImageBytes = 5 << 20
 	// MaxImagesTotalBytes 是一条消息里所有图片的合计上限:base64 后仍能落在
-	// ACP 的 8 MiB 单行消息里。
+	// RPC 的 8 MiB 单行消息里。
 	MaxImagesTotalBytes = 5 << 20
 	MaxImagesPerMessage = 4
 )

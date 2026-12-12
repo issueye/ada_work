@@ -154,7 +154,7 @@ func (u *UI) savePrefs(c *mui.Context, scope string) {
 
 func (u *UI) checkAgent(c *mui.Context, v *app.Prefs) bool {
 	if v.AgentPreset == "" && strings.TrimSpace(os.Getenv("ADA_BOT_RUNTIME_ARGS")) == "" {
-		u.fieldError(c, "preset", "ACP 需要 Agent preset 或 ADA_BOT_RUNTIME_ARGS")
+		u.fieldError(c, "preset", "RPC 需要 Agent preset 或 ADA_BOT_RUNTIME_ARGS")
 		return false
 	}
 	if v.RuntimePath != "" {
@@ -258,23 +258,23 @@ func (u *UI) agentPane(c *mui.Context) {
 		Variant: form.Borderless, Layout: form.Vertical, Gap: 8,
 	}, func() {
 		form.Group(c, f, form.GroupProps{
-			Title: "ACP Agent",
+			Title: "RPC Agent",
 			Desc:  "留空时回落到环境变量 ADA_BOT_RUNTIME / ADA_GO_AGENT_PRESET",
 			Fixed: true,
 		}, func() {
 			form.Field(c, f, form.FieldProps{
 				Name: "runtime", Label: "Agent 路径",
-				Desc:  "ada 可执行文件（或其他 ACP agent）；按 acp --preset 启动",
+				Desc:  "ada 可执行文件（或其他 RPC agent）；按 rpc --preset 启动",
 				Value: f.Values.RuntimePath,
 			}, func() {
 				u.settingsPath(c, &f.Values.RuntimePath, "runtime", "Agent 路径", "选择 ada.exe")
 			})
 			form.Field(c, f, form.FieldProps{
 				Name: "preset", Label: "Agent preset",
-				Desc:  "ACP 会话装配用的 preset；传给 ada acp --preset",
+				Desc:  "RPC 会话装配用的 preset；传给 ada rpc --preset",
 				Value: f.Values.AgentPreset,
 			}, func() {
-				u.settingsPath(c, &f.Values.AgentPreset, "preset", "Agent preset", "选择 acp preset")
+				u.settingsPath(c, &f.Values.AgentPreset, "preset", "Agent preset", "选择 rpc preset")
 			})
 		})
 	})

@@ -16,7 +16,7 @@ import (
 // 插件自有事件必须 Ignorable=true(seam-api §4.3),旧读取器才能继续打开会话。
 const EventUpdated = "plugin:plan/updated"
 
-// Status 是步骤状态,取值与 ACP PlanEntryStatus 对齐。
+// Status 是步骤状态,取值与 RPC PlanEntryStatus 对齐。
 type Status string
 
 const (
@@ -25,7 +25,7 @@ const (
 	StatusCompleted  Status = "completed"
 )
 
-// Priority 是步骤优先级,取值与 ACP PlanEntryPriority 对齐。
+// Priority 是步骤优先级,取值与 RPC PlanEntryPriority 对齐。
 type Priority string
 
 const (

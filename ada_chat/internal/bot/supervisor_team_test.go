@@ -40,16 +40,16 @@ func TestBaseEnvUsesTeamWorkspace(t *testing.T) {
 	if got := envValue(env, "ADA_SKILL_BOT"); got != a.BotSkillDir(1) {
 		t.Fatalf("私有技能目录应在机器人家目录, got %q", got)
 	}
-	if got := envValue(env, "ADA_ACP_MEMORY_FILE"); got != a.BotMemoryFile(1) {
+	if got := envValue(env, "ADA_RPC_MEMORY_FILE"); got != a.BotMemoryFile(1) {
 		t.Fatalf("成员个人记忆应在自己家目录, got %q", got)
 	}
-	if got := envValue(env, "ADA_ACP_MCP_FILE"); got != a.TeamMCPFile(team.ID) {
+	if got := envValue(env, "ADA_RPC_MCP_FILE"); got != a.TeamMCPFile(team.ID) {
 		t.Fatalf("团队 MCP 应在组家目录, got %q", got)
 	}
-	if got := envValue(env, "ADA_ACP_DISABLE_PLUGINS"); got != "" {
+	if got := envValue(env, "ADA_RPC_DISABLE_PLUGINS"); got != "" {
 		t.Fatalf("成员不再被固定停用任务插件, got %q", got)
 	}
-	dirs := envValue(env, "ADA_ACP_PLUGIN_DIRS")
+	dirs := envValue(env, "ADA_RPC_PLUGIN_DIRS")
 	for _, want := range []string{
 		filepath.Join(ws, ".ada", "plugins"), // 项目自带
 		a.TeamPluginsDir(team.ID),            // 组共享
@@ -67,7 +67,7 @@ func TestBaseEnvUsesTeamWorkspace(t *testing.T) {
 	if got := envValue(sup.baseEnv(&clone), EnvWorkspace); got != clone.TaskWorkspace {
 		t.Fatalf("任务实例应使用任务副本 cwd, got %q", got)
 	}
-	if got := envValue(sup.baseEnv(&clone), "ADA_ACP_MEMORY_FILE"); got != a.BotMemoryFile(1) {
+	if got := envValue(sup.baseEnv(&clone), "ADA_RPC_MEMORY_FILE"); got != a.BotMemoryFile(1) {
 		t.Fatalf("任务实例也应读写家目录里的记忆, got %q", got)
 	}
 	if app.InstanceKey(&clone) == app.InstanceKey(b) {

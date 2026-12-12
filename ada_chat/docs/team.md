@@ -2,11 +2,11 @@
 
 > 状态：**设计稿；P0 已部分落地**（`team_create` / `team_info` / `team_assign` / `team_tasks` /
 > `team_result` / `team_cancel` / `team_memory_*`、任务副本与团队/个人记忆）。基线 `65b912e`。
-> **协议注（2026-12-11）**：ACP 已按 ADR 0026 删除；文中旧的 `initialize` /
+> **协议注（2026-12-11）**：旧的协议已按 ADR 0026 删除；文中旧的 `initialize` /
 > `clientCapabilities._meta.ada_chat.extensions` 形状仅为历史设计，现行做法是在 RPC `hello`
 > 的 `extensions` 里声明 `team`，工具经 `ada:host.invoke` → 自研 RPC 访问宿主。
-> **实现注**：下文的 `internal/acp`、`inject: acp`、`acp.Registry`、`acpNotification`、
-> `session/new` 等命名同样已随 ACP 删除；现行对应物是 `internal/rpcclient`、`inject: host`、
+> **实现注**：下文的 `internal/rpc`、`inject: rpc`、`rpc.Registry`、`rpcNotification`、
+> `session/new` 等命名同样已随旧协议删除；现行对应物是 `internal/rpcclient`、`inject: host`、
 > `seam/host`、`control.Update`、`session.create`。设计决策仍有效，实现细节以
 > [rpc-control-layers.md](../../ada_go/docs/rpc-control-layers.md) 与
 > [tool-team-helper.md](../../ada_go/docs/tool-team-helper.md) 为准。
@@ -22,7 +22,7 @@
 | leader 如何指派 | 新工具 `team_assign`：宿主把任务写成成员的一条独立会话，默认**等待成员完成**并拿到结构化结果；一次模型步骤里可以并发派多个。 |
 | 共享文件 | 团队工作区是**基准**；默认每个任务在**项目副本**里执行，完成后按基线应用/标记冲突；`shared` 模式才直接在同一个目录里写。 |
 | 共享记忆 | **团队记忆 + 个人记忆**：团队记忆由宿主串行维护 `.ada/team/memory.json` 并注入摘要；个人记忆按机器人独立文件，`memory-*` 仍可用。 |
-| 共享插件 | 团队工作区的 `.ada/plugins/` 通过宿主注入 `ADA_ACP_PLUGIN_DIRS` 自动装配；创建团队时默认开启；`.ada/mcp.json`、`skills/`、`.ada/skills/` 随工作区共享。 |
+| 共享插件 | 团队工作区的 `.ada/plugins/` 通过宿主注入 `ADA_RPC_PLUGIN_DIRS` 自动装配；创建团队时默认开启；`.ada/mcp.json`、`skills/`、`.ada/skills/` 随工作区共享。 |
 | 并发 | 默认**项目副本隔离**：每个任务一份副本，任务间不共享可写文件；leader 决定并行或串行；`shared` 模式退回写集调度；跨进程用团队工作区锁。 |
 | 隔离模式 | `copy`（默认，项目副本）/ `shared`（同目录，写集 + 基线 + 检测）/ `worktree`（git 分支，**默认关闭**）。 |
 | 任务隔离 | **每个任务一条独立会话**；任务会话默认只读，防止用户输入干扰任务（“接管”是 P1）。 |
@@ -166,9 +166,9 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 
 | 位置 | 现状 | 改为 |
 |---|---|---|
-| `Supervisor.spawnACP` | `cmd.Dir = b.Workspace` | `cmd.Dir = a.EffectiveWorkspaceFor(b, s)`（任务启动要带任务会话；无会话时按 bot 的普通实例） |
+| `Supervisor.spawnRPC` | `cmd.Dir = b.Workspace` | `cmd.Dir = a.EffectiveWorkspaceFor(b, s)`（任务启动要带任务会话；无会话时按 bot 的普通实例） |
 | `Supervisor.baseEnv` | `ADA_BOT_WORKSPACE=b.Workspace` | 对应会话的有效工作区 |
-| `acpSessionFor` | `r.acp.NewSession(ctx, b.Workspace)` | 对应会话的有效工作区 |
+| `rpcSessionFor` | `r.rpc.NewSession(ctx, b.Workspace)` | 对应会话的有效工作区 |
 | `InstanceKey` | 工作区 + 模型 + 权限 + 环境 | 团队成员再拼 `team=<id>,bot=<id>`；`copy` 的任务实例再拼 `task=<id>`（任务级进程） |
 | `BotIDsInWorkspace` / keeper 分组 | 按 `b.Workspace` | 团队成员只返回自己；`copy` 的任务实例只服务该任务；非团队保持原逻辑 |
 | 机器人详情/编辑 | 显示 `Workspace` | 显示“项目组基准：<path>”或“任务副本/worktree”；工作区字段禁用 |
@@ -177,9 +177,9 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 
 **为什么覆盖 cwd，而不是给每个成员建软链/共享子目录：**
 
-- `fs-local` 在 ACP 模式下把 `/workspace` 绑定到进程 cwd；cwd 是唯一能让 `fs`、`shell`、`mcp-client`、`session-jsonl`、`context-inject` 同时共享的根。
+- `fs-local` 在 RPC 模式下把 `/workspace` 绑定到进程 cwd；cwd 是唯一能让 `fs`、`shell`、`mcp-client`、`session-jsonl`、`context-inject` 同时共享的根。
 - 软链/目录联接在 Windows 需要额外权限，且 fs-sandbox 对符号链接的解析不保证；跨盘符更麻烦。
-- 覆盖 cwd 对 agent 完全透明，不需要新的虚拟路径或 ACP 方法。
+- 覆盖 cwd 对 agent 完全透明，不需要新的虚拟路径或 RPC 方法。
 
 **代价**：成员原工作区在团队内不可见。这是产品选择，必须在创建/加入时明确提示；退出即恢复。
 
@@ -194,7 +194,7 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 | 项目说明 | `AGENTS.md`、`README.md` | 随工作区/副本/分支 |
 | 技能（组共享） | `<家目录>/teams/<teamID>/skills/` | `skill-helper` 的 team 作用域；对全体成员生效 |
 | 技能（私有） | `<家目录>/bots/<botID>/skills/` | 只对这个机器人生效；宿主注入 `ADA_SKILL_BOT` |
-| MCP | `<家目录>/teams/<teamID>/mcp.json` | 宿主注入 `ADA_ACP_MCP_FILE`；与项目目录无关 |
+| MCP | `<家目录>/teams/<teamID>/mcp.json` | 宿主注入 `ADA_RPC_MCP_FILE`；与项目目录无关 |
 | 任务产物 | `<家目录>/teams/<teamID>/tasks/<id>/brief.md`、`result.md` | 宿主写，成员可读 |
 | 团队说明 | `<家目录>/teams/<teamID>/TEAM.md` | 宿主生成，人/agent 可读 |
 
@@ -214,7 +214,7 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 - 团队记忆渲染为 `<家目录>/teams/<teamID>/MEMORY.md`，每轮前置说明注入截断摘要（固定优先 + 最近，≤ 4 KiB）。
 - 个人记忆仍由 `memory-helper` 读写，保留自动召回；`memory-helper` **不禁用**。
 - 个人记忆文件按 bot 隔离，避免两个进程共写同一个 JSON；即使多个成员同时写，也是不同文件。
-- 记忆与工作区解绑：`ADA_ACP_MEMORY_FILE` 一律是 `<家目录>/bots/<botID>/data/memory.json` 的绝对路径，`shared` / `copy` / `worktree` 都一样。
+- 记忆与工作区解绑：`ADA_RPC_MEMORY_FILE` 一律是 `<家目录>/bots/<botID>/data/memory.json` 的绝对路径，`shared` / `copy` / `worktree` 都一样。
 - 任务副本里不再物化记忆、也不再读回合并：任务进程直接写同一份家目录文件（同一机器人同时只跑一个任务）。
 - 成员离开团队时，可选择“把团队期间的私人记忆合并回自己的原工作区”（按记录 id/updatedAt 合并，不覆盖更新的记录）。
 
@@ -260,18 +260,18 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 
 ```mermaid
 flowchart LR
-  H[ada_chat Supervisor] -->|注入 env| P[ada acp 进程]
+  H[ada_chat Supervisor] -->|注入 env| P[ada rpc 进程]
   P -->|loadTarget preset| M[内置插件]
-  P -->|ADA_ACP_PLUGIN_DIRS| E[LoadDir 团队 .ada/plugins]
+  P -->|ADA_RPC_PLUGIN_DIRS| E[LoadDir 团队 .ada/plugins]
   E --> A[装配 Plan]
   M --> A
-  A --> R[ACP Serve]
+  A --> R[RPC Serve]
 ```
 
 - 团队工作区 `<teamWorkspace>/.ada/plugins/<id>/plugin.json` 是共享插件目录。
 - 宿主启动成员进程时加环境变量：
-  `ADA_ACP_PLUGIN_DIRS=<teamWorkspace>/.ada/plugins`（多个目录按平台路径分隔符：Windows `;`、Unix `:`）。
-- `ada acp` 在 `loadTarget` 之后、`assemble.Plan` 之前，把每个目录 `plugin.LoadDir` 进来的清单追加到列表；目录不存在就忽略。
+  `ADA_RPC_PLUGIN_DIRS=<teamWorkspace>/.ada/plugins`（多个目录按平台路径分隔符：Windows `;`、Unix `:`）。
+- `ada rpc` 在 `loadTarget` 之后、`assemble.Plan` 之前，把每个目录 `plugin.LoadDir` 进来的清单追加到列表；目录不存在就忽略。
 - 追加的插件仍受 preset 的 `enable`/`disable` 语义约束：preset 用了 `enable` 白名单时，把团队插件的 id 也追加进 `enable`，否则会被白名单挡掉；`disable` 优先级更高。
 - 团队设置里“共享插件”关闭时，不注入这个变量。
 - 插件 id 与内置冲突时装配失败，成员进程启动报错；错误直接显示在机器人状态里，不静默跳过。
@@ -280,8 +280,8 @@ flowchart LR
 
 新增的宿主环境变量：
 
-- `ADA_ACP_DISABLE_PLUGINS=task-helper,schedule-helper`：按 id 把清单标记为 disabled，避免成员共写 `.ada/tasks.json` / `.ada/schedules.json`；
-- `ADA_ACP_MEMORY_FILE=<家目录>/bots/<botID>/data/memory.json`：把 `memory-helper` 指到每个 bot 的私有记忆文件（§4.3），与项目目录无关。
+- `ADA_RPC_DISABLE_PLUGINS=task-helper,schedule-helper`：按 id 把清单标记为 disabled，避免成员共写 `.ada/tasks.json` / `.ada/schedules.json`；
+- `ADA_RPC_MEMORY_FILE=<家目录>/bots/<botID>/data/memory.json`：把 `memory-helper` 指到每个 bot 的私有记忆文件（§4.3），与项目目录无关。
 
 > 这些变量只由桌面宿主设置，属于 host adapter 的输入；仍然符合“产品差异来自 preset + host”的红线，不把团队逻辑写进内核或 provider。
 
@@ -307,7 +307,7 @@ flowchart LR
 
 - 上限 8 KiB；记忆摘要最多 4 KiB，其余靠 `team_memory_search`。
 - 成员收到的是同一段，但第一行改为“你是成员 小B”，并追加“你的回答会作为任务结果交给 leader；不要向用户提问，除非被阻塞”。
-- 实现：`Session.PendingPreamble`（与 `PendingHistory` 同模式），由 `sendText` 设置，supervisor 在 `sendACP` 里取走；重试时不重复拼接。
+- 实现：`Session.PendingPreamble`（与 `PendingHistory` 同模式），由 `sendText` 设置，supervisor 在 `sendRPC` 里取走；重试时不重复拼接。
 - 是否注入按**机器人是否属于项目组**判断（`TeamOfBot`），不按 `Session.TeamID`：leader 在加入团队之前创建的旧会话也要能指派。
 
 ### 4.6 现有 `Workspace` 调用点审计
@@ -316,7 +316,7 @@ flowchart LR
 
 | 调用点 | 处理 |
 |---|---|
-| `Supervisor.spawnACP` / `baseEnv` / `acpSessionFor` | 改用有效工作区（进程 cwd、`ADA_BOT_WORKSPACE`、`session/new.cwd`） |
+| `Supervisor.spawnRPC` / `baseEnv` / `rpcSessionFor` | 改用有效工作区（进程 cwd、`ADA_BOT_WORKSPACE`、`session/new.cwd`） |
 | `app.InstanceKey` / `BotIDsInWorkspace` | 团队成员按 team/bot 强制独占实例（§4.1） |
 | `state.go` 恢复时的工作区存在性检查 | 用有效工作区；成员自己的目录暂时不存在不应把机器人标成错误 |
 | `ui/bots.go`、`ui/chat.go`、`ui/sidebar.go` 的路径显示 | 显示有效工作区，并加“项目组共享”徽标；编辑对话框的工作区字段禁用 |
@@ -435,7 +435,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 
 #### 4.7.4 租约：从“约定”到“强制”
 
-宿主为每个任务写一份租约，按 **ACP 会话 ID** 索引（每个任务一条独立会话，宿主要在 `session/new` 返回后才知道 ID）：
+宿主为每个任务写一份租约，按 **RPC 会话 ID** 索引（每个任务一条独立会话，宿主要在 `session/new` 返回后才知道 ID）：
 
 ```json
 {
@@ -448,7 +448,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 }
 ```
 
-- 路径：`.ada/team/leases/<acpSessionID>.json`；任务结束/失败/取消时删除；
+- 路径：`.ada/team/leases/<rpcSessionID>.json`；任务结束/失败/取消时删除；
 - **`copy` / `worktree` 模式不写租约**：副本/分支隔离已经足够，避免“空写集”把成员的所有写入都拒掉；`policy/write-lease` 只在 `shared` 模式生效；
 - 清理：启动时扫描过期租约（`expiresAt` + 任务不在运行）；
 - P0：租约是**声明 + 事后检测**，不拦截写；
@@ -457,7 +457,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
   - 没有租约（非团队）→ 直接放行；
   - 有租约 → 写/编辑/删除路径必须在 `writeSet` 内，否则拒绝并返回“超出任务写集”；
   - 允许 `/tmp`、`.ada-tmp`；拒绝写 `.ada/team/**`、`.ada/mcp.json`、`.ada/plugins/**`；
-  - 由 preset 启用；`ADA_ACP_LEASE_DIR` 由宿主注入，指向团队租约目录。
+  - 由 preset 启用；`ADA_RPC_LEASE_DIR` 由宿主注入，指向团队租约目录。
 - shell 命令绕过 fs 装饰器：团队默认 `shell-guard.allowShell=false`；用户给成员开 shell 时，租约只对 fs 工具生效，shell 写入靠完成校验发现（文档必须写明，不假装拦住）。
 
 > 为什么 P1 的强制仍是 Go：TS 只能调用 `ada:fs` 的读写，没有注册 fs 装饰器的 API；把检查塞进 `text-helper` 只能覆盖一个工具，覆盖不了 `task/skill/plugin` 等写入。`policy/write-lease` 是低层门禁，不是团队业务逻辑，符合“Go 只补底层”的边界。如果完全不想要 Go 策略，就保留 P0 的调度 + 检测，或只对 `text-helper` 做 TS 层检查（覆盖不完整，不推荐冒充强制）。
@@ -554,7 +554,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 - 从 `<teamWorkspace>` 复制**当前状态**（包括未提交/未跟踪的用户文件），这样不要求干净树；复制时对源做一次 manifest（路径/大小/mtime/SHA-256）。
 - 默认排除 `.ada/`（项目自带的 `.ada/plugins/` 单独复制进副本）、`.ada-tmp/`、`.git/`、`node_modules/`、`dist/`、`build/`、`bin/`、`target/`、`.venv/`、`__pycache__/`（团队设置可追加）；应用阶段永远不写 `.ada/**`。
 - 复制完主目录后，只把源项目自带的 `.ada/plugins/` 复制进副本；技能与记忆都在家目录，任务进程按绝对路径直接读，不进副本。
-- 技能由宿主的家目录注入（`ADA_SKILL_BOT` / `ADA_SKILL_TEAM`）直接读到，副本里不需要再放一份；MCP 走 `ADA_ACP_MCP_FILE` 指向组家目录；个人记忆同样直读家目录（§4.3）。
+- 技能由宿主的家目录注入（`ADA_SKILL_BOT` / `ADA_SKILL_TEAM`）直接读到，副本里不需要再放一份；MCP 走 `ADA_RPC_MCP_FILE` 指向组家目录；个人记忆同样直读家目录（§4.3）。
 - 上限：单任务复制 ≤ 20000 个文件 / 500 MiB；超过时拒绝并提示“改用 shared/worktree 或把大目录加入排除”，不静默截断。
 - 复制失败的半成品目录直接删除，任务 `failed`。
 
@@ -592,8 +592,8 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 | 源码 | 任务副本 | 包括未跟踪文件；任务结束按规则应用 |
 | 团队记忆/任务/租约 | 主工作区 `.ada/team/` | 宿主访问，不进副本 |
 | 个人记忆 | 家目录 `<botID>/data/memory.json`(任务里直读写) | §4.3 不再物化/读回 |
-| 插件 | 主工作区 `.ada/plugins/`（绝对路径） | `ADA_ACP_PLUGIN_DIRS` |
-| MCP | 主工作区 `.ada/mcp.json` | `ADA_ACP_MCP_FILE` |
+| 插件 | 主工作区 `.ada/plugins/`（绝对路径） | `ADA_RPC_PLUGIN_DIRS` |
+| MCP | 主工作区 `.ada/mcp.json` | `ADA_RPC_MCP_FILE` |
 | 技能 | 副本里的 `skills/`、`.ada/skills/` | 复制时带上 |
 | 构建产物/依赖 | 排除项 | 副本里要重新安装；重构建任务不适合 copy 模式 |
 
@@ -689,8 +689,8 @@ sequenceDiagram
 | 源码 | 成员 worktree（分支快照） | 任务期间彼此不可见，合并后进入主工作区 |
 | 团队记忆 / 任务 / 租约 | 主工作区 `.ada/team/` | 宿主访问，不进 worktree |
 | 个人记忆 | 家目录 `<botID>/data/memory.json`(任务里直读写) | §4.3 不再物化/读回 |
-| 插件 | 主工作区 `.ada/plugins/`（绝对路径） | `ADA_ACP_PLUGIN_DIRS` 指主工作区，不受 worktree 影响 |
-| MCP | 主工作区 `.ada/mcp.json` | 新增 `ADA_ACP_MCP_FILE` 指向它；worktree 里不复制 token 文件 |
+| 插件 | 主工作区 `.ada/plugins/`（绝对路径） | `ADA_RPC_PLUGIN_DIRS` 指主工作区，不受 worktree 影响 |
+| MCP | 主工作区 `.ada/mcp.json` | 新增 `ADA_RPC_MCP_FILE` 指向它；worktree 里不复制 token 文件 |
 | 技能 / AGENTS.md / README.md | worktree 的 git 快照 | **必须已提交**；未跟踪的团队技能在 worktree 里不可见 |
 | 构建产物 / node_modules / `.env` | 不在 worktree | 依赖要重新安装；需要本地未跟踪配置的任务不适合 worktree 模式 |
 
@@ -732,20 +732,20 @@ flowchart TB
   subgraph ada_chat
     UI[internal/ui<br/>团队页/任务板/对话框]
     APP[internal/app<br/>Team/Task/Memory/编排]
-    SUP[internal/bot<br/>进程/cwd/env/ACP 反向方法]
-    ACP[internal/acp<br/>extension: bot, team]
+    SUP[internal/bot<br/>进程/cwd/env/RPC 反向方法]
+    RPC[internal/rpc<br/>extension: bot, team]
   end
   subgraph ada_go
     TH[plugins/tool/team-helper<br/>TS 工具 + ada:host.invoke]
-    CLI[platform/host/cli<br/>ADA_ACP_PLUGIN_DIRS / DISABLE]
+    CLI[platform/host/cli<br/>ADA_RPC_PLUGIN_DIRS / DISABLE]
     AG[agent-loop / tools / fs / mcp / skills]
   end
   UI --> APP
   APP --> SUP
-  SUP --> ACP
+  SUP --> RPC
   SUP -->|spawn| CLI
   CLI --> AG
-  TH -->|ACP team/*| ACP
+  TH -->|RPC team/*| RPC
   AG --> TH
 ```
 
@@ -757,13 +757,13 @@ flowchart TB
 | `ada_chat/internal/bot`（RPC 客户端） | `hello` 的 extensions 增加 `"team"` | 客户端声明 |
 | `ada_go` | 新插件 `plugins/tool/team-helper`（**TS**）；`platform/bridge` 增加 `ada:host.invoke`；`platform/host/cli` 四个环境变量；catalog/打包清单 | 工具逻辑在 TS；Go 只补宿主反向能力调用与宿主覆盖 |
 | `ada_go/platform/bridge` | `ada:host.invoke`（含阻塞期心跳） | 底层能力，不含团队业务 |
-| `ada_go/docs` | 新增 `tool-team-helper.md`；`host-cli.md` 补四个变量；`seam-acp.md`/`plugin-authoring.md` 补 `ada:host.invoke` | 契约文档 |
+| `ada_go/docs` | 新增 `tool-team-helper.md`；`host-cli.md` 补四个变量；`seam-host.md`/`plugin-authoring.md` 补 `ada:host.invoke` | 契约文档 |
 | `ada_chat/docs` | 本文；README 增加“项目组”一节（实现后） | |
 
 **为什么编排放在 ada_chat 而不是 ada_go 的 `core/team`：**
 
 - 任务边界是**桌面宿主里的机器人进程与会话**，不是单个 agent 进程内的 subagent；跨进程路由只能由宿主做。
-- `ada_go` 已有的 `bot-helper` 就是同一模式（ACP 反向方法 + 薄工具），复用它比引入第二套 agent registry 小得多。
+- `ada_go` 已有的 `bot-helper` 就是同一模式（RPC 反向方法 + 薄工具），复用它比引入第二套 agent registry 小得多。
 - 如果未来 ada_go 要做进程内 team，可以再抽 `seam/team` + `core/team`；本设计不挡路。
 
 ---
@@ -890,7 +890,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 
 ## 7. 宿主扩展协议（自研 RPC）
 
-在 RPC `hello` 的 `extensions` 里声明 `"team"`（ACP 的
+在 RPC `hello` 的 `extensions` 里声明 `"team"`（RPC 的
 `clientCapabilities._meta.ada_chat.extensions` 已随 ADR 0026 删除）：
 
 ```json
@@ -944,10 +944,10 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 
 新增 **TS** 工具插件 `ada_go/plugins/tool/team-helper`，与 `ask-helper`/`subagent-helper` 同构：
 
-- `kind: "ts"`，`inject: tools + acp`，入口 `plugin.ts`；
+- `kind: "ts"`，`inject: tools + rpc`，入口 `plugin.ts`；
 - 调用链：`plugin.ts` → `ada:host.invoke("team/assign", {...})` → 宿主反向方法；`sessionId` 由桥从当前工具调用自动补，脚本不能伪造归属；
 - 只在 client 声明 `team` 扩展时可用；没有连接/没有扩展/不在项目组时**明确拒绝**，不回退到文件旁路；
-- 工具名与 ACP 方法一一对应，参数基本透传；结果文案/截断/`details` 都在 TS 里做；
+- 工具名与 RPC 方法一一对应，参数基本透传；结果文案/截断/`details` 都在 TS 里做；
 - **Go 只加底层能力**：`platform/bridge` 的 `ada:host.invoke`（通用扩展调用）与 P1 的 `policy/write-lease`（TS 不能注册 fs 装饰器）；工具逻辑不写 Go。
 
 > `bot-helper` 已经迁到 TS，和 `team-helper` 使用同一个 `ada:host.invoke` 桥；工具逻辑不再写 Go。
@@ -1005,12 +1005,12 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 
 | 变量 | 作用 |
 |---|---|
-| `ADA_ACP_PLUGIN_DIRS` | 按平台路径分隔符（Windows `;`、Unix `:`）分隔的额外插件目录，`ada acp` 在 preset 之后追加装配 |
-| `ADA_ACP_DISABLE_PLUGINS` | 逗号分隔的插件 id，装配前标记 disabled |
-| `ADA_ACP_MCP_FILE` | 覆盖 `mcp-client` 的配置文件路径；`copy`/`worktree` 指向团队主工作区的 `.ada/mcp.json`，不要把 token 文件复制进每个副本 |
-| `ADA_ACP_MEMORY_FILE` | 覆盖 `memory-helper` 的记忆文件，一律指向家目录 `<botID>/data/memory.json`（与 `shared`/`copy`/`worktree` 无关） |
+| `ADA_RPC_PLUGIN_DIRS` | 按平台路径分隔符（Windows `;`、Unix `:`）分隔的额外插件目录，`ada rpc` 在 preset 之后追加装配 |
+| `ADA_RPC_DISABLE_PLUGINS` | 逗号分隔的插件 id，装配前标记 disabled |
+| `ADA_RPC_MCP_FILE` | 覆盖 `mcp-client` 的配置文件路径；`copy`/`worktree` 指向团队主工作区的 `.ada/mcp.json`，不要把 token 文件复制进每个副本 |
+| `ADA_RPC_MEMORY_FILE` | 覆盖 `memory-helper` 的记忆文件，一律指向家目录 `<botID>/data/memory.json`（与 `shared`/`copy`/`worktree` 无关） |
 
-实现位置：`cmdACP` 里 `loadTarget` 之后、`permissionOverride` 之前；只影响 ACP 进程，不影响 `ada agent`/CLI。目录缺失忽略；目录里清单非法时报错退出（不能静默半装配）。`ADA_ACP_MCP_FILE` 在 `bindWorkspaceToCwd` 之后覆盖 `mcp-client.file`；`ADA_ACP_MEMORY_FILE` 同位置覆盖 `memory-helper.path`。
+实现位置：`cmdRPC` 里 `loadTarget` 之后、`permissionOverride` 之前；只影响 RPC 进程，不影响 `ada agent`/CLI。目录缺失忽略；目录里清单非法时报错退出（不能静默半装配）。`ADA_RPC_MCP_FILE` 在 `bindWorkspaceToCwd` 之后覆盖 `mcp-client.file`；`ADA_RPC_MEMORY_FILE` 同位置覆盖 `memory-helper.path`。
 
 ### 8.2 `ada:host.invoke`：TS 调用宿主扩展的底层桥
 
@@ -1019,7 +1019,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 ```ts
 import { invoke } from "ada:host"
 
-// 自动补 sessionId；返回值是宿主 ACP 结果的 JSON
+// 自动补 sessionId；返回值是宿主 RPC 结果的 JSON
 const task = invoke("team/assign",
   { to: "小B", title: "修复登录页", writeSet: ["src/login/**"] },
   { progress: "等待 小B 完成…" })
@@ -1027,16 +1027,16 @@ const task = invoke("team/assign",
 
 Go 侧：
 
-- `platform/bridge/acp_module.go` 增加 `hostAcpInvoke(ctx, reg, toolsReg, call, method, paramsJSON, progressText)`；
-- 取 `acp.Registry` 的 client，类型断言 `acp.HostInvoker`（没有连接/不支持扩展时返回明确错误）；
+- `platform/bridge/rpc_module.go` 增加 `hostRPCInvoke(ctx, reg, toolsReg, call, method, paramsJSON, progressText)`；
+- 取 `rpc.Registry` 的 client，类型断言 `rpc.HostInvoker`（没有连接/不支持扩展时返回明确错误）；
 - 命名空间必须已由 client 在 `hello` 的 `extensions` 里声明（`HostInvoker.Invoke` 已强制），参数里禁止自带 `sessionId`（由适配器填当前会话）；
-- `plugin.go` 编译 `ada:host` 时增加 `invoke` 导出，返回 `JSON.parse(...)`；仅当插件 `inject` 了 `acp` 才可用；
+- `plugin.go` 编译 `ada:host` 时增加 `invoke` 导出，返回 `JSON.parse(...)`；仅当插件 `inject` 了 `rpc` 才可用；
 - 错误映射：未声明扩展 → `denied`，其余 → `error`，TS 工具结果统一格式化。
 
 **心跳为什么在 Go，不在 TS**：`invoke` 和 `ada:fs` 一样是同步宿主调用；它阻塞期间 JS 事件循环不跑，`setInterval` 不会触发。所以桥在等待 `Invoke` 返回期间自己起一个 20 秒 ticker，用当前 `tools.CallInfo` 调 `tools.Registry.ReportProgress`：
 
 - 有自定义 `progress` 文案就用它，否则用 `等待宿主扩展 <method>…`；
-- 走 `tools/progress` → `control.UpdateToolProgress` → ACP `tool/progress` 通知；宿主 `acpNotification` 会 `r.touch()`，重置 2 分钟空闲计时；
+- 走 `tools/progress` → `control.UpdateToolProgress` → RPC `tool/progress` 通知；宿主 `rpcNotification` 会 `r.touch()`，重置 2 分钟空闲计时；
 - `Invoke` 返回/失败时停止 ticker；不在工具调用里（没有 CallInfo）时跳过心跳；
 - 只影响观察层，不能改变工具结果或绕过审批。
 
@@ -1044,10 +1044,10 @@ Go 侧：
 
 - `invoke` 是通用扩展调用；`bot-helper` 已用它迁到 TS。
 - 它能调用 `bot/*`、`team/*` 等已声明命名空间的方法，权限仍由宿主按方法校验（发送方由会话绑定确定），脚本不能伪造身份。
-- 不暴露标准 ACP 的 `session/*`、`fs/*`（那些有强类型能力位与参数校验）；桥只走 `HostInvoker` 的扩展路径。
+- 不暴露标准 RPC 的 `session/*`、`fs/*`（那些有强类型能力位与参数校验）；桥只走 `HostInvoker` 的扩展路径。
 - 长任务仍受工具定义 `timeoutMs` 与轮次 30 分钟上限约束；心跳只解决“空闲误杀”，不延长硬上限。
 
-测试：`TestAcpInvoke`（绑定会话、禁止参数带 sessionId、结果 JSON）、`TestAcpInvokeUnknownNamespace`（未声明 → 拒绝）、`TestAcpInvokeNoClient`（无连接 → 明确错误）、`TestAcpInvokeHeartbeat`（阻塞期间发 `tools/progress`，返回后停止）。
+测试：`TestRPCInvoke`（绑定会话、禁止参数带 sessionId、结果 JSON）、`TestRPCInvokeUnknownNamespace`（未声明 → 拒绝）、`TestRPCInvokeNoClient`（无连接 → 明确错误）、`TestRPCInvokeHeartbeat`（阻塞期间发 `tools/progress`，返回后停止）。
 
 ---
 
@@ -1072,7 +1072,7 @@ stateDiagram-v2
 
 ### 9.2 派发
 
-1. `team/assign` 在 supervisor 的 ACP 处理协程里收到（与 `bot/*` 一样并发 dispatch）。
+1. `team/assign` 在 supervisor 的 RPC 处理协程里收到（与 `bot/*` 一样并发 dispatch）。
 2. 通过 `App.OnUI` 校验：leader 身份、目标成员、标题/正文长度、幂等键、并发数、写集合法性（相对路径/保留路径/模式数）；`copy` 做复制上限/排除项预检，`worktree` 做 git 预检（仓库根/干净树/git 可用）。
 3. 创建任务（状态 `queued`，`SessionID=0`，先不建会话，避免排队时出现一堆空会话）；写 `.ada/team/tasks/<id>/brief.md`。
 4. 调度：
@@ -1094,7 +1094,7 @@ stateDiagram-v2
         - **copy**：从项目源复制任务副本到组家目录、记录源 manifest（§4.7.9），`CopyPath` 写进任务；
         - **worktree**：预检并准备成员 worktree（重置到 `baseRef`、切任务分支），记录 `Branch/BaseRef/Worktree`，不复制基线；
      3. 启动**任务对应的进程实例**（copy 是任务级实例；shared/worktree 是成员实例；失败则 `failed`）；
-     4. 用保留标题的发送变体写任务消息（普通 `sendText` 会把空会话标题改成正文），拿到 ACP 会话 ID 后**在 shared 模式**写租约（§4.7.4），`task.Turn = lastTurnID(s)`；状态 `running`。
+     4. 用保留标题的发送变体写任务消息（普通 `sendText` 会把空会话标题改成正文），拿到 RPC 会话 ID 后**在 shared 模式**写租约（§4.7.4），`task.Turn = lastTurnID(s)`；状态 `running`。
 5. `wait:true` 时在 `task.wait` channel 上等待（带超时）；`wait:false` 时登记一条 `BotWait`（发起会话=leader 会话，目标会话=任务会话），直接返回。
 6. 完成回调：`BotTurnDone` / `BotTurnFailed` 里按 `(botID, sessionID, turn)` 找任务：
    - **shared**：跑完成校验（§4.7.3），写 `result.md` / `changes.json`；更新 `Conflicts`/`OutOfScope`；
@@ -1104,13 +1104,13 @@ stateDiagram-v2
 
 ### 9.3 等待、心跳与空闲超时
 
-`sendACP` 有「无进展」看门狗（默认 10 分钟，可在常规设置里改）：leader 阻塞在 `team_assign` 时没有任何 ACP 通知，超时后会被当成“长时间没有新进展”取消。
+`sendRPC` 有「无进展」看门狗（默认 10 分钟，可在常规设置里改）：leader 阻塞在 `team_assign` 时没有任何 RPC 通知，超时后会被当成“长时间没有新进展”取消。
 
 处理（复用已有的工具进度通知，不改 supervisor 的空闲判定）：
 
 - `team-helper`（TS）给 `team_assign` / `team_wait` 的工具定义设 `timeoutMs: 25 * 60 * 1000`（默认工具超时只有 30 秒，必须放宽）；
 - 调用 `ada:host.invoke("team/assign", …, { progress: "等待 小B 完成…" })`；桥在阻塞期间每 20 秒自动发一次 `tools/progress`（§8.2），TS 不需要自己起定时器；
-- 它走 `tools/progress` → `control.UpdateToolProgress` → ACP `tool/progress` 通知；宿主的 `acpNotification` 会 `r.touch()`，2 分钟空闲计时被重置；
+- 它走 `tools/progress` → `control.UpdateToolProgress` → RPC `tool/progress` 通知；宿主的 `rpcNotification` 会 `r.touch()`，2 分钟空闲计时被重置；
 - 心跳 goroutine 在 handler 返回或 ctx 结束时退出；进度文本同时让 leader 的工具卡显示“正在等待谁”；
 - 等待上限 25 分钟（小于 30 分钟的轮次上限）；超时返回 `running`，成员继续执行，结果用 `team_tasks` / `team_result` 查看；
 - 用户停止 leader 这一轮时，handler 额外检查该会话轮次的停止标记并结束等待；成员任务继续跑；任务不会因为 leader 停止而被标成 `canceled`（只有显式取消才改状态）。
@@ -1283,7 +1283,7 @@ stateDiagram-v2
    - `TEAM.md`
    - `tasks/<id>/brief.md` / `result.md` / `changes.json` / `diff.patch` / `meta.json` / `base/**`
    - `copies/task-<id>/`（copy 模式的任务副本，成功应用后可清理；冲突时保留）
-   - `leases/<acpSessionID>.json`（shared 任务租约，TTL）
+   - `leases/<rpcSessionID>.json`（shared 任务租约，TTL）
    - `owner.lock`（宿主工作区锁）
    - worktree 模式：`worktrees/member-<botID>/` 与 `ada/team/<teamSlug>/task-<id>` 分支（git 管理，不写进 state.json）
 5. 所有宿主写的 JSON/Markdown 都走“临时文件 + rename”；损坏的 `memory.json` 改名隔离，不静默清空。
@@ -1326,17 +1326,17 @@ stateDiagram-v2
 | `TestTeamPreamble` | leader/member 文案、8 KiB 截断、记忆摘要、非团队为空 |
 | `TestTeamState` | 保存/恢复、孤儿任务清理、Schema 兼容 |
 
-### 13.2 ada_chat bot / ACP
+### 13.2 ada_chat bot / RPC
 
 | 测试 | 覆盖 |
 |---|---|
-| `TestACPTeamAssign` | 真实反向请求：leader 指派 → 成员完成 → 结果编码 |
-| `TestACPTeamPermission` | 成员指派被拒、非成员调用被拒、读别人结果被拒 |
-| `TestACPTeamWaitTimeout` | 超时返回 running，迟到结果仍可读 |
-| `TestACPTeamMerge`（P1） | 合并成功、脏树拒绝、分支不符拒绝、冲突 abort |
+| `TestRPCTeamAssign` | 真实反向请求：leader 指派 → 成员完成 → 结果编码 |
+| `TestRPCTeamPermission` | 成员指派被拒、非成员调用被拒、读别人结果被拒 |
+| `TestRPCTeamWaitTimeout` | 超时返回 running，迟到结果仍可读 |
+| `TestRPCTeamMerge`（P1） | 合并成功、脏树拒绝、分支不符拒绝、冲突 abort |
 | `TestTeamAssignHeartbeat` | 等待期间每 20s 发一次 `tool/progress`，不被空闲超时取消 |
 | `TestTeamLeasePolicy`（P1） | fs 装饰器按会话租约拒绝越界写；无租约放行；只读任务拒绝所有写 |
-| `TestTeamEnvOverride` | `ADA_ACP_PLUGIN_DIRS` / `ADA_ACP_DISABLE_PLUGINS` / cwd |
+| `TestTeamEnvOverride` | `ADA_RPC_PLUGIN_DIRS` / `ADA_RPC_DISABLE_PLUGINS` / cwd |
 
 ### 13.3 ada_chat UI（MyGo tester）
 
@@ -1354,15 +1354,15 @@ stateDiagram-v2
 | 测试 | 覆盖 |
 |---|---|
 | `bridge/team_helper_test.go` | TS `plugin.ts` 装载/编译；扩展缺失/无连接拒绝；参数校验；结果文案；`wait:false`；`writeSet` 透传 |
-| `bridge/acp_invoke_test.go` | `ada:host.invoke` 绑定会话、禁止 sessionId、未知命名空间拒绝、结果 JSON、阻塞期间心跳 |
-| `cli` 测试 | 额外插件目录装配、目录缺失忽略、id 冲突报错、disable 生效、`ADA_ACP_MCP_FILE`、`ADA_ACP_MEMORY_FILE` |
+| `bridge/rpc_invoke_test.go` | `ada:host.invoke` 绑定会话、禁止 sessionId、未知命名空间拒绝、结果 JSON、阻塞期间心跳 |
+| `cli` 测试 | 额外插件目录装配、目录缺失忽略、id 冲突报错、disable 生效、`ADA_RPC_MCP_FILE`、`ADA_RPC_MEMORY_FILE` |
 | `policy/write-lease`（P1） | 租约解析、越界拒绝、无租约放行、保留路径、过期租约 |
 | catalog/清单 | TS 插件清单与 `plugins/tool/team-helper` 目录一致；打包包含 `plugin.ts`；文档存在 |
 | 契约 | `ada check plugins/tool/team-helper`、`ada plan` |
 
 ### 13.5 端到端
 
-用 replay preset 起两个真实 `ada acp` 进程：
+用 replay preset 起两个真实 `ada rpc` 进程：
 
 1. 创建团队（临时目录），leader=bot1，member=bot2；默认 copy；
 2. leader `team_assign` → bot2 在任务副本里读文件、写结果；应用回基准工作区；
@@ -1372,7 +1372,7 @@ stateDiagram-v2
 6. 并发记忆：leader 与两个成员同时写 `team_memory_add`，最终记录数与内容完整（宿主串行）；个人记忆互不覆盖；
 7. （P1）worktree 模式：初始化 git 仓库 → 两个任务各自分支 → 合并成功；再制造冲突验证 `mergeStatus=conflict` 且主工作区干净。
 
-条件：`ADA_ACP_INTEROP_*` 环境变量（与现有互操作测试一致）。
+条件：`ADA_RPC_INTEROP_*` 环境变量（与现有互操作测试一致）。
 
 ---
 
@@ -1382,7 +1382,7 @@ stateDiagram-v2
 
 1. **ada_go**：TS `team-helper` + `ada:host.invoke` 底层桥 + 四个环境变量 + catalog/打包 + 文档/契约测试；重建发布包。
 2. **app**：Team/TeamTask/TeamMemory 数据模型；有效工作区；任务派发/完成/排队/超时/取消；幂等；前置说明；**默认 copy 副本、应用/冲突、个人记忆私有文件、团队记忆原子写、工作区锁**；shared 写入集/基线/检测作为可选模式。
-3. **bot**：ACP `team/*` 处理器；cwd/env（copy 任务级进程）；`InstanceKey` 团队/任务维度；等待心跳；shared 租约文件生命周期。
+3. **bot**：RPC `team/*` 处理器；cwd/env（copy 任务级进程）；`InstanceKey` 团队/任务维度；等待心跳；shared 租约文件生命周期。
 4. **ui**：侧栏项目组、创建/编辑对话框、团队页、任务板、任务只读会话、团队/个人记忆管理、副本/冲突徽标/详情。
 5. **前置**：应用单实例锁（团队功能假设一个宿主；没有它，至少要有工作区锁的只读降级）。
 6. **验证**：`go test ./...`、`go vet`、tester 截图、手工端到端（含 copy 应用冲突与双记忆）；README/文档更新。
@@ -1400,7 +1400,7 @@ stateDiagram-v2
 
 - `wait:false` + 唤醒聚合（按批次只唤醒一次）；
 - copy 的文本三方合并 / 增量复制优化；
-- `policy/write-lease` fs 租约强制 + `ADA_ACP_LEASE_DIR`（仅 shared）；
+- `policy/write-lease` fs 租约强制 + `ADA_RPC_LEASE_DIR`（仅 shared）；
 - **git worktree 隔离模式**（§4.7.10，默认关闭）：成员 worktree、任务分支、`team_merge`、合并冲突状态；
 - 冲突详情/三方差异与“恢复基线”UI；
 - 手动指派（用户直接给成员建任务，不经过 leader）；
@@ -1475,19 +1475,19 @@ ada_chat/internal/app/team_worktree.go    P1：worktree/分支/提交/合并
 ada_chat/internal/app/team_lock.go        工作区锁与单实例
 ada_chat/internal/app/team_prompt.go      前置说明
 ada_chat/internal/app/team_*.go           测试
-ada_chat/internal/bot/supervisor_team.go  ACP team/* 处理器
+ada_chat/internal/bot/supervisor_team.go  RPC team/* 处理器
 ada_chat/internal/ui/team.go              侧栏与团队页
 ada_chat/internal/ui/team_dialog.go       创建/编辑/记忆对话框
 ada_chat/internal/ui/team_board.go        任务板与冲突详情
 ada_chat/docs/team.md                     本文档
 ada_go/plugins/tool/team-helper/          plugin.json + plugin.ts（TS）+ 测试在 bridge
-ada_go/platform/bridge/acp_module.go     ada:host.invoke（含阻塞期心跳）
+ada_go/platform/bridge/rpc_module.go     ada:host.invoke（含阻塞期心跳）
 ada_go/platform/bridge/plugin.go         注入 invoke
 ada_go/platform/host/cli/cli.go          四个环境变量覆盖
 ada_go/plugins/policy/write-lease/         P1：Go fs 租约策略 + 测试（TS 不能注册 fs 装饰器）
 ada_go/docs/tool-team-helper.md           工具契约
-ada_go/docs/seam-acp.md                   invoke 契约补充
+ada_go/docs/seam-host.md                  invoke 契约补充
 ada_go/docs/plugin-authoring.md           TS 可用模块补充
 ```
 
-> 归属：**工具逻辑全部在 TS**；Go 只补“脚本够不到”的两层能力（ACP 扩展调用、工具进度）和 P1 的 fs 装饰器（TS 无法注册装饰器）。`team-helper` 不新增 Go 业务代码。
+> 归属：**工具逻辑全部在 TS**；Go 只补“脚本够不到”的两层能力（RPC 扩展调用、工具进度）和 P1 的 fs 装饰器（TS 无法注册装饰器）。`team-helper` 不新增 Go 业务代码。

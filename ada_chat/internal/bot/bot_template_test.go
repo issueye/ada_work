@@ -28,8 +28,8 @@ func templateOpsApp(t *testing.T) *app.App {
 	return a
 }
 
-// TestACPBotTemplates 守住模板清单能被模型读到。
-func TestACPBotTemplates(t *testing.T) {
+// TestRPCBotTemplates 守住模板清单能被模型读到。
+func TestRPCBotTemplates(t *testing.T) {
 	a := templateOpsApp(t)
 	b := a.BotByID(1)
 	b.Description = "擅长检索"
@@ -39,7 +39,7 @@ func TestACPBotTemplates(t *testing.T) {
 	}
 
 	s := &Supervisor{app: a}
-	raw, err := s.acpBotTemplates(&instance{}, nil)
+	raw, err := s.rpcBotTemplates(&instance{}, nil)
 	if err != nil {
 		t.Fatalf("bot.templates 失败: %v", err)
 	}
@@ -61,8 +61,8 @@ func TestACPBotTemplates(t *testing.T) {
 	}
 }
 
-// TestACPBotAddWithTemplate 守住 template 参数穿过 RPC。
-func TestACPBotAddWithTemplate(t *testing.T) {
+// TestRPCBotAddWithTemplate 守住 template 参数穿过 RPC。
+func TestRPCBotAddWithTemplate(t *testing.T) {
 	a := templateOpsApp(t)
 	b := a.BotByID(1)
 	b.Instruction = "你是一个检索专家"
@@ -72,11 +72,11 @@ func TestACPBotAddWithTemplate(t *testing.T) {
 	}
 
 	s := &Supervisor{app: a}
-	r := &instance{acpBindings: map[string]acpBinding{"s1": {BotID: 1}}}
+	r := &instance{rpcBindings: map[string]rpcBinding{"s1": {BotID: 1}}}
 	params, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "name": "新检索员", "template": "searcher",
 	})
-	raw, err := s.acpBotAdd(r, params)
+	raw, err := s.rpcBotAdd(r, params)
 	if err != nil {
 		t.Fatalf("bot.add 失败: %v", err)
 	}
@@ -93,18 +93,18 @@ func TestACPBotAddWithTemplate(t *testing.T) {
 	}
 }
 
-// TestACPBotAddUnknownTemplate 守住未知模板经 RPC 也拒绝,并列出可用 key。
-func TestACPBotAddUnknownTemplate(t *testing.T) {
+// TestRPCBotAddUnknownTemplate 守住未知模板经 RPC 也拒绝,并列出可用 key。
+func TestRPCBotAddUnknownTemplate(t *testing.T) {
 	a := templateOpsApp(t)
 	if _, err := a.CreateBotTemplateFromBot(1, "known", ""); err != nil {
 		t.Fatal(err)
 	}
 	s := &Supervisor{app: a}
-	r := &instance{acpBindings: map[string]acpBinding{"s1": {BotID: 1}}}
+	r := &instance{rpcBindings: map[string]rpcBinding{"s1": {BotID: 1}}}
 	params, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "name": "x", "template": "nope",
 	})
-	_, err := s.acpBotAdd(r, params)
+	_, err := s.rpcBotAdd(r, params)
 	if err == nil {
 		t.Fatal("未知模板应报错")
 	}

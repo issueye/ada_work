@@ -110,7 +110,7 @@
 
 | 原验收项 | 原实现位置 | 处理 |
 |---|---|---|
-| RPC 契约与链 | `plugins/seam/rpc` | 删除;跨进程控制面当时改由 ACP 承担,2026-12-08 起由自研 RPC 承担（ADR 0026） |
+| RPC 契约与链 | `plugins/seam/rpc` | 删除;跨进程控制面当时改由 RPC 承担,2026-12-08 起由自研 RPC 承担（ADR 0026） |
 | 帧/握手/调用/事件/取消 | `plugins/provider/rpc-json` | 删除(ADR 0009 预算例外一并撤销) |
 | tcp/unix、Windows 管道、stdio、TLS 传输 | `rpc-net`/`rpc-pipe`/`rpc-stdio`/`rpc-tls` | 删除;宿主只剩 stdio（现行自研 RPC） |
 | 授权与观察 | `rpc-guard`/`rpc-observe` | 删除;审批由 `session.permission` 承担 |

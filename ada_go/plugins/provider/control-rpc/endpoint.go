@@ -3,7 +3,7 @@ package controlrpc
 // Server 是 agent 侧的端到端控制端点:宿主发来的请求分发给 seam/control,
 // control/update 事件原样上线,审批请求则作为反向请求发回宿主。
 //
-// 它不认 ACP、不做词表转换:线方法名就是 control.Method* 常量,
+// 它不认 RPC、不做词表转换:线方法名就是 control.Method* 常量,
 // 事件载荷就是 control.Update(见 ADR 0026 §2.2/§2.3)。
 
 import (

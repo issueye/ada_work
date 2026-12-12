@@ -126,7 +126,7 @@ func (c *Client) Hello(ctx context.Context) (*Capabilities, error) {
 	var rep control.HelloReply
 	params := map[string]any{
 		"clientName": "ada_chat",
-		"extensions": []string{"bot", "team", "ask"},
+		"extensions": []string{"bot", "team", "ask", "bus"},
 	}
 	if err := c.call(ctx, control.MethodHello, params, &rep); err != nil {
 		return nil, err
@@ -181,7 +181,7 @@ func (c *Client) Inject(ctx context.Context, sessionID, text string) error {
 	return c.call(ctx, control.MethodSessionInject, control.InjectRequest{SessionID: sessionID, Text: text}, nil)
 }
 
-// Cancel 中断当前轮,返回是否真的中断了一轮(ACP 通知拿不到这个结果)。
+// Cancel 中断当前轮,返回是否真的中断了一轮(RPC 通知拿不到这个结果)。
 func (c *Client) Cancel(ctx context.Context, sessionID string) (bool, error) {
 	var rep control.CancelReply
 	if err := c.call(ctx, control.MethodSessionCancel, map[string]any{"sessionId": sessionID}, &rep); err != nil {

@@ -82,6 +82,10 @@ func (a *App) DeleteBot(id int) (BotRemoval, bool) {
 	a.dropBotApprovals(id)
 	// 等待唤醒也一样:它既不能再被唤醒,也不能再等别人。
 	a.DropWaitersForBot(id)
+	// 总线订阅属于这个机器人，随它一起移除（含隐式 inbox）。
+	if a.Bus != nil {
+		a.Bus.RemoveForBot(id)
+	}
 	// 项目组里也不该再留着它:否则侧栏的人数和组员行对不上，团队页还会列一个点不开的成员。
 	a.detachDeletedBotFromTeam(id)
 	a.persist()
@@ -123,6 +127,9 @@ func (a *App) RestoreBot(rem BotRemoval) {
 	// 移除前在跑的，撤销后也恢复运行；启动失败会留在 BotError 里，由界面显示原因。
 	if rem.WasRunning {
 		a.StartBot(bot.ID)
+	}
+	if a.Bus != nil {
+		a.Bus.AddInbox(bot.ID)
 	}
 	a.persist()
 }

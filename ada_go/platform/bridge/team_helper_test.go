@@ -12,18 +12,18 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
-	acp "github.com/issueye/ada_go_v2/plugins/seam/host"
+	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 type fakeTeamHost struct {
-	caps   acp.Capabilities
+	caps   rpc.Capabilities
 	method string
 	params map[string]any
 	calls  int
 }
 
-func (f *fakeTeamHost) Capabilities() acp.Capabilities { return f.caps }
+func (f *fakeTeamHost) Capabilities() rpc.Capabilities { return f.caps }
 func (f *fakeTeamHost) ReadTextFile(context.Context, string, string, int, int) (string, error) {
 	return "", nil
 }
@@ -114,8 +114,8 @@ func mountTeamHelper(t *testing.T, fake *fakeTeamHost) *seamtools.Registry {
 		}
 	}
 	mount(seamtools.Plugin())
-	mount(acp.Plugin())
-	reg, err := kernel.Service[*acp.Registry](app.Root(), acp.ServiceName)
+	mount(rpc.Plugin())
+	reg, err := kernel.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func teamText(res seamtools.Result) string {
 }
 
 func TestTSTeamHelperInfoAndMemory(t *testing.T) {
-	fake := &fakeTeamHost{caps: acp.Capabilities{Extensions: []string{"team"}}}
+	fake := &fakeTeamHost{caps: rpc.Capabilities{Extensions: []string{"team"}}}
 	reg := mountTeamHelper(t, fake)
 
 	info := callTeam(t, reg, "team_info", map[string]any{})
@@ -198,7 +198,7 @@ func TestTSTeamHelperInfoAndMemory(t *testing.T) {
 
 // TestTSTeamHelperCreate 守住 team_create:名字必填、参数透传、返回快照可直接读。
 func TestTSTeamHelperCreate(t *testing.T) {
-	fake := &fakeTeamHost{caps: acp.Capabilities{Extensions: []string{"team"}}}
+	fake := &fakeTeamHost{caps: rpc.Capabilities{Extensions: []string{"team"}}}
 	reg := mountTeamHelper(t, fake)
 
 	created := callTeam(t, reg, "team_create", map[string]any{
@@ -231,7 +231,7 @@ func TestTSTeamHelperCreate(t *testing.T) {
 }
 
 func TestTSTeamHelperAssignTasksResultCancel(t *testing.T) {
-	fake := &fakeTeamHost{caps: acp.Capabilities{Extensions: []string{"team"}}}
+	fake := &fakeTeamHost{caps: rpc.Capabilities{Extensions: []string{"team"}}}
 	reg := mountTeamHelper(t, fake)
 
 	assign := callTeam(t, reg, "team_assign", map[string]any{
@@ -272,7 +272,7 @@ func TestTSTeamHelperDeniedAndErrors(t *testing.T) {
 	if res := callTeam(t, reg, "team_info", map[string]any{}); res.Status != seamtools.StatusDenied || fake.calls != 0 {
 		t.Fatalf("未声明 team 扩展应 denied 且不发请求: %+v calls=%d", res, fake.calls)
 	}
-	fake.caps = acp.Capabilities{Extensions: []string{"team"}}
+	fake.caps = rpc.Capabilities{Extensions: []string{"team"}}
 	if res := callTeam(t, reg, "team_memory_add", map[string]any{"text": " "}); res.Status != seamtools.StatusError {
 		t.Fatalf("空 text 应 error: %+v", res)
 	}

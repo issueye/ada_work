@@ -30,7 +30,7 @@ type Ctx = {
   tool: (spec: any, handler: (args: any) => any) => void
 }
 
-// Config 由宿主按进程注入(ADA_ACP_SCHEDULES_FILE):家目录里的 schedules.json。
+// Config 由宿主按进程注入(ADA_RPC_SCHEDULES_FILE):家目录里的 schedules.json。
 type Config = { file?: string }
 
 type Task = {

@@ -3,6 +3,9 @@
 > 契约来源：[seam-host.md](seam-host.md) 的宿主反向能力、`ada_chat` 的 RPC 客户端。
 > 本页记录已实现的 `bot_list` / `bot_send` / `bot_read` / `bot_add` / `bot_update` / `bot_wake`、身份归属与安全边界。
 >
+> **迁移提示**：P2 起 `bus-helper` 提供 `bus_send`（底层复用已总线化的 `bot.send`），
+> 新会话优先用它；`bot_send` 保留兼容，未移除。
+>
 > 实现：**TS**（`plugins/tool/bot-helper/plugin.ts`），通过 `ada:host.invoke` 调用宿主的 `bot/*`；
 > 不再有 Go 实现。工具文案、参数校验与结果格式化都在 TS，宿主只做身份/权限/落盘。
 
@@ -157,18 +160,18 @@ bot.wake  {to,text?,targetSessionId?}          → { "to": {...}, "sessionId": 9
 `StatusError`；它不会被静默忽略，也不会退化成「先建一个再改名」之类的旁路。
 
 `seam/host` 的 `HostInvoker.Invoke` 把 `sessionId` 由适配器填入，调用方不能伪造归属；
-扩展方法名就是普通 RPC 方法（`bot.*` / `team.*`），没有 ACP 时代的命名空间白名单。
+扩展方法名就是普通 RPC 方法（`bot.*` / `team.*`），没有 旧协议时代的命名空间白名单。
 标准能力（fs/ask）仍走各自的强类型方法与能力位，不经过这条通道。
 
 ## 5. 启用与验证
 
-`examples/acp/acp.preset.json` 与发布包的 `acp-release.preset.json` 已启用它；
+`examples/rpc/rpc.preset.json` 与发布包的 `rpc-release.preset.json` 已启用它；
 `agent-release` 不启用（非桌面场景没有 bot 扩展）。
 
 ```powershell
 go test ./platform/bridge -run 'TestTSBotHelper'
 go test ./plugins/provider/control-rpc ./plugins/seam/host
-go run ./cmd/ada plan --preset examples/acp/acp.preset.json
+go run ./cmd/ada plan --preset examples/rpc/rpc.preset.json
 ```
 
 `context_find` 是只读的 `bot.search`，不需要额外能力位；宿主侧实现在

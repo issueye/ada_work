@@ -11,8 +11,8 @@
 
 | 位置 | 行数 | 用途 |
 |---|---|---|
-| `ada_go/plugins/provider/jsonrpc2` | 400 | ACP 传输层第 4 层(`host/acp` 的 stdio、`control-acp`、测试) |
-| `ada_chat/internal/acp/client.go`(内联) | 约 40 行编解码 | 桌面侧 ACP 客户端 |
+| `ada_go/plugins/provider/jsonrpc2` | 400 | RPC 传输层第 4 层(`host/rpc` 的 stdio、`control-rpc`、测试) |
+| `ada_chat/internal/rpc/client.go`(内联) | 约 40 行编解码 | 桌面侧 RPC 客户端 |
 | `ada_jsrt/ipc`(mmnode 设计新增) | 计划 400 | `mmnode serve` 与父进程的通道 |
 
 三份实现会有三套行上限/`\r\n` 容错/`null` 结果/错误码细节。已经能看到漂移的证据:
@@ -25,7 +25,7 @@
 
 1. 在 `ada_jsrt/ipc` 实现唯一的 JSON-RPC 2.0 编解码与连接(`Message`/`Error`/`Conn`/行上限)。
 2. `plugins/provider/jsonrpc2` **删除**,其目录下不保留别名包。所有引用改为
-   `github.com/issueye/ada_jsrt/ipc`:`host/acp/serve.go`、`control-acp`、`control-acp` 的两个测试。
+   `github.com/issueye/ada_jsrt/ipc`:`host/rpc/serve.go`、`control-rpc`、`control-rpc` 的两个测试。
 3. 导出的标识符**逐字保留**(见下表),这样改动是机械替换而不是重写:
 
 | 旧(`jsonrpc2`) | 新(`ipc`) |
@@ -40,9 +40,9 @@
 
 4. **依赖方向不变**:`ada_jsrt` 仍不依赖 `ada_go`;`ada_go` 早已 `require ada_jsrt`,
    这次只是多 import 一个子包,`kernel` 的依赖禁令(§5.1)不受影响——`kernel` 不 import `ipc`。
-5. `ada_chat/internal/acp/client.go` **本期不改**(它是独立 module、自己有行编解码、且不在
+5. `ada_chat/internal/rpc/client.go` **本期不改**(它是独立 module、自己有行编解码、且不在
    `ada_go` 的依赖面里);但把 `maxLine` 改成引用 `ipc.DefaultMaxLine` 的注释指向本 ADR,
-   实际引用留到它下一次动 ACP 时做,避免为常量改一个 module 的依赖。
+   实际引用留到它下一次动 RPC 时做,避免为常量改一个 module 的依赖。
 
 ## 3. 替代方案
 
@@ -56,14 +56,14 @@
 ## 4. 影响面
 
 - 删除 400 行 + 一个目录;`ada_jsrt/ipc` 新增约 400 行(预算 450)。
-- `ada_go` 侧 3 个文件改 import 路径与限定符名;`control-acp` 的 30+ 处
+- `ada_go` 侧 3 个文件改 import 路径与限定符名;`control-rpc` 的 30+ 处
   `jsonrpc2.Code*`/`jsonrpc2.Error` 用 `gofmt -r` 或等价重命名一次改完。
 - `plugins/provider/jsonrpc2` 不在 `builtins.Plugins()` 里(它没有 `plugin.json`),
-  所以删除**不影响** `builtins-dump` 与发布包;`plugins/provider/acpmap` 是同类「插件旁工具包」,
-  它留在原地(语义是 ACP 映射,不是传输)。
+  所以删除**不影响** `builtins-dump` 与发布包;`plugins/provider/rpcmap` 是同类「插件旁工具包」,
+  它留在原地(语义是 RPC 映射,不是传输)。
 - AGENTS §5.1 的依赖禁令表格需要一行说明:`plugins/*` 允许 import `ada_jsrt/ipc`(纯编解码)。
-- 门禁:`go build ./...`、`go test -race ./...`、`guard.ps1` 全跑;`ada acp` 端到端用例
-  (`control_acp_test.go`、`host/acp` 的 Serve 测试)是这次的主回归。
+- 门禁:`go build ./...`、`go test -race ./...`、`guard.ps1` 全跑;`ada rpc` 端到端用例
+  (`control_rpc_test.go`、`host/rpc` 的 Serve 测试)是这次的主回归。
 
 ## 5. 回滚方式
 
@@ -79,8 +79,8 @@
 
 ### 2026-12-08(ADR 0026):收窄为「mmnode 内部通道」
 
-ADR 0026 决定用自研 RPC 取代 ACP 作为宿主协议,`provider/jsonrpc2` 会在其 S4 阶段随
-`control-acp`/`acpmap` 一起删除。原计划"把 JSON-RPC 2.0 编解码下沉 `ada_jsrt/ipc`、
+ADR 0026 决定用自研 RPC 成为唯一宿主协议 作为宿主协议,`provider/jsonrpc2` 会在其 S4 阶段随
+`control-rpc`/`rpcmap` 一起删除。原计划"把 JSON-RPC 2.0 编解码下沉 `ada_jsrt/ipc`、
 `ada_go` 引用它"会变成**为即将删除的协议写编解码**,故收窄:
 
 - `ada_jsrt/ipc` 只为 `ada_jsrt/mmnode` 的父子进程通道服务,不再承诺成为 `ada_go` 的依赖;
@@ -90,7 +90,7 @@ ADR 0026 决定用自研 RPC 取代 ACP 作为宿主协议,`provider/jsonrpc2` �
 
 ### 2026-12-09:落地记录(收窄版)
 
-1. **「删 `provider/jsonrpc2`」已由 ADR 0026 S4 提前完成**:它随 `control-acp`/`acpmap` 一起删除,
+1. **「删 `provider/jsonrpc2`」已由 ADR 0026 S4 提前完成**:它随 `control-rpc`/`rpcmap` 一起删除,
    所以本次没有「改 3 处 import」这一步 —— 那条路径已经不存在了。
 2. **`ada_jsrt/ipc` 已实现**(`ipc/ipc.go` + `ipc/conn.go` + 测试),标识符与 §2 第 3 条的表一致
    (`Conn`/`New`/`Message`/`Error`/`Handler`/`Option(s)`/`WithMaxLine`/`WithNotificationHandler`/`Code*`/

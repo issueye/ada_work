@@ -34,7 +34,7 @@
   相对路径会随进程 cwd 漂移，而项目组要长期记住它。
 - 不在项目组里的机器人调用返回明确错误（“当前机器人不在项目组里”）。
 - 团队记忆的写由宿主 UI 线程串行；作者可删自己的记录，leader 可删任意记录。
-- 个人记忆继续走 `memory-helper`；宿主的 `ADA_ACP_MEMORY_FILE` 把团队成员指向
+- 个人记忆继续走 `memory-helper`；宿主的 `ADA_RPC_MEMORY_FILE` 把团队成员指向
   `.ada/team/memory/private-<botID>.json`，避免多人共写同一个 JSON。
 
 ## 3. 指派与任务板
@@ -49,7 +49,7 @@
 
 ## 4. 存储与注入
 
-- 团队工作区 `.ada/plugins/` 通过 `ADA_ACP_PLUGIN_DIRS` 装配（成员进程与 copy 任务副本都是这一路径）；
+- 团队工作区 `.ada/plugins/` 通过 `ADA_RPC_PLUGIN_DIRS` 装配（成员进程与 copy 任务副本都是这一路径）；
 - 团队记忆：`<teamWorkspace>/.ada/team/memory.json`，宿主原子写；
 - 人可读视图：`<teamWorkspace>/.ada/team/memory.md`；
 - 每轮项目组前置说明注入最多 6 条/4 KiB 的摘要（固定优先 + 最近）；
@@ -72,8 +72,8 @@
 
 ```powershell
 go test ./platform/bridge -run 'TestTSTeamHelper'
-go test ./platform/bridge -run 'TestTSBotHelper|TestHostAcpInvoke'
-go run ./cmd/ada plan --preset examples/acp/acp.preset.json
+go test ./platform/bridge -run 'TestTSBotHelper|TestHostRPCInvoke'
+go run ./cmd/ada plan --preset examples/rpc/rpc.preset.json
 ```
 
 测试覆盖：扩展缺失拒绝、`team_info` 文案、`team_assign`/`team_tasks`/`team_result`/`team_cancel`

@@ -233,7 +233,7 @@ func TestPluginHelperPreset(t *testing.T) {
 // TestPluginHelperPresetWhitelist 守住白名单写法:preset 用 enable（只装这些）时,
 // 启用/停用必须改 enable，而不是往一个不存在的 disable 里塞记录。
 //
-// 真实 preset（examples/acp、发布包里的 acp-release）都是 enable 白名单；
+// 真实 preset（examples/rpc、发布包里的 rpc-release）都是 enable 白名单；
 // 以前对它们做 enable 只会返回「已经是目标状态」，什么都没改。
 func TestPluginHelperPresetWhitelist(t *testing.T) {
 	ws := t.TempDir()

@@ -93,7 +93,7 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 
 | 写法 | 含义 | `enable` | `disable` |
 |---|---|---|---|
-| `enable: [...]`(白名单;`examples/acp` 与发布包里的 `acp-release` 都是这种) | 只装这些 | 加进 `enable` | 从 `enable` 里移除 |
+| `enable: [...]`(白名单;`examples/rpc` 与发布包里的 `rpc-release` 都是这种) | 只装这些 | 加进 `enable` | 从 `enable` 里移除 |
 | `disable: [...]`(黑名单) | 装这些以外的 | 从 `disable` 里移除 | 加进 `disable` |
 
 只写回动过的那张表:往白名单 preset 里凭空加 `disable: []`,会让「两张表同时存在」

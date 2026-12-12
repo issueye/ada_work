@@ -340,6 +340,9 @@ func (a *App) DeleteTeam(id int) error {
 				if s.ID == a.ActiveID {
 					removedActive = true
 				}
+				if a.Bus != nil {
+					a.Bus.RemoveForSession(s.BotID, s.ID)
+				}
 				continue
 			}
 			sessions = append(sessions, s)
@@ -353,6 +356,9 @@ func (a *App) DeleteTeam(id int) error {
 				b.TeamID = 0
 				a.stopForTeamWorkspaceChange(botID)
 			}
+		}
+		if a.Bus != nil {
+			a.Bus.RemoveForTeam(id)
 		}
 		a.Teams = append(a.Teams[:i], a.Teams[i+1:]...)
 		a.persist()
@@ -513,6 +519,10 @@ func (a *App) RemoveTeamMember(teamID, botID int) error {
 		if b := a.BotByID(botID); b != nil && b.TeamID == t.ID {
 			b.TeamID = 0
 			a.stopForTeamWorkspaceChange(botID)
+		}
+		// 组内订阅随成员身份失效：离开组后不该继续收到 team/<id> 的事件。
+		if a.Bus != nil {
+			a.Bus.RemoveForBotTopics(botID, "team/"+strconv.Itoa(teamID)+"/", "sys/team/"+strconv.Itoa(teamID)+"/")
 		}
 		t.UpdatedAt = a.now()
 		a.persist()

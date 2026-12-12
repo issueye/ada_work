@@ -73,7 +73,7 @@ dist/ada-<version>-<goos>-<goarch>/
   presets/
     agent-release.preset.json
     workspace-release.preset.json
-    acp-release.preset.json
+    rpc-release.preset.json
     agent-real-release.preset.json   # 仅当给了 LLMEndpoint/LLMModel
   data/
     agent-replay.jsonl
@@ -96,8 +96,8 @@ bin/ada.exe agent --preset presets/agent-release.preset.json -message "读取 a.
 bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace docs -message "查询工作区并读取 a.txt"
 ```
 
-`acp-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-host` / `seam-approval` / `bot-helper` / `team-helper` / computer 系列,
-用于 `ada acp --preset presets/acp-release.preset.json`（桌面模式；`ada acp` 需要 `agent-control` 提供 control 服务，
+`rpc-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-host` / `seam-approval` / `bot-helper` / `team-helper` / computer 系列,
+用于 `ada rpc --preset presets/rpc-release.preset.json`（桌面模式；`ada rpc` 需要 `agent-control` 提供 control 服务，
 协议是自研 RPC，见 [rpc-control-layers.md](rpc-control-layers.md)）。
 `host-helper`(host_read_file / host_write_file)已删除:它只暴露宿主替模型读写文件的能力,
 与本机 fs 工具重复,且在只读/副本场景里语义容易误导。
@@ -143,7 +143,7 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
 ```powershell
 bin/ada plan  --preset presets/agent-release.preset.json
 bin/ada plan  --preset presets/workspace-release.preset.json
-bin/ada plan  --preset presets/acp-release.preset.json
+bin/ada plan  --preset presets/rpc-release.preset.json
 bin/ada check plugins
 ```
 
@@ -168,7 +168,7 @@ UI 插件未签名时 `caps:["ui"]` 要求 `verified`,直接跑 `ada check` 会�
    (如 `shell-helper` 的 `program`、`task-helper` 依赖的 `fs` 栈);其它来源的 TS 插件仍需在
    发布项目里提供源码/Artifact 与清单。
 2. **preset 的资源路径按装配基目录解析**:`llm-replay`、`fs-local.workspace` 等配置是相对装配基目录的,
-   包根由脚本写入的 `.ada-base` 锚点标记。`ada` CLI(含 `ada acp`)从 preset
+   包根由脚本写入的 `.ada-base` 锚点标记。`ada` CLI(含 `ada rpc`)从 preset
    目录向上找 `go.mod` 或 `.ada-base` 并切到该目录再装配——所以宿主可以把 agent 进程启动在用户的
    工作区目录里,而 preset 仍写 `data/`、`workspace/` 这类包根相对路径。
 3. **没有真实端点自动探测**:真实 preset 的 endpoint/model 只来自参数,不在脚本里猜。

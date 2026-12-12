@@ -33,16 +33,16 @@ func TestHistoryPromptExcludesCurrentMessage(t *testing.T) {
 	}
 }
 
-func TestSessionACPIDPersists(t *testing.T) {
+func TestSessionRPCIDPersists(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
 	a := &App{Sessions: []*Session{{ID: 2, BotID: 1}}}
-	a.SetSessionACPID(2, "sess-1")
-	if got := a.SessionACPID(2); got != "sess-1" {
-		t.Fatalf("SessionACPID = %q", got)
+	a.SetSessionRPCID(2, "sess-1")
+	if got := a.SessionRPCID(2); got != "sess-1" {
+		t.Fatalf("SessionRPCID = %q", got)
 	}
-	a.SetSessionACPID(2, "")
-	if got := a.SessionACPID(2); got != "" {
-		t.Fatalf("清空后 SessionACPID = %q", got)
+	a.SetSessionRPCID(2, "")
+	if got := a.SessionRPCID(2); got != "" {
+		t.Fatalf("清空后 SessionRPCID = %q", got)
 	}
 }
 

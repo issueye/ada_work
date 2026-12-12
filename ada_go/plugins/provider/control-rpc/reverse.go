@@ -4,7 +4,7 @@ package controlrpc
 //
 // 一端是 seam/host 的 Client/HostInvoker 与 seam/ask 的 Asker,另一端是普通
 // RPC 请求(`fs.read`/`fs.write`/`ask.request`/`notify` 或扩展命名空间方法)。
-// 不再有 ACP 的 `fs/*_text_file` 专名与 terminal/*(terminal 已按 ADR 0026 删除)。
+// 不再有 RPC 的 `fs/*_text_file` 专名与 terminal/*(terminal 已按 ADR 0026 删除)。
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
-// 反向方法名。它们是普通 RPC 方法,不是 ACP 扩展命名空间。
+// 反向方法名。它们是普通 RPC 方法,不是 RPC 扩展命名空间。
 const (
 	// MethodFSRead 读宿主文件;params {sessionId, path, line, limit},结果 {text}。
 	MethodFSRead = "fs.read"

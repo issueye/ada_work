@@ -5,7 +5,7 @@
 ## 1. 范围
 
 ```
-platform/host/cli/        装配类命令:plan / up / inspect / agent / acp / caps / check / serve*
+platform/host/cli/        装配类命令:plan / up / inspect / agent / rpc / caps / check / serve*
 platform/install/cli/     install 家族:verify / install / upgrade / uninstall / list / rollback / repo / update
 cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 ```
@@ -68,12 +68,12 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
 4. **交互式审批已可选**:`provider/approval-cli` 提供 stdin/stdout 审批;默认拒绝人仍是默认策略。
 5. **没有 `ada version`**:宿主版本需由调用方提供。
 6. **`--preset` 按装配基目录加载**:CLI 从 preset 目录向上找 `go.mod`(源码)或 `.ada-base`(发布包)并切到该目录再装配,
-   所以 `ada acp`/`ada agent` 可以在用户工作区目录里被宿主启动,而 preset 里的 `data/`、`workspace/` 仍按包根解析
+   所以 `ada rpc`/`ada agent` 可以在用户工作区目录里被宿主启动,而 preset 里的 `data/`、`workspace/` 仍按包根解析
    (见 [packaging.md](packaging.md) §6)。
-7. **`ada acp` 以进程 cwd 为工作区根**:控制协议是客户端驱动的,宿主把 agent 启动在用户项目目录里;装配前会把
+7. **`ada rpc` 以进程 cwd 为工作区根**:控制协议是客户端驱动的,宿主把 agent 启动在用户项目目录里;装配前会把
    `fs-local.workspace`、`shell-local.workspace` 与两者的 `tmp` 绑到该目录(有 `workspace` 服务时 shell 根仍由链解析),
    这样模型读写的是用户项目,而不是发布包自带的 `workspace/`。
-8. **`ada acp` 认宿主的供应商环境变量**:`ADA_LLM_PROVIDER` / `ADA_LLM_ENDPOINT` / `ADA_LLM_MODEL` /
+8. **`ada rpc` 认宿主的供应商环境变量**:`ADA_LLM_PROVIDER` / `ADA_LLM_ENDPOINT` / `ADA_LLM_MODEL` /
    `ADA_LLM_THINKING`(环境变量解析在 `platform/host/cli`,清单改写只做机械动作,见 `platform/catalog.ApplySwitch`)
    在装配前生效,启停 `llm-openai`/`llm-replay` 并把 `agent-loop` 指到所选模型;不设则跟随 preset(发布 preset 默认回放)。
    `ADA_LLM_THINKING` 写进 `llm-openai.reasoningEffort`,由 provider 作为 `reasoning_effort` 随请求发送;
@@ -81,7 +81,7 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
    回放模式下 `ADA_LLM_MODEL` 只有出现在 preset 的 `models` 列表里才采用,否则回落 preset 默认,
    避免 agent-loop 指向不存在的模型;供应商 id、默认端点与密钥变量名都属于宿主策略,由 host 传入,
    catalog 不读环境变量、也不认识具体 provider。
-9. **`ada acp` 认宿主的机器人权限档位**:`ADA_BOT_PERMISSION`(`read-only` / `workspace-write` /
+9. **`ada rpc` 认宿主的机器人权限档位**:`ADA_BOT_PERMISSION`(`read-only` / `workspace-write` /
    `danger-full-access`)在装配前写进 `sandbox-none.mode`,并据此设置
    `fs-local.allowHost` / `shell-local.allowHost`(只有完全权限打开宿主绝对路径与根外工作目录)
    与 `protectHost`(插件目录禁写);
@@ -90,19 +90,19 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
    空值跟随 preset;未知档位报错,「只读档缺沙箱插件」也报错,不静默降级。
    档位语义与边界见 [seam-sandbox.md](seam-sandbox.md) §4。
 
-10. **`ada acp` 认桌面项目组注入的四个变量**（详见 [tool-team-helper.md](tool-team-helper.md)）：
-    - `ADA_ACP_PLUGIN_DIRS`：额外的插件目录（路径分隔符分隔，最多 32 个）；同 id 的第一份清单优先，
+10. **`ada rpc` 认桌面项目组注入的四个变量**（详见 [tool-team-helper.md](tool-team-helper.md)）：
+    - `ADA_RPC_PLUGIN_DIRS`：额外的插件目录（路径分隔符分隔，最多 32 个）；同 id 的第一份清单优先，
       工作区里的同名插件不会悄悄替换发布 preset；桌面宿主指向工作区的 `.ada/plugins`
       （项目自带的 TS/Go 插件放这里，不进仓库根目录）；单个目录清单非法只跳过并打日志，不拖垮整个进程；
-    - `ADA_ACP_DISABLE_PLUGINS`：逗号分隔的插件 id，在 Plan 前标记 disabled；引用未知 id 直接报错；
-    - `ADA_ACP_MEMORY_FILE`：覆盖 `memory-helper.path`，团队成员指向自己的私有记忆文件；
-    - `ADA_ACP_MCP_FILE`：覆盖 `mcp-client.file`，copy 任务指向副本里的 `.ada/mcp.json`。
+    - `ADA_RPC_DISABLE_PLUGINS`：逗号分隔的插件 id，在 Plan 前标记 disabled；引用未知 id 直接报错；
+    - `ADA_RPC_MEMORY_FILE`：覆盖 `memory-helper.path`，团队成员指向自己的私有记忆文件；
+    - `ADA_RPC_MCP_FILE`：覆盖 `mcp-client.file`，copy 任务指向副本里的 `.ada/mcp.json`。
     这四个变量只由宿主写入，机器人自己的 Env 不能覆盖（`reservedBotEnv`）。
 
-11. **`ada acp` 只跑自研 RPC**（ADR 0026）：命令名 `acp` 是历史命名，协议没有第二份可选——
+11. **`ada rpc` 只跑自研 RPC**（ADR 0026）：命令名 `rpc` 是历史命名，协议没有第二份可选——
     帧是 `{"v":1,"id","m","p"}` / `{"v":1,"id","r"|"e"}` / `{"v":1,"ev","p"}`，
     错误码是 `seamerr` 字符串码（不再抹成 JSON-RPC 数字码），`hello` 取代 `initialize`。
-    `ADA_CONTROL_PROTOCOL` 不再分支：旧桌面可能仍写入该变量，CLI 忽略它。
+    协议唯一：自研 RPC，不再有协议开关。
     入口实现是 `platform/host/rpc`，协议细节见 [rpc-control-layers.md](rpc-control-layers.md)。
 
 ## 5. 下一步

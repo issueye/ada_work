@@ -20,17 +20,17 @@ func TestEnvOverrides(t *testing.T) {
 	home := t.TempDir()
 	memFile := filepath.Join(home, "memory.json")
 	env := map[string]string{
-		"ADA_ACP_MEMORY_FILE":     memFile,
-		"ADA_ACP_DISABLE_PLUGINS": "task-helper, text-helper",
+		"ADA_RPC_MEMORY_FILE":     memFile,
+		"ADA_RPC_DISABLE_PLUGINS": "task-helper, text-helper",
 	}
 	readDirs, writeDirs, err := envOverrides(manifests, func(k string) string { return env[k] })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(readDirs) != 1 || readDirs[0] != filepath.Dir(env["ADA_ACP_MEMORY_FILE"]) {
+	if len(readDirs) != 1 || readDirs[0] != filepath.Dir(env["ADA_RPC_MEMORY_FILE"]) {
 		t.Fatalf("家目录清单应回报所在目录(读): %+v", readDirs)
 	}
-	if len(writeDirs) != 1 || writeDirs[0] != filepath.Dir(env["ADA_ACP_MEMORY_FILE"]) {
+	if len(writeDirs) != 1 || writeDirs[0] != filepath.Dir(env["ADA_RPC_MEMORY_FILE"]) {
 		t.Fatalf("memory 文件所在目录应同时进可写白名单: %+v", writeDirs)
 	}
 	if got := manifests[0].Config["path"]; got != memFile {
@@ -44,7 +44,7 @@ func TestEnvOverrides(t *testing.T) {
 	}
 
 	if _, _, err := envOverrides(manifests, func(k string) string {
-		if k == "ADA_ACP_DISABLE_PLUGINS" {
+		if k == "ADA_RPC_DISABLE_PLUGINS" {
 			return "missing-helper"
 		}
 		return ""
@@ -57,7 +57,7 @@ func TestEnvOverridesMCPFile(t *testing.T) {
 	m := &plugin.Manifest{ID: "mcp-client"}
 	mcpFile := filepath.Join(t.TempDir(), "mcp.json")
 	readDirs, writeDirs, err := envOverrides([]*plugin.Manifest{m}, func(k string) string {
-		if k == "ADA_ACP_MCP_FILE" {
+		if k == "ADA_RPC_MCP_FILE" {
 			return mcpFile
 		}
 		return ""
@@ -85,7 +85,7 @@ func TestLoadExtraPlugins(t *testing.T) {
 	}
 	manifests := []*plugin.Manifest{{ID: "team-extra"}}
 	if err := loadExtraPlugins(&manifests, func(k string) string {
-		if k == "ADA_ACP_PLUGIN_DIRS" {
+		if k == "ADA_RPC_PLUGIN_DIRS" {
 			return dir + string(os.PathListSeparator) + filepath.Join(dir, "missing")
 		}
 		return ""
@@ -98,7 +98,7 @@ func TestLoadExtraPlugins(t *testing.T) {
 
 	manifests = []*plugin.Manifest{{ID: "other"}}
 	if err := loadExtraPlugins(&manifests, func(k string) string {
-		if k == "ADA_ACP_PLUGIN_DIRS" {
+		if k == "ADA_RPC_PLUGIN_DIRS" {
 			return dir
 		}
 		return ""
@@ -118,7 +118,7 @@ func TestLoadExtraPlugins(t *testing.T) {
 	}
 	manifests = []*plugin.Manifest{{ID: "other"}}
 	if err := loadExtraPlugins(&manifests, func(k string) string {
-		if k == "ADA_ACP_PLUGIN_DIRS" {
+		if k == "ADA_RPC_PLUGIN_DIRS" {
 			return bad
 		}
 		return ""

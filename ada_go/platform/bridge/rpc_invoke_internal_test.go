@@ -1,7 +1,7 @@
 package bridge
 
 // ada:host.invoke 的内部测试:会话绑定、参数校验与阻塞期心跳。
-// 这里直接调用 hostAcpInvoke,避免为了心跳去等 20 秒。
+// 这里直接调用 hostRPCInvoke,避免为了心跳去等 20 秒。
 
 import (
 	"context"
@@ -11,24 +11,24 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
-	acp "github.com/issueye/ada_go_v2/plugins/seam/host"
+	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
 	tools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-type blockingACP struct {
+type blockingRPC struct {
 	delay  time.Duration
 	method string
 	params map[string]any
 }
 
-func (b *blockingACP) Capabilities() acp.Capabilities {
-	return acp.Capabilities{}
+func (b *blockingRPC) Capabilities() rpc.Capabilities {
+	return rpc.Capabilities{}
 }
-func (b *blockingACP) ReadTextFile(context.Context, string, string, int, int) (string, error) {
+func (b *blockingRPC) ReadTextFile(context.Context, string, string, int, int) (string, error) {
 	return "", nil
 }
-func (b *blockingACP) WriteTextFile(context.Context, string, string, string) error { return nil }
-func (b *blockingACP) Invoke(ctx context.Context, sessionID, method string, params map[string]any, out any) error {
+func (b *blockingRPC) WriteTextFile(context.Context, string, string, string) error { return nil }
+func (b *blockingRPC) Invoke(ctx context.Context, sessionID, method string, params map[string]any, out any) error {
 	b.method, b.params = method, params
 	select {
 	case <-time.After(b.delay):
@@ -46,15 +46,15 @@ func (b *blockingACP) Invoke(ctx context.Context, sessionID, method string, para
 	return nil
 }
 
-func TestHostAcpInvokeBindsSessionAndHeartbeats(t *testing.T) {
-	old := acpInvokeHeartbeat
-	acpInvokeHeartbeat = 5 * time.Millisecond
-	defer func() { acpInvokeHeartbeat = old }()
+func TestHostRPCInvokeBindsSessionAndHeartbeats(t *testing.T) {
+	old := rpcInvokeHeartbeat
+	rpcInvokeHeartbeat = 5 * time.Millisecond
+	defer func() { rpcInvokeHeartbeat = old }()
 
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	reg := acp.NewRegistry()
-	fake := &blockingACP{delay: 30 * time.Millisecond}
+	reg := rpc.NewRegistry()
+	fake := &blockingRPC{delay: 30 * time.Millisecond}
 	if _, err := reg.Set(fake); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestHostAcpInvokeBindsSessionAndHeartbeats(t *testing.T) {
 	defer func() { _ = dispose(context.Background()) }()
 
 	call := tools.CallInfo{ID: "call-1", SessionID: "sess-1"}
-	out, err := hostAcpInvoke(context.Background(), reg, toolsReg, call, true,
+	out, err := hostRPCInvoke(context.Background(), reg, toolsReg, call, true, "sess-1",
 		"bot.list", `{"x":1}`, "等待 小张 完成…")
 	if err != nil {
 		t.Fatalf("invoke 失败: %v", err)
@@ -95,12 +95,12 @@ func TestHostAcpInvokeBindsSessionAndHeartbeats(t *testing.T) {
 	}
 
 	// 参数自带 sessionId:拒绝;由端点统一注入。
-	if _, err := hostAcpInvoke(context.Background(), reg, toolsReg, call, true,
+	if _, err := hostRPCInvoke(context.Background(), reg, toolsReg, call, true, "sess-1",
 		"bot.list", `{"sessionId":"fake"}`, ""); err == nil {
 		t.Fatal("自带 sessionId 应被拒绝")
 	}
-	// 没有当前工具调用:拒绝,不能凭空发扩展请求。
-	if _, err := hostAcpInvoke(context.Background(), reg, toolsReg, tools.CallInfo{}, false,
+	// 没有当前工具调用且 ctx 上没有会话:拒绝,不能凭空发扩展请求。
+	if _, err := hostRPCInvoke(context.Background(), reg, toolsReg, tools.CallInfo{}, false, "",
 		"bot.list", "{}", ""); err == nil || !strings.Contains(err.Error(), "缺少会话") {
 		t.Fatalf("无会话应拒绝: %v", err)
 	}

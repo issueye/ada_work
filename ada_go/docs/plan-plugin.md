@@ -66,7 +66,7 @@ plugin:plan/updated 会话事件
 
 实时执行与 `session.load(history=true)` 回放走同一份 `control.Update`：回放时
 `LoadReply.updates` 里同样带 `plugin:plan/updated`，宿主不需要第二套解析。
-不再有 ACP 的 `plan` / `entries` 形状转换（`control-acp`/`acpmap` 已按 ADR 0026 删除）。
+不再有 RPC 的 `plan` / `entries` 形状转换（`control-rpc`/`rpcmap` 已按 ADR 0026 删除）。
 
 ## 5. 接入方式
 
@@ -115,7 +115,7 @@ cd ../ada_chat; go test ./internal/bot -run TestRPCUpdateUsageContextPlan
 - `plan_set/update/show` 与事件落盘、越界/非法参数、缺失会话上下文（TS 实现在 bridge 测试里）；
 - 注入位置（system 消息在渲染结果的末尾、最后一条 user 消息之后）与只注入一次；
 - `plugin:plan/updated` 经 `control.Update` 与 RPC 事件到桌面任务面板的映射；
-- `TestRPCServe` 覆盖真实 `ada acp` 进程上的 hello / session.create / session.cancel / session.list 闭环。
+- `TestRPCServe` 覆盖真实 `ada rpc` 进程上的 hello / session.create / session.cancel / session.list 闭环。
 
 ## 8. 边界
 

@@ -43,6 +43,38 @@ func finishCopyTask(t *testing.T, a *App, task *TeamTask, text string) {
 	a.BotTurnDone(task.BotID, lastTurnID(s), text)
 }
 
+// TestReadOnlyCopyTaskSkipsAudit 守住只读任务不回写、不审计副本：
+// 副本里的系统缓存/临时文件不应变成「写集外」噪声。
+func TestReadOnlyCopyTaskSkipsAudit(t *testing.T) {
+	a, tm, leader, member, _ := copyTaskFixture(t)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "只读任务", "x", "", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.CopyPath == "" {
+		t.Fatal("只读任务也应有副本")
+	}
+	// 模拟成员在副本里写出的系统缓存路径（报告里的噪声来源）。
+	junk := filepath.Join(task.CopyPath, "%SystemDrive%", "ProgramData", "Microsoft", "Windows", "Caches")
+	if err := os.MkdirAll(junk, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(junk, "cversions.2.db"), []byte("cache"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	finishCopyTask(t, a, task, "完成")
+	if task.Status != TeamTaskDone {
+		t.Fatalf("只读任务应正常完成: %+v", task)
+	}
+	if task.MergeStatus != TeamMergeNoChange || len(task.OutOfScope) != 0 {
+		t.Fatalf("只读任务不应产生写集外审计: %+v", task)
+	}
+	if _, err := os.Stat(task.CopyPath); !os.IsNotExist(err) {
+		t.Fatalf("只读任务的副本应被清理: %v", err)
+	}
+}
+
 func TestCopyTaskAppliesChanges(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
 	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改登录页", "x", "", false, nil)

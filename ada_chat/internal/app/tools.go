@@ -72,7 +72,7 @@ const (
 	PartReasoning
 	PartTool
 	// PartContext 是运行中插入的用户上下文；它只用于展示，文本已通过
-	// ACP session/inject 写进 agent 会话。
+	// RPC session/inject 写进 agent 会话。
 	PartContext
 )
 
@@ -92,7 +92,7 @@ type InjectedContext struct {
 // ToolID 只在 PartTool 上有值；Open 只用于思考块与上下文注入行的展开状态。
 //
 // PartContext 的 Text 是来源标签（如「来自 小B」），Detail 才是插进这一轮的正文：
-// 正文已经通过 ACP session/inject 交给 agent，这里留一份是为了让用户回看。
+// 正文已经通过 RPC session/inject 交给 agent，这里留一份是为了让用户回看。
 type Part struct {
 	Kind   PartKind `json:"kind"`
 	Text   string   `json:"text,omitempty"`

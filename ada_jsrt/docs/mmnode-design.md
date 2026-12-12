@@ -99,7 +99,7 @@
 - **不做包管理器**：没有 `npm i`、没有 lockfile、没有 `package.json` 解析；
 - **不做 REPL / 调试器**：没有 `--inspect`，调试靠 `console` + IPC 日志；
 - **不做 agent**：没有 kernel/preset/fiber/seam/policy；`ada:*` 一律不可用（`check` 给 `node:*` 迁移提示）；
-- **不做新宿主协议**：对外仍然只有 ACP。mmnode IPC 是**父子进程通道**，不替代 ACP，
+- **不做新宿主协议**：对外仍然只有 RPC。mmnode IPC 是**父子进程通道**，不替代 RPC，
   也不把 agent 语义塞进执行层；
 - **不做沙箱**：与 `go run` 同级信任；跑不可信代码请用子进程 + OS 隔离。
 
@@ -521,7 +521,7 @@ export * from "./<用户入口>";
 | `node:http`/`https`/`dns`/`net`/`tls` | ✅ P2(2026-12-09) | `nodehost`(ADR 0028)提供 HTTPDo/DNSLookup/NetDial/TLSDial;`net.createServer`/https 服务端仍不可用 |
 | `fetch` | ✅ P2(2026-12-09) | 出口判定是 `Host.HTTPDo`/`NetDial`/`TLSDial`(nodehost)或 `NetPermission` |
 | `mmnode:ipc` | ✅（`serve`/嵌入） | §4.11 |
-| `ada:plan`/`session`/`llm`/`tools`/`subagent`/`jobs`/`acp`/`prompt`/`ask` | ❌ | 不注册；`check` 报「这是 agent 能力」 |
+| `ada:plan`/`session`/`llm`/`tools`/`subagent`/`jobs`/`rpc`/`prompt`/`ask` | ❌ | 不注册；`check` 报「这是 agent 能力」 |
 | `node:tty` / `worker_threads` / `vm` / `inspector` / `cluster` | ❌ | 与 `nodemods` 一致，不伪造 |
 
 ### 4.8 权限与默认值
@@ -820,11 +820,11 @@ Open(ctx context.Context, cmd Command) (Session, error)
 
 **协议只有一份**（决策 7）：`ada_go/plugins/provider/jsonrpc2` 按
 [ADR 0025](../../ada_go/docs/adr/0025-ipc-jsonrpc-consolidation.md) 删除，改为
-`ada_jsrt/ipc`；`host/acp/serve.go`、`control-acp` 与它的测试改 import。ACP 的线格式与
-mmnode IPC **仍然是两套语义**（ACP 是 agent 会话协议，mmnode IPC 是脚本 RPC），
+`ada_jsrt/ipc`；`host/rpc/serve.go`、`control-rpc` 与它的测试改 import。RPC 的线格式与
+mmnode IPC **仍然是两套语义**（RPC 是 agent 会话协议，mmnode IPC 是脚本 RPC），
 但**编解码只有一份**，行上限/容错/错误码不会漂移。
 
-对外仍然只有 ACP：如果 worker 暴露的方法列表要给桌面看，走 `control-acp` 的扩展命名空间，
+对外仍然只有 RPC：如果 worker 暴露的方法列表要给桌面看，走 `control-rpc` 的扩展命名空间，
 **不新增第二个宿主协议**。
 
 ### 4.12 `mmnode build`（产物当插件 artifact，顺带生成清单）
@@ -871,7 +871,7 @@ mmnode IPC **仍然是两套语义**（ACP 是 agent 会话协议，mmnode IPC �
 | D9 | **`ada:*` 一个都不给**，文件走 `node:fs` | 提供 `ada:fs/shell/store/secrets` 子集 | 决策 3；两套路径语义（虚拟 + `os.Root`）会让脚本和审计都难对齐；`check` 给迁移表 |
 | D10 | `check` 做静态体检 | 只靠运行时 `EvalError`/链接失败 | 规范条款应在跑之前报 |
 | D11 | `build --for-plugin` 产物直接可当插件 artifact | 只支持 run | 决策 4；同一份 TS 能先本地跑、再进插件，闭环才成立 |
-| D12 | IPC 用 **JSON-RPC 2.0 NDJSON over stdio** | ① 自定义二进制帧 ② 复用 ACP ③ TCP/命名管道 | ① 跨边界只传 JSON，帧要可读可调试；② ACP 是 agent 会话协议，塞脚本 RPC 会把控制面搞混；③ 跨平台 + 安全面更大，v1 不需要 |
+| D12 | IPC 用 **JSON-RPC 2.0 NDJSON over stdio** | ① 自定义二进制帧 ② 复用 RPC ③ TCP/命名管道 | ① 跨边界只传 JSON，帧要可读可调试；② RPC 是 agent 会话协议，塞脚本 RPC 会把控制面搞混；③ 跨平台 + 安全面更大，v1 不需要 |
 | D13 | 一份 JS API，两种传输（stdio / inproc） | 只做 stdio | 嵌入场景（单二进制、桌面）不该被迫起进程；传输差异藏在 Go 侧 |
 | D14 | IPC 默认「子不能调父」 | 默认全开 | 与 `caps` 同思路：能力要声明；白名单在握手里下发、父侧每次复核 |
 | D15 | `serve` 模式 `console` → stderr | 让 stdout 同时承载帧和日志 | 会污染协议，解析必然出事故 |
@@ -887,7 +887,7 @@ mmnode IPC **仍然是两套语义**（ACP 是 agent 会话协议，mmnode IPC �
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | **P0 最小闭环** ✅ | `mmnode` 包（New/Run/Options/合成入口/Host 通用面/产物与清单草稿）、`cmd/mmnode run|check|build|version`、`loader.go`、A1（`process.js`）、A2（`Host.Print`）、A6（Resident 回调修复） | ✅ 跑通「console.log + `main(ctx,args)` + `process.exit(3)` + 顶层 await + 相对导入多文件」；`--` 传参；堆栈映射回 `.ts`；`build` 产物 `ParseArtifact` 通过；`go test ./...` 与 `-race` 全绿 |
-| **P1 IPC + 契约收口** | ✅ **IPC 半程已落地**(2026-12-09):`ipc/` 包、`mmnode:ipc`、`mmnode serve`(stdio)、inproc 直连、`Worker`/`Spawn`、握手/取消/关闭/限额;  ⬜ **未做**:ADR 0024 `Shell.Open`(seam + `shell-local` + 4 个 policy + 3 处 fake)。ADR 0025 的「删 `provider/jsonrpc2`、改 import」已由 ADR 0026 S4 提前完成(见 ADR 0025 §7.2) | ✅ 父进程 spawn → 握手 → `Call` handler → handler 回调 `host/*` → 超时/cancel/关闭/退出码全通(stdio 与 inproc 同一组断言);stdout 只走帧(console 一律 stderr);`go test ./...` 与 `-race` 全绿。⬜ 待:父侧接入 `seam/shell` 后 `ada acp` 的端到端用例 + `guard.ps1` |
+| **P1 IPC + 契约收口** | ✅ **IPC 半程已落地**(2026-12-09):`ipc/` 包、`mmnode:ipc`、`mmnode serve`(stdio)、inproc 直连、`Worker`/`Spawn`、握手/取消/关闭/限额;  ⬜ **未做**:ADR 0024 `Shell.Open`(seam + `shell-local` + 4 个 policy + 3 处 fake)。ADR 0025 的「删 `provider/jsonrpc2`、改 import」已由 ADR 0026 S4 提前完成(见 ADR 0025 §7.2) | ✅ 父进程 spawn → 握手 → `Call` handler → handler 回调 `host/*` → 超时/cancel/关闭/退出码全通(stdio 与 inproc 同一组断言);stdout 只走帧(console 一律 stderr);`go test ./...` 与 `-race` 全绿。⬜ 待:父侧接入 `seam/shell` 后 `ada rpc` 的端到端用例 + `guard.ps1` |
 | **P2 能力面** | ✅ `check` 全量(2026-12-09);✅ 缓存(`--cache`);✅ `import()`(A3);✅ 网络 provider 下沉(`nodehost`,ADR 0028);✅ stdin(异步 `Host.StdinRead` + 最小 Readable,serve 模式不提供);✅ `--watch`(ADR 0029:ticker 采样 + 整进程重跑) —— **P2 完成** | ✅ `mmnode check` 报出 CJS/动态代码问题并带行列,有任一问题按 1 退出(CI 不静默放行);未完成的四项仍按原验收 |
 | **P3 收口** | ✅ `--list-tools/--list-services`(2026-12-09);✅ 示例(`examples/mmnode/`);✅ CI job(`.github/workflows/libs.yml` 的三平台 `CGO_ENABLED=0` 交叉编译 + 示例 `check`);✅ **`ada_chat` 进程管理器接 worker**(2026-12-09:`internal/bot/worker.go`) | ✅ 三平台 `CGO_ENABLED=0` 构建(linux/amd64、darwin/arm64、windows/amd64 实测通过);✅ 崩溃退出按退避重启、主动停止不重启、连续失败熔断(`TestWorkerManagerRestartsAfterCrash` / `TestWorkerManagerCallAndStop` / `TestWorkerManagerExhausts`) |
 
@@ -972,7 +972,7 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 
 **仍待定**（都不阻塞 P0）：
 
-1. **`ada_chat` 的 ACP 客户端是否同批换 `ipc`**：ADR 0025 取「本期不动，只改注释指向」——
+1. **`ada_chat` 的 RPC 客户端是否同批换 `ipc`**：ADR 0025 取「本期不动，只改注释指向」——
    它是独立 module、不依赖 `ada_go`，为一行 `maxLine` 改依赖收益为负。等它接 worker 时再统一。
 2. **`Session` 的空闲上限与整包上限**：ADR 0024 取「`Timeout` = 空闲上限、不适用 4 MiB 整包上限」，
    总时长交给调用方 ctx；如果实测发现泄漏型会话常见，再补 `MaxSessionBytes`。

@@ -1,6 +1,6 @@
 // bot_ops.go 是桌面宿主提供给 agent 的机器人操作:列表、跨机器人发消息与新建机器人。
 //
-// 这些方法都只能在 UI 线程调用(由 ACP 反向请求经 App.OnUI 投递),因为
+// 这些方法都只能在 UI 线程调用(由 RPC 反向请求经 App.OnUI 投递),因为
 // 会话、消息与 nextID 都由 UI 线程独占;工具层只拿到返回的快照。
 package app
 
@@ -165,42 +165,17 @@ func (a *App) SendBotMessage(fromID, fromSessionID, toID int, text string, newSe
 	body := "【来自 " + from.Name + "】" + text
 	res := BotSendResult{To: botOpsInfo(a, to, false), SessionID: s.ID, Waiting: await}
 
-	// 先尝试注入,而不是先看 s.Running() 再决定:
-	//
-	// s.Running() 只认「最后一条消息是正在生成的 assistant」,而目标常常处于
-	// 「刚被唤醒、正在等模型第一步」或「工具执行中、最后一条还是 user」——
-	// 这些时候回合是活的、可以注入,单看消息形态却会判成 false,
-	// 于是消息被当成新一轮发出去或排进队列,用户还得手动点「插入」。
-	// 顺序改成:能注入就注入(回合还在);不能注入才发新一轮。
-	injected := false
-	if err := a.InsertContext(s.ID, body, "来自 "+from.Name); err == nil {
-		injected = true
-		s.Updated = a.now()
-		a.persist()
-		if await {
-			turn := lastTurnID(s)
-			a.bindWaitTurn(wait.ID, turn)
-			a.wakeIfTurnFinished(toID, s, turn)
-		}
-	}
-	if !injected {
-		if s.Running() {
-			// 回合在跑但 agent 不支持 session/inject:排进待发送,本轮结束后由
-			// drainQueue 发出。排队消息带等待标记,绑定到某一轮之后才可能唤醒发起方。
-			s.enqueue(body, wait.ID)
-			s.Updated = a.now()
-			a.persist()
-			res.Queued = true
-		} else {
-			a.sendText(s, body, nil)
-			if await {
-				turn := lastTurnID(s)
-				a.bindWaitTurn(wait.ID, turn)
-				// 发送当场失败(进程没起来/没有引擎)时这一轮已经结束;
-				// 此刻绑定后再唤醒一次,免得发起方等到 TTL 超时。
-				a.wakeIfTurnFinished(toID, s, turn)
-			}
-		}
+	// 投递原语与总线 auto 共用（见 bus.go 的 deliverToBotSession）：先尝试注入，
+	// 不能注入时忙/已有用户排队则排队，否则开新一轮。这里只额外负责
+	// 「等待唤醒」的轮次绑定；排队消息的绑定由 drainQueue 按 tag 完成。
+	queued := a.deliverToBotSession(s, body, "来自 "+from.Name, wait.ID)
+	res.Queued = queued
+	if await && !queued {
+		turn := lastTurnID(s)
+		a.bindWaitTurn(wait.ID, turn)
+		// 发送当场失败(进程没起来/没有引擎)时这一轮已经结束;
+		// 此刻绑定后再唤醒一次,免得发起方等到 TTL 超时。
+		a.wakeIfTurnFinished(toID, s, turn)
 	}
 	// 用户不在目标会话上时给未读标记,让侧栏能提示收到跨机器人消息。
 	if s.ID != a.ActiveID {

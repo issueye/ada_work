@@ -15,7 +15,7 @@
 
 | 程序 | 读取的文件 | 说明 |
 | --- | --- | --- |
-| `ada`(CLI,含 `ada acp`) | `./.env` | 相对当前工作目录;在发布包根运行即为包根文件 |
+| `ada`(CLI,含 `ada rpc`) | `./.env` | 相对当前工作目录;在发布包根运行即为包根文件 |
 | `ADA_ENV_FILE` | 指向的文件 | 设置后**只**读它(CI/测试用临时环境) |
 
 优先级(高 → 低):
@@ -24,7 +24,7 @@
 2. 后加载的文件覆盖先加载的文件(`denv.Apply` 支持多文件叠加);
 3. 文件里的值。
 
-CLI 只读 cwd 的 `.env`:发布包里请从包根启动 `ada acp`;桌面壳(ada_chat)启动 agent 时
+CLI 只读 cwd 的 `.env`:发布包里请从包根启动 `ada rpc`;桌面壳(ada_chat)启动 agent 时
 把工作目录设成用户项目,工作区是被 agent 读写的不可信输入,不能让仓库里的 `.env` 改写
 模型端点或密钥 —— 桌面场景应当用 `seam/secrets` 或机器人环境变量提供密钥。
 
@@ -66,7 +66,7 @@ ADA_SECRET_DEEPSEEK_API_KEY=sk-...
 ```
 
 - CLI 直接生效:`ada agent --preset presets/agent-release.preset.json -message "..."`;
-- 桌面壳:ada_chat 启动的 `ada acp` 用**机器人环境变量**或 `seam/secrets` 拿 key,
+- 桌面壳:ada_chat 启动的 `ada rpc` 用**机器人环境变量**或 `seam/secrets` 拿 key,
   不读工作区里的 `.env`(工作区是 agent 读写范围,属不可信输入);
 - 想换一份环境:设 `ADA_ENV_FILE=/path/to/other.env`(只读它,不再读默认文件)。
 

@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// Capabilities 是 agent 在 ACP initialize 扩展里报告的能力清单。
+// Capabilities 是 agent 在 RPC initialize 扩展里报告的能力清单。
 //
 // 它只描述 agent 进程装了哪些工具与插件;技能属于工作区,由 Skills 单独扫描。
-// nil 表示对端没有报告(非 ada 的 ACP agent),界面显示「未知」而不是 0。
+// nil 表示对端没有报告(非 ada 的 RPC agent),界面显示「未知」而不是 0。
 type Capabilities struct {
 	Tools   []string `json:"tools,omitempty"`
 	Plugins []string `json:"plugins,omitempty"`

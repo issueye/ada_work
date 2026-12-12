@@ -41,7 +41,7 @@ plugins/provider/sandbox-none/  后端:policy-only(只在策略层限制,Enforce
 
 ## 4. 宿主按机器人设置模式(`ADA_BOT_PERMISSION`)
 
-桌面宿主(ada_chat)给每个机器人选一档权限,以环境变量 `ADA_BOT_PERMISSION` 传给 `ada acp`:
+桌面宿主(ada_chat)给每个机器人选一档权限,以环境变量 `ADA_BOT_PERMISSION` 传给 `ada rpc`:
 
 | 档位 | 模式 | 实际约束 |
 |---|---|---|

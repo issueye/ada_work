@@ -12,6 +12,7 @@ package app
 import (
 	"errors"
 	"syscall"
+	"unsafe"
 )
 
 // processAlive 报告 pid 是否仍是活进程。
@@ -37,6 +38,15 @@ func processAlive(pid int) (alive, known bool) {
 		if errors.Is(err, errInvalidParameter) || errors.Is(err, errNotFound) {
 			return false, true
 		}
+		// 访问被拒不一定意味着「还活着」:PID 可能已被受保护进程复用,
+		// 也可能刚结束的进程对象还没回收。用进程快照做第二判据:
+		// 快照里没有这个 PID 就是确定已死,不能拿「判不掉」挡用户 24 小时。
+		const errAccessDenied = syscall.Errno(5)
+		if errors.Is(err, errAccessDenied) {
+			if found, snapOK := pidInSnapshot(pid); snapOK {
+				return found, true
+			}
+		}
 		return false, false
 	}
 	defer syscall.CloseHandle(h)
@@ -45,4 +55,22 @@ func processAlive(pid int) (alive, known bool) {
 		return false, false
 	}
 	return code == stillActive, true
+}
+
+// pidInSnapshot 用 Toolhelp 进程快照确认 PID 是否存在。
+// 第一个返回值是「快照里有这个 PID」;第二个 false 表示快照本身取不到。
+func pidInSnapshot(pid int) (found, known bool) {
+	h, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false, false
+	}
+	defer syscall.CloseHandle(h)
+	var entry syscall.ProcessEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	for err := syscall.Process32First(h, &entry); err == nil; err = syscall.Process32Next(h, &entry) {
+		if int(entry.ProcessID) == pid {
+			return true, true
+		}
+	}
+	return false, true
 }

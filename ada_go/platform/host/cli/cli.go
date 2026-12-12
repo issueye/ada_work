@@ -45,7 +45,7 @@ func Run(args []string, out, errOut io.Writer) int {
 
 // RunWithIO 与 Run 相同,但显式注入标准输入。
 //
-// 只有流式命令(acp)会读 in;其余命令忽略它。单独暴露是为了让测试
+// 只有流式命令(rpc)会读 in;其余命令忽略它。单独暴露是为了让测试
 // 不必替换 os.Stdin。
 //
 // 命令结束时恢复进入前的 cwd:装配基目录的切换只服务于本命令内的资源解析,
@@ -70,8 +70,8 @@ func RunWithIO(args []string, in io.Reader, out, errOut io.Writer) int {
 		return cmdInspect(args[1:], out, errOut)
 	case "agent":
 		return cmdAgent(args[1:], out, errOut)
-	case "acp":
-		return cmdACP(args[1:], in, out, errOut)
+	case "rpc":
+		return cmdRPC(args[1:], in, out, errOut)
 	case "verify":
 		return inst.Verify(args[1:], out, errOut)
 	case "install":
@@ -111,7 +111,7 @@ func usage(w io.Writer) {
   ada up      <插件目录|--preset 文件>
   ada inspect <插件目录|--preset 文件> [-json] [-chain]
   ada agent   <插件目录|--preset 文件> -message <文本> [-workspace <id>] [-json]
-  ada acp     <插件目录|--preset 文件>
+  ada rpc     <插件目录|--preset 文件>
   ada verify  <插件目录> [-keys 密钥文件] [-require-signature]
   ada install <插件目录> -dest <安装根> [-keys 密钥文件] [-require-signature] [-yes]
   ada list    -dest <安装根>
@@ -125,7 +125,7 @@ func usage(w io.Writer) {
   ada serve   -root <目录> -addr <地址> [-token <token>] [-rate-limit N]
   ada update  <插件 id> -repo <仓库目录> |-repo-url <索引 URL> -dest <安装根> [-keys 密钥文件] [-require-signature] [-require-repo-signature] [-yes]
 
-acp 在 stdin/stdout 上说自研 RPC 控制协议(ADR 0026;ACP 已删除);
+rpc 在 stdin/stdout 上说自研 RPC 控制协议(ADR 0026);
 stdout 只输出协议消息,日志一律走 stderr。
 
 退出码:0=成功,1=计划不可执行/装配或校验失败,2=用法错误。
@@ -134,7 +134,7 @@ stdout 只输出协议消息,日志一律走 stderr。
 
 // targetFlagParser 是「目录 | --preset」这套目标参数的唯一声明。
 //
-// 所有装配类命令（plan/up/inspect/agent/acp/caps/check）共用它：参数的形状是数据，
+// 所有装配类命令（plan/up/inspect/agent/rpc/caps/check）共用它：参数的形状是数据，
 // 不再每条命令各写一遍遍历循环。
 var targetFlagParser = cli.New(
 	cli.Flag{Name: "-json"},
@@ -519,11 +519,11 @@ func cmdVersion(out io.Writer) int {
 	return 0
 }
 
-// cmdACP 在 stdin/stdout 上跑自研 RPC(ADR 0026):装配 preset 后交给 host/rpc。
+// cmdRPC 在 stdin/stdout 上跑自研 RPC(ADR 0026):装配 preset 后交给 host/rpc。
 //
-// ACP 适配层已删除,协议唯一;ADA_CONTROL_PROTOCOL 仍被桌面写入,但这里不再分支。
+// 旧协议适配层已删除，协议唯一。
 // stdout 只放协议消息;日志/警告/装配输出全部走 stderr,避免污染协议流。
-func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
+func cmdRPC(args []string, in io.Reader, out, errOut io.Writer) int {
 	t := parseTarget(args)
 	if t.bad != "" {
 		fmt.Fprintln(errOut, t.bad)
@@ -559,14 +559,14 @@ func cmdACP(args []string, in io.Reader, out, errOut io.Writer) int {
 	applySkillScopes(manifests, scopes, readDirs, writeDirs, func(format string, args ...any) {
 		fmt.Fprintf(errOut, "技能作用域: "+format+"\n", args...)
 	})
-	// 宿主给每个机器人选的权限档位在 acp 命令下生效:它必须真的改变沙箱模式,
+	// 宿主给每个机器人选的权限档位在 rpc 命令下生效:它必须真的改变沙箱模式,
 	// 否则界面上的三档只是装饰。
 	if err := permissionOverride(manifests, os.Getenv); err != nil {
 		fmt.Fprintln(errOut, "机器人权限覆盖失败:", err)
 		return 1
 	}
-	// 宿主的供应商选择(ada_chat 的模型设置)在 acp 命令下也生效:
-	// 不读这套环境变量时,acp-release 的 llm-replay 会一直用回放脚本作答。
+	// 宿主的供应商选择(ada_chat 的模型设置)在 rpc 命令下也生效:
+	// 不读这套环境变量时,rpc-release 的 llm-replay 会一直用回放脚本作答。
 	if err := providerOverride(manifests, os.Getenv); err != nil {
 		fmt.Fprintln(errOut, "供应商覆盖失败:", err)
 		return 1
@@ -598,7 +598,7 @@ func loadExtraPlugins(manifests *[]*plugin.Manifest, getenv func(string) string)
 	if getenv == nil {
 		return nil
 	}
-	raw := strings.TrimSpace(getenv("ADA_ACP_PLUGIN_DIRS"))
+	raw := strings.TrimSpace(getenv("ADA_RPC_PLUGIN_DIRS"))
 	if raw == "" {
 		return nil
 	}
@@ -610,7 +610,7 @@ func loadExtraPlugins(manifests *[]*plugin.Manifest, getenv func(string) string)
 	}
 	for i, dir := range strings.Split(raw, string(os.PathListSeparator)) {
 		if i >= 32 {
-			return fmt.Errorf("ADA_ACP_PLUGIN_DIRS 最多 32 个目录")
+			return fmt.Errorf("ADA_RPC_PLUGIN_DIRS 最多 32 个目录")
 		}
 		dir = strings.TrimSpace(dir)
 		if dir == "" {
@@ -681,7 +681,7 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 }
 
 // envOverrides 处理桌面宿主按进程注入的绝对路径覆盖(前四个分别覆盖 memory-helper.path、
-// mcp-client.file、task-helper.file、schedule-helper.file;ADA_ACP_DISABLE_PLUGINS 是逗号
+// mcp-client.file、task-helper.file、schedule-helper.file;ADA_RPC_DISABLE_PLUGINS 是逗号
 // 分隔的插件 id,装配前标记 disabled),并返回这些文件所在的目录。
 // 它们都是家目录里的清单:agent 的 cwd 是项目目录,不在 /workspace 下,必须绝对路径。
 // 返回值是**两组目录**(读/写分开):memory、tasks、schedules 由插件经 ada:fs 读写,
@@ -725,7 +725,7 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (rea
 			}
 		}
 	}
-	raw := strings.TrimSpace(getenv("ADA_ACP_DISABLE_PLUGINS"))
+	raw := strings.TrimSpace(getenv("ADA_RPC_DISABLE_PLUGINS"))
 	if raw == "" {
 		return readDirs, writeDirs, nil
 	}
@@ -741,7 +741,7 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (rea
 			continue
 		}
 		if !known[id] {
-			return readDirs, writeDirs, fmt.Errorf("ADA_ACP_DISABLE_PLUGINS 引用了不存在的插件 %q", id)
+			return readDirs, writeDirs, fmt.Errorf("ADA_RPC_DISABLE_PLUGINS 引用了不存在的插件 %q", id)
 		}
 		for _, m := range manifests {
 			if m != nil && m.ID == id {
@@ -776,10 +776,10 @@ const (
 	SkillTeamEnv = "ADA_SKILL_TEAM"
 	// 四个 Home*Env 指向家目录里的清单:agent 的 cwd 是项目目录,
 	// 这些文件不在 /workspace 下,插件必须拿绝对路径。
-	HomeMemoryEnv    = "ADA_ACP_MEMORY_FILE"
-	HomeMCPEnv       = "ADA_ACP_MCP_FILE"
-	HomeTasksEnv     = "ADA_ACP_TASKS_FILE"
-	HomeSchedulesEnv = "ADA_ACP_SCHEDULES_FILE"
+	HomeMemoryEnv    = "ADA_RPC_MEMORY_FILE"
+	HomeMCPEnv       = "ADA_RPC_MCP_FILE"
+	HomeTasksEnv     = "ADA_RPC_TASKS_FILE"
+	HomeSchedulesEnv = "ADA_RPC_SCHEDULES_FILE"
 )
 
 // skillScopes 是算出来的作用域目录(plugin 由清单逐个给,这里只给前四层)。

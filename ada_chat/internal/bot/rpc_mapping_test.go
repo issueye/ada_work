@@ -10,22 +10,22 @@ import (
 	"ada_chat/internal/app"
 )
 
-func TestACPArgs(t *testing.T) {
+func TestRPCArgs(t *testing.T) {
 	s := &Supervisor{app: &app.App{Prefs: app.Prefs{AgentPreset: `C:\preset.json`}}}
-	got := s.acpArgs()
-	if len(got) != 3 || got[0] != "acp" || got[1] != "--preset" || got[2] != `C:\preset.json` {
+	got := s.rpcArgs()
+	if len(got) != 3 || got[0] != "rpc" || got[1] != "--preset" || got[2] != `C:\preset.json` {
 		t.Fatalf("默认启动参数不符: %+v", got)
 	}
 
-	s.args = []string{"acp", "--preset", "custom.json"}
-	got = s.acpArgs()
+	s.args = []string{"rpc", "--preset", "custom.json"}
+	got = s.rpcArgs()
 	if len(got) != 3 || got[2] != "custom.json" {
 		t.Fatalf("ADA_BOT_RUNTIME_ARGS 应覆盖默认参数: %+v", got)
 	}
 
 	s.args = nil
 	s.app.Prefs.AgentPreset = ""
-	if got := s.acpArgs(); got != nil {
+	if got := s.rpcArgs(); got != nil {
 		t.Fatalf("没有 preset/args 时应返回 nil: %+v", got)
 	}
 }

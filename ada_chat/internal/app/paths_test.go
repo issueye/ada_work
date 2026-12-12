@@ -44,9 +44,9 @@ func TestResolveAgentPreset(t *testing.T) {
 	t.Setenv("ADA_GO_AGENT_PRESET", "")
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")
-	preset := filepath.Join(root, "presets", "acp-release.preset.json")
+	preset := filepath.Join(root, "presets", "rpc-release.preset.json")
 	writeFile(t, preset)
-	got := resolveAgentPreset(filepath.Join(root, "old", "presets", "acp-release.preset.json"), bin)
+	got := resolveAgentPreset(filepath.Join(root, "old", "presets", "rpc-release.preset.json"), bin)
 	if got != preset {
 		t.Fatalf("应回退到包内 presets,得到 %s", got)
 	}
@@ -61,7 +61,7 @@ func TestResolveKeepsExisting(t *testing.T) {
 	writeFile(t, preset)
 	bin := filepath.Join(root, "bin")
 	writeFile(t, filepath.Join(bin, "ada.exe"))
-	writeFile(t, filepath.Join(root, "presets", "acp-release.preset.json"))
+	writeFile(t, filepath.Join(root, "presets", "rpc-release.preset.json"))
 	if got := resolveRuntimePath(valid, bin); got != valid {
 		t.Fatalf("已存在路径应保留,得到 %s", got)
 	}

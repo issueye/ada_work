@@ -25,7 +25,7 @@
 | 场景 | 通道 | 说明 |
 |---|---|---|
 | `ada agent`（终端） | `provider/ask-cli` | 打印问题与编号选项；支持编号、选项名或自由输入；多选一行写多个（`1,3` 或 `继续、跳过`） |
-| `ada acp`（桌面） | `provider/control-rpc` | `ask.request` / `notify`；`ada_chat` 把提问交给内置 `ask-helper`（ada_t 插件）渲染，通知用 toast |
+| `ada rpc`（桌面） | `provider/control-rpc` | `ask.request` / `notify`；`ada_chat` 把提问交给内置 `ask-helper`（ada_t 插件）渲染，通知用 toast |
 
 `ada_chat` 侧：`ask-helper` 的 `AskForm.aui` 挂在 `dialog.layer`，多题时是一张分步表单——
 「上一题 / 下一题 / 提交回答」，提交前逐题校验；单选点一下即替换，`multiple` 的题是
@@ -36,7 +36,7 @@
 ## 3. 配置与 preset
 
 无配置项。CLI 示例（`examples/agent/agent.preset.json`）启用 `seam-ask`、`ask-cli`、
-`ask-helper`；桌面示例（`examples/acp/acp.preset.json`）启用 `seam-ask` + `ask-helper`，
+`ask-helper`；桌面示例（`examples/rpc/rpc.preset.json`）启用 `seam-ask` + `ask-helper`，
 提问通道由控制连接提供，不要把 `ask-cli` 装进桌面 preset（它的 stdin/stdout 是协议流）。
 
 发布包的 `agentAllow` 含 `seam-ask` / `ask-helper`，默认随包启用；桌面端通过自研 RPC 使用。
@@ -46,7 +46,7 @@
 ```powershell
 go test ./plugins/seam/ask ./plugins/provider/ask-cli ./plugins/provider/control-rpc
 go test ./platform/bridge -run Ask
-cd ada_chat; go test ./internal/bot -run ACPAsk; go test ./internal/plugins -run Ask
+cd ada_chat; go test ./internal/bot -run RPCAsk; go test ./internal/plugins -run Ask
 ```
 
 覆盖：单选/多选的归一与拒绝（单选收多项、越界选项、重复项）、选项编号与文案、自由输入、

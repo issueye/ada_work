@@ -1,7 +1,7 @@
 // Package cli 是 install 域命令的实现：verify / install / upgrade / uninstall /
 // list / rollback / repo / update。
 //
-// 它们和 host/cli 的装配类命令（plan/up/agent/acp/inspect/check/serve）理由不同，
+// 它们和 host/cli 的装配类命令（plan/up/agent/rpc/inspect/check/serve）理由不同，
 // 因此分开：装配命令要读 preset、起 kernel；install 命令只面对插件目录与安装根，
 // 不碰 kernel。分开之后 host/cli 不再随「安装/签名/仓库」一起变厚
 // （AGENTS §5.3 的 host 预算；ADR 0022 §3 方案 A 记的就是这笔拆分欠账）。

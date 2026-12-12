@@ -336,6 +336,7 @@ func (a *App) StartScheduleLoop(every time.Duration) func() {
 				a.apply(func() {
 					// 等待唤醒的超时也在这里收尾:同一个循环,不需要第二个定时器。
 					a.sweepWaiters(now)
+					a.sweepBus(now)
 					a.sweepTeamTaskTimeouts(now)
 					a.runDueSchedules(now)
 				})
@@ -458,5 +459,6 @@ func (a *App) fireSchedule(bot *Bot, task *ScheduleTask, now time.Time) error {
 	}
 	s.Updated = now
 	a.persist()
+	a.publishScheduleFire(bot.ID, s.ID, task.ID, task.Cron, title)
 	return nil
 }

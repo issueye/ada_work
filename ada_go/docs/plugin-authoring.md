@@ -222,6 +222,14 @@ ctx.waterfall("llm/request", (req, next) => {
 }, 50)
 ```
 
+**写进会话的两条路**（会话事实，不是请求期注入）：
+
+- 正在跑的回合：`session.inject`（桌面侧 `host.context.insert`），追加一条 user 事件；
+- 新一轮开始前：`session.prompt` 的 `leading`，控制层先写 user 事件、再写问题，请求形态是
+  `[历史][user(上下文)][user(问题)]`（见 [rpc-control-layers.md](rpc-control-layers.md) §2.2）。
+
+两者都进历史、可回放、写完不能撤回；每轮都要重算的提醒不要用它们（会随轮数堆叠）。
+
 **位置按稳定性选**（前缀缓存的关键）：
 
 - 稳定内容（技能清单、工具索引、工作区上下文）用 `insertSystemSection` 插在首条 `system` 之后：

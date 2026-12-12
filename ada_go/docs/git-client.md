@@ -1006,7 +1006,7 @@ export function capabilities(dir) { return call("capabilities", { dir }) }
 
 ## 14. 与 ada_chat / 其它模块的边界
 
-`ada_chat` 目前通过 `ada acp --preset` 启动 agent,自身不依赖 `ada_go` 模块。
+`ada_chat` 目前通过 `ada rpc --preset` 启动 agent,自身不依赖 `ada_go` 模块。
 因此:
 
 1. **agent 工具链**(本设计 P0/P1)天然被桌面端使用:只要 preset 启用

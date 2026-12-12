@@ -120,7 +120,7 @@ type Asker interface {
 ```powershell
 go test ./plugins/seam/ask ./plugins/provider/ask-cli ./plugins/provider/control-rpc
 go test ./platform/bridge -run Ask
-cd ada_chat; go test ./internal/bot -run ACPAsk; go test ./internal/plugins -run Ask
+cd ada_chat; go test ./internal/bot -run RPCAsk; go test ./internal/plugins -run Ask
 ```
 
 覆盖：多题校验与选项去重、缺题/越界选项拒绝、多选归一与「单选收多项」拒绝、

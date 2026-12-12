@@ -1,0 +1,24 @@
+{
+  "id": "bus-panel",
+  "name": "消息总线",
+  "version": "0.1.0",
+  "kind": "ui",
+  "trust": "builtin",
+  "caps": ["ui"],
+  "ui": {
+    "apiVersion": 1,
+    "dir": ".",
+    "entry": "BusPanel",
+    "components": ["BusPanel"],
+    "slots": [
+      {
+        "slot": "dialog.layer",
+        "component": "BusPanel",
+        "order": 11,
+        "width": 760,
+        "title": "消息总线"
+      }
+    ],
+    "capabilities": ["host.bus.list", "host.bus.publish", "host.bus.subscribe", "host.bus.unsubscribe", "host.bus.poll"]
+  }
+}

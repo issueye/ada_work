@@ -20,21 +20,21 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
-	acp "github.com/issueye/ada_go_v2/plugins/seam/host"
+	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 // fakeOrchestrationHost 记录每次 team.assign 的目标与任务说明,并可控制成败。
 type fakeOrchestrationHost struct {
-	caps   acp.Capabilities
+	caps   rpc.Capabilities
 	calls  []map[string]any
 	failTo string // 非空时:派给它的任务第一次返回 failed
 	failed bool
 	nextID int
 }
 
-func (f *fakeOrchestrationHost) Capabilities() acp.Capabilities { return f.caps }
+func (f *fakeOrchestrationHost) Capabilities() rpc.Capabilities { return f.caps }
 
 func (f *fakeOrchestrationHost) ReadTextFile(context.Context, string, string, int, int) (string, error) {
 	return "", nil
@@ -111,7 +111,7 @@ func mountOrchestrationHelper(t *testing.T) *orchestrationEnv {
 		t.Fatal(err)
 	}
 	fake := &fakeOrchestrationHost{}
-	hostReg, err := kernel.Service[*acp.Registry](app.Root(), acp.ServiceName)
+	hostReg, err := kernel.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
 	if err != nil {
 		t.Fatal(err)
 	}

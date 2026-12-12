@@ -1,9 +1,9 @@
 package bot
 
-// 自研 RPC 的更新映射:control.Update 直接落到 app 的状态调用,不经过 ACP 词表。
+// 自研 RPC 的更新映射:control.Update 直接落到 app 的状态调用,不经过 RPC 词表。
 //
-// ACP 路径与 acpmap 已按 ADR 0026 删除,这里只剩这一份映射。载荷解析仍兼容
-// 旧的 ACP 形状(assistant 消息 / tool/call 等),但**不**再翻译成协议形状——
+// RPC 路径与 rpcmap 已按 ADR 0026 删除,这里只剩这一份映射。载荷解析仍兼容
+// 旧的协议形状(assistant 消息 / tool/call 等),但**不**再翻译成协议形状——
 // 宿主直接用 control.Update 的语义更新界面。
 
 import (
@@ -30,13 +30,13 @@ import (
 const maxContextReportRunes = 128 << 10
 
 // rpcUpdate 处理一条控制层更新。没有会话绑定时丢弃:回放期间没有绑定,
-// 与 ACP 路径一致,界面继续用本机消息。
+// 与 RPC 路径一致,界面继续用本机消息。
 func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 	if u.Kind == "" || u.SessionID == "" {
 		return
 	}
 	s.mu.Lock()
-	bind, ok := r.acpBindings[u.SessionID]
+	bind, ok := r.rpcBindings[u.SessionID]
 	s.mu.Unlock()
 	if !ok {
 		return
@@ -101,7 +101,7 @@ func deltaText(raw json.RawMessage) string {
 }
 
 // messageText 从 assistant/user 事件里取文本,兼容 {"message":{content:[...]}}、
-// 直接 llm.Message 与 {"text":...} 三种形状(与 acpmap 的口径一致)。
+// 直接 llm.Message 与 {"text":...} 三种形状(与 rpcmap 的口径一致)。
 func messageText(raw json.RawMessage) string {
 	var envelope struct {
 		Message json.RawMessage `json:"message"`

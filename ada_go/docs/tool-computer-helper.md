@@ -5,7 +5,7 @@
 
 ## 1. 它解决什么
 
-`ada acp` 进程里的 agent 默认只能读文件、跑命令,看不到用户眼前的东西。`computer-helper`
+`ada rpc` 进程里的 agent 默认只能读文件、跑命令,看不到用户眼前的东西。`computer-helper`
 把本机屏幕变成两个只读工具:
 
 | 工具 | 作用 | 只读 | 超时 |
@@ -98,7 +98,7 @@ computer_screenshot 的 region 用物理像素,原点是所选显示器的左上
 }
 ```
 
-发布包里 `computer-helper` 只进桌面线 `acp-release.preset.json`(以及 `seam-computer` /
+发布包里 `computer-helper` 只进桌面线 `rpc-release.preset.json`(以及 `seam-computer` /
 `computer-win32` / `computer-guard`)。`agent-release` 没有审批通道,启用 `computer-guard` 后会恒拒绝,
 所以默认不放进去;需要时由用户自己给 `agent-release` 加 `seam-approval` + 审批人再启用。
 

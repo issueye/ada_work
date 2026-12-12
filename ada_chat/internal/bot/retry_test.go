@@ -1,6 +1,6 @@
 package bot
 
-// ACP 请求失败的重试判据与重发文案。
+// RPC 请求失败的重试判据与重发文案。
 
 import (
 	"errors"
@@ -15,9 +15,9 @@ func TestRetryablePromptError(t *testing.T) {
 		err  error
 		want bool
 	}{
-		"超时":    {errors.New("acp: -32603 EUNAVAILABLE: ETIMEOUT: waterfall 监听器 \"llm/request\" 超时 (2s)"), true},
+		"超时":    {errors.New("rpc: -32603 EUNAVAILABLE: ETIMEOUT: waterfall 监听器 \"llm/request\" 超时 (2s)"), true},
 		"连接中断":  {errors.New("read: connection reset by peer"), true},
-		"内部错误":  {errors.New("acp: -32603 internal error"), true},
+		"内部错误":  {errors.New("rpc: -32603 internal error"), true},
 		"空错误":   {nil, false},
 		"参数错误":  {errors.New("invalid params: sessionId required"), false},
 		"会话不存在": {errors.New("session not found"), false},
@@ -46,13 +46,13 @@ func TestPromptRetryDelayGrows(t *testing.T) {
 	}
 }
 
-// TestRetryACPPromptSucceedsAfterRetries 守住重试循环:前两次超时,第三次成功;
+// TestRetryRPCPromptSucceedsAfterRetries 守住重试循环:前两次超时,第三次成功;
 // 重发文案带上原任务,进度回调按 1、2 递增。
-func TestRetryACPPromptSucceedsAfterRetries(t *testing.T) {
+func TestRetryRPCPromptSucceedsAfterRetries(t *testing.T) {
 	calls := 0
 	var texts []string
 	var progress []int
-	res, err, used := retryACPPrompt("原任务正文", "原任务正文",
+	res, err, used := retryRPCPrompt("原任务正文", "原任务正文",
 		func(text string) (rpcclient.TurnResult, error) {
 			calls++
 			texts = append(texts, text)
@@ -81,10 +81,10 @@ func TestRetryACPPromptSucceedsAfterRetries(t *testing.T) {
 	}
 }
 
-// TestRetryACPPromptStopsAtLimit 一直失败时按上限收手,不再无限重试。
-func TestRetryACPPromptStopsAtLimit(t *testing.T) {
+// TestRetryRPCPromptStopsAtLimit 一直失败时按上限收手,不再无限重试。
+func TestRetryRPCPromptStopsAtLimit(t *testing.T) {
 	calls := 0
-	_, err, used := retryACPPrompt("任务", "任务",
+	_, err, used := retryRPCPrompt("任务", "任务",
 		func(string) (rpcclient.TurnResult, error) {
 			calls++
 			return rpcclient.TurnResult{}, errors.New("ETIMEOUT")
@@ -96,10 +96,10 @@ func TestRetryACPPromptStopsAtLimit(t *testing.T) {
 	}
 }
 
-// TestRetryACPPromptStopsWhenNotRetryable 参数/权限类错误不重试。
-func TestRetryACPPromptStopsWhenNotRetryable(t *testing.T) {
+// TestRetryRPCPromptStopsWhenNotRetryable 参数/权限类错误不重试。
+func TestRetryRPCPromptStopsWhenNotRetryable(t *testing.T) {
 	calls := 0
-	_, err, used := retryACPPrompt("任务", "任务",
+	_, err, used := retryRPCPrompt("任务", "任务",
 		func(string) (rpcclient.TurnResult, error) {
 			calls++
 			return rpcclient.TurnResult{}, errors.New("invalid params")
@@ -111,10 +111,10 @@ func TestRetryACPPromptStopsWhenNotRetryable(t *testing.T) {
 	}
 }
 
-// TestRetryACPPromptStopsWhenInterrupted 退避期间被打断(用户停止/上下文取消)不再重发。
-func TestRetryACPPromptStopsWhenInterrupted(t *testing.T) {
+// TestRetryRPCPromptStopsWhenInterrupted 退避期间被打断(用户停止/上下文取消)不再重发。
+func TestRetryRPCPromptStopsWhenInterrupted(t *testing.T) {
 	calls := 0
-	_, err, used := retryACPPrompt("任务", "任务",
+	_, err, used := retryRPCPrompt("任务", "任务",
 		func(string) (rpcclient.TurnResult, error) {
 			calls++
 			return rpcclient.TurnResult{}, errors.New("ETIMEOUT")

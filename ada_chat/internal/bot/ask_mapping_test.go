@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestACPAskItemsMapping(t *testing.T) {
+func TestRPCAskItemsMapping(t *testing.T) {
 	raw := `{"sessionId":"s1","timeoutSeconds":60,"questions":[
 		{"id":"q1","question":"要开哪些检查?","multiple":true,
 		 "options":[{"id":"a","label":"A"},{"id":"b","label":"B","description":"B 的说明"}]},
@@ -16,11 +16,11 @@ func TestACPAskItemsMapping(t *testing.T) {
 		{"id":"q3","question":"   "},
 		{"question":"单选","options":[{"id":"c","label":"C"},{"id":"","label":"缺 id"}]}
 	]}`
-	var p acpAskParams
+	var p rpcAskParams
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		t.Fatalf("解析 ask.request 失败: %v", err)
 	}
-	items := acpAskItems(p.Questions)
+	items := rpcAskItems(p.Questions)
 	if len(items) != 3 {
 		t.Fatalf("空题干应跳过,得到 %d 题: %+v", len(items), items)
 	}
@@ -44,29 +44,29 @@ func TestACPAskItemsMapping(t *testing.T) {
 	}
 }
 
-// TestACPAskTimeout 超时要和 agent 侧对齐:工具给的时长经 seam 的 Duration
+// TestRPCAskTimeout 超时要和 agent 侧对齐:工具给的时长经 seam 的 Duration
 // 序列化成纳秒下发,桌面不能只认老的 timeoutSeconds(否则永远等 5 分钟)。
-func TestACPAskTimeout(t *testing.T) {
+func TestRPCAskTimeout(t *testing.T) {
 	raw := `{"sessionId":"s1","timeout":60000000000,"questions":[{"question":"q"}]}`
-	var p acpAskParams
+	var p rpcAskParams
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		t.Fatalf("解析 ask.request 失败: %v", err)
 	}
-	if got := acpAskTimeout(p); got != time.Minute {
+	if got := rpcAskTimeout(p); got != time.Minute {
 		t.Fatalf("纳秒形式的超时没有换算成 1 分钟: %v", got)
 	}
 	// 老形状(秒)优先;没有超时按 5 分钟;超过 15 分钟截到 15 分钟。
 	p.TimeoutSeconds = 30
-	if got := acpAskTimeout(p); got != 30*time.Second {
+	if got := rpcAskTimeout(p); got != 30*time.Second {
 		t.Fatalf("秒形式应优先: %v", got)
 	}
 	p.TimeoutSeconds = 0
 	p.Timeout = 0
-	if got := acpAskTimeout(p); got != 5*time.Minute {
+	if got := rpcAskTimeout(p); got != 5*time.Minute {
 		t.Fatalf("没有超时应按 5 分钟: %v", got)
 	}
 	p.Timeout = int64(time.Hour)
-	if got := acpAskTimeout(p); got != 15*time.Minute {
+	if got := rpcAskTimeout(p); got != 15*time.Minute {
 		t.Fatalf("超时上限应为 15 分钟: %v", got)
 	}
 }

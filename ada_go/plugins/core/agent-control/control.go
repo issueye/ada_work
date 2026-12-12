@@ -169,7 +169,7 @@ func (s *Service) load(ctx context.Context, raw json.RawMessage) (json.RawMessag
 	}
 	info := s.info(req.SessionID, m)
 	if !req.History {
-		// 旧语义(ACP session/load):只返回会话;历史由 session.history 单独拿。
+		// 旧语义(RPC session/load):只返回会话;历史由 session.history 单独拿。
 		return json.Marshal(info)
 	}
 	updates, err := s.updates(req.SessionID)
@@ -318,6 +318,36 @@ func (s *Service) inject(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(map[string]any{"injected": true, "turnId": turn.ID})
 }
 
+// appendLeading 把开场上下文写成 user 事件,排在问题之前。
+//
+// TurnID 留空:这些事件落在 turn/start 之前,render 只按事件 seq 还原消息,
+// 不依赖 TurnID;会话事件类型仍是 user/message,因此对模型可见。
+func appendLeading(sess session.Session, items []control.PromptLeading) error {
+	for _, it := range items {
+		text := strings.TrimSpace(it.Text)
+		if text == "" {
+			continue
+		}
+		msg := llm.Message{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: text}}}
+		data, err := json.Marshal(msg)
+		if err != nil {
+			return control.Invalid("开场上下文编码失败: " + err.Error())
+		}
+		source := strings.TrimSpace(it.Source)
+		if source == "" {
+			source = "control.leading"
+		} else {
+			source = "control.leading:" + source
+		}
+		if _, err := sess.Append(session.Event{
+			Type: session.TypeUserMessage, Data: data, Source: source,
+		}); err != nil {
+			return control.Unavailable("写入开场上下文失败: " + err.Error())
+		}
+	}
+	return nil
+}
+
 func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	var req control.PromptRequest
 	if err := json.Unmarshal(raw, &req); err != nil || req.SessionID == "" {
@@ -353,6 +383,20 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	m.cancel = cancel
 	m.updatedAt = time.Now()
 	s.mu.Unlock()
+
+	// 开场上下文必须在 Run 之前写:agent-loop 在 Run 一开始就追加 user 问题,
+	// 而会话是 append-only——写晚了就只能排在问题之后(session.inject 就是这样)。
+	// 写入失败就整轮失败:顺序与本轮起点已经破坏,静默降级会让模型拿到错的历史。
+	if lerr := appendLeading(m.sess, req.Leading); lerr != nil {
+		cancel()
+		s.mu.Lock()
+		if m.seq == seq {
+			m.cancel = nil
+		}
+		m.updatedAt = time.Now()
+		s.mu.Unlock()
+		return nil, lerr
+	}
 
 	// 本轮更新分两路进入 out:session 事件(工具/消息)与 agent/delta(token 增量)。
 	// 只有一个 forwarder 往总线写,保证 control/update 顺序稳定。
@@ -519,7 +563,7 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	m.updatedAt = time.Now()
 	s.mu.Unlock()
 	if err != nil {
-		// 用户取消不是失败:返回 cancelled,协议适配器据此回 ACP stopReason。
+		// 用户取消不是失败:返回 cancelled,协议适配器据此回 RPC stopReason。
 		if errors.Is(err, context.Canceled) || seamerr.Is(err, seamerr.ErrCanceled) {
 			return json.Marshal(control.TurnResult{ID: res.TurnID, StopReason: "cancelled", Usage: turnUsageOf(res)})
 		}
@@ -693,7 +737,7 @@ func Plugin() kernel.Plugin {
 		if err != nil {
 			return nil, err
 		}
-		// 工具进度是工具 seam 的观察事件;在这里翻译成控制层更新,ACP 适配器
+		// 工具进度是工具 seam 的观察事件;在这里翻译成控制层更新,协议适配器
 		// 才能把它当作 tool_call_update 推给客户端。
 		dispose := ctx.On(tools.EventProgress, svc.onToolProgress)
 		return func(c context.Context) error { return dispose(c) }, nil

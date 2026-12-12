@@ -110,7 +110,7 @@ try {
     }
 
     # 桌面宿主(独立 Go 模块 ../ada_chat)按需编译进同一个 bin/:
-    # 它是 ACP 客户端,启动 bin/ada$ext 并读 presets/acp-release.preset.json。
+    # 它是 RPC 客户端,启动 bin/ada$ext 并读 presets/rpc-release.preset.json。
     $chatName = "ada_chat" + $ext
     if ($IncludeChat) {
         $chatRoot = Join-Path (Split-Path -Parent $root) "ada_chat"
@@ -416,7 +416,7 @@ try {
             path = "data/agent-replay.jsonl"; models = $replayModels; defaultModel = "replay"
         }
         "fs-local" = @{ workspace = "workspace"; tmp = "workspace/.ada-tmp" }
-        # 会话落盘:桌面重启后可按 sessionId 恢复历史;ACP 会把 dir 指到启动 cwd。
+        # 会话落盘:桌面重启后可按 sessionId 恢复历史;RPC 会把 dir 指到启动 cwd。
         "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
         # http_search 的 DeepSeek key 走 seam/secrets:allow 只放这一个名字,其它 secret 仍读不到。
         "secrets-env" = @{ allow = @("DEEPSEEK_API_KEY") }
@@ -432,7 +432,7 @@ try {
         # utcOffsetMinutes 钉死东八区(东为正),避免多机/多时区部署时模型看到不同日期。
         "time-inject" = @{ title = "当前时间"; includeSeconds = $false; utcOffsetMinutes = 480 }
         # 供应商调用遇到可重试错误(超时/限流/5xx)时自动退避重试;
-        # 这是「重试机制」的第一层,ACP/RPC 的整轮时长策略是第二层。
+        # 这是「重试机制」的第一层,RPC/RPC 的整轮时长策略是第二层。
         "llm-retry" = @{ maxRetries = 2; baseDelayMs = 500; maxDelayMs = 4000 }
         "system-prompt" = @{
             tools = "长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n计划:
@@ -515,40 +515,40 @@ try {
         (($httpPreset | ConvertTo-Json -Depth 10) + "`n"), $utf8)
     [System.IO.File]::WriteAllText((Join-Path $presetsDir "workspace-release.preset.json"),
         (($workspacePreset | ConvertTo-Json -Depth 10) + "`n"), $utf8)
-    # acp-release:在 agent-release 基础上额外启用 agent-control / seam-acp / seam-approval,
-    # 让 `ada acp` 的 ACP 控制层(control 服务 / 编辑器能力 / 审批路由)可用;否则报"没有 control 服务"。
+    # rpc-release:在 agent-release 基础上额外启用 agent-control / seam-host / seam-approval,
+    # 让 `ada rpc` 的控制层(control 服务 / 编辑器能力 / 审批路由)可用;否则报"没有 control 服务"。
     # computer 截屏只进桌面线:agent-release 没有审批通道,computer-guard 会恒拒绝。
-    $acpAllow = $agentAllow + @(
-        "agent-control", "seam-host", "seam-approval", "bot-helper", "team-helper",
+    $rpcAllow = $agentAllow + @(
+        "agent-control", "seam-host", "seam-approval", "bot-helper", "bus-helper", "team-helper",
         # 机器人任务编排只能在桌面宿主里跑(派活走 team.assign,成员来自项目组),
-        # 所以它跟 seam-host 一起只进 acp-release,不进通用 agent preset。
+        # 所以它跟 seam-host 一起只进 rpc-release,不进通用 agent preset。
         "workflow-helper",
         "seam-computer", "computer-win32", "computer-guard", "computer-helper"
     )
-    $missingAcp = @($acpAllow | Where-Object { $_ -notin $ids })
-    if ($missingAcp.Count -gt 0) {
-        throw "acp allowlist 引用了不存在的插件: $($missingAcp -join ', ')"
+    $missingRPC = @($rpcAllow | Where-Object { $_ -notin $ids })
+    if ($missingRPC.Count -gt 0) {
+        throw "rpc allowlist 引用了不存在的插件: $($missingRPC -join ', ')"
     }
-    # 机器人协作的用法只写进 acp preset:bot-helper 只在桌面宿主这条线启用,
+    # 机器人协作的用法只写进 rpc preset:bot-helper 只在桌面宿主这条线启用,
     # agent-release 没有这些工具,写进共享 prompt 会让模型去找不存在的工具。
-    $acpPatch = [ordered]@{}
-    foreach ($key in $agentPatch.Keys) { $acpPatch[$key] = $agentPatch[$key] }
-    $acpSystemPrompt = [ordered]@{}
+    $rpcPatch = [ordered]@{}
+    foreach ($key in $agentPatch.Keys) { $rpcPatch[$key] = $agentPatch[$key] }
+    $rpcSystemPrompt = [ordered]@{}
     foreach ($key in $agentPatch["system-prompt"].Keys) {
-        $acpSystemPrompt[$key] = $agentPatch["system-prompt"][$key]
+        $rpcSystemPrompt[$key] = $agentPatch["system-prompt"][$key]
     }
-    $acpSystemPrompt.tools = $acpSystemPrompt.tools + "`n屏幕:`n- 用户问「屏幕上是什么」或需要看界面时,先 computer_displays 选屏,再 computer_screenshot;首次会请求授权(完全权限档除外)。`n- 小字看不清时用 region 只截关心的区域(物理像素,原点在所选显示器左上角),局部不会被缩小。`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。"
-    $acpPatch["system-prompt"] = $acpSystemPrompt
+    $rpcSystemPrompt.tools = $rpcSystemPrompt.tools + "`n屏幕:`n- 用户问「屏幕上是什么」或需要看界面时,先 computer_displays 选屏,再 computer_screenshot;首次会请求授权(完全权限档除外)。`n- 小字看不清时用 region 只截关心的区域(物理像素,原点在所选显示器左上角),局部不会被缩小。`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。`n消息总线:`n- 需要广播事件或订阅别人的事件时用 bus_publish / bus_subscribe / bus_list;主题、模式与限制见 bus_guide。默认 pull:消息在下一次模型请求末尾出现,不额外开一轮;要立刻处理才用 auto(有频率上限)。不要发布 sys/*、不要订阅别人的 bot/<id>/inbox;订阅有数量上限,发布有频率上限。`n- 给另一个机器人发消息优先用 bus_send(兼容 bot_send);await:true 时对方完成后会唤醒你。"
+    $rpcPatch["system-prompt"] = $rpcSystemPrompt
     # 每个会话首次截屏问一次;桌面端「完全权限」档由 computer-guard 直接放行。
-    $acpPatch["computer-guard"] = @{ approval = "session" }
-    $acpPreset = [ordered]@{
-        name = "acp-release"
+    $rpcPatch["computer-guard"] = @{ approval = "session" }
+    $rpcPreset = [ordered]@{
+        name = "rpc-release"
         plugins = @("../plugins")
-        disable = @($ids | Where-Object { $_ -notin $acpAllow })
-        patch = $acpPatch
+        disable = @($ids | Where-Object { $_ -notin $rpcAllow })
+        patch = $rpcPatch
     }
-    [System.IO.File]::WriteAllText((Join-Path $presetsDir "acp-release.preset.json"),
-        (($acpPreset | ConvertTo-Json -Depth 10) + "`n"), $utf8)
+    [System.IO.File]::WriteAllText((Join-Path $presetsDir "rpc-release.preset.json"),
+        (($rpcPreset | ConvertTo-Json -Depth 10) + "`n"), $utf8)
 
     if ($LLMEndpoint -and $LLMModel) {
         $realAllow = @($agentAllow | Where-Object { $_ -ne "llm-replay" }) + @("llm-openai", "retrospect")
@@ -581,10 +581,10 @@ try {
 
 桌面宿主 ada_chat$ext 已随包发布:
   在「设置 → Agent」里把 Agent 路径指向 bin/ada$ext,
-  Agent preset 指向 presets/acp-release.preset.json;
+  Agent preset 指向 presets/rpc-release.preset.json;
   也可先用环境变量启动:
     `$env:ADA_BOT_RUNTIME = "<包根>/bin/ada$ext"
-    `$env:ADA_GO_AGENT_PRESET = "<包根>/presets/acp-release.preset.json"
+    `$env:ADA_GO_AGENT_PRESET = "<包根>/presets/rpc-release.preset.json"
     bin/ada_chat$ext
   机器人进程的 cwd 是所选工作目录,preset 里的相对路径按包根解析(.ada-base)。
 "@
@@ -603,7 +603,7 @@ presets/ 只引用 ../plugins、workspace/ 与 data/,不包含开发目录路径
 真实端点可用 LLMEndpoint/LLMModel 参数生成 agent-real-release.preset.json。
 
 环境变量:把 .env.example 复制为 .env 填写(API key 等),启动时补进环境;
-真实环境变量优先,文件内容不写日志。从包根运行 ada(含 ada acp)时读当前目录的 .env。
+真实环境变量优先,文件内容不写日志。从包根运行 ada(含 ada rpc)时读当前目录的 .env。
 写法见源码仓库 docs/env-file.md。
 $chatSection
 "@
@@ -632,7 +632,7 @@ $chatSection
         $ada = Join-Path $binDir ("ada" + $ext)
         Push-Location $pkg
         try {
-            foreach ($name in @("agent-release.preset.json", "agent-release-http.preset.json", "workspace-release.preset.json", "acp-release.preset.json")) {
+            foreach ($name in @("agent-release.preset.json", "agent-release-http.preset.json", "workspace-release.preset.json", "rpc-release.preset.json")) {
                 & $ada plan --preset (Join-Path "presets" $name) | Out-Null
                 if ($LASTEXITCODE -ne 0) {
                     throw "包内 plan 自检失败: $name"

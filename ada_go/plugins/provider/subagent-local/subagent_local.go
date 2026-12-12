@@ -26,7 +26,7 @@ import (
 
 const (
 	// 回放预算:够长到覆盖一次多步探索(29 次工具/18 步),又不至于把 details
-	// 撑到影响 ACP 行与 state.json。超出时保留最近的记录并在开头说明。
+	// 撑到影响 RPC 行与 state.json。超出时保留最近的记录并在开头说明。
 	maxTranscriptEntries = 256
 	maxTranscriptChars   = 128 << 10
 	maxTranscriptEntry   = 8 << 10

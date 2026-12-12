@@ -6,7 +6,29 @@ import (
 	"testing"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/bus"
 )
+
+// TestBotTooltipShowsBus 守住总线订阅/队列在机器人悬停里可见。
+func TestBotTooltipShowsBus(t *testing.T) {
+	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	defer restore()
+	b := &app.Bot{ID: 1, Name: "小助手", State: app.BotRunning}
+	a := &app.App{
+		Bots:     []*app.Bot{b, {ID: 2, Name: "另一个", State: app.BotRunning}},
+		Sessions: []*app.Session{{ID: 5, BotID: 1}},
+	}
+	if _, err := a.BusSubscribe(1, 5, "topic/x", bus.ModePull, 0, nil, false); err != nil {
+		t.Fatalf("订阅失败: %v", err)
+	}
+	if _, err := a.BusPublish(2, 6, bus.PublishRequest{Topic: "topic/x", Text: "事件"}); err != nil {
+		t.Fatalf("发布失败: %v", err)
+	}
+	got := botTooltip(a, b, nil, "")
+	if !strings.Contains(got, "总线订阅 1") || !strings.Contains(got, "总线队列 1") {
+		t.Fatalf("tooltip 应显示总线订阅与队列: %q", got)
+	}
+}
 
 // TestBotTooltipShowsWaiting 守住等待唤醒不再常驻机器人行后,tooltip 仍包含目标。
 func TestBotTooltipShowsWaiting(t *testing.T) {

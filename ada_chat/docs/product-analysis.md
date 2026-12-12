@@ -1,6 +1,6 @@
 # ada_chat × ada_go_v2：两条产品方向与职责分析
 
-> 当前基线：ada_chat 是「工作区进程 + 自研 RPC 客户端」；ada_go_v2 的 `ada acp` 把 agent preset
+> 当前基线：ada_chat 是「工作区进程 + 自研 RPC 客户端」；ada_go_v2 的 `ada rpc` 把 agent preset
 > 做成可被桌面宿主启动的 agent 进程（stdio 上的 `{v,id,m,p}`/`{v,ev,p}` 帧，ADR 0026）。
 > 更早的 `internal/rpc`/`cmd/ada-rpc-agent` 通讯栈已按 ADR 0018 移除；控制协议现只有自研 RPC，
 > 契约与反向能力见 [seam-host.md](../../ada_go/docs/seam-host.md)。
@@ -38,7 +38,7 @@
 ### 1.2 ada_go_v2 现在负责什么
 
 - kernel/plugin/preset 装配，agent loop、tools、LLM provider、session、prompts、workspace、fs/shell、approval、caps 等业务插件。
-- `ada acp` 宿主适配器（`platform/host/rpc` + `platform/host/cli`）：
+- `ada rpc` 宿主适配器（`platform/host/rpc` + `platform/host/cli`）：
   - 按宿主给的 preset 装配 agent，把工作区根绑到 agent 进程的 cwd；
   - 在 stdin/stdout 上说自研 RPC：`hello` / `session.create|load|prompt|cancel` / `ev:"update"` /
     `session/request_permission`；
@@ -49,20 +49,20 @@
 ### 1.3 已实际验证
 
 - 两个机器人指向同一个临时工作目录：只启动 **1 个** agent 进程，`InstanceInfo.Bots == 2`。
-- ACP 互操作（`TestACPInterop`）：真实 `ada acp` 进程 → 文本/工具/计划更新落到会话。
+- RPC 互操作（`TestRPCInterop`）：真实 `ada rpc` 进程 → 文本/工具/计划更新落到会话。
 - 移除第一个机器人后进程仍在（`Bots == 1`）；移除最后一个后实例为 0。
 - 设置页保存的 `Agent 路径`/`Agent preset` 写入配置文件；重启后自动加载，新进程使用保存的路径启动
   （实测在无 `ADA_BOT_RUNTIME` 环境下仍能启动并返回真实回答）。
 - 设置 OpenAI 兼容供应商后，agent 启用 `llm-openai`、禁用 `llm-replay`；经 mock OpenAI SSE
   端点实测，请求带保存的 Bearer key，回复来自该供应商。
-- 审批往返已跑通（`TestACPInteropPermission`）：preset 叠加 `approval-gate` 后，agent 发
+- 审批往返已跑通（`TestRPCInteropPermission`）：preset 叠加 `approval-gate` 后，agent 发
   `session/request_permission`，宿主允许一次，工具继续执行；超时/拒绝按 fail-closed。
-- 发布包风格 preset（`data/…` 相对包根 + `.ada-base` 锚点）可以经 `ada acp` 装配成功。
+- 发布包风格 preset（`data/…` 相对包根 + `.ada-base` 锚点）可以经 `ada rpc` 装配成功。
 - 机器人、对话与消息持久化到 `%AppData%\ada_chat\state.json`：添加/编辑、发送、轮次结束、
   改名/删除与关窗都会落盘；重启后侧栏机器人与历史消息恢复，进程按「未启动」恢复，
   正在生成的消息标记为未完成、运行中的工具记为中断（`internal/app/state_test.go`）。
-- 自动化测试：ACP 端到端互操作（`internal/bot/acp_interop_test.go`）与审批队列单测
-  （`internal/app/approval_test.go`）；互操作测试默认跳过，配置 `ADA_ACP_INTEROP_*` 才拉起真实 agent。
+- 自动化测试：RPC 端到端互操作（`internal/bot/rpc_interop_test.go`）与审批队列单测
+  （`internal/app/approval_test.go`）；互操作测试默认跳过，配置 `ADA_RPC_INTEROP_*` 才拉起真实 agent。
 
 ### 1.4 当前原型暴露的边界
 
@@ -190,7 +190,7 @@
 | 工作区 | 让用户选择目录、授权、绑定项目 | fs/workspace 解析与策略、虚拟路径 | 目录选择是宿主策略 |
 | 持久化 | 桌面配置、会话/项目元数据、窗口状态 | 运行时 session/turn 记录、审计 | 两者各有状态，需明确归属 |
 | 安全 | 进程来源、用户授权、密钥入口 | caps/guard/approval、工具执行边界 | 强制执行必须在执行侧 |
-| 宿主通讯 | 自研 RPC 客户端 | 自研 RPC agent（`ada acp` 命令，ADR 0026） | 契约由两边共同演进，客户端/服务端分离 |
+| 宿主通讯 | 自研 RPC 客户端 | 自研 RPC agent（`ada rpc` 命令，ADR 0026） | 契约由两边共同演进，客户端/服务端分离 |
 
 ---
 
@@ -205,7 +205,7 @@
 3. **显式 agent/session 协议**：`agent.list`、`session/new`、`session/prompt` 带 agentId/sessionId；
    agent 配置从宿主传入（替代装配期 patch manifest）。
 4. **事件回传**：tool 开始/结果、错误、审批请求/响应、取消；接到现有工具卡片与审批 UI。
-5. **补测试**：同目录单进程 supervisor、ACP 契约、真实 runtime 端到端三类。
+5. **补测试**：同目录单进程 supervisor、RPC 契约、真实 runtime 端到端三类。
 
 ### P1（个人助手）
 
@@ -230,12 +230,12 @@
 
 ## 6. 当前验证与未验证
 
-- 已验证：`go build ./...`、`go vet ./...`；ACP 互操作（`internal/bot/acp_interop_test.go`，
-  配置 `ADA_ACP_INTEROP_*` 才拉起真实 agent）；审批队列、状态归一化、UI 等单测；手工探针确认
+- 已验证：`go build ./...`、`go vet ./...`；RPC 互操作（`internal/bot/rpc_interop_test.go`，
+  配置 `ADA_RPC_INTEROP_*` 才拉起真实 agent）；审批队列、状态归一化、UI 等单测；手工探针确认
   同工作区两机器人只启一个进程、移除最后成员才杀进程。
 - 未验证 / 未实现：多 bot 在共享进程下的独立 model/provider（replay 耗尽暴露了这一点）；
   发布预设的审批（默认未启用）；窗口状态与审批历史持久化；进程面板；群聊/项目模型。
-- 自动化测试以 ACP 客户端、状态/审批与 UI 单测为主；真实进程集成仍需手工探针配置环境变量。
+- 自动化测试以 RPC 客户端、状态/审批与 UI 单测为主；真实进程集成仍需手工探针配置环境变量。
 
 ## 7. 待确认的产品决策
 

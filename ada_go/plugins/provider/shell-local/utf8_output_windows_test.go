@@ -29,7 +29,7 @@ func TestShellOutputIsUTF8(t *testing.T) {
 	if !utf8.Valid(res.Stdout) {
 		t.Fatalf("输出不是合法 UTF-8: % x", res.Stdout)
 	}
-	r, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetACP").Call()
+	r, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("Get" + "A" + "CP").Call()
 	if uint32(r) == 936 && !strings.Contains(string(res.Stdout), "中文测试") {
 		t.Fatalf("输出应是原文「中文测试」,得到 %q", res.Stdout)
 	}

@@ -54,7 +54,7 @@ cmd.exe /C echo probe-ok
 真正的执行错误(拒绝/找不到目录/超时)返回 `StatusError`。
 
 桌面宿主经自研 RPC 收到工具过程（`control.Update` 的 `tool/call` / `tool/result`）；
-`ada acp` 把 `tools/pre-execute` / `tools/result` 作为控制层事件转发：
+`ada rpc` 把 `tools/pre-execute` / `tools/result` 作为控制层事件转发：
 
 | 事件 | 载荷 |
 | --- | --- |
@@ -79,7 +79,7 @@ ada_chat 按 `turn` + `toolCallId` 更新对话里的工具卡片;卡片默认�
 - **输出编码在 shell-local 里就归一成 UTF-8**。Windows 上 `cmd.exe` 的内建命令按**控制台代码页**
   写管道(中文系统是 GBK),这些字节原样变成字符串后过 JSON 边界会被替换成 U+FFFD——界面上就是
   一片「���」。现在 `Run`/`Stream` 的结果在返回前做一次转码:合法 UTF-8 原样通过(git / node /
-  配了 `PYTHONUTF8` 的 python 走这条),不合法才按代码页解码(ACP 与 OEM 都试,取可疑字符更少的
+  配了 `PYTHONUTF8` 的 python 走这条),不合法才按代码页解码(RPC 与 OEM 都试,取可疑字符更少的
   那一份,实现在 `shell-local/text_windows.go`,用 syscall 调 `MultiByteToWideChar`,不新增依赖)。
   不做「让子进程输出 UTF-8」:控制台代码页是进程级状态,GUI 起的 agent 没有控制台,`chcp` 设不上。
 

@@ -40,7 +40,7 @@ type teamMemoryDoc struct {
 	Records  []*TeamMemoryRecord `json:"records,omitempty"`
 }
 
-// TeamMemoryInfo 是给 ACP/UI 的只读视图。
+// TeamMemoryInfo 是给 RPC/UI 的只读视图。
 type TeamMemoryInfo struct {
 	Revision int                 `json:"revision"`
 	Count    int                 `json:"count"`
@@ -263,6 +263,7 @@ func (a *App) TeamMemoryAdd(teamID, botID int, text string, tags []string, pinne
 	if err := a.saveTeamMemory(t, &doc); err != nil {
 		return nil, err
 	}
+	a.publishTeamMemory(teamID, botID, "新增", rec.ID)
 	copy := *rec
 	return &copy, nil
 }
@@ -293,7 +294,11 @@ func (a *App) TeamMemoryForget(teamID, botID int, recordID string) error {
 		}
 		doc.Records = append(doc.Records[:i], doc.Records[i+1:]...)
 		doc.Revision++
-		return a.saveTeamMemory(t, &doc)
+		if err := a.saveTeamMemory(t, &doc); err != nil {
+			return err
+		}
+		a.publishTeamMemory(teamID, botID, "删除", recordID)
+		return nil
 	}
 	return fmt.Errorf("记忆不存在")
 }
@@ -318,7 +323,11 @@ func (a *App) TeamMemoryForgetByUser(teamID int, recordID string) error {
 		}
 		doc.Records = append(doc.Records[:i], doc.Records[i+1:]...)
 		doc.Revision++
-		return a.saveTeamMemory(t, &doc)
+		if err := a.saveTeamMemory(t, &doc); err != nil {
+			return err
+		}
+		a.publishTeamMemory(teamID, 0, "删除", recordID)
+		return nil
 	}
 	return fmt.Errorf("记忆不存在")
 }

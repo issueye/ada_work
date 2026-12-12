@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ada_chat/internal/bus"
 )
 
 // Role 区分对话里的两种身份。
@@ -28,7 +30,7 @@ const (
 // ImageAttachment 是用户随消息发送的一张图片。
 //
 // 图片在添加时复制到本机聊天目录(state.json 同级 images/),Path 指向这份副本;
-// 发送时再读出字节、转成 base64 交给 ACP/模型,state.json 里只存路径。
+// 发送时再读出字节、转成 base64 交给 RPC/模型,state.json 里只存路径。
 type ImageAttachment struct {
 	Path string `json:"path"`
 	Mime string `json:"mime"`
@@ -51,7 +53,7 @@ type Message struct {
 	// Parts 保留一轮回答的真实顺序：模型先写的文字、工具调用、工具之后的文字。
 	// 历史/非流式消息可能只有 Text 而没有 Parts。
 	Parts []Part `json:"parts,omitempty"`
-	// Retry 是这一轮正在自动重试的状态(ACP 请求失败/超时)。它只覆盖「上一次失败之后、
+	// Retry 是这一轮正在自动重试的状态(RPC 请求失败/超时)。它只覆盖「上一次失败之后、
 	// 重发的那一轮还没有任何事件」这段窗口:一旦又收到增量(文本/思考/工具/审批/提问)
 	// 就说明 agent 已经接着干活,状态清空;再失败时由 Supervisor 重新标记。
 	// 它是瞬时状态,不落盘:重启后这一轮本来就会按「中断」收尾。
@@ -105,8 +107,8 @@ type Session struct {
 	Todo *Todo `json:"todo,omitempty"`
 	// Usage 是最近一轮的模型用量;输入框下方显示缓存命中率与上下文占比。
 	Usage *Usage `json:"usage,omitempty"`
-	// ACPSessionID 是 agent 侧的会话 id;进程重建时用它 session/load 恢复历史。
-	ACPSessionID string `json:"acpSessionId,omitempty"`
+	// RPCSessionID 是 agent 侧的会话 id;进程重建时用它 session/load 恢复历史。
+	RPCSessionID string `json:"rpcSessionId,omitempty"`
 	// PendingHistory 是本轮发送前在 UI 线程算好的历史 preamble;只在
 	// 新建 agent 会话时被 bot 取走,不随 state.json 持久化。
 	PendingHistory string `json:"-"`
@@ -120,9 +122,9 @@ type Prefs struct {
 	EnterToSend bool   `json:"enterToSend"`
 	// Theme 是外观:"light" / "dark";空字符串表示跟随系统。
 	Theme string `json:"theme,omitempty"`
-	// RuntimePath 是 ACP agent 可执行文件(ada 或任意 ACP agent)路径。
+	// RuntimePath 是 RPC agent 可执行文件(ada 或任意 RPC agent)路径。
 	RuntimePath string `json:"runtimePath,omitempty"`
-	// AgentPreset 是传给 agent 的 ACP preset 文件路径。
+	// AgentPreset 是传给 agent 的 RPC preset 文件路径。
 	AgentPreset string `json:"agentPreset,omitempty"`
 	// BotTemplates 是本机可复用的机器人模板(只存资料,不含路径/env/id)。
 	// 创建机器人时可指定一个模板 key,见 bot_template.go。
@@ -131,7 +133,7 @@ type Prefs struct {
 	//
 	// 两侧的停用机制不同,所以这里只存「意图」,由各自的宿主实现:
 	//   - 桌面插件:跳过装载 / 运行期 Unload;
-	//   - 机器人插件:折算成 ADA_ACP_DISABLE_PLUGINS 注入新起的进程。
+	//   - 机器人插件:折算成 ADA_RPC_DISABLE_PLUGINS 注入新起的进程。
 	// 都只对新进程或下一次装载生效(机器人插件必须重启进程才能改装配)。
 	DisabledPlugins []string `json:"disabledPlugins,omitempty"`
 	// BotRoot 是新建机器人时默认的工作区根目录:导入机器人时在它下面按名字新建
@@ -333,7 +335,7 @@ type Bot struct {
 	TaskWorkspace string `json:"-"`
 	PID           int    `json:"-"`
 	Err           string `json:"-"`
-	// Caps 是 agent 进程在 ACP initialize 里报告的工具/插件清单；进程级运行时数据，
+	// Caps 是 agent 进程在 RPC initialize 里报告的工具/插件清单；进程级运行时数据，
 	// 不落盘。nil 表示还没握到手（或对端不报告能力）。
 	Caps *Capabilities `json:"-"`
 	// Icon 是 ui 侧图标表里的键，Color 是 #rrggbb。
@@ -376,7 +378,7 @@ type BotTaskEngine interface {
 	StopTask(b *Bot, taskID int) error
 }
 
-// BotContextEngine 是运行中会话的上下文插入能力；ACP agent 在下一步读取。
+// BotContextEngine 是运行中会话的上下文插入能力；RPC agent 在下一步读取。
 type BotContextEngine interface {
 	InjectContext(sessionID int, text string) error
 }
@@ -419,6 +421,12 @@ type App struct {
 	// Waiters 是「等待唤醒」登记（见 wake.go）；只在内存里，宿主重启后清空。
 	Waiters    []BotWait
 	nextWaitID int
+	// Bus 是消息总线的 broker（见 docs/message-bus.md）。它和 Waiters 一样由
+	// UI 线程独占；测试直接构造 App 时懒初始化，不需要每个夹具都建 broker。
+	Bus *bus.Broker
+	// onBusUI 是「UI 插件订阅收到消息」的实时通知；由插件宿主注册。
+	// 通知只带订阅与队列深度，消息本身留在队列里等 host.bus.poll 取走。
+	onBusUI func(pluginID, subscriptionID string, queue int)
 	// approvalOwner 是审批 id → 请求 的同步副本：窗口运行时 a.apply 是异步投递，
 	// DecideApproval 不能只靠界面队列来判断请求属于哪个机器人。
 	approvalMu    sync.Mutex
@@ -532,8 +540,14 @@ func (a *App) SavePrefs() error {
 func (a *App) SetDispatch(fn func(func())) { a.dispatch = fn }
 
 // OnUI 把 fn 送到 UI 线程并等待完成,返回 false 表示超时未执行。
-// 机器人进程的 ACP 反向请求运行在独立 goroutine,读取/修改会话必须回到 UI 线程。
+// 机器人进程的 RPC 反向请求运行在独立 goroutine,读取/修改会话必须回到 UI 线程。
 func (a *App) OnUI(fn func()) bool {
+	return a.OnUIWithin(fn, 5*time.Second)
+}
+
+// OnUIWithin 是带自定义超时的 OnUI。bus.drain 站在模型请求的关键路径上，
+// 不能用 5 秒把一次 llm/request 拖住；超时后调用方跳过本次注入。
+func (a *App) OnUIWithin(fn func(), timeout time.Duration) bool {
 	if a.dispatch == nil {
 		fn()
 		return true
@@ -546,7 +560,7 @@ func (a *App) OnUI(fn func()) bool {
 	select {
 	case <-done:
 		return true
-	case <-time.After(5 * time.Second):
+	case <-time.After(timeout):
 		return false
 	}
 }
@@ -626,6 +640,9 @@ func (a *App) DeleteSession(id int) (int, bool) {
 			continue
 		}
 		a.dropWaitersForSession(id)
+		if a.Bus != nil {
+			a.Bus.RemoveForSession(s.BotID, id)
+		}
 		a.Sessions = append(a.Sessions[:i], a.Sessions[i+1:]...)
 		if a.ActiveID == id {
 			if len(a.Sessions) == 0 {
@@ -673,6 +690,10 @@ func (a *App) ArchiveSession(id int, archived bool) bool {
 		if archived {
 			// 归档的会话不会再被唤醒:它相关等待直接作废,避免目标完成时往归档会话里塞消息。
 			a.dropWaitersForSession(id)
+			// 订阅跟着会话走：归档后不再投递，取消归档也不会自动恢复（需要重新订阅）。
+			if a.Bus != nil {
+				a.Bus.RemoveForSession(s.BotID, id)
+			}
 		}
 		if archived && a.ActiveID == id {
 			a.ActiveID = 0
@@ -880,7 +901,7 @@ func (a *App) injectContext(s *Session, text, label string) error {
 }
 
 // InjectQueued 把一条排队消息插入当前正在生成的回合，而不是等本轮结束。
-// 它通过 ACP session/inject 追加用户上下文，agent 在下一步组上下文时读取。
+// 它通过 RPC session/inject 追加用户上下文，agent 在下一步组上下文时读取。
 func (a *App) InjectQueued(index int) error {
 	s := a.Current()
 	if s == nil || index < 0 || index >= len(s.Queue) {
@@ -1059,6 +1080,7 @@ func (a *App) stopTurn(s *Session) bool {
 	s.Queue = nil
 	s.QueueTags = nil
 	// 在等这个机器人完成的其他机器人也要知道:这一轮不会有结果了。
+	a.publishTurnEnd(s.BotID, s.ID, last.ID, "stopped", "这一轮被用户停止", last.Elapsed)
 	a.notifyWaiters(s.BotID, s.ID, last.ID, "这一轮被用户停止")
 	a.persist()
 	return true
@@ -1071,6 +1093,9 @@ func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 	s.PendingHistory = a.HistoryPrompt(s.ID)
 	m := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true}
 	s.Messages = append(s.Messages, m)
+	// 先把「开始」发出去：后面即使启动/发送失败，也会由 BotTurnFailed 发
+	// 配对的 turn-end；订阅者不会看到孤立的结束事件。
+	a.publishTurnStart(s.BotID, s.ID, m.ID)
 	if bot == nil {
 		a.BotTurnFailed(s.BotID, m.ID, "这个机器人已经不在了")
 		return
@@ -1322,6 +1347,9 @@ func (a *App) newBot(b Bot) (*Bot, error) {
 	}
 	a.Workspace = abs
 	a.Bots = append([]*Bot{&b}, a.Bots...)
+	if a.Bus != nil {
+		a.Bus.AddInbox(b.ID)
+	}
 	return a.Bots[0], nil
 }
 
@@ -1437,12 +1465,16 @@ func (a *App) SetBotState(id int, state BotState, pid int, errText string) {
 		if bot == nil {
 			return
 		}
+		changed := bot.State != state || bot.PID != pid || bot.Err != errText
 		bot.State = state
 		bot.PID = pid
 		bot.Err = errText
 		// 进程一旦不在运行，能力清单就作废：不能拿上一次的统计冒充当前状态。
 		if state != BotRunning {
 			bot.Caps = nil
+		}
+		if changed {
+			a.publishBotState(bot, state, pid, errText)
 		}
 	})
 }
@@ -1455,13 +1487,17 @@ func (a *App) SetBotRetry(id, retries int, nextAt time.Time, lastExit string) {
 		if bot == nil {
 			return
 		}
+		changed := bot.Retries != retries || !bot.NextRetry.Equal(nextAt) || bot.LastExit != lastExit
 		bot.Retries = retries
 		bot.NextRetry = nextAt
 		bot.LastExit = lastExit
+		if changed {
+			a.publishBotRetry(bot, retries, nextAt, lastExit)
+		}
 	})
 }
 
-// SetBotCaps 记录 agent 在 ACP initialize 里报告的能力清单（工具与插件）。
+// SetBotCaps 记录 agent 在 RPC initialize 里报告的能力清单（工具与插件）。
 //
 // 只在进程处于运行态时接受:停止/出错之后到达的握手结果属于过期数据,
 // 写进去会让面板把旧统计当成当前状态。
@@ -1577,7 +1613,7 @@ func (a *App) ModelChoices() []string {
 
 // NewBotSession 给机器人开一条新对话并切过去。
 //
-// 每条对话在 agent 侧对应独立的 session（ACP session/new），
+// 每条对话在 agent 侧对应独立的 session（RPC session/new），
 // 所以新对话不会带着上一轮对话的模型上下文。
 func (a *App) NewBotSession(botID int) (*Session, error) {
 	bot := a.BotByID(botID)
@@ -1858,6 +1894,7 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			a.removeApprovals(botID, turn)
 			a.removeQuestions(botID, turn)
 			a.persist()
+			a.publishTurnEnd(botID, s.ID, turn, "done", m.Text, m.Elapsed)
 			a.notifyWaiters(botID, s.ID, turn, m.Text)
 			a.drainQueue(s, a.Engine)
 			a.finishTeamTask(botID, s.ID, turn, m.Text, false, "")
@@ -1907,6 +1944,7 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		a.removeApprovals(botID, turn)
 		a.removeQuestions(botID, turn)
 		a.persist()
+		a.publishTurnEnd(botID, s.ID, turn, "failed", m.Text, m.Elapsed)
 		a.notifyWaiters(botID, s.ID, turn, "没有完成: "+reason)
 		a.drainQueue(s, a.Engine)
 		a.finishTeamTask(botID, s.ID, turn, m.Text, true, reason)

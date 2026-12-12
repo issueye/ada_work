@@ -7,7 +7,7 @@
 `task-helper` 是 TypeScript 脚本插件:
 
 - 通过 `ctx.tool` 注册 `task_add` / `task_list` / `task_done` / `task_remove`;
-- 通过宿主注入的 `ada:fs` 模块读写**家目录**里的 `tasks.json`(宿主用 `ADA_ACP_TASKS_FILE` 给出绝对路径);
+- 通过宿主注入的 `ada:fs` 模块读写**家目录**里的 `tasks.json`(宿主用 `ADA_RPC_TASKS_FILE` 给出绝对路径);
 - 不直接执行系统调用;fs seam 负责路径、配额与策略。
 
 ## 2. 文件

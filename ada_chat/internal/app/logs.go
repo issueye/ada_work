@@ -1,7 +1,7 @@
 package app
 
 // 运行日志:宿主自己的日志与每个机器人进程的 stderr 都落到同一个目录,
-// 用户排查问题时不必再去 %TEMP% 里翻那一堆 ada-acp-*.log。
+// 用户排查问题时不必再去 %TEMP% 里翻那一堆 ada-rpc-*.log。
 //
 // 目录布局(与 config.json 同级):
 //

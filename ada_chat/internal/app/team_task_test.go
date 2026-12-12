@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ada_chat/internal/bus"
 )
 
 func teamTaskFixture(t *testing.T) (*App, *Bot, *Bot, *Team) {
@@ -67,6 +69,34 @@ func TestTeamTaskAssignAndDone(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(a.TeamTaskDir(tm.ID, task.ID), "result.md"))
 	if err != nil || !strings.Contains(string(raw), "src/login.tsx") {
 		t.Fatalf("result.md 未落盘: %v %s", err, raw)
+	}
+}
+
+// TestTeamTaskEmptyResultFails 守住「空结果不算成功」：任务显示 done 但正文为空
+// 会让 leader 误以为拿到了结论；结束时的任务会话总线订阅也应被回收。
+func TestTeamTaskEmptyResultFails(t *testing.T) {
+	a, leader, member, tm := teamTaskFixture(t)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "空结果任务", "x", "", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.SessionByID(task.SessionID)
+	if s == nil {
+		t.Fatal("任务会话不存在")
+	}
+	if _, err := a.BusSubscribe(member.ID, s.ID, "topic/t", bus.ModePull, 0, nil, false); err != nil {
+		t.Fatalf("任务订阅失败: %v", err)
+	}
+
+	a.BotTurnDone(member.ID, lastTurnID(s), "   ")
+	if task.Status != TeamTaskFailed || !strings.Contains(task.Error, "empty-result") {
+		t.Fatalf("空结果应判失败: %+v", task)
+	}
+	if task.Result != "" {
+		t.Fatalf("空结果不应有正文: %+v", task)
+	}
+	if list := a.BusList(member.ID, s.ID); len(list.Subscriptions) != 0 {
+		t.Fatalf("任务结束后应回收总线订阅: %+v", list.Subscriptions)
 	}
 }
 

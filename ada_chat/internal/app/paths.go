@@ -43,10 +43,10 @@ func resolveAgentPreset(pref, exeDir string) string {
 	}
 	candidates := []string{
 		strings.TrimSpace(os.Getenv("ADA_GO_AGENT_PRESET")),
-		filepath.Join(exeDir, "..", "presets", "acp-release.preset.json"),
+		filepath.Join(exeDir, "..", "presets", "rpc-release.preset.json"),
 		filepath.Join(exeDir, "..", "presets", "agent-release.preset.json"),
 		filepath.Join(exeDir, "..", "presets", "agent-real-release.preset.json"),
-		filepath.Join(exeDir, "..", "..", "presets", "acp-release.preset.json"),
+		filepath.Join(exeDir, "..", "..", "presets", "rpc-release.preset.json"),
 		filepath.Join(exeDir, "..", "..", "ada_go", "examples", "agent", "agent.preset.json"),
 	}
 	for _, c := range candidates {

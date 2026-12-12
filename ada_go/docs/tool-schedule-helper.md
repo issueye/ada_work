@@ -10,7 +10,7 @@
 
 不做：到点执行。agent 进程不自己跑定时回合；
 
-- 清单落在**机器人家目录**的 `data/schedules.json`（宿主用 `ADA_ACP_SCHEDULES_FILE` 给出绝对路径），桌面宿主 `ada_chat` 每 20 秒检查一次，
+- 清单落在**机器人家目录**的 `data/schedules.json`（宿主用 `ADA_RPC_SCHEDULES_FILE` 给出绝对路径），桌面宿主 `ada_chat` 每 20 秒检查一次，
   到点后把任务的 `prompt` 作为用户消息发进该工作区的会话，跑完整 agent 回合；
 - 没有桌面宿主在运行时任务**不会触发**（工具返回值里如实说明这一点）；
 - 清单是**两边共享**的：agent 用 fs seam 读写，桌面端用本地文件读写；两边都是整文件
@@ -72,7 +72,7 @@
 workspace 绑定解析（桌面宿主是 `session.create` 的 cwd）。
 
 发布 preset（`scripts/package.ps1` 的 `$agentBase`）与 `examples/agent/agent.preset.json`
-已启用它；`acp-release` 同样包含（桌面端 `ada_chat` 用的就是这份）。
+已启用它；`rpc-release` 同样包含（桌面端 `ada_chat` 用的就是这份）。
 
 ## 5. 已知边界
 

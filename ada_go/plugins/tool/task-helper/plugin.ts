@@ -10,7 +10,7 @@ type Ctx = {
   tool: (spec: ToolSpec, handler: (args: any) => any) => void
 }
 
-// Config 由宿主按进程注入(ADA_ACP_TASKS_FILE):家目录里的 tasks.json。
+// Config 由宿主按进程注入(ADA_RPC_TASKS_FILE):家目录里的 tasks.json。
 // 缺省值留给独立运行的 agent(没有桌面宿主的绝对路径)。
 type Config = { file?: string }
 

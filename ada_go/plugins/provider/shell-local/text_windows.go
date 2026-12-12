@@ -15,10 +15,10 @@ import (
 	"unsafe"
 )
 
-// 代码页常量。OEMCP 是控制台默认页(cmd.exe 内建命令用它),
-// ACP 是 ANSI 页(python 之类默认用它)。
+// 代码页常量。OEMCP 是控制台默认页（cmd.exe 内建命令用它），
+// ANSI 页是系统默认的旧式代码页（python 之类默认用它）。
 const (
-	codePageACP   = 0
+	codePageANSI  = 0
 	codePageOEMCP = 1
 )
 
@@ -33,12 +33,12 @@ var (
 // 所以只能按结果打分。可疑 = 控制字符(除制表/换行/回车)与替换符——用错代码页时
 // 最典型的表现就是冒出成片的控制字符或乱码。
 func decodeLegacyText(b []byte) []byte {
-	acp, _ := decodeWithCodePage(codePageACP, b)
+	ansi, _ := decodeWithCodePage(codePageANSI, b)
 	oem, _ := decodeWithCodePage(codePageOEMCP, b)
-	if suspicious(oem) < suspicious(acp) {
+	if suspicious(oem) < suspicious(ansi) {
 		return oem
 	}
-	return acp
+	return ansi
 }
 
 // decodeWithCodePage 把 b 按 cp 解成 UTF-8;第二个返回值是「解出来的字符数」,

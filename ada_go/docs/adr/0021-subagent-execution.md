@@ -26,15 +26,15 @@ DSH 把 `dsh-subagent` 作为 core 插件 + 可替换 backend（进程内/进程
 4. **默认空上下文**：子代理不继承父 transcript；父模型显式把需要的片段放进 `context` 参数。`session.Fork` 留给显式的「分支」模式。
 5. **父只拿摘要 + details**：子代理完整 transcript 留在子 session（jsonl 可审计）；父 `tool/result` 只带摘要、用量与 `childSessionId`。运行期另发 `tools/progress` 观察事件给 UI，不进模型上下文。
 6. **限制默认保守**：`maxDepth=1`（子代理不能再开）、`maxConcurrent=2`、档案级 timeout、结果截断 8192 runes；P0 只开放只读 `explore` 档案。
-7. **审批归因到父会话**：子会话的工具审批用父 session id 进 ACP `session/request_permission`，并带 `agent` 标签；不让 ACP client 看到未知子会话 id。
-8. **不把子会话暴露成 ACP 会话**：桌面端不新增聊天；只通过父工具卡片 details 引用。运行期用 `tools/progress` 推实时只读快照（`status=in_progress`），结束用最终 details；不创建子会话聊天、不允许向子会话发消息。
+7. **审批归因到父会话**：子会话的工具审批用父 session id 进 RPC `session/request_permission`，并带 `agent` 标签；不让 RPC client 看到未知子会话 id。
+8. **不把子会话暴露成 RPC 会话**：桌面端不新增聊天；只通过父工具卡片 details 引用。运行期用 `tools/progress` 推实时只读快照（`status=in_progress`），结束用最终 details；不创建子会话聊天、不允许向子会话发消息。
 9. **档案是 preset 数据**：`tool/subagent-helper` 的配置里定义 `agents`（prompt/model/工具范围/上限）；代码里没有「按任务猜模型」。
 
 ## 3. 替代方案
 
 | 方案 | 做法 | 否决理由 |
 |---|---|---|
-| A. 独立进程/子 `ada acp` | 每个子代理起进程，经 ACP 通信 | 进程管理、session 映射、审批回传、用量归并成本高；先证明单进程语义；复议日期后可重评 |
+| A. 独立进程/子 `ada rpc` | 每个子代理起进程，经 RPC 通信 | 进程管理、session 映射、审批回传、用量归并成本高；先证明单进程语义；复议日期后可重评 |
 | B. Fork 父会话 | 子代理继承父 transcript | 上下文污染/膨胀；fork 是「分支」不是「委托」，保留给显式 fork 模式 |
 | C. 全局 `tools.Restrict` 收窄 | 子代理运行前 restrict，结束撤销 | 并行子代理 scope 互相污染；restrict 是产品级隐藏，不是逐轮作用域 |
 | D. 每个档案组装独立 kernel app | 子代理 = 独立 preset | 启动成本、双份服务、装配复杂度不可控 |
@@ -50,7 +50,7 @@ DSH 把 `dsh-subagent` 作为 core 插件 + 可替换 backend（进程内/进程
   - `plugins/seam/session.Meta` 增 `Agent`/`Depth`（`Parent` 已存在）。
   - `core/agent-loop` 累加 `tools.Result.Usage` 到 `TurnResult.Usage`。
 - **新增包**：`plugins/provider/subagent-local`、`plugins/tool/subagent-helper`。
-- **审批/控制**：`approval.Request.Details` 带父 `sessionId` + `agent`；`control-acp` 已有 `Details.sessionId` 优先规则，只需补测试与 UI 标签。
+- **审批/控制**：`approval.Request.Details` 带父 `sessionId` + `agent`；`control-rpc` 已有 `Details.sessionId` 优先规则，只需补测试与 UI 标签。
 - **文档**：`subagent.md`、`seam-api.md`、`m4.5-agent-core.md`、`milestone-status.md`、`AGENTS.md` 文档表。
 - **preset**：`subagent-helper` 默认禁用，由产品 preset 显式开启（与 `agent-release` allowlist 口径一致）。
 - **代码预算**：`subagent-local` / `subagent-helper` 各 ≤800 行；seam ≤400 行；超预算另写 ADR。
@@ -66,4 +66,4 @@ DSH 把 `dsh-subagent` 作为 core 插件 + 可替换 backend（进程内/进程
 - 需要后台/异步子代理或真正的并行资源隔离 → 重评方案 A（独立进程/远端 backend）。
 - 子代理需要与父会话共享 transcript（分支式任务）→ 引入显式 `fork` 模式，重评默认策略。
 - 出现 team/workflow（多代理协作/DAG）→ 把档案从 tool 配置抽到 `core/subagent` 或新 seam，重评包布局。
-- 审批归因暴露出跨会话权限问题 → 重评 `approval.Request.Details` 与 ACP `session/request_permission` 的映射。
+- 审批归因暴露出跨会话权限问题 → 重评 `approval.Request.Details` 与 RPC `session/request_permission` 的映射。

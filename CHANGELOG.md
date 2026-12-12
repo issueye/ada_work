@@ -5,6 +5,47 @@
 
 > v0.1.1 是第一次正式标注的版本。更早的开发历史没有打 tag，见 `git log`。
 
+## v0.2.2 — 2026-12-12
+
+### 修复：机器人自定义提示词没有进入系统提示
+
+- `ada_chat` 一直通过 `ADA_BOT_INSTRUCTION` 把机器人的 instruction 传给 agent 进程，
+  但 agent 侧没有任何插件读取它，导致重启后系统提示里仍然没有自定义内容。
+- `core/system-prompt` 现在读取 `ADA_BOT_INSTRUCTION`，注册为 `bot-instruction`
+  段（Order 5），排在 Identity 之后、Rules / Tools 之前；preset 的默认配置不被覆盖。
+- 恢复方式：重启机器人进程（或重启桌面），新进程会带着 instruction 装配系统提示。
+
+## v0.2.1 — 2026-12-12
+
+### 界面：消息总线面板改为左右布局
+
+- 顶部保留摘要、限额与发布/订阅工具栏；主体改为可拖拽分栏：
+  左栏是订阅列表（含队列/丢弃/取消订阅），右栏是实时消息与全总线最近消息。
+- 原先所有内容堆在单列滚动区，右侧留白；现在两栏各自滚动，长列表也能并排查看。
+- 无头 UI 回归补一张 `bus-panel.png` 截图（设置 `ADA_CHAT_SHOT_DIR` 时输出）。
+
+## v0.2.0 — 2026-12-12
+
+### ⚠️ 破坏性变更：移除全部旧协议命名与命令
+
+- 旧协议的 CLI 子命令改名为 **`ada rpc`**，不保留旧别名；`ada_chat` 启动参数、
+  preset、测试与文档全部切到新名字。
+- 旧协议相关的路径/文件名同步重命名：示例目录与发布 preset 改为 `rpc` 命名，
+  旧协议的 Go 适配文件改为 `rpc_module.go`，相关环境变量改为 `ADA_RPC_*`。
+- 历史 ADR 与已废弃文档清理：删除旧协议预算与能力文档，ADR 0026 改写为
+  《自研 RPC 是唯一宿主协议》，旧合并方案文档删除。
+- `control-rpc` 预算例外按现行实现重建为 ADR 0017（≤1200 行）。
+
+### 修复：消息总线
+
+- `bus.drain` 补齐 JSON tag：`messages`/`dropped`/`more`。此前线上是
+  `Messages`，agent 侧永远读空队列，pull 订阅全部失效。
+- 订阅配额改为**按会话**（8 条/会话，宿主合计 64 条）；团队任务结束/取消/超时
+  回收任务会话的订阅，修复「列表为空却报 8 条上限」。
+- `bus_list` 的「已丢弃」带最近原因；新增 `ADA_CHAT_BUS_TRACE=1` 投递跟踪。
+- 只读任务不再审计任务副本（系统缓存目录不再出现在「写集外」）；
+  空结果任务标为 `failed` + `empty-result`，不再静默 `done`。
+
 ## v0.1.7 — 2026-12-11
 
 ### ⚠️ 重构：workflow-helper 改为「机器人任务编排」
@@ -198,7 +239,7 @@ v0.1.5/0.1.6 里这个插件编排的是「模型自己按顺序调工具 / 子�
 
 - **`run_shell` 中文乱码**：Windows 子进程（`cmd.exe` 内建命令）按控制台代码页写管道，
   中文系统上是 GBK，字节过 JSON 边界被替换成 `���`。`shell-local` 在读这一侧归一：
-  `utf8.Valid` 直接返回，否则按 ACP / OEM 两种代码页解码取可疑字符更少的一份
+  `utf8.Valid` 直接返回，否则按 ANSI / OEM 两种代码页解码取可疑字符更少的一份
   （`MultiByteToWideChar` 走 syscall，不引入第三方依赖）。`Run` 与 `Stream` 都接上。
 - **`plugin_preset`** 三个真 bug：Windows 绝对路径被拼成 `/workspace/C:/…`；
   工作区外 preset 抛 fs 底层错误（现在给「必须在工作区内，复制过来再改」）；
@@ -224,9 +265,9 @@ v0.1.5/0.1.6 里这个插件编排的是「模型自己按顺序调工具 / 子�
 
 ### 其他
 
-- `examples/acp` 与发布包 `acp-release` 不再启用 `host-helper`；文档删除
+- `examples/rpc` 与发布包 `rpc-release` 不再启用 `host-helper`；文档删除
   `tool-host-helper.md`，`AGENTS.md` 索引与 `packaging.md` 同步，
-  `seam-acp.md` / `rpc-control-layers.md` 的历史行标注为已删除。
+  `rpc-control-layers.md` 的历史行标注为已删除。
 
 ## v0.1.1 — 2026-12-09
 

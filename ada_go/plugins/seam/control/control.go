@@ -24,7 +24,7 @@ const ServiceName = "control"
 
 // 控制方法名。Go 与 TS 实现必须实现同一组方法。
 const (
-	// MethodHello 是握手:交换版本、扩展与能力,取代 ACP 的 initialize(不建立会话)。
+	// MethodHello 是握手:交换版本、扩展与能力,取代 旧协议的 initialize(不建立会话)。
 	MethodHello = "hello"
 
 	MethodSessionCreate     = "session.create"
@@ -115,12 +115,26 @@ type PromptImage struct {
 	Data     string `json:"data"`
 }
 
+// PromptLeading 是本轮开始前要写进会话的一段开场上下文。
+type PromptLeading struct {
+	// Text 是开场上下文正文;空或全空白项会被跳过。
+	Text string `json:"text"`
+	// Source 是审计用的来源标签(工具/插件/产品名);落进事件的 Source 前缀。
+	Source string `json:"source,omitempty"`
+}
+
 // PromptRequest 是一次用户输入。
 type PromptRequest struct {
 	SessionID string `json:"sessionId"`
 	Text      string `json:"text"`
 	// Images 是图片输入;为空表示纯文字。带图时 Text 可以为空。
 	Images []PromptImage `json:"images,omitempty"`
+	// Leading 是问题之前要写入会话的开场上下文,按数组顺序各写一条 user 事件。
+	//
+	// 它与 Text 是两条独立的 user 消息(先 Leading、后问题),所以模型看到的是
+	// [历史][user(上下文)][user(问题)]。它是**会话事实**:进历史、可回放;
+	// 每轮都要重算的派生提醒仍应走 llm/request 注入,不要走这里。
+	Leading []PromptLeading `json:"leading,omitempty"`
 }
 
 // TurnUsage 是一轮的模型用量,协议适配器据此算出缓存命中率与上下文占比。

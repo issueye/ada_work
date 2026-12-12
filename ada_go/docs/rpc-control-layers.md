@@ -1,10 +1,11 @@
 # 控制层架构（自研 RPC）
 
-> **状态（2026-12-11）**：ACP 已按 [ADR 0026](adr/0026-rpc-replaces-acp.md) 删除，
-> 自研 RPC 是**唯一**宿主协议。分层仍是五层，第 3~4 层换成
-> `provider/control-rpc`（含 `wire` 子包），宿主入口是 `platform/host/rpc`。
-> `provider/control-acp` / `provider/acpmap` / `provider/jsonrpc2` / `platform/host/acp` /
-> `plugins/seam/acp` 都已不存在；历史协议只保留记录（[seam-acp.md](seam-acp.md)）。
+> **状态（2026-12-11）**：旧的协议已按 [ADR 0026](adr/0026-rpc-host-protocol.md) 删除，
+> 自研 RPC 是**唯一**宿主协议。分层仍是五层：控制层 `seam/control`；协议适配
+> `provider/control-rpc`（含 `wire` 子包）；宿主入口 `platform/host/rpc`；
+> 桌面客户端 `ada_chat/internal/rpcclient`。
+> 旧的协议适配 `provider/rpcmap` / `provider/jsonrpc2` 与 `plugins/seam/rpc` 已不存在；
+> 旧通讯栈的移除记录见 [seam-rpc.md](seam-rpc.md)。
 >
 > 关联：[seam-host.md](seam-host.md)（宿主反向能力）、[context-inject.md](context-inject.md)
 > 与 [plugin-authoring.md](plugin-authoring.md) §4.1（上下文注入上报）、
@@ -38,7 +39,7 @@ ada_go 能力（agent-loop / session / tools / fs / shell）
 |---|---|---|
 | 能力层 | `Agent.Run`、`seam/session`、`seam/tools`、`seam/fs`、`seam/shell` | 协议、连接、鉴权 |
 | 控制层 | `hello`、会话创建/加载/列表、prompt、注入、取消、权限、流式更新 | 帧、握手、stdio、JSON 字段名 |
-| 协议适配层 | 把 RPC 方法分发给控制层，把 `control/update` 写成事件帧，审批作为反向请求 | agent 逻辑、词表转换 |
+| 协议适配层 | 把线方法分发给控制层，把 `control/update` 写成事件帧，审批作为反向请求 | agent 逻辑、词表转换 |
 | 消息通道/编码 | `{"v":1,...}` 帧、id 配对、取消、事件、行上限 | 会话语义 |
 | 传输层 | stdio（宿主入口 `platform/host/rpc`） | 消息格式 |
 
@@ -63,11 +64,11 @@ type Invoker interface {
 
 | 方法 | 方向 | 入参 | 返回 | 说明 |
 |---|---|---|---|---|
-| `hello` | 宿主 → agent | `HelloRequest{clientName, extensions[], features{}}` | `HelloReply{server, version, caps{tools,plugins}, extensions}` | 取代 ACP `initialize`；不建会话，可重复调用 |
+| `hello` | 宿主 → agent | `HelloRequest{clientName, extensions[], features{}}` | `HelloReply{server, version, caps{tools,plugins}, extensions}` | 取代 `initialize`；不建会话，可重复调用 |
 | `session.create` | 宿主 → agent | `CreateRequest{title, cwd?, meta?}` | `SessionInfo` | `cwd` 经 `workspace.Locator` 映射为工作区 ID |
 | `session.load` | 宿主 → agent | `LoadRequest{sessionId, cwd?, history?}` | `SessionInfo`；`history=true` 时 `LoadReply{session, updates}` | 按 id 恢复会话；`cwd` 可重新绑定工作区 |
 | `session.list` | 宿主 → agent | `{}` | `SessionInfo[]` | 按 session id 升序 |
-| `session.prompt` | 宿主 → agent | `PromptRequest{sessionId, text, images?}` | `TurnResult{id, stopReason, text, usage?}` | 阻塞到一轮结束；流式片段走 `control/update` |
+| `session.prompt` | 宿主 → agent | `PromptRequest{sessionId, text, images?, leading?}` | `TurnResult{id, stopReason, text, usage?}` | 阻塞到一轮结束；流式片段走 `control/update` |
 | `session.inject` | 宿主 → agent | `{sessionId, text}` | `{injected:true, turnId}` | 向**运行中**的一轮追加 user 事件，不另起 turn |
 | `session.history` | 宿主 → agent | `{sessionId}` | `Update[]` | 按 seq 升序，供回放/导出 |
 | `session.cancel` | 宿主 → agent | `{sessionId}` | `CancelReply{cancelled}` | 请求语义：能区分「确实中断」与「本来没跑」 |
@@ -84,6 +85,11 @@ type Invoker interface {
   会话正在跑 prompt 时拒绝切换，避免运行中的工具与工作区不一致。
 - `session.inject` 只在 `m.cancel != nil`（有运行中的 prompt）时可用，否则返回 `EINVALID`；
   agent 在下一步 `render(sess)` 时读到这条 user 事件。
+- `session.prompt` 的 `leading` 在**写问题之前**落成 user 事件（`source` 以 `control.leading`
+  起头），所以请求顺序是 `[历史][user(上下文)][user(问题)]`；它进会话历史、可回放，属于
+  「会话事实」。每轮都要重算的派生提醒不要走这里（会随轮数堆叠），仍用 `llm/request` 注入、
+  `context/injected` 只上报展示。`leading` 为空或全空白项时行为与旧请求完全一致；
+  写失败整轮失败（顺序已破坏，不能静默降级）。
 - `session.close` 会取消该会话正在跑的轮次并从控制层遗忘该会话；宿主在会话结束/连接回收时
   显式调用它（当前 `platform/host/rpc` 关闭连接时**不会**自动逐个 close，登记表随进程退出回收）。
 
@@ -111,7 +117,7 @@ type Update struct {
 | `context/injected` | `{source,text}` | agent 侧已把这段上下文并入请求（见 §5） |
 | 会话事件类型 | 原 session 事件 `data` | `assistant/message`、`tool/call`、`tool/result`、`turn/start`、`turn/end`、`step/start`、`step/end`、`compact/summary`、`error`、`plugin:plan/updated` 等 |
 
-`control.Update.Kind` 不再有 ACP 时代的 `acpmap.controlPlaneKinds` 黑名单：
+`control.Update.Kind` 不再有旧协议时代的 `rpcmap.controlPlaneKinds` 黑名单：
 `turn/end`、`step/*`、`error` 等也原样到达宿主。宿主不认识某个 kind 时**忽略**即可，
 协议层不做过滤，避免「新事件默认被丢弃」。
 
@@ -147,10 +153,10 @@ type Update struct {
   审批请求以反向 `session.permission` 发回宿主；断连、取消、未知选项一律按
   **拒绝**处理（fail-closed）。
 
-与 ACP 的三个差别：
+与旧协议的三个差别：
 
 1. **错误码不抹平**：`seamerr` 的 `EDENIED` / `ECONTEXT` / `ELIMIT` 原样过线；
-2. **事件零映射**：不再有 `acpmap` 的词表转换，宿主直接消费 `control.Update`；
+2. **事件零映射**：不再有 `rpcmap` 的词表转换，宿主直接消费 `control.Update`；
 3. **取消是请求**：`session.cancel` 返回 `{cancelled}`，宿主能区分「确实中断」与「本来没跑」。
 
 ## 4. 反向能力（`seam/host`，agent → 宿主）
@@ -165,7 +171,7 @@ type Update struct {
 | `ask.request` | `ask.Request` → `ask.Answer`（`seam/ask` 的通道实现） |
 | `notify` | `ask.Notification`，单向 |
 | `session.permission` | 审批请求/应答（`BindApproval`） |
-| `bot.*` / `team.*` | 普通扩展方法；`sessionId` 由适配器填入，调用方不能伪造归属 |
+| `bot.*` / `team.*` / `bus.*` | 普通扩展方法；`sessionId` 由适配器填入，调用方不能伪造归属（`bus` 见 `ada_chat/docs/message-bus.md`） |
 
 - **能力在 `hello` 里声明**：宿主未声明的文件能力默认 `false`，调用返回
   `EUNIMPLEMENTED`（fail-closed），不静默回退；
@@ -177,7 +183,7 @@ type Update struct {
 
 ## 5. 上下文注入：从 `llm/request` 到界面
 
-这一节是「ACP `_ada/context`」的现行版本。**注入与上报是两件事**：
+这一节是上下文注入的现行版本。**注入与上报是两件事**：
 
 ### 5.1 注入发生在 agent 侧
 
@@ -190,7 +196,7 @@ type Update struct {
 整段历史重算。详见 [plugin-authoring.md](plugin-authoring.md) §4.1 与
 [time-inject.md](time-inject.md)。
 
-### 5.2 上报走 `control/update`，不经过 ACP 映射
+### 5.2 上报走 `control/update`，不经过 RPC 映射
 
 注入完成后，插件用同一条控制层通道上报「模型看到了什么」：
 
@@ -242,16 +248,16 @@ ctx.emit("control/update", {
 
 ## 6. 宿主入口与 preset
 
-### 6.1 CLI：`ada acp`
+### 6.1 CLI：`ada rpc`
 
-命令名 `acp` 保留（桌面与旧脚本按它启动），但它**只跑自研 RPC**：
+命令名 `rpc` 保留（桌面与旧脚本按它启动），但它**只跑自研 RPC**：
 
 ```powershell
-ada acp --preset examples/acp/acp.preset.json
+ada rpc --preset examples/rpc/rpc.preset.json
 ```
 
-- `platform/host/cli` 的 `cmdACP` 装配 preset 后交给 `platform/host/rpc.Serve`；
-- `ADA_CONTROL_PROTOCOL` **不再分支**：历史环境变量仍可能被旧桌面写入，但 CLI 忽略它；
+- `platform/host/cli` 的 `cmdRPC` 装配 preset 后交给 `platform/host/rpc.Serve`；
+- 协议唯一：自研 RPC，不再有协议开关；
 - `hello` 的能力清单（`tools` / `plugins`）由 `platform/host/hostcaps` 汇总，与装配快照同源；
 - stdout 只写协议帧；日志、警告、装配输出全部走 stderr，避免污染协议流；
 - 会话契约（`session.load` 带 `cwd` 重绑工作区、`session.cancel` 返回值等）见 §2。
@@ -261,14 +267,14 @@ ada acp --preset examples/acp/acp.preset.json
 - 客户端在 `internal/rpcclient`（typed 方法 + 事件 + 反向请求应答），与 agent 端共用
   `provider/control-rpc/wire`；
 - `internal/bot/update_map.go` 把 `control.Update` 直接映射成消息/思考/工具/计划/用量/
-  上下文注入，不再经过 ACP 词表；
-- 审批载荷用 `control.PermissionDecision`，反向扩展方法直接是 `bot.*` / `team.*`；
-- 环境变量 `ADA_ACP_*`（插件目录、禁用名单、记忆/MCP 文件等）是历史命名，**不是协议
+  上下文注入，不再经过 RPC 词表；
+- 审批载荷用 `control.PermissionDecision`，反向扩展方法直接是 `bot.*` / `team.*` / `bus.*`；
+- 环境变量 `ADA_RPC_*`（插件目录、禁用名单、记忆/MCP 文件等）是历史命名，**不是协议
   开关**；它们只影响装配与路径。
 
 ### 6.3 preset
 
-`examples/acp/acp.preset.json` 是端到端示例：`llm-replay` + `session-memory` +
+`examples/rpc/rpc.preset.json` 是端到端示例：`llm-replay` + `session-memory` +
 `agent-loop` + `agent-control` + `tool-helper`，不依赖网络与磁盘会话；回放里带一次
 `tool_find` 调用，`TestRPCServe` 用同一个 preset 跑
 hello → session.create → session.cancel → session.list。
@@ -287,7 +293,7 @@ go test ./platform/bridge -run "TestJSTimeInject|TestToolIndex|TestRetrospectRec
 
 - `control_test.go`：方法集、`hello`、`cancel` 返回值、`load` 带历史；
 - `provider/control-rpc`：帧 golden、错误码跨线、事件投递、权限往返、反向能力；
-- `TestRPCServe`：真实 `ada acp` 进程上的 stdio 闭环；
+- `TestRPCServe`：真实 `ada rpc` 进程上的 stdio 闭环；
 - `platform/bridge` 的注入用例：注入位置（末尾）、`context/injected` 上报与桌面展示链路。
 
 改线格式或方法集时，同一个提交里必须同时更新 `seam/control`、`provider/control-rpc/wire`

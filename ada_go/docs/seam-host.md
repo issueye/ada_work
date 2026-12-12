@@ -1,8 +1,8 @@
-# seam-host：宿主反向能力契约（取代 seam-acp）
+# seam-host：宿主反向能力契约
 
 > 归属：`plugins/seam/host`（契约 + Registry，无实现）。实现是 `provider/control-rpc` 的
 > `HostAdapter`/`Asker`；宿主入口在 `platform/host/rpc`。
-> 背景：ADR 0026 用自研 RPC 取代 ACP，`seam/acp` 的 `fs/*_text_file`、`terminal/*` 与
+> 背景：ADR 0026 用自研 RPC 成为唯一宿主协议，`seam/rpc` 的 `fs/*_text_file`、`terminal/*` 与
 > 扩展命名空间门禁随之删除。
 
 ## 1. 服务
@@ -38,7 +38,7 @@ type HostInvoker interface { // 可选
 | `fs.write` | agent → 宿主 | `{sessionId,path,content}`；同上 |
 | `ask.request` | agent → 宿主 | `ask.Request` → `ask.Answer`（`ask` seam 的通道实现） |
 | `notify` | agent → 宿主 | `ask.Notification`，单向 |
-| `bot.*` / `team.*` | agent → 宿主 | 普通扩展方法，`sessionId` 由适配器填入；宿主在 `hello` 里声明扩展名 |
+| `bot.*` / `team.*` / `bus.*` | agent → 宿主 | 普通扩展方法，`sessionId` 由适配器填入；宿主在 `hello` 里声明扩展名（`bus` 见 `ada_chat/docs/message-bus.md`） |
 | `session.permission` | agent → 宿主 | 审批请求/应答（`BindApproval`） |
 
 `terminal/*` **不存在**：ADR 0026 判定它是绕过 shell-guard 的第二条执行路径，且没有消费者。

@@ -46,8 +46,8 @@
 
 ```powershell
 ada check plugins/time-inject                 # 清单 + 编译 + 能力
-ada plan --preset presets/acp-release.preset.json  # 看它是否进入装配顺序
-ada inspect --preset presets/acp-release.preset.json # 看它是否 active、waterfall 是否登记
+ada plan --preset presets/rpc-release.preset.json  # 看它是否进入装配顺序
+ada inspect --preset presets/rpc-release.preset.json # 看它是否 active、waterfall 是否登记
 ```
 
 插件目录放进 preset 的 `plugins` 扫描范围后,**重启机器人进程**才生效(装配只发生在进程启动时)。

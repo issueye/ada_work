@@ -3,7 +3,7 @@
 // 提问是**交互**,不是审批:审批是 fail-closed 的门禁(拒绝是安全结果),
 // 提问的「用户没回答」只是超时/取消,由工具层决定怎么回给模型。
 // 一次可以问多题(表单式),通道负责一次收齐所有回答;谁来问由宿主决定
-// (CLI 终端、桌面弹窗、ACP 客户端),插件只声明问题与选项。
+// (CLI 终端、桌面弹窗、RPC 客户端),插件只声明问题与选项。
 package ask
 
 import (
@@ -84,7 +84,7 @@ type Notification struct {
 	Level     string `json:"level,omitempty"` // info | success | warning | error
 }
 
-// Asker 是提问通道的实现(CLI 终端、桌面弹窗、ACP 客户端)。
+// Asker 是提问通道的实现(CLI 终端、桌面弹窗、RPC 客户端)。
 type Asker interface {
 	Name() string
 	Ask(ctx context.Context, req Request) (Answer, error)
