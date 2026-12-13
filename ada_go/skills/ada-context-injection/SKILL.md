@@ -10,7 +10,7 @@ description: 给会话补上下文前先读：派生提醒走 llm/request（稳�
 
 | 你要做的事 | 走哪条 | 写不写 session |
 |---|---|---|
-| 每轮给模型补派生信息（时间、记忆召回、工具/技能索引、工作区说明） | `llm/request` waterfall 改写请求 | **不写** |
+| 每轮给模型补派生信息（记忆召回、工具/技能索引、工作区说明） | `llm/request` waterfall 改写请求 | **不写** |
 | 把用户/宿主临时补的一段信息并入正在跑的回合 | 会话注入（`session.inject` / UI 的 `host.context.insert`） | **写**（追加一条 user 事件） |
 | 新一轮开始前要让模型先知道的「会话事实」（例如会话初始化上下文） | `session.prompt` 的 `leading`：先写 user 事件、再写问题 | **写**（问题之前多一条 user 事件） |
 | 只让用户看到“模型收到了什么” | `control/update` 上报 `context/injected` | 不写 |
@@ -24,7 +24,7 @@ description: 给会话补上下文前先读：派生提醒走 llm/request（稳�
 | 内容 | 函数 | 落点 |
 |---|---|---|
 | 技能清单、工具索引、工作区上下文（改文件/改配置才变） | `insertSystemSection(messages, marker, text)` | 首条 system 之后（缓存前缀里） |
-| 时间、记忆召回、后台结果、会话回顾（每轮/每次调用都可能变） | `appendSystemSection(messages, marker, text)` | 请求最末尾（变化只废掉它自己之后） |
+| 记忆召回、后台结果、会话回顾（每轮/每次调用都可能变） | `appendSystemSection(messages, marker, text)` | 请求最末尾（变化只废掉它自己之后） |
 
 为什么：提示词缓存是**前缀缓存**，命中长度 = 第 0 个 token 到第一个不同 token。易变内容
 插在历史之前，等于每次变化都让整段历史重算；放在末尾，前面的 system、工具索引与整段历史
@@ -56,7 +56,7 @@ export function apply(ctx, config) {
 规则：
 
 - `priority` 越大越先执行；**先 `next` 再改写**（后序）才会落在内层之后。想当“整条请求
-  的最后一块”，必须同时满足“优先级最大 + 后序”（`time-inject` 用 250 就是这个原因）。
+  的最后一块”，必须同时满足“优先级最大 + 后序”（`llm/request` 的注入都用这个办法排尾）。
 - 去重不靠调用方：`appendSystemSection` 同名段**原位替换**，`insertSystemSection` 发现
   已有同名段就跳过——两者都不会叠段。marker 用固定标题行，不要用时间/计数这类可变值。
 - 注入段单独 `try/catch`：**注入是增强，失败只记日志、原样放行**，不能让整轮失败。
@@ -81,7 +81,7 @@ function report(ctx, req, source, text) {
 }
 ```
 
-- `source` 是给人看的来源标签（“当前时间”“工作区上下文”），为空整条忽略；
+- `source` 是给人看的来源标签（“工作区上下文”“工具索引”），为空整条忽略；
 - **宿主只记录展示，不会再 `session/inject`**：正文已经在这次请求里，重复注入会让模型看到两份；
 - 同一轮同一 `source` 只保留一行（宿主按 `source` 去重），多步工具循环重复上报只更新正文；
 - 会话没有正在生成的回合时上报会被丢弃——这是正常的，不要为此补发。
@@ -116,7 +116,7 @@ session.prompt{sessionId, text:"问题", leading:[{text, source}]}
 
 ## 四、红线（评审直接拒）
 
-- 把时间/召回并进第一条 system，或插在历史对话之前 → 每轮整段前缀失效；
+- 把召回并进第一条 system，或插在历史对话之前 → 每轮整段前缀失效；
 - 用事件做门禁（不调 `next` 来“拒绝”） → 顺序不可靠、不可审计；
 - 把派生数据写进 session → replay/resume 读到过期值；
 - 注入没有 `try/catch`，异常冒泡打断整轮；
@@ -148,7 +148,7 @@ session.prompt{sessionId, text:"问题", leading:[{text, source}]}
 
 ## 七、细读
 
-- 位置与缓存：`docs/time-inject.md` §3、`docs/plugin-authoring.md` §4.1；
+- 位置与缓存：`docs/plugin-authoring.md` §4.1、`docs/prompt-cache.md`；
 - 稳定注入示例：`docs/context-inject.md`、`docs/tool-tool-helper.md`；
 - 召回类易变注入：`docs/tool-memory-helper.md`、`docs/retrospect.md`；
 - 会话注入与展示：`docs/seam-session.md`、`ada_chat` 的 `App.InsertContext` / `App.NoteAgentContext`。

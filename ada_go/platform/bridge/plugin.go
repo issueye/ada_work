@@ -598,7 +598,7 @@ export function insertSystemSection(messages, marker, text) {
 
 // appendSystemSection 把一段系统内容放到**请求最末尾**,已有同名段时原位替换。
 //
-// 用在「每轮都可能变」的注入上(时间、记忆召回、后台结果):它们排在所有稳定内容和
+// 用在「每轮都可能变」的注入上(记忆召回、后台结果、会话回顾):它们排在所有稳定内容和
 // 历史对话之后,变动只让自身之后的一小段重算,前面整段仍命中前缀缓存。
 export function appendSystemSection(messages, marker, text) {
   if (!Array.isArray(messages) || typeof marker !== "string" || marker === "" ||

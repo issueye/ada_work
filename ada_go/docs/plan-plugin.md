@@ -37,7 +37,7 @@ ignorable: true
 ## 3. 模型如何看到计划
 
 `agent-loop.render` 在还原历史时只保留**最新**一条计划事件，并把它作为一条
-system 消息**追加到渲染结果的末尾**（与 `time-inject` / `memory-helper` 的尾部注入同一约定）：
+system 消息**追加到渲染结果的末尾**（与 `memory-helper` 的尾部注入同一约定）：
 
 ```text
 # 当前计划: 发布

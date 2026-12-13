@@ -21,7 +21,7 @@ const DEFAULT_INDEX_TOOLS = 80
 const DEFAULT_INDEX_DESC_RUNE = 60
 const DEFAULT_INDEX_BYTES = 4096
 
-// 上报给宿主的控制层更新:与 time-inject 同一条通道,桌面据此显示
+// 上报给宿主的控制层更新:与记忆召回等同一条通道,桌面据此显示
 // 「上下文注入 · 工具索引」过程行(默认收起,展开能看到完整的工具清单)。
 const EVENT_UPDATE = "control/update"
 const KIND_CONTEXT_INJECTED = "context/injected"
@@ -170,7 +170,7 @@ function toolIndexText(s: Settings, hidden: ToolInfo[]): string {
 // 没有隐藏工具时不插入,避免每轮多一条空消息。
 //
 // 注入之后还要**上报**给宿主(control/update → context/injected):模型看到了什么,
-// 界面上就该有对应的一行——与 time-inject / memory-helper 的上下文注入行同一形态,
+// 界面上就该有对应的一行——与 memory-helper 的上下文注入行同一形态,
 // 默认收起、展开能看到完整的工具清单。上报失败只影响展示,不影响本轮。
 function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any): any {
   const out = next(req)

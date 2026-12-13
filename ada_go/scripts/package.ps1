@@ -333,12 +333,9 @@ try {
     )
         # 插件开发工具随默认 agent preset 启用:生成/体检只动工作区文件,写入仍受 fs 策略约束;
     # Go 插件不在生成范围内(见 docs/tool-plugin-helper.md)。
-    $agentAllow = $agentBase + $shellAllow + @("plugin-helper", "skill-helper", "http-helper", "seam-secrets", "secrets-env", "llm-retry", "context-inject", "time-inject", "seam-subagent", "subagent-local", "subagent-helper", "mcp-client", "seam-ask", "ask-helper")
+    $agentAllow = $agentBase + $shellAllow + @("plugin-helper", "skill-helper", "http-helper", "seam-secrets", "secrets-env", "llm-retry", "tool-result-cap", "context-inject", "seam-subagent", "subagent-local", "subagent-helper", "mcp-client", "seam-ask", "ask-helper")
     $workspaceAllow = $agentBase + @(
-        "seam-workspace", "workspace-helper", "workspace-guard", "workspace-local",
-        # 当前时间注入与工作区无关:只要有一次模型调用就该带时间,
-        # 否则同一个模型在不同 preset 下看到的时钟口径不一致。
-        "time-inject"
+        "seam-workspace", "workspace-helper", "workspace-guard", "workspace-local"
     )
     $missing = @($agentAllow | Where-Object { $_ -notin $ids })
     if ($missing.Count -gt 0) {
@@ -416,6 +413,9 @@ try {
             path = "data/agent-replay.jsonl"; models = $replayModels; defaultModel = "replay"
         }
         "fs-local" = @{ workspace = "workspace"; tmp = "workspace/.ada-tmp" }
+        # 单条工具结果进会话的上限:工具结果会被之后每一轮请求重发,一次 200 KB
+        # 的文件读取会把上下文撑大一个数量级,并把前缀缓存命中率一起拖下来。
+        "tool-result-cap" = @{ maxBytes = 32768 }
         # 会话落盘:桌面重启后可按 sessionId 恢复历史;RPC 会把 dir 指到启动 cwd。
         "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
         # http_search 的 DeepSeek key 走 seam/secrets:allow 只放这一个名字,其它 secret 仍读不到。
@@ -427,10 +427,6 @@ try {
         "skill-helper" = @{ autoInject = $true }
         # 把工作区的说明文件注入 system prompt;文件不存在就跳过,不需要额外配置。
         "context-inject" = @{ title = "工作区上下文"; files = @("AGENTS.md", "README.md") }
-        # 每次模型调用前把「当前时间」并入第一条 system 消息:
-        # 走 llm/request 改写请求、不写会话,所以每轮都是最新时间,历史回放不会读到过期时钟。
-        # utcOffsetMinutes 钉死东八区(东为正),避免多机/多时区部署时模型看到不同日期。
-        "time-inject" = @{ title = "当前时间"; includeSeconds = $false; utcOffsetMinutes = 480 }
         # 供应商调用遇到可重试错误(超时/限流/5xx)时自动退避重试;
         # 这是「重试机制」的第一层,RPC/RPC 的整轮时长策略是第二层。
         "llm-retry" = @{ maxRetries = 2; baseDelayMs = 500; maxDelayMs = 4000 }
@@ -479,8 +475,6 @@ try {
             "fs-local" = @{ workspace = ""; tmp = "workspace/.ada-tmp" }
             "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
             "memory-helper" = @{ autoRecall = $true }
-            # 与 agent preset 同一口径:时间注入不依赖 shell/workspace 能力。
-            "time-inject" = @{ title = "当前时间"; includeSeconds = $false; utcOffsetMinutes = 480 }
             "system-prompt" = @{
                 tools = "长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n计划:
 - 多步骤任务先 plan_set 建计划;
@@ -698,4 +692,3 @@ $chatSection
 finally {
     Pop-Location
 }
-

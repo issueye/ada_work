@@ -186,7 +186,7 @@ export function apply(ctx, config) {
 「上下文注入」指的是**在模型调用前把一段内容并入请求**，而不是发一条用户消息。
 它是 `policy/*` 的典型形态：监听 `llm/request` waterfall，按内容的稳定性选位置——
 稳定内容插在第一条 `system` 之后，每轮易变的内容追加到请求末尾
-（见 [context-inject.md](context-inject.md)、[time-inject.md](time-inject.md)）。
+（见 [context-inject.md](context-inject.md)）。
 
 **它默认是隐形的**：只改请求、不写会话，界面没有任何痕迹。用户只能看到模型「好像知道」
 某些信息，却无法确认到底注入了什么。所以注入类插件应当**上报**自己注入了什么——
@@ -234,7 +234,7 @@ ctx.waterfall("llm/request", (req, next) => {
 
 - 稳定内容（技能清单、工具索引、工作区上下文）用 `insertSystemSection` 插在首条 `system` 之后：
   它们整段会话不变，留在缓存前缀里，只付一次全价；
-- 每轮/每次调用都可能变的内容（时间、记忆召回、后台结果、会话回顾）用 `appendSystemSection`
+- 每轮/每次调用都可能变的内容（记忆召回、后台结果、会话回顾）用 `appendSystemSection`
   追加到请求末尾：变化只废掉它自己之后的一小段，前面的 system 与整段历史对话继续命中；
 - 把易变内容插在历史之前，等于每次变化都让整段历史重算——这是最贵的缓存失误，
   已有回归用例 `TestVolatileInjectionsSitAtTail` / `TestRetrospectRecallSitsAtTail`
@@ -243,7 +243,7 @@ ctx.waterfall("llm/request", (req, next) => {
 
 约定：
 
-- `source` 是给人看的来源标签（如「当前时间」「工作区上下文」），为空则整条忽略；
+- `source` 是给人看的来源标签（如「工作区上下文」「工具索引」），为空则整条忽略；
 - `text` 是实际注入的正文；宿主侧上限只是**防护**（当前 128 KiB，挡住整文件灌入），
   正常长度必须完整可回看——限高由界面滚动区负责，不靠截断数据；
 - **同一轮同一 `source` 只保留一行**，多步工具循环重复上报时只更新正文——
@@ -251,7 +251,7 @@ ctx.waterfall("llm/request", (req, next) => {
 - 宿主侧上报**不会**再 `session/inject`：正文已经在这次请求里了，重复注入会让模型看到两份；
 - 会话没有正在生成的回合时上报被丢弃，不会凭空出现一条注入行。
 
-现状：`policy/time-inject` 已按上面的方式上报；`policy/context-inject` 仍然只注入、
+现状：`memory-helper`、`tool-helper` 等已按上面的方式上报；`policy/context-inject` 仍然只注入、
 不上报（补上只是多一处 `ctx.emit`，接口已就绪）。
 
 同一套口径也写成了随包技能 **`ada-context-injection`**（`skills/ada-context-injection/`）：

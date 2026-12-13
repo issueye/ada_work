@@ -190,11 +190,10 @@ type Update struct {
 注入类插件监听 `llm/request` waterfall，把内容并入请求，不写 session：
 
 - **稳定内容**（技能清单、工具索引、工作区上下文）插在首条 `system` 之后；
-- **易变内容**（时间、记忆召回、后台结果、会话回顾、当前计划）追加到请求**末尾**。
+- **易变内容**（记忆召回、后台结果、会话回顾、当前计划）追加到请求**末尾**。
 
 位置按稳定性选，是因为提示词缓存是**前缀缓存**：易变段插在历史之前，每次变化都会让
-整段历史重算。详见 [plugin-authoring.md](plugin-authoring.md) §4.1 与
-[time-inject.md](time-inject.md)。
+整段历史重算。详见 [plugin-authoring.md](plugin-authoring.md) §4.1。
 
 ### 5.2 上报走 `control/update`，不经过 RPC 映射
 
@@ -236,7 +235,6 @@ ctx.emit("control/update", {
 
 | 插件 | `source` 示例 | 状态 |
 |---|---|---|
-| `policy/time-inject` | `当前时间` | ✅ 已上报 |
 | `tool/memory-helper` | `记忆召回` | ✅ 已上报 |
 | `tool/background-helper` | `后台结果` | ✅ 已上报 |
 | `tool/tool-helper` | `工具索引` | ✅ 已上报 |
@@ -288,7 +286,7 @@ hello → session.create → session.cancel → session.list。
 go test ./plugins/seam/control ./plugins/provider/control-rpc ./plugins/core/agent-control
 go test -race ./plugins/seam/control ./plugins/provider/control-rpc ./plugins/core/agent-control
 go test -run TestRPCServe -v ./platform/host/cli
-go test ./platform/bridge -run "TestJSTimeInject|TestToolIndex|TestRetrospectRecallSitsAtTail" -v
+go test ./platform/bridge -run "TestToolIndex|TestRetrospectRecallSitsAtTail" -v
 ```
 
 - `control_test.go`：方法集、`hello`、`cancel` 返回值、`load` 带历史；

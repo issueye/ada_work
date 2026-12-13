@@ -16,23 +16,23 @@ func TestAgentContextRows(t *testing.T) {
 	sess := &app.Session{ID: 2, BotID: 1, Messages: []*app.Message{msg}}
 	a.Sessions = []*app.Session{sess}
 
-	a.NoteAgentContext(1, 5, app.InjectedContext{Source: "当前时间", Text: "## 当前时间\n2026-12-08"})
+	a.NoteAgentContext(1, 5, app.InjectedContext{Source: "记忆召回", Text: "## 长期记忆\n用户偏好中文"})
 	a.NoteAgentContext(1, 5, app.InjectedContext{Source: "工作区上下文", Text: "AGENTS.md 内容"})
 
 	if len(msg.Parts) != 2 {
 		t.Fatalf("应记录两条上下文: %+v", msg.Parts)
 	}
-	if msg.Parts[0].Kind != app.PartContext || msg.Parts[0].Text != "当前时间" ||
-		msg.Parts[0].Detail != "## 当前时间\n2026-12-08" || msg.Parts[0].Open {
+	if msg.Parts[0].Kind != app.PartContext || msg.Parts[0].Text != "记忆召回" ||
+		msg.Parts[0].Detail != "## 长期记忆\n用户偏好中文" || msg.Parts[0].Open {
 		t.Fatalf("第一条上下文记录不对（应默认收起）: %+v", msg.Parts[0])
 	}
 
-	// 同一来源重复上报(多步循环)只更新时间,不多出一行。
-	a.NoteAgentContext(1, 5, app.InjectedContext{Source: "当前时间", Text: "## 当前时间\n2026-12-08 14:00"})
+	// 同一来源重复上报(多步循环)只更新正文,不多出一行。
+	a.NoteAgentContext(1, 5, app.InjectedContext{Source: "记忆召回", Text: "## 长期记忆\n用户偏好中文与简洁"})
 	if len(msg.Parts) != 2 {
 		t.Fatalf("同来源不应新增行: %+v", msg.Parts)
 	}
-	if msg.Parts[0].Detail != "## 当前时间\n2026-12-08 14:00" {
+	if msg.Parts[0].Detail != "## 长期记忆\n用户偏好中文与简洁" {
 		t.Fatalf("同来源应就地更新正文: %+v", msg.Parts[0])
 	}
 

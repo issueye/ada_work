@@ -31,7 +31,7 @@ plugins/policy/context-inject/   监听 llm/request,把文件内容并入第一�
 - 监听 `llm/request` waterfall(`Priority = 200`),把内容**追加**到第一条 `system`
   消息的文本块;没有 system 消息时前置一条。
 - **位置放在头部是因为内容稳定**：工作区说明文件整段会话不变，留在缓存前缀里只付一次
-  全价。易变内容（时间、记忆召回、后台结果、会话回顾）走 `appendSystemSection` 追加到
+  全价。易变内容（记忆召回、后台结果、会话回顾）走 `appendSystemSection` 追加到
   请求末尾，见 [plugin-authoring.md](plugin-authoring.md) §4.1。
 - 文件通过 `fs` seam 的**装饰器链**读取：沙箱、workspace、caps、审批照常生效;
   读不到（不存在 / 被策略拒绝）就**跳过**,不往对话里塞错误,也不让整轮失败。
@@ -60,7 +60,7 @@ plugins/policy/context-inject/   监听 llm/request,把文件内容并入第一�
 
 > **界面可见性（当前缺口）**：本插件还没有把注入的内容上报给宿主，所以桌面端聊天里
 > 不会出现「上下文注入 · 工作区上下文」行——用户只能感觉模型知道工作区规则，无法确认
-> 注入了哪些文件。补法与 `time-inject` 相同：注入后
+> 注入了哪些文件。补法与 `memory-helper` 相同：注入后
 > `ctx.emit("control/update", {sessionId, turnId, kind:"context/injected", data:{source, text}})`，
 > 由自研 RPC 以 `{"v":1,"ev":"update"}` **原样转发**给桌面
 > （`update_map.go` → `App.NoteAgentContext`；不再有 RPC `_ada/context` 映射）。

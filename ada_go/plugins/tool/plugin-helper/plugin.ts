@@ -132,7 +132,7 @@ const PLUGIN_GUIDE = [
   "}, 50)",
   "```",
   "",
-  "现状:policy/time-inject 已上报;policy/context-inject 仍只注入不上报。",
+  "现状:memory-helper、tool-helper 等已上报;policy/context-inject 仍只注入不上报。",
   "",
   "## 接入并生效",
   "",
