@@ -500,13 +500,17 @@ func ConfigFile() (string, error) { return configFile() }
 
 var configPath = defaultConfigPath
 
-// defaultConfigPath 是偏好文件的默认位置。
+// defaultConfigPath 是偏好文件的默认位置。测试进程同样不用真实位置(见 defaultStatePath)。
 func defaultConfigPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "ada_chat", "config.json"), nil
+	path := filepath.Join(dir, "ada_chat", "config.json")
+	if inTestBinary() {
+		return "", fmt.Errorf("测试进程不能使用真实偏好文件 %s:请在 TestMain 里调用 app.Sandbox()", path)
+	}
+	return path, nil
 }
 
 func configFile() (string, error) { return configPath() }

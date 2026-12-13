@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -20,12 +21,20 @@ var statePath = defaultStatePath
 // 避免把本机真实的 state.json 读进夹具。
 var probeLegacy = true
 
+// defaultStatePath 定位机器人/对话的状态文件。
+//
+// 测试进程一律不用真实位置:漏调 Sandbox/SetStatePath 的用例到这里直接报错,
+// 写不进本机真实的 state.json(见 Sandbox)。
 func defaultStatePath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "ada_chat", "state.json"), nil
+	path := filepath.Join(dir, "ada_chat", "state.json")
+	if inTestBinary() {
+		return "", fmt.Errorf("测试进程不能使用真实状态文件 %s:请在 TestMain 里调用 app.Sandbox()", path)
+	}
+	return path, nil
 }
 
 // savedState 是落盘的机器人、对话与 id 计数。
