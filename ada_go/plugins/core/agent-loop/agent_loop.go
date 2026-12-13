@@ -687,7 +687,7 @@ func (a *Agent) render(sess session.Session) []llm.Message {
 		// 提示词缓存是前缀缓存:计划会被 plan_update 改写,而「最后一条 user」
 		// 每轮都换人——放在它前面,每轮开始都要把上一轮整段对话重算;放在末尾,
 		// 计划变化只废掉它自己这一小块,前面的 system、工具索引与整段历史继续命中
-		// (与 time-inject / memory-helper 的尾部注入同一约定)。
+		// (与 memory-helper 的尾部注入同一约定)。
 		out = append(out, llm.Message{
 			Role:    llm.RoleSystem,
 			Content: []llm.Block{{Kind: llm.BlockText, Text: planseam.Text(*latestPlan)}},

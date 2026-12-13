@@ -29,7 +29,6 @@ const (
 	markMemory     = "【长期记忆】"
 	markToolIndex  = "【工具索引】"
 	markWorkspace  = "## 工作区上下文"
-	markTime       = "## 当前时间"
 )
 
 // mountAllCachedInjectors 把稳定注入(工作区上下文 / 工具索引)与易变注入
@@ -57,8 +56,6 @@ func mountAllCachedInjectors(t *testing.T) *kernel.App {
 	mountInto(t, app, "../../plugins/policy/context-inject", map[string]any{
 		"title": "工作区上下文", "files": []string{"AGENTS.md"},
 	})
-	mountInto(t, app, "../../plugins/policy/time-inject", map[string]any{"utcOffsetMinutes": 480})
-
 	// 工作区文件:context-inject 的稳定输入。
 	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"),
 		[]byte("# 工作区约定\n- 代码注释使用中文。\n"), 0o644); err != nil {
@@ -117,7 +114,7 @@ func indexOfMarker(msgs []seamllm.Message, marker string) int {
 // TestCachePrefixStableAcrossQuestions 守住组合后的位置约定:
 //
 //	头段(最后一条 user 之前)不随问法变化 → 缓存前缀命中;
-//	回顾、记忆、时间全部排在历史对话之后;时间在最末尾。
+//	回顾、记忆全部排在历史对话之后。
 func TestCachePrefixStableAcrossQuestions(t *testing.T) {
 	app := mountAllCachedInjectors(t)
 
@@ -147,21 +144,21 @@ func TestCachePrefixStableAcrossQuestions(t *testing.T) {
 			t.Fatalf("第 %d 条请求缺少工具索引: %+v", i+1, msgs)
 		}
 
-		// 易变注入一律排在历史对话之后,并且时间在最末尾。
-		retro, mem, tm := indexOfMarker(msgs, markRetrospect), indexOfMarker(msgs, markMemory), indexOfMarker(msgs, markTime)
-		if retro < 0 || mem < 0 || tm < 0 {
-			t.Fatalf("第 %d 条请求缺少易变注入(回顾=%d 记忆=%d 时间=%d): %+v", i+1, retro, mem, tm, msgs)
+		// 易变注入一律排在历史对话之后。
+		retro, mem := indexOfMarker(msgs, markRetrospect), indexOfMarker(msgs, markMemory)
+		if retro < 0 || mem < 0 {
+			t.Fatalf("第 %d 条请求缺少易变注入(回顾=%d 记忆=%d): %+v", i+1, retro, mem, msgs)
 		}
-		if retro <= lastUser || mem <= lastUser || tm <= lastUser {
-			t.Fatalf("第 %d 条请求的易变注入跑进了历史(最后一条 user=%d,回顾=%d 记忆=%d 时间=%d): %+v",
-				i+1, lastUser, retro, mem, tm, msgs)
+		if retro <= lastUser || mem <= lastUser {
+			t.Fatalf("第 %d 条请求的易变注入跑进了历史(最后一条 user=%d,回顾=%d 记忆=%d): %+v",
+				i+1, lastUser, retro, mem, msgs)
 		}
-		if !(retro < mem && mem < tm) {
-			t.Fatalf("第 %d 条请求的尾部顺序应为 回顾→记忆→时间(实际 %d/%d/%d): %+v",
-				i+1, retro, mem, tm, msgs)
+		if retro >= mem {
+			t.Fatalf("第 %d 条请求的尾部顺序应为 回顾→记忆(实际 %d/%d): %+v",
+				i+1, retro, mem, msgs)
 		}
-		if tm != len(msgs)-1 {
-			t.Fatalf("时间必须是最后一条消息(最容易变的最小块放最深): 时间=%d 共=%d", tm, len(msgs))
+		if mem != len(msgs)-1 {
+			t.Fatalf("记忆召回应是最后一块(实际 %d / 共 %d): %+v", mem, len(msgs), msgs)
 		}
 	}
 

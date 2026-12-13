@@ -49,16 +49,16 @@
 
 `bus-helper` 在 `llm/request` 注册一个 waterfall：
 
-1. 先 `next(input)`，让技能/记忆/时间等内层先改写请求；
+1. 先 `next(input)`，让技能/记忆等内层先改写请求；
 2. 用当前请求的会话调用 `bus.drain`；空则原样返回；
 3. 非空时把 `【消息总线】` 段追加到请求末尾（`ada:prompt.appendSystemSection`），
    并经 `control/update` 上报 `context/injected`，桌面显示「上下文注入 · 消息总线」；
-4. 优先级 260 > time-inject 250，且注入发生在 `next` 之后，所以它是整条请求的最后一块。
+4. 优先级 260 大于记忆召回(120)等内层注入，且注入发生在 `next` 之后，所以它是整条请求的最后一块。
 
 ```text
 agent 的 llm/request
   └─ bus-helper waterfall(priority 260)
-       ├─ next(input) … 内层改写（技能/记忆/时间）
+       ├─ next(input) … 内层改写（技能/记忆）
        ├─ invoke("bus.drain", {}) → 空则返回
        └─ 非空：appendSystemSection("【消息总线】") + ctx.emit(context/injected)
 ```

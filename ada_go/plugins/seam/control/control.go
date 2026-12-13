@@ -57,7 +57,7 @@ const (
 	// UpdateContext 是「agent 侧已把这段上下文并入请求」的上报:
 	// Data 是 {"source": 来源标签, "text": 注入正文}。协议层以
 	// {"v":1,"ev":"update"} 原样转发,宿主只记录展示,不再二次 session/inject
-	// (正文已在请求里)。当前由 policy/time-inject、memory-helper、
+	// (正文已在请求里)。当前由 memory-helper、
 	// background-helper、tool-helper、retrospect 等注入策略使用。
 	UpdateContext = "context/injected"
 )

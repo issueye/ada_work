@@ -130,7 +130,7 @@ func TestToolIndexBudget(t *testing.T) {
 }
 
 // TestToolIndexReportsContext 守住界面展示:注入后经 control/update 上报
-// context/injected,桌面据此显示「上下文注入 · 工具索引」行(与 time-inject 同一条通道)。
+// context/injected,桌面据此显示「上下文注入 · 工具索引」行(与记忆召回同一条通道)。
 func TestToolIndexReportsContext(t *testing.T) {
 	app, _ := mountToolIndexHelper(t, map[string]any{
 		"autoInject": true, "exposeAll": false,

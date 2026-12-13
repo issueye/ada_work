@@ -1,7 +1,7 @@
 package bridge_test
 
-// 注入位置决定缓存命中:容易变的那几块(记忆召回、时间)必须排在历史对话之后。
-// 这里把「记忆 + 时间」放在同一条请求里,钉住它们的相对位置。
+// 注入位置决定缓存命中:容易变的那几块(记忆召回等)必须排在历史对话之后。
+// 这里把记忆召回放进一条带历史的请求,钉住「易变块只能在历史之后」这条约定。
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-// mountVolatileInjectors 挂上 memory-helper(autoRecall)+ time-inject,并写一条记忆。
+// mountVolatileInjectors 挂上 memory-helper(autoRecall),并写一条记忆。
 func mountVolatileInjectors(t *testing.T) *kernel.App {
 	t.Helper()
 	dir := t.TempDir()
@@ -45,8 +45,6 @@ func mountVolatileInjectors(t *testing.T) *kernel.App {
 		t.Fatalf("memory-helper 未就绪: %v", err)
 	}
 
-	mountInto(t, app, "../../plugins/policy/time-inject", map[string]any{"utcOffsetMinutes": 480})
-
 	raw, err := app.Root().Service("tools")
 	if err != nil {
 		t.Fatal(err)
@@ -64,9 +62,9 @@ func mountVolatileInjectors(t *testing.T) *kernel.App {
 
 // TestVolatileInjectionsSitAtTail 守住缓存前提:
 //
-//	[system, 稳定注入块…, 历史对话…, 记忆召回, 时间]
+//	[system, 稳定注入块…, 历史对话…, 记忆召回]
 //
-// 记忆召回想会变、时间每分钟变,它们排在对话之后 → 变动只让「自身之后」重算;
+// 记忆召回每次可能变,它排在对话之后 → 变动只让自身重算;
 // 前面的 system / 技能 / 工具索引 / 整段历史对话仍在缓存前缀里。
 func TestVolatileInjectionsSitAtTail(t *testing.T) {
 	app := mountVolatileInjectors(t)
@@ -83,26 +81,23 @@ func TestVolatileInjectionsSitAtTail(t *testing.T) {
 	}
 	msgs := out.(*seamllm.Request).Messages
 
-	memAt, timeAt, lastUserAt := -1, -1, -1
+	memAt, lastUserAt := -1, -1
 	for i, m := range msgs {
 		text := m.Text()
 		if strings.Contains(text, "【长期记忆】") {
 			memAt = i
 		}
-		if strings.Contains(text, "## 当前时间") {
-			timeAt = i
-		}
 		if m.Role == seamllm.RoleUser {
 			lastUserAt = i
 		}
 	}
-	if memAt < 0 || timeAt < 0 || lastUserAt < 0 {
-		t.Fatalf("三块都要存在(mem=%d time=%d user=%d): %+v", memAt, timeAt, lastUserAt, msgs)
+	if memAt < 0 || lastUserAt < 0 {
+		t.Fatalf("两块都要存在(mem=%d user=%d): %+v", memAt, lastUserAt, msgs)
 	}
 	if memAt <= lastUserAt {
 		t.Fatalf("记忆召回(%d)必须排在最后一条用户消息(%d)之后: %+v", memAt, lastUserAt, msgs)
 	}
-	if timeAt <= memAt {
-		t.Fatalf("时间(%d)应排在记忆召回(%d)之后(最容易变的最小块放最后): %+v", timeAt, memAt, msgs)
+	if memAt != len(msgs)-1 {
+		t.Fatalf("记忆召回应是最后一块(实际 %d / 共 %d 条): %+v", memAt, len(msgs), msgs)
 	}
 }

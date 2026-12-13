@@ -81,7 +81,7 @@ const (
 // 它和 PartContext 的区别只有一个:正文已经在 agent 的那次请求里了,
 // 宿主不再 session/inject,只按同一套「上下文注入」行展示。
 type InjectedContext struct {
-	// Source 是来源标签(如「当前时间」「工作区上下文」)。
+	// Source 是来源标签(如「工作区上下文」「工具索引」)。
 	Source string
 	// Text 是注入的正文;宿主持久化前会截断。
 	Text string

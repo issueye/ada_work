@@ -115,6 +115,7 @@
 | [tool-tool-helper.md](docs/tool-tool-helper.md) | TS 工具插件:tool-helper 的 tool_find / tool_exec(ada:tools) |
 | [tool-workflow-helper.md](docs/tool-workflow-helper.md) | TS 工具插件:workflow-helper(**机器人任务编排**:`workflows/*.json` 里每一步 = 派给某个成员一条任务,顺序/条件/重试/检查点续跑,执行走 `team.assign`;带画布编辑器 `ui/WorkflowCard.aui`) |
 | [tool-exposure.md](docs/tool-exposure.md) | 工具暴露策略:常用工具直接加载、其余以索引注入 + tool_find/tool_exec 按需取用 |
+| [prompt-cache.md](docs/prompt-cache.md) | 提示词缓存:命中率算法、实测数据、损失来源与工具结果预算(32 KiB)及分页读 |
 | [tool-bot-helper.md](docs/tool-bot-helper.md) | TS 工具插件:bot-helper(桌面宿主的 bot_list / bot_send / bot_read / context_find / bot_add / bot_update / bot_wake,经 `ada:host.invoke`;发送方由控制会话绑定,新建与修改受权限上限约束) |
 | [tool-bus-helper.md](docs/tool-bus-helper.md) | TS 工具插件:bus-helper(桌面宿主的 bus_publish / bus_subscribe / bus_unsubscribe / bus_list / bus_drain,经 `ada:host.invoke`;pull 在 `llm/request` 末尾注入,默认不开轮) |
 | [tool-team-helper.md](docs/tool-team-helper.md) | TS 工具插件:team-helper(项目组 team_create / team_info / team_assign / team_tasks / team_result / team_cancel / team_memory_*;经 `ada:host.invoke`,身份由控制会话绑定) |
@@ -159,7 +160,6 @@
 | [seam-shell.md](docs/seam-shell.md) | M5 安全第二刀:seam/shell、shell-local 实现与 shell-guard 策略 |
 | [seam-sandbox.md](docs/seam-sandbox.md) | M5 安全第三刀:seam/sandbox 与 sandbox-none(policy-only) |
 | [context-inject.md](docs/context-inject.md) | 工作区上下文注入:llm/request 改写策略、配置与不变量 |
-| [time-inject.md](docs/time-inject.md) | 当前时间注入:llm/request 改写策略、时区钉死、去重与不变量 |
 | [plugin-authoring.md](docs/plugin-authoring.md) | 插件编写规范:形态、清单、ctx API、接入 preset 与验证 |
 | [seam-approval.md](docs/seam-approval.md) | M5 安全第四刀:seam/approval、approval-deny 与 fs 升级审批 |
 | [seam-ask.md](docs/seam-ask.md) | 向用户提问/通知:ask seam、CLI/控制端点通道、单选/多选与 `ask.request` 扩展 |
@@ -506,5 +506,3 @@ v1 的 `AGENTS.md` 记录了 2026-11-10 的「能力位不决定装什么」与�
 - 本文件与三份设计文档同步维护；任何红线变化必须同时改这里与对应章节。
 - 每完成一个里程碑，回来更新 §10 的「不许做」清单（把已完成的移走，把新的诱惑加进去）。
 - 如果发现本文件与现实脱节，**先修文档再改代码**。
-
-

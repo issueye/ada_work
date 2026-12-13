@@ -84,7 +84,7 @@ func TestRPCUpdateUsageContextPlan(t *testing.T) {
 	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateUsage,
 		Data: json.RawMessage(`{"inputTokens":100,"outputTokens":20,"cacheRead":60,"contextWindow":8192,"model":"m1"}`)})
 	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateContext,
-		Data: json.RawMessage(`{"source":"当前时间","text":"2026-12-08 14:00"}`)})
+		Data: json.RawMessage(`{"source":"记忆召回","text":"用户偏好中文"}`)})
 	plan := planseam.Encode(planseam.Plan{Title: "计划", Steps: []planseam.Step{
 		{Content: "第一步", Status: planseam.StatusInProgress},
 		{Content: "第二步", Status: planseam.StatusPending, Priority: planseam.PriorityHigh},
@@ -97,7 +97,7 @@ func TestRPCUpdateUsageContextPlan(t *testing.T) {
 	}
 	msg := sess.Messages[0]
 	if len(msg.Parts) == 0 || msg.Parts[len(msg.Parts)-1].Kind != app.PartContext ||
-		msg.Parts[len(msg.Parts)-1].Text != "当前时间" {
+		msg.Parts[len(msg.Parts)-1].Text != "记忆召回" {
 		t.Fatalf("上下文注入没落成一行: %+v", msg.Parts)
 	}
 	if sess.Todo == nil || len(sess.Todo.Steps) != 2 || sess.Todo.Title != "计划" {

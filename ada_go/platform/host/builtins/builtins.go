@@ -22,6 +22,7 @@ import (
 	shellguard "github.com/issueye/ada_go_v2/plugins/policy/shell-guard"
 	shellobserve "github.com/issueye/ada_go_v2/plugins/policy/shell-observe"
 	shellredact "github.com/issueye/ada_go_v2/plugins/policy/shell-redact"
+	toolresultcap "github.com/issueye/ada_go_v2/plugins/policy/tool-result-cap"
 	tooltimeout "github.com/issueye/ada_go_v2/plugins/policy/tool-timeout"
 	workspaceguard "github.com/issueye/ada_go_v2/plugins/policy/workspace-guard"
 	approvalcli "github.com/issueye/ada_go_v2/plugins/provider/approval-cli"
@@ -58,9 +59,7 @@ import (
 	sessionstats "github.com/issueye/ada_go_v2/plugins/tool/session-stats"
 )
 
-// Plugins 返回编译进宿主的内置 Go 插件注册表。
-//
-// 第三方 Go 插件仍需宿主编译时注册;这里只放仓库内置的参考实现。
+// Plugins 返回编译进宿主的内置 Go 插件注册表;第三方 Go 插件仍需宿主编译时注册,这里只放仓库内置的参考实现。
 func Plugins() map[string]func() kernel.Plugin {
 	return map[string]func() kernel.Plugin{
 		"seam-llm":         seamllm.Plugin,
@@ -77,6 +76,7 @@ func Plugins() map[string]func() kernel.Plugin {
 		"approval-gate":    approvalgate.Plugin,
 		"audit-log":        auditlog.Plugin,
 		"llm-retry":        llmretry.Plugin,
+		"tool-result-cap":  toolresultcap.Plugin,
 		"tool-timeout":     tooltimeout.Plugin,
 		"seam-host":        seamhost.Plugin,
 		"seam-fs":          seamfs.Plugin,

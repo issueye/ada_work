@@ -23,6 +23,20 @@ type Entry = { Path: string; Name: string; Kind: string; Size: number }
 // VIRTUAL_ROOTS 是 fs 实现认识的虚拟根:这些路径不再嵌套 /host。
 const VIRTUAL_ROOTS = ["/workspace", "/tmp", "/host", "/plugin"]
 
+// 单次读取与单次搜索结果的模型侧预算。
+//
+// 工具结果会进会话、之后每一轮请求都带着它:一次 200 KB 的文件读取不是「多花
+// 200 KB」,而是之后每轮都多 200 KB,并把上游前缀缓存的命中率一起拖下来
+// (实测见 docs/prompt-cache.md)。所以 read_file 默认有界、可 offset 分页,
+// search_files 每条命中只保留片段。
+const READ_DEFAULT_BYTES = 32 << 10
+const READ_MAX_BYTES = 32 << 10
+// 分页提示自己也要占字节:给正文少留一点,保证「正文 + 提示」不超过 limit,
+// 不会紧接着被 policy/tool-result-cap 再截一刀。
+const READ_NOTE_RESERVE = 512
+const SEARCH_MATCH_RUNES = 240
+const SEARCH_MAX_BYTES = 32 << 10
+
 // hostVirtual 把宿主绝对路径编成 /host/...:E:\codes\x → /host/E:/codes/x,
 // /home/x → /host/home/x。工作区内的绝对路径同样走这里,由 fs-local 交回
 // /workspace 解析;根外路径是否放行由权限档位决定。
@@ -73,6 +87,58 @@ function utf8Len(s: string): number {
   return n
 }
 
+type Utf8Slice = { text: string; start: number; end: number; total: number }
+
+// utf8Slice 按**字节**偏移切一段字符串,并在 UTF-8 字符边界上收口。
+//
+// offset 落在字符中间时向后取整:模型拿到的是完整字符,不会出现半个汉字。
+function utf8Slice(s: string, offset: number, limit: number): Utf8Slice {
+  const total = utf8Len(s)
+  let bytes = 0
+  let start = -1
+  let startAt = s.length
+  let end = total
+  let endAt = s.length
+  for (let i = 0; i < s.length; ) {
+    const cp = s.codePointAt(i)
+    if (cp === undefined) break
+    const size = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4
+    if (start < 0 && bytes >= offset) {
+      start = bytes
+      startAt = i
+    }
+    if (start >= 0 && bytes - start >= limit) {
+      end = bytes
+      endAt = i
+      break
+    }
+    bytes += size
+    i += cp > 0xffff ? 2 : 1
+  }
+  if (start < 0) return { text: "", start: total, end: total, total }
+  return { text: s.slice(startAt, endAt), start, end, total }
+}
+
+// clipAround 把一条命中裁成「命中位置附近」的片段,保留头尾省略号。
+function clipAround(text: string, query: string, maxRunes: number): string {
+  const chars = Array.from(text)
+  if (chars.length <= maxRunes) return text
+  const at = text.indexOf(query)
+  const runeAt = at < 0 ? 0 : Array.from(text.slice(0, at)).length
+  const half = Math.floor(maxRunes / 2)
+  let start = Math.max(0, runeAt - half)
+  let end = Math.min(chars.length, start + maxRunes)
+  start = Math.max(0, end - maxRunes)
+  return (start > 0 ? "…" : "") + chars.slice(start, end).join("") + (end < chars.length ? "…" : "")
+}
+
+// nonNegInt 解析「字节偏移」这类允许 0 的整数参数。
+function nonNegInt(value: unknown): number {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  return Math.floor(n)
+}
+
 function errorText(err: unknown): string {
   if (err instanceof Error) return err.message
   return String(err)
@@ -89,7 +155,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "read_file",
-      summary: "读取文本文件(工作区内,或完全权限下的宿主绝对路径)",
+      summary: "读取文本文件(工作区内,或完全权限下的宿主绝对路径;大文件用 offset/limit 分页)",
       readOnly: true,
       timeoutMs: 30000,
       input: {
@@ -97,13 +163,30 @@ export function apply(ctx: Ctx): void {
         required: ["path"],
         properties: {
           path: { type: "string", description: "相对 /workspace 的路径、虚拟路径,或宿主绝对路径(如 E:/codes/x;工作区外仅完全权限可读)" },
+          offset: { type: "integer", description: "从第几个字节开始读(缺省 0;大文件分页用)" },
+          limit: { type: "integer", description: "本次最多读多少字节(缺省 32768,上限 32768)" },
         },
       },
     },
     (args: any) => {
       const path = asPath(args?.path)
+      const offset = nonNegInt(args?.offset)
+      const limit = clampLimit(args?.limit, READ_DEFAULT_BYTES, READ_MAX_BYTES)
       try {
-        return read(path)
+        const content = read(path)
+        const total = utf8Len(content)
+        if (offset > 0 && offset >= total) {
+          return "（offset " + offset + " 已到文件末尾:共 " + total + " 字节）"
+        }
+        // 常见情况:文件不大、从头读——保持原样返回,不额外加提示行。
+        if (offset === 0 && total <= limit) return content
+        const slice = utf8Slice(content, offset, Math.max(1, limit - READ_NOTE_RESERVE))
+        const parts: string[] = []
+        if (slice.start > 0) parts.push("…（前 " + slice.start + " 字节已跳过）")
+        parts.push(slice.text)
+        parts.push("…（本次返回第 " + slice.start + "–" + slice.end + " 字节,共 " + slice.total +
+          " 字节;继续读用 offset=" + slice.end + "）")
+        return parts.join("\n")
       } catch (err) {
         fail("读取 " + path + " 失败: " + errorText(err))
       }
@@ -192,7 +275,22 @@ export function apply(ctx: Ctx): void {
         fail("搜索失败: " + errorText(err))
       }
       if (matches.length === 0) return "(无匹配)"
-      return matches.map((m) => m.Path + ":" + m.Line + ": " + m.Text).join("\n")
+      // 一条命中可能是一整行 JSON/日志(几十 KB):只保留命中位置附近的片段,
+      // 并给整份结果一个字节预算,避免搜索把半个工作区灌进上下文。
+      const lines: string[] = []
+      let bytes = 0
+      for (const m of matches) {
+        const line = m.Path + ":" + m.Line + ": " + clipAround(m.Text, args.query, SEARCH_MATCH_RUNES)
+        const size = utf8Len(line) + 1
+        if (lines.length > 0 && bytes + size > SEARCH_MAX_BYTES) break
+        lines.push(line)
+        bytes += size
+      }
+      let out = lines.join("\n")
+      if (lines.length < matches.length) {
+        out += "\n…（已显示 " + lines.length + "/" + matches.length + " 条;缩小 path 或换更具体的关键词）"
+      }
+      return out
     },
   )
 

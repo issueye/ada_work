@@ -36,11 +36,17 @@ examples/text-ts/
 
 | 工具 | 行为 | 加固点 |
 |---|---|---|
-| `read_file` | 读取文本 | 只读;`path` 只做词法归一(含宿主绝对路径 → `/host`),越界/权限由 fs 实现与策略判定 |
+| `read_file` | 读取文本;`offset`/`limit`(字节,缺省/上限 32 KiB)分页读大文件 | 只读;`path` 只做词法归一(含宿主绝对路径 → `/host`),越界/权限由 fs 实现与策略判定 |
 | `write_file` | 原子写入(自动建目录) | 回执带 UTF-8 字节数 |
 | `edit_file` | 精确替换(read-before-edit) | `old` 必填校验 |
-| `search_files` | 搜索文本,返回 `path:line: text` | `limit` 缺省 200、上限 1000 |
+| `search_files` | 搜索文本,返回 `path:line: text`;每条命中只给命中位置附近 240 字 | `limit` 缺省 200、上限 1000;整份结果 32 KiB 封顶 |
 | `list_dir` | 列目录(可递归) | `limit` 缺省 200、上限 1000;超过时截断并提示「还有更多」,不报 ETOOLARGE |
+
+读取与搜索的预算不是「少给点」,而是**不许一次工具调用把任意大的正文写进会话**:
+工具结果会跟着之后每一轮请求重发,一次 200 KB 的文件读取会把上下文撑大一个
+数量级,并把前缀缓存的命中率一起拖下来。实测与推导见
+[prompt-cache.md](prompt-cache.md);`policy/tool-result-cap` 还会给其它工具
+(shell/MCP/子代理)统一加同一条上限。
 
 五个工具都声明 `timeoutMs: 30000`,错误统一包成中文上下文
 (`读取 /workspace/x 失败: …`),不把底层错误原样丢给模型。
@@ -93,5 +99,7 @@ go run ./cmd/ada agent --preset examples/agent/agent.preset.json -message "读�
 2. **编辑是 read-before-edit**:并发改同一文件会冲突(`ECONFLICT`)。
 3. **脚本路径只做词法前缀**:真实路径/越界由 fs-local 与策略负责。
 4. **搜索/列目录返回 JSON**,脚本再格式化;`limit` 已夹到 200/1000,`list_dir` 会多取一条判断是否截断并追加提示,不会把整棵树拉进上下文。
-5. **无 SDK 类型**:`ctx.tool`/`ada:fs` 类型仍由插件自己声明;后续接 `@ada/sdk` 时再替换。
-6. **生产需挂 fs-sandbox/caps**:示例只挂 fs-local。
+5. **`read_file` 单次最多 32 KiB**:继续读用返回提示里的 `offset`;`fs` 的单文件
+   上限仍是 1 MiB,超过的部分分页也读不到。
+6. **无 SDK 类型**:`ctx.tool`/`ada:fs` 类型仍由插件自己声明;后续接 `@ada/sdk` 时再替换。
+7. **生产需挂 fs-sandbox/caps**:示例只挂 fs-local。
