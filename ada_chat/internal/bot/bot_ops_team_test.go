@@ -7,6 +7,7 @@ package bot
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"ada_chat/internal/app"
@@ -14,8 +15,9 @@ import (
 
 func TestRPCBotAddWithTeam(t *testing.T) {
 	a := opsApp(t)
+	// 发起方是 leader:bot.add 的 team 参数只有 leader 能用。
 	if _, err := a.CreateTeam(app.TeamInput{
-		Name: "处方流转项目组", Workspace: t.TempDir(),
+		Name: "处方流转项目组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1},
 	}); err != nil {
 		t.Fatalf("建组失败: %v", err)
 	}
@@ -57,5 +59,33 @@ func TestRPCBotAddTeamUnknownRejected(t *testing.T) {
 	})
 	if _, err := s.rpcBotAdd(r, params); err == nil {
 		t.Fatal("未知项目组应报错")
+	}
+}
+
+// TestRPCBotAddTeamNotLeaderRejected 守住扩编权:不是 leader 的机器人给了 team 不会静默
+// 降级成普通机器人,也不会真的进组。
+func TestRPCBotAddTeamNotLeaderRejected(t *testing.T) {
+	a := opsApp(t)
+	// 组的 leader 是机器人 2,发起方机器人 1 只是普通成员。
+	a.Bots = append(a.Bots, &app.Bot{
+		ID: 2, Name: "组长", Workspace: a.BotByID(1).Workspace, Permission: app.PermissionWorkspace,
+	})
+	if _, err := a.CreateTeam(app.TeamInput{
+		Name: "有人带的组", Workspace: t.TempDir(), LeaderID: 2, Members: []int{1, 2},
+	}); err != nil {
+		t.Fatalf("建组失败: %v", err)
+	}
+	s := &Supervisor{app: a}
+	r := &instance{rpcBindings: map[string]rpcBinding{"s1": {BotID: 1}}}
+
+	params, _ := json.Marshal(map[string]any{
+		"sessionId": "s1", "name": "想扩编", "team": "有人带的组",
+	})
+	_, err := s.rpcBotAdd(r, params)
+	if err == nil || !strings.Contains(err.Error(), "leader 能添加成员") {
+		t.Fatalf("非 leader 扩编应拒绝,实际 %v", err)
+	}
+	if len(a.Bots) != 2 {
+		t.Fatalf("被拒绝时不该留下半个机器人: %d 个", len(a.Bots))
 	}
 }

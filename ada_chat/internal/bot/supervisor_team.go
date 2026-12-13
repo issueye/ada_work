@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -190,32 +191,48 @@ func (s *Supervisor) rpcTeamAssign(r *instance, ctx context.Context, params json
 	if timeout > 1500*time.Second {
 		timeout = 1500 * time.Second
 	}
-	var task *app.TeamTask
-	var op error
+	// 任务对象归界面线程所有:状态、冲突清单随时会被改。只把 id 带出 OnUI,
+	// 要回给模型的内容在界面线程上取快照,带指针出去再读是数据竞争。
+	var (
+		taskID int
+		op     error
+	)
 	if !s.app.OnUI(func() {
 		team := s.app.TeamOfBot(botID)
 		if team == nil {
 			op = errors.New("当前机器人不在项目组里")
 			return
 		}
-		task, op = s.app.TeamTaskAssign(team.ID, botID, p.To, p.Title, p.Brief, p.Key, p.ReadOnly, p.WriteSet)
+		task, aerr := s.app.TeamTaskAssign(team.ID, botID, p.To, p.Title, p.Brief, p.Key, p.ReadOnly, p.WriteSet)
+		if aerr != nil {
+			op = aerr
+			return
+		}
+		if task == nil {
+			op = errors.New("任务创建失败")
+			return
+		}
+		taskID = task.ID
 	}) {
 		return nil, errors.New("界面线程未响应")
 	}
 	if op != nil {
 		return nil, op
 	}
-	if !wait && task != nil {
-		taskID := task.ID
-		if !s.app.OnUI(func() { s.app.SetTeamTaskOrigin(taskID, botID, bind.SessionID) }) {
+	if !wait {
+		var snap app.TeamTask
+		if !s.app.OnUI(func() {
+			s.app.SetTeamTaskOrigin(taskID, botID, bind.SessionID)
+			snap = taskSnapshot(s.app.TeamTaskByID(taskID))
+		}) {
 			return nil, errors.New("界面线程未响应")
 		}
-		return taskSnapshot(task), nil
+		return snap, nil
 	}
-	if task == nil {
+	if taskID == 0 {
 		return nil, errors.New("任务创建失败")
 	}
-	ch := s.app.TeamTaskWaitChan(task.ID)
+	ch := s.app.TeamTaskWaitChan(taskID)
 	select {
 	case <-ch:
 	case <-ctx.Done():
@@ -223,20 +240,28 @@ func (s *Supervisor) rpcTeamAssign(r *instance, ctx context.Context, params json
 	}
 	var out app.TeamTask
 	if !s.app.OnUI(func() {
-		if t := s.app.TeamTaskByID(task.ID); t != nil {
-			out = *t
-		}
+		out = taskSnapshot(s.app.TeamTaskByID(taskID))
 	}) {
 		return nil, errors.New("界面线程未响应")
 	}
 	return out, nil
 }
 
+// taskSnapshot 取任务的深拷贝。切片字段要连底层数组一起拷:浅拷贝仍和原对象共享
+// 底层数组,界面线程往后追加冲突条目时照样竞争。新增切片/映射字段时记得一起拷,
+// TestTaskSnapshotCopiesEverySlice 会盯着。
 func taskSnapshot(t *app.TeamTask) app.TeamTask {
 	if t == nil {
 		return app.TeamTask{}
 	}
-	return *t
+	out := *t
+	out.WriteSet = slices.Clone(t.WriteSet)
+	out.MergeConflicts = slices.Clone(t.MergeConflicts)
+	out.Conflicts = slices.Clone(t.Conflicts)
+	out.OutOfScope = slices.Clone(t.OutOfScope)
+	out.ForeignChanges = slices.Clone(t.ForeignChanges)
+	out.ChangedFiles = slices.Clone(t.ChangedFiles)
+	return out
 }
 
 func (s *Supervisor) rpcTeamTasks(r *instance, params json.RawMessage) (any, error) {
@@ -258,6 +283,7 @@ func (s *Supervisor) rpcTeamTasks(r *instance, params json.RawMessage) (any, err
 		counts map[string]int
 		op     error
 	)
+	// 列表和计数都在界面线程上定下来:任务对象归它所有,带指针出去再编码是数据竞争。
 	if !s.app.OnUI(func() {
 		team := s.app.TeamOfBot(botID)
 		if team == nil {
@@ -273,7 +299,12 @@ func (s *Supervisor) rpcTeamTasks(r *instance, params json.RawMessage) (any, err
 			}
 			filterBot = target.ID
 		}
-		out = s.app.TeamTaskList(team.ID, strings.TrimSpace(p.Status), filterBot)
+		tasks := s.app.TeamTaskList(team.ID, strings.TrimSpace(p.Status), filterBot)
+		out = make([]*app.TeamTask, 0, len(tasks))
+		for _, t := range tasks {
+			snap := taskSnapshot(t)
+			out = append(out, &snap)
+		}
 		counts = s.app.TeamTaskCounts(team.ID)
 	}) {
 		return nil, errors.New("界面线程未响应")
@@ -339,6 +370,7 @@ func (s *Supervisor) rpcTeamCancel(r *instance, params json.RawMessage) (any, er
 	if err != nil {
 		return nil, err
 	}
+	// 取消后的任务内容在界面线程上取快照,理由同 team/assign。
 	var out *app.TeamTask
 	var op error
 	if !s.app.OnUI(func() {
@@ -347,7 +379,13 @@ func (s *Supervisor) rpcTeamCancel(r *instance, params json.RawMessage) (any, er
 			op = errors.New("当前机器人不在项目组里")
 			return
 		}
-		out, op = s.app.CancelTeamTask(team.ID, botID, p.TaskID)
+		canceled, cerr := s.app.CancelTeamTask(team.ID, botID, p.TaskID)
+		if cerr != nil {
+			op = cerr
+			return
+		}
+		snap := taskSnapshot(canceled)
+		out = &snap
 	}) {
 		return nil, errors.New("界面线程未响应")
 	}

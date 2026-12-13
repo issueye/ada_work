@@ -108,8 +108,23 @@ func (a *App) ResolveBot(ref string) (*Bot, error) {
 	return match, nil
 }
 
-// SendBotMessage 把 from 的一条消息发给 to:默认复用 to 最近一条未归档会话,
-// newSession 为 true 时强制新建一条;to 正在生成时进队列,等这一轮结束再发。
+// latestChatSession 返回机器人最近一条普通会话:未归档,而且不是任务会话。
+//
+// 任务会话是宿主托管的只读会话,用户输入对它是关着的。机器人互发、唤醒、总线投递
+// 和「打开机器人的最近会话」都要跳过它,否则别的机器人的消息会排进一个用户没法
+// 接管的会话,干扰正在跑的任务。没有这样的会话时返回 nil。
+func (a *App) latestChatSession(botID int) *Session {
+	for _, s := range a.Sessions {
+		if s != nil && s.BotID == botID && !s.Archived && s.TaskID == 0 {
+			return s
+		}
+	}
+	return nil
+}
+
+// SendBotMessage 把 from 的一条消息发给 to:默认复用 to 最近一条普通会话
+// (任务会话是只读的,不会被选中),newSession 为 true 时强制新建一条;
+// to 正在生成时进队列,等这一轮结束再发。
 //
 // 消息正文带「来自 X」前缀,让目标机器人看到的用户消息自带来源;否则同一个
 // 会话里用户与机器人之间的消息无法区分。
@@ -137,12 +152,7 @@ func (a *App) SendBotMessage(fromID, fromSessionID, toID int, text string, newSe
 
 	var s *Session
 	if !newSession {
-		for _, cand := range a.Sessions {
-			if cand.BotID == toID && !cand.Archived {
-				s = cand
-				break
-			}
-		}
+		s = a.latestChatSession(toID)
 	}
 	if s == nil {
 		s = &Session{
@@ -197,7 +207,8 @@ type BotCreateInput struct {
 	Instruction string `json:"instruction,omitempty"`
 	Description string `json:"description,omitempty"`
 	// Team 是项目组名字:给了就**在组里**建这个机器人(成员身份先于进程启动写好,
-	// 见 CreateTeamMember),不给是普通机器人。空组会把它补成 leader。
+	// 见 CreateTeamMember),不给是普通机器人。只有该组的 leader 能这样建;
+	// 空组没有 leader,第一名成员要由用户在界面里创建。
 	//
 	// 用名字而不是 id:模型看得到的是名字(bots.list / team_info),id 它记不住也用不上。
 	Team string `json:"team,omitempty"`
@@ -267,6 +278,14 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 		team := a.findTeamByName(teamName)
 		if team == nil {
 			return BotOpsInfo{}, fmt.Errorf("项目组 %q 不存在", teamName)
+		}
+		// 只有 leader 能往组里加人:成员名单归 leader 管,组外机器人和普通成员不能
+		// 替它扩编。空组没有 leader,第一名成员由用户在界面里创建。
+		if team.LeaderID != from.ID {
+			if team.LeaderID == 0 {
+				return BotOpsInfo{}, fmt.Errorf("项目组「%s」还没有 leader，请在界面里用「创建组员」添加第一名成员", team.Name)
+			}
+			return BotOpsInfo{}, fmt.Errorf("只有项目组「%s」的 leader 能添加成员", team.Name)
 		}
 		if given := strings.TrimSpace(in.Workspace); given != "" && !samePath(given, team.Workspace) {
 			return BotOpsInfo{}, fmt.Errorf(
@@ -442,8 +461,8 @@ func permissionRank(p string) int {
 }
 
 // BotRecentMessages 返回目标机器人指定会话的最后 limit 条消息;targetSessionID
-// 为 0 时取最近一条未归档会话。它用于 A 查看 B 对自己消息的回复;没有会话时
-// 返回空列表而不是报错,让调用方区分「还没发过消息」与「目标不存在」。
+// 为 0 时取最近一条普通会话(任务会话只读,要点名才读)。它用于 A 查看 B 对自己消息的
+// 回复;没有会话时返回空列表而不是报错,让调用方区分「还没发过消息」与「目标不存在」。
 func (a *App) BotRecentMessages(toID, targetSessionID, limit int) (BotReadResult, error) {
 	to := a.BotByID(toID)
 	if to == nil {
@@ -463,12 +482,7 @@ func (a *App) BotRecentMessages(toID, targetSessionID, limit int) (BotReadResult
 			return BotReadResult{}, fmt.Errorf("会话 #%d 不属于 %s", targetSessionID, to.Name)
 		}
 	} else {
-		for _, cand := range a.Sessions {
-			if cand.BotID == toID && !cand.Archived {
-				s = cand
-				break
-			}
-		}
+		s = a.latestChatSession(toID)
 	}
 	if s == nil {
 		res.Messages = []BotMessageInfo{}

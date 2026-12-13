@@ -60,6 +60,26 @@ func TestBaseEnvUsesTeamWorkspace(t *testing.T) {
 		}
 	}
 
+	// 关掉「共享插件」:组的插件目录不再给成员进程,项目自带和机器人自带的不受影响,
+	// 组技能照常共享(那是另一回事)。以前开关不生效,关掉后组的插件照样装。
+	share := false
+	if _, err := a.UpdateTeam(team.ID, app.TeamInput{Name: team.Name, SharePlugins: &share}); err != nil {
+		t.Fatal(err)
+	}
+	env = sup.baseEnv(b)
+	dirs = envValue(env, "ADA_RPC_PLUGIN_DIRS")
+	if strings.Contains(dirs, a.TeamPluginsDir(team.ID)) {
+		t.Fatalf("共享插件关着时不该注入组的插件目录, got %q", dirs)
+	}
+	for _, want := range []string{filepath.Join(ws, ".ada", "plugins"), a.BotPluginsDir(1)} {
+		if !strings.Contains(dirs, want) {
+			t.Fatalf("关掉共享插件不该影响 %q, got %q", want, dirs)
+		}
+	}
+	if got := envValue(env, "ADA_SKILL_TEAM"); got != a.TeamSkillDir(team.ID) {
+		t.Fatalf("组技能目录与共享插件开关无关, got %q", got)
+	}
+
 	// 任务实例:项目目录(副本)cwd 变,家目录里的清单不变。
 	clone := *b
 	clone.TaskID = 9

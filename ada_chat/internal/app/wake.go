@@ -305,13 +305,11 @@ func (a *App) WakeBot(fromBotID int, ref string, targetSessionID int, text strin
 		if s.Archived {
 			return WakeResult{}, fmt.Errorf("会话 #%d 已归档", targetSessionID)
 		}
-	} else {
-		for _, cand := range a.Sessions {
-			if cand.BotID == to.ID && !cand.Archived {
-				s = cand
-				break
-			}
+		if s.TaskID != 0 {
+			return WakeResult{}, fmt.Errorf("会话 #%d 是项目组的托管任务会话，只读，不能唤醒", targetSessionID)
 		}
+	} else {
+		s = a.latestChatSession(to.ID)
 	}
 	if s == nil {
 		s = &Session{

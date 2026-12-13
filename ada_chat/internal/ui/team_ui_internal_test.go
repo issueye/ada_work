@@ -379,7 +379,7 @@ func TestTeamOverviewShowsMembersMemoryTasks(t *testing.T) {
 		t.Fatal("应显示团队概览")
 	}
 	teamShot(t, tt, "team-overview.png")
-	if _, ok := tt.Find("隔离模式：copy"); !ok {
+	if _, ok := tt.Find("隔离模式：项目副本（copy）"); !ok {
 		t.Fatal("概览应显示隔离模式")
 	}
 	if err := tt.Click("共享记忆"); err != nil {

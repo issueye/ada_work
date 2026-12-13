@@ -237,9 +237,23 @@ func collectTeamWorkspaceManifest(root string) (map[string]teamCopyEntry, error)
 
 // applyTeamTaskCopy 把任务副本的改动应用回团队基准工作区。
 //
-// 文件级三方判定：基线未变 → 应用；源也被改 → 冲突，源文件不动。
+// 文件级三方判定：源仍是基线原样 → 应用；源也被改 → 冲突，源文件不动；
+// 任何一侧读不出来（被占用、权限不足、文件被换成了目录）→ 同样按冲突处理。
+// 只有「确实不存在」才算删除或新增：读不出来的路径当成不存在，应用逻辑就会去
+// 删除或覆盖源目录里的文件。
+//
+// 应用是幂等的：源与副本已经一致的路径直接跳过，所以同一份副本可以重新应用。
 func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 	if t == nil || task == nil || task.CopyPath == "" {
+		return
+	}
+	if info, err := os.Lstat(task.CopyPath); err != nil || !info.IsDir() {
+		// 副本目录已经不在了(被清理,或上次应用成功后自动删除):绝不能把「副本里
+		// 什么都没有」当成「成员删光了所有文件」去删源。
+		if task.MergeStatus != TeamMergeApplied {
+			task.MergeStatus = TeamMergeConflict
+			task.Error = appendError(task.Error, "任务副本已不存在，无法应用")
+		}
 		return
 	}
 	defer func() {
@@ -277,17 +291,24 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 		changed[rel] = true
 	}
 	var conflicts, outOfScope []string
+	unreadable := 0
 	for rel := range changed {
 		base, hasBase := manifest.Files[rel]
 		copyPath := filepath.Join(task.CopyPath, filepath.FromSlash(rel))
 		srcPath := filepath.Join(t.Workspace, filepath.FromSlash(rel))
-		copyHash, copyExists := hashFileIfExists(copyPath)
-		srcHash, srcExists := hashFileIfExists(srcPath)
-		// 副本没改的文件不算本次改动，也不应因为写集被报成越界。
-		if hasBase && copyExists && copyHash == base.Hash {
+		copyState, copyHash := fileStateOf(copyPath)
+		// 副本读不出来就不知道成员做了什么：不能当成「成员删了文件」去删源。
+		if copyState == fileUnreadable {
+			conflicts = append(conflicts, rel)
+			unreadable++
 			continue
 		}
-		if !hasBase && !copyExists {
+		// 副本没改的文件不算本次改动，也不应因为写集被报成越界。
+		if hasBase && copyState == fileOK && copyHash == base.Hash {
+			continue
+		}
+		// 基线里没有、副本里也没有：与本次无关。
+		if !hasBase && copyState == fileMissing {
 			continue
 		}
 		if !teamTaskCanApply(rel) {
@@ -302,31 +323,42 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 			outOfScope = append(outOfScope, rel)
 			continue
 		}
+		srcState, srcHash := fileStateOf(srcPath)
+		// 源读不出来就不知道用户有没有改过它：不能覆盖，也不能删。
+		if srcState == fileUnreadable {
+			conflicts = append(conflicts, rel)
+			unreadable++
+			continue
+		}
+		// 源与副本一致：这一处已经应用过（重新应用时会走到这里），无事可做。
+		if copyState == fileOK && srcState == fileOK && copyHash == srcHash {
+			continue
+		}
+		// 源还是基线原样才敢跟着改；源被别人动过（改过、换成了别的东西）就交给 leader 决定。
+		sourceUntouched := hasBase && srcState == fileOK && srcHash == base.Hash
 		switch {
-		case !copyExists && hasBase:
-			// 成员删除了文件。
-			if !srcExists || srcHash == base.Hash {
-				if srcExists {
-					_ = os.Remove(srcPath)
-				}
-			} else {
+		case copyState == fileMissing && hasBase:
+			// 成员删除了文件。源也已经不在，说明两边都删了，结果一致。
+			if srcState == fileMissing {
+				continue
+			}
+			if !sourceUntouched {
+				conflicts = append(conflicts, rel)
+			} else if err := os.Remove(srcPath); err != nil {
 				conflicts = append(conflicts, rel)
 			}
-		case copyExists && !hasBase:
-			// 成员新增文件。
-			if srcExists {
+		case copyState == fileOK && !hasBase:
+			// 成员新增文件；源已经有一份就是冲突。
+			if srcState != fileMissing {
 				conflicts = append(conflicts, rel)
-			} else {
-				if err := copyFile(copyPath, srcPath); err != nil {
-					conflicts = append(conflicts, rel)
-				}
+			} else if err := copyFile(copyPath, srcPath); err != nil {
+				conflicts = append(conflicts, rel)
 			}
-		case copyExists && hasBase:
-			if !srcExists || srcHash == base.Hash {
-				if err := copyFile(copyPath, srcPath); err != nil {
-					conflicts = append(conflicts, rel)
-				}
-			} else {
+		case copyState == fileOK && hasBase:
+			// 成员修改了文件；源仍是基线原样才覆盖，被用户删掉的不替它恢复。
+			if !sourceUntouched {
+				conflicts = append(conflicts, rel)
+			} else if err := copyFile(copyPath, srcPath); err != nil {
 				conflicts = append(conflicts, rel)
 			}
 		}
@@ -337,6 +369,10 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 		task.MergeStatus = TeamMergeConflict
 	} else {
 		task.MergeStatus = TeamMergeApplied
+	}
+	if unreadable > 0 {
+		task.Error = appendError(task.Error, fmt.Sprintf(
+			"%d 个文件读不出来或不是普通文件，无法判断改动，已按冲突处理，源文件未动", unreadable))
 	}
 	// 个人记忆不再从副本读回:任务进程直接写家目录里的那一份。
 }
@@ -513,12 +549,39 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func hashFileIfExists(path string) (string, bool) {
+// fileState 是应用判定时某个路径的状态。
+type fileState int
+
+const (
+	// fileMissing：路径确实不存在。
+	fileMissing fileState = iota
+	// fileOK：是普通文件，读得出内容哈希。
+	fileOK
+	// fileUnreadable：路径存在但读不了，或者不是普通文件（目录、符号链接）。
+	fileUnreadable
+)
+
+// fileStateOf 判断路径的状态并算出内容哈希。
+//
+// 只有「确实不存在」才算缺失。存在但读不出（被别的进程占着、权限不足）或者类型变了
+// （文件被换成了目录）一律算读不出：把它们当成「不存在」，应用逻辑就会去删除或覆盖
+// 源目录里的文件。
+func fileStateOf(path string) (fileState, string) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fileMissing, ""
+		}
+		return fileUnreadable, ""
+	}
+	if !info.Mode().IsRegular() {
+		return fileUnreadable, ""
+	}
 	hash, err := hashFile(path)
 	if err != nil {
-		return "", false
+		return fileUnreadable, ""
 	}
-	return hash, true
+	return fileOK, hash
 }
 
 func dirExists(path string) bool {

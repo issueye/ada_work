@@ -4,16 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"ada_chat/internal/app"
 )
 
-func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
+// teamRPCFixture 造一个能派单的项目组:小A 是 leader,s1 是它的团队会话。
+func teamRPCFixture(t *testing.T) (*app.App, *Supervisor, *instance) {
+	t.Helper()
 	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
-	defer restore()
-
+	t.Cleanup(restore)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
 		{ID: 2, Name: "小B", Workspace: t.TempDir()},
@@ -30,6 +32,11 @@ func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
 	sess := a.OpenTeamChat(tm.ID)
 	s := &Supervisor{app: a}
 	r := &instance{rpcBindings: map[string]rpcBinding{"s1": {BotID: 1, SessionID: sess.ID}}}
+	return a, s, r
+}
+
+func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
+	a, s, r := teamRPCFixture(t)
 
 	assign, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "to": "小B", "title": "修复登录页", "brief": "统一错误码",
@@ -95,4 +102,98 @@ func lastAssistantTurn(s *app.Session) int {
 		}
 	}
 	return 0
+}
+
+// 任务对象归界面线程所有。RPC 结果必须是快照:出了 OnUI 还拿着那个指针读,
+// 界面线程同时改状态、追加冲突清单,就是数据竞争。
+func TestTeamRPCResultsAreSnapshots(t *testing.T) {
+	a, s, r := teamRPCFixture(t)
+
+	assign, _ := json.Marshal(map[string]any{
+		"sessionId": "s1", "to": "小B", "title": "修复登录页", "brief": "统一错误码", "wait": false,
+	})
+	raw, err := s.rpcTeamAssign(r, context.Background(), assign)
+	if err != nil {
+		t.Fatalf("team/assign 失败: %v", err)
+	}
+	snap := raw.(app.TeamTask)
+	live := a.TeamTaskByID(snap.ID)
+	if live == nil || live.Status != app.TeamTaskRunning {
+		t.Fatalf("任务应已在跑: %+v", live)
+	}
+	// 快照取在登记发起方之后,回给模型的内容是完整的。
+	if snap.OriginBotID != 1 {
+		t.Fatalf("快照应带上发起方: %+v", snap)
+	}
+	// 之后再改原对象,不影响已经交出去的结果。
+	live.Status = app.TeamTaskFailed
+	if snap.Status != app.TeamTaskRunning {
+		t.Fatal("assign 的结果不该跟着原对象变")
+	}
+
+	list, _ := json.Marshal(map[string]any{"sessionId": "s1"})
+	raw, err = s.rpcTeamTasks(r, list)
+	if err != nil {
+		t.Fatalf("team/tasks 失败: %v", err)
+	}
+	tasks := raw.(map[string]any)["tasks"].([]*app.TeamTask)
+	if len(tasks) != 1 || tasks[0] == live || tasks[0].Status != app.TeamTaskFailed {
+		t.Fatalf("tasks 应是一份当前内容的拷贝: %+v", tasks)
+	}
+
+	// 这个任务已经结束了,取消会报错;再派一个能取消的。
+	live.Status = app.TeamTaskQueued
+	a.Bots[1].State = app.BotStopped
+	raw, err = s.rpcTeamAssign(r, context.Background(), assign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel, _ := json.Marshal(map[string]any{"sessionId": "s1", "taskId": raw.(app.TeamTask).ID})
+	raw, err = s.rpcTeamCancel(r, cancel)
+	if err != nil {
+		t.Fatalf("team/cancel 失败: %v", err)
+	}
+	got := raw.(*app.TeamTask)
+	if got == a.TeamTaskByID(got.ID) || got.Status != app.TeamTaskCanceled {
+		t.Fatalf("cancel 应返回一份已取消内容的拷贝: %+v", got)
+	}
+}
+
+// 快照要拷到每一个切片/映射字段:漏一个,那一块就还和界面线程共享底层数组。
+// 按反射遍历字段,以后加了新字段这里会跟着查。
+func TestTaskSnapshotCopiesEverySlice(t *testing.T) {
+	src := &app.TeamTask{ID: 7, Status: app.TeamTaskRunning}
+	v := reflect.ValueOf(src).Elem()
+	typ := v.Type()
+	for i := 0; i < typ.NumField(); i++ {
+		f := typ.Field(i)
+		switch f.Type.Kind() {
+		case reflect.Slice:
+			v.Field(i).Set(reflect.MakeSlice(f.Type, 2, 8))
+		case reflect.Map:
+			v.Field(i).Set(reflect.MakeMap(f.Type))
+		}
+	}
+
+	snap := taskSnapshot(src)
+	got := reflect.ValueOf(snap)
+	for i := 0; i < typ.NumField(); i++ {
+		f := typ.Field(i)
+		switch f.Type.Kind() {
+		case reflect.Slice:
+			if got.Field(i).Len() != 2 || got.Field(i).Pointer() == v.Field(i).Pointer() {
+				t.Errorf("%s 没有连底层数组一起拷", f.Name)
+			}
+		case reflect.Map:
+			if got.Field(i).Pointer() == v.Field(i).Pointer() {
+				t.Errorf("%s 还是原来那张表", f.Name)
+			}
+		}
+	}
+	if snap.ID != 7 || snap.Status != app.TeamTaskRunning {
+		t.Fatalf("普通字段应原样拷过来: %+v", snap)
+	}
+	if empty := taskSnapshot(nil); empty.ID != 0 || empty.Status != "" || empty.Conflicts != nil {
+		t.Fatalf("nil 应得到零值: %+v", empty)
+	}
 }
