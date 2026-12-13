@@ -166,7 +166,7 @@ const BOT_GUIDE = [
     "**新建的机器人权限不能高于你自己**,这是硬门禁。",
   "- workspace:进程工作目录。不填就沿用你的目录;必须是绝对路径。",
   "- model / thinking:可覆盖模型与思考等级,不填跟随全局。",
-  "- team:项目组名字。填了就在组里建,工作目录变成组的基准工作区(不能再指定 workspace);空组会把它补成 leader。",
+  "- team:项目组名字。填了就在组里建,工作目录变成组的基准工作区(不能再指定 workspace);只有你是该组的 leader 才行。",
   "",
   "【新建流程(按顺序做)】",
   "1. 先调 bot_template_list,看有没有现成模板。",
@@ -465,7 +465,8 @@ export function apply(ctx: Ctx): void {
             description:
               "可选:项目组名字(用 team_info 看到的那个名字)。给了就**在组里**建这个机器人," +
               "它会共享该组的基准工作区,工作目录由组决定、不能再指定 workspace;" +
-              "空组会把它补成 leader。不传则是普通机器人。",
+              "**只有该组的 leader 能这样建**(空组没有 leader,第一名成员由用户在界面里创建)。" +
+              "不传则是普通机器人。",
           },
           template: {
             type: "string",
