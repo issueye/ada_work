@@ -236,6 +236,7 @@ func (u *UI) openTeamDialog(c *mui.Context) {
 		u.teamDraftMembers[u.teamDraftLeader] = true
 	}
 	u.teamSharePlugins = true
+	u.teamDraftIsolation = app.TeamIsolationCopy
 	u.teamErr = ""
 	u.teamUp = true
 }
@@ -255,6 +256,12 @@ func (u *UI) openTeamEdit(team *app.Team) {
 		u.teamDraftMembers[m.BotID] = true
 	}
 	u.teamSharePlugins = team.SharePlugins
+	// 存量数据里可能存着还没实现的 worktree:下拉里没有它,草稿退回 copy,
+	// 对话框里给一句提示,保存后才真正改过来。
+	u.teamDraftIsolation = team.Isolation
+	if u.teamDraftIsolation != app.TeamIsolationShared {
+		u.teamDraftIsolation = app.TeamIsolationCopy
+	}
 	u.teamErr = ""
 	u.teamUp = true
 }
@@ -281,6 +288,27 @@ func (u *UI) teamDialog(c *mui.Context) {
 				field.Input(c, &u.teamDraftDesc, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "例如：负责登录页和接口层",
 				}).Label("描述")
+			})
+			mui.Column(c).Gap(4).Children(func() {
+				display.Text(c, "隔离模式", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+				// 下拉里只有实现了的两种;草稿是别的值(空、存量的 worktree)时退回 copy。
+				if u.teamDraftIsolation != app.TeamIsolationShared {
+					u.teamDraftIsolation = app.TeamIsolationCopy
+				}
+				field.Select(c, &u.teamDraftIsolation, field.SelectProps{
+					Variant: field.InputOutlined,
+					Options: []field.SelectOption{
+						{Value: app.TeamIsolationCopy, Label: "项目副本（copy）"},
+						{Value: app.TeamIsolationShared, Label: "共享工作区（shared）"},
+					},
+				}).Label("隔离模式")
+				display.Text(c, teamIsolationHint(u.teamDraftIsolation), display.TextProps{
+					Type: display.TextSecondary, FontSize: 11,
+				})
+				if team := u.App.TeamByID(u.teamEditID); team != nil && team.Isolation == app.TeamIsolationWorktree {
+					mui.Text(c, "这个项目组存的是尚未实现的 worktree 隔离，任务不会派发；选一种模式并保存即可恢复。").
+						FontSize(11).TextColor(tk.Warning)
+				}
 			})
 			mui.Column(c).Gap(4).Children(func() {
 				display.Text(c, "项目目录（基准工作区）", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
@@ -429,67 +457,94 @@ func (u *UI) teamDialog(c *mui.Context) {
 			c.Invalidate()
 			return
 		}
-		if _, err := u.App.UpdateTeam(team.ID, app.TeamInput{
-			Name: name, Description: strings.TrimSpace(u.teamDraftDesc), SharePlugins: &share,
-			Home: strings.TrimSpace(u.teamDraftHome),
-		}); err != nil {
-			u.teamErr = err.Error()
-			u.teamUp = true
-			c.Invalidate()
-			return
-		}
-		if ws := strings.TrimSpace(u.teamDraftWS); ws != team.Workspace {
-			if err := u.App.SetTeamWorkspace(team.ID, ws); err != nil {
-				u.teamErr = err.Error()
-				u.teamUp = true
-				c.Invalidate()
-				return
-			}
-		}
 		selected := map[int]bool{}
 		for _, id := range members {
 			selected[id] = true
 		}
-		for _, id := range members {
-			if !team.HasMember(id) {
-				if err := u.App.AddTeamMember(team.ID, id); err != nil {
-					u.teamErr = err.Error()
-					u.teamUp = true
-					c.Invalidate()
-					return
-				}
-			}
-		}
-		if u.teamDraftLeader != 0 && team.LeaderID != u.teamDraftLeader {
-			if err := u.App.SetTeamLeader(team.ID, u.teamDraftLeader); err != nil {
+		// 保存动作抽成闭包:要移出的成员手上还有在途任务时,先问一句再执行
+		// (见 teamRemoveDialog)。弹窗是即时模式的,所以由调用那一帧传入上下文。
+		apply := func(c *mui.Context) {
+			fail := func(err error) {
 				u.teamErr = err.Error()
 				u.teamUp = true
 				c.Invalidate()
-				return
 			}
-		}
-		oldIDs := team.MemberIDs()
-		for _, id := range oldIDs {
-			if !selected[id] {
-				if err := u.App.RemoveTeamMember(team.ID, id); err != nil {
-					u.teamErr = err.Error()
-					u.teamUp = true
-					c.Invalidate()
+			saved := false
+			// 一次保存可能连着改项目组路径、基准工作区、加人、移人,每一步都会让成员
+			// 换进程;攒到一起做,每个成员只换一次。
+			u.App.BatchRestarts(func() {
+				if _, err := u.App.UpdateTeam(team.ID, app.TeamInput{
+					Name: name, Description: strings.TrimSpace(u.teamDraftDesc), SharePlugins: &share,
+					Home: strings.TrimSpace(u.teamDraftHome), Isolation: u.teamDraftIsolation,
+				}); err != nil {
+					fail(err)
 					return
 				}
+				if ws := strings.TrimSpace(u.teamDraftWS); ws != team.Workspace {
+					if err := u.App.SetTeamWorkspace(team.ID, ws); err != nil {
+						fail(err)
+						return
+					}
+				}
+				for _, id := range members {
+					if !team.HasMember(id) {
+						if err := u.App.AddTeamMember(team.ID, id); err != nil {
+							fail(err)
+							return
+						}
+					}
+				}
+				if u.teamDraftLeader != 0 && team.LeaderID != u.teamDraftLeader {
+					if err := u.App.SetTeamLeader(team.ID, u.teamDraftLeader); err != nil {
+						fail(err)
+						return
+					}
+				}
+				for _, id := range team.MemberIDs() {
+					if selected[id] {
+						continue
+					}
+					if err := u.App.RemoveTeamMember(team.ID, id); err != nil {
+						fail(err)
+						return
+					}
+				}
+				saved = true
+			})
+			if !saved {
+				return
+			}
+			u.teamUp = false
+			u.teamEditID = 0
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title: "项目组已更新", Description: team.Name, Type: feedback.ToastSuccess,
+			})
+		}
+		// 移出成员会取消对方在途的任务:有人手上还有活时先问一句,不直接动手。
+		var busy []string
+		for _, id := range team.MemberIDs() {
+			if selected[id] || u.App.ActiveTaskCount(id) == 0 {
+				continue
+			}
+			if b := u.App.BotByID(id); b != nil {
+				busy = append(busy, b.Name)
 			}
 		}
-		u.teamUp = false
-		u.teamEditID = 0
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "项目组已更新", Description: team.Name, Type: feedback.ToastSuccess,
-		})
+		if len(busy) > 0 {
+			u.teamUp = false
+			u.teamRemoveID = team.ID
+			u.teamRemoveNames = busy
+			u.teamRemoveApply = apply
+			u.deferAfterDialogClose(c, func() { u.teamRemoveUp = true })
+			return
+		}
+		apply(c)
 		return
 	}
 	team, err := u.App.CreateTeam(app.TeamInput{
 		Name: name, Description: strings.TrimSpace(u.teamDraftDesc),
 		Workspace: strings.TrimSpace(u.teamDraftWS), Home: strings.TrimSpace(u.teamDraftHome), LeaderID: u.teamDraftLeader,
-		Members: members, SharePlugins: &share,
+		Members: members, SharePlugins: &share, Isolation: u.teamDraftIsolation,
 	})
 	if err != nil {
 		u.teamErr = err.Error()
@@ -514,6 +569,54 @@ func (u *UI) sharePluginsLabel() string {
 		return "✓ 共享插件（默认开启）"
 	}
 	return "共享插件（已关闭）"
+}
+
+// teamIsolationHint 用一句话说清当前选的隔离模式意味着什么。
+func teamIsolationHint(isolation string) string {
+	switch isolation {
+	case app.TeamIsolationShared:
+		return "任务直接在成员的常驻进程里执行，改动当场落在基准目录，没有副本和合并这一步。"
+	default:
+		return "每个任务在项目副本里执行，结束后按基线应用回基准目录；和基准冲突的改动记为冲突，不动源文件。"
+	}
+}
+
+// teamRemoveDialog 确认「要移出的成员手上还有在途任务」:移出会取消这些任务。
+// 点「移出」才执行排队的保存动作;取消则回到编辑对话框,草稿还在。
+//
+// 和 teamDeleteDialog 一样在关闭后继续调用,让确认框淡出而不是瞬间消失。
+func (u *UI) teamRemoveDialog(c *mui.Context) {
+	tk := theme.TokensOf(c)
+	wasOpen := u.teamRemoveUp
+	if u.teamRemoveApply == nil || u.App.TeamByID(u.teamRemoveID) == nil {
+		u.teamRemoveUp = false
+	}
+	ok := feedback.Modal(c, &u.teamRemoveUp, feedback.ModalProps{
+		Title: "移出有在途任务的成员？", Width: 480, OkText: "移出", CancelText: "取消",
+	}, func() {
+		mui.Column(c).Gap(8).Children(func() {
+			mui.Text(c, strings.Join(u.teamRemoveNames, "、")+" 手上还有排队或进行中的任务。").FontSize(12).TextColor(tk.Text)
+			mui.Text(c, "移出项目组会立即取消这些任务并停掉任务进程；已经写进项目目录的改动不会回滚。").
+				FontSize(11).TextColor(tk.TextSecondary)
+		})
+	})
+	// Modal 在这一帧被关掉(遮罩、Esc、关闭钮、取消)而上一帧还开着,就是用户取消了。
+	// 没人回答之前不清排队的保存动作:确认框要等编辑对话框退场后才弹出来。
+	canceled := wasOpen && !u.teamRemoveUp
+	if !ok && !canceled {
+		return
+	}
+	apply := u.teamRemoveApply
+	u.teamRemoveUp = false
+	u.teamRemoveApply, u.teamRemoveID, u.teamRemoveNames = nil, 0, nil
+	if ok {
+		if apply != nil {
+			apply(c)
+		}
+		return
+	}
+	// 等确认框退场后回到编辑对话框,草稿还在。
+	u.deferAfterDialogClose(c, func() { u.teamUp = true })
 }
 
 // teamBoardDialog 是团队行的「任务板」：列出任务、状态、执行者，点击进任务会话。
@@ -739,7 +842,7 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 			"项目目录：" + team.Workspace,
 			"组家目录：" + u.App.TeamHome(team.ID),
 			"leader：" + leaderName,
-			"隔离模式：" + team.Isolation,
+			"隔离模式：" + app.IsolationLabel(team.Isolation),
 			"共享插件：" + boolLabel(team.SharePlugins),
 			"成员数：" + strconv.Itoa(len(team.Members)),
 		}

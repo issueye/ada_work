@@ -93,7 +93,7 @@ type UI struct {
 	// subagentCalls 复用子会话工具卡片的指针,折叠状态才不会每帧重建后丢失。
 	subagentCalls map[string]*app.ToolCall
 
-	// 项目组对话框:名字/基准工作区/leader/成员/共享插件。
+	// 项目组对话框:名字/基准工作区/leader/成员/共享插件/隔离模式。
 	teamUp bool
 	// pendingDialog/pendingDialogAt 是「等当前弹窗退场动画播完再打开下一个」的排队动作：
 	// 同一帧里关一个、开一个会打断退场动画，新弹窗看起来像是凭空闪出来的。
@@ -112,6 +112,15 @@ type UI struct {
 	teamDirPicking   bool
 	pickTeamDir      func() (string, error)
 	teamEditID       int
+	// teamDraftIsolation 是隔离模式草稿:copy(项目副本)| shared(共享工作区)。
+	teamDraftIsolation string
+	// teamRemoveUp/teamRemoveID/teamRemoveNames/teamRemoveApply 是「移出的成员手上
+	// 还有在途任务」的确认框:移出会取消对方的任务,先问一句;点「移出」后才执行排队的
+	// 保存动作。
+	teamRemoveUp    bool
+	teamRemoveID    int
+	teamRemoveNames []string
+	teamRemoveApply func(*mui.Context)
 	// 任务板弹窗：团队行右键打开。
 	teamBoardUp     bool
 	teamBoardID     int
@@ -293,6 +302,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.teamOverviewDialog(c)
 		u.botDialog(c)
 		u.teamDialog(c)
+		u.teamRemoveDialog(c)
 		u.teamBoardDialog(c)
 		u.teamDeleteDialog(c)
 		u.contextDialog(c)

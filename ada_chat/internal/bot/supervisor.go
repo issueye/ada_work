@@ -53,6 +53,8 @@ type Supervisor struct {
 	// cancels 保存每一轮正在进行的调用；canceled 标记由用户主动终止的轮次。
 	cancels  map[int]context.CancelFunc
 	canceled map[int]bool
+	// reqSeq 给审批与提问的 id 提供宿主内唯一的序号(见 nextRequestSeq)。
+	reqSeq atomic.Int64
 }
 
 type instance struct {
@@ -66,17 +68,15 @@ type instance struct {
 	pid       int
 	err       string
 
-	rpc           engine
-	rpcReady      chan struct{}
-	rpcErr        string
-	rpcCreateMu   sync.Mutex
-	rpcSessions   map[int]string
-	rpcBindings   map[string]rpcBinding
-	rpcTurns      map[int]string
-	rpcApprovals  map[string]chan bool
-	rpcPermission int
-	rpcQuestions  map[string]chan []app.ItemAnswer
-	rpcAskSeq     int
+	rpc          engine
+	rpcReady     chan struct{}
+	rpcErr       string
+	rpcCreateMu  sync.Mutex
+	rpcSessions  map[int]string
+	rpcBindings  map[string]rpcBinding
+	rpcTurns     map[int]string
+	rpcApprovals map[string]chan bool
+	rpcQuestions map[string]chan []app.ItemAnswer
 	// caps 是 agent 在 initialize 里报告的能力清单;进程级,同工作区的机器人共享。
 	// nil 表示对端没报告(非 ada 的 RPC agent),界面显示「未知」而不是 0。
 	caps *app.Capabilities
@@ -340,7 +340,11 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	}
 	if team := s.app.TeamOfBot(b.ID); team != nil {
 		env = setEnv(env, "ADA_SKILL_TEAM", s.app.TeamSkillDir(team.ID))
-		pluginDirs = append(pluginDirs, s.app.TeamPluginsDir(team.ID))
+		// 「共享插件」开关只在这里生效:关着就不把组的插件目录交给成员进程。
+		// 以前这里不看开关,对话框里关掉后组的 TS 插件照样在成员进程里运行。
+		if team.SharePlugins {
+			pluginDirs = append(pluginDirs, s.app.TeamPluginsDir(team.ID))
+		}
 	}
 	pluginDirs = append(pluginDirs, s.app.BotPluginsDir(b.ID))
 	env = setEnv(env, "ADA_RPC_PLUGIN_DIRS", strings.Join(pluginDirs, string(os.PathListSeparator)))
@@ -1041,10 +1045,9 @@ func (s *Supervisor) permission(r *instance, ctx context.Context, params json.Ra
 		return control.PermissionDecision{Cancelled: true}, nil
 	}
 	rejectOption := permissionOption(p.Options, false)
-	s.mu.Lock()
-	r.rpcPermission++
-	seq := r.rpcPermission
-	s.mu.Unlock()
+	// 序号取宿主级的,不由实例自己数:同一个机器人可能同时有常驻实例和任务实例
+	// (copy 任务),各数各的会拼出相同的审批 id,用户的一次决定就分不清该送给谁。
+	seq := s.nextRequestSeq()
 	id := fmt.Sprintf("approval:%d:%d", bind.BotID, seq)
 	if p.ToolCallID != "" {
 		id = "approval:" + p.ToolCallID + ":" + strconv.Itoa(seq)
@@ -1160,7 +1163,7 @@ func (s *Supervisor) dropped(r *instance, reason string, fatal bool) {
 	already := r.stopping.Swap(true)
 	members := s.membersSnapshot(r)
 	if !already {
-		log.Printf("[bot] %s 退出: %s(成员 %d 个)", r.key, reason, len(members))
+		log.Printf("[bot] %s 退出: %s(成员 %d 个)", redactKey(r.key), reason, len(members))
 		s.removeInstance(r)
 		if r.rpc != nil {
 			_ = r.rpc.Close()
@@ -1643,11 +1646,11 @@ func (s *Supervisor) rpcAsk(r *instance, ctx context.Context, params json.RawMes
 	}
 	timeout := rpcAskTimeout(p)
 
-	s.mu.Lock()
-	r.rpcAskSeq++
-	seq := r.rpcAskSeq
+	// 与审批共用宿主级序号:同一机器人的常驻实例与任务实例不会拼出相同的提问 id。
+	seq := s.nextRequestSeq()
 	id := fmt.Sprintf("ask:%d:%d", bind.BotID, seq)
 	ch := make(chan []app.ItemAnswer, 1)
+	s.mu.Lock()
 	r.rpcQuestions[id] = ch
 	s.mu.Unlock()
 	defer func() {
@@ -1710,52 +1713,66 @@ func rpcAskCancelled() map[string]any {
 	return map[string]any{"outcome": "cancelled"}
 }
 
+// nextRequestSeq 给审批与提问的 id 提供宿主内唯一的序号。
+func (s *Supervisor) nextRequestSeq() int { return int(s.reqSeq.Add(1)) }
+
 // Answer 把用户回答路由回等待中的 RPC 提问;找不到请求时宽容处理。
+//
+// 按请求 id 找通道,不先按机器人挑实例:同一个机器人可能同时有常驻实例和任务实例
+// (copy 任务),提问从哪一个发出,通道就在哪一个里。先按机器人挑实例会挑错,
+// 用户的回答被丢掉,agent 侧只能等到超时。
 func (s *Supervisor) Answer(botID int, id string, answers []app.ItemAnswer) error {
-	s.mu.Lock()
-	for _, r := range s.instances {
-		if _, ok := r.bots[botID]; !ok {
-			continue
+	_ = botID
+	if ch := s.takeQuestion(id); ch != nil {
+		select {
+		case ch <- answers:
+		default:
 		}
-		ch := r.rpcQuestions[id]
-		delete(r.rpcQuestions, id)
-		s.mu.Unlock()
-		if ch != nil {
-			select {
-			case ch <- answers:
-			default:
-			}
-		}
-		return nil
 	}
-	s.mu.Unlock()
 	return nil
 }
 
-// Approve 回答一次 RPC 权限请求;请求只能经发起它的工作区实例送达。
+// takeQuestion 取走一条等待回答的提问通道;没有时返回 nil。
+func (s *Supervisor) takeQuestion(id string) chan []app.ItemAnswer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.instances {
+		if ch := r.rpcQuestions[id]; ch != nil {
+			delete(r.rpcQuestions, id)
+			return ch
+		}
+	}
+	return nil
+}
+
+// Approve 回答一次 RPC 权限请求;请求只能经发起它的实例送达。
+//
+// 与 Answer 同理,按请求 id 找通道。
 func (s *Supervisor) Approve(botID int, id string, allow bool, reason string) error {
 	_ = reason // RPC 的 outcome 只带 optionId,没有自由文本理由
 	if s.app.BotByID(botID) == nil {
 		return errors.New("机器人不存在")
 	}
-	s.mu.Lock()
-	for _, r := range s.instances {
-		if _, ok := r.bots[botID]; !ok {
-			continue
+	if ch := s.takeApproval(id); ch != nil {
+		select {
+		case ch <- allow:
+		default:
 		}
-		ch := r.rpcApprovals[id]
-		delete(r.rpcApprovals, id)
-		s.mu.Unlock()
-		if ch != nil {
-			select {
-			case ch <- allow:
-			default:
-			}
-		}
-		return nil
 	}
-	s.mu.Unlock()
 	// 找不到等待中的请求:多半已超时或该轮已结束,与 DecideApproval 的宽容语义一致。
+	return nil
+}
+
+// takeApproval 取走一条等待决定的审批通道;没有时返回 nil。
+func (s *Supervisor) takeApproval(id string) chan bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.instances {
+		if ch := r.rpcApprovals[id]; ch != nil {
+			delete(r.rpcApprovals, id)
+			return ch
+		}
+	}
 	return nil
 }
 
@@ -1911,6 +1928,16 @@ func errText(err error) string {
 		return "未知错误"
 	}
 	return err.Error()
+}
+
+// redactKey 是写进日志的实例键:去掉环境变量指纹那一段。
+// 指纹是模型、思考等级、权限和机器人环境变量的截断哈希;环境变量里可能有密钥,
+// 没必要让它落在日志文件里。区分实例靠同一条日志里的名字、pid 与工作区。
+func redactKey(key string) string {
+	if i := strings.Index(key, "|env:"); i >= 0 {
+		return key[:i] + "|env:…"
+	}
+	return key
 }
 
 // logTail returns the last line of the bot's log, for a failure reason.

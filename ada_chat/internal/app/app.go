@@ -351,6 +351,9 @@ type Bot struct {
 	Retries   int       `json:"-"`
 	NextRetry time.Time `json:"-"`
 	LastExit  string    `json:"-"`
+	// restartPending 表示进程级配置变了、但还有一轮在跑:等这一轮结束再换进程
+	// (见 restartWhenIdle)。瞬时状态,不落盘。
+	restartPending bool
 }
 
 // BotEngine 管理机器人进程与 RPC 连接。它把状态回调到 App 的 Bot 方法。
@@ -406,6 +409,10 @@ type App struct {
 	// stateHealthy 表示当前 state.json 可解析;只有健康时才把旧文件写进 .bak,
 	// 避免「主文件损坏 → 下次保存把损坏内容覆盖到唯一备份」。
 	stateHealthy bool
+	// restartBatch/restartBatched 把一次操作里连着登记的换进程压成每个机器人一次
+	// (见 BatchRestarts)。只在内存里。
+	restartBatch   int
+	restartBatched map[int]bool
 	// Approvals 是等待用户决定的升级审批，界面按队列显示；超时由 runtime 自己拒绝。
 	Approvals []Approval
 	// Questions 是等待用户回答的提问；一次只展示队首，回答/超时后移除。
@@ -643,6 +650,9 @@ func (a *App) DeleteSession(id int) (int, bool) {
 		if s.ID != id {
 			continue
 		}
+		// 正在生成的那一轮随对话一起没了去处,收尾回调再回来也找不到消息:
+		// 这个机器人若正等着换进程(见 applyPendingRestart),得在这里换。
+		abandoned, botID := s.Running(), s.BotID
 		a.dropWaitersForSession(id)
 		if a.Bus != nil {
 			a.Bus.RemoveForSession(s.BotID, id)
@@ -656,6 +666,9 @@ func (a *App) DeleteSession(id int) (int, bool) {
 			}
 		}
 		a.persist()
+		if abandoned {
+			a.applyPendingRestart(botID)
+		}
 		return i, true
 	}
 	return 0, false
@@ -1025,7 +1038,19 @@ func (a *App) Busy() bool {
 }
 
 // StopTurn 终止当前会话正在生成的一轮回答；消息保留，并标注已停止。
-func (a *App) StopTurn() bool { return a.stopTurn(a.Current()) }
+// StopTurn 停掉当前会话正在生成的一轮。
+//
+// 停止也算这一轮结束了:推迟到「这一轮结束」的换进程(见 applyPendingRestart)要在这里
+// 接着做。消息已经在 stopTurn 里标成结束,进程稍后的收尾回调看到它已结束就直接返回,
+// 不会再走到换进程那一步。
+func (a *App) StopTurn() bool {
+	s := a.Current()
+	if !a.stopTurn(s) {
+		return false
+	}
+	a.applyPendingRestart(s.BotID)
+	return true
+}
 
 // elapsedSince 返回从这一轮开始到现在的耗时;旧数据没有 At 时返回 0,
 // 界面据此决定过程行里是否显示「用时 …」。
@@ -1420,6 +1445,112 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	return bot, nil
 }
 
+// restartWhenIdle 让机器人在进程级配置变了之后换一个进程:空闲就立刻重启,
+// 还有轮次在跑就等它结束(见 applyPendingRestart)。本来就没在跑的机器人不动——
+// 不替用户做「启动」的决定。
+//
+// 以前这里是直接停进程。发起变更的如果是机器人自己(例如 team_create),它正停在
+// 这一轮的工具调用里,进程一停这一轮就断了,工具返回的「下一步」也送不到模型;
+// 其它成员被停掉之后则一直停在「已停止」,要等用户再点一下才起来。
+func (a *App) restartWhenIdle(botID int) {
+	if a.restartBatch > 0 {
+		// 正在攒:只记下是谁,等 BatchRestarts 收尾时一起做。
+		if a.restartBatched == nil {
+			a.restartBatched = map[int]bool{}
+		}
+		a.restartBatched[botID] = true
+		return
+	}
+	b := a.BotByID(botID)
+	if b == nil {
+		return
+	}
+	if b.State != BotRunning && b.State != BotStarting {
+		return
+	}
+	if a.botHasLiveTurn(botID) {
+		b.restartPending = true
+		return
+	}
+	a.StopBot(botID)
+	a.StartBot(botID)
+}
+
+// BatchRestarts 把 fn 期间登记的换进程压到它返回之后，每个机器人只做一次。
+//
+// 界面上一次保存可能连着改项目组路径、基准工作区、加人、移人，每一步都会让成员换
+// 进程。逐个触发的话，空闲的成员进程会被起了停、停了起好几轮。fn 中途出错返回也
+// 照样收尾：出错之前已经改掉的那部分仍然需要换进程。
+func (a *App) BatchRestarts(fn func()) {
+	a.restartBatch++
+	defer func() {
+		a.restartBatch--
+		if a.restartBatch > 0 {
+			return
+		}
+		deferred := a.restartBatched
+		a.restartBatched = nil
+		for _, b := range a.Bots {
+			if b != nil && deferred[b.ID] {
+				a.restartWhenIdle(b.ID)
+			}
+		}
+	}()
+	fn()
+}
+
+// botHasLiveTurn 报告机器人是否还有一轮没跑完(包括工具执行中)。
+// copy 任务跑在自己的任务进程里,不拖住常驻进程;shared 任务就在常驻进程里,要算。
+func (a *App) botHasLiveTurn(botID int) bool {
+	for _, s := range a.Sessions {
+		if s == nil || s.BotID != botID || !s.Running() {
+			continue
+		}
+		if s.TaskID == 0 {
+			return true
+		}
+		if task := a.TeamTaskByID(s.TaskID); task == nil || task.CopyPath == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// botRestartPending 报告机器人是否正等着换进程。
+func (a *App) botRestartPending(botID int) bool {
+	b := a.BotByID(botID)
+	return b != nil && b.restartPending
+}
+
+// applyPendingRestart 执行推迟到轮次结束的重启,然后派它名下攒下的任务。
+//
+// 它必须排在 finishTeamTask 之后:任务结束会停任务实例,先把它们停干净,再按机器人
+// 停常驻实例。也必须排在 drainQueue 之前:排队的那条消息要在新进程里发出。
+// 期间接到的新任务由 startTeamTask 挡着不起,换完进程在这里一起派。
+func (a *App) applyPendingRestart(botID int) {
+	if !a.botRestartPending(botID) {
+		return
+	}
+	// 这个机器人在别的会话上还有一轮没跑完:现在换进程会把那一轮也打断,继续等。
+	if a.botHasLiveTurn(botID) {
+		return
+	}
+	a.BotByID(botID).restartPending = false
+	a.StopBot(botID)
+	a.StartBot(botID)
+	a.dispatchBotTasks(botID)
+}
+
+// dispatchBotTasks 派某个机器人名下排队着的任务:shared 的组按组派,copy 的按成员派。
+func (a *App) dispatchBotTasks(botID int) {
+	for _, t := range a.Teams {
+		if t != nil && t.HasMember(botID) && t.Isolation == TeamIsolationShared {
+			a.dispatchTeamTasks(t.ID)
+		}
+	}
+	a.dispatchNextTeamTask(botID)
+}
+
 // StartBot 启动机器人的进程实例；已经在运行时是空操作。
 func (a *App) StartBot(id int) {
 	bot := a.BotByID(id)
@@ -1642,12 +1773,11 @@ func (a *App) OpenBotChat(id int) bool {
 	}
 	a.StartBot(id)
 	a.persist()
-	for _, s := range a.Sessions {
-		if s.BotID == id && !s.Archived {
-			a.ActiveID = s.ID
-			a.persist()
-			return true
-		}
+	// 任务会话不在侧栏的会话列表里,点机器人也不该掉进一个只读的任务会话。
+	if s := a.latestChatSession(id); s != nil {
+		a.ActiveID = s.ID
+		a.persist()
+		return true
 	}
 	s := &Session{
 		ID: a.id(), Title: bot.Name, BotID: id, Updated: a.now(),
@@ -1900,8 +2030,11 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			a.persist()
 			a.publishTurnEnd(botID, s.ID, turn, "done", m.Text, m.Elapsed)
 			a.notifyWaiters(botID, s.ID, turn, m.Text)
-			a.drainQueue(s, a.Engine)
 			a.finishTeamTask(botID, s.ID, turn, m.Text, false, "")
+			// 顺序有讲究:先结束任务(停掉任务进程),再换进程,最后发排队的那条消息——
+			// 它才会落在新进程里。
+			a.applyPendingRestart(botID)
+			a.drainQueue(s, a.Engine)
 		}
 	})
 }
@@ -1950,8 +2083,9 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		a.persist()
 		a.publishTurnEnd(botID, s.ID, turn, "failed", m.Text, m.Elapsed)
 		a.notifyWaiters(botID, s.ID, turn, "没有完成: "+reason)
-		a.drainQueue(s, a.Engine)
 		a.finishTeamTask(botID, s.ID, turn, m.Text, true, reason)
+		a.applyPendingRestart(botID)
+		a.drainQueue(s, a.Engine)
 	})
 }
 

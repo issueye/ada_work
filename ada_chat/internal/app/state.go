@@ -205,29 +205,37 @@ func (a *App) restore() {
 // normalizeRestored 把落盘状态里的瞬时字段改成「重启后」的样子，并重建 id 计数。
 func (a *App) normalizeRestored() {
 	bots := make([]*Bot, 0, len(a.Bots))
-	maxID := 0
 	for _, b := range a.Bots {
-		if b == nil {
-			continue
+		if b != nil {
+			bots = append(bots, b)
 		}
-		b.State, b.PID, b.Err = BotStopped, 0, ""
-		if _, err := os.Stat(b.Workspace); err != nil {
-			b.State = BotError
-			b.Err = "工作目录不存在: " + b.Workspace
-		}
-		if b.ID > maxID {
-			maxID = b.ID
-		}
-		bots = append(bots, b)
 	}
 	a.Bots = bots
-
+	maxID := 0
+	// 项目组要先归一化:成员的进程实际跑在组的基准工作区里(EffectiveWorkspace),
+	// 下面查目录存不存在要看那一个——查它自己记的目录,会错标「工作目录不存在」,
+	// 或者漏掉基准目录已经没了的成员。
 	a.Teams = a.normalizeRestoredTeams(a.Teams)
 	for _, t := range a.Teams {
 		if t.ID > maxID {
 			maxID = t.ID
 		}
 	}
+	for _, b := range a.Bots {
+		b.State, b.PID, b.Err = BotStopped, 0, ""
+		ws := a.EffectiveWorkspace(b)
+		if ws == "" {
+			ws = b.Workspace
+		}
+		if _, err := os.Stat(ws); err != nil {
+			b.State = BotError
+			b.Err = "工作目录不存在: " + ws
+		}
+		if b.ID > maxID {
+			maxID = b.ID
+		}
+	}
+
 	tasks := make([]*TeamTask, 0, len(a.Tasks))
 	for _, task := range a.Tasks {
 		if task == nil || task.ID == 0 || a.TeamByID(task.TeamID) == nil || a.BotByID(task.BotID) == nil {

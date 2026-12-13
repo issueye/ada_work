@@ -37,6 +37,9 @@ func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string,
 	if t.LeaderID != leaderID {
 		return nil, fmt.Errorf("只有 leader 能指派任务")
 	}
+	if t.Isolation == TeamIsolationWorktree {
+		return nil, fmt.Errorf("项目组「%s」的隔离模式是 worktree，尚未实现；请在项目组设置里改成 copy 或 shared", t.Name)
+	}
 	target, err := a.ResolveBot(to)
 	if err != nil {
 		return nil, err
@@ -154,10 +157,78 @@ func (a *App) teamBotBusy(botID int) bool {
 	return false
 }
 
+// stopTaskProcess 停掉 copy 任务的任务级进程。不是 copy 任务、引擎不支持任务进程、
+// 或者进程已经不在时什么都不做。
+func (a *App) stopTaskProcess(task *TeamTask) {
+	if task == nil || task.CopyPath == "" {
+		return
+	}
+	engine, ok := a.Engine.(BotTaskEngine)
+	if !ok {
+		return
+	}
+	b := a.BotByID(task.BotID)
+	if b == nil {
+		return
+	}
+	clone := *b
+	clone.TaskID = task.ID
+	clone.TaskWorkspace = task.CopyPath
+	_ = engine.StopTask(&clone, task.ID)
+}
+
+// ActiveTaskCount 返回某些机器人名下还没结束(排队或运行中)的项目组任务数。
+// 界面在移出成员、删除机器人之前用它决定要不要先确认。
+func (a *App) ActiveTaskCount(botIDs ...int) int {
+	n := 0
+	for _, task := range a.Tasks {
+		if task == nil {
+			continue
+		}
+		if task.Status != TeamTaskQueued && task.Status != TeamTaskRunning {
+			continue
+		}
+		for _, id := range botIDs {
+			if task.BotID == id {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+// cancelTasksOfBot 取消某个机器人名下所有未结束的项目组任务,reason 写进任务的错误栏,
+// 随通知一起发给 leader。删除机器人、把成员移出项目组时调用:它都要离开这个组了,
+// 任务进程不该继续跑,结果更不该再应用回项目目录。
+//
+// 以执行者自己的身份收尾,和它在任务板里取消自己的任务走同一条路:发布事件、
+// 通知 leader、停任务进程。中间不派下一个任务,全部收完再派一次:边取消边派的话,
+// 这个机器人还没轮到的排队任务会被先起起来,再被下一轮循环取消——copy 任务起一次
+// 就要复制一遍项目。
+func (a *App) cancelTasksOfBot(botID int, reason string) {
+	teams := map[int]bool{}
+	for _, task := range a.Tasks {
+		if task == nil || task.BotID != botID {
+			continue
+		}
+		if task.Status != TeamTaskQueued && task.Status != TeamTaskRunning {
+			continue
+		}
+		teams[task.TeamID] = true
+		_, _ = a.cancelTeamTask(task.TeamID, botID, task.ID, reason, false)
+	}
+	for teamID := range teams {
+		if t := a.TeamByID(teamID); t != nil {
+			a.dispatchAfterTaskReleased(t, botID)
+		}
+	}
+}
+
 // teamSharedCanStart 是 shared 模式的严格调度：只读任务可并行；写任务要求
 // 双方都声明了写集且互不相交；未声明写集的任务在没有任何写任务运行时才启动。
 func (a *App) teamSharedCanStart(task *TeamTask) bool {
-	if task == nil || a.teamBotBusy(task.BotID) {
+	if task == nil || a.teamBotBusy(task.BotID) || a.botRestartPending(task.BotID) {
 		return false
 	}
 	for _, other := range a.Tasks {
@@ -197,6 +268,11 @@ func teamWriteSetsOverlap(a, b []string) bool {
 
 func (a *App) startTeamTask(task *TeamTask) {
 	if task == nil || task.Status != TeamTaskQueued {
+		return
+	}
+	if a.botRestartPending(task.BotID) {
+		// 执行机器人的进程级配置变了,正等它当前这一轮结束换进程:
+		// 新任务不在旧进程里起,换完之后由 dispatchBotTasks 派。
 		return
 	}
 	t := a.TeamByID(task.TeamID)
@@ -322,14 +398,7 @@ func (a *App) finishTeamTask(botID, sessionID, turn int, text string, failed boo
 			a.checkSharedTaskChanges(team, task)
 		}
 		if task.CopyPath != "" {
-			if b := a.BotByID(task.BotID); b != nil {
-				if engine, ok := a.Engine.(BotTaskEngine); ok {
-					clone := *b
-					clone.TaskID = task.ID
-					clone.TaskWorkspace = task.CopyPath
-					_ = engine.StopTask(&clone, task.ID)
-				}
-			}
+			a.stopTaskProcess(task)
 			if !failed && team != nil {
 				if task.ReadOnly {
 					// 只读任务不回写基线，也不做写集审计：副本里的系统缓存/临时文件
@@ -500,6 +569,12 @@ func (a *App) TeamTaskResult(teamID, taskID, offset, maxChars int) (string, int,
 
 // CancelTeamTask 取消一个任务；leader 或执行者可以取消。
 func (a *App) CancelTeamTask(teamID, actorID, taskID int) (*TeamTask, error) {
+	return a.cancelTeamTask(teamID, actorID, taskID, "已取消", true)
+}
+
+// cancelTeamTask 是取消的内部版：reason 写进任务的错误栏，随通知一起发给 leader。
+// dispatch 为 false 时结尾不派下一个任务，留给批量取消的调用方最后统一派。
+func (a *App) cancelTeamTask(teamID, actorID, taskID int, reason string, dispatch bool) (*TeamTask, error) {
 	t := a.TeamByID(teamID)
 	task := a.TeamTaskByID(taskID)
 	if t == nil || task == nil || task.TeamID != teamID {
@@ -512,15 +587,18 @@ func (a *App) CancelTeamTask(teamID, actorID, taskID int) (*TeamTask, error) {
 	case TeamTaskQueued:
 		task.Status = TeamTaskCanceled
 		task.EndedAt = a.now()
-		task.Error = "已取消"
+		task.Error = reason
 		a.closeTeamTaskWait(task)
 	case TeamTaskRunning:
 		if a.Engine != nil && task.Turn != 0 {
 			_ = a.Engine.Cancel(task.BotID, task.Turn)
 		}
+		// copy 任务有自己的进程。只取消轮次的话，这一轮收尾时任务状态已经不是运行中，
+		// finishTeamTask 会直接返回，任务进程和副本就一直留着了。
+		a.stopTaskProcess(task)
 		task.Status = TeamTaskCanceled
 		task.EndedAt = a.now()
-		task.Error = "已取消"
+		task.Error = reason
 		a.closeTeamTaskWait(task)
 	default:
 		return task, fmt.Errorf("任务已经结束")
@@ -529,12 +607,20 @@ func (a *App) CancelTeamTask(teamID, actorID, taskID int) (*TeamTask, error) {
 	a.persist()
 	a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
 	a.notifyTeamTask(task)
-	if t.Isolation == TeamIsolationShared {
-		a.dispatchTeamTasks(t.ID)
-	} else {
-		a.dispatchNextTeamTask(task.BotID)
+	if dispatch {
+		a.dispatchAfterTaskReleased(t, task.BotID)
 	}
 	return task, nil
+}
+
+// dispatchAfterTaskReleased 在一个任务结束、腾出位置之后派下一个：
+// shared 的组按组派（别的成员可能在等写集），copy 的按成员派。
+func (a *App) dispatchAfterTaskReleased(t *Team, botID int) {
+	if t.Isolation == TeamIsolationShared {
+		a.dispatchTeamTasks(t.ID)
+		return
+	}
+	a.dispatchNextTeamTask(botID)
 }
 
 // sweepTeamTaskTimeouts 由宿主定时循环调用：超过任务上限的轮次显式收尾。
@@ -549,14 +635,7 @@ func (a *App) sweepTeamTaskTimeouts(now time.Time) {
 		if a.Engine != nil && task.Turn != 0 {
 			_ = a.Engine.Cancel(task.BotID, task.Turn)
 		}
-		if engine, ok := a.Engine.(BotTaskEngine); ok {
-			if b := a.BotByID(task.BotID); b != nil {
-				clone := *b
-				clone.TaskID = task.ID
-				clone.TaskWorkspace = task.CopyPath
-				_ = engine.StopTask(&clone, task.ID)
-			}
-		}
+		a.stopTaskProcess(task)
 		task.Status = TeamTaskTimeout
 		task.Error = "任务超过 30 分钟上限"
 		task.EndedAt = now

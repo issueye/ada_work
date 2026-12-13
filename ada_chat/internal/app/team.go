@@ -45,7 +45,9 @@ type Team struct {
 	Color     string `json:"color,omitempty"`
 	// SharePlugins 在创建团队时默认开启；false 才关闭共享插件。
 	SharePlugins bool `json:"sharePlugins,omitempty"`
-	// Isolation 是隔离模式：copy（默认，项目副本）| shared（同目录）| worktree（git 分支，默认关闭）。
+	// Isolation 是隔离模式：copy（默认，每个任务在项目副本里跑）| shared（任务直接在
+	// 成员的常驻进程里跑）。worktree 尚未实现:建组、改组会被拒绝,存量 worktree 组
+	// 由 TeamTaskAssign 明确报错。
 	Isolation string    `json:"isolation,omitempty"`
 	CreatedAt time.Time `json:"createdAt,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
@@ -207,6 +209,9 @@ func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 	if len(a.Teams) >= MaxTeams {
 		return nil, fmt.Errorf("项目组数量已达上限 %d", MaxTeams)
 	}
+	if err := checkTeamIsolation(in.Isolation); err != nil {
+		return nil, err
+	}
 	ws, err := a.teamWorkspace(in.Workspace, 0)
 	if err != nil {
 		return nil, err
@@ -257,7 +262,7 @@ func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 	for _, id := range t.MemberIDs() {
 		if b := a.BotByID(id); b != nil {
 			b.TeamID = t.ID
-			a.stopForTeamWorkspaceChange(id)
+			a.restartForTeamChange(id)
 		}
 	}
 	a.persist()
@@ -284,6 +289,15 @@ func (a *App) UpdateTeam(id int, in TeamInput) (*Team, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 先校验再改字段:被拒绝时不能留下改了一半的项目组。
+	if strings.TrimSpace(in.Isolation) != "" {
+		if err := checkTeamIsolation(in.Isolation); err != nil {
+			return nil, err
+		}
+	}
+	// 项目组路径和共享插件开关是进程级输入:技能目录、插件目录、MCP 文件都跟着路径走,
+	// 开关决定要不要把插件目录给成员进程。改了要换进程才生效,同样等当前这一轮结束。
+	processInputsChanged := home != t.Home || (in.SharePlugins != nil && *in.SharePlugins != t.SharePlugins)
 	t.Name = name
 	t.Description = strings.TrimSpace(in.Description)
 	t.Home = home
@@ -296,6 +310,11 @@ func (a *App) UpdateTeam(id int, in TeamInput) (*Team, error) {
 	}
 	t.UpdatedAt = a.now()
 	a.persist()
+	if processInputsChanged {
+		for _, id := range t.MemberIDs() {
+			a.restartForTeamChange(id)
+		}
+	}
 	return t, nil
 }
 
@@ -313,14 +332,7 @@ func (a *App) DeleteTeam(id int) error {
 				if a.Engine != nil && task.Turn != 0 {
 					_ = a.Engine.Cancel(task.BotID, task.Turn)
 				}
-				if engine, ok := a.Engine.(BotTaskEngine); ok {
-					if b := a.BotByID(task.BotID); b != nil {
-						clone := *b
-						clone.TaskID = task.ID
-						clone.TaskWorkspace = task.CopyPath
-						_ = engine.StopTask(&clone, task.ID)
-					}
-				}
+				a.stopTaskProcess(task)
 			}
 			_ = os.RemoveAll(a.TeamCopyDir(t.ID, task.ID))
 			_ = os.RemoveAll(a.TeamTaskDir(t.ID, task.ID))
@@ -354,7 +366,7 @@ func (a *App) DeleteTeam(id int) error {
 		for _, botID := range t.MemberIDs() {
 			if b := a.BotByID(botID); b != nil && b.TeamID == t.ID {
 				b.TeamID = 0
-				a.stopForTeamWorkspaceChange(botID)
+				a.restartForTeamChange(botID)
 			}
 		}
 		if a.Bus != nil {
@@ -383,7 +395,7 @@ func (a *App) SetTeamWorkspace(id int, workspace string) error {
 	}
 	t.UpdatedAt = a.now()
 	for _, id := range t.MemberIDs() {
-		a.stopForTeamWorkspaceChange(id)
+		a.restartForTeamChange(id)
 	}
 	a.persist()
 	return nil
@@ -445,7 +457,7 @@ func (a *App) attachTeamMember(t *Team, botID int) {
 	t.Members = append(t.Members, TeamMember{BotID: botID, Role: role, JoinedAt: a.now()})
 	if b := a.BotByID(botID); b != nil {
 		b.TeamID = t.ID
-		a.stopForTeamWorkspaceChange(botID)
+		a.restartForTeamChange(botID)
 	}
 	t.UpdatedAt = a.now()
 }
@@ -515,10 +527,13 @@ func (a *App) RemoveTeamMember(teamID, botID int) error {
 		if m.BotID != botID {
 			continue
 		}
+		// 成员要离开这个组了:它名下还没结束的任务先收掉。留着的话任务进程会在它
+		// 退出之后继续跑,结果再应用回一个它已经不属于的项目组。
+		a.cancelTasksOfBot(botID, "执行者已移出项目组")
 		t.Members = append(t.Members[:i], t.Members[i+1:]...)
 		if b := a.BotByID(botID); b != nil && b.TeamID == t.ID {
 			b.TeamID = 0
-			a.stopForTeamWorkspaceChange(botID)
+			a.restartForTeamChange(botID)
 		}
 		// 组内订阅随成员身份失效：离开组后不该继续收到 team/<id> 的事件。
 		if a.Bus != nil {
@@ -629,25 +644,22 @@ func (a *App) OpenTeamChat(teamID int) *Session {
 }
 
 // teamSessionOf 找某个机器人在这个项目组里已有的未归档会话(最新的一条)。
+// 任务会话不算:成员升为 leader 时,他名下最新的会话很可能是一条任务会话,
+// 把它当成 leader 主会话缓存起来,点项目组进的就是一个没法输入的只读会话。
 func (a *App) teamSessionOf(botID, teamID int) *Session {
 	for _, s := range a.Sessions {
-		if s != nil && s.BotID == botID && s.TeamID == teamID && !s.Archived {
+		if s != nil && s.BotID == botID && s.TeamID == teamID && s.TaskID == 0 && !s.Archived {
 			return s
 		}
 	}
 	return nil
 }
 
-// stopForTeamWorkspaceChange 在成员加入/退出/换基准工作区时停掉旧进程:
+// restartForTeamChange 在成员加入/退出/换基准工作区之后让成员换一个进程:
 // 进程的 cwd 在启动时确定，不重启就会继续用旧目录。
-func (a *App) stopForTeamWorkspaceChange(botID int) {
-	b := a.BotByID(botID)
-	if b == nil {
-		return
-	}
-	if b.State == BotRunning || b.State == BotStarting {
-		a.StopBot(botID)
-	}
+// 有轮次在跑就等它结束,空闲就立刻重启;本来就没在跑的机器人不动(见 restartWhenIdle)。
+func (a *App) restartForTeamChange(botID int) {
+	a.restartWhenIdle(botID)
 }
 
 func (a *App) teamNameTaken(name string, exceptID int) bool {
@@ -670,6 +682,28 @@ func normalizeTeamIsolation(v string) string {
 		return TeamIsolationWorktree
 	default:
 		return TeamIsolationCopy
+	}
+}
+
+// checkTeamIsolation 拒绝还没实现的隔离模式。worktree 只有常量和归一化,没有任何实现:
+// 以前选了它会被原样保存,任务却悄悄按 shared 跑。
+// 归一化仍然认它,是为了让存量数据保持原样,由 TeamTaskAssign 明确拒绝派单。
+func checkTeamIsolation(raw string) error {
+	if strings.EqualFold(strings.TrimSpace(raw), TeamIsolationWorktree) {
+		return fmt.Errorf("worktree 隔离尚未实现，可选 copy（项目副本）或 shared（共享工作区）")
+	}
+	return nil
+}
+
+// IsolationLabel 是隔离模式给人看的名字;worktree 尚未实现,名字里直接说明。
+func IsolationLabel(isolation string) string {
+	switch isolation {
+	case TeamIsolationShared:
+		return "共享工作区（shared）"
+	case TeamIsolationWorktree:
+		return "git worktree（尚未实现，任务不会派发）"
+	default:
+		return "项目副本（copy）"
 	}
 }
 

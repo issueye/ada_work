@@ -189,7 +189,8 @@ func TestAddBotTemplateWithTeam(t *testing.T) {
 	if _, err := a.CreateBotTemplateFromBot(1, "member", ""); err != nil {
 		t.Fatal(err)
 	}
-	team, err := a.CreateTeam(TeamInput{Name: "组", Workspace: t.TempDir()})
+	// 发起方得是 leader:bot_add 的 team 参数只有 leader 能用。
+	team, err := a.CreateTeam(TeamInput{Name: "组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1}})
 	if err != nil {
 		t.Fatal(err)
 	}

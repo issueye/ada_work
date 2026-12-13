@@ -1,13 +1,15 @@
 package app
 
 // bot_add 可以指定项目组:给了 team 就在组里建,成员身份先于进程启动写好。
+// 只有该组的 leader 能这样建——成员名单归 leader 管,别人不能替它扩编。
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-// teamAddApp 造一个发起方机器人 + 一个有两名成员的项目组。
+// teamAddApp 造一个项目组:发起方是 leader,另有一名普通成员。
 func teamAddApp(t *testing.T) (*App, *Team) {
 	t.Helper()
 	a := &App{
@@ -18,7 +20,7 @@ func teamAddApp(t *testing.T) (*App, *Team) {
 	}
 	a.nextID = 10
 	team, err := a.CreateTeam(TeamInput{
-		Name: "处方流转项目组", Workspace: t.TempDir(), LeaderID: 2, Members: []int{2},
+		Name: "处方流转项目组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1, 2},
 	})
 	if err != nil {
 		t.Fatalf("建组失败: %v", err)
@@ -26,7 +28,7 @@ func teamAddApp(t *testing.T) (*App, *Team) {
 	return a, team
 }
 
-// TestAddBotByOpsJoinsTeam 守住主路径:给了 team 就进组,身份与工作目录都按组来。
+// TestAddBotByOpsJoinsTeam 守住主路径:leader 给了 team 就进组,身份与工作目录都按组来。
 func TestAddBotByOpsJoinsTeam(t *testing.T) {
 	a, team := teamAddApp(t)
 
@@ -54,29 +56,46 @@ func TestAddBotByOpsJoinsTeam(t *testing.T) {
 	if info.Workspace != team.Workspace {
 		t.Fatalf("结果里的 workspace 也应报组基准,得到 %q", info.Workspace)
 	}
-	// 角色:组里已有 leader,新成员是普通成员。
+	// 角色:发起方是 leader,新成员是普通成员。
 	if role := a.TeamByID(team.ID).MemberRole(bot.ID); role != TeamRoleMember {
 		t.Fatalf("应入组为普通成员,得到 %q", role)
 	}
 }
 
-// TestAddBotByOpsTeamLeaderWhenEmpty 守住空组:第一个进组的人自动成为 leader。
-func TestAddBotByOpsTeamLeaderWhenEmpty(t *testing.T) {
+// TestAddBotByOpsTeamRequiresLeader 守住扩编权:普通成员和组外机器人不能替 leader 往组里加人。
+func TestAddBotByOpsTeamRequiresLeader(t *testing.T) {
+	a, team := teamAddApp(t)
+	a.Bots = append(a.Bots, &Bot{ID: 3, Name: "组外机器人", Workspace: t.TempDir(), Permission: PermissionFull})
+	before := len(a.Bots)
+	for _, from := range []int{2, 3} {
+		_, err := a.AddBotByOps(from, BotCreateInput{Name: "新组员", Team: team.Name})
+		if err == nil || !strings.Contains(err.Error(), "leader 能添加成员") {
+			t.Fatalf("机器人 %d 不是 leader,应被拒绝,实际 %v", from, err)
+		}
+	}
+	if len(a.Bots) != before {
+		t.Fatal("被拒绝时不该留下半个机器人")
+	}
+}
+
+// TestAddBotByOpsTeamEmptyRejected 守住空组:没有 leader 就没人能替它扩编,
+// 第一名成员由用户在界面里创建。
+func TestAddBotByOpsTeamEmptyRejected(t *testing.T) {
 	a := &App{Bots: []*Bot{{ID: 1, Name: "发起方", Workspace: t.TempDir(), Permission: PermissionFull}}}
 	a.nextID = 10
 	team, err := a.CreateTeam(TeamInput{Name: "空组", Workspace: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, err := a.AddBotByOps(1, BotCreateInput{Name: "第一个", Team: "空组"})
-	if err != nil {
-		t.Fatalf("空组建成员失败: %v", err)
+	_, err = a.AddBotByOps(1, BotCreateInput{Name: "第一个", Team: "空组"})
+	if err == nil || !strings.Contains(err.Error(), "还没有 leader") {
+		t.Fatalf("空组应报「还没有 leader」,实际 %v", err)
 	}
-	if got := a.TeamByID(team.ID).LeaderID; got != info.ID {
-		t.Fatalf("空组第一个成员应成为 leader,得到 %d", got)
+	if len(a.Bots) != 1 {
+		t.Fatal("被拒绝时不该留下半个机器人")
 	}
-	if role := a.TeamByID(team.ID).MemberRole(info.ID); role != TeamRoleLeader {
-		t.Fatalf("角色应为 leader,得到 %q", role)
+	if got := a.TeamByID(team.ID); got.LeaderID != 0 || len(got.Members) != 0 {
+		t.Fatalf("空组应保持原样: %+v", got)
 	}
 }
 
@@ -117,13 +136,16 @@ func TestAddBotByOpsTeamHonorsPermissionCeiling(t *testing.T) {
 		Bots: []*Bot{{ID: 1, Name: "只读发起方", Workspace: t.TempDir(), Permission: PermissionReadOnly}},
 	}
 	a.nextID = 10
-	if _, err := a.CreateTeam(TeamInput{Name: "组", Workspace: t.TempDir()}); err != nil {
+	if _, err := a.CreateTeam(TeamInput{
+		Name: "组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.AddBotByOps(1, BotCreateInput{
+	_, err := a.AddBotByOps(1, BotCreateInput{
 		Name: "越权组员", Team: "组", Permission: PermissionFull,
-	}); err == nil {
-		t.Fatal("组员的权限也不能高于发起方")
+	})
+	if err == nil || !strings.Contains(err.Error(), "不能高于") {
+		t.Fatalf("组员的权限也不能高于发起方,实际 %v", err)
 	}
 }
 
@@ -133,12 +155,14 @@ func TestAddBotByOpsTeamMemberCap(t *testing.T) {
 		Bots: []*Bot{{ID: 1, Name: "发起方", Workspace: t.TempDir(), Permission: PermissionFull}},
 	}
 	a.nextID = 10
-	team, err := a.CreateTeam(TeamInput{Name: "满组", Workspace: t.TempDir()})
+	team, err := a.CreateTeam(TeamInput{
+		Name: "满组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 直接塞满成员,避免依赖上限的具体数值。
-	for i := 0; i < MaxTeamMembers; i++ {
+	// 发起方自己是 leader;再塞到上限,避免依赖上限的具体数值。
+	for i := 0; i < MaxTeamMembers-1; i++ {
 		b, err := a.newBot(Bot{Name: "成员" + string(rune('A'+i)), Workspace: t.TempDir()})
 		if err != nil {
 			t.Fatal(err)
@@ -146,8 +170,9 @@ func TestAddBotByOpsTeamMemberCap(t *testing.T) {
 		a.attachTeamMember(team, b.ID)
 	}
 	before := len(a.Bots)
-	if _, err := a.AddBotByOps(1, BotCreateInput{Name: "挤不进去", Team: "满组"}); err == nil {
-		t.Fatal("组满时应收敛为错误")
+	_, err = a.AddBotByOps(1, BotCreateInput{Name: "挤不进去", Team: "满组"})
+	if err == nil || !strings.Contains(err.Error(), "上限") {
+		t.Fatalf("组满时应收敛为错误,实际 %v", err)
 	}
 	if len(a.Bots) != before {
 		t.Fatal("组满失败时不该留下半个机器人")

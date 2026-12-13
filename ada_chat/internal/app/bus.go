@@ -649,10 +649,9 @@ func (a *App) resolveBusSession(sub *bus.Subscription, env bus.Envelope) *Sessio
 	if bot == nil {
 		return nil
 	}
-	for _, s := range a.Sessions {
-		if s.BotID == bot.ID && !s.Archived {
-			return s
-		}
+	// 收件箱落到最近一条普通会话:任务会话是只读的托管会话,不往里投。
+	if s := a.latestChatSession(bot.ID); s != nil {
+		return s
 	}
 	name := fromName(env)
 	s := &Session{
