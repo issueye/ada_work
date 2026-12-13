@@ -17,10 +17,19 @@ import (
 )
 
 type fakeTeamHost struct {
-	caps   rpc.Capabilities
-	method string
-	params map[string]any
-	calls  int
+	caps rpc.Capabilities
+	// isolation 是 team.info / team.create 回报的隔离模式;留空为 copy。
+	isolation string
+	method    string
+	params    map[string]any
+	calls     int
+}
+
+func (f *fakeTeamHost) isolationOr(fallback string) string {
+	if f.isolation == "" {
+		return fallback
+	}
+	return f.isolation
 }
 
 func (f *fakeTeamHost) Capabilities() rpc.Capabilities { return f.caps }
@@ -37,7 +46,7 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 	case "team.info":
 		payload = map[string]any{
 			"id": 3, "name": "前端组", "workspace": "E:/proj", "leaderId": 1,
-			"isolation": "copy", "sharePlugins": true, "memoryCount": 2,
+			"isolation": f.isolationOr("copy"), "sharePlugins": true, "memoryCount": 2,
 			"self": map[string]any{"botId": 1, "name": "小A", "role": "leader"},
 			"members": []map[string]any{
 				{"botId": 1, "name": "小A", "role": "leader", "state": "运行中", "permission": "workspace-write"},
@@ -50,7 +59,7 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 		payload = map[string]any{
 			"id": 7, "name": params["name"], "description": params["description"],
 			"workspace": params["workspace"], "leaderId": 1,
-			"isolation": "copy", "sharePlugins": true,
+			"isolation": f.isolationOr("copy"), "sharePlugins": true,
 			"self": map[string]any{"botId": 1, "name": "小A", "role": "leader"},
 			"members": []map[string]any{
 				{"botId": 1, "name": "小A", "role": "leader"},
@@ -227,6 +236,42 @@ func TestTSTeamHelperCreate(t *testing.T) {
 	}
 	if fake.calls != calls {
 		t.Fatalf("空 name 不该请求宿主: calls %d → %d", calls, fake.calls)
+	}
+
+	// worktree 隔离还没实现:枚举里不再提供,选了在参数校验就被挡下,不发请求到宿主。
+	calls = fake.calls
+	if res := callTeam(t, reg, "team_create", map[string]any{"name": "x", "isolation": "worktree"}); res.Status != seamtools.StatusError {
+		t.Fatalf("worktree 应被拒绝: %+v", res)
+	}
+	if fake.calls != calls {
+		t.Fatalf("被拒绝的 isolation 不该请求宿主: calls %d → %d", calls, fake.calls)
+	}
+	// shared 照常透传。
+	shared := callTeam(t, reg, "team_create", map[string]any{"name": "共享组", "isolation": "shared"})
+	if shared.Status != seamtools.StatusOK || fake.params["isolation"] != "shared" {
+		t.Fatalf("shared 应透传: %+v params=%+v", shared, fake.params)
+	}
+}
+
+// TestTSTeamHelperIsolationLabels 守住隔离模式的可读说明:copy/shared 各说各的含义,
+// 存量的 worktree 组要告诉模型任务派不出去、该怎么处理。
+func TestTSTeamHelperIsolationLabels(t *testing.T) {
+	for _, tc := range []struct{ isolation, want string }{
+		{"copy", "项目副本：每个任务在副本里跑，结束后应用回基准目录"},
+		{"shared", "共享工作区：任务直接在成员进程里跑，改动当场生效"},
+		{"worktree", "尚未实现，任务不会派发"},
+	} {
+		fake := &fakeTeamHost{caps: rpc.Capabilities{Extensions: []string{"team"}}, isolation: tc.isolation}
+		reg := mountTeamHelper(t, fake)
+
+		info := callTeam(t, reg, "team_info", map[string]any{})
+		if info.Status != seamtools.StatusOK || !strings.Contains(teamText(info), "隔离模式："+tc.isolation+"（"+tc.want) {
+			t.Fatalf("isolation=%q 的 team_info 不符:\n%s", tc.isolation, teamText(info))
+		}
+		created := callTeam(t, reg, "team_create", map[string]any{"name": "组"})
+		if created.Status != seamtools.StatusOK || !strings.Contains(teamText(created), "隔离方式："+tc.isolation+"（"+tc.want) {
+			t.Fatalf("isolation=%q 的 team_create 不符:\n%s", tc.isolation, teamText(created))
+		}
 	}
 }
 

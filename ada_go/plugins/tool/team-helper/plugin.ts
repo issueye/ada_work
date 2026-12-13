@@ -118,6 +118,16 @@ function withHelper(prefix: string, fn: () => any): any {
   }
 }
 
+// isolationLabel 把隔离模式翻成给模型看的说明。worktree 还没实现:新组选不了,
+// 但存量组里可能有,要让模型知道任务派不出去该怎么办。
+function isolationLabel(raw: any): string {
+  const v = String(raw || "copy")
+  if (v === "copy") return "copy（项目副本：每个任务在副本里跑，结束后应用回基准目录）"
+  if (v === "shared") return "shared（共享工作区：任务直接在成员进程里跑，改动当场生效）"
+  if (v === "worktree") return "worktree（尚未实现，任务不会派发；请用户在项目组设置里改成 copy 或 shared）"
+  return v
+}
+
 function infoText(info: TeamInfo): string {
   const name = info.name || "项目组"
   const lines: string[] = []
@@ -125,7 +135,7 @@ function infoText(info: TeamInfo): string {
   if (info.workspace) lines.push("基准工作区：" + info.workspace)
   const leader = (info.members || []).find((m) => m.botId === info.leaderId)
   lines.push("leader：" + (leader && leader.name ? leader.name : String(info.leaderId || "")))
-  lines.push("隔离模式：" + (info.isolation || "copy") + "；共享插件：" + (info.sharePlugins ? "开启" : "关闭"))
+  lines.push("隔离模式：" + isolationLabel(info.isolation) + "；共享插件：" + (info.sharePlugins ? "开启" : "关闭"))
   lines.push("成员：")
   for (const m of info.members || []) {
     let line = "- " + String(m.botId || "") + ". " + String(m.name || "")
@@ -183,7 +193,7 @@ function createdText(info: TeamInfo): string {
   lines.push("已创建项目组「" + String(info.name || "") + "」(#" + id + ")")
   if (info.description) lines.push("说明：" + info.description)
   lines.push("基准工作区：" + String(info.workspace || ""))
-  lines.push("隔离方式：" + String(info.isolation || "copy") + " · 共享插件：" + (info.sharePlugins ? "是" : "否"))
+  lines.push("隔离方式：" + isolationLabel(info.isolation) + " · 共享插件：" + (info.sharePlugins ? "是" : "否"))
   const members = info.members || []
   if (members.length > 0) {
     const names: string[] = []
@@ -250,8 +260,10 @@ export function apply(ctx: Ctx): void {
           description: { type: "string", maxLength: 200, description: "一句话说明这个组做什么" },
           isolation: {
             type: "string",
-            enum: ["copy", "shared", "worktree"],
-            description: "任务隔离方式,默认 copy(每个任务在副本里跑)",
+            enum: ["copy", "shared"],
+            description:
+              "任务隔离方式。copy(默认):每个任务在项目副本里跑,结束后按基线应用回基准目录;" +
+              "shared:任务直接在成员进程里跑,改动当场生效、没有合并这一步",
           },
           createWorkspace: {
             type: "boolean",

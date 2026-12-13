@@ -14,7 +14,7 @@
 
 | 工具 | 作用 | 宿主方法 |
 |---|---|---|
-| `team_create` | 创建一个项目组并**自任 leader**（名字必填；工作区绝对路径，省略则沿用自己的工作区；`createWorkspace` 可先把目录建出来） | `team.create` |
+| `team_create` | 创建一个项目组并**自任 leader**（名字必填；工作区绝对路径，省略则沿用自己的工作区；`createWorkspace` 可先把目录建出来；`isolation` 选 `copy`（默认，项目副本）或 `shared`（共享工作区）） | `team.create` |
 | `team_info` | 项目组快照：成员、leader、工作区、隔离模式、共享插件、记忆/任务统计 | `team.info` |
 | `team_assign` | 把任务指派给成员；默认立即返回，完成后结果回到 leader 会话 | `team.assign` |
 | `team_tasks` | 列出任务，可按状态/成员过滤 | `team.tasks` |
@@ -33,6 +33,9 @@
   工作区必须是绝对路径且存在（或显式 `createWorkspace=true` 让宿主建出来）——
   相对路径会随进程 cwd 漂移，而项目组要长期记住它。
 - 不在项目组里的机器人调用返回明确错误（“当前机器人不在项目组里”）。
+- **隔离模式**只有 `copy` 和 `shared` 两种：`team_create` 的枚举里没有 `worktree`，传了会被工具的
+  参数校验挡下，不会发请求到宿主。存量数据里的 worktree 组还没实现，`team_info` 会标
+  「尚未实现，任务不会派发」，并提示让用户在项目组设置里改成 copy 或 shared。
 - 团队记忆的写由宿主 UI 线程串行；作者可删自己的记录，leader 可删任意记录。
 - 个人记忆继续走 `memory-helper`；宿主的 `ADA_RPC_MEMORY_FILE` 把团队成员指向
   `.ada/team/memory/private-<botID>.json`，避免多人共写同一个 JSON。
