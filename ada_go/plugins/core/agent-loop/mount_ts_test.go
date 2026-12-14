@@ -1,7 +1,7 @@
 package agentloop_test
 
-// 共享挂载助手:system-prompt 已改为 TS 插件,不再在 Go 内置注册表里,
-// 需要按目录从源码装载。
+// 共享挂载助手:已改为 TS 的插件(system-prompt、compaction-basic)不在 Go
+// 内置注册表里,需要按目录从源码装载。
 
 import (
 	"context"
@@ -13,22 +13,34 @@ import (
 	"github.com/issueye/ada_go_v2/platform/plugin"
 )
 
-// mountSystemPrompt 从 ../system-prompt 目录装载 TS 版 system-prompt。
-func mountSystemPrompt(t *testing.T, app *kernel.App, cfg map[string]any) {
+// mountTSDir 从源码目录装载一个 TS 插件并等待就绪。
+func mountTSDir(t *testing.T, app *kernel.App, dir string, cfg map[string]any) {
 	t.Helper()
-	manifest, err := plugin.Load("../system-prompt")
+	manifest, err := plugin.Load(dir)
 	if err != nil {
-		t.Fatalf("读取 system-prompt 清单失败: %v", err)
+		t.Fatalf("读取 %s 清单失败: %v", dir, err)
 	}
 	p, err := loader.Lookup(loader.Options{Go: builtins.Plugins()})(manifest)
 	if err != nil {
-		t.Fatalf("构造 system-prompt 失败: %v", err)
+		t.Fatalf("构造 %s 失败: %v", dir, err)
 	}
 	f, err := app.Plugin(p, kernel.NewConfig(cfg))
 	if err != nil {
-		t.Fatalf("挂载 system-prompt 失败: %v", err)
+		t.Fatalf("挂载 %s 失败: %v", dir, err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("等待 system-prompt 就绪失败: %v", err)
+		t.Fatalf("等待 %s 就绪失败: %v", dir, err)
 	}
+}
+
+// mountSystemPrompt 从 ../system-prompt 目录装载 TS 版 system-prompt。
+func mountSystemPrompt(t *testing.T, app *kernel.App, cfg map[string]any) {
+	t.Helper()
+	mountTSDir(t, app, "../system-prompt", cfg)
+}
+
+// mountCompactionBasic 从 ../compaction-basic 目录装载 TS 版 compaction-basic。
+func mountCompactionBasic(t *testing.T, app *kernel.App, cfg map[string]any) {
+	t.Helper()
+	mountTSDir(t, app, "../compaction-basic", cfg)
 }

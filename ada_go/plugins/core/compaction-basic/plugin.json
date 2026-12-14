@@ -2,7 +2,8 @@
   "id": "compaction-basic",
   "name": "compaction-basic",
   "version": "0.1.0",
-  "kind": "go",
+  "kind": "ts",
+  "entry": "plugin.ts",
   "inject": {},
   "provide": [
     "compaction"

@@ -50,6 +50,14 @@
   `ADA_LLM_API_KEY` 等其它变量不可见、环境变量不可写。
 - 验证：`bridge.TestSystemPrompt*` 与 `TestBridgeEnvWhitelist`；`scripts/guard.ps1` 全绿。
 
+### 改造：core/compaction-basic 改为 TS 实现
+
+- `plugins/core/compaction-basic` 由 Go 改为 TS（`plugin.ts`）：保留 keepRecent/maxSummaryRune/
+  useModel/model 配置与确定性摘要、token 估算、占位摘要、模型摘要回退；从 Go 内置注册表移除。
+- `platform/bridge` 新增 `compaction` 服务适配器：TS 插件提供 `compact(req)`，bridge 负责读事件并
+  调用 `session.Compact` 追加 `compact/summary`（session 是 Go 接口，不进 JSON 边界）。
+- 验证：`bridge.TestCompactionBasicTS*` 四个对等用例；`scripts/guard.ps1` 全绿。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

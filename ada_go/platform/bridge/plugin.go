@@ -1099,6 +1099,15 @@ export function complete(messages, options) {
 			}
 			value = wrapped
 		}
+		if req.name == compactionServiceName {
+			wrapped, werr := wrapCompactionService(req.value, p.opts.Name)
+			if werr != nil {
+				runEffects(p.opts.Name, effects, context.Background())
+				_ = rt.Close(context.Background())
+				return nil, kernel.Wrap(kernel.CodeInvalid, werr, "JS 插件 %s 提供 compaction 服务失败", p.opts.Name)
+			}
+			value = wrapped
+		}
 		if _, perr := ctx.Provide(req.name, value); perr != nil {
 			runEffects(p.opts.Name, effects, context.Background())
 			_ = rt.Close(context.Background())

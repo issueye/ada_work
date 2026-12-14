@@ -94,7 +94,7 @@ func TestCompactionFitsBudget(t *testing.T) {
 	mount("seam-session", nil)
 	mount("session-memory", nil)
 	mount("session-stats", nil)
-	mount("compaction-basic", map[string]any{"keepRecent": 4})
+	mountCompactionBasic(t, app, map[string]any{"keepRecent": 4})
 	mount("seam-prompts", nil)
 	mount("seam-llm", nil)
 	mount("llm-replay", map[string]any{

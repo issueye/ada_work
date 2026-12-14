@@ -207,6 +207,11 @@ export function apply(ctx, config) {
 - 工具 `input` 是 JSON Schema；`readOnly` 参与审批与并行判定；
   返回值可以是字符串，或 `{status, content, details}`。
 - `ada:fs` / `ada:shell` 会经过策略装饰器链：沙箱、workspace、caps、审批仍然生效。
+- 提供带 Go 接口的服务:目前 `control` 与 `compaction` 支持 TS 侧 `ctx.provide`：
+  - `control`:对象需暴露 `invoke(method, params)`，bridge 包装成 `control.Invoker`；
+  - `compaction`:对象需暴露 `compact(req)`（`req={sessionId,events}`，返回 `null` 或
+    `{upTo, source?, data}`），bridge 负责读事件并调用 `session.Compact` 追加
+    `compact/summary`。
 
 ### 4.1 注入上下文（以及怎么让用户看见）
 
