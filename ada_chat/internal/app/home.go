@@ -127,6 +127,18 @@ func (a *App) BotPluginsDir(botID int) string {
 	return homePath(a.BotHome(botID), "plugins")
 }
 
+// BotRootDir 返回新建机器人项目目录的根:设置里填了用它,否则用 state.json 旁的 bots/。
+func (a *App) BotRootDir() string {
+	if a == nil {
+		return ""
+	}
+	root, err := a.bundleRoot()
+	if err != nil {
+		return ""
+	}
+	return root
+}
+
 // TeamHome 返回某个项目组的家目录:组上填了自家目录就用它,否则按 id 落在
 // 数据目录下(<数据目录>/teams/<id>)。
 func (a *App) TeamHome(teamID int) string {

@@ -225,7 +225,7 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 - 团队记忆渲染为 `<家目录>/teams/<teamID>/MEMORY.md`，每轮前置说明注入截断摘要（固定优先 + 最近，≤ 4 KiB）。
 - 个人记忆仍由 `memory-helper` 读写，保留自动召回；`memory-helper` **不禁用**。
 - 个人记忆文件按 bot 隔离，避免两个进程共写同一个 JSON；即使多个成员同时写，也是不同文件。
-- 记忆与工作区解绑：`ADA_RPC_MEMORY_FILE` 一律是 `<家目录>/bots/<botID>/data/memory.json` 的绝对路径，`shared` / `copy` / `worktree` 都一样。
+- 记忆与工作区解绑：记忆由宿主统一服务持有（scope=`bot:<id>`），`shared` / `copy` / `worktree` 都一样；不再有每机器人记忆文件。
 - 任务副本里不再物化记忆、也不再读回合并：任务进程直接写同一份家目录文件（同一机器人同时只跑一个任务）。
 - 成员离开团队时，可选择“把团队期间的私人记忆合并回自己的原工作区”（按记录 id/updatedAt 合并，不覆盖更新的记录）。
 
@@ -292,7 +292,7 @@ flowchart LR
 新增的宿主环境变量：
 
 - `ADA_RPC_DISABLE_PLUGINS=task-helper,schedule-helper`：按 id 把清单标记为 disabled，避免成员共写 `.ada/tasks.json` / `.ada/schedules.json`；
-- `ADA_RPC_MEMORY_FILE=<家目录>/bots/<botID>/data/memory.json`：把 `memory-helper` 指到每个 bot 的私有记忆文件（§4.3），与项目目录无关。
+- 记忆走宿主的 `host.memory.*`（单写者、跨会话共享），`memory-helper` 只是客户端（§4.3）。
 
 > 这些变量只由桌面宿主设置，属于 host adapter 的输入；仍然符合“产品差异来自 preset + host”的红线，不把团队逻辑写进内核或 provider。
 
@@ -1025,9 +1025,9 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 | `ADA_RPC_PLUGIN_DIRS` | 按平台路径分隔符（Windows `;`、Unix `:`）分隔的额外插件目录，`ada rpc` 在 preset 之后追加装配 |
 | `ADA_RPC_DISABLE_PLUGINS` | 逗号分隔的插件 id，装配前标记 disabled |
 | `ADA_RPC_MCP_FILE` | 覆盖 `mcp-client` 的配置文件路径；`copy`/`worktree` 指向团队主工作区的 `.ada/mcp.json`，不要把 token 文件复制进每个副本 |
-| `ADA_RPC_MEMORY_FILE` | 覆盖 `memory-helper` 的记忆文件，一律指向家目录 `<botID>/data/memory.json`（与 `shared`/`copy`/`worktree` 无关） |
+| 记忆 | 宿主统一记忆服务（`host.memory.*`）；不再按进程注入文件路径 |
 
-实现位置：`cmdRPC` 里 `loadTarget` 之后、`permissionOverride` 之前；只影响 RPC 进程，不影响 `ada agent`/CLI。目录缺失忽略；目录里清单非法时报错退出（不能静默半装配）。`ADA_RPC_MCP_FILE` 在 `bindWorkspaceToCwd` 之后覆盖 `mcp-client.file`；`ADA_RPC_MEMORY_FILE` 同位置覆盖 `memory-helper.path`。
+实现位置：`cmdRPC` 里 `loadTarget` 之后、`permissionOverride` 之前；只影响 RPC 进程，不影响 `ada agent`/CLI。目录缺失忽略；目录里清单非法时报错退出（不能静默半装配）。`ADA_RPC_MCP_FILE` 在 `bindWorkspaceToCwd` 之后覆盖 `mcp-client.file`；记忆不再注入文件路径。
 
 ### 8.2 `ada:host.invoke`：TS 调用宿主扩展的底层桥
 
@@ -1374,7 +1374,7 @@ stateDiagram-v2
 |---|---|
 | `bridge/team_helper_test.go` | TS `plugin.ts` 装载/编译；扩展缺失/无连接拒绝；参数校验；结果文案；`wait:false`；`writeSet` 透传 |
 | `bridge/rpc_invoke_test.go` | `ada:host.invoke` 绑定会话、禁止 sessionId、未知命名空间拒绝、结果 JSON、阻塞期间心跳 |
-| `cli` 测试 | 额外插件目录装配、目录缺失忽略、id 冲突报错、disable 生效、`ADA_RPC_MCP_FILE`、`ADA_RPC_MEMORY_FILE` |
+| `cli` 测试 | 额外插件目录装配、目录缺失忽略、id 冲突报错、disable 生效、`ADA_RPC_MCP_FILE` |
 | `policy/write-lease`（P1） | 租约解析、越界拒绝、无租约放行、保留路径、过期租约 |
 | catalog/清单 | TS 插件清单与 `plugins/tool/team-helper` 目录一致；打包包含 `plugin.ts`；文档存在 |
 | 契约 | `ada check plugins/tool/team-helper`、`ada plan` |

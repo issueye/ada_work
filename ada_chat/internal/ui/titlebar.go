@@ -126,6 +126,7 @@ func (u *UI) windowControls(c *mui.Context, height float32) {
 // openSettings 打开常规设置:先把已保存的偏好放回表单,并关掉其它弹窗/菜单。
 func (u *UI) openSettings() {
 	u.settings.ResetTo(u.App.Prefs)
+	u.settingsTab = 0
 	u.idleDraft = ""
 	if m := u.App.Prefs.TurnIdleMinutes; m > 0 {
 		u.idleDraft = strconv.Itoa(m)

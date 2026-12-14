@@ -37,7 +37,7 @@
   参数校验挡下，不会发请求到宿主。存量数据里的 worktree 组还没实现，`team_info` 会标
   「尚未实现，任务不会派发」，并提示让用户在项目组设置里改成 copy 或 shared。
 - 团队记忆的写由宿主 UI 线程串行；作者可删自己的记录，leader 可删任意记录。
-- 个人记忆继续走 `memory-helper`；宿主的 `ADA_RPC_MEMORY_FILE` 把团队成员指向
+- 个人记忆由桌面宿主的统一记忆服务保存（scope=`bot:<id>`），不再有每机器人记忆文件；`memory-helper` 只做客户端。原先的
   `.ada/team/memory/private-<botID>.json`，避免多人共写同一个 JSON。
 
 ## 3. 指派与任务板

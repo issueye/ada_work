@@ -95,7 +95,6 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
       工作区里的同名插件不会悄悄替换发布 preset；桌面宿主指向工作区的 `.ada/plugins`
       （项目自带的 TS/Go 插件放这里，不进仓库根目录）；单个目录清单非法只跳过并打日志，不拖垮整个进程；
     - `ADA_RPC_DISABLE_PLUGINS`：逗号分隔的插件 id，在 Plan 前标记 disabled；引用未知 id 直接报错；
-    - `ADA_RPC_MEMORY_FILE`：覆盖 `memory-helper.path`，团队成员指向自己的私有记忆文件；
     - `ADA_RPC_MCP_FILE`：覆盖 `mcp-client.file`，copy 任务指向副本里的 `.ada/mcp.json`。
     这四个变量只由宿主写入，机器人自己的 Env 不能覆盖（`reservedBotEnv`）。
 

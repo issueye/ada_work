@@ -350,3 +350,88 @@ func waitFor(t *testing.T, cond func() bool, msg string) {
 	}
 	t.Fatalf("等待超时: %s", msg)
 }
+
+// 消息级槽位:同一个组件按 key 挂多份实例,props 各自不同、状态互不影响。
+const propsCardAUI = `
+<meta>
+{ "name": "PropsCard" }
+</meta>
+<template>
+  <Column gap="2"><Text>{{ props.text }}</Text></Column>
+</template>
+`
+
+const propsManifest = `{
+  "id": "props-card",
+  "name": "Props 卡片",
+  "version": "0.1.0",
+  "entry": "PropsCard",
+  "capabilities": [],
+  "slots": [{ "slot": "message.renderer", "component": "PropsCard", "order": 10 }]
+}`
+
+func TestSlotInstancePerKey(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"plugin.json":   propsManifest,
+		"PropsCard.aui": propsCardAUI,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg, man, err := adat.CompilePlugin(dir)
+	if err != nil {
+		t.Fatalf("CompilePlugin: %v", err)
+	}
+	b := embed.New(embed.Options{})
+	app := newHostApp(t, b, adat.AppOptions{SlotMode: true})
+	defer app.Stop()
+	if err := app.RegisterSlot(plugin.SlotMessageRenderer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.LoadPlugin(pkg, man); err != nil {
+		t.Fatalf("LoadPlugin: %v", err)
+	}
+	// 常驻视图仍然只有一个:实例不进 SlotViews,由调用方按需绘制。
+	if got := app.SlotViews(plugin.SlotMessageRenderer); len(got) != 1 {
+		t.Fatalf("常驻视图应只有 1 个: %+v", got)
+	}
+
+	first, err := app.MountSlotInstance(plugin.SlotMessageRenderer, "m1", map[string]any{"text": "第一条"})
+	if err != nil {
+		t.Fatalf("MountSlotInstance(m1): %v", err)
+	}
+	second, err := app.MountSlotInstance(plugin.SlotMessageRenderer, "m2", map[string]any{"text": "第二条"})
+	if err != nil {
+		t.Fatalf("MountSlotInstance(m2): %v", err)
+	}
+	if len(first) != 1 || len(second) != 1 || first[0].ID == second[0].ID {
+		t.Fatalf("实例 ID 应各不相同: first=%+v second=%+v", first, second)
+	}
+	waitFor(t, func() bool { return b.Tree(first[0].ID) != nil && b.Tree(second[0].ID) != nil }, "实例首帧未到达")
+	if got := app.SlotViews(plugin.SlotMessageRenderer); len(got) != 1 {
+		t.Fatalf("实例不应进 SlotViews: %+v", got)
+	}
+
+	draw := func(id string) *ui.Tester {
+		return ui.NewTester(func(c *ui.Context) { b.Draw(c, id) }, 400, 120)
+	}
+	if tt := draw(first[0].ID); !tt.HasText("第一条") {
+		t.Fatalf("第一个实例的 props 不对: %v", tt.Texts())
+	}
+	if tt := draw(second[0].ID); !tt.HasText("第二条") {
+		t.Fatalf("第二个实例的 props 不对: %v", tt.Texts())
+	}
+
+	// 卸载一个实例不影响另一个;卸载插件回收剩余实例。
+	app.UnmountSlotInstance(first)
+	waitFor(t, func() bool { return b.Tree(first[0].ID) == nil }, "卸载后实例树仍在")
+	if b.Tree(second[0].ID) == nil {
+		t.Fatal("卸载一个实例不应影响另一个")
+	}
+	if err := app.UnloadPlugin("props-card"); err != nil {
+		t.Fatalf("UnloadPlugin: %v", err)
+	}
+	waitFor(t, func() bool { return b.Tree(second[0].ID) == nil }, "卸载插件后实例树仍在")
+}

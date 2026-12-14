@@ -1,0 +1,98 @@
+package bot
+
+// host.memory.* 的身份与所有权:身份只认会话绑定,写入只能落到自己的 bot 作用域。
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"testing"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/memory"
+)
+
+// memoryHostFixture 造一个带两个机器人、一个项目组与一个本地记忆实现的 Supervisor。
+func memoryHostFixture(t *testing.T) (*Supervisor, *app.App) {
+	t.Helper()
+	dir := t.TempDir()
+	restoreState := app.SetStatePath(filepath.Join(dir, "state.json"))
+	t.Cleanup(restoreState)
+	a := &app.App{Bots: []*app.Bot{
+		{ID: 1, Name: "甲", Workspace: t.TempDir()},
+		{ID: 2, Name: "乙", Workspace: t.TempDir()},
+	}}
+	if _, err := a.CreateTeam(app.TeamInput{Name: "组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1, 2}}); err != nil {
+		t.Fatalf("建组失败: %v", err)
+	}
+	a.SetMemoryStore(memory.NewLocal(filepath.Join(dir, "memory.json"), nil))
+	s := &Supervisor{app: a, instances: map[string]*instance{
+		"w1": {rpcBindings: map[string]rpcBinding{"sess-1": {BotID: 1}, "sess-2": {BotID: 2}}},
+	}}
+	return s, a
+}
+
+func mustMemJSON(t *testing.T, v any) json.RawMessage {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// TestMemoryHostWriteSearchOwnership 守住:写入落 bot 作用域、同组可读、
+// 别组不能改/删、未知会话拒绝。
+func TestMemoryHostWriteSearchOwnership(t *testing.T) {
+	s, a := memoryHostFixture(t)
+
+	res, err := s.rpcMemoryWrite(nil, mustMemJSON(t, memWriteParams{
+		SessionID: "sess-1", Text: "用户偏好中文回答", Tags: []string{"preference"}, Importance: 4,
+	}))
+	if err != nil {
+		t.Fatalf("写入失败: %v", err)
+	}
+	rec := res.(map[string]any)["record"].(memory.Record)
+	if rec.Scope != memory.BotScope(1) {
+		t.Fatalf("写入应落在 bot:1,得到 %s", rec.Scope)
+	}
+	if _, err := s.rpcMemoryWrite(nil, mustMemJSON(t, memWriteParams{
+		SessionID: "sess-1", Text: "x", Scope: "global",
+	})); err == nil {
+		t.Fatal("agent 不应能写 global")
+	}
+
+	// agent 写入的是 bot 私有作用域:乙看不到甲的 bot:1 记忆。
+	out, err := s.rpcMemorySearch(nil, mustMemJSON(t, memSearchParams{SessionID: "sess-2", Query: "中文"}))
+	if err != nil {
+		t.Fatalf("检索失败: %v", err)
+	}
+	if got := out.([]memory.Record); len(got) != 0 {
+		t.Fatalf("乙不该看到甲的 bot 记忆: %+v", got)
+	}
+	// 宿主写入的组记忆对组成员可见(scope 由宿主决定,agent 不能写)。
+	team := a.TeamOfBot(1)
+	if _, _, err := a.Memory().Write(memory.TeamScope(team.ID), "组约定:先写测试", nil, 3, "host"); err != nil {
+		t.Fatalf("宿主写组记忆失败: %v", err)
+	}
+	if out, err := s.rpcMemorySearch(nil, mustMemJSON(t, memSearchParams{SessionID: "sess-2", Query: "先写测试"})); err != nil {
+		t.Fatalf("检索失败: %v", err)
+	} else if got := out.([]memory.Record); len(got) != 1 {
+		t.Fatalf("乙应看到组记忆: %+v", got)
+	}
+	if _, err := s.rpcMemoryWrite(nil, mustMemJSON(t, memWriteParams{
+		SessionID: "sess-1", Text: "团队约定", Scope: "team",
+	})); err == nil {
+		t.Fatal("agent 不应能写 team 作用域")
+	}
+	// 乙不能删甲的记忆(team 可见但不可改)。
+	if _, err := s.rpcMemoryForget(nil, mustMemJSON(t, memIDParams{SessionID: "sess-2", ID: rec.ID})); err == nil {
+		t.Fatal("不应能删除别的机器人的记忆")
+	}
+	// 未知会话拒绝。
+	if _, err := s.rpcMemorySearch(nil, mustMemJSON(t, memSearchParams{SessionID: "nope", Query: "x"})); err == nil {
+		t.Fatal("未知会话应被拒绝")
+	}
+	if a.Memory() == nil {
+		t.Fatal("记忆服务应可用")
+	}
+}

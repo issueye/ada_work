@@ -25,7 +25,10 @@ const (
 	SlotSidebarItem     = "sidebar.item"       // 侧栏条目
 	SlotChatHeader      = "chat.header_action" // 会话头部动作按钮
 	SlotComposerAction  = "composer.action"    // 输入框旁的动作
-	SlotMessageRenderer = "message.renderer"   // 自定义消息渲染
+	// SlotMessageRenderer 是「消息级渲染」:宿主为每条消息按 key 各挂一份实例
+	// (MountSlotInstance),根组件 props 是这条消息自己的数据({messageId, role, review})。
+	// 它不进 SlotViews 的常驻视图,由宿主画在消息下方。
+	SlotMessageRenderer = "message.renderer"
 	SlotSettingsTab     = "settings.tab"       // 设置页签
 	SlotCommand         = "command"            // 命令面板条目
 	// SlotPageMain 是「整页」:接管宿主的主内容区(旁边通常还留着导航)。

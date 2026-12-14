@@ -245,6 +245,11 @@ type Host struct {
 	// 运行期「重新启用」要再装载一次,而 Plugins() 的摘要里没有目录。
 	// 内置插件不在这里(它们不从磁盘装载,也没有运行期启停)。
 	loaded map[string]string
+
+	// msgSlots 是消息级槽位(message.renderer)按消息 key 挂载的实例缓存。
+	// 挂载在 JS 运行时上异步完成,UI 线程只读已经就绪的树。
+	msgMu    sync.Mutex
+	msgSlots map[string]*msgSlotEntry
 }
 
 // New 创建插件宿主(尚不装载插件)。dispatch 是宿主用来把改动送回 UI 线程的函数。
@@ -283,7 +288,8 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 		})
 	})
 	allSlots := append(append([]string(nil), slots...), SlotComposerStats,
-		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight, plugin.SlotPanelRight)
+		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight, plugin.SlotPanelRight,
+		plugin.SlotMessageRenderer)
 	for _, s := range allSlots {
 		if err := aa.RegisterSlot(s); err != nil {
 			_ = aa.Stop()
@@ -547,6 +553,9 @@ func (h *Host) Unload(id string) error {
 	if h.app != nil {
 		h.app.BusRemovePlugin(id)
 	}
+	// 消息级实例的 ID 随插件卸载作废;缓存也要一并丢掉,重新启用时才会按同一条
+	// 消息重新挂载(否则 props 没变,会被当成「已经挂着」而一直不显示)。
+	h.forgetPluginMessageSlots(id)
 	return h.adat.UnloadPlugin(id)
 }
 

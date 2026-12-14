@@ -680,19 +680,18 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 	}
 }
 
-// envOverrides 处理桌面宿主按进程注入的绝对路径覆盖(前四个分别覆盖 memory-helper.path、
-// mcp-client.file、task-helper.file、schedule-helper.file;ADA_RPC_DISABLE_PLUGINS 是逗号
-// 分隔的插件 id,装配前标记 disabled),并返回这些文件所在的目录。
+// envOverrides 处理桌面宿主按进程注入的绝对路径覆盖(分别覆盖 mcp-client.file、
+// task-helper.file、schedule-helper.file;ADA_RPC_DISABLE_PLUGINS 是逗号分隔的插件 id,
+// 装配前标记 disabled),并返回这些文件所在的目录。
 // 它们都是家目录里的清单:agent 的 cwd 是项目目录,不在 /workspace 下,必须绝对路径。
-// 返回值是**两组目录**(读/写分开):memory、tasks、schedules 由插件经 ada:fs 读写,
-// 进两张表;mcp 只由宿主的 Go 插件读,不进白名单——团队的 mcp.json 在组家目录根上,
-// 放进去等于把 memory.json / tasks / copies 全开给模型。
+// 返回值是**两组目录**(读/写分开):tasks、schedules 由插件经 ada:fs 读写,进两张表;
+// mcp 只由宿主的 Go 插件读,不进白名单——团队的 mcp.json 在组家目录根上,放进去等于
+// 把 memory.json / tasks / copies 全开给模型。
 func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (readDirs, writeDirs []string, err error) {
 	if getenv == nil {
 		return nil, nil, nil
 	}
 	for _, ov := range []struct{ env, pluginID, field string }{
-		{HomeMemoryEnv, "memory-helper", "path"},
 		{HomeTasksEnv, "task-helper", "file"},
 		{HomeSchedulesEnv, "schedule-helper", "file"},
 	} {
@@ -725,27 +724,28 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (rea
 			}
 		}
 	}
-	raw := strings.TrimSpace(getenv("ADA_RPC_DISABLE_PLUGINS"))
-	if raw == "" {
-		return readDirs, writeDirs, nil
-	}
-	known := map[string]bool{}
-	for _, m := range manifests {
-		if m != nil {
-			known[m.ID] = true
-		}
-	}
-	for _, id := range strings.Split(raw, ",") {
-		id = strings.TrimSpace(id)
-		if id == "" {
+	// 插件开关按进程注入:enable 先应用,用户在插件列表里的 disable 仍能覆盖。
+	for _, ov := range []struct {
+		env     string
+		disable bool
+	}{{"ADA_RPC_ENABLE_PLUGINS", false}, {"ADA_RPC_DISABLE_PLUGINS", true}} {
+		raw := strings.TrimSpace(getenv(ov.env))
+		if raw == "" {
 			continue
 		}
-		if !known[id] {
-			return readDirs, writeDirs, fmt.Errorf("ADA_RPC_DISABLE_PLUGINS 引用了不存在的插件 %q", id)
-		}
-		for _, m := range manifests {
-			if m != nil && m.ID == id {
-				m.Disabled = true
+		for _, id := range strings.Split(raw, ",") {
+			if id = strings.TrimSpace(id); id == "" {
+				continue
+			}
+			found := false
+			for _, m := range manifests {
+				if m != nil && m.ID == id {
+					m.Disabled = ov.disable
+					found = true
+				}
+			}
+			if !found {
+				return readDirs, writeDirs, fmt.Errorf("%s 引用了不存在的插件 %q", ov.env, id)
 			}
 		}
 	}
@@ -774,9 +774,8 @@ const (
 	SkillBotEnv = "ADA_SKILL_BOT"
 	// SkillTeamEnv 指向当前机器人所在项目组的共享技能目录(绝对路径)。
 	SkillTeamEnv = "ADA_SKILL_TEAM"
-	// 四个 Home*Env 指向家目录里的清单:agent 的 cwd 是项目目录,
+	// 三个 Home*Env 指向家目录里的清单:agent 的 cwd 是项目目录,
 	// 这些文件不在 /workspace 下,插件必须拿绝对路径。
-	HomeMemoryEnv    = "ADA_RPC_MEMORY_FILE"
 	HomeMCPEnv       = "ADA_RPC_MCP_FILE"
 	HomeTasksEnv     = "ADA_RPC_TASKS_FILE"
 	HomeSchedulesEnv = "ADA_RPC_SCHEDULES_FILE"

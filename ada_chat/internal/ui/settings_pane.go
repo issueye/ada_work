@@ -1,0 +1,216 @@
+package ui
+
+// 常规设置弹窗:左边是大项,右边是这一项的明细。
+//
+// 为什么不再是一条长表单:设置项已经从「名字 + 外观」长到「数据目录、机器人根目录、
+// 无进展中断、向导入口」;一列到底时用户要滚很久才能找到一项,也看不清有哪些大项。
+// 左栏只负责导航,右栏只渲染当前这一项的字段。
+
+import (
+	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/action"
+	"github.com/lobehub/lobe-mygo/pkg/display"
+	"github.com/lobehub/lobe-mygo/pkg/field"
+	"github.com/lobehub/lobe-mygo/pkg/form"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/theme"
+
+	"ada_chat/internal/app"
+	"github.com/issueye/ada_t/plugin"
+)
+
+// 设置页的大项(左栏顺序)。
+const (
+	settingsTabProfile = iota
+	settingsTabRobot
+	settingsTabInput
+	settingsTabOther
+	settingsTabPlugins
+)
+
+// settingsNav 返回当前可用的大项;插件页只在有插件贡献 settings.tab 时出现。
+func (u *UI) settingsNav() []struct {
+	Key   int
+	Label string
+	Icon  *mui.SVG
+} {
+	nav := []struct {
+		Key   int
+		Label string
+		Icon  *mui.SVG
+	}{
+		{settingsTabProfile, "个人资料", lucide.User()},
+		{settingsTabRobot, "机器人", lucide.Bot()},
+		{settingsTabInput, "外观与输入", lucide.Palette()},
+		{settingsTabOther, "其他", lucide.Settings()},
+	}
+	if u.hasPluginSlot(plugin.SlotSettingsTab) {
+		nav = append(nav, struct {
+			Key   int
+			Label string
+			Icon  *mui.SVG
+		}{settingsTabPlugins, "插件设置", lucide.Puzzle()})
+	}
+	return nav
+}
+
+// generalPane 画设置弹窗主体:左导航 + 右明细。
+func (u *UI) generalPane(c *mui.Context) {
+	tk := theme.TokensOf(c)
+	f := u.settings
+	nav := u.settingsNav()
+	if u.settingsTab >= len(nav) {
+		u.settingsTab = 0
+	}
+	mui.Row(c).AlignItems(mui.Stretch).Height(520).Gap(0).Children(func() {
+		// 左栏:大项 + 底部版本号(版本放这里,右栏只放设置项)。
+		mui.Column(c).Width(168).Shrink(0).Gap(2).Padding(0, 12, 0, 0).Children(func() {
+			for _, item := range nav {
+				u.settingsNavItem(c, tk, item.Key, item.Label, item.Icon)
+			}
+			mui.Spacer(c)
+			mui.Row(c).Gap(6).AlignItems(mui.Center).Padding(8, 4, 0, 4).Children(func() {
+				mui.Icon(c, lucide.Info()).FontSize(12).TextColor(tk.TextTertiary)
+				mui.Text(c, "Ada Chat "+app.VersionText()).FontSize(11).TextColor(tk.TextTertiary)
+			})
+		})
+		// 分隔线:1px 的列,避免用边框在行布局里错位。
+		mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
+		// 右栏:只渲染当前项;长内容自己滚动,弹窗高度保持稳定。
+		mui.Scroll(c).Grow(1).Basis(0).Children(func() {
+			mui.Column(c).Padding(0, 16, 0, 8).Gap(8).Children(func() {
+				if u.settingsTab == settingsTabPlugins {
+					u.pluginSettingsPane(c)
+					return
+				}
+				form.View(c, f, form.Props[app.Prefs]{
+					Variant: form.Borderless, Layout: form.Vertical, Gap: 8,
+				}, func() {
+					switch u.settingsTab {
+					case settingsTabProfile:
+						u.settingsProfileFields(c, f)
+					case settingsTabRobot:
+						u.settingsRobotFields(c, f)
+					case settingsTabInput:
+						u.settingsInputFields(c, f)
+					default:
+						u.settingsOtherFields(c, f)
+					}
+				})
+			})
+		})
+	})
+}
+
+// settingsNavItem 是左栏的一行;选中时加底色、文字提亮。
+func (u *UI) settingsNavItem(c *mui.Context, tk *theme.Tokens, key int, label string, icon *mui.SVG) {
+	active := u.settingsTab == key
+	row := mui.ButtonBase(c).Label(label).Row().Gap(8).AlignItems(mui.Center).
+		Padding(7, 8).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+	if active || row.Hovered() {
+		row.Background(tk.FillTertiary)
+	}
+	color := tk.TextSecondary
+	if active {
+		color = tk.Text
+	}
+	row.Children(func() {
+		mui.Icon(c, icon).FontSize(14).TextColor(color)
+		mui.Text(c, label).FontSize(13).TextColor(color)
+	})
+	if row.Clicked() {
+		u.settingsTab = key
+	}
+}
+
+// settingsProfileFields 是「个人资料」。
+func (u *UI) settingsProfileFields(c *mui.Context, f *form.Form[app.Prefs]) {
+	form.Group(c, f, form.GroupProps{Title: "个人资料", Fixed: true}, func() {
+		form.Field(c, f, form.FieldProps{
+			Name: "name", Label: "显示名称",
+			Desc:  "显示在你发送的消息旁",
+			Value: f.Values.Name,
+		}, func() {
+			stretch(c, func() {
+				field.Input(c, &f.Values.Name, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: "你的名字",
+				}).Label("显示名称")
+			})
+		})
+	})
+}
+
+// settingsRobotFields 是「机器人」:家目录根、机器人根目录、看门狗阈值。
+func (u *UI) settingsRobotFields(c *mui.Context, f *form.Form[app.Prefs]) {
+	form.Group(c, f, form.GroupProps{Title: "机器人", Fixed: true}, func() {
+		form.Field(c, f, form.FieldProps{
+			Name: "homeroot", Label: "数据目录",
+			Desc:  "技能、长期记忆、MCP、任务清单的家目录根；留空用 " + u.App.HomeRoot(),
+			Value: f.Values.HomeRoot,
+		}, func() {
+			u.settingsDirPath(c, &f.Values.HomeRoot, "homeroot", "数据目录", "留空使用 "+u.App.HomeRoot())
+		})
+		form.Field(c, f, form.FieldProps{
+			Name: "botroot", Label: "机器人根目录",
+			Desc:  "导入机器人时在它下面按名字新建项目目录；留空用配置目录旁的 bots",
+			Value: f.Values.BotRoot,
+		}, func() {
+			u.settingsDirPath(c, &f.Values.BotRoot, "botroot", "机器人根目录", "留空使用默认目录")
+		})
+		form.Field(c, f, form.FieldProps{
+			Name: "idle", Label: "无进展中断",
+			Desc:  "机器人多久没有任何进展(事件/工具/审批)就中止这一轮；留空用默认 10 分钟，填 1–60",
+			Value: u.idleDraft,
+		}, func() {
+			stretch(c, func() {
+				field.Input(c, &u.idleDraft, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: "10",
+				}).Label("无进展中断(分钟)")
+			})
+		})
+	})
+}
+
+// settingsInputFields 是「外观与输入」。
+func (u *UI) settingsInputFields(c *mui.Context, f *form.Form[app.Prefs]) {
+	form.Group(c, f, form.GroupProps{Title: "外观与输入", Fixed: true}, func() {
+		form.Field(c, f, form.FieldProps{
+			Name: "theme", Label: "外观",
+			Desc:  "跟随系统,或固定浅色/深色",
+			Value: f.Values.Theme,
+		}, func() {
+			field.Select(c, &f.Values.Theme, field.SelectProps{
+				Variant: field.InputOutlined,
+				Options: []field.SelectOption{
+					{Value: "", Label: "跟随系统", Icon: lucide.Monitor()},
+					{Value: "light", Label: "浅色", Icon: lucide.Sun()},
+					{Value: "dark", Label: "深色", Icon: lucide.Moon()},
+				},
+			}).Label("外观")
+		})
+		form.Field(c, f, form.FieldProps{
+			Name: "enter", Label: "Enter 发送",
+			Desc:  "关闭后 Enter 换行，用 Cmd 或 Ctrl + Enter 发送",
+			Value: f.Values.EnterToSend,
+		}, func() {
+			choiceSwitch(c, &f.Values.EnterToSend, "Enter 发送")
+		})
+	})
+}
+
+// settingsOtherFields 是「其他」:重新走首次引导。
+func (u *UI) settingsOtherFields(c *mui.Context, f *form.Form[app.Prefs]) {
+	form.Group(c, f, form.GroupProps{Title: "其他", Fixed: true}, func() {
+		mui.Column(c).Gap(6).Children(func() {
+			mui.Text(c, "重新走一遍首次引导:数据目录、机器人根目录、agent 与供应商。").
+				FontSize(11).TextColor(theme.TokensOf(c).TextTertiary)
+			if action.Button(c, "重新运行设置向导", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.settingsUp = false
+				u.startOnboarding()
+			}
+		})
+	})
+}
+
+// 供 settingsDialog 使用:当前弹窗宽度与版本行位置在 dialogs.go 里。
+var _ = display.TextProps{}

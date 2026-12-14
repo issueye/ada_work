@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"ada_chat/internal/bus"
+	"ada_chat/internal/memory"
 )
 
 // Role 区分对话里的两种身份。
@@ -62,6 +63,18 @@ type Message struct {
 	Elapsed time.Duration `json:"elapsed,omitempty"`
 	// Failed 标记这一轮以失败收场(连接中断/超时);折起的过程行据此显示「已中断」。
 	Failed bool `json:"failed,omitempty"`
+	// Review 是这一轮的会话回顾结果(control.Update kind=retrospect/result)。
+	// nil 表示没触发或还没回来;它落盘,重开聊天记录仍然能看到「回顾」这一行。
+	Review *ReviewInfo `json:"review,omitempty"`
+}
+
+// ReviewInfo 是一轮结束后的会话回顾结果:模型判定记住几条,或者为什么没记。
+// 没有它,「回顾没生效」和「模型判定不值得记」在界面上分不清。
+type ReviewInfo struct {
+	Action  string   `json:"action"`            // remember | skip
+	Written int      `json:"written,omitempty"` // 实际新增的记忆条数(去重后)
+	Reason  string   `json:"reason,omitempty"`  // 模型给的理由,或跳过/失败的原因
+	Kinds   []string `json:"kinds,omitempty"`   // 归纳 / 汇总 / 反思 / 总结
 }
 
 // RetryState 描述一次自动重试:第几次、总共几次、上一次失败的原因。
@@ -142,6 +155,8 @@ type Prefs struct {
 	// HomeRoot 是机器人/项目组私有目录的根(技能、记忆、MCP、任务、定时任务)。
 	// 留空表示 state.json 旁边的 home/;把它指到别的盘不影响工作区。
 	HomeRoot string `json:"homeRoot,omitempty"`
+	// Onboarded 记录首次引导是否已走过(完成或跳过都算),之后不再自动弹出。
+	Onboarded bool `json:"onboarded,omitempty"`
 	// TurnIdleMinutes 是「多久没有新进展就中止这一轮」的分钟数;0 表示用默认(10 分钟)。
 	// 工具多的长任务(构建、安装、遍历大目录)可能几分钟都没有事件,别设太小。
 	TurnIdleMinutes int `json:"turnIdleMinutes,omitempty"`
@@ -425,6 +440,10 @@ type App struct {
 	noticeSeq int
 	// homeNotice 是「旧布局数据已搬进家目录」的一次性提示,由界面取走并弹一次 toast。
 	homeNotice string
+	// memory 是统一记忆服务(宿主唯一写者);memoryOnce 保证首次使用时才加载。
+	// 类型是接口:换成 SQLite/向量/远程实现时不动调用方。
+	memoryOnce sync.Once
+	memory     memory.Store
 	// Waiters 是「等待唤醒」登记（见 wake.go）；只在内存里，宿主重启后清空。
 	Waiters    []BotWait
 	nextWaitID int
@@ -605,6 +624,12 @@ const (
 	defaultTurnIdleTimeout = 10 * time.Minute
 	turnMaxTimeout         = 60 * time.Minute
 )
+
+// NeedsOnboarding 报告是否该显示首次引导:还没走过引导,且一个机器人都没有。
+// 有机器人或有会话的老用户不再打扰——那说明配置已经能用。
+func (a *App) NeedsOnboarding() bool {
+	return a != nil && !a.Prefs.Onboarded && len(a.Bots) == 0 && len(a.Sessions) == 0
+}
 
 // TurnIdleTimeout 返回「没有新进展就中止」的阈值:设置里填了分钟数就用它。
 func (a *App) TurnIdleTimeout() time.Duration {
@@ -832,6 +857,31 @@ func (a *App) NoteAgentContext(botID, turn int, in InjectedContext) {
 // 这是防护(挡住失控的整文件灌入),不是产品截断。正常长度的注入正文
 // 必须完整可回看——限高靠 UI 的 Scroll,不靠丢数据。
 const MaxInjectedContextRunes = 128 << 10
+
+// NoteReview 记录 agent 侧会话回顾的判定结果(control.Update kind=retrospect/result)。
+//
+// 它与 NoteAgentContext 的差别是时机:回顾在回合**结束之后**才回来,消息已经不是
+// Streaming,不能走「更新过程行」的路径;这里挂到这一轮的助手消息上,随聊天记录落盘。
+// 同一轮重复上报时以后到的为准(重试/补发)。
+func (a *App) NoteReview(botID, turn int, in ReviewInfo) {
+	action := strings.TrimSpace(in.Action)
+	if action == "" {
+		return
+	}
+	in.Action = action
+	in.Reason = Clip(strings.ReplaceAll(strings.TrimSpace(in.Reason), "\n", " "), 300)
+	a.apply(func() {
+		m, _ := a.botTurn(botID, turn)
+		if m == nil {
+			return
+		}
+		cp := in
+		m.Review = &cp
+		// 回顾是这一轮的最后一次写:回合结束时的保存里还没有它,
+		// 这里补一次,重开聊天记录仍然能看到「回顾」这一行。
+		a.persist()
+	})
+}
 
 // deliverContext 把一段「当前回合正在等的」外部信息送进会话。
 //

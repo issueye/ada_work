@@ -106,10 +106,10 @@ API key，只由用户在界面里填）。宿主按下面的规则收口：
 
 | 参数 | 作用 |
 |---|---|
-| `query` | 必填，大小写不敏感的子串；最多 200 字符 |
+| `query` | 大小写不敏感的子串；最多 200 字符。与 `role` 至少给一个；只给 `role` 时列出该角色下的全部内容 |
 | `to` | 只搜这个机器人（id 或唯一名字）；不传搜全部机器人 |
 | `targetSessionId` | 只搜这一条会话；不传搜该机器人所有会话 |
-| `role` | `user` / `assistant`；不传两者都算 |
+| `role` | `user`（用户发送的全部内容）/ `assistant`（助手正文）/ `reasoning`（思考）/ `tool`（工具调用与结果）/ `context`（上下文注入）/ `all`；不传=全部 |
 | `limit` | 命中上限，默认 20、最多 50 |
 | `includeArchived` | 连归档会话一起搜，默认 `false` |
 
@@ -124,6 +124,8 @@ API key，只由用户在界面里填）。宿主按下面的规则收口：
 
 ```text
 context_find { "query": "SQLite", "role": "assistant", "limit": 10 }
+context_find { "role": "user", "limit": 20 }              # 所有用户发送内容
+context_find { "query": "docs/tech", "role": "tool" }     # 只在工具结果里找
 context_find { "query": "骨架", "to": "高级编码助手", "includeArchived": true }
 ```
 

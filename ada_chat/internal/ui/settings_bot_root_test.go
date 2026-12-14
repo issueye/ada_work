@@ -35,6 +35,7 @@ func settingsApp(t *testing.T) (*UI, *app.App, string) {
 // 写进偏好并落盘——导入机器人时用它当工作区根(app 侧见 TestBotBundleImportUsesBotRoot)。
 func TestSettingsBotRootPickedAndSaved(t *testing.T) {
 	u, a, dir := settingsApp(t)
+	u.settingsTab = settingsTabRobot
 	root := filepath.Join(dir, "bots-root")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
@@ -76,6 +77,7 @@ func TestSettingsBotRootPickedAndSaved(t *testing.T) {
 // 弹窗保持打开并在字段上报错,免得下一次导入才发现根目录写错。
 func TestSettingsBotRootRejectsMissingDir(t *testing.T) {
 	u, a, dir := settingsApp(t)
+	u.settingsTab = settingsTabRobot
 	missing := filepath.Join(dir, "not-created")
 	u.pickDir = func() (string, error) { return missing, nil }
 	tt := mui.NewTester(u.Root, 980, 780)
@@ -104,6 +106,7 @@ func TestSettingsBotRootRejectsMissingDir(t *testing.T) {
 // 选好目录保存后写进偏好并落盘;留空表示跟随默认(state.json 旁的 home/)。
 func TestSettingsHomeRootPickedAndSaved(t *testing.T) {
 	u, a, dir := settingsApp(t)
+	u.settingsTab = settingsTabRobot
 	root := filepath.Join(dir, "home-root")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
@@ -135,6 +138,7 @@ func TestSettingsHomeRootPickedAndSaved(t *testing.T) {
 // 否则技能/记忆会写到一个没人建得出来的路径。
 func TestSettingsHomeRootRejectsMissingDir(t *testing.T) {
 	u, a, dir := settingsApp(t)
+	u.settingsTab = settingsTabRobot
 	u.pickDir = func() (string, error) { return filepath.Join(dir, "nope"), nil }
 	tt := mui.NewTester(u.Root, 980, 780)
 	tt.Frame()
@@ -158,6 +162,7 @@ func TestSettingsHomeRootRejectsMissingDir(t *testing.T) {
 // TestSettingsIdleTimeoutSaved 守住「无进展中断」:填整数保存进偏好。
 func TestSettingsIdleTimeoutSaved(t *testing.T) {
 	u, a, _ := settingsApp(t)
+	u.settingsTab = settingsTabRobot
 	tt := mui.NewTester(u.Root, 980, 940)
 	tt.Frame()
 	if _, ok := tt.Find("无进展中断"); !ok {
@@ -178,6 +183,7 @@ func TestSettingsIdleTimeoutSaved(t *testing.T) {
 // TestSettingsIdleTimeoutRejectsOutOfRange 越界值拒绝保存,弹窗保持打开。
 func TestSettingsIdleTimeoutRejectsOutOfRange(t *testing.T) {
 	u, a, _ := settingsApp(t)
+	u.settingsTab = settingsTabRobot
 	u.idleDraft = "99"
 	tt := mui.NewTester(u.Root, 980, 940)
 	tt.Frame()
@@ -194,6 +200,7 @@ func TestSettingsIdleTimeoutRejectsOutOfRange(t *testing.T) {
 // TestSettingsIdleTimeoutEmptyUsesDefault 留空写 0(跟随默认 10 分钟)。
 func TestSettingsIdleTimeoutEmptyUsesDefault(t *testing.T) {
 	u, a, _ := settingsApp(t)
+	u.settingsTab = settingsTabRobot
 	u.idleDraft = ""
 	tt := mui.NewTester(u.Root, 980, 940)
 	tt.Frame()

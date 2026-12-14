@@ -23,7 +23,8 @@ type BotContextQuery struct {
 	To int
 	// SessionID 只搜这一条会话;0 表示该机器人的所有会话。
 	SessionID int
-	// Role 是 "user" / "assistant";空表示两者都算。
+	// Role 是内容角色:""/"all" 全部、user 用户消息、assistant 助手正文、
+	// reasoning 思考、tool 工具调用/结果、context 上下文注入。
 	Role string
 	// Limit 是命中上限;<=0 用默认值。
 	Limit int
@@ -33,14 +34,16 @@ type BotContextQuery struct {
 
 // BotContextHit 是一条命中:哪个机器人、哪条会话、哪一条消息。
 type BotContextHit struct {
-	BotID        int       `json:"botId"`
-	BotName      string    `json:"botName"`
-	SessionID    int       `json:"sessionId"`
-	SessionTitle string    `json:"sessionTitle,omitempty"`
-	MessageID    int       `json:"messageId"`
-	Role         string    `json:"role"`
-	At           time.Time `json:"at,omitempty"`
-	Snippet      string    `json:"snippet"`
+	BotID        int    `json:"botId"`
+	BotName      string `json:"botName"`
+	SessionID    int    `json:"sessionId"`
+	SessionTitle string `json:"sessionTitle,omitempty"`
+	MessageID    int    `json:"messageId"`
+	Role         string `json:"role"`
+	// Kind 是命中的内容块类型(role 的细分):text/reasoning/tool/context。
+	Kind    string    `json:"kind,omitempty"`
+	At      time.Time `json:"at,omitempty"`
+	Snippet string    `json:"snippet"`
 	// TeamID/TaskID 非零时说明这条消息属于项目组/托管任务会话。
 	TeamID int `json:"teamId,omitempty"`
 	TaskID int `json:"taskId,omitempty"`
@@ -60,11 +63,22 @@ type BotContextResult struct {
 // 它只读会话快照,不改任何状态;身份由 RPC 会话绑定确定,模型只能选过滤条件。
 func (a *App) SearchBotContext(query string, q BotContextQuery) (BotContextResult, error) {
 	query = strings.TrimSpace(query)
-	if query == "" {
-		return BotContextResult{}, fmt.Errorf("检索内容不能为空")
-	}
 	if utf8.RuneCountInString(query) > 200 {
 		return BotContextResult{}, fmt.Errorf("检索内容不能超过 200 字符")
+	}
+	role := strings.ToLower(strings.TrimSpace(q.Role))
+	if role == "all" {
+		role = ""
+	}
+	switch role {
+	case "", "user", "assistant", "reasoning", "tool", "context":
+	default:
+		return BotContextResult{}, fmt.Errorf("role 只能是 user/assistant/reasoning/tool/context/all")
+	}
+	// 只给 role 不给 query 是合法的:列出这个角色下的全部内容(如所有用户消息);
+	// 两者都给时,先按角色收窄,再在角色内做关键词过滤。
+	if query == "" && role == "" {
+		return BotContextResult{}, fmt.Errorf("需要 query 或 role 至少一个")
 	}
 	limit := q.Limit
 	if limit <= 0 {
@@ -72,10 +86,6 @@ func (a *App) SearchBotContext(query string, q BotContextQuery) (BotContextResul
 	}
 	if limit > MaxContextHits {
 		limit = MaxContextHits
-	}
-	role := strings.ToLower(strings.TrimSpace(q.Role))
-	if role != "" && role != "user" && role != "assistant" {
-		return BotContextResult{}, fmt.Errorf("role 只能是 user 或 assistant")
 	}
 	if q.To != 0 && a.BotByID(q.To) == nil {
 		return BotContextResult{}, fmt.Errorf("目标机器人不存在")
@@ -113,20 +123,29 @@ func (a *App) SearchBotContext(query string, q BotContextQuery) (BotContextResul
 			if m.Role == RoleAssistant {
 				msgRole = "assistant"
 			}
-			if role != "" && msgRole != role {
-				continue
+			for _, seg := range contextSegments(m, role) {
+				text := seg.text
+				if strings.TrimSpace(text) == "" {
+					continue
+				}
+				var snippet string
+				if query == "" {
+					// 只按角色列内容:给开头一段,不假装「命中」了某个词。
+					snippet = contextHead(text, MaxContextSnippet)
+				} else {
+					var ok bool
+					snippet, ok = contextSnippet(text, query, contextSnippetRadius)
+					if !ok {
+						continue
+					}
+				}
+				all = append(all, BotContextHit{
+					BotID: bot.ID, BotName: bot.Name,
+					SessionID: s.ID, SessionTitle: s.Title,
+					MessageID: m.ID, Role: msgRole, Kind: seg.kind, At: m.At, Snippet: snippet,
+					TeamID: s.TeamID, TaskID: s.TaskID,
+				})
 			}
-			// 结论性文本在 Text；工具/思考不进检索结果，避免命中噪声。
-			snippet, ok := contextSnippet(m.Text, query, contextSnippetRadius)
-			if !ok {
-				continue
-			}
-			all = append(all, BotContextHit{
-				BotID: bot.ID, BotName: bot.Name,
-				SessionID: s.ID, SessionTitle: s.Title,
-				MessageID: m.ID, Role: msgRole, At: m.At, Snippet: snippet,
-				TeamID: s.TeamID, TaskID: s.TaskID,
-			})
 		}
 		if res.Scanned > MaxContextScan {
 			break
@@ -187,4 +206,69 @@ func contextSnippet(text, query string, radius int) (string, bool) {
 		out = string([]rune(out)[:MaxContextSnippet]) + "…"
 	}
 	return out, true
+}
+
+// contextSegment 是一条消息里的一段可检索内容。
+type contextSegment struct {
+	kind string
+	text string
+}
+
+// contextSegments 按 role 取出一段消息里的候选内容。
+//
+// role=user/assistant 只看消息主体;reasoning/tool/context 看对应的过程块。
+// 这样「所有用户发送内容」与「只在工具结果里找」是同一套过滤,不需要两种接口。
+func contextSegments(m *Message, role string) []contextSegment {
+	out := make([]contextSegment, 0, 1+len(m.Parts))
+	addText := func(kind, text string) {
+		if strings.TrimSpace(text) != "" {
+			out = append(out, contextSegment{kind: kind, text: text})
+		}
+	}
+	addParts := func(kind PartKind, name string) {
+		for _, p := range m.Parts {
+			if p.Kind != kind {
+				continue
+			}
+			text := p.Text
+			if p.Detail != "" {
+				text += "\n" + p.Detail
+			}
+			addText(name, text)
+		}
+	}
+	switch role {
+	case "user":
+		if m.Role == RoleUser {
+			addText("text", m.Text)
+		}
+	case "assistant":
+		if m.Role == RoleAssistant {
+			addText("text", m.Text)
+			addParts(PartText, "text")
+		}
+	case "reasoning":
+		addParts(PartReasoning, "reasoning")
+	case "tool":
+		addParts(PartTool, "tool")
+	case "context":
+		addParts(PartContext, "context")
+	default:
+		addText("text", m.Text)
+		addParts(PartText, "text")
+		addParts(PartReasoning, "reasoning")
+		addParts(PartTool, "tool")
+		addParts(PartContext, "context")
+	}
+	return out
+}
+
+// contextHead 取内容开头一段(按字符截断),用于「只按角色列内容」;换行折叠成空格。
+func contextHead(text string, max int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if max <= 0 || utf8.RuneCountInString(text) <= max {
+		return text
+	}
+	runes := []rune(text)
+	return string(runes[:max]) + "…"
 }

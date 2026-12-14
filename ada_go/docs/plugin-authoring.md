@@ -103,22 +103,45 @@ plugins/<id>/
   「插件入口」一节，不在机器人/会话列表里）、`composer.action`、`chat.header`、
   `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层）、
   **`panel.right`（右侧信息栏卡片）**、**`page.main`（整页）**、**`drawer.right`（右侧抽屉）**，
+  **`message.renderer`（消息级渲染，见下）**，
   以及输入框上方浮动区的 `composer.above.left` / `composer.above.center` /
   `composer.above.right`（同一行左/中/右三段）与 `composer.above.row`（整行，独占一行）。
 
 ### 右侧信息栏卡片（`panel.right`）
 
-与宿主的任务面板、能力面板同栏堆叠（上→下：按 `order` 排列的插件卡、能力面板），
-同宽同右边缘，随对话区滚动常驻可见。适合「一直能看到的小结/状态」；需要交互的
-仍应走抽屉或弹窗。
+对话区右侧常驻一列「能力」栏：按 `order` 排列的插件卡在上，下面依次是当前机器人的
+工具、技能与插件清单。整栏与消息区并排（进布局，不盖正文）、满高可滚动；标题栏
+右上角的开关可以把整栏收起，收起后插件卡一起隐藏。适合「一直能看到的小结/状态」；
+需要交互的仍应走抽屉或弹窗。
 
 任务面板（`todo-panel`）就是这一栏的普通一员（`order=10`），不再是专用点位。
 
-- 宿主把卡片放进宽度 238 的列里，插件应让卡**填满该宽度**（`fill`），不要自定宽度，
-  否则右侧会参差不齐。
+- 宿主给卡片的内容宽度是 240（栏宽 262 减左右各 12 的内边距），插件应让卡**填满该
+  宽度**（`width="100%"` 或 `fill-x`），不要写死宽度，否则右侧会参差不齐。
 - **没有内容时请让组件自己整卡不渲染**（如任务面板按 `total > 0` 判断）。宿主不会
   替任何插件判断「你该不该显示」——它只按槽位有没有视图决定画不画这一栏。
 - 一个插件最多一张卡；要多张就拆成多个插件，或在卡内自己分区。
+
+### 消息级渲染（`message.renderer`）
+
+宿主为**每条消息各挂一份独立实例**，画在那条助手消息下面；实例的根组件 `props`
+就是这条消息自己的数据，不需要再向宿主查「当前是哪条消息」：
+
+```json
+{
+  "messageId": 12,
+  "role": "assistant",
+  "review": { "action": "remember", "written": 2, "kinds": ["反思"], "reason": "用户纠正了做法" }
+}
+```
+
+- `review` 为该轮的会话回顾结果；`null` 表示没有（普通消息、或回顾还没回来）。
+  **没有内容时请让组件自己整块不渲染**——宿主每帧都会调 `Draw`，留空会多出一行空白。
+- `props` 只在**稳定字段**变化时重建实例（目前是 `messageId` / `role` / `review`）；
+  不要指望 `props` 里出现流式正文。
+- 实例按消息 key 挂在 JS 运行时上，滚出视口闲置约 10 秒后自动卸载；插件卸载时
+  宿主按 owner 一并回收。
+- 目前只挂在助手消息下（用户消息没有回顾结果）；内置的 `review-row` 就是它。
 
 
 ### 整页与抽屉（`page.main` / `drawer.right`）
@@ -234,11 +257,11 @@ ctx.waterfall("llm/request", (req, next) => {
 
 - 稳定内容（技能清单、工具索引、工作区上下文）用 `insertSystemSection` 插在首条 `system` 之后：
   它们整段会话不变，留在缓存前缀里，只付一次全价；
-- 每轮/每次调用都可能变的内容（记忆召回、后台结果、会话回顾）用 `appendSystemSection`
+- 每轮/每次调用都可能变的内容（记忆召回、后台结果）用 `appendSystemSection`
   追加到请求末尾：变化只废掉它自己之后的一小段，前面的 system 与整段历史对话继续命中；
 - 把易变内容插在历史之前，等于每次变化都让整段历史重算——这是最贵的缓存失误，
-  已有回归用例 `TestVolatileInjectionsSitAtTail` / `TestRetrospectRecallSitsAtTail`
-  在守；组合用例 `TestCachePrefixStableAcrossQuestions` 把所有注入装进同一条请求，
+  已有回归用例 `TestVolatileInjectionsSitAtTail` 在守；
+  组合用例 `TestCachePrefixStableAcrossQuestions` 把所有注入装进同一条请求，
   换问法后头段必须逐字节相同——新增头部易变注入时它会先红。
 
 约定：

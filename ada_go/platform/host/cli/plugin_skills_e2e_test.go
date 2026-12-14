@@ -116,3 +116,30 @@ func TestPluginHelperShipsAuthoringSkill(t *testing.T) {
 			int64(len(data))*100/total)
 	}
 }
+
+// TestToolHelperShipsGuideSkill 守住 tool-helper 自带说明:工具索引与
+// tool_find / tool_exec 的用法、以及「不能绕过策略、不能自调用」这两条边界
+// 必须在正文里,否则模型只能靠猜。
+func TestToolHelperShipsGuideSkill(t *testing.T) {
+	m, err := plugin.Load("../../../plugins/tool/tool-helper")
+	if err != nil {
+		t.Fatalf("读取 tool-helper 清单失败: %v", err)
+	}
+	if len(m.Skills) != 1 {
+		t.Fatalf("tool-helper 应声明一个自带技能: %+v", m.Skills)
+	}
+	abs, err := m.Skills[0].ResolvePath(m.Dir)
+	if err != nil {
+		t.Fatalf("展开技能路径失败: %v", err)
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		t.Fatalf("技能文件应真实存在(%s): %v", abs, err)
+	}
+	body := string(data)
+	for _, want := range []string{"tool_find", "tool_exec", "deny", "tool-result-cap", "上下文注入 · 工具索引"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("说明书缺少 %q:\n%s", want, body)
+		}
+	}
+}

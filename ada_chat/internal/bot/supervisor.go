@@ -142,6 +142,29 @@ type rpcBinding struct {
 	Turn  int
 	// SessionID 是宿主侧会话 id;等待唤醒登记与「完成后唤醒发起方」需要它。
 	SessionID int
+	// Ended 表示这一轮已经收尾。绑定不删:回顾在回合结束后才写记忆、才上报结果,
+	// 删掉会让 host.memory.write 认不出调用方。但结束之后只接受回顾结果,
+	// 其它晚到的更新会改写已经收尾的消息,仍然丢弃。
+	Ended bool
+}
+
+// BotForAgentSession 返回某个 agent 会话所属的机器人。宿主扩展(统一记忆)用它
+// 把「agent 侧传来的 sessionId」解析成身份;解析不到就拒绝写入,不允许匿名全局写。
+func (s *Supervisor) BotForAgentSession(id string) (int, bool) {
+	if s == nil || strings.TrimSpace(id) == "" {
+		return 0, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.instances {
+		if r == nil {
+			continue
+		}
+		if b, ok := r.rpcBindings[id]; ok {
+			return b.BotID, true
+		}
+	}
+	return 0, false
 }
 
 // NewSupervisor 用宿主设置构造进程管理(agent 路径缺省回落 ADA_BOT_RUNTIME)。
@@ -300,6 +323,11 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	}
 	if provider := strings.TrimSpace(s.app.Prefs.Provider); provider != "" {
 		env = setEnv(env, "ADA_LLM_PROVIDER", provider)
+		// 会话回顾要多调一次模型:回放 preset 默认关着它,真实供应商下才打开。
+		// 用户在插件列表里停用它仍然优先——agent 侧先应用 enable,再应用 disable。
+		if provider != "replay" {
+			env = setEnv(env, "ADA_RPC_ENABLE_PLUGINS", "retrospect")
+		}
 	}
 	if endpoint := strings.TrimSpace(s.app.Prefs.Endpoint); endpoint != "" {
 		env = setEnv(env, "ADA_LLM_ENDPOINT", endpoint)
@@ -329,7 +357,6 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	env = setEnv(env, "ADA_SKILL_BOT", s.app.BotSkillDir(b.ID))
 	// 家目录里的四个清单交给插件:agent 进程的 cwd 是**项目目录**,这些文件不在
 	// /workspace 下,所以必须给绝对路径,由 fs 的白名单放行。
-	env = setEnv(env, "ADA_RPC_MEMORY_FILE", s.app.BotMemoryFile(b.ID))
 	env = setEnv(env, "ADA_RPC_MCP_FILE", s.app.MCPFileFor(b))
 	env = setEnv(env, "ADA_RPC_TASKS_FILE", s.app.BotTasksFile(b.ID))
 	env = setEnv(env, "ADA_RPC_SCHEDULES_FILE", s.app.BotSchedulesFile(b.ID))
@@ -508,6 +535,7 @@ func (s *Supervisor) bindRPC(r *instance) {
 	r.rpc.Handle("bus.list", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcBusList(r, params)
 	})
+	s.handleMemory(r)
 	r.rpc.Handle("bus.drain", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcBusDrain(r, params)
 	})
@@ -726,8 +754,8 @@ func (s *Supervisor) rpcBotSearch(r *instance, params json.RawMessage) (any, err
 	if p.SessionID == "" {
 		return nil, errors.New("bot.search 需要 sessionId")
 	}
-	if strings.TrimSpace(p.Query) == "" {
-		return nil, errors.New("bot.search 需要 query")
+	if strings.TrimSpace(p.Query) == "" && strings.TrimSpace(p.Role) == "" {
+		return nil, errors.New("bot.search 需要 query 或 role")
 	}
 	if _, err := s.bindingBot(r, p.SessionID); err != nil {
 		return nil, err
@@ -1124,8 +1152,9 @@ func applyBotEnv(env []string, extra map[string]string) []string {
 var reservedBotEnv = map[string]bool{
 	EnvName: true, EnvModel: true,
 	EnvInstruction: true, EnvWorkspace: true, EnvPermission: true, "ADA_GO_AGENT_PRESET": true,
-	"ADA_RPC_MEMORY_FILE": true, "ADA_RPC_DISABLE_PLUGINS": true,
-	"ADA_RPC_PLUGIN_DIRS": true, "ADA_RPC_MCP_FILE": true,
+	"ADA_RPC_DISABLE_PLUGINS": true,
+	"ADA_RPC_ENABLE_PLUGINS":  true,
+	"ADA_RPC_PLUGIN_DIRS":     true, "ADA_RPC_MCP_FILE": true,
 }
 
 func setEnv(env []string, key, value string) []string {
@@ -1198,6 +1227,10 @@ func (s *Supervisor) finalizeTurns(r *instance, reason string) {
 	s.mu.Lock()
 	bindings := make([]rpcBinding, 0, len(r.rpcBindings))
 	for _, b := range r.rpcBindings {
+		if b.Ended {
+			// 已收尾的轮次不再报失败(进程退出时它们本来就已经完成)。
+			continue
+		}
 		bindings = append(bindings, b)
 	}
 	cancels := make([]context.CancelFunc, 0, len(r.rpcTurns))
@@ -1397,7 +1430,10 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 
 		s.mu.Lock()
 		if bind, ok := r.rpcBindings[session]; ok && bind.Turn == turn {
-			delete(r.rpcBindings, session)
+			// 绑定保留并标记收尾:回顾要在这之后才写记忆、上报结果,
+			// 身份(host.memory.*)与迟到的那一条 control/update 都还要用它。
+			bind.Ended = true
+			r.rpcBindings[session] = bind
 		}
 		delete(r.rpcTurns, turn)
 		s.mu.Unlock()

@@ -64,7 +64,7 @@
 | 静态能力授权 | `plugins/provider/caps-static`,`platform/caps/` | `caps`(7)、`caps-static`(1) | 安装根按 index trust 回填;普通磁盘目录 third-party |
 | 调用点强制 | `policy/caps-gate` | `caps-gate`(4) | fs/shell 调用点 |
 | C13 拒绝矩阵 | `platform/securitytest` | `TestFSMatrix`、`TestFSNoCapDenied`、`TestShellMatrix` | 覆盖 fs/shell;caps 拒绝已入审计;通用 payload 脱敏待补 |
-| C14 会话回顾与记忆 | `plugins/core/retrospect`(TS,单插件)、`agent/turn-end`、`platform/bridge`(`ada:llm` + 后台监听) | `bridge.TestJSSessionRetrospect`(判定→写文件→召回)、`bridge.TestBackground*`(后台监听按时返回/超时取消)、`ada plan --preset examples/retrospect/preset.json` | 事件文本截断在 4000 字;回顾后台串行、进程退出会丢;不走 `llm/request` waterfall(bridge 层文档说明);Go 驱动已删除 |
+| C14 会话回顾与记忆 | `plugins/core/retrospect`(TS,单插件)、`agent/turn-end`、`platform/bridge`(`ada:llm` + 后台监听) | `bridge.TestJSSessionRetrospect*`(判定→写宿主统一记忆、短对话跳过、无宿主记忆时禁用)、`bridge.TestBackground*`(后台监听按时返回/超时取消)、`ada plan --preset examples/retrospect/preset.json` | 事件文本截断在 4000 字;回顾后台串行、进程退出会丢;不走 `llm/request` waterfall(bridge 层文档说明);没有 `host.memory.*` 的宿主装配期关闭;Go 驱动已删除 |
 | ~~网络升级审批~~ | ~~`policy/net-guard`~~ | 已移除 | ADR 0012:网络不再有受控 seam |
 
 ### 2.3 网络与 secret
@@ -147,4 +147,3 @@ go run ./cmd/ada agent --preset examples/workspace/workspace.preset.json --works
 4. **无剩余安全 P0**;M5 剩余 OS 级沙箱与真实桌面窗口(ADR 0001)。
 
 前两项记录在 [ADR 0001](adr/0001-deferred-m5-scope.md),复议日期 2027-01-15;在此之前 **不得宣称 M5 完成**。
-

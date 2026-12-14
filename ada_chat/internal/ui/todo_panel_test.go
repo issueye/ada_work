@@ -4,7 +4,7 @@ package ui_test
 //
 // 迁移带来的行为变化要守住:宿主不再替它判断「当前会话有没有计划」,
 // 而是由 TodoCard 自己按 total > 0 决定渲染 —— 没有计划时必须整卡消失,
-// 否则每个没跑过计划的会话右上角都会挂着一个「任务 0/0」的空胶囊。
+// 否则每个没跑过计划的会话右侧栏里都会挂着一个「任务 0/0」的空胶囊。
 
 import (
 	"testing"
@@ -61,4 +61,5 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 	if n := countText(tt, "任务"); n == 0 {
 		t.Fatalf("有计划时应画出任务卡(没找到「任务」): %v", tt.Texts())
 	}
+	shot(t, tt, "todo-card-in-caps-sidebar.png")
 }

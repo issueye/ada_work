@@ -324,7 +324,7 @@ try {
         "agent-loop", "plan", "compaction-basic", "fs-local", "llm-replay",
         "seam-fs", "seam-llm", "seam-prompts", "seam-session", "seam-tools",
         "session-jsonl", "session-memory", "session-stats", "system-prompt",
-        "text-helper", "memory-helper", "task-helper", "tool-helper", "schedule-helper"
+        "text-helper", "task-helper", "tool-helper", "schedule-helper"
     )
     # shell 栈只在 agent preset 里打开;workspace preset 保持无命令执行。
     $shellAllow = @(
@@ -420,8 +420,6 @@ try {
         "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
         # http_search 的 DeepSeek key 走 seam/secrets:allow 只放这一个名字,其它 secret 仍读不到。
         "secrets-env" = @{ allow = @("DEEPSEEK_API_KEY") }
-        # 记忆工具默认随包启用;模型需要知道什么时候写入/检索/忘记。
-        "memory-helper" = @{ autoRecall = $true }
         # 技能清单随每次请求注入:新会话开局就能看到技能名与描述,细节仍按需 skill_show;
         # 注入只改请求、不写 session,所以每轮都带(与 memory autoRecall 同语义)。
         "skill-helper" = @{ autoInject = $true }
@@ -431,7 +429,7 @@ try {
         # 这是「重试机制」的第一层,RPC/RPC 的整轮时长策略是第二层。
         "llm-retry" = @{ maxRetries = 2; baseDelayMs = 500; maxDelayMs = 4000 }
         "system-prompt" = @{
-            tools = "长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n计划:
+            tools = "计划:
 - 多步骤任务先 plan_set 建计划;
 - 推进到某一步时用 plan_update 更新状态与结果;
 - 需要复述当前计划用 plan_show。
@@ -474,9 +472,8 @@ try {
             }
             "fs-local" = @{ workspace = ""; tmp = "workspace/.ada-tmp" }
             "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
-            "memory-helper" = @{ autoRecall = $true }
             "system-prompt" = @{
-                tools = "长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n计划:
+                tools = "计划:
 - 多步骤任务先 plan_set 建计划;
 - 推进到某一步时用 plan_update 更新状态与结果;
 - 需要复述当前计划用 plan_show。
@@ -514,6 +511,8 @@ try {
     # computer 截屏只进桌面线:agent-release 没有审批通道,computer-guard 会恒拒绝。
     $rpcAllow = $agentAllow + @(
         "agent-control", "seam-host", "seam-approval", "bot-helper", "bus-helper", "team-helper",
+        # 记忆是宿主能力(host.memory.*):只在有桌面宿主的 preset 里启用。
+        "memory-helper",
         # 机器人任务编排只能在桌面宿主里跑(派活走 team.assign,成员来自项目组),
         # 所以它跟 seam-host 一起只进 rpc-release,不进通用 agent preset。
         "workflow-helper",
@@ -531,8 +530,10 @@ try {
     foreach ($key in $agentPatch["system-prompt"].Keys) {
         $rpcSystemPrompt[$key] = $agentPatch["system-prompt"][$key]
     }
-    $rpcSystemPrompt.tools = $rpcSystemPrompt.tools + "`n屏幕:`n- 用户问「屏幕上是什么」或需要看界面时,先 computer_displays 选屏,再 computer_screenshot;首次会请求授权(完全权限档除外)。`n- 小字看不清时用 region 只截关心的区域(物理像素,原点在所选显示器左上角),局部不会被缩小。`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。`n消息总线:`n- 需要广播事件或订阅别人的事件时用 bus_publish / bus_subscribe / bus_list;主题、模式与限制见 bus_guide。默认 pull:消息在下一次模型请求末尾出现,不额外开一轮;要立刻处理才用 auto(有频率上限)。不要发布 sys/*、不要订阅别人的 bot/<id>/inbox;订阅有数量上限,发布有频率上限。`n- 给另一个机器人发消息优先用 bus_send(兼容 bot_send);await:true 时对方完成后会唤醒你。"
+    $rpcSystemPrompt.tools = "长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n" + $rpcSystemPrompt.tools + "`n屏幕:`n- 用户问「屏幕上是什么」或需要看界面时,先 computer_displays 选屏,再 computer_screenshot;首次会请求授权(完全权限档除外)。`n- 小字看不清时用 region 只截关心的区域(物理像素,原点在所选显示器左上角),局部不会被缩小。`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。`n消息总线:`n- 需要广播事件或订阅别人的事件时用 bus_publish / bus_subscribe / bus_list;主题、模式与限制见 bus_guide。默认 pull:消息在下一次模型请求末尾出现,不额外开一轮;要立刻处理才用 auto(有频率上限)。不要发布 sys/*、不要订阅别人的 bot/<id>/inbox;订阅有数量上限,发布有频率上限。`n- 给另一个机器人发消息优先用 bus_send(兼容 bot_send);await:true 时对方完成后会唤醒你。"
     $rpcPatch["system-prompt"] = $rpcSystemPrompt
+    # 记忆是宿主能力:只在有桌面宿主的 rpc preset 里打开自动召回。
+    $rpcPatch["memory-helper"] = @{ autoRecall = $true }
     # 每个会话首次截屏问一次;桌面端「完全权限」档由 computer-guard 直接放行。
     $rpcPatch["computer-guard"] = @{ approval = "session" }
     $rpcPreset = [ordered]@{

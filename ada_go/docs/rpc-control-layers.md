@@ -115,6 +115,7 @@ type Update struct {
 | `tool/progress` | `{callId,text,details}` | 工具执行中的进度，状态仍是 `in_progress` |
 | `usage` | `TurnUsage` | 一轮进行中的用量快照 |
 | `context/injected` | `{source,text}` | agent 侧已把这段上下文并入请求（见 §5） |
+| `retrospect/result` | `{action,written,reason,kinds}` | 一轮结束后的会话回顾判定；桌面落成该轮助手消息下的「回顾」行，跳过也要上报（否则界面与没启用无法区分） |
 | 会话事件类型 | 原 session 事件 `data` | `assistant/message`、`tool/call`、`tool/result`、`turn/start`、`turn/end`、`step/start`、`step/end`、`compact/summary`、`error`、`plugin:plan/updated` 等 |
 
 `control.Update.Kind` 不再有旧协议时代的 `rpcmap.controlPlaneKinds` 黑名单：
@@ -286,7 +287,7 @@ hello → session.create → session.cancel → session.list。
 go test ./plugins/seam/control ./plugins/provider/control-rpc ./plugins/core/agent-control
 go test -race ./plugins/seam/control ./plugins/provider/control-rpc ./plugins/core/agent-control
 go test -run TestRPCServe -v ./platform/host/cli
-go test ./platform/bridge -run "TestToolIndex|TestRetrospectRecallSitsAtTail" -v
+go test ./platform/bridge -run "TestToolIndex|TestCachePrefixStableAcrossQuestions" -v
 ```
 
 - `control_test.go`：方法集、`hello`、`cancel` 返回值、`load` 带历史；

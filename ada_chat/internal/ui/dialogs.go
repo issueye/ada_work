@@ -21,8 +21,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
-	"github.com/issueye/ada_t/plugin"
-
 	"ada_chat/internal/app"
 )
 
@@ -56,19 +54,9 @@ func (u *UI) providerDialog(c *mui.Context) {
 
 func (u *UI) settingsDialog(c *mui.Context) {
 	ok := feedback.Modal(c, &u.settingsUp, feedback.ModalProps{
-		Title: "设置", Width: 560, OkText: "保存", CancelText: "取消",
+		Title: "设置", Width: 920, OkText: "保存", CancelText: "取消",
 	}, func() {
 		u.generalPane(c)
-		if u.hasPluginSlot(plugin.SlotSettingsTab) {
-			mui.Column(c).PaddingY(8).Children(func() { u.pluginSettingsPane(c) })
-		}
-		// 版本号放在设置页末尾:用户报问题时要能说清自己跑的是哪一版,
-		// 而顶部标题栏只显示「本地」。
-		mui.Row(c).PaddingY(6).Gap(6).AlignItems(mui.Center).Children(func() {
-			mui.Icon(c, lucide.Info()).FontSize(12).TextColor(theme.TokensOf(c).TextTertiary)
-			mui.Text(c, "Ada Chat "+app.VersionText()).
-				FontSize(11).TextColor(theme.TokensOf(c).TextTertiary)
-		})
 	})
 	if ok {
 		u.savePrefs(c, "general")
@@ -249,6 +237,11 @@ func (u *UI) checkProvider(c *mui.Context, v *app.Prefs) bool {
 // fieldError 把错误挂到表单字段上并重画这一帧:弹窗保持打开,错误显示在字段下。
 func (u *UI) fieldError(c *mui.Context, name, msg string) {
 	u.settings.SetError(name, msg)
+	// 字段可能不在当前这一页:把左栏切到它所在的大项,否则用户看不到错误。
+	switch name {
+	case "homeroot", "botroot", "idle":
+		u.settingsTab = settingsTabRobot
+	}
 	c.Invalidate()
 }
 
@@ -275,79 +268,6 @@ func (u *UI) agentPane(c *mui.Context) {
 				Value: f.Values.AgentPreset,
 			}, func() {
 				u.settingsPath(c, &f.Values.AgentPreset, "preset", "Agent preset", "选择 rpc preset")
-			})
-		})
-	})
-}
-
-func (u *UI) generalPane(c *mui.Context) {
-	f := u.settings
-	form.View(c, f, form.Props[app.Prefs]{
-		Variant: form.Borderless, Layout: form.Vertical, Gap: 8,
-	}, func() {
-		form.Group(c, f, form.GroupProps{Title: "个人资料", Fixed: true}, func() {
-			form.Field(c, f, form.FieldProps{
-				Name: "name", Label: "显示名称",
-				Desc:  "显示在你发送的消息旁",
-				Value: f.Values.Name,
-			}, func() {
-				stretch(c, func() {
-					field.Input(c, &f.Values.Name, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "你的名字",
-					}).Label("显示名称")
-				})
-			})
-		})
-		form.Group(c, f, form.GroupProps{Title: "机器人", Fixed: true}, func() {
-			form.Field(c, f, form.FieldProps{
-				Name: "homeroot", Label: "数据目录",
-				Desc:  "技能、长期记忆、MCP、任务清单的家目录根；留空用 " + u.App.HomeRoot(),
-				Value: f.Values.HomeRoot,
-			}, func() {
-				u.settingsDirPath(c, &f.Values.HomeRoot, "homeroot", "数据目录", "留空使用 "+u.App.HomeRoot())
-			})
-			form.Field(c, f, form.FieldProps{
-				Name: "botroot", Label: "机器人根目录",
-				Desc:  "导入机器人时在它下面按名字新建项目目录；留空用配置目录旁的 bots",
-				Value: f.Values.BotRoot,
-			}, func() {
-				u.settingsDirPath(c, &f.Values.BotRoot, "botroot", "机器人根目录", "留空使用默认目录")
-			})
-			form.Field(c, f, form.FieldProps{
-				Name: "idle", Label: "无进展中断",
-				Desc:  "机器人多久没有任何进展(事件/工具/审批)就中止这一轮；留空用默认 10 分钟，填 1–60",
-				Value: u.idleDraft,
-			}, func() {
-				stretch(c, func() {
-					field.Input(c, &u.idleDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "10",
-					}).Label("无进展中断(分钟)")
-				})
-			})
-		})
-		form.Group(c, f, form.GroupProps{Title: "输入", Fixed: true}, func() {
-			form.Group(c, f, form.GroupProps{Title: "外观", Fixed: true}, func() {
-				form.Field(c, f, form.FieldProps{
-					Name: "theme", Label: "外观",
-					Desc:  "跟随系统,或固定浅色/深色",
-					Value: f.Values.Theme,
-				}, func() {
-					field.Select(c, &f.Values.Theme, field.SelectProps{
-						Variant: field.InputOutlined,
-						Options: []field.SelectOption{
-							{Value: "", Label: "跟随系统", Icon: lucide.Monitor()},
-							{Value: "light", Label: "浅色", Icon: lucide.Sun()},
-							{Value: "dark", Label: "深色", Icon: lucide.Moon()},
-						},
-					}).Label("外观")
-				})
-			})
-			form.Field(c, f, form.FieldProps{
-				Name: "enter", Label: "Enter 发送",
-				Desc:  "关闭后 Enter 换行，用 Cmd 或 Ctrl + Enter 发送",
-				Value: f.Values.EnterToSend,
-			}, func() {
-				choiceSwitch(c, &f.Values.EnterToSend, "Enter 发送")
 			})
 		})
 	})

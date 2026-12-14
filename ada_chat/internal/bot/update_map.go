@@ -41,6 +41,11 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 	if !ok {
 		return
 	}
+	// 回合结束后继续接受「回顾结果」:它在回合收尾之后才回来。
+	// 其它更新属于已结束的那一轮,晚到会改写已经收尾的消息,仍然丢弃。
+	if bind.Ended != (u.Kind == control.UpdateReview) {
+		return
+	}
 	switch u.Kind {
 	case control.UpdateAssistantDelta:
 		if text := deltaText(u.Data); text != "" {
@@ -83,6 +88,13 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 			s.app.NoteAgentContext(bind.BotID, bind.Turn, app.InjectedContext{
 				Source: in.Source, Text: clipContextText(in.Text),
 			})
+		}
+	case control.UpdateReview:
+		// 会话回顾在回合结束后才回来:落成这一轮助手消息下的一行,
+		// 「记住几条」与「为什么没记」都要看得见。
+		var review app.ReviewInfo
+		if json.Unmarshal(u.Data, &review) == nil && strings.TrimSpace(review.Action) != "" {
+			s.app.NoteReview(bind.BotID, bind.Turn, review)
 		}
 	case planseam.EventUpdated:
 		if todo, ok := planTodo(u.Data); ok {

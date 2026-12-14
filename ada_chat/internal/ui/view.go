@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/memory"
 	"ada_chat/internal/plugins"
 )
 
@@ -215,9 +216,9 @@ type UI struct {
 	archiveOpen bool
 	// pending 是列表行发起的改动，等列表建完再执行。
 	pending func()
-	// capsOpen 是对话区右上角「能力」悬浮面板的展开状态;默认展开。
+	// capsOpen 是对话区右侧「能力」栏的展开状态;默认展开,开关在标题栏右上角。
 	capsOpen bool
-	// capsLists 按类目(工具/技能/插件)保存名字列表的展开状态。
+	// capsLists 按类目(工具/技能/插件)保存明细的展开状态;默认都展开。
 	capsLists map[string]*bool
 
 	// pluginTrayUp 是左侧插件抽屉的开合;pluginTrayFocus 是「从抽屉进入插件」时
@@ -225,13 +226,32 @@ type UI struct {
 	pluginTrayUp    bool
 	pluginTrayFocus string
 
+	// settingsTab 是常规设置左栏选中的大项(见 settings_pane.go)。
+	settingsTab int
+
+	// memoryPage 是宿主「记忆」整页(查看/搜索/删除统一记忆)。
+	memoryPage  bool
+	memQuery    string
+	memScope    string
+	memAll      []memory.Record
+	memErr      string
+	memDeleteID string
+	memDeleteUp bool
+
+	// onboardActive 表示当前在首次引导页;onboard 是它的草稿,onboardErr 是校验错误,
+	// onboardStep 是当前步号(0..onboardSteps-1)。
+	onboardActive bool
+	onboardStep   int
+	onboard       onboardDraft
+	onboardErr    string
+
 	// Plugins 是插件宿主（可空：没有插件时界面与原来完全一致）。
 	Plugins *plugins.Host
 }
 
 // New 把视图接到一份应用状态上。
 func New(a *app.App) *UI {
-	return &UI{
+	u := &UI{
 		App:           a,
 		sidebarWidth:  sidebarDefault,
 		sidebarOpen:   true,
@@ -245,6 +265,12 @@ func New(a *app.App) *UI {
 		teamCollapsed: map[int]bool{},
 		processOpen:   map[int]bool{},
 	}
+	// 第一次启动且还没有机器人:先看引导页。已有机器人的老用户不打扰。
+	u.onboardActive = a.NeedsOnboarding()
+	if u.onboardActive {
+		u.startOnboarding()
+	}
+	return u
 }
 
 // SetDispatch 让目录选择这类异步 UI 改动回到 UI 线程。
@@ -277,11 +303,26 @@ func (u *UI) Root(c *mui.Context) {
 	}
 	page.Children(func() {
 		u.titleBar(c)
+		if u.onboardActive {
+			// 引导页占满主区:此时还没有任何机器人/会话可看,侧栏是空的。
+			// 但标题栏的齿轮仍要能用——设置弹窗照样画在引导页上面。
+			u.onboardingPage(c, tk)
+			u.settingsDialog(c)
+			u.agentDialog(c)
+			u.providerDialog(c)
+			u.flushNotices(c)
+			u.flushBundleToast(c)
+			return
+		}
 		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
 			u.sidebar(c)
 			// 宿主自绘的整页优先于插件页:插件列表不能被别的插件盖掉。
 			if u.pluginListPage {
 				u.pluginListPageView(c)
+				return
+			}
+			if u.memoryPage {
+				u.memoryPageView(c, tk)
 				return
 			}
 			// 整页槽位:有插件占着 page.main 时,主区换它的页;否则是对话。

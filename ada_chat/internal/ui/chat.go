@@ -46,13 +46,18 @@ func (u *UI) chatPanel(c *mui.Context) {
 			}
 			u.chatHeader(c, tk)
 			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-			mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {
-				u.transcript(c, tk)
-				u.scrollToEndButton(c, tk)
-				// 右上角的悬浮信息栏(任务 + 能力):Attach 不进布局,也不占消息区的高度。
-				u.sidePanels(c, tk)
+			// 标题栏铺满整张卡,下面分两列:消息 + 输入框在左,能力栏在右。
+			// 能力栏是布局的一部分,不再盖在消息上;收起时整列消失,消息区自己变宽。
+			mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
+				mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {
+						u.transcript(c, tk)
+						u.scrollToEndButton(c, tk)
+					})
+					u.composerArea(c, tk)
+				})
+				u.capsSidebar(c, tk)
 			})
-			u.composerArea(c, tk)
 		})
 }
 
@@ -118,6 +123,8 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		}
 		u.pluginSlot(c, plugin.SlotChatHeader)
 		u.conversationMenu(c, s)
+		// 能力栏的开关放在最右:它就是「右侧栏」这个图标,展开时正好在栏顶。
+		u.capsToggle(c, tk)
 	}
 	u.conversationHeader(c, tk, h)
 }
@@ -248,6 +255,33 @@ func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
 	}
 	// 「回到底部」只在列表被滚离末尾时出现；AtEnd 读的是上一帧的布局结果。
 	u.scrollAway = len(msgs) > 0 && !u.chatList.AtEnd()
+	// 消息级插件实例按可见消息挂载:滚出视口一段时间的回收掉。
+	if u.Plugins != nil {
+		u.Plugins.SweepMessageSlots()
+	}
+}
+
+// messageFooter 把消息级插件槽位(message.renderer)画在这一条助手消息下面。
+//
+// props 是这条消息自己的数据:插件按 key 拿到独立实例,不必向宿主查「当前是哪条」。
+// 只传稳定字段(id / 角色 / 回顾结果):正文每帧都在变,传进来会让实例每帧重建。
+func (u *UI) messageFooter(c *mui.Context, m *app.Message) {
+	if u.Plugins == nil || m.Streaming || !u.hasPluginSlot(plugin.SlotMessageRenderer) {
+		return
+	}
+	u.Plugins.DrawMessage(c, plugin.SlotMessageRenderer, strconv.Itoa(m.ID), map[string]any{
+		"messageId": m.ID,
+		"role":      roleName(m.Role),
+		"review":    m.Review,
+	})
+}
+
+// roleName 把消息角色折成插件能认的稳定字符串(与 manifest 文案无关)。
+func roleName(r app.Role) string {
+	if r == app.RoleUser {
+		return "user"
+	}
+	return "assistant"
 }
 
 // scrollToEndButton 是消息区底部中央的浮动按钮:列表不在末尾时出现,点击回到底部。
@@ -360,6 +394,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 			if m.Retry != nil {
 				u.retryStatus(c, m.Retry)
 			}
+			u.messageFooter(c, m)
 			if !m.Streaming && !view.ReadOnly {
 				u.messageActions(c, m)
 			}

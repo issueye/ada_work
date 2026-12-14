@@ -34,12 +34,11 @@
 | 技能清单 / `always` 技能正文 | 改技能才变 | `insertSystemSection` | 首条 system 之后 |
 | 工具索引 | 改 preset 才变 | `insertSystemSection` | 首条 system 之后 |
 | 计划(`plan`) | 每次 `plan_update` 才变 | `render` 末尾 | 历史之后 |
-| 记忆召回 / 后台结果 / 会话回顾 / 总线 pull | 每轮都可能变 | `appendSystemSection` | 请求最末尾 |
+| 记忆召回 / 后台结果 / 总线 pull | 每轮都可能变 | `appendSystemSection` | 请求最末尾 |
 
 不变量:**历史 append-only**;除 compaction 之外没有任何一步会重写已有消息。
 对应的回归用例:`platform/bridge/TestCachePrefixStableAcrossQuestions`、
-`TestVolatileInjectionsSitAtTail`、`TestRetrospectRecallSitsAtTail`、
-`TestPlanInjectedAtTail`。
+`TestVolatileInjectionsSitAtTail`、`TestPlanInjectedAtTail`。
 
 ## 3. 实测(2026-12-12 ~ 12-13,本机 `deepseek-flash`)
 
@@ -165,7 +164,7 @@ go test ./plugins/policy/tool-result-cap -v
 go test ./platform/bridge -run 'TestToolResultCapPolicy|TestReadFilePaging|TestSearchFilesClipsLongLines' -v
 
 # 前缀位置约定(缓存能命中的前提)
-go test ./platform/bridge -run 'TestCachePrefixStableAcrossQuestions|TestVolatileInjectionsSitAtTail|TestRetrospectRecallSitsAtTail|TestPlanInjectedAtTail' -v
+go test ./platform/bridge -run 'TestCachePrefixStableAcrossQuestions|TestVolatileInjectionsSitAtTail|TestPlanInjectedAtTail' -v
 ```
 
 真实端点上的对比实验:准备两个只放同一份大文件的工作区,用旧/新二进制各跑一遍
