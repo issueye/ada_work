@@ -100,15 +100,15 @@ func (u *UI) capsSections(c *mui.Context, tk *theme.Tokens) {
 	if bot.Caps != nil {
 		tools, plugins = len(bot.Caps.Tools), len(bot.Caps.Plugins)
 	}
-	u.capsSection(c, tk, "工具", lucide.Wrench(), tools,
+	u.capsSection(c, tk, "tools", "工具", lucide.Wrench(), tools,
 		nameItems(toolNames(bot)),
 		"agent 在 RPC initialize 里报告的工具;机器人没启动时显示「—」",
 		"这个机器人还没有工具。")
-	u.capsSection(c, tk, "技能", lucide.Sparkles(), len(u.App.SkillsForBot(bot)),
+	u.capsSection(c, tk, "skills", "技能", lucide.Sparkles(), len(u.App.SkillsForBot(bot)),
 		skillItems(u.App.SkillsForBot(bot)),
 		"扫描工作区的 skills/、.ada/skills,以及组家目录与机器人家目录的 skills/;每个含 SKILL.md 的目录算一个",
 		"没有技能:工作区没有 skills/ 目录,或下面没有 SKILL.md。")
-	u.capsSection(c, tk, "插件", lucide.Puzzle(), plugins,
+	u.capsSection(c, tk, "plugins", "插件", lucide.Puzzle(), plugins,
 		nameItems(pluginNames(bot)),
 		"agent 进程装配的插件(fiber);机器人没启动时显示「—」",
 		"这个机器人没有装配插件。")
@@ -121,9 +121,18 @@ type capItem struct {
 }
 
 // capsSection 是一个类目:标题行(图标、名字、数量)加一列明细。
-func (u *UI) capsSection(c *mui.Context, tk *theme.Tokens, label string, icon *mui.SVG, count int, items []capItem, hint, empty string) {
+//
+// 标题行本身是开关:点一下收起该类目的明细,再点展开。收起的意义是「三行就看完
+// 有哪些东西」——工具几十个时,把工具折起来才能一眼看到技能与插件的数量。
+func (u *UI) capsSection(c *mui.Context, tk *theme.Tokens, key, label string, icon *mui.SVG, count int, items []capItem, hint, empty string) {
+	open := u.capsSectionOpen(key)
 	mui.Column(c).Gap(6).Children(func() {
-		head := mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+		head := mui.ButtonBase(c).Label(label).Row().FillWidth().Gap(6).AlignItems(mui.Center).
+			Padding(2, 4, 2, 2).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
+		if head.Hovered() {
+			head.Background(tk.FillTertiary)
+		}
+		head.Children(func() {
 			mui.Icon(c, icon).FontSize(13).TextColor(tk.TextTertiary)
 			mui.Text(c, label).FontSize(12).FontWeight(600).TextColor(tk.TextSecondary)
 			mui.Spacer(c)
@@ -132,14 +141,28 @@ func (u *UI) capsSection(c *mui.Context, tk *theme.Tokens, label string, icon *m
 				counter = strconv.Itoa(count)
 			}
 			display.Text(c, counter, display.TextProps{FontSize: 11, Strong: count > 0})
+			// 没有明细可折时不给箭头:点了也不会有变化。
+			if len(items) > 0 {
+				chevron := mui.Icon(c, lucide.ChevronDown()).FontSize(12).TextColor(tk.TextTertiary)
+				if *open {
+					chevron.Rotate(180)
+				} else {
+					chevron.Rotate(0)
+				}
+			}
 		})
 		overlay.Tooltip(c, head, hint, overlay.TooltipProps{})
+		if len(items) > 0 && head.Clicked() {
+			*open = !*open
+		}
 		switch {
 		case count < 0:
 			// 没报告就是未知:说明为什么未知,而不是假装 0。
 			u.capsNote(c, tk, "机器人没报告能力:它没启动,或者对端不是 ada。")
 		case len(items) == 0:
 			u.capsNote(c, tk, empty)
+		case !*open:
+			// 收起:只留标题行与数量,不发灰也不占位。
 		default:
 			mui.Scroll(c).MaxHeight(capsListMaxHeight).Children(func() {
 				mui.Column(c).Gap(7).Padding(0, 2, 6, 0).Children(func() {
@@ -164,6 +187,19 @@ func (u *UI) capsItem(c *mui.Context, tk *theme.Tokens, it capItem) {
 
 func (u *UI) capsNote(c *mui.Context, tk *theme.Tokens, text string) {
 	mui.Text(c, text).FontSize(11).LineHeight(1.45).TextColor(tk.TextTertiary)
+}
+
+// capsSectionOpen 返回某个类目的展开状态;默认展开,与整栏默认展开一致。
+func (u *UI) capsSectionOpen(key string) *bool {
+	if u.capsLists == nil {
+		u.capsLists = map[string]*bool{}
+	}
+	if p, ok := u.capsLists[key]; ok {
+		return p
+	}
+	open := true
+	u.capsLists[key] = &open
+	return &open
 }
 
 // nameItems 把工具/插件名包成条目。

@@ -136,6 +136,40 @@ func TestCapsSidebarSkillScope(t *testing.T) {
 	}
 }
 
+// TestCapsSectionCollapses 守住每个类目都能单独收起、再展开:
+// 收起「技能」后只剩标题与数量,工具与插件不受影响,整栏也还在。
+func TestCapsSectionCollapses(t *testing.T) {
+	_, tt := capsApp(t)
+
+	if err := tt.Click("技能"); err != nil {
+		t.Fatalf("点技能类目失败: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("GitHub Trending"); ok {
+		t.Fatalf("收起后不该再列出技能\n文本: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("2"); !ok {
+		t.Fatalf("收起后数量仍要显示\n文本: %v", tt.Texts())
+	}
+	// 别的类目与整栏都不受影响。
+	for _, want := range []string{"read_file", "fs-local", "能力"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("收起技能不该影响 %q\n文本: %v", want, tt.Texts())
+		}
+	}
+	shot(t, tt, "caps-section-collapsed.png")
+
+	if err := tt.Click("技能"); err != nil {
+		t.Fatalf("再点技能类目失败: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("GitHub Trending"); !ok {
+		t.Fatalf("再点一次应展开技能\n文本: %v", tt.Texts())
+	}
+}
+
 // TestCapsSidebarUnknownWithoutAgent 守住「对端没报告能力」的显示:没有 Caps 时
 // 工具与插件显示「—」并说明原因,不假装 0;技能仍然可以统计(它是工作区数据)。
 func TestCapsSidebarUnknownWithoutAgent(t *testing.T) {

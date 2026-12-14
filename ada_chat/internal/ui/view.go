@@ -218,6 +218,8 @@ type UI struct {
 	pending func()
 	// capsOpen 是对话区右侧「能力」栏的展开状态;默认展开,开关在标题栏右上角。
 	capsOpen bool
+	// capsLists 按类目(工具/技能/插件)保存明细的展开状态;默认都展开。
+	capsLists map[string]*bool
 
 	// pluginTrayUp 是左侧插件抽屉的开合;pluginTrayFocus 是「从抽屉进入插件」时
 	// 在插件列表页高亮的那一行(空串表示不高亮)。
