@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/memory"
 	"ada_chat/internal/plugins"
 )
 
@@ -225,6 +226,15 @@ type UI struct {
 	pluginTrayUp    bool
 	pluginTrayFocus string
 
+	// memoryPage 是宿主「记忆」整页(查看/搜索/删除统一记忆)。
+	memoryPage  bool
+	memQuery    string
+	memScope    string
+	memAll      []memory.Record
+	memErr      string
+	memDeleteID string
+	memDeleteUp bool
+
 	// onboardActive 表示当前在首次引导页;onboard 是它的草稿,onboardErr 是校验错误,
 	// onboardStep 是当前步号(0..onboardSteps-1)。
 	onboardActive bool
@@ -306,6 +316,10 @@ func (u *UI) Root(c *mui.Context) {
 			// 宿主自绘的整页优先于插件页:插件列表不能被别的插件盖掉。
 			if u.pluginListPage {
 				u.pluginListPageView(c)
+				return
+			}
+			if u.memoryPage {
+				u.memoryPageView(c, tk)
 				return
 			}
 			// 整页槽位:有插件占着 page.main 时,主区换它的页;否则是对话。
