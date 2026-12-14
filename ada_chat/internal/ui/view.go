@@ -216,8 +216,10 @@ type UI struct {
 	pluginTrayUp    bool
 	pluginTrayFocus string
 
-	// onboardActive 表示当前在首次引导页;onboard 是它的草稿,onboardErr 是校验错误。
+	// onboardActive 表示当前在首次引导页;onboard 是它的草稿,onboardErr 是校验错误,
+	// onboardStep 是当前步号(0..onboardSteps-1)。
 	onboardActive bool
+	onboardStep   int
 	onboard       onboardDraft
 	onboardErr    string
 
