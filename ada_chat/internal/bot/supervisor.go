@@ -348,7 +348,6 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	env = setEnv(env, "ADA_SKILL_BOT", s.app.BotSkillDir(b.ID))
 	// 家目录里的四个清单交给插件:agent 进程的 cwd 是**项目目录**,这些文件不在
 	// /workspace 下,所以必须给绝对路径,由 fs 的白名单放行。
-	env = setEnv(env, "ADA_RPC_MEMORY_FILE", s.app.BotMemoryFile(b.ID))
 	env = setEnv(env, "ADA_RPC_MCP_FILE", s.app.MCPFileFor(b))
 	env = setEnv(env, "ADA_RPC_TASKS_FILE", s.app.BotTasksFile(b.ID))
 	env = setEnv(env, "ADA_RPC_SCHEDULES_FILE", s.app.BotSchedulesFile(b.ID))
@@ -1144,7 +1143,7 @@ func applyBotEnv(env []string, extra map[string]string) []string {
 var reservedBotEnv = map[string]bool{
 	EnvName: true, EnvModel: true,
 	EnvInstruction: true, EnvWorkspace: true, EnvPermission: true, "ADA_GO_AGENT_PRESET": true,
-	"ADA_RPC_MEMORY_FILE": true, "ADA_RPC_DISABLE_PLUGINS": true,
+	"ADA_RPC_DISABLE_PLUGINS": true,
 	"ADA_RPC_PLUGIN_DIRS": true, "ADA_RPC_MCP_FILE": true,
 }
 

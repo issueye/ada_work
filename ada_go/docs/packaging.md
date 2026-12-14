@@ -65,7 +65,7 @@ dist/ada-<version>-<goos>-<goarch>/
     <id>/plugin.json            # 由 builtins 自动导出的全部 Go 内置插件
     text-helper/                # TS 实现:plugin.json + plugin.ts
     shell-helper/               # TS 实现:plugin.json + plugin.ts
-    memory-helper/              # TS 实现:长期记忆(默认启用)
+    memory-helper/              # TS 入口:记忆由桌面宿主统一提供(默认启用)
     git-helper/                 # 示例脚本插件(examples/git-ts),随包但默认禁用
     task-helper/                # 示例脚本插件(examples/task-ts)
     command-helper/             # 示例脚本插件(examples/command-ts),随包但发布 preset 不启用

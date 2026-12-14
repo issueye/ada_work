@@ -13,7 +13,6 @@ package bridge_test
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +20,6 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
-	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 const (
@@ -44,9 +42,7 @@ func mountAllCachedInjectors(t *testing.T) *kernel.App {
 	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
 	mountBuiltin(t, app, "seam-llm", nil)
 
-	mountInto(t, app, "../../plugins/tool/memory-helper", map[string]any{
-		"autoRecall": true, "recallLimit": 3, "recallMaxChars": 400,
-	})
+	mountStubMemory(t, app)
 	mountInto(t, app, "../../plugins/core/retrospect", map[string]any{
 		"recallLimit": 2, "recallMaxChars": 200,
 	})
@@ -60,20 +56,6 @@ func mountAllCachedInjectors(t *testing.T) *kernel.App {
 	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"),
 		[]byte("# 工作区约定\n- 代码注释使用中文。\n"), 0o644); err != nil {
 		t.Fatalf("写 AGENTS.md 失败: %v", err)
-	}
-
-	// 长期记忆:走 memory_write(与真实路径一致)。
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := raw.(*seamtools.Registry)
-	args, _ := json.Marshal(map[string]any{
-		"text": "用户要求始终用中文回答,代码注释也用中文。",
-		"tags": []string{"preference", "中文"}, "scope": "user", "importance": 4,
-	})
-	if _, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: "memory_write", Args: args}); err != nil {
-		t.Fatalf("写入记忆失败: %v", err)
 	}
 
 	// 会话回顾记忆:直接写盘,把模型调用从这条用例里拿掉。

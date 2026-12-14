@@ -24,6 +24,22 @@
   上下文从 ~30k token 抬到 225k token，回合缓存命中率从 ~97% 掉到 40%。算法、实测数据与
   损失来源见 `ada_go/docs/prompt-cache.md`。
 
+## 未发布
+
+### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
+
+- 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +
+  倒排索引 + CJK 二元组），作用域 `global` / `bot:<id>` / `team:<id>` / `session:<id>`；
+  宿主是唯一写者，启动时一次性导入旧的 `bots/*/data/memory.json` 与 `teams/*/memory.json`
+  （原文件保留）。
+- `host.memory.*`（search/write/read/update/forget/list/stats）由 `ada_chat` 的
+  Supervisor 提供，身份从「agent 会话 → 机器人」绑定解析；agent 只能读可见作用域、
+  只能写自己的 `bot:` 作用域。
+- `memory-helper` 改为宿主客户端：不再有 `path` 配置与本地缓存；`autoRecall` 仍把
+  「【长期记忆】」追加到请求末尾。
+- **破坏性**：headless（`ada agent`）不再提供长期记忆——记忆是宿主能力；
+  `ADA_RPC_MEMORY_FILE` 与 `memory-helper.path` 移除。
+
 ## v0.2.2 — 2026-12-12
 
 ### 修复：机器人自定义提示词没有进入系统提示

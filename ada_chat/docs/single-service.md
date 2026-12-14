@@ -1,12 +1,25 @@
 # 单一服务与统一记忆：可行性设计
 
-> 状态：**设计草案（2026-12-14）**，只回答「可不可行、怎么拆、风险在哪」，不含实现。
+> 状态：**P0 已实现（2026-12-14）**：`memory.Store` 接口 + 内置文件实现 + `host.memory.*`
+> + memory-helper 客户端切换；单进程（方案 B）仍是设计。
 > 需求原话：「只通过 ada_chat 启动 agent 程序来提供单一服务，如统一的记忆系统；
 > 通过启动一个单一的二进制，所有会话的记忆进行统一管理」。
 > 归属判定：宿主生命周期与身份在 `ada_chat`；记忆能力横跨宿主与 agent，属于
 > 「宿主能力 + agent 插件」，不是内核机制（AGENTS §3 决策树第 3/6 条）。
 
-## 0. 结论（先看这个）
+## 0. 实施状态（2026-12-14 更新）
+
+- `ada_chat/internal/memory`：`Store` 接口 + `LocalStore`（原子快照、倒排索引、
+  CJK 二元组、作用域、一次性旧文件导入）。
+- `ada_chat/internal/bot/memory_host.go`：`host.memory.*` 七个方法，身份从
+  「agent 会话 → 机器人」绑定解析，agent 只能写自己的 `bot:` 作用域。
+- `memory-helper` 已改为宿主客户端：无 `path`/本地缓存；headless（`ada agent`）
+  不再提供记忆（已确认的取舍）。
+- **不兼容变更**：`memory-helper.path`、`ADA_RPC_MEMORY_FILE`、每机器人
+  `data/memory.json` 的读写路径全部移除；旧文件只做一次性导入。
+- 未做：团队记忆并入同一 Store（P1）、单进程（P2+）。
+
+## 0.1 结论（设计时的判断）
 
 | 问题 | 结论 |
 |---|---|

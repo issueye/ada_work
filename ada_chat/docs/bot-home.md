@@ -106,10 +106,10 @@
 | 注入项 | 现状 | 方案 A |
 |---|---|---|
 | `ADA_SKILL_BOT` / `_BOT_ROOT` / `ADA_BOT_ID` | `<ws>/.ada/bot-skills/<id>` | `<botHome>/skills`（`_ROOT` 可去掉） |
-| `ADA_RPC_MEMORY_FILE` | 不注入（`memory-helper` 缺省 `/workspace/.ada/memory.json`）；团队里注入 `/workspace/.ada/team/memory/private-<id>.json` | 一律注入 `<botHome>/memory.json` |
+| 记忆 | 每机器人一份 `data/memory.json` | 已改为宿主统一记忆服务（`memory.Store`），不再注入路径 |
 | `ADA_RPC_MCP_FILE` | 不注入（`mcp-client` 缺省 `.ada/mcp.json`）；团队里注入 `<ws>/.ada/mcp.json` | 一律注入 `<botHome>/mcp.json` |
 | 任务/定时任务 | TS 里硬编码 `/workspace/.ada/*.json` | 新增 `ADA_RPC_TASKS_FILE` / `ADA_RPC_SCHEDULES_FILE`，插件改成读注入的绝对路径（缺省仍是原虚拟路径） |
-| 团队个人记忆 | `/workspace/.ada/team/memory/private-<id>.json` | 同 `ADA_RPC_MEMORY_FILE`：`<botHome>/memory.json` |
+| 团队个人记忆 | `/workspace/.ada/team/memory/private-<id>.json` | 并入统一记忆（scope=`bot:<id>`） |
 | `ADA_RPC_PLUGIN_DIRS` | 团队里 `<ws>/.ada/plugins` | 追加 `<teamHome>/plugins`；项目插件仍在项目里（决策 4） |
 
 配套（必需，否则插件读不到家目录）：

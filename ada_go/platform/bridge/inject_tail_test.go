@@ -5,58 +5,20 @@ package bridge_test
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/kernel"
-	"github.com/issueye/ada_go_v2/platform/loader"
-	"github.com/issueye/ada_go_v2/platform/plugin"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
-	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-// mountVolatileInjectors 挂上 memory-helper(autoRecall),并写一条记忆。
+// mountVolatileInjectors 挂上易变注入替身(固定记忆段)。
+// 记忆本身已改由宿主统一服务提供,这里只验证「易变块排在历史之后」。
 func mountVolatileInjectors(t *testing.T) *kernel.App {
 	t.Helper()
-	dir := t.TempDir()
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
-
-	manifest, err := plugin.Load("../../plugins/tool/memory-helper")
-	if err != nil {
-		t.Fatalf("读取 memory-helper 清单失败: %v", err)
-	}
-	p, err := loader.Lookup(loader.Options{Go: builtins.Plugins()})(manifest)
-	if err != nil {
-		t.Fatalf("构造 memory-helper 失败: %v", err)
-	}
-	f, err := app.Plugin(p, kernel.NewConfig(map[string]any{
-		"autoRecall": true, "recallLimit": 3, "recallMaxChars": 400,
-	}))
-	if err != nil {
-		t.Fatalf("挂载 memory-helper 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("memory-helper 未就绪: %v", err)
-	}
-
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := raw.(*seamtools.Registry)
-	args, _ := json.Marshal(map[string]any{
-		"text": "用户偏好中文回答,代码注释也使用中文。", "tags": []string{"preference"},
-		"scope": "user", "importance": 4,
-	})
-	if _, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: "memory_write", Args: args}); err != nil {
-		t.Fatalf("写入记忆失败: %v", err)
-	}
+	mountStubMemory(t, app)
 	return app
 }
 
