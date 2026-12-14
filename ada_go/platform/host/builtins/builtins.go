@@ -8,7 +8,6 @@ import (
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	controlgo "github.com/issueye/ada_go_v2/plugins/core/agent-control"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
-	approvalgate "github.com/issueye/ada_go_v2/plugins/policy/approval-gate"
 	auditlog "github.com/issueye/ada_go_v2/plugins/policy/audit-log"
 	capsgate "github.com/issueye/ada_go_v2/plugins/policy/caps-gate"
 	computerguard "github.com/issueye/ada_go_v2/plugins/policy/computer-guard"
@@ -67,7 +66,6 @@ func Plugins() map[string]func() kernel.Plugin {
 		"agent-loop":      agentloop.Plugin,
 		"agent-control":   controlgo.Plugin,
 		"session-stats":   sessionstats.Plugin,
-		"approval-gate":   approvalgate.Plugin,
 		"audit-log":       auditlog.Plugin,
 		"llm-retry":       llmretry.Plugin,
 		"seam-host":       seamhost.Plugin,

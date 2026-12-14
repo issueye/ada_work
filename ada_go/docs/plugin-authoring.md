@@ -194,6 +194,7 @@ export function apply(ctx, config) {
   `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history）、
   `ada:store`、`ada:prompt`（section：注册一条系统提示 section；hasSystemSection 判断；insertSystemSection 插在首条 system 之后（稳定内容）；appendSystemSection 追加到请求末尾、同名段原位替换（易变内容））、
   `ada:workspace`（info/list：当前工作区、会话绑定与已配置列表，只读，不含宿主路径）、`ada:tools`（list/invoke：可见工具枚举与按名调用，内层仍走 scope/审批/超时）、`ada:sched`（next：5 段 cron 的下一次触发，语义与桌面宿主共用 `platform/sched`）、`ada:subagent`（run：一次委派，父会话/工具范围/实时进度由宿主补全）、`ada:jobs`（run/get/list/wait/cancel/takeCompleted：后台命令，经 shell seam，按会话隔离）、`ada:host`（read/write/invoke/caps：宿主反向能力与扩展方法调用，能力声明在宿主侧复核；`run` 与 terminal 能力已按 ADR 0026 删除）、`ada:ask`（ask/notify：向用户提问或发通知，走内置 ask seam，见 [seam-ask.md](seam-ask.md)）、
+  `ada:approval`（ask(req, backend)：向审批人询问一次审批，结果含 `available/allow/reason/approver/error`；没有 approval 服务时 `available=false`，调用方必须按拒绝处理）、
   `ada:llm`（complete：一次独立的模型调用，见 [retrospect.md](retrospect.md) §6）、
   `node:*`（宿主内置的 Node 兼容模块，见 [node-compat.md](node-compat.md)）。
 - 可用全局：`fetch`/`Headers`/`Request`/`Response`/`URL`/`ReadableStream`/`AbortController`

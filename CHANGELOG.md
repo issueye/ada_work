@@ -58,6 +58,15 @@
   调用 `session.Compact` 追加 `compact/summary`（session 是 Go 接口，不进 JSON 边界）。
 - 验证：`bridge.TestCompactionBasicTS*` 四个对等用例；`scripts/guard.ps1` 全绿。
 
+### 改造：policy/approval-gate 改为 TS 实现（新增 ada:approval）
+
+- `ada_jsrt` 新增宿主能力 `Host.ApprovalAsk` 与 `ada:approval.ask(req, backend)`：返回
+  `{available, allow, reason, approver, error}`，没有 approval 服务时 `available=false`。
+- `plugins/policy/approval-gate` 由 Go 改为 TS（`plugin.ts`）：tools/pre-execute 优先级 300、
+  `tools`/`requireAll`/`backend`/`timeoutMs` 配置、请求带 `sessionId`/`toolCallId`、
+  广播 `approval/decided`、任何非 allow 结果一律拒绝（fail-closed）；从 Go 内置注册表移除。
+- 验证：`bridge.TestApprovalGateTS*` 五个对等用例；`scripts/guard.ps1` 全绿。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

@@ -25,6 +25,7 @@ import (
 	"github.com/MoeForge/moejs"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
+	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/ask"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
@@ -396,6 +397,11 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	if v, ok := ctx.TryService(subagent.ServiceName); ok {
 		subagents, _ = v.(*subagent.Registry)
 	}
+	// approval 是可选能力:没有它时 ada:approval 仍可导入,ask 返回 available=false。
+	var approvalReg *seamapproval.Registry
+	if v, ok := ctx.TryService("approval"); ok {
+		approvalReg, _ = v.(*seamapproval.Registry)
+	}
 	// host 是可选能力:没有控制连接时 ada:host(历史模块名)不注册。
 	var rpcReg *seamhost.Registry
 	if v, ok := ctx.TryService(seamhost.ServiceName); ok {
@@ -657,6 +663,15 @@ export function complete(messages, options) {
 		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:llm"] = llmMod
+	// ada:approval:向审批人询问决定(seam/approval)。没有 approval 服务时模块仍可导入,
+	// ask 返回 available=false,调用方按拒绝处理(fail-closed)。
+	approvalMod, cerr := moejs.Compile("ada:approval", `const host = globalThis.__adaHost;
+export function ask(req, backend) { return JSON.parse(host.approval.ask(String(backend || ""), JSON.stringify(req === undefined ? {} : req))); }
+`)
+	if cerr != nil {
+		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+	}
+	modules["ada:approval"] = approvalMod
 	rt, err := jsrt.New(actx, jsrt.Options{
 		Artifact:    p.opts.Artifact,
 		Logf:        p.record,
@@ -718,6 +733,10 @@ export function complete(messages, options) {
 			},
 			Notify: func(actx context.Context, specJSON string) (string, error) {
 				return hostNotify(actx, askReg, p.jobSession(actx), specJSON)
+			},
+			// 审批询问:没有 approval 服务或审批失败都按拒绝处理。
+			ApprovalAsk: func(actx context.Context, backend, reqJSON string) (string, error) {
+				return bridgeApprovalAsk(actx, approvalReg, backend, reqJSON)
 			},
 			// 子代理委派:父会话/工具范围/实时进度由宿主补全。
 			SubagentRun: func(sctx context.Context, specJSON string) (string, error) {

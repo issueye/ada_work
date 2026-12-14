@@ -2,7 +2,8 @@
   "id": "approval-gate",
   "name": "approval-gate",
   "version": "0.1.0",
-  "kind": "go",
+  "kind": "ts",
+  "entry": "plugin.ts",
   "inject": {
     "required": [
       "tools"

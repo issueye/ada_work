@@ -230,6 +230,10 @@ type Host struct {
 	// Ask/Notify 是 ada:ask 的宿主实现(问答/通知)。
 	Ask    func(ctx context.Context, specJSON string) (string, error)
 	Notify func(ctx context.Context, specJSON string) (string, error)
+	// ApprovalAsk 是 ada:approval.ask(backend, reqJSON) 的宿主实现:向审批人询问
+	// 一次审批并返回结果 JSON(available/allow/reason/approver/error);不返回 Go error,
+	// 让脚本能看到「审批服务不可用」「没有审批人」「被拒绝」的区别并一律按拒绝处理。
+	ApprovalAsk func(ctx context.Context, backend, reqJSON string) (string, error)
 	// StdinRead 读一段标准输入(最多 maxBytes 字节),返回已解码的 UTF-8 文本。
 	//
 	// 契约:空串表示 EOF(输入结束),不是错误;error 只表示「读失败」。
@@ -1094,6 +1098,17 @@ func (r *Runtime) load(ctx context.Context) error {
 		}
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("ask"), engine.ObjectValue(askObj)); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.ask 失败: %w", err)
+		}
+	}
+	// 审批询问:ada:approval.ask(backend, reqJSON)。审批服务缺失时也保留函数,
+	// 由宿主返回 available=false,脚本据此一律拒绝(fail-closed)。
+	if r.opts.Host.ApprovalAsk != nil {
+		approvalObj := realm.NewObject()
+		if err := approvalObj.SetProp(realm, realm.KeyFromGoString("ask"), raw.Function("ask", 2, r.nativeApprovalAsk(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.approval.ask 失败: %w", err)
+		}
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("approval"), engine.ObjectValue(approvalObj)); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.approval 失败: %w", err)
 		}
 	}
 	// 标准输入:__adaHost.stdinReadAsync(maxBytes) → Promise<string>。
@@ -2473,6 +2488,28 @@ func (r *Runtime) nativeNotify(raw *moejs.Runtime) moejs.NativeFunc {
 			return engine.Undefined(), fmt.Errorf("ask.notify(specJSON) 需要参数")
 		}
 		out, err := r.opts.Host.Notify(r.currentContext(), spec)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeApprovalAsk 实现 __adaHost.approval.ask(backend, reqJSON)。
+func (r *Runtime) nativeApprovalAsk(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.ApprovalAsk == nil {
+			return engine.Undefined(), fmt.Errorf("approval.ask 未启用")
+		}
+		backend, err := toString(raw, argAt(args, 0))
+		if err != nil {
+			return engine.Undefined(), fmt.Errorf("approval.ask 的 backend 必须是字符串")
+		}
+		reqJSON, err := toString(raw, argAt(args, 1))
+		if err != nil || strings.TrimSpace(reqJSON) == "" {
+			return engine.Undefined(), fmt.Errorf("approval.ask(backend, reqJSON) 需要请求")
+		}
+		out, err := r.opts.Host.ApprovalAsk(r.currentContext(), backend, reqJSON)
 		if err != nil {
 			return engine.Undefined(), err
 		}
