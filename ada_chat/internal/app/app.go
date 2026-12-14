@@ -142,6 +142,8 @@ type Prefs struct {
 	// HomeRoot 是机器人/项目组私有目录的根(技能、记忆、MCP、任务、定时任务)。
 	// 留空表示 state.json 旁边的 home/;把它指到别的盘不影响工作区。
 	HomeRoot string `json:"homeRoot,omitempty"`
+	// Onboarded 记录首次引导是否已走过(完成或跳过都算),之后不再自动弹出。
+	Onboarded bool `json:"onboarded,omitempty"`
 	// TurnIdleMinutes 是「多久没有新进展就中止这一轮」的分钟数;0 表示用默认(10 分钟)。
 	// 工具多的长任务(构建、安装、遍历大目录)可能几分钟都没有事件,别设太小。
 	TurnIdleMinutes int `json:"turnIdleMinutes,omitempty"`
@@ -594,6 +596,12 @@ const (
 	defaultTurnIdleTimeout = 10 * time.Minute
 	turnMaxTimeout         = 60 * time.Minute
 )
+
+// NeedsOnboarding 报告是否该显示首次引导:还没走过引导,且一个机器人都没有。
+// 有机器人或有会话的老用户不再打扰——那说明配置已经能用。
+func (a *App) NeedsOnboarding() bool {
+	return a != nil && !a.Prefs.Onboarded && len(a.Bots) == 0 && len(a.Sessions) == 0
+}
 
 // TurnIdleTimeout 返回「没有新进展就中止」的阈值:设置里填了分钟数就用它。
 func (a *App) TurnIdleTimeout() time.Duration {

@@ -216,13 +216,18 @@ type UI struct {
 	pluginTrayUp    bool
 	pluginTrayFocus string
 
+	// onboardActive 表示当前在首次引导页;onboard 是它的草稿,onboardErr 是校验错误。
+	onboardActive bool
+	onboard       onboardDraft
+	onboardErr    string
+
 	// Plugins 是插件宿主（可空：没有插件时界面与原来完全一致）。
 	Plugins *plugins.Host
 }
 
 // New 把视图接到一份应用状态上。
 func New(a *app.App) *UI {
-	return &UI{
+	u := &UI{
 		App:           a,
 		sidebarWidth:  sidebarDefault,
 		sidebarOpen:   true,
@@ -236,6 +241,12 @@ func New(a *app.App) *UI {
 		teamCollapsed: map[int]bool{},
 		processOpen:   map[int]bool{},
 	}
+	// 第一次启动且还没有机器人:先看引导页。已有机器人的老用户不打扰。
+	u.onboardActive = a.NeedsOnboarding()
+	if u.onboardActive {
+		u.startOnboarding()
+	}
+	return u
 }
 
 // SetDispatch 让目录选择这类异步 UI 改动回到 UI 线程。
@@ -268,6 +279,17 @@ func (u *UI) Root(c *mui.Context) {
 	}
 	page.Children(func() {
 		u.titleBar(c)
+		if u.onboardActive {
+			// 引导页占满主区:此时还没有任何机器人/会话可看,侧栏是空的。
+			// 但标题栏的齿轮仍要能用——设置弹窗照样画在引导页上面。
+			u.onboardingPage(c, tk)
+			u.settingsDialog(c)
+			u.agentDialog(c)
+			u.providerDialog(c)
+			u.flushNotices(c)
+			u.flushBundleToast(c)
+			return
+		}
 		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
 			u.sidebar(c)
 			// 宿主自绘的整页优先于插件页:插件列表不能被别的插件盖掉。

@@ -325,6 +325,16 @@ func (u *UI) generalPane(c *mui.Context) {
 				})
 			})
 		})
+		form.Group(c, f, form.GroupProps{Title: "其他", Fixed: true}, func() {
+			mui.Column(c).Gap(6).Children(func() {
+				mui.Text(c, "重新走一遍首次引导:数据目录、机器人根目录、agent 与供应商。").
+					FontSize(11).TextColor(theme.TokensOf(c).TextTertiary)
+				if action.Button(c, "重新运行设置向导", action.ButtonProps{Size: theme.Small}).Clicked() {
+					u.settingsUp = false
+					u.startOnboarding()
+				}
+			})
+		})
 		form.Group(c, f, form.GroupProps{Title: "输入", Fixed: true}, func() {
 			form.Group(c, f, form.GroupProps{Title: "外观", Fixed: true}, func() {
 				form.Field(c, f, form.FieldProps{

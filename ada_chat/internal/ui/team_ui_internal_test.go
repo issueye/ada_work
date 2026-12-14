@@ -97,6 +97,8 @@ func TestCreateTeamWithoutBotsThenCreateMember(t *testing.T) {
 
 	ws := t.TempDir()
 	a := &app.App{Workspace: ws}
+	// 这些用例模拟「已经配好、只是还没有机器人」的桌面,不该被首次引导挡住。
+	a.Prefs.Onboarded = true
 	u := New(a)
 	u.teamUp = true
 	u.teamDraftName = "空组"
@@ -194,6 +196,7 @@ func TestTeamDialogClosesWithTransition(t *testing.T) {
 	defer restore()
 
 	a := &app.App{Workspace: t.TempDir()}
+	a.Prefs.Onboarded = true
 	u := New(a)
 	u.openTeamDialog(nil)
 	tt := mui.NewTester(u.Root, 980, 760)
