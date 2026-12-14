@@ -15,7 +15,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
@@ -662,7 +661,7 @@ func (u *UI) botDialog(c *mui.Context) {
 		title = "新建组员"
 	}
 	ok := feedback.Modal(c, &u.botUp, feedback.ModalProps{
-		Title: title, Width: 560, OkText: okText, CancelText: "取消",
+		Title: title, Width: 900, OkText: okText, CancelText: "取消",
 	}, func() {
 		u.botFormBody(c, tk)
 	})
@@ -759,28 +758,53 @@ func (u *UI) botDialog(c *mui.Context) {
 	})
 }
 
-// botFormBody 是机器人对话框的主体:预览常驻,其余按三页归类
-// (基本 / 提示词 / 环境变量),避免表单越加越长。
+// botFormBody 是机器人对话框的主体:顶部预览 + 左右布局(左栏大项、右栏明细)。
+//
+// 为什么改成左右:机器人字段已经分成「基本 / 提示词 / 环境变量」三块,横向 Tabs 放
+// 在大表单上方时,右半屏是空的、长表单要滚很久;左栏导航能同时看见三块,右栏只画
+// 当前这块,弹窗高度也稳定。
 func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
-	mui.Column(c).Gap(12).Children(func() {
+	mui.Column(c).Gap(10).Children(func() {
 		u.botPreview(c, tk)
 		if u.botEditID != 0 {
 			mui.Text(c, "改名与图标立即生效；工作目录、权限、模型或环境变量改动会重启该机器人的进程；系统提示词在下一次进程启动时生效。").
 				FontSize(11).TextColor(tk.TextTertiary)
-		} else {
-			// 只在新建时给模板入口:编辑已有机器人时用模板覆盖会毁掉它的资料。
-			u.botTemplatePicker(c, tk)
 		}
-		nav.Tabs(c, &u.botTab, nav.TabsProps{
-			Variant: nav.TabsSquare,
-			Size:    theme.Small,
-			Items: []nav.TabItem{
-				{Label: "基本", Icon: lucide.Bot()},
-				{Label: "提示词", Icon: lucide.MessageSquare()},
-				{Label: "环境变量", Icon: lucide.Terminal()},
-			},
-		}, func(i int) { u.botPane(c, tk, i) })
+		mui.Row(c).AlignItems(mui.Stretch).Height(500).Gap(0).Children(func() {
+			mui.Column(c).Width(168).Shrink(0).Gap(2).Padding(0, 12, 0, 0).Children(func() {
+				u.botNavItem(c, tk, 0, "基本", lucide.Bot())
+				u.botNavItem(c, tk, 1, "提示词", lucide.MessageSquare())
+				u.botNavItem(c, tk, 2, "环境变量", lucide.Terminal())
+			})
+			mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
+			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
+				mui.Column(c).Padding(0, 16, 0, 8).Children(func() {
+					u.botPane(c, tk, u.botTab)
+				})
+			})
+		})
 	})
+}
+
+// botNavItem 是机器人对话框左栏的一行。
+func (u *UI) botNavItem(c *mui.Context, tk *theme.Tokens, tab int, label string, icon *mui.SVG) {
+	active := u.botTab == tab
+	row := mui.ButtonBase(c).Label(label).Row().Gap(8).AlignItems(mui.Center).
+		Padding(7, 8).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+	if active || row.Hovered() {
+		row.Background(tk.FillTertiary)
+	}
+	color := tk.TextSecondary
+	if active {
+		color = tk.Text
+	}
+	row.Children(func() {
+		mui.Icon(c, icon).FontSize(14).TextColor(color)
+		mui.Text(c, label).FontSize(13).TextColor(color)
+	})
+	if row.Clicked() {
+		u.botTab = tab
+	}
 }
 
 // botPane 是机器人对话框的一页。校验错误按页归位:保存失败时由 botDialog
@@ -805,6 +829,10 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 		})
 	default:
 		mui.Column(c).Gap(12).Children(func() {
+			if u.botEditID == 0 {
+				// 只在新建时给模板入口:编辑已有机器人时用模板覆盖会毁掉它的资料。
+				u.botTemplatePicker(c, tk)
+			}
 			botField(c, tk, "名称", true, "侧栏和对话里都用这个名字", func() {
 				field.Input(c, &d.Name, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "例如：代码助手", Invalid: u.botErr != "",
