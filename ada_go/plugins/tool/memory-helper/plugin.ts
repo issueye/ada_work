@@ -86,6 +86,16 @@ type MemoryStore = { version: number; updatedAt: string; records: MemoryRecord[]
 type Hit = { record: MemoryRecord; score: number }
 
 const DEFAULT_PATH = "/workspace/.ada/memory.json"
+
+// isAbsolutePath 判断「已经指向宿主的绝对位置」:POSIX 的 /、Windows 的盘符与 UNC。
+// 这类路径不能再加 /workspace 前缀,fs-local 会按宿主路径白名单解析。
+function isAbsolutePath(p: string): boolean {
+  if (p.startsWith("/")) return true
+  // 盘符:E:\ 或 E:/
+  if (/^[A-Za-z]:[\\/]/.test(p)) return true
+  // UNC:\\server\share(源码里的四个反斜杠 = 两个字符)
+  return p.startsWith("\\\\")
+}
 // ada:fs 单次写入上限是 4 MiB;这里留出余量,避免写满后工具整体失败。
 const MAX_FILE_BYTES = 3 << 20
 const MAX_TAGS = 8
@@ -161,7 +171,10 @@ function normalizeConfig(raw: Config | undefined): Settings {
   const c = raw === undefined || raw === null ? {} : raw
   let path = typeof c.path === "string" && c.path.trim() !== "" ? c.path.trim() : DEFAULT_PATH
   if (path.indexOf("\u0000") >= 0) throw new Error("path 非法")
-  if (path.charAt(0) !== "/") path = "/workspace/" + path
+  // 宿主注入的是家目录的绝对路径(桌面端在 Windows 上形如 E:\\...\\memory.json)。
+  // 只把「既不是虚拟路径、也不是绝对路径」的值挂到 /workspace 下;否则会拼出
+  // /workspace/E:\\... 这种反斜杠路径,被 fs-local 判成非法(记忆工具整组失效)。
+  if (!isAbsolutePath(path)) path = "/workspace/" + path
   let defaultScope: Scope = "project"
   if (typeof c.defaultScope === "string" && isScope(c.defaultScope)) defaultScope = normalizeScopeValue(c.defaultScope)
   let dedupe = Number(c.dedupeThreshold)
