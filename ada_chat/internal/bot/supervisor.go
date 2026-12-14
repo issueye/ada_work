@@ -142,6 +142,10 @@ type rpcBinding struct {
 	Turn  int
 	// SessionID 是宿主侧会话 id;等待唤醒登记与「完成后唤醒发起方」需要它。
 	SessionID int
+	// Ended 表示这一轮已经收尾。绑定不删:回顾在回合结束后才写记忆、才上报结果,
+	// 删掉会让 host.memory.write 认不出调用方。但结束之后只接受回顾结果,
+	// 其它晚到的更新会改写已经收尾的消息,仍然丢弃。
+	Ended bool
 }
 
 // BotForAgentSession 返回某个 agent 会话所属的机器人。宿主扩展(统一记忆)用它
@@ -1223,6 +1227,10 @@ func (s *Supervisor) finalizeTurns(r *instance, reason string) {
 	s.mu.Lock()
 	bindings := make([]rpcBinding, 0, len(r.rpcBindings))
 	for _, b := range r.rpcBindings {
+		if b.Ended {
+			// 已收尾的轮次不再报失败(进程退出时它们本来就已经完成)。
+			continue
+		}
 		bindings = append(bindings, b)
 	}
 	cancels := make([]context.CancelFunc, 0, len(r.rpcTurns))
@@ -1422,7 +1430,10 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 
 		s.mu.Lock()
 		if bind, ok := r.rpcBindings[session]; ok && bind.Turn == turn {
-			delete(r.rpcBindings, session)
+			// 绑定保留并标记收尾:回顾要在这之后才写记忆、上报结果,
+			// 身份(host.memory.*)与迟到的那一条 control/update 都还要用它。
+			bind.Ended = true
+			r.rpcBindings[session] = bind
 		}
 		delete(r.rpcTurns, turn)
 		s.mu.Unlock()

@@ -108,7 +108,18 @@ func TestRPCUpdateUsageContextPlan(t *testing.T) {
 // 会话回顾在回合结束后回来:落成这一轮助手消息下的「回顾」行。
 // 跳过也要落(带原因),否则「模型判定不值得记」在界面上和没启用一样。
 func TestRPCUpdateReview(t *testing.T) {
-	a, s, r := fixture()
+	a, s, _ := fixture()
+	// 回合已经收尾:绑定保留(回顾要写记忆、要上报),但只接受回顾结果。
+	r := &instance{rpcBindings: map[string]rpcBinding{
+		"s1": {BotID: 2, Turn: 5, SessionID: 1, Ended: true},
+	}}
+	// 收尾之后的正文增量必须丢弃:它属于已结束的那一轮。
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateAssistantDelta,
+		Data: json.RawMessage(`{"text":"不该出现"}`)})
+	if got := a.Sessions[0].Messages[0].Text; got != "" {
+		t.Fatalf("收尾后的增量不应改写消息: %q", got)
+	}
+
 	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateReview,
 		Data: json.RawMessage(`{"action":"skip","written":0,"reason":"内容可直接从文件读到","kinds":[]}`)})
 	msg := a.Sessions[0].Messages[0]
@@ -121,6 +132,17 @@ func TestRPCUpdateReview(t *testing.T) {
 		Data: json.RawMessage(`{"action":"remember","written":2,"reason":"用户明确了偏好","kinds":["反思","总结"]}`)})
 	if msg.Review.Action != "remember" || msg.Review.Written != 2 || len(msg.Review.Kinds) != 2 {
 		t.Fatalf("补发的回顾结果没覆盖: %+v", msg.Review)
+	}
+}
+
+// 新一轮已经开始(绑定未收尾)时,上一轮迟到的回顾结果丢弃:
+// 宁可不显示,也不能贴到新一轮的消息上。
+func TestRPCUpdateDropsLateReviewForActiveTurn(t *testing.T) {
+	a, s, r := fixture()
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateReview,
+		Data: json.RawMessage(`{"action":"remember","written":1,"reason":"上一轮的结论"}`)})
+	if a.Sessions[0].Messages[0].Review != nil {
+		t.Fatalf("进行中的一轮不该接受上一轮的回顾: %+v", a.Sessions[0].Messages[0].Review)
 	}
 }
 

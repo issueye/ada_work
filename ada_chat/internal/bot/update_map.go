@@ -41,6 +41,11 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 	if !ok {
 		return
 	}
+	// 回合结束后继续接受「回顾结果」:它在回合收尾之后才回来。
+	// 其它更新属于已结束的那一轮,晚到会改写已经收尾的消息,仍然丢弃。
+	if bind.Ended != (u.Kind == control.UpdateReview) {
+		return
+	}
 	switch u.Kind {
 	case control.UpdateAssistantDelta:
 		if text := deltaText(u.Data); text != "" {
