@@ -46,8 +46,10 @@ agent-loop 一轮结束
                  ├─ 跳过?state!=done / 太短 / 没内容
                  ├─ ada:llm.complete(system+transcript)  ← seam/llm
                  ├─ 解析 JSON 决策
-                 └─ ada:host.invoke("memory.write", {text, tags, importance})
-                      └─ 宿主:会话 → 机器人,强制 bot 作用域,写统一记忆
+                 ├─ ada:host.invoke("memory.write", {text, tags, importance})
+                 │    └─ 宿主:会话 → 机器人,强制 bot 作用域,写统一记忆
+                 └─ ctx.emit("control/update", kind="retrospect/result")
+                      └─ 桌面:该轮助手消息下显示「回顾 · 记住 N 条 / 未记录(原因)」
 ```
 
 **没有第二份存储**:回顾不再写 `.ada/retrospect.json`,也不再带召回用的 waterfall。
@@ -85,6 +87,9 @@ preset 的 `patch` 作用于 `retrospect`:
   没有它,日志里分不清「模型判定不值得记」与「监听根本没触发」。
 - 全部条目都被宿主去重(`deduped=true`)时返回 `action=skip`、`reason=duplicated`:
   同一句话再记一次只会更新重要度,不该装作写了新记忆。
+- 判定结果经 `control/update`(`kind=retrospect/result`)上报,桌面在对应助手消息下发
+  「回顾 · 记住 N 条(类型)」或「回顾 · 未记录 · 原因」。**跳过也要上报**:
+  只写日志的话,用户看到的是「什么都没发生」,与没启用无法区分。
 - 回顾是后台任务:进程退出或插件卸载会中断这次回顾;同一插件的后台任务是串行的。
 
 ## 6. `ada:llm.complete`

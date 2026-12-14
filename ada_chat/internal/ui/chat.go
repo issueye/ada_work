@@ -367,6 +367,10 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 			if m.Retry != nil {
 				u.retryStatus(c, m.Retry)
 			}
+			// 回顾在回合结束后才回来:它不属于过程(过程已经折起了),单独一行。
+			if !m.Streaming && m.Review != nil {
+				u.reviewRow(c, tk, m.Review)
+			}
 			if !m.Streaming && !view.ReadOnly {
 				u.messageActions(c, m)
 			}
@@ -638,6 +642,50 @@ func processSummaryLabel(m *app.Message) string {
 		label += fmt.Sprintf(" · %d 个工具", n)
 	}
 	return label
+}
+
+// reviewRow 是这一轮的会话回顾结果:记住几条,或者为什么没记。
+//
+// 它和「已完成 · 用时 · 2 个工具」是两件事:过程行说的是「这一轮怎么跑完的」,
+// 这一行说的是「结束之后回顾做了什么」。没有它,模型判定「不值得记」时界面
+// 和没启用回顾一模一样——用户只会以为功能坏了。
+func (u *UI) reviewRow(c *mui.Context, tk *theme.Tokens, r *app.ReviewInfo) {
+	label := "回顾 · 未记录"
+	tone := tk.TextTertiary
+	if r.Action == "remember" {
+		label = "回顾 · 记住 " + strconv.Itoa(r.Written) + " 条"
+		if len(r.Kinds) > 0 {
+			label += " · " + strings.Join(r.Kinds, " / ")
+		}
+		tone = tk.TextSecondary
+	}
+	row := mui.Row(c).Padding(2, processPadX).Gap(processGap).AlignItems(mui.Center)
+	row.Children(func() {
+		mui.Icon(c, lucide.Sparkles()).FontSize(12).TextColor(tone)
+		mui.Text(c, label).FontSize(11).FontWeight(500).TextColor(tone)
+		if reason := strings.TrimSpace(r.Reason); reason != "" {
+			mui.Text(c, "· "+app.Clip(reason, 80)).FontSize(11).TextColor(tk.TextTertiary).
+				SingleLine().Grow(1).Basis(0).MinWidth(0)
+		}
+	})
+	overlay.Tooltip(c, row, reviewTip(r), overlay.TooltipProps{})
+}
+
+// reviewTip 是回顾行的悬停提示:类型、条数与完整理由。
+func reviewTip(r *app.ReviewInfo) string {
+	parts := []string{"会话回顾"}
+	if r.Action == "remember" {
+		parts = append(parts, "写入 "+strconv.Itoa(r.Written)+" 条")
+	} else {
+		parts = append(parts, "未记录")
+	}
+	if len(r.Kinds) > 0 {
+		parts = append(parts, strings.Join(r.Kinds, " / "))
+	}
+	if reason := strings.TrimSpace(r.Reason); reason != "" {
+		parts = append(parts, reason)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // formatElapsed 把耗时写成「2 分 36 秒」;不足 1 秒时不显示假的 0 秒。

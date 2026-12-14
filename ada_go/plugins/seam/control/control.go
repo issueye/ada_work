@@ -60,6 +60,11 @@ const (
 	// (正文已在请求里)。当前由 memory-helper、
 	// background-helper、tool-helper、retrospect 等注入策略使用。
 	UpdateContext = "context/injected"
+	// UpdateReview 是一轮结束后的「会话回顾」结果上报:Data 是
+	// {"action":"remember"|"skip","written":N,"reason":"…","kinds":["反思"]}。
+	// 宿主把它落成该轮助手消息下的一行,让「回顾决定不记」也看得见——
+	// 只写日志的话,用户会以为功能没生效。
+	UpdateReview = "retrospect/result"
 )
 
 // Invoker 是控制层的语言中立服务值。

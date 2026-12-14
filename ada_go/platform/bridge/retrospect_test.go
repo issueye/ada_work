@@ -17,6 +17,7 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
+	seamcontrol "github.com/issueye/ada_go_v2/plugins/seam/control"
 	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -114,8 +115,8 @@ func asInt(v any) int64 {
 }
 
 // mountRetrospect 挂回顾需要的全部服务:llm / host / session + 记忆 provider,
-// 再挂 retrospect 本身;返回 app 与会话注册表。
-func mountRetrospect(t *testing.T, host *fakeMemoryHost, cfg map[string]any) (*kernel.App, *session.Registry) {
+// 再挂 retrospect 本身;返回 app、会话注册表与上报收集器。
+func mountRetrospect(t *testing.T, host *fakeMemoryHost, cfg map[string]any) (*kernel.App, *session.Registry, *reviewUpdates) {
 	t.Helper()
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
@@ -138,7 +139,42 @@ func mountRetrospect(t *testing.T, host *fakeMemoryHost, cfg map[string]any) (*k
 	if err != nil {
 		t.Fatalf("取 session 服务失败: %v", err)
 	}
-	return app, sessions
+	updates := &reviewUpdates{}
+	app.Root().On(seamcontrol.EventUpdate, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+		if len(args) == 1 {
+			if u, coerceOK := seamcontrol.CoerceUpdate(args[0]); coerceOK && u.Kind == "retrospect/result" {
+				updates.add(u)
+			}
+		}
+		return nil, nil
+	})
+	return app, sessions, updates
+}
+
+// reviewUpdates 收集 retrospect 上报到 control/update 的判定结果。
+type reviewUpdates struct {
+	mu   sync.Mutex
+	list []seamcontrol.Update
+}
+
+func (r *reviewUpdates) add(u seamcontrol.Update) {
+	r.mu.Lock()
+	r.list = append(r.list, u)
+	r.mu.Unlock()
+}
+
+func (r *reviewUpdates) snapshot() []seamcontrol.Update {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]seamcontrol.Update(nil), r.list...)
+}
+
+// reviewData 是上报载荷的形状。
+type reviewData struct {
+	Action  string   `json:"action"`
+	Written int      `json:"written"`
+	Reason  string   `json:"reason"`
+	Kinds   []string `json:"kinds"`
 }
 
 // registerReviewLLM 把 fake provider 注册进 llm 服务。
@@ -170,7 +206,7 @@ func reviewPayload() map[string]any {
 // 事件立即返回,记忆随后写进宿主(bot 作用域由宿主解析,插件不传作用域)。
 func TestJSSessionRetrospectViaTurnEnd(t *testing.T) {
 	host := memoryHost()
-	app, sessions := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	app, sessions, updates := mountRetrospect(t, host, map[string]any{"minChars": 40})
 	registerReviewLLM(t, app, rememberJSON)
 
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "turn-end"})
@@ -208,13 +244,22 @@ func TestJSSessionRetrospectViaTurnEnd(t *testing.T) {
 	if text, _ := params["text"].(string); !strings.Contains(text, "中文") {
 		t.Fatalf("写入的正文不对: %+v", params)
 	}
+	// 判定结果要上报给宿主:桌面靠它显示这一轮的「回顾」行。
+	got := updates.snapshot()
+	if len(got) != 1 || got[0].TurnID != "turn-1" || got[0].SessionID != sess.ID() {
+		t.Fatalf("回顾结果没有上报: %+v", got)
+	}
+	var data reviewData
+	if err := json.Unmarshal(got[0].Data, &data); err != nil || data.Action != "remember" || data.Written != 1 {
+		t.Fatalf("上报载荷不对: %s", got[0].Data)
+	}
 }
 
 // TestJSSessionRetrospect 走服务方法 review:判定 remember → 写入宿主记忆,
 // 类型(总结)并进标签,正文与重要度按模型输出落库。
 func TestJSSessionRetrospect(t *testing.T) {
 	host := memoryHost()
-	app, sessions := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	app, sessions, updates := mountRetrospect(t, host, map[string]any{"minChars": 40})
 	registerReviewLLM(t, app, rememberJSON)
 
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "review"})
@@ -254,6 +299,10 @@ func TestJSSessionRetrospect(t *testing.T) {
 	if _, bad := params["scope"]; bad {
 		t.Fatalf("插件不该自己声明作用域: %+v", params)
 	}
+	// 服务入口也要上报,桌面在使用「直接 review」的调试路径时同样看得到。
+	if got := updates.snapshot(); len(got) != 1 {
+		t.Fatalf("服务入口没有上报: %+v", got)
+	}
 }
 
 // hasTag 判断标签数组里有没有某个值。
@@ -270,7 +319,7 @@ func hasTag(tags []any, want string) bool {
 // 脚本直接跳过,不调用模型、不写记忆。
 func TestJSSessionRetrospectSkipsShortTurn(t *testing.T) {
 	host := memoryHost()
-	app, sessions := mountRetrospect(t, host, map[string]any{"minChars": 200})
+	app, sessions, updates := mountRetrospect(t, host, map[string]any{"minChars": 200})
 	registerReviewLLM(t, app, `{"action":"skip","reason":"寒暄","kinds":[],"memories":[]}`)
 
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "short"})
@@ -295,13 +344,22 @@ func TestJSSessionRetrospectSkipsShortTurn(t *testing.T) {
 	if writes, _ := host.snapshot(); len(writes) != 0 {
 		t.Fatalf("跳过时不应写记忆: %+v", writes)
 	}
+	// 跳过也要上报:界面上「回顾 · 未记录」是用户判断功能是否生效的依据。
+	got := updates.snapshot()
+	if len(got) != 1 {
+		t.Fatalf("跳过也应上报: %+v", got)
+	}
+	var data reviewData
+	if err := json.Unmarshal(got[0].Data, &data); err != nil || data.Action != "skip" || data.Reason == "" {
+		t.Fatalf("跳过的上报载荷不对: %s", got[0].Data)
+	}
 }
 
 // TestJSSessionRetrospectWithoutHostMemory 守住「没有宿主记忆就不跑」:
 // 纯 CLI 没有 memory 扩展,第一次触发就跳过并给出原因,而不是报错或白调一次模型。
 func TestJSSessionRetrospectWithoutHostMemory(t *testing.T) {
 	host := &fakeMemoryHost{caps: rpc.Capabilities{}}
-	app, sessions := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	app, sessions, updates := mountRetrospect(t, host, map[string]any{"minChars": 40})
 	registerReviewLLM(t, app, rememberJSON)
 
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "headless"})
@@ -317,10 +375,13 @@ func TestJSSessionRetrospectWithoutHostMemory(t *testing.T) {
 		t.Fatalf("回顾失败: %v", err)
 	}
 	reviewed := out.(map[string]any)
-	if reviewed["action"] != "skip" || reviewed["reason"] != "no-host-memory" {
+	if reviewed["action"] != "skip" || reviewed["reason"] != "当前宿主没有统一记忆" {
 		t.Fatalf("没有宿主记忆时应跳过并说明原因: %+v", reviewed)
 	}
 	if writes, _ := host.snapshot(); len(writes) != 0 {
 		t.Fatalf("禁用时不应写记忆: %+v", writes)
+	}
+	if got := updates.snapshot(); len(got) != 1 {
+		t.Fatalf("没有宿主记忆也要上报: %+v", got)
 	}
 }

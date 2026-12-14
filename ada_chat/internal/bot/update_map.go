@@ -84,6 +84,13 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 				Source: in.Source, Text: clipContextText(in.Text),
 			})
 		}
+	case control.UpdateReview:
+		// 会话回顾在回合结束后才回来:落成这一轮助手消息下的一行,
+		// 「记住几条」与「为什么没记」都要看得见。
+		var review app.ReviewInfo
+		if json.Unmarshal(u.Data, &review) == nil && strings.TrimSpace(review.Action) != "" {
+			s.app.NoteReview(bind.BotID, bind.Turn, review)
+		}
 	case planseam.EventUpdated:
 		if todo, ok := planTodo(u.Data); ok {
 			s.app.BotTodo(bind.BotID, bind.Turn, todo)

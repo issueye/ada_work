@@ -105,6 +105,25 @@ func TestRPCUpdateUsageContextPlan(t *testing.T) {
 	}
 }
 
+// 会话回顾在回合结束后回来:落成这一轮助手消息下的「回顾」行。
+// 跳过也要落(带原因),否则「模型判定不值得记」在界面上和没启用一样。
+func TestRPCUpdateReview(t *testing.T) {
+	a, s, r := fixture()
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateReview,
+		Data: json.RawMessage(`{"action":"skip","written":0,"reason":"内容可直接从文件读到","kinds":[]}`)})
+	msg := a.Sessions[0].Messages[0]
+	if msg.Review == nil || msg.Review.Action != "skip" || msg.Review.Reason == "" {
+		t.Fatalf("回顾结果没落进消息: %+v", msg.Review)
+	}
+
+	// 同一轮补发「记住」时以后到的为准。
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateReview,
+		Data: json.RawMessage(`{"action":"remember","written":2,"reason":"用户明确了偏好","kinds":["反思","总结"]}`)})
+	if msg.Review.Action != "remember" || msg.Review.Written != 2 || len(msg.Review.Kinds) != 2 {
+		t.Fatalf("补发的回顾结果没覆盖: %+v", msg.Review)
+	}
+}
+
 // 没有会话绑定的更新(例如回放期)直接丢弃,不写进界面。
 func TestRPCUpdateIgnoresUnboundSession(t *testing.T) {
 	a, s, _ := fixture()

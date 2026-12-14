@@ -31,6 +31,7 @@ type Ctx = {
   log: (msg: string) => void
   provide: (name: string, value: any) => void
   on?: (event: string, handler: (payload: any) => any, options?: { background?: boolean; timeoutMs?: number }) => void
+  emit?: (event: string, payload: any) => void
 }
 
 type Config = {
@@ -226,12 +227,12 @@ function hostHasMemory(): boolean {
 // review 是驱动调用的服务方法:一次回顾 = 一次模型判定 + 若干次记忆写入。
 function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
   const skip = (reason: string): ReviewResult => ({ action: "skip", written: 0, reason, kinds: [] })
-  if (str(payload.state) !== "done") return skip("aborted")
+  if (str(payload.state) !== "done") return skip("本轮已中止")
   const user = str(payload.userText).trim()
   const assistant = str(payload.assistantText).trim()
-  if (user === "" || assistant === "") return skip("empty")
+  if (user === "" || assistant === "") return skip("这一轮没有内容")
   const total = runes(user) + runes(assistant)
-  if (total < s.minChars) return skip("too-short")
+  if (total < s.minChars) return skip("对话太短(不足 " + String(s.minChars) + " 字)")
 
   const transcript = [
     "【本轮对话】",
@@ -249,12 +250,12 @@ function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
     out = complete(messages, { model: s.model, maxTokens: s.maxTokens })
   } catch (err) {
     ctx.log("回顾失败:模型调用出错: " + String(err))
-    return skip("llm-error: " + String(err).slice(0, 200))
+    return skip("模型调用失败: " + String(err).slice(0, 200))
   }
   const decision = parseDecision(str(out && out.text), s)
   if (decision === null) {
     ctx.log("回顾失败:模型没有给出可解析的 JSON")
-    return skip("bad-json")
+    return skip("模型没有给出可解析的判定")
   }
   if (decision.action === "skip" || decision.memories.length === 0) {
     return { action: "skip", written: 0, reason: decision.reason, kinds: decision.kinds }
@@ -271,11 +272,30 @@ function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
   }
   if (failed !== "") ctx.log("回顾失败:写入宿主记忆出错: " + failed)
   if (written === 0) {
-    if (failed !== "") return skip("write-error: " + failed.slice(0, 200))
-    return skip("duplicated")
+    if (failed !== "") return skip("写入记忆失败: " + failed.slice(0, 200))
+    return skip("这几条已经在记忆里")
   }
   ctx.log("回顾:写入 " + String(written) + " 条 " + decision.kinds.join("/") + " — " + decision.reason)
   return { action: "remember", written, reason: decision.reason, kinds: decision.kinds }
+}
+
+// reportReview 把这一轮的判定上报给宿主(control/update):
+// 桌面把它落成助手消息下的一行,「记住 N 条」和「跳过(原因)」都看得见。
+// 只写日志的话,用户会以为回顾没生效——这次排查就卡在「没有记录」上。
+function reportReview(ctx: Ctx, payload: TurnEnd, r: ReviewResult): void {
+  if (typeof ctx.emit !== "function") return
+  const sid = str(payload.sessionId)
+  if (sid === "") return
+  try {
+    ctx.emit("control/update", {
+      sessionId: sid,
+      turnId: str(payload.turnId),
+      kind: "retrospect/result",
+      data: { action: r.action, written: r.written, reason: r.reason, kinds: r.kinds },
+    })
+  } catch (_err) {
+    // 上报是展示层能力:宿主不支持时不影响判定结果。
+  }
 }
 
 export function apply(ctx: Ctx, config?: Config): void {
@@ -285,14 +305,22 @@ export function apply(ctx: Ctx, config?: Config): void {
   let warned = false
   const run = (payload: TurnEnd): ReviewResult => {
     if (!s.enabled) return { action: "skip", written: 0, reason: "disabled", kinds: [] }
+    if (str(payload.state) !== "done") {
+      ctx.log("回顾:跳过(本轮已中止)")
+      return { action: "skip", written: 0, reason: "本轮已中止", kinds: [] }
+    }
     if (!hostHasMemory()) {
       if (!warned) {
         warned = true
         ctx.log("回顾未启用:宿主没有 memory 扩展(记忆是宿主能力)")
       }
-      return { action: "skip", written: 0, reason: "no-host-memory", kinds: [] }
+      const result = { action: "skip", written: 0, reason: "当前宿主没有统一记忆", kinds: [] }
+      reportReview(ctx, payload, result)
+      ctx.log("回顾:跳过(当前宿主没有统一记忆)")
+      return result
     }
     const result = review(ctx, s, payload || {})
+    reportReview(ctx, payload, result)
     // 每轮都留一行:没有它,「没记」到底是模型判定跳过,还是根本没触发,
     // 日志里分不清。写入成功的日志在 review 里,这里只补跳过/失败。
     if (result.action !== "remember") ctx.log("回顾:跳过(" + result.reason + ")")
