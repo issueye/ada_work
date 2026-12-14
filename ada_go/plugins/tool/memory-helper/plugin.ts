@@ -56,10 +56,12 @@ function sessionId(): string {
 }
 
 // call 走 host.memory.*;没有会话身份或宿主没有该扩展时抛出可读错误。
+//
+// sessionId 不要放进 params:适配器会按本次调用自动填,自带会被拒绝
+// (「扩展参数不能自带 sessionId」)。这里只用它确认「当前确实在会话里」。
 function call(method: string, params: any): any {
-  const sid = sessionId()
-  if (sid === "") throw new Error("没有会话身份,无法访问统一记忆")
-  return invoke("memory." + method, { ...(params || {}), sessionId: sid })
+  if (sessionId() === "") throw new Error("没有会话身份,无法访问统一记忆")
+  return invoke("memory." + method, params || {})
 }
 
 function fmtRecord(rec: Record, maxChars: number): string {
