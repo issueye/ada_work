@@ -21,7 +21,7 @@
 | 任务 | 实现位置 | 证据 | 已知边界 |
 |---|---|---|---|
 | C1 session seam + memory/jsonl | `plugins/seam/session`、`plugins/provider/session-memory`/`session-jsonl`、`plugins/core/session-stats` | `session` 单测、`sessiontest`;jsonl 契约/重开/并发/半行恢复;`sessionstats` 投影 | 投影检查点未持久化;jsonl 无多进程租约 |
-| C2 prompts seam + system-prompt | `plugins/seam/prompts`、`plugins/core/system-prompt` | `prompts` 3 个用例 | 引擎在 seam 内,未拆 provider;预算为字符估算 |
+| C2 prompts seam + system-prompt | `plugins/seam/prompts`、`plugins/core/system-prompt`(TS) | `prompts` 3 个用例、`bridge.TestSystemPrompt*` | 引擎在 seam 内,未拆 provider;预算为字符估算 |
 | C3 llm seam + provider | `plugins/seam/llm`、`plugins/provider/llm-replay`/`llm-openai` | `replay` 2 个用例、`openai` wire/真实端点(可选) | OpenAI 兼容端点已实测;stream 改写结果未回传;无 deepseek 专用适配 |
 | C4 tools seam + 文件工具 | `plugins/seam/tools`、`plugins/tool/text-helper`(TS)、`platform/bridge`(`ada:fs`) | `tools` 2 个用例;`bridge.TestJSToolText`(读/写/编辑/搜索/列目录);`cli.TestAgentReplay` | 搜索仅字面量;编辑 read-before-edit;`ada:fs.search` 参数顺序已修正 |
 | C4b 脚本工具 | `plugins/tool/git-helper`、`platform/bridge`(`ctx.tool`/`ada:shell`) | `cli.TestAgentGitScriptPlugin`;真实端点手工 | 无 SDK 类型;JS→原生 shell 无 ctx 取消 |

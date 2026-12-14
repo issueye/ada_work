@@ -12,7 +12,7 @@ func TestBuiltinGoPlugins(t *testing.T) {
 	got := builtins.Plugins()
 	for _, id := range []string{
 		"seam-fs", "seam-host", "fs-local", "caps-static", "caps-gate", "shell-local", "seam-approval",
-		"seam-llm", "llm-replay", "llm-openai", "seam-prompts", "system-prompt", "seam-tools",
+		"seam-llm", "llm-replay", "llm-openai", "seam-prompts", "seam-tools",
 		"agent-loop", "agent-control", "session-stats", "compaction-basic", "approval-gate",
 		"audit-log", "llm-retry", "session-jsonl",
 		"seam-secrets", "secrets-env", "secrets-guard",

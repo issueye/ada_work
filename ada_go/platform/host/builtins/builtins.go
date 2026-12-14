@@ -9,7 +9,6 @@ import (
 	controlgo "github.com/issueye/ada_go_v2/plugins/core/agent-control"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	compaction "github.com/issueye/ada_go_v2/plugins/core/compaction-basic"
-	systemprompt "github.com/issueye/ada_go_v2/plugins/core/system-prompt"
 	approvalgate "github.com/issueye/ada_go_v2/plugins/policy/approval-gate"
 	auditlog "github.com/issueye/ada_go_v2/plugins/policy/audit-log"
 	capsgate "github.com/issueye/ada_go_v2/plugins/policy/caps-gate"
@@ -65,7 +64,6 @@ func Plugins() map[string]func() kernel.Plugin {
 		"llm-openai":       openai.Plugin,
 		"mcp-client":       mcpclient.Plugin,
 		"seam-prompts":     seamprompts.Plugin,
-		"system-prompt":    systemprompt.Plugin,
 		"seam-tools":       seamtools.Plugin,
 		"agent-loop":       agentloop.Plugin,
 		"agent-control":    controlgo.Plugin,

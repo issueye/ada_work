@@ -200,6 +200,10 @@ export function apply(ctx, config) {
   （执行层安装的 moejs `webapi`，见 [node-compat.md](node-compat.md) §5.4）；没有 `console`，
   日志用 `ctx.log`。`fetch` 与 `node:http` 一样是直连（无逐主机门禁），需要超时/取消时用
   `AbortSignal`。
+- 环境变量：`process.env` 只暴露 bridge 白名单里的机器人身份变量
+  （`ADA_BOT_NAME` / `ADA_BOT_MODEL` / `ADA_BOT_INSTRUCTION` / `ADA_BOT_WORKSPACE` /
+  `ADA_BOT_PERMISSION`）；`ADA_LLM_API_KEY`、RPC/插件路径等一律不可见，且不可写。
+  机器人自定义提示词由 `core/system-prompt`（TS）读取 `ADA_BOT_INSTRUCTION` 注入系统提示。
 - 工具 `input` 是 JSON Schema；`readOnly` 参与审批与并行判定；
   返回值可以是字符串，或 `{status, content, details}`。
 - `ada:fs` / `ada:shell` 会经过策略装饰器链：沙箱、workspace、caps、审批仍然生效。

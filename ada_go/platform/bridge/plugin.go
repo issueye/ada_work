@@ -360,6 +360,22 @@ func nodePermissions(ctx *kernel.Context, fsChain *seamfs.Chain) jsrt.Permission
 	}}
 }
 
+// bridgeEnvAllow 是允许 TS 插件读取的环境变量白名单:只有机器人身份相关的这几个,
+// 由 ada_chat 按机器人注入。密钥(ADA_LLM_API_KEY)、RPC/插件路径等一律不暴露;
+// 机器人 instruction 本来就会出现在系统提示里,给插件读不算扩大可见面。
+var bridgeEnvAllow = []string{
+	"ADA_BOT_NAME", "ADA_BOT_MODEL", "ADA_BOT_INSTRUCTION",
+	"ADA_BOT_WORKSPACE", "ADA_BOT_PERMISSION",
+}
+
+// bridgePermissions 在 nodePermissions(FS 策略)之上补上只读的身份环境变量:
+// FS 策略存在时 nodePermissions 返回空权限,但 env 白名单对每个插件都生效。
+func bridgePermissions(ctx *kernel.Context, fsChain *seamfs.Chain) jsrt.Permissions {
+	perms := nodePermissions(ctx, fsChain)
+	perms.Env = jsrt.EnvPermission{Allow: append([]string(nil), bridgeEnvAllow...)}
+	return perms
+}
+
 // Apply 装配 JS 运行时,调用入口模块的 apply(ctx, cfg),再提交暂存的 provide/emit。
 func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
 	// kernel.Apply 的签名没有 context(M1 冻结),这里用一个有界预算兜底。
@@ -646,7 +662,7 @@ export function complete(messages, options) {
 		Logf:        p.record,
 		Modules:     modules,
 		Node:        nodeOptions(),
-		Permissions: nodePermissions(ctx, fsChain),
+		Permissions: bridgePermissions(ctx, fsChain),
 		// 注入宿主 OS,供 ada:shell 选择默认 shell(cmd.exe / /bin/sh)。
 		Globals: map[string]any{"__adaOS": runtime.GOOS},
 		Host: jsrt.Host{

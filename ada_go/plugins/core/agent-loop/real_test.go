@@ -45,7 +45,7 @@ func TestRealAgentTurn(t *testing.T) {
 	mount("seam-session", nil)
 	mount("session-memory", nil)
 	mount("seam-prompts", map[string]any{"budget": 2048})
-	mount("system-prompt", map[string]any{"identity": "你是测试助手,回答尽量短;需要读文件时调用工具。"})
+	mountSystemPrompt(t, app, map[string]any{"identity": "你是测试助手,回答尽量短;需要读文件时调用工具。"})
 	mount("seam-llm", nil)
 	mount("llm-openai", map[string]any{"endpoint": endpoint, "model": model, "apiKeyEnv": "ADA_LLM_API_KEY", "maxTokens": 128})
 	mount("seam-tools", nil)

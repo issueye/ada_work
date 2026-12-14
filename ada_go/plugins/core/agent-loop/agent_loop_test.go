@@ -363,7 +363,7 @@ func TestTurnWithReplayAndTool(t *testing.T) {
 	mount("seam-session", nil)
 	mount("session-memory", nil)
 	mount("seam-prompts", map[string]any{"budget": 4096})
-	mount("system-prompt", map[string]any{"identity": "你是测试助手", "rules": []string{"只读工作区"}})
+	mountSystemPrompt(t, app, map[string]any{"identity": "你是测试助手", "rules": []string{"只读工作区"}})
 	mount("seam-llm", nil)
 	mount("llm-replay", map[string]any{"steps": steps, "models": model, "defaultModel": "replay"})
 	mount("seam-tools", nil)
@@ -535,7 +535,7 @@ func TestRunImagesRecordsImageBlock(t *testing.T) {
 	mount("seam-session", nil)
 	mount("session-memory", nil)
 	mount("seam-prompts", map[string]any{"budget": 4096})
-	mount("system-prompt", map[string]any{"identity": "你是测试助手"})
+	mountSystemPrompt(t, app, map[string]any{"identity": "你是测试助手"})
 	mount("seam-llm", nil)
 	mount("llm-replay", map[string]any{
 		"steps": []replay.Step{{Response: llm.Response{

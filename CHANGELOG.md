@@ -40,6 +40,16 @@
   `Status`/`Details`/`Usage` 原样保留；从 Go 内置注册表移除。
 - 验证：`bridge.TestToolResultCap*` 对等用例；`scripts/guard.ps1` 全绿。
 
+### 改造：core/system-prompt 改为 TS 实现（新增 JS 环境变量白名单）
+
+- `plugins/core/system-prompt` 由 Go 改为 TS（`plugin.ts`）：按 Order 0/5/10/20 注册
+  Identity / Bot Instruction / Rules / Tools 四段，读 `ADA_BOT_INSTRUCTION` 并 trim，
+  空 instruction 不注册空段；从 Go 内置注册表移除。
+- `platform/bridge` 为 TS 插件补充只读环境变量白名单：只暴露 `ADA_BOT_NAME` /
+  `ADA_BOT_MODEL` / `ADA_BOT_INSTRUCTION` / `ADA_BOT_WORKSPACE` / `ADA_BOT_PERMISSION`；
+  `ADA_LLM_API_KEY` 等其它变量不可见、环境变量不可写。
+- 验证：`bridge.TestSystemPrompt*` 与 `TestBridgeEnvWhitelist`；`scripts/guard.ps1` 全绿。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

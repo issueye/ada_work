@@ -94,7 +94,7 @@ func TestRunScoped(t *testing.T) {
 	mount("seam-session", nil)
 	mount("session-memory", nil)
 	mount("seam-prompts", map[string]any{"budget": 4096})
-	mount("system-prompt", map[string]any{"identity": "根代理"})
+	mountSystemPrompt(t, app, map[string]any{"identity": "根代理"})
 	mount("seam-llm", nil)
 	mount("llm-replay", map[string]any{
 		"steps": steps, "defaultModel": "replay",
