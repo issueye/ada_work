@@ -1,0 +1,22 @@
+{
+  "id": "review-row",
+  "name": "回顾行",
+  "version": "0.1.0",
+  "kind": "ui",
+  "trust": "builtin",
+  "caps": ["ui"],
+  "ui": {
+    "apiVersion": 1,
+    "dir": ".",
+    "entry": "ReviewRow",
+    "components": ["ReviewRow"],
+    "slots": [
+      {
+        "slot": "message.renderer",
+        "component": "ReviewRow",
+        "order": 10
+      }
+    ],
+    "capabilities": []
+  }
+}

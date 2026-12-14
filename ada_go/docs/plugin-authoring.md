@@ -103,6 +103,7 @@ plugins/<id>/
   「插件入口」一节，不在机器人/会话列表里）、`composer.action`、`chat.header`、
   `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层）、
   **`panel.right`（右侧信息栏卡片）**、**`page.main`（整页）**、**`drawer.right`（右侧抽屉）**，
+  **`message.renderer`（消息级渲染，见下）**，
   以及输入框上方浮动区的 `composer.above.left` / `composer.above.center` /
   `composer.above.right`（同一行左/中/右三段）与 `composer.above.row`（整行，独占一行）。
 
@@ -120,6 +121,27 @@ plugins/<id>/
 - **没有内容时请让组件自己整卡不渲染**（如任务面板按 `total > 0` 判断）。宿主不会
   替任何插件判断「你该不该显示」——它只按槽位有没有视图决定画不画这一栏。
 - 一个插件最多一张卡；要多张就拆成多个插件，或在卡内自己分区。
+
+### 消息级渲染（`message.renderer`）
+
+宿主为**每条消息各挂一份独立实例**，画在那条助手消息下面；实例的根组件 `props`
+就是这条消息自己的数据，不需要再向宿主查「当前是哪条消息」：
+
+```json
+{
+  "messageId": 12,
+  "role": "assistant",
+  "review": { "action": "remember", "written": 2, "kinds": ["反思"], "reason": "用户纠正了做法" }
+}
+```
+
+- `review` 为该轮的会话回顾结果；`null` 表示没有（普通消息、或回顾还没回来）。
+  **没有内容时请让组件自己整块不渲染**——宿主每帧都会调 `Draw`，留空会多出一行空白。
+- `props` 只在**稳定字段**变化时重建实例（目前是 `messageId` / `role` / `review`）；
+  不要指望 `props` 里出现流式正文。
+- 实例按消息 key 挂在 JS 运行时上，滚出视口闲置约 10 秒后自动卸载；插件卸载时
+  宿主按 owner 一并回收。
+- 目前只挂在助手消息下（用户消息没有回顾结果）；内置的 `review-row` 就是它。
 
 
 ### 整页与抽屉（`page.main` / `drawer.right`）

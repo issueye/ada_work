@@ -327,6 +327,61 @@ func (a *App) SlotViews(slot string) []SlotView {
 	return out
 }
 
+// MountSlotInstance 在某个槽位上按 key 挂载一份组件实例。
+//
+// 与 SlotViews 的区别是「一条数据一个实例」:同一个组件的不同 key 是独立实例
+// (状态、事件与清理函数互不影响),props 作为根组件的初始属性,由宿主按条目
+// (消息、行)分别绘制。实例不进 SlotViews——它们不属于常驻槽位视图,调用方自己
+// 持有返回的 ID 并负责 UnmountSlotInstance;插件卸载时按 owner 自动回收。
+func (a *App) MountSlotInstance(slot, key string, props map[string]any) ([]SlotView, error) {
+	if a.rt == nil {
+		return nil, fmt.Errorf("adat: 应用未初始化")
+	}
+	views := a.SlotViews(slot)
+	if len(views) == 0 {
+		return nil, nil
+	}
+	out := make([]SlotView, 0, len(views))
+	for _, v := range views {
+		id := v.ID + "@" + slotKey(key)
+		if _, err := a.rt.MountWindowOwned(id, v.Component, props, v.Plugin); err != nil {
+			a.UnmountSlotInstance(out)
+			return nil, fmt.Errorf("adat: 挂载槽位实例 %s 失败: %w", id, err)
+		}
+		v.ID = id
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// UnmountSlotInstance 卸载 MountSlotInstance 挂载的实例;可重复调用。
+func (a *App) UnmountSlotInstance(views []SlotView) {
+	if a.rt == nil {
+		return
+	}
+	for _, v := range views {
+		a.rt.UnmountWindow(v.ID)
+	}
+}
+
+// slotKey 把调用方的 key 收成视图 ID 的一段:只留字母数字与 -_.,其余换成 _。
+// 视图 ID 还带插件前缀,所以这里只要稳定、可区分即可,不需要还原。
+func slotKey(key string) string {
+	if key == "" {
+		return "_"
+	}
+	var b strings.Builder
+	for _, r := range key {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
 // PluginStats 返回插件运行统计(含全局注册表计数)。
 func (a *App) PluginStats(id string) (PluginStats, error) {
 	info, ok := a.PluginInfo(id)

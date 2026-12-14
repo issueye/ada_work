@@ -154,16 +154,22 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 | `SlotSidebarItem` | `sidebar.item` | 侧栏列表条目 |
 | `SlotChatHeader` | `chat.header_action` | 会话头部动作按钮 |
 | `SlotComposerAction` | `composer.action` | 输入框旁动作 |
-| `SlotMessageRenderer` | `message.renderer` | 自定义消息渲染 |
+| `SlotMessageRenderer` | `message.renderer` | 消息级实例（按 key 挂载，props 携带消息数据） |
 | `SlotSettingsTab` | `settings.tab` | 设置页签 |
 | `SlotCommand` | `command` | 命令面板条目 |
 
 `SlotViews(slot)` 返回该槽位的视图(按 `slot`、`order`、`id` 排序),宿主逐条 `Draw`。
 贡献里的 `width`/`height` 只是**建议**,宿主可忽略。
 
+需要「一条数据一个实例」的槽位（消息级渲染）用 `MountSlotInstance(slot, key, props)`：
+同一个组件的每个 key 是独立实例，`props` 作为根组件属性，由宿主决定画在哪；
+这些实例**不进 `SlotViews`**，调用方持有 ID 并用 `UnmountSlotInstance` 回收，
+插件卸载时按 owner 自动清理。
+
 宿主也可以注册自己的扩展点位;ada_chat 目前有 `panel.right`、`composer.stats`、
 `dialog.layer`、`composer.above.left` / `.center` / `.right` / `.row`(输入框上方浮动区,
-不占布局)与 `bot.menu`(机器人右键菜单项,选中后以同名事件把机器人摘要交给插件)。
+不占布局)、`message.renderer`(按消息挂实例,props 带 `messageId` / `role` / `review`)
+与 `bot.menu`(机器人右键菜单项,选中后以同名事件把机器人摘要交给插件)。
 
 ### 自绘模态弹窗(宿主的常驻槽位)
 
@@ -324,7 +330,8 @@ ada_chat 是独立的 Go module,接入步骤:
    同仓库开发时用 `replace ... => ../ada_t`、`../ada_plugin`(ada_chat 当前就是这样接的)。
 3. 在 ada_chat 的 `internal/plugins` 里建 `*adat.App`:
    - `backend/embed` + `SlotMode: true`;`PluginTrust` 来自 `ADA_CHAT_PLUGIN_KEYS`(可选);
-   - 注册槽位:`sidebar.item`、`chat.header_action`、`composer.action`、`settings.tab`、`command`;
+   - 注册槽位:`sidebar.item`、`chat.header_action`、`composer.action`、`settings.tab`、
+     `command`、`message.renderer`(消息级实例见 `MountSlotInstance`);
    - 暴露服务(命名空间化,而不是共享一个 `Expose`):
      `host.bots.list` / `host.bots.get`、`host.sessions.list`、
      `host.messages.history` / `host.chat.append`、`host.settings.get`。
