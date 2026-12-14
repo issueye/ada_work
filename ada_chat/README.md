@@ -280,6 +280,7 @@ ada_chat/
 ├── docs/bot-wake.md            # 等待唤醒与主动唤醒:bot_send await / bot_wake
 ├── docs/message-bus.md         # 消息总线:订阅发布中心(P0/P1/P2 面板、UI 插件订阅、窗口 flush 已实现)
 ├── docs/logs.md                # 运行日志:宿主与机器人 stderr 落盘、面板查看、滚动与清理
+├── docs/single-service.md      # 设计:单一服务与统一记忆(可行性、方案对比、分期与风险)
 ├── internal/
 │   ├── app/                    # 状态与行为（只依赖标准库）
 │   │   ├── app.go              # 机器人、会话、消息、偏好、事件回写
