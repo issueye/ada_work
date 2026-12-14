@@ -126,7 +126,7 @@ func (c *Client) Hello(ctx context.Context) (*Capabilities, error) {
 	var rep control.HelloReply
 	params := map[string]any{
 		"clientName": "ada_chat",
-		"extensions": []string{"bot", "team", "ask", "bus"},
+		"extensions": []string{"bot", "team", "ask", "bus", "memory"},
 	}
 	if err := c.call(ctx, control.MethodHello, params, &rep); err != nil {
 		return nil, err

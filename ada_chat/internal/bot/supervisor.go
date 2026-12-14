@@ -144,6 +144,25 @@ type rpcBinding struct {
 	SessionID int
 }
 
+// BotForAgentSession 返回某个 agent 会话所属的机器人。宿主扩展(统一记忆)用它
+// 把「agent 侧传来的 sessionId」解析成身份;解析不到就拒绝写入,不允许匿名全局写。
+func (s *Supervisor) BotForAgentSession(id string) (int, bool) {
+	if s == nil || strings.TrimSpace(id) == "" {
+		return 0, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.instances {
+		if r == nil {
+			continue
+		}
+		if b, ok := r.rpcBindings[id]; ok {
+			return b.BotID, true
+		}
+	}
+	return 0, false
+}
+
 // NewSupervisor 用宿主设置构造进程管理(agent 路径缺省回落 ADA_BOT_RUNTIME)。
 func NewSupervisor(a *app.App) (*Supervisor, error) {
 	args, err := runtimeArgs(os.Getenv("ADA_BOT_RUNTIME_ARGS"))
@@ -508,6 +527,7 @@ func (s *Supervisor) bindRPC(r *instance) {
 	r.rpc.Handle("bus.list", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcBusList(r, params)
 	})
+	s.handleMemory(r)
 	r.rpc.Handle("bus.drain", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcBusDrain(r, params)
 	})

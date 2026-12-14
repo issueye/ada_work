@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"ada_chat/internal/bus"
+	"ada_chat/internal/memory"
 )
 
 // Role 区分对话里的两种身份。
@@ -427,6 +428,10 @@ type App struct {
 	noticeSeq int
 	// homeNotice 是「旧布局数据已搬进家目录」的一次性提示,由界面取走并弹一次 toast。
 	homeNotice string
+	// memory 是统一记忆服务(宿主唯一写者);memoryOnce 保证首次使用时才加载。
+	// 类型是接口:换成 SQLite/向量/远程实现时不动调用方。
+	memoryOnce sync.Once
+	memory     memory.Store
 	// Waiters 是「等待唤醒」登记（见 wake.go）；只在内存里，宿主重启后清空。
 	Waiters    []BotWait
 	nextWaitID int
