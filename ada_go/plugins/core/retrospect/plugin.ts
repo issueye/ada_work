@@ -86,6 +86,7 @@ const SYSTEM_PROMPT = `你是会话回顾器。读下面一轮对话,判断其�
 - 用户明确表达的偏好、约束、身份、长期目标;
 - 项目里稳定的事实、做过的决定与理由;
 - 可复用的经验教训(下次遇到同类问题怎么做);
+- 用户纠正、否定你的做法,或明确要求换个做法(以「反思」记);
 - 没做完、需要以后跟进的事项。
 
 不要留:寒暄与客套、一次性的操作、离开这段对话就没意义的细节、
@@ -291,7 +292,11 @@ export function apply(ctx: Ctx, config?: Config): void {
       }
       return { action: "skip", written: 0, reason: "no-host-memory", kinds: [] }
     }
-    return review(ctx, s, payload || {})
+    const result = review(ctx, s, payload || {})
+    // 每轮都留一行:没有它,「没记」到底是模型判定跳过,还是根本没触发,
+    // 日志里分不清。写入成功的日志在 review 里,这里只补跳过/失败。
+    if (result.action !== "remember") ctx.log("回顾:跳过(" + result.reason + ")")
+    return result
   }
   ctx.provide(SERVICE, { review: run })
   // 一轮结束后触发回顾:事件立即返回(内核监听器只有 2s),回顾在任务预算里跑。
