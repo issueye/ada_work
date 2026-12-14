@@ -5,7 +5,7 @@
 
 > v0.1.1 是第一次正式标注的版本。更早的开发历史没有打 tag，见 `git log`。
 
-## 未发布
+## v0.2.3 — 2026-12-14
 
 ### 移除：当前时间注入（policy/time-inject）
 
@@ -24,7 +24,21 @@
   上下文从 ~30k token 抬到 225k token，回合缓存命中率从 ~97% 掉到 40%。算法、实测数据与
   损失来源见 `ada_go/docs/prompt-cache.md`。
 
-## 未发布
+### 改造：policy/tool-timeout 改为 TS 实现
+
+- `plugins/policy/tool-timeout` 由 Go 改为 TS（`plugin.ts`）：`defaultMs` 收紧、
+  `tools` 按工具名覆盖（可放宽，<=0 回落到 `defaultMs`）、都未配置时不改原 Timeout；
+  从 Go 内置注册表移除，随包以 TS 源码形式发布。
+- `tools/execute` waterfall 现在采用返回的 `Execution`（包括只改 `Timeout`/`Call`、
+  未置 `Done` 的情况），让跨 JSON 边界的 TS 监听器能真正改写超时；Go 侧原地改写行为不变。
+- 验证：`bridge.TestToolTimeout*` 三个对等用例；`scripts/guard.ps1` 全绿。
+
+### 改造：policy/tool-result-cap 改为 TS 实现
+
+- `plugins/policy/tool-result-cap` 由 Go 改为 TS（`plugin.ts`）：默认 32 KiB、
+  过小抬到 512、保留头 2/3 + 尾 1/3、UTF-8 边界安全、图片/结构化块不动、
+  `Status`/`Details`/`Usage` 原样保留；从 Go 内置注册表移除。
+- 验证：`bridge.TestToolResultCap*` 对等用例；`scripts/guard.ps1` 全绿。
 
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 

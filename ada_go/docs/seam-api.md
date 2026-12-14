@@ -371,6 +371,9 @@ Invoke
   └─ 7. tools/result（Emit）：最终结果观察点（遥测、审计、成本）          （发出即返回）
 ```
 
+`tools/execute` 的 `Execution` 支持改写 `Call` / `Timeout`，或设置 `Done+Result` 直接替换执行；
+waterfall 返回的 `Execution` 会被采用（包括 TS 监听器跨 JSON 边界返回的副本）。
+
 与 DSH 的对应：`tools/pre-execute`、`tools/execute`、`tools/post-execute` 是 waterfall；`tools/progress`、`tools/result` 是观察点；「拒绝必须与顺序无关」用 `Guard`，「按产品隐藏工具」用 `Restrict`。
 
 `tools/progress` 由 `agent-control` 翻译成 `control.Update{Kind:tool/progress}`，
@@ -789,4 +792,3 @@ seq 7  turn/end          state=done
 ```
 
 任何 seam 或 core 改动的 PR 都要让这条 golden 保持不变（除非显式批准变更）。
-

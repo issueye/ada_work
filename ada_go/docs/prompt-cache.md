@@ -123,7 +123,7 @@ $rows | Sort-Object 输入 -Descending | Format-Table
 
 ## 4. 优化:进入模型的工具结果必须有上限
 
-新增 `plugins/policy/tool-result-cap`(默认 32 KiB):
+新增 `plugins/policy/tool-result-cap`(TS,默认 32 KiB):
 
 - 挂在 `tools/post-execute` 上,在结果写进会话**之前**截断,所以之后每轮请求都小;
 - 只改模型可见正文:**保留头 + 尾**(2:1),中间换成带字节数的省略标记;
@@ -160,8 +160,7 @@ $rows | Sort-Object 输入 -Descending | Format-Table
 
 ```powershell
 # 预算策略与分页/裁剪
-go test ./plugins/policy/tool-result-cap -v
-go test ./platform/bridge -run 'TestToolResultCapPolicy|TestReadFilePaging|TestSearchFilesClipsLongLines' -v
+go test ./platform/bridge -run 'TestToolResultCap|TestReadFilePaging|TestSearchFilesClipsLongLines' -v
 
 # 前缀位置约定(缓存能命中的前提)
 go test ./platform/bridge -run 'TestCachePrefixStableAcrossQuestions|TestVolatileInjectionsSitAtTail|TestPlanInjectedAtTail' -v

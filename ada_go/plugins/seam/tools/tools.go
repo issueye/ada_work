@@ -342,7 +342,10 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 		if werr != nil {
 			return r.finish(ctx, bus, call, failed(StatusError, werr))
 		}
-		if e, ok := v.(*Execution); ok && e != nil && e.Done {
+		// 采用 waterfall 返回的 Execution(包括只改 Timeout/Call 而未置 Done 的情况):
+		// TS 监听器拿到的是 JSON 副本,无法像 Go 监听器那样原地改写;
+		// 只认同一指针会让跨语言的时间策略静默失效。
+		if e, ok := v.(*Execution); ok && e != nil {
 			run = *e
 		}
 	}
@@ -367,8 +370,8 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	return r.finish(ctx, bus, call, res)
 }
 
-// Execution 是 tools/execute waterfall 的输入:监听者可改写 Call,
-// 或设置 Done+Result 直接替换执行(例如缓存/权限桩)。
+// Execution 是 tools/execute waterfall 的输入:监听者可改写 Call/Timeout,
+// 或设置 Done+Result 直接替换执行(例如缓存/权限桩);返回的 Execution 会被采用。
 type Execution struct {
 	Call    *CallInfo
 	Result  Result

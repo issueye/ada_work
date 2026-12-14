@@ -22,8 +22,6 @@ import (
 	shellguard "github.com/issueye/ada_go_v2/plugins/policy/shell-guard"
 	shellobserve "github.com/issueye/ada_go_v2/plugins/policy/shell-observe"
 	shellredact "github.com/issueye/ada_go_v2/plugins/policy/shell-redact"
-	toolresultcap "github.com/issueye/ada_go_v2/plugins/policy/tool-result-cap"
-	tooltimeout "github.com/issueye/ada_go_v2/plugins/policy/tool-timeout"
 	workspaceguard "github.com/issueye/ada_go_v2/plugins/policy/workspace-guard"
 	approvalcli "github.com/issueye/ada_go_v2/plugins/provider/approval-cli"
 	approvaldeny "github.com/issueye/ada_go_v2/plugins/provider/approval-deny"
@@ -76,8 +74,6 @@ func Plugins() map[string]func() kernel.Plugin {
 		"approval-gate":    approvalgate.Plugin,
 		"audit-log":        auditlog.Plugin,
 		"llm-retry":        llmretry.Plugin,
-		"tool-result-cap":  toolresultcap.Plugin,
-		"tool-timeout":     tooltimeout.Plugin,
 		"seam-host":        seamhost.Plugin,
 		"seam-fs":          seamfs.Plugin,
 		"fs-local":         fslocal.Plugin,
