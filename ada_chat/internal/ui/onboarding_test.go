@@ -249,6 +249,7 @@ func TestSettingsReopenOnboarding(t *testing.T) {
 		t.Fatal("走过引导后不应自动显示")
 	}
 	u.openSettings()
+	u.settingsTab = settingsTabOther
 	tt := mui.NewTester(u.Root, 980, 900)
 	tt.Frame()
 	if _, ok := tt.Find("重新运行设置向导"); !ok {

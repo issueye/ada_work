@@ -94,10 +94,24 @@ func TestGeneralSettingsHasBotRoot(t *testing.T) {
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	// 两个目录字段各有一个选择按钮:数据目录(家目录根)与机器人根目录(项目目录)。
-	for _, want := range []string{"数据目录", "选择数据目录", "机器人根目录", "选择机器人根目录"} {
+	// 左栏大项都在;右栏只渲染当前项(字段级断言在 settings_bot_root_test.go 里)。
+	for _, want := range []string{"个人资料", "机器人", "外观与输入", "其他"} {
 		if _, ok := tt.Find(want); !ok {
-			t.Fatalf("常规设置缺少 %q: %v", want, tt.Texts())
+			t.Fatalf("设置左栏缺少 %q: %v", want, tt.Texts())
 		}
+	}
+	if _, ok := tt.Find("显示名称"); !ok {
+		t.Fatalf("默认应显示个人资料明细: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("选择数据目录"); ok {
+		t.Fatalf("未切到机器人页时不该渲染其明细: %v", tt.Texts())
+	}
+	if err := tt.Click("外观与输入"); err != nil {
+		t.Fatalf("点外观与输入失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Enter 发送"); !ok {
+		t.Fatalf("切到外观与输入后应显示明细: %v", tt.Texts())
 	}
 	shot(t, tt, "settings-bot-root.png")
 }

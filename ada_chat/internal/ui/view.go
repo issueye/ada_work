@@ -226,6 +226,9 @@ type UI struct {
 	pluginTrayUp    bool
 	pluginTrayFocus string
 
+	// settingsTab 是常规设置左栏选中的大项(见 settings_pane.go)。
+	settingsTab int
+
 	// memoryPage 是宿主「记忆」整页(查看/搜索/删除统一记忆)。
 	memoryPage  bool
 	memQuery    string
