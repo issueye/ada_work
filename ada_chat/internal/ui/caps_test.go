@@ -32,14 +32,12 @@ func capsWorkspace(t *testing.T) string {
 	return ws
 }
 
-// TestCapsPanelShowsCountsAndLists 守住右上角悬浮能力面板:工具/插件来自 agent
-// 报告的能力清单,技能来自工作区扫描;每个类目可以展开名字列表,面板可以收缩成
-// 一条窄条再点开。
-func TestCapsPanelShowsCountsAndLists(t *testing.T) {
+// capsApp 造一个会话绑定小张、小张报告了工具与插件的工作台。
+func capsApp(t *testing.T) (*app.App, *mui.Tester) {
+	t.Helper()
 	a := baseApp(t)
-	ws := capsWorkspace(t)
 	a.Bots = []*app.Bot{{
-		ID: 1, Name: "小张", Workspace: ws, State: app.BotRunning,
+		ID: 1, Name: "小张", Workspace: capsWorkspace(t), State: app.BotRunning,
 		Caps: &app.Capabilities{
 			Tools:   []string{"read_file", "shell_exec", "skill_list"},
 			Plugins: []string{"fs-local", "text-helper", "skill-helper", "agent-control"},
@@ -50,61 +48,96 @@ func TestCapsPanelShowsCountsAndLists(t *testing.T) {
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
+	return a, tt
+}
 
-	for _, want := range []string{"能力", "工具", "技能", "插件", "3", "4", "2"} {
+// TestCapsSidebarListsAndCollapses 守住右侧能力栏:工具/插件来自 agent 报告的能力
+// 清单,技能来自工作区扫描;明细直接列在栏里,标题栏右上角的开关收起整栏。
+//
+// 与旧的悬浮卡相比有两条新约束:
+//   - 栏在对话区右侧,不盖住正文(它进布局,消息区按剩余宽度排版);
+//   - 名字默认就能看到,不需要先点开类目。
+func TestCapsSidebarListsAndCollapses(t *testing.T) {
+	_, tt := capsApp(t)
+
+	for _, want := range []string{
+		"能力", "工具", "技能", "插件",
+		"read_file", "shell_exec", "skill_list",
+		"GitHub Trending", "天气查询",
+		"fs-local", "text-helper",
+	} {
 		if _, ok := tt.Find(want); !ok {
-			t.Fatalf("能力面板缺少 %q", want)
+			t.Fatalf("能力栏缺少 %q\n文本: %v", want, tt.Texts())
 		}
 	}
-	// 名字列表默认收起:技能名还看不到。
-	if tt.HasText("GitHub Trending") {
-		t.Fatal("列表默认应收起")
+	// 收缩开关就画在栏的上方右侧:和栏同一条右边缘,而不是浮在正文中间。
+	title, _ := tt.Find("能力")
+	toggle, ok := tt.Find("收起能力栏")
+	if !ok {
+		t.Fatalf("标题栏右上角应有收起开关\n文本: %v", tt.Texts())
 	}
-	shot(t, tt, "caps-panel.png")
+	if title.X < 600 {
+		t.Fatalf("能力栏应在对话区右侧,实际 x=%v", title.X)
+	}
+	if toggle.X < title.X {
+		t.Fatalf("开关应在能力栏之上(x=%v),实际 x=%v", title.X, toggle.X)
+	}
+	shot(t, tt, "caps-sidebar.png")
 
-	// 展开「技能」:能看到工作区里的两个技能。
-	if err := tt.Click("技能"); err != nil {
-		t.Fatalf("点技能类目失败: %v", err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	for _, want := range []string{"GitHub Trending", "天气查询"} {
-		if !tt.HasText(want) {
-			t.Fatalf("展开技能后缺少 %q", want)
-		}
-	}
-	shot(t, tt, "caps-panel-skills.png")
-
-	// 收缩成窄条:数字仍在,标题行与刷新按钮消失。
-	if err := tt.Click("收起面板"); err != nil {
+	// 收起:整栏消失,名字与标题都不见了,但开关还在(变成展开态)。
+	if err := tt.Click("收起能力栏"); err != nil {
 		t.Fatalf("点收起失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	for _, want := range []string{"工具 3", "技能 2", "插件 4"} {
-		if _, ok := tt.Find(want); !ok {
-			t.Fatalf("收缩条缺少 %q", want)
-		}
+	if _, ok := tt.Find("能力"); ok {
+		t.Fatal("收起后不该再显示「能力」标题")
 	}
-	if _, ok := tt.Find("重新扫描技能"); ok {
-		t.Fatal("收缩后不应再有刷新按钮")
+	if tt.HasText("read_file") || tt.HasText("GitHub Trending") {
+		t.Fatal("收起后不该再有明细")
 	}
-	shot(t, tt, "caps-panel-collapsed.png")
+	if _, ok := tt.Find("展开能力栏"); !ok {
+		t.Fatal("收起后开关应变成「展开能力栏」")
+	}
+	shot(t, tt, "caps-sidebar-collapsed.png")
 
-	// 点窄条恢复完整面板。
-	if err := tt.Click("能力"); err != nil {
-		t.Fatalf("点收缩条失败: %v", err)
+	// 再点开:明细回来。
+	if err := tt.Click("展开能力栏"); err != nil {
+		t.Fatalf("点展开失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("收起面板"); !ok {
-		t.Fatal("点窄条后应恢复面板")
+	if _, ok := tt.Find("read_file"); !ok {
+		t.Fatalf("展开后应重新列出工具\n文本: %v", tt.Texts())
 	}
 }
 
-// TestCapsPanelUnknownWithoutAgent 守住「对端没报告能力」的显示:没有 Caps 时
-// 工具与插件显示「—」,不假装 0;技能仍然可以统计(它是工作区数据)。
-func TestCapsPanelUnknownWithoutAgent(t *testing.T) {
+// TestCapsSidebarSkillScope 守住技能的作用域写在说明最前面:
+// 私有技能只在这个机器人身上生效,这一点比描述更该先看到。
+func TestCapsSidebarSkillScope(t *testing.T) {
+	a, tt := capsApp(t)
+	dir := filepath.Join(a.BotSkillDir(1), "only-mine")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	head := "---\nname: 只给我的技能\ndescription: 仅当前机器人可用\n---\n"
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(head), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.InvalidateSkills()
+	tt.Frame()
+
+	if _, ok := tt.Find("只给我的技能"); !ok {
+		t.Fatalf("机器人家目录的技能应出现在能力栏\n文本: %v", tt.Texts())
+	}
+	if !tt.HasText("私有") {
+		t.Fatalf("私有技能应标出作用域\n文本: %v", tt.Texts())
+	}
+}
+
+// TestCapsSidebarUnknownWithoutAgent 守住「对端没报告能力」的显示:没有 Caps 时
+// 工具与插件显示「—」并说明原因,不假装 0;技能仍然可以统计(它是工作区数据)。
+func TestCapsSidebarUnknownWithoutAgent(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: capsWorkspace(t), State: app.BotStopped}}
 	a.Sessions[0].BotID = 1
@@ -113,9 +146,12 @@ func TestCapsPanelUnknownWithoutAgent(t *testing.T) {
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
 	if _, ok := tt.Find("—"); !ok {
-		t.Fatal("没有能力清单时工具/插件应显示「—」")
+		t.Fatalf("没有能力清单时工具/插件应显示「—」\n文本: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("2"); !ok {
-		t.Fatal("技能来自工作区,离线时也应统计")
+	if !tt.HasText("机器人没报告能力") {
+		t.Fatalf("应说明为什么是未知\n文本: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("天气查询"); !ok {
+		t.Fatalf("技能来自工作区,离线时也应列出\n文本: %v", tt.Texts())
 	}
 }

@@ -1,9 +1,9 @@
 package ui_test
 
-// panel.right:插件在右侧常驻信息栏里放一张自己的卡。
+// panel.right:插件在对话区右侧的能力栏里放一张自己的卡。
 //
 // 关键不变量是「没有任务计划、也没有能力清单时,插件卡仍然要显示」——
-// 宿主原先的判据是「有 todo 或有 caps 才画整栏」,插件卡必须把这条判据撑开,
+// 宿主画不画这一栏的判据是「有机器人,或者有 panel.right 插件卡」,
 // 否则插件声明了槽位却永远看不到。
 
 import (
@@ -53,9 +53,8 @@ export default {
 // panelApp 造一个「有会话,但既没有任务计划、也定位不到机器人」的工作台,
 // 并装载 panel-demo。
 //
-// 两个「没有」都是刻意的:`sidePanels` 原判据是「有 todo 或有 caps 才画」,
-// 这里把两条都掐掉,插件卡若不能自己撑起整栏就一条也画不出来。
-// 会话的 BotID 刻意指向不存在的机器人——botForSession 返回 nil,hasCaps 才是 false。
+// 两个「没有」都是刻意的:这里没有 todo,会话的 BotID 也刻意指向不存在的机器人
+// (botForSession 返回 nil),插件卡若不能自己撑起整栏就一条也画不出来。
 func panelApp(t *testing.T) (*ui.UI, *mui.Tester) {
 	t.Helper()
 	a := baseApp(t)

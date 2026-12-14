@@ -9,7 +9,7 @@
        条件必须写在内层:编译器不允许根元素带 a-if(a-if 会替换掉整个根)。 -->
   <Column gap="0">
     <Column a-if="state.total > 0" gap="0">
-    <Column a-if="state.open" width="238" gap="0" radius="12" clip border="1" a-bind:border-color="theme.border" shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" a-bind:background="theme.elevated">
+    <Column a-if="state.open" width="100%" gap="0" radius="12" clip border="1" a-bind:border-color="theme.border" shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" a-bind:background="theme.elevated">
       <Row a-on:click="toggle" padding="9,10,9,10" gap="6" align="center" cursor="pointer" animate="160" animate-ease="out" a-bind:background="theme.elevated" a-bind:hover-background="theme.bg">
         <Icon name="list-todo" font-size="14" a-bind:color="theme.muted" />
         <Text font-size="12" font-weight="600" a-bind:color="theme.muted">任务</Text>
@@ -31,7 +31,7 @@
         </Column>
       </Scroll>
     </Column>
-    <Column a-if="!state.open" padding="6,10,6,10" radius="12" clip border="1" a-bind:border-color="theme.border" shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" a-bind:background="theme.elevated">
+    <Column a-if="!state.open" width="100%" padding="6,10,6,10" radius="12" clip border="1" a-bind:border-color="theme.border" shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" a-bind:background="theme.elevated">
       <Row a-on:click="toggle" gap="6" align="center" cursor="pointer" animate="160" animate-ease="out" a-bind:hover-background="theme.bg">
         <Icon name="list-todo" font-size="13" a-bind:color="theme.muted" />
         <Text font-size="11" font-weight="600" a-bind:color="theme.muted">任务</Text>

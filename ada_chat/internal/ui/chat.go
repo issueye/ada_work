@@ -46,13 +46,18 @@ func (u *UI) chatPanel(c *mui.Context) {
 			}
 			u.chatHeader(c, tk)
 			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-			mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {
-				u.transcript(c, tk)
-				u.scrollToEndButton(c, tk)
-				// 右上角的悬浮信息栏(任务 + 能力):Attach 不进布局,也不占消息区的高度。
-				u.sidePanels(c, tk)
+			// 标题栏铺满整张卡,下面分两列:消息 + 输入框在左,能力栏在右。
+			// 能力栏是布局的一部分,不再盖在消息上;收起时整列消失,消息区自己变宽。
+			mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
+				mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {
+						u.transcript(c, tk)
+						u.scrollToEndButton(c, tk)
+					})
+					u.composerArea(c, tk)
+				})
+				u.capsSidebar(c, tk)
 			})
-			u.composerArea(c, tk)
 		})
 }
 
@@ -118,6 +123,8 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		}
 		u.pluginSlot(c, plugin.SlotChatHeader)
 		u.conversationMenu(c, s)
+		// 能力栏的开关放在最右:它就是「右侧栏」这个图标,展开时正好在栏顶。
+		u.capsToggle(c, tk)
 	}
 	u.conversationHeader(c, tk, h)
 }

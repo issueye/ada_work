@@ -216,10 +216,8 @@ type UI struct {
 	archiveOpen bool
 	// pending 是列表行发起的改动，等列表建完再执行。
 	pending func()
-	// capsOpen 是对话区右上角「能力」悬浮面板的展开状态;默认展开。
+	// capsOpen 是对话区右侧「能力」栏的展开状态;默认展开,开关在标题栏右上角。
 	capsOpen bool
-	// capsLists 按类目(工具/技能/插件)保存名字列表的展开状态。
-	capsLists map[string]*bool
 
 	// pluginTrayUp 是左侧插件抽屉的开合;pluginTrayFocus 是「从抽屉进入插件」时
 	// 在插件列表页高亮的那一行(空串表示不高亮)。
