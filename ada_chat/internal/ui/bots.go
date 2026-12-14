@@ -817,7 +817,8 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			botField(c, tk, "系统提示词", false, "每轮对话都会放在最前面，告诉它该怎么做", func() {
 				field.TextArea(c, &d.Instruction, field.TextAreaProps{
 					Variant: field.InputOutlined, Placeholder: "例如：回答前先读一遍相关代码，再给出具体改动",
-					MinRows: 3, MaxRows: 6,
+					// 提示词是这一页唯一的输入框:给足行数(约一屏),长提示词不用在小框里滚。
+					MinRows: 18, MaxRows: 30,
 				}).Label("系统提示词")
 			})
 		})
