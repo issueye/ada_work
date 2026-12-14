@@ -745,8 +745,8 @@ func (s *Supervisor) rpcBotSearch(r *instance, params json.RawMessage) (any, err
 	if p.SessionID == "" {
 		return nil, errors.New("bot.search 需要 sessionId")
 	}
-	if strings.TrimSpace(p.Query) == "" {
-		return nil, errors.New("bot.search 需要 query")
+	if strings.TrimSpace(p.Query) == "" && strings.TrimSpace(p.Role) == "" {
+		return nil, errors.New("bot.search 需要 query 或 role")
 	}
 	if _, err := s.bindingBot(r, p.SessionID); err != nil {
 		return nil, err

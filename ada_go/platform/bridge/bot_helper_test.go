@@ -216,11 +216,27 @@ func TestTSBotHelperContextFind(t *testing.T) {
 		t.Fatalf("检索参数不符: %+v", fake.params)
 	}
 
-	// 空 query 直接失败,不发请求。
+	// 只给 role 是合法的:列出该角色下的内容,不需要关键词。
+	fake.method = ""
+	byRole := callBot(t, reg, "context_find", "s1", map[string]any{"role": "user", "limit": 3})
+	if byRole.Status != seamtools.StatusOK || !strings.Contains(botText(byRole), "按角色列出") {
+		t.Fatalf("只给 role 应成功: %+v", byRole)
+	}
+	if fake.method != "bot.search" || fake.params["role"] != "user" || fake.params["query"] != "" {
+		t.Fatalf("role-only 参数不符: method=%s params=%+v", fake.method, fake.params)
+	}
+	// 新角色类型也要透传:tool 只检索工具调用/结果。
+	fake.method = ""
+	tools := callBot(t, reg, "context_find", "s1", map[string]any{"query": "docs/tech", "role": "tool"})
+	if tools.Status != seamtools.StatusOK || fake.params["role"] != "tool" {
+		t.Fatalf("role=tool 应透传: %+v params=%+v", tools, fake.params)
+	}
+
+	// query 与 role 都没有:本地拒绝,不发请求。
 	fake.method = ""
 	empty := callBot(t, reg, "context_find", "s1", map[string]any{"query": "   "})
 	if empty.Status != seamtools.StatusError || fake.method != "" {
-		t.Fatalf("空 query 应本地拒绝: %+v method=%s", empty, fake.method)
+		t.Fatalf("空 query+role 应本地拒绝: %+v method=%s", empty, fake.method)
 	}
 }
 

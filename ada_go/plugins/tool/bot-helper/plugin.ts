@@ -68,6 +68,7 @@ type ContextHit = {
   sessionTitle?: string
   messageId?: number
   role?: string
+  kind?: string
   at?: string
   snippet?: string
   teamId?: number
@@ -260,17 +261,27 @@ function updateText(bot: Bot, changed: string[]): string {
   return desc + "。"
 }
 
+function kindLabel(h: ContextHit): string {
+  const kind = String(h.kind || "text")
+  if (kind === "reasoning") return "思考"
+  if (kind === "tool") return "工具"
+  if (kind === "context") return "上下文注入"
+  return String(h.role || "") === "assistant" ? "助手" : "用户"
+}
+
 function contextText(out: ContextResult): string {
   const query = String(out.query || "")
   const hits = out.hits || []
   if (hits.length === 0) {
-    return "没有找到包含 " + JSON.stringify(query) + " 的会话消息。"
+    return query === "" ? "这个角色下没有内容。" : "没有找到包含 " + JSON.stringify(query) + " 的会话消息。"
   }
   const total = Number(out.total || hits.length)
-  const head = "「" + query + "」命中 " + String(total) + " 条，按时间倒序显示 " + String(hits.length) + " 条："
+  const head = query === ""
+    ? "按角色列出 " + String(total) + " 条，按时间倒序显示 " + String(hits.length) + " 条："
+    : "「" + query + "」命中 " + String(total) + " 条，按时间倒序显示 " + String(hits.length) + " 条："
   const lines: string[] = [head]
   for (const h of hits) {
-    const who = String(h.botName || "") + " · " + String(h.role === "assistant" ? "助手" : "用户")
+    const who = String(h.botName || "") + " · " + kindLabel(h)
     let where = "会话 #" + String(h.sessionId || "")
     if (h.sessionTitle) where += " " + JSON.stringify(clip(String(h.sessionTitle), 40))
     if (h.taskId) where += " · 任务 #" + String(h.taskId)
@@ -410,16 +421,19 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: SEARCH_TOOL,
-      summary: "在桌面宿主的会话历史里检索关键词,找出别的机器人/会话里提过的内容",
+      summary: "在桌面宿主的会话历史里检索:可按角色(user/assistant/reasoning/tool/context)只看某一类内容",
       readOnly: true,
       input: {
         type: "object",
-        required: ["query"],
         properties: {
-          query: { type: "string", maxLength: 200, description: "检索词;大小写不敏感的子串匹配" },
+          query: { type: "string", maxLength: 200, description: "检索词;大小写不敏感的子串匹配。只给 role 时列出该角色全部内容" },
           to: { type: "string", description: "只搜这个机器人(id 或唯一名字);不传搜全部机器人" },
           targetSessionId: { type: "integer", description: "只搜这一条会话 id;不传搜该机器人所有会话" },
-          role: { type: "string", enum: ["user", "assistant"], description: "只看用户消息或助手回复" },
+          role: {
+            type: "string",
+            enum: ["user", "assistant", "reasoning", "tool", "context", "all"],
+            description: "只检索这个角色下的内容:user=用户发送的全部内容、assistant=助手正文、reasoning=思考、tool=工具调用/结果、context=上下文注入、all=全部",
+          },
           limit: { type: "integer", minimum: 1, maximum: 50, description: "最多返回多少条,默认 20" },
           includeArchived: { type: "boolean", description: "连归档会话一起搜,默认 false" },
         },
@@ -428,12 +442,13 @@ export function apply(ctx: Ctx): void {
     (args: any) =>
       withHelper("检索上下文失败", () => {
         const query = str(args && args.query).trim()
-        if (query === "") return failed("query 不能为空")
+        const role = str(args && args.role).trim()
+        if (query === "" && role === "") return failed("query 与 role 至少给一个")
         const out = invoke("bot.search", {
           query,
           to: str(args && args.to).trim(),
           targetSessionId: Number(args && args.targetSessionId) || 0,
-          role: str(args && args.role),
+          role,
           limit: Number(args && args.limit) || 0,
           includeArchived: !!(args && args.includeArchived),
         }) as ContextResult
