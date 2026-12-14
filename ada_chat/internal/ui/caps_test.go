@@ -3,6 +3,7 @@ package ui_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -154,4 +155,48 @@ func TestCapsSidebarUnknownWithoutAgent(t *testing.T) {
 	if _, ok := tt.Find("天气查询"); !ok {
 		t.Fatalf("技能来自工作区,离线时也应列出\n文本: %v", tt.Texts())
 	}
+}
+
+// TestCapsSectionScrollsInside 守住「类目明细限高、在类目内部滚动」:
+// 工具动辄几十个,不封顶会把技能和插件两段整块推出视口,用户要滚整个栏才看得到。
+//
+// 断言的是两件事:工具再多,下面两个类目的标题仍在视口里;滚轮落在工具列表上时
+// 只有工具列表在动,类目标题与下面的类目都不挪。
+func TestCapsSectionScrollsInside(t *testing.T) {
+	a := baseApp(t)
+	ws := capsWorkspace(t)
+	tools := make([]string, 0, 40)
+	for i := 0; i < 40; i++ {
+		tools = append(tools, "tool_"+strconv.Itoa(i))
+	}
+	a.Bots = []*app.Bot{{
+		ID: 1, Name: "小张", Workspace: ws, State: app.BotRunning,
+		Caps: &app.Capabilities{Tools: tools, Plugins: []string{"fs-local"}},
+	}}
+	a.Sessions[0].BotID = 1
+
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 1180, 820)
+	tt.Frame()
+
+	// 40 个工具按每行约 21 DIP 算要 800 多,不限高时「插件」会被挤到窗口外。
+	pluginHead, ok := tt.Find("插件")
+	if !ok || pluginHead.Y > 780 {
+		t.Fatalf("工具列表不该把下面的类目推出视口(插件标题 y=%v,找到=%v)", pluginHead.Y, ok)
+	}
+	toolHead, _ := tt.Find("工具")
+	skillHead, _ := tt.Find("技能")
+	shot(t, tt, "caps-sidebar-list-limit.png")
+
+	// 滚轮落在工具列表上:只有列表滚,类目标题不动。
+	tt.Scroll(toolHead.X+40, toolHead.Y+60, 0, 160)
+	tt.Frame()
+	toolHead2, _ := tt.Find("工具")
+	skillHead2, _ := tt.Find("技能")
+	pluginHead2, _ := tt.Find("插件")
+	if toolHead2.Y != toolHead.Y || skillHead2.Y != skillHead.Y || pluginHead2.Y != pluginHead.Y {
+		t.Fatalf("类目不该跟着列表滚:工具 %v→%v,技能 %v→%v,插件 %v→%v",
+			toolHead.Y, toolHead2.Y, skillHead.Y, skillHead2.Y, pluginHead.Y, pluginHead2.Y)
+	}
+	shot(t, tt, "caps-sidebar-list-scroll.png")
 }

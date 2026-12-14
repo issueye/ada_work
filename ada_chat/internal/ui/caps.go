@@ -30,6 +30,10 @@ import (
 // 放得下,不用为了宿主这一列去改插件的卡片尺寸。
 const capsPanelWidth float32 = 262
 
+// capsListMaxHeight 是单个类目明细区的最大高度:工具动辄几十个,不封顶会把
+// 下面两个类目整段推出视口。超出的部分在类目内部滚动,类目标题始终留在原位。
+const capsListMaxHeight float32 = 196
+
 // capsAvailable 报告这一栏该不该出现:有机器人就有能力清单,插件卡也可能
 // 自带内容(没有机器人时也要能显示,见 panel.right 的用例)。
 func (u *UI) capsAvailable() bool {
@@ -137,10 +141,12 @@ func (u *UI) capsSection(c *mui.Context, tk *theme.Tokens, label string, icon *m
 		case len(items) == 0:
 			u.capsNote(c, tk, empty)
 		default:
-			mui.Column(c).Gap(7).Children(func() {
-				for _, it := range items {
-					u.capsItem(c, tk, it)
-				}
+			mui.Scroll(c).MaxHeight(capsListMaxHeight).Children(func() {
+				mui.Column(c).Gap(7).Padding(0, 2, 6, 0).Children(func() {
+					for _, it := range items {
+						u.capsItem(c, tk, it)
+					}
+				})
 			})
 		}
 	})
