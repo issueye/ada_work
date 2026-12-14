@@ -5,6 +5,18 @@
 > 脚本侧入口是 `ada:tools`(`list` / `invoke`),见
 > [plugin-authoring.md](plugin-authoring.md)。
 
+## 0. 随包技能（模型侧说明）
+
+`tool-helper` 自带一份技能 `tool-guide`（`skills/tool-guide/SKILL.md`，清单里用
+`${PLUGIN_PATH}` 声明）。它给模型讲三件事：工具索引是什么、`tool_find` 怎么问
+（`query`/`limit`/`verbose`）、`tool_exec` 怎么调（`name`/`args`/`timeoutMs`），
+以及失败怎么读（`denied` / `timeout` / 结果被 32 KiB 预算截断时改用分页读）。
+
+为什么让插件自带而不是写进系统提示：这份说明只在**工具很多、需要两段式访问**的
+产品里才有意义，跟着插件走才不会在没装 `tool-helper` 的产品里白占上下文。正文
+由 `platform/host/cli` 的 `TestToolHelperShipsGuideSkill` 守着（声明、文件、关键边界
+缺一就红）。
+
 ## 1. 目的
 
 工具变多以后,把全部工具塞进模型请求既贵又容易选错。`tool-helper` 提供两段式用法:

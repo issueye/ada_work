@@ -8,5 +8,12 @@
     "required": [
       "tools"
     ]
-  }
+  },
+  "skills": [
+    {
+      "name": "工具索引与按名调用",
+      "description": "tool_find / tool_exec 怎么用、失败怎么修;工具多时先读这一篇",
+      "path": "${PLUGIN_PATH}/skills/tool-guide/SKILL.md"
+    }
+  ]
 }
