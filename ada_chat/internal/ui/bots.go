@@ -770,13 +770,25 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 			mui.Text(c, "改名与图标立即生效；工作目录、权限、模型或环境变量改动会重启该机器人的进程；系统提示词在下一次进程启动时生效。").
 				FontSize(11).TextColor(tk.TextTertiary)
 		}
-		mui.Row(c).AlignItems(mui.Stretch).Height(500).Gap(0).Children(func() {
+		// 提示词页只有一个输入框,不需要外层滚动:否则文本域自己一条、右栏一条,
+		// 出现双滚动条。给它一个矮一点的高度,让文本域独占右栏并自己滚。
+		bodyHeight := float32(500)
+		if u.botTab == 1 {
+			bodyHeight = 420
+		}
+		mui.Row(c).AlignItems(mui.Stretch).Height(bodyHeight).Gap(0).Children(func() {
 			mui.Column(c).Width(168).Shrink(0).Gap(2).Padding(0, 12, 0, 0).Children(func() {
 				u.botNavItem(c, tk, 0, "基本", lucide.Bot())
 				u.botNavItem(c, tk, 1, "提示词", lucide.MessageSquare())
 				u.botNavItem(c, tk, 2, "环境变量", lucide.Terminal())
 			})
 			mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
+			if u.botTab == 1 {
+				mui.Column(c).Grow(1).Basis(0).Padding(0, 16, 0, 8).Children(func() {
+					u.botPane(c, tk, u.botTab)
+				})
+				return
+			}
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
 				mui.Column(c).Padding(0, 16, 0, 8).Children(func() {
 					u.botPane(c, tk, u.botTab)
@@ -818,7 +830,7 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 				field.TextArea(c, &d.Instruction, field.TextAreaProps{
 					Variant: field.InputOutlined, Placeholder: "例如：回答前先读一遍相关代码，再给出具体改动",
 					// 提示词是这一页唯一的输入框:给足行数(约一屏),长提示词不用在小框里滚。
-					MinRows: 18, MaxRows: 30,
+					MinRows: 12, MaxRows: 18,
 				}).Label("系统提示词")
 			})
 		})
