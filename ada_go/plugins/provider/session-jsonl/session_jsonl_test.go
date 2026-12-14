@@ -12,7 +12,6 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/session/sessiontest"
-	sessionstats "github.com/issueye/ada_go_v2/plugins/tool/session-stats"
 )
 
 func newTestProvider(t *testing.T) *Provider {
@@ -237,13 +236,27 @@ func TestRejectBadID(t *testing.T) {
 	}
 }
 
+// testCountProjection 是 jsonl 投影测试用的最小投影:统计 user/message 条数。
+type testCountProjection struct{}
+
+func (testCountProjection) Name() string   { return "test-count" }
+func (testCountProjection) Version() int   { return 1 }
+func (testCountProjection) View(s any) any { return s }
+func (testCountProjection) Apply(state any, ev session.Event) (any, bool) {
+	n, _ := state.(int)
+	if ev.Type != session.TypeUserMessage {
+		return state, false
+	}
+	return n + 1, true
+}
+
 // jsonl 会话也要支持投影:注册表注入后,Project 走同一套缓存/重放。
 func TestProjectionWithJSONL(t *testing.T) {
 	p := New(NewFileStore(t.TempDir(), true))
 	defer p.CloseAll()
 	reg := session.NewProjectionRegistry()
 	p.BindProjections(reg)
-	if _, err := reg.Register(sessionstats.New()); err != nil {
+	if _, err := reg.Register(testCountProjection{}); err != nil {
 		t.Fatalf("注册投影失败: %v", err)
 	}
 	s := openTest(t, p, session.Meta{})
@@ -253,12 +266,11 @@ func TestProjectionWithJSONL(t *testing.T) {
 	); err != nil {
 		t.Fatalf("写入失败: %v", err)
 	}
-	v, err := s.Project(sessionstats.ProjectionName)
+	v, err := s.Project("test-count")
 	if err != nil {
 		t.Fatalf("投影失败: %v", err)
 	}
-	st, ok := v.(*sessionstats.Stats)
-	if !ok || st.Turns != 1 || st.Messages != 1 || st.Tokens == 0 {
+	if n, ok := v.(int); !ok || n != 1 {
 		t.Fatalf("投影结果不正确: %T %+v", v, v)
 	}
 }

@@ -33,6 +33,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	seamsecrets "github.com/issueye/ada_go_v2/plugins/seam/secrets"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/shell"
 	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -401,6 +402,11 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	var approvalReg *seamapproval.Registry
 	if v, ok := ctx.TryService("approval"); ok {
 		approvalReg, _ = v.(*seamapproval.Registry)
+	}
+	// session 是投影注册的目标:TS 插件的 session.projection 会注册进 ProjectionRegistry。
+	var sessions *session.Registry
+	if v, ok := ctx.TryService("session"); ok {
+		sessions, _ = v.(*session.Registry)
 	}
 	// host 是可选能力:没有控制连接时 ada:host(历史模块名)不注册。
 	var rpcReg *seamhost.Registry
@@ -1126,6 +1132,36 @@ export function ask(req, backend) { return JSON.parse(host.approval.ask(String(b
 				return nil, kernel.Wrap(kernel.CodeInvalid, werr, "JS 插件 %s 提供 compaction 服务失败", p.opts.Name)
 			}
 			value = wrapped
+		}
+		if req.name == projectionServiceName {
+			proj, werr := wrapProjectionService(req.value)
+			if werr != nil {
+				runEffects(p.opts.Name, effects, context.Background())
+				_ = rt.Close(context.Background())
+				return nil, kernel.Wrap(kernel.CodeInvalid, werr, "JS 插件 %s 提供投影服务失败", p.opts.Name)
+			}
+			if sessions == nil {
+				runEffects(p.opts.Name, effects, context.Background())
+				_ = rt.Close(context.Background())
+				return nil, kernel.Wrap(kernel.CodeInvalid, fmt.Errorf("session 服务不可用:请挂载 seam-session"),
+					"JS 插件 %s 注册投影失败", p.opts.Name)
+			}
+			disposeProj, rerr := sessions.Projections().Register(proj)
+			if rerr != nil {
+				runEffects(p.opts.Name, effects, context.Background())
+				_ = rt.Close(context.Background())
+				return nil, kernel.Wrap(kernel.CodeInvalid, rerr, "JS 插件 %s 注册投影 %q 失败", p.opts.Name, proj.Name())
+			}
+			// 投影随插件 fiber 卸载注销。
+			if _, eerr := ctx.Effect("projection/"+proj.Name(), func() (kernel.Dispose, error) {
+				return disposeProj, nil
+			}); eerr != nil {
+				_ = disposeProj(context.Background())
+				runEffects(p.opts.Name, effects, context.Background())
+				_ = rt.Close(context.Background())
+				return nil, kernel.Wrap(kernel.CodeInvalid, eerr, "JS 插件 %s 注册投影失败", p.opts.Name)
+			}
+			continue
 		}
 		if _, perr := ctx.Provide(req.name, value); perr != nil {
 			runEffects(p.opts.Name, effects, context.Background())

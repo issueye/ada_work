@@ -51,7 +51,6 @@ import (
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
 	computerhelper "github.com/issueye/ada_go_v2/plugins/tool/computer-helper"
 	mcpclient "github.com/issueye/ada_go_v2/plugins/tool/mcp-client"
-	sessionstats "github.com/issueye/ada_go_v2/plugins/tool/session-stats"
 )
 
 // Plugins 返回编译进宿主的内置 Go 插件注册表;第三方 Go 插件仍需宿主编译时注册,这里只放仓库内置的参考实现。
@@ -65,7 +64,6 @@ func Plugins() map[string]func() kernel.Plugin {
 		"seam-tools":      seamtools.Plugin,
 		"agent-loop":      agentloop.Plugin,
 		"agent-control":   controlgo.Plugin,
-		"session-stats":   sessionstats.Plugin,
 		"audit-log":       auditlog.Plugin,
 		"llm-retry":       llmretry.Plugin,
 		"seam-host":       seamhost.Plugin,

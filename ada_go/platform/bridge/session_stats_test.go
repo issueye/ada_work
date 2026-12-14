@@ -1,0 +1,134 @@
+package bridge_test
+
+// tool/session-stats(TS)的行为与 Go 版对齐:
+//   - turn/message/tool/compact 事件折叠成 turn-stats 状态;
+//   - 视图暴露 TokenCount()/CompactedToSeq(),agent-loop 的预算与压缩边界依赖它;
+//   - 注册表缓存增量重放,控制面事件不改变统计。
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
+)
+
+func mountSessionStatsTS(t *testing.T) (session.Session, *kernel.App) {
+	t.Helper()
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	mountBuiltin(t, app, "seam-session", nil)
+	mountBuiltin(t, app, "session-memory", nil)
+	mountInto(t, app, "../../plugins/tool/session-stats", nil)
+	reg, err := kernel.Service[*session.Registry](app.Root(), "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := reg.Open(context.Background(), "", session.Meta{Title: "stats"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, app
+}
+
+type statsView interface {
+	TokenCount() int
+	CompactedToSeq() uint64
+	State() any
+}
+
+// TestSessionStatsTSProjection 守住各类事件对统计的贡献与视图方法。
+func TestSessionStatsTSProjection(t *testing.T) {
+	s, _ := mountSessionStatsTS(t)
+	if _, err := s.Append(
+		session.Event{Type: session.TypeTurnStart, Data: []byte(`{"id":"t1","index":1}`)},
+		session.Event{Type: session.TypeUserMessage, Data: []byte(`{"role":"user","content":[{"kind":"text","text":"hello world"}]}`)},
+		session.Event{Type: session.TypeAssistantMessage, Data: []byte(`{"message":{"role":"assistant","content":[{"kind":"text","text":"hi"}]},"usage":{"inputTokens":10,"outputTokens":2}}`)},
+		session.Event{Type: session.TypeToolCall, Data: []byte(`{"id":"c1","name":"read_file"}`)},
+		session.Event{Type: session.TypeToolResult, Data: []byte(`{"call":{"id":"c1"},"result":{"status":"ok","content":[{"kind":"text","text":"data"}]}}`)},
+		session.Event{Type: session.TypeCompactSummary, Data: []byte(`{"upTo":2,"tokens":5}`)},
+		session.Event{Type: session.TypeStepStart, Data: []byte(`{"index":1}`)},
+	); err != nil {
+		t.Fatalf("写入失败: %v", err)
+	}
+	v, err := s.Project("turn-stats")
+	if err != nil {
+		t.Fatalf("投影失败: %v", err)
+	}
+	sv, ok := v.(statsView)
+	if !ok {
+		t.Fatalf("投影视图形状不对: %T", v)
+	}
+	// tokens: user(hello world 11 字 → 3) + assistant(hi 2 字 → 1) + usage(10+2) + tool(data 4 字 → 1) = 17;
+	// compact/summary 记了 5 个已压缩 token → TokenCount 12。
+	if got := sv.TokenCount(); got != 12 {
+		t.Fatalf("TokenCount 不符: got=%d want=12", got)
+	}
+	if got := sv.CompactedToSeq(); got != 2 {
+		t.Fatalf("CompactedToSeq 不符: got=%d want=2", got)
+	}
+	state := sv.State()
+	body, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]float64
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]float64{
+		"turns": 1, "messages": 2, "toolCalls": 1, "tokens": 17,
+		"compactedTokens": 5, "lastSeq": 6, "compactedTo": 2,
+	}
+	for k, w := range want {
+		if fields[k] != w {
+			t.Fatalf("状态字段 %s 不符: got=%v want=%v(fields=%v)", k, fields[k], w, fields)
+		}
+	}
+}
+
+// TestSessionStatsTSIncremental 守住追加事件后缓存只重放新事件。
+func TestSessionStatsTSIncremental(t *testing.T) {
+	s, _ := mountSessionStatsTS(t)
+	if _, err := s.Append(
+		session.Event{Type: session.TypeTurnStart, Data: []byte(`{"id":"t1","index":1}`)},
+		session.Event{Type: session.TypeUserMessage, Data: []byte(`{"role":"user","content":[{"kind":"text","text":"hello"}]}`)},
+	); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.Project("turn-stats")
+	if err != nil {
+		t.Fatalf("投影失败: %v", err)
+	}
+	sv := v.(statsView)
+	if got := sv.State().(map[string]any)["messages"]; got != float64(1) {
+		t.Fatalf("首次投影 messages 应为 1: %v", got)
+	}
+	if _, err := s.Append(session.Event{
+		Type: session.TypeAssistantMessage,
+		Data: []byte(`{"message":{"role":"assistant","content":[{"kind":"text","text":"ok"}]}}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v, err = s.Project("turn-stats")
+	if err != nil {
+		t.Fatalf("二次投影失败: %v", err)
+	}
+	sv = v.(statsView)
+	fields := sv.State().(map[string]any)
+	if fields["messages"] != float64(2) {
+		t.Fatalf("增量投影 messages 应为 2: %v", fields)
+	}
+	if sv.TokenCount() <= 0 {
+		t.Fatalf("TokenCount 应大于 0: %d", sv.TokenCount())
+	}
+}
+
+// TestSessionStatsTSUnregistered 守住未注册投影返回错误。
+func TestSessionStatsTSUnregistered(t *testing.T) {
+	s, _ := mountSessionStatsTS(t)
+	if _, err := s.Project("missing"); err == nil {
+		t.Fatalf("未注册投影应返回错误")
+	}
+}

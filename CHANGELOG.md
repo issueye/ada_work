@@ -67,6 +67,15 @@
   广播 `approval/decided`、任何非 allow 结果一律拒绝（fail-closed）；从 Go 内置注册表移除。
 - 验证：`bridge.TestApprovalGateTS*` 五个对等用例；`scripts/guard.ps1` 全绿。
 
+### 改造：tool/session-stats 改为 TS 实现（新增 session.projection 适配器）
+
+- `platform/bridge` 新增 TS 投影适配器：插件 `ctx.provide("session.projection", { name, version, apply, tokenCount?, compactedToSeq? })`，
+  bridge 注册进 `seam/session` 的 `ProjectionRegistry`，并在视图上暴露
+  `TokenCount()` / `CompactedToSeq()` 供 agent-loop 的上下文预算与压缩边界使用。
+- `plugins/tool/session-stats` 由 Go 改为 TS（保留 `ui/UsageCard` 界面段）：turn/message/tool/compact
+  事件折叠、token 估算、已压缩边界与原 Go 版一致；从 Go 内置注册表移除。
+- 验证：`bridge.TestSessionStatsTS*` 三个对等用例；`scripts/guard.ps1` 全绿。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

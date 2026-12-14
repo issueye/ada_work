@@ -15,7 +15,6 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
-	sessionstats "github.com/issueye/ada_go_v2/plugins/tool/session-stats"
 )
 
 // recordProvider 记录最后一次请求,用于断言计划被注入且位置正确。
@@ -160,7 +159,7 @@ func TestPlanSurvivesCompactionBoundary(t *testing.T) {
 	}
 	mount(session.Plugin())
 	mount(memory.Plugin())
-	mount(sessionstats.Plugin())
+	mountSessionStats(t, app)
 	mount(prompts.Plugin())
 	mount(llm.Plugin())
 	mount(tools.Plugin())

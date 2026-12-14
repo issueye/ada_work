@@ -36,7 +36,7 @@ func mountTurn(t *testing.T, steps []replay.Step) (*agentloop.Agent, <-chan seam
 	}
 	mount("seam-session", nil)
 	mount("session-memory", nil)
-	mount("session-stats", nil)
+	mountSessionStats(t, app)
 	mount("seam-prompts", nil)
 	mount("seam-llm", nil)
 	mount("llm-replay", map[string]any{

@@ -44,3 +44,9 @@ func mountCompactionBasic(t *testing.T, app *kernel.App, cfg map[string]any) {
 	t.Helper()
 	mountTSDir(t, app, "../compaction-basic", cfg)
 }
+
+// mountSessionStats 从 ../../tool/session-stats 目录装载 TS 版 session-stats。
+func mountSessionStats(t *testing.T, app *kernel.App) {
+	t.Helper()
+	mountTSDir(t, app, "../../tool/session-stats", nil)
+}

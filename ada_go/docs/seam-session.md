@@ -13,7 +13,7 @@ plugins/provider/session-memory/ 内存 provider + 内核插件
 plugins/provider/session-jsonl/  文件 provider:一个会话一个 JSONL + 每会话 actor
 plugins/provider/session-jsonl/journal/ 持久化抽象(Store / Journal)
 plugins/provider/session-jsonl/file/    JSONL 文件后端
-plugins/core/session-stats/     turn-stats 投影:轮次/消息/工具/token 统计
+plugins/tool/session-stats/     TS 插件:turn-stats 投影(轮次/消息/工具/token 统计)
 plugins/core/compaction-basic/  确定性摘要 + compact/summary
 ```
 
@@ -75,7 +75,9 @@ type Projection interface {
 - 投影缓存按 `(sessionID, projection)` 隔离,每次只重放上次 `seq` 之后的事件。
 - `Version` 变化时缓存整体作废并重放。
 - 投影未注册时 `Session.Project` 返回 `EUNIMPLEMENTED`;已注册但读事件失败则原样返回错误。
-- `core/session-stats` 注册 `turn-stats`:轮次、消息、工具调用、token 估算、已压缩边界。
+- `tool/session-stats`(TS)注册 `turn-stats`:轮次、消息、工具调用、token 估算、已压缩边界。
+  TS 投影通过 `ctx.provide("session.projection", { name, version, apply(state, ev), tokenCount?, compactedToSeq? })`
+  注册,`apply` 返回 `{state, changed}`;bridge 负责注册进 `ProjectionRegistry` 并包装视图方法。
 - 投影状态目前只在内存缓存,检查点持久化仍是下一刀。
 
 ## 3. session-memory
