@@ -2,13 +2,13 @@ package bridge_test
 
 // 前缀缓存的可执行约束:把所有「上下文注入」放在同一条请求里,验证
 //
-//	[system + 工作区上下文 + 工具索引 + 历史对话 …][回顾 → 记忆 → 时间]
+//	[system + 工作区上下文 + 工具索引 + 历史对话 …][记忆]
 //
 // 换一个问法时,最后一条 user 之前的头段必须逐字节相同(缓存前缀不被动),
-// 易变块必须全部排在历史对话之后,且时间在最外层(最容易变的最小块放最后)。
+// 易变块必须全部排在历史对话之后。
 //
 // 单独的注入者各有自己的位置用例(TestVolatileInjectionsSitAtTail /
-// TestRetrospectRecallSitsAtTail / TestPlanInjectedAtTail);这条用例守的是
+// TestPlanInjectedAtTail);这条用例守的是
 // 「组合在一起仍然成立」——新增一个头部易变注入时,它会先红。
 
 import (
@@ -23,14 +23,13 @@ import (
 )
 
 const (
-	markRetrospect = "【会话回顾】"
-	markMemory     = "【长期记忆】"
-	markToolIndex  = "【工具索引】"
-	markWorkspace  = "## 工作区上下文"
+	markMemory    = "【长期记忆】"
+	markToolIndex = "【工具索引】"
+	markWorkspace = "## 工作区上下文"
 )
 
 // mountAllCachedInjectors 把稳定注入(工作区上下文 / 工具索引)与易变注入
-// (回顾 / 记忆 / 时间)装进同一个 app,供组合位置用例使用。
+// (记忆召回)装进同一个 app,供组合位置用例使用。
 func mountAllCachedInjectors(t *testing.T) *kernel.App {
 	t.Helper()
 	dir := t.TempDir()
@@ -43,9 +42,6 @@ func mountAllCachedInjectors(t *testing.T) *kernel.App {
 	mountBuiltin(t, app, "seam-llm", nil)
 
 	mountStubMemory(t, app)
-	mountInto(t, app, "../../plugins/core/retrospect", map[string]any{
-		"recallLimit": 2, "recallMaxChars": 200,
-	})
 	mountInto(t, app, "../../plugins/tool/tool-helper", map[string]any{
 		"autoInject": true, "exposeAll": false, "expose": []string{},
 	})
@@ -58,15 +54,6 @@ func mountAllCachedInjectors(t *testing.T) *kernel.App {
 		t.Fatalf("写 AGENTS.md 失败: %v", err)
 	}
 
-	// 会话回顾记忆:直接写盘,把模型调用从这条用例里拿掉。
-	if err := os.MkdirAll(filepath.Join(dir, ".ada"), 0o755); err != nil {
-		t.Fatalf("建 .ada 失败: %v", err)
-	}
-	doc := `{"version":1,"updatedAt":"2026-12-11T00:00:00Z","records":[` +
-		`{"id":"r1","text":"用户明确要求用中文写注释。","tags":["中文"],"importance":4}]}`
-	if err := os.WriteFile(filepath.Join(dir, ".ada", "retrospect.json"), []byte(doc), 0o644); err != nil {
-		t.Fatalf("写回顾记忆失败: %v", err)
-	}
 	return app
 }
 
@@ -96,7 +83,7 @@ func indexOfMarker(msgs []seamllm.Message, marker string) int {
 // TestCachePrefixStableAcrossQuestions 守住组合后的位置约定:
 //
 //	头段(最后一条 user 之前)不随问法变化 → 缓存前缀命中;
-//	回顾、记忆全部排在历史对话之后。
+//	记忆召回排在历史对话之后。
 func TestCachePrefixStableAcrossQuestions(t *testing.T) {
 	app := mountAllCachedInjectors(t)
 
@@ -127,17 +114,13 @@ func TestCachePrefixStableAcrossQuestions(t *testing.T) {
 		}
 
 		// 易变注入一律排在历史对话之后。
-		retro, mem := indexOfMarker(msgs, markRetrospect), indexOfMarker(msgs, markMemory)
-		if retro < 0 || mem < 0 {
-			t.Fatalf("第 %d 条请求缺少易变注入(回顾=%d 记忆=%d): %+v", i+1, retro, mem, msgs)
+		mem := indexOfMarker(msgs, markMemory)
+		if mem < 0 {
+			t.Fatalf("第 %d 条请求缺少记忆召回: %+v", i+1, msgs)
 		}
-		if retro <= lastUser || mem <= lastUser {
-			t.Fatalf("第 %d 条请求的易变注入跑进了历史(最后一条 user=%d,回顾=%d 记忆=%d): %+v",
-				i+1, lastUser, retro, mem, msgs)
-		}
-		if retro >= mem {
-			t.Fatalf("第 %d 条请求的尾部顺序应为 回顾→记忆(实际 %d/%d): %+v",
-				i+1, retro, mem, msgs)
+		if mem <= lastUser {
+			t.Fatalf("第 %d 条请求的记忆召回跑进了历史(最后一条 user=%d,记忆=%d): %+v",
+				i+1, lastUser, mem, msgs)
 		}
 		if mem != len(msgs)-1 {
 			t.Fatalf("记忆召回应是最后一块(实际 %d / 共 %d): %+v", mem, len(msgs), msgs)

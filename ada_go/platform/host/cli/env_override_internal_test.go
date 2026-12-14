@@ -50,6 +50,34 @@ func TestEnvOverrides(t *testing.T) {
 	}); err == nil || !strings.Contains(err.Error(), "不存在的插件") {
 		t.Fatalf("未知插件应报错: %v", err)
 	}
+
+	// 桌面对真实模型的「打开 preset 默认关闭的插件」:enable 改回 enabled,
+	// 但用户在插件列表里的 disable 仍然优先(两者同时给时谁赢要说清楚)。
+	reopened := []*plugin.Manifest{{ID: "retrospect", Disabled: true}}
+	if _, _, err := envOverrides(reopened, func(k string) string {
+		switch k {
+		case "ADA_RPC_ENABLE_PLUGINS":
+			return "retrospect"
+		}
+		return ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if reopened[0].Disabled {
+		t.Fatalf("enable 没生效: %#v", reopened[0])
+	}
+	if _, _, err := envOverrides(reopened, func(k string) string {
+		switch k {
+		case "ADA_RPC_ENABLE_PLUGINS", "ADA_RPC_DISABLE_PLUGINS":
+			return "retrospect"
+		}
+		return ""
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !reopened[0].Disabled {
+		t.Fatalf("disable 应覆盖 enable: %#v", reopened[0])
+	}
 }
 
 func TestEnvOverridesMCPFile(t *testing.T) {

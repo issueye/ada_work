@@ -319,6 +319,11 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	}
 	if provider := strings.TrimSpace(s.app.Prefs.Provider); provider != "" {
 		env = setEnv(env, "ADA_LLM_PROVIDER", provider)
+		// 会话回顾要多调一次模型:回放 preset 默认关着它,真实供应商下才打开。
+		// 用户在插件列表里停用它仍然优先——agent 侧先应用 enable,再应用 disable。
+		if provider != "replay" {
+			env = setEnv(env, "ADA_RPC_ENABLE_PLUGINS", "retrospect")
+		}
 	}
 	if endpoint := strings.TrimSpace(s.app.Prefs.Endpoint); endpoint != "" {
 		env = setEnv(env, "ADA_LLM_ENDPOINT", endpoint)
@@ -1144,7 +1149,8 @@ var reservedBotEnv = map[string]bool{
 	EnvName: true, EnvModel: true,
 	EnvInstruction: true, EnvWorkspace: true, EnvPermission: true, "ADA_GO_AGENT_PRESET": true,
 	"ADA_RPC_DISABLE_PLUGINS": true,
-	"ADA_RPC_PLUGIN_DIRS": true, "ADA_RPC_MCP_FILE": true,
+	"ADA_RPC_ENABLE_PLUGINS":  true,
+	"ADA_RPC_PLUGIN_DIRS":     true, "ADA_RPC_MCP_FILE": true,
 }
 
 func setEnv(env []string, key, value string) []string {

@@ -286,7 +286,7 @@ hello → session.create → session.cancel → session.list。
 go test ./plugins/seam/control ./plugins/provider/control-rpc ./plugins/core/agent-control
 go test -race ./plugins/seam/control ./plugins/provider/control-rpc ./plugins/core/agent-control
 go test -run TestRPCServe -v ./platform/host/cli
-go test ./platform/bridge -run "TestToolIndex|TestRetrospectRecallSitsAtTail" -v
+go test ./platform/bridge -run "TestToolIndex|TestCachePrefixStableAcrossQuestions" -v
 ```
 
 - `control_test.go`：方法集、`hello`、`cancel` 返回值、`load` 带历史；

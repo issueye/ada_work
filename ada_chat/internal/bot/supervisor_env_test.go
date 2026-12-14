@@ -191,3 +191,36 @@ func TestBaseEnvUsesBotModel(t *testing.T) {
 		t.Fatalf("机器人环境变量应覆盖模型选择,实际 %q", got)
 	}
 }
+
+// TestBaseEnvEnablesRetrospectForRealProvider 守住「只对真实供应商打开会话回顾」:
+// 回放 preset 默认关着它(回顾会多要一次模型调用,打乱回放脚本),
+// 回放模式下不能注入 enable;用户 disable 仍由 agent 侧最后应用,这里只看注入。
+func TestBaseEnvEnablesRetrospectForRealProvider(t *testing.T) {
+	real := &app.App{Prefs: app.Prefs{Provider: "openai", AgentPreset: "preset.json"}}
+	sup, err := NewSupervisor(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &app.Bot{Name: "小张", Workspace: t.TempDir()}
+	if got := envValue(sup.baseEnv(b), "ADA_RPC_ENABLE_PLUGINS"); got != "retrospect" {
+		t.Fatalf("真实供应商应打开回顾,实际 %q", got)
+	}
+
+	for _, kind := range []string{"replay", ""} {
+		a := &app.App{Prefs: app.Prefs{Provider: kind, AgentPreset: "preset.json"}}
+		s, err := NewSupervisor(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := envLookup(s.baseEnv(b), "ADA_RPC_ENABLE_PLUGINS"); ok {
+			t.Fatalf("供应商 %q 不该打开回顾", kind)
+		}
+	}
+
+	// 机器人自己的环境变量不能把宿主的开关顶掉。
+	real.Bots = []*app.Bot{b}
+	b.Env = map[string]string{"ADA_RPC_ENABLE_PLUGINS": "evil"}
+	if got := envValue(sup.baseEnv(b), "ADA_RPC_ENABLE_PLUGINS"); got != "retrospect" {
+		t.Fatalf("宿主保留变量应覆盖机器人环境,实际 %q", got)
+	}
+}

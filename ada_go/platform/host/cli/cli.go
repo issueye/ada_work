@@ -724,27 +724,28 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (rea
 			}
 		}
 	}
-	raw := strings.TrimSpace(getenv("ADA_RPC_DISABLE_PLUGINS"))
-	if raw == "" {
-		return readDirs, writeDirs, nil
-	}
-	known := map[string]bool{}
-	for _, m := range manifests {
-		if m != nil {
-			known[m.ID] = true
-		}
-	}
-	for _, id := range strings.Split(raw, ",") {
-		id = strings.TrimSpace(id)
-		if id == "" {
+	// 插件开关按进程注入:enable 先应用,用户在插件列表里的 disable 仍能覆盖。
+	for _, ov := range []struct {
+		env     string
+		disable bool
+	}{{"ADA_RPC_ENABLE_PLUGINS", false}, {"ADA_RPC_DISABLE_PLUGINS", true}} {
+		raw := strings.TrimSpace(getenv(ov.env))
+		if raw == "" {
 			continue
 		}
-		if !known[id] {
-			return readDirs, writeDirs, fmt.Errorf("ADA_RPC_DISABLE_PLUGINS 引用了不存在的插件 %q", id)
-		}
-		for _, m := range manifests {
-			if m != nil && m.ID == id {
-				m.Disabled = true
+		for _, id := range strings.Split(raw, ",") {
+			if id = strings.TrimSpace(id); id == "" {
+				continue
+			}
+			found := false
+			for _, m := range manifests {
+				if m != nil && m.ID == id {
+					m.Disabled = ov.disable
+					found = true
+				}
+			}
+			if !found {
+				return readDirs, writeDirs, fmt.Errorf("%s 引用了不存在的插件 %q", ov.env, id)
 			}
 		}
 	}

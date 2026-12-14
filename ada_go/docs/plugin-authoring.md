@@ -235,11 +235,11 @@ ctx.waterfall("llm/request", (req, next) => {
 
 - 稳定内容（技能清单、工具索引、工作区上下文）用 `insertSystemSection` 插在首条 `system` 之后：
   它们整段会话不变，留在缓存前缀里，只付一次全价；
-- 每轮/每次调用都可能变的内容（记忆召回、后台结果、会话回顾）用 `appendSystemSection`
+- 每轮/每次调用都可能变的内容（记忆召回、后台结果）用 `appendSystemSection`
   追加到请求末尾：变化只废掉它自己之后的一小段，前面的 system 与整段历史对话继续命中；
 - 把易变内容插在历史之前，等于每次变化都让整段历史重算——这是最贵的缓存失误，
-  已有回归用例 `TestVolatileInjectionsSitAtTail` / `TestRetrospectRecallSitsAtTail`
-  在守；组合用例 `TestCachePrefixStableAcrossQuestions` 把所有注入装进同一条请求，
+  已有回归用例 `TestVolatileInjectionsSitAtTail` 在守；
+  组合用例 `TestCachePrefixStableAcrossQuestions` 把所有注入装进同一条请求，
   换问法后头段必须逐字节相同——新增头部易变注入时它会先红。
 
 约定：

@@ -1,20 +1,25 @@
 package bridge_test
 
+// retrospect 的存储已并入宿主统一记忆(host.memory.*):脚本只做「判定 + 写记忆」,
+// 不再写工作区文件、也不再自己召回。这里用一个假的宿主记忆服务覆盖两条链:
+//   - agent/turn-end → 后台监听 → 判定 → memory.write(会话由事件上下文带过去);
+//   - 服务方法 review 直接调用(测试与调试入口)。
+// 召回与注入位置归 memory-helper,见 stub_memory_test.go / cache_prefix_test.go。
+
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/kernel"
-	"github.com/issueye/ada_go_v2/platform/loader"
-	"github.com/issueye/ada_go_v2/platform/plugin"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
+	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
 
 // fakeLLM 是只回一句固定文本的 provider:回顾插件的判定与写入由脚本负责,
@@ -37,6 +42,60 @@ func (f fakeLLM) Stream(ctx context.Context, req llm.Request, onDelta func(llm.D
 	return f.Complete(ctx, req)
 }
 
+// fakeMemoryHost 是 host.memory.* 的替身:只实现 memory.write,并按正文去重,
+// 与宿主真实实现的行为一致(同作用域同正文 → deduped=true)。
+type fakeMemoryHost struct {
+	mu      sync.Mutex
+	caps    rpc.Capabilities
+	writes  []map[string]any
+	session string
+	known   map[string]bool
+}
+
+func (f *fakeMemoryHost) Capabilities() rpc.Capabilities { return f.caps }
+
+func (f *fakeMemoryHost) ReadTextFile(context.Context, string, string, int, int) (string, error) {
+	return "", nil
+}
+
+func (f *fakeMemoryHost) WriteTextFile(context.Context, string, string, string) error { return nil }
+
+func (f *fakeMemoryHost) Invoke(_ context.Context, sessionID, method string, params map[string]any,
+	out any) error {
+	if method != "memory.write" {
+		return fmt.Errorf("未实现的扩展方法: %s", method)
+	}
+	f.mu.Lock()
+	f.session = sessionID
+	text, _ := params["text"].(string)
+	if f.known == nil {
+		f.known = map[string]bool{}
+	}
+	deduped := f.known[text]
+	if !deduped {
+		f.known[text] = true
+		f.writes = append(f.writes, params)
+	}
+	f.mu.Unlock()
+	body, _ := json.Marshal(map[string]any{
+		"record": map[string]any{"id": "mem-1", "text": text}, "deduped": deduped,
+	})
+	return json.Unmarshal(body, out)
+}
+
+// snapshot 返回已写入的记录与会话 id 的副本:后台回顾在别的协程里写。
+func (f *fakeMemoryHost) snapshot() ([]map[string]any, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.writes...), f.session
+}
+
+// memoryHost 造一个带 memory 扩展的假宿主。
+func memoryHost() *fakeMemoryHost {
+	return &fakeMemoryHost{caps: rpc.Capabilities{Extensions: []string{"memory"}}}
+}
+
+// methodCaller 是 TS 服务(提供方是脚本)的调用入口。
 type methodCaller interface {
 	Call(ctx context.Context, method string, args ...any) (any, error)
 }
@@ -54,45 +113,75 @@ func asInt(v any) int64 {
 	return -1
 }
 
-// TestJSSessionRetrospectViaTurnEnd 验证迁移后的触发链:agent/turn-end 事件
-// 经后台监听进入回顾(不再需要 Go 驱动),事件立即返回、记忆随后写出。
-func TestJSSessionRetrospectViaTurnEnd(t *testing.T) {
-	dir := t.TempDir()
+// mountRetrospect 挂回顾需要的全部服务:llm / host / session + 记忆 provider,
+// 再挂 retrospect 本身;返回 app 与会话注册表。
+func mountRetrospect(t *testing.T, host *fakeMemoryHost, cfg map[string]any) (*kernel.App, *session.Registry) {
+	t.Helper()
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	mountBuiltin(t, app, "seam-llm", nil)
+	mountBuiltin(t, app, "seam-host", nil)
+	mountBuiltin(t, app, "seam-session", nil)
+	mountBuiltin(t, app, "session-memory", nil)
+
+	reg, err := kernel.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
+	if err != nil {
+		t.Fatalf("取 host 服务失败: %v", err)
+	}
+	if _, err := reg.Set(host); err != nil {
+		t.Fatalf("设置宿主失败: %v", err)
+	}
+	mountInto(t, app, "../../plugins/core/retrospect", cfg)
+
+	sessions, err := kernel.Service[*session.Registry](app.Root(), "session")
+	if err != nil {
+		t.Fatalf("取 session 服务失败: %v", err)
+	}
+	return app, sessions
+}
+
+// registerReviewLLM 把 fake provider 注册进 llm 服务。
+func registerReviewLLM(t *testing.T, app *kernel.App, text string) {
+	t.Helper()
 	raw, err := app.Root().Service("llm")
 	if err != nil {
 		t.Fatalf("取 llm 服务失败: %v", err)
 	}
-	reg := raw.(*llm.Registry)
-	if _, err := reg.Register(fakeLLM{text: `{"action":"remember","reason":"用户要求中文","kinds":["总结"],"memories":[{"text":"用户要求始终用中文回答。","tags":["preference"],"importance":4}]}`}); err != nil {
+	if _, err := raw.(*llm.Registry).Register(fakeLLM{text: text}); err != nil {
 		t.Fatalf("注册假 provider 失败: %v", err)
 	}
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
+}
 
-	manifest, err := plugin.Load("../../plugins/core/retrospect")
+const rememberJSON = `{"action":"remember","reason":"用户要求中文","kinds":["总结"],"memories":[` +
+	`{"text":"用户要求始终用中文回答,代码注释也用中文。","tags":["preference"],"importance":4}]}`
+
+// reviewPayload 是一轮足够长的对话,能过 minChars。
+func reviewPayload() map[string]any {
+	return map[string]any{
+		"sessionId": "s1", "turnId": "turn-1", "state": "done",
+		"userText":      "以后回答都用中文,代码注释也用中文,不要再写英文注释了。",
+		"assistantText": "好的,记住了:以后一律用中文回答,代码注释也用中文。",
+		"toolCalls":     1,
+	}
+}
+
+// TestJSSessionRetrospectViaTurnEnd 验证触发链:agent/turn-end 经后台监听进入回顾,
+// 事件立即返回,记忆随后写进宿主(bot 作用域由宿主解析,插件不传作用域)。
+func TestJSSessionRetrospectViaTurnEnd(t *testing.T) {
+	host := memoryHost()
+	app, sessions := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	registerReviewLLM(t, app, rememberJSON)
+
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "turn-end"})
 	if err != nil {
-		t.Fatalf("读取清单失败: %v", err)
+		t.Fatalf("建会话失败: %v", err)
 	}
-	lookup := loader.Lookup(loader.Options{Go: builtins.Plugins()})
-	p, err := lookup(manifest)
-	if err != nil {
-		t.Fatalf("构造插件失败: %v", err)
-	}
-	f, err := app.Plugin(p, kernel.NewConfig(map[string]any{"minChars": 40}))
-	if err != nil {
-		t.Fatalf("挂载插件失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("插件未就绪: %v", err)
-	}
+	ctx := session.WithSession(context.Background(), sess)
 
 	start := time.Now()
-	app.Root().Emit("agent/turn-end", seamagent.TurnEndEvent{
-		SessionID: "s1", TurnID: "turn-1", State: "done",
+	app.Root().EmitContext(ctx, seamagent.EventTurnEnd, seamagent.TurnEndEvent{
+		SessionID: sess.ID(), TurnID: "turn-1", State: "done",
 		UserText:      "以后回答都用中文,代码注释也用中文,不要再写英文注释了。",
 		AssistantText: "好的,记住了:以后一律用中文回答,代码注释也用中文。",
 		ToolCalls:     1,
@@ -101,71 +190,42 @@ func TestJSSessionRetrospectViaTurnEnd(t *testing.T) {
 		t.Fatalf("turn-end 派发被回顾阻塞了 %s", elapsed)
 	}
 
-	path := filepath.Join(dir, ".ada", "retrospect.json")
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		if body, err := os.ReadFile(path); err == nil && strings.Contains(string(body), "中文") {
+		if writes, _ := host.snapshot(); len(writes) > 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("后台回顾没有写出记忆文件")
+			t.Fatal("后台回顾没有写入宿主记忆")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	writes, gotSession := host.snapshot()
+	if gotSession != sess.ID() {
+		t.Fatalf("写记忆时的会话应是当前会话(%s),实际 %q", sess.ID(), gotSession)
+	}
+	params := writes[0]
+	if text, _ := params["text"].(string); !strings.Contains(text, "中文") {
+		t.Fatalf("写入的正文不对: %+v", params)
+	}
 }
 
-// 一轮回顾:模型判定值得记 → 脚本写入记忆文件 → 下一次请求里能召回。
+// TestJSSessionRetrospect 走服务方法 review:判定 remember → 写入宿主记忆,
+// 类型(总结)并进标签,正文与重要度按模型输出落库。
 func TestJSSessionRetrospect(t *testing.T) {
-	dir := t.TempDir()
-	app := kernel.New(kernel.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	host := memoryHost()
+	app, sessions := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	registerReviewLLM(t, app, rememberJSON)
 
-	mountBuiltin(t, app, "seam-llm", nil)
-	raw, err := app.Root().Service("llm")
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "review"})
 	if err != nil {
-		t.Fatalf("取 llm 服务失败: %v", err)
+		t.Fatalf("建会话失败: %v", err)
 	}
-	reg, ok := raw.(*llm.Registry)
-	if !ok {
-		t.Fatalf("llm 服务类型不对: %T", raw)
-	}
-	if _, err := reg.Register(fakeLLM{text: `{"action":"remember","reason":"用户要求中文","kinds":["总结"],"memories":[{"text":"用户要求始终用中文回答,代码注释也用中文。","tags":["preference","中文"],"importance":4}]}`}); err != nil {
-		t.Fatalf("注册假 provider 失败: %v", err)
-	}
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
-
-	manifest, err := plugin.Load("../../plugins/core/retrospect")
-	if err != nil {
-		t.Fatalf("读取清单失败: %v", err)
-	}
-	lookup := loader.Lookup(loader.Options{Go: builtins.Plugins()})
-	p, err := lookup(manifest)
-	if err != nil {
-		t.Fatalf("构造插件失败: %v", err)
-	}
-	f, err := app.Plugin(p, kernel.NewConfig(map[string]any{"minChars": 40}))
-	if err != nil {
-		t.Fatalf("挂载插件失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("插件未就绪: %v", err)
-	}
-
-	raw, err = app.Root().Service("retrospect")
+	raw, err := app.Root().Service("retrospect")
 	if err != nil {
 		t.Fatalf("取 retrospect 服务失败: %v", err)
 	}
-	svc, ok := raw.(methodCaller)
-	if !ok {
-		t.Fatalf("retrospect 服务没有 Call 方法: %T", raw)
-	}
-
-	out, err := svc.Call(context.Background(), "review", map[string]any{
-		"sessionId": "s1", "turnId": "turn-1", "state": "done",
-		"userText":      "以后回答都用中文,代码注释也用中文,不要再写英文注释了。",
-		"assistantText": "好的,记住了:以后一律用中文回答,代码注释也用中文。",
-	})
+	out, err := raw.(methodCaller).Call(session.WithSession(context.Background(), sess), "review", reviewPayload())
 	if err != nil {
 		t.Fatalf("回顾失败: %v", err)
 	}
@@ -176,91 +236,52 @@ func TestJSSessionRetrospect(t *testing.T) {
 	if reviewed["action"] != "remember" || asInt(reviewed["written"]) != 1 {
 		t.Fatalf("回顾结果不正确: %+v", reviewed)
 	}
-
-	body, err := os.ReadFile(filepath.Join(dir, ".ada", "retrospect.json"))
-	if err != nil {
-		t.Fatalf("记忆文件没有写出: %v", err)
+	writes, _ := host.snapshot()
+	if len(writes) != 1 {
+		t.Fatalf("应写入 1 条记忆,实际 %d", len(writes))
 	}
-	var doc struct {
-		Records []struct {
-			Text       string   `json:"text"`
-			Tags       []string `json:"tags"`
-			Kinds      []string `json:"kinds"`
-			TurnID     string   `json:"turnId"`
-			Importance int      `json:"importance"`
-		} `json:"records"`
+	params := writes[0]
+	if text, _ := params["text"].(string); !strings.Contains(text, "中文") {
+		t.Fatalf("记忆正文不正确: %+v", params)
 	}
-	if err := json.Unmarshal(body, &doc); err != nil {
-		t.Fatalf("记忆文件不是合法 JSON: %v", err)
+	if imp, _ := params["importance"].(float64); int(imp) != 4 {
+		t.Fatalf("重要度应透传 4: %+v", params)
 	}
-	if len(doc.Records) != 1 {
-		t.Fatalf("应有 1 条记忆,实际 %d", len(doc.Records))
+	tags, _ := params["tags"].([]any)
+	if !hasTag(tags, "总结") || !hasTag(tags, "preference") {
+		t.Fatalf("回顾类型应并进标签: %+v", tags)
 	}
-	if !strings.Contains(doc.Records[0].Text, "中文") || doc.Records[0].TurnID != "turn-1" {
-		t.Fatalf("记忆内容不正确: %+v", doc.Records[0])
-	}
-
-	// 与「中文」相关的请求:回忆被注入到系统消息里。
-	got, err := app.Root().Waterfall(context.Background(), llm.EventRequest, &llm.Request{
-		Model: "fake",
-		Messages: []llm.Message{
-			{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: "你是助手"}}},
-			{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: "请用中文回答这个问题"}}},
-		},
-	})
-	if err != nil {
-		t.Fatalf("waterfall 失败: %v", err)
-	}
-	req := got.(*llm.Request)
-	injected := ""
-	for _, m := range req.Messages {
-		if m.Role == llm.RoleSystem && strings.Contains(m.Text(), "【会话回顾】") {
-			injected = m.Text()
-		}
-	}
-	if injected == "" || !strings.Contains(injected, "中文") {
-		t.Fatalf("没有注入回顾: %+v", req.Messages)
+	if _, bad := params["scope"]; bad {
+		t.Fatalf("插件不该自己声明作用域: %+v", params)
 	}
 }
 
-// 太短的一轮不值得回顾:脚本直接跳过,不调用模型、不写文件。
+// hasTag 判断标签数组里有没有某个值。
+func hasTag(tags []any, want string) bool {
+	for _, t := range tags {
+		if s, _ := t.(string); s == want {
+			return true
+		}
+	}
+	return false
+}
+
+// TestJSSessionRetrospectSkipsShortTurn 守住「太短的一轮不值得回顾」:
+// 脚本直接跳过,不调用模型、不写记忆。
 func TestJSSessionRetrospectSkipsShortTurn(t *testing.T) {
-	dir := t.TempDir()
-	app := kernel.New(kernel.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	host := memoryHost()
+	app, sessions := mountRetrospect(t, host, map[string]any{"minChars": 200})
+	registerReviewLLM(t, app, `{"action":"skip","reason":"寒暄","kinds":[],"memories":[]}`)
 
-	mountBuiltin(t, app, "seam-llm", nil)
-	raw, err := app.Root().Service("llm")
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "short"})
 	if err != nil {
-		t.Fatalf("取 llm 服务失败: %v", err)
+		t.Fatalf("建会话失败: %v", err)
 	}
-	reg := raw.(*llm.Registry)
-	if _, err := reg.Register(fakeLLM{text: `{"action":"skip","reason":"寒暄","kinds":[],"memories":[]}`}); err != nil {
-		t.Fatalf("注册假 provider 失败: %v", err)
-	}
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
-
-	manifest, err := plugin.Load("../../plugins/core/retrospect")
-	if err != nil {
-		t.Fatalf("读取清单失败: %v", err)
-	}
-	p, err := loader.Lookup(loader.Options{Go: builtins.Plugins()})(manifest)
-	if err != nil {
-		t.Fatalf("构造插件失败: %v", err)
-	}
-	f, err := app.Plugin(p, kernel.NewConfig(map[string]any{"minChars": 200}))
-	if err != nil {
-		t.Fatalf("挂载插件失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("插件未就绪: %v", err)
-	}
-	raw, err = app.Root().Service("retrospect")
+	raw, err := app.Root().Service("retrospect")
 	if err != nil {
 		t.Fatalf("取 retrospect 服务失败: %v", err)
 	}
-	out, err := raw.(methodCaller).Call(context.Background(), "review", map[string]any{
+	out, err := raw.(methodCaller).Call(session.WithSession(context.Background(), sess), "review", map[string]any{
 		"sessionId": "s1", "turnId": "turn-2", "state": "done",
 		"userText": "你好", "assistantText": "你好,有什么可以帮你?",
 	})
@@ -271,129 +292,35 @@ func TestJSSessionRetrospectSkipsShortTurn(t *testing.T) {
 	if reviewed["action"] != "skip" || asInt(reviewed["written"]) != 0 {
 		t.Fatalf("短对话应跳过,实际 %+v", reviewed)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".ada", "retrospect.json")); !os.IsNotExist(err) {
-		t.Fatalf("跳过时不应写文件: %v", err)
+	if writes, _ := host.snapshot(); len(writes) != 0 {
+		t.Fatalf("跳过时不应写记忆: %+v", writes)
 	}
 }
 
-// mountRetrospectRecall 挂只做召回的最小装配:seam-llm / seam-fs / fs-local / retrospect。
-// 记忆文件直接写盘(不经过 review),把模型调用从这条用例里拿掉——要验证的是注入位置,
-// 不是判定链(判定链由上面两个用例覆盖)。
-func mountRetrospectRecall(t *testing.T, dir string) *kernel.App {
-	t.Helper()
-	app := kernel.New(kernel.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+// TestJSSessionRetrospectWithoutHostMemory 守住「没有宿主记忆就不跑」:
+// 纯 CLI 没有 memory 扩展,第一次触发就跳过并给出原因,而不是报错或白调一次模型。
+func TestJSSessionRetrospectWithoutHostMemory(t *testing.T) {
+	host := &fakeMemoryHost{caps: rpc.Capabilities{}}
+	app, sessions := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	registerReviewLLM(t, app, rememberJSON)
 
-	mountBuiltin(t, app, "seam-llm", nil)
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
-
-	manifest, err := plugin.Load("../../plugins/core/retrospect")
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "headless"})
 	if err != nil {
-		t.Fatalf("读取清单失败: %v", err)
+		t.Fatalf("建会话失败: %v", err)
 	}
-	p, err := loader.Lookup(loader.Options{Go: builtins.Plugins()})(manifest)
+	raw, err := app.Root().Service("retrospect")
 	if err != nil {
-		t.Fatalf("构造插件失败: %v", err)
+		t.Fatalf("取 retrospect 服务失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(map[string]any{}))
+	out, err := raw.(methodCaller).Call(session.WithSession(context.Background(), sess), "review", reviewPayload())
 	if err != nil {
-		t.Fatalf("挂载插件失败: %v", err)
+		t.Fatalf("回顾失败: %v", err)
 	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("插件未就绪: %v", err)
+	reviewed := out.(map[string]any)
+	if reviewed["action"] != "skip" || reviewed["reason"] != "no-host-memory" {
+		t.Fatalf("没有宿主记忆时应跳过并说明原因: %+v", reviewed)
 	}
-
-	if err := os.MkdirAll(filepath.Join(dir, ".ada"), 0o755); err != nil {
-		t.Fatalf("建记忆目录失败: %v", err)
-	}
-	doc := `{"version":1,"updatedAt":"2026-12-11T00:00:00Z","records":[` +
-		`{"id":"r1","text":"用户要求始终用中文回答,代码注释也用中文。","tags":["preference","中文"],"importance":4}]}`
-	if err := os.WriteFile(filepath.Join(dir, ".ada", "retrospect.json"), []byte(doc), 0o644); err != nil {
-		t.Fatalf("写记忆文件失败: %v", err)
-	}
-	return app
-}
-
-// requestWithQuestion 用同一段历史 + 不同的当前问题跑一次 llm/request 改写。
-func requestWithQuestion(t *testing.T, app *kernel.App, question string) []llm.Message {
-	t.Helper()
-	req := &llm.Request{
-		Model: "fake",
-		Messages: []llm.Message{
-			{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: "你是助手"}}},
-			{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: "历史第一轮"}}},
-			{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "历史回复"}}},
-			{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: question}}},
-		},
-	}
-	out, err := app.Root().Waterfall(context.Background(), llm.EventRequest, req)
-	if err != nil {
-		t.Fatalf("waterfall 失败: %v", err)
-	}
-	got, ok := out.(*llm.Request)
-	if !ok || got == nil {
-		t.Fatalf("waterfall 返回形状不对: %T", out)
-	}
-	return got.Messages
-}
-
-// lastUserIndex 返回最后一条用户消息的下标(没有则 -1)。
-func lastUserIndex(msgs []llm.Message) int {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == llm.RoleUser {
-			return i
-		}
-	}
-	return -1
-}
-
-// TestRetrospectRecallSitsAtTail 守住缓存前提:召回按当前问题变化,必须追加在历史对话之后。
-//
-// 两个不同问法的请求共用同一段历史,最后一条 user 之前的消息必须逐字节相同:
-// 一旦召回被插回头部(旧实现),第 1 条 system 之后的内容都会随问法变化,
-// 前缀缓存在每轮第一个 token 处就失配。
-func TestRetrospectRecallSitsAtTail(t *testing.T) {
-	dir := t.TempDir()
-	app := mountRetrospectRecall(t, dir)
-
-	cases := map[string][]llm.Message{
-		"请用中文回答这个问题": requestWithQuestion(t, app, "请用中文回答这个问题"),
-		"中文的回答再详细一点": requestWithQuestion(t, app, "中文的回答再详细一点"),
-	}
-	for question, msgs := range cases {
-		lastUser := lastUserIndex(msgs)
-		if lastUser < 0 {
-			t.Fatalf("%s: 请求里没有用户消息: %+v", question, msgs)
-		}
-		recallAt := -1
-		for i, m := range msgs {
-			if strings.Contains(m.Text(), "【会话回顾】") {
-				recallAt = i
-			}
-		}
-		if recallAt < 0 {
-			t.Fatalf("%s: 没有注入回顾: %+v", question, msgs)
-		}
-		if recallAt <= lastUser {
-			t.Fatalf("%s: 回顾(%d)必须排在最后一条用户消息(%d)之后: %+v", question, recallAt, lastUser, msgs)
-		}
-		for i := 0; i < lastUser; i++ {
-			if strings.Contains(msgs[i].Text(), "【会话回顾】") {
-				t.Fatalf("%s: 回顾出现在历史对话里(下标 %d),每个新问题都会让缓存前缀失效: %+v",
-					question, i, msgs)
-			}
-		}
-	}
-
-	first, second := cases["请用中文回答这个问题"], cases["中文的回答再详细一点"]
-	a, b := first[:lastUserIndex(first)], second[:lastUserIndex(second)]
-	if len(a) != len(b) {
-		t.Fatalf("两个问法的前缀长度不同: %d vs %d", len(a), len(b))
-	}
-	for i := range a {
-		if a[i].Role != b[i].Role || a[i].Text() != b[i].Text() {
-			t.Fatalf("前缀第 %d 条随问法变化(缓存会从这里失效): %q vs %q", i, a[i].Text(), b[i].Text())
-		}
+	if writes, _ := host.snapshot(); len(writes) != 0 {
+		t.Fatalf("禁用时不应写记忆: %+v", writes)
 	}
 }
