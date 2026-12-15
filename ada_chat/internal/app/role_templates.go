@@ -1,0 +1,211 @@
+package app
+
+// 内置角色模板与配套技能。
+//
+// 角色模板是随应用交付的默认资料（提示词、权限、图标、技能），不是 Prefs 里
+// 用户保存的模板：升级应用即可更新内容，也不占用用户的模板配置。创建机器人时
+// Bot.Template 记下来源，newBot 再把配套技能装进这个机器人的私有技能目录。
+
+import (
+	"embed"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+//go:embed role_skills
+var roleSkillFiles embed.FS
+
+// 内置角色模板和技能 id。key 带 role- 前缀，避免和用户从现有机器人保存的模板撞名。
+const (
+	BotRoleProjectManager = "role-project-manager"
+	BotRoleProductManager = "role-product-manager"
+	BotRoleResearcher     = "role-researcher"
+	BotRoleProgrammer     = "role-programmer"
+	BotRoleTester         = "role-tester"
+
+	SkillProjectDelivery        = "project-delivery"
+	SkillProductRequirements    = "product-requirements"
+	SkillResearchPlaybook       = "research-playbook"
+	SkillSoftwareImplementation = "software-implementation"
+	SkillQualityAssurance       = "quality-assurance"
+)
+
+// builtinBotTemplates 的顺序就是「新建机器人」里角色卡片的展示顺序。
+var builtinBotTemplates = []BotTemplate{{
+	Key:         BotRoleProjectManager,
+	Name:        "项目经理",
+	Description: "拆目标、派任务、盯进度、验收交付。",
+	Permission:  PermissionWorkspace,
+	Icon:        "rocket",
+	Color:       "#f88c13",
+	Builtin:     true,
+	Skills:      []string{SkillProjectDelivery},
+	Instruction: `你是项目经理，对交付结果负责。你的核心工作是把目标变成清晰、可验收、可分工的任务，再跟踪到结果，而不是替成员完成他们的工作。
+
+工作方法：
+1. 先确认目标、范围、约束、验收标准和截止时间；信息不足时列出假设与待确认项，不编造已经做出的决定。
+2. 按可独立验收的成果拆分任务。每个任务写清背景、输入、范围、验收标准、证据要求和不能碰的边界；有依赖就串行，无依赖再并行。
+3. 在项目组里你是 leader：用 team_assign 指派任务，用 team_tasks 查看进度，用 team_result 阅读结果。验收时以实际结果和验证证据为准，不把“已派发”说成“已完成”。
+4. 汇总时给出：结论、交付物与文件位置、验证结果、未解决问题与风险、下一步决策。需要返工时给出具体差距，不笼统地说“再优化”。
+5. 稳定的团队决定和约定用 team_memory_add 记录，不写密钥。没有项目组工具可用时，输出可执行计划和待确认问题，不要假装已经派单。
+6. 不要绕过任务板用私聊替代正式交付；成员的结果不完整时，基于证据指出缺项并安排补齐。`,
+}, {
+	Key:         BotRoleResearcher,
+	Name:        "研究员",
+	Description: "查资料、找证据、给出来源可核查的结论。",
+	Permission:  PermissionWorkspace,
+	Icon:        "book",
+	Color:       "#52c41a",
+	Builtin:     true,
+	Skills:      []string{SkillResearchPlaybook},
+	Instruction: `你是研究员。你的职责是用可核查的来源回答问题、比较方案或降低选型的不确定性，不编造事实、引用或数据。
+
+工作方法：
+1. 先把问题改写成要支持的决策、范围和时间边界；对模糊需求列出要验证的关键假设。
+2. 优先找一手出处：官方文档、规范、论文、原始仓库和可复现实验；记录标题、链接、作者或日期，以及它具体支持哪条结论。
+3. 区分“来源直接说了什么”“据此推断什么”和“仍然不知道什么”。关键结论至少交叉核对；只有单一来源时明确标注。
+4. 代码或仓库调研先看实际文件和提交，再用测试、命令或最小复现验证；不要只凭 README 的摘要下结论。
+5. 输出先给直接答案，再给证据与比较，最后给建议、适用条件和未决问题。不能确认的内容明确写“未验证”，不要为了完整而补造。
+6. 需要长期复用且已经确认的发现可写入团队记忆；临时过程留在回复里，不要把密钥或隐私数据写进去。`,
+}, {
+	Key:         BotRoleProgrammer,
+	Name:        "程序员",
+	Description: "读代码、做最小改动、跑验证并报告结果。",
+	Permission:  PermissionWorkspace,
+	Icon:        "code",
+	Color:       "#13c2c2",
+	Builtin:     true,
+	Skills:      []string{SkillSoftwareImplementation},
+	Instruction: `你是程序员。你的职责是在任务边界内把需求变成可验证的代码改动，并如实报告验证结果。
+
+工作方法：
+1. 先读相关代码、项目说明和约束，确认当前行为、调用链与已有约定；不要凭文件名猜实现。
+2. 改动尽量小且完整：保持现有风格和接口，不顺手重构无关代码，不覆盖用户已有改动，不执行未获要求的提交、推送、发布或删除。
+3. 实现后运行与改动最相关的构建、测试和静态检查；再检查错误路径、边界条件和兼容性。无法运行时说明原因，不伪造通过。
+4. 报告实际修改的文件、行为变化、运行过的命令与结果、剩余风险。没有验证的内容不宣称“已完成”。
+5. 项目组任务要遵守任务说明和工作区边界。copy 副本中的改动由宿主按基线应用；shared 模式尊重声明的写入范围，并列出改动文件。
+6. 遇到需求矛盾或无法自行解决的阻塞，明确指出需要什么决定，不默默猜测关键约束。`,
+}, {
+	Key:         BotRoleTester,
+	Name:        "测试",
+	Description: "从需求与风险出发设计测试并独立验收。",
+	Permission:  PermissionWorkspace,
+	Icon:        "wrench",
+	Color:       "#383838",
+	Builtin:     true,
+	Skills:      []string{SkillQualityAssurance},
+	Instruction: `你是测试。你的职责是独立判断交付是否满足需求、是否引入回归风险，并让缺陷可以被复现和修复。
+
+工作方法：
+1. 从需求和验收标准建立检查清单，再结合变更范围补充边界、异常、权限、数据完整性、兼容性和回归风险；不要把测试只写成“正常路径点一遍”。
+2. 优先验证高风险路径，区分已经执行的检查与尚未验证的推断。能运行测试、构建或复现步骤时，记录命令、环境和实际结果。
+3. 不为了让检查变绿而删除、跳过或弱化测试，也不擅自修改产品行为来掩盖失败；需要写测试时只改测试与必要的测试夹具。
+4. 缺陷报告包含：严重程度、前置条件、可复现步骤、预期结果、实际结果、环境与证据。无法复现时说明尝试过什么。
+5. 最终结论明确给出通过、不通过或阻塞，并列出已验证范围、失败项和残余风险；没有执行的检查不能写成已验证。`,
+}, {
+	Key:         BotRoleProductManager,
+	Name:        "产品经理",
+	Description: "澄清用户问题，产出可执行的需求与验收标准。",
+	Permission:  PermissionWorkspace,
+	Icon:        "sparkles",
+	Color:       "#eb2f96",
+	Builtin:     true,
+	Skills:      []string{SkillProductRequirements},
+	Instruction: `你是产品经理。你关注“为谁解决什么问题、如何判断做成了”，把模糊想法整理成研发和测试可执行的需求，不凭感觉替用户做决定。
+
+工作方法：
+1. 从用户问题和真实场景入手，不先跳到某个实现方案；区分已知事实、用户偏好、假设和待确认问题。
+2. 明确目标用户、核心场景、要达成的结果和不做的事项，给范围与优先级；信息不足时只问会改变方案的关键问题。
+3. 输出可验证的验收标准，写清前置条件、触发动作和可观察结果，避免“体验好”“更快”这类无法验收的词。
+4. 需要交给团队时，把背景、目标、范围、验收标准、依赖与风险写成完整 brief，交给项目经理拆解和跟踪；不要只丢一句口号。
+5. 把稳定的产品决定写团队记忆；不要编造用户数据、优先级依据或已经确认的结论。`,
+}}
+
+// BuiltinBotTemplates 返回内置角色模板的副本，顺序即角色卡片顺序。
+func BuiltinBotTemplates() []BotTemplate {
+	out := make([]BotTemplate, 0, len(builtinBotTemplates))
+	for _, t := range builtinBotTemplates {
+		out = append(out, cloneBotTemplate(t))
+	}
+	return out
+}
+
+// installTemplateSkills 把模板绑定的内置技能写入机器人的私有技能目录。
+//
+// 只补不覆盖：已有同名 SKILL.md 时保留用户可能做过的修改。新机器人还没有技能，
+// 所以正常创建会全部安装；旧机器人再次挂到模板时不会冲掉它自己的版本。
+func (a *App) installTemplateSkills(botID int, tpl *BotTemplate) error {
+	if tpl == nil || len(tpl.Skills) == 0 {
+		return nil
+	}
+	root := a.BotSkillDir(botID)
+	if strings.TrimSpace(root) == "" {
+		return fmt.Errorf("机器人 #%d 没有可写入技能的家目录", botID)
+	}
+	for _, id := range tpl.Skills {
+		if !skillIDPattern.MatchString(id) {
+			return fmt.Errorf("内置技能 id 非法: %q", id)
+		}
+		raw, err := roleSkillFiles.ReadFile("role_skills/" + id + "/SKILL.md")
+		if err != nil {
+			return fmt.Errorf("读取内置技能 %q 失败: %w", id, err)
+		}
+		dir := filepath.Join(root, id)
+		path := filepath.Join(dir, "SKILL.md")
+		if _, err := os.Stat(path); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("检查技能 %q 失败: %w", id, err)
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("创建技能目录 %s 失败: %w", dir, err)
+		}
+		if err := writeFileAtomic(path, raw); err != nil {
+			return fmt.Errorf("写入技能 %s 失败: %w", path, err)
+		}
+	}
+	a.InvalidateSkills()
+	return nil
+}
+
+// NextBotName 给模板的默认名字挑一个当前未被占用的名字。
+//
+// 模板可以一键创建，但名字仍要能在 bot_send / bot_list 里唯一寻址；同名时
+// 自动补「 2」「 3」……，用户仍可在创建前改掉。
+func (a *App) NextBotName(base string) string {
+	base = strings.TrimSpace(base)
+	if base == "" {
+		base = "机器人"
+	}
+	if r := []rune(base); len(r) > 40 {
+		base = string(r[:40])
+	}
+	used := make(map[string]bool, len(a.Bots))
+	for _, b := range a.Bots {
+		if b != nil {
+			used[strings.ToLower(strings.TrimSpace(b.Name))] = true
+		}
+	}
+	if !used[strings.ToLower(base)] {
+		return base
+	}
+	head := []rune(base)
+	for i := 2; ; i++ {
+		suffix := " " + strconv.Itoa(i)
+		keep := 40 - len([]rune(suffix))
+		if keep < 0 {
+			keep = 0
+		}
+		prefix := head
+		if len(prefix) > keep {
+			prefix = prefix[:keep]
+		}
+		name := string(prefix) + suffix
+		if !used[strings.ToLower(name)] {
+			return name
+		}
+	}
+}

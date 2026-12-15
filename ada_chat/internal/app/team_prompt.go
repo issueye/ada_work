@@ -43,6 +43,9 @@ func (a *App) teamPreamble(s *Session) string {
 	ws := t.Workspace
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "【项目组】%s（基准工作区 %s）\n", t.Name, ws)
+	if d := strings.TrimSpace(t.Description); d != "" {
+		sb.WriteString("说明：" + d + "\n")
+	}
 	sb.WriteString("成员：" + strings.Join(members, "、") + "\n")
 	if role == "leader" {
 		sb.WriteString("你是 leader。\n")

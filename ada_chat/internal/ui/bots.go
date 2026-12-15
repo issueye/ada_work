@@ -512,16 +512,23 @@ func botStateColor(tk *theme.Tokens, s app.BotState) mui.Color {
 	}
 }
 
-// openBotDialog 每次都从空白开始，只带上最近的工作目录和默认图标。
-// botTemplatePicker 是新建机器人时的模板下拉:选中就把模板资料填进草稿。
-//
-// 只填「资料」不填工作目录/名称:名称要唯一(用户得自己起),
-// 工作目录属于本机实例,模板里本来就没有它。
+// botTemplatePicker 是新建机器人时「从模板创建」的下拉：选中就把模板资料填进草稿。
+// 只有用户保存过模板才显示占位；五个内置角色由 roleTemplateGallery 的卡片给出入口。
+// 模板都不填工作目录（属于本机实例）；角色卡会补唯一默认名，自定义模板仍由用户起名。
 func (u *UI) botTemplatePicker(c *mui.Context, tk *theme.Tokens) {
 	list := u.App.BotTemplates()
 	if len(list) == 0 {
-		mui.Text(c, "还没有机器人模板。可以在机器人的右键菜单里「存为机器人模板」,之后在这里一键复用。").
-			FontSize(11).TextColor(tk.TextTertiary)
+		return
+	}
+	hasCustom := false
+	for _, t := range list {
+		if !t.Builtin {
+			hasCustom = true
+			break
+		}
+	}
+	if !hasCustom {
+		// 没有用户保存的模板时不占一行：五个角色已经由上面的紧凑角色卡片覆盖。
 		return
 	}
 	options := make([]field.SelectOption, 0, len(list)+1)
@@ -531,7 +538,7 @@ func (u *UI) botTemplatePicker(c *mui.Context, tk *theme.Tokens) {
 		options = append(options, field.SelectOption{Value: t.Key, Label: label})
 	}
 	cur := u.botTemplateKey
-	botField(c, tk, "从模板创建", false, "填好提示词/权限/模型,名称与工作目录仍由你决定", func() {
+	botField(c, tk, "从模板创建", false, "选角色或已存模板；只填资料，工作目录仍由你决定；角色模板会安装配套技能", func() {
 		field.Select(c, &cur, field.SelectProps{Variant: field.InputOutlined, Options: options}).
 			Label("从模板创建").FillWidth()
 	})
@@ -539,6 +546,11 @@ func (u *UI) botTemplatePicker(c *mui.Context, tk *theme.Tokens) {
 		return
 	}
 	u.botTemplateKey = cur
+	if cur == "" {
+		u.botDraft.Template = ""
+		u.botAutoName = ""
+		return
+	}
 	if t := u.App.BotTemplateByKey(cur); t != nil {
 		u.applyBotTemplate(*t)
 	}
@@ -547,6 +559,12 @@ func (u *UI) botTemplatePicker(c *mui.Context, tk *theme.Tokens) {
 // applyBotTemplate 把模板资料写进草稿,**不覆盖用户已经填过的名字与目录**。
 func (u *UI) applyBotTemplate(t app.BotTemplate) {
 	d := &u.botDraft
+	// 角色模板可以一键创建：名字没填，或仍是上一张角色卡自动填的名字时，
+	// 自动换成本角色在当前工作台里唯一的名字。用户自己改过名字则不碰。
+	if t.Builtin && (strings.TrimSpace(d.Name) == "" || d.Name == u.botAutoName) {
+		d.Name = u.App.NextBotName(t.Name)
+		u.botAutoName = d.Name
+	}
 	d.Description = t.Description
 	d.Instruction = t.Instruction
 	if t.Permission != "" {
@@ -561,6 +579,7 @@ func (u *UI) applyBotTemplate(t app.BotTemplate) {
 	if t.Color != "" {
 		d.Color = t.Color
 	}
+	d.Template = t.Key
 }
 
 // key 由 App 从名字生成并在重名时补 -2/-3:模板是「复用同款」用的,
@@ -590,6 +609,7 @@ func (u *UI) openBotDialog() {
 	u.botTeamID = 0
 	u.botTeamPick = 0
 	u.botTemplateKey = ""
+	u.botAutoName = ""
 	u.botDraft = app.Bot{
 		Workspace:  u.App.Workspace,
 		Icon:       icon,
@@ -610,6 +630,8 @@ func (u *UI) openBotEdit(b *app.Bot) {
 		return
 	}
 	u.botEditID = b.ID
+	u.botTemplateKey = ""
+	u.botAutoName = ""
 	u.botDraft = app.Bot{
 		Name:        b.Name,
 		Description: b.Description,
@@ -844,6 +866,7 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 		mui.Column(c).Gap(12).Children(func() {
 			if u.botEditID == 0 {
 				// 只在新建时给模板入口:编辑已有机器人时用模板覆盖会毁掉它的资料。
+				u.roleTemplateGallery(c, tk)
 				u.botTemplatePicker(c, tk)
 			}
 			botField(c, tk, "名称", true, "侧栏和对话里都用这个名字", func() {

@@ -345,6 +345,9 @@ type Bot struct {
 	State     BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
 	// TeamID 是所属项目组；非零时进程 cwd 使用项目组基准工作区。
 	TeamID int `json:"teamId,omitempty"`
+	// Template 是创建时使用的模板 key(空表示没有用模板)。它只记来源，
+	// 内置角色模板还据此在新机器人创建时安装配套技能。
+	Template string `json:"template,omitempty"`
 	// TaskID/TaskWorkspace 只在 copy 任务实例上临时设置；不进 state.json。
 	TaskID        int    `json:"-"`
 	TaskWorkspace string `json:"-"`
@@ -1398,7 +1401,15 @@ func (a *App) newBot(b Bot) (*Bot, error) {
 	b.Instruction = strings.TrimSpace(b.Instruction)
 	b.Model = strings.TrimSpace(b.Model)
 	b.Thinking = strings.TrimSpace(b.Thinking)
+	b.Template = strings.TrimSpace(b.Template)
 	b.Permission = EffectivePermission(b.Permission)
+	var tpl *BotTemplate
+	if b.Template != "" {
+		tpl = a.BotTemplateByKey(b.Template)
+		if tpl == nil {
+			return nil, fmt.Errorf("机器人模板 %q 不存在", b.Template)
+		}
+	}
 	ws := strings.TrimSpace(b.Workspace)
 	if ws == "" {
 		return nil, fmt.Errorf("请选择机器人进程的工作目录")
@@ -1423,6 +1434,9 @@ func (a *App) newBot(b Bot) (*Bot, error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, fmt.Errorf("创建机器人家目录失败: %w", err)
 		}
+	}
+	if err := a.installTemplateSkills(b.ID, tpl); err != nil {
+		return nil, err
 	}
 	a.Workspace = abs
 	a.Bots = append([]*Bot{&b}, a.Bots...)

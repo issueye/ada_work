@@ -26,14 +26,30 @@ type BotTemplate struct {
 	Thinking    string `json:"thinking,omitempty"`
 	Icon        string `json:"icon,omitempty"`
 	Color       string `json:"color,omitempty"`
+	// Skills 是模板配套的技能 id；创建机器人时写进它的私有技能目录。
+	// 用户从现有机器人存下来的模板暂时不带技能（技能属于那个机器人的家目录）。
+	Skills []string `json:"skills,omitempty"`
+	// Builtin 表示这是随应用提供的角色模板，不可删除、也不保存在配置里。
+	Builtin bool `json:"builtin,omitempty"`
 	// From 记下它是从哪个机器人存下来的(只作说明,不参与创建)。
 	From      string    `json:"from,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// BotTemplates 返回全部模板(按 key 排序,便于展示与稳定输出)。
+// BotTemplates 返回内置角色模板和用户保存的模板(按 key 排序,便于展示与稳定输出)。
 func (a *App) BotTemplates() []BotTemplate {
-	out := append([]BotTemplate(nil), a.Prefs.BotTemplates...)
+	out := make([]BotTemplate, 0, len(builtinBotTemplates)+len(a.Prefs.BotTemplates))
+	seen := make(map[string]bool, len(builtinBotTemplates))
+	for _, t := range builtinBotTemplates {
+		out = append(out, cloneBotTemplate(t))
+		seen[strings.ToLower(t.Key)] = true
+	}
+	for _, t := range a.Prefs.BotTemplates {
+		if seen[strings.ToLower(t.Key)] {
+			continue // 内置 key 保留；旧配置里撞名的自定义模板不再露出
+		}
+		out = append(out, cloneBotTemplate(t))
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out
 }
@@ -44,13 +60,26 @@ func (a *App) BotTemplateByKey(key string) *BotTemplate {
 	if key == "" {
 		return nil
 	}
+	// 内置 key 保留给角色模板；用户存模板时也会避开它们。
+	for _, t := range builtinBotTemplates {
+		if strings.EqualFold(t.Key, key) {
+			out := cloneBotTemplate(t)
+			return &out
+		}
+	}
 	for i := range a.Prefs.BotTemplates {
 		if strings.EqualFold(a.Prefs.BotTemplates[i].Key, key) {
-			t := a.Prefs.BotTemplates[i]
-			return &t
+			out := cloneBotTemplate(a.Prefs.BotTemplates[i])
+			return &out
 		}
 	}
 	return nil
+}
+
+// cloneBotTemplate 防止调用方改到内置模板或 Prefs 里的共享切片。
+func cloneBotTemplate(t BotTemplate) BotTemplate {
+	t.Skills = append([]string(nil), t.Skills...)
+	return t
 }
 
 // CreateBotTemplateFromBot 把一个现有机器人的资料存成模板。
@@ -109,6 +138,11 @@ func (a *App) DeleteBotTemplate(key string) error {
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return fmt.Errorf("模板 key 不能为空")
+	}
+	for _, t := range builtinBotTemplates {
+		if strings.EqualFold(t.Key, key) {
+			return fmt.Errorf("内置角色模板 %q 不能删除", t.Name)
+		}
 	}
 	found := false
 	a.apply(func() {
@@ -171,5 +205,6 @@ func (a *App) applyTemplate(b Bot, key string) (Bot, *BotTemplate, error) {
 	if strings.TrimSpace(b.Color) == "" {
 		b.Color = t.Color
 	}
+	b.Template = t.Key
 	return b, t, nil
 }

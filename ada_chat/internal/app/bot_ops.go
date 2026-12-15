@@ -295,7 +295,7 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 		bot, err := a.CreateTeamMember(team.ID, Bot{
 			Name: name, Description: draft.Description, Instruction: draft.Instruction,
 			Workspace: team.Workspace, Permission: permission, Model: draft.Model,
-			Thinking: draft.Thinking, Icon: botIcon(draft.Icon), Color: draft.Color,
+			Thinking: draft.Thinking, Icon: botIcon(draft.Icon), Color: draft.Color, Template: draft.Template,
 		})
 		if err != nil {
 			return BotOpsInfo{}, err
@@ -308,7 +308,7 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 	bot, err := a.AddBot(Bot{
 		Name: name, Description: draft.Description, Instruction: draft.Instruction,
 		Workspace: ws, Permission: permission, Model: draft.Model,
-		Thinking: draft.Thinking, Icon: botIcon(draft.Icon), Color: draft.Color,
+		Thinking: draft.Thinking, Icon: botIcon(draft.Icon), Color: draft.Color, Template: draft.Template,
 	})
 	if err != nil {
 		return BotOpsInfo{}, err
@@ -513,6 +513,7 @@ func botOpsInfo(a *App, b *Bot, self bool) BotOpsInfo {
 		Permission: EffectivePermission(b.Permission), Model: a.EffectiveModel(b),
 		Thinking: a.EffectiveThinking(b),
 		State:    botStateName(b.State), Self: self, WaitingFor: a.WaitingNames(b.ID),
+		Template: b.Template,
 	}
 	// 项目组成员的实际工作目录是基准工作区,不是 Bot.Workspace;
 	// 报给模型的是它真正会跑在哪,免得它按 Bot.Workspace 去算相对路径。

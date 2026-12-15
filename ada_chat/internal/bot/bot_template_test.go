@@ -48,10 +48,20 @@ func TestRPCBotTemplates(t *testing.T) {
 		t.Fatalf("结果形状不符: %#v", raw)
 	}
 	list, ok := out["templates"].([]BotTemplateView)
-	if !ok || len(list) != 1 {
-		t.Fatalf("应返回 1 个模板: %#v", out["templates"])
+	if !ok || len(list) != len(app.BuiltinBotTemplates())+1 {
+		t.Fatalf("应返回内置角色加已存模板: %#v", out["templates"])
 	}
-	got := list[0]
+	var got BotTemplateView
+	found := false
+	for _, v := range list {
+		if v.Key == "searcher" {
+			got, found = v, true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("模板清单里没有 searcher: %#v", list)
+	}
 	if got.Key != "searcher" || got.Description != "擅长检索" {
 		t.Fatalf("模板摘要不对: %+v", got)
 	}

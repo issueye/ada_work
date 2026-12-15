@@ -103,6 +103,8 @@ type UI struct {
 	teamDraftName   string
 	teamDraftDesc   string
 	teamDraftWS     string
+	// teamTemplateKey 是新建项目组时选中的模板；编辑项目组不复用模板。
+	teamTemplateKey string
 	// teamDraftHome 是「项目组自己的目录」草稿;留空表示按 id 落在数据目录下。
 	teamDraftHome    string
 	teamHomePicking  bool
@@ -173,7 +175,10 @@ type UI struct {
 	botTab int
 	// botTemplateKey 是新建机器人对话框里选中的模板 key(空表示不用模板)。
 	botTemplateKey string
-	botUp          bool
+	// botAutoName 是选中角色模板时自动填入的名字；用户没改过它时，
+	// 换另一个角色会自动跟着换名。
+	botAutoName string
+	botUp       bool
 	// botDeleteUp/botDeleteID 是「移除机器人」的确认弹窗与目标机器人。
 	botDeleteUp bool
 	botDeleteID int

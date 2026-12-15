@@ -77,8 +77,8 @@ func TestTemplateKeyUnique(t *testing.T) {
 	if !strings.HasPrefix(second.Key, first.Key) {
 		t.Fatalf("第二个 key 应是首个加后缀: %q vs %q", second.Key, first.Key)
 	}
-	if len(a.BotTemplates()) != 2 {
-		t.Fatalf("应有两个模板,实际 %d", len(a.BotTemplates()))
+	if len(a.Prefs.BotTemplates) != 2 {
+		t.Fatalf("应有两个用户模板,实际 %d", len(a.Prefs.BotTemplates))
 	}
 }
 

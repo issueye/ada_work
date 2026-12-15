@@ -218,6 +218,7 @@ func (u *UI) openTeamDialog(c *mui.Context) {
 	u.teamDraftHome = ""
 	u.teamDraftLeader = 0
 	u.teamEditID = 0
+	u.teamTemplateKey = ""
 	u.teamDraftMembers = map[int]bool{}
 	// 默认 leader 用第一个不在其它项目组里的机器人；一个可用的都没有也不拦着：
 	// 空组建好后在团队页里「创建组员」，第一个组员自动成为 leader。
@@ -246,6 +247,7 @@ func (u *UI) openTeamEdit(team *app.Team) {
 		return
 	}
 	u.teamEditID = team.ID
+	u.teamTemplateKey = ""
 	u.teamDraftName = team.Name
 	u.teamDraftDesc = team.Description
 	u.teamDraftWS = team.Workspace
@@ -279,6 +281,9 @@ func (u *UI) teamDialog(c *mui.Context) {
 	}, func() {
 		mui.Column(c).Gap(12).Children(func() {
 			mui.Text(c, "项目组是一块共享基准工作区 + 一个 leader + 若干成员；可以先建组，再在团队页里创建组员。任务默认在项目副本里执行，结果按基线应用。").FontSize(11).TextColor(tk.TextTertiary)
+			if u.teamEditID == 0 {
+				teamTemplateCards(c, tk, u.teamTemplateKey, u.applyTeamTemplate)
+			}
 			botField(c, tk, "名称", true, "侧栏和对话里都用这个名字", func() {
 				field.Input(c, &u.teamDraftName, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "例如：前端重构组",
@@ -349,65 +354,69 @@ func (u *UI) teamDialog(c *mui.Context) {
 				})
 				mui.Text(c, defaultHint).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
 			})
-			mui.Column(c).Gap(4).Children(func() {
-				display.Text(c, "leader", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-				leader := strconv.Itoa(u.teamDraftLeader)
-				options := make([]field.SelectOption, 0, len(u.App.Bots))
-				for _, b := range u.App.Bots {
-					if b == nil {
-						continue
+			if u.teamEditID == 0 && u.teamTemplateKey != "" {
+				teamTemplatePreview(c, tk, u.teamTemplateKey)
+			} else {
+				mui.Column(c).Gap(4).Children(func() {
+					display.Text(c, "leader", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+					leader := strconv.Itoa(u.teamDraftLeader)
+					options := make([]field.SelectOption, 0, len(u.App.Bots))
+					for _, b := range u.App.Bots {
+						if b == nil {
+							continue
+						}
+						if other := u.App.TeamOfBot(b.ID); other != nil && other.ID != u.teamEditID {
+							continue
+						}
+						options = append(options, field.SelectOption{Value: strconv.Itoa(b.ID), Label: b.Name})
 					}
-					if other := u.App.TeamOfBot(b.ID); other != nil && other.ID != u.teamEditID {
-						continue
+					field.Select(c, &leader, field.SelectProps{
+						Variant: field.InputOutlined, Options: options, Placeholder: "选择 leader",
+					}).Label("leader")
+					if id, err := strconv.Atoi(leader); err == nil && id != 0 && id != u.teamDraftLeader {
+						u.teamDraftLeader = id
+						if u.teamDraftMembers == nil {
+							u.teamDraftMembers = map[int]bool{}
+						}
+						u.teamDraftMembers[id] = true
 					}
-					options = append(options, field.SelectOption{Value: strconv.Itoa(b.ID), Label: b.Name})
-				}
-				field.Select(c, &leader, field.SelectProps{
-					Variant: field.InputOutlined, Options: options, Placeholder: "选择 leader",
-				}).Label("leader")
-				if id, err := strconv.Atoi(leader); err == nil && id != 0 && id != u.teamDraftLeader {
-					u.teamDraftLeader = id
+					if u.teamDraftLeader == 0 {
+						display.Text(c, "可以先不指定 leader：创建后在团队页里「创建组员」，第一个组员会成为 leader。", display.TextProps{
+							Type: display.TextSecondary, FontSize: 11,
+						})
+					}
+				})
+				mui.Column(c).Gap(4).Children(func() {
+					display.Text(c, "成员", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+					display.Text(c, "leader 自动加入；已在其它项目组的机器人不可选。", display.TextProps{
+						Type: display.TextSecondary, FontSize: 11,
+					})
 					if u.teamDraftMembers == nil {
 						u.teamDraftMembers = map[int]bool{}
 					}
-					u.teamDraftMembers[id] = true
-				}
-				if u.teamDraftLeader == 0 {
-					display.Text(c, "可以先不指定 leader：创建后在团队页里「创建组员」，第一个组员会成为 leader。", display.TextProps{
-						Type: display.TextSecondary, FontSize: 11,
-					})
-				}
-			})
-			mui.Column(c).Gap(4).Children(func() {
-				display.Text(c, "成员", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-				display.Text(c, "leader 自动加入；已在其它项目组的机器人不可选。", display.TextProps{
-					Type: display.TextSecondary, FontSize: 11,
+					for _, b := range u.App.Bots {
+						if b == nil {
+							continue
+						}
+						if b.ID == u.teamDraftLeader {
+							continue
+						}
+						other := u.App.TeamOfBot(b.ID)
+						blocked := other != nil && other.ID != u.teamEditID
+						label := b.Name
+						if blocked {
+							label += "（已在 " + other.Name + "）"
+						}
+						if u.teamDraftMembers[b.ID] {
+							label = "✓ " + label
+						}
+						btn := action.Button(c, label, action.ButtonProps{Size: theme.Small})
+						if btn.Clicked() && !blocked {
+							u.teamDraftMembers[b.ID] = !u.teamDraftMembers[b.ID]
+						}
+					}
 				})
-				if u.teamDraftMembers == nil {
-					u.teamDraftMembers = map[int]bool{}
-				}
-				for _, b := range u.App.Bots {
-					if b == nil {
-						continue
-					}
-					if b.ID == u.teamDraftLeader {
-						continue
-					}
-					other := u.App.TeamOfBot(b.ID)
-					blocked := other != nil && other.ID != u.teamEditID
-					label := b.Name
-					if blocked {
-						label += "（已在 " + other.Name + "）"
-					}
-					if u.teamDraftMembers[b.ID] {
-						label = "✓ " + label
-					}
-					btn := action.Button(c, label, action.ButtonProps{Size: theme.Small})
-					if btn.Clicked() && !blocked {
-						u.teamDraftMembers[b.ID] = !u.teamDraftMembers[b.ID]
-					}
-				}
-			})
+			}
 			if action.Button(c, u.sharePluginsLabel(), action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.teamSharePlugins = !u.teamSharePlugins
 			}
@@ -425,6 +434,27 @@ func (u *UI) teamDialog(c *mui.Context) {
 		u.teamErr = "给项目组起个名字"
 		u.teamUp = true
 		c.Invalidate()
+		return
+	}
+	if u.teamEditID == 0 && u.teamTemplateKey != "" {
+		share := u.teamSharePlugins
+		team, err := u.App.CreateTeamFromTemplate(u.teamTemplateKey, app.TeamInput{
+			Name: name, Description: strings.TrimSpace(u.teamDraftDesc),
+			Workspace: strings.TrimSpace(u.teamDraftWS), Home: strings.TrimSpace(u.teamDraftHome),
+			SharePlugins: &share, Isolation: u.teamDraftIsolation,
+		})
+		if err != nil {
+			u.teamErr = err.Error()
+			u.teamUp = true
+			c.Invalidate()
+			return
+		}
+		u.teamUp = false
+		u.teamTemplateKey = ""
+		u.App.OpenTeamChat(team.ID)
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "项目组已按模板创建", Description: team.Name, Type: feedback.ToastSuccess,
+		})
 		return
 	}
 	if u.teamDraftMembers == nil {
