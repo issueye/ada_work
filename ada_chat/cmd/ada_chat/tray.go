@@ -1,0 +1,293 @@
+package main
+
+// Ada Chat 的托盘图标与自绘菜单。托盘菜单不是系统原生菜单，而是 MyGo 的
+// Flyout 里用 mui 画的面板；Linux 的 AppIndicator 只能显示原生菜单，所以
+// 只在 Linux 上使用由同一份行数据构建的原生菜单。
+
+import (
+	_ "embed"
+	"log"
+	"os"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	mui "github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/ui"
+)
+
+//go:embed resources/tray.png
+var trayIconPNG []byte
+
+const (
+	appTitle = "Ada Chat"
+	trayID   = "ada-chat-tray"
+)
+
+// trayApp 是托盘窗口与主窗口之间的薄胶水：状态和视图归 main 持有，
+// 这里只记住窗口、托盘、面板与测试可替换的退出钩子。
+// 所有方法都在 UI 主线程调用（mygo 的托盘/窗口回调与测试都是）。
+type trayApp struct {
+	state *app.App
+	view  *ui.UI
+	win   *mygo.Window
+
+	tray     *mygo.Tray
+	trayMenu *mygo.Menu
+	quitting bool
+
+	panel    *mygo.Window
+	panelSel int
+	// trayQuit 在测试里替换 mygo.App.Quit，避免真的结束测试进程。
+	trayQuit func()
+}
+
+func (a *trayApp) startTray() {
+	if a == nil || a.tray != nil {
+		return
+	}
+	opts := mygo.TrayOptions{ID: trayID, Icon: trayIconPNG, ToolTip: appTitle}
+	if runtime.GOOS == "linux" {
+		opts.Menu = a.buildTrayMenu()
+	}
+	tray, err := mygo.NewTray(opts)
+	if err != nil {
+		// 没有托盘还有任务栏/程序坞可回到窗口；创建失败时关闭窗口仍直接退出。
+		log.Printf("托盘图标不可用: %v", err)
+		return
+	}
+	a.tray = tray
+	if opts.Menu != nil {
+		a.trayMenu = opts.Menu
+	}
+	if runtime.GOOS != "linux" {
+		// 左键和右键都开自绘菜单；再次点击由 toggle 关闭。
+		tray.OnClick(a.toggleTrayPanel)
+		tray.OnRightClick(a.toggleTrayPanel)
+	}
+	a.trayPanelCaptureWhenReady()
+}
+
+// stopTray 在 App.Run 返回后清理托盘和 flyout；窗口本身由 MyGo 关闭。
+func (a *trayApp) stopTray() {
+	if a == nil {
+		return
+	}
+	a.dismissTrayPanel()
+	if a.tray != nil {
+		a.tray.Destroy()
+		a.tray = nil
+	}
+}
+
+// trayPanelCaptureWhenReady 是开发与验收用的截图钩子：
+// ADA_CHAT_TRAY_PANEL=<png> 打开面板、截图、退出；设为 - 则留下打开的面板。
+func (a *trayApp) trayPanelCaptureWhenReady() {
+	path := strings.TrimSpace(os.Getenv("ADA_CHAT_TRAY_PANEL"))
+	if path == "" {
+		return
+	}
+	if path == "-" {
+		go func() {
+			time.Sleep(2 * time.Second)
+			mygo.RunOnMain(a.toggleTrayPanel)
+		}()
+		return
+	}
+	go func() {
+		time.Sleep(2 * time.Second)
+		mygo.RunOnMain(a.toggleTrayPanel)
+		time.Sleep(500 * time.Millisecond)
+		mygo.RunOnMain(func() {
+			panel := a.panel
+			if panel == nil {
+				log.Printf("托盘面板截图: 面板没有打开")
+				mygo.App.Exit(1)
+				return
+			}
+			data, err := panel.CapturePage()
+			if err != nil {
+				log.Printf("托盘面板截图失败: %v", err)
+				mygo.App.Exit(1)
+				return
+			}
+			if err := os.WriteFile(path, data, 0o644); err != nil {
+				log.Printf("写托盘面板截图失败: %v", err)
+			}
+			mygo.App.Exit(0)
+		})
+	}()
+}
+
+// buildTrayMenu 是 Linux 的 AppIndicator 原生菜单：行来自 trayPanelEntries，
+// 和自绘面板共用一份文案、顺序与选中状态。
+func (a *trayApp) buildTrayMenu() *mygo.Menu {
+	entries := a.trayPanelEntries()
+	items := make([]*mygo.MenuItem, 0, len(entries)+2)
+	for _, e := range entries {
+		switch {
+		case e.Sep:
+			items = append(items, mygo.Separator())
+		case e.Section:
+			items = append(items, &mygo.MenuItem{Label: e.Label, Disabled: true})
+		default:
+			item := &mygo.MenuItem{ID: e.ID, Label: e.Label, Disabled: e.Disabled}
+			if e.ID == "quit" {
+				item.Role = mygo.RoleQuit
+			} else if e.Act != nil {
+				act := e.Act
+				item.Click = func(*mygo.MenuItem, *mygo.Window) { act() }
+			}
+			if e.Radio {
+				item.Type = mygo.MenuItemRadio
+				item.Checked = e.Checked
+			}
+			items = append(items, item)
+		}
+	}
+	return mygo.NewMenu(items)
+}
+
+// refreshTrayMenu 让 Linux 的原生菜单跟上状态；其它平台的面板每帧自己读状态。
+func (a *trayApp) refreshTrayMenu() {
+	if a == nil || a.tray == nil {
+		return
+	}
+	if runtime.GOOS == "linux" {
+		menu := a.buildTrayMenu()
+		a.trayMenu = menu
+		a.tray.SetMenu(menu)
+		return
+	}
+	if a.panel != nil {
+		a.panel.Invalidate()
+	}
+}
+
+// toggleTrayPanel 打开或关闭锚在托盘图标旁的菜单面板。
+func (a *trayApp) toggleTrayPanel() {
+	if a == nil {
+		return
+	}
+	if a.panel != nil {
+		a.dismissTrayPanel()
+		return
+	}
+	if a.tray == nil {
+		a.showMainWindow()
+		return
+	}
+	a.panelSel = 0
+	panel := mygo.NewFlyout(mygo.FlyoutOptions{
+		Tray:      a.tray,
+		Placement: mygo.PlacementBottom,
+		Gap:       4,
+		Width:     int(trayPanelWidth),
+		Height:    a.trayPanelHeight(),
+		Focusable: true,
+		Shadow:    true,
+		Popover:   runtime.GOOS == "darwin",
+		Content:   mui.View(a.trayPanelView),
+	})
+	a.panel = panel
+	panel.OnClosed(func() {
+		if a.panel == panel {
+			a.panel = nil
+		}
+	})
+}
+
+func (a *trayApp) dismissTrayPanel() {
+	if a == nil || a.panel == nil {
+		return
+	}
+	panel := a.panel
+	a.panel = nil
+	if !panel.IsDestroyed() {
+		panel.Close()
+	}
+}
+
+// showMainWindow 把窗口从托盘/任务栏带回来。隐藏窗口时进程仍活着，
+// 定时任务、运行中的回答和插件都保持原状态。
+func (a *trayApp) showMainWindow() {
+	if a == nil || a.win == nil || a.win.IsDestroyed() {
+		return
+	}
+	if a.win.IsMinimized() {
+		a.win.Restore()
+	}
+	a.win.Show()
+	a.win.Focus()
+	a.win.Invalidate()
+}
+
+func (a *trayApp) hideMainWindowToTray() {
+	if a == nil || a.win == nil || a.tray == nil {
+		return
+	}
+	a.win.Hide()
+}
+
+// newConversation 给当前对话的机器人开一条新会话。没有当前机器人时取
+// 工作台里的第一个机器人；没有机器人就把窗口带到引导页。
+func (a *trayApp) newConversation() {
+	if a == nil || a.state == nil {
+		return
+	}
+	botID := 0
+	if s := a.state.Current(); s != nil {
+		botID = s.BotID
+	}
+	if a.state.BotByID(botID) == nil {
+		botID = 0
+		if len(a.state.Bots) > 0 && a.state.Bots[0] != nil {
+			botID = a.state.Bots[0].ID
+		}
+	}
+	if botID != 0 {
+		if s, err := a.state.NewBotSession(botID); err == nil {
+			if a.view != nil {
+				a.view.SelectConversation(s.ID)
+			}
+			a.refreshTrayMenu()
+		} else {
+			log.Printf("托盘新建对话失败: %v", err)
+		}
+	}
+	a.showMainWindow()
+}
+
+func (a *trayApp) selectConversation(id int) {
+	if a == nil || a.state == nil || a.state.SessionByID(id) == nil {
+		return
+	}
+	if a.view != nil {
+		a.view.SelectConversation(id)
+	} else {
+		a.state.SelectSession(id)
+	}
+	a.refreshTrayMenu()
+	a.showMainWindow()
+}
+
+func (a *trayApp) quit() {
+	if a == nil {
+		return
+	}
+	if a.trayQuit != nil {
+		a.trayQuit()
+		return
+	}
+	mygo.App.Quit()
+}
+
+func trayVersionLabel() string {
+	if app.Version == "" || app.Version == "dev" {
+		return "开发版"
+	}
+	return "v" + app.Version
+}

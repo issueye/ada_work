@@ -288,6 +288,24 @@ func (u *UI) SetImagePicker(fn func() ([]string, error)) { u.pickImages = fn }
 // SetWindow 把窗口交给视图，标题栏的窗口按钮用它最小化、最大化与关闭。
 func (u *UI) SetWindow(w *mygo.Window) { u.win = w }
 
+// SelectConversation 从托盘等窗口外的入口切换会话：先退出会盖住对话的
+// 整页（记忆、插件列表、插件整页），再选中目标会话。主窗口随后由调用方
+// 显示并触发重绘；这里不抢焦点，方便无窗口测试。
+func (u *UI) SelectConversation(id int) {
+	if u == nil || u.App.SessionByID(id) == nil {
+		return
+	}
+	u.memoryPage = false
+	u.pluginListPage = false
+	if u.Plugins != nil {
+		u.Plugins.ClosePage()
+	}
+	u.App.SelectSession(id)
+	if u.win != nil {
+		u.win.Invalidate()
+	}
+}
+
 // SetPlugins 接上插件宿主（在开窗前调用）。
 func (u *UI) SetPlugins(h *plugins.Host) { u.Plugins = h }
 

@@ -1,0 +1,31 @@
+package ui
+
+import (
+	"testing"
+
+	"ada_chat/internal/app"
+)
+
+// TestSelectConversationClosesPages 守住托盘切换对话：选中目标会话，并退出会盖住
+// 对话的整页（记忆页与插件列表）；无效 id 不改动当前选择。
+func TestSelectConversationClosesPages(t *testing.T) {
+	a := &app.App{
+		Sessions: []*app.Session{{ID: 1, Title: "第一段"}, {ID: 2, Title: "第二段"}},
+		ActiveID: 1,
+	}
+	u := New(a)
+	u.memoryPage = true
+	u.pluginListPage = true
+
+	u.SelectConversation(2)
+	if a.ActiveID != 2 {
+		t.Fatalf("应切到第二条对话，ActiveID=%d", a.ActiveID)
+	}
+	if u.memoryPage || u.pluginListPage {
+		t.Fatalf("会盖住对话的整页应关闭: memory=%v pluginList=%v", u.memoryPage, u.pluginListPage)
+	}
+	u.SelectConversation(999)
+	if a.ActiveID != 2 {
+		t.Fatalf("无效 id 不应改当前对话，ActiveID=%d", a.ActiveID)
+	}
+}

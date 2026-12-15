@@ -45,6 +45,10 @@ func main() {
 		state.SetEngine(supervisor)
 	}
 	view := ui.New(state)
+	desk := &trayApp{state: state, view: view}
+	// 真正退出的开始（托盘的「退出」、Cmd+Q、系统结束会话）先置位；
+	// 用户点窗口关闭按钮时 OnClose 才能分辨「关到托盘」和「退出」。
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { desk.quitting = true })
 
 	var win *mygo.Window
 	dispatch := func(fn func()) {
@@ -81,11 +85,22 @@ func main() {
 	mygo.App.WhenReady(func() {
 		win = mygo.NewWindow(ui.WindowOptions(view))
 		view.SetWindow(win)
+		desk.win = win
 		if err := win.SetIcon(ui.AppIcon()); err != nil {
 			log.Printf("设置窗口图标失败: %v", err)
 		}
+		win.OnClose(func(e *mygo.CloseEvent) {
+			if !desk.quitting && desk.tray != nil {
+				// 托盘还在时，关闭按钮把窗口藏进托盘；后台回答、定时任务和插件
+				// 都继续运行。真正退出走托盘面板的「退出」或 App.Quit。
+				e.PreventDefault()
+				desk.hideMainWindowToTray()
+			}
+		})
+		desk.startTray()
 	})
 	runErr := mygo.App.Run()
+	desk.stopTray()
 	stopSchedules()
 	if host != nil {
 		host.Stop()
