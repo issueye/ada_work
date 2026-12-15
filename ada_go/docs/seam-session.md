@@ -85,7 +85,12 @@ type Projection interface {
   TS 投影通过 `ctx.provide("session.projection", { name, version, apply(state, ev), tokenCount?, compactedToSeq? })`
   注册,`apply` 返回 `{state, changed}`;可选 `applyMany(state, events)` 走批量路径。
   bridge 负责注册进 `ProjectionRegistry` 并包装视图方法。
-- 投影状态目前只在内存缓存,检查点持久化仍是下一刀。
+- 投影检查点持久化:session 可实现可选的 `ProjectionCheckpointStore`
+  (`LoadProjectionCheckpoint`/`SaveProjectionCheckpoint`);jsonl provider 已实现,落在
+  `<dir>/projections/<会话 id>/<投影名>.json`(临时文件 + rename,原子写)。投影需显式声明
+  `Checkpointable() bool`(TS 投影恒为 true——状态本来就是 JSON)。新进程首次 `Project`
+  会先读检查点(版本一致才用、`last` 不得比会话最新 seq 新),只重放其后的事件;
+  只有游标真正前进时才写检查点。检查点缺失/损坏/领先于日志→回退全量重放,不影响结果。
 
 ## 3. session-memory
 
@@ -139,8 +144,8 @@ type Projection interface {
 
 ## 5. 与 seam-api §4 的偏差(有意,不是遗漏)
 
-1. **`Project` 已实现,但检查点未持久化**:投影缓存只在内存;版本变化会重放,
-   但跨进程恢复仍需 `seam/storage` 检查点。
+1. **`Project` 已实现,jsonl 投影检查点已持久化**:内存 provider 不落盘,每次重放;
+   jsonl 的检查点在 `<dir>/projections/<id>/<名>.json`,跨进程恢复只重放尾段。
 2. **`Fork` 重新编号 seq**:子会话保持「seq 从 1 连续」,坐标来源由 `Meta.Parent` 表达。
 3. **单写者由 actor 串行,不是拒绝**:session 契约的「单写者」是逻辑语义;
    `Append` 可以来自多个 goroutine,但会被 actor 串行化。provider 只拒绝同一 id 的第二个 `Open`。
@@ -186,7 +191,7 @@ pwsh scripts/guard.ps1
 
 ## 8. 已知边界与下一步
 
-1. 投影检查点持久化(`seam/storage`),冷启动只重放尾段。
+1. ~~投影检查点持久化~~ 已完成(jsonl `<dir>/projections/...`);内存 provider 无持久化。
 2. `core/session`:把 session 包装成 agent core 插件(轮次生命周期、compaction 触发)。
 3. `core/compaction-basic`:超预算时生成摘要并写 `compact/summary`。
 4. 多进程租约与跨进程恢复。

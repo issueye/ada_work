@@ -141,6 +141,14 @@ func (s *Store) create(id string, meta session.Meta) (Journal, error) {
 func (s *Store) logPath(id string) string  { return filepath.Join(s.dir, id+logSuffix) }
 func (s *Store) metaPath(id string) string { return filepath.Join(s.dir, id+metaSuffix) }
 
+// CheckpointDir 返回某个会话的投影检查点目录。
+//
+// 布局:<dir>/projections/<会话 id>/<投影名>.json。检查点是派生缓存,
+// 丢了可以重放事件重建,所以与 JSONL 日志分开放。
+func (s *Store) CheckpointDir(id string) string {
+	return filepath.Join(s.dir, "projections", id)
+}
+
 // fileJournal 是单个会话文件。
 type fileJournal struct {
 	id       string

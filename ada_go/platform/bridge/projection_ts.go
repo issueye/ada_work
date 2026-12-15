@@ -99,6 +99,9 @@ func (p *tsProjection) Name() string { return p.name }
 // Version 返回投影版本。
 func (p *tsProjection) Version() int { return p.version }
 
+// Checkpointable 声明 TS 投影的状态是 JSON 值(可经 JSON 往返保型),可以持久化检查点。
+func (p *tsProjection) Checkpointable() bool { return true }
+
 // ProjectionError 实现 seam/session 的可选错误上报接口:返回最近一次 Apply 的失败。
 func (p *tsProjection) ProjectionError() error { return p.applyErr }
 

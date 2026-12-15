@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 
@@ -24,6 +26,8 @@ type Session struct {
 	meta        session.Meta
 	journal     Journal
 	projections *session.ProjectionRegistry
+	// checkpointDir 是投影检查点目录(空串 = 后端不支持持久化)。
+	checkpointDir string
 
 	cmds    chan any
 	closeCh chan struct{}
@@ -55,22 +59,23 @@ type compactCmd struct {
 	ack     chan error
 }
 
-func newSession(owner *Provider, id string, meta session.Meta, j Journal, projections *session.ProjectionRegistry) (*Session, error) {
+func newSession(owner *Provider, id string, meta session.Meta, j Journal, projections *session.ProjectionRegistry, checkpointDir string) (*Session, error) {
 	events, err := j.ReadAll()
 	if err != nil {
 		return nil, err
 	}
 	s := &Session{
-		owner:       owner,
-		id:          id,
-		meta:        meta,
-		journal:     j,
-		projections: projections,
-		cmds:        make(chan any, 64),
-		closeCh:     make(chan struct{}),
-		done:        make(chan struct{}),
-		subs:        make(map[chan session.Event]struct{}),
-		events:      events,
+		owner:         owner,
+		id:            id,
+		meta:          meta,
+		journal:       j,
+		projections:   projections,
+		checkpointDir: checkpointDir,
+		cmds:          make(chan any, 64),
+		closeCh:       make(chan struct{}),
+		done:          make(chan struct{}),
+		subs:          make(map[chan session.Event]struct{}),
+		events:        events,
 	}
 	for i := range events {
 		s.restore(&events[i])
@@ -327,4 +332,64 @@ func notify(subs map[chan session.Event]struct{}, ev session.Event) {
 		default:
 		}
 	}
+}
+
+// —— 投影检查点持久化:实现 session.ProjectionCheckpointStore ——
+//
+// 布局:<checkpointDir>/<投影名>.json。检查点是派生缓存,写失败/读失败都只会
+// 让下次投影退化为从头重放,不影响会话日志本身。
+
+// checkpointNameValid 限制投影名只用作安全文件名,拒绝路径分隔符与 ..
+func checkpointNameValid(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
+			r == '.', r == '_', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// LoadProjectionCheckpoint 读取某投影的检查点;缺失或损坏时返回 found=false(从头重放)。
+func (s *Session) LoadProjectionCheckpoint(name string) (session.ProjectionCheckpoint, bool, error) {
+	if s.checkpointDir == "" || !checkpointNameValid(name) {
+		return session.ProjectionCheckpoint{}, false, nil
+	}
+	data, err := os.ReadFile(filepath.Join(s.checkpointDir, name+".json"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return session.ProjectionCheckpoint{}, false, nil
+		}
+		return session.ProjectionCheckpoint{}, false, err
+	}
+	var cp session.ProjectionCheckpoint
+	if err := json.Unmarshal(data, &cp); err != nil {
+		return session.ProjectionCheckpoint{}, false, nil
+	}
+	return cp, true, nil
+}
+
+// SaveProjectionCheckpoint 原子写检查点(同目录临时文件 + rename)。
+func (s *Session) SaveProjectionCheckpoint(name string, cp session.ProjectionCheckpoint) error {
+	if s.checkpointDir == "" || !checkpointNameValid(name) {
+		return nil
+	}
+	data, err := json.Marshal(cp)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.checkpointDir, 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join(s.checkpointDir, name+".json")
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

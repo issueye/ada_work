@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
@@ -41,6 +42,27 @@ type projectionFailer interface {
 // 实现方必须与逐条 Apply 等价:同样的输入序列得到同样的状态与 changed 结果。
 type batchApplier interface {
 	ApplyBatch(state any, events []Event) (next any, changed bool)
+}
+
+// ProjectionCheckpoint 是一份投影缓存的可持久化形状。
+type ProjectionCheckpoint struct {
+	Version int             `json:"version"`
+	Last    uint64          `json:"last"`
+	State   json.RawMessage `json:"state"`
+}
+
+// ProjectionCheckpointStore 是 Session 可选实现的检查点存储能力。
+// jsonl provider 有它(落在会话目录下);内存 provider 没有,退化为每次重放。
+type ProjectionCheckpointStore interface {
+	LoadProjectionCheckpoint(name string) (ProjectionCheckpoint, bool, error)
+	SaveProjectionCheckpoint(name string, cp ProjectionCheckpoint) error
+}
+
+// checkpointableProjection 是投影的可选声明:状态能经 JSON 往返保持类型不变,
+// 可以安全地写入/读回检查点。没有显式声明的不写检查点(避免把 Go 结构体状态
+// 写成 map 后读回类型不对)。
+type checkpointableProjection interface {
+	Checkpointable() bool
 }
 
 // ProjectionRegistry 是投影注册面与 (session, projection) 缓存。
@@ -124,8 +146,31 @@ func (r *ProjectionRegistry) Project(s Session, name string) (any, error) {
 	if c == nil || c.version != p.Version() {
 		c = &projectionCache{name: name, version: p.Version()}
 		r.cache[key] = c
+		// 新进程首次投影:先尝试恢复该会话的检查点(版本一致才用)。
+		if cpk, ok := p.(checkpointableProjection); ok && cpk.Checkpointable() {
+			if store, ok := s.(ProjectionCheckpointStore); ok {
+				if got, found, lerr := store.LoadProjectionCheckpoint(name); lerr == nil && found && got.Version == p.Version() {
+					var st any
+					if json.Unmarshal(got.State, &st) == nil {
+						c.state = st
+						c.last = got.Last
+					}
+				}
+			}
+		}
 	}
 	state := c.state
+	var maxSeq uint64
+	if n := len(events); n > 0 {
+		maxSeq = events[n-1].Seq
+	}
+	// 检查点比会话现有事件还新(会话被截断或换了文件)?不可信,丢弃重来。
+	if c.last > maxSeq {
+		c.last = 0
+		c.state = nil
+		state = nil
+	}
+	startLast := c.last
 	pending := make([]Event, 0, len(events))
 	for _, ev := range events {
 		if ev.Seq > c.last {
@@ -164,6 +209,18 @@ func (r *ProjectionRegistry) Project(s Session, name string) (any, error) {
 	if f, ok := view.(projectionFailer); ok {
 		if err := f.ProjectionError(); err != nil {
 			return nil, seamerr.Wrap(seamerr.ErrInternal, "session", "投影 "+name+" 读取视图失败", err)
+		}
+	}
+	// 只有真正推进了游标才写检查点;写失败只丢优化,不影响 Project 结果。
+	if c.last != startLast {
+		if cpk, ok := p.(checkpointableProjection); ok && cpk.Checkpointable() {
+			if store, ok := s.(ProjectionCheckpointStore); ok {
+				if raw, merr := json.Marshal(state); merr == nil {
+					_ = store.SaveProjectionCheckpoint(name, ProjectionCheckpoint{
+						Version: p.Version(), Last: c.last, State: raw,
+					})
+				}
+			}
 		}
 	}
 	return view, nil

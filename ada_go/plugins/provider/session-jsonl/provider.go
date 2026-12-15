@@ -78,7 +78,7 @@ func (p *Provider) add(ctx context.Context, id string, meta session.Meta, create
 	if err != nil {
 		return nil, err
 	}
-	s, err := newSession(p, id, stored, j, p.projections)
+	s, err := newSession(p, id, stored, j, p.projections, p.checkpointDir(id))
 	if err != nil {
 		_ = j.Close()
 		return nil, err
@@ -96,7 +96,7 @@ func (p *Provider) fork(parent *Session, at uint64) (session.Session, kernel.Dis
 	if err != nil {
 		return nil, nil, err
 	}
-	s, err := newSession(p, id, meta, j, p.projections)
+	s, err := newSession(p, id, meta, j, p.projections, p.checkpointDir(id))
 	if err != nil {
 		_ = j.Close()
 		return nil, nil, err
@@ -105,6 +105,14 @@ func (p *Provider) fork(parent *Session, at uint64) (session.Session, kernel.Dis
 	p.sessions[id] = s
 	p.mu.Unlock()
 	return s, func(context.Context) error { return nil }, nil
+}
+
+// checkpointDir 返回会话的投影检查点目录;Store 不提供该能力时返回空串(不持久化)。
+func (p *Provider) checkpointDir(id string) string {
+	if d, ok := p.store.(interface{ CheckpointDir(string) string }); ok {
+		return d.CheckpointDir(id)
+	}
+	return ""
 }
 
 func (p *Provider) newID() string {

@@ -149,6 +149,16 @@
 - 完备性由 `TestHostGateCoversHostFields` 守着:jsrt.Host 新增导出字段必须归类到命名空间
   或 always 表;验证：`TestHostGate*`、`TestValidateHostAllowlist`、`go test ./...`。
 
+### 改进：投影检查点持久化到 JSONL 会话目录
+
+- `seam/session` 新增可选 `ProjectionCheckpointStore` 与 `ProjectionCheckpoint{version,last,state}`；
+  jsonl provider 实现:检查点落在 `<dir>/projections/<会话 id>/<投影名>.json`(原子写)。
+  投影写检查点须显式声明 `Checkpointable() bool`(TS 投影状态本来就是 JSON,恒为 true)。
+- 新进程首次 `Project` 先读检查点(版本一致、`last` 不领先于日志),只重放其后的事件；
+  只有游标推进才保存。检查点缺失/损坏/领先日志 → 回退全量重放,不影响 Project 结果。
+- 回归：`TestProjectionCheckpoint*`(跨重开恢复、版本变更重放、损坏回退、领先日志丢弃)、
+  `TestSessionStatsTSProjectionWritesCheckpoint`(真实 TS session-stats + jsonl)。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +
