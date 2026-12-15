@@ -25,7 +25,11 @@ import (
 
 // fakeLLM 是只回一句固定文本的 provider:回顾插件的判定与写入由脚本负责,
 // 这里只验证「脚本→ada:llm→provider」这条链路与结果解析。
-type fakeLLM struct{ text string }
+type fakeLLM struct {
+	text         string
+	finish       llm.FinishReason
+	outputTokens int
+}
 
 func (f fakeLLM) Name() string { return "fake" }
 func (f fakeLLM) Version() int { return 1 }
@@ -36,7 +40,7 @@ func (f fakeLLM) Models(context.Context) ([]llm.ModelInfo, error) {
 func (f fakeLLM) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
 	return llm.Response{Message: llm.Message{
 		Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: f.text}},
-	}}, nil
+	}, Finish: f.finish, Usage: llm.Usage{OutputTokens: f.outputTokens}}, nil
 }
 
 func (f fakeLLM) Stream(ctx context.Context, req llm.Request, onDelta func(llm.Delta) error) (llm.Response, error) {
@@ -302,6 +306,86 @@ func TestJSSessionRetrospect(t *testing.T) {
 	// 服务入口也要上报,桌面在使用「直接 review」的调试路径时同样看得到。
 	if got := updates.snapshot(); len(got) != 1 {
 		t.Fatalf("服务入口没有上报: %+v", got)
+	}
+}
+
+// budgetReviewLLM 记录回顾调用实际拿到的 maxTokens；默认预算必须给推理模型的
+// 思考 token 留空间，否则真实对话会在返回 JSON 前就把预算耗尽。
+type budgetReviewLLM struct {
+	fakeLLM
+	maxTokens int
+}
+
+func (b *budgetReviewLLM) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
+	b.maxTokens = req.MaxTokens
+	return b.fakeLLM.Complete(ctx, req)
+}
+
+func (b *budgetReviewLLM) Stream(ctx context.Context, req llm.Request, onDelta func(llm.Delta) error) (llm.Response, error) {
+	return b.Complete(ctx, req)
+}
+
+// TestJSSessionRetrospectDefaultBudget 守住回顾默认预算 4096：用真实推理模型复现时，
+// 320（甚至 1024）会被思考 token 吃光，出现空 content/截断 JSON 的解析失败。
+func TestJSSessionRetrospectDefaultBudget(t *testing.T) {
+	host := memoryHost()
+	app, sessions, _ := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	raw, err := app.Root().Service("llm")
+	if err != nil {
+		t.Fatalf("取 llm 服务失败: %v", err)
+	}
+	model := &budgetReviewLLM{fakeLLM: fakeLLM{text: rememberJSON}}
+	if _, err := raw.(*llm.Registry).Register(model); err != nil {
+		t.Fatalf("注册预算探针模型失败: %v", err)
+	}
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "budget"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, _ := app.Root().Service("retrospect")
+	out, err := svc.(methodCaller).Call(session.WithSession(context.Background(), sess), "review", reviewPayload())
+	if err != nil {
+		t.Fatalf("回顾失败: %v", err)
+	}
+	reviewed := out.(map[string]any)
+	if reviewed["action"] != "remember" {
+		t.Fatalf("应能解析并写入: %+v", reviewed)
+	}
+	if model.maxTokens != 4096 {
+		t.Fatalf("回顾默认 maxTokens=%d, want 4096", model.maxTokens)
+	}
+}
+
+// TestJSSessionRetrospectTruncatedReason 守住失败归因：占满输出预算时返回可读的
+// 「被截断」原因，而不是笼统地归咎于“模型没有给出可解析的判定”。
+func TestJSSessionRetrospectTruncatedReason(t *testing.T) {
+	host := memoryHost()
+	app, sessions, updates := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	raw, err := app.Root().Service("llm")
+	if err != nil {
+		t.Fatalf("取 llm 服务失败: %v", err)
+	}
+	// 模拟兼容端点：已经截断到预算，但 finish 仍回报 stop。
+	model := fakeLLM{text: `{"action":"remember","reason":"x","kinds":["总结"],"memories":[{"text":"截断`, finish: llm.FinishStop, outputTokens: 4096}
+	if _, err := raw.(*llm.Registry).Register(model); err != nil {
+		t.Fatalf("注册截断模型失败: %v", err)
+	}
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "truncated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, _ := app.Root().Service("retrospect")
+	out, err := svc.(methodCaller).Call(session.WithSession(context.Background(), sess), "review", reviewPayload())
+	if err != nil {
+		t.Fatalf("回顾失败: %v", err)
+	}
+	reviewed := out.(map[string]any)
+	reason, _ := reviewed["reason"].(string)
+	if reviewed["action"] != "skip" || !strings.Contains(reason, "模型输出被截断") {
+		t.Fatalf("应明确报告截断: %+v", reviewed)
+	}
+	if got := updates.snapshot(); len(got) != 1 {
+		t.Fatalf("截断也应上报原因: %+v", got)
 	}
 }
 

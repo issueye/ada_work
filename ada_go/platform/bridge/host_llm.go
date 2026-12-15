@@ -21,8 +21,10 @@ const (
 	maxLLMCompleteMessages = 64
 	// maxLLMCompleteChars 是全部文本块的字数上限,防止把大对象塞进 JSON 边界。
 	maxLLMCompleteChars = 48000
-	// maxLLMCompleteTokens 是单次调用允许的输出上限(回顾只需要短结构化结果)。
-	maxLLMCompleteTokens = 1024
+	// maxLLMCompleteTokens 是单次调用允许的输出上限。这个预算同时覆盖推理模型的
+	// 思考 token 与最终文本；回顾只用 320 时，较长对话的思考就会吃光预算，
+	// 返回空正文或截断的 JSON。4096 给结构化判定留出空间，仍是硬上限。
+	maxLLMCompleteTokens = 4096
 )
 
 // llmCompleteOptions 是脚本给的调用参数;零值表示由宿主选默认模型与上限。

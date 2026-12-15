@@ -116,7 +116,9 @@ function normalizeConfig(config?: Config): Settings {
     minChars: num(c.minChars, 200, 0, 20000),
     maxTranscriptChars: num(c.maxTranscriptChars, 6000, 200, 20000),
     model: typeof c.model === "string" ? c.model.trim() : "",
-    maxTokens: num(c.maxTokens, 320, 32, 1024),
+    // 推理模型把 reasoning 也计入输出预算:320 常被思考吃光，content 变成空或
+    // 截断的 JSON。默认 4096；这是分类/抽取任务，不需要更大的文本预算。
+    maxTokens: num(c.maxTokens, 4096, 32, 4096),
     maxMemories: num(c.maxMemories, 3, 1, 8),
     maxMemoryChars: num(c.maxMemoryChars, 800, 20, 4000),
   }
@@ -254,7 +256,15 @@ function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
   }
   const decision = parseDecision(str(out && out.text), s)
   if (decision === null) {
-    ctx.log("回顾失败:模型没有给出可解析的 JSON")
+    const finish = str(out && out.finish)
+    const used = Number(out && out.usage && out.usage.outputTokens) || 0
+    // 有的兼容端点截断时仍报 finish=stop；outputTokens 刚好等于预算才是可靠信号。
+    if (finish === "length" || (s.maxTokens > 0 && used >= s.maxTokens)) {
+      ctx.log("回顾失败:模型输出被截断(finish=" + finish + ",outputTokens=" + String(used) +
+        ",maxTokens=" + String(s.maxTokens) + ")")
+      return skip("模型输出被截断(达到 maxTokens=" + String(s.maxTokens) + ")")
+    }
+    ctx.log("回顾失败:模型没有给出可解析的 JSON(finish=" + finish + ",outputTokens=" + String(used) + ")")
     return skip("模型没有给出可解析的判定")
   }
   if (decision.action === "skip" || decision.memories.length === 0) {

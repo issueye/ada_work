@@ -71,7 +71,7 @@ preset 的 `patch` 作用于 `retrospect`:
 | | `minChars` | 200 | 一轮的问答总字数低于它就不问模型 |
 | | `maxTranscriptChars` | 6000 | 每段送进提示的字数上限 |
 | | `model` | 空 | 空表示用 provider 声明的第一个模型 |
-| | `maxTokens` | 320 | 判定与记忆都是短结构化输出 |
+| | `maxTokens` | 4096 | 判定与记忆都是短结构化输出；预算要留足推理模型的思考 token |
 | | `maxMemories` | 3 | 一次回顾最多写几条 |
 | | `maxMemoryChars` | 800 | 单条记忆字数 |
 
@@ -82,7 +82,7 @@ preset 的 `patch` 作用于 `retrospect`:
   **文本由 agent-loop 截断到每段 4000 字**:事件跨 JSON 边界,不能抄整段会话;
   需要全文的插件用 `ada:session.history` 自己分页读。
 - `state=aborted` 的一轮不回顾:错误不适合当教训记下来。
-- 回顾失败(模型超时、JSON 解析失败、写记忆失败)只写日志并返回 `action=skip`,
+- 回顾失败(模型超时、JSON 解析失败/输出被截断、写记忆失败)只写日志并返回 `action=skip`,
   **不影响对话结果**;它属于增强能力,不是事实来源。
 - 每一轮都留一行结果日志(`回顾:写入 N 条 …` 或 `回顾:跳过(原因)`):
   没有它,日志里分不清「模型判定不值得记」与「监听根本没触发」。
@@ -104,14 +104,14 @@ import { complete } from "ada:llm"
 const res = complete(
   [{ role: "system", content: [{ kind: "text", text: "…" }] },
    { role: "user", content: [{ kind: "text", text: "…" }] }],
-  { model: "", maxTokens: 320 },
+  { model: "", maxTokens: 4096 },
 )
 // => { text, model, usage: { inputTokens, outputTokens }, finish }
 ```
 
 边界:
 
-- messages 最多 64 条、文本合计 48000 字、`maxTokens ≤ 1024`;
+- messages 最多 64 条、文本合计 48000 字、`maxTokens ≤ 4096`;
 - 模型为空时用 provider 声明的第一个模型,不猜;
 - provider 的装饰器(重试、计量)生效;
 - **不走 `llm/request` 的 waterfall**:那条链上的监听器多由其它 TS 插件注册,
@@ -143,6 +143,10 @@ const res = complete(
 - 回顾在后台任务里跑,进程退出或插件卸载时这次回顾会丢:一次性宿主(`ada agent`)只完成回合就退出;
   要看到结果用常驻宿主(RPC、桌面);
 - 后台任务串行执行(每插件并发 1),同一时刻只有一次回顾。
+- **推理模型会消耗输出预算**：`reasoning_content`/思考 token 与最终 JSON 共享
+  `maxTokens`。早期 320 的预算会被较长对话的思考吃光，表现为空 `content` 或
+  被截断的 JSON，界面却只显示「模型没有给出可解析的判定」。默认预算已提高到 4096；
+  若仍达到上限，结果会明确报「模型输出被截断」并记录 `finish`/`outputTokens`/`maxTokens`。
 
 ## 9. 验证
 
