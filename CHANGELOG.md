@@ -137,6 +137,18 @@
 - 验证：`TestSessionStore*`（隔离 / 无会话报错 / LRU 淘汰）、
   `TestProjectionApplyMany*`（成批一次调用、单条回落、失败重试）。
 
+### 改进：TS 插件宿主命名空间白名单（manifest `host`）
+
+- `plugin.json` 新增可选 `host`:TS 插件允许使用的宿主命名空间（`fs/shell/secrets/plan/session/
+  llm/prompt/tools/workspace/sched/subagent/jobs/host/ask/net`）。缺省沿用旧行为全部开放；
+  显式给出（含 `[]`）只开放列出的；`"*"` 全开。核心机制（ctx.tool / ctx.store /
+  ctx.sessionStore / provide / emit / on / effect / waterfall）永远保留。
+- `platform/bridge/hostgate.go`:装配时按白名单裁剪 `jsrt.Host` 回调（未授权命名空间置 nil,
+  jsrt 不再挂到 `__adaHost`），并删除模块表里未授权的 `ada:*` 模块（静态 import 失败）。
+  `bridge.Options.HostAllow` 由 loader 从 manifest 传入。
+- 完备性由 `TestHostGateCoversHostFields` 守着:jsrt.Host 新增导出字段必须归类到命名空间
+  或 always 表;验证：`TestHostGate*`、`TestValidateHostAllowlist`、`go test ./...`。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

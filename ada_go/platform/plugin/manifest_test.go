@@ -56,6 +56,33 @@ func TestValidateRules(t *testing.T) {
 	}
 }
 
+// 2.1 host 是 TS 插件的宿主命名空间白名单:形状不合法要拒绝。
+func TestValidateHostAllowlist(t *testing.T) {
+	valid := []string{
+		`{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["fs","prompt"]}`,
+		`{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["*"]}`,
+		`{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":[]}`,
+		`{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts"}`,
+	}
+	for _, src := range valid {
+		if _, err := plugin.Parse([]byte(src), ""); err != nil {
+			t.Fatalf("合法 host 被拒绝: %v(%s)", err, src)
+		}
+	}
+	bad := map[string]string{
+		"空命名空间":   `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["fs",""]}`,
+		"重复":      `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["fs","fs"]}`,
+		"通配与其它混用": `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["*","fs"]}`,
+		"大写非法":    `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["FS"]}`,
+		"空格非法":    `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["f s"]}`,
+	}
+	for name, src := range bad {
+		if _, err := plugin.Parse([]byte(src), ""); err == nil {
+			t.Fatalf("%s 应被拒绝: %s", name, src)
+		}
+	}
+}
+
 // 3. 目录扫描:每个子目录一份清单,按 id 排序;单插件目录也支持。
 func TestLoadDir(t *testing.T) {
 	root := t.TempDir()

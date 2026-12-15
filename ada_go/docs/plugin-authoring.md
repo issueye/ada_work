@@ -71,6 +71,7 @@ plugins/<id>/
 | `inject.required` / `optional` | 依赖的服务名。**required 缺失 → pending**，不是静默跳过 |
 | `provide` | 插件对外提供的服务名（Go 插件由代码声明；TS 用 `ctx.provide`） |
 | `caps` | 代码需要的调用点能力（`fs.read`/`fs.write`/`exec`…），是**声明**，不是授权 |
+| `host` | TS 插件的宿主命名空间白名单：`fs` / `shell` / `secrets` / `plan` / `session` / `llm` / `prompt` / `tools` / `workspace` / `sched` / `subagent` / `jobs` / `host` / `ask` / `net`。缺省 = 旧行为全部开放；显式给出（含 `[]`）= 只开放列出的命名空间；`"*"` = 全部开放。见 §4.0.2 |
 | `trust` | 由安装来源决定；磁盘上的 TS 插件一律 third-party |
 | `config` | **不要写**：参数属于 preset 的 `patch` |
 
@@ -236,7 +237,32 @@ export function apply(ctx, config) {
   `modules.d.ts` / `shims.d.ts` 由入口 `.d.ts` 的 reference 带入，不需要安装 npm 包。
 - 开发期可运行 `pwsh scripts/typecheck-ts.ps1`（内部用 `npx -p typescript@5.6.3 tsc`）检查
   `plugins/**/*.ts` 与 SDK 示例。构建/运行不需要 Node；esbuild 只降级不检查类型，所以这是
-  可选的开发期门禁。当前 `strict:false`（历史插件大量 `any`），先保证 SDK/模块签名与常见笔误可见。
+可选的开发期门禁。当前 `strict:false`（历史插件大量 `any`），先保证 SDK/模块签名与常见笔误可见。
+
+### 4.0.2 宿主命名空间白名单（`host`）
+
+`__adaHost` 与 bridge 注入的 `ada:*` 模块默认对所有 TS 插件整体可见。第三方插件可在
+清单里声明 `host` 白名单，把不需要的宿主能力裁掉：
+
+```json
+{ "id": "my-plugin", "kind": "ts", "entry": "plugin.ts", "host": ["fs", "prompt"] }
+```
+
+- 装配时 bridge 只保留白名单命名空间的 `jsrt.Host` 回调（其余置 nil，jsrt 因此不会把
+  对应对象挂到 `__adaHost` 上），并从模块表里删除未授权的 `ada:*` 模块——静态
+  `import` 会失败、插件无法装配。
+- 命名空间与模块/回调的对应：`fs`→`ada:fs`；`shell`→`ada:shell`；`secrets`→`ada:secrets`；
+  `plan`→`ada:plan`；`session`→`ada:session`；`llm`→`ada:llm`；`prompt`→`ada:prompt`；
+  `tools`→`ada:tools`；`workspace`→`ada:workspace`；`sched`→`ada:sched`；
+  `subagent`→`ada:subagent`；`jobs`→`ada:jobs`；`host`→`ada:host`（RPC 反向能力）；
+  `ask`→`ada:ask`；`net`→`node:http`/`fetch` 的宿主出口（`HTTPDo`/`DNSLookup`/`NetDial`/`TLSDial`…）。
+- **核心机制永远保留**：`ctx.tool`、`ctx.provide`/`emit`/`on`/`effect`/`waterfall`、`ctx.store`、
+  `ctx.sessionStore`、`ctx.log`、`ada:store`。
+- 兼容性：字段缺省（`host` 不存在）沿用旧行为**全部开放**；显式 `[]` 表示全部裁掉（只剩核心机制）；
+  `"*"` 表示全部开放。`host` 只约束「脚本能调到哪些宿主入口」——具体的 `fs`/`shell`/审批
+  安全边界仍由 `policy/*` 装饰器决定，两者不互相替代。
+- 完备性由 `bridge.TestHostGateCoversHostFields` 守着：`jsrt.Host` 每新增一个导出字段都必须
+  归到某个命名空间或「永远保留」表里，否则测试失败。
 
 ### 4.1 注入上下文（以及怎么让用户看见）
 

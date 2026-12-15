@@ -65,6 +65,9 @@ type Options struct {
 	// ConfigSchema 来自插件目录的 config.schema.json;nil 表示不校验配置。
 	// kernel 在挂载时先 s.Apply(默认值+校验),JS 的 apply 拿到的是补全后的配置。
 	ConfigSchema *schema.Schema
+	// HostAllow 来自清单的 host 字段:允许的宿主命名空间白名单。
+	// nil 表示未声明(全部开放,兼容旧插件);显式给出(含空)则只开放列出的命名空间。
+	HostAllow []string
 }
 
 type provideReq struct {
@@ -750,6 +753,7 @@ export function complete(messages, options) {
 		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:llm"] = llmMod
+	gateHostModules(modules, p.opts.HostAllow)
 	rt, err := jsrt.New(actx, jsrt.Options{
 		Artifact:    p.opts.Artifact,
 		Logf:        p.record,
@@ -760,7 +764,7 @@ export function complete(messages, options) {
 		OnBroken: p.scheduleReload,
 		// 注入宿主 OS,供 ada:shell 选择默认 shell(cmd.exe / /bin/sh)。
 		Globals: map[string]any{"__adaOS": runtime.GOOS},
-		Host: jsrt.Host{
+		Host: gateHost(jsrt.Host{
 			Provide:              stage.provide,
 			Emit:                 func(event string, payload any) error { return p.emitTo(stage, event, payload) },
 			On:                   stage.on,
@@ -1116,7 +1120,7 @@ export function complete(messages, options) {
 				}
 				return stage.tool(def)
 			},
-		},
+		}, p.opts.HostAllow),
 	})
 	if err != nil {
 		return nil, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 装配失败", p.opts.Name)

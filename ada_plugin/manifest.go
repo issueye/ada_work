@@ -115,23 +115,28 @@ func (s Skill) ResolvePath(pluginDir string) (string, error) {
 // 以免 ada_go 生成的内置清单字节发生变化。
 type PluginManifest struct {
 	// —— 通用字段 ——
-	ID          string            `json:"id"`
-	Name        string            `json:"name,omitempty"`
-	Version     string            `json:"version"`
-	Kind        string            `json:"kind"` // go | ts | ui;空=旧清单(仅 ada_t 兼容)
-	Description string            `json:"description,omitempty"`
-	Publisher   string            `json:"publisher,omitempty"`
-	Entry       string            `json:"entry,omitempty"`
-	Artifact    string            `json:"artifact,omitempty"`
-	Inject      Inject            `json:"inject"`
-	Provide     []string          `json:"provide,omitempty"`
-	Caps        []string          `json:"caps,omitempty"`
-	Trust       string            `json:"trust,omitempty"`
-	Engines     map[string]string `json:"engines,omitempty"`
-	Config      map[string]any    `json:"config,omitempty"`
-	Disabled    bool              `json:"disabled,omitempty"`
-	Activation  string            `json:"activation,omitempty"`
-	Digest      string            `json:"digest,omitempty"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name,omitempty"`
+	Version     string   `json:"version"`
+	Kind        string   `json:"kind"` // go | ts | ui;空=旧清单(仅 ada_t 兼容)
+	Description string   `json:"description,omitempty"`
+	Publisher   string   `json:"publisher,omitempty"`
+	Entry       string   `json:"entry,omitempty"`
+	Artifact    string   `json:"artifact,omitempty"`
+	Inject      Inject   `json:"inject"`
+	Provide     []string `json:"provide,omitempty"`
+	Caps        []string `json:"caps,omitempty"`
+	// Host 是 TS 插件允许使用的宿主命名空间白名单(fs/shell/secrets/plan/session/
+	// llm/prompt/tools/workspace/sched/subagent/jobs/host/ask/net)。
+	// 缺省(nil)表示沿用旧行为全部开放;显式给出(含空数组)则只开放列出的命名空间,
+	// "*" 表示全部开放。由 ada_go 的 bridge 在装配时裁剪 __adaHost 与 ada:* 模块。
+	Host       []string          `json:"host,omitempty"`
+	Trust      string            `json:"trust,omitempty"`
+	Engines    map[string]string `json:"engines,omitempty"`
+	Config     map[string]any    `json:"config,omitempty"`
+	Disabled   bool              `json:"disabled,omitempty"`
+	Activation string            `json:"activation,omitempty"`
+	Digest     string            `json:"digest,omitempty"`
 	// UI 是可选的前端功能包声明;kind=ui 时必填,ts/go 插件可带一段 ui。
 	// ui.capabilities 是桌面宿主服务白名单,不进入 caps.Parse。
 	UI *Spec `json:"ui,omitempty"`
@@ -160,6 +165,8 @@ var (
 	idPattern      = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 	versionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$`)
 	depPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	// hostNamespacePattern 约束 host 白名单条目:小写命名空间,或通配 "*"。
+	hostNamespacePattern = regexp.MustCompile(`^(\*|[a-z][a-z0-9-]*)$`)
 )
 
 // Normalize 把旧清单折算成 ui 段,并标记 Legacy。
@@ -304,6 +311,22 @@ func (m *PluginManifest) ValidateAgent() error {
 		}
 	default:
 		return fmt.Errorf("plugin %s: kind 必须是 go、ts 或 ui,得到 %q", m.ID, m.Kind)
+	}
+	hostSeen := map[string]bool{}
+	for _, name := range m.Host {
+		if name == "" {
+			return fmt.Errorf("plugin %s: host 里不能有空命名空间", m.ID)
+		}
+		if name == "*" && len(m.Host) > 1 {
+			return fmt.Errorf("plugin %s: host 含 \"*\" 时不能再列其它命名空间", m.ID)
+		}
+		if !hostNamespacePattern.MatchString(name) {
+			return fmt.Errorf("plugin %s: host 命名空间 %q 非法(只允许小写字母、数字与连字符,或 \"*\")", m.ID, name)
+		}
+		if hostSeen[name] {
+			return fmt.Errorf("plugin %s: host 重复声明了 %q", m.ID, name)
+		}
+		hostSeen[name] = true
 	}
 	if err := m.validateSkills(); err != nil {
 		return err

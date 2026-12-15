@@ -1,0 +1,127 @@
+package bridge
+
+// TS 插件的宿主能力白名单:按清单的 `host` 字段裁剪 __adaHost 命名空间与 ada:* 模块。
+//
+// 为什么需要:__adaHost 目前对每个 TS 插件整体可见(fs/shell/secrets/llm/tools…),
+// manifest 的 caps 只约束 seam 链路(fs-sandbox/shell-guard),不约束脚本直接调用
+// 哪些宿主命名空间。第三方插件声明 `host: ["fs","prompt"]` 后,装配时只注入这些命名空间;
+// 未列出的回调置 nil,jsrt 就不会把它们挂到 __adaHost 上,对应模块也不会进入模块表。
+//
+// 兼容性:字段缺省(nil)表示旧行为——全部开放;显式空数组表示一个都不开;
+// 含 "*" 表示全部开放。
+
+import (
+	"reflect"
+
+	"github.com/MoeForge/moejs"
+	"github.com/issueye/ada_jsrt/jsrt"
+)
+
+// hostFieldNamespace 把 jsrt.Host 的回调字段映射到命名空间。
+// 新增 Host 字段而没有在这里归类时,TestHostGateCoversHostFields 会失败——
+// 不允许「新加的宿主能力默认逃过白名单」。
+var hostFieldNamespace = map[string]string{
+	"Shell":     "shell",
+	"ShellExec": "shell",
+	"FSRead":    "fs", "FSWrite": "fs", "FSEdit": "fs", "FSSearch": "fs", "FSList": "fs",
+	"PlanGet": "plan", "PlanSet": "plan", "PlanUpdate": "plan",
+	"SessionCurrent": "session", "SessionAppend": "session", "SessionHistory": "session", "SessionRecent": "session",
+	"LLMComplete": "llm",
+	"HTTPDo":      "net", "DNSLookup": "net", "NetDial": "net", "TLSDial": "net", "NetListen": "net", "TLSListen": "net",
+	"Secrets":       "secrets",
+	"WorkspaceInfo": "workspace", "WorkspaceList": "workspace",
+	"ToolsList": "tools", "ToolsInvoke": "tools",
+	"SchedNext":   "sched",
+	"SubagentRun": "subagent",
+	"JobsRun":     "jobs", "JobsGet": "jobs", "JobsList": "jobs", "JobsWait": "jobs", "JobsCancel": "jobs", "JobsTakeCompleted": "jobs",
+	"RPCRead": "host", "RPCWrite": "host", "RPCRun": "host", "RPCCaps": "host", "RPCInvoke": "host",
+	"PromptSection": "prompt",
+	"Ask":           "ask", "Notify": "ask",
+}
+
+// hostAlwaysFields 是插件机制本身(不是资源访问),任何白名单下都保留:
+// ctx 的注册/广播能力、工具定义、store、stdin。
+var hostAlwaysFields = map[string]bool{
+	"Provide": true, "Emit": true, "On": true, "OnBackground": true, "Effect": true,
+	"Waterfall": true, "WaterfallPriority": true, "WaterfallWithOptions": true,
+	"Tool":     true,
+	"StoreGet": true, "StoreSet": true, "StoreDelete": true, "StoreList": true,
+	"SessionStoreGet": true, "SessionStoreSet": true, "SessionStoreDelete": true, "SessionStoreList": true,
+	"StdinRead": true,
+}
+
+// hostModuleNamespace 把 bridge 注入的 ada:* 模块映射到命名空间;
+// 空串表示核心模块,任何白名单下都保留。未列入表的模块在有空名单时一律裁掉(fail closed)。
+var hostModuleNamespace = map[string]string{
+	"ada:shell": "shell", "ada:fs": "fs", "ada:secrets": "secrets",
+	"ada:plan": "plan", "ada:session": "session", "ada:workspace": "workspace",
+	"ada:tools": "tools", "ada:sched": "sched", "ada:subagent": "subagent",
+	"ada:host": "host", "ada:ask": "ask", "ada:jobs": "jobs",
+	"ada:prompt": "prompt", "ada:llm": "llm",
+	"ada:store": "",
+}
+
+// hostAllowSet 解析白名单:nil 或含 "*" 表示全部开放(返回 all=true)。
+func hostAllowSet(allow []string) (set map[string]bool, all bool) {
+	if allow == nil {
+		return nil, true
+	}
+	for _, name := range allow {
+		if name == "*" {
+			return nil, true
+		}
+	}
+	set = make(map[string]bool, len(allow))
+	for _, name := range allow {
+		set[name] = true
+	}
+	return set, false
+}
+
+// gateHost 按白名单裁剪 jsrt.Host:未授权命名空间的回调置 nil,
+// jsrt 因而不会把对应命名空间挂到 __adaHost 上。
+func gateHost(h jsrt.Host, allow []string) jsrt.Host {
+	set, all := hostAllowSet(allow)
+	if all {
+		return h
+	}
+	v := reflect.ValueOf(&h).Elem()
+	typ := v.Type()
+	for i := 0; i < typ.NumField(); i++ {
+		name := typ.Field(i).Name
+		if hostAlwaysFields[name] {
+			continue
+		}
+		ns, ok := hostFieldNamespace[name]
+		if !ok {
+			// 未归类的字段不在这里静默放行;测试保证所有 Host 字段都已归类。
+			continue
+		}
+		if !set[ns] {
+			v.Field(i).Set(reflect.Zero(typ.Field(i).Type))
+		}
+	}
+	return h
+}
+
+// gateHostModules 按白名单删除模块表里未授权的 ada:* 模块。
+func gateHostModules(modules map[string]*moejs.Module, allow []string) {
+	set, all := hostAllowSet(allow)
+	if all {
+		return
+	}
+	for name := range modules {
+		ns, known := hostModuleNamespace[name]
+		if !known {
+			// 未归类的模块:有白名单时一律裁掉,不能默认放行。
+			delete(modules, name)
+			continue
+		}
+		if ns == "" {
+			continue
+		}
+		if !set[ns] {
+			delete(modules, name)
+		}
+	}
+}
