@@ -89,6 +89,20 @@
 - `package.ps1`：显式传 `-UiPlugins` 时也自动纳入仓库内已复制的 `kind=ts` + `ui` 插件;
   迁移后的 `session-stats` UI 不再因显式列表而漏编译。
 
+### 改进：TS waterfall 选项与运行时自恢复
+
+- `ctx.waterfall(event, handler, priorityOrOptions)` 第三参支持
+  `{ priority?, timeoutMs?, mode? }`。缺省 `mode=mandatory`：插件 worker 正忙时不再静默
+  `next(input)`（策略/门禁被跳过等于 fail-open）；只有显式 `mode="best-effort"` 的提示词
+  增强类监听器允许跳过。记忆召回、工具索引、技能索引、消息总线、后台结果注入改为 best-effort；
+  tool-result-cap / tool-timeout / context-inject 保持 mandatory。
+- `timeoutMs` 覆盖 kernel 默认 2s 监听器上限（最大 10000；导出 `kernel.MaxListenerTimeout`）。
+- `ada_jsrt` 新增 `Options.OnBroken` 回调；运行时第一次被标成 `ErrBroken` 时，bridge 异步
+  Reload 整个插件（重建 runtime/工具/监听器），200ms 延迟、每分钟最多 3 次防止热循环；
+  `background` 任务执行期间也计入 worker busy。
+- 验证：`TestWaterfallMandatoryNotSkippedWhileBusy`、`TestWaterfallTimeoutOptionOverridesDefault`、
+  `TestBridgeReloadsBrokenRuntime`。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

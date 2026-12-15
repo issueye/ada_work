@@ -28,7 +28,7 @@ type Ctx = {
   log: (msg: string) => void
   tool: (spec: any, handler: (args: any) => any) => void
   emit?: (event: string, payload: any) => void
-  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
+  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priorityOrOptions?: number | { priority?: number; timeoutMs?: number; mode?: "mandatory" | "best-effort" }) => void
 }
 type Record = { id: string; scope: string; text: string; tags?: string[]; importance?: number }
 
@@ -143,7 +143,7 @@ export function apply(ctx: Ctx, config?: Config): void {
   ctx.log("memory-helper 装配完成(source=host.memory, autoRecall=" + (autoRecall ? "on" : "off") + ")")
   if (autoRecall) {
     if (typeof ctx.waterfall !== "function") throw new Error("autoRecall 需要宿主提供 ctx.waterfall")
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoRecall(s, ctx, req, next), 120)
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoRecall(s, ctx, req, next), { priority: 120, mode: "best-effort" })
   }
 
   ctx.tool({

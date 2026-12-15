@@ -46,6 +46,23 @@ var (
 	ErrStartupTimeout = errors.New("jsrt: 启动超时")
 )
 
+// markBroken 把运行时标记为损坏,并在首次损坏时通知宿主(OnBroken)。
+// 回调在锁外执行;实现必须非阻塞(宿主通常只把重建任务投递到后台)。
+func (r *Runtime) markBroken() {
+	r.mu.Lock()
+	was := r.broken
+	r.broken = true
+	cb := r.opts.OnBroken
+	r.mu.Unlock()
+	if was || cb == nil {
+		return
+	}
+	func() {
+		defer func() { _ = recover() }()
+		cb(fmt.Errorf("%w: 运行时在中断后未能收尾", ErrBroken))
+	}()
+}
+
 // ExitError 是 ExitPolicy=ExitRequest 时 process.exit 的结果。
 type ExitError struct{ Code int }
 
@@ -108,6 +125,19 @@ type handlerEntry struct {
 	this moejs.Value
 }
 
+// WaterfallOptions 是 ctx.waterfall(event, handler, options) 的注册选项。
+//
+// Mode 的语义由宿主实现:
+//   - "mandatory"(缺省):插件 worker 正忙时不得跳过监听器,必须排队等待或明确失败;
+//   - "best-effort":宿主可以在 worker 正忙时跳过本次调用(提示词注入等增强类改写)。
+//
+// jsrt 只负责解析并原样传给 Host,是否跳过由宿主决定。
+type WaterfallOptions struct {
+	Priority int
+	Timeout  time.Duration
+	Mode     string
+}
+
 // Host 是 JS 侧 ctx 对象能调到的宿主能力。
 //
 // 回调在 JS 的 worker goroutine 上执行,所以实现方必须自己保证线程安全,
@@ -132,6 +162,9 @@ type Host struct {
 	// WaterfallPriority 是 Waterfall 的可选带优先级版本:JS 侧
 	// ctx.waterfall(event, handler, priority) 走这里;nil 时忽略第三个参数。
 	WaterfallPriority func(event string, priority int, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error
+	// WaterfallWithOptions 是 ctx.waterfall(event, handler, options) 的宿主实现。
+	// 一旦提供,nativeWaterfall 优先走这里(包括只传数字优先级的旧写法)。
+	WaterfallWithOptions func(event string, opts WaterfallOptions, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error
 	// Shell 是 JS 侧 ctx.shell / 注入模块的宿主实现。
 	Shell func(ctx context.Context, program string, args []string, dir string) (string, error)
 	// ShellExec 是 ada:shell.exec 的宿主实现:options 是 JSON 字符串,
@@ -289,6 +322,10 @@ type Options struct {
 	// 多数事件在 worker goroutine 上产生,但 fetch 的权限判定发生在请求 goroutine,
 	// 所以实现必须线程安全(只碰共享状态时自己加锁)。
 	OnEvent func(Event)
+	// OnBroken 在运行时第一次被标记为损坏(ErrBroken)时调用一次。
+	// 回调可能在 worker goroutine 上发生,实现必须线程安全且不能阻塞(通常只投递到后台)。
+	// 之后的调用立即返回 ErrBroken,宿主可据此重建运行时(例如重载插件)。
+	OnBroken func(err error)
 	// Host 提供 ctx.provide / ctx.emit 的落地实现。
 	Host Host
 	// Modules 是宿主注入的 moejs 模块(如 "ada:shell");Link 时优先于相对路径。
@@ -2123,6 +2160,21 @@ func toInt64(v any) (int64, bool) {
 	return 0, false
 }
 
+// numberToFloat 把 raw.ToGo 得到的数字统一成 float64(选项对象解析用)。
+func numberToFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	}
+	return 0, false
+}
+
 // nativeTool 实现 ctx.tool(spec, handler):handler 是 JS 函数,工具调用时回调。
 // nativePlanGet 实现 __adaHost.plan.get():返回计划 JSON,"null" 表示没有计划。
 func (r *Runtime) nativePlanGet(raw *moejs.Runtime) moejs.NativeFunc {
@@ -3001,9 +3053,7 @@ func (r *Runtime) call(ctx context.Context, export string, withHost bool, args .
 			}
 			return got.value, fmt.Errorf("jsrt: 调用 %q 已取消: %w", export, ctx.Err())
 		case <-time.After(interruptGrace):
-			r.mu.Lock()
-			r.broken = true
-			r.mu.Unlock()
+			r.markBroken()
 			return nil, fmt.Errorf("%w: 调用 %q 在 %s 内未响应取消", ErrBroken, export, interruptGrace)
 		}
 	}
@@ -3142,9 +3192,7 @@ func (r *Runtime) callResident(ctx context.Context, export string, payload [][]b
 		case <-c.res:
 		case <-time.After(interruptGrace):
 		}
-		r.mu.Lock()
-		r.broken = true
-		r.mu.Unlock()
+		r.markBroken()
 		return nil, fmt.Errorf("%w: 常驻调用 %q 已取消(%v)", ErrBroken, export, ctx.Err())
 	}
 }
@@ -3375,9 +3423,7 @@ func (r *Runtime) invokeCallback(ctx context.Context, id uint64, payload [][]byt
 			r.clearInterrupt()
 			return nil, ctx.Err()
 		case <-time.After(interruptGrace):
-			r.mu.Lock()
-			r.broken = true
-			r.mu.Unlock()
+			r.markBroken()
 			return nil, fmt.Errorf("%w: 回调 %d 在 %s 内未响应取消", ErrBroken, id, interruptGrace)
 		}
 	}
@@ -3510,9 +3556,7 @@ func (r *Runtime) invokeMethod(ctx context.Context, id uint64, payload [][]byte)
 			r.clearInterrupt()
 			return nil, ctx.Err()
 		case <-time.After(interruptGrace):
-			r.mu.Lock()
-			r.broken = true
-			r.mu.Unlock()
+			r.markBroken()
 			return nil, fmt.Errorf("%w: 方法调用 %d 在 %s 内未响应取消", ErrBroken, id, interruptGrace)
 		}
 	}
@@ -3574,10 +3618,10 @@ func (r *Runtime) invokeMethodOnWorker(id uint64, payload [][]byte) callResult {
 	return callResult{value: v}
 }
 
-// nativeWaterfall 实现 ctx.waterfall(event, handler):登记为宿主 waterfall 监听器。
+// nativeWaterfall 实现 ctx.waterfall(event, handler, priorityOrOptions):登记为宿主 waterfall 监听器。
 func (r *Runtime) nativeWaterfall(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.Waterfall == nil {
+		if r.opts.Host.Waterfall == nil && r.opts.Host.WaterfallWithOptions == nil {
 			return engine.Undefined(), fmt.Errorf("ctx.waterfall 未启用")
 		}
 		if len(args) < 2 {
@@ -3595,13 +3639,15 @@ func (r *Runtime) nativeWaterfall(raw *moejs.Runtime) moejs.NativeFunc {
 			return engine.Undefined(), fmt.Errorf("ctx.waterfall 的第二个参数必须是函数")
 		}
 		priority := 0
-		hasPriority := len(args) >= 3 && !args[2].IsUndefined() && !args[2].IsNull()
-		if hasPriority {
-			rawPriority, err := raw.ToGo(args[2])
+		timeout := time.Duration(0)
+		mode := ""
+		hasThird := len(args) >= 3 && !args[2].IsUndefined() && !args[2].IsNull()
+		if hasThird {
+			rawThird, err := raw.ToGo(args[2])
 			if err != nil {
-				return engine.Undefined(), fmt.Errorf("ctx.waterfall 的优先级无法转换: %w", err)
+				return engine.Undefined(), fmt.Errorf("ctx.waterfall 的第三个参数无法转换: %w", err)
 			}
-			switch v := rawPriority.(type) {
+			switch v := rawThird.(type) {
 			case int:
 				priority = v
 			case int64:
@@ -3611,6 +3657,28 @@ func (r *Runtime) nativeWaterfall(raw *moejs.Runtime) moejs.NativeFunc {
 					return engine.Undefined(), fmt.Errorf("ctx.waterfall 的优先级必须是整数")
 				}
 				priority = int(v)
+			case map[string]any:
+				if p, ok := v["priority"]; ok && p != nil {
+					f, ok := numberToFloat(p)
+					if !ok || f != float64(int(f)) {
+						return engine.Undefined(), fmt.Errorf("ctx.waterfall 的 priority 必须是整数")
+					}
+					priority = int(f)
+				}
+				if t, ok := v["timeoutMs"]; ok && t != nil {
+					f, ok := numberToFloat(t)
+					if !ok || f != float64(int64(f)) || f < 0 {
+						return engine.Undefined(), fmt.Errorf("ctx.waterfall 的 timeoutMs 必须是非负整数")
+					}
+					timeout = time.Duration(int64(f)) * time.Millisecond
+				}
+				if m, ok := v["mode"]; ok && m != nil {
+					s, ok := m.(string)
+					if !ok || (s != "" && s != "mandatory" && s != "best-effort") {
+						return engine.Undefined(), fmt.Errorf("ctx.waterfall 的 mode 只能是 mandatory 或 best-effort")
+					}
+					mode = s
+				}
 			default:
 				return engine.Undefined(), fmt.Errorf("ctx.waterfall 的优先级必须是整数")
 			}
@@ -3622,7 +3690,17 @@ func (r *Runtime) nativeWaterfall(raw *moejs.Runtime) moejs.NativeFunc {
 			return r.invokeWaterfall(ctx, id, input, next)
 		}
 		register := func() error {
-			if hasPriority && r.opts.Host.WaterfallPriority != nil {
+			if r.opts.Host.WaterfallWithOptions != nil {
+				return r.opts.Host.WaterfallWithOptions(event, WaterfallOptions{
+					Priority: priority, Timeout: timeout, Mode: mode,
+				}, invoke)
+			}
+			// 旧宿主没有选项入口:只能表达优先级,带 timeout/mode 的选项必须报错,
+			// 不能静默丢弃(调用方会以为超时/模式已生效)。
+			if timeout != 0 || mode != "" {
+				return fmt.Errorf("当前宿主不支持 ctx.waterfall 的 timeoutMs/mode 选项")
+			}
+			if hasThird && r.opts.Host.WaterfallPriority != nil {
 				return r.opts.Host.WaterfallPriority(event, priority, invoke)
 			}
 			return r.opts.Host.Waterfall(event, invoke)
@@ -3702,9 +3780,7 @@ func (r *Runtime) invokeWaterfall(ctx context.Context, id uint64, input any, nex
 				r.clearInterrupt()
 				return nil, ctx.Err()
 			case <-time.After(interruptGrace):
-				r.mu.Lock()
-				r.broken = true
-				r.mu.Unlock()
+				r.markBroken()
 				return nil, fmt.Errorf("%w: waterfall 处理器 %d 在 %s 内未响应取消", ErrBroken, id, interruptGrace)
 			}
 		}

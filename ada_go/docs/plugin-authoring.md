@@ -188,8 +188,11 @@ export function apply(ctx, config) {
   宿主只做一次 JSON 拷贝就返回，处理在插件自己的运行时里按任务预算执行（默认 30s，
   上限 120s），适合回顾、索引这类「由事件触发、但超过监听器 2s 上限」的工作；详见
   [ts-background.md](ts-background.md)。不传选项时仍是同步监听。
-  `ctx.waterfall(event, handler, priority)` 的优先级越大越先执行（0 与省略等价）；需要确定顺序的
-  请求改写类插件应显式给值，例如 `context-inject` 200、后台结果 150、记忆 120、技能 100。
+  `ctx.waterfall(event, handler, priorityOrOptions)` 的优先级越大越先执行（0 与省略等价）；
+  第三参也可传 `{ priority, timeoutMs, mode }`：`timeoutMs` 覆盖默认 2s 监听上限（最大 10000）；
+  `mode` 缺省 `mandatory`（worker 正忙时排队/超时失败，绝不跳过），只有提示词增强类改写才用
+  `mode: "best-effort"` 允许忙时 `next(input)`。策略/门禁类监听器必须保持 mandatory。
+  需要确定顺序的请求改写类插件应显式给 priority，例如 `context-inject` 200、后台结果 150、记忆 120、技能 100。
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec）、
   `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history）、
   `ada:store`、`ada:prompt`（section(title, body, order, key?)：注册一条系统提示 section，key 省略时由宿主生成 `<plugin>/<title>`；hasSystemSection 判断；insertSystemSection 插在首条 system 之后（稳定内容）；appendSystemSection 追加到请求末尾、同名段原位替换（易变内容））、

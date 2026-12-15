@@ -187,7 +187,8 @@ export async function main(_ctx: unknown, argv: string[]): Promise<number> {
 | `OnBackground` | `ctx.on(event, fn, { background: true, timeoutMs })` | 后台监听：事件到达时宿主只做一次 JSON 拷贝就返回，处理在独立调用里跑（`timeoutMs` 是该次调用的预算）；宿主没给实现时 `ctx.on` 直接报错，不静默降级 |
 | `Effect` | `ctx.effect(label, fn)` | 登记清理函数，由宿主决定何时按逆序执行 |
 | `Waterfall` | `ctx.waterfall(event, fn)` | 注册可改写/否决的中间件，JS 侧同步调用 `next` |
-| `WaterfallPriority` | `ctx.waterfall(event, fn, priority)` | 可选：带优先级的注册（越大越先执行）；nil 时第三个参数被忽略 |
+| `WaterfallPriority` | `ctx.waterfall(event, fn, priority)` | 旧的可选带优先级入口（越大越先执行）；未设置 `WaterfallWithOptions` 时使用，nil 时第三个参数被忽略 |
+| `WaterfallWithOptions` | `ctx.waterfall(event, fn, options)` | 新选项入口 `{ priority, timeoutMs, mode }`；设置后所有写法优先走它，`mode` 为空/`mandatory` 表示 worker 忙时不得跳过（由宿主解释）；未设置时回退到旧的 `Waterfall`/`WaterfallPriority` |
 | `Shell` / `ShellExec` | `ctx.shell` / `ada:shell` | 执行外部程序；`Permissions.Child` 生效时先检查程序白名单 |
 | `Tool` | `ctx.tool(spec, fn)` | 注册工具 |
 | `FSRead` / `FSWrite` / `FSEdit` / `FSSearch` / `FSList` | `ada:fs` | 宿主文件能力（是否沙箱化由宿主决定） |

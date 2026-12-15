@@ -24,7 +24,7 @@ const COMPLETED_MARKER = "【后台任务完成】"
 type Ctx = {
   log: (msg: string) => void
   tool: (spec: any, handler: (args: any) => any) => void
-  waterfall: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
+  waterfall: (event: string, handler: (input: any, next: (v: any) => any) => any, priorityOrOptions?: number | { priority?: number; timeoutMs?: number; mode?: "mandatory" | "best-effort" }) => void
 }
 
 type Config = {
@@ -186,7 +186,7 @@ export function apply(ctx: Ctx, config?: Config): void {
         }
         return next(req)
       },
-      150,
+      { priority: 150, mode: "best-effort" },
     )
   }
 

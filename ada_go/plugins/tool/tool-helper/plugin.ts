@@ -31,7 +31,7 @@ type Ctx = {
   log: (msg: string) => void
   tool: (spec: any, handler: (args: any) => any) => void
   emit?: (event: string, payload: any) => void
-  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
+  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priorityOrOptions?: number | { priority?: number; timeoutMs?: number; mode?: "mandatory" | "best-effort" }) => void
 }
 
 type ToolInfo = {
@@ -228,7 +228,7 @@ export function apply(ctx: Ctx, config?: any): void {
     if (typeof ctx.waterfall !== "function") {
       throw new Error("autoInject 需要宿主提供 ctx.waterfall")
     }
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(settings, ctx, req, next), 90)
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(settings, ctx, req, next), { priority: 90, mode: "best-effort" })
   }
 
   ctx.tool(

@@ -25,13 +25,13 @@ type WaterfallHandler func(ctx context.Context, c *Context, input any, next Next
 // OnOption 调整监听器行为。
 type OnOption func(*listener)
 
-// maxListenerTimeout 是单个监听器的执行上限(design §7.3)。
+// MaxListenerTimeout 是单个监听器的执行上限(design §7.3)。
 // 超时只能「停止等待」,不能杀死 goroutine;允许把上限设到几分钟,
 // 等于把内核的响应时间交给插件自行决定,所以这里截断。
 //
 // 默认给 2s(见 app.go):llm/request 这类热路径上的监听器要读盘(技能清单、
 // 记忆召回、工具索引),200ms 在负载高时会误判成超时,进而让整轮请求失败。
-const maxListenerTimeout = 10 * time.Second
+const MaxListenerTimeout = 10 * time.Second
 
 // WithPriority 设置优先级:数值越大越先执行;同级按注册顺序。
 func WithPriority(p int) OnOption { return func(l *listener) { l.priority = p } }
@@ -75,8 +75,8 @@ func newEventHub(defTimeout time.Duration) *eventHub {
 	if defTimeout <= 0 {
 		defTimeout = 2 * time.Second
 	}
-	if defTimeout > maxListenerTimeout {
-		defTimeout = maxListenerTimeout
+	if defTimeout > MaxListenerTimeout {
+		defTimeout = MaxListenerTimeout
 	}
 	return &eventHub{ls: make(map[string][]*listener), defTimeout: defTimeout}
 }
@@ -88,8 +88,8 @@ func (h *eventHub) add(name string, l *listener) Dispose {
 	if l.timeout <= 0 {
 		l.timeout = h.defTimeout
 	}
-	if l.timeout > maxListenerTimeout {
-		l.timeout = maxListenerTimeout
+	if l.timeout > MaxListenerTimeout {
+		l.timeout = MaxListenerTimeout
 	}
 	h.ls[name] = append(h.ls[name], l)
 	h.mu.Unlock()

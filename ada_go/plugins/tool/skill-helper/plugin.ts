@@ -17,7 +17,7 @@ type ToolSpec = {
 type Ctx = {
   log: (msg: string) => void
   tool: (spec: ToolSpec, handler: (args: any) => any) => void
-  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
+  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priorityOrOptions?: number | { priority?: number; timeoutMs?: number; mode?: "mandatory" | "best-effort" }) => void
 }
 type Entry = { Path: string; Name: string; Kind: string; Size: number }
 
@@ -477,7 +477,7 @@ export function apply(ctx: Ctx, config?: any): void {
   if (s.autoInject) {
     if (typeof ctx.waterfall !== "function") throw new Error("autoInject 需要宿主提供 ctx.waterfall")
     // 100 排在记忆(120)之后:技能清单是通用方法,记忆是本次请求的具体事实。
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(s, ctx, req, next), 100)
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(s, ctx, req, next), { priority: 100, mode: "best-effort" })
   }
 
   ctx.tool(

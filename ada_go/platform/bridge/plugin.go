@@ -46,6 +46,14 @@ import (
 // 不应该长时间占住内核的控制协程。
 const applyTimeout = 10 * time.Second
 
+// 运行时损坏后的自动重载策略:单次只跑一个重载;同一分钟最多 3 次,
+// 超过后只记录不再重试(等下一次显式 Reload),避免坏插件把内核拖进热循环。
+const (
+	maxAutoReloadsPerMinute = 3
+	autoReloadWindow        = time.Minute
+	autoReloadDelay         = 200 * time.Millisecond
+)
+
 // Options 描述一个 JS 插件。
 type Options struct {
 	Name     string
@@ -83,7 +91,11 @@ type effectReq struct {
 type wfReq struct {
 	event    string
 	priority int
-	invoke   func(ctx context.Context, input any, next func(any) (any, error)) (any, error)
+	timeout  time.Duration
+	// bestEffort=true 时,worker 正忙可以跳过本次调用(提示词增强类改写);
+	// 缺省 false=mandatory:策略/门禁类监听器绝不静默放行下游。
+	bestEffort bool
+	invoke     func(ctx context.Context, input any, next func(any) (any, error)) (any, error)
 }
 
 // stager 收集 JS 侧 ctx.provide / ctx.emit 的请求,等回到内核协程再提交。
@@ -165,6 +177,29 @@ func (s *stager) waterfallPriority(event string, priority int, invoke func(ctx c
 		return fmt.Errorf("ctx.waterfall 只能在 apply 期间调用")
 	}
 	s.waterfalls = append(s.waterfalls, wfReq{event: event, priority: priority, invoke: invoke})
+	return nil
+}
+
+// waterfallWithOptions 是 ctx.waterfall(event, handler, options) 的落点。
+func (s *stager) waterfallWithOptions(event string, opts jsrt.WaterfallOptions, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error {
+	if opts.Timeout < 0 {
+		return fmt.Errorf("ctx.waterfall 的 timeoutMs 不能为负")
+	}
+	if opts.Timeout > kernel.MaxListenerTimeout {
+		return fmt.Errorf("ctx.waterfall 的 timeoutMs 不能超过 %d(内核监听器上限)", kernel.MaxListenerTimeout.Milliseconds())
+	}
+	if opts.Mode != "" && opts.Mode != "mandatory" && opts.Mode != "best-effort" {
+		return fmt.Errorf("ctx.waterfall 的 mode 只能是 mandatory 或 best-effort")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return fmt.Errorf("ctx.waterfall 只能在 apply 期间调用")
+	}
+	s.waterfalls = append(s.waterfalls, wfReq{
+		event: event, priority: opts.Priority, timeout: opts.Timeout,
+		bestEffort: opts.Mode == "best-effort", invoke: invoke,
+	})
 	return nil
 }
 
@@ -260,6 +295,11 @@ type Plugin struct {
 	// busy 表示 JS worker 正在执行一次工具调用;llm/request 的 JS waterfall
 	// 在这期间不能调用脚本(会撞监听上限),只能跳过本次改写。
 	busy atomic.Int32
+	// reloading 保证同一时刻只有一个自动重载;reload* 是重载频率预算。
+	reloading    atomic.Bool
+	reloadMu     sync.Mutex
+	reloads      int
+	reloadWindow time.Time
 }
 
 // callStack 是当前工具调用的栈:嵌套调用(如果将来开放)只需补全最内层。
@@ -672,16 +712,19 @@ export function complete(messages, options) {
 		Modules:     modules,
 		Node:        nodeOptions(),
 		Permissions: bridgePermissions(ctx, fsChain),
+		// 运行时损坏后不留在原地:异步重载整个插件(重建 runtime / 服务 / 监听器)。
+		OnBroken: p.scheduleReload,
 		// 注入宿主 OS,供 ada:shell 选择默认 shell(cmd.exe / /bin/sh)。
 		Globals: map[string]any{"__adaOS": runtime.GOOS},
 		Host: jsrt.Host{
-			Provide:           stage.provide,
-			Emit:              func(event string, payload any) error { return p.emitTo(stage, event, payload) },
-			On:                stage.on,
-			OnBackground:      stage.onBackground,
-			Effect:            stage.effect,
-			Waterfall:         stage.waterfall,
-			WaterfallPriority: stage.waterfallPriority,
+			Provide:              stage.provide,
+			Emit:                 func(event string, payload any) error { return p.emitTo(stage, event, payload) },
+			On:                   stage.on,
+			OnBackground:         stage.onBackground,
+			Effect:               stage.effect,
+			Waterfall:            stage.waterfall,
+			WaterfallPriority:    stage.waterfallPriority,
+			WaterfallWithOptions: stage.waterfallWithOptions,
 			// 网络能力直连标准库(ADR 0011/0012):约束只针对文件与写入,仓库已无 net seam/policy。
 			// 实现已下沉 `ada_jsrt/nodehost`(ADR 0028):bridge 只做装配,mmnode 用同一份。
 			HTTPDo:    nodehost.HTTPDo,
@@ -1019,14 +1062,18 @@ export function complete(messages, options) {
 	// waterfall 先于普通监听器注册:中间件通常要包住整条链的其余部分。
 	for _, req := range waterfalls {
 		req := req
+		onOpts := []kernel.OnOption{kernel.WithPriority(req.priority)}
+		if req.timeout > 0 {
+			onOpts = append(onOpts, kernel.WithTimeout(req.timeout))
+		}
 		ctx.OnWaterfall(req.event, func(lctx context.Context, _ *kernel.Context, input any, next kernel.Next) (any, error) {
-			// 脚本 worker 正忙(例如 background_wait 在等):跳过本次改写,而不是
-			// 让模型请求因监听上限失败;结果留到下一次请求再处理。
-			if p.busy.Load() > 0 {
+			// 只有显式声明 best-effort 的提示词改写类监听器才允许在 worker 正忙时跳过;
+			// 策略/门禁类(缺省 mandatory)绝不静默放行下游,忙时排队或按超时失败。
+			if req.bestEffort && p.busy.Load() > 0 {
 				return next(input)
 			}
 			return req.invoke(lctx, input, next)
-		}, kernel.WithPriority(req.priority))
+		}, onOpts...)
 	}
 
 	// 提交顺序 = JS 调用顺序语义:先挂监听器,再注册服务,最后派发事件。
@@ -1067,7 +1114,12 @@ export function complete(messages, options) {
 					"plugin", p.opts.Name, "event", req.event, "err", merr)
 				return nil, nil
 			}
-			tasks.submit(lctx, req.event, req.timeout, payload, req.invoke)
+			tasks.submit(lctx, req.event, req.timeout, payload, func(tctx context.Context, pl any) (any, error) {
+				// 后台任务同样占住 worker:best-effort 监听器在这期间应跳过。
+				p.busy.Add(1)
+				defer p.busy.Add(-1)
+				return req.invoke(tctx, pl)
+			})
 			return nil, nil
 		})
 	}
@@ -1220,6 +1272,50 @@ func (p *Plugin) Logs() []string {
 	out := make([]string, len(p.logs))
 	copy(out, p.logs)
 	return out
+}
+
+// scheduleReload 在 JS 运行时第一次损坏(ErrBroken)后,异步重载整个 bridge 插件。
+// 每次重载都会重建 runtime、重跑 apply 并重新注册服务/监听器/工具。
+// 重载带 200ms 延迟与每分钟 3 次的预算:坏插件不会把内核拖进热循环。
+func (p *Plugin) scheduleReload(err error) {
+	if !p.reloading.CompareAndSwap(false, true) {
+		return
+	}
+	p.mu.Lock()
+	kctx := p.kctx
+	p.mu.Unlock()
+	if kctx == nil || kctx.Fiber() == nil {
+		p.reloading.Store(false)
+		return
+	}
+	now := time.Now()
+	p.reloadMu.Lock()
+	if p.reloadWindow.IsZero() || now.Sub(p.reloadWindow) > autoReloadWindow {
+		p.reloadWindow = now
+		p.reloads = 0
+	}
+	if p.reloads >= maxAutoReloadsPerMinute {
+		p.reloadMu.Unlock()
+		p.reloading.Store(false)
+		p.record("JS 插件运行时损坏,自动重载已达上限(每分钟 %d 次),停止重试: %v", maxAutoReloadsPerMinute, err)
+		return
+	}
+	p.reloads++
+	p.reloadMu.Unlock()
+	p.record("JS 插件运行时损坏,稍后自动重载: %v", err)
+	go func() {
+		defer p.reloading.Store(false)
+		timer := time.NewTimer(autoReloadDelay)
+		defer timer.Stop()
+		<-timer.C
+		rctx, cancel := context.WithTimeout(context.Background(), applyTimeout)
+		defer cancel()
+		if rerr := kctx.Fiber().Reload(rctx); rerr != nil {
+			p.record("JS 插件自动重载失败: %v", rerr)
+			return
+		}
+		p.record("JS 插件已自动重载")
+	}()
 }
 
 // emitTo 处理 ctx.emit:apply 期间进暂存队列;运行期直接派发。

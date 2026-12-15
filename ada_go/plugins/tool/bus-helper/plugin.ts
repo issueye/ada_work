@@ -30,7 +30,7 @@ const MAX_RENDER_RUNES = 3000
 type Ctx = {
   log: (msg: string) => void
   tool: (spec: any, handler: (args: any) => any) => void
-  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
+  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priorityOrOptions?: number | { priority?: number; timeoutMs?: number; mode?: "mandatory" | "best-effort" }) => void
   emit: (event: string, payload: any) => void
 }
 
@@ -308,7 +308,7 @@ export function apply(ctx: Ctx): void {
         // 上报是展示层能力,失败不影响注入。
       }
       return out
-    }, 260)
+    }, { priority: 260, mode: "best-effort" })
   }
 
   ctx.tool(
