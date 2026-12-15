@@ -1,7 +1,7 @@
 # 机器人技能定期自检（skill self-check）
 
-> 状态：**第一刀已落地**（来源边车 + dry-run 盘点报告）；模型判定、合并/归档执行器、
-> 使用记录与界面尚未实现，见 §13。
+> 状态：**前两刀已落地**（来源边车 + 使用记录 + 确定性执行器：完全相同去重、过期归档、
+> 归档恢复与超期清理）。语义合并（近重复/碎片）依赖模型判定，与界面一起在下一刀，见 §13。
 > 相关：[retrospect.md](../../ada_go/docs/retrospect.md)（技能生成）、
 > [tool-skill-helper.md](../../ada_go/docs/tool-skill-helper.md)（技能读取/扫描）、
 > [team-leader-watch.md](team-leader-watch.md)（宿主内常驻循环的同类形态）。
@@ -231,11 +231,16 @@
 | 用户改过/锁定/非回顾来源 → 只报告，`Auto=false` | ✅ | `skillAuditEligible` |
 | 技能清单不暴露边车文件（`skill_show` 拒绝隐藏文件） | ✅ | `ada_go/plugins/tool/skill-helper/plugin.ts` |
 | 使用记录 `skill.touch`（`skill_show` 成功后回填 usageCount/lastUsedAt） | ✅ | `internal/bot/skill_host.go`、`skill-helper` |
-| 模型判定、合并/归档执行器、归档区/恢复 | ⏳ 下一刀 | — |
+| 确定性执行器：完全相同保留一个、其余归档 | ✅ | `skill_audit.go` `applySkillAuditActions` |
+| 过期归档、`.archive` 恢复、30 天保留期清理 | ✅ | `archiveSkill`、`RestoreSkillArchive`、`purgeSkillArchives` |
+| 模型判定的语义合并（近重复/碎片）与界面 | ⏳ 下一刀 | — |
 
 配置：`ADA_SKILL_AUDIT=off`、`ADA_SKILL_AUDIT_INTERVAL`（默认 `168h`）、
-`ADA_SKILL_AUDIT_STALE`（默认 `4320h`）。
+`ADA_SKILL_AUDIT_STALE`（默认 `4320h`）、`ADA_SKILL_AUDIT_APPLY=off`（只写报告）、
+`ADA_SKILL_AUDIT_RETENTION`（归档保留期，默认 `720h`）。
 
 测试：`app.TestCreateSkillWritesOriginMeta`、`TestSkillAuditExactDuplicate`、
-`TestSkillAuditNearDuplicate`、`TestSkillAuditStale`、`TestRunSkillAuditWritesReport`；
+`TestSkillAuditNearDuplicate`、`TestSkillAuditStale`、`TestRunSkillAuditWritesReport`、
+`TestSkillAuditAppliesExactDuplicate`、`TestSkillAuditAppliesStaleAndPurge`、
+`TestSkillAuditProtectedNotApplied`；
 `bridge.TestSkillHelper*`（元数据不泄漏）。

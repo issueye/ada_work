@@ -154,7 +154,9 @@ func TestRunSkillAuditWritesReport(t *testing.T) {
 	createAuditSkill(t, a, "login-b", SkillOriginRetrospect)
 	path := filepath.Join(a.BotSkillDir(1), "login-a", "SKILL.md")
 	before, _ := os.ReadFile(path)
-	reports := a.RunSkillAuditOnce(time.Now(), DefaultSkillAuditConfig())
+	cfg := DefaultSkillAuditConfig()
+	cfg.Apply = false
+	reports := a.RunSkillAuditOnce(time.Now(), cfg)
 	if len(reports) != 1 || reports[0].Total != 2 {
 		t.Fatalf("应盘点 1 个机器人 2 个技能: %+v", reports)
 	}
@@ -186,5 +188,115 @@ func findAuditFinding(report SkillAuditReport, kind string) *SkillAuditFinding {
 func TestAuditBodyLongEnough(t *testing.T) {
 	if len([]rune(auditBody)) < 120 || !strings.Contains(auditBody, "步骤") {
 		t.Fatal("测试正文应足够长且包含步骤")
+	}
+}
+
+// TestSkillAuditAppliesExactDuplicate 守住执行器:完全相同的组保留一个,其余归档;
+// 报告记录 action 与归档名。
+func TestSkillAuditAppliesExactDuplicate(t *testing.T) {
+	a, _ := auditApp(t)
+	createAuditSkillNamed(t, a, "dup-a", "登录排查", SkillOriginRetrospect)
+	createAuditSkillNamed(t, a, "dup-b", "登录排查", SkillOriginRetrospect)
+	cfg := DefaultSkillAuditConfig()
+	cfg.Apply = true
+	reports := a.RunSkillAuditOnce(time.Now(), cfg)
+	if len(reports) != 1 || len(reports[0].Actions) != 1 {
+		t.Fatalf("应执行 1 个归档动作: %+v", reports)
+	}
+	act := reports[0].Actions[0]
+	if act.Kind != "archive" || act.ID != "dup-b" || act.Kept != "dup-a" || act.Archive == "" {
+		t.Fatalf("归档动作不对: %+v", act)
+	}
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), "dup-a", "SKILL.md")); err != nil {
+		t.Fatalf("保留者应还在: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), "dup-b", "SKILL.md")); !os.IsNotExist(err) {
+		t.Fatal("重复技能应已移出目录")
+	}
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), ".archive", act.Archive, "SKILL.md")); err != nil {
+		t.Fatalf("归档目录应包含 SKILL.md: %v", err)
+	}
+
+	// 恢复:归档移回现役目录,目标已存在时拒绝。
+	if err := a.RestoreSkillArchive(1, "dup-b", act.Archive); err != nil {
+		t.Fatalf("恢复失败: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), "dup-b", "SKILL.md")); err != nil {
+		t.Fatalf("恢复后技能应存在: %v", err)
+	}
+	if err := a.RestoreSkillArchive(1, "dup-b", act.Archive); err == nil {
+		t.Fatal("目标已存在时应拒绝恢复")
+	}
+}
+
+// TestSkillAuditAppliesStaleAndPurge 守住过期归档与归档保留期清理。
+func TestSkillAuditAppliesStaleAndPurge(t *testing.T) {
+	a, _ := auditApp(t)
+	createAuditSkill(t, a, "old-skill", SkillOriginRetrospect)
+	dir := filepath.Join(a.BotSkillDir(1), "old-skill")
+	meta, _, _ := ReadSkillMeta(dir)
+	meta.CreatedAt = time.Now().Add(-200 * 24 * time.Hour)
+	if err := WriteSkillMeta(dir, meta); err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultSkillAuditConfig()
+	cfg.Apply = true
+	reports := a.RunSkillAuditOnce(time.Now(), cfg)
+	if got := findAuditAction(reports[0], "archive"); got == nil || got.ID != "old-skill" {
+		t.Fatalf("过期技能应被归档: %+v", reports[0])
+	}
+	// 造一个早已超期的归档,下一次盘点应被彻底删除。
+	staleArchive := "old-20200101T000000"
+	if err := os.MkdirAll(filepath.Join(a.BotSkillDir(1), ".archive", staleArchive), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a.RunSkillAuditOnce(time.Now(), cfg)
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), ".archive", staleArchive)); !os.IsNotExist(err) {
+		t.Fatal("超期归档应被清理")
+	}
+}
+
+// TestSkillAuditProtectedNotApplied 守住用户技能:相同内容也不自动归档。
+func TestSkillAuditProtectedNotApplied(t *testing.T) {
+	a, _ := auditApp(t)
+	createAuditSkillNamed(t, a, "user-a", "用户技能", SkillOriginUser)
+	createAuditSkillNamed(t, a, "user-b", "用户技能", SkillOriginUser)
+	cfg := DefaultSkillAuditConfig()
+	cfg.Apply = true
+	reports := a.RunSkillAuditOnce(time.Now(), cfg)
+	if len(reports[0].Actions) != 0 {
+		t.Fatalf("用户技能不应被自动处理: %+v", reports[0].Actions)
+	}
+	for _, id := range []string{"user-a", "user-b"} {
+		if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), id, "SKILL.md")); err != nil {
+			t.Fatalf("用户技能 %s 不应被移走: %v", id, err)
+		}
+	}
+}
+
+func findAuditAction(report SkillAuditReport, kind string) *SkillAuditAction {
+	for i := range report.Actions {
+		if report.Actions[i].Kind == kind {
+			return &report.Actions[i]
+		}
+	}
+	return nil
+}
+
+// TestSkillAuditConfigFromEnv 守住运行开关与保留期入口。
+func TestSkillAuditConfigFromEnv(t *testing.T) {
+	cfg := SkillAuditConfigFromEnv(func(k string) string {
+		switch k {
+		case "ADA_SKILL_AUDIT_APPLY":
+			return "off"
+		case "ADA_SKILL_AUDIT_RETENTION":
+			return "1h"
+		case "ADA_SKILL_AUDIT_INTERVAL":
+			return "2h"
+		}
+		return ""
+	})
+	if cfg.Apply || cfg.ArchiveRetention != time.Hour || cfg.Interval != 2*time.Hour {
+		t.Fatalf("环境变量没有生效: %+v", cfg)
 	}
 }

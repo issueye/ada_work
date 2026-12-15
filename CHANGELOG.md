@@ -7,6 +7,18 @@
 
 ## 未发布
 
+### 新增：技能自检第二刀（确定性执行器 + 归档/恢复）
+
+- 自检默认执行安全动作（`ADA_SKILL_AUDIT_APPLY=off` 可退回 dry-run）：
+  - 完全相同技能保留一个（创建最早、使用最多优先），其余移到 `<skills>/.archive/`；
+  - 过期的回顾技能（180 天未使用、未锁定、未改过）归档；
+  - 用户/角色/来源不明/改过的技能仍只报告，不移动。
+- 新增 `App.RestoreSkillArchive` 恢复归档；`.archive` 超过保留期（默认 30 天）自动清理；
+  报告新增 `actions`，记录保留者、归档名与理由。
+- 近重复/碎片的语义合并仍待模型判定（下一刀），当前不会自动合并它们。
+- 验证：`app.TestSkillAuditAppliesExactDuplicate`、`TestSkillAuditAppliesStaleAndPurge`、
+  `TestSkillAuditProtectedNotApplied`；dry-run 用例显式 `Apply=false`。
+
 ### 新增：机器人技能定期自检（第一刀：来源边车 + dry-run 报告）
 
 - 每个技能新增 `.ada-skill.json` 来源边车：origin（retrospect/role/user/import/unknown）、

@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -27,7 +28,13 @@ const (
 	DefaultSkillAuditStaleAfter   = 180 * 24 * time.Hour
 	DefaultSkillAuditNearDupRatio = 0.80
 	DefaultSkillAuditMaxSkills    = 200
+	DefaultSkillAuditRetention    = 30 * 24 * time.Hour
 	skillAuditBodyLimit           = 64 << 10
+)
+
+var (
+	skillAuditIDPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	skillAuditStampPattern = regexp.MustCompile(`20\d{6}T\d{6}`)
 )
 
 // 自检报告里的动作种类。
@@ -50,6 +57,11 @@ type SkillAuditConfig struct {
 	NearDuplicate float64
 	// MaxSkills 是单次盘点上限,防止极端目录拖慢。
 	MaxSkills int
+	// Apply 为 true 时执行可安全自动处理的动作(完全相同去重、过期归档);
+	// false 只写报告。
+	Apply bool
+	// ArchiveRetention 是归档保留期,超期后彻底删除。
+	ArchiveRetention time.Duration
 }
 
 // DefaultSkillAuditConfig 返回默认自检策略。
@@ -57,7 +69,8 @@ func DefaultSkillAuditConfig() SkillAuditConfig {
 	return SkillAuditConfig{
 		Enabled: true, Interval: DefaultSkillAuditInterval,
 		StaleAfter: DefaultSkillAuditStaleAfter, NearDuplicate: DefaultSkillAuditNearDupRatio,
-		MaxSkills: DefaultSkillAuditMaxSkills,
+		MaxSkills: DefaultSkillAuditMaxSkills, Apply: true,
+		ArchiveRetention: DefaultSkillAuditRetention,
 	}
 }
 
@@ -66,6 +79,8 @@ func DefaultSkillAuditConfig() SkillAuditConfig {
 //	ADA_SKILL_AUDIT=off|0|false     关闭
 //	ADA_SKILL_AUDIT_INTERVAL=168h   扫描周期
 //	ADA_SKILL_AUDIT_STALE=4320h     过期阈值
+//	ADA_SKILL_AUDIT_APPLY=off       只写报告(dry-run)
+//	ADA_SKILL_AUDIT_RETENTION=720h  归档保留期
 func SkillAuditConfigFromEnv(getenv func(string) string) SkillAuditConfig {
 	cfg := DefaultSkillAuditConfig()
 	if getenv == nil {
@@ -83,6 +98,15 @@ func SkillAuditConfigFromEnv(getenv func(string) string) SkillAuditConfig {
 	if d, err := time.ParseDuration(strings.TrimSpace(getenv("ADA_SKILL_AUDIT_STALE"))); err == nil && d > 0 {
 		cfg.StaleAfter = d
 	}
+	if v := strings.ToLower(strings.TrimSpace(getenv("ADA_SKILL_AUDIT_APPLY"))); v != "" {
+		switch v {
+		case "0", "off", "false", "no", "dry":
+			cfg.Apply = false
+		}
+	}
+	if d, err := time.ParseDuration(strings.TrimSpace(getenv("ADA_SKILL_AUDIT_RETENTION"))); err == nil && d > 0 {
+		cfg.ArchiveRetention = d
+	}
 	return cfg.normalize()
 }
 
@@ -98,6 +122,9 @@ func (c SkillAuditConfig) normalize() SkillAuditConfig {
 	}
 	if c.MaxSkills <= 0 {
 		c.MaxSkills = DefaultSkillAuditMaxSkills
+	}
+	if c.ArchiveRetention <= 0 {
+		c.ArchiveRetention = DefaultSkillAuditRetention
 	}
 	return c
 }
@@ -127,6 +154,16 @@ type SkillAuditFinding struct {
 	Auto   bool     `json:"auto,omitempty"`
 }
 
+// SkillAuditAction 是宿主真正执行的动作。合并目前只做「完全相同去重」:
+// 保留一个、其余归档;语义合并(近重复/碎片)留给模型判定那一刀。
+type SkillAuditAction struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id"`
+	Kept    string `json:"kept,omitempty"`
+	Archive string `json:"archive,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
 // SkillAuditReport 是一个机器人一次盘点的结果。
 type SkillAuditReport struct {
 	BotID       int                 `json:"botId"`
@@ -134,10 +171,13 @@ type SkillAuditReport struct {
 	Total       int                 `json:"total"`
 	Origins     map[string]int      `json:"origins,omitempty"`
 	Findings    []SkillAuditFinding `json:"findings,omitempty"`
+	Actions     []SkillAuditAction  `json:"actions,omitempty"`
 	Skipped     []string            `json:"skipped,omitempty"`
+	// entries 只在本次运行内供执行器选 keeper,不落报告。
+	entries []SkillAuditEntry
 }
 
-// StartSkillAuditLoop 启动常驻自检循环;只写报告,不改技能。
+// StartSkillAuditLoop 启动常驻自检循环;Apply=false 时只写报告,true 时执行安全动作。
 func (a *App) StartSkillAuditLoop(cfg SkillAuditConfig) func() {
 	cfg = cfg.normalize()
 	if !cfg.Enabled {
@@ -160,7 +200,7 @@ func (a *App) StartSkillAuditLoop(cfg SkillAuditConfig) func() {
 	return func() { once.Do(func() { close(stop) }) }
 }
 
-// RunSkillAuditOnce 立即盘点所有机器人并写报告;返回报告副本(测试与诊断用)。
+// RunSkillAuditOnce 立即盘点所有机器人、按配置执行安全动作并写报告;返回报告副本。
 func (a *App) RunSkillAuditOnce(now time.Time, cfg SkillAuditConfig) []SkillAuditReport {
 	cfg = cfg.normalize()
 	if !cfg.Enabled || a == nil {
@@ -191,6 +231,15 @@ func (a *App) RunSkillAuditOnce(now time.Time, cfg SkillAuditConfig) []SkillAudi
 		if err != nil {
 			continue
 		}
+		if cfg.Apply {
+			actions, skipped := a.applySkillAuditActions(t.id, report, now)
+			report.Actions = actions
+			report.Skipped = append(report.Skipped, skipped...)
+			if len(report.Actions) > 0 {
+				a.InvalidateSkills()
+			}
+			purgeSkillArchives(t.dir, now, cfg.ArchiveRetention)
+		}
 		if err := writeSkillAuditReport(t.home, report); err != nil {
 			// 报告写失败不阻塞其它机器人;下一次再写。
 			continue
@@ -210,6 +259,7 @@ func scanSkillAudit(botID int, dir string, now time.Time, cfg SkillAuditConfig) 
 		report.Origins[e.Origin]++
 	}
 	report.Findings = skillAuditFindings(entries, now, cfg)
+	report.entries = entries
 	return report, nil
 }
 
@@ -452,4 +502,167 @@ func writeSkillAuditReport(home string, report SkillAuditReport) error {
 	line, _ := json.Marshal(report)
 	_, _ = f.Write(append(line, '\n'))
 	return nil
+}
+
+// applySkillAuditActions 执行确定性的安全动作:完全相同只保留一个、过期归档。
+// 近重复/碎片需要语义判断,这里不合并,留给下一刀的模型计划。
+func (a *App) applySkillAuditActions(botID int, report SkillAuditReport, now time.Time) ([]SkillAuditAction, []string) {
+	var actions []SkillAuditAction
+	var skipped []string
+	entries := make(map[string]SkillAuditEntry, len(report.entries))
+	for _, e := range report.entries {
+		entries[e.ID] = e
+	}
+	for _, f := range report.Findings {
+		if !f.Auto || len(f.IDs) == 0 {
+			continue
+		}
+		switch f.Kind {
+		case SkillAuditExactDuplicate:
+			keeper := pickSkillKeeper(f.IDs, entries)
+			for _, id := range f.IDs {
+				if id == keeper {
+					continue
+				}
+				archive, err := a.archiveSkill(botID, id, now)
+				if err != nil {
+					skipped = append(skipped, "归档 "+id+" 失败: "+err.Error())
+					continue
+				}
+				actions = append(actions, SkillAuditAction{
+					Kind: "archive", ID: id, Kept: keeper, Archive: archive,
+					Reason: "与 " + keeper + " 内容完全相同",
+				})
+			}
+		case SkillAuditStale:
+			id := f.IDs[0]
+			archive, err := a.archiveSkill(botID, id, now)
+			if err != nil {
+				skipped = append(skipped, "归档 "+id+" 失败: "+err.Error())
+				continue
+			}
+			actions = append(actions, SkillAuditAction{
+				Kind: "archive", ID: id, Archive: archive, Reason: f.Reason,
+			})
+		}
+	}
+	return actions, skipped
+}
+
+// pickSkillKeeper 在完全相同的组里选保留者:创建最早、使用最多、id 字典序最小。
+func pickSkillKeeper(ids []string, entries map[string]SkillAuditEntry) string {
+	best := ids[0]
+	bestEntry := entries[best]
+	for _, id := range ids[1:] {
+		cur := entries[id]
+		if keeperBetter(bestEntry, cur) {
+			continue
+		}
+		best, bestEntry = id, cur
+	}
+	return best
+}
+
+func keeperBetter(a, b SkillAuditEntry) bool {
+	at, bt := a.CreatedAt, b.CreatedAt
+	if at.IsZero() {
+		at = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	}
+	if bt.IsZero() {
+		bt = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	}
+	if !at.Equal(bt) {
+		return at.Before(bt)
+	}
+	if a.UsageCount != b.UsageCount {
+		return a.UsageCount > b.UsageCount
+	}
+	return a.ID < b.ID
+}
+
+// archiveSkill 把技能目录移到 <skills>/.archive/<id>-<时间>/;不覆盖已有归档。
+func (a *App) archiveSkill(botID int, id string, now time.Time) (string, error) {
+	if !skillAuditIDPattern.MatchString(id) {
+		return "", fmt.Errorf("技能 id 非法: %q", id)
+	}
+	root := a.BotSkillDir(botID)
+	if strings.TrimSpace(root) == "" {
+		return "", fmt.Errorf("机器人 #%d 没有技能家目录", botID)
+	}
+	src := filepath.Join(root, id)
+	if info, err := os.Stat(src); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("技能 %s 不存在", id)
+	}
+	archiveRoot := filepath.Join(root, ".archive")
+	if err := os.MkdirAll(archiveRoot, 0o755); err != nil {
+		return "", fmt.Errorf("创建归档目录失败: %w", err)
+	}
+	base := id + "-" + now.Format("20060102T150405")
+	name := base
+	for i := 2; ; i++ {
+		target := filepath.Join(archiveRoot, name)
+		if _, statErr := os.Stat(target); os.IsNotExist(statErr) {
+			break
+		} else if statErr != nil {
+			return "", fmt.Errorf("检查归档目标失败: %w", statErr)
+		}
+		name = fmt.Sprintf("%s-%d", base, i)
+	}
+	if err := os.Rename(src, filepath.Join(archiveRoot, name)); err != nil {
+		return "", fmt.Errorf("归档技能 %s 失败: %w", id, err)
+	}
+	return name, nil
+}
+
+// RestoreSkillArchive 把归档技能移回现役目录;目标已存在时拒绝。
+func (a *App) RestoreSkillArchive(botID int, id, archive string) error {
+	if !skillAuditIDPattern.MatchString(id) {
+		return fmt.Errorf("技能 id 非法: %q", id)
+	}
+	archive = strings.TrimSpace(archive)
+	if archive == "" || strings.ContainsAny(archive, `/\`) {
+		return fmt.Errorf("归档名非法: %q", archive)
+	}
+	root := a.BotSkillDir(botID)
+	if strings.TrimSpace(root) == "" {
+		return fmt.Errorf("机器人 #%d 没有技能家目录", botID)
+	}
+	target := filepath.Join(root, id)
+	if _, err := os.Stat(target); err == nil {
+		return fmt.Errorf("技能 %s 已存在,不能恢复", id)
+	}
+	src := filepath.Join(root, ".archive", archive)
+	if info, err := os.Stat(src); err != nil || !info.IsDir() {
+		return fmt.Errorf("归档 %s 不存在", archive)
+	}
+	if err := os.Rename(src, target); err != nil {
+		return fmt.Errorf("恢复技能失败: %w", err)
+	}
+	a.InvalidateSkills()
+	return nil
+}
+
+// purgeSkillArchives 删除超过保留期的归档;只处理 .archive 下带时间戳的目录。
+func purgeSkillArchives(dir string, now time.Time, retention time.Duration) {
+	archiveRoot := filepath.Join(dir, ".archive")
+	entries, err := os.ReadDir(archiveRoot)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		matches := skillAuditStampPattern.FindAllString(name, -1)
+		if len(matches) == 0 {
+			continue
+		}
+		stamp := matches[len(matches)-1]
+		at, perr := time.ParseInLocation("20060102T150405", stamp, now.Location())
+		if perr != nil || now.Sub(at) < retention {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(archiveRoot, name))
+	}
 }
