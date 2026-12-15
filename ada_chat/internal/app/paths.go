@@ -8,6 +8,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -59,6 +60,123 @@ func resolveAgentPreset(pref, exeDir string) string {
 		}
 	}
 	return pref
+}
+
+// upgradeBundledRuntimePath 修复升级后仍用旧发布包运行时的老配置。
+//
+// 发布包的 bin/ 旁边自带同版本的 ada.exe 与 presets/。旧版 New 曾把自动发现的
+// 运行时绝对路径写回 Prefs；之后换发布包时旧路径仍存在，于是继续启动旧 agent
+// （新工具自然不认识）。这里只在「配置路径是另一个 ada-X 发布包且版本更新
+// 的随包运行时在旁」时切换，不覆盖任意自定义路径。随包 runtime/preset 布局不一致
+// 或版本不新时保持原值。
+func upgradeBundledRuntimePath(p *Prefs, exeDir string) bool {
+	if p == nil || p.RuntimePath == "" {
+		return false
+	}
+	var bundledRuntime string
+	for _, name := range []string{"ada.exe", "ada"} {
+		c := filepath.Join(exeDir, name)
+		if fileExists(c) {
+			bundledRuntime = c
+			break
+		}
+	}
+	if bundledRuntime == "" {
+		return false
+	}
+	oldRoot, oldVer, oldOK := adaReleasePath(p.RuntimePath)
+	_, newVer, newOK := adaReleasePath(bundledRuntime)
+	if !oldOK || !newOK || !isValidSemver(newVer) || !isValidSemver(oldVer) ||
+		compareSemver(newVer, oldVer) <= 0 {
+		return false
+	}
+	p.RuntimePath = bundledRuntime
+	// 旧 preset 是旧包自带的就一起换；用户另配的 preset 留在原处。
+	if presetRoot, _, ok := adaReleasePath(p.AgentPreset); ok && strings.EqualFold(presetRoot, oldRoot) {
+		if next := bundledReleasePreset(exeDir); next != "" {
+			p.AgentPreset = next
+		}
+	}
+	return true
+}
+
+// bundledReleasePreset 找随当前发布包分发的 agent preset（不经环境变量）。
+func bundledReleasePreset(exeDir string) string {
+	for _, rel := range [][]string{
+		{"..", "presets", "rpc-release.preset.json"},
+		{"..", "presets", "agent-release.preset.json"},
+		{"..", "presets", "agent-real-release.preset.json"},
+	} {
+		c := filepath.Join(append([]string{exeDir}, rel...)...)
+		if fileExists(c) {
+			return c
+		}
+	}
+	return ""
+}
+
+// adaReleasePath 从路径中的 ada-<semver>-<os>-<arch> 目录识别发布包根与版本。
+// 自定义目录不匹配时返回 ok=false，调用方不会触碰那条配置。
+func adaReleasePath(path string) (root, version string, ok bool) {
+	p := filepath.Clean(strings.TrimSpace(path))
+	if p == "." || p == "" {
+		return "", "", false
+	}
+	for i := 0; i < 6; i++ {
+		base := filepath.Base(p)
+		if strings.HasPrefix(base, "ada-") {
+			rest := strings.TrimPrefix(base, "ada-")
+			if cut := strings.IndexByte(rest, '-'); cut > 0 {
+				v := rest[:cut]
+				if isValidSemver(v) {
+					return p, v, true
+				}
+			}
+			// 也接受仅 ada-<version> 的目录；只要剩余部分全为版本号。
+			if isValidSemver(rest) {
+				return p, rest, true
+			}
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			break
+		}
+		p = parent
+	}
+	return "", "", false
+}
+
+func isValidSemver(v string) bool {
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" {
+			return false
+		}
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func compareSemver(a, b string) int {
+	ap, bp := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < 3; i++ {
+		av, _ := strconv.Atoi(ap[i])
+		bv, _ := strconv.Atoi(bp[i])
+		if av < bv {
+			return -1
+		}
+		if av > bv {
+			return 1
+		}
+	}
+	return 0
 }
 
 func fileExists(path string) bool {

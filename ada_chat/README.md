@@ -30,6 +30,10 @@ Agent 设置里填：
 - `Agent 路径`：`ada.exe`；
 - `Agent preset`：agent 用的 `*.preset.json`（例如 `examples/rpc/rpc.preset.json`）。
 
+发布包自带同版本的 `bin/ada.exe` 与 `presets/rpc-release.preset.json`：如果配置里仍是
+旧 `ada-X.Y.Z-*` 发布包的路径且随包版本更新，启动时会把运行时和同包 preset 一起切到
+当前包（任意自定义路径、`ADA_BOT_RUNTIME` / `ADA_GO_AGENT_PRESET` 覆盖不动）。
+
 ada_chat 以 `rpc --preset <preset>` 启动它；`ADA_BOT_RUNTIME_ARGS` 可覆盖整组参数（
 JSON 字符串数组）。桌面侧的传输层抽象成 `engine` 接口（`internal/bot/engine.go`），
 目前只有自研 RPC 一个实现。

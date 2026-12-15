@@ -41,6 +41,17 @@
 - `.adateam` 导出从统一记忆生成 `files/memory.json` / `MEMORY.md` 快照；导入写回
   `memory.Store` 的 team 作用域而不是旧 team home 文件，旧包仍可导入。
 
+### 修复：升级发布包后仍启动旧 Agent，导致 team_item_* 未知工具
+
+- 旧版会把自动发现的 `Ada` 运行时绝对路径写回偏好；换到新发布包后旧
+  `ada-0.2.2-windows-amd64\bin\ada.exe` 仍在磁盘上，于是新 `ada_chat` 继续启动旧
+  `ada.exe`/旧 preset，`team_item_add` / `team_item_update` 和 `team_assign` 的
+  `itemId` 都不认识。
+- `App.New` 现在会识别「配置路径指向旧 `ada-X.Y.Z-*` 发布包、当前 exe 旁有同包
+  自带的最新 `ada.exe`」的情况，自动改到随包运行时，并把同一旧包里的 preset
+  一起换成当前包 preset；任意自定义路径不覆盖，`ADA_BOT_RUNTIME` /
+  `ADA_GO_AGENT_PRESET` 显式覆盖时不自动切换。
+
 ## v0.2.3 — 2026-12-14
 
 ### 移除：当前时间注入（policy/time-inject）

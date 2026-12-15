@@ -515,6 +515,13 @@ func New() *App {
 		if next := resolveAgentPreset(p.AgentPreset, filepath.Dir(exe)); next != p.AgentPreset {
 			p.AgentPreset, changed = next, true
 		}
+		// 旧版把自动发现的运行时绝对路径写进了偏好；换发布包后那条旧路径仍在，
+		// 会继续启动旧 agent。环境变量显式覆盖时不替用户做决定。
+		if strings.TrimSpace(os.Getenv("ADA_BOT_RUNTIME")) == "" &&
+			strings.TrimSpace(os.Getenv("ADA_GO_AGENT_PRESET")) == "" &&
+			upgradeBundledRuntimePath(&p, filepath.Dir(exe)) {
+			changed = true
+		}
 	}
 	a := &App{Prefs: p}
 	a.restore()
