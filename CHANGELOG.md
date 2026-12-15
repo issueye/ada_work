@@ -23,8 +23,9 @@
 
 - 托盘自绘面板改用不透明 `BgContainer` 作底色（原 `c.Theme().Surface` 来自 Lobe 半透明
   `FillTertiary`，会把后面的窗口透出来），新增 light/dark alpha 回归测试。
-- 任务浮窗离消息区上/右边缘的留白从 12 DIP 增至 16 DIP，TodoCard 内部标题/步骤 padding
-  同步放宽（12 DIP）。
+- 修复任务浮窗外边距不生效：`Attach` 脱离布局的元素要用 `.Top/.Right` 才会离开锚点，
+  原来的 `.Margin` 一直不能把面板从贴边处推开。现在上/右各内缩 16 DIP（有布局坐标
+  回归测试 `TestTodoOverlayHasEdgeInset`）；TodoCard 内部标题/步骤 padding 同步放宽到 12 DIP。
 
 ## v0.2.3 — 2026-12-14
 
