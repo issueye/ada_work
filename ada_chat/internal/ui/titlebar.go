@@ -52,17 +52,16 @@ func (u *UI) titleBar(c *mui.Context) {
 				u.sidebarOpen = !u.sidebarOpen
 			}
 
+			// 标题栏不再放头像:窗口左上角只保留「名字 + 本地」,减少一枚
+			// 与窗口图标重复的装饰图标,也让标题与侧栏的层级关系更简单。
 			mui.Row(c).Margin(0, 0, 0, 10).Gap(8).AlignItems(mui.Center).Children(func() {
-				mui.Box(c).Size(24, 24).Children(func() {
-					display.AgentAvatar(c, display.AgentAvatarProps{Seed: "ada", Name: "Ada", Size: 24})
-				})
 				mui.Text(c, "Ada Chat").FontSize(13).FontWeight(600).SingleLine()
 				display.Tag(c, "本地", display.TagProps{Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small})
 			})
 
 			mui.Spacer(c)
 
-			if action.ActionIcon(c, lucide.SlidersHorizontal(), small("设置")).Clicked() {
+			if action.ActionIcon(c, lucide.SlidersHorizontal(), small("设置 (Ctrl+,)")).Clicked() {
 				u.openSettings()
 			}
 		})

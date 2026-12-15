@@ -5,6 +5,28 @@
 
 > v0.1.1 是第一次正式标注的版本。更早的开发历史没有打 tag，见 `git log`。
 
+## 未发布
+
+### 新增：会话回顾可同时生成技能与记忆
+
+- `retrospect` 的判定新增 `skills`：这一轮形成排障步骤/检查清单/固定流程时，生成一个
+  机器人私有技能（`host.skill.write`）；一次性操作、只对当前文件有效的改动不生成。
+- 宿主新增 `skill.write` 扩展方法（hello 声明 `skill`）：按会话解析机器人，只写自己的
+  私有技能目录，同名不覆盖（`existing=1`）；`App.CreateSkill` 支持自定义正文。
+- 宿主没有 `skill` 扩展（纯 CLI）时降级为只写记忆；技能写入失败只记日志，不影响回复。
+  结果区分 `written`（记忆条数）与 `skillsWritten`（技能个数），上报与日志同步。
+- 验证：`bridge.TestJSSessionRetrospectWritesSkill` / `TestJSSessionRetrospectSkipsSkillWithoutHostExtension`；
+  `bot.TestSkillHostWriteOwnership` / `TestSkillHostWriteValidation`。
+
+### 界面：标题栏去掉左侧头像与交互优化
+
+- 窗口标题栏移除左侧头像图标，只保留「Ada Chat + 本地」；减少与窗口图标重复的装饰。
+- 新增窗口级快捷键：`Ctrl/⌘+K` 打开搜索框（侧栏收起时也生效）、`Ctrl/⌘+N` 给当前机器人
+  新建会话、`Ctrl/⌘+,` 打开设置；`Esc` 收起搜索框。弹窗/菜单打开时不抢输入。
+- 侧栏未读会话用强调色「新」+ 标题加粗；搜索与设置入口的 tooltip 标明快捷键。
+- 验证：`ui.TestShortcutSearchOpensAndEscapeCloses`、`TestShortcutNewSession`、
+  `TestShortcutSettings`。
+
 ## v0.3.0 — 2026-12-15
 
 ### 新增：项目组 leader 常驻后台监听（team watch）

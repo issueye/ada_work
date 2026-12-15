@@ -70,7 +70,7 @@ func (u *UI) sidebarHeader(c *mui.Context) {
 	mui.Row(c).Shrink(0).Padding(8, 10, 4, 10).Gap(4).AlignItems(mui.Center).Children(func() {
 		display.Text(c, "机器人", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 		mui.Spacer(c)
-		u.sidebarIconButton(c, tk, lucide.Search(), "搜索对话", u.searchOpen, func() {
+		u.sidebarIconButton(c, tk, lucide.Search(), "搜索对话 (Ctrl+K)", u.searchOpen, func() {
 			if u.searchOpen {
 				u.searchOpen = false
 				u.query = ""
@@ -218,7 +218,10 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 			// 这一行的「正在运行」就是动画本身:spinner 每帧请求帧,直到这一轮结束。
 			feedback.Spin(c, feedback.SpinProps{CustomSize: 14}, nil).AlignSelf(mui.Center)
 		case s.Unread > 0:
-			display.Text(c, "新", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+			// 未读是「值得先看」的信号:用主题强调色而不是灰色,并给标题加一点
+			// 字重,扫列表时比只多一个「新」字更容易发现。
+			label.FontWeight(500)
+			mui.Text(c, "新").FontSize(11).FontWeight(600).TextColor(tk.Primary)
 		default:
 			display.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: 11})
 		}

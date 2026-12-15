@@ -313,6 +313,7 @@ func (u *UI) SetPlugins(h *plugins.Host) { u.Plugins = h }
 func (u *UI) Root(c *mui.Context) {
 	u.applyTheme(c)
 	tk := theme.TokensOf(c)
+	u.handleShortcuts(c)
 	// 插件:发布只读快照(服务线程不直接读 App)、外观切换时下发主题,
 	// 并把队首提问推给提问表单(内置弹窗已交给插件)。
 	if u.Plugins != nil {

@@ -7,8 +7,10 @@
 
 ## 1. 一句话
 
-一轮对话正常结束后,把「用户说了什么、助手答了什么」交给模型判一次:要不要留一条长期记忆。
-值得留时,模型从 **归纳 / 汇总 / 反思 / 总结** 里选类型,浓缩成一句话,**写进宿主的统一记忆**
+一轮对话正常结束后,把「用户说了什么、助手答了什么」交给模型判一次:要不要留一条长期记忆、
+要不要把可复用的做法写成技能。
+值得留时,模型从 **归纳 / 汇总 / 反思 / 总结** 里选类型,浓缩成一句话,**写进宿主的统一记忆**;
+形成了排障步骤/检查清单/固定流程时,同时生成一个机器人私有技能(`host.skill.write`)。
 (`host.memory.write`,bot 作用域);下一轮由 `memory-helper` 的自动召回统一带进请求,
 不需要回顾插件自己再实现一套召回。
 
@@ -48,6 +50,8 @@ agent-loop 一轮结束
                  ├─ 解析 JSON 决策
                  ├─ ada:host.invoke("memory.write", {text, tags, importance})
                  │    └─ 宿主:会话 → 机器人,强制 bot 作用域,写统一记忆
+                 ├─ ada:host.invoke("skill.write", {name,id,description,body})
+                 │    └─ 宿主:会话 → 机器人,写私有技能目录(不覆盖同名)
                  └─ ctx.emit("control/update", kind="retrospect/result")
                       └─ 桌面:该轮助手消息下的 message.renderer 实例
                            └─ 内置 UI 插件 review-row 画「记住 N 条 / 未记录(原因)」
@@ -74,8 +78,23 @@ preset 的 `patch` 作用于 `retrospect`:
 | | `maxTokens` | 4096 | 判定与记忆都是短结构化输出；预算要留足推理模型的思考 token |
 | | `maxMemories` | 3 | 一次回顾最多写几条 |
 | | `maxMemoryChars` | 800 | 单条记忆字数 |
+| | `maxSkills` | 1 | 一次回顾最多生成几个技能(0 关闭) |
+| | `maxSkillChars` | 3000 | 单个技能正文上限 |
 
-## 5. 事件与错误
+## 5. 技能生成(host.skill.write)
+
+- 触发条件:这一轮形成了「以后同类问题可以复用的做法」——排障步骤、检查清单、固定流程、
+  可复用的命令组合。一次性操作、只对当前文件有效的改动、需求/产品结论不生成技能。
+- 模型输出 `skills:[{name,id,description,body}]`;`id` 只能是小写字母/数字/连字符,
+  正文是 Markdown(`## 步骤` 等),能独立看懂,不引用本会话临时文件名或密钥。
+- 宿主校验名称/描述/正文长度后调用 `App.CreateSkill(scope=bot, body=...)`,
+  写入当前会话绑定的机器人私有技能目录;同名目录已存在返回 `existing`,**不覆盖**用户内容。
+- 宿主没有 `skill` 扩展(纯 CLI)时跳过技能、只写记忆;技能写入失败只写日志,
+  不影响这一轮的回复。
+- 回报:结果里区分 `written`(记忆条数)与 `skillsWritten`(技能个数);
+  两者都为 0 才是「未记录」。
+
+## 6. 事件与错误
 
 - 监听 `agent/turn-end`(总线,emit)。载荷 `TurnEndEvent`:`sessionId`、`turnId`、
   `state`(done / aborted)、`model`、`userText`、`assistantText`、`steps`、`toolCalls`、`usage`。
@@ -94,7 +113,7 @@ preset 的 `patch` 作用于 `retrospect`:
   **跳过也要上报**:只写日志的话,用户看到的是「什么都没发生」,与没启用无法区分。
 - 回顾是后台任务:进程退出或插件卸载会中断这次回顾;同一插件的后台任务是串行的。
 
-## 6. `ada:llm.complete`
+## 7. `ada:llm.complete`
 
 脚本侧的模型调用入口,由 bridge 的宿主函数实现:
 
@@ -118,7 +137,7 @@ const res = complete(
   而一次回顾就在 JS 调用里,再进 JS 会让同一个运行时等自己(2s 闸门先超时)。
   按模型改写请求的策略(截断、注入、切模型)仍只作用于主循环。
 
-## 7. 与 memory-helper 的关系
+## 8. 与 memory-helper 的关系
 
 两者写的是**同一份统一记忆**(`host.memory.*`),区别只在「谁决定记、记什么」:
 
@@ -132,7 +151,7 @@ const res = complete(
 **不要**把同一件事两边都写:宿主按「作用域 + 正文」去重,重复只会更新重要度,
 但提示里仍然只有一份——重复调用只是浪费一次模型调用。
 
-## 8. 已知边界
+## 9. 已知边界
 
 - 一次回顾一次模型调用:高频短对话会多花 token,用 `minChars` 与 `enabled` 收口;
 - 事件里的文本已截断,长回答的尾部不参与判定;
@@ -148,7 +167,7 @@ const res = complete(
   被截断的 JSON，界面却只显示「模型没有给出可解析的判定」。默认预算已提高到 4096；
   若仍达到上限，结果会明确报「模型输出被截断」并记录 `finish`/`outputTokens`/`maxTokens`。
 
-## 9. 验证
+## 10. 验证
 
 ```powershell
 go test ./platform/bridge/ -run "Retrospect" -v   # turn-end → 判定 → memory.write;短对话跳过;没有宿主记忆时禁用
@@ -168,7 +187,7 @@ go run ./cmd/ada plan --preset examples/retrospect/preset.json
 桌面宿主(`ada_chat`)里对应的是「记忆」页:那条记录的作用域是 `bot:<id>`,
 正文就是模型浓缩的那句话,标签里有 `总结` / `反思`。
 
-## 10. 发布 preset 里怎么启用
+## 11. 发布 preset 里怎么启用
 
 「内置」指插件随包发布、Go 侧已注册(`builtins`);默认是否启用在 preset 里决定:
 

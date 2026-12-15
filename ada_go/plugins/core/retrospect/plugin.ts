@@ -8,6 +8,8 @@
 //   - 存储与召回归宿主的统一记忆(host.memory.*):本插件不写文件、不自己召回。
 //     宿主按 agent 会话解析出机器人,只允许写自己的 bot 作用域;下一轮由
 //     memory-helper 的 autoRecall 统一注入,不在这里再实现一套词面匹配。
+//   - 可复用的做法还可以落成机器人私有技能(host.skill.write):回顾不只记事实,
+//     也把「下次遇到同类问题怎么做」写成 SKILL.md,下一轮由技能索引发现。
 //
 // 没有宿主记忆(纯 CLI 跑 agent)时,第一次触发就跳过并记一行日志:
 // 记忆是宿主能力,不能退化成往工作区里写一个没人读的 JSON。
@@ -26,6 +28,8 @@ const SERVICE = "retrospect"
 const KINDS = ["归纳", "汇总", "反思", "总结"]
 // 记忆标签的上限与宿主一致(memory.write 只收 8 个)。
 const MAX_TAGS = 8
+// 技能 id 与宿主 skill.write 的目录约束一致:小写字母/数字/连字符,首字符非连字符。
+const SKILL_ID_RE = /^[a-z0-9][a-z0-9-]{1,39}$/
 
 type Ctx = {
   log: (msg: string) => void
@@ -43,6 +47,8 @@ type Config = {
   maxTokens?: number
   maxMemories?: number
   maxMemoryChars?: number
+  maxSkills?: number
+  maxSkillChars?: number
 }
 
 type Settings = {
@@ -54,6 +60,8 @@ type Settings = {
   maxTokens: number
   maxMemories: number
   maxMemoryChars: number
+  maxSkills: number
+  maxSkillChars: number
 }
 
 type TurnEnd = {
@@ -72,11 +80,13 @@ type Decision = {
   reason: string
   kinds: string[]
   memories: { text: string; tags: string[]; importance: number }[]
+  skills: { name: string; id: string; description: string; body: string }[]
 }
 
 type ReviewResult = {
   action: string
   written: number
+  skillsWritten: number
   reason: string
   kinds: string[]
 }
@@ -90,16 +100,25 @@ const SYSTEM_PROMPT = `你是会话回顾器。读下面一轮对话,判断其�
 - 用户纠正、否定你的做法,或明确要求换个做法(以「反思」记);
 - 没做完、需要以后跟进的事项。
 
+只有这一轮形成了「以后同类问题可以复用的做法」时才生成技能:排障步骤、
+检查清单、固定流程、可复用的命令组合。一次性操作、只对当前文件有效的改动、
+产品/需求类结论不要写成技能;技能不是记忆的另一种写法。
+
 不要留:寒暄与客套、一次性的操作、离开这段对话就没意义的细节、
 能直接从代码或文件读到的东西、任何密钥或隐私信息。
 
 只输出一个 JSON 对象,不要输出别的文字,也不要代码块:
-{"action":"skip" 或 "remember","reason":"一句话理由","kinds":["归纳"|"汇总"|"反思"|"总结"],"memories":[{"text":"一句话记忆","tags":["短标签"],"importance":1到5}]}
+{"action":"skip" 或 "remember","reason":"一句话理由","kinds":["归纳"|"汇总"|"反思"|"总结"],
+ "memories":[{"text":"一句话记忆","tags":["短标签"],"importance":1到5}],
+ "skills":[{"name":"中文短名","id":"英文小写-连字符","description":"什么时候用","body":"Markdown 步骤"}]}
 
 规则:
-- action=skip 时 memories 必须是空数组;
+- action=skip 时 memories 与 skills 都必须是空数组;
+- 最多 {maxMemories} 条记忆、最多 {maxSkills} 条技能;没有就给空数组;
 - 每条记忆要能独立看懂,不出现「上面的对话」「这个文件」这类指代;
-- 最多 {maxMemories} 条;偏好与稳定事实 importance 4-5,教训 3;
+- 技能的 id 只能用小写字母/数字/连字符,body 写具体步骤与检查项(不要空泛口号),
+  但要能独立看懂,不要引用本会话的临时文件名或密钥;
+- 记忆的偏好与稳定事实 importance 4-5,教训 3;
 - 没有值得记的就 skip,不要为了凑数编造。`
 
 function normalizeConfig(config?: Config): Settings {
@@ -121,6 +140,8 @@ function normalizeConfig(config?: Config): Settings {
     maxTokens: num(c.maxTokens, 4096, 32, 4096),
     maxMemories: num(c.maxMemories, 3, 1, 8),
     maxMemoryChars: num(c.maxMemoryChars, 800, 20, 4000),
+    maxSkills: num(c.maxSkills, 1, 0, 2),
+    maxSkillChars: num(c.maxSkillChars, 3000, 120, 4800),
   }
 }
 
@@ -183,7 +204,31 @@ function parseDecision(text: string, s: Settings): Decision | null {
       memories.push({ text: clip(text, s.maxMemoryChars), tags, importance })
     }
   }
-  return { action, reason: str(raw.reason).slice(0, 300), kinds, memories }
+  const skills: Decision["skills"] = []
+  if (action === "remember" && s.maxSkills > 0 && Array.isArray(raw.skills)) {
+    for (const sk of raw.skills) {
+      if (skills.length >= s.maxSkills) break
+      if (!sk || typeof sk !== "object") continue
+      const name = clip(normalizeText(str(sk.name)), 60)
+      if (name === "") continue
+      let id = str(sk.id).trim().toLowerCase()
+      if (id === "") id = deriveSkillID(name)
+      if (!SKILL_ID_RE.test(id)) continue
+      const description = clip(normalizeText(str(sk.description)), 120)
+      if (description === "") continue
+      // 正文保留换行:它是给人读的步骤,不是一句话记忆。
+      const body = clip(str(sk.body).trim(), s.maxSkillChars)
+      if (runes(body) < 120) continue
+      skills.push({ name, id, description, body })
+    }
+  }
+  return { action, reason: str(raw.reason).slice(0, 300), kinds, memories, skills }
+}
+
+// deriveSkillID 从名称里抽一个合法目录名:全非 ASCII 的名称抽不出结果,
+// 此时跳过这条技能,而不是在宿主侧撞出一个随机 id。
+function deriveSkillID(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)
 }
 
 // tagsOf 把「回顾类型」并进标签:记忆页与检索都能看出这条是反思还是汇总。
@@ -214,21 +259,35 @@ function writeMemory(m: Decision["memories"][number], kinds: string[]): boolean 
   return !(res && res.deduped === true)
 }
 
+// writeSkill 走 host.skill.write:宿主按会话解析机器人,只写自己的私有技能目录;
+// 同名目录已存在时宿主返回 existing,不覆盖用户已有内容。
+function writeSkill(sk: Decision["skills"][number]): { written: boolean; existing: boolean } {
+  const res: any = invoke("skill.write", {
+    name: sk.name,
+    id: sk.id,
+    description: sk.description,
+    body: sk.body,
+  })
+  return { written: Number(res && res.written) > 0, existing: Number(res && res.existing) > 0 }
+}
+
 // hostHasMemory 在装配期确认宿主真的有统一记忆:纯 CLI 没有 host 扩展,
 // 此时关掉回顾,而不是每轮都发一次注定失败的模型调用。
-function hostHasMemory(): boolean {
+function hostHasExtension(name: string): boolean {
   try {
     const c: any = caps()
     const ext = Array.isArray(c && c.extensions) ? c.extensions : []
-    return ext.indexOf("memory") >= 0
+    return ext.indexOf(name) >= 0
   } catch (_err) {
     return false
   }
 }
 
+function hostHasMemory(): boolean { return hostHasExtension("memory") }
+
 // review 是驱动调用的服务方法:一次回顾 = 一次模型判定 + 若干次记忆写入。
 function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
-  const skip = (reason: string): ReviewResult => ({ action: "skip", written: 0, reason, kinds: [] })
+  const skip = (reason: string): ReviewResult => ({ action: "skip", written: 0, skillsWritten: 0, reason, kinds: [] })
   if (str(payload.state) !== "done") return skip("本轮已中止")
   const user = str(payload.userText).trim()
   const assistant = str(payload.assistantText).trim()
@@ -242,7 +301,9 @@ function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
     "助手:" + clip(assistant, s.maxTranscriptChars),
     "(本轮工具调用 " + String(Number(payload.toolCalls) || 0) + " 次)",
   ].join("\n")
-  const system = SYSTEM_PROMPT.replace("{maxMemories}", String(s.maxMemories))
+  const system = SYSTEM_PROMPT
+    .replace("{maxMemories}", String(s.maxMemories))
+    .replace("{maxSkills}", String(s.maxSkills))
   const messages = [
     { role: "system", content: [{ kind: "text", text: system }] },
     { role: "user", content: [{ kind: "text", text: transcript }] },
@@ -267,8 +328,8 @@ function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
     ctx.log("回顾失败:模型没有给出可解析的 JSON(finish=" + finish + ",outputTokens=" + String(used) + ")")
     return skip("模型没有给出可解析的判定")
   }
-  if (decision.action === "skip" || decision.memories.length === 0) {
-    return { action: "skip", written: 0, reason: decision.reason, kinds: decision.kinds }
+  if (decision.action === "skip" || (decision.memories.length === 0 && decision.skills.length === 0)) {
+    return { action: "skip", written: 0, skillsWritten: 0, reason: decision.reason, kinds: decision.kinds }
   }
 
   let written = 0
@@ -281,12 +342,41 @@ function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
     }
   }
   if (failed !== "") ctx.log("回顾失败:写入宿主记忆出错: " + failed)
-  if (written === 0) {
+
+  let skillsWritten = 0
+  let skillsExisting = 0
+  if (decision.skills.length > 0) {
+    if (!hostHasExtension("skill")) {
+      ctx.log("回顾:跳过技能写入(当前宿主没有 skill 扩展)")
+    } else {
+      for (const sk of decision.skills) {
+        try {
+          const res = writeSkill(sk)
+          if (res.written) skillsWritten++
+          else if (res.existing) skillsExisting++
+        } catch (err) {
+          failed = String(err)
+          ctx.log("回顾:写入技能 " + sk.id + " 出错: " + String(err))
+        }
+      }
+      if (skillsWritten > 0) {
+        ctx.log("回顾:生成技能 " + String(skillsWritten) + " 个(" +
+          decision.skills.map((x) => x.id).join(", ") + ")")
+      } else if (skillsExisting > 0) {
+        ctx.log("回顾:技能已存在,未覆盖(" + decision.skills.map((x) => x.id).join(", ") + ")")
+      }
+    }
+  }
+
+  if (written === 0 && skillsWritten === 0) {
     if (failed !== "") return skip("写入记忆失败: " + failed.slice(0, 200))
+    if (decision.skills.length > 0 && !hostHasExtension("skill")) return skip("宿主不支持技能写入")
     return skip("这几条已经在记忆里")
   }
-  ctx.log("回顾:写入 " + String(written) + " 条 " + decision.kinds.join("/") + " — " + decision.reason)
-  return { action: "remember", written, reason: decision.reason, kinds: decision.kinds }
+  if (written > 0) {
+    ctx.log("回顾:写入 " + String(written) + " 条 " + decision.kinds.join("/") + " — " + decision.reason)
+  }
+  return { action: "remember", written, skillsWritten, reason: decision.reason, kinds: decision.kinds }
 }
 
 // reportReview 把这一轮的判定上报给宿主(control/update):
@@ -301,7 +391,7 @@ function reportReview(ctx: Ctx, payload: TurnEnd, r: ReviewResult): void {
       sessionId: sid,
       turnId: str(payload.turnId),
       kind: "retrospect/result",
-      data: { action: r.action, written: r.written, reason: r.reason, kinds: r.kinds },
+      data: { action: r.action, written: r.written, skillsWritten: r.skillsWritten, reason: r.reason, kinds: r.kinds },
     })
   } catch (_err) {
     // 上报是展示层能力:宿主不支持时不影响判定结果。
@@ -314,17 +404,17 @@ export function apply(ctx: Ctx, config?: Config): void {
   // 没有宿主记忆就别调模型——换来的东西没有地方落,等于白花 token。
   let warned = false
   const run = (payload: TurnEnd): ReviewResult => {
-    if (!s.enabled) return { action: "skip", written: 0, reason: "disabled", kinds: [] }
+    if (!s.enabled) return { action: "skip", written: 0, skillsWritten: 0, reason: "disabled", kinds: [] }
     if (str(payload.state) !== "done") {
       ctx.log("回顾:跳过(本轮已中止)")
-      return { action: "skip", written: 0, reason: "本轮已中止", kinds: [] }
+      return { action: "skip", written: 0, skillsWritten: 0, reason: "本轮已中止", kinds: [] }
     }
     if (!hostHasMemory()) {
       if (!warned) {
         warned = true
         ctx.log("回顾未启用:宿主没有 memory 扩展(记忆是宿主能力)")
       }
-      const result = { action: "skip", written: 0, reason: "当前宿主没有统一记忆", kinds: [] }
+      const result = { action: "skip", written: 0, skillsWritten: 0, reason: "当前宿主没有统一记忆", kinds: [] }
       reportReview(ctx, payload, result)
       ctx.log("回顾:跳过(当前宿主没有统一记忆)")
       return result
@@ -345,5 +435,5 @@ export function apply(ctx: Ctx, config?: Config): void {
       timeoutMs: s.timeoutMs,
     })
   }
-  if (s.enabled) ctx.log("回顾已装配:写入宿主统一记忆(bot 作用域)")
+  if (s.enabled) ctx.log("回顾已装配:写入宿主统一记忆与机器人私有技能")
 }

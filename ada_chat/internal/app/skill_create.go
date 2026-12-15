@@ -26,10 +26,13 @@ type SkillCreateInput struct {
 	Name        string `json:"name"`
 	ID          string `json:"id,omitempty"`
 	Description string `json:"description,omitempty"`
-	Scope       string `json:"scope"`
-	BotID       int    `json:"botId,omitempty"`
-	TeamID      int    `json:"teamId,omitempty"`
-	BotIDs      []int  `json:"botIds,omitempty"`
+	// Body 是自定义正文(已带 frontmatter 之外的 Markdown);为空时写默认模板。
+	// 回顾生成的技能会带正文,普通「新建技能」对话框仍走模板。
+	Body   string `json:"body,omitempty"`
+	Scope  string `json:"scope"`
+	BotID  int    `json:"botId,omitempty"`
+	TeamID int    `json:"teamId,omitempty"`
+	BotIDs []int  `json:"botIds,omitempty"`
 }
 
 // SkillCreateTarget 是一个解析出来的落点。
@@ -93,7 +96,11 @@ func (a *App) CreateSkill(in SkillCreateInput) (SkillCreateResult, error) {
 		if err := os.MkdirAll(t.Dir, 0o755); err != nil {
 			return res, fmt.Errorf("创建技能目录失败: %w", err)
 		}
-		if err := os.WriteFile(path, []byte(skillTemplate(name, in.Description)), 0o644); err != nil {
+		content := skillTemplate(name, in.Description)
+		if body := strings.TrimSpace(in.Body); body != "" {
+			content = skillDoc(name, in.Description, body)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			return res, fmt.Errorf("写入 %s 失败: %w", path, err)
 		}
 		res.Written = append(res.Written, path)
@@ -104,6 +111,23 @@ func (a *App) CreateSkill(in SkillCreateInput) (SkillCreateResult, error) {
 		return res, fmt.Errorf("技能 %q 已存在,未覆盖: %s", id, strings.Join(res.Existing, ", "))
 	}
 	return res, nil
+}
+
+// skillDoc 把「名称 + 描述 + 正文」拼成 SKILL.md;正文没写标题时补一个。
+func skillDoc(name, description, body string) string {
+	desc := strings.TrimSpace(description)
+	body = strings.TrimSpace(body)
+	var b strings.Builder
+	b.WriteString("---\n")
+	b.WriteString("name: " + name + "\n")
+	b.WriteString("description: " + desc + "\n")
+	b.WriteString("---\n\n")
+	if !strings.HasPrefix(body, "#") {
+		b.WriteString("# " + name + "\n\n")
+	}
+	b.WriteString(body)
+	b.WriteString("\n")
+	return b.String()
 }
 
 // PreviewSkillTargets 只解析落点、不落盘,供界面在保存前预览。

@@ -546,6 +546,7 @@ func (s *Supervisor) bindRPC(r *instance) {
 		return s.rpcBusList(r, params)
 	})
 	s.handleMemory(r)
+	s.handleSkill(r)
 	r.rpc.Handle("bus.drain", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcBusDrain(r, params)
 	})

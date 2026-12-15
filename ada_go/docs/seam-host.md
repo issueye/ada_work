@@ -39,6 +39,7 @@ type HostInvoker interface { // 可选
 | `ask.request` | agent → 宿主 | `ask.Request` → `ask.Answer`（`ask` seam 的通道实现） |
 | `notify` | agent → 宿主 | `ask.Notification`，单向 |
 | `bot.*` / `team.*` / `bus.*` | agent → 宿主 | 普通扩展方法，`sessionId` 由适配器填入；宿主在 `hello` 里声明扩展名（`bus` 见 `ada_chat/docs/message-bus.md`） |
+| `skill.write` | agent → 宿主 | `{sessionId,name,id,description,body}` → `{id,written,existing}`；只写当前会话绑定机器人的私有技能目录，同名不覆盖（`existing=1`）；宿主在 `hello` 里声明 `skill` 扩展 |
 | `team.item.add` / `team.item.list` / `team.item.update` | agent → 宿主 | 项目组需求/问题登记簿；`team.item.add` 输入 `{sessionId,kind,title,detail,priority}`，`team.item.list` 可按 kind/status/query 过滤；`team.assign` 增加可选 `itemId`，指向本组登记项 |
 | `team.progress` / `team.steer` | agent → 宿主 | leader 监控/纠偏：`team.progress` 读运行中任务的最新正文/工具/空闲；`team.steer` 把 `{sessionId,taskId,level,message}`（仅 leader、仅 running 任务）注入任务会话的当前回合 |
 | `session.permission` | agent → 宿主 | 审批请求/应答（`BindApproval`） |

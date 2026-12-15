@@ -50,11 +50,15 @@ func (f fakeLLM) Stream(ctx context.Context, req llm.Request, onDelta func(llm.D
 // fakeMemoryHost 是 host.memory.* 的替身:只实现 memory.write,并按正文去重,
 // 与宿主真实实现的行为一致(同作用域同正文 → deduped=true)。
 type fakeMemoryHost struct {
-	mu      sync.Mutex
-	caps    rpc.Capabilities
-	writes  []map[string]any
-	session string
-	known   map[string]bool
+	mu       sync.Mutex
+	caps     rpc.Capabilities
+	writes   []map[string]any
+	session  string
+	known    map[string]bool
+	skills   []map[string]any
+	sklKnown map[string]bool
+	// skillAttempts 记录 skill.write 被调用的次数:没有 skill 扩展时插件不该调用。
+	skillAttempts int
 }
 
 func (f *fakeMemoryHost) Capabilities() rpc.Capabilities { return f.caps }
@@ -67,25 +71,49 @@ func (f *fakeMemoryHost) WriteTextFile(context.Context, string, string, string) 
 
 func (f *fakeMemoryHost) Invoke(_ context.Context, sessionID, method string, params map[string]any,
 	out any) error {
-	if method != "memory.write" {
+	switch method {
+	case "memory.write":
+		f.mu.Lock()
+		f.session = sessionID
+		text, _ := params["text"].(string)
+		if f.known == nil {
+			f.known = map[string]bool{}
+		}
+		deduped := f.known[text]
+		if !deduped {
+			f.known[text] = true
+			f.writes = append(f.writes, params)
+		}
+		f.mu.Unlock()
+		body, _ := json.Marshal(map[string]any{
+			"record": map[string]any{"id": "mem-1", "text": text}, "deduped": deduped,
+		})
+		return json.Unmarshal(body, out)
+	case "skill.write":
+		f.mu.Lock()
+		f.skillAttempts++
+		f.session = sessionID
+		id, _ := params["id"].(string)
+		if f.sklKnown == nil {
+			f.sklKnown = map[string]bool{}
+		}
+		existing := f.sklKnown[id]
+		if !existing {
+			f.sklKnown[id] = true
+			f.skills = append(f.skills, params)
+		}
+		f.mu.Unlock()
+		written, exists := 0, 0
+		if existing {
+			exists = 1
+		} else {
+			written = 1
+		}
+		body, _ := json.Marshal(map[string]any{"id": id, "written": written, "existing": exists})
+		return json.Unmarshal(body, out)
+	default:
 		return fmt.Errorf("未实现的扩展方法: %s", method)
 	}
-	f.mu.Lock()
-	f.session = sessionID
-	text, _ := params["text"].(string)
-	if f.known == nil {
-		f.known = map[string]bool{}
-	}
-	deduped := f.known[text]
-	if !deduped {
-		f.known[text] = true
-		f.writes = append(f.writes, params)
-	}
-	f.mu.Unlock()
-	body, _ := json.Marshal(map[string]any{
-		"record": map[string]any{"id": "mem-1", "text": text}, "deduped": deduped,
-	})
-	return json.Unmarshal(body, out)
 }
 
 // snapshot 返回已写入的记录与会话 id 的副本:后台回顾在别的协程里写。
@@ -95,9 +123,21 @@ func (f *fakeMemoryHost) snapshot() ([]map[string]any, string) {
 	return append([]map[string]any(nil), f.writes...), f.session
 }
 
+// skillSnapshot 返回已写入的技能参数副本。
+func (f *fakeMemoryHost) skillSnapshot() []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.skills...)
+}
+
 // memoryHost 造一个带 memory 扩展的假宿主。
 func memoryHost() *fakeMemoryHost {
 	return &fakeMemoryHost{caps: rpc.Capabilities{Extensions: []string{"memory"}}}
+}
+
+// skillHost 造一个同时声明 memory 与 skill 扩展的假宿主。
+func skillHost() *fakeMemoryHost {
+	return &fakeMemoryHost{caps: rpc.Capabilities{Extensions: []string{"memory", "skill"}}}
 }
 
 // methodCaller 是 TS 服务(提供方是脚本)的调用入口。
@@ -175,10 +215,11 @@ func (r *reviewUpdates) snapshot() []seamcontrol.Update {
 
 // reviewData 是上报载荷的形状。
 type reviewData struct {
-	Action  string   `json:"action"`
-	Written int      `json:"written"`
-	Reason  string   `json:"reason"`
-	Kinds   []string `json:"kinds"`
+	Action        string   `json:"action"`
+	Written       int      `json:"written"`
+	SkillsWritten int      `json:"skillsWritten"`
+	Reason        string   `json:"reason"`
+	Kinds         []string `json:"kinds"`
 }
 
 // registerReviewLLM 把 fake provider 注册进 llm 服务。
@@ -467,5 +508,94 @@ func TestJSSessionRetrospectWithoutHostMemory(t *testing.T) {
 	}
 	if got := updates.snapshot(); len(got) != 1 {
 		t.Fatalf("没有宿主记忆也要上报: %+v", got)
+	}
+}
+
+// skillJSON 是「这一轮形成了可复用做法」的判定:不写记忆,只生成一个技能。
+const skillJSON = `{"action":"remember","reason":"形成了可复用的排障步骤","kinds":["归纳"],"memories":[],"skills":[` +
+	`{"name":"登录错误码排查","id":"login-error-check",` +
+	`"description":"遇到登录错误码不一致时按这套步骤排查",` +
+	`"body":"## 步骤\n1. 先区分 4xx 与 5xx：4xx 多为参数或权限，5xx 看服务端日志与依赖。\n2. 在网关、应用、认证三处各取一条同一请求的日志，确认错误码在哪一层被改写。\n3. 对照接口契约检查默认分支与异常分支是否都返回同一套错误码。\n4. 补一个覆盖 4xxx 与 5xxx 的回归测试，再改文档里的错误码表。"}]}`
+
+// TestJSSessionRetrospectWritesSkill 守住「回顾也能生成技能」:有 skill 扩展时
+// 技能写进宿主(机器人私有作用域),结果里区分记忆与技能条数。
+func TestJSSessionRetrospectWritesSkill(t *testing.T) {
+	host := skillHost()
+	app, sessions, updates := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	registerReviewLLM(t, app, skillJSON)
+
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "skill"})
+	if err != nil {
+		t.Fatalf("建会话失败: %v", err)
+	}
+	raw, err := app.Root().Service("retrospect")
+	if err != nil {
+		t.Fatalf("取 retrospect 服务失败: %v", err)
+	}
+	out, err := raw.(methodCaller).Call(session.WithSession(context.Background(), sess), "review", reviewPayload())
+	if err != nil {
+		t.Fatalf("回顾失败: %v", err)
+	}
+	reviewed := out.(map[string]any)
+	if reviewed["action"] != "remember" || asInt(reviewed["skillsWritten"]) != 1 {
+		t.Fatalf("应生成 1 个技能: %+v", reviewed)
+	}
+	if asInt(reviewed["written"]) != 0 {
+		t.Fatalf("没有记忆时 written 应为 0: %+v", reviewed)
+	}
+	skills := host.skillSnapshot()
+	if len(skills) != 1 {
+		t.Fatalf("应写入 1 个技能,实际 %d", len(skills))
+	}
+	params := skills[0]
+	if id, _ := params["id"].(string); id != "login-error-check" {
+		t.Fatalf("技能 id 不对: %+v", params)
+	}
+	if body, _ := params["body"].(string); !strings.Contains(body, "步骤") {
+		t.Fatalf("技能正文应透传步骤: %+v", params)
+	}
+	if _, bad := params["botId"]; bad {
+		t.Fatalf("插件不该自己声明机器人: %+v", params)
+	}
+	// 上报里也要区分技能条数,否则桌面只会看到「记住 0 条」。
+	got := updates.snapshot()
+	if len(got) != 1 {
+		t.Fatalf("技能结果也应上报: %+v", got)
+	}
+	var data reviewData
+	if err := json.Unmarshal(got[0].Data, &data); err != nil || data.SkillsWritten != 1 {
+		t.Fatalf("上报载荷缺少技能条数: %s", got[0].Data)
+	}
+}
+
+// TestJSSessionRetrospectSkipsSkillWithoutHostExtension 守住降级:宿主没有 skill 扩展
+// 时不调用 skill.write,也不把「没地方写」误报成失败。
+func TestJSSessionRetrospectSkipsSkillWithoutHostExtension(t *testing.T) {
+	host := memoryHost()
+	app, sessions, updates := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	registerReviewLLM(t, app, skillJSON)
+
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "skill-off"})
+	if err != nil {
+		t.Fatalf("建会话失败: %v", err)
+	}
+	raw, err := app.Root().Service("retrospect")
+	if err != nil {
+		t.Fatalf("取 retrospect 服务失败: %v", err)
+	}
+	out, err := raw.(methodCaller).Call(session.WithSession(context.Background(), sess), "review", reviewPayload())
+	if err != nil {
+		t.Fatalf("回顾失败: %v", err)
+	}
+	reviewed := out.(map[string]any)
+	reason, _ := reviewed["reason"].(string)
+	if reviewed["action"] != "skip" || !strings.Contains(reason, "不支持技能写入") {
+		t.Fatalf("没有 skill 扩展时应跳过并说明: %+v", reviewed)
+	}
+	if host.skillAttempts != 0 {
+		t.Fatalf("没有 skill 扩展时不该调用 skill.write: %d", host.skillAttempts)
+	}
+	if got := updates.snapshot(); len(got) != 1 {
+		t.Fatalf("跳过也要上报: %+v", got)
 	}
 }
