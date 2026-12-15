@@ -92,13 +92,21 @@ leader 收到目标后容易直接派任务，过程里发现的缺陷又散落�
 - `ada_go/platform/bridge/team_helper_test.go`：`team_item_*` 参数透传、`team_assign` 缺
   `itemId` 被工具挡下且不发请求。
 
-## 相关问题：团队共享记忆是哪一套？
+## 团队共享记忆已并入统一记忆
 
-当前「团队共享记忆」是**单独的一套**：`team_memory_*` → `App.TeamMemoryAdd/List/Forget`
-读写组家目录 `.ada/team/memory.json` 与生成的 `MEMORY.md`，不是 `ada_chat` 的统一
-`memory.Store`。
+2026-12-15 起不再有单独的团队记忆存储：`team_memory_*` → `App.TeamMemoryAdd/List/Forget`
+读写 `a.Memory()` 的 `team:<id>` 作用域（`<HomeRoot>/memory.json`）。团队页「共享记忆」、
+用户菜单「记忆」页的团队筛选、`memory-helper` / `host.memory.*` 现在读的是同一份快照。
 
-统一记忆（`internal/memory` + `<HomeRoot>/memory.json`）支持 `team:<id>` 作用域，并通过
-`host.memory.*` / `memory-helper` 给 agent 使用；启动时的旧记忆导入只发生一次，当前
-`team_memory_*` 不会继续同步到统一库，团队页「共享记忆」也不读统一库。两者并存是
-尚未完成的历史拆分（见 `docs/single-service.md` 的 P1），本次需求/问题登记簿没有改变它。
+- 记录的 `Pinned` 映射为统一记忆的 `importance = 5`，默认 3；`Key`、`BotID`、`BotName`、
+  `TaskID` 放入 `memory.Record.Meta`，随快照持久化，不出现在检索索引里。
+- 旧 `<teamHome>/memory.json` 和 `MEMORY.md` 不再写入；只在升级时通过
+  `importLegacyTeamMemories` 一次性补进 `memory.Store`（用 `team-memory-import-v1.done`
+  标记），即使统一 `memory.json` 已存在也会导入一次，保留 pinned/key/作者/时间。
+- 删除项目组会清掉它 `team:<id>` 作用域里的记忆，避免留下无主人的记忆。
+- `.adateam` 导出仍包含 `files/memory.json` / `files/MEMORY.md`，但它们只是统一记忆
+  的序列化快照与人可读视图；导入时 `memory.json` 被读入 `memory.Store`，不会重新写回
+  旧的 team home 文件。旧版本导出的 `.adateam` 仍可导入。
+- 统一记忆的 `Record` 新增可选 `Meta map[string]string`，`Store.Write` 末尾可选
+  `meta ...map[string]string` 合并写入，其他调用方无需改动；`Search/List/Read` 返回
+  Meta 的副本。

@@ -40,7 +40,8 @@
 - **隔离模式**只有 `copy` 和 `shared` 两种：`team_create` 的枚举里没有 `worktree`，传了会被工具的
   参数校验挡下，不会发请求到宿主。存量数据里的 worktree 组还没实现，`team_info` 会标
   「尚未实现，任务不会派发」，并提示让用户在项目组设置里改成 copy 或 shared。
-- 团队记忆的写由宿主 UI 线程串行；作者可删自己的记录，leader 可删任意记录。
+- 团队记忆存在宿主统一记忆服务的 `team:<id>` 作用域，写由宿主串行；作者可删自己的记录，
+  leader 可删任意记录。
 - 需求/问题的 `team_item_add` / `team_item_update` 由组内成员调用（界面用户也可更新状态）；
   登记项和任务都带 `TeamID`，宿主只允许本组成员读写/关联本组的项。
 - 个人记忆由桌面宿主的统一记忆服务保存（scope=`bot:<id>`），不再有每机器人记忆文件；`memory-helper` 只做客户端。原先的
@@ -69,8 +70,9 @@
 ## 4. 存储与注入
 
 - 团队工作区 `.ada/plugins/` 通过 `ADA_RPC_PLUGIN_DIRS` 装配（成员进程与 copy 任务副本都是这一路径）；
-- 团队记忆：`<teamWorkspace>/.ada/team/memory.json`，宿主原子写；
-- 人可读视图：`<teamWorkspace>/.ada/team/memory.md`；
+- 团队记忆：统一记忆服务（`<HomeRoot>/memory.json`）的 `team:<id>` 作用域，和 bot/global
+  记忆是同一份快照；`pinned` 对应 importance 5，`key`/作者等放在 `Record.Meta`。
+  旧的 `<teamWorkspace>/.ada/team/memory.json` / `MEMORY.md` 只在升级时一次性导入，不再写；
 - 需求/问题登记项存在 `ada_chat` 的 `state.json` 的 `teamItems`（与 `tasks` 一样是整个状态
   快照的字段，随 `nextId` 一起恢复/删除项目组时清理）；它不是团队记忆。
 - 每轮项目组前置说明注入最多 6 条/4 KiB 的摘要（固定优先 + 最近）；
@@ -82,7 +84,8 @@
 没有宿主控制连接               → Denied(控制连接不可用)
 宿主没声明 team 扩展           → Denied(宿主没有声明 team 扩展)
 不在项目组里                   → 宿主错误，工具返回 error/denied
-团队记忆文件损坏               → 明确报错，不静默清空
+统一记忆存储出错               → 宿主错误，工具返回 error/denied
+旧 team home 文件损坏          → 不参与运行，忽略并从统一记忆读
 参数/权限错误                  → Error
 ```
 

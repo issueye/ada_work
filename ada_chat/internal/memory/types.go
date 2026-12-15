@@ -24,15 +24,18 @@ const Global Scope = "global"
 
 // Record 是一条记忆。
 type Record struct {
-	ID         string    `json:"id"`
-	Scope      Scope     `json:"scope"`
-	Text       string    `json:"text"`
-	Tags       []string  `json:"tags,omitempty"`
-	Importance int       `json:"importance,omitempty"`
-	Source     string    `json:"source,omitempty"`
-	Hash       string    `json:"hash"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ID         string   `json:"id"`
+	Scope      Scope    `json:"scope"`
+	Text       string   `json:"text"`
+	Tags       []string `json:"tags,omitempty"`
+	Importance int      `json:"importance,omitempty"`
+	Source     string   `json:"source,omitempty"`
+	// Meta 是写入方附带的轻量元数据（如团队记忆的登记人、幂等键）。
+	// Store 只负责原样保存和返回；检索只使用正文与标签，不索引 Meta。
+	Meta      map[string]string `json:"meta,omitempty"`
+	Hash      string            `json:"hash"`
+	CreatedAt time.Time         `json:"createdAt"`
+	UpdatedAt time.Time         `json:"updatedAt"`
 }
 
 // Stats 是只读统计。

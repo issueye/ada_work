@@ -21,6 +21,7 @@ package app
 
 import (
 	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -79,6 +80,8 @@ type BotBundleManifest struct {
 type bundleFile struct {
 	rel string
 	abs string
+	// data 非 nil 时直接作为内容写入包，不走磁盘临时文件（团队记忆来自 memory.Store）。
+	data []byte
 }
 
 // BundleInfoOf 把机器人资料折成可导出的形状。
@@ -257,23 +260,29 @@ func writeBundle(dst string, man any, files []bundleFile) error {
 		return fmt.Errorf("序列化清单失败: %w", err)
 	}
 	for _, f := range files {
-		src, err := os.Open(f.abs)
-		if err != nil {
-			return fmt.Errorf("读取 %s 失败: %w", f.rel, err)
+		var rc io.ReadCloser
+		if f.data != nil {
+			rc = io.NopCloser(bytes.NewReader(f.data))
+		} else {
+			src, openErr := os.Open(f.abs)
+			if openErr != nil {
+				return fmt.Errorf("读取 %s 失败: %w", f.rel, openErr)
+			}
+			rc = src
 		}
 		fh := &zip.FileHeader{Name: bundleFilesPrefix + f.rel, Method: zip.Deflate}
 		fh.SetMode(0o644)
 		fh.Modified = time.Now()
 		w, err := zw.CreateHeader(fh)
 		if err != nil {
-			_ = src.Close()
+			_ = rc.Close()
 			return fmt.Errorf("写入 %s 失败: %w", f.rel, err)
 		}
-		if _, err := io.Copy(w, src); err != nil {
-			_ = src.Close()
+		if _, err := io.Copy(w, rc); err != nil {
+			_ = rc.Close()
 			return fmt.Errorf("复制 %s 失败: %w", f.rel, err)
 		}
-		_ = src.Close()
+		_ = rc.Close()
 	}
 	if err := zw.Close(); err != nil {
 		return fmt.Errorf("结束压缩失败: %w", err)

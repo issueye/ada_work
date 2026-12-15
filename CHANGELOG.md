@@ -27,6 +27,20 @@
   原来的 `.Margin` 一直不能把面板从贴边处推开。现在上/右各内缩 16 DIP（有布局坐标
   回归测试 `TestTodoOverlayHasEdgeInset`）；TodoCard 内部标题/步骤 padding 同步放宽到 12 DIP。
 
+### 统一记忆：团队共享记忆并入 `memory.Store`
+
+- 删除团队记忆的独立运行期存储：`TeamMemoryAdd/List/Forget/ForgetByUser/Digest` 全部读写
+  宿主统一记忆的 `team:<id>` 作用域。团队页「共享记忆」、`team_memory_*` 工具和用户菜单
+  「记忆」页现在读同一份 `<HomeRoot>/memory.json` 快照。
+- 统一记忆 `Record` 新增可选 `Meta map[string]string`（`Store.Write` 末尾可选 meta）；
+  团队记忆的 `key` / 作者 / `taskId` 存 Meta，`pinned` 映射为 `importance=5`，`pinned/key`
+  与作者删除权限语义保留。
+- 旧的 `<teamHome>/memory.json` / `MEMORY.md` 只在升级时一次性导入统一记忆（新
+  `team-memory-import-v1.done` 标记；统一快照已存在也会补导），原文件留作备份；
+  `DeleteTeam` 同时清理 `team:<id>` 记忆作用域。
+- `.adateam` 导出从统一记忆生成 `files/memory.json` / `MEMORY.md` 快照；导入写回
+  `memory.Store` 的 team 作用域而不是旧 team home 文件，旧包仍可导入。
+
 ## v0.2.3 — 2026-12-14
 
 ### 移除：当前时间注入（policy/time-inject）

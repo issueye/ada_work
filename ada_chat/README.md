@@ -74,9 +74,9 @@ Esc/点别处/再点托盘图标关闭。Linux 的 AppIndicator 只显示原生�
   （标题、说明、优先级、状态、登记人与关联任务），可在页内开始处理、完成、关闭或重新
   打开；leader 不先登记就不能派单（`team_assign` 的 `itemId` 必填），详见
   [docs/team-items.md](docs/team-items.md)；
-- 团队记忆由宿主单写者维护（`.ada/team/memory.json` + `MEMORY.md`），个人记忆仍按 bot
-  独立文件；目前团队记忆仍是独立一套，尚未接到宿主统一记忆服务（`memory.Store`），
-  两者现状与差异见 [docs/team-items.md](docs/team-items.md) 末尾；
+- 团队记忆和个人记忆都走宿主统一记忆服务 `memory.Store`：团队是 `team:<id>` 作用域，
+  个人是 `bot:<id>` 作用域；团队页 `team_memory_*` 与用户菜单「记忆」页读写同一份快照。
+  旧 `<teamHome>/memory.json` / `MEMORY.md` 只在升级时一次性导入，运行期不再读写；
 - 隔离模式在项目组对话框里选：默认 `copy`（每任务一副本 + 任务级进程，排除 `.git` /
   `node_modules` / 构建目录，结束后按基线应用回基准目录，冲突不覆盖源文件）或 `shared`
   （任务直接在成员进程里跑）；`worktree` 尚未实现，fs 租约是 P1；
@@ -121,7 +121,7 @@ Windows 的自绘最大化按钮不提供 Windows 11 的 Snap Layouts 悬浮面�
 - **Agent**（Popover → Agent）：`Agent 路径`（`ada`）与
   `Agent preset`（agent preset），路径都可以直接输入或打开文件选择器；
 - **记忆**（Popover → 记忆）：统一记忆的查看页——按作用域/关键词筛选、看统计与正文、删除单条；
-  数据直接读宿主 `memory.Store`，所有会话共享。
+  数据直接读宿主 `memory.Store`，所有会话共享；选「项目组」作用域可看团队记忆。
 - **常规设置**（Popover → 常规设置）：**左栏大项 + 右栏明细**——个人资料 / 机器人 / 外观与输入 / 其他
   （有插件贡献 settings.tab 时多一项「插件设置」）。「机器人」页含数据目录、机器人根目录、无进展中断；
   「个人资料」页含显示名称；「外观与输入」页含主题与 Enter 发送。

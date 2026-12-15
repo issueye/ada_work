@@ -8,6 +8,7 @@ package app
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,6 +28,11 @@ type legacyMemoryRecord struct {
 	Text       string    `json:"text"`
 	Tags       []string  `json:"tags"`
 	Importance int       `json:"importance"`
+	Pinned     bool      `json:"pinned,omitempty"`
+	Key        string    `json:"key,omitempty"`
+	BotID      int       `json:"botId,omitempty"`
+	BotName    string    `json:"botName,omitempty"`
+	TaskID     int       `json:"taskId,omitempty"`
 	Scope      string    `json:"scope"`
 	Source     string    `json:"source"`
 	CreatedAt  time.Time `json:"createdAt"`
@@ -97,19 +103,105 @@ func readLegacyMemory(path, scope string) []*memory.Record {
 		if updated.IsZero() {
 			updated = created
 		}
+		importance := clampImportance(old.Importance)
+		if old.Pinned {
+			importance = 5
+		}
+		meta := map[string]string{}
+		if old.BotID > 0 {
+			meta[teamMemoryMetaBotID] = strconv.Itoa(old.BotID)
+		}
+		if old.BotName != "" {
+			meta[teamMemoryMetaBotName] = old.BotName
+		}
+		if old.Key != "" {
+			meta[teamMemoryMetaKey] = old.Key
+		}
+		if old.TaskID > 0 {
+			meta[teamMemoryMetaTaskID] = strconv.Itoa(old.TaskID)
+		}
+		if len(meta) == 0 {
+			meta = nil
+		}
 		out = append(out, &memory.Record{
 			ID:         "mem-legacy-" + memory.Hash(scope + text)[:12],
 			Scope:      memory.Scope(scope),
 			Text:       text,
 			Tags:       memory.Tags(old.Tags),
-			Importance: clampImportance(old.Importance),
+			Importance: importance,
 			Source:     strings.TrimSpace(old.Source),
+			Meta:       meta,
 			Hash:       memory.Hash(text),
 			CreatedAt:  created.UTC(),
 			UpdatedAt:  updated.UTC(),
 		})
 	}
 	return out
+}
+
+// teamMemoryMigrationMarker 是「旧团队记忆文件已导入统一记忆」的一次性标记。
+// 旧 memory.json 保留为人工备份，但运行期只读写 memory.Store。
+const teamMemoryMigrationMarker = "team-memory-import-v1.done"
+
+// importLegacyTeamMemories 把已有项目组的旧 team memory 文件补进统一记忆。
+//
+// 早先的 readLegacyMemory 只在统一快照尚不存在时由 LocalStore 调一次；用户已经
+// 有 memory.json（例如用过 memory-helper）时，团队旧文件不会被导入。这里用
+// 独立标记再做一次，使已有数据升级后仍能在统一记忆页/team_memory_* 看见。
+func (a *App) importLegacyTeamMemories(store memory.Store) {
+	home := a.HomeRoot()
+	if home == "" || len(a.Teams) == 0 {
+		return
+	}
+	marker := filepath.Join(home, teamMemoryMigrationMarker)
+	if _, err := os.Stat(marker); err == nil {
+		return
+	}
+	for _, t := range a.Teams {
+		if t == nil {
+			continue
+		}
+		path := a.TeamMemoryFile(t.ID)
+		if path == "" {
+			continue
+		}
+		records := readLegacyMemory(path, string(memory.TeamScope(t.ID)))
+		existing, _, lerr := store.List(string(memory.TeamScope(t.ID)), 0, 0)
+		if lerr != nil {
+			log.Printf("读取统一记忆失败(team=%d): %v", t.ID, lerr)
+			return
+		}
+		byHash := make(map[string]memory.Record, len(existing))
+		for _, rec := range existing {
+			byHash[rec.Hash] = rec
+		}
+		for _, rec := range records {
+			if cur, ok := byHash[rec.Hash]; ok && recordHasMeta(cur.Meta, rec.Meta) {
+				// 已经是导入过的同一份（新 Store 首次加载会先走 LocalStore 的
+				// 迁移回调）；不要重复 Write，否则旧时间戳会被刷成今天。
+				continue
+			}
+			// 同文本已存在时 Store.Write 是幂等补充：只合并元数据并刷新时间，
+			// 不会多出一条，因此即使首次导入被中断后重试也安全。
+			if _, _, err := store.Write(rec.Scope, rec.Text, rec.Tags, rec.Importance, rec.Source, rec.Meta); err != nil {
+				log.Printf("导入旧团队记忆失败(team=%d): %v", t.ID, err)
+				return
+			}
+		}
+	}
+	// 写入空标记即可；具体迁移结果都在 memory.Store 里。
+	if err := os.WriteFile(marker, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+		log.Printf("写团队记忆迁移标记失败: %v", err)
+	}
+}
+
+func recordHasMeta(have, want map[string]string) bool {
+	for k, v := range want {
+		if have[k] != v {
+			return false
+		}
+	}
+	return true
 }
 
 func clampImportance(v int) int {

@@ -119,7 +119,7 @@ type fakeStore struct {
 }
 
 func (f *fakeStore) Search(string, []string, int) ([]memory.Record, error) { return nil, nil }
-func (f *fakeStore) Write(scope memory.Scope, text string, tags []string, importance int, source string) (memory.Record, bool, error) {
+func (f *fakeStore) Write(scope memory.Scope, text string, tags []string, importance int, source string, meta ...map[string]string) (memory.Record, bool, error) {
 	f.written[string(scope)] = text
 	return memory.Record{ID: "x", Scope: scope, Text: text}, false, nil
 }
@@ -130,3 +130,31 @@ func (f *fakeStore) Update(string, string, []string, int) (memory.Record, error)
 func (f *fakeStore) Forget(string) (bool, error)                         { return false, nil }
 func (f *fakeStore) List(string, int, int) ([]memory.Record, int, error) { return nil, 0, nil }
 func (f *fakeStore) Stats() (memory.Stats, error)                        { return memory.Stats{}, nil }
+
+// TestMemoryRecordMetaPersists 守住团队记忆映射到统一记忆后所需的元数据：
+// 随快照落盘、List 能带回，重复写同正文时合并而不是丢掉已有键。
+func TestMemoryRecordMetaPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.json")
+	m := memory.NewLocal(path, nil)
+	rec, _, err := m.Write(memory.TeamScope(1), "组约定：先写测试", []string{"约定"}, 5, "team_memory",
+		map[string]string{"key": "k1", "botId": "7", "botName": "甲"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Meta["key"] != "k1" || rec.Meta["botId"] != "7" || rec.Meta["botName"] != "甲" {
+		t.Fatalf("写入结果的 Meta 丢失: %+v", rec.Meta)
+	}
+	again, deduped, err := m.Write(memory.TeamScope(1), "组约定：先写测试", []string{"约定", "新"}, 3, "team_memory",
+		map[string]string{"botName": "乙"})
+	if err != nil || !deduped || again.ID != rec.ID {
+		t.Fatalf("同正文应合并为同一条: %+v %v %v", again, deduped, err)
+	}
+	if again.Meta["key"] != "k1" || again.Meta["botId"] != "7" || again.Meta["botName"] != "乙" {
+		t.Fatalf("重复写应合并且保留未覆盖的元数据: %+v", again.Meta)
+	}
+	reopened := memory.NewLocal(path, nil)
+	got, total, err := reopened.List(string(memory.TeamScope(1)), 0, 0)
+	if err != nil || total != 1 || len(got) != 1 || got[0].Meta["key"] != "k1" || got[0].Importance != 3 {
+		t.Fatalf("Meta 应随统一快照持久化: %+v total=%d err=%v", got, total, err)
+	}
+}

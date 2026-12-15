@@ -6,8 +6,8 @@ package app
 //
 //	manifest.json          资料与统计(format/version/team/skills/memorySize)
 //	files/skills/...       组共享技能
-//	files/memory.json      团队共享记忆
-//	files/MEMORY.md        渲染出来的记忆摘要
+//	files/memory.json      团队共享记忆（memory.Store team 作用域的导出快照）
+//	files/MEMORY.md        渲染出来的记忆摘要（仅供人看）
 //	files/plugins/...      组共享插件(可选)
 //
 // 刻意不含:项目目录路径、组的 id、成员机器人(它们各自有身份与家目录,导入时自己入组)、
@@ -17,9 +17,13 @@ import (
 	"archive/zip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"sort"
 	"strings"
 	"time"
+
+	"ada_chat/internal/memory"
 )
 
 const (
@@ -84,15 +88,33 @@ func (a *App) ExportTeam(id int, dst string) (TeamBundleManifest, error) {
 	if !strings.HasSuffix(strings.ToLower(dst), TeamBundleExt) {
 		dst += TeamBundleExt
 	}
-	files, skills, memSize, err := collectHomeFiles(home, bundleCollectOpts{
+	files, skills, _, err := collectHomeFiles(home, bundleCollectOpts{
 		// 运行时数据与可能含 token 的配置不进包。
-		skipDirs:  []string{"tasks", "copies"},
-		skipFiles: []string{"mcp.json"},
-		memFile:   "memory.json",
+		skipDirs: []string{"tasks", "copies"},
+		// 旧 memory.json/MEMORY.md 可能还在磁盘上，但已不是事实来源：不复用这
+		// 两个旧文件，而是从统一记忆生成快照。
+		skipFiles: []string{"mcp.json", "memory.json", "MEMORY.md"},
 	})
 	if err != nil {
 		return TeamBundleManifest{}, err
 	}
+	records, _, err := a.teamMemoryRecords(team.ID)
+	if err != nil {
+		return TeamBundleManifest{}, err
+	}
+	doc := teamMemoryDoc{Version: teamMemoryVersion, Records: records}
+	memJSON, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return TeamBundleManifest{}, fmt.Errorf("编码团队记忆失败: %w", err)
+	}
+	memJSON = append(memJSON, '\n')
+	memMD := []byte(renderTeamMemoryMD(&doc))
+	files = append(files,
+		bundleFile{rel: "memory.json", data: memJSON},
+		bundleFile{rel: "MEMORY.md", data: memMD},
+	)
+	sort.Slice(files, func(i, j int) bool { return files[i].rel < files[j].rel })
+	memSize := int64(len(memJSON))
 	man := TeamBundleManifest{
 		Format: TeamBundleFormat, Version: TeamBundleVersion, ExportedAt: time.Now().UTC(),
 		App: "ada_chat", Team: TeamBundleInfoOf(team), Skills: skills, MemorySize: memSize,
@@ -126,6 +148,10 @@ func (a *App) ImportTeam(src string) (*Team, error) {
 	if err != nil {
 		return nil, err
 	}
+	entries, memDoc, err := splitTeamBundleMemory(entries)
+	if err != nil {
+		return nil, err
+	}
 	ws, created, err := a.prepareImportWorkspace(man.Team.Name)
 	if err != nil {
 		return nil, err
@@ -155,8 +181,118 @@ func (a *App) ImportTeam(src string) (*Team, error) {
 		}
 		return nil, err
 	}
+	if memDoc != nil {
+		if err := a.importTeamMemoryDoc(team.ID, memDoc); err != nil {
+			_ = a.DeleteTeam(team.ID)
+			if created {
+				_ = os.RemoveAll(ws)
+			}
+			return nil, err
+		}
+	}
 	a.persist()
 	return team, nil
+}
+
+// splitTeamBundleMemory 把包里的团队记忆快照剥出来交给统一记忆导入；旧包的
+// files/memory.json 形状仍是 teamMemoryDoc。MEMORY.md 只是人可读视图，丢弃即可。
+func splitTeamBundleMemory(entries []bundleEntry) ([]bundleEntry, *teamMemoryDoc, error) {
+	files := make([]bundleEntry, 0, len(entries))
+	var doc *teamMemoryDoc
+	for _, e := range entries {
+		switch e.rel {
+		case "MEMORY.md":
+			continue
+		case "memory.json":
+			raw, err := readBundleEntry(e)
+			if err != nil {
+				return nil, nil, err
+			}
+			parsed, err := decodeTeamMemoryDoc(raw)
+			if err != nil {
+				return nil, nil, err
+			}
+			doc = parsed
+		default:
+			files = append(files, e)
+		}
+	}
+	return files, doc, nil
+}
+
+func readBundleEntry(e bundleEntry) ([]byte, error) {
+	rc, err := e.f.Open()
+	if err != nil {
+		return nil, fmt.Errorf("读取 %s 失败: %w", e.rel, err)
+	}
+	defer func() { _ = rc.Close() }()
+	out, err := io.ReadAll(io.LimitReader(rc, int64(e.f.UncompressedSize64)+1))
+	if err != nil {
+		return nil, fmt.Errorf("读取 %s 失败: %w", e.rel, err)
+	}
+	if int64(len(out)) > int64(e.f.UncompressedSize64) {
+		return nil, fmt.Errorf("%s 解压后大小不符", e.rel)
+	}
+	return out, nil
+}
+
+// decodeTeamMemoryDoc 读旧版/新版项目组包里的团队记忆快照。
+func decodeTeamMemoryDoc(raw []byte) (*teamMemoryDoc, error) {
+	var doc teamMemoryDoc
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("团队记忆快照不是合法 JSON: %w", err)
+	}
+	if doc.Version != teamMemoryVersion {
+		return nil, fmt.Errorf("团队记忆版本不支持: %d", doc.Version)
+	}
+	records := make([]*TeamMemoryRecord, 0, len(doc.Records))
+	for _, r := range doc.Records {
+		if r == nil || strings.TrimSpace(r.Text) == "" {
+			continue
+		}
+		records = append(records, r)
+	}
+	doc.Records = records
+	return &doc, nil
+}
+
+// importTeamMemoryDoc 把项目组包里的记忆写进统一记忆的 team 作用域。保留作者、
+// 幂等键和 pinned 语义（pinned 映射为 importance 5）。
+func (a *App) importTeamMemoryDoc(teamID int, doc *teamMemoryDoc) error {
+	if doc == nil {
+		return nil
+	}
+	scope := memory.TeamScope(teamID)
+	for _, r := range doc.Records {
+		text := strings.TrimSpace(r.Text)
+		if text == "" {
+			continue
+		}
+		importance := 3
+		if r.Pinned {
+			importance = 5
+		}
+		meta := map[string]string{}
+		if r.BotID > 0 {
+			meta[teamMemoryMetaBotID] = fmt.Sprint(r.BotID)
+		}
+		if r.BotName != "" {
+			meta[teamMemoryMetaBotName] = r.BotName
+		}
+		if r.Key != "" {
+			meta[teamMemoryMetaKey] = r.Key
+		}
+		if r.TaskID > 0 {
+			meta[teamMemoryMetaTaskID] = fmt.Sprint(r.TaskID)
+		}
+		if len(meta) == 0 {
+			meta = nil
+		}
+		if _, _, err := a.Memory().Write(scope, text, r.Tags, importance, teamMemorySource, meta); err != nil {
+			return fmt.Errorf("导入团队记忆失败: %w", err)
+		}
+	}
+	return nil
 }
 
 // readTeamManifest 读取并校验项目组包的清单。

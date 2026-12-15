@@ -88,13 +88,13 @@ func (m *LocalStore) Search(query string, scopes []string, limit int) ([]Record,
 	}
 	out := make([]Record, 0, len(matched))
 	for _, i := range matched {
-		out = append(out, *m.records[i])
+		out = append(out, cloneRecord(*m.records[i]))
 	}
 	return out, nil
 }
 
 // Write 实现 Store。
-func (m *LocalStore) Write(scope Scope, text string, tags []string, importance int, source string) (Record, bool, error) {
+func (m *LocalStore) Write(scope Scope, text string, tags []string, importance int, source string, meta ...map[string]string) (Record, bool, error) {
 	if !ValidScope(string(scope)) {
 		return Record{}, false, fmt.Errorf("记忆作用域非法: %s", scope)
 	}
@@ -117,27 +117,28 @@ func (m *LocalStore) Write(scope Scope, text string, tags []string, importance i
 	for _, r := range m.records {
 		if r.Scope == scope && r.Hash == hash {
 			next := append([]*Record{}, m.records...)
-			cp := *r
+			cp := cloneRecord(*r)
 			cp.UpdatedAt = now
 			cp.Importance = importance
 			cp.Tags = Tags(tags)
+			cp.Meta = mergeRecordMeta(cp.Meta, meta...)
 			next[m.byID[r.ID]] = &cp
 			if err := m.commitLocked(next); err != nil {
 				return Record{}, false, err
 			}
-			return cp, true, nil
+			return cloneRecord(cp), true, nil
 		}
 	}
 	rec := &Record{
 		ID: fmt.Sprintf("mem-%d-%d", now.UnixNano(), len(m.records)+1), Scope: scope,
 		Text: text, Tags: Tags(tags), Importance: importance, Source: strings.TrimSpace(source),
-		Hash: hash, CreatedAt: now, UpdatedAt: now,
+		Meta: mergeRecordMeta(nil, meta...), Hash: hash, CreatedAt: now, UpdatedAt: now,
 	}
 	next := append(append([]*Record{}, m.records...), rec)
 	if err := m.commitLocked(next); err != nil {
 		return Record{}, false, err
 	}
-	return *rec, false, nil
+	return cloneRecord(*rec), false, nil
 }
 
 // Read 实现 Store。
@@ -149,7 +150,7 @@ func (m *LocalStore) Read(id string) (Record, bool, error) {
 	if !ok {
 		return Record{}, false, nil
 	}
-	return *m.records[i], true, nil
+	return cloneRecord(*m.records[i]), true, nil
 }
 
 // Update 实现 Store。
@@ -162,7 +163,7 @@ func (m *LocalStore) Update(id, text string, tags []string, importance int) (Rec
 		return Record{}, fmt.Errorf("记忆不存在: %s", id)
 	}
 	next := append([]*Record{}, m.records...)
-	cp := *next[i]
+	cp := cloneRecord(*next[i])
 	if strings.TrimSpace(text) != "" {
 		cp.Text = strings.TrimSpace(text)
 		cp.Hash = Hash(cp.Text)
@@ -210,7 +211,13 @@ func (m *LocalStore) List(scope string, limit, offset int) ([]Record, int, error
 			picked = append(picked, r)
 		}
 	}
-	sort.Slice(picked, func(i, j int) bool { return picked[i].UpdatedAt.After(picked[j].UpdatedAt) })
+	sort.Slice(picked, func(i, j int) bool {
+		if picked[i].UpdatedAt.Equal(picked[j].UpdatedAt) {
+			// 同一时钟刻度的多条记录按 id（生成顺序）倒序，列表顺序才稳定且最新在前。
+			return picked[i].ID > picked[j].ID
+		}
+		return picked[i].UpdatedAt.After(picked[j].UpdatedAt)
+	})
 	total := len(picked)
 	if offset < 0 {
 		offset = 0
@@ -224,7 +231,7 @@ func (m *LocalStore) List(scope string, limit, offset int) ([]Record, int, error
 	}
 	out := make([]Record, 0, len(picked))
 	for _, r := range picked {
-		out = append(out, *r)
+		out = append(out, cloneRecord(*r))
 	}
 	return out, total, nil
 }
@@ -323,6 +330,42 @@ func scopeSet(scopes []string) map[string]bool {
 	out := make(map[string]bool, len(scopes))
 	for _, s := range scopes {
 		out[strings.TrimSpace(s)] = true
+	}
+	return out
+}
+
+// cloneRecord 复制标签与元数据，避免调用方拿到 Store 内部的共享 map。
+func cloneRecord(r Record) Record {
+	r.Tags = append([]string(nil), r.Tags...)
+	if r.Meta != nil {
+		meta := make(map[string]string, len(r.Meta))
+		for k, v := range r.Meta {
+			meta[k] = v
+		}
+		r.Meta = meta
+	}
+	return r
+}
+
+// mergeRecordMeta 合并写入方附带的元数据；空值不覆盖旧值，nil 时保留原 map。
+func mergeRecordMeta(base map[string]string, updates ...map[string]string) map[string]string {
+	var out map[string]string
+	if base != nil {
+		out = make(map[string]string, len(base))
+		for k, v := range base {
+			out[k] = v
+		}
+	}
+	for _, u := range updates {
+		for k, v := range u {
+			if k == "" || v == "" {
+				continue
+			}
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[k] = v
+		}
 	}
 	return out
 }

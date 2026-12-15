@@ -5,6 +5,9 @@
 > 相关：[team.md](team.md) §4 共享资源模型、`internal/app/skill_scope.go`、`platform/host/cli` 的技能作用域
 > 结论先行：走**方案 A**（cwd 仍是项目目录，家目录走绝对路径注入，改动面最小）；
 > 方案 B 更彻底，但要改 `ada:fs` 的虚拟根语义，见 §4。
+> 2026-12-15 更新：团队记忆已并入宿主统一记忆 `memory.Store`（`team:<id>` 作用域）；
+> 本文表格里的 team home `memory.json` / `MEMORY.md` 只作为一次性升级导入的旧文件保留，
+> 运行期唯一来源是 `<HomeRoot>/memory.json`。详见 [team-items.md](team-items.md)。
 
 ---
 

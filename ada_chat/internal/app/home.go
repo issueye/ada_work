@@ -160,12 +160,13 @@ func (a *App) TeamSkillDir(teamID int) string {
 	return homePath(a.TeamHome(teamID), "skills")
 }
 
-// TeamMemoryFile 返回团队记忆文件（宿主单写者）。
+// TeamMemoryFile 返回旧版团队记忆文件路径；现在只用于升级时一次性导入和备份，
+// 运行期的事实来源是统一记忆服务 memory.Store。
 func (a *App) TeamMemoryFile(teamID int) string {
 	return homePath(a.TeamHome(teamID), "memory.json")
 }
 
-// TeamMemoryMDFile 返回渲染出来的团队记忆摘要（人/agent 可读）。
+// TeamMemoryMDFile 返回旧版团队记忆摘要路径；同样只用于升级/备份，不再写入。
 func (a *App) TeamMemoryMDFile(teamID int) string {
 	return homePath(a.TeamHome(teamID), "MEMORY.md")
 }

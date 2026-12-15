@@ -15,10 +15,12 @@ import (
 func (a *App) Memory() memory.Store {
 	a.memoryOnce.Do(func() {
 		if a.memory != nil {
+			a.importLegacyTeamMemories(a.memory)
 			return
 		}
 		path := filepath.Join(a.HomeRoot(), "memory.json")
 		a.memory = memory.NewLocal(path, func() []*memory.Record { return a.readLegacyMemory() })
+		a.importLegacyTeamMemories(a.memory)
 	})
 	return a.memory
 }

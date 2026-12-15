@@ -379,6 +379,7 @@ func (a *App) DeleteTeam(id int) error {
 		if a.Bus != nil {
 			a.Bus.RemoveForTeam(id)
 		}
+		a.forgetTeamMemoryScope(id)
 		a.Teams = append(a.Teams[:i], a.Teams[i+1:]...)
 		a.persist()
 		return nil

@@ -5,6 +5,7 @@ package app
 import (
 	"archive/zip"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,11 +27,12 @@ func TestTeamBundleRoundTrip(t *testing.T) {
 	}
 	home := a.TeamHome(team.ID)
 	writeSkill(t, filepath.Join(home, "skills", "team-one"), "---\nname: 组技能\n---\n")
-	memory := `{"version":1,"records":[{"id":"m1","text":"接口先用 mock"}]}`
-	if err := os.WriteFile(a.TeamMemoryFile(team.ID), []byte(memory), 0o600); err != nil {
-		t.Fatal(err)
+	if _, err := a.TeamMemoryAdd(team.ID, 3, "接口先用 mock", []string{"约定"}, true, "bundle-key"); err != nil {
+		t.Fatalf("写统一团队记忆失败: %v", err)
 	}
-	if err := os.WriteFile(a.TeamMemoryMDFile(team.ID), []byte("# 团队记忆\n"), 0o600); err != nil {
+	// 老版本遗留的 team home memory.json 已不是事实来源：包里应导出统一记忆，
+	// 不能导出这份陈旧文件。
+	if err := os.WriteFile(a.TeamMemoryFile(team.ID), []byte(`{"version":1,"records":[{"text":"陈旧旧文件"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// 运行时数据与可能含 token 的配置:家目录里有,但不进包。
@@ -52,7 +54,7 @@ func TestTeamBundleRoundTrip(t *testing.T) {
 	if man.Team.Name != "前端组" || man.Team.Description != "登录页与接口层" || man.Team.Isolation != TeamIsolationShared || !man.Team.SharePlugins {
 		t.Fatalf("清单资料不对: %+v", man.Team)
 	}
-	if man.Skills != 1 || man.MemorySize != int64(len(memory)) {
+	if man.Skills != 1 || man.MemorySize <= 0 {
 		t.Fatalf("统计不对: skills=%d mem=%d", man.Skills, man.MemorySize)
 	}
 
@@ -69,6 +71,10 @@ func TestTeamBundleRoundTrip(t *testing.T) {
 		if strings.Contains(name, "copies") || strings.Contains(name, "mcp.json") {
 			t.Fatalf("运行时数据或 MCP 配置不该进包: %s", name)
 		}
+	}
+	if body := zipEntryText(t, dst, "files/memory.json"); !strings.Contains(body, "接口先用 mock") ||
+		strings.Contains(body, "陈旧旧文件") {
+		t.Fatalf("项目组包应从统一记忆导出，而不是旧的 team home 文件: %s", body)
 	}
 	if err := os.WriteFile(filepath.Join(home, "mcp.json"), []byte("ok"), 0o600); err != nil {
 		t.Fatal(err)
@@ -113,12 +119,71 @@ func TestTeamBundleRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(a.TeamSkillDir(imported.ID), "team-one", "SKILL.md")); err != nil {
 		t.Fatalf("组技能没有还原: %v", err)
 	}
-	if got, err := os.ReadFile(a.TeamMemoryFile(imported.ID)); err != nil || string(got) != memory {
-		t.Fatalf("团队记忆没有还原: %v %q", err, got)
+	if _, err := os.Stat(a.TeamMemoryFile(imported.ID)); !os.IsNotExist(err) {
+		t.Fatalf("导入后不应重新生成旧 team memory.json: %v", err)
+	}
+	info, err := a.TeamMemoryList(imported.ID, "", 10)
+	if err != nil || info.Count != 1 || len(info.Records) != 1 || info.Records[0].Text != "接口先用 mock" ||
+		!info.Records[0].Pinned || info.Records[0].Key != "bundle-key" {
+		t.Fatalf("团队记忆应还原到统一记忆 team 作用域: %+v %v", info, err)
 	}
 	// 导入的项目目录是新建的,不复用原组目录。
 	if imported.Workspace == team.Workspace {
 		t.Fatal("导入不应复用原项目目录")
+	}
+}
+
+// zipEntryText 读一个包内文件的文本，用于确认导出的是统一记忆快照而非旧文件。
+func zipEntryText(t *testing.T, path, name string) string {
+	t.Helper()
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = zr.Close() }()
+	for _, f := range zr.File {
+		if f.Name != name {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rc.Close() }()
+		raw, err := io.ReadAll(rc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	t.Fatalf("包内没有 %s", name)
+	return ""
+}
+
+// TestTeamBundleImportsLegacyMemoryIntoUnifiedStore 守住旧 .adateam：包里仍是
+// files/memory.json 的旧文件；导入后应进入 memory.Store，而不是再写回 team home。
+func TestTeamBundleImportsLegacyMemoryIntoUnifiedStore(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
+	a := &App{}
+	src := filepath.Join(t.TempDir(), "旧包.adateam")
+	writeRawBundle(t, src, map[string]any{
+		"format": TeamBundleFormat, "version": TeamBundleVersion,
+		"team": map[string]any{"name": "旧包组"},
+	}, map[string]string{
+		"files/memory.json": `{"version":1,"records":[{"id":"m1","text":"旧包里的组约定","pinned":true,"key":"old-key","botId":1,"botName":"甲"}]}`,
+		"files/MEMORY.md":   "# 团队共享记忆\n",
+	})
+	team, err := a.ImportTeam(src)
+	if err != nil {
+		t.Fatalf("旧包应能导入: %v", err)
+	}
+	if _, err := os.Stat(a.TeamMemoryFile(team.ID)); !os.IsNotExist(err) {
+		t.Fatalf("旧包导入后不应生成 team home memory.json: %v", err)
+	}
+	info, err := a.TeamMemoryList(team.ID, "", 10)
+	if err != nil || info.Count != 1 || len(info.Records) != 1 || info.Records[0].Text != "旧包里的组约定" ||
+		!info.Records[0].Pinned || info.Records[0].Key != "old-key" || info.Records[0].BotName != "甲" {
+		t.Fatalf("旧包记忆应还原到统一记忆 team 作用域: %+v %v", info, err)
 	}
 }
 

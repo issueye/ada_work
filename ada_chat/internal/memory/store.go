@@ -11,7 +11,9 @@ type Store interface {
 	// Search 在给定作用域里按相关度检索,limit<=0 用默认条数。
 	Search(query string, scopes []string, limit int) ([]Record, error)
 	// Write 写入一条记忆;同一作用域下正文相同返回 deduped=true(更新而不是新增)。
-	Write(scope Scope, text string, tags []string, importance int, source string) (Record, bool, error)
+	// 可选 meta 是写入方附带的键值元数据，和正文/标签一样持久化；后续调用会合并
+	// 提供的键（不会删除未提供的旧键）。
+	Write(scope Scope, text string, tags []string, importance int, source string, meta ...map[string]string) (Record, bool, error)
 	// Read 按 id 精确读取。
 	Read(id string) (Record, bool, error)
 	// Update 修改正文/标签/重要度;空 text 表示不改正文。
