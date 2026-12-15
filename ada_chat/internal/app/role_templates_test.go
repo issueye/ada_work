@@ -68,8 +68,8 @@ func TestBuiltinRoleTemplates(t *testing.T) {
 			all[id] = true
 		}
 	}
-	if len(all) != 20 {
-		t.Fatalf("应有 20 个互不重复的角色技能,实际 %d", len(all))
+	if len(all) != 21 {
+		t.Fatalf("应有 21 个互不重复的角色技能,实际 %d", len(all))
 	}
 	for _, tpl := range list {
 		if a := (&App{}).BotTemplateByKey(tpl.Key); a == nil {

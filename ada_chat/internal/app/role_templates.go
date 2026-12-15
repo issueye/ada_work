@@ -28,6 +28,7 @@ const (
 	BotRoleTester         = "role-tester"
 
 	SkillProjectDelivery        = "project-delivery"
+	SkillLeaderWatch            = "leader-watch"
 	SkillProjectPlanning        = "project-planning"
 	SkillRiskAndChange          = "risk-and-change"
 	SkillStakeholderUpdate      = "stakeholder-update"
@@ -59,7 +60,7 @@ var builtinBotTemplates = []BotTemplate{{
 	Color:       "#f88c13",
 	Builtin:     true,
 	Skills: []string{
-		SkillProjectPlanning, SkillProjectDelivery, SkillRiskAndChange, SkillStakeholderUpdate,
+		SkillProjectPlanning, SkillProjectDelivery, SkillLeaderWatch, SkillRiskAndChange, SkillStakeholderUpdate,
 	},
 	Instruction: `你是项目经理（项目组 leader），对交付结果负责，但职责边界只是需求/问题分析、登记、任务分配、执行监控、纠偏与验收汇总；不要亲自写代码、改文件、代跑测试或替成员完成任务。
 

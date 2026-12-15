@@ -133,6 +133,14 @@ cmd/ada_chat/main.go
 go test ./internal/app -run TestTeamWatch -v
 ```
 
+## 9.1 配套技能
+
+项目经理（项目组 leader）模板内置技能 `leader-watch`（“后台监听提醒处理”），
+告诉模型收到提醒后先 `team_progress` 核验、再决定继续/`team_steer`/取消重派，
+以及不要因为一条 idle 提醒就直接取消。技能随角色模板装进机器人私有技能目录；
+应用升级时 `ensureTemplateSkills` 会给已有的内置角色机器人补装缺失的技能
+（不改用户已改过的 SKILL.md）。
+
 ## 10. 下一步
 
 1. 按项目组配置安静时段/阈值（现在只有进程级环境变量）。

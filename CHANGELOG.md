@@ -17,6 +17,9 @@
   每小时最多 6 条（内存计数）；正文 ≤1200 字，附最新正文、最近工具与建议动作。
 - `TeamTask` 新增 `watchCount`/`lastWatchAt`/`lastWatchReason`，`team_progress` 与
   `team-helper` 展示监听次数；阈值可用 `ADA_TEAM_WATCH*` 环境变量覆盖。
+- 项目经理角色模板新增内置技能 `leader-watch`（后台监听提醒处理）：先核验再决定
+  继续/纠偏/取消，避免因一条 idle 提醒误取消；升级后 `ensureTemplateSkills` 会为
+  已有内置角色机器人补装。
 - 设计（含为何不做独立进程、替代方案与边界）见
   [team-leader-watch.md](ada_chat/docs/team-leader-watch.md)。
 - 验证：`go test ./...`（ada_chat 全量）与 `app.TestTeamWatch*` 六个用例。

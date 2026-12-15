@@ -4,6 +4,7 @@
 >
 > 宿主还会在后台定期扫描运行中任务，把停滞/纠偏无效的提醒直接推进 leader 会话，
 > 见 [team-leader-watch.md](team-leader-watch.md)。
+> 项目经理模板还内置了 `leader-watch` 技能，写明收到提醒后的核验与处理步骤。
 
 ## 只做六件事
 
