@@ -7,8 +7,9 @@
 
 机器人产生的所有**临时文件**只能放在当前工作区的 `.ada_tmp/` 目录下：
 
-- 文件工具统一使用 `/tmp/...`。`/tmp` 映射到当前工作区根的 `.ada_tmp`，不要直接
-  写 `/workspace/.ada_tmp`（workspace-guard 会拒绝）；提示词会同时给出实际宿主路径。
+- 文件工具统一使用 `/tmp/...`。`/tmp` 映射到当前工作区根的 `.ada_tmp`；提示词会
+  同时给出实际宿主路径。`workspace-release` preset 的 workspace-guard 会另外拒绝
+  直接写 `/workspace/.ada_tmp` 的路径，所以统一走 `/tmp` 最稳妥。
 - 独立机器人的"当前工作区"就是它自己的目录；项目组 `shared` 任务使用组的基准
   工作区；`copy` 任务使用本次任务副本的 `.ada_tmp`，不会回写基准项目。
 - 不得把临时文件写到工作区根、系统临时目录（`TEMP`/`TMP`/`TMPDIR`）、桌面、下载、
