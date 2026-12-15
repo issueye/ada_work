@@ -38,7 +38,7 @@ TS 插件的 `plugin.ts` 与 `plugin.json` 本来就在同一目录。
 ## 2. 用法
 
 ```powershell
-pwsh scripts/package.ps1                                  # 当前平台,版本取仓库根 VERSION(当前 0.2.3)
+pwsh scripts/package.ps1                                  # 当前平台,版本取仓库根 VERSION(当前 0.3.0)
 pwsh scripts/package.ps1 -Version 0.2.3-dev.1             # 开发快照(基于 VERSION 的 -dev.N)
 pwsh scripts/package.ps1 -Version 0.2.3 -GOOS linux -GOARCH amd64
 pwsh scripts/package.ps1 -SkipBuild -NoZip                 # 复用已有 bin,只出目录

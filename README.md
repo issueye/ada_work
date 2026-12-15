@@ -29,7 +29,7 @@ cd ../ada_chat; go test ./...
 
 ## 版本
 
-当前稳定基线见仓库根的 [VERSION](VERSION)（`0.2.3`），变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前稳定基线见仓库根的 [VERSION](VERSION)（`0.3.0`），变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 完整规则见 [VERSIONING.md](VERSIONING.md)：
 
 - 正式版 `X.Y.Z`；基于当前稳定基线的开发快照 `X.Y.Z-dev.N`（`N` 从 1 递增，已交付的
@@ -38,9 +38,9 @@ cd ../ada_chat; go test ./...
 - `ada_go/scripts/build.ps1` 与 `package.ps1` 默认读 `VERSION`，经 `-ldflags -X`
   注入二进制与桌面程序；包名是 `ada-<version>-<goos>-<goarch>`。源码直接 `go build`
   的产物是 `dev`，只用于本地调试。
-- 查版本：`ada version`（例 `ada 0.2.3(提交 abc1234)(windows/amd64)`）；桌面在「设置」
+- 查版本：`ada version`（例 `ada 0.3.0(提交 abc1234)(windows/amd64)`）；桌面在「设置」
   页底部显示同一版本。
-- 开发快照：`pwsh ada_go/scripts/package.ps1 -Version 0.2.3-dev.1 -IncludeChat -OutputDir ../dist`。
+- 开发快照：`pwsh ada_go/scripts/package.ps1 -Version 0.3.0-dev.1 -IncludeChat -OutputDir ../dist`。
 - 正式发布：按规则修改 `VERSION` 并更新 CHANGELOG → 提交 → 打 tag `vX.Y.Z` →
   `pwsh ada_go/scripts/package.ps1 -IncludeChat -OutputDir ../dist`。
   插件版本与产品版本是两条线，只有确实改了行为的插件才在 `platform/catalog` 里单列升版本。

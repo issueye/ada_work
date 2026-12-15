@@ -5,7 +5,7 @@
 
 > v0.1.1 是第一次正式标注的版本。更早的开发历史没有打 tag，见 `git log`。
 
-## 未发布
+## v0.3.0 — 2026-12-15
 
 ### 新增：项目组 leader 常驻后台监听（team watch）
 
@@ -117,8 +117,8 @@
 - 新增根目录 [VERSIONING.md](VERSIONING.md)：正式版 `X.Y.Z`；开发快照
   `X.Y.Z-dev.N`（`N` 从 1 递增，版本号不可复用）；`VERSION` 只保存稳定基线，
   开发快照通过 `-Version` 临时指定，正式版按变更级别升版、改 CHANGELOG 并打 tag。
-- `ada_go/scripts/package.ps1` 与 `build.ps1` 校验版本号格式；当前稳定基线为
-  `0.2.3`，已编译的开发快照为 `ada-0.2.3-dev.1-windows-amd64`。
+- `ada_go/scripts/package.ps1` 与 `build.ps1` 校验版本号格式；当时稳定基线为
+  `0.2.3`，首个开发快照为 `ada-0.2.3-dev.1-windows-amd64`。
 
 ### 项目组：明确 leader 职责并增加任务监控/纠偏
 
