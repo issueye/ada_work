@@ -2,7 +2,7 @@ package ui_test
 
 // panel.right:插件在对话区右侧的能力栏里放一张自己的卡。
 //
-// 关键不变量是「没有任务计划、也没有能力清单时,插件卡仍然要显示」——
+// 关键不变量是「没有机器人、也没有能力清单时,插件卡仍然要显示」——
 // 宿主画不画这一栏的判据是「有机器人,或者有 panel.right 插件卡」,
 // 否则插件声明了槽位却永远看不到。
 
@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	mui "github.com/egoist/mygo/ui"
 
@@ -89,6 +90,11 @@ func panelApp(t *testing.T) (*ui.UI, *mui.Tester) {
 // TestPanelRightShowsWithoutTodoOrCaps 守住「插件卡自己就能撑起整栏」。
 func TestPanelRightShowsWithoutTodoOrCaps(t *testing.T) {
 	_, tt := panelApp(t)
+	if err := tt.Click("展开能力栏"); err != nil {
+		t.Fatalf("展开能力栏失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
 	waitText(t, tt, "插件侧栏卡片")
 }
 

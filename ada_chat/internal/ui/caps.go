@@ -6,8 +6,8 @@ package ui
 // 而且窄到每类只能放一行数字、名字要点开才看得见。它展示的是常驻信息
 // (这个机器人有什么本事),应该占自己的一列,消息区按剩下的宽度排版。
 //
-// 栏里同时放 panel.right 的插件卡(任务面板等):插件仍旧自己画卡,宿主只提供
-// 列宽与滚动,不替它判断「现在该不该显示」。
+// 栏里同时放 panel.right 的通用插件卡：插件仍旧自己画卡,宿主只提供列宽与滚动。
+// 任务进度卡不在这里：它用对话消息区的 chat.overlay.top_right 浮层槽位。
 //
 // 收缩开关在对话标题栏右上角,图标就是「右侧栏」本身(PanelRight):展开时是
 // 关闭态图标,收起后变成打开态,状态存在 UI.capsOpen。
@@ -189,7 +189,7 @@ func (u *UI) capsNote(c *mui.Context, tk *theme.Tokens, text string) {
 	mui.Text(c, text).FontSize(11).LineHeight(1.45).TextColor(tk.TextTertiary)
 }
 
-// capsSectionOpen 返回某个类目的展开状态;默认展开,与整栏默认展开一致。
+// capsSectionOpen 返回某个类目的展开状态;类目默认展开，整栏由标题按钮展开后才展示。
 func (u *UI) capsSectionOpen(key string) *bool {
 	if u.capsLists == nil {
 		u.capsLists = map[string]*bool{}

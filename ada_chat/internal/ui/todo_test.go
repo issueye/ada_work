@@ -1,6 +1,6 @@
 package ui_test
 
-// 任务面板由内置 UI 插件(chat-todo)渲染:数据来自 host.todo.get,
+// 任务面板由内置 UI 插件(todo-panel)渲染:数据来自 host.todo.get,
 // 计划变化由宿主用 todo 事件推送;折叠状态由组件自己按会话记住。
 
 import (

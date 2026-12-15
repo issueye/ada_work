@@ -1,0 +1,197 @@
+package ui
+
+// 项目组的任务板内容。任务板与团队概览的「任务」页共用同一套分组卡片：
+// 按状态分组，卡片里是任务标题、执行者、结果与操作，不再把整张卡做成一枚
+// 撑满一行的按钮。点了「查看」才进任务会话。
+
+import (
+	"strconv"
+	"strings"
+
+	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/action"
+	"github.com/lobehub/lobe-mygo/pkg/display"
+	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/theme"
+
+	"ada_chat/internal/app"
+)
+
+var teamTaskStatusOrder = []string{
+	app.TeamTaskRunning, app.TeamTaskQueued, app.TeamTaskDone,
+	app.TeamTaskFailed, app.TeamTaskTimeout, app.TeamTaskCanceled,
+}
+
+// teamTaskBoard 画一个项目组的任务板内容；scrollHeight 是任务列表自己的滚动高度。
+func (u *UI) teamTaskBoard(c *mui.Context, team *app.Team, scrollHeight float32) {
+	tk := theme.TokensOf(c)
+	tasks := u.App.TeamTaskList(team.ID, "", 0)
+	if len(tasks) == 0 {
+		display.Empty(c, display.EmptyProps{
+			Icon: lucide.ListChecks(), Title: "还没有任务",
+			Description: "在 leader 会话里让 leader 用 team_assign 指派任务；任务状态和结果会出现在这里。",
+		})
+		return
+	}
+	byStatus := make(map[string][]*app.TeamTask, len(teamTaskStatusOrder))
+	// 新的在前：同一状态里刚派发的或刚结束的更容易被看到。
+	for i := len(tasks) - 1; i >= 0; i-- {
+		task := tasks[i]
+		byStatus[task.Status] = append(byStatus[task.Status], task)
+	}
+	display.Text(c, "点击「查看」打开任务会话；任务由 leader 在 leader 会话里派发。", display.TextProps{
+		Type: display.TextSecondary, FontSize: 11,
+	})
+	mui.Scroll(c).Height(scrollHeight).Children(func() {
+		mui.Column(c).Gap(12).Padding(0, 2, 0, 0).Children(func() {
+			for _, status := range teamTaskStatusOrder {
+				group := byStatus[status]
+				if len(group) == 0 {
+					continue
+				}
+				u.teamTaskGroup(c, tk, team, status, group)
+			}
+		})
+	})
+}
+
+// teamTaskGroup 是一个状态分组：标题、数量与任务卡片。
+func (u *UI) teamTaskGroup(c *mui.Context, tk *theme.Tokens, team *app.Team, status string, tasks []*app.TeamTask) {
+	mui.Column(c).Gap(6).Children(func() {
+		mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+			display.Tag(c, teamTaskStatusLabel(status), display.TagProps{
+				Variant: display.TagOutlined, Color: teamTaskStatusTag(status), Size: theme.Small, Round: true,
+			})
+			display.Text(c, strconv.Itoa(len(tasks))+" 个任务", display.TextProps{
+				Type: display.TextSecondary, FontSize: 11,
+			})
+		})
+		for _, task := range tasks {
+			u.teamTaskCard(c, tk, team, task)
+		}
+	})
+}
+
+// teamTaskCard 是一张任务卡：标题与状态在上，执行者/耗时/操作在下。
+func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task *app.TeamTask) {
+	bot := u.App.BotByID(task.BotID)
+	botName := "未分配"
+	if bot != nil {
+		botName = bot.Name
+	}
+	card := mui.Column(c).FillWidth().Gap(6).Padding(10, 12).Radius(tk.BorderRadius).
+		Border(1, tk.BorderSecondary).Background(tk.FillQuaternary)
+	card.Children(func() {
+		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+			mui.Text(c, "#"+strconv.Itoa(task.ID)).FontSize(11).TextColor(tk.TextTertiary).Shrink(0)
+			mui.Text(c, task.Title).FontSize(13).FontWeight(600).TextColor(tk.Text).
+				Grow(1).Basis(0).MinWidth(0)
+			if teamTaskHasConflict(task) {
+				display.Tag(c, "冲突", display.TagProps{
+					Variant: display.TagOutlined, Color: display.TagError, Size: theme.Small,
+				})
+			}
+		})
+		mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+			if bot != nil {
+				botAvatar(c, bot.Icon, bot.Color, 18)
+			}
+			mui.Text(c, botName).FontSize(11).TextColor(tk.TextSecondary).Shrink(0)
+			if task.ReadOnly {
+				display.Text(c, "只读", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+			}
+			if task.Isolation == app.TeamIsolationCopy {
+				display.Text(c, "项目副本", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+			}
+			if task.Elapsed > 0 {
+				display.Text(c, "用时 "+formatElapsed(task.Elapsed), display.TextProps{
+					Type: display.TextSecondary, FontSize: 11,
+				})
+			}
+			mui.Spacer(c)
+			if strings.TrimSpace(task.Result) != "" {
+				if action.Button(c, "复制结果", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+					c.WriteClipboard(task.Result)
+					feedback.ShowToast(c, feedback.ToastProps{Title: "任务结果已复制", Type: feedback.ToastSuccess})
+				}
+			}
+			if task.Status == app.TeamTaskQueued || task.Status == app.TeamTaskRunning {
+				if action.Button(c, "取消任务", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+					if _, err := u.App.CancelTeamTaskByUser(team.ID, task.ID); err != nil {
+						feedback.ShowToast(c, feedback.ToastProps{Title: "取消失败", Description: err.Error(), Type: feedback.ToastError})
+					} else {
+						feedback.ShowToast(c, feedback.ToastProps{Title: "任务已取消", Type: feedback.ToastInfo})
+					}
+				}
+			}
+			if task.SessionID != 0 {
+				if action.Button(c, "查看 #"+strconv.Itoa(task.ID), action.ButtonProps{
+					Size: theme.Small, Variant: action.Text,
+				}).Clicked() {
+					u.App.SelectSession(task.SessionID)
+					u.teamBoardUp = false
+					u.teamOverviewUp = false
+				}
+			}
+		})
+		if preview := teamTaskTextPreview(task.Result); preview != "" {
+			display.Text(c, "结果："+preview, display.TextProps{
+				Type: display.TextSecondary, FontSize: 11, Rows: 2,
+			})
+		}
+		if task.Error != "" {
+			display.Text(c, "原因："+app.Clip(task.Error, 180), display.TextProps{
+				Type: display.TextSecondary, FontSize: 11, Rows: 2,
+			})
+		}
+		if task.MergeStatus == app.TeamMergeApplied {
+			display.Text(c, "改动已应用回基准工作区。", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+		}
+		if task.MergeStatus == app.TeamMergeConflict || len(task.Conflicts) > 0 || len(task.MergeConflicts) > 0 {
+			paths := append(append([]string(nil), task.Conflicts...), task.MergeConflicts...)
+			display.Text(c, "冲突："+app.Clip(strings.Join(paths, ", "), 180), display.TextProps{
+				Type: display.TextSecondary, FontSize: 11, Rows: 2,
+			})
+		}
+		if len(task.OutOfScope) > 0 {
+			display.Text(c, "写集外："+app.Clip(strings.Join(task.OutOfScope, ", "), 180), display.TextProps{
+				Type: display.TextSecondary, FontSize: 11, Rows: 2,
+			})
+		}
+	})
+}
+
+func teamTaskHasConflict(task *app.TeamTask) bool {
+	return task != nil && (task.MergeStatus == app.TeamMergeConflict ||
+		len(task.Conflicts) > 0 || len(task.MergeConflicts) > 0)
+}
+
+// teamTaskTextPreview 把结果/原因压成最多两行的单行摘要；换行和连续空白折叠掉。
+func teamTaskTextPreview(s string) string {
+	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+	if s == "" {
+		return ""
+	}
+	if r := []rune(s); len(r) > 180 {
+		return string(r[:179]) + "…"
+	}
+	return s
+}
+
+func teamTaskStatusTag(status string) display.TagColor {
+	switch status {
+	case app.TeamTaskRunning:
+		return display.TagProcessing
+	case app.TeamTaskQueued:
+		return display.TagInfo
+	case app.TeamTaskDone:
+		return display.TagSuccess
+	case app.TeamTaskFailed:
+		return display.TagError
+	case app.TeamTaskTimeout:
+		return display.TagWarning
+	default:
+		return display.TagGray
+	}
+}

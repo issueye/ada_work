@@ -105,7 +105,7 @@ plugins/<id>/
   「插件入口」一节，不在机器人/会话列表里）、`composer.action`、`chat.header`、
   `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层）、
   **`panel.right`（右侧信息栏卡片）**、**`page.main`（整页）**、**`drawer.right`（右侧抽屉）**，
-  **`message.renderer`（消息级渲染，见下）**，
+  **`message.renderer`（消息级渲染，见下）**、**`chat.overlay.top_right`（对话消息区右上角浮动卡）**，
   以及输入框上方浮动区的 `composer.above.left` / `composer.above.center` /
   `composer.above.right`（同一行左/中/右三段）与 `composer.above.row`（整行，独占一行）。
 
@@ -116,13 +116,20 @@ plugins/<id>/
 右上角的开关可以把整栏收起，收起后插件卡一起隐藏。适合「一直能看到的小结/状态」；
 需要交互的仍应走抽屉或弹窗。
 
-任务面板（`todo-panel`）就是这一栏的普通一员（`order=10`），不再是专用点位。
-
 - 宿主给卡片的内容宽度是 240（栏宽 262 减左右各 12 的内边距），插件应让卡**填满该
   宽度**（`width="100%"` 或 `fill-x`），不要写死宽度，否则右侧会参差不齐。
 - **没有内容时请让组件自己整卡不渲染**（如任务面板按 `total > 0` 判断）。宿主不会
   替任何插件判断「你该不该显示」——它只按槽位有没有视图决定画不画这一栏。
 - 一个插件最多一张卡；要多张就拆成多个插件，或在卡内自己分区。
+
+### 对话消息区右上角浮动卡（`chat.overlay.top_right`）
+
+这个槽位把插件卡浮在消息区右上角（`Attach`，不占布局）：不挤动 transcript 与输入框，
+也不是右侧能力栏的一部分。宿主给浮卡的宽度是 288，内容由插件按 `width="100%"` 填满。
+能力栏默认收起时，浮卡仍要照常出现。
+
+任务面板（`todo-panel`）使用这个槽位，并在没有计划时整卡不渲染；它是浮动卡，不是
+`panel.right` 的卡。
 
 ### 消息级渲染（`message.renderer`）
 

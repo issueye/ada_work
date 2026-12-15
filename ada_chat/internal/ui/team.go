@@ -652,75 +652,15 @@ func (u *UI) teamRemoveDialog(c *mui.Context) {
 // teamBoardDialog 是团队行的「任务板」：列出任务、状态、执行者，点击进任务会话。
 // teamBoardDialog 同样在关闭时继续调用 Modal，让任务板也能淡出。
 func (u *UI) teamBoardDialog(c *mui.Context) {
-	tk := theme.TokensOf(c)
 	team := u.App.TeamByID(u.teamBoardID)
 	if team == nil {
 		u.teamBoardUp = false
 		return
 	}
 	ok := feedback.Modal(c, &u.teamBoardUp, feedback.ModalProps{
-		Title: "任务板 · " + team.Name, Width: 720, NoFooter: true,
+		Title: "任务板 · " + team.Name, Width: 760, NoFooter: true,
 	}, func() {
-		tasks := u.App.TeamTaskList(team.ID, "", 0)
-		counts := u.App.TeamTaskCounts(team.ID)
-		if len(tasks) == 0 {
-			display.Empty(c, display.EmptyProps{
-				Icon: lucide.ListChecks(), Title: "还没有任务",
-				Description: "在 leader 会话里让 leader 指派任务，或等团队任务接入后自动出现。",
-			})
-			return
-		}
-		bits := make([]string, 0, 6)
-		for _, key := range []string{"queued", "running", "done", "failed", "canceled", "timeout"} {
-			if counts[key] > 0 {
-				bits = append(bits, teamTaskStatusLabel(key)+" "+strconv.Itoa(counts[key]))
-			}
-		}
-		mui.Text(c, strings.Join(bits, " · ")).FontSize(11).TextColor(tk.TextSecondary)
-		mui.Scroll(c).Height(420).Children(func() {
-			mui.Column(c).Gap(4).Children(func() {
-				for i := len(tasks) - 1; i >= 0; i-- {
-					task := tasks[i]
-					botName := "?"
-					if b := u.App.BotByID(task.BotID); b != nil {
-						botName = b.Name
-					}
-					label := "#" + strconv.Itoa(task.ID) + " " + task.Title +
-						" · " + teamTaskStatusLabel(task.Status) + " · " + botName
-					if task.MergeStatus == app.TeamMergeConflict {
-						label += " · 冲突"
-					}
-					btn := action.Button(c, label, action.ButtonProps{Size: theme.Small})
-					if btn.Clicked() {
-						if task.SessionID != 0 {
-							u.App.SelectSession(task.SessionID)
-							u.teamBoardUp = false
-						}
-					}
-					if len(task.Conflicts) > 0 {
-						mui.Text(c, "冲突："+strings.Join(task.Conflicts, ", ")).
-							FontSize(10).TextColor(tk.Error).Margin(0, 4, 0, 2)
-					}
-					if len(task.OutOfScope) > 0 {
-						mui.Text(c, "写集外："+strings.Join(task.OutOfScope, ", ")).
-							FontSize(10).TextColor(tk.Warning).Margin(0, 0, 0, 2)
-					}
-					if task.Result != "" {
-						if action.Button(c, "复制结果", action.ButtonProps{Size: theme.Small}).Clicked() {
-							c.WriteClipboard(task.Result)
-							feedback.ShowToast(c, feedback.ToastProps{Title: "任务结果已复制", Type: feedback.ToastSuccess})
-						}
-					}
-					if task.Status == app.TeamTaskQueued || task.Status == app.TeamTaskRunning {
-						if action.Button(c, "取消任务", action.ButtonProps{Size: theme.Small}).Clicked() {
-							if _, err := u.App.CancelTeamTaskByUser(team.ID, task.ID); err != nil {
-								feedback.ShowToast(c, feedback.ToastProps{Title: "取消失败", Description: err.Error(), Type: feedback.ToastError})
-							}
-						}
-					}
-				}
-			})
-		})
+		u.teamTaskBoard(c, team, 500)
 	})
 	if ok {
 		u.teamBoardUp = false
@@ -826,42 +766,7 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 			})
 		})
 	case 2:
-		tasks := u.App.TeamTaskList(team.ID, "", 0)
-		counts := u.App.TeamTaskCounts(team.ID)
-		if len(tasks) == 0 {
-			display.Empty(c, display.EmptyProps{
-				Icon: lucide.ListChecks(), Title: "还没有任务",
-				Description: "在 leader 会话里让 leader 用 team_assign 指派任务。",
-			})
-			return
-		}
-		bits := make([]string, 0, 6)
-		for _, key := range []string{"queued", "running", "done", "failed", "canceled", "timeout"} {
-			if counts[key] > 0 {
-				bits = append(bits, teamTaskStatusLabel(key)+" "+strconv.Itoa(counts[key]))
-			}
-		}
-		mui.Text(c, strings.Join(bits, " · ")).FontSize(11).TextColor(tk.TextSecondary)
-		mui.Scroll(c).Height(380).Children(func() {
-			mui.Column(c).Gap(4).Children(func() {
-				for i := len(tasks) - 1; i >= 0; i-- {
-					task := tasks[i]
-					botName := "?"
-					if b := u.App.BotByID(task.BotID); b != nil {
-						botName = b.Name
-					}
-					label := "#" + strconv.Itoa(task.ID) + " " + task.Title +
-						" · " + teamTaskStatusLabel(task.Status) + " · " + botName
-					if task.MergeStatus == app.TeamMergeConflict {
-						label += " · 冲突"
-					}
-					if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && task.SessionID != 0 {
-						u.App.SelectSession(task.SessionID)
-						u.teamOverviewUp = false
-					}
-				}
-			})
-		})
+		u.teamTaskBoard(c, team, 380)
 	default:
 		leader := u.App.BotByID(team.LeaderID)
 		leaderName := "未指定（第一个组员自动成为 leader）"

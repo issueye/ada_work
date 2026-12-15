@@ -108,7 +108,7 @@ info, err := app.LoadPluginAt("examples/plugins/hello")
 `CompilePlugin(dir)` 同样自动选择「预编译/源码」;`ParseBuilt(uiDir)` 只做产物复原,
 宿主在需要自己控制编译时机时用。**随宿主二进制内置的组件包**用
 `app.LoadBuiltinPlugin(pkg, man)`(跳过签名/预编译信任,仍校验清单、槽位与组件冲突);
-它只适用于嵌入在宿主代码里的组件(如 ada_chat 的任务面板 `chat-todo`)。
+它只适用于宿主信任的内置组件(如 ada_chat 的任务面板 `todo-panel`)。
 公开类型:`PluginInfo`、`SlotView`、`PluginStats`、`PluginTrust`。
 `CompileDir` / `CompilePlugin` / `PluginDigest` / `ParseBuilt` 让宿主**不必** import `internal/*`。
 
@@ -168,7 +168,8 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 
 宿主也可以注册自己的扩展点位;ada_chat 目前有 `panel.right`、`composer.stats`、
 `dialog.layer`、`composer.above.left` / `.center` / `.right` / `.row`(输入框上方浮动区,
-不占布局)、`message.renderer`(按消息挂实例,props 带 `messageId` / `role` / `review`)
+不占布局)、`message.renderer`(按消息挂实例,props 带 `messageId` / `role` / `review`)、
+`chat.overlay.top_right`(对话消息区右上角浮动卡,不占布局)
 与 `bot.menu`(机器人右键菜单项,选中后以同名事件把机器人摘要交给插件)。
 
 ### 自绘模态弹窗(宿主的常驻槽位)

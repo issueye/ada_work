@@ -18,6 +18,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	chatplugins "ada_chat/internal/plugins"
 )
 
 // 对话区是一条固定宽度的列，和 lobe-chat 在大窗口里保持一致。
@@ -53,6 +54,7 @@ func (u *UI) chatPanel(c *mui.Context) {
 					mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {
 						u.transcript(c, tk)
 						u.scrollToEndButton(c, tk)
+						u.chatTopRightOverlay(c)
 					})
 					u.composerArea(c, tk)
 				})
@@ -72,6 +74,23 @@ func (u *UI) welcomePanel(c *mui.Context, tk *theme.Tokens) {
 		if action.Button(c, "添加机器人", action.ButtonProps{Variant: action.Primary}).Clicked() {
 			u.openBotDialog()
 		}
+	})
+}
+
+// chatOverlayWidth 是消息区右上角浮动插槽的宽度；插件卡按 100% 填满它。
+const chatOverlayWidth float32 = 288
+
+// chatTopRightOverlay 把 chat.overlay.top_right 的插件视图浮在消息区右上角。
+// Attach 让它退出布局，不盖出占位、不挤动 transcript 与输入框；任务面板由
+// TodoCard 在没有计划时整卡不渲染，宿主不为它判断。
+func (u *UI) chatTopRightOverlay(c *mui.Context) {
+	if !u.hasPluginSlot(chatplugins.SlotChatOverlayTopRight) {
+		return
+	}
+	panel := mui.Column(c).Width(chatOverlayWidth).Shrink(0).
+		Attach(mui.AnchorTopRight, mui.AnchorTopRight).Margin(12, 12, 0, 0).ZIndex(2)
+	panel.Children(func() {
+		u.pluginSlot(c, chatplugins.SlotChatOverlayTopRight)
 	})
 }
 
@@ -347,11 +366,35 @@ func (u *UI) userMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 					mui.Text(c, m.Text).FontSize(14).LineHeight(1.5).TextColor(tk.Text)
 				})
 			}
-			display.Text(c, app.RelativeTime(c.Now(), m.At)+" · "+view.userName(u), display.TextProps{
-				Type: display.TextSecondary, FontSize: 11,
+			mui.Row(c).Gap(4).AlignItems(mui.Center).Children(func() {
+				display.Text(c, app.RelativeTime(c.Now(), m.At)+" · "+view.userName(u), display.TextProps{
+					Type: display.TextSecondary, FontSize: 11,
+				})
+				u.userMessageCopy(c, tk, m)
 			})
 		})
 	})
+}
+
+// userMessageCopy 是用户消息旁的小复制按钮。助手消息的复制在 messageActions 里，
+// 用户气泡原本只有正文与时间，发出的内容无法再次复制；用同样的剪贴板入口补上。
+func (u *UI) userMessageCopy(c *mui.Context, tk *theme.Tokens, m *app.Message) {
+	if strings.TrimSpace(m.Text) == "" {
+		return
+	}
+	b := mui.ButtonBase(c).Label("复制消息").Size(22, 22).Center().Radius(tk.BorderRadiusSM).
+		Cursor(mui.CursorPointer)
+	if b.Hovered() {
+		b.Background(tk.FillTertiary)
+	}
+	b.Children(func() {
+		mui.Icon(c, lucide.Copy()).FontSize(12).TextColor(tk.TextTertiary)
+	})
+	overlay.Tooltip(c, b, "复制消息", overlay.TooltipProps{})
+	if b.Clicked() {
+		c.WriteClipboard(m.Text)
+		feedback.ShowToast(c, feedback.ToastProps{Title: "已复制到剪贴板", Type: feedback.ToastSuccess})
+	}
 }
 
 func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {

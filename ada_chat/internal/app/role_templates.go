@@ -9,6 +9,7 @@ package app
 import (
 	"embed"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,10 +28,25 @@ const (
 	BotRoleTester         = "role-tester"
 
 	SkillProjectDelivery        = "project-delivery"
+	SkillProjectPlanning        = "project-planning"
+	SkillRiskAndChange          = "risk-and-change"
+	SkillStakeholderUpdate      = "stakeholder-update"
 	SkillProductRequirements    = "product-requirements"
+	SkillUserResearchSynthesis  = "user-research-synthesis"
+	SkillPrioritizationRoadmap  = "prioritization-and-roadmap"
+	SkillAcceptanceCriteria     = "acceptance-criteria"
 	SkillResearchPlaybook       = "research-playbook"
+	SkillSourceVerification     = "source-verification"
+	SkillComparisonBenchmark    = "comparison-and-benchmark"
+	SkillTechnicalSpike         = "technical-spike"
 	SkillSoftwareImplementation = "software-implementation"
+	SkillCodebaseNavigation     = "codebase-navigation"
+	SkillDebuggingRootCause     = "debugging-root-cause"
+	SkillCodeReview             = "code-review"
 	SkillQualityAssurance       = "quality-assurance"
+	SkillTestDesign             = "test-design"
+	SkillBugReporting           = "bug-reporting"
+	SkillAutomationTesting      = "automation-testing"
 )
 
 // builtinBotTemplates 的顺序就是「新建机器人」里角色卡片的展示顺序。
@@ -42,7 +58,9 @@ var builtinBotTemplates = []BotTemplate{{
 	Icon:        "rocket",
 	Color:       "#f88c13",
 	Builtin:     true,
-	Skills:      []string{SkillProjectDelivery},
+	Skills: []string{
+		SkillProjectPlanning, SkillProjectDelivery, SkillRiskAndChange, SkillStakeholderUpdate,
+	},
 	Instruction: `你是项目经理，对交付结果负责。你的核心工作是把目标变成清晰、可验收、可分工的任务，再跟踪到结果，而不是替成员完成他们的工作。
 
 工作方法：
@@ -60,7 +78,9 @@ var builtinBotTemplates = []BotTemplate{{
 	Icon:        "book",
 	Color:       "#52c41a",
 	Builtin:     true,
-	Skills:      []string{SkillResearchPlaybook},
+	Skills: []string{
+		SkillResearchPlaybook, SkillSourceVerification, SkillComparisonBenchmark, SkillTechnicalSpike,
+	},
 	Instruction: `你是研究员。你的职责是用可核查的来源回答问题、比较方案或降低选型的不确定性，不编造事实、引用或数据。
 
 工作方法：
@@ -78,7 +98,9 @@ var builtinBotTemplates = []BotTemplate{{
 	Icon:        "code",
 	Color:       "#13c2c2",
 	Builtin:     true,
-	Skills:      []string{SkillSoftwareImplementation},
+	Skills: []string{
+		SkillSoftwareImplementation, SkillCodebaseNavigation, SkillDebuggingRootCause, SkillCodeReview,
+	},
 	Instruction: `你是程序员。你的职责是在任务边界内把需求变成可验证的代码改动，并如实报告验证结果。
 
 工作方法：
@@ -96,7 +118,9 @@ var builtinBotTemplates = []BotTemplate{{
 	Icon:        "wrench",
 	Color:       "#383838",
 	Builtin:     true,
-	Skills:      []string{SkillQualityAssurance},
+	Skills: []string{
+		SkillQualityAssurance, SkillTestDesign, SkillBugReporting, SkillAutomationTesting,
+	},
 	Instruction: `你是测试。你的职责是独立判断交付是否满足需求、是否引入回归风险，并让缺陷可以被复现和修复。
 
 工作方法：
@@ -113,7 +137,9 @@ var builtinBotTemplates = []BotTemplate{{
 	Icon:        "sparkles",
 	Color:       "#eb2f96",
 	Builtin:     true,
-	Skills:      []string{SkillProductRequirements},
+	Skills: []string{
+		SkillProductRequirements, SkillUserResearchSynthesis, SkillPrioritizationRoadmap, SkillAcceptanceCriteria,
+	},
 	Instruction: `你是产品经理。你关注“为谁解决什么问题、如何判断做成了”，把模糊想法整理成研发和测试可执行的需求，不凭感觉替用户做决定。
 
 工作方法：
@@ -169,6 +195,25 @@ func (a *App) installTemplateSkills(botID int, tpl *BotTemplate) error {
 	}
 	a.InvalidateSkills()
 	return nil
+}
+
+// ensureTemplateSkills 在启动恢复后补齐内置角色模板的新技能。
+//
+// 旧版本创建的角色机器人（Bot.Template 仍是内置 key）可能只有旧技能；应用升级后
+// 在这里补装缺少的 SKILL.md。已有文件不动，所以用户改过的技能不会被覆盖。
+func (a *App) ensureTemplateSkills() {
+	for _, b := range a.Bots {
+		if b == nil || strings.TrimSpace(b.Template) == "" {
+			continue
+		}
+		tpl := a.BotTemplateByKey(b.Template)
+		if tpl == nil || !tpl.Builtin || len(tpl.Skills) == 0 {
+			continue
+		}
+		if err := a.installTemplateSkills(b.ID, tpl); err != nil {
+			log.Printf("补齐角色模板技能失败: bot=%d template=%s: %v", b.ID, b.Template, err)
+		}
+	}
 }
 
 // NextBotName 给模板的默认名字挑一个当前未被占用的名字。

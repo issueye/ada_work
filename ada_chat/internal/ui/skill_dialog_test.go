@@ -44,7 +44,12 @@ func skillDialogApp(t *testing.T) (*app.App, *mui.Tester) {
 	tt := mui.NewTester(u.Root, 1180, 860)
 	tt.Frame()
 
-	// 能力面板默认展开,「新建技能」是它的标题栏图标。
+	// 能力面板默认收起；先展开，再点它的标题栏图标「新建技能」。
+	if err := tt.Click("展开能力栏"); err != nil {
+		t.Fatalf("展开能力栏失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
 	if err := tt.Click("新建技能"); err != nil {
 		t.Fatalf("打开新建技能失败: %v", err)
 	}

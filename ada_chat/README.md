@@ -319,13 +319,7 @@ ada_chat/
 │   │   ├── keeper.go           # 保活:期望运行集合、退避/熔断、崩溃后自动重启
 │   │   └── bot.go              # agent 环境契约
 │   ├── plugins/                # 插件宿主(ada_t):槽位、能力白名单、信任、发现根
-│   │   ├── builtin.go          # 内置 UI 插件的嵌入清单/源码装载(plugin.Parse + CompileSource)
-│   │   ├── builtin/            # 内置 UI 插件:每个目录 = plugin.json + 组件 .aui(随二进制嵌入)
-│   │   │   ├── todo-panel/    # 任务面板:panel.right、host.todo.get、todo 事件
-│   │   │   ├── chat-usage/     # 用量:composer.stats、host.usage.get、上下文上限归一
-│   │   │   ├── chat-mcp/       # MCP 管理:dialog.layer、读写家目录 mcp.json、host.mcp.*
-│   │   │   ├── chat-task/      # 工作区任务:bot.menu + dialog.layer、host.task.get
-│   │   │   └── chat-ask/       # 提问表单:dialog.layer、host.ask.pending/answer/cancel
+│   │   ├── builtin.go          # 内置 UI 插件从 ada_go/plugins/<分类>/<id>/ 磁盘装载(清单与组件单一副本)
 │   │   ├── todo.go             # 任务面板插件的数据侧(host.todo.get、todo 事件)
 │   │   ├── usage.go            # 用量插件的数据侧(host.usage.get、usage 事件)
 │   │   ├── mcp.go              # MCP 配置读写(家目录 mcp.json)与 host.mcp.get/save/test
@@ -513,16 +507,22 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
   `host.mcp.test` 读写，不自己注册工具。
 - **任务面板**：agent 的计划走 `control.Update` 的 `plugin:plan/updated` 更新，写进会话的 `Todo`（随 `state.json` 持久化；
   `session.load` 恢复成功时保留，新 agent 会话才清空），
-  显示在右侧悬浮信息栏的最上方（能力面板之上）。面板**由内置 UI 插件 `chat-todo` 渲染**
-  （`builtin/chat-todo/TodoCard.aui` 随二进制嵌入，启动时编译并走 ada_t 的槽位/能力白名单），宿主只通过
-  `host.todo.get` 与 `todo` 事件提供数据；与能力面板**同宽（238）**、沿用同一套标题与列表排版，
-  默认展开，折叠后只留一条「任务 1/2」的窄条，按会话记住折叠状态；
-- **右上角悬浮能力面板**：统计当前机器人有多少**工具 / 技能 / 插件**，位于任务面板下方、
-  与它同宽。工具与插件来自 agent 在 `hello` 结果里的 `caps`（进程一就绪就能显示；非 ada
+  由内置 UI 插件 `todo-panel` 渲染在对话消息区右上角的浮动槽位 `chat.overlay.top_right`
+  （`TodoCard.aui` 在 `ada_go/plugins/ui/todo-panel/`，随包编译并走 ada_t 的槽位/能力白名单）。
+  卡片不进布局、不占能力栏，不能挤动消息与输入框；宿主只通过 `host.todo.get` 与 `todo`
+  事件提供数据。没有计划时整卡不渲染，有步骤时默认展开，折叠后只留「任务 1/2」窄条，
+  按会话记住折叠状态；
+- **能力栏**：对话区右侧可收起的「能力」栏，**默认收起**，标题栏右上角的开关展开后显示。
+  工具与插件来自 agent 在 `hello` 结果里的 `caps`（进程一就绪就能显示；非 ada
   agent 显示「—」而不是假的 0）。技能由 ada_chat 扫描项目目录 `skills/`、`.ada/skills/`、组与机器人家目录
   （每个含 `SKILL.md` 的目录算一个，与 ada_go 的 skill-helper 同约定；自定义 `roots` 的 preset 暂不统计）。
-  整条信息栏贴住对话区右上角（`Attach` 不进布局，不挤动消息与输入框），三个类目可以展开名字列表，
-  点标题右侧箭头可收缩成一行「工具 N · 技能 M · 插件 K」，再点恢复；刷新按钮重新扫描技能；
+  三个类目可以展开名字列表，点标题右侧箭头收起/展开；刷新按钮重新扫描技能，标题栏仍保留
+  「新建技能」入口；
+- **复制消息**：助手回复仍用消息操作里的「复制回复」；用户发出的文字在气泡下方时间旁提供
+  「复制消息」按钮，点击后整段原文进入剪贴板。
+- **项目组任务板**：任务按状态分组（进行中 / 排队 / 完成 / 失败 / 超时 / 取消），每条任务
+  用卡片显示标题、执行者、只读/副本标记、耗时和结果摘要；「查看 #id」打开任务会话，
+  「复制结果」复制完整结果，「取消任务」只出现在排队或进行中的卡片上。
 - **定时任务**：侧栏底部「插件」面板 →「定时任务」打开管理面板（列表 / 新增 / 立即运行 / 启停 / 删除）。
   任务写入机器人家目录的 `data/schedules.json`，与 agent 的 `schedule_create` / `schedule_list` /
   `schedule_delete` / `schedule_toggle` **共用同一份清单**（agent 建的任务会出现在面板里）。
@@ -576,8 +576,9 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
 - **信任**：优先读安装根的 `index.json`（`ada install` 写出的 trust/signed/digest），直接采信安装期验签结论；
   没有索引的根退化为开发模式：`ADA_CHAT_PLUGIN_KEYS` 指向 `{ "keyId": {"public": "<base64>"} }` 时才要求预编译产物 +
   `plugin.sig.json` 签名，`ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名；两者都没有 = 允许源码，日志会标注。
-- **内置任务面板插件**：`todo-panel`（`kind:"ui"`，槽位 `panel.right`，能力 `host.todo.get`；没有计划时整卡不渲染）
-  在宿主启动时装载，随二进制发布，不经过签名/安装根；清单与组件在 `internal/plugins/builtin/chat-todo/`。
+- **内置任务面板插件**：`todo-panel`（`kind:"ui"`，槽位 `chat.overlay.top_right`，能力 `host.todo.get`；
+  没有计划时整卡不渲染，默认能力栏收起也不影响它）在宿主启动时装载，随二进制发布，不经过签名/安装根；
+  清单与组件在 `ada_go/plugins/ui/todo-panel/`。
 - **内置消息总线面板**：`bus-panel`（`kind:"ui"`，槽位 `dialog.layer`，能力 `host.bus.list` /
   `host.bus.publish` / `host.bus.subscribe` / `host.bus.unsubscribe` / `host.bus.poll`）
   随宿主启动装载；插件抽屉点「消息总线」图标打开（`dialog.layer` 面板在宿主的 `openByEvent`

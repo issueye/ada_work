@@ -38,6 +38,7 @@ var slots = []string{
 	plugin.SlotSidebarItem,
 	plugin.SlotComposerAction,
 	plugin.SlotChatHeader,
+	SlotChatOverlayTopRight,
 	plugin.SlotSettingsTab,
 	plugin.SlotCommand,
 	SlotComposerAboveLeft,
@@ -63,6 +64,10 @@ const SlotPageMain = "page.main"
 // 与宿主自己的子代理抽屉同一形态。适合「一边看主对话一边浏览」的场景
 // (日志、文件树、任务详情)。同一时刻只允许一个插件占着它。
 const SlotDrawerRight = "drawer.right"
+
+// SlotChatOverlayTopRight 是对话消息区右上角的浮动插槽：插件卡不占布局、
+// 不挤动消息与输入框，适合任务进度这类需要一直看见但不该混进能力栏的小卡。
+const SlotChatOverlayTopRight = "chat.overlay.top_right"
 
 // 插件请求宿主切页/开抽屉的事件名。插件用 ctx.emitHost(name) 发出,
 // 宿主只认发件人自己的槽位——A 插件不能替 B 插件开抽屉。

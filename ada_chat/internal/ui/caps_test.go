@@ -52,6 +52,16 @@ func capsApp(t *testing.T) (*app.App, *mui.Tester) {
 	return a, tt
 }
 
+// expandCaps 点开默认收起的能力栏；涉及栏内清单的用例先调用它。
+func expandCaps(t *testing.T, tt *mui.Tester) {
+	t.Helper()
+	if err := tt.Click("展开能力栏"); err != nil {
+		t.Fatalf("展开能力栏失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+}
+
 // TestCapsSidebarListsAndCollapses 守住右侧能力栏:工具/插件来自 agent 报告的能力
 // 清单,技能来自工作区扫描;明细直接列在栏里,标题栏右上角的开关收起整栏。
 //
@@ -61,6 +71,14 @@ func capsApp(t *testing.T) (*app.App, *mui.Tester) {
 func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	_, tt := capsApp(t)
 
+	// 默认收起：只留标题栏上的「展开能力栏」，不占对话宽度、也不显示明细。
+	if _, ok := tt.Find("能力"); ok {
+		t.Fatal("能力栏默认应处于收起状态")
+	}
+	if _, ok := tt.Find("展开能力栏"); !ok {
+		t.Fatalf("收起时标题栏右上角应有展开开关\n文本: %v", tt.Texts())
+	}
+	expandCaps(t, tt)
 	for _, want := range []string{
 		"能力", "工具", "技能", "插件",
 		"read_file", "shell_exec", "skill_list",
@@ -117,6 +135,7 @@ func TestCapsSidebarListsAndCollapses(t *testing.T) {
 // 私有技能只在这个机器人身上生效,这一点比描述更该先看到。
 func TestCapsSidebarSkillScope(t *testing.T) {
 	a, tt := capsApp(t)
+	expandCaps(t, tt)
 	dir := filepath.Join(a.BotSkillDir(1), "only-mine")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -140,6 +159,7 @@ func TestCapsSidebarSkillScope(t *testing.T) {
 // 收起「技能」后只剩标题与数量,工具与插件不受影响,整栏也还在。
 func TestCapsSectionCollapses(t *testing.T) {
 	_, tt := capsApp(t)
+	expandCaps(t, tt)
 
 	if err := tt.Click("技能"); err != nil {
 		t.Fatalf("点技能类目失败: %v", err)
@@ -180,6 +200,7 @@ func TestCapsSidebarUnknownWithoutAgent(t *testing.T) {
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
+	expandCaps(t, tt)
 	if _, ok := tt.Find("—"); !ok {
 		t.Fatalf("没有能力清单时工具/插件应显示「—」\n文本: %v", tt.Texts())
 	}
@@ -212,6 +233,7 @@ func TestCapsSectionScrollsInside(t *testing.T) {
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
+	expandCaps(t, tt)
 
 	// 40 个工具按每行约 21 DIP 算要 800 多,不限高时「插件」会被挤到窗口外。
 	pluginHead, ok := tt.Find("插件")

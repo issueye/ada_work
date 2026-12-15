@@ -221,7 +221,8 @@ type UI struct {
 	archiveOpen bool
 	// pending 是列表行发起的改动，等列表建完再执行。
 	pending func()
-	// capsOpen 是对话区右侧「能力」栏的展开状态;默认展开,开关在标题栏右上角。
+	// capsOpen 是对话区右侧「能力」栏的展开状态；默认收起，把宽度让给对话，
+	// 开关在标题栏右上角，需要时再展开。
 	capsOpen bool
 	// capsLists 按类目(工具/技能/插件)保存明细的展开状态;默认都展开。
 	capsLists map[string]*bool
@@ -263,7 +264,6 @@ func New(a *app.App) *UI {
 		settings:      form.New(a.Prefs),
 		botDraft:      app.Bot{Workspace: a.Workspace},
 		activeID:      a.ActiveID,
-		capsOpen:      true,
 		imageCache:    map[string]*mui.Bitmap{},
 		botExpanded:   map[int]bool{},
 		botCollapsed:  map[int]bool{},

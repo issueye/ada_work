@@ -40,18 +40,36 @@ func TestBuiltinRoleTemplates(t *testing.T) {
 		if found.Permission != PermissionWorkspace {
 			t.Fatalf("%s 应默认工作区修改权限,实际 %q", name, found.Permission)
 		}
-		if len(found.Skills) == 0 {
-			t.Fatalf("%s 应有配套技能", name)
+		if len(found.Skills) < 4 {
+			t.Fatalf("%s 应有至少 4 个配套技能,实际 %d", name, len(found.Skills))
 		}
+		seenSkills := map[string]bool{}
 		for _, id := range found.Skills {
+			if seenSkills[id] {
+				t.Fatalf("%s 的技能 %s 重复", name, id)
+			}
+			seenSkills[id] = true
 			raw, err := roleSkillFiles.ReadFile("role_skills/" + id + "/SKILL.md")
 			if err != nil {
 				t.Fatalf("%s 的技能 %s 未嵌入: %v", name, id, err)
 			}
-			if !strings.Contains(string(raw), "\nname:") || !strings.Contains(string(raw), "\ndescription:") {
+			if !strings.Contains(string(raw), "\nname:") || !strings.Contains(string(raw), "\ndescription:") ||
+				len(strings.TrimSpace(string(raw))) < 120 {
 				t.Fatalf("%s 的技能 %s 缺少 frontmatter", name, id)
 			}
 		}
+	}
+	all := map[string]bool{}
+	for _, tpl := range list {
+		for _, id := range tpl.Skills {
+			if all[id] {
+				t.Fatalf("技能 %s 被多个角色重复引用", id)
+			}
+			all[id] = true
+		}
+	}
+	if len(all) != 20 {
+		t.Fatalf("应有 20 个互不重复的角色技能,实际 %d", len(all))
 	}
 	for _, tpl := range list {
 		if a := (&App{}).BotTemplateByKey(tpl.Key); a == nil {
@@ -114,6 +132,40 @@ func TestBuiltinRoleTemplateThroughBotOps(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.BotSkillDir(bot.ID), SkillQualityAssurance, "SKILL.md")); err != nil {
 		t.Fatalf("bot_add 应安装配套技能: %v", err)
+	}
+}
+
+// TestEnsureTemplateSkillsBackfillsExistingBot 守住旧版本创建的角色机器人：
+// 升级后启动补齐新技能，但已经存在的技能不覆盖。
+func TestEnsureTemplateSkillsBackfillsExistingBot(t *testing.T) {
+	a := roleTemplateTestApp(t)
+	b, _, err := a.applyTemplate(Bot{Workspace: t.TempDir()}, BotRoleProgrammer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Name = "老程序员"
+	bot, err := a.AddBot(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 模拟旧版本：只保留一个技能，并模拟用户改过它的内容。
+	kept := filepath.Join(a.BotSkillDir(bot.ID), SkillSoftwareImplementation, "SKILL.md")
+	if err := os.WriteFile(kept, []byte("---\nname: 我的版本\ndescription: 自定义\n---\n用户修改\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{SkillCodebaseNavigation, SkillDebuggingRootCause, SkillCodeReview} {
+		if err := os.RemoveAll(filepath.Join(a.BotSkillDir(bot.ID), id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.ensureTemplateSkills()
+	skills := a.SkillsForBot(bot)
+	if len(skills) != 4 {
+		t.Fatalf("启动补齐后应有 4 个角色技能，实际 %d: %+v", len(skills), skills)
+	}
+	raw, err := os.ReadFile(kept)
+	if err != nil || !strings.Contains(string(raw), "用户修改") {
+		t.Fatalf("已有技能不应被覆盖: %v", err)
 	}
 }
 

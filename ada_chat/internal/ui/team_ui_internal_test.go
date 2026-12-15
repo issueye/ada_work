@@ -287,11 +287,14 @@ func TestTeamBoardShowsTasksAndOpensSession(t *testing.T) {
 	if _, ok := tt.Find("任务板 · 前端组"); !ok {
 		t.Fatal("应显示任务板弹窗")
 	}
-	if _, ok := tt.Find("#9 修复登录页 · 完成 · 小B"); !ok {
-		t.Fatal("任务板应显示任务行")
+	if _, ok := tt.Find("修复登录页"); !ok {
+		t.Fatal("任务板应显示任务标题")
+	}
+	if !tt.HasText("已修复") {
+		t.Fatal("已完成任务应显示结果摘要")
 	}
 	teamShot(t, tt, "team-board.png")
-	if err := tt.Click("#9 修复登录页 · 完成 · 小B"); err != nil {
+	if err := tt.Click("查看 #9"); err != nil {
 		t.Fatalf("点任务失败: %v", err)
 	}
 	tt.Frame()
