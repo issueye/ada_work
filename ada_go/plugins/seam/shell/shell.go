@@ -31,6 +31,8 @@ const (
 	MaxChunkBytes  = 64 << 10
 	// SessionStderrBytes 是会话保留的 stderr 尾部上限:失败诊断只要尾部,不攒整包。
 	SessionStderrBytes = 4 << 10
+	// NoIdleTimeout 只对 Open 有意义:长期交互式子进程(如 MCP stdio server)不设空闲上限。
+	NoIdleTimeout = time.Duration(-1)
 )
 
 // Path 是虚拟路径(与 seam/fs 同一路径空间):/workspace/...、/tmp/...。
@@ -50,7 +52,7 @@ type Command struct {
 	Dir       Path
 	Stdin     []byte
 	Env       map[string]string
-	Timeout   time.Duration // 0 = DefaultTimeout
+	Timeout   time.Duration // 0 = DefaultTimeout;Open 可传 NoIdleTimeout 取消空闲上限
 	Shell     bool          // 默认 false;true 需要 policy 显式允许
 	ShellArgs []string
 }

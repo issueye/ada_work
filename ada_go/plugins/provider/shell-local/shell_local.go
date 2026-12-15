@@ -410,14 +410,12 @@ func withinDir(root, target string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-// buildEnv 只允许受管变量与 ADA_* 前缀的变量。
+// buildEnv 的宿主快照只包含受管变量与 ADA_* 前缀;调用方显式传入的键值
+// 只作用于本次命令(值由调用方负责,不会把宿主未受管变量带进来)。
 func (s *Shell) buildEnv(extra map[string]string) ([]string, error) {
 	values := s.env.Snapshot()
 	if len(extra) > 0 {
 		for k, v := range extra {
-			if !s.env.allowed(k) {
-				return nil, seamshell.Invalid(fmt.Sprintf("shell-local: 环境变量 %q 不在白名单", k))
-			}
 			// 注入键也走归一化,避免同一变量以两种大小写同时进入子进程。
 			values[envNameCanonical(k)] = v
 		}
@@ -518,11 +516,6 @@ func (e *managedEnv) ensureWindowsDefaults() {
 		e.values["PATHEXT"] = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"
 		e.names["PATHEXT"] = true
 	}
-}
-
-func (e *managedEnv) allowed(name string) bool {
-	key := envNameCanonical(name)
-	return e.names[key] || strings.HasPrefix(key, "ADA_")
 }
 
 func (e *managedEnv) Get(name string) (string, bool) {

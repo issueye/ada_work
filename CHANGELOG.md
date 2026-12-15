@@ -7,6 +7,20 @@
 
 ## 未发布
 
+### 改造：tool/mcp-client 改为 TS 实现（补齐交互式 shell 会话、ada:env 与配置读取）
+
+- `ada_jsrt/jsrt` 新增 `Host.ShellSession`（`__adaHost.shellSession`,Promise 异步）与
+  `Host.EnvExpand`（`__adaHost.envExpand`）；bridge 注入 `ada:shell.open(program, args, options)`
+  与 `ada:env.expand(text)`，host 白名单新增 `env` 命名空间。
+- `shell-local`：`Command.Env` 的宿主快照仍只含受管变量，但允许调用方显式传入本次命令的键值
+  （TEMP/TMP/TMPDIR 仍锁定工作区 `.ada_tmp`）；`Open` 支持 `seamshell.NoIdleTimeout` 取消空闲上限；
+  Windows 下 `.cmd/.bat` 自动包进 `ComSpec /c`（npx 等可直接作为 stdio server）。
+- `platform/host/cli`：只把 mcp.json **文件本身**加入 fs 只读白名单，不放其所在目录。
+- `plugins/tool/mcp-client` 由 Go 改为 TS（保留 `ui/McpCard` 段）：保留 HTTP/SSE 传输、stdio 经
+  `ada:shell.open`、`${VAR}` 经 `ada:env.expand`、`enabled=false`/坏 server 跳过、工具名与结果映射；
+  从 Go 内置注册表移除。对等测试迁到 `bridge.TestMCP*`，并补 `TestMCPHeaderEnvExpand` 与 stdio 转发。
+- 验证：`go test ./platform/bridge ./plugins/provider/shell-local ./platform/host/cli`；`scripts/guard.ps1` 全绿。
+
 ### 修复：会话回顾总是「模型没有给出可解析的判定」
 
 - 原因：回顾调用把 `maxTokens` 设为 320，但兼容推理模型的思考 token 也计入这份预算。

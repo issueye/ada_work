@@ -51,7 +51,6 @@ import (
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
 	computerhelper "github.com/issueye/ada_go_v2/plugins/tool/computer-helper"
-	mcpclient "github.com/issueye/ada_go_v2/plugins/tool/mcp-client"
 )
 
 // Plugins 返回编译进宿主的内置 Go 插件注册表;第三方 Go 插件仍需宿主编译时注册,这里只放仓库内置的参考实现。
@@ -60,7 +59,6 @@ func Plugins() map[string]func() kernel.Plugin {
 		"seam-llm":        seamllm.Plugin,
 		"llm-replay":      replay.Plugin,
 		"llm-openai":      openai.Plugin,
-		"mcp-client":      mcpclient.Plugin,
 		"seam-prompts":    seamprompts.Plugin,
 		"seam-tools":      seamtools.Plugin,
 		"agent-loop":      agentloop.Plugin,

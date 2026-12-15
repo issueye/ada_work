@@ -28,10 +28,14 @@ func (s *Shell) Open(ctx context.Context, cmd seamshell.Command) (seamshell.Sess
 	if len(cmd.Stdin) > 0 {
 		return nil, seamshell.Invalid("shell-local: Open 不接受初始 stdin(交互式会话没有初始输入)")
 	}
-	return s.open(ctx, cmd)
+	noIdle := cmd.Timeout == seamshell.NoIdleTimeout
+	if noIdle {
+		cmd.Timeout = seamshell.MaxTimeout
+	}
+	return s.open(ctx, cmd, noIdle)
 }
 
-func (s *Shell) open(ctx context.Context, cmd seamshell.Command) (seamshell.Session, error) {
+func (s *Shell) open(ctx context.Context, cmd seamshell.Command, noIdle bool) (seamshell.Session, error) {
 	inv, err := s.prepare(ctx, cmd)
 	if err != nil {
 		return nil, err
@@ -43,6 +47,9 @@ func (s *Shell) open(ctx context.Context, cmd seamshell.Command) (seamshell.Sess
 		done:     make(chan struct{}),
 		stderr:   &tailBuffer{max: seamshell.SessionStderrBytes},
 		facts:    seamshell.Facts{Enforced: false, Backend: "none"},
+	}
+	if noIdle {
+		sess.idle = 0
 	}
 
 	command := exec.Command(inv.program, inv.args...)
@@ -252,6 +259,9 @@ func (s *session) touch() {
 //
 // 为什么不是总时长:交互式进程本来就活得久(ADR 0024 §2);总时长交给调用方 ctx。
 func (s *session) watchIdle() {
+	if s.idle <= 0 {
+		return
+	}
 	timer := time.NewTimer(s.idle)
 	defer timer.Stop()
 	for {

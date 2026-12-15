@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -509,6 +510,14 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	}
 	// 后台命令:job 状态挂在插件实例上,卸载时取消在跑的任务。
 	jobs := newJobManager(shellChain, ctx.Log().With("plugin", p.opts.Name))
+	// 交互式 shell 会话(ada:shell.open):随插件卸载终止全部子进程。
+	shellSessions := newShellSessionManager(shellChain)
+	applyOK := false
+	defer func() {
+		if !applyOK {
+			shellSessions.closeAll()
+		}
+	}()
 	var fsChain *seamfs.Chain
 	if v, ok := ctx.TryService("fs"); ok {
 		fsChain, _ = v.(*seamfs.Chain)
@@ -527,21 +536,72 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	// 插件私有 KV:进程内,随 fiber 卸载丢弃;持久化需要 storage seam。
 	store := newPluginStore()
 	modules := map[string]*moejs.Module{}
-	if shellChain != nil {
-		// run 保留旧契约(返回 stdout 字符串,非零退出抛错);exec 返回结构化结果,
-		// 让脚本工具可以自己决定非零退出、stderr 与截断如何呈现给模型。
-		m, cerr := moejs.Compile("ada:shell", `const host = globalThis.__adaHost;
+	// ada:shell 始终可导入:没有 shell 服务时调用返回明确错误;run 保留旧契约,
+	// exec 返回结构化结果,open 返回交互式会话(写/读/关闭)。
+	shellMod, cerr := moejs.Compile("ada:shell", `const host = globalThis.__adaHost;
 export function run(program, args, dir) { return host.shell(program, args, dir); }
 export function exec(program, args, dir, options) {
   return JSON.parse(host.shellExec(program, args, dir, JSON.stringify(options || {})));
 }
 export function platform() { return globalThis.__adaOS; }
+export function open(program, args, options) {
+  var opts = options || {};
+  var spec = {
+    program: String(program === undefined || program === null ? "" : program),
+    args: Array.isArray(args) ? args.map(String) : [],
+    dir: opts.dir ? String(opts.dir) : "",
+    env: opts.env && typeof opts.env === "object" ? opts.env : {},
+    timeoutMs: Number(opts.timeoutMs) || 0,
+    noIdleTimeout: !!opts.noIdleTimeout,
+  };
+  return host.shellSession("open", JSON.stringify(spec)).then(function (raw) {
+    var id = JSON.parse(raw).id;
+    return {
+      id: id,
+      write: function (data) {
+        return host.shellSession("write", JSON.stringify({ id: id, data: String(data === undefined || data === null ? "" : data) })).then(function (out) {
+          return JSON.parse(out).written;
+        });
+      },
+      read: function (options) {
+        var ro = options || {};
+        return host.shellSession("read", JSON.stringify({
+          id: id, maxBytes: Number(ro.maxBytes) || 0, timeoutMs: Number(ro.timeoutMs) || 0,
+        })).then(function (out) {
+          var r = JSON.parse(out);
+          return { data: Buffer.from(r.data || "", "base64"), eof: !!r.eof };
+        });
+      },
+      stderr: function () {
+        return host.shellSession("stderr", JSON.stringify({ id: id })).then(function (out) {
+          return JSON.parse(out).text || "";
+        });
+      },
+      kill: function () { return host.shellSession("kill", JSON.stringify({ id: id })).then(function () {}); },
+      close: function () { return host.shellSession("close", JSON.stringify({ id: id })).then(function () {}); },
+      wait: function (options) {
+        var wo = options || {};
+        return host.shellSession("wait", JSON.stringify({ id: id, timeoutMs: Number(wo.timeoutMs) || 0 })).then(function (out) {
+          return JSON.parse(out);
+        });
+      },
+    };
+  });
+}
 `)
-		if cerr != nil {
-			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-		}
-		modules["ada:shell"] = m
+	if cerr != nil {
+		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
+	modules["ada:shell"] = shellMod
+	// ada:env 始终可导入:只做 ${VAR} 展开,供可信配置占位符使用;
+	// process.env 的只读白名单不因此放开。
+	envMod, cerr := moejs.Compile("ada:env", `const host = globalThis.__adaHost;
+export function expand(text) { return host.envExpand(String(text === undefined || text === null ? "" : text)); }
+`)
+	if cerr != nil {
+		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+	}
+	modules["ada:env"] = envMod
 	if fsChain != nil {
 		m, cerr := moejs.Compile("ada:fs", "const host = globalThis.__adaHost;\nexport function read(path) { return host.fs.read(path); }\nexport function write(path, content, createDirs) { return host.fs.write(path, content, createDirs); }\nexport function edit(path, old, newText, all) { return host.fs.edit(path, old, newText, all); }\nexport function search(query, path, limit) { return JSON.parse(host.fs.search(query, path || \"/workspace\", limit || 0)); }\nexport function list(path, recursive, limit) { return JSON.parse(host.fs.list(path || \"/workspace\", recursive, limit || 0)); }\n")
 		if cerr != nil {
@@ -947,6 +1007,10 @@ export function complete(messages, options) {
 						return "", err
 					}
 					return string(payload), nil
+				},
+				ShellSession: shellSessions.handle,
+				EnvExpand: func(_ context.Context, text string) (string, error) {
+					return os.ExpandEnv(text), nil
 				},
 				FSRead: func(fctx context.Context, path string) (string, error) {
 					if fsChain == nil {
@@ -1426,6 +1490,7 @@ export function complete(messages, options) {
 	p.rts = append([]*jsrt.Runtime{rt}, extraRuntimes...)
 	p.kctx = ctx
 	p.mu.Unlock()
+	applyOK = true
 
 	ctx.Log().Info("JS 插件已装配",
 		"exports", rt.Exports(), "ons", len(ons), "backgrounds", len(backgrounds),
@@ -1457,6 +1522,8 @@ export function complete(messages, options) {
 		for _, ex := range extraRegs {
 			errs = append(errs, runEffects(p.opts.Name, ex.effects, dctx)...)
 		}
+		// 交互式子进程随插件卸载终止(包括还在运行的工具调用持有的会话)。
+		shellSessions.closeAll()
 		for _, x := range r {
 			if cerr := x.Close(dctx); cerr != nil {
 				errs = append(errs, cerr)

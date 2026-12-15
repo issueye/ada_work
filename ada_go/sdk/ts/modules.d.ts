@@ -13,9 +13,27 @@ declare module "ada:fs" {
 }
 
 declare module "ada:shell" {
+  export interface ShellSession {
+    id: string
+    write(data: string): Promise<number>
+    read(options?: { maxBytes?: number; timeoutMs?: number }): Promise<{ data: any; eof: boolean }>
+    stderr(): Promise<string>
+    kill(): Promise<void>
+    close(): Promise<void>
+    wait(options?: { timeoutMs?: number }): Promise<{ exitCode: number; durationMs: number; truncated: boolean }>
+  }
   export function run(program: string, args?: string[], dir?: string): any
   export function exec(program: string, args?: string[], dir?: string, options?: any): any
+  export function open(
+    program: string,
+    args?: string[],
+    options?: { dir?: string; env?: Record<string, string>; timeoutMs?: number; noIdleTimeout?: boolean },
+  ): Promise<ShellSession>
   export function platform(): string
+}
+
+declare module "ada:env" {
+  export function expand(text: string): string
 }
 
 declare module "ada:tools" {

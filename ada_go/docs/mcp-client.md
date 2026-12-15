@@ -1,12 +1,12 @@
 # MCP 客户端(mcp-client)
 
-> 状态：**stdio + Streamable HTTP 第一刀已落地**。插件连接 MCP server，把
+> 状态：**stdio + Streamable HTTP 第一刀已落地(TS 实现)**。插件连接 MCP server，把
 > `tools/list` 的工具注册进 `tools` seam；MCP resources/prompts/通知刷新与
 > 会话级 `mcpServers` 不在本刀范围。
 
 ## 1. 它是什么
 
-`mcp-client` 是内置 Go 插件（`kind:"go"`，注入 `tools`）。它在装配时按 preset
+`mcp-client` 是内置 TS 插件（`kind:"ts"`，注入 `tools`，可选依赖 `shell`/`fs`）。它在装配时按 preset
 配置连接每个 MCP server，完成 `initialize` / `notifications/initialized` /
 `tools/list`，然后把远端工具注册成模型可调用的工具：
 
@@ -46,14 +46,18 @@ mcp__<server>__<tool>
 ```
 
 - `servers` 与 `mcpServers` 是同一形状的两种拼写；同时存在时只读 `servers`。
-- **没有显式 `servers` 时**，插件读 `file`（缺省 `.ada/mcp.json`）。`ada rpc` 会在
+- **没有显式 `servers` 时**，插件经 `ada:fs` 读 `file`（缺省 `.ada/mcp.json`）。`ada rpc` 会在
   装配时把 `file` 指到 **启动时 cwd** 的 `.ada/mcp.json`（即用户项目目录），因为
   preset 装配会临时切到包目录；桌面 MCP 管理页写的也是这个文件。桌面端改完，
-  重启机器人进程即可生效。文件格式是 `{"servers": {"<name>": {...}}}`。
-- `command` 走 stdio（不经过 shell，参数按数组传给进程）；`url` 走
+  重启机器人进程即可生效。文件格式是 `{"servers": {"<name>": {...}}}`。CLI 只把这个
+  mcp.json 文件本身加入 fs-local 的只读白名单(不加入它所在目录,组家目录里的
+  memory.json/tasks/copies 不会被顺带暴露)。
+- `command` 走 stdio(经 `ada:shell.open` 走同一条 shell seam:沙箱/shell-guard/审批等策略照常生效,
+  参数按数组传给进程;长期会话用 `NoIdleTimeout` 避免空闲被杀);`url` 走
   Streamable HTTP（POST JSON-RPC，响应可为 `application/json` 或
   `text/event-stream`）。两者只能选一个。
-- `env` / `headers` / `args` 的值支持 `${VAR}` 展开；**不要把 token 直接写进
+- `env` / `headers` / `args` 的值支持 `${VAR}` 展开(JS 侧通过 `ada:env.expand`,语义同 Go
+  `os.ExpandEnv`,不是放开 `process.env` 白名单)；**不要把 token 直接写进
   preset**（尤其是 `args`，会出现在进程列表里）。
 - `enabled` 缺省为 `true`;设为 `false` 时进程启动会跳过该 server. 桌面 MCP 管理页的
   「停用/启用」写这个字段,保存后重启机器人生效。
@@ -93,12 +97,14 @@ agent 侧 `mcp-client` 在重启时读同一文件，所以不需要手改 prese
 ## 4. 安全边界
 
 - server 命令/URL 来自 preset，不是模型输入；模型不能新增 server。
-- stdio 子进程只拿到必要的基础环境变量（PATH/HOME/SystemRoot 等）加显式
-  `env`，不继承父进程全部环境变量（避免把 API key 无差别交给 server）。
+- stdio 子进程拿到 shell-local 的受管环境快照(PATH/HOME/SystemRoot 等)加显式
+  `env`(显式值由调用方负责,不把宿主未受管变量带进来),不继承父进程全部环境变量
+  (避免把 API key 无差别交给 server)。
 - server 的 stderr 原样转到宿主 stderr；协议数据只走 stdout。
 - 远端工具调用仍受 `tools.Registry` 的 guard/approval/timeout 链约束；
   审批策略需要 preset 挂 `approval-gate`。
-- 本插件是编译进宿主的内置实现，不走磁盘安装，因此不经过签名/安装根；
+- 本插件是内置 TS 实现(source 随仓库/发布包分发)，stdio 命令受 shell 策略约束；
+  HTTP 请求直连(`fetch`)。
   第三方 MCP server 的安全由它自己的进程边界负责。
 
 ## 5. 已知边界
@@ -116,20 +122,21 @@ agent 侧 `mcp-client` 在重启时读同一文件，所以不需要手改 prese
 ## 6. 测试
 
 ```powershell
-go test ./plugins/provider/mcp-client -v
-go test ./platform/catalog ./platform/host/builtins
+go test ./platform/bridge -run TestMCP -v
+go test ./plugins/provider/shell-local ./platform/host/cli
 ```
 
 | 用例 | 覆盖 |
 |---|---|
-| `TestStdioFraming` | 一行一个 JSON-RPC、按 id 回传、通知不等待 |
 | `TestMCPRegistersAndForwardsTools` | HTTP initialize/list、工具注册、调用、`isError` |
 | `TestMCPSSEToolsList` | SSE 形状的 `tools/list` |
 | `TestMCPMcpServersAliasAndPrefix` | `mcpServers` 别名与工具前缀 |
-| `TestMCPLoadsServersFromFile` | 从 `.ada/mcp.json` 读取 server |
-| `TestMCPDefaultFile` | 未写 `file` 时默认读 `.ada/mcp.json` |
-| `TestMCPBadServerIsSkipped` | server 500 时只跳过该 server,插件与内置工具仍可用 |
-| `TestCatalogManifestsMatchRegistry` | 生成的 `plugin.json` 与注册表一致 |
+| `TestMCPLoadsServersFromFile` | 从 `.ada/mcp.json` 读取 server(精确文件 fs 白名单) |
+| `TestMCPDefaultFile` | 未写 `file` 时默认读 `/workspace/.ada/mcp.json` |
+| `TestMCPHeaderEnvExpand` | `headers` 里的 `${VAR}` 经 `ada:env.expand` 展开 |
+| `TestMCPDisabledServerIsSkipped` / `TestMCPDisabledServerFromFile` | `enabled=false` 跳过 |
+| `TestMCPBadServerIsSkipped` | server 500 时只跳过该 server |
+| `TestMCPStdioRegistersAndForwardsTools` | stdio 经 `ada:shell.open` 初始化/列工具/转发调用 |
 
 ## 7. 预算例外
 

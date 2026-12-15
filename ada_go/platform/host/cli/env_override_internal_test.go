@@ -92,8 +92,8 @@ func TestEnvOverridesMCPFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(writeDirs) != 0 || len(readDirs) != 0 {
-		t.Fatalf("MCP 配置是 Go 插件直读,不该进 fs 白名单: read=%+v write=%+v", readDirs, writeDirs)
+	if len(writeDirs) != 0 || len(readDirs) != 1 || readDirs[0] != mcpFile {
+		t.Fatalf("MCP 配置只应把文件本身放进只读白名单: read=%+v write=%+v", readDirs, writeDirs)
 	}
 	if m.Config["file"] != mcpFile {
 		t.Fatalf("mcp-client.file 没覆盖: %#v", m.Config)

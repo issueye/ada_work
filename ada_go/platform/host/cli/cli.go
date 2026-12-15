@@ -713,9 +713,8 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (rea
 			}
 		}
 	}
-	// MCP 配置**不进 fs 白名单**:mcp-client 是 Go 插件,自己用 os.ReadFile 读,
-	// 而团队的 mcp.json 就放在组家目录根上——把它的目录交给 ada:fs 等于把
-	// 整个组家目录(memory.json / tasks / copies)开给模型读。
+	// MCP 配置文件路径覆盖;TS mcp-client 经 ada:fs 读它,所以只把**这一个文件**
+	// 放进只读白名单(不是它所在的目录:组家目录根上还有 memory.json/tasks/copies)。
 	if path := strings.TrimSpace(getenv(HomeMCPEnv)); path != "" {
 		if !filepath.IsAbs(path) {
 			return nil, nil, fmt.Errorf("%s 必须是绝对路径: %s", HomeMCPEnv, path)
@@ -725,6 +724,16 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (rea
 				setManifestConfig(m, "file", path)
 			}
 		}
+	}
+	for _, m := range manifests {
+		if m == nil || m.ID != "mcp-client" || m.Config == nil {
+			continue
+		}
+		path, _ := m.Config["file"].(string)
+		if path = strings.TrimSpace(path); path != "" && filepath.IsAbs(path) {
+			readDirs = append(readDirs, path)
+		}
+		break
 	}
 	// 插件开关按进程注入:enable 先应用,用户在插件列表里的 disable 仍能覆盖。
 	for _, ov := range []struct {

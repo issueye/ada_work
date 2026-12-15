@@ -9,12 +9,17 @@
     "llm-replay",
     "mcp-client",
     "plan",
+    "sandbox-none",
     "seam-llm",
     "seam-prompts",
+    "seam-sandbox",
     "seam-session",
+    "seam-shell",
     "seam-tools",
     "session-memory",
     "session-stats",
+    "shell-guard",
+    "shell-local",
     "system-prompt",
     "tool-helper"
   ],
@@ -40,6 +45,12 @@
           "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
         }
       }
+    },
+    "shell-guard": {
+      "backend": "sandbox-none"
+    },
+    "shell-local": {
+      "workspace": "examples/mcp"
     },
     "system-prompt": {
       "identity": "你是接入了 MCP 工具的 ada agent。",

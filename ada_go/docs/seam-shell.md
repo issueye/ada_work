@@ -21,8 +21,8 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 | `Command.Program` | 程序名/路径,**不含空白**;`echo; rm -rf` 这类串被拒绝(不交给 shell) |
 | `Command.Args` | 直接 exec 参数,不经 shell 解析 |
 | `Command.Dir` | 虚拟路径(`/workspace`、`/tmp`);`/host/<宿主绝对路径>` 默认关闭,仅完全权限打开;越界拒绝;缺省为 workspace 根 |
-| `Command.Env` | 只接受受管变量(白名单 ∩ 宿主 + `ADA_*`);注入其它键 → `EINVALID` |
-| `Command.Timeout` | 缺省 120s;上限 30m(更长请走 jobs) |
+| `Command.Env` | 宿主变量快照只含受管变量(白名单 ∩ 宿主 + `ADA_*`);调用方显式传入的键值只作用于本次命令(不把宿主未受管变量带进来;TEMP/TMP/TMPDIR 固定回工作区 `.ada_tmp`) |
+| `Command.Timeout` | 缺省 120s;上限 30m(更长请走 jobs);`Open` 可传 `NoIdleTimeout(-1)` 表示不设空闲上限 |
 | `Command.Shell` | 默认 false;true 需要 `allowShell` 授权,否则 `EDENIED` |
 | `Result.Facts` | 本次实际约束;未接沙箱时 `Enforced=false`,结果如实反映 |
 | `Result.Truncated` | 输出超限(默认 4 MiB,可配)时置 true,命令被终止 |
@@ -32,7 +32,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 ## 3. 安全不变量(实现侧)
 
 - **无 shell 默认**:`exec.CommandContext(program, args...)`,程序名有空白直接拒绝。
-- **环境净化**:子进程 `Env` 只含受管变量;宿主 `SECRET`/未声明变量不可见。变量名匹配在
+- **环境净化**:子进程 `Env` 的宿主部分只含受管变量;宿主 `SECRET`/未声明变量不可见(调用方显式传入的键值除外)。变量名匹配在
   Windows 上大小写不敏感;`PATH`/`PATHEXT` 缺失时补系统默认值(不覆盖显式值)。
 - **超时终止**:`context.WithTimeout` + 显式 `terminate`;POSIX 用进程组杀整棵树。
 - **输出上限**:收集器截断并取消命令;超限返回 `Truncated=true`(不是静默截断)。
@@ -87,7 +87,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 | 场景 | 用例 |
 |---|---|
 | 基本执行:输出/退出码/耗时/Facts | `shelllocal.TestRunEcho` |
-| 环境净化与未白名单注入 | `shelllocal.TestEnvIsolation` |
+| 环境净化(宿主未受管变量不可见)与显式 env 注入 | `shelllocal.TestEnvIsolation` |
 | Windows 变量名大小写(`Path`/`SystemRoot`) | `shelllocal.TestManagedEnvWindowsNameCase`、`TestRunSeesMixedCasePath` |
 | PATH/PATHEXT 缺失时补系统默认值 | `shelllocal.TestManagedEnvWindowsPathFallback`、`TestManagedEnvWindowsPathKept` |
 | `Program` 含空白拒绝 | `shelllocal.TestRejectsProgramWithSpace` |
@@ -119,7 +119,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 | 形态 | `Shell.Open(ctx, cmd) (Session, error)`;`Session` = `Write/Read/Stderr/Wait/Kill/Close` |
 | 与 `Run/Stream` 的差别 | 双向、长存活、由调用方分帧;不是「能力更强」 |
 | 门禁 | 与 `Run` **同一个** `check`(sandbox → caps → shell 门 → 白名单 → 审批),不复制 |
-| 时限 | `Command.Timeout` = **空闲上限**(连续无读写才判超时);总时长归调用方 ctx |
+| 时限 | `Command.Timeout` = **空闲上限**(连续无读写才判超时);`NoIdleTimeout(-1)` 取消空闲上限(只用于 Open);总时长归调用方 ctx |
 | 输出 | 不适用 4 MiB 整包上限;`Stderr` 保留 4 KiB 尾部 |
 | 脱敏 | `shell-redact` **透传**(字节级正则会改坏分帧);调用方在自己那层脱敏 |
 | 空闲实现 | `shell-local` 用 `time.Timer` 在每次读写成功时 Reset;超时先 `terminate` 整棵树,`Wait` 返回 `ETIMEOUT` |

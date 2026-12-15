@@ -171,6 +171,11 @@ type Host struct {
 	// 返回值也是 JSON 字符串(stdout/stderr/exitCode/truncated/durationMs 等)。
 	// 与 Shell 分开是为了不破坏已有脚本插件的字符串返回契约。
 	ShellExec func(ctx context.Context, program string, args []string, dir string, options string) (string, error)
+	// ShellSession 是 ada:shell.open 的宿主实现:op 为 open/write/read/close/kill/wait/stderr,
+	// payloadJSON 与返回值均为 JSON 文本;读写数据用 base64 跨 JSON 边界。
+	ShellSession func(ctx context.Context, op, payloadJSON string) (string, error)
+	// EnvExpand 按 ${VAR}/$VAR 展开宿主环境变量(ada:env.expand),供可信配置占位符使用。
+	EnvExpand func(ctx context.Context, text string) (string, error)
 	// Tool 是 JS 侧 ctx.tool(spec, handler) 的宿主实现;invoke 在工具被调用时执行 JS handler。
 	// timeout 来自 spec.timeoutMs,0 表示使用 tools seam 的默认超时。
 	Tool func(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, invoke func(ctx context.Context, args any) (any, error)) error
@@ -845,6 +850,16 @@ func (r *Runtime) load(ctx context.Context) error {
 	if r.opts.Host.ShellExec != nil {
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("shellExec"), raw.Function("shellExec", 4, r.nativeShellExec(raw))); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.shellExec 失败: %w", err)
+		}
+	}
+	if r.opts.Host.ShellSession != nil {
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("shellSession"), raw.Function("shellSession", 2, r.nativeShellSession(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.shellSession 失败: %w", err)
+		}
+	}
+	if r.opts.Host.EnvExpand != nil {
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("envExpand"), raw.Function("envExpand", 1, r.nativeEnvExpand(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.envExpand 失败: %w", err)
 		}
 	}
 	if r.opts.Host.FSRead != nil || r.opts.Host.FSWrite != nil || r.opts.Host.FSEdit != nil || r.opts.Host.FSSearch != nil || r.opts.Host.FSList != nil {
@@ -1981,6 +1996,63 @@ func (r *Runtime) nativeShellExec(raw *moejs.Runtime) moejs.NativeFunc {
 			}
 		}
 		out, err := r.opts.Host.ShellExec(r.currentContext(), program, argv, dir, options)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
+	}
+}
+
+// nativeShellSession 实现 __adaHost.shellSession(op, payloadJSON):Promise<string>。
+// 异步是因为 open/read/wait 都可能等待子进程,不能把 worker 按住。
+func (r *Runtime) nativeShellSession(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		session := r.opts.Host.ShellSession
+		if session == nil {
+			return engine.Undefined(), fmt.Errorf("shellSession 未启用")
+		}
+		op, err := toString(raw, argAt(args, 0))
+		if err != nil || strings.TrimSpace(op) == "" {
+			return engine.Undefined(), fmt.Errorf("shellSession 的 op 必须是非空字符串")
+		}
+		payload := "{}"
+		if len(args) > 1 {
+			if s, cerr := toString(raw, args[1]); cerr == nil && strings.TrimSpace(s) != "" {
+				payload = s
+			}
+		}
+		r.mu.Lock()
+		loop := r.loop
+		r.mu.Unlock()
+		if loop == nil {
+			return engine.Undefined(), fmt.Errorf("shellSession: 事件循环不可用")
+		}
+		ctx := r.currentContext()
+		p, settle := loop.NewPromise()
+		go func() {
+			out, callErr := session(ctx, op, payload)
+			settle(func(rt *moejs.Runtime) (engine.Value, error) {
+				if callErr != nil {
+					return engine.Undefined(), callErr
+				}
+				return rt.FromGo(out)
+			})
+		}()
+		return p, nil
+	}
+}
+
+// nativeEnvExpand 实现 __adaHost.envExpand(text)。
+func (r *Runtime) nativeEnvExpand(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.EnvExpand == nil {
+			return engine.Undefined(), fmt.Errorf("envExpand 未启用")
+		}
+		text, err := toString(raw, argAt(args, 0))
+		if err != nil {
+			return engine.Undefined(), fmt.Errorf("env.expand 的 text 必须是字符串")
+		}
+		out, err := r.opts.Host.EnvExpand(r.currentContext(), text)
 		if err != nil {
 			return engine.Undefined(), err
 		}

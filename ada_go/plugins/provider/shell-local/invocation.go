@@ -61,6 +61,8 @@ func (s *Shell) prepare(ctx context.Context, cmd seamshell.Command) (invocation,
 		line := strings.Join(append([]string{cmd.Program}, cmd.Args...), " ")
 		program = s.shellProgram
 		args = append(append([]string(nil), cmd.ShellArgs...), line)
+	} else {
+		program, args = wrapBatch(program, args)
 	}
 	return invocation{program: program, args: args, dir: dir, env: env, idle: timeout}, nil
 }

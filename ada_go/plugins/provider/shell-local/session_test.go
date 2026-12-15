@@ -100,6 +100,32 @@ func TestSessionEcho(t *testing.T) {
 	}
 }
 
+// TestSessionNoIdleTimeout 守住长期会话的 NoIdleTimeout 哨兵:Open 接受且可读写,
+// 一次性 Run 仍按非法超时拒绝。
+func TestSessionNoIdleTimeout(t *testing.T) {
+	s := newShell(t, shelllocal.Options{})
+	cmd := sessionCommand()
+	cmd.Timeout = seamshell.NoIdleTimeout
+	sess, err := s.Open(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("NoIdleTimeout Open 失败: %v", err)
+	}
+	t.Cleanup(func() { _ = sess.Kill(); _ = sess.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := sess.Write(ctx, []byte("hi\n")); err != nil {
+		t.Fatalf("写 stdin 失败: %v", err)
+	}
+	if got := readUntil(t, sess, "echo:hi"); !strings.Contains(got, "echo:hi") {
+		t.Fatalf("stdout 没有回显: %q", got)
+	}
+	bad := sessionCommand()
+	bad.Timeout = seamshell.NoIdleTimeout
+	if _, err := s.Run(context.Background(), bad); err == nil || errCode(err) != seamshell.CodeInvalid {
+		t.Fatalf("Run 应拒绝 NoIdleTimeout,实际 %v", err)
+	}
+}
+
 // 2. 空闲上限:连续 Timeout 没有读写就终止会话(不是总时长)。
 func TestSessionIdleTimeout(t *testing.T) {
 	s := newShell(t, shelllocal.Options{})

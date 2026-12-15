@@ -202,7 +202,7 @@ export function apply(ctx, config) {
   `mode` 缺省 `mandatory`（worker 正忙时排队/超时失败，绝不跳过），只有提示词增强类改写才用
   `mode: "best-effort"` 允许忙时 `next(input)`。策略/门禁类监听器必须保持 mandatory。
   需要确定顺序的请求改写类插件应显式给 priority，例如 `context-inject` 200、后台结果 150、记忆 120、技能 100。
-- 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec）、
+- 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec/open：`open(program, args, options)` 走 shell seam 返回交互式 `ShellSession`，带 `write/read/stderr/kill/close/wait`）、`ada:env`（expand：按 `os.ExpandEnv` 语义展开 `${VAR}`，用于可信配置占位符）、
   `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history）、
   `ada:store`、`ada:prompt`（section(title, body, order, key?)：注册一条系统提示 section，key 省略时由宿主生成 `<plugin>/<title>`；hasSystemSection 判断；insertSystemSection 插在首条 system 之后（稳定内容）；appendSystemSection 追加到请求末尾、同名段原位替换（易变内容））、
   `ada:workspace`（info/list：当前工作区、会话绑定与已配置列表，只读，不含宿主路径）、`ada:tools`（list/invoke：可见工具枚举与按名调用，内层仍走 scope/审批/超时）、`ada:sched`（next：5 段 cron 的下一次触发，语义与桌面宿主共用 `platform/sched`）、`ada:subagent`（run：一次委派，父会话/工具范围/实时进度由宿主补全）、`ada:jobs`（run/get/list/wait/cancel/takeCompleted：后台命令，经 shell seam，按会话隔离）、`ada:host`（read/write/invoke/caps：宿主反向能力与扩展方法调用，能力声明在宿主侧复核；`run` 与 terminal 能力已按 ADR 0026 删除）、`ada:ask`（ask/notify：向用户提问或发通知，走内置 ask seam，见 [seam-ask.md](seam-ask.md)）、
@@ -216,6 +216,8 @@ export function apply(ctx, config) {
   （`ADA_BOT_NAME` / `ADA_BOT_MODEL` / `ADA_BOT_INSTRUCTION` / `ADA_BOT_WORKSPACE` /
   `ADA_BOT_PERMISSION`）；`ADA_LLM_API_KEY`、RPC/插件路径等一律不可见，且不可写。
   机器人自定义提示词由 `core/system-prompt`（TS）读取 `ADA_BOT_INSTRUCTION` 注入系统提示。
+  需要引用配置里的 `${VAR}` 时用 `ada:env.expand(text)`（如 mcp-client 的 headers/args/env）；
+  它只展开传入文本中显式出现的变量，不改变 `process.env` 白名单；不要把模型输入交给它展开。
 - 工具 `input` 是 JSON Schema；`readOnly` 参与审批与并行判定；
   返回值可以是字符串，或 `{status, content, details}`。
 - `ada:fs` / `ada:shell` 会经过策略装饰器链：沙箱、workspace、caps、审批仍然生效。
@@ -259,7 +261,7 @@ export function apply(ctx, config) {
 - 装配时 bridge 只保留白名单命名空间的 `jsrt.Host` 回调（其余置 nil，jsrt 因此不会把
   对应对象挂到 `__adaHost` 上），并从模块表里删除未授权的 `ada:*` 模块——静态
   `import` 会失败、插件无法装配。
-- 命名空间与模块/回调的对应：`fs`→`ada:fs`；`shell`→`ada:shell`；`secrets`→`ada:secrets`；
+- 命名空间与模块/回调的对应：`fs`→`ada:fs`；`shell`→`ada:shell`；`env`→`ada:env`；`secrets`→`ada:secrets`；
   `plan`→`ada:plan`；`session`→`ada:session`；`llm`→`ada:llm`；`prompt`→`ada:prompt`；
   `tools`→`ada:tools`；`workspace`→`ada:workspace`；`sched`→`ada:sched`；
   `subagent`→`ada:subagent`；`jobs`→`ada:jobs`；`host`→`ada:host`（RPC 反向能力）；

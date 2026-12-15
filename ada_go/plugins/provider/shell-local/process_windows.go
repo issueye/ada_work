@@ -3,12 +3,32 @@
 package shelllocal
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+// wrapBatch 把 .cmd/.bat 包进 ComSpec /c:Windows CreateProcess 不能直接执行批处理(npx 等)。
+func wrapBatch(program string, args []string) (string, []string) {
+	path, err := exec.LookPath(program)
+	if err != nil {
+		return program, args
+	}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".cmd", ".bat":
+		comspec := os.Getenv("ComSpec")
+		if comspec == "" {
+			comspec = "cmd.exe"
+		}
+		return comspec, append([]string{"/c", path}, args...)
+	}
+	return program, args
+}
 
 // jobs 记录 pid → Job Object 句柄:用于终止整棵进程树,并在结束时关闭句柄。
 var jobs sync.Map

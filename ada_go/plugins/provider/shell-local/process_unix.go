@@ -7,6 +7,9 @@ import (
 	"syscall"
 )
 
+// wrapBatch 在 POSIX 上无需处理:程序按原样交给 exec。
+func wrapBatch(program string, args []string) (string, []string) { return program, args }
+
 // configure 让子进程进入独立进程组,便于超时时杀掉整棵树。
 func configure(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

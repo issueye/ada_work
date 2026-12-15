@@ -21,9 +21,11 @@ import (
 // 新增 Host 字段而没有在这里归类时,TestHostGateCoversHostFields 会失败——
 // 不允许「新加的宿主能力默认逃过白名单」。
 var hostFieldNamespace = map[string]string{
-	"Shell":     "shell",
-	"ShellExec": "shell",
-	"FSRead":    "fs", "FSWrite": "fs", "FSEdit": "fs", "FSSearch": "fs", "FSList": "fs",
+	"Shell":        "shell",
+	"ShellExec":    "shell",
+	"ShellSession": "shell",
+	"EnvExpand":    "env",
+	"FSRead":       "fs", "FSWrite": "fs", "FSEdit": "fs", "FSSearch": "fs", "FSList": "fs",
 	"PlanGet": "plan", "PlanSet": "plan", "PlanUpdate": "plan",
 	"SessionCurrent": "session", "SessionAppend": "session", "SessionHistory": "session", "SessionRecent": "session",
 	"LLMComplete": "llm",
@@ -54,6 +56,7 @@ var hostAlwaysFields = map[string]bool{
 // 空串表示核心模块,任何白名单下都保留。未列入表的模块在有空名单时一律裁掉(fail closed)。
 var hostModuleNamespace = map[string]string{
 	"ada:shell": "shell", "ada:fs": "fs", "ada:secrets": "secrets",
+	"ada:env":  "env",
 	"ada:plan": "plan", "ada:session": "session", "ada:workspace": "workspace",
 	"ada:tools": "tools", "ada:sched": "sched", "ada:subagent": "subagent",
 	"ada:host": "host", "ada:ask": "ask", "ada:jobs": "jobs",

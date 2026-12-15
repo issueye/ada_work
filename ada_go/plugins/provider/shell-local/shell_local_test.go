@@ -119,8 +119,9 @@ func TestRunEcho(t *testing.T) {
 	}
 }
 
-// 2. 环境净化:未白名单的变量不可见,注入也失败。
+// 2. 环境净化:宿主未受管变量不可见;调用方显式传入的 env 键值允许生效。
 func TestEnvIsolation(t *testing.T) {
+	t.Setenv("SECRET", "host-secret")
 	s := newShell(t, shelllocal.Options{AllowedEnv: []string{"PATH"}})
 	if _, ok := s.Env().Get("SECRET"); ok {
 		t.Fatalf("SECRET 不应出现在受管环境")
@@ -128,9 +129,29 @@ func TestEnvIsolation(t *testing.T) {
 	if _, ok := s.Env().Get("PATH"); !ok {
 		t.Fatalf("PATH 应在受管环境里")
 	}
-	if _, err := s.Run(context.Background(), seamshell.Command{Program: echoProgram(), Env: map[string]string{"SECRET": "x"}}); err == nil || errCode(err) != seamshell.CodeInvalid {
-		t.Fatalf("注入未白名单变量应 EINVALID,实际 %v", err)
+	res, err := s.Run(context.Background(), seamshell.Command{
+		Program: os.Args[0],
+		Args:    []string{"-test.run=^TestShellEnvHelper$"},
+		Env:     map[string]string{"ADA_SHELL_ENV_HELPER": "1", "EXPLICIT_ONLY": "x"},
+	})
+	if err != nil {
+		t.Fatalf("显式 env 命令失败: %v", err)
 	}
+	out := string(res.Stdout)
+	if strings.Contains(out, "SECRET=host-secret") {
+		t.Fatalf("宿主未受管 SECRET 不应进入子进程: %q", out)
+	}
+	if !strings.Contains(out, "EXPLICIT_ONLY=x") {
+		t.Fatalf("显式传入的 env 应生效: %q", out)
+	}
+}
+
+// TestShellEnvHelper 是被 TestEnvIsolation 启动的子进程。
+func TestShellEnvHelper(t *testing.T) {
+	if os.Getenv("ADA_SHELL_ENV_HELPER") != "1" {
+		return
+	}
+	fmt.Printf("SECRET=%s\nEXPLICIT_ONLY=%s\n", os.Getenv("SECRET"), os.Getenv("EXPLICIT_ONLY"))
 }
 
 // TestTempEnvLockedToWorkspace 守住默认临时目录：New 会建好 .ada_tmp，所有临时
