@@ -19,6 +19,8 @@
 - `plugins/tool/mcp-client` 由 Go 改为 TS（保留 `ui/McpCard` 段）：保留 HTTP/SSE 传输、stdio 经
   `ada:shell.open`、`${VAR}` 经 `ada:env.expand`、`enabled=false`/坏 server 跳过、工具名与结果映射；
   从 Go 内置注册表移除。对等测试迁到 `bridge.TestMCP*`，并补 `TestMCPHeaderEnvExpand` 与 stdio 转发。
+- bridge 装配预算从 10s 提到 60s，覆盖 MCP 在 apply 里默认 20s×多个 server 的启动/握手；
+  具体调用仍由插件的 startup/call 超时约束。
 - 验证：`go test ./platform/bridge ./plugins/provider/shell-local ./platform/host/cli`；`scripts/guard.ps1` 全绿。
 
 ### 修复：会话回顾总是「模型没有给出可解析的判定」

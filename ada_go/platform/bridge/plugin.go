@@ -43,9 +43,10 @@ import (
 	"github.com/issueye/ada_jsrt/nodehost"
 )
 
-// applyTimeout 是装配预算。装配只做编译 + 加载 + 一次 apply,
-// 不应该长时间占住内核的控制协程。
-const applyTimeout = 10 * time.Second
+// applyTimeout 是装配预算。除编译 + 加载 + 一次 apply 外,工具类插件(MCP 等)
+// 可能在 apply 里做外部握手(默认 startupTimeoutMs 20s,多个 server 串行);
+// 60s 兜底防止永久挂起,具体调用超时仍由插件自己的 startup/call 超时约束。
+const applyTimeout = 60 * time.Second
 
 // 运行时损坏后的自动重载策略:单次只跑一个重载;同一分钟最多 3 次,
 // 超过后只记录不再重试(等下一次显式 Reload),避免坏插件把内核拖进热循环。
