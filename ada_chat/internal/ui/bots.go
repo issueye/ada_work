@@ -1133,7 +1133,7 @@ var botPermissionOptions = []struct {
 	icon               func() *mui.SVG
 }{
 	{app.PermissionReadOnly, "仅可查看", "可以读文件与搜索；不能写文件，执行命令的工具会停用", lucide.Eye},
-	{app.PermissionWorkspace, "工作区修改", "只能改工作目录与 /tmp 里的文件；命令沿用 preset 的判定", lucide.PenLine},
+	{app.PermissionWorkspace, "工作区修改", "只能改工作目录与其中的 .ada_tmp（文件工具用 /tmp）；命令沿用 preset 的判定", lucide.PenLine},
 	{app.PermissionFull, "完全权限", "文件、命令与网络全开；以当前用户身份运行，只建议给可信任务", lucide.ShieldAlert},
 }
 

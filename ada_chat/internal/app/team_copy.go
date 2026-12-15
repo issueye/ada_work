@@ -18,7 +18,9 @@ const (
 
 var teamCopySkipDirs = map[string]bool{
 	".git": true, "node_modules": true, "dist": true, "build": true, "bin": true,
-	"target": true, ".venv": true, "__pycache__": true, ".ada-tmp": true,
+	"target": true, ".venv": true, "__pycache__": true,
+	// 新版临时目录只使用 .ada_tmp；旧目录继续排除，避免升级前留下的任务副本噪声。
+	WorkspaceTempDirName: true, ".ada-tmp": true,
 }
 
 type teamCopyEntry struct {

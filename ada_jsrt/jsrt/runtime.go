@@ -1614,8 +1614,8 @@ func (r *Runtime) installNode(raw *moejs.Runtime, loop *eventloop.Loop) error {
 			fsOpts.Allow = r.nodeFSAllow
 		}
 		opts.FS = fsOpts
-		// os.tmpdir() 返回 /workspace/.ada-tmp;让它在 node:fs 根内真实存在。
-		_ = os.MkdirAll(filepath.Join(r.fsPerm.Root, ".ada-tmp"), 0o755)
+		// os.tmpdir() 返回 /workspace/.ada_tmp；让它在 node:fs 根内真实存在。
+		_ = os.MkdirAll(filepath.Join(r.fsPerm.Root, ".ada_tmp"), 0o755)
 	}
 	api, err := mojsnode.InstallLoop(loop, opts)
 	if err != nil {

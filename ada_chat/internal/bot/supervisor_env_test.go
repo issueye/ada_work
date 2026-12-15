@@ -16,6 +16,10 @@ func TestApplyBotEnv(t *testing.T) {
 		EnvName:               "hijack",
 		EnvPermission:         "danger-full-access",
 		"ADA_GO_AGENT_PRESET": "evil.json",
+		"TEMP":                "evil",
+		"TMP":                 "evil",
+		"TMPDIR":              "evil",
+		"temp":                "evil",
 	})
 	seen := map[string]string{}
 	for _, kv := range out {
@@ -37,6 +41,11 @@ func TestApplyBotEnv(t *testing.T) {
 	}
 	if _, ok := seen[EnvPermission]; ok {
 		t.Fatalf("权限不能被机器人环境变量覆盖: %v", seen)
+	}
+	for _, key := range []string{"TEMP", "TMP", "TMPDIR", "temp"} {
+		if _, ok := seen[key]; ok {
+			t.Fatalf("临时目录变量不能被机器人环境变量覆盖: %s", key)
+		}
 	}
 }
 

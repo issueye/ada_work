@@ -35,8 +35,8 @@ func toolApp(t *testing.T, name, args string) (*app.App, *mui.Tester) {
 
 // TestToolRowShowsPrimaryParam 守住主参数上标题:run_shell 后面跟的是命令本身。
 func TestToolRowShowsPrimaryParam(t *testing.T) {
-	_, tt := toolApp(t, "run_shell", `{"command":".ada-tmp\\check3.bat","dir":"/workspace","timeoutSeconds":300}`)
-	if !tt.HasText(".ada-tmp\\check3.bat") && !tt.HasText(".ada-tmp/check3.bat") {
+	_, tt := toolApp(t, "run_shell", `{"command":".ada_tmp\\check3.bat","dir":"/workspace","timeoutSeconds":300}`)
+	if !tt.HasText(".ada_tmp\\check3.bat") && !tt.HasText(".ada_tmp/check3.bat") {
 		t.Fatalf("工具行应显示命令本身\n文本: %v", tt.Texts())
 	}
 	shot(t, tt, "tool-row-param.png")

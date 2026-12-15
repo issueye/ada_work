@@ -152,7 +152,7 @@ export function unsupported(name: string): string {
 		"arch":         nodeArch(runtime.GOARCH),
 		"type":         nodeOSType(runtime.GOOS),
 		"eol":          eol,
-		"tmpdir":       "/workspace/.ada-tmp",
+		"tmpdir":       "/workspace/.ada_tmp",
 		"hostname":     "",
 		"homedir":      "",
 		"uptime":       float64(0),

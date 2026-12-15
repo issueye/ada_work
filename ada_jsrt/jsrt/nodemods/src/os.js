@@ -5,7 +5,7 @@
 //   - hostname()/homedir() 恒为空串，userInfo()/networkInterfaces()/loadavg() 不存在
 //     （12 §6.12.2 os 行：「hostname/homedir 为空；没有 networkInterfaces/userInfo/loadavg」）。
 //
-// tmpdir 返回虚拟路径 "/tmp" 而不是宿主临时目录：宿主绝对路径不进脚本（12 §6.12.1）。
+// tmpdir 返回工作区内的虚拟临时目录，而不是宿主临时目录：宿主绝对路径不进脚本（12 §6.12.1）。
 
 const binding = globalThis.__adaOSInfo || {};
 
@@ -49,8 +49,8 @@ export function homedir() {
 }
 
 export function tmpdir() {
-  // 与 node:fs 的 /workspace 挂载保持一致;真正的 /tmp 不属于该根。
-  return "/workspace/.ada-tmp";
+  // 与 node:fs 的 /workspace 挂载保持一致；临时文件只能落在当前工作区的 .ada_tmp。
+  return "/workspace/.ada_tmp";
 }
 
 export function totalmem() {

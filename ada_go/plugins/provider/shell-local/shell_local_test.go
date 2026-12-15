@@ -3,6 +3,7 @@ package shelllocal_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -130,6 +131,45 @@ func TestEnvIsolation(t *testing.T) {
 	if _, err := s.Run(context.Background(), seamshell.Command{Program: echoProgram(), Env: map[string]string{"SECRET": "x"}}); err == nil || errCode(err) != seamshell.CodeInvalid {
 		t.Fatalf("注入未白名单变量应 EINVALID,实际 %v", err)
 	}
+}
+
+// TestTempEnvLockedToWorkspace 守住默认临时目录：New 会建好 .ada_tmp，所有临时
+// 目录环境变量都指向它；调用方在命令级 env 里改 TEMP/TMP/TMPDIR 也必须被写回。
+func TestTempEnvLockedToWorkspace(t *testing.T) {
+	ws := t.TempDir()
+	s := newShell(t, shelllocal.Options{Workspace: ws})
+	want := filepath.Join(ws, ".ada_tmp")
+	if st, err := os.Stat(want); err != nil || !st.IsDir() {
+		t.Fatalf("应创建默认临时目录 %s: %v", want, err)
+	}
+	res, err := s.Run(context.Background(), seamshell.Command{
+		Program: os.Args[0],
+		Args:    []string{"-test.run=^TestShellTempEnvHelper$"},
+		Env: map[string]string{
+			"ADA_SHELL_TEMP_HELPER": "1",
+			"TEMP":                  `C:\outside`,
+			"TMP":                   `D:\outside`,
+			"TMPDIR":                "/outside",
+		},
+	})
+	if err != nil {
+		t.Fatalf("打印临时目录失败: %v", err)
+	}
+	out := string(res.Stdout)
+	for _, key := range []string{"TEMP", "TMP", "TMPDIR"} {
+		if !strings.Contains(out, key+"="+want) {
+			t.Fatalf("%s 应锁定到 %q: %q", key, want, out)
+		}
+	}
+}
+
+// TestShellTempEnvHelper 是被 TestTempEnvLockedToWorkspace 启动的子进程。
+func TestShellTempEnvHelper(t *testing.T) {
+	if os.Getenv("ADA_SHELL_TEMP_HELPER") != "1" {
+		return
+	}
+	fmt.Printf("TEMP=%s\nTMP=%s\nTMPDIR=%s\n",
+		os.Getenv("TEMP"), os.Getenv("TMP"), os.Getenv("TMPDIR"))
 }
 
 // 3. Program 含空白:拒绝(防止被误当成命令串)。

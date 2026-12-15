@@ -8,6 +8,7 @@
 **/.mygo/
 **/.ada/
 **/.ada-tmp/
+**/.ada_tmp/
 
 # 可执行文件与编译中间产物
 *.exe

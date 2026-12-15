@@ -441,7 +441,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 任务结束时：
 
 1. 对写集中的文件重新哈希，记录“任务期间的变化”；
-2. git 仓库：再跑一次 `git status --porcelain` + `git diff`，差集写入 `changes.json`、`diff.patch`（≤ 1 MiB）；非 git 仓库：扫描工作区（排除 `.git`、`.ada/team`、`.ada-tmp`、`node_modules`，上限 20k 文件）比较大小/mtime；
+2. git 仓库：再跑一次 `git status --porcelain` + `git diff`，差集写入 `changes.json`、`diff.patch`（≤ 1 MiB）；非 git 仓库：扫描工作区（排除 `.git`、`.ada/team`、`.ada_tmp`、`node_modules`，上限 20k 文件）比较大小/mtime；
 3. 判定：
 
    | 情况 | 字段 |
@@ -483,7 +483,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
   - 通过 `session.FromContext(ctx)` 取当前会话 ID，读租约；
   - 没有租约（非团队）→ 直接放行；
   - 有租约 → 写/编辑/删除路径必须在 `writeSet` 内，否则拒绝并返回“超出任务写集”；
-  - 允许 `/tmp`、`.ada-tmp`；拒绝写 `.ada/team/**`、`.ada/mcp.json`、`.ada/plugins/**`；
+- 允许 `/tmp`（映射到工作区的 `.ada_tmp`）；拒绝写 `.ada/team/**`、`.ada/mcp.json`、`.ada/plugins/**`；
   - 由 preset 启用；`ADA_RPC_LEASE_DIR` 由宿主注入，指向团队租约目录。
 - shell 命令绕过 fs 装饰器：团队默认 `shell-guard.allowShell=false`；用户给成员开 shell 时，租约只对 fs 工具生效，shell 写入靠完成校验发现（文档必须写明，不假装拦住）。
 
@@ -579,7 +579,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 ```
 
 - 从 `<teamWorkspace>` 复制**当前状态**（包括未提交/未跟踪的用户文件），这样不要求干净树；复制时对源做一次 manifest（路径/大小/mtime/SHA-256）。
-- 默认排除 `.ada/`（项目自带的 `.ada/plugins/` 单独复制进副本）、`.ada-tmp/`、`.git/`、`node_modules/`、`dist/`、`build/`、`bin/`、`target/`、`.venv/`、`__pycache__/`（团队设置可追加）；应用阶段永远不写 `.ada/**`。
+- 默认排除 `.ada/`（项目自带的 `.ada/plugins/` 单独复制进副本）、`.ada_tmp/`、`.git/`、`node_modules/`、`dist/`、`build/`、`bin/`、`target/`、`.venv/`、`__pycache__/`（团队设置可追加）；应用阶段永远不写 `.ada/**`。
 - 复制完主目录后，只把源项目自带的 `.ada/plugins/` 复制进副本；技能与记忆都在家目录，任务进程按绝对路径直接读，不进副本。
 - 技能由宿主的家目录注入（`ADA_SKILL_BOT` / `ADA_SKILL_TEAM`）直接读到，副本里不需要再放一份；MCP 走 `ADA_RPC_MCP_FILE` 指向组家目录；个人记忆同样直读家目录（§4.3）。
 - 上限：单任务复制 ≤ 20000 个文件 / 500 MiB；超过时拒绝并提示“改用 shared/worktree 或把大目录加入排除”，不静默截断。
@@ -671,9 +671,9 @@ baseBranch = git -C <teamWorkspace> branch --show-current
 
 - **leader 不进 worktree**：它的 cwd 仍是团队工作区，负责协调、提交自己的改动、合并任务分支。leader 在主工作区的直接编辑必须先提交（团队要求干净树），否则任务分支的 base 不包含这些编辑。
 - 成员进入 worktree 模式后，`EffectiveWorkspaceFor(bot, taskSession)` 返回它的 worktree；同一成员的多个任务串行，所以 cwd 不变，不需要每个任务冷启动一个进程。
-- worktree 目录写进 `.git/info/exclude`（只影响本机，不改用户的 `.gitignore`）；同时把 `.ada/`、`.ada-tmp/`、`worktrees/` 也加入 exclude，避免宿主元数据/本地配置把“干净树”检查弄脏，也避免 `git add -A` 把 `.ada` 提交进去。
+- worktree 目录写进 `.git/info/exclude`（只影响本机，不改用户的 `.gitignore`）；同时把 `.ada/`、`.ada_tmp/`、`worktrees/` 也加入 exclude，避免宿主元数据/本地配置把“干净树”检查弄脏，也避免 `git add -A` 把 `.ada` 提交进去。
 - 任务分支从 `baseRef` 拉出；任务完成后由宿主提交（agent 已自行提交则沿用）。
-- `git status` 的干净检查与合并预检都**过滤** `.ada/team`、`.ada-tmp`、`worktrees/`，只看用户代码。
+- `git status` 的干净检查与合并预检都**过滤** `.ada/team`、`.ada_tmp`、`worktrees/`，只看用户代码。
 
 **执行流程**：
 

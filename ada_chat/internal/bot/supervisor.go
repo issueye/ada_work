@@ -280,6 +280,12 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 		s.mu.Unlock()
 		return configErrorf("工作目录不存在或不是文件夹: %s", ws)
 	}
+	// 临时文件目录在进程启动前就建好：os.TempDir() 只读环境变量，不会替我们建目录。
+	// 对 copy 任务，ws 是任务副本，所以这里建的是副本自己的 .ada_tmp，不会污染基准项目。
+	if err := os.MkdirAll(app.WorkspaceTempDir(ws), 0o755); err != nil {
+		s.mu.Unlock()
+		return configErrorf("创建临时目录失败: %v", err)
+	}
 	s.nextID++
 	members := s.app.BotIDsInWorkspace(b)
 	if len(members) == 0 {
@@ -311,11 +317,12 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 
 // baseEnv 是 agent 进程的环境:机器人身份 + 供应商 + 机器人自定义变量。
 func (s *Supervisor) baseEnv(b *app.Bot) []string {
+	ws := s.app.EffectiveWorkspace(b)
 	env := append(os.Environ(),
 		EnvName+"="+b.Name,
 		EnvModel+"="+b.Model,
-		EnvInstruction+"="+b.Instruction,
-		EnvWorkspace+"="+s.app.EffectiveWorkspace(b),
+		EnvInstruction+"="+workspaceTempInstruction(b.Instruction, ws),
+		EnvWorkspace+"="+ws,
 		EnvPermission+"="+app.EffectivePermission(b.Permission),
 	)
 	if preset := strings.TrimSpace(s.app.Prefs.AgentPreset); preset != "" {
@@ -384,7 +391,10 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 		}
 		env = setEnv(env, "ADA_RPC_DISABLE_PLUGINS", merged)
 	}
-	return applyBotEnv(env, b.Env)
+	env = applyBotEnv(env, b.Env)
+	// 必须在机器人自己的环境变量之后写：TEMP/TMP/TMPDIR 是硬边界，不允许被改回
+	// 系统临时目录；setWorkspaceTempEnv 同时处理 Windows 的大小写写法。
+	return setWorkspaceTempEnv(env, ws)
 }
 
 // disabledPluginsCSV 读用户的停用列表;App 可能为 nil(测试里的最小宿主)。
@@ -1155,7 +1165,7 @@ func permissionOption(options []control.PermissionOption, allow bool) string {
 // ADA_BOT_NAME/MODEL/INSTRUCTION/WORKSPACE 与 preset 由宿主决定,不能被覆盖。
 func applyBotEnv(env []string, extra map[string]string) []string {
 	for name, value := range extra {
-		if reservedBotEnv[name] {
+		if reservedBotEnv[name] || reservedBotEnv[strings.ToUpper(name)] {
 			continue
 		}
 		env = setEnv(env, name, value)
@@ -1170,6 +1180,7 @@ var reservedBotEnv = map[string]bool{
 	"ADA_RPC_DISABLE_PLUGINS": true,
 	"ADA_RPC_ENABLE_PLUGINS":  true,
 	"ADA_RPC_PLUGIN_DIRS":     true, "ADA_RPC_MCP_FILE": true,
+	"TEMP": true, "TMP": true, "TMPDIR": true,
 }
 
 func setEnv(env []string, key, value string) []string {

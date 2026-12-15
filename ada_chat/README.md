@@ -38,6 +38,11 @@ ada_chat 以 `rpc --preset <preset>` 启动它；`ADA_BOT_RUNTIME_ARGS` 可覆�
 JSON 字符串数组）。桌面侧的传输层抽象成 `engine` 接口（`internal/bot/engine.go`），
 目前只有自研 RPC 一个实现。
 
+机器人的**临时文件**只能放在当前工作区的 `.ada_tmp/`：独立机器人用自己目录里的
+`.ada_tmp`，项目组 `copy` 任务用任务副本里的 `.ada_tmp`。文件工具走虚拟路径
+`/tmp/...`（映射到该目录）；进程和子命令的 `TEMP`/`TMP`/`TMPDIR` 也被锁到这里，
+不能由机器人自己的环境变量或命令级 env 改走。详见 [docs/temp-files.md](docs/temp-files.md)。
+
 左侧栏参考桌面工作区:顶部只保留「机器人」标题与搜索、添加两个图标;机器人行只显示
 名称与状态点,工作目录、模型、思考等级与等待/保活信息进 tooltip;会话行只保留标题与
 时间/未读/生成状态,预览、完整目录与运行态进 tooltip;新建会话、编辑、启停、归档、

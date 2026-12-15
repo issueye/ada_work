@@ -301,8 +301,8 @@ const (
 const (
 	// PermissionReadOnly 仅可查看：能读文件与搜索，不能写文件；命令由只读白名单拒绝。
 	PermissionReadOnly = "read-only"
-	// PermissionWorkspace 工作区修改：文件写入只允许工作目录与 /tmp；命令沿用 preset 的
-	// 判定（当前用户权限），这是创建机器人的默认档位。
+	// PermissionWorkspace 工作区修改：文件写入只允许工作目录与 /tmp（映射到工作目录的
+	// .ada_tmp）；命令沿用 preset 的判定（当前用户权限），这是创建机器人的默认档位。
 	PermissionWorkspace = "workspace-write"
 	// PermissionFull 完全权限：文件、命令与网络全开；插件目录仍受保护。
 	PermissionFull = "danger-full-access"

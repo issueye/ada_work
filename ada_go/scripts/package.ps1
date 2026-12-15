@@ -399,7 +399,7 @@ try {
     # shell 栈的公共配置:sandbox 只在策略层生效,命令仍由用户权限执行。
     $shellPatch = [ordered]@{
         "sandbox-none" = @{ mode = "workspace-write" }
-        "shell-local" = @{ workspace = "workspace"; tmp = "workspace/.ada-tmp" }
+        "shell-local" = @{ workspace = "workspace"; tmp = "workspace/.ada_tmp" }
         "shell-guard" = @{ backend = "sandbox-none"; allowShell = $false }
         "shell-helper" = @{ program = $shellProgram; args = $shellArgs; maxTimeoutSeconds = 120 }
         # 长命令/脚本后台执行:默认 10 分钟,最长 30 分钟;结果完成后自动注入同一会话。
@@ -433,7 +433,7 @@ try {
         "llm-replay" = [ordered]@{
             path = "data/agent-replay.jsonl"; models = $replayModels; defaultModel = "replay"
         }
-        "fs-local" = @{ workspace = "workspace"; tmp = "workspace/.ada-tmp" }
+        "fs-local" = @{ workspace = "workspace"; tmp = "workspace/.ada_tmp" }
         # 单条工具结果进会话的上限:工具结果会被之后每一轮请求重发,一次 200 KB
         # 的文件读取会把上下文撑大一个数量级,并把前缀缓存命中率一起拖下来。
         "tool-result-cap" = @{ maxBytes = 32768 }
@@ -491,7 +491,7 @@ try {
             "llm-replay" = [ordered]@{
                 path = "data/workspace-replay.jsonl"; models = $replayModels; defaultModel = "replay"
             }
-            "fs-local" = @{ workspace = ""; tmp = "workspace/.ada-tmp" }
+            "fs-local" = @{ workspace = ""; tmp = "workspace/.ada_tmp" }
             "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
             "system-prompt" = @{
                 tools = "计划:
@@ -510,7 +510,9 @@ try {
                     [ordered]@{ id = "docs"; name = "只读文档"; root = "docs"; readOnly = $true }
                 )
             }
-            "workspace-guard" = @{ denyWrite = @(".git", ".ada-tmp"); denyExec = @(".git") }
+            # 临时文件只能走 /tmp（映射到 .ada_tmp）；直接写工作区里的临时目录同样拒绝。
+            # 旧 .ada-tmp 也拒绝，避免仍写到已经废弃的临时目录名。
+            "workspace-guard" = @{ denyWrite = @(".git", ".ada_tmp", ".ada-tmp"); denyExec = @(".git") }
         }
     }
     [System.IO.File]::WriteAllText((Join-Path $presetsDir "agent-release.preset.json"),

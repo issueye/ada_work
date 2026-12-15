@@ -90,6 +90,24 @@ func TestWriteReadEdit(t *testing.T) {
 	}
 }
 
+// TestDefaultTempDirUsesAdaTmp 守住 /tmp 的默认宿主落点与自动建目录：
+// 新约定只认工作区根的 .ada_tmp，不再使用带连字符的旧目录名。
+func TestDefaultTempDirUsesAdaTmp(t *testing.T) {
+	f, dir := newFS(t)
+	tmp := filepath.Join(dir, ".ada_tmp")
+	if _, err := f.Write(context.Background(), seamfs.WriteRequest{
+		Path: seamfs.Path("/tmp/scratch.txt"), Content: []byte("tmp"), CreateDirs: true,
+	}); err != nil {
+		t.Fatalf("写 /tmp 失败: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(tmp, "scratch.txt")); err != nil || string(got) != "tmp" {
+		t.Fatalf("/tmp 应落到 .ada_tmp: %q %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".ada-tmp")); !os.IsNotExist(err) {
+		t.Fatalf("不应再创建旧 .ada-tmp: %v", err)
+	}
+}
+
 // 2. 越界与非法路径全部拒绝。
 func TestRejectsEscape(t *testing.T) {
 	f, _ := newFS(t)
@@ -159,15 +177,15 @@ func TestList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("列目录失败: %v", err)
 	}
-	if len(top) != 2 {
-		t.Fatalf("非递归应返回 2 条(a.txt + sub),实际 %d: %+v", len(top), top)
+	if len(top) != 3 {
+		t.Fatalf("非递归应返回 3 条(.ada_tmp + a.txt + sub),实际 %d: %+v", len(top), top)
 	}
 	recursive, err := f.List(ctx, seamfs.ListRequest{Path: ws("/"), Recursive: true})
 	if err != nil {
 		t.Fatalf("递归列目录失败: %v", err)
 	}
-	if len(recursive) != 5 {
-		t.Fatalf("递归应返回 5 条(含 2 个目录),实际 %d: %+v", len(recursive), recursive)
+	if len(recursive) != 6 {
+		t.Fatalf("递归应返回 6 条(含 .ada_tmp 等 3 个目录),实际 %d: %+v", len(recursive), recursive)
 	}
 	if got, err := f.List(ctx, seamfs.ListRequest{Path: ws("/"), Recursive: true, Limit: 1}); err != nil || len(got) != 1 {
 		t.Fatalf("Limit=1 应返回 1 条而不是报错,实际 %v len=%d", err, len(got))

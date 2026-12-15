@@ -79,7 +79,7 @@ policy-aware 的 Node fs 适配。
 
 - `node:fs` 写入不经过 `fs-local` 的版本守卫/原子写;
 - 没有 fs 策略时它直接写工作区根,仍由 `os.Root` 限制在根内;
-- `node:fs` 只挂 `/workspace`;`os.tmpdir()` 返回 `/workspace/.ada-tmp`,
+- `node:fs` 只挂 `/workspace`;`os.tmpdir()` 返回 `/workspace/.ada_tmp`,
   安装时会创建该目录;
 - `node:fs` 的 `writeFile` 等成员没有 `fs-redact`/`fs-observe` 事件;
 - `node:fs` 的异步形状由事件循环驱动([event-loop.md](event-loop.md)):`await` 之后
@@ -173,7 +173,7 @@ moejs 的 `node` 包只实现了一部分 `node:fs`;常用但缺失的元数据�
 | `cpus` | `runtime.NumCPU()` |
 | `eol` | Windows `\r\n`,其他 `\n` |
 | `hostname` / `homedir` | 固定空串 |
-| `tmpdir` | 固定 `/workspace/.ada-tmp`(与 node:fs 的挂载一致) |
+| `tmpdir` | 固定 `/workspace/.ada_tmp`(与 node:fs 的挂载一致) |
 
 `ada:shell.platform()` 仍读取 `__adaOS` 字符串;两个全局分开,避免互相覆盖。
 

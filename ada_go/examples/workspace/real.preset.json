@@ -45,7 +45,7 @@
       "keepRecent": 8
     },
     "fs-local": {
-      "tmp": "examples/workspace/.ada-tmp",
+      "tmp": "examples/workspace/.ada_tmp",
       "workspace": ""
     },
     "llm-openai": {
@@ -78,6 +78,7 @@
       ],
       "denyWrite": [
         ".git",
+        ".ada_tmp",
         ".ada-tmp"
       ]
     },

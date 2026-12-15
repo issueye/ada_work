@@ -98,10 +98,10 @@ export function apply(ctx: Ctx) {
 	if data["platform"] == "" {
 		t.Fatalf("node:os.platform 为空: %+v", data)
 	}
-	if data["tmpdir"] != "/workspace/.ada-tmp" {
+	if data["tmpdir"] != "/workspace/.ada_tmp" {
 		t.Fatalf("node:os.tmpdir 不正确: %+v", data["tmpdir"])
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".ada-tmp")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, ".ada_tmp")); err != nil {
 		t.Fatalf("os.tmpdir 目录未创建: %v", err)
 	}
 	if data["hex"] != "6869" {

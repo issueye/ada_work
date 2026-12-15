@@ -7,6 +7,21 @@
 
 ## 未发布
 
+### 临时文件：只能写工作区的 `.ada_tmp`
+
+- 明确并注入每个机器人的临时文件边界：临时文件、缓存、截图、下载、中间产物只能
+  放在当前工作区的 `.ada_tmp/`。独立机器人使用自己的目录，项目组 `copy` 任务使用
+  任务副本的 `.ada_tmp`；最终交付物仍按任务目标路径写入。规则由宿主追加到每轮
+  `ADA_BOT_INSTRUCTION`，即使原系统提示词为空也会收到。
+- 宿主在机器人/任务实例启动前创建 `.ada_tmp`，把进程的 `TEMP`/`TMP`/`TMPDIR` 都
+  指到这里，并把这些变量列入保留变量，机器人自己的 env 与 shell 命令级 env 都
+  不能改回系统临时目录。`fs-local`、`shell-local` 的 `/tmp` 和 `node:os.tmpdir()`
+  默认也改为 `<工作区>/.ada_tmp`。
+- 统一目录名 `.ada_tmp`（此前为 `.ada-tmp`）：发布/示例 preset、宿主绑定、workspace
+  guard、任务副本排除与忽略规则同步更新；旧 `.ada-tmp` 只保留为升级前残留的排除/
+  拒绝项。任务副本不回写 `.ada_tmp`，也不把它报成写集外改动。详见
+  [ada_chat/docs/temp-files.md](ada_chat/docs/temp-files.md)。
+
 ### 项目组：需求/问题登记簿与先登记后指派
 
 - 新增 `TeamItem` 登记簿（需求 `requirement` / 问题 `issue`，状态、优先级、说明、登记人、

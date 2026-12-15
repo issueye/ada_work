@@ -276,7 +276,7 @@ RPC 侧 `TestRPCBotAddTeamNotLeaderRejected`。
 ### O11 副本排除规则分层（走读）
 
 **现象。** `teamCopySkipDirs` 按目录名在任意层级排除 `.git`、`node_modules`、`dist`、`build`、`bin`、
-`target`、`.venv`、`__pycache__`、`.ada-tmp`（`team_copy.go:19`）。两个后果：
+`target`、`.venv`、`__pycache__`、`.ada_tmp`（`team_copy.go:19`）。两个后果：
 
 - 子目录里的同名源码不进副本。Go 的 `cmd/*/bin`、Rust 的 `src/build` 这类会被悄悄丢掉，任务里的构建
   和行为与真实项目不一致。
@@ -287,7 +287,7 @@ RPC 侧 `TestRPCBotAddTeamNotLeaderRejected`。
 
 | 层级 | 目录 | 理由 |
 |---|---|---|
-| 任意深度 | `.git`、`node_modules`、`.venv`、`__pycache__`、`.ada-tmp` | 一定是依赖或生成物 |
+| 任意深度 | `.git`、`node_modules`、`.venv`、`__pycache__`、`.ada_tmp` | 一定是依赖或生成物 |
 | 仅项目根 | `dist`、`build`、`bin`、`target` | 常见构建输出，但子目录里的同名目录经常是源码 |
 | 项目组自定义 | `Team.CopyExclude`（上限 64 条） | 例如 `.next`、`coverage`、`packages/*/dist` |
 

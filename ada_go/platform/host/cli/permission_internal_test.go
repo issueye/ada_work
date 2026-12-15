@@ -178,7 +178,7 @@ func sandboxStackManifests(t *testing.T) []*plugin.Manifest {
 	}
 	root := t.TempDir()
 	setManifestConfig(manifestByID(ms, "fs-local"), "workspace", root)
-	setManifestConfig(manifestByID(ms, "fs-local"), "tmp", root+"/.ada-tmp")
+	setManifestConfig(manifestByID(ms, "fs-local"), "tmp", root+"/.ada_tmp")
 	return ms
 }
 

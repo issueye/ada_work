@@ -10,11 +10,12 @@ import (
 )
 
 // TestBindWorkspaceToCwd 覆盖 RPC 的工作区语义:fs-local 一定绑到 cwd;
-// shell-local 只在没有 workspace 服务时绑到 cwd(有服务时根由链解析)。
+// shell-local 只在没有 workspace 服务时绑根（有服务时根由链解析），
+// 但两者的 /tmp 都必须落到当前 cwd 的 .ada_tmp。
 func TestBindWorkspaceToCwd(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "项目")
 	manifests := []*plugin.Manifest{
-		{ID: "fs-local", Config: map[string]any{"workspace": "workspace", "tmp": "workspace/.ada-tmp"}},
+		{ID: "fs-local", Config: map[string]any{"workspace": "workspace", "tmp": "workspace/.ada_tmp"}},
 		{ID: "shell-local", Config: map[string]any{"workspace": "."}},
 		{ID: "system-prompt", Config: map[string]any{"identity": "你是测试机器人"}},
 		{ID: "llm-replay", Config: map[string]any{"path": "data/agent-replay.jsonl"}},
@@ -24,11 +25,14 @@ func TestBindWorkspaceToCwd(t *testing.T) {
 	if got := manifests[0].Config["workspace"]; got != dir {
 		t.Fatalf("fs-local workspace=%v, want %q", got, dir)
 	}
-	if got := manifests[0].Config["tmp"]; got != filepath.Join(dir, ".ada-tmp") {
-		t.Fatalf("fs-local tmp=%v, want %q", got, filepath.Join(dir, ".ada-tmp"))
+	if got := manifests[0].Config["tmp"]; got != filepath.Join(dir, ".ada_tmp") {
+		t.Fatalf("fs-local tmp=%v, want %q", got, filepath.Join(dir, ".ada_tmp"))
 	}
 	if got := manifests[1].Config["workspace"]; got != dir {
 		t.Fatalf("shell-local workspace=%v, want %q(独立模式)", got, dir)
+	}
+	if got := manifests[1].Config["tmp"]; got != filepath.Join(dir, ".ada_tmp") {
+		t.Fatalf("shell-local tmp=%v, want %q", got, filepath.Join(dir, ".ada_tmp"))
 	}
 	// 不属于工作区的插件配置不能被顺手改掉。
 	if manifests[2].Config["identity"] != "你是测试机器人" {
@@ -52,11 +56,14 @@ func TestBindWorkspaceKeepsManagedShellRoot(t *testing.T) {
 	if manifests[1].Config["workspace"] != "workspace" {
 		t.Fatalf("托管模式下不应覆盖 shell-local 的根: %v", manifests[1].Config)
 	}
+	if got := manifests[1].Config["tmp"]; got != filepath.Join(dir, ".ada_tmp") {
+		t.Fatalf("托管模式的 shell-local tmp=%v, want %q", got, filepath.Join(dir, ".ada_tmp"))
+	}
 	if manifests[2].Config["workspace"] != dir {
 		t.Fatalf("fs-local 仍应绑到 cwd: %v", manifests[2].Config)
 	}
 	// nil Config 也要能写入。
-	if manifests[2].Config["tmp"] != filepath.Join(dir, ".ada-tmp") {
+	if manifests[2].Config["tmp"] != filepath.Join(dir, ".ada_tmp") {
 		t.Fatalf("nil Config 未初始化: %v", manifests[2].Config)
 	}
 }

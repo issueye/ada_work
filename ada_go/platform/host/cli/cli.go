@@ -664,18 +664,20 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 		switch m.ID {
 		case "fs-local":
 			setManifestConfig(m, "workspace", cwd)
-			setManifestConfig(m, "tmp", filepath.Join(cwd, ".ada-tmp"))
+			setManifestConfig(m, "tmp", filepath.Join(cwd, ".ada_tmp"))
 		case "mcp-client":
 			setManifestConfig(m, "file", filepath.Join(cwd, ".ada", "mcp.json"))
 		case "session-jsonl":
 			setManifestConfig(m, "dir", filepath.Join(cwd, ".ada", "sessions"))
 		case "shell-local":
+			// /tmp 只跟进程的 cwd 走，与是否启用 workspace 服务无关；托管模式只
+			// 保留 workspace 根不覆盖（根由链按会话解析），tmp 仍要锁到当前项目。
+			setManifestConfig(m, "tmp", filepath.Join(cwd, ".ada_tmp"))
 			// 有 workspace 服务时根由链解析,不覆盖;独立模式才落到 cwd。
 			if managed {
 				continue
 			}
 			setManifestConfig(m, "workspace", cwd)
-			setManifestConfig(m, "tmp", filepath.Join(cwd, ".ada-tmp"))
 		}
 	}
 }

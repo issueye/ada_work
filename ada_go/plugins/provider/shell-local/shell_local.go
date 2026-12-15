@@ -29,6 +29,9 @@ import (
 // ProviderName 是 provider 名与插件 id。
 const ProviderName = "shell-local"
 
+// workspaceTempDirName 是 /tmp 的默认宿主落点：工作区下的 .ada_tmp。
+const workspaceTempDirName = ".ada_tmp"
+
 // hostMount 与 fs-local 一致:宿主绝对路径的虚拟根(仅完全权限打开)。
 const hostMount = "/host"
 
@@ -78,10 +81,14 @@ func New(opts Options) (*Shell, error) {
 		if ws == "" {
 			return nil, seamshell.Invalid("shell-local: 托管模式且 Workspace 为空时必须配置 tmp")
 		}
-		tm = filepath.Join(ws, ".ada-tmp")
+		tm = filepath.Join(ws, workspaceTempDirName)
 	}
 	if tm, err = filepath.Abs(tm); err != nil {
 		return nil, seamshell.Invalid(fmt.Sprintf("shell-local: Tmp 非法: %v", err))
+	}
+	// 子进程的 TEMP/TMP/TMPDIR 都指向 /tmp 的宿主根；目录要在第一条命令前存在。
+	if err := os.MkdirAll(tm, 0o755); err != nil {
+		return nil, seamshell.Invalid(fmt.Sprintf("shell-local: 创建临时目录失败: %v", err))
 	}
 	maxOutput := opts.MaxOutput
 	if maxOutput <= 0 {
@@ -415,6 +422,11 @@ func (s *Shell) buildEnv(extra map[string]string) ([]string, error) {
 			values[envNameCanonical(k)] = v
 		}
 	}
+	// 临时目录是宿主硬边界：即使调用方在命令级 env 里传了 TEMP/TMP/TMPDIR，
+	// 也不能把子进程默认临时文件改到工作区 .ada_tmp 之外。三者统一到 /tmp 根。
+	for _, name := range []string{"TMPDIR", "TEMP", "TMP"} {
+		values[envNameCanonical(name)] = s.tm
+	}
 	keys := make([]string, 0, len(values))
 	for k := range values {
 		keys = append(keys, k)
@@ -437,7 +449,7 @@ type managedEnv struct {
 	names  map[string]bool
 }
 
-var defaultEnvNames = []string{"PATH", "PATHEXT", "SYSTEMROOT", "HOME", "TEMP", "TMP", "USERPROFILE", "LANG", "LC_ALL"}
+var defaultEnvNames = []string{"PATH", "PATHEXT", "SYSTEMROOT", "HOME", "TEMP", "TMP", "TMPDIR", "USERPROFILE", "LANG", "LC_ALL"}
 
 // envNameCanonical 返回用于比较的环境变量名。
 //

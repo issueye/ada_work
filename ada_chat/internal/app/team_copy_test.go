@@ -101,6 +101,47 @@ func TestCopyTaskAppliesChanges(t *testing.T) {
 	}
 }
 
+// TestCopyTaskExcludesAdaTmp 守住临时目录不是任务产物：既有/新写的 .ada_tmp 都不复制、
+// 不回写、不报写集外；旧 .ada-tmp 也继续排除，防止升级前的残留混进交付。
+func TestCopyTaskExcludesAdaTmp(t *testing.T) {
+	a, tm, leader, member, ws := copyTaskFixture(t)
+	for _, name := range []string{".ada_tmp", ".ada-tmp"} {
+		dir := filepath.Join(ws, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "source.tmp"), []byte("source"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "临时文件不交付", "x", "", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".ada_tmp", ".ada-tmp"} {
+		if _, err := os.Stat(filepath.Join(task.CopyPath, name)); !os.IsNotExist(err) {
+			t.Fatalf("副本不应复制既有临时目录 %s: %v", name, err)
+		}
+	}
+	dir := filepath.Join(task.CopyPath, ".ada_tmp")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scratch.tmp"), []byte("scratch"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	finishCopyTask(t, a, task, "完成")
+	if task.MergeStatus == TeamMergeConflict || len(task.OutOfScope) != 0 {
+		t.Fatalf("临时文件不应成为改动/写集外: %+v", task)
+	}
+	if _, err := os.Stat(filepath.Join(ws, ".ada_tmp", "scratch.tmp")); !os.IsNotExist(err) {
+		t.Fatalf("任务临时文件不应回写基准项目: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(ws, ".ada_tmp", "source.tmp")); err != nil || string(data) != "source" {
+		t.Fatalf("基准项目原有临时文件不应被改动: %q %v", data, err)
+	}
+}
+
 func TestCopyTaskConflictKeepsSourceAndCopy(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
 	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改登录页", "x", "", false, nil)

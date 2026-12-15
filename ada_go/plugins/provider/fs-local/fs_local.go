@@ -29,6 +29,9 @@ import (
 // ProviderName 是 provider 名与插件 id。
 const ProviderName = "fs-local"
 
+// workspaceTempDirName 是 /tmp 的默认宿主落点：工作区下的 .ada_tmp。
+const workspaceTempDirName = ".ada_tmp"
+
 // hostMount 是宿主绝对路径的虚拟根:Windows 的 E:\x 编码为 /host/E:/x,
 // 其它平台 /home/x 编码为 /host/home/x。它默认关闭,由权限档位显式打开。
 const hostMount = "/host"
@@ -37,7 +40,7 @@ const hostMount = "/host"
 type Options struct {
 	// Workspace 是独立模式的 /workspace 根;托管模式下可为空。
 	Workspace string
-	// Tmp 是 /tmp 的宿主根目录;为空时放在 Workspace 下的 .ada-tmp。
+	// Tmp 是 /tmp 的宿主根目录;为空时放在 Workspace 下的 .ada_tmp。
 	// 托管模式且 Workspace 为空时必须显式给出,避免把 /tmp 落到进程 cwd。
 	Tmp string
 	// WorkspaceChain 非 nil 时启用托管模式:优先用 workspace 服务解析 /workspace。
@@ -90,11 +93,17 @@ func New(opts Options) (*FS, error) {
 		if ws == "" {
 			return nil, seamfs.Invalid("fs-local: 托管模式且 Workspace 为空时必须配置 tmp")
 		}
-		tmp = filepath.Join(ws, ".ada-tmp")
+		tmp = filepath.Join(ws, workspaceTempDirName)
 	}
 	tmp, err = filepath.Abs(tmp)
 	if err != nil {
 		return nil, seamfs.Invalid(fmt.Sprintf("fs-local: Tmp 非法: %v", err))
+	}
+	// 子进程的 TEMP/TMP/TMPDIR 会直接指向这里；先把目录落好，第一个临时文件
+	// （包括不传 createDirs 的写入）才能成功。secureTarget 对不存在的根会拒绝写入，
+	// 所以不能等到 Write 时再建。
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		return nil, seamfs.Invalid(fmt.Sprintf("fs-local: 创建临时目录失败: %v", err))
 	}
 	var protect []string
 	for _, p := range opts.ProtectHost {
