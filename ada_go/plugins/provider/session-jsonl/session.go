@@ -14,12 +14,8 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
 
-// Session 是 jsonl provider 的会话句柄。
-//
-// 并发模型:
-//   - 所有写操作(append/compact)进入本会话的 actor 队列,由同一个 goroutine 落盘;
-//   - 不同 Session 各有自己的 actor,不共享锁;
-//   - 读(turn/events/subscribe)走 RWMutex,不经过 actor,不阻塞写入。
+// Session 是 jsonl provider 的会话句柄:写操作(append/compact)进入本会话 actor 串行落盘,
+// 不同会话各有 actor 不共享锁;读(turn/events/subscribe)走 RWMutex,不阻塞写入。
 type Session struct {
 	owner       *Provider
 	id          string
@@ -334,10 +330,7 @@ func notify(subs map[chan session.Event]struct{}, ev session.Event) {
 	}
 }
 
-// —— 投影检查点持久化:实现 session.ProjectionCheckpointStore ——
-//
-// 布局:<checkpointDir>/<投影名>.json。检查点是派生缓存,写失败/读失败都只会
-// 让下次投影退化为从头重放,不影响会话日志本身。
+// 投影检查点持久化:实现 session.ProjectionCheckpointStore;布局 <checkpointDir>/<投影名>.json。
 
 // checkpointNameValid 限制投影名只用作安全文件名,拒绝路径分隔符与 ..
 func checkpointNameValid(name string) bool {
@@ -345,10 +338,7 @@ func checkpointNameValid(name string) bool {
 		return false
 	}
 	for _, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
-			r == '.', r == '_', r == '-':
-		default:
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-') {
 			return false
 		}
 	}
@@ -357,18 +347,18 @@ func checkpointNameValid(name string) bool {
 
 // LoadProjectionCheckpoint 读取某投影的检查点;缺失或损坏时返回 found=false(从头重放)。
 func (s *Session) LoadProjectionCheckpoint(name string) (session.ProjectionCheckpoint, bool, error) {
+	var cp session.ProjectionCheckpoint
 	if s.checkpointDir == "" || !checkpointNameValid(name) {
-		return session.ProjectionCheckpoint{}, false, nil
+		return cp, false, nil
 	}
 	data, err := os.ReadFile(filepath.Join(s.checkpointDir, name+".json"))
 	if err != nil {
 		if os.IsNotExist(err) {
-			return session.ProjectionCheckpoint{}, false, nil
+			err = nil
 		}
-		return session.ProjectionCheckpoint{}, false, err
+		return cp, false, err
 	}
-	var cp session.ProjectionCheckpoint
-	if err := json.Unmarshal(data, &cp); err != nil {
+	if json.Unmarshal(data, &cp) != nil {
 		return session.ProjectionCheckpoint{}, false, nil
 	}
 	return cp, true, nil
@@ -383,13 +373,12 @@ func (s *Session) SaveProjectionCheckpoint(name string, cp session.ProjectionChe
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.checkpointDir, 0o755); err != nil {
-		return err
-	}
 	path := filepath.Join(s.checkpointDir, name+".json")
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err = os.MkdirAll(s.checkpointDir, 0o755); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err = os.WriteFile(path+".tmp", data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
