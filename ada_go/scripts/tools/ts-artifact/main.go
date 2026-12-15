@@ -29,8 +29,12 @@ import (
 const artifactFieldFile = "artifact.json"
 
 func main() {
+	dir := flag.String("dir", "", "插件目录")
 	flag.Parse()
 	dirs := flag.Args()
+	if *dir != "" {
+		dirs = append([]string{*dir}, dirs...)
+	}
 	if len(dirs) == 0 {
 		fmt.Fprintln(os.Stderr, "用法: ts-artifact -dir <插件目录> [更多目录...]")
 		os.Exit(2)
