@@ -444,7 +444,7 @@ class StdioTransport implements Transport {
   name: string
   session: any
   nextId = 0
-  buf: Buffer = Buffer.alloc(0)
+  buf: any = Buffer.alloc(0)
   eof = false
   closed = false
 
