@@ -194,6 +194,12 @@ func (a *App) installTemplateSkills(botID int, tpl *BotTemplate) error {
 		if err := writeFileAtomic(path, raw); err != nil {
 			return fmt.Errorf("写入技能 %s 失败: %w", path, err)
 		}
+		// 角色模板技能也要带来源:自检据此排除,不会把模板当回顾技能去合并/归档。
+		if err := WriteSkillMeta(dir, SkillMeta{
+			Origin: SkillOriginRole, CreatedAt: a.now(), ContentHash: SkillContentHash(string(raw)),
+		}); err != nil {
+			return fmt.Errorf("写入技能来源 %s 失败: %w", dir, err)
+		}
 	}
 	a.InvalidateSkills()
 	return nil

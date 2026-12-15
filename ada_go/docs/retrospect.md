@@ -88,7 +88,8 @@ preset 的 `patch` 作用于 `retrospect`:
 - 模型输出 `skills:[{name,id,description,body}]`;`id` 只能是小写字母/数字/连字符,
   正文是 Markdown(`## 步骤` 等),能独立看懂,不引用本会话临时文件名或密钥。
 - 宿主校验名称/描述/正文长度后调用 `App.CreateSkill(scope=bot, body=...)`,
-  写入当前会话绑定的机器人私有技能目录;同名目录已存在返回 `existing`,**不覆盖**用户内容。
+  写入当前会话绑定的机器人私有技能目录,并写 `.ada-skill.json` 来源边车
+  (`origin=retrospect`/内容指纹);同名目录已存在返回 `existing`,**不覆盖**用户内容。
 - 宿主没有 `skill` 扩展(纯 CLI)时跳过技能、只写记忆;技能写入失败只写日志,
   不影响这一轮的回复。
 - 回报:结果里区分 `written`(记忆条数)与 `skillsWritten`(技能个数);

@@ -204,6 +204,8 @@ description: 演示如何列出与读取技能
 `)
 	writeFile(t, filepath.Join(ws, ".ada", "skills", "demo", "references", "note.md"), "参考内容:先读这里。\n")
 	writeFile(t, filepath.Join(ws, ".ada", "skills", "broken", "readme.txt"), "没有 SKILL.md\n")
+	// 技能来源边车是宿主元数据,不应出现在清单/附带文件/可读文件里。
+	writeFile(t, filepath.Join(ws, ".ada", "skills", "demo", ".ada-skill.json"), `{"origin":"retrospect"}`)
 	return ws
 }
 
@@ -244,6 +246,9 @@ func TestSkillHelperListAndShow(t *testing.T) {
 	if strings.Contains(text, "name: 演示技能") {
 		t.Fatalf("skill_show 不应重复输出 frontmatter: %q", text)
 	}
+	if strings.Contains(text, ".ada-skill.json") {
+		t.Fatalf("skill_show 不应列出宿主元数据文件: %q", text)
+	}
 
 	// 读附带文件,支持二级目录。
 	res = pluginCall(t, reg, "skill_show", map[string]any{"name": "演示技能", "file": "references/note.md"})
@@ -260,6 +265,7 @@ func TestSkillHelperErrors(t *testing.T) {
 	callSkillExpectError(t, reg, "skill_show", map[string]any{"name": "不存在"}, "可用技能")
 
 	callSkillExpectError(t, reg, "skill_show", map[string]any{"name": "demo", "file": "../secret.txt"}, "相对路径")
+	callSkillExpectError(t, reg, "skill_show", map[string]any{"name": "demo", "file": ".ada-skill.json"}, "元数据")
 
 	_, empty := mountSkillHelper(t, t.TempDir())
 	res := pluginCall(t, empty, "skill_list", map[string]any{})

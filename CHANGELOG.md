@@ -7,6 +7,22 @@
 
 ## 未发布
 
+### 新增：机器人技能定期自检（第一刀：来源边车 + dry-run 报告）
+
+- 每个技能新增 `.ada-skill.json` 来源边车：origin（retrospect/role/user/import/unknown）、
+  createdAt、内容指纹、locked、usageCount/lastUsedAt、mergedFrom；回顾写入标记 retrospect，
+  角色模板标记 role，用户新建标记 user。内容指纹变化视为用户改过，不再自动处理。
+- 宿主新增 `SkillAuditLoop`（默认每 7 天，`ADA_SKILL_AUDIT*` 可配）：盘点技能并报告
+  完全相同、近重复（3-rune shingle Jaccard ≥0.80）、过期（180 天未使用）与用户改过；
+  只写 `<bot home>/data/skill-audit.json` 与 `.jsonl`，**不修改任何技能文件**。
+- 只有 origin=retrospect 且未改过/未锁定的发现才标记 `auto`；用户/角色/来源不明一律只报告。
+- `skill-helper` 不再把 `.ada-skill.json` 列给模型或允许 `skill_show file=` 读取。
+- `skill_show` 成功后经 `skill.touch` 回填 usageCount/lastUsedAt（只更新已有边车，
+  不给用户技能凭空造来源），过期判断因此以「真实使用」而不是「存在时长」为准。
+- 设计见 [skill-self-check.md](ada_chat/docs/skill-self-check.md)；模型判定/合并归档执行器/界面为下一刀。
+- 验证：`app.TestSkillAudit*`、`app.TestCreateSkillWritesOriginMeta`、`app.TestRunSkillAuditWritesReport`；
+  `bridge.TestSkillHelper*`。
+
 ### 新增：会话回顾可同时生成技能与记忆
 
 - `retrospect` 的判定新增 `skills`：这一轮形成排障步骤/检查清单/固定流程时，生成一个

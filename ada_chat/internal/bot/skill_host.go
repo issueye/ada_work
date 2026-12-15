@@ -10,11 +10,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"ada_chat/internal/app"
 )
+
+var skillTouchIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // skillWriteParams 是 skill.write 的参数。
 type skillWriteParams struct {
@@ -23,6 +28,12 @@ type skillWriteParams struct {
 	ID          string `json:"id,omitempty"`
 	Description string `json:"description,omitempty"`
 	Body        string `json:"body"`
+}
+
+// skillTouchParams 是 skill.touch 的参数;id 可带 "bot/" 前缀。
+type skillTouchParams struct {
+	SessionID string `json:"sessionId"`
+	ID        string `json:"id"`
 }
 
 // 单条技能的上限:回顾生成的是「一段可复用做法」,不是一本手册。
@@ -66,7 +77,7 @@ func (s *Supervisor) rpcSkillWrite(r *instance, params json.RawMessage) (any, er
 	if !s.app.OnUI(func() {
 		res, opErr = s.app.CreateSkill(app.SkillCreateInput{
 			Name: name, ID: strings.TrimSpace(in.ID), Description: desc, Body: body,
-			Scope: app.SkillScopeBot, BotID: botID,
+			Origin: app.SkillOriginRetrospect, Scope: app.SkillScopeBot, BotID: botID,
 		})
 	}) {
 		return nil, fmt.Errorf("界面线程未响应")
@@ -81,9 +92,50 @@ func (s *Supervisor) rpcSkillWrite(r *instance, params json.RawMessage) (any, er
 	return map[string]any{"id": res.ID, "written": len(res.Written), "existing": len(res.Existing)}, nil
 }
 
+// rpcSkillTouch 记录一次真实使用(skill_show 成功返回正文后调用)。
+// 只更新已有来源边车;没有边车的用户/旧技能不凭空造来源。
+func (s *Supervisor) rpcSkillTouch(r *instance, params json.RawMessage) (any, error) {
+	var in skillTouchParams
+	if err := json.Unmarshal(params, &in); err != nil {
+		return nil, fmt.Errorf("参数非法: %w", err)
+	}
+	botID, err := s.bindingBot(r, in.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	id := strings.TrimPrefix(strings.TrimSpace(in.ID), "bot/")
+	if !skillTouchIDPattern.MatchString(id) {
+		return nil, fmt.Errorf("技能 id 非法: %q", in.ID)
+	}
+	var usage int
+	var found bool
+	if !s.app.OnUI(func() {
+		dir := filepath.Join(s.app.BotSkillDir(botID), id)
+		meta, ok, _ := app.ReadSkillMeta(dir)
+		if !ok {
+			return
+		}
+		meta.UsageCount++
+		meta.LastUsedAt = time.Now()
+		if err := app.WriteSkillMeta(dir, meta); err != nil {
+			return
+		}
+		usage, found = meta.UsageCount, true
+	}) {
+		return nil, fmt.Errorf("界面线程未响应")
+	}
+	if !found {
+		return map[string]any{"ok": false}, nil
+	}
+	return map[string]any{"ok": true, "usageCount": usage}, nil
+}
+
 // handleSkill 注册技能扩展方法。
 func (s *Supervisor) handleSkill(r *instance) {
 	r.rpc.Handle("skill.write", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcSkillWrite(r, params)
+	})
+	r.rpc.Handle("skill.touch", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcSkillTouch(r, params)
 	})
 }

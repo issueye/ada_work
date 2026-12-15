@@ -358,7 +358,8 @@ function siblings(s: Skill): string[] {
     const base = s.dir.slice(s.dir.lastIndexOf("/") + 1)
     for (const e of entries) {
       if (e.Kind === "dir") continue
-      if (e.Name === "SKILL.md" || e.Name === "skill.md") continue
+      // 隐藏文件(如技能来源边车 .ada-skill.json)是宿主元数据,不列给模型。
+      if (e.Name === "SKILL.md" || e.Name === "skill.md" || e.Name.startsWith(".")) continue
       const at = e.Path.lastIndexOf("/" + base + "/")
       out.push(at >= 0 ? e.Path.slice(at + base.length + 2) : e.Name)
     }
@@ -373,7 +374,24 @@ function withinSkill(s: Skill, file: unknown): string {
   if (typeof file !== "string" || file.trim() === "") throw new Error("file 不能为空")
   const rel = file.trim()
   if (rel.startsWith("/") || rel.includes("..")) throw new Error("file 必须是技能目录内的相对路径")
+  if (rel.startsWith(".")) throw new Error("file 不能是宿主元数据文件")
   return s.dir + "/" + rel
+}
+
+// touchSkill 记录一次真实使用(宿主据此判断「过期」)。只有机器人私有技能
+// 归宿主管;工作区/项目组/插件技能不在这个扩展的范围内。桌面没有 seam-host
+// 时 __adaHost.rpc 不存在,静默跳过,不影响 skill_show。
+function touchSkill(skill: Skill): void {
+  if (!skill.id.startsWith("bot/")) return
+  try {
+    const host = (globalThis as any).__adaHost
+    const rpc = host && host.rpc
+    if (!rpc || typeof rpc.invoke !== "function") return
+    const p = rpc.invoke("skill.touch", JSON.stringify({ id: skill.id }))
+    if (p && typeof p.catch === "function") p.catch(() => {})
+  } catch (_err) {
+    // 使用记录是增强能力,失败不影响读取本身。
+  }
 }
 
 // slugify 把技能名变成目录名:小写、空格与下划线转 -,只留字母数字与 -。
@@ -532,7 +550,9 @@ export function apply(ctx: Ctx, config?: any): void {
       if (typeof args?.file === "string" && args.file.trim() !== "") {
         const p = withinSkill(skill, args.file)
         try {
-          return truncate(read(p), MAX_BODY)
+          const text = truncate(read(p), MAX_BODY)
+          touchSkill(skill)
+          return text
         } catch (err) {
           throw new Error("读取技能文件 " + p + " 失败: " + errorText(err))
         }
@@ -558,6 +578,7 @@ export function apply(ctx: Ctx, config?: any): void {
         (files.length > 0 ? "\n附带文件: " + files.join(", ") + "\n" : "") +
         "\n---\n" +
         truncate(fm.body.trim(), MAX_BODY)
+      touchSkill(skill)
       return head + tail
     },
   )
