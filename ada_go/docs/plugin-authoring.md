@@ -220,6 +220,22 @@ export function apply(ctx, config) {
     视图实现 `TokenCount()`/`CompactedToSeq()`。bridge 把它注册进 `seam/session` 的
     `ProjectionRegistry`，服务名本身不进入 kernel 服务表。
 
+### 4.0.1 配置 schema 与类型检查
+
+- 插件目录可选放一份 `config.schema.json`（`kernel/schema` 的 JSON Schema 子集）。loader 读取它并
+  交给 `bridge.Plugin.Config()`；kernel 在挂载前 `Apply`：补 `default`、校验类型/必填/边界，
+  非法配置在装配期就以 `EConfig` 失败。JS 的 `apply(ctx, config)` 收到的是补全后的对象。
+  支持的关键字见 [kernel-api.md](kernel-api.md) D2；`additionalProperties:false` 可拒绝未知字段
+  （对象值 schema 形式的 `additionalProperties` 目前不逐值校验）。示例：
+  `plugins/policy/tool-timeout/config.schema.json`、`plugins/core/compaction-basic/config.schema.json`。
+- `@ada/sdk` 是纯类型包（[sdk/ts/index.d.ts](../sdk/ts/index.d.ts)）：`PluginContext`、
+  `ToolSpec`、`ToolResult`、`WaterfallOptions` 以及 `ada:*` 注入模块的声明。作者在 tsconfig 里把
+  `@ada/sdk` 映射到 `sdk/ts/index.d.ts` 即可 `import type { PluginContext } from "@ada/sdk"`；
+  `modules.d.ts` / `shims.d.ts` 由入口 `.d.ts` 的 reference 带入，不需要安装 npm 包。
+- 开发期可运行 `pwsh scripts/typecheck-ts.ps1`（内部用 `npx -p typescript@5.6.3 tsc`）检查
+  `plugins/**/*.ts` 与 SDK 示例。构建/运行不需要 Node；esbuild 只降级不检查类型，所以这是
+  可选的开发期门禁。当前 `strict:false`（历史插件大量 `any`），先保证 SDK/模块签名与常见笔误可见。
+
 ### 4.1 注入上下文（以及怎么让用户看见）
 
 「上下文注入」指的是**在模型调用前把一段内容并入请求**，而不是发一条用户消息。

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "tool-result-cap 配置",
+  "description": "限制单个工具结果进入模型上下文的字节数。",
+  "type": "object",
+  "properties": {
+    "maxBytes": {
+      "type": "integer",
+      "default": 32768,
+      "description": "单条工具文本结果上限(字节);<=0 用默认 32 KiB,过小抬到 512。"
+    }
+  },
+  "additionalProperties": false
+}

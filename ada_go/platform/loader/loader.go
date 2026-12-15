@@ -16,6 +16,7 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_plugin"
@@ -58,14 +59,40 @@ func Lookup(opts Options) func(m *plugin.Manifest) (kernel.Plugin, error) {
 			if err != nil {
 				return nil, err
 			}
+			cfgSchema, err := loadConfigSchema(m)
+			if err != nil {
+				return nil, err
+			}
 			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
-				Inject: kernel.Inject{Names: m.Inject.Required, Optional: m.Inject.Optional}})
+				Inject:       kernel.Inject{Names: m.Inject.Required, Optional: m.Inject.Optional},
+				ConfigSchema: cfgSchema})
 		case "ui":
 			return nil, fmt.Errorf("loader: 插件 %q 只有界面(kind=ui),没有 agent 实现;它只能装给桌面宿主", m.ID)
 		default:
 			return nil, fmt.Errorf("loader: 插件 %q 的 kind %q 未知", m.ID, m.Kind)
 		}
 	}
+}
+
+// loadConfigSchema 读取插件目录里可选的 config.schema.json。
+//
+// 文件名是约定(设计文档 plugin-kernel-design §12.4):schema 属于清单的一部分,
+// 但内联进 plugin.json 会让清单又长又难校验;独立文件可同时给 TS 类型生成复用。
+// 文件不存在 = 该插件不校验配置;存在但不可解析则必须让装配失败,不能静默忽略。
+func loadConfigSchema(m *plugin.Manifest) (*schema.Schema, error) {
+	path := filepath.Join(m.Dir, "config.schema.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("loader: 读取插件 %q 的配置 schema 失败: %w", m.ID, err)
+	}
+	s, err := schema.Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("loader: 插件 %q 的 config.schema.json 无效: %w", m.ID, err)
+	}
+	return s, nil
 }
 
 // LoadArtifact 取得 TS 插件的编译产物:优先读 artifact 文件,否则现场编译源码。

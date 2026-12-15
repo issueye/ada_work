@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM"],
+    "types": [],
+    "strict": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "baseUrl": ".",
+    "paths": {
+      "@ada/sdk": ["./sdk/ts/index.d.ts"]
+    }
+  },
+  "include": ["sdk/ts/**/*.d.ts", "sdk/ts/example/**/*.ts", "plugins/**/*.ts"]
+}

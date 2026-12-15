@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "system-prompt 配置",
+  "description": "注册 identity / rules / tools 系统提示段;机器人 instruction 来自 ADA_BOT_INSTRUCTION。",
+  "type": "object",
+  "properties": {
+    "identity": {
+      "type": ["string", "null"],
+      "description": "Identity 段正文;空串/null 不注册。"
+    },
+    "rules": {
+      "type": ["array", "null"],
+      "items": { "type": "string" },
+      "description": "Rules 段,每条非空规则渲染成 \"- <rule>\\n\"。"
+    },
+    "tools": {
+      "type": ["string", "null"],
+      "description": "Tools 段正文。"
+    }
+  },
+  "additionalProperties": false
+}

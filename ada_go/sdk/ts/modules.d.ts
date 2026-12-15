@@ -1,0 +1,94 @@
+// ada:* 注入模块的环境声明。
+//
+// 这些模块由 ada_go/platform/bridge 的 moejs 注入模块提供;不是 npm 包。
+// tsconfig 把本文件包含进程序即可让 `import { read } from "ada:fs"` 等通过类型检查。
+// 参数/返回类型标记 any 的地方是宿主 JSON 透传的宽松面(避免把 Go 结构体钉死)。
+
+declare module "ada:fs" {
+  export function read(path: string): string
+  export function write(path: string, content: string, createDirs?: boolean): any
+  export function edit(path: string, oldText: string, newText: string, all?: boolean): any
+  export function search(query: string, path?: string, limit?: number): any
+  export function list(path?: string, recursive?: boolean, limit?: number): any
+}
+
+declare module "ada:shell" {
+  export function run(program: string, args?: string[], dir?: string): any
+  export function exec(program: string, args?: string[], dir?: string, options?: any): any
+  export function platform(): string
+}
+
+declare module "ada:tools" {
+  export function list(): any
+  export function invoke(name: string, args?: any, options?: { timeoutMs?: number }): any
+}
+
+declare module "ada:llm" {
+  export function complete(messages: any[], options?: { model?: string; maxTokens?: number; temperature?: number }): any
+}
+
+declare module "ada:session" {
+  export function current(): any | null
+  export function append(kind: string, data?: any): number
+  export function history(from?: number, limit?: number): any
+  export function recent(limit?: number): any
+}
+
+declare module "ada:prompt" {
+  export function hasSystemSection(messages: any[], marker: string): boolean
+  export function section(title: string, body: string, order?: number, key?: string): void
+  export function insertSystemSection(messages: any[], marker: string, text: string): any[]
+  export function appendSystemSection(messages: any[], marker: string, text: string): any[]
+}
+
+declare module "ada:ask" {
+  export function ask(spec: any): any
+  export function notify(spec: any): void
+}
+
+declare module "ada:plan" {
+  export function get(): any | null
+  export function set(plan: any): any
+  export function update(index: number, status: string): any
+}
+
+declare module "ada:workspace" {
+  export function info(): any
+  export function list(): any
+}
+
+declare module "ada:sched" {
+  export function next(cron: string, from?: string): string
+}
+
+declare module "ada:subagent" {
+  export function run(spec: any): any
+}
+
+declare module "ada:jobs" {
+  export function run(spec: any): any
+  export function get(id: string): any
+  export function list(includeDone?: boolean): any
+  export function wait(id: string, timeoutMs?: number): any
+  export function cancel(id: string): any
+  export function takeCompleted(): any
+}
+
+declare module "ada:host" {
+  export function read(path: string, line?: number, limit?: number): any
+  export function write(path: string, content: string): any
+  export function caps(): any
+  export function invoke(method: string, params?: any, options?: { progress?: string }): any
+}
+
+declare module "ada:store" {
+  export function get(key: string): any
+  export function set(key: string, value: unknown): void
+  export function remove(key: string): void
+  export function list(prefix?: string): any
+}
+
+declare module "ada:secrets" {
+  export function get(name: string): string
+  export function has(name: string): boolean
+}

@@ -103,6 +103,20 @@
 - 验证：`TestWaterfallMandatoryNotSkippedWhileBusy`、`TestWaterfallTimeoutOptionOverridesDefault`、
   `TestBridgeReloadsBrokenRuntime`。
 
+### 改进：@ada/sdk 类型包、类型检查与 config.schema.json
+
+- 新增 `ada_go/sdk/ts`：`index.d.ts`（`PluginContext` / `ToolSpec` / `ToolResult` /
+  `WaterfallOptions` 等）、`modules.d.ts`（`ada:*` 注入模块声明）、`shims.d.ts`（最小
+  `node:*` 声明）；纯类型、无运行时代码，作者用 tsconfig `paths` 映射 `@ada/sdk` 即可。
+- `ada_go/tsconfig.plugins.json` + `scripts/typecheck-ts.ps1`（开发期可选，npx typescript@5.6.3）
+  检查 `plugins/**/*.ts` 与 SDK 示例。首次 typecheck 发现 `http-helper` 的 `RequestArgs` 漏了
+  `clean?: boolean`，已修；当前 `strict:false`、0 error。
+- TS 插件目录可选 `config.schema.json`：loader 读取后交给 `bridge.Plugin.Config()`，kernel 在
+  挂载前补默认值并校验，JS `apply` 收到补全后的配置。先为 `tool-timeout`、`tool-result-cap`、
+  `compaction-basic`、`system-prompt` 增加 schema。
+- `kernel/schema` 现在把 Go 侧 `[]string` 等类型化切片也按 JSON 数组校验/补 items
+  （之前会误报 `期望 array,得到 []string`）。验证：`loader.TestTSConfigSchema*`。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

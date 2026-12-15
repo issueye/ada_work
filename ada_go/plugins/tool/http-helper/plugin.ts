@@ -64,6 +64,7 @@ type RequestArgs = {
   followRedirects?: number
   maxBytes?: number
   insecure?: boolean
+  clean?: boolean
 }
 
 type Response = {

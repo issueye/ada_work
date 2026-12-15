@@ -62,6 +62,9 @@ type Options struct {
 	Logf func(format string, args ...any)
 	// Inject 是清单声明的依赖;TS 插件可注入 tools/shell 以使用脚本工具能力。
 	Inject kernel.Inject
+	// ConfigSchema 来自插件目录的 config.schema.json;nil 表示不校验配置。
+	// kernel 在挂载时先 s.Apply(默认值+校验),JS 的 apply 拿到的是补全后的配置。
+	ConfigSchema *schema.Schema
 }
 
 type provideReq struct {
@@ -352,9 +355,8 @@ func (p *Plugin) Inject() kernel.Inject { return p.opts.Inject }
 // 装配期的预检(M3)会在加载 Artifact 后根据运行结果补上。
 func (p *Plugin) Provide() []string { return nil }
 
-// Config 返回 nil:JS 插件的配置 schema 由插件目录里的 config.schema.json 提供,
-// 加载器尚未实现(M3)。
-func (p *Plugin) Config() *schema.Schema { return nil }
+// Config 返回加载器从插件目录 config.schema.json 读到的配置 schema(可空)。
+func (p *Plugin) Config() *schema.Schema { return p.opts.ConfigSchema }
 
 // nodeOptions 只保留 Node 模块的白名单开关；文件系统根与权限走新的 Permissions.FS。
 func nodeOptions() *jsrt.NodeOptions {

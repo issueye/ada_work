@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -226,7 +227,9 @@ func (s *Schema) apply(node map[string]any, v any, path string) (any, error) {
 		}
 		return out, nil
 	case arrayLike:
-		arr, ok := v.([]any)
+		// Go 侧测试或预设常直接传 []string 等类型化切片;JSON 面是数组就应接受,
+		// 统一转成 []any 再补 items 的默认值,不要只说「期望 array,得到 []string」。
+		arr, ok := asAnySlice(v)
 		if !ok {
 			if hasType && !matchesAnyType(types, v) {
 				return nil, fmt.Errorf("%s: 期望 array,得到 %T", path, v)
@@ -448,7 +451,7 @@ func oneType(t string, v any) bool {
 		_, ok := v.(map[string]any)
 		return ok
 	case "array":
-		_, ok := v.([]any)
+		_, ok := asAnySlice(v)
 		return ok
 	case "string":
 		_, ok := v.(string)
@@ -467,6 +470,25 @@ func oneType(t string, v any) bool {
 	}
 	// 未知类型一律不匹配:typeMatches 的默认 true 会让校验整体失效。
 	return false
+}
+
+// asAnySlice 把 JSON 解码的 []any 或 Go 类型化切片/数组统一成 []any(反射只读)。
+func asAnySlice(v any) ([]any, bool) {
+	if arr, ok := v.([]any); ok {
+		return arr, true
+	}
+	if v == nil {
+		return nil, false
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Slice && rv.Kind() != reflect.Array {
+		return nil, false
+	}
+	out := make([]any, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		out[i] = rv.Index(i).Interface()
+	}
+	return out, true
 }
 
 func toFloat(v any) (float64, bool) {

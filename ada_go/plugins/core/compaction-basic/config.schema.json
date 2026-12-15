@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "compaction-basic 配置",
+  "description": "把较早会话事件折叠成 compact/summary 的确定性摘要器。",
+  "type": "object",
+  "properties": {
+    "keepRecent": {
+      "type": "integer",
+      "default": 8,
+      "minimum": 2,
+      "description": "保留最近多少条事件不压缩;默认 8。"
+    },
+    "maxSummaryRune": {
+      "type": "integer",
+      "default": 4096,
+      "minimum": 1,
+      "description": "摘要最大字符数;默认 4096。"
+    },
+    "useModel": {
+      "type": "boolean",
+      "default": false,
+      "description": "true 时调用一次模型生成摘要,失败回退确定性摘要。"
+    },
+    "model": {
+      "type": "string",
+      "default": "",
+      "description": "摘要所用模型 id;空串表示 provider 的默认模型。"
+    }
+  },
+  "additionalProperties": false
+}

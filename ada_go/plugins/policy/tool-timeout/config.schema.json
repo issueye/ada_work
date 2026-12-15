@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "tool-timeout 配置",
+  "description": "按工具收紧或放宽 tools/execute 的单次超时。",
+  "type": "object",
+  "properties": {
+    "defaultMs": {
+      "type": "integer",
+      "default": 0,
+      "description": "未按工具配置时的超时毫秒数;<=0 表示不修改原 Timeout。"
+    },
+    "tools": {
+      "type": "object",
+      "default": {},
+      "description": "按工具名覆盖: 值为整数毫秒;<=0 回落到 defaultMs。键值声明见插件侧校验。"
+    }
+  },
+  "additionalProperties": false
+}
