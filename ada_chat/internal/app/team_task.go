@@ -71,6 +71,11 @@ type TeamTask struct {
 	// SteerCount/LastSteerAt 记录 leader 给运行中任务的提示/警告次数与时间。
 	SteerCount  int       `json:"steerCount,omitempty"`
 	LastSteerAt time.Time `json:"lastSteerAt,omitempty"`
+	// WatchCount/LastWatchAt/LastWatchReason 是宿主后台监听的推送记录
+	// （见 team_watch.go）；落盘是为了重启后不重复轰炸同一个任务。
+	WatchCount      int       `json:"watchCount,omitempty"`
+	LastWatchAt     time.Time `json:"lastWatchAt,omitempty"`
+	LastWatchReason string    `json:"lastWatchReason,omitempty"`
 	// wait 是宿主侧等待通道；不落盘，进程重启后由下次查询重新判断。
 	wait chan struct{}
 }

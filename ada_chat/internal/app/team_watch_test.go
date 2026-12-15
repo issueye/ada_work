@@ -1,0 +1,208 @@
+package app
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// watchFixture 造一个「leader + 成员 + 运行中任务 + leader 会话」的最小现场。
+// 任务在 25 分钟前开始、任务会话 5 分钟没有更新,足以触发默认空闲/长任务判定。
+func watchFixture(t *testing.T) (*App, *Team, *TeamTask, *Session) {
+	t.Helper()
+	restore := SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	t.Cleanup(restore)
+	a := &App{Bots: []*Bot{
+		{ID: 1, Name: "leader", Workspace: t.TempDir(), State: BotRunning},
+		{ID: 2, Name: "member", Workspace: t.TempDir(), State: BotRunning},
+	}}
+	tm, err := a.CreateTeam(TeamInput{Name: "前端组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1, 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Engine = &recordingBotEngine{}
+	leaderSession := &Session{ID: 901, BotID: 1, Updated: time.Now().Add(-10 * time.Minute)}
+	a.Sessions = append(a.Sessions, leaderSession)
+	task, err := a.TeamTaskAssign(tm.ID, 1, "member", "修复登录错误码", "只改错误码并补测试", "watch", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.SetTeamTaskOrigin(task.ID, 1, leaderSession.ID)
+	task.StartedAt = time.Now().Add(-25 * time.Minute)
+	if s := a.SessionByID(task.SessionID); s != nil {
+		s.Updated = time.Now().Add(-5 * time.Minute)
+	}
+	return a, tm, task, leaderSession
+}
+
+func watchHasReason(reasons []string, want string) bool {
+	for _, r := range reasons {
+		if r == want {
+			return true
+		}
+	}
+	return false
+}
+
+// TestTeamWatchIdleAlertDelivered 守住主路径:扫描得出空闲提醒 → 推进 leader 会话
+// → 任务记 WatchCount/LastWatchAt → 冷却期内不重复推送。
+func TestTeamWatchIdleAlertDelivered(t *testing.T) {
+	a, _, task, leaderSession := watchFixture(t)
+	cfg := DefaultTeamWatchConfig()
+	// 把长任务阈值抬高,只留空闲原因,断言更聚焦。
+	cfg.LongAlert = 40 * time.Minute
+	now := time.Now()
+	alerts := a.ScanTeamWatch(now, cfg)
+	if len(alerts) != 1 {
+		t.Fatalf("应得 1 条空闲提醒,实际 %+v", alerts)
+	}
+	if !watchHasReason(alerts[0].Reasons, TeamWatchReasonIdle) ||
+		watchHasReason(alerts[0].Reasons, TeamWatchReasonLong) {
+		t.Fatalf("原因应只有空闲: %+v", alerts[0].Reasons)
+	}
+	if alerts[0].TaskID != task.ID || alerts[0].LeaderSessionID != leaderSession.ID || alerts[0].LeaderBotID != 1 {
+		t.Fatalf("提醒目标不对: %+v", alerts[0])
+	}
+	if !strings.Contains(alerts[0].Text, "后台监听") || !strings.Contains(alerts[0].Text, "team_steer") {
+		t.Fatalf("正文缺少监听标识或建议: %q", alerts[0].Text)
+	}
+	if n := a.applyTeamWatchAlerts(alerts, now); n != 1 {
+		t.Fatalf("应投递 1 条,实际 %d", n)
+	}
+	got := ""
+	for _, m := range leaderSession.Messages {
+		if m != nil && m.Role == RoleUser {
+			got = m.Text
+		}
+	}
+	if !strings.Contains(got, "后台监听") {
+		t.Fatalf("leader 会话没收到监听消息: %q", got)
+	}
+	if task.WatchCount != 1 || task.LastWatchAt.IsZero() || task.LastWatchReason != TeamWatchReasonIdle {
+		t.Fatalf("任务没有记录监听计数: %+v", task)
+	}
+	// 冷却期内再扫描不应重复推送。
+	if again := a.ScanTeamWatch(now.Add(5*time.Minute), cfg); len(again) != 0 {
+		t.Fatalf("冷却期内不应再提醒: %+v", again)
+	}
+	// 冷却过后可以再来一次(任务仍无进展)。
+	if later := a.ScanTeamWatch(now.Add(11*time.Minute), cfg); len(later) != 1 {
+		t.Fatalf("冷却过后应重新提醒: %+v", later)
+	}
+}
+
+// TestTeamWatchSteerIgnored 守住「纠偏后仍无新进展」:会话更新时间停在注入那一刻。
+func TestTeamWatchSteerIgnored(t *testing.T) {
+	a, _, task, _ := watchFixture(t)
+	now := time.Now()
+	task.SteerCount = 1
+	task.LastSteerAt = now.Add(-5 * time.Minute)
+	taskSession := a.SessionByID(task.SessionID)
+	taskSession.Updated = now.Add(-6 * time.Minute)
+	cfg := DefaultTeamWatchConfig()
+	cfg.IdleAlert = 10 * time.Minute
+	cfg.LongAlert = 40 * time.Minute
+	// 纠偏观察窗口取 max(Cooldown, 2m);这里用 4 分钟便于在 5 分钟处触发。
+	cfg.Cooldown = 4 * time.Minute
+	alerts := a.ScanTeamWatch(now, cfg)
+	if len(alerts) != 1 || !watchHasReason(alerts[0].Reasons, TeamWatchReasonSteerIgnored) {
+		t.Fatalf("应识别出纠偏后无进展: %+v", alerts)
+	}
+}
+
+// TestTeamWatchLeaderQuota 守住同一 leader 每小时配额:两个停滞任务只提醒一条。
+func TestTeamWatchLeaderQuota(t *testing.T) {
+	a, tm, task, _ := watchFixture(t)
+	cfg := DefaultTeamWatchConfig()
+	cfg.LongAlert = 40 * time.Minute
+	cfg.MaxPerHour = 1
+	now := time.Now()
+	second, err := a.TeamTaskAssign(tm.ID, 1, "member", "第二个任务", "x", "watch-2", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.StartedAt = now.Add(-25 * time.Minute)
+	if s := a.SessionByID(second.SessionID); s != nil {
+		s.Updated = now.Add(-6 * time.Minute)
+	}
+	if alerts := a.ScanTeamWatch(now, cfg); len(alerts) != 1 {
+		t.Fatalf("配额 1 时应只提醒 1 条: %+v(任务 %d 与 %d)", alerts, task.ID, second.ID)
+	}
+}
+
+// TestTeamWatchDisabledScan 守住关闭开关:扫描不产生提醒。
+func TestTeamWatchDisabledScan(t *testing.T) {
+	a, _, _, _ := watchFixture(t)
+	cfg := DefaultTeamWatchConfig()
+	cfg.Enabled = false
+	if alerts := a.ScanTeamWatch(time.Now(), cfg); len(alerts) != 0 {
+		t.Fatalf("关闭后不应提醒: %+v", alerts)
+	}
+}
+
+// TestTeamWatchAutoSteer 守住可选的自动纠偏:直接注入任务当前回合,
+// 并且只按次数上限使用;用尽后退化为提醒。
+func TestTeamWatchAutoSteer(t *testing.T) {
+	a, _, task, _ := watchFixture(t)
+	eng := &injectEngine{}
+	a.Engine = eng
+	cfg := DefaultTeamWatchConfig()
+	cfg.SteerLevel = TeamSteerWarning
+	cfg.Cooldown = time.Minute
+	cfg.IdleAlert = time.Minute
+	cfg.LongAlert = 40 * time.Minute
+	now := time.Now()
+	alerts := a.ScanTeamWatch(now, cfg)
+	if len(alerts) != 1 || alerts[0].Level != TeamSteerWarning {
+		t.Fatalf("应产生自动警告: %+v", alerts)
+	}
+	if n := a.applyTeamWatchAlerts(alerts, now); n != 1 {
+		t.Fatalf("自动纠偏应计 1 次投递,实际 %d", n)
+	}
+	if !strings.Contains(eng.text, "后台监听") || !strings.Contains(eng.text, "leader 警告") {
+		t.Fatalf("任务会话没收到自动警告: %q", eng.text)
+	}
+	if eng.sessionID != task.SessionID {
+		t.Fatalf("自动警告注入到了错误的会话: %d,期望 %d", eng.sessionID, task.SessionID)
+	}
+	if task.SteerCount != 1 || task.WatchCount != 1 || a.teamWatchAutoSteers[task.ID] != 1 {
+		t.Fatalf("纠偏/监听计数不对: steer=%d watch=%d auto=%d",
+			task.SteerCount, task.WatchCount, a.teamWatchAutoSteers[task.ID])
+	}
+	// 第二次自动警告仍允许(上限 2 次)。用 3 分钟避开「注入那一刻」的时钟抖动。
+	second := a.ScanTeamWatch(now.Add(3*time.Minute), cfg)
+	if len(second) != 1 || second[0].Level != TeamSteerWarning {
+		t.Fatalf("第二次应仍可自动警告: %+v", second)
+	}
+	a.applyTeamWatchAlerts(second, now.Add(3*time.Minute))
+	// 次数用尽后同一任务的 Level 退化为空(只提醒)。
+	if again := a.ScanTeamWatch(now.Add(10*time.Minute), cfg); len(again) != 1 {
+		t.Fatalf("应仍有提醒: %+v", again)
+	} else if again[0].Level != "" {
+		t.Fatalf("自动纠偏次数用尽后应退化为提醒,实际 %q", again[0].Level)
+	}
+}
+
+// TestTeamWatchConfigFromEnv 守住宿主环境变量入口。
+func TestTeamWatchConfigFromEnv(t *testing.T) {
+	cfg := TeamWatchConfigFromEnv(func(k string) string {
+		switch k {
+		case "ADA_TEAM_WATCH":
+			return "off"
+		case "ADA_TEAM_WATCH_INTERVAL":
+			return "2s"
+		case "ADA_TEAM_WATCH_IDLE":
+			return "90s"
+		case "ADA_TEAM_WATCH_STEER":
+			return "warning"
+		}
+		return ""
+	})
+	if cfg.Enabled {
+		t.Fatalf("ADA_TEAM_WATCH=off 应关闭监听: %+v", cfg)
+	}
+	if cfg.Interval != 2*time.Second || cfg.IdleAlert != 90*time.Second || cfg.SteerLevel != TeamSteerWarning {
+		t.Fatalf("环境变量没有生效: %+v", cfg)
+	}
+}

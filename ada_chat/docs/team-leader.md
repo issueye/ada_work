@@ -1,6 +1,9 @@
 # 项目组 leader 职责
 
 > 状态：已实现。提示词、工具与宿主校验共同约束这条边界。
+>
+> 宿主还会在后台定期扫描运行中任务，把停滞/纠偏无效的提醒直接推进 leader 会话，
+> 见 [team-leader-watch.md](team-leader-watch.md)。
 
 ## 只做六件事
 

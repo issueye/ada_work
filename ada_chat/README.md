@@ -79,7 +79,8 @@ leader 分析后用 `team_item_add` 登记需求/问题，再用 `team_assign` �
   「项目组」标题右侧的 ⤒ 图标导入 `.adateam` 项目组包（资料、组技能、团队记忆、组插件；
   成员与 MCP 不进包，导入后是新空组，成员自己入组）；
 - leader 会话头部：团队页与任务板入口；
-- **leader 监控与纠偏**：用 `team_tasks` / `team_progress(taskId)` 看运行中任务的最新
+- **leader 监控与纠偏**：宿主后台监听（[team-leader-watch.md](docs/team-leader-watch.md)）会定期
+  扫描运行中任务并推送停滞/纠偏无效提醒；leader 仍用 `team_tasks` / `team_progress(taskId)` 看运行中任务的最新
   正文、最近工具、耗时与空闲时长；发现任务偏离原说明/验收/写集边界，立即用
   `team_steer(taskId, level=hint|warning, message=...)` 向该任务当前回合注入提示或正式
   警告（只有 leader、只能对 running 任务）；提醒后仍不纠正，再次 `warning` 或取消重派并

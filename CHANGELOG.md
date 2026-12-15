@@ -7,6 +7,20 @@
 
 ## 未发布
 
+### 新增：项目组 leader 常驻后台监听（team watch）
+
+- `ada_chat` 新增宿主内常驻监听循环（`App.StartTeamWatchLoop`，默认 10s 扫描）：对运行中
+  任务识别四类信号——会话长时间无活动、任务运行接近上限、leader 纠偏后仍无进展、
+  最近工具连续失败；把一条紧凑提醒推进 leader 会话（来源「leader 监听」），可选用
+  `hint`/`warning` 自动注入（默认关、每任务最多 2 次）。
+- 节流：同一任务冷却 10 分钟（`LastWatchAt` 落盘，重启不重复轰炸）、同一 leader
+  每小时最多 6 条（内存计数）；正文 ≤1200 字，附最新正文、最近工具与建议动作。
+- `TeamTask` 新增 `watchCount`/`lastWatchAt`/`lastWatchReason`，`team_progress` 与
+  `team-helper` 展示监听次数；阈值可用 `ADA_TEAM_WATCH*` 环境变量覆盖。
+- 设计（含为何不做独立进程、替代方案与边界）见
+  [team-leader-watch.md](ada_chat/docs/team-leader-watch.md)。
+- 验证：`go test ./...`（ada_chat 全量）与 `app.TestTeamWatch*` 六个用例。
+
 ### 改造：tool/mcp-client 改为 TS 实现（补齐交互式 shell 会话、ada:env 与配置读取）
 
 - `ada_jsrt/jsrt` 新增 `Host.ShellSession`（`__adaHost.shellSession`,Promise 异步）与

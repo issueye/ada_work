@@ -38,6 +38,9 @@ type TeamTaskProgress struct {
 	Tools       []TeamTaskProgressTool `json:"tools,omitempty"`
 	SteerCount  int                    `json:"steerCount,omitempty"`
 	LastSteerAt time.Time              `json:"lastSteerAt,omitempty"`
+	// WatchCount/LastWatchAt 是宿主后台监听的推送次数与最近一次时间。
+	WatchCount  int       `json:"watchCount,omitempty"`
+	LastWatchAt time.Time `json:"lastWatchAt,omitempty"`
 }
 
 // TeamTaskProgress 返回任务当前执行情况：最新正文片段、最近工具和距最近活动时间。
@@ -53,6 +56,7 @@ func (a *App) TeamTaskProgress(teamID, taskID int) (TeamTaskProgress, error) {
 	out := TeamTaskProgress{
 		TaskID: task.ID, Title: task.Title, BotID: task.BotID, Status: task.Status,
 		Elapsed: task.Elapsed, SteerCount: task.SteerCount, LastSteerAt: task.LastSteerAt,
+		WatchCount: task.WatchCount, LastWatchAt: task.LastWatchAt,
 	}
 	if b := a.BotByID(task.BotID); b != nil {
 		out.BotName = b.Name

@@ -458,6 +458,12 @@ type App struct {
 	// onBusUI 是「UI 插件订阅收到消息」的实时通知；由插件宿主注册。
 	// 通知只带订阅与队列深度，消息本身留在队列里等 host.bus.poll 取走。
 	onBusUI func(pluginID, subscriptionID string, queue int)
+	// watchCfg / teamWatchSent / teamWatchAutoSteers 是 leader 后台监听的状态
+	// （见 team_watch.go）：配置在启动循环时写入，后两张表只在 UI 线程读写。
+	// 投递记录只保留最近一小时，进程重启后清空；自动纠偏计数同理。
+	watchCfg            TeamWatchConfig
+	teamWatchSent       map[int][]time.Time
+	teamWatchAutoSteers map[int]int
 	// approvalOwner 是审批 id → 请求 的同步副本：窗口运行时 a.apply 是异步投递，
 	// DecideApproval 不能只靠界面队列来判断请求属于哪个机器人。
 	approvalMu    sync.Mutex
