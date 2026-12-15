@@ -117,6 +117,14 @@
 - `kernel/schema` 现在把 Go 侧 `[]string` 等类型化切片也按 JSON 数组校验/补 items
   （之前会误报 `期望 array,得到 []string`）。验证：`loader.TestTSConfigSchema*`。
 
+### 改进：TS 运行时可观测计数
+
+- `bridge.Plugin.TSStats()` 提供原子快照：`toolCalls`、`waterfallCalls`、`waterfallErrors`、
+  `waterfallTimeouts`、`waterfallSkipped`、`runtimeBroken`、`autoReloads`、
+  `autoReloadFailures`、`busy`。宿主/测试可按 `interface{ TSStats() bridge.TSStats }` 可选断言读取；
+  不增加控制流，热路径仅原子自增。
+- 验证：waterfall 与自动重载回归测试同时校验计数。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

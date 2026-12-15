@@ -91,4 +91,7 @@ export function apply(ctx: any) {
 	if !reloaded {
 		t.Fatalf("运行时损坏后应自动重载并恢复 ping 工具;logs=%v", p.Logs())
 	}
+	if stats := p.TSStats(); stats.RuntimeBroken < 1 || stats.AutoReloads < 1 {
+		t.Fatalf("损坏/自动重载计数不符: %+v", stats)
+	}
 }

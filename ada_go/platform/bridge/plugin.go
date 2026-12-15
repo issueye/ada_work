@@ -298,11 +298,53 @@ type Plugin struct {
 	// busy 表示 JS worker 正在执行一次工具调用;llm/request 的 JS waterfall
 	// 在这期间不能调用脚本(会撞监听上限),只能跳过本次改写。
 	busy atomic.Int32
+	// 轻量运行计数:给 ada inspect / 诊断日志看;不参与控制流。
+	stats tsCounters
 	// reloading 保证同一时刻只有一个自动重载;reload* 是重载频率预算。
 	reloading    atomic.Bool
 	reloadMu     sync.Mutex
 	reloads      int
 	reloadWindow time.Time
+}
+
+// tsCounters 是 bridge.Plugin 的原子计数集合(只增不减,进程内)。
+type tsCounters struct {
+	toolCalls          atomic.Int64
+	waterfallCalls     atomic.Int64
+	waterfallErrors    atomic.Int64
+	waterfallTimeouts  atomic.Int64
+	waterfallSkipped   atomic.Int64
+	runtimeBroken      atomic.Int64
+	autoReloads        atomic.Int64
+	autoReloadFailures atomic.Int64
+}
+
+// TSStats 是 ada inspect 展示的 TS 运行时快照。
+type TSStats struct {
+	ToolCalls          int64 `json:"toolCalls"`
+	WaterfallCalls     int64 `json:"waterfallCalls"`
+	WaterfallErrors    int64 `json:"waterfallErrors,omitempty"`
+	WaterfallTimeouts  int64 `json:"waterfallTimeouts,omitempty"`
+	WaterfallSkipped   int64 `json:"waterfallSkipped,omitempty"`
+	RuntimeBroken      int64 `json:"runtimeBroken,omitempty"`
+	AutoReloads        int64 `json:"autoReloads,omitempty"`
+	AutoReloadFailures int64 `json:"autoReloadFailures,omitempty"`
+	Busy               int32 `json:"busy,omitempty"`
+}
+
+// TSStats 返回当前运行计数快照;implemented by *Plugin,供宿主诊断接口做可选断言。
+func (p *Plugin) TSStats() TSStats {
+	return TSStats{
+		ToolCalls:          p.stats.toolCalls.Load(),
+		WaterfallCalls:     p.stats.waterfallCalls.Load(),
+		WaterfallErrors:    p.stats.waterfallErrors.Load(),
+		WaterfallTimeouts:  p.stats.waterfallTimeouts.Load(),
+		WaterfallSkipped:   p.stats.waterfallSkipped.Load(),
+		RuntimeBroken:      p.stats.runtimeBroken.Load(),
+		AutoReloads:        p.stats.autoReloads.Load(),
+		AutoReloadFailures: p.stats.autoReloadFailures.Load(),
+		Busy:               p.busy.Load(),
+	}
 }
 
 // callStack 是当前工具调用的栈:嵌套调用(如果将来开放)只需补全最内层。
@@ -1024,6 +1066,7 @@ export function complete(messages, options) {
 						defer p.calls.pop()
 						p.busy.Add(1)
 						defer p.busy.Add(-1)
+						p.stats.toolCalls.Add(1)
 						out, err := invoke(tctx, args)
 						if err != nil {
 							return tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: err.Error()}}}, nil
@@ -1069,12 +1112,21 @@ export function complete(messages, options) {
 			onOpts = append(onOpts, kernel.WithTimeout(req.timeout))
 		}
 		ctx.OnWaterfall(req.event, func(lctx context.Context, _ *kernel.Context, input any, next kernel.Next) (any, error) {
+			p.stats.waterfallCalls.Add(1)
 			// 只有显式声明 best-effort 的提示词改写类监听器才允许在 worker 正忙时跳过;
 			// 策略/门禁类(缺省 mandatory)绝不静默放行下游,忙时排队或按超时失败。
 			if req.bestEffort && p.busy.Load() > 0 {
+				p.stats.waterfallSkipped.Add(1)
 				return next(input)
 			}
-			return req.invoke(lctx, input, next)
+			out, err := req.invoke(lctx, input, next)
+			if err != nil {
+				p.stats.waterfallErrors.Add(1)
+				if kernel.IsCode(err, kernel.CodeTimeout) || errors.Is(err, context.DeadlineExceeded) {
+					p.stats.waterfallTimeouts.Add(1)
+				}
+			}
+			return out, err
 		}, onOpts...)
 	}
 
@@ -1280,6 +1332,7 @@ func (p *Plugin) Logs() []string {
 // 每次重载都会重建 runtime、重跑 apply 并重新注册服务/监听器/工具。
 // 重载带 200ms 延迟与每分钟 3 次的预算:坏插件不会把内核拖进热循环。
 func (p *Plugin) scheduleReload(err error) {
+	p.stats.runtimeBroken.Add(1)
 	if !p.reloading.CompareAndSwap(false, true) {
 		return
 	}
@@ -1287,6 +1340,7 @@ func (p *Plugin) scheduleReload(err error) {
 	kctx := p.kctx
 	p.mu.Unlock()
 	if kctx == nil || kctx.Fiber() == nil {
+		p.stats.autoReloadFailures.Add(1)
 		p.reloading.Store(false)
 		return
 	}
@@ -1299,6 +1353,7 @@ func (p *Plugin) scheduleReload(err error) {
 	if p.reloads >= maxAutoReloadsPerMinute {
 		p.reloadMu.Unlock()
 		p.reloading.Store(false)
+		p.stats.autoReloadFailures.Add(1)
 		p.record("JS 插件运行时损坏,自动重载已达上限(每分钟 %d 次),停止重试: %v", maxAutoReloadsPerMinute, err)
 		return
 	}
@@ -1313,9 +1368,11 @@ func (p *Plugin) scheduleReload(err error) {
 		rctx, cancel := context.WithTimeout(context.Background(), applyTimeout)
 		defer cancel()
 		if rerr := kctx.Fiber().Reload(rctx); rerr != nil {
+			p.stats.autoReloadFailures.Add(1)
 			p.record("JS 插件自动重载失败: %v", rerr)
 			return
 		}
+		p.stats.autoReloads.Add(1)
 		p.record("JS 插件已自动重载")
 	}()
 }

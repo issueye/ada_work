@@ -149,6 +149,10 @@ Resident 下中断回调**不**把运行时标记成 `broken`:回调是副产物
   只有显式 `mode: "best-effort"` 的提示词增强类改写才允许在 worker 正忙时直接 `next(input)`。
   策略/门禁类监听器必须保持 `mandatory`。`timeoutMs` 覆盖 kernel 默认的 2s 监听上限,最大 10000。
   需要等待用户的审批等长操作应留在 Go 或走非阻塞能力,不要把同步 JS waterfall 当挂起入口。
+- 运行计数:`bridge.Plugin.TSStats()` 返回 toolCalls / waterfallCalls / waterfallErrors /
+  waterfallTimeouts / waterfallSkipped / runtimeBroken / autoReloads / autoReloadFailures / busy
+  的原子快照;宿主可做可选接口断言读取。waterfallTimeouts 在 kernel 外层超时、监听器回调
+  在宽限内收尾后记账,不是同步立即可见。
 
 ## 6. 测试
 

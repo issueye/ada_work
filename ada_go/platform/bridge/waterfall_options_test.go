@@ -16,7 +16,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-func mountWaterfallProbe(t *testing.T) (*kernel.App, *tools.Registry) {
+func mountWaterfallProbe(t *testing.T) (*kernel.App, *tools.Registry, *bridge.Plugin) {
 	t.Helper()
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
@@ -51,11 +51,11 @@ export function apply(ctx: any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return app, reg
+	return app, reg, p
 }
 
 func TestWaterfallMandatoryNotSkippedWhileBusy(t *testing.T) {
-	app, reg := mountWaterfallProbe(t)
+	app, reg, probe := mountWaterfallProbe(t)
 	started := make(chan struct{}, 1)
 	app.Root().On("probe/started", func(context.Context, *kernel.Context, []any) (any, error) {
 		started <- struct{}{}
@@ -105,6 +105,10 @@ func TestWaterfallMandatoryNotSkippedWhileBusy(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("工具执行失败: %v", err)
 	}
+	stats := probe.TSStats()
+	if stats.ToolCalls != 1 || stats.WaterfallCalls < 2 || stats.WaterfallSkipped != 1 {
+		t.Fatalf("bridge 运行计数不符: %+v", stats)
+	}
 }
 
 type toolStatusError struct{ res tools.Result }
@@ -112,7 +116,7 @@ type toolStatusError struct{ res tools.Result }
 func (e *toolStatusError) Error() string { return "tool status " + string(e.res.Status) }
 
 func TestWaterfallTimeoutOptionOverridesDefault(t *testing.T) {
-	app, _ := mountWaterfallProbe(t)
+	app, _, probe := mountWaterfallProbe(t)
 	start := time.Now()
 	_, err := app.Root().Waterfall(context.Background(), "probe/timeout", "x")
 	if err == nil || !strings.Contains(err.Error(), "超时") {
@@ -120,5 +124,17 @@ func TestWaterfallTimeoutOptionOverridesDefault(t *testing.T) {
 	}
 	if d := time.Since(start); d > time.Second {
 		t.Fatalf("timeoutMs 选项未生效,等待了 %v(默认上限 2s)", d)
+	}
+	// 超时由 kernel 外层闸门返回;bridge 的 listener 回调在中断宽限内收尾后才记账。
+	deadline := time.Now().Add(time.Second)
+	for {
+		stats := probe.TSStats()
+		if stats.WaterfallTimeouts >= 1 && stats.WaterfallErrors >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("超时计数应递增: %+v", stats)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
