@@ -162,12 +162,30 @@ function compactedToSeq(state: any): number {
   return toStats(state).compactedTo
 }
 
+// applyMany 把一批事件一次折叠进状态:长会话首屏重放时,逐条走 JSON 边界
+// 会让每次 Project 变成 N 次跨语言往返。实现只是在本进程内循环 applyEvent,
+// 与逐条路径完全等价(逐条时 bridge 也是同一个纯函数)。
+function applyMany(state: any, events: any): { state: Stats; changed: boolean } {
+  let cur = state
+  let changedAny = false
+  if (!Array.isArray(events)) return { state: toStats(state), changed: false }
+  for (const ev of events) {
+    const step = applyEvent(cur, ev)
+    if (step.changed) {
+      cur = step.state
+      changedAny = true
+    }
+  }
+  return { state: toStats(cur), changed: changedAny }
+}
+
 export function apply(ctx: Ctx): void {
   ctx.log("session-stats(ts) 装配完成(projection=" + PROJECTION_NAME + ")")
   ctx.provide(SERVICE, {
     name: PROJECTION_NAME,
     version: PROJECTION_VERSION,
     apply: applyEvent,
+    applyMany,
     tokenCount,
     compactedToSeq,
   })

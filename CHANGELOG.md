@@ -125,6 +125,18 @@
   不增加控制流，热路径仅原子自增。
 - 验证：waterfall 与自动重载回归测试同时校验计数。
 
+### 改进：会话级状态与投影批量折叠
+
+- `ctx.sessionStore`（宿主钩子 `SessionStore*`）：与 `ctx.store` 同一套 `get/set/delete/list`
+  形状，作用域是当前会话。没有会话上下文时**报错**而不是回落到全局 store；
+  最多 64 个会话作用域（LRU 淘汰）、单作用域 256 键、key ≤128 字节、value ≤64 KiB。
+  全局 `ctx.store` 仍是跨会话共享（两者不是同一份）。
+- `session.projection` 支持可选 `applyMany(state, events)`；`ProjectionRegistry` 对待重放
+  事件多于 1 条时走批量路径（`batchApplier`），失败同样不推进游标、下次重试整批。
+  `tool/session-stats` 已实现 `applyMany`。
+- 验证：`TestSessionStore*`（隔离 / 无会话报错 / LRU 淘汰）、
+  `TestProjectionApplyMany*`（成批一次调用、单条回落、失败重试）。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

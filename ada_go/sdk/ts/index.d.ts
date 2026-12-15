@@ -109,6 +109,13 @@ export interface PluginContext {
   effect(label: string, cleanup: EffectCleanup): void
   /** 插件私有、进程内 KV;重启后不保留。 */
   readonly store: ContextStore
+  /**
+   * 会话级 KV:同一套 get/set/delete/list,但作用域是当前会话。
+   *
+   * 没有会话上下文时调用会抛错(不会回落到全局 store);作用域按 LRU 有上限,
+   * 被淘汰会话的数据会丢——它只适合「可重建的派生状态」,不是持久存储。
+   */
+  readonly sessionStore: ContextStore
   /** 注册 waterfall 中间件;third 参数为优先级或选项对象。 */
   waterfall<T = any>(event: string, handler: WaterfallHandler<T>, priorityOrOptions?: number | WaterfallOptions): void
 }

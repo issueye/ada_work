@@ -203,6 +203,15 @@ type Host struct {
 	StoreSet    func(ctx context.Context, key, valueJSON string) error
 	StoreDelete func(ctx context.Context, key string) error
 	StoreList   func(ctx context.Context, prefix string) (string, error)
+	// SessionStore* 是 ctx.sessionStore 的宿主实现:按当前会话作用域存取。
+	//
+	// 与 Store* 分开是为了让「会话级派生状态」有明确归属:模型可见的事实按会话隔离,
+	// 不应因为插件共享一个进程而串到别的会话。宿主在没有会话上下文时必须返回错误,
+	// **不能**静默落到全局 store(那会让跨会话泄漏变成静默行为)。
+	SessionStoreGet    func(ctx context.Context, key string) (string, error)
+	SessionStoreSet    func(ctx context.Context, key, valueJSON string) error
+	SessionStoreDelete func(ctx context.Context, key string) error
+	SessionStoreList   func(ctx context.Context, prefix string) (string, error)
 	// HTTPDo 执行一次 HTTP(S) 请求;spec 与返回值都是 JSON 字符串。
 	// 是否受网络策略约束由宿主决定,jsrt 只负责转发。
 	HTTPDo func(ctx context.Context, spec string) (string, error)
@@ -772,32 +781,27 @@ func (r *Runtime) load(ctx context.Context) error {
 		return fmt.Errorf("jsrt: 注入 ctx.tool 失败: %w", err)
 	}
 	if r.opts.Host.StoreGet != nil || r.opts.Host.StoreSet != nil || r.opts.Host.StoreDelete != nil || r.opts.Host.StoreList != nil {
-		storeObj := realm.NewObject()
-		setStoreFn := func(name string, length int, fn moejs.NativeFunc) error {
-			return storeObj.SetProp(realm, realm.KeyFromGoString(name), raw.Function(name, length, fn))
+		if err := r.injectStoreObject(raw, realm, engine.ObjectValue(ctxObj), "store", storeOps{
+			label: "ctx.store",
+			get:   r.opts.Host.StoreGet,
+			set:   r.opts.Host.StoreSet,
+			del:   r.opts.Host.StoreDelete,
+			list:  r.opts.Host.StoreList,
+		}); err != nil {
+			return err
 		}
-		if r.opts.Host.StoreGet != nil {
-			if err := setStoreFn("get", 1, r.nativeStoreGet(raw)); err != nil {
-				return fmt.Errorf("jsrt: 注入 ctx.store.get 失败: %w", err)
-			}
-		}
-		if r.opts.Host.StoreSet != nil {
-			if err := setStoreFn("set", 2, r.nativeStoreSet(raw)); err != nil {
-				return fmt.Errorf("jsrt: 注入 ctx.store.set 失败: %w", err)
-			}
-		}
-		if r.opts.Host.StoreDelete != nil {
-			if err := setStoreFn("delete", 1, r.nativeStoreDelete(raw)); err != nil {
-				return fmt.Errorf("jsrt: 注入 ctx.store.delete 失败: %w", err)
-			}
-		}
-		if r.opts.Host.StoreList != nil {
-			if err := setStoreFn("list", 1, r.nativeStoreList(raw)); err != nil {
-				return fmt.Errorf("jsrt: 注入 ctx.store.list 失败: %w", err)
-			}
-		}
-		if err := ctxObj.SetProp(realm, realm.KeyFromGoString("store"), engine.ObjectValue(storeObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 ctx.store 失败: %w", err)
+	}
+	// 会话级 store:同一套 get/set/delete/list 形状,但作用域是当前会话。
+	if r.opts.Host.SessionStoreGet != nil || r.opts.Host.SessionStoreSet != nil ||
+		r.opts.Host.SessionStoreDelete != nil || r.opts.Host.SessionStoreList != nil {
+		if err := r.injectStoreObject(raw, realm, engine.ObjectValue(ctxObj), "sessionStore", storeOps{
+			label: "ctx.sessionStore",
+			get:   r.opts.Host.SessionStoreGet,
+			set:   r.opts.Host.SessionStoreSet,
+			del:   r.opts.Host.SessionStoreDelete,
+			list:  r.opts.Host.SessionStoreList,
+		}); err != nil {
+			return err
 		}
 	}
 	for name, val := range r.opts.Globals {
@@ -931,29 +935,26 @@ func (r *Runtime) load(ctx context.Context) error {
 		}
 	}
 	if r.opts.Host.StoreGet != nil || r.opts.Host.StoreSet != nil || r.opts.Host.StoreDelete != nil || r.opts.Host.StoreList != nil {
-		storeObj := realm.NewObject()
-		if r.opts.Host.StoreGet != nil {
-			if err := storeObj.SetProp(realm, realm.KeyFromGoString("get"), raw.Function("get", 1, r.nativeStoreGet(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.store.get 失败: %w", err)
-			}
+		if err := r.injectStoreObject(raw, realm, engine.ObjectValue(hostObj), "store", storeOps{
+			label: "__adaHost.store",
+			get:   r.opts.Host.StoreGet,
+			set:   r.opts.Host.StoreSet,
+			del:   r.opts.Host.StoreDelete,
+			list:  r.opts.Host.StoreList,
+		}); err != nil {
+			return err
 		}
-		if r.opts.Host.StoreSet != nil {
-			if err := storeObj.SetProp(realm, realm.KeyFromGoString("set"), raw.Function("set", 2, r.nativeStoreSet(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.store.set 失败: %w", err)
-			}
-		}
-		if r.opts.Host.StoreDelete != nil {
-			if err := storeObj.SetProp(realm, realm.KeyFromGoString("delete"), raw.Function("delete", 1, r.nativeStoreDelete(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.store.delete 失败: %w", err)
-			}
-		}
-		if r.opts.Host.StoreList != nil {
-			if err := storeObj.SetProp(realm, realm.KeyFromGoString("list"), raw.Function("list", 1, r.nativeStoreList(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.store.list 失败: %w", err)
-			}
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("store"), engine.ObjectValue(storeObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.store 失败: %w", err)
+	}
+	if r.opts.Host.SessionStoreGet != nil || r.opts.Host.SessionStoreSet != nil ||
+		r.opts.Host.SessionStoreDelete != nil || r.opts.Host.SessionStoreList != nil {
+		if err := r.injectStoreObject(raw, realm, engine.ObjectValue(hostObj), "sessionStore", storeOps{
+			label: "__adaHost.sessionStore",
+			get:   r.opts.Host.SessionStoreGet,
+			set:   r.opts.Host.SessionStoreSet,
+			del:   r.opts.Host.SessionStoreDelete,
+			list:  r.opts.Host.SessionStoreList,
+		}); err != nil {
+			return err
 		}
 	}
 	// 网络能力不做策略限制,但仍然是宿主注入:
@@ -2808,101 +2809,118 @@ func (r *Runtime) nativeRPCInvoke(raw *moejs.Runtime) moejs.NativeFunc {
 	}
 }
 
-// nativeStoreGet 实现 ctx.store.get / __adaHost.store.get(key)。
-func (r *Runtime) nativeStoreGet(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.StoreGet == nil {
-			return engine.Undefined(), fmt.Errorf("store.get 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("store.get(key) 需要键")
-		}
-		key, err := toString(raw, args[0])
-		if err != nil || key == "" {
-			return engine.Undefined(), fmt.Errorf("store.get 的 key 必须是非空字符串")
-		}
-		body, err := r.opts.Host.StoreGet(r.currentContext(), key)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		var v any
-		if err := json.Unmarshal([]byte(body), &v); err != nil {
-			return engine.Undefined(), fmt.Errorf("store.get 的返回值不是 JSON: %w", err)
-		}
-		return raw.FromGo(v)
-	}
+// storeOps 是一组 store 形状的宿主函数:全局 ctx.store 与会话 ctx.sessionStore 共用同一套包装。
+type storeOps struct {
+	label string
+	get   func(ctx context.Context, key string) (string, error)
+	set   func(ctx context.Context, key, valueJSON string) error
+	del   func(ctx context.Context, key string) error
+	list  func(ctx context.Context, prefix string) (string, error)
 }
 
-// nativeStoreSet 实现 ctx.store.set / __adaHost.store.set(key, value)。
-func (r *Runtime) nativeStoreSet(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.StoreSet == nil {
-			return engine.Undefined(), fmt.Errorf("store.set 未启用")
-		}
-		if len(args) < 2 {
-			return engine.Undefined(), fmt.Errorf("store.set(key, value) 需要两个参数")
-		}
-		key, err := toString(raw, args[0])
-		if err != nil || key == "" {
-			return engine.Undefined(), fmt.Errorf("store.set 的 key 必须是非空字符串")
-		}
-		value, err := raw.ToGo(args[1])
-		if err != nil {
-			return engine.Undefined(), fmt.Errorf("store.set 的 value 无法转换: %w", err)
-		}
-		body, err := json.Marshal(value)
-		if err != nil {
-			return engine.Undefined(), fmt.Errorf("store.set 的 value 无法编码: %w", err)
-		}
-		if err := r.opts.Host.StoreSet(r.currentContext(), key, string(body)); err != nil {
-			return engine.Undefined(), err
-		}
-		return engine.Undefined(), nil
+// injectStoreObject 把 ops 包成 { get, set, delete, list } 并挂到 parent 的 name 属性上。
+//
+// 为什么共用一份实现:两种 store 的 JS 语义完全一致(值走 JSON,缺键返回 null);
+// 区别只在宿主侧的作用域。合起来写才不会出现「一个改了、另一个忘了改」。
+// 错误信息带 label,让脚本能区分是全局 store 还是会话 store 报错。
+func (r *Runtime) injectStoreObject(raw *moejs.Runtime, realm *engine.Realm, parent engine.Value, name string, ops storeOps) error {
+	obj := realm.NewObject()
+	add := func(fnName string, arity int, fn moejs.NativeFunc) error {
+		return obj.SetProp(realm, realm.KeyFromGoString(fnName), raw.Function(fnName, arity, fn))
 	}
-}
-
-// nativeStoreDelete 实现 ctx.store.delete / __adaHost.store.delete(key)。
-func (r *Runtime) nativeStoreDelete(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.StoreDelete == nil {
-			return engine.Undefined(), fmt.Errorf("store.delete 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("store.delete(key) 需要键")
-		}
-		key, err := toString(raw, args[0])
-		if err != nil || key == "" {
-			return engine.Undefined(), fmt.Errorf("store.delete 的 key 必须是非空字符串")
-		}
-		if err := r.opts.Host.StoreDelete(r.currentContext(), key); err != nil {
-			return engine.Undefined(), err
-		}
-		return engine.Undefined(), nil
-	}
-}
-
-// nativeStoreList 实现 ctx.store.list / __adaHost.store.list(prefix)。
-func (r *Runtime) nativeStoreList(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.StoreList == nil {
-			return engine.Undefined(), fmt.Errorf("store.list 未启用")
-		}
-		prefix := ""
-		if len(args) > 0 {
-			if p, err := toString(raw, args[0]); err == nil {
-				prefix = p
+	if ops.get != nil {
+		getter := ops.get
+		if err := add("get", 1, func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			if len(args) < 1 {
+				return engine.Undefined(), fmt.Errorf("%s.get(key) 需要键", ops.label)
 			}
+			key, err := toString(raw, args[0])
+			if err != nil || key == "" {
+				return engine.Undefined(), fmt.Errorf("%s.get 的 key 必须是非空字符串", ops.label)
+			}
+			body, err := getter(r.currentContext(), key)
+			if err != nil {
+				return engine.Undefined(), err
+			}
+			var v any
+			if err := json.Unmarshal([]byte(body), &v); err != nil {
+				return engine.Undefined(), fmt.Errorf("%s.get 的返回值不是 JSON: %w", ops.label, err)
+			}
+			return raw.FromGo(v)
+		}); err != nil {
+			return fmt.Errorf("jsrt: 注入 %s.get 失败: %w", ops.label, err)
 		}
-		body, err := r.opts.Host.StoreList(r.currentContext(), prefix)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		var keys []string
-		if err := json.Unmarshal([]byte(body), &keys); err != nil {
-			return engine.Undefined(), fmt.Errorf("store.list 的返回值不是 JSON 数组: %w", err)
-		}
-		return raw.FromGo(keys)
 	}
+	if ops.set != nil {
+		setter := ops.set
+		if err := add("set", 2, func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			if len(args) < 2 {
+				return engine.Undefined(), fmt.Errorf("%s.set(key, value) 需要两个参数", ops.label)
+			}
+			key, err := toString(raw, args[0])
+			if err != nil || key == "" {
+				return engine.Undefined(), fmt.Errorf("%s.set 的 key 必须是非空字符串", ops.label)
+			}
+			value, err := raw.ToGo(args[1])
+			if err != nil {
+				return engine.Undefined(), fmt.Errorf("%s.set 的 value 无法转换: %w", ops.label, err)
+			}
+			body, err := json.Marshal(value)
+			if err != nil {
+				return engine.Undefined(), fmt.Errorf("%s.set 的 value 无法编码: %w", ops.label, err)
+			}
+			if err := setter(r.currentContext(), key, string(body)); err != nil {
+				return engine.Undefined(), err
+			}
+			return engine.Undefined(), nil
+		}); err != nil {
+			return fmt.Errorf("jsrt: 注入 %s.set 失败: %w", ops.label, err)
+		}
+	}
+	if ops.del != nil {
+		remover := ops.del
+		if err := add("delete", 1, func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			if len(args) < 1 {
+				return engine.Undefined(), fmt.Errorf("%s.delete(key) 需要键", ops.label)
+			}
+			key, err := toString(raw, args[0])
+			if err != nil || key == "" {
+				return engine.Undefined(), fmt.Errorf("%s.delete 的 key 必须是非空字符串", ops.label)
+			}
+			if err := remover(r.currentContext(), key); err != nil {
+				return engine.Undefined(), err
+			}
+			return engine.Undefined(), nil
+		}); err != nil {
+			return fmt.Errorf("jsrt: 注入 %s.delete 失败: %w", ops.label, err)
+		}
+	}
+	if ops.list != nil {
+		lister := ops.list
+		if err := add("list", 1, func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			prefix := ""
+			if len(args) > 0 {
+				if p, err := toString(raw, args[0]); err == nil {
+					prefix = p
+				}
+			}
+			body, err := lister(r.currentContext(), prefix)
+			if err != nil {
+				return engine.Undefined(), err
+			}
+			var keys []string
+			if err := json.Unmarshal([]byte(body), &keys); err != nil {
+				return engine.Undefined(), fmt.Errorf("%s.list 的返回值不是 JSON 数组: %w", ops.label, err)
+			}
+			return raw.FromGo(keys)
+		}); err != nil {
+			return fmt.Errorf("jsrt: 注入 %s.list 失败: %w", ops.label, err)
+		}
+	}
+	if err := parent.AsObject().SetProp(realm, realm.KeyFromGoString(name), engine.ObjectValue(obj)); err != nil {
+		return fmt.Errorf("jsrt: 注入 %s 失败: %w", ops.label, err)
+	}
+	return nil
 }
 
 func (r *Runtime) nativeTool(raw *moejs.Runtime) moejs.NativeFunc {

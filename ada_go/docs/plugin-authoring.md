@@ -216,8 +216,10 @@ export function apply(ctx, config) {
     `{upTo, source?, data}`），bridge 负责读事件并调用 `session.Compact` 追加
     `compact/summary`。
   - `session.projection`:对象需带 `name`、`version` 字段和 `apply(state, ev)` 方法
-    （返回 `{state, changed}`）；可选 `tokenCount(state)`/`compactedToSeq(state)` 让 Go 侧
-    视图实现 `TokenCount()`/`CompactedToSeq()`。bridge 把它注册进 `seam/session` 的
+    （返回 `{state, changed}`）；可选 `applyMany(state, events)`（返回 `{state, changed}`，
+    必须与逐条 `apply` 等价，成批时省掉逐事件 JSON 往返）；可选
+    `tokenCount(state)`/`compactedToSeq(state)` 让 Go 侧视图实现
+    `TokenCount()`/`CompactedToSeq()`。bridge 把它注册进 `seam/session` 的
     `ProjectionRegistry`，服务名本身不进入 kernel 服务表。
 
 ### 4.0.1 配置 schema 与类型检查

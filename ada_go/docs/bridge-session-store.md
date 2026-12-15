@@ -56,13 +56,41 @@ import { get, set, remove, list } from "ada:store"
 生命周期：**进程内、随插件 fiber 卸载丢弃**。重启或重载后为空——
 它不是持久存储；需要持久化时要等 storage seam，不要把 store 当数据库。
 
-## 3. 失败语义
+## 3. `ctx.sessionStore`（会话级 KV）
 
-- 没有会话：`current()` 返回 `null`，`append()` 抛错；
+`ctx.store` 的作用域是**插件实例**：同一进程里所有会话共用一个 map。
+需要「按会话隔离的派生状态」（例如某个会话读到了哪些文件、哪些注入已经做过）时，
+用 `ctx.sessionStore`：
+
+```ts
+ctx.sessionStore.get("lastRead")
+ctx.sessionStore.set("lastRead", path)
+ctx.sessionStore.list("inject:")
+ctx.sessionStore.delete("lastRead")
+```
+
+| API | 说明 |
+|---|---|
+| `get(key)` | 缺失返回 `null`；**读不创建作用域** |
+| `set(key, value)` | 写当前会话的作用域 |
+| `delete(key)` | 删除键；键不存在也成功 |
+| `list(prefix?)` | 当前会话的键数组（排序） |
+
+边界：
+
+- **没有会话上下文时报错**，不回落到全局 store（回落会让 A 会话的状态出现在 B 会话里，
+  而这种串味在界面上看不出来）；
+- 作用域按**会话 id** 划分，最多保留 64 个作用域，超出按 LRU 淘汰最久未用的；
+  单作用域最多 256 个键；key ≤128 字节、value ≤64 KiB；
+- 与 `ctx.store` 一样是**进程内、随插件 fiber 卸载丢弃**，不是持久存储。
+
+## 4. 失败语义
+
+- 没有会话：`current()` 返回 `null`，`append()` / `ctx.sessionStore.*` 抛错；
 - store 超限：抛错；
 - 值里有函数/循环引用：序列化失败并抛错。
 
-## 4. 示例
+## 5. 示例
 
 ```ts
 import { current, append } from "ada:session"
@@ -80,10 +108,11 @@ export function apply(ctx: any) {
 }
 ```
 
-## 5. 测试
+## 6. 测试
 
 ```powershell
 go test ./platform/bridge -run 'TestJSSessionAndStore|TestJSSessionHistory|TestJSPlanModule'
+go test ./platform/bridge -run 'TestSessionStore'
 go test ../ada_jsrt/jsrt -run TestHostPlanCallbacks
 ```
 
@@ -91,10 +120,13 @@ go test ../ada_jsrt/jsrt -run TestHostPlanCallbacks
 store 跨调用保留、`ctx.store` 与 `ada:store` 共享实例、无会话时 `current()=null`。
 `TestJSSessionHistory` 覆盖：`history`/`recent` 的范围、原始 `data` JSON、
 超限报错与无会话报错。
+`TestSessionStore*` 覆盖：会话间隔离、全局 store 仍跨会话共享、无会话报错、
+超过上限时 LRU 淘汰最久未用的作用域。
 
-## 6. 边界
+## 7. 边界
 
 - 事件读取是只读且有界的（默认 50、最大 200 条、256 KiB）；
 - 没有持久化 store（跨重启/跨进程）；
 - store 只对同一插件实例可见，不是全局 KV；
+- `ctx.sessionStore` 的淘汰是 LRU 且不落盘：被淘汰会话的状态会丢失（派生状态应可重建）；
 - 插件事件不会进入模型上下文（`ModelVisible` 不包含 `plugin:*`）。

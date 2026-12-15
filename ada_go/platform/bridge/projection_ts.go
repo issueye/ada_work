@@ -30,6 +30,7 @@ type tsProjection struct {
 	version        int
 	hasTokenCount  bool
 	hasCompactedTo bool
+	hasApplyMany   bool
 	// applyErr 由 ProjectionRegistry 在持有其互斥锁时读取(Apply 也只在锁内调用)。
 	// 跨 JSON 边界的失败不能吞成 changed=false,否则 registry 会推进游标、永久漏掉事件。
 	applyErr error
@@ -60,6 +61,8 @@ func wrapProjectionService(svc *jsrt.Service) (*tsProjection, error) {
 		switch m {
 		case "apply":
 			hasApply = true
+		case "applyMany":
+			p.hasApplyMany = true
 		case "tokenCount":
 			p.hasTokenCount = true
 		case "compactedToSeq":
@@ -119,6 +122,55 @@ func (p *tsProjection) Apply(state any, ev session.Event) (any, bool) {
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
 		p.applyErr = fmt.Errorf("TS projection %q 的 apply 结果无法解析: %w", p.name, err)
+		return state, false
+	}
+	if !res.Changed {
+		return state, false
+	}
+	return res.State, true
+}
+
+// ApplyBatch 折叠一批事件:TS 提供 applyMany 时一次跨边界,否则退回逐条 Apply。
+//
+// 两条路径必须等价(batchApplier 的契约):逐条路径直接复用 Apply,
+// 所以「有没有 applyMany」只改变往返次数,不改变状态语义。
+func (p *tsProjection) ApplyBatch(state any, events []session.Event) (any, bool) {
+	if len(events) == 0 {
+		p.applyErr = nil
+		return state, false
+	}
+	if !p.hasApplyMany {
+		cur, changedAny := state, false
+		for _, ev := range events {
+			next, changed := p.Apply(cur, ev)
+			if p.applyErr != nil {
+				// 失败时不提交半截状态:registry 会以原状态重试整批。
+				return state, false
+			}
+			if changed {
+				cur = next
+				changedAny = true
+			}
+		}
+		return cur, changedAny
+	}
+	p.applyErr = nil
+	out, err := p.svc.Call(context.Background(), "applyMany", state, events)
+	if err != nil {
+		p.applyErr = fmt.Errorf("TS projection %q 的 applyMany 调用失败: %w", p.name, err)
+		return state, false
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		p.applyErr = fmt.Errorf("TS projection %q 的 applyMany 结果无法序列化: %w", p.name, err)
+		return state, false
+	}
+	var res struct {
+		State   any  `json:"state"`
+		Changed bool `json:"changed"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		p.applyErr = fmt.Errorf("TS projection %q 的 applyMany 结果无法解析: %w", p.name, err)
 		return state, false
 	}
 	if !res.Changed {

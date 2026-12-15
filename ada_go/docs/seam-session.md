@@ -78,9 +78,13 @@ type Projection interface {
 - 跨边界投影（如 TS）可在实现上提供可选的 `ProjectionError() error`:`Apply`/`View` 失败时
   `Project` 原样返回该错误、不推进该事件的游标（下次重试），不能把失败当成 `changed=false`
   静默跳过。`tokenCount`/`compactedToSeq` 在 `View` 阶段取回并缓存，失败从 `Project` 返回。
+- 跨边界投影还可以提供可选的 `ApplyBatch(state, events) (next, changed)`（见 `seam/session`
+  的 `batchApplier`）：一批待重放事件一次折叠，避免每事件一次 JSON 往返。实现必须与逐条
+  `Apply` 等价；`Project` 只在待重放事件多于 1 条时走批量路径，失败同样不推进游标。
 - `tool/session-stats`(TS)注册 `turn-stats`:轮次、消息、工具调用、token 估算、已压缩边界。
   TS 投影通过 `ctx.provide("session.projection", { name, version, apply(state, ev), tokenCount?, compactedToSeq? })`
-  注册,`apply` 返回 `{state, changed}`;bridge 负责注册进 `ProjectionRegistry` 并包装视图方法。
+  注册,`apply` 返回 `{state, changed}`;可选 `applyMany(state, events)` 走批量路径。
+  bridge 负责注册进 `ProjectionRegistry` 并包装视图方法。
 - 投影状态目前只在内存缓存,检查点持久化仍是下一刀。
 
 ## 3. session-memory

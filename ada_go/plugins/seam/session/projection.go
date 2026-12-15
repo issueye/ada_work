@@ -34,6 +34,15 @@ type projectionFailer interface {
 	ProjectionError() error
 }
 
+// batchApplier 是投影的可选批量接口。
+//
+// 跨边界的投影(TS)每折叠一条事件都要一次 JSON 往返;长会话首屏重放时,
+// 「一次调用折叠一批」比「每条一次」少两个数量级的序列化开销。
+// 实现方必须与逐条 Apply 等价:同样的输入序列得到同样的状态与 changed 结果。
+type batchApplier interface {
+	ApplyBatch(state any, events []Event) (next any, changed bool)
+}
+
 // ProjectionRegistry 是投影注册面与 (session, projection) 缓存。
 //
 // 缓存按 session id + projection 名隔离;每次 Project 只重放上次 seq 之后的事件。
@@ -117,21 +126,38 @@ func (r *ProjectionRegistry) Project(s Session, name string) (any, error) {
 		r.cache[key] = c
 	}
 	state := c.state
+	pending := make([]Event, 0, len(events))
 	for _, ev := range events {
-		if ev.Seq <= c.last {
-			continue
+		if ev.Seq > c.last {
+			pending = append(pending, ev)
 		}
-		next, changed := p.Apply(state, ev)
+	}
+	if batch, ok := p.(batchApplier); ok && len(pending) > 1 {
+		next, changed := batch.ApplyBatch(state, pending)
 		if f, ok := p.(projectionFailer); ok {
 			if err := f.ProjectionError(); err != nil {
 				c.state = state
-				return nil, seamerr.Wrap(seamerr.ErrInternal, "session", "投影 "+name+" 处理事件失败", err)
+				return nil, seamerr.Wrap(seamerr.ErrInternal, "session", "投影 "+name+" 批量处理事件失败", err)
 			}
 		}
 		if changed {
 			state = next
 		}
-		c.last = ev.Seq
+		c.last = pending[len(pending)-1].Seq
+	} else {
+		for _, ev := range pending {
+			next, changed := p.Apply(state, ev)
+			if f, ok := p.(projectionFailer); ok {
+				if err := f.ProjectionError(); err != nil {
+					c.state = state
+					return nil, seamerr.Wrap(seamerr.ErrInternal, "session", "投影 "+name+" 处理事件失败", err)
+				}
+			}
+			if changed {
+				state = next
+			}
+			c.last = ev.Seq
+		}
 	}
 	c.state = state
 	view := p.View(state)

@@ -1038,6 +1038,36 @@ export function complete(messages, options) {
 			StoreSet:    store.set,
 			StoreDelete: store.del,
 			StoreList:   store.list,
+			// ctx.sessionStore:同一套形状,但作用域是当前会话;
+			// 没有会话上下文时明确报错,不静默落到全局 store。
+			SessionStoreGet: func(sctx context.Context, key string) (string, error) {
+				id, err := sessionScope(sctx)
+				if err != nil {
+					return "", err
+				}
+				return store.getScoped(sctx, id, key)
+			},
+			SessionStoreSet: func(sctx context.Context, key, valueJSON string) error {
+				id, err := sessionScope(sctx)
+				if err != nil {
+					return err
+				}
+				return store.setScoped(sctx, id, key, valueJSON)
+			},
+			SessionStoreDelete: func(sctx context.Context, key string) error {
+				id, err := sessionScope(sctx)
+				if err != nil {
+					return err
+				}
+				return store.delScoped(sctx, id, key)
+			},
+			SessionStoreList: func(sctx context.Context, prefix string) (string, error) {
+				id, err := sessionScope(sctx)
+				if err != nil {
+					return "", err
+				}
+				return store.listScoped(sctx, id, prefix)
+			},
 			// ada:llm 的宿主实现:一次独立的模型调用,受 llm/request 策略链约束。
 			LLMComplete: func(lctx context.Context, messagesJSON, optionsJSON string) (string, error) {
 				return hostLLMComplete(llms, p.opts.Name, lctx, messagesJSON, optionsJSON)
