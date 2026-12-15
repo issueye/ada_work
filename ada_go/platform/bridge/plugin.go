@@ -68,6 +68,10 @@ type Options struct {
 	// HostAllow 来自清单的 host 字段:允许的宿主命名空间白名单。
 	// nil 表示未声明(全部开放,兼容旧插件);显式给出(含空)则只开放列出的命名空间。
 	HostAllow []string
+	// Pool 是 worker 槽位数(来自清单 runtime.pool):0/1 为单 Runtime(默认)。
+	// >1 仅允许清单声明 stateless:true 的 TS 插件:每个 slot 是独立 jsrt.Runtime,
+	// 工具调用按轮询派到各 slot;事件、waterfall、服务方法仍只用 slot 0。
+	Pool int
 }
 
 type provideReq struct {
@@ -291,13 +295,10 @@ type Plugin struct {
 
 	mu   sync.Mutex
 	logs []string
-	rt   *jsrt.Runtime
+	// rts 是全部 worker slot 的运行时(slot 0 是主运行时)。
+	rts  []*jsrt.Runtime
 	kctx *kernel.Context // 运行期 emit 用;卸载时清空
 
-	// calls 记录当前正在执行的工具调用,供 ada:tools.invoke 补全
-	// SessionID/TurnID/StepID/Origin。JS 调用在 worker 上串行执行,这里只做
-	// 栈式读写,不参与调度。
-	calls callStack
 	// busy 表示 JS worker 正在执行一次工具调用;llm/request 的 JS waterfall
 	// 在这期间不能调用脚本(会撞监听上限),只能跳过本次改写。
 	busy atomic.Int32
@@ -473,7 +474,6 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	actx, cancel := context.WithTimeout(context.Background(), applyTimeout)
 	defer cancel()
 
-	stage := &stager{}
 	var toolsReg *tools.Registry
 	if v, ok := ctx.TryService("tools"); ok {
 		toolsReg, _ = v.(*tools.Registry)
@@ -754,389 +754,485 @@ export function complete(messages, options) {
 	}
 	modules["ada:llm"] = llmMod
 	gateHostModules(modules, p.opts.HostAllow)
-	rt, err := jsrt.New(actx, jsrt.Options{
-		Artifact:    p.opts.Artifact,
-		Logf:        p.record,
-		Modules:     modules,
-		Node:        nodeOptions(),
-		Permissions: bridgePermissions(ctx, fsChain),
-		// 运行时损坏后不留在原地:异步重载整个插件(重建 runtime / 服务 / 监听器)。
-		OnBroken: p.scheduleReload,
-		// 注入宿主 OS,供 ada:shell 选择默认 shell(cmd.exe / /bin/sh)。
-		Globals: map[string]any{"__adaOS": runtime.GOOS},
-		Host: gateHost(jsrt.Host{
-			Provide:              stage.provide,
-			Emit:                 func(event string, payload any) error { return p.emitTo(stage, event, payload) },
-			On:                   stage.on,
-			OnBackground:         stage.onBackground,
-			Effect:               stage.effect,
-			Waterfall:            stage.waterfall,
-			WaterfallPriority:    stage.waterfallPriority,
-			WaterfallWithOptions: stage.waterfallWithOptions,
-			// 网络能力直连标准库(ADR 0011/0012):约束只针对文件与写入,仓库已无 net seam/policy。
-			// 实现已下沉 `ada_jsrt/nodehost`(ADR 0028):bridge 只做装配,mmnode 用同一份。
-			HTTPDo:    nodehost.HTTPDo,
-			DNSLookup: nodehost.DNSLookup,
-			NetDial:   nodehost.NetDial,
-			TLSDial:   nodehost.TLSDial,
-			// secret 按名读,走 seam/secrets 链:provider 决定来源,policy 决定授权,
-			// 桥接层不缓存、不写日志,避免 secret 出现在事件或审计里。
-			Secrets: func(sctx context.Context, name string) (string, error) {
-				if secretsChain == nil {
-					return "", fmt.Errorf("secrets 服务不可用:请挂载 seam-secrets 与 secrets-env")
-				}
-				getter, gerr := secretsChain.Get()
-				if gerr != nil {
-					return "", gerr
-				}
-				return getter.Get(sctx, name)
-			},
-			// 工作区只读查询:ada:workspace 的宿主实现(不含 Host 根)。
-			WorkspaceInfo: func(wctx context.Context) (string, error) {
-				return hostWorkspaceInfo(workspaceChain, wctx)
-			},
-			WorkspaceList: func(wctx context.Context) (string, error) {
-				return hostWorkspaceList(workspaceChain, wctx)
-			},
-			// 工具枚举与按名调用:ada:tools 的宿主实现。
-			ToolsList: func(tctx context.Context) (string, error) {
-				return hostToolsList(toolsReg, tctx)
-			},
-			ToolsInvoke: func(tctx context.Context, name, argsJSON string, timeoutMs int64) (string, error) {
-				call, ok := p.calls.current()
-				return hostToolsInvoke(toolsReg, tctx, call, ok, name, argsJSON, timeoutMs)
-			},
-			// cron 计算:与桌面宿主共用 platform/sched。
-			SchedNext: func(sctx context.Context, cron, from string) (string, error) {
-				return hostSchedNext(sctx, cron, from)
-			},
-			// 系统提示 section:由 prompts 引擎合并,不占 JS 调用。
-			PromptSection: stage.promptSection,
-			// 问答/通知:会话取自当前工具调用。
-			Ask: func(actx context.Context, specJSON string) (string, error) {
-				return hostAsk(actx, askReg, p.jobSession(actx), specJSON)
-			},
-			Notify: func(actx context.Context, specJSON string) (string, error) {
-				return hostNotify(actx, askReg, p.jobSession(actx), specJSON)
-			},
-			// 子代理委派:父会话/工具范围/实时进度由宿主补全。
-			SubagentRun: func(sctx context.Context, specJSON string) (string, error) {
-				call, ok := p.calls.current()
-				return hostSubagentRun(sctx, specJSON, subagents, toolsReg, call, ok)
-			},
-			// 后台命令:经同一个 shell 链执行,按会话隔离。
-			JobsRun: func(jctx context.Context, specJSON string) (string, error) {
-				return jobs.run(jctx, specJSON, p.jobSession(jctx))
-			},
-			JobsGet: func(jctx context.Context, id string) (string, error) {
-				return jobs.get(id, p.jobSession(jctx))
-			},
-			JobsList: func(jctx context.Context, includeDone bool) (string, error) {
-				return jobs.list(includeDone, p.jobSession(jctx))
-			},
-			JobsWait: func(jctx context.Context, id string, timeoutMs int64) (string, error) {
-				return jobs.wait(jctx, id, p.jobSession(jctx), timeoutMs)
-			},
-			JobsCancel: func(jctx context.Context, id string) (string, error) {
-				return jobs.cancel(id, p.jobSession(jctx))
-			},
-			JobsTakeCompleted: func(jctx context.Context) (string, error) {
-				return jobs.takeCompleted(p.jobSession(jctx))
-			},
-			// 宿主反向能力:会话取自当前工具调用;waterfall/事件里取 ctx 上的会话。
-			RPCRead: func(actx context.Context, path string, line, limit int) (string, error) {
-				return hostRPCRead(actx, rpcReg, p.jobSession(actx), path, line, limit)
-			},
-			RPCWrite: func(actx context.Context, path, content string) (string, error) {
-				return hostRPCWrite(actx, rpcReg, p.jobSession(actx), path, content)
-			},
-			RPCCaps: func(_ context.Context) (string, error) {
-				return hostRPCCaps(rpcReg)
-			},
-			RPCInvoke: func(actx context.Context, method, paramsJSON, progress string) (string, error) {
-				call, ok := p.calls.current()
-				return hostRPCInvoke(actx, rpcReg, toolsReg, call, ok, p.jobSession(actx), method, paramsJSON, progress)
-			},
-			Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
-				if shellChain == nil {
-					return "", fmt.Errorf("shell 服务不可用")
-				}
-				sh, err := shellChain.Get()
-				if err != nil {
-					return "", err
-				}
-				res, err := sh.Run(sctx, shell.Command{Program: program, Args: args, Dir: shell.Path(dir), Timeout: 30 * time.Second})
-				if err != nil {
-					return "", err
-				}
-				text := strings.TrimSpace(string(res.Stdout))
-				if stderr := strings.TrimSpace(string(res.Stderr)); stderr != "" {
-					if text != "" {
-						text += "\\n"
+
+	// slotRegs 是一次 JS apply 暂存的全部注册;只有 slot 0(primary)的会被提交。
+	type slotRegs struct {
+		waterfalls  []wfReq
+		ons         []onReq
+		backgrounds []bgReq
+		promptSecs  []promptReq
+		effects     []effectReq
+		provides    []provideReq
+		emits       []emitReq
+		toolDefs    []toolReq
+		res         any
+	}
+	// startSlot 为一个 worker slot 创建独立 jsrt.Runtime(独立全局与堆)并跑 apply。
+	// 每个 slot 有自己的 callStack,Host 回调里引用的是该 slot 的 stage 与 slotCalls。
+	startSlot := func(stage *stager, slotCalls *callStack) (*jsrt.Runtime, slotRegs, error) {
+		slotSession := func(jctx context.Context) string {
+			if call, ok := slotCalls.current(); ok && call.SessionID != "" {
+				return call.SessionID
+			}
+			return sessionIDFrom(jctx)
+		}
+		rt, err := jsrt.New(actx, jsrt.Options{
+			Artifact:    p.opts.Artifact,
+			Logf:        p.record,
+			Modules:     modules,
+			Node:        nodeOptions(),
+			Permissions: bridgePermissions(ctx, fsChain),
+			// 运行时损坏后不留在原地:异步重载整个插件(重建 runtime / 服务 / 监听器)。
+			OnBroken: p.scheduleReload,
+			// 注入宿主 OS,供 ada:shell 选择默认 shell(cmd.exe / /bin/sh)。
+			Globals: map[string]any{"__adaOS": runtime.GOOS},
+			Host: gateHost(jsrt.Host{
+				Provide:              stage.provide,
+				Emit:                 func(event string, payload any) error { return p.emitTo(stage, event, payload) },
+				On:                   stage.on,
+				OnBackground:         stage.onBackground,
+				Effect:               stage.effect,
+				Waterfall:            stage.waterfall,
+				WaterfallPriority:    stage.waterfallPriority,
+				WaterfallWithOptions: stage.waterfallWithOptions,
+				// 网络能力直连标准库(ADR 0011/0012):约束只针对文件与写入,仓库已无 net seam/policy。
+				// 实现已下沉 `ada_jsrt/nodehost`(ADR 0028):bridge 只做装配,mmnode 用同一份。
+				HTTPDo:    nodehost.HTTPDo,
+				DNSLookup: nodehost.DNSLookup,
+				NetDial:   nodehost.NetDial,
+				TLSDial:   nodehost.TLSDial,
+				// secret 按名读,走 seam/secrets 链:provider 决定来源,policy 决定授权,
+				// 桥接层不缓存、不写日志,避免 secret 出现在事件或审计里。
+				Secrets: func(sctx context.Context, name string) (string, error) {
+					if secretsChain == nil {
+						return "", fmt.Errorf("secrets 服务不可用:请挂载 seam-secrets 与 secrets-env")
 					}
-					text += stderr
-				}
-				if res.ExitCode != 0 {
-					return "", fmt.Errorf("命令退出码 %d: %s", res.ExitCode, text)
-				}
-				return text, nil
-			},
-			ShellExec: func(sctx context.Context, program string, args []string, dir string, options string) (string, error) {
-				if shellChain == nil {
-					return "", fmt.Errorf("shell 服务不可用")
-				}
-				var opts struct {
-					TimeoutMs int64 `json:"timeoutMs"`
-				}
-				if strings.TrimSpace(options) != "" {
-					if err := json.Unmarshal([]byte(options), &opts); err != nil {
-						return "", fmt.Errorf("shell.exec 的 options 非法: %w", err)
+					getter, gerr := secretsChain.Get()
+					if gerr != nil {
+						return "", gerr
 					}
-				}
-				sh, err := shellChain.Get()
-				if err != nil {
-					return "", err
-				}
-				res, err := sh.Run(sctx, shell.Command{
-					Program: program, Args: args, Dir: shell.Path(dir),
-					Timeout: time.Duration(opts.TimeoutMs) * time.Millisecond,
-				})
-				if err != nil {
-					return "", err
-				}
-				// 跨 JSON 边界前再收一刀:shell-local 可能返回 4 MiB,
-				// 但 AGENTS §5.6 不允许把大对象塞进 JSON。
-				stdout, stderr := res.Stdout, res.Stderr
-				truncated := res.Truncated
-				half := maxShellExecBytes / 2
-				if len(stdout) > half {
-					stdout, truncated = stdout[:half], true
-				}
-				if len(stderr) > half {
-					stderr, truncated = stderr[:half], true
-				}
-				payload, err := json.Marshal(shellExecResult{
-					Stdout: string(stdout), Stderr: string(stderr),
-					ExitCode: res.ExitCode, Truncated: truncated,
-					DurationMs: res.Duration.Milliseconds(),
-					Enforced:   res.Facts.Enforced, Backend: res.Facts.Backend, Mode: string(res.Facts.Mode),
-				})
-				if err != nil {
-					return "", err
-				}
-				return string(payload), nil
-			},
-			FSRead: func(fctx context.Context, path string) (string, error) {
-				if fsChain == nil {
-					return "", fmt.Errorf("fs 服务不可用")
-				}
-				impl, err := fsChain.Get()
-				if err != nil {
-					return "", err
-				}
-				res, err := impl.Read(fctx, seamfs.ReadRequest{Path: seamfs.Path(path)})
-				if err != nil {
-					return "", err
-				}
-				return res.Content, nil
-			},
-			FSWrite: func(fctx context.Context, path, content string, createDirs bool) error {
-				if fsChain == nil {
-					return fmt.Errorf("fs 服务不可用")
-				}
-				impl, err := fsChain.Get()
-				if err != nil {
+					return getter.Get(sctx, name)
+				},
+				// 工作区只读查询:ada:workspace 的宿主实现(不含 Host 根)。
+				WorkspaceInfo: func(wctx context.Context) (string, error) {
+					return hostWorkspaceInfo(workspaceChain, wctx)
+				},
+				WorkspaceList: func(wctx context.Context) (string, error) {
+					return hostWorkspaceList(workspaceChain, wctx)
+				},
+				// 工具枚举与按名调用:ada:tools 的宿主实现。
+				ToolsList: func(tctx context.Context) (string, error) {
+					return hostToolsList(toolsReg, tctx)
+				},
+				ToolsInvoke: func(tctx context.Context, name, argsJSON string, timeoutMs int64) (string, error) {
+					call, ok := slotCalls.current()
+					return hostToolsInvoke(toolsReg, tctx, call, ok, name, argsJSON, timeoutMs)
+				},
+				// cron 计算:与桌面宿主共用 platform/sched。
+				SchedNext: func(sctx context.Context, cron, from string) (string, error) {
+					return hostSchedNext(sctx, cron, from)
+				},
+				// 系统提示 section:由 prompts 引擎合并,不占 JS 调用。
+				PromptSection: stage.promptSection,
+				// 问答/通知:会话取自当前工具调用。
+				Ask: func(actx context.Context, specJSON string) (string, error) {
+					return hostAsk(actx, askReg, slotSession(actx), specJSON)
+				},
+				Notify: func(actx context.Context, specJSON string) (string, error) {
+					return hostNotify(actx, askReg, slotSession(actx), specJSON)
+				},
+				// 子代理委派:父会话/工具范围/实时进度由宿主补全。
+				SubagentRun: func(sctx context.Context, specJSON string) (string, error) {
+					call, ok := slotCalls.current()
+					return hostSubagentRun(sctx, specJSON, subagents, toolsReg, call, ok)
+				},
+				// 后台命令:经同一个 shell 链执行,按会话隔离。
+				JobsRun: func(jctx context.Context, specJSON string) (string, error) {
+					return jobs.run(jctx, specJSON, slotSession(jctx))
+				},
+				JobsGet: func(jctx context.Context, id string) (string, error) {
+					return jobs.get(id, slotSession(jctx))
+				},
+				JobsList: func(jctx context.Context, includeDone bool) (string, error) {
+					return jobs.list(includeDone, slotSession(jctx))
+				},
+				JobsWait: func(jctx context.Context, id string, timeoutMs int64) (string, error) {
+					return jobs.wait(jctx, id, slotSession(jctx), timeoutMs)
+				},
+				JobsCancel: func(jctx context.Context, id string) (string, error) {
+					return jobs.cancel(id, slotSession(jctx))
+				},
+				JobsTakeCompleted: func(jctx context.Context) (string, error) {
+					return jobs.takeCompleted(slotSession(jctx))
+				},
+				// 宿主反向能力:会话取自当前工具调用;waterfall/事件里取 ctx 上的会话。
+				RPCRead: func(actx context.Context, path string, line, limit int) (string, error) {
+					return hostRPCRead(actx, rpcReg, slotSession(actx), path, line, limit)
+				},
+				RPCWrite: func(actx context.Context, path, content string) (string, error) {
+					return hostRPCWrite(actx, rpcReg, slotSession(actx), path, content)
+				},
+				RPCCaps: func(_ context.Context) (string, error) {
+					return hostRPCCaps(rpcReg)
+				},
+				RPCInvoke: func(actx context.Context, method, paramsJSON, progress string) (string, error) {
+					call, ok := slotCalls.current()
+					return hostRPCInvoke(actx, rpcReg, toolsReg, call, ok, slotSession(actx), method, paramsJSON, progress)
+				},
+				Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
+					if shellChain == nil {
+						return "", fmt.Errorf("shell 服务不可用")
+					}
+					sh, err := shellChain.Get()
+					if err != nil {
+						return "", err
+					}
+					res, err := sh.Run(sctx, shell.Command{Program: program, Args: args, Dir: shell.Path(dir), Timeout: 30 * time.Second})
+					if err != nil {
+						return "", err
+					}
+					text := strings.TrimSpace(string(res.Stdout))
+					if stderr := strings.TrimSpace(string(res.Stderr)); stderr != "" {
+						if text != "" {
+							text += "\\n"
+						}
+						text += stderr
+					}
+					if res.ExitCode != 0 {
+						return "", fmt.Errorf("命令退出码 %d: %s", res.ExitCode, text)
+					}
+					return text, nil
+				},
+				ShellExec: func(sctx context.Context, program string, args []string, dir string, options string) (string, error) {
+					if shellChain == nil {
+						return "", fmt.Errorf("shell 服务不可用")
+					}
+					var opts struct {
+						TimeoutMs int64 `json:"timeoutMs"`
+					}
+					if strings.TrimSpace(options) != "" {
+						if err := json.Unmarshal([]byte(options), &opts); err != nil {
+							return "", fmt.Errorf("shell.exec 的 options 非法: %w", err)
+						}
+					}
+					sh, err := shellChain.Get()
+					if err != nil {
+						return "", err
+					}
+					res, err := sh.Run(sctx, shell.Command{
+						Program: program, Args: args, Dir: shell.Path(dir),
+						Timeout: time.Duration(opts.TimeoutMs) * time.Millisecond,
+					})
+					if err != nil {
+						return "", err
+					}
+					// 跨 JSON 边界前再收一刀:shell-local 可能返回 4 MiB,
+					// 但 AGENTS §5.6 不允许把大对象塞进 JSON。
+					stdout, stderr := res.Stdout, res.Stderr
+					truncated := res.Truncated
+					half := maxShellExecBytes / 2
+					if len(stdout) > half {
+						stdout, truncated = stdout[:half], true
+					}
+					if len(stderr) > half {
+						stderr, truncated = stderr[:half], true
+					}
+					payload, err := json.Marshal(shellExecResult{
+						Stdout: string(stdout), Stderr: string(stderr),
+						ExitCode: res.ExitCode, Truncated: truncated,
+						DurationMs: res.Duration.Milliseconds(),
+						Enforced:   res.Facts.Enforced, Backend: res.Facts.Backend, Mode: string(res.Facts.Mode),
+					})
+					if err != nil {
+						return "", err
+					}
+					return string(payload), nil
+				},
+				FSRead: func(fctx context.Context, path string) (string, error) {
+					if fsChain == nil {
+						return "", fmt.Errorf("fs 服务不可用")
+					}
+					impl, err := fsChain.Get()
+					if err != nil {
+						return "", err
+					}
+					res, err := impl.Read(fctx, seamfs.ReadRequest{Path: seamfs.Path(path)})
+					if err != nil {
+						return "", err
+					}
+					return res.Content, nil
+				},
+				FSWrite: func(fctx context.Context, path, content string, createDirs bool) error {
+					if fsChain == nil {
+						return fmt.Errorf("fs 服务不可用")
+					}
+					impl, err := fsChain.Get()
+					if err != nil {
+						return err
+					}
+					_, err = impl.Write(fctx, seamfs.WriteRequest{
+						Path: seamfs.Path(path), Content: []byte(content), CreateDirs: createDirs,
+					})
 					return err
-				}
-				_, err = impl.Write(fctx, seamfs.WriteRequest{
-					Path: seamfs.Path(path), Content: []byte(content), CreateDirs: createDirs,
-				})
-				return err
-			},
-			FSEdit: func(fctx context.Context, path, old, newText string, all bool) (int, error) {
-				if fsChain == nil {
-					return 0, fmt.Errorf("fs 服务不可用")
-				}
-				impl, err := fsChain.Get()
-				if err != nil {
-					return 0, err
-				}
-				read, err := impl.Read(fctx, seamfs.ReadRequest{Path: seamfs.Path(path)})
-				if err != nil {
-					return 0, err
-				}
-				res, err := impl.Edit(fctx, seamfs.EditRequest{
-					Path: seamfs.Path(path), IfVersion: read.Version, Old: old, New: newText, All: all,
-				})
-				if err != nil {
-					return 0, err
-				}
-				return res.Replacements, nil
-			},
-			FSSearch: func(fctx context.Context, path, query string, limit int) (string, error) {
-				if fsChain == nil {
-					return "", fmt.Errorf("fs 服务不可用")
-				}
-				if !hostPathAbsolute(path) {
-					path = "/workspace/" + path
-				}
-				impl, err := fsChain.Get()
-				if err != nil {
-					return "", err
-				}
-				res, err := impl.Search(fctx, seamfs.SearchRequest{Path: seamfs.Path(path), Query: query, Limit: limit})
-				if err != nil {
-					return "", err
-				}
-				// 空结果必须是 [] 而不是 null:TS 侧直接读 matches.length,
-				// JSON null 会变成 null 并抛 TypeError(用户侧表现为「工具没有跑完」)。
-				matches := res.Matches
-				if matches == nil {
-					matches = []seamfs.SearchMatch{}
-				}
-				b, err := json.Marshal(matches)
-				if err != nil {
-					return "", err
-				}
-				return string(b), nil
-			},
-			FSList: func(fctx context.Context, path string, recursive bool, limit int) (string, error) {
-				if fsChain == nil {
-					return "", fmt.Errorf("fs 服务不可用")
-				}
-				if !hostPathAbsolute(path) {
-					path = "/workspace/" + path
-				}
-				impl, err := fsChain.Get()
-				if err != nil {
-					return "", err
-				}
-				entries, err := impl.List(fctx, seamfs.ListRequest{Path: seamfs.Path(path), Recursive: recursive, Limit: limit})
-				if err != nil {
-					return "", err
-				}
-				// 空目录同理:给 TS 一个 [] 而不是 null。
-				if entries == nil {
-					entries = []seamfs.DirEntry{}
-				}
-				b, err := json.Marshal(entries)
-				if err != nil {
-					return "", err
-				}
-				return string(b), nil
-			},
-			// ada:plan 的宿主实现:从调用 ctx 取会话,写 plugin:plan/updated 事件。
-			PlanGet:    planGet,
-			PlanSet:    planSet,
-			PlanUpdate: planUpdate,
-			// ada:session:身份读取 + 插件自有事件追加(kind 由宿主加前缀)。
-			SessionCurrent: sessionCurrent,
-			SessionAppend: func(sctx context.Context, kind, dataJSON string) (uint64, error) {
-				return sessionAppend(p.opts.Name, sctx, kind, dataJSON)
-			},
-			// ada:session 的只读事件接口:history 分页,recent 取最近 N 条。
-			SessionHistory: sessionHistory,
-			SessionRecent:  sessionRecent,
-			// ctx.store / ada:store:插件私有、进程内 KV。
-			StoreGet:    store.get,
-			StoreSet:    store.set,
-			StoreDelete: store.del,
-			StoreList:   store.list,
-			// ctx.sessionStore:同一套形状,但作用域是当前会话;
-			// 没有会话上下文时明确报错,不静默落到全局 store。
-			SessionStoreGet: func(sctx context.Context, key string) (string, error) {
-				id, err := sessionScope(sctx)
-				if err != nil {
-					return "", err
-				}
-				return store.getScoped(sctx, id, key)
-			},
-			SessionStoreSet: func(sctx context.Context, key, valueJSON string) error {
-				id, err := sessionScope(sctx)
-				if err != nil {
-					return err
-				}
-				return store.setScoped(sctx, id, key, valueJSON)
-			},
-			SessionStoreDelete: func(sctx context.Context, key string) error {
-				id, err := sessionScope(sctx)
-				if err != nil {
-					return err
-				}
-				return store.delScoped(sctx, id, key)
-			},
-			SessionStoreList: func(sctx context.Context, prefix string) (string, error) {
-				id, err := sessionScope(sctx)
-				if err != nil {
-					return "", err
-				}
-				return store.listScoped(sctx, id, prefix)
-			},
-			// ada:llm 的宿主实现:一次独立的模型调用,受 llm/request 策略链约束。
-			LLMComplete: func(lctx context.Context, messagesJSON, optionsJSON string) (string, error) {
-				return hostLLMComplete(llms, p.opts.Name, lctx, messagesJSON, optionsJSON)
-			},
-			Tool: func(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, invoke func(ctx context.Context, args any) (any, error)) error {
-				if toolsReg == nil {
-					return fmt.Errorf("tools 服务不可用")
-				}
-				if timeout <= 0 {
-					timeout = 30 * time.Second
-				}
-				def := tools.ToolDef{
-					Name: name, Summary: summary, ReadOnly: readOnly,
-					Timeout: timeout, Source: p.opts.Name,
-					Input: schema.FromMap(input),
-					Handler: func(tctx context.Context, call tools.CallInfo) (tools.Result, error) {
-						var args any
-						if len(call.Args) > 0 {
-							if err := json.Unmarshal(call.Args, &args); err != nil {
-								return tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: "参数解析失败: " + err.Error()}}}, nil
+				},
+				FSEdit: func(fctx context.Context, path, old, newText string, all bool) (int, error) {
+					if fsChain == nil {
+						return 0, fmt.Errorf("fs 服务不可用")
+					}
+					impl, err := fsChain.Get()
+					if err != nil {
+						return 0, err
+					}
+					read, err := impl.Read(fctx, seamfs.ReadRequest{Path: seamfs.Path(path)})
+					if err != nil {
+						return 0, err
+					}
+					res, err := impl.Edit(fctx, seamfs.EditRequest{
+						Path: seamfs.Path(path), IfVersion: read.Version, Old: old, New: newText, All: all,
+					})
+					if err != nil {
+						return 0, err
+					}
+					return res.Replacements, nil
+				},
+				FSSearch: func(fctx context.Context, path, query string, limit int) (string, error) {
+					if fsChain == nil {
+						return "", fmt.Errorf("fs 服务不可用")
+					}
+					if !hostPathAbsolute(path) {
+						path = "/workspace/" + path
+					}
+					impl, err := fsChain.Get()
+					if err != nil {
+						return "", err
+					}
+					res, err := impl.Search(fctx, seamfs.SearchRequest{Path: seamfs.Path(path), Query: query, Limit: limit})
+					if err != nil {
+						return "", err
+					}
+					// 空结果必须是 [] 而不是 null:TS 侧直接读 matches.length,
+					// JSON null 会变成 null 并抛 TypeError(用户侧表现为「工具没有跑完」)。
+					matches := res.Matches
+					if matches == nil {
+						matches = []seamfs.SearchMatch{}
+					}
+					b, err := json.Marshal(matches)
+					if err != nil {
+						return "", err
+					}
+					return string(b), nil
+				},
+				FSList: func(fctx context.Context, path string, recursive bool, limit int) (string, error) {
+					if fsChain == nil {
+						return "", fmt.Errorf("fs 服务不可用")
+					}
+					if !hostPathAbsolute(path) {
+						path = "/workspace/" + path
+					}
+					impl, err := fsChain.Get()
+					if err != nil {
+						return "", err
+					}
+					entries, err := impl.List(fctx, seamfs.ListRequest{Path: seamfs.Path(path), Recursive: recursive, Limit: limit})
+					if err != nil {
+						return "", err
+					}
+					// 空目录同理:给 TS 一个 [] 而不是 null。
+					if entries == nil {
+						entries = []seamfs.DirEntry{}
+					}
+					b, err := json.Marshal(entries)
+					if err != nil {
+						return "", err
+					}
+					return string(b), nil
+				},
+				// ada:plan 的宿主实现:从调用 ctx 取会话,写 plugin:plan/updated 事件。
+				PlanGet:    planGet,
+				PlanSet:    planSet,
+				PlanUpdate: planUpdate,
+				// ada:session:身份读取 + 插件自有事件追加(kind 由宿主加前缀)。
+				SessionCurrent: sessionCurrent,
+				SessionAppend: func(sctx context.Context, kind, dataJSON string) (uint64, error) {
+					return sessionAppend(p.opts.Name, sctx, kind, dataJSON)
+				},
+				// ada:session 的只读事件接口:history 分页,recent 取最近 N 条。
+				SessionHistory: sessionHistory,
+				SessionRecent:  sessionRecent,
+				// ctx.store / ada:store:插件私有、进程内 KV。
+				StoreGet:    store.get,
+				StoreSet:    store.set,
+				StoreDelete: store.del,
+				StoreList:   store.list,
+				// ctx.sessionStore:同一套形状,但作用域是当前会话;
+				// 没有会话上下文时明确报错,不静默落到全局 store。
+				SessionStoreGet: func(sctx context.Context, key string) (string, error) {
+					id, err := sessionScope(sctx)
+					if err != nil {
+						return "", err
+					}
+					return store.getScoped(sctx, id, key)
+				},
+				SessionStoreSet: func(sctx context.Context, key, valueJSON string) error {
+					id, err := sessionScope(sctx)
+					if err != nil {
+						return err
+					}
+					return store.setScoped(sctx, id, key, valueJSON)
+				},
+				SessionStoreDelete: func(sctx context.Context, key string) error {
+					id, err := sessionScope(sctx)
+					if err != nil {
+						return err
+					}
+					return store.delScoped(sctx, id, key)
+				},
+				SessionStoreList: func(sctx context.Context, prefix string) (string, error) {
+					id, err := sessionScope(sctx)
+					if err != nil {
+						return "", err
+					}
+					return store.listScoped(sctx, id, prefix)
+				},
+				// ada:llm 的宿主实现:一次独立的模型调用,受 llm/request 策略链约束。
+				LLMComplete: func(lctx context.Context, messagesJSON, optionsJSON string) (string, error) {
+					return hostLLMComplete(llms, p.opts.Name, lctx, messagesJSON, optionsJSON)
+				},
+				Tool: func(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, invoke func(ctx context.Context, args any) (any, error)) error {
+					if toolsReg == nil {
+						return fmt.Errorf("tools 服务不可用")
+					}
+					if timeout <= 0 {
+						timeout = 30 * time.Second
+					}
+					def := tools.ToolDef{
+						Name: name, Summary: summary, ReadOnly: readOnly,
+						Timeout: timeout, Source: p.opts.Name,
+						Input: schema.FromMap(input),
+						Handler: func(tctx context.Context, call tools.CallInfo) (tools.Result, error) {
+							var args any
+							if len(call.Args) > 0 {
+								if err := json.Unmarshal(call.Args, &args); err != nil {
+									return tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: "参数解析失败: " + err.Error()}}}, nil
+								}
 							}
-						}
-						// 记录当前工具调用:ada:tools.invoke 用它补全内层调用的
-						// SessionID/TurnID/StepID/Origin(审批与审计归因)。
-						p.calls.push(call)
-						defer p.calls.pop()
-						p.busy.Add(1)
-						defer p.busy.Add(-1)
-						p.stats.toolCalls.Add(1)
-						out, err := invoke(tctx, args)
-						if err != nil {
-							return tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: err.Error()}}}, nil
-						}
-						// 显式返回 {status, content, details, terminate} 的脚本工具按结构化结果处理;
-						// 其余返回值保持旧契约:字符串原样,对象转 JSON。
-						if res, ok := toolResultFromJS(out); ok {
-							return res, nil
-						}
-						text, ok := out.(string)
-						if !ok {
-							b, _ := json.Marshal(out)
-							text = string(b)
-						}
-						return tools.Result{Status: tools.StatusOK, Content: []llm.Block{{Kind: llm.BlockText, Text: text}}}, nil
-					},
-				}
-				return stage.tool(def)
-			},
-		}, p.opts.HostAllow),
-	})
-	if err != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 装配失败", p.opts.Name)
+							// 记录当前工具调用:ada:tools.invoke 用它补全内层调用的
+							// SessionID/TurnID/StepID/Origin(审批与审计归因)。
+							slotCalls.push(call)
+							defer slotCalls.pop()
+							p.busy.Add(1)
+							defer p.busy.Add(-1)
+							p.stats.toolCalls.Add(1)
+							out, err := invoke(tctx, args)
+							if err != nil {
+								return tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: err.Error()}}}, nil
+							}
+							// 显式返回 {status, content, details, terminate} 的脚本工具按结构化结果处理;
+							// 其余返回值保持旧契约:字符串原样,对象转 JSON。
+							if res, ok := toolResultFromJS(out); ok {
+								return res, nil
+							}
+							text, ok := out.(string)
+							if !ok {
+								b, _ := json.Marshal(out)
+								text = string(b)
+							}
+							return tools.Result{Status: tools.StatusOK, Content: []llm.Block{{Kind: llm.BlockText, Text: text}}}, nil
+						},
+					}
+					return stage.tool(def)
+				},
+			}, p.opts.HostAllow),
+		})
+		if err != nil {
+			return nil, slotRegs{}, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 装配失败", p.opts.Name)
+		}
+
+		// AGENTS §6.2 的入口约定:apply(ctx, config)。
+		res, err := rt.CallWithHost(actx, "apply", cfg.Raw())
+		if err != nil {
+			stage.close()
+			// apply 失败前登记的 effect 也要清理:它们可能已经建了外部资源。
+			runEffects(p.opts.Name, stage.pendingEffects(), context.Background())
+			_ = rt.Close(context.Background())
+			return nil, slotRegs{}, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 的 apply 失败", p.opts.Name)
+		}
+		wf, on, bg, ps, ef, pr, em, td := stage.drain()
+		return rt, slotRegs{waterfalls: wf, ons: on, backgrounds: bg, promptSecs: ps,
+			effects: ef, provides: pr, emits: em, toolDefs: td, res: res}, nil
 	}
 
-	// AGENTS §6.2 的入口约定:apply(ctx, config)。
-	res, err := rt.CallWithHost(actx, "apply", cfg.Raw())
+	slots := p.opts.Pool
+	if slots < 1 {
+		slots = 1
+	}
+	rt, primary, err := startSlot(&stager{}, &callStack{})
 	if err != nil {
-		stage.close()
-		// apply 失败前登记的 effect 也要清理:它们可能已经建了外部资源。
-		runEffects(p.opts.Name, stage.pendingEffects(), context.Background())
+		return nil, err
+	}
+	waterfalls, ons, backgrounds, promptSecs, effects, provides, emits, toolDefs :=
+		primary.waterfalls, primary.ons, primary.backgrounds, primary.promptSecs,
+		primary.effects, primary.provides, primary.emits, primary.toolDefs
+	res := primary.res
+
+	var extraRuntimes []*jsrt.Runtime
+	var extraRegs []slotRegs
+	for i := 1; i < slots; i++ {
+		exRT, exRegs, exErr := startSlot(&stager{}, &callStack{})
+		if exErr != nil {
+			for _, r := range extraRuntimes {
+				_ = r.Close(context.Background())
+			}
+			_ = rt.Close(context.Background())
+			runEffects(p.opts.Name, effects, context.Background())
+			return nil, exErr
+		}
+		extraRuntimes = append(extraRuntimes, exRT)
+		extraRegs = append(extraRegs, exRegs)
+	}
+	closeRuntimes := func() {
+		for _, r := range extraRuntimes {
+			_ = r.Close(context.Background())
+		}
 		_ = rt.Close(context.Background())
-		return nil, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 的 apply 失败", p.opts.Name)
 	}
-
-	waterfalls, ons, backgrounds, promptSecs, effects, provides, emits, toolDefs := stage.drain()
+	// pool: 各 slot 的工具集合必须与 slot 0 完全同名;对外只注册一份 ToolDef,
+	// handler 按轮询分派到某个 slot 自己的同名 handler。
+	var poolHandlers []map[string]tools.Handler
+	var poolRR atomic.Uint64
+	if slots > 1 {
+		names := make(map[string]bool, len(toolDefs))
+		for _, req := range toolDefs {
+			names[req.def.Name] = true
+		}
+		all := make([][]toolReq, 0, slots)
+		all = append(all, toolDefs)
+		for _, ex := range extraRegs {
+			all = append(all, ex.toolDefs)
+		}
+		poolHandlers = make([]map[string]tools.Handler, 0, slots)
+		for si, defs := range all {
+			m := make(map[string]tools.Handler, len(defs))
+			for _, r := range defs {
+				if !names[r.def.Name] {
+					closeRuntimes()
+					runEffects(p.opts.Name, effects, context.Background())
+					return nil, kernel.Wrap(kernel.CodeInvalid,
+						fmt.Errorf("pool 槽位 %d 注册了主槽位没有的工具 %q", si, r.def.Name),
+						"JS 插件 %s 的 pool 工具集不一致", p.opts.Name)
+				}
+				m[r.def.Name] = r.def.Handler
+			}
+			if len(m) != len(names) {
+				closeRuntimes()
+				runEffects(p.opts.Name, effects, context.Background())
+				return nil, kernel.Wrap(kernel.CodeInvalid,
+					fmt.Errorf("pool 槽位 %d 缺少主槽位的工具", si),
+					"JS 插件 %s 的 pool 工具集不一致", p.opts.Name)
+			}
+			poolHandlers = append(poolHandlers, m)
+		}
+	}
 
 	// waterfall 先于普通监听器注册:中间件通常要包住整条链的其余部分。
 	for _, req := range waterfalls {
@@ -1221,7 +1317,7 @@ export function complete(messages, options) {
 	for _, req := range promptSecs {
 		if promptsEngine == nil {
 			runEffects(p.opts.Name, effects, context.Background())
-			_ = rt.Close(context.Background())
+			closeRuntimes()
 			return nil, kernel.Wrap(kernel.CodeInvalid,
 				fmt.Errorf("prompts 服务不可用:请挂载 seam-prompts"), "JS 插件 %s 注册提示 section 失败", p.opts.Name)
 		}
@@ -1237,7 +1333,7 @@ export function complete(messages, options) {
 			return promptsEngine.Section(sec)
 		}); err != nil {
 			runEffects(p.opts.Name, effects, context.Background())
-			_ = rt.Close(context.Background())
+			closeRuntimes()
 			return nil, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 注册提示 section 失败", p.opts.Name)
 		}
 	}
@@ -1247,7 +1343,7 @@ export function complete(messages, options) {
 			wrapped, werr := wrapControlService(req.value)
 			if werr != nil {
 				runEffects(p.opts.Name, effects, context.Background())
-				_ = rt.Close(context.Background())
+				closeRuntimes()
 				return nil, kernel.Wrap(kernel.CodeInvalid, werr, "JS 插件 %s 提供 control 服务失败", p.opts.Name)
 			}
 			value = wrapped
@@ -1256,7 +1352,7 @@ export function complete(messages, options) {
 			wrapped, werr := wrapCompactionService(req.value, p.opts.Name)
 			if werr != nil {
 				runEffects(p.opts.Name, effects, context.Background())
-				_ = rt.Close(context.Background())
+				closeRuntimes()
 				return nil, kernel.Wrap(kernel.CodeInvalid, werr, "JS 插件 %s 提供 compaction 服务失败", p.opts.Name)
 			}
 			value = wrapped
@@ -1265,19 +1361,19 @@ export function complete(messages, options) {
 			proj, werr := wrapProjectionService(req.value)
 			if werr != nil {
 				runEffects(p.opts.Name, effects, context.Background())
-				_ = rt.Close(context.Background())
+				closeRuntimes()
 				return nil, kernel.Wrap(kernel.CodeInvalid, werr, "JS 插件 %s 提供投影服务失败", p.opts.Name)
 			}
 			if sessions == nil {
 				runEffects(p.opts.Name, effects, context.Background())
-				_ = rt.Close(context.Background())
+				closeRuntimes()
 				return nil, kernel.Wrap(kernel.CodeInvalid, fmt.Errorf("session 服务不可用:请挂载 seam-session"),
 					"JS 插件 %s 注册投影失败", p.opts.Name)
 			}
 			disposeProj, rerr := sessions.Projections().Register(proj)
 			if rerr != nil {
 				runEffects(p.opts.Name, effects, context.Background())
-				_ = rt.Close(context.Background())
+				closeRuntimes()
 				return nil, kernel.Wrap(kernel.CodeInvalid, rerr, "JS 插件 %s 注册投影 %q 失败", p.opts.Name, proj.Name())
 			}
 			// 投影随插件 fiber 卸载注销。
@@ -1286,26 +1382,38 @@ export function complete(messages, options) {
 			}); eerr != nil {
 				_ = disposeProj(context.Background())
 				runEffects(p.opts.Name, effects, context.Background())
-				_ = rt.Close(context.Background())
+				closeRuntimes()
 				return nil, kernel.Wrap(kernel.CodeInvalid, eerr, "JS 插件 %s 注册投影失败", p.opts.Name)
 			}
 			continue
 		}
 		if _, perr := ctx.Provide(req.name, value); perr != nil {
 			runEffects(p.opts.Name, effects, context.Background())
-			_ = rt.Close(context.Background())
+			closeRuntimes()
 			return nil, kernel.Wrap(kernel.CodeInvalid, perr, "JS 插件 %s 提供服务 %q 失败", p.opts.Name, req.name)
 		}
 	}
 	var toolDisposers []kernel.Dispose
 	for _, req := range toolDefs {
-		d, terr := toolsReg.Register(req.def)
+		def := req.def
+		if slots > 1 {
+			name := def.Name
+			def.Handler = func(tctx context.Context, call tools.CallInfo) (tools.Result, error) {
+				h := poolHandlers[int(poolRR.Add(1)-1)%len(poolHandlers)][name]
+				if h == nil {
+					return tools.Result{Status: tools.StatusError,
+						Content: []llm.Block{{Kind: llm.BlockText, Text: "pool: 没有槽位提供工具 " + name}}}, nil
+				}
+				return h(tctx, call)
+			}
+		}
+		d, terr := toolsReg.Register(def)
 		if terr != nil {
 			for _, td := range toolDisposers {
 				_ = td(context.Background())
 			}
 			runEffects(p.opts.Name, effects, context.Background())
-			_ = rt.Close(context.Background())
+			closeRuntimes()
 			return nil, kernel.Wrap(kernel.CodeInvalid, terr, "JS 插件 %s 注册工具 %q 失败", p.opts.Name, req.def.Name)
 		}
 		toolDisposers = append(toolDisposers, d)
@@ -1315,21 +1423,21 @@ export function complete(messages, options) {
 	}
 
 	p.mu.Lock()
-	p.rt = rt
+	p.rts = append([]*jsrt.Runtime{rt}, extraRuntimes...)
 	p.kctx = ctx
 	p.mu.Unlock()
 
 	ctx.Log().Info("JS 插件已装配",
 		"exports", rt.Exports(), "ons", len(ons), "backgrounds", len(backgrounds),
 		"waterfalls", len(waterfalls), "effects", len(effects),
-		"provides", len(provides), "emits", len(emits), "tools", len(toolDefs), "result", res)
+		"provides", len(provides), "emits", len(emits), "tools", len(toolDefs), "pool", slots, "result", res)
 	return func(dctx context.Context) error {
 		p.mu.Lock()
-		r := p.rt
-		p.rt = nil
+		r := p.rts
+		p.rts = nil
 		p.kctx = nil
 		p.mu.Unlock()
-		if r == nil {
+		if len(r) == 0 {
 			return nil
 		}
 		// 先取消后台任务(它会中断在跑的 JS 调用),再注销工具、跑清理、关运行时。
@@ -1346,8 +1454,13 @@ export function complete(messages, options) {
 			}
 		}
 		errs = append(errs, runEffects(p.opts.Name, effects, dctx)...)
-		if cerr := r.Close(dctx); cerr != nil {
-			errs = append(errs, cerr)
+		for _, ex := range extraRegs {
+			errs = append(errs, runEffects(p.opts.Name, ex.effects, dctx)...)
+		}
+		for _, x := range r {
+			if cerr := x.Close(dctx); cerr != nil {
+				errs = append(errs, cerr)
+			}
 		}
 		return errors.Join(errs...)
 	}, nil

@@ -83,6 +83,31 @@ func TestValidateHostAllowlist(t *testing.T) {
 	}
 }
 
+// 2.2 runtime.pool:>1 只有 stateless 的 TS 插件能声明,且有上限。
+func TestValidateRuntimePool(t *testing.T) {
+	valid := []string{
+		`{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","stateless":true,"runtime":{"pool":2}}`,
+		`{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","runtime":{"pool":1}}`,
+		`{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts"}`,
+	}
+	for _, src := range valid {
+		if _, err := plugin.Parse([]byte(src), ""); err != nil {
+			t.Fatalf("合法 runtime.pool 被拒绝: %v(%s)", err, src)
+		}
+	}
+	bad := map[string]string{
+		"非 stateless": `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","runtime":{"pool":2}}`,
+		"非 ts":        `{"id":"a","version":"0.1.0","kind":"go","stateless":true,"runtime":{"pool":2}}`,
+		"超上限":         `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","stateless":true,"runtime":{"pool":9}}`,
+		"负数":          `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","stateless":true,"runtime":{"pool":-1}}`,
+	}
+	for name, src := range bad {
+		if _, err := plugin.Parse([]byte(src), ""); err == nil {
+			t.Fatalf("%s 应被拒绝: %s", name, src)
+		}
+	}
+}
+
 // 3. 目录扫描:每个子目录一份清单,按 id 排序;单插件目录也支持。
 func TestLoadDir(t *testing.T) {
 	root := t.TempDir()

@@ -72,6 +72,7 @@ plugins/<id>/
 | `provide` | 插件对外提供的服务名（Go 插件由代码声明；TS 用 `ctx.provide`） |
 | `caps` | 代码需要的调用点能力（`fs.read`/`fs.write`/`exec`…），是**声明**，不是授权 |
 | `host` | TS 插件的宿主命名空间白名单：`fs` / `shell` / `secrets` / `plan` / `session` / `llm` / `prompt` / `tools` / `workspace` / `sched` / `subagent` / `jobs` / `host` / `ask` / `net`。缺省 = 旧行为全部开放；显式给出（含 `[]`）= 只开放列出的命名空间；`"*"` = 全部开放。见 §4.0.2 |
+| `runtime.pool` + `stateless` | TS 插件 worker 槽位数（`{"runtime":{"pool":2}}`）。`pool>1` 必须同时 `"stateless": true`，上限 8。见 §4.0.3 |
 | `trust` | 由安装来源决定；磁盘上的 TS 插件一律 third-party |
 | `config` | **不要写**：参数属于 preset 的 `patch` |
 
@@ -263,6 +264,28 @@ export function apply(ctx, config) {
   安全边界仍由 `policy/*` 装饰器决定，两者不互相替代。
 - 完备性由 `bridge.TestHostGateCoversHostFields` 守着：`jsrt.Host` 每新增一个导出字段都必须
   归到某个命名空间或「永远保留」表里，否则测试失败。
+
+### 4.0.3 Worker 槽位（`runtime.pool` + `stateless`）
+
+一个 TS 插件默认只有一个 moejs Runtime（单 worker），该插件的所有调用串行执行。
+无状态的工具型插件可以声明多个 worker 槽位让**工具调用**真正并行：
+
+```json
+{ "id": "my-plugin", "kind": "ts", "entry": "plugin.ts",
+  "stateless": true, "runtime": { "pool": 4 } }
+```
+
+- 每个 slot 是独立的 `jsrt.Runtime`（独立 JS 全局与堆），各自跑一遍 `apply(ctx, config)`；
+  工具调用按**轮询**分派到某个 slot 自己的同名 handler。`pool` 上限 8。
+- **只有 `stateless: true` 的 TS 插件能声明 `pool > 1`**（清单校验拒绝其它情况）：
+  作者承诺没有模块级可变状态、不写 `ctx.store`、不用 `jobs`——每个 slot 的 JS 全局互不共享，
+  而 Go 侧的 `ctx.store`/`jobs` 等宿主对象是插件级共享的，状态放 JS 全局会按槽位分裂。
+- 只有**工具 handler** 走多槽位；**事件监听、waterfall、`ctx.provide` 的服务方法固定走 slot 0**，
+  顺序与生命周期语义不变。
+- 每个 slot 有自己的 call 归因栈（`ada:tools.invoke` 等拿到的当前调用信息不串）；
+  任一 slot 的运行时损坏都会触发整个插件重载（同 §4.0.1 的自动重载）。
+  `bridge.TSStats().Busy` 是全部 slot 的合计。
+- 验证：`bridge.TestPool*`（并行耗时、各槽位独立全局、工具集不一致装配失败）。
 
 ### 4.1 注入上下文（以及怎么让用户看见）
 

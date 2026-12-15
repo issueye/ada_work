@@ -63,9 +63,13 @@ func Lookup(opts Options) func(m *plugin.Manifest) (kernel.Plugin, error) {
 			if err != nil {
 				return nil, err
 			}
+			pool := 0
+			if m.Runtime != nil {
+				pool = m.Runtime.Pool
+			}
 			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
 				Inject:       kernel.Inject{Names: m.Inject.Required, Optional: m.Inject.Optional},
-				ConfigSchema: cfgSchema, HostAllow: m.Host})
+				ConfigSchema: cfgSchema, HostAllow: m.Host, Pool: pool})
 		case "ui":
 			return nil, fmt.Errorf("loader: 插件 %q 只有界面(kind=ui),没有 agent 实现;它只能装给桌面宿主", m.ID)
 		default:

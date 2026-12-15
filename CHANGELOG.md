@@ -168,6 +168,17 @@
   反序列化 Artifact,启动时不再现场跑 esbuild(开发模式不预编译,行为不变)。
 - 验证:`TestPrecompileWritesArtifactAndManifest`(生成→清单→loader 挂载运行→幂等)。
 
+### 改进：TS 插件 worker 槽位（`runtime.pool` + `stateless`）
+
+- 清单新增 `runtime.pool` 与 `stateless`:只有 `stateless:true` 的 TS 插件可以声明
+  `pool>1`(上限 8)。每个 slot 是独立 `jsrt.Runtime`、独立跑 `apply`;工具调用按轮询
+  分派到各 slot 自己的同名 handler,真正并行。事件/waterfall/服务方法始终走 slot 0。
+- bridge:`Apply` 的 runtime 构建改为 `startSlot` 闭包,按 slot 循环;每个 slot 有自己的
+  `callStack`(取代插件级 `p.calls`);工具注册用轮询 dispatcher;`p.rts` 保存全部 runtime,
+  卸载时逐个关闭并跑各 slot 的 effect;各 slot 工具集不一致时装配失败。
+- 验证:`TestPoolParallelToolCalls`(两个 300ms 调用 ~300ms 完成)、
+  `TestPoolSlotsHaveSeparateGlobals`、`TestPoolSlotToolSetMismatchFails`、`TestValidateRuntimePool`。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

@@ -137,6 +137,11 @@ type PluginManifest struct {
 	Disabled   bool              `json:"disabled,omitempty"`
 	Activation string            `json:"activation,omitempty"`
 	Digest     string            `json:"digest,omitempty"`
+	// Runtime 是 TS 插件的运行时选项(pool 等)。缺省 = 单 Runtime。
+	Runtime *RuntimeSpec `json:"runtime,omitempty"`
+	// Stateless 是作者承诺:插件没有模块级可变状态、不写 ctx.store / jobs。
+	// 只有 stateless:true 的 TS 插件才能声明 runtime.pool > 1。
+	Stateless bool `json:"stateless,omitempty"`
 	// UI 是可选的前端功能包声明;kind=ui 时必填,ts/go 插件可带一段 ui。
 	// ui.capabilities 是桌面宿主服务白名单,不进入 caps.Parse。
 	UI *Spec `json:"ui,omitempty"`
@@ -331,6 +336,22 @@ func (m *PluginManifest) ValidateAgent() error {
 	if err := m.validateSkills(); err != nil {
 		return err
 	}
+	if m.Runtime != nil {
+		if m.Runtime.Pool < 0 {
+			return fmt.Errorf("plugin %s: runtime.pool 不能为负,得到 %d", m.ID, m.Runtime.Pool)
+		}
+		if m.Runtime.Pool > MaxRuntimePool {
+			return fmt.Errorf("plugin %s: runtime.pool 不能超过 %d,得到 %d", m.ID, MaxRuntimePool, m.Runtime.Pool)
+		}
+		if m.Runtime.Pool > 1 {
+			if m.Kind != "ts" {
+				return fmt.Errorf("plugin %s: 只有 kind=ts 支持 runtime.pool > 1", m.ID)
+			}
+			if !m.Stateless {
+				return fmt.Errorf("plugin %s: runtime.pool > 1 需要 stateless:true(无模块级可变状态、不写 ctx.store/jobs)", m.ID)
+			}
+		}
+	}
 	// ui 段只做形状校验;它**不再要求** caps 里声明 ui。
 	//
 	// 之前那条要求(`带 ui 段 ⇒ caps 含 ui`)把两件正交的事绑在一起:
@@ -358,6 +379,17 @@ func (m *PluginManifest) ValidateAgent() error {
 		}
 	}
 	return nil
+}
+
+// MaxRuntimePool 是 runtime.pool 的上限:每个 slot 一个 moejs Runtime(独立全局与堆)。
+const MaxRuntimePool = 8
+
+// RuntimeSpec 是 TS 插件的运行时选项。
+type RuntimeSpec struct {
+	// Pool 是 worker 槽位数:1(或 0)= 单 Runtime;>1 需要 stateless:true。
+	// 每个 slot 独立 apply、独立全局与堆;工具调用按轮询派到各 slot 并发执行;
+	// 事件、waterfall 与服务方法始终走 slot 0。
+	Pool int `json:"pool,omitempty"`
 }
 
 // ValidateUI 是桌面侧(ada_t)的形状校验:旧清单归一 + ui 段规则。

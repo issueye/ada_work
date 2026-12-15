@@ -338,11 +338,3 @@ func sessionIDFrom(ctx context.Context) string {
 	}
 	return ""
 }
-
-// jobSession 取当前工具调用或 ctx 上的会话;后台任务按会话隔离。
-func (p *Plugin) jobSession(ctx context.Context) string {
-	if call, ok := p.calls.current(); ok && call.SessionID != "" {
-		return call.SessionID
-	}
-	return sessionIDFrom(ctx)
-}
