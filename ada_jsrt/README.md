@@ -210,7 +210,7 @@ export async function main(_ctx: unknown, argv: string[]): Promise<number> {
 | `SubagentRun` | `__adaHost.subagent.run`（`ada:subagent`） | 一次子代理委派，入参是 `{agent, description, prompt, model, promptSuffix, tools, timeoutMs}` 的 JSON，返回 `subagent.Result` 的 JSON |
 | `JobsRun` / `JobsGet` / `JobsList` / `JobsWait` / `JobsCancel` / `JobsTakeCompleted` | `__adaHost.jobs.*`（`ada:jobs`） | 后台命令：经 shell seam（与前台同一条策略链）；job 状态只在 agent 进程内存里，重启即丢 |
 | `RPCRead` / `RPCWrite` / `RPCRun` / `RPCCaps` | `__adaHost.rpc.*`（`ada:rpc`） | RPC client 的反向能力；会话 id 取自当前工具调用，客户端能力在宿主侧再校验一次 |
-| `PromptSection` | `__adaHost.prompt.section`（`ada:prompt`） | 注册一条系统提示 section（Title/Body/Order）；比 `llm/request` waterfall 更适合「稳定说明」，不占 JS 调用 |
+| `PromptSection` | `__adaHost.prompt.section`（`ada:prompt`） | 注册一条系统提示 section（Title/Body/Key/Order；key 可空，由宿主生成默认值）；比 `llm/request` waterfall 更适合「稳定说明」，不占 JS 调用 |
 | `Ask` / `Notify` | `__adaHost.ask.ask/notify`（`ada:ask`） | 向用户提问 / 发通知，入参是 spec 的 JSON |
 
 ## Node 内置模块

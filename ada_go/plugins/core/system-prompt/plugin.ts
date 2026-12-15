@@ -50,9 +50,11 @@ export function apply(ctx: Ctx, config?: Config): void {
   const instruction = String(process.env[ENV_INSTRUCTION] || "").trim()
 
   // 顺序与 Go 版一致:identity(0) → bot-instruction(5) → rules(10) → tools(20)。
-  if (identity !== "") registerSection("Identity", identity, 0)
-  if (instruction !== "") registerSection("Bot Instruction", instruction, 5)
-  if (rules !== "") registerSection("Rules", rules, 10)
-  if (tools !== "") registerSection("Tools", tools, 20)
+  // 显式沿用 Go 版的稳定键(identity/rules/tools/bot-instruction):
+  // section key 是 prompts 契约的一部分,不以标题派生。
+  if (identity !== "") registerSection("Identity", identity, 0, "identity")
+  if (instruction !== "") registerSection("Bot Instruction", instruction, 5, "bot-instruction")
+  if (rules !== "") registerSection("Rules", rules, 10, "rules")
+  if (tools !== "") registerSection("Tools", tools, 20, "tools")
   ctx.log("system-prompt(ts) 装配完成(instruction=" + (instruction !== "" ? "on" : "off") + ")")
 }

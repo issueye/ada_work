@@ -55,6 +55,14 @@ func TestSystemPromptIncludesBotInstruction(t *testing.T) {
 	if bot.Order != 5 || bot.Scope != prompts.ScopeSession {
 		t.Fatalf("bot-instruction 的 order/scope 不符: %+v", bot)
 	}
+	for key, section := range map[string]prompts.Section{
+		"identity": byTitle["Identity"], "bot-instruction": bot,
+		"rules": byTitle["Rules"], "tools": byTitle["Tools"],
+	} {
+		if section.Key != key {
+			t.Fatalf("section key 应沿用 Go 版的 %q,实际 %q", key, section.Key)
+		}
+	}
 	if byTitle["Identity"].Order != 0 || byTitle["Identity"].Body != "默认身份" {
 		t.Fatalf("Identity 段不符: %+v", byTitle["Identity"])
 	}

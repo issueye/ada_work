@@ -75,6 +75,9 @@ type Projection interface {
 - 投影缓存按 `(sessionID, projection)` 隔离,每次只重放上次 `seq` 之后的事件。
 - `Version` 变化时缓存整体作废并重放。
 - 投影未注册时 `Session.Project` 返回 `EUNIMPLEMENTED`;已注册但读事件失败则原样返回错误。
+- 跨边界投影（如 TS）可在实现上提供可选的 `ProjectionError() error`:`Apply`/`View` 失败时
+  `Project` 原样返回该错误、不推进该事件的游标（下次重试），不能把失败当成 `changed=false`
+  静默跳过。`tokenCount`/`compactedToSeq` 在 `View` 阶段取回并缓存，失败从 `Project` 返回。
 - `tool/session-stats`(TS)注册 `turn-stats`:轮次、消息、工具调用、token 估算、已压缩边界。
   TS 投影通过 `ctx.provide("session.projection", { name, version, apply(state, ev), tokenCount?, compactedToSeq? })`
   注册,`apply` 返回 `{state, changed}`;bridge 负责注册进 `ProjectionRegistry` 并包装视图方法。

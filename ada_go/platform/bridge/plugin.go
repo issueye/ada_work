@@ -25,7 +25,6 @@ import (
 	"github.com/MoeForge/moejs"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
-	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/ask"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
@@ -122,21 +121,24 @@ func (s *stager) on(event string, invoke func(ctx context.Context, payload any) 
 }
 
 // onBackground 暂存后台监听;真正注册在内核协程上,执行交给 taskRunner。
-// promptReq 是 ctx.prompt.section(标题/正文/顺序)的暂存项:注册必须回到内核协程。
+// promptReq 是 ctx.prompt.section(标题/正文/顺序/可选 key)的暂存项:注册必须回到内核协程。
 type promptReq struct {
 	title string
 	body  string
 	order int
+	// key 是可选的 section 显式键。缺省时使用 "<插件 id>/<title>"。
+	// 需要沿用既有契约键的插件(例如 system-prompt 的 identity/rules/tools)才传。
+	key string
 }
 
 // promptSection 暂存一条系统提示 section。
-func (s *stager) promptSection(_ context.Context, title, body string, order int) error {
+func (s *stager) promptSection(_ context.Context, title, body, key string, order int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return fmt.Errorf("prompt.section 只能在 apply 期间调用")
 	}
-	s.promptSecs = append(s.promptSecs, promptReq{title: title, body: body, order: order})
+	s.promptSecs = append(s.promptSecs, promptReq{title: title, body: body, order: order, key: key})
 	return nil
 }
 
@@ -398,11 +400,6 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	if v, ok := ctx.TryService(subagent.ServiceName); ok {
 		subagents, _ = v.(*subagent.Registry)
 	}
-	// approval 是可选能力:没有它时 ada:approval 仍可导入,ask 返回 available=false。
-	var approvalReg *seamapproval.Registry
-	if v, ok := ctx.TryService("approval"); ok {
-		approvalReg, _ = v.(*seamapproval.Registry)
-	}
 	// session 是投影注册的目标:TS 插件的 session.projection 会注册进 ProjectionRegistry。
 	var sessions *session.Registry
 	if v, ok := ctx.TryService("session"); ok {
@@ -613,7 +610,7 @@ export function hasSystemSection(messages, marker) {
   for (const m of messages) if (injected(m, marker)) return true;
   return false;
 }
-export function section(title, body, order) { host.prompt.section(String(title), String(body), Number(order) || 0); }
+export function section(title, body, order, key) { host.prompt.section(String(title), String(body), Number(order) || 0, key === undefined || key === null ? "" : String(key)); }
 
 export function insertSystemSection(messages, marker, text) {
   if (!Array.isArray(messages) || typeof marker !== "string" || marker === "" ||
@@ -669,15 +666,6 @@ export function complete(messages, options) {
 		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:llm"] = llmMod
-	// ada:approval:向审批人询问决定(seam/approval)。没有 approval 服务时模块仍可导入,
-	// ask 返回 available=false,调用方按拒绝处理(fail-closed)。
-	approvalMod, cerr := moejs.Compile("ada:approval", `const host = globalThis.__adaHost;
-export function ask(req, backend) { return JSON.parse(host.approval.ask(String(backend || ""), JSON.stringify(req === undefined ? {} : req))); }
-`)
-	if cerr != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-	}
-	modules["ada:approval"] = approvalMod
 	rt, err := jsrt.New(actx, jsrt.Options{
 		Artifact:    p.opts.Artifact,
 		Logf:        p.record,
@@ -739,10 +727,6 @@ export function ask(req, backend) { return JSON.parse(host.approval.ask(String(b
 			},
 			Notify: func(actx context.Context, specJSON string) (string, error) {
 				return hostNotify(actx, askReg, p.jobSession(actx), specJSON)
-			},
-			// 审批询问:没有 approval 服务或审批失败都按拒绝处理。
-			ApprovalAsk: func(actx context.Context, backend, reqJSON string) (string, error) {
-				return bridgeApprovalAsk(actx, approvalReg, backend, reqJSON)
 			},
 			// 子代理委派:父会话/工具范围/实时进度由宿主补全。
 			SubagentRun: func(sctx context.Context, specJSON string) (string, error) {
@@ -1101,8 +1085,12 @@ export function ask(req, backend) { return JSON.parse(host.approval.ask(String(b
 			return nil, kernel.Wrap(kernel.CodeInvalid,
 				fmt.Errorf("prompts 服务不可用:请挂载 seam-prompts"), "JS 插件 %s 注册提示 section 失败", p.opts.Name)
 		}
+		key := req.key
+		if key == "" {
+			key = p.opts.Name + "/" + req.title
+		}
 		sec := prompts.Section{
-			Key: p.opts.Name + "/" + req.title, Title: req.title, Body: req.body,
+			Key: key, Title: req.title, Body: req.body,
 			Order: req.order, Scope: prompts.ScopeSession,
 		}
 		if _, err := ctx.Effect("prompt/"+sec.Key, func() (kernel.Dispose, error) {

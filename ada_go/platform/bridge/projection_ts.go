@@ -30,6 +30,9 @@ type tsProjection struct {
 	version        int
 	hasTokenCount  bool
 	hasCompactedTo bool
+	// applyErr 由 ProjectionRegistry 在持有其互斥锁时读取(Apply 也只在锁内调用)。
+	// 跨 JSON 边界的失败不能吞成 changed=false,否则 registry 会推进游标、永久漏掉事件。
+	applyErr error
 }
 
 // wrapProjectionService 校验 TS 投影服务的形状。
@@ -93,15 +96,21 @@ func (p *tsProjection) Name() string { return p.name }
 // Version 返回投影版本。
 func (p *tsProjection) Version() int { return p.version }
 
+// ProjectionError 实现 seam/session 的可选错误上报接口:返回最近一次 Apply 的失败。
+func (p *tsProjection) ProjectionError() error { return p.applyErr }
+
 // Apply 把一事件折叠进状态:调用 TS apply(state, ev),按 {state, changed} 解析。
-// 失败时保持原状态(投影是派生数据,不应让宿主会话操作失败)。
+// 失败时保持原状态并记录错误,由 ProjectionRegistry 阻止游标前进(下次重试)。
 func (p *tsProjection) Apply(state any, ev session.Event) (any, bool) {
+	p.applyErr = nil
 	out, err := p.svc.Call(context.Background(), "apply", state, ev)
 	if err != nil {
+		p.applyErr = fmt.Errorf("TS projection %q 的 apply 调用失败: %w", p.name, err)
 		return state, false
 	}
 	body, err := json.Marshal(out)
 	if err != nil {
+		p.applyErr = fmt.Errorf("TS projection %q 的 apply 结果无法序列化: %w", p.name, err)
 		return state, false
 	}
 	var res struct {
@@ -109,6 +118,7 @@ func (p *tsProjection) Apply(state any, ev session.Event) (any, bool) {
 		Changed bool `json:"changed"`
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
+		p.applyErr = fmt.Errorf("TS projection %q 的 apply 结果无法解析: %w", p.name, err)
 		return state, false
 	}
 	if !res.Changed {
@@ -118,47 +128,61 @@ func (p *tsProjection) Apply(state any, ev session.Event) (any, bool) {
 }
 
 // View 返回包装后的视图,暴露 TokenCount/CompactedToSeq 可选接口。
+//
+// tokenCount/compactedToSeq 的结果在这里一次取回并缓存:Go 侧消费者会反复
+// 读 TokenCount(),不能每次再进一次 JS;失败也必须在 View 阶段上报,不能
+// 静默变成 0(0 会让上下文预算检查直接通过)。
 func (p *tsProjection) View(state any) any {
-	return &tsProjectionView{proj: p, state: state}
+	v := &tsProjectionView{proj: p, state: state}
+	if p.hasTokenCount {
+		f, err := p.callCount("tokenCount", state)
+		if err != nil {
+			v.err = err
+		} else {
+			v.tokenCount = int(f)
+		}
+	}
+	if v.err == nil && p.hasCompactedTo {
+		f, err := p.callCount("compactedToSeq", state)
+		if err != nil {
+			v.err = err
+		} else {
+			v.compactedTo = uint64(f)
+		}
+	}
+	return v
 }
 
 // tsProjectionView 是投影视图的 Go 包装:订阅方按可选接口取字段。
 type tsProjectionView struct {
-	proj  *tsProjection
-	state any
+	proj        *tsProjection
+	state       any
+	tokenCount  int
+	compactedTo uint64
+	err         error
 }
 
 // State 返回原始 JSON 状态(测试/调试用)。
 func (v *tsProjectionView) State() any { return v.state }
 
-// TokenCount 对应 agent-loop 的上下文预算接口;TS 没提供 tokenCount 时返回 0。
-func (v *tsProjectionView) TokenCount() int {
-	if v.proj == nil || !v.proj.hasTokenCount {
-		return 0
-	}
-	out, err := v.proj.svc.Call(context.Background(), "tokenCount", v.state)
-	if err != nil {
-		return 0
-	}
-	f, ok := jsrtNumber(out)
-	if !ok || f < 0 {
-		return 0
-	}
-	return int(f)
-}
+// ProjectionError 实现 seam/session 的可选错误上报接口:View 构造阶段的失败。
+func (v *tsProjectionView) ProjectionError() error { return v.err }
 
-// CompactedToSeq 对应 agent-loop 的压缩边界接口;TS 没提供时返回 0。
-func (v *tsProjectionView) CompactedToSeq() uint64 {
-	if v.proj == nil || !v.proj.hasCompactedTo {
-		return 0
-	}
-	out, err := v.proj.svc.Call(context.Background(), "compactedToSeq", v.state)
+// TokenCount 对应 agent-loop 的上下文预算接口;TS 没提供 tokenCount 时是 0。
+func (v *tsProjectionView) TokenCount() int { return v.tokenCount }
+
+// CompactedToSeq 对应 agent-loop 的压缩边界接口;TS 没提供时是 0。
+func (v *tsProjectionView) CompactedToSeq() uint64 { return v.compactedTo }
+
+// callCount 调用 tokenCount/compactedToSeq 并要求非负数字结果。
+func (p *tsProjection) callCount(method string, state any) (float64, error) {
+	out, err := p.svc.Call(context.Background(), method, state)
 	if err != nil {
-		return 0
+		return 0, fmt.Errorf("TS projection %q 的 %s 调用失败: %w", p.name, method, err)
 	}
 	f, ok := jsrtNumber(out)
-	if !ok || f < 0 {
-		return 0
+	if !ok || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
+		return 0, fmt.Errorf("TS projection %q 的 %s 必须返回非负数字", p.name, method)
 	}
-	return uint64(f)
+	return f, nil
 }

@@ -223,17 +223,13 @@ type Host struct {
 	RPCRun    func(ctx context.Context, specJSON string) (string, error)
 	RPCCaps   func(ctx context.Context) (string, error)
 	RPCInvoke func(ctx context.Context, method, paramsJSON, progress string) (string, error)
-	// PromptSection 注册一条系统提示 section(Title/Body/Order),由 prompts 引擎
+	// PromptSection 注册一条系统提示 section(Title/Body/Key/Order),由 prompts 引擎
 	// 合并进请求;比 llm/request waterfall 更适合「稳定说明」——它不占 JS 调用,
-	// 子代理运行期间也不会因为同一运行时忙而超时。
-	PromptSection func(ctx context.Context, title, body string, order int) error
+	// 子代理运行期间也不会因为同一运行时忙而超时。key 为空表示由宿主按插件 id 补全。
+	PromptSection func(ctx context.Context, title, body, key string, order int) error
 	// Ask/Notify 是 ada:ask 的宿主实现(问答/通知)。
 	Ask    func(ctx context.Context, specJSON string) (string, error)
 	Notify func(ctx context.Context, specJSON string) (string, error)
-	// ApprovalAsk 是 ada:approval.ask(backend, reqJSON) 的宿主实现:向审批人询问
-	// 一次审批并返回结果 JSON(available/allow/reason/approver/error);不返回 Go error,
-	// 让脚本能看到「审批服务不可用」「没有审批人」「被拒绝」的区别并一律按拒绝处理。
-	ApprovalAsk func(ctx context.Context, backend, reqJSON string) (string, error)
 	// StdinRead 读一段标准输入(最多 maxBytes 字节),返回已解码的 UTF-8 文本。
 	//
 	// 契约:空串表示 EOF(输入结束),不是错误;error 只表示「读失败」。
@@ -1100,17 +1096,6 @@ func (r *Runtime) load(ctx context.Context) error {
 			return fmt.Errorf("jsrt: 注入 __adaHost.ask 失败: %w", err)
 		}
 	}
-	// 审批询问:ada:approval.ask(backend, reqJSON)。审批服务缺失时也保留函数,
-	// 由宿主返回 available=false,脚本据此一律拒绝(fail-closed)。
-	if r.opts.Host.ApprovalAsk != nil {
-		approvalObj := realm.NewObject()
-		if err := approvalObj.SetProp(realm, realm.KeyFromGoString("ask"), raw.Function("ask", 2, r.nativeApprovalAsk(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.approval.ask 失败: %w", err)
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("approval"), engine.ObjectValue(approvalObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.approval 失败: %w", err)
-		}
-	}
 	// 标准输入:__adaHost.stdinReadAsync(maxBytes) → Promise<string>。
 	// 只有宿主实现了 StdinRead 才注入 —— 没有 stdin 的宿主不该让脚本看到一个永远读不到东西的流。
 	if r.opts.Host.StdinRead != nil {
@@ -1121,7 +1106,7 @@ func (r *Runtime) load(ctx context.Context) error {
 	// 系统提示 section:ada:prompt.section。由 prompts 引擎合并,不占 JS 调用。
 	if r.opts.Host.PromptSection != nil {
 		promptObj := realm.NewObject()
-		if err := promptObj.SetProp(realm, realm.KeyFromGoString("section"), raw.Function("section", 3, r.nativePromptSection(raw))); err != nil {
+		if err := promptObj.SetProp(realm, realm.KeyFromGoString("section"), raw.Function("section", 4, r.nativePromptSection(raw))); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.prompt.section 失败: %w", err)
 		}
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("prompt"), engine.ObjectValue(promptObj)); err != nil {
@@ -2495,36 +2480,14 @@ func (r *Runtime) nativeNotify(raw *moejs.Runtime) moejs.NativeFunc {
 	}
 }
 
-// nativeApprovalAsk 实现 __adaHost.approval.ask(backend, reqJSON)。
-func (r *Runtime) nativeApprovalAsk(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.ApprovalAsk == nil {
-			return engine.Undefined(), fmt.Errorf("approval.ask 未启用")
-		}
-		backend, err := toString(raw, argAt(args, 0))
-		if err != nil {
-			return engine.Undefined(), fmt.Errorf("approval.ask 的 backend 必须是字符串")
-		}
-		reqJSON, err := toString(raw, argAt(args, 1))
-		if err != nil || strings.TrimSpace(reqJSON) == "" {
-			return engine.Undefined(), fmt.Errorf("approval.ask(backend, reqJSON) 需要请求")
-		}
-		out, err := r.opts.Host.ApprovalAsk(r.currentContext(), backend, reqJSON)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativePromptSection 实现 __adaHost.prompt.section(title, body, order)。
+// nativePromptSection 实现 __adaHost.prompt.section(title, body, order, key)。
 func (r *Runtime) nativePromptSection(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
 		if r.opts.Host.PromptSection == nil {
 			return engine.Undefined(), fmt.Errorf("prompt.section 未启用")
 		}
 		if len(args) < 2 {
-			return engine.Undefined(), fmt.Errorf("prompt.section(title, body, order) 需要 title 与 body")
+			return engine.Undefined(), fmt.Errorf("prompt.section(title, body, order, key) 需要 title 与 body")
 		}
 		title, err := toString(raw, args[0])
 		if err != nil || strings.TrimSpace(title) == "" {
@@ -2542,7 +2505,15 @@ func (r *Runtime) nativePromptSection(raw *moejs.Runtime) moejs.NativeFunc {
 				}
 			}
 		}
-		if err := r.opts.Host.PromptSection(r.currentContext(), title, body, order); err != nil {
+		key := ""
+		if len(args) > 3 {
+			k, kerr := toString(raw, args[3])
+			if kerr != nil {
+				return engine.Undefined(), fmt.Errorf("prompt.section 的 key 必须是字符串")
+			}
+			key = k
+		}
+		if err := r.opts.Host.PromptSection(r.currentContext(), title, body, key, order); err != nil {
 			return engine.Undefined(), err
 		}
 		return engine.Undefined(), nil

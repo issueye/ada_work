@@ -234,13 +234,20 @@ try {
             }
         }
     }
-    if ($uiDirs.Count -eq 0) {
-        # 自动发现:源码 plugins/ 里 kind=ts 且带 ui 段的插件。
-        foreach ($id in $tsPluginDirs.Keys) {
-            $src = $tsPluginDirs[$id]
-            $mf = Get-Content (Join-Path $src "plugin.json") -Raw | ConvertFrom-Json
-            if ($mf.ui) { $uiDirs += $src }
+    # 自动发现:源码 plugins/ 里 kind=ts 且带 ui 段的插件。
+    # 即使显式传了 -UiPlugins 也要补上这些随内置后端一起复制的界面插件
+    # (例如 session-stats):它们以前是 kind=go,由后面的 goUIIds 路径编译,
+    # 不会因为显式列表而被漏掉。
+    foreach ($id in $tsPluginDirs.Keys) {
+        $src = $tsPluginDirs[$id]
+        $mf = Get-Content (Join-Path $src "plugin.json") -Raw | ConvertFrom-Json
+        if (-not $mf.ui) { continue }
+        $srcFull = [IO.Path]::GetFullPath($src)
+        $seen = $false
+        foreach ($d in @($uiDirs)) {
+            if ([IO.Path]::GetFullPath($d) -eq $srcFull) { $seen = $true; break }
         }
+        if (-not $seen) { $uiDirs += $src }
     }
     $adatDir = Join-Path $repoRoot "ada_t"
     foreach ($src in @($uiDirs)) {

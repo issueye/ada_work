@@ -58,14 +58,16 @@
   调用 `session.Compact` 追加 `compact/summary`（session 是 Go 接口，不进 JSON 边界）。
 - 验证：`bridge.TestCompactionBasicTS*` 四个对等用例；`scripts/guard.ps1` 全绿。
 
-### 改造：policy/approval-gate 改为 TS 实现（新增 ada:approval）
+### 修复：approval-gate 保持 Go 实现（撤回 TS 迁移）
 
-- `ada_jsrt` 新增宿主能力 `Host.ApprovalAsk` 与 `ada:approval.ask(req, backend)`：返回
-  `{available, allow, reason, approver, error}`，没有 approval 服务时 `available=false`。
-- `plugins/policy/approval-gate` 由 Go 改为 TS（`plugin.ts`）：tools/pre-execute 优先级 300、
-  `tools`/`requireAll`/`backend`/`timeoutMs` 配置、请求带 `sessionId`/`toolCallId`、
-  广播 `approval/decided`、任何非 allow 结果一律拒绝（fail-closed）；从 Go 内置注册表移除。
-- 验证：`bridge.TestApprovalGateTS*` 五个对等用例；`scripts/guard.ps1` 全绿。
+- TS 版在 `tools/pre-execute` 里同步调用审批（`ada:approval.ask`），而 JS 运行时是单 worker：
+  审批等待占住 worker，并撞上 kernel waterfall 的 2s 监听上限。审批超过 2s 时,并发的无关工具
+  会一起 `ETIMEOUT`；超过 2s 中断宽限期还会把审批插件运行时标成损坏,之后整个进程的工具调用
+  都被拒(实测)。
+- `plugins/policy/approval-gate` 保持/恢复 Go 实现；**不新增** `ada_jsrt` 的 `Host.ApprovalAsk`
+  与 `ada:approval` 宿主 API。审批请求/decided 事件/错误码语义与迁移前一致。
+- 回归：`plugins/policy/approval-gate` 的 Go 单测；并行工具不被在途审批阻塞（Go handler 在
+  内核独立 goroutine 中执行）。
 
 ### 改造：tool/session-stats 改为 TS 实现（新增 session.projection 适配器）
 
@@ -75,6 +77,17 @@
 - `plugins/tool/session-stats` 由 Go 改为 TS（保留 `ui/UsageCard` 界面段）：turn/message/tool/compact
   事件折叠、token 估算、已压缩边界与原 Go 版一致；从 Go 内置注册表移除。
 - 验证：`bridge.TestSessionStatsTS*` 三个对等用例；`scripts/guard.ps1` 全绿。
+
+### 修复：迁移后的契约与健壮性缺口
+
+- `session.projection`：TS `apply` 失败不再被吞成 `changed=false`。`ProjectionRegistry`
+  通过可选的 `ProjectionError()` 检查失败，原样返回错误并保留游标重试该事件；
+  `tokenCount`/`compactedToSeq` 在 `View` 阶段取回并缓存，失败会从 `Project` 返回错误,
+  不再静默返回 0（否则上下文预算检查会被直接放行）。补 `projection_ts_test.go`。
+- `system-prompt`：bridge 的 `ada:prompt.section` 增加可选第 4 个 `key` 参数;
+  `system-prompt` 显式沿用 `identity`/`bot-instruction`/`rules`/`tools` 四个 Go 版 key。
+- `package.ps1`：显式传 `-UiPlugins` 时也自动纳入仓库内已复制的 `kind=ts` + `ui` 插件;
+  迁移后的 `session-stats` UI 不再因显式列表而漏编译。
 
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 

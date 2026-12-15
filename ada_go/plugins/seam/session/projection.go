@@ -24,6 +24,16 @@ type Projection interface {
 	View(state any) any
 }
 
+// projectionFailer 是投影的可选错误上报接口。
+//
+// Apply/View 的签名没有 error 返回值;跨 JSON 边界的实现(例如 bridge 的
+// session.projection)可以暂存失败并通过这个接口上报。Project 在推进游标前
+// 检查它:失败时原样返回错误、保留 last,下次 Project 会重试该事件,
+// 而不是把失败当 changed=false 静默跳过整条事件。
+type projectionFailer interface {
+	ProjectionError() error
+}
+
 // ProjectionRegistry 是投影注册面与 (session, projection) 缓存。
 //
 // 缓存按 session id + projection 名隔离;每次 Project 只重放上次 seq 之后的事件。
@@ -112,11 +122,23 @@ func (r *ProjectionRegistry) Project(s Session, name string) (any, error) {
 			continue
 		}
 		next, changed := p.Apply(state, ev)
+		if f, ok := p.(projectionFailer); ok {
+			if err := f.ProjectionError(); err != nil {
+				c.state = state
+				return nil, seamerr.Wrap(seamerr.ErrInternal, "session", "投影 "+name+" 处理事件失败", err)
+			}
+		}
 		if changed {
 			state = next
 		}
 		c.last = ev.Seq
 	}
 	c.state = state
-	return p.View(state), nil
+	view := p.View(state)
+	if f, ok := view.(projectionFailer); ok {
+		if err := f.ProjectionError(); err != nil {
+			return nil, seamerr.Wrap(seamerr.ErrInternal, "session", "投影 "+name+" 读取视图失败", err)
+		}
+	}
+	return view, nil
 }
