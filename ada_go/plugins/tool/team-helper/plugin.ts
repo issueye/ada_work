@@ -15,6 +15,9 @@ const MEMORY_ADD = "team_memory_add"
 const MEMORY_SEARCH = "team_memory_search"
 const MEMORY_LIST = "team_memory_list"
 const MEMORY_FORGET = "team_memory_forget"
+const ITEM_ADD = "team_item_add"
+const ITEM_LIST = "team_item_list"
+const ITEM_UPDATE = "team_item_update"
 
 const EXTENSION = "team"
 
@@ -41,6 +44,7 @@ type TeamInfo = {
   memoryCount?: number
   memoryError?: string
   taskCounts?: Record<string, number>
+  itemCounts?: Record<string, number>
 }
 type MemoryRecord = {
   id?: string
@@ -64,9 +68,21 @@ type Task = {
   readOnly?: boolean
   writeSet?: string[]
   conflicts?: string[]
+  itemId?: number
 }
 type TaskList = { tasks?: Task[]; counts?: Record<string, number> }
 type TaskResult = { taskId?: number; status?: string; text?: string; nextOffset?: number; done?: boolean }
+type TeamItem = {
+  id?: number
+  kind?: string
+  title?: string
+  detail?: string
+  status?: string
+  priority?: string
+  createdByName?: string
+  taskIds?: number[]
+}
+type TeamItemList = { items?: TeamItem[]; counts?: Record<string, number> }
 
 function errText(err: any): string {
   return String(err).replace(/^Error:\s*/, "")
@@ -153,6 +169,8 @@ function infoText(info: TeamInfo): string {
     if (counts[key]) taskBits.push(key + " " + String(counts[key]))
   }
   if (taskBits.length > 0) lines.push("任务：" + taskBits.join(" / "))
+  const ic = info.itemCounts || {}
+  lines.push("需求登记：" + String(ic.requirement || 0) + " 条 · 问题登记：" + String(ic.issue || 0) + " 条")
   return lines.join("\n")
 }
 
@@ -179,6 +197,7 @@ function memoryText(info: MemoryList, query: string): string {
 function taskLine(t: Task): string {
   let line = "- #" + String(t.id || "") + " " + String(t.title || "") + " · " + String(t.status || "")
   if (t.botId) line += " · bot " + String(t.botId)
+  if (t.itemId) line += " · 登记项 #" + String(t.itemId)
   if (t.elapsed && t.elapsed > 0) line += " · " + Math.round(t.elapsed / 1e9) + "s"
   if (t.readOnly) line += " · 只读"
   if (t.error) line += " · " + t.error
@@ -205,8 +224,33 @@ function createdText(info: TeamInfo): string {
   if (info.self && info.self.botId) {
     lines.push("你是 leader（#" + String(info.self.botId) + "）；新机器人用 bot_add 建好后按 team_assign 分工。")
   }
-  lines.push("下一步：team_info 看详情，team_assign 指派任务，team_memory_add 记约定。")
+  lines.push("下一步：先用 team_item_add 登记需求/问题，再用 team_assign（带 itemId）指派任务；team_memory_add 记长期约定。")
   return lines.join("\n")
+}
+
+function itemKindLabel(kind: any): string {
+  return kind === "issue" ? "问题" : "需求"
+}
+function itemStatusLabel(status: any): string {
+  if (status === "in_progress") return "处理中"
+  if (status === "done") return "已完成"
+  if (status === "closed") return "已关闭"
+  return "待处理"
+}
+function itemPriorityLabel(priority: any): string {
+  if (priority === "urgent") return "紧急"
+  if (priority === "high") return "高"
+  if (priority === "low") return "低"
+  return "普通"
+}
+function itemLine(it: TeamItem): string {
+  let line = "- #" + String(it.id || "") + " [" + itemKindLabel(it.kind) + "] " + String(it.title || "") +
+    " · " + itemStatusLabel(it.status) + " · 优先级 " + itemPriorityLabel(it.priority)
+  if (it.createdByName) line += " · 登记人 " + it.createdByName
+  if (it.taskIds && it.taskIds.length > 0) line += " · 任务 " + it.taskIds.map((id: number) => "#" + String(id)).join(" ")
+  const detail = clip(String(it.detail || "").replace(/\n/g, " "), 260)
+  if (detail) line += "\n  " + detail
+  return line
 }
 
 function invokeTask(args: any, timeoutSeconds: number): Task {
@@ -220,6 +264,7 @@ function invokeTask(args: any, timeoutSeconds: number): Task {
     key: str(args && args.key),
     readOnly: !!(args && args.readOnly),
     writeSet: Array.isArray(args && args.writeSet) ? args.writeSet.map((x: any) => String(x)) : [],
+    itemId: Number(args && args.itemId) || 0,
   }
   if (timeoutSeconds > 0) params.timeoutSeconds = timeoutSeconds
   const progress = "指派 " + (params.to || "成员") + "…"
@@ -230,6 +275,7 @@ function assignText(t: Task): string {
   const id = String(t.id || "")
   let text = "已指派任务 #" + id + " 给 bot " + String(t.botId || "") + "：" + String(t.title || "") + "\n"
   text += "状态：" + String(t.status || "")
+  if (t.itemId) text += " · 登记项 #" + String(t.itemId)
   if (t.sessionId) text += " · 任务会话 #" + String(t.sessionId)
   if (t.status === "done" && t.result) {
     text += "\n\n结果：\n" + clip(t.result, 6000)
@@ -241,6 +287,19 @@ function assignText(t: Task): string {
     text += "\n\n任务已开始，完成后宿主会把结果送回你的会话；也可以 team_tasks / team_result 查看。"
   }
   return text
+}
+
+function itemListText(out: TeamItemList, kind: string, status: string, query: string): string {
+  const items = out.items || []
+  if (items.length === 0) {
+    return query || kind || status ? "没有符合条件的需求/问题登记项。" : "项目组还没有需求/问题登记项；leader 分析后用 team_item_add 登记。"
+  }
+  const counts = out.counts || {}
+  const lines: string[] = []
+  lines.push("需求/问题登记（当前 " + String(items.length) + " 条；全部：需求 " +
+    String(counts.requirement || 0) + " / 问题 " + String(counts.issue || 0) + "）：")
+  for (const it of items) lines.push(itemLine(it))
+  return lines.join("\n")
 }
 
 export function apply(ctx: Ctx): void {
@@ -303,14 +362,133 @@ export function apply(ctx: Ctx): void {
 
   ctx.tool(
     {
+      name: ITEM_ADD,
+      summary: "登记项目组的一条需求或问题；leader 分析后先登记，再用返回的 id 作为 team_assign 的 itemId 指派",
+      input: {
+        type: "object",
+        required: ["kind", "title", "detail"],
+        properties: {
+          kind: { type: "string", enum: ["requirement", "issue"], description: "requirement=需求，issue=问题" },
+          title: { type: "string", maxLength: 120, description: "一句话标题" },
+          detail: {
+            type: "string",
+            maxLength: 8000,
+            description: "登记说明：需求写背景、范围与验收标准；问题写现象、复现、期望与实际结果",
+          },
+          priority: {
+            type: "string",
+            enum: ["low", "normal", "high", "urgent"],
+            description: "优先级，默认 normal",
+          },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("登记需求/问题失败", () => {
+        const kind = str(args && args.kind).trim()
+        const title = str(args && args.title).trim()
+        const detail = str(args && args.detail).trim()
+        if (kind !== "requirement" && kind !== "issue") return failed("kind 只能是 requirement（需求）或 issue（问题）")
+        if (title === "") return failed("title 不能为空")
+        if (detail === "") return failed("detail 不能为空：请写清范围与验收标准，或复现与期望结果")
+        const it = invoke("team.item.add", {
+          kind,
+          title,
+          detail,
+          priority: str(args && args.priority).trim(),
+        }) as TeamItem
+        const id = String(it.id || "")
+        return ok("已登记" + itemKindLabel(it.kind || kind) + " #" + id + "：" + String(it.title || title) +
+          "\n状态：" + itemStatusLabel(it.status) + " · 优先级：" + itemPriorityLabel(it.priority) +
+          "\n下一步：用 team_assign 指派任务时带上 itemId=" + id + "；完成后用 team_item_update 更新状态。")
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: ITEM_LIST,
+      summary: "查看项目组的需求/问题登记簿；可按类型、状态与关键词过滤",
+      readOnly: true,
+      input: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["requirement", "issue"], description: "只列需求或只列问题" },
+          status: {
+            type: "string",
+            enum: ["open", "in_progress", "done", "closed"],
+            description: "只列这个状态",
+          },
+          query: { type: "string", description: "在标题/说明/登记人里搜关键词" },
+          limit: { type: "integer", minimum: 1, maximum: 200, description: "最多返回多少条，默认 100" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("读取需求/问题登记失败", () => {
+        const kind = str(args && args.kind).trim()
+        const status = str(args && args.status).trim()
+        const query = str(args && args.query).trim()
+        const out = invoke("team.item.list", {
+          kind,
+          status,
+          query,
+          limit: Number(args && args.limit) || 100,
+        }) as TeamItemList
+        return ok(itemListText(out, kind, status, query))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: ITEM_UPDATE,
+      summary: "更新需求/问题的状态、优先级、标题或说明（例如开始处理/完成/关闭）",
+      input: {
+        type: "object",
+        required: ["id"],
+        properties: {
+          id: { type: "integer", minimum: 1, description: "team_item_add 返回的登记项 id" },
+          title: { type: "string", maxLength: 120, description: "新标题（可选）" },
+          detail: { type: "string", maxLength: 8000, description: "新的说明（可选）" },
+          status: {
+            type: "string",
+            enum: ["open", "in_progress", "done", "closed"],
+            description: "open=待处理，in_progress=处理中，done=已完成，closed=已关闭/不做",
+          },
+          priority: { type: "string", enum: ["low", "normal", "high", "urgent"], description: "新优先级（可选）" },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("更新需求/问题登记失败", () => {
+        const id = Number(args && args.id) || 0
+        if (id <= 0) return failed("id 不能为空")
+        const patch: any = { itemId: id }
+        let fields = 0
+        for (const key of ["title", "detail", "status", "priority"]) {
+          const value = str(args && args[key]).trim()
+          if (value !== "") {
+            patch[key] = value
+            fields++
+          }
+        }
+        if (fields === 0) return failed("至少提供 title/detail/status/priority 之一")
+        const it = invoke("team.item.update", patch) as TeamItem
+        return ok("已更新" + itemKindLabel(it.kind) + " #" + String(it.id || id) + "：" + String(it.title || "") +
+          "\n状态：" + itemStatusLabel(it.status) + " · 优先级：" + itemPriorityLabel(it.priority))
+      }),
+  )
+
+  ctx.tool(
+    {
       name: ASSIGN_TOOL,
-      summary: "把一件可独立完成的工作指派给项目组成员；默认立即返回，完成后结果回到 leader 会话",
+      summary: "按已登记的 itemId 把一件可独立完成的工作指派给项目组成员；默认立即返回，完成后结果回到 leader 会话",
       timeoutMs: 25 * 60 * 1000,
       input: {
         type: "object",
-        required: ["to", "title", "brief"],
-        properties: {
-          to: { type: "string", description: "成员 id 或唯一名字（只能指派给其他成员）" },
+      required: ["itemId", "to", "title", "brief"],
+      properties: {
+        itemId: { type: "integer", minimum: 1, description: "已登记的需求/问题 id（先用 team_item_add 登记）" },
+        to: { type: "string", description: "成员 id 或唯一名字（只能指派给其他成员）" },
           title: { type: "string", maxLength: 80, description: "任务标题" },
           brief: { type: "string", maxLength: 8000, description: "任务说明：目标、范围、验收方式" },
           wait: {
@@ -327,9 +505,11 @@ export function apply(ctx: Ctx): void {
     (args: any) =>
       withHelper("指派任务失败", () => {
         const to = str(args && args.to).trim()
+        const itemId = Number(args && args.itemId) || 0
         const title = str(args && args.title).trim()
         const brief = str(args && args.brief).trim()
         if (to === "") return failed("to 不能为空")
+        if (itemId <= 0) return failed("itemId 不能为空：先用 team_item_add 登记需求或问题，再用登记项 id 指派任务")
         if (title === "") return failed("title 不能为空")
         if (brief === "") return failed("brief 不能为空")
         const timeout = Number(args && args.timeoutSeconds) || 0

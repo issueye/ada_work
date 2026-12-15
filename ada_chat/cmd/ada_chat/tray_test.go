@@ -125,6 +125,30 @@ func TestTrayPanelHeight(t *testing.T) {
 	}
 }
 
+// TestTrayPanelIsOpaque 守住面板底色：Lobe 的 Surface 是半透明 FillTertiary，
+// 不能拿它当整张 flyout 的底，否则后面的窗口/任务栏会透出来。
+func TestTrayPanelIsOpaque(t *testing.T) {
+	st, _, _ := trayTestState(t)
+	a := &trayApp{state: st}
+	for _, mode := range []string{"light", "dark"} {
+		st.Prefs.Theme = mode
+		tt := mui.NewTesterWith(a.trayPanelView, int(trayPanelWidth), a.trayPanelHeight(), mui.TesterOptions{
+			Preferences: mui.Preferences{ReduceMotion: true},
+		})
+		img := tt.Image()
+		b := img.Bounds()
+		for _, p := range [][2]int{
+			{b.Min.X, b.Min.Y}, {b.Max.X - 1, b.Min.Y},
+			{b.Min.X, b.Max.Y - 1}, {b.Max.X - 1, b.Max.Y - 1},
+			{(b.Min.X + b.Max.X) / 2, (b.Min.Y + b.Max.Y) / 2},
+		} {
+			if _, _, _, alpha := img.At(p[0], p[1]).RGBA(); alpha != 0xffff {
+				t.Fatalf("%s 主题在 (%d,%d) 的 alpha=%#04x，面板必须不透明", mode, p[0], p[1], alpha)
+			}
+		}
+	}
+}
+
 // TestTrayPanelClick 用 MyGo 无头 tester 驱动自绘面板：行角色、选中状态、动作与关闭都生效。
 func TestTrayPanelClick(t *testing.T) {
 	st, _, second := trayTestState(t)

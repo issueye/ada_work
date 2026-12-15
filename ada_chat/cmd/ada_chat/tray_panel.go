@@ -195,16 +195,18 @@ func (a *trayApp) applyTrayTheme(c *mui.Context) {
 func (a *trayApp) trayPanelView(c *mui.Context) {
 	a.applyTrayTheme(c)
 	t := c.Theme()
-	c.Root().Background(mui.Transparent)
+	// Lobe 的 Surface 来自 FillTertiary（3% 透明），直接把 MyGo 的 t.Surface
+	// 当整张面板的底会让后面的窗口/桌面透出来。面板必须是实色：用不透明的
+	// BgContainer 同时填根视图和外框，非 Windows 再自己画圆角描边。
+	bg := theme.TokensOf(c).BgContainer
+	c.Root().Background(bg)
 	box := mui.Column(c).Fill()
-	switch {
-	case c.Vibrancy():
-		// macOS 的 popover 材质画背景。
-	case runtime.GOOS == "windows":
+	switch runtime.GOOS {
+	case "windows":
 		// Windows 11 的 flyout 自己画圆角与描边。
-		box.Background(t.Surface)
+		box.Background(bg)
 	default:
-		box.Background(t.Surface).Radius(t.Space(2.5)).Border(1, t.Border)
+		box.Background(bg).Radius(t.Space(2.5)).Border(1, t.Border)
 	}
 
 	entries := a.trayPanelEntries()

@@ -39,6 +39,7 @@ type HostInvoker interface { // 可选
 | `ask.request` | agent → 宿主 | `ask.Request` → `ask.Answer`（`ask` seam 的通道实现） |
 | `notify` | agent → 宿主 | `ask.Notification`，单向 |
 | `bot.*` / `team.*` / `bus.*` | agent → 宿主 | 普通扩展方法，`sessionId` 由适配器填入；宿主在 `hello` 里声明扩展名（`bus` 见 `ada_chat/docs/message-bus.md`） |
+| `team.item.add` / `team.item.list` / `team.item.update` | agent → 宿主 | 项目组需求/问题登记簿；`team.item.add` 输入 `{sessionId,kind,title,detail,priority}`，`team.item.list` 可按 kind/status/query 过滤；`team.assign` 增加可选 `itemId`，指向本组登记项 |
 | `session.permission` | agent → 宿主 | 审批请求/应答（`BindApproval`） |
 
 `terminal/*` **不存在**：ADR 0026 判定它是绕过 shell-guard 的第二条执行路径，且没有消费者。

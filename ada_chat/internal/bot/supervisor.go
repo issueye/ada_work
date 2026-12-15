@@ -546,6 +546,15 @@ func (s *Supervisor) bindRPC(r *instance) {
 	r.rpc.Handle("team.info", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTeamInfo(r, params)
 	})
+	r.rpc.Handle("team.item.add", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamItemAdd(r, params)
+	})
+	r.rpc.Handle("team.item.list", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamItemList(r, params)
+	})
+	r.rpc.Handle("team.item.update", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamItemUpdate(r, params)
+	})
 	r.rpc.Handle("team.memory.add", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTeamMemoryAdd(r, params)
 	})

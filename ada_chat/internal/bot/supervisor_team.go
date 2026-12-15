@@ -170,6 +170,7 @@ func (s *Supervisor) rpcTeamAssign(r *instance, ctx context.Context, params json
 		Key            string   `json:"key,omitempty"`
 		WriteSet       []string `json:"writeSet,omitempty"`
 		ReadOnly       bool     `json:"readOnly,omitempty"`
+		ItemID         int      `json:"itemId,omitempty"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" {
 		return nil, errors.New("team/assign 参数非法")
@@ -203,7 +204,7 @@ func (s *Supervisor) rpcTeamAssign(r *instance, ctx context.Context, params json
 			op = errors.New("当前机器人不在项目组里")
 			return
 		}
-		task, aerr := s.app.TeamTaskAssign(team.ID, botID, p.To, p.Title, p.Brief, p.Key, p.ReadOnly, p.WriteSet)
+		task, aerr := s.app.TeamTaskAssign(team.ID, botID, p.To, p.Title, p.Brief, p.Key, p.ReadOnly, p.WriteSet, p.ItemID)
 		if aerr != nil {
 			op = aerr
 			return

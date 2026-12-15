@@ -16,6 +16,9 @@
 > 不再落到任务会话；项目组变更**等当前这一轮结束再重启**成员进程。
 > `worktree` 隔离**尚未实现**（建组、改组被拒绝；存量 worktree 组派单报错，§4.7.10 只是设计稿）；
 > `bot_add` 的 `team` 参数只有该组 leader 能用。
+> **实现注（2026-12-15）**：新增项目组需求/问题登记簿，leader 先 `team_item_add` 再按
+> `itemId` 用 `team_assign` 派单，团队概览增加「需求」「问题」两页；细节见
+> [team-items.md](team-items.md)。
 > 相关文档：[product-analysis.md](product-analysis.md) §3（项目群组方向）、
 > [bot-wake.md](bot-wake.md)（等待唤醒）、[bot-bundle.md](bot-bundle.md)（机器人包）、
 > [tool-bot-helper.md](../../ada_go/docs/tool-bot-helper.md)（跨机器人工具）。
@@ -26,6 +29,7 @@
 |---|---|
 | 项目组是什么 | 一个**共享工作区** + 一个 **leader 机器人** + 若干 **成员机器人** + 一块**任务板**。 |
 | leader 如何指派 | 新工具 `team_assign`：宿主把任务写成成员的一条独立会话，**默认立即返回**；成员完成后宿主把结果作为一条新消息送回 leader 会话，开始下一轮（`wait:true` 才原地等待）。一次模型步骤里可以并发派多个。 |
+| 需求/问题登记 | 项目组有独立的结构化登记簿：leader 分析后先 `team_item_add` 登记需求或问题，再用带 `itemId` 的 `team_assign` 指派；团队概览新增「需求」「问题」两页，详见 [team-items.md](team-items.md)。 |
 | 共享文件 | 团队工作区是**基准**；默认每个任务在**项目副本**里执行，完成后按基线应用/标记冲突；`shared` 模式才直接在同一个目录里写。 |
 | 共享记忆 | **团队记忆 + 个人记忆**：团队记忆由宿主串行维护 `.ada/team/memory.json` 并注入摘要；个人记忆按机器人独立文件，`memory-*` 仍可用。 |
 | 共享插件 | 团队工作区的 `.ada/plugins/` 通过宿主注入 `ADA_RPC_PLUGIN_DIRS` 自动装配；创建团队时默认开启；`.ada/mcp.json`、`skills/`、`.ada/skills/` 随工作区共享。 |

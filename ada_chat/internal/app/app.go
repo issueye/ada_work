@@ -417,6 +417,8 @@ type App struct {
 	// Teams/Tasks 是项目组与任务；和 Bots 一样由 UI 线程独占，整体落盘。
 	Teams []*Team
 	Tasks []*TeamTask
+	// TeamItems 是项目组的需求/问题登记簿（结构化工作项，不是团队记忆）。
+	TeamItems []*TeamItem
 	// Workspace 是最近一个机器人使用的目录，添加下一个机器人时作为默认值。
 	Workspace string
 	Engine    BotEngine

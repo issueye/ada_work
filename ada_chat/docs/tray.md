@@ -34,18 +34,21 @@
 ## 主题与绘制
 
 `trayPanelView(c)` 每帧调 `applyTrayTheme`：用户选了 light/dark 就用 Lobe 的
-`theme.Default().Theme(...)` 调 `c.SetTheme`，跟随系统则 `theme.Apply`。然后取 `c.Theme()`
-的 MyGo 原生 token（`Surface / SurfaceHover / Accent / AccentText / Border / TextMuted`）
-绘制：
+`theme.Default().Theme(...)` 调 `c.SetTheme`，跟随系统则 `theme.Apply`。面板底色必须使用
+不透明的 `theme.TokensOf(c).BgContainer` 同时填 root 与内容框（`c.Theme().Surface` 来自
+Lobe 的半透明 `FillTertiary`，会让后面的窗口透出来）；其余状态色取 `c.Theme()` 的
+`SurfaceHover / Accent / AccentText / Border / TextMuted`。绘制：
 
 - 顶部一行 36 DIP：Ada Chat（粗体） + 版本（开发版或 `v0.2.3`）
 - 每行 34 DIP、8 DIP 内边距；图标 + 单行省略的标题 + 可选 Hint + 勾选标记
 - 鼠标悬停浅底，键盘选中 accent 底，禁用行用弱化文字
+- 面板底始终是实色（light/dark 都不透明）；`TestTrayPanelIsOpaque` 会检查四角与中心
+  的 alpha 必须为 `0xffff`
 
 ## 验证与调试
 
 - `go test ./cmd/ada_chat`：图标 PNG 规格、行数据、高度、鼠标点击、radio 选中迁移、
-  新建对话、退出、方向键/Enter 与回绕、原生菜单镜像、无窗口保护。
+  新建对话、退出、方向键/Enter 与回绕、不透明底、原生菜单镜像、无窗口保护。
 - `go test ./internal/ui`：`UI.SelectConversation` 会先退出记忆页/插件列表/插件整页，
   再切会话，避免托盘切换后仍被整页盖住。
 - 真实平台仍需手动确认托盘图标与 flyout 位置（无头 tester 不等同于原生托盘）。

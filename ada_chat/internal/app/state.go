@@ -50,6 +50,7 @@ type savedState struct {
 	Sessions  []*Session  `json:"sessions,omitempty"`
 	Teams     []*Team     `json:"teams,omitempty"`
 	Tasks     []*TeamTask `json:"tasks,omitempty"`
+	TeamItems []*TeamItem `json:"teamItems,omitempty"`
 	// BusSubs 是 agent 的消息总线订阅（长期意图）；消息与队列不落盘。
 	BusSubs []bus.SubscriptionState `json:"busSubs,omitempty"`
 }
@@ -66,7 +67,7 @@ func (a *App) SaveState() error {
 	data, err := json.MarshalIndent(savedState{
 		Version: stateSchema, NextID: a.nextID, ActiveID: a.ActiveID,
 		Workspace: a.Workspace, Bots: a.Bots, Sessions: a.Sessions,
-		Teams: a.Teams, Tasks: a.Tasks, BusSubs: a.busStates(),
+		Teams: a.Teams, Tasks: a.Tasks, TeamItems: a.TeamItems, BusSubs: a.busStates(),
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -192,6 +193,7 @@ func (a *App) restore() {
 	}
 	a.Bots, a.Sessions = st.Bots, st.Sessions
 	a.Teams, a.Tasks = st.Teams, st.Tasks
+	a.TeamItems = st.TeamItems
 	a.ActiveID, a.Workspace = st.ActiveID, st.Workspace
 	a.normalizeRestored()
 	// 订阅恢复放在机器人/会话归一化之后：owner 已删/归档的条目要按恢复后的
@@ -254,6 +256,28 @@ func (a *App) normalizeRestored() {
 		tasks = append(tasks, task)
 	}
 	a.Tasks = tasks
+	items := make([]*TeamItem, 0, len(a.TeamItems))
+	for _, item := range a.TeamItems {
+		if item == nil || item.ID == 0 || a.TeamByID(item.TeamID) == nil {
+			continue
+		}
+		item.Kind = strings.ToLower(strings.TrimSpace(item.Kind))
+		item.Title = strings.TrimSpace(item.Title)
+		if !validTeamItemKind(item.Kind) || item.Title == "" {
+			continue
+		}
+		if !validTeamItemStatus(item.Status) {
+			item.Status = TeamItemOpen
+		}
+		if !validTeamItemPriority(item.Priority) {
+			item.Priority = TeamItemPriorityNormal
+		}
+		if item.ID > maxID {
+			maxID = item.ID
+		}
+		items = append(items, item)
+	}
+	a.TeamItems = items
 
 	sessions := make([]*Session, 0, len(a.Sessions))
 	for _, s := range a.Sessions {

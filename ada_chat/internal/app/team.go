@@ -345,6 +345,13 @@ func (a *App) DeleteTeam(id int) error {
 			}
 		}
 		a.Tasks = tasks
+		items := a.TeamItems[:0]
+		for _, item := range a.TeamItems {
+			if item != nil && item.TeamID != id {
+				items = append(items, item)
+			}
+		}
+		a.TeamItems = items
 		sessions := a.Sessions[:0]
 		removedActive := false
 		for _, s := range a.Sessions {

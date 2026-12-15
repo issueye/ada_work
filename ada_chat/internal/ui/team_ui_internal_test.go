@@ -395,6 +395,83 @@ func TestTeamOverviewShowsMembersMemoryTasks(t *testing.T) {
 	teamShot(t, tt, "team-overview-memory.png")
 }
 
+// TestTeamOverviewRegistersRequirementsAndIssues 守住项目组的「需求」「问题」两页：
+// 能看见登记说明/状态/优先级，并可从界面推进状态。
+func TestTeamOverviewRegistersRequirementsAndIssues(t *testing.T) {
+	isolateStatePath(t)
+	a := &app.App{Bots: []*app.Bot{
+		{ID: 1, Name: "小A", Workspace: t.TempDir()},
+		{ID: 2, Name: "小B", Workspace: t.TempDir()},
+	}}
+	tm, err := a.CreateTeam(app.TeamInput{
+		Name: "前端组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1, 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := a.TeamItemAdd(tm.ID, 1, app.TeamItemRequirement, "支持需求登记",
+		"先登记再派单，验收标准写清范围。", app.TeamItemPriorityHigh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue, err := a.TeamItemAdd(tm.ID, 2, app.TeamItemIssue, "任务浮窗贴边",
+		"复现：右上角浮窗距边缘太近；期望 16px 留白。", app.TeamItemPriorityUrgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := New(a)
+	u.teamOverviewUp = true
+	u.teamOverviewID = tm.ID
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	if err := tt.Click("需求"); err != nil {
+		t.Fatalf("切换到需求页失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("支持需求登记"); !ok {
+		t.Fatal("需求页应显示需求标题")
+	}
+	if _, ok := tt.Find("先登记再派单，验收标准写清范围。"); !ok {
+		t.Fatal("需求页应显示登记说明")
+	}
+	if _, ok := tt.Find("优先级 高"); !ok {
+		t.Fatal("需求页应显示优先级")
+	}
+	if _, ok := tt.Find(issue.Title); ok {
+		t.Fatal("需求页不应混入问题")
+	}
+	teamShot(t, tt, "team-overview-requirements.png")
+	if err := tt.Click("开始处理"); err != nil {
+		t.Fatalf("开始处理失败: %v", err)
+	}
+	tt.Frame()
+	if got := a.TeamItemByID(tm.ID, req.ID); got == nil || got.Status != app.TeamItemInProgress {
+		t.Fatalf("界面开始处理后应为处理中: %+v", got)
+	}
+	if err := tt.Click("完成"); err != nil {
+		t.Fatalf("完成需求失败: %v", err)
+	}
+	tt.Frame()
+	if got := a.TeamItemByID(tm.ID, req.ID); got == nil || got.Status != app.TeamItemDone {
+		t.Fatalf("界面完成后应为已完成: %+v", got)
+	}
+
+	if err := tt.Click("问题"); err != nil {
+		t.Fatalf("切换到问题页失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find(issue.Title); !ok {
+		t.Fatal("问题页应显示问题标题")
+	}
+	if _, ok := tt.Find("优先级 紧急"); !ok {
+		t.Fatal("问题页应显示紧急优先级")
+	}
+	teamShot(t, tt, "team-overview-issues.png")
+}
+
 func TestTeamSectionShowsTeamAndOpensChat(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{

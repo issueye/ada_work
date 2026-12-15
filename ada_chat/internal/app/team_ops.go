@@ -33,6 +33,7 @@ type TeamOpsInfo struct {
 	MemoryCount  int             `json:"memoryCount"`
 	MemoryError  string          `json:"memoryError,omitempty"`
 	TaskCounts   map[string]int  `json:"taskCounts,omitempty"`
+	ItemCounts   map[string]int  `json:"itemCounts,omitempty"`
 }
 
 // CreateTeamOps 是 team/create 的输入:让发起会话的机器人自己建一个项目组。
@@ -134,6 +135,7 @@ func (a *App) TeamInfoForBot(botID int) (TeamOpsInfo, error) {
 			out.TaskCounts[task.Status]++
 		}
 	}
+	out.ItemCounts = a.TeamItemCounts(t.ID)
 	return out, nil
 }
 

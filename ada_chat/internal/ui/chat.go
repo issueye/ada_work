@@ -78,7 +78,11 @@ func (u *UI) welcomePanel(c *mui.Context, tk *theme.Tokens) {
 }
 
 // chatOverlayWidth 是消息区右上角浮动插槽的宽度；插件卡按 100% 填满它。
-const chatOverlayWidth float32 = 288
+// chatOverlayMargin 是浮窗离消息区上/右边缘的留白，避免贴着标题分隔线。
+const (
+	chatOverlayWidth  float32 = 288
+	chatOverlayMargin float32 = 16
+)
 
 // chatTopRightOverlay 把 chat.overlay.top_right 的插件视图浮在消息区右上角。
 // Attach 让它退出布局，不盖出占位、不挤动 transcript 与输入框；任务面板由
@@ -88,7 +92,7 @@ func (u *UI) chatTopRightOverlay(c *mui.Context) {
 		return
 	}
 	panel := mui.Column(c).Width(chatOverlayWidth).Shrink(0).
-		Attach(mui.AnchorTopRight, mui.AnchorTopRight).Margin(12, 12, 0, 0).ZIndex(2)
+		Attach(mui.AnchorTopRight, mui.AnchorTopRight).Margin(chatOverlayMargin, chatOverlayMargin, 0, 0).ZIndex(2)
 	panel.Children(func() {
 		u.pluginSlot(c, chatplugins.SlotChatOverlayTopRight)
 	})

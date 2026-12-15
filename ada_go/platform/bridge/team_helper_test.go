@@ -53,6 +53,7 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 				{"botId": 2, "name": "小B", "role": "member", "state": "已停止", "permission": "read-only"},
 			},
 			"taskCounts": map[string]any{"running": 1, "done": 2},
+			"itemCounts": map[string]any{"requirement": 1, "issue": 2},
 		}
 	case "team.create":
 		// 创建成功后返回与 team/info 同形的快照(宿主实现如此)。
@@ -84,7 +85,37 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 	case "team.assign":
 		payload = map[string]any{
 			"id": 9, "botId": 2, "title": params["title"], "status": "done",
-			"sessionId": 5, "result": "已修复 src/login.tsx",
+			"sessionId": 5, "result": "已修复 src/login.tsx", "itemId": params["itemId"],
+		}
+	case "team.item.add":
+		priority := params["priority"]
+		if priority == "" {
+			priority = "normal"
+		}
+		payload = map[string]any{
+			"id": 17, "kind": params["kind"], "title": params["title"], "detail": params["detail"],
+			"status": "open", "priority": priority, "createdByName": "小A",
+		}
+	case "team.item.list":
+		payload = map[string]any{
+			"items": []map[string]any{
+				{"id": 17, "kind": "requirement", "title": "支持需求登记", "detail": "先登记再派单",
+					"status": "open", "priority": "high", "createdByName": "小A", "taskIds": []int{9}},
+			},
+			"counts": map[string]any{"requirement": 1, "issue": 2},
+		}
+	case "team.item.update":
+		status := params["status"]
+		if status == "" {
+			status = "open"
+		}
+		priority := params["priority"]
+		if priority == "" {
+			priority = "normal"
+		}
+		payload = map[string]any{
+			"id": params["itemId"], "kind": "requirement", "title": "支持需求登记",
+			"status": status, "priority": priority,
 		}
 	case "team.tasks":
 		payload = map[string]any{
@@ -175,7 +206,8 @@ func TestTSTeamHelperInfoAndMemory(t *testing.T) {
 	info := callTeam(t, reg, "team_info", map[string]any{})
 	if info.Status != seamtools.StatusOK || !strings.Contains(teamText(info), "前端组") ||
 		!strings.Contains(teamText(info), "小B") || !strings.Contains(teamText(info), "共享记忆：2 条") ||
-		!strings.Contains(teamText(info), "running 1") {
+		!strings.Contains(teamText(info), "running 1") ||
+		!strings.Contains(teamText(info), "需求登记：1 条 · 问题登记：2 条") {
 		t.Fatalf("team_info 结果不符: %+v", info)
 	}
 
@@ -280,15 +312,22 @@ func TestTSTeamHelperAssignTasksResultCancel(t *testing.T) {
 	reg := mountTeamHelper(t, fake)
 
 	assign := callTeam(t, reg, "team_assign", map[string]any{
-		"to": "小B", "title": "修复登录页", "brief": "统一错误码", "writeSet": []string{"src/**"},
+		"itemId": 17, "to": "小B", "title": "修复登录页", "brief": "统一错误码", "writeSet": []string{"src/**"},
 	})
 	if assign.Status != seamtools.StatusOK || !strings.Contains(teamText(assign), "任务 #9") ||
 		!strings.Contains(teamText(assign), "已修复 src/login.tsx") {
 		t.Fatalf("assign 结果不符: %+v", assign)
 	}
 	if fake.method != "team.assign" || fake.params["to"] != "小B" ||
-		fake.params["wait"] != false || fake.params["writeSet"] == nil {
+		fake.params["wait"] != false || fake.params["writeSet"] == nil || fake.params["itemId"] != float64(17) {
 		t.Fatalf("assign 参数不符: %s %+v", fake.method, fake.params)
+	}
+	calls := fake.calls
+	noItem := callTeam(t, reg, "team_assign", map[string]any{
+		"to": "小B", "title": "没有登记的需求", "brief": "x",
+	})
+	if noItem.Status != seamtools.StatusError || fake.calls != calls {
+		t.Fatalf("缺 itemId 应被工具挡下且不发请求: %+v calls=%d", noItem, fake.calls)
 	}
 
 	tasks := callTeam(t, reg, "team_tasks", map[string]any{"status": "done"})
@@ -308,6 +347,58 @@ func TestTSTeamHelperAssignTasksResultCancel(t *testing.T) {
 	cancel := callTeam(t, reg, "team_cancel", map[string]any{"taskId": 9})
 	if cancel.Status != seamtools.StatusOK || !strings.Contains(teamText(cancel), "已取消") {
 		t.Fatalf("cancel 结果不符: %+v", cancel)
+	}
+}
+
+// TestTSTeamHelperItemRegistry 守住需求/问题登记工具：字段校验、参数透传与返回文案。
+func TestTSTeamHelperItemRegistry(t *testing.T) {
+	fake := &fakeTeamHost{caps: rpc.Capabilities{Extensions: []string{"team"}}}
+	reg := mountTeamHelper(t, fake)
+
+	add := callTeam(t, reg, "team_item_add", map[string]any{
+		"kind": "requirement", "title": "支持需求登记", "detail": "先登记再派单", "priority": "high",
+	})
+	if add.Status != seamtools.StatusOK || !strings.Contains(teamText(add), "已登记需求 #17") ||
+		!strings.Contains(teamText(add), "itemId=17") {
+		t.Fatalf("team_item_add 结果不符: %+v", add)
+	}
+	if fake.method != "team.item.add" || fake.params["kind"] != "requirement" ||
+		fake.params["title"] != "支持需求登记" || fake.params["detail"] != "先登记再派单" ||
+		fake.params["priority"] != "high" {
+		t.Fatalf("team_item_add 参数没透传: %s %+v", fake.method, fake.params)
+	}
+	calls := fake.calls
+	if res := callTeam(t, reg, "team_item_add", map[string]any{
+		"kind": "requirement", "title": "空说明", "detail": " ",
+	}); res.Status != seamtools.StatusError || fake.calls != calls {
+		t.Fatalf("空 detail 应在插件侧拒绝: %+v", res)
+	}
+
+	list := callTeam(t, reg, "team_item_list", map[string]any{"kind": "requirement", "status": "open", "query": "登记"})
+	if list.Status != seamtools.StatusOK || !strings.Contains(teamText(list), "支持需求登记") ||
+		!strings.Contains(teamText(list), "需求 1 / 问题 2") || !strings.Contains(teamText(list), "任务 #9") {
+		t.Fatalf("team_item_list 结果不符: %+v", list)
+	}
+	if fake.method != "team.item.list" || fake.params["kind"] != "requirement" ||
+		fake.params["status"] != "open" || fake.params["query"] != "登记" {
+		t.Fatalf("team_item_list 过滤参数没透传: %s %+v", fake.method, fake.params)
+	}
+
+	update := callTeam(t, reg, "team_item_update", map[string]any{
+		"id": 17, "status": "done", "priority": "urgent",
+	})
+	if update.Status != seamtools.StatusOK || !strings.Contains(teamText(update), "已完成") ||
+		!strings.Contains(teamText(update), "紧急") {
+		t.Fatalf("team_item_update 结果不符: %+v", update)
+	}
+	if fake.method != "team.item.update" || fake.params["itemId"] != float64(17) ||
+		fake.params["status"] != "done" || fake.params["priority"] != "urgent" {
+		t.Fatalf("team_item_update 参数没透传: %s %+v", fake.method, fake.params)
+	}
+	calls = fake.calls
+	if res := callTeam(t, reg, "team_item_update", map[string]any{"id": 17}); res.Status != seamtools.StatusError ||
+		fake.calls != calls {
+		t.Fatalf("没有任何字段时应在插件侧拒绝: %+v", res)
 	}
 }
 

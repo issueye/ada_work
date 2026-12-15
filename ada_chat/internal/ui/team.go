@@ -717,6 +717,8 @@ func (u *UI) teamOverviewDialog(c *mui.Context) {
 				{Label: "概览", Icon: lucide.ListChecks()},
 				{Label: "共享记忆", Icon: lucide.MessageSquare()},
 				{Label: "任务", Icon: lucide.ListChecks()},
+				{Label: "需求", Icon: lucide.ListTodo()},
+				{Label: "问题", Icon: lucide.Bug()},
 			},
 		}, func(i int) { u.teamOverviewPane(c, tk, team, i) })
 	})
@@ -767,6 +769,10 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 		})
 	case 2:
 		u.teamTaskBoard(c, team, 380)
+	case 3:
+		u.teamItemPane(c, tk, team, app.TeamItemRequirement)
+	case 4:
+		u.teamItemPane(c, tk, team, app.TeamItemIssue)
 	default:
 		leader := u.App.BotByID(team.LeaderID)
 		leaderName := "未指定（第一个组员自动成为 leader）"

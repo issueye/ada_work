@@ -26,10 +26,11 @@ var closedTaskWait = func() chan struct{} {
 }()
 
 // TeamTaskAssign 由 leader 指派一个任务给成员。它是 UI 线程方法。
+// itemIDs 可选：传入时把任务挂到已登记的需求/问题上，并把待处理项改为处理中。
 //
 // wait 只影响 RPC 侧是否阻塞等待，不进入 App。任务默认在共享工作区执行；
 // copy 工作区接入后再按 team.Isolation 分派。
-func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string, readOnly bool, writeSet []string) (*TeamTask, error) {
+func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string, readOnly bool, writeSet []string, itemIDs ...int) (*TeamTask, error) {
 	t := a.TeamByID(teamID)
 	if t == nil {
 		return nil, fmt.Errorf("项目组不存在")
@@ -72,6 +73,16 @@ func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string,
 			}
 		}
 	}
+	var item *TeamItem
+	if len(itemIDs) > 0 && itemIDs[0] > 0 {
+		item = a.teamItemRef(teamID, itemIDs[0])
+		if item == nil {
+			return nil, fmt.Errorf("登记项 #%d 不存在；先用 team_item_add 登记需求或问题，再按其 id 指派", itemIDs[0])
+		}
+		if item.Status == TeamItemDone || item.Status == TeamItemClosed {
+			return nil, fmt.Errorf("登记项 #%d 已 %s，不能继续指派；先用 team_item_update 重新打开或登记新项", item.ID, item.Status)
+		}
+	}
 	running, queued := 0, 0
 	for _, task := range a.Tasks {
 		if task == nil || task.TeamID != teamID {
@@ -107,7 +118,10 @@ func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string,
 		ID: a.id(), TeamID: teamID, BotID: target.ID, Title: title, Brief: brief,
 		Key: key, Status: TeamTaskQueued, Isolation: TeamIsolationShared,
 		WriteSet: cleanSet, Managed: len(cleanSet) > 0, ReadOnly: readOnly,
-		CreatedAt: now, wait: make(chan struct{}),
+		CreatedAt: now, ItemID: 0, wait: make(chan struct{}),
+	}
+	if item != nil {
+		task.ItemID = item.ID
 	}
 	if t.Isolation == TeamIsolationCopy {
 		if err := a.createTeamTaskCopy(t, task); err != nil {
@@ -117,6 +131,7 @@ func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string,
 		task.Isolation = TeamIsolationShared
 	}
 	a.Tasks = append(a.Tasks, task)
+	a.linkTeamItemTask(item, task.ID)
 	a.persist()
 	a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
 	if task.Isolation == TeamIsolationCopy {

@@ -30,7 +30,7 @@ func (u *UI) teamTaskBoard(c *mui.Context, team *app.Team, scrollHeight float32)
 	if len(tasks) == 0 {
 		display.Empty(c, display.EmptyProps{
 			Icon: lucide.ListChecks(), Title: "还没有任务",
-			Description: "在 leader 会话里让 leader 用 team_assign 指派任务；任务状态和结果会出现在这里。",
+			Description: "leader 先分析并用 team_item_add 登记需求/问题，再用带 itemId 的 team_assign 指派任务；任务状态和结果会出现在这里。",
 		})
 		return
 	}
@@ -98,6 +98,13 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 				botAvatar(c, bot.Icon, bot.Color, 18)
 			}
 			mui.Text(c, botName).FontSize(11).TextColor(tk.TextSecondary).Shrink(0)
+			if task.ItemID != 0 {
+				if it := u.App.TeamItemByID(team.ID, task.ItemID); it != nil {
+					display.Text(c, teamItemKindLabel(it.Kind)+" #"+strconv.Itoa(it.ID), display.TextProps{
+						Type: display.TextSecondary, FontSize: 11,
+					})
+				}
+			}
 			if task.ReadOnly {
 				display.Text(c, "只读", display.TextProps{Type: display.TextSecondary, FontSize: 11})
 			}

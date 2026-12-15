@@ -34,13 +34,15 @@ type TeamTask struct {
 	Key       string `json:"key,omitempty"`
 	// OriginBotID/OriginSessionID 是发起指派的 leader 会话；wait:false 完成任务后
 	// 宿主把结果送回这里，形成新一轮 leader 回合，而不是让工具调用一直阻塞。
-	OriginBotID     int    `json:"originBotId,omitempty"`
-	OriginSessionID int    `json:"originSessionId,omitempty"`
-	Notified        bool   `json:"notified,omitempty"`
-	Status          string `json:"status"`
-	Result          string `json:"result,omitempty"`
-	Error           string `json:"error,omitempty"`
-	Late            bool   `json:"late,omitempty"`
+	OriginBotID     int `json:"originBotId,omitempty"`
+	OriginSessionID int `json:"originSessionId,omitempty"`
+	// ItemID 是任务针对的需求/问题登记项；leader 应先登记再指派。
+	ItemID   int    `json:"itemId,omitempty"`
+	Notified bool   `json:"notified,omitempty"`
+	Status   string `json:"status"`
+	Result   string `json:"result,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Late     bool   `json:"late,omitempty"`
 	// 并发控制：WriteSet 为空且 Managed=false 表示“未声明写集”；
 	// ReadOnly=true 表示只读任务；copy 模式下未声明写集=应用全部改动。
 	WriteSet []string `json:"writeSet,omitempty"`

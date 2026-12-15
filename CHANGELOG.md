@@ -5,6 +5,27 @@
 
 > v0.1.1 是第一次正式标注的版本。更早的开发历史没有打 tag，见 `git log`。
 
+## 未发布 — 2026-12-15
+
+### 项目组：需求/问题登记簿与先登记后指派
+
+- 新增 `TeamItem` 登记簿（需求 `requirement` / 问题 `issue`，状态、优先级、说明、登记人、
+  关联任务）；`team_item_add` / `team_item_list` / `team_item_update` 三个工具与
+  `team.item.add/list/update` 宿主方法。
+- `team_assign` 增加 `itemId`（team-helper schema 必填）；任务通过 `TeamTask.ItemID`
+  回指登记项，待处理项在派单后自动变为处理中。`team_info` 增加需求/问题计数。
+- leader 前置说明、项目经理角色 instruction 与 project-planning / project-delivery /
+  risk-and-change 技能改为「分析 → 先登记 → 按 itemId 指派 → 验收后更新状态」。
+- 团队概览新增「需求」「问题」两页；卡片显示状态/优先级/登记人/关联任务并可在界面推进状态。
+- 登记项随 `state.json` 的 `teamItems` 持久化（旧状态零值兼容），删除项目组时清理。
+
+### 界面修复
+
+- 托盘自绘面板改用不透明 `BgContainer` 作底色（原 `c.Theme().Surface` 来自 Lobe 半透明
+  `FillTertiary`，会把后面的窗口透出来），新增 light/dark alpha 回归测试。
+- 任务浮窗离消息区上/右边缘的留白从 12 DIP 增至 16 DIP，TodoCard 内部标题/步骤 padding
+  同步放宽（12 DIP）。
+
 ## v0.2.3 — 2026-12-14
 
 ### 移除：当前时间注入（policy/time-inject）
