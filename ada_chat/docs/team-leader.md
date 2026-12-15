@@ -1,0 +1,71 @@
+# 项目组 leader 职责
+
+> 状态：已实现。提示词、工具与宿主校验共同约束这条边界。
+
+## 只做六件事
+
+1. **需求/问题分析**：明确目标、范围、约束、依赖、验收标准与已知问题。
+2. **登记**：用 `team_item_add` 把要做的需求（`requirement`）和发现的问题（`issue`）
+   逐条登记；写清范围与验收，问题写现象、复现、期望。
+3. **分配**：用带 `itemId` 的 `team_assign` 把任务派给合适成员；`brief` 写清目标、范围、
+   禁止边界/写集、验收标准和需要的证据。
+4. **监控执行**：用 `team_tasks` 看状态与耗时，用 `team_progress(taskId)` 看运行中
+   任务的最新正文、最近工具、空闲时长；不要只看“running”，也不要等到结束才看结果。
+5. **纠偏**：发现跑偏立即用 `team_steer(taskId, level=hint|warning, message=...)`
+   注入提示或正式警告；提醒后仍不改，再次 warning 或 `team_cancel` 后重派并登记 issue。
+6. **验收与汇总**：用 `team_result` 对原验收标准核对证据，然后用 `team_item_update`
+   更新登记项状态，最后向用户汇报结论、文件、验证、风险。
+
+## 不做什么
+
+- 不亲自写代码、改文件、代跑测试或替成员完成任务。
+- 不把成员的工作拿回来自己补；缺角色/缺能力时向用户说明缺口并调整分工。
+- 不在发现偏离后只写进最终总结，不要等任务结束后再提。
+- 不用 `team_steer` 给成员加新需求、扩大范围或替代原任务说明；新需求先 `team_item_add`，
+  要走新的登记与指派。
+- 不把 `team_memory_*` 当任务/需求登记簿。
+
+## 监控与纠偏工具
+
+| 工具 | 谁用 | 说明 |
+|---|---|---|
+| `team_tasks` | 项目组成员 | 状态（queued/running/done/failed/timeout/canceled）、耗时、已纠偏次数 |
+| `team_progress(taskId)` | 只读，项目组成员 | 状态、实时耗时、`idleSeconds`、最新助手正文（可能仍在生成）、最近 5 个工具与状态/参数摘要、`steerCount`/`lastSteerAt`；超过 60 秒无活动会提醒“留意是否卡住或跑偏” |
+| `team_steer(taskId, level, message)` | **仅 leader** | 注入 `hint`（提示）或 `warning`（正式警告）到 running 任务当前回合；排队或已结束的任务拒绝 |
+
+### 什么时候判为跑偏
+
+- 改错范围、触碰禁止边界/写集，或反复做与任务目标无关的事。
+- 漏掉原验收标准、没有证据、把未验证说成完成。
+- 长时间无新进展、反复绕圈，或新发现足以改变任务范围（此时先停下并回报，不扩 scope）。
+
+### 怎样注入才有用
+
+`team_steer` 走既有 `session/inject`，只把一条上下文放进任务**当前回合**，不新开任务、
+不改任务 brief。`message` 应包含：
+
+1. 偏离的事实（引用具体范围/验收/文件）；
+2. 必须恢复的原边界、验收标准；
+3. 下一步做什么、什么时候回报；
+4. 无法纠正时要求停下并说明阻塞。
+
+`warning` 是正式警告，任务会话会显示「上下文注入 · leader 警告」；`hint` 显示为
+「上下文注入 · leader 提示」。成功后 `TeamTask.SteerCount` 与 `LastSteerAt` 更新。
+注入失败（刚刚结束/没有运行中的回合/引擎不支持）不计数，leader 用 `team_progress`
+确认状态后重试；仍不纠正再 warning 或取消重派，并把问题登记为 `issue`。
+
+## 提示词落点
+
+- `App.teamPreamble`：每轮 leader/成员前置说明。
+- 项目经理角色 instruction：`roleProjectManager`。
+- `project-delivery` 技能：分派与跟踪章节。
+- 成员任务说明尾部：收到 leader 提示/警告后立即纠正，不当新任务、不扩范围。
+
+## 测试
+
+- `internal/app/team_steer_test.go`：leader 权限、running 任务警告注入与来源行、
+  计数、非运行/非法 level/空消息拒绝、注入失败不计数、进度里的正文/工具/空闲/纠偏计数。
+- `internal/bot/team_steer_rpc_test.go`：`team.progress` 与 `team.steer` 的 RPC 链路及
+  非 leader 拒绝。
+- `ada_go/platform/bridge` 的 `TestTSTeamHelperLeaderSteering`：TS 工具参数透传、缺省 level、
+  空消息/非法 level 在插件侧拒绝。

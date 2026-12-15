@@ -87,6 +87,21 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 			"id": 9, "botId": 2, "title": params["title"], "status": "done",
 			"sessionId": 5, "result": "已修复 src/login.tsx", "itemId": params["itemId"],
 		}
+	case "team.progress":
+		payload = map[string]any{
+			"taskId": params["taskId"], "title": "修复登录页", "botId": 2, "botName": "小B",
+			"status": "running", "elapsed": int64(125000000), "idleSeconds": 75,
+			"progress": "正在统一登录页错误码，下一步补测试。",
+			"tools": []map[string]any{
+				{"name": "read_file", "state": "done", "detail": "src/login.tsx"},
+				{"name": "run_shell", "state": "running", "detail": "go test ./..."},
+			},
+			"steerCount": 1, "lastSteerAt": "2026-12-15T10:00:00Z",
+		}
+	case "team.steer":
+		payload = map[string]any{
+			"taskId": params["taskId"], "level": params["level"], "injected": true,
+		}
 	case "team.item.add":
 		priority := params["priority"]
 		if priority == "" {
@@ -399,6 +414,46 @@ func TestTSTeamHelperItemRegistry(t *testing.T) {
 	if res := callTeam(t, reg, "team_item_update", map[string]any{"id": 17}); res.Status != seamtools.StatusError ||
 		fake.calls != calls {
 		t.Fatalf("没有任何字段时应在插件侧拒绝: %+v", res)
+	}
+}
+
+// TestTSTeamHelperLeaderSteering 守住 leader 的监控与纠偏工具：team_progress 展示
+// 实时正文/工具/空闲状态，team_steer 把提示或警告送入任务并校验必填字段。
+func TestTSTeamHelperLeaderSteering(t *testing.T) {
+	fake := &fakeTeamHost{caps: rpc.Capabilities{Extensions: []string{"team"}}}
+	reg := mountTeamHelper(t, fake)
+
+	progress := callTeam(t, reg, "team_progress", map[string]any{"taskId": 9})
+	text := teamText(progress)
+	if progress.Status != seamtools.StatusOK || fake.method != "team.progress" ||
+		fake.params["taskId"] != float64(9) || !strings.Contains(text, "任务 #9") ||
+		!strings.Contains(text, "正在统一登录页错误码") || !strings.Contains(text, "run_shell [running]") ||
+		!strings.Contains(text, "75 秒") || !strings.Contains(text, "leader 已提示/警告 1 次") ||
+		!strings.Contains(text, "team_steer(taskId=9") {
+		t.Fatalf("team_progress 结果或参数不符: %+v %s", progress, text)
+	}
+
+	steer := callTeam(t, reg, "team_steer", map[string]any{
+		"taskId": 9, "level": "warning", "message": "你改了任务范围外的路由表；请停手并回到错误码统一。",
+	})
+	if steer.Status != seamtools.StatusOK || fake.method != "team.steer" ||
+		fake.params["taskId"] != float64(9) || fake.params["level"] != "warning" ||
+		!strings.Contains(teamText(steer), "注入 leader 警告") || !strings.Contains(teamText(steer), "team_progress") {
+		t.Fatalf("team_steer 结果或参数不符: %+v %v %+v", steer, teamText(steer), fake.params)
+	}
+	hint := callTeam(t, reg, "team_steer", map[string]any{
+		"taskId": 9, "message": "先补测试再回复。",
+	})
+	if hint.Status != seamtools.StatusOK || fake.params["level"] != "hint" ||
+		!strings.Contains(teamText(hint), "注入 leader 提示") {
+		t.Fatalf("缺省 level 应为 hint: %+v %+v", hint, fake.params)
+	}
+	calls := fake.calls
+	if bad := callTeam(t, reg, "team_steer", map[string]any{"taskId": 9, "message": " "}); bad.Status != seamtools.StatusError || fake.calls != calls {
+		t.Fatalf("空 message 应在工具侧拒绝: %+v", bad)
+	}
+	if bad := callTeam(t, reg, "team_steer", map[string]any{"taskId": 9, "level": "fatal", "message": "x"}); bad.Status != seamtools.StatusError || fake.calls != calls {
+		t.Fatalf("非法 level 应在工具侧拒绝: %+v", bad)
 	}
 }
 

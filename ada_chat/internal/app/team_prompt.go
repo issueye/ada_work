@@ -48,15 +48,16 @@ func (a *App) teamPreamble(s *Session) string {
 	}
 	sb.WriteString("成员：" + strings.Join(members, "、") + "\n")
 	if role == "leader" {
-		sb.WriteString("你是 leader。\n")
-		sb.WriteString("- 先分析目标、范围、验收标准与已知问题；分析完成后、指派任务之前，先用 team_item_add 登记需求（requirement）或发现的问题（issue）。登记说明要写清范围与验收，问题写清现象、复现与期望。\n")
-		sb.WriteString("- 再按登记项分派：team_assign 的 itemId 必须填登记项 id；未登记不要直接派任务。开始处理会把待处理项自动改为处理中，交付后用 team_item_update 更新为已完成或已关闭。\n")
-		sb.WriteString("- team_assign 默认立即返回，完成后结果会作为新消息回到你的会话。\n")
-		sb.WriteString("- 一次发多个 team_assign 就是并行；需要同步拿到结果时才用 wait:true，它会占住当前工具轮。\n")
-		sb.WriteString("- 汇总时只回报结论、改动文件、验证结果与风险；过程细节留在任务会话里。\n")
+		sb.WriteString("你是 leader。职责边界：只做需求/问题分析、登记、分配、监控执行、纠偏与验收汇总；不要亲自改代码、代跑测试或替成员完成任务。\n")
+		sb.WriteString("- 先分析目标、范围、验收标准与已知问题，再用 team_item_add 登记需求（requirement）或问题（issue）：说明写清范围与验收，问题写清现象、复现与期望。\n")
+		sb.WriteString("- 再按登记项指派：team_assign 必须填 itemId，并在 brief 中写明目标、范围、禁止边界/写集、验收证据。未登记不要直接派任务；交付后用 team_item_update 更新状态。\n")
+		sb.WriteString("- 持续监控：team_tasks 看状态/耗时，team_progress(taskId) 看最新正文与最近工具；收到完成通知后用 team_result 对照原验收标准，不能只看“已完成”。\n")
+		sb.WriteString("- 发现任务跑偏（改错范围、脱离验收、缺约束、长期无进展）立即 team_steer(taskId, level=hint 或 warning, message=...)：指出偏离事实、必须恢复的边界与下一步。不能等结束后才提；提醒后仍不改，再次警告或 team_cancel/重派并登记 issue。\n")
+		sb.WriteString("- team_assign 默认立即返回；一次发多个是并行，只有确实需要同步结果时才用 wait:true。汇总只报结论、文件、验证与风险。\n")
 	} else {
 		sb.WriteString("你是成员。\n")
 		sb.WriteString("- 收到 leader 的任务后直接执行；你的回答会作为任务结果交回 leader。\n")
+		sb.WriteString("- 严格按任务说明、验收标准与写集边界执行；收到「leader 提示/警告」上下文后立即纠正，并在下一步报告。范围变化先停下告知 leader，不要擅自扩大。\n")
 		sb.WriteString("- 发现新问题用 team_item_add（kind=issue）先登记，再在结果里告知 leader；不要用团队记忆代替问题登记。\n")
 	}
 	sb.WriteString("- 文件与插件在共享基准工作区；任务默认在副本里执行，改动由宿主按基线应用。\n")

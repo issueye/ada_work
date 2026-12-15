@@ -68,6 +68,9 @@ type TeamTask struct {
 	TimeoutAt    time.Time     `json:"timeoutAt,omitempty"`
 	EndedAt      time.Time     `json:"endedAt,omitempty"`
 	Elapsed      time.Duration `json:"elapsed,omitempty"`
+	// SteerCount/LastSteerAt 记录 leader 给运行中任务的提示/警告次数与时间。
+	SteerCount  int       `json:"steerCount,omitempty"`
+	LastSteerAt time.Time `json:"lastSteerAt,omitempty"`
 	// wait 是宿主侧等待通道；不落盘，进程重启后由下次查询重新判断。
 	wait chan struct{}
 }

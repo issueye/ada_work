@@ -22,8 +22,10 @@
 | `team_item_update` | 更新登记项的状态（待处理→处理中→完成→关闭）、优先级、标题或说明 | `team.item.update` |
 | `team_assign` | 按已登记的 `itemId` 把任务指派给成员；默认立即返回，完成后结果回到 leader 会话 | `team.assign` |
 | `team_tasks` | 列出任务，可按状态/成员过滤 | `team.tasks` |
+| `team_progress` | 看运行中任务的最新正文片段、最近工具、耗时与空闲时长（只读） | `team.progress` |
 | `team_result` | 读取任务结果（可分段） | `team.result` |
 | `team_cancel` | 取消任务（leader 或执行者） | `team.cancel` |
+| `team_steer` | leader 向正在执行的任务注入提示（`hint`）或正式警告（`warning`） | `team.steer` |
 | `team_memory_add` | 写一条团队记忆；支持 `tags` / `pinned` / 幂等 `key` | `team.memory.add` |
 | `team_memory_search` | 搜索团队记忆（正文/标签子串） | `team.memory.search` |
 | `team_memory_list` | 列出团队记忆（固定/最近优先） | `team.memory.list` |
@@ -47,7 +49,12 @@
 - 个人记忆由桌面宿主的统一记忆服务保存（scope=`bot:<id>`），不再有每机器人记忆文件；`memory-helper` 只做客户端。原先的
   `.ada/team/memory/private-<botID>.json`，避免多人共写同一个 JSON。
 
-## 3. 需求/问题登记与指派
+## 3. 需求/问题登记、指派与执行监控
+
+leader 的职责边界只有：需求/问题分析 → 登记 → 分配 → 监控执行 → 纠偏 → 验收汇总。
+leader 不亲自改代码、代跑测试或替成员完成任务；`team_prompt`、项目经理 instruction 与
+project-delivery 技能都写明了这条边界（详见
+[team-leader.md](../../ada_chat/docs/team-leader.md)）。
 
 - **先登记，后指派**：leader 完成分析后先用 `team_item_add` 登记要做的需求与发现的问题
   （一项一条，说明写背景、范围、验收标准；问题写现象、复现、期望与实际）。
@@ -58,6 +65,23 @@
 - 指派成功后新任务带 `itemId` 回指登记项，登记项记录 `taskIds`；`open` 的登记项会自动变成
   `in_progress`。验收后由 leader 用 `team_item_update` 标记 `done` / `closed`，不会因为
   单个任务结束就自动算完成。
+
+### 3.1 监控与纠偏
+
+- `team_progress(taskId)` 只读当前执行快照：状态、耗时、距最近活动的秒数、最新一条助手
+  正文（可能仍在生成，不代表完成）、最近 5 个工具调用及 running/done/failed 状态、已纠偏
+  次数。长空闲（≥60 秒）会输出提醒。完成后仍用 `team_result` 读最终结果。
+- 发现任务偏离原任务说明、验收标准、禁止边界/写集，或缺约束、长期无进展时，leader
+  立即调用 `team_steer(taskId, level="hint"|"warning", message=...)`。`level` 缺省是
+  `hint`；`warning` 是要求立即停止偏离并纠正的正式警告。
+- `team.steer` 走现有的 `session/inject` 上下文通道，不新开任务、不改 brief；只有当
+  `team_tasks` 显示任务 `running` 时才能注入（排队/已结束会被拒绝）。成功后任务会话的
+  过程行会出现「上下文注入 · leader 提示」或「leader 警告」，`TeamTask.SteerCount` /
+  `LastSteerAt` 记录次数与最近时间。
+- 只有本组 leader 能 `team_steer`；非 leader 报错。注入失败（没有运行中的回合/引擎
+  不支持）不会增加 `SteerCount`，leader 可用 `team_progress` 确认状态后重试或取消重派。
+- 提醒后用 `team_progress` 确认是否纠正；仍不纠正再次 `warning`，必要时
+  `team_cancel` 后重派，并 `team_item_add(kind="issue")` 登记偏离问题。不要等结束后才提出。
 
 - `team_assign` 由 leader 调用；目标必须是同一项目组的其他成员；
 - 默认 `wait:false`：立即返回任务 id，完成后宿主把结果作为新消息送回 leader 会话；
@@ -101,5 +125,6 @@ go run ./cmd/ada plan --preset examples/rpc/rpc.preset.json
 ```
 
 测试覆盖：扩展缺失拒绝、`team_info` 文案（含登记统计）、需求/问题 add/list/update 与字段校验、
-`team_assign` 必须带 `itemId` 且参数透传、`team_tasks`/`team_result`/`team_cancel` 参数透传、
+`team_assign` 必须带 `itemId` 且参数透传、`team_progress` 实时片段/工具展示、
+`team_steer` 的 hint/warning 与空参数/非法 level 拒绝、`team_tasks`/`team_result`/`team_cancel` 参数透传、
 记忆 add/search/list/forget、空参数错误、宿主方法调用次数。

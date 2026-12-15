@@ -217,11 +217,18 @@ func TestTeamPreamble(t *testing.T) {
 		!strings.Contains(p, team.Workspace) || !strings.Contains(p, "基准工作区") {
 		t.Fatalf("leader 前置说明不对:\n%s", p)
 	}
+	if !strings.Contains(p, "不要亲自改代码") || !strings.Contains(p, "team_progress") ||
+		!strings.Contains(p, "team_steer") || !strings.Contains(p, "监控执行") {
+		t.Fatalf("leader 说明应明确只协调+监控纠偏职责:\n%s", p)
+	}
 	member := &Session{ID: 99, BotID: bots[1].ID, TeamID: team.ID}
 	a.Sessions = append(a.Sessions, member)
 	pm := a.TeamPreambleFor(member.ID)
 	if !strings.Contains(pm, "你是成员") || strings.Contains(pm, "你是 leader") {
 		t.Fatalf("成员前置说明不对:\n%s", pm)
+	}
+	if !strings.Contains(pm, "leader 提示/警告") {
+		t.Fatalf("成员说明应要求收到 leader 提示/警告后纠正:\n%s", pm)
 	}
 	// 非团队会话为空。
 	if got := a.TeamPreambleFor(-1); got != "" {

@@ -573,6 +573,12 @@ func (s *Supervisor) bindRPC(r *instance) {
 	r.rpc.Handle("team.tasks", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTeamTasks(r, params)
 	})
+	r.rpc.Handle("team.progress", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamProgress(r, params)
+	})
+	r.rpc.Handle("team.steer", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamSteer(r, params)
+	})
 	r.rpc.Handle("team.result", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTeamResult(r, params)
 	})

@@ -374,6 +374,7 @@ func teamTaskPrompt(task *TeamTask, leader *Bot) string {
 	if len(task.WriteSet) > 0 {
 		sb.WriteString("- 尽量只改这些路径：" + strings.Join(task.WriteSet, ", ") + "\n")
 	}
+	sb.WriteString("- 执行中若收到「leader 提示/警告」，立即按它纠正；不要当成新任务，也不要擅自扩大范围。\n")
 	sb.WriteString("- 需要用户决策时直接说明阻塞点，不要假装完成。\n")
 	return sb.String()
 }

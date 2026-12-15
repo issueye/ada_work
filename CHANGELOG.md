@@ -60,6 +60,22 @@
 - `ada_go/scripts/package.ps1` 与 `build.ps1` 校验版本号格式；当前稳定基线为
   `0.2.3`，已编译的开发快照为 `ada-0.2.3-dev.1-windows-amd64`。
 
+### 项目组：明确 leader 职责并增加任务监控/纠偏
+
+- 团队前置说明、项目经理 instruction、project-delivery 技能明确 leader 只做
+  需求/问题分析、登记、分配、监控执行、纠偏和验收汇总；不亲自写代码、改文件、
+  代跑测试或替成员完成任务。成员收到 leader 提示/警告后必须立即纠正。
+- 新增 `team_progress` / `team.progress`：读取运行中任务的最新助手正文片段、最近 5 个
+  工具（running/done/failed + 参数摘要）、耗时、空闲秒数和已纠偏次数；`team_tasks`
+  提示对 running 任务使用它。
+- 新增 `team_steer` / `team.steer`：只有 leader 能向 running 任务注入 `hint` 或
+  `warning`，通过现有 `session/inject`/`InsertContext` 进入任务当前回合（来源标签
+  `leader 提示` / `leader 警告`），不新开任务/不改 brief；记录任务 `SteerCount`、
+  `LastSteerAt`。
+- 任务运行说明追加：收到「leader 提示/警告」必须立即纠正、不要当新任务或扩大范围；
+  纠正后仍偏离可再次 warning / `team_cancel` 重派并登记 issue。
+- 职责边界、判定与工具用法见 `ada_chat/docs/team-leader.md`。
+
 ## v0.2.3 — 2026-12-14
 
 ### 移除：当前时间注入（policy/time-inject）

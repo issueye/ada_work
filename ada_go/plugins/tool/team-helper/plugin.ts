@@ -18,6 +18,8 @@ const MEMORY_FORGET = "team_memory_forget"
 const ITEM_ADD = "team_item_add"
 const ITEM_LIST = "team_item_list"
 const ITEM_UPDATE = "team_item_update"
+const PROGRESS_TOOL = "team_progress"
+const STEER_TOOL = "team_steer"
 
 const EXTENSION = "team"
 
@@ -69,6 +71,8 @@ type Task = {
   writeSet?: string[]
   conflicts?: string[]
   itemId?: number
+  steerCount?: number
+  lastSteerAt?: string
 }
 type TaskList = { tasks?: Task[]; counts?: Record<string, number> }
 type TaskResult = { taskId?: number; status?: string; text?: string; nextOffset?: number; done?: boolean }
@@ -83,6 +87,19 @@ type TeamItem = {
   taskIds?: number[]
 }
 type TeamItemList = { items?: TeamItem[]; counts?: Record<string, number> }
+type TaskProgress = {
+  taskId?: number
+  title?: string
+  botId?: number
+  botName?: string
+  status?: string
+  elapsed?: number
+  idleSeconds?: number
+  progress?: string
+  tools?: Array<{ name?: string; state?: string; detail?: string }>
+  steerCount?: number
+  lastSteerAt?: string
+}
 
 function errText(err: any): string {
   return String(err).replace(/^Error:\s*/, "")
@@ -200,6 +217,7 @@ function taskLine(t: Task): string {
   if (t.itemId) line += " · 登记项 #" + String(t.itemId)
   if (t.elapsed && t.elapsed > 0) line += " · " + Math.round(t.elapsed / 1e9) + "s"
   if (t.readOnly) line += " · 只读"
+  if (t.steerCount) line += " · 已纠偏 " + String(t.steerCount) + " 次"
   if (t.error) line += " · " + t.error
   return line
 }
@@ -299,6 +317,44 @@ function itemListText(out: TeamItemList, kind: string, status: string, query: st
   lines.push("需求/问题登记（当前 " + String(items.length) + " 条；全部：需求 " +
     String(counts.requirement || 0) + " / 问题 " + String(counts.issue || 0) + "）：")
   for (const it of items) lines.push(itemLine(it))
+  return lines.join("\n")
+}
+
+function taskProgressText(p: TaskProgress): string {
+  const lines: string[] = []
+  let head = "任务 #" + String(p.taskId || "") + "「" + String(p.title || "") + "」 · " + String(p.status || "")
+  if (p.botName) head += " · 执行者 " + p.botName
+  lines.push(head)
+  if (p.elapsed && p.elapsed > 0) lines.push("已运行约 " + String(Math.round(p.elapsed / 1e9)) + " 秒")
+  if (p.idleSeconds && p.idleSeconds >= 60) {
+    lines.push("距最近活动 " + String(p.idleSeconds) + " 秒：长时间没有新进展时要留意是否卡住或跑偏。")
+  }
+  if (p.progress) {
+    lines.push((p.status === "running" ? "最新正文（可能仍在生成，不代表完成）：\n" : "最终正文（以 team_result 为准）：\n") +
+      clip(p.progress, 3000))
+  } else if (p.status === "running") {
+    lines.push("最新正文：尚无正文（可能还在准备或调用工具）。")
+  }
+  const tools = p.tools || []
+  if (tools.length > 0) {
+    lines.push("最近工具：")
+    for (const t of tools) {
+      let line = "- " + String(t.name || "工具")
+      if (t.state) line += " [" + t.state + "]"
+      if (t.detail) line += " " + clip(String(t.detail), 240)
+      lines.push(line)
+    }
+  }
+  if (p.steerCount) {
+    lines.push("leader 已提示/警告 " + String(p.steerCount) + " 次" +
+      (p.lastSteerAt ? "（最近 " + String(p.lastSteerAt) + "）" : ""))
+  }
+  if (p.status === "running") {
+    lines.push("对照原任务说明与验收标准判断是否跑偏。确实偏离时立刻 team_steer(taskId=" +
+      String(p.taskId || "") + ", level=\"hint\" 或 \"warning\", message=...) 注入纠正。")
+  } else {
+    lines.push("任务已结束：用 team_result 读取最终结果并完成验收。")
+  }
   return lines.join("\n")
 }
 
@@ -550,7 +606,68 @@ export function apply(ctx: Ctx): void {
         const bits: string[] = []
         for (const key of Object.keys(counts)) bits.push(key + " " + String(counts[key]))
         if (bits.length > 0) lines.push("统计：" + bits.join(" / "))
+        if (tasks.some((t: Task) => t.status === "running")) {
+          lines.push("运行中的任务用 team_progress 看最新正文/工具；发现跑偏立刻 team_steer 注入提示或警告。")
+        }
         return ok(lines.join("\n"))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: PROGRESS_TOOL,
+      summary: "查看运行中任务的最新执行片段、最近工具与空闲时长，用来判断是否跑偏/卡住（只读）",
+      readOnly: true,
+      timeoutMs: 30_000,
+      input: {
+        type: "object",
+        required: ["taskId"],
+        properties: { taskId: { type: "integer", minimum: 1, description: "任务 id（team_tasks 里看到的编号）" } },
+      },
+    },
+    (args: any) =>
+      withHelper("读取任务进度失败", () => {
+        const id = Number(args && args.taskId) || 0
+        if (id <= 0) return failed("taskId 不能为空")
+        const out = invoke("team.progress", { taskId: id }) as TaskProgress
+        return ok(taskProgressText(out))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: STEER_TOOL,
+      summary: "leader 向运行中的任务注入提示或警告，让它立即纠正偏离；走上下文注入，不新开任务",
+      input: {
+        type: "object",
+        required: ["taskId", "message"],
+        properties: {
+          taskId: { type: "integer", minimum: 1, description: "运行中的任务 id" },
+          level: {
+            type: "string",
+            enum: ["hint", "warning"],
+            description: "hint=提示；warning=正式警告（要求立即停止偏离并纠正）",
+          },
+          message: {
+            type: "string",
+            maxLength: 2000,
+            description: "具体指出偏离了什么、必须恢复的边界/验收标准、下一步要求",
+          },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("注入任务提示失败", () => {
+        const id = Number(args && args.taskId) || 0
+        if (id <= 0) return failed("taskId 不能为空")
+        const level = str(args && args.level).trim() || "hint"
+        if (level !== "hint" && level !== "warning") return failed("level 只能是 hint 或 warning")
+        const message = str(args && args.message).trim()
+        if (message === "") return failed("message 不能为空：请写清偏离事实和必须纠正的边界")
+        const out = invoke("team.steer", { taskId: id, level, message }) as any
+        const label = out && out.level === "warning" ? "警告" : "提示"
+        return ok("已向任务 #" + String(id) + " 注入 leader " + label +
+          "（任务下一次模型步骤会看到）。\n用 team_progress 确认是否纠正；仍偏离可再次 team_steer，必要时 team_cancel。")
       }),
   )
 
