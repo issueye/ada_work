@@ -159,6 +159,15 @@
 - 回归：`TestProjectionCheckpoint*`(跨重开恢复、版本变更重放、损坏回退、领先日志丢弃)、
   `TestSessionStatsTSProjectionWritesCheckpoint`(真实 TS session-stats + jsonl)。
 
+### 改进：发布包 TS 插件预编译 Artifact
+
+- 新增 `scripts/tools/ts-artifact`:对一个 kind=ts 插件目录用 loader.CollectSources +
+  compile.Build 生成 `artifact.json`,并把 `"artifact": "artifact.json"` 写回 plugin.json
+  (entry 保留、幂等;已有合法 artifact 则跳过)。
+- `scripts/package.ps1` 在 UI 预编译之后对每个 TS 插件运行它:发布包的 loader 直接
+  反序列化 Artifact,启动时不再现场跑 esbuild(开发模式不预编译,行为不变)。
+- 验证:`TestPrecompileWritesArtifactAndManifest`(生成→清单→loader 挂载运行→幂等)。
+
 ### 统一记忆：记忆从「每机器人一个 JSON」搬到宿主服务
 
 - 新增 `ada_chat/internal/memory`：`memory.Store` 接口 + 内置文件实现（原子快照 +

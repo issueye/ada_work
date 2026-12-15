@@ -23,13 +23,17 @@ TS 插件的 `plugin.ts` 与 `plugin.json` 本来就在同一目录。
 3.1 对带 `ui` 段的插件(自动发现或 `-UiPlugins`):在 `../ada_t` 下执行
    `adat plugin build <dir> -write`,把 plan/module/style/i18n 与 `ui.manifest.json` 写进 `ui/`,
    再 `adat plugin verify`;默认剥离 `.aui`/`ui/*.ts` 源码(开发包用 `-KeepUiSources`);
+3.2 对每个 `kind=ts` 插件跑 `go run ./scripts/tools/ts-artifact -dir <插件目录>`:
+   生成 `artifact.json`(loader.CollectSources + compile.Build)并把 `"artifact": "artifact.json"`
+   写回清单(entry 保留)。loader 因此直接反序列化 Artifact,启动时不再跑 esbuild;
+   这一步放在 UI 预编译之后(adat -write 会重写清单);开发模式不预编译,仍从源码编译。
 4. 生成只引用包内 `../plugins`、`workspace/`、`data/` 的 preset;示例/工具插件不在 allowlist 里,随包但默认禁用;
 5. 用打包后的二进制执行 `ada plan`、`ada verify <ui 插件>`、`ada check plugins` 自检(同平台时;
    UI 插件未签名时先移出 `plugins/` 再跑 `check`,见 §5);
 6. 打 zip。
 
 因此发布包与仓库只有一份插件来源:仓库里改插件目录,`-source` 重生成清单即可;
-发布包启用 TS 插件时由包内 esbuild 现场编译,不需要开发目录。
+发布包的 TS 插件默认带预编译 Artifact(启动不再现场编译),不需要开发目录。
 
 ## 2. 用法
 

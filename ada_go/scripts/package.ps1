@@ -320,6 +320,19 @@ try {
         $uiIds += $id
     }
 
+    # TS 插件预编译:为每个 kind=ts 插件生成 artifact.json 并回写 plugin.json 的
+    # artifact 字段。启动时 loader 直接反序列化 Artifact,不再现场跑 esbuild。
+    # 放在 UI 预编译之后:adat 的 -write 会重写 plugin.json,不能让它覆盖 artifact 字段。
+    foreach ($id in $tsPluginDirs.Keys) {
+        $dest = Join-Path $plugins $id
+        $mf = Join-Path $dest "plugin.json"
+        if (-not (Test-Path $mf)) { continue }
+        $man = Get-Content $mf -Raw | ConvertFrom-Json
+        if ($man.kind -ne "ts") { continue }
+        & go run ./scripts/tools/ts-artifact -dir $dest
+        if ($LASTEXITCODE -ne 0) { throw "TS 插件 $id 预编译失败(exit $LASTEXITCODE)" }
+    }
+
     $ids = @(Get-ChildItem $plugins -Directory | Select-Object -ExpandProperty Name | Sort-Object)
     if ($ids.Count -eq 0) {
         throw "没有导出任何内置插件"
