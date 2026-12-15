@@ -38,9 +38,9 @@ TS 插件的 `plugin.ts` 与 `plugin.json` 本来就在同一目录。
 ## 2. 用法
 
 ```powershell
-pwsh scripts/package.ps1                                  # 当前平台,版本取仓库根 VERSION(当前 0.1.1)
-pwsh scripts/package.ps1 -Version 0.1.1                   # 显式指定版本(优先于 VERSION)
-pwsh scripts/package.ps1 -Version 0.1.1 -GOOS linux -GOARCH amd64
+pwsh scripts/package.ps1                                  # 当前平台,版本取仓库根 VERSION(当前 0.2.3)
+pwsh scripts/package.ps1 -Version 0.2.3-dev.1             # 开发快照(基于 VERSION 的 -dev.N)
+pwsh scripts/package.ps1 -Version 0.2.3 -GOOS linux -GOARCH amd64
 pwsh scripts/package.ps1 -SkipBuild -NoZip                 # 复用已有 bin,只出目录
 pwsh scripts/package.ps1 -StripDebug                       # 发布 strip
 pwsh scripts/package.ps1 -LLMEndpoint http://127.0.0.1:3050/v1 -LLMModel tokenharbor/deepseek-v4.1-flash:free
@@ -56,6 +56,10 @@ pwsh scripts/package.ps1 -KeepUiSources                  # 保留 ui/ 下的 .au
 包名、`ada version` 的输出、桌面的版本号因此永远一致。没有 `VERSION` 时回落到
 `dev-<commit>`,本地构建不会被误当成发布版。发布时先改 `VERSION`、再打 tag、
 最后打包,顺序反过来包名与 tag 会对不上。
+
+版本号的完整语法与晋升规则见仓库根 [VERSIONING.md](../../VERSIONING.md)：正式版是
+`X.Y.Z`；开发快照是 `X.Y.Z-dev.N`，`N` 从 1 递增且已交付的版本号不可复用；
+`VERSION` 只保存稳定基线，开发快照通过 `-Version` 临时指定、不写进 `VERSION`。
 
 ## 3. 包结构
 

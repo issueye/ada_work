@@ -48,8 +48,9 @@ try {
         }
     }
     if (-not $ver) { $ver = "dev-$commit" }
-    if ($ver -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
-        throw "版本号只能包含字母、数字、点、下划线与短横线: $ver"
+    # 规则见仓库根 VERSIONING.md；dev / dev-<commit> 只允许作为没有 VERSION 时的本地兜底。
+    if ($ver -notmatch '^(?:(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-dev\.[1-9]\d*)?|dev(?:-[0-9a-fA-F]{7,40})?)$') {
+        throw "版本号不符合 VERSIONING.md 规则（应为 X.Y.Z 或 X.Y.Z-dev.N）: $ver"
     }
     $pkgName = "ada-$ver-$goosValue-$goarchValue"
     if ($LLMEndpoint -and -not $LLMModel) {

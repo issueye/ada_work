@@ -29,6 +29,10 @@ try {
         }
     }
     if (-not $ver) { $ver = "dev" }
+    # 规则见仓库根 VERSIONING.md；dev 只用于没有 VERSION 的本地构建。
+    if ($ver -notmatch '^(?:(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-dev\.[1-9]\d*)?|dev(?:-[0-9a-fA-F]{7,40})?)$') {
+        throw "版本号不符合 VERSIONING.md 规则（应为 X.Y.Z 或 X.Y.Z-dev.N）: $ver"
+    }
     $commit = ""
     try { $commit = (& git rev-parse --short HEAD 2>$null).Trim() } catch { $commit = "" }
     Write-Host "版本：$ver（提交 $(if ($commit) { $commit } else { '未知' })）"
