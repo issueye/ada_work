@@ -472,7 +472,7 @@ func TestTeamOverviewRegistersRequirementsAndIssues(t *testing.T) {
 	teamShot(t, tt, "team-overview-issues.png")
 }
 
-func TestTeamSectionShowsTeamAndOpensChat(t *testing.T) {
+func TestTeamSectionShowsSummaryAndLeaderChatEntry(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
@@ -485,11 +485,17 @@ func TestTeamSectionShowsTeamAndOpensChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.OpenTeamChat(tm.ID)
-	a.ActiveID = 0
+	// 不用 ActiveID=0:App.Current 在空选时会自动选第一条会话，
+	// 那恰好是 leader 会话,测不出「点项目组不切会话」。
+	a.Sessions = append(a.Sessions, &app.Session{ID: 99, Title: "普通会话"})
+	a.ActiveID = 99
 
 	u := New(a)
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
+	if a.ActiveID != 99 {
+		t.Fatalf("夹具前提: 点击前应停在普通会话, got %d", a.ActiveID)
+	}
 	if _, ok := tt.Find("项目组"); !ok {
 		t.Fatal("侧栏应显示项目组分组")
 	}
@@ -501,8 +507,29 @@ func TestTeamSectionShowsTeamAndOpensChat(t *testing.T) {
 		t.Fatalf("点项目组失败: %v", err)
 	}
 	tt.Frame()
+	if !u.teamOverviewUp || u.teamOverviewID != tm.ID {
+		t.Fatalf("点项目组应打开团队汇总: up=%v id=%d want=%d", u.teamOverviewUp, u.teamOverviewID, tm.ID)
+	}
+	if a.ActiveID == tm.SessionID {
+		t.Fatalf("点项目组不应直接切进 leader 会话: active=%d", a.ActiveID)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("团队 · 前端组"); !ok {
+		t.Fatal("应显示团队汇总界面")
+	}
+	if _, ok := tt.Find("打开 leader 会话"); !ok {
+		t.Fatal("团队汇总应保留进入 leader 会话的入口")
+	}
+	if err := tt.Click("打开 leader 会话"); err != nil {
+		t.Fatalf("从汇总打开 leader 会话失败: %v", err)
+	}
+	tt.Frame()
+	if u.teamOverviewUp {
+		t.Fatal("打开 leader 会话后应关闭团队汇总")
+	}
 	if a.ActiveID != tm.SessionID {
-		t.Fatalf("点项目组应打开 leader 会话: active=%d want=%d", a.ActiveID, tm.SessionID)
+		t.Fatalf("汇总里的入口应打开 leader 会话: active=%d want=%d", a.ActiveID, tm.SessionID)
 	}
 }
 

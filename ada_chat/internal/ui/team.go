@@ -105,7 +105,7 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 		display.Text(c, strconv.Itoa(len(t.Members))+" 人", display.TextProps{
 			Type: display.TextSecondary, FontSize: 11,
 		})
-		// 折叠按钮与机器人行的「收起会话」同形:行本身还是「打开 leader 会话」。
+		// 折叠按钮与机器人行的「收起会话」同形:行本身打开团队汇总，不是 leader 会话。
 		if hasMembers {
 			label := "收起组员"
 			icon := lucide.ChevronDown()
@@ -162,7 +162,8 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 		return
 	}
 	if row.Clicked() {
-		u.openTeamLeaderChat(t)
+		// 点项目组先看汇总，不直接跳进 leader 会话；汇总页里保留进入对话的入口。
+		u.openTeamOverview(t.ID)
 	}
 }
 
@@ -190,8 +191,9 @@ func (u *UI) flushDeferredDialog(c *mui.Context) {
 	c.Invalidate()
 }
 
-// openTeamOverview 打开团队页;团队页也是空组唯一能继续做事的地方
-// (创建组员),所以点项目组、右键菜单都收口到这里。
+// openTeamOverview 打开团队汇总界面;点击项目组行、右键「团队概览」都走这里。
+// 它也是空组唯一能继续做事的地方(创建组员);有 leader 时概览页提供
+// 「打开 leader 会话」按钮，右键菜单也仍保留这条入口。
 func (u *UI) openTeamOverview(teamID int) {
 	u.teamOverviewID = teamID
 	u.teamOverviewTab = 0
@@ -788,6 +790,14 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 			"成员数：" + strconv.Itoa(len(team.Members)),
 		}
 		mui.Column(c).Gap(6).Children(func() {
+			if team.LeaderID != 0 {
+				mui.Row(c).Justify(mui.End).Children(func() {
+					if action.Button(c, "打开 leader 会话", action.ButtonProps{Size: theme.Small}).Clicked() {
+						u.teamOverviewUp = false
+						u.openTeamLeaderChat(team)
+					}
+				})
+			}
 			for _, line := range rows {
 				mui.Text(c, line).FontSize(12).TextColor(tk.Text)
 			}
