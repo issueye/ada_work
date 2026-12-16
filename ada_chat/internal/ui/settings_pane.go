@@ -23,6 +23,7 @@ import (
 const (
 	settingsTabProfile = iota
 	settingsTabRobot
+	settingsTabSkillAudit
 	settingsTabInput
 	settingsTabOther
 	settingsTabPlugins
@@ -41,6 +42,7 @@ func (u *UI) settingsNav() []struct {
 	}{
 		{settingsTabProfile, "个人资料", lucide.User()},
 		{settingsTabRobot, "机器人", lucide.Bot()},
+		{settingsTabSkillAudit, "技能自检", lucide.ShieldCheck()},
 		{settingsTabInput, "外观与输入", lucide.Palette()},
 		{settingsTabOther, "其他", lucide.Settings()},
 	}
@@ -91,6 +93,8 @@ func (u *UI) generalPane(c *mui.Context) {
 						u.settingsProfileFields(c, f)
 					case settingsTabRobot:
 						u.settingsRobotFields(c, f)
+					case settingsTabSkillAudit:
+						u.settingsSkillAuditFields(c, f)
 					case settingsTabInput:
 						u.settingsInputFields(c, f)
 					default:
@@ -168,6 +172,49 @@ func (u *UI) settingsRobotFields(c *mui.Context, f *form.Form[app.Prefs]) {
 				}).Label("无进展中断(分钟)")
 			})
 		})
+	})
+}
+
+// settingsSkillAuditFields 是「技能自检」:定期盘点回顾生成的技能,处理重复/过期。
+//
+// 开关与周期存在偏好里,保存后宿主会按新配置重启扫描循环;「立即自检」不等周期,
+// 用当前表单里的设置马上跑一次(失败或关闭都只影响这一次)。
+func (u *UI) settingsSkillAuditFields(c *mui.Context, f *form.Form[app.Prefs]) {
+	tk := theme.TokensOf(c)
+	form.Group(c, f, form.GroupProps{Title: "技能自检", Fixed: true}, func() {
+		form.Field(c, f, form.FieldProps{
+			Name: "skillaudit", Label: "定期自检",
+			Desc:  "盘点回顾生成的技能:完全重复的只留一个,近重复保守合并,长期未用的归档",
+			Value: !f.Values.SkillAuditOff,
+		}, func() {
+			choiceSwitch(c, &u.skillAuditOnDraft, "定期自检")
+		})
+		form.Field(c, f, form.FieldProps{
+			Name: "skillaudithours", Label: "检查周期(小时)",
+			Desc:  "默认 168(7 天);保存后重启扫描循环生效,日常建议不少于 24",
+			Value: u.skillAuditHoursDraft,
+		}, func() {
+			stretch(c, func() {
+				field.Input(c, &u.skillAuditHoursDraft, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: "168",
+				}).Label("检查周期(小时)")
+			})
+		})
+		form.Field(c, f, form.FieldProps{
+			Name: "skillauditdry", Label: "只报告",
+			Desc:  "打开后只写自检报告,不合并、不归档、不改任何技能文件",
+			Value: f.Values.SkillAuditDryRun,
+		}, func() {
+			choiceSwitch(c, &f.Values.SkillAuditDryRun, "只报告，不动文件")
+		})
+		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+			if action.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.runSkillAuditFromSettings(c)
+			}
+			mui.Text(c, "只处理回顾生成、未锁定、未被用户改过的技能;用户与角色技能只报告。").
+				FontSize(11).TextColor(tk.TextTertiary)
+		})
+		u.skillAuditSettingsSummary(c, tk)
 	})
 }
 

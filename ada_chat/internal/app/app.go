@@ -171,6 +171,12 @@ type Prefs struct {
 	ActiveProvider string `json:"activeProvider,omitempty"`
 	// ThinkingTags 是思考级别标签集合;模型编辑器里可以移除或新增。
 	ThinkingTags []string `json:"thinkingTags,omitempty"`
+	// SkillAuditOff 关闭技能定期自检(默认开启)。
+	SkillAuditOff bool `json:"skillAuditOff,omitempty"`
+	// SkillAuditIntervalHours 是自检周期(小时);0 表示用默认 168。
+	SkillAuditIntervalHours int `json:"skillAuditIntervalHours,omitempty"`
+	// SkillAuditDryRun 只写报告、不自动合并/归档。
+	SkillAuditDryRun bool `json:"skillAuditDryRun,omitempty"`
 }
 
 // ModelSpec 是供应商下的一个模型及其运行参数。
@@ -476,6 +482,10 @@ type App struct {
 	// schedMu/schedCache 缓存按工作区读到的定时任务清单(面板每帧读它)。
 	schedMu    sync.Mutex
 	schedCache map[string]schedEntry
+
+	// skillAuditLoop 是当前常驻自检循环;设置保存后可整体重启换周期。
+	skillAuditMu   sync.Mutex
+	skillAuditLoop *skillAuditLoop
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。

@@ -7,6 +7,21 @@
 
 ## 未发布
 
+### 新增：技能自检第四刀（界面、设置与归档区）
+
+- 能力栏技能条目显示来源（回顾/角色/用户/导入）与使用次数；带来源边车的技能可一键锁定，
+  锁定后自检只报告，不再自动合并/归档。
+- 设置页新增「技能自检」：定期自检开关、周期（小时）、「只报告」、立即自检与上次结果。
+  保存后宿主动态重启扫描循环；环境变量显式配置仍然优先。
+- 能力栏新增「技能自检」对话框：显示最近报告、发现、本次处理、跳过原因与归档区；
+  归档可恢复，「彻底删除」采用两段式确认。
+- 「立即自检」只盘点当前机器人的技能，避免点了自己的按钮却改动别的机器人；
+  后台循环改为等待 UI 线程快照后再扫描，修复窗口运行时可能扫 0 个机器人的问题。
+- 验证：`app.TestSkillAuditConfigFromPrefs`、`TestSkillAuditArchivesListsAndDeletes`、
+  `TestSkillInfoCarriesMeta`、`TestSetSkillLocked`、`TestRunSkillAuditForBotOnlyTouchesOne`、
+  `TestRunSkillAuditWaitsForUISnapshot`；`ui.TestSettingsSkillAudit*`、
+  `TestCapsSkillShowsOriginUsageAndLock`、`TestSkillAuditDialog*`。
+
 ### 新增：技能自检第三刀（近重复保守合并）
 
 - 近重复（正文 3-rune shingle Jaccard ≥0.80）且双方都是回顾生成、未改、未锁时执行合并：
@@ -14,7 +29,7 @@
   「## 自检合并补充」下，源技能归档；不丢任何独有内容。
 - 合并前先写保留者、再归档源技能；写失败不归档；合并后重算内容指纹并记录 `mergedFrom`，
   避免下次自检把同一对再合并一次。
-- 用户/角色/来源不明/改过的技能仍只报告；合并质量润色与界面在下一刀。
+- 用户/角色/来源不明/改过的技能仍只报告；合并质量润色留到后续，界面见第四刀。
 - 验证：`app.TestSkillAuditMergesNearDuplicate`。
 
 ### 新增：技能自检第二刀（确定性执行器 + 归档/恢复）

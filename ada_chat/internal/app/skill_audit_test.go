@@ -340,3 +340,181 @@ func TestSkillAuditConfigFromEnv(t *testing.T) {
 		t.Fatalf("环境变量没有生效: %+v", cfg)
 	}
 }
+
+// TestSkillAuditConfigFromPrefs 守住设置页:环境变量没设的项才用偏好,
+// 显式环境变量仍然优先。
+func TestSkillAuditConfigFromPrefs(t *testing.T) {
+	empty := func(string) string { return "" }
+	cfg := SkillAuditConfigFromPrefs(Prefs{
+		SkillAuditOff: true, SkillAuditIntervalHours: 24, SkillAuditDryRun: true,
+	}, empty)
+	if cfg.Enabled || cfg.Apply || cfg.Interval != 24*time.Hour {
+		t.Fatalf("偏好没有生效: %+v", cfg)
+	}
+
+	// 显式环境变量覆盖偏好:运维把自检关掉时,设置页不能把它打开。
+	env := func(k string) string {
+		switch k {
+		case "ADA_SKILL_AUDIT":
+			return "off"
+		case "ADA_SKILL_AUDIT_INTERVAL":
+			return "2h"
+		case "ADA_SKILL_AUDIT_APPLY":
+			return "off"
+		}
+		return ""
+	}
+	cfg = SkillAuditConfigFromPrefs(Prefs{SkillAuditIntervalHours: 24}, env)
+	if cfg.Enabled || cfg.Interval != 2*time.Hour || cfg.Apply {
+		t.Fatalf("环境变量应优先: %+v", cfg)
+	}
+}
+
+// TestSkillInfoCarriesMeta 守住能力面板需要的来源/使用次数/锁定:
+// 这些字段来自边车,不能被展示层再读一次文件。
+func TestSkillInfoCarriesMeta(t *testing.T) {
+	a, bot := auditApp(t)
+	createAuditSkill(t, a, "used-skill", SkillOriginRetrospect)
+	dir := filepath.Join(a.BotSkillDir(bot.ID), "used-skill")
+	meta, _, _ := ReadSkillMeta(dir)
+	meta.UsageCount = 4
+	meta.Locked = true
+	meta.LastUsedAt = time.Now().Add(-time.Hour)
+	if err := WriteSkillMeta(dir, meta); err != nil {
+		t.Fatal(err)
+	}
+	a.InvalidateSkills()
+	var got *SkillInfo
+	for _, s := range a.SkillsForBot(bot) {
+		if s.ID == "used-skill" {
+			s := s
+			got = &s
+		}
+	}
+	if got == nil {
+		t.Fatal("技能清单里应有 used-skill")
+	}
+	if !got.HasMeta || got.Origin != SkillOriginRetrospect || got.UsageCount != 4 || !got.Locked {
+		t.Fatalf("技能清单没有带上边车信息: %+v", got)
+	}
+}
+
+// TestSetSkillLocked 守住界面上的锁定动作:锁定后自检 entries 不再 eligible,
+// 没有边车的手写技能不提供锁定。
+func TestSetSkillLocked(t *testing.T) {
+	a, bot := auditApp(t)
+	createAuditSkill(t, a, "lock-me", SkillOriginRetrospect)
+	if err := a.SetSkillLocked(bot, SkillScopeBot, "lock-me", true); err != nil {
+		t.Fatalf("锁定失败: %v", err)
+	}
+	entries, _ := readSkillAuditEntries(a.BotSkillDir(bot.ID), time.Now(), DefaultSkillAuditConfig())
+	if len(entries) != 1 || !entries[0].Locked || skillAuditEligible(entries[0]) {
+		t.Fatalf("锁定后不应再符合自动处理条件: %+v", entries)
+	}
+	if err := a.SetSkillLocked(bot, SkillScopeBot, "lock-me", false); err != nil {
+		t.Fatalf("解锁失败: %v", err)
+	}
+	entries, _ = readSkillAuditEntries(a.BotSkillDir(bot.ID), time.Now(), DefaultSkillAuditConfig())
+	if entries[0].Locked {
+		t.Fatal("解锁后 Locked 应为 false")
+	}
+
+	// 手写技能没有边车:不应为了锁定往用户目录里写一个新文件。
+	manual := filepath.Join(a.BotSkillDir(bot.ID), "manual")
+	if err := os.MkdirAll(manual, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(manual, "SKILL.md"), []byte("---\nname: 手写\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetSkillLocked(bot, SkillScopeBot, "manual", true); err == nil {
+		t.Fatal("没有边车的技能应拒绝锁定")
+	}
+}
+
+// TestSkillAuditArchivesListsAndDeletes 守住归档区:能列出归档、解析 id 与时间,
+// 恢复/彻底删除只允许 .archive 下合法的一级目录。
+func TestSkillAuditArchivesListsAndDeletes(t *testing.T) {
+	a, _ := auditApp(t)
+	createAuditSkillNamed(t, a, "dup-a", "登录排查", SkillOriginRetrospect)
+	createAuditSkillNamed(t, a, "dup-b", "登录排查", SkillOriginRetrospect)
+	cfg := DefaultSkillAuditConfig()
+	cfg.Apply = true
+	reports := a.RunSkillAuditOnce(time.Now(), cfg)
+	if len(reports) != 1 || len(reports[0].Actions) != 1 {
+		t.Fatalf("应执行 1 个归档: %+v", reports)
+	}
+	act := reports[0].Actions[0]
+	archives := a.SkillAuditArchives(1)
+	if len(archives) != 1 {
+		t.Fatalf("应列出 1 个归档: %+v", archives)
+	}
+	got := archives[0]
+	if got.ID != act.ID || got.Archive != act.Archive || got.ArchivedAt.IsZero() {
+		t.Fatalf("归档信息不完整: %+v", got)
+	}
+	if got.Name != "登录排查" || got.Origin != SkillOriginRetrospect {
+		t.Fatalf("应能从归档里读出名称与来源: %+v", got)
+	}
+	// 最近报告可读:界面打开时不用再扫盘。
+	last, ok := a.SkillAuditLastReport(1)
+	if !ok || last.BotID != 1 || len(last.Actions) != 1 {
+		t.Fatalf("最近报告不可读: ok=%v report=%+v", ok, last)
+	}
+	if err := a.DeleteSkillArchive(1, got.Archive); err != nil {
+		t.Fatalf("彻底删除失败: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), ".archive", got.Archive)); !os.IsNotExist(err) {
+		t.Fatal("归档应已删除")
+	}
+	if err := a.DeleteSkillArchive(1, "../skills"); err == nil {
+		t.Fatal("应拒绝越界归档名")
+	}
+}
+
+// TestRunSkillAuditForBotOnlyTouchesOne 守住「立即自检」只动当前机器人。
+func TestRunSkillAuditForBotOnlyTouchesOne(t *testing.T) {
+	a := &App{Bots: []*Bot{
+		{ID: 1, Name: "甲", Workspace: t.TempDir()},
+		{ID: 2, Name: "乙", Workspace: t.TempDir()},
+	}}
+	a.Prefs.HomeRoot = t.TempDir()
+	createAuditSkillNamed(t, a, "one-a", "登录排查", SkillOriginRetrospect)
+	createAuditSkillNamed(t, a, "one-b", "登录排查", SkillOriginRetrospect)
+	// 机器人 2 也有一个重复技能,但它不该被机器人 1 的按钮处理。
+	for _, id := range []string{"two-a", "two-b"} {
+		res, err := a.CreateSkill(SkillCreateInput{
+			Name: "登录排查", ID: id, Description: "遇到同类问题时按步骤排查", Body: auditBody,
+			Origin: SkillOriginRetrospect, Scope: SkillScopeBot, BotID: 2,
+		})
+		if err != nil || len(res.Written) != 1 {
+			t.Fatalf("创建机器人 2 的技能 %s 失败: %v %+v", id, err, res)
+		}
+	}
+	cfg := DefaultSkillAuditConfig()
+	cfg.Apply = true
+	report, ok := a.RunSkillAuditForBot(1, time.Now(), cfg)
+	if !ok || report.BotID != 1 || len(report.Actions) != 1 {
+		t.Fatalf("机器人 1 应只处理自己的重复: ok=%v report=%+v", ok, report)
+	}
+	for _, id := range []string{"two-a", "two-b"} {
+		if _, err := os.Stat(filepath.Join(a.BotSkillDir(2), id, "SKILL.md")); err != nil {
+			t.Fatalf("机器人 2 的技能 %s 不应被动: %v", id, err)
+		}
+	}
+}
+
+// TestRunSkillAuditWaitsForUISnapshot 守住窗口运行时的关键点:机器人列表在
+// UI 线程独占,后台循环必须等快照真正执行完,否则这一轮会扫 0 个机器人。
+func TestRunSkillAuditWaitsForUISnapshot(t *testing.T) {
+	a, _ := auditApp(t)
+	createAuditSkill(t, a, "async-a", SkillOriginRetrospect)
+	// 模拟窗口:dispatch 是异步投递,不是当场执行。
+	a.SetDispatch(func(fn func()) { go fn() })
+	cfg := DefaultSkillAuditConfig()
+	cfg.Apply = false
+	reports := a.RunSkillAuditOnce(time.Now(), cfg)
+	if len(reports) != 1 || reports[0].BotID != 1 || reports[0].Total != 1 {
+		t.Fatalf("异步 dispatch 下应等到快照再扫描: %+v", reports)
+	}
+}

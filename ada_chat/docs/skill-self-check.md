@@ -1,7 +1,7 @@
 # 机器人技能定期自检（skill self-check）
 
-> 状态：**前三刀已落地**（来源边车 + 使用记录 + 确定性执行器 + 近重复保守合并）。
-> 模型润色/界面在下一刀，见 §13。
+> 状态：**前四刀已落地**（来源边车 + 使用记录 + 确定性执行器 + 近重复保守合并 + 界面）。
+> 模型润色合并文案仍在后续，见 §13。
 > 相关：[retrospect.md](../../ada_go/docs/retrospect.md)（技能生成）、
 > [tool-skill-helper.md](../../ada_go/docs/tool-skill-helper.md)（技能读取/扫描）、
 > [team-leader-watch.md](team-leader-watch.md)（宿主内常驻循环的同类形态）。
@@ -177,11 +177,14 @@
    报告中记录每一步，可人工按报告恢复。
 6. **审计**：所有动作写 JSONL，包含动作前后 id、原因、模型输出摘要，不含密钥。
 
-## 9. 界面
+## 9. 界面（已实现）
 
-- 设置页「技能自检」：开关、周期（7/14/30 天）、「立即自检」、上次结果。
-- 机器人详情/技能页：技能列表显示来源标记（回顾/角色/用户）、使用次数、`locked` 开关。
-- 自检结果卡片：合并 N 个、归档 N 个、跳过原因；列出「归档区」与「恢复」/「彻底删除」。
+- 设置页「技能自检」：开关、周期（小时，默认 168）、「只报告」开关、「立即自检」、上次结果；
+  保存后宿主按新配置重启扫描循环，不必重启应用。
+- 能力栏技能列表：显示来源标记（回顾/角色/用户/导入）、使用次数；有来源边车的技能可一键
+  `locked`，锁定后自检只报告、不再自动合并/归档。
+- 自检对话框（能力栏标题的盾牌图标）：最近一次报告、发现、本次处理、跳过原因，
+  以及「归档区」；归档可恢复，彻底删除采用两段式确认。
 - 所有自动动作默认**不弹确认**（都是可恢复的归档）；物理删除必须确认。
 
 ## 10. 实施拆分
@@ -237,14 +240,23 @@
 | 确定性执行器：完全相同保留一个、其余归档 | ✅ | `skill_audit.go` `applySkillAuditActions` |
 | 过期归档、`.archive` 恢复、30 天保留期清理 | ✅ | `archiveSkill`、`RestoreSkillArchive`、`purgeSkillArchives` |
 | 近重复保守合并：保留者吸收源独有步骤，源归档，`mergedFrom` 记录 | ✅ | `mergeSkillInto` |
-| 模型润色合并结果与界面（设置页/归档区） | ⏳ 下一刀 | — |
+| 设置页：开关/周期/只报告/立即自检/上次结果；保存后重启扫描循环 | ✅ | `internal/ui/settings_pane.go`、`skill_audit.go` `ReloadSkillAuditLoop` |
+| 能力栏：来源/使用次数/`locked` 开关（只对带边车的技能） | ✅ | `internal/ui/caps.go`、`App.SetSkillLocked` |
+| 自检对话框：发现/动作/跳过原因/归档区；恢复与两段式彻底删除 | ✅ | `internal/ui/skill_audit_dialog.go` |
+| 「立即自检」只盘点当前机器人，不误动别的机器人 | ✅ | `App.RunSkillAuditForBot` |
+| 模型润色合并结果 | ⏳ 后续 | — |
 
 配置：`ADA_SKILL_AUDIT=off`、`ADA_SKILL_AUDIT_INTERVAL`（默认 `168h`）、
 `ADA_SKILL_AUDIT_STALE`（默认 `4320h`）、`ADA_SKILL_AUDIT_APPLY=off`（只写报告）、
-`ADA_SKILL_AUDIT_RETENTION`（归档保留期，默认 `720h`）。
+`ADA_SKILL_AUDIT_RETENTION`（归档保留期，默认 `720h`）。设置页的开关/周期/只报告
+在没有对应环境变量时生效；显式环境变量始终优先。
 
 测试：`app.TestCreateSkillWritesOriginMeta`、`TestSkillAuditExactDuplicate`、
 `TestSkillAuditNearDuplicate`、`TestSkillAuditStale`、`TestRunSkillAuditWritesReport`、
 `TestSkillAuditAppliesExactDuplicate`、`TestSkillAuditAppliesStaleAndPurge`、
-`TestSkillAuditProtectedNotApplied`；
+`TestSkillAuditProtectedNotApplied`、`TestSkillAuditMergesNearDuplicate`、
+`TestSkillAuditConfigFromPrefs`、`TestSkillAuditArchivesListsAndDeletes`、
+`TestSkillInfoCarriesMeta`、`TestSetSkillLocked`、`TestRunSkillAuditForBotOnlyTouchesOne`；
+`ui.TestSettingsSkillAudit*`、`TestCapsSkillShowsOriginUsageAndLock`、
+`TestSkillAuditDialog*`；
 `bridge.TestSkillHelper*`（元数据不泄漏）。

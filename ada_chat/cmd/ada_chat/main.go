@@ -66,8 +66,8 @@ func main() {
 	// 项目组 leader 后台监听:定期扫描运行中任务,把跑偏/停滞提醒推进 leader 会话。
 	// 默认开启;ADA_TEAM_WATCH=off 或 ADA_TEAM_WATCH_STEER=hint|warning 见 team_watch.go。
 	stopTeamWatch := state.StartTeamWatchLoop(app.TeamWatchConfigFromEnv(os.Getenv))
-	// 技能定期自检:盘点回顾生成的技能,先只写报告(dry-run),不自动改文件。
-	stopSkillAudit := state.StartSkillAuditLoop(app.SkillAuditConfigFromEnv(os.Getenv))
+	// 技能定期自检:盘点回顾生成的技能;设置页可关闭、改周期或只报告。
+	state.ReloadSkillAuditLoop(state.SkillAuditConfig())
 
 	// 插件宿主(可选):没有插件时界面不变;单个插件失败只记日志。
 	// 搜索根只解析一次:New 用它们读安装索引(index.json)决定信任来源,LoadRoots 用它们找插件。
@@ -108,7 +108,7 @@ func main() {
 	desk.stopTray()
 	stopSchedules()
 	stopTeamWatch()
-	stopSkillAudit()
+	state.StopSkillAuditLoop()
 	if host != nil {
 		host.Stop()
 	}

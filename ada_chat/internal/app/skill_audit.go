@@ -110,6 +110,36 @@ func SkillAuditConfigFromEnv(getenv func(string) string) SkillAuditConfig {
 	return cfg.normalize()
 }
 
+// SkillAuditConfigFromPrefs 合并设置页偏好与环境变量。
+//
+// 环境变量是部署层的显式覆盖:只要它设置了某一项,就以它为准;
+// 没设置的项才看用户在设置里保存的偏好。这样运维仍能一键关闭自检,
+// 而普通用户改周期不用改环境变量。
+func SkillAuditConfigFromPrefs(p Prefs, getenv func(string) string) SkillAuditConfig {
+	cfg := SkillAuditConfigFromEnv(getenv)
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
+	if strings.TrimSpace(getenv("ADA_SKILL_AUDIT")) == "" && p.SkillAuditOff {
+		cfg.Enabled = false
+	}
+	if strings.TrimSpace(getenv("ADA_SKILL_AUDIT_INTERVAL")) == "" && p.SkillAuditIntervalHours > 0 {
+		cfg.Interval = time.Duration(p.SkillAuditIntervalHours) * time.Hour
+	}
+	if strings.TrimSpace(getenv("ADA_SKILL_AUDIT_APPLY")) == "" && p.SkillAuditDryRun {
+		cfg.Apply = false
+	}
+	return cfg.normalize()
+}
+
+// SkillAuditConfig 返回当前设置对应的自检策略。
+func (a *App) SkillAuditConfig() SkillAuditConfig {
+	if a == nil {
+		return DefaultSkillAuditConfig()
+	}
+	return SkillAuditConfigFromPrefs(a.Prefs, os.Getenv)
+}
+
 func (c SkillAuditConfig) normalize() SkillAuditConfig {
 	if c.Interval <= 0 {
 		c.Interval = DefaultSkillAuditInterval
@@ -177,27 +207,65 @@ type SkillAuditReport struct {
 	entries []SkillAuditEntry
 }
 
+// skillAuditLoop 是一次常驻扫描循环的句柄;单独成类型是为了让重启时能认出
+// 「当前还是不是我」,避免旧循环的 stop 把新循环一起关掉。
+type skillAuditLoop struct {
+	stop chan struct{}
+	once sync.Once
+}
+
+func (l *skillAuditLoop) close() {
+	l.once.Do(func() { close(l.stop) })
+}
+
+// StopSkillAuditLoop 停掉当前常驻自检循环;没有循环时是空操作。
+func (a *App) StopSkillAuditLoop() {
+	a.skillAuditMu.Lock()
+	loop := a.skillAuditLoop
+	a.skillAuditLoop = nil
+	a.skillAuditMu.Unlock()
+	if loop != nil {
+		loop.close()
+	}
+}
+
+// ReloadSkillAuditLoop 按新配置重启常驻循环;关闭时只停旧循环。
+func (a *App) ReloadSkillAuditLoop(cfg SkillAuditConfig) {
+	a.StartSkillAuditLoop(cfg)
+}
+
 // StartSkillAuditLoop 启动常驻自检循环;Apply=false 时只写报告,true 时执行安全动作。
+// 重复调用会先停掉上一次,返回的 stop 同时负责清空 App 上的句柄。
 func (a *App) StartSkillAuditLoop(cfg SkillAuditConfig) func() {
 	cfg = cfg.normalize()
+	a.StopSkillAuditLoop()
 	if !cfg.Enabled {
 		return func() {}
 	}
-	stop := make(chan struct{})
-	var once sync.Once
+	loop := &skillAuditLoop{stop: make(chan struct{})}
+	a.skillAuditMu.Lock()
+	a.skillAuditLoop = loop
+	a.skillAuditMu.Unlock()
 	go func() {
 		ticker := time.NewTicker(cfg.Interval)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-stop:
+			case <-loop.stop:
 				return
 			case now := <-ticker.C:
 				a.RunSkillAuditOnce(now, cfg)
 			}
 		}
 	}()
-	return func() { once.Do(func() { close(stop) }) }
+	return func() {
+		loop.close()
+		a.skillAuditMu.Lock()
+		if a.skillAuditLoop == loop {
+			a.skillAuditLoop = nil
+		}
+		a.skillAuditMu.Unlock()
+	}
 }
 
 // RunSkillAuditOnce 立即盘点所有机器人、按配置执行安全动作并写报告;返回报告副本。
@@ -213,7 +281,9 @@ func (a *App) RunSkillAuditOnce(now time.Time, cfg SkillAuditConfig) []SkillAudi
 	}
 	var targets []target
 	// 机器人列表由 UI 线程独占,先取快照;文件扫描与写报告都在快照上做。
-	a.apply(func() {
+	// 这里用 OnUI 而不是异步 apply:拿到真正执行完的列表再开始扫,
+	// 否则窗口运行时闭包还在排队,本轮会「扫 0 个机器人」。
+	if !a.OnUI(func() {
 		for _, b := range a.Bots {
 			if b == nil {
 				continue
@@ -224,29 +294,56 @@ func (a *App) RunSkillAuditOnce(now time.Time, cfg SkillAuditConfig) []SkillAudi
 			}
 			targets = append(targets, target{id: b.ID, home: a.BotHome(b.ID), dir: dir})
 		}
-	})
+	}) {
+		return nil
+	}
 	var reports []SkillAuditReport
 	for _, t := range targets {
-		report, err := scanSkillAudit(t.id, t.dir, now, cfg)
-		if err != nil {
-			continue
-		}
-		if cfg.Apply {
-			actions, skipped := a.applySkillAuditActions(t.id, report, now)
-			report.Actions = actions
-			report.Skipped = append(report.Skipped, skipped...)
-			if len(report.Actions) > 0 {
-				a.InvalidateSkills()
-			}
-			purgeSkillArchives(t.dir, now, cfg.ArchiveRetention)
-		}
-		if err := writeSkillAuditReport(t.home, report); err != nil {
-			// 报告写失败不阻塞其它机器人;下一次再写。
+		report, ok := a.runSkillAuditTarget(t.id, t.home, t.dir, now, cfg)
+		if !ok {
 			continue
 		}
 		reports = append(reports, report)
 	}
 	return reports
+}
+
+// RunSkillAuditForBot 只盘点一个机器人;界面上的「立即自检」走这里,
+// 避免用户点自己机器人的按钮却改动了别的机器人。
+func (a *App) RunSkillAuditForBot(botID int, now time.Time, cfg SkillAuditConfig) (SkillAuditReport, bool) {
+	cfg = cfg.normalize()
+	if !cfg.Enabled || a == nil || botID <= 0 {
+		return SkillAuditReport{}, false
+	}
+	// 只按 botID 算家目录,不需要机器人列表,所以可以从 UI 线程直接调用。
+	// 若在这里再走 OnUI 会等待当前 UI 帧,窗口运行时正好把自己锁死。
+	home, dir := a.BotHome(botID), a.BotSkillDir(botID)
+	if strings.TrimSpace(dir) == "" {
+		return SkillAuditReport{}, false
+	}
+	return a.runSkillAuditTarget(botID, home, dir, now, cfg)
+}
+
+// runSkillAuditTarget 是单个机器人的一次完整自检:盘点、可选执行、写报告。
+func (a *App) runSkillAuditTarget(botID int, home, dir string, now time.Time, cfg SkillAuditConfig) (SkillAuditReport, bool) {
+	report, err := scanSkillAudit(botID, dir, now, cfg)
+	if err != nil {
+		return SkillAuditReport{}, false
+	}
+	if cfg.Apply {
+		actions, skipped := a.applySkillAuditActions(botID, report, now)
+		report.Actions = actions
+		report.Skipped = append(report.Skipped, skipped...)
+		if len(report.Actions) > 0 {
+			a.InvalidateSkills()
+		}
+		purgeSkillArchives(dir, now, cfg.ArchiveRetention)
+	}
+	if err := writeSkillAuditReport(home, report); err != nil {
+		// 报告写失败不阻塞其它机器人;下一次再写。
+		return SkillAuditReport{}, false
+	}
+	return report, true
 }
 
 // scanSkillAudit 盘点一个技能目录并生成报告(纯函数,不写文件)。
@@ -776,4 +873,164 @@ func purgeSkillArchives(dir string, now time.Time, retention time.Duration) {
 		}
 		_ = os.RemoveAll(filepath.Join(archiveRoot, name))
 	}
+}
+
+// SkillAuditLastReport 读取某个机器人最近一次自检报告;没有跑过时 found=false。
+func (a *App) SkillAuditLastReport(botID int) (SkillAuditReport, bool) {
+	if a == nil || botID <= 0 {
+		return SkillAuditReport{}, false
+	}
+	data, err := os.ReadFile(filepath.Join(a.BotDataDir(botID), "skill-audit.json"))
+	if err != nil {
+		return SkillAuditReport{}, false
+	}
+	var report SkillAuditReport
+	if err := json.Unmarshal(data, &report); err != nil {
+		return SkillAuditReport{}, false
+	}
+	return report, true
+}
+
+// SkillArchiveInfo 是归档区里的一项,供界面列出与恢复。
+type SkillArchiveInfo struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	Archive     string    `json:"archive"`
+	Origin      string    `json:"origin"`
+	Locked      bool      `json:"locked,omitempty"`
+	ArchivedAt  time.Time `json:"archivedAt"`
+}
+
+// SkillAuditArchives 列出某个机器人技能目录下的归档(按时间从新到旧)。
+func (a *App) SkillAuditArchives(botID int) []SkillArchiveInfo {
+	if a == nil || botID <= 0 {
+		return nil
+	}
+	root := a.BotSkillDir(botID)
+	if strings.TrimSpace(root) == "" {
+		return nil
+	}
+	archiveRoot := filepath.Join(root, ".archive")
+	entries, err := os.ReadDir(archiveRoot)
+	if err != nil {
+		return nil
+	}
+	out := make([]SkillArchiveInfo, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		archive := e.Name()
+		id, at, ok := parseSkillArchiveName(archive, time.Now().Location())
+		if !ok {
+			continue
+		}
+		info := SkillArchiveInfo{ID: id, Archive: archive, ArchivedAt: at, Origin: SkillOriginUnknown}
+		if skill, found := readSkill(filepath.Join(archiveRoot, archive), id); found {
+			info.Name, info.Description = skill.Name, skill.Description
+			if skill.HasMeta {
+				info.Origin, info.Locked = skill.Origin, skill.Locked
+			}
+		}
+		if info.Name == "" {
+			info.Name = id
+		}
+		out = append(out, info)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].ArchivedAt.Equal(out[j].ArchivedAt) {
+			return out[i].ArchivedAt.After(out[j].ArchivedAt)
+		}
+		return out[i].Archive < out[j].Archive
+	})
+	return out
+}
+
+// DeleteSkillArchive 彻底删除一个归档目录(不可恢复);只允许 .archive 下的一级目录。
+func (a *App) DeleteSkillArchive(botID int, archive string) error {
+	root := a.BotSkillDir(botID)
+	if strings.TrimSpace(root) == "" {
+		return fmt.Errorf("机器人 #%d 没有技能家目录", botID)
+	}
+	if !validSkillArchiveName(archive) {
+		return fmt.Errorf("归档名非法: %q", archive)
+	}
+	path := filepath.Join(root, ".archive", archive)
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("归档 %s 不存在", archive)
+	}
+	if err := os.RemoveAll(path); err != nil {
+		return fmt.Errorf("删除归档失败: %w", err)
+	}
+	return nil
+}
+
+func validSkillArchiveName(name string) bool {
+	if name == "" || name != filepath.Base(name) || strings.ContainsAny(name, `/\`) || name == "." {
+		return false
+	}
+	idx := skillAuditStampPattern.FindStringIndex(name)
+	return idx != nil && idx[0] > 1
+}
+
+// parseSkillArchiveName 从 <id>-<时间戳>[-N] 里拆出技能 id 与归档时间。
+func parseSkillArchiveName(name string, loc *time.Location) (string, time.Time, bool) {
+	if !validSkillArchiveName(name) {
+		return "", time.Time{}, false
+	}
+	idx := skillAuditStampPattern.FindStringIndex(name)
+	if idx == nil {
+		return "", time.Time{}, false
+	}
+	id := strings.TrimSuffix(name[:idx[0]], "-")
+	if id == "" || !skillAuditIDPattern.MatchString(id) {
+		return "", time.Time{}, false
+	}
+	at, err := time.ParseInLocation("20060102T150405", name[idx[0]:idx[1]], loc)
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	return id, at, true
+}
+
+// SetSkillLocked 锁定/解锁一个有来源边车的技能。
+//
+// 锁定后自检不会再自动合并或归档它;没有边车的旧技能不提供这个动作,
+// 否则一次点击就要给用户手写的目录里塞一个新文件。
+func (a *App) SetSkillLocked(b *Bot, scope, id string, locked bool) error {
+	if b == nil {
+		return fmt.Errorf("没有机器人")
+	}
+	if id == "" || id != filepath.Base(id) || strings.ContainsAny(id, `/\`) || id == "." {
+		return fmt.Errorf("技能 id 非法: %q", id)
+	}
+	dir := ""
+	for _, root := range a.SkillDirs(a.EffectiveWorkspace(b), b.ID) {
+		if root.scope != scope {
+			continue
+		}
+		target := filepath.Join(root.dir, id)
+		if info, err := os.Stat(target); err == nil && info.IsDir() {
+			dir = target
+			break
+		}
+	}
+	if dir == "" {
+		return fmt.Errorf("技能 %s 不存在", id)
+	}
+	meta, found, err := ReadSkillMeta(dir)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("技能 %s 没有来源边车,不支持锁定", id)
+	}
+	meta.Locked = locked
+	if err := WriteSkillMeta(dir, meta); err != nil {
+		return err
+	}
+	a.InvalidateSkills()
+	return nil
 }

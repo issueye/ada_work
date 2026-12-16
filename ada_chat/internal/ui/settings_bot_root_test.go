@@ -28,6 +28,7 @@ func settingsApp(t *testing.T) (*UI, *app.App, string) {
 	a.Prefs.Name = "老王"
 	u := New(a)
 	u.openSettings()
+	t.Cleanup(a.StopSkillAuditLoop)
 	return u, a, dir
 }
 

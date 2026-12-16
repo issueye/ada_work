@@ -130,6 +130,11 @@ func (u *UI) openSettings() {
 	if m := u.App.Prefs.TurnIdleMinutes; m > 0 {
 		u.idleDraft = strconv.Itoa(m)
 	}
+	u.skillAuditOnDraft = !u.App.Prefs.SkillAuditOff
+	u.skillAuditHoursDraft = "168"
+	if h := u.App.Prefs.SkillAuditIntervalHours; h > 0 {
+		u.skillAuditHoursDraft = strconv.Itoa(h)
+	}
 	u.showKey = false
 	u.userMenu = false
 	u.agentUp, u.providerUp = false, false
