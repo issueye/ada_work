@@ -125,16 +125,17 @@ type UI struct {
 	teamRemoveNames []string
 	teamRemoveApply func(*mui.Context)
 	// 任务板弹窗：团队行右键打开。
-	teamBoardUp     bool
-	teamBoardID     int
-	teamDeleteUp    bool
-	teamDeleteID    int
-	teamOverviewUp  bool
-	teamOverviewID  int
-	teamOverviewTab int
-	contextUp       bool
-	contextDraft    string
-	contextErr      string
+	teamBoardUp  bool
+	teamBoardID  int
+	teamDeleteUp bool
+	teamDeleteID int
+	// teamOverviewPage 表示团队汇总占用右侧主区；它不是弹窗，侧栏仍然可用。
+	teamOverviewPage bool
+	teamOverviewID   int
+	teamOverviewTab  int
+	contextUp        bool
+	contextDraft     string
+	contextErr       string
 
 	// 插件列表页:桌面与机器人插件合并成一张表,带启用/停用开关。
 	//
@@ -309,6 +310,7 @@ func (u *UI) SelectConversation(id int) {
 	}
 	u.memoryPage = false
 	u.pluginListPage = false
+	u.teamOverviewPage = false
 	if u.Plugins != nil {
 		u.Plugins.ClosePage()
 	}
@@ -361,6 +363,11 @@ func (u *UI) Root(c *mui.Context) {
 				u.memoryPageView(c, tk)
 				return
 			}
+			// 团队汇总和记忆/插件列表一样占主区，不盖成弹窗：侧栏仍能切换会话。
+			if u.teamOverviewPage {
+				u.teamOverviewPageView(c, tk)
+				return
+			}
 			// 整页槽位:有插件占着 page.main 时,主区换它的页;否则是对话。
 			// 侧栏一直保留——用户要能随时切机器人/会话,而不是被锁在一页里。
 			if u.pluginPage(c) {
@@ -373,10 +380,6 @@ func (u *UI) Root(c *mui.Context) {
 		u.providerDialog(c)
 		u.renameDialog(c)
 		u.deleteDialog(c)
-		// 团队页要画在机器人/项目组弹窗下面：从这些弹窗里点「创建组员」或
-		// 建完空组时，团队页立刻打开，但旧弹窗还有 160ms 的关闭动画；
-		// 画在上面会让团队页「闪」出来盖住正在淡出的弹窗。
-		u.teamOverviewDialog(c)
 		u.botDialog(c)
 		u.teamDialog(c)
 		u.teamRemoveDialog(c)

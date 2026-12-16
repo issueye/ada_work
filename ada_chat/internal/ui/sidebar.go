@@ -147,7 +147,8 @@ func (u *UI) sessionGroupsBlock(c *mui.Context, tk *theme.Tokens, groups []sessi
 		mui.Column(c).Gap(2).AlignSelf(mui.Stretch).Padding(0, 0, 0, indent).Children(func() {
 			for _, s := range g.items {
 				if u.sessionRow(c, tk, s, keyOf(s.ID) == active) {
-					u.App.SelectSession(s.ID)
+					// 走统一的切会话入口:主区停在团队汇总/记忆/插件页时也能直接回对话。
+					u.SelectConversation(s.ID)
 				}
 			}
 		})

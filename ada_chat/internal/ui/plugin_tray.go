@@ -278,6 +278,7 @@ func (u *UI) enterPlugin(c *mui.Context, p adat.PluginInfo) {
 			})
 			return
 		}
+		u.teamOverviewPage = false
 	case hasContribution(p, plugins.SlotDrawerRight):
 		u.pluginTrayUp = false
 		if !u.Plugins.OpenDrawer(p.ID) {

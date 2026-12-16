@@ -75,8 +75,9 @@ func teamItemPriorityTag(priority string) display.TagColor {
 	}
 }
 
-// teamItemPane 画「需求」或「问题」一页；列表按登记时间倒序，滚动区高度与任务页一致。
-func (u *UI) teamItemPane(c *mui.Context, tk *theme.Tokens, team *app.Team, kind string) {
+// teamItemPane 画「需求」或「问题」一页；列表按登记时间倒序。
+// scrollHeight > 0 时列表自己滚动；主区汇总页传 0，由外层唯一的 Scroll 滚动。
+func (u *UI) teamItemPane(c *mui.Context, tk *theme.Tokens, team *app.Team, kind string, scrollHeight float32) {
 	items, err := u.App.TeamItemList(team.ID, kind, "", "", 200)
 	if err != nil {
 		mui.Text(c, err.Error()).FontSize(12).TextColor(tk.Error)
@@ -107,13 +108,18 @@ func (u *UI) teamItemPane(c *mui.Context, tk *theme.Tokens, team *app.Team, kind
 		"；leader 先用 team_item_add 登记，再用 team_assign 的 itemId 关联任务。", display.TextProps{
 		Type: display.TextSecondary, FontSize: 11,
 	})
-	mui.Scroll(c).Height(380).Children(func() {
+	draw := func() {
 		mui.Column(c).Gap(8).Padding(0, 2, 0, 0).Children(func() {
 			for _, it := range items {
 				u.teamItemCard(c, tk, team, it)
 			}
 		})
-	})
+	}
+	if scrollHeight > 0 {
+		mui.Scroll(c).Height(scrollHeight).Children(draw)
+	} else {
+		draw()
+	}
 }
 
 func (u *UI) teamItemCard(c *mui.Context, tk *theme.Tokens, team *app.Team, it *app.TeamItem) {

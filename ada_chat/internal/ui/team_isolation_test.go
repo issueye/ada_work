@@ -144,7 +144,7 @@ func TestTeamEditKeepsSharedIsolation(t *testing.T) {
 	}
 
 	// 概览用给人看的名字,而不是裸的 copy/shared。
-	u.teamOverviewUp = true
+	u.teamOverviewPage = true
 	u.teamOverviewID = tm.ID
 	tt.Frame()
 	dialogFrame(tt)

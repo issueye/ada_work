@@ -120,7 +120,7 @@ func TestCreateTeamWithoutBotsThenCreateMember(t *testing.T) {
 	}
 	tt.Advance(50 * time.Millisecond)
 	tt.Frame()
-	if u.teamOverviewUp {
+	if u.teamOverviewPage {
 		t.Fatal("退场动画结束前不应打开团队页")
 	}
 	tt.Advance(300 * time.Millisecond)
@@ -133,7 +133,7 @@ func TestCreateTeamWithoutBotsThenCreateMember(t *testing.T) {
 	if len(team.Members) != 0 || team.LeaderID != 0 {
 		t.Fatalf("先建组应得到空组: %+v", team)
 	}
-	if !u.teamOverviewUp {
+	if !u.teamOverviewPage {
 		t.Fatal("空组创建后应打开团队页")
 	}
 	if _, ok := tt.Find("还没有组员"); !ok {
@@ -181,7 +181,7 @@ func TestCreateTeamWithoutBotsThenCreateMember(t *testing.T) {
 	if bot.TeamID != team.ID {
 		t.Fatalf("组员的 TeamID 没写: %+v", bot)
 	}
-	if !u.teamOverviewUp {
+	if !u.teamOverviewPage {
 		t.Fatal("保存组员后应回到团队页")
 	}
 	if _, ok := tt.Find("还没有组员"); ok {
@@ -243,8 +243,8 @@ func TestTeamMemberCancelKeepsOverview(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.botUp || !u.teamOverviewUp {
-		t.Fatalf("组员表单应叠在团队页上面: botUp=%v overview=%v", u.botUp, u.teamOverviewUp)
+	if !u.botUp || !u.teamOverviewPage {
+		t.Fatalf("组员表单应叠在团队页上面: botUp=%v overview=%v", u.botUp, u.teamOverviewPage)
 	}
 	if err := tt.Click("取消"); err != nil {
 		t.Fatalf("取消组员表单失败: %v", err)
@@ -254,7 +254,7 @@ func TestTeamMemberCancelKeepsOverview(t *testing.T) {
 	if u.botUp {
 		t.Fatal("取消后组员表单应关闭")
 	}
-	if !u.teamOverviewUp {
+	if !u.teamOverviewPage {
 		t.Fatal("取消后应回到团队页")
 	}
 }
@@ -371,14 +371,17 @@ func TestTeamOverviewShowsMembersMemoryTasks(t *testing.T) {
 	if _, err := a.TeamMemoryAdd(tm.ID, 1, "登录页错误码统一用 4xxx", []string{"决策"}, true, ""); err != nil {
 		t.Fatal(err)
 	}
+	a.Tasks = append(a.Tasks, &app.TeamTask{
+		ID: 41, TeamID: tm.ID, BotID: 2, Title: "汇总页里的任务", Status: app.TeamTaskDone,
+	})
 	u := New(a)
-	u.teamOverviewUp = true
+	u.teamOverviewPage = true
 	u.teamOverviewID = tm.ID
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("团队 · 前端组"); !ok {
+	if _, ok := tt.Find("团队汇总 · 前端组"); !ok {
 		t.Fatal("应显示团队概览")
 	}
 	teamShot(t, tt, "team-overview.png")
@@ -393,6 +396,13 @@ func TestTeamOverviewShowsMembersMemoryTasks(t *testing.T) {
 		t.Fatal("记忆页应显示记录")
 	}
 	teamShot(t, tt, "team-overview-memory.png")
+	if err := tt.Click("任务"); err != nil {
+		t.Fatalf("点任务失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("汇总页里的任务"); !ok {
+		t.Fatal("主区团队汇总的任务页应由外层滚动承载任务卡")
+	}
 }
 
 // TestTeamOverviewRegistersRequirementsAndIssues 守住项目组的「需求」「问题」两页：
@@ -420,7 +430,7 @@ func TestTeamOverviewRegistersRequirementsAndIssues(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := New(a)
-	u.teamOverviewUp = true
+	u.teamOverviewPage = true
 	u.teamOverviewID = tm.ID
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
@@ -507,25 +517,51 @@ func TestTeamSectionShowsSummaryAndLeaderChatEntry(t *testing.T) {
 		t.Fatalf("点项目组失败: %v", err)
 	}
 	tt.Frame()
-	if !u.teamOverviewUp || u.teamOverviewID != tm.ID {
-		t.Fatalf("点项目组应打开团队汇总: up=%v id=%d want=%d", u.teamOverviewUp, u.teamOverviewID, tm.ID)
+	if !u.teamOverviewPage || u.teamOverviewID != tm.ID {
+		t.Fatalf("点项目组应打开团队汇总: page=%v id=%d want=%d", u.teamOverviewPage, u.teamOverviewID, tm.ID)
 	}
 	if a.ActiveID == tm.SessionID {
 		t.Fatalf("点项目组不应直接切进 leader 会话: active=%d", a.ActiveID)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("团队 · 前端组"); !ok {
+	if _, ok := tt.Find("团队汇总 · 前端组"); !ok {
 		t.Fatal("应显示团队汇总界面")
 	}
 	if _, ok := tt.Find("打开 leader 会话"); !ok {
 		t.Fatal("团队汇总应保留进入 leader 会话的入口")
 	}
+	// 汇总在主区,不是会盖住侧栏的弹窗:返回按钮和侧栏会话都能立刻离开它。
+	if err := tt.Click("← 返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
+	}
+	tt.Frame()
+	if u.teamOverviewPage || a.ActiveID != 99 {
+		t.Fatalf("返回对话后应关闭汇总且保持原会话: page=%v active=%d", u.teamOverviewPage, a.ActiveID)
+	}
+	if err := tt.Click("前端组"); err != nil {
+		t.Fatalf("重新点项目组失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("普通会话"); err != nil {
+		t.Fatalf("汇总打开时点侧栏会话失败: %v", err)
+	}
+	tt.Frame()
+	if u.teamOverviewPage {
+		t.Fatal("从侧栏点会话应离开团队汇总回到对话")
+	}
+	if a.ActiveID != 99 {
+		t.Fatalf("侧栏会话应切回原会话: active=%d", a.ActiveID)
+	}
+	if err := tt.Click("前端组"); err != nil {
+		t.Fatalf("再次打开团队汇总失败: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("打开 leader 会话"); err != nil {
 		t.Fatalf("从汇总打开 leader 会话失败: %v", err)
 	}
 	tt.Frame()
-	if u.teamOverviewUp {
+	if u.teamOverviewPage {
 		t.Fatal("打开 leader 会话后应关闭团队汇总")
 	}
 	if a.ActiveID != tm.SessionID {

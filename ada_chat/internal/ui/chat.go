@@ -138,9 +138,7 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 	h.Trailing = func() {
 		if s.TeamID != 0 {
 			if action.Button(c, "团队", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.teamOverviewID = s.TeamID
-				u.teamOverviewTab = 0
-				u.teamOverviewUp = true
+				u.openTeamOverview(s.TeamID)
 			}
 			n := len(u.App.TeamTaskList(s.TeamID, "", 0))
 			if action.Button(c, "任务 "+strconv.Itoa(n), action.ButtonProps{Size: theme.Small}).Clicked() {

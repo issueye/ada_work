@@ -191,13 +191,20 @@ func (u *UI) flushDeferredDialog(c *mui.Context) {
 	c.Invalidate()
 }
 
-// openTeamOverview 打开团队汇总界面;点击项目组行、右键「团队概览」都走这里。
-// 它也是空组唯一能继续做事的地方(创建组员);有 leader 时概览页提供
-// 「打开 leader 会话」按钮，右键菜单也仍保留这条入口。
+// openTeamOverview 打开主区的团队汇总界面;点击项目组行、右键「团队概览」都走这里。
+// 它和记忆、插件列表一样占用右侧主区而不是弹窗;侧栏保持可用。
+// 空组也在这里「创建组员」；有 leader 时页头提供「打开 leader 会话」入口。
 func (u *UI) openTeamOverview(teamID int) {
 	u.teamOverviewID = teamID
 	u.teamOverviewTab = 0
-	u.teamOverviewUp = true
+	u.teamOverviewPage = true
+	// 同一块主区一次只画一页:从其它宿主页切过来时先收掉它们，返回对话时才不会
+	// 又落在一个被盖住的旧页面里。
+	u.memoryPage = false
+	u.pluginListPage = false
+	if u.Plugins != nil {
+		u.Plugins.ClosePage()
+	}
 }
 
 // openTeamLeaderChat 打开 leader 会话;组里还没有 leader(空组)时退到团队页,
@@ -210,6 +217,8 @@ func (u *UI) openTeamLeaderChat(t *app.Team) {
 		u.openTeamOverview(t.ID)
 		return
 	}
+	// 右键菜单同样走这里:从主区团队汇总进入对话时先离开汇总页。
+	u.teamOverviewPage = false
 	u.App.OpenTeamChat(t.ID)
 }
 
@@ -701,32 +710,55 @@ func (u *UI) teamDeleteDialog(c *mui.Context) {
 	})
 }
 
-// teamOverviewDialog 与 teamDialog 同理：关闭时仍然调用 Modal，让退场动画播完；
-// 从团队页打开「新建组员」时，团队页在下面淡出、表单在上面淡入，而不是直接闪出来。
-func (u *UI) teamOverviewDialog(c *mui.Context) {
-	tk := theme.TokensOf(c)
+// teamOverviewPageView 把团队汇总画在主区右侧;它不是弹窗，因此不盖住侧栏，
+// 也不会挡住聊天里的弹窗层级。页面自己在页头提供「返回对话」。
+func (u *UI) teamOverviewPageView(c *mui.Context, tk *theme.Tokens) {
+	// 删除项目组等操作可能在页面打开期间把它移走:回到对话，不画空白页。
 	team := u.App.TeamByID(u.teamOverviewID)
 	if team == nil {
-		u.teamOverviewUp = false
+		u.teamOverviewPage = false
+		u.chatPanel(c)
 		return
 	}
-	_ = feedback.Modal(c, &u.teamOverviewUp, feedback.ModalProps{
-		Title: "团队 · " + team.Name, Width: 760, NoFooter: true,
-	}, func() {
-		nav.Tabs(c, &u.teamOverviewTab, nav.TabsProps{
-			Variant: nav.TabsSquare, Size: theme.Small,
-			Items: []nav.TabItem{
-				{Label: "概览", Icon: lucide.ListChecks()},
-				{Label: "共享记忆", Icon: lucide.MessageSquare()},
-				{Label: "任务", Icon: lucide.ListChecks()},
-				{Label: "需求", Icon: lucide.ListTodo()},
-				{Label: "问题", Icon: lucide.Bug()},
-			},
-		}, func(i int) { u.teamOverviewPane(c, tk, team, i) })
+	mui.Column(c).Fill().Grow(1).Basis(0).MinWidth(0).MinHeight(0).Children(func() {
+		mui.Row(c).Shrink(0).Padding(16, 12, 16, 8).Gap(8).AlignItems(mui.Center).Children(func() {
+			mui.Icon(c, lucide.ListChecks()).FontSize(16).TextColor(tk.TextSecondary)
+			display.Text(c, "团队汇总 · "+team.Name, display.TextProps{Heading: 3})
+			mui.Spacer(c)
+			if team.LeaderID != 0 {
+				if action.Button(c, "打开 leader 会话", action.ButtonProps{Size: theme.Small}).Clicked() {
+					u.teamOverviewPage = false
+					u.openTeamLeaderChat(team)
+				}
+			}
+			if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				u.teamOverviewPage = false
+			}
+		})
+		mui.Column(c).Shrink(0).Padding(16, 0, 16, 8).Children(func() {
+			nav.Tabs(c, &u.teamOverviewTab, nav.TabsProps{
+				Variant: nav.TabsSquare, Size: theme.Small,
+				Items: []nav.TabItem{
+					{Label: "概览", Icon: lucide.ListChecks()},
+					{Label: "共享记忆", Icon: lucide.MessageSquare()},
+					{Label: "任务", Icon: lucide.ListChecks()},
+					{Label: "需求", Icon: lucide.ListTodo()},
+					{Label: "问题", Icon: lucide.Bug()},
+				},
+			}, nil) // 只画页签条；内容在下方唯一的 Scroll 里，避免和 Tabs 自己的面板重复。
+		})
+		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
+			mui.Column(c).Padding(16, 12, 16, 16).Children(func() {
+				u.teamOverviewPane(c, tk, team, u.teamOverviewTab, 0)
+			})
+		})
 	})
 }
 
-func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, tab int) {
+// teamOverviewPane 画当前标签页的内容。scrollHeight > 0 时内容自己滚(任务板弹窗
+// 沿用旧形态);主区的团队汇总传 0，由页面外层唯一一个 Scroll 滚动，避免嵌套滚动。
+func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, tab int, scrollHeight float32) {
 	switch tab {
 	case 1:
 		info, err := u.App.TeamMemoryList(team.ID, "", 100)
@@ -742,7 +774,7 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 			return
 		}
 		mui.Text(c, "共 "+strconv.Itoa(info.Count)+" 条；这里展示最近 100 条").FontSize(11).TextColor(tk.TextSecondary)
-		mui.Scroll(c).Height(380).Children(func() {
+		draw := func() {
 			mui.Column(c).Gap(6).Children(func() {
 				for _, r := range info.Records {
 					mui.Column(c).Gap(2).Padding(8, 10).Radius(tk.BorderRadiusSM).Background(tk.FillSecondary).Children(func() {
@@ -768,13 +800,18 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 					})
 				}
 			})
-		})
+		}
+		if scrollHeight > 0 {
+			mui.Scroll(c).Height(scrollHeight).Children(draw)
+		} else {
+			draw()
+		}
 	case 2:
-		u.teamTaskBoard(c, team, 380)
+		u.teamTaskBoard(c, team, scrollHeight)
 	case 3:
-		u.teamItemPane(c, tk, team, app.TeamItemRequirement)
+		u.teamItemPane(c, tk, team, app.TeamItemRequirement, scrollHeight)
 	case 4:
-		u.teamItemPane(c, tk, team, app.TeamItemIssue)
+		u.teamItemPane(c, tk, team, app.TeamItemIssue, scrollHeight)
 	default:
 		leader := u.App.BotByID(team.LeaderID)
 		leaderName := "未指定（第一个组员自动成为 leader）"
@@ -790,14 +827,6 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 			"成员数：" + strconv.Itoa(len(team.Members)),
 		}
 		mui.Column(c).Gap(6).Children(func() {
-			if team.LeaderID != 0 {
-				mui.Row(c).Justify(mui.End).Children(func() {
-					if action.Button(c, "打开 leader 会话", action.ButtonProps{Size: theme.Small}).Clicked() {
-						u.teamOverviewUp = false
-						u.openTeamLeaderChat(team)
-					}
-				})
-			}
 			for _, line := range rows {
 				mui.Text(c, line).FontSize(12).TextColor(tk.Text)
 			}

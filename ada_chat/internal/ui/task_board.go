@@ -43,7 +43,7 @@ func (u *UI) teamTaskBoard(c *mui.Context, team *app.Team, scrollHeight float32)
 	display.Text(c, "点击「查看」打开任务会话；任务由 leader 在 leader 会话里派发。", display.TextProps{
 		Type: display.TextSecondary, FontSize: 11,
 	})
-	mui.Scroll(c).Height(scrollHeight).Children(func() {
+	draw := func() {
 		mui.Column(c).Gap(12).Padding(0, 2, 0, 0).Children(func() {
 			for _, status := range teamTaskStatusOrder {
 				group := byStatus[status]
@@ -53,7 +53,12 @@ func (u *UI) teamTaskBoard(c *mui.Context, team *app.Team, scrollHeight float32)
 				u.teamTaskGroup(c, tk, team, status, group)
 			}
 		})
-	})
+	}
+	if scrollHeight > 0 {
+		mui.Scroll(c).Height(scrollHeight).Children(draw)
+	} else {
+		draw()
+	}
 }
 
 // teamTaskGroup 是一个状态分组：标题、数量与任务卡片。
@@ -138,7 +143,7 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 				}).Clicked() {
 					u.App.SelectSession(task.SessionID)
 					u.teamBoardUp = false
-					u.teamOverviewUp = false
+					u.teamOverviewPage = false
 				}
 			}
 		})

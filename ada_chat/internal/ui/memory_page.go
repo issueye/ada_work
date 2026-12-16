@@ -27,6 +27,7 @@ const memoryViewLimit = 300
 // openMemoryPage 打开记忆页并加载一次。
 func (u *UI) openMemoryPage() {
 	u.memoryPage = true
+	u.teamOverviewPage = false
 	u.userMenu = false
 	u.memQuery = ""
 	u.memScope = ""

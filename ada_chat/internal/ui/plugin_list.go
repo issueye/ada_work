@@ -67,6 +67,7 @@ type pluginRow struct {
 
 // openPluginList 打开插件列表页(整页,占主区)。
 func (u *UI) openPluginList() {
+	u.teamOverviewPage = false
 	u.userMenu = false
 	u.pluginTrayUp = false
 	u.settingsUp, u.agentUp, u.providerUp = false, false, false

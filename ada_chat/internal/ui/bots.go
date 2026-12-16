@@ -245,6 +245,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 		return
 	}
 	if row.Clicked() {
+		u.teamOverviewPage = false
 		u.App.OpenBotChat(b.ID)
 	}
 }
@@ -359,6 +360,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 
 // newBotSession 新开一条对话并切过去；runtime 侧会为它建独立的 agent session。
 func (u *UI) newBotSession(c *mui.Context, b *app.Bot) {
+	u.teamOverviewPage = false
 	if _, err := u.App.NewBotSession(b.ID); err != nil {
 		feedback.ShowToast(c, feedback.ToastProps{
 			Title: "新建会话失败", Description: err.Error(), Type: feedback.ToastError,
