@@ -50,7 +50,10 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 			"self": map[string]any{"botId": 1, "name": "小A", "role": "leader"},
 			"members": []map[string]any{
 				{"botId": 1, "name": "小A", "role": "leader", "state": "运行中", "permission": "workspace-write"},
-				{"botId": 2, "name": "小B", "role": "member", "state": "已停止", "permission": "read-only"},
+				{"botId": 2, "name": "小B", "role": "member", "state": "已停止", "permission": "read-only",
+					"sessions": []map[string]any{
+						{"id": 42, "title": "登录页排查", "preview": "上次聊到错误码", "taskId": 8, "taskStatus": "done"},
+					}},
 			},
 			"taskCounts": map[string]any{"running": 1, "done": 2},
 			"itemCounts": map[string]any{"requirement": 1, "issue": 2},
@@ -86,6 +89,9 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 		payload = map[string]any{
 			"id": 9, "botId": 2, "title": params["title"], "status": "done",
 			"sessionId": 5, "result": "已修复 src/login.tsx", "itemId": params["itemId"],
+		}
+		if reuse, ok := params["reuseSessionId"]; ok {
+			payload.(map[string]any)["reuseSessionId"] = reuse
 		}
 	case "team.progress":
 		payload = map[string]any{
@@ -222,7 +228,8 @@ func TestTSTeamHelperInfoAndMemory(t *testing.T) {
 	if info.Status != seamtools.StatusOK || !strings.Contains(teamText(info), "前端组") ||
 		!strings.Contains(teamText(info), "小B") || !strings.Contains(teamText(info), "共享记忆：2 条") ||
 		!strings.Contains(teamText(info), "running 1") ||
-		!strings.Contains(teamText(info), "需求登记：1 条 · 问题登记：2 条") {
+		!strings.Contains(teamText(info), "需求登记：1 条 · 问题登记：2 条") ||
+		!strings.Contains(teamText(info), "可复用会话") || !strings.Contains(teamText(info), "#42 登录页排查") {
 		t.Fatalf("team_info 结果不符: %+v", info)
 	}
 
@@ -328,13 +335,15 @@ func TestTSTeamHelperAssignTasksResultCancel(t *testing.T) {
 
 	assign := callTeam(t, reg, "team_assign", map[string]any{
 		"itemId": 17, "to": "小B", "title": "修复登录页", "brief": "统一错误码", "writeSet": []string{"src/**"},
+		"reuseSessionId": 42,
 	})
 	if assign.Status != seamtools.StatusOK || !strings.Contains(teamText(assign), "任务 #9") ||
 		!strings.Contains(teamText(assign), "已修复 src/login.tsx") {
 		t.Fatalf("assign 结果不符: %+v", assign)
 	}
 	if fake.method != "team.assign" || fake.params["to"] != "小B" ||
-		fake.params["wait"] != false || fake.params["writeSet"] == nil || fake.params["itemId"] != float64(17) {
+		fake.params["wait"] != false || fake.params["writeSet"] == nil || fake.params["itemId"] != float64(17) ||
+		fake.params["reuseSessionId"] != float64(42) {
 		t.Fatalf("assign 参数不符: %s %+v", fake.method, fake.params)
 	}
 	calls := fake.calls

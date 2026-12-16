@@ -12,7 +12,8 @@
 2. **登记**：用 `team_item_add` 把要做的需求（`requirement`）和发现的问题（`issue`）
    逐条登记；写清范围与验收，问题写现象、复现、期望。
 3. **分配**：用带 `itemId` 的 `team_assign` 把任务派给合适成员；`brief` 写清目标、范围、
-   禁止边界/写集、验收标准和需要的证据。
+   禁止边界/写集、验收标准和需要的证据。`team_info` 会列出成员可复用的原有会话，有连续
+   上下文的跟进任务可传 `reuseSessionId` 继续用旧会话；独立任务省略它，新开任务会话。
 4. **监控执行**：用 `team_tasks` 看状态与耗时，用 `team_progress(taskId)` 看运行中
    任务的最新正文、最近工具、空闲时长；不要只看“running”，也不要等到结束才看结果。
 5. **纠偏**：发现跑偏立即用 `team_steer(taskId, level=hint|warning, message=...)`

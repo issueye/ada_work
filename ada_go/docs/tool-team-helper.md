@@ -16,11 +16,11 @@
 | 工具 | 作用 | 宿主方法 |
 |---|---|---|
 | `team_create` | 创建一个项目组并**自任 leader**（名字必填；工作区绝对路径，省略则沿用自己的工作区；`createWorkspace` 可先把目录建出来；`isolation` 选 `copy`（默认，项目副本）或 `shared`（共享工作区）） | `team.create` |
-| `team_info` | 项目组快照：成员、leader、工作区、隔离模式、共享插件、记忆/任务/需求问题统计 | `team.info` |
+| `team_info` | 项目组快照：成员、leader、工作区、隔离模式、共享插件、记忆/任务/需求问题统计，以及其他成员最近的可复用会话 | `team.info` |
 | `team_item_add` | 登记一条需求（`requirement`）或问题（`issue`）：标题、说明、优先级 | `team.item.add` |
 | `team_item_list` | 查看登记簿；可按 kind/status/关键词过滤 | `team.item.list` |
 | `team_item_update` | 更新登记项的状态（待处理→处理中→完成→关闭）、优先级、标题或说明 | `team.item.update` |
-| `team_assign` | 按已登记的 `itemId` 把任务指派给成员；默认立即返回，完成后结果回到 leader 会话 | `team.assign` |
+| `team_assign` | 按已登记的 `itemId` 把任务指派给成员；可选 `reuseSessionId` 接续成员旧会话。默认立即返回，完成后结果回到 leader 会话 | `team.assign` |
 | `team_tasks` | 列出任务，可按状态/成员过滤 | `team.tasks` |
 | `team_progress` | 看运行中任务的最新正文片段、最近工具、耗时与空闲时长（只读） | `team.progress` |
 | `team_result` | 读取任务结果（可分段） | `team.result` |
@@ -65,6 +65,9 @@ project-delivery 技能都写明了这条边界（详见
 - 指派成功后新任务带 `itemId` 回指登记项，登记项记录 `taskIds`；`open` 的登记项会自动变成
   `in_progress`。验收后由 leader 用 `team_item_update` 标记 `done` / `closed`，不会因为
   单个任务结束就自动算完成。
+- `team_info` 会给其他成员列出最近 6 条可复用会话（`sessions[]`：`id/title/preview/taskId/taskStatus`）。
+  有连续上下文的跟进任务可将其中 id 传给 `team_assign` 的可选 `reuseSessionId`；不传或传 0
+  就新建任务会话，独立任务应新开。同一会话有排队/运行中的任务时、或会话正在生成时不能复用。
 
 ### 3.1 监控与纠偏
 
@@ -84,11 +87,15 @@ project-delivery 技能都写明了这条边界（详见
   `team_cancel` 后重派，并 `team_item_add(kind="issue")` 登记偏离问题。不要等结束后才提出。
 
 - `team_assign` 由 leader 调用；目标必须是同一项目组的其他成员；
+- 默认每个任务新开托管任务会话；`reuseSessionId` 选中目标成员的一条已有会话时，
+  在该会话里继续（保留上下文和原标题，不再新建 `Session`，`TeamTask.SessionID` 直接指向它）；
 - 默认 `wait:false`：立即返回任务 id，完成后宿主把结果作为新消息送回 leader 会话；
 - `wait:true` 会阻塞当前 TS 工具轮（同一轮的 `bot_send` 等工具会被饿住），只在确实需要同步结果时用；
 - 一次模型步骤发多个 `team_assign` 就是并行；拿一个再发下一个就是串行；
-- 任务会话挂在执行成员的侧栏会话列表里（只读、标题带「任务 · …」），可从成员名下回看
+- 默认新开的任务会话挂在执行成员的侧栏会话列表里（只读、标题带「任务 · …」），可从成员名下回看
   过程，也可从任务板按任务打开；结果同时写入任务记录，也落 `.ada/team/tasks/<id>/result.md`；
+- 复用会话在任务开始前不改原会话；若被选会话已归档、不属于目标成员、属于别的项目组、
+  正在生成或已被未结束任务占用，`team_assign` 会明确拒绝，不会悄悄换成新会话。
 - 任务在 `.ada/team/copies/task-<id>` 副本里执行；完成时按基线做文件级三方应用，源文件也被改则记冲突并保留副本；
 - 每个成员同时只跑一个任务，超出排队；同一成员排队上限 4，全工作台运行上限 8。
 
@@ -126,6 +133,7 @@ go run ./cmd/ada plan --preset examples/rpc/rpc.preset.json
 ```
 
 测试覆盖：扩展缺失拒绝、`team_info` 文案（含登记统计）、需求/问题 add/list/update 与字段校验、
-`team_assign` 必须带 `itemId` 且参数透传、`team_progress` 实时片段/工具展示、
+`team_assign` 必须带 `itemId`、`reuseSessionId` 可选且参数透传、`team_info` 列出可复用会话、
+`team_progress` 实时片段/工具展示、
 `team_steer` 的 hint/warning 与空参数/非法 level 拒绝、`team_tasks`/`team_result`/`team_cancel` 参数透传、
 记忆 add/search/list/forget、空参数错误、宿主方法调用次数。

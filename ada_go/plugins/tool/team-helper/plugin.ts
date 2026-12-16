@@ -32,6 +32,14 @@ type Member = {
   model?: string
   permission?: string
   workspace?: string
+  sessions?: TeamSession[]
+}
+type TeamSession = {
+  id?: number
+  title?: string
+  preview?: string
+  taskId?: number
+  taskStatus?: string
 }
 type TeamInfo = {
   id?: number
@@ -66,6 +74,7 @@ type Task = {
   result?: string
   error?: string
   sessionId?: number
+  reuseSessionId?: number
   elapsed?: number
   readOnly?: boolean
   writeSet?: string[]
@@ -179,6 +188,17 @@ function infoText(info: TeamInfo): string {
     if (m.state) line += " · " + m.state
     if (m.permission) line += " · 权限 " + m.permission
     lines.push(line)
+    const sessions = m.sessions || []
+    if (sessions.length > 0) {
+      lines.push("  可复用会话（team_assign 传 reuseSessionId；省略则新开任务会话）：")
+      for (const s of sessions) {
+        let sl = "  - #" + String(s.id || "") + " " + String(s.title || "（未命名）")
+        if (s.taskId) sl += "（历史任务 #" + String(s.taskId) + " " + String(s.taskStatus || "") + "）"
+        const preview = clip(String(s.preview || "").replace(/\n/g, " ").trim(), 100)
+        if (preview) sl += " · " + preview
+        lines.push(sl)
+      }
+    }
   }
   lines.push("共享记忆：" + String(info.memoryCount || 0) + " 条")
   if (info.memoryError) lines.push("共享记忆读取失败：" + info.memoryError)
@@ -286,6 +306,8 @@ function invokeTask(args: any, timeoutSeconds: number): Task {
     writeSet: Array.isArray(args && args.writeSet) ? args.writeSet.map((x: any) => String(x)) : [],
     itemId: Number(args && args.itemId) || 0,
   }
+  const reuseSessionId = Number(args && args.reuseSessionId) || 0
+  if (reuseSessionId > 0) params.reuseSessionId = reuseSessionId
   if (timeoutSeconds > 0) params.timeoutSeconds = timeoutSeconds
   const progress = "指派 " + (params.to || "成员") + "…"
   return invoke("team.assign", params, { progress }) as Task
@@ -297,6 +319,7 @@ function assignText(t: Task): string {
   text += "状态：" + String(t.status || "")
   if (t.itemId) text += " · 登记项 #" + String(t.itemId)
   if (t.sessionId) text += " · 任务会话 #" + String(t.sessionId)
+  if (t.reuseSessionId && !t.sessionId) text += " · 复用已有会话 #" + String(t.reuseSessionId)
   if (t.status === "done" && t.result) {
     text += "\n\n结果：\n" + clip(t.result, 6000)
   } else if (t.status === "failed" && t.error) {
@@ -562,6 +585,11 @@ export function apply(ctx: Ctx): void {
           key: { type: "string", description: "幂等键；同 key 重试返回已有任务" },
           writeSet: { type: "array", items: { type: "string" }, description: "预计改动的路径（可选，用于调度/提示）" },
           readOnly: { type: "boolean", description: "只读任务：不允许修改文件" },
+          reuseSessionId: {
+            type: "integer",
+            minimum: 1,
+            description: "复用目标成员已有会话的 id（从 team_info 的「可复用会话」选）；适合有连续上下文的跟进/接续任务。不填则新开任务会话；独立任务不要复用",
+          },
         },
       },
     },

@@ -27,10 +27,30 @@ var closedTaskWait = func() chan struct{} {
 
 // TeamTaskAssign 由 leader 指派一个任务给成员。它是 UI 线程方法。
 // itemIDs 可选：传入时把任务挂到已登记的需求/问题上，并把待处理项改为处理中。
+// 默认每个任务新开托管任务会话；要接续成员的已有会话用 TeamTaskAssignWithSession。
 //
 // wait 只影响 RPC 侧是否阻塞等待，不进入 App。任务默认在共享工作区执行；
 // copy 工作区接入后再按 team.Isolation 分派。
 func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string, readOnly bool, writeSet []string, itemIDs ...int) (*TeamTask, error) {
+	itemID := 0
+	if len(itemIDs) > 0 {
+		itemID = itemIDs[0]
+	}
+	return a.teamTaskAssign(teamID, leaderID, to, title, brief, key, readOnly, writeSet, itemID, 0)
+}
+
+// TeamTaskAssignWithSession 与 TeamTaskAssign 相同，但允许模型指定
+// reuseSessionID：复用目标成员的一条已有会话，保留它的上下文。0 表示按默认
+// 新开任务会话。复用会话若不属目标成员、已归档、正在生成、属于别的项目组
+// 或已被未结束任务占用，会明确报错，不会悄悄换成另一条会话。
+func (a *App) TeamTaskAssignWithSession(teamID, leaderID int, to, title, brief, key string, readOnly bool, writeSet []string, itemID, reuseSessionID int) (*TeamTask, error) {
+	if reuseSessionID < 0 {
+		return nil, fmt.Errorf("复用会话 id 非法")
+	}
+	return a.teamTaskAssign(teamID, leaderID, to, title, brief, key, readOnly, writeSet, itemID, reuseSessionID)
+}
+
+func (a *App) teamTaskAssign(teamID, leaderID int, to, title, brief, key string, readOnly bool, writeSet []string, itemID, reuseSessionID int) (*TeamTask, error) {
 	t := a.TeamByID(teamID)
 	if t == nil {
 		return nil, fmt.Errorf("项目组不存在")
@@ -73,11 +93,16 @@ func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string,
 			}
 		}
 	}
+	if reuseSessionID > 0 {
+		if _, err := a.reusableTeamSession(teamID, target.ID, reuseSessionID, 0); err != nil {
+			return nil, err
+		}
+	}
 	var item *TeamItem
-	if len(itemIDs) > 0 && itemIDs[0] > 0 {
-		item = a.teamItemRef(teamID, itemIDs[0])
+	if itemID > 0 {
+		item = a.teamItemRef(teamID, itemID)
 		if item == nil {
-			return nil, fmt.Errorf("登记项 #%d 不存在；先用 team_item_add 登记需求或问题，再按其 id 指派", itemIDs[0])
+			return nil, fmt.Errorf("登记项 #%d 不存在；先用 team_item_add 登记需求或问题，再按其 id 指派", itemID)
 		}
 		if item.Status == TeamItemDone || item.Status == TeamItemClosed {
 			return nil, fmt.Errorf("登记项 #%d 已 %s，不能继续指派；先用 team_item_update 重新打开或登记新项", item.ID, item.Status)
@@ -118,7 +143,7 @@ func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string,
 		ID: a.id(), TeamID: teamID, BotID: target.ID, Title: title, Brief: brief,
 		Key: key, Status: TeamTaskQueued, Isolation: TeamIsolationShared,
 		WriteSet: cleanSet, Managed: len(cleanSet) > 0, ReadOnly: readOnly,
-		CreatedAt: now, ItemID: 0, wait: make(chan struct{}),
+		CreatedAt: now, ItemID: 0, ReuseSessionID: reuseSessionID, wait: make(chan struct{}),
 	}
 	if item != nil {
 		task.ItemID = item.ID
@@ -170,6 +195,52 @@ func (a *App) teamBotBusy(botID int) bool {
 		}
 	}
 	return false
+}
+
+// teamTaskUsingSession 返回正在排队或运行、且已经占用这条会话的任务（exceptTaskID
+// 用于 startTeamTask 校验自己）。派发时选中复用会话会写入 ReuseSessionID，
+// 但直到真正启动前 SessionID 仍为 0，所以两个字段都要看。
+func (a *App) teamTaskUsingSession(sessionID, exceptTaskID int) *TeamTask {
+	if sessionID <= 0 {
+		return nil
+	}
+	for _, task := range a.Tasks {
+		if task == nil || task.ID == exceptTaskID {
+			continue
+		}
+		if task.Status != TeamTaskQueued && task.Status != TeamTaskRunning {
+			continue
+		}
+		if task.SessionID == sessionID || task.ReuseSessionID == sessionID {
+			return task
+		}
+	}
+	return nil
+}
+
+// reusableTeamSession 校验一条已有会话是否可以作为目标任务的工作会话。
+// 它必须属于目标成员、未归档、不在生成中、未绑定其他项目组，也不能被未结束任务占用。
+func (a *App) reusableTeamSession(teamID, targetBotID, sessionID, exceptTaskID int) (*Session, error) {
+	s := a.SessionByID(sessionID)
+	if s == nil {
+		return nil, fmt.Errorf("会话 #%d 不存在", sessionID)
+	}
+	if s.BotID != targetBotID {
+		return nil, fmt.Errorf("会话 #%d 不属于目标成员", sessionID)
+	}
+	if s.Archived {
+		return nil, fmt.Errorf("会话 #%d 已归档，不能用于任务；请选未归档会话或省略 reuseSessionId 新开会话", sessionID)
+	}
+	if s.TeamID != 0 && s.TeamID != teamID {
+		return nil, fmt.Errorf("会话 #%d 属于其他项目组，不能用于任务", sessionID)
+	}
+	if busy := a.teamTaskUsingSession(sessionID, exceptTaskID); busy != nil {
+		return nil, fmt.Errorf("会话 #%d 已被任务 #%d 占用；等它结束后再复用，或省略 reuseSessionId 新开会话", sessionID, busy.ID)
+	}
+	if s.Running() {
+		return nil, fmt.Errorf("会话 #%d 正在生成，等它结束后再复用，或省略 reuseSessionId 新开会话", sessionID)
+	}
+	return s, nil
 }
 
 // stopTaskProcess 停掉 copy 任务的任务级进程。不是 copy 任务、引擎不支持任务进程、
@@ -303,12 +374,33 @@ func (a *App) startTeamTask(task *TeamTask) {
 		return
 	}
 	leader := a.BotByID(t.LeaderID)
-	s := &Session{
-		ID: a.id(), Title: "任务 · " + task.Title, Preview: "项目组任务",
-		Updated: a.now(), BotID: b.ID, TeamID: t.ID, TaskID: task.ID,
+	reuse := task.ReuseSessionID > 0
+	var s *Session
+	if reuse {
+		reused, err := a.reusableTeamSession(t.ID, b.ID, task.ReuseSessionID, task.ID)
+		if err != nil {
+			task.Status = TeamTaskFailed
+			task.Error = "复用会话失败: " + err.Error()
+			task.EndedAt = a.now()
+			a.closeTeamTaskWait(task)
+			a.persist()
+			a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
+			a.dispatchNextTeamTask(task.BotID)
+			return
+		}
+		s = reused
+		if s.TeamID == 0 {
+			s.TeamID = t.ID
+		}
+		task.SessionID = s.ID
+	} else {
+		s = &Session{
+			ID: a.id(), Title: "任务 · " + task.Title, Preview: "项目组任务",
+			Updated: a.now(), BotID: b.ID, TeamID: t.ID, TaskID: task.ID,
+		}
+		a.Sessions = append([]*Session{s}, a.Sessions...)
+		task.SessionID = s.ID
 	}
-	a.Sessions = append([]*Session{s}, a.Sessions...)
-	task.SessionID = s.ID
 	task.Status = TeamTaskRunning
 	task.StartedAt = a.now()
 	task.TimeoutAt = task.StartedAt.Add(30 * time.Minute)
@@ -344,10 +436,15 @@ func (a *App) startTeamTask(task *TeamTask) {
 		}
 	}
 	a.writeTeamTaskFile(t, task, "brief.md", teamTaskPrompt(task, leader))
+	// 到这里任务副本/进程等启动准备都已成功，再把复用会话标成托管任务会话；
+	// 前面失败不能把用户原来的普通会话永久锁成只读。
+	s.TaskID = task.ID
 	a.persist()
 	a.sendText(s, teamTaskPrompt(task, leader), nil)
-	// sendText 会把空会话标题改成正文；任务会话固定用自己的标题。
-	s.Title = "任务 · " + task.Title
+	// 新任务会话固定写自己的标题；复用旧会话则保留原标题，避免用户找不到那条会话。
+	if !reuse {
+		s.Title = "任务 · " + task.Title
+	}
 	s.Preview = "来自 " + leader.Name + " 的任务"
 	task.Turn = lastTurnID(s)
 	a.persist()
@@ -386,7 +483,8 @@ func (a *App) finishTeamTask(botID, sessionID, turn int, text string, failed boo
 			continue
 		}
 		if task.Status != TeamTaskRunning {
-			return
+			// 同一会话可以被后续任务复用：旧任务的记录还在这里，跳过它继续找本轮任务。
+			continue
 		}
 		if task.Turn != 0 && turn != 0 && task.Turn != turn {
 			continue

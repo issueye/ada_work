@@ -35,7 +35,7 @@
 | 问题 | 结论 |
 |---|---|
 | 项目组是什么 | 一个**共享工作区** + 一个 **leader 机器人** + 若干 **成员机器人** + 一块**任务板**。 |
-| leader 如何指派 | 新工具 `team_assign`：宿主把任务写成成员的一条独立会话，**默认立即返回**；成员完成后宿主把结果作为一条新消息送回 leader 会话，开始下一轮（`wait:true` 才原地等待）。一次模型步骤里可以并发派多个。 |
+| leader 如何指派 | 新工具 `team_assign`：宿主默认把任务写成成员的一条独立会话，**默认立即返回**；有连续上下文时可用可选 `reuseSessionId` 接续已有会话。成员完成后宿主把结果作为一条新消息送回 leader 会话，开始下一轮（`wait:true` 才原地等待）。一次模型步骤里可以并发派多个。 |
 | 需求/问题登记 | 项目组有独立的结构化登记簿：leader 分析后先 `team_item_add` 登记需求或问题，再用带 `itemId` 的 `team_assign` 指派；团队概览新增「需求」「问题」两页，详见 [team-items.md](team-items.md)。 |
 | leader 职责与监控 | leader 只做需求/问题分析、登记、分配、监控执行、纠偏和验收汇总，不亲自改代码/代跑测试；用 `team_progress` 看运行中任务，发现跑偏立刻 `team_steer(level=hint\|warning)` 注入，提醒后仍不改再取消重派并登记 issue。 |
 | 共享文件 | 团队工作区是**基准**；默认每个任务在**项目副本**里执行，完成后按基线应用/标记冲突；`shared` 模式才直接在同一个目录里写。 |
@@ -43,7 +43,7 @@
 | 共享插件 | 团队工作区的 `.ada/plugins/` 通过宿主注入 `ADA_RPC_PLUGIN_DIRS` 自动装配；创建团队时默认开启；`.ada/mcp.json`、`skills/`、`.ada/skills/` 随工作区共享。 |
 | 并发 | 默认**项目副本隔离**：每个任务一份副本，任务间不共享可写文件；leader 决定并行或串行；`shared` 模式退回写集调度；跨进程用团队工作区锁。 |
 | 隔离模式 | `copy`（默认，项目副本）/ `shared`（任务直接在成员的常驻进程里跑，写集 + 基线 + 检测）/ `worktree`（git 分支，**尚未实现**：建组、改组被拒绝，存量 worktree 组派单报错）。 |
-| 任务隔离 | **每个任务一条独立会话**；任务会话默认只读，防止用户输入干扰任务（“接管”是 P1）。机器人之间的消息投递也跳过任务会话。 |
+| 任务隔离 | **默认每个任务一条独立会话**，也可用 `team_assign.reuseSessionId` 复用成员的已有会话并保留其上下文/原标题；任务会话默认只读，防止用户输入干扰任务（“接管”是 P1）。机器人之间的消息投递也跳过任务会话。 |
 | 每机器人进程 | 团队成员**一人一进程**；`copy` 模式按任务起停（cwd = 任务副本），`shared` 按成员常驻（`worktree` 设计为按成员常驻）。 |
 | 归属 | 编排与 UI 在 `ada_chat`；agent 侧只加一个 **TS** 工具插件 `team-helper`、一层 宿主扩展调用桥 `ada:host.invoke`（Go 底层），以及宿主环境变量（§8.1）。 |
 
@@ -938,7 +938,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 |---|---|---|---|
 | `team/create` | 任一机器人（不能替别人建组，一个机器人只能在一个组） | `{sessionId,name,workspace?,description?,isolation?,createWorkspace?}` | `{team, self, members, counts}`（与 `team/info` 同形） |
 | `team/info` | 任一成员 | `{sessionId}` | `{team, self, members, counts}` |
-| `team/assign` | **仅 leader** | `{sessionId,to,title,brief,wait?,timeoutSeconds?,key?,writeSet?,readOnly?}` | `{task, member}`；`task` 带 `status/conflicts/outOfScope/copyPath/mergeStatus` |
+| `team/assign` | **仅 leader** | `{sessionId,to,title,brief,wait?,timeoutSeconds?,key?,writeSet?,readOnly?,itemId?,reuseSessionId?}` | `{task, member}`；`task` 带 `status/conflicts/outOfScope/copyPath/mergeStatus` |
 | `team/tasks` | 任一成员 | `{sessionId,status?,bot?,limit?}` | `{tasks}` |
 | `team/result` | 任一成员（成员只能看自己的） | `{sessionId,taskId,offset?,maxChars?}` | `{taskId,status,text,nextOffset,done}` |
 | `team/cancel` | leader 或任务执行者 | `{sessionId,taskId}` | `{task}` |
@@ -989,7 +989,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 |---|---|---|
 | `team_create` | 由发起会话的机器人创建项目组并自任 leader | `name`、`workspace`（绝对路径，省略=沿用自己的工作区）、`description`、`isolation`、`createWorkspace`（目录不存在时自动创建） |
 | `team_info` | 我是谁、成员有谁、共享工作区、任务统计 | 无 |
-| `team_assign` | 指派任务；默认立即返回，完成后结果回到 leader 会话 | `to`、`title`、`brief`、`wait`（默认 false）、`timeoutSeconds`、`key`、`writeSet`（可选）、`readOnly` |
+| `team_assign` | 指派任务；默认立即返回，完成后结果回到 leader 会话 | `to`、`title`、`brief`、`wait`（默认 false）、`timeoutSeconds`、`key`、`writeSet`（可选）、`readOnly`、`reuseSessionId`（可选，接续成员已有会话） |
 | `team_merge` | 应用/合并任务结果（copy 应用副本改动；worktree 合并分支） | `taskId`、`deleteBranch`（worktree 用，默认 false） |
 | `team_tasks` | 任务列表 | `status`、`bot`、`limit` |
 | `team_result` | 读任务结果（可分页） | `taskId`、`offset`、`maxChars` |
@@ -1107,13 +1107,15 @@ stateDiagram-v2
 
 1. `team/assign` 在 supervisor 的 RPC 处理协程里收到（与 `bot/*` 一样并发 dispatch）。
 2. 通过 `App.OnUI` 校验：leader 身份、目标成员、标题/正文长度、幂等键、并发数、写集合法性（相对路径/保留路径/模式数）；`copy` 做复制上限/排除项预检。`worktree` 尚未实现：派单直接报错，下面带 worktree 的步骤是设计稿。执行者正等着换进程（项目组刚变更）时任务先排队，换完再派。
-3. 创建任务（状态 `queued`，`SessionID=0`，先不建会话，避免排队时出现一堆空会话）；写 `.ada/team/tasks/<id>/brief.md`。
+3. 创建任务（状态 `queued`，默认 `SessionID=0`，先不建会话，避免排队时出现一堆空会话）；
+   若 `reuseSessionId` 选中了目标成员的已有会话，先校验归属/归档/生成中/被任务占用，
+   再把 id 记到 `TeamTask.ReuseSessionID` 并预约；写 `.ada/team/tasks/<id>/brief.md`。
 4. 调度：
    - 同一成员已有运行中任务 → 排队；
    - **shared** 模式按 §4.7.2：`strict` 下与运行中任务写集冲突 → 排队（原因 `write-scope-conflict`）；未声明写集且 strict 且有别的任务在跑 → 排队；
    - **copy / worktree** 模式不比较写集（副本/分支隔离），只保留成员级串行；
    - 拿到槽位后：
-     1. 建任务会话：
+     1. 默认建新任务会话；若任务带 `ReuseSessionID`，改用那条已有会话（不再新建）：
 
         ```go
         s := &Session{
@@ -1127,7 +1129,9 @@ stateDiagram-v2
         - **copy**：从项目源复制任务副本到组家目录、记录源 manifest（§4.7.9），`CopyPath` 写进任务；
         - **worktree**：预检并准备成员 worktree（重置到 `baseRef`、切任务分支），记录 `Branch/BaseRef/Worktree`，不复制基线；
      3. 启动**任务对应的进程实例**（copy 是任务级实例；shared/worktree 是成员实例；失败则 `failed`）；
-     4. 用保留标题的发送变体写任务消息（普通 `sendText` 会把空会话标题改成正文），拿到 RPC 会话 ID 后**在 shared 模式**写租约（§4.7.4），`task.Turn = lastTurnID(s)`；状态 `running`。
+     4. 用保留标题的发送变体写任务消息（普通 `sendText` 会把空会话标题改成正文）。新会话标题写
+        `任务 · <title>`；复用旧会话保留原标题和已有消息。成功发出后把该会话 `Session.TaskID`
+        指向新任务，拿到 RPC 会话 ID 后**在 shared 模式**写租约（§4.7.4），`task.Turn = lastTurnID(s)`；状态 `running`。
 5. `wait:true` 时在 `task.wait` channel 上等待（带超时）；`wait:false` 时登记一条 `BotWait`（发起会话=leader 会话，目标会话=任务会话），直接返回。
 6. 完成回调：`BotTurnDone` / `BotTurnFailed` 里按 `(botID, sessionID, turn)` 找任务：
    - **shared**：跑完成校验（§4.7.3），写 `result.md` / `changes.json`；更新 `Conflicts`/`OutOfScope`；
@@ -1224,7 +1228,8 @@ stateDiagram-v2
 - 没进项目组的机器人单独一段；**有项目组时**前面加一行「未分组」小标题，避免被误读成上面某个组的组员。
   没有项目组时这一段就是原来的平铺列表，外观不变。
 - 任务会话也出现在执行成员下面的会话列表里（不再按 `Session.TaskID != 0` 隐藏），
-  标题带「任务 · …」前缀；点开是只读的「托管任务会话」，输入框被只读提示替代。
+  默认新开的任务会话标题带「任务 · …」前缀；通过 `reuseSessionId` 复用的原有会话保留
+  原标题。点开是只读的「托管任务会话」，输入框被只读提示替代。
   这样既能从任务板按任务找会话，也能从成员名下回看指派过程；机器人互发/唤醒仍跳过
   任务会话，不会因为列表可见就把普通对话投递进去。
 - **左键点团队行在右侧主区打开团队汇总界面**（不弹窗，与右键「团队概览」同一份：

@@ -4,8 +4,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
+
+// TeamSessionOps 是 team_info 给 leader 看的成员可复用会话摘要。
+// 只列最近几条可用的（未归档、不在生成中、未被排队/运行中的任务占用）；
+// team_assign 传 reuseSessionId 即可把新任务接在这条会话后面。
+type TeamSessionOps struct {
+	ID         int    `json:"id"`
+	Title      string `json:"title"`
+	Preview    string `json:"preview,omitempty"`
+	TaskID     int    `json:"taskId,omitempty"`
+	TaskStatus string `json:"taskStatus,omitempty"`
+}
 
 // TeamMemberOps 是 team/info 返回的成员快照。
 type TeamMemberOps struct {
@@ -17,6 +29,9 @@ type TeamMemberOps struct {
 	Thinking   string `json:"thinking,omitempty"`
 	Permission string `json:"permission"`
 	Workspace  string `json:"workspace,omitempty"`
+	// Sessions 只给其他成员列:不能把任务指派给自己。列表按最近更新排序，
+	// 最多 teamInfoSessionLimit 条，避免把 team_info 结果撑得太大。
+	Sessions []TeamSessionOps `json:"sessions,omitempty"`
 }
 
 // TeamOpsInfo 是 team/info 返回的项目组只读视图。
@@ -117,6 +132,9 @@ func (a *App) TeamInfoForBot(botID int) (TeamOpsInfo, error) {
 			Model: b.Model, Thinking: b.Thinking, Permission: EffectivePermission(b.Permission),
 			Workspace: a.EffectiveWorkspace(b),
 		}
+		if b.ID != botID {
+			view.Sessions = a.reusableTeamSessions(b.ID, t.ID)
+		}
 		if b.ID == botID {
 			out.Self = view
 		}
@@ -137,6 +155,42 @@ func (a *App) TeamInfoForBot(botID int) (TeamOpsInfo, error) {
 	}
 	out.ItemCounts = a.TeamItemCounts(t.ID)
 	return out, nil
+}
+
+const teamInfoSessionLimit = 6
+
+// reusableTeamSessions 返回某个成员当前可以被团队任务接续的会话。
+// 普通会话和已结束的历史任务会话都可以；归档、正在生成、以及已被未结束任务
+// 占用（含排队时已选中的 reuseSessionId）的不列出。按最近更新时间倒序、截断。
+func (a *App) reusableTeamSessions(botID, teamID int) []TeamSessionOps {
+	sessions := make([]*Session, 0)
+	for _, s := range a.Sessions {
+		if s == nil || s.BotID != botID || s.Archived || s.Running() {
+			continue
+		}
+		if s.TeamID != 0 && s.TeamID != teamID {
+			continue
+		}
+		if a.teamTaskUsingSession(s.ID, 0) != nil {
+			continue
+		}
+		sessions = append(sessions, s)
+	}
+	sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].Updated.After(sessions[j].Updated) })
+	if len(sessions) > teamInfoSessionLimit {
+		sessions = sessions[:teamInfoSessionLimit]
+	}
+	out := make([]TeamSessionOps, 0, len(sessions))
+	for _, s := range sessions {
+		item := TeamSessionOps{ID: s.ID, Title: s.Title, Preview: s.Preview}
+		if s.TaskID != 0 {
+			if task := a.TeamTaskByID(s.TaskID); task != nil {
+				item.TaskID, item.TaskStatus = task.ID, task.Status
+			}
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 // botStateLabel 是 bot/info 与团队面板共用的状态中文名。

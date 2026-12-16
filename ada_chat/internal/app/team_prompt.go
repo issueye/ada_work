@@ -54,6 +54,7 @@ func (a *App) teamPreamble(s *Session) string {
 		sb.WriteString("- 持续监控：team_tasks 看状态/耗时，team_progress(taskId) 看最新正文与最近工具；收到完成通知后用 team_result 对照原验收标准，不能只看“已完成”。\n")
 		sb.WriteString("- 发现任务跑偏（改错范围、脱离验收、缺约束、长期无进展）立即 team_steer(taskId, level=hint 或 warning, message=...)：指出偏离事实、必须恢复的边界与下一步。不能等结束后才提；提醒后仍不改，再次警告或 team_cancel/重派并登记 issue。\n")
 		sb.WriteString("- team_assign 默认立即返回；一次发多个是并行，只有确实需要同步结果时才用 wait:true。汇总只报结论、文件、验证与风险。\n")
+		sb.WriteString("- 指派前看 team_info 的「可复用会话」：有明显连续上下文的跟进任务可给 team_assign 传 reuseSessionId 复用成员旧会话；独立任务省略它，新开任务会话。\n")
 	} else {
 		sb.WriteString("你是成员。\n")
 		sb.WriteString("- 收到 leader 的任务后直接执行；你的回答会作为任务结果交回 leader。\n")

@@ -92,6 +92,36 @@ func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
 	}
 }
 
+// TestRPCTeamAssignReusesSession 守住 team_assign 的 reuseSessionId 透传:
+// leader 可以指定成员的已有会话，而不是每次都新建任务会话。
+func TestRPCTeamAssignReusesSession(t *testing.T) {
+	a, s, r := teamRPCFixture(t)
+	tm := a.TeamOfBot(2)
+	old, err := a.NewBotSession(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Title = "成员旧会话"
+	old.TeamID = tm.ID
+	old.Messages = []*app.Message{{ID: 9001, Role: app.RoleUser, Text: "之前排查到错误码映射"}}
+
+	params, _ := json.Marshal(map[string]any{
+		"sessionId": "s1", "to": "小B", "title": "继续旧会话", "brief": "接着上次的登录页问题",
+		"reuseSessionId": old.ID, "wait": false,
+	})
+	raw, err := s.rpcTeamAssign(r, context.Background(), params)
+	if err != nil {
+		t.Fatalf("复用旧会话的 team_assign 失败: %v", err)
+	}
+	task, ok := raw.(app.TeamTask)
+	if !ok || task.SessionID != old.ID || task.ReuseSessionID != old.ID || task.Status != app.TeamTaskRunning {
+		t.Fatalf("assign 应复用旧会话而不是新建: %#v", raw)
+	}
+	if got := a.SessionByID(old.ID); got == nil || got.TaskID != task.ID || got.Title != "成员旧会话" {
+		t.Fatalf("旧会话应绑定新任务并保留原标题: %+v", got)
+	}
+}
+
 func lastAssistantTurn(s *app.Session) int {
 	if s == nil {
 		return 0
