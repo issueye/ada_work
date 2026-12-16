@@ -26,8 +26,13 @@ export default {
       const r = props.review || {}
       if (r.action !== 'remember') return '回顾 · 未记录'
       const n = Number(r.written) || 0
+      const skills = Number(r.skillsWritten) || 0
       const kinds = Array.isArray(r.kinds) ? r.kinds.join(' / ') : ''
-      return '回顾 · 记住 ' + String(n) + ' 条' + (kinds ? ' · ' + kinds : '')
+      const parts = []
+      if (n > 0) parts.push('记住 ' + String(n) + ' 条')
+      if (skills > 0) parts.push('生成 ' + String(skills) + ' 个技能')
+      if (parts.length === 0) parts.push('记住 0 条')
+      return '回顾 · ' + parts.join(' · ') + (kinds ? ' · ' + kinds : '')
     }
 
     function labelColor() {

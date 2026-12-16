@@ -244,19 +244,27 @@ func (a *App) scanTeamWatch(now time.Time, cfg TeamWatchConfig) []TeamWatchAlert
 		}
 		sess := a.SessionByID(sessionID)
 		if sess == nil || sess.Archived {
-			continue
+			// origin 会话被归档/删除后回退到 leader 最近一条普通会话:
+			// 否则任务再停滞也不会有任何提醒。
+			sessionID = a.latestLeaderSession(team.LeaderID)
+			sess = a.SessionByID(sessionID)
+			if sess == nil || sess.Archived {
+				continue
+			}
 		}
 		if !task.LastWatchAt.IsZero() && now.Sub(task.LastWatchAt) < cfg.Cooldown {
 			continue
 		}
-		if perLeader[leader.ID] >= cfg.MaxPerHour {
+		// 配额按「最近一小时已投递 + 本次扫描待投递」算:只看本次扫描的
+		// perLeader 会让 10 分钟冷却后重新拿到满额,实际远超 MaxPerHour。
+		if len(a.teamWatchSent[leader.ID])+perLeader[leader.ID] >= cfg.MaxPerHour {
 			continue
 		}
 		prog, err := a.TeamTaskProgress(team.ID, task.ID)
 		if err != nil {
 			continue
 		}
-		reasons := teamWatchReasons(task, sess, prog, now, cfg)
+		reasons := teamWatchReasons(task, prog, now, cfg)
 		if len(reasons) == 0 {
 			continue
 		}
@@ -280,7 +288,7 @@ func (a *App) scanTeamWatch(now time.Time, cfg TeamWatchConfig) []TeamWatchAlert
 }
 
 // teamWatchReasons 判定一个运行中任务是否值得提醒;只读。
-func teamWatchReasons(task *TeamTask, sess *Session, prog TeamTaskProgress, now time.Time, cfg TeamWatchConfig) []string {
+func teamWatchReasons(task *TeamTask, prog TeamTaskProgress, now time.Time, cfg TeamWatchConfig) []string {
 	var reasons []string
 	elapsed := prog.Elapsed
 	if elapsed <= 0 && !task.StartedAt.IsZero() {
@@ -294,10 +302,13 @@ func teamWatchReasons(task *TeamTask, sess *Session, prog TeamTaskProgress, now 
 	if elapsed > 0 && elapsed >= cfg.LongAlert {
 		reasons = append(reasons, TeamWatchReasonLong)
 	}
-	// 纠偏后仍无新进展:sess.Updated 还停在注入那一刻(或更早)。
+	// 纠偏后仍无新进展:看的是**任务会话**的空闲时长(prog.IdleSeconds 由任务会话
+	// 的最后活动算出)。旧实现比较 leader 会话 Updated,成员恢复了也不会解除,
+	// leader 自己发一句话反而会解除。
 	if task.SteerCount > 0 && !task.LastSteerAt.IsZero() {
-		if now.Sub(task.LastSteerAt) >= maxDuration(cfg.Cooldown, DefaultTeamWatchSteerGrace) &&
-			(sess == nil || !sess.Updated.After(task.LastSteerAt)) {
+		grace := maxDuration(cfg.Cooldown, DefaultTeamWatchSteerGrace)
+		idle := time.Duration(prog.IdleSeconds) * time.Second
+		if now.Sub(task.LastSteerAt) >= grace && idle >= grace {
 			reasons = append(reasons, TeamWatchReasonSteerIgnored)
 		}
 	}

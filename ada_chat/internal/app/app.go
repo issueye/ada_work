@@ -71,10 +71,13 @@ type Message struct {
 // ReviewInfo 是一轮结束后的会话回顾结果:模型判定记住几条,或者为什么没记。
 // 没有它,「回顾没生效」和「模型判定不值得记」在界面上分不清。
 type ReviewInfo struct {
-	Action  string   `json:"action"`            // remember | skip
-	Written int      `json:"written,omitempty"` // 实际新增的记忆条数(去重后)
-	Reason  string   `json:"reason,omitempty"`  // 模型给的理由,或跳过/失败的原因
-	Kinds   []string `json:"kinds,omitempty"`   // 归纳 / 汇总 / 反思 / 总结
+	Action  string `json:"action"`            // remember | skip
+	Written int    `json:"written,omitempty"` // 实际新增的记忆条数(去重后)
+	// SkillsWritten 是实际新增的机器人私有技能数:回顾也能生成技能,只显示
+	// 「记住 N 条」会让「只生成了技能」看起来像什么都没发生。
+	SkillsWritten int      `json:"skillsWritten,omitempty"`
+	Reason        string   `json:"reason,omitempty"` // 模型给的理由,或跳过/失败的原因
+	Kinds         []string `json:"kinds,omitempty"`  // 归纳 / 汇总 / 反思 / 总结
 }
 
 // RetryState 描述一次自动重试:第几次、总共几次、上一次失败的原因。
@@ -488,6 +491,9 @@ type App struct {
 	// skillAuditLoop 是当前常驻自检循环;设置保存后可整体重启换周期。
 	skillAuditMu   sync.Mutex
 	skillAuditLoop *skillAuditLoop
+	// skillAuditRunMu 串行化同一进程内的自检执行:后台循环与「立即自检」不能
+	// 同时读写同一批技能目录(合并/归档是读-改-写,并发会重复归档或丢更新)。
+	skillAuditRunMu sync.Mutex
 	// skillPolisher 是合并文案的可替换实现;nil 时按当前供应商自动构造,
 	// 测试可注入假实现,避免真实网络。
 	skillPolisherMu sync.Mutex

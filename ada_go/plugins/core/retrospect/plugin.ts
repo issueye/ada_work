@@ -141,7 +141,9 @@ function normalizeConfig(config?: Config): Settings {
     maxMemories: num(c.maxMemories, 3, 1, 8),
     maxMemoryChars: num(c.maxMemoryChars, 800, 20, 4000),
     maxSkills: num(c.maxSkills, 1, 0, 2),
-    maxSkillChars: num(c.maxSkillChars, 3000, 120, 4800),
+    // 正文与记忆、推理 token 共享同一个输出预算;3000 字加上 3 条记忆很容易
+    // 把 4096 吃满。1200 字足够写一段可复用步骤,也给推理留出余量。
+    maxSkillChars: num(c.maxSkillChars, 1200, 120, 3000),
   }
 }
 
@@ -214,7 +216,9 @@ function parseDecision(text: string, s: Settings): Decision | null {
       let id = str(sk.id).trim().toLowerCase()
       if (id === "") id = deriveSkillID(name)
       if (!SKILL_ID_RE.test(id)) continue
-      const description = clip(normalizeText(str(sk.description)), 120)
+      // 描述会进入下一轮的技能索引(系统区),按纯文本短句收口,不让它变成
+      // 跨轮指令通道;正文仍只在 skill_show 时按需读取。
+      const description = clip(normalizeText(str(sk.description)), 80)
       if (description === "") continue
       // 正文保留换行:它是给人读的步骤,不是一句话记忆。
       const body = clip(str(sk.body).trim(), s.maxSkillChars)

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/shell"
 )
 
@@ -23,6 +24,7 @@ type shellSessionManager struct {
 	mu       sync.Mutex
 	seq      int64
 	sessions map[string]shell.Session
+	closed   bool
 }
 
 func newShellSessionManager(chain *shell.Chain) *shellSessionManager {
@@ -68,6 +70,12 @@ func (m *shellSessionManager) handle(ctx context.Context, op, payloadJSON string
 		if m.chain == nil {
 			return "", fmt.Errorf("shell 服务不可用")
 		}
+		m.mu.Lock()
+		closed := m.closed
+		m.mu.Unlock()
+		if closed {
+			return "", fmt.Errorf("shellSession 管理器已关闭")
+		}
 		sh, err := m.chain.Get()
 		if err != nil {
 			return "", err
@@ -83,6 +91,12 @@ func (m *shellSessionManager) handle(ctx context.Context, op, payloadJSON string
 			return "", err
 		}
 		m.mu.Lock()
+		if m.closed {
+			m.mu.Unlock()
+			_ = sess.Kill()
+			_ = sess.Close()
+			return "", fmt.Errorf("shellSession 管理器已关闭")
+		}
 		m.seq++
 		id := fmt.Sprintf("s%d", m.seq)
 		m.sessions[id] = sess
@@ -96,6 +110,11 @@ func (m *shellSessionManager) handle(ctx context.Context, op, payloadJSON string
 		sess, err := m.get(p.ID)
 		if err != nil {
 			return "", err
+		}
+		// 跨 JSON 边界的单次写上限:正常 MCP/交互输入远小于它,同时避免把
+		// 大字符串通过 base64/JSON 塞进 JS 运行时。
+		if len(p.Data) > 1<<20 {
+			return "", fmt.Errorf("shellSession write 数据超过 1 MiB")
 		}
 		n, werr := sess.Write(ctx, []byte(p.Data))
 		if werr != nil {
@@ -115,8 +134,10 @@ func (m *shellSessionManager) handle(ctx context.Context, op, payloadJSON string
 		if maxBytes <= 0 {
 			maxBytes = shell.MaxChunkBytes
 		}
-		if maxBytes > 1<<20 {
-			maxBytes = 1 << 20
+		// 单次 Read 的返回会 base64 后跨 JSON:夹在 256 KiB 以内,守住
+		// 「大对象不进 JSON 边界」的预算。调用方需要更多就多次 Read。
+		if maxBytes > 256<<10 {
+			maxBytes = 256 << 10
 		}
 		rctx, cancel := sessionContext(ctx, p.TimeoutMs)
 		defer cancel()
@@ -177,17 +198,47 @@ func (m *shellSessionManager) handle(ctx context.Context, op, payloadJSON string
 		if err != nil {
 			return "", err
 		}
-		rctx, cancel := sessionContext(ctx, p.TimeoutMs)
-		defer cancel()
-		res, werr := sess.Wait(rctx)
+		// wait 是「观察是否已经退出」,超时不能杀掉进程:调用方可能只是想先看一眼,
+		// 后面还要继续读输出或让 server 活着。旧实现把超时 ctx 直接交给 Wait,
+		// 而 provider 的 Wait 在 ctx 取消时会 Kill,等于把探针变成破坏性操作。
+		if p.TimeoutMs > 0 {
+			type waitResult struct {
+				res shell.Result
+				err error
+			}
+			done := make(chan waitResult, 1)
+			// 等待本身不跟随调用 ctx 取消:否则 return 之后 ctx 一取消仍会把进程杀掉。
+			go func() {
+				res, werr := sess.Wait(context.WithoutCancel(ctx))
+				done <- waitResult{res: res, err: werr}
+			}()
+			timer := time.NewTimer(time.Duration(p.TimeoutMs) * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case out := <-done:
+				if out.err != nil {
+					return "", out.err
+				}
+				return jsonText(waitPayload(out.res))
+			case <-timer.C:
+				return "", shell.Timeout("wait 超时,进程仍在运行", nil)
+			case <-ctx.Done():
+				return "", seamerr.Wrap(seamerr.ErrCanceled, "shell", "等待会话退出被取消", ctx.Err())
+			}
+		}
+		res, werr := sess.Wait(ctx)
 		if werr != nil {
 			return "", werr
 		}
-		return jsonText(map[string]any{
-			"exitCode": res.ExitCode, "durationMs": res.Duration.Milliseconds(), "truncated": res.Truncated,
-		})
+		return jsonText(waitPayload(res))
 	default:
 		return "", fmt.Errorf("未知的 shellSession 操作: %s", op)
+	}
+}
+
+func waitPayload(res shell.Result) map[string]any {
+	return map[string]any{
+		"exitCode": res.ExitCode, "durationMs": res.Duration.Milliseconds(), "truncated": res.Truncated,
 	}
 }
 
@@ -207,6 +258,7 @@ func (m *shellSessionManager) get(id string) (shell.Session, error) {
 // closeAll 终止并释放全部会话(插件卸载/装配失败回滚)。
 func (m *shellSessionManager) closeAll() {
 	m.mu.Lock()
+	m.closed = true
 	sessions := m.sessions
 	m.sessions = map[string]shell.Session{}
 	m.mu.Unlock()

@@ -22,22 +22,51 @@ const PolicyName = "shell-guard"
 // Priority 是装饰器优先级(高者在外层)。
 const Priority = 100
 
+// defaultDenyEnv 是命令级环境变量的默认拒绝表。
+//
+// 命令级 env 允许调用方按需注入(PATH/TOKEN 等配置要能传下去),但**加载器/
+// 解释器/启动钩子**类变量等于第二条执行通道:注入 LD_PRELOAD、GIT_SSH_COMMAND
+// 或 BASH_ENV 就能让一个白名单程序执行任意代码。默认拒绝这些名字;
+// preset 可用 denyEnv 追加,显式空数组表示关闭这份默认表(需要 ADR/自担风险)。
+var defaultDenyEnv = []string{
+	"PATH", "PATHEXT", "COMSPEC",
+	"LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT",
+	"DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH",
+	"NODE_OPTIONS", "NODE_PATH",
+	"PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME",
+	"PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB",
+	"BASH_ENV", "ENV", "PROMPT_COMMAND", "PS4", "SHELLOPTS", "IFS",
+	"BASH_FUNC_*", "GIT_CONFIG_*", "GIT_SSH_COMMAND", "GIT_ASKPASS",
+	"SSH_ASKPASS", "GIT_EXTERNAL_DIFF",
+}
+
 // New 构造装饰器。approval 为 nil 表示没有审批服务:shell 门/白名单拒绝一律不放行。
 func New(inner seamshell.Shell, registry *seamsandbox.Registry, backend string, allow []string, allowShell bool, approvalRegistry *seamapproval.Registry, approvalBackend string, emit func(context.Context, string, any)) seamshell.Shell {
-	return NewWithCaps(inner, registry, backend, allow, allowShell, approvalRegistry, approvalBackend, emit, nil)
+	return NewWithPolicy(inner, registry, backend, allow, allowShell, approvalRegistry, approvalBackend, emit, nil, nil)
 }
 
 // NewWithCaps 额外注入 caps.Broker:非 nil 时每条命令要求 principal + exec 能力。
 func NewWithCaps(inner seamshell.Shell, registry *seamsandbox.Registry, backend string, allow []string, allowShell bool, approvalRegistry *seamapproval.Registry, approvalBackend string, emit func(context.Context, string, any), broker *caps.Broker) seamshell.Shell {
+	return NewWithPolicy(inner, registry, backend, allow, allowShell, approvalRegistry, approvalBackend, emit, broker, nil)
+}
+
+// NewWithPolicy 在 NewWithCaps 之上增加命令级 env 拒绝表。
+//
+// denyEnv 为 nil 时用 defaultDenyEnv;显式空数组表示不启用默认表。
+func NewWithPolicy(inner seamshell.Shell, registry *seamsandbox.Registry, backend string, allow []string, allowShell bool, approvalRegistry *seamapproval.Registry, approvalBackend string, emit func(context.Context, string, any), broker *caps.Broker, denyEnv []string) seamshell.Shell {
 	allowed := make(map[string]bool, len(allow))
 	for _, p := range allow {
 		allowed[p] = true
+	}
+	deny := denyEnv
+	if deny == nil {
+		deny = defaultDenyEnv
 	}
 	return &guard{
 		inner: inner, registry: registry, backend: backend,
 		allow: allowed, allowShell: allowShell,
 		approval: approvalRegistry, approvalBackend: approvalBackend, emit: emit,
-		broker: broker,
+		broker: broker, denyEnv: deny,
 	}
 }
 
@@ -48,6 +77,7 @@ type guard struct {
 	allow      map[string]bool
 	allowShell bool
 	broker     *caps.Broker
+	denyEnv    []string
 
 	approval        *seamapproval.Registry
 	approvalBackend string
@@ -82,6 +112,9 @@ func (g *guard) Open(ctx context.Context, cmd seamshell.Command) (seamshell.Sess
 }
 
 func (g *guard) check(ctx context.Context, cmd seamshell.Command) error {
+	if err := checkCommandEnv(g.denyEnv, cmd.Env); err != nil {
+		return err
+	}
 	if g.registry == nil {
 		return seamshell.Denied("sandbox", "sandbox 服务不可用")
 	}
@@ -152,6 +185,36 @@ func (g *guard) check(ctx context.Context, cmd seamshell.Command) error {
 	return seamshell.Denied("sandbox", gateReason)
 }
 
+// checkCommandEnv 拒绝加载器/解释器/启动钩子类环境变量。
+// 名字统一按大写比较:Windows 环境变量不区分大小写,大写化也避免大小写绕过。
+func checkCommandEnv(deny []string, env map[string]string) error {
+	if len(env) == 0 {
+		return nil
+	}
+	for name, value := range env {
+		up := strings.ToUpper(strings.TrimSpace(name))
+		if up == "" || strings.ContainsAny(name, "=\x00") || strings.Contains(value, "\x00") {
+			return seamshell.Invalid("shell-guard: 命令级 env 含非法变量名或值")
+		}
+		for _, pattern := range deny {
+			p := strings.ToUpper(strings.TrimSpace(pattern))
+			if p == "" {
+				continue
+			}
+			if strings.HasSuffix(p, "*") {
+				if strings.HasPrefix(up, strings.TrimSuffix(p, "*")) {
+					return seamshell.Denied("env", fmt.Sprintf("环境变量 %q 属于加载器/启动钩子类,拒绝注入", name))
+				}
+				continue
+			}
+			if up == p {
+				return seamshell.Denied("env", fmt.Sprintf("环境变量 %q 属于加载器/启动钩子类,拒绝注入", name))
+			}
+		}
+	}
+	return nil
+}
+
 // Plugin 返回 shell-guard 插件:inject shell 与 sandbox,注册策略装饰器。
 func Plugin() kernel.Plugin {
 	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
@@ -175,9 +238,10 @@ func Plugin() kernel.Plugin {
 			}
 		}
 		return chain.Decorate(func(inner seamshell.Shell) seamshell.Shell {
-			return NewWithCaps(inner, registry, backend, cfg.Strings("allow"), cfg.Bool("allowShell"),
+			return NewWithPolicy(inner, registry, backend, cfg.Strings("allow"), cfg.Bool("allowShell"),
 				approvalRegistry, cfg.String("approvalBackend"),
-				func(c context.Context, name string, payload any) { ctx.EmitContext(c, name, payload) }, broker)
+				func(c context.Context, name string, payload any) { ctx.EmitContext(c, name, payload) }, broker,
+				cfg.Strings("denyEnv"))
 		}, Priority)
 	}).WithOptional("caps").WithInject("shell", "sandbox").WithOptional("approval")
 }

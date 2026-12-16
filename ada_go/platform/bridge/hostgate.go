@@ -7,8 +7,8 @@ package bridge
 // 哪些宿主命名空间。第三方插件声明 `host: ["fs","prompt"]` 后,装配时只注入这些命名空间;
 // 未列出的回调置 nil,jsrt 就不会把它们挂到 __adaHost 上,对应模块也不会进入模块表。
 //
-// 兼容性:字段缺省(nil)表示旧行为——全部开放;显式空数组表示一个都不开;
-// 含 "*" 表示全部开放。
+// 兼容性:字段缺省(nil)表示旧行为——除「需显式声明」的命名空间外全部开放;
+// 显式空数组表示一个都不开;含 "*" 表示全部开放。
 
 import (
 	"reflect"
@@ -52,6 +52,16 @@ var hostAlwaysFields = map[string]bool{
 	"StdinRead": true,
 }
 
+// hostOptInNamespaces 是「旧清单没有声明 host 时也不默认开放」的命名空间。
+//
+// 它只应包含**本版本新增**的资源访问能力:旧插件从来没有这些通道,默认关掉
+// 不会破坏兼容性,却能阻止新能力被所有未声明 host 的插件自动继承。
+// env 就是这一类:ada:env.expand 能读到宿主进程的任意环境变量(含密钥),
+// 必须由清单显式声明 host: ["env"] 才开放。
+var hostOptInNamespaces = map[string]bool{
+	"env": true,
+}
+
 // hostModuleNamespace 把 bridge 注入的 ada:* 模块映射到命名空间;
 // 空串表示核心模块,任何白名单下都保留。未列入表的模块在有空名单时一律裁掉(fail closed)。
 var hostModuleNamespace = map[string]string{
@@ -85,8 +95,12 @@ func hostAllowSet(allow []string) (set map[string]bool, all bool) {
 // jsrt 因而不会把对应命名空间挂到 __adaHost 上。
 func gateHost(h jsrt.Host, allow []string) jsrt.Host {
 	set, all := hostAllowSet(allow)
-	if all {
+	if all && allow != nil {
+		// 显式 "*":清单明确要求全部开放,连 opt-in 命名空间也放行。
 		return h
+	}
+	if all {
+		set = legacyHostSet()
 	}
 	v := reflect.ValueOf(&h).Elem()
 	typ := v.Type()
@@ -107,11 +121,25 @@ func gateHost(h jsrt.Host, allow []string) jsrt.Host {
 	return h
 }
 
+// legacyHostSet 是旧清单(nil)默认开放的命名空间集合:全部资源能力减去 opt-in。
+func legacyHostSet() map[string]bool {
+	set := map[string]bool{}
+	for _, ns := range hostFieldNamespace {
+		if !hostOptInNamespaces[ns] {
+			set[ns] = true
+		}
+	}
+	return set
+}
+
 // gateHostModules 按白名单删除模块表里未授权的 ada:* 模块。
 func gateHostModules(modules map[string]*moejs.Module, allow []string) {
 	set, all := hostAllowSet(allow)
-	if all {
+	if all && allow != nil {
 		return
+	}
+	if all {
+		set = legacyHostSet()
 	}
 	for name := range modules {
 		ns, known := hostModuleNamespace[name]

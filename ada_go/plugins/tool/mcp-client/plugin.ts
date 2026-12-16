@@ -7,7 +7,7 @@
 // 与 Go 版的分工:
 //   - stdio 走 ada:shell.open(同一套 shell seam/sandbox/guard 门禁,不绕过策略);
 //   - 配置文件经 __adaHost.fs 读,CLI 只把 mcp.json 文件本身加入只读白名单;
-//   - ${VAR} 展开走 ada:env.expand(宿主 os.ExpandEnv),不是放开 process.env。
+//   - ${VAR} 展开走 ada:env.expand(宿主受控展开,拒绝密钥类变量),不是放开 process.env。
 
 import { open as openShell } from "ada:shell"
 import { expand as expandEnv } from "ada:env"
@@ -297,7 +297,7 @@ async function readBody(res: any, limit: number): Promise<string> {
 }
 
 // readSSEResponse 从 SSE 里等第一条 id 匹配的 JSON-RPC 响应;日志/通知夹在流里只能跳过。
-async function readSSEResponse(res: any, wantID: number): Promise<any> {
+async function readSSEResponse(res: any, wantID: number, deadline: number): Promise<any> {
   if (!res.body || typeof res.body.getReader !== "function") throw new Error("MCP SSE 响应没有可读流")
   const reader = res.body.getReader()
   let buf = Buffer.alloc(0)
@@ -320,9 +320,11 @@ async function readSSEResponse(res: any, wantID: number): Promise<any> {
   }
   try {
     for (;;) {
+      if (deadline > 0 && Date.now() > deadline) throw new Error("MCP SSE 调用超时")
       const chunk = await reader.read()
       if (chunk.done) break
       buf = Buffer.concat([buf, Buffer.from(chunk.value)])
+      if (buf.length > 16 * 1024 * 1024) throw new Error("MCP SSE 响应行过长")
       for (;;) {
         const idx = buf.indexOf(0x0a)
         if (idx < 0) break
@@ -379,7 +381,9 @@ class HttpTransport implements Transport {
     return h
   }
 
-  private async doFetch(raw: string, timeoutMs: number): Promise<any> {
+  // doFetch 返回响应和清理函数:超时计时器要覆盖**响应体消费**,
+  // 旧实现拿到响应头就 clearTimeout,body 永不结束时请求会永久挂住。
+  private async doFetch(raw: string, timeoutMs: number): Promise<{ res: any; cleanup: () => void }> {
     const timeout = timeoutMs > 0 ? timeoutMs : this.timeoutMs
     const controller = new AbortController()
     const timer = setTimeout(() => {
@@ -394,46 +398,63 @@ class HttpTransport implements Transport {
       })
       const sid = res.headers.get("mcp-session-id")
       if (sid) this.session = sid
-      return res
+      return { res: res, cleanup: () => clearTimeout(timer) }
     } catch (err) {
-      throw new Error("MCP HTTP 请求失败: " + errText(err))
-    } finally {
       clearTimeout(timer)
+      throw new Error("MCP HTTP 请求失败(" + this.url + "): " + errText(err))
     }
   }
 
   async call(method: string, params: any, timeoutMs: number): Promise<any> {
     const id = ++this.nextId
     const raw = JSON.stringify({ jsonrpc: "2.0", id: id, method: method, params: params })
-    const res = await this.doFetch(raw, timeoutMs)
-    if (res.status === 202) return null
-    const ctype = String(res.headers.get("content-type") || "").toLowerCase()
-    if (ctype.indexOf("text/event-stream") >= 0) return await readSSEResponse(res, id)
-    if (res.status < 200 || res.status >= 300) {
-      const body = await readBody(res, 512)
-      throw new Error("MCP HTTP " + method + " 返回 " + res.status + ": " + body)
-    }
-    let rpc: any
     try {
-      rpc = await res.json()
+      const { res, cleanup } = await this.doFetch(raw, timeoutMs)
+      try {
+        if (res.status === 202) return null
+        const ctype = String(res.headers.get("content-type") || "").toLowerCase()
+        const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : 0
+        if (ctype.indexOf("text/event-stream") >= 0) return await readSSEResponse(res, id, deadline)
+        if (res.status < 200 || res.status >= 300) {
+          const body = await readBody(res, 512)
+          throw new Error("MCP HTTP " + method + " 返回 " + res.status + ": " + body)
+        }
+        let rpc: any
+        try {
+          rpc = await res.json()
+        } catch (err) {
+          throw new Error("MCP HTTP 响应解码失败(" + method + "): " + errText(err))
+        }
+        if (rpc && rpc.error) throw new Error(rpcErrorText(rpc.error))
+        const got = decodeID(rpc && rpc.id)
+        if (got !== null && got !== id) {
+          throw new Error("MCP HTTP 响应 id 不匹配(期望 " + id + ",得到 " + got + ")")
+        }
+        return rpc && Object.prototype.hasOwnProperty.call(rpc, "result") ? rpc.result : undefined
+      } finally {
+        cleanup()
+      }
     } catch (err) {
-      throw new Error("MCP HTTP 响应解码失败(" + method + "): " + errText(err))
+      if (errText(err).indexOf("aborted") >= 0 || errText(err).indexOf("abort") >= 0) {
+        throw new Error("MCP HTTP 调用超时")
+      }
+      throw err
     }
-    if (rpc && rpc.error) throw new Error(rpcErrorText(rpc.error))
-    const got = decodeID(rpc && rpc.id)
-    if (got !== null && got !== id) {
-      throw new Error("MCP HTTP 响应 id 不匹配(期望 " + id + ",得到 " + got + ")")
-    }
-    return rpc && Object.prototype.hasOwnProperty.call(rpc, "result") ? rpc.result : undefined
   }
 
   async notify(method: string, params: any, timeoutMs: number): Promise<void> {
     const raw = JSON.stringify({ jsonrpc: "2.0", method: method, params: params })
-    const res = await this.doFetch(raw, timeoutMs)
-    if (res.status === 202 || res.status === 204) return
-    if (res.status < 200 || res.status >= 300) {
-      const body = await readBody(res, 512)
-      throw new Error("MCP HTTP 通知 " + method + " 返回 " + res.status + ": " + body)
+    const { res, cleanup } = await this.doFetch(raw, timeoutMs)
+    try {
+      if (res.status === 202 || res.status === 204) return
+      if (res.status < 200 || res.status >= 300) {
+        const body = await readBody(res, 512)
+        throw new Error("MCP HTTP 通知 " + method + " 返回 " + res.status + ": " + body)
+      }
+      // 通知可能带响应体;读完/丢弃都行,但要在超时内完成。
+      await readBody(res, 512)
+    } finally {
+      cleanup()
     }
   }
 
@@ -447,6 +468,9 @@ class StdioTransport implements Transport {
   buf: any = Buffer.alloc(0)
   eof = false
   closed = false
+  // queue 让同一 stdio server 的请求按到达顺序执行:共享读缓冲不能同时被
+  // 两个调用消费(会互相吃掉 id 不匹配的响应)。排队时间不计入调用超时。
+  queue: Promise<void> = Promise.resolve()
 
   constructor(name: string, session: any) {
     this.name = name
@@ -465,12 +489,36 @@ class StdioTransport implements Transport {
 
   setProtocol(_v: string): void {}
 
+  // exclusive 串行化同一 transport 的操作:关闭/超时只影响本次调用,排队者
+  // 在拿到执行权之后才开始计算自己的 deadline。
+  private async exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const prior = this.queue
+    let release: () => void = () => {}
+    this.queue = new Promise<void>((resolve) => { release = resolve })
+    await prior
+    try {
+      return await fn()
+    } finally {
+      release()
+    }
+  }
+
+  private async stderrTail(): Promise<string> {
+    try {
+      const text = String(await this.session.stderr() || "")
+      const tail = text.trim()
+      return tail === "" ? "" : " (stderr: " + tail.slice(-300) + ")"
+    } catch (_err) {
+      return ""
+    }
+  }
+
   private async write(raw: string): Promise<void> {
     if (this.closed) throw new Error("MCP server \"" + this.name + "\" 已退出")
     try {
       await this.session.write(raw + "\n")
     } catch (err) {
-      throw new Error("写入 MCP server \"" + this.name + "\": " + errText(err))
+      throw new Error("写入 MCP server \"" + this.name + "\": " + errText(err) + (await this.stderrTail()))
     }
   }
 
@@ -513,30 +561,35 @@ class StdioTransport implements Transport {
   }
 
   async call(method: string, params: any, timeoutMs: number): Promise<any> {
-    const id = ++this.nextId
-    await this.write(JSON.stringify({ jsonrpc: "2.0", id: id, method: method, params: params }))
-    const deadline = Date.now() + timeoutMs
-    for (;;) {
-      const line = await this.readLine(deadline)
-      if (line === null) throw new Error("MCP server \"" + this.name + "\" 已关闭")
-      const trimmed = line.trim()
-      if (trimmed === "") continue
-      let msg: any
-      try {
-        msg = JSON.parse(trimmed)
-      } catch (_err) {
-        continue
+    const timeout = timeoutMs > 0 ? timeoutMs : DEFAULT_CALL_TIMEOUT_MS
+    return await this.exclusive(async () => {
+      const id = ++this.nextId
+      const deadline = Date.now() + timeout
+      await this.write(JSON.stringify({ jsonrpc: "2.0", id: id, method: method, params: params }))
+      for (;;) {
+        const line = await this.readLine(deadline)
+        if (line === null) throw new Error("MCP server \"" + this.name + "\" 已关闭")
+        const trimmed = line.trim()
+        if (trimmed === "") continue
+        let msg: any
+        try {
+          msg = JSON.parse(trimmed)
+        } catch (_err) {
+          continue
+        }
+        if (!isObj(msg)) continue
+        const got = decodeID(msg.id)
+        if (got === null || got !== id) continue
+        if (msg.error) throw new Error(rpcErrorText(msg.error))
+        return msg.result
       }
-      if (!isObj(msg)) continue
-      const got = decodeID(msg.id)
-      if (got === null || got !== id) continue
-      if (msg.error) throw new Error(rpcErrorText(msg.error))
-      return msg.result
-    }
+    })
   }
 
   async notify(method: string, params: any, _timeoutMs: number): Promise<void> {
-    await this.write(JSON.stringify({ jsonrpc: "2.0", method: method, params: params }))
+    await this.exclusive(async () => {
+      await this.write(JSON.stringify({ jsonrpc: "2.0", method: method, params: params }))
+    })
   }
 
   async close(): Promise<void> {
@@ -639,9 +692,11 @@ export async function apply(ctx: Ctx, rawConfig: any): Promise<void> {
     const sc = servers[name]
     if (sc.enabled === false) continue
     let conn: Connection | null = null
+    let registeredCount = 0
     try {
       conn = await connect(name, sc, startup, callTimeout)
-      const tools = await listTools(conn.tr, conn.timeout)
+      // 装配期用 startupTimeout:tools/list 卡住的 server 不应吃掉整个装配预算。
+      const tools = await listTools(conn.tr, startup)
       if (tools.length > MAX_TOOLS) throw new Error("工具数 " + tools.length + " 超过上限 " + MAX_TOOLS)
       const defs: { name: string; t: any }[] = []
       const localNames: Record<string, boolean> = {}
@@ -675,11 +730,14 @@ export async function apply(ctx: Ctx, rawConfig: any): Promise<void> {
           },
           async (args: any) => callTool(connection, remote, args),
         )
+        registeredCount++
       }
       for (const n of Object.keys(localNames)) registered[n] = true
     } catch (err) {
       ctx.log("mcp-client: 跳过 MCP server " + name + ": " + errText(err))
-      if (conn) {
+      // 已经有工具注册成功时不要关连接:否则那些工具会指向已关闭的 session,
+      // 变成一组永远报错的死工具。只跳过本次没能注册的部分。
+      if (conn && registeredCount === 0) {
         try { await conn.tr.close() } catch (_err) {}
       }
     }

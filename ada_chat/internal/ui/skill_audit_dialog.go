@@ -52,11 +52,14 @@ func (u *UI) skillAuditBody(c *mui.Context, tk *theme.Tokens) {
 					u.skillAuditConfigNote(c, tk)
 				})
 				if bot != nil {
-					if action.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
+					if u.skillAuditBusy {
+						mui.Text(c, "正在自检…").FontSize(11).TextColor(tk.TextTertiary)
+					} else if action.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
 						u.runSkillAuditFromAudit(c, bot.ID)
 					}
 				}
 			})
+			u.skillAuditNoticeLine(c, tk)
 			if bot == nil {
 				mui.Text(c, "当前会话没有绑定机器人;先在侧栏选一个机器人,再回来自检。").
 					FontSize(12).TextColor(tk.TextTertiary)
@@ -68,6 +71,19 @@ func (u *UI) skillAuditBody(c *mui.Context, tk *theme.Tokens) {
 			u.skillAuditCloseRow(c)
 		})
 	})
+}
+
+// skillAuditNoticeLine 显示上一次手动自检的结果/失败原因;后台执行期间不弹 toast,
+// 避免把跨线程的 mui.Context 带回去。
+func (u *UI) skillAuditNoticeLine(c *mui.Context, tk *theme.Tokens) {
+	if !u.skillAuditBusy && u.skillAuditNotice == "" {
+		return
+	}
+	text := u.skillAuditNotice
+	if u.skillAuditBusy {
+		text = "正在后台自检,完成后这里会显示结果。"
+	}
+	mui.Text(c, text).FontSize(11).TextColor(tk.TextTertiary)
 }
 
 // skillAuditConfigNote 显示「现在按什么策略跑」;改设置后循环会重启,
@@ -266,18 +282,10 @@ func (u *UI) skillAuditCloseRow(c *mui.Context) {
 func (u *UI) runSkillAuditFromAudit(c *mui.Context, botID int) {
 	cfg := u.App.SkillAuditConfig()
 	cfg.Enabled = true
-	report, ok := u.App.RunSkillAuditForBot(botID, time.Now(), cfg)
-	if !ok {
-		feedback.ShowToast(c, feedback.ToastProps{Title: "自检没有完成", Description: "技能目录不可读或报告写入失败", Type: feedback.ToastError})
-		return
+	if !u.runSkillAuditAsync(botID, cfg) {
+		u.skillAuditNotice = "自检没有完成:技能目录不可读或机器人不存在"
+		c.Invalidate()
 	}
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "自检完成",
-		Description: "检查 " + strconv.Itoa(report.Total) + " 个技能,发现 " +
-			strconv.Itoa(len(report.Findings)) + " 项,处理 " + strconv.Itoa(len(report.Actions)) + " 项",
-		Type: feedback.ToastSuccess,
-	})
-	c.Invalidate()
 }
 
 // runSkillAuditFromSettings 用设置表单里的当前值跑一次,不要求先点保存:
@@ -287,36 +295,51 @@ func (u *UI) runSkillAuditFromSettings(c *mui.Context) {
 	cfg.Enabled = true
 	bot := u.botForSession(u.App.Current())
 	if bot != nil {
-		report, ok := u.App.RunSkillAuditForBot(bot.ID, time.Now(), cfg)
-		if !ok {
-			feedback.ShowToast(c, feedback.ToastProps{Title: "自检没有完成", Description: "技能目录不可读或报告写入失败", Type: feedback.ToastError})
-			return
+		if !u.runSkillAuditAsync(bot.ID, cfg) {
+			u.skillAuditNotice = "自检没有完成:技能目录不可读或机器人不存在"
+			c.Invalidate()
 		}
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "自检完成",
-			Description: "检查 " + strconv.Itoa(report.Total) + " 个技能,发现 " +
-				strconv.Itoa(len(report.Findings)) + " 项,处理 " + strconv.Itoa(len(report.Actions)) + " 项",
-			Type: feedback.ToastSuccess,
-		})
-		c.Invalidate()
 		return
 	}
-	// 没有当前机器人时,UI 线程已经有机器人列表,逐个按 id 跑;
-	// 不要在这里调 RunSkillAuditOnce(它要回 UI 线程取快照,会等自己)。
-	cnt := 0
-	for _, b := range u.App.Bots {
-		if b == nil {
-			continue
-		}
-		if _, ok := u.App.RunSkillAuditForBot(b.ID, time.Now(), cfg); ok {
-			cnt++
-		}
+	// 没有当前机器人时盘点全部;同样后台跑,避免冻结设置页。
+	if u.skillAuditBusy {
+		return
 	}
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "自检完成", Description: "已检查 " + strconv.Itoa(cnt) + " 个机器人",
-		Type: feedback.ToastSuccess,
+	u.skillAuditBusy, u.skillAuditNotice = true, ""
+	n := u.App.RunSkillAuditAllAsync(time.Now(), cfg, func(count int) {
+		u.skillAuditBusy = false
+		if count == 0 {
+			u.skillAuditNotice = "自检没有完成:没有可读的技能目录"
+			return
+		}
+		u.skillAuditNotice = "已后台检查 " + strconv.Itoa(count) + " 个机器人"
 	})
+	if n == 0 {
+		u.skillAuditBusy = false
+		u.skillAuditNotice = "自检没有完成:没有可读的技能目录"
+	}
 	c.Invalidate()
+}
+
+// runSkillAuditAsync 启动后台自检,结果经 dispatch 回到 UI 线程;返回是否已启动。
+func (u *UI) runSkillAuditAsync(botID int, cfg app.SkillAuditConfig) bool {
+	if u.skillAuditBusy {
+		return true
+	}
+	u.skillAuditBusy, u.skillAuditNotice = true, ""
+	if !u.App.RunSkillAuditForBotAsync(botID, time.Now(), cfg, func(report app.SkillAuditReport, ok bool) {
+		u.skillAuditBusy = false
+		if !ok {
+			u.skillAuditNotice = "自检没有完成:技能目录不可读或报告写入失败"
+			return
+		}
+		u.skillAuditNotice = "自检完成:检查 " + strconv.Itoa(report.Total) + " 个技能,发现 " +
+			strconv.Itoa(len(report.Findings)) + " 项,处理 " + strconv.Itoa(len(report.Actions)) + " 项"
+	}) {
+		u.skillAuditBusy = false
+		return false
+	}
+	return true
 }
 
 func (u *UI) skillAuditDraftConfig() app.SkillAuditConfig {

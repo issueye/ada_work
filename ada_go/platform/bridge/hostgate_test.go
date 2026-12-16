@@ -17,6 +17,7 @@ type hostGateProbe struct {
 	FS           string `json:"fs"`
 	Ask          string `json:"ask"`
 	RPC          string `json:"rpc"`
+	Env          string `json:"env"`
 	SecretsGet   string `json:"secretsGet"`
 	Store        string `json:"store"`
 	SessionStore string `json:"sessionStore"`
@@ -39,6 +40,7 @@ export function apply(ctx: Ctx) {
         fs: typeof host.fs,
         ask: typeof host.ask,
         rpc: typeof host.rpc,
+        env: typeof host.envExpand,
         secretsGet: typeof host.secretsGet,
         store: typeof ctx.store,
         sessionStore: typeof ctx.sessionStore,
@@ -121,6 +123,20 @@ func TestHostGateNilKeepsLegacyAllOpen(t *testing.T) {
 		if value == "undefined" {
 			t.Fatalf("未声明 host 字段时应保持旧行为(全部开放),%s 被裁掉了: %+v", name, got)
 		}
+	}
+	if got.Env != "undefined" {
+		t.Fatalf("未声明 host 时 env 是 opt-in 命名空间,应保持关闭: %+v", got)
+	}
+}
+
+// TestHostGateEnvIsOptIn 守住新能力默认关闭:显式声明 host:["env"] 才能展开宿主环境变量。
+func TestHostGateEnvIsOptIn(t *testing.T) {
+	got := mountHostGateProbe(t, []string{"env"})
+	if got.Env != "function" {
+		t.Fatalf("显式声明 env 后应可用: %+v", got)
+	}
+	if got.FS != "undefined" || got.Ask != "undefined" || got.Secrets != "undefined" {
+		t.Fatalf("只声明 env 时其它命名空间应被裁掉: %+v", got)
 	}
 }
 

@@ -21,7 +21,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 | `Command.Program` | 程序名/路径,**不含空白**;`echo; rm -rf` 这类串被拒绝(不交给 shell) |
 | `Command.Args` | 直接 exec 参数,不经 shell 解析 |
 | `Command.Dir` | 虚拟路径(`/workspace`、`/tmp`);`/host/<宿主绝对路径>` 默认关闭,仅完全权限打开;越界拒绝;缺省为 workspace 根 |
-| `Command.Env` | 宿主变量快照只含受管变量(白名单 ∩ 宿主 + `ADA_*`);调用方显式传入的键值只作用于本次命令(不把宿主未受管变量带进来;TEMP/TMP/TMPDIR 固定回工作区 `.ada_tmp`) |
+| `Command.Env` | 宿主变量快照只含受管变量(白名单 ∩ 宿主 + `ADA_*`);调用方显式传入的键值只作用于本次命令,但 `shell-guard` 会拒绝加载器/解释器/启动钩子类变量(`LD_PRELOAD`、`NODE_OPTIONS`、`GIT_SSH_COMMAND`、`PATH` 等);TEMP/TMP/TMPDIR 固定回工作区 `.ada_tmp` |
 | `Command.Timeout` | 缺省 120s;上限 30m(更长请走 jobs);`Open` 可传 `NoIdleTimeout(-1)` 表示不设空闲上限 |
 | `Command.Shell` | 默认 false;true 需要 `allowShell` 授权,否则 `EDENIED` |
 | `Result.Facts` | 本次实际约束;未接沙箱时 `Enforced=false`,结果如实反映 |
@@ -34,6 +34,8 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 - **无 shell 默认**:`exec.CommandContext(program, args...)`,程序名有空白直接拒绝。
 - **环境净化**:子进程 `Env` 的宿主部分只含受管变量;宿主 `SECRET`/未声明变量不可见(调用方显式传入的键值除外)。变量名匹配在
   Windows 上大小写不敏感;`PATH`/`PATHEXT` 缺失时补系统默认值(不覆盖显式值)。
+- **命令级 env 拒绝表**:`shell-guard` 默认拒绝加载器/解释器/启动钩子类环境变量
+  (`defaultDenyEnv`),`denyEnv` 可追加/显式空数组关闭;加载器注入不再是一条绕过白名单的执行路径。
 - **超时终止**:`context.WithTimeout` + 显式 `terminate`;POSIX 用进程组杀整棵树。
 - **输出上限**:收集器截断并取消命令;超限返回 `Truncated=true`(不是静默截断)。
 - **工作目录**:虚拟路径解析,`..`/反斜杠/NUL/未知根拒绝。`Dir` 走 `/host/...` 时:
@@ -49,7 +51,8 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 2. **`Facts` 是 shell 本地类型**:sandbox seam 已落地,但 `Facts` 还没有从 `sandbox.Facts` 回填,
    `Enforced` 恒为 false、`Backend="none"`;设计要求的「Facts 来自 sandbox」未满足。
 3. **没有事件**:`shell/start`、`shell/exited`、`shell/denied` 尚未发出(观测/审计缺口)。
-4. **没有 `shell-env` 策略**:provider 自身限制 env;独立策略文件未做。
+4. **命令级 env 由 `shell-guard` 的白名单式拒绝表约束**:默认拒绝加载器/启动钩子变量,
+   但还不是独立的 `shell-env` 策略文件;普通配置变量(TOKEN 等)仍按“调用方负责”放行。
 5. **沙箱判定已接到 `sandbox.Resolve`**:`shell-guard` 先问 sandbox(操作/程序),再做 shell 门与白名单;程序级 jail 仍靠 OS 级后端(未实现)。
 6. **能力位可选、审批已实现**:注入 `caps` 服务时,`shell-guard` 要求 principal + `exec` 能力(fail-closed);`approval` 升级已有;`allowShell` 仍是配置开关。
 7. **流式顺序**:stdout/stderr 由两个 reader 并发推送,`Seq` 只保证每路递增,不保证两路全序。

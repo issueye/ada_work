@@ -215,12 +215,15 @@ func (u *UI) settingsSkillAuditFields(c *mui.Context, f *form.Form[app.Prefs]) {
 			choiceSwitch(c, &u.skillAuditPolishOnDraft, "合并后润色")
 		})
 		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-			if action.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if u.skillAuditBusy {
+				mui.Text(c, "正在自检…").FontSize(11).TextColor(tk.TextTertiary)
+			} else if action.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.runSkillAuditFromSettings(c)
 			}
 			mui.Text(c, "只处理回顾生成、未锁定、未被用户改过的技能;用户与角色技能只报告。").
 				FontSize(11).TextColor(tk.TextTertiary)
 		})
+		u.skillAuditNoticeLine(c, tk)
 		u.skillAuditSettingsSummary(c, tk)
 	})
 }

@@ -2,6 +2,8 @@
 
 > 状态：**五刀已落地**（来源边车 + 使用记录 + 确定性执行器 + 近重复保守合并 + 界面 +
 > 合并后模型润色）。语义判定（哪两个技能该合并）仍由确定性规则完成，模型只润色结构。
+> **实现口径（2026-12-16）**：模型不产出 merge/archive 计划、也不读取整库正文；候选与动作
+> 全部由确定性规则得出。可选模型步骤只是对近重复合并后的正文润色，失败保留合并原文。
 > 相关：[retrospect.md](../../ada_go/docs/retrospect.md)（技能生成）、
 > [tool-skill-helper.md](../../ada_go/docs/tool-skill-helper.md)（技能读取/扫描）、
 > [team-leader-watch.md](team-leader-watch.md)（宿主内常驻循环的同类形态）。
@@ -257,7 +259,7 @@
 | 能力栏：来源/使用次数/`locked` 开关（只对带边车的技能） | ✅ | `internal/ui/caps.go`、`App.SetSkillLocked` |
 | 自检对话框：发现/动作/跳过原因/归档区；恢复与两段式彻底删除 | ✅ | `internal/ui/skill_audit_dialog.go` |
 | 「立即自检」只盘点当前机器人，不误动别的机器人 | ✅ | `App.RunSkillAuditForBot` |
-| 模型润色合并结果 | ⏳ 后续 | — |
+| 模型润色合并结果 | ✅ | `skill_polish.go`、`mergeSkillInto` |
 
 配置：`ADA_SKILL_AUDIT=off`、`ADA_SKILL_AUDIT_INTERVAL`（默认 `168h`）、
 `ADA_SKILL_AUDIT_STALE`（默认 `4320h`）、`ADA_SKILL_AUDIT_APPLY=off`（只写报告）、

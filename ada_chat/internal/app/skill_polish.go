@@ -48,7 +48,12 @@ func (a *App) SetSkillPolisher(p SkillPolisher) {
 
 // polishSkillMerge 润色确定性合并结果;没有可用供应商时返回空串且不报错。
 func (a *App) polishSkillMerge(keeperRaw, otherRaw, merged string, timeout time.Duration) (string, error) {
-	polisher := a.skillPolisherFor()
+	return polishSkillMergeWith(a.skillPolisherFor(), keeperRaw, otherRaw, merged, timeout)
+}
+
+// polishSkillMergeWith 用给定的润色实现执行;polisher 由 UI 线程在启动自检时
+// 快照,后台协程不再读 App.Prefs(否则会与设置页保存并发)。
+func polishSkillMergeWith(polisher SkillPolisher, keeperRaw, otherRaw, merged string, timeout time.Duration) (string, error) {
 	if polisher == nil {
 		return "", nil
 	}

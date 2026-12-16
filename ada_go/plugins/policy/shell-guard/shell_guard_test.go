@@ -56,6 +56,33 @@ func registryWith(t *testing.T, mode seamsandbox.Mode) *seamsandbox.Registry {
 	return registry
 }
 
+// TestCommandEnvDeniesLoaderHooks 守住命令级 env 的边界:加载器/启动钩子类变量
+// 是第二条执行通道,必须拒绝;普通配置变量(TOKEN 等)仍允许传入。
+func TestCommandEnvDeniesLoaderHooks(t *testing.T) {
+	fake := &fakeShell{}
+	g := shellguard.NewWithPolicy(fake, registryWith(t, seamsandbox.ModeWorkspaceWrite),
+		"", nil, false, nil, "", nil, nil, nil)
+	for _, key := range []string{"LD_PRELOAD", "ld_preload", "GIT_SSH_COMMAND", "BASH_ENV", "PATH"} {
+		cmd := seamshell.Command{Program: "echo", Env: map[string]string{key: "x"}}
+		if _, err := g.Run(context.Background(), cmd); err == nil {
+			t.Fatalf("%s 应被拒绝", key)
+		}
+	}
+	if _, err := g.Run(context.Background(), seamshell.Command{
+		Program: "echo", Env: map[string]string{"MCP_TOKEN": "plain", "ADA_BOT_NAME": "x"},
+	}); err != nil {
+		t.Fatalf("普通变量应允许: %v", err)
+	}
+	// 显式空表 = 关闭默认拒绝(策略可配置)。
+	open := shellguard.NewWithPolicy(fake, registryWith(t, seamsandbox.ModeWorkspaceWrite),
+		"", nil, false, nil, "", nil, nil, []string{})
+	if _, err := open.Run(context.Background(), seamshell.Command{
+		Program: "echo", Env: map[string]string{"LD_PRELOAD": "x"},
+	}); err != nil {
+		t.Fatalf("空 denyEnv 应关闭默认表: %v", err)
+	}
+}
+
 // 1. 只读模式:白名单内放行,白名单外拒绝。
 func TestReadOnlyAllowlist(t *testing.T) {
 	fake := &fakeShell{}

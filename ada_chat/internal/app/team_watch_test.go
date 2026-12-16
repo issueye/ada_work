@@ -131,6 +131,57 @@ func TestTeamWatchLeaderQuota(t *testing.T) {
 	}
 }
 
+// TestTeamWatchQuotaSpansScans 守住「每小时配额」跨扫描生效:只按单次扫描计数时,
+// 冷却一过就能再拿满额,实际远超配置。
+func TestTeamWatchQuotaSpansScans(t *testing.T) {
+	a, _, _, _ := watchFixture(t)
+	cfg := DefaultTeamWatchConfig()
+	cfg.LongAlert = 40 * time.Minute
+	cfg.Cooldown = time.Second
+	cfg.MaxPerHour = 1
+	now := time.Now()
+	if alerts := a.ScanTeamWatch(now, cfg); len(alerts) != 1 {
+		t.Fatalf("第一次扫描应提醒 1 条: %+v", alerts)
+	}
+	a.applyTeamWatchAlerts(a.ScanTeamWatch(now, cfg), now)
+	if alerts := a.ScanTeamWatch(now.Add(2*time.Second), cfg); len(alerts) != 0 {
+		t.Fatalf("配额用尽后第二次扫描不应再提醒: %+v", alerts)
+	}
+}
+
+// TestTeamWatchSteerIgnoredUsesTaskActivity 守住纠偏失效看的是任务会话:
+// 成员已经恢复产出时,即使 leader 会话一直没动也不该报“纠偏后无进展”。
+func TestTeamWatchSteerIgnoredUsesTaskActivity(t *testing.T) {
+	a, _, task, _ := watchFixture(t)
+	now := time.Now()
+	task.SteerCount = 1
+	task.LastSteerAt = now.Add(-5 * time.Minute)
+	taskSession := a.SessionByID(task.SessionID)
+	taskSession.Updated = now.Add(-10 * time.Second)
+	cfg := DefaultTeamWatchConfig()
+	cfg.IdleAlert = 10 * time.Minute
+	cfg.LongAlert = 40 * time.Minute
+	cfg.Cooldown = 4 * time.Minute
+	if alerts := a.ScanTeamWatch(now, cfg); len(alerts) != 0 {
+		t.Fatalf("任务仍有活动时不应报纠偏失效: %+v", alerts)
+	}
+}
+
+// TestTeamWatchArchivedOriginFallsBack 守住 origin 会话归档后的回退:
+// 没有回退时,leader 归档旧会话后任务再停滞也不会有任何提醒。
+func TestTeamWatchArchivedOriginFallsBack(t *testing.T) {
+	a, _, _, leaderSession := watchFixture(t)
+	leaderSession.Archived = true
+	fresh := &Session{ID: 902, BotID: 1, Updated: time.Now().Add(-10 * time.Minute)}
+	a.Sessions = append(a.Sessions, fresh)
+	cfg := DefaultTeamWatchConfig()
+	cfg.LongAlert = 40 * time.Minute
+	alerts := a.ScanTeamWatch(time.Now(), cfg)
+	if len(alerts) != 1 || alerts[0].LeaderSessionID != fresh.ID {
+		t.Fatalf("应回退到 leader 最近会话: %+v", alerts)
+	}
+}
+
 // TestTeamWatchDisabledScan 守住关闭开关:扫描不产生提醒。
 func TestTeamWatchDisabledScan(t *testing.T) {
 	a, _, _, _ := watchFixture(t)
@@ -171,12 +222,19 @@ func TestTeamWatchAutoSteer(t *testing.T) {
 			task.SteerCount, task.WatchCount, a.teamWatchAutoSteers[task.ID])
 	}
 	// 第二次自动警告仍允许(上限 2 次)。用 3 分钟避开「注入那一刻」的时钟抖动。
+	// 任务会话保持无新活动:纠偏失效看的是任务会话,不是 leader 自己的会话。
+	if s := a.SessionByID(task.SessionID); s != nil {
+		s.Updated = now.Add(-5 * time.Minute)
+	}
 	second := a.ScanTeamWatch(now.Add(3*time.Minute), cfg)
 	if len(second) != 1 || second[0].Level != TeamSteerWarning {
 		t.Fatalf("第二次应仍可自动警告: %+v", second)
 	}
 	a.applyTeamWatchAlerts(second, now.Add(3*time.Minute))
 	// 次数用尽后同一任务的 Level 退化为空(只提醒)。
+	if s := a.SessionByID(task.SessionID); s != nil {
+		s.Updated = now.Add(-5 * time.Minute)
+	}
 	if again := a.ScanTeamWatch(now.Add(10*time.Minute), cfg); len(again) != 1 {
 		t.Fatalf("应仍有提醒: %+v", again)
 	} else if again[0].Level != "" {

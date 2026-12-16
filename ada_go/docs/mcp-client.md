@@ -56,8 +56,8 @@ mcp__<server>__<tool>
   参数按数组传给进程;长期会话用 `NoIdleTimeout` 避免空闲被杀);`url` 走
   Streamable HTTP（POST JSON-RPC，响应可为 `application/json` 或
   `text/event-stream`）。两者只能选一个。
-- `env` / `headers` / `args` 的值支持 `${VAR}` 展开(JS 侧通过 `ada:env.expand`,语义同 Go
-  `os.ExpandEnv`,不是放开 `process.env` 白名单)；**不要把 token 直接写进
+- `env` / `headers` / `args` 的值支持 `${VAR}` 展开(JS 侧通过 `ada:env.expand`,展开普通
+  宿主环境变量,但拒绝 `ADA_LLM_API_KEY`/`ADA_SECRET_*` 等密钥类变量,不是放开 `process.env` 白名单)；**不要把 token 直接写进
   preset**（尤其是 `args`，会出现在进程列表里）。
 - `enabled` 缺省为 `true`;设为 `false` 时进程启动会跳过该 server. 桌面 MCP 管理页的
   「停用/启用」写这个字段,保存后重启机器人生效。
@@ -100,9 +100,11 @@ agent 侧 `mcp-client` 在重启时读同一文件，所以不需要手改 prese
 - stdio 子进程拿到 shell-local 的受管环境快照(PATH/HOME/SystemRoot 等)加显式
   `env`(显式值由调用方负责,不把宿主未受管变量带进来),不继承父进程全部环境变量
   (避免把 API key 无差别交给 server)。
-- server 的 stderr 原样转到宿主 stderr；协议数据只走 stdout。
+- server 的 stderr 保留尾部(4 KiB),读取/写入失败时并入错误;协议数据只走 stdout(不再原样转发到宿主 stderr)。
 - 远端工具调用仍受 `tools.Registry` 的 guard/approval/timeout 链约束；
   审批策略需要 preset 挂 `approval-gate`。
+- `tools/list` 与 `initialize` 都使用 `startupTimeoutMs`；同 server 的 stdio 调用按顺序执行,
+  排队的调用从拿到执行权后才开始计超时。
 - 本插件是内置 TS 实现(source 随仓库/发布包分发)，stdio 命令受 shell 策略约束；
   HTTP 请求直连(`fetch`)。
   第三方 MCP server 的安全由它自己的进程边界负责。

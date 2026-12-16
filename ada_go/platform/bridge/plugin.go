@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -547,11 +546,17 @@ export function exec(program, args, dir, options) {
 export function platform() { return globalThis.__adaOS; }
 export function open(program, args, options) {
   var opts = options || {};
+  var env = {};
+  if (opts.env && typeof opts.env === "object") {
+    for (var k in opts.env) {
+      if (Object.prototype.hasOwnProperty.call(opts.env, k)) env[k] = String(opts.env[k]);
+    }
+  }
   var spec = {
     program: String(program === undefined || program === null ? "" : program),
     args: Array.isArray(args) ? args.map(String) : [],
     dir: opts.dir ? String(opts.dir) : "",
-    env: opts.env && typeof opts.env === "object" ? opts.env : {},
+    env: env,
     timeoutMs: Number(opts.timeoutMs) || 0,
     noIdleTimeout: !!opts.noIdleTimeout,
   };
@@ -1011,7 +1016,7 @@ export function complete(messages, options) {
 				},
 				ShellSession: shellSessions.handle,
 				EnvExpand: func(_ context.Context, text string) (string, error) {
-					return os.ExpandEnv(text), nil
+					return expandHostEnv(text)
 				},
 				FSRead: func(fctx context.Context, path string) (string, error) {
 					if fsChain == nil {

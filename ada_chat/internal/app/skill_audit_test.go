@@ -314,6 +314,58 @@ func TestSkillAuditMergesNearDuplicate(t *testing.T) {
 	}
 }
 
+// TestSkillAuditKeepsMergedKeeperFromStale 守住合并与过期在同一轮的顺序:
+// 近重复合并后,保留者不能被随后的 stale 发现归档,否则一个现役技能都不剩。
+func TestSkillAuditKeepsMergedKeeperFromStale(t *testing.T) {
+	a, _ := auditApp(t)
+	createAuditSkill(t, a, "keep-a", SkillOriginRetrospect)
+	if _, err := a.CreateSkill(SkillCreateInput{
+		Name: "keep-b", ID: "keep-b", Description: "遇到同类问题时按步骤排查",
+		Body: auditBody + "\n5. 最后再检查一次错误码映射。", Origin: SkillOriginRetrospect,
+		Scope: SkillScopeBot, BotID: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"keep-a", "keep-b"} {
+		dir := filepath.Join(a.BotSkillDir(1), id)
+		meta, _, _ := ReadSkillMeta(dir)
+		meta.CreatedAt = time.Now().Add(-200 * 24 * time.Hour)
+		if err := WriteSkillMeta(dir, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := DefaultSkillAuditConfig()
+	cfg.Apply = true
+	reports := a.RunSkillAuditOnce(time.Now(), cfg)
+	for _, act := range reports[0].Actions {
+		if act.Kind == "archive" && act.ID == "keep-a" {
+			t.Fatalf("刚合并的保留者不应被归档: %+v", reports[0].Actions)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), "keep-a", "SKILL.md")); err != nil {
+		t.Fatalf("保留者应仍在现役目录: %v", err)
+	}
+}
+
+// TestMergeSkillContentPreservesLines 守住合并正文的行级语义:
+// 数字前缀不同的两条步骤不能因为去掉前缀而碰撞;代码块必须原样保留。
+func TestMergeSkillContentPreservesLines(t *testing.T) {
+	keeper := "---\nname: a\n---\n\n1. 先看日志。\n"
+	other := "---\nname: b\n---\n\n10 秒超时后重试。\n20 秒超时后重试。\n```bash\ngo test ./...\n```\n"
+	merged, changed := mergeSkillContent(keeper, other, "b")
+	if !changed {
+		t.Fatal("应追加独有行")
+	}
+	for _, want := range []string{"10 秒超时后重试", "20 秒超时后重试", "```bash", "go test ./..."} {
+		if !strings.Contains(merged, want) {
+			t.Fatalf("合并结果缺少 %q:\n%s", want, merged)
+		}
+	}
+	if strings.Contains(merged, "- ```bash") || strings.Contains(merged, "- 10 秒") {
+		t.Fatalf("不应给正文行加列表前缀:\n%s", merged)
+	}
+}
+
 // TestSkillAuditMergesChainWithoutLosingSteps 守住三个近重复连环合并:
 // 同一轮里保留者会被第二次合并继续追加;必须刷新正文快照,否则后一次会覆盖前一次。
 func TestSkillAuditMergesChainWithoutLosingSteps(t *testing.T) {
