@@ -469,14 +469,20 @@ func TestBuiltinTodoPlugin(t *testing.T) {
 
 	// 插件视图确实绘制出任务标题与步骤(embed 后端快照 → 宿主 Context 重放)。
 	views := h.adat.SlotViews(SlotChatOverlayTopRight)
-	if len(views) != 1 {
+	var todoView string
+	for _, v := range views {
+		if v.Plugin == todoPluginID {
+			todoView = v.ID
+		}
+	}
+	if todoView == "" {
 		t.Fatalf("任务面板应作为 chat.overlay.top_right 的浮卡出现: %+v", views)
 	}
 	deadline := time.Now().Add(3 * time.Second)
-	for h.embed.Tree(views[0].ID) == nil && time.Now().Before(deadline) {
+	for h.embed.Tree(todoView) == nil && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, views[0].ID) }, 300, 400)
+	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, todoView) }, 300, 400)
 	for i := 0; i < 100; i++ {
 		tt.Frame()
 		if _, ok := tt.Find("任务"); ok {

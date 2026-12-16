@@ -36,6 +36,8 @@ const builtinRootEnv = "ADA_CHAT_BUILTIN_PLUGINS"
 // 只有整块都是界面的任务面板留在 plugins/ui/。
 var builtinIDs = []string{
 	"todo-panel",
+	"review-panel",
+	"team-watch-panel",
 	"review-row",
 	"bus-panel",
 	"task-helper",

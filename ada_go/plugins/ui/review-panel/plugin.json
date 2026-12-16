@@ -1,0 +1,22 @@
+{
+  "id": "review-panel",
+  "name": "回顾浮窗",
+  "version": "0.1.0",
+  "kind": "ui",
+  "trust": "builtin",
+  "caps": ["ui"],
+  "ui": {
+    "apiVersion": 1,
+    "dir": ".",
+    "entry": "ReviewCard",
+    "components": ["ReviewCard"],
+    "slots": [
+      {
+        "slot": "chat.overlay.top_right",
+        "component": "ReviewCard",
+        "order": 20
+      }
+    ],
+    "capabilities": ["host.review.get"]
+  }
+}

@@ -179,10 +179,12 @@ type TeamWatchAlert struct {
 // 停止函数幂等,调用后循环不再扫描。
 func (a *App) StartTeamWatchLoop(cfg TeamWatchConfig) func() {
 	cfg = cfg.normalize()
+	// 即使关闭也留下配置:桌面浮窗要能明确显示「监听已关闭」以及原本的周期,
+	// 而不是把「没启动」和「关闭」混成同一份零值。
+	a.watchCfg = cfg
 	if !cfg.Enabled {
 		return func() {}
 	}
-	a.watchCfg = cfg
 	stop := make(chan struct{})
 	var once sync.Once
 	go func() {
@@ -199,6 +201,15 @@ func (a *App) StartTeamWatchLoop(cfg TeamWatchConfig) func() {
 		}
 	}()
 	return func() { once.Do(func() { close(stop) }) }
+}
+
+// TeamWatchSettings 返回当前 leader 后台监听的配置快照。
+// 只应由 UI 线程(或监听循环启动前的装配阶段)调用:配置只在启动循环时写入。
+func (a *App) TeamWatchSettings() TeamWatchConfig {
+	if a == nil {
+		return TeamWatchConfig{}
+	}
+	return a.watchCfg
 }
 
 // watchTeamTasks 是一次扫描 + 投递;只在 UI 线程调用。

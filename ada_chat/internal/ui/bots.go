@@ -125,13 +125,15 @@ func (u *UI) sectionLabel(c *mui.Context, label string) {
 //
 // indent 是机器人行本身的缩进(组员在项目组下面是 20),会话比它再深 30,
 // 这样「组 → 组员 → 会话」三层在一条竖线上对齐。
+// 项目组指派产生的任务会话也挂在执行成员下面：它是成员名下的真实会话，
+// 只是输入框被锁成只读；不列出来，用户只能从任务板按任务 id 反查。
 func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot, indent float32) {
 	if u.botCollapsed[b.ID] {
 		return
 	}
 	var items []*app.Session
 	for _, s := range u.App.Sessions {
-		if s.BotID == b.ID && s.TaskID == 0 {
+		if s.BotID == b.ID {
 			items = append(items, s)
 		}
 	}
@@ -251,7 +253,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 func (u *UI) botSessionCount(botID int) int {
 	n := 0
 	for _, s := range u.App.Sessions {
-		if s.BotID == botID && s.TaskID == 0 {
+		if s.BotID == botID {
 			n++
 		}
 	}

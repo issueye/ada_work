@@ -74,7 +74,9 @@ leader 分析后用 `team_item_add` 登记需求/问题，再用 `team_assign` �
 - 可以先建空组、再建组员：团队页里「创建组员」直接新建机器人并加入本组，第一个组员
   自动成为 leader；成员的工作目录固定为项目组基准工作区；
 - 侧栏里组员的机器人显示在**项目组下面**（组 → 组员 → 会话一棵树），组行右侧的
-  chevron 可以收起/展开组员；没进组的机器人在单独一段（有项目组时带「未分组」小标题）；
+  chevron 可以收起/展开组员；通过团队指派产生的**任务会话也挂在执行成员名下**，
+  点开可回看过程（输入框仍显示「托管任务会话」只读提示）；没进组的机器人在单独
+  一段（有项目组时带「未分组」小标题）；
 - 右键项目组：团队概览、任务板、创建组员、打开 leader 会话、编辑、**导出项目组**、删除；
   「项目组」标题右侧的 ⤒ 图标导入 `.adateam` 项目组包（资料、组技能、团队记忆、组插件；
   成员与 MCP 不进包，导入后是新空组，成员自己入组）；
@@ -85,8 +87,13 @@ leader 分析后用 `team_item_add` 登记需求/问题，再用 `team_assign` �
   `team_steer(taskId, level=hint|warning, message=...)` 向该任务当前回合注入提示或正式
   警告（只有 leader、只能对 running 任务）；提醒后仍不纠正，再次 `warning` 或取消重派并
   登记 issue。注入会在任务会话里显示「上下文注入 · leader 提示/警告」并记入
-  `SteerCount`/`LastSteerAt`；
+  `SteerCount`/`LastSteerAt`；当前页右上角的「leader 监听」浮窗显示它是否开启、
+  正在监听几个任务；
 - 任务会话默认只读，结果与冲突可在任务板查看；
+- **回顾与监听状态浮窗**：见 [docs/status-panels.md](docs/status-panels.md)。对话页右上角
+  `review-panel` 用运行中机器人的真实能力清单显示「已开启/未启用/等待连接」及最近一次
+  回顾结果；`team-watch-panel` 显示「运行中 · 监听 N 个任务/待命/已关闭」及 leader、扫描
+  周期、配额与提醒次数。两张卡都默认收起，数据分别来自 `host.review.get` / `host.watch.get`；
 - **需求/问题登记簿**：项目组概览新增「需求」「问题」两页，列出 leader/成员登记的条目
   （标题、说明、优先级、状态、登记人与关联任务），可在页内开始处理、完成、关闭或重新
   打开；leader 不先登记就不能派单（`team_assign` 的 `itemId` 必填），详见
@@ -359,6 +366,8 @@ ada_chat/
 │   ├── plugins/                # 插件宿主(ada_t):槽位、能力白名单、信任、发现根
 │   │   ├── builtin.go          # 内置 UI 插件从 ada_go/plugins/<分类>/<id>/ 磁盘装载(清单与组件单一副本)
 │   │   ├── todo.go             # 任务面板插件的数据侧(host.todo.get、todo 事件)
+│   │   ├── review_status.go    # 回顾浮窗数据(host.review.get、review 事件)
+│   │   ├── watch_status.go     # leader 监听浮窗数据(host.watch.get、watch 事件)
 │   │   ├── usage.go            # 用量插件的数据侧(host.usage.get、usage 事件)
 │   │   ├── mcp.go              # MCP 配置读写(家目录 mcp.json)与 host.mcp.get/save/test
 │   │   ├── task.go             # 任务读取(家目录 data/tasks.json)与 host.task.get
@@ -617,6 +626,13 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
 - **内置任务面板插件**：`todo-panel`（`kind:"ui"`，槽位 `chat.overlay.top_right`，能力 `host.todo.get`；
   没有计划时整卡不渲染，默认能力栏收起也不影响它）在宿主启动时装载，随二进制发布，不经过签名/安装根；
   清单与组件在 `ada_go/plugins/ui/todo-panel/`。
+- **内置状态浮窗插件**：`review-panel`（`host.review.get`）与 `team-watch-panel`
+  （`host.watch.get`）同样挂在 `chat.overlay.top_right`，默认收起为一行状态条。
+  `review-panel` 只在当前会话绑定机器人时出现，区分「等待连接/未启用/已开启」并展示最近
+  一条回顾；`team-watch-panel` 只在有 leader 的项目组会话出现，显示「运行中·监听 N 个
+  任务/待命/已关闭」并可展开看 leader、周期、配额和提醒次数。详见
+  [docs/status-panels.md](docs/status-panels.md)，清单与组件在
+  `ada_go/plugins/ui/review-panel/`、`ada_go/plugins/ui/team-watch-panel/`。
 - **内置消息总线面板**：`bus-panel`（`kind:"ui"`，槽位 `dialog.layer`，能力 `host.bus.list` /
   `host.bus.publish` / `host.bus.subscribe` / `host.bus.unsubscribe` / `host.bus.poll`）
   随宿主启动装载；插件抽屉点「消息总线」图标打开（`dialog.layer` 面板在宿主的 `openByEvent`
@@ -644,7 +660,8 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   `state.open`。宿主在插件树更新后请求重绘（`embed.Options.OnTree`），不开新窗口。
 - **宿主服务**：插件在 `ui.capabilities` 里声明后可用 `host.bots.list`、`host.sessions.list`、
   `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、`host.task.get`、
-  `host.usage.get`、`host.mcp.get`、`host.mcp.save`、`host.mcp.test`、`host.bus.list`、`host.bus.publish`、
+  `host.usage.get`、`host.review.get`、`host.watch.get`、`host.mcp.get`、`host.mcp.save`、
+  `host.mcp.test`、`host.bus.list`、`host.bus.publish`、
   `host.bus.subscribe`、`host.bus.unsubscribe`、`host.bus.poll`；
   声明了未暴露的服务会拒绝装载。
 - **主题**：宿主下发 Lobe token，组件里用 `ctx.theme()` / `theme.fg` 读取。

@@ -105,6 +105,19 @@ cmd/ada_chat/main.go
   leader 能看出这条任务此前已被提醒过。
 - 提醒本身作为会话消息/上下文行留在 leader 会话里，可回看、可审计。
 
+### 7.1 桌面浮窗
+
+对话页右上角有内置桌面插件 `team-watch-panel`（`chat.overlay.top_right` 槽位，
+能力 `host.watch.get`，事件 `watch`）。当前会话属于有 leader 的项目组时显示：
+
+- 已关闭：`ADA_TEAM_WATCH=off` 等导致监听循环关闭；
+- 运行中 · 监听 N 个任务：循环开启，且该组有 N 个 running 任务；
+- 运行中 · 待命：循环开启，但该组暂无 running 任务。
+
+展开后显示接收提醒的 leader、扫描周期、每小时配额、已投递的提醒次数与自动纠偏策略。
+它只读，不触发或取消监听；数据来自宿主快照，每条提醒投递或任务状态改变都会广播
+`watch` 事件刷新。细节见 [status-panels.md](status-panels.md)。
+
 ## 8. 边界与已知限制
 
 1. **不自动取消/重派**：监听只给证据与建议，是否取消、重派、改派仍由 leader 决定。
@@ -144,5 +157,4 @@ go test ./internal/app -run TestTeamWatch -v
 ## 10. 下一步
 
 1. 按项目组配置安静时段/阈值（现在只有进程级环境变量）。
-2. 把提醒事件广播给任务板/托盘（只读观察），仍不写会话。
-3. 若出现第二个宿主，把 `scanTeamWatch` 下沉为独立服务，桌面与 headless 共用判定。
+2. 若出现第二个宿主，把 `scanTeamWatch` 下沉为独立服务，桌面与 headless 共用判定。
