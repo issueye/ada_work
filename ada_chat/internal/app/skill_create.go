@@ -28,7 +28,10 @@ type SkillCreateInput struct {
 	Description string `json:"description,omitempty"`
 	// Body 是自定义正文(已带 frontmatter 之外的 Markdown);为空时写默认模板。
 	// 回顾生成的技能会带正文,普通「新建技能」对话框仍走模板。
-	Body   string `json:"body,omitempty"`
+	Body string `json:"body,omitempty"`
+	// Origin 是来源标记(retrospect/role/user/import);空值按 user 处理。
+	// 只有 retrospect 且未被用户改过的技能会进入自动自检动作。
+	Origin string `json:"origin,omitempty"`
 	Scope  string `json:"scope"`
 	BotID  int    `json:"botId,omitempty"`
 	TeamID int    `json:"teamId,omitempty"`
@@ -87,6 +90,10 @@ func (a *App) CreateSkill(in SkillCreateInput) (SkillCreateResult, error) {
 	}
 
 	res := SkillCreateResult{ID: id, Targets: targets}
+	origin := strings.TrimSpace(in.Origin)
+	if origin == "" {
+		origin = SkillOriginUser
+	}
 	for _, t := range targets {
 		path := filepath.Join(t.Dir, "SKILL.md")
 		if _, err := os.Stat(path); err == nil {
@@ -102,6 +109,11 @@ func (a *App) CreateSkill(in SkillCreateInput) (SkillCreateResult, error) {
 		}
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			return res, fmt.Errorf("写入 %s 失败: %w", path, err)
+		}
+		if err := WriteSkillMeta(t.Dir, SkillMeta{
+			Origin: origin, CreatedAt: a.now(), ContentHash: SkillContentHash(content),
+		}); err != nil {
+			return res, fmt.Errorf("写入技能来源失败: %w", err)
 		}
 		res.Written = append(res.Written, path)
 		// 新技能要立刻可见:面板的扫描结果按目录集合缓存,不主动失效会有几秒延迟。

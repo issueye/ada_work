@@ -137,6 +137,10 @@ func (u *UI) savePrefs(c *mui.Context, scope string) {
 		})
 		return
 	}
+	if scope == "general" {
+		// 周期/开关保存后立刻重启循环,不必等下次启动;关闭时这里只停旧循环。
+		u.App.ReloadSkillAuditLoop(u.App.SkillAuditConfig())
+	}
 	feedback.ShowToast(c, feedback.ToastProps{Title: "设置已保存", Type: feedback.ToastSuccess})
 }
 
@@ -205,15 +209,28 @@ func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
 		}
 		v.BotRoot = abs
 	}
-	raw := strings.TrimSpace(u.idleDraft)
-	if raw == "" {
-		return 0, true
+	idle := 0
+	if raw := strings.TrimSpace(u.idleDraft); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 60 {
+			u.fieldError(c, "idle", "填 1–60 的整数,或留空用默认 10 分钟")
+			return 0, false
+		}
+		idle = n
 	}
-	idle, err := strconv.Atoi(raw)
-	if err != nil || idle < 1 || idle > 60 {
-		u.fieldError(c, "idle", "填 1–60 的整数,或留空用默认 10 分钟")
-		return 0, false
+
+	hours := 168
+	if rawHours := strings.TrimSpace(u.skillAuditHoursDraft); rawHours != "" {
+		n, err := strconv.Atoi(rawHours)
+		if err != nil || n < 1 || n > 8760 {
+			u.fieldError(c, "skillaudithours", "填 1–8760 的整数(小时),或留空用默认 168")
+			return 0, false
+		}
+		hours = n
 	}
+	v.SkillAuditOff = !u.skillAuditOnDraft
+	v.SkillAuditPolishOff = !u.skillAuditPolishOnDraft
+	v.SkillAuditIntervalHours = hours
 	return idle, true
 }
 
@@ -241,6 +258,8 @@ func (u *UI) fieldError(c *mui.Context, name, msg string) {
 	switch name {
 	case "homeroot", "botroot", "idle":
 		u.settingsTab = settingsTabRobot
+	case "skillaudithours":
+		u.settingsTab = settingsTabSkillAudit
 	}
 	c.Invalidate()
 }

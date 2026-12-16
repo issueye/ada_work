@@ -7,6 +7,72 @@
 
 ## 未发布
 
+### 新增：技能自检第五刀（合并后模型润色）
+
+- 近重复技能确定性合并后，可用当前供应商模型润色正文：调整标题、段落顺序与过渡语，
+  frontmatter 与步骤行由宿主保留；默认开启，设置页可关，`ADA_SKILL_AUDIT_POLISH=off` 可全局关。
+- 安全校验：合并结果里的每条步骤行必须在润色输出里逐字仍在，且长度不能明显缩短；
+  缺步骤、带 frontmatter、超时、网络失败或没有可用供应商时，整次润色作废并保留合并原文，
+  合并本身照常完成。成功时报告动作标记 `polished`，界面显示「已润色」。
+- 润色走当前活跃供应商的 OpenAI 兼容 `/chat/completions`（模型只拿到合并相关正文），
+  不复用用户会话、不写聊天消息；输入超过 24 KiB 时跳过，避免一次自检打爆上下文。
+- 验证：`app.TestMergeSkillPolishesKeptBody`、`TestMergeSkillPolishFailureFallsBack`、
+  `TestMergeSkillPolishDisabled`、`TestSkillPolisherUsesActiveProvider`、
+  `TestCleanPolishedBodyRejectsLossyOutput`；`ui.TestSettingsSkillAuditFieldsSave`。
+
+### 新增：技能自检第四刀（界面、设置与归档区）
+
+- 能力栏技能条目显示来源（回顾/角色/用户/导入）与使用次数；带来源边车的技能可一键锁定，
+  锁定后自检只报告，不再自动合并/归档。
+- 设置页新增「技能自检」：定期自检开关、周期（小时）、「只报告」、立即自检与上次结果。
+  保存后宿主动态重启扫描循环；环境变量显式配置仍然优先。
+- 能力栏新增「技能自检」对话框：显示最近报告、发现、本次处理、跳过原因与归档区；
+  归档可恢复，「彻底删除」采用两段式确认。
+- 「立即自检」只盘点当前机器人的技能，避免点了自己的按钮却改动别的机器人；
+  后台循环改为等待 UI 线程快照后再扫描，修复窗口运行时可能扫 0 个机器人的问题。
+- 验证：`app.TestSkillAuditConfigFromPrefs`、`TestSkillAuditArchivesListsAndDeletes`、
+  `TestSkillInfoCarriesMeta`、`TestSetSkillLocked`、`TestRunSkillAuditForBotOnlyTouchesOne`、
+  `TestRunSkillAuditWaitsForUISnapshot`；`ui.TestSettingsSkillAudit*`、
+  `TestCapsSkillShowsOriginUsageAndLock`、`TestSkillAuditDialog*`。
+
+### 新增：技能自检第三刀（近重复保守合并）
+
+- 近重复（正文 3-rune shingle Jaccard ≥0.80）且双方都是回顾生成、未改、未锁时执行合并：
+  保留者按「创建最早/使用最多」选出，源技能的非重复步骤追加到保留者
+  「## 自检合并补充」下，源技能归档；不丢任何独有内容。
+- 合并前先写保留者、再归档源技能；写失败不归档；合并后重算内容指纹并记录 `mergedFrom`，
+  避免下次自检把同一对再合并一次。
+- 用户/角色/来源不明/改过的技能仍只报告；合并质量润色留到后续，界面见第四刀。
+- 验证：`app.TestSkillAuditMergesNearDuplicate`。
+
+### 新增：技能自检第二刀（确定性执行器 + 归档/恢复）
+
+- 自检默认执行安全动作（`ADA_SKILL_AUDIT_APPLY=off` 可退回 dry-run）：
+  - 完全相同技能保留一个（创建最早、使用最多优先），其余移到 `<skills>/.archive/`；
+  - 过期的回顾技能（180 天未使用、未锁定、未改过）归档；
+  - 用户/角色/来源不明/改过的技能仍只报告，不移动。
+- 新增 `App.RestoreSkillArchive` 恢复归档；`.archive` 超过保留期（默认 30 天）自动清理；
+  报告新增 `actions`，记录保留者、归档名与理由。
+- 近重复/碎片的语义合并仍待模型判定（下一刀），当前不会自动合并它们。
+- 验证：`app.TestSkillAuditAppliesExactDuplicate`、`TestSkillAuditAppliesStaleAndPurge`、
+  `TestSkillAuditProtectedNotApplied`；dry-run 用例显式 `Apply=false`。
+
+### 新增：机器人技能定期自检（第一刀：来源边车 + dry-run 报告）
+
+- 每个技能新增 `.ada-skill.json` 来源边车：origin（retrospect/role/user/import/unknown）、
+  createdAt、内容指纹、locked、usageCount/lastUsedAt、mergedFrom；回顾写入标记 retrospect，
+  角色模板标记 role，用户新建标记 user。内容指纹变化视为用户改过，不再自动处理。
+- 宿主新增 `SkillAuditLoop`（默认每 7 天，`ADA_SKILL_AUDIT*` 可配）：盘点技能并报告
+  完全相同、近重复（3-rune shingle Jaccard ≥0.80）、过期（180 天未使用）与用户改过；
+  只写 `<bot home>/data/skill-audit.json` 与 `.jsonl`，**不修改任何技能文件**。
+- 只有 origin=retrospect 且未改过/未锁定的发现才标记 `auto`；用户/角色/来源不明一律只报告。
+- `skill-helper` 不再把 `.ada-skill.json` 列给模型或允许 `skill_show file=` 读取。
+- `skill_show` 成功后经 `skill.touch` 回填 usageCount/lastUsedAt（只更新已有边车，
+  不给用户技能凭空造来源），过期判断因此以「真实使用」而不是「存在时长」为准。
+- 设计见 [skill-self-check.md](ada_chat/docs/skill-self-check.md)；模型判定/合并归档执行器/界面为下一刀。
+- 验证：`app.TestSkillAudit*`、`app.TestCreateSkillWritesOriginMeta`、`app.TestRunSkillAuditWritesReport`；
+  `bridge.TestSkillHelper*`。
+
 ### 新增：会话回顾可同时生成技能与记忆
 
 - `retrospect` 的判定新增 `skills`：这一轮形成排障步骤/检查清单/固定流程时，生成一个

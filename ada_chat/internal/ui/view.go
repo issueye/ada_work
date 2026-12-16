@@ -148,6 +148,14 @@ type UI struct {
 	skillDraft app.SkillCreateInput
 	skillUp    bool
 	skillErr   string
+	// skillAuditUp 是「技能自检」对话框;skillAuditConfirm 是归档区里
+	// 等待第二次点击确认彻底删除的归档名(两段式确认,避免误删)。
+	skillAuditUp      bool
+	skillAuditConfirm string
+	// 设置页「技能自检」的草稿:开关用反义字段存 Prefs,周期用文本输入。
+	skillAuditOnDraft       bool
+	skillAuditPolishOnDraft bool
+	skillAuditHoursDraft    string
 
 	// logsUp/logSel/logBody 是「运行日志」面板:选中宿主或某个机器人的日志,
 	// 显示最近若干行并按 2 秒节拍自动刷新。logAt 是上次读盘时间(节拍控制)。
@@ -373,6 +381,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.contextDialog(c)
 		u.botDeleteDialog(c)
 		u.skillDialog(c)
+		u.skillAuditDialog(c)
 		u.logsDialog(c)
 		u.approvalDialog(c)
 		u.flushDeferredDialog(c)

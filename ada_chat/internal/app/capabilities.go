@@ -25,6 +25,15 @@ type SkillInfo struct {
 	Description string `json:"description,omitempty"`
 	// Scope 是作用域:workspace(项目目录) | team(项目组) | bot(只给这个机器人)。
 	Scope string `json:"scope,omitempty"`
+	// Origin 是来源:retrospect(回顾生成) | role(角色模板) | user | import | unknown。
+	Origin string `json:"origin,omitempty"`
+	// UsageCount/LastUsedAt 来自技能边车;skill_show 每次读技能时回填。
+	UsageCount int       `json:"usageCount,omitempty"`
+	LastUsedAt time.Time `json:"lastUsedAt,omitempty"`
+	// Locked 表示用户锁定,不再参与自检自动动作。
+	Locked bool `json:"locked,omitempty"`
+	// HasMeta 表示有来源边车;没有边车的旧技能只能报告,不能在界面里锁定。
+	HasMeta bool `json:"hasMeta,omitempty"`
 }
 
 // skillsTTL 是技能扫描的缓存时长:面板每帧都读它,不能每帧扫盘,但也不能
@@ -176,7 +185,17 @@ func readSkill(dir, id string) (SkillInfo, bool) {
 		if title == "" {
 			title = id
 		}
-		return SkillInfo{ID: id, Name: title, Description: desc}, true
+		info := SkillInfo{ID: id, Name: title, Description: desc, Origin: SkillOriginUnknown}
+		// 边车解释「这个技能是谁生成的、用过几次、用户有没有锁定」。
+		// 读失败不阻塞技能清单:按未知来源展示。
+		if meta, found, _ := ReadSkillMeta(dir); found {
+			info.HasMeta = true
+			info.Origin = normalizeSkillOrigin(meta.Origin)
+			info.UsageCount = meta.UsageCount
+			info.LastUsedAt = meta.LastUsedAt
+			info.Locked = meta.Locked
+		}
+		return info, true
 	}
 	return SkillInfo{}, false
 }

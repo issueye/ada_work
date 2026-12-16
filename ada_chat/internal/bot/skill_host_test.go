@@ -118,6 +118,52 @@ func TestSkillHostWriteValidation(t *testing.T) {
 	}
 }
 
+// TestSkillHostTouchUpdatesUsage 守住使用记录:skill_show 成功后才回填
+// usageCount/lastUsedAt;没有来源边车的技能不凭空造边车。
+func TestSkillHostTouchUpdatesUsage(t *testing.T) {
+	s, a := skillHostFixture(t)
+	w1 := s.instances["w1"]
+	if _, err := s.rpcSkillWrite(w1, mustSkillJSON(t, skillWriteParams{
+		SessionID: "sess-1", Name: "登录错误码排查", ID: "login-error-check",
+		Description: "遇到登录错误码不一致时按这套步骤排查", Body: skillBody,
+	})); err != nil {
+		t.Fatalf("写入技能失败: %v", err)
+	}
+	dir := filepath.Join(a.BotSkillDir(1), "login-error-check")
+	res, err := s.rpcSkillTouch(w1, mustSkillJSON(t, skillTouchParams{
+		SessionID: "sess-1", ID: "bot/login-error-check",
+	}))
+	if err != nil {
+		t.Fatalf("记录使用失败: %v", err)
+	}
+	got := res.(map[string]any)
+	if got["ok"] != true || asTestInt(got["usageCount"]) != 1 {
+		t.Fatalf("使用记录结果不对: %+v", got)
+	}
+	meta, found, _ := app.ReadSkillMeta(dir)
+	if !found || meta.UsageCount != 1 || meta.LastUsedAt.IsZero() {
+		t.Fatalf("边车没有回填使用记录: %+v", meta)
+	}
+
+	// 没有边车的技能(例如用户手工放进目录):touch 返回 ok=false,不造边车。
+	bare := filepath.Join(a.BotSkillDir(1), "bare-skill")
+	if err := os.MkdirAll(bare, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bare, "SKILL.md"), []byte("# bare\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err = s.rpcSkillTouch(w1, mustSkillJSON(t, skillTouchParams{
+		SessionID: "sess-1", ID: "bare-skill",
+	}))
+	if err != nil || res.(map[string]any)["ok"] != false {
+		t.Fatalf("无边车技能应返回 ok=false: %+v %v", res, err)
+	}
+	if _, found, _ := app.ReadSkillMeta(bare); found {
+		t.Fatal("不应为无边车技能凭空创建来源边车")
+	}
+}
+
 func asTestInt(v any) int {
 	switch n := v.(type) {
 	case int:

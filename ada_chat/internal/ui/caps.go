@@ -18,7 +18,9 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
+	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
+	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
@@ -83,6 +85,7 @@ func (u *UI) capsSidebarHeader(c *mui.Context, tk *theme.Tokens) {
 		mui.Text(c, "能力").FontSize(12).FontWeight(600).TextColor(tk.TextSecondary)
 		mui.Spacer(c)
 		u.sidebarIconButton(c, tk, lucide.RefreshCw(), "重新扫描技能", false, u.App.InvalidateSkills)
+		u.sidebarIconButton(c, tk, lucide.ShieldCheck(), "技能自检", false, u.openSkillAuditDialog)
 		u.sidebarIconButton(c, tk, lucide.Plus(), "新建技能", false, u.openSkillDialog)
 	})
 }
@@ -118,6 +121,11 @@ func (u *UI) capsSections(c *mui.Context, tk *theme.Tokens) {
 type capItem struct {
 	Name string
 	Desc string
+	// 技能条目额外带上 id/作用域与锁定状态,明细行才能提供「锁定」动作。
+	SkillID    string
+	SkillScope string
+	HasMeta    bool
+	Locked     bool
 }
 
 // capsSection 是一个类目:标题行(图标、名字、数量)加一列明细。
@@ -177,10 +185,26 @@ func (u *UI) capsSection(c *mui.Context, tk *theme.Tokens, key, label string, ic
 
 // capsItem 画一条明细:名字一行,说明最多两行。
 func (u *UI) capsItem(c *mui.Context, tk *theme.Tokens, it capItem) {
-	mui.Column(c).Gap(1).Children(func() {
-		mui.Text(c, it.Name).FontSize(12).TextColor(tk.Text).SingleLine()
-		if it.Desc != "" {
-			display.Text(c, it.Desc, display.TextProps{Type: display.TextSecondary, FontSize: 11, Rows: 2})
+	mui.Row(c).Gap(4).AlignItems(mui.Center).Children(func() {
+		mui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
+			mui.Text(c, it.Name).FontSize(12).TextColor(tk.Text).SingleLine()
+			if it.Desc != "" {
+				display.Text(c, it.Desc, display.TextProps{Type: display.TextSecondary, FontSize: 11, Rows: 2})
+			}
+		})
+		if it.SkillID != "" && it.HasMeta {
+			icon, label := lucide.LockOpen(), "锁定后自检不会自动合并或归档"
+			if it.Locked {
+				icon, label = lucide.Lock(), "已锁定,点按解锁"
+			}
+			if action.ActionIcon(c, icon, small(label)).Clicked() {
+				bot := u.botForSession(u.App.Current())
+				if err := u.App.SetSkillLocked(bot, it.SkillScope, it.SkillID, !it.Locked); err != nil {
+					feedback.ShowToast(c, feedback.ToastProps{Title: "锁定技能失败", Description: err.Error(), Type: feedback.ToastError})
+				} else {
+					c.Invalidate()
+				}
+			}
 		}
 	})
 }
@@ -216,19 +240,43 @@ func nameItems(names []string) []capItem {
 func skillItems(skills []app.SkillInfo) []capItem {
 	out := make([]capItem, 0, len(skills))
 	for _, s := range skills {
-		parts := make([]string, 0, 2)
+		parts := make([]string, 0, 4)
 		switch s.Scope {
 		case app.SkillScopeBot:
 			parts = append(parts, "私有")
 		case app.SkillScopeTeam:
 			parts = append(parts, "项目组")
 		}
+		if label := skillOriginLabel(s.Origin); label != "" {
+			parts = append(parts, label)
+		}
+		if s.UsageCount > 0 {
+			parts = append(parts, "用过 "+strconv.Itoa(s.UsageCount)+" 次")
+		}
 		if s.Description != "" {
 			parts = append(parts, app.Clip(s.Description, 48))
 		}
-		out = append(out, capItem{Name: s.Name, Desc: strings.Join(parts, " · ")})
+		out = append(out, capItem{
+			Name: s.Name, Desc: strings.Join(parts, " · "),
+			SkillID: s.ID, SkillScope: s.Scope, HasMeta: s.HasMeta, Locked: s.Locked,
+		})
 	}
 	return out
+}
+
+// skillOriginLabel 是给用户看的来源短标签;unknown 不显示,免得每条旧技能都挂个「未知」。
+func skillOriginLabel(origin string) string {
+	switch origin {
+	case app.SkillOriginRetrospect:
+		return "回顾"
+	case app.SkillOriginRole:
+		return "角色"
+	case app.SkillOriginUser:
+		return "用户"
+	case app.SkillOriginImport:
+		return "导入"
+	}
+	return ""
 }
 
 func toolNames(bot *app.Bot) []string {
