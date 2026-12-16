@@ -108,7 +108,7 @@ export default {
     function latestText() {
       return state.latestAction === 'remember'
         ? '最近一次回顾：' + latestSummary()
-        : '最近一次回顾：未记录' + (state.latestReason !== '' ? ' · ' + state.latestReason : '')
+        : '最近一次回顾：未记录'
     }
 
     function statusText() {

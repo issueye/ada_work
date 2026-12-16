@@ -23,7 +23,7 @@
         <Column gap="6" padding="10,12,12,12">
           <Text font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ statusText() }}</Text>
           <Text font-size="11" line-height="1.45" a-bind:color="theme.fg">{{ leaderText() }}</Text>
-          <Text font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ detailText() }}</Text>
+          <Text a-if="state.enabled" font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ detailText() }}</Text>
           <Text a-if="state.enabled" font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ autoText() }}</Text>
         </Column>
       </Column>
