@@ -20,7 +20,7 @@
 | `team_item_add` | 登记一条需求（`requirement`）或问题（`issue`）：标题、说明、优先级 | `team.item.add` |
 | `team_item_list` | 查看登记簿；可按 kind/status/关键词过滤 | `team.item.list` |
 | `team_item_update` | 更新登记项的状态（待处理→处理中→完成→关闭）、优先级、标题或说明 | `team.item.update` |
-| `team_assign` | 按已登记的 `itemId` 把任务指派给成员；可选 `reuseSessionId` 接续成员旧会话。默认立即返回，完成后结果回到 leader 会话 | `team.assign` |
+| `team_assign` | 按已登记的 `itemId` 把任务指派给成员；`to` 只接受成员数字 `botId`（不接受名字）；可选 `reuseSessionId` 接续成员旧会话。默认立即返回，完成后结果回到 leader 会话 | `team.assign` |
 | `team_tasks` | 列出任务，可按状态/成员过滤 | `team.tasks` |
 | `team_progress` | 看运行中任务的最新正文片段、最近工具、耗时与空闲时长（只读） | `team.progress` |
 | `team_result` | 读取任务结果（可分段） | `team.result` |
@@ -58,6 +58,9 @@ project-delivery 技能都写明了这条边界（详见
 
 - **先登记，后指派**：leader 完成分析后先用 `team_item_add` 登记要做的需求与发现的问题
   （一项一条，说明写背景、范围、验收标准；问题写现象、复现、期望与实际）。
+- **只按数字 botId 指派**：`team_assign.to` 的 schema 是 `integer`（`minimum: 1`），
+  从 `team_info` 成员列表的行首 `botId` 取值；处理函数也拒绝名字、数字字符串、0 与负数。
+  宿主 RPC 的 `to` 必须是 JSON 数字，后端 `TeamTaskAssign*` 只按数字 id 查成员。
 - `team_assign` 的 schema 把 `itemId` 列为必填；未登记就先调用 `team_item_update` 打开
   旧项或重新登记。宿主还会校验 `itemId` 属于本组且未完成/关闭。
 - `team_item_update` 可把登记项设为 `open` / `in_progress` / `done` / `closed`；用 `team_item_list`
@@ -86,7 +89,7 @@ project-delivery 技能都写明了这条边界（详见
 - 提醒后用 `team_progress` 确认是否纠正；仍不纠正再次 `warning`，必要时
   `team_cancel` 后重派，并 `team_item_add(kind="issue")` 登记偏离问题。不要等结束后才提出。
 
-- `team_assign` 由 leader 调用；目标必须是同一项目组的其他成员；
+- `team_assign` 由 leader 调用；目标必须是同一项目组其他成员的数字 `botId`；
 - 默认每个任务新开托管任务会话；`reuseSessionId` 选中目标成员的一条已有会话时，
   在该会话里继续（保留上下文和原标题，不再新建 `Session`，`TeamTask.SessionID` 直接指向它）；
 - 默认 `wait:false`：立即返回任务 id，完成后宿主把结果作为新消息送回 leader 会话；
@@ -132,8 +135,8 @@ go test ./platform/bridge -run 'TestTSBotHelper|TestHostRPCInvoke'
 go run ./cmd/ada plan --preset examples/rpc/rpc.preset.json
 ```
 
-测试覆盖：扩展缺失拒绝、`team_info` 文案（含登记统计）、需求/问题 add/list/update 与字段校验、
-`team_assign` 必须带 `itemId`、`reuseSessionId` 可选且参数透传、`team_info` 列出可复用会话、
+测试覆盖：扩展缺失拒绝、`team_info` 文案（含登记统计与数字 botId 提示）、需求/问题 add/list/update 与字段校验、
+`team_assign` 的 `to` schema 为 integer 且名字被拒绝、必须带 `itemId`、`reuseSessionId` 可选且参数透传、`team_info` 列出可复用会话、
 `team_progress` 实时片段/工具展示、
 `team_steer` 的 hint/warning 与空参数/非法 level 拒绝、`team_tasks`/`team_result`/`team_cancel` 参数透传、
 记忆 add/search/list/forget、空参数错误、宿主方法调用次数。

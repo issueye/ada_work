@@ -7,6 +7,45 @@
 
 ## 未发布
 
+### 新增：Leader 职责与边界技能
+
+- 新增内置技能 `leader-responsibilities`（`ada_chat/internal/app/role_skills/leader-responsibilities/SKILL.md`），
+  明确 leader 必须做的分析/登记/派单/监控/纠偏/验收，以及不亲自写代码、改文件、代跑测试、
+  绕过任务板、用名字派单、把成员自述当验收等硬边界。
+- 项目经理模板默认携带该技能；任意机器人成为 leader（含换 leader、恢复、模板建组）时也会补装，
+  且保留用户已经改过的同名技能。团队 preamble、项目经理 instruction 与交付技能同步引用它。
+
+### 变更：`run_shell` 的 `title` 改为必填
+
+- `shell-helper` 的 `run_shell` schema 把 `title` 放进 `required`，处理函数也拒绝缺失/空白的标题；
+  `title` 仍只用于工具卡片展示，不参与实际命令。旧对话中已经缺少 title 的工具卡片继续回退显示
+  `command`，但新的模型调用必须传标题。回放示例同步补标题。
+
+### 变更：`team_assign` 目标只接受数字 `botId`
+
+- `team_assign` 的 `to` 从“id 或名字”改为必填整数：schema 为 integer，处理函数拒绝名字、数字字符串、
+  0 和负数；`team_info` 明确提示成员行首的 botId 才是派单目标。宿主 RPC（`to` 必须为 JSON 数字）
+  和 `App.TeamTaskAssign*` 同样改为只按数字 id 查成员，彻底移除 team_assign 的名字解析。
+- 团队 preamble、项目经理/交付技能和团队文档同步说明；`workflow-helper` 的旧编排若仍写成员名，
+  会先通过 `team.info` 解析成数字 botId 再调用 `team.assign`，重名时要求改用数字 ID。
+
+### 变更：能力栏改为右侧抽屉，支持查看工具、技能、插件明细
+
+- 原来的右侧能力边栏改为覆盖式抽屉：从对话标题栏下方滑出，不占消息列宽度、不挤动输入框，
+  默认收起；标题栏开关和抽屉关闭按钮均可关闭，Esc 也可关。类目折叠、刷新、技能自检、新建技能
+  与 `panel.right` 插件卡继续保留。
+- 每个工具/技能/插件条目都有「查看明细」入口：工具显示说明、只读属性、超时、来源、标签、
+  必填参数与参数 schema；技能显示版本、作用域、来源、使用/锁定状态、目录和去 frontmatter 的
+  `SKILL.md` 正文；插件显示版本、说明、类型、发布者、能力与依赖。
+- RPC `hello` 的 `caps` 新增 `toolDetails` 与 `pluginDetails`（保留原 `tools`/`plugins` 名称列表）；
+  hostcaps 从工具注册表和插件清单收集元数据。旧 agent 未提供明细时界面明确说明并按名字兜底。
+
+### 新增：技能元数据 `version`
+
+- `SKILL.md` frontmatter 支持 `version`（如 `version: 1.0.0`）；技能清单/明细携带版本，
+  TS `skill_show` 输出「版本」，`skill_scaffold` 与桌面「新建技能」可填写版本，默认 `1.0.0`；
+  写盘前校验单行版本格式。存量内置/角色/示例技能都补齐 `version: 1.0.0`。
+
 ### 新增：常规设置「环境」页（检测并固定 PowerShell / Node / Python 等路径）
 
 - 常规设置左栏新增「环境」页：`Prefs.EnvPaths` 保存 `命令名 → 绝对路径`。可以一键

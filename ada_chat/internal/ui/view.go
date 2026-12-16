@@ -245,6 +245,8 @@ type UI struct {
 	capsOpen bool
 	// capsLists 按类目(工具/技能/插件)保存明细的展开状态;默认都展开。
 	capsLists map[string]*bool
+	// capsDetail 是能力抽屉当前打开的工具/技能/插件明细键；空串表示显示能力列表。
+	capsDetail string
 
 	// pluginTrayUp 是左侧插件抽屉的开合;pluginTrayFocus 是「从抽屉进入插件」时
 	// 在插件列表页高亮的那一行(空串表示不高亮)。
@@ -358,6 +360,7 @@ func (u *UI) Root(c *mui.Context) {
 			// 引导页占满主区:此时还没有任何机器人/会话可看,侧栏是空的。
 			// 但标题栏的齿轮仍要能用——设置弹窗照样画在引导页上面。
 			u.onboardingPage(c, tk)
+			u.capsDrawer(c)
 			u.settingsDialog(c)
 			u.agentDialog(c)
 			u.providerDialog(c)
@@ -388,6 +391,9 @@ func (u *UI) Root(c *mui.Context) {
 			}
 			u.chatPanel(c)
 		})
+		// 能力抽屉在普通内容之上、模态对话框之下:从抽屉里打开「新建技能」时,
+		// 弹窗必须压住抽屉;但抽屉仍盖在对话与侧栏上方。
+		u.capsDrawer(c)
 		u.settingsDialog(c)
 		u.agentDialog(c)
 		u.providerDialog(c)
@@ -426,6 +432,7 @@ func (u *UI) resetListIfSwitched() {
 		return
 	}
 	u.activeID = u.App.ActiveID
+	u.capsDetail = ""
 	u.chatList = mui.ListState{}
 	u.scrollAway = false
 }

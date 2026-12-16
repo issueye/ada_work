@@ -977,7 +977,28 @@ func appCapabilities(c *rpcclient.Capabilities) *app.Capabilities {
 	if c == nil {
 		return nil
 	}
-	return &app.Capabilities{Tools: c.Tools, Plugins: c.Plugins}
+	out := &app.Capabilities{Tools: c.Tools, Plugins: c.Plugins}
+	if len(c.ToolDetails) > 0 {
+		out.ToolDetails = make([]app.CapTool, 0, len(c.ToolDetails))
+		for _, t := range c.ToolDetails {
+			out.ToolDetails = append(out.ToolDetails, app.CapTool{
+				Name: t.Name, Summary: t.Summary, ReadOnly: t.ReadOnly, TimeoutMs: t.TimeoutMs,
+				Source: t.Source, Tags: append([]string(nil), t.Tags...), Input: t.Input,
+			})
+		}
+	}
+	if len(c.PluginDetails) > 0 {
+		out.PluginDetails = make([]app.CapPlugin, 0, len(c.PluginDetails))
+		for _, p := range c.PluginDetails {
+			out.PluginDetails = append(out.PluginDetails, app.CapPlugin{
+				ID: p.ID, Name: p.Name, Version: p.Version, Kind: p.Kind, Description: p.Description,
+				Publisher: p.Publisher, Trust: p.Trust,
+				Caps: append([]string(nil), p.Caps...), Provide: append([]string(nil), p.Provide...),
+				Requires: append([]string(nil), p.Requires...), Optional: append([]string(nil), p.Optional...),
+			})
+		}
+	}
+	return out
 }
 
 func (s *Supervisor) rpcConnect(r *instance, b *app.Bot) {

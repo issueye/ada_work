@@ -16,6 +16,36 @@ import (
 type Capabilities struct {
 	Tools   []string `json:"tools,omitempty"`
 	Plugins []string `json:"plugins,omitempty"`
+	// ToolDetails/PluginDetails 是 agent 在 hello 里附带的展示明细。旧 agent
+	// 可能只报名字：界面按 Tools/Plugins 兜底，仍显示名称但不编造说明。
+	ToolDetails   []CapTool   `json:"toolDetails,omitempty"`
+	PluginDetails []CapPlugin `json:"pluginDetails,omitempty"`
+}
+
+// CapTool 是工具明细。Input 是 JSON Schema 原始对象（属性与 required 可展示）。
+type CapTool struct {
+	Name      string         `json:"name"`
+	Summary   string         `json:"summary,omitempty"`
+	ReadOnly  bool           `json:"readOnly,omitempty"`
+	TimeoutMs int64          `json:"timeoutMs,omitempty"`
+	Source    string         `json:"source,omitempty"`
+	Tags      []string       `json:"tags,omitempty"`
+	Input     map[string]any `json:"input,omitempty"`
+}
+
+// CapPlugin 是已装配插件在清单里的展示资料；ID 是唯一稳定键。
+type CapPlugin struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name,omitempty"`
+	Version     string   `json:"version,omitempty"`
+	Kind        string   `json:"kind,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Publisher   string   `json:"publisher,omitempty"`
+	Trust       string   `json:"trust,omitempty"`
+	Caps        []string `json:"caps,omitempty"`
+	Provide     []string `json:"provide,omitempty"`
+	Requires    []string `json:"requires,omitempty"`
+	Optional    []string `json:"optional,omitempty"`
 }
 
 // SkillInfo 是技能目录里的一个技能:目录名是 id,名称与描述取自 SKILL.md 头。
@@ -23,6 +53,8 @@ type SkillInfo struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	// Version 是 SKILL.md frontmatter 的 version 字段（如 1.0.0）；旧技能为空。
+	Version string `json:"version,omitempty"`
 	// Scope 是作用域:workspace(项目目录) | team(项目组) | bot(只给这个机器人)。
 	Scope string `json:"scope,omitempty"`
 	// Origin 是来源:retrospect(回顾生成) | role(角色模板) | user | import | unknown。
@@ -181,11 +213,11 @@ func readSkill(dir, id string) (SkillInfo, bool) {
 		if rerr != nil {
 			continue
 		}
-		title, desc := parseSkillHead(string(raw))
+		title, desc, version := parseSkillHead(string(raw))
 		if title == "" {
 			title = id
 		}
-		info := SkillInfo{ID: id, Name: title, Description: desc, Origin: SkillOriginUnknown}
+		info := SkillInfo{ID: id, Name: title, Description: desc, Version: version, Origin: SkillOriginUnknown}
 		// 边车解释「这个技能是谁生成的、用过几次、用户有没有锁定」。
 		// 读失败不阻塞技能清单:按未知来源展示。
 		if meta, found, _ := ReadSkillMeta(dir); found {
@@ -202,15 +234,15 @@ func readSkill(dir, id string) (SkillInfo, bool) {
 
 // parseSkillHead 解析 SKILL.md 头部的简单 key: value;规则与 TS 的 skill-helper 一致,
 // 只取 name 与 description,正文不读——面板只需要名称与一行描述。
-func parseSkillHead(raw string) (name, description string) {
+func parseSkillHead(raw string) (name, description, version string) {
 	text := strings.ReplaceAll(raw, "\r\n", "\n")
 	text = strings.TrimPrefix(text, "\ufeff")
 	if !strings.HasPrefix(text, "---\n") {
-		return "", ""
+		return "", "", ""
 	}
 	end := strings.Index(text[4:], "\n---")
 	if end < 0 {
-		return "", ""
+		return "", "", ""
 	}
 	head := text[4 : 4+end]
 	for _, line := range strings.Split(head, "\n") {
@@ -227,7 +259,9 @@ func parseSkillHead(raw string) (name, description string) {
 			name = value
 		case "description":
 			description = value
+		case "version":
+			version = value
 		}
 	}
-	return name, description
+	return name, description, version
 }

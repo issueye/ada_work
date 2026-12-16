@@ -65,15 +65,21 @@ func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
 		t.Fatalf("run_shell 输入 schema 缺少 properties: %#v", def.Input.Raw())
 	}
 	if title, ok := props["title"].(map[string]any); !ok || title["type"] != "string" {
-		t.Fatalf("run_shell 输入应声明可选 title:string: %#v", props["title"])
+		t.Fatalf("run_shell 输入应声明 title:string: %#v", props["title"])
 	}
-	// title 只是卡片元数据,不能变成必填参数。
+	requiredTitle, commandRequired := false, false
 	if req, ok := def.Input.Raw()["required"].([]any); ok {
 		for _, v := range req {
 			if v == "title" {
-				t.Fatal("title 应为可选参数")
+				requiredTitle = true
+			}
+			if v == "command" {
+				commandRequired = true
 			}
 		}
+	}
+	if !requiredTitle || !commandRequired {
+		t.Fatalf("run_shell 的 required 必须同时包含 command 与 title: %#v", def.Input.Raw()["required"])
 	}
 
 	res, err := reg.Invoke(context.Background(), tools.CallInfo{
@@ -93,5 +99,20 @@ func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
 	}
 	if got := fake.cmd.Args[len(fake.cmd.Args)-1]; got != "echo hi" {
 		t.Fatalf("title 不应改变真正执行的 command, got %q", got)
+	}
+
+	// title 必传:空字符串、空白或缺失都不能启动命令。
+	before := fake.cmd
+	for _, raw := range []string{
+		`{"command":"echo hi"}`,
+		`{"command":"echo hi","title":"   "}`,
+	} {
+		res, err := reg.Invoke(context.Background(), tools.CallInfo{Name: "run_shell", Args: json.RawMessage(raw)})
+		if err != nil || res.Status != tools.StatusError {
+			t.Fatalf("缺 title 的 run_shell 应返回 error: %+v err=%v", res, err)
+		}
+		if fake.cmd.Program != before.Program || fake.cmd.Args[len(fake.cmd.Args)-1] != before.Args[len(before.Args)-1] {
+			t.Fatalf("缺 title 的 run_shell 不应执行命令: %+v", fake.cmd)
+		}
 	}
 }

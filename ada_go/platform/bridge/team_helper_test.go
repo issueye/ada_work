@@ -229,7 +229,8 @@ func TestTSTeamHelperInfoAndMemory(t *testing.T) {
 		!strings.Contains(teamText(info), "小B") || !strings.Contains(teamText(info), "共享记忆：2 条") ||
 		!strings.Contains(teamText(info), "running 1") ||
 		!strings.Contains(teamText(info), "需求登记：1 条 · 问题登记：2 条") ||
-		!strings.Contains(teamText(info), "可复用会话") || !strings.Contains(teamText(info), "#42 登录页排查") {
+		!strings.Contains(teamText(info), "可复用会话") || !strings.Contains(teamText(info), "#42 登录页排查") ||
+		!strings.Contains(teamText(info), "2. 小B") || !strings.Contains(teamText(info), "数字 botId") {
 		t.Fatalf("team_info 结果不符: %+v", info)
 	}
 
@@ -332,26 +333,45 @@ func TestTSTeamHelperIsolationLabels(t *testing.T) {
 func TestTSTeamHelperAssignTasksResultCancel(t *testing.T) {
 	fake := &fakeTeamHost{caps: rpc.Capabilities{Extensions: []string{"team"}}}
 	reg := mountTeamHelper(t, fake)
+	if list, err := reg.List(context.Background()); err == nil {
+		for _, it := range list {
+			if it.Name != "team_assign" || it.Input == nil {
+				continue
+			}
+			props, _ := it.Input.Raw()["properties"].(map[string]any)
+			to, _ := props["to"].(map[string]any)
+			if to == nil || to["type"] != "integer" {
+				t.Fatalf("team_assign.to 的 schema 必须是 integer: %#v", props["to"])
+			}
+		}
+	}
 
 	assign := callTeam(t, reg, "team_assign", map[string]any{
-		"itemId": 17, "to": "小B", "title": "修复登录页", "brief": "统一错误码", "writeSet": []string{"src/**"},
+		"itemId": 17, "to": 2, "title": "修复登录页", "brief": "统一错误码", "writeSet": []string{"src/**"},
 		"reuseSessionId": 42,
 	})
 	if assign.Status != seamtools.StatusOK || !strings.Contains(teamText(assign), "任务 #9") ||
 		!strings.Contains(teamText(assign), "已修复 src/login.tsx") {
 		t.Fatalf("assign 结果不符: %+v", assign)
 	}
-	if fake.method != "team.assign" || fake.params["to"] != "小B" ||
+	if fake.method != "team.assign" || fake.params["to"] != float64(2) ||
 		fake.params["wait"] != false || fake.params["writeSet"] == nil || fake.params["itemId"] != float64(17) ||
 		fake.params["reuseSessionId"] != float64(42) {
 		t.Fatalf("assign 参数不符: %s %+v", fake.method, fake.params)
 	}
 	calls := fake.calls
 	noItem := callTeam(t, reg, "team_assign", map[string]any{
-		"to": "小B", "title": "没有登记的需求", "brief": "x",
+		"to": 2, "title": "没有登记的需求", "brief": "x",
 	})
 	if noItem.Status != seamtools.StatusError || fake.calls != calls {
 		t.Fatalf("缺 itemId 应被工具挡下且不发请求: %+v calls=%d", noItem, fake.calls)
+	}
+	calls = fake.calls
+	byName := callTeam(t, reg, "team_assign", map[string]any{
+		"itemId": 17, "to": "小B", "title": "按名字派单", "brief": "x",
+	})
+	if byName.Status != seamtools.StatusError || fake.calls != calls {
+		t.Fatalf("team_assign 使用名字应被拒绝且不发请求: %+v calls=%d", byName, fake.calls)
 	}
 
 	tasks := callTeam(t, reg, "team_tasks", map[string]any{"status": "done"})

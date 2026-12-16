@@ -17,15 +17,15 @@ import (
 func capsWorkspace(t *testing.T) string {
 	t.Helper()
 	ws := t.TempDir()
-	for _, s := range []struct{ id, name, desc string }{
-		{"github-trending", "GitHub Trending", "抓取趋势榜并生成中文报告"},
-		{"weather", "天气查询", "按城市查询天气"},
+	for _, s := range []struct{ id, name, version, desc string }{
+		{"github-trending", "GitHub Trending", "1.2.0", "抓取趋势榜并生成中文报告"},
+		{"weather", "天气查询", "0.9.0", "按城市查询天气"},
 	} {
 		dir := filepath.Join(ws, "skills", s.id)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		head := "---\nname: " + s.name + "\ndescription: " + s.desc + "\n---\n"
+		head := "---\nname: " + s.name + "\ndescription: " + s.desc + "\nversion: " + s.version + "\n---\n\n## 步骤\n" + s.desc + "。\n"
 		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(head), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -42,6 +42,29 @@ func capsApp(t *testing.T) (*app.App, *mui.Tester) {
 		Caps: &app.Capabilities{
 			Tools:   []string{"read_file", "shell_exec", "skill_list"},
 			Plugins: []string{"fs-local", "text-helper", "skill-helper", "agent-control"},
+			ToolDetails: []app.CapTool{
+				{
+					Name: "read_file", Summary: "读取工作区文件", ReadOnly: true, TimeoutMs: 15000,
+					Source: "text-helper", Tags: []string{"文件"},
+					Input: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"path":  map[string]any{"type": "string", "description": "要读取的文件路径"},
+							"limit": map[string]any{"type": "integer", "description": "本次最多读取的字节数"},
+						},
+						"required": []any{"path"},
+					},
+				},
+				{Name: "shell_exec", Summary: "执行 shell 命令"},
+			},
+			PluginDetails: []app.CapPlugin{
+				{
+					ID: "fs-local", Version: "0.1.0", Kind: "go", Description: "用于读写工作区文件",
+					Publisher: "ada", Trust: "official", Caps: []string{"fs.read", "fs.write"},
+					Provide: []string{"fs"},
+				},
+				{ID: "text-helper", Version: "0.2.0", Kind: "ts", Description: "文本读写与搜索"},
+			},
 		},
 	}}
 	a.Sessions[0].BotID = 1
@@ -212,12 +235,9 @@ func TestCapsSidebarUnknownWithoutAgent(t *testing.T) {
 	}
 }
 
-// TestCapsSectionScrollsInside 守住「类目明细限高、在类目内部滚动」:
-// 工具动辄几十个,不封顶会把技能和插件两段整块推出视口,用户要滚整个栏才看得到。
-//
-// 断言的是两件事:工具再多,下面两个类目的标题仍在视口里;滚轮落在工具列表上时
-// 只有工具列表在动,类目标题与下面的类目都不挪。
-func TestCapsSectionScrollsInside(t *testing.T) {
+// TestCapsDrawerScrollsWholeList 守住抽屉是整块滚动：工具再多也不该固定把
+// 类目标题钉在原地，缩成一条缝；滚动内容后下面类目仍可正常到达，抽屉标题不动。
+func TestCapsDrawerScrollsWholeList(t *testing.T) {
 	a := baseApp(t)
 	ws := capsWorkspace(t)
 	tools := make([]string, 0, 40)
@@ -235,24 +255,84 @@ func TestCapsSectionScrollsInside(t *testing.T) {
 	tt.Frame()
 	expandCaps(t, tt)
 
-	// 40 个工具按每行约 21 DIP 算要 800 多,不限高时「插件」会被挤到窗口外。
-	pluginHead, ok := tt.Find("插件")
-	if !ok || pluginHead.Y > 780 {
-		t.Fatalf("工具列表不该把下面的类目推出视口(插件标题 y=%v,找到=%v)", pluginHead.Y, ok)
+	lastBefore, ok := tt.Find("tool_39")
+	if !ok {
+		t.Fatalf("长列表的第 40 个工具应存在\n文本: %v", tt.Texts())
 	}
-	toolHead, _ := tt.Find("工具")
-	skillHead, _ := tt.Find("技能")
-	shot(t, tt, "caps-sidebar-list-limit.png")
+	titleBefore, _ := tt.Find("能力")
+	shot(t, tt, "caps-drawer-list.png")
 
-	// 滚轮落在工具列表上:只有列表滚,类目标题不动。
-	tt.Scroll(toolHead.X+40, toolHead.Y+60, 0, 160)
+	// 抽屉整个内容区是一条 Scroll：向下滚后末项上移，抽屉标题保持不动。
+	tt.Scroll(850, 500, 0, 200)
 	tt.Frame()
-	toolHead2, _ := tt.Find("工具")
-	skillHead2, _ := tt.Find("技能")
-	pluginHead2, _ := tt.Find("插件")
-	if toolHead2.Y != toolHead.Y || skillHead2.Y != skillHead.Y || pluginHead2.Y != pluginHead.Y {
-		t.Fatalf("类目不该跟着列表滚:工具 %v→%v,技能 %v→%v,插件 %v→%v",
-			toolHead.Y, toolHead2.Y, skillHead.Y, skillHead2.Y, pluginHead.Y, pluginHead2.Y)
+	lastAfter, ok := tt.Find("tool_39")
+	if !ok {
+		t.Fatalf("滚动后长列表仍应完整保留: %v", tt.Texts())
 	}
-	shot(t, tt, "caps-sidebar-list-scroll.png")
+	titleAfter, _ := tt.Find("能力")
+	if lastAfter.Y >= lastBefore.Y {
+		t.Fatalf("抽屉内容应整体滚动:tool_39 y %v → %v", lastBefore.Y, lastAfter.Y)
+	}
+	if titleAfter.Y != titleBefore.Y {
+		t.Fatalf("抽屉标题应固定不动: y %v → %v", titleBefore.Y, titleAfter.Y)
+	}
+	shot(t, tt, "caps-drawer-list-scroll.png")
+}
+
+// TestCapsDrawerToolDetail 守住工具明细：从能力列表点开后能看到说明、只读属性、
+// 超时、来源/标签、参数必填与 schema 描述，并能返回列表。
+func TestCapsDrawerToolDetail(t *testing.T) {
+	_, tt := capsApp(t)
+	expandCaps(t, tt)
+	if err := tt.Click("查看 read_file 明细"); err != nil {
+		t.Fatalf("点工具明细失败: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"工具", "说明", "只读", "超时", "来源", "标签", "参数", "要读取的文件路径"} {
+		if !tt.HasText(want) {
+			t.Fatalf("工具明细缺少 %q\n文本: %v", want, tt.Texts())
+		}
+	}
+	if !tt.HasText("path（必填） · string") {
+		t.Fatalf("工具参数应标出必填与类型: %v", tt.Texts())
+	}
+	if err := tt.Click("← 返回能力列表"); err != nil {
+		t.Fatalf("返回能力列表失败: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("read_file") || !tt.HasText("GitHub Trending") {
+		t.Fatalf("返回后应恢复工具/技能列表: %v", tt.Texts())
+	}
+}
+
+// TestCapsDrawerSkillDetail 守住技能明细：版本、作用域、来源、描述与 SKILL.md 正文。
+func TestCapsDrawerSkillDetail(t *testing.T) {
+	_, tt := capsApp(t)
+	expandCaps(t, tt)
+	if err := tt.Click("查看 GitHub Trending 明细"); err != nil {
+		t.Fatalf("点技能明细失败: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"技能", "版本", "1.2.0", "作用域", "项目工作区", "SKILL.md 正文", "抓取趋势榜并生成中文报告。"} {
+		if !tt.HasText(want) {
+			t.Fatalf("技能明细缺少 %q\n文本: %v", want, tt.Texts())
+		}
+	}
+	shot(t, tt, "caps-skill-detail.png")
+}
+
+// TestCapsDrawerPluginDetail 守住插件明细：版本、说明、能力列表与依赖字段。
+func TestCapsDrawerPluginDetail(t *testing.T) {
+	_, tt := capsApp(t)
+	expandCaps(t, tt)
+	if err := tt.Click("查看 fs-local 明细"); err != nil {
+		t.Fatalf("点插件明细失败: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"插件 ID", "版本", "0.1.0", "用于读写工作区文件", "fs.read", "提供服务", "发布者"} {
+		if !tt.HasText(want) {
+			t.Fatalf("插件明细缺少 %q\n文本: %v", want, tt.Texts())
+		}
+	}
+	shot(t, tt, "caps-plugin-detail.png")
 }

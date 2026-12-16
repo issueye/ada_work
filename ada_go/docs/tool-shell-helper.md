@@ -55,9 +55,12 @@ powershell.exe -NoLogo -NoProfile -NonInteractive -Command echo probe-ok
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `command` | 是 | 要执行的命令,经本机 shell 解析,支持管道与重定向 |
-| `title` | 否 | 给这次命令起的简短卡片标题;只用于工具卡片展示,不参与执行。不填时卡片显示 `command` 本身 |
+| `title` | 是 | 给这次命令起的简短卡片标题;只用于工具卡片展示,不参与执行。必须非空，缺失或空白时工具在启动命令前报错 |
 | `dir` | 否 | 相对工作区的目录;留空表示工作区根目录 |
 | `timeoutSeconds` | 否 | 最长运行秒数,默认 60 |
+
+`input.required` 为 `["command", "title"]`；处理函数还会拒绝 `title` 只有空白的调用，避免
+参数校验被绕过时直接执行命令。标题只进卡片，真正的 shell 参数不变。
 
 ## 结果与事件
 
@@ -75,7 +78,8 @@ powershell.exe -NoLogo -NoProfile -NonInteractive -Command echo probe-ok
 | `tool/progress` | `call.id`、`text`、`details`（状态仍是运行中） |
 
 ada_chat 按 `turn` + `toolCallId` 更新对话里的工具卡片;卡片默认折叠,标题行显示工具名、参数摘要、
-状态和耗时,`run_shell` 的参数摘要优先取 `title`(缺省时回退 `command`);点击标题才展开参数与结果。
+ 状态和耗时,`run_shell` 的参数摘要优先取 `title`(旧记录没有 title 时回退 `command` 兼容显示);
+  新的模型调用必须传 `title`;点击标题才展开参数与结果。
 并行的工具调用按 id 合并,结果到达的顺序不影响卡片顺序。
 
 ## 安全边界
@@ -119,7 +123,7 @@ go test ./platform/host/cli -run 'ToolShell'
 go test ./plugins/...   # 不再有 shell-helper 的 Go 包
 ```
 
-覆盖:Windows 默认 PowerShell、`run_shell` 的可选 `title` 参数、`ada:shell.exec` 结构化结果、
+覆盖:Windows 默认 PowerShell、`run_shell` 的必填 `title` 参数、`ada:shell.exec` 结构化结果、
 `ctx.tool` 超时映射、结构化工具结果
 (`error`/`details`/`terminate`)、TS 插件端到端调用真实 `shell-local`。跨 JSON 边界的
 shell 输出在 bridge 内再限 256 KiB(stdout+stderr),避免把 4 MiB 大对象塞进 JSON。

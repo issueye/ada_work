@@ -1,6 +1,7 @@
 ---
 name: mygo-native-modules
 description: Write and change native modules of MyGo apps, Go interfaces implemented in Swift (macOS and iOS frameworks, packages and views), Kotlin (Android's SDK and libraries), Rust or Zig (crates and C libraries, every desktop). Use when a MyGo app needs an API Go lacks, or when a package has a file ending in _native.go or a swift/, kotlin/, rust/ or zig/ directory beside it.
+version: 1.0.0
 ---
 
 # MyGo native modules

@@ -97,7 +97,7 @@ func TestTeamTaskAssignRequiresRegisteredItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := a.TeamTaskAssign(team.ID, leader.ID, member.Name, "修复登录错误码",
+	task, err := a.TeamTaskAssign(team.ID, leader.ID, member.ID, "修复登录错误码",
 		"按需求 #"+itoaTest(item.ID)+" 执行并验证", "item-key", false, nil, item.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestTeamTaskAssignRequiresRegisteredItem(t *testing.T) {
 		t.Fatalf("派单后登记项应改为处理中并记录关联任务: %+v", after)
 	}
 	count := len(a.Tasks)
-	if _, err := a.TeamTaskAssign(team.ID, leader.ID, member.Name, "不存在的项", "x", "", false, nil, 999999); err == nil {
+	if _, err := a.TeamTaskAssign(team.ID, leader.ID, member.ID, "不存在的项", "x", "", false, nil, 999999); err == nil {
 		t.Fatal("不存在的 itemId 不应创建任务")
 	}
 	if len(a.Tasks) != count {
@@ -119,7 +119,7 @@ func TestTeamTaskAssignRequiresRegisteredItem(t *testing.T) {
 	if _, err := a.TeamItemUpdate(team.ID, leader.ID, item.ID, TeamItemPatch{Status: TeamItemClosed}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.TeamTaskAssign(team.ID, leader.ID, member.Name, "已关闭的项", "x", "", false, nil, item.ID); err == nil {
+	if _, err := a.TeamTaskAssign(team.ID, leader.ID, member.ID, "已关闭的项", "x", "", false, nil, item.ID); err == nil {
 		t.Fatal("已关闭的登记项不应继续派单")
 	}
 	if len(a.Tasks) != count {

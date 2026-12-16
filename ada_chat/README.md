@@ -68,8 +68,10 @@ Esc/点别处/再点托盘图标关闭。Linux 的 AppIndicator 只显示原生�
 侧栏「项目组」把已有机器人分成一个小队：一个 leader、若干成员，共享同一份基准工作区、
 技能、MCP 配置、插件和团队记忆。用户只和 leader 对话：leader 的职责边界只有需求/问题
 分析、登记、分配、监控执行、纠偏和验收汇总，**不亲自写代码、代跑测试或替成员完成任务**。
-leader 分析后用 `team_item_add` 登记需求/问题，再用 `team_assign` 的 `itemId` 关联登记项
-并派给成员；任务默认在项目副本里执行，结束按基线应用，冲突显式保留。
+leader 由内置 `leader-responsibilities` 技能明确职责与禁区（任意机器人在成为 leader 时都会装上这份技能）。
+leader 分析后用 `team_item_add` 登记需求/问题，再用 `team_assign` 的 `itemId` 关联登记项，
+并把 `to` 填成 `team_info` 返回的成员**数字 botId**（不能用名字）派给成员；任务默认在项目副本里执行，
+结束按基线应用，冲突显式保留。
 
 - 可以先建空组、再建组员：团队页里「创建组员」直接新建机器人并加入本组，第一个组员
   自动成为 leader；成员的工作目录固定为项目组基准工作区；
@@ -350,6 +352,7 @@ ada_chat/
 ├── docs/bot-keepalive.md       # 机器人保活:自动重启/退避熔断/崩溃收尾(P0 已实现)
 ├── docs/bot-wake.md            # 等待唤醒与主动唤醒:bot_send await / bot_wake
 ├── docs/env-paths.md           # 环境项:检测并固定 PowerShell / Node / Python 等绝对路径
+├── docs/capabilities.md        # 能力抽屉与工具/技能/插件明细、hello 明细字段
 ├── docs/message-bus.md         # 消息总线:订阅发布中心(P0/P1/P2 面板、UI 插件订阅、窗口 flush 已实现)
 ├── docs/logs.md                # 运行日志:宿主与机器人 stderr 落盘、面板查看、滚动与清理
 ├── docs/single-service.md      # 设计:单一服务与统一记忆(可行性、方案对比、分期与风险)
@@ -393,7 +396,7 @@ ada_chat/
 │       ├── conversation.go     # 对话标题栏 + 消息署名/只读视图的公共画法(主对话与子代理共用)
 │       ├── subagent.go         # 子代理 details 解析、transcript → 消息模型
 │       ├── subagent_drawer.go  # 子代理只读抽屉:复用对话标题栏与消息行
-│       ├── caps.go             # 右上角悬浮信息栏:任务在上、能力在下的公共栏与能力面板
+│       ├── caps.go             # 右侧能力抽屉 + 工具/技能/插件明细视图
 │       ├── schedule.go         # 定时任务管理对话框(列表/新增/启停/删除)
 │       ├── composer.go         # 输入框、Enter 处理、发送按钮
 │       ├── dialogs.go          # 设置、重命名、删除
@@ -443,7 +446,7 @@ Agent 环境契约（ada_chat 启动外部 agent 进程时设置）：
 
 | RPC 方法 | 用途 |
 |---|---|
-| `hello` | 握手：返回 `{server, version, caps:{tools,plugins}}`；桌面在请求里声明 `bot`/`team`/`ask` 扩展 |
+| `hello` | 握手：返回 `{server, version, caps:{tools,plugins,toolDetails,pluginDetails}}`；桌面在请求里声明 `bot`/`team`/`ask` 扩展 |
 | `session.create` | 每个对话懒创建一个 agent session，`cwd` 是机器人工作目录 |
 | `session.load`（`history:true`） | 用已保存的 sessionId 恢复会话并一次带回历史；回放不重复写 UI |
 | `session.prompt` | 发送一轮输入（text + images） |
@@ -570,15 +573,17 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
   `session.load` 恢复成功时保留，新 agent 会话才清空），
   由内置 UI 插件 `todo-panel` 渲染在对话消息区右上角的浮动槽位 `chat.overlay.top_right`
   （`TodoCard.aui` 在 `ada_go/plugins/ui/todo-panel/`，随包编译并走 ada_t 的槽位/能力白名单）。
-  卡片不进布局、不占能力栏，不能挤动消息与输入框；宿主只通过 `host.todo.get` 与 `todo`
+卡片不进布局、不占能力抽屉，不能挤动消息与输入框；宿主只通过 `host.todo.get` 与 `todo`
   事件提供数据。没有计划时整卡不渲染，有步骤时默认展开，折叠后只留「任务 1/2」窄条，
   按会话记住折叠状态；
-- **能力栏**：对话区右侧可收起的「能力」栏，**默认收起**，标题栏右上角的开关展开后显示。
-  工具与插件来自 agent 在 `hello` 结果里的 `caps`（进程一就绪就能显示；非 ada
-  agent 显示「—」而不是假的 0）。技能由 ada_chat 扫描项目目录 `skills/`、`.ada/skills/`、组与机器人家目录
+- **能力抽屉**：对话标题栏右上角的开关打开右侧覆盖式抽屉，**默认收起**；它不占消息列宽度，
+  不挤动输入框，Esc 或标题栏/抽屉里的关闭按钮可关。工具与插件来自 agent 在 `hello` 结果里的
+  `caps`（进程一就绪就能显示；非 ada agent 显示「—」而不是假的 0），并带 `toolDetails` /
+  `pluginDetails` 明细。技能由 ada_chat 扫描项目目录 `skills/`、`.ada/skills/`、组与机器人家目录
   （每个含 `SKILL.md` 的目录算一个，与 ada_go 的 skill-helper 同约定；自定义 `roots` 的 preset 暂不统计）。
-  三个类目可以展开名字列表，点标题右侧箭头收起/展开；刷新按钮重新扫描技能，标题栏仍保留
-  「新建技能」入口；
+  三个类目可以展开/收起；每条右箭头可打开明细：工具含说明、只读/超时/来源、参数与必备项，
+  技能含版本、作用域、来源、锁定/使用状态与完整正文，插件含版本、说明、类型、能力与依赖。
+  刷新按钮重新扫描技能，标题栏仍保留「新建技能」入口；详见 [docs/capabilities.md](docs/capabilities.md)；
 - **复制消息**：助手回复仍用消息操作里的「复制回复」；用户发出的文字在气泡下方时间旁提供
   「复制消息」按钮，点击后整段原文进入剪贴板。
 - **项目组任务板**：任务按状态分组（进行中 / 排队 / 完成 / 失败 / 超时 / 取消），每条任务
@@ -595,7 +600,7 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
   `App.BotTool` 按 `turn + id` 建卡片并更新参数、结果、耗时；卡片**默认折叠**，一行标题里是
   「工具名 + 参数摘要 + 状态 + 耗时」，点标题才展开完整参数和结果。参数摘要只取**主参数**
   （`run_shell` 优先露 `title`、没填时回退命令；读写露路径），插件工具按 `k=v` 平铺——
-  新工具不加配置也看得懂；
+  新工具不加配置也看得懂；新的 `run_shell` 调用必须传 `title`（旧记录没有时仍兼容显示命令），
   放不下时收成省略号（`Shrink(1)` + `SingleLine`），不会把状态挤出行外；
 - 一轮回答按真实顺序保存：`Message.Parts` 记录「文字 → 工具 → 文字」的先后，
   界面按这个顺序渲染，不再固定把工具卡片放在文字上方；工具并行执行时事件可能乱序，
@@ -614,7 +619,8 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
 fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/approval.preset.json`，
 它把 `read_file` 设为需要审批）。
 `run_shell` 在 Windows 默认走 `powershell.exe -NoLogo -NoProfile -NonInteractive -Command`，
-其他平台默认 `/bin/sh -c`；卡片标题行优先显示可选的 `title` 参数。
+其他平台默认 `/bin/sh -c`；`title` 参数必填（缺失/空白会在执行前报错），卡片标题行优先显示它；
+旧对话记录里没有 title 时仍回退显示 command。
 安全说明见 ada_go_v2 的 `docs/tool-shell-helper.md` 与 `docs/seam-sandbox.md`。
 
 截屏走同一条审批链：模型调用 `computer_screenshot` 时，`computer-guard` 会按机器人权限档位决定是否弹
@@ -641,7 +647,7 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   没有索引的根退化为开发模式：`ADA_CHAT_PLUGIN_KEYS` 指向 `{ "keyId": {"public": "<base64>"} }` 时才要求预编译产物 +
   `plugin.sig.json` 签名，`ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名；两者都没有 = 允许源码，日志会标注。
 - **内置任务面板插件**：`todo-panel`（`kind:"ui"`，槽位 `chat.overlay.top_right`，能力 `host.todo.get`；
-  没有计划时整卡不渲染，默认能力栏收起也不影响它）在宿主启动时装载，随二进制发布，不经过签名/安装根；
+没有计划时整卡不渲染，默认能力抽屉收起也不影响它）在宿主启动时装载，随二进制发布，不经过签名/安装根；
   清单与组件在 `ada_go/plugins/ui/todo-panel/`。
 - **内置状态浮窗插件**：`review-panel`（`host.review.get`）与 `team-watch-panel`
   （`host.watch.get`）同样挂在 `chat.overlay.top_right`，默认收起为一行状态条。

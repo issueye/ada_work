@@ -20,7 +20,7 @@ func hasPath(list []string, want string) bool {
 // 副本文件被换成同名目录(路径还在,但读不出内容)时,源目录里没改过的文件不能被删。
 func TestCopyApplyUnreadableCopyIsConflict(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改登录页", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "改登录页", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestCopyApplyUnreadableCopyIsConflict(t *testing.T) {
 // 源文件读不出来时不知道用户有没有改过它:不能覆盖。
 func TestCopyApplyUnreadableSourceIsConflict(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改登录页", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "改登录页", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestCopyApplyUnreadableSourceIsConflict(t *testing.T) {
 // 用户在任务期间删掉了源文件、成员又改了它:不替用户把文件恢复回来。
 func TestCopyApplySourceDeletedIsConflict(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改登录页", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "改登录页", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestCopyApplySourceDeletedIsConflict(t *testing.T) {
 // 覆盖修改、新增、删除三种情况。
 func TestCopyApplySkipsAlreadyApplied(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改登录页", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "改登录页", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestCopyApplySkipsAlreadyApplied(t *testing.T) {
 // 两边都删了同一个文件:结果一致,不算冲突。
 func TestCopyApplyBothDeletedIsConsistent(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "删文件", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "删文件", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestCopyApplyBothDeletedIsConsistent(t *testing.T) {
 // 副本目录已经不在时再应用:不能把「副本里什么都没有」当成「成员删光了所有文件」。
 func TestCopyApplyWithoutCopyDirKeepsSource(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改登录页", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "改登录页", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

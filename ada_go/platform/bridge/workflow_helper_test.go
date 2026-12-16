@@ -45,6 +45,27 @@ func (f *fakeOrchestrationHost) WriteTextFile(context.Context, string, string, s
 }
 
 func (f *fakeOrchestrationHost) Invoke(_ context.Context, _ string, method string, params map[string]any, out any) error {
+	if method == "team.info" {
+		data, err := json.Marshal(map[string]any{"members": []map[string]any{
+			{"botId": 2, "name": "小B"}, {"botId": 3, "name": "小C"},
+		}})
+		if err != nil {
+			return err
+		}
+		var m map[string]any
+		if err := json.Unmarshal(data, &m); err != nil {
+			return err
+		}
+		switch target := out.(type) {
+		case *map[string]any:
+			*target = m
+		case *any:
+			*target = m
+		default:
+			return fmt.Errorf("fake host 不支持的 out 类型 %T", out)
+		}
+		return nil
+	}
 	if method != "team.assign" {
 		return fmt.Errorf("假宿主不认识方法 %q", method)
 	}
@@ -215,7 +236,7 @@ func TestJSOrchestrationAssignsInOrder(t *testing.T) {
 	if len(env.host.calls) != 2 {
 		t.Fatalf("应派活 2 次(when 为真的 skip 才跳过),实际 %d: %s", len(env.host.calls), text)
 	}
-	if env.host.calls[0]["to"] != "小B" || env.host.calls[0]["brief"] != "补登录接口" {
+	if env.host.calls[0]["to"] != float64(2) || env.host.calls[0]["brief"] != "补登录接口" {
 		t.Fatalf("第一次派活不对: %+v", env.host.calls[0])
 	}
 	// 值表替换:第二步的任务说明里应带上第一步的结果文本。
@@ -235,7 +256,7 @@ func TestJSOrchestrationAssignsInOrder(t *testing.T) {
 // 同 runId 续跑时已完成的步骤不再重派。
 func TestJSOrchestrationRetryAndResume(t *testing.T) {
 	env := mountOrchestrationHelper(t)
-	env.host.failTo = "小B"
+	env.host.failTo = "2"
 	env.writeFlow(t, "flaky", `{
   "workflow": "flaky",
   "steps": [
@@ -267,7 +288,7 @@ func TestJSOrchestrationResumeSkipsCompleted(t *testing.T) {
     {"id": "two", "bot": "小C", "task": "再做"}
   ]
 }`)
-	env.host.failTo = "小C"
+	env.host.failTo = "3"
 	res := env.call(t, "workflow_run", map[string]any{"name": "resume", "runId": "r2"})
 	if res.Status != seamtools.StatusError {
 		t.Fatalf("第一次应失败: %s", orchestrationText(res))

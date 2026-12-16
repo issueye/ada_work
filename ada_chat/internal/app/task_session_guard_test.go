@@ -13,7 +13,7 @@ func guardedSessionFixture(t *testing.T) (*App, *Team, *Bot, *Bot, *TeamTask, *S
 	t.Helper()
 	a, leader, member, tm := teamTaskFixture(t)
 	a.OpenTeamChat(tm.ID)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改登录页", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "改登录页", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

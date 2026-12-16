@@ -474,7 +474,7 @@ func readSkillAuditEntries(dir string, now time.Time, cfg SkillAuditConfig) ([]S
 			skipped = append(skipped, e.Name()+": 缺少 SKILL.md")
 			continue
 		}
-		title, desc := parseSkillHead(raw)
+		title, desc, _ := parseSkillHead(raw)
 		if title == "" {
 			title = e.Name()
 		}

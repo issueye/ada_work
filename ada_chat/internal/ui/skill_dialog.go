@@ -24,7 +24,7 @@ import (
 // openSkillDialog 打开「新建技能」。
 func (u *UI) openSkillDialog() {
 	u.skillErr = ""
-	u.skillDraft = app.SkillCreateInput{Scope: app.SkillScopeBot}
+	u.skillDraft = app.SkillCreateInput{Scope: app.SkillScopeBot, Version: app.DefaultSkillVersion}
 	// 默认选当前会话的机器人,省掉最常见的一次点击。
 	if s := u.App.Current(); s != nil {
 		if b := u.botForSession(s); b != nil {
@@ -69,6 +69,9 @@ func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 		})
 		botField(c, tk, "描述", false, "一句话说明什么时候用这个技能", func() {
 			field.Input(c, &d.Description, field.InputProps{Variant: field.InputOutlined, Placeholder: "处理 PDF 的拆分、合并与提取"}).Label("描述").FillWidth()
+		})
+		botField(c, tk, "版本", false, "写进 SKILL.md 的 version 元数据；留空使用 1.0.0", func() {
+			field.Input(c, &d.Version, field.InputProps{Variant: field.InputOutlined, Placeholder: "1.0.0"}).Label("版本").FillWidth()
 		})
 
 		botField(c, tk, "作用范围", true, "决定技能写到哪个目录（机器人家目录 / 组家目录）", func() {

@@ -5,13 +5,16 @@
 > 宿主还会在后台定期扫描运行中任务，把停滞/纠偏无效的提醒直接推进 leader 会话，
 > 见 [team-leader-watch.md](team-leader-watch.md)。
 > 项目经理模板还内置了 `leader-watch` 技能，写明收到提醒后的核验与处理步骤。
+> 所有 leader 都会安装内置的 `leader-responsibilities` 职责技能；它以可读清单写明必须做、
+> 可以做什么与绝不能做的边界，本文与 `project-delivery` 是它的展开说明。
 
 ## 只做六件事
 
 1. **需求/问题分析**：明确目标、范围、约束、依赖、验收标准与已知问题。
 2. **登记**：用 `team_item_add` 把要做的需求（`requirement`）和发现的问题（`issue`）
    逐条登记；写清范围与验收，问题写现象、复现、期望。
-3. **分配**：用带 `itemId` 的 `team_assign` 把任务派给合适成员；`brief` 写清目标、范围、
+3. **分配**：用带 `itemId` 的 `team_assign` 把任务派给合适成员，`to` 必须是 `team_info`
+   成员列表里的**数字 botId**（不能填名字）；`brief` 写清目标、范围、
    禁止边界/写集、验收标准和需要的证据。`team_info` 会列出成员可复用的原有会话，有连续
    上下文的跟进任务可传 `reuseSessionId` 继续用旧会话；独立任务省略它，新开任务会话。
 4. **监控执行**：用 `team_tasks` 看状态与耗时，用 `team_progress(taskId)` 看运行中
@@ -24,6 +27,7 @@
 ## 不做什么
 
 - 不亲自写代码、改文件、代跑测试或替成员完成任务。
+- 不把 `team_assign` 的目标写成成员名字或猜测 id；数字 `botId` 是唯一可寻址方式。
 - 不把成员的工作拿回来自己补；缺角色/缺能力时向用户说明缺口并调整分工。
 - 不在发现偏离后只写进最终总结，不要等任务结束后再提。
 - 不用 `team_steer` 给成员加新需求、扩大范围或替代原任务说明；新需求先 `team_item_add`，
@@ -64,6 +68,8 @@
 - `App.teamPreamble`：每轮 leader/成员前置说明。
 - 项目经理角色 instruction：`roleProjectManager`。
 - `project-delivery` 技能：分派与跟踪章节。
+- `leader-responsibilities` 技能：leader 的职责、权限与禁区清单（非项目经理模板的 leader 由
+  `ensureLeaderRoleSkill` 在成为 leader/启动恢复时自动补齐）。
 - 成员任务说明尾部：收到 leader 提示/警告后立即纠正，不当新任务、不扩范围。
 
 ## 测试

@@ -140,7 +140,7 @@ function errorText(err: unknown): string {
   return String(err)
 }
 
-type Frontmatter = { name: string; description: string; body: string; always: boolean }
+type Frontmatter = { name: string; description: string; version: string; body: string; always: boolean }
 
 // parseSkill 解析 SKILL.md:开头 --- 与结尾 --- 之间是简单 key: value;
 // 没有头部时整篇都是正文。description 支持引号与单行折行。
@@ -167,6 +167,7 @@ function parseSkill(raw: string): Frontmatter {
   return {
     name: (meta["name"] || "").trim(),
     description: (meta["description"] || "").trim(),
+    version: (meta["version"] || "").trim(),
     body,
     always: /^(1|true|yes)$/i.test((meta["always"] || "").trim()),
   }
@@ -176,6 +177,7 @@ type Skill = {
   id: string
   name: string
   description: string
+  version: string
   path: string
   dir: string
   body: string
@@ -205,6 +207,7 @@ function fromEntry(e: SkillEntry): Skill | null {
     id: scope + "/" + local,
     name,
     description,
+    version: fm.version,
     path,
     dir: path.replace(/\/[^/]*$/, ""),
     body: fm.body === "" ? body : fm.body,
@@ -573,6 +576,7 @@ export function apply(ctx: Ctx, config?: any): void {
       const head =
         "技能: " + (fm.name || skill.id) + " (" + skill.id + ")\n" +
         "描述: " + (fm.description || "(没有描述)") + "\n" +
+        "版本: " + (fm.version || "(未标注)") + "\n" +
         "路径: " + skill.path + "\n"
       const tail =
         (files.length > 0 ? "\n附带文件: " + files.join(", ") + "\n" : "") +
@@ -594,6 +598,7 @@ export function apply(ctx: Ctx, config?: any): void {
         properties: {
           name: { type: "string", description: "技能显示名,如 PDF 处理" },
           description: { type: "string", description: "一句话说明什么时候用这个技能" },
+          version: { type: "string", description: "技能版本(可选,默认 1.0.0)" },
           id: { type: "string", description: "目录名(可选,默认由名称生成)" },
           scope: {
             type: "string",
@@ -638,10 +643,17 @@ export function apply(ctx: Ctx, config?: any): void {
         if (!/not found|no such|ENOENT|不存在/i.test(msg)) throw new Error("检查 " + path + " 失败: " + msg)
       }
       const description = typeof args?.description === "string" ? args.description.trim() : ""
+      const version = typeof args?.version === "string" && args.version.trim() !== ""
+        ? args.version.trim()
+        : "1.0.0"
+      if (!/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$/.test(version)) {
+        throw new Error("version 只能由字母、数字与 . + _ - 组成（最长 32 字，且以字母或数字开头）")
+      }
       const content =
         "---\n" +
         "name: " + name + "\n" +
         "description: " + description + "\n" +
+        "version: " + version + "\n" +
         "---\n\n" +
         "# " + name + "\n\n" +
         (description === "" ? "" : description + "\n\n") +

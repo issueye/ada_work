@@ -29,7 +29,7 @@ func TestCancelCopyTaskStopsTaskProcess(t *testing.T) {
 	eng := &taskRecordingEngine{}
 	a.Engine = eng
 	a.Bots[0].State, a.Bots[1].State = BotRunning, BotRunning
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改文件", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "改文件", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,11 +53,11 @@ func TestDeleteBotStopsItsTaskProcesses(t *testing.T) {
 	eng := &taskRecordingEngine{}
 	a.Engine = eng
 	a.Bots[0].State, a.Bots[1].State = BotRunning, BotRunning
-	running, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "任务一", "x", "", false, nil)
+	running, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务一", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	queued, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "任务二", "y", "", false, nil)
+	queued, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务二", "y", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestRemoveMemberCancelsTheirTasks(t *testing.T) {
 	eng := &taskRecordingEngine{}
 	a.Engine = eng
 	a.Bots[0].State, a.Bots[1].State = BotRunning, BotRunning
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "任务", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestRemoveMemberDoesNotStartQueuedTasks(t *testing.T) {
 	// 第一个任务占住成员,后面三个只能排队。
 	var queued []*TeamTask
 	for i, title := range []string{"占位", "排队一", "排队二", "排队三"} {
-		task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, title, "x", "", false, nil)
+		task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, title, "x", "", false, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -163,7 +163,7 @@ func TestDeleteTeamStopsTaskProcesses(t *testing.T) {
 	eng := &taskRecordingEngine{}
 	a.Engine = eng
 	a.Bots[0].State, a.Bots[1].State = BotRunning, BotRunning
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "任务", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

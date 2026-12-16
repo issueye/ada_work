@@ -54,6 +54,7 @@ bot 作用域为什么按机器人 id 再分一层：项目组成员共享同一
 ---
 name: PDF 处理
 description: 需要拆分/合并/抽取 PDF 时使用
+version: 1.0.0
 ---
 
 # PDF 处理
@@ -81,8 +82,8 @@ description: 需要拆分/合并/抽取 PDF 时使用
 | 工具 | 输入 | 行为 |
 |---|---|---|
 | `skill_list` | `query?` | **每次调用都重扫**各作用域目录，找 `SKILL.md`/`skill.md`，输出「名称 (id): 描述 [目录]」（global/plugin 只给 id 不给宿主路径，免得模型顺着绝对路径去 `ada:fs` 里撞沙箱）；`query` 匹配名称/描述/目录名；缺 `SKILL.md` 的目录列进「跳过」 |
-| `skill_show` | `name`, `file?` | 按 id 或名称找到技能：默认读 `SKILL.md`，输出名称、描述、路径、附带文件列表与**去掉 frontmatter 的正文**；给 `file` 时只读该技能目录内的相对文件 |
-| `skill_scaffold` | `name`, `description?`, `id?`, `scope?`（`workspace`/`bot`/`team`） | `workspace`（默认）写 `<项目目录>/.ada/skills`；`bot` 写当前机器人家目录的 `skills/`；`team` 写组家目录的 `skills/`。**目标都是绝对路径**；已存在则拒绝，不覆盖 |
+| `skill_show` | `name`, `file?` | 按 id 或名称找到技能：默认读 `SKILL.md`，输出名称、描述、版本、路径、附带文件列表与**去掉 frontmatter 的正文**；给 `file` 时只读该技能目录内的相对文件 |
+| `skill_scaffold` | `name`, `description?`, `version?`, `id?`, `scope?`（`workspace`/`bot`/`team`） | `workspace`（默认）写 `<项目目录>/.ada/skills`；`bot` 写当前机器人家目录的 `skills/`；`team` 写组家目录的 `skills/`。`version` 默认 `1.0.0`，只允许单行版本字符串；**目标都是绝对路径**；已存在则拒绝，不覆盖 |
 
 结果边界：正文超过 24 KiB 截断并标注原长度；递归列附带文件上限 60 条；扫描技能上限 200 个。
 
@@ -191,6 +192,8 @@ ada plan --preset examples/skill/skill.preset.json
 ## 已知边界
 
 - 头部只解析单行 `key: value`；多行 YAML（`|`/`>` 块）会按字面保留在描述里，不展开。
+- `version` 是 SKILL.md frontmatter 里的可选单行字段（如 `1.0.0`）；旧技能没有它时按「未标注」
+  处理。桌面 `ada_chat` 的技能明细同样展示版本；`skill_scaffold` 只接受字母、数字与 `. + _ -`。
 - 技能目录名与 frontmatter `name` 不一致时，两者都能用来查找；`id` 始终是目录名。
 - 不做热更新缓存：每次调用都重新扫描，技能少时开销可忽略（上限 200 个目录）。
 - 默认不注入；开了 `autoInject` 才把清单带进每轮请求。注入的是**索引**而不是正文——

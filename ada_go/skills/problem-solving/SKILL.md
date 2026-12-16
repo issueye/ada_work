@@ -2,6 +2,7 @@
 name: problem-solving
 description: 排障/实现/设计任务先读：先收敛目标与证据，一次只验证一个假设，避免重复搜索、空转思考和无效工具调用
 always: true
+version: 1.0.0
 ---
 
 # 处理问题的思路

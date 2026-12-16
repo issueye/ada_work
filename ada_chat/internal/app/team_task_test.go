@@ -32,7 +32,7 @@ func teamTaskFixture(t *testing.T) (*App, *Bot, *Bot, *Team) {
 
 func TestTeamTaskAssignAndDone(t *testing.T) {
 	a, leader, member, tm := teamTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "修复登录页", "把错误码统一", "k1", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "修复登录页", "把错误码统一", "k1", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestTeamTaskAssignAndDone(t *testing.T) {
 		t.Fatalf("派发文本不对: %+v", a.Engine.(*recordingBotEngine).sent)
 	}
 	// 幂等键。
-	again, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "另一个", "x", "k1", false, nil)
+	again, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "另一个", "x", "k1", false, nil)
 	if err != nil || again.ID != task.ID {
 		t.Fatalf("同 key 应返回原任务: %+v %v", again, err)
 	}
@@ -76,7 +76,7 @@ func TestTeamTaskAssignAndDone(t *testing.T) {
 // 会让 leader 误以为拿到了结论；结束时的任务会话总线订阅也应被回收。
 func TestTeamTaskEmptyResultFails(t *testing.T) {
 	a, leader, member, tm := teamTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "空结果任务", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "空结果任务", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,11 +102,11 @@ func TestTeamTaskEmptyResultFails(t *testing.T) {
 
 func TestTeamTaskQueueFailureAndCancel(t *testing.T) {
 	a, leader, member, tm := teamTaskFixture(t)
-	first, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "任务一", "x", "", false, nil)
+	first, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务一", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "任务二", "y", "", false, nil)
+	second, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务二", "y", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestTeamTaskQueueFailureAndCancel(t *testing.T) {
 		t.Fatalf("取消状态不对: %+v", second)
 	}
 	// 普通成员不能取消别人的任务。
-	third, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "任务三", "z", "", false, nil)
+	third, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务三", "z", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestTeamTaskQueueFailureAndCancel(t *testing.T) {
 func TestTeamTaskAsyncCompletionNotifiesLeader(t *testing.T) {
 	a, leader, member, tm := teamTaskFixture(t)
 	leaderSession := a.OpenTeamChat(tm.ID)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "异步任务", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "异步任务", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestTeamTaskAsyncCompletionNotifiesLeader(t *testing.T) {
 
 func TestTeamTaskTimeoutSweep(t *testing.T) {
 	a, leader, member, tm := teamTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "超时", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "超时", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestTeamTaskTimeoutSweep(t *testing.T) {
 
 func TestTeamTaskResultPagingAndLimits(t *testing.T) {
 	a, leader, member, tm := teamTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "长结果", "x", "", true, []string{"src/**"})
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "长结果", "x", "", true, []string{"src/**"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,5 +195,16 @@ func TestTeamTaskResultPagingAndLimits(t *testing.T) {
 	}
 	if _, _, _, err := a.TeamTaskResult(tm.ID+1, task.ID, 0, 100); err == nil {
 		t.Fatal("别的项目组不能读任务结果")
+	}
+}
+
+// TestTeamTaskAssignRequiresNumericMemberID 守住 app 层也只按数字 botId 找目标：
+// 0、未知 id 都不会经过名字解析，成员名不能再作为派单目标。
+func TestTeamTaskAssignRequiresNumericMemberID(t *testing.T) {
+	a, leader, _, tm := teamTaskFixture(t)
+	for _, target := range []int{0, 99999, leader.ID, 3} {
+		if _, err := a.TeamTaskAssign(tm.ID, leader.ID, target, "目标校验", "x", "", false, nil); err == nil {
+			t.Fatalf("targetBotID=%d 应被拒绝", target)
+		}
 	}
 }

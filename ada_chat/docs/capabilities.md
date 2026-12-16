@@ -1,0 +1,64 @@
+# 能力抽屉与明细
+
+对话标题栏右上角的「右侧栏」图标打开**能力抽屉**。它是
+`internal/ui/caps.go` 里从右侧覆盖主区的抽屉，不占消息列宽度、不改变输入框布局；
+默认收起，标题栏开关、抽屉里的关闭按钮或 Esc 都能关闭。
+
+## 抽屉里的三类内容
+
+- **工具**：agent 在 RPC `hello.caps.tools` 里报告；`caps.toolDetails` 提供说明、
+  只读属性、超时、来源、标签与 JSON Schema 输入参数。
+- **技能**：ada_chat 扫描项目 `skills/`、`.ada/skills/`、组家目录与机器人私有目录，
+  复用 `skill-helper` 的目录发现规则。列表显示作用域/来源/使用次数；明细读取
+  `SKILL.md` frontmatter 与正文，并显示 `version`。
+- **插件**：agent 在 `hello.caps.plugins` 里报告的已装配插件；`caps.pluginDetails`
+  补充 id 对应的清单名称、版本、类型、描述、发布者、能力、提供服务与依赖。
+
+三个类目沿用旧能力栏的可折叠标题；每条右侧箭头（无障碍名称为「查看 … 明细」）打开
+该项明细，明细上方有「← 返回能力列表」。`panel.right` 的插件卡仍画在抽屉内容顶部，
+只是外壳从常驻列变成了抽屉。刷新、技能自检和新建技能动作保留在抽屉标题栏。
+
+旧 agent 没有 `toolDetails`/`pluginDetails` 时，界面仍按名字显示工具/插件并说明
+明细不可用，不会编造说明或版本；技能来自本地扫描，不受此限制。
+
+## 协议与数据
+
+`plugins/seam/control.ServerCaps`（Go 与 TS 共用的 JSON 契约）新增：
+
+```json
+{
+  "toolDetails": [{
+    "name": "run_shell",
+    "summary": "在工作区执行一条 shell 命令",
+    "readOnly": false,
+    "timeoutMs": 120000,
+    "source": "shell-helper",
+    "tags": ["shell"],
+    "input": { "type": "object", "properties": {}, "required": ["command", "title"] }
+  }],
+  "pluginDetails": [{
+    "id": "fs-local",
+    "name": "本地文件系统",
+    "version": "0.1.0",
+    "kind": "go",
+    "description": "工作区文件读写",
+    "caps": ["fs.read", "fs.write"],
+    "provide": ["fs"]
+  }]
+}
+```
+
+`tools` / `plugins` 名字列表保留，旧宿主可以忽略新字段。`hostcaps.Collect` 从工具
+注册表和当前已装配 fiber 收集名字，再把 `platform/host/cli` 传入的插件清单元数据
+按 id 合并；只有已装配的插件才会出现在能力抽屉里。`rpcclient.Hello` 把字段带进
+`bot.appCapabilities`，再写入 `Bot.Caps`（不落盘，进程停止即清空）。
+
+技能明细由 `App.SkillDetail(bot, scope, id)` 按作用域精确定位，去除 frontmatter 后
+最多展示 128 KiB 正文；同名技能在项目/项目组/机器人私有作用域各自独立。
+
+## 测试
+
+- `internal/ui/caps_test.go`：抽屉开关、类目折叠、整体滚动、工具/技能/插件明细与返回。
+- `internal/ui/panel_right_test.go`、`skill_dialog_test.go`：抽屉内的插件卡和新建技能入口。
+- `internal/rpcclient/client_test.go`：hello 明细 JSON 往返。
+- `ada_go/platform/bridge` / `platform/host/cli`：hello 明细、工具 schema 与插件清单。

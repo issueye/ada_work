@@ -24,8 +24,10 @@ type Image = control.PromptImage
 
 // Capabilities 是 hello 报告的能力清单;nil 表示对端没报,界面显示「未知」。
 type Capabilities struct {
-	Tools   []string
-	Plugins []string
+	Tools         []string
+	Plugins       []string
+	ToolDetails   []control.CapTool
+	PluginDetails []control.CapPlugin
 }
 
 // TurnResult 是一轮 prompt 的结果。
@@ -131,7 +133,10 @@ func (c *Client) Hello(ctx context.Context) (*Capabilities, error) {
 	if err := c.call(ctx, control.MethodHello, params, &rep); err != nil {
 		return nil, err
 	}
-	return &Capabilities{Tools: rep.Caps.Tools, Plugins: rep.Caps.Plugins}, nil
+	return &Capabilities{
+		Tools: rep.Caps.Tools, Plugins: rep.Caps.Plugins,
+		ToolDetails: rep.Caps.ToolDetails, PluginDetails: rep.Caps.PluginDetails,
+	}, nil
 }
 
 // NewSession 在 agent 上创建会话。

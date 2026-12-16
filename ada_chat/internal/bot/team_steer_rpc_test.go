@@ -37,7 +37,7 @@ func TestRPCTeamProgressAndSteer(t *testing.T) {
 	}
 	item := raw.(*app.TeamItem)
 	assign, _ := json.Marshal(map[string]any{
-		"sessionId": "s1", "itemId": item.ID, "to": "小B", "title": "修复登录错误码",
+		"sessionId": "s1", "itemId": item.ID, "to": 2, "title": "修复登录错误码",
 		"brief": "按需求执行，先跑测试",
 	})
 	raw, err = s.rpcTeamAssign(r, context.Background(), assign)

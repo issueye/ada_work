@@ -64,7 +64,7 @@ type Invoker interface {
 
 | 方法 | 方向 | 入参 | 返回 | 说明 |
 |---|---|---|---|---|
-| `hello` | 宿主 → agent | `HelloRequest{clientName, extensions[], features{}}` | `HelloReply{server, version, caps{tools,plugins}, extensions}` | 取代 `initialize`；不建会话，可重复调用 |
+| `hello` | 宿主 → agent | `HelloRequest{clientName, extensions[], features{}}` | `HelloReply{server, version, caps{tools,plugins,toolDetails,pluginDetails}, extensions}` | 取代 `initialize`；不建会话，可重复调用 |
 | `session.create` | 宿主 → agent | `CreateRequest{title, cwd?, meta?}` | `SessionInfo` | `cwd` 经 `workspace.Locator` 映射为工作区 ID |
 | `session.load` | 宿主 → agent | `LoadRequest{sessionId, cwd?, history?}` | `SessionInfo`；`history=true` 时 `LoadReply{session, updates}` | 按 id 恢复会话；`cwd` 可重新绑定工作区 |
 | `session.list` | 宿主 → agent | `{}` | `SessionInfo[]` | 按 session id 升序 |
@@ -255,9 +255,11 @@ ctx.emit("control/update", {
 ada rpc --preset examples/rpc/rpc.preset.json
 ```
 
-- `platform/host/cli` 的 `cmdRPC` 装配 preset 后交给 `platform/host/rpc.Serve`；
+- `platform/host/cli` 的 `cmdRPC` 装配 preset 后交给 `platform/host/rpc.ServeWithManifests`；
 - 协议唯一：自研 RPC，不再有协议开关；
-- `hello` 的能力清单（`tools` / `plugins`）由 `platform/host/hostcaps` 汇总，与装配快照同源；
+- `hello` 的能力清单（`tools` / `plugins` 名称 + `toolDetails` / `pluginDetails` 明细）由
+  `platform/host/hostcaps` 汇总，与装配快照同源；插件明细由 `hostrpc.ServeWithManifests`
+  传入的 `cli` 清单补全，工具明细来自 `seam/tools` 注册表；
 - stdout 只写协议帧；日志、警告、装配输出全部走 stderr，避免污染协议流；
 - 会话契约（`session.load` 带 `cwd` 重绑工作区、`session.cancel` 返回值等）见 §2。
 

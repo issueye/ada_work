@@ -195,9 +195,9 @@
 - 设置页「技能自检」：开关、周期（小时，默认 168）、「只报告」、「合并后润色」开关、
   「立即自检」、上次结果；
   保存后宿主按新配置重启扫描循环，不必重启应用。
-- 能力栏技能列表：显示来源标记（回顾/角色/用户/导入）、使用次数；有来源边车的技能可一键
+- 能力抽屉技能列表：显示来源标记（回顾/角色/用户/导入）、使用次数与版本（明细）；有来源边车的技能可一键
   `locked`，锁定后自检只报告、不再自动合并/归档。
-- 自检对话框（能力栏标题的盾牌图标）：最近一次报告、发现、本次处理、跳过原因，
+- 自检对话框（能力抽屉标题的盾牌图标）：最近一次报告、发现、本次处理、跳过原因，
   以及「归档区」；归档可恢复，彻底删除采用两段式确认。
 - 所有自动动作默认**不弹确认**（都是可恢复的归档）；物理删除必须确认。
 
@@ -256,7 +256,7 @@
 | 近重复保守合并：保留者吸收源独有步骤，源归档，`mergedFrom` 记录 | ✅ | `mergeSkillInto` |
 | 合并后模型润色：当前供应商 `/chat/completions`，步骤行逐字校验，失败保留原文 | ✅ | `internal/app/skill_polish.go`、`mergeSkillInto` |
 | 设置页：开关/周期/只报告/立即自检/上次结果；保存后重启扫描循环 | ✅ | `internal/ui/settings_pane.go`、`skill_audit.go` `ReloadSkillAuditLoop` |
-| 能力栏：来源/使用次数/`locked` 开关（只对带边车的技能） | ✅ | `internal/ui/caps.go`、`App.SetSkillLocked` |
+| 能力抽屉：来源/使用次数/`locked` 开关（只对带边车的技能）、版本与正文明细 | ✅ | `internal/ui/caps.go`、`App.SetSkillLocked`、`App.SkillDetail` |
 | 自检对话框：发现/动作/跳过原因/归档区；恢复与两段式彻底删除 | ✅ | `internal/ui/skill_audit_dialog.go` |
 | 「立即自检」只盘点当前机器人，不误动别的机器人 | ✅ | `App.RunSkillAuditForBot` |
 | 模型润色合并结果 | ✅ | `skill_polish.go`、`mergeSkillInto` |

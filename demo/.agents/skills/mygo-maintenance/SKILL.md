@@ -1,6 +1,7 @@
 ---
 name: mygo-maintenance
 description: Maintain Go applications using github.com/egoist/mygo, including UI changes, crash fixes, and dependency upgrades. Apply MyGo-specific lifetime, identity, threading, and testing practices.
+version: 1.0.0
 ---
 
 # MyGo app maintenance

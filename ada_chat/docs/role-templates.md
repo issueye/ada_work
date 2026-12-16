@@ -9,7 +9,7 @@
 
 | Key | 角色 | 默认权限 | 配套技能 |
 |---|---|---|---|
-| `role-project-manager` | 项目经理 | 工作区修改 | `project-planning` 项目计划与里程碑；`project-delivery` 项目交付管理；`risk-and-change` 风险与变更控制；`stakeholder-update` 项目状态沟通 |
+| `role-project-manager` | 项目经理 | 工作区修改 | `leader-responsibilities` Leader 职责与边界；`project-planning` 项目计划与里程碑；`project-delivery` 项目交付管理；`leader-watch` 后台监听提醒处理；`risk-and-change` 风险与变更控制；`stakeholder-update` 项目状态沟通 |
 | `role-researcher` | 研究员 | 工作区修改 | `research-playbook` 研究与证据核查；`source-verification` 来源可信度核查；`comparison-and-benchmark` 方案对比与竞品分析；`technical-spike` 技术预研与验证 |
 | `role-programmer` | 程序员 | 工作区修改 | `software-implementation` 软件实现与验证；`codebase-navigation` 代码库导航；`debugging-root-cause` 调试与根因分析；`code-review` 代码审查 |
 | `role-tester` | 测试 | 工作区修改 | `quality-assurance` 质量保障与验收测试；`test-design` 测试用例设计；`bug-reporting` 缺陷报告与分诊；`automation-testing` 自动化测试工程 |
@@ -17,8 +17,8 @@
 
 每个模板有名称、一句话介绍、默认图标与颜色、系统提示词、权限和技能 id。资料集中在
 `internal/app/role_templates.go`；技能正文在 `internal/app/role_skills/<id>/SKILL.md`，
-通过 `go:embed` 随二进制发布。每个角色有 4 个互相独立的技能（共 20 个），按角色职责拆成
-可直接使用的方法：例如项目经理把计划、执行、风险、沟通分开，测试把用例设计、缺陷报告、
+通过 `go:embed` 随二进制发布。项目经理有 6 个技能（新增职责边界与监听提醒处理），其余角色各有
+4 个，共 22 个互相独立的技能，按角色职责拆成可直接使用的方法：例如项目经理把职责边界、计划、执行、风险、沟通分开，测试把用例设计、缺陷报告、
 自动化测试与验收流程分开，避免一个提示词式的“大技能”包办一切。
 
 ### 技能怎么生效
@@ -26,11 +26,13 @@
 创建机器人时，`Bot.Template` 记下模板 key；`newBot` 把模板绑定的技能写到
 `<BotHome>/skills/<skill-id>/SKILL.md`。这是**机器人私有技能**，只对这个机器人生效：
 不写模板文件到项目目录，也不会共享给同组其他成员。已经存在的同名技能不覆盖，避免升级或
-复用机器人时冲掉用户修改。写入后调用 `InvalidateSkills()`，能力面板立刻能看到。
+复用机器人时冲掉用户修改。写入后调用 `InvalidateSkills()`，能力抽屉立刻能看到。
 
 旧版本创建的角色机器人（`Bot.Template` 仍是内置 key）在启动恢复时也会补齐新增技能：
 `ensureTemplateSkills` 只补缺失的 SKILL.md，不覆盖用户改过的同名文件，因此升级后原本
-只有 1 个技能的项目经理、程序员、测试等会获得全部 4 个角色技能。
+旧机器人会在启动恢复时补齐各自模板的全部技能。任意机器人成为 leader 时还会由
+`ensureLeaderRoleSkill` 补装 `leader-responsibilities`（已有同名技能不覆盖），因此换成
+非项目经理模板的 leader 也有职责边界说明。
 
 技能沿用现有 `skill-helper` 的发现规则和 `autoInject`：每轮请求的系统区会带技能清单，
 模型按需用 `skill_show` 读正文。角色提示词只写“你是谁、怎么判断”，具体流程、检查清单、

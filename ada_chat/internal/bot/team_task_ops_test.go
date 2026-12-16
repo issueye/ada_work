@@ -39,7 +39,7 @@ func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
 	a, s, r := teamRPCFixture(t)
 
 	assign, _ := json.Marshal(map[string]any{
-		"sessionId": "s1", "to": "小B", "title": "修复登录页", "brief": "统一错误码",
+		"sessionId": "s1", "to": 2, "title": "修复登录页", "brief": "统一错误码",
 		"wait": false, "key": "k1",
 	})
 	raw, err := s.rpcTeamAssign(r, context.Background(), assign)
@@ -76,7 +76,7 @@ func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
 
 	// 第二个任务：取消。
 	assign2, _ := json.Marshal(map[string]any{
-		"sessionId": "s1", "to": "小B", "title": "补测试", "brief": "补充用例", "wait": false,
+		"sessionId": "s1", "to": 2, "title": "补测试", "brief": "补充用例", "wait": false,
 	})
 	raw, err = s.rpcTeamAssign(r, context.Background(), assign2)
 	if err != nil {
@@ -106,7 +106,7 @@ func TestRPCTeamAssignReusesSession(t *testing.T) {
 	old.Messages = []*app.Message{{ID: 9001, Role: app.RoleUser, Text: "之前排查到错误码映射"}}
 
 	params, _ := json.Marshal(map[string]any{
-		"sessionId": "s1", "to": "小B", "title": "继续旧会话", "brief": "接着上次的登录页问题",
+		"sessionId": "s1", "to": 2, "title": "继续旧会话", "brief": "接着上次的登录页问题",
 		"reuseSessionId": old.ID, "wait": false,
 	})
 	raw, err := s.rpcTeamAssign(r, context.Background(), params)
@@ -119,6 +119,22 @@ func TestRPCTeamAssignReusesSession(t *testing.T) {
 	}
 	if got := a.SessionByID(old.ID); got == nil || got.TaskID != task.ID || got.Title != "成员旧会话" {
 		t.Fatalf("旧会话应绑定新任务并保留原标题: %+v", got)
+	}
+}
+
+// TestRPCTeamAssignRequiresNumericBotID 守住 team_assign 的 to 只接受成员数字 botId：
+// 名字(即使唯一)、数字字符串和空值都要拒绝，不能退回按名字解析。
+func TestRPCTeamAssignRequiresNumericBotID(t *testing.T) {
+	_, s, r := teamRPCFixture(t)
+	for _, to := range []any{"小B", "2", "", 0, -1} {
+		params, _ := json.Marshal(map[string]any{
+			"sessionId": "s1", "to": to, "title": "目标校验", "brief": "x", "wait": false,
+		})
+		if _, err := s.rpcTeamAssign(r, context.Background(), params); err == nil {
+			t.Fatalf("to=%#v 应被拒绝，team_assign 只能使用数字 botId", to)
+		} else if !strings.Contains(err.Error(), "数字") && !strings.Contains(err.Error(), "botId") {
+			t.Fatalf("拒绝信息应说明必须使用数字 botId: %v", err)
+		}
 	}
 }
 
@@ -140,7 +156,7 @@ func TestTeamRPCResultsAreSnapshots(t *testing.T) {
 	a, s, r := teamRPCFixture(t)
 
 	assign, _ := json.Marshal(map[string]any{
-		"sessionId": "s1", "to": "小B", "title": "修复登录页", "brief": "统一错误码", "wait": false,
+		"sessionId": "s1", "to": 2, "title": "修复登录页", "brief": "统一错误码", "wait": false,
 	})
 	raw, err := s.rpcTeamAssign(r, context.Background(), assign)
 	if err != nil {

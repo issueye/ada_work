@@ -90,10 +90,40 @@ type HelloRequest struct {
 	Features   map[string]bool `json:"features,omitempty"`
 }
 
+// CapTool 是 hello 里附带的可视化明细(名称、说明、输入 schema 等)。
+// Tools 名称列表仍保留给旧宿主/模型清单使用；新宿主优先读取明细。
+type CapTool struct {
+	Name      string         `json:"name"`
+	Summary   string         `json:"summary,omitempty"`
+	ReadOnly  bool           `json:"readOnly,omitempty"`
+	TimeoutMs int64          `json:"timeoutMs,omitempty"`
+	Source    string         `json:"source,omitempty"`
+	Tags      []string       `json:"tags,omitempty"`
+	Input     map[string]any `json:"input,omitempty"`
+}
+
+// CapPlugin 是 hello 里附带的已装配插件明细。ID 与 Plugins 名称列表一致;
+// 其余字段来自插件清单，缺失时界面只展示已知的 id。
+type CapPlugin struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name,omitempty"`
+	Version     string   `json:"version,omitempty"`
+	Kind        string   `json:"kind,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Publisher   string   `json:"publisher,omitempty"`
+	Trust       string   `json:"trust,omitempty"`
+	Caps        []string `json:"caps,omitempty"`
+	Provide     []string `json:"provide,omitempty"`
+	Requires    []string `json:"requires,omitempty"`
+	Optional    []string `json:"optional,omitempty"`
+}
+
 // ServerCaps 是 agent 在 hello 里报告的能力;空列表表示「未枚举」,不是「不支持」。
 type ServerCaps struct {
-	Tools   []string `json:"tools,omitempty"`
-	Plugins []string `json:"plugins,omitempty"`
+	Tools         []string    `json:"tools,omitempty"`
+	Plugins       []string    `json:"plugins,omitempty"`
+	ToolDetails   []CapTool   `json:"toolDetails,omitempty"`
+	PluginDetails []CapPlugin `json:"pluginDetails,omitempty"`
 }
 
 // HelloReply 是 hello 的结果。

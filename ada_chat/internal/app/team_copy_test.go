@@ -47,7 +47,7 @@ func finishCopyTask(t *testing.T, a *App, task *TeamTask, text string) {
 // 副本里的系统缓存/临时文件不应变成「写集外」噪声。
 func TestReadOnlyCopyTaskSkipsAudit(t *testing.T) {
 	a, tm, leader, member, _ := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "只读任务", "x", "", true, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "只读任务", "x", "", true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestReadOnlyCopyTaskSkipsAudit(t *testing.T) {
 
 func TestCopyTaskAppliesChanges(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改登录页", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "改登录页", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestCopyTaskExcludesAdaTmp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "临时文件不交付", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "临时文件不交付", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestCopyTaskExcludesAdaTmp(t *testing.T) {
 
 func TestCopyTaskConflictKeepsSourceAndCopy(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "改登录页", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "改登录页", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestCopyTaskConflictKeepsSourceAndCopy(t *testing.T) {
 
 func TestCopyTaskOutOfScopeAndDelete(t *testing.T) {
 	a, tm, leader, member, ws := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "只改 src", "x", "", false, []string{"src/**"})
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "只改 src", "x", "", false, []string{"src/**"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestCopyTaskUsesTaskProcessWorkspace(t *testing.T) {
 	eng := &taskRecordingEngine{}
 	a.Engine = eng
 	a.Bots[0].State, a.Bots[1].State = BotRunning, BotRunning
-	task, err := a.TeamTaskAssign(tm.ID, 1, "小B", "改文件", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, 1, 2, "改文件", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestCopyTaskKeepsProjectPlugins(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, ".ada", "plugins", "project-status", "plugin.json"), []byte(`{"id":"project-status"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "插件", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "插件", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func TestCopyTaskKeepsProjectPlugins(t *testing.T) {
 // 任务进程直接写家目录那份,结束后不需要读回合并。
 func TestTaskMemoryStaysInBotHome(t *testing.T) {
 	a, tm, leader, member, _ := copyTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "记忆", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "记忆", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestCopyTaskKeepsProjectSkills(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, ".ada", "skills", "proj-one", "SKILL.md"), []byte("# proj"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "技能", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "技能", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -154,7 +154,7 @@ export function apply(ctx: Ctx, cfg?: Config): void {
         properties: {
           title: {
             type: "string",
-            description: "给这次命令起一个简短的卡片标题(可选,不参与执行);不填时卡片显示命令本身",
+            description: "必填：给这次命令起一个简短的卡片标题，说明这次执行要做什么(只用于卡片，不参与执行)",
           },
           command: {
             type: "string",
@@ -169,12 +169,14 @@ export function apply(ctx: Ctx, cfg?: Config): void {
             description: "最长运行秒数,默认 60",
           },
         },
-        required: ["command"],
+        required: ["command", "title"],
       },
     },
     (raw: RunArgs): ToolResult => {
       const command = typeof raw?.command === "string" ? raw.command.trim() : ""
       if (command === "") return toolError("command 不能为空")
+      const title = typeof raw?.title === "string" ? raw.title.trim() : ""
+      if (title === "") return toolError("title 不能为空：请用一句话说明这次命令要做什么")
 
       let timeout = Number(raw?.timeoutSeconds)
       if (!Number.isFinite(timeout) || timeout <= 0) timeout = 60

@@ -29,7 +29,7 @@ func TestTeamTaskAssignReusesExistingSession(t *testing.T) {
 	a.Sessions = append(a.Sessions, existing)
 	before := len(a.Sessions)
 
-	first, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.Name,
+	first, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID,
 		"继续修复登录页", "接着之前的工作补测试", "", false, nil, 0, existing.ID)
 	if err != nil {
 		t.Fatalf("复用已有会话派单失败: %v", err)
@@ -52,7 +52,7 @@ func TestTeamTaskAssignReusesExistingSession(t *testing.T) {
 		t.Fatalf("第一轮应完成: %+v", first)
 	}
 
-	second, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.Name,
+	second, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID,
 		"补回归测试", "在刚才的上下文上补回归", "", false, nil, 0, existing.ID)
 	if err != nil {
 		t.Fatalf("完成后的旧会话再次复用失败: %v", err)
@@ -78,24 +78,24 @@ func TestTeamTaskReuseSessionRejectsUnsafeTargets(t *testing.T) {
 	leaderSession := &Session{ID: a.id(), Title: "leader 会话", BotID: leader.ID, TeamID: tm.ID}
 	a.Sessions = append(a.Sessions, memberSession, archived, leaderSession)
 
-	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.Name,
+	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID,
 		"旧会话", "x", "", false, nil, 0, memberSession.ID); err != nil {
 		t.Fatalf("可用的成员会话应能复用: %v", err)
 	}
 	// 上一条任务仍在跑，同一会话不能再接任务。
-	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.Name,
+	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID,
 		"重复占用", "x", "", false, nil, 0, memberSession.ID); err == nil || !strings.Contains(err.Error(), "占用") {
 		t.Fatalf("已被任务占用的会话应拒绝: %v", err)
 	}
-	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.Name,
+	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID,
 		"归档", "x", "", false, nil, 0, archived.ID); err == nil || !strings.Contains(err.Error(), "已归档") {
 		t.Fatalf("归档会话应拒绝: %v", err)
 	}
-	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.Name,
+	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID,
 		"错的人", "x", "", false, nil, 0, leaderSession.ID); err == nil || !strings.Contains(err.Error(), "不属于") {
 		t.Fatalf("别人的会话应拒绝: %v", err)
 	}
-	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.Name,
+	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID,
 		"不存在", "x", "", false, nil, 0, 999999); err == nil || !strings.Contains(err.Error(), "不存在") {
 		t.Fatalf("不存在的会话应拒绝: %v", err)
 	}
@@ -108,14 +108,14 @@ func TestTeamTaskReuseSessionReservedWhileQueued(t *testing.T) {
 	existing := &Session{ID: a.id(), Title: "待复用会话", BotID: member.ID, TeamID: tm.ID,
 		Updated: a.now(), Messages: []*Message{{ID: a.id(), Role: RoleUser, Text: "旧消息"}}}
 	a.Sessions = append(a.Sessions, existing)
-	first, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "先占住成员", "x", "", false, nil)
+	first, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "先占住成员", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first.Status != TeamTaskRunning {
 		t.Fatalf("第一个任务应运行: %+v", first)
 	}
-	second, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.Name, "排队再复用", "x", "", false, nil, 0, existing.ID)
+	second, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID, "排队再复用", "x", "", false, nil, 0, existing.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestTeamInfoListsReusableSessions(t *testing.T) {
 	}
 
 	// 正在执行的会话不能再被列为可复用。
-	task, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.Name, "占用新会话", "x", "", false, nil, 0, newer.ID)
+	task, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID, "占用新会话", "x", "", false, nil, 0, newer.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

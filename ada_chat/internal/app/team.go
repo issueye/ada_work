@@ -259,6 +259,9 @@ func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 		return nil, err
 	}
 	a.Teams = append(a.Teams, t)
+	if leader != 0 {
+		a.ensureLeaderRoleSkill(leader)
+	}
 	for _, id := range t.MemberIDs() {
 		if b := a.BotByID(id); b != nil {
 			b.TeamID = t.ID
@@ -461,6 +464,7 @@ func (a *App) attachTeamMember(t *Team, botID int) {
 	if t.LeaderID == 0 {
 		role = TeamRoleLeader
 		t.LeaderID = botID
+		a.ensureLeaderRoleSkill(botID)
 	}
 	t.Members = append(t.Members, TeamMember{BotID: botID, Role: role, JoinedAt: a.now()})
 	if b := a.BotByID(botID); b != nil {
@@ -496,6 +500,7 @@ func (a *App) detachDeletedBotFromTeam(botID int) {
 		if len(kept) > 0 {
 			t.LeaderID = kept[0].BotID
 			kept[0].Role = TeamRoleLeader
+			a.ensureLeaderRoleSkill(t.LeaderID)
 		}
 	}
 	t.UpdatedAt = a.now()
@@ -517,6 +522,7 @@ func (a *App) reattachRestoredBot(t *Team, botID int, role string) {
 		t.LeaderID = botID
 		// 缓存的 leader 会话可能已经重建过,清掉让它重新指向这个人。
 		t.SessionID = 0
+		a.ensureLeaderRoleSkill(botID)
 	}
 	t.Members = append(t.Members, TeamMember{BotID: botID, Role: role, JoinedAt: a.now()})
 	t.UpdatedAt = a.now()
@@ -575,6 +581,7 @@ func (a *App) SetTeamLeader(teamID, botID int) error {
 		}
 	}
 	t.LeaderID = botID
+	a.ensureLeaderRoleSkill(botID)
 	// 缓存的会话若不属于新 leader,立刻清掉——不要等下一次 OpenTeamChat
 	// 才发现(它虽然也会自愈,但在此之前界面已经渲染过旧机器人了)。
 	if s := a.SessionByID(t.SessionID); s == nil || s.BotID != botID {

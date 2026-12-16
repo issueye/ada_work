@@ -26,6 +26,8 @@ type SkillCreateInput struct {
 	Name        string `json:"name"`
 	ID          string `json:"id,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Version 是 SKILL.md frontmatter 的版本；空值写默认 1.0.0。
+	Version string `json:"version,omitempty"`
 	// Body 是自定义正文(已带 frontmatter 之外的 Markdown);为空时写默认模板。
 	// 回顾生成的技能会带正文,普通「新建技能」对话框仍走模板。
 	Body string `json:"body,omitempty"`
@@ -66,6 +68,24 @@ type SkillCreateResult struct {
 // 目录名只能是小写字母/数字/连字符,首字符是字母或数字。
 var skillIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+// DefaultSkillVersion 是新建技能未填版本时的默认值。
+const DefaultSkillVersion = "1.0.0"
+
+// skillVersionPattern 约束 SKILL.md 的单行版本值；允许 semver 与日期式版本。
+var skillVersionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$`)
+
+// normalizeSkillVersion 清洗版本；空值用默认版本，非法值拒绝而不是写坏 frontmatter。
+func normalizeSkillVersion(raw string) (string, error) {
+	version := strings.TrimSpace(raw)
+	if version == "" {
+		return DefaultSkillVersion, nil
+	}
+	if !skillVersionPattern.MatchString(version) {
+		return "", fmt.Errorf("版本只能由字母、数字与 . + _ - 组成（最长 32 字，且以字母或数字开头）: %q", raw)
+	}
+	return version, nil
+}
+
 // CreateSkill 按作用域创建一个技能,返回解析出的落点与实际写入路径。
 //
 // 不覆盖已有技能:已存在就跳过并在结果里点名,不静默改写用户的内容。
@@ -80,6 +100,10 @@ func (a *App) CreateSkill(in SkillCreateInput) (SkillCreateResult, error) {
 	}
 	if !skillIDPattern.MatchString(id) {
 		return SkillCreateResult{}, fmt.Errorf("目录名必须是小写字母/数字/连字符: %q", id)
+	}
+	version, err := normalizeSkillVersion(in.Version)
+	if err != nil {
+		return SkillCreateResult{}, err
 	}
 	targets, err := a.resolveSkillTargets(in)
 	if err != nil {
@@ -103,9 +127,9 @@ func (a *App) CreateSkill(in SkillCreateInput) (SkillCreateResult, error) {
 		if err := os.MkdirAll(t.Dir, 0o755); err != nil {
 			return res, fmt.Errorf("创建技能目录失败: %w", err)
 		}
-		content := skillTemplate(name, in.Description)
+		content := skillTemplate(name, in.Description, version)
 		if body := strings.TrimSpace(in.Body); body != "" {
-			content = skillDoc(name, in.Description, body)
+			content = skillDoc(name, in.Description, version, body)
 		}
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			return res, fmt.Errorf("写入 %s 失败: %w", path, err)
@@ -126,13 +150,14 @@ func (a *App) CreateSkill(in SkillCreateInput) (SkillCreateResult, error) {
 }
 
 // skillDoc 把「名称 + 描述 + 正文」拼成 SKILL.md;正文没写标题时补一个。
-func skillDoc(name, description, body string) string {
+func skillDoc(name, description, version, body string) string {
 	desc := strings.TrimSpace(description)
 	body = strings.TrimSpace(body)
 	var b strings.Builder
 	b.WriteString("---\n")
 	b.WriteString("name: " + name + "\n")
 	b.WriteString("description: " + desc + "\n")
+	b.WriteString("version: " + version + "\n")
 	b.WriteString("---\n\n")
 	if !strings.HasPrefix(body, "#") {
 		b.WriteString("# " + name + "\n\n")
@@ -267,12 +292,13 @@ func slugifySkillID(name string) string {
 
 // skillTemplate 是新建技能的 SKILL.md 骨架,与 skill-helper 的 skill_scaffold 同形:
 // 开头 YAML 头里 name/description 供扫描与 autoInject 读取。
-func skillTemplate(name, description string) string {
+func skillTemplate(name, description, version string) string {
 	desc := strings.TrimSpace(description)
 	var b strings.Builder
 	b.WriteString("---\n")
 	b.WriteString("name: " + name + "\n")
 	b.WriteString("description: " + desc + "\n")
+	b.WriteString("version: " + version + "\n")
 	b.WriteString("---\n\n")
 	b.WriteString("# " + name + "\n\n")
 	if desc != "" {

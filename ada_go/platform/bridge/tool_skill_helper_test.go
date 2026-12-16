@@ -197,6 +197,7 @@ func skillWorkspace(t *testing.T) string {
 	writeFile(t, filepath.Join(ws, ".ada", "skills", "demo", "SKILL.md"), `---
 name: 演示技能
 description: 演示如何列出与读取技能
+version: 4.2.0
 ---
 # 演示技能
 
@@ -234,7 +235,8 @@ func TestSkillHelperListAndShow(t *testing.T) {
 
 	res = pluginCall(t, reg, "skill_show", map[string]any{"name": "demo"})
 	text = resultText(res)
-	if !strings.Contains(text, "技能: 演示技能 (workspace/demo)") || !strings.Contains(text, "描述: 演示如何列出与读取技能") {
+	if !strings.Contains(text, "技能: 演示技能 (workspace/demo)") || !strings.Contains(text, "描述: 演示如何列出与读取技能") ||
+		!strings.Contains(text, "版本: 4.2.0") {
 		t.Fatalf("skill_show 头部不对: %q", text)
 	}
 	if !strings.Contains(text, "步骤一:先看 references/note.md") {
@@ -280,7 +282,7 @@ func TestSkillHelperScaffold(t *testing.T) {
 	_, reg := mountSkillHelper(t, ws)
 
 	res := pluginCall(t, reg, "skill_scaffold", map[string]any{
-		"name": "PDF tools", "description": "处理 PDF 时使用",
+		"name": "PDF tools", "description": "处理 PDF 时使用", "version": "2.0.0",
 	})
 	text := resultText(res)
 	if !strings.Contains(text, "已创建技能") {
@@ -291,7 +293,8 @@ func TestSkillHelperScaffold(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SKILL.md 没有落盘: %v", err)
 	}
-	if !strings.Contains(string(raw), "name: PDF tools") || !strings.Contains(string(raw), "description: 处理 PDF 时使用") {
+	if !strings.Contains(string(raw), "name: PDF tools") || !strings.Contains(string(raw), "description: 处理 PDF 时使用") ||
+		!strings.Contains(string(raw), "version: 2.0.0") {
 		t.Fatalf("SKILL.md 头部不对: %s", raw)
 	}
 
@@ -305,6 +308,9 @@ func TestSkillHelperScaffold(t *testing.T) {
 	res = pluginCall(t, reg, "skill_show", map[string]any{"name": "workspace/pdf-tools"})
 	if got := resultText(res); !strings.Contains(got, "描述: 处理 PDF 时使用") {
 		t.Fatalf("生成后 show 读不到描述: %q", got)
+	}
+	if got := resultText(res); !strings.Contains(got, "版本: 2.0.0") {
+		t.Fatalf("生成后 show 读不到版本: %q", got)
 	}
 
 	callSkillExpectError(t, reg, "skill_scaffold", map[string]any{"name": "PDF tools"}, "已存在")

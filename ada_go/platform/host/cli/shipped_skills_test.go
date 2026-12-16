@@ -81,6 +81,9 @@ func TestShippedSkills(t *testing.T) {
 		if strings.TrimSpace(meta["description"]) == "" {
 			t.Fatalf("技能 %s 的头部缺少 description(清单里会显示「没有描述」)", id)
 		}
+		if strings.TrimSpace(meta["version"]) == "" {
+			t.Fatalf("技能 %s 的头部缺少 version 元数据", id)
+		}
 		if strings.TrimSpace(body) == "" {
 			t.Fatalf("技能 %s 只有头部没有正文", id)
 		}

@@ -1,6 +1,7 @@
 ---
 name: ada-context-injection
 description: 给会话补上下文前先读：派生提醒走 llm/request（稳定插头部、易变追加末尾），会话事实走 session 注入，位置决定前缀缓存命中，附模板与自检
+version: 1.0.0
 ---
 
 # 上下文注入：加什么、加在哪、怎么让人看见

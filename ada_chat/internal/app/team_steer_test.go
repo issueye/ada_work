@@ -17,7 +17,7 @@ func steerTestTask(t *testing.T) (*App, *Bot, *Bot, *Team, *TeamTask, *injectEng
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := a.TeamTaskAssign(team.ID, leader.ID, member.Name, "修复登录错误码",
+	task, err := a.TeamTaskAssign(team.ID, leader.ID, member.ID, "修复登录错误码",
 		"按需求 #"+itoaTest(item.ID)+" 执行并验证", "steer-test", false, nil, item.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestTeamTaskGroupEndedOrUnsupportedSteer(t *testing.T) {
 		t.Fatalf("失败的注入不应计数: %d", task.SteerCount)
 	}
 	// 另一个排队任务还没有会话，不能注入。
-	queued, err := a.TeamTaskAssign(team.ID, leader.ID, member.Name, "排队任务", "x", "", false, nil)
+	queued, err := a.TeamTaskAssign(team.ID, leader.ID, member.ID, "排队任务", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -155,7 +155,7 @@ func TestSharedTaskWaitsForRestart(t *testing.T) {
 	_, turn := liveTurn(a, member.ID)
 	a.restartWhenIdle(member.ID)
 
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "任务", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestCopyTaskWaitsForRestart(t *testing.T) {
 	_, turn := liveTurn(a, member.ID)
 	a.restartWhenIdle(member.ID)
 
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "任务", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestBotHasLiveTurn(t *testing.T) {
 		t.Fatal("轮次结束后不应再算在途")
 	}
 
-	copyTask, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "copy", "x", "", false, nil)
+	copyTask, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "copy", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestBotHasLiveTurn(t *testing.T) {
 	a.BotTurnDone(member.ID, lastTurnID(a.SessionByID(copyTask.SessionID)), "")
 
 	tm.Isolation = TeamIsolationShared
-	sharedTask, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "shared", "x", "", false, nil)
+	sharedTask, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "shared", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

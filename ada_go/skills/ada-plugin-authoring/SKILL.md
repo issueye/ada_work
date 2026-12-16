@@ -1,6 +1,7 @@
 ---
 name: ada-plugin-authoring
 description: 在 ada 里新建插件（TS 运行期生成 / Go 需重编）；清单、ctx API、接入 preset 与验证的规范
+version: 1.0.0
 ---
 
 # 新建 ada 插件

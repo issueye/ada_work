@@ -134,7 +134,8 @@ flowchart LR
 - 成员名单与各自状态；
 - 共享工作区路径；
 - 共享记忆摘要；
-- “可委派的工作用 `team_assign`，不要自己全做”。
+- “可委派的工作用 `team_assign`，不要自己全做”；leader 的完整职责与禁区由内置
+  `leader-responsibilities` 技能说明。
 
 ### 3.3 leader 指派
 
@@ -989,7 +990,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 |---|---|---|
 | `team_create` | 由发起会话的机器人创建项目组并自任 leader | `name`、`workspace`（绝对路径，省略=沿用自己的工作区）、`description`、`isolation`、`createWorkspace`（目录不存在时自动创建） |
 | `team_info` | 我是谁、成员有谁、共享工作区、任务统计 | 无 |
-| `team_assign` | 指派任务；默认立即返回，完成后结果回到 leader 会话 | `to`、`title`、`brief`、`wait`（默认 false）、`timeoutSeconds`、`key`、`writeSet`（可选）、`readOnly`、`reuseSessionId`（可选，接续成员已有会话） |
+| `team_assign` | 指派任务；默认立即返回，完成后结果回到 leader 会话 | `to`（必填，成员**数字 botId**，不接受名字）、`itemId`、`title`、`brief`、`wait`（默认 false）、`timeoutSeconds`、`key`、`writeSet`（可选）、`readOnly`、`reuseSessionId`（可选，接续成员已有会话） |
 | `team_merge` | 应用/合并任务结果（copy 应用副本改动；worktree 合并分支） | `taskId`、`deleteBranch`（worktree 用，默认 false） |
 | `team_tasks` | 任务列表 | `status`、`bot`、`limit` |
 | `team_result` | 读任务结果（可分页） | `taskId`、`offset`、`maxChars` |
@@ -1189,7 +1190,8 @@ stateDiagram-v2
 > 为了区分“正常完成但没有文本”和“被用户停止”，supervisor 在手动停止 / `StopReason=cancelled` 时调用新增的
 > `App.BotTurnStopped(botID, turn, reason)`，任务标 `canceled`；正常结束仍走 `BotTurnDone`。停止 leader 只结束等待，不影响成员任务。
 
-`team_assign` 的 `to` 只能是**其他成员**：指派给自己会形成“自己等自己”的死锁，直接拒绝。
+`team_assign` 的 `to` 必须是**同组其他成员的数字 botId**（来自 `team_info`）：用名字/数字字符串
+或指向自己都会被拒绝；指派给自己会形成“自己等自己”的死锁。
 
 ### 9.6 任务会话的保护
 

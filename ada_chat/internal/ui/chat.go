@@ -47,8 +47,8 @@ func (u *UI) chatPanel(c *mui.Context) {
 			}
 			u.chatHeader(c, tk)
 			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-			// 标题栏铺满整张卡,下面分两列:消息 + 输入框在左,能力栏在右。
-			// 能力栏是布局的一部分,不再盖在消息上;收起时整列消失,消息区自己变宽。
+			// 标题栏铺满整张卡,下面只放消息 + 输入框;能力清单在右侧抽屉里，
+			// 打开时覆盖、不改变这一列的宽度。
 			mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
 				mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {
@@ -58,7 +58,6 @@ func (u *UI) chatPanel(c *mui.Context) {
 					})
 					u.composerArea(c, tk)
 				})
-				u.capsSidebar(c, tk)
 			})
 		})
 }

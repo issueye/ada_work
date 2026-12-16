@@ -57,6 +57,10 @@
 
 **未知字段直接报错**——定义是数据契约,拼错不能被静默忽略。
 
+执行时 `workflow-helper` 会把 `bot` 解析成数字 `botId` 再调用 `team.assign`：可以直接写数字
+`botId`，旧编排里的唯一成员名会通过 `team.info` 解析；重名或找不到时明确报错，要求改用数字 ID。
+（`team_assign` 工具本身不接受名字，只接受数字 `botId`。）
+
 ## 3. 值表与 `when`
 
 - 每步结果写进值表:`values[step.id] = {ok, status, text, result, taskId}`;

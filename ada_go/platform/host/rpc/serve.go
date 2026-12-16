@@ -12,6 +12,7 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/host/hostcaps"
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/plugin"
 	controlrpc "github.com/issueye/ada_go_v2/plugins/provider/control-rpc"
 	seamask "github.com/issueye/ada_go_v2/plugins/seam/ask"
 	seamcontrol "github.com/issueye/ada_go_v2/plugins/seam/control"
@@ -22,6 +23,12 @@ import (
 //
 // stdout 只写协议帧;调用方负责把诊断写到 stderr。
 func Serve(ctx context.Context, app *kernel.App, in io.Reader, out io.Writer) error {
+	return ServeWithManifests(ctx, app, in, out, nil)
+}
+
+// ServeWithManifests 与 Serve 相同，但把已加载的插件清单一并交给 hello 计算明细。
+// 清单只补元数据；哪些插件已装配仍以 app 的 fiber 快照为准。
+func ServeWithManifests(ctx context.Context, app *kernel.App, in io.Reader, out io.Writer, manifests []*plugin.Manifest) error {
 	raw, err := app.Root().Service(seamcontrol.ServiceName)
 	if err != nil {
 		return fmt.Errorf("没有 control 服务(需要在 preset 里启用 agent-control): %w", err)
@@ -36,10 +43,10 @@ func Serve(ctx context.Context, app *kernel.App, in io.Reader, out io.Writer) er
 
 	// 能力清单与 旧协议的 initialize 同源(platform/host/hostcaps),只是换成 hello 的形状。
 	// 版本号留空(ada 没有编译期版本变量),宿主应按「未知」展示。
-	caps := hostcaps.Collect(ctx, app)
+	caps := hostcaps.Collect(ctx, app, manifests...)
 	reply := seamcontrol.HelloReply{
 		Server:     "ada",
-		Caps:       seamcontrol.ServerCaps{Tools: caps.Tools, Plugins: caps.Plugins},
+		Caps:       caps,
 		Extensions: nil,
 	}
 	// 宿主反向能力适配器在 hello 之前建好:桌面在 hello 里声明 bot/team 等扩展,

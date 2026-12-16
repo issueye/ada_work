@@ -181,6 +181,7 @@ function infoText(info: TeamInfo): string {
   lines.push("leader：" + (leader && leader.name ? leader.name : String(info.leaderId || "")))
   lines.push("隔离模式：" + isolationLabel(info.isolation) + "；共享插件：" + (info.sharePlugins ? "开启" : "关闭"))
   lines.push("成员：")
+  lines.push("（team_assign 的 to 必须填下面每行开头的数字 botId，不能填名字）")
   for (const m of info.members || []) {
     let line = "- " + String(m.botId || "") + ". " + String(m.name || "")
     if (m.botId === info.leaderId) line += "（leader）"
@@ -295,7 +296,7 @@ function itemLine(it: TeamItem): string {
 
 function invokeTask(args: any, timeoutSeconds: number): Task {
   const params: any = {
-    to: str(args && args.to),
+    to: typeof args?.to === "number" ? args.to : 0,
     title: str(args && args.title),
     brief: str(args && args.brief),
     // 默认异步：先返回任务 id，完成后宿主把结果送回 leader 会话。
@@ -309,7 +310,7 @@ function invokeTask(args: any, timeoutSeconds: number): Task {
   const reuseSessionId = Number(args && args.reuseSessionId) || 0
   if (reuseSessionId > 0) params.reuseSessionId = reuseSessionId
   if (timeoutSeconds > 0) params.timeoutSeconds = timeoutSeconds
-  const progress = "指派 " + (params.to || "成员") + "…"
+  const progress = "指派成员 #" + String(params.to) + "…"
   return invoke("team.assign", params, { progress }) as Task
 }
 
@@ -574,7 +575,11 @@ export function apply(ctx: Ctx): void {
       required: ["itemId", "to", "title", "brief"],
       properties: {
         itemId: { type: "integer", minimum: 1, description: "已登记的需求/问题 id（先用 team_item_add 登记）" },
-        to: { type: "string", description: "成员 id 或唯一名字（只能指派给其他成员）" },
+        to: {
+          type: "integer",
+          minimum: 1,
+          description: "目标成员的数字 botId（从 team_info 的成员列表读取）；只能指派给其他成员，不能使用名字",
+        },
           title: { type: "string", maxLength: 80, description: "任务标题" },
           brief: { type: "string", maxLength: 8000, description: "任务说明：目标、范围、验收方式" },
           wait: {
@@ -595,11 +600,13 @@ export function apply(ctx: Ctx): void {
     },
     (args: any) =>
       withHelper("指派任务失败", () => {
-        const to = str(args && args.to).trim()
+        const to = typeof args?.to === "number" ? args.to : 0
         const itemId = Number(args && args.itemId) || 0
         const title = str(args && args.title).trim()
         const brief = str(args && args.brief).trim()
-        if (to === "") return failed("to 不能为空")
+        if (!Number.isInteger(to) || to <= 0) {
+          return failed("to 必须是 team_info 中的成员数字 botId（正整数）；不接受名字")
+        }
         if (itemId <= 0) return failed("itemId 不能为空：先用 team_item_add 登记需求或问题，再用登记项 id 指派任务")
         if (title === "") return failed("title 不能为空")
         if (brief === "") return failed("brief 不能为空")

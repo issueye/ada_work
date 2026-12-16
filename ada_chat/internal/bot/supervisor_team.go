@@ -161,22 +161,31 @@ func (s *Supervisor) rpcTeamMemoryForget(r *instance, params json.RawMessage) (a
 // 等待期间 ada:host.invoke 的桥会发 tools/progress 心跳，不会触发 2 分钟空闲超时。
 func (s *Supervisor) rpcTeamAssign(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
 	var p struct {
-		SessionID      string   `json:"sessionId"`
-		To             string   `json:"to"`
-		Title          string   `json:"title"`
-		Brief          string   `json:"brief"`
-		Wait           *bool    `json:"wait,omitempty"`
-		TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
-		Key            string   `json:"key,omitempty"`
-		WriteSet       []string `json:"writeSet,omitempty"`
-		ReadOnly       bool     `json:"readOnly,omitempty"`
-		ItemID         int      `json:"itemId,omitempty"`
+		SessionID string `json:"sessionId"`
+		// To 只接受数字成员 id(json number)。用 RawMessage 接收是为了在模型误传
+		// 名字时给出明确错误，而不是让 encoding/json 只报一句参数类型不匹配。
+		To             json.RawMessage `json:"to"`
+		Title          string          `json:"title"`
+		Brief          string          `json:"brief"`
+		Wait           *bool           `json:"wait,omitempty"`
+		TimeoutSeconds int             `json:"timeoutSeconds,omitempty"`
+		Key            string          `json:"key,omitempty"`
+		WriteSet       []string        `json:"writeSet,omitempty"`
+		ReadOnly       bool            `json:"readOnly,omitempty"`
+		ItemID         int             `json:"itemId,omitempty"`
 		// ReuseSessionID 是目标成员已有会话的宿主 id；0 表示新开任务会话。
 		// 不能与上面的 SessionID 合并：后者是调用方 leader 的 RPC 绑定。
 		ReuseSessionID int `json:"reuseSessionId,omitempty"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" {
 		return nil, errors.New("team/assign 参数非法")
+	}
+	var targetBotID int
+	if len(p.To) == 0 || string(p.To) == "null" {
+		return nil, errors.New("team/assign 缺少 to：必须是 team_info 里的成员数字 botId，不能使用名字")
+	}
+	if err := json.Unmarshal(p.To, &targetBotID); err != nil || targetBotID <= 0 {
+		return nil, errors.New("team/assign 的 to 必须是 team_info 里的成员数字 botId，不能使用名字")
 	}
 	bind, err := s.binding(r, p.SessionID)
 	if err != nil {
@@ -207,7 +216,7 @@ func (s *Supervisor) rpcTeamAssign(r *instance, ctx context.Context, params json
 			op = errors.New("当前机器人不在项目组里")
 			return
 		}
-		task, aerr := s.app.TeamTaskAssignWithSession(team.ID, botID, p.To, p.Title, p.Brief, p.Key,
+		task, aerr := s.app.TeamTaskAssignWithSession(team.ID, botID, targetBotID, p.Title, p.Brief, p.Key,
 			p.ReadOnly, p.WriteSet, p.ItemID, p.ReuseSessionID)
 		if aerr != nil {
 			op = aerr

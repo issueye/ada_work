@@ -203,6 +203,7 @@ func (a *App) restore() {
 	a.migrateLegacyHomes()
 	a.ensureHomes()
 	a.ensureTemplateSkills()
+	a.ensureLeaderRoleSkills()
 }
 
 // normalizeRestored 把落盘状态里的瞬时字段改成「重启后」的样子，并重建 id 计数。

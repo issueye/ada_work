@@ -1130,8 +1130,20 @@ func TestRPCServe(t *testing.T) {
 	var hr struct {
 		Server string `json:"server"`
 		Caps   struct {
-			Tools   []string `json:"tools"`
-			Plugins []string `json:"plugins"`
+			Tools       []string `json:"tools"`
+			Plugins     []string `json:"plugins"`
+			ToolsDetail []struct {
+				Name     string         `json:"name"`
+				Summary  string         `json:"summary"`
+				ReadOnly bool           `json:"readOnly"`
+				Input    map[string]any `json:"input"`
+			} `json:"toolDetails"`
+			PluginsDetail []struct {
+				ID          string `json:"id"`
+				Version     string `json:"version"`
+				Kind        string `json:"kind"`
+				Description string `json:"description"`
+			} `json:"pluginDetails"`
 		} `json:"caps"`
 	}
 	if err := json.Unmarshal(hello["r"], &hr); err != nil {
@@ -1139,6 +1151,18 @@ func TestRPCServe(t *testing.T) {
 	}
 	if hr.Server != "ada" || len(hr.Caps.Plugins) == 0 {
 		t.Fatalf("hello 应报告 server=ada 与非空插件清单: %+v", hr)
+	}
+	if len(hr.Caps.ToolsDetail) == 0 || hr.Caps.ToolsDetail[0].Name == "" ||
+		hr.Caps.ToolsDetail[0].Summary == "" || len(hr.Caps.ToolsDetail[0].Input) == 0 {
+		t.Fatalf("hello 应带回工具明细: %+v", hr.Caps.ToolsDetail)
+	}
+	for _, p := range hr.Caps.PluginsDetail {
+		if p.ID == "" || p.Version == "" || p.Kind == "" {
+			t.Fatalf("hello 插件明细缺少 id/version/kind: %+v", p)
+		}
+	}
+	if len(hr.Caps.PluginsDetail) == 0 {
+		t.Fatalf("hello 应带回插件明细: %+v", hr.Caps.PluginsDetail)
 	}
 
 	send("2", "session.create", map[string]any{"title": "rpc-demo"})

@@ -63,6 +63,7 @@ type Definition = {
 }
 
 type RunState = { values: any; completed: string[]; skipped: string[]; workflow?: string; failed?: string }
+type TeamInfo = { members?: Array<{ botId?: number; name?: string }> }
 
 function errText(err: any): string {
   return String(err).replace(/^Error:\s*/, "")
@@ -471,12 +472,40 @@ function report(ctx: Ctx, runId: string, step: string, text: string): void {
 
 // —— 执行:一步 = 一次 team.assign ——
 
+// resolveBotID 把定义里的 bot(数字 botId 或成员名)解析成数字 botId。
+// team.assign 本身只接受数字 botId,不能把名字直接透传过去;旧编排里的名字
+// 在这里通过 team_info 的成员表解析，重名时要求改用数字。
+function resolveBotID(raw: string): number {
+  const text = raw.trim()
+  if (/^[1-9][0-9]*$/.test(text)) return Number(text)
+  let info: TeamInfo
+  try {
+    info = invoke("team.info", {}) as TeamInfo
+  } catch (err) {
+    throw new Error("无法通过成员名解析 botId(" + errText(err) + ");请在步骤 bot 填 team_info 返回的数字 botId")
+  }
+  const matches = (info.members || []).filter((m) => String(m.name || "").trim() === text)
+  if (matches.length === 1 && Number.isInteger(matches[0].botId) && Number(matches[0].botId) > 0) {
+    return Number(matches[0].botId)
+  }
+  if (matches.length > 1) {
+    throw new Error("成员名字有多个: " + text + ";请在步骤 bot 填 team_info 返回的数字 botId")
+  }
+  throw new Error("找不到成员 " + text + ";请在步骤 bot 填 team_info 返回的数字 botId")
+}
+
 function execStep(s: Settings, st: Step, values: any): any {
   const timeoutSeconds = st.timeoutSeconds && st.timeoutSeconds > 0
     ? st.timeoutSeconds
     : Math.floor((st.timeoutMs && st.timeoutMs > 0 ? st.timeoutMs : s.defaultTimeoutMs) / 1000)
+  let botId: number
+  try {
+    botId = resolveBotID(st.bot)
+  } catch (err) {
+    return { ok: false, status: "error", text: errText(err) }
+  }
   const args = resolveValue(
-    { to: st.bot, title: st.title || st.id, brief: st.task, wait: st.wait !== false, timeoutSeconds },
+    { to: botId, title: st.title || st.id, brief: st.task, wait: st.wait !== false, timeoutSeconds },
     values,
   )
   let task: any

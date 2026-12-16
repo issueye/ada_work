@@ -23,6 +23,13 @@ func (fakeControl) Invoke(_ context.Context, method string, params json.RawMessa
 	case control.MethodHello:
 		return json.Marshal(control.HelloReply{Server: "ada", Caps: control.ServerCaps{
 			Tools: []string{"read_file"}, Plugins: []string{"seam-tools"},
+			ToolDetails: []control.CapTool{{
+				Name: "read_file", Summary: "读取文件", ReadOnly: true,
+				Input: map[string]any{"type": "object"},
+			}},
+			PluginDetails: []control.CapPlugin{{
+				ID: "seam-tools", Name: "工具服务", Version: "0.1.0", Description: "工具注册表",
+			}},
 		}})
 	case control.MethodSessionCreate:
 		return json.Marshal(control.SessionInfo{ID: "s1", Title: "demo"})
@@ -52,6 +59,14 @@ func TestHelloAndSessionMethods(t *testing.T) {
 	caps, err := cli.Hello(ctx)
 	if err != nil || caps == nil || len(caps.Tools) != 1 || caps.Plugins[0] != "seam-tools" {
 		t.Fatalf("hello 结果不符: %+v err=%v", caps, err)
+	}
+	if len(caps.ToolDetails) != 1 || caps.ToolDetails[0].Summary != "读取文件" ||
+		!caps.ToolDetails[0].ReadOnly || caps.ToolDetails[0].Input["type"] != "object" {
+		t.Fatalf("hello 应带回工具明细: %+v", caps.ToolDetails)
+	}
+	if len(caps.PluginDetails) != 1 || caps.PluginDetails[0].Version != "0.1.0" ||
+		caps.PluginDetails[0].Description != "工具注册表" {
+		t.Fatalf("hello 应带回插件明细: %+v", caps.PluginDetails)
 	}
 	info, err := cli.NewSession(ctx, "demo", "")
 	if err != nil || info.ID != "s1" {

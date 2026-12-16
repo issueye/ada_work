@@ -52,7 +52,7 @@ func TestWorktreeTeamRejectsAssign(t *testing.T) {
 	a, leader, member, tm := teamTaskFixture(t)
 	tm.Isolation = TeamIsolationWorktree
 
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.Name, "任务", "x", "", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务", "x", "", false, nil)
 	if err == nil || !strings.Contains(err.Error(), "worktree") {
 		t.Fatalf("worktree 组派单应报错,实际 %v", err)
 	}

@@ -54,8 +54,9 @@ func TestBuiltinRoleTemplates(t *testing.T) {
 				t.Fatalf("%s 的技能 %s 未嵌入: %v", name, id, err)
 			}
 			if !strings.Contains(string(raw), "\nname:") || !strings.Contains(string(raw), "\ndescription:") ||
+				!strings.Contains(string(raw), "\nversion:") ||
 				len(strings.TrimSpace(string(raw))) < 120 {
-				t.Fatalf("%s 的技能 %s 缺少 frontmatter", name, id)
+				t.Fatalf("%s 的技能 %s 缺少 name/description/version frontmatter", name, id)
 			}
 		}
 	}
@@ -68,8 +69,8 @@ func TestBuiltinRoleTemplates(t *testing.T) {
 			all[id] = true
 		}
 	}
-	if len(all) != 21 {
-		t.Fatalf("应有 21 个互不重复的角色技能,实际 %d", len(all))
+	if len(all) != 22 {
+		t.Fatalf("应有 22 个互不重复的角色技能,实际 %d", len(all))
 	}
 	for _, tpl := range list {
 		if a := (&App{}).BotTemplateByKey(tpl.Key); a == nil {
@@ -78,6 +79,52 @@ func TestBuiltinRoleTemplates(t *testing.T) {
 	}
 	if err := (&App{}).DeleteBotTemplate(BotRoleProgrammer); err == nil {
 		t.Fatal("内置角色模板不应能删除")
+	}
+}
+
+// TestLeaderResponsibilitiesSkillForAnyLeader 守住职责技能不绑定项目经理模板：
+// 任意机器人成为 leader 都要装上它，换 leader 后新 leader 也要有；已有用户修改不覆盖。
+func TestLeaderResponsibilitiesSkillForAnyLeader(t *testing.T) {
+	a := roleTemplateTestApp(t)
+	a.Bots = []*Bot{
+		{ID: 1, Name: "甲", Workspace: t.TempDir()},
+		{ID: 2, Name: "乙", Workspace: t.TempDir()},
+	}
+	tm, err := a.CreateTeam(TeamInput{Name: "小组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1, 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(botID int) {
+		t.Helper()
+		path := filepath.Join(a.BotSkillDir(botID), SkillLeaderResponsibilities, "SKILL.md")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("leader %d 未装上职责技能: %v", botID, err)
+		}
+		text := string(raw)
+		for _, want := range []string{"Leader 职责与边界", "绝不能做", "team_assign", "botId"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("职责技能缺少边界 %q:\n%s", want, text)
+			}
+		}
+	}
+	check(1)
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(2), SkillLeaderResponsibilities)); err == nil {
+		t.Fatal("普通成员不应得到 leader 职责技能")
+	}
+	if err := a.SetTeamLeader(tm.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	check(2)
+	// 用户改过的同名技能不能被强制安装覆盖。
+	custom := filepath.Join(a.BotSkillDir(2), SkillLeaderResponsibilities, "SKILL.md")
+	if err := os.WriteFile(custom, []byte("---\nname: 自定义\ndescription: 用户改过\nversion: 9.9.9\n---\n用户内容\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.ensureLeaderRoleSkill(2)
+	raw, _ := os.ReadFile(custom)
+	if !strings.Contains(string(raw), "用户内容") {
+		t.Fatal("用户改过的职责技能不应被强制覆盖")
 	}
 }
 

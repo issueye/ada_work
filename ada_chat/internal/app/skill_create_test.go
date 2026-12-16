@@ -48,7 +48,7 @@ func TestCreateSkillForBot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("文件不存在: %v", err)
 	}
-	if !containsAll(string(data), "name: PDF 处理", "description: 拆分合并") {
+	if !containsAll(string(data), "name: PDF 处理", "description: 拆分合并", "version: 1.0.0") {
 		t.Fatalf("SKILL.md 内容不符: %s", data)
 	}
 	// 私有技能:这个机器人扫得到……
@@ -62,9 +62,33 @@ func TestCreateSkillForBot(t *testing.T) {
 	if !found {
 		t.Fatalf("新技能应立刻可被这个机器人扫描到: %+v", list)
 	}
-	// ……别的机器人看不到。
-	if other := a.SkillsForBot(a.BotByID(2)); len(other) != 0 {
-		t.Fatalf("私有技能不该被别的机器人看到: %+v", other)
+	// ……别的机器人看不到这份私有技能(leader 可以有系统装的职责技能)。
+	for _, s := range a.SkillsForBot(a.BotByID(2)) {
+		if s.ID == "pdf" {
+			t.Fatalf("私有技能不该被别的机器人看到: %+v", s)
+		}
+	}
+}
+
+// TestCreateSkillVersionMetadata 守住版本的落盘与校验：显式版本写进 frontmatter，
+// 空值用默认 1.0.0，含空白/换行的非法版本在写盘前拒绝。
+func TestCreateSkillVersionMetadata(t *testing.T) {
+	a, _ := skillApp(t)
+	res, err := a.CreateSkill(SkillCreateInput{
+		Name: "带版本的技能", ID: "versioned", Version: "2.1.0",
+		Scope: SkillScopeBot, BotID: 1,
+	})
+	if err != nil {
+		t.Fatalf("带版本创建失败: %v", err)
+	}
+	data, err := os.ReadFile(res.Written[0])
+	if err != nil || !strings.Contains(string(data), "version: 2.1.0\n") {
+		t.Fatalf("version 元数据没有写入 SKILL.md: %v %s", err, data)
+	}
+	if _, err := a.CreateSkill(SkillCreateInput{
+		Name: "坏版本", ID: "bad-version", Version: "2.0 beta", Scope: SkillScopeBot, BotID: 1,
+	}); err == nil {
+		t.Fatal("含空白的版本应在写盘前被拒绝")
 	}
 }
 
@@ -130,11 +154,17 @@ func TestCreateSkillForTeamMembersWritesEachBot(t *testing.T) {
 			t.Fatalf("私有落点只对一个机器人生效,实际 %v", tg.Bots)
 		}
 	}
-	// 每个成员只看得到自己那一份(组里没有别的技能)。
+	// 每个成员只看得到自己那一份(除 leader 的系统职责技能外)。
 	for _, bid := range []int{2, 3} {
 		list := a.SkillsForBot(a.BotByID(bid))
-		if len(list) != 1 || list[0].Scope != SkillScopeBot {
-			t.Fatalf("成员 #%d 应只看到自己那份私有技能: %+v", bid, list)
+		found := false
+		for _, s := range list {
+			if s.ID == "shared" && s.Scope == SkillScopeBot {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("成员 #%d 应看到自己那份私有技能: %+v", bid, list)
 		}
 	}
 }

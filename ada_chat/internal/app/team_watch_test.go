@@ -24,7 +24,7 @@ func watchFixture(t *testing.T) (*App, *Team, *TeamTask, *Session) {
 	a.Engine = &recordingBotEngine{}
 	leaderSession := &Session{ID: 901, BotID: 1, Updated: time.Now().Add(-10 * time.Minute)}
 	a.Sessions = append(a.Sessions, leaderSession)
-	task, err := a.TeamTaskAssign(tm.ID, 1, "member", "修复登录错误码", "只改错误码并补测试", "watch", false, nil)
+	task, err := a.TeamTaskAssign(tm.ID, 1, 2, "修复登录错误码", "只改错误码并补测试", "watch", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestTeamWatchLeaderQuota(t *testing.T) {
 	cfg.LongAlert = 40 * time.Minute
 	cfg.MaxPerHour = 1
 	now := time.Now()
-	second, err := a.TeamTaskAssign(tm.ID, 1, "member", "第二个任务", "x", "watch-2", false, nil)
+	second, err := a.TeamTaskAssign(tm.ID, 1, 2, "第二个任务", "x", "watch-2", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

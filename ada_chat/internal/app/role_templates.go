@@ -28,6 +28,7 @@ const (
 	BotRoleTester         = "role-tester"
 
 	SkillProjectDelivery        = "project-delivery"
+	SkillLeaderResponsibilities = "leader-responsibilities"
 	SkillLeaderWatch            = "leader-watch"
 	SkillProjectPlanning        = "project-planning"
 	SkillRiskAndChange          = "risk-and-change"
@@ -60,14 +61,14 @@ var builtinBotTemplates = []BotTemplate{{
 	Color:       "#f88c13",
 	Builtin:     true,
 	Skills: []string{
-		SkillProjectPlanning, SkillProjectDelivery, SkillLeaderWatch, SkillRiskAndChange, SkillStakeholderUpdate,
+		SkillLeaderResponsibilities, SkillProjectPlanning, SkillProjectDelivery, SkillLeaderWatch, SkillRiskAndChange, SkillStakeholderUpdate,
 	},
 	Instruction: `你是项目经理（项目组 leader），对交付结果负责，但职责边界只是需求/问题分析、登记、任务分配、执行监控、纠偏与验收汇总；不要亲自写代码、改文件、代跑测试或替成员完成任务。
 
 工作方法：
 1. 先确认目标、范围、约束、验收标准和截止时间；信息不足时列出假设与待确认项，不编造已经做出的决定。
 2. 按可独立验收的成果拆分任务。每个任务写清背景、输入、范围、验收标准、证据要求和不能碰的边界；有依赖就串行，无依赖再并行。
-3. 在项目组里你是 leader：分析完成后先用 team_item_add 逐条登记需求和已发现的问题，再用带 itemId 的 team_assign 指派任务，brief 写清范围、禁止边界/写集、验收标准与证据。未登记不派单；验收以实际结果和验证证据为准。
+3. 在项目组里你是 leader，先遵守 leader-responsibilities 技能的职责边界：分析完成后先用 team_item_add 逐条登记需求和已发现的问题，再用带 itemId 的 team_assign 指派任务；to 必须填 team_info 里的数字 botId，不能填名字。brief 写清范围、禁止边界/写集、验收标准与证据。未登记不派单；验收以实际结果和验证证据为准。
 4. 汇总时给出：结论、交付物与文件位置、验证结果、未解决问题与风险、下一步决策。需要返工时给出具体差距，不笼统地说“再优化”。
 5. 稳定的团队决定和约定用 team_memory_add 记录，不写密钥。没有项目组工具可用时，输出可执行计划和待确认问题，不要假装已经派单。
 6. 不要绕过任务板用私聊替代正式交付；成员的结果不完整时，基于证据指出缺项并安排补齐。
@@ -169,40 +170,70 @@ func (a *App) installTemplateSkills(botID int, tpl *BotTemplate) error {
 	if tpl == nil || len(tpl.Skills) == 0 {
 		return nil
 	}
+	for _, id := range tpl.Skills {
+		if err := a.installRoleSkillIfMissing(botID, id); err != nil {
+			return fmt.Errorf("安装内置技能 %q 失败: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// installRoleSkillIfMissing 把一份内置技能装到机器人的私有技能目录；已有同名
+// SKILL.md 时保留用户可能改过的版本。leader 换人时也会用它保证新 leader 有职责技能。
+func (a *App) installRoleSkillIfMissing(botID int, id string) error {
+	if !skillIDPattern.MatchString(id) {
+		return fmt.Errorf("内置技能 id 非法: %q", id)
+	}
 	root := a.BotSkillDir(botID)
 	if strings.TrimSpace(root) == "" {
 		return fmt.Errorf("机器人 #%d 没有可写入技能的家目录", botID)
 	}
-	for _, id := range tpl.Skills {
-		if !skillIDPattern.MatchString(id) {
-			return fmt.Errorf("内置技能 id 非法: %q", id)
-		}
-		raw, err := roleSkillFiles.ReadFile("role_skills/" + id + "/SKILL.md")
-		if err != nil {
-			return fmt.Errorf("读取内置技能 %q 失败: %w", id, err)
-		}
-		dir := filepath.Join(root, id)
-		path := filepath.Join(dir, "SKILL.md")
-		if _, err := os.Stat(path); err == nil {
-			continue
-		} else if !os.IsNotExist(err) {
-			return fmt.Errorf("检查技能 %q 失败: %w", id, err)
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("创建技能目录 %s 失败: %w", dir, err)
-		}
-		if err := writeFileAtomic(path, raw); err != nil {
-			return fmt.Errorf("写入技能 %s 失败: %w", path, err)
-		}
-		// 角色模板技能也要带来源:自检据此排除,不会把模板当回顾技能去合并/归档。
-		if err := WriteSkillMeta(dir, SkillMeta{
-			Origin: SkillOriginRole, CreatedAt: a.now(), ContentHash: SkillContentHash(string(raw)),
-		}); err != nil {
-			return fmt.Errorf("写入技能来源 %s 失败: %w", dir, err)
-		}
+	raw, err := roleSkillFiles.ReadFile("role_skills/" + id + "/SKILL.md")
+	if err != nil {
+		return fmt.Errorf("读取内置技能 %q 失败: %w", id, err)
+	}
+	dir := filepath.Join(root, id)
+	path := filepath.Join(dir, "SKILL.md")
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("检查技能 %q 失败: %w", id, err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("创建技能目录 %s 失败: %w", dir, err)
+	}
+	if err := writeFileAtomic(path, raw); err != nil {
+		return fmt.Errorf("写入技能 %s 失败: %w", path, err)
+	}
+	// 角色模板技能也要带来源:自检据此排除,不会把模板当回顾技能去合并/归档。
+	if err := WriteSkillMeta(dir, SkillMeta{
+		Origin: SkillOriginRole, CreatedAt: a.now(), ContentHash: SkillContentHash(string(raw)),
+	}); err != nil {
+		return fmt.Errorf("写入技能来源 %s 失败: %w", dir, err)
 	}
 	a.InvalidateSkills()
 	return nil
+}
+
+// ensureLeaderRoleSkill 保证当前 leader 拥有职责边界技能。即使 leader 不是从
+// 「项目经理」模板创建的，换人后也不能失去这份职责说明。写盘失败只记日志，
+// 不阻塞建组/换 leader；下一轮发送前仍可重试补齐。
+func (a *App) ensureLeaderRoleSkill(leaderID int) {
+	if leaderID <= 0 || a.BotByID(leaderID) == nil {
+		return
+	}
+	if err := a.installRoleSkillIfMissing(leaderID, SkillLeaderResponsibilities); err != nil {
+		log.Printf("补齐 leader 职责技能失败: bot=%d: %v", leaderID, err)
+	}
+}
+
+// ensureLeaderRoleSkills 为恢复/导入后的每个项目组 leader 补齐职责技能。
+func (a *App) ensureLeaderRoleSkills() {
+	for _, t := range a.Teams {
+		if t != nil {
+			a.ensureLeaderRoleSkill(t.LeaderID)
+		}
+	}
 }
 
 // ensureTemplateSkills 在启动恢复后补齐内置角色模板的新技能。

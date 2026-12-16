@@ -585,7 +585,7 @@ func cmdRPC(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 1
 	}
 	defer func() { _ = app.Stop(context.Background()) }()
-	if err := hostrpc.Serve(context.Background(), app, in, out); err != nil {
+	if err := hostrpc.ServeWithManifests(context.Background(), app, in, out, manifests); err != nil {
 		fmt.Fprintln(errOut, "控制服务失败:", err)
 		return 1
 	}

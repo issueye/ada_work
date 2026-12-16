@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -114,5 +115,33 @@ func TestSkillsCacheAndInvalidate(t *testing.T) {
 	a.InvalidateSkills()
 	if list := a.Skills(ws); len(list) != 2 {
 		t.Fatalf("刷新后应看到 2 个技能: %+v", list)
+	}
+}
+
+// TestSkillVersionMetadataAndDetail 守住 SKILL.md frontmatter 的 version：
+// 技能清单读得到，明细带正文、目录与版本；同名跨作用域用 scope+id 精确定位。
+func TestSkillVersionMetadataAndDetail(t *testing.T) {
+	ws := t.TempDir()
+	writeSkill(t, filepath.Join(ws, "skills", "versioned"),
+		"---\nname: 带版本的技能\ndescription: 验证版本元数据\nversion: 2.3.1\n---\n\n## 步骤\n先做一件事。")
+	list := ScanSkills(ws)
+	if len(list) != 1 || list[0].Version != "2.3.1" {
+		t.Fatalf("技能清单应带 version 元数据: %+v", list)
+	}
+	a := &App{}
+	bot := &Bot{ID: 7, Workspace: ws}
+	detail, err := a.SkillDetail(bot, SkillScopeWorkspace, "versioned")
+	if err != nil {
+		t.Fatalf("读取技能明细失败: %v", err)
+	}
+	if detail.Version != "2.3.1" || detail.Name != "带版本的技能" ||
+		!strings.Contains(detail.Body, "先做一件事") || detail.Dir == "" {
+		t.Fatalf("技能明细不完整: %+v", detail)
+	}
+	if _, err := a.SkillDetail(bot, SkillScopeBot, "versioned"); err == nil {
+		t.Fatal("不同作用域的同名技能应分别定位，不能混用")
+	}
+	if _, err := a.SkillDetail(bot, SkillScopeWorkspace, "../x"); err == nil {
+		t.Fatal("非法技能目录名应被拒绝")
 	}
 }

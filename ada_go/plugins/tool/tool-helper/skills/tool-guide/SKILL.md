@@ -1,3 +1,9 @@
+---
+name: 工具索引与按名调用
+description: tool_find / tool_exec 怎么用、失败怎么修;工具多时先读这一篇
+version: 1.0.0
+---
+
 # 工具索引与 tool_find / tool_exec 使用说明
 
 工具不是一次全给你的。**常用的直接加载**（请求里带完整参数 schema），其余只以

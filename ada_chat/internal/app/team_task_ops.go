@@ -25,32 +25,35 @@ var closedTaskWait = func() chan struct{} {
 	return ch
 }()
 
-// TeamTaskAssign 由 leader 指派一个任务给成员。它是 UI 线程方法。
+// TeamTaskAssign 由 leader 按成员数字 id 指派一个任务给成员。它是 UI 线程方法。
 // itemIDs 可选：传入时把任务挂到已登记的需求/问题上，并把待处理项改为处理中。
 // 默认每个任务新开托管任务会话；要接续成员的已有会话用 TeamTaskAssignWithSession。
 //
+// targetBotID 必须是 team_info 返回的数字 botId；这里不再按名字解析，避免同名、
+// 改名或模型抄错称呼时把任务派给错误的人。
+//
 // wait 只影响 RPC 侧是否阻塞等待，不进入 App。任务默认在共享工作区执行；
 // copy 工作区接入后再按 team.Isolation 分派。
-func (a *App) TeamTaskAssign(teamID, leaderID int, to, title, brief, key string, readOnly bool, writeSet []string, itemIDs ...int) (*TeamTask, error) {
+func (a *App) TeamTaskAssign(teamID, leaderID, targetBotID int, title, brief, key string, readOnly bool, writeSet []string, itemIDs ...int) (*TeamTask, error) {
 	itemID := 0
 	if len(itemIDs) > 0 {
 		itemID = itemIDs[0]
 	}
-	return a.teamTaskAssign(teamID, leaderID, to, title, brief, key, readOnly, writeSet, itemID, 0)
+	return a.teamTaskAssign(teamID, leaderID, targetBotID, title, brief, key, readOnly, writeSet, itemID, 0)
 }
 
 // TeamTaskAssignWithSession 与 TeamTaskAssign 相同，但允许模型指定
 // reuseSessionID：复用目标成员的一条已有会话，保留它的上下文。0 表示按默认
 // 新开任务会话。复用会话若不属目标成员、已归档、正在生成、属于别的项目组
 // 或已被未结束任务占用，会明确报错，不会悄悄换成另一条会话。
-func (a *App) TeamTaskAssignWithSession(teamID, leaderID int, to, title, brief, key string, readOnly bool, writeSet []string, itemID, reuseSessionID int) (*TeamTask, error) {
+func (a *App) TeamTaskAssignWithSession(teamID, leaderID, targetBotID int, title, brief, key string, readOnly bool, writeSet []string, itemID, reuseSessionID int) (*TeamTask, error) {
 	if reuseSessionID < 0 {
 		return nil, fmt.Errorf("复用会话 id 非法")
 	}
-	return a.teamTaskAssign(teamID, leaderID, to, title, brief, key, readOnly, writeSet, itemID, reuseSessionID)
+	return a.teamTaskAssign(teamID, leaderID, targetBotID, title, brief, key, readOnly, writeSet, itemID, reuseSessionID)
 }
 
-func (a *App) teamTaskAssign(teamID, leaderID int, to, title, brief, key string, readOnly bool, writeSet []string, itemID, reuseSessionID int) (*TeamTask, error) {
+func (a *App) teamTaskAssign(teamID, leaderID, targetBotID int, title, brief, key string, readOnly bool, writeSet []string, itemID, reuseSessionID int) (*TeamTask, error) {
 	t := a.TeamByID(teamID)
 	if t == nil {
 		return nil, fmt.Errorf("项目组不存在")
@@ -61,9 +64,12 @@ func (a *App) teamTaskAssign(teamID, leaderID int, to, title, brief, key string,
 	if t.Isolation == TeamIsolationWorktree {
 		return nil, fmt.Errorf("项目组「%s」的隔离模式是 worktree，尚未实现；请在项目组设置里改成 copy 或 shared", t.Name)
 	}
-	target, err := a.ResolveBot(to)
-	if err != nil {
-		return nil, err
+	if targetBotID <= 0 {
+		return nil, fmt.Errorf("team_assign 的目标必须是 team_info 中的成员数字 botId，不能使用名字")
+	}
+	target := a.BotByID(targetBotID)
+	if target == nil {
+		return nil, fmt.Errorf("成员 botId #%d 不存在", targetBotID)
 	}
 	if !t.HasMember(target.ID) {
 		return nil, fmt.Errorf("目标机器人不在项目组里")

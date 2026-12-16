@@ -53,7 +53,7 @@ func TestRPCTeamItemLifecycle(t *testing.T) {
 	}
 
 	assign, _ := json.Marshal(map[string]any{
-		"sessionId": "s1", "to": "小B", "title": "实现登记簿", "brief": "按登记需求实现",
+		"sessionId": "s1", "to": 2, "title": "实现登记簿", "brief": "按登记需求实现",
 		"itemId": item.ID,
 	})
 	raw, err = s.rpcTeamAssign(r, context.Background(), assign)
@@ -70,7 +70,7 @@ func TestRPCTeamItemLifecycle(t *testing.T) {
 	}
 
 	missing, _ := json.Marshal(map[string]any{
-		"sessionId": "s1", "to": "小B", "title": "不存在", "brief": "x", "itemId": 999999,
+		"sessionId": "s1", "to": 2, "title": "不存在", "brief": "x", "itemId": 999999,
 	})
 	if _, err := s.rpcTeamAssign(r, context.Background(), missing); err == nil {
 		t.Fatal("不存在的 itemId 应报错")

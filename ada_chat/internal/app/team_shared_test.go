@@ -40,18 +40,18 @@ func sharedTaskFixture(t *testing.T) (*App, *Team, []*Bot, string) {
 
 func TestSharedTaskStrictScheduling(t *testing.T) {
 	a, tm, bots, _ := sharedTaskFixture(t)
-	t1, err := a.TeamTaskAssign(tm.ID, 1, "小B", "A", "x", "", false, []string{"src/a.txt"})
+	t1, err := a.TeamTaskAssign(tm.ID, 1, 2, "A", "x", "", false, []string{"src/a.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t2, err := a.TeamTaskAssign(tm.ID, 1, "小C", "B", "x", "", false, []string{"src/b.txt"})
+	t2, err := a.TeamTaskAssign(tm.ID, 1, 3, "B", "x", "", false, []string{"src/b.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if t1.Status != TeamTaskRunning || t2.Status != TeamTaskRunning {
 		t.Fatalf("写集不相交应并行: %s %s", t1.Status, t2.Status)
 	}
-	t3, err := a.TeamTaskAssign(tm.ID, 1, "小B", "C", "x", "", false, []string{"src/a.txt"})
+	t3, err := a.TeamTaskAssign(tm.ID, 1, 2, "C", "x", "", false, []string{"src/a.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestSharedTaskStrictScheduling(t *testing.T) {
 		t.Fatalf("另一成员的写任务不应被影响: %s", t2.Status)
 	}
 	// 未声明写集的任务在写任务运行时应排队。
-	t4, err := a.TeamTaskAssign(tm.ID, 1, "小B", "D", "x", "", false, nil)
+	t4, err := a.TeamTaskAssign(tm.ID, 1, 2, "D", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestSharedTaskStrictScheduling(t *testing.T) {
 		t.Fatalf("未声明写集应严格串行: %s", t4.Status)
 	}
 	// 只读任务可与写任务并行（换一个空闲成员）。
-	t5, err := a.TeamTaskAssign(tm.ID, 1, "小D", "只读", "x", "", true, nil)
+	t5, err := a.TeamTaskAssign(tm.ID, 1, 4, "只读", "x", "", true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestSharedTaskStrictScheduling(t *testing.T) {
 
 func TestSharedTaskDetectsOutOfScopeChanges(t *testing.T) {
 	a, tm, _, ws := sharedTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, 1, "小B", "只改 src", "x", "", false, []string{"src/**"})
+	task, err := a.TeamTaskAssign(tm.ID, 1, 2, "只改 src", "x", "", false, []string{"src/**"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSharedTaskDetectsOutOfScopeChanges(t *testing.T) {
 
 func TestSharedReadOnlyTaskChangesAreOutOfScope(t *testing.T) {
 	a, tm, _, ws := sharedTaskFixture(t)
-	task, err := a.TeamTaskAssign(tm.ID, 1, "小B", "只读", "x", "", true, nil)
+	task, err := a.TeamTaskAssign(tm.ID, 1, 2, "只读", "x", "", true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
