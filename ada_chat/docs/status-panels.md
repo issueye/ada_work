@@ -88,5 +88,6 @@
 - `ui.TestReviewPanel*`：真实内置插件装载与渲染，已开启带最近结果、未启用、等待连接、
   无机器人时隐藏。
 - `ui.TestTeamWatchPanel*`：运行中/待命/已关闭的头部与展开详情、非项目组隐藏。
+- `ui.TestStatusPanelsCoexistWithTodo`：任务/回顾/监听三张浮窗同时在右上角按序叠放且不重叠。
 - `ui.TestBotSidebarShowsTeamTaskSession`：任务会话挂在执行成员名下并可点开，打开后
   仍显示「托管任务会话」只读提示。

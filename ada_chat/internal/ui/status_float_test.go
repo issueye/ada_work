@@ -178,3 +178,48 @@ func TestTeamWatchPanelHiddenOutsideTeam(t *testing.T) {
 		t.Fatalf("不属于项目组的会话不应出现 leader 监听浮窗: 找到 %d 个", n)
 	}
 }
+
+// TestStatusPanelsCoexistWithTodo 守住三张卡能同时挂在右上角:任务卡最上、
+// 回顾其次、监听最下,彼此不重叠;不能因为新卡加入就把任务卡挤没。
+func TestStatusPanelsCoexistWithTodo(t *testing.T) {
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{
+		ID: 1, Name: "小A", Workspace: t.TempDir(),
+		Caps: &app.Capabilities{Plugins: []string{"retrospect"}},
+	}}
+	a.Teams = []*app.Team{{ID: 7, Name: "前端组", LeaderID: 1,
+		Members: []app.TeamMember{{BotID: 1, Role: app.TeamRoleLeader}}}}
+	a.Sessions[0].BotID = 1
+	a.Sessions[0].TeamID = 7
+	a.Sessions[0].Todo = &app.Todo{Title: "发布", Steps: []app.TodoStep{
+		{Content: "写代码", Status: "completed"},
+		{Content: "跑测试", Status: "in_progress"},
+	}}
+	a.Sessions[0].Messages = []*app.Message{{
+		ID: 1, Role: app.RoleAssistant, At: time.Now(),
+		Review: &app.ReviewInfo{Action: "remember", Written: 1, Reason: "记住偏好"},
+	}}
+	a.Tasks = []*app.TeamTask{{ID: 5, TeamID: 7, BotID: 1, Status: app.TeamTaskRunning}}
+	stop := a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour})
+	t.Cleanup(stop)
+
+	h := todoHost(t, a)
+	u := ui.New(a)
+	u.SetPlugins(h)
+	tt := mui.NewTester(u.Root, 1180, 820)
+	tt.Frame()
+	waitText(t, tt, "已开启 · 记住 1 条")
+	waitText(t, tt, "运行中 · 监听 1 个任务")
+	waitText(t, tt, "发布")
+
+	todo, okTodo := tt.Find("任务")
+	review, okReview := tt.Find("回顾")
+	watch, okWatch := tt.Find("leader 监听")
+	if !okTodo || !okReview || !okWatch {
+		t.Fatalf("三张浮窗应同时存在: 任务=%v 回顾=%v 监听=%v", okTodo, okReview, okWatch)
+	}
+	if !(todo.Y < review.Y && review.Y < watch.Y) {
+		t.Fatalf("浮窗应按 任务→回顾→监听 纵向叠放: 任务=%+v 回顾=%+v 监听=%+v", todo, review, watch)
+	}
+	shot(t, tt, "status-panels-with-todo.png")
+}
