@@ -1,0 +1,97 @@
+package bridge_test
+
+import (
+	"context"
+	"encoding/json"
+	"runtime"
+	"slices"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/host/builtins"
+	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/loader"
+	"github.com/issueye/ada_go_v2/platform/plugin"
+	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+// TestJSShellHelperTitleAndDefaultShell 守住 run_shell 的 title 参数与 Windows
+// 默认 PowerShell:模型能声明卡片标题,真正的执行仍走原始 command。
+func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	mount(t, app, tools.Plugin())
+	mount(t, app, seamshell.Plugin())
+	fake := &fakeShell{}
+	mount(t, app, kernel.Func("fake-shell", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
+		chain, err := kernel.Service[*seamshell.Chain](ctx, "shell")
+		if err != nil {
+			return nil, err
+		}
+		return chain.Install(fake)
+	}).WithInject("shell"))
+
+	manifest, err := plugin.Load("../../plugins/tool/shell-helper")
+	if err != nil {
+		t.Fatalf("读取 shell-helper 清单失败: %v", err)
+	}
+	p, err := loader.Lookup(loader.Options{Go: builtins.Plugins()})(manifest)
+	if err != nil {
+		t.Fatalf("构造 shell-helper 失败: %v", err)
+	}
+	mount(t, app, p)
+
+	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := reg.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var def *tools.ToolDef
+	for _, it := range list {
+		if it.Name == "run_shell" {
+			d := it.ToolDef
+			def = &d
+			break
+		}
+	}
+	if def == nil || def.Input == nil {
+		t.Fatal("shell-helper 应注册带 schema 的 run_shell")
+	}
+	props, ok := def.Input.Raw()["properties"].(map[string]any)
+	if !ok {
+		t.Fatalf("run_shell 输入 schema 缺少 properties: %#v", def.Input.Raw())
+	}
+	if title, ok := props["title"].(map[string]any); !ok || title["type"] != "string" {
+		t.Fatalf("run_shell 输入应声明可选 title:string: %#v", props["title"])
+	}
+	// title 只是卡片元数据,不能变成必填参数。
+	if req, ok := def.Input.Raw()["required"].([]any); ok {
+		for _, v := range req {
+			if v == "title" {
+				t.Fatal("title 应为可选参数")
+			}
+		}
+	}
+
+	res, err := reg.Invoke(context.Background(), tools.CallInfo{
+		Name: "run_shell", Args: json.RawMessage(`{"command":"echo hi","title":"跑冒烟"}`),
+	})
+	if err != nil || res.Status != tools.StatusOK {
+		t.Fatalf("带 title 的 run_shell 应正常执行: %+v %v", res, err)
+	}
+	wantProgram := "/bin/sh"
+	wantArgs := []string{"-c"}
+	if runtime.GOOS == "windows" {
+		wantProgram = "powershell.exe"
+		wantArgs = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command"}
+	}
+	if fake.cmd.Program != wantProgram || !slices.Equal(fake.cmd.Args[:len(fake.cmd.Args)-1], wantArgs) {
+		t.Fatalf("默认 shell 应为 %s %v,实际 %s %v", wantProgram, wantArgs, fake.cmd.Program, fake.cmd.Args)
+	}
+	if got := fake.cmd.Args[len(fake.cmd.Args)-1]; got != "echo hi" {
+		t.Fatalf("title 不应改变真正执行的 command, got %q", got)
+	}
+}

@@ -42,6 +42,19 @@ func TestToolRowShowsPrimaryParam(t *testing.T) {
 	shot(t, tt, "tool-row-param.png")
 }
 
+// TestToolRowShowsRunShellTitle 守住 run_shell 的标题卡片:模型给了 title 时，
+// 工具名后面显示 title，不再让长命令占满这一行；展开仍能看到完整参数。
+func TestToolRowShowsRunShellTitle(t *testing.T) {
+	_, tt := toolApp(t, "run_shell", `{"command":"go test ./...","title":"跑 Go 单元测试"}`)
+	if !tt.HasText("跑 Go 单元测试") {
+		t.Fatalf("run_shell 卡片应显示 title\n文本: %v", tt.Texts())
+	}
+	if tt.HasText("go test ./...") {
+		t.Fatalf("有 title 时卡片行不应再显示命令: %v", tt.Texts())
+	}
+	shot(t, tt, "tool-row-title.png")
+}
+
 // TestToolRowTruncatesLongParam 守住超宽:一行放不下时收成省略号,
 // 而不是把状态和耗时的位置挤走(或让整行换行把过程区撑高)。
 func TestToolRowTruncatesLongParam(t *testing.T) {
@@ -68,6 +81,10 @@ func TestToolParamLine(t *testing.T) {
 		name, args, want string
 	}{
 		{"run_shell", `{"command":"echo a\nb"}`, "echo a b"},
+		{"run_shell", `{"command":"echo a","title":"检查输出"}`, "检查输出"},
+		{"run_shell", `{"command":"echo a","title":"第一行\n第二行"}`, "第一行 第二行"},
+		{"run_shell", `{"command":"echo a","title":"  "}`, "echo a"},
+		{"other_tool", `{"command":"echo a","title":"不是 run_shell"}`, "echo a"},
 		{"write_file", `{"path":"a.txt","content":"很长的正文"}`, "a.txt"},
 		{"x_tool", `{"z":1,"a":"二"}`, "a=二, z=1"},
 		{"x_tool", `{"data":{"k":1},"ok":true}`, "ok=true"},

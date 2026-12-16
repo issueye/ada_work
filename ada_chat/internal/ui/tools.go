@@ -61,8 +61,9 @@ var toolPrimaryKeys = []string{
 
 // toolParamLine 把调用参数压成一行,跟在工具名后面。
 //
-// 只取**主参数**:run_shell 露出命令、读写露出路径。没有主参数的插件工具按
-// k=v 平铺(最多三个标量),这样新工具不加配置也能看得懂。
+// 只取**主参数**:run_shell 优先露出它自己声明的 title(没有 title 才回退命令),
+// 读写露出路径。没有主参数的插件工具按 k=v 平铺(最多三个标量),这样新工具
+// 不加配置也能看得懂。
 // 值里的换行与连续空白压成单个空格——标题是一行,换行会把后面的状态挤走。
 func toolParamLine(call *app.ToolCall) string {
 	if call == nil || strings.TrimSpace(call.Args) == "" {
@@ -71,6 +72,13 @@ func toolParamLine(call *app.ToolCall) string {
 	var args map[string]any
 	if err := json.Unmarshal([]byte(call.Args), &args); err != nil {
 		return ""
+	}
+	// title 是给模型用的卡片标题，不是要执行的命令；只对声明了该参数的 run_shell
+	// 生效，避免其他工具碰巧有 title 字段就被改了卡片摘要。
+	if call.Name == "run_shell" {
+		if title, ok := scalarArg(args["title"]); ok && title != "" {
+			return title
+		}
 	}
 	for _, key := range toolPrimaryKeys {
 		if v, ok := scalarArg(args[key]); ok && v != "" {

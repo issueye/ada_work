@@ -33,6 +33,7 @@ type Config = {
 
 type RunArgs = {
   command?: string
+  title?: string
   dir?: string
   timeoutSeconds?: number
 }
@@ -53,7 +54,9 @@ const MAX_RESULT_BYTES = 64 << 10
 // defaultShell 按平台给出默认 shell 与命令前缀;preset 可以覆盖。
 function defaultShell(): { program: string; args: string[] } {
   if (platform() === "windows") {
-    return { program: "cmd.exe", args: ["/C"] }
+    // Windows 上优先用系统自带的 PowerShell；-NoProfile 避免用户配置影响
+    // 命令语义，-NonInteractive 防止 run_shell 卡在交互提示上。
+    return { program: "powershell.exe", args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"] }
   }
   return { program: "/bin/sh", args: ["-c"] }
 }
@@ -149,9 +152,13 @@ export function apply(ctx: Ctx, cfg?: Config): void {
       input: {
         type: "object",
         properties: {
+          title: {
+            type: "string",
+            description: "给这次命令起一个简短的卡片标题(可选,不参与执行);不填时卡片显示命令本身",
+          },
           command: {
             type: "string",
-            description: "要执行的命令,经本机 shell 解析,支持管道与重定向",
+            description: "要执行的命令,经本机 shell 解析(Windows 默认 PowerShell,其他平台 sh),支持管道与重定向",
           },
           dir: {
             type: "string",

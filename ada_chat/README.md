@@ -587,7 +587,8 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
 - 工具开始/结束走 `tool/call` / `tool/result`（经 `control.Update`），
   `App.BotTool` 按 `turn + id` 建卡片并更新参数、结果、耗时；卡片**默认折叠**，一行标题里是
   「工具名 + 参数摘要 + 状态 + 耗时」，点标题才展开完整参数和结果。参数摘要只取**主参数**
-  （`run_shell` 露命令、读写露路径），插件工具按 `k=v` 平铺——新工具不加配置也看得懂；
+  （`run_shell` 优先露 `title`、没填时回退命令；读写露路径），插件工具按 `k=v` 平铺——
+  新工具不加配置也看得懂；
   放不下时收成省略号（`Shrink(1)` + `SingleLine`），不会把状态挤出行外；
 - 一轮回答按真实顺序保存：`Message.Parts` 记录「文字 → 工具 → 文字」的先后，
   界面按这个顺序渲染，不再固定把工具卡片放在文字上方；工具并行执行时事件可能乱序，
@@ -605,6 +606,8 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
 `fs-sandbox` 拒绝；拒绝会作为反向 `session.permission` 弹到「需要审批」，不答复或拒绝按
 fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/approval.preset.json`，
 它把 `read_file` 设为需要审批）。
+`run_shell` 在 Windows 默认走 `powershell.exe -NoLogo -NoProfile -NonInteractive -Command`，
+其他平台默认 `/bin/sh -c`；卡片标题行优先显示可选的 `title` 参数。
 安全说明见 ada_go_v2 的 `docs/tool-shell-helper.md` 与 `docs/seam-sandbox.md`。
 
 截屏走同一条审批链：模型调用 `computer_screenshot` 时，`computer-guard` 会按机器人权限档位决定是否弹

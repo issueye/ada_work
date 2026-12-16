@@ -7,6 +7,14 @@
 
 ## 未发布
 
+### 新增：run_shell 的 title 参数与 Windows PowerShell 默认
+
+- `run_shell` 增加可选 `title` 参数：模型可给每次命令起简短卡片标题，不参与执行；
+  桌面工具卡片标题行优先显示 `title`，没填时仍回退显示 `command` 本身，展开参数和结果不变。
+- Windows 下 `run_shell` 的默认 shell 从 `cmd.exe /C` 改为系统自带的
+  `powershell.exe -NoLogo -NoProfile -NonInteractive -Command`；其他平台仍是 `/bin/sh -c`，
+  preset 里的 `program`/`args` 覆盖仍然有效。
+
 ### 新增：leader 监听设置页（保存即生效）
 
 - 常规设置新增「leader 监听」页：启用监听、无活动提醒、长任务提醒、同一任务冷却、

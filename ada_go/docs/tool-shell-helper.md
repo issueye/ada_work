@@ -11,15 +11,18 @@ Go 版本已删除:插件目录只保留 `plugin.json` 与 `plugin.ts`,由 esbui
 
 | 字段 | 默认 | 说明 |
 | --- | --- | --- |
-| `program` | Windows `cmd.exe`;其他 `/bin/sh` | 执行命令的 shell 程序,必须无空白;经 `shell-local` 的 Program 校验 |
-| `args` | Windows `["/C"]`;其他 `["-c"]` | 传给 shell 程序的固定前缀,命令本身作为下一个参数 |
+| `program` | Windows `powershell.exe`;其他 `/bin/sh` | 执行命令的 shell 程序,必须无空白;经 `shell-local` 的 Program 校验 |
+| `args` | Windows `["-NoLogo","-NoProfile","-NonInteractive","-Command"]`;其他 `["-c"]` | 传给 shell 程序的固定前缀,命令本身作为下一个参数 |
 | `maxTimeoutSeconds` | 120,上限 1800 | 单条命令允许的最长秒数;工具参数可再缩短 |
 
 默认 shell 由宿主注入的 `__adaOS` 决定(`ada:shell` 的 `platform()`),preset 仍可覆盖
-`program`/`args`。命令形态是 `program + args + command`,例如 Windows 上实际执行:
+`program`/`args`。Windows 优先使用系统自带的 `powershell.exe`：固定加上
+`-NoLogo -NoProfile -NonInteractive -Command`，不加载用户配置、不等待交互输入；其他平台用
+`/bin/sh -c`。
+命令形态是 `program + args + command`,例如 Windows 上实际执行:
 
 ```text
-cmd.exe /C echo probe-ok
+powershell.exe -NoLogo -NoProfile -NonInteractive -Command echo probe-ok
 ```
 
 因此管道、重定向由 shell 解析。工作目录通过 seam 的虚拟路径传递:留空是 `/workspace`,
@@ -47,6 +50,15 @@ cmd.exe /C echo probe-ok
 
 `ada:shell.run` 保持旧契约,已有 `git-helper`/`command-helper` 不受影响。
 
+## 工具参数
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `command` | 是 | 要执行的命令,经本机 shell 解析,支持管道与重定向 |
+| `title` | 否 | 给这次命令起的简短卡片标题;只用于工具卡片展示,不参与执行。不填时卡片显示 `command` 本身 |
+| `dir` | 否 | 相对工作区的目录;留空表示工作区根目录 |
+| `timeoutSeconds` | 否 | 最长运行秒数,默认 60 |
+
 ## 结果与事件
 
 工具结果包含 stdout、stderr、退出码与截断提示;`Details` 字段带 program、dir、exitCode、
@@ -62,8 +74,9 @@ cmd.exe /C echo probe-ok
 | `tool/result` | `call.id`、`result.status`（`ok`/失败）、`result.content`、`result.details` |
 | `tool/progress` | `call.id`、`text`、`details`（状态仍是运行中） |
 
-ada_chat 按 `turn` + `toolCallId` 更新对话里的工具卡片;卡片默认折叠,只显示工具名、状态和耗时,
-点击标题才展开参数与结果。并行的工具调用按 id 合并,结果到达的顺序不影响卡片顺序。
+ada_chat 按 `turn` + `toolCallId` 更新对话里的工具卡片;卡片默认折叠,标题行显示工具名、参数摘要、
+状态和耗时,`run_shell` 的参数摘要优先取 `title`(缺省时回退 `command`);点击标题才展开参数与结果。
+并行的工具调用按 id 合并,结果到达的顺序不影响卡片顺序。
 
 ## 安全边界
 
@@ -76,9 +89,9 @@ ada_chat 按 `turn` + `toolCallId` 更新对话里的工具卡片;卡片默认�
 - 没有接 `approval` 时,策略拒绝一律 fail-closed;本仓库不提供 GUI 审批,因此不启用审批插件。
 - 命令输出回到模型的体积上限为 64 KiB(UTF-8 安全截断);`shell-local` 自身还有 4 MiB 上限并置
   `Truncated`。
-- **输出编码在 shell-local 里就归一成 UTF-8**。Windows 上 `cmd.exe` 的内建命令按**控制台代码页**
-  写管道(中文系统是 GBK),这些字节原样变成字符串后过 JSON 边界会被替换成 U+FFFD——界面上就是
-  一片「���」。现在 `Run`/`Stream` 的结果在返回前做一次转码:合法 UTF-8 原样通过(git / node /
+- **输出编码在 shell-local 里就归一成 UTF-8**。Windows 上 `powershell.exe`/`cmd.exe` 等程序
+  按**控制台代码页**写管道时(中文系统常见 GBK),这些字节原样变成字符串后过 JSON 边界会被替换成
+  U+FFFD。现在 `Run`/`Stream` 的结果在返回前做一次转码:合法 UTF-8 原样通过(git / node /
   配了 `PYTHONUTF8` 的 python 走这条),不合法才按代码页解码(RPC 与 OEM 都试,取可疑字符更少的
   那一份,实现在 `shell-local/text_windows.go`,用 syscall 调 `MultiByteToWideChar`,不新增依赖)。
   不做「让子进程输出 UTF-8」:控制台代码页是进程级状态,GUI 起的 agent 没有控制台,`chcp` 设不上。
@@ -106,6 +119,7 @@ go test ./platform/host/cli -run 'ToolShell'
 go test ./plugins/...   # 不再有 shell-helper 的 Go 包
 ```
 
-覆盖:当前平台默认 shell、`ada:shell.exec` 结构化结果、`ctx.tool` 超时映射、结构化工具结果
+覆盖:Windows 默认 PowerShell、`run_shell` 的可选 `title` 参数、`ada:shell.exec` 结构化结果、
+`ctx.tool` 超时映射、结构化工具结果
 (`error`/`details`/`terminate`)、TS 插件端到端调用真实 `shell-local`。跨 JSON 边界的
 shell 输出在 bridge 内再限 256 KiB(stdout+stderr),避免把 4 MiB 大对象塞进 JSON。

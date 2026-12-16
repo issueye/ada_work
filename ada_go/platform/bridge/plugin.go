@@ -850,7 +850,7 @@ export function complete(messages, options) {
 			Permissions: bridgePermissions(ctx, fsChain),
 			// 运行时损坏后不留在原地:异步重载整个插件(重建 runtime / 服务 / 监听器)。
 			OnBroken: p.scheduleReload,
-			// 注入宿主 OS,供 ada:shell 选择默认 shell(cmd.exe / /bin/sh)。
+			// 注入宿主 OS,供 ada:shell 选择默认 shell(powershell.exe / /bin/sh)。
 			Globals: map[string]any{"__adaOS": runtime.GOOS},
 			Host: gateHost(jsrt.Host{
 				Provide:              stage.provide,
