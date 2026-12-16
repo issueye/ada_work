@@ -274,6 +274,46 @@ func TestSkillAuditProtectedNotApplied(t *testing.T) {
 	}
 }
 
+// TestSkillAuditMergesNearDuplicate 守住近重复合并:保留者吸收源技能独有步骤,
+// 源技能归档,合并结果不丢内容。
+func TestSkillAuditMergesNearDuplicate(t *testing.T) {
+	a, _ := auditApp(t)
+	createAuditSkill(t, a, "login-a", SkillOriginRetrospect)
+	res, err := a.CreateSkill(SkillCreateInput{
+		Name: "login-b", ID: "login-b", Description: "遇到同类问题时按步骤排查",
+		Body: auditBody + "\n5. 最后再检查一次错误码映射。", Origin: SkillOriginRetrospect,
+		Scope: SkillScopeBot, BotID: 1,
+	})
+	if err != nil || len(res.Written) != 1 {
+		t.Fatalf("创建近重复技能失败: %v %+v", err, res)
+	}
+	cfg := DefaultSkillAuditConfig()
+	cfg.Apply = true
+	reports := a.RunSkillAuditOnce(time.Now(), cfg)
+	if len(reports) != 1 || len(reports[0].Actions) != 1 {
+		t.Fatalf("应执行 1 个合并动作: %+v", reports)
+	}
+	act := reports[0].Actions[0]
+	if act.Kind != "merge" || act.Kept != "login-a" || act.ID != "login-b" || act.Archive == "" {
+		t.Fatalf("合并动作不对: %+v", act)
+	}
+	kept, _ := os.ReadFile(filepath.Join(a.BotSkillDir(1), "login-a", "SKILL.md"))
+	if !strings.Contains(string(kept), "最后再检查一次错误码映射") {
+		t.Fatalf("合并结果没包含源技能独有步骤:\n%s", kept)
+	}
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), "login-b")); !os.IsNotExist(err) {
+		t.Fatal("源技能应已移出目录")
+	}
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), ".archive", act.Archive, "SKILL.md")); err != nil {
+		t.Fatalf("源技能应归档: %v", err)
+	}
+	// 合并后来源边车记录 mergedFrom,避免以后把它当新技能又合并一次。
+	meta, _, _ := ReadSkillMeta(filepath.Join(a.BotSkillDir(1), "login-a"))
+	if len(meta.MergedFrom) != 1 || meta.MergedFrom[0] != "login-b" {
+		t.Fatalf("mergedFrom 未记录: %+v", meta)
+	}
+}
+
 func findAuditAction(report SkillAuditReport, kind string) *SkillAuditAction {
 	for i := range report.Actions {
 		if report.Actions[i].Kind == kind {

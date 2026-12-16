@@ -1,7 +1,7 @@
 # 机器人技能定期自检（skill self-check）
 
-> 状态：**前两刀已落地**（来源边车 + 使用记录 + 确定性执行器：完全相同去重、过期归档、
-> 归档恢复与超期清理）。语义合并（近重复/碎片）依赖模型判定，与界面一起在下一刀，见 §13。
+> 状态：**前三刀已落地**（来源边车 + 使用记录 + 确定性执行器 + 近重复保守合并）。
+> 模型润色/界面在下一刀，见 §13。
 > 相关：[retrospect.md](../../ada_go/docs/retrospect.md)（技能生成）、
 > [tool-skill-helper.md](../../ada_go/docs/tool-skill-helper.md)（技能读取/扫描）、
 > [team-leader-watch.md](team-leader-watch.md)（宿主内常驻循环的同类形态）。
@@ -149,6 +149,9 @@
   - 新技能边车记录 `mergedFrom: [ids]`，`usageCount` 取各源最大值；
 - 源技能全部 archive，报告里给出「合并到哪个 id、归档了哪些」。
 
+当前实现顺序：完全相同的直接去重归档；近重复（Jaccard ≥0.80）先做保守合并
+（保留者吸收源独有步骤、源归档），模型润色合并文案留到后续。
+
 ### 7.2 可自动归档/删除
 
 | 情况 | 动作 |
@@ -233,7 +236,8 @@
 | 使用记录 `skill.touch`（`skill_show` 成功后回填 usageCount/lastUsedAt） | ✅ | `internal/bot/skill_host.go`、`skill-helper` |
 | 确定性执行器：完全相同保留一个、其余归档 | ✅ | `skill_audit.go` `applySkillAuditActions` |
 | 过期归档、`.archive` 恢复、30 天保留期清理 | ✅ | `archiveSkill`、`RestoreSkillArchive`、`purgeSkillArchives` |
-| 模型判定的语义合并（近重复/碎片）与界面 | ⏳ 下一刀 | — |
+| 近重复保守合并：保留者吸收源独有步骤，源归档，`mergedFrom` 记录 | ✅ | `mergeSkillInto` |
+| 模型润色合并结果与界面（设置页/归档区） | ⏳ 下一刀 | — |
 
 配置：`ADA_SKILL_AUDIT=off`、`ADA_SKILL_AUDIT_INTERVAL`（默认 `168h`）、
 `ADA_SKILL_AUDIT_STALE`（默认 `4320h`）、`ADA_SKILL_AUDIT_APPLY=off`（只写报告）、

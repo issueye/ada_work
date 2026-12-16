@@ -534,6 +534,31 @@ func (a *App) applySkillAuditActions(botID int, report SkillAuditReport, now tim
 					Reason: "与 " + keeper + " 内容完全相同",
 				})
 			}
+		case SkillAuditNearDuplicate:
+			// 保守合并:把对方独有的步骤并进保留者,再归档对方;不丢任何源内容。
+			keeper := pickSkillKeeper(f.IDs, entries)
+			for _, id := range f.IDs {
+				if id == keeper {
+					continue
+				}
+				archive, merged, err := a.mergeSkillInto(botID, keeper, id, entries, now)
+				if err != nil {
+					skipped = append(skipped, "合并 "+id+" → "+keeper+" 失败: "+err.Error())
+					continue
+				}
+				if !merged {
+					// 没有独有内容:与完全相同等价,只归档。
+					archive, err = a.archiveSkill(botID, id, now)
+					if err != nil {
+						skipped = append(skipped, "归档 "+id+" 失败: "+err.Error())
+						continue
+					}
+				}
+				actions = append(actions, SkillAuditAction{
+					Kind: "merge", ID: id, Kept: keeper, Archive: archive,
+					Reason: "近重复,合并独有步骤后归档源技能",
+				})
+			}
 		case SkillAuditStale:
 			id := f.IDs[0]
 			archive, err := a.archiveSkill(botID, id, now)
@@ -547,6 +572,92 @@ func (a *App) applySkillAuditActions(botID int, report SkillAuditReport, now tim
 		}
 	}
 	return actions, skipped
+}
+
+// mergeSkillInto 把 other 的独有步骤并进 keeper,返回归档名与是否真的追加了内容。
+//
+// 只处理「回顾生成、未改、未锁」的两个技能;正文以行为单位去重,合并后保留双方
+// 的全部独有步骤。写 keeper 前先算好新内容,失败时不归档源技能。
+func (a *App) mergeSkillInto(botID int, keeperID, otherID string, entries map[string]SkillAuditEntry, now time.Time) (string, bool, error) {
+	keeperEntry, ok := entries[keeperID]
+	if !ok {
+		return "", false, fmt.Errorf("保留者 %s 不存在", keeperID)
+	}
+	otherEntry, ok := entries[otherID]
+	if !ok {
+		return "", false, fmt.Errorf("源技能 %s 不存在", otherID)
+	}
+	merged, changed := mergeSkillContent(keeperEntry.Body, otherEntry.Body, otherID)
+	if !changed {
+		return "", false, nil
+	}
+	root := a.BotSkillDir(botID)
+	if strings.TrimSpace(root) == "" {
+		return "", false, fmt.Errorf("机器人 #%d 没有技能家目录", botID)
+	}
+	keeperDir := filepath.Join(root, keeperID)
+	if err := writeFileAtomic(filepath.Join(keeperDir, "SKILL.md"), []byte(merged)); err != nil {
+		return "", false, fmt.Errorf("写合并结果失败: %w", err)
+	}
+	meta, found, err := ReadSkillMeta(keeperDir)
+	if err != nil || !found {
+		return "", false, fmt.Errorf("保留者缺少来源边车")
+	}
+	meta.ContentHash = SkillContentHash(merged)
+	meta.MergedFrom = append(meta.MergedFrom, otherID)
+	if err := WriteSkillMeta(keeperDir, meta); err != nil {
+		return "", false, err
+	}
+	archive, err := a.archiveSkill(botID, otherID, now)
+	if err != nil {
+		return "", false, err
+	}
+	return archive, true, nil
+}
+
+// mergeSkillContent 以行为单位把 other 的独有步骤追加到 keeper;不改 frontmatter。
+// 只追加「非空、非标题、keeper 里没有」的行,避免把相同模板重复一遍。
+func mergeSkillContent(keeperRaw, otherRaw, otherID string) (string, bool) {
+	keeperBody := stripSkillFrontmatter(keeperRaw)
+	otherBody := stripSkillFrontmatter(otherRaw)
+	known := map[string]bool{}
+	for _, line := range strings.Split(keeperBody, "\n") {
+		if key := normalizeSkillLine(line); key != "" {
+			known[key] = true
+		}
+	}
+	var unique []string
+	for _, line := range strings.Split(otherBody, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		key := normalizeSkillLine(line)
+		if key == "" || known[key] {
+			continue
+		}
+		known[key] = true
+		unique = append(unique, trimmed)
+	}
+	if len(unique) == 0 {
+		return keeperRaw, false
+	}
+	var b strings.Builder
+	b.WriteString(strings.TrimRight(keeperRaw, "\n"))
+	b.WriteString("\n\n## 自检合并补充\n\n")
+	b.WriteString("（由技能 " + otherID + " 合并，保留独有步骤）\n\n")
+	for _, line := range unique {
+		if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") || strings.HasPrefix(line, "1.") || strings.HasPrefix(line, "2.") {
+			b.WriteString(line + "\n")
+			continue
+		}
+		b.WriteString("- " + line + "\n")
+	}
+	return b.String(), true
+}
+
+func normalizeSkillLine(line string) string {
+	return strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "-*0123456789.、 "))
 }
 
 // pickSkillKeeper 在完全相同的组里选保留者:创建最早、使用最多、id 字典序最小。
