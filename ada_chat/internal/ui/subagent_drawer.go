@@ -136,12 +136,12 @@ func (u *UI) subagentDrawerBody(c *mui.Context, tk *theme.Tokens, d subagentDeta
 
 	mui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		if d.Subagent.Description != "" {
-			mui.Row(c).Padding(8, 16, 0, 16).Children(func() {
+			mui.Row(c).Padding(spaceLG, space2XL, 0, space2XL).Children(func() {
 				mui.Text(c, d.Subagent.Description).FontSize(12).TextColor(tk.TextTertiary)
 			})
 		}
 		if len(msgs) == 0 {
-			mui.Row(c).Grow(1).Basis(0).Padding(16, 16).Gap(8).AlignItems(mui.Center).Children(func() {
+			mui.Row(c).Grow(1).Basis(0).Padding(space2XL, space2XL).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 				if subagentRunning(d) {
 					feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
 				}
@@ -165,19 +165,19 @@ func (u *UI) subagentDrawerBody(c *mui.Context, tk *theme.Tokens, d subagentDeta
 			mui.List(c, &u.subagentList, len(msgs), func(i int) {
 				u.messageRow(c, tk, msgs[i], view)
 			}).Grow(1).Basis(0).MinHeight(0).Width(conversationWidth).MaxWidthPercent(100).
-				Padding(12, 16, 10, 16).Gap(4)
+				Padding(spaceXL, space2XL, space10, space2XL).Gap(spaceSM)
 		}
 
 		mui.Box(c).Height(1).Background(tk.BorderSecondary)
-		mui.Row(c).Shrink(0).Padding(8, 16, 12, 16).Children(func() {
-			box := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth().Padding(9, 12)
+		mui.Row(c).Shrink(0).Padding(spaceLG, space2XL, spaceXL, space2XL).Children(func() {
+			box := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth().Padding(spaceLG, spaceXL)
 			box.Background(tk.BgContainer)
 			box.Children(func() {
-				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+				mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 					mui.Icon(c, lucide.Lock()).FontSize(13).TextColor(tk.TextTertiary)
 					mui.Text(c, "只读视图 · 不能在此发消息").FontSize(12).TextColor(tk.TextTertiary)
 					mui.Spacer(c)
-					mui.Text(c, "需要追加信息请在主对话重新委派").FontSize(11).TextColor(tk.TextTertiary)
+					mui.Text(c, "需要追加信息请在主对话重新委派").FontSize(fontCaption).TextColor(tk.TextTertiary)
 				})
 			})
 		})

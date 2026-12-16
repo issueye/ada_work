@@ -24,7 +24,7 @@ func (u *UI) hasPluginSlot(slot string) bool {
 
 // pluginSettingsPane 是设置页的「插件」页签:插件自己决定内容(只读宿主能力)。
 func (u *UI) pluginSettingsPane(c *mui.Context) {
-	mui.Column(c).Gap(10).Children(func() {
+	mui.Column(c).Gap(space10).Children(func() {
 		display.Text(c, "插件通过 host.* 服务读取会话与设置;能力白名单由 plugin.json 决定。",
 			display.TextProps{Type: display.TextSecondary, FontSize: 12})
 		u.pluginSlot(c, plugin.SlotSettingsTab)
@@ -48,11 +48,11 @@ func (u *UI) pluginPage(c *mui.Context) bool {
 	if tk.Dark {
 		edge = tk.BorderSecondary
 	}
-	mui.Column(c).Grow(1).Basis(0).MinWidth(0).Margin(0, 8, 8, 8).
+	mui.Column(c).Grow(1).Basis(0).MinWidth(0).Margin(0, spaceLG, spaceLG, spaceLG).
 		Radius(tk.BorderRadiusLG).Background(tk.BgContainer).Border(1, edge).Clip().
 		Children(func() {
 			// 返回栏只属于宿主:它不依赖插件是否记得画退出按钮。
-			mui.Row(c).Height(36).Shrink(0).Padding(0, 8).Gap(6).
+			mui.Row(c).Height(36).Shrink(0).Padding(0, spaceLG).Gap(spaceMD).
 				AlignItems(mui.Center).Children(func() {
 				if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.Plugins.ClosePage()
@@ -90,7 +90,7 @@ func (u *UI) pluginDrawer(c *mui.Context) {
 		panel.Border(1, tk.BorderSecondary)
 		panel.Shadow(-6, 0, 16, 0, mui.RGBA(0, 0, 0, 0.08))
 		panel.Children(func() {
-			mui.Row(c).Height(36).Shrink(0).Padding(0, 10).Gap(6).
+			mui.Row(c).Height(36).Shrink(0).Padding(0, space10).Gap(spaceMD).
 				AlignItems(mui.Center).Children(func() {
 				display.Text(c, owner, display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 				mui.Row(c).Grow(1).Basis(0).Children(func() {})
@@ -101,7 +101,7 @@ func (u *UI) pluginDrawer(c *mui.Context) {
 				}
 			})
 			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-			mui.Column(c).Grow(1).Basis(0).MinHeight(0).Padding(10).Children(func() {
+			mui.Column(c).Grow(1).Basis(0).MinHeight(0).Padding(space10).Children(func() {
 				u.pluginSlot(c, plugins.SlotDrawerRight)
 			})
 		})

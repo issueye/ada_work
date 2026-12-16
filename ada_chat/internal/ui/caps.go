@@ -92,10 +92,10 @@ func (u *UI) capsDrawer(c *mui.Context) {
 
 // capsDrawerHeader 是抽屉顶部:标题与三个能力动作,最后是关闭按钮。
 func (u *UI) capsDrawerHeader(c *mui.Context, tk *theme.Tokens) {
-	mui.Row(c).Height(38).Shrink(0).Padding(6, 8, 6, 10).Gap(6).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Height(38).Shrink(0).Padding(spaceMD, spaceLG, spaceMD, space10).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 		mui.Icon(c, lucide.Boxes()).FontSize(14).TextColor(tk.TextSecondary)
 		mui.Text(c, "能力").FontSize(12).FontWeight(600).TextColor(tk.TextSecondary)
-		mui.Text(c, "工具 · 技能 · 插件").FontSize(11).TextColor(tk.TextTertiary)
+		mui.Text(c, "工具 · 技能 · 插件").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		mui.Spacer(c)
 		u.sidebarIconButton(c, tk, lucide.RefreshCw(), "重新扫描技能", false, u.App.InvalidateSkills)
 		u.sidebarIconButton(c, tk, lucide.ShieldCheck(), "技能自检", false, u.openSkillAuditDialog)
@@ -112,7 +112,7 @@ func (u *UI) capsDrawerHeader(c *mui.Context, tk *theme.Tokens) {
 // 把下面两个类目顶到看不见的位置。
 func (u *UI) capsDrawerBody(c *mui.Context, tk *theme.Tokens) {
 	mui.Scroll(c).Grow(1).Basis(0).Children(func() {
-		mui.Column(c).Padding(12, 14, 14, 16).Gap(16).Children(func() {
+		mui.Column(c).Padding(spaceXL, space2XL, space2XL, space2XL).Gap(space2XL).Children(func() {
 			if u.hasPluginSlot(plugin.SlotPanelRight) {
 				u.pluginSlot(c, plugin.SlotPanelRight)
 			}
@@ -165,9 +165,9 @@ type capItem struct {
 // 标题行本身是开关:点一下收起该类目的明细,再点展开。
 func (u *UI) capsSection(c *mui.Context, tk *theme.Tokens, key, label string, icon *mui.SVG, count int, items []capItem, hint, empty string) {
 	open := u.capsSectionOpen(key)
-	mui.Column(c).Gap(6).Children(func() {
-		head := mui.ButtonBase(c).Label(label).Row().FillWidth().Gap(6).AlignItems(mui.Center).
-			Padding(2, 4, 2, 2).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
+	mui.Column(c).Gap(spaceMD).Children(func() {
+		head := mui.ButtonBase(c).Label(label).Row().FillWidth().Gap(spaceMD).AlignItems(mui.Center).
+			Padding(spaceXS, spaceSM, spaceXS, spaceXS).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
 		if head.Hovered() {
 			head.Background(tk.FillTertiary)
 		}
@@ -179,7 +179,7 @@ func (u *UI) capsSection(c *mui.Context, tk *theme.Tokens, key, label string, ic
 			if count >= 0 {
 				counter = strconv.Itoa(count)
 			}
-			display.Text(c, counter, display.TextProps{FontSize: 11, Strong: count > 0})
+			display.Text(c, counter, display.TextProps{FontSize: fontCaption, Strong: count > 0})
 			// 没有明细可折时不给箭头:点了也不会有变化。
 			if len(items) > 0 {
 				chevron := mui.Icon(c, lucide.ChevronDown()).FontSize(12).TextColor(tk.TextTertiary)
@@ -203,7 +203,7 @@ func (u *UI) capsSection(c *mui.Context, tk *theme.Tokens, key, label string, ic
 		case !*open:
 			// 收起:只留标题行与数量,不发灰也不占位。
 		default:
-			mui.Column(c).Gap(7).Padding(0, 2, 6, 0).Children(func() {
+			mui.Column(c).Gap(spaceLG).Padding(0, spaceXS, spaceMD, 0).Children(func() {
 				for _, it := range items {
 					u.capsItem(c, tk, it)
 				}
@@ -214,11 +214,11 @@ func (u *UI) capsSection(c *mui.Context, tk *theme.Tokens, key, label string, ic
 
 // capsItem 画一条能力:名字、说明与查看明细/锁定动作。
 func (u *UI) capsItem(c *mui.Context, tk *theme.Tokens, it capItem) {
-	mui.Row(c).Gap(4).AlignItems(mui.Center).Children(func() {
-		mui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
+	mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+		mui.Column(c).Gap(spaceXS).Grow(1).MinWidth(0).Children(func() {
 			mui.Text(c, it.Name).FontSize(12).TextColor(tk.Text).SingleLine()
 			if it.Desc != "" {
-				display.Text(c, it.Desc, display.TextProps{Type: display.TextSecondary, FontSize: 11, Rows: 2})
+				display.Text(c, it.Desc, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 2})
 			}
 		})
 		if it.SkillID != "" && it.HasMeta {
@@ -246,7 +246,7 @@ func (u *UI) capsItem(c *mui.Context, tk *theme.Tokens, it capItem) {
 
 // capsNote 是抽屉里的辅助说明。
 func (u *UI) capsNote(c *mui.Context, tk *theme.Tokens, text string) {
-	mui.Text(c, text).FontSize(11).LineHeight(1.45).TextColor(tk.TextTertiary)
+	mui.Text(c, text).FontSize(fontCaption).LineHeight(1.45).TextColor(tk.TextTertiary)
 }
 
 // capsSectionOpen 返回某个类目的展开状态;类目默认展开，整抽屉由标题按钮打开后才展示。
@@ -267,17 +267,17 @@ func (u *UI) capsSectionOpen(key string) *bool {
 func (u *UI) capsDetailView(c *mui.Context, tk *theme.Tokens, key string) {
 	bot := u.botForSession(u.App.Current())
 	mui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-		mui.Row(c).Height(38).Shrink(0).Padding(0, 10, 0, 12).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Height(38).Shrink(0).Padding(0, space10, 0, spaceXL).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			if action.Button(c, "← 返回能力列表", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.capsDetail = ""
 				c.Invalidate()
 				return
 			}
-			mui.Text(c, "能力明细").FontSize(11).TextColor(tk.TextTertiary)
+			mui.Text(c, "能力明细").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		})
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 		mui.Scroll(c).Grow(1).Basis(0).Children(func() {
-			mui.Column(c).Padding(12, 16, 16, 16).Gap(12).Children(func() {
+			mui.Column(c).Padding(spaceXL, space2XL, space2XL, space2XL).Gap(spaceXL).Children(func() {
 				switch {
 				case strings.HasPrefix(key, "tool:"):
 					u.capToolDetail(c, tk, bot, strings.TrimPrefix(key, "tool:"))
@@ -301,10 +301,10 @@ func (u *UI) capsDetailView(c *mui.Context, tk *theme.Tokens, key string) {
 
 // capDetailHeading 是明细页的标题区：名字 + 类型/说明副标题。
 func capDetailHeading(c *mui.Context, tk *theme.Tokens, name, subtitle string) {
-	mui.Column(c).Gap(2).Children(func() {
+	mui.Column(c).Gap(spaceXS).Children(func() {
 		mui.Text(c, name).FontSize(17).FontWeight(600).TextColor(tk.Text)
 		if subtitle != "" {
-			mui.Text(c, subtitle).FontSize(11).TextColor(tk.TextTertiary)
+			mui.Text(c, subtitle).FontSize(fontCaption).TextColor(tk.TextTertiary)
 		}
 	})
 }
@@ -314,8 +314,8 @@ func capDetailRow(c *mui.Context, tk *theme.Tokens, label, value string) {
 	if strings.TrimSpace(value) == "" {
 		return
 	}
-	mui.Column(c).Gap(1).Children(func() {
-		mui.Text(c, label).FontSize(11).TextColor(tk.TextTertiary)
+	mui.Column(c).Gap(spaceXS).Children(func() {
+		mui.Text(c, label).FontSize(fontCaption).TextColor(tk.TextTertiary)
 		mui.Text(c, value).FontSize(12).TextColor(tk.Text).LineHeight(1.5)
 	})
 }
@@ -375,7 +375,7 @@ func (u *UI) capToolDetail(c *mui.Context, tk *theme.Tokens, bot *app.Bot, name 
 		}
 		return
 	}
-	mui.Text(c, "参数").FontSize(11).TextColor(tk.TextTertiary)
+	mui.Text(c, "参数").FontSize(fontCaption).TextColor(tk.TextTertiary)
 	names := make([]string, 0, len(props))
 	for name := range props {
 		names = append(names, name)
@@ -391,10 +391,10 @@ func (u *UI) capToolDetail(c *mui.Context, tk *theme.Tokens, bot *app.Bot, name 
 			title += " · " + typ
 		}
 		desc := capSchemaString(meta["description"])
-		mui.Column(c).Gap(2).Padding(8, 10).Radius(tk.BorderRadiusSM).Background(tk.FillTertiary).Children(func() {
+		mui.Column(c).Gap(spaceXS).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).Background(tk.FillTertiary).Children(func() {
 			mui.Text(c, title).FontSize(12).FontWeight(500).TextColor(tk.Text)
 			if desc != "" {
-				mui.Text(c, desc).FontSize(11).TextColor(tk.TextSecondary).LineHeight(1.45)
+				mui.Text(c, desc).FontSize(fontCaption).TextColor(tk.TextSecondary).LineHeight(1.45)
 			}
 		})
 	}
@@ -472,8 +472,8 @@ func (u *UI) capSkillDetail(c *mui.Context, tk *theme.Tokens, bot *app.Bot, scop
 		}
 	}
 	capDetailRow(c, tk, "目录", detail.Dir)
-	mui.Column(c).Gap(2).Children(func() {
-		mui.Text(c, "SKILL.md 正文").FontSize(11).TextColor(tk.TextTertiary)
+	mui.Column(c).Gap(spaceXS).Children(func() {
+		mui.Text(c, "SKILL.md 正文").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		if strings.TrimSpace(detail.Body) == "" {
 			u.capsNote(c, tk, "(没有正文)")
 		} else {

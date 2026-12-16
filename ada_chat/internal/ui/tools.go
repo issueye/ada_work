@@ -143,7 +143,7 @@ func ToolParamLineForTest(call *app.ToolCall) string { return toolParamLine(call
 // 也走无边框样式,避免每次调用都在对话里砸出一个方块。
 func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *app.ToolCall, readOnly bool) {
 	p := mui.CollapsibleBase(c.Key(toolKey(call)), &call.Open)
-	tr := p.Trigger.Label(call.Name).Row().FillWidth().AlignSelf(mui.Stretch).Padding(2, processPadX).Gap(processGap).
+	tr := p.Trigger.Label(call.Name).Row().FillWidth().AlignSelf(mui.Stretch).Padding(spaceXS, processPadX).Gap(processGap).
 		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
 	hovered := tr.Hovered()
 	if hovered {
@@ -156,14 +156,14 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 		// 参数平铺在工具名后面(DSH 的形态):它是最能说明「这次干了什么」的信息,
 		// 不该只在展开后才看得到。占满剩余宽度,放不下时由 SingleLine 收成省略号。
 		if param := toolParamLine(call); param != "" {
-			mui.Text(c, param).FontSize(11).TextColor(tk.TextTertiary).AlignSelf(mui.Center).
+			mui.Text(c, param).FontSize(fontCaption).TextColor(tk.TextTertiary).AlignSelf(mui.Center).
 				SingleLine().Grow(1).Shrink(1).Basis(0).MinWidth(0)
 		}
 		// 不再留 Spacer:参数占满剩余宽度,状态与耗时自然落到行尾;
 		// 两者都 Grow 时会把空档对半分,长参数反而更早被截断。
 		toolStatus(c, tk, call)
 		if took := toolTook(call); took != "" {
-			mui.Text(c, took).FontSize(11).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
+			mui.Text(c, took).FontSize(fontCaption).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
 		}
 	})
 	p.Panel(func() {
@@ -173,8 +173,8 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 		card.Children(func() {
 			// 内容限高并在内部滚动:工具结果可能是整页 HTML,不能让卡片顶穿整条对话。
 			mui.Scroll(c).MaxHeight(320).MaxWidthPercent(100).Children(func() {
-				mui.Column(c).Padding(8, 10, 10, 10).Gap(6).Children(func() {
-					mui.Text(c, "参数").FontSize(11).FontWeight(600).TextColor(tk.TextTertiary)
+				mui.Column(c).Padding(spaceLG, space10, space10, space10).Gap(spaceMD).Children(func() {
+					mui.Text(c, "参数").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary)
 					// 参数可能是很长的单行 JSON:用可折行的代码块,避免只看到前半截。
 					code.Highlighter(c, call.Args, code.HighlighterProps{
 						Language: "json", Variant: code.Borderless, HideLanguage: true,
@@ -196,11 +196,11 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 						// 长任务的运行期摘要(例如子代理的步数/工具数)直接显示出来,
 						// 用户不展开抽屉也能看到进展。
 						if text := strings.TrimSpace(call.Result); text != "" {
-							mui.Text(c, text).FontSize(11).TextColor(tk.TextSecondary).SingleLine()
+							mui.Text(c, text).FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
 						}
 						return
 					}
-					mui.Text(c, "结果").FontSize(11).FontWeight(600).TextColor(tk.TextTertiary).Margin(4, 0, 0, 0)
+					mui.Text(c, "结果").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary).Margin(spaceSM, 0, 0, 0)
 					if call.State == app.ToolFailed {
 						feedback.Alert(c, "工具没有跑完", feedback.AlertProps{
 							Type: feedback.Error, Variant: feedback.Plain, Description: call.Result, Selectable: true,
@@ -220,11 +220,11 @@ func toolStatus(c *mui.Context, tk *theme.Tokens, call *app.ToolCall) {
 	case app.ToolRunning:
 		// Spin 自带 AlignSelf(Start);在居中行里要改回 Center,否则会和文字错位。
 		feedback.Spin(c, feedback.SpinProps{CustomSize: 11}, nil).AlignSelf(mui.Center)
-		mui.Text(c, "运行中").FontSize(11).TextColor(tk.TextSecondary)
+		mui.Text(c, "运行中").FontSize(fontCaption).TextColor(tk.TextSecondary)
 	case app.ToolFailed:
-		mui.Text(c, "失败").FontSize(11).TextColor(tk.Error)
+		mui.Text(c, "失败").FontSize(fontCaption).TextColor(tk.Error)
 	default:
-		mui.Text(c, "已完成").FontSize(11).TextColor(tk.TextTertiary)
+		mui.Text(c, "已完成").FontSize(fontCaption).TextColor(tk.TextTertiary)
 	}
 }
 

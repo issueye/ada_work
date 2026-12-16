@@ -21,39 +21,39 @@ import (
 
 func (u *UI) providerManager(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	mui.Column(c).Gap(8).Children(func() {
+	mui.Column(c).Gap(spaceLG).Children(func() {
 		mui.Row(c).Gap(0).MinHeight(430).AlignItems(mui.Stretch).Children(func() {
 			u.providerSidebar(c, tk)
-			mui.Column(c).Grow(1).Basis(0).Padding(0, 0, 0, 4).Children(func() {
+			mui.Column(c).Grow(1).Basis(0).Padding(0, 0, 0, spaceSM).Children(func() {
 				u.providerDetail(c, tk)
 			})
 		})
 		if u.providerErr != "" {
-			mui.Text(c, u.providerErr).FontSize(11).TextColor(tk.Error)
+			mui.Text(c, u.providerErr).FontSize(fontCaption).TextColor(tk.Error)
 		}
 	})
 }
 
 func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens) {
-	mui.Column(c).Width(236).Shrink(0).Padding(0, 12, 0, 0).Gap(6).Children(func() {
-		mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+	mui.Column(c).Width(236).Shrink(0).Padding(0, spaceXL, 0, 0).Gap(spaceMD).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 			mui.Text(c, "供应商").FontSize(13).FontWeight(600).TextColor(tk.Text)
 			mui.Spacer(c)
 			if action.ActionIcon(c, lucide.Plus(), small("添加供应商")).Clicked() {
 				u.addProviderDraft()
 			}
 		})
-		mui.Column(c).Gap(2).AlignItems(mui.Stretch).Children(func() {
+		mui.Column(c).Gap(spaceXS).AlignItems(mui.Stretch).Children(func() {
 			for i := range u.providerList {
 				i := i
 				p := u.providerList[i]
-				mui.Row(c).Gap(4).AlignItems(mui.Center).Children(func() {
+				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 					name := p.Name
 					if name == "" {
 						name = "未命名供应商"
 					}
-					row := mui.ButtonBase(c).Label(name).Row().Gap(6).AlignItems(mui.Center).
-						Grow(1).Basis(0).MinWidth(0).Padding(6, 8).Radius(tk.BorderRadiusSM).
+					row := mui.ButtonBase(c).Label(name).Row().Gap(spaceMD).AlignItems(mui.Center).
+						Grow(1).Basis(0).MinWidth(0).Padding(spaceMD, spaceLG).Radius(tk.BorderRadiusSM).
 						Justify(mui.Start).Cursor(mui.CursorPointer)
 					if i == u.providerIdx {
 						row.Background(tk.FillSecondary)
@@ -63,7 +63,7 @@ func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens) {
 					row.Children(func() {
 						mui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(mui.Start).Children(func() {
 							mui.Text(c, name).FontSize(13).TextColor(tk.Text).SingleLine().TextAlign(mui.Start)
-							display.Text(c, providerSubtitle(p), display.TextProps{Type: display.TextSecondary, FontSize: 11}).
+							display.Text(c, providerSubtitle(p), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption}).
 								SingleLine().TextAlign(mui.Start)
 						})
 					})
@@ -117,9 +117,9 @@ func (u *UI) providerDetail(c *mui.Context, tk *theme.Tokens) {
 }
 
 func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider) {
-	mui.Column(c).Gap(10).Padding(2, 2, 0, 0).Children(func() {
-		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, "编辑供应商信息;保存后,新启动的机器人进程才使用它").FontSize(11).TextColor(tk.TextTertiary)
+	mui.Column(c).Gap(space10).Padding(spaceXS, spaceXS, 0, 0).Children(func() {
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+			hintTip(c, tk, "编辑供应商信息；保存后，新启动的机器人进程才会使用它。")
 			mui.Spacer(c)
 			if action.Button(c, "删除供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.providerDeleteUp = true
@@ -130,7 +130,7 @@ func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider)
 				Variant: field.InputOutlined, Placeholder: "例如：DeepSeek",
 			}).Label("名称")
 		})
-		botField(c, tk, "类型", false, "跟随 preset 时由 agent.preset.json 决定", func() {
+		botField(c, tk, "类型", false, "跟随 preset 时由 agent.preset.json 决定；Replay 使用 preset 里的离线脚本，不会访问网络。", func() {
 			field.Select(c, &p.Kind, field.SelectProps{
 				Variant: field.InputOutlined,
 				Options: []field.SelectOption{
@@ -149,12 +149,8 @@ func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider)
 			botField(c, tk, "API Key", false, "保存在本机 config.json;留空时读 ADA_LLM_API_KEY", func() {
 				u.apiKeyInput(c, &p.APIKey)
 			})
-		} else {
-			display.Text(c, "Replay 使用 preset 里的离线脚本,不会访问网络。", display.TextProps{
-				Type: display.TextSecondary, FontSize: 12,
-			})
 		}
-		mui.Row(c).Gap(8).Children(func() {
+		mui.Row(c).Gap(spaceLG).Children(func() {
 			if p.ID == u.providerActive {
 				display.Tag(c, "当前供应商", display.TagProps{Variant: display.TagOutlined, Color: display.TagGreen, Size: theme.Small})
 			} else if action.Button(c, "设为当前供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
@@ -167,21 +163,21 @@ func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider)
 func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provider) {
 	remove := -1
 	edit := -1
-	mui.Column(c).Gap(8).Padding(2, 2, 0, 0).Children(func() {
-		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, "模型列表:每个模型可以带上下文长度、最大输出、摘要阈值与思考级别").FontSize(11).TextColor(tk.TextTertiary)
+	mui.Column(c).Gap(spaceLG).Padding(spaceXS, spaceXS, 0, 0).Children(func() {
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+			hintTip(c, tk, "模型列表：每个模型可以带上下文长度、最大输出、摘要阈值与思考级别。")
 			mui.Spacer(c)
 			if action.Button(c, "添加模型", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.openModelEditor(-1)
 			}
 		})
-		mui.Column(c).Gap(2).AlignItems(mui.Stretch).Children(func() {
+		mui.Column(c).Gap(spaceXS).AlignItems(mui.Stretch).Children(func() {
 			for i := range p.Models {
 				i := i
 				m := p.Models[i]
-				mui.Row(c).Gap(4).AlignItems(mui.Center).Children(func() {
-					row := mui.ButtonBase(c).Label(m.ID).Row().Gap(8).AlignItems(mui.Center).
-						Grow(1).Basis(0).MinWidth(0).Padding(6, 8).Radius(tk.BorderRadiusSM).
+				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+					row := mui.ButtonBase(c).Label(m.ID).Row().Gap(spaceLG).AlignItems(mui.Center).
+						Grow(1).Basis(0).MinWidth(0).Padding(spaceMD, spaceLG).Radius(tk.BorderRadiusSM).
 						Justify(mui.Start).Cursor(mui.CursorPointer)
 					if row.Hovered() {
 						row.Background(tk.FillTertiary)
@@ -193,7 +189,7 @@ func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provide
 								title = "未命名模型"
 							}
 							mui.Text(c, title).FontSize(13).TextColor(tk.Text).SingleLine().TextAlign(mui.Start)
-							display.Text(c, modelSummary(m), display.TextProps{Type: display.TextSecondary, FontSize: 11}).
+							display.Text(c, modelSummary(m), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption}).
 								SingleLine().TextAlign(mui.Start)
 						})
 					})
@@ -275,11 +271,11 @@ func intText(n int) string {
 }
 
 func (u *UI) modelEditorCard(c *mui.Context, tk *theme.Tokens, p *app.Provider) {
-	mui.Column(c).Gap(8).Padding(8).Radius(tk.BorderRadiusSM).Background(tk.FillTertiary).Children(func() {
+	mui.Column(c).Gap(spaceLG).Padding(spaceLG).Radius(tk.BorderRadiusSM).Background(tk.FillTertiary).Children(func() {
 		label := func(text string) {
-			mui.Text(c, text).FontSize(11).TextColor(tk.TextTertiary)
+			mui.Text(c, text).FontSize(fontCaption).TextColor(tk.TextTertiary)
 		}
-		mui.Row(c).Gap(8).AlignItems(mui.Stretch).Children(func() {
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Stretch).Children(func() {
 			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				label("模型 ID")
 				field.Input(c, &u.modelID, field.InputProps{
@@ -305,11 +301,14 @@ func (u *UI) modelEditorCard(c *mui.Context, tk *theme.Tokens, p *app.Provider) 
 				}).Label("摘要阈值")
 			})
 		})
-		mui.Column(c).Gap(4).Children(func() {
-			label("思考级别(点标签选中,× 移除;也可新增自定义标签)")
+		mui.Column(c).Gap(spaceSM).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+				label("思考级别")
+				hintTip(c, tk, "点标签选中，× 移除；也可在下方新增自定义标签。")
+			})
 			before := u.modelThinking
 			removeTag := ""
-			mui.Row(c).Gap(6).AlignItems(mui.Center).Wrap().Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Wrap().Children(func() {
 				for _, tag := range u.providerTags {
 					tag := tag
 					props := display.TagProps{
@@ -333,7 +332,7 @@ func (u *UI) modelEditorCard(c *mui.Context, tk *theme.Tokens, p *app.Provider) 
 				}
 				u.removeThinkingTag(removeTag)
 			}
-			mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				mui.Column(c).Width(160).Children(func() {
 					field.Input(c, &u.newTag, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "新标签,如 minimal",
@@ -345,9 +344,9 @@ func (u *UI) modelEditorCard(c *mui.Context, tk *theme.Tokens, p *app.Provider) 
 			})
 		})
 		if u.modelErr != "" {
-			mui.Text(c, u.modelErr).FontSize(11).TextColor(tk.Error)
+			mui.Text(c, u.modelErr).FontSize(fontCaption).TextColor(tk.Error)
 		}
-		mui.Row(c).Gap(8).Children(func() {
+		mui.Row(c).Gap(spaceLG).Children(func() {
 			if action.Button(c, "保存模型", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.commitModel(p)
 			}

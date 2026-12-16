@@ -87,7 +87,7 @@ func (u *UI) pluginTray(c *mui.Context, tk *theme.Tokens) {
 				u.pluginTrayHeader(c, tk, len(list))
 				mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 				mui.Scroll(c).Grow(1).Basis(0).Children(func() {
-					mui.Column(c).Padding(10).Gap(12).Children(func() {
+					mui.Column(c).Padding(space10).Gap(spaceXL).Children(func() {
 						u.pluginTrayGrid(c, tk, list)
 						// 显式声明了「侧栏入口」的插件仍按原样贡献自己的行:
 						// 那是插件自绘的组件,不是这里能代替的图标。
@@ -112,10 +112,10 @@ func (u *UI) pluginTray(c *mui.Context, tk *theme.Tokens) {
 
 // pluginTrayHeader 是抽屉顶部:标题、数量、关闭。
 func (u *UI) pluginTrayHeader(c *mui.Context, tk *theme.Tokens, n int) {
-	mui.Row(c).Height(36).Shrink(0).Padding(0, 10).Gap(6).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Height(36).Shrink(0).Padding(0, space10).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 		mui.Icon(c, lucide.Puzzle()).FontSize(15).TextColor(tk.TextSecondary)
 		mui.Text(c, "插件").FontSize(13).FontWeight(600).TextColor(tk.Text)
-		mui.Text(c, strconv.Itoa(n)).FontSize(11).TextColor(tk.TextTertiary)
+		mui.Text(c, strconv.Itoa(n)).FontSize(fontCaption).TextColor(tk.TextTertiary)
 		mui.Spacer(c)
 		if action.ActionIcon(c, lucide.X(), action.ActionIconProps{Size: theme.Small, Title: "关闭插件面板"}).Clicked() {
 			u.pluginTrayUp = false
@@ -127,26 +127,26 @@ func (u *UI) pluginTrayHeader(c *mui.Context, tk *theme.Tokens, n int) {
 // pluginTrayGrid 是图标栅格:一个插件一块,点进去。
 func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.PluginInfo) {
 	if len(list) == 0 {
-		mui.Column(c).Padding(8, 4).Gap(4).Children(func() {
+		mui.Column(c).Padding(spaceLG, spaceSM).Gap(spaceSM).Children(func() {
 			display.Text(c, "没有装载插件。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
 			display.Text(c, "在下面的「插件列表」里查看可用插件与启停状态。",
-				display.TextProps{Type: display.TextSecondary, FontSize: 11})
+				display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		})
 		return
 	}
-	mui.Row(c).Wrap().Gap(8).Children(func() {
+	mui.Row(c).Wrap().Gap(spaceLG).Children(func() {
 		for _, p := range list {
 			p := p
 			tile := mui.ButtonBase(c).Label("打开插件 "+p.Name).Column().
-				Gap(6).AlignItems(mui.Center).Width(pluginTrayTileWidth).
-				Padding(6, 2, 6, 2).Radius(tk.BorderRadius).Cursor(mui.CursorPointer)
+				Gap(spaceMD).AlignItems(mui.Center).Width(pluginTrayTileWidth).
+				Padding(spaceMD, spaceXS, spaceMD, spaceXS).Radius(tk.BorderRadius).Cursor(mui.CursorPointer)
 			if tile.Hovered() {
 				tile.Background(tk.FillTertiary)
 			}
 			tile.Children(func() {
-				// 名称决定颜色:同一个插件每次都是同一块色,不需要给它配图标。
-				display.Avatar(c, p.Name, display.AvatarProps{Size: 40})
-				mui.Text(c, p.Name).FontSize(11).TextColor(tk.TextSecondary).
+				// 插件图标与用户/机器人头像同一语言:主色淡底 + 语义线形图标。
+				tonedIcon(c, tk, pluginGlyph(p.ID, p.Name), 40)
+				mui.Text(c, p.Name).FontSize(fontCaption).TextColor(tk.TextSecondary).
 					SingleLine().MaxWidth(pluginTrayTileWidth - 4)
 			})
 			overlay.Tooltip(c, tile, trayTooltip(p), overlay.TooltipProps{})
@@ -159,9 +159,9 @@ func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.Plugin
 
 // pluginTrayFooter 是抽屉底部:通往完整列表(启停、槽位、能力)。
 func (u *UI) pluginTrayFooter(c *mui.Context, tk *theme.Tokens, n int) {
-	mui.Column(c).Shrink(0).Padding(6, 8, 8, 8).Gap(2).Children(func() {
-		row := mui.ButtonBase(c).Label("插件列表").Row().Gap(8).AlignItems(mui.Center).
-			Padding(6, 8, 6, 8).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
+	mui.Column(c).Shrink(0).Padding(spaceMD, spaceLG, spaceLG, spaceLG).Gap(spaceXS).Children(func() {
+		row := mui.ButtonBase(c).Label("插件列表").Row().Gap(spaceLG).AlignItems(mui.Center).
+			Padding(spaceMD, spaceLG, spaceMD, spaceLG).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
 			AlignSelf(mui.Stretch)
 		if row.Hovered() {
 			row.Background(tk.FillTertiary)
@@ -170,14 +170,14 @@ func (u *UI) pluginTrayFooter(c *mui.Context, tk *theme.Tokens, n int) {
 			mui.Icon(c, lucide.ListOrdered()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)
 			mui.Text(c, "插件列表").FontSize(13).TextColor(tk.Text)
 			mui.Spacer(c)
-			mui.Text(c, "启停 / 槽位").FontSize(11).TextColor(tk.TextTertiary)
+			mui.Text(c, "启停 / 槽位").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		})
 		if row.Clicked() {
 			u.openPluginList()
 		}
 		if n == 0 {
 			display.Text(c, "桌面插件在窗口内即时生效;机器人插件下一次启动进程时生效。",
-				display.TextProps{Type: display.TextSecondary, FontSize: 11})
+				display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
 	})
 }
@@ -189,8 +189,8 @@ func (u *UI) pluginTrayButton(c *mui.Context, tk *theme.Tokens) {
 		n = len(u.Plugins.Plugins())
 	}
 	// 与用户行同样的内边距,两行左边缘对齐;Grow 让整行都能点。
-	b := mui.ButtonBase(c).Label("插件").Row().Gap(8).AlignItems(mui.Center).
-		Grow(1).Basis(0).MinWidth(0).MinHeight(28).Padding(4, 4, 4, 6).
+	b := mui.ButtonBase(c).Label("插件").Row().Gap(spaceLG).AlignItems(mui.Center).
+		Grow(1).Basis(0).MinWidth(0).MinHeight(28).Padding(spaceSM, spaceSM, spaceSM, spaceMD).
 		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if u.pluginTrayUp || b.Hovered() {
 		b.Background(tk.FillTertiary)
@@ -198,7 +198,7 @@ func (u *UI) pluginTrayButton(c *mui.Context, tk *theme.Tokens) {
 	b.Children(func() {
 		mui.Icon(c, lucide.Puzzle()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)
 		mui.Text(c, "插件").FontSize(13).TextColor(tk.Text).SingleLine().Grow(1).Basis(0).MinWidth(0)
-		mui.Text(c, strconv.Itoa(n)).FontSize(11).TextColor(tk.TextTertiary)
+		mui.Text(c, strconv.Itoa(n)).FontSize(fontCaption).TextColor(tk.TextTertiary)
 		mui.Icon(c, lucide.ChevronRight()).FontSize(14).TextColor(tk.TextTertiary).Shrink(0)
 	})
 	if b.Clicked() {
@@ -311,9 +311,9 @@ func (u *UI) pluginCustomEntries(c *mui.Context) {
 	if !u.hasPluginSlot(plugin.SlotSidebarItem) {
 		return
 	}
-	mui.Column(c).Gap(2).Children(func() {
-		mui.Row(c).Padding(6, 4, 2, 4).Gap(6).AlignItems(mui.Center).Children(func() {
-			display.Text(c, "插件入口", display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
+	mui.Column(c).Gap(spaceXS).Children(func() {
+		mui.Row(c).Padding(spaceMD, spaceSM, spaceXS, spaceSM).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+			display.Text(c, "插件入口", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 		})
 		u.pluginSlot(c, plugin.SlotSidebarItem)
 	})

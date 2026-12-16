@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 	"ada_chat/internal/memory"
 	"ada_chat/internal/plugins"
 )
@@ -441,10 +442,10 @@ func (u *UI) resetListIfSwitched() {
 func (u *UI) applyTheme(c *mui.Context) {
 	switch u.App.Prefs.Theme {
 	case "light":
-		c.SetTheme(theme.Default().Theme(false))
+		c.SetTheme(design.ConfigFor(u.App.Prefs.Accent).Theme(false))
 	case "dark":
-		c.SetTheme(theme.Default().Theme(true))
+		c.SetTheme(design.ConfigFor(u.App.Prefs.Accent).Theme(true))
 	default:
-		theme.Apply(c)
+		design.ConfigFor(u.App.Prefs.Accent).Apply(c)
 	}
 }

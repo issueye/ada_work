@@ -7,6 +7,7 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
+	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
@@ -24,21 +25,14 @@ func (u *UI) teamSection(c *mui.Context) {
 	if strings.TrimSpace(u.query) != "" {
 		return
 	}
-	mui.Column(c).Gap(2).Children(func() {
-		mui.Row(c).Padding(10, 8, 2, 8).Gap(4).AlignItems(mui.Center).Children(func() {
-			display.Text(c, "项目组", display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
+	mui.Column(c).Gap(spaceXS).Children(func() {
+		mui.Row(c).Padding(space10, spaceLG, spaceXS, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+			display.Text(c, "项目组", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
+			hintTip(c, tk, "把机器人分组，共享工作区并指派任务")
 			mui.Spacer(c)
 			u.sidebarIconButton(c, tk, lucide.Upload(), "导入项目组", false, u.importTeam)
 			u.sidebarIconButton(c, tk, lucide.Plus(), "新建项目组", false, func() { u.openTeamDialog(c) })
 		})
-		if len(u.App.Teams) == 0 {
-			mui.Row(c).Padding(6, 8, 2, 22).Children(func() {
-				display.Text(c, "把机器人分组，共享工作区并指派任务", display.TextProps{
-					Type: display.TextSecondary, FontSize: 11,
-				}).SingleLine()
-			})
-			return
-		}
 		active := 0
 		if s := u.App.Current(); s != nil {
 			active = s.TeamID
@@ -81,8 +75,8 @@ func (u *UI) teamMembers(c *mui.Context, tk *theme.Tokens, t *app.Team) {
 }
 
 func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool) {
-	row := mui.ButtonBase(c).Label(t.Name).Row().Gap(8).AlignItems(mui.Center).
-		Height(32).PaddingX(8).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
+	row := mui.ButtonBase(c).Label(t.Name).Row().Gap(spaceLG).AlignItems(mui.Center).
+		Height(32).PaddingX(spaceLG).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
 		AlignSelf(mui.Stretch)
 	bg := mui.Transparent
 	if active {
@@ -103,7 +97,7 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 		mui.Text(c, t.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().
 			Grow(1).Basis(0).MinWidth(0)
 		display.Text(c, strconv.Itoa(len(t.Members))+" 人", display.TextProps{
-			Type: display.TextSecondary, FontSize: 11,
+			Type: display.TextSecondary, FontSize: fontCaption,
 		})
 		// 折叠按钮与机器人行的「收起会话」同形:行本身打开团队汇总，不是 leader 会话。
 		if hasMembers {
@@ -290,8 +284,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 	ok := feedback.Modal(c, &u.teamUp, feedback.ModalProps{
 		Title: title, Width: 620, OkText: okText, CancelText: "取消",
 	}, func() {
-		mui.Column(c).Gap(12).Children(func() {
-			mui.Text(c, "项目组是一块共享基准工作区 + 一个 leader + 若干成员；可以先建组，再在团队页里创建组员。任务默认在项目副本里执行，结果按基线应用。").FontSize(11).TextColor(tk.TextTertiary)
+		mui.Column(c).Gap(spaceXL).Children(func() {
 			if u.teamEditID == 0 {
 				teamTemplateCards(c, tk, u.teamTemplateKey, u.applyTeamTemplate)
 			}
@@ -305,12 +298,12 @@ func (u *UI) teamDialog(c *mui.Context) {
 					Variant: field.InputOutlined, Placeholder: "例如：负责登录页和接口层",
 				}).Label("描述")
 			})
-			mui.Column(c).Gap(4).Children(func() {
-				display.Text(c, "隔离模式", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-				// 下拉里只有实现了的两种;草稿是别的值(空、存量的 worktree)时退回 copy。
-				if u.teamDraftIsolation != app.TeamIsolationShared {
-					u.teamDraftIsolation = app.TeamIsolationCopy
-				}
+			// 以下每一项都是「标题在左、控件在右」的类 macOS 设置行。
+			// 下拉里只有实现了的两种;草稿是别的值(空、存量的 worktree)时退回 copy。
+			if u.teamDraftIsolation != app.TeamIsolationShared {
+				u.teamDraftIsolation = app.TeamIsolationCopy
+			}
+			settingRow(c, tk, "隔离模式", teamIsolationHint(u.teamDraftIsolation), false, func() {
 				field.Select(c, &u.teamDraftIsolation, field.SelectProps{
 					Variant: field.InputOutlined,
 					Options: []field.SelectOption{
@@ -318,17 +311,13 @@ func (u *UI) teamDialog(c *mui.Context) {
 						{Value: app.TeamIsolationShared, Label: "共享工作区（shared）"},
 					},
 				}).Label("隔离模式")
-				display.Text(c, teamIsolationHint(u.teamDraftIsolation), display.TextProps{
-					Type: display.TextSecondary, FontSize: 11,
-				})
 				if team := u.App.TeamByID(u.teamEditID); team != nil && team.Isolation == app.TeamIsolationWorktree {
 					mui.Text(c, "这个项目组存的是尚未实现的 worktree 隔离，任务不会派发；选一种模式并保存即可恢复。").
-						FontSize(11).TextColor(tk.Warning)
+						FontSize(fontCaption).TextColor(tk.Warning)
 				}
 			})
-			mui.Column(c).Gap(4).Children(func() {
-				display.Text(c, "项目目录（基准工作区）", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+			settingRow(c, tk, "项目目录", "基准工作区：成员进程在这里启动，任务默认在项目副本里执行。", false, func() {
+				mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 						field.Input(c, &u.teamDraftWS, field.InputProps{
 							Variant: field.InputOutlined, Placeholder: "选择项目文件夹",
@@ -342,14 +331,15 @@ func (u *UI) teamDialog(c *mui.Context) {
 						u.pickTeamWorkspace()
 					}
 				})
-				// 项目组路径:技能/团队记忆/MCP/任务产物/副本都在这里,与项目目录解绑。
-				// 留空按组 id 落在数据目录下;填了就用这个目录(必须是已存在、别的组没占用的)。
-				display.Text(c, "项目组路径", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-				defaultHint := "留空按项目组 id 生成"
-				if u.teamEditID != 0 {
-					defaultHint = "留空使用 " + u.App.TeamHome(u.teamEditID)
-				}
-				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+			})
+			// 项目组路径:技能/团队记忆/MCP/任务产物/副本都在这里,与项目目录解绑。
+			// 留空按组 id 落在数据目录下;填了就用这个目录(必须是已存在、别的组没占用的)。
+			defaultHint := "留空按项目组 id 生成"
+			if u.teamEditID != 0 {
+				defaultHint = "留空使用 " + u.App.TeamHome(u.teamEditID)
+			}
+			settingRow(c, tk, "项目组路径", defaultHint+"；技能、团队记忆、MCP、任务产物与项目副本都存放在这里，与项目目录解绑。", false, func() {
+				mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 						field.Input(c, &u.teamDraftHome, field.InputProps{
 							Variant: field.InputOutlined, Placeholder: defaultHint,
@@ -363,13 +353,15 @@ func (u *UI) teamDialog(c *mui.Context) {
 						u.pickTeamHome()
 					}
 				})
-				mui.Text(c, defaultHint).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
 			})
 			if u.teamEditID == 0 && u.teamTemplateKey != "" {
 				teamTemplatePreview(c, tk, u.teamTemplateKey)
 			} else {
-				mui.Column(c).Gap(4).Children(func() {
-					display.Text(c, "leader", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+				leaderHint := ""
+				if u.teamDraftLeader == 0 {
+					leaderHint = "可以先不指定 leader：创建后在团队页里「创建组员」，第一个组员会成为 leader。"
+				}
+				settingRow(c, tk, "leader", leaderHint, false, func() {
 					leader := strconv.Itoa(u.teamDraftLeader)
 					options := make([]field.SelectOption, 0, len(u.App.Bots))
 					for _, b := range u.App.Bots {
@@ -391,48 +383,43 @@ func (u *UI) teamDialog(c *mui.Context) {
 						}
 						u.teamDraftMembers[id] = true
 					}
-					if u.teamDraftLeader == 0 {
-						display.Text(c, "可以先不指定 leader：创建后在团队页里「创建组员」，第一个组员会成为 leader。", display.TextProps{
-							Type: display.TextSecondary, FontSize: 11,
-						})
-					}
 				})
-				mui.Column(c).Gap(4).Children(func() {
-					display.Text(c, "成员", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-					display.Text(c, "leader 自动加入；已在其它项目组的机器人不可选。", display.TextProps{
-						Type: display.TextSecondary, FontSize: 11,
-					})
+				settingRow(c, tk, "成员", "leader 自动加入；已在其它项目组的机器人不可选。", false, func() {
 					if u.teamDraftMembers == nil {
 						u.teamDraftMembers = map[int]bool{}
 					}
-					for _, b := range u.App.Bots {
-						if b == nil {
-							continue
+					mui.Row(c).Wrap().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+						for _, b := range u.App.Bots {
+							if b == nil {
+								continue
+							}
+							if b.ID == u.teamDraftLeader {
+								continue
+							}
+							other := u.App.TeamOfBot(b.ID)
+							blocked := other != nil && other.ID != u.teamEditID
+							label := b.Name
+							if blocked {
+								label += "（已在 " + other.Name + "）"
+							}
+							if u.teamDraftMembers[b.ID] {
+								label = "✓ " + label
+							}
+							btn := action.Button(c, label, action.ButtonProps{Size: theme.Small})
+							if btn.Clicked() && !blocked {
+								u.teamDraftMembers[b.ID] = !u.teamDraftMembers[b.ID]
+							}
 						}
-						if b.ID == u.teamDraftLeader {
-							continue
-						}
-						other := u.App.TeamOfBot(b.ID)
-						blocked := other != nil && other.ID != u.teamEditID
-						label := b.Name
-						if blocked {
-							label += "（已在 " + other.Name + "）"
-						}
-						if u.teamDraftMembers[b.ID] {
-							label = "✓ " + label
-						}
-						btn := action.Button(c, label, action.ButtonProps{Size: theme.Small})
-						if btn.Clicked() && !blocked {
-							u.teamDraftMembers[b.ID] = !u.teamDraftMembers[b.ID]
-						}
-					}
+					})
 				})
 			}
-			if action.Button(c, u.sharePluginsLabel(), action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.teamSharePlugins = !u.teamSharePlugins
-			}
+			settingRow(c, tk, "共享插件", "默认开启：项目组成员共享已安装的插件；关闭后各自只用自己的插件。", false, func() {
+				settingControlEnd(c, func() {
+					choice.Switch(c, &u.teamSharePlugins, choice.SwitchProps{}).Label("共享插件")
+				})
+			})
 			if u.teamErr != "" {
-				mui.Text(c, u.teamErr).FontSize(11).TextColor(tk.Error)
+				mui.Text(c, u.teamErr).FontSize(fontCaption).TextColor(tk.Error)
 			}
 		})
 	})
@@ -635,10 +622,11 @@ func (u *UI) teamRemoveDialog(c *mui.Context) {
 	ok := feedback.Modal(c, &u.teamRemoveUp, feedback.ModalProps{
 		Title: "移出有在途任务的成员？", Width: 480, OkText: "移出", CancelText: "取消",
 	}, func() {
-		mui.Column(c).Gap(8).Children(func() {
-			mui.Text(c, strings.Join(u.teamRemoveNames, "、")+" 手上还有排队或进行中的任务。").FontSize(12).TextColor(tk.Text)
-			mui.Text(c, "移出项目组会立即取消这些任务并停掉任务进程；已经写进项目目录的改动不会回滚。").
-				FontSize(11).TextColor(tk.TextSecondary)
+		mui.Column(c).Gap(spaceLG).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+				mui.Text(c, strings.Join(u.teamRemoveNames, "、")+" 手上还有排队或进行中的任务。").FontSize(12).TextColor(tk.Text)
+				hintTip(c, tk, "移出项目组会立即取消这些任务并停掉任务进程；已经写进项目目录的改动不会回滚。")
+			})
 		})
 	})
 	// Modal 在这一帧被关掉(遮罩、Esc、关闭钮、取消)而上一帧还开着,就是用户取消了。
@@ -689,10 +677,11 @@ func (u *UI) teamDeleteDialog(c *mui.Context) {
 	ok := feedback.Modal(c, &u.teamDeleteUp, feedback.ModalProps{
 		Title: "删除项目组？", Width: 460, OkText: "删除", CancelText: "取消",
 	}, func() {
-		mui.Column(c).Gap(8).Children(func() {
-			mui.Text(c, "将删除项目组「"+team.Name+"」以及它名下的任务和会话。").FontSize(12).TextColor(tk.Text)
-			mui.Text(c, "机器人、共享工作区和 .ada/team 里的记忆文件会保留。").
-				FontSize(11).TextColor(tk.TextSecondary)
+		mui.Column(c).Gap(spaceLG).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+				mui.Text(c, "将删除项目组「"+team.Name+"」以及它名下的任务和会话。").FontSize(12).TextColor(tk.Text)
+				hintTip(c, tk, "机器人、共享工作区和 .ada/team 里的记忆文件会保留。")
+			})
 		})
 	})
 	if !ok {
@@ -721,7 +710,7 @@ func (u *UI) teamOverviewPageView(c *mui.Context, tk *theme.Tokens) {
 		return
 	}
 	mui.Column(c).Fill().Grow(1).Basis(0).MinWidth(0).MinHeight(0).Children(func() {
-		mui.Row(c).Shrink(0).Padding(16, 12, 16, 8).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Shrink(0).Padding(space2XL, spaceXL, space2XL, spaceLG).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			mui.Icon(c, lucide.ListChecks()).FontSize(16).TextColor(tk.TextSecondary)
 			display.Text(c, "团队汇总 · "+team.Name, display.TextProps{Heading: 3})
 			mui.Spacer(c)
@@ -735,7 +724,7 @@ func (u *UI) teamOverviewPageView(c *mui.Context, tk *theme.Tokens) {
 				u.teamOverviewPage = false
 			}
 		})
-		mui.Column(c).Shrink(0).Padding(16, 0, 16, 8).Children(func() {
+		mui.Column(c).Shrink(0).Padding(space2XL, 0, space2XL, spaceLG).Children(func() {
 			nav.Tabs(c, &u.teamOverviewTab, nav.TabsProps{
 				Variant: nav.TabsSquare, Size: theme.Small,
 				Items: []nav.TabItem{
@@ -749,7 +738,7 @@ func (u *UI) teamOverviewPageView(c *mui.Context, tk *theme.Tokens) {
 		})
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			mui.Column(c).Padding(16, 12, 16, 16).Children(func() {
+			mui.Column(c).Padding(space2XL, spaceXL, space2XL, space2XL).Children(func() {
 				u.teamOverviewPane(c, tk, team, u.teamOverviewTab, 0)
 			})
 		})
@@ -767,17 +756,17 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 			return
 		}
 		if len(info.Records) == 0 {
-			display.Empty(c, display.EmptyProps{
+			emptyState(c, emptyStateProps{
 				Icon: lucide.MessageSquare(), Title: "团队记忆还是空的",
 				Description: "让 leader/成员用 team_memory_add 写入项目决策、约定和接口事实。",
 			})
 			return
 		}
-		mui.Text(c, "共 "+strconv.Itoa(info.Count)+" 条；这里展示最近 100 条").FontSize(11).TextColor(tk.TextSecondary)
+		mui.Text(c, "共 "+strconv.Itoa(info.Count)+" 条；这里展示最近 100 条").FontSize(fontCaption).TextColor(tk.TextSecondary)
 		draw := func() {
-			mui.Column(c).Gap(6).Children(func() {
+			mui.Column(c).Gap(spaceMD).Children(func() {
 				for _, r := range info.Records {
-					mui.Column(c).Gap(2).Padding(8, 10).Radius(tk.BorderRadiusSM).Background(tk.FillSecondary).Children(func() {
+					mui.Column(c).Gap(spaceXS).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).Background(tk.FillSecondary).Children(func() {
 						line := r.Text
 						if r.Pinned {
 							line = "[固定] " + line
@@ -787,8 +776,8 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 						if len(r.Tags) > 0 {
 							meta += " · " + strings.Join(r.Tags, ", ")
 						}
-						mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-							mui.Text(c, meta).FontSize(10).TextColor(tk.TextTertiary).Grow(1).Basis(0).MinWidth(0)
+						mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+							mui.Text(c, meta).FontSize(fontCaption).TextColor(tk.TextTertiary).Grow(1).Basis(0).MinWidth(0)
 							if action.Button(c, "删除", action.ButtonProps{Size: theme.Small}).Clicked() {
 								if err := u.App.TeamMemoryForgetByUser(team.ID, r.ID); err != nil {
 									feedback.ShowToast(c, feedback.ToastProps{Title: "删除记忆失败", Description: err.Error(), Type: feedback.ToastError})
@@ -826,12 +815,12 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 			"共享插件：" + boolLabel(team.SharePlugins),
 			"成员数：" + strconv.Itoa(len(team.Members)),
 		}
-		mui.Column(c).Gap(6).Children(func() {
+		mui.Column(c).Gap(spaceMD).Children(func() {
 			for _, line := range rows {
 				mui.Text(c, line).FontSize(12).TextColor(tk.Text)
 			}
 			if len(team.Members) > 0 {
-				mui.Row(c).Gap(8).AlignItems(mui.Center).Margin(8, 0, 0, 0).Children(func() {
+				mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Margin(spaceLG, 0, 0, 0).Children(func() {
 					mui.Text(c, "成员").FontSize(12).FontWeight(600).TextColor(tk.Text)
 					mui.Spacer(c)
 					// 空组的「创建组员」在下面的空态里，这里只给已有成员的组补人入口。
@@ -843,7 +832,7 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 				})
 			}
 			if len(team.Members) == 0 {
-				display.Empty(c, display.EmptyProps{
+				emptyState(c, emptyStateProps{
 					Icon: lucide.Bot(), Title: "还没有组员",
 					Description: "先建组、再建组员：创建后的组员自动加入这个项目组，第一个组员会成为 leader。",
 					Action: func() {
@@ -864,11 +853,11 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 					role = "leader"
 				}
 				mui.Text(c, "· "+b.Name+"（"+role+"）"+workspaceSuffix(u.App.EffectiveWorkspace(b))).
-					FontSize(11).TextColor(tk.TextSecondary)
+					FontSize(fontCaption).TextColor(tk.TextSecondary)
 			}
 			if len(team.Members) >= app.MaxTeamMembers {
 				mui.Text(c, "成员已达上限 "+strconv.Itoa(app.MaxTeamMembers)+" 个；先把不用的成员移出再加。").
-					FontSize(11).TextColor(tk.TextTertiary)
+					FontSize(fontCaption).TextColor(tk.TextTertiary)
 			}
 		})
 	}
@@ -889,14 +878,14 @@ func workspaceSuffix(ws string) string {
 }
 
 func (u *UI) taskLockedBar(c *mui.Context, s *app.Session, tk *theme.Tokens) {
-	mui.Column(c).Shrink(0).Padding(12, 16, 14, 16).AlignItems(mui.Center).Children(func() {
-		mui.Row(c).Width(conversationWidth).MaxWidthPercent(100).Gap(8).AlignItems(mui.Center).
-			Padding(10, 12).Radius(tk.BorderRadius).Background(tk.FillSecondary).Children(func() {
+	mui.Column(c).Shrink(0).Padding(spaceXL, space2XL, space2XL, space2XL).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Width(conversationWidth).MaxWidthPercent(100).Gap(spaceLG).AlignItems(mui.Center).
+			Padding(space10, spaceXL).Radius(tk.BorderRadius).Background(tk.FillSecondary).Children(func() {
 			mui.Icon(c, lucide.ListChecks()).FontSize(15).TextColor(tk.TextSecondary)
 			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				display.Text(c, "托管任务会话", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 				display.Text(c, "由项目组创建，只读；在任务板里查看结果或让 leader 处理", display.TextProps{
-					Type: display.TextSecondary, FontSize: 11,
+					Type: display.TextSecondary, FontSize: fontCaption,
 				}).SingleLine()
 			})
 			if s.TeamID != 0 {

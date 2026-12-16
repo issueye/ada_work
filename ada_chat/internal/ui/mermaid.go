@@ -101,7 +101,7 @@ func markdownView(c *mui.Context, src string, p markdown.MarkdownProps) {
 		markdown.Markdown(c, src, p)
 		return
 	}
-	mui.Column(c).AlignSelf(mui.Stretch).Gap(8).Children(func() {
+	mui.Column(c).AlignSelf(mui.Stretch).Gap(spaceLG).Children(func() {
 		for _, seg := range segs {
 			if seg.mermaid != "" {
 				mermaidDiagram(c, seg.mermaid)
@@ -129,7 +129,7 @@ func mermaidDiagram(c *mui.Context, src string) {
 	if err != nil {
 		box.Children(func() {
 			code.Highlighter(c, src, code.HighlighterProps{Language: "mermaid"})
-			mui.Text(c, "图表无法解析: "+err.Error()).FontSize(11).TextColor(ltheme.TokensOf(c).Error)
+			mui.Text(c, "图表无法解析: "+err.Error()).FontSize(fontCaption).TextColor(ltheme.TokensOf(c).Error)
 		})
 		return
 	}

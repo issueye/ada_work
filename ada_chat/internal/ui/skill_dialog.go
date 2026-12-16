@@ -60,7 +60,7 @@ func (u *UI) skillDialog(c *mui.Context) {
 
 func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
-	mui.Column(c).Gap(14).Children(func() {
+	mui.Column(c).Gap(space2XL).Children(func() {
 		botField(c, tk, "名称", true, "技能显示名;会写进 SKILL.md 的 name", func() {
 			field.Input(c, &d.Name, field.InputProps{Variant: field.InputOutlined, Placeholder: "如 PDF 处理"}).Label("名称").FillWidth()
 		})
@@ -75,7 +75,7 @@ func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 		})
 
 		botField(c, tk, "作用范围", true, "决定技能写到哪个目录（机器人家目录 / 组家目录）", func() {
-			mui.Column(c).Gap(4).Children(func() {
+			mui.Column(c).Gap(spaceSM).Children(func() {
 				for _, opt := range []struct{ value, label, desc string }{
 					{app.SkillScopeBot, "指定机器人", "只写到这个机器人的私有目录,别的机器人看不到"},
 					{app.SkillScopeTeam, "指定项目组", "写到项目组基准工作区,组内成员共享"},
@@ -99,7 +99,7 @@ func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 
 		u.skillPreview(c, tk)
 		if u.skillErr != "" {
-			mui.Text(c, u.skillErr).FontSize(11).TextColor(tk.Error)
+			mui.Text(c, u.skillErr).FontSize(fontCaption).TextColor(tk.Error)
 		}
 	})
 }
@@ -107,8 +107,8 @@ func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 // scopeRow 是一行单选(用按钮而不是 RadioBase:这里要两行文案)。
 func scopeRow(c *mui.Context, tk *theme.Tokens, value, label, desc string, cur *string) {
 	chosen := *cur == value
-	b := mui.ButtonBase(c.Key("skill-scope-"+value)).Label(label).Row().Gap(8).AlignItems(mui.Center).
-		FillWidth().Padding(7, 9).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
+	b := mui.ButtonBase(c.Key("skill-scope-"+value)).Label(label).Row().Gap(spaceLG).AlignItems(mui.Center).
+		FillWidth().Padding(spaceLG, spaceLG).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
 		Border(1, tk.BorderSecondary)
 	bg := mui.Transparent
 	if chosen {
@@ -125,9 +125,9 @@ func scopeRow(c *mui.Context, tk *theme.Tokens, value, label, desc string, cur *
 			color = tk.Primary
 		}
 		mui.Icon(c, icon).FontSize(14).TextColor(color).Shrink(0)
-		mui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
+		mui.Column(c).Gap(spaceXS).Grow(1).MinWidth(0).Children(func() {
 			mui.Text(c, label).FontSize(12).TextColor(tk.Text).SingleLine()
-			mui.Text(c, desc).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+			mui.Text(c, desc).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 		})
 	})
 	if b.Clicked() {
@@ -139,7 +139,7 @@ func scopeRow(c *mui.Context, tk *theme.Tokens, value, label, desc string, cur *
 func (u *UI) skillBotField(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
 	if len(u.App.Bots) == 0 {
-		mui.Text(c, "还没有机器人;先在侧栏添加一个。").FontSize(11).TextColor(tk.TextTertiary)
+		mui.Text(c, "还没有机器人;先在侧栏添加一个。").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		return
 	}
 	options := make([]field.SelectOption, 0, len(u.App.Bots))
@@ -163,7 +163,7 @@ func (u *UI) skillBotField(c *mui.Context, tk *theme.Tokens) {
 func (u *UI) skillTeamField(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
 	if len(u.App.Teams) == 0 {
-		mui.Text(c, "还没有项目组;先在侧栏建一个。").FontSize(11).TextColor(tk.TextTertiary)
+		mui.Text(c, "还没有项目组;先在侧栏建一个。").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		return
 	}
 	options := make([]field.SelectOption, 0, len(u.App.Teams))
@@ -192,7 +192,7 @@ func (u *UI) skillTeamMemberField(c *mui.Context, tk *theme.Tokens) {
 		chosen[id] = true
 	}
 	botField(c, tk, "成员", true, "选中谁就对谁生效", func() {
-		mui.Column(c).Gap(3).Children(func() {
+		mui.Column(c).Gap(spaceSM).Children(func() {
 			for _, m := range team.Members {
 				bot := u.App.BotByID(m.BotID)
 				if bot == nil {
@@ -225,22 +225,22 @@ func (u *UI) skillTeamMemberField(c *mui.Context, tk *theme.Tokens) {
 // 打完第一个字就跳走(测试里表现为「ASCII 能输入、中文不能")。
 func (u *UI) skillPreview(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
-	mui.Column(c).Gap(3).Padding(8, 10).Radius(tk.BorderRadiusSM).
+	mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
 		Background(tk.FillTertiary).Children(func() {
-		display.Text(c, "将写入", display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
+		display.Text(c, "将写入", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 		targets, err := u.App.PreviewSkillTargets(*d)
 		if err != nil || len(targets) == 0 {
-			mui.Text(c, "填好名称与目标后在这里预览目录").FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+			mui.Text(c, "填好名称与目标后在这里预览目录").FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 			return
 		}
 		for _, t := range targets {
-			mui.Text(c, t.Dir).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+			mui.Text(c, t.Dir).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 			if len(t.Bots) > 0 {
 				who := strings.Join(t.Bots, "、")
 				if t.Shared {
 					who += "（共享项目组工作区）"
 				}
-				mui.Text(c, "→ "+who).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+				mui.Text(c, "→ "+who).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 			}
 		}
 	})

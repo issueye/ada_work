@@ -14,24 +14,24 @@
         <Column padding="0,16,16,16" gap="10">
           <Text font-size="12" a-bind:color="theme.tertiary">到点由这台电脑打开机器人，在这个工作区的「定时·标题」会话里跑一轮；关掉窗口后不再触发。</Text>
           <Row justify="space-between" align="center" gap="8">
-            <Text font-size="11" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
+            <Text font-size="12" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
             <Button a-on:click="refresh">刷新</Button>
           </Row>
-          <Text a-if="state.error !== ''" font-size="11" color="#c92a2a">{{ state.error }}</Text>
-          <Text a-if="state.status !== ''" font-size="10" a-bind:color="theme.tertiary">{{ state.status }}</Text>
+          <Text a-if="state.error !== ''" font-size="12" a-bind:color="theme.errorText || '#B93B12'">{{ state.error }}</Text>
+          <Text a-if="state.status !== ''" font-size="12" a-bind:color="theme.tertiary">{{ state.status }}</Text>
 
           <Column a-if="state.hasBot" gap="6">
-            <Text a-if="state.tasks.length === 0" font-size="11" a-bind:color="theme.tertiary">还没有定时任务。下面新建一条，或让机器人用 schedule_create 建。</Text>
+            <Text a-if="state.tasks.length === 0" font-size="12" a-bind:color="theme.tertiary">还没有定时任务。下面新建一条，或让机器人用 schedule_create 建。</Text>
             <Row a-for="t in state.tasks" a-key="t.id" gap="8" align="center" padding="6,0" transition="150" transition-ease="out" enter exit>
               <Column gap="1" grow>
                 <Row gap="6" align="center">
                   <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ t.title }}</Text>
-                  <Text a-if="t.enabled" font-size="10" a-bind:color="theme.tertiary">启用</Text>
-                  <Text a-if="!t.enabled" font-size="10" a-bind:color="theme.tertiary">停用</Text>
-                  <Text a-if="t.cronBad" font-size="10" color="#c92a2a">cron 非法</Text>
-                  <Text a-if="t.lastStatus === 'error'" font-size="10" color="#c92a2a">上次失败</Text>
+                  <Text a-if="t.enabled" font-size="12" a-bind:color="theme.tertiary">启用</Text>
+                  <Text a-if="!t.enabled" font-size="12" a-bind:color="theme.tertiary">停用</Text>
+                  <Text a-if="t.cronBad" font-size="12" a-bind:color="theme.errorText || '#B93B12'">cron 非法</Text>
+                  <Text a-if="t.lastStatus === 'error'" font-size="12" a-bind:color="theme.errorText || '#B93B12'">上次失败</Text>
                 </Row>
-                <Text font-size="10" single-line a-bind:color="theme.tertiary">{{ meta(t) }}</Text>
+                <Text font-size="12" single-line a-bind:color="theme.tertiary">{{ meta(t) }}</Text>
               </Column>
               <Button a-on:click="run(t)">立即运行</Button>
               <Button a-if="t.enabled" a-on:click="toggle(t)">停用</Button>
@@ -39,11 +39,11 @@
               <Button a-on:click="remove(t)">删除</Button>
             </Row>
             <Divider a-bind:color="theme.border" />
-            <Text font-size="11" font-weight="600" a-bind:color="theme.muted">新建任务</Text>
+            <Text font-size="12" font-weight="600" a-bind:color="theme.muted">新建任务</Text>
             <TextInput a-model="state.newTitle" placeholder="任务名(可空，默认取内容前 40 字)" />
             <TextInput a-model="state.newCron" placeholder="0 9 * * *   (分 时 日 月 周；每天 9:00)" />
             <TextInput a-model="state.newPrompt" placeholder="到点要做什么，例如「总结今天的 GitHub 趋势」" />
-            <Text a-if="state.formError !== ''" font-size="11" color="#c92a2a">{{ state.formError }}</Text>
+            <Text a-if="state.formError !== ''" font-size="12" a-bind:color="theme.errorText || '#B93B12'">{{ state.formError }}</Text>
             <Row justify="end" align="center">
               <PrimaryButton a-on:click="add">添加</PrimaryButton>
             </Row>

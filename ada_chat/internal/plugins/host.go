@@ -31,6 +31,7 @@ import (
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 )
 
 // 宿主注册给插件的槽位。
@@ -674,13 +675,15 @@ func (h *Host) Draw(c *ui.Context, slot string) {
 	}
 }
 
-// SyncTheme 在主题(明暗)变化时把宿主 token 下发给插件。
+// SyncTheme 在主题(明暗或主色调)变化时把宿主 token 下发给插件。
 // 异步执行,避免 UI 线程等待 JS loop(插件服务可能正等 UI 线程)。
 func (h *Host) SyncTheme(tk *theme.Tokens) {
-	key := "light"
+	mode := "light"
 	if tk.Dark {
-		key = "dark"
+		mode = "dark"
 	}
+	// 主色调也是主题的一部分:只按明暗去重的话,用户换主色后插件不会收到新 accent。
+	key := mode + ":" + design.AccentOf(tk)
 	h.mu.Lock()
 	changed := h.themeID != key
 	h.themeID = key
@@ -1101,30 +1104,14 @@ func (h *Host) CloseDrawer() {
 
 // —— 主题 token 映射 ——
 
-// defaultTokens 是 runtime 启动前的初始主题:直接用亮色 Lobe 令牌，
+// defaultTokens 是 runtime 启动前的初始主题:直接用亮色应用令牌,
 // 保证组件 setup 时捕获到的 theme 与随后 SyncTheme 下发的键集合一致。
 func defaultTokens() map[string]any {
 	return tokensOf(theme.Light())
 }
 
+// tokensOf 统一走 design 的扁平令牌表:UI 与插件、ada_t 公共 API 只维护一份键集合。
+// 从已应用的令牌反查主色调与明暗,保证插件拿到与宿主同一套语义色/间距/字号。
 func tokensOf(tk *theme.Tokens) map[string]any {
-	return map[string]any{
-		"dark":        tk.Dark,
-		"bg":          hexOf(tk.BgLayout),
-		"panel":       hexOf(tk.BgContainer),
-		"elevated":    hexOf(tk.BgElevated),
-		"fg":          hexOf(tk.Text),
-		"muted":       hexOf(tk.TextSecondary),
-		"tertiary":    hexOf(tk.TextTertiary),
-		"accent":      hexOf(tk.Primary),
-		"accentHover": hexOf(tk.PrimaryHover),
-		// accentBg 是选中项/选中行的浅色底(与 ada_chat 原生列表一致)。
-		"accentBg": hexOf(tk.PrimaryBg),
-		"border":   hexOf(tk.Border),
-		"radius":   float64(tk.BorderRadiusSM),
-	}
-}
-
-func hexOf(c ui.Color) string {
-	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
+	return design.FlatTokensOf(tk)
 }

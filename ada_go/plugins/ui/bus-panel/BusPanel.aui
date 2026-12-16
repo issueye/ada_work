@@ -12,8 +12,8 @@
       </Row>
       <Column padding="0,16" gap="8">
         <Text font-size="12" a-bind:color="theme.tertiary">{{ summaryText() }}</Text>
-        <Text font-size="10" a-bind:color="theme.tertiary">{{ limitsText() }}</Text>
-        <Text a-if="!state.available" font-size="11" a-bind:color="theme.tertiary">宿主还没有创建总线实例；机器人第一次发布/订阅后这里会显示状态。</Text>
+        <Text font-size="12" a-bind:color="theme.tertiary">{{ limitsText() }}</Text>
+        <Text a-if="!state.available" font-size="12" a-bind:color="theme.tertiary">宿主还没有创建总线实例；机器人第一次发布/订阅后这里会显示状态。</Text>
 
         <Row gap="6" align="center">
           <TextInput a-model="state.pubTopic" placeholder="topic/ui" width="220" />
@@ -25,34 +25,34 @@
           <TextInput a-model="state.subTopic" placeholder="topic/#" width="220" />
           <Button a-on:click="subscribe">订阅（本面板）</Button>
         </Row>
-        <Text font-size="10" a-bind:color="theme.tertiary">订阅 sys/bus/# 可看每 20 秒聚合的丢弃诊断事件。</Text>
+        <Text font-size="12" a-bind:color="theme.tertiary">订阅 sys/bus/# 可看每 20 秒聚合的丢弃诊断事件。</Text>
       </Column>
 
       <Split size="340" fill-y grow>
         <Column fill gap="8" padding="8,16,8,8">
           <Row justify="space-between" align="center">
-            <Text font-size="11" font-weight="600" a-bind:color="theme.muted">订阅</Text>
-            <Text font-size="10" a-bind:color="theme.tertiary">{{ state.subs.length }} 条</Text>
+            <Text font-size="12" font-weight="600" a-bind:color="theme.muted">订阅</Text>
+            <Text font-size="12" a-bind:color="theme.tertiary">{{ state.subs.length }} 条</Text>
           </Row>
           <Scroll fill-y grow>
             <Column gap="6">
-              <Text a-if="state.subs.length === 0" font-size="11" a-bind:color="theme.tertiary">还没有订阅。</Text>
+              <Text a-if="state.subs.length === 0" font-size="12" a-bind:color="theme.tertiary">还没有订阅。</Text>
               <Column a-if="state.subs.length > 0" gap="6">
                 <Column a-for="s in state.subs" a-key="s.id" gap="2" padding="6,8" radius="8" a-bind:background="theme.bg">
                   <Row gap="8" align="center">
                     <Text font-size="12" font-weight="600" single-line a-bind:color="theme.fg">{{ s.ownerName }} · {{ s.topic }}</Text>
-                    <Text font-size="10" a-bind:color="theme.tertiary">{{ s.mode }}</Text>
-                    <Text a-if="s.hostOwned" font-size="9" color="#2f6fed">宿主</Text>
-                    <Text a-if="s.allowSelf" font-size="9" color="#b8860b">allowSelf</Text>
+                    <Text font-size="12" a-bind:color="theme.tertiary">{{ s.mode }}</Text>
+                    <Text a-if="s.hostOwned" font-size="12" a-bind:color="theme.info || '#175CD3'">宿主</Text>
+                    <Text a-if="s.allowSelf" font-size="12" a-bind:color="theme.warningText || '#B54708'">allowSelf</Text>
                     <Button a-if="s.pluginId === 'bus-panel'" a-on:click="unsubscribe(s.id)">取消订阅</Button>
                   </Row>
                   <Row gap="8" align="center">
-                    <Text font-size="10" a-bind:color="theme.tertiary">队列 {{ s.queue }} · 丢弃 {{ s.dropped }}</Text>
-                    <Text a-if="s.lastDrop" font-size="10" a-bind:color="theme.tertiary">最近丢弃原因: {{ s.lastDrop }}</Text>
-                    <Text a-if="s.sessionId > 0" font-size="10" a-bind:color="theme.tertiary">会话 #{{ s.sessionId }}</Text>
-                    <Text a-if="s.expiresAt !== ''" font-size="10" a-bind:color="theme.tertiary">到期 {{ s.expiresAt }}</Text>
+                    <Text font-size="12" a-bind:color="theme.tertiary">队列 {{ s.queue }} · 丢弃 {{ s.dropped }}</Text>
+                    <Text a-if="s.lastDrop" font-size="12" a-bind:color="theme.tertiary">最近丢弃原因: {{ s.lastDrop }}</Text>
+                    <Text a-if="s.sessionId > 0" font-size="12" a-bind:color="theme.tertiary">会话 #{{ s.sessionId }}</Text>
+                    <Text a-if="s.expiresAt !== ''" font-size="12" a-bind:color="theme.tertiary">到期 {{ s.expiresAt }}</Text>
                   </Row>
-                  <Text a-if="whereText(s) !== ''" font-size="10" a-bind:color="theme.tertiary">过滤 {{ whereText(s) }}</Text>
+                  <Text a-if="whereText(s) !== ''" font-size="12" a-bind:color="theme.tertiary">过滤 {{ whereText(s) }}</Text>
                 </Column>
               </Column>
             </Column>
@@ -63,31 +63,31 @@
           <Scroll fill-y grow>
             <Column gap="10">
               <Row justify="space-between" align="center">
-                <Text font-size="11" font-weight="600" a-bind:color="theme.muted">实时消息（本面板订阅）</Text>
+                <Text font-size="12" font-weight="600" a-bind:color="theme.muted">实时消息（本面板订阅）</Text>
                 <Button a-if="state.live.length > 0" a-on:click="clearLive">清空（{{ state.live.length }}）</Button>
               </Row>
-              <Text a-if="state.live.length === 0" font-size="11" a-bind:color="theme.tertiary">先在上面订阅一个主题；收到消息时这里会实时出现。</Text>
+              <Text a-if="state.live.length === 0" font-size="12" a-bind:color="theme.tertiary">先在上面订阅一个主题；收到消息时这里会实时出现。</Text>
               <Column a-if="state.live.length > 0" gap="6">
                 <Column a-for="m in state.live" a-key="m.id" gap="2" padding="6,8" radius="8" a-bind:background="theme.bg">
                   <Row gap="8" align="center">
-                    <Text font-size="11" font-weight="600" single-line a-bind:color="theme.fg">{{ m.topic }}</Text>
-                    <Text font-size="10" a-bind:color="theme.tertiary">{{ m.from }} · {{ m.at }}</Text>
+                    <Text font-size="12" font-weight="600" single-line a-bind:color="theme.fg">{{ m.topic }}</Text>
+                    <Text font-size="12" a-bind:color="theme.tertiary">{{ m.from }} · {{ m.at }}</Text>
                   </Row>
-                  <Text font-size="11" a-bind:color="theme.tertiary">{{ m.text }}</Text>
-                  <Text a-if="replyText(m) !== ''" font-size="10" a-bind:color="theme.tertiary">{{ replyText(m) }}</Text>
+                  <Text font-size="12" a-bind:color="theme.tertiary">{{ m.text }}</Text>
+                  <Text a-if="replyText(m) !== ''" font-size="12" a-bind:color="theme.tertiary">{{ replyText(m) }}</Text>
                 </Column>
               </Column>
 
               <Divider a-bind:color="theme.border" />
-              <Text font-size="11" font-weight="600" a-bind:color="theme.muted">最近消息（全总线）</Text>
-              <Text a-if="state.msgs.length === 0" font-size="11" a-bind:color="theme.tertiary">还没有发布过消息。</Text>
+              <Text font-size="12" font-weight="600" a-bind:color="theme.muted">最近消息（全总线）</Text>
+              <Text a-if="state.msgs.length === 0" font-size="12" a-bind:color="theme.tertiary">还没有发布过消息。</Text>
               <Column a-if="state.msgs.length > 0" gap="6">
                 <Column a-for="m in state.msgs" a-key="m.id" gap="2" padding="6,8" radius="8" a-bind:background="theme.bg">
                   <Row gap="8" align="center">
-                    <Text font-size="11" font-weight="600" single-line a-bind:color="theme.fg">{{ m.topic }}</Text>
-                    <Text font-size="10" a-bind:color="theme.tertiary">{{ m.from }} · {{ m.at }}</Text>
+                    <Text font-size="12" font-weight="600" single-line a-bind:color="theme.fg">{{ m.topic }}</Text>
+                    <Text font-size="12" a-bind:color="theme.tertiary">{{ m.from }} · {{ m.at }}</Text>
                   </Row>
-                  <Text font-size="11" a-bind:color="theme.tertiary">{{ m.text }}</Text>
+                  <Text font-size="12" a-bind:color="theme.tertiary">{{ m.text }}</Text>
                 </Column>
               </Column>
             </Column>

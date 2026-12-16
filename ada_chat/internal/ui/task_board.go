@@ -28,7 +28,7 @@ func (u *UI) teamTaskBoard(c *mui.Context, team *app.Team, scrollHeight float32)
 	tk := theme.TokensOf(c)
 	tasks := u.App.TeamTaskList(team.ID, "", 0)
 	if len(tasks) == 0 {
-		display.Empty(c, display.EmptyProps{
+		emptyState(c, emptyStateProps{
 			Icon: lucide.ListChecks(), Title: "还没有任务",
 			Description: "leader 先分析并用 team_item_add 登记需求/问题，再用带 itemId 的 team_assign 指派任务；任务状态和结果会出现在这里。",
 		})
@@ -40,11 +40,11 @@ func (u *UI) teamTaskBoard(c *mui.Context, team *app.Team, scrollHeight float32)
 		task := tasks[i]
 		byStatus[task.Status] = append(byStatus[task.Status], task)
 	}
-	display.Text(c, "点击「查看」打开任务会话；任务由 leader 在 leader 会话里派发。", display.TextProps{
-		Type: display.TextSecondary, FontSize: 11,
+	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+		hintTip(c, tk, "点击「查看」打开任务会话；任务由 leader 在 leader 会话里派发。")
 	})
 	draw := func() {
-		mui.Column(c).Gap(12).Padding(0, 2, 0, 0).Children(func() {
+		mui.Column(c).Gap(spaceXL).Padding(0, spaceXS, 0, 0).Children(func() {
 			for _, status := range teamTaskStatusOrder {
 				group := byStatus[status]
 				if len(group) == 0 {
@@ -63,13 +63,13 @@ func (u *UI) teamTaskBoard(c *mui.Context, team *app.Team, scrollHeight float32)
 
 // teamTaskGroup 是一个状态分组：标题、数量与任务卡片。
 func (u *UI) teamTaskGroup(c *mui.Context, tk *theme.Tokens, team *app.Team, status string, tasks []*app.TeamTask) {
-	mui.Column(c).Gap(6).Children(func() {
-		mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+	mui.Column(c).Gap(spaceMD).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 			display.Tag(c, teamTaskStatusLabel(status), display.TagProps{
 				Variant: display.TagOutlined, Color: teamTaskStatusTag(status), Size: theme.Small, Round: true,
 			})
 			display.Text(c, strconv.Itoa(len(tasks))+" 个任务", display.TextProps{
-				Type: display.TextSecondary, FontSize: 11,
+				Type: display.TextSecondary, FontSize: fontCaption,
 			})
 		})
 		for _, task := range tasks {
@@ -85,11 +85,11 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 	if bot != nil {
 		botName = bot.Name
 	}
-	card := mui.Column(c).FillWidth().Gap(6).Padding(10, 12).Radius(tk.BorderRadius).
+	card := mui.Column(c).FillWidth().Gap(spaceMD).Padding(space10, spaceXL).Radius(tk.BorderRadius).
 		Border(1, tk.BorderSecondary).Background(tk.FillQuaternary)
 	card.Children(func() {
-		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, "#"+strconv.Itoa(task.ID)).FontSize(11).TextColor(tk.TextTertiary).Shrink(0)
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+			mui.Text(c, "#"+strconv.Itoa(task.ID)).FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
 			mui.Text(c, task.Title).FontSize(13).FontWeight(600).TextColor(tk.Text).
 				Grow(1).Basis(0).MinWidth(0)
 			if teamTaskHasConflict(task) {
@@ -98,27 +98,27 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 				})
 			}
 		})
-		mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 			if bot != nil {
 				botAvatar(c, bot.Icon, bot.Color, 18)
 			}
-			mui.Text(c, botName).FontSize(11).TextColor(tk.TextSecondary).Shrink(0)
+			mui.Text(c, botName).FontSize(fontCaption).TextColor(tk.TextSecondary).Shrink(0)
 			if task.ItemID != 0 {
 				if it := u.App.TeamItemByID(team.ID, task.ItemID); it != nil {
 					display.Text(c, teamItemKindLabel(it.Kind)+" #"+strconv.Itoa(it.ID), display.TextProps{
-						Type: display.TextSecondary, FontSize: 11,
+						Type: display.TextSecondary, FontSize: fontCaption,
 					})
 				}
 			}
 			if task.ReadOnly {
-				display.Text(c, "只读", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+				display.Text(c, "只读", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 			}
 			if task.Isolation == app.TeamIsolationCopy {
-				display.Text(c, "项目副本", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+				display.Text(c, "项目副本", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 			}
 			if task.Elapsed > 0 {
 				display.Text(c, "用时 "+formatElapsed(task.Elapsed), display.TextProps{
-					Type: display.TextSecondary, FontSize: 11,
+					Type: display.TextSecondary, FontSize: fontCaption,
 				})
 			}
 			mui.Spacer(c)
@@ -149,26 +149,26 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 		})
 		if preview := teamTaskTextPreview(task.Result); preview != "" {
 			display.Text(c, "结果："+preview, display.TextProps{
-				Type: display.TextSecondary, FontSize: 11, Rows: 2,
+				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
 			})
 		}
 		if task.Error != "" {
 			display.Text(c, "原因："+app.Clip(task.Error, 180), display.TextProps{
-				Type: display.TextSecondary, FontSize: 11, Rows: 2,
+				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
 			})
 		}
 		if task.MergeStatus == app.TeamMergeApplied {
-			display.Text(c, "改动已应用回基准工作区。", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+			display.Text(c, "改动已应用回基准工作区。", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
 		if task.MergeStatus == app.TeamMergeConflict || len(task.Conflicts) > 0 || len(task.MergeConflicts) > 0 {
 			paths := append(append([]string(nil), task.Conflicts...), task.MergeConflicts...)
 			display.Text(c, "冲突："+app.Clip(strings.Join(paths, ", "), 180), display.TextProps{
-				Type: display.TextSecondary, FontSize: 11, Rows: 2,
+				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
 			})
 		}
 		if len(task.OutOfScope) > 0 {
 			display.Text(c, "写集外："+app.Clip(strings.Join(task.OutOfScope, ", "), 180), display.TextProps{
-				Type: display.TextSecondary, FontSize: 11, Rows: 2,
+				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
 			})
 		}
 	})

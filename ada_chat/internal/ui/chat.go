@@ -18,6 +18,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 	chatplugins "ada_chat/internal/plugins"
 )
 
@@ -38,11 +39,11 @@ func (u *UI) chatPanel(c *mui.Context) {
 	if tk.Dark {
 		edge = tk.BorderSecondary
 	}
-	mui.Column(c).Grow(1).Basis(0).MinWidth(0).Margin(0, 8, 8, inset).
+	mui.Column(c).Grow(1).Basis(0).MinWidth(0).Margin(0, spaceLG, spaceLG, inset).
 		Radius(tk.BorderRadiusLG).Background(tk.BgContainer).Border(1, edge).Clip().
 		Children(func() {
 			if u.App.Current() == nil {
-				u.welcomePanel(c, tk)
+				u.welcomePanel(c)
 				return
 			}
 			u.chatHeader(c, tk)
@@ -63,16 +64,18 @@ func (u *UI) chatPanel(c *mui.Context) {
 }
 
 // welcomePanel 是没有任何对话时的空工作台：这里没有预置聊天，只引导添加机器人。
-func (u *UI) welcomePanel(c *mui.Context, tk *theme.Tokens) {
-	mui.Column(c).Fill().Center().Gap(18).Padding(32).Children(func() {
-		display.Empty(c, display.EmptyProps{
+func (u *UI) welcomePanel(c *mui.Context) {
+	mui.Column(c).Fill().Center().Padding(design.Space4XL).Children(func() {
+		emptyState(c, emptyStateProps{
 			Icon:        lucide.Bot(),
 			Title:       "还没有对话",
 			Description: "添加一个机器人，选择它的工作目录。消息会交给那个工作区里的进程。",
+			Action: func() {
+				if action.Button(c, "添加机器人", action.ButtonProps{Variant: action.Primary}).Clicked() {
+					u.openBotDialog()
+				}
+			},
 		})
-		if action.Button(c, "添加机器人", action.ButtonProps{Variant: action.Primary}).Clicked() {
-			u.openBotDialog()
-		}
 	})
 }
 
@@ -93,7 +96,7 @@ func (u *UI) chatTopRightOverlay(c *mui.Context) {
 	if !u.hasPluginSlot(chatplugins.SlotChatOverlayTopRight) {
 		return
 	}
-	panel := mui.Column(c).Width(chatOverlayWidth).Gap(8).Shrink(0).
+	panel := mui.Column(c).Width(chatOverlayWidth).Gap(spaceLG).Shrink(0).
 		Attach(mui.AnchorTopRight, mui.AnchorTopRight).
 		Top(chatOverlayMargin).Right(chatOverlayMargin).ZIndex(2)
 	panel.Children(func() {
@@ -266,9 +269,9 @@ func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
 	list := mui.List(c, &u.chatList, len(msgs), func(i int) {
 		u.messageRow(c, tk, msgs[i], view)
 	}).Grow(1).Basis(0).Width(conversationWidth).MaxWidthPercent(100).
-		Padding(16, 24, 8, 24).Gap(4)
+		Padding(space2XL, space3XL, spaceLG, space3XL).Gap(spaceSM)
 	if len(msgs) == 0 {
-		list.Justify(mui.Center).Children(func() { u.emptyChat(c, tk) })
+		list.Justify(mui.Center).Children(func() { u.emptyChat(c) })
 	} else {
 		list.Justify(mui.End)
 	}
@@ -329,10 +332,10 @@ func (u *UI) scrollToEndButton(c *mui.Context, tk *theme.Tokens) {
 		u.scrollAway = false
 	}
 	// 它贴在消息区底部中央,位于输入框正上方,不占消息布局。
-	b.Attach(mui.AnchorBottom, mui.AnchorBottom).Margin(0, 0, 10, 0)
+	b.Attach(mui.AnchorBottom, mui.AnchorBottom).Margin(0, 0, space10, 0)
 }
 
-func (u *UI) emptyChat(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) emptyChat(c *mui.Context) {
 	bot := u.botForSession(u.App.Current())
 	title, desc := "开始一次对话", "消息会交给这个工作目录里的机器人进程。"
 	if bot != nil {
@@ -344,12 +347,10 @@ func (u *UI) emptyChat(c *mui.Context, tk *theme.Tokens) {
 			desc = "它运行在 " + ws + "，第一句话会发到那个进程。"
 		}
 	}
-	mui.Column(c).Gap(20).Padding(24, 0, 8, 0).AlignItems(mui.Center).Children(func() {
-		display.Empty(c, display.EmptyProps{
-			Icon:        lucide.MessageSquare(),
-			Title:       title,
-			Description: desc,
-		})
+	emptyState(c, emptyStateProps{
+		Icon:        lucide.MessageSquare(),
+		Title:       title,
+		Description: desc,
 	})
 }
 
@@ -362,18 +363,18 @@ func (u *UI) messageRow(c *mui.Context, tk *theme.Tokens, m *app.Message, view m
 }
 
 func (u *UI) userMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
-	mui.Row(c).Justify(mui.End).PaddingY(10).Children(func() {
-		mui.Column(c).MaxWidthPercent(80).Gap(4).AlignItems(mui.End).Children(func() {
+	mui.Row(c).Justify(mui.End).PaddingY(space10).Children(func() {
+		mui.Column(c).MaxWidthPercent(80).Gap(spaceSM).AlignItems(mui.End).Children(func() {
 			u.userImages(c, tk, m.Images)
 			if strings.TrimSpace(m.Text) != "" {
-				b := layout.Block(c, layout.BlockProps{Variant: layout.BlockFilled}).Padding(10, 14).Radius(tk.BorderRadiusLG)
+				b := layout.Block(c, layout.BlockProps{Variant: layout.BlockFilled}).Padding(space10, space2XL).Radius(tk.BorderRadiusLG)
 				b.Children(func() {
 					mui.Text(c, m.Text).FontSize(14).LineHeight(1.5).TextColor(tk.Text)
 				})
 			}
-			mui.Row(c).Gap(4).AlignItems(mui.Center).Children(func() {
+			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 				display.Text(c, app.RelativeTime(c.Now(), m.At)+" · "+view.userName(u), display.TextProps{
-					Type: display.TextSecondary, FontSize: 11,
+					Type: display.TextSecondary, FontSize: fontCaption,
 				})
 				u.userMessageCopy(c, tk, m)
 			})
@@ -405,24 +406,24 @@ func (u *UI) userMessageCopy(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
 	bot := u.botForSession(u.App.Current())
 	name := view.assistantName(u)
-	mui.Row(c).Gap(12).AlignItems(mui.Start).PaddingY(10).Children(func() {
-		mui.Box(c).PaddingY(4).Shrink(0).Children(func() {
+	mui.Row(c).Gap(spaceXL).AlignItems(mui.Start).PaddingY(space10).Children(func() {
+		mui.Box(c).PaddingY(spaceSM).Shrink(0).Children(func() {
 			if bot != nil && !view.ReadOnly {
 				botAvatar(c, bot.Icon, bot.Color, 30)
 				return
 			}
 			mui.Icon(c, lucide.Bot()).FontSize(24).TextColor(tk.TextTertiary)
 		})
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(6).Children(func() {
-			mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceMD).Children(func() {
+			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 				display.Text(c, name, display.TextProps{FontSize: 13, Strong: true})
-				display.Text(c, app.RelativeTime(c.Now(), m.At), display.TextProps{Type: display.TextSecondary, FontSize: 11})
+				display.Text(c, app.RelativeTime(c.Now(), m.At), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 				if m.Streaming {
 					label := view.streamingLabel()
 					if m.Retry != nil {
 						label = "正在重试"
 					}
-					display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11, Shiny: true})
+					display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Shiny: true})
 				}
 			})
 			if len(m.Parts) > 0 || len(m.Tools) > 0 {
@@ -455,7 +456,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 func (u *UI) messageBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
 	if len(m.Parts) > 0 {
 		// 按真实顺序渲染：模型可能先写一句话，再调用工具，工具之后再继续写。
-		mui.Column(c).Gap(6).Children(func() {
+		mui.Column(c).Gap(spaceMD).Children(func() {
 			for i, part := range m.Parts {
 				switch part.Kind {
 				case app.PartTool:
@@ -486,16 +487,16 @@ func (u *UI) messageBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 			// 最后一段是仍在流入的思考块时跳过——思考卡片自己已经有 spinner。
 			// 正在自动重试时只画重试行,避免同时出现两个 spinner。
 			if m.Streaming && m.Retry == nil && !tailReasoning(m) {
-				mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 					feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
-					display.Text(c, "生成中", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+					display.Text(c, "生成中", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 				})
 			}
 		})
 		return
 	}
 	if len(m.Tools) > 0 {
-		mui.Column(c).Gap(8).Children(func() {
+		mui.Column(c).Gap(spaceLG).Children(func() {
 			for _, call := range m.Tools {
 				u.toolCard(c, tk, m, call, view.ReadOnly)
 			}
@@ -547,14 +548,14 @@ const (
 func (u *UI) processBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
 	final := lastTextPartIndex(m)
 	if len(m.Parts) == 0 {
-		mui.Column(c).Gap(8).Children(func() {
+		mui.Column(c).Gap(spaceLG).Children(func() {
 			for _, call := range m.Tools {
 				u.toolCard(c, tk, m, call, view.ReadOnly)
 			}
 		})
 		return
 	}
-	mui.Column(c).Gap(6).Children(func() {
+	mui.Column(c).Gap(spaceMD).Children(func() {
 		for i, part := range m.Parts {
 			if i == final {
 				continue
@@ -596,7 +597,7 @@ func (u *UI) contextInjectionRow(c *mui.Context, tk *theme.Tokens, m *app.Messag
 		body = label
 	}
 	p := mui.CollapsibleBase(c.Key("context:"+strconv.Itoa(m.ID)+":"+strconv.Itoa(index)), &part.Open)
-	tr := p.Trigger.Label("上下文注入 · "+label).Row().FillWidth().Padding(2, processPadX).
+	tr := p.Trigger.Label("上下文注入 · "+label).Row().FillWidth().Padding(spaceXS, processPadX).
 		Gap(processGap).AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
 	hovered := tr.Hovered()
 	if hovered {
@@ -604,8 +605,8 @@ func (u *UI) contextInjectionRow(c *mui.Context, tk *theme.Tokens, m *app.Messag
 	}
 	tr.Children(func() {
 		rowIcon(c, tk, lucide.MessageSquare(), tk.TextTertiary, part.Open, hovered)
-		mui.Text(c, "上下文注入").FontSize(11).FontWeight(500).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
-		mui.Text(c, "· "+label).FontSize(11).TextColor(tk.TextTertiary).AlignSelf(mui.Center).
+		mui.Text(c, "上下文注入").FontSize(fontCaption).FontWeight(500).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
+		mui.Text(c, "· "+label).FontSize(fontCaption).TextColor(tk.TextTertiary).AlignSelf(mui.Center).
 			SingleLine().Grow(1).Basis(0).MinWidth(0)
 	})
 	p.Panel(func() {
@@ -614,8 +615,8 @@ func (u *UI) contextInjectionRow(c *mui.Context, tk *theme.Tokens, m *app.Messag
 		card.Children(func() {
 			// 插入的可能是整段说明/文档，限高并在卡片内部滚动，别把对话顶穿。
 			mui.Scroll(c).MaxHeight(320).MaxWidthPercent(100).Children(func() {
-				mui.Column(c).Padding(8, 10, 10, 10).Gap(6).Children(func() {
-					mui.Text(c, "插入内容").FontSize(11).FontWeight(600).TextColor(tk.TextTertiary)
+				mui.Column(c).Padding(spaceLG, space10, space10, space10).Gap(spaceMD).Children(func() {
+					mui.Text(c, "插入内容").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary)
 					markdownView(c, body, markdown.MarkdownProps{Variant: markdown.Chat, FontSize: 12})
 				})
 			})
@@ -678,7 +679,7 @@ func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	} else if strings.Contains(m.Text, "（已停止生成）") {
 		icon = lucide.CircleX()
 	}
-	row := mui.ButtonBase(c).Label(label).Row().FillWidth().Padding(2, processPadX).Gap(processGap).
+	row := mui.ButtonBase(c).Label(label).Row().FillWidth().Padding(spaceXS, processPadX).Gap(processGap).
 		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
 	hovered := row.Hovered()
 	if hovered {
@@ -688,7 +689,7 @@ func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	row.Children(func() {
 		// 悬停时状态图标原地换成展开/收起箭头。
 		rowIcon(c, tk, icon, tone, open, hovered)
-		mui.Text(c, label).FontSize(11).FontWeight(500).TextColor(tone).AlignSelf(mui.Center)
+		mui.Text(c, label).FontSize(fontCaption).FontWeight(500).TextColor(tone).AlignSelf(mui.Center)
 		mui.Spacer(c)
 	})
 	if row.Clicked() {
@@ -749,9 +750,9 @@ func (u *UI) retryStatus(c *mui.Context, r *app.RetryState) {
 	if reason := strings.TrimSpace(r.Reason); reason != "" {
 		label += " · " + app.Clip(reason, 60)
 	}
-	mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 		feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
-		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11, Rows: 1})
+		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 1})
 	})
 }
 
@@ -761,7 +762,7 @@ func (u *UI) retryStatus(c *mui.Context, r *app.RetryState) {
 // 让报告(正文 markdown)始终是视觉重点。
 func (u *UI) reasoningCard(c *mui.Context, tk *theme.Tokens, m *app.Message, index int, part *app.Part, streaming bool) {
 	p := mui.CollapsibleBase(c.Key("reasoning:"+strconv.Itoa(m.ID)+":"+strconv.Itoa(index)), &part.Open)
-	tr := p.Trigger.Label("思考过程").Row().FillWidth().Padding(2, processPadX).Gap(processGap).AlignItems(mui.Center).
+	tr := p.Trigger.Label("思考过程").Row().FillWidth().Padding(spaceXS, processPadX).Gap(processGap).AlignItems(mui.Center).
 		Cursor(mui.CursorPointer).Unselectable()
 	hovered := tr.Hovered()
 	if hovered {
@@ -769,7 +770,7 @@ func (u *UI) reasoningCard(c *mui.Context, tk *theme.Tokens, m *app.Message, ind
 	}
 	tr.Children(func() {
 		rowIcon(c, tk, lucide.Brain(), tk.TextTertiary, part.Open, hovered)
-		mui.Text(c, "思考过程").FontSize(11).FontWeight(500).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
+		mui.Text(c, "思考过程").FontSize(fontCaption).FontWeight(500).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
 		if streaming {
 			// Spin 自带 AlignSelf(Start);在居中行里要改回 Center，否则会比文字高一截。
 			feedback.Spin(c, feedback.SpinProps{CustomSize: 10}, nil).AlignSelf(mui.Center)
@@ -781,7 +782,7 @@ func (u *UI) reasoningCard(c *mui.Context, tk *theme.Tokens, m *app.Message, ind
 		card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth()
 		card.Background(tk.FillQuaternary)
 		card.Children(func() {
-			mui.Column(c).Padding(8, 10, 10, 10).Opacity(0.85).Children(func() {
+			mui.Column(c).Padding(spaceLG, space10, space10, space10).Opacity(0.85).Children(func() {
 				markdown.Markdown(c, part.Text, markdown.MarkdownProps{
 					Variant:  markdown.Chat,
 					FontSize: 12,

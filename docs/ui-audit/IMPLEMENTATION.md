@@ -1,0 +1,242 @@
+# UI 优化实施记录（第一至三批）
+
+日期：2026-12-16
+对应评估：[README.md](README.md)
+
+本批实施覆盖评估里「可访问性 P0 + 令牌治理 P1 的可落地部分」：先把**看得见的对比度/色板/中文断行**修掉，再把**宿主与插件共用一张令牌表**、**插件语义色**落地。没有改产品信息架构，也没有重画品牌。
+
+第二批继续完成**字号迁移**与**间距令牌化**，视觉上只做了可读性增强，没有改布局结构。
+
+## 1. 改了什么
+
+### 1.1 单一令牌入口 + 可访问主题（P0）
+
+新增 `ada_chat/internal/design/design.go`：
+
+- 包初始化时从 Lobe UI 令牌复制一套明/暗 `lobe-mygo` Config，创建一次；
+- UI 的 `applyTheme`、插件的 `FlatTokens` 都从这里取，不再各写一份映射；
+- 新增 `design_test.go`，用 WCAG 公式断言 15 组关键 token 对 ≥4.5:1，防止以后把值改回去。
+
+具体覆盖（只列与本次相关的值）：
+
+| 角色 | 浅色（Lobe 原值 → 现值） | 暗色（原值 → 现值） | 结果 |
+| --- | --- | --- | --- |
+| TextTertiary | `#8A8A8A` → `#6E6E6E` | 不变 `#8F8F8F` | 浅色 3.25 → **4.80:1**（页面）/5.10（白底） |
+| TextPlaceholder | `#B0B0B0` → `#6F6F6F` | `#6B6B6B` → `#8F8F8F` | 浅色 2.17 → **4.7:1**；暗色 3.27 → **5.4–6.0:1** |
+| Error | `#F35837` → `#B93B12` | `#E95350` → `#FF8A73` | 浅色 3.35 → **5.35:1**；错误标签底 3.03 → **5.13:1** |
+| Success | `#00A03F` → `#067647` | 不变 `#80C933` | 浅色 3.44 → **5.4:1**（页面） |
+| Warning | `#FEB400` → `#B54708` | 不变 `#FFBE45` | 浅色 1.79 → **5.1:1**（页面）；警示标签底 4.92:1 |
+| Info | `#0076E3` → `#175CD3` | 不变 `#4CB3FF` | 浅色 4.47 → **5.6:1**；信息标签底 5.41:1 |
+| GrayActive | 不变 `#666666` | `#666666` → `#B4B4B4` | 暗色 TagGray 2.97 → **8.0:1** |
+| BlueActive | `#0D78CE` → `#0B69C7` | 不变 | 蓝标签文字 4.28 → 5.09:1 |
+| GoldActive | `#D59300` → `#8F5B00` | 不变 | 「已置顶」金标签 2.47 → 5.4:1 |
+
+语义色同时被「标签文字 / 状态点 / 边框」使用，所以直接改语义基色，而不是逐个改 16 处 `tk.Error` 小字；标签底、填充色仍用原来的 `*Bg` / `*Fill` 令牌，保持柔和。
+
+### 1.2 机器人身份色分主题（P0）
+
+`ada_chat/internal/ui/bots.go` 不再把 8 个高饱和色直接当图标色：
+
+- 旧色作为持久化数据保留（不迁移历史机器人数据）；
+- 渲染时 `botAccentColor(tk, color)` 按主题映射到变体；
+- 浅色变体压深，暗色变体提亮，头像 14% 同色底不变。
+
+| 身份 | 旧值（持久化） | 浅色渲染 | 暗色渲染 |
+| --- | --- | --- | --- |
+| 机器人 | `#7858F9` | `#6941C6` | `#A48AFB` |
+| 灵感 | `#EB2F96` | `#C11574` | `#F670C7` |
+| 思考 | `#1677FF` | `#175CD3` | `#53B1FD` |
+| 代码 | `#13C2C2` | `#0E7090` | `#67E3F9` |
+| 设计 | `#FAAD14` | `#B54708` | `#FEC84B` |
+| 知识 | `#52C41A` | `#067647` | `#85E89D` |
+| 上手 | `#F88C13` | `#B93815` | `#FDB022` |
+| 工具 | `#383838` | `#475467` | `#98A2B3` |
+
+实测「图标 vs 14% 头像底」：浅色最低 4.19:1（旧值 1.65），暗色最低 6.59:1（旧值 1.71）。
+
+### 1.3 空态：不再抄 `display.Empty` 的中文宽度（P0）
+
+新增 `ada_chat/internal/ui/empty.go`，替换 6 处 `display.Empty`：
+
+- 说明文字 `MaxWidth(360)`，不再用 `13*0.55*34≈243px` 的拉丁估算；
+- 说明色改为 `TextSecondary`（浅色 5.41:1）；
+- 标题 16/600（原来 14/500），动作按钮紧贴说明；
+- 空态「消息会交给这个工作目录里的机器人进程。」现在单行，不再把「进程」拆两半。
+
+### 1.4 输入区、选中态（P1 可落地部分）
+
+- 输入卡圆角 `20` → `design.RadiusCard`（12）；
+- 浅色输入卡底改为页面色 `BgLayout`（`#F8F8F8`）+ `Border`，在白色对话卡上形成「内凹面」，不再白上白；暗色继续 `BgElevated`；
+- 输入区上下内边距 `12/14` → `12/12`，横向 16；
+- 侧栏会话行、机器人行选中时加 **2px 主色竖条**；竖条始终占位（未选中透明），切换不跳字。纯 6%/10% 填充仍小于 3:1，竖条提供真正可感知的状态提示。
+
+### 1.5 插件令牌契约（P1）
+
+`ada_t/lobe.FlatTokens` 从 10 键扩到 **39 键**：
+
+- 补 `accentBg` / `accentText`（解决 `AskForm.aui` 用 `theme.accentBg` 却在公共映射里拿不到）；
+- 补语义色：`error/errorText/errorBg`、`success/successText/successBg`、`warning/warningText/warningBg`、`info/infoText/infoBg`；
+- 补 `spaceXS…space2XL`、`fontCaption…fontHeading`、`radiusSM/MD/LG`；
+- `ada_chat/internal/plugins/host.go` 的私有 `tokensOf` 改为 `design.FlatTokens(tk.Dark)`，宿主与 `ada_t` 公共 API 共用同一张扁平表；
+- `ada_t/docs/plugins.md` 第 6 节重写为完整键表 + 用法示例。
+
+### 1.6 插件 `.aui` 去掉自创语义色
+
+| 文件 | 改动 |
+| --- | --- |
+| `ask-helper/AskForm.aui` | 错误文字 → `theme.errorText || '#B93B12'` |
+| `schedule-helper/ScheduleCard.aui` | 4 处错误/非法/失败 → `theme.errorText` |
+| `task-helper/TaskCard.aui` | 错误 → `theme.errorText`；P4 优先级 → `theme.warningText` |
+| `mcp-client/McpCard.aui` | 错误/停用 → `theme.errorText`；测试状态色走主题 |
+| `todo-panel/TodoCard.aui` | 高优先级 → `theme.warningText`；进行中 → `theme.info`（回退 accent） |
+| `bus-panel/BusPanel.aui` | 「宿主」→ `theme.info`、「allowSelf」→ `theme.warningText`；9px → 12px |
+| `workflow-helper/WorkflowCard.aui` | 状态常量改可访问 fallback，运行时优先 `theme.successText/errorText/tertiary` |
+
+所有绑定都保留浅色 fallback，未下发新键的自建宿主不会渲染成透明/空色。
+
+### 1.7 字号：去掉 10/11px
+
+- 宿主 UI 的 **166 处** 10px/11px 全部改为 `design.FontCaption = 12`（保留 13 标签、14 正文、15/16 标题）；
+- 插件 `.aui` 的 **100 处** 9px/10px/11px 全部改为 `font-size="12"`（含 BusPanel、TodoCard、AskForm、ScheduleCard、TaskCard、McpCard、WorkflowCard、Review、TeamWatch、Usage 等）；
+- 现在宿主显式字号只剩 12/13/14/15/16/17/18/19/22/24，`10/11` 计数为 0；
+- 小字仍用 `TextSecondary` 或更深的语义色，不靠字号小来区分层级。
+
+### 1.8 间距：从字面量到大半令牌
+
+- 新增 `Space10=10`、`Space20=20`，并给 `Gap/Padding/PaddingX/PaddingY/Margin` 的数值参数批量换成 `spaceXS…space4XL`；
+- 1→2、3→4、7→8、9→8、14→16、18→16 这类 outlier 一并归到 2px 基线；
+- 统计：非零参数中 **490 个**已使用间距令牌（约 98%）；仅剩 **9 个布局光学值**（`5`×3、`22`×1、`26`×1、`28`×2、`48`×2），分别属于行内微调、团队缩进、引导卡片与预览页留白，暂按布局常量处理；
+- 未改尺寸类数字（Width/Height/MinHeight 等），避免把「尺寸」误当「间距」。
+
+## 2. 验证
+
+```powershell
+cd ada_chat; go build ./...
+cd ada_chat; go test ./... -count=1
+cd ada_t;    go test ./...
+```
+
+- `ada_chat`：全部包通过（含 UI 套件 100+ 帧、插件装载、设置/团队/任务页、design 对比度测试）；
+- `ada_t`：全部包通过（含 `lobe` 新增键、`rt`、`compile`、`stylec`、插件宿主）；
+- `design_test` 断言 15 组对比度 + 间距/字号基线；`bots_theme_test` 断言 8 个身份色两套主题下的最低对比。
+
+### 视觉对照
+
+| 优化前 | 优化后 |
+| --- | --- |
+| ![前-浅色](images/01-light-workspace.png) | ![后-浅色](images/after-light-workspace.png) |
+| ![前-暗色](images/02-dark-chat.png) | ![后-暗色](images/after-dark-workspace.png) |
+
+可见变化：空态说明单行 + 加深；侧栏选中竖条；输入区在浅色下形成独立内凹面；10/11px 小字统一为 12px；错误/状态标签在浅色下由亮橙/亮绿变为可读的深色；暗色「本地」「本机运行」不再发灰。
+
+### 指标对照（优化前 → 优化后）
+
+| 指标 | 优化前 | 优化后 |
+| --- | --- | --- |
+| 浅色三级文字（页面） | 3.25:1，≥108 处小字 | 4.80:1；同类调用全部达标 |
+| 浅色错误文字/标签 | 3.35 / 3.03:1 | 5.35 / 5.13:1 |
+| 浅色警示/成功/信息标签文字 | 1.79 / 3.44 / 4.47 | 4.92 / 5.14 / 5.41 |
+| 浅色占位符 | 2.17:1 | 4.7:1（页面底） |
+| 暗色灰色标签文字 | 2.97:1 | 8.0:1 |
+| 机器人头像最低对比 | 浅 1.65 / 暗 1.71 | 浅 4.19 / 暗 6.59 |
+| 空态中文说明 | 243px 内折行、拆词 | 360px、单行/自然折行 |
+| 宿主 10/11px 字号 | 166 处（11px 占显式字号 50.8%） | 0 处；12px 成为元信息主字号 |
+| 插件 9/10/11px 字号 | 100 处 | 0 处；统一 12px |
+| 间距字面量 | 236 个 Gap、104 个 Padding 调用 | 98% 非零参数走 `space*`，仅 9 个布局光学值保留 |
+| 插件令牌键 | 10（缺 `accentBg`） | 39（含语义/间距/字号/圆角） |
+| 插件 `.aui` 自创语义色 | `#c92a2a` 10 处、`#b8860b` 3 处、`#2f6fed` 3 处 | 0 处（示例与 fallback 除外） |
+
+## 3. 还没做（下一批）
+
+1. **浅色弹窗边界**：`feedback.Modal` 的白雾遮罩 + 无边框仍在库里，宿主侧只能等库升级或自绘；建议下一批给 Modal 加 1px `Split` 边框或把遮罩改为黑色 25%。
+2. **剩余 9 个光学间距**：5/22/26/28/48 是行内微调、团队缩进、引导卡片与预览页留白，需要按组件命名成 `layout.*` 常量，而不是继续散落。
+3. **命名色板**：Blue/Gold 已修；Purple/Red/Magenta 等未在宿主大面积使用，留待插件设计规范统一。
+4. **品牌色决策**：仍是「无彩色主按钮 + 未使用的米色 `#F7F2E8`」；是否引入 `#2563EB` 强调色需要产品拍板，本批不动主按钮。
+5. **插件静态 lint**：`.aui` 目前禁止语义色硬编码是约定；下一批在构建期加规则（禁 `#hex`、禁 `font-size < 12`）。
+6. **像素基线**：现有 100+ 帧仍只用于人工核对，下一批选 20 个关键界面存 golden。
+
+---
+
+## 4. 第三批：主色调主题 · 统一图标 · 感叹号提示 · 类 macOS 设置
+
+对应反馈三点：① 添加主题、可选主色调；② 用户图标与插件图标和主体一致；③ 减少副标题/注释，改成感叹号图标 + tooltip。落地时按追加要求把**设置项改成「标题在左、控件在右」的类 macOS 布局**。
+
+### 4.1 主色调（7 个预设，明暗各一套四态）
+
+- `Prefs` 新增 `Accent`（JSON `accent`，空/未知回落 `ink`）；设置 → 外观与输入 → **主色调**，色板点选、保存后下一帧全窗口生效。
+- `internal/design` 从单例主题扩展为 `ThemeFor(key)` / `ConfigFor(key)` / `FlatTokensFor(key,dark)` / `AccentOf(tokens)`；包初始化一次建好 7 套 `lobe-mygo` Config（lobe 会记住每个主题指针，不能按帧新建）。
+- 每个预设覆盖 `Primary/PrimaryHover/PrimaryActive/PrimaryForeground`，并派生 `PrimaryText*`、`Link*`、`PrimaryBg/PrimaryBgHover`（主色与容器底 8%/16% 混合，不再是中性灰）。
+- 主色驱动：主按钮与保存按钮、开关、选中侧栏竖条、选中模型/标签、未读「新」、用户/插件图标、插件 `theme.accent/accentBg/accentText`。
+
+| 预设 | 浅色 Primary / Hover / Active / 前景 | 暗色 Primary / Hover / Active / 前景 |
+| --- | --- | --- |
+| 墨黑（默认） | `#222222` / `#333333` / `#111111` / `#F8F8F8` | `#EEEEEE` / `#FFFFFF` / `#CCCCCC` / `#000000` |
+| 靛蓝 | `#2563EB` / `#1D4ED8` / `#1E40AF` / `#FFFFFF` | `#60A5FA` / `#93C5FD` / `#3B82F6` / `#0B1220` |
+| 紫罗兰 | `#7C3AED` / `#6D28D9` / `#5B21B6` / `#FFFFFF` | `#A78BFA` / `#C4B5FD` / `#9271F7` / `#0B1220` |
+| 青碧 | `#0F766E` / `#115E59` / `#134E4A` / `#FFFFFF` | `#5EEAD4` / `#99F6E4` / `#2DD4BF` / `#042F2E` |
+| 松绿 | `#15803D` / `#166534` / `#14532D` / `#FFFFFF` | `#86EFAC` / `#BBF7D0` / `#4ADE80` / `#052E16` |
+| 琥珀 | `#B45309` / `#92400E` / `#78350F` / `#FFFFFF` | `#FCD34D` / `#FDE68A` / `#FBBF24` / `#451A03` |
+| 玫红 | `#BE185D` / `#9D174D` / `#831843` / `#FFFFFF` | `#FDA4AF` / `#FECDD3` / `#FB7185` / `#4C0519` |
+
+> 所有预设：按钮前景在主色/悬停/按下三态都 ≥4.5:1；主色线形图标放在 14% 主色淡底上 ≥3:1（`design_test.TestAccentPresetsStayReadable` 遍历断言）。
+> 插件侧：`SyncTheme` 的去重键从 `light/dark` 改为 `light:accent`，同一明暗下换主色也会重新下发；`tokensOf` 改走 `design.FlatTokensOf(tk)`，从已应用令牌反查主色调。
+
+![靛蓝·浅色 设置页](images/theme-blue-light-settings.png)
+![紫罗兰·暗色 设置页](images/theme-violet-dark-settings.png)
+
+### 4.2 用户图标与插件图标
+
+- 不再使用 `display.Avatar` 的名字哈希渐变/彩色球（原用户头像、插件抽屉均为随机彩色渐变）。
+- 新增 `internal/ui/tone_icons.go`：`tonedIcon` = 圆角方块（半径 `size/4`）+ 主色 14% 淡底 + 主色线形图标，与机器人头像同一手法；`userAvatar` 固定 `UserRound`；`pluginGlyph` 按 `plugin.json` id 映射语义图标（任务/总线/回顾/监听/进度/定时/提问/MCP/用量/流程等），未登记的第三方插件回落拼图。
+- 默认墨黑主题下用户/插件图标为中性黑白灰；选择靛蓝等主色后整组图标随 `accent` 着色（暗色为浅主色线稿 + 深色淡底）。
+- 删除会话确认框也改用 `tonedIcon(MessageSquare)`；机器人身份色仍保留各自身份色（评估中已为主题化变体），不属于本次用户/插件图标范围。
+
+![默认墨黑·插件抽屉](images/neutral-plugin-tray.png)
+![靛蓝·暗色 插件抽屉](images/theme-blue-dark-plugin-tray.png)
+
+### 4.3 副标题/注释 → 感叹号图标 + tooltip
+
+- 新增 `internal/ui/hints.go`：
+  - `hintTip(c, tk, text)`：18×18 的 `CircleAlert`（圆圈感叹号）图标，悬停/键盘聚焦由 `overlay.Tooltip` 显示完整说明；`Tooltip` 同时把说明写入无障碍 `Description`，读屏可读。
+  - `hintField(...)`：设置字段标题行 = 名称 + 感叹号；不再向 `form.Field.Desc` 传常驻文本，但仍由 `form.Field` 负责字段注册、校验错误（`SetError`）。
+- 已迁移为 tooltip 的说明：
+  - 常规设置全部页签：显示名称、数据目录、机器人根目录、无进展中断、定期自检/检查周期/只报告/合并后润色、leader 监听开关与四个阈值、外观/主色调/Enter 发送、环境页两段总说明与保存校验说明、技能自检补充说明、其他页引导说明；
+  - Agent 弹窗：RPC Agent 组说明、Agent 路径、preset；
+  - 机器人/项目组/供应商弹窗的 `botField` 说明（名称/模型/思考等级/工作目录/权限/项目组/介绍/图标等），思考等级与权限的动态生效说明合并进标题旁同一枚提示；
+  - 项目组弹窗：模板操作说明、隔离模式含义、项目目录/项目组路径/leader/成员提示；侧栏「项目组」说明不再占一行；
+  - 供应商弹窗顶部两段说明、Replay 离线说明、思考级别操作说明；
+  - 插件列表顶部生效时机说明、任务板顶部操作说明、删除对话/记忆/项目组/移出成员/插入上下文的补充解释、角色模板与项目组模板说明。
+- **保留可见的**：错误/警告/校验结果、动态计数与当前生效配置（如「当前生效：每 10 秒扫描…」）、空状态引导、菜单里的极短快捷键提示；这些是操作信息而不是可隐藏的注释。
+- 工具验证：`hints_test.go` 断言旧副标题不再出现在可见文本、每个提示按钮挂载了完整 `Description`，并悬停主色调的感叹号确认浮层真的出现（见下图）。
+
+![感叹号 tooltip 实际悬停](images/hint-tooltip.png)
+
+### 4.4 类 macOS 设置行（标题左 / 控件右）
+
+- `hintField` 与 `botField` 重写为两列：左侧标题（14/500，必填 `*` 与感叹号提示紧邻），中间弹性留白，右侧控件列 `Width(400)`、`MaxWidthPercent(62)`、可收缩；标题与控件垂直居中。
+- 开关类（定期自检/只报告/合并后润色/启用监听/Enter 发送/共享插件）控件靠右贴齐；输入框/下拉/路径选择/色板在右列内对齐。
+- 项目组弹窗的自定义行（隔离模式、项目目录、项目组路径、leader、成员、共享插件）改用 `settingRow`；成员改为小号按钮横向换行；共享插件从整行文字按钮改为标准开关。
+- 机器人模型选择原本是展开的整列单选项，改为与权限/思考等级一致的下拉（`field.Select`）；测试同步为先点开当前值「跟随供应商（model-a）」再选 `model-b`。
+- 设置弹窗保留左侧导航、右侧行式明细；弹窗宽度（560 Agent / 620 项目组 / 880 供应商 / 920 设置）内右列自动收窄。环境页是表格式编辑器、模型编辑器是内嵌密集子表单，均保留原有宽度与排布。
+
+![类 macOS·项目组弹窗](images/mac-settings-team-dialog.png)
+![类 macOS·机器人弹窗](images/mac-settings-bot-dialog.png)
+![类 macOS·供应商弹窗](images/mac-settings-provider-dialog.png)
+![类 macOS·技能自检设置](images/mac-settings-skill-audit.png)
+![类 macOS·leader 监听设置](images/mac-settings-leader-watch.png)
+
+### 4.5 第三批验证
+
+- 新增/更新测试：
+  - `internal/design/design_test.go`：`TestAccentPresetsStayReadable`（7 预设 × 明暗 × 三态 + 图标淡底 + `AccentOf`/`FlatTokensOf` 反查）；
+  - `internal/ui/theme_test.go`：`TestAccentSelectionAppliesAndPersists`（真实 UI 打开设置 → 点靛蓝 → 保存 → `Prefs.Accent=="blue"` 且明暗不变；再渲染暗色+紫罗兰）；
+  - `internal/ui/hints_test.go`：`TestSettingsHintsAreTooltips`（旧常驻说明消失、感叹号按钮带 `Description`、悬停浮层出现）；
+  - `bot_model_test.go` / `provider_manager_test.go`：随下拉与标签收敛更新操作步骤与断言文案。
+- `cd ada_chat; go test ./... -count=1` 全部通过（UI 套件 100+ 帧）。
+- `cd ada_t; go test ./... -count=1` 全部通过。
+
+### 4.6 仍未做
+
+- 浅色弹窗白雾遮罩/无边框（反馈 3 与此无关，仍待库升级或自绘）。
+- `.aui` 构建期 lint（禁硬编码色/小于 12px 字号）与 20 个关键界面的像素基线尚未接入 CI。
+- 通知/开关的焦点环仍用 Lobe `Info` 蓝（语义信息色），自定义主色下焦点环不随 accent 变色；如需完全跟随可另建 Focus token。

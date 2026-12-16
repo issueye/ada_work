@@ -33,17 +33,17 @@ type conversationHeaderSpec struct {
 
 // conversationHeader 画对话卡片的标题栏;主对话与子代理抽屉共用。
 func (u *UI) conversationHeader(c *mui.Context, tk *theme.Tokens, h conversationHeaderSpec) {
-	mui.Row(c).Height(chatHeaderHeight).Shrink(0).Padding(8, 16).Gap(8).
+	mui.Row(c).Height(chatHeaderHeight).Shrink(0).Padding(spaceLG, space2XL).Gap(spaceLG).
 		AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
-			mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceSM).Children(func() {
+			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 				mui.Text(c, h.Title).FontSize(15).FontWeight(600).TextColor(tk.Text).
 					SingleLine().MaxWidth(560)
 				for _, chip := range h.Chips {
 					headerChipTag(c, chip)
 				}
 			})
-			mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				for _, chip := range h.Meta {
 					headerChipTag(c, chip)
 				}
@@ -57,7 +57,7 @@ func (u *UI) conversationHeader(c *mui.Context, tk *theme.Tokens, h conversation
 			})
 		})
 		if h.Trailing != nil {
-			mui.Row(c).Gap(4).AlignItems(mui.Center).Children(h.Trailing)
+			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(h.Trailing)
 		}
 	})
 }

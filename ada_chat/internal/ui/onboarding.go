@@ -77,8 +77,8 @@ func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
 	// 整页只有一张卡片:没有内容可看时,把注意力收在一处,不让空白区域分散它。
 	// 外面套一层滚动:小窗口(768 高)放不下整张卡片时,底部按钮仍要能滚出来。
 	mui.Scroll(c).Fill().Children(func() {
-		mui.Column(c).FillWidth().AlignItems(mui.Center).Padding(24).Children(func() {
-			mui.Column(c).MaxWidth(580).FillWidth().Gap(16).Padding(28, 26, 28, 24).
+		mui.Column(c).FillWidth().AlignItems(mui.Center).Padding(space3XL).Children(func() {
+			mui.Column(c).MaxWidth(580).FillWidth().Gap(space2XL).Padding(28, 26, 28, space3XL).
 				Radius(tk.BorderRadiusLG).Background(tk.BgContainer).Children(func() {
 				display.Text(c, "欢迎使用 Ada Chat", display.TextProps{Heading: 2})
 				mui.Text(c, "分四步把环境配好,之后都能在设置里改。目录留空会跟随默认。").
@@ -107,7 +107,7 @@ func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
 
 // onboardFooter 画底部动作:稍后再说、上一步、下一步(最后一步是完成)。
 func (u *UI) onboardFooter(c *mui.Context) {
-	mui.Row(c).Gap(8).AlignItems(mui.Center).Margin(0, 4, 0, 0).Children(func() {
+	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Margin(0, spaceSM, 0, 0).Children(func() {
 		if action.Button(c, "稍后再说", action.ButtonProps{Variant: action.Text}).Clicked() {
 			u.skipOnboarding(c)
 		}
@@ -158,8 +158,8 @@ func onboardLabel(c *mui.Context, tk *theme.Tokens, text string) {
 func (u *UI) onboardBase(c *mui.Context, tk *theme.Tokens) {
 	d := &u.onboard
 	botField(c, tk, "1. 数据与目录", false, "机器人/项目组的技能与记忆放数据目录;新建机器人时在机器人根目录下建项目目录", func() {
-		mui.Column(c).Gap(10).Children(func() {
-			mui.Column(c).Gap(4).Children(func() {
+		mui.Column(c).Gap(space10).Children(func() {
+			mui.Column(c).Gap(spaceSM).Children(func() {
 				onboardLabel(c, tk, "显示名称")
 				stretch(c, func() {
 					field.Input(c, &d.Name, field.InputProps{
@@ -167,11 +167,11 @@ func (u *UI) onboardBase(c *mui.Context, tk *theme.Tokens) {
 					})
 				})
 			})
-			mui.Column(c).Gap(4).Children(func() {
+			mui.Column(c).Gap(spaceSM).Children(func() {
 				onboardLabel(c, tk, "数据目录")
 				u.settingsDirPath(c, &d.HomeRoot, "onboard-home", "数据目录", "留空跟随默认")
 			})
-			mui.Column(c).Gap(4).Children(func() {
+			mui.Column(c).Gap(spaceSM).Children(func() {
 				onboardLabel(c, tk, "机器人根目录")
 				u.settingsDirPath(c, &d.BotRoot, "onboard-bots", "机器人根目录", "留空跟随默认")
 			})
@@ -184,12 +184,12 @@ func (u *UI) onboardBase(c *mui.Context, tk *theme.Tokens) {
 func (u *UI) onboardAgent(c *mui.Context, tk *theme.Tokens) {
 	d := &u.onboard
 	botField(c, tk, "2. Agent", true, "RPC agent 与 preset;留空时回落到环境变量 ADA_BOT_RUNTIME / ADA_GO_AGENT_PRESET", func() {
-		mui.Column(c).Gap(10).Children(func() {
-			mui.Column(c).Gap(4).Children(func() {
+		mui.Column(c).Gap(space10).Children(func() {
+			mui.Column(c).Gap(spaceSM).Children(func() {
 				onboardLabel(c, tk, "Agent 路径")
 				u.settingsPath(c, &d.RuntimePath, "onboard-runtime", "Agent 路径", "选择 ada.exe(可留空)")
 			})
-			mui.Column(c).Gap(4).Children(func() {
+			mui.Column(c).Gap(spaceSM).Children(func() {
 				onboardLabel(c, tk, "Agent preset")
 				u.settingsPath(c, &d.AgentPreset, "onboard-preset", "Agent preset", "选择 rpc preset(必填)")
 			})
@@ -201,9 +201,9 @@ func (u *UI) onboardAgent(c *mui.Context, tk *theme.Tokens) {
 func (u *UI) onboardModel(c *mui.Context, tk *theme.Tokens) {
 	d := &u.onboard
 	botField(c, tk, "3. 模型供应商", false, "留空跟随 preset;填了就用这里的配置覆盖", func() {
-		mui.Column(c).Gap(10).Children(func() {
+		mui.Column(c).Gap(space10).Children(func() {
 			provider := d.Provider
-			mui.Column(c).Gap(4).Children(func() {
+			mui.Column(c).Gap(spaceSM).Children(func() {
 				onboardLabel(c, tk, "供应商")
 				field.Select(c, &provider, field.SelectProps{
 					Variant: field.InputOutlined, Options: []field.SelectOption{
@@ -215,7 +215,7 @@ func (u *UI) onboardModel(c *mui.Context, tk *theme.Tokens) {
 			})
 			d.Provider = provider
 			if d.Provider == "openai" {
-				mui.Column(c).Gap(4).Children(func() {
+				mui.Column(c).Gap(spaceSM).Children(func() {
 					onboardLabel(c, tk, "Endpoint")
 					stretch(c, func() {
 						field.Input(c, &d.Endpoint, field.InputProps{
@@ -223,7 +223,7 @@ func (u *UI) onboardModel(c *mui.Context, tk *theme.Tokens) {
 						})
 					})
 				})
-				mui.Column(c).Gap(4).Children(func() {
+				mui.Column(c).Gap(spaceSM).Children(func() {
 					onboardLabel(c, tk, "模型")
 					stretch(c, func() {
 						field.Input(c, &d.Model, field.InputProps{
@@ -231,7 +231,7 @@ func (u *UI) onboardModel(c *mui.Context, tk *theme.Tokens) {
 						})
 					})
 				})
-				mui.Column(c).Gap(4).Children(func() {
+				mui.Column(c).Gap(spaceSM).Children(func() {
 					onboardLabel(c, tk, "API Key")
 					stretch(c, func() {
 						input := field.Input(c, &d.APIKey, field.InputProps{
@@ -260,9 +260,9 @@ func (u *UI) onboardSummary(c *mui.Context, tk *theme.Tokens) {
 		rows = append(rows, [2]string{"Endpoint", orDash(d.Endpoint)}, [2]string{"模型", orDash(d.Model)})
 	}
 	botField(c, tk, "4. 确认", false, "确认后写入设置并进入工作台;之后都能在设置里改,引导不会创建任何机器人或项目组", func() {
-		mui.Column(c).Gap(6).Children(func() {
+		mui.Column(c).Gap(spaceMD).Children(func() {
 			for _, row := range rows {
-				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+				mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 					mui.Text(c, row[0]).FontSize(12).TextColor(tk.TextTertiary).Width(96).Shrink(0)
 					// 路径可能很长:占满剩余宽度并单行截断,不让摘要把卡片撑宽。
 					mui.Text(c, row[1]).FontSize(12).TextColor(tk.Text).SingleLine().Grow(1).Basis(0).MinWidth(0)

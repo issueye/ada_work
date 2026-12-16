@@ -9,6 +9,8 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+
+	"ada_chat/internal/design"
 )
 
 func small(title string) action.ActionIconProps {
@@ -54,7 +56,7 @@ func (u *UI) titleBar(c *mui.Context) {
 
 			// 标题栏不再放头像:窗口左上角只保留「名字 + 本地」,减少一枚
 			// 与窗口图标重复的装饰图标,也让标题与侧栏的层级关系更简单。
-			mui.Row(c).Margin(0, 0, 0, 10).Gap(8).AlignItems(mui.Center).Children(func() {
+			mui.Row(c).Margin(0, 0, 0, space10).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 				mui.Text(c, "Ada Chat").FontSize(13).FontWeight(600).SingleLine()
 				display.Tag(c, "本地", display.TagProps{Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small})
 			})
@@ -125,6 +127,7 @@ func (u *UI) windowControls(c *mui.Context, height float32) {
 // openSettings 打开常规设置:先把已保存的偏好放回表单,并关掉其它弹窗/菜单。
 func (u *UI) openSettings() {
 	u.settings.ResetTo(u.App.Prefs)
+	u.settings.Values.Accent = design.NormalizeAccent(u.settings.Values.Accent)
 	u.settingsTab = 0
 	u.idleDraft = ""
 	if m := u.App.Prefs.TurnIdleMinutes; m > 0 {

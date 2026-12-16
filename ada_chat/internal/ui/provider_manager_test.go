@@ -115,7 +115,7 @@ func TestProviderManagerLayout(t *testing.T) {
 		t.Fatalf("打开添加模型失败: %v", err)
 	}
 	tt.Frame()
-	for _, want := range []string{"模型 ID", "上下文长度", "最大输出", "摘要阈值", "思考级别(点标签选中,× 移除;也可新增自定义标签)"} {
+	for _, want := range []string{"模型 ID", "上下文长度", "最大输出", "摘要阈值", "思考级别"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("模型编辑器缺少 %q", want)
 		}

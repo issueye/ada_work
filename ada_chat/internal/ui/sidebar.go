@@ -16,6 +16,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 )
 
 // 侧栏留出足够宽度，让较长的对话标题也不至于挤到对话区。
@@ -50,7 +51,7 @@ func (u *UI) sidebar(c *mui.Context) {
 				u.sidebarSearch(c)
 			}
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
-				mui.Column(c).PaddingX(4).PaddingY(4).Gap(14).Children(func() {
+				mui.Column(c).PaddingX(spaceSM).PaddingY(spaceSM).Gap(space2XL).Children(func() {
 					u.teamSection(c)
 					u.botSection(c)
 					if strings.TrimSpace(u.query) != "" || len(u.App.Bots) == 0 {
@@ -67,7 +68,7 @@ func (u *UI) sidebar(c *mui.Context) {
 // 常驻的大按钮收进图标,详情与动作交给 tooltip / 右键菜单。
 func (u *UI) sidebarHeader(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	mui.Row(c).Shrink(0).Padding(8, 10, 4, 10).Gap(4).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Shrink(0).Padding(spaceLG, space10, spaceSM, space10).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 		display.Text(c, "机器人", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 		mui.Spacer(c)
 		u.sidebarIconButton(c, tk, lucide.Search(), "搜索对话 (Ctrl+K)", u.searchOpen, func() {
@@ -104,7 +105,7 @@ func (u *UI) sidebarIconButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, 
 }
 
 func (u *UI) sidebarSearch(c *mui.Context) {
-	mui.Box(c).Shrink(0).Padding(0, 10, 6, 10).Children(func() {
+	mui.Box(c).Shrink(0).Padding(0, space10, spaceMD, space10).Children(func() {
 		field.SearchBar(c, &u.query, field.SearchBarProps{
 			Placeholder: "搜索对话",
 			ShortKey:    "mod+k",
@@ -144,7 +145,7 @@ func (u *UI) sessionGroupsBlock(c *mui.Context, tk *theme.Tokens, groups []sessi
 		if g.label == "归档" && !u.archiveOpen {
 			continue
 		}
-		mui.Column(c).Gap(2).AlignSelf(mui.Stretch).Padding(0, 0, 0, indent).Children(func() {
+		mui.Column(c).Gap(spaceXS).AlignSelf(mui.Stretch).Padding(0, 0, 0, indent).Children(func() {
 			for _, s := range g.items {
 				if u.sessionRow(c, tk, s, keyOf(s.ID) == active) {
 					// 走统一的切会话入口:主区停在团队汇总/记忆/插件页时也能直接回对话。
@@ -158,8 +159,8 @@ func (u *UI) sessionGroupsBlock(c *mui.Context, tk *theme.Tokens, groups []sessi
 func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, count int, indent float32, collapsible bool) {
 	labelText := strings.ToUpper(label)
 	if collapsible {
-		row := mui.ButtonBase(c).Label(label).Row().Gap(4).AlignItems(mui.Center).
-			Padding(6, 8, 2, 8+indent).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
+		row := mui.ButtonBase(c).Label(label).Row().Gap(spaceSM).AlignItems(mui.Center).
+			Padding(spaceMD, spaceLG, spaceXS, 8+indent).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
 			AlignSelf(mui.Stretch)
 		if row.Hovered() {
 			row.Background(tk.FillTertiary)
@@ -170,19 +171,19 @@ func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, 
 				icon = lucide.ChevronDown()
 			}
 			mui.Icon(c, icon).FontSize(12).TextColor(tk.TextTertiary)
-			display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
+			display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 			mui.Spacer(c)
-			display.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: 11})
+			display.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		})
 		if row.Clicked() {
 			u.archiveOpen = !u.archiveOpen
 		}
 		return
 	}
-	mui.Row(c).Padding(10, 8, 2, 8+indent).Gap(6).AlignItems(mui.Center).Children(func() {
-		display.Text(c, labelText, display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
+	mui.Row(c).Padding(space10, spaceLG, spaceXS, 8+indent).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+		display.Text(c, labelText, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 		mui.Spacer(c)
-		display.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: 11})
+		display.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 	})
 }
 
@@ -193,8 +194,8 @@ var listRowTransition = mui.ElementTransition{Duration: 150 * time.Millisecond, 
 // 尾部状态按优先级:正在生成 → loading 动画;有未读 → 「新」;其余 → 相对时间。
 // 参考工作区列表的做法,行里只保留标题与状态,减少纵向噪音。
 func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active bool) bool {
-	row := mui.ButtonBase(c).Label(s.Title).Row().Gap(8).AlignItems(mui.Center).
-		Justify(mui.Start).MinHeight(30).PaddingY(5).PaddingX(8).Radius(tk.BorderRadius).
+	row := mui.ButtonBase(c).Label(s.Title).Row().Gap(spaceLG).AlignItems(mui.Center).
+		Justify(mui.Start).MinHeight(30).PaddingY(5).PaddingX(spaceLG).Radius(tk.BorderRadius).
 		FontSize(13).AlignSelf(mui.Stretch).Transition(listRowTransition)
 	fg := tk.TextSecondary
 	switch {
@@ -210,6 +211,13 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 	row.TextColor(fg)
 	overlay.Tooltip(c, row, u.sessionTooltip(s, c.Now()), overlay.TooltipProps{})
 	row.Children(func() {
+		// 选中行加一枚 2px 主色竖条:纯 6% 填充只有 1.14:1,不能作为唯一的选中提示。
+		// 竖条始终占位(未选中透明),切换会话时文字不会跳。
+		mark := mui.Box(c).Width(design.SpaceXS).Height(design.Space2XL).Radius(1).
+			Shrink(0).Margin(0, 0, 0, -design.SpaceMD)
+		if active {
+			mark.Background(tk.Primary)
+		}
 		label := mui.Text(c, s.Title).SingleLine().Grow(1).Basis(0).MinWidth(0)
 		if active {
 			label.FontWeight(500)
@@ -222,9 +230,9 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 			// 未读是「值得先看」的信号:用主题强调色而不是灰色,并给标题加一点
 			// 字重,扫列表时比只多一个「新」字更容易发现。
 			label.FontWeight(500)
-			mui.Text(c, "新").FontSize(11).FontWeight(600).TextColor(tk.Primary)
+			mui.Text(c, "新").FontSize(fontCaption).FontWeight(600).TextColor(tk.Primary)
 		default:
-			display.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: 11})
+			display.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
 	})
 	// 右键菜单与会话行、机器人行共用 overlay.ContextMenu:
@@ -310,19 +318,19 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 	layout.Divider(c, layout.DividerProps{})
 	// 插件入口在用户区上方:插件集中在这一侧,用户菜单只留原生功能。
 	// 外边距与下面的用户行对齐,两行左边缘才落在同一条线上。
-	mui.Row(c).Shrink(0).Padding(6, 8, 0, 8).Gap(4).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Shrink(0).Padding(spaceMD, spaceLG, 0, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 		u.pluginTrayButton(c, tk)
 	})
-	mui.Row(c).Shrink(0).Padding(8).Gap(4).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Shrink(0).Padding(spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 		// 左下角用户区本身就是入口:点它弹出 Popover,里面分头进 Agent / 供应商 / MCP / 常规设置 / 定时任务。
-		user := mui.ButtonBase(c).Label(u.App.UserName()).Row().Gap(8).AlignItems(mui.Center).
-			Grow(1).Basis(0).MinWidth(0).Padding(4, 4, 4, 6).Radius(tk.BorderRadiusSM).
+		user := mui.ButtonBase(c).Label(u.App.UserName()).Row().Gap(spaceLG).AlignItems(mui.Center).
+			Grow(1).Basis(0).MinWidth(0).Padding(spaceSM, spaceSM, spaceSM, spaceMD).Radius(tk.BorderRadiusSM).
 			Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 		if u.userMenu || user.Hovered() {
 			user.Background(tk.FillTertiary)
 		}
 		user.Children(func() {
-			display.Avatar(c, u.App.UserName(), display.AvatarProps{Size: 26})
+			userAvatar(c, tk, 26)
 			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				mui.Text(c, u.App.UserName()).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine()
 			})
@@ -337,7 +345,7 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 			u.userMenu = !u.userMenu
 		}
 		mui.Popover(c, user, &u.userMenu, func() {
-			mui.Column(c).Gap(2).Width(300).Padding(4).Children(func() {
+			mui.Column(c).Gap(spaceXS).Width(300).Padding(spaceSM).Children(func() {
 				// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
 				// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
 				u.menuRow(c, tk, lucide.Bot(), "Agent", "路径", u.openAgentSettings)
@@ -360,8 +368,8 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 // menuRow 是 Popover 里的一行入口:左边图标 + 标题,右边一句极短提示。
 // 单行、窄高(28),比上下两行的菜单更紧凑;行本身是带可访问名字的 ButtonBase。
 func (u *UI) menuRow(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title, hint string, onClick func()) {
-	row := mui.ButtonBase(c).Label(title).Row().Gap(8).AlignItems(mui.Center).
-		PaddingY(4).PaddingX(8).MinHeight(28).Radius(tk.BorderRadiusSM).
+	row := mui.ButtonBase(c).Label(title).Row().Gap(spaceLG).AlignItems(mui.Center).
+		PaddingY(spaceSM).PaddingX(spaceLG).MinHeight(28).Radius(tk.BorderRadiusSM).
 		Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if row.Hovered() {
 		row.Background(tk.FillTertiary)
@@ -371,7 +379,7 @@ func (u *UI) menuRow(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title, hin
 		mui.Text(c, title).FontSize(13).TextColor(tk.Text).SingleLine()
 		mui.Spacer(c)
 		if hint != "" {
-			mui.Text(c, hint).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+			mui.Text(c, hint).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 		}
 	})
 	if row.Clicked() {

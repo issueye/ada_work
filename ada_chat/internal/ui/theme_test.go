@@ -45,3 +45,55 @@ func TestThemeToggle(t *testing.T) {
 	}
 	shot(t, tt, "theme-light.png")
 }
+
+// TestAccentSelectionAppliesAndPersists 守住「外观与输入 → 主色调」:
+// 选靛蓝并保存后写入 Prefs.Accent,当前主题立即换成蓝色主按钮/选中标记;
+// 暗色下选紫罗兰同样生效,且明暗模式不被主色调改动。
+func TestAccentSelectionAppliesAndPersists(t *testing.T) {
+	a := baseApp(t)
+	a.Prefs.Theme = "light"
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 780)
+	tt.Frame()
+	if err := tt.Click("老王"); err != nil {
+		t.Fatalf("打开用户菜单失败: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("常规设置"); err != nil {
+		t.Fatalf("打开设置失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("外观与输入"); err != nil {
+		t.Fatalf("切换外观与输入失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("主色调"); !ok {
+		t.Fatalf("外观页应有主色调字段: %v", tt.Texts())
+	}
+	// 预设的完整性与对比度由 design 单测守住;这里走真实点选 → 保存 → 应用。
+	shot(t, tt, "accent-picker-light.png")
+	if err := tt.Click("靛蓝"); err != nil {
+		t.Fatalf("点选靛蓝失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("保存设置失败: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.Accent != "blue" {
+		t.Fatalf("保存后 Prefs.Accent = %q, want blue", a.Prefs.Accent)
+	}
+	if a.Prefs.Theme != "light" {
+		t.Fatalf("主色调不应改写明暗: %q", a.Prefs.Theme)
+	}
+	shot(t, tt, "accent-blue-light.png")
+
+	// 暗色 + 紫罗兰。
+	a.Prefs.Theme = "dark"
+	a.Prefs.Accent = "violet"
+	tt.Frame()
+	shot(t, tt, "accent-violet-dark.png")
+}

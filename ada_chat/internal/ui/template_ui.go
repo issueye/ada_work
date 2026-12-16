@@ -22,9 +22,14 @@ func (u *UI) roleTemplateGallery(c *mui.Context, tk *theme.Tokens) {
 	if len(list) == 0 {
 		return
 	}
-	mui.Column(c).Gap(4).Children(func() {
-		display.Text(c, "角色模板（点一下快速填入）", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-		mui.Row(c).Wrap().Gap(6).Children(func() {
+	mui.Column(c).Gap(spaceSM).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+			display.Text(c, "角色模板（点一下快速填入）", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+			if t := u.App.BotTemplateByKey(u.botTemplateKey); t != nil && t.Builtin {
+				hintTip(c, tk, "已选 "+t.Name+"："+t.Description+" 创建后自动安装配套技能，名称与工作目录仍可修改。")
+			}
+		})
+		mui.Row(c).Wrap().Gap(spaceMD).Children(func() {
 			for _, t := range list {
 				t := t
 				selected := u.botTemplateKey == t.Key
@@ -33,7 +38,7 @@ func (u *UI) roleTemplateGallery(c *mui.Context, tk *theme.Tokens) {
 					edge = tk.Primary
 				}
 				tile := mui.ButtonBase(c).Label("使用角色模板 "+t.Name).Row().
-					Gap(5).AlignItems(mui.Center).Width(118).Padding(6, 6).
+					Gap(5).AlignItems(mui.Center).Width(118).Padding(spaceMD, spaceMD).
 					Radius(tk.BorderRadius).Cursor(mui.CursorPointer).Border(1, edge)
 				if selected {
 					tile.Background(tk.FillSecondary)
@@ -51,11 +56,6 @@ func (u *UI) roleTemplateGallery(c *mui.Context, tk *theme.Tokens) {
 				}
 			}
 		})
-		if t := u.App.BotTemplateByKey(u.botTemplateKey); t != nil && t.Builtin {
-			display.Text(c, "已选 "+t.Name+"："+t.Description+" 创建后自动安装配套技能，名称与工作目录仍可修改。", display.TextProps{
-				Type: display.TextSecondary, FontSize: 11,
-			})
-		}
 	})
 }
 
@@ -65,12 +65,12 @@ func teamTemplateCards(c *mui.Context, tk *theme.Tokens, picked string, choose f
 	if len(list) == 0 {
 		return
 	}
-	mui.Column(c).Gap(4).Children(func() {
-		display.Text(c, "从模板开始", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-		display.Text(c, "点一下选好角色编组；创建时会复用同角色空闲机器人，缺少的自动创建并安装技能。", display.TextProps{
-			Type: display.TextSecondary, FontSize: 11,
+	mui.Column(c).Gap(spaceSM).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+			display.Text(c, "从模板开始", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+			hintTip(c, tk, "点一下选好角色编组；创建时会复用同角色空闲机器人，缺少的自动创建并安装技能。")
 		})
-		mui.Row(c).Wrap().Gap(8).Children(func() {
+		mui.Row(c).Wrap().Gap(spaceLG).Children(func() {
 			for _, t := range list {
 				t := t
 				selected := picked == t.Key
@@ -79,7 +79,7 @@ func teamTemplateCards(c *mui.Context, tk *theme.Tokens, picked string, choose f
 					edge = tk.Primary
 				}
 				tile := mui.ButtonBase(c).Label("使用项目组模板 "+t.Name).Column().
-					Gap(2).AlignItems(mui.Start).Width(252).Padding(8, 8).
+					Gap(spaceXS).AlignItems(mui.Start).Width(252).Padding(spaceLG, spaceLG).
 					Radius(tk.BorderRadius).Cursor(mui.CursorPointer).Border(1, edge)
 				if selected {
 					tile.Background(tk.FillSecondary)
@@ -88,7 +88,7 @@ func teamTemplateCards(c *mui.Context, tk *theme.Tokens, picked string, choose f
 				}
 				tile.Children(func() {
 					mui.Text(c, t.Name).FontSize(13).FontWeight(600).TextColor(tk.Text)
-					mui.Text(c, t.Summary).FontSize(11).TextColor(tk.TextSecondary).SingleLine().MaxWidth(236)
+					mui.Text(c, t.Summary).FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine().MaxWidth(236)
 				})
 				if tile.Clicked() {
 					choose(t)
@@ -133,10 +133,10 @@ func teamTemplatePreview(c *mui.Context, tk *theme.Tokens, key string) {
 		}
 		roles = append(roles, name)
 	}
-	mui.Column(c).Gap(2).Children(func() {
-		display.Text(c, "模板组员："+strings.Join(roles, "、"), display.TextProps{Type: display.TextSecondary, FontSize: 12})
-		display.Text(c, "已有同模板且未入组的机器人会直接复用；缺少的角色会新建并安装配套技能。", display.TextProps{
-			Type: display.TextSecondary, FontSize: 11,
+	mui.Column(c).Gap(spaceXS).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+			display.Text(c, "模板组员："+strings.Join(roles, "、"), display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			hintTip(c, tk, "已有同模板且未入组的机器人会直接复用；缺少的角色会新建并安装配套技能。")
 		})
 	})
 }

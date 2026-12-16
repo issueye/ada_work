@@ -88,10 +88,10 @@ func (u *UI) memoryPageView(c *mui.Context, tk *theme.Tokens) {
 	mui.Column(c).Fill().Grow(1).Basis(0).MinHeight(0).Children(func() {
 		u.memoryHeader(c, tk)
 		if u.memErr != "" {
-			mui.Text(c, u.memErr).FontSize(12).TextColor(tk.Error).Padding(16, 8)
+			mui.Text(c, u.memErr).FontSize(12).TextColor(tk.Error).Padding(space2XL, spaceLG)
 		}
 		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			mui.Column(c).Padding(16, 8, 16, 16).Gap(8).Children(func() {
+			mui.Column(c).Padding(space2XL, spaceLG, space2XL, space2XL).Gap(spaceLG).Children(func() {
 				recs := u.filteredMemories()
 				if len(recs) == 0 {
 					u.memoryEmpty(c, tk)
@@ -109,8 +109,8 @@ func (u *UI) memoryPageView(c *mui.Context, tk *theme.Tokens) {
 // memoryHeader 是标题、统计、搜索、作用域筛选与刷新/返回。
 func (u *UI) memoryHeader(c *mui.Context, tk *theme.Tokens) {
 	stats, _ := u.App.Memory().Stats()
-	mui.Column(c).Shrink(0).Padding(16, 12, 16, 8).Gap(10).Children(func() {
-		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+	mui.Column(c).Shrink(0).Padding(space2XL, spaceXL, space2XL, spaceLG).Gap(space10).Children(func() {
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			display.Text(c, "记忆", display.TextProps{Heading: 3})
 			mui.Text(c, fmt.Sprintf("%d 条 · %s · 所有会话共享", stats.Total, memBytes(stats.Bytes))).
 				FontSize(12).TextColor(tk.TextTertiary)
@@ -122,7 +122,7 @@ func (u *UI) memoryHeader(c *mui.Context, tk *theme.Tokens) {
 				u.memoryPage = false
 			}
 		})
-		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				field.Input(c, &u.memQuery, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "搜索正文 / 标签 / 作用域",
@@ -144,19 +144,19 @@ func (u *UI) memoryHeader(c *mui.Context, tk *theme.Tokens) {
 
 // memoryRow 画一条记忆:作用域、重要度、标签、时间、正文与删除入口。
 func (u *UI) memoryRow(c *mui.Context, tk *theme.Tokens, rec memory.Record) {
-	card := mui.Column(c).FillWidth().Gap(6).Padding(12, 10, 12, 10).
+	card := mui.Column(c).FillWidth().Gap(spaceMD).Padding(spaceXL, space10, spaceXL, space10).
 		Radius(tk.BorderRadiusSM).Background(tk.BgContainer)
 	card.Children(func() {
-		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, string(rec.Scope)).FontSize(11).FontWeight(600).TextColor(tk.TextSecondary)
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+			mui.Text(c, string(rec.Scope)).FontSize(fontCaption).FontWeight(600).TextColor(tk.TextSecondary)
 			if rec.Importance > 0 {
-				mui.Text(c, fmt.Sprintf("重要度 %d", rec.Importance)).FontSize(11).TextColor(tk.TextTertiary)
+				mui.Text(c, fmt.Sprintf("重要度 %d", rec.Importance)).FontSize(fontCaption).TextColor(tk.TextTertiary)
 			}
 			for _, tag := range rec.Tags {
-				mui.Text(c, "#"+tag).FontSize(11).TextColor(tk.TextTertiary)
+				mui.Text(c, "#"+tag).FontSize(fontCaption).TextColor(tk.TextTertiary)
 			}
 			mui.Spacer(c)
-			mui.Text(c, rec.UpdatedAt.Local().Format("01-02 15:04")).FontSize(11).TextColor(tk.TextTertiary)
+			mui.Text(c, rec.UpdatedAt.Local().Format("01-02 15:04")).FontSize(fontCaption).TextColor(tk.TextTertiary)
 			if action.ActionIcon(c, lucide.Trash2(), small("删除这条记忆")).Clicked() {
 				u.memDeleteID = rec.ID
 				u.memDeleteUp = true
@@ -172,7 +172,7 @@ func (u *UI) memoryEmpty(c *mui.Context, tk *theme.Tokens) {
 	if strings.TrimSpace(u.memQuery) != "" || strings.TrimSpace(u.memScope) != "" {
 		msg = "没有匹配的记忆,换个关键词或清掉筛选。"
 	}
-	mui.Column(c).AlignItems(mui.Center).Padding(24, 48).Gap(6).Children(func() {
+	mui.Column(c).AlignItems(mui.Center).Padding(space3XL, 48).Gap(spaceMD).Children(func() {
 		mui.Icon(c, lucide.Database()).FontSize(22).TextColor(tk.TextTertiary)
 		mui.Text(c, msg).FontSize(12).TextColor(tk.TextTertiary)
 	})
@@ -187,8 +187,9 @@ func (u *UI) memoryDeleteDialog(c *mui.Context) {
 	ok := feedback.Modal(c, &u.memDeleteUp, feedback.ModalProps{
 		Title: "删除这条记忆?", Width: 420, OkText: "删除", CancelText: "取消",
 	}, func() {
-		mui.Text(c, "删除后无法恢复;如果只是不想再被召回,可以留着自己判断。").
-			FontSize(12).TextColor(tk.TextSecondary)
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+			hintTip(c, tk, "删除后无法恢复；如果只是不想再被召回，可以留着自己判断。")
+		})
 	})
 	if !ok {
 		return

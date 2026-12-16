@@ -14,18 +14,18 @@
            a-bind:background="theme.elevated" a-bind:hover-background="theme.bg">
         <Icon name="eye" font-size="14" a-bind:color="theme.tertiary" />
         <Text font-size="12" font-weight="600" a-bind:color="theme.muted">leader 监听</Text>
-        <Text font-size="11" grow single-line basis="0" min-width="0"
+        <Text font-size="12" grow single-line basis="0" min-width="0"
               a-bind:color="statusColor()">{{ headline() }}</Text>
         <Icon name="chevron-down" font-size="12" a-bind:color="theme.tertiary" />
       </Row>
       <Column a-if="state.open" gap="0">
         <Divider a-bind:color="theme.border" />
         <Column gap="6" padding="10,12,12,12">
-          <Text font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ statusText() }}</Text>
-          <Text font-size="11" line-height="1.45" a-bind:color="theme.fg">{{ leaderText() }}</Text>
-          <Text a-if="state.enabled" font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ ruleText() }}</Text>
-          <Text a-if="state.enabled" font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ detailText() }}</Text>
-          <Text a-if="state.enabled" font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ autoText() }}</Text>
+          <Text font-size="12" line-height="1.45" a-bind:color="theme.muted">{{ statusText() }}</Text>
+          <Text font-size="12" line-height="1.45" a-bind:color="theme.fg">{{ leaderText() }}</Text>
+          <Text a-if="state.enabled" font-size="12" line-height="1.45" a-bind:color="theme.muted">{{ ruleText() }}</Text>
+          <Text a-if="state.enabled" font-size="12" line-height="1.45" a-bind:color="theme.muted">{{ detailText() }}</Text>
+          <Text a-if="state.enabled" font-size="12" line-height="1.45" a-bind:color="theme.muted">{{ autoText() }}</Text>
         </Column>
       </Column>
     </Column>

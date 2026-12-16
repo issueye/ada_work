@@ -85,7 +85,7 @@ func (u *UI) teamItemPane(c *mui.Context, tk *theme.Tokens, team *app.Team, kind
 	}
 	label := teamItemKindLabel(kind)
 	if len(items) == 0 {
-		display.Empty(c, display.EmptyProps{
+		emptyState(c, emptyStateProps{
 			Icon: map[string]*mui.SVG{
 				app.TeamItemRequirement: lucide.ListTodo(),
 				app.TeamItemIssue:       lucide.Bug(),
@@ -106,10 +106,10 @@ func (u *UI) teamItemPane(c *mui.Context, tk *theme.Tokens, team *app.Team, kind
 	}
 	display.Text(c, "共 "+strconv.Itoa(len(items))+" 条：待处理 "+strconv.Itoa(open)+" · 处理中 "+strconv.Itoa(doing)+
 		"；leader 先用 team_item_add 登记，再用 team_assign 的 itemId 关联任务。", display.TextProps{
-		Type: display.TextSecondary, FontSize: 11,
+		Type: display.TextSecondary, FontSize: fontCaption,
 	})
 	draw := func() {
-		mui.Column(c).Gap(8).Padding(0, 2, 0, 0).Children(func() {
+		mui.Column(c).Gap(spaceLG).Padding(0, spaceXS, 0, 0).Children(func() {
 			for _, it := range items {
 				u.teamItemCard(c, tk, team, it)
 			}
@@ -123,11 +123,11 @@ func (u *UI) teamItemPane(c *mui.Context, tk *theme.Tokens, team *app.Team, kind
 }
 
 func (u *UI) teamItemCard(c *mui.Context, tk *theme.Tokens, team *app.Team, it *app.TeamItem) {
-	card := mui.Column(c).FillWidth().Gap(6).Padding(10, 12).Radius(tk.BorderRadius).
+	card := mui.Column(c).FillWidth().Gap(spaceMD).Padding(space10, spaceXL).Radius(tk.BorderRadius).
 		Border(1, tk.BorderSecondary).Background(tk.FillQuaternary)
 	card.Children(func() {
-		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, "#"+strconv.Itoa(it.ID)).FontSize(11).TextColor(tk.TextTertiary).Shrink(0)
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+			mui.Text(c, "#"+strconv.Itoa(it.ID)).FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
 			display.Tag(c, teamItemKindLabel(it.Kind), display.TagProps{
 				Variant: display.TagOutlined, Color: display.TagInfo, Size: theme.Small,
 			})
@@ -143,7 +143,7 @@ func (u *UI) teamItemCard(c *mui.Context, tk *theme.Tokens, team *app.Team, it *
 		if detail := teamItemDetailPreview(it.Detail); detail != "" {
 			display.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: 12})
 		}
-		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			meta := "登记人 " + strings.TrimSpace(it.CreatedByName)
 			if it.CreatedByName == "" {
 				meta = "登记人 用户"
@@ -158,7 +158,7 @@ func (u *UI) teamItemCard(c *mui.Context, tk *theme.Tokens, team *app.Team, it *
 				}
 				meta += " · 关联任务 " + strings.Join(ids, " ")
 			}
-			mui.Text(c, meta).FontSize(11).TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
+			mui.Text(c, meta).FontSize(fontCaption).TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
 			u.teamItemActions(c, team, it)
 		})
 	})

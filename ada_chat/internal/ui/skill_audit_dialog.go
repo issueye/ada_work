@@ -43,17 +43,17 @@ func (u *UI) skillAuditDialog(c *mui.Context) {
 func (u *UI) skillAuditBody(c *mui.Context, tk *theme.Tokens) {
 	bot := u.botForSession(u.App.Current())
 	mui.Scroll(c).MaxHeight(560).Children(func() {
-		mui.Column(c).Gap(14).Children(func() {
-			mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Column(c).Gap(space2XL).Children(func() {
+			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 				mui.Icon(c, lucide.ShieldCheck()).FontSize(15).TextColor(tk.Primary)
-				mui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
+				mui.Column(c).Gap(spaceXS).Grow(1).MinWidth(0).Children(func() {
 					mui.Text(c, "盘点回顾生成的技能,按安全边界处理重复与过期。").
 						FontSize(12).TextColor(tk.Text)
 					u.skillAuditConfigNote(c, tk)
 				})
 				if bot != nil {
 					if u.skillAuditBusy {
-						mui.Text(c, "正在自检…").FontSize(11).TextColor(tk.TextTertiary)
+						mui.Text(c, "正在自检…").FontSize(fontCaption).TextColor(tk.TextTertiary)
 					} else if action.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
 						u.runSkillAuditFromAudit(c, bot.ID)
 					}
@@ -83,7 +83,7 @@ func (u *UI) skillAuditNoticeLine(c *mui.Context, tk *theme.Tokens) {
 	if u.skillAuditBusy {
 		text = "正在后台自检,完成后这里会显示结果。"
 	}
-	mui.Text(c, text).FontSize(11).TextColor(tk.TextTertiary)
+	mui.Text(c, text).FontSize(fontCaption).TextColor(tk.TextTertiary)
 }
 
 // skillAuditConfigNote 显示「现在按什么策略跑」;改设置后循环会重启,
@@ -107,41 +107,41 @@ func (u *UI) skillAuditConfigNote(c *mui.Context, tk *theme.Tokens) {
 			text += " · 合并后润色"
 		}
 	}
-	mui.Text(c, text).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+	mui.Text(c, text).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 }
 
 func (u *UI) skillAuditReport(c *mui.Context, tk *theme.Tokens, botID int) {
 	report, ok := u.App.SkillAuditLastReport(botID)
 	if !ok {
-		mui.Column(c).Gap(3).Padding(9, 10).Radius(tk.BorderRadiusSM).
+		mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
 			Background(tk.FillTertiary).Children(func() {
 			display.Text(c, "还没有自检报告", display.TextProps{FontSize: 12, Strong: true})
 			mui.Text(c, "第一次定期自检要等一个周期;想现在看结果就点「立即自检」。").
-				FontSize(11).TextColor(tk.TextTertiary)
+				FontSize(fontCaption).TextColor(tk.TextTertiary)
 		})
 		return
 	}
 
-	mui.Column(c).Gap(3).Padding(9, 10).Radius(tk.BorderRadiusSM).
+	mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
 		Background(tk.FillTertiary).Children(func() {
 		line := "最近一次 " + report.GeneratedAt.Format("2006-01-02 15:04") +
 			" · 共 " + strconv.Itoa(report.Total) + " 个技能"
 		display.Text(c, line, display.TextProps{FontSize: 12, Strong: true})
 		if origins := skillAuditOriginsText(report.Origins); origins != "" {
-			mui.Text(c, origins).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+			mui.Text(c, origins).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 		}
 		mui.Text(c, "发现 "+strconv.Itoa(len(report.Findings))+" 项,处理 "+
 			strconv.Itoa(len(report.Actions))+" 项").
-			FontSize(11).TextColor(tk.TextSecondary)
+			FontSize(fontCaption).TextColor(tk.TextSecondary)
 	})
 
 	u.skillAuditFindings(c, tk, report)
 	u.skillAuditActions(c, tk, report)
 	if len(report.Skipped) > 0 {
-		mui.Column(c).Gap(3).Children(func() {
-			display.Text(c, "跳过", display.TextProps{FontSize: 11, Strong: true, Type: display.TextSecondary})
+		mui.Column(c).Gap(spaceSM).Children(func() {
+			display.Text(c, "跳过", display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
 			for _, s := range report.Skipped {
-				mui.Text(c, "· "+s).FontSize(11).TextColor(tk.TextTertiary).LineHeight(1.4)
+				mui.Text(c, "· "+s).FontSize(fontCaption).TextColor(tk.TextTertiary).LineHeight(1.4)
 			}
 		})
 	}
@@ -150,25 +150,25 @@ func (u *UI) skillAuditReport(c *mui.Context, tk *theme.Tokens, botID int) {
 func (u *UI) skillAuditFindings(c *mui.Context, tk *theme.Tokens, report app.SkillAuditReport) {
 	if len(report.Findings) == 0 {
 		mui.Text(c, "没有发现重复、过期或被用户改过的技能。").
-			FontSize(11).TextColor(tk.TextTertiary)
+			FontSize(fontCaption).TextColor(tk.TextTertiary)
 		return
 	}
-	display.Text(c, "发现", display.TextProps{FontSize: 11, Strong: true, Type: display.TextSecondary})
-	mui.Column(c).Gap(6).Children(func() {
+	display.Text(c, "发现", display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
+	mui.Column(c).Gap(spaceMD).Children(func() {
 		for _, f := range report.Findings {
 			f := f
-			mui.Row(c).Gap(7).AlignItems(mui.Start).Children(func() {
+			mui.Row(c).Gap(spaceLG).AlignItems(mui.Start).Children(func() {
 				mui.Icon(c, skillAuditKindIcon(f.Kind)).FontSize(13).TextColor(skillAuditKindColor(tk, f.Kind)).Shrink(0)
-				mui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
-					mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+				mui.Column(c).Gap(spaceXS).Grow(1).MinWidth(0).Children(func() {
+					mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 						mui.Text(c, skillAuditKindLabel(f.Kind)).FontSize(12).TextColor(tk.Text)
 						if f.Auto {
-							mui.Text(c, "可自动处理").FontSize(10).TextColor(tk.Primary)
+							mui.Text(c, "可自动处理").FontSize(fontCaption).TextColor(tk.Primary)
 						}
 					})
-					mui.Text(c, strings.Join(f.IDs, "、")).FontSize(11).TextColor(tk.TextSecondary).SingleLine()
+					mui.Text(c, strings.Join(f.IDs, "、")).FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
 					if f.Reason != "" {
-						mui.Text(c, f.Reason).FontSize(11).TextColor(tk.TextTertiary).LineHeight(1.4)
+						mui.Text(c, f.Reason).FontSize(fontCaption).TextColor(tk.TextTertiary).LineHeight(1.4)
 					}
 				})
 			})
@@ -180,8 +180,8 @@ func (u *UI) skillAuditActions(c *mui.Context, tk *theme.Tokens, report app.Skil
 	if len(report.Actions) == 0 {
 		return
 	}
-	display.Text(c, "本次处理", display.TextProps{FontSize: 11, Strong: true, Type: display.TextSecondary})
-	mui.Column(c).Gap(4).Children(func() {
+	display.Text(c, "本次处理", display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
+	mui.Column(c).Gap(spaceSM).Children(func() {
 		for _, a := range report.Actions {
 			text := a.ID
 			switch a.Kind {
@@ -196,12 +196,12 @@ func (u *UI) skillAuditActions(c *mui.Context, tk *theme.Tokens, report app.Skil
 					text += "(保留 " + a.Kept + ")"
 				}
 			}
-			mui.Row(c).Gap(6).AlignItems(mui.Start).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Start).Children(func() {
 				mui.Icon(c, lucide.ArchiveRestore()).FontSize(12).TextColor(tk.TextTertiary).Shrink(0)
-				mui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
-					mui.Text(c, text).FontSize(11).TextColor(tk.Text).SingleLine()
+				mui.Column(c).Gap(spaceXS).Grow(1).MinWidth(0).Children(func() {
+					mui.Text(c, text).FontSize(fontCaption).TextColor(tk.Text).SingleLine()
 					if a.Reason != "" {
-						mui.Text(c, a.Reason).FontSize(10).TextColor(tk.TextTertiary).LineHeight(1.35)
+						mui.Text(c, a.Reason).FontSize(fontCaption).TextColor(tk.TextTertiary).LineHeight(1.35)
 					}
 				})
 			})
@@ -212,17 +212,17 @@ func (u *UI) skillAuditActions(c *mui.Context, tk *theme.Tokens, report app.Skil
 func (u *UI) skillAuditArchives(c *mui.Context, tk *theme.Tokens, botID int) {
 	archives := u.App.SkillAuditArchives(botID)
 	display.Text(c, "归档区 "+strconv.Itoa(len(archives)),
-		display.TextProps{FontSize: 11, Strong: true, Type: display.TextSecondary})
+		display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
 	if len(archives) == 0 {
 		mui.Text(c, "没有归档;自检移走的技能会出现在这里,可以恢复或彻底删除。").
-			FontSize(11).TextColor(tk.TextTertiary)
+			FontSize(fontCaption).TextColor(tk.TextTertiary)
 		return
 	}
-	mui.Column(c).Gap(6).Children(func() {
+	mui.Column(c).Gap(spaceMD).Children(func() {
 		for _, a := range archives {
 			a := a
-			mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-				mui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
+			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+				mui.Column(c).Gap(spaceXS).Grow(1).MinWidth(0).Children(func() {
 					mui.Text(c, a.Name).FontSize(12).TextColor(tk.Text).SingleLine()
 					meta := []string{
 						a.ID,
@@ -231,9 +231,9 @@ func (u *UI) skillAuditArchives(c *mui.Context, tk *theme.Tokens, botID int) {
 					if label := skillOriginLabel(a.Origin); label != "" {
 						meta = append(meta, label)
 					}
-					mui.Text(c, strings.Join(meta, " · ")).FontSize(10).TextColor(tk.TextTertiary).SingleLine()
+					mui.Text(c, strings.Join(meta, " · ")).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 					if a.Description != "" {
-						display.Text(c, a.Description, display.TextProps{Type: display.TextSecondary, FontSize: 10, Rows: 1})
+						display.Text(c, a.Description, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 1})
 					}
 				})
 				if action.Button(c, "恢复", action.ButtonProps{Size: theme.Small}).Clicked() {
@@ -269,7 +269,7 @@ func (u *UI) skillAuditArchives(c *mui.Context, tk *theme.Tokens, botID int) {
 }
 
 func (u *UI) skillAuditCloseRow(c *mui.Context) {
-	mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 		mui.Spacer(c)
 		if action.Button(c, "关闭", action.ButtonProps{Size: theme.Small}).Clicked() {
 			u.skillAuditUp = false
@@ -357,19 +357,19 @@ func (u *UI) skillAuditSettingsSummary(c *mui.Context, tk *theme.Tokens) {
 	bot := u.botForSession(u.App.Current())
 	if bot == nil {
 		mui.Text(c, "选中一个机器人后,这里显示它最近一次自检结果。").
-			FontSize(11).TextColor(tk.TextTertiary)
+			FontSize(fontCaption).TextColor(tk.TextTertiary)
 		return
 	}
 	report, ok := u.App.SkillAuditLastReport(bot.ID)
 	if !ok {
 		mui.Text(c, "还没有自检报告;点「立即自检」马上跑一次。").
-			FontSize(11).TextColor(tk.TextTertiary)
+			FontSize(fontCaption).TextColor(tk.TextTertiary)
 		return
 	}
 	mui.Text(c, "最近一次 "+report.GeneratedAt.Format("2006-01-02 15:04")+
 		" · 共 "+strconv.Itoa(report.Total)+" 个技能 · 发现 "+strconv.Itoa(len(report.Findings))+
 		" 项 · 处理 "+strconv.Itoa(len(report.Actions))+" 项").
-		FontSize(11).TextColor(tk.TextSecondary)
+		FontSize(fontCaption).TextColor(tk.TextSecondary)
 }
 
 func skillAuditOriginsText(origins map[string]int) string {

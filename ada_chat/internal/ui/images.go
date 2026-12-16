@@ -172,9 +172,9 @@ func (u *UI) composerImages(c *mui.Context, tk *theme.Tokens) {
 		return
 	}
 	remove := -1
-	mui.Column(c).Gap(4).Padding(8, 12, 0, 12).Children(func() {
+	mui.Column(c).Gap(spaceSM).Padding(spaceLG, spaceXL, 0, spaceXL).Children(func() {
 		if len(u.App.DraftImages) > 0 {
-			mui.Row(c).Gap(8).Wrap().Children(func() {
+			mui.Row(c).Gap(spaceLG).Wrap().Children(func() {
 				for i, img := range u.App.DraftImages {
 					i, img := i, img
 					thumb := mui.Box(c).Width(64).Height(64).Radius(8).Clip().Border(1, tk.BorderSecondary).
@@ -205,7 +205,7 @@ func (u *UI) composerImages(c *mui.Context, tk *theme.Tokens) {
 		}
 		if u.attachErr != "" {
 			display.Text(c, u.attachErr, display.TextProps{
-				Type: display.TextSecondary, FontSize: 11,
+				Type: display.TextSecondary, FontSize: fontCaption,
 			})
 		}
 	})
@@ -219,7 +219,7 @@ func (u *UI) userImages(c *mui.Context, tk *theme.Tokens, images []app.ImageAtta
 	if len(images) == 0 {
 		return
 	}
-	mui.Row(c).Gap(6).Wrap().Justify(mui.End).Children(func() {
+	mui.Row(c).Gap(spaceMD).Wrap().Justify(mui.End).Children(func() {
 		for _, img := range images {
 			img := img
 			bmp := u.bitmapFor(img.Path)
@@ -302,7 +302,7 @@ func (u *UI) imagePreview(c *mui.Context, tk *theme.Tokens) {
 		}
 		// 这一层铺满窗口,盖在遮罩上面;它也得接住点击,否则点在图片四周的
 		// 空白处会落到空处,预览关不掉。
-		body := mui.Column(c).Absolute().Fill().Padding(48).Center().Gap(12)
+		body := mui.Column(c).Absolute().Fill().Padding(48).Center().Gap(spaceXL)
 		if body.Clicked() || body.OverlayShortcut(0, mui.KeyEscape) {
 			close = true
 		}
@@ -323,7 +323,7 @@ func (u *UI) imagePreview(c *mui.Context, tk *theme.Tokens) {
 				close = true
 			}
 			display.Text(c, img.Name+" · "+humanBytes(int64(img.Bytes)), display.TextProps{
-				FontSize: 11,
+				FontSize: fontCaption,
 			}).TextColor(mui.RGBA(255, 255, 255, 0.75))
 		})
 	})

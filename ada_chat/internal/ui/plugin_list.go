@@ -95,14 +95,15 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 
 	mui.Column(c).Fill().Gap(0).Children(func() {
 		// 页头:标题 + 当前机器人 + 返回。
-		mui.Row(c).Height(44).Shrink(0).Padding(0, 12).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Height(44).Shrink(0).Padding(0, spaceXL).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			mui.Icon(c, lucide.Puzzle()).FontSize(16).TextColor(tk.TextSecondary)
 			mui.Text(c, "插件列表").FontSize(14).FontWeight(600).TextColor(tk.Text)
-			mui.Text(c, strconv.Itoa(len(rows))+" 个").FontSize(11).TextColor(tk.TextTertiary)
+			mui.Text(c, strconv.Itoa(len(rows))+" 个").FontSize(fontCaption).TextColor(tk.TextTertiary)
+			hintTip(c, tk, "桌面插件在窗口内即时生效（下一帧起不再画它的槽位）；机器人插件由 agent 进程装配，停用只影响下一次启动的进程。")
 			mui.Spacer(c)
 			if botName != "" {
 				display.Text(c, "机器人 "+botName, display.TextProps{
-					Type: display.TextSecondary, FontSize: 11,
+					Type: display.TextSecondary, FontSize: fontCaption,
 				})
 			}
 			if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small}).Clicked() {
@@ -113,15 +114,10 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 
 		mui.Scroll(c).Fill().Grow(1).Children(func() {
-			mui.Column(c).Padding(14, 16).Gap(8).Children(func() {
-				// 说明与「重启进程后生效」的提醒放在最上面:用户要先知道
-				// 机器人那一侧的开关不是立即生效的。
-				mui.Text(c, "桌面插件在窗口内即时生效(下一帧起不再画它的槽位);机器人插件由 agent 进程装配,"+
-					"停用只影响**下一次启动**的进程。").
-					FontSize(11).TextColor(tk.TextTertiary)
+			mui.Column(c).Padding(space2XL, space2XL).Gap(spaceLG).Children(func() {
 				if !botKnown {
 					mui.Text(c, "当前对话还没有绑定运行中的机器人;机器人插件一列显示为空。").
-						FontSize(11).TextColor(tk.TextTertiary)
+						FontSize(fontCaption).TextColor(tk.TextTertiary)
 				}
 				if len(rows) == 0 {
 					mui.Text(c, "没有可展示的插件。").FontSize(12).TextColor(tk.TextTertiary)
@@ -209,21 +205,21 @@ func (u *UI) pluginRows() (rows []pluginRow, botName string, botKnown bool) {
 // 从左侧插件抽屉点「对话内」插件进来时,那一行加一圈主色边框:
 // 用户点的是图标,落地要能一眼看到对应的是哪一行。
 func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow) {
-	mui.Column(c).Gap(4).Children(func() {
+	mui.Column(c).Gap(spaceSM).Children(func() {
 		for _, r := range rows {
 			r := r
 			focused := u.pluginTrayFocus != "" && r.ID == u.pluginTrayFocus
-			card := mui.Column(c).Gap(3).Padding(8, 10).Radius(tk.BorderRadiusSM).
+			card := mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
 				Background(tk.FillTertiary)
 			if focused {
 				card.Background(tk.PrimaryBg).Border(1, tk.Primary)
 			}
 			card.Children(func() {
-				mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+				mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 					mui.Icon(c, sourceIcon(r.Source)).FontSize(14).
 						TextColor(sourceColor(tk, r.Enabled))
 					mui.Text(c, r.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
-					mui.Text(c, "#"+r.ID).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+					mui.Text(c, "#"+r.ID).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 					display.Tag(c, r.Source.Label(), display.TagProps{
 						Variant: display.TagOutlined, Color: display.TagGray, Size: theme.Small,
 					})
@@ -239,7 +235,7 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 					}
 					mui.Spacer(c)
 					if r.Version != "" {
-						mui.Text(c, r.Version).FontSize(11).TextColor(tk.TextTertiary)
+						mui.Text(c, r.Version).FontSize(fontCaption).TextColor(tk.TextTertiary)
 					}
 					label := "停用"
 					if !r.Enabled {
@@ -251,7 +247,7 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 					}
 				})
 				if detail := pluginDetailLine(r); detail != "" {
-					display.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: 11})
+					display.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 				}
 			})
 		}

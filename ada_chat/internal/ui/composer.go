@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 	chatplugins "ada_chat/internal/plugins"
 	mui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
@@ -24,7 +25,7 @@ func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
 		u.taskLockedBar(c, s, tk)
 		return
 	}
-	mui.Column(c).Shrink(0).Padding(12, 16, 14, 16).AlignItems(mui.Center).Children(func() {
+	mui.Column(c).Shrink(0).Padding(design.SpaceXL, design.Space2XL).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Width(conversationWidth).MaxWidthPercent(100).AlignItems(mui.Stretch).Children(func() {
 			u.composerFloat(c, tk)
 			card := u.composerCard(c, tk)
@@ -53,14 +54,14 @@ func (u *UI) composerFloat(c *mui.Context, tk *theme.Tokens) {
 	}
 	box := mui.Box(c).Absolute().Left(0).Right(0).Bottom(u.composerCardH + 8).ZIndex(2)
 	box.Children(func() {
-		mui.Column(c).Gap(6).Children(func() {
+		mui.Column(c).Gap(spaceMD).Children(func() {
 			if row {
-				mui.Row(c).Padding(0, 4, 0, 4).AlignItems(mui.Center).Children(func() {
+				mui.Row(c).Padding(0, spaceSM, 0, spaceSM).AlignItems(mui.Center).Children(func() {
 					u.pluginSlot(c, chatplugins.SlotComposerAboveRow)
 				})
 			}
 			if left || center || right {
-				mui.Row(c).Padding(0, 4, 0, 4).Gap(8).AlignItems(mui.Center).Children(func() {
+				mui.Row(c).Padding(0, spaceSM, 0, spaceSM).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 					if left {
 						u.pluginSlot(c, chatplugins.SlotComposerAboveLeft)
 					}
@@ -96,17 +97,20 @@ func (u *UI) composerUsage(c *mui.Context) {
 	if !u.hasPluginSlot(chatplugins.SlotComposerStats) {
 		return
 	}
-	mui.Row(c).Padding(4, 8, 0, 8).Justify(mui.Center).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Padding(spaceSM, spaceLG, 0, spaceLG).Justify(mui.Center).AlignItems(mui.Center).Children(func() {
 		u.pluginSlot(c, chatplugins.SlotComposerStats)
 	})
 }
 
 func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
-	edge := tk.Fill
+	// 浅色:输入区用页面底色做「内凹面」,与白色对话卡分开;
+	// 暗色:输入区本来就比卡片亮一档,继续用 BgElevated。
+	bg, edge := tk.BgLayout, tk.Border
 	if tk.Dark {
+		bg = tk.BgElevated
 		edge = tk.FillSecondary
 	}
-	return mui.Column(c).Radius(20).Border(1, edge).Background(tk.BgElevated).ZIndex(1).
+	return mui.Column(c).Radius(design.RadiusCard).Border(1, edge).Background(bg).ZIndex(1).
 		Shadow(0, 1, 2, 0, mui.RGBA(0, 0, 0, 0.03)).Shadow(0, 12, 32, 0, mui.RGBA(0, 0, 0, 0.04)).
 		Children(func() {
 			// 无边框输入区会保留一圈透明的 1 DIP 边框；负外边距把它抵消掉，
@@ -149,8 +153,8 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 					return true
 				})
 			})
-			mui.Row(c).Padding(4, 8, 8, 8).Gap(4).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
-				mui.Row(c).Gap(2).AlignItems(mui.Center).Children(func() {
+			mui.Row(c).Padding(spaceSM, spaceLG, spaceLG, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
+				mui.Row(c).Gap(spaceXS).AlignItems(mui.Center).Children(func() {
 					u.attachButton(c)
 					if u.App.Busy() {
 						if action.Button(c, "插入上下文", action.ButtonProps{Size: theme.Small}).Clicked() {
@@ -164,8 +168,8 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 						Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small, Icon: lucide.Database(),
 					})
 				})
-				mui.Row(c).Gap(10).AlignItems(mui.Center).Children(func() {
-					display.Text(c, u.hintForSend(), display.TextProps{Type: display.TextSecondary, FontSize: 11})
+				mui.Row(c).Gap(space10).AlignItems(mui.Center).Children(func() {
+					display.Text(c, u.hintForSend(), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 					u.sendButton(c, tk)
 				})
 			})
@@ -181,16 +185,16 @@ func (u *UI) contextDialog(c *mui.Context) {
 	ok := feedback.Modal(c, &u.contextUp, feedback.ModalProps{
 		Title: "插入上下文", Width: 560, OkText: "插入", CancelText: "取消",
 	}, func() {
-		mui.Column(c).Gap(8).Children(func() {
-			display.Text(c, "这段内容会通过 session/inject 插入当前回合，agent 在下一步读取；不会结束当前生成。", display.TextProps{
-				Type: display.TextSecondary, FontSize: 11,
+		mui.Column(c).Gap(spaceLG).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+				hintTip(c, tk, "这段内容会通过 session/inject 插入当前回合，agent 在下一步读取；不会结束当前生成。")
 			})
 			field.TextArea(c, &u.contextDraft, field.TextAreaProps{
 				Variant: field.InputOutlined, Placeholder: "例如：补充约束、接口约定、刚查到的文件内容…",
 				MinRows: 4, MaxRows: 8,
 			}).Label("上下文")
 			if u.contextErr != "" {
-				mui.Text(c, u.contextErr).FontSize(11).TextColor(tk.Error)
+				mui.Text(c, u.contextErr).FontSize(fontCaption).TextColor(tk.Error)
 			}
 		})
 	})
@@ -279,16 +283,16 @@ func (u *UI) queuedMessages(c *mui.Context, tk *theme.Tokens) {
 	if shown > 4 {
 		shown = 4
 	}
-	mui.Column(c).Gap(2).Padding(8, 12, 8, 12).Radius(tk.BorderRadiusLG).
+	mui.Column(c).Gap(spaceXS).Padding(spaceLG, spaceXL, spaceLG, spaceXL).Radius(tk.BorderRadiusLG).
 		Background(tk.BgElevated).Border(1, tk.BorderSecondary).
 		Shadow(0, 6, 18, 0, mui.RGBA(0, 0, 0, 0.10)).Children(func() {
-		mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 			mui.Icon(c, lucide.ListOrdered()).FontSize(12).TextColor(tk.TextTertiary).Shrink(0)
-			mui.Text(c, "待发送 "+strconv.Itoa(len(s.Queue))+" 条").FontSize(11).TextColor(tk.TextTertiary)
+			mui.Text(c, "待发送 "+strconv.Itoa(len(s.Queue))+" 条").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		})
 		for i := 0; i < shown; i++ {
 			i := i
-			mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				mui.Text(c, app.Clip(s.Queue[i], 96)).FontSize(12).TextColor(tk.TextSecondary).
 					SingleLine().Grow(1).Basis(0).MinWidth(0)
 				if action.Button(c, "插入", action.ButtonProps{Size: theme.Small}).Clicked() {
@@ -300,7 +304,7 @@ func (u *UI) queuedMessages(c *mui.Context, tk *theme.Tokens) {
 			})
 		}
 		if len(s.Queue) > 4 {
-			mui.Text(c, "还有 "+strconv.Itoa(len(s.Queue)-4)+" 条…").FontSize(11).TextColor(tk.TextTertiary)
+			mui.Text(c, "还有 "+strconv.Itoa(len(s.Queue)-4)+" 条…").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		}
 	})
 	if inject >= 0 {

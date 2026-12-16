@@ -30,21 +30,18 @@ func (u *UI) resetEnvPathDraft() {
 func (u *UI) settingsEnvFields(c *mui.Context, f *form.Form[app.Prefs]) {
 	tk := theme.TokensOf(c)
 	form.Group(c, f, form.GroupProps{Title: "环境", Fixed: true}, func() {
-		mui.Text(c, "检测本机常用工具（PowerShell、Node、Python 等）的绝对路径，也可以逐项手动填写或选择可执行文件。").
-			FontSize(11).TextColor(tk.TextTertiary)
-		mui.Text(c, "保存后，这些文件所在目录会优先加入新建机器人进程的 PATH；命令名须与文件名一致，Windows 可省略 .exe/.cmd/.bat/.com。已在运行的机器人重启进程后生效。").
-			FontSize(11).TextColor(tk.TextTertiary)
-		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			if action.Button(c, "检测环境", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.detectAndFillEnvPaths()
 			}
+			hintTip(c, tk, "检测本机常用工具（PowerShell、Node、Python 等）的绝对路径，也可以逐项手动填写或选择可执行文件。保存后，这些文件所在目录会优先加入新建机器人进程的 PATH；命令名须与文件名一致，Windows 可省略 .exe/.cmd/.bat/.com。已在运行的机器人重启进程后生效。")
 			if u.envPathNotice != "" {
-				mui.Text(c, u.envPathNotice).FontSize(11).TextColor(tk.TextSecondary)
+				mui.Text(c, u.envPathNotice).FontSize(fontCaption).TextColor(tk.TextSecondary)
 			}
 		})
 		u.envPathEditor(c, tk)
 		if u.envPathErr != "" {
-			mui.Text(c, u.envPathErr).FontSize(11).TextColor(tk.Error)
+			mui.Text(c, u.envPathErr).FontSize(fontCaption).TextColor(tk.Error)
 		}
 	})
 }
@@ -53,29 +50,29 @@ func (u *UI) settingsEnvFields(c *mui.Context, f *form.Form[app.Prefs]) {
 // 删除在列表全部画完后执行，避免在本帧遍历中改切片。
 func (u *UI) envPathEditor(c *mui.Context, tk *theme.Tokens) {
 	remove := -1
-	mui.Column(c).Gap(6).Children(func() {
+	mui.Column(c).Gap(spaceMD).Children(func() {
 		if len(u.envPathRows) == 0 {
 			mui.Text(c, "还没有环境项。点「检测环境」自动填入，或点下面的「添加环境项」手动设置。").
-				FontSize(11).TextColor(tk.TextTertiary)
+				FontSize(fontCaption).TextColor(tk.TextTertiary)
 		} else {
 			// 输入框的 Label 主要给无障碍与校验用，屏幕上不常驻；行内加一行固定表头，
 			// 已填值时也能一眼分清左边是命令名、右边是可执行文件绝对路径。
-			mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
-				mui.Text(c, "命令名").Width(132).Shrink(0).FontSize(11).TextColor(tk.TextSecondary)
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+				mui.Text(c, "命令名").Width(132).Shrink(0).FontSize(fontCaption).TextColor(tk.TextSecondary)
 				mui.Text(c, "绝对路径（输入或选择文件）").Grow(1).Basis(0).MinWidth(0).
-					FontSize(11).TextColor(tk.TextSecondary)
+					FontSize(fontCaption).TextColor(tk.TextSecondary)
 			})
 		}
 		for i := range u.envPathRows {
 			i := i
-			mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				mui.Column(c).Width(132).Shrink(0).Children(func() {
 					field.Input(c, &u.envPathRows[i].Command, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "node",
 					}).Label("命令名")
 				})
 				mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+					mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 						mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 							field.Input(c, &u.envPathRows[i].Path, field.InputProps{
 								Variant: field.InputOutlined, Placeholder: "例如 C:\\Tools\\node.exe",
@@ -96,12 +93,11 @@ func (u *UI) envPathEditor(c *mui.Context, tk *theme.Tokens) {
 				}
 			})
 		}
-		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			if action.Button(c, "添加环境项", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.envPathRows = append(u.envPathRows, app.EnvPath{})
 			}
-			mui.Text(c, "空行保存时忽略；重名、相对路径、目录或不存在的文件会被拒绝。").
-				FontSize(11).TextColor(tk.TextTertiary)
+			hintTip(c, tk, "空行保存时忽略；重名、相对路径、目录或不存在的文件会被拒绝。")
 		})
 	})
 	if remove >= 0 {

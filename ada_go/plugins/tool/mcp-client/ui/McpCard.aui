@@ -14,23 +14,23 @@
         <Column padding="0,16,16,16" gap="10">
           <Text font-size="12" a-bind:color="theme.tertiary">这些服务器只对当前机器人生效；新增、启停或删除后记得点「保存」。</Text>
           <Row justify="space-between" align="center" gap="8">
-            <Text font-size="11" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
+            <Text font-size="12" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
             <Button a-on:click="refresh">刷新</Button>
           </Row>
-          <Text a-if="state.error !== ''" font-size="11" color="#c92a2a">{{ state.error }}</Text>
-          <Text font-size="10" a-bind:color="theme.tertiary">保存后重启机器人进程生效;token 用 ${VAR} 占位,不要写进这里。</Text>
-          <Text a-if="state.status !== ''" font-size="10" a-bind:color="theme.tertiary">{{ state.status }}</Text>
+          <Text a-if="state.error !== ''" font-size="12" a-bind:color="theme.errorText || '#B93B12'">{{ state.error }}</Text>
+          <Text font-size="12" a-bind:color="theme.tertiary">保存后重启机器人进程生效;token 用 ${VAR} 占位,不要写进这里。</Text>
+          <Text a-if="state.status !== ''" font-size="12" a-bind:color="theme.tertiary">{{ state.status }}</Text>
 
           <Column a-if="state.available" gap="6">
-            <Text a-if="state.servers.length === 0" font-size="11" a-bind:color="theme.tertiary">还没有配置 MCP 服务器。</Text>
+            <Text a-if="state.servers.length === 0" font-size="12" a-bind:color="theme.tertiary">还没有配置 MCP 服务器。</Text>
             <Row a-for="s in state.servers" a-key="s.name" gap="8" align="center" padding="6,0" transition="150" transition-ease="out" enter exit>
               <Column gap="1" grow>
                 <Row gap="6" align="center">
                   <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ s.name }}</Text>
-                  <Text a-if="!enabled(s)" font-size="10" color="#c92a2a">已停用</Text>
+                  <Text a-if="!enabled(s)" font-size="12" a-bind:color="theme.errorText || '#B93B12'">已停用</Text>
                 </Row>
-                <Text font-size="10" single-line a-bind:color="theme.tertiary">{{ transport(s) }}</Text>
-                <Text a-if="state.testName === s.name" font-size="10" a-bind:color="testColor()">{{ state.testText }}</Text>
+                <Text font-size="12" single-line a-bind:color="theme.tertiary">{{ transport(s) }}</Text>
+                <Text a-if="state.testName === s.name" font-size="12" a-bind:color="testColor()">{{ state.testText }}</Text>
               </Column>
               <Button a-on:click="probe(s)">测试</Button>
               <Button a-if="enabled(s)" a-on:click="toggle(s)">停用</Button>
@@ -38,7 +38,7 @@
               <Button a-on:click="remove(s.name)">删除</Button>
             </Row>
           <Divider a-bind:color="theme.border" />
-          <Text font-size="11" font-weight="600" a-bind:color="theme.muted">新增服务器</Text>
+          <Text font-size="12" font-weight="600" a-bind:color="theme.muted">新增服务器</Text>
           <Row gap="6" align="center">
             <TextInput a-model="state.newName" placeholder="名称,如 filesystem" grow />
             <TextInput a-model="state.newCommand" placeholder="stdio 命令,如 npx" grow />
@@ -119,7 +119,7 @@ export default {
     }
 
     function testColor() {
-      return state.testOK ? (theme.tertiary || '#666666') : '#c92a2a'
+      return state.testOK ? (theme.tertiary || '#6E6E6E') : (theme.errorText || '#B93B12')
     }
 
     async function probe(s) {

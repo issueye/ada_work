@@ -14,7 +14,6 @@ import (
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/choice"
-	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/form"
@@ -22,6 +21,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 )
 
 // —— 设置弹窗 ——
@@ -102,6 +102,7 @@ func (u *UI) openProviderSettings() {
 func (u *UI) savePrefs(c *mui.Context, scope string) {
 	v := u.settings.Values
 	v.Name = strings.TrimSpace(v.Name)
+	v.Accent = design.NormalizeAccent(v.Accent)
 	v.RuntimePath = strings.TrimSpace(v.RuntimePath)
 	v.AgentPreset = strings.TrimSpace(v.AgentPreset)
 	v.BotRoot = strings.TrimSpace(v.BotRoot)
@@ -313,26 +314,21 @@ func (u *UI) fieldError(c *mui.Context, name, msg string) {
 
 func (u *UI) agentPane(c *mui.Context) {
 	f := u.settings
+	tk := theme.TokensOf(c)
 	form.View(c, f, form.Props[app.Prefs]{
 		Variant: form.Borderless, Layout: form.Vertical, Gap: 8,
 	}, func() {
 		form.Group(c, f, form.GroupProps{
 			Title: "RPC Agent",
-			Desc:  "留空时回落到环境变量 ADA_BOT_RUNTIME / ADA_GO_AGENT_PRESET",
 			Fixed: true,
+			Extra: func() {
+				hintTip(c, tk, "留空时回落到环境变量 ADA_BOT_RUNTIME / ADA_GO_AGENT_PRESET")
+			},
 		}, func() {
-			form.Field(c, f, form.FieldProps{
-				Name: "runtime", Label: "Agent 路径",
-				Desc:  "ada 可执行文件（或其他 RPC agent）；按 rpc --preset 启动",
-				Value: f.Values.RuntimePath,
-			}, func() {
+			hintField(c, f, "runtime", "Agent 路径", "ada 可执行文件（或其他 RPC agent）；按 rpc --preset 启动", f.Values.RuntimePath, func() {
 				u.settingsPath(c, &f.Values.RuntimePath, "runtime", "Agent 路径", "选择 ada.exe")
 			})
-			form.Field(c, f, form.FieldProps{
-				Name: "preset", Label: "Agent preset",
-				Desc:  "RPC 会话装配用的 preset；传给 ada rpc --preset",
-				Value: f.Values.AgentPreset,
-			}, func() {
+			hintField(c, f, "preset", "Agent preset", "RPC 会话装配用的 preset；传给 ada rpc --preset", f.Values.AgentPreset, func() {
 				u.settingsPath(c, &f.Values.AgentPreset, "preset", "Agent preset", "选择 rpc preset")
 			})
 		})
@@ -341,7 +337,7 @@ func (u *UI) agentPane(c *mui.Context) {
 
 // apiKeyInput 默认遮住密钥，并提供临时显示按钮。
 func (u *UI) apiKeyInput(c *mui.Context, value *string) {
-	mui.Row(c).Gap(4).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 			input := field.Input(c, value, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "sk-…",
@@ -362,7 +358,7 @@ func (u *UI) apiKeyInput(c *mui.Context, value *string) {
 
 // settingsPath 是设置页的一行路径：输入框 + 系统文件选择器。
 func (u *UI) settingsPath(c *mui.Context, value *string, kind, label, placeholder string) {
-	mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 			field.Input(c, value, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: placeholder,
@@ -381,7 +377,7 @@ func (u *UI) settingsPath(c *mui.Context, value *string, kind, label, placeholde
 // settingsDirPath 是设置页的一行目录:输入框 + 系统目录选择器。
 // 选择器与机器人对话框的「选择目录」是同一个(Dialog.Open 的 Directory 模式)。
 func (u *UI) settingsDirPath(c *mui.Context, value *string, kind, label, placeholder string) {
-	mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 			field.Input(c, value, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: placeholder,
@@ -491,7 +487,7 @@ func (u *UI) renameDialog(c *mui.Context) {
 	ok := feedback.Modal(c, &u.renameUp, feedback.ModalProps{
 		Title: "重命名对话", Width: 440, OkText: "重命名",
 	}, func() {
-		mui.Column(c).Gap(8).Children(func() {
+		mui.Column(c).Gap(spaceLG).Children(func() {
 			mui.Text(c, "取一个在列表里好认的名字。").FontSize(13).TextColor(tk.TextSecondary)
 			field.Input(c, &u.renameDraft, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "对话名称",
@@ -524,13 +520,12 @@ func (u *UI) deleteDialog(c *mui.Context) {
 	ok := feedback.Modal(c, &u.confirmDel, feedback.ModalProps{
 		Title: "删除对话", Width: 440, OkText: "删除", CancelText: "保留",
 	}, func() {
-		mui.Column(c).Gap(8).Children(func() {
-			mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
-				display.Avatar(c, s.Title, display.AvatarProps{Size: 26})
+		mui.Column(c).Gap(spaceLG).Children(func() {
+			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+				tonedIcon(c, tk, lucide.MessageSquare(), 26)
 				mui.Text(c, s.Title).FontSize(14).FontWeight(500).TextColor(tk.Text).SingleLine()
+				hintTip(c, tk, "这条对话的消息会从这个窗口移除。撤销按钮会在提示里保留一会儿。")
 			})
-			mui.Text(c, "这条对话的消息会从这个窗口移除。撤销按钮会在提示里保留一会儿。").
-				FontSize(13).TextColor(tk.TextTertiary)
 		})
 	})
 	if !ok {
@@ -570,7 +565,7 @@ func (u *UI) approvalDialog(c *mui.Context) {
 		if b := u.App.BotByID(ap.BotID); b != nil {
 			botName = b.Name
 		}
-		mui.Column(c).Gap(6).Children(func() {
+		mui.Column(c).Gap(spaceMD).Children(func() {
 			mui.Text(c, ap.Reason).FontSize(14).TextColor(tk.Text)
 			detail := botName + " · " + ap.Source
 			if ap.Target != "" {

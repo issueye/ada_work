@@ -37,6 +37,13 @@ func TestBotModelPicker(t *testing.T) {
 		t.Fatalf("应列出跟随供应商与候选模型")
 	}
 	shot(t, tt, "bot-model-options.png")
+	// 模型选择与权限/思考等级一样是下拉:先点开当前值「跟随供应商（model-a）」,
+	// 再从选项里选 model-b。
+	if err := tt.Click("跟随供应商（model-a）"); err != nil {
+		t.Fatalf("打开模型下拉失败: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
 	if err := tt.Click("model-b"); err != nil {
 		t.Fatalf("选模型失败: %v", err)
 	}

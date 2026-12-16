@@ -19,6 +19,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 	chatplugins "ada_chat/internal/plugins"
 )
 
@@ -38,6 +39,43 @@ var botGlyphs = []botGlyph{
 	{"book", "知识", "#52c41a", lucide.BookOpen},
 	{"rocket", "上手", "#f88c13", lucide.Rocket},
 	{"wrench", "工具", "#383838", lucide.Wrench},
+}
+
+// botAccentThemes 给机器人身份色一套明/暗变体。
+//
+// 同一个饱和色不能同时服务两种背景:亮青/亮黄/亮绿在浅色下只有 1.7–2.0:1,
+// 近黑灰在暗色下只有 1.7:1。旧值作为持久化数据继续保留,渲染时按当前主题取变体。
+var botAccentThemes = func() map[string][2]string {
+	pairs := []struct{ base, light, dark string }{
+		{"#7858f9", "#6941C6", "#A48AFB"}, // 紫
+		{"#eb2f96", "#C11574", "#F670C7"}, // 粉
+		{"#1677ff", "#175CD3", "#53B1FD"}, // 蓝
+		{"#13c2c2", "#0E7090", "#67E3F9"}, // 青
+		{"#faad14", "#B54708", "#FEC84B"}, // 黄
+		{"#52c41a", "#067647", "#85E89D"}, // 绿
+		{"#f88c13", "#B93815", "#FDB022"}, // 橙
+		{"#383838", "#475467", "#98A2B3"}, // 灰
+	}
+	m := make(map[string][2]string, len(pairs)*3)
+	for _, p := range pairs {
+		t := [2]string{p.light, p.dark}
+		m[p.base], m[p.light], m[p.dark] = t, t, t
+	}
+	return m
+}()
+
+// botAccentColor 返回该机器人色在当前主题下的可读变体;未登记的自定义色原样使用。
+func botAccentColor(tk *theme.Tokens, color string) mui.Color {
+	if color == "" {
+		color = botGlyphs[0].color
+	}
+	if pair, ok := botAccentThemes[strings.ToLower(color)]; ok {
+		if tk.Dark {
+			return mui.Hex(pair[1])
+		}
+		return mui.Hex(pair[0])
+	}
+	return mui.Hex(color)
 }
 
 func botGlyphSVG(key string) *mui.SVG {
@@ -71,10 +109,7 @@ func compactPath(path string) string {
 
 // botAvatar 用图标的颜色画一枚小方块，侧栏的行和对话框的预览共用它。
 func botAvatar(c *mui.Context, icon, color string, size float32) {
-	if color == "" {
-		color = botGlyphs[0].color
-	}
-	accent := mui.Hex(color)
+	accent := botAccentColor(theme.TokensOf(c), color)
 	mui.Row(c).Size(size, size).Shrink(0).Radius(size / 4).Center().
 		Background(accent.Alpha(0.14)).Children(func() {
 		mui.Icon(c, botGlyphSVG(icon)).FontSize(size * 0.55).TextColor(accent)
@@ -98,7 +133,7 @@ func (u *UI) botSection(c *mui.Context) {
 			free = append(free, b)
 		}
 	}
-	mui.Column(c).Gap(2).Children(func() {
+	mui.Column(c).Gap(spaceXS).Children(func() {
 		// 有项目组时,这批是「没进组」的:给一行小标题,用户才不会把它们
 		// 当成上面某个项目组的组员。
 		if len(free) > 0 && len(u.App.Teams) > 0 {
@@ -114,8 +149,8 @@ func (u *UI) botSection(c *mui.Context) {
 
 // sectionLabel 是侧栏的分组小标题,与「项目组」用同一套字级与边距。
 func (u *UI) sectionLabel(c *mui.Context, label string) {
-	mui.Row(c).Padding(10, 8, 2, 8).Children(func() {
-		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11, Strong: true})
+	mui.Row(c).Padding(space10, spaceLG, spaceXS, spaceLG).Children(func() {
+		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 	})
 }
 
@@ -164,14 +199,14 @@ func (u *UI) botSessionToggle(c *mui.Context, tk *theme.Tokens, botID, hidden in
 	if !expanded {
 		label = fmt.Sprintf("展开其余 %d 个会话", hidden)
 	}
-	b := mui.ButtonBase(c).Label(label).Row().Gap(4).AlignItems(mui.Center).
-		Justify(mui.Start).Padding(4, 8, 4, 8+sessionIndent+indent).Radius(tk.BorderRadiusSM).
+	b := mui.ButtonBase(c).Label(label).Row().Gap(spaceSM).AlignItems(mui.Center).
+		Justify(mui.Start).Padding(spaceSM, spaceLG, spaceSM, 8+sessionIndent+indent).Radius(tk.BorderRadiusSM).
 		Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if b.Hovered() {
 		b.Background(tk.FillTertiary)
 	}
 	b.Children(func() {
-		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 11})
+		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 	})
 	if b.Clicked() {
 		u.botExpanded[botID] = !u.botExpanded[botID]
@@ -201,7 +236,7 @@ func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
 
 // botRow 画一行机器人;indent 是它在侧栏里的层级缩进(项目组的组员缩进 20)。
 func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, indent float32) {
-	row := mui.ButtonBase(c).Label(b.Name).Height(32).Padding(0, 8, 0, 8+indent).Gap(8).
+	row := mui.ButtonBase(c).Label(b.Name).Height(32).Padding(0, spaceLG, 0, 8+indent).Gap(spaceLG).
 		AlignItems(mui.Center).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	bg := mui.Transparent
 	if active {
@@ -217,6 +252,11 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 	var chev mui.Element
 	hasChev := false
 	row.Children(func() {
+		mark := mui.Box(c).Width(design.SpaceXS).Height(design.Space2XL).Radius(1).
+			Shrink(0).Margin(0, 0, 0, -design.SpaceMD)
+		if active {
+			mark.Background(tk.Primary)
+		}
 		mui.Box(c).Shrink(0).Children(func() { botAvatar(c, b.Icon, b.Color, 22) })
 		mui.Text(c, b.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().
 			Grow(1).Basis(0).MinWidth(0)
@@ -416,8 +456,8 @@ func (u *UI) botDeleteDialog(c *mui.Context) {
 	ok := feedback.Modal(c, &u.botDeleteUp, feedback.ModalProps{
 		Title: "移除机器人", Width: 440, OkText: "确认移除", CancelText: "保留",
 	}, func() {
-		mui.Column(c).Gap(8).Children(func() {
-			mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+		mui.Column(c).Gap(spaceLG).Children(func() {
+			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 				mui.Box(c).Shrink(0).Children(func() { botAvatar(c, b.Icon, b.Color, 26) })
 				mui.Text(c, b.Name).FontSize(14).FontWeight(500).TextColor(tk.Text).SingleLine()
 			})
@@ -790,12 +830,8 @@ func (u *UI) botDialog(c *mui.Context) {
 // 在大表单上方时,右半屏是空的、长表单要滚很久;左栏导航能同时看见三块,右栏只画
 // 当前这块,弹窗高度也稳定。
 func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
-	mui.Column(c).Gap(10).Children(func() {
+	mui.Column(c).Gap(space10).Children(func() {
 		u.botPreview(c, tk)
-		if u.botEditID != 0 {
-			mui.Text(c, "改名与图标立即生效；工作目录、权限、模型或环境变量改动会重启该机器人的进程；系统提示词在下一次进程启动时生效。").
-				FontSize(11).TextColor(tk.TextTertiary)
-		}
 		// 提示词页只有一个输入框,不需要外层滚动:否则文本域自己一条、右栏一条,
 		// 出现双滚动条。给它一个矮一点的高度,让文本域独占右栏并自己滚。
 		bodyHeight := float32(500)
@@ -803,20 +839,20 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 			bodyHeight = 420
 		}
 		mui.Row(c).AlignItems(mui.Stretch).Height(bodyHeight).Gap(0).Children(func() {
-			mui.Column(c).Width(168).Shrink(0).Gap(2).Padding(0, 12, 0, 0).Children(func() {
+			mui.Column(c).Width(168).Shrink(0).Gap(spaceXS).Padding(0, spaceXL, 0, 0).Children(func() {
 				u.botNavItem(c, tk, 0, "基本", lucide.Bot())
 				u.botNavItem(c, tk, 1, "提示词", lucide.MessageSquare())
 				u.botNavItem(c, tk, 2, "环境变量", lucide.Terminal())
 			})
 			mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
 			if u.botTab == 1 {
-				mui.Column(c).Grow(1).Basis(0).Padding(0, 16, 0, 8).Children(func() {
+				mui.Column(c).Grow(1).Basis(0).Padding(0, space2XL, 0, spaceLG).Children(func() {
 					u.botPane(c, tk, u.botTab)
 				})
 				return
 			}
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
-				mui.Column(c).Padding(0, 16, 0, 8).Children(func() {
+				mui.Column(c).Padding(0, space2XL, 0, spaceLG).Children(func() {
 					u.botPane(c, tk, u.botTab)
 				})
 			})
@@ -827,8 +863,8 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 // botNavItem 是机器人对话框左栏的一行。
 func (u *UI) botNavItem(c *mui.Context, tk *theme.Tokens, tab int, label string, icon *mui.SVG) {
 	active := u.botTab == tab
-	row := mui.ButtonBase(c).Label(label).Row().Gap(8).AlignItems(mui.Center).
-		Padding(7, 8).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+	row := mui.ButtonBase(c).Label(label).Row().Gap(spaceLG).AlignItems(mui.Center).
+		Padding(spaceLG, spaceLG).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if active || row.Hovered() {
 		row.Background(tk.FillTertiary)
 	}
@@ -851,7 +887,7 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 	d := &u.botDraft
 	switch tab {
 	case 1:
-		mui.Column(c).Gap(12).Children(func() {
+		mui.Column(c).Gap(spaceXL).Children(func() {
 			botField(c, tk, "系统提示词", false, "每轮对话都会放在最前面，告诉它该怎么做", func() {
 				field.TextArea(c, &d.Instruction, field.TextAreaProps{
 					Variant: field.InputOutlined, Placeholder: "例如：回答前先读一遍相关代码，再给出具体改动",
@@ -861,13 +897,13 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			})
 		})
 	case 2:
-		mui.Column(c).Gap(12).Children(func() {
+		mui.Column(c).Gap(spaceXL).Children(func() {
 			botField(c, tk, "环境变量", false, "只对这个机器人的进程生效；同名变量覆盖全局设置，环境不同会各起一个进程", func() {
 				u.botEnvEditor(c, tk)
 			})
 		})
 	default:
-		mui.Column(c).Gap(12).Children(func() {
+		mui.Column(c).Gap(spaceXL).Children(func() {
 			if u.botEditID == 0 {
 				// 只在新建时给模板入口:编辑已有机器人时用模板覆盖会毁掉它的资料。
 				u.roleTemplateGallery(c, tk)
@@ -879,12 +915,12 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 				}).Label("名称")
 			})
 			if u.botErr != "" {
-				mui.Text(c, u.botErr).FontSize(11).TextColor(tk.Error).Margin(4, 0, 0, 0)
+				mui.Text(c, u.botErr).FontSize(fontCaption).TextColor(tk.Error).Margin(spaceSM, 0, 0, 0)
 			}
 			botField(c, tk, "模型", false, "只对这个机器人生效；换模型会在它下次启动时重新装配", func() {
 				u.botModelPicker(c, tk)
 			})
-			botField(c, tk, "思考等级", false, "只对这个机器人生效；决定模型在回答前花多少时间思考", func() {
+			botField(c, tk, "思考等级", false, "只对这个机器人生效；决定模型在回答前花多少时间思考。"+u.botThinkingHint(d), func() {
 				u.botThinkingPicker(c, tk)
 			})
 			if u.botTeamID != 0 {
@@ -895,7 +931,7 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 				})
 			} else {
 				botField(c, tk, "工作目录", true, "机器人进程在这个目录里启动，也是它的工作区", func() {
-					mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
+					mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 						mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 							field.Input(c, &d.Workspace, field.InputProps{
 								Variant: field.InputOutlined, Placeholder: "选择或输入一个目录",
@@ -911,15 +947,15 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 						}
 					})
 					if u.botDirErr != "" {
-						mui.Text(c, u.botDirErr).FontSize(11).TextColor(tk.Error).Margin(4, 0, 0, 0)
+						mui.Text(c, u.botDirErr).FontSize(fontCaption).TextColor(tk.Error).Margin(spaceSM, 0, 0, 0)
 					}
 				})
 			}
 			// 组员表单没有工作目录输入框，保存失败的原因要单独有一条落点。
 			if u.botTeamID != 0 && u.botDirErr != "" {
-				mui.Text(c, u.botDirErr).FontSize(11).TextColor(tk.Error).Margin(4, 0, 0, 0)
+				mui.Text(c, u.botDirErr).FontSize(fontCaption).TextColor(tk.Error).Margin(spaceSM, 0, 0, 0)
 			}
-			botField(c, tk, "权限", false, "决定它能改哪些文件、能不能执行命令；改档位会重启它的进程", func() {
+			botField(c, tk, "权限", false, "决定它能改哪些文件、能不能执行命令；改档位会重启它的进程。当前："+permissionDesc(d.Permission)+"。", func() {
 				u.botPermissionPicker(c, tk)
 			})
 			// 只有「添加」能选项目组：编辑时不提供，因为成员身份由团队页管
@@ -961,7 +997,7 @@ func (u *UI) botTeamPicker(c *mui.Context) {
 	if u.botTeamPick != 0 {
 		current = strconv.Itoa(u.botTeamPick)
 	}
-	mui.Column(c).Gap(4).Children(func() {
+	mui.Column(c).Gap(spaceSM).Children(func() {
 		field.Select(c, &current, field.SelectProps{
 			Variant: field.InputOutlined, Options: options, Placeholder: "不加入项目组",
 		}).Label("项目组")
@@ -976,17 +1012,17 @@ func (u *UI) botTeamPicker(c *mui.Context) {
 
 // botField 是对话框里紧凑的一栏：标题、说明在上，控件在下。
 func botField(c *mui.Context, tk *theme.Tokens, label string, required bool, desc string, control func()) {
-	mui.Column(c).Gap(4).Children(func() {
-		mui.Row(c).Gap(4).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, label).FontSize(13).FontWeight(600).TextColor(tk.Text)
+	// 类 macOS 设置行:标题与感叹号提示在左,控件在右列。
+	mui.Row(c).AlignItems(mui.Center).AlignSelf(mui.Stretch).PaddingY(spaceMD).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Shrink(0).Children(func() {
+			mui.Text(c, label).FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
 			if required {
-				mui.Text(c, "*").FontSize(13).TextColor(tk.Error)
+				mui.Text(c, "*").FontSize(fontBody).TextColor(tk.Error)
 			}
+			hintTip(c, tk, desc)
 		})
-		if desc != "" {
-			mui.Text(c, desc).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
-		}
-		control()
+		mui.Spacer(c)
+		settingControlColumn(c, control)
 	})
 }
 
@@ -1001,10 +1037,15 @@ func (u *UI) botPreview(c *mui.Context, tk *theme.Tokens) {
 	if d.Workspace != "" {
 		where = "将运行在 " + d.Workspace
 	}
-	mui.Row(c).Gap(12).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).Gap(spaceXL).AlignItems(mui.Center).Children(func() {
 		mui.Box(c).Shrink(0).Children(func() { botAvatar(c, d.Icon, d.Color, 44) })
-		mui.Column(c).Gap(2).MinWidth(0).Children(func() {
-			mui.Text(c, name).FontSize(14).FontWeight(600).TextColor(tk.Text).SingleLine()
+		mui.Column(c).Gap(spaceXS).MinWidth(0).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+				mui.Text(c, name).FontSize(14).FontWeight(600).TextColor(tk.Text).SingleLine()
+				if u.botEditID != 0 {
+					hintTip(c, tk, "改名与图标立即生效；工作目录、权限、模型或环境变量改动会重启该机器人的进程；系统提示词在下一次进程启动时生效。")
+				}
+			})
 			mui.Text(c, where).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
 		})
 	})
@@ -1022,32 +1063,32 @@ func (u *UI) botModelPicker(c *mui.Context, tk *theme.Tokens) {
 	if def != "" {
 		follow += "（" + def + "）"
 	}
-	mui.Scroll(c).MaxHeight(180).MaxWidthPercent(100).Children(func() {
-		mui.Column(c).Gap(2).Children(func() {
-			u.modelOption(c, tk, "", follow, d, false)
-			for _, id := range choices {
-				u.modelOption(c, tk, id, id, d, false)
+	options := []field.SelectOption{{Value: "", Label: follow}}
+	for _, id := range choices {
+		options = append(options, field.SelectOption{Value: id, Label: id})
+	}
+	// 保存过的模型可能已经不在当前供应商列表里(换过供应商):仍然列出来,
+	// 否则下拉里看不到当前选择,用户会以为没设置。
+	if d.Model != "" {
+		known := false
+		for _, id := range choices {
+			if id == d.Model {
+				known = true
+				break
 			}
-			// 保存过的模型可能已经不在当前供应商列表里(换过供应商):仍然列出来,
-			// 否则下拉里看不到当前选择,用户会以为没设置。
-			if d.Model != "" {
-				known := false
-				for _, id := range choices {
-					if id == d.Model {
-						known = true
-						break
-					}
-				}
-				if !known {
-					u.modelOption(c, tk, d.Model, d.Model, d, true)
-				}
-			}
-			if len(choices) == 0 {
-				mui.Text(c, "当前供应商还没有模型；先在「供应商」里添加模型。").
-					FontSize(11).TextColor(tk.TextTertiary).Margin(4, 0, 0, 0)
-			}
-		})
-	})
+		}
+		if !known {
+			options = append(options, field.SelectOption{Value: d.Model, Label: d.Model})
+		}
+	}
+	field.Select(c, &d.Model, field.SelectProps{
+		Variant: field.InputOutlined, Options: options, Placeholder: "跟随供应商",
+	}).Label("模型")
+	if len(choices) == 0 {
+		// 状态说明:只有当前供应商确实没有模型时才出现(不是常驻副标题)。
+		mui.Text(c, "当前供应商还没有模型；先在「供应商」里添加模型。").
+			FontSize(fontCaption).TextColor(tk.TextSecondary)
+	}
 }
 
 // botThinkingPicker 是机器人自己的思考等级选择:第一项「跟随模型」,其余是
@@ -1074,60 +1115,26 @@ func (u *UI) botThinkingPicker(c *mui.Context, tk *theme.Tokens) {
 			options = append(options, field.SelectOption{Value: d.Thinking, Label: d.Thinking})
 		}
 	}
-	mui.Column(c).Gap(4).Children(func() {
+	mui.Column(c).FillWidth().Children(func() {
 		field.Select(c, &d.Thinking, field.SelectProps{
 			Variant: field.InputOutlined, Options: options, Placeholder: "跟随模型",
 		}).Label("思考等级")
-		desc := "跟随模型"
-		if def := u.App.ModelThinking(d); def != "" {
-			desc += "（" + def + "）"
-		} else {
-			desc += "（模型未配置思考等级）"
-		}
-		if d.Thinking != "" {
-			desc = "发送 reasoning_effort=" + d.Thinking
-		}
-		mui.Text(c, desc).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
 	})
 }
 
-// modelOption 是一行模型选项;空 value 表示跟随供应商。stale 表示它已不在
-// 当前供应商的模型列表里(换过供应商),只用来标注,不阻止选择。
-func (u *UI) modelOption(c *mui.Context, tk *theme.Tokens, value, label string, d *app.Bot, stale bool) {
-	chosen := d.Model == value
-	b := mui.ButtonBase(c).Label(label).Row().Gap(8).AlignItems(mui.Center).FillWidth().
-		Padding(5, 8).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
-	bg := mui.Transparent
-	switch {
-	case chosen:
-		bg = tk.PrimaryBg
-	case b.Hovered():
-		bg = tk.FillTertiary
+// botThinkingHint 是「思考等级」标题旁 tooltip 的动态部分:不管跟随还是覆盖,
+// 都说明最终发给模型的 reasoning_effort 是什么。
+func (u *UI) botThinkingHint(d *app.Bot) string {
+	desc := "当前跟随模型"
+	if def := u.App.ModelThinking(d); def != "" {
+		desc += "（" + def + "）"
+	} else {
+		desc += "（模型未配置思考等级）"
 	}
-	b.Background(bg)
-	b.Children(func() {
-		icon := lucide.Circle()
-		color := tk.TextTertiary
-		if chosen {
-			icon = lucide.CheckCircle2()
-			color = tk.Primary
-		}
-		mui.Icon(c, icon).FontSize(14).TextColor(color)
-		mui.Text(c, label).FontSize(12).TextColor(tk.Text).SingleLine().Grow(1).MinWidth(0)
-		if stale {
-			display.Tag(c, "不在供应商列表", display.TagProps{
-				Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
-			})
-		}
-		if chosen {
-			display.Tag(c, "当前", display.TagProps{
-				Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small,
-			})
-		}
-	})
-	if b.Clicked() {
-		d.Model = value
+	if d.Thinking != "" {
+		desc = "发送 reasoning_effort=" + d.Thinking
 	}
+	return desc + "。"
 }
 
 // botPermissionOptions 与 ada_go 的 sandbox 模式同名:宿主把值注入
@@ -1152,8 +1159,8 @@ func permissionDesc(value string) string {
 	return ""
 }
 
-// botPermissionPicker 是三档权限的下拉:选择立刻写进草稿,下方说明随选择更新。
-// 不用三行卡片是为了让对话框在较矮的窗口里也放得下。
+// botPermissionPicker 是三档权限的下拉:选择立刻写进草稿;档位说明收进紧邻的
+// 感叹号 tooltip,不再在控件下方常驻一行副标题。
 func (u *UI) botPermissionPicker(c *mui.Context, tk *theme.Tokens) {
 	d := &u.botDraft
 	if !app.ValidPermission(d.Permission) {
@@ -1165,11 +1172,10 @@ func (u *UI) botPermissionPicker(c *mui.Context, tk *theme.Tokens) {
 			Value: opt.value, Label: opt.label, Icon: opt.icon(),
 		})
 	}
-	mui.Column(c).Gap(4).Children(func() {
+	mui.Column(c).FillWidth().Children(func() {
 		field.Select(c, &d.Permission, field.SelectProps{
 			Variant: field.InputOutlined, Options: options,
 		}).Label("权限")
-		mui.Text(c, permissionDesc(d.Permission)).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
 	})
 }
 
@@ -1184,7 +1190,7 @@ func (u *UI) iconPicker(c *mui.Context, tk *theme.Tokens) {
 			overlay.Tooltip(c, b, g.label, overlay.TooltipProps{})
 			bg, fg := tk.FillTertiary, tk.TextSecondary
 			if chosen {
-				bg, fg = tk.PrimaryBg, mui.Hex(g.color)
+				bg, fg = tk.PrimaryBg, botAccentColor(tk, g.color)
 			}
 			if b.Hovered() {
 				bg = tk.FillSecondary
@@ -1193,7 +1199,7 @@ func (u *UI) iconPicker(c *mui.Context, tk *theme.Tokens) {
 				mui.Icon(c, g.svg()).FontSize(19).TextColor(fg)
 			})
 		}
-	}).Label("图标").Row().Wrap().Gap(8)
+	}).Label("图标").Row().Wrap().Gap(spaceLG)
 }
 
 // pickWorkspaceDir opens the native folder picker off the UI thread and puts
@@ -1288,10 +1294,10 @@ func rowsToEnv(rows []botEnvRow) (map[string]string, string) {
 // 与全局供应商设置是两回事:同名变量时以这里为准。
 func (u *UI) botEnvEditor(c *mui.Context, tk *theme.Tokens) {
 	remove := -1
-	mui.Column(c).Gap(6).Children(func() {
+	mui.Column(c).Gap(spaceMD).Children(func() {
 		for i := range u.botEnvRows {
 			i := i
-			mui.Row(c).Gap(6).AlignItems(mui.Center).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				mui.Column(c).Width(170).Children(func() {
 					field.Input(c, &u.botEnvRows[i].Key, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "ADA_LLM_API_KEY",
@@ -1308,7 +1314,7 @@ func (u *UI) botEnvEditor(c *mui.Context, tk *theme.Tokens) {
 			})
 		}
 		if u.botEnvErr != "" {
-			mui.Text(c, u.botEnvErr).FontSize(11).TextColor(tk.Error)
+			mui.Text(c, u.botEnvErr).FontSize(fontCaption).TextColor(tk.Error)
 		}
 		mui.Row(c).Children(func() {
 			if action.Button(c, "添加变量", action.ButtonProps{Size: theme.Small}).Clicked() {

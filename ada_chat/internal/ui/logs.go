@@ -64,7 +64,7 @@ func (u *UI) logsDialog(c *mui.Context) {
 		files := u.App.LogFiles()
 		// 左右两列都给确定高度:弹窗内容不在 flex 容器里,只靠 Grow 会让子滚动区
 		// 塌成 0×0(表现是「面板里能读到文字,但点不动」)。
-		mui.Row(c).Gap(12).Height(logPanelHeight).Children(func() {
+		mui.Row(c).Gap(spaceXL).Height(logPanelHeight).Children(func() {
 			u.logFileList(c, tk, files)
 			mui.Box(c).Width(1).Height(logPanelHeight).Background(tk.BorderSecondary)
 			u.logBodyPane(c, tk, files)
@@ -81,7 +81,7 @@ func (u *UI) logFileList(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 			return
 		}
 		mui.Scroll(c).Height(logPanelHeight).Children(func() {
-			mui.Column(c).Gap(2).Padding(0, 4, 4, 0).Children(func() {
+			mui.Column(c).Gap(spaceXS).Padding(0, spaceSM, spaceSM, 0).Children(func() {
 				for _, f := range files {
 					u.logFileRow(c, tk, f)
 				}
@@ -102,15 +102,15 @@ func (u *UI) logFileRow(c *mui.Context, tk *theme.Tokens, f app.LogFile) {
 		title = owner + " · " + f.Name
 		label = "查看 " + owner + " 的日志"
 	}
-	row := mui.ButtonBase(c).Label(label).Column().Gap(2).AlignItems(mui.Start).FillWidth().
-		Padding(6, 8).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+	row := mui.ButtonBase(c).Label(label).Column().Gap(spaceXS).AlignItems(mui.Start).FillWidth().
+		Padding(spaceMD, spaceLG).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if f.Path == u.logSel || row.Hovered() {
 		row.Background(tk.FillTertiary)
 	}
 	row.Children(func() {
 		mui.Text(c, title).FontSize(12).TextColor(tk.Text).SingleLine()
 		mui.Text(c, humanBytes(f.Size)+" · "+f.ModTime.Format("01-02 15:04")).
-			FontSize(11).TextColor(tk.TextTertiary).SingleLine()
+			FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 	})
 	if row.Clicked() {
 		u.logSel = f.Path
@@ -129,12 +129,12 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 		}
 	}
 	mui.Column(c).Grow(1).Basis(0).Height(logPanelHeight).MinWidth(0).Children(func() {
-		mui.Row(c).Gap(6).AlignItems(mui.Center).Padding(0, 0, 6, 0).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, 0, spaceMD, 0).Children(func() {
 			path := "(没有选中日志)"
 			if sel != nil {
 				path = sel.Path
 			}
-			mui.Text(c, path).FontSize(11).TextColor(tk.TextTertiary).SingleLine().
+			mui.Text(c, path).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine().
 				Grow(1).Basis(0).MinWidth(0)
 			if u.logButton(c, tk, lucide.RefreshCw(), "刷新") {
 				u.logAt = time.Time{}
@@ -159,21 +159,21 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 
 		u.reloadLogBody(c, sel.Path)
 		if u.logErr != "" {
-			mui.Row(c).Grow(1).Basis(0).Padding(8, 10).AlignItems(mui.Center).Children(func() {
+			mui.Row(c).Grow(1).Basis(0).Padding(spaceLG, space10).AlignItems(mui.Center).Children(func() {
 				mui.Text(c, u.logErr).FontSize(12).TextColor(tk.Error)
 			})
 			return
 		}
 		lines := logLines(u.logBody)
 		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			mui.Column(c).Gap(1).Padding(4, 6).Children(func() {
+			mui.Column(c).Gap(spaceXS).Padding(spaceSM, spaceMD).Children(func() {
 				if len(lines) == 0 {
 					mui.Text(c, "(空)").FontSize(12).TextColor(tk.TextTertiary)
 					return
 				}
 				for _, line := range lines {
 					display.Text(c, line, display.TextProps{
-						Type: display.TextSecondary, FontSize: 11, Code: true,
+						Type: display.TextSecondary, FontSize: fontCaption, Code: true,
 					})
 				}
 			})

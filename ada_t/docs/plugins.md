@@ -250,12 +250,33 @@ return { theme, state }        // 模板里 a-bind:color="theme.fg" / a-bind:bac
 </Column>
 ```
 
-ada_chat 可把 lobe-mygo 的 token 直接映射成扁平表(`bg/panel/fg/muted/accent/radius`),
-插件就不需要自带一套配色。scoped `<style>` 仍然可用(令牌按组件隔离)。
+ada_chat 可把 lobe-mygo 的 token 直接映射成扁平表,插件就不需要自带一套配色。
+scoped `<style>` 仍然可用(令牌按组件隔离)。
 
-ada_t 自带该映射:`ada_t/lobe`.`Theme.FlatTokens(dark)` 产出
-`dark/bg/panel/elevated/fg/muted/tertiary/accent/accentHover/border/radius`,
+ada_t 自带该映射:`ada_t/lobe`.`Theme.FlatTokens(dark)` 产出完整令牌表,
 `ApplyFlat(app, dark)` 下发到 `adat.App.SetTheme`;原生渲染同源应用 lobe-mygo 主题。
+
+完整键集合:
+
+| 类别 | 键 | 说明 |
+| --- | --- | --- |
+| 表面 | `dark` `bg` `panel` `elevated` `border` | `dark` 是布尔;其余为 `#rrggbb` |
+| 文字 | `fg` `muted` `tertiary` | 正文 / 次级 / 三级;小字优先用 `muted` |
+| 强调 | `accent` `accentHover` `accentBg` `accentText` | 当前主色调(默认墨黑,可在设置里选靛蓝/紫罗兰/青碧/松绿/琥珀/玫红);`accentBg` 是主色淡底,`accentText` 是主色上的前景色 |
+| 语义 | `error` `errorText` `errorBg` `success` `successText` `successBg` `warning` `warningText` `warningBg` `info` `infoText` `infoBg` | 标签/错误文字用 `*Text`,`*Bg` 是容器底 |
+| 间距 | `spaceXS` 2 · `spaceSM` 4 · `spaceMD` 6 · `spaceLG` 8 · `spaceXL` 12 · `space2XL` 16 | 数值,用于 `gap`/`padding` |
+| 字号 | `fontCaption` 12 · `fontLabel` 13 · `fontBody` 14 · `fontTitle` 16 · `fontHeading` 18 | 数值 |
+| 圆角 | `radius` 6 · `radiusSM` 6 · `radiusMD` 8 · `radiusLG` 12 | 数值 |
+
+**不要再在 `.aui` 里写 `#c92a2a` / `#b8860b` / `#2f6fed`**:错误用
+`theme.errorText`、警示/优先级用 `theme.warningText`、信息/宿主态用 `theme.info`,
+并保留一个浅色 fallback 以兼容未下发新键的自建宿主:
+
+```aui
+<Text a-if="state.error !== ''" a-bind:color="theme.errorText || '#B93B12'">
+   {{ state.error }}
+</Text>
+```
 
 ## 7. 信任与安装
 

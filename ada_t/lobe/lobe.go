@@ -58,9 +58,15 @@ func (t *Theme) Tokens(dark bool) lobetheme.Tokens { return *t.Config().Tokens(d
 
 // FlatTokens 返回 ada_t 扁平主题表(明或暗),键与 ada_chat 约定一致:
 //
-//	dark、bg、panel、elevated、fg、muted、tertiary、accent、accentHover、border、radius。
+//	颜色:dark、bg、panel、elevated、fg、muted、tertiary、accent、accentHover、
+//	      accentBg、accentText、border、error、errorText、errorBg、success、
+//	      successText、successBg、warning、warningText、warningBg、info、infoText、
+//	      infoBg;
+//	间距:spaceXS(2)、spaceSM(4)、spaceMD(6)、spaceLG(8)、spaceXL(12)、space2XL(16);
+//	字号:fontCaption(12)、fontLabel(13)、fontBody(14)、fontTitle(16)、fontHeading(18);
+//	圆角:radius(6)、radiusSM(6)、radiusMD(8)、radiusLG(12)。
 //
-// 表里颜色为 #rrggbb;radius 为数值。传给 adat.App.SetTheme / embed.SetTheme 后,
+// 表里颜色为 #rrggbb;间距/字号/圆角为数值。传给 adat.App.SetTheme / embed.SetTheme 后,
 // 插件可在 ctx.theme() 与模板 `theme.<key>` 里读取。
 func (t *Theme) FlatTokens(dark bool) map[string]any {
 	tk := t.Config().Tokens(dark)
@@ -74,8 +80,36 @@ func (t *Theme) FlatTokens(dark bool) map[string]any {
 		"tertiary":    hexOf(tk.TextTertiary),
 		"accent":      hexOf(tk.Primary),
 		"accentHover": hexOf(tk.PrimaryHover),
+		"accentBg":    hexOf(tk.PrimaryBg),
+		"accentText":  hexOf(tk.PrimaryForeground),
 		"border":      hexOf(tk.Border),
+		"error":       hexOf(tk.Error),
+		"errorText":   hexOf(tk.ErrorText),
+		"errorBg":     hexOf(tk.ErrorBg),
+		"success":     hexOf(tk.Success),
+		"successText": hexOf(tk.SuccessText),
+		"successBg":   hexOf(tk.SuccessBg),
+		"warning":     hexOf(tk.Warning),
+		"warningText": hexOf(tk.WarningText),
+		"warningBg":   hexOf(tk.WarningBg),
+		"info":        hexOf(tk.Info),
+		"infoText":    hexOf(tk.InfoText),
+		"infoBg":      hexOf(tk.InfoBg),
+		"spaceXS":     2.0,
+		"spaceSM":     4.0,
+		"spaceMD":     6.0,
+		"spaceLG":     8.0,
+		"spaceXL":     12.0,
+		"space2XL":    16.0,
+		"fontCaption": 12.0,
+		"fontLabel":   13.0,
+		"fontBody":    float64(tk.FontSize),
+		"fontTitle":   float64(tk.FontSizeLG),
+		"fontHeading": 18.0,
 		"radius":      float64(tk.BorderRadiusSM),
+		"radiusSM":    float64(tk.BorderRadiusSM),
+		"radiusMD":    float64(tk.BorderRadius),
+		"radiusLG":    float64(tk.BorderRadiusLG),
 	}
 }
 

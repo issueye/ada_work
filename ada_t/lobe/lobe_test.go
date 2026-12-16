@@ -18,8 +18,17 @@ func TestDefaultTokensMatchLobeMyGo(t *testing.T) {
 	if light["bg"] == dark["bg"] {
 		t.Fatalf("明/暗 bg 应不同: %v", light["bg"])
 	}
-	// 关键键齐全。
-	for _, k := range []string{"dark", "bg", "panel", "elevated", "fg", "muted", "tertiary", "accent", "accentHover", "border", "radius"} {
+	// 关键键齐全(含语义色、间距/字号/圆角基线)。
+	keys := []string{
+		"dark", "bg", "panel", "elevated", "fg", "muted", "tertiary",
+		"accent", "accentHover", "accentBg", "accentText", "border",
+		"error", "errorText", "errorBg", "success", "successText", "successBg",
+		"warning", "warningText", "warningBg", "info", "infoText", "infoBg",
+		"spaceXS", "spaceSM", "spaceMD", "spaceLG", "spaceXL", "space2XL",
+		"fontCaption", "fontLabel", "fontBody", "fontTitle", "fontHeading",
+		"radius", "radiusSM", "radiusMD", "radiusLG",
+	}
+	for _, k := range keys {
 		if _, ok := light[k]; !ok {
 			t.Fatalf("缺少键 %q", k)
 		}

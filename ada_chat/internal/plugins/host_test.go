@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,12 +14,54 @@ import (
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/bus"
+	"ada_chat/internal/design"
 )
+
+// TestTokensOfIncludesDesignKeys 守住宿主 → .aui 的令牌契约:
+// 语义色与间距/字号/圆角键必须两套明暗都有,否则插件绑定会拿到空色。
+func TestTokensOfIncludesDesignKeys(t *testing.T) {
+	keys := []string{
+		"accentBg", "accentText",
+		"error", "errorText", "errorBg",
+		"success", "successText", "successBg",
+		"warning", "warningText", "warningBg",
+		"info", "infoText", "infoBg",
+		"spaceXS", "spaceSM", "spaceMD", "spaceLG", "spaceXL", "space2XL",
+		"fontCaption", "fontLabel", "fontBody", "fontTitle", "fontHeading",
+		"radius", "radiusSM", "radiusMD", "radiusLG",
+	}
+	for _, tk := range []*theme.Tokens{theme.Light(), theme.Dark()} {
+		got := tokensOf(tk)
+		for _, k := range keys {
+			if _, ok := got[k]; !ok {
+				t.Fatalf("dark=%v 缺少令牌 %q", tk.Dark, k)
+			}
+		}
+	}
+}
+
+// TestTokensOfFollowsChosenAccent 守住主色调同步:宿主把靛蓝主题交给插件时,
+// 扁平令牌表的 accent/accentBg 必须来自靛蓝而不是默认墨黑。
+func TestTokensOfFollowsChosenAccent(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		tk := design.ConfigFor("blue").Tokens(dark)
+		got := tokensOf(tk)
+		want := fmt.Sprintf("#%02x%02x%02x", tk.Primary.R, tk.Primary.G, tk.Primary.B)
+		if got["accent"] != want {
+			t.Fatalf("dark=%v accent = %v, want %v", dark, got["accent"], want)
+		}
+		wantFg := fmt.Sprintf("#%02x%02x%02x", tk.PrimaryForeground.R, tk.PrimaryForeground.G, tk.PrimaryForeground.B)
+		if got["accentBg"] == "" || got["accentText"] != wantFg {
+			t.Fatalf("dark=%v accentBg/accentText 未随主色下发: %v", dark, got)
+		}
+	}
+}
 
 func writeManifest(t *testing.T, dir, body string) {
 	t.Helper()
