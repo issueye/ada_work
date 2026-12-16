@@ -87,6 +87,9 @@ func (u *UI) skillAuditConfigNote(c *mui.Context, tk *theme.Tokens) {
 		} else {
 			text += "只报告,不改文件"
 		}
+		if cfg.Polish {
+			text += " · 合并后润色"
+		}
 	}
 	mui.Text(c, text).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
 }
@@ -168,6 +171,9 @@ func (u *UI) skillAuditActions(c *mui.Context, tk *theme.Tokens, report app.Skil
 			switch a.Kind {
 			case "merge":
 				text = "合并 " + a.ID + " → " + a.Kept
+				if a.Polished {
+					text += " · 已润色"
+				}
 			case "archive":
 				text = "归档 " + a.ID
 				if a.Kept != "" {
@@ -316,6 +322,7 @@ func (u *UI) runSkillAuditFromSettings(c *mui.Context) {
 func (u *UI) skillAuditDraftConfig() app.SkillAuditConfig {
 	p := u.settings.Values
 	p.SkillAuditOff = !u.skillAuditOnDraft
+	p.SkillAuditPolishOff = !u.skillAuditPolishOnDraft
 	p.SkillAuditIntervalHours = 0
 	if n, err := strconv.Atoi(strings.TrimSpace(u.skillAuditHoursDraft)); err == nil && n > 0 {
 		p.SkillAuditIntervalHours = n

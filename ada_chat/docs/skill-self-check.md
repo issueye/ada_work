@@ -1,7 +1,7 @@
 # 机器人技能定期自检（skill self-check）
 
-> 状态：**前四刀已落地**（来源边车 + 使用记录 + 确定性执行器 + 近重复保守合并 + 界面）。
-> 模型润色合并文案仍在后续，见 §13。
+> 状态：**五刀已落地**（来源边车 + 使用记录 + 确定性执行器 + 近重复保守合并 + 界面 +
+> 合并后模型润色）。语义判定（哪两个技能该合并）仍由确定性规则完成，模型只润色结构。
 > 相关：[retrospect.md](../../ada_go/docs/retrospect.md)（技能生成）、
 > [tool-skill-helper.md](../../ada_go/docs/tool-skill-helper.md)（技能读取/扫描）、
 > [team-leader-watch.md](team-leader-watch.md)（宿主内常驻循环的同类形态）。
@@ -150,7 +150,18 @@
 - 源技能全部 archive，报告里给出「合并到哪个 id、归档了哪些」。
 
 当前实现顺序：完全相同的直接去重归档；近重复（Jaccard ≥0.80）先做保守合并
-（保留者吸收源独有步骤、源归档），模型润色合并文案留到后续。
+（保留者吸收源独有步骤、源归档），再用当前供应商模型润色合并后的正文。
+
+### 7.1.1 合并润色（已实现）
+
+- 只在 `Polish=true` 且有可用 OpenAI 兼容供应商时执行；没有供应商、配置为 replay、
+  正文超过 24 KiB、超时或网络失败时，直接保留确定性合并原文。
+- 模型只拿到「保留者正文 + 被合并技能正文 + 确定性合并结果」，只允许调整标题、
+  段落顺序与过渡语；frontmatter 由宿主保留。
+- 输出必须通过宿主校验：原合并结果里的每条步骤行（数字/短横线/星号开头）必须
+  逐字仍在输出里，且长度不能明显缩短；任何一条不满足就整次润色作废。
+- 润色失败不阻止合并：保留者写入确定性合并原文，报告的动作原因记录失败原因；
+  成功时动作标记 `polished=true`，界面显示「已润色」。
 
 ### 7.2 可自动归档/删除
 
@@ -179,7 +190,8 @@
 
 ## 9. 界面（已实现）
 
-- 设置页「技能自检」：开关、周期（小时，默认 168）、「只报告」开关、「立即自检」、上次结果；
+- 设置页「技能自检」：开关、周期（小时，默认 168）、「只报告」、「合并后润色」开关、
+  「立即自检」、上次结果；
   保存后宿主按新配置重启扫描循环，不必重启应用。
 - 能力栏技能列表：显示来源标记（回顾/角色/用户/导入）、使用次数；有来源边车的技能可一键
   `locked`，锁定后自检只报告、不再自动合并/归档。
@@ -240,6 +252,7 @@
 | 确定性执行器：完全相同保留一个、其余归档 | ✅ | `skill_audit.go` `applySkillAuditActions` |
 | 过期归档、`.archive` 恢复、30 天保留期清理 | ✅ | `archiveSkill`、`RestoreSkillArchive`、`purgeSkillArchives` |
 | 近重复保守合并：保留者吸收源独有步骤，源归档，`mergedFrom` 记录 | ✅ | `mergeSkillInto` |
+| 合并后模型润色：当前供应商 `/chat/completions`，步骤行逐字校验，失败保留原文 | ✅ | `internal/app/skill_polish.go`、`mergeSkillInto` |
 | 设置页：开关/周期/只报告/立即自检/上次结果；保存后重启扫描循环 | ✅ | `internal/ui/settings_pane.go`、`skill_audit.go` `ReloadSkillAuditLoop` |
 | 能力栏：来源/使用次数/`locked` 开关（只对带边车的技能） | ✅ | `internal/ui/caps.go`、`App.SetSkillLocked` |
 | 自检对话框：发现/动作/跳过原因/归档区；恢复与两段式彻底删除 | ✅ | `internal/ui/skill_audit_dialog.go` |
@@ -248,7 +261,8 @@
 
 配置：`ADA_SKILL_AUDIT=off`、`ADA_SKILL_AUDIT_INTERVAL`（默认 `168h`）、
 `ADA_SKILL_AUDIT_STALE`（默认 `4320h`）、`ADA_SKILL_AUDIT_APPLY=off`（只写报告）、
-`ADA_SKILL_AUDIT_RETENTION`（归档保留期，默认 `720h`）。设置页的开关/周期/只报告
+`ADA_SKILL_AUDIT_RETENTION`（归档保留期，默认 `720h`）、`ADA_SKILL_AUDIT_POLISH=off`
+（关闭合并润色）。设置页的开关/周期/只报告/润色
 在没有对应环境变量时生效；显式环境变量始终优先。
 
 测试：`app.TestCreateSkillWritesOriginMeta`、`TestSkillAuditExactDuplicate`、
@@ -257,6 +271,9 @@
 `TestSkillAuditProtectedNotApplied`、`TestSkillAuditMergesNearDuplicate`、
 `TestSkillAuditConfigFromPrefs`、`TestSkillAuditArchivesListsAndDeletes`、
 `TestSkillInfoCarriesMeta`、`TestSetSkillLocked`、`TestRunSkillAuditForBotOnlyTouchesOne`；
+`TestMergeSkillPolishesKeptBody`、`TestMergeSkillPolishFailureFallsBack`、
+`TestMergeSkillPolishDisabled`、`TestSkillPolisherUsesActiveProvider`、
+`TestCleanPolishedBodyRejectsLossyOutput`；
 `ui.TestSettingsSkillAudit*`、`TestCapsSkillShowsOriginUsageAndLock`、
 `TestSkillAuditDialog*`；
 `bridge.TestSkillHelper*`（元数据不泄漏）。

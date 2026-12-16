@@ -7,6 +7,19 @@
 
 ## 未发布
 
+### 新增：技能自检第五刀（合并后模型润色）
+
+- 近重复技能确定性合并后，可用当前供应商模型润色正文：调整标题、段落顺序与过渡语，
+  frontmatter 与步骤行由宿主保留；默认开启，设置页可关，`ADA_SKILL_AUDIT_POLISH=off` 可全局关。
+- 安全校验：合并结果里的每条步骤行必须在润色输出里逐字仍在，且长度不能明显缩短；
+  缺步骤、带 frontmatter、超时、网络失败或没有可用供应商时，整次润色作废并保留合并原文，
+  合并本身照常完成。成功时报告动作标记 `polished`，界面显示「已润色」。
+- 润色走当前活跃供应商的 OpenAI 兼容 `/chat/completions`（模型只拿到合并相关正文），
+  不复用用户会话、不写聊天消息；输入超过 24 KiB 时跳过，避免一次自检打爆上下文。
+- 验证：`app.TestMergeSkillPolishesKeptBody`、`TestMergeSkillPolishFailureFallsBack`、
+  `TestMergeSkillPolishDisabled`、`TestSkillPolisherUsesActiveProvider`、
+  `TestCleanPolishedBodyRejectsLossyOutput`；`ui.TestSettingsSkillAuditFieldsSave`。
+
 ### 新增：技能自检第四刀（界面、设置与归档区）
 
 - 能力栏技能条目显示来源（回顾/角色/用户/导入）与使用次数；带来源边车的技能可一键锁定，

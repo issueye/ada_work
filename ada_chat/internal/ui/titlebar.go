@@ -131,6 +131,7 @@ func (u *UI) openSettings() {
 		u.idleDraft = strconv.Itoa(m)
 	}
 	u.skillAuditOnDraft = !u.App.Prefs.SkillAuditOff
+	u.skillAuditPolishOnDraft = !u.App.Prefs.SkillAuditPolishOff
 	u.skillAuditHoursDraft = "168"
 	if h := u.App.Prefs.SkillAuditIntervalHours; h > 0 {
 		u.skillAuditHoursDraft = strconv.Itoa(h)

@@ -314,6 +314,43 @@ func TestSkillAuditMergesNearDuplicate(t *testing.T) {
 	}
 }
 
+// TestSkillAuditMergesChainWithoutLosingSteps 守住三个近重复连环合并:
+// 同一轮里保留者会被第二次合并继续追加;必须刷新正文快照,否则后一次会覆盖前一次。
+func TestSkillAuditMergesChainWithoutLosingSteps(t *testing.T) {
+	a, _ := auditApp(t)
+	createAuditSkill(t, a, "chain-a", SkillOriginRetrospect)
+	for _, s := range []struct{ id, step string }{
+		{"chain-b", "5. 检查网关超时配置。"},
+		{"chain-c", "6. 检查认证缓存过期时间。"},
+	} {
+		if _, err := a.CreateSkill(SkillCreateInput{
+			Name: s.id, ID: s.id, Description: "遇到同类问题时按步骤排查",
+			Body: auditBody + "\n" + s.step, Origin: SkillOriginRetrospect,
+			Scope: SkillScopeBot, BotID: 1,
+		}); err != nil {
+			t.Fatalf("创建 %s 失败: %v", s.id, err)
+		}
+	}
+	cfg := DefaultSkillAuditConfig()
+	cfg.Apply = true
+	cfg.Polish = false
+	reports := a.RunSkillAuditOnce(time.Now(), cfg)
+	if len(reports) != 1 || len(reports[0].Actions) != 2 {
+		t.Fatalf("三个近重复应执行两次合并: %+v", reports)
+	}
+	kept, _ := os.ReadFile(filepath.Join(a.BotSkillDir(1), "chain-a", "SKILL.md"))
+	for _, want := range []string{"检查网关超时配置", "检查认证缓存过期时间"} {
+		if !strings.Contains(string(kept), want) {
+			t.Fatalf("连环合并丢了 %q:\n%s", want, kept)
+		}
+	}
+	for _, id := range []string{"chain-b", "chain-c"} {
+		if _, err := os.Stat(filepath.Join(a.BotSkillDir(1), id)); !os.IsNotExist(err) {
+			t.Fatalf("%s 应已归档", id)
+		}
+	}
+}
+
 func findAuditAction(report SkillAuditReport, kind string) *SkillAuditAction {
 	for i := range report.Actions {
 		if report.Actions[i].Kind == kind {
@@ -333,10 +370,12 @@ func TestSkillAuditConfigFromEnv(t *testing.T) {
 			return "1h"
 		case "ADA_SKILL_AUDIT_INTERVAL":
 			return "2h"
+		case "ADA_SKILL_AUDIT_POLISH":
+			return "off"
 		}
 		return ""
 	})
-	if cfg.Apply || cfg.ArchiveRetention != time.Hour || cfg.Interval != 2*time.Hour {
+	if cfg.Apply || cfg.Polish || cfg.ArchiveRetention != time.Hour || cfg.Interval != 2*time.Hour {
 		t.Fatalf("环境变量没有生效: %+v", cfg)
 	}
 }
@@ -346,9 +385,9 @@ func TestSkillAuditConfigFromEnv(t *testing.T) {
 func TestSkillAuditConfigFromPrefs(t *testing.T) {
 	empty := func(string) string { return "" }
 	cfg := SkillAuditConfigFromPrefs(Prefs{
-		SkillAuditOff: true, SkillAuditIntervalHours: 24, SkillAuditDryRun: true,
+		SkillAuditOff: true, SkillAuditIntervalHours: 24, SkillAuditDryRun: true, SkillAuditPolishOff: true,
 	}, empty)
-	if cfg.Enabled || cfg.Apply || cfg.Interval != 24*time.Hour {
+	if cfg.Enabled || cfg.Apply || cfg.Polish || cfg.Interval != 24*time.Hour {
 		t.Fatalf("偏好没有生效: %+v", cfg)
 	}
 
@@ -364,8 +403,8 @@ func TestSkillAuditConfigFromPrefs(t *testing.T) {
 		}
 		return ""
 	}
-	cfg = SkillAuditConfigFromPrefs(Prefs{SkillAuditIntervalHours: 24}, env)
-	if cfg.Enabled || cfg.Interval != 2*time.Hour || cfg.Apply {
+	cfg = SkillAuditConfigFromPrefs(Prefs{SkillAuditIntervalHours: 24, SkillAuditPolishOff: true}, env)
+	if cfg.Enabled || cfg.Interval != 2*time.Hour || cfg.Apply || cfg.Polish {
 		t.Fatalf("环境变量应优先: %+v", cfg)
 	}
 }

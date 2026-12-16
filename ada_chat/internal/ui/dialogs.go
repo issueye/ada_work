@@ -229,6 +229,7 @@ func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
 		hours = n
 	}
 	v.SkillAuditOff = !u.skillAuditOnDraft
+	v.SkillAuditPolishOff = !u.skillAuditPolishOnDraft
 	v.SkillAuditIntervalHours = hours
 	return idle, true
 }

@@ -153,8 +153,9 @@ type UI struct {
 	skillAuditUp      bool
 	skillAuditConfirm string
 	// 设置页「技能自检」的草稿:开关用反义字段存 Prefs,周期用文本输入。
-	skillAuditOnDraft    bool
-	skillAuditHoursDraft string
+	skillAuditOnDraft       bool
+	skillAuditPolishOnDraft bool
+	skillAuditHoursDraft    string
 
 	// logsUp/logSel/logBody 是「运行日志」面板:选中宿主或某个机器人的日志,
 	// 显示最近若干行并按 2 秒节拍自动刷新。logAt 是上次读盘时间(节拍控制)。

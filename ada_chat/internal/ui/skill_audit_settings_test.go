@@ -37,7 +37,7 @@ func TestSettingsSkillAuditFieldsSave(t *testing.T) {
 	u.onboardActive = false
 	tt := mui.NewTester(u.Root, 980, 880)
 	tt.Frame()
-	for _, want := range []string{"技能自检", "定期自检", "检查周期(小时)", "只报告", "立即自检"} {
+	for _, want := range []string{"技能自检", "定期自检", "检查周期(小时)", "只报告", "合并后润色", "立即自检"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("技能自检页缺少 %q: %v", want, tt.Texts())
 		}
@@ -47,6 +47,7 @@ func TestSettingsSkillAuditFieldsSave(t *testing.T) {
 	shotSettings(t, tt, "settings-skill-audit.png")
 	u.skillAuditOnDraft = false
 	u.skillAuditHoursDraft = "24"
+	u.skillAuditPolishOnDraft = false
 	u.settings.Values.SkillAuditDryRun = true
 	if err := tt.Click("保存"); err != nil {
 		t.Fatalf("点保存失败: %v", err)
@@ -56,11 +57,12 @@ func TestSettingsSkillAuditFieldsSave(t *testing.T) {
 	if u.settingsUp {
 		t.Fatal("保存成功后设置弹窗应关闭")
 	}
-	if !a.Prefs.SkillAuditOff || a.Prefs.SkillAuditIntervalHours != 24 || !a.Prefs.SkillAuditDryRun {
+	if !a.Prefs.SkillAuditOff || a.Prefs.SkillAuditIntervalHours != 24 ||
+		!a.Prefs.SkillAuditDryRun || !a.Prefs.SkillAuditPolishOff {
 		t.Fatalf("技能自检偏好没有保存: %+v", a.Prefs)
 	}
 	cfg := a.SkillAuditConfig()
-	if cfg.Enabled || cfg.Interval != 24*time.Hour || cfg.Apply {
+	if cfg.Enabled || cfg.Interval != 24*time.Hour || cfg.Apply || cfg.Polish {
 		t.Fatalf("保存后配置应按新偏好: %+v", cfg)
 	}
 }

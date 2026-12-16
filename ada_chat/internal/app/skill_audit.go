@@ -1,10 +1,11 @@
 package app
 
-// skill_audit.go 是「机器人技能定期自检」的第一刀:只盘点、只报告,不改文件。
+// skill_audit.go 是「机器人技能定期自检」的编排与执行器。
 //
-// 纯确定性规则(完全相同/近重复/过期/损坏)先落地,所有破坏性动作留给下一刀
-// (模型判定 + 执行器)。报告写到 <bot home>/data/skill-audit.json 与 .jsonl,
-// 不写进模型会话——自检本身不该污染对话。
+// 确定性规则(完全相同/近重复/过期/损坏)先给出发现,安全动作由宿主编排执行;
+// 近重复合并后可选用供应商模型润色正文(见 skill_polish.go),失败保留合并原文。
+// 报告写到 <bot home>/data/skill-audit.json 与 .jsonl,不写进模型会话——
+// 自检本身不该污染对话。
 //
 // 安全边界:只有 origin=retrospect、未被用户改过(内容指纹一致)、未 locked 的
 // 技能才会被标成 Auto;其它一律只报告。
@@ -62,6 +63,10 @@ type SkillAuditConfig struct {
 	Apply bool
 	// ArchiveRetention 是归档保留期,超期后彻底删除。
 	ArchiveRetention time.Duration
+	// Polish 为 true 时,近重复合并后用供应商模型润色正文;失败保留确定性合并原文。
+	Polish bool
+	// PolishTimeout 是单次润色请求的超时。
+	PolishTimeout time.Duration
 }
 
 // DefaultSkillAuditConfig 返回默认自检策略。
@@ -71,6 +76,7 @@ func DefaultSkillAuditConfig() SkillAuditConfig {
 		StaleAfter: DefaultSkillAuditStaleAfter, NearDuplicate: DefaultSkillAuditNearDupRatio,
 		MaxSkills: DefaultSkillAuditMaxSkills, Apply: true,
 		ArchiveRetention: DefaultSkillAuditRetention,
+		Polish:           true, PolishTimeout: DefaultSkillPolishTimeout,
 	}
 }
 
@@ -81,6 +87,7 @@ func DefaultSkillAuditConfig() SkillAuditConfig {
 //	ADA_SKILL_AUDIT_STALE=4320h     过期阈值
 //	ADA_SKILL_AUDIT_APPLY=off       只写报告(dry-run)
 //	ADA_SKILL_AUDIT_RETENTION=720h  归档保留期
+//	ADA_SKILL_AUDIT_POLISH=off      关闭合并后的模型润色
 func SkillAuditConfigFromEnv(getenv func(string) string) SkillAuditConfig {
 	cfg := DefaultSkillAuditConfig()
 	if getenv == nil {
@@ -107,6 +114,12 @@ func SkillAuditConfigFromEnv(getenv func(string) string) SkillAuditConfig {
 	if d, err := time.ParseDuration(strings.TrimSpace(getenv("ADA_SKILL_AUDIT_RETENTION"))); err == nil && d > 0 {
 		cfg.ArchiveRetention = d
 	}
+	if v := strings.ToLower(strings.TrimSpace(getenv("ADA_SKILL_AUDIT_POLISH"))); v != "" {
+		switch v {
+		case "0", "off", "false", "no":
+			cfg.Polish = false
+		}
+	}
 	return cfg.normalize()
 }
 
@@ -128,6 +141,9 @@ func SkillAuditConfigFromPrefs(p Prefs, getenv func(string) string) SkillAuditCo
 	}
 	if strings.TrimSpace(getenv("ADA_SKILL_AUDIT_APPLY")) == "" && p.SkillAuditDryRun {
 		cfg.Apply = false
+	}
+	if strings.TrimSpace(getenv("ADA_SKILL_AUDIT_POLISH")) == "" && p.SkillAuditPolishOff {
+		cfg.Polish = false
 	}
 	return cfg.normalize()
 }
@@ -155,6 +171,9 @@ func (c SkillAuditConfig) normalize() SkillAuditConfig {
 	}
 	if c.ArchiveRetention <= 0 {
 		c.ArchiveRetention = DefaultSkillAuditRetention
+	}
+	if c.PolishTimeout <= 0 {
+		c.PolishTimeout = DefaultSkillPolishTimeout
 	}
 	return c
 }
@@ -192,6 +211,8 @@ type SkillAuditAction struct {
 	Kept    string `json:"kept,omitempty"`
 	Archive string `json:"archive,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+	// Polished 表示合并正文经模型润色;false 时是确定性合并原文。
+	Polished bool `json:"polished,omitempty"`
 }
 
 // SkillAuditReport 是一个机器人一次盘点的结果。
@@ -331,7 +352,7 @@ func (a *App) runSkillAuditTarget(botID int, home, dir string, now time.Time, cf
 		return SkillAuditReport{}, false
 	}
 	if cfg.Apply {
-		actions, skipped := a.applySkillAuditActions(botID, report, now)
+		actions, skipped := a.applySkillAuditActions(botID, report, now, cfg)
 		report.Actions = actions
 		report.Skipped = append(report.Skipped, skipped...)
 		if len(report.Actions) > 0 {
@@ -601,23 +622,38 @@ func writeSkillAuditReport(home string, report SkillAuditReport) error {
 	return nil
 }
 
-// applySkillAuditActions 执行确定性的安全动作:完全相同只保留一个、过期归档。
-// 近重复/碎片需要语义判断,这里不合并,留给下一刀的模型计划。
-func (a *App) applySkillAuditActions(botID int, report SkillAuditReport, now time.Time) ([]SkillAuditAction, []string) {
+// applySkillAuditActions 执行安全动作:完全相同只保留一个、近重复保守合并、过期归档。
+// 语义判断(哪两个技能该合并)仍由确定性相似度给出;模型只润色合并结果。
+func (a *App) applySkillAuditActions(botID int, report SkillAuditReport, now time.Time, cfg SkillAuditConfig) ([]SkillAuditAction, []string) {
 	var actions []SkillAuditAction
 	var skipped []string
 	entries := make(map[string]SkillAuditEntry, len(report.entries))
 	for _, e := range report.entries {
 		entries[e.ID] = e
 	}
+	// consumed 记录已经被归档/合并的 id。近重复是成对发现,一个 id 可能同时出现在
+	// 多条发现里;不跳过它就会重复合并、甚至把已归档的技能重新写回来。
+	consumed := map[string]bool{}
 	for _, f := range report.Findings {
 		if !f.Auto || len(f.IDs) == 0 {
 			continue
 		}
+		ids := make([]string, 0, len(f.IDs))
+		for _, id := range f.IDs {
+			if !consumed[id] {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			continue
+		}
 		switch f.Kind {
 		case SkillAuditExactDuplicate:
-			keeper := pickSkillKeeper(f.IDs, entries)
-			for _, id := range f.IDs {
+			if len(ids) < 2 {
+				continue
+			}
+			keeper := pickSkillKeeper(ids, entries)
+			for _, id := range ids {
 				if id == keeper {
 					continue
 				}
@@ -626,19 +662,23 @@ func (a *App) applySkillAuditActions(botID int, report SkillAuditReport, now tim
 					skipped = append(skipped, "归档 "+id+" 失败: "+err.Error())
 					continue
 				}
+				consumed[id] = true
 				actions = append(actions, SkillAuditAction{
 					Kind: "archive", ID: id, Kept: keeper, Archive: archive,
 					Reason: "与 " + keeper + " 内容完全相同",
 				})
 			}
 		case SkillAuditNearDuplicate:
+			if len(ids) < 2 {
+				continue
+			}
 			// 保守合并:把对方独有的步骤并进保留者,再归档对方;不丢任何源内容。
-			keeper := pickSkillKeeper(f.IDs, entries)
-			for _, id := range f.IDs {
+			keeper := pickSkillKeeper(ids, entries)
+			for _, id := range ids {
 				if id == keeper {
 					continue
 				}
-				archive, merged, err := a.mergeSkillInto(botID, keeper, id, entries, now)
+				archive, merged, polished, note, err := a.mergeSkillInto(botID, keeper, id, entries, now, cfg)
 				if err != nil {
 					skipped = append(skipped, "合并 "+id+" → "+keeper+" 失败: "+err.Error())
 					continue
@@ -651,18 +691,32 @@ func (a *App) applySkillAuditActions(botID int, report SkillAuditReport, now tim
 						continue
 					}
 				}
+				consumed[id] = true
+				// 同一轮里保留者可能被后续近重复继续合并;用落盘后的正文刷新快照,
+				// 否则后一次合并会以旧正文为底,覆盖掉前一次合并进来的步骤。
+				if body, ok := readSkillBody(filepath.Join(a.BotSkillDir(botID), keeper)); ok {
+					entry := entries[keeper]
+					entry.Body = body
+					entry.Hash = SkillContentHash(body)
+					entries[keeper] = entry
+				}
+				reason := "近重复,合并独有步骤后归档源技能"
+				if note != "" {
+					reason += ";" + note
+				}
 				actions = append(actions, SkillAuditAction{
 					Kind: "merge", ID: id, Kept: keeper, Archive: archive,
-					Reason: "近重复,合并独有步骤后归档源技能",
+					Reason: reason, Polished: polished,
 				})
 			}
 		case SkillAuditStale:
-			id := f.IDs[0]
+			id := ids[0]
 			archive, err := a.archiveSkill(botID, id, now)
 			if err != nil {
 				skipped = append(skipped, "归档 "+id+" 失败: "+err.Error())
 				continue
 			}
+			consumed[id] = true
 			actions = append(actions, SkillAuditAction{
 				Kind: "archive", ID: id, Archive: archive, Reason: f.Reason,
 			})
@@ -671,45 +725,56 @@ func (a *App) applySkillAuditActions(botID int, report SkillAuditReport, now tim
 	return actions, skipped
 }
 
-// mergeSkillInto 把 other 的独有步骤并进 keeper,返回归档名与是否真的追加了内容。
+// mergeSkillInto 把 other 的独有步骤并进 keeper;返回归档名、是否真的追加了内容、
+// 是否经模型润色,以及润色说明(失败时带原因,合并仍继续)。
 //
 // 只处理「回顾生成、未改、未锁」的两个技能;正文以行为单位去重,合并后保留双方
 // 的全部独有步骤。写 keeper 前先算好新内容,失败时不归档源技能。
-func (a *App) mergeSkillInto(botID int, keeperID, otherID string, entries map[string]SkillAuditEntry, now time.Time) (string, bool, error) {
+func (a *App) mergeSkillInto(botID int, keeperID, otherID string, entries map[string]SkillAuditEntry, now time.Time, cfg SkillAuditConfig) (string, bool, bool, string, error) {
 	keeperEntry, ok := entries[keeperID]
 	if !ok {
-		return "", false, fmt.Errorf("保留者 %s 不存在", keeperID)
+		return "", false, false, "", fmt.Errorf("保留者 %s 不存在", keeperID)
 	}
 	otherEntry, ok := entries[otherID]
 	if !ok {
-		return "", false, fmt.Errorf("源技能 %s 不存在", otherID)
+		return "", false, false, "", fmt.Errorf("源技能 %s 不存在", otherID)
 	}
 	merged, changed := mergeSkillContent(keeperEntry.Body, otherEntry.Body, otherID)
 	if !changed {
-		return "", false, nil
+		return "", false, false, "", nil
+	}
+	polished := false
+	note := ""
+	if cfg.Polish {
+		if out, err := a.polishSkillMerge(keeperEntry.Body, otherEntry.Body, merged, cfg.PolishTimeout); err != nil {
+			// 润色是增强,不是前置条件:失败保留确定性合并原文,并把原因带进报告。
+			note = "润色失败,保留合并原文: " + err.Error()
+		} else if out != "" {
+			merged, polished, note = out, true, "正文已润色"
+		}
 	}
 	root := a.BotSkillDir(botID)
 	if strings.TrimSpace(root) == "" {
-		return "", false, fmt.Errorf("机器人 #%d 没有技能家目录", botID)
+		return "", false, false, note, fmt.Errorf("机器人 #%d 没有技能家目录", botID)
 	}
 	keeperDir := filepath.Join(root, keeperID)
 	if err := writeFileAtomic(filepath.Join(keeperDir, "SKILL.md"), []byte(merged)); err != nil {
-		return "", false, fmt.Errorf("写合并结果失败: %w", err)
+		return "", false, false, note, fmt.Errorf("写合并结果失败: %w", err)
 	}
 	meta, found, err := ReadSkillMeta(keeperDir)
 	if err != nil || !found {
-		return "", false, fmt.Errorf("保留者缺少来源边车")
+		return "", false, false, note, fmt.Errorf("保留者缺少来源边车")
 	}
 	meta.ContentHash = SkillContentHash(merged)
 	meta.MergedFrom = append(meta.MergedFrom, otherID)
 	if err := WriteSkillMeta(keeperDir, meta); err != nil {
-		return "", false, err
+		return "", false, false, note, err
 	}
 	archive, err := a.archiveSkill(botID, otherID, now)
 	if err != nil {
-		return "", false, err
+		return "", false, false, note, err
 	}
-	return archive, true, nil
+	return archive, true, polished, note, nil
 }
 
 // mergeSkillContent 以行为单位把 other 的独有步骤追加到 keeper;不改 frontmatter。

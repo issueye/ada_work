@@ -177,6 +177,8 @@ type Prefs struct {
 	SkillAuditIntervalHours int `json:"skillAuditIntervalHours,omitempty"`
 	// SkillAuditDryRun 只写报告、不自动合并/归档。
 	SkillAuditDryRun bool `json:"skillAuditDryRun,omitempty"`
+	// SkillAuditPolishOff 关闭合并后的模型润色(默认开启;没有可用供应商时自动跳过)。
+	SkillAuditPolishOff bool `json:"skillAuditPolishOff,omitempty"`
 }
 
 // ModelSpec 是供应商下的一个模型及其运行参数。
@@ -486,6 +488,10 @@ type App struct {
 	// skillAuditLoop 是当前常驻自检循环;设置保存后可整体重启换周期。
 	skillAuditMu   sync.Mutex
 	skillAuditLoop *skillAuditLoop
+	// skillPolisher 是合并文案的可替换实现;nil 时按当前供应商自动构造,
+	// 测试可注入假实现,避免真实网络。
+	skillPolisherMu sync.Mutex
+	skillPolisher   SkillPolisher
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。

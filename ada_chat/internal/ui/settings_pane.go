@@ -207,6 +207,13 @@ func (u *UI) settingsSkillAuditFields(c *mui.Context, f *form.Form[app.Prefs]) {
 		}, func() {
 			choiceSwitch(c, &f.Values.SkillAuditDryRun, "只报告，不动文件")
 		})
+		form.Field(c, f, form.FieldProps{
+			Name: "skillauditpolish", Label: "合并后润色",
+			Desc:  "近重复合并后用当前供应商模型整理正文;失败时自动保留合并原文,只多一次模型调用",
+			Value: !f.Values.SkillAuditPolishOff,
+		}, func() {
+			choiceSwitch(c, &u.skillAuditPolishOnDraft, "合并后润色")
+		})
 		mui.Row(c).Gap(8).AlignItems(mui.Center).Children(func() {
 			if action.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.runSkillAuditFromSettings(c)
