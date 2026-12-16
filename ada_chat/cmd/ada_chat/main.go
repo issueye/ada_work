@@ -64,8 +64,8 @@ func main() {
 	// 定时任务循环:每 20 秒检查一次所有机器人工作区;窗口关闭时停。
 	stopSchedules := state.StartScheduleLoop(20 * time.Second)
 	// 项目组 leader 后台监听:定期扫描运行中任务,把跑偏/停滞提醒推进 leader 会话。
-	// 默认开启;ADA_TEAM_WATCH=off 或 ADA_TEAM_WATCH_STEER=hint|warning 见 team_watch.go。
-	stopTeamWatch := state.StartTeamWatchLoop(app.TeamWatchConfigFromEnv(os.Getenv))
+	// 默认开启;设置页可在运行期保存并重载，环境变量 ADA_TEAM_WATCH* 仍显式优先。
+	state.StartTeamWatchLoop(state.TeamWatchConfig())
 	// 技能定期自检:盘点回顾生成的技能;设置页可关闭、改周期或只报告。
 	state.ReloadSkillAuditLoop(state.SkillAuditConfig())
 
@@ -107,7 +107,7 @@ func main() {
 	runErr := mygo.App.Run()
 	desk.stopTray()
 	stopSchedules()
-	stopTeamWatch()
+	state.StopTeamWatchLoop()
 	state.StopSkillAuditLoop()
 	if host != nil {
 		host.Stop()

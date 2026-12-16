@@ -182,6 +182,16 @@ type Prefs struct {
 	SkillAuditDryRun bool `json:"skillAuditDryRun,omitempty"`
 	// SkillAuditPolishOff 关闭合并后的模型润色(默认开启;没有可用供应商时自动跳过)。
 	SkillAuditPolishOff bool `json:"skillAuditPolishOff,omitempty"`
+	// TeamWatchOff 关闭 leader 后台监听(默认开启);环境变量 ADA_TEAM_WATCH 显式设置时优先。
+	TeamWatchOff bool `json:"teamWatchOff,omitempty"`
+	// TeamWatchIdleMinutes 是任务会话多久没有新活动就提醒 leader;0 表示用默认 3 分钟。
+	TeamWatchIdleMinutes int `json:"teamWatchIdleMinutes,omitempty"`
+	// TeamWatchLongMinutes 是任务运行满多久提醒 leader;0 表示用默认 20 分钟。
+	TeamWatchLongMinutes int `json:"teamWatchLongMinutes,omitempty"`
+	// TeamWatchCooldownMinutes 是同一任务两次提醒的最小间隔;0 表示用默认 10 分钟。
+	TeamWatchCooldownMinutes int `json:"teamWatchCooldownMinutes,omitempty"`
+	// TeamWatchMaxPerHour 是同一 leader 每小时最多收到的提醒数;0 表示用默认 6。
+	TeamWatchMaxPerHour int `json:"teamWatchMaxPerHour,omitempty"`
 }
 
 // ModelSpec 是供应商下的一个模型及其运行参数。
@@ -469,9 +479,11 @@ type App struct {
 	// onBusUI 是「UI 插件订阅收到消息」的实时通知；由插件宿主注册。
 	// 通知只带订阅与队列深度，消息本身留在队列里等 host.bus.poll 取走。
 	onBusUI func(pluginID, subscriptionID string, queue int)
-	// watchCfg / teamWatchSent / teamWatchAutoSteers 是 leader 后台监听的状态
-	// （见 team_watch.go）：配置在启动循环时写入，后两张表只在 UI 线程读写。
+	// watchCfg / teamWatchLoop / teamWatchSent / teamWatchAutoSteers 是 leader 后台监听的状态
+	// （见 team_watch.go）：配置在启动/重载循环时写入，后两张表只在 UI 线程读写。
 	// 投递记录只保留最近一小时，进程重启后清空；自动纠偏计数同理。
+	teamWatchMu         sync.Mutex
+	teamWatchLoop       *teamWatchLoop
 	watchCfg            TeamWatchConfig
 	teamWatchSent       map[int][]time.Time
 	teamWatchAutoSteers map[int]int

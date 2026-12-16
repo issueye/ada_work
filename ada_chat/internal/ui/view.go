@@ -161,6 +161,12 @@ type UI struct {
 	// (默认润色会给模型端点发请求),完成后经 dispatch 回到 UI 线程再显示结果。
 	skillAuditBusy   bool
 	skillAuditNotice string
+	// 设置页「leader 监听」的草稿:开关用反义字段存 Prefs,数字留空表示用默认。
+	teamWatchOnDraft       bool
+	teamWatchIdleDraft     string
+	teamWatchLongDraft     string
+	teamWatchCooldownDraft string
+	teamWatchMaxDraft      string
 
 	// logsUp/logSel/logBody 是「运行日志」面板:选中宿主或某个机器人的日志,
 	// 显示最近若干行并按 2 秒节拍自动刷新。logAt 是上次读盘时间(节拍控制)。

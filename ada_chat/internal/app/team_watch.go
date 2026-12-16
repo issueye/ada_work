@@ -16,6 +16,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -113,6 +114,39 @@ func TeamWatchConfigFromEnv(getenv func(string) string) TeamWatchConfig {
 	return cfg.normalize()
 }
 
+// TeamWatchConfigFromPrefs 合并设置页偏好与环境变量。和技能自检同一优先级:
+// 环境变量只要显式设置了某一项就以它为准，没设置的那一项才看设置页保存的偏好。
+func TeamWatchConfigFromPrefs(p Prefs, getenv func(string) string) TeamWatchConfig {
+	cfg := TeamWatchConfigFromEnv(getenv)
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
+	if strings.TrimSpace(getenv("ADA_TEAM_WATCH")) == "" && p.TeamWatchOff {
+		cfg.Enabled = false
+	}
+	if strings.TrimSpace(getenv("ADA_TEAM_WATCH_IDLE")) == "" && p.TeamWatchIdleMinutes > 0 {
+		cfg.IdleAlert = time.Duration(p.TeamWatchIdleMinutes) * time.Minute
+	}
+	if strings.TrimSpace(getenv("ADA_TEAM_WATCH_LONG")) == "" && p.TeamWatchLongMinutes > 0 {
+		cfg.LongAlert = time.Duration(p.TeamWatchLongMinutes) * time.Minute
+	}
+	if strings.TrimSpace(getenv("ADA_TEAM_WATCH_COOLDOWN")) == "" && p.TeamWatchCooldownMinutes > 0 {
+		cfg.Cooldown = time.Duration(p.TeamWatchCooldownMinutes) * time.Minute
+	}
+	if strings.TrimSpace(getenv("ADA_TEAM_WATCH_MAX_PER_HOUR")) == "" && p.TeamWatchMaxPerHour > 0 {
+		cfg.MaxPerHour = p.TeamWatchMaxPerHour
+	}
+	return cfg.normalize()
+}
+
+// TeamWatchConfig 返回设置页偏好与环境变量合并后的监听策略。
+func (a *App) TeamWatchConfig() TeamWatchConfig {
+	if a == nil {
+		return DefaultTeamWatchConfig()
+	}
+	return TeamWatchConfigFromPrefs(a.Prefs, os.Getenv)
+}
+
 func envDuration(getenv func(string) string, key string, def time.Duration) time.Duration {
 	v := strings.TrimSpace(getenv(key))
 	if v == "" {
@@ -175,46 +209,95 @@ type TeamWatchAlert struct {
 	Level string
 }
 
+// teamWatchLoop 是一次常驻监听循环的句柄;和自检循环一样单独成类型，
+// 重载时旧循环的 stop 不会把新循环一起关掉。
+type teamWatchLoop struct {
+	stop chan struct{}
+	once sync.Once
+}
+
+func (l *teamWatchLoop) close() { l.once.Do(func() { close(l.stop) }) }
+
+// StopTeamWatchLoop 停掉当前 leader 监听循环；没有循环时是空操作。
+func (a *App) StopTeamWatchLoop() {
+	a.teamWatchMu.Lock()
+	loop := a.teamWatchLoop
+	a.teamWatchLoop = nil
+	a.teamWatchMu.Unlock()
+	if loop != nil {
+		loop.close()
+	}
+}
+
+// ReloadTeamWatchLoop 按新配置立即重启 leader 监听；关闭时只停旧循环。
+// 设置页保存调用它，因此改间隔不必重启整个桌面应用。
+func (a *App) ReloadTeamWatchLoop(cfg TeamWatchConfig) {
+	a.StartTeamWatchLoop(cfg)
+}
+
 // StartTeamWatchLoop 启动常驻监听循环,返回停止函数。每隔 cfg.Interval 扫描一次;
-// 停止函数幂等,调用后循环不再扫描。
+// 重复调用会先停掉旧循环,设置保存后的重载因此不会留下两个扫描器。
+// 停止函数幂等,调用后该次循环不再扫描。
 func (a *App) StartTeamWatchLoop(cfg TeamWatchConfig) func() {
 	cfg = cfg.normalize()
+	a.StopTeamWatchLoop()
 	// 即使关闭也留下配置:桌面浮窗要能明确显示「监听已关闭」以及原本的周期,
 	// 而不是把「没启动」和「关闭」混成同一份零值。
+	a.teamWatchMu.Lock()
 	a.watchCfg = cfg
+	a.teamWatchMu.Unlock()
 	if !cfg.Enabled {
 		return func() {}
 	}
-	stop := make(chan struct{})
-	var once sync.Once
+	loop := &teamWatchLoop{stop: make(chan struct{})}
+	a.teamWatchMu.Lock()
+	a.teamWatchLoop = loop
+	a.teamWatchMu.Unlock()
 	go func() {
 		ticker := time.NewTicker(cfg.Interval)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-stop:
+			case <-loop.stop:
 				return
 			case now := <-ticker.C:
 				// 与定时任务同一个约束:状态改动只在 UI 线程做。
-				a.apply(func() { a.watchTeamTasks(now) })
+				a.apply(func() {
+					// 旧循环已在重载时被替换:在途的这一次 tick 不能再按旧策略扫描。
+					a.teamWatchMu.Lock()
+					current := a.teamWatchLoop == loop
+					a.teamWatchMu.Unlock()
+					if !current {
+						return
+					}
+					a.watchTeamTasks(now, cfg)
+				})
 			}
 		}
 	}()
-	return func() { once.Do(func() { close(stop) }) }
+	return func() {
+		loop.close()
+		a.teamWatchMu.Lock()
+		if a.teamWatchLoop == loop {
+			a.teamWatchLoop = nil
+		}
+		a.teamWatchMu.Unlock()
+	}
 }
 
 // TeamWatchSettings 返回当前 leader 后台监听的配置快照。
-// 只应由 UI 线程(或监听循环启动前的装配阶段)调用:配置只在启动循环时写入。
+// 只应由 UI 线程(或监听循环启动前的装配阶段)调用:配置只在启动/重载循环时写入。
 func (a *App) TeamWatchSettings() TeamWatchConfig {
 	if a == nil {
 		return TeamWatchConfig{}
 	}
+	a.teamWatchMu.Lock()
+	defer a.teamWatchMu.Unlock()
 	return a.watchCfg
 }
 
 // watchTeamTasks 是一次扫描 + 投递;只在 UI 线程调用。
-func (a *App) watchTeamTasks(now time.Time) {
-	cfg := a.watchCfg
+func (a *App) watchTeamTasks(now time.Time, cfg TeamWatchConfig) {
 	if !cfg.Enabled {
 		return
 	}

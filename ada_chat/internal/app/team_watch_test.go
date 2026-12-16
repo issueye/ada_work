@@ -264,3 +264,79 @@ func TestTeamWatchConfigFromEnv(t *testing.T) {
 		t.Fatalf("环境变量没有生效: %+v", cfg)
 	}
 }
+
+// TestTeamWatchConfigFromPrefs 守住设置页的合并规则:设置项只在没有显式环境变量覆盖时生效。
+func TestTeamWatchConfigFromPrefs(t *testing.T) {
+	empty := func(string) string { return "" }
+	p := Prefs{
+		TeamWatchOff: true, TeamWatchIdleMinutes: 4, TeamWatchLongMinutes: 7,
+		TeamWatchCooldownMinutes: 8, TeamWatchMaxPerHour: 9,
+	}
+	cfg := TeamWatchConfigFromPrefs(p, empty)
+	if cfg.Enabled || cfg.IdleAlert != 4*time.Minute || cfg.LongAlert != 7*time.Minute ||
+		cfg.Cooldown != 8*time.Minute || cfg.MaxPerHour != 9 {
+		t.Fatalf("设置页偏好未生效: %+v", cfg)
+	}
+
+	// 环境变量是部署层显式覆盖:设置了哪项，该项就不再采用设置页的值。
+	partial := func(k string) string {
+		if k == "ADA_TEAM_WATCH_LONG" {
+			return "11m"
+		}
+		return ""
+	}
+	cfg = TeamWatchConfigFromPrefs(p, partial)
+	if cfg.Enabled || cfg.IdleAlert != 4*time.Minute || cfg.LongAlert != 11*time.Minute ||
+		cfg.Cooldown != 8*time.Minute || cfg.MaxPerHour != 9 {
+		t.Fatalf("环境变量应只覆盖它显式设置的项: %+v", cfg)
+	}
+
+	all := func(k string) string {
+		switch k {
+		case "ADA_TEAM_WATCH":
+			return "on"
+		case "ADA_TEAM_WATCH_IDLE":
+			return "12m"
+		case "ADA_TEAM_WATCH_LONG":
+			return "13m"
+		case "ADA_TEAM_WATCH_COOLDOWN":
+			return "14m"
+		case "ADA_TEAM_WATCH_MAX_PER_HOUR":
+			return "15"
+		}
+		return ""
+	}
+	cfg = TeamWatchConfigFromPrefs(p, all)
+	if !cfg.Enabled || cfg.IdleAlert != 12*time.Minute || cfg.LongAlert != 13*time.Minute ||
+		cfg.Cooldown != 14*time.Minute || cfg.MaxPerHour != 15 {
+		t.Fatalf("全量环境变量应覆盖设置页: %+v", cfg)
+	}
+}
+
+// TestReloadTeamWatchLoop 守住设置保存后的“立即生效”:旧循环停掉、新配置成为当前配置，
+// 旧停止函数也不会把已经换上的新循环清掉。
+func TestReloadTeamWatchLoop(t *testing.T) {
+	a := &App{}
+	oldStop := a.StartTeamWatchLoop(TeamWatchConfig{Enabled: true, Interval: time.Hour})
+	old := a.teamWatchLoop
+	if old == nil {
+		t.Fatal("启动后应有监听循环")
+	}
+	a.ReloadTeamWatchLoop(TeamWatchConfig{Enabled: true, Interval: time.Hour, LongAlert: 5 * time.Minute})
+	if a.teamWatchLoop == nil || a.teamWatchLoop == old {
+		t.Fatal("重载应替换为新的监听循环")
+	}
+	select {
+	case <-old.stop:
+	default:
+		t.Fatal("重载后旧循环应停止")
+	}
+	if got := a.TeamWatchSettings().LongAlert; got != 5*time.Minute {
+		t.Fatalf("重载后应立即采用新配置, got %s", got)
+	}
+	oldStop()
+	if a.teamWatchLoop == nil {
+		t.Fatal("旧循环的停止函数不应清掉新循环")
+	}
+	a.StopTeamWatchLoop()
+}

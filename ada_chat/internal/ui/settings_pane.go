@@ -7,6 +7,9 @@ package ui
 // 左栏只负责导航,右栏只渲染当前这一项的字段。
 
 import (
+	"fmt"
+	"time"
+
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
@@ -24,6 +27,7 @@ const (
 	settingsTabProfile = iota
 	settingsTabRobot
 	settingsTabSkillAudit
+	settingsTabTeamWatch
 	settingsTabInput
 	settingsTabOther
 	settingsTabPlugins
@@ -43,6 +47,7 @@ func (u *UI) settingsNav() []struct {
 		{settingsTabProfile, "个人资料", lucide.User()},
 		{settingsTabRobot, "机器人", lucide.Bot()},
 		{settingsTabSkillAudit, "技能自检", lucide.ShieldCheck()},
+		{settingsTabTeamWatch, "leader 监听", lucide.Eye()},
 		{settingsTabInput, "外观与输入", lucide.Palette()},
 		{settingsTabOther, "其他", lucide.Settings()},
 	}
@@ -95,6 +100,8 @@ func (u *UI) generalPane(c *mui.Context) {
 						u.settingsRobotFields(c, f)
 					case settingsTabSkillAudit:
 						u.settingsSkillAuditFields(c, f)
+					case settingsTabTeamWatch:
+						u.settingsTeamWatchFields(c, f)
 					case settingsTabInput:
 						u.settingsInputFields(c, f)
 					default:
@@ -225,6 +232,74 @@ func (u *UI) settingsSkillAuditFields(c *mui.Context, f *form.Form[app.Prefs]) {
 		})
 		u.skillAuditNoticeLine(c, tk)
 		u.skillAuditSettingsSummary(c, tk)
+	})
+}
+
+// settingsTeamWatchFields 是「leader 监听」:阈值、冷却和配额可在运行期修改，
+// 保存后立即重启后台监听循环。它们仍是条件提醒；这里不把"每 N 分钟"伪装成
+// 固定心跳——需要严格周期汇报是另一种能力，不能只改一个阈值就承诺。
+func (u *UI) settingsTeamWatchFields(c *mui.Context, f *form.Form[app.Prefs]) {
+	tk := theme.TokensOf(c)
+	form.Group(c, f, form.GroupProps{Title: "leader 监听", Fixed: true}, func() {
+		mui.Text(c, "后台每 10 秒扫描运行中的任务；满足条件才提醒 leader。保存后立即重启监听循环，无需重启应用。环境变量显式配置的项仍优先。").
+			FontSize(11).TextColor(tk.TextTertiary)
+		form.Field(c, f, form.FieldProps{
+			Name: "teamwatchon", Label: "启用监听",
+			Desc:  "关闭后不再扫描和提醒；监听浮窗会显示「已关闭」",
+			Value: !f.Values.TeamWatchOff,
+		}, func() {
+			choiceSwitch(c, &u.teamWatchOnDraft, "启用 leader 后台监听")
+		})
+		form.Field(c, f, form.FieldProps{
+			Name: "teamwatchidle", Label: "无活动提醒(分钟)",
+			Desc:  "任务会话连续多久没有新活动就提醒 leader；留空用默认 3，范围 1–1440",
+			Value: u.teamWatchIdleDraft,
+		}, func() {
+			stretch(c, func() {
+				field.Input(c, &u.teamWatchIdleDraft, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: "3",
+				}).Label("无活动提醒(分钟)")
+			})
+		})
+		form.Field(c, f, form.FieldProps{
+			Name: "teamwatchlong", Label: "长任务提醒(分钟)",
+			Desc:  "任务运行满多久提醒 leader；留空用默认 20，范围 1–1440",
+			Value: u.teamWatchLongDraft,
+		}, func() {
+			stretch(c, func() {
+				field.Input(c, &u.teamWatchLongDraft, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: "20",
+				}).Label("长任务提醒(分钟)")
+			})
+		})
+		form.Field(c, f, form.FieldProps{
+			Name: "teamwatchcooldown", Label: "同一任务冷却(分钟)",
+			Desc:  "同一任务两次提醒的最小间隔；留空用默认 10，范围 1–1440",
+			Value: u.teamWatchCooldownDraft,
+		}, func() {
+			stretch(c, func() {
+				field.Input(c, &u.teamWatchCooldownDraft, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: "10",
+				}).Label("同一任务冷却(分钟)")
+			})
+		})
+		form.Field(c, f, form.FieldProps{
+			Name: "teamwatchmax", Label: "每小时提醒上限(条)",
+			Desc:  "同一 leader 每小时最多收到多少条监听提醒；留空用默认 6，范围 1–1000",
+			Value: u.teamWatchMaxDraft,
+		}, func() {
+			stretch(c, func() {
+				field.Input(c, &u.teamWatchMaxDraft, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: "6",
+				}).Label("每小时提醒上限(条)")
+			})
+		})
+		cfg := u.App.TeamWatchConfig()
+		mui.Text(c, fmt.Sprintf("当前生效：每 %d 秒扫描 · 无活动 %d 分钟 · 长任务 %d 分钟 · 冷却 %d 分钟 · 每小时最多 %d 条",
+			int(cfg.Interval/time.Second), int(cfg.IdleAlert/time.Minute), int(cfg.LongAlert/time.Minute),
+			int(cfg.Cooldown/time.Minute), cfg.MaxPerHour)).FontSize(11).TextColor(tk.TextSecondary)
+		mui.Text(c, "要近似每 5 分钟提醒一次，可把长任务提醒设为 5、冷却设为 5、每小时上限设为 12；若不想更早收到空闲提醒，可把无活动提醒调大（如 1440）。").
+			FontSize(11).TextColor(tk.TextTertiary)
 	})
 }
 

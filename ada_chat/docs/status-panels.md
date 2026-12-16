@@ -68,6 +68,8 @@
 - `runningTasks` 是该组 `TeamTaskRunning` 数，`reminders` 是该组所有任务
   `WatchCount` 之和；
 - `intervalSeconds` / `maxPerHour` / `autoSteer` / `steerLevel` 是监听策略快照。
+- `idleSeconds` / `longSeconds` / `cooldownSeconds` 是当前生效的无活动、长任务和冷却阈值；
+  设置页保存后立即重载并通过 `watch` 事件刷新浮窗上的阈值。
 
 「运行中」表示宿主后台扫描循环已开启，不表示模型正在执行任务；任务为空时显示
 「待命」。提醒投递或任务结束会改变快照键并广播 `watch` 事件，浮窗无需等用户手动刷新。
@@ -88,6 +90,7 @@
 - `ui.TestReviewPanel*`：真实内置插件装载与渲染，已开启带最近结果、未启用、等待连接、
   无机器人时隐藏。
 - `ui.TestTeamWatchPanel*`：运行中/待命/已关闭的头部与展开详情、非项目组隐藏。
+- `ui.TestSettingsTeamWatch*`：设置页保存后立即重载循环、环境变量覆盖，以及非法输入校验。
 - `ui.TestStatusPanelsCoexistWithTodo`：任务/回顾/监听三张浮窗同时在右上角按序叠放且不重叠。
 - `ui.TestBotSidebarShowsTeamTaskSession`：任务会话挂在执行成员名下并可点开，打开后
   仍显示「托管任务会话」只读提示。

@@ -25,6 +25,9 @@ type WatchStatusInfo struct {
 	RunningTasks    int    `json:"runningTasks"`
 	Reminders       int    `json:"reminders"`
 	IntervalSeconds int    `json:"intervalSeconds,omitempty"`
+	IdleSeconds     int    `json:"idleSeconds,omitempty"`
+	LongSeconds     int    `json:"longSeconds,omitempty"`
+	CooldownSeconds int    `json:"cooldownSeconds,omitempty"`
 	MaxPerHour      int    `json:"maxPerHour,omitempty"`
 	AutoSteer       bool   `json:"autoSteer,omitempty"`
 	SteerLevel      string `json:"steerLevel,omitempty"`
@@ -53,6 +56,9 @@ func watchStatusOf(a *app.App, s *app.Session) WatchStatusInfo {
 	cfg := a.TeamWatchSettings()
 	info.Enabled = cfg.Enabled
 	info.IntervalSeconds = int(cfg.Interval.Seconds())
+	info.IdleSeconds = int(cfg.IdleAlert.Seconds())
+	info.LongSeconds = int(cfg.LongAlert.Seconds())
+	info.CooldownSeconds = int(cfg.Cooldown.Seconds())
 	info.MaxPerHour = cfg.MaxPerHour
 	info.SteerLevel = cfg.SteerLevel
 	info.AutoSteer = cfg.SteerLevel != ""
@@ -71,8 +77,9 @@ func watchStatusOf(a *app.App, s *app.Session) WatchStatusInfo {
 // watchStatusKey 覆盖开关、任务数与提醒次数;监听刚启动或一条提醒投递后,
 // 浮窗都要立刻变成新状态,不能等下一次无关的界面刷新。
 func watchStatusKey(info WatchStatusInfo) string {
-	return fmt.Sprintf("%d|%d|%q|%q|%t|%t|%d|%d|%d|%d|%t|%q",
+	return fmt.Sprintf("%d|%d|%q|%q|%t|%t|%d|%d|%d|%d|%d|%d|%d|%t|%q",
 		info.SessionID, info.TeamID, info.TeamName, info.LeaderName,
 		info.CurrentIsLeader, info.Enabled, info.RunningTasks, info.Reminders,
-		info.IntervalSeconds, info.MaxPerHour, info.AutoSteer, strings.TrimSpace(info.SteerLevel))
+		info.IntervalSeconds, info.IdleSeconds, info.LongSeconds, info.CooldownSeconds,
+		info.MaxPerHour, info.AutoSteer, strings.TrimSpace(info.SteerLevel))
 }

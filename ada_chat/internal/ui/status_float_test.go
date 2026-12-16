@@ -118,8 +118,8 @@ func teamWatchPanelApp(t *testing.T, enabled bool) (*app.App, *plugins.Host, *mu
 		{ID: 5, TeamID: 7, BotID: 2, Title: "修复登录页", Status: app.TeamTaskRunning, WatchCount: 2},
 		{ID: 6, TeamID: 7, BotID: 2, Title: "补测试", Status: app.TeamTaskDone},
 	}
-	stop := a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: enabled, Interval: time.Hour})
-	t.Cleanup(stop)
+	a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: enabled, Interval: time.Hour})
+	t.Cleanup(a.StopTeamWatchLoop)
 
 	h := todoHost(t, a)
 	u := ui.New(a)
@@ -141,6 +141,14 @@ func TestTeamWatchPanelShowsListeningState(t *testing.T) {
 	if !tt.HasText("已提醒 2 次") {
 		t.Fatal("展开后应显示已经投递过的监听提醒次数")
 	}
+	if !tt.HasText("长任务 ≥ 20 分钟") || !tt.HasText("无活动 ≥ 3 分钟") || !tt.HasText("冷却 10 分钟") {
+		t.Fatalf("展开后应显示当前生效的监听阈值: %v", tt.Texts())
+	}
+
+	// 设置页保存会调用 ReloadTeamWatchLoop 并 Publish;浮窗上的阈值跟着新配置立即更新。
+	a.ReloadTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour, LongAlert: 5 * time.Minute})
+	h.Publish(a)
+	waitHasText(t, tt, "长任务 ≥ 5 分钟")
 
 	// 提醒投递后 WatchCount 增长;下一次 Publish 必须把新次数推给浮窗。
 	a.Tasks[0].WatchCount = 3
@@ -200,8 +208,8 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 		Review: &app.ReviewInfo{Action: "remember", Written: 1, Reason: "记住偏好"},
 	}}
 	a.Tasks = []*app.TeamTask{{ID: 5, TeamID: 7, BotID: 1, Status: app.TeamTaskRunning}}
-	stop := a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour})
-	t.Cleanup(stop)
+	a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour})
+	t.Cleanup(a.StopTeamWatchLoop)
 
 	h := todoHost(t, a)
 	u := ui.New(a)

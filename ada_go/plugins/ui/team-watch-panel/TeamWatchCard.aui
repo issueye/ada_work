@@ -23,6 +23,7 @@
         <Column gap="6" padding="10,12,12,12">
           <Text font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ statusText() }}</Text>
           <Text font-size="11" line-height="1.45" a-bind:color="theme.fg">{{ leaderText() }}</Text>
+          <Text a-if="state.enabled" font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ ruleText() }}</Text>
           <Text a-if="state.enabled" font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ detailText() }}</Text>
           <Text a-if="state.enabled" font-size="11" line-height="1.45" a-bind:color="theme.muted">{{ autoText() }}</Text>
         </Column>
@@ -47,6 +48,9 @@ export default {
       runningTasks: 0,
       reminders: 0,
       intervalSeconds: 0,
+      idleSeconds: 0,
+      longSeconds: 0,
+      cooldownSeconds: 0,
       maxPerHour: 0,
       autoSteer: false,
       steerLevel: '',
@@ -65,6 +69,9 @@ export default {
       state.runningTasks = info ? Number(info.runningTasks) || 0 : 0
       state.reminders = info ? Number(info.reminders) || 0 : 0
       state.intervalSeconds = info ? Number(info.intervalSeconds) || 0 : 0
+      state.idleSeconds = info ? Number(info.idleSeconds) || 0 : 0
+      state.longSeconds = info ? Number(info.longSeconds) || 0 : 0
+      state.cooldownSeconds = info ? Number(info.cooldownSeconds) || 0 : 0
       state.maxPerHour = info ? Number(info.maxPerHour) || 0 : 0
       state.autoSteer = !!(info && info.autoSteer)
       state.steerLevel = info && info.steerLevel ? String(info.steerLevel) : ''
@@ -91,7 +98,7 @@ export default {
     }
 
     function statusText() {
-      if (!state.enabled) return '本机后台监听已关闭，不会扫描任务或提醒 leader。需要时设置 ADA_TEAM_WATCH 后重启宿主。'
+      if (!state.enabled) return '本机后台监听已关闭，不会扫描任务或提醒 leader。可在「设置 → leader 监听」查看或开启；环境变量显式配置仍优先。'
       if (state.runningTasks <= 0) return '监听已开启，当前没有运行中的任务；成员开始任务后会自动纳入扫描。'
       return '监听正在工作：定期检查运行中任务的空闲与时长，把异常提醒送到 leader 会话。'
     }
@@ -99,6 +106,14 @@ export default {
     function leaderText() {
       const who = state.leaderName !== '' ? state.leaderName : '未指定'
       return '接收提醒的 leader：' + who + (state.currentIsLeader ? '（当前会话）' : '')
+    }
+
+    function ruleText() {
+      let text = ''
+      if (state.longSeconds > 0) text += '长任务 ≥ ' + String(Math.round(state.longSeconds / 60)) + ' 分钟'
+      if (state.idleSeconds > 0) text += (text !== '' ? ' · ' : '') + '无活动 ≥ ' + String(Math.round(state.idleSeconds / 60)) + ' 分钟'
+      if (state.cooldownSeconds > 0) text += (text !== '' ? ' · ' : '') + '冷却 ' + String(Math.round(state.cooldownSeconds / 60)) + ' 分钟'
+      return text
     }
 
     function detailText() {
@@ -113,7 +128,7 @@ export default {
       return '自动纠偏：' + state.steerLevel + '（超过次数后回退为提醒）'
     }
 
-    return { state, theme, toggle, headline, statusColor, statusText, leaderText, detailText, autoText }
+    return { state, theme, toggle, headline, statusColor, statusText, leaderText, ruleText, detailText, autoText }
   },
 }
 </script>

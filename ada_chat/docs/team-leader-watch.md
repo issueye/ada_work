@@ -36,7 +36,7 @@ headless 服务），把 `scanTeamWatch` 的判定下沉成独立服务、两边
 
 ```text
 cmd/ada_chat/main.go
-  └─ App.StartTeamWatchLoop(cfg)        常驻循环（默认 10s）
+  └─ App.StartTeamWatchLoop(App.TeamWatchConfig())   常驻循环（默认 10s）
         └─ tick → a.apply(func(){ App.watchTeamTasks(now) })
               ├─ scanTeamWatch(now, cfg)   只读：选出“值得提醒”的任务
               │     ├─ App.Tasks / Teams / Sessions（UI 线程独占）
@@ -51,7 +51,8 @@ cmd/ada_chat/main.go
 - 扫描是**只读**的（`ScanTeamWatch` 可在测试里直接调用），投递与计数才写状态；
   两者分开，测试不需要起定时器。
 - 所有写状态都在 `a.apply`（UI 线程）里做，与定时任务、任务派发共用同一套并发约束。
-- 关闭时机：`main` 退出时调用返回的 `stop`；循环不跨进程。
+- 关闭与重载：设置保存调用 `App.ReloadTeamWatchLoop`（先停旧循环再起新循环）；
+  `main` 退出时调用 `App.StopTeamWatchLoop`；循环不跨进程。
 
 ## 4. 判定信号（首个版本）
 
@@ -69,17 +70,26 @@ cmd/ada_chat/main.go
 
 ## 5. 阈值与开关
 
-宿主进程环境变量（`App.TeamWatchConfigFromEnv`）：
+**设置页入口：左下角用户区 → 常规设置 → leader 监听。** 可改「启用监听」、无活动提醒、
+长任务提醒、同一任务冷却和每小时提醒上限；点击保存后立即重启监听循环，**不需要重启应用**。
+设置写入 `Prefs` 的 `teamWatch*` 字段，下次启动继续沿用。
 
-| 变量 | 默认 | 说明 |
-|---|---|---|
-| `ADA_TEAM_WATCH` | 开 | `off`/`0`/`false` 关闭监听 |
-| `ADA_TEAM_WATCH_INTERVAL` | `10s` | 扫描周期 |
-| `ADA_TEAM_WATCH_IDLE` | `3m` | 空闲提醒阈值 |
-| `ADA_TEAM_WATCH_LONG` | `20m` | 长任务提醒阈值 |
-| `ADA_TEAM_WATCH_COOLDOWN` | `10m` | 同一任务冷却 |
-| `ADA_TEAM_WATCH_MAX_PER_HOUR` | `6` | 同一 leader 每小时配额 |
-| `ADA_TEAM_WATCH_STEER` | 空（只提醒） | `hint`/`warning` 开启自动纠偏 |
+要近似每 5 分钟提醒一次：长任务提醒设 5、同一任务冷却设 5、每小时提醒上限设 12；
+如果不想更早收到空闲提醒，把无活动提醒调大（如 1440）。这仍然是条件提醒，并不是
+“每 5 分钟无条件心跳汇报”；`interval` 扫描周期仍是 10 秒，不能拿它当汇报间隔。
+
+宿主进程环境变量（`App.TeamWatchConfigFromPrefs` / `App.TeamWatchConfig`，设置页与
+环境变量合并）。**环境变量显式设置的单项优先于设置页对应值**，未设置的项才用设置页偏好：
+
+| 变量 | 默认 | 设置页对应项 | 说明 |
+|---|---|---|---|
+| `ADA_TEAM_WATCH` | 开 | 启用监听 | `off`/`0`/`false` 关闭监听 |
+| `ADA_TEAM_WATCH_INTERVAL` | `10s` | 无（固定） | 扫描周期 |
+| `ADA_TEAM_WATCH_IDLE` | `3m` | 无活动提醒(分钟) | 空闲提醒阈值 |
+| `ADA_TEAM_WATCH_LONG` | `20m` | 长任务提醒(分钟) | 长任务提醒阈值 |
+| `ADA_TEAM_WATCH_COOLDOWN` | `10m` | 同一任务冷却(分钟) | 同一任务冷却 |
+| `ADA_TEAM_WATCH_MAX_PER_HOUR` | `6` | 每小时提醒上限(条) | 同一 leader 每小时配额 |
+| `ADA_TEAM_WATCH_STEER` | 空（只提醒） | 无 | `hint`/`warning` 开启自动纠偏 |
 
 自动纠偏每个任务最多 `MaxAutoSteers`（默认 2）次；用尽后同一条提醒退化为普通提醒，
 不会无限替 leader 决定。
@@ -110,11 +120,12 @@ cmd/ada_chat/main.go
 对话页右上角有内置桌面插件 `team-watch-panel`（`chat.overlay.top_right` 槽位，
 能力 `host.watch.get`，事件 `watch`）。当前会话属于有 leader 的项目组时显示：
 
-- 已关闭：`ADA_TEAM_WATCH=off` 等导致监听循环关闭；
+- 已关闭：设置页关掉「启用监听」，或 `ADA_TEAM_WATCH=off` 等导致监听循环关闭；
 - 运行中 · 监听 N 个任务：循环开启，且该组有 N 个 running 任务；
 - 运行中 · 待命：循环开启，但该组暂无 running 任务。
 
-展开后显示接收提醒的 leader、扫描周期、每小时配额、已投递的提醒次数与自动纠偏策略。
+展开后显示接收提醒的 leader、长任务/无活动阈值、冷却、扫描周期、每小时配额、已投递的
+提醒次数与自动纠偏策略；设置保存重载配置后，浮窗上的阈值也随 `watch` 事件立即刷新。
 它只读，不触发或取消监听；数据来自宿主快照，每条提醒投递或任务状态改变都会广播
 `watch` 事件刷新。细节见 [status-panels.md](status-panels.md)。
 
@@ -141,6 +152,11 @@ cmd/ada_chat/main.go
 | `app.TestTeamWatchDisabledScan` | `ADA_TEAM_WATCH=off` 语义 |
 | `app.TestTeamWatchAutoSteer` | 自动 warning 注入任务会话、次数上限后退化提醒 |
 | `app.TestTeamWatchConfigFromEnv` | 环境变量解析 |
+| `app.TestTeamWatchConfigFromPrefs` | 设置页偏好与环境变量的合并优先级 |
+| `app.TestReloadTeamWatchLoop` | 保存后旧循环停止、新配置即时生效 |
+| `ui.TestSettingsTeamWatchFieldsSaveAndReload` | 设置页字段保存并立即重载监听循环 |
+| `ui.TestSettingsTeamWatchRejectsOutOfRange` | 非法阈值保持设置弹窗并在字段上报错 |
+| `ui.TestSettingsTeamWatchDisableTakesEffect` | 关闭监听保存后立即停用 |
 
 ```powershell
 go test ./internal/app -run TestTeamWatch -v

@@ -82,8 +82,8 @@ func TestWatchStatusSnapshot(t *testing.T) {
 		{ID: 5, TeamID: 7, BotID: 2, Status: app.TeamTaskRunning, WatchCount: 2},
 		{ID: 6, TeamID: 7, BotID: 2, Status: app.TeamTaskDone},
 	}
-	stop := a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour})
-	defer stop()
+	a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour})
+	t.Cleanup(a.StopTeamWatchLoop)
 
 	h, err := New(a, func(fn func()) { fn() })
 	if err != nil {
@@ -99,7 +99,8 @@ func TestWatchStatusSnapshot(t *testing.T) {
 		t.Fatalf("监听状态应属于当前会话的项目组与 leader: %+v", got)
 	}
 	if !got.Enabled || got.RunningTasks != 1 || got.Reminders != 2 ||
-		got.IntervalSeconds != 3600 || got.MaxPerHour != app.DefaultTeamWatchMaxPerHour {
+		got.IntervalSeconds != 3600 || got.IdleSeconds != 180 || got.LongSeconds != 1200 ||
+		got.CooldownSeconds != 600 || got.MaxPerHour != app.DefaultTeamWatchMaxPerHour {
 		t.Fatalf("监听快照不正确: %+v", got)
 	}
 	if snap.WatchKey == "" {
@@ -107,6 +108,17 @@ func TestWatchStatusSnapshot(t *testing.T) {
 	}
 
 	oldKey := snap.WatchKey
+	// 保存设置会立刻重载循环:新阈值也应马上进入浮窗快照。
+	a.ReloadTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour, LongAlert: 5 * time.Minute})
+	h.Publish(a)
+	if got := h.snapshot().Watch.LongSeconds; got != 300 {
+		t.Fatalf("重载后长任务阈值应立即为 300 秒: %+v", h.snapshot().Watch)
+	}
+	if h.snapshot().WatchKey == oldKey {
+		t.Fatal("监听策略变化应改变 WatchKey")
+	}
+
+	oldKey = h.snapshot().WatchKey
 	a.Tasks[0].WatchCount = 3
 	h.Publish(a)
 	if h.snapshot().Watch.Reminders != 3 {
