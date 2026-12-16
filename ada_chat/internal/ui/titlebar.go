@@ -130,6 +130,7 @@ func (u *UI) openSettings() {
 	if m := u.App.Prefs.TurnIdleMinutes; m > 0 {
 		u.idleDraft = strconv.Itoa(m)
 	}
+	u.resetEnvPathDraft()
 	u.skillAuditOnDraft = !u.App.Prefs.SkillAuditOff
 	u.skillAuditPolishOnDraft = !u.App.Prefs.SkillAuditPolishOff
 	u.skillAuditHoursDraft = "168"

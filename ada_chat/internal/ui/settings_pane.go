@@ -26,6 +26,7 @@ import (
 const (
 	settingsTabProfile = iota
 	settingsTabRobot
+	settingsTabEnv
 	settingsTabSkillAudit
 	settingsTabTeamWatch
 	settingsTabInput
@@ -46,6 +47,7 @@ func (u *UI) settingsNav() []struct {
 	}{
 		{settingsTabProfile, "个人资料", lucide.User()},
 		{settingsTabRobot, "机器人", lucide.Bot()},
+		{settingsTabEnv, "环境", lucide.Terminal()},
 		{settingsTabSkillAudit, "技能自检", lucide.ShieldCheck()},
 		{settingsTabTeamWatch, "leader 监听", lucide.Eye()},
 		{settingsTabInput, "外观与输入", lucide.Palette()},
@@ -98,6 +100,8 @@ func (u *UI) generalPane(c *mui.Context) {
 						u.settingsProfileFields(c, f)
 					case settingsTabRobot:
 						u.settingsRobotFields(c, f)
+					case settingsTabEnv:
+						u.settingsEnvFields(c, f)
 					case settingsTabSkillAudit:
 						u.settingsSkillAuditFields(c, f)
 					case settingsTabTeamWatch:

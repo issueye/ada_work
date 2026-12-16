@@ -7,6 +7,21 @@
 
 ## 未发布
 
+### 新增：常规设置「环境」页（检测并固定 PowerShell / Node / Python 等路径）
+
+- 常规设置左栏新增「环境」页：`Prefs.EnvPaths` 保存 `命令名 → 绝对路径`。可以一键
+  「检测环境」，查找本机 PATH 上的 PowerShell、pwsh、Node、npm、npx、Python、pip、
+  Git、Go、uv、bun、deno 等常用命令；也可逐行手动输入或用系统文件选择器选择任意
+  可执行文件，支持添加自定义命令和删除。检测只补空白路径、不覆盖已保存/已填写的值。
+- 保存前校验空行、绝对路径、文件是否存在/是否为目录、命令名格式与文件名一致性
+  （Windows 可省略 `.exe`/`.cmd`/`.bat`/`.com`）以及重名；非法项留在设置弹窗并切到
+  「环境」页显示原因。配置写入 `config.json`，取消不改已有配置。
+- 机器人进程启动时，`Supervisor.baseEnv` 把这些仍存在的可执行文件所在目录按配置顺序
+  前置到 PATH，再接机器人自己的 PATH（Windows 下合并 Path/PATH 为唯一 PATH）。因此
+  `run_shell`、后台命令与子进程会优先找到指定版本；保存后对新启动的机器人进程生效，
+  已在运行的机器人需重启进程/应用。`EnvPathDirs` 会跳过已失效的旧路径。
+- 新增 `ada_chat/docs/env-paths.md`，并补检测/校验/进程级 PATH 注入/设置界面测试。
+
 ### 新增：派发团队任务可选择原有会话
 
 - `team_assign` 新增可选 `reuseSessionId`：leader 可选择目标成员的一条已有会话继续执行，

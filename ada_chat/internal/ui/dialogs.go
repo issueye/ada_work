@@ -186,6 +186,7 @@ func (u *UI) checkAgent(c *mui.Context, v *app.Prefs) bool {
 // 目录;无进展中断留空表示用默认 10 分钟,填了必须是 1..60 的整数(太小会把工具多的
 // 长任务误杀,太大等于放羊)。
 func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
+	u.envPathErr = ""
 	// 数据目录(家目录根):它决定技能/记忆/任务落在哪,存一个打错的路径会让机器人「失忆」。
 	if v.HomeRoot != "" {
 		abs, err := filepath.Abs(v.HomeRoot)
@@ -211,6 +212,13 @@ func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
 		}
 		v.BotRoot = abs
 	}
+	envPaths, err := app.ValidateEnvPaths(u.envPathRows)
+	if err != nil {
+		u.envPathErr = err.Error()
+		u.fieldError(c, "envpaths", err.Error())
+		return 0, false
+	}
+	v.EnvPaths = envPaths
 	idle := 0
 	if raw := strings.TrimSpace(u.idleDraft); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -293,6 +301,8 @@ func (u *UI) fieldError(c *mui.Context, name, msg string) {
 	switch name {
 	case "homeroot", "botroot", "idle":
 		u.settingsTab = settingsTabRobot
+	case "envpaths":
+		u.settingsTab = settingsTabEnv
 	case "skillaudithours":
 		u.settingsTab = settingsTabSkillAudit
 	case "teamwatchidle", "teamwatchlong", "teamwatchcooldown", "teamwatchmax":
@@ -454,6 +464,10 @@ func pickAgentFile(kind string) (string, error) {
 		}
 	case "preset":
 		filters = []mygo.FileFilter{{Name: "Agent preset", Extensions: []string{"json"}}}
+	default:
+		if strings.HasPrefix(kind, "envpath-") && runtime.GOOS == "windows" {
+			filters = []mygo.FileFilter{{Name: "可执行文件", Extensions: []string{"exe", "cmd", "bat", "com"}}}
+		}
 	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Filters: filters})
 	if err != nil || len(paths) == 0 {

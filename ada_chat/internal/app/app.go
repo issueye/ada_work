@@ -158,6 +158,10 @@ type Prefs struct {
 	// HomeRoot 是机器人/项目组私有目录的根(技能、记忆、MCP、任务、定时任务)。
 	// 留空表示 state.json 旁边的 home/;把它指到别的盘不影响工作区。
 	HomeRoot string `json:"homeRoot,omitempty"`
+	// EnvPaths 是常用命令的绝对路径（PowerShell、Node、Python 等）。
+	// 保存后这些可执行文件所在目录会优先加入机器人进程的 PATH；留空表示不干预，
+	// 仍按系统 PATH 查找。空行与重复命令在保存前由 ValidateEnvPaths 清掉。
+	EnvPaths []EnvPath `json:"envPaths,omitempty"`
 	// Onboarded 记录首次引导是否已走过(完成或跳过都算),之后不再自动弹出。
 	Onboarded bool `json:"onboarded,omitempty"`
 	// TurnIdleMinutes 是「多久没有新进展就中止这一轮」的分钟数;0 表示用默认(10 分钟)。

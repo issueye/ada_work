@@ -392,6 +392,9 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 		env = setEnv(env, "ADA_RPC_DISABLE_PLUGINS", merged)
 	}
 	env = applyBotEnv(env, b.Env)
+	// 「环境」页保存的工具路径优先于机器人自己的 PATH 与系统 PATH：它明确指定了
+	// 本机要用哪一个可执行文件。必须在 applyBotEnv 之后，否则会被机器人变量盖掉。
+	env = applyConfiguredEnvPaths(env, s.app.Prefs.EnvPaths)
 	// 必须在机器人自己的环境变量之后写：TEMP/TMP/TMPDIR 是硬边界，不允许被改回
 	// 系统临时目录；setWorkspaceTempEnv 同时处理 Windows 的大小写写法。
 	return setWorkspaceTempEnv(env, ws)

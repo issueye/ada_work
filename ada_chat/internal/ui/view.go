@@ -253,6 +253,13 @@ type UI struct {
 
 	// settingsTab 是常规设置左栏选中的大项(见 settings_pane.go)。
 	settingsTab int
+	// envPathRows/envPathNotice/envPathErr 是「环境」页的草稿、检测结果与校验错误。
+	// Prefs.EnvPaths 仍是保存后的唯一事实来源；打开设置时从它复制一份。
+	envPathRows   []app.EnvPath
+	envPathNotice string
+	envPathErr    string
+	// detectEnvPaths 可在测试里注入，避免依赖运行测试的机器上装了哪些命令。
+	detectEnvPaths func() []app.EnvPath
 
 	// memoryPage 是宿主「记忆」整页(查看/搜索/删除统一记忆)。
 	memoryPage  bool
