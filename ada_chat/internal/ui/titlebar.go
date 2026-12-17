@@ -149,7 +149,14 @@ func (u *UI) openSettings() {
 	u.showKey = false
 	u.userMenu = false
 	u.agentUp, u.providerUp = false, false
-	u.settingsUp = true
+	// 主区一次只显示一页:从其它整页进入时先收掉它们，取消后回到对话。
+	u.memoryPage = false
+	u.pluginListPage = false
+	u.teamOverviewPage = false
+	if u.Plugins != nil {
+		u.Plugins.ClosePage()
+	}
+	u.settingsPageOpen = true
 }
 
 // optionalMinutesDraft 把持久化偏好转成输入草稿:0 表示跟随默认，界面留空。

@@ -67,8 +67,8 @@ func TestSettingsEnvDetectAndSave(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if u.settingsUp {
-		t.Fatalf("保存成功后设置弹窗应关闭: %q", u.envPathErr)
+	if u.settingsPageOpen {
+		t.Fatalf("保存成功后设置页应关闭: %q", u.envPathErr)
 	}
 	if len(a.Prefs.EnvPaths) != 2 || a.Prefs.EnvPaths[0].Path != node ||
 		a.Prefs.EnvPaths[1].Path != python {
@@ -166,7 +166,7 @@ func TestSettingsEnvManualEditAndPicker(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if u.settingsUp {
+	if u.settingsPageOpen {
 		t.Fatalf("手动环境项应能保存: %q", u.envPathErr)
 	}
 	if len(a.Prefs.EnvPaths) != 1 || a.Prefs.EnvPaths[0] != (app.EnvPath{Command: "mytool", Path: custom}) {
@@ -187,8 +187,8 @@ func TestSettingsEnvRejectsInvalidPath(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if !u.settingsUp {
-		t.Fatal("非法环境路径不应关闭设置弹窗")
+	if !u.settingsPageOpen {
+		t.Fatal("非法环境路径不应关闭设置页")
 	}
 	if u.settingsTab != settingsTabEnv {
 		t.Fatalf("应在「环境」页显示错误，实际 tab=%d", u.settingsTab)

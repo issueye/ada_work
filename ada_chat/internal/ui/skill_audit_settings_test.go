@@ -54,8 +54,8 @@ func TestSettingsSkillAuditFieldsSave(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if u.settingsUp {
-		t.Fatal("保存成功后设置弹窗应关闭")
+	if u.settingsPageOpen {
+		t.Fatal("保存成功后设置页应关闭")
 	}
 	if !a.Prefs.SkillAuditOff || a.Prefs.SkillAuditIntervalHours != 24 ||
 		!a.Prefs.SkillAuditDryRun || !a.Prefs.SkillAuditPolishOff {
@@ -78,7 +78,7 @@ func TestSettingsSkillAuditRejectsBadHours(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if !u.settingsUp {
+	if !u.settingsPageOpen {
 		t.Fatal("非法周期应保持弹窗打开")
 	}
 	if !tt.HasText("填 1–8760 的整数") {
@@ -108,8 +108,12 @@ func TestSettingsSkillAuditRunNow(t *testing.T) {
 	if err := tt.Click("立即自检"); err != nil {
 		t.Fatalf("点立即自检失败: %v", err)
 	}
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
+	deadline := time.Now().Add(3 * time.Second)
+	for !tt.HasText("自检完成") && time.Now().Before(deadline) {
+		tt.Advance(20 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
 	if !tt.HasText("自检完成") {
 		t.Fatalf("应立即提示自检完成: %v", tt.Texts())
 	}

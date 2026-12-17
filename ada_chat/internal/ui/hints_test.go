@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -9,7 +10,7 @@ import (
 	"ada_chat/internal/ui"
 )
 
-// openSettingsForTest 打开常规设置并等弹窗过渡结束，供本文件的布局测试用。
+// openSettingsForTest 打开常规设置页，供本文件的布局测试用。
 func openSettingsForTest(t *testing.T, tt *mui.Tester) {
 	t.Helper()
 	if err := tt.Click("老王"); err != nil {
@@ -65,7 +66,10 @@ func TestSettingsLayout(t *testing.T) {
 	}
 	// 说明文字现在是常驻副标题，外观页不再挂「查看说明」按钮。
 	for _, n := range tt.AccessAll() {
-		if n.Name == "查看说明" {
+		if n.Name == "查看说明" &&
+			(strings.Contains(n.Description, "主按钮") ||
+				strings.Contains(n.Description, "Enter 换行") ||
+				strings.Contains(n.Description, "跟随系统，或固定浅色/深色")) {
 			t.Fatalf("外观页不应再使用「查看说明」tooltip: %+v", n)
 		}
 	}
@@ -115,6 +119,12 @@ func TestSettingsSearch(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.Find("个人资料"); !ok {
 		t.Fatalf("Esc 清空搜索后应恢复全部导航项: %v", tt.Texts())
+	}
+	// 关键词已清空时再按 Esc，和旧设置弹窗一样退出设置页。
+	tt.Key(0, mui.KeyEscape)
+	tt.Frame()
+	if _, ok := tt.Find("显示名称"); ok {
+		t.Fatal("搜索框为空时 Esc 应退出设置页")
 	}
 }
 

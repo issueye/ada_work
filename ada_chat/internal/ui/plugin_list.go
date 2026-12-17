@@ -70,7 +70,7 @@ func (u *UI) openPluginList() {
 	u.teamOverviewPage = false
 	u.userMenu = false
 	u.pluginTrayUp = false
-	u.settingsUp, u.agentUp, u.providerUp = false, false, false
+	u.settingsPageOpen, u.agentUp, u.providerUp = false, false, false
 	u.pluginTrayFocus = ""
 	u.pluginListPage = true
 }

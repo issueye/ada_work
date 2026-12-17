@@ -15,7 +15,7 @@ import (
 	"ada_chat/internal/app"
 )
 
-// settingsApp 造一个只开常规设置弹窗的最小应用,并把状态/偏好文件指到临时目录:
+// settingsApp 造一个只开常规设置页的最小应用,并把状态/偏好文件指到临时目录:
 // 保存会写真文件,绝不能落到本机真实的 config.json。
 func settingsApp(t *testing.T) (*UI, *app.App, string) {
 	t.Helper()
@@ -57,8 +57,8 @@ func TestSettingsBotRootPickedAndSaved(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if u.settingsUp {
-		t.Fatal("保存成功后设置弹窗应关闭")
+	if u.settingsPageOpen {
+		t.Fatal("保存成功后设置页应关闭")
 	}
 	if a.Prefs.BotRoot != root {
 		t.Fatalf("机器人根目录应为 %q,得到 %q", root, a.Prefs.BotRoot)
@@ -96,7 +96,7 @@ func TestSettingsBotRootRejectsMissingDir(t *testing.T) {
 	if a.Prefs.BotRoot != "" {
 		t.Fatalf("不存在的目录不应写进偏好: %q", a.Prefs.BotRoot)
 	}
-	if !u.settingsUp {
+	if !u.settingsPageOpen {
 		t.Fatal("校验失败时弹窗应保持打开")
 	}
 	if !tt.HasText("目录不存在") {
@@ -156,8 +156,8 @@ func TestSettingsHomeRootRejectsMissingDir(t *testing.T) {
 	if a.Prefs.HomeRoot != "" {
 		t.Fatalf("不存在的目录不应写进偏好: %q", a.Prefs.HomeRoot)
 	}
-	if !u.settingsUp {
-		t.Fatal("校验失败时设置弹窗应保持打开")
+	if !u.settingsPageOpen {
+		t.Fatal("校验失败时设置页应保持打开")
 	}
 }
 
@@ -194,8 +194,8 @@ func TestSettingsIdleTimeoutRejectsOutOfRange(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if a.Prefs.TurnIdleMinutes != 0 || !u.settingsUp {
-		t.Fatalf("越界值应被拒绝: 值=%d 弹窗=%v", a.Prefs.TurnIdleMinutes, u.settingsUp)
+	if a.Prefs.TurnIdleMinutes != 0 || !u.settingsPageOpen {
+		t.Fatalf("越界值应被拒绝: 值=%d 弹窗=%v", a.Prefs.TurnIdleMinutes, u.settingsPageOpen)
 	}
 }
 

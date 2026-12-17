@@ -44,8 +44,8 @@ func TestSettingsTeamWatchFieldsSaveAndReload(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if u.settingsUp {
-		t.Fatal("保存成功后设置弹窗应关闭")
+	if u.settingsPageOpen {
+		t.Fatal("保存成功后设置页应关闭")
 	}
 	if a.Prefs.TeamWatchIdleMinutes != 1440 || a.Prefs.TeamWatchLongMinutes != 5 ||
 		a.Prefs.TeamWatchCooldownMinutes != 5 || a.Prefs.TeamWatchMaxPerHour != 12 ||
@@ -84,8 +84,8 @@ func TestSettingsTeamWatchRejectsOutOfRange(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if !u.settingsUp {
-		t.Fatal("非法监听阈值应保持设置弹窗打开")
+	if !u.settingsPageOpen {
+		t.Fatal("非法监听阈值应保持设置页打开")
 	}
 	if !tt.HasText("长任务提醒填 1–1440") {
 		t.Fatalf("应在长任务阈值字段上报错: %v", tt.Texts())

@@ -50,8 +50,9 @@ type UI struct {
 
 	chatMenu bool
 
-	settings         *form.Form[app.Prefs]
-	settingsUp       bool
+	settings *form.Form[app.Prefs]
+	// settingsPageOpen 表示常规设置占用主区；它不是弹窗，侧栏仍可切换会话。
+	settingsPageOpen bool
 	agentUp          bool
 	providerUp       bool
 	providerTab      int
@@ -329,6 +330,7 @@ func (u *UI) SelectConversation(id int) {
 	u.memoryPage = false
 	u.pluginListPage = false
 	u.teamOverviewPage = false
+	u.settingsPageOpen = false
 	if u.Plugins != nil {
 		u.Plugins.ClosePage()
 	}
@@ -361,10 +363,18 @@ func (u *UI) Root(c *mui.Context) {
 		u.titleBar(c)
 		if u.onboardActive {
 			// 引导页占满主区:此时还没有任何机器人/会话可看,侧栏是空的。
-			// 但标题栏的齿轮仍要能用——设置弹窗照样画在引导页上面。
+			// 标题栏的齿轮仍能用:常规设置作为独立页替换引导内容，退出后回到引导。
+			if u.settingsPageOpen {
+				u.settingsPageView(c, tk)
+				u.capsDrawer(c)
+				u.agentDialog(c)
+				u.providerDialog(c)
+				u.flushNotices(c)
+				u.flushBundleToast(c)
+				return
+			}
 			u.onboardingPage(c, tk)
 			u.capsDrawer(c)
-			u.settingsDialog(c)
 			u.agentDialog(c)
 			u.providerDialog(c)
 			u.flushNotices(c)
@@ -373,6 +383,11 @@ func (u *UI) Root(c *mui.Context) {
 		}
 		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
 			u.sidebar(c)
+			// 常规设置现在和记忆/项目组汇总一样是主区的一页:侧栏保留，不再盖模态框。
+			if u.settingsPageOpen {
+				u.settingsPageView(c, tk)
+				return
+			}
 			// 宿主自绘的整页优先于插件页:插件列表不能被别的插件盖掉。
 			if u.pluginListPage {
 				u.pluginListPageView(c)
@@ -397,7 +412,6 @@ func (u *UI) Root(c *mui.Context) {
 		// 能力抽屉在普通内容之上、模态对话框之下:从抽屉里打开「新建技能」时,
 		// 弹窗必须压住抽屉;但抽屉仍盖在对话与侧栏上方。
 		u.capsDrawer(c)
-		u.settingsDialog(c)
 		u.agentDialog(c)
 		u.providerDialog(c)
 		u.renameDialog(c)

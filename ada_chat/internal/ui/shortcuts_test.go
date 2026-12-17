@@ -76,6 +76,6 @@ func TestShortcutSettings(t *testing.T) {
 	tt.Key(mods, key)
 	tt.Frame()
 	if _, ok := tt.Find("设置"); !ok {
-		t.Fatal("Ctrl/⌘+, 应打开设置弹窗")
+		t.Fatal("Ctrl/⌘+, 应打开设置页")
 	}
 }

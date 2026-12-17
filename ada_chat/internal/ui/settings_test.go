@@ -116,6 +116,55 @@ func TestGeneralSettingsHasBotRoot(t *testing.T) {
 	shot(t, tt, "settings-bot-root.png")
 }
 
+// TestGeneralSettingsIsPage 守住常规设置现在是主区独立页而不是模态弹窗:
+// 侧栏仍然可用，点会话即可离开设置页；页头左侧「设置」、右侧「取消 / 保存」；
+// 取消不写入草稿改动。
+func TestGeneralSettingsIsPage(t *testing.T) {
+	a := baseApp(t)
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 780)
+	tt.Frame()
+	openSettingsForTest(t, tt)
+
+	for _, want := range []string{"设置", "取消", "保存", "搜索设置", "显示名称"} {
+		if _, ok := tt.Find(want); !ok && !tt.HasText(want) {
+			t.Fatalf("常规设置页缺少 %q: %v", want, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find("你好"); !ok {
+		t.Fatal("常规设置是主区页，左侧会话列表应保持可见")
+	}
+
+	if err := tt.Click("外观与输入"); err != nil {
+		t.Fatalf("切换外观与输入失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("浅色"); err != nil {
+		t.Fatalf("选择浅色失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("点取消失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("显示名称"); ok {
+		t.Fatal("点取消后设置页应关闭")
+	}
+	if a.Prefs.Theme != "" {
+		t.Fatalf("取消不应写入偏好: %q", a.Prefs.Theme)
+	}
+
+	// 设置页打开期间，侧栏仍可切会话——页面不是模态遮罩。
+	openSettingsForTest(t, tt)
+	if err := tt.Click("你好"); err != nil {
+		t.Fatalf("点侧栏会话失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("显示名称"); ok {
+		t.Fatal("点侧栏会话应退出常规设置页")
+	}
+}
+
 // TestProviderDialogIndependent 守住「供应商」是独立弹窗:
 // 它显示供应商字段,且不显示 Agent 的路径字段。
 func TestProviderDialogIndependent(t *testing.T) {

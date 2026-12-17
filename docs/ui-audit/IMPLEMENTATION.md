@@ -220,7 +220,7 @@ cd ada_t;    go test ./...
 - 开关类（定期自检/只报告/合并后润色/启用监听/Enter 发送/共享插件）控件靠右贴齐；输入框/下拉/路径选择/色板在右列内对齐。
 - 项目组弹窗的自定义行（隔离模式、项目目录、项目组路径、leader、成员、共享插件）改用 `settingRow`；成员改为小号按钮横向换行；共享插件从整行文字按钮改为标准开关。
 - 机器人模型选择原本是展开的整列单选项，改为与权限/思考等级一致的下拉（`field.Select`）；测试同步为先点开当前值「跟随供应商（model-a）」再选 `model-b`。
-- 设置弹窗保留左侧导航、右侧行式明细；弹窗宽度（560 Agent / 620 项目组 / 880 供应商 / 920 设置）内右列自动收窄。环境页是表格式编辑器、模型编辑器是内嵌密集子表单，均保留原有宽度与排布。
+- 设置弹窗保留左侧导航、右侧行式明细；弹窗宽度（560 Agent / 620 项目组 / 880 供应商 / 920 设置）内右列自动收窄。环境页是表格式编辑器、模型编辑器是内嵌密集子表单，均保留原有宽度与排布。常规设置后来已改为主区页面，见 §9。
 
 ![类 macOS·项目组弹窗](images/mac-settings-team-dialog.png)
 ![类 macOS·机器人弹窗](images/mac-settings-bot-dialog.png)
@@ -309,3 +309,24 @@ cd ada_t;    go test ./...
   它只在左半头像附近、位于行下半部，而不是原来的行右端。
 
 ![机器人状态点贴在头像右下角](images/bot-state-dot.png)
+
+## 9. 追加（2026-12-17）：常规设置改为主区独立页
+
+- 常规设置不再是 `feedback.Modal` 弹窗：删除 `settingsDialog`，状态 `settingsUp`
+  改名为 `settingsPageOpen`。`Root` 在侧栏之后和团队汇总、记忆、插件列表同层
+  路由到 `settingsPageView`（引导进行中则直接替换引导内容）。
+- `settingsPageView` 复用统一 `pageFrame` 与固定 54px `pageHeader`：左侧标题「设置」，
+  右侧「取消」「保存」动作；下面仍复用原「搜索设置 + 分组导航 + 字段明细」的内容，
+  主体去掉原 `Height(540)`，用 `Grow(1)` 填满页面剩余高度。
+- 页面有侧栏，所以拿到的宽度比原 920 弹窗窄：`settingsNavWidth` 196 → 176，
+  主色色点 28 → 22（勾选图标同步缩小），`深浅色` 分段控件不再强制等宽，避免在
+  980 宽窗口下出现裁切；颜色、说明与交互语义不变。
+- 页面互相切换：`openSettings` 先关闭记忆/插件列表/团队汇总/插件整页；从设置页点
+  会话、机器人行、新建会话、团队汇总或 page.main 入口时同步关闭 `settingsPageOpen`。
+  页内搜索无词时 Esc 退出设置页（有词时仍由搜索框先清词）。
+- 新增 `TestGeneralSettingsIsPage`：断言侧栏仍可见、页头有取消/保存、取消不写偏好、
+  点侧栏会话可退出设置页；`go vet ./...`、`go test ./... -count=1` 通过。
+
+![常规设置页·外观与输入](images/settings-search-appearance.png)
+![常规设置页·leader 监听](images/settings-search-team-watch.png)
+![常规设置页·搜索主题色](images/settings-search-result.png)

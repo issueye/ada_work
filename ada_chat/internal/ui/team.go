@@ -196,6 +196,7 @@ func (u *UI) openTeamOverview(teamID int) {
 	// 又落在一个被盖住的旧页面里。
 	u.memoryPage = false
 	u.pluginListPage = false
+	u.settingsPageOpen = false
 	if u.Plugins != nil {
 		u.Plugins.ClosePage()
 	}

@@ -24,10 +24,11 @@ import (
 	"ada_chat/internal/design"
 )
 
-// —— 设置弹窗 ——
+// —— 设置界面 ——
 //
-// Agent、供应商、常规各自是一个独立弹窗:入口在左下角用户的 Popover 与标题栏齿轮。
-// 三者共用同一份表单(u.settings);保存时按 scope 只校验本弹窗负责的字段,
+// Agent、供应商仍是独立弹窗；常规设置是主区的一页(见 settingsPageView)。
+// 三者入口在左下角用户的 Popover 与标题栏齿轮，共用同一份表单(u.settings);
+// 保存时按 scope 只校验本界面负责的字段,
 // 避免「供应商填错挡住了 Agent 的保存」。
 
 func (u *UI) agentDialog(c *mui.Context) {
@@ -52,24 +53,13 @@ func (u *UI) providerDialog(c *mui.Context) {
 	}
 }
 
-func (u *UI) settingsDialog(c *mui.Context) {
-	ok := feedback.Modal(c, &u.settingsUp, feedback.ModalProps{
-		Title: "设置", Width: 920, OkText: "保存", CancelText: "取消",
-	}, func() {
-		u.generalPane(c)
-	})
-	if ok {
-		u.savePrefs(c, "general")
-	}
-}
-
 // openAgentSettings / openProviderSettings 把表单重置成已保存的偏好,再打开对应弹窗。
-// 三个入口互斥:同一帧里只允许一个 Modal,否则会叠出两层遮罩。
+// 同一帧只保留一个设置界面:从常规设置页切回弹窗时先关掉页面。
 func (u *UI) openAgentSettings() {
 	u.settings.ResetTo(u.App.Prefs)
 	u.showKey = false
 	u.userMenu = false
-	u.settingsUp, u.providerUp = false, false
+	u.settingsPageOpen, u.providerUp = false, false
 	u.agentUp = true
 }
 
@@ -78,7 +68,7 @@ func (u *UI) openProviderSettings() {
 	u.App.Prefs.EnsureProviders()
 	u.showKey = false
 	u.userMenu = false
-	u.settingsUp, u.agentUp = false, false
+	u.settingsPageOpen, u.agentUp = false, false
 	u.providerList = cloneProviders(u.App.Prefs.Providers)
 	u.providerTags = append([]string(nil), u.App.Prefs.ThinkingTags...)
 	u.newTag = ""
@@ -131,7 +121,7 @@ func (u *UI) savePrefs(c *mui.Context, scope string) {
 	v.SyncLegacy()
 	u.App.Prefs = v
 	u.settings.ResetTo(v)
-	u.settingsUp, u.agentUp, u.providerUp = false, false, false
+	u.settingsPageOpen, u.agentUp, u.providerUp = false, false, false
 	if err := u.App.SavePrefs(); err != nil {
 		feedback.ShowToast(c, feedback.ToastProps{
 			Title: "设置已保存", Description: "但写入配置文件失败: " + err.Error(), Type: feedback.ToastError,

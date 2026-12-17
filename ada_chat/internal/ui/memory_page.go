@@ -27,6 +27,7 @@ const memoryViewLimit = 300
 func (u *UI) openMemoryPage() {
 	u.memoryPage = true
 	u.teamOverviewPage = false
+	u.settingsPageOpen = false
 	u.userMenu = false
 	u.memQuery = ""
 	u.memScope = ""

@@ -1,6 +1,6 @@
 package ui
 
-// 常规设置弹窗:左边是大项,右边是这一项的明细。
+// 常规设置页:左边是大项,右边是这一项的明细。
 //
 // 为什么不再是一条长表单:设置项已经从「名字 + 外观」长到「数据目录、机器人根目录、
 // 无进展中断、向导入口」;一列到底时用户要滚很久才能找到一项,也看不清有哪些大项。
@@ -39,7 +39,7 @@ const (
 
 // settingsNavWidth 是左栏(搜索框 + 分组导航 + 版本号)的宽度。搜索窗口的
 // 左栏要容纳搜索框和分组标题,比原先的纯大项列表略宽。
-const settingsNavWidth float32 = 196
+const settingsNavWidth float32 = 176
 
 // settingsPage 是常规设置左栏的一个大项,也是右栏的页面说明:Label 是页面
 // 主标题,Desc 是标题下的常驻副标题,Keywords 供「搜索设置」按字段名查找。
@@ -122,7 +122,34 @@ func filterSettingsPages(pages []settingsPage, query string) []settingsPage {
 	return out
 }
 
-// generalPane 画设置弹窗主体:左导航 + 右明细。
+// settingsPageView 是常规设置占用主区时的整页:和记忆、团队汇总等页面一样用
+// pageFrame 外框 + 固定 pageHeader 页头(左侧标题、右侧取消/保存)，下面仍是
+// 左导航 + 右明细。它不再是盖住主区的模态弹窗。
+func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
+	// 页内搜索有词时 Esc 先由搜索框清词；没有词时 Esc 和旧弹窗一样退出设置页。
+	if strings.TrimSpace(u.settingsQuery) == "" && c.Shortcut(0, mui.KeyEscape) {
+		u.settingsPageOpen = false
+		c.Invalidate()
+		return
+	}
+	u.pageFrame(c, tk, func() {
+		u.pageHeader(c, tk, pageHeaderSpec{
+			Title: "设置",
+			Actions: func() {
+				if action.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
+					u.settingsPageOpen = false
+				}
+				if action.Button(c, "保存", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
+					u.savePrefs(c, "general")
+				}
+			},
+		})
+		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+		u.generalPane(c)
+	})
+}
+
+// generalPane 画常规设置页的主体:左导航 + 右明细。
 func (u *UI) generalPane(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	f := u.settings
@@ -138,7 +165,8 @@ func (u *UI) generalPane(c *mui.Context) {
 		page = visible[0]
 		u.settingsTab = page.Key
 	}
-	mui.Row(c).AlignItems(mui.Stretch).Height(540).Gap(0).Children(func() {
+	mui.Row(c).AlignItems(mui.Stretch).Grow(1).Basis(0).MinHeight(0).Gap(0).
+		Padding(spaceXL, space2XL, space2XL, space2XL).Children(func() {
 		// 左栏:搜索框 + 分组导航 + 底部版本号;滚动交给 Sidebar 自己。
 		mui.Column(c).Width(settingsNavWidth).Shrink(0).Gap(spaceLG).Children(func() {
 			u.settingsSidebar(c, tk, visible)
@@ -383,7 +411,7 @@ func (u *UI) settingsInputFields(c *mui.Context, f *form.Form[app.Prefs]) {
 	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
 		settingsField(c, f, "theme", "深浅色", "跟随系统，或固定浅色/深色", f.Values.Theme, func() {
 			idx := themeSegmentIndex(f.Values.Theme)
-			seg := mui.Segmented(c, &idx, "跟随系统", "浅色", "深色").Label("深浅色").FillEqually().Width(240)
+			seg := mui.Segmented(c, &idx, "跟随系统", "浅色", "深色").Label("深浅色")
 			if seg.Changed() {
 				f.Values.Theme = themeSegmentValue(idx)
 			}
@@ -426,7 +454,7 @@ func (u *UI) settingsOtherFields(c *mui.Context, f *form.Form[app.Prefs]) {
 	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
 		settingsActionRow(c, "设置向导", "重新走一遍首次引导：数据目录、机器人根目录、agent 与供应商。", func() {
 			if action.Button(c, "重新运行设置向导", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.settingsUp = false
+				u.settingsPageOpen = false
 				u.startOnboarding()
 			}
 		})
@@ -445,13 +473,13 @@ func (u *UI) accentPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Pre
 				selected := current == p.Key
 				bg, fg := design.Swatch(p.Key, tk.Dark)
 				b := mui.RadioBase(c.Key("accent-"+p.Key), &f.Values.Accent, p.Key).
-					Size(28, 28).Radius(14).Center().Cursor(mui.CursorPointer).Background(bg)
+					Size(22, 22).Radius(11).Center().Cursor(mui.CursorPointer).Background(bg)
 				b.Label(p.Label)
 				if b.Hovered() && !selected {
 					b.Opacity(0.86)
 				}
 				if selected {
-					b.Children(func() { mui.Icon(c, lucide.Check()).FontSize(14).TextColor(fg) })
+					b.Children(func() { mui.Icon(c, lucide.Check()).FontSize(12).TextColor(fg) })
 				}
 				overlay.Tooltip(c, b, p.Label, overlay.TooltipProps{})
 				// RadioBase 通常自己回写绑定值;显式再写一次,保证版本差异下也立即生效。
@@ -461,7 +489,7 @@ func (u *UI) accentPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Pre
 			}
 		})
 		mui.Spacer(c)
-		mui.Row(c).Height(30).PaddingX(spaceLG).AlignItems(mui.Center).Radius(tk.BorderRadiusSM).
+		mui.Row(c).Height(26).PaddingX(spaceMD).AlignItems(mui.Center).Radius(tk.BorderRadiusSM).
 			Border(1, tk.BorderSecondary).Background(tk.BgContainer).Children(func() {
 			mui.Text(c, design.AccentHex(current, tk.Dark)).FontSize(fontCaption).TextColor(tk.TextSecondary)
 		})

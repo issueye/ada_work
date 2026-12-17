@@ -95,7 +95,7 @@ func hintField(c *mui.Context, f *form.Form[app.Prefs], name, label, hint string
 func settingsField(c *mui.Context, f *form.Form[app.Prefs], name, label, desc string, value any, control func()) {
 	tk := theme.TokensOf(c)
 	mui.Row(c).Key("settingsfield-"+name).AlignItems(mui.Center).AlignSelf(mui.Stretch).
-		Gap(space3XL).BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
+		Gap(space2XL).BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceSM).Children(func() {
 			mui.Text(c, label).FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
 			if desc != "" {
@@ -112,7 +112,7 @@ func settingsField(c *mui.Context, f *form.Form[app.Prefs], name, label, desc st
 // 可见说明，右边按钮；与 settingsField 使用同一套列宽和分隔线。
 func settingsActionRow(c *mui.Context, label, desc string, control func()) {
 	tk := theme.TokensOf(c)
-	mui.Row(c).AlignItems(mui.Center).AlignSelf(mui.Stretch).Gap(space3XL).
+	mui.Row(c).AlignItems(mui.Center).AlignSelf(mui.Stretch).Gap(space2XL).
 		BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceSM).Children(func() {
 			mui.Text(c, label).FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
