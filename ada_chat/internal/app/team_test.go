@@ -219,7 +219,7 @@ func TestTeamPreamble(t *testing.T) {
 	}
 	if !strings.Contains(p, "不要亲自改代码") || !strings.Contains(p, "team_progress") ||
 		!strings.Contains(p, "team_steer") || !strings.Contains(p, "team_stop_session") ||
-		!strings.Contains(p, "监控执行") {
+		!strings.Contains(p, "branchFromSessionId") || !strings.Contains(p, "监控执行") {
 		t.Fatalf("leader 说明应明确只协调+监控纠偏职责:\n%s", p)
 	}
 	member := &Session{ID: 99, BotID: bots[1].ID, TeamID: team.ID}

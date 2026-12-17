@@ -106,6 +106,7 @@ func TestTeamTaskQueueFailureAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.Bots[1].restartPending = true
 	second, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务二", "y", "", false, nil)
 	if err != nil {
 		t.Fatal(err)

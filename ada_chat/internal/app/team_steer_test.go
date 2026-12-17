@@ -102,13 +102,14 @@ func TestTeamTaskGroupEndedOrUnsupportedSteer(t *testing.T) {
 	if task.SteerCount != 0 {
 		t.Fatalf("失败的注入不应计数: %d", task.SteerCount)
 	}
-	// 另一个排队任务还没有会话，不能注入。
+	// 另一个排队任务还没有会话，不能注入。机器人等换进程时派来的任务会排队。
+	a.Bots[1].restartPending = true
 	queued, err := a.TeamTaskAssign(team.ID, leader.ID, member.ID, "排队任务", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if queued.Status != TeamTaskQueued {
-		t.Fatalf("同成员第二个任务应排队: %+v", queued)
+		t.Fatalf("等换进程时同成员的新任务应排队: %+v", queued)
 	}
 	if err := a.TeamTaskSteer(team.ID, leader.ID, queued.ID, TeamSteerHint, "等会再改"); err == nil ||
 		!strings.Contains(err.Error(), "还没有开始执行") {

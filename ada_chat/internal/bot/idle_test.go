@@ -53,3 +53,38 @@ func TestWatchIdleKeepsProgress(t *testing.T) {
 	close(stop)
 	cancel()
 }
+
+// TestWatchIdlePerTurn 守住同机器人多会话并发：turn 2 一直有进展不能替 turn 1
+// 续命，turn 1 自己的活动才刷新它的空闲计时。
+func TestWatchIdlePerTurn(t *testing.T) {
+	s := &Supervisor{}
+	r := &instance{}
+	r.touchTurn(1)
+	ctx, cancel := context.WithCancel(context.Background())
+	stop := make(chan struct{})
+	go s.watchIdle(r, 1, 60*time.Millisecond, ctx, cancel, stop)
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			goto canceled
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("turn 2 的进展不应替 turn 1 续命")
+		}
+		r.touchTurn(2)
+		time.Sleep(15 * time.Millisecond)
+	}
+
+canceled:
+	if !r.turnIdleHit(1) {
+		t.Fatal("turn 1 沉默超时后应标记自己的 idle")
+	}
+	if r.turnIdleHit(2) {
+		t.Fatal("turn 2 仍在进账，不应被标记 idle")
+	}
+	cancel()
+	close(stop)
+}

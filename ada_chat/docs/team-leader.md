@@ -17,6 +17,9 @@
    成员列表里的**数字 botId**（不能填名字）；`brief` 写清目标、范围、
    禁止边界/写集、验收标准和需要的证据。`team_info` 会列出成员可复用的原有会话，有连续
    上下文的跟进任务可传 `reuseSessionId` 继续用旧会话；独立任务省略它，新开任务会话。
+   同一机器人可以用**不同会话同时跑多个任务**（写集冲突/等换进程才会排队）；若多个任务
+   都要沿用同一条已分析会话，用 `branchFromSessionId` 从它复制独立分支（标题带「分支」），
+   原会话保持不动、可重复分支。`reuseSessionId` 与 `branchFromSessionId` 不能同时填。
 4. **监控执行**：用 `team_tasks` 看状态与耗时，用 `team_progress(taskId)` 看运行中
    任务的最新正文、最近工具、空闲时长；不要只看“running”，也不要等到结束才看结果。
 5. **纠偏**：发现跑偏立即用 `team_steer(taskId, level=hint|warning, message=...)`
@@ -42,6 +45,10 @@
 | `team_progress(taskId)` | 只读，项目组成员 | 状态、实时耗时、`idleSeconds`、最新助手正文（可能仍在生成）、最近 5 个工具与状态/参数摘要、`steerCount`/`lastSteerAt`；超过 60 秒无活动会提醒“留意是否卡住或跑偏” |
 | `team_steer(taskId, level, message)` | **仅 leader** | 注入 `hint`（提示）或 `warning`（正式警告）到 running 任务当前回合；排队或已结束的任务拒绝 |
 | `team_stop_session(botId, targetSessionId?, reason?)` | **仅 leader** | 立即停止成员正在生成的会话当前回合；省略 `targetSessionId` 时停该成员最近更新的正在生成会话；关联 running 任务同时按 canceled 收尾。不能停自己 |
+
+同一机器人可以同时有多个 running 任务：默认各自新开会话，或从同一来源会话用
+`branchFromSessionId` 建多条独立分支会话。`shared` 模式仍按写集互斥排队，`copy` 模式各任务
+副本与进程隔离。用户也可以在对话菜单或会话右键点「创建分支」，复制当前会话上下文到一条新会话。
 
 ### 什么时候判为跑偏
 
@@ -85,3 +92,6 @@
   守住 TS 参数 schema 与透传。
 - `ada_go/platform/bridge` 的 `TestTSTeamHelperLeaderSteering`：TS 工具参数透传、缺省 level、
   空消息/非法 level 在插件侧拒绝。
+- `internal/app/team_session_branch_test.go` / `internal/bot/team_assign_branch_rpc_test.go`：
+  同机器人不同会话并行、同源多次分支、分支上下文深拷贝/校验与 `team.assign` 参数透传；
+  `internal/ui/session_branch_ui_test.go` 守住菜单「创建分支」。

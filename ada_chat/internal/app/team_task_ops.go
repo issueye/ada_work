@@ -39,7 +39,7 @@ func (a *App) TeamTaskAssign(teamID, leaderID, targetBotID int, title, brief, ke
 	if len(itemIDs) > 0 {
 		itemID = itemIDs[0]
 	}
-	return a.teamTaskAssign(teamID, leaderID, targetBotID, title, brief, key, readOnly, writeSet, itemID, 0)
+	return a.teamTaskAssign(teamID, leaderID, targetBotID, title, brief, key, readOnly, writeSet, itemID, 0, 0)
 }
 
 // TeamTaskAssignWithSession 与 TeamTaskAssign 相同，但允许模型指定
@@ -50,10 +50,23 @@ func (a *App) TeamTaskAssignWithSession(teamID, leaderID, targetBotID int, title
 	if reuseSessionID < 0 {
 		return nil, fmt.Errorf("复用会话 id 非法")
 	}
-	return a.teamTaskAssign(teamID, leaderID, targetBotID, title, brief, key, readOnly, writeSet, itemID, reuseSessionID)
+	return a.teamTaskAssign(teamID, leaderID, targetBotID, title, brief, key, readOnly, writeSet, itemID, reuseSessionID, 0)
 }
 
-func (a *App) teamTaskAssign(teamID, leaderID, targetBotID int, title, brief, key string, readOnly bool, writeSet []string, itemID, reuseSessionID int) (*TeamTask, error) {
+// TeamTaskAssignWithOptions 是指派任务的完整入口：reuseSessionId 接续一条
+// 空闲旧会话，branchFromSessionId 则复制一条旧会话的上下文为新的分支会话再
+// 开会话。两者互斥；都不传（0）则照旧新开任务会话。
+func (a *App) TeamTaskAssignWithOptions(teamID, leaderID, targetBotID int, title, brief, key string, readOnly bool, writeSet []string, itemID, reuseSessionID, branchFromSessionID int) (*TeamTask, error) {
+	if reuseSessionID < 0 || branchFromSessionID < 0 {
+		return nil, fmt.Errorf("会话 id 非法")
+	}
+	if reuseSessionID > 0 && branchFromSessionID > 0 {
+		return nil, fmt.Errorf("reuseSessionId 和 branchFromSessionId 只能选一个：接续原会话，或从原会话分支新开会话")
+	}
+	return a.teamTaskAssign(teamID, leaderID, targetBotID, title, brief, key, readOnly, writeSet, itemID, reuseSessionID, branchFromSessionID)
+}
+
+func (a *App) teamTaskAssign(teamID, leaderID, targetBotID int, title, brief, key string, readOnly bool, writeSet []string, itemID, reuseSessionID, branchFromSessionID int) (*TeamTask, error) {
 	t := a.TeamByID(teamID)
 	if t == nil {
 		return nil, fmt.Errorf("项目组不存在")
@@ -103,6 +116,14 @@ func (a *App) teamTaskAssign(teamID, leaderID, targetBotID int, title, brief, ke
 		if _, err := a.reusableTeamSession(teamID, target.ID, reuseSessionID, 0); err != nil {
 			return nil, err
 		}
+	}
+	var branchSource *Session
+	if branchFromSessionID > 0 {
+		src, err := a.branchableTeamSession(teamID, target.ID, branchFromSessionID)
+		if err != nil {
+			return nil, err
+		}
+		branchSource = src
 	}
 	var item *TeamItem
 	if itemID > 0 {
@@ -161,15 +182,20 @@ func (a *App) teamTaskAssign(teamID, leaderID, targetBotID int, title, brief, ke
 	} else {
 		task.Isolation = TeamIsolationShared
 	}
+	if branchSource != nil {
+		// 复制来源上下文为一个独立新会话，再把任务接到这条分支上。
+		branch := a.newBranchSession(branchSource, teamID)
+		a.Sessions = append([]*Session{branch}, a.Sessions...)
+		task.ReuseSessionID = branch.ID
+		task.BranchFromSessionID = branchSource.ID
+	}
 	a.Tasks = append(a.Tasks, task)
 	a.linkTeamItemTask(item, task.ID)
 	a.persist()
 	a.publishTeamTask(task.TeamID, task.ID, task.BotID, task.Status, task.Title)
-	if task.Isolation == TeamIsolationCopy {
-		if a.teamBotBusy(target.ID) {
-			return task, nil
-		}
-	} else if !a.teamSharedCanStart(task) {
+	// 同一机器人可以同时接多个任务，前提是它们用不同的会话。copy 任务各有
+	// 自己的副本和进程；shared 任务继续按写集判断能否并行。不要再按 bot 串行。
+	if task.Isolation != TeamIsolationCopy && !a.teamSharedCanStart(task) {
 		return task, nil
 	}
 	a.startTeamTask(task)
@@ -192,15 +218,6 @@ func (a *App) botForSend(s *Session) *Bot {
 	clone.TaskWorkspace = task.CopyPath
 	clone.State = BotRunning
 	return &clone
-}
-
-func (a *App) teamBotBusy(botID int) bool {
-	for _, task := range a.Tasks {
-		if task != nil && task.BotID == botID && task.Status == TeamTaskRunning {
-			return true
-		}
-	}
-	return false
 }
 
 // teamTaskUsingSession 返回正在排队或运行、且已经占用这条会话的任务（exceptTaskID
@@ -319,8 +336,9 @@ func (a *App) cancelTasksOfBot(botID int, reason string) {
 
 // teamSharedCanStart 是 shared 模式的严格调度：只读任务可并行；写任务要求
 // 双方都声明了写集且互不相交；未声明写集的任务在没有任何写任务运行时才启动。
+// 同机器人也一样：不同会话的只读任务可并行，写任务按整个共享工作区的写集判定。
 func (a *App) teamSharedCanStart(task *TeamTask) bool {
-	if task == nil || a.teamBotBusy(task.BotID) || a.botRestartPending(task.BotID) {
+	if task == nil || a.botRestartPending(task.BotID) {
 		return false
 	}
 	for _, other := range a.Tasks {
@@ -598,20 +616,25 @@ func (a *App) releaseTaskSubscriptions(task *TeamTask) {
 }
 
 func (a *App) dispatchNextTeamTask(botID int) {
+	// 同一个机器人也可以同时跑多个任务：按会话/副本隔离，不再只放行第一个。
+	// shared 组继续走 teamSharedCanStart 的写集约束；copy 各自有任务副本和进程。
+	if a.botRestartPending(botID) {
+		return
+	}
 	for _, task := range a.Tasks {
-		if task != nil && task.BotID == botID && task.Status == TeamTaskQueued {
-			if t := a.TeamByID(task.TeamID); t != nil && t.Isolation == TeamIsolationShared {
-				a.dispatchTeamTasks(t.ID)
-				return
-			}
-			a.startTeamTask(task)
-			return
+		if task == nil || task.BotID != botID || task.Status != TeamTaskQueued {
+			continue
 		}
+		if t := a.TeamByID(task.TeamID); t != nil && t.Isolation == TeamIsolationShared {
+			a.dispatchTeamTasks(t.ID)
+			continue
+		}
+		a.startTeamTask(task)
 	}
 }
 
-// dispatchTeamTasks 反复启动 shared 模式下当前可运行的任务；copy 任务
-// 仍按 bot 串行，不在这个循环里抢跑。
+// dispatchTeamTasks 反复启动 shared 模式下当前可运行的任务（同机器人不同会话
+// 的只读或写集不冲突的任务也可以并行）；copy 任务走 dispatchNextTeamTask。
 func (a *App) dispatchTeamTasks(teamID int) {
 	for {
 		started := false

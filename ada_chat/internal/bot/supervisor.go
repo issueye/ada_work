@@ -85,6 +85,12 @@ type instance struct {
 	// idleHit 记这一轮是不是被「长时间没有新进展」掐断的。
 	lastActivity atomic.Int64
 	idleHit      atomic.Bool
+	// 同机器人可并发多个回合（不同会话）；空闲看门狗必须按 turn 分别记进展，
+	// 否则 A 会话卡住时 B 的进展会一直给 A 续命。无 turn 的打点（测试/全局事件）
+	// 仍落到 lastActivity，idleFor 读取。
+	activityMu   sync.Mutex
+	turnActivity map[int]time.Time
+	turnIdleHits map[int]bool
 
 	bots     map[int]struct{}
 	stopping atomic.Bool
@@ -92,6 +98,68 @@ type instance struct {
 
 // touch 记录一次进展(会话更新、工具事件、审批请求都算)。
 func (r *instance) touch() { r.lastActivity.Store(time.Now().UnixNano()) }
+
+// touchTurn 记某一轮自身的进展；共用 lastActivity 只作为没有 turn 的踢点兜底。
+func (r *instance) touchTurn(turn int) {
+	now := time.Now()
+	r.lastActivity.Store(now.UnixNano())
+	if turn == 0 {
+		return
+	}
+	r.activityMu.Lock()
+	if r.turnActivity == nil {
+		r.turnActivity = map[int]time.Time{}
+	}
+	r.turnActivity[turn] = now
+	r.activityMu.Unlock()
+}
+
+// idleForTurn 返回这一轮自己的沉默时长；没有按 turn 的记录（旧测试只调
+// touch）才回落到实例级 lastActivity。
+func (r *instance) idleForTurn(turn int) time.Duration {
+	r.activityMu.Lock()
+	last, ok := r.turnActivity[turn]
+	r.activityMu.Unlock()
+	if !ok {
+		return r.idleFor()
+	}
+	if last.IsZero() {
+		return 0
+	}
+	return time.Since(last)
+}
+
+func (r *instance) clearTurnIdle(turn int) {
+	r.idleHit.Store(false)
+	r.activityMu.Lock()
+	if r.turnIdleHits != nil {
+		delete(r.turnIdleHits, turn)
+	}
+	r.activityMu.Unlock()
+}
+
+func (r *instance) markTurnIdle(turn int) {
+	r.idleHit.Store(true)
+	r.activityMu.Lock()
+	if r.turnIdleHits == nil {
+		r.turnIdleHits = map[int]bool{}
+	}
+	r.turnIdleHits[turn] = true
+	r.activityMu.Unlock()
+}
+
+func (r *instance) turnIdleHit(turn int) bool {
+	r.activityMu.Lock()
+	defer r.activityMu.Unlock()
+	return r.turnIdleHits[turn]
+}
+
+func (r *instance) forgetTurnActivity(turn int) {
+	r.activityMu.Lock()
+	delete(r.turnActivity, turn)
+	delete(r.turnIdleHits, turn)
+	r.activityMu.Unlock()
+}
 
 // idleFor 返回距离最近一次进展的时长;还没打过点时按 0 处理。
 func (r *instance) idleFor() time.Duration {
@@ -118,10 +186,10 @@ func (s *Supervisor) watchIdle(r *instance, turn int, idle time.Duration, maxCtx
 		case <-maxCtx.Done():
 			return
 		case <-t.C:
-			if r.idleFor() <= idle {
+			if r.idleForTurn(turn) <= idle {
 				continue
 			}
-			r.idleHit.Store(true)
+			r.markTurnIdle(turn)
 			s.mu.Lock()
 			sid := r.rpcTurns[turn]
 			s.mu.Unlock()
@@ -134,6 +202,19 @@ func (s *Supervisor) watchIdle(r *instance, turn int, idle time.Duration, maxCtx
 			return
 		}
 	}
+}
+
+// touchAgentSession 把 agent 的 session 级事件记到它当前绑定那一轮上：同机器人
+// 多会话并发时，A 的进展不能替 B 续命。结束后的迟到事件不再给已收尾的轮次续命。
+func (s *Supervisor) touchAgentSession(r *instance, sessionID string) {
+	s.mu.Lock()
+	bind := r.rpcBindings[sessionID]
+	s.mu.Unlock()
+	if bind.Turn != 0 && !bind.Ended {
+		r.touchTurn(bind.Turn)
+		return
+	}
+	r.touch()
 }
 
 // rpcBinding 把 agent 侧 sessionId 关联到发起这一轮的会话。
@@ -494,7 +575,7 @@ func (s *Supervisor) spawnRPC(b *app.Bot, runtimePath string, args []string) (*e
 func (s *Supervisor) bindRPC(r *instance) {
 	// 事件:control.Update 直达 rpcUpdate(见 update_map.go);没有 RPC 词表。
 	r.rpc.OnUpdate(func(u control.Update) {
-		r.touch()
+		s.touchAgentSession(r, u.SessionID)
 		s.rpcUpdate(r, u)
 	})
 	r.rpc.Handle(control.MethodSessionPermission, func(ctx context.Context, params json.RawMessage) (any, error) {
@@ -1110,7 +1191,6 @@ func (s *Supervisor) rpcSessionFor(ctx context.Context, r *instance, b *app.Bot,
 // 返回 control.PermissionDecision:用户选中的 optionId,或 {cancelled:true}。
 // 未知选项按取消处理(fail-closed),不猜文案。
 func (s *Supervisor) permission(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
-	r.touch() // 权限请求本身也是一次进展
 	var p control.PermissionRequest
 	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" {
 		return control.PermissionDecision{Cancelled: true}, nil
@@ -1121,6 +1201,7 @@ func (s *Supervisor) permission(r *instance, ctx context.Context, params json.Ra
 	if !ok {
 		return control.PermissionDecision{Cancelled: true}, nil
 	}
+	r.touchTurn(bind.Turn) // 权限请求本身也是一次进展
 	allowOption := permissionOption(p.Options, true)
 	if allowOption == "" {
 		return control.PermissionDecision{Cancelled: true}, nil
@@ -1416,8 +1497,8 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 	s.mu.Lock()
 	s.cancels[turn] = cancel
 	s.mu.Unlock()
-	r.idleHit.Store(false)
-	r.touch()
+	r.clearTurnIdle(turn)
+	r.touchTurn(turn)
 	stopWatch := make(chan struct{})
 
 	go func() {
@@ -1429,6 +1510,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			delete(s.cancels, turn)
 			delete(s.canceled, turn)
 			s.mu.Unlock()
+			r.forgetTurnActivity(turn)
 		}()
 		go s.watchIdle(r, turn, s.app.TurnIdleTimeout(), maxCtx, cancel, stopWatch)
 		if err := s.waitRPC(maxCtx, r); err != nil {
@@ -1498,7 +1580,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			return
 		}
 		if perr != nil {
-			if r.idleHit.Load() {
+			if r.turnIdleHit(turn) {
 				s.app.BotTurnFailed(b.ID, turn, "长时间没有新进展("+s.app.TurnIdleTimeout().String()+"),已中止这一轮")
 				return
 			}
@@ -1719,7 +1801,6 @@ func rpcAskItems(questions []rpcAskQuestion) []app.QuestionItem {
 
 // rpcAsk 把 agent 的提问(一题或多题)转成界面表单,并等待用户一次答完。
 func (s *Supervisor) rpcAsk(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
-	r.touch()
 	var p rpcAskParams
 	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || len(p.Questions) == 0 {
 		return rpcAskCancelled(), nil
@@ -1730,6 +1811,7 @@ func (s *Supervisor) rpcAsk(r *instance, ctx context.Context, params json.RawMes
 	if !ok {
 		return rpcAskCancelled(), nil
 	}
+	r.touchTurn(bind.Turn)
 	items := rpcAskItems(p.Questions)
 	if len(items) == 0 {
 		return rpcAskCancelled(), nil

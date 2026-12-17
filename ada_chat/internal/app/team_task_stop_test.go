@@ -57,12 +57,12 @@ func TestDeleteBotStopsItsTaskProcesses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	queued, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务二", "y", "", false, nil)
+	second, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "任务二", "y", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if queued.Status != TeamTaskQueued {
-		t.Fatalf("第二个任务应排队: %+v", queued)
+	if second.Status != TeamTaskRunning || second.SessionID == 0 {
+		t.Fatalf("同机器人不同会话的第二个任务应并行启动: %+v", second)
 	}
 	if n := a.ActiveTaskCount(member.ID); n != 2 {
 		t.Fatalf("进行中的任务数不对: %d", n)
@@ -72,8 +72,8 @@ func TestDeleteBotStopsItsTaskProcesses(t *testing.T) {
 	if !ok {
 		t.Fatal("机器人应存在")
 	}
-	if running.Status != TeamTaskCanceled || queued.Status != TeamTaskCanceled {
-		t.Fatalf("任务应一并取消: %q %q", running.Status, queued.Status)
+	if running.Status != TeamTaskCanceled || second.Status != TeamTaskCanceled {
+		t.Fatalf("任务应一并取消: %q %q", running.Status, second.Status)
 	}
 	if !eng.stoppedTask {
 		t.Fatal("运行中的任务进程应被停掉")
@@ -124,15 +124,13 @@ func TestRemoveMemberDoesNotStartQueuedTasks(t *testing.T) {
 	a, tm, leader, member := twoBotApp(t, t.TempDir())
 	a.Engine = &taskRecordingEngine{}
 	a.Bots[0].State, a.Bots[1].State = BotRunning, BotRunning
-	// 第一个任务占住成员,后面三个只能排队。
+	// 机器人等换进程时派下来的任务会排队；移出成员时应原地取消，不能先启动。
+	a.Bots[1].restartPending = true
 	var queued []*TeamTask
-	for i, title := range []string{"占位", "排队一", "排队二", "排队三"} {
+	for _, title := range []string{"排队零", "排队一", "排队二", "排队三"} {
 		task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, title, "x", "", false, nil)
 		if err != nil {
 			t.Fatal(err)
-		}
-		if i == 0 {
-			continue
 		}
 		if task.Status != TeamTaskQueued {
 			t.Fatalf("%s 应该排队: %q", title, task.Status)

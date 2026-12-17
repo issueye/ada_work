@@ -103,30 +103,32 @@ func TestTeamTaskReuseSessionRejectsUnsafeTargets(t *testing.T) {
 
 // TestTeamTaskReuseSessionReservedWhileQueued 守住排队时也保留“选了哪条旧会话”：
 // 任务真正启动前 SessionID 仍是 0，但 ReuseSessionID 已经预约这条会话。
+// 机器人等换进程时 startTeamTask 暂缓启动，用它来制造真正的排队。
 func TestTeamTaskReuseSessionReservedWhileQueued(t *testing.T) {
 	a, leader, member, tm := teamTaskFixture(t)
 	existing := &Session{ID: a.id(), Title: "待复用会话", BotID: member.ID, TeamID: tm.ID,
 		Updated: a.now(), Messages: []*Message{{ID: a.id(), Role: RoleUser, Text: "旧消息"}}}
 	a.Sessions = append(a.Sessions, existing)
-	first, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "先占住成员", "x", "", false, nil)
+	a.Bots[1].restartPending = true
+	queued, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID, "排队再复用", "x", "", false, nil, 0, existing.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Status != TeamTaskRunning {
-		t.Fatalf("第一个任务应运行: %+v", first)
+	if queued.Status != TeamTaskQueued || queued.SessionID != 0 || queued.ReuseSessionID != existing.ID {
+		t.Fatalf("机器人等换进程时应排队并保留预约会话: %+v", queued)
 	}
-	second, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID, "排队再复用", "x", "", false, nil, 0, existing.ID)
-	if err != nil {
-		t.Fatal(err)
+	// 排队中也已经预约了这条旧会话，别的任务不能来抢。
+	if _, err := a.TeamTaskAssignWithSession(tm.ID, leader.ID, member.ID, "抢用预约会话", "x", "", false, nil, 0, existing.ID); err == nil ||
+		!strings.Contains(err.Error(), "占用") {
+		t.Fatalf("排队中预约的会话应被占用校验拒绝: %v", err)
 	}
-	if second.Status != TeamTaskQueued || second.SessionID != 0 || second.ReuseSessionID != existing.ID {
-		t.Fatalf("成员忙时应排队并保留预约会话: %+v", second)
+	// 换进程完成后，排队的任务从预约的旧会话启动。
+	a.Bots[1].restartPending = false
+	a.dispatchBotTasks(member.ID)
+	if queued.Status != TeamTaskRunning || queued.SessionID != existing.ID {
+		t.Fatalf("换进程后应从排队的旧会话启动: %+v", queued)
 	}
-	a.BotTurnDone(member.ID, lastTurnID(a.SessionByID(first.SessionID)), "第一个完成")
-	if second.Status != TeamTaskRunning || second.SessionID != existing.ID {
-		t.Fatalf("前一个完成后应从排队的旧会话启动: %+v", second)
-	}
-	if got := a.SessionByID(existing.ID); got == nil || got.TaskID != second.ID {
+	if got := a.SessionByID(existing.ID); got == nil || got.TaskID != queued.ID {
 		t.Fatalf("排队的复用会话应在启动时绑定任务: %+v", got)
 	}
 }

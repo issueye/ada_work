@@ -93,6 +93,9 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 		if reuse, ok := params["reuseSessionId"]; ok {
 			payload.(map[string]any)["reuseSessionId"] = reuse
 		}
+		if branch, ok := params["branchFromSessionId"]; ok {
+			payload.(map[string]any)["branchFromSessionId"] = branch
+		}
 	case "team.progress":
 		payload = map[string]any{
 			"taskId": params["taskId"], "title": "修复登录页", "botId": 2, "botName": "小B",
@@ -366,7 +369,20 @@ func TestTSTeamHelperAssignTasksResultCancel(t *testing.T) {
 		fake.params["reuseSessionId"] != float64(42) {
 		t.Fatalf("assign 参数不符: %s %+v", fake.method, fake.params)
 	}
+	branch := callTeam(t, reg, "team_assign", map[string]any{
+		"itemId": 17, "to": 2, "title": "分支任务", "brief": "沿用之前分析", "branchFromSessionId": 42,
+	})
+	if branch.Status != seamtools.StatusOK || fake.method != "team.assign" ||
+		fake.params["branchFromSessionId"] != float64(42) ||
+		!strings.Contains(teamText(branch), "分支自会话 #42") {
+		t.Fatalf("team_assign 应透传 branchFromSessionId 并在结果中说明分支: %+v %s %+v", branch, teamText(branch), fake.params)
+	}
 	calls := fake.calls
+	if both := callTeam(t, reg, "team_assign", map[string]any{
+		"itemId": 17, "to": 2, "title": "两个会话选项", "brief": "x", "reuseSessionId": 42, "branchFromSessionId": 42,
+	}); both.Status != seamtools.StatusError || fake.calls != calls {
+		t.Fatalf("reuseSessionId 与 branchFromSessionId 应互斥并在工具侧拒绝: %+v", both)
+	}
 	noItem := callTeam(t, reg, "team_assign", map[string]any{
 		"to": 2, "title": "没有登记的需求", "brief": "x",
 	})

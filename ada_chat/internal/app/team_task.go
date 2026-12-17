@@ -31,11 +31,14 @@ type TeamTask struct {
 	// ReuseSessionID 是派发时选中的成员已有会话：非零时 startTeamTask 不新建会话，
 	// 而是把新任务接在这条会话后面（SessionID 开始执行后与它相同）。
 	// 只有用户/模型显式选旧会话才设置；零值沿用「每个任务新开任务会话」。
-	ReuseSessionID int    `json:"reuseSessionId,omitempty"`
-	Turn           int    `json:"turn,omitempty"`
-	Title          string `json:"title"`
-	Brief          string `json:"brief,omitempty"`
-	Key            string `json:"key,omitempty"`
+	ReuseSessionID int `json:"reuseSessionId,omitempty"`
+	// BranchFromSessionID 是 branchFromSessionId 分支任务的来源会话：非零时
+	// ReuseSessionID 指向本次新建的分支会话（保留来源上下文，但来源会话不动）。
+	BranchFromSessionID int    `json:"branchFromSessionId,omitempty"`
+	Turn                int    `json:"turn,omitempty"`
+	Title               string `json:"title"`
+	Brief               string `json:"brief,omitempty"`
+	Key                 string `json:"key,omitempty"`
 	// OriginBotID/OriginSessionID 是发起指派的 leader 会话；wait:false 完成任务后
 	// 宿主把结果送回这里，形成新一轮 leader 回合，而不是让工具调用一直阻塞。
 	OriginBotID     int `json:"originBotId,omitempty"`

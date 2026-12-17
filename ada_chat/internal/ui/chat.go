@@ -208,6 +208,7 @@ func (u *UI) conversationMenu(c *mui.Context, s *app.Session) {
 		overlay.MenuItem{Key: "pin", Label: pinLabel, Icon: pinIcon},
 		overlay.MenuItem{Key: "rename", Label: "重命名", Icon: lucide.Pencil()},
 		overlay.MenuItem{Key: "copy", Label: "复制对话", Icon: lucide.Copy()},
+		overlay.MenuItem{Key: "branch", Label: "创建分支", Icon: lucide.GitBranch()},
 		overlay.MenuItem{Divider: true},
 		overlay.MenuItem{Key: "delete", Label: "删除对话", Icon: lucide.Trash2(), Danger: true},
 	)
@@ -227,10 +228,23 @@ func (u *UI) conversationMenu(c *mui.Context, s *app.Session) {
 	case "copy":
 		c.WriteClipboard(u.conversationText(s))
 		feedback.ShowToast(c, feedback.ToastProps{Title: "已复制对话", Type: feedback.ToastSuccess})
+	case "branch":
+		u.branchConversation(c, s)
 	case "delete":
 		u.deleteID = s.ID
 		u.confirmDel = true
 	}
+}
+
+// branchConversation 从当前会话创建带上下文的新分支；成功后切到分支，原会话不动。
+func (u *UI) branchConversation(c *mui.Context, s *app.Session) {
+	ns, err := u.App.BranchSession(s.ID)
+	if err != nil {
+		feedback.ShowToast(c, feedback.ToastProps{Title: "创建分支失败", Description: err.Error(), Type: feedback.ToastError})
+		return
+	}
+	u.SelectConversation(ns.ID)
+	feedback.ShowToast(c, feedback.ToastProps{Title: "已创建分支", Description: ns.Title, Type: feedback.ToastSuccess})
 }
 
 func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {

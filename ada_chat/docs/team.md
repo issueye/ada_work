@@ -26,6 +26,9 @@
 > **实现注（2026-12-15）**：leader 职责收口为「需求/问题分析 → 登记 → 分配 → 监控 →
 > 纠偏 → 验收」；新增 `team_progress`（看运行中任务最新正文/工具/空闲）与
 > `team_steer`（仅 leader 对 running 任务注入 hint/warning 上下文，留在任务会话过程行）。
+> **实现注（2026-12-17）**：同一个机器人可以用**不同的会话并行多个任务**（不再按 bot 串行；
+> shared 仍按写集冲突调度）。`team_assign.branchFromSessionId` 可以从成员的已有会话复制一份
+> 独立分支会话保留已分析的上下文，原会话不动、可重复分支；对话菜单/会话右键也有「创建分支」。
 > 相关文档：[product-analysis.md](product-analysis.md) §3（项目群组方向）、
 > [bot-wake.md](bot-wake.md)（等待唤醒）、[bot-bundle.md](bot-bundle.md)（机器人包）、
 > [tool-bot-helper.md](../../ada_go/docs/tool-bot-helper.md)（跨机器人工具）。
@@ -35,7 +38,7 @@
 | 问题 | 结论 |
 |---|---|
 | 项目组是什么 | 一个**共享工作区** + 一个 **leader 机器人** + 若干 **成员机器人** + 一块**任务板**。 |
-| leader 如何指派 | 新工具 `team_assign`：宿主默认把任务写成成员的一条独立会话，**默认立即返回**；有连续上下文时可用可选 `reuseSessionId` 接续已有会话。成员完成后宿主把结果作为一条新消息送回 leader 会话，开始下一轮（`wait:true` 才原地等待）。一次模型步骤里可以并发派多个。 |
+| leader 如何指派 | 新工具 `team_assign`：宿主默认把任务写成成员的一条独立会话，**默认立即返回**；同一机器人可同时在**不同会话**跑多个任务。有连续上下文时可用 `reuseSessionId` 接续已有会话，或用 `branchFromSessionId` 从同一会话复制独立分支（保留已分析上下文，原会话不动）。成员完成后宿主把结果作为一条新消息送回 leader 会话，开始下一轮（`wait:true` 才原地等待）。一次模型步骤里可以并发派多个。 |
 | 需求/问题登记 | 项目组有独立的结构化登记簿：leader 分析后先 `team_item_add` 登记需求或问题，再用带 `itemId` 的 `team_assign` 指派；团队概览新增「需求」「问题」两页，详见 [team-items.md](team-items.md)。 |
 | leader 职责与监控 | leader 只做需求/问题分析、登记、分配、监控执行、纠偏和验收汇总，不亲自改代码/代跑测试；用 `team_progress` 看运行中任务，发现跑偏立刻 `team_steer(level=hint\|warning)` 注入，提醒后仍不改再取消重派并登记 issue。 |
 | 共享文件 | 团队工作区是**基准**；默认每个任务在**项目副本**里执行，完成后按基线应用/标记冲突；`shared` 模式才直接在同一个目录里写。 |
@@ -43,7 +46,7 @@
 | 共享插件 | 团队工作区的 `.ada/plugins/` 通过宿主注入 `ADA_RPC_PLUGIN_DIRS` 自动装配；创建团队时默认开启；`.ada/mcp.json`、`skills/`、`.ada/skills/` 随工作区共享。 |
 | 并发 | 默认**项目副本隔离**：每个任务一份副本，任务间不共享可写文件；leader 决定并行或串行；`shared` 模式退回写集调度；跨进程用团队工作区锁。 |
 | 隔离模式 | `copy`（默认，项目副本）/ `shared`（任务直接在成员的常驻进程里跑，写集 + 基线 + 检测）/ `worktree`（git 分支，**尚未实现**：建组、改组被拒绝，存量 worktree 组派单报错）。 |
-| 任务隔离 | **默认每个任务一条独立会话**，也可用 `team_assign.reuseSessionId` 复用成员的已有会话并保留其上下文/原标题；任务会话默认只读，防止用户输入干扰任务（“接管”是 P1）。机器人之间的消息投递也跳过任务会话。 |
+| 任务隔离 | **默认每个任务一条独立会话**，同机器人可多条会话并行；也可用 `team_assign.reuseSessionId` 复用成员的已有会话并保留其上下文/原标题，或用 `branchFromSessionId` 从已有会话分支新会话。任务会话默认只读，防止用户输入干扰任务（“接管”是 P1）。机器人之间的消息投递也跳过任务会话。 |
 | 每机器人进程 | 团队成员**一人一进程**；`copy` 模式按任务起停（cwd = 任务副本），`shared` 按成员常驻（`worktree` 设计为按成员常驻）。 |
 | 归属 | 编排与 UI 在 `ada_chat`；agent 侧只加一个 **TS** 工具插件 `team-helper`、一层 宿主扩展调用桥 `ada:host.invoke`（Go 底层），以及宿主环境变量（§8.1）。 |
 
@@ -243,7 +246,7 @@ func (a *App) EffectiveWorkspaceFor(b *Bot, s *Session) string
 - 个人记忆仍由 `memory-helper` 读写，保留自动召回；`memory-helper` **不禁用**。
 - 个人记忆文件按 bot 隔离，避免两个进程共写同一个 JSON；即使多个成员同时写，也是不同文件。
 - 记忆与工作区解绑：记忆由宿主统一服务持有（scope=`bot:<id>`），`shared` / `copy` / `worktree` 都一样；不再有每机器人记忆文件。
-- 任务副本里不再物化记忆、也不再读回合并：任务进程直接写同一份家目录文件（同一机器人同时只跑一个任务）。
+- 任务副本里不再物化记忆、也不再读回合并：任务进程直接读写宿主统一记忆（`memory.Store`，有写锁）。同机器人现在也可以并发多个任务，不再靠「一个机器人只跑一个任务」来规避写入冲突。
 - 成员离开团队时，可选择“把团队期间的私人记忆合并回自己的原工作区”（按记录 id/updatedAt 合并，不覆盖更新的记录）。
 
 团队记忆记录格式：
@@ -939,7 +942,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 |---|---|---|---|
 | `team/create` | 任一机器人（不能替别人建组，一个机器人只能在一个组） | `{sessionId,name,workspace?,description?,isolation?,createWorkspace?}` | `{team, self, members, counts}`（与 `team/info` 同形） |
 | `team/info` | 任一成员 | `{sessionId}` | `{team, self, members, counts}` |
-| `team/assign` | **仅 leader** | `{sessionId,to,title,brief,wait?,timeoutSeconds?,key?,writeSet?,readOnly?,itemId?,reuseSessionId?}` | `{task, member}`；`task` 带 `status/conflicts/outOfScope/copyPath/mergeStatus` |
+| `team/assign` | **仅 leader** | `{sessionId,to,title,brief,wait?,timeoutSeconds?,key?,writeSet?,readOnly?,itemId?,reuseSessionId?,branchFromSessionId?}` | `{task, member}`；`task` 带 `status/conflicts/outOfScope/copyPath/mergeStatus` |
 | `team/tasks` | 任一成员 | `{sessionId,status?,bot?,limit?}` | `{tasks}` |
 | `team/result` | 任一成员（成员只能看自己的） | `{sessionId,taskId,offset?,maxChars?}` | `{taskId,status,text,nextOffset,done}` |
 | `team/cancel` | leader 或任务执行者 | `{sessionId,taskId}` | `{task}` |
@@ -990,7 +993,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 |---|---|---|
 | `team_create` | 由发起会话的机器人创建项目组并自任 leader | `name`、`workspace`（绝对路径，省略=沿用自己的工作区）、`description`、`isolation`、`createWorkspace`（目录不存在时自动创建） |
 | `team_info` | 我是谁、成员有谁、共享工作区、任务统计 | 无 |
-| `team_assign` | 指派任务；默认立即返回，完成后结果回到 leader 会话 | `to`（必填，成员**数字 botId**，不接受名字）、`itemId`、`title`、`brief`、`wait`（默认 false）、`timeoutSeconds`、`key`、`writeSet`（可选）、`readOnly`、`reuseSessionId`（可选，接续成员已有会话） |
+| `team_assign` | 指派任务；默认立即返回，完成后结果回到 leader 会话；同一机器人可用不同会话并行多个任务 | `to`（必填，成员**数字 botId**，不接受名字）、`itemId`、`title`、`brief`、`wait`（默认 false）、`timeoutSeconds`、`key`、`writeSet`（可选）、`readOnly`、`reuseSessionId`（可选，接续成员已有会话）、`branchFromSessionId`（可选，从已有会话分支保留上下文，与 reuseSessionId 互斥） |
 | `team_merge` | 应用/合并任务结果（copy 应用副本改动；worktree 合并分支） | `taskId`、`deleteBranch`（worktree 用，默认 false） |
 | `team_tasks` | 任务列表 | `status`、`bot`、`limit` |
 | `team_result` | 读任务结果（可分页） | `taskId`、`offset`、`maxChars` |
@@ -1111,11 +1114,15 @@ stateDiagram-v2
 2. 通过 `App.OnUI` 校验：leader 身份、目标成员、标题/正文长度、幂等键、并发数、写集合法性（相对路径/保留路径/模式数）；`copy` 做复制上限/排除项预检。`worktree` 尚未实现：派单直接报错，下面带 worktree 的步骤是设计稿。执行者正等着换进程（项目组刚变更）时任务先排队，换完再派。
 3. 创建任务（状态 `queued`，默认 `SessionID=0`，先不建会话，避免排队时出现一堆空会话）；
    若 `reuseSessionId` 选中了目标成员的已有会话，先校验归属/归档/生成中/被任务占用，
-   再把 id 记到 `TeamTask.ReuseSessionID` 并预约；写 `.ada/team/tasks/<id>/brief.md`。
+   再把 id 记到 `TeamTask.ReuseSessionID` 并预约；若 `branchFromSessionId` 选中了来源会话，
+   则校验归属/归档/正在生成之后，深拷贝它的消息到一条新的分支会话（新 id、`BranchFromSessionID`
+   记来源、`RPCSessionID` 清空），再把分支 id 记到 `ReuseSessionID`，并保留来源 id 到
+   `TeamTask.BranchFromSessionID`。`reuseSessionId` 与 `branchFromSessionId` 两个参数互斥。
+   写 `.ada/team/tasks/<id>/brief.md`。
 4. 调度：
-   - 同一成员已有运行中任务 → 排队；
+   - 同一机器人可用不同会话并行多个任务；会话被排队/运行中的任务占用才不能复用同一会话；
    - **shared** 模式按 §4.7.2：`strict` 下与运行中任务写集冲突 → 排队（原因 `write-scope-conflict`）；未声明写集且 strict 且有别的任务在跑 → 排队；
-   - **copy / worktree** 模式不比较写集（副本/分支隔离），只保留成员级串行；
+   - **copy / worktree** 模式不比较写集（副本/分支隔离），各任务副本/会话互不阻塞；不再有成员级串行；
    - 拿到槽位后：
      1. 默认建新任务会话；若任务带 `ReuseSessionID`，改用那条已有会话（不再新建）：
 
@@ -1158,12 +1165,12 @@ stateDiagram-v2
 
 ### 9.4 并发与队列
 
-- 每个成员同时只跑 **1 个** 任务；多出的任务 `queued`，FIFO。`copy` 模式下任务级进程不影响成员自己的普通会话。
+- 同一机器人可以同时跑多个任务，前提是**不同会话**（默认每个任务新开会话，或从已有会话分支新会话）；同一会话仍只有一轮。只有写集冲突或等换进程等原因才 `queued`。`copy` 模式下各任务有任务级进程，不影响成员自己的普通会话。
 - 全工作台同时运行任务 ≤ 8；超出时 `team_assign` 直接报“项目组任务已满”。
-- 同一成员排队 ≤ 4；超出报错。
-- `shared` 写集策略下，跨成员还要满足“写集不相交”；冲突任务排队等前一个完成（§4.7.2）。
-- **copy 模式**：跨成员并行，各自任务副本；应用阶段由宿主串行，后应用的任务若碰到源文件变化就报冲突。
-- **worktree 模式**：跨成员并行，各自分支；合并阶段串行。
+- 同一成员排队 ≤ 4；超出报错。不同会话的并发任务不占排队名额。
+- `shared` 写集策略下，同/跨成员都满足“写集不相交”；冲突任务排队等前一个完成（§4.7.2）。
+- **copy 模式**：同/跨成员都可并行，各自任务副本与会话；应用阶段由宿主串行，后应用的任务若碰到源文件变化就报冲突。
+- **worktree 模式**：各自分支；合并阶段串行。
 - 队列出队不是简单 FIFO：按顺序扫描，启动第一个当前不冲突的任务，避免一个阻塞任务堵住后面本可并行的任务。
 - 工具层并发（`agent-loop` 的 `runTools`）让 leader 一次派多个成员时是并行的，不需要额外的 `parallel` 工具；leader 用“一次发几个”决定并行，拿一个再发下一个就是串行。
 
@@ -1232,7 +1239,9 @@ stateDiagram-v2
   没有项目组时这一段就是原来的平铺列表，外观不变。
 - 任务会话也出现在执行成员下面的会话列表里（不再按 `Session.TaskID != 0` 隐藏），
   默认新开的任务会话标题带「任务 · …」前缀；通过 `reuseSessionId` 复用的原有会话保留
-  原标题。点开是只读的「托管任务会话」，输入框被只读提示替代。
+  原标题；通过 `branchFromSessionId` 创建的会话标题为「<原标题>（分支）」，并记
+  `BranchFromSessionID`。对话菜单和会话右键的「创建分支」也可以手动分支；点开是只读的
+  「托管任务会话」，输入框被只读提示替代。
   这样既能从任务板按任务找会话，也能从成员名下回看指派过程；机器人互发/唤醒仍跳过
   任务会话，不会因为列表可见就把普通对话投递进去。
 - **左键点团队行在右侧主区打开团队汇总界面**（不弹窗，与右键「团队概览」同一份：
@@ -1360,7 +1369,7 @@ stateDiagram-v2
 | `TestPersonalMemory` | 每 bot 独立文件；copy 物化/读回按 id/updatedAt 合并；团队记忆不受影响 |
 | `TestTeamTaskDispatch` | 新会话、标题、turn 绑定、queued→running→done、结果落盘 |
 | `TestTeamTaskFailure` | 启动失败、轮次失败、停止、超时、迟到完成、幂等键 |
-| `TestTeamTaskQueue` | 同一成员串行、排队上限、全局限流 |
+| `TestTeamTaskQueueFailureAndCancel` / `TestTeamTasksSameBotParallelInDifferentSessions` | 同机器人不同会话并行、排队上限、全局限流 |
 | `TestWriteSetNormalize` | 绝对路径/`..`/盘符/NUL 拒绝；模式数上限；Windows 大小写 |
 | `TestWriteSetOverlap` | 精确/通配/前缀；无法判定按冲突；保留路径 |
 | `TestStrictScheduling` | 写集不相交并行；冲突排队；未知写集串行；只读任务可并行 |

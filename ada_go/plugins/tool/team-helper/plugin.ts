@@ -76,6 +76,7 @@ type Task = {
   error?: string
   sessionId?: number
   reuseSessionId?: number
+  branchFromSessionId?: number
   elapsed?: number
   readOnly?: boolean
   writeSet?: string[]
@@ -200,7 +201,7 @@ function infoText(info: TeamInfo): string {
     lines.push(line)
     const sessions = m.sessions || []
     if (sessions.length > 0) {
-      lines.push("  可复用会话（team_assign 传 reuseSessionId；省略则新开任务会话）：")
+      lines.push("  可复用会话（team_assign 传 reuseSessionId 接续，或 branchFromSessionId 分支复制上下文；省略则新开任务会话）：")
       for (const s of sessions) {
         let sl = "  - #" + String(s.id || "") + " " + String(s.title || "（未命名）")
         if (s.taskId) sl += "（历史任务 #" + String(s.taskId) + " " + String(s.taskStatus || "") + "）"
@@ -318,6 +319,8 @@ function invokeTask(args: any, timeoutSeconds: number): Task {
   }
   const reuseSessionId = Number(args && args.reuseSessionId) || 0
   if (reuseSessionId > 0) params.reuseSessionId = reuseSessionId
+  const branchFromSessionId = Number(args && args.branchFromSessionId) || 0
+  if (branchFromSessionId > 0) params.branchFromSessionId = branchFromSessionId
   if (timeoutSeconds > 0) params.timeoutSeconds = timeoutSeconds
   const progress = "指派成员 #" + String(params.to) + "…"
   return invoke("team.assign", params, { progress }) as Task
@@ -329,7 +332,12 @@ function assignText(t: Task): string {
   text += "状态：" + String(t.status || "")
   if (t.itemId) text += " · 登记项 #" + String(t.itemId)
   if (t.sessionId) text += " · 任务会话 #" + String(t.sessionId)
-  if (t.reuseSessionId && !t.sessionId) text += " · 复用已有会话 #" + String(t.reuseSessionId)
+  if (t.branchFromSessionId) {
+    text += " · 分支自会话 #" + String(t.branchFromSessionId)
+    if (!t.sessionId && t.reuseSessionId) text += "（新分支 #" + String(t.reuseSessionId) + "）"
+  } else if (t.reuseSessionId && !t.sessionId) {
+    text += " · 复用已有会话 #" + String(t.reuseSessionId)
+  }
   if (t.status === "done" && t.result) {
     text += "\n\n结果：\n" + clip(t.result, 6000)
   } else if (t.status === "failed" && t.error) {
@@ -577,7 +585,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: ASSIGN_TOOL,
-      summary: "按已登记的 itemId 把一件可独立完成的工作指派给项目组成员；默认立即返回，完成后结果回到 leader 会话",
+      summary: "按已登记的 itemId 把一件可独立完成的工作指派给项目组成员；同一机器人可用不同会话并行多个任务；默认立即返回，完成后结果回到 leader 会话",
       timeoutMs: 25 * 60 * 1000,
       input: {
         type: "object",
@@ -604,6 +612,11 @@ export function apply(ctx: Ctx): void {
             minimum: 1,
             description: "复用目标成员已有会话的 id（从 team_info 的「可复用会话」选）；适合有连续上下文的跟进/接续任务。不填则新开任务会话；独立任务不要复用",
           },
+          branchFromSessionId: {
+            type: "integer",
+            minimum: 1,
+            description: "从目标成员的已有会话分支一条新会话来跑这个任务：复制来源历史保留已分析的上下文，来源会话不动、可再次分支；不能与 reuseSessionId 同时填。同机器人多任务时用它给每个任务各自的分支会话",
+          },
         },
       },
     },
@@ -619,6 +632,9 @@ export function apply(ctx: Ctx): void {
         if (itemId <= 0) return failed("itemId 不能为空：先用 team_item_add 登记需求或问题，再用登记项 id 指派任务")
         if (title === "") return failed("title 不能为空")
         if (brief === "") return failed("brief 不能为空")
+        if ((Number(args && args.reuseSessionId) || 0) > 0 && (Number(args && args.branchFromSessionId) || 0) > 0) {
+          return failed("reuseSessionId 和 branchFromSessionId 只能选一个：接续原会话，或从原会话分支新开会话")
+        }
         const timeout = Number(args && args.timeoutSeconds) || 0
         return ok(assignText(invokeTask(args, timeout)))
       }),

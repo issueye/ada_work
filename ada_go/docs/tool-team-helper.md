@@ -20,7 +20,7 @@
 | `team_item_add` | 登记一条需求（`requirement`）或问题（`issue`）：标题、说明、优先级 | `team.item.add` |
 | `team_item_list` | 查看登记簿；可按 kind/status/关键词过滤 | `team.item.list` |
 | `team_item_update` | 更新登记项的状态（待处理→处理中→完成→关闭）、优先级、标题或说明 | `team.item.update` |
-| `team_assign` | 按已登记的 `itemId` 把任务指派给成员；`to` 只接受成员数字 `botId`（不接受名字）；可选 `reuseSessionId` 接续成员旧会话。默认立即返回，完成后结果回到 leader 会话 | `team.assign` |
+| `team_assign` | 按已登记的 `itemId` 把任务指派给成员；`to` 只接受成员数字 `botId`（不接受名字）；可选 `reuseSessionId` 接续旧会话或 `branchFromSessionId` 从旧会话分支。默认立即返回，完成后结果回到 leader 会话 | `team.assign` |
 | `team_tasks` | 列出任务，可按状态/成员过滤 | `team.tasks` |
 | `team_progress` | 看运行中任务的最新正文片段、最近工具、耗时与空闲时长（只读） | `team.progress` |
 | `team_result` | 读取任务结果（可分段） | `team.result` |
@@ -72,6 +72,11 @@ project-delivery 技能都写明了这条边界（详见
 - `team_info` 会给其他成员列出最近 6 条可复用会话（`sessions[]`：`id/title/preview/taskId/taskStatus`）。
   有连续上下文的跟进任务可将其中 id 传给 `team_assign` 的可选 `reuseSessionId`；不传或传 0
   就新建任务会话，独立任务应新开。同一会话有排队/运行中的任务时、或会话正在生成时不能复用。
+- 需要让同一个成员的多个任务共用「以前已经分析过的上下文」时，传 `branchFromSessionId`：
+  宿主把来源会话的消息深拷贝成一条新的分支会话（标题「原标题（分支）」，记
+  `BranchFromSessionID`），再把任务接到这条新会话上；来源会话不被修改，可对同一来源反复
+  分支出多个并行任务。`branchFromSessionId` 与 `reuseSessionId` 互斥。来源必须属于目标成员、
+  未归档、不是正在生成，否则拒绝（先 `team_stop_session` 或等结束）。
 
 ### 3.1 监控与纠偏
 
@@ -99,6 +104,9 @@ project-delivery 技能都写明了这条边界（详见
 - `team_assign` 由 leader 调用；目标必须是同一项目组其他成员的数字 `botId`；
 - 默认每个任务新开托管任务会话；`reuseSessionId` 选中目标成员的一条已有会话时，
   在该会话里继续（保留上下文和原标题，不再新建 `Session`，`TeamTask.SessionID` 直接指向它）；
+- `branchFromSessionId` 选中来源会话时新建一条独立分支会话（深拷贝消息与工具摘要，
+  清空 agent 会话 id），`TeamTask.ReuseSessionID` 指向新分支、`TeamTask.BranchFromSessionID`
+  指向来源；原会话和它的任务都保持不动；
 - 默认 `wait:false`：立即返回任务 id，完成后宿主把结果作为新消息送回 leader 会话；
 - `wait:true` 会阻塞当前 TS 工具轮（同一轮的 `bot_send` 等工具会被饿住），只在确实需要同步结果时用；
 - 一次模型步骤发多个 `team_assign` 就是并行；拿一个再发下一个就是串行；
@@ -107,7 +115,8 @@ project-delivery 技能都写明了这条边界（详见
 - 复用会话在任务开始前不改原会话；若被选会话已归档、不属于目标成员、属于别的项目组、
   正在生成或已被未结束任务占用，`team_assign` 会明确拒绝，不会悄悄换成新会话。
 - 任务在 `.ada/team/copies/task-<id>` 副本里执行；完成时按基线做文件级三方应用，源文件也被改则记冲突并保留副本；
-- 每个成员同时只跑一个任务，超出排队；同一成员排队上限 4，全工作台运行上限 8。
+- 同一机器人可以用不同会话同时跑多个任务（各自任务新会话或分支会话）；只有 shared
+  写集冲突、等换进程等调度原因才排队；同一成员排队上限 4，全工作台运行上限 8。
 
 ## 4. 存储与注入
 
@@ -143,7 +152,8 @@ go run ./cmd/ada plan --preset examples/rpc/rpc.preset.json
 ```
 
 测试覆盖：扩展缺失拒绝、`team_info` 文案（含登记统计与数字 botId 提示）、需求/问题 add/list/update 与字段校验、
-`team_assign` 的 `to` schema 为 integer 且名字被拒绝、必须带 `itemId`、`reuseSessionId` 可选且参数透传、`team_info` 列出可复用会话、
+`team_assign` 的 `to` schema 为 integer 且名字被拒绝、必须带 `itemId`、`reuseSessionId` /
+`branchFromSessionId` 可选且参数透传/互斥拒绝、`team_info` 列出可复用会话、
 `team_progress` 实时片段/工具展示、
 `team_steer` 的 hint/warning 与空参数/非法 level 拒绝、`team_stop_session` 的必填数字 botId /
 可选 targetSessionId 与 reason 透传、`team_tasks`/`team_result`/`team_cancel` 参数透传、

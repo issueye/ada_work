@@ -244,6 +244,7 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 	}
 	switch overlay.ContextMenu(c, row, overlay.DropdownMenuProps{Items: []overlay.MenuItem{
 		{Key: "copy", Label: "复制会话 ID", Icon: lucide.Copy()},
+		{Key: "branch", Label: "创建分支", Icon: lucide.GitBranch()},
 		{Key: archiveKey, Label: archiveLabel, Icon: archiveIcon},
 		{Divider: true},
 		{Key: "remove", Label: "移除", Icon: lucide.Trash2(), Danger: true},
@@ -251,6 +252,8 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 	case "copy":
 		c.WriteClipboard(strconv.Itoa(s.ID))
 		feedback.ShowToast(c, feedback.ToastProps{Title: "已复制会话 ID", Description: "s-" + strconv.Itoa(s.ID), Type: feedback.ToastSuccess})
+	case "branch":
+		u.branchConversation(c, s)
 	case "archive":
 		u.App.ArchiveSession(s.ID, true)
 	case "unarchive":
@@ -270,6 +273,9 @@ func (u *UI) sessionTooltip(s *app.Session, now time.Time) string {
 	}
 	if b := u.botForSession(s); b != nil && b.Workspace != "" {
 		parts = append(parts, b.Workspace)
+	}
+	if s.BranchFromSessionID > 0 {
+		parts = append(parts, "分支自会话 #"+strconv.Itoa(s.BranchFromSessionID))
 	}
 	state := "空闲"
 	if s.Running() {

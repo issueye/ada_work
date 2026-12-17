@@ -176,6 +176,8 @@ func (s *Supervisor) rpcTeamAssign(r *instance, ctx context.Context, params json
 		// ReuseSessionID 是目标成员已有会话的宿主 id；0 表示新开任务会话。
 		// 不能与上面的 SessionID 合并：后者是调用方 leader 的 RPC 绑定。
 		ReuseSessionID int `json:"reuseSessionId,omitempty"`
+		// BranchFromSessionID 复制该成员已有会话的上下文为新分支会话，原会话不动。
+		BranchFromSessionID int `json:"branchFromSessionId,omitempty"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" {
 		return nil, errors.New("team/assign 参数非法")
@@ -216,8 +218,8 @@ func (s *Supervisor) rpcTeamAssign(r *instance, ctx context.Context, params json
 			op = errors.New("当前机器人不在项目组里")
 			return
 		}
-		task, aerr := s.app.TeamTaskAssignWithSession(team.ID, botID, targetBotID, p.Title, p.Brief, p.Key,
-			p.ReadOnly, p.WriteSet, p.ItemID, p.ReuseSessionID)
+		task, aerr := s.app.TeamTaskAssignWithOptions(team.ID, botID, targetBotID, p.Title, p.Brief, p.Key,
+			p.ReadOnly, p.WriteSet, p.ItemID, p.ReuseSessionID, p.BranchFromSessionID)
 		if aerr != nil {
 			op = aerr
 			return

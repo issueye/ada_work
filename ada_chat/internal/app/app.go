@@ -116,9 +116,13 @@ type Session struct {
 	QueueTags []int `json:"-"`
 	BotID     int   `json:"botId"`
 	// TeamID 非零时属于某个项目组；TaskID 非零时是托管任务会话（默认只读）。
-	TeamID   int        `json:"teamId,omitempty"`
-	TaskID   int        `json:"taskId,omitempty"`
-	Messages []*Message `json:"messages,omitempty"`
+	TeamID int `json:"teamId,omitempty"`
+	TaskID int `json:"taskId,omitempty"`
+	// BranchFromSessionID 是分支来源会话 id；0 表示不是分支。分支复制来源消息，
+	// 是独立会话，不会修改来源。首次发送时宿主的 HistoryPrompt 会把复制来的
+	// 历史压成上下文 preamble 交给新 agent 会话。
+	BranchFromSessionID int        `json:"branchFromSessionId,omitempty"`
+	Messages            []*Message `json:"messages,omitempty"`
 	// Todo 是 agent 当前的任务计划;随会话持久化,重启后仍可查看。
 	Todo *Todo `json:"todo,omitempty"`
 	// Usage 是最近一轮的模型用量;输入框下方显示缓存命中率与上下文占比。

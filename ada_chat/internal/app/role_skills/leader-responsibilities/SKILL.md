@@ -23,7 +23,7 @@ version: 1.0.0
 
 - 只读查看代码、日志、工作区状态和成员报告，用于判断任务范围、验收证据和是否需要纠偏。
 - 创建/更新需求与问题登记项，读写团队共享记忆里的稳定决定与约定（不写密钥）。
-- `team_assign`、`team_progress`、`team_steer`、`team_cancel`、`team_stop_session`、`team_result`、`team_tasks` 等团队协作工具：只有 leader 能停止成员会话；省略 `targetSessionId` 时停该成员最近更新的正在生成会话，不能停自己。
+- `team_assign`、`team_progress`、`team_steer`、`team_cancel`、`team_stop_session`、`team_result`、`team_tasks` 等团队协作工具：同机器人可用不同会话并行多个任务；想沿用同一条已分析会话时用 `branchFromSessionId` 分支（原会话不动、可重复分支），不能与 `reuseSessionId` 同时填。只有 leader 能停止成员会话；省略 `targetSessionId` 时停该成员最近更新的正在生成会话，不能停自己。
 - 在需求确实变化时先更新登记项和验收标准，再决定重派或调整任务；有依赖就串行，相互独立才并行。
 - 对无法自行决定的阻塞向用户说明缺什么、需要谁决定，不默默扩大范围。
 

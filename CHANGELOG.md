@@ -7,6 +7,23 @@
 
 ## 未发布
 
+### 新增：同一机器人可并行多个任务 + 会话分支
+
+- 任务调度不再按机器人串行：同一条成员的多个任务只要使用**不同会话**就可并行
+  （`copy` 各有任务副本/进程；`shared` 继续按写集是否相交决定并行或排队）。
+  `dispatchNextTeamTask` / `teamSharedCanStart` 的 bot 级串行门禁移除，改由
+  `teamTaskUsingSession` 与写集调度保护；多个任务的完成回调仍按 `(botID, sessionID, turn)`
+  各归其任务。
+- `team_assign` 新增可选 `branchFromSessionId`：把目标成员的一条已有会话深拷贝为新的
+  分支会话（消息 id 重分配、`RPCSessionID` 清空、`BranchFromSessionID` 记来源），
+  保留已分析上下文后把任务接到新分支上；来源会话不被修改，可重复分支成多个并行任务。
+  `reuseSessionId` 与 `branchFromSessionId` 互斥；来源必须属于目标成员且未归档、不在生成。
+  聊天对话菜单和会话右键也新增「创建分支」（`App.BranchSession`），分支标题带「（分支）」。
+- 同机器人多会话并发时空闲看门狗改为按 turn 记录进展，A 会话卡住不再被 B 会话的
+  `session/update` 续命；权限/提问/更新事件轮流记到各自的 turn。
+- `team-helper` 的 TS schema、`team.assign` RPC、app 层和团队提示词/技能文档同步；
+  新增并更新 app / RPC / UI / TS bridge 测试。
+
 ### 新增：leader 可停止成员机器人的会话
 
 - `team-helper` 新增 `team_stop_session(botId, targetSessionId?, reason?)`：仅本组 leader
