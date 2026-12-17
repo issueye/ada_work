@@ -28,27 +28,28 @@ func TestBotSessionsCollapse(t *testing.T) {
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
 	before := countText(tt, "你好")
-	if before < 2 {
-		t.Fatalf("默认应显示会话行(侧栏 + 标题): %v", tt.Texts())
-	}
-
-	if err := tt.Click("收起会话"); err != nil {
-		t.Fatalf("点收起按钮失败: %v", err)
-	}
-	tt.Frame()
-	if got := countText(tt, "你好"); got >= before {
-		t.Fatalf("收起后侧栏会话应隐藏: %d -> %d", before, got)
-	}
-	if _, ok := tt.Find("小助手"); !ok {
-		t.Fatalf("收起后机器人行应保留: %v", tt.Texts())
+	if _, ok := tt.Find("展开会话"); !ok {
+		t.Fatalf("默认应全部收起，机器人行应显示「展开会话」: %v", tt.Texts())
 	}
 
 	if err := tt.Click("展开会话"); err != nil {
 		t.Fatalf("点展开按钮失败: %v", err)
 	}
 	tt.Frame()
-	if got := countText(tt, "你好"); got != before {
-		t.Fatalf("展开后会话应回来: %d -> %d", before, got)
+	expanded := countText(tt, "你好")
+	if expanded <= before {
+		t.Fatalf("展开后侧栏会话应显示: %d -> %d", before, expanded)
+	}
+	if _, ok := tt.Find("小助手"); !ok {
+		t.Fatalf("展开后机器人行应保留: %v", tt.Texts())
+	}
+
+	if err := tt.Click("收起会话"); err != nil {
+		t.Fatalf("点收起按钮失败: %v", err)
+	}
+	tt.Frame()
+	if got := countText(tt, "你好"); got >= expanded {
+		t.Fatalf("收起后侧栏会话应隐藏: %d -> %d", expanded, got)
 	}
 }
 
@@ -62,18 +63,19 @@ func TestBotCollapseFromMenu(t *testing.T) {
 	menuFrame(t, tt, "小助手")
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
-	choose(t, tt, "收起会话")
+	choose(t, tt, "展开会话")
 	tt.Frame()
-	if got := countText(tt, "你好"); got >= before {
-		t.Fatalf("菜单收起后会话应隐藏: %d -> %d", before, got)
+	expanded := countText(tt, "你好")
+	if expanded <= before {
+		t.Fatalf("菜单展开后会话应显示: %d -> %d", before, expanded)
 	}
 
 	menuFrame(t, tt, "小助手")
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
-	choose(t, tt, "展开会话")
+	choose(t, tt, "收起会话")
 	tt.Frame()
-	if got := countText(tt, "你好"); got != before {
-		t.Fatalf("菜单展开后会话应回来: %d -> %d", before, got)
+	if got := countText(tt, "你好"); got >= expanded {
+		t.Fatalf("菜单收起后会话应隐藏: %d -> %d", expanded, got)
 	}
 }

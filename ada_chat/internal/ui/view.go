@@ -302,6 +302,9 @@ func New(a *app.App) *UI {
 		teamCollapsed: map[int]bool{},
 		processOpen:   map[int]bool{},
 	}
+	// 每次打开窗口都从「全部收起」开始：项目组只留组行、机器人只留机器人行，
+	// 不把上次运行中展开的组员/会话带回来（这些状态本来就只在本次运行里）。
+	u.collapseAllSidebar()
 	// 第一次启动且还没有机器人:先看引导页。已有机器人的老用户不打扰。
 	u.onboardActive = a.NeedsOnboarding()
 	if u.onboardActive {

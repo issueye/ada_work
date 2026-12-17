@@ -24,6 +24,10 @@ func TestBotSidebarShowsTeamTaskSession(t *testing.T) {
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
+	if err := tt.Click("展开会话"); err != nil {
+		t.Fatalf("默认全收起后展开机器人会话失败: %v", err)
+	}
+	tt.Frame()
 	if _, ok := tt.Access("任务 · 修复登录页"); !ok {
 		t.Fatalf("成员名下应显示团队指派的任务会话: %v", tt.Texts())
 	}

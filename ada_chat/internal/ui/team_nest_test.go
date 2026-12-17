@@ -49,6 +49,17 @@ func TestTeamMembersNestUnderTeam(t *testing.T) {
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
+	if err := tt.Click("展开组员"); err != nil {
+		t.Fatalf("默认全收起后展开组员失败: %v", err)
+	}
+	tt.Frame()
+	// 组员和组外机器人默认都收起会话；逐个展开后再量嵌套缩进。
+	for i := 0; i < 2; i++ {
+		if err := tt.Click("展开会话"); err != nil {
+			t.Fatalf("展开第 %d 个机器人的会话失败: %v", i+1, err)
+		}
+		tt.Frame()
+	}
 
 	team, ok := tt.Find("前端组")
 	if !ok {
@@ -101,9 +112,16 @@ func TestTeamCollapseHidesMembers(t *testing.T) {
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
+	if _, ok := tt.Find("展开组员"); !ok {
+		t.Fatalf("默认应整组收起，项目组行应显示「展开组员」: %v", tt.Texts())
+	}
+	if err := tt.Click("展开组员"); err != nil {
+		t.Fatalf("点展开组员失败: %v", err)
+	}
+	tt.Frame()
 	before := countText(tt, "甲组员")
 	if before == 0 {
-		t.Fatalf("默认应显示组员: %v", tt.Texts())
+		t.Fatalf("展开后应显示组员: %v", tt.Texts())
 	}
 
 	if err := tt.Click("收起组员"); err != nil {

@@ -346,3 +346,18 @@ cd ada_t;    go test ./...
 
 ![能力抽屉·工具标签](images/caps-tabs-tools.png)
 ![能力抽屉·技能标签](images/caps-tabs-skills.png)
+
+## 11. 追加（2026-12-17）：左侧栏每次打开全部收起 + 全部收起按钮
+
+- `ui.New` 建好 `botCollapsed` / `teamCollapsed` 后调用 `collapseAllSidebar()`：当时
+  所有项目组只留组行（组员隐藏）、所有机器人只留机器人行（会话隐藏），`botExpanded`
+  与 `archiveOpen` 也复位。折叠状态只在当前界面实例内，重新打开界面仍从全收起开始。
+- 侧栏「机器人」页头在搜索图标左侧新增「全部收起」按钮
+  （`lucide.ListCollapse`，无障碍名称为「全部收起」）。点击后把已经展开的组员、会话、
+  「展开其余 N 个会话」与归档分组全部收回；顶层组行和机器人行仍在。
+- 原有二级展开（展开组员 → 展开会话 → 默认只露最近 3 条，再「展开其余 N 个会话」）
+  保持不变。旧测试里依赖默认展开的用例改为先点展开；新增
+  `TestSidebarAllCollapsedOnOpenAndButton` 守住默认态、按钮一键盘收和重新打开复位。
+
+![左侧栏打开时全部收起](images/sidebar-all-collapsed-on-open.png)
+![左侧栏全部展开后（可点「全部收起」收回）](images/sidebar-expanded-before-collapse-all.png)

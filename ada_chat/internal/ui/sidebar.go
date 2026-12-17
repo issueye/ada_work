@@ -71,6 +71,7 @@ func (u *UI) sidebarHeader(c *mui.Context) {
 	mui.Row(c).Shrink(0).Padding(spaceLG, space10, spaceSM, space10).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 		display.Text(c, "机器人", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 		mui.Spacer(c)
+		u.sidebarIconButton(c, tk, lucide.ListCollapse(), "全部收起", false, u.collapseAllSidebar)
 		u.sidebarIconButton(c, tk, lucide.Search(), "搜索对话 (Ctrl+K)", u.searchOpen, func() {
 			if u.searchOpen {
 				u.searchOpen = false
@@ -82,6 +83,30 @@ func (u *UI) sidebarHeader(c *mui.Context) {
 		u.sidebarIconButton(c, tk, lucide.Upload(), "导入机器人", false, u.importBot)
 		u.sidebarIconButton(c, tk, lucide.Plus(), "添加机器人", false, u.openBotDialog)
 	})
+}
+
+// collapseAllSidebar 收起侧栏里所有可展开的分组：项目组只留组行（组员隐藏）、
+// 机器人只留机器人行（会话隐藏），并把「展开其余 N 个会话」和归档分组也收回。
+// 侧栏的全部展开状态只活在当前界面实例里，New 时调用它保证每次打开都先全收起。
+func (u *UI) collapseAllSidebar() {
+	if u.teamCollapsed == nil {
+		u.teamCollapsed = map[int]bool{}
+	}
+	if u.botCollapsed == nil {
+		u.botCollapsed = map[int]bool{}
+	}
+	for _, t := range u.App.Teams {
+		if t != nil {
+			u.teamCollapsed[t.ID] = true
+		}
+	}
+	for _, b := range u.App.Bots {
+		if b != nil {
+			u.botCollapsed[b.ID] = true
+		}
+	}
+	u.botExpanded = map[int]bool{}
+	u.archiveOpen = false
 }
 
 // sidebarIconButton 是侧栏顶部的小图标按钮;hover 时加底色,tooltip 说明动作。
