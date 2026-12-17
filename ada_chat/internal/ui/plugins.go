@@ -25,8 +25,6 @@ func (u *UI) hasPluginSlot(slot string) bool {
 // pluginSettingsPane 是设置页的「插件」页签:插件自己决定内容(只读宿主能力)。
 func (u *UI) pluginSettingsPane(c *mui.Context) {
 	mui.Column(c).Gap(space10).Children(func() {
-		display.Text(c, "插件通过 host.* 服务读取会话与设置;能力白名单由 plugin.json 决定。",
-			display.TextProps{Type: display.TextSecondary, FontSize: 12})
 		u.pluginSlot(c, plugin.SlotSettingsTab)
 	})
 }

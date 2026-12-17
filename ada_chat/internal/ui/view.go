@@ -256,6 +256,8 @@ type UI struct {
 
 	// settingsTab 是常规设置左栏选中的大项(见 settings_pane.go)。
 	settingsTab int
+	// settingsQuery 是常规设置左栏「搜索设置」的当前关键词；空串显示全部大项。
+	settingsQuery string
 	// envPathRows/envPathNotice/envPathErr 是「环境」页的草稿、检测结果与校验错误。
 	// Prefs.EnvPaths 仍是保存后的唯一事实来源；打开设置时从它复制一份。
 	envPathRows   []app.EnvPath

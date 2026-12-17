@@ -129,6 +129,7 @@ func (u *UI) openSettings() {
 	u.settings.ResetTo(u.App.Prefs)
 	u.settings.Values.Accent = design.NormalizeAccent(u.settings.Values.Accent)
 	u.settingsTab = 0
+	u.settingsQuery = ""
 	u.idleDraft = ""
 	if m := u.App.Prefs.TurnIdleMinutes; m > 0 {
 		u.idleDraft = strconv.Itoa(m)

@@ -29,17 +29,24 @@ func (u *UI) resetEnvPathDraft() {
 // 生效、实际同名命令仍走旧版本的值。
 func (u *UI) settingsEnvFields(c *mui.Context, f *form.Form[app.Prefs]) {
 	tk := theme.TokensOf(c)
-	form.Group(c, f, form.GroupProps{Title: "环境", Fixed: true}, func() {
-		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			if action.Button(c, "检测环境", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.detectAndFillEnvPaths()
-			}
-			hintTip(c, tk, "检测本机常用工具（PowerShell、Node、Python 等）的绝对路径，也可以逐项手动填写或选择可执行文件。保存后，这些文件所在目录会优先加入新建机器人进程的 PATH；命令名须与文件名一致，Windows 可省略 .exe/.cmd/.bat/.com。已在运行的机器人重启进程后生效。")
+	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
+		settingsActionRow(c, "自动检测",
+			"查找 PowerShell、Node、Python 等常用工具；也可以手动填写或选择可执行文件。", func() {
+				if action.Button(c, "检测环境", action.ButtonProps{Size: theme.Small}).Clicked() {
+					u.detectAndFillEnvPaths()
+				}
+			})
+		mui.Column(c).Gap(spaceSM).Padding(spaceMD, 0, 0, 0).Children(func() {
+			mui.Text(c, "保存后，这些文件所在目录会优先加入新建机器人进程的 PATH；命令名须与文件名一致，Windows 可省略 .exe/.cmd/.bat/.com。已在运行的机器人重启进程后生效。").
+				FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
 			if u.envPathNotice != "" {
 				mui.Text(c, u.envPathNotice).FontSize(fontCaption).TextColor(tk.TextSecondary)
 			}
 		})
-		u.envPathEditor(c, tk)
+		mui.Column(c).Gap(spaceSM).Padding(space2XL, 0, 0, 0).Children(func() {
+			mui.Text(c, "命令路径").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+			u.envPathEditor(c, tk)
+		})
 		if u.envPathErr != "" {
 			mui.Text(c, u.envPathErr).FontSize(fontCaption).TextColor(tk.Error)
 		}

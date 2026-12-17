@@ -2,6 +2,7 @@ package design
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -101,6 +102,9 @@ func TestAccentPresetsStayReadable(t *testing.T) {
 			}
 			if got := AccentOf(tk); got != p.Key {
 				t.Errorf("AccentOf(%s dark=%v) = %q", p.Key, dark, got)
+			}
+			if got := AccentHex(p.Key, dark); !strings.EqualFold(got, hexOf(tk.Primary)) {
+				t.Errorf("AccentHex(%s dark=%v) = %q, want %s", p.Key, dark, got, hexOf(tk.Primary))
 			}
 			if got := FlatTokensOf(tk)["accent"]; got != hexOf(tk.Primary) {
 				t.Errorf("%s dark=%v FlatTokens accent = %v, want %v", p.Key, dark, got, hexOf(tk.Primary))

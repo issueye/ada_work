@@ -1,6 +1,6 @@
-# UI 优化实施记录（第一至三批）
+# UI 优化实施记录（第一至四批）
 
-日期：2026-12-16
+日期：2026-12-16（2026-12-17 追加第四批）
 对应评估：[README.md](README.md)
 
 本批实施覆盖评估里「可访问性 P0 + 令牌治理 P1 的可落地部分」：先把**看得见的对比度/色板/中文断行**修掉，再把**宿主与插件共用一张令牌表**、**插件语义色**落地。没有改产品信息架构，也没有重画品牌。
@@ -196,6 +196,9 @@ cd ada_t;    go test ./...
 
 ### 4.3 副标题/注释 → 感叹号图标 + tooltip
 
+> 2026-12-17 追加：这条只保留在 Agent 弹窗等其它表单。常规设置改为常驻副标题，
+> 见 §5。
+
 - 新增 `internal/ui/hints.go`：
   - `hintTip(c, tk, text)`：18×18 的 `CircleAlert`（圆圈感叹号）图标，悬停/键盘聚焦由 `overlay.Tooltip` 显示完整说明；`Tooltip` 同时把说明写入无障碍 `Description`，读屏可读。
   - `hintField(...)`：设置字段标题行 = 名称 + 感叹号；不再向 `form.Field.Desc` 传常驻文本，但仍由 `form.Field` 负责字段注册、校验错误（`SetError`）。
@@ -240,3 +243,26 @@ cd ada_t;    go test ./...
 - 浅色弹窗白雾遮罩/无边框（反馈 3 与此无关，仍待库升级或自绘）。
 - `.aui` 构建期 lint（禁硬编码色/小于 12px 字号）与 20 个关键界面的像素基线尚未接入 CI。
 - 通知/开关的焦点环仍用 Lobe `Info` 蓝（语义信息色），自定义主色下焦点环不随 accent 变色；如需完全跟随可另建 Focus token。
+
+## 5. 第四批（2026-12-17）：常规设置 · 搜索型两栏布局
+
+按参考截图把**常规设置**改成搜索型设置窗口；Agent、供应商、项目组弹窗保持原布局。
+
+- 左栏：顶部 `ui.SearchField`「搜索设置」，下方 `ui.Sidebar` 两级分组（常用 / 高级），保留图标；
+  底部版本号改为状态点 + 版本。搜索按页面标题、副标题与字段关键词过滤；当前页被筛掉时
+  自动跳到第一个结果，无结果时显示空态，Esc 清空关键词恢复全部大项。
+- 两栏之间加 1px 整高主边框色**明显分格线**；右栏字段行底部仍用 1px 细分隔线。
+- 右栏：顶部 22px 页面标题 + 12px 副标题（`FontPageTitle` 令牌）。新的 `settingsField`
+  把原先藏在感叹号 tooltip 里的说明改成常驻可见的字段副标题：左边标题 + 说明，右边控件，
+  底部 1px 分隔线；`settingsActionRow` 供按钮类行复用同一套列宽与分隔线。Agent 弹窗的
+  `hintField` 仍保留 tooltip 形态。
+- 外观与输入：深浅色由下拉改为 `ui.Segmented`（跟随系统 / 浅色 / 深色）；主色调仍为 7 个
+  预设色点，右侧增加当前明暗的只读 `#hex` 色值（新增 `design.AccentHex`）；Enter 发送仍是开关。
+- 环境、技能自检、其他页的操作按钮改用同款 action row；字段注册、校验错误与保存流程不变。
+- 验证：`ada_chat` 的 `go test ./... -count=1`、`go vet ./...` 通过；新增
+  `TestSettingsLayout`、`TestSettingsSearch`、`TestSettingsThemeSegmentedSaves`，并更新
+  `hints_test.go` 对常驻说明的断言。
+
+![搜索型设置·外观与输入](images/settings-search-appearance.png)
+![搜索型设置·leader 监听](images/settings-search-team-watch.png)
+![搜索型设置·搜索主题色](images/settings-search-result.png)

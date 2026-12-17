@@ -112,6 +112,23 @@ func AccentLabel(key string) string {
 	return ""
 }
 
+// AccentHex 返回该预设在当前明暗下的主色十六进制值（用于设置页主题色的
+// 色值读数）。值随明暗模式取对应的可读变体，与 Swatch 返回的填充色一致。
+func AccentHex(key string, dark bool) string {
+	key = NormalizeAccent(key)
+	for _, s := range accentSpecs {
+		if s.Key != key {
+			continue
+		}
+		colors := s.light
+		if dark {
+			colors = s.dark
+		}
+		return colors[0]
+	}
+	return accentSpecs[0].light[0]
+}
+
 // Swatch 返回该预设在当前明暗下的色块颜色与可读前景色(用于设置页色点与勾选图标)。
 func Swatch(key string, dark bool) (bg, fg mui.Color) {
 	key = NormalizeAccent(key)
@@ -264,6 +281,8 @@ const (
 	FontBody    float32 = 14
 	FontTitle   float32 = 16
 	FontHeading float32 = 18
+	// FontPageTitle 是设置等弹窗右栏的页面标题；比区块标题大一号，与正文拉开层级。
+	FontPageTitle float32 = 22
 )
 
 // 圆角基线:小控件 6、输入/按钮 8、卡片 12。

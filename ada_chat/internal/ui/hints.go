@@ -21,6 +21,10 @@ import (
 // Agent 弹窗)用 MaxWidthPercent 自动收窄,不挤压左侧标题。
 const settingControlWidth float32 = 400
 
+// settingsControlWidth 是常规设置右栏的控件列宽。常规设置左栏更宽(多出分组与
+// 搜索框),控件列比独立弹窗收紧,让「标题 + 可见副标题」保持足够宽度。
+const settingsControlWidth float32 = 300
+
 // settingControlColumn 是设置行右侧的控件列。
 func settingControlColumn(c *mui.Context, control func()) mui.Element {
 	return mui.Column(c).Width(settingControlWidth).MaxWidthPercent(62).Shrink(1).Children(control)
@@ -79,5 +83,44 @@ func hintField(c *mui.Context, f *form.Form[app.Prefs], name, label, hint string
 		settingControlColumn(c, func() {
 			form.Field(c, f, form.FieldProps{Name: name, Value: value}, control)
 		})
+	})
+}
+
+// settingsField 是常规设置的字段行：左边是标题与常驻副标题，右边是控件，
+// 行底用 1px 分隔线（参考搜索型设置窗口的表单布局）。与 hintField 不同，
+// 副作用说明直接可见，不再藏在「查看说明」tooltip 里。
+//
+// 仍委托 form.Field 渲染控件与校验错误，保留 SetError/字段注册等行为；它
+// 自带的上下内边距形成行高，分隔线画在整行底部。
+func settingsField(c *mui.Context, f *form.Form[app.Prefs], name, label, desc string, value any, control func()) {
+	tk := theme.TokensOf(c)
+	mui.Row(c).Key("settingsfield-"+name).AlignItems(mui.Center).AlignSelf(mui.Stretch).
+		Gap(space3XL).BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
+		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceSM).Children(func() {
+			mui.Text(c, label).FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+			if desc != "" {
+				mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
+			}
+		})
+		mui.Column(c).Width(settingsControlWidth).MaxWidthPercent(54).Shrink(0).Children(func() {
+			form.Field(c, f, form.FieldProps{Name: name, Value: value}, control)
+		})
+	})
+}
+
+// settingsActionRow 是没有表单绑定的设置行（按钮、立即执行等）：左边标题 +
+// 可见说明，右边按钮；与 settingsField 使用同一套列宽和分隔线。
+func settingsActionRow(c *mui.Context, label, desc string, control func()) {
+	tk := theme.TokensOf(c)
+	mui.Row(c).AlignItems(mui.Center).AlignSelf(mui.Stretch).Gap(space3XL).
+		BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
+		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceSM).Children(func() {
+			mui.Text(c, label).FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+			if desc != "" {
+				mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
+			}
+		})
+		mui.Row(c).Width(settingsControlWidth).MaxWidthPercent(54).Shrink(0).Justify(mui.End).
+			AlignItems(mui.Center).Children(control)
 	})
 }
