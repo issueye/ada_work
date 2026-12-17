@@ -24,6 +24,7 @@ func auditUIApp(t *testing.T) (*app.App, *mui.Tester) {
 	tt := mui.NewTester(u.Root, 1180, 860)
 	tt.Frame()
 	expandCaps(t, tt)
+	clickCapsTab(t, tt, "技能")
 	return a, tt
 }
 

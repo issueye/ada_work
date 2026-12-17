@@ -85,6 +85,19 @@ func expandCaps(t *testing.T, tt *mui.Tester) {
 	tt.Frame()
 }
 
+// clickCapsTab 点能力抽屉里的一个标签页。按页角色找而不是按文本找，避免和侧栏里的
+// 同名文字（比如「插件」「技能自检」）撞车。
+func clickCapsTab(t *testing.T, tt *mui.Tester, label string) {
+	t.Helper()
+	info, ok := tt.AccessByRole(mui.RoleTab, label)
+	if !ok {
+		t.Fatalf("找不到能力标签页 %q\n文本: %v", label, tt.Texts())
+	}
+	b := info.Bounds
+	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.Frame()
+}
+
 // TestCapsSidebarListsAndCollapses 守住右侧能力栏:工具/插件来自 agent 报告的能力
 // 清单,技能来自工作区扫描;明细直接列在栏里,标题栏右上角的开关收起整栏。
 //
@@ -102,16 +115,36 @@ func TestCapsSidebarListsAndCollapses(t *testing.T) {
 		t.Fatalf("收起时标题栏右上角应有展开开关\n文本: %v", tt.Texts())
 	}
 	expandCaps(t, tt)
-	for _, want := range []string{
-		"能力", "工具", "技能", "插件",
-		"read_file", "shell_exec", "skill_list",
-		"GitHub Trending", "天气查询",
-		"fs-local", "text-helper",
-	} {
+	for _, want := range []string{"能力", "工具", "技能", "插件"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("能力栏缺少 %q\n文本: %v", want, tt.Texts())
 		}
 	}
+	// 默认是工具标签页：只列出工具，不混入其他两类。
+	for _, want := range []string{"read_file", "shell_exec", "skill_list"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("工具标签缺少 %q\n文本: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("GitHub Trending") || tt.HasText("fs-local") {
+		t.Fatalf("工具标签不应混入技能或插件: %v", tt.Texts())
+	}
+	clickCapsTab(t, tt, "技能")
+	for _, want := range []string{"GitHub Trending", "天气查询"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("技能标签缺少 %q\n文本: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("read_file") {
+		t.Fatal("切到技能标签后不应还显示工具")
+	}
+	clickCapsTab(t, tt, "插件")
+	for _, want := range []string{"fs-local", "text-helper"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("插件标签缺少 %q\n文本: %v", want, tt.Texts())
+		}
+	}
+	clickCapsTab(t, tt, "工具")
 	// 收缩开关就画在栏的上方右侧:和栏同一条右边缘,而不是浮在正文中间。
 	title, _ := tt.Find("能力")
 	toggle, ok := tt.Find("收起能力栏")
@@ -159,6 +192,7 @@ func TestCapsSidebarListsAndCollapses(t *testing.T) {
 func TestCapsSidebarSkillScope(t *testing.T) {
 	a, tt := capsApp(t)
 	expandCaps(t, tt)
+	clickCapsTab(t, tt, "技能")
 	dir := filepath.Join(a.BotSkillDir(1), "only-mine")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -178,38 +212,35 @@ func TestCapsSidebarSkillScope(t *testing.T) {
 	}
 }
 
-// TestCapsSectionCollapses 守住每个类目都能单独收起、再展开:
-// 收起「技能」后只剩标题与数量,工具与插件不受影响,整栏也还在。
-func TestCapsSectionCollapses(t *testing.T) {
+// TestCapsTabsSwitchCategories 守住工具/技能/插件用标签页切换:一次只显示一个
+// 类目，选中的标签有选中态，切回来仍能看到该类目的条目，抽屉标题不动。
+func TestCapsTabsSwitchCategories(t *testing.T) {
 	_, tt := capsApp(t)
 	expandCaps(t, tt)
 
-	if err := tt.Click("技能"); err != nil {
-		t.Fatalf("点技能类目失败: %v", err)
-	}
-	tt.Advance(150 * time.Millisecond)
-	tt.Frame()
-	if _, ok := tt.Find("GitHub Trending"); ok {
-		t.Fatalf("收起后不该再列出技能\n文本: %v", tt.Texts())
-	}
-	if _, ok := tt.Find("2"); !ok {
-		t.Fatalf("收起后数量仍要显示\n文本: %v", tt.Texts())
-	}
-	// 别的类目与整栏都不受影响。
-	for _, want := range []string{"read_file", "fs-local", "能力"} {
-		if _, ok := tt.Find(want); !ok {
-			t.Fatalf("收起技能不该影响 %q\n文本: %v", want, tt.Texts())
-		}
-	}
-	shot(t, tt, "caps-section-collapsed.png")
-
-	if err := tt.Click("技能"); err != nil {
-		t.Fatalf("再点技能类目失败: %v", err)
-	}
-	tt.Advance(150 * time.Millisecond)
-	tt.Frame()
+	clickCapsTab(t, tt, "技能")
 	if _, ok := tt.Find("GitHub Trending"); !ok {
-		t.Fatalf("再点一次应展开技能\n文本: %v", tt.Texts())
+		t.Fatalf("技能标签应列出技能\n文本: %v", tt.Texts())
+	}
+	if tt.HasText("read_file") || tt.HasText("fs-local") {
+		t.Fatalf("技能标签不应混入工具或插件: %v", tt.Texts())
+	}
+	shot(t, tt, "caps-tabs-skills.png")
+
+	clickCapsTab(t, tt, "插件")
+	if _, ok := tt.Find("fs-local"); !ok {
+		t.Fatalf("插件标签应列出插件\n文本: %v", tt.Texts())
+	}
+	if tt.HasText("GitHub Trending") {
+		t.Fatal("切到插件标签后不应还显示技能")
+	}
+
+	clickCapsTab(t, tt, "工具")
+	if _, ok := tt.Find("read_file"); !ok {
+		t.Fatalf("切回工具标签应恢复工具列表\n文本: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("能力"); !ok {
+		t.Fatal("切换标签不应让能力抽屉标题消失")
 	}
 }
 
@@ -230,6 +261,7 @@ func TestCapsSidebarUnknownWithoutAgent(t *testing.T) {
 	if !tt.HasText("机器人没报告能力") {
 		t.Fatalf("应说明为什么是未知\n文本: %v", tt.Texts())
 	}
+	clickCapsTab(t, tt, "技能")
 	if _, ok := tt.Find("天气查询"); !ok {
 		t.Fatalf("技能来自工作区,离线时也应列出\n文本: %v", tt.Texts())
 	}
@@ -300,8 +332,8 @@ func TestCapsDrawerToolDetail(t *testing.T) {
 		t.Fatalf("返回能力列表失败: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("read_file") || !tt.HasText("GitHub Trending") {
-		t.Fatalf("返回后应恢复工具/技能列表: %v", tt.Texts())
+	if !tt.HasText("read_file") || !tt.HasText("skill_list") {
+		t.Fatalf("返回后应恢复工具列表: %v", tt.Texts())
 	}
 }
 
@@ -309,6 +341,7 @@ func TestCapsDrawerToolDetail(t *testing.T) {
 func TestCapsDrawerSkillDetail(t *testing.T) {
 	_, tt := capsApp(t)
 	expandCaps(t, tt)
+	clickCapsTab(t, tt, "技能")
 	if err := tt.Click("查看 GitHub Trending 明细"); err != nil {
 		t.Fatalf("点技能明细失败: %v", err)
 	}
@@ -325,6 +358,7 @@ func TestCapsDrawerSkillDetail(t *testing.T) {
 func TestCapsDrawerPluginDetail(t *testing.T) {
 	_, tt := capsApp(t)
 	expandCaps(t, tt)
+	clickCapsTab(t, tt, "插件")
 	if err := tt.Click("查看 fs-local 明细"); err != nil {
 		t.Fatalf("点插件明细失败: %v", err)
 	}

@@ -332,3 +332,17 @@ cd ada_t;    go test ./...
 ![常规设置页·外观与输入](images/settings-search-appearance.png)
 ![常规设置页·leader 监听](images/settings-search-team-watch.png)
 ![常规设置页·搜索主题色](images/settings-search-result.png)
+
+## 10. 追加（2026-12-17）：能力抽屉抬高 + 工具/技能/插件标签页
+
+- 能力抽屉顶部从 `TitleBarHeight + chatHeaderHeight` 抬到 `TitleBarHeight`，与右侧主区
+  页面顶对齐；展开时盖住对话标题栏的右半部分，用抽屉页头自己的「收起能力栏」按钮（原
+  「关闭能力抽屉」）或 Esc 关闭。页头去掉重复的「工具 · 技能 · 插件」副标题。
+- 原三个可折叠类目改成 `nav.Tabs` 方形下划线标签页（`工具` / `技能` / `插件`），
+  同一时间只渲染选中的一类；数量与说明图标改放在标签页内容顶部。`capsLists` /
+  `capsSection` / `capsSectionOpen` 的折叠状态一并删除，改由 `capsTab int` 记住选中的标签。
+- 明细页、返回能力列表、刷新/技能自检/新建技能、`panel.right` 插件卡保持不变。
+  `caps_test.go`、`skill_audit_ui_test.go` 的能力用例同步改为点标签页切换。
+
+![能力抽屉·工具标签](images/caps-tabs-tools.png)
+![能力抽屉·技能标签](images/caps-tabs-skills.png)

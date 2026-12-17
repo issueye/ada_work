@@ -245,8 +245,8 @@ type UI struct {
 	// capsOpen 是对话区右侧「能力」栏的展开状态；默认收起，把宽度让给对话，
 	// 开关在标题栏右上角，需要时再展开。
 	capsOpen bool
-	// capsLists 按类目(工具/技能/插件)保存明细的展开状态;默认都展开。
-	capsLists map[string]*bool
+	// capsTab 是能力抽屉里选中的标签页：0 工具、1 技能、2 插件。
+	capsTab int
 	// capsDetail 是能力抽屉当前打开的工具/技能/插件明细键；空串表示显示能力列表。
 	capsDetail string
 

@@ -20,7 +20,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
+	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
@@ -36,8 +36,8 @@ func (u *UI) capsAvailable() bool {
 	return u.botForSession(u.App.Current()) != nil || u.hasPluginSlot(plugin.SlotPanelRight)
 }
 
-// capsToggle 是标题栏右上角的抽屉开关。它总是画在整张对话卡的最右侧,
-// 打开时正好位于抽屉上方,关闭后也仍留在这里。
+// capsToggle 是标题栏右上角的抽屉开关。它画在整张对话卡的最右侧;抽屉展开时
+// 被抬高的抽屉盖住(用抽屉页头的「收起能力栏」关闭),收起后它仍留在这里。
 func (u *UI) capsToggle(c *mui.Context, tk *theme.Tokens) {
 	if !u.capsAvailable() {
 		return
@@ -61,9 +61,9 @@ func (u *UI) capsDrawer(c *mui.Context) {
 	}
 	tk := theme.TokensOf(c)
 	mui.Overlay(c, func() {
-		// 抽屉从对话标题栏下方展开:标题栏右上角的开关仍可点击(不需要先找到
-		// 抽屉自己的关闭按钮),也符合“侧栏从内容区滑出”的层级。
-		panel := mui.Box(c).Absolute().Top(TitleBarHeight + chatHeaderHeight).Right(0).Bottom(0).
+		// 抽屉从窗口标题栏下方就开始,和右侧主区页同高,不再等对话标题栏让出高度。
+		// 打开时盖住对话标题栏右侧的能力开关;抽屉自己的「收起能力栏」按钮在页头右侧。
+		panel := mui.Box(c).Absolute().Top(TitleBarHeight).Right(0).Bottom(0).
 			WidthPercent(50).MinWidth(420).MaxWidth(capsDrawerWidth).
 			Background(tk.BgElevated).TextColor(tk.Text).FontSize(tk.FontSize)
 		panel.OnClick(func() {}) // 吃掉面板空白处的点击,不让它落到主对话
@@ -95,12 +95,11 @@ func (u *UI) capsDrawerHeader(c *mui.Context, tk *theme.Tokens) {
 	mui.Row(c).Height(38).Shrink(0).Padding(spaceMD, spaceLG, spaceMD, space10).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 		mui.Icon(c, lucide.Boxes()).FontSize(14).TextColor(tk.TextSecondary)
 		mui.Text(c, "能力").FontSize(12).FontWeight(600).TextColor(tk.TextSecondary)
-		mui.Text(c, "工具 · 技能 · 插件").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		mui.Spacer(c)
 		u.sidebarIconButton(c, tk, lucide.RefreshCw(), "重新扫描技能", false, u.App.InvalidateSkills)
 		u.sidebarIconButton(c, tk, lucide.ShieldCheck(), "技能自检", false, u.openSkillAuditDialog)
 		u.sidebarIconButton(c, tk, lucide.Plus(), "新建技能", false, u.openSkillDialog)
-		if action.ActionIcon(c, lucide.X(), small("关闭能力抽屉")).Clicked() {
+		if action.ActionIcon(c, lucide.X(), small("收起能力栏")).Clicked() {
 			u.capsOpen = false
 			u.capsDetail = ""
 			c.Invalidate()
@@ -121,8 +120,26 @@ func (u *UI) capsDrawerBody(c *mui.Context, tk *theme.Tokens) {
 	})
 }
 
-// capsSections 是三个类目:工具与插件来自 agent 的 RPC hello 报告,
-// 技能来自工作区的扫描(见 app.SkillsForBot)。
+// capsTabSpec 是「工具 / 技能 / 插件」的一个标签页数据。
+type capsTabSpec struct {
+	label string
+	icon  *mui.SVG
+	count int
+	items []capItem
+	hint  string
+	empty string
+}
+
+// capsCountText 把能力数量翻成标签上的短文本；还没报告时保留「—」。
+func capsCountText(count int) string {
+	if count < 0 {
+		return "—"
+	}
+	return strconv.Itoa(count)
+}
+
+// capsSections 用标签页展示工具、技能与插件:工具与插件来自 agent 的 RPC hello
+// 报告，技能来自工作区的扫描(见 app.SkillsForBot)。一次只画选中的那一类。
 func (u *UI) capsSections(c *mui.Context, tk *theme.Tokens) {
 	bot := u.botForSession(u.App.Current())
 	if bot == nil {
@@ -134,18 +151,63 @@ func (u *UI) capsSections(c *mui.Context, tk *theme.Tokens) {
 	if bot.Caps != nil {
 		tools, plugins = len(bot.Caps.Tools), len(bot.Caps.Plugins)
 	}
-	u.capsSection(c, tk, "tools", "工具", lucide.Wrench(), tools,
-		toolCapItems(bot),
-		"agent 在 RPC hello 里报告的工具;机器人没启动时显示「—」",
-		"这个机器人还没有工具。")
-	u.capsSection(c, tk, "skills", "技能", lucide.Sparkles(), len(u.App.SkillsForBot(bot)),
-		skillItems(u.App.SkillsForBot(bot)),
-		"扫描工作区的 skills/、.ada/skills,以及组家目录与机器人家目录的 skills/;每个含 SKILL.md 的目录算一个",
-		"没有技能:工作区没有 skills/ 目录,或下面没有 SKILL.md。")
-	u.capsSection(c, tk, "plugins", "插件", lucide.Puzzle(), plugins,
-		pluginCapItems(bot),
-		"agent 进程装配的插件(fiber);机器人没启动时显示「—」",
-		"这个机器人没有装配插件。")
+	skills := u.App.SkillsForBot(bot)
+	tabs := []capsTabSpec{
+		{
+			label: "工具", icon: lucide.Wrench(), count: tools, items: toolCapItems(bot),
+			hint:  "agent 在 RPC hello 里报告的工具;机器人没启动时显示「—」",
+			empty: "这个机器人还没有工具。",
+		},
+		{
+			label: "技能", icon: lucide.Sparkles(), count: len(skills), items: skillItems(skills),
+			hint:  "扫描工作区的 skills/、.ada/skills,以及组家目录与机器人家目录的 skills/;每个含 SKILL.md 的目录算一个",
+			empty: "没有技能:工作区没有 skills/ 目录,或下面没有 SKILL.md。",
+		},
+		{
+			label: "插件", icon: lucide.Puzzle(), count: plugins, items: pluginCapItems(bot),
+			hint:  "agent 进程装配的插件(fiber);机器人没启动时显示「—」",
+			empty: "这个机器人没有装配插件。",
+		},
+	}
+	if u.capsTab < 0 || u.capsTab >= len(tabs) {
+		u.capsTab = 0
+	}
+	items := make([]nav.TabItem, 0, len(tabs))
+	for _, tab := range tabs {
+		items = append(items, nav.TabItem{Label: tab.label, Icon: tab.icon})
+	}
+	nav.Tabs(c, &u.capsTab, nav.TabsProps{
+		Variant: nav.TabsSquare, Size: theme.Small, Items: items,
+	}, func(i int) {
+		u.capsTabContent(c, tk, tabs[i])
+	})
+}
+
+// capsTabContent 画当前标签页：数量与说明、空态提示，或这一类的条目列表。
+func (u *UI) capsTabContent(c *mui.Context, tk *theme.Tokens, tab capsTabSpec) {
+	mui.Row(c).AlignItems(mui.Center).Gap(spaceSM).Children(func() {
+		count := capsCountText(tab.count)
+		if tab.count >= 0 {
+			count += " 个"
+		}
+		mui.Text(c, count).FontSize(fontCaption).TextColor(tk.TextTertiary)
+		if tab.hint != "" {
+			hintTip(c, tk, tab.hint)
+		}
+	})
+	switch {
+	case tab.count < 0:
+		// 没报告就是未知:说明为什么未知,而不是假装 0。
+		u.capsNote(c, tk, "机器人没报告能力:它没启动,或者对端不是 ada。")
+	case len(tab.items) == 0:
+		u.capsNote(c, tk, tab.empty)
+	default:
+		mui.Column(c).Gap(spaceLG).Padding(0, spaceXS, spaceMD, 0).Children(func() {
+			for _, it := range tab.items {
+				u.capsItem(c, tk, it)
+			}
+		})
+	}
 }
 
 // capItem 是一条能力列表项:点击右侧箭头可查看明细。
@@ -159,57 +221,6 @@ type capItem struct {
 	SkillScope string
 	HasMeta    bool
 	Locked     bool
-}
-
-// capsSection 是一个类目:标题行(图标、名字、数量)加一列明细。
-// 标题行本身是开关:点一下收起该类目的明细,再点展开。
-func (u *UI) capsSection(c *mui.Context, tk *theme.Tokens, key, label string, icon *mui.SVG, count int, items []capItem, hint, empty string) {
-	open := u.capsSectionOpen(key)
-	mui.Column(c).Gap(spaceMD).Children(func() {
-		head := mui.ButtonBase(c).Label(label).Row().FillWidth().Gap(spaceMD).AlignItems(mui.Center).
-			Padding(spaceXS, spaceSM, spaceXS, spaceXS).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
-		if head.Hovered() {
-			head.Background(tk.FillTertiary)
-		}
-		head.Children(func() {
-			mui.Icon(c, icon).FontSize(13).TextColor(tk.TextTertiary)
-			mui.Text(c, label).FontSize(12).FontWeight(600).TextColor(tk.TextSecondary)
-			mui.Spacer(c)
-			counter := "—"
-			if count >= 0 {
-				counter = strconv.Itoa(count)
-			}
-			display.Text(c, counter, display.TextProps{FontSize: fontCaption, Strong: count > 0})
-			// 没有明细可折时不给箭头:点了也不会有变化。
-			if len(items) > 0 {
-				chevron := mui.Icon(c, lucide.ChevronDown()).FontSize(12).TextColor(tk.TextTertiary)
-				if *open {
-					chevron.Rotate(180)
-				} else {
-					chevron.Rotate(0)
-				}
-			}
-		})
-		overlay.Tooltip(c, head, hint, overlay.TooltipProps{})
-		if len(items) > 0 && head.Clicked() {
-			*open = !*open
-		}
-		switch {
-		case count < 0:
-			// 没报告就是未知:说明为什么未知,而不是假装 0。
-			u.capsNote(c, tk, "机器人没报告能力:它没启动,或者对端不是 ada。")
-		case len(items) == 0:
-			u.capsNote(c, tk, empty)
-		case !*open:
-			// 收起:只留标题行与数量,不发灰也不占位。
-		default:
-			mui.Column(c).Gap(spaceLG).Padding(0, spaceXS, spaceMD, 0).Children(func() {
-				for _, it := range items {
-					u.capsItem(c, tk, it)
-				}
-			})
-		}
-	})
 }
 
 // capsItem 画一条能力:名字、说明与查看明细/锁定动作。
@@ -247,19 +258,6 @@ func (u *UI) capsItem(c *mui.Context, tk *theme.Tokens, it capItem) {
 // capsNote 是抽屉里的辅助说明。
 func (u *UI) capsNote(c *mui.Context, tk *theme.Tokens, text string) {
 	mui.Text(c, text).FontSize(fontCaption).LineHeight(1.45).TextColor(tk.TextTertiary)
-}
-
-// capsSectionOpen 返回某个类目的展开状态;类目默认展开，整抽屉由标题按钮打开后才展示。
-func (u *UI) capsSectionOpen(key string) *bool {
-	if u.capsLists == nil {
-		u.capsLists = map[string]*bool{}
-	}
-	if p, ok := u.capsLists[key]; ok {
-		return p
-	}
-	open := true
-	u.capsLists[key] = &open
-	return &open
 }
 
 // capsDetailView 在抽屉里显示一个工具/技能/插件的明细。返回按钮保留在
