@@ -599,6 +599,9 @@ func (s *Supervisor) bindRPC(r *instance) {
 	r.rpc.Handle("team.cancel", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTeamCancel(r, params)
 	})
+	r.rpc.Handle("team.stopSession", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamStopSession(r, params)
+	})
 }
 
 // rpcBotList 返回机器人只读列表;调用方由 sessionId 的绑定确定。

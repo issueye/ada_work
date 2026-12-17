@@ -15,7 +15,7 @@ version: 1.0.0
 3. **用数字 `botId` 派单**：从 `team_info` 的成员列表读取目标成员的**数字** `botId`；`team_assign` 的 `to` 只能填这个数字 ID，不能填名字、称呼或名字的序号。
 4. **写清可执行的 brief**：带上前一步返回的 `itemId`，并写清目标、输入、范围、禁止触碰的边界/写集、验收标准、要提交的证据。标题必填，说明要让没看过当前对话的成员也能独立执行。
 5. **持续监控**：用 `team_tasks` 看状态与耗时，用 `team_progress(taskId)` 看最新正文和最近工具；不要发完就等，也不要只凭“已完成”三个字判断。
-6. **及时纠偏**：发现偏离范围、遗漏验收、触碰禁止边界、长期无进展或工具连续失败时，立即用 `team_steer(taskId, level=hint 或 warning, message=...)` 指出事实、应恢复的边界、下一步和时限。提醒后仍不纠正，再升级为 `warning`，或 `team_cancel`/重派并登记 `issue`。
+6. **及时纠偏**：发现偏离范围、遗漏验收、触碰禁止边界、长期无进展或工具连续失败时，立即用 `team_steer(taskId, level=hint 或 warning, message=...)` 指出事实、应恢复的边界、下一步和时限。提醒后仍不纠正，再升级为 `warning`，或 `team_cancel`/重派并登记 `issue`。成员会话必须立刻停止时，用 `team_stop_session(botId, targetSessionId?, reason?)` 终止它当前正在生成的回合；如果它正在执行运行中的团队任务，任务会同时按取消收尾。
 7. **验收证据并更新状态**：用 `team_result(taskId)` 对照原任务说明和验收标准，核对实际改动、验证命令/结果、未验证项与风险。确认后把对应登记项用 `team_item_update` 更新到 `done`/`closed`；有缺口就保持未完成并明确返工差距。
 8. **汇总结果**：只报有证据的结论、交付物位置、实际验证、未解决问题与需要用户决定的事项。没有验证的内容不能写成“已完成”。
 
@@ -23,7 +23,7 @@ version: 1.0.0
 
 - 只读查看代码、日志、工作区状态和成员报告，用于判断任务范围、验收证据和是否需要纠偏。
 - 创建/更新需求与问题登记项，读写团队共享记忆里的稳定决定与约定（不写密钥）。
-- `team_assign`、`team_progress`、`team_steer`、`team_cancel`、`team_result`、`team_tasks` 等团队协作工具。
+- `team_assign`、`team_progress`、`team_steer`、`team_cancel`、`team_stop_session`、`team_result`、`team_tasks` 等团队协作工具：只有 leader 能停止成员会话；省略 `targetSessionId` 时停该成员最近更新的正在生成会话，不能停自己。
 - 在需求确实变化时先更新登记项和验收标准，再决定重派或调整任务；有依赖就串行，相互独立才并行。
 - 对无法自行决定的阻塞向用户说明缺什么、需要谁决定，不默默扩大范围。
 

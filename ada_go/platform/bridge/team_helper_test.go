@@ -153,6 +153,13 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 		}
 	case "team.cancel":
 		payload = map[string]any{"id": params["taskId"], "status": "canceled"}
+	case "team.stopSession":
+		payload = map[string]any{
+			"botId": params["botId"], "botName": "小B", "sessionId": 42, "title": "登录页排查",
+		}
+		if sid, ok := params["targetSessionId"]; ok {
+			payload.(map[string]any)["sessionId"] = sid
+		}
 	default:
 		payload = map[string]any{}
 	}
@@ -483,6 +490,42 @@ func TestTSTeamHelperLeaderSteering(t *testing.T) {
 	}
 	if bad := callTeam(t, reg, "team_steer", map[string]any{"taskId": 9, "level": "fatal", "message": "x"}); bad.Status != seamtools.StatusError || fake.calls != calls {
 		t.Fatalf("非法 level 应在工具侧拒绝: %+v", bad)
+	}
+}
+
+// TestTSTeamHelperStopSession 守住 leader 的 team_stop_session：必须给数字 botId，
+// 可选 targetSessionId/reason 原样透传，返回结果便于模型确认停了哪条会话。
+func TestTSTeamHelperStopSession(t *testing.T) {
+	fake := &fakeTeamHost{caps: rpc.Capabilities{Extensions: []string{"team"}}}
+	reg := mountTeamHelper(t, fake)
+
+	res := callTeam(t, reg, "team_stop_session", map[string]any{
+		"botId": 2, "targetSessionId": 42, "reason": "卡住不动了",
+	})
+	text := teamText(res)
+	if res.Status != seamtools.StatusOK || fake.method != "team.stopSession" ||
+		fake.params["botId"] != float64(2) || fake.params["targetSessionId"] != float64(42) ||
+		fake.params["reason"] != "卡住不动了" ||
+		!strings.Contains(text, "已停止 小B 的会话 #42") || !strings.Contains(text, "登录页排查") {
+		t.Fatalf("team_stop_session 结果或参数不符: %+v %s %+v", res, text, fake.params)
+	}
+	// 省略 targetSessionId 时不发送空字段，由宿主选该成员当前正在生成的会话。
+	short := callTeam(t, reg, "team_stop_session", map[string]any{"botId": 2})
+	if short.Status != seamtools.StatusOK || fake.method != "team.stopSession" {
+		t.Fatalf("省略 targetSessionId 应仍可停止当前会话: %+v %s", short, teamText(short))
+	}
+	if _, ok := fake.params["targetSessionId"]; ok {
+		t.Fatalf("没有传 targetSessionId 时不应发送空字段: %+v", fake.params)
+	}
+	calls := fake.calls
+	if bad := callTeam(t, reg, "team_stop_session", map[string]any{}); bad.Status != seamtools.StatusError || fake.calls != calls {
+		t.Fatalf("缺少 botId 应在工具侧拒绝: %+v", bad)
+	}
+	if bad := callTeam(t, reg, "team_stop_session", map[string]any{"botId": 2, "targetSessionId": 0}); bad.Status != seamtools.StatusError || fake.calls != calls {
+		t.Fatalf("非法 targetSessionId 应在工具侧拒绝: %+v", bad)
+	}
+	if bad := callTeam(t, reg, "team_stop_session", map[string]any{"botId": "小B"}); bad.Status != seamtools.StatusError || fake.calls != calls {
+		t.Fatalf("botId 只能是数字，不能填名字: %+v", bad)
 	}
 }
 

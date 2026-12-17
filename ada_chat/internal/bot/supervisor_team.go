@@ -408,3 +408,37 @@ func (s *Supervisor) rpcTeamCancel(r *instance, params json.RawMessage) (any, er
 	}
 	return out, nil
 }
+
+// rpcTeamStopSession 是 leader 停止成员会话的入口。身份仍由调用方会话绑定决定：
+// 模型只能选本组成员和它的会话，不能借由参数伪造 leader 或跨组停止。
+func (s *Supervisor) rpcTeamStopSession(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID       string `json:"sessionId"`
+		BotID           int    `json:"botId"`
+		TargetSessionID int    `json:"targetSessionId,omitempty"`
+		Reason          string `json:"reason,omitempty"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || p.BotID <= 0 {
+		return nil, errors.New("team/stopSession 参数非法：需要 sessionId 与 botId")
+	}
+	botID, err := s.bindingBot(r, p.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	var out app.TeamSessionStopResult
+	var op error
+	if !s.app.OnUI(func() {
+		team := s.app.TeamOfBot(botID)
+		if team == nil {
+			op = errors.New("当前机器人不在项目组里")
+			return
+		}
+		out, op = s.app.TeamStopSession(team.ID, botID, p.BotID, p.TargetSessionID, p.Reason)
+	}) {
+		return nil, errors.New("界面线程未响应")
+	}
+	if op != nil {
+		return nil, op
+	}
+	return out, nil
+}

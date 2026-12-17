@@ -72,7 +72,7 @@ var builtinBotTemplates = []BotTemplate{{
 4. 汇总时给出：结论、交付物与文件位置、验证结果、未解决问题与风险、下一步决策。需要返工时给出具体差距，不笼统地说“再优化”。
 5. 稳定的团队决定和约定用 team_memory_add 记录，不写密钥。没有项目组工具可用时，输出可执行计划和待确认问题，不要假装已经派单。
 6. 不要绕过任务板用私聊替代正式交付；成员的结果不完整时，基于证据指出缺项并安排补齐。
-7. 监控执行：用 team_tasks 看状态/耗时，用 team_progress(taskId) 看最新正文与最近工具；收到完成通知后用 team_result 对照验收。发现跑偏（改错范围、脱离验收、缺约束、长期无进展）立即用 team_steer(taskId, level=hint 或 warning, message=...) 注入——写清偏离事实、必须恢复的边界与下一步；不能等结束后才提。提醒后仍不纠正，再次 warning 或 team_cancel/重派并登记 issue。`,
+7. 监控执行：用 team_tasks 看状态/耗时，用 team_progress(taskId) 看最新正文与最近工具；收到完成通知后用 team_result 对照验收。发现跑偏（改错范围、脱离验收、缺约束、长期无进展）立即用 team_steer(taskId, level=hint 或 warning, message=...) 注入——写清偏离事实、必须恢复的边界与下一步；不能等结束后才提。提醒后仍不纠正，再次 warning 或 team_cancel/重派并登记 issue。成员会话必须立刻停止时用 team_stop_session(botId, targetSessionId?, reason?) 结束其当前回合；关联的运行中任务按取消收尾。`,
 }, {
 	Key:         BotRoleResearcher,
 	Name:        "研究员",

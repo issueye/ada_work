@@ -7,6 +7,18 @@
 
 ## 未发布
 
+### 新增：leader 可停止成员机器人的会话
+
+- `team-helper` 新增 `team_stop_session(botId, targetSessionId?, reason?)`：仅本组 leader
+  可调用，立即停止成员机器人当前正在生成的会话回合（消息保留并标注「已停止生成」、
+  清空排队消息、通知引擎 cancel）；不能停止自己或跨组。`targetSessionId` 省略时选该成员
+  最近更新的、正在生成的会话。
+- 如果被停的会话正在执行 running 的团队任务，任务同时按 `canceled` 收尾：写入原因、
+  停任务进程、回收订阅、通知 leader，并派发该成员的下一个排队任务，不会留下永远 running
+  的幽灵任务。宿主 RPC `team.stopSession` 与 `team-helper` 的 TS schema 全链路校验。
+- 团队 preamble、`leader-responsibilities` / `project-delivery` 技能与团队文档同步；
+  新增 app / RPC / TS bridge 三层测试。
+
 ### 新增：Leader 职责与边界技能
 
 - 新增内置技能 `leader-responsibilities`（`ada_chat/internal/app/role_skills/leader-responsibilities/SKILL.md`），

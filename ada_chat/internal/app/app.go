@@ -1178,7 +1178,11 @@ func (a *App) elapsedSince(at time.Time) time.Duration {
 //
 // 删除会话/机器人前也走这条路径:先让 agent 停手、把消息标成已停止,撤销回来的
 // 会话才不会永远停在「生成中」。它只改给定会话,与当前选中哪条无关。
-func (a *App) stopTurn(s *Session) bool {
+func (a *App) stopTurn(s *Session) bool { return a.stopTurnWith(s, true) }
+
+// stopTurnWith 是 stopTurn 的内部实现；cancelEngine 为 false 表示调用方已经从
+// 另一条路径（如取消团队任务）通知过引擎，不再重复发送 cancel。
+func (a *App) stopTurnWith(s *Session, cancelEngine bool) bool {
 	if s == nil || len(s.Messages) == 0 {
 		return false
 	}
@@ -1186,7 +1190,7 @@ func (a *App) stopTurn(s *Session) bool {
 	if last.Role != RoleAssistant || !last.Streaming {
 		return false
 	}
-	if a.Engine != nil {
+	if cancelEngine && a.Engine != nil {
 		_ = a.Engine.Cancel(s.BotID, last.ID)
 	}
 	const note = "（已停止生成）"

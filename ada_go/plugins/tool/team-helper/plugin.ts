@@ -11,6 +11,7 @@ const ASSIGN_TOOL = "team_assign"
 const TASKS_TOOL = "team_tasks"
 const RESULT_TOOL = "team_result"
 const CANCEL_TOOL = "team_cancel"
+const STOP_SESSION_TOOL = "team_stop_session"
 const MEMORY_ADD = "team_memory_add"
 const MEMORY_SEARCH = "team_memory_search"
 const MEMORY_LIST = "team_memory_list"
@@ -84,6 +85,14 @@ type Task = {
   lastSteerAt?: string
 }
 type TaskList = { tasks?: Task[]; counts?: Record<string, number> }
+type StopSessionResult = {
+  botId?: number
+  botName?: string
+  sessionId?: number
+  title?: string
+  taskId?: number
+  taskStatus?: string
+}
 type TaskResult = { taskId?: number; status?: string; text?: string; nextOffset?: number; done?: boolean }
 type TeamItem = {
   id?: number
@@ -760,6 +769,59 @@ export function apply(ctx: Ctx): void {
         if (id <= 0) return failed("taskId 不能为空")
         const out = invoke("team.cancel", { taskId: id }) as Task
         return ok("已取消任务 #" + String(out.id || id) + "（" + String(out.status || "") + "）")
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: STOP_SESSION_TOOL,
+      summary: "leader 立即停止一个成员机器人当前正在生成的会话（保留上下文，终止当前回合；若正在执行团队任务，任务同时按取消收尾）",
+      input: {
+        type: "object",
+        required: ["botId"],
+        properties: {
+          botId: {
+            type: "integer",
+            minimum: 1,
+            description: "目标成员的数字 botId（从 team_info 的成员列表读取）；只能停其他成员，不能填名字",
+          },
+          targetSessionId: {
+            type: "integer",
+            minimum: 1,
+            description: "可选：要停止的成员会话 id；省略时停该成员最近更新的、正在生成的会话",
+          },
+          reason: {
+            type: "string",
+            maxLength: 500,
+            description: "可选：为什么停止；写入任务取消原因并随通知回传",
+          },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("停止成员会话失败", () => {
+        const botId = typeof args?.botId === "number" ? args.botId : 0
+        if (!Number.isInteger(botId) || botId <= 0) {
+          return failed("botId 必须是 team_info 中的成员数字 botId（正整数）；不接受名字")
+        }
+        const params: any = { botId }
+        const rawSession = args?.targetSessionId
+        if (rawSession !== undefined && rawSession !== null) {
+          if (typeof rawSession !== "number" || !Number.isInteger(rawSession) || rawSession <= 0) {
+            return failed("targetSessionId 必须是正整数")
+          }
+          params.targetSessionId = rawSession
+        }
+        const reason = str(args?.reason).trim()
+        if (reason !== "") params.reason = reason
+        const out = invoke("team.stopSession", params) as StopSessionResult
+        const who = out.botName || ("bot " + String(out.botId || botId))
+        let text = "已停止 " + who + " 的会话 #" + String(out.sessionId || params.targetSessionId || "") +
+          (out.title ? "「" + out.title + "」" : "") + "：当前回合已终止。"
+        if (out.taskId) {
+          text += "\n关联任务 #" + String(out.taskId) + " 已按取消收尾；用 team_tasks / team_progress 确认后续。"
+        }
+        return ok(text)
       }),
   )
 

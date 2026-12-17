@@ -996,6 +996,7 @@ Tasks []*TeamTask `json:"tasks,omitempty"`
 | `team_result` | 读任务结果（可分页） | `taskId`、`offset`、`maxChars` |
 | `team_wait` | 等一批任务 | `taskIds`（空=全部进行中）、`timeoutSeconds` |
 | `team_cancel` | 取消任务 | `taskId` |
+| `team_stop_session` | leader 停止成员正在生成的会话当前回合（关联 running 任务同时 canceled） | `botId`、可选 `targetSessionId`、`reason` |
 | `team_memory_add` | 写团队记忆 | `text`、`tags`、`pinned` |
 | `team_memory_search` | 搜团队记忆 | `query`、`limit` |
 | `team_memory_list` | 列团队记忆 | `limit` |

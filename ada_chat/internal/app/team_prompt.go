@@ -53,6 +53,7 @@ func (a *App) teamPreamble(s *Session) string {
 		sb.WriteString("- 再按登记项指派：team_assign 必须填 itemId，to 必须填 team_info 里的成员数字 botId（不能填名字），并在 brief 中写明目标、范围、禁止边界/写集、验收证据。未登记不要直接派任务；交付后用 team_item_update 更新状态。\n")
 		sb.WriteString("- 持续监控：team_tasks 看状态/耗时，team_progress(taskId) 看最新正文与最近工具；收到完成通知后用 team_result 对照原验收标准，不能只看“已完成”。\n")
 		sb.WriteString("- 发现任务跑偏（改错范围、脱离验收、缺约束、长期无进展）立即 team_steer(taskId, level=hint 或 warning, message=...)：指出偏离事实、必须恢复的边界与下一步。不能等结束后才提；提醒后仍不改，再次警告或 team_cancel/重派并登记 issue。\n")
+		sb.WriteString("- 成员会话必须立刻停止时，用 team_stop_session(botId, targetSessionId?, reason?) 结束它当前正在生成的回合；关联的运行中任务按取消收尾。此工具仅 leader 可用，不能停自己。\n")
 		sb.WriteString("- team_assign 默认立即返回；一次发多个是并行，只有确实需要同步结果时才用 wait:true。汇总只报结论、文件、验证与风险。\n")
 		sb.WriteString("- 指派前看 team_info 的「可复用会话」：有明显连续上下文的跟进任务可给 team_assign 传 reuseSessionId 复用成员旧会话；独立任务省略它，新开任务会话。\n")
 	} else {

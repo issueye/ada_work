@@ -41,6 +41,7 @@
 | `team_tasks` | 项目组成员 | 状态（queued/running/done/failed/timeout/canceled）、耗时、已纠偏次数 |
 | `team_progress(taskId)` | 只读，项目组成员 | 状态、实时耗时、`idleSeconds`、最新助手正文（可能仍在生成）、最近 5 个工具与状态/参数摘要、`steerCount`/`lastSteerAt`；超过 60 秒无活动会提醒“留意是否卡住或跑偏” |
 | `team_steer(taskId, level, message)` | **仅 leader** | 注入 `hint`（提示）或 `warning`（正式警告）到 running 任务当前回合；排队或已结束的任务拒绝 |
+| `team_stop_session(botId, targetSessionId?, reason?)` | **仅 leader** | 立即停止成员正在生成的会话当前回合；省略 `targetSessionId` 时停该成员最近更新的正在生成会话；关联 running 任务同时按 canceled 收尾。不能停自己 |
 
 ### 什么时候判为跑偏
 
@@ -78,5 +79,9 @@
   计数、非运行/非法 level/空消息拒绝、注入失败不计数、进度里的正文/工具/空闲/纠偏计数。
 - `internal/bot/team_steer_rpc_test.go`：`team.progress` 与 `team.steer` 的 RPC 链路及
   非 leader 拒绝。
+- `internal/app/team_session_stop_test.go` / `internal/bot/team_stop_session_test.go`：
+  leader 停止成员会话当前回合、关联任务取消收尾、排队清理、权限与目标校验，以及
+  `team.stopSession` RPC；`ada_go/platform/bridge` 的 `TestTSTeamHelperStopSession`
+  守住 TS 参数 schema 与透传。
 - `ada_go/platform/bridge` 的 `TestTSTeamHelperLeaderSteering`：TS 工具参数透传、缺省 level、
   空消息/非法 level 在插件侧拒绝。

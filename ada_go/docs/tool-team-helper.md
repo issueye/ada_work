@@ -26,6 +26,7 @@
 | `team_result` | 读取任务结果（可分段） | `team.result` |
 | `team_cancel` | 取消任务（leader 或执行者） | `team.cancel` |
 | `team_steer` | leader 向正在执行的任务注入提示（`hint`）或正式警告（`warning`） | `team.steer` |
+| `team_stop_session` | leader 立即停止成员正在生成的会话当前回合（关联运行中任务同时取消收尾） | `team.stopSession` |
 | `team_memory_add` | 写一条团队记忆；支持 `tags` / `pinned` / 幂等 `key` | `team.memory.add` |
 | `team_memory_search` | 搜索团队记忆（正文/标签子串） | `team.memory.search` |
 | `team_memory_list` | 列出团队记忆（固定/最近优先） | `team.memory.list` |
@@ -88,6 +89,12 @@ project-delivery 技能都写明了这条边界（详见
   不支持）不会增加 `SteerCount`，leader 可用 `team_progress` 确认状态后重试或取消重派。
 - 提醒后用 `team_progress` 确认是否纠正；仍不纠正再次 `warning`，必要时
   `team_cancel` 后重派，并 `team_item_add(kind="issue")` 登记偏离问题。不要等结束后才提出。
+- `team_stop_session(botId, targetSessionId?, reason?)` 是 leader 的强制停止入口：只允许
+  本组 leader 停止其他成员的会话（不能停自己或跨组）。`botId` 必须是 `team_info` 里的数字
+  成员 id；`targetSessionId` 省略时选该成员最近更新的、正在生成的会话。停止会把当前回合的
+  消息标为「已停止生成」、清空排队消息并通知引擎 cancel；若这条会话正在执行 running 团队
+  任务，则任务按 canceled 收尾（原因写入 `TeamTask.Error`，停任务进程、回收订阅、通知 leader，
+  并继续派发该成员的下一个排队任务），不会留下永远 running 的幽灵任务。
 
 - `team_assign` 由 leader 调用；目标必须是同一项目组其他成员的数字 `botId`；
 - 默认每个任务新开托管任务会话；`reuseSessionId` 选中目标成员的一条已有会话时，
@@ -138,5 +145,6 @@ go run ./cmd/ada plan --preset examples/rpc/rpc.preset.json
 测试覆盖：扩展缺失拒绝、`team_info` 文案（含登记统计与数字 botId 提示）、需求/问题 add/list/update 与字段校验、
 `team_assign` 的 `to` schema 为 integer 且名字被拒绝、必须带 `itemId`、`reuseSessionId` 可选且参数透传、`team_info` 列出可复用会话、
 `team_progress` 实时片段/工具展示、
-`team_steer` 的 hint/warning 与空参数/非法 level 拒绝、`team_tasks`/`team_result`/`team_cancel` 参数透传、
+`team_steer` 的 hint/warning 与空参数/非法 level 拒绝、`team_stop_session` 的必填数字 botId /
+可选 targetSessionId 与 reason 透传、`team_tasks`/`team_result`/`team_cancel` 参数透传、
 记忆 add/search/list/forget、空参数错误、宿主方法调用次数。
