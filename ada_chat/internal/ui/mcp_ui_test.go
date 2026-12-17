@@ -1,7 +1,7 @@
 package ui_test
 
-// MCP 管理页由内置 UI 插件画在 dialog.layer 上;这里只验证宿主能把它
-// 打开、占满 70% 宽高,并渲染出测试/启停入口。
+// MCP 管理页由内置 UI 插件画在 page.main 上;这里验证宿主能把整页打开、
+// 页头/返回栏就位,并渲染出测试/启停入口,保存后留在整页。
 
 import (
 	"encoding/json"
@@ -18,7 +18,7 @@ import (
 	"ada_chat/internal/ui"
 )
 
-func TestMCPModalLayout(t *testing.T) {
+func TestMCPPageLayout(t *testing.T) {
 	dir := t.TempDir()
 	probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -80,6 +80,9 @@ func TestMCPModalLayout(t *testing.T) {
 	waitText(t, tt, "adago_design")
 	waitText(t, tt, "测试")
 	waitText(t, tt, "停用")
+	if !tt.HasText("← 返回对话") || tt.HasText("本机运行") {
+		t.Fatalf("MCP 应以整页接管主区: %v", tt.Texts())
+	}
 	// 测试连接走 host.mcp.test 临时探测一次真实 MCP;只读，不写配置。
 	if err := tt.Click("测试"); err != nil {
 		t.Fatal(err)
@@ -96,7 +99,7 @@ func TestMCPModalLayout(t *testing.T) {
 	if !tt.HasText("1 个工具") {
 		t.Fatalf("连接结果没有工具数: %v", tt.Texts())
 	}
-	shot(t, tt, "mcp-modal.png")
+	shot(t, tt, "mcp-page.png")
 
 	// 停用第一台 server 后保存:页面出现「已停用」,写回文件 enabled=false。
 	if err := tt.Click("停用"); err != nil {

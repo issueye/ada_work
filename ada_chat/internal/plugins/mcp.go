@@ -1,6 +1,6 @@
 package plugins
 
-// 内置 MCP 管理插件:它自己画一扇独立的「MCP 服务器」模态弹窗,
+// 内置 MCP 管理插件:它以 page.main 整页的形式管理「MCP 服务器」,
 // 列表/新增/删除与开关都在组件里,数据落在当前机器人工作区的 .ada/mcp.json。
 // agent 侧的 provider/mcp-client 默认读同一个文件,因此桌面改完、重启机器人进程即可生效。
 

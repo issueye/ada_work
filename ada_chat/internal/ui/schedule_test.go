@@ -1,7 +1,7 @@
 package ui_test
 
-// 定时任务的管理面板由内置 UI 插件 chat-schedule 渲染(弹窗、列表、新建表单都在
-// ScheduleCard.aui);宿主只提供用户区入口与 host.schedule.* 数据服务。
+// 定时任务的管理界面是 page.main 整页:从左侧插件抽屉点「定时任务」进入,
+// 列表与新建表单都在 ScheduleCard.aui;宿主提供页头/返回栏与 host.schedule.* 数据服务。
 //
 // 这组用例是「内置插件也走插件路径」的回归:新增/启停/删除都必须落到共享清单
 // (.ada/schedules.json),而那个文件同时也是 agent 的 schedule-helper 读写的那一份。
@@ -38,7 +38,7 @@ func scheduleApp(t *testing.T) (*app.App, *ui.UI, *mui.Tester, string) {
 	return a, u, tt, ws
 }
 
-// openScheduleDialog 从侧栏底部的插件面板打开定时任务面板;面板由插件画,
+// openScheduleDialog 从侧栏底部的插件面板打开定时任务整页(沿用旧 helper 名);面板由插件画,
 // 要等它渲染出来。
 func openScheduleDialog(t *testing.T, tt *mui.Tester) {
 	t.Helper()
@@ -46,8 +46,8 @@ func openScheduleDialog(t *testing.T, tt *mui.Tester) {
 	waitText(t, tt, "新建任务")
 }
 
-// TestSchedulePluginDialog 守住「定时任务面板由内置插件 chat-schedule 渲染」:
-// 入口在用户区,面板内容(标题/说明/清单路径/空态/新建区)都由 ScheduleCard.aui 画。
+// TestSchedulePluginDialog 守住「定时任务是 page.main 整页」:
+// 宿主画页头与返回栏,页面内容(清单路径/刷新/空态/新建区)由 ScheduleCard.aui 画。
 //
 // 这里**不模拟键盘填表**:.aui 的 TextInput 在 mygo tester 里没有可寻址的
 // label/placeholder,只能按标签名找控件;而新增/启停/删除这些写路径已经在
@@ -62,6 +62,15 @@ func TestSchedulePluginDialog(t *testing.T) {
 			t.Fatalf("面板缺少 %q", want)
 		}
 	}
+	if !tt.HasText("← 返回对话") || !tt.HasText("刷新") {
+		t.Fatalf("定时任务整页应有宿主返回栏与刷新入口: %v", tt.Texts())
+	}
+	if tt.HasText("本机运行") {
+		t.Fatal("定时任务整页接管主区后不应再画对话输入框")
+	}
+	if tt.HasText("新增服务器") {
+		t.Fatal("打开定时任务整页时不应把同样声明 page.main 的 MCP 页也画出来")
+	}
 	// 面板要显示当前机器人的清单路径:用户才能确认自己改的是哪个工作区。
 	if !tt.HasText(a.SchedulePath(1)) {
 		t.Fatalf("面板应显示清单路径")
@@ -71,6 +80,7 @@ func TestSchedulePluginDialog(t *testing.T) {
 	if list := a.Schedules(1); len(list) != 0 {
 		t.Fatalf("只是打开面板,不应新增任务: %+v", list)
 	}
+	shot(t, tt, "schedule-page.png")
 }
 
 // TestSchedulePanelCloseAfterMenuOpen 守住「从插件面板打开后,点一次关闭就生效」。
@@ -89,9 +99,10 @@ func TestSchedulePanelCloseAfterMenuOpen(t *testing.T) {
 		t.Fatal("打开插件后插件面板应已收起")
 	}
 
-	// 关闭也归插件:右上角 × 与 Esc 都关掉它自己画的弹窗。
-	if err := tt.Click("×"); err != nil {
-		t.Fatalf("点关闭 × 失败: %v", err)
+	// 返回对话:宿主收回 page.main,插件内容消失、对话输入框回来。
+	if err := tt.Click("← 返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	waitNoText(t, tt, "新建任务")
+	waitText(t, tt, "本机运行")
 }

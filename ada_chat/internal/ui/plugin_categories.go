@@ -1,0 +1,97 @@
+package ui
+
+// 插件的展示分类。
+//
+// 分类是宿主展示层的归类,不改变插件契约(plugin.json 仍只有 id/name/slots/caps)。
+// 插件抽屉与插件列表页共用这一张表:同一个插件在两处落在同一组。
+// 未登记的第三方/新插件归入「其他」,不会因为没填分类就消失。
+
+import (
+	"github.com/issueye/ada_t"
+)
+
+// pluginCategory 是一个展示分组。
+type pluginCategory struct {
+	Key   string
+	Label string
+	Order int
+}
+
+var (
+	pluginCategoryAssist      = pluginCategory{"assist", "对话与任务", 10}
+	pluginCategoryAutomation  = pluginCategory{"automation", "集成与自动化", 20}
+	pluginCategoryDiagnostics = pluginCategory{"diagnostics", "运行与诊断", 30}
+	pluginCategoryOther       = pluginCategory{"other", "其他", 90}
+
+	// pluginCategoryOrder 是分组展示顺序。
+	pluginCategoryOrder = []pluginCategory{
+		pluginCategoryAssist, pluginCategoryAutomation, pluginCategoryDiagnostics, pluginCategoryOther,
+	}
+)
+
+// pluginCategoryID 把内置插件分到各自的类别。
+func pluginCategoryOf(id string) pluginCategory {
+	switch id {
+	case "todo-panel", // 任务面板(对话内浮窗)
+		"task-helper",      // 任务进度
+		"ask-helper",       // 提问与通知
+		"review-panel",     // 回顾浮窗
+		"review-row",       // 回顾行
+		"team-watch-panel": // leader 监听浮窗
+		return pluginCategoryAssist
+	case "schedule-helper", // 定时任务
+		"mcp-client",      // MCP 服务器管理
+		"workflow-helper": // 流程编排
+		return pluginCategoryAutomation
+	case "session-stats", // 上下文/缓存用量
+		"bus-panel",  // 消息总线诊断
+		"bus-helper": // 总线助手
+		return pluginCategoryDiagnostics
+	default:
+		return pluginCategoryOther
+	}
+}
+
+// pluginTrayGroup 是插件抽屉里的一个分组(标题 + 图标列表)。
+type pluginTrayGroup struct {
+	Category pluginCategory
+	Plugins  []adat.PluginInfo
+}
+
+// groupTrayPlugins 按分类聚合已装载插件;保留输入在组内的相对顺序。
+func groupTrayPlugins(list []adat.PluginInfo) []pluginTrayGroup {
+	buckets := make(map[string][]adat.PluginInfo, len(pluginCategoryOrder))
+	for _, p := range list {
+		c := pluginCategoryOf(p.ID)
+		buckets[c.Key] = append(buckets[c.Key], p)
+	}
+	out := make([]pluginTrayGroup, 0, len(pluginCategoryOrder))
+	for _, c := range pluginCategoryOrder {
+		if items := buckets[c.Key]; len(items) > 0 {
+			out = append(out, pluginTrayGroup{Category: c, Plugins: items})
+		}
+	}
+	return out
+}
+
+// pluginRowGroup 是插件列表页里的一个分组。
+type pluginRowGroup struct {
+	Category pluginCategory
+	Rows     []pluginRow
+}
+
+// groupPluginRows 按同一张分类表聚合插件列表行。
+func groupPluginRows(rows []pluginRow) []pluginRowGroup {
+	buckets := make(map[string][]pluginRow, len(pluginCategoryOrder))
+	for _, r := range rows {
+		c := pluginCategoryOf(r.ID)
+		buckets[c.Key] = append(buckets[c.Key], r)
+	}
+	out := make([]pluginRowGroup, 0, len(pluginCategoryOrder))
+	for _, c := range pluginCategoryOrder {
+		if items := buckets[c.Key]; len(items) > 0 {
+			out = append(out, pluginRowGroup{Category: c, Rows: items})
+		}
+	}
+	return out
+}

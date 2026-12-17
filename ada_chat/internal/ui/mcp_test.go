@@ -1,7 +1,7 @@
 package ui_test
 
-// MCP 管理是独立弹窗:入口在左下角用户区,内容由内置 UI 插件(chat-mcp)渲染,
-// 数据来自 host.mcp.get,保存走 host.mcp.save;常规设置里不再出现 MCP。
+// MCP 管理是 page.main 整页:从左侧插件抽屉点「mcp-client」进入,宿主画页头与
+// 返回栏,内容由内置 UI 插件渲染,数据来自 host.mcp.get,保存走 host.mcp.save。
 
 import (
 	"encoding/json"
@@ -38,16 +38,17 @@ func mcpApp(t *testing.T) (*app.App, string) {
 	return a, dir
 }
 
-// openMCPDialog 从侧栏底部的插件面板打开 MCP 弹窗。弹窗由插件自己画,
-// 宿主只发一次 open 事件,所以要等插件把第一帧渲染出来。
+// openMCPDialog 从侧栏底部的插件面板打开 MCP 整页(沿用旧 helper 名减少改动),
+// 插件页组件挂载后要等首帧把服务器与新增表单渲染出来。
 func openMCPDialog(t *testing.T, tt *mui.Tester) {
 	t.Helper()
 	openPluginFromTray(t, tt, "mcp-client")
 	waitText(t, tt, "新增服务器")
 }
 
-// TestMCPManagerIndependent 守住「MCP 单独一个管理弹窗」:
-// 常规设置里不再有 MCP 配置,入口在用户区,内容由插件渲染。
+// TestMCPManagerIndependent 守住「MCP 是独立整页」:
+// 常规设置里不再有 MCP 配置;插件抽屉点图标后插件通过 page.main 接管主区,
+// 有宿主页头/返回栏,不再画遮罩弹窗,也不再有插件自绘的关闭 ×。
 func TestMCPManagerIndependent(t *testing.T) {
 	a, _ := mcpApp(t)
 	h := todoHost(t, a)
@@ -82,26 +83,42 @@ func TestMCPManagerIndependent(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 
-	// 独立弹窗:标题、路径、列表、新增区都由 chat-mcp 插件画出来。
+	// 独立整页:宿主提供页头「MCP 服务器」与返回入口,插件画路径、列表、新增区。
 	openMCPDialog(t, tt)
-	for _, want := range []string{"MCP 服务器", "filesystem", "新增服务器", "保存",
-		"保存后重启机器人进程生效;token 用 ${VAR} 占位,不要写进这里。"} {
+	for _, want := range []string{"MCP 服务器", "filesystem", "新增服务器", "添加", "刷新", "保存"} {
 		waitText(t, tt, want)
+	}
+	if !tt.HasText("← 返回对话") {
+		t.Fatal("MCP 整页应有宿主提供的返回栏")
+	}
+	if tt.HasText("本机运行") {
+		t.Fatal("MCP 整页接管主区后不应再画对话输入框")
+	}
+	if tt.HasText("新建任务") {
+		t.Fatal("打开 MCP 整页时不应把同样声明 page.main 的定时任务页也画出来")
+	}
+	if _, ok := tt.Find("取消"); ok {
+		t.Fatal("整页不再有弹窗式的取消按钮")
 	}
 	shot(t, tt, "mcp-manager.png")
 
-	// 关闭也归插件:右上角 × 与 Esc 都关掉它自己画的弹窗。
-	if err := tt.Click("×"); err != nil {
-		t.Fatalf("点关闭 × 失败: %v", err)
+	// 返回对话由宿主的「← 返回对话」收回整页,插件内容消失、对话输入框回来。
+	if err := tt.Click("← 返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	waitNoText(t, tt, "新增服务器")
+	waitText(t, tt, "本机运行")
+	if h.PageOwner() != "" {
+		t.Fatalf("返回后 page.main 应空闲,实际 %q", h.PageOwner())
+	}
+	// 再次进入仍能打开(组件实例复用后靠 open 事件重新读取配置)。
 	openMCPDialog(t, tt)
-	tt.Key(0, mui.KeyEscape)
-	tt.Frame()
-	waitNoText(t, tt, "新增服务器")
+	if h.PageOwner() != "mcp-client" {
+		t.Fatalf("再次进入后 page.main 应归 mcp-client,实际 %q", h.PageOwner())
+	}
 }
 
-// TestMCPManagerAddAndSave 走一遍弹窗里的操作:填名称/命令/参数 → 添加 → 保存,
+// TestMCPManagerAddAndSave 走一遍整页里的操作:填名称/命令/参数 → 添加 → 保存,
 // 确认 host.mcp.save 真的把新 server 写进 .ada/mcp.json。
 func TestMCPManagerAddAndSave(t *testing.T) {
 	a, _ := mcpApp(t)
@@ -149,7 +166,10 @@ func TestMCPManagerAddAndSave(t *testing.T) {
 	}
 	tt.Frame()
 	waitText(t, tt, "MCP 配置已保存,重启机器人进程生效")
-	waitNoText(t, tt, "新增服务器")
+	// 保存后留在整页继续编辑,不再像弹窗那样自动关闭。
+	if !tt.HasText("新增服务器") || !tt.HasText("← 返回对话") {
+		t.Fatalf("保存后应仍停留在 MCP 整页: %v", tt.Texts())
+	}
 
 	raw, err := os.ReadFile(a.BotMCPFile(1))
 	if err != nil {

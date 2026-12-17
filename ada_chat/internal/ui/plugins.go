@@ -44,8 +44,10 @@ func (u *UI) pluginPage(c *mui.Context) bool {
 	tk := theme.TokensOf(c)
 	u.pageFrame(c, tk, func() {
 		// 返回栏只属于宿主:它不依赖插件是否记得画退出按钮。
+		title, icon := u.pluginPageIdentity(owner)
 		u.pageHeader(c, tk, pageHeaderSpec{
-			Title: owner,
+			Icon:  icon,
+			Title: title,
 			Actions: func() {
 				if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 					u.Plugins.ClosePage()
@@ -59,6 +61,31 @@ func (u *UI) pluginPage(c *mui.Context) bool {
 		})
 	})
 	return true
+}
+
+// pluginPageIdentity 给整页插件一个友好页头:优先用 page.main 贡献声明的 title,
+// 否则用插件清单 name,最后回落 id;图标与插件抽屉同一套语义图标。
+func (u *UI) pluginPageIdentity(owner string) (string, *mui.SVG) {
+	title, name := owner, owner
+	if u.Plugins != nil {
+		for _, p := range u.Plugins.Plugins() {
+			if p.ID != owner {
+				continue
+			}
+			if p.Name != "" {
+				name = p.Name
+			}
+			title = name
+			for _, s := range p.Slots {
+				if s.Slot == plugins.SlotPageMain && s.Title != "" {
+					title = s.Title
+					break
+				}
+			}
+			break
+		}
+	}
+	return title, pluginGlyph(owner, name)
 }
 
 // pluginDrawer 画占用 drawer.right 的插件的抽屉。

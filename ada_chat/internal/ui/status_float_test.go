@@ -51,11 +51,16 @@ func TestReviewPanelShowsEnabledAndLatestResult(t *testing.T) {
 		&app.Capabilities{Plugins: []string{"fs-local", "retrospect"}},
 		&app.ReviewInfo{Action: "remember", Written: 2, SkillsWritten: 1,
 			Reason: "有可复用步骤", Kinds: []string{"反思"}})
-	waitText(t, tt, "已开启 · 记住 2 条 · 生成 1 个技能 · 反思")
-	if err := tt.Click("回顾"); err != nil {
-		t.Fatalf("点回顾浮窗标题展开失败: %v", err)
+	// 收起时停靠在右侧,只显示一枚图标:状态/统计文字不常驻。
+	settleOverlay(tt)
+	if tt.HasText("已开启 · 记住 2 条 · 生成 1 个技能 · 反思") || countText(tt, "回顾") != 0 {
+		t.Fatalf("回顾浮窗收起时不应显示文字(只留靠右图标): %v", tt.Texts())
 	}
-	tt.Frame()
+	shot(t, tt, "review-panel-collapsed.png")
+	if err := clickDock(tt, 0); err != nil {
+		t.Fatalf("点回顾停靠图标展开失败: %v", err)
+	}
+	waitText(t, tt, "已开启 · 记住 2 条 · 生成 1 个技能 · 反思")
 	waitText(t, tt, "最近一次回顾：记住 2 条 · 生成 1 个技能 · 反思")
 	if !tt.HasText("有可复用步骤") {
 		t.Fatal("展开后应显示最近一次回顾的理由")
@@ -67,6 +72,15 @@ func TestReviewPanelShowsEnabledAndLatestResult(t *testing.T) {
 	h.Publish(a)
 	waitText(t, tt, "已开启 · 记住 4 条 · 生成 1 个技能 · 反思")
 	shot(t, tt, "review-panel-open.png")
+
+	// 再点标题收起:文字全部消失,只剩右缘的一枚图标。
+	if err := tt.Click("回顾"); err != nil {
+		t.Fatalf("点回顾标题收起失败: %v", err)
+	}
+	waitNoText(t, tt, "最近一次回顾：记住 4 条 · 生成 1 个技能 · 反思")
+	if countText(tt, "回顾") != 0 {
+		t.Fatalf("收起后不应再有「回顾」文字: %v", tt.Texts())
+	}
 }
 
 func TestReviewPanelShowsDisabledAndUnknown(t *testing.T) {
@@ -81,6 +95,10 @@ func TestReviewPanelShowsDisabledAndUnknown(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, tt := reviewPanelApp(t, tc.caps, nil)
+			settleOverlay(tt)
+			if err := clickDock(tt, 0); err != nil {
+				t.Fatalf("点回顾停靠图标展开失败: %v", err)
+			}
 			waitText(t, tt, tc.want)
 		})
 	}
@@ -93,8 +111,10 @@ func TestReviewPanelHiddenWithoutBot(t *testing.T) {
 	u.SetPlugins(h)
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
+	settleOverlay(tt)
+	_ = clickDock(tt, 0)
 	if n := countText(tt, "回顾"); n != 0 {
-		t.Fatalf("普通会话没有机器人时不应出现回顾浮窗: 找到 %d 个「回顾」 %v", n, tt.Texts())
+		t.Fatalf("普通会话没有机器人时不应出现回顾浮窗或展开内容: 找到 %d 个「回顾」 %v", n, tt.Texts())
 	}
 }
 
@@ -131,12 +151,17 @@ func teamWatchPanelApp(t *testing.T, enabled bool) (*app.App, *plugins.Host, *mu
 
 func TestTeamWatchPanelShowsListeningState(t *testing.T) {
 	a, h, tt := teamWatchPanelApp(t, true)
+	// 该会话同时有回顾(等待连接)与 leader 监听两枚停靠图标:任务/回顾在前,
+	// 监听是第二枚;收起时不显示任何文字。
+	settleOverlay(tt)
+	if tt.HasText("leader 监听") {
+		t.Fatalf("leader 监听收起时不应显示标题文字: %v", tt.Texts())
+	}
+	if err := clickDock(tt, 1); err != nil {
+		t.Fatalf("点 leader 监听停靠图标展开失败: %v", err)
+	}
 	waitText(t, tt, "leader 监听")
 	waitText(t, tt, "运行中 · 监听 1 个任务")
-	if err := tt.Click("leader 监听"); err != nil {
-		t.Fatalf("点 leader 监听浮窗标题展开失败: %v", err)
-	}
-	tt.Frame()
 	waitText(t, tt, "接收提醒的 leader：小A（当前会话）")
 	if !tt.HasText("已提醒 2 次") {
 		t.Fatal("展开后应显示已经投递过的监听提醒次数")
@@ -163,11 +188,12 @@ func TestTeamWatchPanelShowsListeningState(t *testing.T) {
 
 func TestTeamWatchPanelShowsDisabled(t *testing.T) {
 	_, _, tt := teamWatchPanelApp(t, false)
-	waitText(t, tt, "已关闭")
-	if err := tt.Click("leader 监听"); err != nil {
-		t.Fatalf("点 leader 监听浮窗标题展开失败: %v", err)
+	settleOverlay(tt)
+	if err := clickDock(tt, 1); err != nil {
+		t.Fatalf("点 leader 监听停靠图标展开失败: %v", err)
 	}
-	tt.Frame()
+	waitText(t, tt, "已关闭")
+	waitText(t, tt, "leader 监听")
 	if !tt.HasText("本机后台监听已关闭") {
 		t.Fatal("关闭监听时应直接说明不会扫描或提醒 leader")
 	}
@@ -182,6 +208,9 @@ func TestTeamWatchPanelHiddenOutsideTeam(t *testing.T) {
 	u.SetPlugins(h)
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
+	settleOverlay(tt)
+	// 只有回顾(等待连接)一枚停靠图标;点第二个位置不该展开任何监听内容。
+	_ = clickDock(tt, 1)
 	if n := countText(tt, "leader 监听"); n != 0 {
 		t.Fatalf("不属于项目组的会话不应出现 leader 监听浮窗: 找到 %d 个", n)
 	}
@@ -216,18 +245,65 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	u.SetPlugins(h)
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
-	waitText(t, tt, "已开启 · 记住 1 条")
-	waitText(t, tt, "运行中 · 监听 1 个任务")
 	waitText(t, tt, "发布")
 
-	todo, okTodo := tt.Find("任务")
-	review, okReview := tt.Find("回顾")
-	watch, okWatch := tt.Find("leader 监听")
-	if !okTodo || !okReview || !okWatch {
-		t.Fatalf("三张浮窗应同时存在: 任务=%v 回顾=%v 监听=%v", okTodo, okReview, okWatch)
+	// 三张浮窗都收起后只停靠三枚图标,按 任务→回顾→监听 从上到下排列;
+	// 逐枚点开验证各自的落点,证明没有因为新卡加入而把别的图标挤没。
+	if err := tt.Click("任务"); err != nil {
+		t.Fatalf("收起任务卡失败: %v", err)
 	}
-	if !(todo.Y < review.Y && review.Y < watch.Y) {
-		t.Fatalf("浮窗应按 任务→回顾→监听 纵向叠放: 任务=%+v 回顾=%+v 监听=%+v", todo, review, watch)
+	waitNoText(t, tt, "发布")
+	for _, gone := range []string{"任务", "回顾", "leader 监听"} {
+		if countText(tt, gone) != 0 {
+			t.Fatalf("三张浮窗收起后只应有图标,不应出现标题 %q: %v", gone, tt.Texts())
+		}
 	}
-	shot(t, tt, "status-panels-with-todo.png")
+	for _, gone := range []string{"已开启 ·", "运行中 ·"} {
+		if tt.HasText(gone) {
+			t.Fatalf("三张浮窗收起后不应出现状态文字 %q: %v", gone, tt.Texts())
+		}
+	}
+	shot(t, tt, "status-panels-collapsed-icons.png")
+
+	// 第一枚:任务。
+	if err := clickDock(tt, 0); err != nil {
+		t.Fatal(err)
+	}
+	waitText(t, tt, "发布")
+	if err := tt.Click("任务"); err != nil {
+		t.Fatal(err)
+	}
+	waitNoText(t, tt, "发布")
+	// 第二枚:回顾。
+	if err := clickDock(tt, 1); err != nil {
+		t.Fatal(err)
+	}
+	waitText(t, tt, "已开启 · 记住 1 条")
+	if err := tt.Click("回顾"); err != nil {
+		t.Fatal(err)
+	}
+	waitNoText(t, tt, "已开启 · 记住 1 条")
+	// 第三枚:leader 监听。
+	if err := clickDock(tt, 2); err != nil {
+		t.Fatal(err)
+	}
+	waitText(t, tt, "运行中 · 监听 1 个任务")
+	shot(t, tt, "status-panels-watch-expanded.png")
+}
+
+// settleOverlay 给插件事件与首个渲染帧留出时间。
+func settleOverlay(tt *mui.Tester) {
+	for i := 0; i < 12; i++ {
+		tt.Advance(20 * time.Millisecond)
+		tt.Frame()
+	}
+}
+
+// clickDock 点右上角停靠的第 index 枚收起图标(窗口 1180×820,侧栏 276)。
+// 图标 36×36、贴右 4 DIP、纵向间距 8:中心 x=1150,y=125+44*index。
+func clickDock(tt *mui.Tester, index int) error {
+	tt.ClickAt(1150, float32(125+44*index))
+	tt.Advance(120 * time.Millisecond)
+	tt.Frame()
+	return nil
 }

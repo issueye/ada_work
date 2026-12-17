@@ -450,8 +450,8 @@ func TestBuiltinMCPPlugin(t *testing.T) {
 	if !found {
 		t.Fatalf("MCP 管理插件未装载: %+v", h.Plugins())
 	}
-	if !h.Has(SlotDialogLayer) {
-		t.Fatal("MCP 弹窗应贡献在 dialog.layer 槽位")
+	if !h.Has(SlotPageMain) {
+		t.Fatal("MCP 客户端应贡献在 page.main 整页槽位")
 	}
 	h.Publish(a)
 	info := h.mcpInfo()

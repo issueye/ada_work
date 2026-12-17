@@ -1,17 +1,23 @@
 package plugins
 
-// 内置定时任务插件:管理面板由组件自己画(弹窗、列表、新建表单都在 ScheduleCard.aui),
-// 宿主只提供用户区入口与 host.schedule.* 数据服务。
+import "fmt"
+
+// 内置定时任务插件:管理界面由组件的 page.main 整页绘制(列表、新建表单都在
+// ScheduleCard.aui),宿主只提供页头/返回栏与 host.schedule.* 数据服务。
 //
-// 它与 chat-mcp 同型:清单与 .aui 在 builtin/chat-schedule/,随二进制嵌入。
+// 它与 MCP 客户端插件同型(MCP 客户端也是 page.main):清单与 .aui 在 ada_go/plugins/tool/schedule-helper/ui/。
 // 到点触发仍归宿主的调度循环(App.StartScheduleLoop)——插件的生命周期跟着窗口,
 // 而「到点开枪」必须活得比任何一次渲染更久。
 
 const schedulePluginID = "schedule-helper"
 
-// OpenSchedule 通知内置定时任务插件打开它自己的面板。
-//
-// 与 OpenMCP 同一约定:弹窗内容与开合都归插件,宿主只剩「入口」这件事。
+// OpenSchedule 让内置定时任务插件占据主区整页(page.main)。
 func (h *Host) OpenSchedule() error {
-	return h.Open(schedulePluginID)
+	if h == nil {
+		return fmt.Errorf("插件宿主不可用")
+	}
+	if !h.OpenPage(schedulePluginID) {
+		return fmt.Errorf("定时任务页面已被其它插件占用")
+	}
+	return nil
 }

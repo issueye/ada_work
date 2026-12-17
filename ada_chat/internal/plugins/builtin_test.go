@@ -111,11 +111,15 @@ func TestBuiltinPluginsActuallyLoad(t *testing.T) {
 			t.Fatalf("%s 没有装载(根=%s,已装载=%v)", id, root, loaded)
 		}
 	}
-	// EmitTo 是「打开面板」的唯一入口:能发出去才说明插件真的在运行时里,
-	// 而不是只在宿主的内存表里。
+	// MCP 客户端与定时任务现在是 page.main 整页:逐个占用、校验归属再释放,
+	// 能打开才说明插件真的在运行时里、槽位也装配正确。
 	for _, id := range []string{mcpPluginID, schedulePluginID} {
-		if err := h.adat.EmitTo(id, "open", nil); err != nil {
-			t.Fatalf("%s 打不开(装载了但事件发不到): %v", id, err)
+		if !h.OpenPage(id) {
+			t.Fatalf("%s 无法打开 page.main", id)
 		}
+		if got := h.PageOwner(); got != id {
+			t.Fatalf("page.main 应归 %s,实际 %q", id, got)
+		}
+		h.ClosePage()
 	}
 }

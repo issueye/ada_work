@@ -9,7 +9,7 @@ package ui
 //   - 图标栅格比列表更省纵向空间,一屏能放下十几个插件。
 //
 // 进入规则见 enterPlugin:有 page.main 的开整页,有 drawer.right 的开右侧抽屉,
-// 两者都没有的插件是「在对话里按需出现」的(待办 / 用量 / 定时任务…),
+// 两者都没有的插件是「在对话里按需出现」的(待办 / 用量 / 回顾…),
 // 点它打开插件列表并高亮那一行——槽位、能力与启停开关都在那里。
 
 import (
@@ -124,7 +124,8 @@ func (u *UI) pluginTrayHeader(c *mui.Context, tk *theme.Tokens, n int) {
 	})
 }
 
-// pluginTrayGrid 是图标栅格:一个插件一块,点进去。
+// pluginTrayGrid 是分类图标栅格:先按用途分组(对话与任务 / 集成与自动化 /
+// 运行与诊断 / 其他),组内一个插件一块,点进去。分组与插件列表页共用同一张表。
 func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.PluginInfo) {
 	if len(list) == 0 {
 		mui.Column(c).Padding(spaceLG, spaceSM).Gap(spaceSM).Children(func() {
@@ -134,27 +135,38 @@ func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.Plugin
 		})
 		return
 	}
-	mui.Row(c).Wrap().Gap(spaceLG).Children(func() {
-		for _, p := range list {
-			p := p
-			tile := mui.ButtonBase(c).Label("打开插件 "+p.Name).Column().
-				Gap(spaceMD).AlignItems(mui.Center).Width(pluginTrayTileWidth).
-				Padding(spaceMD, spaceXS, spaceMD, spaceXS).Radius(tk.BorderRadius).Cursor(mui.CursorPointer)
-			if tile.Hovered() {
-				tile.Background(tk.FillTertiary)
-			}
-			tile.Children(func() {
-				// 插件图标与用户/机器人头像同一语言:主色淡底 + 语义线形图标。
-				tonedIcon(c, tk, pluginGlyph(p.ID, p.Name), 40)
-				mui.Text(c, p.Name).FontSize(fontCaption).TextColor(tk.TextSecondary).
-					SingleLine().MaxWidth(pluginTrayTileWidth - 4)
+	for _, group := range groupTrayPlugins(list) {
+		group := group
+		mui.Column(c).Gap(spaceSM).Children(func() {
+			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Padding(0, spaceXS).Children(func() {
+				mui.Text(c, group.Category.Label).FontSize(fontCaption).FontWeight(600).
+					TextColor(tk.TextSecondary).SingleLine()
+				mui.Text(c, strconv.Itoa(len(group.Plugins))).FontSize(fontCaption).
+					TextColor(tk.TextTertiary).SingleLine()
 			})
-			overlay.Tooltip(c, tile, trayTooltip(p), overlay.TooltipProps{})
-			if tile.Clicked() {
-				u.enterPlugin(c, p)
-			}
-		}
-	})
+			mui.Row(c).Wrap().Gap(spaceLG).Children(func() {
+				for _, p := range group.Plugins {
+					p := p
+					tile := mui.ButtonBase(c).Label("打开插件 "+p.Name).Column().
+						Gap(spaceMD).AlignItems(mui.Center).Width(pluginTrayTileWidth).
+						Padding(spaceMD, spaceXS, spaceMD, spaceXS).Radius(tk.BorderRadius).Cursor(mui.CursorPointer)
+					if tile.Hovered() {
+						tile.Background(tk.FillTertiary)
+					}
+					tile.Children(func() {
+						// 插件图标与用户/机器人头像同一语言:主色淡底 + 语义线形图标。
+						tonedIcon(c, tk, pluginGlyph(p.ID, p.Name), 40)
+						mui.Text(c, p.Name).FontSize(fontCaption).TextColor(tk.TextSecondary).
+							SingleLine().MaxWidth(pluginTrayTileWidth - 4)
+					})
+					overlay.Tooltip(c, tile, trayTooltip(p), overlay.TooltipProps{})
+					if tile.Clicked() {
+						u.enterPlugin(c, p)
+					}
+				}
+			})
+		})
+	}
 }
 
 // pluginTrayFooter 是抽屉底部:通往完整列表(启停、槽位、能力)。
@@ -260,10 +272,10 @@ func hasContribution(p adat.PluginInfo, slot string) bool {
 
 // enterPlugin 从抽屉进入一个插件。
 //
-// 四种形态各有落点:整页 → 接管主区;抽屉 → 右侧滑出;面板自绘在 dialog.layer
-// 上的(MCP 管理、定时任务)→ 发 open 事件让它自己弹;其余是「随对话出现」的
-// (待办、用量、任务卡片…),它们没有可打开的一页,于是进插件列表并高亮那一行——
-// 那里的槽位与能力说明了它到底在哪儿出现。
+// 四种形态各有落点:整页(page.main,如 MCP 客户端、定时任务)→ 接管主区;
+// 抽屉 → 右侧滑出;面板自绘在 dialog.layer 上的(流程编排、消息总线)→ 发 open
+// 事件让它自己弹;其余是「随对话出现」的(待办、用量、任务卡片…),没有可打开的
+// 一页,于是进插件列表并高亮那一行——那里的槽位与能力说明了它到底在哪儿出现。
 func (u *UI) enterPlugin(c *mui.Context, p adat.PluginInfo) {
 	if u.Plugins == nil {
 		return

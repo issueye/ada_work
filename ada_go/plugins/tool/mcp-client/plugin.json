@@ -4,7 +4,6 @@
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
-  "host": ["tools", "shell", "fs", "env", "net"],
   "inject": {
     "required": [
       "tools"
@@ -14,6 +13,13 @@
       "fs"
     ]
   },
+  "host": [
+    "tools",
+    "shell",
+    "fs",
+    "env",
+    "net"
+  ],
   "ui": {
     "apiVersion": 1,
     "dir": "ui",
@@ -23,10 +29,9 @@
     ],
     "slots": [
       {
-        "slot": "dialog.layer",
+        "slot": "page.main",
         "component": "McpCard",
         "order": 10,
-        "width": 640,
         "title": "MCP 服务器"
       }
     ],

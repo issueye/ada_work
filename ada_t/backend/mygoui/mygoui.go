@@ -1154,6 +1154,8 @@ func iconByName(name any) *ui.SVG {
 		return lucide.Wrench()
 	case "sparkles":
 		return lucide.Sparkles()
+	case "eye":
+		return lucide.Eye()
 	case "puzzle":
 		return lucide.Puzzle()
 	case "refresh-cw":

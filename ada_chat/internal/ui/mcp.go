@@ -5,8 +5,8 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 )
 
-// openMCPManager 打开 MCP 管理弹窗。弹窗本身(内容、标题、关闭)由
-// 内置插件 chat-mcp 画在 dialog.layer 上;宿主只提供用户区这一行入口。
+// openMCPManager 是宿主侧打开 MCP 管理整页的便捷入口:它让内置 mcp-client
+// 占用 page.main,页面内容由插件的 McpCard 绘制,页面外壳与返回栏由宿主提供。
 func (u *UI) openMCPManager(c *mui.Context) {
 	u.userMenu = false
 	if u.Plugins == nil {

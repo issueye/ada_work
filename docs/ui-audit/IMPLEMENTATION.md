@@ -377,3 +377,73 @@ cd ada_t;    go test ./...
   `UpdateUsage` 映射、实时写快照、UI 文案与旧数据隐藏。
 
 ![用量明细：本轮累计与最近一次调用命中](images/composer-usage-latest.png)
+
+---
+
+## 13. 追加（2026-12-17）：右侧浮动插件停靠 · 插件分类 · 定时任务/MCP 改整页
+
+对应反馈四点：① 右侧浮动插件贴近右边、收起只留一个靠右图标；② 插件按分类展示；③ 定时任务插件改为整页 page；④ MCP 客户端改为整页 page。
+
+### 13.1 右侧浮动插件停靠右缘、收起只剩一枚图标
+
+- 宿主 `chatTopRightOverlay` 保留顶部 16 DIP 呼吸，右侧停靠留白从 16 DIP 收到 **4 DIP**（`chatOverlayRightMargin`）；展开卡片内容右缘在 1180 宽窗口约 1154，紧贴对话区右缘。
+- `review-panel/ReviewCard.aui`、`team-watch-panel/TeamWatchCard.aui`、`todo-panel/TodoCard.aui` 统一改成「展开卡片 / 收起图标」二态：
+  - 收起：只画一枚 **36×36、圆角 10** 的主色淡底描边图标，外层 `align="end"` 贴右排列；不再常驻标题、状态、进度等文字。
+  - 展开：仍是 288 宽的完整卡片（回顾/监听状态详情、任务步骤列表），点标题行再收起；按会话记住开合状态不变。
+  - 图标颜色带状态：回顾可用/监听开启用主色，等待/关闭用三级灰；任务进行中蓝色、全部完成绿色。任务卡默认仍展开（进行中的计划一眼可见），收起后同样只剩图标。
+- 修复 `ada_t/backend/mygoui` 的 AUI 图标映射缺少 `eye` 导致监听浮窗眼睛图标不显示的问题，并补 `TestIconByName` 覆盖。
+
+![回顾浮窗收起：仅右缘一枚图标](images/batch4-dock-collapsed-review.png)
+![三张浮动插件全部收起：任务/回顾/监听三枚图标贴右排列](images/batch4-dock-three-icons.png)
+![回顾展开：卡片停靠右缘](images/batch4-dock-review-expanded.png)
+![监听展开：任务与回顾保持收起图标](images/batch4-dock-watch-expanded.png)
+
+### 13.2 插件按分类展示
+
+- 新增 `ada_chat/internal/ui/plugin_categories.go`：分类是宿主展示层归类，不改插件契约；未登记插件自动归「其他」。
+
+| 分类 | 内置插件 |
+| --- | --- |
+| 对话与任务 | 任务面板、任务进度、提问与通知、回顾浮窗、回顾行、leader 监听浮窗 |
+| 集成与自动化 | MCP 客户端（mcp-client）、定时任务、流程编排 |
+| 运行与诊断 | session-stats（用量）、消息总线、总线助手 |
+| 其他 | 未登记/第三方插件回落 |
+
+- 插件抽屉：按分类分组显示标题 + 数量 + 分类内的图标栅格；插件列表页用同一张表分组并显示每组数量。
+- `pluginForm` 现在会把声明 `page.main` 的 MCP 客户端、定时任务标为「整页」。
+
+![插件抽屉按分类展示](images/batch4-plugin-tray-categories.png)
+![插件列表页按分类展示](images/batch4-plugin-list-categories.png)
+
+### 13.3 定时任务改为 page.main 整页
+
+- `ada_go/plugins/tool/schedule-helper/plugin.json`：槽位从 `dialog.layer` 改为 `page.main`，标题「定时任务」。
+- `ScheduleCard.aui` 由自绘 `Modal` 改为全幅整页：路径/刷新工具行、空态、任务卡片列表（立即运行/停用/启用/删除）、新建任务表单；去掉插件自绘标题栏、遮罩、关闭 × 与取消按钮，改由宿主统一页头 + 「← 返回对话」。
+- `Host.OpenSchedule()` 改走 `OpenPage("schedule-helper")`；`OpenPage` 成功时向插件发一次 `open` 提示，整页组件复用挂载时仍会重新读取磁盘清单。
+
+![定时任务整页](images/batch4-schedule-page.png)
+
+### 13.4 MCP 客户端改为 page.main 整页
+
+- `ada_go/plugins/tool/mcp-client/plugin.json`：槽位从 `dialog.layer` 改为 `page.main`，标题「MCP 服务器」。
+- `McpCard.aui` 由自绘 `Modal` 改为整页：顶部路径/刷新/保存工具行，服务器卡片（测试/停用/启用/删除）、新增服务器两行输入与「添加」；「保存」成功后不再关闭页面而是留在本页继续编辑并 toast 提示，同时去掉常驻说明副标题。
+- `Host.OpenMCP()` 改走 `OpenPage("mcp-client")`；`openByEvent` 只剩仍为弹窗的流程编排、消息总线。
+
+### 13.5 多整页插件并存的关键修正
+
+- 此前没有内置插件使用 `page.main`，`Host.Draw` 会画出该槽位所有贡献者；MCP 与定时任务同时声明后，打开一个会把另一个也叠出来。
+- `Host.Draw` 对 `SlotPageMain` 按 `pageOwner` 过滤，只绘制当前占用者；`pluginPage` 页头读取插件展示名/`page.main` 标题并配同一套语义图标（定时任务用日历时钟、MCP 用插头）。
+- 跨页回归：打开 MCP 页面时不得出现「新建任务」，打开定时任务页面时不得出现「新增服务器」。
+
+![MCP 客户端整页](images/batch4-mcp-page.png)
+
+### 13.6 验证
+
+- `ada_chat`：`go test ./... -count=1` 全部通过（含 UI 全量套件、插件宿主测试）。
+- `ada_t`：`go test ./... -count=1` 全部通过（含新 `eye` 图标映射）。
+- 修改/新增的回归：
+  - `status_float_test.go`：收起时无标题/状态文字、停靠图标可点开、展开后仍实时刷新、三枚停靠图标点开顺序为 任务→回顾→监听。
+  - `todo_test.go` / `todo_overlay_margin_test.go`：折叠后只留图标、再点图标展开、右侧停靠位置断言。
+  - `plugin_tray_test.go`：分类标题顺序与插件归属、MCP 从抽屉打开整页并收起抽屉。
+  - `mcp_test.go` / `mcp_ui_test.go` / `schedule_test.go`：整页接管主区、宿主返回栏、保存留在页面、返回后 pageOwner 清空。
+  - `internal/plugins/*_test.go`：MCP/定时任务贡献 `page.main`、可占用并释放整页。

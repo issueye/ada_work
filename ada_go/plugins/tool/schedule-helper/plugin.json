@@ -19,11 +19,10 @@
     ],
     "slots": [
       {
-        "slot": "dialog.layer",
+        "slot": "page.main",
         "component": "ScheduleCard",
         "order": 20,
-        "title": "定时任务",
-        "width": 620
+        "title": "定时任务"
       }
     ],
     "capabilities": [

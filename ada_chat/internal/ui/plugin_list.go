@@ -203,49 +203,60 @@ func (u *UI) pluginRows() (rows []pluginRow, botName string, botKnown bool) {
 // 从左侧插件抽屉点「对话内」插件进来时,那一行加一圈主色边框:
 // 用户点的是图标,落地要能一眼看到对应的是哪一行。
 func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow) {
-	mui.Column(c).Gap(spaceSM).Children(func() {
-		for _, r := range rows {
-			r := r
-			focused := u.pluginTrayFocus != "" && r.ID == u.pluginTrayFocus
-			card := mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
-				Background(tk.FillTertiary)
-			if focused {
-				card.Background(tk.PrimaryBg).Border(1, tk.Primary)
-			}
-			card.Children(func() {
-				mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-					mui.Icon(c, sourceIcon(r.Source)).FontSize(14).
-						TextColor(sourceColor(tk, r.Enabled))
-					mui.Text(c, r.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
-					mui.Text(c, "#"+r.ID).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
-					display.Tag(c, r.Source.Label(), display.TagProps{
-						Variant: display.TagOutlined, Color: display.TagGray, Size: theme.Small,
-					})
-					if !r.Enabled {
-						display.Tag(c, "已停用", display.TagProps{
-							Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
-						})
-					}
-					if focused {
-						display.Tag(c, "从插件面板进入", display.TagProps{
-							Variant: display.TagBorderless, Color: display.TagBlue, Size: theme.Small,
-						})
-					}
-					mui.Spacer(c)
-					if r.Version != "" {
-						mui.Text(c, r.Version).FontSize(fontCaption).TextColor(tk.TextTertiary)
-					}
-					label := "停用"
-					if !r.Enabled {
-						label = "启用"
-					}
-					if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
-						u.togglePlugin(c, r)
-						return
-					}
+	mui.Column(c).Gap(space2XL).Children(func() {
+		for _, group := range groupPluginRows(rows) {
+			group := group
+			mui.Column(c).Gap(spaceSM).Children(func() {
+				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Padding(spaceLG, spaceXS, spaceXS, spaceXS).Children(func() {
+					mui.Text(c, group.Category.Label).FontSize(fontCaption).FontWeight(600).
+						TextColor(tk.TextSecondary).SingleLine()
+					mui.Text(c, strconv.Itoa(len(group.Rows))).FontSize(fontCaption).
+						TextColor(tk.TextTertiary).SingleLine()
 				})
-				if detail := pluginDetailLine(r); detail != "" {
-					display.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+				for _, r := range group.Rows {
+					r := r
+					focused := u.pluginTrayFocus != "" && r.ID == u.pluginTrayFocus
+					card := mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
+						Background(tk.FillTertiary)
+					if focused {
+						card.Background(tk.PrimaryBg).Border(1, tk.Primary)
+					}
+					card.Children(func() {
+						mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+							mui.Icon(c, sourceIcon(r.Source)).FontSize(14).
+								TextColor(sourceColor(tk, r.Enabled))
+							mui.Text(c, r.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
+							mui.Text(c, "#"+r.ID).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
+							display.Tag(c, r.Source.Label(), display.TagProps{
+								Variant: display.TagOutlined, Color: display.TagGray, Size: theme.Small,
+							})
+							if !r.Enabled {
+								display.Tag(c, "已停用", display.TagProps{
+									Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
+								})
+							}
+							if focused {
+								display.Tag(c, "从插件面板进入", display.TagProps{
+									Variant: display.TagBorderless, Color: display.TagBlue, Size: theme.Small,
+								})
+							}
+							mui.Spacer(c)
+							if r.Version != "" {
+								mui.Text(c, r.Version).FontSize(fontCaption).TextColor(tk.TextTertiary)
+							}
+							label := "停用"
+							if !r.Enabled {
+								label = "启用"
+							}
+							if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+								u.togglePlugin(c, r)
+								return
+							}
+						})
+						if detail := pluginDetailLine(r); detail != "" {
+							display.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+						}
+					})
 				}
 			})
 		}

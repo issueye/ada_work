@@ -83,8 +83,8 @@ func TestTodoPanel(t *testing.T) {
 	shot(t, tt, "todo-panel.png")
 }
 
-// TestTodoPanelCollapses 守住任务面板的折叠:点标题行收起步骤,标题与进度仍在;
-// 再点一次展开。折叠状态按会话保存在插件里。
+// TestTodoPanelCollapses 守住任务面板的折叠:展开时显示完整列表;点标题行收起后
+// 只保留一枚贴近右缘的图标(没有标题/进度文字);再点图标展开。折叠状态按会话记住。
 func TestTodoPanelCollapses(t *testing.T) {
 	a := baseApp(t)
 	a.Sessions[0].Todo = &app.Todo{
@@ -107,14 +107,15 @@ func TestTodoPanelCollapses(t *testing.T) {
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	waitNoText(t, tt, "跑测试")
-	if _, ok := tt.Find("任务"); !ok {
-		t.Fatal("折叠后标题行与进度应保留")
+	for _, gone := range []string{"任务", "发布", "写代码", "1/2"} {
+		if _, ok := tt.Find(gone); ok {
+			t.Fatalf("折叠后只应保留靠右图标,不应还显示 %q", gone)
+		}
 	}
 	shot(t, tt, "todo-collapsed.png")
 
-	if err := tt.Click("任务"); err != nil {
-		t.Fatalf("再点任务标题失败: %v", err)
-	}
+	// 1000 宽窗口、侧栏 276:停靠图标中心 = (1000-30, 125)。
+	tt.ClickAt(970, 125)
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	waitText(t, tt, "跑测试")

@@ -2,28 +2,25 @@
 { "name": "ScheduleCard" }
 </meta>
 <template>
-  <Modal a-model="state.open" width="62%" height="76%" gap="0" padding="0" radius="12" a-bind:background="theme.elevated">
-    <Column fill gap="0">
-      <Row height="48" padding="0,16" justify="space-between" align="center">
-        <Text font-size="14" font-weight="600" a-bind:color="theme.fg">定时任务</Text>
-        <Row a-on:click="close" width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
-          <Text font-size="18" a-bind:color="theme.tertiary">×</Text>
+  <!-- 定时任务整页(page.main):页头与返回栏由宿主画,这里只画内容。
+       到点由这台电脑打开机器人在工作区里跑一轮;关掉窗口后不再触发。 -->
+  <Column fill gap="0">
+    <Scroll fill-y grow>
+      <Column padding="16,24" gap="12">
+        <Row justify="space-between" align="center" gap="8">
+          <Text font-size="12" single-line grow basis="0" min-width="0" a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
+          <Button a-on:click="refresh">刷新</Button>
         </Row>
-      </Row>
-      <Scroll fill-y grow>
-        <Column padding="0,16,16,16" gap="10">
-          <Text font-size="12" a-bind:color="theme.tertiary">到点由这台电脑打开机器人，在这个工作区的「定时·标题」会话里跑一轮；关掉窗口后不再触发。</Text>
-          <Row justify="space-between" align="center" gap="8">
-            <Text font-size="12" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
-            <Button a-on:click="refresh">刷新</Button>
-          </Row>
-          <Text a-if="state.error !== ''" font-size="12" a-bind:color="theme.errorText || '#B93B12'">{{ state.error }}</Text>
-          <Text a-if="state.status !== ''" font-size="12" a-bind:color="theme.tertiary">{{ state.status }}</Text>
+        <Text a-if="state.error !== ''" font-size="12" a-bind:color="theme.errorText || '#B93B12'">{{ state.error }}</Text>
+        <Text a-if="state.status !== ''" font-size="12" a-bind:color="theme.tertiary">{{ state.status }}</Text>
 
-          <Column a-if="state.hasBot" gap="6">
-            <Text a-if="state.tasks.length === 0" font-size="12" a-bind:color="theme.tertiary">还没有定时任务。下面新建一条，或让机器人用 schedule_create 建。</Text>
-            <Row a-for="t in state.tasks" a-key="t.id" gap="8" align="center" padding="6,0" transition="150" transition-ease="out" enter exit>
-              <Column gap="1" grow>
+        <Column a-if="state.hasBot" gap="12">
+          <Text a-if="state.tasks.length === 0" font-size="12" a-bind:color="theme.tertiary">还没有定时任务。下面新建一条，或让机器人用 schedule_create 建。</Text>
+          <Column a-if="state.tasks.length > 0" gap="8">
+            <Row a-for="t in state.tasks" a-key="t.id" gap="8" align="center" padding="10,12" radius="12" border="1"
+                 a-bind:border-color="theme.border" a-bind:background="theme.elevated"
+                 transition="150" transition-ease="out" enter exit>
+              <Column gap="2" grow basis="0" min-width="0">
                 <Row gap="6" align="center">
                   <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ t.title }}</Text>
                   <Text a-if="t.enabled" font-size="12" a-bind:color="theme.tertiary">启用</Text>
@@ -38,8 +35,10 @@
               <Button a-if="!t.enabled" a-on:click="toggle(t)">启用</Button>
               <Button a-on:click="remove(t)">删除</Button>
             </Row>
-            <Divider a-bind:color="theme.border" />
-            <Text font-size="12" font-weight="600" a-bind:color="theme.muted">新建任务</Text>
+          </Column>
+          <Divider a-bind:color="theme.border" />
+          <Column gap="8">
+            <Text font-size="13" font-weight="600" a-bind:color="theme.fg">新建任务</Text>
             <TextInput a-model="state.newTitle" placeholder="任务名(可空，默认取内容前 40 字)" />
             <TextInput a-model="state.newCron" placeholder="0 9 * * *   (分 时 日 月 周；每天 9:00)" />
             <TextInput a-model="state.newPrompt" placeholder="到点要做什么，例如「总结今天的 GitHub 趋势」" />
@@ -49,12 +48,9 @@
             </Row>
           </Column>
         </Column>
-      </Scroll>
-      <Row padding="12,16" justify="end" gap="8" align="center">
-        <Button a-on:click="close">关闭</Button>
-      </Row>
-    </Column>
-  </Modal>
+      </Column>
+    </Scroll>
+  </Column>
 </template>
 <script lang="ts">
 import { reactive } from 'ada:surface'
@@ -64,7 +60,6 @@ export default {
   setup(props, ctx) {
     const theme = ctx.theme() || {}
     const state = reactive({
-      open: false,
       hasBot: false,
       workspace: '',
       path: '',
@@ -176,17 +171,13 @@ export default {
 
     reload()
     ctx.on('session', reload)
-    // 宿主只发「打开」这一件事;关闭由弹窗自己(Esc/遮罩/取消)写回 open。
+    // 整页(page.main)由宿主统一开关与返回;每次进入或会话切换都重新读取清单。
     ctx.on('open', function () {
       state.status = ''
       state.formError = ''
       reload()
-      state.open = true
     })
-    function close() {
-      state.open = false
-    }
-    return { state, theme, refresh, add, remove, toggle, run, meta, close }
+    return { state, theme, refresh, add, remove, toggle, run, meta }
   },
 }
 </script>

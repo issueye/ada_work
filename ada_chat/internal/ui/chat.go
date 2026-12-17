@@ -69,13 +69,16 @@ func (u *UI) welcomePanel(c *mui.Context) {
 	})
 }
 
-// chatOverlayWidth 是消息区右上角浮动插槽的宽度；插件卡按 100% 填满它。
-// chatOverlayMargin 是浮窗离消息区上/右边缘的留白，避免贴着标题分隔线。
+// chatOverlayWidth 是消息区右上角浮动插槽的宽度；展开的插件卡按 100% 填满它，
+// 收起的插件只画一枚图标并自己靠右对齐（由贴右的 Right 偏移保证在右缘）。
+// chatOverlayTop 让浮窗离标题分隔线留一点呼吸；chatOverlayRight 只留 4 DIP，
+// 让右侧浮动插件贴着对话区右边缘停靠，而不是悬在消息中间。
 // Attach 之后的 Top/Right 才是相对锚点的偏移；Margin 对这种脱离布局的元素
-// 不会增加与窗口边缘的间距（旧代码贴边的原因）。
+// 不会增加与边缘的间距。
 const (
-	chatOverlayWidth  float32 = 288
-	chatOverlayMargin float32 = 16
+	chatOverlayWidth       float32 = 288
+	chatOverlayTopMargin   float32 = 16
+	chatOverlayRightMargin float32 = 4
 )
 
 // chatTopRightOverlay 把 chat.overlay.top_right 的插件视图浮在消息区右上角。
@@ -88,7 +91,7 @@ func (u *UI) chatTopRightOverlay(c *mui.Context) {
 	}
 	panel := mui.Column(c).Width(chatOverlayWidth).Gap(spaceLG).Shrink(0).
 		Attach(mui.AnchorTopRight, mui.AnchorTopRight).
-		Top(chatOverlayMargin).Right(chatOverlayMargin).ZIndex(2)
+		Top(chatOverlayTopMargin).Right(chatOverlayRightMargin).ZIndex(2)
 	panel.Children(func() {
 		u.pluginSlot(c, chatplugins.SlotChatOverlayTopRight)
 	})

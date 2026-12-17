@@ -77,16 +77,58 @@ func TestPluginTrayShowsPluginsAsIcons(t *testing.T) {
 	}
 }
 
-// TestPluginTrayOpensDialogPlugin 守住「弹窗类插件点图标就打开」:
-// MCP 管理与定时任务没有 page/drawer 槽位,宿主按约定发 open 事件。
-func TestPluginTrayOpensDialogPlugin(t *testing.T) {
+// TestPluginTrayOpensPagePlugin 守住「整页类插件点图标就打开」:
+// MCP 客户端声明了 page.main,点图标后由宿主打开整页并收起插件抽屉。
+func TestPluginTrayOpensPagePlugin(t *testing.T) {
 	_, tt := trayApp(t)
 
 	openPluginFromTray(t, tt, "mcp-client")
 	waitText(t, tt, "新增服务器")
-	// 面板自己收起:否则它会盖住刚打开的弹窗左侧。
+	if !tt.HasText("← 返回对话") || tt.HasText("本机运行") {
+		t.Fatalf("mcp-client 应打开为主区整页: %v", tt.Texts())
+	}
+	// 面板自己收起:否则它会盖住刚打开的整页左侧。
 	if _, ok := tt.Find("插件列表"); ok {
 		t.Fatal("进入插件后插件面板应已收起")
+	}
+}
+
+// TestPluginTrayGroupsByCategory 守住插件抽屉按分类展示:
+// 三个分组标题按固定顺序出现,各组的插件落在对应标题之后。
+func TestPluginTrayGroupsByCategory(t *testing.T) {
+	_, tt := trayApp(t)
+	openPluginTray(t, tt)
+
+	labels := []string{"对话与任务", "集成与自动化", "运行与诊断"}
+	prevY := float32(-1)
+	for _, label := range labels {
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("插件抽屉缺少分类标题 %q: %v", label, tt.Texts())
+		}
+		if rect.Y <= prevY {
+			t.Fatalf("分类 %q 应排在前一组下方: y=%v prev=%v", label, rect.Y, prevY)
+		}
+		prevY = rect.Y
+	}
+	// 每组至少一个插件落在本组标题下方、下一组标题上方。
+	assist, _ := tt.Find("对话与任务")
+	automation, _ := tt.Find("集成与自动化")
+	diagnostics, _ := tt.Find("运行与诊断")
+	todo, okTodo := tt.Find("打开插件 任务面板")
+	mcp, okMCP := tt.Find("打开插件 mcp-client")
+	bus, okBus := tt.Find("打开插件 消息总线")
+	if !okTodo || !okMCP || !okBus {
+		t.Fatalf("分类里的插件入口缺失: todo=%v mcp=%v bus=%v", okTodo, okMCP, okBus)
+	}
+	if todo.Y < assist.Y || todo.Y >= automation.Y {
+		t.Fatalf("任务面板应在「对话与任务」组: todo=%v assist=%v automation=%v", todo, assist, automation)
+	}
+	if mcp.Y < automation.Y || mcp.Y >= diagnostics.Y {
+		t.Fatalf("mcp-client 应在「集成与自动化」组: mcp=%v automation=%v diagnostics=%v", mcp, automation, diagnostics)
+	}
+	if bus.Y <= diagnostics.Y {
+		t.Fatalf("消息总线应在「运行与诊断」组: bus=%v diagnostics=%v", bus, diagnostics)
 	}
 }
 

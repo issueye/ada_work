@@ -1,5 +1,5 @@
 // Package plugins 是 ada_chat 的插件宿主:把 ada_t 的组件包(插件)嵌进
-// 这个窗口的侧栏、输入框、会话头部、设置页签与 MCP 管理弹窗。
+// 这个窗口的侧栏、输入框、会话头部、设置页签与 MCP 管理整页。
 //
 // 边界:
 //   - 插件只声明「槽位 + 组件」,位置/尺寸/主题由本包与 ui 决定;
@@ -618,14 +618,10 @@ const EventOpen = "open"
 // 没有 page/drawer 槽位，入口只能靠 open 事件（见 openByEvent）。
 const busPanelID = "bus-panel"
 
-// openByEvent 是「靠 open 事件打开」的插件:面板画在 dialog.layer 上,
-// 没有 page.main / drawer.right 槽位,宿主从槽位上看不出它能不能被打开。
-//
-// 这是一项还没有清单声明的约定:等 ada_plugin 的 ui 段给出「可打开」标志,
-// 这张表就该删掉。它放在宿主而不是界面里,免得 UI 认识具体插件 id。
+// openByEvent 是仍然「靠 open 事件打开」的插件:面板画在 dialog.layer 上。
+// MCP 客户端与定时任务已经改成 page.main 整页,点插件图标由槽位直接打开,
+// 不再在这张表里;流程编排与消息总线仍是自绘弹窗。
 var openByEvent = map[string]bool{
-	mcpPluginID:      true, // MCP 服务器管理
-	schedulePluginID: true, // 定时任务
 	workflowPluginID: true, // 流程编排(只读面板)
 	busPanelID:       true, // 消息总线诊断
 }
@@ -647,10 +643,16 @@ func (h *Host) Open(id string) error {
 	return h.adat.EmitTo(id, EventOpen, nil)
 }
 
-// OpenMCP 通知内置 MCP 插件打开它自己的管理弹窗。
-// 弹窗内容与开合都归插件;宿主只剩「入口」这件事。
+// OpenMCP 让内置 MCP 客户端占据主区整页(page.main)。
+// 内容由插件的 page.main 组件绘制,宿主只负责页头与返回栏。
 func (h *Host) OpenMCP() error {
-	return h.Open(mcpPluginID)
+	if h == nil {
+		return fmt.Errorf("插件宿主不可用")
+	}
+	if !h.OpenPage(mcpPluginID) {
+		return fmt.Errorf("MCP 页面已被其它插件占用")
+	}
+	return nil
 }
 
 // —— 绘制与主题 ——
@@ -667,6 +669,13 @@ func (h *Host) Draw(c *ui.Context, slot string) {
 		return
 	}
 	for _, v := range h.adat.SlotViews(slot) {
+		// 多个插件都可以声明 page.main,但同一时刻只有 pageOwner 占着整页:
+		// 只画 owner 的视图,避免打开 A 时把 B 的整页也叠在主区里。
+		if slot == SlotPageMain {
+			if owner := ownerOf(&h.pageOwner); owner != "" && v.Plugin != owner {
+				continue
+			}
+		}
 		h.embed.Draw(c, v.ID)
 		// 插件 ctx.toast 的提示由宿主展示
 		for _, msg := range h.embed.DrainToasts(v.ID) {
@@ -995,7 +1004,13 @@ func (h *Host) onPluginEvent(pluginID, event string, payload any) {
 // 主动打开某插件的页(宿主知道插件 id,不需要插件先自报)。
 // 返回 false 表示被别的插件占着,没抢。
 func (h *Host) OpenPage(pluginID string) bool {
-	return h.setSlotOwner(EventPageOpen, pluginID)
+	if !h.setSlotOwner(EventPageOpen, pluginID) {
+		return false
+	}
+	// 每次从入口打开都给插件一次 open 提示(整页组件只在首次挂载时跑 setup,
+	// 重新进入时需要借此刷新磁盘上的清单/配置)。
+	_ = h.adat.EmitTo(pluginID, EventOpen, nil)
+	return true
 }
 
 // OpenDrawer 让某个插件占住右侧抽屉(drawer.right);语义同 OpenPage。

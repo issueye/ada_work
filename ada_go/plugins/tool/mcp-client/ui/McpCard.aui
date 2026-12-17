@@ -2,29 +2,26 @@
 { "name": "McpCard" }
 </meta>
 <template>
-  <Modal a-model="state.open" width="70%" height="70%" gap="0" padding="0" radius="12" a-bind:background="theme.elevated">
-    <Column fill gap="0">
-      <Row height="48" padding="0,16" justify="space-between" align="center">
-        <Text font-size="14" font-weight="600" a-bind:color="theme.fg">MCP 服务器</Text>
-        <Row a-on:click="close" width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
-          <Text font-size="18" a-bind:color="theme.tertiary">×</Text>
+  <!-- MCP 客户端整页(page.main):页头与返回栏由宿主画,这里画当前机器人的服务器列表。
+       配置保存在当前机器人的 .ada/mcp.json;保存后重启机器人进程生效。 -->
+  <Column fill gap="0">
+    <Scroll fill-y grow>
+      <Column padding="16,24" gap="12">
+        <Row justify="space-between" align="center" gap="8">
+          <Text font-size="12" single-line grow basis="0" min-width="0" a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
+          <Button a-on:click="refresh">刷新</Button>
+          <PrimaryButton a-on:click="save">保存</PrimaryButton>
         </Row>
-      </Row>
-      <Scroll fill-y grow>
-        <Column padding="0,16,16,16" gap="10">
-          <Text font-size="12" a-bind:color="theme.tertiary">这些服务器只对当前机器人生效；新增、启停或删除后记得点「保存」。</Text>
-          <Row justify="space-between" align="center" gap="8">
-            <Text font-size="12" single-line grow a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
-            <Button a-on:click="refresh">刷新</Button>
-          </Row>
-          <Text a-if="state.error !== ''" font-size="12" a-bind:color="theme.errorText || '#B93B12'">{{ state.error }}</Text>
-          <Text font-size="12" a-bind:color="theme.tertiary">保存后重启机器人进程生效;token 用 ${VAR} 占位,不要写进这里。</Text>
-          <Text a-if="state.status !== ''" font-size="12" a-bind:color="theme.tertiary">{{ state.status }}</Text>
+        <Text a-if="state.error !== ''" font-size="12" a-bind:color="theme.errorText || '#B93B12'">{{ state.error }}</Text>
+        <Text a-if="state.status !== ''" font-size="12" a-bind:color="theme.tertiary">{{ state.status }}</Text>
 
-          <Column a-if="state.available" gap="6">
-            <Text a-if="state.servers.length === 0" font-size="12" a-bind:color="theme.tertiary">还没有配置 MCP 服务器。</Text>
-            <Row a-for="s in state.servers" a-key="s.name" gap="8" align="center" padding="6,0" transition="150" transition-ease="out" enter exit>
-              <Column gap="1" grow>
+        <Column a-if="state.available" gap="12">
+          <Text a-if="state.servers.length === 0" font-size="12" a-bind:color="theme.tertiary">还没有配置 MCP 服务器。</Text>
+          <Column a-if="state.servers.length > 0" gap="8">
+            <Row a-for="s in state.servers" a-key="s.name" gap="8" align="center" padding="10,12" radius="12" border="1"
+                 a-bind:border-color="theme.border" a-bind:background="theme.elevated"
+                 transition="150" transition-ease="out" enter exit>
+              <Column gap="2" grow basis="0" min-width="0">
                 <Row gap="6" align="center">
                   <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ s.name }}</Text>
                   <Text a-if="!enabled(s)" font-size="12" a-bind:color="theme.errorText || '#B93B12'">已停用</Text>
@@ -37,26 +34,24 @@
               <Button a-if="!enabled(s)" a-on:click="toggle(s)">启用</Button>
               <Button a-on:click="remove(s.name)">删除</Button>
             </Row>
+          </Column>
           <Divider a-bind:color="theme.border" />
-          <Text font-size="12" font-weight="600" a-bind:color="theme.muted">新增服务器</Text>
-          <Row gap="6" align="center">
-            <TextInput a-model="state.newName" placeholder="名称,如 filesystem" grow />
-            <TextInput a-model="state.newCommand" placeholder="stdio 命令,如 npx" grow />
-          </Row>
-          <Row gap="6" align="center">
-            <TextInput a-model="state.newArgs" placeholder="stdio 参数,空格分隔" grow />
-            <TextInput a-model="state.newURL" placeholder="HTTP URL" grow />
-            <Button a-on:click="add">添加</Button>
-          </Row>
+          <Column gap="8">
+            <Text font-size="13" font-weight="600" a-bind:color="theme.fg">新增服务器</Text>
+            <Row gap="6" align="center">
+              <TextInput a-model="state.newName" placeholder="名称,如 filesystem" grow />
+              <TextInput a-model="state.newCommand" placeholder="stdio 命令,如 npx" grow />
+            </Row>
+            <Row gap="6" align="center">
+              <TextInput a-model="state.newArgs" placeholder="stdio 参数,空格分隔" grow />
+              <TextInput a-model="state.newURL" placeholder="HTTP URL" grow />
+              <Button a-on:click="add">添加</Button>
+            </Row>
           </Column>
         </Column>
-      </Scroll>
-      <Row padding="12,16" justify="end" gap="8" align="center">
-        <Button a-on:click="close">取消</Button>
-        <PrimaryButton a-on:click="save">保存</PrimaryButton>
-      </Row>
-    </Column>
-  </Modal>
+      </Column>
+    </Scroll>
+  </Column>
 </template>
 <script lang="ts">
 import { reactive } from 'ada:surface'
@@ -66,7 +61,6 @@ export default {
   setup(props, ctx) {
     const theme = ctx.theme() || {}
     const state = reactive({
-      open: false,
       available: false,
       workspace: '',
       path: '',
@@ -184,7 +178,6 @@ export default {
       try {
         apply(ctx.api.call('host', 'mcp.save', state.servers))
         state.status = ''
-        state.open = false
         ctx.toast('MCP 配置已保存,重启机器人进程生效')
       } catch (e) {
         state.status = '保存失败: ' + String(e)
@@ -200,17 +193,13 @@ export default {
 
     reload()
     ctx.on('session', reload)
-    // 宿主只发「打开」这一件事;关闭由弹窗自己(Esc/遮罩/取消)写回 open。
+    // 整页(page.main)由宿主统一开关与返回;保存后留在本页继续编辑。
     ctx.on('open', function () {
       state.status = ''
       state.testName = ''
       reload()
-      state.open = true
     })
-    function close() {
-      state.open = false
-    }
-    return { state, theme, refresh, add, remove, save, transport, close, enabled, toggle, probe, testColor }
+    return { state, theme, refresh, add, remove, save, transport, enabled, toggle, probe, testColor }
   },
 }
 </script>
