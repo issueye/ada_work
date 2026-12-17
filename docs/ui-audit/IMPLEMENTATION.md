@@ -266,3 +266,13 @@ cd ada_t;    go test ./...
 ![搜索型设置·外观与输入](images/settings-search-appearance.png)
 ![搜索型设置·leader 监听](images/settings-search-team-watch.png)
 ![搜索型设置·搜索主题色](images/settings-search-result.png)
+
+## 6. 追加（2026-12-17）：项目组汇总主区白底
+
+- 团队汇总直接占主区、没有对话卡那层 `Background(BgContainer)`，此前整块露出页面的
+  `BgLayout` 浅灰。现给 `teamOverviewPageView` 的根 Column 设 `Background(tk.BgContainer)`，
+  让概览 / 共享记忆 / 任务 / 需求 / 问题各页统一白底；暗色走主题暗容器底。
+- 新增 `TestTeamOverviewUsesWhitePanel`：在 980×760 的团队汇总帧右下空白处采样像素，
+  断言是白色而不是 `BgLayout` 的 #F8F8F8。
+
+![项目组汇总·白底](images/team-overview-white.png)

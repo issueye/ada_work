@@ -593,3 +593,29 @@ func TestTeamOverviewShowsHome(t *testing.T) {
 		t.Fatalf("团队页应显示项目目录 %q: %v", tm.Workspace, tt.Texts())
 	}
 }
+
+// TestTeamOverviewUsesWhitePanel 守住项目组汇总主区的白色容器底:它直接占主区、
+// 没有对话卡那层 Background(BgContainer),曾经露出页面的 BgLayout 浅灰。
+func TestTeamOverviewUsesWhitePanel(t *testing.T) {
+	isolateStatePath(t)
+	a := &app.App{Bots: []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}}
+	a.Prefs.Theme = "light"
+	tm, err := a.CreateTeam(app.TeamInput{
+		Name: "前端组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := New(a)
+	u.openTeamOverview(tm.ID)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	img := tt.Image()
+	// 取右下角空白处;这一块没有任何文字/卡片,能直接看出页面底是白还是 BgLayout 浅灰。
+	c := img.RGBAAt(img.Bounds().Dx()-40, img.Bounds().Dy()-40)
+	if c.R != 255 || c.G != 255 || c.B != 255 {
+		t.Fatalf("团队汇总主区应为白色容器底, got rgb(%d,%d,%d)", c.R, c.G, c.B)
+	}
+}

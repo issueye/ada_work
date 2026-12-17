@@ -709,7 +709,9 @@ func (u *UI) teamOverviewPageView(c *mui.Context, tk *theme.Tokens) {
 		u.chatPanel(c)
 		return
 	}
-	mui.Column(c).Fill().Grow(1).Basis(0).MinWidth(0).MinHeight(0).Children(func() {
+	// 团队汇总直接占主区，不套对话卡；用容器白色底而不是页面 BgLayout，
+	// 与对话面板和设置弹窗的白底保持一致，避免整块内容区发灰。
+	mui.Column(c).Fill().Grow(1).Basis(0).MinWidth(0).MinHeight(0).Background(tk.BgContainer).Children(func() {
 		mui.Row(c).Shrink(0).Padding(space2XL, spaceXL, space2XL, spaceLG).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			mui.Icon(c, lucide.ListChecks()).FontSize(16).TextColor(tk.TextSecondary)
 			display.Text(c, "团队汇总 · "+team.Name, display.TextProps{Heading: 3})
