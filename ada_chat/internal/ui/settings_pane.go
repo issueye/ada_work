@@ -168,7 +168,8 @@ func (u *UI) generalPane(c *mui.Context) {
 	mui.Row(c).AlignItems(mui.Stretch).Grow(1).Basis(0).MinHeight(0).Gap(0).
 		Padding(spaceXL, space2XL, space2XL, space2XL).Children(func() {
 		// 左栏:搜索框 + 分组导航 + 底部版本号;滚动交给 Sidebar 自己。
-		mui.Column(c).Width(settingsNavWidth).Shrink(0).Gap(spaceLG).Children(func() {
+		// 右侧留 16px，分格线两边都有同样的留白，不再贴着导航项背景。
+		mui.Column(c).Width(settingsNavWidth).Shrink(0).Gap(spaceLG).Padding(0, space2XL, 0, 0).Children(func() {
 			u.settingsSidebar(c, tk, visible)
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, space10).Children(func() {
 				mui.Box(c).Size(spaceMD, spaceMD).Radius(spaceMD / 2).Background(tk.Success)
