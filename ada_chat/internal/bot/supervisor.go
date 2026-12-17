@@ -1560,6 +1560,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			s.app.BotUsage(b.ID, turn, app.Usage{
 				InputTokens: pr.Usage.InputTokens, OutputTokens: pr.Usage.OutputTokens,
 				CacheRead: pr.Usage.CacheRead, ContextUsed: pr.Usage.ContextUsed,
+				LastInputTokens: pr.Usage.LastInputTokens, LastCacheRead: pr.Usage.LastCacheRead,
 				ContextWindow: pr.Usage.ContextWindow, Model: pr.Usage.Model,
 			})
 		}

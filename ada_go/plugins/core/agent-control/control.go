@@ -522,6 +522,7 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 			data, _ := json.Marshal(control.TurnUsage{
 				InputTokens: ev.Usage.InputTokens, OutputTokens: ev.Usage.OutputTokens,
 				CacheRead: ev.Usage.CacheRead, ContextUsed: ev.ContextUsed,
+				LastInputTokens: ev.LastInputTokens, LastCacheRead: ev.LastCacheRead,
 				ContextWindow: ev.ContextWindow, Model: ev.Model,
 			})
 			out <- control.Update{SessionID: ev.SessionID, TurnID: ev.TurnID, Kind: control.UpdateUsage, Data: data}
@@ -582,6 +583,7 @@ func turnUsageOf(res seamagent.Result) *control.TurnUsage {
 	return &control.TurnUsage{
 		InputTokens: res.Usage.InputTokens, OutputTokens: res.Usage.OutputTokens,
 		CacheRead: res.Usage.CacheRead, ContextUsed: res.ContextUsed,
+		LastInputTokens: res.LastInputTokens, LastCacheRead: res.LastCacheRead,
 		ContextWindow: res.ContextWindow, Model: res.Model,
 	}
 }

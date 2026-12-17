@@ -82,7 +82,7 @@ func TestRPCUpdateTools(t *testing.T) {
 func TestRPCUpdateUsageContextPlan(t *testing.T) {
 	a, s, r := fixture()
 	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateUsage,
-		Data: json.RawMessage(`{"inputTokens":100,"outputTokens":20,"cacheRead":60,"contextWindow":8192,"model":"m1"}`)})
+		Data: json.RawMessage(`{"inputTokens":100,"outputTokens":20,"cacheRead":60,"lastInputTokens":40,"lastCacheRead":10,"contextWindow":8192,"model":"m1"}`)})
 	feed(t, s, r, control.Update{SessionID: "s1", Kind: control.UpdateContext,
 		Data: json.RawMessage(`{"source":"记忆召回","text":"用户偏好中文"}`)})
 	plan := planseam.Encode(planseam.Plan{Title: "计划", Steps: []planseam.Step{
@@ -94,6 +94,9 @@ func TestRPCUpdateUsageContextPlan(t *testing.T) {
 	sess := a.Sessions[0]
 	if u := sess.Usage; u == nil || u.InputTokens != 100 || u.ContextWindow != 8192 || u.Model != "m1" {
 		t.Fatalf("用量快照不符: %+v", u)
+	}
+	if u := sess.Usage; u == nil || u.LastInputTokens != 40 || u.LastCacheRead != 10 {
+		t.Fatalf("最近一次调用用量没透传: %+v", u)
 	}
 	msg := sess.Messages[0]
 	if len(msg.Parts) == 0 || msg.Parts[len(msg.Parts)-1].Kind != app.PartContext ||

@@ -361,3 +361,19 @@ cd ada_t;    go test ./...
 
 ![左侧栏打开时全部收起](images/sidebar-all-collapsed-on-open.png)
 ![左侧栏全部展开后（可点「全部收起」收回）](images/sidebar-expanded-before-collapse-all.png)
+
+## 12. 追加（2026-12-17）：缓存命中率区分「本轮累计」与「最近一次调用」
+
+- 用量行文案从「缓存命中」改成「本轮累计缓存命中」，公式不变：
+  `ΣcacheRead / ΣinputTokens`。这样 68%（整轮六次调用的累计）不会再被误读成当前
+  这次调用的命中率。弹出明细的同一行也改成「本轮累计缓存命中」。
+- 明细新增「最近一次调用命中」：`LastCacheRead / LastInputTokens`。数据由
+  `agent-loop` 每次模型调用后记下 `resp.Usage` 的两个值，经 `seamagent.UsageEvent` /
+  `Result` → `control.TurnUsage` → `app.Usage` → `plugins.UsageInfo` 传到
+  `session-stats` 的 UsageCard；旧 agent 不报 `lastInputTokens` 时不显示这行，
+  避免把未知显示成 0%。
+- `usageKeyOf` 纳入两个新字段，实时刷新仍能触发；`prompt-cache.md` 补了两口径说明。
+  测试覆盖两步调用的末次/累计区别（`TestUsageLatestCallIsSeparateFromTurnTotal`）、
+  `UpdateUsage` 映射、实时写快照、UI 文案与旧数据隐藏。
+
+![用量明细：本轮累计与最近一次调用命中](images/composer-usage-latest.png)

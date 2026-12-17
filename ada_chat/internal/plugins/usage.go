@@ -19,14 +19,16 @@ const SlotComposerStats = "composer.stats"
 // UsageInfo 是最近一轮用量的只读快照。百分比与 token 缩写由插件计算,
 // 宿主不把展示格式带进数据层。
 type UsageInfo struct {
-	Active        bool   `json:"active"`
-	SessionID     int    `json:"sessionId"`
-	InputTokens   int    `json:"inputTokens"`
-	OutputTokens  int    `json:"outputTokens"`
-	CacheRead     int    `json:"cacheRead"`
-	ContextUsed   int    `json:"contextUsed"`
-	ContextWindow int    `json:"contextWindow"`
-	Model         string `json:"model"`
+	Active          bool   `json:"active"`
+	SessionID       int    `json:"sessionId"`
+	InputTokens     int    `json:"inputTokens"`
+	OutputTokens    int    `json:"outputTokens"`
+	CacheRead       int    `json:"cacheRead"`
+	LastInputTokens int    `json:"lastInputTokens"`
+	LastCacheRead   int    `json:"lastCacheRead"`
+	ContextUsed     int    `json:"contextUsed"`
+	ContextWindow   int    `json:"contextWindow"`
+	Model           string `json:"model"`
 }
 
 const usagePluginID = "session-stats"
@@ -47,7 +49,8 @@ func usageInfoOf(a *app.App, s *app.Session) UsageInfo {
 	return UsageInfo{
 		Active: true, SessionID: s.ID,
 		InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
-		CacheRead: u.CacheRead, ContextUsed: u.ContextUsed,
+		CacheRead: u.CacheRead, LastInputTokens: u.LastInputTokens, LastCacheRead: u.LastCacheRead,
+		ContextUsed:   u.ContextUsed,
 		ContextWindow: window, Model: u.Model,
 	}
 }
@@ -59,7 +62,7 @@ func usageKeyOf(a *app.App, s *app.Session) string {
 		return ""
 	}
 	info := usageInfoOf(a, s)
-	return fmt.Sprintf("%d|%d|%d|%d|%d|%d|%d|%s", info.SessionID, s.Usage.At.UnixNano(),
-		info.InputTokens, info.OutputTokens, info.CacheRead, info.ContextUsed,
+	return fmt.Sprintf("%d|%d|%d|%d|%d|%d|%d|%d|%d|%s", info.SessionID, s.Usage.At.UnixNano(),
+		info.InputTokens, info.OutputTokens, info.CacheRead, info.LastInputTokens, info.LastCacheRead, info.ContextUsed,
 		info.ContextWindow, info.Model)
 }

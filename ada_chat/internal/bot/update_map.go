@@ -79,6 +79,7 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 			s.app.BotUsageLive(bind.BotID, bind.Turn, app.Usage{
 				InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens,
 				CacheRead: usage.CacheRead, ContextUsed: usage.ContextUsed,
+				LastInputTokens: usage.LastInputTokens, LastCacheRead: usage.LastCacheRead,
 				ContextWindow: usage.ContextWindow, Model: usage.Model,
 			})
 		}

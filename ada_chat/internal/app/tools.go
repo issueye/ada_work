@@ -55,13 +55,17 @@ type Approval struct {
 // ContextUsed 是最后一次请求的 prompt+completion,ContextWindow 是模型上限(agent
 // 没拿到元数据时会报保守默认值,UI 优先用供应商设置里的上下文长度)。
 type Usage struct {
-	InputTokens   int       `json:"inputTokens,omitempty"`
-	OutputTokens  int       `json:"outputTokens,omitempty"`
-	CacheRead     int       `json:"cacheRead,omitempty"`
-	ContextUsed   int       `json:"contextUsed,omitempty"`
-	ContextWindow int       `json:"contextWindow,omitempty"`
-	Model         string    `json:"model,omitempty"`
-	At            time.Time `json:"at,omitempty"`
+	InputTokens  int `json:"inputTokens,omitempty"`
+	OutputTokens int `json:"outputTokens,omitempty"`
+	CacheRead    int `json:"cacheRead,omitempty"`
+	// LastInputTokens/LastCacheRead 是最近一次模型调用的单次用量；旧 agent 不报时
+	// 为 0，不能把它当成“最近一次 0%”，界面要用 LastInputTokens>0 判断是否有值。
+	LastInputTokens int       `json:"lastInputTokens,omitempty"`
+	LastCacheRead   int       `json:"lastCacheRead,omitempty"`
+	ContextUsed     int       `json:"contextUsed,omitempty"`
+	ContextWindow   int       `json:"contextWindow,omitempty"`
+	Model           string    `json:"model,omitempty"`
+	At              time.Time `json:"at,omitempty"`
 }
 
 // PartKind 是一轮回答里的内容块类型。

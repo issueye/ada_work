@@ -135,6 +135,9 @@ func TestProvider(t *testing.T) {
 > `agent/usage`（`EventUsage`）同样是观察事件:每次模型调用后广播本轮累计用量与
 > 上下文占用,控制层转成 `control/update{kind:usage}`,再由自研 RPC 的 `ev:"update"`
 > 原样转发给宿主,让宿主的用量行在生成过程中实时刷新;它不写 session。
+> `Usage` 是本轮累计；`LastInputTokens` / `LastCacheRead` 是最近一次调用的单次用量，
+> 只用于明细里的「最近一次调用命中」。旧实现不填这两个字段时为零值，消费方不得把它
+> 当成「最近一次命中 0%」。
 
 
 ---

@@ -6,7 +6,7 @@
     <Column a-if="state.active" gap="0">
       <Popover a-bind:open="state.open" placement="top" a-on:change="onOpen">
       <Row padding="4,8,0,8" gap="10" radius="6" align="center" cursor="pointer" a-bind:hover-background="theme.bg">
-        <Text font-size="12" a-bind:color="theme.muted">缓存命中 {{ state.cachePct }}%</Text>
+        <Text font-size="12" a-bind:color="theme.muted">本轮累计缓存命中 {{ state.cachePct }}%</Text>
         <Text font-size="12" a-bind:color="theme.tertiary">·</Text>
         <Text font-size="12" a-bind:color="theme.muted">上下文 {{ state.ctxPct }}% ({{ state.usedText }}/{{ state.windowText }})</Text>
       </Row>
@@ -17,8 +17,12 @@
         </Row>
         <Progress a-bind:value="state.ratio" width="236" />
         <Row justify="space-between" align="center">
-          <Text font-size="12" a-bind:color="theme.muted">缓存命中</Text>
+          <Text font-size="12" a-bind:color="theme.muted">本轮累计缓存命中</Text>
           <Text font-size="12" a-bind:color="theme.fg">{{ state.cachePct }}%</Text>
+        </Row>
+        <Row a-if="state.lastKnown" justify="space-between" align="center">
+          <Text font-size="12" a-bind:color="theme.muted">最近一次调用命中</Text>
+          <Text font-size="12" a-bind:color="theme.fg">{{ state.lastPct }}%</Text>
         </Row>
         <Row justify="space-between" align="center">
           <Text font-size="12" a-bind:color="theme.muted">缓存读取</Text>
@@ -58,6 +62,8 @@ export default {
       active: false,
       open: false,
       cachePct: 0,
+      lastPct: 0,
+      lastKnown: false,
       ctxPct: 0,
       ratio: 0,
       usedText: '0',
@@ -92,10 +98,14 @@ export default {
       const input = Number(u.inputTokens) || 0
       const output = Number(u.outputTokens) || 0
       const cache = Number(u.cacheRead) || 0
+      const lastInput = Number(u.lastInputTokens) || 0
+      const lastCache = Number(u.lastCacheRead) || 0
       const used = Number(u.contextUsed) || 0
       const window = Number(u.contextWindow) || 0
       state.active = true
       state.cachePct = input > 0 ? Math.round(cache * 100 / input) : 0
+      state.lastKnown = lastInput > 0
+      state.lastPct = lastInput > 0 ? Math.round(lastCache * 100 / lastInput) : 0
       state.ctxPct = window > 0 ? Math.min(100, Math.round(used * 100 / window)) : 0
       state.ratio = window > 0 ? Math.min(1, used / window) : 0
       state.usedText = short(used)

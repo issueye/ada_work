@@ -32,15 +32,19 @@ const EventTurnEnd = "agent/turn-end"
 // 过程中就能动起来,不必等整轮结束;一轮的最终结果仍以 Result.Usage 为准。
 const EventUsage = "agent/usage"
 
-// UsageEvent 是 EventUsage 的载荷:Usage 是本轮累计,ContextUsed 取最近一次请求。
+// UsageEvent 是 EventUsage 的载荷:Usage 是本轮累计,ContextUsed 取最近一次请求;
+// LastInputTokens/LastCacheRead 是最近一次调用的单次用量(用来区分“本轮累计”与
+// “最近一次调用命中”)。旧实现不填时为零值,界面应把最近一次命中显示为未知。
 type UsageEvent struct {
-	SessionID     string    `json:"sessionId"`
-	TurnID        string    `json:"turnId,omitempty"`
-	Step          int       `json:"step,omitempty"`
-	Usage         llm.Usage `json:"usage,omitempty"`
-	ContextUsed   int       `json:"contextUsed,omitempty"`
-	ContextWindow int       `json:"contextWindow,omitempty"`
-	Model         string    `json:"model,omitempty"`
+	SessionID       string    `json:"sessionId"`
+	TurnID          string    `json:"turnId,omitempty"`
+	Step            int       `json:"step,omitempty"`
+	Usage           llm.Usage `json:"usage,omitempty"`
+	LastInputTokens int       `json:"lastInputTokens,omitempty"`
+	LastCacheRead   int       `json:"lastCacheRead,omitempty"`
+	ContextUsed     int       `json:"contextUsed,omitempty"`
+	ContextWindow   int       `json:"contextWindow,omitempty"`
+	Model           string    `json:"model,omitempty"`
 }
 
 // TurnEndEvent 是 EventTurnEnd 的载荷。
@@ -75,10 +79,14 @@ type Result struct {
 	ToolCalls int    `json:"toolCalls,omitempty"`
 	// Usage 是本轮所有模型调用累加;ContextUsed 取最后一次请求的 prompt+completion,
 	// 代表下一轮请求大致占用的上下文;Model/ContextWindow 供宿主显示上下文占比。
-	Usage         llm.Usage `json:"usage,omitempty"`
-	Model         string    `json:"model,omitempty"`
-	ContextWindow int       `json:"contextWindow,omitempty"`
-	ContextUsed   int       `json:"contextUsed,omitempty"`
+	Usage llm.Usage `json:"usage,omitempty"`
+	// LastInputTokens/LastCacheRead 是最后一次模型调用的单次用量；和整轮累计的
+	// Usage 分开，宿主明细里才有“最近一次调用命中”。
+	LastInputTokens int    `json:"lastInputTokens,omitempty"`
+	LastCacheRead   int    `json:"lastCacheRead,omitempty"`
+	Model           string `json:"model,omitempty"`
+	ContextWindow   int    `json:"contextWindow,omitempty"`
+	ContextUsed     int    `json:"contextUsed,omitempty"`
 }
 
 // Image 是一张随用户消息发送的图片(Data 为 base64,不含 data: 前缀)。

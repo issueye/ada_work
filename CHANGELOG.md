@@ -7,6 +7,16 @@
 
 ## 未发布
 
+### 变更：缓存命中率改为「本轮累计缓存命中」，明细增加「最近一次调用命中」
+
+- 用量行的文字改为「本轮累计缓存命中」：仍按 `ΣcacheRead / ΣinputTokens` 计算，
+  明确这是本轮所有模型调用的加权累计值，不是最近一次调用。
+- 用量链路新增 `LastInputTokens` / `LastCacheRead`（seam agent 的 Result/UsageEvent →
+  control.TurnUsage → host Usage → session-stats UI），逐次记录最近一次模型调用的
+  单次用量；弹层显示「最近一次调用命中」百分比，旧 agent 不给这两个数时隐藏该行。
+- 新增 agent-loop 两步用量测试验证累计与末次区分，UI 回归测试覆盖新文案、明细行、
+  实时刷新和旧数据兼容；`prompt-cache.md` 同步解释两种口径。
+
 ### 变更：左侧栏每次打开默认全部收起，并新增「全部收起」按钮
 
 - `ui.New` 初始化时把当时所有项目组和机器人的折叠状态置为收起：组只留组行（不显示

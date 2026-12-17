@@ -22,6 +22,7 @@ func TestComposerUsagePlugin(t *testing.T) {
 	}}
 	a.Sessions[0].Usage = &app.Usage{
 		InputTokens: 100, OutputTokens: 20, CacheRead: 60,
+		LastInputTokens: 40, LastCacheRead: 10,
 		ContextUsed: 120, ContextWindow: 8192, Model: "deepseek-chat",
 	}
 	h := todoHost(t, a)
@@ -29,18 +30,19 @@ func TestComposerUsagePlugin(t *testing.T) {
 	u.SetPlugins(h)
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
-	waitText(t, tt, "缓存命中 60%")
+	waitText(t, tt, "本轮累计缓存命中 60%")
 	waitText(t, tt, "上下文 1% (120/8.2K)")
 
 	// 点用量行打开原生 Popover:面板里应该能看到上下文明细。
-	if err := tt.Click("缓存命中 60%"); err != nil {
+	if err := tt.Click("本轮累计缓存命中 60%"); err != nil {
 		t.Fatalf("点用量行失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	for _, want := range []string{"上下文已用 1%", "缓存读取", "本轮输入", "剩余上下文"} {
+	for _, want := range []string{"上下文已用 1%", "缓存读取", "本轮输入", "剩余上下文", "最近一次调用命中"} {
 		waitText(t, tt, want)
 	}
+	waitText(t, tt, "25%")
 	shot(t, tt, "composer-usage-plugin.png")
 
 	// Esc 关闭弹层,用量行仍在。
@@ -48,7 +50,7 @@ func TestComposerUsagePlugin(t *testing.T) {
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	waitNoText(t, tt, "上下文已用 1%")
-	if _, ok := tt.Find("缓存命中 60%"); !ok {
+	if _, ok := tt.Find("本轮累计缓存命中 60%"); !ok {
 		t.Fatal("关闭弹层后用量行应保留")
 	}
 }
@@ -84,7 +86,7 @@ func TestComposerUsageHidden(t *testing.T) {
 	u.SetPlugins(h)
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
-	for _, absent := range []string{"缓存命中", "上下文 "} {
+	for _, absent := range []string{"本轮累计缓存命中", "上下文 "} {
 		if _, ok := tt.Find(absent); ok {
 			t.Fatalf("没有用量时不应显示 %q", absent)
 		}
@@ -99,7 +101,7 @@ func TestComposerUsageUpdatesLive(t *testing.T) {
 		Models: []app.ModelSpec{{ID: "m1", ContextWindow: 100000}},
 	}}
 	a.Sessions[0].Usage = &app.Usage{
-		InputTokens: 100, OutputTokens: 20, CacheRead: 60,
+		InputTokens: 100, OutputTokens: 20, CacheRead: 60, LastInputTokens: 100, LastCacheRead: 60,
 		ContextUsed: 120, ContextWindow: 100000, Model: "m1",
 	}
 	h := todoHost(t, a)
@@ -107,13 +109,38 @@ func TestComposerUsageUpdatesLive(t *testing.T) {
 	u.SetPlugins(h)
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
-	waitText(t, tt, "缓存命中 60%")
+	waitText(t, tt, "本轮累计缓存命中 60%")
 
 	// 模拟生成过程里的一次模型调用:累计输入/缓存与上下文占用都变了。
 	a.Sessions[0].Usage = &app.Usage{
-		InputTokens: 200, OutputTokens: 40, CacheRead: 180,
+		InputTokens: 200, OutputTokens: 40, CacheRead: 180, LastInputTokens: 100, LastCacheRead: 90,
 		ContextUsed: 40000, ContextWindow: 100000, Model: "m1",
 	}
-	waitText(t, tt, "缓存命中 90%")
+	waitText(t, tt, "本轮累计缓存命中 90%")
 	waitText(t, tt, "上下文 40% (40K/100K)")
+}
+
+// TestComposerUsageLatestHiddenWithoutField 守住旧 agent 兼容：没有最近一次调用
+// 的原始数字时，明细里不显示会误导成「0%」的最近一次命中行。
+func TestComposerUsageLatestHiddenWithoutField(t *testing.T) {
+	a := baseApp(t)
+	a.Sessions[0].Usage = &app.Usage{
+		InputTokens: 100, OutputTokens: 20, CacheRead: 60,
+		ContextUsed: 120, ContextWindow: 8192, Model: "m1",
+	}
+	h := todoHost(t, a)
+	u := ui.New(a)
+	u.SetPlugins(h)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	waitText(t, tt, "本轮累计缓存命中 60%")
+	if err := tt.Click("本轮累计缓存命中 60%"); err != nil {
+		t.Fatalf("点用量行失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	waitText(t, tt, "本轮累计缓存命中")
+	if tt.HasText("最近一次调用命中") {
+		t.Fatal("旧 agent 没报最近一次原始数字时不应显示会误导成 0% 的行")
+	}
 }

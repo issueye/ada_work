@@ -63,14 +63,16 @@ type Agent struct {
 // Usage 是本轮所有模型调用累加(缓存命中率要按整轮算);ContextUsed 取**最后一次**
 // 请求的 prompt+completion,代表下一轮请求大致要占的上下文,用于显示占比。
 type TurnResult struct {
-	TurnID        string    `json:"turnId"`
-	Text          string    `json:"text"`
-	Steps         int       `json:"steps"`
-	ToolCalls     int       `json:"toolCalls"`
-	Usage         llm.Usage `json:"usage"`
-	Model         string    `json:"model,omitempty"`
-	ContextWindow int       `json:"contextWindow,omitempty"`
-	ContextUsed   int       `json:"contextUsed,omitempty"`
+	TurnID          string    `json:"turnId"`
+	Text            string    `json:"text"`
+	Steps           int       `json:"steps"`
+	ToolCalls       int       `json:"toolCalls"`
+	Usage           llm.Usage `json:"usage"`
+	LastInputTokens int       `json:"lastInputTokens,omitempty"`
+	LastCacheRead   int       `json:"lastCacheRead,omitempty"`
+	Model           string    `json:"model,omitempty"`
+	ContextWindow   int       `json:"contextWindow,omitempty"`
+	ContextUsed     int       `json:"contextUsed,omitempty"`
 }
 
 // seamRunner 把 Agent 适配成 seam/agent.Runner,供控制层使用。
@@ -96,7 +98,8 @@ func (r seamRunner) RunScoped(ctx context.Context, sess session.Session, userTex
 func seamResult(res TurnResult, err error) (seamagent.Result, error) {
 	out := seamagent.Result{
 		TurnID: res.TurnID, Text: res.Text, Steps: res.Steps, ToolCalls: res.ToolCalls,
-		Usage: res.Usage, Model: res.Model, ContextWindow: res.ContextWindow, ContextUsed: res.ContextUsed,
+		Usage: res.Usage, LastInputTokens: res.LastInputTokens, LastCacheRead: res.LastCacheRead,
+		Model: res.Model, ContextWindow: res.ContextWindow, ContextUsed: res.ContextUsed,
 	}
 	return out, err
 }
@@ -288,6 +291,9 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		res.Usage.InputTokens += resp.Usage.InputTokens
 		res.Usage.OutputTokens += resp.Usage.OutputTokens
 		res.Usage.CacheRead += resp.Usage.CacheRead
+		// 最近一次调用的单次用量单独记；本轮的 Usage 是累计值，不能用来算单次命中。
+		res.LastInputTokens = resp.Usage.InputTokens
+		res.LastCacheRead = resp.Usage.CacheRead
 		// 最后一次请求的用量=下一轮请求大致要带上的上下文(含本轮输出)。
 		res.ContextUsed = resp.Usage.InputTokens + resp.Usage.OutputTokens
 		if a.bus != nil {
@@ -297,6 +303,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			a.bus.EmitContext(ctx, seamagent.EventUsage, seamagent.UsageEvent{
 				SessionID: sess.ID(), TurnID: turn.ID, Step: step,
 				Usage: res.Usage, ContextUsed: res.ContextUsed,
+				LastInputTokens: res.LastInputTokens, LastCacheRead: res.LastCacheRead,
 				ContextWindow: res.ContextWindow, Model: res.Model,
 			})
 		}

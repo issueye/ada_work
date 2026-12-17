@@ -182,6 +182,10 @@ type TurnUsage struct {
 	OutputTokens int `json:"outputTokens,omitempty"`
 	// CacheRead 是命中的 prompt 缓存 token(⊆ InputTokens);0 表示供应商没报缓存。
 	CacheRead int `json:"cacheRead,omitempty"`
+	// LastInputTokens/LastCacheRead 是最近一次模型调用的单次用量；用来在明细里
+	// 区分“本轮累计命中”和“最近一次调用命中”。旧实现不报时为零值。
+	LastInputTokens int `json:"lastInputTokens,omitempty"`
+	LastCacheRead   int `json:"lastCacheRead,omitempty"`
 	// ContextUsed 取最后一次请求的 prompt+completion,代表下一轮大致占用的上下文。
 	ContextUsed int `json:"contextUsed,omitempty"`
 	// ContextWindow 是模型上下文上限;0 表示未知。
