@@ -42,28 +42,22 @@ func (u *UI) pluginPage(c *mui.Context) bool {
 		return false
 	}
 	tk := theme.TokensOf(c)
-	edge := tk.Border
-	if tk.Dark {
-		edge = tk.BorderSecondary
-	}
-	mui.Column(c).Grow(1).Basis(0).MinWidth(0).Margin(0, spaceLG, spaceLG, spaceLG).
-		Radius(tk.BorderRadiusLG).Background(tk.BgContainer).Border(1, edge).Clip().
-		Children(func() {
-			// 返回栏只属于宿主:它不依赖插件是否记得画退出按钮。
-			mui.Row(c).Height(36).Shrink(0).Padding(0, spaceLG).Gap(spaceMD).
-				AlignItems(mui.Center).Children(func() {
-				if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small}).Clicked() {
+	u.pageFrame(c, tk, func() {
+		// 返回栏只属于宿主:它不依赖插件是否记得画退出按钮。
+		u.pageHeader(c, tk, pageHeaderSpec{
+			Title: owner,
+			Actions: func() {
+				if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 					u.Plugins.ClosePage()
 					c.Invalidate()
-					return
 				}
-				display.Text(c, owner, display.TextProps{Type: display.TextSecondary, FontSize: 12})
-			})
-			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-			mui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-				u.pluginSlot(c, plugins.SlotPageMain)
-			})
+			},
 		})
+		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+		mui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
+			u.pluginSlot(c, plugins.SlotPageMain)
+		})
+	})
 	return true
 }
 

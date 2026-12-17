@@ -113,7 +113,7 @@ func TestMemoryPageOpenFromMenu(t *testing.T) {
 	if !u.memoryPage {
 		t.Fatal("应打开记忆页")
 	}
-	if err := tt.Click("返回对话"); err != nil {
+	if err := tt.Click("← 返回对话"); err != nil {
 		t.Fatalf("点返回失败: %v", err)
 	}
 	tt.Advance(120 * time.Millisecond)

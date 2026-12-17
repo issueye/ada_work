@@ -709,22 +709,22 @@ func (u *UI) teamOverviewPageView(c *mui.Context, tk *theme.Tokens) {
 		u.chatPanel(c)
 		return
 	}
-	// 团队汇总直接占主区，不套对话卡；用容器白色底而不是页面 BgLayout，
-	// 与对话面板和设置弹窗的白底保持一致，避免整块内容区发灰。
-	mui.Column(c).Fill().Grow(1).Basis(0).MinWidth(0).MinHeight(0).Background(tk.BgContainer).Children(func() {
-		mui.Row(c).Shrink(0).Padding(space2XL, spaceXL, space2XL, spaceLG).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			mui.Icon(c, lucide.ListChecks()).FontSize(16).TextColor(tk.TextSecondary)
-			display.Text(c, "团队汇总 · "+team.Name, display.TextProps{Heading: 3})
-			mui.Spacer(c)
-			if team.LeaderID != 0 {
-				if action.Button(c, "打开 leader 会话", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.teamOverviewPage = false
-					u.openTeamLeaderChat(team)
+	// 团队汇总和主对话、page 插槽一样走统一的主区卡片外框。
+	u.pageFrame(c, tk, func() {
+		u.pageHeader(c, tk, pageHeaderSpec{
+			Icon:  lucide.ListChecks(),
+			Title: "团队汇总 · " + team.Name,
+			Actions: func() {
+				if team.LeaderID != 0 {
+					if action.Button(c, "打开 leader 会话", action.ButtonProps{Size: theme.Small}).Clicked() {
+						u.teamOverviewPage = false
+						u.openTeamLeaderChat(team)
+					}
 				}
-			}
-			if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
-				u.teamOverviewPage = false
-			}
+				if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+					u.teamOverviewPage = false
+				}
+			},
 		})
 		mui.Column(c).Shrink(0).Padding(space2XL, 0, space2XL, spaceLG).Children(func() {
 			nav.Tabs(c, &u.teamOverviewTab, nav.TabsProps{

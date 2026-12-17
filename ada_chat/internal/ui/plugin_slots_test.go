@@ -106,6 +106,7 @@ func TestPageSlotTakesOverMainArea(t *testing.T) {
 	if !tt.HasText("← 返回对话") {
 		t.Fatal("整页必须有宿主画的返回入口,否则用户出不来")
 	}
+	shot(t, tt, "plugin-page-slot.png")
 }
 
 // TestPageSlotBackReturnsToChat 守住返回栏真的能收回整页。

@@ -276,3 +276,25 @@ cd ada_t;    go test ./...
   断言是白色而不是 `BgLayout` 的 #F8F8F8。
 
 ![项目组汇总·白底](images/team-overview-white.png)
+
+## 7. 追加（2026-12-17）：主区独立页统一外框与固定页头
+
+- 新增 `pageFrame` 作为主区独立页面唯一外框：主对话、记忆、插件列表、项目组汇总和
+  `page.main` 插件整页共用 `BgContainer` 白底、1px 边框（浅色 `Border` / 暗色
+  `BorderSecondary`）、`BorderRadiusLG` 圆角、`Clip` 与右/下 8px 外边距；左外边距随
+  `sidebarOpen` 在 0 / 8 之间切换。§6 的团队白底并入这个统一外框。
+- 新增 `pageHeader` / `pageHeaderSpec`：上述独立页面（含主对话）的页头统一固定为
+  `chatHeaderHeight`（54），并沿用主对话标题栏的 8/16 内边距；左侧为 15px/600 标题
+  （可带图标、12px Meta 与说明图标），右侧为动作按钮。团队汇总、记忆原来的 Heading 3
+  标题也改为同一规格，页面切换时头部高度不再跳动。
+- 记忆页：标题与统计放进 `pageHeader`，分隔线下的筛选行独立；返回按钮统一为
+  「← 返回对话」。
+- 插件列表页头由 44px 改为 54px；`page.main` 插件整页的 36px 返回栏也换成 54px
+  `pageHeader`（owner 作左侧标题，「← 返回对话」在右）。
+- 验证：`go vet ./...`、`go test ./... -count=1` 通过；`plugin_list_test.go` 与
+  `plugin_slots_test.go` 增加 `ADA_CHAT_SHOT_DIR` 截图输出，便于逐页比对。
+
+![主对话页头与卡片](images/page-frame-chat.png)
+![记忆页统一外框](images/page-frame-memory.png)
+![插件列表页统一外框与页头](images/page-frame-plugin-list.png)
+![page.main 插件整页统一外框与页头](images/page-frame-plugin-slot.png)

@@ -93,23 +93,21 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	rows, botName, botKnown := u.pluginRows()
 
-	mui.Column(c).Fill().Gap(0).Children(func() {
-		// 页头:标题 + 当前机器人 + 返回。
-		mui.Row(c).Height(44).Shrink(0).Padding(0, spaceXL).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			mui.Icon(c, lucide.Puzzle()).FontSize(16).TextColor(tk.TextSecondary)
-			mui.Text(c, "插件列表").FontSize(14).FontWeight(600).TextColor(tk.Text)
-			mui.Text(c, strconv.Itoa(len(rows))+" 个").FontSize(fontCaption).TextColor(tk.TextTertiary)
-			hintTip(c, tk, "桌面插件在窗口内即时生效（下一帧起不再画它的槽位）；机器人插件由 agent 进程装配，停用只影响下一次启动的进程。")
-			mui.Spacer(c)
-			if botName != "" {
-				display.Text(c, "机器人 "+botName, display.TextProps{
-					Type: display.TextSecondary, FontSize: fontCaption,
-				})
-			}
-			if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.closePluginList(c)
-				return
-			}
+	u.pageFrame(c, tk, func() {
+		meta := strconv.Itoa(len(rows)) + " 个"
+		if botName != "" {
+			meta += " · 机器人 " + botName
+		}
+		u.pageHeader(c, tk, pageHeaderSpec{
+			Icon:  lucide.Puzzle(),
+			Title: "插件列表",
+			Meta:  meta,
+			Hint:  "桌面插件在窗口内即时生效（下一帧起不再画它的槽位）；机器人插件由 agent 进程装配，停用只影响下一次启动的进程。",
+			Actions: func() {
+				if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+					u.closePluginList(c)
+				}
+			},
 		})
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 

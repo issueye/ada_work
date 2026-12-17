@@ -65,6 +65,7 @@ func TestPluginListIsPage(t *testing.T) {
 	if tt.HasText("本机运行") {
 		t.Fatal("整页应接管主区,不该同时画对话输入框")
 	}
+	shot(t, tt, "plugin-list-page.png")
 }
 
 // TestPluginListMergesSources 守住合并:相同 id 只出现一行,来源标「桌面+机器人」。

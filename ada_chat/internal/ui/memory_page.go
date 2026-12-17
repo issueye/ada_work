@@ -12,7 +12,6 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
@@ -85,7 +84,7 @@ func matchMemoryScope(recScope, want string) bool {
 
 // memoryPageView 画整页记忆:顶部统计/筛选,主体按更新时间倒序,行内可删除。
 func (u *UI) memoryPageView(c *mui.Context, tk *theme.Tokens) {
-	mui.Column(c).Fill().Grow(1).Basis(0).MinHeight(0).Children(func() {
+	u.pageFrame(c, tk, func() {
 		u.memoryHeader(c, tk)
 		if u.memErr != "" {
 			mui.Text(c, u.memErr).FontSize(12).TextColor(tk.Error).Padding(space2XL, spaceLG)
@@ -109,36 +108,35 @@ func (u *UI) memoryPageView(c *mui.Context, tk *theme.Tokens) {
 // memoryHeader 是标题、统计、搜索、作用域筛选与刷新/返回。
 func (u *UI) memoryHeader(c *mui.Context, tk *theme.Tokens) {
 	stats, _ := u.App.Memory().Stats()
-	mui.Column(c).Shrink(0).Padding(space2XL, spaceXL, space2XL, spaceLG).Gap(space10).Children(func() {
-		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			display.Text(c, "记忆", display.TextProps{Heading: 3})
-			mui.Text(c, fmt.Sprintf("%d 条 · %s · 所有会话共享", stats.Total, memBytes(stats.Bytes))).
-				FontSize(12).TextColor(tk.TextTertiary)
-			mui.Spacer(c)
+	u.pageHeader(c, tk, pageHeaderSpec{
+		Title: "记忆",
+		Meta:  fmt.Sprintf("%d 条 · %s · 所有会话共享", stats.Total, memBytes(stats.Bytes)),
+		Actions: func() {
 			if action.Button(c, "刷新", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.loadMemories()
 			}
-			if action.Button(c, "返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+			if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 				u.memoryPage = false
 			}
-		})
-		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				field.Input(c, &u.memQuery, field.InputProps{
-					Variant: field.InputOutlined, Placeholder: "搜索正文 / 标签 / 作用域",
-				})
+		},
+	})
+	mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Padding(spaceXL, space2XL).Children(func() {
+		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+			field.Input(c, &u.memQuery, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: "搜索正文 / 标签 / 作用域",
 			})
-			scope := u.memScope
-			field.Select(c, &scope, field.SelectProps{
-				Variant: field.InputOutlined, Options: []field.SelectOption{
-					{Value: "", Label: "全部作用域"},
-					{Value: string(memory.Global), Label: "全局"},
-					{Value: "bot", Label: "机器人"},
-					{Value: "team", Label: "项目组"},
-				},
-			})
-			u.memScope = scope
 		})
+		scope := u.memScope
+		field.Select(c, &scope, field.SelectProps{
+			Variant: field.InputOutlined, Options: []field.SelectOption{
+				{Value: "", Label: "全部作用域"},
+				{Value: string(memory.Global), Label: "全局"},
+				{Value: "bot", Label: "机器人"},
+				{Value: "team", Label: "项目组"},
+			},
+		})
+		u.memScope = scope
 	})
 }
 

@@ -31,36 +31,26 @@ const (
 // chatPanel 是放对话的卡片，位于侧栏右侧。
 func (u *UI) chatPanel(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	inset := float32(0)
-	if !u.sidebarOpen {
-		inset = 8
-	}
-	edge := tk.Border
-	if tk.Dark {
-		edge = tk.BorderSecondary
-	}
-	mui.Column(c).Grow(1).Basis(0).MinWidth(0).Margin(0, spaceLG, spaceLG, inset).
-		Radius(tk.BorderRadiusLG).Background(tk.BgContainer).Border(1, edge).Clip().
-		Children(func() {
-			if u.App.Current() == nil {
-				u.welcomePanel(c)
-				return
-			}
-			u.chatHeader(c, tk)
-			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-			// 标题栏铺满整张卡,下面只放消息 + 输入框;能力清单在右侧抽屉里，
-			// 打开时覆盖、不改变这一列的宽度。
-			mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
-				mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {
-						u.transcript(c, tk)
-						u.scrollToEndButton(c, tk)
-						u.chatTopRightOverlay(c)
-					})
-					u.composerArea(c, tk)
+	u.pageFrame(c, tk, func() {
+		if u.App.Current() == nil {
+			u.welcomePanel(c)
+			return
+		}
+		u.chatHeader(c, tk)
+		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+		// 标题栏铺满整张卡,下面只放消息 + 输入框;能力清单在右侧抽屉里，
+		// 打开时覆盖、不改变这一列的宽度。
+		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
+			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {
+					u.transcript(c, tk)
+					u.scrollToEndButton(c, tk)
+					u.chatTopRightOverlay(c)
 				})
+				u.composerArea(c, tk)
 			})
 		})
+	})
 }
 
 // welcomePanel 是没有任何对话时的空工作台：这里没有预置聊天，只引导添加机器人。
