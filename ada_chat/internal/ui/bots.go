@@ -239,11 +239,14 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 	row := mui.ButtonBase(c).Label(b.Name).Height(32).Padding(0, spaceLG, 0, 8+indent).Gap(spaceLG).
 		AlignItems(mui.Center).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	bg := mui.Transparent
+	ring := tk.BgLayout
 	if active {
 		bg = tk.FillTertiary
+		ring = bg
 	}
 	if row.Hovered() {
 		bg = tk.FillSecondary
+		ring = bg
 	}
 	row.Background(bg)
 	overlay.Tooltip(c, row, botTooltip(u.App, b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
@@ -257,7 +260,14 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 		if active {
 			mark.Background(tk.Primary)
 		}
-		mui.Box(c).Shrink(0).Children(func() { botAvatar(c, b.Icon, b.Color, 22) })
+		// 头像右下角叠状态点：先铺头像，再把带行底描边的圆点盖在角上，
+		// 和头像同色时也能分辨；原来的状态点在行尾，离头像太远。
+		mui.Box(c).Size(22, 22).Shrink(0).Children(func() {
+			botAvatar(c, b.Icon, b.Color, 22)
+			const dot float32 = 8
+			mui.Box(c).Absolute().Right(-1).Bottom(-1).Size(dot, dot).Radius(dot/2).
+				Background(botStateColor(tk, b.State)).Border(1.5, ring)
+		})
 		mui.Text(c, b.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().
 			Grow(1).Basis(0).MinWidth(0)
 		// 折叠按钮只负责收起/展开会话;机器人行本身仍是「打开对话」。
@@ -277,7 +287,6 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 				mui.Icon(c, icon).FontSize(14).TextColor(tk.TextTertiary)
 			})
 		}
-		mui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(botStateColor(tk, b.State))
 	})
 	u.botContextMenu(c, row, b)
 	if hasChev && chev.Clicked() {

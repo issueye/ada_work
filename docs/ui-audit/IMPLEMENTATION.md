@@ -298,3 +298,14 @@ cd ada_t;    go test ./...
 ![记忆页统一外框](images/page-frame-memory.png)
 ![插件列表页统一外框与页头](images/page-frame-plugin-list.png)
 ![page.main 插件整页统一外框与页头](images/page-frame-plugin-slot.png)
+
+## 8. 追加（2026-12-17）：机器人状态点移到头像右下角
+
+- 侧栏 `botRow` 原先在行尾（折叠箭头旁）画 6px 状态点，和头像对不上；现在把
+  22×22 头像包进同尺寸容器，用绝对定位在右下角叠 8px 状态点（外扩 1px），并用
+  行底（`BgLayout` / 选中 `FillTertiary` / 悬停 `FillSecondary`）描 1.5px 边，
+  与头像同色时也分得清；行尾不再画状态点。
+- 新增 `TestBotStateDotOnAvatarCorner`：在侧栏机器人行的像素里找状态色，断言
+  它只在左半头像附近、位于行下半部，而不是原来的行右端。
+
+![机器人状态点贴在头像右下角](images/bot-state-dot.png)
