@@ -7,6 +7,18 @@
 
 ## 未发布
 
+### 变更：Agent 并入常规设置，供应商管理改主区整页
+
+- 用户菜单少一项「Agent」：`openAgentSettings` / `agentDialog` / `agentUp` 删除。
+  常规设置左栏「个人资料」后新增「Agent」页（Agent 路径、Agent preset），
+  与其它页共用 `u.settings` 草稿和页头「保存」；保存时 Agent 路径/预设与常规设置
+  一起校验，失败会切到对应页并显示字段错误。
+- 供应商管理从 880px 模态弹窗改为 `pageFrame` + 固定 `pageHeader` 的主区 page：
+  页头有「取消 / 保存」，保留侧栏和其它整页互斥规则；供应商列表、供应商信息/模型列表
+  两页签、删除确认和模型编辑器均沿用。模型编辑器内联取消改名为「取消编辑」。
+- 新增/更新 `TestUserPopoverHasSettingsEntries`、`TestProviderPageIndependent` 等回归；
+  README、ui-audit 文档与截图同步。
+
 ### 变更：缓存命中率改为「本轮累计缓存命中」，明细增加「最近一次调用命中」
 
 - 用量行的文字改为「本轮累计缓存命中」：仍按 `ΣcacheRead / ΣinputTokens` 计算，

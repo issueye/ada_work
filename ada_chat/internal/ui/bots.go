@@ -296,6 +296,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 	if row.Clicked() {
 		u.teamOverviewPage = false
 		u.settingsPageOpen = false
+		u.providerPageOpen = false
 		u.App.OpenBotChat(b.ID)
 	}
 }
@@ -412,6 +413,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 func (u *UI) newBotSession(c *mui.Context, b *app.Bot) {
 	u.teamOverviewPage = false
 	u.settingsPageOpen = false
+	u.providerPageOpen = false
 	if _, err := u.App.NewBotSession(b.ID); err != nil {
 		feedback.ShowToast(c, feedback.ToastProps{
 			Title: "新建会话失败", Description: err.Error(), Type: feedback.ToastError,

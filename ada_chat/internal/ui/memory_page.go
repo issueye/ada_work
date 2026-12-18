@@ -28,6 +28,7 @@ func (u *UI) openMemoryPage() {
 	u.memoryPage = true
 	u.teamOverviewPage = false
 	u.settingsPageOpen = false
+	u.providerPageOpen = false
 	u.userMenu = false
 	u.memQuery = ""
 	u.memScope = ""

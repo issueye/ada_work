@@ -447,3 +447,24 @@ cd ada_t;    go test ./...
   - `plugin_tray_test.go`：分类标题顺序与插件归属、MCP 从抽屉打开整页并收起抽屉。
   - `mcp_test.go` / `mcp_ui_test.go` / `schedule_test.go`：整页接管主区、宿主返回栏、保存留在页面、返回后 pageOwner 清空。
   - `internal/plugins/*_test.go`：MCP/定时任务贡献 `page.main`、可占用并释放整页。
+
+## 14. 追加（2026-12-18）：Agent 并入常规设置 · 供应商改为主区 page
+
+- 左下角用户菜单删掉单独的「Agent」入口（`openAgentSettings` / `agentDialog` /
+  `agentUp` 一并移除）；「常规设置」左栏在「个人资料」之后新增「Agent」页，
+  展示 `Agent 路径` 与 `Agent preset` 两个字段。这两项共用 `u.settings` 草稿，
+  页头「保存」统一校验：general 与 Agent 的路径/预设一起通过才落盘，失败会跳到
+  对应页并挂字段错误。
+- 供应商管理不再是 880px 的 `feedback.Modal`（删除 `providerDialog` / `providerUp`）：
+  改成与常规设置同一套 `pageFrame` + 固定 `pageHeader` 的主区 page（`providerPageOpen`
+  路由，页头「取消 / 保存」，`取消` 关页不写草稿，保存仍走 `saveProviders` 的全套校验）。
+  左侧会话列表与项目组等其他主区整页切换都会关掉该页。
+- 模型编辑器的内联取消按钮改名为「取消编辑」，避免与 page 页头的「取消」重名。
+  其余供应商列表 + 两页签（供应商信息 / 模型列表）的布局保持不变。
+- 测试同步：`TestUserPopoverHasSettingsEntries` 验证用户菜单不再有 Agent、常规设置里
+  有 Agent 页；`TestProviderPageIndependent` 验证供应商是保留侧栏的主区 page；
+  provider manager/save 与全量 UI 测试通过。测试夹具补了有效 preset，以适配合并后
+  的统一保存校验。
+
+![常规设置 · Agent 页](images/settings-agent-merged.png)
+![供应商管理主区 page](images/provider-page.png)

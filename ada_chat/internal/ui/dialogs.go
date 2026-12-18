@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,7 +15,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
-	"github.com/lobehub/lobe-mygo/pkg/form"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
@@ -26,49 +24,17 @@ import (
 
 // —— 设置界面 ——
 //
-// Agent、供应商仍是独立弹窗；常规设置是主区的一页(见 settingsPageView)。
-// 三者入口在左下角用户的 Popover 与标题栏齿轮，共用同一份表单(u.settings);
-// 保存时按 scope 只校验本界面负责的字段,
-// 避免「供应商填错挡住了 Agent 的保存」。
+// Agent 已并入常规设置(settingsTabAgent);供应商管理是独立的主区 page。
+// 两个页面的入口都在左下角用户 Popover;常规设置还可从标题栏齿轮进入。
+// 同一帧只保留一个整页,页面保存时写偏好并落盘。
 
-func (u *UI) agentDialog(c *mui.Context) {
-	ok := feedback.Modal(c, &u.agentUp, feedback.ModalProps{
-		Title: "Agent", Width: 560, OkText: "保存", CancelText: "取消",
-	}, func() { u.agentPane(c) })
-	if ok {
-		u.savePrefs(c, "agent")
-	}
-}
-
-func (u *UI) providerDialog(c *mui.Context) {
-	ok := feedback.Modal(c, &u.providerUp, feedback.ModalProps{
-		Title: "供应商", Width: 880, OkText: "保存", CancelText: "取消",
-	}, func() {
-		u.providerManager(c)
-		u.confirmProviderDelete(c)
-		u.confirmModelDelete(c)
-	})
-	if ok {
-		u.saveProviders(c)
-	}
-}
-
-// openAgentSettings / openProviderSettings 把表单重置成已保存的偏好,再打开对应弹窗。
-// 同一帧只保留一个设置界面:从常规设置页切回弹窗时先关掉页面。
-func (u *UI) openAgentSettings() {
-	u.settings.ResetTo(u.App.Prefs)
-	u.showKey = false
-	u.userMenu = false
-	u.settingsPageOpen, u.providerUp = false, false
-	u.agentUp = true
-}
-
+// openProviderSettings 把供应商草稿重置为已保存的偏好,并打开供应商整页。
 func (u *UI) openProviderSettings() {
 	u.settings.ResetTo(u.App.Prefs)
 	u.App.Prefs.EnsureProviders()
 	u.showKey = false
 	u.userMenu = false
-	u.settingsPageOpen, u.agentUp = false, false
+	u.settingsPageOpen = false
 	u.providerList = cloneProviders(u.App.Prefs.Providers)
 	u.providerTags = append([]string(nil), u.App.Prefs.ThinkingTags...)
 	u.newTag = ""
@@ -85,11 +51,17 @@ func (u *UI) openProviderSettings() {
 	u.providerErr = ""
 	u.modelEditor = false
 	u.modelErr = ""
-	u.providerUp = true
+	u.memoryPage = false
+	u.pluginListPage = false
+	u.teamOverviewPage = false
+	if u.Plugins != nil {
+		u.Plugins.ClosePage()
+	}
+	u.providerPageOpen = true
 }
 
-// savePrefs 按 scope 只校验这个弹窗负责的字段,然后写回偏好并落盘。
-func (u *UI) savePrefs(c *mui.Context, scope string) {
+// savePrefs 保存常规设置(含 Agent)的草稿:所有字段一起校验,写回偏好并落盘。
+func (u *UI) savePrefs(c *mui.Context) {
 	v := u.settings.Values
 	v.Name = strings.TrimSpace(v.Name)
 	v.Accent = design.NormalizeAccent(v.Accent)
@@ -101,19 +73,14 @@ func (u *UI) savePrefs(c *mui.Context, scope string) {
 	v.Endpoint = strings.TrimSpace(v.Endpoint)
 	v.Model = strings.TrimSpace(v.Model)
 	v.APIKey = strings.TrimSpace(v.APIKey)
-	if scope == "agent" && !u.checkAgent(c, &v) {
+	if !u.checkAgent(c, &v) {
 		return
 	}
-	if scope == "general" {
-		idle, ok := u.checkGeneral(c, &v)
-		if !ok {
-			return
-		}
-		v.TurnIdleMinutes = idle
-	}
-	if scope == "provider" && !u.checkProvider(c, &v) {
+	idle, ok := u.checkGeneral(c, &v)
+	if !ok {
 		return
 	}
+	v.TurnIdleMinutes = idle
 	// 设置表单是启动时的快照:供应商/标签可能已在别处改过,以 App 上的为准。
 	v.Providers = u.App.Prefs.Providers
 	v.ActiveProvider = u.App.Prefs.ActiveProvider
@@ -121,19 +88,17 @@ func (u *UI) savePrefs(c *mui.Context, scope string) {
 	v.SyncLegacy()
 	u.App.Prefs = v
 	u.settings.ResetTo(v)
-	u.settingsPageOpen, u.agentUp, u.providerUp = false, false, false
+	u.settingsPageOpen = false
 	if err := u.App.SavePrefs(); err != nil {
 		feedback.ShowToast(c, feedback.ToastProps{
 			Title: "设置已保存", Description: "但写入配置文件失败: " + err.Error(), Type: feedback.ToastError,
 		})
 		return
 	}
-	if scope == "general" {
-		// 周期/开关保存后立刻重启循环,不必等下次启动;关闭时这里只停旧循环。
-		u.App.ReloadSkillAuditLoop(u.App.SkillAuditConfig())
-		// leader 监听同样立即重载:新阈值、冷却和配额从下一帧起生效。
-		u.App.ReloadTeamWatchLoop(u.App.TeamWatchConfig())
-	}
+	// 周期/开关保存后立刻重启循环,不必等下次启动;关闭时这里只停旧循环。
+	u.App.ReloadSkillAuditLoop(u.App.SkillAuditConfig())
+	// leader 监听同样立即重载:新阈值、冷却和配额从下一帧起生效。
+	u.App.ReloadTeamWatchLoop(u.App.TeamWatchConfig())
 	feedback.ShowToast(c, feedback.ToastProps{Title: "设置已保存", Type: feedback.ToastSuccess})
 }
 
@@ -268,28 +233,13 @@ func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
 	return idle, true
 }
 
-func (u *UI) checkProvider(c *mui.Context, v *app.Prefs) bool {
-	switch v.Provider {
-	case "", "openai", "replay":
-	default:
-		u.fieldError(c, "provider", "未知的供应商")
-		return false
-	}
-	if v.Provider == "openai" && v.Endpoint != "" {
-		parsed, err := url.Parse(v.Endpoint)
-		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-			u.fieldError(c, "endpoint", "必须是 http(s) 地址")
-			return false
-		}
-	}
-	return true
-}
-
 // fieldError 把错误挂到表单字段上并重画这一帧:弹窗保持打开,错误显示在字段下。
 func (u *UI) fieldError(c *mui.Context, name, msg string) {
 	u.settings.SetError(name, msg)
 	// 字段可能不在当前这一页:把左栏切到它所在的大项,否则用户看不到错误。
 	switch name {
+	case "runtime", "preset":
+		u.settingsTab = settingsTabAgent
 	case "homeroot", "botroot", "idle":
 		u.settingsTab = settingsTabRobot
 	case "envpaths":
@@ -300,29 +250,6 @@ func (u *UI) fieldError(c *mui.Context, name, msg string) {
 		u.settingsTab = settingsTabTeamWatch
 	}
 	c.Invalidate()
-}
-
-func (u *UI) agentPane(c *mui.Context) {
-	f := u.settings
-	tk := theme.TokensOf(c)
-	form.View(c, f, form.Props[app.Prefs]{
-		Variant: form.Borderless, Layout: form.Vertical, Gap: 8,
-	}, func() {
-		form.Group(c, f, form.GroupProps{
-			Title: "RPC Agent",
-			Fixed: true,
-			Extra: func() {
-				hintTip(c, tk, "留空时回落到环境变量 ADA_BOT_RUNTIME / ADA_GO_AGENT_PRESET")
-			},
-		}, func() {
-			hintField(c, f, "runtime", "Agent 路径", "ada 可执行文件（或其他 RPC agent）；按 rpc --preset 启动", f.Values.RuntimePath, func() {
-				u.settingsPath(c, &f.Values.RuntimePath, "runtime", "Agent 路径", "选择 ada.exe")
-			})
-			hintField(c, f, "preset", "Agent preset", "RPC 会话装配用的 preset；传给 ada rpc --preset", f.Values.AgentPreset, func() {
-				u.settingsPath(c, &f.Values.AgentPreset, "preset", "Agent preset", "选择 rpc preset")
-			})
-		})
-	})
 }
 
 // apiKeyInput 默认遮住密钥，并提供临时显示按钮。

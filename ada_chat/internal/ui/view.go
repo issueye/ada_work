@@ -53,8 +53,8 @@ type UI struct {
 	settings *form.Form[app.Prefs]
 	// settingsPageOpen 表示常规设置占用主区；它不是弹窗，侧栏仍可切换会话。
 	settingsPageOpen bool
-	agentUp          bool
-	providerUp       bool
+	// providerPageOpen 表示供应商管理占用主区；它与常规设置页互斥，也可被侧栏切会话关掉。
+	providerPageOpen bool
 	providerTab      int
 	providerList     []app.Provider
 	providerIdx      int
@@ -334,6 +334,7 @@ func (u *UI) SelectConversation(id int) {
 	u.pluginListPage = false
 	u.teamOverviewPage = false
 	u.settingsPageOpen = false
+	u.providerPageOpen = false
 	if u.Plugins != nil {
 		u.Plugins.ClosePage()
 	}
@@ -370,16 +371,19 @@ func (u *UI) Root(c *mui.Context) {
 			if u.settingsPageOpen {
 				u.settingsPageView(c, tk)
 				u.capsDrawer(c)
-				u.agentDialog(c)
-				u.providerDialog(c)
+				u.flushNotices(c)
+				u.flushBundleToast(c)
+				return
+			}
+			if u.providerPageOpen {
+				u.providerPageView(c, tk)
+				u.capsDrawer(c)
 				u.flushNotices(c)
 				u.flushBundleToast(c)
 				return
 			}
 			u.onboardingPage(c, tk)
 			u.capsDrawer(c)
-			u.agentDialog(c)
-			u.providerDialog(c)
 			u.flushNotices(c)
 			u.flushBundleToast(c)
 			return
@@ -389,6 +393,10 @@ func (u *UI) Root(c *mui.Context) {
 			// 常规设置现在和记忆/项目组汇总一样是主区的一页:侧栏保留，不再盖模态框。
 			if u.settingsPageOpen {
 				u.settingsPageView(c, tk)
+				return
+			}
+			if u.providerPageOpen {
+				u.providerPageView(c, tk)
 				return
 			}
 			// 宿主自绘的整页优先于插件页:插件列表不能被别的插件盖掉。
@@ -415,8 +423,6 @@ func (u *UI) Root(c *mui.Context) {
 		// 能力抽屉在普通内容之上、模态对话框之下:从抽屉里打开「新建技能」时,
 		// 弹窗必须压住抽屉;但抽屉仍盖在对话与侧栏上方。
 		u.capsDrawer(c)
-		u.agentDialog(c)
-		u.providerDialog(c)
 		u.renameDialog(c)
 		u.deleteDialog(c)
 		u.botDialog(c)

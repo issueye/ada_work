@@ -197,6 +197,7 @@ func (u *UI) openTeamOverview(teamID int) {
 	u.memoryPage = false
 	u.pluginListPage = false
 	u.settingsPageOpen = false
+	u.providerPageOpen = false
 	if u.Plugins != nil {
 		u.Plugins.ClosePage()
 	}

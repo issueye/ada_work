@@ -193,10 +193,13 @@ func TestPopoverKeepsNativeOnly(t *testing.T) {
 			t.Fatalf("用户菜单里不该有插件入口 %q", pluginEntry)
 		}
 	}
-	for _, nativeEntry := range []string{"Agent", "供应商", "常规设置", "运行日志"} {
+	for _, nativeEntry := range []string{"供应商", "常规设置", "运行日志"} {
 		if _, ok := tt.Find(nativeEntry); !ok {
 			t.Fatalf("用户菜单里缺少原生入口 %q", nativeEntry)
 		}
+	}
+	if _, ok := tt.Find("Agent"); ok {
+		t.Fatal("Agent 已并入常规设置，不应再出现在用户菜单")
 	}
 }
 

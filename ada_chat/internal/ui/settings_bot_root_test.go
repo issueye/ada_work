@@ -26,6 +26,11 @@ func settingsApp(t *testing.T) (*UI, *app.App, string) {
 	t.Cleanup(restoreCfg)
 	a := &app.App{}
 	a.Prefs.Name = "老王"
+	preset := filepath.Join(dir, "rpc.preset.json")
+	if err := os.WriteFile(preset, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Prefs.AgentPreset = preset
 	u := New(a)
 	u.openSettings()
 	t.Cleanup(a.StopSkillAuditLoop)

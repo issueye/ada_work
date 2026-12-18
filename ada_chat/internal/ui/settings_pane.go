@@ -35,6 +35,7 @@ const (
 	settingsTabInput
 	settingsTabOther
 	settingsTabPlugins
+	settingsTabAgent
 )
 
 // settingsNavWidth 是左栏(搜索框 + 分组导航 + 版本号)的宽度。搜索窗口的
@@ -58,6 +59,8 @@ func (u *UI) settingsNav() []settingsPage {
 	nav := []settingsPage{
 		{Key: settingsTabProfile, Group: "常用", Label: "个人资料", Desc: "你在对话里的显示名称", Icon: lucide.User(),
 			Keywords: []string{"显示名称", "用户名", "名字"}},
+		{Key: settingsTabAgent, Group: "常用", Label: "Agent", Desc: "RPC Agent 的可执行文件与 preset 路径", Icon: lucide.Cpu(),
+			Keywords: []string{"Agent 路径", "Agent preset", "preset", "runtime", "ada.exe", "RPC"}},
 		{Key: settingsTabRobot, Group: "常用", Label: "机器人", Desc: "数据目录、机器人根目录与无进展中断", Icon: lucide.Bot(),
 			Keywords: []string{"数据目录", "家目录根", "机器人根目录", "无进展中断", "超时", "目录"}},
 		{Key: settingsTabEnv, Group: "常用", Label: "环境", Desc: "检测并固定常用工具的路径", Icon: lucide.Terminal(),
@@ -140,7 +143,7 @@ func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
 					u.settingsPageOpen = false
 				}
 				if action.Button(c, "保存", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
-					u.savePrefs(c, "general")
+					u.savePrefs(c)
 				}
 			},
 		})
@@ -196,6 +199,8 @@ func (u *UI) generalPane(c *mui.Context) {
 					switch page.Key {
 					case settingsTabProfile:
 						u.settingsProfileFields(c, f)
+					case settingsTabAgent:
+						u.settingsAgentFields(c, f)
 					case settingsTabRobot:
 						u.settingsRobotFields(c, f)
 					case settingsTabEnv:
@@ -289,6 +294,22 @@ func (u *UI) settingsProfileFields(c *mui.Context, f *form.Form[app.Prefs]) {
 				}).Label("显示名称")
 			})
 		})
+	})
+}
+
+// settingsAgentFields 是「Agent」:RPC 运行时的可执行文件与 preset。
+// 以前它是独立弹窗；合并进常规设置后仍与其它页共用同一份 u.settings 草稿，
+// 保存时一起校验、一起落盘。
+func (u *UI) settingsAgentFields(c *mui.Context, f *form.Form[app.Prefs]) {
+	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
+		settingsField(c, f, "runtime", "Agent 路径",
+			"ada 可执行文件（或其他 RPC agent）；留空回落到环境变量 ADA_BOT_RUNTIME", f.Values.RuntimePath, func() {
+				u.settingsPath(c, &f.Values.RuntimePath, "runtime", "Agent 路径", "选择 ada.exe")
+			})
+		settingsField(c, f, "preset", "Agent preset",
+			"RPC 会话装配用的 preset；传给 ada rpc --preset，留空回落到 ADA_GO_AGENT_PRESET", f.Values.AgentPreset, func() {
+				u.settingsPath(c, &f.Values.AgentPreset, "preset", "Agent preset", "选择 rpc preset")
+			})
 	})
 }
 

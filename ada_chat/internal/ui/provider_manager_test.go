@@ -127,7 +127,7 @@ func TestProviderManagerLayout(t *testing.T) {
 	}
 	shot(t, tt, "provider-model-editor.png")
 
-	if err := tt.Click("取消"); err != nil {
+	if err := tt.Click("取消编辑"); err != nil {
 		t.Fatalf("关闭模型编辑器失败: %v", err)
 	}
 	tt.Frame()
@@ -150,18 +150,6 @@ func TestProviderManagerLayout(t *testing.T) {
 	tt.Frame()
 	if len(a.Prefs.Providers) != 2 || a.Prefs.ActiveProvider == "deepseek" {
 		t.Fatalf("保存后应有 2 个供应商且当前切到新的: %d %q", len(a.Prefs.Providers), a.Prefs.ActiveProvider)
-	}
-	if len(a.Prefs.ThinkingTags) != 3 {
-		t.Fatalf("默认思考标签应保留 3 个: %v", a.Prefs.ThinkingTags)
-	}
-	if len(a.Prefs.ThinkingTags) != 3 {
-		t.Fatalf("默认思考标签应保留 3 个: %v", a.Prefs.ThinkingTags)
-	}
-	if len(a.Prefs.ThinkingTags) != 3 {
-		t.Fatalf("默认思考标签应保留 3 个: %v", a.Prefs.ThinkingTags)
-	}
-	if len(a.Prefs.ThinkingTags) != 3 {
-		t.Fatalf("默认思考标签应保留 3 个: %v", a.Prefs.ThinkingTags)
 	}
 	if len(a.Prefs.ThinkingTags) != 3 {
 		t.Fatalf("默认思考标签应保留 3 个: %v", a.Prefs.ThinkingTags)

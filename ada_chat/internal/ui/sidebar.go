@@ -353,7 +353,8 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 		u.pluginTrayButton(c, tk)
 	})
 	mui.Row(c).Shrink(0).Padding(spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-		// 左下角用户区本身就是入口:点它弹出 Popover,里面分头进 Agent / 供应商 / MCP / 常规设置 / 定时任务。
+		// 左下角用户区本身就是入口:点它弹出 Popover,里面分头进供应商、常规设置
+		// (其中含 Agent)、运行日志、记忆与明暗切换。
 		user := mui.ButtonBase(c).Label(u.App.UserName()).Row().Gap(spaceLG).AlignItems(mui.Center).
 			Grow(1).Basis(0).MinWidth(0).Padding(spaceSM, spaceSM, spaceSM, spaceMD).Radius(tk.BorderRadiusSM).
 			Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
@@ -379,7 +380,6 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 			mui.Column(c).Gap(spaceXS).Width(300).Padding(spaceSM).Children(func() {
 				// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
 				// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
-				u.menuRow(c, tk, lucide.Bot(), "Agent", "路径", u.openAgentSettings)
 				u.menuRow(c, tk, lucide.Cpu(), "供应商", "模型", u.openProviderSettings)
 				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "名称", u.openSettings)
 				u.menuRow(c, tk, lucide.ScrollText(), "运行日志", "宿主 / 机器人", u.openLogs)

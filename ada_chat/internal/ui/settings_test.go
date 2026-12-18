@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -30,12 +31,19 @@ func baseApp(t *testing.T) *app.App {
 	isolateState(t)
 	a := &app.App{ActiveID: 1}
 	a.Prefs.Name = "老王"
+	// 常规设置现在含 Agent 页，保存会一并校验 preset。给测试夹具一份真实可读的
+	// preset 文件，免得每个与 Agent 无关的保存用例都被「缺少 preset」挡住。
+	preset := filepath.Join(t.TempDir(), "rpc.preset.json")
+	if err := os.WriteFile(preset, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Prefs.AgentPreset = preset
 	a.Sessions = []*app.Session{{ID: 1, Title: "你好", Preview: "开始聊点什么", Updated: time.Now()}}
 	return a
 }
 
 // TestUserPopoverHasSettingsEntries 守住左下角用户区的 Popover:
-// 点开后能看到 Agent / 供应商 / 常规设置 这几个原生入口。
+// 点开后有供应商 / 常规设置等原生入口；Agent 已并入常规设置，不再单列。
 //
 // 插件入口(MCP 管理、定时任务、插件列表)不在这里:它们归侧栏底部的
 // 「插件」面板,由 plugin_tray_test.go 守。
@@ -50,29 +58,39 @@ func TestUserPopoverHasSettingsEntries(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	for _, label := range []string{"Agent", "供应商", "常规设置"} {
+	for _, label := range []string{"供应商", "常规设置"} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatalf("Popover 里缺少入口 %q", label)
 		}
 	}
+	if _, ok := tt.Find("Agent"); ok {
+		t.Fatal("Agent 应并入常规设置，不应继续单列在用户菜单")
+	}
 	shot(t, tt, "user-popover.png")
 
-	// 点 Agent 入口:打开的是 Agent 弹窗,而且 Popover 已经收起。
-	if err := tt.Click("Agent"); err != nil {
-		t.Fatalf("点 Agent 入口失败: %v", err)
+	// 常规设置左栏应有 Agent 页；点开后显示路径字段，不再有独立弹窗。
+	if err := tt.Click("常规设置"); err != nil {
+		t.Fatalf("点常规设置入口失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
+	if _, ok := tt.Find("Agent"); !ok {
+		t.Fatalf("常规设置左栏应包含 Agent 项: %v", tt.Texts())
+	}
+	if err := tt.Click("Agent"); err != nil {
+		t.Fatalf("切到 Agent 设置页失败: %v", err)
+	}
+	tt.Frame()
 	if _, ok := tt.Find("Agent 路径"); !ok {
-		t.Fatalf("Agent 弹窗应显示 Agent 路径字段")
+		t.Fatalf("Agent 设置页应显示 Agent 路径字段: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("常规设置"); ok {
-		t.Fatalf("打开弹窗后 Popover 应已收起")
+	if _, ok := tt.Find("Agent preset"); !ok {
+		t.Fatalf("Agent 设置页应显示 Agent preset 字段: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("个人资料"); ok {
-		t.Fatalf("Agent 弹窗不应混入常规设置的字段")
+	if _, ok := tt.Find("显示名称"); ok {
+		t.Fatalf("Agent 页不应混入个人资料字段: %v", tt.Texts())
 	}
-	shot(t, tt, "agent-dialog.png")
+	shot(t, tt, "settings-agent-tab.png")
 }
 
 // TestGeneralSettingsHasBotRoot 守住常规设置里的「机器人根目录」:字段与目录选择器
@@ -165,9 +183,9 @@ func TestGeneralSettingsIsPage(t *testing.T) {
 	}
 }
 
-// TestProviderDialogIndependent 守住「供应商」是独立弹窗:
+// TestProviderPageIndependent 守住「供应商」是主区独立 page，不再是模态弹窗:
 // 它显示供应商字段,且不显示 Agent 的路径字段。
-func TestProviderDialogIndependent(t *testing.T) {
+func TestProviderPageIndependent(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Provider = "openai"
 	u := ui.New(a)
@@ -192,7 +210,10 @@ func TestProviderDialogIndependent(t *testing.T) {
 		t.Fatalf("供应商弹窗应显示 API Key")
 	}
 	if _, ok := tt.Find("Agent 路径"); ok {
-		t.Fatalf("供应商弹窗不应显示 Agent 字段")
+		t.Fatalf("供应商页不应显示 Agent 字段")
 	}
-	shot(t, tt, "provider-dialog.png")
+	if _, ok := tt.Find("你好"); !ok {
+		t.Fatal("供应商是在主区的 page，左侧会话列表仍应可见")
+	}
+	shot(t, tt, "provider-page.png")
 }

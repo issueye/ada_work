@@ -19,6 +19,41 @@ import (
 
 // —— 供应商管理:左侧列表 + 右侧[供应商信息][模型列表] ——
 
+// providerPageView 是供应商管理占用主区时的整页:页头带取消/保存,下面沿用
+// 供应商列表 + 两页签的布局。页头保存前仍走 saveProviders 的整套校验。
+func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
+	if !u.providerDeleteUp && !u.modelDeleteUp && c.Shortcut(0, mui.KeyEscape) {
+		u.providerPageOpen = false
+		c.Invalidate()
+		return
+	}
+	u.pageFrame(c, tk, func() {
+		u.pageHeader(c, tk, pageHeaderSpec{
+			Icon:  lucide.Cpu(),
+			Title: "供应商",
+			Meta:  strconv.Itoa(len(u.providerList)) + " 个供应商",
+			Hint:  "供应商与模型是进程级配置：保存后新启动的机器人进程才使用；已运行进程不受影响。",
+			Actions: func() {
+				if action.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
+					u.providerPageOpen = false
+					c.Invalidate()
+				}
+				if action.Button(c, "保存", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
+					u.saveProviders(c)
+				}
+			},
+		})
+		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+		mui.Scroll(c).Grow(1).Basis(0).Children(func() {
+			mui.Column(c).Padding(spaceXL, space2XL, space2XL, space2XL).Children(func() {
+				u.providerManager(c)
+			})
+		})
+	})
+	u.confirmProviderDelete(c)
+	u.confirmModelDelete(c)
+}
+
 func (u *UI) providerManager(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	mui.Column(c).Gap(spaceLG).Children(func() {
@@ -350,7 +385,7 @@ func (u *UI) modelEditorCard(c *mui.Context, tk *theme.Tokens, p *app.Provider) 
 			if action.Button(c, "保存模型", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.commitModel(p)
 			}
-			if action.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if action.Button(c, "取消编辑", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.modelEditor = false
 			}
 		})
@@ -559,7 +594,7 @@ func (u *UI) saveProviders(c *mui.Context) {
 	u.App.Prefs.ActiveProvider = u.providerActive
 	u.App.Prefs.ThinkingTags = normalizeTags(u.providerTags)
 	u.App.Prefs.SyncLegacy()
-	u.providerUp = false
+	u.providerPageOpen = false
 	u.providerErr = ""
 	if err := u.App.SavePrefs(); err != nil {
 		feedback.ShowToast(c, feedback.ToastProps{Title: "供应商已保存", Description: "但写入配置文件失败: " + err.Error(), Type: feedback.ToastError})

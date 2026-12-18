@@ -16,13 +16,14 @@ func TestSelectConversationClosesPages(t *testing.T) {
 	u := New(a)
 	u.memoryPage = true
 	u.pluginListPage = true
+	u.providerPageOpen = true
 
 	u.SelectConversation(2)
 	if a.ActiveID != 2 {
 		t.Fatalf("应切到第二条对话，ActiveID=%d", a.ActiveID)
 	}
-	if u.memoryPage || u.pluginListPage {
-		t.Fatalf("会盖住对话的整页应关闭: memory=%v pluginList=%v", u.memoryPage, u.pluginListPage)
+	if u.memoryPage || u.pluginListPage || u.providerPageOpen {
+		t.Fatalf("会盖住对话的整页应关闭: memory=%v pluginList=%v provider=%v", u.memoryPage, u.pluginListPage, u.providerPageOpen)
 	}
 	u.SelectConversation(999)
 	if a.ActiveID != 2 {
