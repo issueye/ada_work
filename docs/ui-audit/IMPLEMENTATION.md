@@ -517,3 +517,30 @@ cd ada_t;    go test ./...
 
 ![添加模型 · 弹窗](images/provider-model-editor.png)
 ![编辑模型 · 弹窗](images/provider-model-edit-modal.png)
+
+## 17. 追加（2026-12-18）：机器人 / 项目组的新建、编辑弹窗统一为设置风格
+
+- 四个表单弹窗（新建/编辑机器人、新建组员共用机器人弹窗，新建/编辑项目组）共用
+  `formDialogWidth = 880`；`feedback.Modal` 的标题、关闭与底部动作已经一致，本次把
+  内容也统一成同一套字段行。机器人内原本为 900、项目组为 620 的弹窗宽度都收口到 880。
+- 机器人弹窗的 `botField`、项目组弹窗的 `settingRow` 调用全部换成
+  `settingsFieldRowSized(..., spaceXL, ...)`：左列 14px/500 标题 + 12px 常驻说明，
+  右列 300px（最宽 54%）控件，行底 1px `BorderSecondary`。原先收纳在标题旁问号里的
+  说明（名称、模型、思考等级、工作目录、权限、项目组、介绍、图标，以及隔离模式、
+  项目目录、项目组路径、leader、成员、共享插件等）现在直接可见；弹窗内不再有「查看说明」。
+- 机器人弹窗左栏从自绘按钮改为设置页同款 `ui.Sidebar`：176px 宽、图标、方向键/首字母
+  选择与相同的选中样式；三页（基本/提示词/环境变量）共用 560px 主体高度，切页时不
+  跳高度。环境变量页改为「环境变量 + 常驻说明」的整宽编辑区（与设置里的环境页一致）；
+  图标选择器缩为 32px 按钮、6px 间距，8 个图标在新控件列内排成一行。
+- 顶部预览新增常驻提示（编辑时说明改名/图标立即生效、进程相关改动会重启、系统提示词
+  下次启动生效）。角色模板标题改为「角色模板」，并和「从模板开始」「模板组员」预览
+  一起改成与字段一致的标题 + 说明排版；模板区底部加 1px 分隔线。删除已无调用点的
+  `settingRow` 辅助函数。
+- 新增 `TestBotDialogsShareFieldRowStyle` / `TestTeamDialogsShareFieldRowStyle` 校验
+  新建/编辑弹窗同为 880 宽、常驻说明可见；同步更新角色模板的 `Find` 断言，全量
+  `go vet ./...`、`go test ./... -count=1` 通过。
+
+![新建机器人 · 统一字段行](images/bot-dialog-unified.png)
+![编辑机器人 · 统一字段行](images/bot-edit-dialog-unified.png)
+![新建项目组 · 统一字段行](images/team-dialog-unified.png)
+![编辑项目组 · 统一字段行](images/team-edit-dialog-unified.png)

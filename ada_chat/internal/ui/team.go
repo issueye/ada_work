@@ -284,28 +284,28 @@ func (u *UI) teamDialog(c *mui.Context) {
 		title, okText = "编辑项目组", "保存"
 	}
 	ok := feedback.Modal(c, &u.teamUp, feedback.ModalProps{
-		Title: title, Width: 620, OkText: okText, CancelText: "取消",
+		Title: title, Width: formDialogWidth, OkText: okText, CancelText: "取消",
 	}, func() {
-		mui.Column(c).Gap(spaceXL).Children(func() {
+		mui.Column(c).Children(func() {
 			if u.teamEditID == 0 {
 				teamTemplateCards(c, tk, u.teamTemplateKey, u.applyTeamTemplate)
 			}
-			botField(c, tk, "名称", true, "侧栏和对话里都用这个名字", func() {
+			settingsFieldRowSized(c, "名称", "侧栏和对话里都用这个名字", true, spaceXL, func() {
 				field.Input(c, &u.teamDraftName, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "例如：前端重构组",
 				}).Label("名称")
 			})
-			botField(c, tk, "描述", false, "一句话说明这个组在做什么", func() {
+			settingsFieldRowSized(c, "描述", "一句话说明这个组在做什么", false, spaceXL, func() {
 				field.Input(c, &u.teamDraftDesc, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "例如：负责登录页和接口层",
 				}).Label("描述")
 			})
-			// 以下每一项都是「标题在左、控件在右」的类 macOS 设置行。
+			// 以下每一项都和常规设置/机器人弹窗共用同一种字段行。
 			// 下拉里只有实现了的两种;草稿是别的值(空、存量的 worktree)时退回 copy。
 			if u.teamDraftIsolation != app.TeamIsolationShared {
 				u.teamDraftIsolation = app.TeamIsolationCopy
 			}
-			settingRow(c, tk, "隔离模式", teamIsolationHint(u.teamDraftIsolation), false, func() {
+			settingsFieldRowSized(c, "隔离模式", teamIsolationHint(u.teamDraftIsolation), false, spaceXL, func() {
 				field.Select(c, &u.teamDraftIsolation, field.SelectProps{
 					Variant: field.InputOutlined,
 					Options: []field.SelectOption{
@@ -318,7 +318,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 						FontSize(fontCaption).TextColor(tk.Warning)
 				}
 			})
-			settingRow(c, tk, "项目目录", "基准工作区：成员进程在这里启动，任务默认在项目副本里执行。", false, func() {
+			settingsFieldRowSized(c, "项目目录", "基准工作区：成员进程在这里启动，任务默认在项目副本里执行。", false, spaceXL, func() {
 				mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 						field.Input(c, &u.teamDraftWS, field.InputProps{
@@ -340,7 +340,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 			if u.teamEditID != 0 {
 				defaultHint = "留空使用 " + u.App.TeamHome(u.teamEditID)
 			}
-			settingRow(c, tk, "项目组路径", defaultHint+"；技能、团队记忆、MCP、任务产物与项目副本都存放在这里，与项目目录解绑。", false, func() {
+			settingsFieldRowSized(c, "项目组路径", defaultHint+"；技能、团队记忆、MCP、任务产物与项目副本都存放在这里，与项目目录解绑。", false, spaceXL, func() {
 				mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 						field.Input(c, &u.teamDraftHome, field.InputProps{
@@ -359,11 +359,11 @@ func (u *UI) teamDialog(c *mui.Context) {
 			if u.teamEditID == 0 && u.teamTemplateKey != "" {
 				teamTemplatePreview(c, tk, u.teamTemplateKey)
 			} else {
-				leaderHint := ""
+				leaderHint := "leader 会自动加入成员；保存后可在团队页打开 leader 会话。"
 				if u.teamDraftLeader == 0 {
 					leaderHint = "可以先不指定 leader：创建后在团队页里「创建组员」，第一个组员会成为 leader。"
 				}
-				settingRow(c, tk, "leader", leaderHint, false, func() {
+				settingsFieldRowSized(c, "leader", leaderHint, false, spaceXL, func() {
 					leader := strconv.Itoa(u.teamDraftLeader)
 					options := make([]field.SelectOption, 0, len(u.App.Bots))
 					for _, b := range u.App.Bots {
@@ -386,7 +386,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 						u.teamDraftMembers[id] = true
 					}
 				})
-				settingRow(c, tk, "成员", "leader 自动加入；已在其它项目组的机器人不可选。", false, func() {
+				settingsFieldRowSized(c, "成员", "leader 自动加入；已在其它项目组的机器人不可选。", false, spaceXL, func() {
 					if u.teamDraftMembers == nil {
 						u.teamDraftMembers = map[int]bool{}
 					}
@@ -415,13 +415,13 @@ func (u *UI) teamDialog(c *mui.Context) {
 					})
 				})
 			}
-			settingRow(c, tk, "共享插件", "默认开启：项目组成员共享已安装的插件；关闭后各自只用自己的插件。", false, func() {
+			settingsFieldRowSized(c, "共享插件", "默认开启：项目组成员共享已安装的插件；关闭后各自只用自己的插件。", false, spaceXL, func() {
 				settingControlEnd(c, func() {
 					choice.Switch(c, &u.teamSharePlugins, choice.SwitchProps{}).Label("共享插件")
 				})
 			})
 			if u.teamErr != "" {
-				mui.Text(c, u.teamErr).FontSize(fontCaption).TextColor(tk.Error)
+				mui.Text(c, u.teamErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
 			}
 		})
 	})

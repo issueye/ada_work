@@ -24,7 +24,7 @@ func TestBotDialogRoleTemplateQuickCreate(t *testing.T) {
 	tt.Frame()
 	dialogFrame(tt)
 	teamShot(t, tt, "bot-role-templates.png")
-	if _, ok := tt.Find("角色模板（点一下快速填入）"); !ok {
+	if _, ok := tt.Find("角色模板"); !ok {
 		t.Fatal("新建机器人表单应有「角色模板」区")
 	}
 	if _, ok := tt.Find("使用角色模板 项目经理"); !ok {

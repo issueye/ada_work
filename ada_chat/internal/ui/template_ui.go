@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
@@ -22,13 +21,14 @@ func (u *UI) roleTemplateGallery(c *mui.Context, tk *theme.Tokens) {
 	if len(list) == 0 {
 		return
 	}
-	mui.Column(c).Gap(spaceSM).Children(func() {
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-			display.Text(c, "角色模板（点一下快速填入）", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-			if t := u.App.BotTemplateByKey(u.botTemplateKey); t != nil && t.Builtin {
-				hintTip(c, tk, "已选 "+t.Name+"："+t.Description+" 创建后自动安装配套技能，名称与工作目录仍可修改。")
-			}
-		})
+	desc := "挑一个起点快速填入名称、提示词与权限；创建后会自动安装配套技能，名称与工作目录仍可修改。"
+	if t := u.App.BotTemplateByKey(u.botTemplateKey); t != nil && t.Builtin {
+		desc = "已选 " + t.Name + "：" + t.Description + " 创建后自动安装配套技能，名称与工作目录仍可修改。"
+	}
+	mui.Column(c).Gap(spaceSM).Padding(0, 0, spaceXL, 0).
+		BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
+		mui.Text(c, "角色模板").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+		mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
 		mui.Row(c).Wrap().Gap(spaceMD).Children(func() {
 			for _, t := range list {
 				t := t
@@ -65,11 +65,11 @@ func teamTemplateCards(c *mui.Context, tk *theme.Tokens, picked string, choose f
 	if len(list) == 0 {
 		return
 	}
-	mui.Column(c).Gap(spaceSM).Children(func() {
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-			display.Text(c, "从模板开始", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-			hintTip(c, tk, "点一下选好角色编组；创建时会复用同角色空闲机器人，缺少的自动创建并安装技能。")
-		})
+	mui.Column(c).Gap(spaceSM).Padding(0, 0, spaceXL, 0).
+		BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
+		mui.Text(c, "从模板开始").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+		mui.Text(c, "点一下选好角色编组；创建时会复用同角色空闲机器人，缺少的自动创建并安装技能。").
+			FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
 		mui.Row(c).Wrap().Gap(spaceLG).Children(func() {
 			for _, t := range list {
 				t := t
@@ -133,10 +133,10 @@ func teamTemplatePreview(c *mui.Context, tk *theme.Tokens, key string) {
 		}
 		roles = append(roles, name)
 	}
-	mui.Column(c).Gap(spaceXS).Children(func() {
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-			display.Text(c, "模板组员："+strings.Join(roles, "、"), display.TextProps{Type: display.TextSecondary, FontSize: 12})
-			hintTip(c, tk, "已有同模板且未入组的机器人会直接复用；缺少的角色会新建并安装配套技能。")
-		})
+	mui.Column(c).Gap(spaceXS).Padding(spaceSM, 0, spaceXL, 0).Children(func() {
+		mui.Text(c, "模板组员："+strings.Join(roles, "、")).FontSize(fontCaption).
+			LineHeight(1.44).TextColor(tk.TextSecondary)
+		mui.Text(c, "已有同模板且未入组的机器人会直接复用；缺少的角色会新建并安装配套技能。").
+			FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextTertiary)
 	})
 }

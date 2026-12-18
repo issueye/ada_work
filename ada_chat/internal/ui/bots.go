@@ -595,7 +595,7 @@ func (u *UI) botTemplatePicker(c *mui.Context, tk *theme.Tokens) {
 		options = append(options, field.SelectOption{Value: t.Key, Label: label})
 	}
 	cur := u.botTemplateKey
-	botField(c, tk, "从模板创建", false, "选角色或已存模板；只填资料，工作目录仍由你决定；角色模板会安装配套技能", func() {
+	settingsFieldRowSized(c, "从模板创建", "选角色或已存模板；只填资料，工作目录仍由你决定；角色模板会安装配套技能", false, spaceXL, func() {
 		field.Select(c, &cur, field.SelectProps{Variant: field.InputOutlined, Options: options}).
 			Label("从模板创建").FillWidth()
 	})
@@ -740,7 +740,7 @@ func (u *UI) botDialog(c *mui.Context) {
 		title = "新建组员"
 	}
 	ok := feedback.Modal(c, &u.botUp, feedback.ModalProps{
-		Title: title, Width: 900, OkText: okText, CancelText: "取消",
+		Title: title, Width: formDialogWidth, OkText: okText, CancelText: "取消",
 	}, func() {
 		u.botFormBody(c, tk)
 	})
@@ -838,34 +838,26 @@ func (u *UI) botDialog(c *mui.Context) {
 }
 
 // botFormBody 是机器人对话框的主体:顶部预览 + 左右布局(左栏大项、右栏明细)。
-//
-// 为什么改成左右:机器人字段已经分成「基本 / 提示词 / 环境变量」三块,横向 Tabs 放
-// 在大表单上方时,右半屏是空的、长表单要滚很久;左栏导航能同时看见三块,右栏只画
-// 当前这块,弹窗高度也稳定。
+// 左栏复用常规设置的 ui.Sidebar，右栏复用同一套 settingsFieldRow 字段行；宽弹窗也用
+// 同一 formDialogWidth，跟项目组的新建/编辑弹窗是一套视觉语言。
 func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 	mui.Column(c).Gap(space10).Children(func() {
 		u.botPreview(c, tk)
-		// 提示词页只有一个输入框,不需要外层滚动:否则文本域自己一条、右栏一条,
-		// 出现双滚动条。给它一个矮一点的高度,让文本域独占右栏并自己滚。
-		bodyHeight := float32(500)
-		if u.botTab == 1 {
-			bodyHeight = 420
-		}
-		mui.Row(c).AlignItems(mui.Stretch).Height(bodyHeight).Gap(0).Children(func() {
-			mui.Column(c).Width(168).Shrink(0).Gap(spaceXS).Padding(0, spaceXL, 0, 0).Children(func() {
-				u.botNavItem(c, tk, 0, "基本", lucide.Bot())
-				u.botNavItem(c, tk, 1, "提示词", lucide.MessageSquare())
-				u.botNavItem(c, tk, 2, "环境变量", lucide.Terminal())
+		// 三页共用同一高度，切页时弹窗不跳。提示词页只有一个输入框，不让外层
+		// Scroll 再包它（文本域自己滚动），其余页由 Scroll 承载。
+		mui.Row(c).AlignItems(mui.Stretch).Height(560).Gap(0).Children(func() {
+			mui.Column(c).Width(settingsNavWidth).Shrink(0).Padding(0, space2XL, 0, 0).Children(func() {
+				u.botTabs(c)
 			})
 			mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
 			if u.botTab == 1 {
-				mui.Column(c).Grow(1).Basis(0).Padding(0, space2XL, 0, spaceLG).Children(func() {
+				mui.Column(c).Grow(1).Basis(0).Padding(0, space2XL, 0, space2XL).Children(func() {
 					u.botPane(c, tk, u.botTab)
 				})
 				return
 			}
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
-				mui.Column(c).Padding(0, space2XL, 0, spaceLG).Children(func() {
+				mui.Column(c).Padding(0, space2XL, 0, space2XL).Children(func() {
 					u.botPane(c, tk, u.botTab)
 				})
 			})
@@ -873,24 +865,27 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 	})
 }
 
-// botNavItem 是机器人对话框左栏的一行。
-func (u *UI) botNavItem(c *mui.Context, tk *theme.Tokens, tab int, label string, icon *mui.SVG) {
-	active := u.botTab == tab
-	row := mui.ButtonBase(c).Label(label).Row().Gap(spaceLG).AlignItems(mui.Center).
-		Padding(spaceLG, spaceLG).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-	if active || row.Hovered() {
-		row.Background(tk.FillTertiary)
+// botTabs 是机器人对话框左栏的三项导航。直接复用设置页的 Sidebar，
+// 拥有方向键/首字母选择与相同的选中态。
+func (u *UI) botTabs(c *mui.Context) {
+	items := []struct {
+		label string
+		icon  *mui.SVG
+	}{
+		{"基本", lucide.Bot()},
+		{"提示词", lucide.MessageSquare()},
+		{"环境变量", lucide.Terminal()},
 	}
-	color := tk.TextSecondary
-	if active {
-		color = tk.Text
-	}
-	row.Children(func() {
-		mui.Icon(c, icon).FontSize(14).TextColor(color)
-		mui.Text(c, label).FontSize(13).TextColor(color)
-	})
-	if row.Clicked() {
-		u.botTab = tab
+	selected := strconv.Itoa(u.botTab)
+	sidebar := mui.Sidebar(c, &selected, func() {
+		for i, it := range items {
+			mui.SidebarItem(c, strconv.Itoa(i), it.icon, it.label)
+		}
+	}).Grow(1).Basis(0).MinHeight(0)
+	if sidebar.Changed() {
+		if next, err := strconv.Atoi(selected); err == nil {
+			u.botTab = next
+		}
 	}
 }
 
@@ -900,8 +895,8 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 	d := &u.botDraft
 	switch tab {
 	case 1:
-		mui.Column(c).Gap(spaceXL).Children(func() {
-			botField(c, tk, "系统提示词", false, "每轮对话都会放在最前面，告诉它该怎么做", func() {
+		mui.Column(c).Children(func() {
+			settingsFieldRowSized(c, "系统提示词", "每轮对话都会放在最前面，告诉它该怎么做", false, spaceXL, func() {
 				field.TextArea(c, &d.Instruction, field.TextAreaProps{
 					Variant: field.InputOutlined, Placeholder: "例如：回答前先读一遍相关代码，再给出具体改动",
 					// 提示词是这一页唯一的输入框:给足行数(约一屏),长提示词不用在小框里滚。
@@ -910,40 +905,41 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			})
 		})
 	case 2:
-		mui.Column(c).Gap(spaceXL).Children(func() {
-			botField(c, tk, "环境变量", false, "只对这个机器人的进程生效；同名变量覆盖全局设置，环境不同会各起一个进程", func() {
-				u.botEnvEditor(c, tk)
-			})
+		mui.Column(c).Gap(spaceSM).Children(func() {
+			mui.Text(c, "环境变量").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+			mui.Text(c, "只对这个机器人的进程生效；同名变量覆盖全局设置，环境不同会各起一个进程。").
+				FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
+			u.botEnvEditor(c, tk)
 		})
 	default:
-		mui.Column(c).Gap(spaceXL).Children(func() {
+		mui.Column(c).Children(func() {
 			if u.botEditID == 0 {
 				// 只在新建时给模板入口:编辑已有机器人时用模板覆盖会毁掉它的资料。
 				u.roleTemplateGallery(c, tk)
 				u.botTemplatePicker(c, tk)
 			}
-			botField(c, tk, "名称", true, "侧栏和对话里都用这个名字", func() {
+			settingsFieldRowSized(c, "名称", "侧栏和对话里都用这个名字", true, spaceXL, func() {
 				field.Input(c, &d.Name, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "例如：代码助手", Invalid: u.botErr != "",
 				}).Label("名称")
 			})
 			if u.botErr != "" {
-				mui.Text(c, u.botErr).FontSize(fontCaption).TextColor(tk.Error).Margin(spaceSM, 0, 0, 0)
+				mui.Text(c, u.botErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
 			}
-			botField(c, tk, "模型", false, "只对这个机器人生效；换模型会在它下次启动时重新装配", func() {
+			settingsFieldRowSized(c, "模型", "只对这个机器人生效；换模型会在它下次启动时重新装配", false, spaceXL, func() {
 				u.botModelPicker(c, tk)
 			})
-			botField(c, tk, "思考等级", false, "只对这个机器人生效；决定模型在回答前花多少时间思考。"+u.botThinkingHint(d), func() {
+			settingsFieldRowSized(c, "思考等级", "只对这个机器人生效；决定模型在回答前花多少时间思考。"+u.botThinkingHint(d), false, spaceXL, func() {
 				u.botThinkingPicker(c, tk)
 			})
 			if u.botTeamID != 0 {
 				// 组员的 cwd 由项目组决定（EffectiveWorkspace），单独给输入框只会
 				// 让用户以为能改：想换目录就去改项目组的基准工作区。
-				botField(c, tk, "工作目录", false, "组员的进程在项目组基准工作区里启动；换目录请改项目组的基准工作区", func() {
+				settingsFieldRowSized(c, "工作目录", "组员的进程在项目组基准工作区里启动；换目录请改项目组的基准工作区", false, spaceXL, func() {
 					mui.Text(c, compactPath(d.Workspace)).FontSize(12).TextColor(tk.TextSecondary).SingleLine()
 				})
 			} else {
-				botField(c, tk, "工作目录", true, "机器人进程在这个目录里启动，也是它的工作区", func() {
+				settingsFieldRowSized(c, "工作目录", "机器人进程在这个目录里启动，也是它的工作区", true, spaceXL, func() {
 					mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 						mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 							field.Input(c, &d.Workspace, field.InputProps{
@@ -960,32 +956,32 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 						}
 					})
 					if u.botDirErr != "" {
-						mui.Text(c, u.botDirErr).FontSize(fontCaption).TextColor(tk.Error).Margin(spaceSM, 0, 0, 0)
+						mui.Text(c, u.botDirErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0, 0, 0)
 					}
 				})
 			}
 			// 组员表单没有工作目录输入框，保存失败的原因要单独有一条落点。
 			if u.botTeamID != 0 && u.botDirErr != "" {
-				mui.Text(c, u.botDirErr).FontSize(fontCaption).TextColor(tk.Error).Margin(spaceSM, 0, 0, 0)
+				mui.Text(c, u.botDirErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
 			}
-			botField(c, tk, "权限", false, "决定它能改哪些文件、能不能执行命令；改档位会重启它的进程。当前："+permissionDesc(d.Permission)+"。", func() {
+			settingsFieldRowSized(c, "权限", "决定它能改哪些文件、能不能执行命令；改档位会重启它的进程。当前："+permissionDesc(d.Permission)+"。", false, spaceXL, func() {
 				u.botPermissionPicker(c, tk)
 			})
 			// 只有「添加」能选项目组：编辑时不提供，因为成员身份由团队页管
 			// （已有 AddTeamMember/RemoveTeamMember），在这里改会让两处入口互相打架。
 			// 从团队页「创建组员」进来时 botTeamID 已定，也不再给选择。
 			if u.botEditID == 0 && u.botTeamID == 0 && len(u.App.Teams) > 0 {
-				botField(c, tk, "项目组", false, "加入后它的进程在项目组基准工作区里启动；组里还没有 leader 时它成为 leader", func() {
+				settingsFieldRowSized(c, "项目组", "加入后它的进程在项目组基准工作区里启动；组里还没有 leader 时它成为 leader", false, spaceXL, func() {
 					u.botTeamPicker(c)
 				})
 			}
-			botField(c, tk, "介绍", false, "一句话说明它擅长什么", func() {
+			settingsFieldRowSized(c, "介绍", "一句话说明它擅长什么", false, spaceXL, func() {
 				field.TextArea(c, &d.Description, field.TextAreaProps{
 					Variant: field.InputOutlined, Placeholder: "例如：帮我读代码，算清楚每一步",
 					MinRows: 2, MaxRows: 3,
 				}).Label("介绍")
 			})
-			botField(c, tk, "图标", false, "挑一个一眼认得出的符号", func() { u.iconPicker(c, tk) })
+			settingsFieldRowSized(c, "图标", "挑一个一眼认得出的符号", false, spaceXL, func() { u.iconPicker(c, tk) })
 		})
 	}
 }
@@ -1050,17 +1046,19 @@ func (u *UI) botPreview(c *mui.Context, tk *theme.Tokens) {
 	if d.Workspace != "" {
 		where = "将运行在 " + d.Workspace
 	}
-	mui.Row(c).Gap(spaceXL).AlignItems(mui.Center).Children(func() {
-		mui.Box(c).Shrink(0).Children(func() { botAvatar(c, d.Icon, d.Color, 44) })
-		mui.Column(c).Gap(spaceXS).MinWidth(0).Children(func() {
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+	note := "创建后会立即出现在左侧栏，之后仍可随时编辑。"
+	if u.botEditID != 0 {
+		note = "改名与图标立即生效；工作目录、权限、模型或环境变量改动会重启该机器人的进程；系统提示词在下一次进程启动时生效。"
+	}
+	mui.Column(c).Gap(spaceSM).Children(func() {
+		mui.Row(c).Gap(spaceXL).AlignItems(mui.Center).Children(func() {
+			mui.Box(c).Shrink(0).Children(func() { botAvatar(c, d.Icon, d.Color, 44) })
+			mui.Column(c).Gap(spaceXS).MinWidth(0).Children(func() {
 				mui.Text(c, name).FontSize(14).FontWeight(600).TextColor(tk.Text).SingleLine()
-				if u.botEditID != 0 {
-					hintTip(c, tk, "改名与图标立即生效；工作目录、权限、模型或环境变量改动会重启该机器人的进程；系统提示词在下一次进程启动时生效。")
-				}
+				mui.Text(c, where).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
 			})
-			mui.Text(c, where).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
 		})
+		mui.Text(c, note).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
 	})
 }
 
@@ -1197,7 +1195,7 @@ func (u *UI) iconPicker(c *mui.Context, tk *theme.Tokens) {
 	mui.RadioGroup(c, func() {
 		for _, g := range botGlyphs {
 			chosen := f.Icon == g.key
-			b := mui.RadioBase(c.Key(g.key), &f.Icon, g.key).Size(38, 38).Radius(10).
+			b := mui.RadioBase(c.Key(g.key), &f.Icon, g.key).Size(32, 32).Radius(8).
 				Center().Cursor(mui.CursorPointer)
 			b.Label(g.label)
 			overlay.Tooltip(c, b, g.label, overlay.TooltipProps{})
@@ -1209,10 +1207,10 @@ func (u *UI) iconPicker(c *mui.Context, tk *theme.Tokens) {
 				bg = tk.FillSecondary
 			}
 			b.Background(bg).Children(func() {
-				mui.Icon(c, g.svg()).FontSize(19).TextColor(fg)
+				mui.Icon(c, g.svg()).FontSize(17).TextColor(fg)
 			})
 		}
-	}).Label("图标").Row().Wrap().Gap(spaceLG)
+	}).Label("图标").Row().Wrap().Gap(spaceMD)
 }
 
 // pickWorkspaceDir opens the native folder picker off the UI thread and puts

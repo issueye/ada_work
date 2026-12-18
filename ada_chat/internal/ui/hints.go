@@ -25,26 +25,13 @@ const settingControlWidth float32 = 400
 // 搜索框),控件列比独立弹窗收紧,让「标题 + 可见副标题」保持足够宽度。
 const settingsControlWidth float32 = 300
 
+// formDialogWidth 是机器人/项目组的新建、编辑弹窗共用的宽度。两者使用相同的
+// 标题、字段行和底部动作区，避免同类表单弹窗在屏幕上忽宽忽窄。
+const formDialogWidth float32 = 880
+
 // settingControlColumn 是设置行右侧的控件列。
 func settingControlColumn(c *mui.Context, control func()) mui.Element {
 	return mui.Column(c).Width(settingControlWidth).MaxWidthPercent(62).Shrink(1).Children(control)
-}
-
-// settingRow 画一行「标题在左、控件在右」的类 macOS 设置项:
-// 左边是标题 + 可选的感叹号 tooltip 图标,右边是固定上限宽度的控件列,中间用
-// Spacer 把控件推到行尾。用于不走 form.Field 的自定义设置行(团队对话框、开关等)。
-func settingRow(c *mui.Context, tk *theme.Tokens, label, hint string, required bool, control func()) {
-	mui.Row(c).AlignItems(mui.Center).AlignSelf(mui.Stretch).PaddingY(spaceMD).Children(func() {
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Shrink(0).Children(func() {
-			mui.Text(c, label).FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
-			if required {
-				mui.Text(c, "*").FontSize(fontBody).TextColor(tk.Error)
-			}
-			hintTip(c, tk, hint)
-		})
-		mui.Spacer(c)
-		settingControlColumn(c, control)
-	})
 }
 
 // settingControlEnd 让右侧控件靠行尾对齐(开关类控件在 macOS 设置里贴右)。
