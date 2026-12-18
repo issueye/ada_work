@@ -17,22 +17,20 @@ import (
 	"ada_chat/internal/app"
 )
 
-// —— 供应商管理:左侧列表 + 右侧[供应商信息][模型列表] ——
+// —— 供应商管理:和常规设置一致的搜索型两栏 + 右侧[供应商信息][模型列表] ——
 
-// providerPageView 是供应商管理占用主区时的整页:页头带取消/保存,下面沿用
-// 供应商列表 + 两页签的布局。页头保存前仍走 saveProviders 的整套校验。
+// providerPageView 是供应商管理占用主区时的整页:与常规设置同样的 pageFrame +
+// 固定页头,下面是搜索式供应商导航 + 当前供应商的明细。保存仍走 saveProviders。
 func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
-	if !u.providerDeleteUp && !u.modelDeleteUp && c.Shortcut(0, mui.KeyEscape) {
+	if !u.providerDeleteUp && !u.modelDeleteUp && strings.TrimSpace(u.providerQuery) == "" &&
+		c.Shortcut(0, mui.KeyEscape) {
 		u.providerPageOpen = false
 		c.Invalidate()
 		return
 	}
 	u.pageFrame(c, tk, func() {
 		u.pageHeader(c, tk, pageHeaderSpec{
-			Icon:  lucide.Cpu(),
 			Title: "供应商",
-			Meta:  strconv.Itoa(len(u.providerList)) + " 个供应商",
-			Hint:  "供应商与模型是进程级配置：保存后新启动的机器人进程才使用；已运行进程不受影响。",
 			Actions: func() {
 				if action.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.providerPageOpen = false
@@ -52,14 +50,23 @@ func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
 
 func (u *UI) providerManager(c *mui.Context) {
 	tk := theme.TokensOf(c)
+	visible := u.providerVisibleIndices()
+	if len(visible) > 0 && !providerIndexContains(visible, u.providerIdx) {
+		// 和常规设置的搜索一样：筛选把当前项藏掉时，跳到第一个可见结果。
+		u.selectProvider(visible[0])
+	}
 	mui.Column(c).Grow(1).Basis(0).MinHeight(0).Gap(spaceLG).
 		Padding(spaceXL, space2XL, space2XL, space2XL).Children(func() {
 		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
-			u.providerSidebar(c, tk)
-			// 和常规设置左右栏之间一样：1px 主边框色分格线，左右各留 16px。
+			u.providerSidebar(c, tk, visible)
+			// 和常规设置一样的 1px 整高分格线，两边各留 16px。
 			mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
-				mui.Column(c).Padding(0, space2XL, spaceXL, space2XL).Children(func() {
+				mui.Column(c).Padding(0, space2XL, spaceXL, space2XL).Gap(space2XL).Children(func() {
+					if len(visible) == 0 {
+						u.providerEmpty(c, tk, strings.TrimSpace(u.providerQuery) != "")
+						return
+					}
 					u.providerDetail(c, tk)
 				})
 			})
@@ -70,63 +77,152 @@ func (u *UI) providerManager(c *mui.Context) {
 	})
 }
 
-func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens) {
-	mui.Column(c).Width(236).Shrink(0).Padding(0, space2XL, 0, 0).Gap(spaceMD).Children(func() {
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, "供应商").FontSize(13).FontWeight(600).TextColor(tk.Text)
-			mui.Spacer(c)
+// providerVisibleIndices 按左栏「搜索供应商」的关键词筛出可见供应商的索引。
+// 和「搜索设置」一样匹配名称、类型、模型等页面可见信息，不搜 API Key。
+func (u *UI) providerVisibleIndices() []int {
+	out := make([]int, 0, len(u.providerList))
+	for i := range u.providerList {
+		if providerMatches(u.providerList[i], u.providerQuery) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func providerIndexContains(indices []int, want int) bool {
+	for _, i := range indices {
+		if i == want {
+			return true
+		}
+	}
+	return false
+}
+
+func providerMatches(p app.Provider, query string) bool {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return true
+	}
+	fields := []string{p.Name, p.Kind, providerKindLabel(p.Kind), providerSubtitle(p)}
+	for _, m := range p.Models {
+		fields = append(fields, m.ID, m.Thinking)
+	}
+	for _, field := range fields {
+		if strings.Contains(strings.ToLower(field), q) {
+			return true
+		}
+	}
+	return false
+}
+
+func providerIndexName(p app.Provider) string {
+	if strings.TrimSpace(p.Name) == "" {
+		return "未命名供应商"
+	}
+	return p.Name
+}
+
+func (u *UI) selectProvider(index int) {
+	if index < 0 || index >= len(u.providerList) || index == u.providerIdx {
+		return
+	}
+	u.providerIdx = index
+	u.providerTab = 0
+	u.modelEditor = false
+}
+
+func providerKindLabel(kind string) string {
+	switch kind {
+	case "openai":
+		return "OpenAI 兼容"
+	case "replay":
+		return "Replay（离线脚本）"
+	case "":
+		return "跟随 preset"
+	default:
+		return kind
+	}
+}
+
+func providerKindIcon(kind string) *mui.SVG {
+	switch kind {
+	case "openai":
+		return lucide.Cloud()
+	case "replay":
+		return lucide.Play()
+	default:
+		return lucide.Cpu()
+	}
+}
+
+func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens, visible []int) {
+	mui.Column(c).Width(settingsNavWidth).Shrink(0).Gap(spaceLG).Padding(0, space2XL, 0, 0).Children(func() {
+		mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+			mui.SearchField(c, &u.providerQuery).Label("搜索供应商").Placeholder("搜索供应商").
+				Grow(1).Basis(0).MinWidth(0)
 			if action.ActionIcon(c, lucide.Plus(), small("添加供应商")).Clicked() {
 				u.addProviderDraft()
 			}
 		})
-		mui.Column(c).Gap(spaceXS).AlignItems(mui.Stretch).Children(func() {
-			for i := range u.providerList {
-				i := i
-				p := u.providerList[i]
-				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-					name := p.Name
-					if name == "" {
-						name = "未命名供应商"
-					}
-					row := mui.ButtonBase(c).Label(name).Row().Gap(spaceMD).AlignItems(mui.Center).
-						Grow(1).Basis(0).MinWidth(0).Padding(spaceMD, spaceLG).Radius(tk.BorderRadiusSM).
-						Justify(mui.Start).Cursor(mui.CursorPointer)
-					if i == u.providerIdx {
-						row.Background(tk.FillSecondary)
-					} else if row.Hovered() {
-						row.Background(tk.FillTertiary)
-					}
-					row.Children(func() {
-						mui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(mui.Start).Children(func() {
-							mui.Text(c, name).FontSize(13).TextColor(tk.Text).SingleLine().TextAlign(mui.Start)
-							display.Text(c, providerSubtitle(p), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption}).
-								SingleLine().TextAlign(mui.Start)
-						})
-					})
-					if row.Clicked() {
-						u.providerIdx = i
-						u.providerTab = 0
-						u.modelEditor = false
-					}
-					star := action.ActionIcon(c, lucide.Star(), small("设为当前供应商"))
-					if star.Clicked() {
-						u.providerActive = p.ID
+		if len(visible) == 0 {
+			mui.Column(c).Gap(spaceSM).Padding(space2XL, space10, 0, space10).Children(func() {
+				mui.Icon(c, lucide.SearchX()).FontSize(22).TextColor(tk.TextTertiary)
+				if strings.TrimSpace(u.providerQuery) != "" {
+					mui.Text(c, "没有找到供应商").FontSize(fontLabel).FontWeight(500).TextColor(tk.TextSecondary)
+					mui.Text(c, "换个关键词试试").FontSize(fontCaption).TextColor(tk.TextTertiary)
+				} else {
+					mui.Text(c, "还没有供应商").FontSize(fontLabel).FontWeight(500).TextColor(tk.TextSecondary)
+					mui.Text(c, "点右上角的 + 添加第一个").FontSize(fontCaption).TextColor(tk.TextTertiary)
+				}
+			})
+		} else {
+			selected := strconv.Itoa(u.providerIdx)
+			sidebar := mui.Sidebar(c, &selected, func() {
+				mui.SidebarSection(c, "供应商", nil, func() {
+					for _, i := range visible {
+						p := u.providerList[i]
+						item := mui.SidebarItem(c, strconv.Itoa(i), providerKindIcon(p.Kind), providerIndexName(p)).
+							Description(providerSubtitle(p))
+						if p.ID != "" && p.ID == u.providerActive {
+							item.Children(func() {
+								mui.Icon(c, lucide.Star()).FontSize(12).TextColor(tk.Primary)
+							})
+						}
 					}
 				})
+			}).Grow(1).Basis(0).MinHeight(0)
+			if sidebar.Changed() {
+				if next, err := strconv.Atoi(selected); err == nil {
+					u.selectProvider(next)
+				}
 			}
-			if len(u.providerList) == 0 {
-				mui.Text(c, "还没有供应商,点右上角 + 添加").FontSize(12).TextColor(tk.TextTertiary)
-			}
+		}
+		count := strconv.Itoa(len(u.providerList)) + " 个供应商"
+		if strings.TrimSpace(u.providerQuery) != "" {
+			count = strconv.Itoa(len(visible)) + " / " + count
+		}
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, space10).Children(func() {
+			mui.Box(c).Size(spaceMD, spaceMD).Radius(spaceMD / 2).Background(tk.Success)
+			mui.Text(c, count).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 		})
 	})
 }
 
 func providerSubtitle(p app.Provider) string {
-	kind := p.Kind
-	if kind == "" {
-		kind = "跟随 preset"
+	return providerKindLabel(p.Kind) + " · " + strconv.Itoa(len(p.Models)) + " 个模型"
+}
+
+// providerEmpty 是供应商页右栏的空态：搜索结果为空，或配置里还没有供应商。
+func (u *UI) providerEmpty(c *mui.Context, tk *theme.Tokens, filtered bool) {
+	icon, title, desc := lucide.SearchX(), "没有找到匹配的供应商", "换个关键词试试，例如「DeepSeek」「OpenAI」或模型 ID"
+	if !filtered {
+		icon, title, desc = lucide.Cpu(), "还没有供应商", "在左侧点 + 添加一个供应商，填写信息后保存"
 	}
-	return kind + " · " + strconv.Itoa(len(p.Models)) + " 个模型"
+	mui.Column(c).AlignSelf(mui.Stretch).AlignItems(mui.Center).Gap(spaceLG).Padding(space4XL, space2XL).Children(func() {
+		mui.Icon(c, icon).FontSize(28).TextColor(tk.TextTertiary)
+		mui.Text(c, title).FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+		mui.Text(c, desc).FontSize(fontCaption).TextColor(tk.TextSecondary)
+	})
 }
 
 func (u *UI) providerDetail(c *mui.Context, tk *theme.Tokens) {
@@ -136,37 +232,35 @@ func (u *UI) providerDetail(c *mui.Context, tk *theme.Tokens) {
 		})
 		return
 	}
-	nav.Tabs(c, &u.providerTab, nav.TabsProps{
-		Variant: nav.TabsSquare,
-		Size:    theme.Small,
-		Items: []nav.TabItem{
-			{Label: "供应商信息", Icon: lucide.Info()},
-			{Label: "模型列表", Icon: lucide.Cpu()},
-		},
-	}, func(tab int) {
-		if tab == 1 {
-			u.providerModelsPane(c, tk, &u.providerList[u.providerIdx])
-		} else {
-			u.providerInfoPane(c, tk, &u.providerList[u.providerIdx])
-		}
+	p := &u.providerList[u.providerIdx]
+	mui.Column(c).Gap(space2XL).Children(func() {
+		settingsHeading(c, tk, providerIndexName(*p),
+			providerSubtitle(*p)+"；保存后新启动的机器人进程才使用，已运行进程不受影响。")
+		nav.Tabs(c, &u.providerTab, nav.TabsProps{
+			Variant: nav.TabsSquare,
+			Size:    theme.Small,
+			Items: []nav.TabItem{
+				{Label: "供应商信息", Icon: lucide.Info()},
+				{Label: "模型列表", Icon: lucide.Cpu()},
+			},
+		}, func(tab int) {
+			if tab == 1 {
+				u.providerModelsPane(c, tk, p)
+			} else {
+				u.providerInfoPane(c, tk, p)
+			}
+		})
 	})
 }
 
 func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider) {
-	mui.Column(c).Gap(space10).Padding(spaceXS, spaceXS, 0, 0).Children(func() {
-		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			hintTip(c, tk, "编辑供应商信息；保存后，新启动的机器人进程才会使用它。")
-			mui.Spacer(c)
-			if action.Button(c, "删除供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.providerDeleteUp = true
-			}
-		})
-		botField(c, tk, "名称", true, "在供应商列表里显示的名字", func() {
+	mui.Column(c).Children(func() {
+		settingsFieldRow(c, "名称", "在供应商列表里显示的名字", true, func() {
 			field.Input(c, &p.Name, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "例如：DeepSeek",
 			}).Label("名称")
 		})
-		botField(c, tk, "类型", false, "跟随 preset 时由 agent.preset.json 决定；Replay 使用 preset 里的离线脚本，不会访问网络。", func() {
+		settingsFieldRow(c, "类型", "跟随 preset 时由 agent.preset.json 决定；Replay 使用 preset 里的离线脚本，不会访问网络。", false, func() {
 			field.Select(c, &p.Kind, field.SelectProps{
 				Variant: field.InputOutlined,
 				Options: []field.SelectOption{
@@ -177,62 +271,86 @@ func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider)
 			}).Label("类型")
 		})
 		if p.Kind == "openai" || p.Kind == "" {
-			botField(c, tk, "Endpoint", false, "OpenAI 兼容的 /v1 地址;留空用官方端点", func() {
+			settingsFieldRow(c, "Endpoint", "OpenAI 兼容接口的 /v1 地址；留空使用官方端点", false, func() {
 				field.Input(c, &p.Endpoint, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "https://api.deepseek.com",
 				}).Label("Endpoint")
 			})
-			botField(c, tk, "API Key", false, "保存在本机 config.json;留空时读 ADA_LLM_API_KEY", func() {
+			settingsFieldRow(c, "API Key", "保存在本机 config.json；留空时读 ADA_LLM_API_KEY", false, func() {
 				u.apiKeyInput(c, &p.APIKey)
 			})
 		}
-		mui.Row(c).Gap(spaceLG).Children(func() {
-			if p.ID == u.providerActive {
-				display.Tag(c, "当前供应商", display.TagProps{Variant: display.TagOutlined, Color: display.TagGreen, Size: theme.Small})
-			} else if action.Button(c, "设为当前供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.providerActive = p.ID
-			}
+		settingsFieldRow(c, "默认供应商", "新启动的机器人进程会使用这个供应商。", false, func() {
+			mui.Row(c).FillWidth().Justify(mui.End).AlignItems(mui.Center).Children(func() {
+				if p.ID == u.providerActive {
+					display.Tag(c, "当前供应商", display.TagProps{Variant: display.TagOutlined, Color: display.TagGreen, Size: theme.Small})
+				} else if action.Button(c, "设为当前供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
+					u.providerActive = p.ID
+				}
+			})
 		})
+		settingsFieldRow(c, "移除供应商",
+			"从当前草稿中移除这个供应商和它的 "+strconv.Itoa(len(p.Models))+" 个模型；保存后生效。", false, func() {
+				mui.Row(c).FillWidth().Justify(mui.End).AlignItems(mui.Center).Children(func() {
+					if action.Button(c, "删除供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
+						u.providerDeleteUp = true
+					}
+				})
+			})
 	})
 }
 
 func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provider) {
 	remove := -1
 	edit := -1
-	mui.Column(c).Gap(spaceLG).Padding(spaceXS, spaceXS, 0, 0).Children(func() {
-		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			hintTip(c, tk, "模型列表：每个模型可以带上下文长度、最大输出、摘要阈值与思考级别。")
-			mui.Spacer(c)
-			if action.Button(c, "添加模型", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.openModelEditor(-1)
+	mui.Column(c).Children(func() {
+		settingsFieldRow(c, "模型",
+			"配置每个模型的上下文长度、最大输出、摘要阈值与思考级别。", false, func() {
+				mui.Row(c).FillWidth().Justify(mui.End).AlignItems(mui.Center).Children(func() {
+					if action.Button(c, "添加模型", action.ButtonProps{Size: theme.Small}).Clicked() {
+						u.openModelEditor(-1)
+					}
+				})
+			})
+		if len(p.Models) == 0 {
+			mui.Column(c).AlignItems(mui.Center).Gap(spaceSM).Padding(space4XL, space2XL).Children(func() {
+				mui.Icon(c, lucide.Cpu()).FontSize(24).TextColor(tk.TextTertiary)
+				mui.Text(c, "还没有模型").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+				mui.Text(c, "点上面的「添加模型」添加第一个").FontSize(fontCaption).TextColor(tk.TextSecondary)
+			})
+		}
+		for i := range p.Models {
+			i := i
+			m := p.Models[i]
+			title := m.ID
+			if title == "" {
+				title = "未命名模型"
 			}
-		})
-		mui.Column(c).Gap(spaceXS).AlignItems(mui.Stretch).Children(func() {
-			for i := range p.Models {
-				i := i
-				m := p.Models[i]
-				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-					row := mui.ButtonBase(c).Label(m.ID).Row().Gap(spaceLG).AlignItems(mui.Center).
-						Grow(1).Basis(0).MinWidth(0).Padding(spaceMD, spaceLG).Radius(tk.BorderRadiusSM).
-						Justify(mui.Start).Cursor(mui.CursorPointer)
-					if row.Hovered() {
-						row.Background(tk.FillTertiary)
-					}
-					row.Children(func() {
-						mui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(mui.Start).Children(func() {
-							title := m.ID
-							if title == "" {
-								title = "未命名模型"
-							}
-							mui.Text(c, title).FontSize(13).TextColor(tk.Text).SingleLine().TextAlign(mui.Start)
-							display.Text(c, modelSummary(m), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption}).
-								SingleLine().TextAlign(mui.Start)
-						})
+			mui.Row(c).AlignSelf(mui.Stretch).AlignItems(mui.Center).Gap(spaceLG).
+				BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
+				row := mui.ButtonBase(c).Label(title).Row().Gap(spaceLG).AlignItems(mui.Center).
+					Grow(1).Basis(0).MinWidth(0).PaddingY(space2XL).Radius(tk.BorderRadiusSM).
+					Justify(mui.Start).Cursor(mui.CursorPointer)
+				if row.Hovered() {
+					row.Background(tk.FillTertiary)
+				}
+				row.Children(func() {
+					mui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(mui.Start).Gap(spaceXS).Children(func() {
+						mui.Text(c, title).FontSize(fontBody).FontWeight(500).TextColor(tk.Text).
+							SingleLine().TextAlign(mui.Start)
+						mui.Text(c, modelSummary(m)).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription).
+							SingleLine().TextAlign(mui.Start)
 					})
-					if row.Clicked() {
-						p.Model = m.ID
+				})
+				if row.Clicked() {
+					p.Model = m.ID
+				}
+				mui.Row(c).Gap(spaceSM).Shrink(0).AlignItems(mui.Center).Children(func() {
+					star := action.ActionIcon(c, lucide.Star(), small("设为当前模型"))
+					if p.Model == m.ID {
+						star.TextColor(tk.Primary)
 					}
-					if action.ActionIcon(c, lucide.Star(), small("设为当前模型")).Clicked() {
+					if star.Clicked() {
 						p.Model = m.ID
 					}
 					if action.ActionIcon(c, lucide.Pencil(), small("编辑模型")).Clicked() {
@@ -243,11 +361,8 @@ func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provide
 						u.modelDeleteUp = true
 					}
 				})
-			}
-			if len(p.Models) == 0 {
-				mui.Text(c, "还没有模型,点「添加模型」添加第一个").FontSize(12).TextColor(tk.TextTertiary)
-			}
-		})
+			})
+		}
 		if u.modelEditor {
 			u.modelEditorCard(c, tk, p)
 		}
@@ -307,82 +422,78 @@ func intText(n int) string {
 }
 
 func (u *UI) modelEditorCard(c *mui.Context, tk *theme.Tokens, p *app.Provider) {
-	mui.Column(c).Gap(spaceLG).Padding(spaceLG).Radius(tk.BorderRadiusSM).Background(tk.FillTertiary).Children(func() {
-		label := func(text string) {
-			mui.Text(c, text).FontSize(fontCaption).TextColor(tk.TextTertiary)
-		}
-		mui.Row(c).Gap(spaceLG).AlignItems(mui.Stretch).Children(func() {
-			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				label("模型 ID")
-				field.Input(c, &u.modelID, field.InputProps{
-					Variant: field.InputOutlined, Placeholder: "deepseek-chat",
-				}).Label("模型 ID")
-			})
-			mui.Column(c).Width(118).Children(func() {
-				label("上下文长度")
-				field.Input(c, &u.modelCtx, field.InputProps{
-					Variant: field.InputOutlined, Placeholder: "131072",
-				}).Label("上下文长度")
-			})
-			mui.Column(c).Width(108).Children(func() {
-				label("最大输出")
-				field.Input(c, &u.modelMax, field.InputProps{
-					Variant: field.InputOutlined, Placeholder: "8192",
-				}).Label("最大输出")
-			})
-			mui.Column(c).Width(108).Children(func() {
-				label("摘要阈值 %")
-				field.Input(c, &u.modelSummary, field.InputProps{
-					Variant: field.InputOutlined, Placeholder: "80",
-				}).Label("摘要阈值")
-			})
+	title := "添加模型"
+	if u.modelEdit >= 0 {
+		title = "编辑模型"
+	}
+	mui.Column(c).Key("model-editor").Gap(spaceLG).Margin(space2XL, 0, 0, 0).
+		Padding(space2XL).Radius(tk.BorderRadiusLG).Border(1, tk.BorderSecondary).
+		Background(tk.BgContainer).Children(func() {
+		mui.Text(c, title).FontSize(fontTitle).FontWeight(600).TextColor(tk.Text)
+		settingsFieldRowSized(c, "模型 ID", "在 API 请求中使用的模型 ID；同一供应商下不能重复。", true, spaceXL, func() {
+			field.Input(c, &u.modelID, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: "deepseek-chat",
+			}).Label("模型 ID")
 		})
-		mui.Column(c).Gap(spaceSM).Children(func() {
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				label("思考级别")
-				hintTip(c, tk, "点标签选中，× 移除；也可在下方新增自定义标签。")
-			})
+		settingsFieldRowSized(c, "上下文长度", "上下文窗口的 token 数；0 或留空表示未知。", false, spaceXL, func() {
+			field.Input(c, &u.modelCtx, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: "131072",
+			}).Label("上下文长度")
+		})
+		settingsFieldRowSized(c, "最大输出", "单次回复的最大输出 token 数。", false, spaceXL, func() {
+			field.Input(c, &u.modelMax, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: "8192",
+			}).Label("最大输出")
+		})
+		settingsFieldRowSized(c, "摘要阈值", "上下文占用达到该百分比时触发摘要；0 或留空用默认。", false, spaceXL, func() {
+			field.Input(c, &u.modelSummary, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: "80",
+			}).Label("摘要阈值")
+		})
+		settingsFieldRowSized(c, "思考级别", "模型默认使用的思考级别；点选标签，× 可移除，也可新增自定义标签。", false, spaceXL, func() {
 			before := u.modelThinking
 			removeTag := ""
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Wrap().Children(func() {
-				for _, tag := range u.providerTags {
-					tag := tag
-					props := display.TagProps{
-						Variant:  display.TagOutlined,
-						Closable: true,
-						OnClose:  func() { removeTag = tag },
+			mui.Column(c).Gap(spaceSM).Children(func() {
+				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Wrap().Children(func() {
+					for _, tag := range u.providerTags {
+						tag := tag
+						props := display.TagProps{
+							Variant:  display.TagOutlined,
+							Closable: true,
+							OnClose:  func() { removeTag = tag },
+						}
+						if u.modelThinking == tag {
+							props.Variant = display.TagSolid
+							props.Color = display.TagPurple
+						}
+						chip := display.Tag(c, tag, props)
+						chip.Cursor(mui.CursorPointer)
+						chip.OnClick(func() { u.modelThinking = tag })
 					}
-					if u.modelThinking == tag {
-						props.Variant = display.TagSolid
-						props.Color = display.TagPurple
-					}
-					chip := display.Tag(c, tag, props)
-					chip.Cursor(mui.CursorPointer)
-					chip.OnClick(func() { u.modelThinking = tag })
-				}
-			})
-			if removeTag != "" {
-				// 关闭按钮与标签点击可能落在同一次按下:别把「移除」误当成「选中」。
-				if u.modelThinking == removeTag && before != removeTag {
-					u.modelThinking = before
-				}
-				u.removeThinkingTag(removeTag)
-			}
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				mui.Column(c).Width(160).Children(func() {
-					field.Input(c, &u.newTag, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "新标签,如 minimal",
-					}).Label("新增思考级别")
 				})
-				if action.Button(c, "添加标签", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.addThinkingTag()
+				if removeTag != "" {
+					// 关闭按钮与标签点击可能落在同一次按下:别把「移除」误当成「选中」。
+					if u.modelThinking == removeTag && before != removeTag {
+						u.modelThinking = before
+					}
+					u.removeThinkingTag(removeTag)
 				}
+				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+						field.Input(c, &u.newTag, field.InputProps{
+							Variant: field.InputOutlined, Placeholder: "新标签，如 minimal",
+						}).Label("新增思考级别")
+					})
+					if action.Button(c, "添加标签", action.ButtonProps{Size: theme.Small}).Clicked() {
+						u.addThinkingTag()
+					}
+				})
 			})
 		})
 		if u.modelErr != "" {
 			mui.Text(c, u.modelErr).FontSize(fontCaption).TextColor(tk.Error)
 		}
-		mui.Row(c).Gap(spaceLG).Children(func() {
+		mui.Row(c).Gap(spaceLG).Justify(mui.End).Children(func() {
 			if action.Button(c, "保存模型", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.commitModel(p)
 			}
@@ -488,6 +599,7 @@ func (u *UI) addProviderDraft() {
 	u.providerIdx = len(u.providerList) - 1
 	u.providerActive = id
 	u.providerTab = 0
+	u.providerQuery = ""
 	u.modelEditor = false
 }
 

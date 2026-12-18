@@ -48,6 +48,7 @@ func (u *UI) openProviderSettings() {
 		}
 	}
 	u.providerTab = 0
+	u.providerQuery = ""
 	u.providerErr = ""
 	u.modelEditor = false
 	u.modelErr = ""

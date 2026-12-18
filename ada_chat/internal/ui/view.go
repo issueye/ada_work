@@ -55,6 +55,8 @@ type UI struct {
 	settingsPageOpen bool
 	// providerPageOpen 表示供应商管理占用主区；它与常规设置页互斥，也可被侧栏切会话关掉。
 	providerPageOpen bool
+	// providerQuery 是供应商页左栏「搜索供应商」的当前关键词；空串显示全部。
+	providerQuery    string
 	providerTab      int
 	providerList     []app.Provider
 	providerIdx      int

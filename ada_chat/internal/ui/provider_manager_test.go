@@ -10,8 +10,9 @@ import (
 	"ada_chat/internal/ui"
 )
 
-// TestProviderManagerLayout 守住供应商管理:左侧列表 + 右侧两页签,
-// 模型行展示上下文/最大输出/摘要阈值/思考级别,删除有二次确认,标签可移除。
+// TestProviderManagerLayout 守住供应商管理:和常规设置同款的搜索型两栏 +
+// 右侧两页签，字段说明常驻可见；模型行展示上下文/最大输出/摘要阈值/思考级别,
+// 删除有二次确认,标签可移除。
 func TestProviderManagerLayout(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Providers = []app.Provider{
@@ -46,6 +47,18 @@ func TestProviderManagerLayout(t *testing.T) {
 	for _, want := range []string{"DeepSeek", "供应商信息", "模型列表"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("供应商管理缺少 %q", want)
+		}
+	}
+	if _, ok := tt.Access("搜索供应商"); !ok {
+		t.Fatal("供应商页左栏应有「搜索供应商」输入框")
+	}
+	for _, want := range []string{
+		"在供应商列表里显示的名字",
+		"OpenAI 兼容接口的 /v1 地址；留空使用官方端点",
+		"保存后新启动的机器人进程才使用，已运行进程不受影响。",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("供应商页缺少与常规设置一致的常驻说明 %q: %v", want, tt.Texts())
 		}
 	}
 	if _, ok := tt.Find("Endpoint"); !ok {
@@ -153,5 +166,84 @@ func TestProviderManagerLayout(t *testing.T) {
 	}
 	if len(a.Prefs.ThinkingTags) != 3 {
 		t.Fatalf("默认思考标签应保留 3 个: %v", a.Prefs.ThinkingTags)
+	}
+}
+
+// TestProviderSearch 守住供应商页左栏的「搜索供应商」:按名称/类型/模型筛选并
+// 自动切到第一个结果；无结果时有和常规设置相同的空态；Esc 先清词，空词后再退出。
+func TestProviderSearch(t *testing.T) {
+	a := baseApp(t)
+	a.Prefs.Providers = []app.Provider{
+		{ID: "deepseek", Name: "DeepSeek", Kind: "openai", Model: "deepseek-chat",
+			Models: []app.ModelSpec{{ID: "deepseek-chat"}}},
+		{ID: "backup", Name: "备用网关", Kind: "replay", Model: "replay-model",
+			Models: []app.ModelSpec{{ID: "replay-model"}}},
+	}
+	a.Prefs.ActiveProvider = "deepseek"
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 720)
+	tt.Frame()
+	if err := tt.Click("老王"); err != nil {
+		t.Fatalf("打开用户菜单失败: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("供应商"); err != nil {
+		t.Fatalf("进入供应商管理失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+
+	if _, ok := tt.Access("搜索供应商"); !ok {
+		t.Fatal("供应商页左栏应有「搜索供应商」输入框")
+	}
+	if _, ok := tt.Find("备用网关"); !ok {
+		t.Fatal("初始列表应显示备用网关")
+	}
+	if err := tt.Click("模型列表"); err != nil {
+		t.Fatalf("切到模型列表失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("搜索供应商"); err != nil {
+		t.Fatalf("聚焦搜索框失败: %v", err)
+	}
+	tt.Type("备用")
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("DeepSeek"); ok {
+		t.Fatal("搜索「备用」后不应再显示 DeepSeek 导航项")
+	}
+	if _, ok := tt.Find("备用网关"); !ok {
+		t.Fatalf("搜索「备用」应命中备用网关: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("Endpoint"); ok {
+		t.Fatal("切到 Replay 供应商后不应再显示上一个供应商的 Endpoint")
+	}
+	if !tt.HasText("在供应商列表里显示的名字") {
+		t.Fatal("搜索自动切换供应商后应回到「供应商信息」页签")
+	}
+	shot(t, tt, "provider-search.png")
+
+	tt.Type("zzz")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("没有找到供应商") {
+		t.Fatalf("搜索无结果时左栏应显示空态: %v", tt.Texts())
+	}
+	if !tt.HasText("没有找到匹配的供应商") {
+		t.Fatalf("搜索无结果时右栏应显示空态: %v", tt.Texts())
+	}
+	shot(t, tt, "provider-search-empty.png")
+
+	tt.Key(0, mui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("备用网关"); !ok {
+		t.Fatalf("Esc 清空关键词后应恢复全部供应商: %v", tt.Texts())
+	}
+	tt.Key(0, mui.KeyEscape)
+	tt.Frame()
+	if _, ok := tt.Find("搜索供应商"); ok {
+		t.Fatal("搜索框为空时 Esc 应退出供应商页")
 	}
 }

@@ -471,3 +471,31 @@ cd ada_t;    go test ./...
 
 ![常规设置 · Agent 页](images/settings-agent-merged.png)
 ![供应商管理主区 page](images/provider-page.png)
+
+## 15. 追加（2026-12-18）：供应商页对齐常规设置的搜索型两栏
+
+- 供应商页的左栏从 236px 列表改成和常规设置一样的 176px 导航宽：顶部是
+  `ui.SearchField`「搜索供应商」+ 添加按钮，下面用 `ui.Sidebar` / `SidebarSection`/
+  `SidebarItem` 画带类型图标的供应商导航；当前生效的供应商在行尾显示主色星标，底部
+  沿用绿色圆点 +「N 个供应商」计数。搜索按名称、类型、模型 ID/思考级别过滤；当前项
+  被筛掉时自动跳到第一个可见结果并回到「供应商信息」页签。没有结果时左栏与右栏都有
+  空态；Esc 先清关键词，关键词为空才退出供应商页。
+- 页头跟「设置」对齐：只保留 15px 标题「供应商」与右侧「取消 / 保存」，不再在页头
+  塞图标、数量或问号提示。右栏顶部改用常规设置的 `settingsHeading`：22px/700 的当前
+  供应商名称 + 12px 常驻说明（类型、模型数与「保存后新启动的机器人进程才使用」）。
+  下面仍是「供应商信息 / 模型列表」两页签。
+- 「供应商信息」从原来的 `botField` tooltip 行改为 `settingsFieldRow`：左列标题 +
+  常驻描述，右列 300px（最宽 54%）控件，行底 1px `BorderSecondary` 分隔线。
+  「默认供应商 / 移除供应商」也走同款设置行，不再用孤立的提示图标和顶部删除按钮。
+  类型文案改为「OpenAI 兼容 / Replay（离线脚本）/ 跟随 preset」。
+- 「模型列表」顶部的说明与添加按钮、模型行、模型编辑器都收进同一套字段行。
+  模型编辑器从灰色自由布局改为有标题的边框卡片（`BorderSecondary` + `BorderRadiusLG`），
+  模型 ID / 上下文长度 / 最大输出 / 摘要阈值 / 思考级别的说明直接可见；字号与控件列
+  不再在 980px 窗口里挤成四列小格，必要时由右栏滚动承载。
+- 新增 `TestProviderSearch`（搜索、自动切换并回到信息页签、无结果空态、Esc 两级行为）；
+  `TestProviderManagerLayout` 增加搜索框与常驻说明断言，原有模型/删除/保存流全部通过。
+  全量 `go test ./... -count=1` 通过。
+
+![供应商页 · 搜索型两栏](images/provider-page.png)
+![供应商页 · 模型列表字段行](images/provider-models.png)
+![供应商页 · 搜索](images/provider-search.png)

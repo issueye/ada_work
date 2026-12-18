@@ -266,10 +266,16 @@ func (u *UI) settingsSidebar(c *mui.Context, tk *theme.Tokens, visible []setting
 // settingsPageHeader 是右栏顶部的大标题与常驻副标题（参考布局里的「外观」+
 // 「皮肤、深浅色和主题色」）。它替代了原先 form.Group 的 18px 标题。
 func (u *UI) settingsPageHeader(c *mui.Context, tk *theme.Tokens, p settingsPage) {
+	settingsHeading(c, tk, p.Label, p.Desc)
+}
+
+// settingsHeading 是常规设置与供应商页共用的右栏标题：22px/700 的页面名
+// 加一行常驻说明，让两个主区设置页的层级和留白保持一致。
+func settingsHeading(c *mui.Context, tk *theme.Tokens, label, desc string) {
 	mui.Column(c).AlignSelf(mui.Stretch).Gap(spaceSM).Children(func() {
-		mui.Text(c, p.Label).FontSize(fontPage).FontWeight(700).TextColor(tk.Text)
-		if p.Desc != "" {
-			mui.Text(c, p.Desc).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextSecondary)
+		mui.Text(c, label).FontSize(fontPage).FontWeight(700).TextColor(tk.Text)
+		if desc != "" {
+			mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextSecondary)
 		}
 	})
 }

@@ -108,6 +108,35 @@ func settingsField(c *mui.Context, f *form.Form[app.Prefs], name, label, desc st
 	})
 }
 
+// settingsFieldRow 是 settingsField 的无表单版本：用于供应商草稿这类不走
+// form.Form 的数据。标题与常驻副标题放左边，控件放右侧固定列，行底同样用
+// 1px 细分隔线；保证供应商页和常规设置看起来是同一套字段行。
+func settingsFieldRow(c *mui.Context, label, desc string, required bool, control func()) mui.Element {
+	return settingsFieldRowSized(c, label, desc, required, space2XL, control)
+}
+
+// settingsFieldRowSized 让内嵌卡片可以用略紧的纵向留白；两栏结构、控件列宽和
+// 分隔线仍与常规设置的字段行完全相同。
+func settingsFieldRowSized(c *mui.Context, label, desc string, required bool, padY float32, control func()) mui.Element {
+	tk := theme.TokensOf(c)
+	return mui.Row(c).AlignItems(mui.Center).AlignSelf(mui.Stretch).Gap(space2XL).
+		BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
+		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceSM).Children(func() {
+			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+				mui.Text(c, label).FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+				if required {
+					mui.Text(c, "*").FontSize(fontBody).TextColor(tk.Error)
+				}
+			})
+			if desc != "" {
+				mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
+			}
+		})
+		mui.Column(c).Width(settingsControlWidth).MaxWidthPercent(54).Shrink(0).PaddingY(padY).
+			Children(control)
+	})
+}
+
 // settingsActionRow 是没有表单绑定的设置行（按钮、立即执行等）：左边标题 +
 // 可见说明，右边按钮；与 settingsField 使用同一套列宽和分隔线。
 func settingsActionRow(c *mui.Context, label, desc string, control func()) {
