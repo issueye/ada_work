@@ -7,6 +7,17 @@
 
 ## 未发布
 
+### 变更：引导页对齐常规设置的字段行与留白
+
+- 欢迎卡片最大宽度从 580 调到 720，四周内边距收成统一 32px；四步标题改为 18px/600
+  的步骤标题 + 常驻说明。第一步、第二步、第三步和确认页的所有字段都去掉 `botField`
+  的问号说明，改用 `settingsFieldRowSized`：标题与说明在左、控件在右，行底 1px
+  分隔线；确认页摘要也使用同款字段行（单行截断长路径）。
+- 引导页不再画 `onboardLabel` 自建小标题，字段说明直接可见；数据目录、机器人根目录、
+  Agent 路径/preset、供应商、Endpoint、模型、API Key 等都有各自说明。
+- `TestOnboardingShownOnFirstRun` / `TestOnboardingStepsNavigate` / `TestOnboardingFinishSaves`
+  增加常驻说明与「没有查看说明 tooltip」的断言，并同步四步截图。
+
 ### 变更：提示词页标题移到输入框上方
 
 - 机器人弹窗「提示词」页的「系统提示词」不再套两栏字段行：标题与常驻说明放到整宽

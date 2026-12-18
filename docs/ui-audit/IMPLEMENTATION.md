@@ -570,3 +570,22 @@ cd ada_t;    go test ./...
 - `TestBotDialogTabs` 增加几何断言：标题顶部在文本域顶部之上，文本域宽度 > 500。
 
 ![添加机器人 · 提示词页标题在输入框上方](images/bot-dialog-prompt.png)
+
+## 20. 追加（2026-12-18）：引导页对齐常规设置的字段行与留白
+
+- 首次引导的欢迎卡片从 `MaxWidth(580)` / 不对称内边距改为 `MaxWidth(720)` / 四边
+  32px；顶部欢迎语与进度不变。新增 `onboardStepHeader`：每一步的标题用 18px/600，
+  下面常驻该步说明（数据与目录、Agent、模型供应商、确认）。
+- 四步里的 `botField` 全部换成 `settingsFieldRowSized(..., spaceXL, ...)`：字段标题
+  与常驻说明在左，控件在右，行底 1px `BorderSecondary` 分隔线；不再画 `onboardLabel`
+  小标题，也不再用标题旁问号。第一步的显示名称 / 数据目录 / 机器人根目录，第二步的
+  Agent 路径 / Agent preset，第三步的供应商 / Endpoint / 模型 / API Key 都补齐可见
+  说明；确认页摘要也改成同款字段行（标签 + 单行截断的值）。
+- `TestOnboardingShownOnFirstRun` / `TestOnboardingStepsNavigate` / `TestOnboardingFinishSaves`
+  增加常驻说明与「没有查看说明 tooltip」断言；四步截图已同步。
+  全量 `go vet ./...`、`go test ./... -count=1` 通过。
+
+![引导页 · 数据与目录](images/onboarding-step1.png)
+![引导页 · Agent](images/onboarding-step2.png)
+![引导页 · 模型供应商](images/onboarding-step3.png)
+![引导页 · 确认](images/onboarding-confirm.png)

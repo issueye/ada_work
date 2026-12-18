@@ -78,10 +78,10 @@ func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
 	// 外面套一层滚动:小窗口(768 高)放不下整张卡片时,底部按钮仍要能滚出来。
 	mui.Scroll(c).Fill().Children(func() {
 		mui.Column(c).FillWidth().AlignItems(mui.Center).Padding(space3XL).Children(func() {
-			mui.Column(c).MaxWidth(580).FillWidth().Gap(space2XL).Padding(28, 26, 28, space3XL).
+			mui.Column(c).MaxWidth(720).FillWidth().Gap(space2XL).Padding(space4XL).
 				Radius(tk.BorderRadiusLG).Background(tk.BgContainer).Children(func() {
 				display.Text(c, "欢迎使用 Ada Chat", display.TextProps{Heading: 2})
-				mui.Text(c, "分四步把环境配好,之后都能在设置里改。目录留空会跟随默认。").
+				mui.Text(c, "分四步把环境配好，之后都能在设置里改。目录留空会跟随默认。").
 					FontSize(12).TextColor(tk.TextSecondary)
 				// 进度:第几步、用什么标题,比一排小圆点更好读。
 				mui.Text(c, fmt.Sprintf("第 %d 步,共 %d 步 · %s", u.onboardStep+1, onboardSteps, onboardTitles[u.onboardStep])).
@@ -148,33 +148,35 @@ func (u *UI) onboardAdvance(c *mui.Context) {
 	u.onboardStep++
 }
 
-// onboardLabel 是引导页里输入框上方的小标题:field.Input 的 Label 在空值时不可见,
-// 引导页必须让人一眼知道这行在填什么,所以自己画一行标题。
-func onboardLabel(c *mui.Context, tk *theme.Tokens, text string) {
-	mui.Text(c, text).FontSize(12).FontWeight(600).TextColor(tk.TextSecondary)
+// onboardStepHeader 是引导页每一步的标题与常驻说明：19px/600 的步骤名放在最前，
+// 下面是该步做什么；后面的字段沿用常规设置的 settingsFieldRowSized 字段行。
+func onboardStepHeader(c *mui.Context, tk *theme.Tokens, title, desc string) {
+	mui.Column(c).Gap(spaceSM).Children(func() {
+		mui.Text(c, title).FontSize(fontHeading).FontWeight(600).TextColor(tk.Text)
+		if desc != "" {
+			mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
+		}
+	})
 }
 
 // onboardBase 是第一步:个人资料 + 两个目录(机器人根目录与家目录根)。
 func (u *UI) onboardBase(c *mui.Context, tk *theme.Tokens) {
 	d := &u.onboard
-	botField(c, tk, "1. 数据与目录", false, "机器人/项目组的技能与记忆放数据目录;新建机器人时在机器人根目录下建项目目录", func() {
-		mui.Column(c).Gap(space10).Children(func() {
-			mui.Column(c).Gap(spaceSM).Children(func() {
-				onboardLabel(c, tk, "显示名称")
-				stretch(c, func() {
-					field.Input(c, &d.Name, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "你的名字(可留空)",
-					})
+	mui.Column(c).Children(func() {
+		onboardStepHeader(c, tk, "1. 数据与目录",
+			"机器人/项目组的技能与记忆放在数据目录；新建机器人时，在机器人根目录下建项目目录。")
+		settingsFieldRowSized(c, "显示名称", "显示在你发送的消息旁；可留空", false, spaceXL, func() {
+			stretch(c, func() {
+				field.Input(c, &d.Name, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: "你的名字(可留空)",
 				})
 			})
-			mui.Column(c).Gap(spaceSM).Children(func() {
-				onboardLabel(c, tk, "数据目录")
-				u.settingsDirPath(c, &d.HomeRoot, "onboard-home", "数据目录", "留空跟随默认")
-			})
-			mui.Column(c).Gap(spaceSM).Children(func() {
-				onboardLabel(c, tk, "机器人根目录")
-				u.settingsDirPath(c, &d.BotRoot, "onboard-bots", "机器人根目录", "留空跟随默认")
-			})
+		})
+		settingsFieldRowSized(c, "数据目录", "技能、长期记忆、MCP 与任务清单的根目录；留空跟随默认。", false, spaceXL, func() {
+			u.settingsDirPath(c, &d.HomeRoot, "onboard-home", "数据目录", "留空跟随默认")
+		})
+		settingsFieldRowSized(c, "机器人根目录", "导入机器人时按名字新建项目目录；留空跟随默认。", false, spaceXL, func() {
+			u.settingsDirPath(c, &d.BotRoot, "onboard-bots", "机器人根目录", "留空跟随默认")
 		})
 	})
 }
@@ -183,16 +185,14 @@ func (u *UI) onboardBase(c *mui.Context, tk *theme.Tokens) {
 // 缺了它机器人起不来,这正是原来的痛处。
 func (u *UI) onboardAgent(c *mui.Context, tk *theme.Tokens) {
 	d := &u.onboard
-	botField(c, tk, "2. Agent", true, "RPC agent 与 preset;留空时回落到环境变量 ADA_BOT_RUNTIME / ADA_GO_AGENT_PRESET", func() {
-		mui.Column(c).Gap(space10).Children(func() {
-			mui.Column(c).Gap(spaceSM).Children(func() {
-				onboardLabel(c, tk, "Agent 路径")
-				u.settingsPath(c, &d.RuntimePath, "onboard-runtime", "Agent 路径", "选择 ada.exe(可留空)")
-			})
-			mui.Column(c).Gap(spaceSM).Children(func() {
-				onboardLabel(c, tk, "Agent preset")
-				u.settingsPath(c, &d.AgentPreset, "onboard-preset", "Agent preset", "选择 rpc preset(必填)")
-			})
+	mui.Column(c).Children(func() {
+		onboardStepHeader(c, tk, "2. Agent",
+			"RPC agent 与 preset；留空时回落到环境变量 ADA_BOT_RUNTIME / ADA_GO_AGENT_PRESET。")
+		settingsFieldRowSized(c, "Agent 路径", "ada 可执行文件（或其他 RPC agent）；留空回落到环境变量 ADA_BOT_RUNTIME", false, spaceXL, func() {
+			u.settingsPath(c, &d.RuntimePath, "onboard-runtime", "Agent 路径", "选择 ada.exe(可留空)")
+		})
+		settingsFieldRowSized(c, "Agent preset", "RPC 会话装配用的 preset；传给 ada rpc --preset，留空回落到 ADA_GO_AGENT_PRESET", true, spaceXL, func() {
+			u.settingsPath(c, &d.AgentPreset, "onboard-preset", "Agent preset", "选择 rpc preset(必填)")
 		})
 	})
 }
@@ -200,48 +200,43 @@ func (u *UI) onboardAgent(c *mui.Context, tk *theme.Tokens) {
 // onboardModel 是第三步:供应商。留空表示跟随 preset;选 OpenAI 兼容时要求 endpoint。
 func (u *UI) onboardModel(c *mui.Context, tk *theme.Tokens) {
 	d := &u.onboard
-	botField(c, tk, "3. 模型供应商", false, "留空跟随 preset;填了就用这里的配置覆盖", func() {
-		mui.Column(c).Gap(space10).Children(func() {
+	mui.Column(c).Children(func() {
+		onboardStepHeader(c, tk, "3. 模型供应商", "留空跟随 preset；填了就用这里的配置覆盖。")
+		settingsFieldRowSized(c, "供应商", "跟随 preset，或在这里覆盖为 OpenAI 兼容 / Replay(回放)。", false, spaceXL, func() {
 			provider := d.Provider
-			mui.Column(c).Gap(spaceSM).Children(func() {
-				onboardLabel(c, tk, "供应商")
-				field.Select(c, &provider, field.SelectProps{
-					Variant: field.InputOutlined, Options: []field.SelectOption{
-						{Value: "", Label: "跟随 preset"},
-						{Value: "openai", Label: "OpenAI 兼容"},
-						{Value: "replay", Label: "Replay(回放)"},
-					},
-				})
+			field.Select(c, &provider, field.SelectProps{
+				Variant: field.InputOutlined, Options: []field.SelectOption{
+					{Value: "", Label: "跟随 preset"},
+					{Value: "openai", Label: "OpenAI 兼容"},
+					{Value: "replay", Label: "Replay(回放)"},
+				},
 			})
 			d.Provider = provider
-			if d.Provider == "openai" {
-				mui.Column(c).Gap(spaceSM).Children(func() {
-					onboardLabel(c, tk, "Endpoint")
-					stretch(c, func() {
-						field.Input(c, &d.Endpoint, field.InputProps{
-							Variant: field.InputOutlined, Placeholder: "https://api.openai.com/v1",
-						})
-					})
-				})
-				mui.Column(c).Gap(spaceSM).Children(func() {
-					onboardLabel(c, tk, "模型")
-					stretch(c, func() {
-						field.Input(c, &d.Model, field.InputProps{
-							Variant: field.InputOutlined, Placeholder: "例如 gpt-4o-mini(可留空)",
-						})
-					})
-				})
-				mui.Column(c).Gap(spaceSM).Children(func() {
-					onboardLabel(c, tk, "API Key")
-					stretch(c, func() {
-						input := field.Input(c, &d.APIKey, field.InputProps{
-							Variant: field.InputOutlined, Placeholder: "sk-…",
-						})
-						input.Password()
-					})
-				})
-			}
 		})
+		if d.Provider == "openai" {
+			settingsFieldRowSized(c, "Endpoint", "OpenAI 兼容接口的 /v1 地址；必须是 http(s) 地址。", false, spaceXL, func() {
+				stretch(c, func() {
+					field.Input(c, &d.Endpoint, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "https://api.openai.com/v1",
+					})
+				})
+			})
+			settingsFieldRowSized(c, "模型", "填写模型 ID，例如 gpt-4o-mini；可留空。", false, spaceXL, func() {
+				stretch(c, func() {
+					field.Input(c, &d.Model, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "例如 gpt-4o-mini(可留空)",
+					})
+				})
+			})
+			settingsFieldRowSized(c, "API Key", "保存在本机 config.json；留空时读 ADA_LLM_API_KEY。", false, spaceXL, func() {
+				stretch(c, func() {
+					input := field.Input(c, &d.APIKey, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "sk-…",
+					})
+					input.Password()
+				})
+			})
+		}
 	})
 }
 
@@ -259,16 +254,15 @@ func (u *UI) onboardSummary(c *mui.Context, tk *theme.Tokens) {
 	if d.Provider == "openai" {
 		rows = append(rows, [2]string{"Endpoint", orDash(d.Endpoint)}, [2]string{"模型", orDash(d.Model)})
 	}
-	botField(c, tk, "4. 确认", false, "确认后写入设置并进入工作台;之后都能在设置里改,引导不会创建任何机器人或项目组", func() {
-		mui.Column(c).Gap(spaceMD).Children(func() {
-			for _, row := range rows {
-				mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-					mui.Text(c, row[0]).FontSize(12).TextColor(tk.TextTertiary).Width(96).Shrink(0)
-					// 路径可能很长:占满剩余宽度并单行截断,不让摘要把卡片撑宽。
-					mui.Text(c, row[1]).FontSize(12).TextColor(tk.Text).SingleLine().Grow(1).Basis(0).MinWidth(0)
-				})
-			}
-		})
+	mui.Column(c).Children(func() {
+		onboardStepHeader(c, tk, "4. 确认", "确认后写入设置并进入工作台；之后都能在设置里改，引导不会创建任何机器人或项目组。")
+		for _, row := range rows {
+			value := row[1]
+			settingsFieldRowSized(c, row[0], "", false, spaceXL, func() {
+				// 路径可能很长:占满控件列并单行截断,不让摘要把卡片撑宽。
+				mui.Text(c, value).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.Text).SingleLine()
+			})
+		}
 	})
 }
 

@@ -70,6 +70,18 @@ func TestOnboardingShownOnFirstRun(t *testing.T) {
 	if !tt.HasText("第 1 步,共 4 步 · 数据与目录") {
 		t.Fatalf("引导页缺少进度文案: %v", tt.Texts())
 	}
+	for _, want := range []string{
+		"显示在你发送的消息旁；可留空",
+		"技能、长期记忆、MCP 与任务清单的根目录；留空跟随默认。",
+		"导入机器人时按名字新建项目目录；留空跟随默认。",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("引导页字段说明应直接可见 %q: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("查看说明") {
+		t.Fatal("引导页字段说明不应再藏在问号 tooltip 里")
+	}
 	shotOnboard(t, tt, "onboarding-step1.png")
 }
 
@@ -89,6 +101,9 @@ func TestOnboardingStepsNavigate(t *testing.T) {
 	}
 	if !tt.HasText("第 2 步,共 4 步") || !tt.HasText("2. Agent") {
 		t.Fatalf("第 2 步内容不对: %v", tt.Texts())
+	}
+	if !tt.HasText("RPC 会话装配用的 preset；传给 ada rpc --preset，留空回落到 ADA_GO_AGENT_PRESET") {
+		t.Fatalf("第 2 步的 preset 说明应直接可见: %v", tt.Texts())
 	}
 	if err := tt.Click("上一步"); err != nil {
 		t.Fatalf("点上一步失败: %v", err)
@@ -169,6 +184,9 @@ func TestOnboardingFinishSaves(t *testing.T) {
 	onboardStepThree(t, tt)
 	if _, ok := tt.Find("4. 确认"); !ok {
 		t.Fatalf("确认页缺少配置摘要: %v", tt.Texts())
+	}
+	if !tt.HasText("确认后写入设置并进入工作台；之后都能在设置里改，引导不会创建任何机器人或项目组。") {
+		t.Fatalf("确认页说明应直接可见: %v", tt.Texts())
 	}
 	shotOnboard(t, tt, "onboarding-confirm.png")
 	if err := tt.Click("完成，开始使用"); err != nil {
