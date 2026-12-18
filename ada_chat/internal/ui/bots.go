@@ -868,6 +868,7 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 // botTabs 是机器人对话框左栏的三项导航。直接复用设置页的 Sidebar，
 // 拥有方向键/首字母选择与相同的选中态。
 func (u *UI) botTabs(c *mui.Context) {
+	tk := theme.TokensOf(c)
 	items := []struct {
 		label string
 		icon  *mui.SVG
@@ -877,7 +878,7 @@ func (u *UI) botTabs(c *mui.Context) {
 		{"环境变量", lucide.Terminal()},
 	}
 	selected := strconv.Itoa(u.botTab)
-	sidebar := mui.Sidebar(c, &selected, func() {
+	sidebar := plainSidebar(c, &selected, tk.BgElevated, func() {
 		for i, it := range items {
 			mui.SidebarItem(c, strconv.Itoa(i), it.icon, it.label)
 		}

@@ -174,7 +174,7 @@ func (u *UI) generalPane(c *mui.Context) {
 		// 右侧留 16px，分格线两边都有同样的留白，不再贴着导航项背景。
 		mui.Column(c).Width(settingsNavWidth).Shrink(0).Gap(spaceLG).Padding(0, space2XL, 0, 0).Children(func() {
 			u.settingsSidebar(c, tk, visible)
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, space10).Children(func() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, spaceLG).Children(func() {
 				mui.Box(c).Size(spaceMD, spaceMD).Radius(spaceMD / 2).Background(tk.Success)
 				mui.Text(c, "Ada Chat "+app.VersionText()).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 			})
@@ -225,7 +225,7 @@ func (u *UI) generalPane(c *mui.Context) {
 func (u *UI) settingsSidebar(c *mui.Context, tk *theme.Tokens, visible []settingsPage) {
 	mui.SearchField(c, &u.settingsQuery).Label("搜索设置").Placeholder("搜索设置")
 	if len(visible) == 0 {
-		mui.Column(c).Gap(spaceSM).Padding(space2XL, space10, 0, space10).Children(func() {
+		mui.Column(c).Gap(spaceSM).Padding(space2XL, spaceLG, 0, spaceLG).Children(func() {
 			mui.Icon(c, lucide.SearchX()).FontSize(22).TextColor(tk.TextTertiary)
 			mui.Text(c, "没有找到设置项").FontSize(fontLabel).FontWeight(500).TextColor(tk.TextSecondary)
 			mui.Text(c, "换个关键词试试").FontSize(fontCaption).TextColor(tk.TextTertiary)
@@ -233,7 +233,7 @@ func (u *UI) settingsSidebar(c *mui.Context, tk *theme.Tokens, visible []setting
 		return
 	}
 	selected := fmt.Sprint(u.settingsTab)
-	sidebar := mui.Sidebar(c, &selected, func() {
+	sidebar := plainSidebar(c, &selected, tk.BgContainer, func() {
 		for _, group := range []string{"常用", "高级"} {
 			has := false
 			for _, p := range visible {

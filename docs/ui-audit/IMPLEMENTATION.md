@@ -544,3 +544,20 @@ cd ada_t;    go test ./...
 ![编辑机器人 · 统一字段行](images/bot-edit-dialog-unified.png)
 ![新建项目组 · 统一字段行](images/team-dialog-unified.png)
 ![编辑项目组 · 统一字段行](images/team-edit-dialog-unified.png)
+
+## 18. 追加（2026-12-18）：左右布局左栏去灰底 + 边距统一
+
+- MyGo 的 `ui.Sidebar` 自带 `Surface`（`FillTertiary`）灰底和 10px 外衬。新增
+  `plainSidebar` 统一覆盖：`Background(所在底色)` + `Padding(0)`。常规设置、供应商页
+  用 `tk.BgContainer`，机器人新建/编辑弹窗用 `tk.BgElevated`；三处左侧导航不再画
+  灰色背景盒，直接透出页面/弹窗底色。
+- 去掉外衬后，`SidebarItem` 自带的 8px 横向内距成为左边缘：选中条外沿与搜索框左对齐
+  （设置页搜索框同宽）；分组标题、设置/供应商页空态和底部版本/计数行统一改用 8px
+  横向留白。左列宽度（176px）、16px 右留白、1px 垂直分割线与右侧内容边距保持不变。
+- 新增 `TestLeftPanesUsePageBackground`：在常规设置、供应商页、机器人弹窗的左栏空白
+  处取样，要求像素为白色且与相邻右侧底色一致，防止灰底回归。
+  全量 `go vet ./...`、`go test ./... -count=1` 通过。
+
+![常规设置 · 去灰左栏](images/settings-agent-merged.png)
+![供应商 · 去灰左栏](images/provider-page.png)
+![新建机器人 · 去灰左栏](images/bot-dialog-unified.png)

@@ -166,7 +166,7 @@ func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens, visible []int) {
 			}
 		})
 		if len(visible) == 0 {
-			mui.Column(c).Gap(spaceSM).Padding(space2XL, space10, 0, space10).Children(func() {
+			mui.Column(c).Gap(spaceSM).Padding(space2XL, spaceLG, 0, spaceLG).Children(func() {
 				mui.Icon(c, lucide.SearchX()).FontSize(22).TextColor(tk.TextTertiary)
 				if strings.TrimSpace(u.providerQuery) != "" {
 					mui.Text(c, "没有找到供应商").FontSize(fontLabel).FontWeight(500).TextColor(tk.TextSecondary)
@@ -178,7 +178,7 @@ func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens, visible []int) {
 			})
 		} else {
 			selected := strconv.Itoa(u.providerIdx)
-			sidebar := mui.Sidebar(c, &selected, func() {
+			sidebar := plainSidebar(c, &selected, tk.BgContainer, func() {
 				mui.SidebarSection(c, "供应商", nil, func() {
 					for _, i := range visible {
 						p := u.providerList[i]
@@ -202,7 +202,7 @@ func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens, visible []int) {
 		if strings.TrimSpace(u.providerQuery) != "" {
 			count = strconv.Itoa(len(visible)) + " / " + count
 		}
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, space10).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, spaceLG).Children(func() {
 			mui.Box(c).Size(spaceMD, spaceMD).Radius(spaceMD / 2).Background(tk.Success)
 			mui.Text(c, count).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 		})

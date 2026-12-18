@@ -120,3 +120,44 @@ func TestTeamDialogsShareFieldRowStyle(t *testing.T) {
 	}
 	teamShot(t, tt, "team-edit-dialog-unified.png")
 }
+
+// TestLeftPanesUsePageBackground 守住左右布局的左侧导航不再铺灰色容器：
+// 常规设置、供应商页和机器人弹窗的左侧空白处，像素应与右侧/弹窗底色相同。
+func TestLeftPanesUsePageBackground(t *testing.T) {
+	isolateStatePath(t)
+	a := &app.App{Workspace: t.TempDir()}
+	a.Prefs.Onboarded = true
+	a.Prefs.Theme = "light"
+	a.Prefs.Providers = []app.Provider{{
+		ID: "deepseek", Name: "DeepSeek", Kind: "openai", Models: []app.ModelSpec{{ID: "deepseek-chat"}},
+	}}
+	u := New(a)
+	tt := mui.NewTester(u.Root, 980, 720)
+	tt.Frame()
+	u.openSettings()
+	tt.Frame()
+	img := tt.Image()
+	left := img.RGBAAt(330, 620)
+	right := img.RGBAAt(850, 620)
+	if left.R != 255 || left.G != 255 || left.B != 255 || left != right {
+		t.Fatalf("常规设置左栏应透出白色底: left=%v right=%v", left, right)
+	}
+
+	u.openProviderSettings()
+	tt = mui.NewTester(u.Root, 1200, 860)
+	tt.Frame()
+	img = tt.Image()
+	left = img.RGBAAt(330, 500)
+	right = img.RGBAAt(1000, 500)
+	if left.R != 255 || left.G != 255 || left.B != 255 || left != right {
+		t.Fatalf("供应商页左栏应透出白色底: left=%v right=%v", left, right)
+	}
+
+	u.openBotDialog()
+	dialogFrame(tt)
+	img = tt.Image()
+	left = img.RGBAAt(200, 560)
+	if left.R != 255 || left.G != 255 || left.B != 255 {
+		t.Fatalf("机器人弹窗左栏应透出弹窗底色: got=%v", left)
+	}
+}
