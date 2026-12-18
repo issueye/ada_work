@@ -22,7 +22,7 @@ func TestDialogLayerKeepsPageHeight(t *testing.T) {
 	u.SetPlugins(todoHost(t, a))
 	tt := mui.NewTester(u.Root, 980, 900)
 	tt.Frame()
-	r, ok := tt.Find("本机运行")
+	r, ok := tt.Find("发送")
 	if !ok {
 		t.Fatal("找不到输入框底部状态行")
 	}

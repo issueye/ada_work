@@ -15,8 +15,10 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/markdown"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
 )
 
@@ -203,8 +205,12 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 					}
 					mui.Text(c, "结果").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary).Margin(spaceSM, 0, 0, 0)
 					if call.State == app.ToolFailed {
-						feedback.Alert(c, "工具没有跑完", feedback.AlertProps{
-							Type: feedback.Error, Variant: feedback.Plain, Description: call.Result, Selectable: true,
+						// Onevra 没有独立 Alert 盒子;失败结果用 Onevra Text 放进
+						// 暖色危险淡底描边卡片,保留完整、可选择的输出。
+						mui.Column(c).FillWidth().Gap(spaceSM).Padding(space10, spaceXL).Radius(design.RadiusCard).
+							Background(tk.ErrorBg).Border(1, tk.ErrorBorder).Children(func() {
+							components.Text(c, "工具没有跑完").FontSize(fontCaption).FontWeight(600).TextColor(tk.Error)
+							components.Text(c, call.Result).FontSize(fontCaption).LineHeight(1.55).TextColor(tk.Error)
 						})
 						return
 					}
@@ -220,7 +226,7 @@ func toolStatus(c *mui.Context, tk *theme.Tokens, call *app.ToolCall) {
 	switch call.State {
 	case app.ToolRunning:
 		// Spin 自带 AlignSelf(Start);在居中行里要改回 Center,否则会和文字错位。
-		feedback.Spin(c, feedback.SpinProps{CustomSize: 11}, nil).AlignSelf(mui.Center)
+		kit.Spin(c, feedback.SpinProps{CustomSize: 11}, nil).AlignSelf(mui.Center)
 		mui.Text(c, "运行中").FontSize(fontCaption).TextColor(tk.TextSecondary)
 	case app.ToolFailed:
 		mui.Text(c, "失败").FontSize(fontCaption).TextColor(tk.Error)

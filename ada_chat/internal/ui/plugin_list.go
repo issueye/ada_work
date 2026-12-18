@@ -258,7 +258,7 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 							}
 						})
 						if detail := pluginDetailLine(r); detail != "" {
-							display.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+							kit.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 						}
 					})
 				}

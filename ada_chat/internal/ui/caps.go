@@ -20,7 +20,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
@@ -173,15 +172,14 @@ func (u *UI) capsSections(c *mui.Context, tk *theme.Tokens) {
 	if u.capsTab < 0 || u.capsTab >= len(tabs) {
 		u.capsTab = 0
 	}
-	items := make([]nav.TabItem, 0, len(tabs))
+	labels := make([]string, 0, len(tabs))
+	icons := make([]*mui.SVG, 0, len(tabs))
 	for _, tab := range tabs {
-		items = append(items, nav.TabItem{Label: tab.label, Icon: tab.icon})
+		labels = append(labels, tab.label)
+		icons = append(icons, tab.icon)
 	}
-	nav.Tabs(c, &u.capsTab, nav.TabsProps{
-		Variant: nav.TabsSquare, Size: theme.Small, Items: items,
-	}, func(i int) {
-		u.capsTabContent(c, tk, tabs[i])
-	})
+	onevraPageTabs(c, &u.capsTab, "能力分类", icons, labels)
+	u.capsTabContent(c, tk, tabs[u.capsTab])
 }
 
 // capsTabContent 画当前标签页：数量与说明、空态提示，或这一类的条目列表。
@@ -230,7 +228,7 @@ func (u *UI) capsItem(c *mui.Context, tk *theme.Tokens, it capItem) {
 		mui.Column(c).Gap(spaceXS).Grow(1).MinWidth(0).Children(func() {
 			mui.Text(c, it.Name).FontSize(12).TextColor(tk.Text).SingleLine()
 			if it.Desc != "" {
-				display.Text(c, it.Desc, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 2})
+				kit.Text(c, it.Desc, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 2})
 			}
 		})
 		if it.SkillID != "" && it.HasMeta {

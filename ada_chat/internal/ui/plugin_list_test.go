@@ -62,7 +62,7 @@ func TestPluginListIsPage(t *testing.T) {
 		t.Fatalf("整页应保留侧栏(机器人名不可见)\n文本: %v", tt.Texts())
 	}
 	// 对话输入框不该出现:主区已被列表接管。
-	if tt.HasText("本机运行") {
+	if hasSendButton(tt) {
 		t.Fatal("整页应接管主区,不该同时画对话输入框")
 	}
 	shot(t, tt, "plugin-list-page.png")

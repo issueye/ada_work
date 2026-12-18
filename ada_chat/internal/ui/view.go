@@ -39,6 +39,9 @@ type UI struct {
 	query string
 	// searchOpen 控制侧栏搜索框是否展开;默认收起,把空间留给列表。
 	searchOpen bool
+	// createTeamMode 是侧栏新建按钮当前选中的目标:false=添加机器人,
+	// true=新建项目组。两个创建入口合并成一个可切换的分段按钮。
+	createTeamMode bool
 	// botExpanded 记录哪些机器人的会话列表被手动展开。
 	botExpanded map[int]bool
 	// botCollapsed 记录哪些机器人的会话列表被整个收起:只留机器人行,侧栏更紧凑。
@@ -224,18 +227,11 @@ type UI struct {
 
 	pathPicking string
 	pickFile    func(kind string) (string, error)
-	// 机器人包:导入/导出进行中时禁用重复入口;结果作为下一帧的 toast 展示。
+	// 机器人/项目组包:导出进行中时禁用重复入口;结果作为下一帧的 toast 展示。
 	bundleBusy     string
 	bundleToast    *feedback.ToastProps
-	pickOpenBundle func() (string, error)
 	pickSaveBundle func(name string) (string, error)
-	// 导入会再选一次目标文件夹;暂存状态用于「覆盖导入」确认弹窗。
-	pickBundleDir   func(start string) (string, error)
-	bundleSrc       string
-	bundleDir       string
-	bundleConflicts []string
-	bundleConfirmUp bool
-	dispatch        func(func())
+	dispatch       func(func())
 
 	chatList mui.ListState
 	activeID int

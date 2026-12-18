@@ -7,6 +7,30 @@
 
 ## 未发布
 
+### 变更：精简侧栏新建入口并优化输入框
+
+- 输入卡移除 Lobe 时代的负外边距与零内边距：外层统一 12 DIP 内边距，正文 15/1.55，卡片暖灰描边更清晰，聚焦时描边切换赤陶强调色；底部工具行左右对称留白，发送/停止按钮改为 34 DIP 圆角圆形，移除「本机运行」标签。
+- 左侧栏移除「导入机器人」「导入项目组」两个入口及其仅服务于 UI 导入的对话框/暂存代码和测试；导出菜单、底层包格式与 App 导入 API 保留。机器人输入框与项目组新建不再各占一个 `+`。
+- 添加机器人与新建项目组合并为顶部一个可切换按钮：主段默认「添加机器人」，点击直接打开对应表单；右侧双箭头在「添加机器人 / 新建项目组」间切换，当前目标有明确文字、Tooltip 与独立可访问名称。
+- 新增 `sidebar_create_test.go` 与稳定测试标记 `hasSendButton`；原先以「本机运行」为输入框锚点的布局/插件测试改用发送按钮的可访问名称。
+
+### 变更：所有页签统一为 Onevra Tabs
+
+- 桌面宿主新增 `ui.onevraPageTabs`：能力抽屉（工具/技能/插件）、供应商详情（供应商信息/模型列表）、团队汇总（概览/共享记忆/任务/需求/问题）从 Lobe `nav.Tabs` 迁移到 Onevra `components.TabsWithLeading` + `TabsUnderline`，图标经 Leading 插槽渲染；设置页「深浅色」继续使用 `components.Tabs` + `TabsSegmented`。
+- `ada_t/backend/mygoui` 的 `.aui` 运行时 `<Tabs>` 改用 Onevra `components.Tabs(..., TabsUnderline)`，`<Segmented>` 改用 `TabsSegmented`；`a-model` 绑定、`fill-x`/布局属性与 `change` 事件保持兼容，并新增 Onevra 依赖。
+- 上线前检查：桌面宿主与 `ada_t` 生产代码中已无 `nav.Tabs`、`ui.Tabs`、`ui.Segmented` 的直接调用；`ada_chat` 与 `ada_t` 全量测试通过，刷新供应商/团队页签截图。
+
+### 变更：其余可见控件继续迁移到 Onevra
+
+- 宿主 `internal/ui/kit` 新增 `forms.go` / `feedback.go` / `menus.go` / `text.go` 薄适配：
+  - 所有 `field.Input` / `field.TextArea` / 侧栏 `field.SearchBar` → `components.TextBox`（含 Multiline、LeadingIcon、Borderless 覆盖）；
+  - 所有 `field.Select` → `components.Select` + `SelectParts.Item/Popup`，保留字符串绑定、图标、占位符与禁用；
+  - `overlay.Tooltip` → `components.Tooltip`，`overlay.ContextMenu` / `DropdownMenu` → `components.ContextMenu` / `MenuButton`；对话操作和消息操作（复制回复/重新生成/更多）改用 Onevra IconButton + MenuButton；
+  - `feedback.Spin` → `components.Spinner`；`display.Text` → `components.Text`（仅 Shiny 流光沿用旧实现）；工具失败不再用 Lobe Alert，改为 Onevra Text 的暖色危险提示卡。
+- `ada_t/backend/mygoui` 的 AUI 运行时继续迁移：Text/Icon、Button/PrimaryButton、TextInput、NumberInput/Stepper、Switch、Checkbox、Progress、Slider、Rating、Tabs/Segmented、Popover、Modal、AlertDialog 均由真实 Onevra 组件绘制；`backend/lobe` 的 Text/Button 映射同步切换。
+- 保留项为 Onevra 没有对应视觉组件的表单校验/布局/动画/Markdown/Mermaid/代码高亮辅助；AUI 的 Split/Scroll/Table 暂保留 MyGo 基元（Table 需迁移到 Onevra `TableState + TableRow`）。详细盘点见 `docs/ui-onevra/README.md` §2。
+- 适配嵌入场景：AUI Modal 每帧继续把开关交给 Onevra Dialog 以保留入场/退场动画；AUI Popover 在锚点点击时翻转 open，外部点击/Esc 由 Onevra 关闭；百分比 Modal 按窗口换算；相关测试适配 Onevra 入场动画与 1 DIP 描边。
+
 ### 修复：会话完成态 Markdown 偶发空指针崩溃
 
 - `finalText` 在「注入上下文 + 回答完成」的真实会话里可能触发

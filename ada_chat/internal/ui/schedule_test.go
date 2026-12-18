@@ -65,7 +65,7 @@ func TestSchedulePluginDialog(t *testing.T) {
 	if !tt.HasText("← 返回对话") || !tt.HasText("刷新") {
 		t.Fatalf("定时任务整页应有宿主返回栏与刷新入口: %v", tt.Texts())
 	}
-	if tt.HasText("本机运行") {
+	if hasSendButton(tt) {
 		t.Fatal("定时任务整页接管主区后不应再画对话输入框")
 	}
 	if tt.HasText("新增服务器") {
@@ -104,5 +104,5 @@ func TestSchedulePanelCloseAfterMenuOpen(t *testing.T) {
 		t.Fatalf("点返回对话失败: %v", err)
 	}
 	waitNoText(t, tt, "新建任务")
-	waitText(t, tt, "本机运行")
+	waitText(t, tt, "发送")
 }

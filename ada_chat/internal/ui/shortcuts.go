@@ -68,6 +68,6 @@ func (u *UI) overlayOpen() bool {
 	return u.settingsPageOpen || u.providerPageOpen || u.providerDeleteUp || u.modelDeleteUp ||
 		u.renameUp || u.approvalUp || u.subagentUp || u.teamUp || u.teamRemoveUp ||
 		u.teamBoardUp || u.teamDeleteUp || u.contextUp || u.skillUp ||
-		u.logsUp || u.botUp || u.botDeleteUp || u.bundleConfirmUp || u.userMenu ||
+		u.logsUp || u.botUp || u.botDeleteUp || u.userMenu ||
 		u.chatMenu || u.memDeleteUp
 }

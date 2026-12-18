@@ -104,76 +104,80 @@ func (u *UI) composerUsage(c *mui.Context) {
 }
 
 func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
-	// Onevra 输入面:比对话底略亮一档的暖色玻璃面 + 柔和描边 + 大圆角,
-	// 暗色下同样从暖炭底上抬起,不再是冷灰内凹盒。
+	// Onevra 输入面:暖色玻璃面 + 清晰的暖灰描边 + 大圆角。旧版为了抵消
+	// Lobe 输入框边框用了负外边距,换成 Onevra TextBox 后文字会贴住卡片左上角;
+	// 现在由外层统一提供 12 DIP 内边距,聚焦时卡片描边点亮为强调色。
 	shadow := mui.RGBA(81, 56, 36, 0.06)
 	if tk.Dark {
 		shadow = mui.RGBA(0, 0, 0, 0.24)
 	}
-	return mui.Column(c).Radius(design.RadiusDialog).Border(1, tk.Border).Background(tk.BgElevated).ZIndex(1).
-		Shadow(0, 1, 2, 0, tk.Shadow.Alpha(0.35)).Shadow(0, 12, 32, -8, shadow).
-		Children(func() {
-			// 无边框输入区会保留一圈透明的 1 DIP 边框；负外边距把它抵消掉，
-			// 让文字落在卡片 12 DIP 的内边距上。
-			u.composerImages(c, tk)
-			mui.Box(c).MinHeight(92).Margin(-1, -1, 0, -1).Children(func() {
-				placeholder := "给 " + u.assistantName() + " 发消息…"
-				if u.App.Busy() {
-					placeholder = "生成中…输入会排队，本轮结束后自动发送"
-				}
-				// 输入框按 key 定身份,而不是按在父节点里的兄弟序号:卡片里
-				// 待发送图片是按需出现的节点,位置一变 id 就变,焦点、光标和
-				// 撤销历史都会跟着断。
-				c.Key("composer-input")
-				area := field.TextArea(c, &u.App.Draft, field.TextAreaProps{
-					Variant:     field.InputBorderless,
-					Placeholder: placeholder,
-					MinRows:     3,
-					MaxRows:     10,
-				}).Label("给 " + u.assistantName() + " 发消息")
-				area.Padding(0).FontSize(14).LineHeight(1.45)
-				// 粘贴先经过附件判定:剪贴板里是截图就挂成待发送图片,
-				// 否则按普通文字粘贴(返回 false 走默认插入)。
-				area.OnPaste(func(text string) bool {
-					return u.pasteAttachments(c, text)
-				})
-				area.OnTextKey(func(k mui.TextKey) bool {
-					send := k.Key == mui.KeyEnter &&
-						((k.Mods == 0 && u.App.Prefs.EnterToSend) || k.Mods == mui.Cmd)
-					if !send {
-						return false
-					}
-					if u.App.Busy() && len(u.App.DraftImages) > 0 {
-						feedback.ShowToast(c, feedback.ToastProps{
-							Title: "这一轮还在生成", Description: "等它结束后再发图片;文字可以先排队。", Type: feedback.ToastInfo,
-						})
-						return true
-					}
-					u.App.Send()
-					return true
-				})
+	edge := tk.Border
+	if !tk.Dark {
+		edge = tk.Border.Mix(tk.Text, 0.08)
+	}
+	card := mui.Column(c).Radius(design.RadiusDialog).Border(1, edge).Background(tk.BgElevated).ZIndex(1).
+		Shadow(0, 1, 2, 0, tk.Shadow.Alpha(0.35)).Shadow(0, 12, 32, -8, shadow)
+	card.Children(func() {
+		u.composerImages(c, tk)
+		mui.Box(c).Padding(design.SpaceXL, design.SpaceXL, design.SpaceSM, design.SpaceXL).Children(func() {
+			placeholder := "给 " + u.assistantName() + " 发消息…"
+			if u.App.Busy() {
+				placeholder = "生成中…输入会排队，本轮结束后自动发送"
+			}
+			// 输入框按 key 定身份,而不是按在父节点里的兄弟序号:卡片里
+			// 待发送图片是按需出现的节点,位置一变 id 就变,焦点、光标和
+			// 撤销历史都会跟着断。
+			c.Key("composer-input")
+			area := kit.TextArea(c, &u.App.Draft, field.TextAreaProps{
+				Variant:     field.InputBorderless,
+				Placeholder: placeholder,
+				MinRows:     3,
+				MaxRows:     10,
+			}).Label("给 " + u.assistantName() + " 发消息")
+			area.Padding(0).FontSize(15).LineHeight(1.55).TextColor(tk.Text)
+			if area.Focused() {
+				card.Border(1, tk.Primary)
+			}
+			// 粘贴先经过附件判定:剪贴板里是截图就挂成待发送图片,
+			// 否则按普通文字粘贴(返回 false 走默认插入)。
+			area.OnPaste(func(text string) bool {
+				return u.pasteAttachments(c, text)
 			})
-			mui.Row(c).Padding(spaceSM, spaceLG, spaceLG, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
-				mui.Row(c).Gap(spaceXS).AlignItems(mui.Center).Children(func() {
-					u.attachButton(c)
-					if u.App.Busy() {
-						if kit.Button(c, "插入上下文", action.ButtonProps{Size: theme.Small}).Clicked() {
-							u.contextDraft = ""
-							u.contextErr = ""
-							u.contextUp = true
-						}
-					}
-					u.pluginSlot(c, plugin.SlotComposerAction)
-					kit.Tag(c, "本机运行", display.TagProps{
-						Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small, Icon: lucide.Database(),
+			area.OnTextKey(func(k mui.TextKey) bool {
+				send := k.Key == mui.KeyEnter &&
+					((k.Mods == 0 && u.App.Prefs.EnterToSend) || k.Mods == mui.Cmd)
+				if !send {
+					return false
+				}
+				if u.App.Busy() && len(u.App.DraftImages) > 0 {
+					feedback.ShowToast(c, feedback.ToastProps{
+						Title: "这一轮还在生成", Description: "等它结束后再发图片;文字可以先排队。", Type: feedback.ToastInfo,
 					})
-				})
-				mui.Row(c).Gap(space10).AlignItems(mui.Center).Children(func() {
-					display.Text(c, u.hintForSend(), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
-					u.sendButton(c, tk)
-				})
+					return true
+				}
+				u.App.Send()
+				return true
 			})
 		})
+		mui.Row(c).Padding(design.SpaceSM, design.SpaceXL, design.SpaceXL, design.SpaceXL).Gap(spaceSM).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
+			mui.Row(c).Gap(spaceXS).AlignItems(mui.Center).Children(func() {
+				u.attachButton(c)
+				if u.App.Busy() {
+					if kit.Button(c, "插入上下文", action.ButtonProps{Size: theme.Small}).Clicked() {
+						u.contextDraft = ""
+						u.contextErr = ""
+						u.contextUp = true
+					}
+				}
+				u.pluginSlot(c, plugin.SlotComposerAction)
+			})
+			mui.Row(c).Gap(space10).AlignItems(mui.Center).Children(func() {
+				kit.Text(c, u.hintForSend(), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+				u.sendButton(c, tk)
+			})
+		})
+	})
+	return card
 }
 
 // contextDialog 在运行中的回合里插入一段用户上下文。
@@ -189,7 +193,7 @@ func (u *UI) contextDialog(c *mui.Context) {
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				hintTip(c, tk, "这段内容会通过 session/inject 插入当前回合，agent 在下一步读取；不会结束当前生成。")
 			})
-			field.TextArea(c, &u.contextDraft, field.TextAreaProps{
+			kit.TextArea(c, &u.contextDraft, field.TextAreaProps{
 				Variant: field.InputOutlined, Placeholder: "例如：补充约束、接口约定、刚查到的文件内容…",
 				MinRows: 4, MaxRows: 8,
 			}).Label("上下文")
@@ -239,7 +243,7 @@ func (u *UI) attachButton(c *mui.Context) {
 func (u *UI) sendButton(c *mui.Context, tk *theme.Tokens) {
 	// 机器人还在生成时，同一个按钮变成“停止生成”：RPC 取消这一轮，消息留在原地。
 	if u.App.Busy() {
-		b := mui.ButtonBase(c).Label("停止生成").Size(32, 32).Radius(16).Center().Cursor(mui.CursorPointer)
+		b := mui.ButtonBase(c).Label("停止生成").Size(34, 34).Radius(17).Center().Cursor(mui.CursorPointer)
 		bg := tk.Primary
 		if b.Hovered() {
 			bg = tk.PrimaryHover
@@ -252,7 +256,7 @@ func (u *UI) sendButton(c *mui.Context, tk *theme.Tokens) {
 		return
 	}
 	empty := strings.TrimSpace(u.App.Draft) == "" && len(u.App.DraftImages) == 0
-	b := mui.ButtonBase(c).Label("发送").Size(32, 32).Radius(16).Center().Disabled(empty).Cursor(mui.CursorPointer)
+	b := mui.ButtonBase(c).Label("发送").Size(34, 34).Radius(17).Center().Disabled(empty).Cursor(mui.CursorPointer)
 	bg := tk.Primary
 	if b.Hovered() && !empty {
 		bg = tk.PrimaryHover

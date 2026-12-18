@@ -11,7 +11,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/oneo-me/onevra/source/components"
@@ -21,7 +20,8 @@ import (
 	"ada_chat/internal/ui/kit"
 )
 
-// teamSection 是侧栏顶部的项目组列表。没有项目组时只留标题和“+”。
+// teamSection 是侧栏顶部的项目组列表。新建项目组已并入顶部的可切换新建按钮,
+// 这里只保留说明与列表本身。
 func (u *UI) teamSection(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	if strings.TrimSpace(u.query) != "" {
@@ -29,11 +29,8 @@ func (u *UI) teamSection(c *mui.Context) {
 	}
 	mui.Column(c).Gap(spaceXS).Children(func() {
 		mui.Row(c).Padding(space10, spaceLG, spaceXS, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-			display.Text(c, "项目组", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
+			kit.Text(c, "项目组", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 			hintTip(c, tk, "把机器人分组，共享工作区并指派任务")
-			mui.Spacer(c)
-			u.sidebarIconButton(c, tk, lucide.Upload(), "导入项目组", false, u.importTeam)
-			u.sidebarIconButton(c, tk, lucide.Plus(), "新建项目组", false, func() { u.openTeamDialog(c) })
 		})
 		active := 0
 		if s := u.App.Current(); s != nil {
@@ -98,7 +95,7 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 		})
 		mui.Text(c, t.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().
 			Grow(1).Basis(0).MinWidth(0)
-		display.Text(c, strconv.Itoa(len(t.Members))+" 人", display.TextProps{
+		kit.Text(c, strconv.Itoa(len(t.Members))+" 人", display.TextProps{
 			Type: display.TextSecondary, FontSize: fontCaption,
 		})
 		// 折叠按钮与机器人行的「收起会话」同形:行本身打开团队汇总，不是 leader 会话。
@@ -118,7 +115,7 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 			})
 		}
 	})
-	chosen := overlay.ContextMenu(c, row, overlay.DropdownMenuProps{Items: []overlay.MenuItem{
+	chosen := kit.ContextMenu(c, row, overlay.DropdownMenuProps{Items: []overlay.MenuItem{
 		{Key: "overview", Label: "团队概览", Icon: lucide.ListChecks()},
 		{Key: "board", Label: "任务板", Icon: lucide.ListChecks()},
 		{Key: "member", Label: "创建组员", Icon: lucide.Plus()},
@@ -293,12 +290,12 @@ func (u *UI) teamDialog(c *mui.Context) {
 				teamTemplateCards(c, tk, u.teamTemplateKey, u.applyTeamTemplate)
 			}
 			settingsFieldRowSized(c, "名称", "侧栏和对话里都用这个名字", true, spaceXL, func() {
-				field.Input(c, &u.teamDraftName, field.InputProps{
+				kit.Input(c, &u.teamDraftName, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "例如：前端重构组",
 				}).Label("名称")
 			})
 			settingsFieldRowSized(c, "描述", "一句话说明这个组在做什么", false, spaceXL, func() {
-				field.Input(c, &u.teamDraftDesc, field.InputProps{
+				kit.Input(c, &u.teamDraftDesc, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "例如：负责登录页和接口层",
 				}).Label("描述")
 			})
@@ -308,7 +305,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 				u.teamDraftIsolation = app.TeamIsolationCopy
 			}
 			settingsFieldRowSized(c, "隔离模式", teamIsolationHint(u.teamDraftIsolation), false, spaceXL, func() {
-				field.Select(c, &u.teamDraftIsolation, field.SelectProps{
+				kit.Select(c, &u.teamDraftIsolation, field.SelectProps{
 					Variant: field.InputOutlined,
 					Options: []field.SelectOption{
 						{Value: app.TeamIsolationCopy, Label: "项目副本（copy）"},
@@ -323,7 +320,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 			settingsFieldRowSized(c, "项目目录", "基准工作区：成员进程在这里启动，任务默认在项目副本里执行。", false, spaceXL, func() {
 				mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-						field.Input(c, &u.teamDraftWS, field.InputProps{
+						kit.Input(c, &u.teamDraftWS, field.InputProps{
 							Variant: field.InputOutlined, Placeholder: "选择项目文件夹",
 						}).Label("基准工作区")
 					})
@@ -345,7 +342,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 			settingsFieldRowSized(c, "项目组路径", defaultHint+"；技能、团队记忆、MCP、任务产物与项目副本都存放在这里，与项目目录解绑。", false, spaceXL, func() {
 				mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-						field.Input(c, &u.teamDraftHome, field.InputProps{
+						kit.Input(c, &u.teamDraftHome, field.InputProps{
 							Variant: field.InputOutlined, Placeholder: defaultHint,
 						}).Label("项目组路径")
 					})
@@ -377,7 +374,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 						}
 						options = append(options, field.SelectOption{Value: strconv.Itoa(b.ID), Label: b.Name})
 					}
-					field.Select(c, &leader, field.SelectProps{
+					kit.Select(c, &leader, field.SelectProps{
 						Variant: field.InputOutlined, Options: options, Placeholder: "选择 leader",
 					}).Label("leader")
 					if id, err := strconv.Atoi(leader); err == nil && id != 0 && id != u.teamDraftLeader {
@@ -731,16 +728,13 @@ func (u *UI) teamOverviewPageView(c *mui.Context, tk *theme.Tokens) {
 			},
 		})
 		mui.Column(c).Shrink(0).Padding(space2XL, 0, space2XL, spaceLG).Children(func() {
-			nav.Tabs(c, &u.teamOverviewTab, nav.TabsProps{
-				Variant: nav.TabsSquare, Size: theme.Small,
-				Items: []nav.TabItem{
-					{Label: "概览", Icon: lucide.ListChecks()},
-					{Label: "共享记忆", Icon: lucide.MessageSquare()},
-					{Label: "任务", Icon: lucide.ListChecks()},
-					{Label: "需求", Icon: lucide.ListTodo()},
-					{Label: "问题", Icon: lucide.Bug()},
+			// 只画页签条；内容在下方唯一的 Scroll 里，选中下标由 Onevra Tabs 绑定。
+			onevraPageTabs(c, &u.teamOverviewTab, "团队汇总分类",
+				[]*mui.SVG{
+					lucide.ListChecks(), lucide.MessageSquare(), lucide.ListChecks(),
+					lucide.ListTodo(), lucide.Bug(),
 				},
-			}, nil) // 只画页签条；内容在下方唯一的 Scroll 里，避免和 Tabs 自己的面板重复。
+				[]string{"概览", "共享记忆", "任务", "需求", "问题"})
 		})
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
@@ -903,8 +897,8 @@ func (u *UI) taskLockedBar(c *mui.Context, s *app.Session, tk *theme.Tokens) {
 			Padding(space10, spaceXL).Radius(tk.BorderRadius).Background(tk.FillSecondary).Children(func() {
 			mui.Icon(c, lucide.ListChecks()).FontSize(15).TextColor(tk.TextSecondary)
 			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				display.Text(c, "托管任务会话", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-				display.Text(c, "由项目组创建，只读；在任务板里查看结果或让 leader 处理", display.TextProps{
+				kit.Text(c, "托管任务会话", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+				kit.Text(c, "由项目组创建，只读；在任务板里查看结果或让 leader 处理", display.TextProps{
 					Type: display.TextSecondary, FontSize: fontCaption,
 				}).SingleLine()
 			})

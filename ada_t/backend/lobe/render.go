@@ -1,18 +1,17 @@
 package lobeui
 
-// render.go:把 ada_t widget 树映射到 lobe-mygo 组件(而非仅套 lobe 主题的 mygo 基础控件)。
+// render.go:把 ada_t widget 树映射到 Onevra 组件(而非仅套主题的 mygo 基础控件)。
 //
-// 已映射核心子集(其余 tag 回退 mygoui 重放,保留 a-model 双向绑定等完整语义):
+// 包路径与 Backend 名称保留以兼容已有调用方;核心控件已切换为 Onevra:
 //   - 容器 Column / Row:布局属性复用 mygoui.ApplyLayout,递归渲染子节点,容器 click 与 mygoui 同规则;
-//   - Text:lobe-mygo display.Text(字号/粗体/颜色/对齐保留);
-//   - Button / PrimaryButton:lobe-mygo action.Button(Default/Primary),click 事件回传。
+//   - Text:Onevra Text(字号/粗体/颜色/对齐保留);
+//   - Button / PrimaryButton:Onevra Button(Outline/Primary),click 事件回传。
 //
-// 未映射 tag(TextInput/Switch/Checkbox/Table/Scroll/...):fallback.Render 走 mygoui。
+// 其余 tag 交给 mygoui 重放(同样已使用 Onevra TextBox/Switch/Checkbox/Tabs 等)。
 
 import (
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
+	"github.com/oneo-me/onevra/source/components"
 
 	"github.com/issueye/ada_t/backend"
 	"github.com/issueye/ada_t/backend/mygoui"
@@ -45,14 +44,13 @@ func renderLobeNode(c *ui.Context, n *widget.Node, slot string, dispatch backend
 		return applySiv(el, n)
 
 	case "Text":
-		tp := display.TextProps{}
+		el := components.Text(c, n.Text()).Element
 		if v, ok := pfloat(n.Props, "font-size"); ok {
-			tp.FontSize = float32(v)
+			el = el.FontSize(float32(v))
 		}
 		if pbool(n.Props, "bold") {
-			tp.Strong = true
+			el = el.FontWeight(600)
 		}
-		el := display.Text(c, n.Text(), tp)
 		if v, ok := n.Props["color"].(string); ok {
 			el = el.TextColor(mygoui.ParseColor(v))
 		}
@@ -63,11 +61,11 @@ func renderLobeNode(c *ui.Context, n *widget.Node, slot string, dispatch backend
 		return applySiv(el, n)
 
 	case "Button", "PrimaryButton":
-		variant := action.Default
+		variant := components.ButtonOutline
 		if n.Tag == "PrimaryButton" {
-			variant = action.Primary
+			variant = components.ButtonPrimary
 		}
-		el := action.Button(c, n.Text(), action.ButtonProps{Variant: variant})
+		el := components.Button(c, n.Text(), variant)
 		el = mygoui.ApplyLayout(el, n.Props)
 		if el.Clicked() {
 			fireClickLobe(n, slot, dispatch)

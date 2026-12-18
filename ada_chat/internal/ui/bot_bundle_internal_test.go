@@ -1,7 +1,7 @@
 package ui
 
-// 机器人包的 UI 入口:导出/导入在不弹原生对话框的前提下走完,
-// 结果以 toast 排队;取消不产生提示。
+// 机器人包的 UI 导出入口:不弹原生保存对话框走完打包,
+// 结果以 toast 排队;取消不产生提示。导入入口已从界面移除。
 //
 // 解绑工作区之后,机器人包 = 家目录;导入不再问「写到哪个文件夹」——
 // 家目录按新机器人 id 定位,项目目录在「机器人根目录」下自动新建。
@@ -45,9 +45,9 @@ func bundleUI(t *testing.T) (*UI, *app.App, *app.Bot) {
 	return New(a), a, a.Bots[0]
 }
 
-// TestBundleExportImportThroughUI 守住导出→导入的界面路径与提示文案。
-func TestBundleExportImportThroughUI(t *testing.T) {
-	u, a, bot := bundleUI(t)
+// TestBundleExportThroughUI 守住导出的界面路径与提示文案。
+func TestBundleExportThroughUI(t *testing.T) {
+	u, _, bot := bundleUI(t)
 	dst := filepath.Join(t.TempDir(), "小助手.adabot")
 	u.pickSaveBundle = func(string) (string, error) { return dst, nil }
 
@@ -64,48 +64,15 @@ func TestBundleExportImportThroughUI(t *testing.T) {
 	if !strings.Contains(u.bundleToast.Description, "1 个技能") {
 		t.Fatalf("提示应带上技能数: %+v", u.bundleToast)
 	}
-
-	u.pickOpenBundle = func() (string, error) { return dst, nil }
-	u.importBot()
-	if len(a.Bots) != 2 {
-		t.Fatalf("导入后应有 2 个机器人,实际 %d", len(a.Bots))
-	}
-	imported := a.Bots[0]
-	if imported.Name != "小助手 2" {
-		t.Fatalf("重名导入应加序号,得到 %q", imported.Name)
-	}
-	if imported.Workspace == bot.Workspace {
-		t.Fatal("导入的项目目录不能复用原目录")
-	}
-	if _, err := os.Stat(filepath.Join(a.BotSkillDir(imported.ID), "alpha", "SKILL.md")); err != nil {
-		t.Fatalf("技能应写进新家目录: %v", err)
-	}
-	if u.bundleToast == nil || u.bundleToast.Title != "已导入机器人" {
-		t.Fatalf("导入结果没有排队 toast: %+v", u.bundleToast)
-	}
-	if !strings.Contains(u.bundleToast.Description, "小助手 2") {
-		t.Fatalf("提示应带机器人名: %+v", u.bundleToast)
-	}
-	if u.bundleBusy != "" {
-		t.Fatalf("导入结束后应复位忙碌状态")
-	}
 }
 
-// TestBundlePickerCancelIsQuiet 取消文件对话框:复位状态,不弹提示。
+// TestBundlePickerCancelIsQuiet 取消保存对话框:复位状态,不弹提示。
 func TestBundlePickerCancelIsQuiet(t *testing.T) {
-	u, a, bot := bundleUI(t)
+	u, _, bot := bundleUI(t)
 	u.pickSaveBundle = func(string) (string, error) { return "", nil }
 	u.exportBot(bot)
 	if u.bundleBusy != "" || u.bundleToast != nil {
 		t.Fatalf("取消导出应安静复位: busy=%q toast=%+v", u.bundleBusy, u.bundleToast)
-	}
-	u.pickOpenBundle = func() (string, error) { return "", nil }
-	u.importBot()
-	if u.bundleBusy != "" || u.bundleToast != nil {
-		t.Fatalf("取消导入应安静复位: busy=%q toast=%+v", u.bundleBusy, u.bundleToast)
-	}
-	if len(a.Bots) != 1 {
-		t.Fatalf("取消导入不应新增机器人")
 	}
 }
 
@@ -120,25 +87,5 @@ func TestBundleToastRenders(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.Find("已导出机器人"); !ok {
 		t.Fatalf("导出结果应显示为 toast: %v", tt.Texts())
-	}
-}
-
-// TestBundleErrorBecomesToast 导入坏包:错误进 toast,不新增机器人。
-func TestBundleErrorBecomesToast(t *testing.T) {
-	u, a, _ := bundleUI(t)
-	bad := filepath.Join(t.TempDir(), "bad.adabot")
-	if err := os.WriteFile(bad, []byte("not a zip"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	u.pickOpenBundle = func() (string, error) { return bad, nil }
-	u.importBot()
-	if len(a.Bots) != 1 {
-		t.Fatalf("坏包不应新增机器人")
-	}
-	if u.bundleToast == nil || u.bundleToast.Title != "导入失败" {
-		t.Fatalf("坏包应提示导入失败: %+v", u.bundleToast)
-	}
-	if u.bundleBusy != "" {
-		t.Fatal("失败后应复位忙碌状态")
 	}
 }

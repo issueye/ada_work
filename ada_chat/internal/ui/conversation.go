@@ -51,9 +51,9 @@ func (u *UI) conversationHeader(c *mui.Context, tk *theme.Tokens, h conversation
 				if h.Tail != "" {
 					mui.Text(c, "·").FontSize(12).TextColor(tk.TextTertiary)
 					if h.Live {
-						feedback.Spin(c, feedback.SpinProps{CustomSize: 11}, nil).AlignSelf(mui.Center)
+						kit.Spin(c, feedback.SpinProps{CustomSize: 11}, nil).AlignSelf(mui.Center)
 					}
-					display.Text(c, h.Tail, display.TextProps{Type: display.TextSecondary, FontSize: 12})
+					kit.Text(c, h.Tail, display.TextProps{Type: display.TextSecondary, FontSize: 12})
 				}
 			})
 		})
@@ -72,7 +72,7 @@ func headerChipTag(c *mui.Context, chip headerChip) {
 		Variant: display.TagBorderless, Color: color, Size: theme.Small, Icon: chip.Icon,
 	})
 	if chip.Tip != "" {
-		overlay.Tooltip(c, tag, chip.Tip, overlay.TooltipProps{})
+		kit.Tooltip(c, tag, chip.Tip, overlay.TooltipProps{})
 	}
 }
 

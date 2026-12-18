@@ -300,7 +300,7 @@ func (u *UI) settingsProfileFields(c *mui.Context, f *form.Form[app.Prefs]) {
 	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
 		settingsField(c, f, "name", "显示名称", "显示在你发送的消息旁", f.Values.Name, func() {
 			stretch(c, func() {
-				field.Input(c, &f.Values.Name, field.InputProps{
+				kit.Input(c, &f.Values.Name, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "你的名字",
 				}).Label("显示名称")
 			})
@@ -338,7 +338,7 @@ func (u *UI) settingsRobotFields(c *mui.Context, f *form.Form[app.Prefs]) {
 		settingsField(c, f, "idle", "无进展中断",
 			"多久没有任何进展就中止这一轮（默认 10 分钟，1–60）", u.idleDraft, func() {
 				stretch(c, func() {
-					field.Input(c, &u.idleDraft, field.InputProps{
+					kit.Input(c, &u.idleDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "10",
 					}).Label("无进展中断(分钟)")
 				})
@@ -360,7 +360,7 @@ func (u *UI) settingsSkillAuditFields(c *mui.Context, f *form.Form[app.Prefs]) {
 		settingsField(c, f, "skillaudithours", "检查周期(小时)",
 			"默认 168 小时（7 天），建议不少于 24", u.skillAuditHoursDraft, func() {
 				stretch(c, func() {
-					field.Input(c, &u.skillAuditHoursDraft, field.InputProps{
+					kit.Input(c, &u.skillAuditHoursDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "168",
 					}).Label("检查周期(小时)")
 				})
@@ -399,7 +399,7 @@ func (u *UI) settingsTeamWatchFields(c *mui.Context, f *form.Form[app.Prefs]) {
 		settingsField(c, f, "teamwatchidle", "无活动提醒(分钟)",
 			"无活动多久后提醒 leader（默认 3 分钟，1–1440）", u.teamWatchIdleDraft, func() {
 				stretch(c, func() {
-					field.Input(c, &u.teamWatchIdleDraft, field.InputProps{
+					kit.Input(c, &u.teamWatchIdleDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "3",
 					}).Label("无活动提醒(分钟)")
 				})
@@ -407,7 +407,7 @@ func (u *UI) settingsTeamWatchFields(c *mui.Context, f *form.Form[app.Prefs]) {
 		settingsField(c, f, "teamwatchlong", "长任务提醒(分钟)",
 			"任务运行多久后提醒 leader（默认 20 分钟，1–1440）", u.teamWatchLongDraft, func() {
 				stretch(c, func() {
-					field.Input(c, &u.teamWatchLongDraft, field.InputProps{
+					kit.Input(c, &u.teamWatchLongDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "20",
 					}).Label("长任务提醒(分钟)")
 				})
@@ -415,7 +415,7 @@ func (u *UI) settingsTeamWatchFields(c *mui.Context, f *form.Form[app.Prefs]) {
 		settingsField(c, f, "teamwatchcooldown", "同一任务冷却(分钟)",
 			"同一任务两次提醒的最小间隔（默认 10 分钟，1–1440）", u.teamWatchCooldownDraft, func() {
 				stretch(c, func() {
-					field.Input(c, &u.teamWatchCooldownDraft, field.InputProps{
+					kit.Input(c, &u.teamWatchCooldownDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "10",
 					}).Label("同一任务冷却(分钟)")
 				})
@@ -423,7 +423,7 @@ func (u *UI) settingsTeamWatchFields(c *mui.Context, f *form.Form[app.Prefs]) {
 		settingsField(c, f, "teamwatchmax", "每任务每小时提醒上限(条)",
 			"每个任务每小时最多提醒多少条，各任务独立计算（默认 6，1–1000）", u.teamWatchMaxDraft, func() {
 				stretch(c, func() {
-					field.Input(c, &u.teamWatchMaxDraft, field.InputProps{
+					kit.Input(c, &u.teamWatchMaxDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "6",
 					}).Label("每任务每小时提醒上限(条)")
 				})
@@ -515,7 +515,7 @@ func (u *UI) accentPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Pre
 				if selected {
 					b.Children(func() { mui.Icon(c, lucide.Check()).FontSize(12).TextColor(fg) })
 				}
-				overlay.Tooltip(c, b, p.Label, overlay.TooltipProps{})
+				kit.Tooltip(c, b, p.Label, overlay.TooltipProps{})
 				// RadioBase 通常自己回写绑定值;显式再写一次,保证版本差异下也立即生效。
 				if b.Clicked() {
 					f.Values.Accent = p.Key

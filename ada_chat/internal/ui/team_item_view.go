@@ -105,7 +105,7 @@ func (u *UI) teamItemPane(c *mui.Context, tk *theme.Tokens, team *app.Team, kind
 			doing++
 		}
 	}
-	display.Text(c, "共 "+strconv.Itoa(len(items))+" 条：待处理 "+strconv.Itoa(open)+" · 处理中 "+strconv.Itoa(doing)+
+	kit.Text(c, "共 "+strconv.Itoa(len(items))+" 条：待处理 "+strconv.Itoa(open)+" · 处理中 "+strconv.Itoa(doing)+
 		"；leader 先用 team_item_add 登记，再用 team_assign 的 itemId 关联任务。", display.TextProps{
 		Type: display.TextSecondary, FontSize: fontCaption,
 	})
@@ -142,7 +142,7 @@ func (u *UI) teamItemCard(c *mui.Context, tk *theme.Tokens, team *app.Team, it *
 			})
 		})
 		if detail := teamItemDetailPreview(it.Detail); detail != "" {
-			display.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			kit.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: 12})
 		}
 		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			meta := "登记人 " + strings.TrimSpace(it.CreatedByName)

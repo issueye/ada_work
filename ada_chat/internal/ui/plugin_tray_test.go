@@ -84,7 +84,7 @@ func TestPluginTrayOpensPagePlugin(t *testing.T) {
 
 	openPluginFromTray(t, tt, "mcp-client")
 	waitText(t, tt, "新增服务器")
-	if !tt.HasText("← 返回对话") || tt.HasText("本机运行") {
+	if !tt.HasText("← 返回对话") || hasSendButton(tt) {
 		t.Fatalf("mcp-client 应打开为主区整页: %v", tt.Texts())
 	}
 	// 面板自己收起:否则它会盖住刚打开的整页左侧。

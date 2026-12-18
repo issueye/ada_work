@@ -93,14 +93,14 @@ func TestPageSlotTakesOverMainArea(t *testing.T) {
 	_, _, tt, h := pageApp(t)
 
 	// 没有占用时,主区是对话(有输入框),不是插件页。
-	if !tt.HasText("本机运行") {
+	if !hasSendButton(tt) {
 		t.Fatal("初始应显示对话区")
 	}
 
 	h.OpenPage("page-demo")
 	waitText(t, tt, "插件整页内容")
 
-	if tt.HasText("本机运行") {
+	if hasSendButton(tt) {
 		t.Fatal("占住整页后不该再画对话输入框")
 	}
 	if !tt.HasText("← 返回对话") {
@@ -118,7 +118,7 @@ func TestPageSlotBackReturnsToChat(t *testing.T) {
 	if err := tt.Click("← 返回对话"); err != nil {
 		t.Fatalf("点返回失败: %v", err)
 	}
-	waitText(t, tt, "本机运行")
+	waitText(t, tt, "发送")
 
 	if got := h.PageOwner(); got != "" {
 		t.Fatalf("返回后整页应空闲,得到 %q", got)
@@ -136,7 +136,7 @@ func TestDrawerSlotOpensAndCloses(t *testing.T) {
 	waitText(t, tt, "插件整页内容")
 
 	// 抽屉不铺遮罩、不抢主区:对话输入框应该还在。
-	if !tt.HasText("本机运行") {
+	if !hasSendButton(tt) {
 		t.Fatal("抽屉打开时主对话的输入框应保留")
 	}
 

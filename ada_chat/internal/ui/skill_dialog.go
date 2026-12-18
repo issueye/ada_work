@@ -63,16 +63,16 @@ func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
 	mui.Column(c).Gap(space2XL).Children(func() {
 		botField(c, tk, "名称", true, "技能显示名;会写进 SKILL.md 的 name", func() {
-			field.Input(c, &d.Name, field.InputProps{Variant: field.InputOutlined, Placeholder: "如 PDF 处理"}).Label("名称").FillWidth()
+			kit.Input(c, &d.Name, field.InputProps{Variant: field.InputOutlined, Placeholder: "如 PDF 处理"}).Label("名称").FillWidth()
 		})
 		botField(c, tk, "目录名", false, "可选,小写字母/数字/连字符;留空由名称生成", func() {
-			field.Input(c, &d.ID, field.InputProps{Variant: field.InputOutlined, Placeholder: "pdf-handle"}).Label("目录名").FillWidth()
+			kit.Input(c, &d.ID, field.InputProps{Variant: field.InputOutlined, Placeholder: "pdf-handle"}).Label("目录名").FillWidth()
 		})
 		botField(c, tk, "描述", false, "一句话说明什么时候用这个技能", func() {
-			field.Input(c, &d.Description, field.InputProps{Variant: field.InputOutlined, Placeholder: "处理 PDF 的拆分、合并与提取"}).Label("描述").FillWidth()
+			kit.Input(c, &d.Description, field.InputProps{Variant: field.InputOutlined, Placeholder: "处理 PDF 的拆分、合并与提取"}).Label("描述").FillWidth()
 		})
 		botField(c, tk, "版本", false, "写进 SKILL.md 的 version 元数据；留空使用 1.0.0", func() {
-			field.Input(c, &d.Version, field.InputProps{Variant: field.InputOutlined, Placeholder: "1.0.0"}).Label("版本").FillWidth()
+			kit.Input(c, &d.Version, field.InputProps{Variant: field.InputOutlined, Placeholder: "1.0.0"}).Label("版本").FillWidth()
 		})
 
 		botField(c, tk, "作用范围", true, "决定技能写到哪个目录（机器人家目录 / 组家目录）", func() {
@@ -153,7 +153,7 @@ func (u *UI) skillBotField(c *mui.Context, tk *theme.Tokens) {
 	}
 	cur := strconv.Itoa(d.BotID)
 	botField(c, tk, "机器人", true, "", func() {
-		field.Select(c, &cur, field.SelectProps{Variant: field.InputOutlined, Options: options}).FillWidth()
+		kit.Select(c, &cur, field.SelectProps{Variant: field.InputOutlined, Options: options}).FillWidth()
 	})
 	if id, err := strconv.Atoi(cur); err == nil {
 		d.BotID = id
@@ -174,7 +174,7 @@ func (u *UI) skillTeamField(c *mui.Context, tk *theme.Tokens) {
 	}
 	cur := strconv.Itoa(d.TeamID)
 	botField(c, tk, "项目组", true, "", func() {
-		field.Select(c, &cur, field.SelectProps{Variant: field.InputOutlined, Options: options}).FillWidth()
+		kit.Select(c, &cur, field.SelectProps{Variant: field.InputOutlined, Options: options}).FillWidth()
 	})
 	if id, err := strconv.Atoi(cur); err == nil {
 		d.TeamID = id
@@ -228,7 +228,7 @@ func (u *UI) skillPreview(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
 	mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
 		Background(tk.FillTertiary).Children(func() {
-		display.Text(c, "将写入", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
+		kit.Text(c, "将写入", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 		targets, err := u.App.PreviewSkillTargets(*d)
 		if err != nil || len(targets) == 0 {
 			mui.Text(c, "填好名称与目标后在这里预览目录").FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()

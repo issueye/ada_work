@@ -8,14 +8,15 @@ import (
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/layout"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/motion"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 // 侧栏留出足够宽度，让较长的对话标题也不至于挤到对话区。
@@ -63,12 +64,12 @@ func (u *UI) sidebar(c *mui.Context) {
 	})
 }
 
-// sidebarHeader 是参考桌面工作区的顶部行:标题 + 搜索/添加两个图标。
-// 常驻的大按钮收进图标,详情与动作交给 tooltip / 右键菜单。
+// sidebarHeader 是侧栏顶部工作行:标题 + 全部收起/搜索 + 一个可切换的
+// 新建按钮。旧的导入入口已移除,添加机器人与新建项目组共用一个分段按钮。
 func (u *UI) sidebarHeader(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	mui.Row(c).Shrink(0).Padding(spaceLG, space10, spaceSM, space10).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-		display.Text(c, "机器人", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+		kit.Text(c, "机器人", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 		mui.Spacer(c)
 		u.sidebarIconButton(c, tk, lucide.ListCollapse(), "全部收起", false, u.collapseAllSidebar)
 		u.sidebarIconButton(c, tk, lucide.Search(), "搜索对话 (Ctrl+K)", u.searchOpen, func() {
@@ -79,8 +80,52 @@ func (u *UI) sidebarHeader(c *mui.Context) {
 				u.searchOpen = true
 			}
 		})
-		u.sidebarIconButton(c, tk, lucide.Upload(), "导入机器人", false, u.importBot)
-		u.sidebarIconButton(c, tk, lucide.Plus(), "添加机器人", false, u.openBotDialog)
+		u.sidebarCreateSwitch(c, tk)
+	})
+}
+
+// sidebarCreateSwitch 把原来分散在「机器人」「项目组」两行末尾的添加按钮
+// 合并为一个可切换的按钮:主段执行当前目标(添加机器人 / 新建项目组),
+// 右侧双箭头在两种目标间切换。默认是添加机器人,和旧入口保持一致的直达操作。
+func (u *UI) sidebarCreateSwitch(c *mui.Context, tk *theme.Tokens) {
+	label := "添加机器人"
+	toggleLabel := "切换为新建项目组"
+	if u.createTeamMode {
+		label = "新建项目组"
+		toggleLabel = "切换为添加机器人"
+	}
+	group := mui.Row(c).Height(28).Shrink(0).AlignItems(mui.Center).Radius(tk.BorderRadius).
+		Background(tk.PrimaryBg).Border(1, tk.PrimaryBorder)
+	group.Children(func() {
+		main := mui.ButtonBase(c).Label(label).Height(26).PaddingX(7).Gap(spaceSM).
+			Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+		if main.Hovered() {
+			main.Background(tk.PrimaryBgHover)
+		}
+		main.Children(func() {
+			mui.Icon(c, lucide.Plus()).FontSize(13).TextColor(tk.Primary).Shrink(0)
+			mui.Text(c, label).FontSize(fontCaption).FontWeight(600).TextColor(tk.Text).SingleLine()
+		})
+		if main.Clicked() {
+			if u.createTeamMode {
+				u.openTeamDialog(c)
+			} else {
+				u.openBotDialog()
+			}
+		}
+		mui.Box(c).Width(1).Height(14).Shrink(0).Background(tk.PrimaryBorder)
+		toggle := mui.ButtonBase(c).Label(toggleLabel).Size(22, 26).Shrink(0).Center().
+			Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+		if toggle.Hovered() {
+			toggle.Background(tk.PrimaryBgHover)
+		}
+		toggle.Children(func() {
+			mui.Icon(c, lucide.ChevronsUpDown()).FontSize(13).TextColor(tk.Primary)
+		})
+		kit.Tooltip(c, toggle, toggleLabel, overlay.TooltipProps{})
+		if toggle.Clicked() {
+			u.createTeamMode = !u.createTeamMode
+		}
 	})
 }
 
@@ -122,7 +167,7 @@ func (u *UI) sidebarIconButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, 
 		}
 		mui.Icon(c, icon).FontSize(15).TextColor(col)
 	})
-	overlay.Tooltip(c, b, label, overlay.TooltipProps{})
+	kit.Tooltip(c, b, label, overlay.TooltipProps{})
 	if b.Clicked() {
 		onClick()
 	}
@@ -130,12 +175,10 @@ func (u *UI) sidebarIconButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, 
 
 func (u *UI) sidebarSearch(c *mui.Context) {
 	mui.Box(c).Shrink(0).Padding(0, space10, spaceMD, space10).Children(func() {
-		field.SearchBar(c, &u.query, field.SearchBarProps{
-			Placeholder: "搜索对话",
-			ShortKey:    "mod+k",
-			Size:        theme.Small,
-			Variant:     field.InputFilled,
-		}).Label("搜索对话")
+		// Onevra TextBox:前置放大镜、暖色表面与聚焦描边;快捷键入口仍由
+		// 标题栏搜索图标与 Ctrl/⌘+K 全局快捷键提供。
+		components.TextBox(c, &u.query, components.TextBoxOptions{LeadingIcon: lucide.Search()}).
+			Label("搜索对话").Placeholder("搜索对话").FillWidth()
 	})
 }
 
@@ -195,9 +238,9 @@ func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, 
 				icon = lucide.ChevronDown()
 			}
 			mui.Icon(c, icon).FontSize(12).TextColor(tk.TextTertiary)
-			display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
+			kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 			mui.Spacer(c)
-			display.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+			kit.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		})
 		if row.Clicked() {
 			u.archiveOpen = !u.archiveOpen
@@ -205,9 +248,9 @@ func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, 
 		return
 	}
 	mui.Row(c).Padding(space10, spaceLG, spaceXS, 8+indent).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-		display.Text(c, labelText, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
+		kit.Text(c, labelText, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 		mui.Spacer(c)
-		display.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+		kit.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 	})
 }
 
@@ -233,7 +276,7 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 		row.Cursor(mui.CursorPointer)
 	}
 	row.TextColor(fg)
-	overlay.Tooltip(c, row, u.sessionTooltip(s, c.Now()), overlay.TooltipProps{})
+	kit.Tooltip(c, row, u.sessionTooltip(s, c.Now()), overlay.TooltipProps{})
 	row.Children(func() {
 		label := mui.Text(c, s.Title).SingleLine().Grow(1).Basis(0).MinWidth(0)
 		if active {
@@ -242,14 +285,14 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 		switch {
 		case s.Running():
 			// 这一行的「正在运行」就是动画本身:spinner 每帧请求帧,直到这一轮结束。
-			feedback.Spin(c, feedback.SpinProps{CustomSize: 14}, nil).AlignSelf(mui.Center)
+			kit.Spin(c, feedback.SpinProps{CustomSize: 14}, nil).AlignSelf(mui.Center)
 		case s.Unread > 0:
 			// 未读是「值得先看」的信号:用主题强调色而不是灰色,并给标题加一点
 			// 字重,扫列表时比只多一个「新」字更容易发现。
 			label.FontWeight(500)
 			mui.Text(c, "新").FontSize(fontCaption).FontWeight(600).TextColor(tk.Primary)
 		default:
-			display.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+			kit.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
 	})
 	// 右键菜单与会话行、机器人行共用 overlay.ContextMenu:
@@ -259,7 +302,7 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 	if s.Archived {
 		archiveLabel, archiveKey, archiveIcon = "取消归档", "unarchive", lucide.ArchiveRestore()
 	}
-	switch overlay.ContextMenu(c, row, overlay.DropdownMenuProps{Items: []overlay.MenuItem{
+	switch kit.ContextMenu(c, row, overlay.DropdownMenuProps{Items: []overlay.MenuItem{
 		{Key: "copy", Label: "复制会话 ID", Icon: lucide.Copy()},
 		{Key: "branch", Label: "创建分支", Icon: lucide.GitBranch()},
 		{Key: archiveKey, Label: archiveLabel, Icon: archiveIcon},

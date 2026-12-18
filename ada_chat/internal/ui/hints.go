@@ -15,6 +15,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 // settingControlWidth 是类 macOS 设置行的右侧控件区宽度上限;窄弹窗(如 560 宽的
@@ -52,7 +53,7 @@ func hintTip(c *mui.Context, tk *theme.Tokens, text string) {
 	b.Children(func() {
 		mui.Icon(c, lucide.CircleAlert()).FontSize(14).TextColor(tk.TextTertiary)
 	})
-	overlay.Tooltip(c, b, text, overlay.TooltipProps{})
+	kit.Tooltip(c, b, text, overlay.TooltipProps{})
 }
 
 // hintField 是带 tooltip 说明的类 macOS 设置字段:标题与感叹号图标在左,控件在右。

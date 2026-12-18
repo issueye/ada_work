@@ -216,9 +216,8 @@ func (u *UI) conversationMenu(c *mui.Context, s *app.Session) {
 		overlay.MenuItem{Divider: true},
 		overlay.MenuItem{Key: "delete", Label: "删除对话", Icon: lucide.Trash2(), Danger: true},
 	)
-	chosen := overlay.DropdownMenu(c, &u.chatMenu, overlay.DropdownMenuProps{Items: items}, func(t mui.Element) {
-		action.StyleActionIcon(c, t, lucide.Ellipsis(), action.ActionIconProps{Size: theme.Small, Title: "对话操作", Active: u.chatMenu})
-	})
+	trigger := kit.ActionIcon(c, lucide.Ellipsis(), action.ActionIconProps{Size: theme.Small, Title: "对话操作"})
+	chosen := kit.MenuButton(c, trigger, items)
 	switch chosen {
 	case "stop":
 		if u.App.StopTurn() {
@@ -381,7 +380,7 @@ func (u *UI) userMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 				})
 			}
 			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-				display.Text(c, app.RelativeTime(c.Now(), m.At)+" · "+view.userName(u), display.TextProps{
+				kit.Text(c, app.RelativeTime(c.Now(), m.At)+" · "+view.userName(u), display.TextProps{
 					Type: display.TextSecondary, FontSize: fontCaption,
 				})
 				u.userMessageCopy(c, tk, m)
@@ -404,7 +403,7 @@ func (u *UI) userMessageCopy(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	b.Children(func() {
 		mui.Icon(c, lucide.Copy()).FontSize(12).TextColor(tk.TextTertiary)
 	})
-	overlay.Tooltip(c, b, "复制消息", overlay.TooltipProps{})
+	kit.Tooltip(c, b, "复制消息", overlay.TooltipProps{})
 	if b.Clicked() {
 		c.WriteClipboard(m.Text)
 		feedback.ShowToast(c, feedback.ToastProps{Title: "已复制到剪贴板", Type: feedback.ToastSuccess})
@@ -424,14 +423,14 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 		})
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceMD).Children(func() {
 			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-				display.Text(c, name, display.TextProps{FontSize: 13, Strong: true})
-				display.Text(c, app.RelativeTime(c.Now(), m.At), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+				kit.Text(c, name, display.TextProps{FontSize: 13, Strong: true})
+				kit.Text(c, app.RelativeTime(c.Now(), m.At), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 				if m.Streaming {
 					label := view.streamingLabel()
 					if m.Retry != nil {
 						label = "正在重试"
 					}
-					display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Shiny: true})
+					kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Shiny: true})
 				}
 			})
 			if len(m.Parts) > 0 || len(m.Tools) > 0 {
@@ -496,8 +495,8 @@ func (u *UI) messageBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 			// 正在自动重试时只画重试行,避免同时出现两个 spinner。
 			if m.Streaming && m.Retry == nil && !tailReasoning(m) {
 				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-					feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
-					display.Text(c, "生成中", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+					kit.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
+					kit.Text(c, "生成中", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 				})
 			}
 		})
@@ -512,7 +511,7 @@ func (u *UI) messageBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 	}
 	switch {
 	case m.Text == "" && m.Streaming && len(m.Tools) == 0:
-		feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
+		kit.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
 	case m.Text != "":
 		markdownView(c, m.Text, markdown.MarkdownProps{
 			Variant:  markdown.Chat,
@@ -759,8 +758,8 @@ func (u *UI) retryStatus(c *mui.Context, r *app.RetryState) {
 		label += " · " + app.Clip(reason, 60)
 	}
 	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-		feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
-		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 1})
+		kit.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
+		kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 1})
 	})
 }
 
@@ -781,7 +780,7 @@ func (u *UI) reasoningCard(c *mui.Context, tk *theme.Tokens, m *app.Message, ind
 		mui.Text(c, "思考过程").FontSize(fontCaption).FontWeight(500).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
 		if streaming {
 			// Spin 自带 AlignSelf(Start);在居中行里要改回 Center，否则会比文字高一截。
-			feedback.Spin(c, feedback.SpinProps{CustomSize: 10}, nil).AlignSelf(mui.Center)
+			kit.Spin(c, feedback.SpinProps{CustomSize: 10}, nil).AlignSelf(mui.Center)
 		}
 		mui.Spacer(c)
 	})
@@ -806,16 +805,18 @@ func (u *UI) messageActions(c *mui.Context, m *app.Message) {
 	if s == nil {
 		return
 	}
-	chosen := action.ActionIconGroup(c, action.ActionIconGroupProps{
-		Variant: action.GroupBorderless,
-		Size:    theme.Small,
-		Items: []action.ActionGroupItem{
-			{Key: "copy", Icon: lucide.Copy(), Label: "复制回复"},
-			{Key: "regenerate", Icon: lucide.RefreshCw(), Label: "重新生成"},
-		},
-		Menu: []overlay.MenuItem{
-			{Key: "delete", Label: "删除消息", Icon: lucide.Trash2(), Danger: true},
-		},
+	chosen := ""
+	mui.Row(c).Gap(design.SpaceXS).AlignItems(mui.Center).Children(func() {
+		if kit.ActionIcon(c, lucide.Copy(), action.ActionIconProps{Size: theme.Small, Title: "复制回复"}).Clicked() {
+			chosen = "copy"
+		}
+		if kit.ActionIcon(c, lucide.RefreshCw(), action.ActionIconProps{Size: theme.Small, Title: "重新生成"}).Clicked() {
+			chosen = "regenerate"
+		}
+		more := kit.ActionIcon(c, lucide.Ellipsis(), action.ActionIconProps{Size: theme.Small, Title: "更多操作"})
+		if pick := kit.MenuButton(c, more, []overlay.MenuItem{{Key: "delete", Label: "删除消息"}}); pick != "" {
+			chosen = pick
+		}
 	})
 	switch chosen {
 	case "copy":

@@ -205,7 +205,7 @@ func (u *UI) composerImages(c *mui.Context, tk *theme.Tokens) {
 			})
 		}
 		if u.attachErr != "" {
-			display.Text(c, u.attachErr, display.TextProps{
+			kit.Text(c, u.attachErr, display.TextProps{
 				Type: display.TextSecondary, FontSize: fontCaption,
 			})
 		}
@@ -310,7 +310,7 @@ func (u *UI) imagePreview(c *mui.Context, tk *theme.Tokens) {
 		body.Children(func() {
 			bmp := u.previewBitmap(img, w, h)
 			if bmp == nil {
-				display.Text(c, "图片不可用: "+img.Name, display.TextProps{
+				kit.Text(c, "图片不可用: "+img.Name, display.TextProps{
 					Type: display.TextSecondary, FontSize: 13,
 				})
 				return
@@ -323,7 +323,7 @@ func (u *UI) imagePreview(c *mui.Context, tk *theme.Tokens) {
 			if shot.Clicked() {
 				close = true
 			}
-			display.Text(c, img.Name+" · "+humanBytes(int64(img.Bytes)), display.TextProps{
+			kit.Text(c, img.Name+" · "+humanBytes(int64(img.Bytes)), display.TextProps{
 				FontSize: fontCaption,
 			}).TextColor(mui.RGBA(255, 255, 255, 0.75))
 		})

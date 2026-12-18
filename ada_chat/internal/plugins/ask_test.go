@@ -298,6 +298,10 @@ func TestAskFormPluginCancelOnClose(t *testing.T) {
 
 	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, askView(t, h)) }, 560, 420)
 	waitText(t, tt, "要继续吗?")
+	// Onevra Dialog 用 180ms 淡入;等入场动画结束再点遮罩,与真实用户看到弹窗后
+	// 点击的节奏一致(首帧透明时遮罩尚未参与命中)。
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
 
 	// 点遮罩(面板之外)关闭弹窗。
 	deadline := time.Now().Add(3 * time.Second)

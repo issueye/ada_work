@@ -130,8 +130,8 @@ func (u *UI) pluginTrayHeader(c *mui.Context, tk *theme.Tokens, n int) {
 func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.PluginInfo) {
 	if len(list) == 0 {
 		mui.Column(c).Padding(spaceLG, spaceSM).Gap(spaceSM).Children(func() {
-			display.Text(c, "没有装载插件。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
-			display.Text(c, "在下面的「插件列表」里查看可用插件与启停状态。",
+			kit.Text(c, "没有装载插件。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			kit.Text(c, "在下面的「插件列表」里查看可用插件与启停状态。",
 				display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		})
 		return
@@ -160,7 +160,7 @@ func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.Plugin
 						mui.Text(c, p.Name).FontSize(fontCaption).TextColor(tk.TextSecondary).
 							SingleLine().MaxWidth(pluginTrayTileWidth - 4)
 					})
-					overlay.Tooltip(c, tile, trayTooltip(p), overlay.TooltipProps{})
+					kit.Tooltip(c, tile, trayTooltip(p), overlay.TooltipProps{})
 					if tile.Clicked() {
 						u.enterPlugin(c, p)
 					}
@@ -189,7 +189,7 @@ func (u *UI) pluginTrayFooter(c *mui.Context, tk *theme.Tokens, n int) {
 			u.openPluginList()
 		}
 		if n == 0 {
-			display.Text(c, "桌面插件在窗口内即时生效;机器人插件下一次启动进程时生效。",
+			kit.Text(c, "桌面插件在窗口内即时生效;机器人插件下一次启动进程时生效。",
 				display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
 	})
@@ -328,7 +328,7 @@ func (u *UI) pluginCustomEntries(c *mui.Context) {
 	}
 	mui.Column(c).Gap(spaceXS).Children(func() {
 		mui.Row(c).Padding(spaceMD, spaceSM, spaceXS, spaceSM).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-			display.Text(c, "插件入口", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
+			kit.Text(c, "插件入口", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 		})
 		u.pluginSlot(c, plugin.SlotSidebarItem)
 	})

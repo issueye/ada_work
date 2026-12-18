@@ -8,16 +8,17 @@ require (
 	github.com/evanw/esbuild v0.28.2
 	github.com/issueye/ada_plugin v0.0.0
 	github.com/lobehub/lobe-mygo v0.0.0-20261116124832-d88b4ad7f238
+	github.com/oneo-me/onevra/source v0.2026.19
 )
 
 // UI 插件契约(ui 段/产物摘要/签名信封)与 ada_go 共用;本地开发用 replace。
 replace github.com/issueye/ada_plugin => ../ada_plugin
 
 require (
-	github.com/ebitengine/purego v0.11.1 // indirect
+	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
-	golang.org/x/image v0.46.0 // indirect
-	golang.org/x/net v0.59.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/image v0.48.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )

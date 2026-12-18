@@ -151,7 +151,7 @@ func (u *UI) botSection(c *mui.Context) {
 // sectionLabel 是侧栏的分组小标题,与「项目组」用同一套字级与边距。
 func (u *UI) sectionLabel(c *mui.Context, label string) {
 	mui.Row(c).Padding(space10, spaceLG, spaceXS, spaceLG).Children(func() {
-		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
+		kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 	})
 }
 
@@ -207,7 +207,7 @@ func (u *UI) botSessionToggle(c *mui.Context, tk *theme.Tokens, botID, hidden in
 		b.Background(tk.FillTertiary)
 	}
 	b.Children(func() {
-		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+		kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 	})
 	if b.Clicked() {
 		u.botExpanded[botID] = !u.botExpanded[botID]
@@ -250,7 +250,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 		ring = bg
 	}
 	row.Background(bg)
-	overlay.Tooltip(c, row, botTooltip(u.App, b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
+	kit.Tooltip(c, row, botTooltip(u.App, b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
 	hasSessions := u.botSessionCount(b.ID) > 0
 	collapsed := u.botCollapsed[b.ID]
 	var chev mui.Element
@@ -372,7 +372,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	// 所以放在最后,并与常规操作之间留一条分隔线。
 	items = append(items, overlay.MenuItem{Divider: true},
 		overlay.MenuItem{Key: "remove", Label: "移除机器人", Icon: lucide.Trash2(), Danger: true})
-	chosen := overlay.ContextMenu(c, row, overlay.DropdownMenuProps{Items: items})
+	chosen := kit.ContextMenu(c, row, overlay.DropdownMenuProps{Items: items})
 	if e, ok := pluginItems[chosen]; ok {
 		if err := u.Plugins.ActivateBotMenu(e, botMenuInfo(b)); err != nil {
 			feedback.ShowToast(c, feedback.ToastProps{
@@ -592,7 +592,7 @@ func (u *UI) botTemplatePicker(c *mui.Context, tk *theme.Tokens) {
 	}
 	cur := u.botTemplateKey
 	settingsFieldRowSized(c, "从模板创建", "选角色或已存模板；只填资料，工作目录仍由你决定；角色模板会安装配套技能", false, spaceXL, func() {
-		field.Select(c, &cur, field.SelectProps{Variant: field.InputOutlined, Options: options}).
+		kit.Select(c, &cur, field.SelectProps{Variant: field.InputOutlined, Options: options}).
 			Label("从模板创建").FillWidth()
 	})
 	if cur == u.botTemplateKey {
@@ -894,7 +894,7 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			mui.Text(c, "系统提示词").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
 			mui.Text(c, "每轮对话都会放在最前面，告诉它该怎么做").
 				FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
-			field.TextArea(c, &d.Instruction, field.TextAreaProps{
+			kit.TextArea(c, &d.Instruction, field.TextAreaProps{
 				Variant: field.InputOutlined, Placeholder: "例如：回答前先读一遍相关代码，再给出具体改动",
 				// 提示词是这一页唯一的输入框:给足行数(约一屏),长提示词不用在小框里滚。
 				MinRows: 12, MaxRows: 18,
@@ -915,7 +915,7 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 				u.botTemplatePicker(c, tk)
 			}
 			settingsFieldRowSized(c, "名称", "侧栏和对话里都用这个名字", true, spaceXL, func() {
-				field.Input(c, &d.Name, field.InputProps{
+				kit.Input(c, &d.Name, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "例如：代码助手", Invalid: u.botErr != "",
 				}).Label("名称")
 			})
@@ -938,7 +938,7 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 				settingsFieldRowSized(c, "工作目录", "机器人进程在这个目录里启动，也是它的工作区", true, spaceXL, func() {
 					mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 						mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-							field.Input(c, &d.Workspace, field.InputProps{
+							kit.Input(c, &d.Workspace, field.InputProps{
 								Variant: field.InputOutlined, Placeholder: "选择或输入一个目录",
 								Invalid: u.botDirErr != "",
 							}).Label("工作目录")
@@ -972,7 +972,7 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 				})
 			}
 			settingsFieldRowSized(c, "介绍", "一句话说明它擅长什么", false, spaceXL, func() {
-				field.TextArea(c, &d.Description, field.TextAreaProps{
+				kit.TextArea(c, &d.Description, field.TextAreaProps{
 					Variant: field.InputOutlined, Placeholder: "例如：帮我读代码，算清楚每一步",
 					MinRows: 2, MaxRows: 3,
 				}).Label("介绍")
@@ -1003,7 +1003,7 @@ func (u *UI) botTeamPicker(c *mui.Context) {
 		current = strconv.Itoa(u.botTeamPick)
 	}
 	mui.Column(c).Gap(spaceSM).Children(func() {
-		field.Select(c, &current, field.SelectProps{
+		kit.Select(c, &current, field.SelectProps{
 			Variant: field.InputOutlined, Options: options, Placeholder: "不加入项目组",
 		}).Label("项目组")
 		id, err := strconv.Atoi(strings.TrimSpace(current))
@@ -1061,7 +1061,7 @@ func (u *UI) botModelPicker(c *mui.Context, tk *theme.Tokens) {
 			options = append(options, field.SelectOption{Value: d.Model, Label: d.Model})
 		}
 	}
-	field.Select(c, &d.Model, field.SelectProps{
+	kit.Select(c, &d.Model, field.SelectProps{
 		Variant: field.InputOutlined, Options: options, Placeholder: "跟随供应商",
 	}).Label("模型")
 	if len(choices) == 0 {
@@ -1096,7 +1096,7 @@ func (u *UI) botThinkingPicker(c *mui.Context, tk *theme.Tokens) {
 		}
 	}
 	mui.Column(c).FillWidth().Children(func() {
-		field.Select(c, &d.Thinking, field.SelectProps{
+		kit.Select(c, &d.Thinking, field.SelectProps{
 			Variant: field.InputOutlined, Options: options, Placeholder: "跟随模型",
 		}).Label("思考等级")
 	})
@@ -1153,7 +1153,7 @@ func (u *UI) botPermissionPicker(c *mui.Context, tk *theme.Tokens) {
 		})
 	}
 	mui.Column(c).FillWidth().Children(func() {
-		field.Select(c, &d.Permission, field.SelectProps{
+		kit.Select(c, &d.Permission, field.SelectProps{
 			Variant: field.InputOutlined, Options: options,
 		}).Label("权限")
 	})
@@ -1167,7 +1167,7 @@ func (u *UI) iconPicker(c *mui.Context, tk *theme.Tokens) {
 			b := mui.RadioBase(c.Key(g.key), &f.Icon, g.key).Size(32, 32).Radius(8).
 				Center().Cursor(mui.CursorPointer)
 			b.Label(g.label)
-			overlay.Tooltip(c, b, g.label, overlay.TooltipProps{})
+			kit.Tooltip(c, b, g.label, overlay.TooltipProps{})
 			bg, fg := tk.FillTertiary, tk.TextSecondary
 			if chosen {
 				bg, fg = tk.PrimaryBg, botAccentColor(tk, g.color)
@@ -1279,12 +1279,12 @@ func (u *UI) botEnvEditor(c *mui.Context, tk *theme.Tokens) {
 			i := i
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				mui.Column(c).Width(170).Children(func() {
-					field.Input(c, &u.botEnvRows[i].Key, field.InputProps{
+					kit.Input(c, &u.botEnvRows[i].Key, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "ADA_LLM_API_KEY",
 					}).Label("变量名")
 				})
 				mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					field.Input(c, &u.botEnvRows[i].Value, field.InputProps{
+					kit.Input(c, &u.botEnvRows[i].Value, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "值（留空等于不设置）",
 					}).Label("变量值")
 				})

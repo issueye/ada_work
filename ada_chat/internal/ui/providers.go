@@ -11,7 +11,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/oneo-me/onevra/source/components"
 
@@ -259,7 +258,7 @@ func (u *UI) providerEmpty(c *mui.Context, tk *theme.Tokens, filtered bool) {
 func (u *UI) providerDetail(c *mui.Context, tk *theme.Tokens) {
 	if len(u.providerList) == 0 || u.providerIdx < 0 || u.providerIdx >= len(u.providerList) {
 		mui.Column(c).Grow(1).Center().Children(func() {
-			display.Text(c, "先添加一个供应商", display.TextProps{Type: display.TextSecondary, FontSize: 13})
+			kit.Text(c, "先添加一个供应商", display.TextProps{Type: display.TextSecondary, FontSize: 13})
 		})
 		return
 	}
@@ -267,32 +266,26 @@ func (u *UI) providerDetail(c *mui.Context, tk *theme.Tokens) {
 	mui.Column(c).Gap(space2XL).Children(func() {
 		settingsHeading(c, tk, providerIndexName(*p),
 			providerSubtitle(*p)+"；保存后新启动的机器人进程才使用，已运行进程不受影响。")
-		nav.Tabs(c, &u.providerTab, nav.TabsProps{
-			Variant: nav.TabsSquare,
-			Size:    theme.Small,
-			Items: []nav.TabItem{
-				{Label: "供应商信息", Icon: lucide.Info()},
-				{Label: "模型列表", Icon: lucide.Cpu()},
-			},
-		}, func(tab int) {
-			if tab == 1 {
-				u.providerModelsPane(c, tk, p)
-			} else {
-				u.providerInfoPane(c, tk, p)
-			}
-		})
+		onevraPageTabs(c, &u.providerTab, "供应商详情",
+			[]*mui.SVG{lucide.Info(), lucide.Cpu()},
+			[]string{"供应商信息", "模型列表"})
+		if u.providerTab == 1 {
+			u.providerModelsPane(c, tk, p)
+		} else {
+			u.providerInfoPane(c, tk, p)
+		}
 	})
 }
 
 func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider) {
 	mui.Column(c).Children(func() {
 		settingsFieldRow(c, "名称", "在供应商列表里显示的名字", true, func() {
-			field.Input(c, &p.Name, field.InputProps{
+			kit.Input(c, &p.Name, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "例如：DeepSeek",
 			}).Label("名称")
 		})
 		settingsFieldRow(c, "类型", "跟随 preset 时由 agent.preset.json 决定；Replay 使用 preset 里的离线脚本，不会访问网络。", false, func() {
-			field.Select(c, &p.Kind, field.SelectProps{
+			kit.Select(c, &p.Kind, field.SelectProps{
 				Variant: field.InputOutlined,
 				Options: []field.SelectOption{
 					{Value: "", Label: "跟随 preset"},
@@ -303,7 +296,7 @@ func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider)
 		})
 		if p.Kind == "openai" || p.Kind == "" {
 			settingsFieldRow(c, "Endpoint", "OpenAI 兼容接口的 /v1 地址；留空使用官方端点", false, func() {
-				field.Input(c, &p.Endpoint, field.InputProps{
+				kit.Input(c, &p.Endpoint, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "https://api.deepseek.com",
 				}).Label("Endpoint")
 			})
@@ -481,22 +474,22 @@ func (u *UI) modelEditorFields(c *mui.Context) {
 		mui.Text(c, "保存后写入当前供应商草稿；仍需点页头「保存」才会写入配置。").
 			FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextSecondary).Padding(0, 0, spaceSM, 0)
 		settingsFieldRowSized(c, "模型 ID", "在 API 请求中使用的模型 ID；同一供应商下不能重复。", true, spaceXL, func() {
-			field.Input(c, &u.modelID, field.InputProps{
+			kit.Input(c, &u.modelID, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "deepseek-chat",
 			}).Label("模型 ID")
 		})
 		settingsFieldRowSized(c, "上下文长度", "上下文窗口的 token 数；0 或留空表示未知。", false, spaceXL, func() {
-			field.Input(c, &u.modelCtx, field.InputProps{
+			kit.Input(c, &u.modelCtx, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "131072",
 			}).Label("上下文长度")
 		})
 		settingsFieldRowSized(c, "最大输出", "单次回复的最大输出 token 数。", false, spaceXL, func() {
-			field.Input(c, &u.modelMax, field.InputProps{
+			kit.Input(c, &u.modelMax, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "8192",
 			}).Label("最大输出")
 		})
 		settingsFieldRowSized(c, "摘要阈值", "上下文占用达到该百分比时触发摘要；0 或留空用默认。", false, spaceXL, func() {
-			field.Input(c, &u.modelSummary, field.InputProps{
+			kit.Input(c, &u.modelSummary, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "80",
 			}).Label("摘要阈值")
 		})
@@ -530,7 +523,7 @@ func (u *UI) modelEditorFields(c *mui.Context) {
 				}
 				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-						field.Input(c, &u.newTag, field.InputProps{
+						kit.Input(c, &u.newTag, field.InputProps{
 							Variant: field.InputOutlined, Placeholder: "新标签，如 minimal",
 						}).Label("新增思考级别")
 					})
@@ -798,7 +791,7 @@ func (u *UI) confirmProviderDelete(c *mui.Context) {
 	ok := kit.Modal(c, &u.providerDeleteUp, feedback.ModalProps{
 		Title: "删除供应商", Width: 420, OkText: "删除", CancelText: "取消",
 	}, func() {
-		display.Text(c, "确定删除「"+name+"」?它的 "+strconv.Itoa(len(p.Models))+" 个模型配置会一起删除。",
+		kit.Text(c, "确定删除「"+name+"」?它的 "+strconv.Itoa(len(p.Models))+" 个模型配置会一起删除。",
 			display.TextProps{Type: display.TextSecondary, FontSize: 13})
 	})
 	if ok {
@@ -820,7 +813,7 @@ func (u *UI) confirmModelDelete(c *mui.Context) {
 	ok := kit.Modal(c, &u.modelDeleteUp, feedback.ModalProps{
 		Title: "删除模型", Width: 400, OkText: "删除", CancelText: "取消",
 	}, func() {
-		display.Text(c, "确定从「"+p.Name+"」删除模型「"+name+"」?", display.TextProps{Type: display.TextSecondary, FontSize: 13})
+		kit.Text(c, "确定从「"+p.Name+"」删除模型「"+name+"」?", display.TextProps{Type: display.TextSecondary, FontSize: 13})
 	})
 	if ok {
 		u.deleteModelAt(u.modelDeleteIdx)

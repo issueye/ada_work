@@ -127,12 +127,12 @@ func (u *UI) memoryHeader(c *mui.Context, tk *theme.Tokens) {
 	mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Padding(spaceXL, space2XL).Children(func() {
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			field.Input(c, &u.memQuery, field.InputProps{
+			kit.Input(c, &u.memQuery, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "搜索正文 / 标签 / 作用域",
 			})
 		})
 		scope := u.memScope
-		field.Select(c, &scope, field.SelectProps{
+		kit.Select(c, &scope, field.SelectProps{
 			Variant: field.InputOutlined, Options: []field.SelectOption{
 				{Value: "", Label: "全部作用域"},
 				{Value: string(memory.Global), Label: "全局"},

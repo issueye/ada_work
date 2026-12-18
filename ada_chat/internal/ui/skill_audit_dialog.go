@@ -116,7 +116,7 @@ func (u *UI) skillAuditReport(c *mui.Context, tk *theme.Tokens, botID int) {
 	if !ok {
 		mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
 			Background(tk.FillTertiary).Children(func() {
-			display.Text(c, "还没有自检报告", display.TextProps{FontSize: 12, Strong: true})
+			kit.Text(c, "还没有自检报告", display.TextProps{FontSize: 12, Strong: true})
 			mui.Text(c, "第一次定期自检要等一个周期;想现在看结果就点「立即自检」。").
 				FontSize(fontCaption).TextColor(tk.TextTertiary)
 		})
@@ -127,7 +127,7 @@ func (u *UI) skillAuditReport(c *mui.Context, tk *theme.Tokens, botID int) {
 		Background(tk.FillTertiary).Children(func() {
 		line := "最近一次 " + report.GeneratedAt.Format("2006-01-02 15:04") +
 			" · 共 " + strconv.Itoa(report.Total) + " 个技能"
-		display.Text(c, line, display.TextProps{FontSize: 12, Strong: true})
+		kit.Text(c, line, display.TextProps{FontSize: 12, Strong: true})
 		if origins := skillAuditOriginsText(report.Origins); origins != "" {
 			mui.Text(c, origins).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 		}
@@ -140,7 +140,7 @@ func (u *UI) skillAuditReport(c *mui.Context, tk *theme.Tokens, botID int) {
 	u.skillAuditActions(c, tk, report)
 	if len(report.Skipped) > 0 {
 		mui.Column(c).Gap(spaceSM).Children(func() {
-			display.Text(c, "跳过", display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
+			kit.Text(c, "跳过", display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
 			for _, s := range report.Skipped {
 				mui.Text(c, "· "+s).FontSize(fontCaption).TextColor(tk.TextTertiary).LineHeight(1.4)
 			}
@@ -154,7 +154,7 @@ func (u *UI) skillAuditFindings(c *mui.Context, tk *theme.Tokens, report app.Ski
 			FontSize(fontCaption).TextColor(tk.TextTertiary)
 		return
 	}
-	display.Text(c, "发现", display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
+	kit.Text(c, "发现", display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
 	mui.Column(c).Gap(spaceMD).Children(func() {
 		for _, f := range report.Findings {
 			f := f
@@ -181,7 +181,7 @@ func (u *UI) skillAuditActions(c *mui.Context, tk *theme.Tokens, report app.Skil
 	if len(report.Actions) == 0 {
 		return
 	}
-	display.Text(c, "本次处理", display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
+	kit.Text(c, "本次处理", display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
 	mui.Column(c).Gap(spaceSM).Children(func() {
 		for _, a := range report.Actions {
 			text := a.ID
@@ -212,7 +212,7 @@ func (u *UI) skillAuditActions(c *mui.Context, tk *theme.Tokens, report app.Skil
 
 func (u *UI) skillAuditArchives(c *mui.Context, tk *theme.Tokens, botID int) {
 	archives := u.App.SkillAuditArchives(botID)
-	display.Text(c, "归档区 "+strconv.Itoa(len(archives)),
+	kit.Text(c, "归档区 "+strconv.Itoa(len(archives)),
 		display.TextProps{FontSize: fontCaption, Strong: true, Type: display.TextSecondary})
 	if len(archives) == 0 {
 		mui.Text(c, "没有归档;自检移走的技能会出现在这里,可以恢复或彻底删除。").
@@ -234,7 +234,7 @@ func (u *UI) skillAuditArchives(c *mui.Context, tk *theme.Tokens, botID int) {
 					}
 					mui.Text(c, strings.Join(meta, " · ")).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 					if a.Description != "" {
-						display.Text(c, a.Description, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 1})
+						kit.Text(c, a.Description, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 1})
 					}
 				})
 				if kit.Button(c, "恢复", action.ButtonProps{Size: theme.Small}).Clicked() {

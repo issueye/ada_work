@@ -173,7 +173,7 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 					return
 				}
 				for _, line := range lines {
-					display.Text(c, line, display.TextProps{
+					kit.Text(c, line, display.TextProps{
 						Type: display.TextSecondary, FontSize: fontCaption, Code: true,
 					})
 				}
@@ -191,7 +191,7 @@ func (u *UI) logButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title st
 	b.Children(func() {
 		mui.Icon(c, icon).FontSize(14).TextColor(tk.TextSecondary)
 	})
-	overlay.Tooltip(c, b, title, overlay.TooltipProps{})
+	kit.Tooltip(c, b, title, overlay.TooltipProps{})
 	return b.Clicked()
 }
 

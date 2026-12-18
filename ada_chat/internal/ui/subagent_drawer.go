@@ -15,6 +15,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 // subagentDrawerState 记录抽屉的进出动画;和 DialogBase 一样,关闭时要
@@ -143,7 +144,7 @@ func (u *UI) subagentDrawerBody(c *mui.Context, tk *theme.Tokens, d subagentDeta
 		if len(msgs) == 0 {
 			mui.Row(c).Grow(1).Basis(0).Padding(space2XL, space2XL).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 				if subagentRunning(d) {
-					feedback.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
+					kit.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
 				}
 				text := "没有可回放的内容。"
 				if subagentRunning(d) {

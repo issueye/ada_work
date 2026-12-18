@@ -1,9 +1,9 @@
 package ui
 
-// 项目组包的导入/导出入口:导出走项目组右键菜单,导入走侧栏「项目组」标题右侧的图标。
+// 项目组包的导出入口:导出走项目组右键菜单。
 //
 // 与机器人包共用同一套忙碌标记与 toast 队列(bundleBusy/bundleToast),避免同时开两个
-// 文件对话框;文件选择仍放在 UI 线程之外。
+// 文件对话框;文件选择仍放在 UI 线程之外。侧栏的「导入项目组」入口已移除。
 
 import (
 	"fmt"
@@ -58,47 +58,6 @@ func (u *UI) applyTeamExportResult(msg string, err error) {
 	u.finishBundle("team-export", msg, err)
 }
 
-// importTeam 选择项目组包,再在 UI 线程完成导入(要改 App,不能在后台线程做)。
-func (u *UI) importTeam() {
-	if u.bundleBusy != "" {
-		return
-	}
-	u.bundleBusy = "team-import"
-	pick := u.pickOpenBundle
-	if pick == nil {
-		pick = openTeamBundleFile
-	}
-	if u.dispatch == nil {
-		src, err := pick()
-		u.stageTeamBundle(src, err)
-		return
-	}
-	go func() {
-		src, err := pick()
-		u.dispatch(func() { u.stageTeamBundle(src, err) })
-	}()
-}
-
-// stageTeamBundle 收到包后直接导入:项目组与家目录都按新 id 生成。
-func (u *UI) stageTeamBundle(src string, err error) {
-	if err != nil {
-		u.finishBundle("team-import", "", err)
-		return
-	}
-	src = strings.TrimSpace(src)
-	if src == "" {
-		u.bundleBusy = ""
-		return
-	}
-	u.bundleBusy = ""
-	team, ierr := u.App.ImportTeam(src)
-	if ierr != nil {
-		u.finishBundle("team-import", "", ierr)
-		return
-	}
-	u.finishBundle("team-import", fmt.Sprintf("「%s」· 组家目录已就位", team.Name), nil)
-}
-
 // withTeamBundleExt 保证保存名带 .adateam。
 func withTeamBundleExt(path string) string {
 	lower := strings.ToLower(path)
@@ -106,18 +65,6 @@ func withTeamBundleExt(path string) string {
 		return path
 	}
 	return path + app.TeamBundleExt
-}
-
-// openTeamBundleFile 是导入时的原生文件选择框。
-func openTeamBundleFile() (string, error) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Title:   "导入项目组",
-		Filters: []mygo.FileFilter{{Name: "项目组包", Extensions: []string{"adateam", "zip"}}},
-	})
-	if err != nil || len(paths) == 0 {
-		return "", err
-	}
-	return paths[0], nil
 }
 
 // saveTeamBundleFile 是导出时的原生保存框。

@@ -43,8 +43,10 @@ func TestReplayModalPercentSize(t *testing.T) {
 		t.Fatal("没有找到 Modal 的红色面板")
 	}
 	w, h := maxX-minX+1, maxY-minY+1
-	if w != 630 || h != 490 {
-		t.Fatalf("Modal 70%% 尺寸应为 630x490,实际 %dx%d", w, h)
+	// Onevra Dialog 的 1 DIP 暖色描边占去可见红色区域每边 1 像素:
+	// 面板外沿仍是窗口 70% 的 630x490,内部纯红填充为 628x488。
+	if w != 628 || h != 488 {
+		t.Fatalf("Modal 70%% 面板(扣除 1 DIP 描边)应为 628x488,实际 %dx%d", w, h)
 	}
 }
 

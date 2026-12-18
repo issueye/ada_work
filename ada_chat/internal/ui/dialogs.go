@@ -258,7 +258,7 @@ func (u *UI) fieldError(c *mui.Context, name, msg string) {
 func (u *UI) apiKeyInput(c *mui.Context, value *string) {
 	mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			input := field.Input(c, value, field.InputProps{
+			input := kit.Input(c, value, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "sk-…",
 			}).Label("API Key")
 			if !u.showKey {
@@ -279,7 +279,7 @@ func (u *UI) apiKeyInput(c *mui.Context, value *string) {
 func (u *UI) settingsPath(c *mui.Context, value *string, kind, label, placeholder string) {
 	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			field.Input(c, value, field.InputProps{
+			kit.Input(c, value, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: placeholder,
 			}).Label(label)
 		})
@@ -298,7 +298,7 @@ func (u *UI) settingsPath(c *mui.Context, value *string, kind, label, placeholde
 func (u *UI) settingsDirPath(c *mui.Context, value *string, kind, label, placeholder string) {
 	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			field.Input(c, value, field.InputProps{
+			kit.Input(c, value, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: placeholder,
 			}).Label(label)
 		})
@@ -408,7 +408,7 @@ func (u *UI) renameDialog(c *mui.Context) {
 	}, func() {
 		mui.Column(c).Gap(spaceLG).Children(func() {
 			mui.Text(c, "取一个在列表里好认的名字。").FontSize(13).TextColor(tk.TextSecondary)
-			field.Input(c, &u.renameDraft, field.InputProps{
+			kit.Input(c, &u.renameDraft, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "对话名称",
 			}).Label("对话名称")
 		})

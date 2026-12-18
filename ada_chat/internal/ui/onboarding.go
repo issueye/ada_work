@@ -191,7 +191,7 @@ func (u *UI) onboardBase(c *mui.Context, tk *theme.Tokens) {
 			"机器人/项目组的技能与记忆放在数据目录；新建机器人时，在机器人根目录下建项目目录。")
 		settingsFieldRowSized(c, "显示名称", "显示在你发送的消息旁；可留空", false, spaceXL, func() {
 			stretch(c, func() {
-				field.Input(c, &d.Name, field.InputProps{
+				kit.Input(c, &d.Name, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "你的名字(可留空)",
 				})
 			})
@@ -228,7 +228,7 @@ func (u *UI) onboardModel(c *mui.Context, tk *theme.Tokens) {
 		onboardStepHeader(c, tk, "3. 模型供应商", "留空跟随 preset；填了就用这里的配置覆盖。")
 		settingsFieldRowSized(c, "供应商", "跟随 preset，或在这里覆盖为 OpenAI 兼容 / Replay(回放)。", false, spaceXL, func() {
 			provider := d.Provider
-			field.Select(c, &provider, field.SelectProps{
+			kit.Select(c, &provider, field.SelectProps{
 				Variant: field.InputOutlined, Options: []field.SelectOption{
 					{Value: "", Label: "跟随 preset"},
 					{Value: "openai", Label: "OpenAI 兼容"},
@@ -240,21 +240,21 @@ func (u *UI) onboardModel(c *mui.Context, tk *theme.Tokens) {
 		if d.Provider == "openai" {
 			settingsFieldRowSized(c, "Endpoint", "OpenAI 兼容接口的 /v1 地址；必须是 http(s) 地址。", false, spaceXL, func() {
 				stretch(c, func() {
-					field.Input(c, &d.Endpoint, field.InputProps{
+					kit.Input(c, &d.Endpoint, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "https://api.openai.com/v1",
 					})
 				})
 			})
 			settingsFieldRowSized(c, "模型", "填写模型 ID，例如 gpt-4o-mini；可留空。", false, spaceXL, func() {
 				stretch(c, func() {
-					field.Input(c, &d.Model, field.InputProps{
+					kit.Input(c, &d.Model, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "例如 gpt-4o-mini(可留空)",
 					})
 				})
 			})
 			settingsFieldRowSized(c, "API Key", "保存在本机 config.json；留空时读 ADA_LLM_API_KEY。", false, spaceXL, func() {
 				stretch(c, func() {
-					input := field.Input(c, &d.APIKey, field.InputProps{
+					input := kit.Input(c, &d.APIKey, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "sk-…",
 					})
 					input.Password()

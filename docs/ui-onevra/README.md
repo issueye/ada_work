@@ -35,33 +35,60 @@
 
 ## 2. 直接使用的 Onevra 组件
 
-适配层位于 [ada_chat/internal/ui/kit/kit.go](../../ada_chat/internal/ui/kit/kit.go)，只负责把宿主原有调用描述映射到 Onevra 外观，不隐藏另一套色值。
+适配层位于 [ada_chat/internal/ui/kit](../../ada_chat/internal/ui/kit)：`kit.go`（按钮/图标按钮/徽章/对话框）、`forms.go`（输入/文本域/下拉）、`feedback.go`（提示/加载）、`menus.go`（菜单）、`text.go`（文本）。它只负责把宿主原有调用描述映射到 Onevra 外观，不隐藏另一套色值；直接使用 Onevra 的地方（Tabs、Sidebar、开关、Toast、AUI 运行时等）不强制绕经适配层。
 
 | 宿主位置 | Onevra 组件 | 效果 |
 | --- | --- | --- |
-| 全局主操作、次操作、返回/取消/保存 | `components.Button` + `ButtonPrimary / ButtonOutline / ButtonSecondary / ButtonGhost / ButtonLink` | 赤陶实心主按钮；暖色描边次按钮；紧凑按钮仍保留统一圆角与字重 |
+| 全局主操作、次操作、返回/取消/保存；复制回复/重新生成/对话操作 | `components.Button` + `ButtonPrimary / ButtonOutline / ButtonSecondary / ButtonGhost / ButtonLink`；`MenuButton` | 赤陶实心主按钮、暖色描边次按钮；消息操作是 Onevra IconButton，溢出菜单由 Onevra MenuButton 弹出 |
 | 标题栏、面板、列表行、模型操作等图标动作 | `components.IconButton` + `IconButtonPlain / IconButtonCompact` | 统一图标命中区，自带玻璃提示与可访问名称 |
 | 对话标题、来源、状态、优先级、团队标记 | `components.Badge` | 中性、Accent、Success、Warning、Danger 五色调，带图标时自动对齐 |
-| 重命名、删除确认、审批、模型/供应商编辑等全部模态 | `components.Dialog` + Onevra `Text / IconButton / Button` | 暖色玻璃面板、细暖边、16 DIP 圆角、柔和阴影、背景/Esc 关闭与出入动画 |
+| 重命名、删除确认、审批、模型/供应商/机器人编辑等全部宿主模态；插件 `<Modal>`/`<AlertDialog>` | `components.Dialog` + Onevra `Text / IconButton / Button` | 暖色玻璃面板、细暖边、16 DIP 圆角、柔和阴影、背景/Esc 关闭与出入动画；百分比 Modal 仍按窗口尺寸换算 |
 | 全局 Toast | `components.Toasts`（右下） | 替换旧的 ToastHost；`feedback.ShowToast` 调用点继续复用同一 MyGo 通知队列 |
+| 全局反馈、工具失败提示、行内加载 | `components.Toasts`、`components.Text`、`components.Spinner` | Toast/玻璃提示/加载辐条均 Onevra；工具失败用 Onevra Text 放进暖色危险淡底卡片，Onevra 没有独立 Alert 盒子 |
+| 所有设置/机器人/供应商/团队/记忆/引导/技能输入与聊天输入、记忆检索、侧栏搜索 | `components.TextBox`（单行、Multiline、LeadingIcon） | 包含原 `field.Input`、`field.TextArea`、`field.SearchBar`；聊天的 Borderless 形态仅覆盖透明背景/边框，编辑、输入法、粘贴与校验绑定仍走原基元 |
+| 供应商类型、模型、思考等级、权限、项目组、leader、隔离模式、记忆范围等全部下拉 | `components.Select` + `SelectParts.Item / Popup` | 暖色玻璃弹层、图标前缀、当前项勾选；保留字符串选项、占位符、禁用与中文标签 |
 | 设置开关、团队共享插件开关 | `components.Switch` | 赤陶轨道 + 发光滑块；按住/拖动的玻璃透镜效果由 Onevra 原生提供 |
-| 「搜索设置」「搜索供应商」 | `components.TextBox` + `LeadingIcon` | 暖色输入面、清晰占位符、前缀图标；Esc 清空筛选的交互保持 |
-| 深浅色三态 | `components.Tabs` + `TabsSegmented` | 圆角轨道与浮起的选中片段 |
+| 全部页签 | `components.Tabs` / `TabsWithLeading`（`TabsUnderline`、`TabsSegmented`） | 设置「深浅色」用滚动的分段胶囊；能力分类（工具/技能/插件）、供应商详情（供应商信息/模型列表）、团队汇总（概览/共享记忆/任务/需求/问题）统一为 Onevra 下划线页签，图标走 Leading 插槽并继承选中文字色 |
 | 设置、供应商、机器人弹窗左侧导航 | `components.Sidebar / SidebarSection / SidebarItem / SidebarItemWithContent` | 选中项为柔和暖灰底 + 赤陶图标，不再整块高饱和填充；供应商保留副标题与星标 |
 | 首次引导步骤 | `components.Stepper` | 完成步赤陶实心勾选、当前步强调环、连接线动画；原可读进度文案保留 |
+| 对话复制、标题/表单说明、插件状态等文本；图标 | `components.Text`、`components.Icon` | 原 `display.Text` 的语义颜色、字号、行数映射到 Onevra Text；Onevra 没有流光动画，仅「生成中/正在重试」的 Shiny 特例保留旧实现 |
+| 机器人/会话/技能/页面标记、提示、右键菜单、会话操作菜单 | `components.Tooltip`、`components.ContextMenu`、`components.MenuButton` | 旧 `overlay.Tooltip/ContextMenu/DropdownMenu` 不再直接绘制；统一暖色玻璃浮层、键盘导航与点击外部关闭 |
 
-宿主中复杂的表单字段、右键菜单、Markdown/Mermaid、代码块、命令与输入法行为仍由既有 MyGo / lobe 部件承载，但外观已经由上面的 Onevra 令牌驱动，而非保留旧冷色主题。
+宿主侧所有可见控件都已改由 Onevra 组件绘制。保留的 Lobe 引用只剩三类：兼容适配层的参数类型（`action.ButtonProps`、`field.InputProps`、`overlay.MenuItem` 等，不再直接渲染）、表单校验/布局/动画辅助（`form.Form/Group/View/Field`、`layout.Block/Divider/DraggablePanel`、`motion.Drawer`），以及 Onevra 没有对应组件的 Markdown/Mermaid/代码高亮（Markdown 外层已是本地安全渲染器，颜色仍取 Onevra 令牌）。`feedback.ShowToast` 只是向 MyGo 通知队列入队，实际画面由 `components.Toasts` 绘制。
+
+页签已全部统一为 Onevra Tabs：桌面宿主中不再有 Lobe `nav.Tabs` 或原生 `ui.Tabs` / `ui.Segmented`；`ada_t` 的 `.aui` 运行时也改为由 `components.Tabs` 绘制，模板里的 `<Tabs>` 对应 `TabsUnderline`，`<Segmented>` 对应 `TabsSegmented`，仍绑定原来的 `a-model` 并回传 `change` 事件。
+
+### 2.1 AUI 插件运行时（`ada_t`）
+
+插件页面此前大部分是 MyGo 原生控件套主题；本次一并切换到真实 Onevra 组件，宿主所有 `.aui` 插件页（MCP、定时任务、任务卡、提问表单、用量卡、消息总线等）随包生效：
+
+| AUI 标签 | 迁移前 | 现状 |
+| --- | --- | --- |
+| `Text` / `Icon` | `ui.Text` / `ui.Icon` | `components.Text` / `components.Icon`，保留字号、字重、颜色与布局覆盖 |
+| `Button` / `PrimaryButton` | `ui.Button` / `ui.PrimaryButton` | `components.Button(ButtonOutline / ButtonPrimary)`，保留 `click` 事件 |
+| `TextInput` | `ui.TextInput` | `components.TextBox`（单行），保留 `a-model`、`submit`、焦点与布局 |
+| `NumberInput` / `Stepper`（数值） | `ui.NumberInput` / `ui.Stepper` | `components.NumberInput`（支持拖动与步进，替代两种旧数值编辑控件） |
+| `Switch` / `Checkbox` | `ui.Switch` / `ui.Checkbox` | `components.Switch` / `components.Checkbox` |
+| `Progress` / `Slider` / `Rating` | 原生同名控件 | `components.Progress` / `components.Slider` / `components.Rating` |
+| `Tabs` / `Segmented` | `ui.Tabs` / `ui.Segmented` | `components.Tabs(TabsUnderline / TabsSegmented)` |
+| `Popover` | `overlay.Popover` | `components.Popover`；AUI 负责在锚点点击时翻转 open，Onevra 负责外部点击/Esc 关闭 |
+| `Modal` / `AlertDialog` | `ui.Modal` / `ui.AlertDialog` | `components.Dialog`；`AlertDialog` 保留任意按钮下标、`action` 与 `dismiss` 事件；Modal 的百分比宽高按窗口换算，避免被 20 DIP 视口边距二次缩小 |
+| `Segmented` 的 `change`、数值/评分的 `input/change` | MyGo 原生 `Changed()` | Onevra 控件 `Changed()`，`a-model` 与事件载荷格式保持 |
+
+`ada_t/backend/lobe` 兼容后端的 `Text` / `Button` 映射也已改为 Onevra Text/Button；`WithoutLobeComponents` 回退的 `mygoui` 同样使用 Onevra。
+
+仍未切换的 `ada_t` 项都是 Onevra 没有一一对应视觉实现的布局/集合基元：`Split`（MyGo 原生可拖拽分栏）、`Scroll`（原生滚动容器；Onevra ScrollView 只是它的薄封装）、`Table`（AUI 使用 MyGo `ui.TableColumn` 虚拟行与 `ListState`，Onevra Table 要求 `TableState` + 声明式 `TableRow`，需单独适配状态与选择事件）。这些不属于按钮/输入/选择器，保留当前实现不阻塞现有插件。
 
 ## 3. 页面与视觉变化
 
 - **窗口与标题栏**：暖白/暖炭窗口底色；Windows 自绘按钮改为圆角工具条面，关闭悬停仍是红色但只染按钮本身；标题「本地」改为 Onevra 中性徽章。
-- **主侧栏与会话区**：选中会话/机器人改为柔和暖灰圆角行，去掉旧主色竖条与高饱和填充；头像身份色保留并继续适配明暗；用户、插件、设置导航图标统一赤陶。
-- **对话工作区**：主卡片暖白表面与细边；空态改为赤陶淡底圆角图标章 + 更大标题；消息气泡、工具卡、滚动条、标签继承暖色令牌。输入卡改为更亮的暖色玻璃面、16 DIP 圆角与双层柔和阴影，发送按钮使用赤陶强调色。
+- **主侧栏与会话区**：选中会话/机器人改为柔和暖灰圆角行，去掉旧主色竖条与高饱和填充；头像身份色保留并继续适配明暗；用户、插件、设置导航图标统一赤陶。移除「导入机器人」「导入项目组」入口；添加机器人与新建项目组合并为一个可切换的新建按钮（主段执行、右侧双箭头切换目标）。
+- **对话工作区**：主卡片暖白表面与细边；空态改为赤陶淡底圆角图标章 + 更大标题；消息气泡、工具卡、滚动条、标签继承暖色令牌。输入卡改为暖色玻璃面、16 DIP 圆角、清晰暖灰描边与双层柔和阴影，正文四周留 12 DIP、15/1.55 字阶，聚焦时卡片描边点亮为赤陶；底部只保留添加图片/上下文等上下文动作与发送区，不再显示「本机运行」标签。
 - **设置与供应商**：真实 Onevra 侧栏、搜索框、分段控件、开关与徽章；两栏都保持轻量暖底。供应商左栏略加宽，副标题使用紧凑类型名（OpenAI / Replay），避免截断。
 - **首次引导**：由普通表单卡改为带赤陶品牌标记、暖色阴影的向导卡，并加入真正的 Onevra Stepper；全部字段说明与校验规则不变。
 - **插件抽屉 / 插件列表**：抽屉图标统一赤陶淡底；列表从大片米灰块改为暖白表面 + 细边卡片，聚焦行是赤陶淡底与强调色描边。
 - **记忆、团队汇总**：记忆记录改为描边暖白卡片，作用域用赤陶标识；团队概览与成员改为两组信息卡，成员头像是统一赤陶图标语言，空组继续使用新空态。
-- **插件卡片**：宿主 `FlatTokens` 随新主题下发暖色背景/面板/文字/边框/圆角与赤陶 accent；`TodoCard.aui` 的完成色/进行中色与中性 fallback 一并换成 Onevra 语义令牌。
+- **插件卡片与插件页**：宿主 `FlatTokens` 随新主题下发暖色背景/面板/文字/边框/圆角与赤陶 accent；`TodoCard.aui` 的完成色/进行中色与中性 fallback 一并换成 Onevra 语义令牌。AUI 运行时的按钮、TextBox、Progress、Modal 等已是真实 Onevra 控件，MCP/定时任务等插件整页内的输入框与按钮与宿主表单风格一致。
 
 ## 4. 视觉对照
 
@@ -99,6 +126,22 @@
 | --- | --- |
 | ![记忆](images/onevra-memory.png) | ![团队汇总](images/onevra-team-overview.png) |
 
+### 控件切换复核（表单 / 下拉 / 插件运行时）
+
+| 供应商表单（Onevra TextBox / Select / Badge） | 权限下拉（Onevra Select 玻璃浮层） |
+| --- | --- |
+| ![供应商表单](images/onevra-provider-inputs.png) | ![下拉选择](images/onevra-select-popup.png) |
+
+| 首次引导输入（Onevra TextBox） | MCP 插件整页（AUI → Onevra 运行时） |
+| --- | --- |
+| ![引导输入](images/onevra-onboarding.png) | ![MCP 插件运行时](images/onevra-mcp-runtime.png) |
+
+### 交互精简（输入框 / 可切换新建按钮）
+
+| 优化后的输入卡（有内容） | 切换到「新建项目组」目标 |
+| --- | --- |
+| ![优化后的输入卡](images/onevra-composer.png) | ![可切换新建按钮](images/onevra-sidebar-create.png) |
+
 截图来自 MyGo `ui.Tester` 无头渲染的最终帧，未手工修图。浅色/暗色核心截图由 `TestOnevraWorkspaceLightAndDark` 在颜色过渡播完后捕获；其余由现有 UI 测试在对应业务状态下捕获。
 
 ## 5. 验证
@@ -107,6 +150,10 @@
 cd ada_chat
 gofmt -l internal/design internal/ui internal/app internal/plugins
 go vet ./internal/design ./internal/ui/... ./internal/plugins ./internal/app
+go test ./... -count=1
+
+cd ../ada_t
+go vet ./backend/mygoui ./backend/lobe
 go test ./... -count=1
 
 cd ../ada_go
@@ -120,6 +167,7 @@ go test ./platform/plugin ./platform/install -count=1
   - `TestOnevraWorkspaceLightAndDark`：浅/暗工作区与暗色设置页最终帧及背景像素；
   - 设置/供应商搜索 Esc 清空、Onevra 导航切换、开关/分段保存、全部模态表单与已有 100+ 交互用例继续通过。
 - `ada_go` 插件与安装包测试通过；插件主题测试改为读取宿主实际下发的 Onevra 令牌，不再写死旧 `#ffffff / #1a1a1a`。
+- `ada_t` 全部包通过；AUI `Popup/Modal/AlertDialog/Tabs` 的开合、键盘、事件与百分比尺寸用例继续通过。`AskForm` 遮罩取消用例等待 Onevra Dialog 的 180ms 淡入结束后点击；`Modal` 70% 尺寸用例扣除 Onevra 1 DIP 描边后断言红色填充区为 628×488（面板外沿仍是窗口 70%）。
 - 本次视觉核对范围为无头渲染帧与像素/交互断言；没有在真实桌面上进行人工鼠标键盘走查，Onevra 的 Windows 玻璃材质在具体 DWM 环境中的最终合成效果仍建议在发布前人工确认。
 
 ## 6. 稳定性修复：完成态 Markdown 空指针

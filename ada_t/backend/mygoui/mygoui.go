@@ -19,7 +19,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
+	"github.com/oneo-me/onevra/source/components"
 
 	"github.com/issueye/ada_t/backend"
 	"github.com/issueye/ada_t/internal/colorval"
@@ -363,8 +363,12 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		openProp, hasOpen := n.Props["open"].(bool)
 		ptr := in.syncPopover(n.ID, openProp, hasOpen)
 		wasOpen := *ptr
-		place := parsePlacement(n.Props["placement"])
-		panel := overlay.Popover(c, anchor, ptr, overlay.PopoverProps{Placement: place}, func() {
+		// Onevra Popover 由应用负责触发开合:点击锚点后翻转本地状态,
+		// 同一帧就能看到面板;点外部/Esc 由 Onevra 自己把 *ptr 置回 false。
+		if anchor.Clicked() {
+			*ptr = !*ptr
+		}
+		panel := components.Popover(c, anchor, ptr, func(panel ui.Element) {
 			replay(c, n.Children[1], winID, in, fire)
 		})
 		if wasOpen != *ptr {
@@ -394,7 +398,9 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		}
 		return el
 	case "Text":
-		el := ui.Text(c, n.Text())
+		// 所有 AUI 文本、图标与按钮走 Onevra 对应组件;宿主/插件主题里的
+		// 颜色、字号、字重与点击事件语义仍通过 Element 上的覆盖保持。
+		el := components.Text(c, n.Text()).Element
 		if v, ok := propFloat(n.Props, "font-size"); ok {
 			el = el.FontSize(float32(v))
 		}
@@ -444,7 +450,7 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		if svg == nil {
 			return applyLayout(ui.Text(c, ""), n.Props)
 		}
-		el := ui.Icon(c, svg)
+		el := components.Icon(c, svg)
 		if v, ok := propFloat(n.Props, "size"); ok {
 			el = el.FontSize(float32(v))
 		} else if v, ok := propFloat(n.Props, "font-size"); ok {
@@ -466,13 +472,13 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		}
 		return applyLayout(el, n.Props)
 	case "Button":
-		el := applyLayout(ui.Button(c, n.Text()), n.Props)
+		el := applyLayout(components.Button(c, n.Text(), components.ButtonOutline), n.Props)
 		if el.Clicked() {
 			fireClick(n, winID, fire)
 		}
 		return el
 	case "PrimaryButton":
-		el := applyLayout(ui.PrimaryButton(c, n.Text()), n.Props)
+		el := applyLayout(components.Button(c, n.Text(), components.ButtonPrimary), n.Props)
 		if el.Clicked() {
 			fireClick(n, winID, fire)
 		}
@@ -481,7 +487,7 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		key := modelKeyOr(n, "text:")
 		jsVal := strProp(n.Props, "value")
 		ptr := in.syncText(key, jsVal, func(p any) { fireEvent(n, winID, "input", p, fire) })
-		el := ui.TextInput(c, ptr)
+		el := components.TextBox(c, ptr, components.TextBoxOptions{})
 		if v, ok := n.Props["placeholder"].(string); ok {
 			el = el.Placeholder(v)
 		}
@@ -504,17 +510,19 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			step = v
 		}
 		ptr := in.syncNum(key, numProp(n.Props, "value"), func(p any) { fireEvent(n, winID, "input", p, fire) })
-		return applyLayout(ui.NumberInput(c, ptr, lo, hi, step), n.Props)
+		// AUI 的 NumberInput 与 Stepper 都是数值编辑器:Onevra 用
+		// NumberInput(可拖动、可步进)替代 MyGo 的两种旧控件。
+		return applyLayout(components.NumberInput(c, ptr, lo, hi, step).Element, n.Props)
 	case "Switch":
 		key := modelKeyOr(n, "bool:")
 		ptr := in.syncBool(key, propBool(n.Props, "checked"), func(p any) { fireEvent(n, winID, "change", p, fire) })
-		return ui.Switch(c, ptr)
+		return components.Switch(c, ptr, n.Text(), components.SwitchOptions{HideLabel: true})
 	case "Checkbox":
 		key := modelKeyOr(n, "bool:")
 		ptr := in.syncBool(key, propBool(n.Props, "checked"), func(p any) { fireEvent(n, winID, "change", p, fire) })
-		return ui.Checkbox(c, ptr, n.Text())
+		return components.Checkbox(c, ptr, n.Text())
 	case "Progress":
-		return applyLayout(ui.Progress(c, numProp(n.Props, "value")), n.Props)
+		return applyLayout(components.Progress(c, numProp(n.Props, "value")), n.Props)
 	case "Slider":
 		// 数值滑杆:拖动经 Changed 帧查询回传 input 事件
 		key := modelKeyOr(n, "num:")
@@ -526,8 +534,9 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			hi = v
 		}
 		ptr := in.syncNum(key, numProp(n.Props, "value"), nil)
-		el := applyLayout(ui.Slider(c, ptr, lo, hi), n.Props)
-		if el.Changed() {
+		sl := components.Slider(c, ptr, lo, hi)
+		el := applyLayout(sl.Element, n.Props)
+		if sl.Changed() {
 			fireEvent(n, winID, "input", map[string]any{"value": *ptr}, fire)
 		}
 		return el
@@ -545,8 +554,9 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			step = v
 		}
 		ptr := in.syncNum(key, numProp(n.Props, "value"), nil)
-		el := applyLayout(ui.Stepper(c, ptr, lo, hi, step), n.Props)
-		if el.Changed() {
+		ctrl := components.NumberInput(c, ptr, lo, hi, step)
+		el := applyLayout(ctrl.Element, n.Props)
+		if ctrl.Changed() {
 			fireEvent(n, winID, "input", map[string]any{"value": *ptr}, fire)
 		}
 		return el
@@ -576,12 +586,15 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		}
 		// 用户选择由 el.Changed() 统一上报(syncIdx 不再重复回报)。
 		ptr := in.syncIdx(key, idx, nil)
-		var el ui.Element
+		// 页签与分段控件统一使用 Onevra Tabs:模板里的 <Tabs> 是下划线页签,
+		// <Segmented> 是分段胶囊样式。绑定仍是同一个 *int,布局属性作用在
+		// Tabs 列表上;Changed 由 Onevra/MyGo 的 TabsBase 上报。
+		variant := components.TabsUnderline
 		if n.Tag == "Segmented" {
-			el = applyLayout(ui.Segmented(c, ptr, labels...), n.Props)
-		} else {
-			el = applyLayout(ui.Tabs(c, ptr, labels...), n.Props)
+			variant = components.TabsSegmented
 		}
+		tabs := components.Tabs(c, ptr, variant, labels...)
+		el := applyLayout(tabs.List, n.Props)
 		if el.Changed() {
 			fireChoice(*ptr)
 		}
@@ -686,8 +699,9 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			maxStars = v
 		}
 		ptr := in.syncIdx(key, int(numProp(n.Props, "selected")), nil)
-		el := applyLayout(ui.Rating(c, ptr, int(maxStars)), n.Props)
-		if el.Changed() {
+		ctrl := components.Rating(c, ptr, int(maxStars))
+		el := applyLayout(ctrl.Element, n.Props)
+		if ctrl.Changed() {
 			fireEvent(n, winID, "change", map[string]any{"value": *ptr}, fire)
 		}
 		return el
@@ -712,12 +726,39 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			labels = strings.Split(bs, ",")
 		}
 		ptr := in.syncBool(key, propBool(n.Props, "open"), func(p any) { fireEvent(n, winID, "change", p, fire) })
-		idx := ui.AlertDialog(c, ptr, title, message, labels...)
-		switch {
-		case idx >= 0 && idx < len(labels):
-			fireEvent(n, winID, "action", map[string]any{"index": float64(idx), "label": labels[idx]}, fire)
-		case idx == ui.AlertDismissed:
-			fireEvent(n, winID, "dismiss", nil, fire)
+		if *ptr {
+			idx := -1
+			label := title
+			if label == "" {
+				label = "提示"
+			}
+			components.Dialog(c, ptr, components.DialogOptions{Label: label}, func(panel ui.Element) {
+				panel.Role(ui.RoleAlertDialog).Gap(12).Padding(20)
+				if title != "" {
+					components.Text(c, title).Bold().FontSize(16)
+				}
+				if message != "" {
+					components.Text(c, message).FontSize(14).TextColor(c.Theme().TextMuted)
+				}
+				ui.Row(c).FillWidth().Wrap().Justify(ui.End).Gap(8).Children(func() {
+					for i, label := range labels {
+						variant := components.ButtonSecondary
+						if i == len(labels)-1 {
+							variant = components.ButtonPrimary
+						}
+						if components.Button(c, label, variant).Clicked() {
+							idx = i
+							*ptr = false
+						}
+					}
+				})
+			})
+			switch {
+			case idx >= 0 && idx < len(labels):
+				fireEvent(n, winID, "action", map[string]any{"index": float64(idx), "label": labels[idx]}, fire)
+			case !*ptr:
+				fireEvent(n, winID, "dismiss", nil, fire)
+			}
 		}
 		return ui.Box(c) // 弹层本体由 mygo 管理;占位用零尺寸 Box(Spacer 会抢走父容器的剩余高度)
 	case "Modal":
@@ -728,16 +769,25 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		key := modelKeyOr(n, "open:")
 		ptr := in.syncPopover(key, propBool(n.Props, "open"), true)
 		wasOpen := *ptr
-		panel := ui.Modal(c, ptr, func() {
-			for _, ch := range n.Children {
-				replay(c, ch, winID, in, fire)
-			}
+		label, _ := n.Props["title"].(string)
+		if label == "" {
+			label = "对话框"
+		}
+		// Onevra Dialog 每帧都要调用(open=false 时保留空 Overlay 根,下次打开
+		// 才能播入场/退场动画);首次打开前它不会画可见层。
+		panel := components.Dialog(c, ptr, components.DialogOptions{Label: label}, func(panel ui.Element) {
+			panel.Children(func() {
+				for _, ch := range n.Children {
+					replay(c, ch, winID, in, fire)
+				}
+			})
 		})
-		// 面板默认是 mygo 素样式(space5 内边距、背景色、10 圆角);组件可以用
-		// background/radius/padding/gap 等布局属性把它调成宿主对话框的样子。
-		// Element 是指向节点的句柄,applyLayout 的方法原地改写节点,所以不必接住
-		// 返回值(弹层画在 overlay 层,下面返回的只是零尺寸占位)。
-		applyLayout(panel, n.Props)
+		// 面板默认是 Onevra 的暖色玻璃 Dialog;组件仍可用
+		// background/radius/padding/gap 等布局属性覆盖外观。
+		// Element 是指向节点的句柄,applyLayout 原地改写节点。
+		if panel.Valid() {
+			applyLayout(panel, absoluteDialogSize(c, n.Props))
+		}
 		if wasOpen != *ptr {
 			fireEvent(n, winID, "change", map[string]any{"value": *ptr}, fire)
 		}
@@ -753,6 +803,36 @@ func modelKeyOr(n *widget.Node, prefix string) string {
 		return n.Model
 	}
 	return prefix + n.ID
+}
+
+// absoluteDialogSize 把 AUI Modal 的百分比宽高换算成窗口尺寸对应的 DIP。
+// Onevra Dialog 自带 20 DIP 视口边距,其面板位于内缩后的容器里;若直接把
+// "70%" 交给布局,会按容器(窗口减边距)再取 70%,比约定的窗口 70% 小。
+func absoluteDialogSize(c *ui.Context, props map[string]any) map[string]any {
+	w, h := c.Size()
+	out, copied := props, false
+	for _, axis := range []struct {
+		key   string
+		total float32
+	}{{"width", w}, {"height", h}} {
+		raw, ok := props[axis.key].(string)
+		if !ok || !strings.HasSuffix(strings.TrimSpace(raw), "%") {
+			continue
+		}
+		pct, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(raw), "%"), 64)
+		if err != nil {
+			continue
+		}
+		if !copied {
+			out = make(map[string]any, len(props))
+			for k, v := range props {
+				out[k] = v
+			}
+			copied = true
+		}
+		out[axis.key] = fmt.Sprintf("%.0f", float64(axis.total)*pct/100)
+	}
+	return out
 }
 
 func fireClick(n *widget.Node, winID string, fire backend.DispatchFunc) {
@@ -933,19 +1013,6 @@ func parseAlign(s string) ui.Align {
 		return ui.Baseline
 	}
 	return ui.Start
-}
-
-// parsePlacement 把模板里的 placement 文本折成 lobe 的弹层方位;缺省在下方。
-func parsePlacement(v any) overlay.Placement {
-	switch strings.ToLower(strings.TrimSpace(stringOf(v))) {
-	case "top":
-		return overlay.Top
-	case "left":
-		return overlay.Left
-	case "right":
-		return overlay.Right
-	}
-	return overlay.Bottom
 }
 
 // parseColor 支持 #rgb/#rgba/#rrggbb/#rrggbbaa 与有限命名色(令牌化之前的过渡)。

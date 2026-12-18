@@ -69,7 +69,7 @@ func (u *UI) teamTaskGroup(c *mui.Context, tk *theme.Tokens, team *app.Team, sta
 			kit.Tag(c, teamTaskStatusLabel(status), display.TagProps{
 				Variant: display.TagOutlined, Color: teamTaskStatusTag(status), Size: theme.Small, Round: true,
 			})
-			display.Text(c, strconv.Itoa(len(tasks))+" 个任务", display.TextProps{
+			kit.Text(c, strconv.Itoa(len(tasks))+" 个任务", display.TextProps{
 				Type: display.TextSecondary, FontSize: fontCaption,
 			})
 		})
@@ -106,19 +106,19 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 			mui.Text(c, botName).FontSize(fontCaption).TextColor(tk.TextSecondary).Shrink(0)
 			if task.ItemID != 0 {
 				if it := u.App.TeamItemByID(team.ID, task.ItemID); it != nil {
-					display.Text(c, teamItemKindLabel(it.Kind)+" #"+strconv.Itoa(it.ID), display.TextProps{
+					kit.Text(c, teamItemKindLabel(it.Kind)+" #"+strconv.Itoa(it.ID), display.TextProps{
 						Type: display.TextSecondary, FontSize: fontCaption,
 					})
 				}
 			}
 			if task.ReadOnly {
-				display.Text(c, "只读", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+				kit.Text(c, "只读", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 			}
 			if task.Isolation == app.TeamIsolationCopy {
-				display.Text(c, "项目副本", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+				kit.Text(c, "项目副本", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 			}
 			if task.Elapsed > 0 {
-				display.Text(c, "用时 "+formatElapsed(task.Elapsed), display.TextProps{
+				kit.Text(c, "用时 "+formatElapsed(task.Elapsed), display.TextProps{
 					Type: display.TextSecondary, FontSize: fontCaption,
 				})
 			}
@@ -149,26 +149,26 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 			}
 		})
 		if preview := teamTaskTextPreview(task.Result); preview != "" {
-			display.Text(c, "结果："+preview, display.TextProps{
+			kit.Text(c, "结果："+preview, display.TextProps{
 				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
 			})
 		}
 		if task.Error != "" {
-			display.Text(c, "原因："+app.Clip(task.Error, 180), display.TextProps{
+			kit.Text(c, "原因："+app.Clip(task.Error, 180), display.TextProps{
 				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
 			})
 		}
 		if task.MergeStatus == app.TeamMergeApplied {
-			display.Text(c, "改动已应用回基准工作区。", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+			kit.Text(c, "改动已应用回基准工作区。", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
 		if task.MergeStatus == app.TeamMergeConflict || len(task.Conflicts) > 0 || len(task.MergeConflicts) > 0 {
 			paths := append(append([]string(nil), task.Conflicts...), task.MergeConflicts...)
-			display.Text(c, "冲突："+app.Clip(strings.Join(paths, ", "), 180), display.TextProps{
+			kit.Text(c, "冲突："+app.Clip(strings.Join(paths, ", "), 180), display.TextProps{
 				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
 			})
 		}
 		if len(task.OutOfScope) > 0 {
-			display.Text(c, "写集外："+app.Clip(strings.Join(task.OutOfScope, ", "), 180), display.TextProps{
+			kit.Text(c, "写集外："+app.Clip(strings.Join(task.OutOfScope, ", "), 180), display.TextProps{
 				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
 			})
 		}

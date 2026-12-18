@@ -75,14 +75,14 @@ func (u *UI) envPathEditor(c *mui.Context, tk *theme.Tokens) {
 			i := i
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				mui.Column(c).Width(132).Shrink(0).Children(func() {
-					field.Input(c, &u.envPathRows[i].Command, field.InputProps{
+					kit.Input(c, &u.envPathRows[i].Command, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "node",
 					}).Label("命令名")
 				})
 				mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 					mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 						mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-							field.Input(c, &u.envPathRows[i].Path, field.InputProps{
+							kit.Input(c, &u.envPathRows[i].Path, field.InputProps{
 								Variant: field.InputOutlined, Placeholder: "例如 C:\\Tools\\node.exe",
 							}).Label("绝对路径")
 						})

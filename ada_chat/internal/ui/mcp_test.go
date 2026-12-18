@@ -91,7 +91,7 @@ func TestMCPManagerIndependent(t *testing.T) {
 	if !tt.HasText("← 返回对话") {
 		t.Fatal("MCP 整页应有宿主提供的返回栏")
 	}
-	if tt.HasText("本机运行") {
+	if hasSendButton(tt) {
 		t.Fatal("MCP 整页接管主区后不应再画对话输入框")
 	}
 	if tt.HasText("新建任务") {
@@ -107,7 +107,7 @@ func TestMCPManagerIndependent(t *testing.T) {
 		t.Fatalf("点返回对话失败: %v", err)
 	}
 	waitNoText(t, tt, "新增服务器")
-	waitText(t, tt, "本机运行")
+	waitText(t, tt, "发送")
 	if h.PageOwner() != "" {
 		t.Fatalf("返回后 page.main 应空闲,实际 %q", h.PageOwner())
 	}
