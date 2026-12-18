@@ -29,6 +29,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/plugins"
+	"ada_chat/internal/ui/kit"
 )
 
 // pluginTrayState 记录抽屉的进出动画;和子代理抽屉一样,关闭时要再构建几帧
@@ -117,7 +118,7 @@ func (u *UI) pluginTrayHeader(c *mui.Context, tk *theme.Tokens, n int) {
 		mui.Text(c, "插件").FontSize(13).FontWeight(600).TextColor(tk.Text)
 		mui.Text(c, strconv.Itoa(n)).FontSize(fontCaption).TextColor(tk.TextTertiary)
 		mui.Spacer(c)
-		if action.ActionIcon(c, lucide.X(), action.ActionIconProps{Size: theme.Small, Title: "关闭插件面板"}).Clicked() {
+		if kit.ActionIcon(c, lucide.X(), action.ActionIconProps{Size: theme.Small, Title: "关闭插件面板"}).Clicked() {
 			u.pluginTrayUp = false
 			c.Invalidate()
 		}

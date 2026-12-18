@@ -20,6 +20,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 const (
@@ -58,7 +59,7 @@ func (u *UI) openLogs() {
 // logsDialog 是运行日志的模态框:左边文件列表,右边内容。
 func (u *UI) logsDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	feedback.Modal(c, &u.logsUp, feedback.ModalProps{
+	kit.Modal(c, &u.logsUp, feedback.ModalProps{
 		Title: "运行日志", Width: 1000, NoFooter: true,
 	}, func() {
 		files := u.App.LogFiles()

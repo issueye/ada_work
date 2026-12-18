@@ -1,4 +1,4 @@
-# Ada Chat
+# A哒
 
 一个原生桌面聊天窗口——没有 webview、没有 HTML、没有 JavaScript。窗口、机器人侧栏和对话区都用纯 Go
 配合 [MyGo](https://github.com/egoist/mygo) 绘制，视觉来自
@@ -55,7 +55,7 @@ JSON 字符串数组）。桌面侧的传输层抽象成 `engine` 接口（`inte
 
 `mygo.NewTray` 创建托盘图标；Windows/macOS 上左键、右键都打开 **MyGo 自绘的 Flyout 面板**
 （`cmd/ada_chat/tray_panel.go`，用 `mui` 原生 UI 画，不使用系统原生菜单）。面板顶部是
-Ada Chat 与版本，下面有「显示主窗口 / 隐藏到托盘 / 新建对话」、最近对话（当前项是已选中的
+A哒 与版本，下面有「显示主窗口 / 隐藏到托盘 / 新建对话」、最近对话（当前项是已选中的
 radio；最多 6 条）和「退出」；支持 ↑/↓ 选行（跳过分隔与禁用项、到头回绕）、Enter 执行、
 Esc/点别处/再点托盘图标关闭。Linux 的 AppIndicator 只显示原生菜单，宿主用同一份行数据
 构建它，避免两处文案与选中态不一致。
@@ -476,7 +476,7 @@ Agent 环境契约（ada_chat 启动外部 agent 进程时设置）：
 `ask.request`/`notify`（提问/通知）、`fs.read`/`fs.write`（宿主文件视图，桌面当前未声明）。
 错误码是 `seamerr` 字符串（例如 `EDENIED`），不再被抹成 JSON-RPC 的 `-32603`。
 
-Ada Chat 把 agent 返回的 sessionId 存在 `Session.rpcSessionId`；机器人进程重启后先尝试
+A哒 把 agent 返回的 sessionId 存在 `Session.rpcSessionId`；机器人进程重启后先尝试
 `session.load`（需要 agent 侧 `session-jsonl` 落盘），恢复成功就沿用原 agent 上下文。
 如果旧对话没有记录 id、或 agent 侧会话文件缺失，则退回 `session.create`，
 并把本机 `state.json` 里「最后一条用户消息之前」的对话压成一段 history preamble（约 12K runes，

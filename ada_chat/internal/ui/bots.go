@@ -17,10 +17,11 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 	chatplugins "ada_chat/internal/plugins"
+	"ada_chat/internal/ui/kit"
 )
 
 // botGlyph is one icon choice; its color tints the avatar and the process
@@ -241,11 +242,11 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 	bg := mui.Transparent
 	ring := tk.BgLayout
 	if active {
-		bg = tk.FillTertiary
+		bg = tk.FillSecondary
 		ring = bg
 	}
 	if row.Hovered() {
-		bg = tk.FillSecondary
+		bg = tk.FillTertiary
 		ring = bg
 	}
 	row.Background(bg)
@@ -255,11 +256,6 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 	var chev mui.Element
 	hasChev := false
 	row.Children(func() {
-		mark := mui.Box(c).Width(design.SpaceXS).Height(design.Space2XL).Radius(1).
-			Shrink(0).Margin(0, 0, 0, -design.SpaceMD)
-		if active {
-			mark.Background(tk.Primary)
-		}
 		// 头像右下角叠状态点：先铺头像，再把带行底描边的圆点盖在角上，
 		// 和头像同色时也能分辨；原来的状态点在行尾，离头像太远。
 		mui.Box(c).Size(22, 22).Shrink(0).Children(func() {
@@ -466,7 +462,7 @@ func (u *UI) botDeleteDialog(c *mui.Context) {
 	if sessions > 0 {
 		detail = fmt.Sprintf("它名下的 %d 条对话会一起移除；提示里的「撤销」能把机器人和对话一起放回来。", sessions)
 	}
-	ok := feedback.Modal(c, &u.botDeleteUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.botDeleteUp, feedback.ModalProps{
 		Title: "移除机器人", Width: 440, OkText: "确认移除", CancelText: "保留",
 	}, func() {
 		mui.Column(c).Gap(spaceLG).Children(func() {
@@ -739,7 +735,7 @@ func (u *UI) botDialog(c *mui.Context) {
 	if u.botTeamID != 0 {
 		title = "新建组员"
 	}
-	ok := feedback.Modal(c, &u.botUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.botUp, feedback.ModalProps{
 		Title: title, Width: formDialogWidth, OkText: okText, CancelText: "取消",
 	}, func() {
 		u.botFormBody(c, tk)
@@ -837,12 +833,12 @@ func (u *UI) botDialog(c *mui.Context) {
 	})
 }
 
-// botFormBody 是机器人对话框的主体:顶部预览 + 左右布局(左栏大项、右栏明细)。
+// botFormBody 是机器人对话框的主体:左右布局(左栏大项、右栏明细),不再占用
+// 顶部空间放预览,让表单在较矮的窗口里也能完整显示。
 // 左栏复用常规设置的 ui.Sidebar，右栏复用同一套 settingsFieldRow 字段行；宽弹窗也用
 // 同一 formDialogWidth，跟项目组的新建/编辑弹窗是一套视觉语言。
 func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 	mui.Column(c).Gap(space10).Children(func() {
-		u.botPreview(c, tk)
 		// 三页共用同一高度，切页时弹窗不跳。提示词页只有一个输入框，不让外层
 		// Scroll 再包它（文本域自己滚动），其余页由 Scroll 承载。
 		mui.Row(c).AlignItems(mui.Stretch).Height(560).Gap(0).Children(func() {
@@ -865,10 +861,9 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 	})
 }
 
-// botTabs 是机器人对话框左栏的三项导航。直接复用设置页的 Sidebar，
-// 拥有方向键/首字母选择与相同的选中态。
+// botTabs 是机器人对话框左栏的三项导航。使用 Onevra SidebarItem:
+// 选中项是柔和的暖灰底 + 赤陶图标,与设置页/供应商页同一语言。
 func (u *UI) botTabs(c *mui.Context) {
-	tk := theme.TokensOf(c)
 	items := []struct {
 		label string
 		icon  *mui.SVG
@@ -877,17 +872,15 @@ func (u *UI) botTabs(c *mui.Context) {
 		{"提示词", lucide.MessageSquare()},
 		{"环境变量", lucide.Terminal()},
 	}
-	selected := strconv.Itoa(u.botTab)
-	sidebar := plainSidebar(c, &selected, tk.BgElevated, func() {
-		for i, it := range items {
-			mui.SidebarItem(c, strconv.Itoa(i), it.icon, it.label)
-		}
-	}).Grow(1).Basis(0).MinHeight(0)
-	if sidebar.Changed() {
-		if next, err := strconv.Atoi(selected); err == nil {
-			u.botTab = next
-		}
-	}
+	mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
+		components.Sidebar(c).Children(func() {
+			for i, it := range items {
+				if components.SidebarItem(c, it.label, it.icon, u.botTab == i).Clicked() {
+					u.botTab = i
+				}
+			}
+		})
+	})
 }
 
 // botPane 是机器人对话框的一页。校验错误按页归位:保存失败时由 botDialog
@@ -954,7 +947,7 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 						if u.dirPicking {
 							label = "选择中…"
 						}
-						if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.dirPicking {
+						if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.dirPicking {
 							u.pickWorkspaceDir()
 						}
 					})
@@ -1035,33 +1028,6 @@ func botField(c *mui.Context, tk *theme.Tokens, label string, required bool, des
 		})
 		mui.Spacer(c)
 		settingControlColumn(c, control)
-	})
-}
-
-// botPreview 是对话框顶部的即时预览：名字、工作目录和图标还没保存就先画出来。
-func (u *UI) botPreview(c *mui.Context, tk *theme.Tokens) {
-	d := &u.botDraft
-	name := strings.TrimSpace(d.Name)
-	if name == "" {
-		name = "新机器人"
-	}
-	where := "选择机器人进程的工作目录"
-	if d.Workspace != "" {
-		where = "将运行在 " + d.Workspace
-	}
-	note := "创建后会立即出现在左侧栏，之后仍可随时编辑。"
-	if u.botEditID != 0 {
-		note = "改名与图标立即生效；工作目录、权限、模型或环境变量改动会重启该机器人的进程；系统提示词在下一次进程启动时生效。"
-	}
-	mui.Column(c).Gap(spaceSM).Children(func() {
-		mui.Row(c).Gap(spaceXL).AlignItems(mui.Center).Children(func() {
-			mui.Box(c).Shrink(0).Children(func() { botAvatar(c, d.Icon, d.Color, 44) })
-			mui.Column(c).Gap(spaceXS).MinWidth(0).Children(func() {
-				mui.Text(c, name).FontSize(14).FontWeight(600).TextColor(tk.Text).SingleLine()
-				mui.Text(c, where).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
-			})
-		})
-		mui.Text(c, note).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
 	})
 }
 
@@ -1322,7 +1288,7 @@ func (u *UI) botEnvEditor(c *mui.Context, tk *theme.Tokens) {
 						Variant: field.InputOutlined, Placeholder: "值（留空等于不设置）",
 					}).Label("变量值")
 				})
-				if action.ActionIcon(c, lucide.Trash2(), small("删除变量")).Clicked() {
+				if kit.ActionIcon(c, lucide.Trash2(), small("删除变量")).Clicked() {
 					remove = i
 				}
 			})
@@ -1331,7 +1297,7 @@ func (u *UI) botEnvEditor(c *mui.Context, tk *theme.Tokens) {
 			mui.Text(c, u.botEnvErr).FontSize(fontCaption).TextColor(tk.Error)
 		}
 		mui.Row(c).Children(func() {
-			if action.Button(c, "添加变量", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if kit.Button(c, "添加变量", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.botEnvRows = append(u.botEnvRows, botEnvRow{})
 			}
 		})

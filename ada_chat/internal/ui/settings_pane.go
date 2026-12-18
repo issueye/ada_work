@@ -8,7 +8,6 @@ package ui
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -19,9 +18,11 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
+	"ada_chat/internal/ui/kit"
 	"github.com/issueye/ada_t/plugin"
 )
 
@@ -139,10 +140,10 @@ func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
 		u.pageHeader(c, tk, pageHeaderSpec{
 			Title: "设置",
 			Actions: func() {
-				if action.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
+				if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.settingsPageOpen = false
 				}
-				if action.Button(c, "保存", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
+				if kit.Button(c, "保存", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
 					u.savePrefs(c)
 				}
 			},
@@ -176,7 +177,7 @@ func (u *UI) generalPane(c *mui.Context) {
 			u.settingsSidebar(c, tk, visible)
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, spaceLG).Children(func() {
 				mui.Box(c).Size(spaceMD, spaceMD).Radius(spaceMD / 2).Background(tk.Success)
-				mui.Text(c, "Ada Chat "+app.VersionText()).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
+				mui.Text(c, "A哒 "+app.VersionText()).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 			})
 		})
 		// 左右栏之间的明显分格线:整列高度、用主边框色,与设置行的细分隔线区分。
@@ -220,10 +221,17 @@ func (u *UI) generalPane(c *mui.Context) {
 	})
 }
 
-// settingsSidebar 画「搜索设置」与按常用/高级分组的导航。用 MyGo 的 Sidebar
-// 拿到树形可访问性与方向键选择；选中项写回 u.settingsTab。
+// settingsSidebar 画「搜索设置」与按常用/高级分组的导航。导航项使用
+// Onevra Sidebar/SidebarSection/SidebarItem:选中项是暖灰底 + 赤陶图标,
+// 与 Onevra Gallery 的导航一致,不再用整块高饱和主色填充。
 func (u *UI) settingsSidebar(c *mui.Context, tk *theme.Tokens, visible []settingsPage) {
-	mui.SearchField(c, &u.settingsQuery).Label("搜索设置").Placeholder("搜索设置")
+	// 与旧 SearchField 一致:有搜索词时 Esc 先清空搜索,再按一次才退出设置页。
+	if strings.TrimSpace(u.settingsQuery) != "" && c.Shortcut(0, mui.KeyEscape) {
+		u.settingsQuery = ""
+		c.Invalidate()
+	}
+	components.TextBox(c, &u.settingsQuery, components.TextBoxOptions{LeadingIcon: lucide.Search()}).
+		Label("搜索设置").Placeholder("搜索设置")
 	if len(visible) == 0 {
 		mui.Column(c).Gap(spaceSM).Padding(space2XL, spaceLG, 0, spaceLG).Children(func() {
 			mui.Icon(c, lucide.SearchX()).FontSize(22).TextColor(tk.TextTertiary)
@@ -232,35 +240,32 @@ func (u *UI) settingsSidebar(c *mui.Context, tk *theme.Tokens, visible []setting
 		})
 		return
 	}
-	selected := fmt.Sprint(u.settingsTab)
-	sidebar := plainSidebar(c, &selected, tk.BgContainer, func() {
-		for _, group := range []string{"常用", "高级"} {
-			has := false
-			for _, p := range visible {
-				if p.Group == group {
-					has = true
-					break
-				}
-			}
-			if !has {
-				continue
-			}
-			group := group
-			mui.SidebarSection(c, group, nil, func() {
+	mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
+		components.Sidebar(c).Children(func() {
+			for _, group := range []string{"常用", "高级"} {
+				has := false
 				for _, p := range visible {
-					if p.Group != group {
-						continue
+					if p.Group == group {
+						has = true
+						break
 					}
-					mui.SidebarItem(c, fmt.Sprint(p.Key), p.Icon, p.Label)
 				}
-			})
-		}
-	}).Grow(1).Basis(0).MinHeight(0)
-	if sidebar.Changed() {
-		if key, err := strconv.Atoi(selected); err == nil {
-			u.settingsTab = key
-		}
-	}
+				if !has {
+					continue
+				}
+				components.SidebarSection(c, group, func() {
+					for _, p := range visible {
+						if p.Group != group {
+							continue
+						}
+						if components.SidebarItem(c, p.Label, p.Icon, p.Key == u.settingsTab).Clicked() {
+							u.settingsTab = p.Key
+						}
+					}
+				})
+			}
+		})
+	})
 }
 
 // settingsPageHeader 是右栏顶部的大标题与常驻副标题（参考布局里的「外观」+
@@ -372,7 +377,7 @@ func (u *UI) settingsSkillAuditFields(c *mui.Context, f *form.Form[app.Prefs]) {
 			"仅处理回顾生成、未锁定的技能；用户与角色技能只报告", func() {
 				if u.skillAuditBusy {
 					mui.Text(c, "正在自检…").FontSize(fontCaption).TextColor(tk.TextTertiary)
-				} else if action.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
+				} else if kit.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.runSkillAuditFromSettings(c)
 				}
 			})
@@ -439,8 +444,9 @@ func (u *UI) settingsInputFields(c *mui.Context, f *form.Form[app.Prefs]) {
 	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
 		settingsField(c, f, "theme", "深浅色", "跟随系统，或固定浅色/深色", f.Values.Theme, func() {
 			idx := themeSegmentIndex(f.Values.Theme)
-			seg := mui.Segmented(c, &idx, "跟随系统", "浅色", "深色").Label("深浅色")
-			if seg.Changed() {
+			tabs := components.Tabs(c, &idx, components.TabsSegmented, "跟随系统", "浅色", "深色")
+			tabs.List.Label("深浅色")
+			if tabs.List.Changed() || idx != themeSegmentIndex(f.Values.Theme) {
 				f.Values.Theme = themeSegmentValue(idx)
 			}
 		})
@@ -481,7 +487,7 @@ func themeSegmentValue(index int) string {
 func (u *UI) settingsOtherFields(c *mui.Context, f *form.Form[app.Prefs]) {
 	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
 		settingsActionRow(c, "设置向导", "重新走一遍首次引导：数据目录、机器人根目录、agent 与供应商。", func() {
-			if action.Button(c, "重新运行设置向导", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if kit.Button(c, "重新运行设置向导", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.settingsPageOpen = false
 				u.startOnboarding()
 			}

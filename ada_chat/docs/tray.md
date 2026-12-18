@@ -39,7 +39,7 @@
 Lobe 的半透明 `FillTertiary`，会让后面的窗口透出来）；其余状态色取 `c.Theme()` 的
 `SurfaceHover / Accent / AccentText / Border / TextMuted`。绘制：
 
-- 顶部一行 36 DIP：Ada Chat（粗体） + 版本（开发版或 `v0.2.3`）
+- 顶部一行 36 DIP：A哒（粗体） + 版本（开发版或 `v0.2.3`）
 - 每行 34 DIP、8 DIP 内边距；图标 + 单行省略的标题 + 可选 Hint + 勾选标记
 - 鼠标悬停浅底，键盘选中 accent 底，禁用行用弱化文字
 - 面板底始终是实色（light/dark 都不透明）；`TestTrayPanelIsOpaque` 会检查四角与中心

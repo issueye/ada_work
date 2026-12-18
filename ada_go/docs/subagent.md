@@ -413,7 +413,7 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 - 子代理看不到父对话（除非父模型显式放进 `context`）；不要把 secret 放进 `prompt`（会进子会话/日志）。
 - 子结果进父上下文前按 `resultMaxChars` 截断；`details.transcript` 只给 UI 回放（运行期快照 ≤64 条/48K runes，最终回放 ≤256 条/128K runes，单条 ≤8K），不自动回灌模型。
 
-## 8. 控制层与桌面（自研 RPC / Ada Chat）
+## 8. 控制层与桌面（自研 RPC / A哒）
 
 ### 8.1 控制层映射
 
@@ -424,7 +424,7 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 - **不**为子会话建独立聊天/发独立控制更新：宿主只看到父会话，避免侧栏突然多出子聊天。
 - 审批：仍走父 `sessionId`（§7.2）；审批标题带子代理标签。
 
-### 8.2 Ada Chat
+### 8.2 A哒
 
 - 父会话的工具卡片显示 `subagent`、参数（description/prompt 摘要）、结果摘要；展开可见子会话 id。
 - 运行中工具卡片就提供「查看运行中的子会话」：右侧只读抽屉按 `details.transcript` 实时渲染任务/子代理发言/工具参数与结果，
@@ -456,7 +456,7 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 | `seam/prompts` | `Extra` 排序/预算裁剪 | 超预算时 Extra 被裁剪，不挤掉核心 section |
 | `tool/subagent-helper` | schema 档案 enum、参数校验、结果截断、details、status 映射、运行期快照 | 子会话 id 在 details；超长裁剪；未知档案 `EINVALID`；运行中 progress 带 `status=running` 与逐步增长的 transcript |
 | 控制层/桌面 | 父 `tool/call`/`tool/result`、`tools/progress → control.Update(tool/progress) → ev:"update"`、审批归因到父会话、details | 客户端只看到父会话；进度 `in_progress` 且 details 是实时内容；审批 `sessionId=父`；子会话不出现 |
-| Ada Chat UI | 工具卡片显示 `subagent` 与摘要；子会话 id 可读；运行中可打开只读抽屉并随 details 更新 | 不新增侧栏聊天；抽屉无输入；主对话保留可见；更新到达后无需重开 |
+| A哒 UI | 工具卡片显示 `subagent` 与摘要；子会话 id 可读；运行中可打开只读抽屉并随 details 更新 | 不新增侧栏聊天；抽屉无输入；主对话保留可见；更新到达后无需重开 |
 | golden | 单子代理事件序列、并行两子代理 | 父 `tool/call→tool/result` 顺序；子会话事件不串入父 |
 | 性能 | 100 次冷启动/并发 4 子代理 | 无锁竞争/无 session 泄漏；预算内 |
 

@@ -20,6 +20,7 @@ import (
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
 	chatplugins "ada_chat/internal/plugins"
+	"ada_chat/internal/ui/kit"
 )
 
 // 对话区是一条固定宽度的列，和 lobe-chat 在大窗口里保持一致。
@@ -61,7 +62,7 @@ func (u *UI) welcomePanel(c *mui.Context) {
 			Title:       "还没有对话",
 			Description: "添加一个机器人，选择它的工作目录。消息会交给那个工作区里的进程。",
 			Action: func() {
-				if action.Button(c, "添加机器人", action.ButtonProps{Variant: action.Primary}).Clicked() {
+				if kit.Button(c, "添加机器人", action.ButtonProps{Variant: action.Primary}).Clicked() {
 					u.openBotDialog()
 				}
 			},
@@ -132,11 +133,11 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 	}
 	h.Trailing = func() {
 		if s.TeamID != 0 {
-			if action.Button(c, "团队", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if kit.Button(c, "团队", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.openTeamOverview(s.TeamID)
 			}
 			n := len(u.App.TeamTaskList(s.TeamID, "", 0))
-			if action.Button(c, "任务 "+strconv.Itoa(n), action.ButtonProps{Size: theme.Small}).Clicked() {
+			if kit.Button(c, "任务 "+strconv.Itoa(n), action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.teamBoardID = s.TeamID
 				u.teamBoardUp = true
 			}
@@ -790,7 +791,7 @@ func (u *UI) reasoningCard(c *mui.Context, tk *theme.Tokens, m *app.Message, ind
 		card.Background(tk.FillQuaternary)
 		card.Children(func() {
 			mui.Column(c).Padding(spaceLG, space10, space10, space10).Opacity(0.85).Children(func() {
-				markdown.Markdown(c, part.Text, markdown.MarkdownProps{
+				renderMarkdown(c, part.Text, markdown.MarkdownProps{
 					Variant:  markdown.Chat,
 					FontSize: 12,
 					Animated: streaming,

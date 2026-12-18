@@ -1,19 +1,19 @@
 // Package design 是桌面宿主的单一设计令牌入口。
 //
-// 它做三件事:
-//   - 在 lobe-mygo 的 Lobe UI 令牌上做「可访问性覆盖」:绿/黄/红/蓝只在浅色下
-//     过亮,直接把语义色和文字色抬到 WCAG AA 需要的对比度;暗色只补占位符与灰色标签;
-//   - 按用户选择的主色调生成一组明/暗主题。每个预设都在浅色用深色填充、暗色用浅色
-//     填充,并校验按钮文字对比度;主色同时驱动按钮、选中标记、头像底色与插件 accent;
-//   - 把这些令牌交给 ada_t/lobe 的扁平映射(FlatTokens),UI 与 UI 插件读同一张表,
-//     不再维护第二份 tokensOf;
-//   - 给出间距/字号/圆角的命名常量,新代码不再写 8/10/14 这类裸数字。
+// 视觉基线来自 Onevra 组件库(github.com/oneo-me/onevra/source/theme):
+//   - 暖白 / 暖炭的中性面,赤陶色(terracotta)作为唯一默认强调色;
+//   - 明暗两套配色都直接读取 Onevra 的 theme.Palette,再映射到宿主与
+//     lobe-mygo 控件共用的令牌表。这样宿主、原生控件、反馈组件和 UI 插件
+//     读到的是同一套暖色层次,不再各自维护冷灰色;
+//   - 文字与语义色在 Onevra 色相上做可读性校准,保证小字仍满足 WCAG AA;
+//   - 保留主色调个性化:默认赤陶,也可切换成其他经过对比度校验的预设。
 package design
 
 import (
 	mui "github.com/egoist/mygo/ui"
 	adat "github.com/issueye/ada_t/lobe"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
+	onevra "github.com/oneo-me/onevra/source/theme"
 )
 
 // AccentPreset 是一个可选主色调:Key 持久化进 Prefs.Accent,Label 给读屏与 tooltip。
@@ -29,13 +29,13 @@ type accentSpec struct {
 	dark  [4]string
 }
 
-// accentSpecs 是全部预设。默认第一项是墨黑:保留 Lobe UI 原本的无彩色主按钮。
-// 其余预设按可读性挑选:浅色填充都 ≥5:1(白字),暗色浅填充配深字 ≥5:1。
+// accentSpecs 是全部预设。第一项赤陶取自 Onevra 调色板,是默认主色。
+// 其余预设保留为个性化选项,都沿用 Onevra 的暖中性面与同一套语义色。
 var accentSpecs = []accentSpec{
 	{
-		AccentPreset{"ink", "墨黑"},
-		[4]string{"#222222", "#333333", "#111111", "#F8F8F8"},
-		[4]string{"#EEEEEE", "#FFFFFF", "#CCCCCC", "#000000"},
+		AccentPreset{"terracotta", "赤陶"},
+		[4]string{"#BD481B", "#A63F18", "#8E3614", "#FFFFFF"},
+		[4]string{"#ED986E", "#EFA47F", "#D18661", "#291B14"},
 	},
 	{
 		AccentPreset{"blue", "靛蓝"},
@@ -69,8 +69,8 @@ var accentSpecs = []accentSpec{
 	},
 }
 
-// DefaultAccent 是没有保存偏好时的主色调(墨黑)。
-const DefaultAccent = "ink"
+// DefaultAccent 是没有保存偏好时的主色调:Onevra 的赤陶色。
+const DefaultAccent = "terracotta"
 
 // themes 按 key 保存预建主题:lobe-mygo 会记住每个 Config 的主题指针,
 // 所以必须在包初始化时一次性建好,不能按帧新建。
@@ -84,7 +84,7 @@ func buildThemes() map[string]*adat.Theme {
 	return out
 }
 
-// Presets 返回可选主色调(按展示顺序)。
+// Presets 返回可选主色调(按展示顺序,赤陶在首位)。
 func Presets() []AccentPreset {
 	out := make([]AccentPreset, len(accentSpecs))
 	for i, s := range accentSpecs {
@@ -94,6 +94,7 @@ func Presets() []AccentPreset {
 }
 
 // NormalizeAccent 把空串/未知值归一成默认主色调;保存与渲染都用它。
+// 旧版本保存的 "ink" 也归一到赤陶,升级后自然切换到 Onevra 外观。
 func NormalizeAccent(key string) string {
 	if _, ok := themes[key]; ok {
 		return key
@@ -112,8 +113,8 @@ func AccentLabel(key string) string {
 	return ""
 }
 
-// AccentHex 返回该预设在当前明暗下的主色十六进制值（用于设置页主题色的
-// 色值读数）。值随明暗模式取对应的可读变体，与 Swatch 返回的填充色一致。
+// AccentHex 返回该预设在当前明暗下的主色十六进制值(用于设置页主题色的
+// 色值读数)。值随明暗模式取对应的可读变体,与 Swatch 返回的填充色一致。
 func AccentHex(key string, dark bool) string {
 	key = NormalizeAccent(key)
 	for _, s := range accentSpecs {
@@ -142,16 +143,16 @@ func Swatch(key string, dark bool) (bg, fg mui.Color) {
 		}
 		return mui.Hex(colors[0]), mui.Hex(colors[3])
 	}
-	return mui.Hex("#222222"), mui.Hex("#FFFFFF")
+	return mui.Hex("#BD481B"), mui.Hex("#FFFFFF")
 }
 
-// ThemeFor 返回指定主色调的主题;空串/未知值回落到墨黑。
+// ThemeFor 返回指定主色调的主题;空串/未知值回落到赤陶。
 func ThemeFor(accent string) *adat.Theme { return themes[NormalizeAccent(accent)] }
 
 // ConfigFor 返回指定主色调的 lobe-mygo 配置,供 c.SetTheme / TokensOf 使用。
 func ConfigFor(accent string) *lobetheme.Config { return ThemeFor(accent).Config() }
 
-// Theme 返回默认(墨黑)主题。
+// Theme 返回默认(赤陶)主题。
 func Theme() *adat.Theme { return ThemeFor(DefaultAccent) }
 
 // Config 返回默认配置。
@@ -188,43 +189,231 @@ func FlatTokensOf(tk *lobetheme.Tokens) map[string]any {
 	return FlatTokensFor(AccentOf(tk), dark)
 }
 
-// baseTokens 是各主色调共用的可访问性覆盖后的明/暗基础令牌。
+// baseTokens 把 Onevra 的明/暗调色板展开成宿主与 lobe-mygo 共用的令牌表。
 //
-// 原则:语义色同时用于「文字/标签」「状态点」「边框」三处。Lobe 原值只在暗色下
-// 合格,浅色下 Warning 1.79:1、Success 3.44:1、Info 4.47:1,TagError 3.03:1。
-// 这里选的是能同时服务文字的深色;底色仍由 *Bg / *Fill 令牌保持柔和。
+// Onevra 的 theme.Theme 只声明了一小组原生角色(Background/Surface/Text/Accent 等),
+// 而 lobe-mygo 的控件需要填充、边框、语义底色与悬停态等更细的角色。这里以
+// Onevra 的值为锚点,在暖色轴上派生其余角色,不引入冷灰或第二种品牌色。
 func baseTokens() (light, dark lobetheme.Tokens) {
+	lp, dp := onevra.LightPalette(), onevra.DarkPalette()
 	light, dark = *lobetheme.Light(), *lobetheme.Dark()
 
-	// 浅色文字:三级字原本 3.25:1,是所有小字/时间戳的主色。
-	light.TextTertiary = mui.Hex("#6E6E6E")    // 4.80:1 on #F8F8F8
-	light.TextPlaceholder = mui.Hex("#6F6F6F") // 4.73:1 on #F8F8F8 / 5.0:1 on #FFFFFF
+	applyLightStructure(&light, lp)
+	applyDarkStructure(&dark, dp)
 
-	// 浅色语义色:同一 token 还要当标签文字,不能继续用 1.7–4.4:1 的亮色。
-	light.Error = mui.Hex("#B93B12") // 5.35:1 on #F8F8F8 / 标签底 5.13
-	light.ErrorText = mui.Hex("#B93B12")
-	light.ErrorActive = mui.Hex("#9F2F0C")
-	light.ErrorHover = mui.Hex("#CE461E")
-	light.Success = mui.Hex("#067647") // 5.4:1 on page / 标签底 5.14
-	light.SuccessText = mui.Hex("#067647")
-	light.Warning = mui.Hex("#B54708") // 5.1:1 on page / 标签底 4.92
-	light.WarningText = mui.Hex("#B54708")
-	light.Info = mui.Hex("#175CD3") // 5.6:1 / 标签底 5.41
-	light.InfoText = mui.Hex("#175CD3")
+	// 语义色的色相取自 Onevra;浅色下当文字用时压深到 AA,底色保持柔和暖调。
+	applyStatuses(&light, false,
+		statusSeed{error: "#B4444C", success: "#047857", warning: "#B45309"})
+	applyStatuses(&dark, true,
+		statusSeed{error: "#E58F95", success: "#79BEA1", warning: "#E6B567"})
 
-	// 浅色命名色:TagBlue/TagGold 也是 12px 文字,把 active 色压到 5:1 以上。
+	// 命名色里的几个 active 值也被当作标签文字,保留可读的深色。
 	light.BlueActive = mui.Hex("#0B69C7")
 	light.GoldActive = mui.Hex("#8F5B00")
-
-	// 暗色:正文/次级/三级本来已过,只补占位符、灰色标签和错误文字。
-	dark.TextPlaceholder = mui.Hex("#8F8F8F") // 5.4–6.0:1
-	dark.GrayActive = mui.Hex("#B4B4B4")      // TagGray 文字 8.0:1 以上
-	dark.Error = mui.Hex("#FF8A73")           // 6.9:1 on error tag bg
-	dark.ErrorText = mui.Hex("#FF8A73")
-	dark.ErrorActive = mui.Hex("#FFB3A0")
-	dark.ErrorHover = mui.Hex("#FFB3A0")
+	light.GrayActive = mui.Hex("#66635C")
+	dark.GrayActive = mui.Hex("#D0C8BC")
+	dark.BlueActive = mui.Hex("#78B7F5")
+	dark.GoldActive = mui.Hex("#F2BE68")
 	return light, dark
 }
+
+// applyLightStructure 设置浅色暖白层次:页面、容器、控件面、填充与边框。
+func applyLightStructure(tk *lobetheme.Tokens, p *mui.Theme) {
+	layout, surface := p.Background, p.Surface
+	tk.BgLayout = layout
+	tk.BgContainer = surface
+	tk.BgBase = lobetheme.Mix(surface, uiRGB(255, 255, 255), 0.35)
+	tk.BgContainerSecondary = lobetheme.Mix(layout, surface, 0.5)
+	tk.BgElevated = lobetheme.Mix(surface, uiRGB(255, 255, 255), 0.55)
+	tk.BgSpotlight = p.SurfaceHover
+	tk.BgSolid = uiRGB(51, 49, 45)
+	tk.BgSolidHover = uiRGB(70, 67, 61)
+	tk.BgSolidActive = uiRGB(35, 33, 30)
+	tk.BgContainerDisabled = p.SurfaceHover
+	tk.BgMask = mui.RGBA(35, 29, 23, 0.36)
+
+	// Fill 系列是悬停/选中/按下的叠加层:由浅到深,始终保持暖米灰而非蓝灰。
+	tk.FillQuaternary = lobetheme.Mix(surface, p.Text, 0.035)
+	tk.FillTertiary = p.SurfaceHover
+	tk.FillSecondary = lobetheme.Mix(p.SurfaceHover, p.SurfacePressed, 0.58)
+	tk.Fill = p.SurfacePressed
+	tk.FillAlter = lobetheme.Mix(surface, p.Text, 0.025)
+	tk.FillContent = lobetheme.Mix(surface, p.Text, 0.105)
+	tk.FillContentHover = p.SurfacePressed
+	tk.BgBlur = mui.RGBA(252, 251, 249, 0.82)
+
+	tk.Border = p.Border
+	tk.BorderSecondary = lobetheme.Mix(layout, p.Border, 0.58)
+	tk.BorderDisabled = lobetheme.Mix(p.Border, p.Text, 0.10)
+	tk.BorderBg = surface
+	tk.Split = mui.RGBA(51, 49, 45, 0.08)
+	tk.Shadow = mui.RGBA(51, 41, 31, 0.12)
+
+	tk.Text = p.Text
+	tk.TextBase = lobetheme.Mix(p.Text, uiRGB(0, 0, 0), 0.16)
+	tk.TextHeading = tk.TextBase
+	tk.TextLabel = lobetheme.Mix(p.Text, p.TextMuted, 0.42)
+	tk.TextSecondary = p.TextMuted
+	tk.TextDescription = mui.Hex("#6E6D65")
+	tk.TextTertiary = mui.Hex("#72726A")
+	tk.TextPlaceholder = p.TextMuted
+	tk.TextQuaternary = mui.Hex("#8E8B82")
+	tk.TextDisabled = lobetheme.Mix(p.TextMuted, surface, 0.48)
+	tk.TextLightSolid = uiRGB(255, 255, 255)
+	tk.Icon = p.TextMuted
+	tk.IconHover = p.Text
+	tk.White = uiRGB(255, 255, 255)
+
+	tk.BorderRadiusXS = 4
+	tk.BorderRadiusSM = 6
+	tk.BorderRadius = 8
+	tk.BorderRadiusLG = 12
+	tk.ControlHeightXS = 20
+	tk.ControlHeightSM = 28
+	tk.ControlHeight = 36
+	tk.ControlHeightLG = 44
+	tk.FontSize = 14
+	tk.FontSizeSM = 12
+	tk.FontSizeLG = 16
+	tk.FontWeightStrong = 600
+}
+
+// applyDarkStructure 设置暖炭色暗色层次。层与层之间按 Onevra 原调色板依次变亮,
+// 文字使用被抬亮的陶土色/奶油白,不使用纯黑纯白。
+func applyDarkStructure(tk *lobetheme.Tokens, p *mui.Theme) {
+	layout, surface := p.Background, p.Surface
+	tk.Dark = true
+	tk.BgLayout = layout
+	tk.BgContainer = surface
+	tk.BgBase = lobetheme.Mix(layout, uiRGB(0, 0, 0), 0.18)
+	tk.BgContainerSecondary = lobetheme.Mix(layout, surface, 0.42)
+	tk.BgElevated = lobetheme.Mix(surface, p.SurfaceHover, 0.28)
+	tk.BgSpotlight = p.SurfaceHover
+	tk.BgSolid = mui.Hex("#F4EFE6")
+	tk.BgSolidHover = uiRGB(255, 252, 246)
+	tk.BgSolidActive = mui.Hex("#E5DED2")
+	tk.BgContainerDisabled = p.SurfaceHover
+	tk.BgMask = mui.RGBA(0, 0, 0, 0.46)
+
+	tk.FillQuaternary = lobetheme.Mix(surface, p.Text, 0.035)
+	tk.FillTertiary = p.SurfaceHover
+	tk.FillSecondary = p.SurfacePressed
+	tk.Fill = p.SurfacePressed
+	tk.FillAlter = lobetheme.Mix(surface, p.Text, 0.025)
+	tk.FillContent = lobetheme.Mix(surface, p.Text, 0.105)
+	tk.FillContentHover = lobetheme.Mix(surface, p.Text, 0.16)
+	tk.BgBlur = mui.RGBA(33, 31, 28, 0.82)
+
+	tk.Border = p.Border
+	tk.BorderSecondary = lobetheme.Mix(surface, p.Border, 0.55)
+	tk.BorderDisabled = lobetheme.Mix(p.Border, p.Text, 0.12)
+	tk.BorderBg = surface
+	tk.Split = mui.RGBA(238, 234, 226, 0.09)
+	tk.Shadow = mui.RGBA(0, 0, 0, 0.34)
+
+	tk.Text = p.Text
+	tk.TextBase = lobetheme.Mix(p.Text, uiRGB(255, 255, 255), 0.18)
+	tk.TextHeading = tk.TextBase
+	tk.TextLabel = lobetheme.Mix(p.Text, p.TextMuted, 0.45)
+	tk.TextSecondary = p.TextMuted
+	tk.TextDescription = mui.Hex("#B8B1A4")
+	tk.TextTertiary = mui.Hex("#B5AEA2")
+	tk.TextPlaceholder = mui.Hex("#AFA89B")
+	tk.TextQuaternary = mui.Hex("#938C81")
+	tk.TextDisabled = mui.Hex("#827B70")
+	tk.TextLightSolid = uiRGB(255, 255, 255)
+	tk.Icon = p.TextMuted
+	tk.IconHover = p.Text
+	tk.White = uiRGB(255, 255, 255)
+
+	tk.BorderRadiusXS = 4
+	tk.BorderRadiusSM = 6
+	tk.BorderRadius = 8
+	tk.BorderRadiusLG = 12
+	tk.ControlHeightXS = 20
+	tk.ControlHeightSM = 28
+	tk.ControlHeight = 36
+	tk.ControlHeightLG = 44
+	tk.FontSize = 14
+	tk.FontSizeSM = 12
+	tk.FontSizeLG = 16
+	tk.FontWeightStrong = 600
+}
+
+type statusSeed struct{ error, success, warning string }
+
+type statusPalette struct {
+	base, active, hover mui.Color
+}
+
+// applyStatuses 为 error / success / warning / info 四组状态角色填入协调的
+// 主色、悬停/按下三态、文字色、柔和底、边框与透明填充。
+func applyStatuses(tk *lobetheme.Tokens, dark bool, seed statusSeed) {
+	bg := tk.BgContainer
+	base := func(s string) mui.Color { return mui.Hex(s) }
+	// 暗色下 active 略向亮处走,浅色下向深处走:两种模式都保持对比度。
+	shade := func(c mui.Color, active bool) mui.Color {
+		if dark {
+			if active {
+				return lobetheme.Mix(c, uiRGB(255, 255, 255), 0.16)
+			}
+			return lobetheme.Mix(c, uiRGB(255, 255, 255), 0.08)
+		}
+		if active {
+			return lobetheme.Mix(c, uiRGB(0, 0, 0), 0.18)
+		}
+		return lobetheme.Mix(c, uiRGB(255, 255, 255), 0.10)
+	}
+	alphaBase := func(c mui.Color, a float32) mui.Color { return c.Alpha(a) }
+
+	// Error / Danger
+	e := statusPalette{base(seed.error), shade(base(seed.error), true), shade(base(seed.error), false)}
+	tk.Error, tk.ErrorActive, tk.ErrorHover = e.base, e.active, e.hover
+	tk.ErrorText, tk.ErrorTextActive, tk.ErrorTextHover = e.base, e.active, e.hover
+	tk.ErrorAffix = e.base
+	tk.ErrorBg = lobetheme.Mix(bg, e.base, 0.085)
+	tk.ErrorBgHover = lobetheme.Mix(bg, e.base, 0.15)
+	tk.ErrorBgActive = lobetheme.Mix(bg, e.base, 0.22)
+	tk.ErrorBgFilledHover = lobetheme.Mix(bg, e.base, 0.18)
+	tk.ErrorBorder = lobetheme.Mix(bg, e.base, 0.28)
+	tk.ErrorBorderHover = lobetheme.Mix(bg, e.base, 0.42)
+	tk.ErrorOutline = lobetheme.Mix(bg, e.base, 0.14)
+	tk.ErrorFill = alphaBase(e.base, 0.34)
+	tk.ErrorFillSecondary = alphaBase(e.base, 0.22)
+	tk.ErrorFillTertiary = alphaBase(e.base, 0.14)
+	tk.ErrorFillQuaternary = alphaBase(e.base, 0.07)
+
+	// Success
+	s := statusPalette{base(seed.success), shade(base(seed.success), true), shade(base(seed.success), false)}
+	tk.Success, tk.SuccessActive, tk.SuccessHover = s.base, s.active, s.hover
+	tk.SuccessText, tk.SuccessTextActive, tk.SuccessTextHover = s.base, s.active, s.hover
+	tk.SuccessBg = lobetheme.Mix(bg, s.base, 0.085)
+	tk.SuccessBgHover = lobetheme.Mix(bg, s.base, 0.15)
+	tk.SuccessBorder = lobetheme.Mix(bg, s.base, 0.28)
+	tk.SuccessBorderHover = lobetheme.Mix(bg, s.base, 0.42)
+	tk.SuccessFill = alphaBase(s.base, 0.32)
+	tk.SuccessFillSecondary = alphaBase(s.base, 0.20)
+	tk.SuccessFillTertiary = alphaBase(s.base, 0.13)
+	tk.SuccessFillQuaternary = alphaBase(s.base, 0.065)
+
+	// Warning
+	w := statusPalette{base(seed.warning), shade(base(seed.warning), true), shade(base(seed.warning), false)}
+	tk.Warning, tk.WarningActive, tk.WarningHover = w.base, w.active, w.hover
+	tk.WarningText, tk.WarningTextActive, tk.WarningTextHover = w.base, w.active, w.hover
+	tk.WarningAffix = w.base
+	tk.WarningBg = lobetheme.Mix(bg, w.base, 0.085)
+	tk.WarningBgHover = lobetheme.Mix(bg, w.base, 0.15)
+	tk.WarningBorder = lobetheme.Mix(bg, w.base, 0.28)
+	tk.WarningBorderHover = lobetheme.Mix(bg, w.base, 0.42)
+	tk.WarningOutline = lobetheme.Mix(bg, w.base, 0.14)
+	tk.WarningFill = alphaBase(w.base, 0.34)
+	tk.WarningFillSecondary = alphaBase(w.base, 0.22)
+	tk.WarningFillTertiary = alphaBase(w.base, 0.14)
+	tk.WarningFillQuaternary = alphaBase(w.base, 0.07)
+
+}
+
+func uiRGB(r, g, b uint8) mui.Color { return mui.RGB(r, g, b) }
 
 func configForSpec(spec accentSpec) *lobetheme.Config {
 	light, dark := baseTokens()
@@ -247,19 +436,49 @@ func applyAccent(tk *lobetheme.Tokens, c [4]string) {
 	tk.Link = tk.Primary
 	tk.LinkHover = tk.PrimaryHover
 	tk.LinkActive = tk.PrimaryActive
+	tk.Highlight = tk.Primary
 	if tk.Dark {
 		tk.PrimaryBg = lobetheme.Mix(tk.BgContainer, tk.Primary, 0.16)
 		tk.PrimaryBgHover = lobetheme.Mix(tk.BgContainer, tk.Primary, 0.24)
+		tk.PrimaryBorder = lobetheme.Mix(tk.BgContainer, tk.Primary, 0.55)
+		tk.PrimaryBorderHover = lobetheme.Mix(tk.BgContainer, tk.Primary, 0.72)
 	} else {
-		tk.PrimaryBg = lobetheme.Mix(tk.BgContainer, tk.Primary, 0.08)
-		tk.PrimaryBgHover = lobetheme.Mix(tk.BgContainer, tk.Primary, 0.14)
+		tk.PrimaryBg = lobetheme.Mix(tk.BgContainer, tk.Primary, 0.10)
+		tk.PrimaryBgHover = lobetheme.Mix(tk.BgContainer, tk.Primary, 0.16)
+		tk.PrimaryBorder = lobetheme.Mix(tk.BgContainer, tk.Primary, 0.42)
+		tk.PrimaryBorderHover = lobetheme.Mix(tk.BgContainer, tk.Primary, 0.62)
 	}
+	tk.PrimaryFill = tk.Primary.Alpha(0.36)
+	tk.PrimaryFillSecondary = tk.Primary.Alpha(0.24)
+	tk.PrimaryFillTertiary = tk.Primary.Alpha(0.15)
+	tk.PrimaryFillQuaternary = tk.Primary.Alpha(0.075)
+
+	// Info 不另引入第二种品牌色:Onevra 的提示/进行中等信息态沿用强调色,
+	// 与 success / warning / danger 三种语义色区分。插件拿到的 info/infoBg
+	// 也会随主色调一起变化,而不是固定在某个蓝色上。
+	tk.Info, tk.InfoActive, tk.InfoHover = tk.Primary, tk.PrimaryActive, tk.PrimaryHover
+	tk.InfoText, tk.InfoTextActive, tk.InfoTextHover = tk.Primary, tk.PrimaryActive, tk.PrimaryHover
+	tk.InfoBg = tk.PrimaryBg
+	tk.InfoBgHover = lobetheme.Mix(tk.BgContainer, tk.Primary, mixAlpha(tk.Dark, 0.22))
+	tk.InfoBorder = tk.PrimaryBorder
+	tk.InfoBorderHover = tk.PrimaryBorderHover
+	tk.InfoFill = tk.PrimaryFill
+	tk.InfoFillSecondary = tk.PrimaryFillSecondary
+	tk.InfoFillTertiary = tk.PrimaryFillTertiary
+	tk.InfoFillQuaternary = tk.PrimaryFillQuaternary
+}
+
+func mixAlpha(dark bool, light float32) float32 {
+	if dark {
+		return light + 0.07
+	}
+	return light
 }
 
 // AccentSurface 是头像/图标底板用的主色淡底:与机器人头像的 14% 同色底同一手法。
 func AccentSurface(tk *lobetheme.Tokens) mui.Color { return tk.Primary.Alpha(0.14) }
 
-// 间距基线:2px 步进为主,常用 8/12/16;新代码从这里取,不写裸数字。
+// 间距基线:2px 步进为主,常用 8/12/16;沿用 Onevra 的 4 DIP 基准节奏。
 const (
 	Space0   float32 = 0
 	SpaceXS  float32 = 2
@@ -274,20 +493,21 @@ const (
 	Space4XL float32 = 32
 )
 
-// 字号基线:Lobe 的 12/14/16/20 + 面板标题常用的 13/18。
+// 字号基线:Onevra 的标准正文字号 14,辅助文字 12/13,标题 16/18/22。
 const (
 	FontCaption float32 = 12
 	FontLabel   float32 = 13
 	FontBody    float32 = 14
 	FontTitle   float32 = 16
 	FontHeading float32 = 18
-	// FontPageTitle 是设置等弹窗右栏的页面标题；比区块标题大一号，与正文拉开层级。
+	// FontPageTitle 是设置等弹窗右栏的页面标题;比区块标题大一号,与正文拉开层级。
 	FontPageTitle float32 = 22
 )
 
-// 圆角基线:小控件 6、输入/按钮 8、卡片 12。
+// 圆角基线:Onevra 以 8 为控件基准,12 用于徽章/卡片,模态与气泡为 16。
 const (
 	RadiusSmall   float32 = 6
 	RadiusControl float32 = 8
 	RadiusCard    float32 = 12
+	RadiusDialog  float32 = 16
 )

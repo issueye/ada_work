@@ -19,6 +19,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 // openSkillDialog 打开「新建技能」。
@@ -47,7 +48,7 @@ func (u *UI) openSkillDialog() {
 // skillDialog 是「新建技能」的模态框。
 func (u *UI) skillDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	ok := feedback.Modal(c, &u.skillUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.skillUp, feedback.ModalProps{
 		Title: "新建技能", Width: 560, OkText: "创建", CancelText: "取消",
 	}, func() {
 		u.skillFormBody(c, tk)
@@ -207,7 +208,7 @@ func (u *UI) skillTeamMemberField(c *mui.Context, tk *theme.Tokens) {
 				if on {
 					label = "✓ " + label
 				}
-				if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+				if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
 					toggleInt(&u.skillDraft.BotIDs, id)
 				}
 			}

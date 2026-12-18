@@ -24,6 +24,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 // capsDrawerWidth 是能力抽屉的目标宽度。旧插件卡按 238 自绘,现在抽屉给它
@@ -99,7 +100,7 @@ func (u *UI) capsDrawerHeader(c *mui.Context, tk *theme.Tokens) {
 		u.sidebarIconButton(c, tk, lucide.RefreshCw(), "重新扫描技能", false, u.App.InvalidateSkills)
 		u.sidebarIconButton(c, tk, lucide.ShieldCheck(), "技能自检", false, u.openSkillAuditDialog)
 		u.sidebarIconButton(c, tk, lucide.Plus(), "新建技能", false, u.openSkillDialog)
-		if action.ActionIcon(c, lucide.X(), small("收起能力栏")).Clicked() {
+		if kit.ActionIcon(c, lucide.X(), small("收起能力栏")).Clicked() {
 			u.capsOpen = false
 			u.capsDetail = ""
 			c.Invalidate()
@@ -237,7 +238,7 @@ func (u *UI) capsItem(c *mui.Context, tk *theme.Tokens, it capItem) {
 			if it.Locked {
 				icon, label = lucide.Lock(), "已锁定,点按解锁"
 			}
-			if action.ActionIcon(c, icon, small(label)).Clicked() {
+			if kit.ActionIcon(c, icon, small(label)).Clicked() {
 				bot := u.botForSession(u.App.Current())
 				if err := u.App.SetSkillLocked(bot, it.SkillScope, it.SkillID, !it.Locked); err != nil {
 					feedback.ShowToast(c, feedback.ToastProps{Title: "锁定技能失败", Description: err.Error(), Type: feedback.ToastError})
@@ -247,7 +248,7 @@ func (u *UI) capsItem(c *mui.Context, tk *theme.Tokens, it capItem) {
 			}
 		}
 		if it.DetailKey != "" {
-			if action.ActionIcon(c, lucide.ChevronRight(), small("查看 "+it.Name+" 明细")).Clicked() {
+			if kit.ActionIcon(c, lucide.ChevronRight(), small("查看 "+it.Name+" 明细")).Clicked() {
 				u.capsDetail = it.DetailKey
 				c.Invalidate()
 			}
@@ -266,7 +267,7 @@ func (u *UI) capsDetailView(c *mui.Context, tk *theme.Tokens, key string) {
 	bot := u.botForSession(u.App.Current())
 	mui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		mui.Row(c).Height(38).Shrink(0).Padding(0, space10, 0, spaceXL).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			if action.Button(c, "← 返回能力列表", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if kit.Button(c, "← 返回能力列表", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.capsDetail = ""
 				c.Invalidate()
 				return

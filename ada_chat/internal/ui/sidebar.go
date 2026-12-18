@@ -16,7 +16,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 )
 
 // 侧栏留出足够宽度，让较长的对话标题也不至于挤到对话区。
@@ -236,13 +235,6 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 	row.TextColor(fg)
 	overlay.Tooltip(c, row, u.sessionTooltip(s, c.Now()), overlay.TooltipProps{})
 	row.Children(func() {
-		// 选中行加一枚 2px 主色竖条:纯 6% 填充只有 1.14:1,不能作为唯一的选中提示。
-		// 竖条始终占位(未选中透明),切换会话时文字不会跳。
-		mark := mui.Box(c).Width(design.SpaceXS).Height(design.Space2XL).Radius(1).
-			Shrink(0).Margin(0, 0, 0, -design.SpaceMD)
-		if active {
-			mark.Background(tk.Primary)
-		}
 		label := mui.Text(c, s.Title).SingleLine().Grow(1).Basis(0).MinWidth(0)
 		if active {
 			label.FontWeight(500)

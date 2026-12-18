@@ -14,6 +14,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 func teamItemKindLabel(kind string) string {
@@ -128,15 +129,15 @@ func (u *UI) teamItemCard(c *mui.Context, tk *theme.Tokens, team *app.Team, it *
 	card.Children(func() {
 		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			mui.Text(c, "#"+strconv.Itoa(it.ID)).FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
-			display.Tag(c, teamItemKindLabel(it.Kind), display.TagProps{
+			kit.Tag(c, teamItemKindLabel(it.Kind), display.TagProps{
 				Variant: display.TagOutlined, Color: display.TagInfo, Size: theme.Small,
 			})
 			mui.Text(c, it.Title).FontSize(13).FontWeight(600).TextColor(tk.Text).
 				Grow(1).Basis(0).MinWidth(0)
-			display.Tag(c, "优先级 "+teamItemPriorityLabel(it.Priority), display.TagProps{
+			kit.Tag(c, "优先级 "+teamItemPriorityLabel(it.Priority), display.TagProps{
 				Variant: display.TagOutlined, Color: teamItemPriorityTag(it.Priority), Size: theme.Small, Round: true,
 			})
-			display.Tag(c, teamItemStatusLabel(it.Status), display.TagProps{
+			kit.Tag(c, teamItemStatusLabel(it.Status), display.TagProps{
 				Variant: display.TagOutlined, Color: teamItemStatusTag(it.Status), Size: theme.Small, Round: true,
 			})
 		})
@@ -186,24 +187,24 @@ func (u *UI) teamItemActions(c *mui.Context, team *app.Team, it *app.TeamItem) {
 	}
 	switch it.Status {
 	case app.TeamItemOpen:
-		if action.Button(c, "开始处理", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+		if kit.Button(c, "开始处理", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 			change(app.TeamItemInProgress, teamItemKindLabel(it.Kind))
 		}
-		if action.Button(c, "完成", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+		if kit.Button(c, "完成", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 			change(app.TeamItemDone, teamItemKindLabel(it.Kind))
 		}
-		if action.Button(c, "关闭", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+		if kit.Button(c, "关闭", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 			change(app.TeamItemClosed, teamItemKindLabel(it.Kind))
 		}
 	case app.TeamItemInProgress:
-		if action.Button(c, "完成", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+		if kit.Button(c, "完成", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 			change(app.TeamItemDone, teamItemKindLabel(it.Kind))
 		}
-		if action.Button(c, "关闭", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+		if kit.Button(c, "关闭", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 			change(app.TeamItemClosed, teamItemKindLabel(it.Kind))
 		}
 	default:
-		if action.Button(c, "重新打开", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+		if kit.Button(c, "重新打开", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 			change(app.TeamItemOpen, teamItemKindLabel(it.Kind))
 		}
 	}

@@ -9,9 +9,9 @@ import (
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 )
 
 // askEngine 只记录回传的回答,不真的起机器人进程。
@@ -250,19 +250,25 @@ func TestAskFormPluginThemeFollowsHost(t *testing.T) {
 	h.SyncAsk()
 	view := askView(t, h)
 
-	// 先等浅色面板出现,再切深色。
+	// 先等浅色面板出现,再切深色。期望值来自宿主实际下发的 Onevra 令牌,
+	// 不在测试里写死旧的 Lobe #ffffff/#1a1a1a。
+	lightBg, _ := tokensOf(design.Config().Tokens(false))["elevated"].(string)
+	darkBg, _ := tokensOf(design.Config().Tokens(true))["elevated"].(string)
+	if lightBg == "" || darkBg == "" || lightBg == darkBg {
+		t.Fatalf("宿主主题令牌异常: light=%q dark=%q", lightBg, darkBg)
+	}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if tr := h.embed.Tree(view); tr != nil && strings.Contains(tr.Dump(), "#ffffff") {
+		if tr := h.embed.Tree(view); tr != nil && strings.Contains(strings.ToLower(tr.Dump()), strings.ToLower(lightBg)) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := h.adat.SetTheme(tokensOf(theme.Dark())); err != nil {
+	if err := h.adat.SetTheme(tokensOf(design.Config().Tokens(true))); err != nil {
 		t.Fatalf("SetTheme: %v", err)
 	}
 	for time.Now().Before(deadline) {
-		if tr := h.embed.Tree(view); tr != nil && strings.Contains(tr.Dump(), "#1a1a1a") {
+		if tr := h.embed.Tree(view); tr != nil && strings.Contains(strings.ToLower(tr.Dump()), strings.ToLower(darkBg)) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)

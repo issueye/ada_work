@@ -13,15 +13,26 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 // —— 供应商管理:和常规设置一致的搜索型两栏 + 右侧[供应商信息][模型列表] ——
 
+// providerNavWidth 比常规设置左栏略宽:供应商项多一行类型/模型数量副标题,
+// 还要给当前供应商的星标留位置,176 会把「OpenAI 兼容 · 2 个模型」截断。
+const providerNavWidth float32 = 220
+
 // providerPageView 是供应商管理占用主区时的整页:与常规设置同样的 pageFrame +
 // 固定页头,下面是搜索式供应商导航 + 当前供应商的明细。保存仍走 saveProviders。
 func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
+	// 搜索词非空时 Esc 先清空筛选；与常规设置页一致，再按一次才退出整页。
+	if strings.TrimSpace(u.providerQuery) != "" && c.Shortcut(0, mui.KeyEscape) {
+		u.providerQuery = ""
+		c.Invalidate()
+	}
 	if !u.modelEditor && !u.providerDeleteUp && !u.modelDeleteUp && strings.TrimSpace(u.providerQuery) == "" &&
 		c.Shortcut(0, mui.KeyEscape) {
 		u.providerPageOpen = false
@@ -32,11 +43,11 @@ func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
 		u.pageHeader(c, tk, pageHeaderSpec{
 			Title: "供应商",
 			Actions: func() {
-				if action.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
+				if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.providerPageOpen = false
 					c.Invalidate()
 				}
-				if action.Button(c, "保存", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
+				if kit.Button(c, "保存", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
 					u.saveProviders(c)
 				}
 			},
@@ -157,11 +168,12 @@ func providerKindIcon(kind string) *mui.SVG {
 }
 
 func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens, visible []int) {
-	mui.Column(c).Width(settingsNavWidth).Shrink(0).Gap(spaceLG).Padding(0, space2XL, 0, 0).Children(func() {
+	mui.Column(c).Width(providerNavWidth).Shrink(0).Gap(spaceLG).Padding(0, space2XL, 0, 0).Children(func() {
 		mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-			mui.SearchField(c, &u.providerQuery).Label("搜索供应商").Placeholder("搜索供应商").
+			components.TextBox(c, &u.providerQuery, components.TextBoxOptions{LeadingIcon: lucide.Search()}).
+				Label("搜索供应商").Placeholder("搜索供应商").
 				Grow(1).Basis(0).MinWidth(0)
-			if action.ActionIcon(c, lucide.Plus(), small("添加供应商")).Clicked() {
+			if kit.ActionIcon(c, lucide.Plus(), small("添加供应商")).Clicked() {
 				u.addProviderDraft()
 			}
 		})
@@ -177,26 +189,35 @@ func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens, visible []int) {
 				}
 			})
 		} else {
-			selected := strconv.Itoa(u.providerIdx)
-			sidebar := plainSidebar(c, &selected, tk.BgContainer, func() {
-				mui.SidebarSection(c, "供应商", nil, func() {
-					for _, i := range visible {
-						p := u.providerList[i]
-						item := mui.SidebarItem(c, strconv.Itoa(i), providerKindIcon(p.Kind), providerIndexName(p)).
-							Description(providerSubtitle(p))
-						if p.ID != "" && p.ID == u.providerActive {
-							item.Children(func() {
-								mui.Icon(c, lucide.Star()).FontSize(12).TextColor(tk.Primary)
-							})
+			mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
+				components.Sidebar(c).Children(func() {
+					components.SidebarSection(c, "供应商", func() {
+						for _, idx := range visible {
+							p, index := u.providerList[idx], idx
+							name := providerIndexName(p)
+							selected := index == u.providerIdx
+							item := components.SidebarItemWithContent(c, name, selected,
+								func(c *mui.Context, size float32) {
+									components.Icon(c, providerKindIcon(p.Kind)).Size(size, size).TextColor(c.Theme().Accent)
+								},
+								func(c *mui.Context) mui.Element {
+									return mui.Column(c).Shrink(1).MinWidth(0).Children(func() {
+										components.Text(c, name).SingleLine()
+										components.Text(c, providerSubtitle(p)).FontSize(12).TextColor(tk.TextSecondary).SingleLine()
+									})
+								},
+								func(c *mui.Context, size float32) {
+									if selected && p.ID != "" && p.ID == u.providerActive {
+										components.Icon(c, lucide.Star()).Size(12, 12).TextColor(c.Theme().Accent)
+									}
+								})
+							if item.Clicked() {
+								u.selectProvider(index)
+							}
 						}
-					}
+					})
 				})
-			}).Grow(1).Basis(0).MinHeight(0)
-			if sidebar.Changed() {
-				if next, err := strconv.Atoi(selected); err == nil {
-					u.selectProvider(next)
-				}
-			}
+			})
 		}
 		count := strconv.Itoa(len(u.providerList)) + " 个供应商"
 		if strings.TrimSpace(u.providerQuery) != "" {
@@ -210,7 +231,16 @@ func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens, visible []int) {
 }
 
 func providerSubtitle(p app.Provider) string {
-	return providerKindLabel(p.Kind) + " · " + strconv.Itoa(len(p.Models)) + " 个模型"
+	// 左栏副标题用紧凑类型名,完整说明("OpenAI 兼容"/"Replay(离线脚本)")
+	// 仍显示在右侧详情标题与下方类型字段;这样窄侧栏不必把「个模型」截成省略号。
+	kind := providerKindLabel(p.Kind)
+	switch p.Kind {
+	case "openai":
+		kind = "OpenAI"
+	case "replay":
+		kind = "Replay"
+	}
+	return kind + " · " + strconv.Itoa(len(p.Models)) + " 个模型"
 }
 
 // providerEmpty 是供应商页右栏的空态：搜索结果为空，或配置里还没有供应商。
@@ -284,8 +314,8 @@ func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider)
 		settingsFieldRow(c, "默认供应商", "新启动的机器人进程会使用这个供应商。", false, func() {
 			mui.Row(c).FillWidth().Justify(mui.End).AlignItems(mui.Center).Children(func() {
 				if p.ID == u.providerActive {
-					display.Tag(c, "当前供应商", display.TagProps{Variant: display.TagOutlined, Color: display.TagGreen, Size: theme.Small})
-				} else if action.Button(c, "设为当前供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
+					kit.Tag(c, "当前供应商", display.TagProps{Variant: display.TagOutlined, Color: display.TagGreen, Size: theme.Small})
+				} else if kit.Button(c, "设为当前供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.providerActive = p.ID
 				}
 			})
@@ -293,7 +323,7 @@ func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider)
 		settingsFieldRow(c, "移除供应商",
 			"从当前草稿中移除这个供应商和它的 "+strconv.Itoa(len(p.Models))+" 个模型；保存后生效。", false, func() {
 				mui.Row(c).FillWidth().Justify(mui.End).AlignItems(mui.Center).Children(func() {
-					if action.Button(c, "删除供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
+					if kit.Button(c, "删除供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
 						u.providerDeleteUp = true
 					}
 				})
@@ -308,7 +338,7 @@ func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provide
 		settingsFieldRow(c, "模型",
 			"配置每个模型的上下文长度、最大输出、摘要阈值与思考级别。", false, func() {
 				mui.Row(c).FillWidth().Justify(mui.End).AlignItems(mui.Center).Children(func() {
-					if action.Button(c, "添加模型", action.ButtonProps{Size: theme.Small}).Clicked() {
+					if kit.Button(c, "添加模型", action.ButtonProps{Size: theme.Small}).Clicked() {
 						u.openModelEditor(-1)
 					}
 				})
@@ -347,17 +377,17 @@ func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provide
 					p.Model = m.ID
 				}
 				mui.Row(c).Gap(spaceSM).Shrink(0).AlignItems(mui.Center).Children(func() {
-					star := action.ActionIcon(c, lucide.Star(), small("设为当前模型"))
+					star := kit.ActionIcon(c, lucide.Star(), small("设为当前模型"))
 					if p.Model == m.ID {
 						star.TextColor(tk.Primary)
 					}
 					if star.Clicked() {
 						p.Model = m.ID
 					}
-					if action.ActionIcon(c, lucide.Pencil(), small("编辑模型")).Clicked() {
+					if kit.ActionIcon(c, lucide.Pencil(), small("编辑模型")).Clicked() {
 						edit = i
 					}
-					if action.ActionIcon(c, lucide.Trash2(), small("删除模型")).Clicked() {
+					if kit.ActionIcon(c, lucide.Trash2(), small("删除模型")).Clicked() {
 						u.modelDeleteIdx = i
 						u.modelDeleteUp = true
 					}
@@ -435,7 +465,7 @@ func (u *UI) modelEditorModal(c *mui.Context) {
 	if u.modelEdit >= 0 {
 		title = "编辑模型"
 	}
-	ok := feedback.Modal(c, &u.modelEditor, feedback.ModalProps{
+	ok := kit.Modal(c, &u.modelEditor, feedback.ModalProps{
 		Title: title, Width: 560, OkText: "保存模型", CancelText: "取消编辑",
 	}, func() {
 		u.modelEditorFields(c)
@@ -486,7 +516,7 @@ func (u *UI) modelEditorFields(c *mui.Context) {
 							props.Variant = display.TagSolid
 							props.Color = display.TagPurple
 						}
-						chip := display.Tag(c, tag, props)
+						chip := kit.Tag(c, tag, props)
 						chip.Cursor(mui.CursorPointer)
 						chip.OnClick(func() { u.modelThinking = tag })
 					}
@@ -504,7 +534,7 @@ func (u *UI) modelEditorFields(c *mui.Context) {
 							Variant: field.InputOutlined, Placeholder: "新标签，如 minimal",
 						}).Label("新增思考级别")
 					})
-					if action.Button(c, "添加标签", action.ButtonProps{Size: theme.Small}).Clicked() {
+					if kit.Button(c, "添加标签", action.ButtonProps{Size: theme.Small}).Clicked() {
 						u.addThinkingTag()
 					}
 				})
@@ -765,7 +795,7 @@ func (u *UI) confirmProviderDelete(c *mui.Context) {
 	if name == "" {
 		name = "未命名供应商"
 	}
-	ok := feedback.Modal(c, &u.providerDeleteUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.providerDeleteUp, feedback.ModalProps{
 		Title: "删除供应商", Width: 420, OkText: "删除", CancelText: "取消",
 	}, func() {
 		display.Text(c, "确定删除「"+name+"」?它的 "+strconv.Itoa(len(p.Models))+" 个模型配置会一起删除。",
@@ -787,7 +817,7 @@ func (u *UI) confirmModelDelete(c *mui.Context) {
 		return
 	}
 	name := p.Models[u.modelDeleteIdx].ID
-	ok := feedback.Modal(c, &u.modelDeleteUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.modelDeleteUp, feedback.ModalProps{
 		Title: "删除模型", Width: 400, OkText: "删除", CancelText: "取消",
 	}, func() {
 		display.Text(c, "确定从「"+p.Name+"」删除模型「"+name+"」?", display.TextProps{Type: display.TextSecondary, FontSize: 13})

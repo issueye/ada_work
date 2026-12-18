@@ -17,6 +17,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 func toolIcon(name string) *mui.SVG {
@@ -186,7 +187,7 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 							if call.State == app.ToolRunning {
 								label = "查看运行中的子会话"
 							}
-							if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+							if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
 								u.openSubagent(u.App.ActiveID, m.ID, call.ID, d)
 								c.Invalidate()
 							}

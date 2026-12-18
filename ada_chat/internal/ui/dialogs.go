@@ -12,14 +12,15 @@ import (
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
+	"ada_chat/internal/ui/kit"
 )
 
 // —— 设置界面 ——
@@ -268,7 +269,7 @@ func (u *UI) apiKeyInput(c *mui.Context, value *string) {
 		if u.showKey {
 			icon, title = lucide.EyeOff(), "隐藏 API Key"
 		}
-		if action.ActionIcon(c, icon, small(title)).Clicked() {
+		if kit.ActionIcon(c, icon, small(title)).Clicked() {
 			u.showKey = !u.showKey
 		}
 	})
@@ -286,7 +287,7 @@ func (u *UI) settingsPath(c *mui.Context, value *string, kind, label, placeholde
 		if u.pathPicking == kind {
 			text = "选择中…"
 		}
-		if action.Button(c, text, action.ButtonProps{Size: theme.Small}).Clicked() && u.pathPicking == "" {
+		if kit.Button(c, text, action.ButtonProps{Size: theme.Small}).Clicked() && u.pathPicking == "" {
 			u.pickSettingsFile(kind, value)
 		}
 	})
@@ -305,7 +306,7 @@ func (u *UI) settingsDirPath(c *mui.Context, value *string, kind, label, placeho
 		if u.pathPicking == kind {
 			text = "选择中…"
 		}
-		if action.Button(c, text, action.ButtonProps{Size: theme.Small}).Clicked() && u.pathPicking == "" {
+		if kit.Button(c, text, action.ButtonProps{Size: theme.Small}).Clicked() && u.pathPicking == "" {
 			u.pickSettingsDir(kind, value)
 		}
 	})
@@ -397,12 +398,12 @@ func stretch(c *mui.Context, control func()) {
 }
 
 func choiceSwitch(c *mui.Context, on *bool, label string) {
-	choice.Switch(c, on, choice.SwitchProps{}).Label(label)
+	components.Switch(c, on, label, components.SwitchOptions{HideLabel: true})
 }
 
 func (u *UI) renameDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	ok := feedback.Modal(c, &u.renameUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.renameUp, feedback.ModalProps{
 		Title: "重命名对话", Width: 440, OkText: "重命名",
 	}, func() {
 		mui.Column(c).Gap(spaceLG).Children(func() {
@@ -435,7 +436,7 @@ func (u *UI) deleteDialog(c *mui.Context) {
 		u.confirmDel = false
 		return
 	}
-	ok := feedback.Modal(c, &u.confirmDel, feedback.ModalProps{
+	ok := kit.Modal(c, &u.confirmDel, feedback.ModalProps{
 		Title: "删除对话", Width: 440, OkText: "删除", CancelText: "保留",
 	}, func() {
 		mui.Column(c).Gap(spaceLG).Children(func() {
@@ -476,7 +477,7 @@ func (u *UI) approvalDialog(c *mui.Context) {
 	ap := u.App.Approvals[0]
 	tk := theme.TokensOf(c)
 	u.approvalUp = true
-	ok := feedback.Modal(c, &u.approvalUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.approvalUp, feedback.ModalProps{
 		Title: "需要审批", Width: 480, OkText: "允许一次", CancelText: "拒绝",
 	}, func() {
 		botName := "机器人"

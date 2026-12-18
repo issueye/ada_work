@@ -56,7 +56,7 @@ func AcquireInstanceLock() (*InstanceLock, error) {
 		}
 		if live, reason := lockIsLive(raw, info.ModTime()); live {
 			return nil, fmt.Errorf(
-				"Ada Chat 已在运行（锁 %s，%s）。\n"+
+				"A哒 已在运行（锁 %s，%s）。\n"+
 					"如果确认没有正在运行的窗口(例如上次被强制结束)，删除这个文件后即可启动。",
 				path, reason)
 		}

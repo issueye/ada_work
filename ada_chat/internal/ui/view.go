@@ -8,6 +8,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/form"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"github.com/egoist/mygo"
 
@@ -450,7 +451,9 @@ func (u *UI) Root(c *mui.Context) {
 		u.pluginSlot(c, plugins.SlotDialogLayer)
 		// 图片预览盖在所有弹窗之上:它是对当前内容的一次性查看,不参与弹窗层级。
 		u.imagePreview(c, tk)
-		feedback.ToastHost(c, feedback.ToastHostProps{})
+		// 提示统一交给 Onevra Toasts 绘制;feedback.ShowToast 仍走 MyGo 的
+		// 同一队列,因此调用点不用关心外观。
+		components.Toasts(c, components.ToastOptions{Placement: components.ToastBottomEnd})
 	})
 }
 

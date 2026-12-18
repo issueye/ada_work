@@ -7,7 +7,6 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
@@ -15,8 +14,11 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
+	"ada_chat/internal/ui/kit"
 )
 
 // teamSection 是侧栏顶部的项目组列表。没有项目组时只留标题和“+”。
@@ -283,7 +285,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 	if u.teamEditID != 0 {
 		title, okText = "编辑项目组", "保存"
 	}
-	ok := feedback.Modal(c, &u.teamUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.teamUp, feedback.ModalProps{
 		Title: title, Width: formDialogWidth, OkText: okText, CancelText: "取消",
 	}, func() {
 		mui.Column(c).Children(func() {
@@ -329,7 +331,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 					if u.teamDirPicking {
 						label = "选择中…"
 					}
-					if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.teamDirPicking {
+					if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.teamDirPicking {
 						u.pickTeamWorkspace()
 					}
 				})
@@ -351,7 +353,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 					if u.teamHomePicking {
 						label = "选择中…"
 					}
-					if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.teamHomePicking {
+					if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.teamHomePicking {
 						u.pickTeamHome()
 					}
 				})
@@ -407,7 +409,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 							if u.teamDraftMembers[b.ID] {
 								label = "✓ " + label
 							}
-							btn := action.Button(c, label, action.ButtonProps{Size: theme.Small})
+							btn := kit.Button(c, label, action.ButtonProps{Size: theme.Small})
 							if btn.Clicked() && !blocked {
 								u.teamDraftMembers[b.ID] = !u.teamDraftMembers[b.ID]
 							}
@@ -417,7 +419,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 			}
 			settingsFieldRowSized(c, "共享插件", "默认开启：项目组成员共享已安装的插件；关闭后各自只用自己的插件。", false, spaceXL, func() {
 				settingControlEnd(c, func() {
-					choice.Switch(c, &u.teamSharePlugins, choice.SwitchProps{}).Label("共享插件")
+					components.Switch(c, &u.teamSharePlugins, "共享插件", components.SwitchOptions{HideLabel: true})
 				})
 			})
 			if u.teamErr != "" {
@@ -621,7 +623,7 @@ func (u *UI) teamRemoveDialog(c *mui.Context) {
 	if u.teamRemoveApply == nil || u.App.TeamByID(u.teamRemoveID) == nil {
 		u.teamRemoveUp = false
 	}
-	ok := feedback.Modal(c, &u.teamRemoveUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.teamRemoveUp, feedback.ModalProps{
 		Title: "移出有在途任务的成员？", Width: 480, OkText: "移出", CancelText: "取消",
 	}, func() {
 		mui.Column(c).Gap(spaceLG).Children(func() {
@@ -658,7 +660,7 @@ func (u *UI) teamBoardDialog(c *mui.Context) {
 		u.teamBoardUp = false
 		return
 	}
-	ok := feedback.Modal(c, &u.teamBoardUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.teamBoardUp, feedback.ModalProps{
 		Title: "任务板 · " + team.Name, Width: 760, NoFooter: true,
 	}, func() {
 		u.teamTaskBoard(c, team, 500)
@@ -676,7 +678,7 @@ func (u *UI) teamDeleteDialog(c *mui.Context) {
 		u.teamDeleteUp = false
 		return
 	}
-	ok := feedback.Modal(c, &u.teamDeleteUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.teamDeleteUp, feedback.ModalProps{
 		Title: "删除项目组？", Width: 460, OkText: "删除", CancelText: "取消",
 	}, func() {
 		mui.Column(c).Gap(spaceLG).Children(func() {
@@ -718,12 +720,12 @@ func (u *UI) teamOverviewPageView(c *mui.Context, tk *theme.Tokens) {
 			Title: "团队汇总 · " + team.Name,
 			Actions: func() {
 				if team.LeaderID != 0 {
-					if action.Button(c, "打开 leader 会话", action.ButtonProps{Size: theme.Small}).Clicked() {
+					if kit.Button(c, "打开 leader 会话", action.ButtonProps{Size: theme.Small}).Clicked() {
 						u.teamOverviewPage = false
 						u.openTeamLeaderChat(team)
 					}
 				}
-				if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				if kit.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 					u.teamOverviewPage = false
 				}
 			},
@@ -782,7 +784,7 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 						}
 						mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 							mui.Text(c, meta).FontSize(fontCaption).TextColor(tk.TextTertiary).Grow(1).Basis(0).MinWidth(0)
-							if action.Button(c, "删除", action.ButtonProps{Size: theme.Small}).Clicked() {
+							if kit.Button(c, "删除", action.ButtonProps{Size: theme.Small}).Clicked() {
 								if err := u.App.TeamMemoryForgetByUser(team.ID, r.ID); err != nil {
 									feedback.ShowToast(c, feedback.ToastProps{Title: "删除记忆失败", Description: err.Error(), Type: feedback.ToastError})
 								} else {
@@ -819,46 +821,60 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 			"共享插件：" + boolLabel(team.SharePlugins),
 			"成员数：" + strconv.Itoa(len(team.Members)),
 		}
-		mui.Column(c).Gap(spaceMD).Children(func() {
-			for _, line := range rows {
-				mui.Text(c, line).FontSize(12).TextColor(tk.Text)
-			}
-			if len(team.Members) > 0 {
-				mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Margin(spaceLG, 0, 0, 0).Children(func() {
-					mui.Text(c, "成员").FontSize(12).FontWeight(600).TextColor(tk.Text)
-					mui.Spacer(c)
-					// 空组的「创建组员」在下面的空态里，这里只给已有成员的组补人入口。
-					if len(team.Members) < app.MaxTeamMembers {
-						if action.Button(c, "创建组员", action.ButtonProps{Size: theme.Small}).Clicked() {
-							u.openTeamMemberDialog(c, team)
-						}
-					}
-				})
-			}
+		mui.Column(c).Gap(space2XL).Children(func() {
+			// 概览信息收进一张暖色描边卡片:每行前用赤陶小圆点作视觉锚,
+			// 文案本身保持不变(路径等长文本仍在一行里完整呈现)。
+			mui.Column(c).Gap(design.SpaceXL).Padding(design.Space20).Radius(design.RadiusCard).
+				Background(tk.BgContainer).Border(1, tk.BorderSecondary).Children(func() {
+				for _, line := range rows {
+					mui.Row(c).Gap(design.Space10).AlignItems(mui.Start).Children(func() {
+						mui.Box(c).Size(5, 5).Shrink(0).Radius(2.5).Margin(design.SpaceLG, 0, 0, 0).Background(tk.Primary)
+						mui.Text(c, line).FontSize(fontLabel).LineHeight(1.5).TextColor(tk.Text)
+					})
+				}
+			})
 			if len(team.Members) == 0 {
 				emptyState(c, emptyStateProps{
 					Icon: lucide.Bot(), Title: "还没有组员",
 					Description: "先建组、再建组员：创建后的组员自动加入这个项目组，第一个组员会成为 leader。",
 					Action: func() {
-						if action.Button(c, "创建组员", action.ButtonProps{Variant: action.Primary, Size: theme.Small}).Clicked() {
+						if kit.Button(c, "创建组员", action.ButtonProps{Variant: action.Primary, Size: theme.Small}).Clicked() {
 							u.openTeamMemberDialog(c, team)
 						}
 					},
 				})
 				return
 			}
-			for _, m := range team.Members {
-				b := u.App.BotByID(m.BotID)
-				if b == nil {
-					continue
+			memberCard := mui.Column(c).Gap(design.SpaceXL).Padding(design.Space20).Radius(design.RadiusCard).
+				Background(tk.BgContainer).Border(1, tk.BorderSecondary)
+			memberCard.Children(func() {
+				mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+					mui.Icon(c, lucide.Users()).FontSize(15).TextColor(tk.Primary)
+					mui.Text(c, "成员").FontSize(fontLabel).FontWeight(600).TextColor(tk.Text)
+					mui.Spacer(c)
+					// 空组的「创建组员」在下面的空态里，这里只给已有成员的组补人入口。
+					if len(team.Members) < app.MaxTeamMembers {
+						if kit.Button(c, "创建组员", action.ButtonProps{Size: theme.Small}).Clicked() {
+							u.openTeamMemberDialog(c, team)
+						}
+					}
+				})
+				for _, m := range team.Members {
+					b := u.App.BotByID(m.BotID)
+					if b == nil {
+						continue
+					}
+					role := "成员"
+					if m.BotID == team.LeaderID {
+						role = "leader"
+					}
+					mui.Row(c).Gap(design.SpaceLG).AlignItems(mui.Center).Children(func() {
+						tonedIcon(c, tk, botGlyphSVG(b.Icon), 24)
+						mui.Text(c, "· "+b.Name+"（"+role+"）"+workspaceSuffix(u.App.EffectiveWorkspace(b))).
+							FontSize(fontLabel).TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
+					})
 				}
-				role := "成员"
-				if m.BotID == team.LeaderID {
-					role = "leader"
-				}
-				mui.Text(c, "· "+b.Name+"（"+role+"）"+workspaceSuffix(u.App.EffectiveWorkspace(b))).
-					FontSize(fontCaption).TextColor(tk.TextSecondary)
-			}
+			})
 			if len(team.Members) >= app.MaxTeamMembers {
 				mui.Text(c, "成员已达上限 "+strconv.Itoa(app.MaxTeamMembers)+" 个；先把不用的成员移出再加。").
 					FontSize(fontCaption).TextColor(tk.TextTertiary)
@@ -893,7 +909,7 @@ func (u *UI) taskLockedBar(c *mui.Context, s *app.Session, tk *theme.Tokens) {
 				}).SingleLine()
 			})
 			if s.TeamID != 0 {
-				if action.Button(c, "任务板", action.ButtonProps{Size: theme.Small}).Clicked() {
+				if kit.Button(c, "任务板", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.teamBoardID = s.TeamID
 					u.teamBoardUp = true
 				}

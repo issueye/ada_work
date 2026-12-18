@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"image/color"
 	"testing"
 
 	mui "github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 )
 
 // TestBotDialogsShareFieldRowStyle 守住新建与编辑机器人弹窗的统一风格：
@@ -30,7 +32,6 @@ func TestBotDialogsShareFieldRowStyle(t *testing.T) {
 	for _, want := range []string{
 		"侧栏和对话里都用这个名字",
 		"机器人进程在这个目录里启动，也是它的工作区",
-		"创建后会立即出现在左侧栏",
 		"角色模板",
 		"挑一个起点快速填入名称、提示词与权限",
 	} {
@@ -52,7 +53,8 @@ func TestBotDialogsShareFieldRowStyle(t *testing.T) {
 	}
 	for _, want := range []string{
 		"侧栏和对话里都用这个名字",
-		"改名与图标立即生效；工作目录、权限、模型或环境变量改动会重启该机器人的进程；系统提示词在下一次进程启动时生效。",
+		"机器人进程在这个目录里启动，也是它的工作区",
+		"决定它能改哪些文件、能不能执行命令",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("编辑机器人弹窗缺少常驻说明 %q: %v", want, tt.Texts())
@@ -123,6 +125,7 @@ func TestTeamDialogsShareFieldRowStyle(t *testing.T) {
 
 // TestLeftPanesUsePageBackground 守住左右布局的左侧导航不再铺灰色容器：
 // 常规设置、供应商页和机器人弹窗的左侧空白处，像素应与右侧/弹窗底色相同。
+// Onevra 主题下这些容器面是暖白 Surface(#fefefd)，不是旧的冷白 #ffffff。
 func TestLeftPanesUsePageBackground(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Workspace: t.TempDir()}
@@ -139,8 +142,10 @@ func TestLeftPanesUsePageBackground(t *testing.T) {
 	img := tt.Image()
 	left := img.RGBAAt(330, 620)
 	right := img.RGBAAt(850, 620)
-	if left.R != 255 || left.G != 255 || left.B != 255 || left != right {
-		t.Fatalf("常规设置左栏应透出白色底: left=%v right=%v", left, right)
+	surface := design.Config().Tokens(false).BgContainer
+	warm := color.RGBA{surface.R, surface.G, surface.B, 255}
+	if left != warm || left != right {
+		t.Fatalf("常规设置左栏应透出 Onevra 暖白容器底 %v: left=%v right=%v", warm, left, right)
 	}
 
 	u.openProviderSettings()
@@ -149,15 +154,16 @@ func TestLeftPanesUsePageBackground(t *testing.T) {
 	img = tt.Image()
 	left = img.RGBAAt(330, 500)
 	right = img.RGBAAt(1000, 500)
-	if left.R != 255 || left.G != 255 || left.B != 255 || left != right {
-		t.Fatalf("供应商页左栏应透出白色底: left=%v right=%v", left, right)
+	if left != warm || left != right {
+		t.Fatalf("供应商页左栏应透出 Onevra 暖白容器底 %v: left=%v right=%v", warm, left, right)
 	}
 
 	u.openBotDialog()
 	dialogFrame(tt)
 	img = tt.Image()
 	left = img.RGBAAt(200, 560)
-	if left.R != 255 || left.G != 255 || left.B != 255 {
-		t.Fatalf("机器人弹窗左栏应透出弹窗底色: got=%v", left)
+	// Onevra Dialog 的暖色玻璃面比容器面略亮；关键是三个通道都偏暖且不再发冷蓝。
+	if left.R < left.G || left.G < left.B || left.R < 245 {
+		t.Fatalf("机器人弹窗左栏应透出 Onevra 暖色玻璃底: got=%v", left)
 	}
 }

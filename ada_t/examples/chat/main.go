@@ -187,7 +187,7 @@ func main() {
 	}
 
 	if err := app.Window(adat.WindowOptions{
-		Title:           "Ada Chat",
+		Title:           "A哒",
 		Width:           760,
 		Height:          540,
 		BackgroundColor: "#10151d", // 与消息区同色,标题/输入区不再露白底

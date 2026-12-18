@@ -11,13 +11,13 @@ import (
 // WindowOptions 是打开窗口时的参数：尺寸、自绘标题栏和画这一页的视图。
 func WindowOptions(v *UI) mygo.WindowOptions {
 	o := mygo.WindowOptions{
-		Title:           "Ada Chat",
+		Title:           "A哒",
 		Width:           1180,
 		Height:          780,
 		MinWidth:        920,
 		MinHeight:       560,
 		StateKey:        "ada-chat-main",
-		BackgroundColor: "light-dark(#f8f8f8, #0b0b0c)",
+		BackgroundColor: "light-dark(#fcfbf9, #211f1c)",
 		Content:         mui.View(v.Root),
 	}
 	if runtime.GOOS == "windows" {

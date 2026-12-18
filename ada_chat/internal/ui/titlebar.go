@@ -11,6 +11,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/design"
+	"ada_chat/internal/ui/kit"
 )
 
 func small(title string) action.ActionIconProps {
@@ -23,6 +24,7 @@ func small(title string) action.ActionIconProps {
 // 非客户区边框，也因此没有系统标题栏按钮，三枚按钮由这里自己画。
 // macOS/Linux 仍用 TitleBarHidden，系统按钮保留。
 func (u *UI) titleBar(c *mui.Context) {
+	tk := theme.TokensOf(c)
 	bar := c.TitleBar()
 	height := float32(TitleBarHeight)
 	if bar.Height > 0 {
@@ -50,20 +52,20 @@ func (u *UI) titleBar(c *mui.Context) {
 			if !u.sidebarOpen {
 				icon, title = lucide.PanelLeftOpen(), "展开侧栏"
 			}
-			if action.ActionIcon(c, icon, small(title)).Clicked() {
+			if kit.ActionIcon(c, icon, small(title)).Clicked() {
 				u.sidebarOpen = !u.sidebarOpen
 			}
 
 			// 标题栏不再放头像:窗口左上角只保留「名字 + 本地」,减少一枚
 			// 与窗口图标重复的装饰图标,也让标题与侧栏的层级关系更简单。
 			mui.Row(c).Margin(0, 0, 0, space10).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-				mui.Text(c, "Ada Chat").FontSize(13).FontWeight(600).SingleLine()
-				display.Tag(c, "本地", display.TagProps{Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small})
+				mui.Text(c, "A哒").FontSize(14).FontWeight(600).TextColor(tk.Text).SingleLine()
+				kit.Tag(c, "本地", display.TagProps{Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small})
 			})
 
 			mui.Spacer(c)
 
-			if action.ActionIcon(c, lucide.SlidersHorizontal(), small("设置 (Ctrl+,)")).Clicked() {
+			if kit.ActionIcon(c, lucide.SlidersHorizontal(), small("设置 (Ctrl+,)")).Clicked() {
 				u.openSettings()
 			}
 		})
@@ -79,7 +81,10 @@ func (u *UI) titleBar(c *mui.Context) {
 func (u *UI) windowControls(c *mui.Context, height float32) {
 	tk := theme.TokensOf(c)
 	control := func(label string, icon *mui.SVG, close bool, fn func()) {
-		b := mui.ButtonBase(c).Width(46).Height(height).Radius(0).
+		// Onevra Shell 的 Windows 标题栏按钮:圆角工具条面,悬停时浮起;
+		// 关闭仍是红色,但只染按钮本身,不再铺满整条高度。
+		b := mui.ButtonBase(c).Width(36).Height(28).Radius(tk.BorderRadius).
+			Margin(0, 2, 0, 2).
 			Label(label).FocusRing(false).Cursor(mui.CursorPointer)
 		hovered, pressed := b.Hovered(), b.Pressed()
 		if hovered || pressed {
@@ -106,7 +111,7 @@ func (u *UI) windowControls(c *mui.Context, height float32) {
 			fn()
 		}
 	}
-	controls := mui.Row(c).Height(height).AlignItems(mui.Center)
+	controls := mui.Row(c).Height(height).Padding(0, 8, 0, 2).AlignItems(mui.Center)
 	controls.Children(func() {
 		if u.win != nil {
 			control("最小化", lucide.Minus(), false, func() { u.win.Minimize() })

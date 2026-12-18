@@ -1,5 +1,5 @@
 @echo off
-rem 构建 Ada Chat：生成 bin\ada_chat.exe。
+rem 构建 A哒：生成 bin\ada_chat.exe。
 rem 发布参数与 MyGo 官方一致：-trimpath、去掉 inspector、生产标记、Windows GUI 子系统。
 rem 用法：build.bat        构建并在双击运行时暂停
 rem       build.bat -q     构建后直接返回（终端、CI 用）

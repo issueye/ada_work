@@ -12,6 +12,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 // headerChip 是标题行/元信息行里的一个灰色小标签。
@@ -67,7 +68,7 @@ func headerChipTag(c *mui.Context, chip headerChip) {
 	if color == "" {
 		color = display.TagGray
 	}
-	tag := display.Tag(c, chip.Label, display.TagProps{
+	tag := kit.Tag(c, chip.Label, display.TagProps{
 		Variant: display.TagBorderless, Color: color, Size: theme.Small, Icon: chip.Icon,
 	})
 	if chip.Tip != "" {

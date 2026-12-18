@@ -17,7 +17,9 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"ada_chat/internal/design"
 	"ada_chat/internal/memory"
+	"ada_chat/internal/ui/kit"
 )
 
 // memoryViewLimit 是页面最多渲染多少条:再多也没人一屏屏看,先用搜索缩小。
@@ -114,10 +116,10 @@ func (u *UI) memoryHeader(c *mui.Context, tk *theme.Tokens) {
 		Title: "记忆",
 		Meta:  fmt.Sprintf("%d 条 · %s · 所有会话共享", stats.Total, memBytes(stats.Bytes)),
 		Actions: func() {
-			if action.Button(c, "刷新", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if kit.Button(c, "刷新", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.loadMemories()
 			}
-			if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+			if kit.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 				u.memoryPage = false
 			}
 		},
@@ -144,11 +146,11 @@ func (u *UI) memoryHeader(c *mui.Context, tk *theme.Tokens) {
 
 // memoryRow 画一条记忆:作用域、重要度、标签、时间、正文与删除入口。
 func (u *UI) memoryRow(c *mui.Context, tk *theme.Tokens, rec memory.Record) {
-	card := mui.Column(c).FillWidth().Gap(spaceMD).Padding(spaceXL, space10, spaceXL, space10).
-		Radius(tk.BorderRadiusSM).Background(tk.BgContainer)
+	card := mui.Column(c).FillWidth().Gap(spaceLG).Padding(spaceXL, space2XL).
+		Radius(design.RadiusCard).Background(tk.BgContainer).Border(1, tk.BorderSecondary)
 	card.Children(func() {
 		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, string(rec.Scope)).FontSize(fontCaption).FontWeight(600).TextColor(tk.TextSecondary)
+			mui.Text(c, string(rec.Scope)).FontSize(fontCaption).FontWeight(600).TextColor(tk.Primary)
 			if rec.Importance > 0 {
 				mui.Text(c, fmt.Sprintf("重要度 %d", rec.Importance)).FontSize(fontCaption).TextColor(tk.TextTertiary)
 			}
@@ -157,12 +159,12 @@ func (u *UI) memoryRow(c *mui.Context, tk *theme.Tokens, rec memory.Record) {
 			}
 			mui.Spacer(c)
 			mui.Text(c, rec.UpdatedAt.Local().Format("01-02 15:04")).FontSize(fontCaption).TextColor(tk.TextTertiary)
-			if action.ActionIcon(c, lucide.Trash2(), small("删除这条记忆")).Clicked() {
+			if kit.ActionIcon(c, lucide.Trash2(), small("删除这条记忆")).Clicked() {
 				u.memDeleteID = rec.ID
 				u.memDeleteUp = true
 			}
 		})
-		mui.Text(c, rec.Text).FontSize(13).TextColor(tk.Text)
+		mui.Text(c, rec.Text).FontSize(13).LineHeight(1.55).TextColor(tk.Text)
 	})
 }
 
@@ -184,7 +186,7 @@ func (u *UI) memoryDeleteDialog(c *mui.Context) {
 		return
 	}
 	tk := theme.TokensOf(c)
-	ok := feedback.Modal(c, &u.memDeleteUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.memDeleteUp, feedback.ModalProps{
 		Title: "删除这条记忆?", Width: 420, OkText: "删除", CancelText: "取消",
 	}, func() {
 		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {

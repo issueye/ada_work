@@ -1,0 +1,163 @@
+// Package kit 是宿主接入 Onevra 组件的薄适配层。
+//
+// ada_chat 的页面布局、业务状态和事件仍由 internal/ui 自己拥有;这里只把
+// 重复出现的原子控件(按钮、图标按钮、徽章、模态框)换成 Onevra 的实现。
+// 参数类型沿用宿主原先使用的描述结构,调用点可以逐个迁移而不用改动业务逻辑。
+// 颜色、圆角、材质全部来自 Onevra 组件读取的当前帧主题,不在这里另藏一套色值。
+package kit
+
+import (
+	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/action"
+	"github.com/lobehub/lobe-mygo/pkg/display"
+	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
+	"github.com/oneo-me/onevra/source/icons/lucide"
+
+	"ada_chat/internal/design"
+)
+
+// ButtonVariant 别名让调用方继续使用原有按钮语义。
+type ButtonVariant = action.ButtonVariant
+
+const (
+	ButtonDefault = action.Default
+	ButtonPrimary = action.Primary
+	ButtonDashed  = action.Dashed
+	ButtonFilled  = action.Filled
+	ButtonText    = action.Text
+	ButtonLink    = action.Link
+)
+
+// ButtonProps 与宿主原有按钮描述兼容。
+type ButtonProps = action.ButtonProps
+
+// Button 创建 Onevra 按钮。Primary 是赤陶实心主操作;Default/Filled 使用
+// 描边或柔和填充的次级操作;Text/Link 是无底色的安静操作。Onevra 只有一档
+// 标准尺寸,Small 在保持相同圆角、颜色与字重的前提下收紧高度和内边距,
+// 让密集的表单/工具栏行仍能保持节奏。
+func Button(c *mui.Context, label string, p action.ButtonProps) mui.Element {
+	variant := components.ButtonOutline
+	switch p.Variant {
+	case action.Primary:
+		variant = components.ButtonPrimary
+	case action.Filled:
+		variant = components.ButtonSecondary
+	case action.Text:
+		variant = components.ButtonGhost
+	case action.Link:
+		variant = components.ButtonLink
+	case action.Dashed:
+		variant = components.ButtonOutline
+	}
+	b := components.Button(c, label, variant)
+	if p.Size == theme.Small && p.Variant != action.Link {
+		b.Height(28).PaddingX(10).Gap(4)
+	}
+	return b
+}
+
+// ActionIconProps 与宿主原有图标按钮描述兼容。
+type ActionIconProps = action.ActionIconProps
+
+// ActionIcon 创建 Onevra 图标按钮(自带无障碍标签与玻璃质感提示)。
+// 小尺寸映射到 Onevra 的紧凑图标按钮;其余用标准图标按钮。
+func ActionIcon(c *mui.Context, icon *mui.SVG, p action.ActionIconProps) mui.Element {
+	style := components.IconButtonPlain
+	if p.Size == theme.Small && p.BlockSize <= 0 && p.GlyphSize <= 0 {
+		style = components.IconButtonCompact
+	}
+	b := components.IconButton(c, icon, p.Title, style)
+	if p.Active {
+		b.Background(c.Theme().SurfacePressed)
+	}
+	if p.Danger {
+		b.TextColor(c.Theme().Danger)
+	}
+	return b
+}
+
+// TagProps 沿用宿主标签描述;Onevra Badge 只保留 tone/icon,其余字段作为
+// 兼容输入被忽略。
+type TagProps = display.TagProps
+
+// Tag 把宿主的语义标签映射到 Onevra Badge 的五种色调。
+func Tag(c *mui.Context, label string, p display.TagProps) mui.Element {
+	tone := components.BadgeNeutral
+	switch p.Color {
+	case display.TagError, display.TagRed, display.TagMagenta, display.TagVolcano:
+		tone = components.BadgeDanger
+	case display.TagWarning, display.TagGold, display.TagOrange, display.TagYellow:
+		tone = components.BadgeWarning
+	case display.TagSuccess, display.TagGreen, display.TagLime:
+		tone = components.BadgeSuccess
+	case display.TagInfo, display.TagProcessing, display.TagBlue, display.TagGeekblue, display.TagCyan, display.TagPurple:
+		tone = components.BadgeAccent
+	}
+	return components.Badge(c, label, components.BadgeOptions{Tone: tone, Icon: p.Icon})
+}
+
+// ModalProps 沿用宿主原有模态框描述。
+type ModalProps = feedback.ModalProps
+
+// Modal 使用 Onevra Dialog + Button + IconButton 绘制模态面板。
+//
+// 保留调用约定:*open 为真时构建;取消、右上角关闭、Esc 与点击遮罩由 Onevra
+// Dialog 自己把 *open 置为 false;确认按钮点击当帧返回 true,由调用方决定何时
+// 把 *open 置为 false(例如校验失败时保持打开)。面板的玻璃材质、暖色描边、
+// 16 DIP 圆角、阴影与入场/退场动效都来自 Onevra 组件。
+func Modal(c *mui.Context, open *bool, p feedback.ModalProps, content func()) bool {
+	if open == nil {
+		return false
+	}
+	width := p.Width
+	if width <= 0 {
+		width = 520
+	}
+	title := p.Title
+	if title == "" {
+		title = "对话框"
+	}
+	ok := false
+	components.Dialog(c, open, components.DialogOptions{Label: title}, func(panel mui.Element) {
+		if p.Width > 0 {
+			panel.Width(width)
+		}
+		// 标题行:左侧标题,右侧是真正的 Onevra 图标按钮。
+		mui.Row(c).FillWidth().AlignItems(mui.Center).Gap(design.Space2XL).Shrink(0).Children(func() {
+			if p.Title != "" {
+				components.Text(c, p.Title).Bold().SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			} else {
+				mui.Spacer(c)
+			}
+			if components.IconButton(c, lucide.X(), "关闭", components.IconButtonCompact).Clicked() {
+				*open = false
+			}
+		})
+		// 正文:较长内容在面板内部滚动,标题和底部操作始终可见。
+		mui.Scroll(c).Shrink(1).Children(func() {
+			mui.Column(c).Children(content)
+		})
+		if !p.NoFooter {
+			cancel := p.CancelText
+			if cancel == "" {
+				cancel = "取消"
+			}
+			confirm := p.OkText
+			if confirm == "" {
+				confirm = "确定"
+			}
+			mui.Row(c).FillWidth().Wrap().Justify(mui.End).AlignItems(mui.Center).
+				Gap(design.SpaceLG).Shrink(0).Children(func() {
+				if components.Button(c, cancel, components.ButtonOutline).Clicked() {
+					*open = false
+				}
+				if components.Button(c, confirm, components.ButtonPrimary).Clicked() {
+					ok = true
+				}
+			})
+		}
+	})
+	return ok
+}

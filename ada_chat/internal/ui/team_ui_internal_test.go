@@ -10,6 +10,7 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 )
 
 func teamShot(t *testing.T, tt *mui.Tester, name string) {
@@ -115,8 +116,10 @@ func TestCreateTeamWithoutBotsThenCreateMember(t *testing.T) {
 	}
 	tt.Frame()
 	// 先播退场动画，再打开团队页：同一帧切换会让新弹窗看起来像闪出来。
-	if _, ok := tt.Find("创建"); !ok {
-		t.Fatal("创建项目组后应保留退场动画")
+	// Onevra Dialog 退场时由 MyGo 缓存上一帧的绘制内容做淡出，语义树立即收起；
+	// 这里用是否仍请求帧判断动画在播，下一页仍须等动画结束后再打开。
+	if !tt.FramePending() {
+		t.Fatal("创建项目组后应播放退场动画")
 	}
 	tt.Advance(50 * time.Millisecond)
 	tt.Frame()
@@ -209,9 +212,10 @@ func TestTeamDialogClosesWithTransition(t *testing.T) {
 		t.Fatal("关闭项目组弹窗应播放退场动画，而不是直接消失")
 	}
 	tt.Advance(16 * time.Millisecond)
-	// 标题「新建项目组」与侧栏的 + 按钮同名，用只有弹窗里才有的「创建」按钮判断在不在。
-	if _, ok := tt.Find("创建"); !ok {
-		t.Fatal("退场动画期间弹窗应该还在")
+	// Onevra Dialog 的退场淡出由 MyGo 保留的绘制快照完成，语义树此时已收起；
+	// 动画期间仍应持续请求帧，并且不能立刻消失到没有任何退场。
+	if !tt.FramePending() {
+		t.Fatal("退场动画期间应该持续请求帧")
 	}
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
@@ -594,8 +598,9 @@ func TestTeamOverviewShowsHome(t *testing.T) {
 	}
 }
 
-// TestTeamOverviewUsesWhitePanel 守住项目组汇总主区的白色容器底:它直接占主区、
-// 没有对话卡那层 Background(BgContainer),曾经露出页面的 BgLayout 浅灰。
+// TestTeamOverviewUsesWhitePanel 守住项目组汇总主区的容器底:它直接占主区、
+// 没有对话卡那层 Background(BgContainer),曾经露出页面的 BgLayout。Onevra
+// 主题下这个容器面是暖白 Surface(#fefefd),与页面暖白底仍可区分。
 func TestTeamOverviewUsesWhitePanel(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}}
@@ -615,7 +620,8 @@ func TestTeamOverviewUsesWhitePanel(t *testing.T) {
 	img := tt.Image()
 	// 取右下角空白处;这一块没有任何文字/卡片,能直接看出页面底是白还是 BgLayout 浅灰。
 	c := img.RGBAAt(img.Bounds().Dx()-40, img.Bounds().Dy()-40)
-	if c.R != 255 || c.G != 255 || c.B != 255 {
-		t.Fatalf("团队汇总主区应为白色容器底, got rgb(%d,%d,%d)", c.R, c.G, c.B)
+	surface := design.Config().Tokens(false).BgContainer
+	if c.R != surface.R || c.G != surface.G || c.B != surface.B {
+		t.Fatalf("团队汇总主区应为 Onevra 暖白容器底 (#%02x%02x%02x), got rgb(%d,%d,%d)", surface.R, surface.G, surface.B, c.R, c.G, c.B)
 	}
 }

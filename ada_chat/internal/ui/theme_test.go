@@ -34,6 +34,9 @@ func TestThemeToggle(t *testing.T) {
 	if a.Prefs.Theme != "dark" {
 		t.Fatalf("第一次切换应写入 dark: %q", a.Prefs.Theme)
 	}
+	// 让颜色过渡播完再截图/检查,避免拍到浅色到暖炭色的中间帧。
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
 	shot(t, tt, "theme-dark.png")
 
 	if err := tt.Click("明暗切换"); err != nil {
@@ -43,6 +46,8 @@ func TestThemeToggle(t *testing.T) {
 	if a.Prefs.Theme != "light" {
 		t.Fatalf("第二次切换应写回 light: %q", a.Prefs.Theme)
 	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
 	shot(t, tt, "theme-light.png")
 }
 
@@ -94,6 +99,8 @@ func TestAccentSelectionAppliesAndPersists(t *testing.T) {
 	// 暗色 + 紫罗兰。
 	a.Prefs.Theme = "dark"
 	a.Prefs.Accent = "violet"
+	tt.Frame()
+	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
 	shot(t, tt, "accent-violet-dark.png")
 }

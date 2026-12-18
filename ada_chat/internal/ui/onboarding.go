@@ -15,12 +15,15 @@ import (
 	"path/filepath"
 	"strings"
 
+	"ada_chat/internal/design"
+	"ada_chat/internal/ui/kit"
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 )
 
 // onboardSteps 是引导的总步数(数据与目录 / Agent / 供应商 / 确认)。
@@ -74,18 +77,39 @@ var onboardTitles = [onboardSteps]string{
 
 // onboardingPage 画整页引导:标题 + 当前这一步 + 底部动作。
 func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
-	// 整页只有一张卡片:没有内容可看时,把注意力收在一处,不让空白区域分散它。
-	// 外面套一层滚动:小窗口(768 高)放不下整张卡片时,底部按钮仍要能滚出来。
+	// Onevra 风格的欢迎/设置向导:暖白玻璃卡片浮在暖色页面上,顶部是赤陶
+	// 色标记与标题,中间是真正的 Onevra Stepper 进度条,底部是当前步骤表单。
+	// 外面套一层滚动:小窗口放不下整张卡片时,底部按钮仍要能滚出来。
 	mui.Scroll(c).Fill().Children(func() {
-		mui.Column(c).FillWidth().AlignItems(mui.Center).Padding(space3XL).Children(func() {
-			mui.Column(c).MaxWidth(720).FillWidth().Gap(space2XL).Padding(space4XL).
-				Radius(tk.BorderRadiusLG).Background(tk.BgContainer).Children(func() {
-				display.Text(c, "欢迎使用 Ada Chat", display.TextProps{Heading: 2})
-				mui.Text(c, "分四步把环境配好，之后都能在设置里改。目录留空会跟随默认。").
-					FontSize(12).TextColor(tk.TextSecondary)
-				// 进度:第几步、用什么标题,比一排小圆点更好读。
-				mui.Text(c, fmt.Sprintf("第 %d 步,共 %d 步 · %s", u.onboardStep+1, onboardSteps, onboardTitles[u.onboardStep])).
-					FontSize(12).TextColor(tk.TextSecondary)
+		mui.Column(c).FillWidth().AlignItems(mui.Center).Padding(space3XL, space2XL).Children(func() {
+			card := mui.Column(c).MaxWidth(780).FillWidth().Gap(space2XL).Padding(space4XL).
+				Radius(20).Background(tk.BgContainer).Border(1, tk.Border)
+			card.Shadow(0, design.SpaceXL, design.Space4XL, -8, mui.RGBA(84, 54, 30, 0.12))
+			card.Children(func() {
+				mui.Row(c).Gap(spaceXL).AlignItems(mui.Center).Children(func() {
+					mui.Row(c).Size(48, 48).Shrink(0).Radius(design.RadiusCard).Center().
+						Background(tk.Primary).Shadow(0, design.SpaceSM, design.Space2XL, -4, tk.Primary.Alpha(0.42)).
+						Children(func() {
+							mui.Icon(c, lucide.Sparkles()).FontSize(24).TextColor(tk.PrimaryForeground)
+						})
+					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceXS).Children(func() {
+						mui.Text(c, "欢迎使用 A哒").FontSize(24).FontWeight(700).LineHeight(1.25).TextColor(tk.Text)
+						mui.Text(c, "分四步把环境配好，之后都能在设置里改。目录留空会跟随默认。").
+							FontSize(13).LineHeight(1.5).TextColor(tk.TextSecondary)
+					})
+				})
+				// 真正的 Onevra Stepper + 保留原有可读进度文案(对读屏与测试都友好)。
+				mui.Column(c).Gap(spaceLG).Padding(space2XL, space2XL, space2XL, space2XL).
+					Radius(design.RadiusCard).Background(tk.FillQuaternary).Border(1, tk.BorderSecondary).
+					Children(func() {
+						steps := make([]components.StepperStep, onboardSteps)
+						for i, title := range onboardTitles {
+							steps[i] = components.StepperStep{Label: title}
+						}
+						components.Stepper(c, steps, u.onboardStep, components.StepperOptions{Label: "设置向导进度"})
+						mui.Text(c, fmt.Sprintf("第 %d 步,共 %d 步 · %s", u.onboardStep+1, onboardSteps, onboardTitles[u.onboardStep])).
+							FontSize(fontCaption).TextColor(tk.TextSecondary)
+					})
 				switch u.onboardStep {
 				case 0:
 					u.onboardBase(c, tk)
@@ -97,7 +121,7 @@ func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
 					u.onboardSummary(c, tk)
 				}
 				if u.onboardErr != "" {
-					mui.Text(c, u.onboardErr).FontSize(12).TextColor(tk.Error)
+					mui.Text(c, u.onboardErr).FontSize(fontCaption).TextColor(tk.Error)
 				}
 				u.onboardFooter(c)
 			})
@@ -108,21 +132,21 @@ func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
 // onboardFooter 画底部动作:稍后再说、上一步、下一步(最后一步是完成)。
 func (u *UI) onboardFooter(c *mui.Context) {
 	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Margin(0, spaceSM, 0, 0).Children(func() {
-		if action.Button(c, "稍后再说", action.ButtonProps{Variant: action.Text}).Clicked() {
+		if kit.Button(c, "稍后再说", action.ButtonProps{Variant: action.Text}).Clicked() {
 			u.skipOnboarding(c)
 		}
 		mui.Spacer(c)
 		if u.onboardStep > 0 {
-			if action.Button(c, "上一步", action.ButtonProps{}).Clicked() {
+			if kit.Button(c, "上一步", action.ButtonProps{}).Clicked() {
 				u.onboardStep--
 				u.onboardErr = ""
 			}
 		}
 		if u.onboardStep < onboardSteps-1 {
-			if action.Button(c, "下一步", action.ButtonProps{Variant: action.Primary}).Clicked() {
+			if kit.Button(c, "下一步", action.ButtonProps{Variant: action.Primary}).Clicked() {
 				u.onboardAdvance(c)
 			}
-		} else if action.Button(c, "完成，开始使用", action.ButtonProps{Variant: action.Primary}).Clicked() {
+		} else if kit.Button(c, "完成，开始使用", action.ButtonProps{Variant: action.Primary}).Clicked() {
 			u.finishOnboarding(c)
 		}
 	})

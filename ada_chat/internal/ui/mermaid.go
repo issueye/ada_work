@@ -98,7 +98,7 @@ func markdownView(c *mui.Context, src string, p markdown.MarkdownProps) {
 			mermaidDiagram(c, segs[0].mermaid)
 			return
 		}
-		markdown.Markdown(c, src, p)
+		renderMarkdown(c, src, p)
 		return
 	}
 	mui.Column(c).AlignSelf(mui.Stretch).Gap(spaceLG).Children(func() {
@@ -108,7 +108,7 @@ func markdownView(c *mui.Context, src string, p markdown.MarkdownProps) {
 				continue
 			}
 			if strings.TrimSpace(seg.text) != "" {
-				markdown.Markdown(c, seg.text, p)
+				renderMarkdown(c, seg.text, p)
 			}
 		}
 	})

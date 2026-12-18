@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
+	onevra "github.com/oneo-me/onevra/source/theme"
 )
 
 // contrast 是 WCAG 2.x 的相对亮度对比度。
@@ -120,4 +121,75 @@ func hexOf(c ui.Color) string {
 	const digits = "0123456789abcdef"
 	b := []byte{'#', digits[c.R>>4], digits[c.R&15], digits[c.G>>4], digits[c.G&15], digits[c.B>>4], digits[c.B&15]}
 	return string(b)
+}
+
+// TestOnevraIsTheDefaultAppearance 守住这次 UI 改造的基线:
+// 默认主色、明暗结构色、原生主题和插件扁平令牌都来自 Onevra 调色板,
+// 而不是旧的冷灰 + 墨黑按钮。语义 success 允许为 AA 文字对比度在原色相上压深。
+func TestOnevraIsTheDefaultAppearance(t *testing.T) {
+	if DefaultAccent != "terracotta" || AccentLabel(DefaultAccent) != "赤陶" {
+		t.Fatalf("默认主色应为 Onevra 赤陶, got %q / %q", DefaultAccent, AccentLabel(DefaultAccent))
+	}
+	// 老版本持久化的 ink 不再保留成第二套冷黑主题,自然迁移到 Onevra 默认外观。
+	if got := NormalizeAccent("ink"); got != DefaultAccent {
+		t.Fatalf("legacy ink accent normalized to %q, want %q", got, DefaultAccent)
+	}
+	if got := NormalizeAccent(""); got != DefaultAccent {
+		t.Fatalf("empty accent normalized to %q", got)
+	}
+	for _, dark := range []bool{false, true} {
+		palette := onevra.Palette(dark)
+		tk := Config().Tokens(dark)
+		checks := []struct {
+			name string
+			got  ui.Color
+			want ui.Color
+		}{
+			{"background", tk.BgLayout, palette.Background},
+			{"surface", tk.BgContainer, palette.Surface},
+			{"selected fill", tk.FillTertiary, palette.SurfaceHover},
+			{"pressed fill", tk.Fill, palette.SurfacePressed},
+			{"border", tk.Border, palette.Border},
+			{"text", tk.Text, palette.Text},
+			{"muted text", tk.TextSecondary, palette.TextMuted},
+			{"accent", tk.Primary, palette.Accent},
+			{"accent hover", tk.PrimaryHover, palette.AccentHover},
+			{"accent pressed", tk.PrimaryActive, palette.AccentPressed},
+			{"accent ink", tk.PrimaryForeground, palette.AccentText},
+			{"danger", tk.Error, palette.Danger},
+			{"warning", tk.Warning, palette.Warning},
+		}
+		if dark {
+			checks = append(checks, struct {
+				name string
+				got  ui.Color
+				want ui.Color
+			}{"success", tk.Success, palette.Success})
+		}
+		for _, c := range checks {
+			if c.got != c.want {
+				t.Errorf("dark=%v %s = %s, want Onevra palette %s", dark, c.name, hexOf(c.got), hexOf(c.want))
+			}
+		}
+		if tk.Dark != dark {
+			t.Errorf("dark=%v token flag = %v", dark, tk.Dark)
+		}
+		// Onevra 原生主题(实际组件读取的 c.Theme()):强调色、背景、圆角、字号同步,
+		// 这样同一帧里的原生 mui 控件与实际 Onevra 组件不会各画各的。
+		native := Config().Theme(dark)
+		if native.Accent != palette.Accent || native.Background != palette.Background || native.Text != palette.Text {
+			t.Errorf("dark=%v native theme diverged from Onevra palette: %+v", dark, native)
+		}
+		if native.Radius != 8 || native.FontSize != 14 {
+			t.Errorf("dark=%v native radius/font = %v/%v, want Onevra 8/14", dark, native.Radius, native.FontSize)
+		}
+		// info 不再引入独立蓝色:它跟随主色,插件和宿主提示保持同一套暖色语言。
+		if tk.Info != tk.Primary || tk.InfoText != tk.Primary {
+			t.Errorf("dark=%v info tokens should follow accent: info=%s accent=%s", dark, hexOf(tk.Info), hexOf(tk.Primary))
+		}
+		flat := FlatTokens(dark)
+		if flat["accent"] != hexOf(palette.Accent) || flat["bg"] != hexOf(palette.Background) || flat["info"] != hexOf(palette.Accent) {
+			t.Errorf("dark=%v flat tokens not on Onevra palette: accent=%v bg=%v info=%v", dark, flat["accent"], flat["bg"], flat["info"])
+		}
+	}
 }

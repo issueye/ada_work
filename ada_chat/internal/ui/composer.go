@@ -7,6 +7,7 @@ import (
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
 	chatplugins "ada_chat/internal/plugins"
+	"ada_chat/internal/ui/kit"
 	mui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
 	"github.com/lobehub/lobe-mygo/pkg/action"
@@ -103,15 +104,14 @@ func (u *UI) composerUsage(c *mui.Context) {
 }
 
 func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
-	// 浅色:输入区用页面底色做「内凹面」,与白色对话卡分开;
-	// 暗色:输入区本来就比卡片亮一档,继续用 BgElevated。
-	bg, edge := tk.BgLayout, tk.Border
+	// Onevra 输入面:比对话底略亮一档的暖色玻璃面 + 柔和描边 + 大圆角,
+	// 暗色下同样从暖炭底上抬起,不再是冷灰内凹盒。
+	shadow := mui.RGBA(81, 56, 36, 0.06)
 	if tk.Dark {
-		bg = tk.BgElevated
-		edge = tk.FillSecondary
+		shadow = mui.RGBA(0, 0, 0, 0.24)
 	}
-	return mui.Column(c).Radius(design.RadiusCard).Border(1, edge).Background(bg).ZIndex(1).
-		Shadow(0, 1, 2, 0, mui.RGBA(0, 0, 0, 0.03)).Shadow(0, 12, 32, 0, mui.RGBA(0, 0, 0, 0.04)).
+	return mui.Column(c).Radius(design.RadiusDialog).Border(1, tk.Border).Background(tk.BgElevated).ZIndex(1).
+		Shadow(0, 1, 2, 0, tk.Shadow.Alpha(0.35)).Shadow(0, 12, 32, -8, shadow).
 		Children(func() {
 			// 无边框输入区会保留一圈透明的 1 DIP 边框；负外边距把它抵消掉，
 			// 让文字落在卡片 12 DIP 的内边距上。
@@ -157,14 +157,14 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 				mui.Row(c).Gap(spaceXS).AlignItems(mui.Center).Children(func() {
 					u.attachButton(c)
 					if u.App.Busy() {
-						if action.Button(c, "插入上下文", action.ButtonProps{Size: theme.Small}).Clicked() {
+						if kit.Button(c, "插入上下文", action.ButtonProps{Size: theme.Small}).Clicked() {
 							u.contextDraft = ""
 							u.contextErr = ""
 							u.contextUp = true
 						}
 					}
 					u.pluginSlot(c, plugin.SlotComposerAction)
-					display.Tag(c, "本机运行", display.TagProps{
+					kit.Tag(c, "本机运行", display.TagProps{
 						Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small, Icon: lucide.Database(),
 					})
 				})
@@ -182,7 +182,7 @@ func (u *UI) contextDialog(c *mui.Context) {
 		return
 	}
 	tk := theme.TokensOf(c)
-	ok := feedback.Modal(c, &u.contextUp, feedback.ModalProps{
+	ok := kit.Modal(c, &u.contextUp, feedback.ModalProps{
 		Title: "插入上下文", Width: 560, OkText: "插入", CancelText: "取消",
 	}, func() {
 		mui.Column(c).Gap(spaceLG).Children(func() {
@@ -231,7 +231,7 @@ func (u *UI) attachButton(c *mui.Context) {
 	if u.imgPicking {
 		label = "选择中…"
 	}
-	if action.ActionIcon(c, lucide.ImagePlus(), action.ActionIconProps{Size: theme.Small, Title: label}).Clicked() && !u.imgPicking {
+	if kit.ActionIcon(c, lucide.ImagePlus(), action.ActionIconProps{Size: theme.Small, Title: label}).Clicked() && !u.imgPicking {
 		u.pickAndAttach()
 	}
 }
@@ -283,7 +283,7 @@ func (u *UI) queuedMessages(c *mui.Context, tk *theme.Tokens) {
 	if shown > 4 {
 		shown = 4
 	}
-	mui.Column(c).Gap(spaceXS).Padding(spaceLG, spaceXL, spaceLG, spaceXL).Radius(tk.BorderRadiusLG).
+	mui.Column(c).Gap(spaceXS).Padding(spaceLG, spaceXL, spaceLG, spaceXL).Radius(design.RadiusDialog).
 		Background(tk.BgElevated).Border(1, tk.BorderSecondary).
 		Shadow(0, 6, 18, 0, mui.RGBA(0, 0, 0, 0.10)).Children(func() {
 		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
@@ -295,10 +295,10 @@ func (u *UI) queuedMessages(c *mui.Context, tk *theme.Tokens) {
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				mui.Text(c, app.Clip(s.Queue[i], 96)).FontSize(12).TextColor(tk.TextSecondary).
 					SingleLine().Grow(1).Basis(0).MinWidth(0)
-				if action.Button(c, "插入", action.ButtonProps{Size: theme.Small}).Clicked() {
+				if kit.Button(c, "插入", action.ButtonProps{Size: theme.Small}).Clicked() {
 					inject = i
 				}
-				if action.ActionIcon(c, lucide.X(), small("移除排队消息")).Clicked() {
+				if kit.ActionIcon(c, lucide.X(), small("移除排队消息")).Clicked() {
 					remove = i
 				}
 			})

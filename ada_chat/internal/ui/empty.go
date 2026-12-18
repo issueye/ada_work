@@ -22,24 +22,30 @@ type emptyStateProps struct {
 //     二十字就会折行并把词拆开;这里给 360px,中文约 27 字一行;
 //   - 说明色用 TextSecondary(浅色 5.41:1),不再用 3.45:1 的 TextTertiary。
 //
-// 标题 16/600、图标 32、动作按钮在说明下方 8。
+// Onevra 风格:顶部是暖色淡底的圆角图标章,下面是更清晰的大标题与
+// 行高舒展的说明,动作按钮(若有)紧跟其后。整套空态只用一个强调色。
 func emptyState(c *mui.Context, p emptyStateProps) {
 	tk := theme.TokensOf(c)
-	mui.Column(c).Gap(design.SpaceSM).Padding(design.Space2XL, design.SpaceLG).
+	mui.Column(c).Gap(design.SpaceSM).Padding(design.Space3XL, design.SpaceLG).
 		AlignItems(mui.Center).FillWidth().Children(func() {
 		if p.Icon != nil {
-			mui.Icon(c, p.Icon).FontSize(32).TextColor(tk.TextQuaternary)
+			mui.Row(c).Size(52, 52).Shrink(0).Radius(design.RadiusDialog).Center().
+				Background(tk.PrimaryBg).Border(1, tk.PrimaryBorder).
+				Shadow(0, design.SpaceSM, design.Space2XL, -4, tk.Primary.Alpha(0.12)).
+				Children(func() {
+					mui.Icon(c, p.Icon).FontSize(24).TextColor(tk.Primary)
+				})
 		}
 		if p.Title != "" {
-			mui.Text(c, p.Title).FontSize(design.FontTitle).FontWeight(600).TextColor(tk.Text).
-				TextAlign(mui.Center).Margin(design.SpaceLG, 0, 0, 0)
+			mui.Text(c, p.Title).FontSize(20).FontWeight(600).LineHeight(1.35).TextColor(tk.Text).
+				TextAlign(mui.Center).Margin(design.Space10, 0, 0, 0)
 		}
 		if p.Description != "" {
-			mui.Text(c, p.Description).FontSize(design.FontLabel).TextColor(tk.TextSecondary).
-				TextAlign(mui.Center).MaxWidth(360)
+			mui.Text(c, p.Description).FontSize(design.FontLabel).LineHeight(1.6).TextColor(tk.TextSecondary).
+				TextAlign(mui.Center).MaxWidth(380)
 		}
 		if p.Action != nil {
-			mui.Row(c).Margin(design.SpaceLG, 0, 0, 0).Children(p.Action)
+			mui.Row(c).Margin(design.SpaceXL, 0, 0, 0).Children(p.Action)
 		}
 	})
 }

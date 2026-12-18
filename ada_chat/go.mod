@@ -8,9 +8,9 @@ require (
 	github.com/firede/limu/limumygo v0.5.1
 	github.com/issueye/ada_go_v2 v0.0.0
 	github.com/issueye/ada_jsrt v0.0.0
-	github.com/issueye/ada_plugin v0.0.0
 	github.com/issueye/ada_t v0.0.0-20261124083554-a4f16242a7af
 	github.com/lobehub/lobe-mygo v0.0.0-20261116124832-d88b4ad7f238
+	github.com/oneo-me/onevra/source v0.2026.19
 )
 
 // UI 运行时与插件契约在同一个仓库,本地开发用 replace 指向同级目录;
@@ -31,9 +31,10 @@ require (
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/evanw/esbuild v0.28.2 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
-	golang.org/x/image v0.47.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	github.com/issueye/ada_plugin v0.0.0 // indirect
+	golang.org/x/image v0.48.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	rsc.io/qr v0.2.0 // indirect
 )

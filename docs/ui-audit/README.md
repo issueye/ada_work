@@ -1,4 +1,4 @@
-# Ada Chat UI 全面评估
+# A哒 UI 全面评估
 
 - 日期：2026-12-16
 - 范围：`ada_chat`（桌面宿主）+ `ada_t`/`ada_go` 的 `.aui` 插件界面；示例与 Android demo 作为旁证
@@ -78,9 +78,9 @@
 | PrimaryActive | `#111111` | `#CCCCCC` | 17.8 / 13.3 |
 | PrimaryForeground | `#F8F8F8` | `#000000` | — |
 
-这是 Lobe UI 的「无彩色主色」设计：按钮、开关、标签页强调全靠黑/白明度，不引入品牌彩度。优点是稳、对比强、暗色不刺眼；缺点是**品牌识别完全落在文字「Ada Chat」上**，应用内没有 Logo、没有品牌色。
+这是 Lobe UI 的「无彩色主色」设计：按钮、开关、标签页强调全靠黑/白明度，不引入品牌彩度。优点是稳、对比强、暗色不刺眼；缺点是**品牌识别完全落在文字「A哒」上**，应用内没有 Logo、没有品牌色。
 
-品牌资产实际存在：`assets/logo/ada-logo-1024.png` 是黑熊猫 + 米色底 **`#F7F2E8`**。全仓库 UI 代码中 `#F7F2E8` 出现 **0 次**；标题栏只有 13px 的「Ada Chat」文字（`ui/titlebar.go:58`）。
+品牌资产实际存在：`assets/logo/ada-logo-1024.png` 是黑熊猫 + 米色底 **`#F7F2E8`**。全仓库 UI 代码中 `#F7F2E8` 出现 **0 次**；标题栏只有 13px 的「A哒」文字（`ui/titlebar.go:58`）。
 
 ### 2.3 语义色
 
@@ -386,7 +386,7 @@ dark bg panel elevated fg muted tertiary accent accentHover accentBg border radi
 
 ![暗色对话](images/02-dark-chat.png)
 
-- 标题栏 36 高，左「☰ + Ada Chat + 本地」，右设置 + 三枚窗口按钮。信息层级清楚；但品牌 Logo 缺席。
+- 标题栏 36 高，左「☰ + A哒 + 本地」，右设置 + 三枚窗口按钮。信息层级清楚；但品牌 Logo 缺席。
 - 侧栏 276，头部 12px strong「机器人」+ 三个 24px 图标；「项目组」区 14 间距。分组标题 11px Secondary、说明 11px Tertiary（浅色 3.25:1）。
 - 消息列表 880 列、左右 24；用户消息右对齐 80% 最大宽、`BlockFilled` 圆角 12；助手消息头像 30 + 名字 13 strong + 时间 11 Secondary；助手操作 24×24，用户消息旁的复制按钮 22×22（低于 24 下限）。
 - 消息间距（列表 gap 4 + 行 padding 10×2）约 24，合理；但每条消息下方的操作行让两个消息看起来更远。

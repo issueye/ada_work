@@ -1,5 +1,7 @@
 # UI 优化实施记录（第一至四批）
 
+> **2026-12-18 更新**：桌面客户端已完成 Onevra 外观改造，默认主色改为赤陶、表面改为 Onevra 暖白/暖炭，并直接接入 Onevra 的 Button / Badge / Dialog / Switch / Tabs / Sidebar / Stepper / Toasts 等组件。本文档中的「墨黑默认主色」、冷白截图与当时的设计决策仅作历史记录；当前基线见 [Onevra UI 改造记录](../ui-onevra/README.md)。
+
 日期：2026-12-16（2026-12-17 追加第四批）
 对应评估：[README.md](README.md)
 

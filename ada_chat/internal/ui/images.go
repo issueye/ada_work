@@ -15,6 +15,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 // imagePreviewSide 是消息与输入框缩略图的解码上限:只用于屏幕显示,
@@ -189,7 +190,7 @@ func (u *UI) composerImages(c *mui.Context, tk *theme.Tokens) {
 						}
 						// 移除按钮浮在右上角;命中区 20×20,不挡缩略图主体。
 						mui.Box(c).Absolute().Top(2).Right(2).Children(func() {
-							if action.ActionIcon(c, lucide.X(), action.ActionIconProps{
+							if kit.ActionIcon(c, lucide.X(), action.ActionIconProps{
 								Size: theme.Small, Title: "移除图片",
 							}).Clicked() {
 								remove = i
@@ -224,7 +225,7 @@ func (u *UI) userImages(c *mui.Context, tk *theme.Tokens, images []app.ImageAtta
 			img := img
 			bmp := u.bitmapFor(img.Path)
 			if bmp == nil {
-				display.Tag(c, "图片不可用: "+img.Name, display.TagProps{
+				kit.Tag(c, "图片不可用: "+img.Name, display.TagProps{
 					Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small,
 				})
 				continue

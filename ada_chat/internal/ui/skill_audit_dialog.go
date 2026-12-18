@@ -21,6 +21,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 func (u *UI) openSkillAuditDialog() {
@@ -30,7 +31,7 @@ func (u *UI) openSkillAuditDialog() {
 
 func (u *UI) skillAuditDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	feedback.Modal(c, &u.skillAuditUp, feedback.ModalProps{
+	kit.Modal(c, &u.skillAuditUp, feedback.ModalProps{
 		Title: "技能自检", Width: 720, NoFooter: true,
 	}, func() {
 		u.skillAuditBody(c, tk)
@@ -54,7 +55,7 @@ func (u *UI) skillAuditBody(c *mui.Context, tk *theme.Tokens) {
 				if bot != nil {
 					if u.skillAuditBusy {
 						mui.Text(c, "正在自检…").FontSize(fontCaption).TextColor(tk.TextTertiary)
-					} else if action.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
+					} else if kit.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
 						u.runSkillAuditFromAudit(c, bot.ID)
 					}
 				}
@@ -236,7 +237,7 @@ func (u *UI) skillAuditArchives(c *mui.Context, tk *theme.Tokens, botID int) {
 						display.Text(c, a.Description, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 1})
 					}
 				})
-				if action.Button(c, "恢复", action.ButtonProps{Size: theme.Small}).Clicked() {
+				if kit.Button(c, "恢复", action.ButtonProps{Size: theme.Small}).Clicked() {
 					if err := u.App.RestoreSkillArchive(botID, a.ID, a.Archive); err != nil {
 						feedback.ShowToast(c, feedback.ToastProps{Title: "恢复失败", Description: err.Error(), Type: feedback.ToastError})
 					} else {
@@ -249,7 +250,7 @@ func (u *UI) skillAuditArchives(c *mui.Context, tk *theme.Tokens, botID int) {
 				if u.skillAuditConfirm == a.Archive {
 					label = "确认删除"
 				}
-				if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+				if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
 					if u.skillAuditConfirm != a.Archive {
 						u.skillAuditConfirm = a.Archive
 						c.Invalidate()
@@ -271,7 +272,7 @@ func (u *UI) skillAuditArchives(c *mui.Context, tk *theme.Tokens, botID int) {
 func (u *UI) skillAuditCloseRow(c *mui.Context) {
 	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 		mui.Spacer(c)
-		if action.Button(c, "关闭", action.ButtonProps{Size: theme.Small}).Clicked() {
+		if kit.Button(c, "关闭", action.ButtonProps{Size: theme.Small}).Clicked() {
 			u.skillAuditUp = false
 		}
 	})

@@ -56,8 +56,9 @@ func TestBotPermissionPicker(t *testing.T) {
 	tt.ClickAt(name.Bounds.X+name.Bounds.W/2, name.Bounds.Y+name.Bounds.H/2)
 	tt.Type("权限测试")
 	tt.Frame()
-	if !tt.HasText("权限测试") {
-		t.Fatalf("名称没有输入到表单")
+	// 弹窗已去掉顶部预览,直接核对输入框自己的值(而不是预览里的回显)。
+	if field, ok := tt.AccessByRole(mui.RoleTextField, "名称"); !ok || field.Value != "权限测试" {
+		t.Fatalf("名称没有输入到表单: ok=%v field=%+v", ok, field)
 	}
 	if err := tt.Click("创建"); err != nil {
 		t.Fatalf("创建机器人失败: %v", err)

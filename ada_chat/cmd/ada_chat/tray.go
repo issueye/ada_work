@@ -1,6 +1,6 @@
 package main
 
-// Ada Chat 的托盘图标与自绘菜单。托盘菜单不是系统原生菜单，而是 MyGo 的
+// A哒 的托盘图标与自绘菜单。托盘菜单不是系统原生菜单，而是 MyGo 的
 // Flyout 里用 mui 画的面板；Linux 的 AppIndicator 只能显示原生菜单，所以
 // 只在 Linux 上使用由同一份行数据构建的原生菜单。
 
@@ -23,7 +23,7 @@ import (
 var trayIconPNG []byte
 
 const (
-	appTitle = "Ada Chat"
+	appTitle = "A哒"
 	trayID   = "ada-chat-tray"
 )
 

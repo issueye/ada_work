@@ -39,13 +39,6 @@ func settingControlEnd(c *mui.Context, control func()) {
 	mui.Row(c).FillWidth().Justify(mui.End).AlignItems(mui.Center).Children(control)
 }
 
-// plainSidebar 去掉 ui.Sidebar 默认的 Surface 灰底和 10px 外衬，让它直接透出
-// 所在页面/弹窗的底色。设置、供应商和机器人弹窗的左导航都走它，导航项、
-// 搜索框和底栏才能共用同一套边距。
-func plainSidebar(c *mui.Context, selected *string, bg mui.Color, fn func()) mui.Element {
-	return mui.Sidebar(c, selected, fn).Background(bg).Padding(0)
-}
-
 // hintTip 在当前位置放一枚可悬停/聚焦的感叹号提示图标。
 func hintTip(c *mui.Context, tk *theme.Tokens, text string) {
 	if text == "" {

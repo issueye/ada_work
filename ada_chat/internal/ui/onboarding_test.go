@@ -62,7 +62,7 @@ func TestOnboardingShownOnFirstRun(t *testing.T) {
 	}
 	tt := mui.NewTester(u.Root, 980, 900)
 	tt.Frame()
-	for _, want := range []string{"欢迎使用 Ada Chat", "1. 数据与目录", "数据目录", "机器人根目录", "下一步"} {
+	for _, want := range []string{"欢迎使用 A哒", "1. 数据与目录", "数据目录", "机器人根目录", "下一步"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("引导页缺少 %q: %v", want, tt.Texts())
 		}

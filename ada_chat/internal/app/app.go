@@ -142,7 +142,8 @@ type Prefs struct {
 	EnterToSend bool   `json:"enterToSend"`
 	// Theme 是外观:"light" / "dark";空字符串表示跟随系统。
 	Theme string `json:"theme,omitempty"`
-	// Accent 是主色调:"ink"(默认墨黑)/"blue"/"violet"/"teal"/"green"/"amber"/"rose"。
+	// Accent 是主色调:"terracotta"(默认赤陶,Onevra)/"blue"/"violet"/"teal"/"green"/"amber"/"rose"。
+	// 旧版本保存的 "ink" 在读取时归一到 terracotta,不再呈现旧的冷黑主题。
 	// 只影响主按钮、选中标记、头像/插件图标底色与插件 accent 令牌;明暗模式仍由 Theme 决定。
 	Accent string `json:"accent,omitempty"`
 	// RuntimePath 是 RPC agent 可执行文件(ada 或任意 RPC agent)路径。
@@ -2233,7 +2234,7 @@ func (a *App) botTurn(botID, turn int) (*Message, *Session) {
 }
 
 // ContextWindowFor 按模型 id 在供应商配置里找上下文上限,供 UI 显示上下文占比。
-// 设置是用户在 Ada Chat 里维护的模型参数,优先于 agent 上报值:agent 拿不到模型
+// 设置是用户在 A哒 里维护的模型参数,优先于 agent 上报值:agent 拿不到模型
 // 元数据时会回落到保守默认值(8192),不能让它把 1M 上下文的模型显示成 8k。
 func (a *App) ContextWindowFor(model string) int {
 	model = strings.TrimSpace(model)

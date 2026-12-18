@@ -23,6 +23,8 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"ada_chat/internal/design"
+	"ada_chat/internal/ui/kit"
 	"github.com/issueye/ada_t/plugin"
 )
 
@@ -104,7 +106,7 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 			Meta:  meta,
 			Hint:  "桌面插件在窗口内即时生效（下一帧起不再画它的槽位）；机器人插件由 agent 进程装配，停用只影响下一次启动的进程。",
 			Actions: func() {
-				if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				if kit.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 					u.closePluginList(c)
 				}
 			},
@@ -216,8 +218,10 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 				for _, r := range group.Rows {
 					r := r
 					focused := u.pluginTrayFocus != "" && r.ID == u.pluginTrayFocus
-					card := mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
-						Background(tk.FillTertiary)
+					// Onevra 卡片:暖白表面 + 细暖边,不再用整块米灰填充压住列表。
+					// 从插件面板进入的行用赤陶淡底 + 强调色描边标出。
+					card := mui.Column(c).Gap(spaceMD).Padding(spaceXL, space2XL).Radius(design.RadiusCard).
+						Background(tk.BgContainer).Border(1, tk.BorderSecondary)
 					if focused {
 						card.Background(tk.PrimaryBg).Border(1, tk.Primary)
 					}
@@ -227,16 +231,16 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 								TextColor(sourceColor(tk, r.Enabled))
 							mui.Text(c, r.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
 							mui.Text(c, "#"+r.ID).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
-							display.Tag(c, r.Source.Label(), display.TagProps{
+							kit.Tag(c, r.Source.Label(), display.TagProps{
 								Variant: display.TagOutlined, Color: display.TagGray, Size: theme.Small,
 							})
 							if !r.Enabled {
-								display.Tag(c, "已停用", display.TagProps{
+								kit.Tag(c, "已停用", display.TagProps{
 									Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
 								})
 							}
 							if focused {
-								display.Tag(c, "从插件面板进入", display.TagProps{
+								kit.Tag(c, "从插件面板进入", display.TagProps{
 									Variant: display.TagBorderless, Color: display.TagBlue, Size: theme.Small,
 								})
 							}
@@ -248,7 +252,7 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 							if !r.Enabled {
 								label = "启用"
 							}
-							if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+							if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
 								u.togglePlugin(c, r)
 								return
 							}

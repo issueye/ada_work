@@ -16,6 +16,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 var teamTaskStatusOrder = []string{
@@ -65,7 +66,7 @@ func (u *UI) teamTaskBoard(c *mui.Context, team *app.Team, scrollHeight float32)
 func (u *UI) teamTaskGroup(c *mui.Context, tk *theme.Tokens, team *app.Team, status string, tasks []*app.TeamTask) {
 	mui.Column(c).Gap(spaceMD).Children(func() {
 		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-			display.Tag(c, teamTaskStatusLabel(status), display.TagProps{
+			kit.Tag(c, teamTaskStatusLabel(status), display.TagProps{
 				Variant: display.TagOutlined, Color: teamTaskStatusTag(status), Size: theme.Small, Round: true,
 			})
 			display.Text(c, strconv.Itoa(len(tasks))+" 个任务", display.TextProps{
@@ -93,7 +94,7 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 			mui.Text(c, task.Title).FontSize(13).FontWeight(600).TextColor(tk.Text).
 				Grow(1).Basis(0).MinWidth(0)
 			if teamTaskHasConflict(task) {
-				display.Tag(c, "冲突", display.TagProps{
+				kit.Tag(c, "冲突", display.TagProps{
 					Variant: display.TagOutlined, Color: display.TagError, Size: theme.Small,
 				})
 			}
@@ -123,13 +124,13 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 			}
 			mui.Spacer(c)
 			if strings.TrimSpace(task.Result) != "" {
-				if action.Button(c, "复制结果", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				if kit.Button(c, "复制结果", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 					c.WriteClipboard(task.Result)
 					feedback.ShowToast(c, feedback.ToastProps{Title: "任务结果已复制", Type: feedback.ToastSuccess})
 				}
 			}
 			if task.Status == app.TeamTaskQueued || task.Status == app.TeamTaskRunning {
-				if action.Button(c, "取消任务", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				if kit.Button(c, "取消任务", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 					if _, err := u.App.CancelTeamTaskByUser(team.ID, task.ID); err != nil {
 						feedback.ShowToast(c, feedback.ToastProps{Title: "取消失败", Description: err.Error(), Type: feedback.ToastError})
 					} else {
@@ -138,7 +139,7 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 				}
 			}
 			if task.SessionID != 0 {
-				if action.Button(c, "查看 #"+strconv.Itoa(task.ID), action.ButtonProps{
+				if kit.Button(c, "查看 #"+strconv.Itoa(task.ID), action.ButtonProps{
 					Size: theme.Small, Variant: action.Text,
 				}).Clicked() {
 					u.App.SelectSession(task.SessionID)

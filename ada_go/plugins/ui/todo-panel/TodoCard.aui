@@ -107,11 +107,11 @@ export default {
     }
 
     function progressColor() {
-      if (state.total > 0 && state.done === state.total) return '#2f9e44'
+      if (state.total > 0 && state.done === state.total) return theme.successText || theme.success || '#047857'
       for (const step of state.steps) {
-        if (step.status === 'in_progress') return theme.info || theme.accent || '#175CD3'
+        if (step.status === 'in_progress') return theme.info || theme.accent || '#BD481B'
       }
-      return theme.tertiary || '#999'
+      return theme.tertiary || '#72726A'
     }
 
     return { state, theme, toggle, stepIcon, stepColor, stepTextColor, progressColor }

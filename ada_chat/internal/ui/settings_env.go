@@ -12,6 +12,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/ui/kit"
 )
 
 // resetEnvPathDraft 把已保存的环境项复制成可编辑草稿。保存前检测/手动改的都只在这里，
@@ -32,7 +33,7 @@ func (u *UI) settingsEnvFields(c *mui.Context, f *form.Form[app.Prefs]) {
 	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
 		settingsActionRow(c, "自动检测",
 			"查找 PowerShell、Node、Python 等常用工具；也可以手动填写或选择可执行文件。", func() {
-				if action.Button(c, "检测环境", action.ButtonProps{Size: theme.Small}).Clicked() {
+				if kit.Button(c, "检测环境", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.detectAndFillEnvPaths()
 				}
 			})
@@ -90,18 +91,18 @@ func (u *UI) envPathEditor(c *mui.Context, tk *theme.Tokens) {
 						if u.pathPicking == kind {
 							label = "选择中…"
 						}
-						if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && u.pathPicking == "" {
+						if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && u.pathPicking == "" {
 							u.pickSettingsFile(kind, &u.envPathRows[i].Path)
 						}
 					})
 				})
-				if action.ActionIcon(c, lucide.Trash2(), small("删除环境项")).Clicked() {
+				if kit.ActionIcon(c, lucide.Trash2(), small("删除环境项")).Clicked() {
 					remove = i
 				}
 			})
 		}
 		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			if action.Button(c, "添加环境项", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if kit.Button(c, "添加环境项", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.envPathRows = append(u.envPathRows, app.EnvPath{})
 			}
 			hintTip(c, tk, "空行保存时忽略；重名、相对路径、目录或不存在的文件会被拒绝。")

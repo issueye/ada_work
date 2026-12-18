@@ -8,6 +8,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/plugins"
+	"ada_chat/internal/ui/kit"
 )
 
 // pluginSlot 把某个槽位的插件视图画进当前布局。
@@ -49,7 +50,7 @@ func (u *UI) pluginPage(c *mui.Context) bool {
 			Icon:  icon,
 			Title: title,
 			Actions: func() {
-				if action.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				if kit.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 					u.Plugins.ClosePage()
 					c.Invalidate()
 				}
@@ -113,7 +114,7 @@ func (u *UI) pluginDrawer(c *mui.Context) {
 				AlignItems(mui.Center).Children(func() {
 				display.Text(c, owner, display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 				mui.Row(c).Grow(1).Basis(0).Children(func() {})
-				if action.Button(c, "×", action.ButtonProps{Size: theme.Small}).Clicked() {
+				if kit.Button(c, "×", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.Plugins.CloseDrawer()
 					c.Invalidate()
 					return
