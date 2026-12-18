@@ -47,6 +47,17 @@ func TestBotDialogTabs(t *testing.T) {
 	if _, ok := tt.Find("系统提示词"); !ok {
 		t.Fatalf("提示词页应显示系统提示词")
 	}
+	title, hasTitle := tt.AccessByRole(mui.RoleText, "系统提示词")
+	input, hasInput := tt.AccessByRole(mui.RoleTextField, "系统提示词")
+	if !hasTitle || !hasInput {
+		t.Fatalf("系统提示词应有标题与文本输入框: title=%v input=%v", hasTitle, hasInput)
+	}
+	if title.Bounds.Y >= input.Bounds.Y {
+		t.Fatalf("系统提示词标题应在输入框上方: title=%v input=%v", title.Bounds, input.Bounds)
+	}
+	if input.Bounds.W < 500 {
+		t.Fatalf("系统提示词应使用整宽文本域，而不是右侧窄列: width=%.0f", input.Bounds.W)
+	}
 	if _, ok := tt.Find("工作目录"); ok {
 		t.Fatalf("提示词页不应显示工作目录")
 	}

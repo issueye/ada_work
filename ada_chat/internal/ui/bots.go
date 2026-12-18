@@ -896,14 +896,16 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 	d := &u.botDraft
 	switch tab {
 	case 1:
-		mui.Column(c).Children(func() {
-			settingsFieldRowSized(c, "系统提示词", "每轮对话都会放在最前面，告诉它该怎么做", false, spaceXL, func() {
-				field.TextArea(c, &d.Instruction, field.TextAreaProps{
-					Variant: field.InputOutlined, Placeholder: "例如：回答前先读一遍相关代码，再给出具体改动",
-					// 提示词是这一页唯一的输入框:给足行数(约一屏),长提示词不用在小框里滚。
-					MinRows: 12, MaxRows: 18,
-				}).Label("系统提示词")
-			})
+		// 提示词页是整宽文本域：标题与说明放在输入框上方，不套两栏字段行，也不画行底分割线。
+		mui.Column(c).Gap(spaceSM).Children(func() {
+			mui.Text(c, "系统提示词").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+			mui.Text(c, "每轮对话都会放在最前面，告诉它该怎么做").
+				FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
+			field.TextArea(c, &d.Instruction, field.TextAreaProps{
+				Variant: field.InputOutlined, Placeholder: "例如：回答前先读一遍相关代码，再给出具体改动",
+				// 提示词是这一页唯一的输入框:给足行数(约一屏),长提示词不用在小框里滚。
+				MinRows: 12, MaxRows: 18,
+			}).Label("系统提示词")
 		})
 	case 2:
 		mui.Column(c).Gap(spaceSM).Children(func() {

@@ -561,3 +561,12 @@ cd ada_t;    go test ./...
 ![常规设置 · 去灰左栏](images/settings-agent-merged.png)
 ![供应商 · 去灰左栏](images/provider-page.png)
 ![新建机器人 · 去灰左栏](images/bot-dialog-unified.png)
+
+## 19. 追加（2026-12-18）：提示词页标题移到输入框上方
+
+- 机器人弹窗「提示词」页的「系统提示词」从 `settingsFieldRowSized` 两栏字段行改成
+  堆叠布局：14px/500 标题 + 12px 常驻说明放在整宽文本域正上方；去掉原来的行底 1px
+  分割线，只保留文本域自己的边框。文本域从右侧 300px 列恢复到右栏整宽。
+- `TestBotDialogTabs` 增加几何断言：标题顶部在文本域顶部之上，文本域宽度 > 500。
+
+![添加机器人 · 提示词页标题在输入框上方](images/bot-dialog-prompt.png)
