@@ -222,7 +222,7 @@ func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	maxWatch, ok := watchValue(u.teamWatchMaxDraft, "teamwatchmax", "每小时提醒上限", 1, 1000)
+	maxWatch, ok := watchValue(u.teamWatchMaxDraft, "teamwatchmax", "每任务每小时提醒上限", 1, 1000)
 	if !ok {
 		return 0, false
 	}

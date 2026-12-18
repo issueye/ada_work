@@ -589,3 +589,19 @@ cd ada_t;    go test ./...
 ![引导页 · Agent](images/onboarding-step2.png)
 ![引导页 · 模型供应商](images/onboarding-step3.png)
 ![引导页 · 确认](images/onboarding-confirm.png)
+
+## 21. 追加（2026-12-18）：leader 监听配额改为按任务独立
+
+- 旧逻辑 `teamWatchSent` 以 leader bot 为 key：多个下属各自触发提醒时共用同一份
+  `MaxPerHour`（默认 6、设置页上限 1000）的小时额度，一个任务用满后其它任务的提醒
+  也会被挡到窗口滚出。现在改为 `teamWatchSentByTask`，按 `TaskID` 记录最近一小时
+  的投递；`scanTeamWatch` 只判断该任务自己的额度，多个任务互不挤占。同一任务的
+  冷却、滚动一小时窗口、默认值和 `ADA_TEAM_WATCH_MAX_PER_HOUR` 环境变量保持不变。
+- 设置页字段改名为「每任务每小时提醒上限(条)」，说明写明各任务独立计算；当前生效
+  摘要同步。`team-watch-panel` 的详情改为「每任务每小时最多 N 次 · 累计已提醒 N 次」，
+  明确 `reminders` 是所有任务 `WatchCount` 的累计值，不是小时配额用量。
+- 重写 `app.TestTeamWatchTaskQuota`：第一个任务耗尽自己的额度后，新加入的第二个停滞
+  任务仍能收到自己的首次提醒；同步更新设置页、浮窗文案断言与文档。
+
+![leader 监听浮窗 · 每任务配额文案](images/team-watch-panel-open.png)
+![leader 监听设置 · 每任务每小时提醒上限](images/settings-team-watch.png)

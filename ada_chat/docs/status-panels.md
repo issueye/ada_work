@@ -59,15 +59,16 @@
 | 运行中 | 开启且有 running 任务 | `运行中 · 监听 N 个任务` |
 | 待命 | 开启但当前没有 running 任务 | `运行中 · 待命` |
 
-展开区显示接收提醒的 leader、每多少秒扫描、每小时配额、已投递提醒次数与自动纠偏
-策略。数据来自 `WatchStatusInfo`：
+展开区显示接收提醒的 leader、每多少秒扫描、每任务每小时配额、累计已投递提醒次数与
+自动纠偏策略。数据来自 `WatchStatusInfo`：
 
 - `teamId` / `teamName` / `leaderName` / `currentIsLeader`；
 - `enabled` 是监听循环的配置开关（`StartTeamWatchLoop` 即使关闭也会留下归一化配置，
   因此「关闭」可见）；
 - `runningTasks` 是该组 `TeamTaskRunning` 数，`reminders` 是该组所有任务
-  `WatchCount` 之和；
-- `intervalSeconds` / `maxPerHour` / `autoSteer` / `steerLevel` 是监听策略快照。
+  `WatchCount` 的累计值（不是本小时已用配额）；
+- `intervalSeconds` / `maxPerHour` / `autoSteer` / `steerLevel` 是监听策略快照；
+  `maxPerHour` 是**单个任务**每小时的提醒上限，各任务独立计数。
 - `idleSeconds` / `longSeconds` / `cooldownSeconds` 是当前生效的无活动、长任务和冷却阈值；
   设置页保存后立即重载并通过 `watch` 事件刷新浮窗上的阈值。
 

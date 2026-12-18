@@ -23,14 +23,16 @@ type WatchStatusInfo struct {
 	CurrentIsLeader bool   `json:"currentIsLeader,omitempty"`
 	Enabled         bool   `json:"enabled"`
 	RunningTasks    int    `json:"runningTasks"`
-	Reminders       int    `json:"reminders"`
-	IntervalSeconds int    `json:"intervalSeconds,omitempty"`
-	IdleSeconds     int    `json:"idleSeconds,omitempty"`
-	LongSeconds     int    `json:"longSeconds,omitempty"`
-	CooldownSeconds int    `json:"cooldownSeconds,omitempty"`
-	MaxPerHour      int    `json:"maxPerHour,omitempty"`
-	AutoSteer       bool   `json:"autoSteer,omitempty"`
-	SteerLevel      string `json:"steerLevel,omitempty"`
+	// Reminders 是所有任务 WatchCount 的累计值（不是本小时配额用量）。
+	Reminders       int `json:"reminders"`
+	IntervalSeconds int `json:"intervalSeconds,omitempty"`
+	IdleSeconds     int `json:"idleSeconds,omitempty"`
+	LongSeconds     int `json:"longSeconds,omitempty"`
+	CooldownSeconds int `json:"cooldownSeconds,omitempty"`
+	// MaxPerHour 是单个任务每小时的提醒上限；多个任务各自独立计数。
+	MaxPerHour int    `json:"maxPerHour,omitempty"`
+	AutoSteer  bool   `json:"autoSteer,omitempty"`
+	SteerLevel string `json:"steerLevel,omitempty"`
 }
 
 // watchStatusOf 在 UI 线程读取当前会话所属项目组的监听状态。

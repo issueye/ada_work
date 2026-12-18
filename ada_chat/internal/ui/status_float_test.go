@@ -163,8 +163,11 @@ func TestTeamWatchPanelShowsListeningState(t *testing.T) {
 	waitText(t, tt, "leader 监听")
 	waitText(t, tt, "运行中 · 监听 1 个任务")
 	waitText(t, tt, "接收提醒的 leader：小A（当前会话）")
-	if !tt.HasText("已提醒 2 次") {
+	if !tt.HasText("累计已提醒 2 次") {
 		t.Fatal("展开后应显示已经投递过的监听提醒次数")
+	}
+	if !tt.HasText("每任务每小时最多 6 次") {
+		t.Fatal("展开后应说明每小时配额按任务独立计算")
 	}
 	if !tt.HasText("长任务 ≥ 20 分钟") || !tt.HasText("无活动 ≥ 3 分钟") || !tt.HasText("冷却 10 分钟") {
 		t.Fatalf("展开后应显示当前生效的监听阈值: %v", tt.Texts())
@@ -178,7 +181,7 @@ func TestTeamWatchPanelShowsListeningState(t *testing.T) {
 	// 提醒投递后 WatchCount 增长;下一次 Publish 必须把新次数推给浮窗。
 	a.Tasks[0].WatchCount = 3
 	h.Publish(a)
-	waitHasText(t, tt, "已提醒 3 次")
+	waitHasText(t, tt, "累计已提醒 3 次")
 	// 任务结束后 running 数变化,头部应从「监听 1 个任务」回到待命。
 	a.Tasks[0].Status = app.TeamTaskDone
 	h.Publish(a)

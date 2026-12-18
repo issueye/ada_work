@@ -9,7 +9,8 @@
 //   - 不自动取消/重派任务;纠偏是 leader 的职责,监听只提供证据与建议;
 //   - 不代替用户发消息:推送来源固定为「leader 监听」,正文明确标注「宿主自动推送」;
 //   - 不写新的存储:提醒次数/时间落在 TeamTask 上,随 state.json 一起持久化;
-//   - 不做无上限推送:同一任务冷却、同一 leader 每小时配额,避免把会话刷成噪音。
+//   - 不做无上限推送:同一任务冷却、每个任务各自每小时配额,避免把会话刷成噪音,
+//     也不让一个下属的提醒挤掉其它人的提醒。
 //
 // 一切状态改动都在 UI 线程(a.apply)里做,与 StartScheduleLoop 同一套约束。
 package app
@@ -56,7 +57,8 @@ type TeamWatchConfig struct {
 	LongAlert time.Duration
 	// Cooldown 是同一任务两次提醒的最小间隔;<=0 用默认 10 分钟。
 	Cooldown time.Duration
-	// MaxPerHour 是同一 leader 每小时最多收到几条监听提醒;<=0 用默认 6。
+	// MaxPerHour 是同一个任务每小时最多收到几条监听提醒;<=0 用默认 6。
+	// 配额按任务独立计算，多个任务各自一份，不共享同一 leader 的额度。
 	MaxPerHour int
 	// SteerLevel 为空表示只提醒;设为 hint/warning 时直接注入任务当前回合,
 	// 失败或超过 MaxAutoSteers 次后回退为提醒。
@@ -88,7 +90,7 @@ func DefaultTeamWatchConfig() TeamWatchConfig {
 //	ADA_TEAM_WATCH_IDLE=3m            空闲提醒阈值
 //	ADA_TEAM_WATCH_LONG=20m           长任务提醒阈值
 //	ADA_TEAM_WATCH_COOLDOWN=10m       同一任务冷却
-//	ADA_TEAM_WATCH_MAX_PER_HOUR=6     同一 leader 每小时配额
+//	ADA_TEAM_WATCH_MAX_PER_HOUR=6     同一任务每小时配额
 //	ADA_TEAM_WATCH_STEER=hint|warning 自动纠偏(默认关)
 func TeamWatchConfigFromEnv(getenv func(string) string) TeamWatchConfig {
 	cfg := DefaultTeamWatchConfig()
@@ -317,9 +319,8 @@ func (a *App) scanTeamWatch(now time.Time, cfg TeamWatchConfig) []TeamWatchAlert
 	if a.teamWatchAutoSteers == nil {
 		a.teamWatchAutoSteers = map[int]int{}
 	}
-	// 先按配额去掉已过期的投递记录。
+	// 先按配额去掉已过期的投递记录（teamWatchSentByTask 的 key 是任务 ID）。
 	a.teamWatchTrim(now)
-	perLeader := map[int]int{}
 	for _, task := range a.Tasks {
 		if task == nil || task.Status != TeamTaskRunning {
 			continue
@@ -349,9 +350,9 @@ func (a *App) scanTeamWatch(now time.Time, cfg TeamWatchConfig) []TeamWatchAlert
 		if !task.LastWatchAt.IsZero() && now.Sub(task.LastWatchAt) < cfg.Cooldown {
 			continue
 		}
-		// 配额按「最近一小时已投递 + 本次扫描待投递」算:只看本次扫描的
-		// perLeader 会让 10 分钟冷却后重新拿到满额,实际远超 MaxPerHour。
-		if len(a.teamWatchSent[leader.ID])+perLeader[leader.ID] >= cfg.MaxPerHour {
+		// 配额按任务独立计算：多个下属同时运行各有各的每小时额度，不会因彼此的
+		// 提醒把共享额度用光；同一任务仍受冷却和每小时配额双重限制。
+		if len(a.teamWatchSentByTask[task.ID]) >= cfg.MaxPerHour {
 			continue
 		}
 		prog, err := a.TeamTaskProgress(team.ID, task.ID)
@@ -376,7 +377,6 @@ func (a *App) scanTeamWatch(now time.Time, cfg TeamWatchConfig) []TeamWatchAlert
 			alert.Level = ""
 		}
 		out = append(out, alert)
-		perLeader[leader.ID]++
 	}
 	return out
 }
@@ -546,8 +546,8 @@ func clipWatchText(s string, maxRunes int) string {
 
 // applyTeamWatchAlerts 投递扫描结果并记录计数;只在 UI 线程调用。
 func (a *App) applyTeamWatchAlerts(alerts []TeamWatchAlert, now time.Time) int {
-	if a.teamWatchSent == nil {
-		a.teamWatchSent = map[int][]time.Time{}
+	if a.teamWatchSentByTask == nil {
+		a.teamWatchSentByTask = map[int][]time.Time{}
 	}
 	if a.teamWatchAutoSteers == nil {
 		a.teamWatchAutoSteers = map[int]int{}
@@ -574,7 +574,7 @@ func (a *App) applyTeamWatchAlerts(alerts []TeamWatchAlert, now time.Time) int {
 			task.LastWatchAt = now
 			task.LastWatchReason = strings.Join(alert.Reasons, ",")
 		}
-		a.teamWatchSent[alert.LeaderBotID] = append(a.teamWatchSent[alert.LeaderBotID], now)
+		a.teamWatchSentByTask[alert.TaskID] = append(a.teamWatchSentByTask[alert.TaskID], now)
 		delivered++
 	}
 	if delivered > 0 {
@@ -585,11 +585,11 @@ func (a *App) applyTeamWatchAlerts(alerts []TeamWatchAlert, now time.Time) int {
 
 // teamWatchTrim 去掉配额窗口之外的投递记录。
 func (a *App) teamWatchTrim(now time.Time) {
-	if len(a.teamWatchSent) == 0 {
+	if len(a.teamWatchSentByTask) == 0 {
 		return
 	}
 	cut := now.Add(-time.Hour)
-	for botID, times := range a.teamWatchSent {
+	for taskID, times := range a.teamWatchSentByTask {
 		kept := times[:0]
 		for _, t := range times {
 			if t.After(cut) {
@@ -597,17 +597,17 @@ func (a *App) teamWatchTrim(now time.Time) {
 			}
 		}
 		if len(kept) == 0 {
-			delete(a.teamWatchSent, botID)
+			delete(a.teamWatchSentByTask, taskID)
 		} else {
-			a.teamWatchSent[botID] = kept
+			a.teamWatchSentByTask[taskID] = kept
 		}
 	}
 }
 
-// teamWatchRemaining 返回某 leader 在当前窗口内还能收到的提醒条数(诊断用)。
-func (a *App) teamWatchRemaining(botID int, now time.Time, max int) int {
+// teamWatchRemaining 返回某任务在当前窗口内还能收到的提醒条数(诊断用)。
+func (a *App) teamWatchRemaining(taskID int, now time.Time, max int) int {
 	a.teamWatchTrim(now)
-	n := len(a.teamWatchSent[botID])
+	n := len(a.teamWatchSentByTask[taskID])
 	left := max - n
 	if left < 0 {
 		return 0

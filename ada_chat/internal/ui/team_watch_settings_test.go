@@ -27,7 +27,7 @@ func TestSettingsTeamWatchFieldsSaveAndReload(t *testing.T) {
 	tt.Frame()
 	for _, want := range []string{
 		"leader 监听", "启用监听", "无活动提醒(分钟)", "长任务提醒(分钟)",
-		"同一任务冷却(分钟)", "每小时提醒上限(条)", "当前生效：",
+		"同一任务冷却(分钟)", "每任务每小时提醒上限(条)", "每个任务每小时最多提醒多少条，各任务独立计算", "当前生效：",
 	} {
 		if _, ok := tt.Find(want); !ok && !tt.HasText(want) {
 			t.Fatalf("leader 监听设置缺少 %q: %v", want, tt.Texts())

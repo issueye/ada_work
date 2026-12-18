@@ -111,13 +111,20 @@ func TestTeamWatchSteerIgnored(t *testing.T) {
 	}
 }
 
-// TestTeamWatchLeaderQuota 守住同一 leader 每小时配额:两个停滞任务只提醒一条。
-func TestTeamWatchLeaderQuota(t *testing.T) {
+// TestTeamWatchTaskQuota 守住每小时配额按任务独立：一个下属用掉自己的额度后，
+// 另一个停滞任务仍能正常提醒，不再被同一 leader 的共享额度饿死。
+func TestTeamWatchTaskQuota(t *testing.T) {
 	a, tm, task, _ := watchFixture(t)
 	cfg := DefaultTeamWatchConfig()
 	cfg.LongAlert = 40 * time.Minute
 	cfg.MaxPerHour = 1
 	now := time.Now()
+	first := a.ScanTeamWatch(now, cfg)
+	if len(first) != 1 || first[0].TaskID != task.ID {
+		t.Fatalf("第一个任务应使用自己的首次配额: %+v", first)
+	}
+	a.applyTeamWatchAlerts(first, now)
+	cfg.Cooldown = time.Second
 	second, err := a.TeamTaskAssign(tm.ID, 1, 2, "第二个任务", "x", "watch-2", false, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -126,13 +133,14 @@ func TestTeamWatchLeaderQuota(t *testing.T) {
 	if s := a.SessionByID(second.SessionID); s != nil {
 		s.Updated = now.Add(-6 * time.Minute)
 	}
-	if alerts := a.ScanTeamWatch(now, cfg); len(alerts) != 1 {
-		t.Fatalf("配额 1 时应只提醒 1 条: %+v(任务 %d 与 %d)", alerts, task.ID, second.ID)
+	next := a.ScanTeamWatch(now.Add(2*time.Second), cfg)
+	if len(next) != 1 || next[0].TaskID != second.ID {
+		t.Fatalf("第二个任务应使用自己的配额，不能被第一个任务用光: %+v", next)
 	}
 }
 
-// TestTeamWatchQuotaSpansScans 守住「每小时配额」跨扫描生效:只按单次扫描计数时,
-// 冷却一过就能再拿满额,实际远超配置。
+// TestTeamWatchQuotaSpansScans 守住同一任务的每小时配额跨扫描生效:只按单次扫描
+// 计数时,冷却一过就能再拿满额,实际远超配置。
 func TestTeamWatchQuotaSpansScans(t *testing.T) {
 	a, _, _, _ := watchFixture(t)
 	cfg := DefaultTeamWatchConfig()

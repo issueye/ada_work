@@ -70,7 +70,7 @@ func (u *UI) settingsNav() []settingsPage {
 		{Key: settingsTabSkillAudit, Group: "高级", Label: "技能自检", Desc: "定期盘点回顾生成的技能", Icon: lucide.ShieldCheck(),
 			Keywords: []string{"定期自检", "检查周期", "只报告", "合并后润色", "技能"}},
 		{Key: settingsTabTeamWatch, Group: "高级", Label: "leader 监听", Desc: "无活动、长任务提醒与提醒配额", Icon: lucide.Eye(),
-			Keywords: []string{"启用监听", "无活动提醒", "长任务提醒", "同一任务冷却", "每小时提醒上限"}},
+			Keywords: []string{"启用监听", "无活动提醒", "长任务提醒", "同一任务冷却", "每小时提醒上限", "每任务"}},
 	}
 	if u.hasPluginSlot(plugin.SlotSettingsTab) {
 		nav = append(nav, settingsPage{
@@ -415,20 +415,20 @@ func (u *UI) settingsTeamWatchFields(c *mui.Context, f *form.Form[app.Prefs]) {
 					}).Label("同一任务冷却(分钟)")
 				})
 			})
-		settingsField(c, f, "teamwatchmax", "每小时提醒上限(条)",
-			"同一 leader 每小时最多提醒多少条（默认 6，1–1000）", u.teamWatchMaxDraft, func() {
+		settingsField(c, f, "teamwatchmax", "每任务每小时提醒上限(条)",
+			"每个任务每小时最多提醒多少条，各任务独立计算（默认 6，1–1000）", u.teamWatchMaxDraft, func() {
 				stretch(c, func() {
 					field.Input(c, &u.teamWatchMaxDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "6",
-					}).Label("每小时提醒上限(条)")
+					}).Label("每任务每小时提醒上限(条)")
 				})
 			})
 		cfg := u.App.TeamWatchConfig()
 		mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Padding(spaceMD, 0, 0, 0).Children(func() {
-			mui.Text(c, fmt.Sprintf("当前生效：每 %d 秒扫描 · 无活动 %d 分钟 · 长任务 %d 分钟 · 冷却 %d 分钟 · 每小时最多 %d 条",
+			mui.Text(c, fmt.Sprintf("当前生效：每 %d 秒扫描 · 无活动 %d 分钟 · 长任务 %d 分钟 · 冷却 %d 分钟 · 每任务每小时最多 %d 条",
 				int(cfg.Interval/time.Second), int(cfg.IdleAlert/time.Minute), int(cfg.LongAlert/time.Minute),
 				int(cfg.Cooldown/time.Minute), cfg.MaxPerHour)).FontSize(fontCaption).TextColor(tk.TextSecondary)
-			hintTip(c, tk, "后台每 10 秒扫描运行中的任务；满足条件才提醒 leader。保存后立即重启监听循环，无需重启应用；环境变量显式配置的项仍优先。要近似每 5 分钟提醒一次，可把长任务提醒设为 5、冷却设为 5、每小时上限设为 12；若不想更早收到空闲提醒，可把无活动提醒调大（如 1440）。")
+			hintTip(c, tk, "后台每 10 秒扫描运行中的任务；满足条件才提醒 leader。保存后立即重启监听循环，无需重启应用；环境变量显式配置的项仍优先。每小时提醒上限按任务分别计算，多个下属不会共用同一份额度。要近似每 5 分钟提醒一次，可把长任务提醒设为 5、冷却设为 5、每任务每小时上限设为 12；若不想更早收到空闲提醒，可把无活动提醒调大（如 1440）。")
 		})
 	})
 }

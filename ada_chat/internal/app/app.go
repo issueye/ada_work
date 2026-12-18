@@ -201,7 +201,8 @@ type Prefs struct {
 	TeamWatchLongMinutes int `json:"teamWatchLongMinutes,omitempty"`
 	// TeamWatchCooldownMinutes 是同一任务两次提醒的最小间隔;0 表示用默认 10 分钟。
 	TeamWatchCooldownMinutes int `json:"teamWatchCooldownMinutes,omitempty"`
-	// TeamWatchMaxPerHour 是同一 leader 每小时最多收到的提醒数;0 表示用默认 6。
+	// TeamWatchMaxPerHour 是同一任务每小时最多收到的提醒数（各任务独立计数）；
+	// 0 表示用默认 6。
 	TeamWatchMaxPerHour int `json:"teamWatchMaxPerHour,omitempty"`
 }
 
@@ -490,13 +491,13 @@ type App struct {
 	// onBusUI 是「UI 插件订阅收到消息」的实时通知；由插件宿主注册。
 	// 通知只带订阅与队列深度，消息本身留在队列里等 host.bus.poll 取走。
 	onBusUI func(pluginID, subscriptionID string, queue int)
-	// watchCfg / teamWatchLoop / teamWatchSent / teamWatchAutoSteers 是 leader 后台监听的状态
+	// watchCfg / teamWatchLoop / teamWatchSentByTask / teamWatchAutoSteers 是 leader 后台监听的状态
 	// （见 team_watch.go）：配置在启动/重载循环时写入，后两张表只在 UI 线程读写。
 	// 投递记录只保留最近一小时，进程重启后清空；自动纠偏计数同理。
 	teamWatchMu         sync.Mutex
 	teamWatchLoop       *teamWatchLoop
 	watchCfg            TeamWatchConfig
-	teamWatchSent       map[int][]time.Time
+	teamWatchSentByTask map[int][]time.Time
 	teamWatchAutoSteers map[int]int
 	// approvalOwner 是审批 id → 请求 的同步副本：窗口运行时 a.apply 是异步投递，
 	// DecideApproval 不能只靠界面队列来判断请求属于哪个机器人。

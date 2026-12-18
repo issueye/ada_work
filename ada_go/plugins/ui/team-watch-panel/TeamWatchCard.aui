@@ -125,8 +125,8 @@ export default {
 
     function detailText() {
       let text = '每 ' + String(state.intervalSeconds) + ' 秒扫描一次'
-      if (state.maxPerHour > 0) text += ' · 每小时最多 ' + String(state.maxPerHour) + ' 次'
-      if (state.reminders > 0) text += ' · 已提醒 ' + String(state.reminders) + ' 次'
+      if (state.maxPerHour > 0) text += ' · 每任务每小时最多 ' + String(state.maxPerHour) + ' 次'
+      if (state.reminders > 0) text += ' · 累计已提醒 ' + String(state.reminders) + ' 次'
       return text
     }
 
