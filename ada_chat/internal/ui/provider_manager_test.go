@@ -123,14 +123,15 @@ func TestProviderManagerLayout(t *testing.T) {
 		t.Fatalf("取消删除后模型应保留")
 	}
 
-	// 打开「添加模型」编辑器:四个参数 + 思考级别标签都在。
+	// 点「添加模型」弹窗：四个参数、思考级别标签、弹窗说明和底部动作都在。
 	if err := tt.Click("添加模型"); err != nil {
 		t.Fatalf("打开添加模型失败: %v", err)
 	}
+	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	for _, want := range []string{"模型 ID", "上下文长度", "最大输出", "摘要阈值", "思考级别"} {
 		if _, ok := tt.Find(want); !ok {
-			t.Fatalf("模型编辑器缺少 %q", want)
+			t.Fatalf("模型弹窗缺少 %q", want)
 		}
 	}
 	for _, tag := range []string{"low", "medium", "high"} {
@@ -138,14 +139,30 @@ func TestProviderManagerLayout(t *testing.T) {
 			t.Fatalf("思考级别缺少默认标签 %q", tag)
 		}
 	}
+	if !tt.HasText("保存后写入当前供应商草稿；仍需点页头「保存」才会写入配置。") {
+		t.Fatalf("模型弹窗应说明保存仍走页头草稿: %v", tt.Texts())
+	}
 	shot(t, tt, "provider-model-editor.png")
 
-	if err := tt.Click("取消编辑"); err != nil {
-		t.Fatalf("关闭模型编辑器失败: %v", err)
+	// 表单校验失败时弹窗不关闭，错误直接显示在弹窗里。
+	if err := tt.Click("保存模型"); err != nil {
+		t.Fatalf("点保存模型失败: %v", err)
 	}
 	tt.Frame()
+	if !tt.HasText("模型 ID 不能为空") {
+		t.Fatalf("空模型 ID 应在弹窗内报错: %v", tt.Texts())
+	}
+	if !tt.HasText("保存后写入当前供应商草稿；仍需点页头「保存」才会写入配置。") {
+		t.Fatal("校验失败后模型弹窗应保持打开")
+	}
+
+	if err := tt.Click("取消编辑"); err != nil {
+		t.Fatalf("关闭模型弹窗失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
 	if _, ok := tt.Find("模型 ID"); ok {
-		t.Fatalf("取消后编辑器应关闭")
+		t.Fatalf("取消后模型弹窗应关闭")
 	}
 
 	// 新增一个供应商并保存:列表变长,当前供应商切到新的,标签集合落盘。
@@ -245,5 +262,89 @@ func TestProviderSearch(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.Find("搜索供应商"); ok {
 		t.Fatal("搜索框为空时 Esc 应退出供应商页")
+	}
+}
+
+// TestModelEditorModal 守住添加/编辑模型是弹窗而不是页面内的展开表单：
+// 编辑带出已有模型的值，Esc 只关弹窗不退出供应商页；添加弹窗的字段为空。
+func TestModelEditorModal(t *testing.T) {
+	a := baseApp(t)
+	a.Prefs.Providers = []app.Provider{{
+		ID: "deepseek", Name: "DeepSeek", Kind: "openai", Endpoint: "https://api.deepseek.com",
+		Model: "deepseek-chat",
+		Models: []app.ModelSpec{
+			{ID: "deepseek-chat", ContextWindow: 131072, MaxOutput: 8192, SummaryThreshold: 80, Thinking: "high"},
+			{ID: "deepseek-reasoner", ContextWindow: 65536, MaxOutput: 8192, Thinking: "medium"},
+		},
+	}}
+	a.Prefs.ActiveProvider = "deepseek"
+	a.Prefs.ThinkingTags = []string{"low", "medium", "high"}
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 720)
+	tt.Frame()
+	if err := tt.Click("老王"); err != nil {
+		t.Fatalf("打开用户菜单失败: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("供应商"); err != nil {
+		t.Fatalf("进入供应商管理失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("模型列表"); err != nil {
+		t.Fatalf("切到模型列表失败: %v", err)
+	}
+	tt.Frame()
+
+	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+		t.Fatal("打开模型页签时不应有模型弹窗")
+	}
+	if err := tt.Click("编辑模型"); err != nil {
+		t.Fatalf("点编辑模型失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); !ok {
+		t.Fatal("编辑模型应打开弹窗")
+	}
+	if !tt.HasText("保存后写入当前供应商草稿；仍需点页头「保存」才会写入配置。") {
+		t.Fatalf("编辑模型弹窗缺少草稿说明: %v", tt.Texts())
+	}
+	if in, ok := tt.AccessByRole(mui.RoleTextField, "模型 ID"); !ok || in.Value != "deepseek-chat" {
+		t.Fatalf("编辑模型弹窗应带出已有模型 ID: ok=%v value=%q", ok, in.Value)
+	}
+	shot(t, tt, "provider-model-edit-modal.png")
+
+	// Esc 只关模型弹窗，底下的供应商页仍在。
+	tt.Key(0, mui.KeyEscape)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+		t.Fatal("Esc 应关闭编辑模型弹窗")
+	}
+	if _, ok := tt.Find("模型列表"); !ok {
+		t.Fatal("关闭模型弹窗不应退出供应商页")
+	}
+
+	if err := tt.Click("添加模型"); err != nil {
+		t.Fatalf("点添加模型失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); !ok {
+		t.Fatal("添加模型也应打开弹窗")
+	}
+	if in, ok := tt.AccessByRole(mui.RoleTextField, "模型 ID"); !ok || in.Value != "" {
+		t.Fatalf("添加模型弹窗的模型 ID 应为空: ok=%v value=%q", ok, in.Value)
+	}
+	if err := tt.Click("取消编辑"); err != nil {
+		t.Fatalf("取消添加模型失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+		t.Fatal("取消添加后弹窗应关闭")
 	}
 }

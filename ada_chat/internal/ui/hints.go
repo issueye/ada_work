@@ -115,8 +115,8 @@ func settingsFieldRow(c *mui.Context, label, desc string, required bool, control
 	return settingsFieldRowSized(c, label, desc, required, space2XL, control)
 }
 
-// settingsFieldRowSized 让内嵌卡片可以用略紧的纵向留白；两栏结构、控件列宽和
-// 分隔线仍与常规设置的字段行完全相同。
+// settingsFieldRowSized 让弹窗等较紧的字段组可以用略小的纵向留白；两栏结构、
+// 控件列宽和分隔线仍与常规设置的字段行完全相同。
 func settingsFieldRowSized(c *mui.Context, label, desc string, required bool, padY float32, control func()) mui.Element {
 	tk := theme.TokensOf(c)
 	return mui.Row(c).AlignItems(mui.Center).AlignSelf(mui.Stretch).Gap(space2XL).

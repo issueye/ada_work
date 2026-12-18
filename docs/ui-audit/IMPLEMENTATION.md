@@ -488,10 +488,9 @@ cd ada_t;    go test ./...
   常驻描述，右列 300px（最宽 54%）控件，行底 1px `BorderSecondary` 分隔线。
   「默认供应商 / 移除供应商」也走同款设置行，不再用孤立的提示图标和顶部删除按钮。
   类型文案改为「OpenAI 兼容 / Replay（离线脚本）/ 跟随 preset」。
-- 「模型列表」顶部的说明与添加按钮、模型行、模型编辑器都收进同一套字段行。
-  模型编辑器从灰色自由布局改为有标题的边框卡片（`BorderSecondary` + `BorderRadiusLG`），
-  模型 ID / 上下文长度 / 最大输出 / 摘要阈值 / 思考级别的说明直接可见；字号与控件列
-  不再在 980px 窗口里挤成四列小格，必要时由右栏滚动承载。
+- 「模型列表」顶部的说明与添加按钮、模型行也收进同一套字段行；模型编辑器随后改为
+  独立弹窗（见 §16），原来的四列小格一并取消，模型 ID / 上下文长度 / 最大输出 /
+  摘要阈值 / 思考级别的说明直接可见。
 - 新增 `TestProviderSearch`（搜索、自动切换并回到信息页签、无结果空态、Esc 两级行为）；
   `TestProviderManagerLayout` 增加搜索框与常驻说明断言，原有模型/删除/保存流全部通过。
   全量 `go test ./... -count=1` 通过。
@@ -499,3 +498,22 @@ cd ada_t;    go test ./...
 ![供应商页 · 搜索型两栏](images/provider-page.png)
 ![供应商页 · 模型列表字段行](images/provider-models.png)
 ![供应商页 · 搜索](images/provider-search.png)
+
+## 16. 追加（2026-12-18）：添加 / 编辑模型改为弹窗
+
+- 模型编辑器从模型列表下方的内联卡片改为 560px 宽的 `feedback.Modal` 弹窗：标题按场景为
+  「添加模型」/「编辑模型」；编辑时带出该模型现有的 ID、上下文长度、最大输出、摘要阈值、
+  思考级别，添加时为空白表单。底部动作沿用「取消编辑 / 保存模型」，右上角有关闭按钮。
+- 弹窗内容仍用 `settingsFieldRowSized`（与常规设置同款的两栏结构、控件列宽和行底
+  分隔线，纵向留白略收紧）；顶部写明保存后写入当前供应商草稿，仍需点页头「保存」
+  才会写入配置。校验失败（如模型 ID 为空）时弹窗保持打开，错误直接显示在字段下方。
+- 弹窗打开时 Esc 先由 `feedback.Modal` 消费，只关弹窗且不退出供应商页——`providerPageView`
+  的 Esc 判定增加 `!u.modelEditor` 短路，避免一按 Esc 把页头和弹窗一起关掉；取消、
+  关闭按钮、点击遮罩同样只关闭弹窗。弹窗成功保存后仍只改 `providerList` 草稿，页头
+  「保存」才走原来的落盘与校验流程。
+- 新增 `TestModelEditorModal`：编辑弹窗带出 `deepseek-chat`、添加弹窗模型 ID 为空、
+  Esc 仅关闭弹窗且保留模型列表页；`TestProviderManagerLayout` 扩展空模型 ID 的弹窗内
+  校验与取消关闭。全量 `go vet ./...`、`go test ./... -count=1` 通过。
+
+![添加模型 · 弹窗](images/provider-model-editor.png)
+![编辑模型 · 弹窗](images/provider-model-edit-modal.png)

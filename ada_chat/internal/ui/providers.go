@@ -22,7 +22,7 @@ import (
 // providerPageView 是供应商管理占用主区时的整页:与常规设置同样的 pageFrame +
 // 固定页头,下面是搜索式供应商导航 + 当前供应商的明细。保存仍走 saveProviders。
 func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
-	if !u.providerDeleteUp && !u.modelDeleteUp && strings.TrimSpace(u.providerQuery) == "" &&
+	if !u.modelEditor && !u.providerDeleteUp && !u.modelDeleteUp && strings.TrimSpace(u.providerQuery) == "" &&
 		c.Shortcut(0, mui.KeyEscape) {
 		u.providerPageOpen = false
 		c.Invalidate()
@@ -46,6 +46,7 @@ func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
 	})
 	u.confirmProviderDelete(c)
 	u.confirmModelDelete(c)
+	u.modelEditorModal(c)
 }
 
 func (u *UI) providerManager(c *mui.Context) {
@@ -363,9 +364,6 @@ func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provide
 				})
 			})
 		}
-		if u.modelEditor {
-			u.modelEditorCard(c, tk, p)
-		}
 	})
 	if remove >= 0 {
 		p.Models = append(p.Models[:remove], p.Models[remove+1:]...)
@@ -421,15 +419,37 @@ func intText(n int) string {
 	return strconv.Itoa(n)
 }
 
-func (u *UI) modelEditorCard(c *mui.Context, tk *theme.Tokens, p *app.Provider) {
+// modelEditorModal 是添加/编辑模型的弹窗。字段仍沿用设置页的字段行样式，
+// 但不再嵌在模型列表下面：页面很长时不用先滚到编辑器才能填参数；取消或 Esc
+// 关闭弹窗不会退出供应商页，保存校验失败时弹窗保持打开并显示错误。
+func (u *UI) modelEditorModal(c *mui.Context) {
+	if !u.modelEditor {
+		return
+	}
+	if u.providerIdx < 0 || u.providerIdx >= len(u.providerList) {
+		u.modelEditor = false
+		return
+	}
+	p := &u.providerList[u.providerIdx]
 	title := "添加模型"
 	if u.modelEdit >= 0 {
 		title = "编辑模型"
 	}
-	mui.Column(c).Key("model-editor").Gap(spaceLG).Margin(space2XL, 0, 0, 0).
-		Padding(space2XL).Radius(tk.BorderRadiusLG).Border(1, tk.BorderSecondary).
-		Background(tk.BgContainer).Children(func() {
-		mui.Text(c, title).FontSize(fontTitle).FontWeight(600).TextColor(tk.Text)
+	ok := feedback.Modal(c, &u.modelEditor, feedback.ModalProps{
+		Title: title, Width: 560, OkText: "保存模型", CancelText: "取消编辑",
+	}, func() {
+		u.modelEditorFields(c)
+	})
+	if ok {
+		u.commitModel(p)
+	}
+}
+
+func (u *UI) modelEditorFields(c *mui.Context) {
+	tk := theme.TokensOf(c)
+	mui.Column(c).Children(func() {
+		mui.Text(c, "保存后写入当前供应商草稿；仍需点页头「保存」才会写入配置。").
+			FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextSecondary).Padding(0, 0, spaceSM, 0)
 		settingsFieldRowSized(c, "模型 ID", "在 API 请求中使用的模型 ID；同一供应商下不能重复。", true, spaceXL, func() {
 			field.Input(c, &u.modelID, field.InputProps{
 				Variant: field.InputOutlined, Placeholder: "deepseek-chat",
@@ -491,16 +511,8 @@ func (u *UI) modelEditorCard(c *mui.Context, tk *theme.Tokens, p *app.Provider) 
 			})
 		})
 		if u.modelErr != "" {
-			mui.Text(c, u.modelErr).FontSize(fontCaption).TextColor(tk.Error)
+			mui.Text(c, u.modelErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
 		}
-		mui.Row(c).Gap(spaceLG).Justify(mui.End).Children(func() {
-			if action.Button(c, "保存模型", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.commitModel(p)
-			}
-			if action.Button(c, "取消编辑", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.modelEditor = false
-			}
-		})
 	})
 }
 
