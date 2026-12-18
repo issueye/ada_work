@@ -16,6 +16,8 @@
 - 供应商管理从 880px 模态弹窗改为 `pageFrame` + 固定 `pageHeader` 的主区 page：
   页头有「取消 / 保存」，保留侧栏和其它整页互斥规则；供应商列表、供应商信息/模型列表
   两页签、删除确认和模型编辑器均沿用。模型编辑器内联取消改名为「取消编辑」。
+- 供应商 page 左右栏之间补上与常规设置一致的 1px 主边框色分割线，左右各 16px 留白；
+  整页高度撑满，右栏明细独立滚动。
 - 新增/更新 `TestUserPopoverHasSettingsEntries`、`TestProviderPageIndependent` 等回归；
   README、ui-audit 文档与截图同步。
 

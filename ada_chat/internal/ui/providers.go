@@ -44,11 +44,7 @@ func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
 			},
 		})
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-		mui.Scroll(c).Grow(1).Basis(0).Children(func() {
-			mui.Column(c).Padding(spaceXL, space2XL, space2XL, space2XL).Children(func() {
-				u.providerManager(c)
-			})
-		})
+		u.providerManager(c)
 	})
 	u.confirmProviderDelete(c)
 	u.confirmModelDelete(c)
@@ -56,11 +52,16 @@ func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
 
 func (u *UI) providerManager(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	mui.Column(c).Gap(spaceLG).Children(func() {
-		mui.Row(c).Gap(0).MinHeight(430).AlignItems(mui.Stretch).Children(func() {
+	mui.Column(c).Grow(1).Basis(0).MinHeight(0).Gap(spaceLG).
+		Padding(spaceXL, space2XL, space2XL, space2XL).Children(func() {
+		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
 			u.providerSidebar(c, tk)
-			mui.Column(c).Grow(1).Basis(0).Padding(0, 0, 0, spaceSM).Children(func() {
-				u.providerDetail(c, tk)
+			// 和常规设置左右栏之间一样：1px 主边框色分格线，左右各留 16px。
+			mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
+			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
+				mui.Column(c).Padding(0, space2XL, spaceXL, space2XL).Children(func() {
+					u.providerDetail(c, tk)
+				})
 			})
 		})
 		if u.providerErr != "" {
@@ -70,7 +71,7 @@ func (u *UI) providerManager(c *mui.Context) {
 }
 
 func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens) {
-	mui.Column(c).Width(236).Shrink(0).Padding(0, spaceXL, 0, 0).Gap(spaceMD).Children(func() {
+	mui.Column(c).Width(236).Shrink(0).Padding(0, space2XL, 0, 0).Gap(spaceMD).Children(func() {
 		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 			mui.Text(c, "供应商").FontSize(13).FontWeight(600).TextColor(tk.Text)
 			mui.Spacer(c)

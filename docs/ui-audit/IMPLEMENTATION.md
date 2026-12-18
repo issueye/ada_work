@@ -461,6 +461,9 @@ cd ada_t;    go test ./...
   左侧会话列表与项目组等其他主区整页切换都会关掉该页。
 - 模型编辑器的内联取消按钮改名为「取消编辑」，避免与 page 页头的「取消」重名。
   其余供应商列表 + 两页签（供应商信息 / 模型列表）的布局保持不变。
+- 供应商 page 的左右两栏之间补上常规设置同款分割线：`Width(1)` + `tk.Border` 主边框色，
+  左右各留 16px（`space2XL`）；外层用 `Grow(1)/Basis(0)` 撑满页面高度，右栏明细改入
+  独立 `Scroll`，分割线从头到底，不再半途而废。
 - 测试同步：`TestUserPopoverHasSettingsEntries` 验证用户菜单不再有 Agent、常规设置里
   有 Agent 页；`TestProviderPageIndependent` 验证供应商是保留侧栏的主区 page；
   provider manager/save 与全量 UI 测试通过。测试夹具补了有效 preset，以适配合并后
