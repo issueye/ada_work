@@ -725,7 +725,7 @@ func (u *UI) teamOverviewPageView(c *mui.Context, tk *theme.Tokens) {
 						u.openTeamLeaderChat(team)
 					}
 				}
-				if kit.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				if kit.BackButton(c, "返回对话").Clicked() {
 					u.teamOverviewPage = false
 				}
 			},

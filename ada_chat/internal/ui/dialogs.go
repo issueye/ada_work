@@ -63,6 +63,7 @@ func (u *UI) openProviderSettings() {
 }
 
 // savePrefs 保存常规设置(含 Agent)的草稿:所有字段一起校验,写回偏好并落盘。
+// 它是标题栏「返回对话」和 Esc 的统一应用入口；校验失败时保持设置页并定位错误。
 func (u *UI) savePrefs(c *mui.Context) {
 	v := u.settings.Values
 	v.Name = strings.TrimSpace(v.Name)
@@ -238,6 +239,8 @@ func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
 // fieldError 把错误挂到表单字段上并重画这一帧:弹窗保持打开,错误显示在字段下。
 func (u *UI) fieldError(c *mui.Context, name, msg string) {
 	u.settings.SetError(name, msg)
+	// 搜索结果是跨分类的临时视图;保存失败时退出搜索,确保出错控件可见。
+	u.settingsQuery = ""
 	// 字段可能不在当前这一页:把左栏切到它所在的大项,否则用户看不到错误。
 	switch name {
 	case "runtime", "preset":

@@ -3,7 +3,7 @@ package ui
 // shortcuts.go 是窗口级快捷键:搜索、新建会话与设置。
 //
 // 它们只在没有弹窗/菜单时生效——弹窗里可能正在输入,全局快捷键抢键会破坏
-// 表单。搜索快捷键从侧栏挪到这里,是为了让侧栏收起时也能直接按 Ctrl/⌘+K。
+// 表单。搜索框常显在侧栏里；侧栏收起时按 Ctrl/⌘+K 会先展开侧栏再聚焦搜索。
 
 import (
 	mui "github.com/egoist/mygo/ui"
@@ -17,9 +17,9 @@ func (u *UI) handleShortcuts(c *mui.Context) {
 		return
 	}
 	if mods, key, ok := display.HotkeyBinding("mod+k", display.HotkeyAuto); ok && c.Shortcut(mods, key) {
-		// 侧栏收起时直接打开它:搜索框在侧栏里,只开搜索框等于不可见。
+		// 搜索框常显在侧栏里：先确保侧栏可见，再请求下一帧聚焦搜索框。
 		u.sidebarOpen = true
-		u.searchOpen = true
+		u.focusSearch = true
 		c.Invalidate()
 		return
 	}
@@ -31,11 +31,6 @@ func (u *UI) handleShortcuts(c *mui.Context) {
 		u.openSettings()
 		c.Invalidate()
 		return
-	}
-	if u.searchOpen && c.Shortcut(0, mui.KeyEscape) {
-		u.searchOpen = false
-		u.query = ""
-		c.Invalidate()
 	}
 }
 

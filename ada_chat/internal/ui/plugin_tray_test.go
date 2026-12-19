@@ -84,7 +84,7 @@ func TestPluginTrayOpensPagePlugin(t *testing.T) {
 
 	openPluginFromTray(t, tt, "mcp-client")
 	waitText(t, tt, "新增服务器")
-	if !tt.HasText("← 返回对话") || hasSendButton(tt) {
+	if !tt.HasText("返回对话") || hasSendButton(tt) {
 		t.Fatalf("mcp-client 应打开为主区整页: %v", tt.Texts())
 	}
 	// 面板自己收起:否则它会盖住刚打开的整页左侧。
@@ -142,7 +142,7 @@ func TestPluginTrayAmbientGoesToDetail(t *testing.T) {
 	if _, ok := tt.Find("从插件面板进入"); !ok {
 		t.Fatalf("进插件列表后应高亮被点的那一行\n文本: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("← 返回对话"); !ok {
+	if _, ok := tt.Find("返回对话"); !ok {
 		t.Fatal("应该落到插件列表整页")
 	}
 }

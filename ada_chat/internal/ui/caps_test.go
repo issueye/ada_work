@@ -328,7 +328,7 @@ func TestCapsDrawerToolDetail(t *testing.T) {
 	if !tt.HasText("path（必填） · string") {
 		t.Fatalf("工具参数应标出必填与类型: %v", tt.Texts())
 	}
-	if err := tt.Click("← 返回能力列表"); err != nil {
+	if err := tt.Click("返回能力列表"); err != nil {
 		t.Fatalf("返回能力列表失败: %v", err)
 	}
 	tt.Frame()

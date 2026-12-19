@@ -122,8 +122,14 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 		p := onevra.Palette(dark)
 		return color.RGBA{p.Surface.R, p.Surface.G, p.Surface.B, 255}
 	}
-	if got := tt.Image().RGBAAt(250, 650); got != surface(true) {
-		t.Fatalf("深色设置内容底 = %v, want Onevra surface %v", got, surface(true))
+	// 设置页此时独占整版：Onevra components.Settings 的左栏在 x=0..215,
+	// 用原生文字色 3.5% 叠在容器面上；右栏内容区保持容器面本身。
+	// 暗色下分别约为 #31302c 与 #2b2925。
+	if got := tt.Image().RGBAAt(100, 650); got != (color.RGBA{49, 48, 44, 255}) {
+		t.Fatalf("深色设置左栏 = %v, want Onevra Settings 导航叠层 #31302c", got)
+	}
+	if got := tt.Image().RGBAAt(900, 650); got != surface(true) {
+		t.Fatalf("深色设置右栏内容底 = %v, want Onevra surface %v", got, surface(true))
 	}
 	shot(t, tt, "onevra-dark-settings.png")
 }

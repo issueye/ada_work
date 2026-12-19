@@ -57,8 +57,8 @@ func TestSettingsBotRootPickedAndSaved(t *testing.T) {
 		t.Fatalf("点选择目录失败: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("保存"); err != nil {
-		t.Fatalf("点保存失败: %v", err)
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
@@ -93,8 +93,8 @@ func TestSettingsBotRootRejectsMissingDir(t *testing.T) {
 		t.Fatalf("点选择目录失败: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("保存"); err != nil {
-		t.Fatalf("点保存失败: %v", err)
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
@@ -128,8 +128,8 @@ func TestSettingsHomeRootPickedAndSaved(t *testing.T) {
 		t.Fatalf("点选择数据目录失败: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("保存"); err != nil {
-		t.Fatalf("点保存失败: %v", err)
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
@@ -153,8 +153,8 @@ func TestSettingsHomeRootRejectsMissingDir(t *testing.T) {
 		t.Fatalf("点选择数据目录失败: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("保存"); err != nil {
-		t.Fatalf("点保存失败: %v", err)
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
@@ -177,8 +177,8 @@ func TestSettingsIdleTimeoutSaved(t *testing.T) {
 	}
 	u.idleDraft = "25"
 	tt.Frame()
-	if err := tt.Click("保存"); err != nil {
-		t.Fatalf("点保存失败: %v", err)
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
@@ -194,8 +194,8 @@ func TestSettingsIdleTimeoutRejectsOutOfRange(t *testing.T) {
 	u.idleDraft = "99"
 	tt := mui.NewTester(u.Root, 980, 940)
 	tt.Frame()
-	if err := tt.Click("保存"); err != nil {
-		t.Fatalf("点保存失败: %v", err)
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
@@ -211,8 +211,8 @@ func TestSettingsIdleTimeoutEmptyUsesDefault(t *testing.T) {
 	u.idleDraft = ""
 	tt := mui.NewTester(u.Root, 980, 940)
 	tt.Frame()
-	if err := tt.Click("保存"); err != nil {
-		t.Fatalf("点保存失败: %v", err)
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()

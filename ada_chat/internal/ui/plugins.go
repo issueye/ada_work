@@ -3,8 +3,8 @@ package ui
 import (
 	mui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
-	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/plugins"
@@ -50,7 +50,7 @@ func (u *UI) pluginPage(c *mui.Context) bool {
 			Icon:  icon,
 			Title: title,
 			Actions: func() {
-				if kit.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				if kit.BackButton(c, "返回对话").Clicked() {
 					u.Plugins.ClosePage()
 					c.Invalidate()
 				}
@@ -92,7 +92,7 @@ func (u *UI) pluginPageIdentity(owner string) (string, *mui.SVG) {
 // pluginDrawer 画占用 drawer.right 的插件的抽屉。
 //
 // 与子代理抽屉同一形态:右侧滑出、不铺遮罩、不抢主对话输入。关闭入口由宿主
-// 提供(标题栏 ×),插件也可以自己 emitHost("drawer.close")。
+// 提供(标题栏 Onevra 图标按钮),插件也可以自己 emitHost("drawer.close")。
 func (u *UI) pluginDrawer(c *mui.Context) {
 	if u.Plugins == nil {
 		return
@@ -114,7 +114,7 @@ func (u *UI) pluginDrawer(c *mui.Context) {
 				AlignItems(mui.Center).Children(func() {
 				kit.Text(c, owner, display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 				mui.Row(c).Grow(1).Basis(0).Children(func() {})
-				if kit.Button(c, "×", action.ButtonProps{Size: theme.Small}).Clicked() {
+				if kit.ActionIcon(c, lucide.X(), small("关闭插件抽屉")).Clicked() {
 					u.Plugins.CloseDrawer()
 					c.Invalidate()
 					return

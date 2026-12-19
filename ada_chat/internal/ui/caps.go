@@ -16,7 +16,6 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
-	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
@@ -265,7 +264,7 @@ func (u *UI) capsDetailView(c *mui.Context, tk *theme.Tokens, key string) {
 	bot := u.botForSession(u.App.Current())
 	mui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		mui.Row(c).Height(38).Shrink(0).Padding(0, space10, 0, spaceXL).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			if kit.Button(c, "← 返回能力列表", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if kit.BackButton(c, "返回能力列表").Clicked() {
 				u.capsDetail = ""
 				c.Invalidate()
 				return

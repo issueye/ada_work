@@ -421,7 +421,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 				botAvatar(c, bot.Icon, bot.Color, 30)
 				return
 			}
-			mui.Icon(c, lucide.Bot()).FontSize(24).TextColor(tk.TextTertiary)
+			fallbackBotAvatar(c, tk, 30)
 		})
 		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceMD).Children(func() {
 			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {

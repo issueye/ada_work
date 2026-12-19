@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"math"
 	"testing"
 
 	mui "github.com/egoist/mygo/ui"
@@ -123,9 +124,10 @@ func TestTeamDialogsShareFieldRowStyle(t *testing.T) {
 	teamShot(t, tt, "team-edit-dialog-unified.png")
 }
 
-// TestLeftPanesUsePageBackground 守住左右布局的左侧导航不再铺灰色容器：
-// 常规设置、供应商页和机器人弹窗的左侧空白处，像素应与右侧/弹窗底色相同。
-// Onevra 主题下这些容器面是暖白 Surface(#fefefd)，不是旧的冷白 #ffffff。
+// TestLeftPanesUsePageBackground 守住左右布局的背景归属:
+// 常规设置独占整版,整块由 Onevra components.Settings 绘制,导航自带官方规定的
+// 3.5% 文字色叠层,宿主只负责提供统一的 Surface 底并让整页铺到窗口四边;
+// 供应商页与机器人弹窗仍自己画左栏,继续透出暖白容器/玻璃底。
 func TestLeftPanesUsePageBackground(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Workspace: t.TempDir()}
@@ -140,12 +142,46 @@ func TestLeftPanesUsePageBackground(t *testing.T) {
 	u.openSettings()
 	tt.Frame()
 	img := tt.Image()
-	left := img.RGBAAt(330, 620)
+	// 设置页占满窗口宽度:原生导航在 x=0..215,右侧从 x=216 起一直铺到右缘。
+	left := img.RGBAAt(100, 620)
 	right := img.RGBAAt(850, 620)
-	surface := design.Config().Tokens(false).BgContainer
+	cfg := design.Config()
+	surface := cfg.Tokens(false).BgContainer
 	warm := color.RGBA{surface.R, surface.G, surface.B, 255}
-	if left != warm || left != right {
-		t.Fatalf("常规设置左栏应透出 Onevra 暖白容器底 %v: left=%v right=%v", warm, left, right)
+	native := cfg.Theme(false)
+	tint := func(fg color.RGBA, bg color.RGBA, alpha float64) color.RGBA {
+		mix := func(a, b uint8) uint8 {
+			return uint8(math.Round(float64(a)*(1-alpha) + float64(b)*alpha))
+		}
+		return color.RGBA{mix(bg.R, fg.R), mix(bg.G, fg.G), mix(bg.B, fg.B), 255}
+	}
+	nav := tint(color.RGBA{native.Text.R, native.Text.G, native.Text.B, 255}, warm, 0.035)
+	if right != warm {
+		t.Fatalf("常规设置右栏应透出 Onevra 暖白容器底 %v: right=%v", warm, right)
+	}
+	if left != nav {
+		t.Fatalf("常规设置左栏应为 Onevra Settings 的 3.5%% 导航叠层 %v: left=%v", nav, left)
+	}
+	// 不再套 pageFrame:「返回对话」已移入标题栏，标题栏以下紧跟原生 Settings，
+	// 左侧原生导航叠层与右侧 Surface 从窗口最上沿一直铺到底部和右缘。
+	if got := img.RGBAAt(4, 44); got != nav {
+		t.Fatalf("标题栏下方应直接是 Onevra 原生导航叠层 %v: top-left=%v", nav, got)
+	}
+	if got := img.RGBAAt(979, 44); got != warm {
+		t.Fatalf("标题栏下方右侧应直接是设置页 Surface %v、不留卡片外边距: right=%v", warm, got)
+	}
+	// 窗口最外沿的圆角由系统裁切，取样避开四个角上的圆角像素。
+	for _, edge := range []struct {
+		x, y int
+		want color.RGBA
+	}{
+		{979, 620, warm},
+		{500, 715, warm},
+		{100, 715, nav},
+	} {
+		if got := img.RGBAAt(edge.x, edge.y); got != edge.want {
+			t.Fatalf("设置整页应铺满到窗口边缘, 像素 (%d,%d) = %v, want %v", edge.x, edge.y, got, edge.want)
+		}
 	}
 
 	u.openProviderSettings()

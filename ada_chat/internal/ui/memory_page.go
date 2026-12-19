@@ -119,7 +119,7 @@ func (u *UI) memoryHeader(c *mui.Context, tk *theme.Tokens) {
 			if kit.Button(c, "刷新", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.loadMemories()
 			}
-			if kit.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+			if kit.BackButton(c, "返回对话").Clicked() {
 				u.memoryPage = false
 			}
 		},

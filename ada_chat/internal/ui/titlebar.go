@@ -47,13 +47,22 @@ func (u *UI) titleBar(c *mui.Context) {
 	root.Children(func() {
 		drag := mui.Row(c).Grow(1).FillHeight().AlignItems(mui.Center).DragWindow()
 		drag.Children(func() {
-			icon := lucide.PanelLeftClose()
-			title := "收起侧栏"
-			if !u.sidebarOpen {
-				icon, title = lucide.PanelLeftOpen(), "展开侧栏"
-			}
-			if kit.ActionIcon(c, icon, small(title)).Clicked() {
-				u.sidebarOpen = !u.sidebarOpen
+			// 常规设置独占整版时，标题栏只保留「返回对话」作为唯一出口：
+			// 它统一应用全部草稿并返回；不再露出会空切 sidebarOpen 的侧栏开关，
+			// 也收起重复的设置齿轮。退出设置后恢复普通标题栏。
+			if u.settingsPageOpen {
+				if kit.BackButton(c, "返回对话").Clicked() {
+					u.savePrefs(c)
+				}
+			} else {
+				icon := lucide.PanelLeftClose()
+				title := "收起侧栏"
+				if !u.sidebarOpen {
+					icon, title = lucide.PanelLeftOpen(), "展开侧栏"
+				}
+				if kit.ActionIcon(c, icon, small(title)).Clicked() {
+					u.sidebarOpen = !u.sidebarOpen
+				}
 			}
 
 			// 标题栏不再放头像:窗口左上角只保留「名字 + 本地」,减少一枚
@@ -65,8 +74,10 @@ func (u *UI) titleBar(c *mui.Context) {
 
 			mui.Spacer(c)
 
-			if kit.ActionIcon(c, lucide.SlidersHorizontal(), small("设置 (Ctrl+,)")).Clicked() {
-				u.openSettings()
+			if !u.settingsPageOpen {
+				if kit.ActionIcon(c, lucide.SlidersHorizontal(), small("设置 (Ctrl+,)")).Clicked() {
+					u.openSettings()
+				}
 			}
 		})
 		if custom {
@@ -154,7 +165,7 @@ func (u *UI) openSettings() {
 	u.showKey = false
 	u.userMenu = false
 	u.providerPageOpen = false
-	// 主区一次只显示一页:从其它整页进入时先收掉它们，取消后回到对话。
+	// 主区一次只显示一页:从其它整页进入时先收掉它们，应用并退出后回到对话。
 	u.memoryPage = false
 	u.pluginListPage = false
 	u.teamOverviewPage = false

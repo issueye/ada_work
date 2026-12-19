@@ -80,7 +80,7 @@ func TestMCPPageLayout(t *testing.T) {
 	waitText(t, tt, "adago_design")
 	waitText(t, tt, "测试")
 	waitText(t, tt, "停用")
-	if !tt.HasText("← 返回对话") || hasSendButton(tt) {
+	if !tt.HasText("返回对话") || hasSendButton(tt) {
 		t.Fatalf("MCP 应以整页接管主区: %v", tt.Texts())
 	}
 	// 测试连接走 host.mcp.test 临时探测一次真实 MCP;只读，不写配置。

@@ -103,7 +103,7 @@ func TestPageSlotTakesOverMainArea(t *testing.T) {
 	if hasSendButton(tt) {
 		t.Fatal("占住整页后不该再画对话输入框")
 	}
-	if !tt.HasText("← 返回对话") {
+	if !tt.HasText("返回对话") {
 		t.Fatal("整页必须有宿主画的返回入口,否则用户出不来")
 	}
 	shot(t, tt, "plugin-page-slot.png")
@@ -115,7 +115,7 @@ func TestPageSlotBackReturnsToChat(t *testing.T) {
 	h.OpenPage("page-demo")
 	waitText(t, tt, "插件整页内容")
 
-	if err := tt.Click("← 返回对话"); err != nil {
+	if err := tt.Click("返回对话"); err != nil {
 		t.Fatalf("点返回失败: %v", err)
 	}
 	waitText(t, tt, "发送")
@@ -128,7 +128,7 @@ func TestPageSlotBackReturnsToChat(t *testing.T) {
 	}
 }
 
-// TestDrawerSlotOpensAndCloses 守住抽屉:打开能看到内容,点 × 能关掉,且主对话没被抢走。
+// TestDrawerSlotOpensAndCloses 守住抽屉:打开能看到内容,点宿主图标按钮能关掉,且主对话没被抢走。
 func TestDrawerSlotOpensAndCloses(t *testing.T) {
 	_, _, tt, h := pageApp(t)
 
@@ -140,7 +140,7 @@ func TestDrawerSlotOpensAndCloses(t *testing.T) {
 		t.Fatal("抽屉打开时主对话的输入框应保留")
 	}
 
-	if err := tt.Click("×"); err != nil {
+	if err := tt.Click("关闭插件抽屉"); err != nil {
 		t.Fatalf("点抽屉关闭失败: %v", err)
 	}
 	waitNoText(t, tt, "插件整页内容")

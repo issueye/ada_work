@@ -31,7 +31,7 @@
 补充约定：
 
 - **主色调**：新增 `terracotta`（赤陶）为默认值，旧偏好里的 `ink` 自动归一到赤陶；`blue / violet / teal / green / amber / rose` 仍可在「设置 → 外观与输入 → 主色调」选择，只替换强调色与主色淡底，中性面、语义色与圆角继续保持 Onevra 风格。
-- **宿主自绘背景全部落在主色轴上**：持久选中/强调内容（用户气泡、行内代码、各导航与列表选中行、模板选中卡、日志选中行、锁定任务提示）用 `PrimaryBg`；轻强调内容卡（工具/思考/上下文展开区、表头、技能预览/自检、团队任务与需求卡、引导步骤条）和宿主自绘 hover 用 `PrimaryFillQuaternary`；需要中性的信息卡回到 `BgContainer` + `BorderSecondary`（团队共享记忆、记忆页、插件卡）。`ada_chat/internal/ui` 生产代码不再直接引用 `FillSecondary` / `FillTertiary` / `FillQuaternary`；Onevra 原生输入控件、下拉、菜单等自己的 Surface 仍由组件主题管理，不强行改色。
+- **宿主自绘背景全部落在主色轴上**：持久选中/强调内容（用户气泡、行内代码、主侧栏与供应商/机器人弹窗导航选中行、模板选中卡、日志选中行、锁定任务提示）用 `PrimaryBg`；轻强调内容卡（工具/思考/上下文展开区、表头、技能预览/自检、团队任务与需求卡、引导步骤条）和宿主自绘 hover 用 `PrimaryFillQuaternary`；需要中性的信息卡回到 `BgContainer` + `BorderSecondary`（团队共享记忆、记忆页、插件卡）。`ada_chat/internal/ui` 生产代码不再直接引用 `FillSecondary` / `FillTertiary` / `FillQuaternary`；Onevra 原生输入控件、下拉、菜单以及整块 `components.Settings` 自己的导航叠层/选中态、输入框与下拉仍由组件主题管理，不强行改色。
 - **Info 跟随强调色**：不额外引入蓝色品牌色，进行中、提示、插件 `info` 令牌均取主色，避免暖色界面里出现孤立蓝色（例如待办插件的「进行中」）。
 - **几何与字阶**：标准控件圆角 8 DIP、卡片 12 DIP、模态 16 DIP；控件间距以 4 DIP 为节奏；正文 14、辅助文字 12/13。
 - **可访问性**：继续保留 `design_test.go` 的 WCAG 对比度断言：浅色三级文字、占位符、错误/警示/成功文字与主按钮各状态 ≥4.5:1，机器人头像身份色保持可读。
@@ -42,7 +42,8 @@
 
 | 宿主位置 | Onevra 组件 | 效果 |
 | --- | --- | --- |
-| 全局主操作、次操作、返回/取消/保存；复制回复/重新生成/对话操作 | `components.Button` + `ButtonPrimary / ButtonOutline / ButtonSecondary / ButtonGhost / ButtonLink`；`MenuButton` | 赤陶实心主按钮、暖色描边次按钮；消息操作是 Onevra IconButton，溢出菜单由 Onevra MenuButton 弹出 |
+| 全局主操作、次操作、取消/保存；复制回复/重新生成/对话操作 | `components.Button` + `ButtonPrimary / ButtonOutline / ButtonSecondary / ButtonGhost / ButtonLink`；`MenuButton` | 赤陶实心主按钮、暖色描边次按钮；消息操作是 Onevra IconButton，溢出菜单由 Onevra MenuButton 弹出 |
+| 整页与抽屉返回导航（设置、记忆、项目组汇总、插件列表、插件整页、能力明细） | `kit.BackButton`（宿主按 Onevra 暖色令牌组合的导航胶囊） | 28 DIP 高主色淡底胶囊、同色系描边、Lucide `ArrowLeft` 矢量图标与 600 字重高对比文案；悬停/按下加深，替代各页原先不一致的灰色裸文字箭头或普通描边按钮 |
 | 标题栏、面板、列表行、模型操作等图标动作 | `components.IconButton` + `IconButtonPlain / IconButtonCompact` | 统一图标命中区，自带玻璃提示与可访问名称 |
 | 对话标题、来源、状态、优先级、团队标记 | `components.Badge` | 中性、Accent、Success、Warning、Danger 五色调，带图标时自动对齐 |
 | 重命名、删除确认、审批、模型/供应商/机器人编辑等全部宿主模态；插件 `<Modal>`/`<AlertDialog>` | `components.Dialog` + Onevra `Text / IconButton / Button` | 暖色玻璃面板、细暖边、16 DIP 圆角、柔和阴影、背景/Esc 关闭与出入动画；百分比 Modal 仍按窗口尺寸换算 |
@@ -52,7 +53,8 @@
 | 供应商类型、模型、思考等级、权限、项目组、leader、隔离模式、记忆范围等全部下拉 | `components.Select` + `SelectParts.Item / Popup` | 暖色玻璃弹层、图标前缀、当前项勾选；保留字符串选项、占位符、禁用与中文标签 |
 | 设置开关、团队共享插件开关 | `components.Switch` | 赤陶轨道 + 发光滑块；按住/拖动的玻璃透镜效果由 Onevra 原生提供 |
 | 全部页签 | `components.Tabs` / `TabsWithLeading`（`TabsUnderline`、`TabsSegmented`） | 设置「深浅色」用滚动的分段胶囊；能力分类（工具/技能/插件）、供应商详情（供应商信息/模型列表）、团队汇总（概览/共享记忆/任务/需求/问题）统一为 Onevra 下划线页签，图标走 Leading 插槽并继承选中文字色 |
-| 设置、供应商、机器人弹窗左侧导航 | `components.Sidebar / SidebarSection / SidebarItem / SidebarItemWithContent` | 保留 Onevra 导航结构与赤陶图标；宿主覆写选中项为 `PrimaryBg` 主色淡底，与主侧栏一致；供应商保留副标题与星标 |
+| 常规设置整页 | `components.Settings` + `SettingsState / SettingsCategory / SettingsGroup / SettingsItem / SettingsOptions` | 直接采用官方「分类—分组—条目」设置面板：左栏原生标题/搜索/常用与高级分组，右栏当前分类标题与可滚动条目；支持按标题/说明/关键词跨分类搜索、`Stacked` 宽控件与 `Narrow` 分类选择器。设置打开时独占标题栏以下整版、隐藏对话侧栏，不绘制取消/保存/右栏 X；标题栏（header）左侧由宿主提供跟随主色调的胶囊按钮「返回对话」（矢量返回箭头 + 文案），点击后统一校验并应用全部配置再返回 |
+| 供应商、机器人弹窗左侧导航 | `components.Sidebar / SidebarSection / SidebarItem / SidebarItemWithContent` | 保留 Onevra 导航结构与主色图标；宿主覆写选中项为 `PrimaryBg` 主色淡底，与主侧栏一致；供应商保留副标题与星标 |
 | 首次引导步骤 | `components.Stepper` | 完成步赤陶实心勾选、当前步强调环、连接线动画；原可读进度文案保留 |
 | 对话复制、标题/表单说明、插件状态等文本；图标 | `components.Text`、`components.Icon` | 原 `display.Text` 的语义颜色、字号、行数映射到 Onevra Text；Onevra 没有流光动画，仅「生成中/正在重试」的 Shiny 特例保留旧实现 |
 | 机器人/会话/技能/页面标记、提示、右键菜单、会话操作菜单 | `components.Tooltip`、`components.ContextMenu`、`components.MenuButton` | 旧 `overlay.Tooltip/ContextMenu/DropdownMenu` 不再直接绘制；统一暖色玻璃浮层、键盘导航与点击外部关闭 |
@@ -87,7 +89,9 @@
 - **窗口与标题栏**：暖白/暖炭窗口底色；Windows 自绘按钮改为圆角工具条面，关闭悬停仍是红色但只染按钮本身；标题「本地」改为 Onevra 中性徽章。
 - **主侧栏与会话区**：选中的机器人、团队与会话行使用跟随主色调的淡底圆角行，与顶部新建按钮同一套 `PrimaryBg` 语言；不选中的行、折叠箭头、用户区、插件入口及菜单行 hover 统一用 `PrimaryFillQuaternary`，不再在暖白侧栏里压出中性灰。项目组图标章用主色 14% 淡底 + 主色线形图标；机器人图标选择器未选项用薄雾淡底、选中项用 `PrimaryBg`、悬停用 `PrimaryBgHover`。头像身份色保留并继续适配明暗；去掉旧主色竖条与高饱和填充；用户、插件、设置导航图标统一赤陶。移除「导入机器人」「导入项目组」入口；添加机器人与新建项目组合并为一个可切换的新建按钮（主段执行、右侧双箭头切换目标）。
 - **对话工作区**：主卡片暖白表面与细边；空态改为赤陶淡底圆角图标章 + 更大标题；用户消息气泡与 Markdown 行内代码统一使用 `PrimaryBg`，工具卡、思考/上下文展开面板用 `PrimaryFillQuaternary`，Markdown 表头也改为薄雾主色底。过程行、工具行、复制按钮 hover 同为薄雾主色，滚动条与标签继承暖色令牌。输入卡改为暖色玻璃面、16 DIP 圆角、清晰暖灰描边与双层柔和阴影，正文四周留 12 DIP、15/1.55 字阶，聚焦时卡片描边点亮为赤陶；底部只保留添加图片/上下文等上下文动作与发送区，不再显示「本机运行」标签。
-- **设置与供应商**：真实 Onevra 侧栏、搜索框、分段控件、开关与徽章；机器人弹窗、常规设置、供应商左栏的选中项都由宿主覆写为 `PrimaryBg`，未选中的模型行 hover 为薄雾主色。输入框、下拉等原生控件自身表面保持 Onevra 中性材质，不把控件填充误当选中底色。供应商左栏略加宽，副标题使用紧凑类型名（OpenAI / Replay），避免截断。
+- **常规设置（Onevra Settings，独占整版）**：不再自己拼左栏/页头/form.Group，整块由 `components.Settings` 绘制。打开设置后隐藏对话侧栏（会话、新建按钮、搜索框），也不套 `pageFrame` 外边距、圆角卡片或独立返回条，暖白/暖炭 Surface 与原生左栏从 36 DIP 标题栏下方直接铺到窗口四边。设置期间标题栏（header）左侧、品牌之前由宿主绘制唯一的「返回对话」按钮：它使用共享的 `kit.BackButton`，是 28 DIP 高的主色淡底胶囊（`PrimaryBg` + `PrimaryBorder`、8 DIP 圆角），左侧使用 Lucide `ArrowLeft` 矢量图标并着主色，文案用高对比 `tk.Text` 600 字重；悬停切换 `PrimaryBgHover` / `PrimaryBorderHover`，按下时箭头转 `PrimaryActive`，并随所选主色调整体变化，不再是无按钮面的裸文字。无障碍名称精简为「返回对话」。侧栏开关与重复的设置齿轮暂时收起，退出后恢复，不改变原侧栏开合状态和活动会话。保留全部原有分类：个人资料、Agent、机器人、环境、外观与输入、技能自检、leader 监听、可选插件设置、其他。每个字段是独立 `SettingsItem`（稳定 ID、标题、常驻说明、搜索关键词）；名称、路径、主色调色板、环境编辑器等宽控件 `Stacked`，开关与数值框保持右侧对齐。右栏页头只随分类显示标题，不传 `HeaderActions` / `Close`，因此没有取消、保存或右栏 X。搜索按条目跨分类返回结果并保留完整左栏，无结果显示空态；Esc 有词先清词。所有改动仍先进入 `form.Form` 草稿，只有点标题栏「返回对话」时才统一校验并应用全部配置（包含非当前分类里的草稿）；成功后落盘、重载监听/自检循环，回到原活动会话并恢复对话侧栏与普通标题栏，校验失败则留在设置页并切到出错字段所在分类（同时清空搜索）。无搜索词时按 Esc 与「返回对话」共用同一应用入口，不再提供会丢弃草稿的取消/关闭按钮。设置页独占整版后 `Narrow` 直接按整窗宽度判断：小于 620 DIP 时传 `Narrow: true`，左栏换成「设置分类」下拉并堆叠行，标题栏仍保留返回入口。记忆、团队、供应商等其它整页仍保留主侧栏。
+- **全局导航、头像与细节一致性（整体评审后的优化）**：把设置页验证过的返回按钮提炼为 [kit.BackButton](../../ada_chat/internal/ui/kit/nav.go)，记忆页、项目组汇总、插件列表、插件整页与能力抽屉明细全部换用同一枚主色导航胶囊。原先记忆/团队/插件页右侧是灰色裸文字箭头，能力明细是普通描边按钮且带 Unicode 箭头；现在统一为矢量箭头 + 高对比文案、同样的 28 DIP 高度与悬停/按下反馈，并移除宿主所有以 `←`/`×` 字符充当图标的按钮。插件右侧抽屉的宿主关闭键改为 Onevra 紧凑图标按钮 + Lucide `X`，可访问名称「关闭插件抽屉」。对话中未绑定机器人或只读查看时的占位头像改为与真实机器人头像同一几何的主色 14% 淡底圆角图标块，不再是一枚灰色线稿机器人；真实机器人的身份色与图标不受影响。常显的侧栏「搜索对话」与 `Ctrl/⌘+K` 真正联动：快捷键在侧栏收起时先展开侧栏，再把键盘焦点交给搜索框，可直接输入；聚焦时 Esc 清空关键词但保留搜索框。
+- **设置与供应商**：供应商与机器人弹窗继续使用 Onevra Sidebar；机器人弹窗与供应商左栏选中项由宿主覆写为 `PrimaryBg`，未选中的模型行 hover 为薄雾主色。输入框、下拉等原生控件自身表面保持 Onevra 中性材质，不把控件填充误当选中底色。供应商左栏略加宽，副标题使用紧凑类型名（OpenAI / Replay），避免截断。
 - **首次引导**：由普通表单卡改为带赤陶品牌标记、暖色阴影的向导卡，并加入真正的 Onevra Stepper；Stepper 容器底由中性 `FillQuaternary` 改为 `PrimaryFillQuaternary`，全部字段说明与校验规则不变。
 - **插件抽屉 / 插件列表**：抽屉插件图标统一主色 14% 淡底，宿主自绘的插件格/列表 hover 改为薄雾主色；列表卡片保持暖白表面 + 细边，聚焦行是赤陶淡底与强调色描边。
 - **记忆、团队汇总、任务与日志**：记忆记录与团队共享记忆统一为描边暖白卡片（不再是大块灰底）；团队任务/需求卡使用薄雾主色底与描边；托管任务只读提示条用 `PrimaryBg`；能力抽屉参数卡、技能预览、技能自检报告用薄雾主色底；运行日志选中行用 `PrimaryBg`。角色/项目组模板选中卡为 `PrimaryBg` + 主色描边，未选中 hover 为薄雾主色。
@@ -101,11 +105,27 @@
 | --- | --- |
 | ![浅色工作区](images/onevra-light-workspace.png) | ![暗色工作区](images/onevra-dark-workspace.png) |
 
+### 整体评审后的统一细节
+
+| 无绑定机器人：主色淡底占位头像 | 能力明细：共享返回胶囊与矢量图标 |
+| --- | --- |
+| ![无绑定机器人的占位头像](images/onevra-chat-fallback.png) | ![能力明细返回胶囊](images/onevra-caps-detail.png) |
+
+记忆、项目组汇总、插件列表、MCP 等整页的返回入口也已在下方对应截图中统一为主色导航胶囊。
+
 ### 设置
 
 | 浅色 | 暗色 |
 | --- | --- |
 | ![浅色设置](images/onevra-light-settings.png) | ![暗色设置](images/onevra-dark-settings.png) |
+
+| 按条目搜索（整页 / 跨分类结果 / 保留导航 / 无保存关闭按钮） | 窄屏 560 DIP（整页 / `Narrow` 分类选择器 / 标题栏保留返回） |
+| --- | --- |
+| ![设置搜索](images/onevra-settings-search.png) | ![窄屏设置](images/onevra-settings-narrow.png) |
+
+| 技能自检（开关 / 数值 / 自检状态） | 环境（自动检测 / 可编辑命令路径） |
+| --- | --- |
+| ![技能自检设置](images/onevra-settings-skill-audit.png) | ![环境设置](images/onevra-settings-env.png) |
 
 ### 引导与弹窗
 
@@ -170,6 +190,8 @@ go test ./platform/plugin ./platform/install -count=1
   - `TestOnevraWorkspaceLightAndDark`：浅/暗工作区与暗色设置页最终帧及背景像素；断言侧栏选中行、用户气泡/行内代码在明暗两种模式下都实际绘制为 `PrimaryBg`，并刷新对照截图；
   - `TestMarkdownInlineCodeUsesAccentSurface`：行内代码主题取 `PrimaryBg`，不得回退到中性灰 `FillSecondary`；
   - `TestHostBackgroundsStayOnAccentAxis`：AST 扫描 `ada_chat/internal/ui` 全部生产 Go 源码，禁止宿主自绘代码直接使用 `FillSecondary` / `FillTertiary` / `FillQuaternary` / `SurfaceHover` / `SurfacePressed`，防止以后再漏掉灰底；
+  - `TestSettingsLayout` / `TestSettingsSearch` / `TestSettingsNarrowUsesCategorySelector`：整页布局、标题栏（header）内「返回对话」位于「设置」标题上方且页面无独立返回条、官方 Settings 的分组导航、按条目跨分类搜索且保留导航、560 DIP 窄屏仍可切换分类与返回；`TestGeneralSettingsIsPage` 校验打开后隐藏对话侧栏与标题栏重复入口，设置页内无取消/保存/关闭设置按钮，返回前不提前应用、点击返回后跨分类草稿全部生效并恢复原会话、侧栏与标题栏开关；`TestSettingsEscapeAppliesAll` 校验 Esc 的无词路径同样应用并退出；`TestLeftPanesUsePageBackground` 与 `TestOnevraWorkspaceLightAndDark` 校验整页铺满到窗口边缘、原生 Settings 导航 3.5% 叠层与右侧容器底直接位于标题栏下方；
+  - 整体评审回归：`TestShortcutSearchFocusesAndEscapeClears` 校验常显搜索框默认可见、`Ctrl/⌘+K` 直接聚焦、输入后 Esc 清词但保留输入框、手动收起侧栏后快捷键先展开再聚焦；`TestDrawerSlotOpensAndCloses` 改点可访问名称「关闭插件抽屉」；记忆、项目组汇总、插件列表、插件占位页、MCP、定时任务与能力明细的返回测试统一查找「返回对话」/「返回能力列表」；无绑定机器人占位头像随 `TestStreamingMessageShowsLoading` 的聊天气泡快照一并复核；
   - 设置/供应商搜索 Esc 清空、Onevra 导航切换、开关/分段保存、全部模态表单与已有 100+ 交互用例继续通过。
 - `ada_go` 插件与安装包测试通过；插件主题测试改为读取宿主实际下发的 Onevra 令牌，不再写死旧 `#ffffff / #1a1a1a`。
 - `ada_t` 全部包通过；AUI `Popup/Modal/AlertDialog/Tabs` 的开合、键盘、事件与百分比尺寸用例继续通过。`AskForm` 遮罩取消用例等待 Onevra Dialog 的 180ms 淡入结束后点击；`Modal` 70% 尺寸用例扣除 Onevra 1 DIP 描边后断言红色填充区为 628×488（面板外沿仍是窗口 70%）。

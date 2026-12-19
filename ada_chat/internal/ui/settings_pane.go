@@ -1,10 +1,11 @@
 package ui
 
-// 常规设置页:左边是大项,右边是这一项的明细。
+// 常规设置页:直接使用 Onevra 的 components.Settings。
 //
-// 为什么不再是一条长表单:设置项已经从「名字 + 外观」长到「数据目录、机器人根目录、
-// 无进展中断、向导入口」;一列到底时用户要滚很久才能找到一项,也看不清有哪些大项。
-// 左栏只负责导航,右栏只渲染当前这一项的字段。
+// 每个分类是左栏一个大项,分类内按分组声明可搜索的设置条目;每条只负责构建
+// 控件,标题、说明、行布局、分组分隔线、搜索与窄屏切换都由 Onevra 组件提供。
+// 值仍由 App 的 Prefs 草稿与 form.Form 管理,点标题栏的「返回对话」才统一校验、
+// 写盘并应用；设置页内不再另放取消、保存或关闭按钮。
 
 import (
 	"fmt"
@@ -26,7 +27,7 @@ import (
 	"github.com/issueye/ada_t/plugin"
 )
 
-// 设置页的大项(左栏顺序)。
+// 设置页的大项(稳定常量;供内部导航、校验失败时定位字段所在的分类)。
 const (
 	settingsTabProfile = iota
 	settingsTabRobot
@@ -39,428 +40,495 @@ const (
 	settingsTabAgent
 )
 
-// settingsNavWidth 是左栏(搜索框 + 分组导航 + 版本号)的宽度。搜索窗口的
-// 左栏要容纳搜索框和分组标题,比原先的纯大项列表略宽。
+// settingsNavWidth 是机器人编辑弹窗左侧导航的宽度(沿用原设置导航的尺寸)。
 const settingsNavWidth float32 = 176
 
-// settingsPage 是常规设置左栏的一个大项,也是右栏的页面说明:Label 是页面
-// 主标题,Desc 是标题下的常驻副标题,Keywords 供「搜索设置」按字段名查找。
-type settingsPage struct {
-	Key      int
-	Group    string
-	Label    string
-	Desc     string
-	Icon     *mui.SVG
-	Keywords []string
+// settingsWideWidth 是设置整页切到窄屏分类选择器的断点。设置页打开时对话侧栏
+// 隐藏，Narrow 直接按整窗宽度判断。
+const settingsWideWidth float32 = 620
+
+// settingsCategoryID 把宿主内部的大项常量映射为 Onevra Settings 的稳定分类 ID。
+func settingsCategoryID(tab int) string {
+	switch tab {
+	case settingsTabAgent:
+		return "agent"
+	case settingsTabRobot:
+		return "robot"
+	case settingsTabEnv:
+		return "env"
+	case settingsTabSkillAudit:
+		return "skill-audit"
+	case settingsTabTeamWatch:
+		return "team-watch"
+	case settingsTabInput:
+		return "appearance-input"
+	case settingsTabOther:
+		return "other"
+	case settingsTabPlugins:
+		return "plugin-settings"
+	default:
+		return "profile"
+	}
 }
 
-// settingsNav 按左栏的分组顺序返回当前可用的大项;插件页只在有插件贡献
-// settings.tab 时出现。每页的 Desc 同时用于右栏标题下方。
-func (u *UI) settingsNav() []settingsPage {
-	nav := []settingsPage{
-		{Key: settingsTabProfile, Group: "常用", Label: "个人资料", Desc: "你在对话里的显示名称", Icon: lucide.User(),
-			Keywords: []string{"显示名称", "用户名", "名字"}},
-		{Key: settingsTabAgent, Group: "常用", Label: "Agent", Desc: "RPC Agent 的可执行文件与 preset 路径", Icon: lucide.Cpu(),
-			Keywords: []string{"Agent 路径", "Agent preset", "preset", "runtime", "ada.exe", "RPC"}},
-		{Key: settingsTabRobot, Group: "常用", Label: "机器人", Desc: "数据目录、机器人根目录与无进展中断", Icon: lucide.Bot(),
-			Keywords: []string{"数据目录", "家目录根", "机器人根目录", "无进展中断", "超时", "目录"}},
-		{Key: settingsTabEnv, Group: "常用", Label: "环境", Desc: "检测并固定常用工具的路径", Icon: lucide.Terminal(),
-			Keywords: []string{"检测环境", "命令名", "绝对路径", "PATH", "PowerShell", "Node", "Python"}},
-		{Key: settingsTabInput, Group: "常用", Label: "外观与输入", Desc: "深浅色、主色调与发送方式", Icon: lucide.Palette(),
-			Keywords: []string{"外观", "深浅色", "跟随系统", "浅色", "深色", "主题色", "主色调", "Enter 发送", "输入"}},
-		{Key: settingsTabSkillAudit, Group: "高级", Label: "技能自检", Desc: "定期盘点回顾生成的技能", Icon: lucide.ShieldCheck(),
-			Keywords: []string{"定期自检", "检查周期", "只报告", "合并后润色", "技能"}},
-		{Key: settingsTabTeamWatch, Group: "高级", Label: "leader 监听", Desc: "无活动、长任务提醒与提醒配额", Icon: lucide.Eye(),
-			Keywords: []string{"启用监听", "无活动提醒", "长任务提醒", "同一任务冷却", "每小时提醒上限", "每任务"}},
+// settingsTabOfCategory 把 Onevra Settings 回传的分类 ID 还原成宿主大项常量。
+func settingsTabOfCategory(id string) (int, bool) {
+	switch id {
+	case "profile":
+		return settingsTabProfile, true
+	case "agent":
+		return settingsTabAgent, true
+	case "robot":
+		return settingsTabRobot, true
+	case "env":
+		return settingsTabEnv, true
+	case "skill-audit":
+		return settingsTabSkillAudit, true
+	case "team-watch":
+		return settingsTabTeamWatch, true
+	case "appearance-input":
+		return settingsTabInput, true
+	case "other":
+		return settingsTabOther, true
+	case "plugin-settings":
+		return settingsTabPlugins, true
+	default:
+		return settingsTabProfile, false
+	}
+}
+
+// settingsPageView 是独占标题栏以下整版的常规设置页:不再套 pageFrame 卡片，
+// 也不显示对话侧栏。内部整块交给 Onevra Settings(左栏「设置」标题/搜索/分组导航,
+// 右栏当前分类标题、可滚动内容与窄屏分类选择器)。标题栏只保留一个「返回对话」，
+// 点击它才统一校验并应用全部草稿；Esc 在无搜索词时走同一个应用并返回的入口。
+func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
+	// 页内搜索有词时 Esc 先清词;没有词时与「返回对话」一样应用全部配置并退出。
+	if c.Shortcut(0, mui.KeyEscape) {
+		if strings.TrimSpace(u.settingsQuery) != "" {
+			u.settingsQuery = ""
+			c.Invalidate()
+			return
+		}
+		u.savePrefs(c)
+		c.Invalidate()
+		return
+	}
+	u.generalPane(c, tk)
+}
+
+// settingsFieldControl 将单个控件注册到既有表单校验中,但不重复生成 Onevra
+// Settings 已经画出的标题与说明。form.Field 默认带 16 DIP 上下内边距,这里收成 0。
+func settingsFieldControl(c *mui.Context, f *form.Form[app.Prefs], name string, value any, control func()) {
+	form.Field(c, f, form.FieldProps{Name: name, Value: value}, control).PaddingY(0)
+}
+
+// settingsCategories 声明设置目录,顺序即左栏显示顺序。搜索、分组与行渲染全部
+// 由 components.Settings 完成;这里的 Build 闭包只在条目可见时同步执行。
+func (u *UI) settingsCategories(f *form.Form[app.Prefs]) []components.SettingsCategory {
+	categories := []components.SettingsCategory{
+		{
+			ID: "profile", Title: "个人资料", Section: "常用", Icon: lucide.User(),
+			Description: "你在对话里的显示名称", Groups: u.settingsProfileGroups(f),
+		},
+		{
+			ID: "agent", Title: "Agent", Section: "常用", Icon: lucide.Cpu(),
+			Description: "RPC Agent 的可执行文件与 preset 路径", Groups: u.settingsAgentGroups(f),
+		},
+		{
+			ID: "robot", Title: "机器人", Section: "常用", Icon: lucide.Bot(),
+			Description: "数据目录、机器人根目录与无进展中断", Groups: u.settingsRobotGroups(f),
+		},
+		{
+			ID: "env", Title: "环境", Section: "常用", Icon: lucide.Terminal(),
+			Description: "检测并固定常用工具的路径", Groups: u.settingsEnvGroups(f),
+		},
+		{
+			ID: "appearance-input", Title: "外观与输入", Section: "常用", Icon: lucide.Palette(),
+			Description: "深浅色、主色调与发送方式", Groups: u.settingsInputGroups(f),
+		},
+		{
+			ID: "skill-audit", Title: "技能自检", Section: "高级", Icon: lucide.ShieldCheck(),
+			Description: "定期盘点回顾生成的技能", Groups: u.settingsSkillAuditGroups(f),
+		},
+		{
+			ID: "team-watch", Title: "leader 监听", Section: "高级", Icon: lucide.Eye(),
+			Description: "无活动、长任务提醒与提醒配额", Groups: u.settingsTeamWatchGroups(f),
+		},
 	}
 	if u.hasPluginSlot(plugin.SlotSettingsTab) {
-		nav = append(nav, settingsPage{
-			Key: settingsTabPlugins, Group: "高级", Label: "插件设置",
-			Desc: "插件通过 host.* 服务读取会话与设置；能力白名单由 plugin.json 决定",
-			Icon: lucide.Puzzle(), Keywords: []string{"插件", "host", "plugin.json"},
+		categories = append(categories, components.SettingsCategory{
+			ID: "plugin-settings", Title: "插件设置", Section: "高级", Icon: lucide.Puzzle(),
+			Description: "插件通过 host.* 服务读取会话与设置；能力白名单由 plugin.json 决定",
+			Groups: []components.SettingsGroup{{ID: "plugins", Items: []components.SettingsItem{{
+				ID: "plugin-tabs", Title: "扩展设置",
+				Description: "由已安装插件贡献的设置页签", Keywords: []string{"插件", "host", "plugin.json"},
+				Content: func(c *mui.Context) { u.pluginSettingsPane(c) },
+			}}}},
 		})
 	}
-	nav = append(nav, settingsPage{
-		Key: settingsTabOther, Group: "高级", Label: "其他", Desc: "重新运行首次设置向导", Icon: lucide.Settings(),
-		Keywords: []string{"设置向导", "重新运行", "首次引导"},
+	categories = append(categories, components.SettingsCategory{
+		ID: "other", Title: "其他", Section: "高级", Icon: lucide.Settings(),
+		Description: "重新运行首次设置向导", Groups: u.settingsOtherGroups(f),
 	})
-	return nav
+	return categories
 }
 
-// settingsPageByKey 在导航里按 Key 找页面（显示顺序与常量顺序不完全相同）。
-func settingsPageByKey(pages []settingsPage, key int) (settingsPage, bool) {
-	for _, p := range pages {
-		if p.Key == key {
-			return p, true
+// generalPane 画常规设置主体:整块 Onevra Settings 放进 form.View,保持原有
+// form.Form 的字段登记、错误展示与草稿语义。设置页占满窗口宽度，
+// 窄屏直接按整窗宽度判断。应用并退出统一走标题栏「返回对话」（或 Esc），
+// 设置页内不再重复绘制取消、保存或关闭按钮。
+func (u *UI) generalPane(c *mui.Context, tk *theme.Tokens) {
+	f := u.settings
+	beforeTab, beforeQuery := u.settingsTab, u.settingsQuery
+	state := components.SettingsState{
+		Category: settingsCategoryID(u.settingsTab),
+		Query:    u.settingsQuery,
+	}
+	width, _ := c.Size()
+	narrow := width < settingsWideWidth
+	opts := components.SettingsOptions{
+		Narrow:            narrow,
+		Title:             "设置",
+		SearchLabel:       "搜索设置",
+		SearchPlaceholder: "搜索设置",
+		CategoryLabel:     "设置分类",
+		ResultsTitle:      "搜索结果",
+		EmptyText:         "没有找到匹配的设置项",
+	}
+	// 整页宿主提供 Onevra Surface 作为底：左侧原生导航叠层和右侧设置内容
+	// 因此共享同一块暖白/暖炭面，一直铺到窗口四边（标题栏以下）。
+	root := mui.Column(c).Grow(1).Basis(0).FillWidth().MinWidth(0).MinHeight(0).
+		Background(tk.BgContainer)
+	root.Children(func() {
+		panel := form.View(c, f, form.Props[app.Prefs]{
+			Variant: form.Borderless, Layout: form.Vertical, Gap: 0,
+		}, func() {
+			components.Settings(c, &state, u.settingsCategories(f), opts)
+		})
+		panel.Grow(1).Basis(0).MinWidth(0).MinHeight(0).AlignSelf(mui.Stretch)
+	})
+	// Settings 自己维护搜索词与当前分类;同帧写回宿主字段,让保存出错跳页与
+	// 直接设置 u.settingsTab 的内部调用继续生效。保存校验若在本帧已把页面
+	// 重定向到出错字段所在分类,则保留 fieldError 写入的目标,不被旧 state 覆盖。
+	if u.settingsTab == beforeTab && u.settingsQuery == beforeQuery {
+		u.settingsQuery = state.Query
+		if tab, ok := settingsTabOfCategory(state.Category); ok {
+			u.settingsTab = tab
 		}
 	}
-	return settingsPage{}, false
 }
 
-func settingsPageHasKey(pages []settingsPage, key int) bool {
-	_, ok := settingsPageByKey(pages, key)
-	return ok
+// settingsProfileGroups 是「个人资料」。名称输入框按 Onevra 文档的宽控件建议
+// 使用 Stacked,标题与说明在左上方,输入框占满整行。
+func (u *UI) settingsProfileGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
+	return []components.SettingsGroup{{ID: "identity", Items: []components.SettingsItem{{
+		ID: "name", Title: "显示名称", Description: "显示在你发送的消息旁",
+		Keywords: []string{"显示名称", "用户名", "名字", "昵称", "个人资料"},
+		Stacked:  true,
+		Build: func(c *mui.Context) {
+			settingsFieldControl(c, f, "name", f.Values.Name, func() {
+				kit.Input(c, &f.Values.Name, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: "你的名字",
+				}).Label("显示名称").FillWidth()
+			})
+		},
+	}}}}
 }
 
-// filterSettingsPages 按搜索词过滤大项：匹配标题、副标题、分组名或字段关键词。
-func filterSettingsPages(pages []settingsPage, query string) []settingsPage {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
-		return pages
-	}
-	out := make([]settingsPage, 0, len(pages))
-	for _, p := range pages {
-		hit := strings.Contains(strings.ToLower(p.Label), q) ||
-			strings.Contains(strings.ToLower(p.Desc), q) ||
-			strings.Contains(strings.ToLower(p.Group), q)
-		for _, k := range p.Keywords {
-			if hit {
-				break
-			}
-			hit = strings.Contains(strings.ToLower(k), q)
-		}
-		if hit {
-			out = append(out, p)
-		}
-	}
-	return out
+// settingsAgentGroups 是「Agent」:RPC 运行时的可执行文件与 preset。
+// 路径输入框与文件选择按钮同排,使用 Stacked 占满行宽。
+func (u *UI) settingsAgentGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
+	return []components.SettingsGroup{{ID: "runtime", Items: []components.SettingsItem{
+		{
+			ID: "runtime-path", Title: "Agent 路径",
+			Description: "ada 可执行文件（或其他 RPC agent）；留空回落到环境变量 ADA_BOT_RUNTIME",
+			Keywords:    []string{"Agent 路径", "preset", "runtime", "ada.exe", "RPC", "可执行文件"},
+			Stacked:     true,
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "runtime", f.Values.RuntimePath, func() {
+					stretch(c, func() {
+						u.settingsPath(c, &f.Values.RuntimePath, "runtime", "Agent 路径", "选择 ada.exe")
+					})
+				})
+			},
+		},
+		{
+			ID: "agent-preset", Title: "Agent preset",
+			Description: "RPC 会话装配用的 preset；传给 ada rpc --preset，留空回落到 ADA_GO_AGENT_PRESET",
+			Keywords:    []string{"Agent preset", "preset", "runtime", "RPC", "装配"},
+			Stacked:     true,
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "preset", f.Values.AgentPreset, func() {
+					stretch(c, func() {
+						u.settingsPath(c, &f.Values.AgentPreset, "preset", "Agent preset", "选择 rpc preset")
+					})
+				})
+			},
+		},
+	}}}
 }
 
-// settingsPageView 是常规设置占用主区时的整页:和记忆、团队汇总等页面一样用
-// pageFrame 外框 + 固定 pageHeader 页头(左侧标题、右侧取消/保存)，下面仍是
-// 左导航 + 右明细。它不再是盖住主区的模态弹窗。
-func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
-	// 页内搜索有词时 Esc 先由搜索框清词；没有词时 Esc 和旧弹窗一样退出设置页。
-	if strings.TrimSpace(u.settingsQuery) == "" && c.Shortcut(0, mui.KeyEscape) {
-		u.settingsPageOpen = false
-		c.Invalidate()
-		return
-	}
-	u.pageFrame(c, tk, func() {
-		u.pageHeader(c, tk, pageHeaderSpec{
-			Title: "设置",
-			Actions: func() {
-				if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.settingsPageOpen = false
-				}
-				if kit.Button(c, "保存", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
-					u.savePrefs(c)
+// settingsRobotGroups 是「机器人」:家目录根、机器人根目录、无进展中断阈值。
+func (u *UI) settingsRobotGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
+	return []components.SettingsGroup{{ID: "storage", Items: []components.SettingsItem{
+		{
+			ID: "home-root", Title: "数据目录",
+			Description: "技能、长期记忆、MCP 与任务清单的根目录；留空用 " + u.App.HomeRoot(),
+			Keywords:    []string{"数据目录", "家目录根", "目录", "存储"},
+			Stacked:     true,
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "homeroot", f.Values.HomeRoot, func() {
+					stretch(c, func() {
+						u.settingsDirPath(c, &f.Values.HomeRoot, "homeroot", "数据目录", "留空使用 "+u.App.HomeRoot())
+					})
+				})
+			},
+		},
+		{
+			ID: "bot-root", Title: "机器人根目录",
+			Description: "导入机器人时按名字新建项目目录；留空用配置目录旁的 bots",
+			Keywords:    []string{"机器人根目录", "项目目录", "目录", "存储"},
+			Stacked:     true,
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "botroot", f.Values.BotRoot, func() {
+					stretch(c, func() {
+						u.settingsDirPath(c, &f.Values.BotRoot, "botroot", "机器人根目录", "留空使用默认目录")
+					})
+				})
+			},
+		},
+		{
+			ID: "idle-timeout", Title: "无进展中断",
+			Description: "多久没有任何进展就中止这一轮（默认 10 分钟，1–60）",
+			Keywords:    []string{"无进展中断", "超时", "卡住", "分钟", "timeout"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "idle", u.idleDraft, func() {
+					kit.Input(c, &u.idleDraft, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "10",
+					}).Label("无进展中断(分钟)").Width(180)
+				})
+			},
+		},
+	}}}
+}
+
+// settingsSkillAuditGroups 是「技能自检」:定期盘点回顾生成的技能,处理重复/过期。
+func (u *UI) settingsSkillAuditGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
+	return []components.SettingsGroup{{ID: "skill-audit", Items: []components.SettingsItem{
+		{
+			ID: "skill-audit-enabled", Title: "定期自检",
+			Description: "按周期盘点回顾生成的技能，处理重复与过期",
+			Keywords:    []string{"定期自检", "技能", "周期", "自动"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "skillaudit", !f.Values.SkillAuditOff, func() {
+					choiceSwitch(c, &u.skillAuditOnDraft, "定期自检")
+				})
+			},
+		},
+		{
+			ID: "skill-audit-hours", Title: "检查周期(小时)",
+			Description: "默认 168 小时（7 天），建议不少于 24",
+			Keywords:    []string{"检查周期", "小时", "频率", "技能"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "skillaudithours", u.skillAuditHoursDraft, func() {
+					kit.Input(c, &u.skillAuditHoursDraft, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "168",
+					}).Label("检查周期(小时)").Width(180)
+				})
+			},
+		},
+		{
+			ID: "skill-audit-dry", Title: "只报告",
+			Description: "只写报告，不合并、不归档、不改技能文件",
+			Keywords:    []string{"只报告", "不改文件", "技能", "安全"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "skillauditdry", f.Values.SkillAuditDryRun, func() {
+					choiceSwitch(c, &f.Values.SkillAuditDryRun, "只报告，不动文件")
+				})
+			},
+		},
+		{
+			ID: "skill-audit-polish", Title: "合并后润色",
+			Description: "用当前模型润色合并后的正文；失败时保留原文",
+			Keywords:    []string{"合并后润色", "润色", "模型", "技能"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "skillauditpolish", !f.Values.SkillAuditPolishOff, func() {
+					choiceSwitch(c, &u.skillAuditPolishOnDraft, "合并后润色")
+				})
+			},
+		},
+		{
+			ID: "skill-audit-run", Title: "手动自检",
+			Description: "仅处理回顾生成、未锁定的技能；用户与角色技能只报告",
+			Keywords:    []string{"手动自检", "立即自检", "技能"},
+			Build: func(c *mui.Context) {
+				tk := theme.TokensOf(c)
+				if u.skillAuditBusy {
+					mui.Text(c, "正在自检…").FontSize(fontCaption).TextColor(tk.TextTertiary)
+				} else if kit.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
+					u.runSkillAuditFromSettings(c)
 				}
 			},
-		})
-		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-		u.generalPane(c)
-	})
+		},
+		{
+			ID: "skill-audit-status", Title: "自检状态",
+			Description: "最近一次自检结果与概览",
+			Keywords:    []string{"自检完成", "最近一次", "报告", "状态"},
+			Content: func(c *mui.Context) {
+				tk := theme.TokensOf(c)
+				mui.Column(c).FillWidth().Gap(spaceSM).Children(func() {
+					u.skillAuditNoticeLine(c, tk)
+					u.skillAuditSettingsSummary(c, tk)
+				})
+			},
+		},
+	}}}
 }
 
-// generalPane 画常规设置页的主体:左导航 + 右明细。
-func (u *UI) generalPane(c *mui.Context) {
-	tk := theme.TokensOf(c)
-	f := u.settings
-	nav := u.settingsNav()
-	page, ok := settingsPageByKey(nav, u.settingsTab)
-	if !ok {
-		u.settingsTab = nav[0].Key
-		page = nav[0]
-	}
-	visible := filterSettingsPages(nav, u.settingsQuery)
-	// 搜索把当前页筛掉时自动跳到第一个结果，右栏不会停在一个已被隐藏的页面。
-	if strings.TrimSpace(u.settingsQuery) != "" && len(visible) > 0 && !settingsPageHasKey(visible, u.settingsTab) {
-		page = visible[0]
-		u.settingsTab = page.Key
-	}
-	mui.Row(c).AlignItems(mui.Stretch).Grow(1).Basis(0).MinHeight(0).Gap(0).
-		Padding(spaceXL, space2XL, space2XL, space2XL).Children(func() {
-		// 左栏:搜索框 + 分组导航 + 底部版本号;滚动交给 Sidebar 自己。
-		// 右侧留 16px，分格线两边都有同样的留白，不再贴着导航项背景。
-		mui.Column(c).Width(settingsNavWidth).Shrink(0).Gap(spaceLG).Padding(0, space2XL, 0, 0).Children(func() {
-			u.settingsSidebar(c, tk, visible)
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, spaceLG).Children(func() {
-				mui.Box(c).Size(spaceMD, spaceMD).Radius(spaceMD / 2).Background(tk.Success)
-				mui.Text(c, "A哒 "+app.VersionText()).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
-			})
-		})
-		// 左右栏之间的明显分格线:整列高度、用主边框色,与设置行的细分隔线区分。
-		mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
-		// 右栏:页面标题 + 副标题 + 只显示当前项的字段;长内容自己滚动。
-		mui.Scroll(c).Grow(1).Basis(0).Children(func() {
-			mui.Column(c).Padding(0, space2XL, spaceXL, space2XL).Gap(space2XL).Children(func() {
-				if len(visible) == 0 {
-					u.settingsSearchEmpty(c, tk)
-					return
-				}
-				u.settingsPageHeader(c, tk, page)
-				if page.Key == settingsTabPlugins {
-					u.pluginSettingsPane(c)
-					return
-				}
-				form.View(c, f, form.Props[app.Prefs]{
-					Variant: form.Borderless, Layout: form.Vertical, Gap: 0,
-				}, func() {
-					switch page.Key {
-					case settingsTabProfile:
-						u.settingsProfileFields(c, f)
-					case settingsTabAgent:
-						u.settingsAgentFields(c, f)
-					case settingsTabRobot:
-						u.settingsRobotFields(c, f)
-					case settingsTabEnv:
-						u.settingsEnvFields(c, f)
-					case settingsTabSkillAudit:
-						u.settingsSkillAuditFields(c, f)
-					case settingsTabTeamWatch:
-						u.settingsTeamWatchFields(c, f)
-					case settingsTabInput:
-						u.settingsInputFields(c, f)
-					default:
-						u.settingsOtherFields(c, f)
-					}
+// settingsTeamWatchGroups 是「leader 监听」:阈值、冷却和配额可在运行期修改,
+// 保存后立即重启后台监听循环。
+func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
+	return []components.SettingsGroup{{ID: "team-watch", Items: []components.SettingsItem{
+		{
+			ID: "team-watch-enabled", Title: "启用监听",
+			Description: "关闭后不再扫描和提醒；浮窗显示「已关闭」",
+			Keywords:    []string{"启用监听", "无活动提醒", "长任务提醒", "leader"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "teamwatchon", !f.Values.TeamWatchOff, func() {
+					choiceSwitch(c, &u.teamWatchOnDraft, "启用 leader 后台监听")
 				})
-			})
-		})
-	})
+			},
+		},
+		{
+			ID: "team-watch-idle", Title: "无活动提醒(分钟)",
+			Description: "无活动多久后提醒 leader（默认 3 分钟，1–1440）",
+			Keywords:    []string{"无活动提醒", "空闲", "分钟", "同一任务冷却", "每小时提醒上限"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "teamwatchidle", u.teamWatchIdleDraft, func() {
+					kit.Input(c, &u.teamWatchIdleDraft, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "3",
+					}).Label("无活动提醒(分钟)").Width(180)
+				})
+			},
+		},
+		{
+			ID: "team-watch-long", Title: "长任务提醒(分钟)",
+			Description: "任务运行多久后提醒 leader（默认 20 分钟，1–1440）",
+			Keywords:    []string{"长任务提醒", "分钟", "leader"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "teamwatchlong", u.teamWatchLongDraft, func() {
+					kit.Input(c, &u.teamWatchLongDraft, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "20",
+					}).Label("长任务提醒(分钟)").Width(180)
+				})
+			},
+		},
+		{
+			ID: "team-watch-cooldown", Title: "同一任务冷却(分钟)",
+			Description: "同一任务两次提醒的最小间隔（默认 10 分钟，1–1440）",
+			Keywords:    []string{"同一任务冷却", "冷却", "分钟", "提醒"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "teamwatchcooldown", u.teamWatchCooldownDraft, func() {
+					kit.Input(c, &u.teamWatchCooldownDraft, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "10",
+					}).Label("同一任务冷却(分钟)").Width(180)
+				})
+			},
+		},
+		{
+			ID: "team-watch-max", Title: "每任务每小时提醒上限(条)",
+			Description: "每个任务每小时最多提醒多少条，各任务独立计算（默认 6，1–1000）",
+			Keywords:    []string{"每任务每小时提醒上限", "每小时提醒上限", "配额", "提醒", "leader"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "teamwatchmax", u.teamWatchMaxDraft, func() {
+					kit.Input(c, &u.teamWatchMaxDraft, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "6",
+					}).Label("每任务每小时提醒上限(条)").Width(220)
+				})
+			},
+		},
+		{
+			ID: "team-watch-status", Title: "当前生效",
+			Description: "后台监听循环此刻实际采用的阈值与配额", Keywords: []string{"当前生效", "状态", "配额"},
+			Content: func(c *mui.Context) {
+				tk := theme.TokensOf(c)
+				cfg := u.App.TeamWatchConfig()
+				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+					mui.Text(c, fmt.Sprintf("当前生效：每 %d 秒扫描 · 无活动 %d 分钟 · 长任务 %d 分钟 · 冷却 %d 分钟 · 每任务每小时最多 %d 条",
+						int(cfg.Interval/time.Second), int(cfg.IdleAlert/time.Minute), int(cfg.LongAlert/time.Minute),
+						int(cfg.Cooldown/time.Minute), cfg.MaxPerHour)).FontSize(fontCaption).TextColor(tk.TextSecondary)
+					hintTip(c, tk, "后台每 10 秒扫描运行中的任务；满足条件才提醒 leader。保存后立即重启监听循环，无需重启应用；环境变量显式配置的项仍优先。每小时提醒上限按任务分别计算，多个下属不会共用同一份额度。要近似每 5 分钟提醒一次，可把长任务提醒设为 5、冷却设为 5、每任务每小时上限设为 12；若不想更早收到空闲提醒，可把无活动提醒调大（如 1440）。")
+				})
+			},
+		},
+	}}}
 }
 
-// settingsSidebar 画「搜索设置」与按常用/高级分组的导航。导航项使用
-// Onevra Sidebar/SidebarSection/SidebarItem:选中项覆写为主色淡底 + 赤陶图标,
-// 与主侧栏同一套背景语言,不再压成中性灰。
-func (u *UI) settingsSidebar(c *mui.Context, tk *theme.Tokens, visible []settingsPage) {
-	// 与旧 SearchField 一致:有搜索词时 Esc 先清空搜索,再按一次才退出设置页。
-	if strings.TrimSpace(u.settingsQuery) != "" && c.Shortcut(0, mui.KeyEscape) {
-		u.settingsQuery = ""
-		c.Invalidate()
-	}
-	components.TextBox(c, &u.settingsQuery, components.TextBoxOptions{LeadingIcon: lucide.Search()}).
-		Label("搜索设置").Placeholder("搜索设置")
-	if len(visible) == 0 {
-		mui.Column(c).Gap(spaceSM).Padding(space2XL, spaceLG, 0, spaceLG).Children(func() {
-			mui.Icon(c, lucide.SearchX()).FontSize(22).TextColor(tk.TextTertiary)
-			mui.Text(c, "没有找到设置项").FontSize(fontLabel).FontWeight(500).TextColor(tk.TextSecondary)
-			mui.Text(c, "换个关键词试试").FontSize(fontCaption).TextColor(tk.TextTertiary)
-		})
-		return
-	}
-	mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-		components.Sidebar(c).Children(func() {
-			for _, group := range []string{"常用", "高级"} {
-				has := false
-				for _, p := range visible {
-					if p.Group == group {
-						has = true
-						break
-					}
-				}
-				if !has {
-					continue
-				}
-				components.SidebarSection(c, group, func() {
-					for _, p := range visible {
-						if p.Group != group {
-							continue
-						}
-						selected := p.Key == u.settingsTab
-						item := components.SidebarItem(c, p.Label, p.Icon, selected)
-						if selected {
-							item.Background(tk.PrimaryBg)
-						}
-						if item.Clicked() {
-							u.settingsTab = p.Key
-						}
+// settingsInputGroups 是「外观与输入」。
+func (u *UI) settingsInputGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
+	return []components.SettingsGroup{{ID: "appearance-input", Items: []components.SettingsItem{
+		{
+			ID: "theme", Title: "深浅色", Description: "跟随系统，或固定浅色/深色",
+			Keywords: []string{"外观", "深浅色", "跟随系统", "浅色", "深色", "主题色", "明暗"},
+			Stacked:  true,
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "theme", f.Values.Theme, func() {
+					idx := themeSegmentIndex(f.Values.Theme)
+					tabs := components.Tabs(c, &idx, components.TabsSegmented, "跟随系统", "浅色", "深色")
+					tabs.List.Label("深浅色")
+					if tabs.List.Changed() || idx != themeSegmentIndex(f.Values.Theme) {
+						f.Values.Theme = themeSegmentValue(idx)
 					}
 				})
+			},
+		},
+		{
+			ID: "accent", Title: "主色调", Description: "按钮、开关和选中项的颜色",
+			Keywords: []string{"外观", "主题色", "主色调", "强调色", "配色", "颜色", "赤陶", "靛蓝"},
+			Stacked:  true,
+			Build: func(c *mui.Context) {
+				tk := theme.TokensOf(c)
+				settingsFieldControl(c, f, "accent", f.Values.Accent, func() {
+					u.accentPicker(c, tk, f)
+				})
+			},
+		},
+		{
+			ID: "enter-to-send", Title: "Enter 发送",
+			Description: "关闭后 Enter 换行，用 Cmd 或 Ctrl + Enter 发送",
+			Keywords:    []string{"Enter 发送", "Enter", "发送", "换行", "输入"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "enter", f.Values.EnterToSend, func() {
+					choiceSwitch(c, &f.Values.EnterToSend, "Enter 发送")
+				})
+			},
+		},
+	}}}
+}
+
+// settingsOtherGroups 是「其他」:重新走首次引导。
+func (u *UI) settingsOtherGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
+	return []components.SettingsGroup{{ID: "onboarding", Items: []components.SettingsItem{{
+		ID: "rerun-onboarding", Title: "设置向导",
+		Description: "重新走一遍首次引导：数据目录、机器人根目录、agent 与供应商。",
+		Keywords:    []string{"设置向导", "重新运行", "首次引导", "onboarding"},
+		Build: func(c *mui.Context) {
+			if kit.Button(c, "重新运行设置向导", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.settingsPageOpen = false
+				u.startOnboarding()
 			}
-		})
-	})
+		},
+	}}}}
 }
 
-// settingsPageHeader 是右栏顶部的大标题与常驻副标题（参考布局里的「外观」+
-// 「皮肤、深浅色和主题色」）。它替代了原先 form.Group 的 18px 标题。
-func (u *UI) settingsPageHeader(c *mui.Context, tk *theme.Tokens, p settingsPage) {
-	settingsHeading(c, tk, p.Label, p.Desc)
-}
-
-// settingsHeading 是常规设置与供应商页共用的右栏标题：22px/700 的页面名
-// 加一行常驻说明，让两个主区设置页的层级和留白保持一致。
+// settingsHeading 是供应商页右栏沿用的页面标题：22px/700 的页面名加一行常驻说明，
+// 与常规设置右侧 Onevra Settings 标题保持同一层级。
 func settingsHeading(c *mui.Context, tk *theme.Tokens, label, desc string) {
 	mui.Column(c).AlignSelf(mui.Stretch).Gap(spaceSM).Children(func() {
 		mui.Text(c, label).FontSize(fontPage).FontWeight(700).TextColor(tk.Text)
 		if desc != "" {
 			mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextSecondary)
 		}
-	})
-}
-
-// settingsSearchEmpty 是搜索没有任何匹配时的右栏空态。
-func (u *UI) settingsSearchEmpty(c *mui.Context, tk *theme.Tokens) {
-	mui.Column(c).AlignSelf(mui.Stretch).AlignItems(mui.Center).Gap(spaceLG).Padding(space4XL, space2XL).Children(func() {
-		mui.Icon(c, lucide.SearchX()).FontSize(28).TextColor(tk.TextTertiary)
-		mui.Text(c, "没有找到匹配的设置项").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
-		mui.Text(c, "换个关键词试试，例如「外观」「主色调」或「目录」").FontSize(fontCaption).
-			TextColor(tk.TextSecondary)
-	})
-}
-
-// settingsProfileFields 是「个人资料」。
-func (u *UI) settingsProfileFields(c *mui.Context, f *form.Form[app.Prefs]) {
-	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
-		settingsField(c, f, "name", "显示名称", "显示在你发送的消息旁", f.Values.Name, func() {
-			stretch(c, func() {
-				kit.Input(c, &f.Values.Name, field.InputProps{
-					Variant: field.InputOutlined, Placeholder: "你的名字",
-				}).Label("显示名称")
-			})
-		})
-	})
-}
-
-// settingsAgentFields 是「Agent」:RPC 运行时的可执行文件与 preset。
-// 以前它是独立弹窗；合并进常规设置后仍与其它页共用同一份 u.settings 草稿，
-// 保存时一起校验、一起落盘。
-func (u *UI) settingsAgentFields(c *mui.Context, f *form.Form[app.Prefs]) {
-	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
-		settingsField(c, f, "runtime", "Agent 路径",
-			"ada 可执行文件（或其他 RPC agent）；留空回落到环境变量 ADA_BOT_RUNTIME", f.Values.RuntimePath, func() {
-				u.settingsPath(c, &f.Values.RuntimePath, "runtime", "Agent 路径", "选择 ada.exe")
-			})
-		settingsField(c, f, "preset", "Agent preset",
-			"RPC 会话装配用的 preset；传给 ada rpc --preset，留空回落到 ADA_GO_AGENT_PRESET", f.Values.AgentPreset, func() {
-				u.settingsPath(c, &f.Values.AgentPreset, "preset", "Agent preset", "选择 rpc preset")
-			})
-	})
-}
-
-// settingsRobotFields 是「机器人」:家目录根、机器人根目录、看门狗阈值。
-func (u *UI) settingsRobotFields(c *mui.Context, f *form.Form[app.Prefs]) {
-	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
-		settingsField(c, f, "homeroot", "数据目录",
-			"技能、长期记忆、MCP 与任务清单的根目录；留空用 "+u.App.HomeRoot(), f.Values.HomeRoot, func() {
-				u.settingsDirPath(c, &f.Values.HomeRoot, "homeroot", "数据目录", "留空使用 "+u.App.HomeRoot())
-			})
-		settingsField(c, f, "botroot", "机器人根目录",
-			"导入机器人时按名字新建项目目录；留空用配置目录旁的 bots", f.Values.BotRoot, func() {
-				u.settingsDirPath(c, &f.Values.BotRoot, "botroot", "机器人根目录", "留空使用默认目录")
-			})
-		settingsField(c, f, "idle", "无进展中断",
-			"多久没有任何进展就中止这一轮（默认 10 分钟，1–60）", u.idleDraft, func() {
-				stretch(c, func() {
-					kit.Input(c, &u.idleDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "10",
-					}).Label("无进展中断(分钟)")
-				})
-			})
-	})
-}
-
-// settingsSkillAuditFields 是「技能自检」:定期盘点回顾生成的技能,处理重复/过期。
-//
-// 开关与周期存在偏好里,保存后宿主会按新配置重启扫描循环;「立即自检」不等周期,
-// 用当前表单里的设置马上跑一次(失败或关闭都只影响这一次)。
-func (u *UI) settingsSkillAuditFields(c *mui.Context, f *form.Form[app.Prefs]) {
-	tk := theme.TokensOf(c)
-	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
-		settingsField(c, f, "skillaudit", "定期自检",
-			"按周期盘点回顾生成的技能，处理重复与过期", !f.Values.SkillAuditOff, func() {
-				settingControlEnd(c, func() { choiceSwitch(c, &u.skillAuditOnDraft, "定期自检") })
-			})
-		settingsField(c, f, "skillaudithours", "检查周期(小时)",
-			"默认 168 小时（7 天），建议不少于 24", u.skillAuditHoursDraft, func() {
-				stretch(c, func() {
-					kit.Input(c, &u.skillAuditHoursDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "168",
-					}).Label("检查周期(小时)")
-				})
-			})
-		settingsField(c, f, "skillauditdry", "只报告",
-			"只写报告，不合并、不归档、不改技能文件", f.Values.SkillAuditDryRun, func() {
-				settingControlEnd(c, func() { choiceSwitch(c, &f.Values.SkillAuditDryRun, "只报告，不动文件") })
-			})
-		settingsField(c, f, "skillauditpolish", "合并后润色",
-			"用当前模型润色合并后的正文；失败时保留原文", !f.Values.SkillAuditPolishOff, func() {
-				settingControlEnd(c, func() { choiceSwitch(c, &u.skillAuditPolishOnDraft, "合并后润色") })
-			})
-		settingsActionRow(c, "手动自检",
-			"仅处理回顾生成、未锁定的技能；用户与角色技能只报告", func() {
-				if u.skillAuditBusy {
-					mui.Text(c, "正在自检…").FontSize(fontCaption).TextColor(tk.TextTertiary)
-				} else if kit.Button(c, "立即自检", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.runSkillAuditFromSettings(c)
-				}
-			})
-		u.skillAuditNoticeLine(c, tk)
-		u.skillAuditSettingsSummary(c, tk)
-	})
-}
-
-// settingsTeamWatchFields 是「leader 监听」:阈值、冷却和配额可在运行期修改，
-// 保存后立即重启后台监听循环。它们仍是条件提醒；这里不把"每 N 分钟"伪装成
-// 固定心跳——需要严格周期汇报是另一种能力，不能只改一个阈值就承诺。
-func (u *UI) settingsTeamWatchFields(c *mui.Context, f *form.Form[app.Prefs]) {
-	tk := theme.TokensOf(c)
-	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
-		settingsField(c, f, "teamwatchon", "启用监听",
-			"关闭后不再扫描和提醒；浮窗显示「已关闭」", !f.Values.TeamWatchOff, func() {
-				settingControlEnd(c, func() { choiceSwitch(c, &u.teamWatchOnDraft, "启用 leader 后台监听") })
-			})
-		settingsField(c, f, "teamwatchidle", "无活动提醒(分钟)",
-			"无活动多久后提醒 leader（默认 3 分钟，1–1440）", u.teamWatchIdleDraft, func() {
-				stretch(c, func() {
-					kit.Input(c, &u.teamWatchIdleDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "3",
-					}).Label("无活动提醒(分钟)")
-				})
-			})
-		settingsField(c, f, "teamwatchlong", "长任务提醒(分钟)",
-			"任务运行多久后提醒 leader（默认 20 分钟，1–1440）", u.teamWatchLongDraft, func() {
-				stretch(c, func() {
-					kit.Input(c, &u.teamWatchLongDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "20",
-					}).Label("长任务提醒(分钟)")
-				})
-			})
-		settingsField(c, f, "teamwatchcooldown", "同一任务冷却(分钟)",
-			"同一任务两次提醒的最小间隔（默认 10 分钟，1–1440）", u.teamWatchCooldownDraft, func() {
-				stretch(c, func() {
-					kit.Input(c, &u.teamWatchCooldownDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "10",
-					}).Label("同一任务冷却(分钟)")
-				})
-			})
-		settingsField(c, f, "teamwatchmax", "每任务每小时提醒上限(条)",
-			"每个任务每小时最多提醒多少条，各任务独立计算（默认 6，1–1000）", u.teamWatchMaxDraft, func() {
-				stretch(c, func() {
-					kit.Input(c, &u.teamWatchMaxDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "6",
-					}).Label("每任务每小时提醒上限(条)")
-				})
-			})
-		cfg := u.App.TeamWatchConfig()
-		mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Padding(spaceMD, 0, 0, 0).Children(func() {
-			mui.Text(c, fmt.Sprintf("当前生效：每 %d 秒扫描 · 无活动 %d 分钟 · 长任务 %d 分钟 · 冷却 %d 分钟 · 每任务每小时最多 %d 条",
-				int(cfg.Interval/time.Second), int(cfg.IdleAlert/time.Minute), int(cfg.LongAlert/time.Minute),
-				int(cfg.Cooldown/time.Minute), cfg.MaxPerHour)).FontSize(fontCaption).TextColor(tk.TextSecondary)
-			hintTip(c, tk, "后台每 10 秒扫描运行中的任务；满足条件才提醒 leader。保存后立即重启监听循环，无需重启应用；环境变量显式配置的项仍优先。每小时提醒上限按任务分别计算，多个下属不会共用同一份额度。要近似每 5 分钟提醒一次，可把长任务提醒设为 5、冷却设为 5、每任务每小时上限设为 12；若不想更早收到空闲提醒，可把无活动提醒调大（如 1440）。")
-		})
-	})
-}
-
-// settingsInputFields 是「外观与输入」。
-func (u *UI) settingsInputFields(c *mui.Context, f *form.Form[app.Prefs]) {
-	tk := theme.TokensOf(c)
-	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
-		settingsField(c, f, "theme", "深浅色", "跟随系统，或固定浅色/深色", f.Values.Theme, func() {
-			idx := themeSegmentIndex(f.Values.Theme)
-			tabs := components.Tabs(c, &idx, components.TabsSegmented, "跟随系统", "浅色", "深色")
-			tabs.List.Label("深浅色")
-			if tabs.List.Changed() || idx != themeSegmentIndex(f.Values.Theme) {
-				f.Values.Theme = themeSegmentValue(idx)
-			}
-		})
-		settingsField(c, f, "accent", "主色调", "按钮、开关和选中项的颜色", f.Values.Accent, func() {
-			u.accentPicker(c, tk, f)
-		})
-		settingsField(c, f, "enter", "Enter 发送", "关闭后 Enter 换行，用 Cmd 或 Ctrl + Enter 发送", f.Values.EnterToSend, func() {
-			settingControlEnd(c, func() { choiceSwitch(c, &f.Values.EnterToSend, "Enter 发送") })
-		})
 	})
 }
 
@@ -488,21 +556,8 @@ func themeSegmentValue(index int) string {
 	}
 }
 
-// settingsOtherFields 是「其他」:重新走首次引导。
-func (u *UI) settingsOtherFields(c *mui.Context, f *form.Form[app.Prefs]) {
-	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
-		settingsActionRow(c, "设置向导", "重新走一遍首次引导：数据目录、机器人根目录、agent 与供应商。", func() {
-			if kit.Button(c, "重新运行设置向导", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.settingsPageOpen = false
-				u.startOnboarding()
-			}
-		})
-	})
-}
-
 // accentPicker 是「主色调」色板:七个预设色点,选中项带勾,右侧是当前明暗模式
-// 下主色的色值读数。值与 form.Form 绑定,点选只改草稿,按弹窗底部「保存」
-// 后才落盘并应用。
+// 下主色的色值读数。值与 form.Form 绑定,点选只改草稿,按「保存」后才落盘并应用。
 func (u *UI) accentPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Prefs]) {
 	current := design.NormalizeAccent(f.Values.Accent)
 	mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
@@ -521,7 +576,6 @@ func (u *UI) accentPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Pre
 					b.Children(func() { mui.Icon(c, lucide.Check()).FontSize(12).TextColor(fg) })
 				}
 				kit.Tooltip(c, b, p.Label, overlay.TooltipProps{})
-				// RadioBase 通常自己回写绑定值;显式再写一次,保证版本差异下也立即生效。
 				if b.Clicked() {
 					f.Values.Accent = p.Key
 				}

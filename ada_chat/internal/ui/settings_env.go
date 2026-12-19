@@ -10,48 +10,54 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/form"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
 )
 
-// resetEnvPathDraft 把已保存的环境项复制成可编辑草稿。保存前检测/手动改的都只在这里，
-// 取消设置不会误改正在使用的配置；打开下一次设置又从 Prefs 的已保存值重来。
+// resetEnvPathDraft 把已保存的环境项复制成可编辑草稿。点返回对话应用之前，
+// 检测/手动改的都只在这里，不会提前改正在使用的配置；打开下一次设置又从
+// Prefs 的已保存值重来。
 func (u *UI) resetEnvPathDraft() {
 	u.envPathRows = append([]app.EnvPath(nil), u.App.Prefs.EnvPaths...)
 	u.envPathNotice = ""
 	u.envPathErr = ""
 }
 
-// settingsEnvFields 是「环境」页：自动检测常用命令的绝对路径，也可逐行手动填写或选文件。
-//
-// 这里保存的是"命令名 → 可执行文件"而不是任意环境变量；因此保存前要求命令名与
-// 文件名一致，宿主会把这些文件所在目录放到机器人进程 PATH 前面，避免写一个看似
-// 生效、实际同名命令仍走旧版本的值。
-func (u *UI) settingsEnvFields(c *mui.Context, f *form.Form[app.Prefs]) {
-	tk := theme.TokensOf(c)
-	form.Group(c, f, form.GroupProps{Fixed: true}, func() {
-		settingsActionRow(c, "自动检测",
-			"查找 PowerShell、Node、Python 等常用工具；也可以手动填写或选择可执行文件。", func() {
+// settingsEnvGroups 是「环境」页的 Onevra Settings 定义：自动检测与命令路径编辑
+// 分别是一条可搜索的设置项；保存的是"命令名 → 可执行文件"而不是任意环境变量。
+func (u *UI) settingsEnvGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
+	return []components.SettingsGroup{{ID: "environment", Items: []components.SettingsItem{
+		{
+			ID: "env-detect", Title: "自动检测",
+			Description: "查找 PowerShell、Node、Python 等常用工具；也可以手动填写或选择可执行文件。",
+			Keywords:    []string{"检测环境", "常用工具", "命令名", "绝对路径", "PATH", "PowerShell", "Node", "Python"},
+			Build: func(c *mui.Context) {
 				if kit.Button(c, "检测环境", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.detectAndFillEnvPaths()
 				}
-			})
-		mui.Column(c).Gap(spaceSM).Padding(spaceMD, 0, 0, 0).Children(func() {
-			mui.Text(c, "保存后，这些文件所在目录会优先加入新建机器人进程的 PATH；命令名须与文件名一致，Windows 可省略 .exe/.cmd/.bat/.com。已在运行的机器人重启进程后生效。").
-				FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
-			if u.envPathNotice != "" {
-				mui.Text(c, u.envPathNotice).FontSize(fontCaption).TextColor(tk.TextSecondary)
-			}
-		})
-		mui.Column(c).Gap(spaceSM).Padding(space2XL, 0, 0, 0).Children(func() {
-			mui.Text(c, "命令路径").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
-			u.envPathEditor(c, tk)
-		})
-		if u.envPathErr != "" {
-			mui.Text(c, u.envPathErr).FontSize(fontCaption).TextColor(tk.Error)
-		}
-	})
+			},
+		},
+		{
+			ID: "env-paths", Title: "命令路径",
+			Description: "保存后，这些文件所在目录会优先加入新建机器人进程的 PATH；命令名须与文件名一致，Windows 可省略 .exe/.cmd/.bat/.com。已在运行的机器人重启进程后生效。",
+			Keywords:    []string{"环境", "命令路径", "检测环境", "命令名", "绝对路径", "PATH", "添加环境项", "选择文件"},
+			Stacked:     true,
+			Build: func(c *mui.Context) {
+				tk := theme.TokensOf(c)
+				mui.Column(c).FillWidth().Gap(spaceSM).Children(func() {
+					u.envPathEditor(c, tk)
+					if u.envPathNotice != "" {
+						mui.Text(c, u.envPathNotice).FontSize(fontCaption).TextColor(tk.TextSecondary)
+					}
+					if u.envPathErr != "" {
+						mui.Text(c, u.envPathErr).FontSize(fontCaption).TextColor(tk.Error)
+					}
+				})
+			},
+		},
+	}}}
 }
 
 // envPathEditor 画环境项列表。每行是命令名 + 绝对路径（输入框带文件选择），

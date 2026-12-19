@@ -536,7 +536,7 @@ func TestTeamSectionShowsSummaryAndLeaderChatEntry(t *testing.T) {
 		t.Fatal("团队汇总应保留进入 leader 会话的入口")
 	}
 	// 汇总在主区,不是会盖住侧栏的弹窗:返回按钮和侧栏会话都能立刻离开它。
-	if err := tt.Click("← 返回对话"); err != nil {
+	if err := tt.Click("返回对话"); err != nil {
 		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Frame()

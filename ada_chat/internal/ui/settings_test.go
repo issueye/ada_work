@@ -134,25 +134,50 @@ func TestGeneralSettingsHasBotRoot(t *testing.T) {
 	shot(t, tt, "settings-bot-root.png")
 }
 
-// TestGeneralSettingsIsPage 守住常规设置现在是主区独立页而不是模态弹窗:
-// 侧栏仍然可用，点会话即可离开设置页；页头左侧「设置」、右侧「取消 / 保存」；
-// 取消不写入草稿改动。
+// TestGeneralSettingsIsPage 守住常规设置是独占整版的独立页而不是模态弹窗:
+// 打开时对话侧栏（新建按钮、搜索框、会话）隐藏，标题栏（header）内只出现
+// 「返回对话」，侧栏开关与重复的设置齿轮收起；设置页内不再绘制取消、保存、X。
+// 草稿在点击「返回对话」前不生效；点击后所有配置一起校验并应用，返回原会话、
+// 恢复对话侧栏与普通标题栏。
 func TestGeneralSettingsIsPage(t *testing.T) {
 	a := baseApp(t)
+	a.Prefs.Theme = "dark"
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 980, 780)
 	tt.Frame()
 	openSettingsForTest(t, tt)
 
-	for _, want := range []string{"设置", "取消", "保存", "搜索设置", "显示名称"} {
+	for _, want := range []string{"设置", "搜索设置", "显示名称"} {
 		if _, ok := tt.Find(want); !ok && !tt.HasText(want) {
 			t.Fatalf("常规设置页缺少 %q: %v", want, tt.Texts())
 		}
 	}
-	if _, ok := tt.Find("你好"); !ok {
-		t.Fatal("常规设置是主区页，左侧会话列表应保持可见")
+	// 整页设置不保留对话侧栏：会话、新建按钮、搜索框都不再出现。
+	for _, hidden := range []string{"你好", "添加机器人", "搜索对话"} {
+		if _, ok := tt.Find(hidden); ok {
+			t.Fatalf("设置整页打开时对话侧栏应隐藏，不应找到 %q", hidden)
+		}
+	}
+	back, ok := tt.AccessByRole(mui.RoleButton, "返回对话")
+	if !ok {
+		t.Fatal("设置整页标题栏内应提供「返回对话」")
+	}
+	if back.Bounds.Y < 0 || back.Bounds.Y+back.Bounds.H > float32(ui.TitleBarHeight) {
+		t.Fatalf("「返回对话」应在 header 内，得到 %+v", back.Bounds)
+	}
+	// 原右栏页头的取消、保存与关闭 X 全部移除；窗口自身的关闭按钮不属于设置页。
+	for _, gone := range []string{"取消", "保存", "关闭设置"} {
+		if _, ok := tt.AccessByRole(mui.RoleButton, gone); ok {
+			t.Fatalf("设置页内不应再提供 %q 按钮", gone)
+		}
+	}
+	for _, hidden := range []string{"收起侧栏", "展开侧栏", "设置 (Ctrl+,)"} {
+		if _, ok := tt.AccessByRole(mui.RoleButton, hidden); ok {
+			t.Fatalf("设置整页打开时标题栏不应保留重复/无效入口 %q", hidden)
+		}
 	}
 
+	// 在「外观与输入」改浅色，再切回「个人资料」后点返回：非当前分类的草稿也要应用。
 	if err := tt.Click("外观与输入"); err != nil {
 		t.Fatalf("切换外观与输入失败: %v", err)
 	}
@@ -161,25 +186,69 @@ func TestGeneralSettingsIsPage(t *testing.T) {
 		t.Fatalf("选择浅色失败: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("取消"); err != nil {
-		t.Fatalf("点取消失败: %v", err)
+	if a.Prefs.Theme != "dark" {
+		t.Fatalf("点击返回对话之前不应提前应用主题草稿: %q", a.Prefs.Theme)
+	}
+	if err := tt.Click("个人资料"); err != nil {
+		t.Fatalf("切回个人资料失败: %v", err)
 	}
 	tt.Frame()
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.Theme != "light" {
+		t.Fatalf("点返回对话后应生效全部配置（含其它分类的草稿），Prefs.Theme = %q", a.Prefs.Theme)
+	}
 	if _, ok := tt.Find("显示名称"); ok {
-		t.Fatal("点取消后设置页应关闭")
+		t.Fatal("点返回对话后不应继续显示设置内容")
 	}
-	if a.Prefs.Theme != "" {
-		t.Fatalf("取消不应写入偏好: %q", a.Prefs.Theme)
+	if _, ok := tt.Find("你好"); !ok {
+		t.Fatal("返回对话后应恢复侧栏与原会话")
 	}
+	if a.ActiveID != 1 {
+		t.Fatalf("返回对话后应保持原活动会话，得到 %d", a.ActiveID)
+	}
+	if _, ok := tt.AccessByRole(mui.RoleButton, "收起侧栏"); !ok {
+		t.Fatal("返回对话后标题栏应恢复侧栏开关")
+	}
+	if _, ok := tt.AccessByRole(mui.RoleButton, "返回对话"); ok {
+		t.Fatal("返回对话后标题栏不应残留设置页返回按钮")
+	}
+}
 
-	// 设置页打开期间，侧栏仍可切会话——页面不是模态遮罩。
+// TestSettingsEscapeAppliesAll 守住无搜索词时 Esc 等价于标题栏「返回对话」：
+// 应用草稿后退出，而不是静默丢弃改动；搜索框有词时仍先清词。
+func TestSettingsEscapeAppliesAll(t *testing.T) {
+	a := baseApp(t)
+	a.Prefs.Theme = "dark"
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 780)
+	tt.Frame()
 	openSettingsForTest(t, tt)
-	if err := tt.Click("你好"); err != nil {
-		t.Fatalf("点侧栏会话失败: %v", err)
+	if err := tt.Click("外观与输入"); err != nil {
+		t.Fatalf("切换外观与输入失败: %v", err)
 	}
 	tt.Frame()
+	if err := tt.Click("浅色"); err != nil {
+		t.Fatalf("选择浅色失败: %v", err)
+	}
+	tt.Frame()
+	if a.Prefs.Theme != "dark" {
+		t.Fatalf("按 Esc 前不应提前应用主题草稿: %q", a.Prefs.Theme)
+	}
+	tt.Key(0, mui.KeyEscape)
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.Theme != "light" {
+		t.Fatalf("Esc 应用并退出后 Prefs.Theme = %q, want light", a.Prefs.Theme)
+	}
 	if _, ok := tt.Find("显示名称"); ok {
-		t.Fatal("点侧栏会话应退出常规设置页")
+		t.Fatal("Esc 应用成功后应退出设置页")
+	}
+	if _, ok := tt.Find("你好"); !ok {
+		t.Fatal("Esc 应用并退出后应恢复原对话与侧栏")
 	}
 }
 

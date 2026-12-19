@@ -106,7 +106,7 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 			Meta:  meta,
 			Hint:  "桌面插件在窗口内即时生效（下一帧起不再画它的槽位）；机器人插件由 agent 进程装配，停用只影响下一次启动的进程。",
 			Actions: func() {
-				if kit.Button(c, "← 返回对话", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				if kit.BackButton(c, "返回对话").Clicked() {
 					u.closePluginList(c)
 				}
 			},

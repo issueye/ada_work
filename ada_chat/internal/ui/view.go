@@ -37,8 +37,9 @@ type UI struct {
 	sidebarOpen  bool
 
 	query string
-	// searchOpen 控制侧栏搜索框是否展开;默认收起,把空间留给列表。
-	searchOpen bool
+	// focusSearch 是一次性的键盘聚焦请求：侧栏「搜索对话」现在常显，
+	// Ctrl/⌘+K 不再展开/收起它，而是在下一帧把输入焦点交给它。
+	focusSearch bool
 	// createTeamMode 是侧栏新建按钮当前选中的目标:false=添加机器人,
 	// true=新建项目组。两个创建入口合并成一个可切换的分段按钮。
 	createTeamMode bool
@@ -55,7 +56,8 @@ type UI struct {
 	chatMenu bool
 
 	settings *form.Form[app.Prefs]
-	// settingsPageOpen 表示常规设置占用主区；它不是弹窗，侧栏仍可切换会话。
+	// settingsPageOpen 表示常规设置占用整页；它不是弹窗，打开时隐藏对话侧栏，
+	// 由标题栏的「返回对话」（或 Esc）统一应用全部配置并回到原工作区。
 	settingsPageOpen bool
 	// providerPageOpen 表示供应商管理占用主区；它与常规设置页互斥，也可被侧栏切会话关掉。
 	providerPageOpen bool
@@ -388,12 +390,13 @@ func (u *UI) Root(c *mui.Context) {
 			return
 		}
 		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
-			u.sidebar(c)
-			// 常规设置现在和记忆/项目组汇总一样是主区的一页:侧栏保留，不再盖模态框。
+			// 常规设置独占标题栏以下的整个版面:对话侧栏暂时隐藏，由标题栏里的
+			// 「返回对话」应用配置并退出，而不是盖成模态框；退出后恢复原侧栏状态。
 			if u.settingsPageOpen {
 				u.settingsPageView(c, tk)
 				return
 			}
+			u.sidebar(c)
 			if u.providerPageOpen {
 				u.providerPageView(c, tk)
 				return

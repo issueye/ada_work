@@ -62,7 +62,7 @@ func TestSchedulePluginDialog(t *testing.T) {
 			t.Fatalf("面板缺少 %q", want)
 		}
 	}
-	if !tt.HasText("← 返回对话") || !tt.HasText("刷新") {
+	if !tt.HasText("返回对话") || !tt.HasText("刷新") {
 		t.Fatalf("定时任务整页应有宿主返回栏与刷新入口: %v", tt.Texts())
 	}
 	if hasSendButton(tt) {
@@ -100,7 +100,7 @@ func TestSchedulePanelCloseAfterMenuOpen(t *testing.T) {
 	}
 
 	// 返回对话:宿主收回 page.main,插件内容消失、对话输入框回来。
-	if err := tt.Click("← 返回对话"); err != nil {
+	if err := tt.Click("返回对话"); err != nil {
 		t.Fatalf("点返回对话失败: %v", err)
 	}
 	waitNoText(t, tt, "新建任务")

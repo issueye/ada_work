@@ -49,12 +49,12 @@ func openPluginListPage(t *testing.T, tt *mui.Tester) {
 
 // TestPluginListIsPage 守住「列表是整页,不是弹窗」。
 //
-// 判据:整页保留侧栏(能继续切机器人/会话),并且有「← 返回对话」的返回入口;
+// 判据:整页保留侧栏(能继续切机器人/会话),并且有「返回对话」的返回入口;
 // 弹窗会盖住侧栏、并以遮罩关掉。
 func TestPluginListIsPage(t *testing.T) {
 	_, tt := pluginPageApp(t)
 
-	if _, ok := tt.Find("← 返回对话"); !ok {
+	if _, ok := tt.Find("返回对话"); !ok {
 		t.Fatalf("整页应有返回入口\n文本: %v", tt.Texts())
 	}
 	// 侧栏还在:机器人名与「项目组」标题都应可见。

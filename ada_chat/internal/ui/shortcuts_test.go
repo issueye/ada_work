@@ -21,27 +21,48 @@ func hotkey(t *testing.T, spec string) (mui.Modifiers, mui.Key) {
 	return mods, key
 }
 
-// TestShortcutSearchOpensAndEscapeCloses 守住 Ctrl/⌘+K:打开侧栏搜索框,Esc 收起。
-func TestShortcutSearchOpensAndEscapeCloses(t *testing.T) {
+// TestShortcutSearchFocusesAndEscapeClears 守住常显侧栏搜索与快捷键的协作：
+// 搜索框默认就在侧栏里；Ctrl/⌘+K 把键盘焦点送到搜索框，可以直接输入；
+// Esc 清空搜索词，但不再把常显输入框藏起来。
+func TestShortcutSearchFocusesAndEscapeClears(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir(), State: app.BotRunning}}
 	a.Sessions[0].BotID = 1
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 1000, 700)
 	tt.Frame()
-	if _, ok := tt.Find("搜索对话"); ok {
-		t.Fatal("默认不应展开搜索框")
+	if _, ok := tt.Access("搜索对话"); !ok {
+		t.Fatal("侧栏搜索框应常显，默认就能看到")
 	}
 	mods, key := hotkey(t, "mod+k")
 	tt.Key(mods, key)
 	tt.Frame()
-	if _, ok := tt.Find("搜索对话"); !ok {
-		t.Fatal("Ctrl/⌘+K 应打开搜索框")
+	if !tt.Focused("搜索对话") {
+		t.Fatal("Ctrl/⌘+K 应把键盘焦点交给常显的搜索框")
+	}
+	tt.Type("登录")
+	tt.Frame()
+	tt.Frame()
+	info, ok := tt.Access("搜索对话")
+	if !ok || info.Value != "登录" {
+		t.Fatalf("聚焦后应能直接输入搜索词: ok=%v value=%q", ok, info.Value)
 	}
 	tt.Key(0, mui.KeyEscape)
 	tt.Frame()
-	if _, ok := tt.Find("搜索对话"); ok {
-		t.Fatal("Esc 应收起搜索框")
+	tt.Frame()
+	info, ok = tt.Access("搜索对话")
+	if !ok || info.Value != "" {
+		t.Fatalf("Esc 应清空搜索词但保留常显搜索框: ok=%v value=%q", ok, info.Value)
+	}
+	// 手动收起侧栏后，快捷键应重新展开侧栏并把焦点送回搜索框。
+	if err := tt.Click("收起侧栏"); err != nil {
+		t.Fatalf("收起侧栏失败: %v", err)
+	}
+	tt.Frame()
+	tt.Key(mods, key)
+	tt.Frame()
+	if !tt.Focused("搜索对话") {
+		t.Fatal("侧栏收起时 Ctrl/⌘+K 应先展开侧栏，再聚焦搜索框")
 	}
 }
 

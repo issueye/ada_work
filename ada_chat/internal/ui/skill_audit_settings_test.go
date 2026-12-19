@@ -49,8 +49,8 @@ func TestSettingsSkillAuditFieldsSave(t *testing.T) {
 	u.skillAuditHoursDraft = "24"
 	u.skillAuditPolishOnDraft = false
 	u.settings.Values.SkillAuditDryRun = true
-	if err := tt.Click("保存"); err != nil {
-		t.Fatalf("点保存失败: %v", err)
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
@@ -73,8 +73,8 @@ func TestSettingsSkillAuditRejectsBadHours(t *testing.T) {
 	u.skillAuditHoursDraft = "0"
 	tt := mui.NewTester(u.Root, 980, 880)
 	tt.Frame()
-	if err := tt.Click("保存"); err != nil {
-		t.Fatalf("点保存失败: %v", err)
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()

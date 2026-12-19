@@ -7,6 +7,7 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 
+	"ada_chat/internal/design"
 	"ada_chat/internal/ui"
 )
 
@@ -26,6 +27,9 @@ func openSettingsForTest(t *testing.T, tt *mui.Tester) {
 }
 
 // TestSettingsLayout 守住常规设置的新布局：
+//   - 整页从标题栏下方铺到窗口四边，对话侧栏隐藏；
+//   - 「返回对话」位于窗口标题栏（header）内，「设置」标题上方不再有独立返回条；
+//   - 设置页内不绘制取消、保存或关闭按钮；
 //   - 左栏有「搜索设置」和「常用 / 高级」分组导航；
 //   - 右栏顶部有页面大标题与常驻副标题；
 //   - 字段说明直接可见，不再藏进「查看说明」tooltip；
@@ -38,6 +42,35 @@ func TestSettingsLayout(t *testing.T) {
 	tt.Frame()
 	openSettingsForTest(t, tt)
 
+	back, ok := tt.AccessByRole(mui.RoleButton, "返回对话")
+	if !ok {
+		t.Fatal("设置页标题栏应有「返回对话」按钮")
+	}
+	if back.Bounds.Y < 0 || back.Bounds.Y+back.Bounds.H > float32(ui.TitleBarHeight) {
+		t.Fatalf("「返回对话」应位于窗口标题栏 header 内: back=%+v headerHeight=%d", back.Bounds, ui.TitleBarHeight)
+	}
+	heading, ok := tt.AccessByRole(mui.RoleText, "设置")
+	if !ok {
+		t.Fatal("设置页左栏应有「设置」标题")
+	}
+	if back.Bounds.Y+back.Bounds.H > heading.Bounds.Y {
+		t.Fatalf("「返回对话」应位于「设置」标题上方: back=%+v heading=%+v", back.Bounds, heading.Bounds)
+	}
+	// 按钮不再是透明裸文字：默认态必须有主色淡底的胶囊按钮面。
+	accentBg := design.Config().Tokens(false).PrimaryBg
+	img := tt.Image()
+	filled := 0
+	for y := int(back.Bounds.Y); y < int(back.Bounds.Y+back.Bounds.H); y++ {
+		for x := int(back.Bounds.X); x < int(back.Bounds.X+back.Bounds.W); x++ {
+			px := img.RGBAAt(x, y)
+			if px.R == accentBg.R && px.G == accentBg.G && px.B == accentBg.B && px.A == accentBg.A {
+				filled++
+			}
+		}
+	}
+	if filled < 800 {
+		t.Fatalf("「返回对话」应绘制主色淡底按钮面 %v，按钮范围内只命中 %d 像素: bounds=%+v", accentBg, filled, back.Bounds)
+	}
 	if _, ok := tt.Find("你在对话里的显示名称"); !ok {
 		t.Fatalf("右栏顶部应有个人资料页的副标题: %v", tt.Texts())
 	}
@@ -76,9 +109,8 @@ func TestSettingsLayout(t *testing.T) {
 	shot(t, tt, "settings-appearance.png")
 }
 
-// TestSettingsSearch 守住左栏的「搜索设置」：
-// 输入字段关键词后只剩匹配的页面并自动切到第一个结果；无结果时给出空态；
-// Esc 清空关键词后恢复全部大项。
+// TestSettingsSearch 守住 Onevra Settings 的搜索：按条目匹配标题/说明/关键词，
+// 右栏跨分类显示搜索结果，左栏导航保留；无结果给空态，Esc 清空后恢复当前分类。
 func TestSettingsSearch(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
@@ -99,17 +131,17 @@ func TestSettingsSearch(t *testing.T) {
 	if _, ok := tt.Find("主色调"); !ok {
 		t.Fatalf("搜索「主题色」应命中外观与输入页: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("个人资料"); ok {
-		t.Fatal("搜索过滤后不应还显示「个人资料」导航项")
+	if !tt.HasText("搜索结果") {
+		t.Fatalf("搜索时右栏标题应为「搜索结果」: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("个人资料"); !ok {
+		t.Fatal("Onevra Settings 搜索保留完整分类导航，不应隐藏「个人资料」")
 	}
 	shot(t, tt, "settings-search.png")
 
 	tt.Type("zzz")
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("没有找到设置项") {
-		t.Fatalf("搜索无结果时左栏应显示空态: %v", tt.Texts())
-	}
 	if !tt.HasText("没有找到匹配的设置项") {
 		t.Fatalf("搜索无结果时右栏应显示空态: %v", tt.Texts())
 	}
@@ -120,7 +152,10 @@ func TestSettingsSearch(t *testing.T) {
 	if _, ok := tt.Find("个人资料"); !ok {
 		t.Fatalf("Esc 清空搜索后应恢复全部导航项: %v", tt.Texts())
 	}
-	// 关键词已清空时再按 Esc，和旧设置弹窗一样退出设置页。
+	if _, ok := tt.Find("显示名称"); !ok {
+		t.Fatalf("Esc 清空搜索后应恢复搜索前的个人资料页: %v", tt.Texts())
+	}
+	// 关键词已清空时再按 Esc，与标题栏「返回对话」一样应用并退出设置页。
 	tt.Key(0, mui.KeyEscape)
 	tt.Frame()
 	if _, ok := tt.Find("显示名称"); ok {
@@ -128,7 +163,33 @@ func TestSettingsSearch(t *testing.T) {
 	}
 }
 
-// TestSettingsThemeSegmentedSaves 守住「深浅色」分段控件仍把值写回表单并落盘。
+// TestSettingsNarrowUsesCategorySelector 守住 Onevra Settings 的窄屏分支:
+// 设置页独占整窗后直接按窗口宽度判断：不足 620 DIP 时左栏分类导航换成一个
+// 「设置分类」选择器，内容仍可搜索与编辑，标题栏仍保留返回对话。
+func TestSettingsNarrowUsesCategorySelector(t *testing.T) {
+	a := baseApp(t)
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 560, 760)
+	tt.Frame()
+	openSettingsForTest(t, tt)
+
+	if _, ok := tt.AccessByRole(mui.RoleButton, "返回对话"); !ok {
+		t.Fatal("窄屏设置页标题栏仍应显示「返回对话」按钮")
+	}
+	if _, ok := tt.Access("设置分类"); !ok {
+		t.Fatalf("窄屏设置页应提供 Onevra Settings 的「设置分类」选择器: %v", tt.AccessAll())
+	}
+	if _, ok := tt.Access("搜索设置"); !ok {
+		t.Fatal("窄屏仍应显示设置搜索框")
+	}
+	if _, ok := tt.Find("显示名称"); !ok {
+		t.Fatal("窄屏默认仍应显示个人资料设置项")
+	}
+	shot(t, tt, "settings-narrow.png")
+}
+
+// TestSettingsThemeSegmentedSaves 守住「深浅色」分段控件仍把值写回表单，
+// 并在点击标题栏「返回对话」时应用到 Prefs 并落盘。
 func TestSettingsThemeSegmentedSaves(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Theme = "dark"
@@ -144,12 +205,15 @@ func TestSettingsThemeSegmentedSaves(t *testing.T) {
 		t.Fatalf("点选分段控件「浅色」失败: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("保存"); err != nil {
-		t.Fatalf("保存设置失败: %v", err)
+	if a.Prefs.Theme != "dark" {
+		t.Fatalf("点返回前不应提前应用草稿: %q", a.Prefs.Theme)
+	}
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("点返回对话应用设置失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if a.Prefs.Theme != "light" {
-		t.Fatalf("保存后 Prefs.Theme = %q, want light", a.Prefs.Theme)
+		t.Fatalf("返回对话后 Prefs.Theme = %q, want light", a.Prefs.Theme)
 	}
 }

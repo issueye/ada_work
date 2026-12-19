@@ -77,8 +77,8 @@ func TestMCPManagerIndependent(t *testing.T) {
 	if _, ok := tt.Find("个人资料"); !ok {
 		t.Fatal("常规设置应仍然显示自己的字段")
 	}
-	if err := tt.Click("取消"); err != nil {
-		t.Fatalf("关闭常规设置失败: %v", err)
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("从常规设置返回对话失败: %v", err)
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
@@ -88,7 +88,7 @@ func TestMCPManagerIndependent(t *testing.T) {
 	for _, want := range []string{"MCP 服务器", "filesystem", "新增服务器", "添加", "刷新", "保存"} {
 		waitText(t, tt, want)
 	}
-	if !tt.HasText("← 返回对话") {
+	if !tt.HasText("返回对话") {
 		t.Fatal("MCP 整页应有宿主提供的返回栏")
 	}
 	if hasSendButton(tt) {
@@ -102,8 +102,8 @@ func TestMCPManagerIndependent(t *testing.T) {
 	}
 	shot(t, tt, "mcp-manager.png")
 
-	// 返回对话由宿主的「← 返回对话」收回整页,插件内容消失、对话输入框回来。
-	if err := tt.Click("← 返回对话"); err != nil {
+	// 返回对话由宿主的「返回对话」收回整页,插件内容消失、对话输入框回来。
+	if err := tt.Click("返回对话"); err != nil {
 		t.Fatalf("点返回对话失败: %v", err)
 	}
 	waitNoText(t, tt, "新增服务器")
@@ -167,7 +167,7 @@ func TestMCPManagerAddAndSave(t *testing.T) {
 	tt.Frame()
 	waitText(t, tt, "MCP 配置已保存,重启机器人进程生效")
 	// 保存后留在整页继续编辑,不再像弹窗那样自动关闭。
-	if !tt.HasText("新增服务器") || !tt.HasText("← 返回对话") {
+	if !tt.HasText("新增服务器") || !tt.HasText("返回对话") {
 		t.Fatalf("保存后应仍停留在 MCP 整页: %v", tt.Texts())
 	}
 

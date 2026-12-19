@@ -41,10 +41,6 @@ func (u *UI) sidebar(c *mui.Context) {
 		NoBorder:  true,
 	}, func() {
 		tk := theme.TokensOf(c)
-		// 搜索框默认收起,但 Ctrl/⌘+K 仍要能直接打开它。
-		if mods, key, ok := display.HotkeyBinding("mod+k", display.HotkeyAuto); ok && c.Shortcut(mods, key) {
-			u.searchOpen = true
-		}
 		mui.Column(c).Fill().TextColor(tk.TextSecondary).Children(func() {
 			u.sidebarHeader(c)
 			u.sidebarSearch(c)
@@ -167,10 +163,18 @@ func (u *UI) sidebarIconButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, 
 
 func (u *UI) sidebarSearch(c *mui.Context) {
 	mui.Box(c).Shrink(0).Padding(0, space10, spaceMD, space10).Children(func() {
-		// Onevra TextBox:前置放大镜、暖色表面与聚焦描边;快捷键入口仍由
-		// 标题栏搜索图标与 Ctrl/⌘+K 全局快捷键提供。
-		components.TextBox(c, &u.query, components.TextBoxOptions{LeadingIcon: lucide.Search()}).
+		// Onevra TextBox:前置放大镜、暖色表面与聚焦描边。输入框常显；全局
+		// Ctrl/⌘+K 通过一次性的 focusSearch 请求把键盘焦点送到这里，Esc 清词。
+		input := components.TextBox(c, &u.query, components.TextBoxOptions{LeadingIcon: lucide.Search()}).
 			Label("搜索对话").Placeholder("搜索对话").FillWidth()
+		if u.focusSearch {
+			input.Focus()
+			u.focusSearch = false
+		}
+		if input.Focused() && c.Shortcut(0, mui.KeyEscape) {
+			u.query = ""
+			c.Invalidate()
+		}
 	})
 }
 

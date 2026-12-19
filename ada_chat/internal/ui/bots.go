@@ -108,13 +108,24 @@ func compactPath(path string) string {
 	return parent + string(filepath.Separator) + base
 }
 
-// botAvatar 用图标的颜色画一枚小方块，侧栏的行和对话框的预览共用它。
-func botAvatar(c *mui.Context, icon, color string, size float32) {
-	accent := botAccentColor(theme.TokensOf(c), color)
+// tintedBotAvatar 用强调色画一枚 14% 淡底圆角图标块；机器人头像与无绑定
+// 会话的占位头像共用它，保证尺寸、圆角和图标比例完全相同。
+func tintedBotAvatar(c *mui.Context, icon *mui.SVG, accent mui.Color, size float32) {
 	mui.Row(c).Size(size, size).Shrink(0).Radius(size / 4).Center().
 		Background(accent.Alpha(0.14)).Children(func() {
-		mui.Icon(c, botGlyphSVG(icon)).FontSize(size * 0.55).TextColor(accent)
+		mui.Icon(c, icon).FontSize(size * 0.55).TextColor(accent)
 	})
+}
+
+// botAvatar 用机器人自选图标的身份色画头像，侧栏的行、对话与任务板共用它。
+func botAvatar(c *mui.Context, icon, color string, size float32) {
+	tintedBotAvatar(c, botGlyphSVG(icon), botAccentColor(theme.TokensOf(c), color), size)
+}
+
+// fallbackBotAvatar 是会话尚未绑定机器人或只读查看时的占位头像：沿用同一
+// 圆角淡底几何，但改取当前主色，不再留下一枚突兀的灰色线稿机器人。
+func fallbackBotAvatar(c *mui.Context, tk *theme.Tokens, size float32) {
+	tintedBotAvatar(c, lucide.Bot(), tk.Primary, size)
 }
 
 // botSection 列出没有进项目组的机器人；组员由项目组那边画在组下面。
