@@ -10,12 +10,15 @@
 const PRIORITY = 250
 const DEFAULT_MAX_BYTES = 32 << 10
 const MIN_MAX_BYTES = 512
+// 大结果本身要跨 JS 边界并用脚本扫描 UTF-8;并发时该单 worker 会排队。
+// 默认 2s 会在多路大输出同时收尾时误判超时,给到内核允许的策略上限。
+const POST_TIMEOUT_MS = 10_000
 // 省略标记的预留空间;标记里的数字最长十位数,320 字节留足了余量。
 const MARKER_RESERVE = 320
 
 type Ctx = {
   log: (msg: string) => void
-  waterfall: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
+  waterfall: (event: string, handler: (input: any, next: (v: any) => any) => any, priorityOrOptions?: number | { priority?: number; timeoutMs?: number }) => void
 }
 
 // utf8Len 数的是 UTF-8 字节数:上限与省略标记都以字节为准(对齐 Go 的 len)。
@@ -130,6 +133,6 @@ export function apply(ctx: Ctx, config?: any): void {
       capResult(out, maxBytes)
       return out
     },
-    PRIORITY,
+    { priority: PRIORITY, timeoutMs: POST_TIMEOUT_MS },
   )
 }

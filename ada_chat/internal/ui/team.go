@@ -30,7 +30,6 @@ func (u *UI) teamSection(c *mui.Context) {
 	mui.Column(c).Gap(spaceXS).Children(func() {
 		mui.Row(c).Padding(space10, spaceLG, spaceXS, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 			kit.Text(c, "项目组", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
-			hintTip(c, tk, "把机器人分组，共享工作区并指派任务")
 		})
 		active := 0
 		if s := u.App.Current(); s != nil {
@@ -79,19 +78,23 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 		AlignSelf(mui.Stretch)
 	bg := mui.Transparent
 	if active {
-		bg = tk.FillTertiary
+		bg = tk.PrimaryBg
 	}
 	if row.Hovered() {
-		bg = tk.FillSecondary
+		if active {
+			bg = tk.PrimaryBgHover
+		} else {
+			bg = tk.PrimaryFillQuaternary
+		}
 	}
 	row.Background(bg)
 	hasMembers := len(t.Members) > 0
 	collapsed := u.teamCollapsed[t.ID]
 	var chev mui.Element
 	row.Children(func() {
-		mui.Box(c).Shrink(0).Size(22, 22).Radius(tk.BorderRadiusSM).Background(tk.FillSecondary).
+		mui.Box(c).Shrink(0).Size(22, 22).Radius(tk.BorderRadiusSM).Background(design.AccentSurface(tk)).
 			Center().Children(func() {
-			mui.Icon(c, lucide.Bot()).FontSize(14).TextColor(tk.TextSecondary)
+			mui.Icon(c, lucide.Bot()).FontSize(14).TextColor(tk.Primary)
 		})
 		mui.Text(c, t.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().
 			Grow(1).Basis(0).MinWidth(0)
@@ -108,7 +111,7 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 			chev = mui.ButtonBase(c).Label(label).Size(22, 22).Shrink(0).Center().
 				Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
 			if chev.Hovered() {
-				chev.Background(tk.FillTertiary)
+				chev.Background(tk.PrimaryFillQuaternary)
 			}
 			chev.Children(func() {
 				mui.Icon(c, icon).FontSize(14).TextColor(tk.TextTertiary)
@@ -766,7 +769,8 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 		draw := func() {
 			mui.Column(c).Gap(spaceMD).Children(func() {
 				for _, r := range info.Records {
-					mui.Column(c).Gap(spaceXS).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).Background(tk.FillSecondary).Children(func() {
+					mui.Column(c).Gap(spaceXS).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
+						Background(tk.BgContainer).Border(1, tk.BorderSecondary).Children(func() {
 						line := r.Text
 						if r.Pinned {
 							line = "[固定] " + line
@@ -894,10 +898,10 @@ func workspaceSuffix(ws string) string {
 func (u *UI) taskLockedBar(c *mui.Context, s *app.Session, tk *theme.Tokens) {
 	mui.Column(c).Shrink(0).Padding(spaceXL, space2XL, space2XL, space2XL).AlignItems(mui.Center).Children(func() {
 		mui.Row(c).Width(conversationWidth).MaxWidthPercent(100).Gap(spaceLG).AlignItems(mui.Center).
-			Padding(space10, spaceXL).Radius(tk.BorderRadius).Background(tk.FillSecondary).Children(func() {
-			mui.Icon(c, lucide.ListChecks()).FontSize(15).TextColor(tk.TextSecondary)
+			Padding(space10, spaceXL).Radius(tk.BorderRadius).Background(tk.PrimaryBg).Children(func() {
+			mui.Icon(c, lucide.ListChecks()).FontSize(15).TextColor(tk.Primary)
 			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				kit.Text(c, "托管任务会话", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+				kit.Text(c, "托管任务会话", display.TextProps{FontSize: 12, Strong: true})
 				kit.Text(c, "由项目组创建，只读；在任务板里查看结果或让 leader 处理", display.TextProps{
 					Type: display.TextSecondary, FontSize: fontCaption,
 				}).SingleLine()

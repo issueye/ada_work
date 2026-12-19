@@ -71,7 +71,7 @@ type Options struct {
 	HostAllow []string
 	// Pool 是 worker 槽位数(来自清单 runtime.pool):0/1 为单 Runtime(默认)。
 	// >1 仅允许清单声明 stateless:true 的 TS 插件:每个 slot 是独立 jsrt.Runtime,
-	// 工具调用按轮询派到各 slot;事件、waterfall、服务方法仍只用 slot 0。
+	// 工具调用与 waterfall 按轮询派到各 slot;事件监听、服务方法仍只用 slot 0。
 	Pool int
 }
 
@@ -106,7 +106,19 @@ type wfReq struct {
 	// bestEffort=true 时,worker 正忙可以跳过本次调用(提示词增强类改写);
 	// 缺省 false=mandatory:策略/门禁类监听器绝不静默放行下游。
 	bestEffort bool
-	invoke     func(ctx context.Context, input any, next func(any) (any, error)) (any, error)
+	invoke     wfInvoke
+}
+
+// wfInvoke 在一个 Runtime 上执行已登记的 JS waterfall 处理器。
+type wfInvoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)
+
+// spreadWaterfall 把同一处理器按轮询分给各槽位的 Runtime。池化插件必须无状态,
+// 每次调用只依赖输入与配置,因此由哪个槽位执行不影响语义。
+func spreadWaterfall(peers []wfInvoke) wfInvoke {
+	var rr atomic.Uint64
+	return func(ctx context.Context, input any, next func(any) (any, error)) (any, error) {
+		return peers[int(rr.Add(1)-1)%len(peers)](ctx, input, next)
+	}
 }
 
 // stager 收集 JS 侧 ctx.provide / ctx.emit 的请求,等回到内核协程再提交。
@@ -1301,6 +1313,34 @@ export function complete(messages, options) {
 					"JS 插件 %s 的 pool 工具集不一致", p.opts.Name)
 			}
 			poolHandlers = append(poolHandlers, m)
+		}
+		// waterfall 也分给各槽位:池化的策略插件(例如 tool-result-cap)在并发
+		// 工具收尾时不能全部排在一个 worker 后面,否则会超过监听器预算误报超时。
+		// 各槽位由同一份无状态脚本装配,登记的处理器顺序、事件与选项必须一致。
+		for i := range waterfalls {
+			peers := make([]wfInvoke, 0, slots)
+			peers = append(peers, waterfalls[i].invoke)
+			for si, ex := range extraRegs {
+				if len(ex.waterfalls) != len(waterfalls) {
+					closeRuntimes()
+					runEffects(p.opts.Name, effects, context.Background())
+					return nil, kernel.Wrap(kernel.CodeInvalid,
+						fmt.Errorf("pool 槽位 %d 的 waterfall 数量 %d 与主槽位 %d 不一致", si+1, len(ex.waterfalls), len(waterfalls)),
+						"JS 插件 %s 的 pool waterfall 不一致", p.opts.Name)
+				}
+				peer := ex.waterfalls[i]
+				want := waterfalls[i]
+				if peer.event != want.event || peer.priority != want.priority ||
+					peer.timeout != want.timeout || peer.bestEffort != want.bestEffort {
+					closeRuntimes()
+					runEffects(p.opts.Name, effects, context.Background())
+					return nil, kernel.Wrap(kernel.CodeInvalid,
+						fmt.Errorf("pool 槽位 %d 的 waterfall %q 与主槽位登记不一致", si+1, peer.event),
+						"JS 插件 %s 的 pool waterfall 不一致", p.opts.Name)
+				}
+				peers = append(peers, peer.invoke)
+			}
+			waterfalls[i].invoke = spreadWaterfall(peers)
 		}
 	}
 

@@ -204,7 +204,7 @@ func (u *UI) botSessionToggle(c *mui.Context, tk *theme.Tokens, botID, hidden in
 		Justify(mui.Start).Padding(spaceSM, spaceLG, spaceSM, 8+sessionIndent+indent).Radius(tk.BorderRadiusSM).
 		Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if b.Hovered() {
-		b.Background(tk.FillTertiary)
+		b.Background(tk.PrimaryFillQuaternary)
 	}
 	b.Children(func() {
 		kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
@@ -242,12 +242,17 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 	bg := mui.Transparent
 	ring := tk.BgLayout
 	if active {
-		bg = tk.FillSecondary
+		bg = tk.PrimaryBg
 		ring = bg
 	}
 	if row.Hovered() {
-		bg = tk.FillTertiary
-		ring = bg
+		if active {
+			bg = tk.PrimaryBgHover
+			ring = bg
+		} else {
+			bg = tk.PrimaryFillQuaternary
+			ring = tk.PrimaryBg
+		}
 	}
 	row.Background(bg)
 	kit.Tooltip(c, row, botTooltip(u.App, b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
@@ -277,7 +282,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 			chev = mui.ButtonBase(c).Label(label).Size(22, 22).Shrink(0).Center().
 				Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
 			if chev.Hovered() {
-				chev.Background(tk.FillTertiary)
+				chev.Background(tk.PrimaryFillQuaternary)
 			}
 			chev.Children(func() {
 				mui.Icon(c, icon).FontSize(14).TextColor(tk.TextTertiary)
@@ -862,8 +867,9 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 }
 
 // botTabs 是机器人对话框左栏的三项导航。使用 Onevra SidebarItem:
-// 选中项是柔和的暖灰底 + 赤陶图标,与设置页/供应商页同一语言。
+// 选中项覆写为主色淡底 + 赤陶图标,与设置页/供应商页同一语言。
 func (u *UI) botTabs(c *mui.Context) {
+	tk := theme.TokensOf(c)
 	items := []struct {
 		label string
 		icon  *mui.SVG
@@ -875,7 +881,12 @@ func (u *UI) botTabs(c *mui.Context) {
 	mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		components.Sidebar(c).Children(func() {
 			for i, it := range items {
-				if components.SidebarItem(c, it.label, it.icon, u.botTab == i).Clicked() {
+				selected := u.botTab == i
+				item := components.SidebarItem(c, it.label, it.icon, selected)
+				if selected {
+					item.Background(tk.PrimaryBg)
+				}
+				if item.Clicked() {
 					u.botTab = i
 				}
 			}
@@ -1168,12 +1179,17 @@ func (u *UI) iconPicker(c *mui.Context, tk *theme.Tokens) {
 				Center().Cursor(mui.CursorPointer)
 			b.Label(g.label)
 			kit.Tooltip(c, b, g.label, overlay.TooltipProps{})
-			bg, fg := tk.FillTertiary, tk.TextSecondary
+			// 未选中的图标也用主色淡底,不再出现一排中性灰方块;选中态加深一档。
+			bg, fg := tk.PrimaryFillQuaternary, tk.TextSecondary
 			if chosen {
 				bg, fg = tk.PrimaryBg, botAccentColor(tk, g.color)
 			}
 			if b.Hovered() {
-				bg = tk.FillSecondary
+				if chosen {
+					bg = tk.PrimaryBgHover
+				} else {
+					bg = tk.PrimaryBg
+				}
 			}
 			b.Background(bg).Children(func() {
 				mui.Icon(c, g.svg()).FontSize(17).TextColor(fg)

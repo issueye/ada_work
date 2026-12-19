@@ -9,6 +9,7 @@ import (
 	onevra "github.com/oneo-me/onevra/source/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 	"ada_chat/internal/ui"
 )
 
@@ -25,7 +26,7 @@ func onevraWorkspaceApp(t *testing.T) *app.App {
 	a.Sessions[0].Title = "整理设置页视觉"
 	a.Sessions[0].BotID = 1
 	a.Sessions[0].Updated = now
-	answer := "已经按 Onevra 的风格整理完成：\n\n- 页面与卡片使用暖白 / 暖炭表面，边界更柔和\n- 主操作、开关与导航图标统一为赤陶强调色\n- 保留全部设置项与键盘操作，文字对比度仍达 AA"
+	answer := "已经按 Onevra 的风格整理完成：\n\n- 页面与卡片使用 `#fefefd` 暖白表面，边界更柔和\n- 主操作、开关与导航图标统一为赤陶强调色\n- 令牌集中在 `design.go`，保留全部设置项与键盘操作，文字对比度仍达 AA"
 	a.Sessions[0].Messages = []*app.Message{
 		{ID: 1, Role: app.RoleUser, At: now.Add(-2 * time.Minute), Text: "请把设置页的视觉整理得更温暖、更有层次，但不要改动任何功能。"},
 		{ID: 2, Role: app.RoleAssistant, At: now.Add(-time.Minute), Text: answer, Parts: []app.Part{{Kind: app.PartText, Text: answer}}},
@@ -50,6 +51,22 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 		p := onevra.Palette(dark)
 		return color.RGBA{p.Background.R, p.Background.G, p.Background.B, 255}
 	}
+	wantAccent := func(dark bool) color.RGBA {
+		c := design.Config().Tokens(dark).PrimaryBg
+		return color.RGBA{c.R, c.G, c.B, c.A}
+	}
+	countColor := func(want color.RGBA, x0, y0, x1, y1 int) int {
+		img := tt.Image()
+		n := 0
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				if img.RGBAAt(x, y) == want {
+					n++
+				}
+			}
+		}
+		return n
+	}
 	if got := tt.Image().RGBAAt(120, 330); got != want(false) {
 		t.Fatalf("浅色工作区侧栏底 = %v, want Onevra background %v", got, want(false))
 	}
@@ -59,6 +76,14 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 	if !tt.HasText("已经按 Onevra 的风格整理完成：") {
 		t.Fatalf("对话正文未渲染: %v", tt.Texts())
 	}
+	// 侧栏选中行、用户气泡与行内代码都取主色淡底,不再压深中性灰:
+	// 浅色烘焙后是暖赤陶淡底,深色是暖炭上的棕陶淡底。
+	if n := countColor(wantAccent(false), 0, 100, 230, 760); n < 1000 {
+		t.Fatalf("浅色侧栏选中行应使用主色淡底 %v,只命中 %d 像素", wantAccent(false), n)
+	}
+	if n := countColor(wantAccent(false), 240, 0, 1180, 820); n < 5000 {
+		t.Fatalf("浅色用户气泡/行内代码应使用主色淡底 %v,只命中 %d 像素", wantAccent(false), n)
+	}
 	shot(t, tt, "onevra-light-workspace.png")
 
 	a.Prefs.Theme = "dark"
@@ -67,6 +92,12 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 	tt.Frame()
 	if got := tt.Image().RGBAAt(120, 330); got != want(true) {
 		t.Fatalf("深色工作区侧栏底 = %v, want Onevra background %v", got, want(true))
+	}
+	if n := countColor(wantAccent(true), 0, 100, 230, 760); n < 1000 {
+		t.Fatalf("深色侧栏选中行应使用主色淡底 %v,只命中 %d 像素", wantAccent(true), n)
+	}
+	if n := countColor(wantAccent(true), 240, 0, 1180, 820); n < 5000 {
+		t.Fatalf("深色用户气泡/行内代码应使用主色淡底 %v,只命中 %d 像素", wantAccent(true), n)
 	}
 	shot(t, tt, "onevra-dark-workspace.png")
 
@@ -87,8 +118,12 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if got := tt.Image().RGBAAt(250, 650); got != want(true) {
-		t.Fatalf("深色设置内容底 = %v, want Onevra surface/background family %v", got, want(true))
+	surface := func(dark bool) color.RGBA {
+		p := onevra.Palette(dark)
+		return color.RGBA{p.Surface.R, p.Surface.G, p.Surface.B, 255}
+	}
+	if got := tt.Image().RGBAAt(250, 650); got != surface(true) {
+		t.Fatalf("深色设置内容底 = %v, want Onevra surface %v", got, surface(true))
 	}
 	shot(t, tt, "onevra-dark-settings.png")
 }

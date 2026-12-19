@@ -105,8 +105,10 @@ func (u *UI) logFileRow(c *mui.Context, tk *theme.Tokens, f app.LogFile) {
 	}
 	row := mui.ButtonBase(c).Label(label).Column().Gap(spaceXS).AlignItems(mui.Start).FillWidth().
 		Padding(spaceMD, spaceLG).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-	if f.Path == u.logSel || row.Hovered() {
-		row.Background(tk.FillTertiary)
+	if f.Path == u.logSel {
+		row.Background(tk.PrimaryBg)
+	} else if row.Hovered() {
+		row.Background(tk.PrimaryFillQuaternary)
 	}
 	row.Children(func() {
 		mui.Text(c, title).FontSize(12).TextColor(tk.Text).SingleLine()
@@ -186,7 +188,7 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 func (u *UI) logButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title string) bool {
 	b := mui.ButtonBase(c).Label(title).Size(26, 26).Radius(6).Center().Cursor(mui.CursorPointer)
 	if b.Hovered() {
-		b.Background(tk.FillTertiary)
+		b.Background(tk.PrimaryFillQuaternary)
 	}
 	b.Children(func() {
 		mui.Icon(c, icon).FontSize(14).TextColor(tk.TextSecondary)

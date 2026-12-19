@@ -114,3 +114,47 @@ func TestUpgradeBundledRuntimePath(t *testing.T) {
 		t.Fatal("比随包 runtime 新的路径不应被降级")
 	}
 }
+
+// TestUpgradeBundledRuntimePathDevSnapshots 守住同一基线下的开发快照升级:
+// dev.5 与 dev.6 的核心版本同为 0.3.0,不能因此把旧 agent 留在配置里。
+func TestUpgradeBundledRuntimePathDevSnapshots(t *testing.T) {
+	root := t.TempDir()
+	oldRoot := filepath.Join(root, "ada-0.3.0-dev.5-windows-amd64")
+	newRoot := filepath.Join(root, "ada-0.3.0-dev.6-windows-amd64")
+	stableRoot := filepath.Join(root, "ada-0.3.0-windows-amd64")
+	oldBin, newBin, stableBin := filepath.Join(oldRoot, "bin"), filepath.Join(newRoot, "bin"), filepath.Join(stableRoot, "bin")
+	oldRuntime, newRuntime, stableRuntime := filepath.Join(oldBin, "ada.exe"), filepath.Join(newBin, "ada.exe"), filepath.Join(stableBin, "ada.exe")
+	oldPreset := filepath.Join(oldRoot, "presets", "rpc-release.preset.json")
+	newPreset := filepath.Join(newRoot, "presets", "rpc-release.preset.json")
+	stablePreset := filepath.Join(stableRoot, "presets", "rpc-release.preset.json")
+	for _, path := range []string{oldRuntime, newRuntime, stableRuntime, oldPreset, newPreset, stablePreset} {
+		writeFile(t, path)
+	}
+
+	// dev.5 → dev.6:同基线也必须随包升级运行时与同包 preset。
+	p := Prefs{RuntimePath: oldRuntime, AgentPreset: oldPreset}
+	if !upgradeBundledRuntimePath(&p, newBin) {
+		t.Fatal("同一基线的较新 dev 快照应升级")
+	}
+	if p.RuntimePath != newRuntime || p.AgentPreset != newPreset {
+		t.Fatalf("dev 快照升级后的路径不对: runtime=%q preset=%q", p.RuntimePath, p.AgentPreset)
+	}
+
+	// dev.6 配置遇到 dev.5 随包:不能降级。
+	newer := Prefs{RuntimePath: newRuntime, AgentPreset: newPreset}
+	if upgradeBundledRuntimePath(&newer, oldBin) || newer.RuntimePath != newRuntime {
+		t.Fatalf("较新的 dev 快照不应被旧包降级: %+v", newer)
+	}
+
+	// dev 快照低于同核心版本的正式版:允许升级到正式版。
+	snapshot := Prefs{RuntimePath: newRuntime, AgentPreset: newPreset}
+	if !upgradeBundledRuntimePath(&snapshot, stableBin) || snapshot.RuntimePath != stableRuntime || snapshot.AgentPreset != stablePreset {
+		t.Fatalf("dev 快照应能升级到同核心版本正式版: %+v", snapshot)
+	}
+
+	// 正式版不能被 dev 快照替换。
+	stable := Prefs{RuntimePath: stableRuntime, AgentPreset: stablePreset}
+	if upgradeBundledRuntimePath(&stable, newBin) || stable.RuntimePath != stableRuntime {
+		t.Fatalf("正式版不应降级为 dev 快照: %+v", stable)
+	}
+}

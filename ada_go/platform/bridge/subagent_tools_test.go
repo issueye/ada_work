@@ -65,6 +65,11 @@ func (f *fakeSubagent) Run(_ context.Context, req subagent.Request) (subagent.Re
 
 func mountSubagentHelper(t *testing.T, cfg map[string]any, fake *fakeSubagent) (*kernel.App, *seamtools.Registry, *session.Registry, *subagent.Registry) {
 	t.Helper()
+	return mountSubagentHelperWith(t, cfg, fake)
+}
+
+func mountSubagentHelperWith(t *testing.T, cfg map[string]any, backend subagent.Backend) (*kernel.App, *seamtools.Registry, *session.Registry, *subagent.Registry) {
+	t.Helper()
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount := func(p kernel.Plugin) {
@@ -83,7 +88,7 @@ func mountSubagentHelper(t *testing.T, cfg map[string]any, fake *fakeSubagent) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := subs.Register(fake); err != nil {
+	if _, err := subs.Register(backend); err != nil {
 		t.Fatal(err)
 	}
 	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")

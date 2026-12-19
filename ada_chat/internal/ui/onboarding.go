@@ -100,7 +100,7 @@ func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
 				})
 				// 真正的 Onevra Stepper + 保留原有可读进度文案(对读屏与测试都友好)。
 				mui.Column(c).Gap(spaceLG).Padding(space2XL, space2XL, space2XL, space2XL).
-					Radius(design.RadiusCard).Background(tk.FillQuaternary).Border(1, tk.BorderSecondary).
+					Radius(design.RadiusCard).Background(tk.PrimaryFillQuaternary).Border(1, tk.BorderSecondary).
 					Children(func() {
 						steps := make([]components.StepperStep, onboardSteps)
 						for i, title := range onboardTitles {

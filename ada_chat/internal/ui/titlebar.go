@@ -91,11 +91,11 @@ func (u *UI) windowControls(c *mui.Context, height float32) {
 			if close {
 				b.Background(mui.Hex("#C42B1C"))
 			} else {
-				b.Background(tk.FillTertiary)
+				b.Background(tk.PrimaryFillQuaternary)
 			}
 		}
 		if pressed && !close {
-			b.Background(tk.FillSecondary)
+			b.Background(tk.PrimaryBg)
 		}
 		fg := tk.Text
 		if hovered {

@@ -112,7 +112,7 @@ func (u *UI) subagentDrawerHeader(c *mui.Context, tk *theme.Tokens, d subagentDe
 	h.Trailing = func() {
 		close := mui.ButtonBase(c).Label("关闭子会话抽屉").Size(28, 28).Radius(6).Center().Cursor(mui.CursorPointer)
 		if close.Hovered() {
-			close.Background(tk.FillTertiary)
+			close.Background(tk.PrimaryFillQuaternary)
 		}
 		close.Children(func() {
 			mui.Icon(c, lucide.X()).FontSize(15).TextColor(tk.TextSecondary)

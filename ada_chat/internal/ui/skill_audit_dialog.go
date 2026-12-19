@@ -115,7 +115,7 @@ func (u *UI) skillAuditReport(c *mui.Context, tk *theme.Tokens, botID int) {
 	report, ok := u.App.SkillAuditLastReport(botID)
 	if !ok {
 		mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
-			Background(tk.FillTertiary).Children(func() {
+			Background(tk.PrimaryFillQuaternary).Children(func() {
 			kit.Text(c, "还没有自检报告", display.TextProps{FontSize: 12, Strong: true})
 			mui.Text(c, "第一次定期自检要等一个周期;想现在看结果就点「立即自检」。").
 				FontSize(fontCaption).TextColor(tk.TextTertiary)
@@ -124,7 +124,7 @@ func (u *UI) skillAuditReport(c *mui.Context, tk *theme.Tokens, botID int) {
 	}
 
 	mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
-		Background(tk.FillTertiary).Children(func() {
+		Background(tk.PrimaryFillQuaternary).Children(func() {
 		line := "最近一次 " + report.GeneratedAt.Format("2006-01-02 15:04") +
 			" · 共 " + strconv.Itoa(report.Total) + " 个技能"
 		kit.Text(c, line, display.TextProps{FontSize: 12, Strong: true})

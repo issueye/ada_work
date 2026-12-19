@@ -24,7 +24,7 @@ func Input(c *mui.Context, value *string, p field.InputProps) mui.Element {
 	switch p.Variant {
 	case field.InputFilled:
 		if tk != nil {
-			e.Background(tk.FillTertiary)
+			e.Background(tk.PrimaryFillQuaternary)
 		}
 	case field.InputBorderless:
 		e.Background(mui.Transparent).Border(1, mui.Transparent)
@@ -54,7 +54,7 @@ func TextArea(c *mui.Context, value *string, p field.TextAreaProps) mui.Element 
 	switch p.Variant {
 	case field.InputFilled:
 		if tk != nil {
-			e.Background(tk.FillTertiary)
+			e.Background(tk.PrimaryFillQuaternary)
 		}
 	case field.InputBorderless:
 		e.Background(mui.Transparent).Border(1, mui.Transparent)

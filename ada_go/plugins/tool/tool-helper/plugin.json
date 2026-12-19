@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
+  "stateless": true,
+  "runtime": {
+    "pool": 8
+  },
   "inject": {
     "required": [
       "tools"

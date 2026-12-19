@@ -47,6 +47,7 @@ func markdownScaleOf(p markdown.MarkdownProps) markdownScale {
 // 暖白/暖炭主题和所选强调色。
 func markdownThemeFor(tk *ltheme.Tokens, p markdown.MarkdownProps) *mmd.Theme {
 	s := markdownScaleOf(p)
+	// 行内代码与气泡、选中行共用主色淡底,不再是暖白正文里的深中性灰块。
 	th := &mmd.Theme{
 		FontSize:         s.fontSize,
 		CodeFont:         "monospace",
@@ -57,7 +58,7 @@ func markdownThemeFor(tk *ltheme.Tokens, p markdown.MarkdownProps) *mmd.Theme {
 		Strong:           tk.Text,
 		StrongWeight:     600,
 		Code:             tk.Text,
-		CodeBackground:   tk.FillSecondary,
+		CodeBackground:   tk.PrimaryBg,
 		CodeSize:         0.875,
 		BlockSpacing:     s.marginMultiple * 0.5,
 		ItemSpacing:      s.marginMultiple * 0.33,
@@ -67,7 +68,7 @@ func markdownThemeFor(tk *ltheme.Tokens, p markdown.MarkdownProps) *mmd.Theme {
 		Alerts:           [5]mui.Color{tk.Info, tk.Success, tk.Purple, tk.Warning, tk.Error},
 		Rule:             tk.Border,
 		TableBorder:      tk.BorderSecondary,
-		TableHeader:      tk.FillQuaternary,
+		TableHeader:      tk.PrimaryFillQuaternary,
 		TableCellPadding: [2]float32{1, 0.75},
 		Checkbox:         tk.Primary,
 	}

@@ -292,12 +292,13 @@ export function apply(ctx, config) {
 - **只有 `stateless: true` 的 TS 插件能声明 `pool > 1`**（清单校验拒绝其它情况）：
   作者承诺没有模块级可变状态、不写 `ctx.store`、不用 `jobs`——每个 slot 的 JS 全局互不共享，
   而 Go 侧的 `ctx.store`/`jobs` 等宿主对象是插件级共享的，状态放 JS 全局会按槽位分裂。
-- 只有**工具 handler** 走多槽位；**事件监听、waterfall、`ctx.provide` 的服务方法固定走 slot 0**，
-  顺序与生命周期语义不变。
+- **工具 handler 与 waterfall** 走多槽位（按轮询分派）；**普通事件监听、`ctx.provide` 的服务方法固定走 slot 0**，
+  顺序与生命周期语义不变。池化插件必须无状态，各槽位必须登记同一份工具/waterfall；
+  登记不一致会让装配失败，不能带着半套并发能力运行。
 - 每个 slot 有自己的 call 归因栈（`ada:tools.invoke` 等拿到的当前调用信息不串）；
   任一 slot 的运行时损坏都会触发整个插件重载（同 §4.0.1 的自动重载）。
   `bridge.TSStats().Busy` 是全部 slot 的合计。
-- 验证：`bridge.TestPool*`（并行耗时、各槽位独立全局、工具集不一致装配失败）。
+- 验证：`bridge.TestPool*`（并行耗时、各槽位独立全局、waterfall 并行进入不同槽位、工具集/waterfall 不一致装配失败）。
 
 ### 4.1 注入上下文（以及怎么让用户看见）
 

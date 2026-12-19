@@ -210,6 +210,9 @@ func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens, visible []int) {
 										components.Icon(c, lucide.Star()).Size(12, 12).TextColor(c.Theme().Accent)
 									}
 								})
+							if selected {
+								item.Background(tk.PrimaryBg)
+							}
 							if item.Clicked() {
 								u.selectProvider(index)
 							}
@@ -356,7 +359,7 @@ func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provide
 					Grow(1).Basis(0).MinWidth(0).PaddingY(space2XL).Radius(tk.BorderRadiusSM).
 					Justify(mui.Start).Cursor(mui.CursorPointer)
 				if row.Hovered() {
-					row.Background(tk.FillTertiary)
+					row.Background(tk.PrimaryFillQuaternary)
 				}
 				row.Children(func() {
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(mui.Start).Gap(spaceXS).Children(func() {

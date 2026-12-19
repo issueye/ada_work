@@ -152,7 +152,7 @@ func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.Plugin
 						Gap(spaceMD).AlignItems(mui.Center).Width(pluginTrayTileWidth).
 						Padding(spaceMD, spaceXS, spaceMD, spaceXS).Radius(tk.BorderRadius).Cursor(mui.CursorPointer)
 					if tile.Hovered() {
-						tile.Background(tk.FillTertiary)
+						tile.Background(tk.PrimaryFillQuaternary)
 					}
 					tile.Children(func() {
 						// 插件图标与用户/机器人头像同一语言:主色淡底 + 语义线形图标。
@@ -177,7 +177,7 @@ func (u *UI) pluginTrayFooter(c *mui.Context, tk *theme.Tokens, n int) {
 			Padding(spaceMD, spaceLG, spaceMD, spaceLG).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
 			AlignSelf(mui.Stretch)
 		if row.Hovered() {
-			row.Background(tk.FillTertiary)
+			row.Background(tk.PrimaryFillQuaternary)
 		}
 		row.Children(func() {
 			mui.Icon(c, lucide.ListOrdered()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)
@@ -205,8 +205,10 @@ func (u *UI) pluginTrayButton(c *mui.Context, tk *theme.Tokens) {
 	b := mui.ButtonBase(c).Label("插件").Row().Gap(spaceLG).AlignItems(mui.Center).
 		Grow(1).Basis(0).MinWidth(0).MinHeight(28).Padding(spaceSM, spaceSM, spaceSM, spaceMD).
 		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-	if u.pluginTrayUp || b.Hovered() {
-		b.Background(tk.FillTertiary)
+	if u.pluginTrayUp {
+		b.Background(tk.PrimaryBg)
+	} else if b.Hovered() {
+		b.Background(tk.PrimaryFillQuaternary)
 	}
 	b.Children(func() {
 		mui.Icon(c, lucide.Puzzle()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)

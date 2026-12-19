@@ -388,7 +388,7 @@ func (u *UI) capToolDetail(c *mui.Context, tk *theme.Tokens, bot *app.Bot, name 
 			title += " · " + typ
 		}
 		desc := capSchemaString(meta["description"])
-		mui.Column(c).Gap(spaceXS).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).Background(tk.FillTertiary).Children(func() {
+		mui.Column(c).Gap(spaceXS).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).Background(tk.PrimaryFillQuaternary).Children(func() {
 			mui.Text(c, title).FontSize(12).FontWeight(500).TextColor(tk.Text)
 			if desc != "" {
 				mui.Text(c, desc).FontSize(fontCaption).TextColor(tk.TextSecondary).LineHeight(1.45)

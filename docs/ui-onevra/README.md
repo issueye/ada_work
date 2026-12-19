@@ -14,8 +14,10 @@
 | --- | --- | --- | --- |
 | Background / 页面底 | `#fcfbf9` | `#211f1c` | 暖白 / 暖炭 |
 | Surface / 容器底 | `#fefefd` | `#2b2925` | 面板、卡片、弹窗面 |
-| SurfaceHover / 柔和选中 | `#eceae4` | `#36332e` | 侧栏选中、悬停反馈 |
+| SurfaceHover / 原生悬停 | `#eceae4` | `#36332e` | Onevra 原生控件自己的悬停/按下反馈；宿主自绘区域不再取这组中性灰 |
 | SurfacePressed | `#d9d7d2` | `#403c36` | 按下态 |
+| 主色淡底 PrimaryBg | `#f7ece6` | `#4a3b31` | 选中态（主侧栏、设置/供应商/机器人导航、日志、模板）、用户气泡、行内代码、新建按钮、锁定任务提示；随所选主色调变化（表中为默认赤陶） |
+| 主色薄雾 PrimaryFillQuaternary | 主色 7.5% Alpha，叠在 Surface 上约 `#f9f0ec` | 主色 7.5% Alpha，叠在 Surface 上约 `#3a312a` | 宿主自绘的轻强调内容面板与悬停：工具/思考/上下文展开卡、Markdown 表头、技能预览与自检报告、模板图标、引导步骤条、任务/需求卡、列表行 hover |
 | Border | `#deded5` | `#504b43` | 控件、页面、分割线 |
 | Text | `#33332f` | `#eeeae2` | 主文字 |
 | TextMuted | `#72726a` | `#bdb6aa` | 次级文字、占位符 |
@@ -28,7 +30,8 @@
 
 补充约定：
 
-- **主色调**：新增 `terracotta`（赤陶）为默认值，旧偏好里的 `ink` 自动归一到赤陶；`blue / violet / teal / green / amber / rose` 仍可在「设置 → 外观与输入 → 主色调」选择，只替换强调色，中性面、语义色与圆角继续保持 Onevra 风格。
+- **主色调**：新增 `terracotta`（赤陶）为默认值，旧偏好里的 `ink` 自动归一到赤陶；`blue / violet / teal / green / amber / rose` 仍可在「设置 → 外观与输入 → 主色调」选择，只替换强调色与主色淡底，中性面、语义色与圆角继续保持 Onevra 风格。
+- **宿主自绘背景全部落在主色轴上**：持久选中/强调内容（用户气泡、行内代码、各导航与列表选中行、模板选中卡、日志选中行、锁定任务提示）用 `PrimaryBg`；轻强调内容卡（工具/思考/上下文展开区、表头、技能预览/自检、团队任务与需求卡、引导步骤条）和宿主自绘 hover 用 `PrimaryFillQuaternary`；需要中性的信息卡回到 `BgContainer` + `BorderSecondary`（团队共享记忆、记忆页、插件卡）。`ada_chat/internal/ui` 生产代码不再直接引用 `FillSecondary` / `FillTertiary` / `FillQuaternary`；Onevra 原生输入控件、下拉、菜单等自己的 Surface 仍由组件主题管理，不强行改色。
 - **Info 跟随强调色**：不额外引入蓝色品牌色，进行中、提示、插件 `info` 令牌均取主色，避免暖色界面里出现孤立蓝色（例如待办插件的「进行中」）。
 - **几何与字阶**：标准控件圆角 8 DIP、卡片 12 DIP、模态 16 DIP；控件间距以 4 DIP 为节奏；正文 14、辅助文字 12/13。
 - **可访问性**：继续保留 `design_test.go` 的 WCAG 对比度断言：浅色三级文字、占位符、错误/警示/成功文字与主按钮各状态 ≥4.5:1，机器人头像身份色保持可读。
@@ -49,7 +52,7 @@
 | 供应商类型、模型、思考等级、权限、项目组、leader、隔离模式、记忆范围等全部下拉 | `components.Select` + `SelectParts.Item / Popup` | 暖色玻璃弹层、图标前缀、当前项勾选；保留字符串选项、占位符、禁用与中文标签 |
 | 设置开关、团队共享插件开关 | `components.Switch` | 赤陶轨道 + 发光滑块；按住/拖动的玻璃透镜效果由 Onevra 原生提供 |
 | 全部页签 | `components.Tabs` / `TabsWithLeading`（`TabsUnderline`、`TabsSegmented`） | 设置「深浅色」用滚动的分段胶囊；能力分类（工具/技能/插件）、供应商详情（供应商信息/模型列表）、团队汇总（概览/共享记忆/任务/需求/问题）统一为 Onevra 下划线页签，图标走 Leading 插槽并继承选中文字色 |
-| 设置、供应商、机器人弹窗左侧导航 | `components.Sidebar / SidebarSection / SidebarItem / SidebarItemWithContent` | 选中项为柔和暖灰底 + 赤陶图标，不再整块高饱和填充；供应商保留副标题与星标 |
+| 设置、供应商、机器人弹窗左侧导航 | `components.Sidebar / SidebarSection / SidebarItem / SidebarItemWithContent` | 保留 Onevra 导航结构与赤陶图标；宿主覆写选中项为 `PrimaryBg` 主色淡底，与主侧栏一致；供应商保留副标题与星标 |
 | 首次引导步骤 | `components.Stepper` | 完成步赤陶实心勾选、当前步强调环、连接线动画；原可读进度文案保留 |
 | 对话复制、标题/表单说明、插件状态等文本；图标 | `components.Text`、`components.Icon` | 原 `display.Text` 的语义颜色、字号、行数映射到 Onevra Text；Onevra 没有流光动画，仅「生成中/正在重试」的 Shiny 特例保留旧实现 |
 | 机器人/会话/技能/页面标记、提示、右键菜单、会话操作菜单 | `components.Tooltip`、`components.ContextMenu`、`components.MenuButton` | 旧 `overlay.Tooltip/ContextMenu/DropdownMenu` 不再直接绘制；统一暖色玻璃浮层、键盘导航与点击外部关闭 |
@@ -82,12 +85,12 @@
 ## 3. 页面与视觉变化
 
 - **窗口与标题栏**：暖白/暖炭窗口底色；Windows 自绘按钮改为圆角工具条面，关闭悬停仍是红色但只染按钮本身；标题「本地」改为 Onevra 中性徽章。
-- **主侧栏与会话区**：选中会话/机器人改为柔和暖灰圆角行，去掉旧主色竖条与高饱和填充；头像身份色保留并继续适配明暗；用户、插件、设置导航图标统一赤陶。移除「导入机器人」「导入项目组」入口；添加机器人与新建项目组合并为一个可切换的新建按钮（主段执行、右侧双箭头切换目标）。
-- **对话工作区**：主卡片暖白表面与细边；空态改为赤陶淡底圆角图标章 + 更大标题；消息气泡、工具卡、滚动条、标签继承暖色令牌。输入卡改为暖色玻璃面、16 DIP 圆角、清晰暖灰描边与双层柔和阴影，正文四周留 12 DIP、15/1.55 字阶，聚焦时卡片描边点亮为赤陶；底部只保留添加图片/上下文等上下文动作与发送区，不再显示「本机运行」标签。
-- **设置与供应商**：真实 Onevra 侧栏、搜索框、分段控件、开关与徽章；两栏都保持轻量暖底。供应商左栏略加宽，副标题使用紧凑类型名（OpenAI / Replay），避免截断。
-- **首次引导**：由普通表单卡改为带赤陶品牌标记、暖色阴影的向导卡，并加入真正的 Onevra Stepper；全部字段说明与校验规则不变。
-- **插件抽屉 / 插件列表**：抽屉图标统一赤陶淡底；列表从大片米灰块改为暖白表面 + 细边卡片，聚焦行是赤陶淡底与强调色描边。
-- **记忆、团队汇总**：记忆记录改为描边暖白卡片，作用域用赤陶标识；团队概览与成员改为两组信息卡，成员头像是统一赤陶图标语言，空组继续使用新空态。
+- **主侧栏与会话区**：选中的机器人、团队与会话行使用跟随主色调的淡底圆角行，与顶部新建按钮同一套 `PrimaryBg` 语言；不选中的行、折叠箭头、用户区、插件入口及菜单行 hover 统一用 `PrimaryFillQuaternary`，不再在暖白侧栏里压出中性灰。项目组图标章用主色 14% 淡底 + 主色线形图标；机器人图标选择器未选项用薄雾淡底、选中项用 `PrimaryBg`、悬停用 `PrimaryBgHover`。头像身份色保留并继续适配明暗；去掉旧主色竖条与高饱和填充；用户、插件、设置导航图标统一赤陶。移除「导入机器人」「导入项目组」入口；添加机器人与新建项目组合并为一个可切换的新建按钮（主段执行、右侧双箭头切换目标）。
+- **对话工作区**：主卡片暖白表面与细边；空态改为赤陶淡底圆角图标章 + 更大标题；用户消息气泡与 Markdown 行内代码统一使用 `PrimaryBg`，工具卡、思考/上下文展开面板用 `PrimaryFillQuaternary`，Markdown 表头也改为薄雾主色底。过程行、工具行、复制按钮 hover 同为薄雾主色，滚动条与标签继承暖色令牌。输入卡改为暖色玻璃面、16 DIP 圆角、清晰暖灰描边与双层柔和阴影，正文四周留 12 DIP、15/1.55 字阶，聚焦时卡片描边点亮为赤陶；底部只保留添加图片/上下文等上下文动作与发送区，不再显示「本机运行」标签。
+- **设置与供应商**：真实 Onevra 侧栏、搜索框、分段控件、开关与徽章；机器人弹窗、常规设置、供应商左栏的选中项都由宿主覆写为 `PrimaryBg`，未选中的模型行 hover 为薄雾主色。输入框、下拉等原生控件自身表面保持 Onevra 中性材质，不把控件填充误当选中底色。供应商左栏略加宽，副标题使用紧凑类型名（OpenAI / Replay），避免截断。
+- **首次引导**：由普通表单卡改为带赤陶品牌标记、暖色阴影的向导卡，并加入真正的 Onevra Stepper；Stepper 容器底由中性 `FillQuaternary` 改为 `PrimaryFillQuaternary`，全部字段说明与校验规则不变。
+- **插件抽屉 / 插件列表**：抽屉插件图标统一主色 14% 淡底，宿主自绘的插件格/列表 hover 改为薄雾主色；列表卡片保持暖白表面 + 细边，聚焦行是赤陶淡底与强调色描边。
+- **记忆、团队汇总、任务与日志**：记忆记录与团队共享记忆统一为描边暖白卡片（不再是大块灰底）；团队任务/需求卡使用薄雾主色底与描边；托管任务只读提示条用 `PrimaryBg`；能力抽屉参数卡、技能预览、技能自检报告用薄雾主色底；运行日志选中行用 `PrimaryBg`。角色/项目组模板选中卡为 `PrimaryBg` + 主色描边，未选中 hover 为薄雾主色。
 - **插件卡片与插件页**：宿主 `FlatTokens` 随新主题下发暖色背景/面板/文字/边框/圆角与赤陶 accent；`TodoCard.aui` 的完成色/进行中色与中性 fallback 一并换成 Onevra 语义令牌。AUI 运行时的按钮、TextBox、Progress、Modal 等已是真实 Onevra 控件，MCP/定时任务等插件整页内的输入框与按钮与宿主表单风格一致。
 
 ## 4. 视觉对照
@@ -164,7 +167,9 @@ go test ./platform/plugin ./platform/install -count=1
 - 新增/扩展的回归断言：
   - `TestOnevraIsTheDefaultAppearance`：默认赤陶、旧 `ink` 迁移、明暗结构色逐项等于 Onevra 调色板、原生主题强调色/背景/圆角同步、插件扁平令牌与 Info 跟随主色；
   - `kit_test.go`：真实 Onevra 主按钮像素色与点击、Badge、Dialog 确认/取消契约；
-  - `TestOnevraWorkspaceLightAndDark`：浅/暗工作区与暗色设置页最终帧及背景像素；
+  - `TestOnevraWorkspaceLightAndDark`：浅/暗工作区与暗色设置页最终帧及背景像素；断言侧栏选中行、用户气泡/行内代码在明暗两种模式下都实际绘制为 `PrimaryBg`，并刷新对照截图；
+  - `TestMarkdownInlineCodeUsesAccentSurface`：行内代码主题取 `PrimaryBg`，不得回退到中性灰 `FillSecondary`；
+  - `TestHostBackgroundsStayOnAccentAxis`：AST 扫描 `ada_chat/internal/ui` 全部生产 Go 源码，禁止宿主自绘代码直接使用 `FillSecondary` / `FillTertiary` / `FillQuaternary` / `SurfaceHover` / `SurfacePressed`，防止以后再漏掉灰底；
   - 设置/供应商搜索 Esc 清空、Onevra 导航切换、开关/分段保存、全部模态表单与已有 100+ 交互用例继续通过。
 - `ada_go` 插件与安装包测试通过；插件主题测试改为读取宿主实际下发的 Onevra 令牌，不再写死旧 `#ffffff / #1a1a1a`。
 - `ada_t` 全部包通过；AUI `Popup/Modal/AlertDialog/Tabs` 的开合、键盘、事件与百分比尺寸用例继续通过。`AskForm` 遮罩取消用例等待 Onevra Dialog 的 180ms 淡入结束后点击；`Modal` 70% 尺寸用例扣除 Onevra 1 DIP 描边后断言红色填充区为 628×488（面板外沿仍是窗口 70%）。

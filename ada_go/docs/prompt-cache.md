@@ -135,6 +135,10 @@ $rows | Sort-Object 输入 -Descending | Format-Table
   `Status`/`Details`/`Usage` 原样保留,UI 仍能拿到完整细节;
 - 文本块才处理,图片/结构化块不切;
 - 上限可配:`{ "tool-result-cap": { "maxBytes": 32768 } }`。
+- 截断策略跨 JS 边界并扫描大结果,单 worker 在并发多路大输出收尾时会排队超过默认
+  2s。`tool-result-cap` 声明 `stateless: true`、`runtime.pool = 8`,桥接层把
+  waterfall 也按轮询分派到各槽位并行截断;同时 `tools/post-execute` 注册为
+  `priority: 250, timeoutMs: 10000`(内核允许的监听器上限),给慢机与大结果留余量。
 
 配套让大结果**可恢复**:
 

@@ -222,8 +222,8 @@ func (u *UI) generalPane(c *mui.Context) {
 }
 
 // settingsSidebar 画「搜索设置」与按常用/高级分组的导航。导航项使用
-// Onevra Sidebar/SidebarSection/SidebarItem:选中项是暖灰底 + 赤陶图标,
-// 与 Onevra Gallery 的导航一致,不再用整块高饱和主色填充。
+// Onevra Sidebar/SidebarSection/SidebarItem:选中项覆写为主色淡底 + 赤陶图标,
+// 与主侧栏同一套背景语言,不再压成中性灰。
 func (u *UI) settingsSidebar(c *mui.Context, tk *theme.Tokens, visible []settingsPage) {
 	// 与旧 SearchField 一致:有搜索词时 Esc 先清空搜索,再按一次才退出设置页。
 	if strings.TrimSpace(u.settingsQuery) != "" && c.Shortcut(0, mui.KeyEscape) {
@@ -258,7 +258,12 @@ func (u *UI) settingsSidebar(c *mui.Context, tk *theme.Tokens, visible []setting
 						if p.Group != group {
 							continue
 						}
-						if components.SidebarItem(c, p.Label, p.Icon, p.Key == u.settingsTab).Clicked() {
+						selected := p.Key == u.settingsTab
+						item := components.SidebarItem(c, p.Label, p.Icon, selected)
+						if selected {
+							item.Background(tk.PrimaryBg)
+						}
+						if item.Clicked() {
 							u.settingsTab = p.Key
 						}
 					}

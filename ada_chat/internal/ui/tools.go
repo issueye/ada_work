@@ -150,7 +150,7 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
 	hovered := tr.Hovered()
 	if hovered {
-		tr.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
+		tr.Background(tk.PrimaryFillQuaternary).Radius(tk.BorderRadiusSM)
 	}
 	tr.Children(func() {
 		rowIcon(c, tk, toolIcon(call.Name), tk.TextTertiary, call.Open, hovered)
@@ -172,7 +172,7 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 	p.Panel(func() {
 		// 展开后的参数/结果是卡片:(收起时只有一行标题,展开才有框)。
 		card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth()
-		card.Background(tk.FillQuaternary)
+		card.Background(tk.PrimaryFillQuaternary)
 		card.Children(func() {
 			// 内容限高并在内部滚动:工具结果可能是整页 HTML,不能让卡片顶穿整条对话。
 			mui.Scroll(c).MaxHeight(320).MaxWidthPercent(100).Children(func() {

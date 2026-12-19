@@ -41,9 +41,9 @@ func (u *UI) roleTemplateGallery(c *mui.Context, tk *theme.Tokens) {
 					Gap(5).AlignItems(mui.Center).Width(118).Padding(spaceMD, spaceMD).
 					Radius(tk.BorderRadius).Cursor(mui.CursorPointer).Border(1, edge)
 				if selected {
-					tile.Background(tk.FillSecondary)
+					tile.Background(tk.PrimaryBg)
 				} else if tile.Hovered() {
-					tile.Background(tk.FillTertiary)
+					tile.Background(tk.PrimaryFillQuaternary)
 				}
 				tile.Children(func() {
 					botAvatar(c, t.Icon, t.Color, 20)
@@ -82,9 +82,9 @@ func teamTemplateCards(c *mui.Context, tk *theme.Tokens, picked string, choose f
 					Gap(spaceXS).AlignItems(mui.Start).Width(252).Padding(spaceLG, spaceLG).
 					Radius(tk.BorderRadius).Cursor(mui.CursorPointer).Border(1, edge)
 				if selected {
-					tile.Background(tk.FillSecondary)
+					tile.Background(tk.PrimaryBg)
 				} else if tile.Hovered() {
-					tile.Background(tk.FillTertiary)
+					tile.Background(tk.PrimaryFillQuaternary)
 				}
 				tile.Children(func() {
 					mui.Text(c, t.Name).FontSize(13).FontWeight(600).TextColor(tk.Text)

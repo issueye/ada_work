@@ -125,7 +125,7 @@ func (u *UI) teamItemPane(c *mui.Context, tk *theme.Tokens, team *app.Team, kind
 
 func (u *UI) teamItemCard(c *mui.Context, tk *theme.Tokens, team *app.Team, it *app.TeamItem) {
 	card := mui.Column(c).FillWidth().Gap(spaceMD).Padding(space10, spaceXL).Radius(tk.BorderRadius).
-		Border(1, tk.BorderSecondary).Background(tk.FillQuaternary)
+		Border(1, tk.BorderSecondary).Background(tk.PrimaryFillQuaternary)
 	card.Children(func() {
 		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			mui.Text(c, "#"+strconv.Itoa(it.ID)).FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)

@@ -74,7 +74,10 @@ func hostToolsInvoke(reg *tools.Registry, ctx context.Context, cur tools.CallInf
 	}
 	call := tools.CallInfo{Name: name, Args: raw, Origin: "tool_exec"}
 	if hasCur {
-		call.SessionID, call.TurnID, call.StepID = cur.SessionID, cur.TurnID, cur.StepID
+		// 内外层共用外层调用 id:前端只有外层卡片,内层工具上报的运行期进度
+		// (例如经 tool_exec 委派的 subagent 快照)必须落回这张卡片才能实时查看。
+		// Origin 仍保留 tool_exec,审批与审计据此区分嵌套调用。
+		call.ID, call.SessionID, call.TurnID, call.StepID = cur.ID, cur.SessionID, cur.TurnID, cur.StepID
 	}
 	if call.SessionID == "" {
 		if sess, ok := session.FromContext(ctx); ok && sess != nil {

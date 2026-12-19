@@ -7,6 +7,26 @@
 
 ## 未发布
 
+### 修复：全量宿主背景底色跟随主色调
+
+- 问题：侧栏选中的机器人/团队/会话行、用户消息气泡与 Markdown 行内代码分别使用 `FillSecondary` / `FillTertiary`，在 Onevra 暖白画布上呈现为突兀的中性灰块，也没有随主色调变化；继续全量盘点后发现弹窗/设置/供应商导航、日志选中行、角色/项目组模板、图标选择器、插件入口、团队任务/记忆卡、能力参数卡、技能预览与自检报告、引导步骤条以及多处宿主 hover 也仍在使用同一组中性灰。
+- 选中与强调面统一 `PrimaryBg`：主侧栏机器人/会话/团队行、用户气泡、Markdown 行内代码、顶部新建按钮、机器人弹窗/常规设置/供应商导航的选中项、日志选中行、角色与项目组模板选中卡、机器人图标选择器选中态、托管任务只读提示条、展开的插件/用户入口。浅色默认赤陶下为暖淡陶色 `#f7ece6`，深色为暖炭上的棕陶淡底 `#4a3b31`；选中项悬停用 `PrimaryBgHover`，未选项悬停用更轻的 `PrimaryFillQuaternary`，不再反向变灰。
+- 轻强调面板与悬停统一 `PrimaryFillQuaternary`：工具/思考/上下文注入展开卡、Markdown 表头、能力参数卡、技能预览与技能自检报告、引导 Stepper 面板、团队任务卡与需求卡、机器人图标未选态，以及侧栏/列表/日志/供应商/插件托盘/标题栏/提示按钮等宿主自绘 hover。机器人图标选择器未选态、未选中模板/技能作用域、折叠箭头和菜单项的悬停都跟随主色调。
+- 信息卡回归中性表面：团队共享记忆记录从深灰 `FillSecondary` 改为 `BgContainer` + `BorderSecondary` 描边暖白卡，与记忆页、插件卡一致；项目组图标章改为主色 14% 淡底 + 主色线形图标。
+- 边界：Onevra 原生 TextBox、Select、Menu、Segmented 等组件仍由组件自身的暖中性主题绘制输入/弹层材质；宿主仅覆写导航选中态的 `Background`。`ada_chat/internal/ui` 生产代码已无 `FillSecondary` / `FillTertiary` / `FillQuaternary` / `SurfaceHover` / `SurfacePressed` 引用，宿主自绘背景只剩暖白容器、主色淡底、主色薄雾与语义状态色。
+- 测试：`TestOnevraWorkspaceLightAndDark` 明/暗像素断言（选中行与主区气泡/行内代码必须命中 `PrimaryBg`）、`TestMarkdownInlineCodeUsesAccentSurface` 行内代码主题断言、新增 `TestHostBackgroundsStayOnAccentAxis` AST 守卫禁止宿主自绘区域回退中性填充；刷新工作区、机器人弹窗、设置、供应商、插件列表、团队汇总、引导等文档截图，日志、技能自检、能力抽屉、模板选择等页面逐页渲染核对。
+
+### 修复：经 tool_exec 运行的 subagent 无法提前查看子会话
+
+- 问题：模型常经 `tool_exec` 按名调用 `subagent`（工具被索引隐藏时的默认路径）。桥接层创建内层调用时没有沿用外层调用 ID，`ReportProgress` 将其视为无主进度丢弃，导致运行中的 `tool_exec subagent` 卡片只有参数和「运行中」，直到整轮结束才有 details 与「查看子会话」。
+- 修复：`platform/bridge.hostToolsInvoke` 让内层调用复用外层 `tool_exec` 的调用 ID 以及会话/轮次/步骤坐标，`Origin` 仍为 `tool_exec`；子代理的运行期快照因此持续落回外层卡片，展开即可点「查看运行中的子会话」，抽屉仍按最新 details 自动刷新，最终结果继续透传完整回放。
+- 新增桥接层单元用例 `TestHostToolsInvokeKeepsOuterCallID` 与真实 JS `tool_exec → subagent` 回归用例 `TestSubagentProgressThroughToolExec`。
+- 同时修复随包运行时的开发快照升级判断：`adaReleasePath` 过去在第一个 `-` 截断版本，把 `0.3.0-dev.5` 与 `0.3.0-dev.6` 都当成 `0.3.0`，导致新包仍读取配置里的旧 dev 运行时。现在保留 `-dev.N` 并按 SemVer 优先级比较（同核心版本的正式版高于快照，快照之间比较 N），新增 `TestUpgradeBundledRuntimePathDevSnapshots`。
+- 并发修复：`tool-helper` 与 `subagent-helper` 声明 `stateless: true` 与 `runtime.pool: 8`。此前两个插件各只有一个 JS worker，第一路 `tool_exec → subagent` 阻塞在子代理运行期间，第二路只能排队，既收不到 running 快照（卡片没有「查看运行中的子会话」），又会被外层固定 30s 超时判成工具超时。现在多路委派进入独立槽位并行运行，各自进度按调用归因落回自己的外层卡片；新增 `TestSubagentProgressThroughConcurrentToolExec`。
+- 超时修复：`tool_exec` 的外层 `ToolDef.Timeout` 放到 `timeoutMs` 允许的 10 分钟上限；未传 `timeoutMs` 时不再附加短预算，由目标工具自身超时决定（子代理走档案 `timeoutSeconds` 而非被 30s 包装层掐断），显式 `timeoutMs` 才附加内层 context 截止；新增 `TestToolExecTimeoutBudget`。
+- 超时错误不再被覆盖：嵌套工具已到截止时间时，内层 `tools.Registry` 仍会进入 `tools/post-execute`，而该上下文已无预算；JS 策略（`tool-result-cap`）立即失败，把真正的超时结果覆盖成 `ETIMEOUT: waterfall 监听器 "tools/post-execute" 超时(10s)`。现在 `ctx.Err()!=nil` 时跳过后置改写，保留真实 timeout/结构化结果；仍存活的外层调用照常截断。新增 `tools.TestTimeoutKeepsResultWhenPostExecuteHasNoBudget` 与真实四路并发 `TestSubagentTimeoutNotMaskedByPostExecute`。
+- 工具后置处理超时：`tool-result-cap` 的单 worker 在并发收尾多路大结果时会排队超过默认 2s，导致无关工具（如 `run_shell`）报 `waterfall 监听器 "tools/post-execute" 超时(2s)`。桥接层现在也把池化插件的 waterfall 按轮询分派到各槽位（普通事件与服务方法仍在 slot 0），`tool-result-cap` 声明 `stateless: true`、`runtime.pool = 8` 并给后置监听器配置 `priority: 250, timeoutMs: 10000`；大结果并发截断不再排成一个 worker 的长队，仍在返回前按上限截断。新增 `TestToolResultCapConcurrentLargeResults`、`TestPoolParallelWaterfallCalls`，并同步更新并发作者文档。
+
 ### 变更：精简侧栏新建入口并优化输入框
 
 - 输入卡移除 Lobe 时代的负外边距与零内边距：外层统一 12 DIP 内边距，正文 15/1.55，卡片暖灰描边更清晰，聚焦时描边切换赤陶强调色；底部工具行左右对称留白，发送/停止按钮改为 34 DIP 圆角圆形，移除「本机运行」标签。

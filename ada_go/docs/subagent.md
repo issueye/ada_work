@@ -427,9 +427,10 @@ P0 的 `explore` 档案只读，通常不触发审批；`general` 档案（可�
 ### 8.2 A哒
 
 - 父会话的工具卡片显示 `subagent`、参数（description/prompt 摘要）、结果摘要；展开可见子会话 id。
-- 运行中工具卡片就提供「查看运行中的子会话」：右侧只读抽屉按 `details.transcript` 实时渲染任务/子代理发言/工具参数与结果，
+- 运行中工具卡片就提供「查看运行中的子会话」：右侧只读抽屉按 `details.transcript` 实时渲染任务/子代理发言/工具参数与结果（包括模型经 `tool_exec` 按名调用 `subagent` 的路径：内层运行期进度沿用外层调用 id 与坐标，快照落在 `tool_exec` 卡片上），
   自动跟随末尾；结束后的入口改为「查看子会话」。抽屉从右侧滑出、不铺遮罩，主对话仍留在左侧可见；
   **没有输入框、没有发送按钮**，也不会把子会话放进普通聊天列表。
+- `tool-helper` 与 `subagent-helper` 均声明 `stateless: true`、`runtime.pool = 8`：多个 `tool_exec → subagent` 并发时各自进入独立槽位运行并上报进度，第二路不会排在首路的单 worker 队列里等到 30s 超时仍无快照；各槽位的调用归因栈互不串，进度各自归属外层卡片。
 - 抽屉不复用一套「简化 transcript 样式」，而是把主对话的标题栏与消息行抽成公共组件
   （`internal/ui/conversation.go` 的 `conversationHeader` / `messageRow`），子代理只是传
   `ReadOnly=true`：任务用同样的用户气泡，子代理发言用同样的头像/正文，工具用同样的可展开卡片；

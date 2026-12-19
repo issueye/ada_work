@@ -48,7 +48,7 @@ func hintTip(c *mui.Context, tk *theme.Tokens, text string) {
 	b := mui.ButtonBase(c).Label("查看说明").Size(18, 18).Center().Radius(9).
 		Cursor(mui.CursorPointer)
 	if b.Hovered() {
-		b.Background(tk.FillTertiary)
+		b.Background(tk.PrimaryFillQuaternary)
 	}
 	b.Children(func() {
 		mui.Icon(c, lucide.CircleAlert()).FontSize(14).TextColor(tk.TextTertiary)

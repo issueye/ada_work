@@ -388,7 +388,7 @@ const MaxRuntimePool = 8
 type RuntimeSpec struct {
 	// Pool 是 worker 槽位数:1(或 0)= 单 Runtime;>1 需要 stateless:true。
 	// 每个 slot 独立 apply、独立全局与堆;工具调用按轮询派到各 slot 并发执行;
-	// 事件、waterfall 与服务方法始终走 slot 0。
+	// 事件监听与服务方法始终走 slot 0;无状态插件的工具与 waterfall 分派到各槽位。
 	Pool int `json:"pool,omitempty"`
 }
 

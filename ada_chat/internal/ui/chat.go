@@ -328,7 +328,7 @@ func (u *UI) scrollToEndButton(c *mui.Context, tk *theme.Tokens) {
 	b := mui.ButtonBase(c).Label("回到底部").Size(size, size).Radius(size / 2).Center().Cursor(mui.CursorPointer)
 	bg := tk.BgElevated
 	if b.Hovered() {
-		bg = tk.FillTertiary
+		bg = tk.PrimaryBg
 	}
 	b.Background(bg).Border(1, tk.BorderSecondary)
 	b.Children(func() {
@@ -375,6 +375,8 @@ func (u *UI) userMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 			u.userImages(c, tk, m.Images)
 			if strings.TrimSpace(m.Text) != "" {
 				b := layout.Block(c, layout.BlockProps{Variant: layout.BlockFilled}).Padding(space10, space2XL).Radius(tk.BorderRadiusLG)
+				// 用户气泡跟随当前主色淡底,与侧栏选中行、内联代码保持同一套暖色层次。
+				b.Background(tk.PrimaryBg)
 				b.Children(func() {
 					mui.Text(c, m.Text).FontSize(14).LineHeight(1.5).TextColor(tk.Text)
 				})
@@ -398,7 +400,7 @@ func (u *UI) userMessageCopy(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	b := mui.ButtonBase(c).Label("复制消息").Size(22, 22).Center().Radius(tk.BorderRadiusSM).
 		Cursor(mui.CursorPointer)
 	if b.Hovered() {
-		b.Background(tk.FillTertiary)
+		b.Background(tk.PrimaryFillQuaternary)
 	}
 	b.Children(func() {
 		mui.Icon(c, lucide.Copy()).FontSize(12).TextColor(tk.TextTertiary)
@@ -608,7 +610,7 @@ func (u *UI) contextInjectionRow(c *mui.Context, tk *theme.Tokens, m *app.Messag
 		Gap(processGap).AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
 	hovered := tr.Hovered()
 	if hovered {
-		tr.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
+		tr.Background(tk.PrimaryFillQuaternary).Radius(tk.BorderRadiusSM)
 	}
 	tr.Children(func() {
 		rowIcon(c, tk, lucide.MessageSquare(), tk.TextTertiary, part.Open, hovered)
@@ -618,7 +620,7 @@ func (u *UI) contextInjectionRow(c *mui.Context, tk *theme.Tokens, m *app.Messag
 	})
 	p.Panel(func() {
 		card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth()
-		card.Background(tk.FillQuaternary)
+		card.Background(tk.PrimaryFillQuaternary)
 		card.Children(func() {
 			// 插入的可能是整段说明/文档，限高并在卡片内部滚动，别把对话顶穿。
 			mui.Scroll(c).MaxHeight(320).MaxWidthPercent(100).Children(func() {
@@ -690,7 +692,7 @@ func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
 	hovered := row.Hovered()
 	if hovered {
-		row.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
+		row.Background(tk.PrimaryFillQuaternary).Radius(tk.BorderRadiusSM)
 	}
 	open := u.processOpen[m.ID]
 	row.Children(func() {
@@ -773,7 +775,7 @@ func (u *UI) reasoningCard(c *mui.Context, tk *theme.Tokens, m *app.Message, ind
 		Cursor(mui.CursorPointer).Unselectable()
 	hovered := tr.Hovered()
 	if hovered {
-		tr.Background(tk.FillTertiary).Radius(tk.BorderRadiusSM)
+		tr.Background(tk.PrimaryFillQuaternary).Radius(tk.BorderRadiusSM)
 	}
 	tr.Children(func() {
 		rowIcon(c, tk, lucide.Brain(), tk.TextTertiary, part.Open, hovered)
@@ -787,7 +789,7 @@ func (u *UI) reasoningCard(c *mui.Context, tk *theme.Tokens, m *app.Message, ind
 	p.Panel(func() {
 		// 展开后的思考正文是卡片;收起时只留一行低对比度标题。
 		card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth()
-		card.Background(tk.FillQuaternary)
+		card.Background(tk.PrimaryFillQuaternary)
 		card.Children(func() {
 			mui.Column(c).Padding(spaceLG, space10, space10, space10).Opacity(0.85).Children(func() {
 				renderMarkdown(c, part.Text, markdown.MarkdownProps{

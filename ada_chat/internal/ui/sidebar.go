@@ -23,7 +23,7 @@ import (
 const (
 	sidebarMin     = 240
 	sidebarMax     = 360
-	sidebarDefault = 276
+	sidebarDefault = 240
 )
 
 type sessionGroup struct {
@@ -47,9 +47,7 @@ func (u *UI) sidebar(c *mui.Context) {
 		}
 		mui.Column(c).Fill().TextColor(tk.TextSecondary).Children(func() {
 			u.sidebarHeader(c)
-			if u.searchOpen || strings.TrimSpace(u.query) != "" {
-				u.sidebarSearch(c)
-			}
+			u.sidebarSearch(c)
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
 				mui.Column(c).PaddingX(spaceSM).PaddingY(spaceSM).Gap(space2XL).Children(func() {
 					u.teamSection(c)
@@ -72,14 +70,6 @@ func (u *UI) sidebarHeader(c *mui.Context) {
 		kit.Text(c, "机器人", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 		mui.Spacer(c)
 		u.sidebarIconButton(c, tk, lucide.ListCollapse(), "全部收起", false, u.collapseAllSidebar)
-		u.sidebarIconButton(c, tk, lucide.Search(), "搜索对话 (Ctrl+K)", u.searchOpen, func() {
-			if u.searchOpen {
-				u.searchOpen = false
-				u.query = ""
-			} else {
-				u.searchOpen = true
-			}
-		})
 		u.sidebarCreateSwitch(c, tk)
 	})
 }
@@ -157,8 +147,10 @@ func (u *UI) collapseAllSidebar() {
 func (u *UI) sidebarIconButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, label string, active bool, onClick func()) {
 	b := mui.ButtonBase(c).Label(label).Size(24, 24).Center().
 		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
-	if active || b.Hovered() {
-		b.Background(tk.FillTertiary)
+	if active {
+		b.Background(tk.PrimaryBg)
+	} else if b.Hovered() {
+		b.Background(tk.PrimaryFillQuaternary)
 	}
 	b.Children(func() {
 		col := tk.TextSecondary
@@ -230,7 +222,7 @@ func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, 
 			Padding(spaceMD, spaceLG, spaceXS, 8+indent).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
 			AlignSelf(mui.Stretch)
 		if row.Hovered() {
-			row.Background(tk.FillTertiary)
+			row.Background(tk.PrimaryFillQuaternary)
 		}
 		row.Children(func() {
 			icon := lucide.ChevronRight()
@@ -268,10 +260,12 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 	switch {
 	case active:
 		fg = tk.Text
-		row.Background(tk.FillSecondary).Cursor(mui.CursorPointer)
+		// 选中行和顶部新建按钮共用主色淡底:背景跟着当前主色调走,
+		// 不再在暖白侧栏里压一块中性灰。
+		row.Background(tk.PrimaryBg).Cursor(mui.CursorPointer)
 	case row.Hovered():
 		fg = tk.Text
-		row.Background(tk.FillTertiary).Cursor(mui.CursorPointer)
+		row.Background(tk.PrimaryFillQuaternary).Cursor(mui.CursorPointer)
 	default:
 		row.Cursor(mui.CursorPointer)
 	}
@@ -393,8 +387,10 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 		user := mui.ButtonBase(c).Label(u.App.UserName()).Row().Gap(spaceLG).AlignItems(mui.Center).
 			Grow(1).Basis(0).MinWidth(0).Padding(spaceSM, spaceSM, spaceSM, spaceMD).Radius(tk.BorderRadiusSM).
 			Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-		if u.userMenu || user.Hovered() {
-			user.Background(tk.FillTertiary)
+		if u.userMenu {
+			user.Background(tk.PrimaryBg)
+		} else if user.Hovered() {
+			user.Background(tk.PrimaryFillQuaternary)
 		}
 		user.Children(func() {
 			userAvatar(c, tk, 26)
@@ -438,7 +434,7 @@ func (u *UI) menuRow(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title, hin
 		PaddingY(spaceSM).PaddingX(spaceLG).MinHeight(28).Radius(tk.BorderRadiusSM).
 		Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if row.Hovered() {
-		row.Background(tk.FillTertiary)
+		row.Background(tk.PrimaryFillQuaternary)
 	}
 	row.Children(func() {
 		mui.Icon(c, icon).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)

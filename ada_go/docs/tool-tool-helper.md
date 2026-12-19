@@ -46,7 +46,7 @@ examples/tool-helper/
 | 工具 | 参数 | 行为 |
 |---|---|---|
 | `tool_find` | `query`(可空)、`limit`、`verbose` | 列出可见工具;`query` 对名字/摘要/标签做不区分大小写的子串匹配;`verbose` 附带输入 schema |
-| `tool_exec` | `name`(必填)、`args`(对象,默认 `{}`)、`timeoutMs` | 通过 `tools.Registry.Invoke` 调用目标工具,并把目标的结果/状态原样返回 |
+| `tool_exec` | `name`(必填)、`args`(对象,默认 `{}`)、`timeoutMs`(可选,最大 600000) | 通过 `tools.Registry.Invoke` 调用目标工具,并把目标的结果/状态原样返回 |
 
 `tool_find` 只列未被 `Restrict` 隐藏的工具;`tool_exec` 即使按名字命中被限制的工具,
 `Registry.Invoke` 仍会返回 `denied`。
@@ -56,6 +56,7 @@ examples/tool-helper/
 - `tool_exec` **透传**目标工具的结果状态(`ok`/`error`/`denied`/`timeout`),不把失败改写成成功;
 - 目标工具的 `Content` 原样回到模型(没有内容时补一句「目标工具没有输出」);
 - 目标工具自己的 `tool/result` 事件照常发出,这次嵌套调用在审计里可见。
+- 目标工具的**运行期进度**沿用外层 `tool_exec` 的调用 id 与轮次/步骤坐标(`Origin` 仍为 `tool_exec`):前端只渲染外层卡片,所以经 `tool_exec` 委派的子代理在运行中也能从这张卡片打开实时子会话抽屉;进度细节与直接调用时相同,结束后再由最终结果替换为完整回放。
 
 ## 4. 执行语义
 
@@ -68,10 +69,22 @@ examples/tool-helper/
      以错误收场,不会死锁;
    - TS 版不再使用 `maxDepth` 的 context 计数(脚本拿不到调用链 ctx),`deny` 是唯一开关;
      需要更严格的隔离时用 `deny` 把相关工具列进来。
-4. **超时**:`timeoutMs` 作为本次嵌套调用的外层 `context` 截止时间;目标工具自己的
-   `ToolDef.Timeout` 仍然生效,取更早的那个。
+4. **超时**:`timeoutMs` 可给本次嵌套调用附加预算(最大 10 分钟);未传时不额外加一层
+   短预算,由目标工具自己的 `ToolDef.Timeout` 决定(例如 `subagent` 用档案的
+   `timeoutSeconds`,`read_file` 等仍按自己的默认超时)。`tool_exec` 的
+   `ToolDef.Timeout` 放到参数允许的 10 分钟上限,作为外层总护栏;显式 `timeoutMs`
+   由脚本作为内层 `context` 截止时间传入。内层调用上下文已经截止/取消时,
+   `tools.Registry` 不再进入 `tools/post-execute` 改写——否则后置策略会在无预算的
+   上下文里失败,把真正的子代理超时摘要覆盖成“post-execute 超时”的误导性错误。
+   `TestSubagentTimeoutNotMaskedByPostExecute` 与
+   `tools.TestTimeoutKeepsResultWhenPostExecuteHasNoBudget` 守住该边界。
 5. **JS 工具可被调用**:`tool_exec` 是 Go 工具,目标 JS 工具运行在自己的 worker 上;
    从 Go 调用不会触发同一 runtime 的嵌套死锁(与 JS 插件里再调自己不同)。
+6. **并发**:`tool-helper` 声明 `stateless: true` / `runtime.pool = 8`,`subagent-helper`
+   同样池化;多个 `tool_exec` 与多个 `subagent` 分别按轮询进入独立 Runtime,不会
+   因为第一个子代理长时间运行而让后面的调用卡在单 worker 队列里直到外层超时。
+   每个槽位有自己的调用归因栈,内层进度仍按各自外层调用 id 落回对应卡片;
+   超过 8 路的突发调用会排队等待空闲槽位。
 
 ## 5. 配置
 
@@ -119,6 +132,9 @@ go test ./platform/host/cli -run 'TestUpToolHelper|TestAgentToolHelper'
 |---|---|
 | 过滤/limit/verbose schema | `bridge.TestJSToolHelper` |
 | 转发、状态与 details 透传、未知工具、自身递归拒绝、deny、timeoutMs、内层调用元数据 | `bridge.TestJSToolHelper` |
+| 经 `tool_exec` 调用的子代理:运行期进度归属外层调用 id、实时快照与最终 details | `bridge.TestSubagentProgressThroughToolExec`、`bridge.TestHostToolsInvokeKeepsOuterCallID` |
+| 多路 `tool_exec → subagent` 同时进入独立槽位、各自在结束前上报 running 快照 | `bridge.TestSubagentProgressThroughConcurrentToolExec` |
+| `tool_exec` 外层预算允许显式 `timeoutMs` 放大到 10 分钟 | `bridge.TestToolExecTimeoutBudget` |
 | 装配(TS 插件 + 清单) | `cli.TestUpToolHelper` |
 | 端到端:TS 工具调用另一个 TS 工具并落盘 | `cli.TestAgentToolHelper` |
 

@@ -358,7 +358,10 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	}
 
 	res := run.Result
-	if bus != nil {
+	// 调用上下文已经截止/取消时不再进入后置改写:工具超时或整轮取消的结果
+	// 必须原样带回(timeout/denied/最后的结构化结果),不能被监听器自己的
+	// "post-execute 超时" 覆盖成误导性错误。正常完成的调用照常走后置策略。
+	if bus != nil && ctx.Err() == nil {
 		v, err := bus.Waterfall(ctx, EventPostExecute, &res)
 		if err != nil {
 			return r.finish(ctx, bus, call, failed(StatusError, err))

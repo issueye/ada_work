@@ -125,16 +125,8 @@ func adaReleasePath(path string) (root, version string, ok bool) {
 	for i := 0; i < 6; i++ {
 		base := filepath.Base(p)
 		if strings.HasPrefix(base, "ada-") {
-			rest := strings.TrimPrefix(base, "ada-")
-			if cut := strings.IndexByte(rest, '-'); cut > 0 {
-				v := rest[:cut]
-				if isValidSemver(v) {
-					return p, v, true
-				}
-			}
-			// 也接受仅 ada-<version> 的目录；只要剩余部分全为版本号。
-			if isValidSemver(rest) {
-				return p, rest, true
+			if v, valid := adaReleaseVersion(base); valid {
+				return p, v, true
 			}
 		}
 		parent := filepath.Dir(p)
@@ -146,7 +138,43 @@ func adaReleasePath(path string) (root, version string, ok bool) {
 	return "", "", false
 }
 
+// adaReleaseVersion 从 ada-<version>[-<goos>-<goarch>] 目录名取完整版本。
+// dev 快照必须保留 -dev.N 后缀:同一基线下每次重打版本不同,丢掉后缀会被误判成同版。
+func adaReleaseVersion(base string) (string, bool) {
+	rest := strings.TrimPrefix(base, "ada-")
+	if rest == base || rest == "" {
+		return "", false
+	}
+	if isValidSemver(rest) {
+		return rest, true
+	}
+	core, tail, found := strings.Cut(rest, "-")
+	if !found || !isValidStableSemver(core) {
+		return "", false
+	}
+	version := core
+	if strings.HasPrefix(tail, "dev.") {
+		dev := strings.TrimPrefix(tail, "dev.")
+		if cut := strings.IndexByte(dev, '-'); cut >= 0 {
+			dev = dev[:cut]
+		}
+		if !isValidDevNumber(dev) {
+			return "", false
+		}
+		version += "-dev." + dev
+	}
+	return version, true
+}
+
 func isValidSemver(v string) bool {
+	if isValidStableSemver(v) {
+		return true
+	}
+	core, dev, found := strings.Cut(v, "-dev.")
+	return found && isValidStableSemver(core) && isValidDevNumber(dev)
+}
+
+func isValidStableSemver(v string) bool {
 	parts := strings.Split(v, ".")
 	if len(parts) != 3 {
 		return false
@@ -164,8 +192,22 @@ func isValidSemver(v string) bool {
 	return true
 }
 
+func isValidDevNumber(v string) bool {
+	if v == "" || v == "0" || (len(v) > 1 && v[0] == '0') {
+		return false
+	}
+	for _, r := range v {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func compareSemver(a, b string) int {
-	ap, bp := strings.Split(a, "."), strings.Split(b, ".")
+	ac, an, apre := splitDevVersion(a)
+	bc, bn, bpre := splitDevVersion(b)
+	ap, bp := strings.Split(ac, "."), strings.Split(bc, ".")
 	for i := 0; i < 3; i++ {
 		av, _ := strconv.Atoi(ap[i])
 		bv, _ := strconv.Atoi(bp[i])
@@ -176,7 +218,31 @@ func compareSemver(a, b string) int {
 			return 1
 		}
 	}
+	// 同一核心版本:正式版 > dev 快照,快照之间按 N 比较。
+	if apre != bpre {
+		if apre {
+			return -1
+		}
+		return 1
+	}
+	if apre {
+		if an < bn {
+			return -1
+		}
+		if an > bn {
+			return 1
+		}
+	}
 	return 0
+}
+
+func splitDevVersion(v string) (core string, number int, prerelease bool) {
+	base, dev, found := strings.Cut(v, "-dev.")
+	if !found {
+		return v, 0, false
+	}
+	n, _ := strconv.Atoi(dev)
+	return base, n, true
 }
 
 func fileExists(path string) bool {

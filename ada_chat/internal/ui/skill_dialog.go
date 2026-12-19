@@ -115,7 +115,7 @@ func scopeRow(c *mui.Context, tk *theme.Tokens, value, label, desc string, cur *
 	if chosen {
 		bg = tk.PrimaryBg
 	} else if b.Hovered() {
-		bg = tk.FillTertiary
+		bg = tk.PrimaryFillQuaternary
 	}
 	b.Background(bg)
 	b.Children(func() {
@@ -227,7 +227,7 @@ func (u *UI) skillTeamMemberField(c *mui.Context, tk *theme.Tokens) {
 func (u *UI) skillPreview(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
 	mui.Column(c).Gap(spaceSM).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
-		Background(tk.FillTertiary).Children(func() {
+		Background(tk.PrimaryFillQuaternary).Children(func() {
 		kit.Text(c, "将写入", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
 		targets, err := u.App.PreviewSkillTargets(*d)
 		if err != nil || len(targets) == 0 {

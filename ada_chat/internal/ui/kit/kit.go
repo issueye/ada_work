@@ -70,7 +70,7 @@ func ActionIcon(c *mui.Context, icon *mui.SVG, p action.ActionIconProps) mui.Ele
 	}
 	b := components.IconButton(c, icon, p.Title, style)
 	if p.Active {
-		b.Background(c.Theme().SurfacePressed)
+		b.Background(theme.TokensOf(c).PrimaryBg)
 	}
 	if p.Danger {
 		b.TextColor(c.Theme().Danger)

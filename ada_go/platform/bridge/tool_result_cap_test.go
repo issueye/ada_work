@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 
@@ -192,5 +193,46 @@ func TestToolResultCapKeepsUTF8Boundary(t *testing.T) {
 	got := invokeResultTool(t, reg, "cn").Content[0].Text
 	if !utf8.ValidString(got) || strings.Contains(got, "\uFFFD") {
 		t.Fatalf("截断把字符切坏了: %q", got)
+	}
+}
+
+// TestToolResultCapConcurrentLargeResults 守住并发收尾的大结果:
+// 每个结果都要经过单 worker 的 JS 截断策略,多路同时到达时排队可能超过默认
+// 2s 的监听预算。策略必须拿到足够预算,不能把工具调用误报成 post-execute 超时,
+// 且每份返回都要真的落到 32 KiB 上限以内。
+func TestToolResultCapConcurrentLargeResults(t *testing.T) {
+	reg := mountToolResultCap(t, map[string]any{})
+	body := strings.Repeat("结果abcXYZ。", (1<<20)/12)
+	registerResultTool(t, reg, "large", tools.Result{
+		Status:  tools.StatusOK,
+		Content: []llm.Block{{Kind: llm.BlockText, Text: body}},
+	})
+
+	const workers = 8
+	errs := make(chan string, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := reg.Invoke(context.Background(), tools.CallInfo{Name: "large"})
+			if err != nil {
+				errs <- err.Error()
+				return
+			}
+			if res.Status != tools.StatusOK || len(res.Content) != 1 {
+				errs <- "工具结果状态或内容块异常"
+				return
+			}
+			got := res.Content[0].Text
+			if len(got) > 32768 || !strings.Contains(got, "结果已截断") {
+				errs <- "并发结果未按默认上限截断"
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for msg := range errs {
+		t.Fatalf("并发大结果触发后置处理失败: %s", msg)
 	}
 }

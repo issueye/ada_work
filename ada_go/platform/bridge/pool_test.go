@@ -149,3 +149,83 @@ export function apply(ctx: any) {
 		t.Fatal("pool 槽位工具集不一致时装配应失败")
 	}
 }
+
+// TestPoolParallelWaterfallCalls 守住池化插件的 waterfall 也分派到各槽位:
+// 下游屏障要等两路都进入后才放行;若 waterfall 仍固定排在 slot 0,第二路进不去,
+// 第一路会在屏障处等到监听器超时。
+func TestPoolParallelWaterfallCalls(t *testing.T) {
+	const src = `
+type Ctx = {
+  waterfall: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
+}
+export function apply(ctx: Ctx) {
+  ctx.waterfall("pool/probe", (input: any, next: any) => next(Number(input) + 1), 10)
+}`
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	p, err := bridge.New(bridge.Options{Name: "pool-waterfall", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src}), Pool: 2})
+	if err != nil {
+		t.Fatalf("构造 bridge 失败: %v", err)
+	}
+	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	if err != nil {
+		t.Fatalf("挂载失败: %v", err)
+	}
+	if err := f.Ready(context.Background()); err != nil {
+		t.Fatalf("未就绪: %v", err)
+	}
+
+	arrived := make(chan int, 2)
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	app.Root().OnWaterfall("pool/probe", func(ctx context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+		arrived <- int(toInt(in))
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return next(in)
+	}, kernel.WithTimeout(3*time.Second))
+
+	type outcome struct {
+		got any
+		err error
+	}
+	out := make(chan outcome, 2)
+	for _, input := range []int{1, 2} {
+		go func(input int) {
+			got, werr := app.Root().Waterfall(context.Background(), "pool/probe", input)
+			out <- outcome{got: got, err: werr}
+		}(input)
+	}
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	seen := map[int]bool{}
+	for len(seen) < 2 {
+		select {
+		case v := <-arrived:
+			seen[v] = true
+		case <-deadline.C:
+			t.Fatalf("两路 waterfall 未并行进入各槽位:已到达 %v", seen)
+		}
+	}
+	unblock()
+	got := map[int64]bool{}
+	for i := 0; i < 2; i++ {
+		select {
+		case r := <-out:
+			if r.err != nil {
+				t.Fatalf("池化 waterfall 调用失败: %v", r.err)
+			}
+			got[toInt(r.got)] = true
+		case <-time.After(2 * time.Second):
+			t.Fatal("池化 waterfall 未返回结果")
+		}
+	}
+	if !got[2] || !got[3] {
+		t.Fatalf("两路 waterfall 结果应为 2 与 3,实际 %v", got)
+	}
+}

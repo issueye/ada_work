@@ -294,7 +294,9 @@ export function apply(ctx: Ctx, config?: any): void {
     {
       name: EXEC_TOOL,
       summary: "按名字调用另一个工具;目标工具的参数放在 args 对象里",
-      timeoutMs: 30_000,
+      // ToolDef 的预算放到参数允许的上限:外层若固定 30s,子代理这类自身预算
+      // 更长的目标(或调用方传更大的 timeoutMs)都会被外层提前掐断。
+      timeoutMs: MAX_EXEC_TIMEOUT_MS,
       input: {
         type: "object",
         required: ["name"],

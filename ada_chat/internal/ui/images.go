@@ -179,7 +179,7 @@ func (u *UI) composerImages(c *mui.Context, tk *theme.Tokens) {
 				for i, img := range u.App.DraftImages {
 					i, img := i, img
 					thumb := mui.Box(c).Width(64).Height(64).Radius(8).Clip().Border(1, tk.BorderSecondary).
-						Cursor(mui.CursorZoomIn).Background(tk.FillTertiary).
+						Cursor(mui.CursorZoomIn).Background(tk.PrimaryFillQuaternary).
 						Label("预览待发送图片 " + strconv.Itoa(i+1)).Children(func() {
 						if bmp := u.bitmapFor(img.Path); bmp != nil {
 							mui.Image(c, bmp).Width(64).Height(64)

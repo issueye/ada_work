@@ -3,9 +3,11 @@ package tools_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -82,6 +84,47 @@ func TestTimeout(t *testing.T) {
 	res, err := r.Invoke(context.Background(), tools.CallInfo{Name: "echo", Args: json.RawMessage(`{}`)})
 	if err != nil || res.Status != tools.StatusTimeout {
 		t.Fatalf("应超时: %+v %v", res, err)
+	}
+}
+
+// TestTimeoutKeepsResultWhenPostExecuteHasNoBudget 守住嵌套超时:
+// 内层调用上下文已截止时,后置改写监听器没有执行预算,不能把原本的
+// timeout 结果覆盖成监听器自己的超时错误。
+func TestTimeoutKeepsResultWhenPostExecuteHasNoBudget(t *testing.T) {
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	r := tools.NewRegistry(app.Root())
+	postCalled := false
+	app.Root().OnWaterfall(tools.EventPostExecute, func(_ context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+		postCalled = true
+		return nil, context.DeadlineExceeded
+	})
+	if _, err := r.Register(tools.ToolDef{
+		Name: "nested_timeout", Timeout: time.Second,
+		Handler: func(ctx context.Context, _ tools.CallInfo) (tools.Result, error) {
+			<-ctx.Done()
+			return tools.Result{
+				Status:  tools.StatusTimeout,
+				Content: []llm.Block{{Kind: llm.BlockText, Text: "子代理超过运行时限"}},
+			}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer cancel()
+	res, err := r.Invoke(ctx, tools.CallInfo{Name: "nested_timeout"})
+	if err != nil {
+		t.Fatalf("调用返回错误: %v", err)
+	}
+	if postCalled {
+		t.Fatal("调用上下文已截止时不应再执行 tools/post-execute")
+	}
+	if res.Status != tools.StatusTimeout {
+		t.Fatalf("状态被改写: %+v", res)
+	}
+	if len(res.Content) == 0 || strings.Contains(res.Content[0].Text, "post-execute") || strings.Contains(res.Content[0].Text, "deadline") {
+		t.Fatalf("超时结果被监听器错误覆盖: %+v", res.Content)
 	}
 }
 
