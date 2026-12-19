@@ -208,8 +208,8 @@ func TestSettingsThemeSegmentedSaves(t *testing.T) {
 	if a.Prefs.Theme != "dark" {
 		t.Fatalf("点返回前不应提前应用草稿: %q", a.Prefs.Theme)
 	}
-	if err := tt.Click("返回对话"); err != nil {
-		t.Fatalf("点返回对话应用设置失败: %v", err)
+	if err := tt.Click("保存并返回"); err != nil {
+		t.Fatalf("点保存并返回应用设置失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()

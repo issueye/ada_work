@@ -25,37 +25,34 @@ import (
 const providerNavWidth float32 = 220
 
 // providerPageView 是供应商管理占用主区时的整页:与常规设置同样的 pageFrame +
-// 固定页头,下面是搜索式供应商导航 + 当前供应商的明细。保存仍走 saveProviders。
+// 固定页头,下面是搜索式供应商导航 + 当前供应商的只读明细。添加与修改供应商
+// 都在独立弹窗里填写，确认后立即写入配置并生效；页头不再需要取消/保存按钮。
 func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
 	// 搜索词非空时 Esc 先清空筛选；与常规设置页一致，再按一次才退出整页。
 	if strings.TrimSpace(u.providerQuery) != "" && c.Shortcut(0, mui.KeyEscape) {
 		u.providerQuery = ""
 		c.Invalidate()
 	}
-	if !u.modelEditor && !u.providerDeleteUp && !u.modelDeleteUp && strings.TrimSpace(u.providerQuery) == "" &&
+	if !u.providerEditor && !u.modelEditor && !u.providerDeleteUp && !u.modelDeleteUp && strings.TrimSpace(u.providerQuery) == "" &&
 		c.Shortcut(0, mui.KeyEscape) {
 		u.providerPageOpen = false
 		c.Invalidate()
 		return
 	}
 	u.pageFrame(c, tk, func() {
-		u.pageHeader(c, tk, pageHeaderSpec{
-			Title: "供应商",
-			Actions: func() {
-				if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.providerPageOpen = false
-					c.Invalidate()
-				}
-				if kit.Button(c, "保存", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
-					u.saveProviders(c)
-				}
-			},
-		})
+		u.pageHeader(c, tk, pageHeaderSpec{Title: "供应商", Actions: func() {
+			// 与记忆、项目组汇总、插件列表保持同一出口：明显的主色返回胶囊，
+			// 不只依赖 Esc 或点侧栏其他项才能离开。
+			if kit.BackButton(c, "返回对话").Clicked() {
+				u.providerPageOpen = false
+			}
+		}})
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 		u.providerManager(c)
 	})
 	u.confirmProviderDelete(c)
 	u.confirmModelDelete(c)
+	u.providerEditorModal(c)
 	u.modelEditorModal(c)
 }
 
@@ -67,25 +64,27 @@ func (u *UI) providerManager(c *mui.Context) {
 		u.selectProvider(visible[0])
 	}
 	mui.Column(c).Grow(1).Basis(0).MinHeight(0).Gap(spaceLG).
-		Padding(spaceXL, space2XL, space2XL, space2XL).Children(func() {
-		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
-			u.providerSidebar(c, tk, visible)
-			// 和常规设置一样的 1px 整高分格线，两边各留 16px。
-			mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
-			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
-				mui.Column(c).Padding(0, space2XL, spaceXL, space2XL).Gap(space2XL).Children(func() {
-					if len(visible) == 0 {
-						u.providerEmpty(c, tk, strings.TrimSpace(u.providerQuery) != "")
-						return
-					}
-					u.providerDetail(c, tk)
+		Children(func() {
+			mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
+				u.providerSidebar(c, tk, visible)
+				// 和常规设置一样的 1px 整高分格线，两边各留 16px。
+				mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
+				mui.Scroll(c).Grow(1).Basis(0).Children(func() {
+					// 右侧详情与左栏搜索同高起始：顶部留 12 DIP，右栏左右各 16 DIP、
+					// 底部 12 DIP；分格线保持整高，不再让标题贴着页头分隔线。
+					mui.Column(c).Padding(spaceXL, space2XL, spaceXL, space2XL).Gap(space2XL).Children(func() {
+						if len(visible) == 0 {
+							u.providerEmpty(c, tk, strings.TrimSpace(u.providerQuery) != "")
+							return
+						}
+						u.providerDetail(c, tk)
+					})
 				})
 			})
+			if u.providerErr != "" {
+				mui.Text(c, u.providerErr).FontSize(fontCaption).TextColor(tk.Error)
+			}
 		})
-		if u.providerErr != "" {
-			mui.Text(c, u.providerErr).FontSize(fontCaption).TextColor(tk.Error)
-		}
-	})
 }
 
 // providerVisibleIndices 按左栏「搜索供应商」的关键词筛出可见供应商的索引。
@@ -167,24 +166,28 @@ func providerKindIcon(kind string) *mui.SVG {
 }
 
 func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens, visible []int) {
-	mui.Column(c).Width(providerNavWidth).Shrink(0).Gap(spaceLG).Padding(0, space2XL, 0, 0).Children(func() {
-		mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-			components.TextBox(c, &u.providerQuery, components.TextBoxOptions{LeadingIcon: lucide.Search()}).
-				Label("搜索供应商").Placeholder("搜索供应商").
+	// 宽度 220 的整高导航栏只负责上下留白。横向 12 DIP 统一交给三段自己处理：
+	// 搜索行与底部计数用 PaddingX，列表则沿用 components.Sidebar 内置的 12 DIP。
+	// 这样搜索区总宽（含 +）、选中项底色与计数圆点共用同一条左右对齐线，
+	// 不会出现组件内置内边距叠加导致的「选中项比搜索框窄一圈、整体向右缩」。
+	mui.Column(c).Width(providerNavWidth).Shrink(0).Gap(spaceLG).Padding(spaceXL, 0, spaceXL, 0).Children(func() {
+		mui.Row(c).FillWidth().Gap(spaceSM).AlignItems(mui.Center).PaddingX(spaceXL).Children(func() {
+			kit.Input(c, &u.providerQuery, field.InputProps{Placeholder: "搜索供应商", Prefix: lucide.Search()}).
+				Label("搜索供应商").
 				Grow(1).Basis(0).MinWidth(0)
 			if kit.ActionIcon(c, lucide.Plus(), small("添加供应商")).Clicked() {
-				u.addProviderDraft()
+				u.openProviderEditor(-1)
 			}
 		})
 		if len(visible) == 0 {
-			mui.Column(c).Gap(spaceSM).Padding(space2XL, spaceLG, 0, spaceLG).Children(func() {
+			mui.Column(c).Gap(spaceSM).Padding(space2XL, spaceXL, 0, spaceXL).Children(func() {
 				mui.Icon(c, lucide.SearchX()).FontSize(22).TextColor(tk.TextTertiary)
 				if strings.TrimSpace(u.providerQuery) != "" {
 					mui.Text(c, "没有找到供应商").FontSize(fontLabel).FontWeight(500).TextColor(tk.TextSecondary)
 					mui.Text(c, "换个关键词试试").FontSize(fontCaption).TextColor(tk.TextTertiary)
 				} else {
 					mui.Text(c, "还没有供应商").FontSize(fontLabel).FontWeight(500).TextColor(tk.TextSecondary)
-					mui.Text(c, "点右上角的 + 添加第一个").FontSize(fontCaption).TextColor(tk.TextTertiary)
+					mui.Text(c, "点 + 添加第一个供应商").FontSize(fontCaption).TextColor(tk.TextTertiary)
 				}
 			})
 		} else {
@@ -225,7 +228,7 @@ func (u *UI) providerSidebar(c *mui.Context, tk *theme.Tokens, visible []int) {
 		if strings.TrimSpace(u.providerQuery) != "" {
 			count = strconv.Itoa(len(visible)) + " / " + count
 		}
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, spaceLG).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, spaceXL).Children(func() {
 			mui.Box(c).Size(spaceMD, spaceMD).Radius(spaceMD / 2).Background(tk.Success)
 			mui.Text(c, count).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 		})
@@ -249,7 +252,7 @@ func providerSubtitle(p app.Provider) string {
 func (u *UI) providerEmpty(c *mui.Context, tk *theme.Tokens, filtered bool) {
 	icon, title, desc := lucide.SearchX(), "没有找到匹配的供应商", "换个关键词试试，例如「DeepSeek」「OpenAI」或模型 ID"
 	if !filtered {
-		icon, title, desc = lucide.Cpu(), "还没有供应商", "在左侧点 + 添加一个供应商，填写信息后保存"
+		icon, title, desc = lucide.Cpu(), "还没有供应商", "点左侧 + 添加供应商，确认后立即保存并生效"
 	}
 	mui.Column(c).AlignSelf(mui.Stretch).AlignItems(mui.Center).Gap(spaceLG).Padding(space4XL, space2XL).Children(func() {
 		mui.Icon(c, icon).FontSize(28).TextColor(tk.TextTertiary)
@@ -267,8 +270,15 @@ func (u *UI) providerDetail(c *mui.Context, tk *theme.Tokens) {
 	}
 	p := &u.providerList[u.providerIdx]
 	mui.Column(c).Gap(space2XL).Children(func() {
-		settingsHeading(c, tk, providerIndexName(*p),
-			providerSubtitle(*p)+"；保存后新启动的机器人进程才使用，已运行进程不受影响。")
+		mui.Row(c).FillWidth().AlignItems(mui.Start).Gap(spaceLG).Children(func() {
+			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				settingsHeading(c, tk, providerIndexName(*p),
+					providerSubtitle(*p)+"；修改会立即写入配置，新启动的机器人进程才会使用，已运行进程不受影响。")
+			})
+			if kit.Button(c, "修改供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.openProviderEditor(u.providerIdx)
+			}
+		})
 		onevraPageTabs(c, &u.providerTab, "供应商详情",
 			[]*mui.SVG{lucide.Info(), lucide.Cpu()},
 			[]string{"供应商信息", "模型列表"})
@@ -282,29 +292,31 @@ func (u *UI) providerDetail(c *mui.Context, tk *theme.Tokens) {
 
 func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider) {
 	mui.Column(c).Children(func() {
-		settingsFieldRow(c, "名称", "在供应商列表里显示的名字", true, func() {
-			kit.Input(c, &p.Name, field.InputProps{
-				Variant: field.InputOutlined, Placeholder: "例如：DeepSeek",
-			}).Label("名称")
+		// 这里只展示已经保存在当前草稿里的配置摘要，不再内嵌可编辑输入框。
+		// 名称/类型/Endpoint/API Key 统一在「修改供应商」弹窗中编辑。
+		settingsFieldRow(c, "名称", "在供应商列表里显示的名字", false, func() {
+			mui.Text(c, providerIndexName(*p)).FontSize(fontBody).FontWeight(600).TextColor(tk.Text).Wrap()
 		})
 		settingsFieldRow(c, "类型", "跟随 preset 时由 agent.preset.json 决定；Replay 使用 preset 里的离线脚本，不会访问网络。", false, func() {
-			kit.Select(c, &p.Kind, field.SelectProps{
-				Variant: field.InputOutlined,
-				Options: []field.SelectOption{
-					{Value: "", Label: "跟随 preset"},
-					{Value: "openai", Label: "OpenAI 兼容", Icon: lucide.Cloud()},
-					{Value: "replay", Label: "Replay(离线脚本)", Icon: lucide.Play()},
-				},
-			}).Label("类型")
+			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+				mui.Icon(c, providerKindIcon(p.Kind)).FontSize(15).TextColor(tk.Primary).Shrink(0)
+				mui.Text(c, providerKindLabel(p.Kind)).FontSize(fontLabel).FontWeight(500).TextColor(tk.Text).Wrap()
+			})
 		})
 		if p.Kind == "openai" || p.Kind == "" {
 			settingsFieldRow(c, "Endpoint", "OpenAI 兼容接口的 /v1 地址；留空使用官方端点", false, func() {
-				kit.Input(c, &p.Endpoint, field.InputProps{
-					Variant: field.InputOutlined, Placeholder: "https://api.deepseek.com",
-				}).Label("Endpoint")
+				endpoint, muted := strings.TrimSpace(p.Endpoint), false
+				if endpoint == "" {
+					endpoint, muted = "使用官方端点", true
+				}
+				providerSummaryValue(c, tk, endpoint, muted)
 			})
 			settingsFieldRow(c, "API Key", "保存在本机 config.json；留空时读 ADA_LLM_API_KEY", false, func() {
-				u.apiKeyInput(c, &p.APIKey)
+				keyState, muted := "未设置（读取 ADA_LLM_API_KEY）", true
+				if strings.TrimSpace(p.APIKey) != "" {
+					keyState, muted = "已设置（隐藏显示）", false
+				}
+				providerSummaryValue(c, tk, keyState, muted)
 			})
 		}
 		settingsFieldRow(c, "默认供应商", "新启动的机器人进程会使用这个供应商。", false, func() {
@@ -312,14 +324,16 @@ func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider)
 				if p.ID == u.providerActive {
 					kit.Tag(c, "当前供应商", display.TagProps{Variant: display.TagOutlined, Color: display.TagGreen, Size: theme.Small})
 				} else if kit.Button(c, "设为当前供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.providerActive = p.ID
+					u.updateProviders(c, "当前供应商已切换", func() {
+						u.providerActive = p.ID
+					})
 				}
 			})
 		})
 		settingsFieldRow(c, "移除供应商",
-			"从当前草稿中移除这个供应商和它的 "+strconv.Itoa(len(p.Models))+" 个模型；保存后生效。", false, func() {
+			"删除后立即生效：这个供应商和它的 "+strconv.Itoa(len(p.Models))+" 个模型会一起移除。", false, func() {
 				mui.Row(c).FillWidth().Justify(mui.End).AlignItems(mui.Center).Children(func() {
-					if kit.Button(c, "删除供应商", action.ButtonProps{Size: theme.Small}).Clicked() {
+					if kit.DangerButton(c, "删除供应商", theme.Small).Clicked() {
 						u.providerDeleteUp = true
 					}
 				})
@@ -327,8 +341,18 @@ func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider)
 	})
 }
 
+// providerSummaryValue 画供应商信息页的只读值。未配置的说明用三级文字色，
+// 已有值用正文色；可换行，长 Endpoint 不会被输入框裁掉。
+func providerSummaryValue(c *mui.Context, tk *theme.Tokens, value string, muted bool) {
+	color := tk.Text
+	if muted {
+		color = tk.TextTertiary
+	}
+	mui.Text(c, value).FontSize(fontLabel).FontWeight(500).LineHeight(1.5).TextColor(color).Wrap()
+}
+
 func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provider) {
-	remove := -1
+	selectID := ""
 	edit := -1
 	mui.Column(c).Children(func() {
 		settingsFieldRow(c, "模型",
@@ -370,20 +394,25 @@ func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provide
 					})
 				})
 				if row.Clicked() {
-					p.Model = m.ID
+					selectID = m.ID
 				}
 				mui.Row(c).Gap(spaceSM).Shrink(0).AlignItems(mui.Center).Children(func() {
-					star := kit.ActionIcon(c, lucide.Star(), small("设为当前模型"))
-					if p.Model == m.ID {
+					currentModel := p.Model == m.ID
+					starLabel := "设为当前模型"
+					if currentModel {
+						starLabel = "当前模型（已选中）"
+					}
+					star := kit.ActionIcon(c, lucide.Star(), action.ActionIconProps{Size: theme.Small, Title: starLabel, Active: currentModel})
+					if currentModel {
 						star.TextColor(tk.Primary)
 					}
 					if star.Clicked() {
-						p.Model = m.ID
+						selectID = m.ID
 					}
 					if kit.ActionIcon(c, lucide.Pencil(), small("编辑模型")).Clicked() {
 						edit = i
 					}
-					if kit.ActionIcon(c, lucide.Trash2(), small("删除模型")).Clicked() {
+					if kit.ActionIcon(c, lucide.Trash2(), action.ActionIconProps{Size: theme.Small, Title: "删除模型", Danger: true}).Clicked() {
 						u.modelDeleteIdx = i
 						u.modelDeleteUp = true
 					}
@@ -391,14 +420,14 @@ func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provide
 			})
 		}
 	})
-	if remove >= 0 {
-		p.Models = append(p.Models[:remove], p.Models[remove+1:]...)
-		if p.Model == "" && len(p.Models) > 0 {
-			p.Model = p.Models[0].ID
-		}
-	}
 	if edit >= 0 {
 		u.openModelEditor(edit)
+	}
+	if selectID != "" && p.Model != selectID {
+		id := selectID
+		u.updateProviders(c, "当前模型已切换", func() {
+			p.Model = id
+		})
 	}
 }
 
@@ -447,7 +476,8 @@ func intText(n int) string {
 
 // modelEditorModal 是添加/编辑模型的弹窗。字段仍沿用设置页的字段行样式，
 // 但不再嵌在模型列表下面：页面很长时不用先滚到编辑器才能填参数；取消或 Esc
-// 关闭弹窗不会退出供应商页，保存校验失败时弹窗保持打开并显示错误。
+// 关闭弹窗不会退出供应商页，保存校验失败时弹窗保持打开并显示错误；保存成功
+// 立即写入供应商配置并落盘，不再等待页头按钮。
 func (u *UI) modelEditorModal(c *mui.Context) {
 	if !u.modelEditor {
 		return
@@ -467,14 +497,28 @@ func (u *UI) modelEditorModal(c *mui.Context) {
 		u.modelEditorFields(c)
 	})
 	if ok {
-		u.commitModel(p)
+		// 先保留修改前的候选列表；提交成功后再校验并持久化。若其它供应商
+		// 配置导致落盘前校验失败，恢复列表并让弹窗保持打开以显示原因。
+		prevList := cloneProviders(u.providerList)
+		if !u.commitModel(p) {
+			return
+		}
+		if msg := u.persistProviders(c, "模型已保存"); msg != "" {
+			u.providerList = prevList
+			u.modelEditor = true
+			u.modelErr = msg
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title: "模型修改未生效", Description: msg, Type: feedback.ToastWarning,
+			})
+			c.Invalidate()
+		}
 	}
 }
 
 func (u *UI) modelEditorFields(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	mui.Column(c).Children(func() {
-		mui.Text(c, "保存后写入当前供应商草稿；仍需点页头「保存」才会写入配置。").
+		mui.Text(c, "保存后立即写入供应商配置；新启动的机器人进程才使用新参数，已运行进程不受影响。").
 			FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextSecondary).Padding(0, 0, spaceSM, 0)
 		settingsFieldRowSized(c, "模型 ID", "在 API 请求中使用的模型 ID；同一供应商下不能重复。", true, spaceXL, func() {
 			kit.Input(c, &u.modelID, field.InputProps{
@@ -542,32 +586,32 @@ func (u *UI) modelEditorFields(c *mui.Context) {
 	})
 }
 
-func (u *UI) commitModel(p *app.Provider) {
+func (u *UI) commitModel(p *app.Provider) bool {
 	id := strings.TrimSpace(u.modelID)
 	if id == "" {
 		u.modelErr = "模型 ID 不能为空"
-		return
+		return false
 	}
 	for i := range p.Models {
 		if p.Models[i].ID == id && i != u.modelEdit {
 			u.modelErr = "已有同名模型: " + id
-			return
+			return false
 		}
 	}
 	ctx, err := parseOptional(u.modelCtx)
 	if err != "" {
 		u.modelErr = "上下文长度" + err
-		return
+		return false
 	}
 	maxOut, err := parseOptional(u.modelMax)
 	if err != "" {
 		u.modelErr = "最大输出" + err
-		return
+		return false
 	}
 	summary, err := parseOptional(u.modelSummary)
 	if err != "" {
 		u.modelErr = "摘要阈值" + err
-		return
+		return false
 	}
 	m := app.ModelSpec{
 		ID: id, ContextWindow: ctx, MaxOutput: maxOut,
@@ -583,6 +627,7 @@ func (u *UI) commitModel(p *app.Provider) {
 	}
 	u.modelEditor = false
 	u.modelErr = ""
+	return true
 }
 
 // parseOptional 接受空串(0);负数与非数字给出可读错误。
@@ -626,18 +671,158 @@ func (u *UI) addThinkingTag() {
 	u.newTag = ""
 }
 
-func (u *UI) addProviderDraft() {
+// openProviderEditor 打开添加/修改供应商的弹窗。新增从空白草稿开始（默认
+// OpenAI 兼容）；修改复制所选供应商，包括它的模型列表与当前模型选择。
+// 弹窗编辑的只是 providerDraft，取消、Esc 或校验失败都不会改动左侧列表。
+func (u *UI) openProviderEditor(index int) {
+	u.providerEditor = true
+	u.providerEdit = -1
+	u.providerDraftErr = ""
+	u.showKey = false
+	if index >= 0 && index < len(u.providerList) {
+		u.providerEdit = index
+		p := u.providerList[index]
+		p.Models = append([]app.ModelSpec(nil), p.Models...)
+		u.providerDraft = p
+		return
+	}
+	u.providerDraft = app.Provider{Kind: "openai"}
+}
+
+func (u *UI) nextProviderID() string {
 	id := "provider-" + strconv.Itoa(len(u.providerList)+1)
 	for u.providerHasID(id) {
 		id += "-x"
 	}
-	u.providerList = append(u.providerList, app.Provider{
-		ID: id, Name: "供应商 " + strconv.Itoa(len(u.providerList)+1), Kind: "openai",
+	return id
+}
+
+// providerEditorModal 是添加/修改供应商基本信息的弹窗。确认立即校验、写入
+// 配置并落盘，成功后关闭；失败保持打开并显示原因。
+func (u *UI) providerEditorModal(c *mui.Context) {
+	if !u.providerEditor {
+		return
+	}
+	title := "添加供应商"
+	if u.providerEdit >= 0 {
+		title = "修改供应商"
+	}
+	okText := "确认添加"
+	if u.providerEdit >= 0 {
+		okText = "确认修改"
+	}
+	ok := kit.Modal(c, &u.providerEditor, feedback.ModalProps{
+		Title: title, Width: 600, OkText: okText, CancelText: "取消编辑",
+	}, func() {
+		u.providerEditorFields(c)
 	})
-	u.providerIdx = len(u.providerList) - 1
-	u.providerActive = id
-	u.providerTab = 0
-	u.providerQuery = ""
+	if ok {
+		u.commitProviderDraft(c)
+	}
+}
+
+func (u *UI) providerEditorFields(c *mui.Context) {
+	tk := theme.TokensOf(c)
+	draft := &u.providerDraft
+	mui.Column(c).Children(func() {
+		mui.Text(c, "确认后立即写入配置并生效；新启动的机器人进程才会使用新配置，已运行进程不受影响。").
+			FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextSecondary).Padding(0, 0, spaceSM, 0)
+		settingsFieldRowSized(c, "名称", "在供应商列表里显示的名字", true, spaceXL, func() {
+			kit.Input(c, &draft.Name, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: "例如：DeepSeek",
+			}).Label("名称")
+		})
+		settingsFieldRowSized(c, "类型", "跟随 preset 时由 agent.preset.json 决定；Replay 使用 preset 里的离线脚本，不会访问网络。", false, spaceXL, func() {
+			kit.Select(c, &draft.Kind, field.SelectProps{
+				Variant: field.InputOutlined,
+				Options: []field.SelectOption{
+					{Value: "", Label: "跟随 preset"},
+					{Value: "openai", Label: "OpenAI 兼容", Icon: lucide.Cloud()},
+					{Value: "replay", Label: "Replay(离线脚本)", Icon: lucide.Play()},
+				},
+			}).Label("类型")
+		})
+		if draft.Kind == "openai" || draft.Kind == "" {
+			settingsFieldRowSized(c, "Endpoint", "OpenAI 兼容接口的 /v1 地址；留空使用官方端点", false, spaceXL, func() {
+				kit.Input(c, &draft.Endpoint, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: "https://api.deepseek.com",
+				}).Label("Endpoint")
+			})
+			settingsFieldRowSized(c, "API Key", "保存在本机 config.json；留空时读 ADA_LLM_API_KEY", false, spaceXL, func() {
+				u.apiKeyInput(c, &draft.APIKey)
+			})
+		}
+		if u.providerDraftErr != "" {
+			mui.Text(c, u.providerDraftErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
+		}
+	})
+}
+
+// normalizeProviderDraft 清理输入并校验弹窗里的供应商基本信息；与整页保存
+// 的规则一致：名称必填、类型合法、OpenAI 兼容的非空 Endpoint 必须是 http(s)。
+func normalizeProviderDraft(p *app.Provider) string {
+	p.Name = strings.TrimSpace(p.Name)
+	p.Endpoint = strings.TrimSpace(p.Endpoint)
+	p.APIKey = strings.TrimSpace(p.APIKey)
+	if p.Name == "" {
+		return "供应商名称不能为空"
+	}
+	switch p.Kind {
+	case "", "openai", "replay":
+	default:
+		return "供应商类型未知"
+	}
+	if p.Kind == "openai" && p.Endpoint != "" {
+		if parsed, err := url.Parse(p.Endpoint); err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return "Endpoint 必须是 http(s) 地址"
+		}
+	}
+	return ""
+}
+
+// commitProviderDraft 在弹窗确认时校验并立即应用：新增分配到列表末尾并设为
+// 当前供应商；修改保留模型、当前模型选择与 ID。写入成功后关闭弹窗；任何
+// 一步失败都留在弹窗内显示错误，候选列表恢复原样。
+func (u *UI) commitProviderDraft(c *mui.Context) {
+	draft := u.providerDraft
+	if msg := normalizeProviderDraft(&draft); msg != "" {
+		u.providerDraftErr = msg
+		return
+	}
+	if u.providerEdit >= 0 && u.providerEdit < len(u.providerList) {
+		draft.ID = u.providerList[u.providerEdit].ID
+		if draft.ID == "" {
+			draft.ID = u.nextProviderID()
+		}
+		draft.Models = append([]app.ModelSpec(nil), u.providerList[u.providerEdit].Models...)
+		draft.Model = u.providerList[u.providerEdit].Model
+		edit := u.providerEdit
+		if !u.updateProviders(c, "供应商已更新", func() {
+			u.providerList[edit] = draft
+			u.providerIdx = edit
+			u.providerTab = 0
+		}) {
+			u.providerDraftErr, u.providerErr = u.providerErr, ""
+			return
+		}
+	} else {
+		draft.ID = u.nextProviderID()
+		draft.Models = nil
+		draft.Model = ""
+		if !u.updateProviders(c, "供应商已添加", func() {
+			u.providerList = append(u.providerList, draft)
+			u.providerIdx = len(u.providerList) - 1
+			u.providerActive = draft.ID
+			u.providerTab = 0
+			u.providerQuery = ""
+		}) {
+			u.providerDraftErr, u.providerErr = u.providerErr, ""
+			return
+		}
+	}
+	u.providerEditor = false
+	u.providerEdit = -1
+	u.providerDraftErr = ""
 	u.modelEditor = false
 }
 
@@ -678,29 +863,52 @@ func (u *UI) deleteModelAt(index int) {
 	}
 	removed := p.Models[index]
 	p.Models = append(p.Models[:index], p.Models[index+1:]...)
-	if p.Model == removed.ID && len(p.Models) > 0 {
-		p.Model = p.Models[0].ID
+	if p.Model == removed.ID {
+		p.Model = ""
+		if len(p.Models) > 0 {
+			p.Model = p.Models[0].ID
+		}
 	}
 	if u.modelEdit == index {
 		u.modelEditor = false
 	}
 }
 
-// saveProviders 校验整份供应商列表,写回偏好并同步旧的单供应商字段。
-func (u *UI) saveProviders(c *mui.Context) {
-	// 模型编辑器还开着就先提交:外层「保存」不应丢掉正在填的参数。
-	if u.modelEditor {
-		u.commitModel(&u.providerList[u.providerIdx])
-		if u.modelEditor {
-			u.providerErr = "模型参数未保存: " + u.modelErr
-			c.Invalidate()
-			return
-		}
+// updateProviders 以「修改即生效」的方式执行一次供应商配置变更：先深拷贝
+// 当前候选列表、当前供应商、标签与界面定位状态，再执行 mutate 并持久化。
+// 若整份配置校验失败，恢复所有这些状态并给出可见提示，调用方的弹窗可保持
+// 打开；成功时页面不退出，当前筛选/选中位置保持不变（新增会选中新供应商）。
+func (u *UI) updateProviders(c *mui.Context, okTitle string, mutate func()) bool {
+	prevList := cloneProviders(u.providerList)
+	prevActive := u.providerActive
+	prevTags := append([]string(nil), u.providerTags...)
+	prevIdx, prevTab, prevQuery := u.providerIdx, u.providerTab, u.providerQuery
+	prevModelEditor := u.modelEditor
+	mutate()
+	msg := u.persistProviders(c, okTitle)
+	if msg == "" {
+		u.providerErr = ""
+		return true
 	}
+	u.providerList = prevList
+	u.providerActive = prevActive
+	u.providerTags = prevTags
+	u.providerIdx, u.providerTab, u.providerQuery = prevIdx, prevTab, prevQuery
+	u.modelEditor = prevModelEditor
+	u.providerErr = msg
+	feedback.ShowToast(c, feedback.ToastProps{
+		Title: "修改未生效", Description: msg, Type: feedback.ToastWarning,
+	})
+	c.Invalidate()
+	return false
+}
+
+// persistProviders 校验整份供应商列表并立即写回偏好、落盘与同步旧单供应商
+// 字段。返回非空字符串表示配置未通过校验（此时不改 App.Prefs）；磁盘写入
+// 失败时内存中的新配置已生效，仅用错误 Toast 提示落盘失败。
+func (u *UI) persistProviders(c *mui.Context, okTitle string) string {
 	if len(u.providerList) == 0 {
-		u.providerErr = "至少保留一个供应商"
-		c.Invalidate()
-		return
+		return "至少保留一个供应商"
 	}
 	for i := range u.providerList {
 		p := &u.providerList[i]
@@ -708,30 +916,22 @@ func (u *UI) saveProviders(c *mui.Context) {
 		p.Endpoint = strings.TrimSpace(p.Endpoint)
 		p.APIKey = strings.TrimSpace(p.APIKey)
 		if p.Name == "" {
-			u.providerErr = "第 " + strconv.Itoa(i+1) + " 个供应商缺少名称"
-			c.Invalidate()
-			return
+			return "第 " + strconv.Itoa(i+1) + " 个供应商缺少名称"
 		}
 		switch p.Kind {
 		case "", "openai", "replay":
 		default:
-			u.providerErr = "供应商 " + p.Name + " 的类型未知"
-			c.Invalidate()
-			return
+			return "供应商 " + p.Name + " 的类型未知"
 		}
 		if p.Kind == "openai" && p.Endpoint != "" {
 			if parsed, err := url.Parse(p.Endpoint); err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-				u.providerErr = "供应商 " + p.Name + " 的 Endpoint 必须是 http(s) 地址"
-				c.Invalidate()
-				return
+				return "供应商 " + p.Name + " 的 Endpoint 必须是 http(s) 地址"
 			}
 		}
 		for j := range p.Models {
 			p.Models[j].ID = strings.TrimSpace(p.Models[j].ID)
 			if p.Models[j].ID == "" {
-				u.providerErr = "供应商 " + p.Name + " 有空模型 ID"
-				c.Invalidate()
-				return
+				return "供应商 " + p.Name + " 有空模型 ID"
 			}
 		}
 		if p.ID == "" {
@@ -741,17 +941,23 @@ func (u *UI) saveProviders(c *mui.Context) {
 	if !u.providerHasID(u.providerActive) {
 		u.providerActive = u.providerList[0].ID
 	}
-	u.App.Prefs.Providers = u.providerList
+	u.providerTags = normalizeTags(u.providerTags)
+	u.App.Prefs.Providers = cloneProviders(u.providerList)
 	u.App.Prefs.ActiveProvider = u.providerActive
-	u.App.Prefs.ThinkingTags = normalizeTags(u.providerTags)
+	u.App.Prefs.ThinkingTags = append([]string(nil), u.providerTags...)
 	u.App.Prefs.SyncLegacy()
-	u.providerPageOpen = false
-	u.providerErr = ""
-	if err := u.App.SavePrefs(); err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{Title: "供应商已保存", Description: "但写入配置文件失败: " + err.Error(), Type: feedback.ToastError})
-		return
+	title := okTitle
+	if title == "" {
+		title = "供应商配置已更新"
 	}
-	feedback.ShowToast(c, feedback.ToastProps{Title: "供应商已保存", Type: feedback.ToastSuccess})
+	if err := u.App.SavePrefs(); err != nil {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: title, Description: "已生效，但写入配置文件失败: " + err.Error(), Type: feedback.ToastError,
+		})
+		return ""
+	}
+	feedback.ShowToast(c, feedback.ToastProps{Title: title, Type: feedback.ToastSuccess})
+	return ""
 }
 
 func normalizeTags(tags []string) []string {
@@ -768,7 +974,7 @@ func normalizeTags(tags []string) []string {
 	return out
 }
 
-// cloneProviders 深拷贝模型列表;取消编辑时不影响已保存的偏好。
+// cloneProviders 深拷贝模型列表；弹窗取消与即时修改的失败回滚都以它保存快照。
 func cloneProviders(in []app.Provider) []app.Provider {
 	out := make([]app.Provider, 0, len(in))
 	for _, p := range in {
@@ -780,7 +986,7 @@ func cloneProviders(in []app.Provider) []app.Provider {
 }
 
 // confirmProviderDelete / confirmModelDelete 是删除的二次确认弹窗。
-// 只有点「删除」才真的改列表。
+// 只有点「删除」才移出配置，并在确认后立即落盘。
 func (u *UI) confirmProviderDelete(c *mui.Context) {
 	if len(u.providerList) == 0 || u.providerIdx < 0 || u.providerIdx >= len(u.providerList) {
 		u.providerDeleteUp = false
@@ -798,7 +1004,17 @@ func (u *UI) confirmProviderDelete(c *mui.Context) {
 			display.TextProps{Type: display.TextSecondary, FontSize: 13})
 	})
 	if ok {
-		u.deleteProviderAt(u.providerIdx)
+		u.providerDeleteUp = false
+		if len(u.providerList) <= 1 {
+			msg := "至少保留一个供应商"
+			u.providerErr = msg
+			feedback.ShowToast(c, feedback.ToastProps{Title: "无法删除供应商", Description: msg, Type: feedback.ToastWarning})
+			c.Invalidate()
+			return
+		}
+		u.updateProviders(c, "供应商已删除", func() {
+			u.deleteProviderAt(u.providerIdx)
+		})
 	}
 }
 
@@ -819,7 +1035,11 @@ func (u *UI) confirmModelDelete(c *mui.Context) {
 		kit.Text(c, "确定从「"+p.Name+"」删除模型「"+name+"」?", display.TextProps{Type: display.TextSecondary, FontSize: 13})
 	})
 	if ok {
-		u.deleteModelAt(u.modelDeleteIdx)
+		u.modelDeleteUp = false
+		index := u.modelDeleteIdx
 		u.modelDeleteIdx = -1
+		u.updateProviders(c, "模型已删除", func() {
+			u.deleteModelAt(index)
+		})
 	}
 }

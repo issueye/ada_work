@@ -149,13 +149,12 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 				if !send {
 					return false
 				}
-				if u.App.Busy() && len(u.App.DraftImages) > 0 {
-					feedback.ShowToast(c, feedback.ToastProps{
-						Title: "这一轮还在生成", Description: "等它结束后再发图片;文字可以先排队。", Type: feedback.ToastInfo,
-					})
-					return true
+				// OnTextKey 可能在下一帧把编辑器文本写回绑定值之前到达：以 k.Text()
+				// 为准提交，成功清空后再用 SetText 立即清空编辑器，避免读到旧草稿。
+				u.submitDraft(c, k.Text())
+				if u.App.Draft == "" {
+					k.SetText("")
 				}
-				u.App.Send()
 				return true
 			})
 		})
@@ -217,7 +216,14 @@ func (u *UI) contextDialog(c *mui.Context) {
 }
 
 func (u *UI) hintForSend() string {
+	hasDraft := strings.TrimSpace(u.App.Draft) != "" || len(u.App.DraftImages) > 0
 	if u.App.Busy() {
+		if hasDraft {
+			if u.App.Prefs.EnterToSend {
+				return "Enter 加入排队 · Shift+Enter 换行"
+			}
+			return "Cmd/Ctrl+Enter 加入排队 · Enter 换行"
+		}
 		if u.App.Prefs.EnterToSend {
 			return "生成中 · Enter 排队 · Shift+Enter 换行"
 		}
@@ -227,6 +233,19 @@ func (u *UI) hintForSend() string {
 		return "Enter 发送 · Shift+Enter 换行"
 	}
 	return "Cmd/Ctrl+Enter 发送 · Enter 换行"
+}
+
+// submitDraft 是输入框键盘与按钮共用的提交入口。text 取编辑器此刻的文本；
+// 生成中带图仍不可排队（保留草稿并提示），纯文字由 App.Send 写入待发送队列。
+func (u *UI) submitDraft(c *mui.Context, text string) {
+	u.App.Draft = text
+	if u.App.Busy() && len(u.App.DraftImages) > 0 {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "这一轮还在生成", Description: "等它结束后再发图片；文字可以先排队。", Type: feedback.ToastInfo,
+		})
+		return
+	}
+	u.App.Send()
 }
 
 // attachButton 打开图片选择器;图片只支持随消息发送,不进入文本历史。
@@ -241,33 +260,81 @@ func (u *UI) attachButton(c *mui.Context) {
 }
 
 func (u *UI) sendButton(c *mui.Context, tk *theme.Tokens) {
-	// 机器人还在生成时，同一个按钮变成“停止生成”：RPC 取消这一轮，消息留在原地。
+	// 机器人还在生成时分两种状态：
+	//   - 输入框为空：显示实心「停止生成」；
+	//   - 输入框有草稿：显示「加入排队」主按钮 + 独立的轻量「停止生成」，
+	//     点击主按钮与按排队快捷键走同一个 App.Send → Queue 路径。
 	if u.App.Busy() {
-		b := mui.ButtonBase(c).Label("停止生成").Size(34, 34).Radius(17).Center().Cursor(mui.CursorPointer)
-		bg := tk.Primary
-		if b.Hovered() {
-			bg = tk.PrimaryHover
+		hasDraft := strings.TrimSpace(u.App.Draft) != "" || len(u.App.DraftImages) > 0
+		if !hasDraft {
+			u.stopGenerationButton(c, tk, false)
+			return
 		}
-		b.Background(bg).TextColor(tk.PrimaryForeground)
-		b.Children(func() { mui.Icon(c, lucide.Square()).FontSize(12) })
-		if b.Clicked() && u.App.StopTurn() {
-			feedback.ShowToast(c, feedback.ToastProps{Title: "已停止生成", Type: feedback.ToastInfo})
-		}
+		u.stopGenerationButton(c, tk, true)
+		u.queueButton(c, tk)
 		return
 	}
 	empty := strings.TrimSpace(u.App.Draft) == "" && len(u.App.DraftImages) == 0
 	b := mui.ButtonBase(c).Label("发送").Size(34, 34).Radius(17).Center().Disabled(empty).Cursor(mui.CursorPointer)
 	bg := tk.Primary
+	fg := tk.PrimaryForeground
 	if b.Hovered() && !empty {
 		bg = tk.PrimaryHover
 	}
-	b.Background(bg).TextColor(tk.PrimaryForeground)
 	if empty {
-		b.Opacity(0.5).Cursor(mui.CursorNotAllowed)
+		// 禁用态用中性的暖灰轨道 + 可读的深一档图标，而不是把浅主色再叠
+		// 50% 透明度；仍明确不可用，但不再近乎看不见发送箭头。
+		bg, fg = design.DisabledActionSurface(tk), tk.TextTertiary
+		b.Cursor(mui.CursorNotAllowed)
 	}
+	b.Background(bg).TextColor(fg)
 	b.Children(func() { mui.Icon(c, sendGlyph).FontSize(14) })
 	if b.Clicked() {
-		u.App.Send()
+		u.submitDraft(c, u.App.Draft)
+	}
+}
+
+// stopGenerationButton 停止当前回合。quiet=true 时画成中性描边圆钮，给旁边的
+// 主色「加入排队」让出视觉主次；输入框为空时仍使用原来的实心主色停止键。
+func (u *UI) stopGenerationButton(c *mui.Context, tk *theme.Tokens, quiet bool) {
+	b := mui.ButtonBase(c).Label("停止生成").Size(34, 34).Radius(17).Center().Cursor(mui.CursorPointer)
+	if quiet {
+		bg, border, fg := tk.BgContainer, design.ControlBorder(tk), tk.TextSecondary
+		if b.Hovered() {
+			bg, border, fg = tk.PrimaryBg, tk.PrimaryBorder, tk.Primary
+		}
+		if b.Pressed() {
+			bg, border, fg = tk.PrimaryBgHover, tk.PrimaryBorderHover, tk.PrimaryActive
+		}
+		b.Background(bg).Border(1, border).TextColor(fg)
+	} else {
+		bg := tk.Primary
+		if b.Hovered() {
+			bg = tk.PrimaryHover
+		}
+		b.Background(bg).TextColor(tk.PrimaryForeground)
+	}
+	b.Children(func() { mui.Icon(c, lucide.Square()).FontSize(12) })
+	if b.Clicked() && u.App.StopTurn() {
+		feedback.ShowToast(c, feedback.ToastProps{Title: "已停止生成", Type: feedback.ToastInfo})
+	}
+}
+
+// queueButton 是生成中带草稿时的主操作：把当前文本排到本轮之后，清空输入框，
+// 输入框上方立即出现「待发送」面板。图片不能排队，由 submitDraft 给出提示。
+func (u *UI) queueButton(c *mui.Context, tk *theme.Tokens) {
+	b := mui.ButtonBase(c).Label("加入排队").Size(34, 34).Radius(17).Center().Cursor(mui.CursorPointer)
+	bg := tk.Primary
+	if b.Hovered() {
+		bg = tk.PrimaryHover
+	}
+	if b.Pressed() {
+		bg = tk.PrimaryActive
+	}
+	b.Background(bg).TextColor(tk.PrimaryForeground)
+	b.Children(func() { mui.Icon(c, lucide.ListPlus()).FontSize(15) })
+	if b.Clicked() {
+		u.submitDraft(c, u.App.Draft)
 	}
 }
 

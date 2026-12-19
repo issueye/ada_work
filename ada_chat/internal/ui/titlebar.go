@@ -51,8 +51,26 @@ func (u *UI) titleBar(c *mui.Context) {
 			// 它统一应用全部草稿并返回；不再露出会空切 sidebarOpen 的侧栏开关，
 			// 也收起重复的设置齿轮。退出设置后恢复普通标题栏。
 			if u.settingsPageOpen {
-				if kit.BackButton(c, "返回对话").Clicked() {
-					u.savePrefs(c)
+				dirty := u.settingsDirty()
+				label := "返回对话"
+				if dirty {
+					label = "保存并返回"
+				}
+				if kit.BackButton(c, label).Clicked() {
+					if dirty {
+						u.savePrefs(c)
+					} else {
+						// 没有改动时只是离开，不写盘也不弹「设置已保存」。
+						u.settingsPageOpen = false
+					}
+				}
+				if dirty {
+					discard := kit.Button(c, "放弃更改", action.ButtonProps{Size: theme.Small, Variant: action.Text})
+					discard.TextColor(tk.Error)
+					if discard.Clicked() {
+						u.settingsLeaveConfirm = true
+						c.Invalidate()
+					}
 				}
 			} else {
 				icon := lucide.PanelLeftClose()
@@ -142,10 +160,31 @@ func (u *UI) windowControls(c *mui.Context, height float32) {
 
 // openSettings 打开常规设置:先把已保存的偏好放回表单,并关掉其它弹窗/菜单。
 func (u *UI) openSettings() {
-	u.settings.ResetTo(u.App.Prefs)
-	u.settings.Values.Accent = design.NormalizeAccent(u.settings.Values.Accent)
 	u.settingsTab = 0
 	u.settingsQuery = ""
+	u.resetSettingsDraftValues()
+	u.captureSettingsBaseline()
+	u.showKey = false
+	u.userMenu = false
+	u.providerPageOpen = false
+	// 主区一次只显示一页:从其它整页进入时先收掉它们，应用并退出后回到对话。
+	u.memoryPage = false
+	u.pluginListPage = false
+	u.teamOverviewPage = false
+	if u.Plugins != nil {
+		u.Plugins.ClosePage()
+	}
+	u.settingsPageOpen = true
+}
+
+// resetSettingsDraftValues 把已保存的偏好重新装进所有设置草稿（form 与
+// form 外的辅助状态），不改变当前分类或搜索词，也不写盘。
+func (u *UI) resetSettingsDraftValues() {
+	// 旧偏好里可能还没有 accent；先归一化再作为表单基线，避免刚打开就被误判
+	// 为「有未保存修改」。保存时使用同一个归一化结果。
+	saved := u.App.Prefs
+	saved.Accent = design.NormalizeAccent(saved.Accent)
+	u.settings.ResetTo(saved)
 	u.idleDraft = ""
 	if m := u.App.Prefs.TurnIdleMinutes; m > 0 {
 		u.idleDraft = strconv.Itoa(m)
@@ -162,17 +201,6 @@ func (u *UI) openSettings() {
 	u.teamWatchLongDraft = optionalMinutesDraft(u.App.Prefs.TeamWatchLongMinutes)
 	u.teamWatchCooldownDraft = optionalMinutesDraft(u.App.Prefs.TeamWatchCooldownMinutes)
 	u.teamWatchMaxDraft = optionalMinutesDraft(u.App.Prefs.TeamWatchMaxPerHour)
-	u.showKey = false
-	u.userMenu = false
-	u.providerPageOpen = false
-	// 主区一次只显示一页:从其它整页进入时先收掉它们，应用并退出后回到对话。
-	u.memoryPage = false
-	u.pluginListPage = false
-	u.teamOverviewPage = false
-	if u.Plugins != nil {
-		u.Plugins.ClosePage()
-	}
-	u.settingsPageOpen = true
 }
 
 // optionalMinutesDraft 把持久化偏好转成输入草稿:0 表示跟随默认，界面留空。

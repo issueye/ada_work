@@ -62,8 +62,8 @@ func TestSettingsEnvDetectAndSave(t *testing.T) {
 		t.Fatalf("应显示检测数量提示: %q", u.envPathNotice)
 	}
 	shotSettings(t, tt, "settings-env.png")
-	if err := tt.Click("返回对话"); err != nil {
-		t.Fatalf("点返回对话失败: %v", err)
+	if err := tt.Click("保存并返回"); err != nil {
+		t.Fatalf("点保存并返回失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
@@ -161,8 +161,8 @@ func TestSettingsEnvManualEditAndPicker(t *testing.T) {
 		t.Fatalf("文件选择器没有写回路径: %+v", u.envPathRows[0])
 	}
 	u.envPathRows[0].Command = "mytool"
-	if err := tt.Click("返回对话"); err != nil {
-		t.Fatalf("点返回对话失败: %v", err)
+	if err := tt.Click("保存并返回"); err != nil {
+		t.Fatalf("点保存并返回失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
@@ -182,8 +182,8 @@ func TestSettingsEnvRejectsInvalidPath(t *testing.T) {
 	u.envPathRows = []app.EnvPath{{Command: "node", Path: "relative/node"}}
 	tt := mui.NewTester(u.Root, 980, 900)
 	tt.Frame()
-	if err := tt.Click("返回对话"); err != nil {
-		t.Fatalf("点返回对话失败: %v", err)
+	if err := tt.Click("保存并返回"); err != nil {
+		t.Fatalf("点保存并返回失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()

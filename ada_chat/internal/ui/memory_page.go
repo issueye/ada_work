@@ -159,24 +159,24 @@ func (u *UI) memoryRow(c *mui.Context, tk *theme.Tokens, rec memory.Record) {
 			}
 			mui.Spacer(c)
 			mui.Text(c, rec.UpdatedAt.Local().Format("01-02 15:04")).FontSize(fontCaption).TextColor(tk.TextTertiary)
-			if kit.ActionIcon(c, lucide.Trash2(), small("删除这条记忆")).Clicked() {
+			if kit.ActionIcon(c, lucide.Trash2(), action.ActionIconProps{Size: theme.Small, Title: "删除这条记忆", Danger: true}).Clicked() {
 				u.memDeleteID = rec.ID
 				u.memDeleteUp = true
 			}
 		})
-		mui.Text(c, rec.Text).FontSize(13).LineHeight(1.55).TextColor(tk.Text)
+		mui.Text(c, rec.Text).FontSize(fontBody).LineHeight(1.6).TextColor(tk.Text)
 	})
 }
 
 // memoryEmpty 区分「一条都没有」与「筛选没命中」。
 func (u *UI) memoryEmpty(c *mui.Context, tk *theme.Tokens) {
-	msg := "还没有任何记忆。让机器人在对话里调用 memory_write。"
+	msg := "还没有任何记忆。机器人在对话里记下的偏好、约定与长期事实会出现在这里。"
 	if strings.TrimSpace(u.memQuery) != "" || strings.TrimSpace(u.memScope) != "" {
-		msg = "没有匹配的记忆,换个关键词或清掉筛选。"
+		msg = "没有匹配的记忆，换个关键词或清掉筛选。"
 	}
 	mui.Column(c).AlignItems(mui.Center).Padding(space3XL, 48).Gap(spaceMD).Children(func() {
 		mui.Icon(c, lucide.Database()).FontSize(22).TextColor(tk.TextTertiary)
-		mui.Text(c, msg).FontSize(12).TextColor(tk.TextTertiary)
+		mui.Text(c, msg).FontSize(fontLabel).TextColor(tk.TextTertiary)
 	})
 }
 

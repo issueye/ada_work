@@ -40,8 +40,8 @@ type UI struct {
 	// focusSearch 是一次性的键盘聚焦请求：侧栏「搜索对话」现在常显，
 	// Ctrl/⌘+K 不再展开/收起它，而是在下一帧把输入焦点交给它。
 	focusSearch bool
-	// createTeamMode 是侧栏新建按钮当前选中的目标:false=添加机器人,
-	// true=新建项目组。两个创建入口合并成一个可切换的分段按钮。
+	// createTeamMode 是侧栏 FloatingButtonGroup 当前的新建目标：false=添加机器人，
+	// true=新建项目组。由工具条里的图标切换项切换，主操作按钮的文案随之变化。
 	createTeamMode bool
 	// botExpanded 记录哪些机器人的会话列表被手动展开。
 	botExpanded map[int]bool
@@ -57,17 +57,30 @@ type UI struct {
 
 	settings *form.Form[app.Prefs]
 	// settingsPageOpen 表示常规设置占用整页；它不是弹窗，打开时隐藏对话侧栏，
-	// 由标题栏的「返回对话」（或 Esc）统一应用全部配置并回到原工作区。
+	// 由标题栏的「返回对话」回到原工作区；只有确有待保存修改时才显示
+	// 「保存并返回」与「放弃更改」，Esc 在有改动时先询问，不再静默提交。
 	settingsPageOpen bool
+	// settingsAuxBaseline 是打开设置（或保存/放弃）时 form.Form 之外几组草稿的
+	// 快照：环境路径、空闲/自检/监听数值与开关。与 settings.IsDirty() 一起决定
+	// 页面是否真的存在未保存改动。
+	settingsAuxBaseline settingsAuxState
+	// settingsLeaveConfirm 是「有未保存修改时按 Esc」的确认弹窗。
+	settingsLeaveConfirm bool
 	// providerPageOpen 表示供应商管理占用主区；它与常规设置页互斥，也可被侧栏切会话关掉。
 	providerPageOpen bool
 	// providerQuery 是供应商页左栏「搜索供应商」的当前关键词；空串显示全部。
-	providerQuery    string
-	providerTab      int
-	providerList     []app.Provider
-	providerIdx      int
-	providerActive   string
-	providerErr      string
+	providerQuery  string
+	providerTab    int
+	providerList   []app.Provider
+	providerIdx    int
+	providerActive string
+	providerErr    string
+	// providerEditor 是添加/修改供应商的基本信息弹窗；providerEdit<0 表示新增，
+	// 否则为草稿列表下标。弹窗只写 providerDraft，确认成功后才更新草稿列表。
+	providerEditor   bool
+	providerEdit     int
+	providerDraft    app.Provider
+	providerDraftErr string
 	modelEditor      bool
 	modelEdit        int
 	modelID          string
@@ -248,6 +261,8 @@ type UI struct {
 	capsOpen bool
 	// capsTab 是能力抽屉里选中的标签页：0 工具、1 技能、2 插件。
 	capsTab int
+	// capsQuery 是能力抽屉的即时筛选词；不改变条目本身，只收窄当前视图。
+	capsQuery string
 	// capsDetail 是能力抽屉当前打开的工具/技能/插件明细键；空串表示显示能力列表。
 	capsDetail string
 
@@ -436,6 +451,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.botDeleteDialog(c)
 		u.skillDialog(c)
 		u.skillAuditDialog(c)
+		u.settingsLeaveDialog(c)
 		u.logsDialog(c)
 		u.approvalDialog(c)
 		u.flushDeferredDialog(c)
@@ -452,7 +468,9 @@ func (u *UI) Root(c *mui.Context) {
 		u.imagePreview(c, tk)
 		// 提示统一交给 Onevra Toasts 绘制;feedback.ShowToast 仍走 MyGo 的
 		// 同一队列,因此调用点不用关心外观。
-		components.Toasts(c, components.ToastOptions{Placement: components.ToastBottomEnd})
+		// 提示在窗口顶部居中浮现（与标题栏同高的轻量浮层）：不压住输入卡底部
+		// 的发送区与缓存/上下文状态栏，也不遮挡页签行等高频操作区。
+		components.Toasts(c, components.ToastOptions{Placement: components.ToastTop})
 	})
 }
 

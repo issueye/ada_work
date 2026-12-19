@@ -128,6 +128,21 @@ func fallbackBotAvatar(c *mui.Context, tk *theme.Tokens, size float32) {
 	tintedBotAvatar(c, lucide.Bot(), tk.Primary, size)
 }
 
+// hasUngroupedSection 报告侧栏是否会画出「未分组」标题：只有同时存在项目组
+// 与至少一个组外机器人时才需要这段标题。全局「全部收起」跟随最下面的分组
+// 标题，因此没有「未分组」时放在「项目组」标题右侧，有它时移到它右侧。
+func (u *UI) hasUngroupedSection() bool {
+	if len(u.App.Teams) == 0 {
+		return false
+	}
+	for _, b := range u.App.Bots {
+		if b != nil && u.App.TeamOfBot(b.ID) == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // botSection 列出没有进项目组的机器人；组员由项目组那边画在组下面。
 // 没有这样的机器人时整段不占位置。
 func (u *UI) botSection(c *mui.Context) {
@@ -149,7 +164,7 @@ func (u *UI) botSection(c *mui.Context) {
 		// 有项目组时,这批是「没进组」的:给一行小标题,用户才不会把它们
 		// 当成上面某个项目组的组员。
 		if len(free) > 0 && len(u.App.Teams) > 0 {
-			u.sectionLabel(c, "未分组")
+			u.sectionLabel(c, tk, "未分组", true)
 		}
 		for _, b := range free {
 			u.botRow(c, tk, b, active == b.ID, 0)
@@ -159,10 +174,15 @@ func (u *UI) botSection(c *mui.Context) {
 	})
 }
 
-// sectionLabel 是侧栏的分组小标题,与「项目组」用同一套字级与边距。
-func (u *UI) sectionLabel(c *mui.Context, label string) {
-	mui.Row(c).Padding(space10, spaceLG, spaceXS, spaceLG).Children(func() {
+// sectionLabel 是侧栏的分组小标题，与「项目组」用同一套字级与边距。
+// collapse=true 时把全局「全部收起」贴在标题行右侧。
+func (u *UI) sectionLabel(c *mui.Context, tk *theme.Tokens, label string, collapse bool) {
+	mui.Row(c).FillWidth().Padding(space10, spaceLG, spaceXS, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 		kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
+		if collapse {
+			mui.Spacer(c)
+			u.sidebarIconButton(c, tk, lucide.ListCollapse(), "全部收起", false, u.collapseAllSidebar)
+		}
 	})
 }
 
@@ -855,9 +875,16 @@ func (u *UI) botDialog(c *mui.Context) {
 // 同一 formDialogWidth，跟项目组的新建/编辑弹窗是一套视觉语言。
 func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 	mui.Column(c).Gap(space10).Children(func() {
-		// 三页共用同一高度，切页时弹窗不跳。提示词页只有一个输入框，不让外层
-		// Scroll 再包它（文本域自己滚动），其余页由 Scroll 承载。
-		mui.Row(c).AlignItems(mui.Stretch).Height(560).Gap(0).Children(func() {
+		// 弹窗高度跟随当前页的真实信息量：基本页给足空间，让末尾的图标选择器也
+		// 在首屏可见；提示词与环境变量页不再保留半屏空白。内容超出仍由右侧
+		// Scroll 承载，标题栏与底部动作固定。
+		height := float32(620)
+		if u.botTab == 1 {
+			height = 360
+		} else if u.botTab == 2 {
+			height = 300
+		}
+		mui.Row(c).AlignItems(mui.Stretch).Height(height).Gap(0).Children(func() {
 			mui.Column(c).Width(settingsNavWidth).Shrink(0).Padding(0, space2XL, 0, 0).Children(func() {
 				u.botTabs(c)
 			})
@@ -944,10 +971,10 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			if u.botErr != "" {
 				mui.Text(c, u.botErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
 			}
-			settingsFieldRowSized(c, "模型", "只对这个机器人生效；换模型会在它下次启动时重新装配", false, spaceXL, func() {
+			settingsFieldRowSized(c, "模型", "仅对本机器人生效；换模型后下次启动时重新装配", false, spaceXL, func() {
 				u.botModelPicker(c, tk)
 			})
-			settingsFieldRowSized(c, "思考等级", "只对这个机器人生效；决定模型在回答前花多少时间思考。"+u.botThinkingHint(d), false, spaceXL, func() {
+			settingsFieldRowSized(c, "思考等级", "仅对本机器人生效；决定回答前的思考时间。"+u.botThinkingHint(d), false, spaceXL, func() {
 				u.botThinkingPicker(c, tk)
 			})
 			if u.botTeamID != 0 {
@@ -982,14 +1009,14 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			if u.botTeamID != 0 && u.botDirErr != "" {
 				mui.Text(c, u.botDirErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
 			}
-			settingsFieldRowSized(c, "权限", "决定它能改哪些文件、能不能执行命令；改档位会重启它的进程。当前："+permissionDesc(d.Permission)+"。", false, spaceXL, func() {
+			settingsFieldRowSized(c, "权限", "决定它能改哪些文件、能不能执行命令；改档位会重启进程。当前："+permissionDesc(d.Permission)+"。", false, spaceXL, func() {
 				u.botPermissionPicker(c, tk)
 			})
 			// 只有「添加」能选项目组：编辑时不提供，因为成员身份由团队页管
 			// （已有 AddTeamMember/RemoveTeamMember），在这里改会让两处入口互相打架。
 			// 从团队页「创建组员」进来时 botTeamID 已定，也不再给选择。
 			if u.botEditID == 0 && u.botTeamID == 0 && len(u.App.Teams) > 0 {
-				settingsFieldRowSized(c, "项目组", "加入后它的进程在项目组基准工作区里启动；组里还没有 leader 时它成为 leader", false, spaceXL, func() {
+				settingsFieldRowSized(c, "项目组", "加入后在项目组基准工作区启动；暂无 leader 时自动成为 leader", false, spaceXL, func() {
 					u.botTeamPicker(c)
 				})
 			}
@@ -1131,10 +1158,10 @@ func (u *UI) botThinkingHint(d *app.Bot) string {
 	if def := u.App.ModelThinking(d); def != "" {
 		desc += "（" + def + "）"
 	} else {
-		desc += "（模型未配置思考等级）"
+		desc += "（未配置）"
 	}
 	if d.Thinking != "" {
-		desc = "发送 reasoning_effort=" + d.Thinking
+		desc = "当前使用「" + d.Thinking + "」"
 	}
 	return desc + "。"
 }
@@ -1145,9 +1172,9 @@ var botPermissionOptions = []struct {
 	value, label, desc string
 	icon               func() *mui.SVG
 }{
-	{app.PermissionReadOnly, "仅可查看", "可以读文件与搜索；不能写文件，执行命令的工具会停用", lucide.Eye},
-	{app.PermissionWorkspace, "工作区修改", "只能改工作目录与其中的 .ada_tmp（文件工具用 /tmp）；命令沿用 preset 的判定", lucide.PenLine},
-	{app.PermissionFull, "完全权限", "文件、命令与网络全开；以当前用户身份运行，只建议给可信任务", lucide.ShieldAlert},
+	{app.PermissionReadOnly, "仅可查看", "可读文件与搜索；不能写文件，命令工具停用", lucide.Eye},
+	{app.PermissionWorkspace, "工作区修改", "仅可改工作目录及 .ada_tmp，命令沿用 preset", lucide.PenLine},
+	{app.PermissionFull, "完全权限", "文件、命令与网络全开；仅建议用于可信任务", lucide.ShieldAlert},
 }
 
 // permissionDesc 给出档位的一句话说明;空值按工作区修改。

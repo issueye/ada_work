@@ -83,7 +83,7 @@ func TestAccentSelectionAppliesAndPersists(t *testing.T) {
 		t.Fatalf("点选靛蓝失败: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("返回对话"); err != nil {
+	if err := tt.Click("保存并返回"); err != nil {
 		t.Fatalf("保存设置失败: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)

@@ -9,10 +9,10 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
@@ -188,11 +188,11 @@ func (u *UI) composerImages(c *mui.Context, tk *theme.Tokens) {
 								mui.Icon(c, lucide.ImageOff()).FontSize(18).TextColor(tk.TextTertiary)
 							})
 						}
-						// 移除按钮浮在右上角;命中区 20×20,不挡缩略图主体。
+						// 移除按钮浮在右上角;这是宿主「紧凑命中区扩到 32」的明确例外:
+						// 缩略图只有 64×64，32px 热区会盖住中心并截走「点图预览」。
+						// 保留 Onevra 原生紧凑 20×20，贴着上/右边缘，不挡缩略图主体。
 						mui.Box(c).Absolute().Top(2).Right(2).Children(func() {
-							if kit.ActionIcon(c, lucide.X(), action.ActionIconProps{
-								Size: theme.Small, Title: "移除图片",
-							}).Clicked() {
+							if components.IconButton(c, lucide.X(), "移除图片", components.IconButtonCompact).Clicked() {
 								remove = i
 							}
 						})

@@ -11,6 +11,8 @@ import (
 	ltheme "github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/oneo-me/onevra/source/components"
 	lucide "github.com/oneo-me/onevra/source/icons/lucide"
+
+	"ada_chat/internal/design"
 )
 
 // Input 创建 Onevra 单行输入框。默认 Onevra 表面已覆盖 Outlined 语义;
@@ -28,9 +30,25 @@ func Input(c *mui.Context, value *string, p field.InputProps) mui.Element {
 		}
 	case field.InputBorderless:
 		e.Background(mui.Transparent).Border(1, mui.Transparent)
+		return e
+	default:
+		// 暖白底上的输入框不再只靠 1.1:1 的色差辨认；不透明容器底配合
+		// ControlBorder ≥3:1，同时让占位符颜色在纯净底上达到 4.5:1。
+		if tk != nil {
+			e.Background(tk.BgContainer)
+		}
 	}
-	if p.Invalid && tk != nil {
-		e.Border(1, tk.Error)
+	if tk != nil {
+		switch {
+		case p.Invalid:
+			e.Border(1, tk.Error)
+		case e.Focused():
+			// Onevra 已按主色绘制聚焦描边。
+		case e.Hovered():
+			e.Border(1, design.ControlBorderHover(tk))
+		default:
+			e.Border(1, design.ControlBorder(tk))
+		}
 	}
 	return e
 }
@@ -58,9 +76,22 @@ func TextArea(c *mui.Context, value *string, p field.TextAreaProps) mui.Element 
 		}
 	case field.InputBorderless:
 		e.Background(mui.Transparent).Border(1, mui.Transparent)
+		return e
+	default:
+		if tk != nil {
+			e.Background(tk.BgContainer)
+		}
 	}
-	if p.Invalid && tk != nil {
-		e.Border(1, tk.Error)
+	if tk != nil {
+		switch {
+		case p.Invalid:
+			e.Border(1, tk.Error)
+		case e.Focused():
+		case e.Hovered():
+			e.Border(1, design.ControlBorderHover(tk))
+		default:
+			e.Border(1, design.ControlBorder(tk))
+		}
 	}
 	return e
 }

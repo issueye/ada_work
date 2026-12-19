@@ -18,6 +18,7 @@ import (
 	"github.com/issueye/ada_t/plugin"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
@@ -47,9 +48,8 @@ func (u *UI) capsToggle(c *mui.Context, tk *theme.Tokens) {
 	}
 	u.sidebarIconButton(c, tk, icon, label, u.capsOpen, func() {
 		u.capsOpen = !u.capsOpen
-		if u.capsOpen {
-			u.capsDetail = ""
-		}
+		u.capsDetail = ""
+		u.capsQuery = ""
 	})
 }
 
@@ -60,6 +60,17 @@ func (u *UI) capsDrawer(c *mui.Context) {
 	}
 	tk := theme.TokensOf(c)
 	mui.Overlay(c, func() {
+		// 右侧抽屉是盖在主内容上的临时侧页：用一层轻柔暖色遮罩明确「底层已
+		// 暂时让位」，点击遮罩即可收起。没有遮罩时，被面板切掉半句的正文会
+		// 与抽屉争抢注意，看起来像布局被裁坏。
+		scrim := mui.Box(c).Absolute().Top(TitleBarHeight).Left(0).Right(0).Bottom(0).
+			Background(tk.BgMask.Alpha(0.60))
+		if scrim.Clicked() {
+			u.capsOpen = false
+			u.capsDetail = ""
+			u.capsQuery = ""
+			c.Invalidate()
+		}
 		// 抽屉从窗口标题栏下方就开始,和右侧主区页同高,不再等对话标题栏让出高度。
 		// 打开时盖住对话标题栏右侧的能力开关;抽屉自己的「收起能力栏」按钮在页头右侧。
 		panel := mui.Box(c).Absolute().Top(TitleBarHeight).Right(0).Bottom(0).
@@ -72,6 +83,7 @@ func (u *UI) capsDrawer(c *mui.Context) {
 		if panel.OverlayShortcut(0, mui.KeyEscape) {
 			u.capsOpen = false
 			u.capsDetail = ""
+			u.capsQuery = ""
 			c.Invalidate()
 			return
 		}
@@ -101,6 +113,7 @@ func (u *UI) capsDrawerHeader(c *mui.Context, tk *theme.Tokens) {
 		if kit.ActionIcon(c, lucide.X(), small("收起能力栏")).Clicked() {
 			u.capsOpen = false
 			u.capsDetail = ""
+			u.capsQuery = ""
 			c.Invalidate()
 		}
 	})
@@ -178,13 +191,47 @@ func (u *UI) capsSections(c *mui.Context, tk *theme.Tokens) {
 		icons = append(icons, tab.icon)
 	}
 	onevraPageTabs(c, &u.capsTab, "能力分类", icons, labels)
+	// 85 个工具 / 53 个组件时只靠滚动查找成本太高；搜索常显在页签下方，
+	// 按名称、说明、标识符即时过滤当前类目，不改变机器人真实能力。
+	kit.Input(c, &u.capsQuery, field.InputProps{
+		Placeholder: "搜索名称、用途或标识符", Prefix: lucide.Search(),
+	}).Label("搜索能力").FillWidth()
 	u.capsTabContent(c, tk, tabs[u.capsTab])
+}
+
+// filterCapItems 返回与全部关键词（不区分大小写）匹配的能力项；空查询返回
+// 原列表。匹配范围包含名称、说明与明细键，便于用工具 ID 或人话用途查找。
+func filterCapItems(items []capItem, query string) []capItem {
+	terms := strings.Fields(strings.ToLower(strings.TrimSpace(query)))
+	if len(terms) == 0 {
+		return items
+	}
+	out := make([]capItem, 0, len(items))
+	for _, it := range items {
+		haystack := strings.ToLower(strings.Join([]string{it.Name, it.Desc, it.DetailKey, it.SkillID, it.SkillScope}, " "))
+		matched := true
+		for _, term := range terms {
+			if !strings.Contains(haystack, term) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 // capsTabContent 画当前标签页：数量与说明、空态提示，或这一类的条目列表。
 func (u *UI) capsTabContent(c *mui.Context, tk *theme.Tokens, tab capsTabSpec) {
+	items := filterCapItems(tab.items, u.capsQuery)
+	searching := strings.TrimSpace(u.capsQuery) != ""
 	mui.Row(c).AlignItems(mui.Center).Gap(spaceSM).Children(func() {
 		count := capsCountText(tab.count)
+		if searching && tab.count >= 0 {
+			count = strconv.Itoa(len(items)) + " / " + strconv.Itoa(tab.count)
+		}
 		if tab.count >= 0 {
 			count += " 个"
 		}
@@ -197,11 +244,13 @@ func (u *UI) capsTabContent(c *mui.Context, tk *theme.Tokens, tab capsTabSpec) {
 	case tab.count < 0:
 		// 没报告就是未知:说明为什么未知,而不是假装 0。
 		u.capsNote(c, tk, "机器人没报告能力:它没启动,或者对端不是 ada。")
-	case len(tab.items) == 0:
+	case searching && len(items) == 0:
+		u.capsNote(c, tk, "没有匹配的能力。试试更短的名称、用途关键词，或清空搜索查看全部。")
+	case len(items) == 0:
 		u.capsNote(c, tk, tab.empty)
 	default:
 		mui.Column(c).Gap(spaceLG).Padding(0, spaceXS, spaceMD, 0).Children(func() {
-			for _, it := range tab.items {
+			for _, it := range items {
 				u.capsItem(c, tk, it)
 			}
 		})
@@ -225,9 +274,9 @@ type capItem struct {
 func (u *UI) capsItem(c *mui.Context, tk *theme.Tokens, it capItem) {
 	mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Gap(spaceXS).Grow(1).MinWidth(0).Children(func() {
-			mui.Text(c, it.Name).FontSize(12).TextColor(tk.Text).SingleLine()
+			mui.Text(c, it.Name).FontSize(fontLabel).FontWeight(500).TextColor(tk.Text).SingleLine()
 			if it.Desc != "" {
-				kit.Text(c, it.Desc, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 2})
+				kit.Text(c, it.Desc, display.TextProps{Type: display.TextSecondary, FontSize: fontLabel, Rows: 2}).LineHeight(1.45)
 			}
 		})
 		if it.SkillID != "" && it.HasMeta {

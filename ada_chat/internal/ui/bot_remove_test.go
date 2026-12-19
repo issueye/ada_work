@@ -44,12 +44,12 @@ func TestBotContextMenuRemove(t *testing.T) {
 	if len(a.Sessions) != 0 {
 		t.Fatalf("确认后它名下的对话应一起移除,实际还剩 %d 条", len(a.Sessions))
 	}
-	// 一条会话都不剩:对话区回到空工作台,侧栏也不再有机器人分组。
+	// 一条会话都不剩:对话区回到空工作台,侧栏也不再有机器人行。
 	if _, ok := tt.Find("还没有对话"); !ok {
 		t.Fatalf("移除后对话区应显示空工作台")
 	}
 
-	// 撤销:机器人与其会话一起回来,侧栏重新出现机器人分组。
+	// 撤销:机器人与其会话一起回来,侧栏重新出现机器人行。
 	if _, ok := tt.Find("撤销"); !ok {
 		t.Fatalf("移除提示里应带撤销")
 	} else if err := tt.Click("撤销"); err != nil {
@@ -63,7 +63,7 @@ func TestBotContextMenuRemove(t *testing.T) {
 	if len(a.Sessions) != 1 || a.Sessions[0].BotID != 2 {
 		t.Fatalf("撤销后它名下的对话应回来")
 	}
-	if _, ok := tt.Find("机器人"); !ok {
-		t.Fatalf("撤销后侧栏应重新出现机器人分组")
+	if _, ok := tt.AccessByRole(mui.RoleButton, "小助手"); !ok {
+		t.Fatalf("撤销后侧栏应重新出现机器人行: %v", tt.AccessAll())
 	}
 }

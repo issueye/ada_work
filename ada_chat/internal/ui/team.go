@@ -28,9 +28,9 @@ func (u *UI) teamSection(c *mui.Context) {
 		return
 	}
 	mui.Column(c).Gap(spaceXS).Children(func() {
-		mui.Row(c).Padding(space10, spaceLG, spaceXS, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-			kit.Text(c, "项目组", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
-		})
+		// 有「未分组」段时全局收起跟着更下面的那个标题；否则留在「项目组」
+		// 标题右侧，保证列表区始终只有一个「全部收起」入口。
+		u.sectionLabel(c, tk, "项目组", !u.hasUngroupedSection())
 		active := 0
 		if s := u.App.Current(); s != nil {
 			active = s.TeamID
@@ -761,24 +761,24 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 		if len(info.Records) == 0 {
 			emptyState(c, emptyStateProps{
 				Icon: lucide.MessageSquare(), Title: "团队记忆还是空的",
-				Description: "让 leader/成员用 team_memory_add 写入项目决策、约定和接口事实。",
+				Description: "项目经理或成员在协作中记下的项目决策、约定与接口事实，会整理并展示在这里。",
 			})
 			return
 		}
-		mui.Text(c, "共 "+strconv.Itoa(info.Count)+" 条；这里展示最近 100 条").FontSize(fontCaption).TextColor(tk.TextSecondary)
+		mui.Text(c, "共 "+strconv.Itoa(info.Count)+" 条 · 显示最近 100 条").FontSize(fontCaption).TextColor(tk.TextSecondary)
 		draw := func() {
 			mui.Column(c).Gap(spaceMD).Children(func() {
 				for _, r := range info.Records {
-					mui.Column(c).Gap(spaceXS).Padding(spaceLG, space10).Radius(tk.BorderRadiusSM).
+					mui.Column(c).Gap(spaceLG).Padding(spaceXL, space2XL).Radius(tk.BorderRadiusLG).
 						Background(tk.BgContainer).Border(1, tk.BorderSecondary).Children(func() {
 						line := r.Text
 						if r.Pinned {
 							line = "[固定] " + line
 						}
-						mui.Text(c, line).FontSize(12).TextColor(tk.Text)
+						mui.Text(c, line).FontSize(fontLabel).LineHeight(1.6).TextColor(tk.Text)
 						meta := "#" + r.ID + " · " + r.BotName
 						if len(r.Tags) > 0 {
-							meta += " · " + strings.Join(r.Tags, ", ")
+							meta += " · " + strings.Join(r.Tags, " · ")
 						}
 						mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 							mui.Text(c, meta).FontSize(fontCaption).TextColor(tk.TextTertiary).Grow(1).Basis(0).MinWidth(0)

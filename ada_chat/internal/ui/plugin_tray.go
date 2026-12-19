@@ -39,7 +39,9 @@ type pluginTrayState struct {
 }
 
 const (
-	pluginTrayWidth     = 296
+	// 托盘只比默认侧栏略宽，三列 72px 图标栅格仍完整容纳；不再大幅压到
+	// 主工作区。它仍是叠加层，配合遮罩明确暂时让底层内容退后。
+	pluginTrayWidth     = 260
 	pluginTrayTileWidth = 72
 )
 
@@ -58,6 +60,15 @@ func (u *UI) pluginTray(c *mui.Context, tk *theme.Tokens) {
 
 	gone := false
 	mui.Overlay(c, func() {
+		// 遮罩随抽屉进出淡入淡出；点击空白让底层退出，而不是看似还能操作被
+		// 截断的半个标题/输入框。
+		scrim := mui.Box(c).Absolute().Top(TitleBarHeight).Left(0).Right(0).Bottom(0).
+			Background(tk.BgMask)
+		scrim.Opacity(0)
+		if scrim.Clicked() {
+			u.pluginTrayUp = false
+			c.Invalidate()
+		}
 		panel := mui.Box(c).Absolute().Top(TitleBarHeight).Left(0).Bottom(0).
 			Width(pluginTrayWidth).
 			Background(tk.BgElevated).TextColor(tk.Text).FontSize(tk.FontSize)
@@ -77,6 +88,7 @@ func (u *UI) pluginTray(c *mui.Context, tk *theme.Tokens) {
 		}
 		shown := panel.AnimateTo("shown", target, anim)
 		panel.TranslatePercent(-100*(1-shown), 0)
+		scrim.Opacity(shown * 0.66)
 		if panel.OverlayShortcut(0, mui.KeyEscape) {
 			u.pluginTrayUp = false
 			c.Invalidate()
@@ -158,7 +170,7 @@ func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.Plugin
 						// 插件图标与用户/机器人头像同一语言:主色淡底 + 语义线形图标。
 						tonedIcon(c, tk, pluginGlyph(p.ID, p.Name), 40)
 						mui.Text(c, p.Name).FontSize(fontCaption).TextColor(tk.TextSecondary).
-							SingleLine().MaxWidth(pluginTrayTileWidth - 4)
+							MaxLines(2).LineHeight(1.2).MaxWidth(pluginTrayTileWidth - 4)
 					})
 					kit.Tooltip(c, tile, trayTooltip(p), overlay.TooltipProps{})
 					if tile.Clicked() {

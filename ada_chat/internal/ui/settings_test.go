@@ -193,13 +193,16 @@ func TestGeneralSettingsIsPage(t *testing.T) {
 		t.Fatalf("切回个人资料失败: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("返回对话"); err != nil {
-		t.Fatalf("点返回对话失败: %v", err)
+	if err := tt.Click("保存并返回"); err != nil {
+		t.Fatalf("点保存并返回失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if a.Prefs.Theme != "light" {
 		t.Fatalf("点返回对话后应生效全部配置（含其它分类的草稿），Prefs.Theme = %q", a.Prefs.Theme)
+	}
+	if !tt.HasText("设置已保存") {
+		t.Fatalf("确有修改并保存成功后应显示「设置已保存」: %v", tt.Texts())
 	}
 	if _, ok := tt.Find("显示名称"); ok {
 		t.Fatal("点返回对话后不应继续显示设置内容")
@@ -218,9 +221,106 @@ func TestGeneralSettingsIsPage(t *testing.T) {
 	}
 }
 
-// TestSettingsEscapeAppliesAll 守住无搜索词时 Esc 等价于标题栏「返回对话」：
-// 应用草稿后退出，而不是静默丢弃改动；搜索框有词时仍先清词。
-func TestSettingsEscapeAppliesAll(t *testing.T) {
+// TestSettingsCleanExitDoesNotPromptSaved 守住「只打开看看再返回」：按钮仍是
+// 中性的「返回对话」，不出现放弃/保存动作，也不弹出「设置已保存」的假反馈。
+func TestSettingsCleanExitDoesNotPromptSaved(t *testing.T) {
+	a := baseApp(t)
+	a.Prefs.Theme = "light"
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 780)
+	tt.Frame()
+	openSettingsForTest(t, tt)
+	if _, ok := tt.AccessByRole(mui.RoleButton, "返回对话"); !ok {
+		t.Fatal("干净设置页应显示「返回对话」")
+	}
+	for _, absent := range []string{"保存并返回", "放弃更改"} {
+		if _, ok := tt.AccessByRole(mui.RoleButton, absent); ok {
+			t.Fatalf("干净设置页不应显示 %q", absent)
+		}
+	}
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("干净返回失败: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("你好") {
+		t.Fatal("干净返回后应回到原对话")
+	}
+	if tt.HasText("设置已保存") {
+		t.Fatal("没有修改不应弹出「设置已保存」")
+	}
+	if a.Prefs.Theme != "light" {
+		t.Fatalf("干净返回不应改写偏好: %q", a.Prefs.Theme)
+	}
+}
+
+// TestSettingsDirtyDiscardRestoresSaved 守住「放弃更改」：确认前保留草稿，
+// 确认后恢复上次保存值并退出，不把临时的主题/名称改动写进 Prefs。
+func TestSettingsDirtyDiscardRestoresSaved(t *testing.T) {
+	a := baseApp(t)
+	a.Prefs.Theme = "light"
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 780)
+	tt.Frame()
+	openSettingsForTest(t, tt)
+	if err := tt.Click("外观与输入"); err != nil {
+		t.Fatalf("切换外观与输入失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("深色"); err != nil {
+		t.Fatalf("选择深色失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.AccessByRole(mui.RoleButton, "保存并返回"); !ok {
+		t.Fatal("有修改后主操作应变为「保存并返回」")
+	}
+	if _, ok := tt.AccessByRole(mui.RoleButton, "返回对话"); ok {
+		t.Fatal("有修改后不应继续显示会让人误以为只是离开的「返回对话」")
+	}
+	if err := tt.Click("放弃更改"); err != nil {
+		t.Fatalf("点放弃更改失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("放弃未保存的更改？") {
+		t.Fatal("点放弃更改应先确认")
+	}
+	if err := tt.Click("继续编辑"); err != nil {
+		t.Fatalf("点继续编辑失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(mui.RoleButton, "保存并返回"); !ok {
+		t.Fatal("继续编辑应保留草稿与「保存并返回」")
+	}
+	if a.Prefs.Theme != "light" {
+		t.Fatalf("确认放弃之前不应改偏好: %q", a.Prefs.Theme)
+	}
+	if err := tt.Click("放弃更改"); err != nil {
+		t.Fatalf("再次点放弃更改失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("放弃更改"); err != nil {
+		t.Fatalf("确认放弃更改失败: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.Theme != "light" {
+		t.Fatalf("放弃后不应写入草稿: %q", a.Prefs.Theme)
+	}
+	if tt.HasText("设置已保存") {
+		t.Fatal("放弃更改不应提示已保存")
+	}
+	if !tt.HasText("你好") {
+		t.Fatal("放弃后应回到原对话")
+	}
+}
+
+// TestSettingsEscapeAsksBeforeDiscard 守住有未保存修改时 Esc 不再静默提交：
+// 先弹确认；继续编辑保留草稿与设置页，确认放弃则恢复已保存值并退出。
+// 搜索框有词时仍先清词（见 TestSettingsSearch）。
+func TestSettingsEscapeAsksBeforeDiscard(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Theme = "dark"
 	u := ui.New(a)
@@ -241,14 +341,37 @@ func TestSettingsEscapeAppliesAll(t *testing.T) {
 	tt.Key(0, mui.KeyEscape)
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if a.Prefs.Theme != "light" {
-		t.Fatalf("Esc 应用并退出后 Prefs.Theme = %q, want light", a.Prefs.Theme)
+	if !tt.HasText("放弃未保存的更改？") {
+		t.Fatal("有未保存修改时按 Esc 应先询问是否放弃")
 	}
-	if _, ok := tt.Find("显示名称"); ok {
-		t.Fatal("Esc 应用成功后应退出设置页")
+	if a.Prefs.Theme != "dark" {
+		t.Fatalf("确认之前不能提交或丢弃草稿: Prefs.Theme = %q", a.Prefs.Theme)
+	}
+	if err := tt.Click("继续编辑"); err != nil {
+		t.Fatalf("点继续编辑失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("深浅色") || !tt.HasText("保存并返回") {
+		t.Fatal("继续编辑后应保留设置页、草稿与「保存并返回」")
+	}
+	if a.Prefs.Theme != "dark" {
+		t.Fatalf("继续编辑后不应提交草稿: %q", a.Prefs.Theme)
+	}
+	// 再次按 Esc 并明确放弃：草稿丢弃、不写盘，干净退出到原对话。
+	tt.Key(0, mui.KeyEscape)
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("放弃更改"); err != nil {
+		t.Fatalf("点放弃更改失败: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if a.Prefs.Theme != "dark" {
+		t.Fatalf("放弃更改不应写入草稿: Prefs.Theme = %q", a.Prefs.Theme)
 	}
 	if _, ok := tt.Find("你好"); !ok {
-		t.Fatal("Esc 应用并退出后应恢复原对话与侧栏")
+		t.Fatal("放弃更改后应恢复原对话与侧栏")
 	}
 }
 

@@ -9,11 +9,13 @@ package ui
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
+	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/form"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
@@ -46,6 +48,64 @@ const settingsNavWidth float32 = 176
 // settingsWideWidth 是设置整页切到窄屏分类选择器的断点。设置页打开时对话侧栏
 // 隐藏，Narrow 直接按整窗宽度判断。
 const settingsWideWidth float32 = 620
+
+// settingsAuxState 是 form.Form 之外、由设置页单独维护的草稿。它们与表单值
+// 一起决定「返回」究竟是普通离开还是需要保存。Providers/ActiveProvider 等
+// 由供应商页单独维护的字段不在 form 草稿里，因此不会造成假 dirty。
+type settingsAuxState struct {
+	IdleDraft           string
+	EnvPaths            []app.EnvPath
+	SkillAuditOn        bool
+	SkillAuditPolishOn  bool
+	SkillAuditHours     string
+	TeamWatchOn         bool
+	TeamWatchIdle       string
+	TeamWatchLong       string
+	TeamWatchCooldown   string
+	TeamWatchMaxPerHour string
+}
+
+// currentSettingsAux 取当前辅助草稿的副本；EnvPaths 必须复制切片，基线才能
+// 在用户增删环境项时保持不变。
+func (u *UI) currentSettingsAux() settingsAuxState {
+	return settingsAuxState{
+		IdleDraft:           u.idleDraft,
+		EnvPaths:            append([]app.EnvPath(nil), u.envPathRows...),
+		SkillAuditOn:        u.skillAuditOnDraft,
+		SkillAuditPolishOn:  u.skillAuditPolishOnDraft,
+		SkillAuditHours:     u.skillAuditHoursDraft,
+		TeamWatchOn:         u.teamWatchOnDraft,
+		TeamWatchIdle:       u.teamWatchIdleDraft,
+		TeamWatchLong:       u.teamWatchLongDraft,
+		TeamWatchCooldown:   u.teamWatchCooldownDraft,
+		TeamWatchMaxPerHour: u.teamWatchMaxDraft,
+	}
+}
+
+// captureSettingsBaseline 在打开、成功保存或放弃修改后记录干净基线。
+func (u *UI) captureSettingsBaseline() {
+	u.settingsAuxBaseline = u.currentSettingsAux()
+}
+
+// settingsDirty 报告设置页是否存在任何尚未落盘的改动：既包括 form.Form
+// 绑定的主题、名称、开关等，也包括环境路径、超时与监听数值等独立草稿。
+func (u *UI) settingsDirty() bool {
+	if u.settings == nil {
+		return false
+	}
+	return u.settings.IsDirty() || !reflect.DeepEqual(u.currentSettingsAux(), u.settingsAuxBaseline)
+}
+
+// discardSettingsDraft 把全部草稿恢复到上次保存的偏好，但不离开设置页，
+// 让用户可以对照干净状态继续修改。导航分类与搜索词保持不动。
+func (u *UI) discardSettingsDraft(c *mui.Context) {
+	u.resetSettingsDraftValues()
+	u.captureSettingsBaseline()
+	u.settingsLeaveConfirm = false
+	if c != nil {
+		c.Invalidate()
+	}
+}
 
 // settingsCategoryID 把宿主内部的大项常量映射为 Onevra Settings 的稳定分类 ID。
 func settingsCategoryID(tab int) string {
@@ -102,18 +162,45 @@ func settingsTabOfCategory(id string) (int, bool) {
 // 右栏当前分类标题、可滚动内容与窄屏分类选择器)。标题栏只保留一个「返回对话」，
 // 点击它才统一校验并应用全部草稿；Esc 在无搜索词时走同一个应用并返回的入口。
 func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
-	// 页内搜索有词时 Esc 先清词;没有词时与「返回对话」一样应用全部配置并退出。
-	if c.Shortcut(0, mui.KeyEscape) {
+	// 页内搜索有词时 Esc 先清词；干净状态直接返回；有未保存修改时先确认，
+	// 不再让 Esc 静默提交草稿。
+	if !u.settingsLeaveConfirm && c.Shortcut(0, mui.KeyEscape) {
 		if strings.TrimSpace(u.settingsQuery) != "" {
 			u.settingsQuery = ""
 			c.Invalidate()
 			return
 		}
-		u.savePrefs(c)
+		if u.settingsDirty() {
+			u.settingsLeaveConfirm = true
+			c.Invalidate()
+			return
+		}
+		u.settingsPageOpen = false
 		c.Invalidate()
 		return
 	}
 	u.generalPane(c, tk)
+}
+
+// settingsLeaveDialog 是「有未保存修改时离开」的确认框。返回键本身已是
+// 「保存并返回」；只有点「放弃更改」或按 Esc 才会来到这里，避免静默丢失或
+// 静默提交。选择继续编辑时全部草稿保持原样。
+func (u *UI) settingsLeaveDialog(c *mui.Context) {
+	if !u.settingsPageOpen || !u.settingsLeaveConfirm {
+		return
+	}
+	ok := kit.Modal(c, &u.settingsLeaveConfirm, feedback.ModalProps{
+		Title: "放弃未保存的更改？", Width: 440,
+		OkText: "放弃更改", CancelText: "继续编辑",
+	}, func() {
+		tk := theme.TokensOf(c)
+		mui.Text(c, "当前设置还没有保存。放弃后，本次在各分类里做的修改都会丢失，并恢复为上次保存的设置。").
+			FontSize(fontLabel).LineHeight(1.55).TextColor(tk.TextSecondary)
+	})
+	if ok {
+		u.discardSettingsDraft(c)
+		u.settingsPageOpen = false
+	}
 }
 
 // settingsFieldControl 将单个控件注册到既有表单校验中,但不重复生成 Onevra
@@ -229,7 +316,7 @@ func (u *UI) settingsProfileGroups(f *form.Form[app.Prefs]) []components.Setting
 			settingsFieldControl(c, f, "name", f.Values.Name, func() {
 				kit.Input(c, &f.Values.Name, field.InputProps{
 					Variant: field.InputOutlined, Placeholder: "你的名字",
-				}).Label("显示名称").FillWidth()
+				}).Label("显示名称").Width(360)
 			})
 		},
 	}}}}
@@ -560,14 +647,14 @@ func themeSegmentValue(index int) string {
 // 下主色的色值读数。值与 form.Form 绑定,点选只改草稿,按「保存」后才落盘并应用。
 func (u *UI) accentPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Prefs]) {
 	current := design.NormalizeAccent(f.Values.Accent)
-	mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-		mui.Row(c).Gap(spaceXS).AlignItems(mui.Center).Children(func() {
+	mui.Row(c).FillWidth().Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 			for _, p := range design.Presets() {
 				p := p
 				selected := current == p.Key
 				bg, fg := design.Swatch(p.Key, tk.Dark)
 				b := mui.RadioBase(c.Key("accent-"+p.Key), &f.Values.Accent, p.Key).
-					Size(22, 22).Radius(11).Center().Cursor(mui.CursorPointer).Background(bg)
+					Size(24, 24).Radius(12).Center().Cursor(mui.CursorPointer).Background(bg)
 				b.Label(p.Label)
 				if b.Hovered() && !selected {
 					b.Opacity(0.86)
@@ -581,10 +668,11 @@ func (u *UI) accentPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Pre
 				}
 			}
 		})
-		mui.Spacer(c)
+		// 色值与色板是同一语义组：紧邻色板显示，不再被弹性空白推到屏幕最右端。
 		mui.Row(c).Height(26).PaddingX(spaceMD).AlignItems(mui.Center).Radius(tk.BorderRadiusSM).
-			Border(1, tk.BorderSecondary).Background(tk.BgContainer).Children(func() {
+			Border(1, design.ControlBorder(tk)).Background(tk.BgContainer).Children(func() {
 			mui.Text(c, design.AccentHex(current, tk.Dark)).FontSize(fontCaption).TextColor(tk.TextSecondary)
 		})
+		mui.Spacer(c)
 	})
 }

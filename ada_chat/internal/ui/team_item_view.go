@@ -92,7 +92,7 @@ func (u *UI) teamItemPane(c *mui.Context, tk *theme.Tokens, team *app.Team, kind
 				app.TeamItemIssue:       lucide.Bug(),
 			}[kind],
 			Title:       "还没有登记" + label,
-			Description: "leader 在会话里分析目标后，用 team_item_add 登记" + label + "；再去任务页用带 itemId 的 team_assign 指派。",
+			Description: "项目经理在会话里分析目标后，会把" + label + "登记到这里，并在任务页指派给合适的成员。",
 		})
 		return
 	}
@@ -105,8 +105,8 @@ func (u *UI) teamItemPane(c *mui.Context, tk *theme.Tokens, team *app.Team, kind
 			doing++
 		}
 	}
-	kit.Text(c, "共 "+strconv.Itoa(len(items))+" 条：待处理 "+strconv.Itoa(open)+" · 处理中 "+strconv.Itoa(doing)+
-		"；leader 先用 team_item_add 登记，再用 team_assign 的 itemId 关联任务。", display.TextProps{
+	kit.Text(c, "共 "+strconv.Itoa(len(items))+" 条 · 待处理 "+strconv.Itoa(open)+" · 处理中 "+strconv.Itoa(doing)+
+		"；项目经理登记后会在这里跟进状态与关联任务。", display.TextProps{
 		Type: display.TextSecondary, FontSize: fontCaption,
 	})
 	draw := func() {
@@ -132,7 +132,7 @@ func (u *UI) teamItemCard(c *mui.Context, tk *theme.Tokens, team *app.Team, it *
 			kit.Tag(c, teamItemKindLabel(it.Kind), display.TagProps{
 				Variant: display.TagOutlined, Color: display.TagInfo, Size: theme.Small,
 			})
-			mui.Text(c, it.Title).FontSize(13).FontWeight(600).TextColor(tk.Text).
+			mui.Text(c, it.Title).FontSize(fontBody).FontWeight(600).TextColor(tk.Text).
 				Grow(1).Basis(0).MinWidth(0)
 			kit.Tag(c, "优先级 "+teamItemPriorityLabel(it.Priority), display.TagProps{
 				Variant: display.TagOutlined, Color: teamItemPriorityTag(it.Priority), Size: theme.Small, Round: true,
@@ -142,7 +142,7 @@ func (u *UI) teamItemCard(c *mui.Context, tk *theme.Tokens, team *app.Team, it *
 			})
 		})
 		if detail := teamItemDetailPreview(it.Detail); detail != "" {
-			kit.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			kit.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontLabel}).LineHeight(1.55)
 		}
 		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			meta := "登记人 " + strings.TrimSpace(it.CreatedByName)

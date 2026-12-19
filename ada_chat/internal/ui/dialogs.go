@@ -29,7 +29,8 @@ import (
 // 两个页面的入口都在左下角用户 Popover;常规设置还可从标题栏齿轮进入。
 // 同一帧只保留一个整页,页面保存时写偏好并落盘。
 
-// openProviderSettings 把供应商草稿重置为已保存的偏好,并打开供应商整页。
+// openProviderSettings 从已保存偏好载入供应商工作列表并打开管理整页；
+// 此后页内每次增删改都立即写回并落盘，不再保留整页级提交草稿。
 func (u *UI) openProviderSettings() {
 	u.settings.ResetTo(u.App.Prefs)
 	u.App.Prefs.EnsureProviders()
@@ -51,6 +52,10 @@ func (u *UI) openProviderSettings() {
 	u.providerTab = 0
 	u.providerQuery = ""
 	u.providerErr = ""
+	u.providerEditor = false
+	u.providerEdit = -1
+	u.providerDraft = app.Provider{}
+	u.providerDraftErr = ""
 	u.modelEditor = false
 	u.modelErr = ""
 	u.memoryPage = false
@@ -65,6 +70,8 @@ func (u *UI) openProviderSettings() {
 // savePrefs 保存常规设置(含 Agent)的草稿:所有字段一起校验,写回偏好并落盘。
 // 它是标题栏「返回对话」和 Esc 的统一应用入口；校验失败时保持设置页并定位错误。
 func (u *UI) savePrefs(c *mui.Context) {
+	// 在规范化之前记录是否真的有改动：只是打开看看再返回不应写盘或报「已保存」。
+	dirty := u.settingsDirty()
 	v := u.settings.Values
 	v.Name = strings.TrimSpace(v.Name)
 	v.Accent = design.NormalizeAccent(v.Accent)
@@ -91,7 +98,9 @@ func (u *UI) savePrefs(c *mui.Context) {
 	v.SyncLegacy()
 	u.App.Prefs = v
 	u.settings.ResetTo(v)
+	u.captureSettingsBaseline()
 	u.settingsPageOpen = false
+	u.settingsLeaveConfirm = false
 	if err := u.App.SavePrefs(); err != nil {
 		feedback.ShowToast(c, feedback.ToastProps{
 			Title: "设置已保存", Description: "但写入配置文件失败: " + err.Error(), Type: feedback.ToastError,
@@ -102,7 +111,9 @@ func (u *UI) savePrefs(c *mui.Context) {
 	u.App.ReloadSkillAuditLoop(u.App.SkillAuditConfig())
 	// leader 监听同样立即重载:新阈值、冷却和配额从下一帧起生效。
 	u.App.ReloadTeamWatchLoop(u.App.TeamWatchConfig())
-	feedback.ShowToast(c, feedback.ToastProps{Title: "设置已保存", Type: feedback.ToastSuccess})
+	if dirty {
+		feedback.ShowToast(c, feedback.ToastProps{Title: "设置已保存", Type: feedback.ToastSuccess})
+	}
 }
 
 func (u *UI) checkAgent(c *mui.Context, v *app.Prefs) bool {

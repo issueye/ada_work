@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -11,8 +12,9 @@ import (
 )
 
 // TestSidebarAllCollapsedOnOpenAndButton 守住左侧树的打开默认态与「全部收起」：
-// 每次 New 时项目组只留组行、机器人只留机器人行（组员/会话都隐藏），页头的
-// 全部收起按钮把已经展开的组员与会话一并收回；顶层组名/机器人行仍在。
+// 每次 New 时项目组只留组行、机器人只留机器人行（组员/会话都隐藏）。
+// 全部收起按钮位于最下面的「未分组」分组标题右侧（同时有项目组与组外机器人时），
+// 它把已经展开的组员与会话一并收回；顶层组名/机器人行仍在。
 func TestSidebarAllCollapsedOnOpenAndButton(t *testing.T) {
 	a, _, member, free := teamNestApp(t)
 	a.Sessions = []*app.Session{
@@ -47,6 +49,29 @@ func TestSidebarAllCollapsedOnOpenAndButton(t *testing.T) {
 	if _, ok := tt.Find("展开会话"); !ok {
 		t.Fatal("未分组机器人的会话也应默认收起")
 	}
+	ungrouped, ok := tt.Find("未分组")
+	if !ok {
+		t.Fatal("同时存在项目组与组外机器人时应显示未分组标题")
+	}
+	collapse, ok := tt.AccessByRole(mui.RoleButton, "全部收起")
+	if !ok {
+		t.Fatalf("应提供全部收起按钮: %v", tt.AccessAll())
+	}
+	collapseCount := 0
+	for _, n := range tt.AccessAll() {
+		if n.Role == mui.RoleButton && n.Name == "全部收起" {
+			collapseCount++
+		}
+	}
+	if collapseCount != 1 {
+		t.Fatalf("全局全部收起只应有一个入口，实际 %d", collapseCount)
+	}
+	if collapse.Bounds.X <= ungrouped.X+ungrouped.W {
+		t.Fatalf("全部收起应位于未分组标题右侧: collapse=%+v ungrouped=%+v", collapse.Bounds, ungrouped)
+	}
+	if math.Abs(float64((collapse.Bounds.Y+collapse.Bounds.H/2)-(ungrouped.Y+ungrouped.H/2))) > 1 {
+		t.Fatalf("全部收起应与未分组标题同一行并垂直居中: collapse=%+v ungrouped=%+v", collapse.Bounds, ungrouped)
+	}
 	shot(t, tt, "sidebar-all-collapsed-on-open.png")
 
 	// 展开组员，再展开两个机器人的会话。
@@ -71,7 +96,7 @@ func TestSidebarAllCollapsedOnOpenAndButton(t *testing.T) {
 	}
 	shot(t, tt, "sidebar-expanded-before-collapse-all.png")
 
-	// 页头的「全部收起」把这一层和下一层都收回。
+	// 「未分组」标题右侧的「全部收起」把这一层和下一层都收回。
 	if err := tt.Click("全部收起"); err != nil {
 		t.Fatalf("点全部收起失败: %v", err)
 	}

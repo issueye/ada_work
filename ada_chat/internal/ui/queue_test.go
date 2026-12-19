@@ -79,3 +79,99 @@ func TestQueueDoesNotSqueezeComposer(t *testing.T) {
 		t.Fatalf("排队消息不应改变输入框:无队列 %+v,四条队列 %+v", empty, many)
 	}
 }
+
+// busyComposerApp 造一个正在生成、已经绑定机器人的会话，用来走真实的
+// 输入框按键与按钮排队路径（App 层 Send 测试直接改 Draft，不经过编辑器）。
+func busyComposerApp(t *testing.T) *app.App {
+	t.Helper()
+	a := baseApp(t)
+	a.Prefs.EnterToSend = false
+	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir(), State: app.BotRunning}}
+	a.Sessions[0].BotID = 1
+	a.Sessions[0].Messages = []*app.Message{{ID: 1, Role: app.RoleAssistant, At: time.Now(), Streaming: true}}
+	return a
+}
+
+// TestComposerQueuesTypedMessageWithShortcut 守住真实键盘路径：默认
+// Cmd/Ctrl+Enter 排队，取的是编辑器里此刻的文本而不是上一帧的旧绑定值；
+// 输入后立刻按快捷键（中间不插 Frame）也必须把「测试」完整排进队列并清空输入框。
+func TestComposerQueuesTypedMessageWithShortcut(t *testing.T) {
+	a := busyComposerApp(t)
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 1000, 820)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("生成中 · Cmd/Ctrl+Enter 排队 · Enter 换行") {
+		t.Fatalf("默认发送方式应提示 Ctrl/Cmd+Enter 排队: %v", tt.Texts())
+	}
+	area, ok := tt.AccessByRole(mui.RoleTextField, "给 小A 发消息")
+	if !ok {
+		t.Fatal("找不到正在生成会话的输入框")
+	}
+	tt.ClickAt(area.Bounds.X+area.Bounds.W/2, area.Bounds.Y+area.Bounds.H/2)
+	tt.Type("测试")
+	// 关键：这里刻意不 Frame。编辑器的文本领先于绑定值，提交逻辑必须读 k.Text()。
+	tt.Key(mui.Cmd, mui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	queue := a.Sessions[0].Queue
+	if len(queue) != 1 || queue[0] != "测试" {
+		t.Fatalf("Cmd/Ctrl+Enter 应立即把「测试」排入队列, 实际 %+v（草稿 %q）", queue, a.Draft)
+	}
+	if a.Draft != "" {
+		t.Fatalf("入队后应清空绑定草稿: %q", a.Draft)
+	}
+	if !tt.HasText("待发送 1 条") || !tt.HasText("测试") {
+		t.Fatalf("入队后应在输入框上方显示待发送面板: %v", tt.Texts())
+	}
+	if area, ok := tt.AccessByRole(mui.RoleTextField, "给 小A 发消息"); !ok || area.Value != "" {
+		t.Fatalf("入队后编辑器本身也应清空: ok=%v value=%q", ok, area.Value)
+	}
+}
+
+// TestComposerQueuesWithButtonWhileBusy 守住生成中带草稿时发送按钮变成
+// 「加入排队」：点击立即入队，同时仍保留独立的「停止生成」按钮。
+func TestComposerQueuesWithButtonWhileBusy(t *testing.T) {
+	a := busyComposerApp(t)
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 1000, 820)
+	tt.Frame()
+	tt.Frame()
+	area, ok := tt.AccessByRole(mui.RoleTextField, "给 小A 发消息")
+	if !ok {
+		t.Fatal("找不到正在生成会话的输入框")
+	}
+	tt.ClickAt(area.Bounds.X+area.Bounds.W/2, area.Bounds.Y+area.Bounds.H/2)
+	tt.Type("测试")
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(mui.RoleButton, "加入排队"); !ok {
+		t.Fatalf("生成中输入文字后应显示可点击的「加入排队」按钮: %v", tt.AccessAll())
+	}
+	if _, ok := tt.AccessByRole(mui.RoleButton, "停止生成"); !ok {
+		t.Fatal("显示加入排队时仍应保留独立的停止生成按钮")
+	}
+	shot(t, tt, "composer-busy-typed.png")
+	if err := tt.Click("加入排队"); err != nil {
+		t.Fatalf("点加入排队失败: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	queue := a.Sessions[0].Queue
+	if len(queue) != 1 || queue[0] != "测试" {
+		t.Fatalf("点加入排队应立即入队: %+v（草稿 %q）", queue, a.Draft)
+	}
+	if a.Draft != "" {
+		t.Fatalf("入队后应清空草稿: %q", a.Draft)
+	}
+	if !tt.HasText("待发送 1 条") {
+		t.Fatalf("入队后应显示待发送面板: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(mui.RoleButton, "停止生成"); !ok {
+		t.Fatal("入队清空输入后仍应保留停止生成按钮")
+	}
+	if _, ok := tt.AccessByRole(mui.RoleButton, "加入排队"); ok {
+		t.Fatal("草稿已清空时不应继续显示加入排队按钮")
+	}
+	shot(t, tt, "composer-queued.png")
+}

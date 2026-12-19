@@ -6,8 +6,10 @@ import (
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/layout"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/motion"
@@ -43,6 +45,7 @@ func (u *UI) sidebar(c *mui.Context) {
 		tk := theme.TokensOf(c)
 		mui.Column(c).Fill().TextColor(tk.TextSecondary).Children(func() {
 			u.sidebarHeader(c)
+			u.sidebarCreateGroup(c)
 			u.sidebarSearch(c)
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
 				mui.Column(c).PaddingX(spaceSM).PaddingY(spaceSM).Gap(space2XL).Children(func() {
@@ -58,58 +61,43 @@ func (u *UI) sidebar(c *mui.Context) {
 	})
 }
 
-// sidebarHeader 是侧栏顶部工作行:标题 + 全部收起/搜索 + 一个可切换的
-// 新建按钮。旧的导入入口已移除,添加机器人与新建项目组共用一个分段按钮。
+// sidebarHeader 是侧栏顶部品牌行：嵌入的 A哒 图标 + 项目名。原来的「机器人」
+// 标题已移除，「全部收起」下放到项目组 / 未分组分组标题行的右侧。
 func (u *UI) sidebarHeader(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	mui.Row(c).Shrink(0).Padding(spaceLG, space10, spaceSM, space10).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-		kit.Text(c, "机器人", display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-		mui.Spacer(c)
-		u.sidebarIconButton(c, tk, lucide.ListCollapse(), "全部收起", false, u.collapseAllSidebar)
-		u.sidebarCreateSwitch(c, tk)
+	mui.Row(c).Shrink(0).Padding(spaceLG, space10, spaceXS, space10).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+		mui.Image(c, AppLogo()).Size(28, 28).Radius(tk.BorderRadius).Shrink(0).Label("A哒 Logo")
+		mui.Text(c, "A哒").FontSize(15).FontWeight(700).TextColor(tk.Text).SingleLine()
 	})
 }
 
-// sidebarCreateSwitch 把原来分散在「机器人」「项目组」两行末尾的添加按钮
-// 合并为一个可切换的按钮:主段执行当前目标(添加机器人 / 新建项目组),
-// 右侧双箭头在两种目标间切换。默认是添加机器人,和旧入口保持一致的直达操作。
-func (u *UI) sidebarCreateSwitch(c *mui.Context, tk *theme.Tokens) {
-	label := "添加机器人"
-	toggleLabel := "切换为新建项目组"
-	if u.createTeamMode {
-		label = "新建项目组"
-		toggleLabel = "切换为添加机器人"
-	}
-	group := mui.Row(c).Height(28).Shrink(0).AlignItems(mui.Center).Radius(tk.BorderRadius).
-		Background(tk.PrimaryBg).Border(1, tk.PrimaryBorder)
-	group.Children(func() {
-		main := mui.ButtonBase(c).Label(label).Height(26).PaddingX(7).Gap(spaceSM).
-			Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-		if main.Hovered() {
-			main.Background(tk.PrimaryBgHover)
+// sidebarCreateGroup 直接使用 Onevra 的 FloatingButtonGroup 作为侧栏新建工具条：
+// Muted + Horizontal 托盘独占标题下方一行，并由 FillWidth 横向铺满侧栏内容区
+// （与搜索框同宽）。左侧是带加号的主操作按钮，右侧是仅图标的切换项，两者经
+// SpaceBetween 分居托盘两端，中间保留弹性空白。主操作默认「添加机器人」，点击
+// 执行当前目标；切换项用 ArrowLeftRight 与 Toggle.On 表示是否处于「新建项目组」
+// 目标，点击只切换目标。两项共享组件原生的弹性高亮、按压缩小、键盘方向键导航与
+// 单一 Tab 停靠点；图标切换项的完整提示由组件原生 Tooltip 给出。
+func (u *UI) sidebarCreateGroup(c *mui.Context) {
+	mui.Box(c).Shrink(0).Padding(0, space10, spaceLG, space10).Children(func() {
+		label, switchLabel := "添加机器人", "切换为新建项目组"
+		if u.createTeamMode {
+			label, switchLabel = "新建项目组", "切换为添加机器人"
 		}
-		main.Children(func() {
-			mui.Icon(c, lucide.Plus()).FontSize(13).TextColor(tk.Primary).Shrink(0)
-			mui.Text(c, label).FontSize(fontCaption).FontWeight(600).TextColor(tk.Text).SingleLine()
-		})
-		if main.Clicked() {
+		group := components.FloatingButtonGroup(c, "新建操作", components.FloatingButtonGroupMuted, mui.Horizontal,
+			[]components.FloatingButtonGroupItem{
+				{ID: "create", Label: label, Icon: lucide.Plus, ReserveLabels: []string{"添加机器人", "新建项目组"}},
+				{ID: "switch", Label: switchLabel, Icon: lucide.ArrowLeftRight, IconOnly: true, Toggle: true, On: u.createTeamMode},
+			})
+		group.FillWidth().Justify(mui.SpaceBetween)
+		switch group.Clicked() {
+		case "create":
 			if u.createTeamMode {
 				u.openTeamDialog(c)
 			} else {
 				u.openBotDialog()
 			}
-		}
-		mui.Box(c).Width(1).Height(14).Shrink(0).Background(tk.PrimaryBorder)
-		toggle := mui.ButtonBase(c).Label(toggleLabel).Size(22, 26).Shrink(0).Center().
-			Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-		if toggle.Hovered() {
-			toggle.Background(tk.PrimaryBgHover)
-		}
-		toggle.Children(func() {
-			mui.Icon(c, lucide.ChevronsUpDown()).FontSize(13).TextColor(tk.Primary)
-		})
-		kit.Tooltip(c, toggle, toggleLabel, overlay.TooltipProps{})
-		if toggle.Clicked() {
+		case "switch":
 			u.createTeamMode = !u.createTeamMode
 		}
 	})
@@ -165,8 +153,8 @@ func (u *UI) sidebarSearch(c *mui.Context) {
 	mui.Box(c).Shrink(0).Padding(0, space10, spaceMD, space10).Children(func() {
 		// Onevra TextBox:前置放大镜、暖色表面与聚焦描边。输入框常显；全局
 		// Ctrl/⌘+K 通过一次性的 focusSearch 请求把键盘焦点送到这里，Esc 清词。
-		input := components.TextBox(c, &u.query, components.TextBoxOptions{LeadingIcon: lucide.Search()}).
-			Label("搜索对话").Placeholder("搜索对话").FillWidth()
+		input := kit.Input(c, &u.query, field.InputProps{Placeholder: "搜索对话", Prefix: lucide.Search()}).
+			Label("搜索对话").FillWidth()
 		if u.focusSearch {
 			input.Focus()
 			u.focusSearch = false
@@ -188,7 +176,29 @@ func (u *UI) sessionSections(c *mui.Context) {
 	if s := u.App.Current(); s != nil {
 		active = keyOf(s.ID)
 	}
-	u.sessionGroupsBlock(c, tk, groupSessions(u.App.Sessions, u.query, c.Now()), 0, active)
+	groups := groupSessions(u.App.Sessions, u.query, c.Now())
+	if strings.TrimSpace(u.query) != "" && (len(groups) == 0 || len(groups[0].items) == 0) {
+		u.sessionGroupHeader(c, tk, "搜索结果", 0, 0, false)
+		u.sidebarSearchEmpty(c, tk)
+		return
+	}
+	u.sessionGroupsBlock(c, tk, groups, 0, active)
+}
+
+// sidebarSearchEmpty 是有搜索词但零命中时的空态：说明「发生了什么」，并给出
+// 一个可点击的恢复动作，而不是留下一块无法判断是否在加载的空白。
+func (u *UI) sidebarSearchEmpty(c *mui.Context, tk *theme.Tokens) {
+	mui.Column(c).AlignSelf(mui.Stretch).AlignItems(mui.Center).Gap(spaceMD).
+		Padding(space3XL, spaceXL).Children(func() {
+		mui.Icon(c, lucide.SearchX()).FontSize(26).TextColor(tk.TextTertiary)
+		mui.Text(c, "没有找到相关对话").FontSize(fontLabel).FontWeight(500).TextColor(tk.Text).TextAlign(mui.Center)
+		mui.Text(c, "试试更短的标题或正文关键词").FontSize(fontCaption).LineHeight(1.5).
+			TextColor(tk.TextTertiary).TextAlign(mui.Center)
+		if kit.Button(c, "清除搜索", action.ButtonProps{Size: theme.Small}).Clicked() {
+			u.query = ""
+			c.Invalidate()
+		}
+	})
 }
 
 // sessionGroupsBlock 画一组「分组标题 + 会话行」;indent 用于机器人下的二级目录。
@@ -275,10 +285,32 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 	}
 	row.TextColor(fg)
 	kit.Tooltip(c, row, u.sessionTooltip(s, c.Now()), overlay.TooltipProps{})
+	searchMode := strings.TrimSpace(u.query) != ""
 	row.Children(func() {
-		label := mui.Text(c, s.Title).SingleLine().Grow(1).Basis(0).MinWidth(0)
-		if active {
-			label.FontWeight(500)
+		var label mui.Element
+		if searchMode {
+			// 搜索结果不再只有原会话标题：在标题下给出正文命中片段，并用
+			// 主色下划线/淡底 + 加粗标出关键词，让用户一眼知道为何命中。
+			row.MinHeight(48)
+			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceXS).Children(func() {
+				title := mui.RichText(c, highlightSearchSpans(s.Title, u.query, tk.Text, tk.PrimaryActive, tk.PrimaryFillTertiary)...).
+					FontSize(fontLabel).SingleLine().FillWidth().MinWidth(0)
+				if active {
+					title.FontWeight(500)
+				}
+				// 命中在正文时截取关键词周围的上下文；标题命中而正文不含关键词
+				// 时仍显示开头摘要，作为识别这条会话的线索。
+				if text := strings.TrimSpace(s.Preview); text != "" {
+					snippet := searchSnippet(text, u.query, 8, 22)
+					mui.RichText(c, highlightSearchSpans(snippet, u.query, tk.TextDescription, tk.PrimaryActive, tk.PrimaryFillQuaternary)...).
+						FontSize(fontCaption).LineHeight(1.45).MaxLines(2).FillWidth().MinWidth(0)
+				}
+			})
+		} else {
+			label = mui.Text(c, s.Title).SingleLine().Grow(1).Basis(0).MinWidth(0)
+			if active {
+				label.FontWeight(500)
+			}
 		}
 		switch {
 		case s.Running():
@@ -287,7 +319,9 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 		case s.Unread > 0:
 			// 未读是「值得先看」的信号:用主题强调色而不是灰色,并给标题加一点
 			// 字重,扫列表时比只多一个「新」字更容易发现。
-			label.FontWeight(500)
+			if !searchMode {
+				label.FontWeight(500)
+			}
 			mui.Text(c, "新").FontSize(fontCaption).FontWeight(600).TextColor(tk.Primary)
 		default:
 			kit.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
@@ -321,6 +355,86 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 		u.confirmDel = true
 	}
 	return row.Clicked()
+}
+
+// indexFold 在没有大小写敏感的全角/半角统一规则下，用 Unicode 简单折叠
+// 比较寻找 needle 在 hay 中的起始 rune 下标；未找到返回 -1。
+func indexFold(hay, needle []rune) int {
+	if len(needle) == 0 || len(needle) > len(hay) {
+		return -1
+	}
+	for i := 0; i+len(needle) <= len(hay); i++ {
+		if strings.EqualFold(string(hay[i:i+len(needle)]), string(needle)) {
+			return i
+		}
+	}
+	return -1
+}
+
+// searchSnippet 折叠空白后截取关键词附近 before/after 个字符，并在截断处加省略号。
+func searchSnippet(text, query string, before, after int) string {
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	if len(runes) == 0 {
+		return ""
+	}
+	q := []rune(strings.TrimSpace(query))
+	idx := indexFold(runes, q)
+	start, end := 0, 0
+	if idx < 0 {
+		end = before + after + len(q)
+	} else {
+		start = idx - before
+		if start < 0 {
+			start = 0
+		}
+		end = idx + len(q) + after
+	}
+	if end > len(runes) {
+		end = len(runes)
+	}
+	if start > len(runes) {
+		start = len(runes)
+	}
+	out := string(runes[start:end])
+	if start > 0 {
+		out = "…" + out
+	}
+	if end < len(runes) {
+		out += "…"
+	}
+	return out
+}
+
+// highlightSearchSpans 把 text 中与 query 匹配的片段标成强调色/加重/淡底，
+// 其余部分沿用正文色。没有匹配时返回单个普通片段，调用方无需分支。
+func highlightSearchSpans(text, query string, base, accent, mark mui.Color) []mui.Span {
+	runes := []rune(text)
+	q := []rune(strings.TrimSpace(query))
+	if len(q) == 0 || len(runes) == 0 {
+		return []mui.Span{{Text: text, Color: base}}
+	}
+	var spans []mui.Span
+	plainStart := 0
+	for i := 0; i < len(runes); {
+		if idx := indexFold(runes[i:], q); idx >= 0 {
+			matchStart := i + idx
+			if matchStart > plainStart {
+				spans = append(spans, mui.Span{Text: string(runes[plainStart:matchStart]), Color: base})
+			}
+			spans = append(spans, mui.Span{
+				Text: string(runes[matchStart : matchStart+len(q)]), Color: accent, Weight: 600,
+				Background: mark, Radius: 3,
+			})
+			i = matchStart + len(q)
+			plainStart = i
+			continue
+		}
+		break
+	}
+	if plainStart < len(runes) {
+		spans = append(spans, mui.Span{Text: string(runes[plainStart:]), Color: base})
+	}
+	return spans
 }
 
 // sessionTooltip 把列表里放不下的内容收进悬停提示:预览、工作目录、时间与运行态。
@@ -416,7 +530,7 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 				// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
 				// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
 				u.menuRow(c, tk, lucide.Cpu(), "供应商", "模型", u.openProviderSettings)
-				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "名称", u.openSettings)
+				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "偏好与外观", u.openSettings)
 				u.menuRow(c, tk, lucide.ScrollText(), "运行日志", "宿主 / 机器人", u.openLogs)
 				u.menuRow(c, tk, lucide.Database(), "记忆", "统一记忆", u.openMemoryPage)
 				icon, hint := lucide.Moon(), "浅色"

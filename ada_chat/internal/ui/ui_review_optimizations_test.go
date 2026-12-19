@@ -1,0 +1,107 @@
+package ui_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	mui "github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/ui"
+)
+
+// TestSidebarSearchExplainsMatchAndEmptyResult 守住第一轮 UI 评审后的搜索反馈：
+// 正文命中时结果行给出带关键词的上下文片段，而不是只显示无关标题；零命中时
+// 给出解释与「清除搜索」恢复动作，不再留下空白侧栏。
+func TestSidebarSearchExplainsMatchAndEmptyResult(t *testing.T) {
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir(), State: app.BotRunning}}
+	a.Sessions[0].BotID = 1
+	a.Sessions = append(a.Sessions, &app.Session{
+		ID: 2, BotID: 1, Title: "项目计划", Updated: time.Now().Add(-time.Hour),
+		Preview: "下周准备发布新版本，请确认时间和负责人。",
+	})
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 1000, 700)
+	tt.Frame()
+	mods, key := hotkey(t, "mod+k")
+	tt.Key(mods, key)
+	tt.Frame()
+	tt.Type("发布")
+	tt.Frame()
+	tt.Frame()
+	joined := strings.Join(tt.Texts(), "\n")
+	if !tt.HasText("项目计划") {
+		t.Fatalf("正文命中的会话应出现在结果中: %v", tt.Texts())
+	}
+	if !strings.Contains(joined, "下周准备发布新版本") {
+		t.Fatalf("结果行应展示包含关键词的上下文片段，而不只是标题: %v", tt.Texts())
+	}
+	shot(t, tt, "sidebar-search-snippet.png")
+	if _, ok := tt.AccessByRole(mui.RoleButton, "你好"); ok {
+		t.Fatalf("未命中的会话不应出现在侧栏结果中: %v", tt.Texts())
+	}
+
+	// Esc 清词后输入一个不可能命中的词：空态应说明原因并可一键恢复。
+	tt.Key(0, mui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	tt.Key(mods, key)
+	tt.Frame()
+	tt.Type("绝无此词的查询")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("没有找到相关对话") {
+		t.Fatalf("零命中时应给出明确空态: %v", tt.Texts())
+	}
+	shot(t, tt, "sidebar-search-empty.png")
+	if err := tt.Click("清除搜索"); err != nil {
+		t.Fatalf("空态应提供可点击的清除搜索: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if info, ok := tt.Access("搜索对话"); !ok || info.Value != "" {
+		t.Fatalf("清除搜索应恢复空关键词: ok=%v value=%q", ok, info.Value)
+	}
+	if !tt.HasText("项目组") || !tt.HasText("小A") {
+		t.Fatalf("清除后应恢复正常的项目组/机器人侧栏: %v", tt.Texts())
+	}
+}
+
+// TestCapsDrawerFiltersByHumanPurposeOrIdentifier 守住能力抽屉的即时检索：
+// 工具可按用途/名称过滤，切到技能页后仍沿用同一关键词，只留下匹配项。
+func TestCapsDrawerFiltersByHumanPurposeOrIdentifier(t *testing.T) {
+	_, tt := capsApp(t)
+	expandCaps(t, tt)
+	if _, ok := tt.Access("搜索能力"); !ok {
+		t.Fatalf("能力抽屉应提供可访问的搜索框: %v", tt.AccessAll())
+	}
+	if err := tt.Click("搜索能力"); err != nil {
+		t.Fatalf("聚焦能力搜索失败: %v", err)
+	}
+	tt.Type("执行 shell")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("shell_exec") {
+		t.Fatalf("按用途关键词应保留匹配工具: %v", tt.Texts())
+	}
+	if tt.HasText("read_file") || tt.HasText("skill_list") {
+		t.Fatalf("不匹配的工具应被过滤: %v", tt.Texts())
+	}
+	if !tt.HasText("1 / 3 个") {
+		t.Fatalf("搜索时应同时显示命中数与总数: %v", tt.Texts())
+	}
+	shot(t, tt, "caps-search-filtered.png")
+
+	// 同一关键词切到技能页：两项技能都不匹配，应显示解释空态而不是原来的技能。
+	clickCapsTab(t, tt, "技能")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("没有匹配的能力") {
+		t.Fatalf("当前类目无匹配时应显示空态说明: %v", tt.Texts())
+	}
+	if tt.HasText("GitHub Trending") || tt.HasText("天气查询") {
+		t.Fatalf("技能页不应绕过搜索条件展示全部技能: %v", tt.Texts())
+	}
+}

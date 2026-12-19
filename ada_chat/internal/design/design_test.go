@@ -59,6 +59,47 @@ func TestAccessibleTokenContrast(t *testing.T) {
 	}
 }
 
+// TestInteractiveBoundariesAndTintedTextContrast 守住第一轮 UI 评审后的新基线：
+// 输入/按钮边界在暖白、侧栏底、输入底与主色淡底上达到非文本 3:1；说明性文字
+// 即使落在任一所选主色的淡底上，也仍有 4.5:1。装饰性边框/分隔线不在此约束内。
+func TestInteractiveBoundariesAndTintedTextContrast(t *testing.T) {
+	for _, accent := range Presets() {
+		for _, dark := range []bool{false, true} {
+			tk := ConfigFor(accent.Key).Tokens(dark)
+			bgs := []struct {
+				name string
+				bg   ui.Color
+			}{
+				{"page", tk.BgLayout}, {"surface", tk.BgContainer}, {"selected", tk.PrimaryBg},
+			}
+			for _, b := range bgs {
+				if got := contrast(ControlBorder(tk), b.bg); got < 3.0 {
+					t.Errorf("%s dark=%v 控件边界/%s: %.2f:1 < 3.0", accent.Key, dark, b.name, got)
+				}
+				if got := contrast(ControlBorderHover(tk), b.bg); got <= contrast(ControlBorder(tk), b.bg) {
+					t.Errorf("%s dark=%v 悬停边界应比静息边界更深/更亮: %.2f vs %.2f", accent.Key, dark,
+						contrast(ControlBorderHover(tk), b.bg), contrast(ControlBorder(tk), b.bg))
+				}
+				for _, text := range []struct {
+					name string
+					fg   ui.Color
+				}{{"description", tk.TextDescription}, {"tertiary", tk.TextTertiary}} {
+					if got := contrast(text.fg, b.bg); got < 4.5 {
+						t.Errorf("%s dark=%v %s/%s: %.2f:1 < 4.5", accent.Key, dark, text.name, b.name, got)
+					}
+				}
+			}
+			fill := DisabledActionSurface(tk)
+			if got := contrast(fill, tk.BgContainer); got < 1.15 {
+				t.Errorf("%s dark=%v 禁用发送键轨道应与表面可区分: %.2f:1", accent.Key, dark, got)
+			}
+			if got := contrast(tk.TextTertiary, fill); got < 3.0 {
+				t.Errorf("%s dark=%v 禁用发送键图标仍应可辨: %.2f:1", accent.Key, dark, got)
+			}
+		}
+	}
+}
+
 func TestSpacingAndTypeBaseline(t *testing.T) {
 	// 防止有人把基线改回 10/11 或 14 这类手工值。
 	if SpaceMD != 6 || Space2XL != 16 || Space3XL != 24 {

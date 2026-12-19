@@ -74,7 +74,7 @@ func hintField(c *mui.Context, f *form.Form[app.Prefs], name, label, hint string
 	})
 }
 
-// settingsFieldRow 是 settingsField 的无表单版本：用于供应商草稿这类不走
+// settingsFieldRow 是 settingsField 的无表单版本：用于供应商、模型这类不走
 // form.Form 的数据。标题与常驻副标题放左边，控件放右侧固定列，行底同样用
 // 1px 细分隔线；保证供应商页和常规设置看起来是同一套字段行。
 func settingsFieldRow(c *mui.Context, label, desc string, required bool, control func()) mui.Element {

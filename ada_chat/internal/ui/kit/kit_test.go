@@ -9,6 +9,8 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/icons/lucide"
 	onevra "github.com/oneo-me/onevra/source/theme"
 )
 
@@ -54,6 +56,26 @@ func TestBadgeUsesOnevraControl(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("已完成") || !tt.HasText("待处理") {
 		t.Fatalf("徽章文字丢失: %v", tt.Texts())
+	}
+}
+
+// TestCompactActionIconKeepsDesktopHitArea 守住宿主适配：Onevra Compact 原生
+// 20×20，宿主图标动作统一扩为 32×32 的透明命中区，避免消息操作栏等紧邻按钮
+// 低于 WCAG 2.5.8 的 24px 基线并降低误触。
+func TestCompactActionIconKeepsDesktopHitArea(t *testing.T) {
+	tt := mui.NewTester(func(c *mui.Context) {
+		c.SetTheme(onevra.LightPalette())
+		mui.Column(c).Padding(16).Children(func() {
+			ActionIcon(c, lucide.Copy(), action.ActionIconProps{Size: lobetheme.Small, Title: "复制回复"})
+		})
+	}, 200, 120)
+	tt.Frame()
+	info, ok := tt.AccessByRole(mui.RoleButton, "复制回复")
+	if !ok {
+		t.Fatalf("图标按钮没有可访问名称: %v", tt.Texts())
+	}
+	if info.Bounds.W != 32 || info.Bounds.H != 32 {
+		t.Fatalf("紧凑图标动作命中区 = %.0f×%.0f, want 32×32", info.Bounds.W, info.Bounds.H)
 	}
 }
 

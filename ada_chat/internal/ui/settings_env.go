@@ -102,7 +102,7 @@ func (u *UI) envPathEditor(c *mui.Context, tk *theme.Tokens) {
 						}
 					})
 				})
-				if kit.ActionIcon(c, lucide.Trash2(), small("删除环境项")).Clicked() {
+				if kit.ActionIcon(c, lucide.Trash2(), action.ActionIconProps{Size: theme.Small, Title: "删除环境项", Danger: true}).Clicked() {
 					remove = i
 				}
 			})

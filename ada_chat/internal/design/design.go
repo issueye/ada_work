@@ -254,8 +254,10 @@ func applyLightStructure(tk *lobetheme.Tokens, p *mui.Theme) {
 	tk.TextHeading = tk.TextBase
 	tk.TextLabel = lobetheme.Mix(p.Text, p.TextMuted, 0.42)
 	tk.TextSecondary = p.TextMuted
-	tk.TextDescription = mui.Hex("#6E6D65")
-	tk.TextTertiary = mui.Hex("#72726A")
+	// 说明/三级文字不仅出现在暖白面板上，也会落在主色淡底的选中行和输入底上。
+	// 比原值压深一档，使这些最常见的背景上都留出 4.5:1 的余量（约 4.67–5.98:1）。
+	tk.TextDescription = mui.Hex("#68675F")
+	tk.TextTertiary = mui.Hex("#686860")
 	tk.TextPlaceholder = p.TextMuted
 	tk.TextQuaternary = mui.Hex("#8E8B82")
 	tk.TextDisabled = lobetheme.Mix(p.TextMuted, surface, 0.48)
@@ -316,8 +318,10 @@ func applyDarkStructure(tk *lobetheme.Tokens, p *mui.Theme) {
 	tk.TextHeading = tk.TextBase
 	tk.TextLabel = lobetheme.Mix(p.Text, p.TextMuted, 0.45)
 	tk.TextSecondary = p.TextMuted
-	tk.TextDescription = mui.Hex("#B8B1A4")
-	tk.TextTertiary = mui.Hex("#B5AEA2")
+	// 暗色下选中的主色淡底会被抬亮（尤其青碧/松绿/琥珀），次级说明色随之
+	// 抬到比原生 TextMuted 更亮一档，保证所有主色淡底上仍 ≥5:1。
+	tk.TextDescription = mui.Hex("#C4BDB1")
+	tk.TextTertiary = mui.Hex("#C4BDB1")
 	tk.TextPlaceholder = mui.Hex("#AFA89B")
 	tk.TextQuaternary = mui.Hex("#938C81")
 	tk.TextDisabled = mui.Hex("#827B70")
@@ -414,6 +418,35 @@ func applyStatuses(tk *lobetheme.Tokens, dark bool, seed statusSeed) {
 }
 
 func uiRGB(r, g, b uint8) mui.Color { return mui.RGB(r, g, b) }
+
+// ControlBorder 是输入框、描边按钮等可交互控件专用的边界色。它与装饰性
+// 分隔线/卡片边（tk.Border，保持 Onevra 的轻柔原值）分开：控件边界在暖白、
+// 侧栏底、主色淡底与暗色表面上都达到或超过非文本对比 3:1，低视力用户也能
+// 稳定识别「这里可以输入/点击」。
+func ControlBorder(tk *lobetheme.Tokens) mui.Color {
+	if tk != nil && tk.Dark {
+		return mui.Hex("#9F988C")
+	}
+	return mui.Hex("#88857B")
+}
+
+// ControlBorderHover 是控件悬停时的加深边界；聚焦仍由主色描边表达。
+func ControlBorderHover(tk *lobetheme.Tokens) mui.Color {
+	if tk != nil && tk.Dark {
+		return mui.Hex("#C4BDB1")
+	}
+	return mui.Hex("#6F6C64")
+}
+
+// DisabledActionSurface 是禁用圆形主按钮（例如空输入时的发送键）的暖中性
+// 轨道：比页面底深约 10%，配合 tk.TextTertiary 图标仍清晰可辨，但明确没有
+// 主色那么醒目。不直接把主色整体降透明度，避免浅色下白色箭头几乎消失。
+func DisabledActionSurface(tk *lobetheme.Tokens) mui.Color {
+	if tk == nil {
+		return mui.Hex("#ECEAE4")
+	}
+	return lobetheme.Mix(tk.BgContainer, tk.Text, 0.10)
+}
 
 func configForSpec(spec accentSpec) *lobetheme.Config {
 	light, dark := baseTokens()

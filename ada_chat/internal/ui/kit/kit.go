@@ -55,6 +55,28 @@ func Button(c *mui.Context, label string, p action.ButtonProps) mui.Element {
 	if p.Size == theme.Small && p.Variant != action.Link {
 		b.Height(28).PaddingX(10).Gap(4)
 	}
+	// 描边/柔和次按钮是真实可点击控件：边界与装饰性分隔线分开，达到非文本
+	// 对比 3:1。悬停/按下的填充与主色卷仍由 Onevra Button 原生状态绘制。
+	if p.Variant == action.Default || p.Variant == action.Dashed || p.Variant == action.Filled {
+		if tk := theme.TokensOf(c); tk != nil {
+			b.Border(1, design.ControlBorder(tk))
+		}
+	}
+	return b
+}
+
+// DangerButton 是危险动作的描边触发按钮（删除供应商等）。Onevra Button 暂无
+// danger 变体，这里沿用同一几何/尺寸，只把文字与边界切到语义危险色；确认框
+// 仍由调用方弹出，不改变动作本身。
+func DangerButton(c *mui.Context, label string, size theme.Size) mui.Element {
+	tk := theme.TokensOf(c)
+	b := components.Button(c, label, components.ButtonOutline)
+	if size == theme.Small {
+		b.Height(28).PaddingX(10).Gap(4)
+	}
+	if tk != nil {
+		b.Border(1, tk.Error).TextColor(tk.Error)
+	}
 	return b
 }
 
@@ -69,11 +91,21 @@ func ActionIcon(c *mui.Context, icon *mui.SVG, p action.ActionIconProps) mui.Ele
 		style = components.IconButtonCompact
 	}
 	b := components.IconButton(c, icon, p.Title, style)
+	if style == components.IconButtonCompact {
+		// Onevra Compact 的 20px 方框适合组件内部密集表头，却低于桌面端可靠的
+		// 指针目标，也让消息底部的三个相邻动作难以点中。保留 12px 视觉字形，
+		// 把宿主所有紧凑图标按钮的透明命中区统一扩到 32×32。
+		b.Size(32, 32)
+	}
 	if p.Active {
 		b.Background(theme.TokensOf(c).PrimaryBg)
 	}
 	if p.Danger {
-		b.TextColor(c.Theme().Danger)
+		// 破坏性图标静息时保持安静的中性色，悬停/键盘聚焦才点亮危险色，
+		// 既提供明确预警，也不让成排的垃圾桶把列表变成一片红。
+		if tk := theme.TokensOf(c); tk != nil && (b.Hovered() || b.Focused()) {
+			b.TextColor(tk.Error)
+		}
 	}
 	return b
 }
@@ -131,7 +163,7 @@ func Modal(c *mui.Context, open *bool, p feedback.ModalProps, content func()) bo
 			} else {
 				mui.Spacer(c)
 			}
-			if components.IconButton(c, lucide.X(), "关闭", components.IconButtonCompact).Clicked() {
+			if ActionIcon(c, lucide.X(), action.ActionIconProps{Size: theme.Small, Title: "关闭"}).Clicked() {
 				*open = false
 			}
 		})

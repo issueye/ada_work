@@ -31,7 +31,7 @@ func (u *UI) teamTaskBoard(c *mui.Context, team *app.Team, scrollHeight float32)
 	if len(tasks) == 0 {
 		emptyState(c, emptyStateProps{
 			Icon: lucide.ListChecks(), Title: "还没有任务",
-			Description: "leader 先分析并用 team_item_add 登记需求/问题，再用带 itemId 的 team_assign 指派任务；任务状态和结果会出现在这里。",
+			Description: "项目经理分析目标并把任务派发给成员后，任务的进度、结果与耗时都会出现在这里。",
 		})
 		return
 	}
@@ -91,7 +91,7 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 	card.Children(func() {
 		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			mui.Text(c, "#"+strconv.Itoa(task.ID)).FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
-			mui.Text(c, task.Title).FontSize(13).FontWeight(600).TextColor(tk.Text).
+			mui.Text(c, task.Title).FontSize(fontBody).FontWeight(600).TextColor(tk.Text).
 				Grow(1).Basis(0).MinWidth(0)
 			if teamTaskHasConflict(task) {
 				kit.Tag(c, "冲突", display.TagProps{
@@ -150,13 +150,13 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 		})
 		if preview := teamTaskTextPreview(task.Result); preview != "" {
 			kit.Text(c, "结果："+preview, display.TextProps{
-				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
-			})
+				Type: display.TextSecondary, FontSize: fontLabel, Rows: 2,
+			}).LineHeight(1.55)
 		}
 		if task.Error != "" {
 			kit.Text(c, "原因："+app.Clip(task.Error, 180), display.TextProps{
-				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
-			})
+				Type: display.TextSecondary, FontSize: fontLabel, Rows: 2,
+			}).LineHeight(1.55)
 		}
 		if task.MergeStatus == app.TeamMergeApplied {
 			kit.Text(c, "改动已应用回基准工作区。", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
@@ -164,8 +164,8 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 		if task.MergeStatus == app.TeamMergeConflict || len(task.Conflicts) > 0 || len(task.MergeConflicts) > 0 {
 			paths := append(append([]string(nil), task.Conflicts...), task.MergeConflicts...)
 			kit.Text(c, "冲突："+app.Clip(strings.Join(paths, ", "), 180), display.TextProps{
-				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
-			})
+				Type: display.TextSecondary, FontSize: fontLabel, Rows: 2,
+			}).LineHeight(1.55)
 		}
 		if len(task.OutOfScope) > 0 {
 			kit.Text(c, "写集外："+app.Clip(strings.Join(task.OutOfScope, ", "), 180), display.TextProps{

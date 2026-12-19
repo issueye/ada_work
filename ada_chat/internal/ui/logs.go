@@ -111,7 +111,7 @@ func (u *UI) logFileRow(c *mui.Context, tk *theme.Tokens, f app.LogFile) {
 		row.Background(tk.PrimaryFillQuaternary)
 	}
 	row.Children(func() {
-		mui.Text(c, title).FontSize(12).TextColor(tk.Text).SingleLine()
+		mui.Text(c, title).FontSize(fontLabel).FontWeight(500).TextColor(tk.Text).SingleLine()
 		mui.Text(c, humanBytes(f.Size)+" · "+f.ModTime.Format("01-02 15:04")).
 			FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 	})
@@ -139,15 +139,15 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 			}
 			mui.Text(c, path).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine().
 				Grow(1).Basis(0).MinWidth(0)
-			if u.logButton(c, tk, lucide.RefreshCw(), "刷新") {
+			if u.logButton(c, tk, lucide.RefreshCw(), "刷新", false) {
 				u.logAt = time.Time{}
 			}
-			if u.logButton(c, tk, lucide.FolderOpen(), "打开日志目录") {
+			if u.logButton(c, tk, lucide.FolderOpen(), "打开日志目录", false) {
 				if dir, err := app.LogDir(); err == nil {
 					go func() { _ = mygo.Shell.OpenPath(dir) }()
 				}
 			}
-			if u.logButton(c, tk, lucide.Trash(), "清空这个日志") && sel != nil {
+			if u.logButton(c, tk, lucide.Trash(), "清空这个日志", true) && sel != nil {
 				_ = u.App.ClearLog(sel.Path)
 				u.logAt = time.Time{}
 			}
@@ -176,8 +176,8 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 				}
 				for _, line := range lines {
 					kit.Text(c, line, display.TextProps{
-						Type: display.TextSecondary, FontSize: fontCaption, Code: true,
-					})
+						Type: display.TextSecondary, FontSize: fontLabel, Code: true,
+					}).LineHeight(1.55)
 				}
 			})
 		})
@@ -185,13 +185,22 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 }
 
 // logButton 是工具行上的图标按钮;返回 true 表示这一帧被点了。
-func (u *UI) logButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title string) bool {
-	b := mui.ButtonBase(c).Label(title).Size(26, 26).Radius(6).Center().Cursor(mui.CursorPointer)
-	if b.Hovered() {
-		b.Background(tk.PrimaryFillQuaternary)
+func (u *UI) logButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title string, danger bool) bool {
+	// 与宿主其他图标动作统一为 32×32 命中区；危险清空悬停时亮起错误色与
+	// 淡红底，与刷新/打开目录形成清晰区分。
+	b := mui.ButtonBase(c).Label(title).Size(32, 32).Radius(tk.BorderRadius).Center().Cursor(mui.CursorPointer)
+	fg := tk.TextSecondary
+	if b.Hovered() || b.Focused() {
+		if danger {
+			b.Background(tk.ErrorBg)
+			fg = tk.Error
+		} else {
+			b.Background(tk.PrimaryFillQuaternary)
+			fg = tk.Text
+		}
 	}
 	b.Children(func() {
-		mui.Icon(c, icon).FontSize(14).TextColor(tk.TextSecondary)
+		mui.Icon(c, icon).FontSize(15).TextColor(fg)
 	})
 	kit.Tooltip(c, b, title, overlay.TooltipProps{})
 	return b.Clicked()
