@@ -1,0 +1,29 @@
+{
+  "id": "token-weather",
+  "name": "Token 天气",
+  "version": "0.1.0",
+  "kind": "ui",
+  "inject": {},
+  "caps": [
+    "ui"
+  ],
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "TokenWeather",
+    "components": [
+      "TokenWeather"
+    ],
+    "slots": [
+      {
+        "slot": "composer.above.right",
+        "component": "TokenWeather",
+        "order": 10
+      }
+    ],
+    "capabilities": [
+      "host.usage.get"
+    ],
+    "digest": "sha256:8d8e767873a17854d79185426b78e092c26c954a31d25f2ff5b5900e20ac1446"
+  }
+}
