@@ -111,6 +111,9 @@ func TestBuiltinPluginsActuallyLoad(t *testing.T) {
 			t.Fatalf("%s 没有装载(根=%s,已装载=%v)", id, root, loaded)
 		}
 	}
+	if loaded["task-helper"] {
+		t.Fatalf("task-helper 已退役，不应再随桌面内置插件装载: %v", loaded)
+	}
 	// MCP 客户端与定时任务现在是 page.main 整页:逐个占用、校验归属再释放,
 	// 能打开才说明插件真的在运行时里、槽位也装配正确。
 	for _, id := range []string{mcpPluginID, schedulePluginID} {

@@ -10,6 +10,9 @@
 > `seam/host`、`control.Update`、`session.create`。设计决策仍有效，实现细节以
 > [rpc-control-layers.md](../../ada_go/docs/rpc-control-layers.md) 与
 > [tool-team-helper.md](../../ada_go/docs/tool-team-helper.md) 为准。
+> **移除注（2026-12-20）**：`task-helper` 已随 agent 插件、桌面任务卡与发布 allowlist 一并退役；
+> 下文关于团队成员停用 `task-helper` 或 `.ada/tasks.json` 的段落只保留为旧架构的分析记录，
+> 现行任务协作统一使用宿主会话计划与项目组任务域。
 > **实现注（2026-12-13）**：首批优化已落地，逐条见 [team-bot-optimization.md](team-bot-optimization.md)：
 > 任务实例发出的审批/提问按**请求 id** 路由；副本应用时读不出来、不是普通文件、源被删都记冲突；
 > 取消任务、移出成员、删除机器人、删除项目组时停掉任务进程；`bot_send` / 消息总线 / `bot_wake`

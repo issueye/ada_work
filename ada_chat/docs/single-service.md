@@ -44,7 +44,7 @@
   `ada rpc` 进程（`ada_chat/internal/bot/supervisor.go` 的 `instance`）。
 - 每个进程通过环境变量拿到**一整套**机器人级配置（`supervisor.baseEnv`）：
   `ADA_GO_AGENT_PRESET`、`ADA_RPC_MEMORY_FILE`、`ADA_RPC_MCP_FILE`、
-  `ADA_RPC_TASKS_FILE`、`ADA_RPC_SCHEDULES_FILE`、`ADA_SKILL_BOT/TEAM/GLOBAL`、
+  `ADA_RPC_SCHEDULES_FILE`、`ADA_SKILL_BOT/TEAM/GLOBAL`、
   `ADA_RPC_PLUGIN_DIRS`、`ADA_RPC_DISABLE_PLUGINS`、`ADA_LLM_*`、`ADA_BOT_PERMISSION`。
 - 结论：**进程 ≈ 一台「机器人实例」**，会话只是实例里的线程级对象。
 
@@ -224,7 +224,7 @@ agent 进程（每个 workspace 一个，数量不变）
 | 模型 / 供应商 / thinking / apiKey | `ADA_LLM_*` → provider 配置 | 每会话 profile；`llm` 请求按会话选 provider/model | `plugins/provider/llm-openai`、`core/agent-loop` |
 | instruction | `ADA_BOT_INSTRUCTION` → `core/system-prompt` | 每会话 profile | `plugins/core/system-prompt` |
 | 技能作用域 | `ADA_SKILL_*` 目录 → `applySkillScopes` 进程配置 | 每会话目录集合；`skill-helper` 按会话取 | `platform/host/cli`、`plugins/tool/skill-helper` |
-| 记忆 / MCP / 任务 / 定时任务路径 | `ADA_RPC_*_FILE` → 插件 config | 每会话路径；插件按会话取 store | `memory-helper`、`mcp-client`、`task-helper`、`schedule-helper` |
+| 记忆 / MCP / 定时任务路径 | `ADA_RPC_*_FILE` → 插件 config | 每会话路径；插件按会话取 store | `memory-helper`、`mcp-client`、`schedule-helper` |
 | 插件目录 / 停用列表 | `ADA_RPC_PLUGIN_DIRS` / `_DISABLE_PLUGINS` | 装配期全局，运行期按会话过滤 | `platform/host/cli`、`platform/assemble` |
 | 审批 / 提问路由 | 已按请求 id（`team-bot` 修复） | 单进程内按 session 归属 | `seam/approval`、`seam/ask`、`control` |
 

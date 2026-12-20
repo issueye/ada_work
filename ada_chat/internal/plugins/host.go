@@ -861,7 +861,6 @@ func (h *Host) exposeServices() {
 	// 插入上下文的口子：插件和宿主走同一个入口，聊天里统一显示成上下文注入行。
 	_ = h.adat.ExposeHost("host", "context.insert", h.insertContext)
 	_ = h.adat.ExposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
-	_ = h.adat.ExposeHost("host", "task.get", func(botID int) (TaskInfo, error) { return h.taskInfo(botID) })
 	_ = h.adat.ExposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
 	_ = h.adat.ExposeHost("host", "review.get", func() ReviewStatusInfo { return h.snapshot().Review })
 	_ = h.adat.ExposeHost("host", "watch.get", func() WatchStatusInfo { return h.snapshot().Watch })

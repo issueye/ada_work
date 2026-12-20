@@ -75,7 +75,6 @@ dist/ada-<version>-<goos>-<goarch>/
     shell-helper/               # TS 实现:plugin.json + plugin.ts
     memory-helper/              # TS 入口:记忆由桌面宿主统一提供(默认启用)
     git-helper/                 # 示例脚本插件(examples/git-ts),随包但默认禁用
-    task-helper/                # 示例脚本插件(examples/task-ts)
     command-helper/             # 示例脚本插件(examples/command-ts),随包但发布 preset 不启用
     ui-demo/                    # 可选:全栈 UI 插件(plugin.ts + ui/ 预编译产物)
   presets/
@@ -170,9 +169,9 @@ UI 插件未签名时 `caps:["ui"]` 要求 `verified`,直接跑 `ada check` 会�
 ## 6. 边界
 
 1. **Go 清单自动导出,TS 插件按清单复制**:`builtins-dump` 只导出 Go 插件的清单;仓库 `plugins/`
-   下 `kind=ts` 的插件(工具类 `text`/`shell`/`memory`/`http`/`plugin`/`skill`/`git`/`task`/`command-helper`)
+   下 `kind=ts` 的插件(工具类 `text`/`shell`/`memory`/`http`/`plugin`/`skill`/`git`/`command-helper`)
    由脚本按清单发现并复制源码与清单。它们默认「随包但不启用」,启用时要补自己的配置
-   (如 `shell-helper` 的 `program`、`task-helper` 依赖的 `fs` 栈);其它来源的 TS 插件仍需在
+   (如 `shell-helper` 的 `program`、`text-helper` 依赖的 `fs` 栈);其它来源的 TS 插件仍需在
    发布项目里提供源码/Artifact 与清单。
 2. **preset 的资源路径按装配基目录解析**:`llm-replay`、`fs-local.workspace` 等配置是相对装配基目录的,
    包根由脚本写入的 `.ada-base` 锚点标记。`ada` CLI(含 `ada rpc`)从 preset

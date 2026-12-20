@@ -25,7 +25,7 @@
 | C3 llm seam + provider | `plugins/seam/llm`、`plugins/provider/llm-replay`/`llm-openai` | `replay` 2 个用例、`openai` wire/真实端点(可选) | OpenAI 兼容端点已实测;stream 改写结果未回传;无 deepseek 专用适配 |
 | C4 tools seam + 文件工具 | `plugins/seam/tools`、`plugins/tool/text-helper`(TS)、`platform/bridge`(`ada:fs`) | `tools` 2 个用例;`bridge.TestJSToolText`(读/写/编辑/搜索/列目录);`cli.TestAgentReplay` | 搜索仅字面量;编辑 read-before-edit;`ada:fs.search` 参数顺序已修正 |
 | C4b 脚本工具 | `plugins/tool/git-helper`、`platform/bridge`(`ctx.tool`/`ada:shell`) | `cli.TestAgentGitScriptPlugin`;真实端点手工 | 无 SDK 类型;JS→原生 shell 无 ctx 取消 |
-| C4c 脚本持久化工具 | `plugins/tool/task-helper`、`platform/bridge`(`ada:fs`) | `cli.TestUpTaskScriptPlugin`、`cli.TestAgentTaskScriptPlugin`;真实端点手工 | 任务文件不是会话事实;read-modify-write 无事务 |
+| C4c 脚本持久化工具（已移除） | `task-helper`、对应示例 preset 与 CLI 装配测试已退役；`platform/bridge` 的 `ada:fs` 仍由 `text-helper` 等覆盖 | `cli.TestAgentTextScriptPlugin`、`bridge.TestJSToolText` | 原任务文件读写无事务；持久任务改由宿主任务板/团队任务域承担 |
 | C4d 脚本命令工具 | `plugins/tool/command-helper`、`ada:shell` | `cli.TestUpCommandScriptPlugin`、`cli.TestAgentCommandScriptPlugin`;真实端点手工 | 白名单不是安全边界;无 shell 解析 |
 | C4e 脚本文本工具 | `plugins/tool/text-helper`、`ada:fs` | `cli.TestUpTextScriptPlugin`、`cli.TestAgentTextScriptPlugin`;真实端点手工 | 搜索字面量/无正则;fs-local 路径约束 |
 | C4f TS shell 工具 | `plugins/tool/shell-helper`(TS)、`platform/bridge`(`ada:shell.exec`/结构化工具结果)、`ada_jsrt/jsrt` | `bridge.TestJSToolResultMapping`、`TestJSShellExecStructured`、`cli.TestAgentToolShellScriptPlugin` | 仍是策略/沙箱之外的执行入口;发布安全边界见 tool-shell-helper.md |

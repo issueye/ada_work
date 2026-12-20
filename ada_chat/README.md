@@ -405,7 +405,6 @@ ada_chat/
 │   │   ├── watch_status.go     # leader 监听浮窗数据(host.watch.get、watch 事件)
 │   │   ├── usage.go            # 用量插件的数据侧(host.usage.get、usage 事件)
 │   │   ├── mcp.go              # MCP 配置读写(家目录 mcp.json)与 host.mcp.get/save/test
-│   │   ├── task.go             # 任务读取(家目录 data/tasks.json)与 host.task.get
 │   │   └── ask.go              # 提问桥:host.ask.* 与 app.Questions 往返
 │   └── ui/                     # 视图，读 app 并用 MyGo + Lobe 绘制
 │       ├── sidebar.go          # 添加机器人、机器人行、对话分组
@@ -680,9 +679,6 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   入口里登记，否则只能落到插件详情页）；展示所有订阅（owner、主题、模式、队列、丢弃、`where`/`allowSelf`）、最近消息与限额，
   提供 `topic/*` 测试发布框，以及面板自己的订阅/取消与「实时消息」区（收到 `bus.event` 通知后
   `host.bus.poll` 取正文）；清单与组件在 `ada_go/plugins/ui/bus-panel/`。
-- **内置工作区任务插件**：`chat-task`（`kind:"ui"`，槽位 `bot.menu` + `dialog.layer`，能力
-  `host.task.get`）在宿主启动时装载。机器人右键菜单里的「查看 task 列表」由它贡献；
-  弹窗只读展示该机器人家目录的 `data/tasks.json`，不修改任务。
 - **机器人右键菜单点位**：`bot.menu`。插件在 `ui.slots` 里写
   `{ "slot": "bot.menu", "component": "X", "title": "菜单文案" }`，宿主把 `title` 追加到
   机器人右键菜单；选中后发 `ctx.on('bot.menu', ({ bot, component }) => …)`。`component`
@@ -700,7 +696,7 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   （标题栏 + 右上角 × + 底部取消/保存）。Esc/点遮罩关闭会经 `change` 写回
   `state.open`。宿主在插件树更新后请求重绘（`embed.Options.OnTree`），不开新窗口。
 - **宿主服务**：插件在 `ui.capabilities` 里声明后可用 `host.bots.list`、`host.sessions.list`、
-  `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、`host.task.get`、
+  `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、
   `host.usage.get`、`host.review.get`、`host.watch.get`、`host.mcp.get`、`host.mcp.save`、
   `host.mcp.test`、`host.bus.list`、`host.bus.publish`、
   `host.bus.subscribe`、`host.bus.unsubscribe`、`host.bus.poll`；

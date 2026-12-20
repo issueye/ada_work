@@ -114,13 +114,13 @@ func TestPluginListTogglePersists(t *testing.T) {
 // TestPluginListToggleIsIdempotent 守住幂等:重复设置为同一个值不写盘、不报错。
 func TestPluginListToggleIsIdempotent(t *testing.T) {
 	a := baseApp(t)
-	if changed, err := a.SetPluginEnabled("task-helper", false); err != nil || !changed {
+	if changed, err := a.SetPluginEnabled("review-panel", false); err != nil || !changed {
 		t.Fatalf("首次停用应生效: changed=%v err=%v", changed, err)
 	}
-	if changed, err := a.SetPluginEnabled("task-helper", false); err != nil || changed {
+	if changed, err := a.SetPluginEnabled("review-panel", false); err != nil || changed {
 		t.Fatalf("重复停用应无变化: changed=%v err=%v", changed, err)
 	}
-	if a.PluginEnabled("task-helper") {
+	if a.PluginEnabled("review-panel") {
 		t.Fatal("停用后 PluginEnabled 应为 false")
 	}
 	if _, err := a.SetPluginEnabled("", false); err == nil {

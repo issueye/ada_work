@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 移除：task-helper（agent 工具与桌面任务卡）
+
+- 桌面：从 `plugins.builtinIDs` 移除 `task-helper`，内置托盘/列表不再装载「任务进度」；删除宿主的 `task.go`、`host.task.get` 服务暴露与机器人右键菜单「查看 task 列表」，并清理插件分类/图标映射。内置 UI 插件由 11 个减为 10 个，`TestBuiltinPluginsActuallyLoad` 增加退役断言，不再保留针对该插件的宿主测试。
+- 共享运行时与发布：删除 `ada_go/plugins/tool/task-helper/`（`plugin.json`、`plugin.ts`、`ui/TaskCard.aui`）及 `examples/task-ts/` 示例；从 `scripts/package.ps1` 的 agent/workspace 发布 allowlist 移除，TS 自动发现因此不再复制或编译该插件。CLI 的家目录环境覆盖只保留 `schedule-helper`，移除 `HomeTasksEnv`/`ADA_RPC_TASKS_FILE` 覆盖；Ada Chat supervisor 也不再为机器人进程注入 `ADA_RPC_TASKS_FILE`。
+- 测试与文档：移除 task-helper 的 Ada Chat 内置插件测试、ada_go CLI 的 task 装配/运行测试（33、34），更新环境覆盖测试与桌面内置数量；删除 `ada_go/docs/tool-task-helper.md`，同步 AGENTS 索引、打包/里程碑/ADR/计划文档与 Ada Chat README、bot-home、team、single-service 说明。`docs/ui-audit/IMPLEMENTATION.md` 等历史评审记录保留原始引用。
+- 兼容边界：旧机器人数据中的 `data/tasks.json` 仍由 `App.BotTasksFile`、一次性迁移与 `.adabot` 导入导出路径识别，避免升级时丢文件；不再有 task-helper 运行时读取/写入/展示，也不再有内置任务卡。原生会话计划（`plan`/todo）与项目组任务板不受影响。
+
 ### 优化：设置窗口贴左导航与「立即生效 / 单项编辑」双模式
 
 - 修复独立设置窗口左侧仍有空栏：根因是居中限宽（最大 1000 DIP）把原生 Onevra Settings 整体推到 1060 窗口的 `x≈30`（1046 实际窗口约 23），此前只是把导航暖色叠层补到面板外留白，颜色连续但该列仍没有导航内容。现在独立窗将有界面板 `AlignSelf(Start)`，原生导航背景从窗口 `x=0` 起铺，标题与搜索框直接用原生内边距（搜索框 X≤24，旧居中约 35），右侧余量保持内容 Surface；1192 宽旧内嵌页仍居中并保留叠层测试。

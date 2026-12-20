@@ -49,7 +49,6 @@ var (
 func pluginCategoryOf(id string) pluginCategory {
 	switch id {
 	case "todo-panel", // 任务面板(对话内浮窗)
-		"task-helper",      // 任务进度
 		"ask-helper",       // 提问与通知
 		"review-panel",     // 回顾浮窗
 		"review-row",       // 回顾行

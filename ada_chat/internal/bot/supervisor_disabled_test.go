@@ -2,8 +2,7 @@ package bot
 
 // 用户停用的插件要注入机器人进程(ADA_RPC_DISABLE_PLUGINS)。
 //
-// 与「团队成员固定停用 task-helper/schedule-helper」取并集:
-// 前者是用户意图,后者是数据一致性的硬约束,谁都不能覆盖谁。
+// 团队成员也不再被宿主隐式追加任何固定停用项，只保留用户自己的意图。
 
 import (
 	"path/filepath"
@@ -44,10 +43,10 @@ func TestDisabledPluginsReachBotEnv(t *testing.T) {
 	}
 }
 
-// TestTeamNoLongerDisablesTaskHelpers 守住解绑后的简化:
+// TestTeamMembersAreNotImplicitlyDisabled 守住解绑后的简化:
 // 成员的记忆/任务/定时任务都在各自家目录,不再共写同一个文件,
-// 「团队成员固定停用 task-helper/schedule-helper」的硬约束随之取消。
-func TestTeamNoLongerDisablesTaskHelpers(t *testing.T) {
+// 宿主不再为团队成员追加固定停用项，只保留用户显式停用。
+func TestTeamMembersAreNotImplicitlyDisabled(t *testing.T) {
 	sup, a := newToggleSup(t)
 	a.Teams = []*app.Team{{
 		ID: 7, Name: "小组", Workspace: t.TempDir(), LeaderID: 1,
@@ -64,7 +63,7 @@ func TestTeamNoLongerDisablesTaskHelpers(t *testing.T) {
 	if !strings.Contains(got, "memory-helper") {
 		t.Fatalf("用户停用应注入, got %q", got)
 	}
-	if strings.Contains(got, "task-helper") {
-		t.Fatalf("团队成员不应再被固定停用 task-helper, got %q", got)
+	if got != "memory-helper" {
+		t.Fatalf("团队成员只应注入用户显式停用的插件, got %q", got)
 	}
 }

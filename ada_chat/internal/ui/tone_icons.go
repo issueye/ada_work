@@ -36,7 +36,6 @@ var pluginGlyphs = map[string]*mui.SVG{
 	"review-panel":     lucide.ClipboardCheck(),
 	"review-row":       lucide.Sparkles(),
 	"team-watch-panel": lucide.Eye(),
-	"task-helper":      lucide.ListChecks(),
 	"schedule-helper":  lucide.CalendarClock(),
 	"ask-helper":       lucide.MessageCircleQuestion(),
 	"mcp-client":       lucide.Plug(),

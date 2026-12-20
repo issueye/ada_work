@@ -345,7 +345,7 @@ try {
         "agent-loop", "plan", "compaction-basic", "fs-local", "llm-replay",
         "seam-fs", "seam-llm", "seam-prompts", "seam-session", "seam-tools",
         "session-jsonl", "session-memory", "session-stats", "system-prompt",
-        "text-helper", "task-helper", "tool-helper", "schedule-helper"
+        "text-helper", "tool-helper", "schedule-helper"
     )
     # shell 栈只在 agent preset 里打开;workspace preset 保持无命令执行。
     $shellAllow = @(

@@ -101,7 +101,7 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
 | `host.chat.append` | 往当前会话追加一条助手消息 |
 | `host.settings.get` | 设置(脱敏,不含 API Key) |
 | `host.context.insert` | 往当前回合插一段上下文(留一行注入记录) |
-| `host.todo.get` / `host.task.get` | 计划、任务详情 |
+| `host.todo.get` | 会话计划 |
 | `host.usage.get` | 本轮用量 |
 | `host.mcp.get` / `host.mcp.save` / `host.mcp.test` | MCP 服务器配置与连通性探测 |
 | `host.ask.pending` / `host.ask.answer` / `host.ask.cancel` | 队首提问与作答 |

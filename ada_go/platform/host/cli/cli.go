@@ -683,18 +683,17 @@ func bindWorkspaceToCwd(manifests []*plugin.Manifest, cwd string) {
 }
 
 // envOverrides 处理桌面宿主按进程注入的绝对路径覆盖(分别覆盖 mcp-client.file、
-// task-helper.file、schedule-helper.file;ADA_RPC_DISABLE_PLUGINS 是逗号分隔的插件 id,
+// schedule-helper.file;ADA_RPC_DISABLE_PLUGINS 是逗号分隔的插件 id,
 // 装配前标记 disabled),并返回这些文件所在的目录。
 // 它们都是家目录里的清单:agent 的 cwd 是项目目录,不在 /workspace 下,必须绝对路径。
-// 返回值是**两组目录**(读/写分开):tasks、schedules 由插件经 ada:fs 读写,进两张表;
+// 返回值是**两组目录**(读/写分开):schedules 由插件经 ada:fs 读写,进两张表;
 // mcp 只由宿主的 Go 插件读,不进白名单——团队的 mcp.json 在组家目录根上,放进去等于
-// 把 memory.json / tasks / copies 全开给模型。
+// 把 memory.json / copies 全开给模型。
 func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (readDirs, writeDirs []string, err error) {
 	if getenv == nil {
 		return nil, nil, nil
 	}
 	for _, ov := range []struct{ env, pluginID, field string }{
-		{HomeTasksEnv, "task-helper", "file"},
 		{HomeSchedulesEnv, "schedule-helper", "file"},
 	} {
 		path := strings.TrimSpace(getenv(ov.env))
@@ -785,10 +784,9 @@ const (
 	SkillBotEnv = "ADA_SKILL_BOT"
 	// SkillTeamEnv 指向当前机器人所在项目组的共享技能目录(绝对路径)。
 	SkillTeamEnv = "ADA_SKILL_TEAM"
-	// 三个 Home*Env 指向家目录里的清单:agent 的 cwd 是项目目录,
+	// Home*Env 指向家目录里的清单:agent 的 cwd 是项目目录,
 	// 这些文件不在 /workspace 下,插件必须拿绝对路径。
 	HomeMCPEnv       = "ADA_RPC_MCP_FILE"
-	HomeTasksEnv     = "ADA_RPC_TASKS_FILE"
 	HomeSchedulesEnv = "ADA_RPC_SCHEDULES_FILE"
 )
 

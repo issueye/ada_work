@@ -100,7 +100,6 @@
 | [audit-log.md](docs/audit-log.md) | M5 审计落盘:policy/audit-log JSONL |
 | [tool-git-helper.md](docs/tool-git-helper.md) | 脚本插件示例:TS git-helper + 注入 ada:shell + ctx.tool |
 | [git-client.md](docs/git-client.md) | 设计提案:内置 git 客户端(seam/git + go-git),无 git 环境的能力矩阵与降级 |
-| [tool-task-helper.md](docs/tool-task-helper.md) | 脚本插件示例:TS task-helper + 注入 ada:fs |
 | [tool-command-helper.md](docs/tool-command-helper.md) | 脚本插件示例:TS command-helper + 注入 ada:shell |
 | [tool-text-helper.md](docs/tool-text-helper.md) | 唯一文件工具:text-helper(TS)+ ada:fs 读写/编辑/搜索/列目录 |
 | [tool-shell-helper.md](docs/tool-shell-helper.md) | TS 工具插件:shell-helper + ada:shell.exec(含 moejs/bridge 扩展) |
@@ -317,7 +316,7 @@ platform/bridge/*  ✓→ ada_jsrt/nodehost(网络实现下沉,ADR 0028);✗→ 
 - **内置工具插件一律用 `<xx>-helper` 命名**：目录 `plugins/tool/<xx>-helper`，id 与目录同名，如 `text-helper`、`shell-helper`、`git-helper`。`<xx>` 是工具面向的领域（`text`/`shell`/`git`/`task`/`command`/`workspace`），不是实现方式。
   - 为什么：`helper` 直接表明「这是一组给模型用的工具」，与 seam（契约）、provider（实现）、policy（门禁）的命名区分开；`tool-fs` 这类前缀与目录 `plugins/tool/` 重复，`fs`/`shell` 裸名又会和 `fs-local`/`shell-local` 这类 provider 撞语义。
   - 适用范围：仅 `plugins/tool/*`。seam/provider/policy/core 继续用原来的 `seam-`/`provider-`/`policy-`/`core-` 及实现名（`fs-local`、`shell-guard`），不套用本规则。
-  - 现状：`text-helper`、`shell-helper`、`workspace-helper`、`git-helper`/`task-helper`/`command-helper` 全部在 `plugins/tool/` 下，均符合本规则；新增插件不再允许例外，也不允许再放进 `examples/`（示例只放 preset 与数据）。
+  - 现状：`text-helper`、`shell-helper`、`workspace-helper`、`git-helper`/`command-helper` 全部在 `plugins/tool/` 下，均符合本规则；新增插件不再允许例外，也不允许再放进 `examples/`（示例只放 preset 与数据）。
 - 服务名：小写单数（`llm`、`tools`、`session`、`prompts`）。
 - 事件名：`域/动词`，全小写，如 `turn/before`、`tools/pre-execute`、`fs/observe`；**新增事件必须写进对应契约文档**。
   - 两个命名空间不得混用：**总线事件**用服务复数（`tools/*`、`llm/*`），**会话事件类型**用单数（`tool/result`、`assistant/message`），见 `seam-api.md` §1.7。

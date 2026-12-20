@@ -443,10 +443,9 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	}
 	// 私有与组技能都在家目录:与工作区解绑,换项目/删项目都不影响。
 	env = setEnv(env, "ADA_SKILL_BOT", s.app.BotSkillDir(b.ID))
-	// 家目录里的四个清单交给插件:agent 进程的 cwd 是**项目目录**,这些文件不在
+	// 家目录里的 MCP/定时任务清单交给插件:agent 进程的 cwd 是**项目目录**,这些文件不在
 	// /workspace 下,所以必须给绝对路径,由 fs 的白名单放行。
 	env = setEnv(env, "ADA_RPC_MCP_FILE", s.app.MCPFileFor(b))
-	env = setEnv(env, "ADA_RPC_TASKS_FILE", s.app.BotTasksFile(b.ID))
 	env = setEnv(env, "ADA_RPC_SCHEDULES_FILE", s.app.BotSchedulesFile(b.ID))
 	// 插件目录:项目自带(跟随仓库)、组共享、机器人自带,三处都可以有。
 	pluginDirs := make([]string, 0, 3)

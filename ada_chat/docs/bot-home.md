@@ -8,6 +8,9 @@
 > 2026-12-15 更新：团队记忆已并入宿主统一记忆 `memory.Store`（`team:<id>` 作用域）；
 > 本文表格里的 team home `memory.json` / `MEMORY.md` 只作为一次性升级导入的旧文件保留，
 > 运行期唯一来源是 `<HomeRoot>/memory.json`。详见 [team-items.md](team-items.md)。
+> 2026-12-20 更新：`task-helper`（agent 工具与桌面任务卡）已整体移除，`ADA_RPC_TASKS_FILE` 不再注入。
+> 下文关于 `task-helper` 读写任务清单的内容只记录旧版实现；`data/tasks.json` 的旧数据迁移与
+> `.adabot` 打包兼容路径保留，仅用于无损升级存量数据，不再有运行时插件写入或展示它。
 
 ---
 

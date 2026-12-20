@@ -111,7 +111,7 @@ grep 全仓:**没有任何代码读取 `caps["ui"]` 做展示**。
 (例如 `install` 的 `RequireSignature` 对 `UI != nil` 生效),而不是复用资源授权词表。
 
 **影响面**:`ada_plugin.ValidateAgent`/`ValidateUI` 各删一段;6 个内置 UI 插件的清单
-(`mcp-client`/`session-stats`/`schedule-helper`/`ask-helper`/`task-helper`/`todo-panel`)
+(`mcp-client`/`session-stats`/`schedule-helper`/`ask-helper`/`task-helper`（后续已移除）/`todo-panel`)
 去掉 `caps:["ui"]`;两份断言该规则的测试反转为「正交」断言。
 
 **回滚**:恢复两处校验与清单里的 `caps:["ui"]` 即可;无数据迁移

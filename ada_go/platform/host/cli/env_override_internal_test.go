@@ -9,19 +9,16 @@ import (
 	"github.com/issueye/ada_go_v2/platform/plugin"
 )
 
-// 宿主注入的家目录清单只影响 task/schedule 两个插件的路径配置与 disable 标记,
+// 宿主注入的家目录清单只影响 schedule 插件的路径配置与 disable 标记,
 // 不改 preset 里的其它字段。记忆已改为宿主能力(host.memory.*),不再有文件路径。
 func TestEnvOverrides(t *testing.T) {
 	manifests := []*plugin.Manifest{
-		{ID: "task-helper", Config: map[string]any{"file": "old"}},
 		{ID: "schedule-helper"},
 		{ID: "text-helper"},
 	}
 	home := t.TempDir()
-	tasksFile := filepath.Join(home, "tasks.json")
 	schedulesFile := filepath.Join(home, "schedules.json")
 	env := map[string]string{
-		"ADA_RPC_TASKS_FILE":      tasksFile,
 		"ADA_RPC_SCHEDULES_FILE":  schedulesFile,
 		"ADA_RPC_DISABLE_PLUGINS": "text-helper",
 	}
@@ -29,17 +26,14 @@ func TestEnvOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(readDirs) != 2 || len(writeDirs) != 2 {
+	if len(readDirs) != 1 || len(writeDirs) != 1 {
 		t.Fatalf("家目录清单应回报读写目录: read=%+v write=%+v", readDirs, writeDirs)
 	}
-	if got := manifests[0].Config["file"]; got != tasksFile {
-		t.Fatalf("task-helper.file 没被覆盖: %#v", manifests[0].Config)
+	if got := manifests[0].Config["file"]; got != schedulesFile {
+		t.Fatalf("schedule-helper.file 没被覆盖: %#v", manifests[0].Config)
 	}
-	if got := manifests[1].Config["file"]; got != schedulesFile {
-		t.Fatalf("schedule-helper.file 没被覆盖: %#v", manifests[1].Config)
-	}
-	if !manifests[2].Disabled {
-		t.Fatalf("disable 没生效: %#v", manifests[2])
+	if !manifests[1].Disabled {
+		t.Fatalf("disable 没生效: %#v", manifests[1])
 	}
 
 	if _, _, err := envOverrides(manifests, func(k string) string {
