@@ -1,4 +1,5 @@
-// Package scriptc 把 .aui 的 <script>(TS/JS)降级为 ESM JS。
+// Package scriptc 用 esbuild 把 TypeScript/TSX 降级为 ESM JS：
+// 组件经 tsxc 剥离外观元数据后的 setup 脚本，以及相对导入的普通 TS 模块。
 //
 // 边界与 ada_go_v2 的 platform/compile 一致:只做逐文件 Transform,
 // 不解析路径、不打包、不落盘;模块解析是 compile 包与 moejs.Link 的职责。
@@ -41,8 +42,8 @@ func Transform(name string, src []byte) (Result, error) {
 	return TransformWith(name, src, LoaderFor(name))
 }
 
-// TransformWith 用显式 loader 降级;组件的 <script lang="ts"> 虚拟模块
-// 名是 "<File>.aui.js"(按 .js 解析导入),但源码是 TS,必须传 LoaderTS。
+// TransformWith 用显式 loader 降级；TSX 组件脚本的虚拟模块名是
+// "<File>.tsx.js"(按 .js 解析导入)，源码保留 TS 语法并用 LoaderTSX。
 func TransformWith(name string, src []byte, loader api.Loader) (Result, error) {
 	res := api.Transform(string(src), api.TransformOptions{
 		Loader:        loader,
@@ -78,7 +79,7 @@ func resultOf(name string, res api.TransformResult) (Result, error) {
 	return out, nil
 }
 
-// LoaderFor 按扩展名选 loader;.aui 里的 script 块默认按 TS 处理。
+// LoaderFor 按扩展名选 loader（.ts → TS，.tsx → TSX，.js/.mjs → JS）。
 func LoaderFor(name string) api.Loader {
 	switch path.Ext(name) {
 	case ".ts":

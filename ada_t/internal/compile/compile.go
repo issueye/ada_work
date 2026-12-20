@@ -1,14 +1,14 @@
-// Package compile 是运行时编译层的入口:把 .aui 组件包编译为可执行产物。
+// Package compile 是运行时编译层的入口:把 TSX 组件包编译为可执行产物。
 //
 // 管线(对齐 ui-framework.md §5.1,native 化):
 //
-//	.aui 文件集
-//	  → 1. sfc 切块(meta/template/script/style/i18n)
-//	  → 2. templatec:模板 → RenderPlan(JSON AST)
-//	  → 3. scriptc:esbuild 把 <script> TS 降级为 ESM JS
-//	  → 4. stylec:<style scoped> → class→控件属性令牌
-//	  → 5. i18n/meta 解析
-//	  → 6. 相对导入解析(./util.ts、./Tree.aui 的 script)
+//	.tsx 组件文件集(受限 TSX 外观模板 + TS setup)
+//	  → 1. tsxc:顶层提取 template/style/i18n，JSX 静态降级为模板 token
+//	  → 2. templatec:token → RenderPlan(JSON AST，共享指令/标签/表达式校验)
+//	  → 3. scriptc:esbuild 把剩余 TSX setup 降级为 ESM JS
+//	  → 4. stylec:样式字符串 → class→控件属性令牌
+//	  → 5. i18n 解析
+//	  → 6. 相对导入解析(./util.ts、./Child.tsx 的 script)
 //	  → 7. 产物:Plan/模块 JS/manifest(sha256 摘要)
 //
 // 编译不执行组件代码;同输入同字节,可 golden。
@@ -30,9 +30,9 @@ import (
 	ap "github.com/issueye/ada_plugin"
 	"github.com/issueye/ada_t/internal/expr"
 	"github.com/issueye/ada_t/internal/scriptc"
-	"github.com/issueye/ada_t/internal/sfc"
 	"github.com/issueye/ada_t/internal/stylec"
 	"github.com/issueye/ada_t/internal/templatec"
+	"github.com/issueye/ada_t/internal/tsxc"
 )
 
 // PlanVersion 与 widget 包的契约版本一致(RenderPlan AST 版本)。
@@ -41,11 +41,11 @@ const PlanVersion = ap.PlanVersion
 // ArtifactFormat 是 ui.manifest.json 的格式版本(产物清单形状)。
 const ArtifactFormat = ap.ArtifactFormat
 
-// Component 是一个 .aui 的编译产物。
+// Component 是一个 TSX 组件的编译产物。
 type Component struct {
-	Name      string                       // 组件名(meta.name 或文件名)
+	Name      string                       // 组件名(default export name 或文件名)
 	Plan      []byte                       // RenderPlan JSON
-	Module    string                       // 入口脚本模块名(如 "Counter.aui.js")
+	Module    string                       // 入口脚本模块名(如 "Counter.tsx.js")
 	Script    []byte                       // 入口脚本(降级后的 JS);可为空
 	Style     map[string]map[string]any    // class → 属性令牌
 	I18n      map[string]map[string]string // locale → key → 文案
@@ -67,74 +67,75 @@ type Package struct {
 	Artifact *Manifest
 }
 
-// Options 是编译参数;Entry 为空时:唯一 .aui 即入口,否则报错。
+// Options 是编译参数;Entry 为空时:唯一 .tsx 组件即入口,否则报错。
 type Options struct {
 	Entry string
 }
 
 // —— 公共入口 ——
 
-// CompileDir 编译一个目录:目录内所有 .aui 是组件,其余 .ts/.js 是可导入模块。
+// CompileDir 编译一个目录:目录内所有 .tsx 是组件,其余 .ts/.js 是可导入模块。
 func CompileDir(dir string, opts Options) (*Package, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("compile: 读取目录失败: %w", err)
 	}
 	files := map[string]string{}
-	var auis []string
+	var comps []string
 	for _, e := range entries {
 		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		ext := strings.ToLower(filepath.Ext(e.Name()))
-		if ext == ".aui" || ext == ".ts" || ext == ".tsx" || ext == ".js" || ext == ".mjs" {
+		if ext == ".tsx" || ext == ".ts" || ext == ".js" || ext == ".mjs" {
 			b, rerr := os.ReadFile(filepath.Join(dir, e.Name()))
 			if rerr != nil {
 				return nil, fmt.Errorf("compile: 读取 %s 失败: %w", e.Name(), rerr)
 			}
 			files[e.Name()] = string(b)
-			if ext == ".aui" {
-				auis = append(auis, e.Name())
+			if ext == ".tsx" {
+				comps = append(comps, e.Name())
 			}
 		}
 	}
-	if len(auis) == 0 {
-		return nil, fmt.Errorf("compile: %s 里没有 .aui 组件文件", dir)
+	if len(comps) == 0 {
+		return nil, fmt.Errorf("compile: %s 里没有 .tsx 组件文件", dir)
 	}
-	sort.Strings(auis)
-	if len(auis) > 1 && opts.Entry == "" {
-		return nil, fmt.Errorf("compile: %s 里有多个 .aui 组件 %v:请用 Options.Entry(CLI 的 -entry)指定入口", dir, auis)
+	sort.Strings(comps)
+	if len(comps) > 1 && opts.Entry == "" {
+		return nil, fmt.Errorf("compile: %s 里有多个 .tsx 组件 %v:请用 Options.Entry(CLI 的 -entry)指定入口", dir, comps)
 	}
-	return CompileFiles(auis[0], files, opts)
+	return CompileFiles(comps[0], files, opts)
 }
 
-// CompileFiles 从内存文件集编译;entryFile 是入口 .aui 的相对路径。
+// CompileFiles 从内存文件集编译;entryFile 是入口 .tsx 的相对路径。
 func CompileFiles(entryFile string, files map[string]string, opts Options) (*Package, error) {
 	if _, ok := files[entryFile]; !ok {
 		return nil, fmt.Errorf("compile: 入口文件 %q 不存在", entryFile)
 	}
-	if !strings.HasSuffix(entryFile, ".aui") {
-		return nil, fmt.Errorf("compile: 入口 %q 不是 .aui 文件", entryFile)
+	if !strings.HasSuffix(entryFile, ".tsx") {
+		return nil, fmt.Errorf("compile: 入口 %q 不是 .tsx 组件文件", entryFile)
 	}
 	p := &Package{Dir: ".", Modules: map[string][]byte{}}
 
-	// 1. 编译每个 .aui 组件
+	// 1. 编译每个组件文件
 	var names []string
 	compByFile := map[string]*Component{}
 	byName := map[string]string{}
 	for file, text := range files {
-		if !strings.HasSuffix(file, ".aui") {
+		if strings.ToLower(filepath.Ext(file)) != ".tsx" {
 			continue
 		}
-		comp, warns, err := compileComponent(file, text, p)
+		comp, warns, err := compileTSXComponent(file, text, p)
 		if err != nil {
 			return nil, err
 		}
 		if prev, ok := byName[comp.Name]; ok {
-			return nil, fmt.Errorf("compile: 组件名 %q 重复(%s 与 %s):<meta> 的 name 必须唯一", comp.Name, prev, file)
+			return nil, fmt.Errorf("compile: 组件名 %q 重复(%s 与 %s):组件名必须唯一", comp.Name, prev, file)
 		}
 		byName[comp.Name] = file
 		p.Components = append(p.Components, comp)
+		// 告警已是源文件绝对行号。
 		p.Warnings = append(p.Warnings, qualifyWarns(file, warns)...)
 		compByFile[file] = comp
 		names = append(names, comp.Name)
@@ -163,7 +164,7 @@ func CompileFiles(entryFile string, files map[string]string, opts Options) (*Pac
 
 	// 2. 编译其余脚本文件(可被相对导入)
 	for file, text := range files {
-		if strings.HasSuffix(file, ".aui") || !scriptFile(file) {
+		if strings.HasSuffix(file, ".tsx") || !scriptFile(file) {
 			continue
 		}
 		res, err := scriptc.Transform(file, []byte(text))
@@ -223,114 +224,69 @@ func styleDiagnostic(file string, bodyLine int, err error) error {
 	return fmt.Errorf("compile: %s:%d: EUISTYLE: %s", file, line, se.Message)
 }
 
-// compileComponent 编译单个 .aui。
-func compileComponent(file, src string, p *Package) (*Component, []templatec.Diagnostic, error) {
-	sf, err := sfc.Split(src)
+// compileTSXComponent 编译单个受限 TSX 组件（路线 A）。
+func compileTSXComponent(file, src string, p *Package) (*Component, []templatec.Diagnostic, error) {
+	ex, err := tsxc.Extract(src)
 	if err != nil {
+		if e, ok := err.(*templatec.Error); ok {
+			return nil, nil, fmt.Errorf("compile: %s: %s", file, e.Error())
+		}
 		return nil, nil, fmt.Errorf("compile: %s: %w", file, err)
 	}
-	// meta → 组件名
-	name := strings.TrimSuffix(filepath.Base(file), ".aui")
-	if sf.Meta != "" {
-		var meta struct {
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal([]byte(sf.Meta), &meta); err != nil {
-			return nil, nil, fmt.Errorf("compile: %s: <meta> 不是合法 JSON: %w", file, err)
-		}
-		if meta.Name != "" {
-			name = meta.Name
-		}
+	name := ex.Name
+	if name == "" {
+		name = strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
 	}
 	if !validName(name) {
 		return nil, nil, fmt.Errorf("compile: %s: 组件名 %q 非法(需要标识符)", file, name)
 	}
-
-	// 模板 → Plan
-	plan, warns, err := templatec.Compile(sf.Template.Body, templatec.Options{Component: name})
+	plan, warns, err := templatec.CompileInput(ex.Template, templatec.Options{Component: name})
 	if err != nil {
 		if e, ok := err.(*templatec.Error); ok {
-			// templatec 的行号相对于 <template> 的 body;补上块首行偏移,
-			// 让 CLI 指向源文件真实行。
-			ee := *e
-			if ee.Line > 0 {
-				ee.Line += sf.Template.Line - 1
-			} else {
-				ee.Line = sf.Template.Line
-			}
-			if ee.Col < 1 {
-				ee.Col = 1
-			}
-			return nil, nil, fmt.Errorf("compile: %s: %s", file, ee.Error())
+			return nil, nil, fmt.Errorf("compile: %s: %s", file, e.Error())
 		}
 		return nil, nil, fmt.Errorf("compile: %s: %w", file, err)
-	}
-	// 告警行号与模板体一致(相对 <template> 块首),回填块偏移,让 CLI 指向源文件。
-	for i := range warns {
-		if warns[i].Line > 0 {
-			warns[i].Line += sf.Template.Line - 1
-		}
 	}
 	planJSON, err := json.Marshal(plan)
 	if err != nil {
 		return nil, nil, fmt.Errorf("compile: %s: Plan 序列化失败: %w", file, err)
 	}
-
 	comp := &Component{Name: name, Plan: planJSON}
+	modName := file + ".js"
 
-	// script → ESM JS(虚拟模块名 = "<file>.js",供相对导入与注册;
-	// loader 按 lang 决定:默认 ts,不按 ".aui.js" 的扩展名误判)
-	if sf.Has("script") && sf.Script.Body != "" {
-		lang := strings.ToLower(sf.Script.Lang)
-		loader := api.LoaderTS
-		switch lang {
-		case "", "ts":
-			loader = api.LoaderTS
-		case "js":
-			loader = api.LoaderJS
-		default:
-			return nil, nil, fmt.Errorf("compile: %s: script lang=%q 不支持(只允许 ts/js)", file, sf.Script.Lang)
-		}
-		modName := file + ".js"
-		res, err := scriptc.TransformWith(modName, []byte(sf.Script.Body), loader)
+	// 外观元数据已从脚本里剔除；剩下的普通 TS 由 esbuild 降级。
+	// 原始行列通过等长空白替换保留，诊断不用再做块偏移。
+	if ex.HasCode() {
+		res, err := scriptc.TransformWith(modName, ex.Script, api.LoaderTSX)
 		if err != nil {
-			return nil, nil, scriptDiagnostic(file, sf.Script.Line, err)
+			return nil, nil, scriptDiagnostic(file, 1, err)
 		}
-		comp.Module = modName
-		comp.Script = res.Code
-		comp.HasScript = true
+		comp.Module, comp.Script, comp.HasScript = modName, res.Code, true
 		p.Modules[modName] = res.Code
 		for _, w := range res.Warnings {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("%s: %s", modName, w))
 		}
 	}
 
-	// style → 令牌
-	if sf.Has("style") && sf.Style.Body != "" {
-		tokens, err := stylec.Compile(sf.Style.Body)
+	if ex.HasStyle && ex.Style != "" {
+		tokens, err := stylec.Compile(ex.Style)
 		if err != nil {
-			return nil, nil, styleDiagnostic(file, sf.Style.Line, err)
+			return nil, nil, styleDiagnostic(file, ex.StyleLine, err)
 		}
 		comp.Style = tokens
 	}
-
-	// i18n
-	if sf.I18n != "" {
+	if ex.HasI18n {
 		var i18n map[string]map[string]string
-		if err := json.Unmarshal([]byte(sf.I18n), &i18n); err != nil {
-			return nil, nil, fmt.Errorf("compile: %s: <i18n> 不是合法 JSON: %w", file, err)
+		if err := json.Unmarshal([]byte(ex.I18n), &i18n); err != nil {
+			return nil, nil, fmt.Errorf("compile: %s: export const i18n 必须是合法 JSON 对象(locale → key → 文案): %w", file, err)
 		}
 		comp.I18n = i18n
 	}
-
-	// 无脚本组件:生成占位模块(export default { name }),
-	// 让 `import Sub from './Sub'`(components 注册)对纯声明式组件同样可用
+	// 纯外观组件也生成占位模块，供相对导入与 components 注册使用。
 	if !comp.HasScript {
-		modName := file + ".js"
 		nameJSON, _ := json.Marshal(name)
 		code := fmt.Sprintf("export default { name: %s }\n", nameJSON)
-		comp.Module = modName
-		comp.Script = []byte(code)
+		comp.Module, comp.Script = modName, []byte(code)
 		p.Modules[modName] = []byte(code)
 	}
 	return comp, warns, nil
@@ -391,19 +347,30 @@ func (p *Package) Resolve(referrer, spec string) (string, bool) {
 		target = joinPath(strings.Join(segs[:len(segs)-up], "/"), t)
 	}
 	target = strings.TrimPrefix(target, "/")
-	// 候选:原样、加扩展名、.aui 的脚本模块
+	// 候选:原样、加扩展名、组件文件的脚本模块
 	cands := []string{target}
 	if scriptFile(target) {
-		// 已带扩展名
+		// 显式 ./Child.tsx 落到组件模块 Child.tsx.js
+		if strings.HasSuffix(target, ".tsx") {
+			cands = append(cands, target+".js")
+		}
 	} else {
 		for _, ext := range []string{".ts", ".tsx", ".js", ".mjs"} {
 			cands = append(cands, target+ext)
 		}
 	}
-	// ./Tree → Tree.aui 的脚本
-	if _, ok := p.Modules[target+".aui.js"]; ok {
-		cands = append([]string{target + ".aui.js"}, cands...)
+	// ./Tree 或 ./Tree.tsx → Tree.tsx.js 的脚本
+	componentModule := []string{target + ".tsx.js"}
+	if strings.HasSuffix(target, ".tsx") {
+		componentModule = append(componentModule, target+".js")
 	}
+	var prefer []string
+	for _, candidate := range componentModule {
+		if _, ok := p.Modules[candidate]; ok {
+			prefer = append(prefer, candidate)
+		}
+	}
+	cands = append(prefer, cands...)
 	for _, c := range cands {
 		if _, ok := p.Modules[c]; ok {
 			return c, true
@@ -481,7 +448,7 @@ func canonJSON(v any) string {
 
 // DirSignature 返回组件目录的变更指纹(路径 + mtime + 大小),供
 // app.WatchDir / adat watch 这类轮询热重载使用。扩展名集合与 CompileDir
-// 的可编译输入保持一致(.aui/.ts/.tsx/.js/.mjs)。
+// 的可编译输入保持一致(.tsx/.ts/.js/.mjs)。
 func DirSignature(dir string) string {
 	type fv struct {
 		Name string    `json:"n"`
@@ -494,7 +461,7 @@ func DirSignature(dir string) string {
 			return nil
 		}
 		switch strings.ToLower(filepath.Ext(path)) {
-		case ".aui", ".ts", ".tsx", ".js", ".mjs":
+		case ".ts", ".tsx", ".js", ".mjs":
 			files = append(files, fv{path, info.ModTime(), info.Size()})
 		}
 		return nil
@@ -552,8 +519,12 @@ func (p *Package) Build(outDir string) (*Manifest, error) {
 	}
 	// 其余模块(相对导入的脚本):保留原始路径,落盘名扁平化避免同名。
 	mods := make([]ModuleEntry, 0, len(p.Modules))
+	compMods := map[string]bool{}
+	for _, c := range p.Components {
+		compMods[c.Module] = true
+	}
 	for name, code := range p.Modules {
-		if strings.HasSuffix(name, ".aui.js") {
+		if compMods[name] {
 			continue // 组件脚本已写入 <Name>.module.js
 		}
 		file := "dep_" + strings.ReplaceAll(strings.ReplaceAll(name, "/", "_"), ".", "_") + ".js"
@@ -602,7 +573,7 @@ func Verify(outDir string) (*Manifest, error) {
 }
 
 // ParseBuilt 从 ui.manifest.json + 产物文件复原组件包:
-// 不读 .aui 源码、不编译,只做摘要/文件校验。
+// 不读 TSX 源码、不编译,只做摘要/文件校验。
 func ParseBuilt(uiDir string) (*Package, error) {
 	m, err := ap.Verify(uiDir)
 	if err != nil {

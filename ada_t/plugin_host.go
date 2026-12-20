@@ -471,12 +471,12 @@ func (a *App) OnPluginEvent(fn func(pluginID, event string, payload any)) {
 // —— 编译入口(宿主无需 import internal 包) ——
 
 // CompileSource 从内存源码编译一个组件包(宿主不需要为「占位组件」落盘)。
-// entryFile 形如 "Host.aui"。
+// entryFile 形如 "Host.tsx"。
 func CompileSource(entryFile, src string) (*compile.Package, error) {
 	return compile.CompileFiles(entryFile, map[string]string{entryFile: src}, compile.Options{})
 }
 
-// CompileDir 编译一个组件目录(entry 为空时目录内只能有一个 .aui)。
+// CompileDir 编译一个组件目录(entry 为空时目录内只能有一个 .tsx)。
 func CompileDir(dir, entry string) (*compile.Package, error) {
 	return compile.CompileDir(dir, compile.Options{Entry: entry})
 }
@@ -522,7 +522,7 @@ func CompilePluginManifest(dir string, m *plugin.Manifest) (*compile.Package, er
 	return pkg, nil
 }
 
-// compilePluginDir 先在 uiDir 找预编译产物,找不到才编译 .aui 源码。
+// compilePluginDir 先在 uiDir 找预编译产物,找不到才编译 .tsx 源码。
 func compilePluginDir(uiDir string, m *plugin.Manifest) (*compile.Package, error) {
 	if _, err := os.Stat(filepath.Join(uiDir, ap.ArtifactName)); err == nil {
 		return compile.ParseBuilt(uiDir)

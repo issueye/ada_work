@@ -30,14 +30,11 @@ const msgDemoJSON = `{
   }
 }`
 
-const msgDemoAUI = `<meta>
-{ "name": "MsgRow" }
-</meta>
-<template>
-  <Column gap="2">
-    <Text a-if="props.review">{{ props.review.reason }}</Text>
+const msgDemoTSX = `export const template = (
+<Column gap="2">
+    <Text a-if={props.review}>{props.review.reason}</Text>
   </Column>
-</template>
+)
 `
 
 // messageSlotApp 造两条带不同回顾结果的助手消息,并装载一个把 reason 画出来的
@@ -64,7 +61,7 @@ func messageSlotApp(t *testing.T) (*app.App, *mui.Tester) {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(msgDemoJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "MsgRow.aui"), []byte(msgDemoAUI), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "MsgRow.tsx"), []byte(msgDemoTSX), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -112,7 +109,7 @@ func TestMessageSlotRemountOnReview(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(msgDemoJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "MsgRow.aui"), []byte(msgDemoAUI), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "MsgRow.tsx"), []byte(msgDemoTSX), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	h, err := plugins.New(a, func(fn func()) { fn() })

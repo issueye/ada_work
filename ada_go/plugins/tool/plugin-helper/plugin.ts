@@ -158,7 +158,7 @@ const PLUGIN_GUIDE = [
   "|---|---|",
   "| 给模型加工具 | references/ts-api.md(ctx API、可用模块、事件、注入上报) |",
   "| 往桌面界面放一块 | references/ui-plugin.md(槽位、page/drawer 开合、能力白名单、宿主服务表) |",
-  "| 写 .aui 组件本身 | references/aui.md(模板指令、setup 契约、控件、样式、i18n) |",
+  "| 写 .tsx 组件本身 | references/tsx.md(模板指令、setup 契约、控件、样式、i18n) |",
   "| 清单字段 / 种类 / 生成与校验 | references/manifest.md |",
   "| 找一份能跑的完整例子 | references/examples.md |",
   "| 报错对不上号 | references/pitfalls.md |",

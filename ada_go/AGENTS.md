@@ -112,7 +112,7 @@
 | [tool-memory-helper.md](docs/tool-memory-helper.md) | TS 长期记忆入口:memory-helper 调宿主统一记忆(host.memory.*),不持有存储 |
 | [retrospect.md](docs/retrospect.md) | 会话回顾:agent/turn-end → 模型判定 归纳/汇总/反思/总结 → 写宿主统一记忆的 bot 作用域(retrospect TS 单插件 + 后台监听 + ada:llm + host.memory.write;召回归 memory-helper) |
 | [tool-tool-helper.md](docs/tool-tool-helper.md) | TS 工具插件:tool-helper 的 tool_find / tool_exec(ada:tools) |
-| [tool-workflow-helper.md](docs/tool-workflow-helper.md) | TS 工具插件:workflow-helper(**机器人任务编排**:`workflows/*.json` 里每一步 = 派给某个成员一条任务,顺序/条件/重试/检查点续跑,执行走 `team.assign`;带画布编辑器 `ui/WorkflowCard.aui`) |
+| [tool-workflow-helper.md](docs/tool-workflow-helper.md) | TS 工具插件:workflow-helper(**机器人任务编排**:`workflows/*.json` 里每一步 = 派给某个成员一条任务,顺序/条件/重试/检查点续跑,执行走 `team.assign`;带画布编辑器 `ui/WorkflowCard.tsx`) |
 | [tool-exposure.md](docs/tool-exposure.md) | 工具暴露策略:常用工具直接加载、其余以索引注入 + tool_find/tool_exec 按需取用 |
 | [prompt-cache.md](docs/prompt-cache.md) | 提示词缓存:命中率算法、实测数据、损失来源与工具结果预算(32 KiB)及分页读 |
 | [tool-bot-helper.md](docs/tool-bot-helper.md) | TS 工具插件:bot-helper(桌面宿主的 bot_list / bot_send / bot_read / context_find / bot_add / bot_update / bot_wake,经 `ada:host.invoke`;发送方由控制会话绑定,新建与修改受权限上限约束) |

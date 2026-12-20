@@ -94,22 +94,16 @@ export function apply(ctx) {
 }
 ```
 
-`ui/SessionBadge.aui`:
+`ui/SessionBadge.tsx`:
 
-```aui
-<template>
-  <Column fill padding="10" gap="4" radius="8" a-bind:background="theme.panel">
-    <Text font-size="12" font-weight="600" a-bind:color="theme.fg">会话</Text>
-    <Text font-size="11" a-bind:color="theme.muted">{{ state.current }}</Text>
-    <Text font-size="11" a-bind:color="theme.tertiary">{{ state.total }} 个会话</Text>
-  </Column>
-</template>
+```tsx
+import { reactive } from "ada:surface"
 
-<script lang="ts">
 export default {
+  name: "SessionBadge",
   setup(props, ctx) {
     const theme = ctx.theme()
-    const state = { current: "", total: 0 }
+    const state = reactive({ current: "", total: 0 })
     const refresh = () => {
       const cur = ctx.api.call("host", "sessions.current")
       state.current = cur && cur.title ? cur.title : "(没有会话)"
@@ -119,7 +113,14 @@ export default {
     return { theme, state }
   },
 }
-</script>
+
+export const template = (
+  <Column fill padding="10" gap="4" radius="8" background={theme.panel}>
+    <Text font-size="12" font-weight="600" color={theme.fg}>会话</Text>
+    <Text font-size="12" color={theme.muted}>{state.current}</Text>
+    <Text font-size="12" color={theme.tertiary}>{state.total} 个会话</Text>
+  </Column>
+)
 ```
 
 要点:`panel.right` 的卡要 `fill` 宿主给的 238 宽列。
@@ -137,31 +138,16 @@ export default {
 }
 ```
 
-`ui/RemindCard.aui`:
+`ui/RemindCard.tsx`:
 
-```aui
-<template>
-  <Modal a-model="state.open" width="520" padding="0" radius="12" a-bind:background="theme.elevated">
-    <Column gap="0">
-      <Row height="48" padding="0,16" align="center">
-        <Text font-size="14" font-weight="600" a-bind:color="theme.fg">提醒</Text>
-        <Spacer />
-        <Button a-on:click="close">关闭</Button>
-      </Row>
-      <Divider />
-      <Column padding="16" gap="8">
-        <TextInput a-model="state.text" placeholder="提醒内容" />
-        <PrimaryButton a-on:click="save" style="width: 96">保存</PrimaryButton>
-      </Column>
-    </Column>
-  </Modal>
-</template>
+```tsx
+import { reactive } from "ada:surface"
 
-<script lang="ts">
 export default {
+  name: "RemindCard",
   setup(props, ctx) {
     const theme = ctx.theme()
-    const state = { open: false, text: "" }
+    const state = reactive({ open: false, text: "" })
     // 宿主在「插件」面板里点图标时发 open,自己弹自己
     ctx.on("open", () => { state.open = true })
     const close = () => { state.open = false }
@@ -172,7 +158,23 @@ export default {
     return { theme, state, close, save }
   },
 }
-</script>
+
+export const template = (
+  <Modal a-model={state.open} width="520" padding="0" radius="12" background={theme.elevated}>
+    <Column gap="0">
+      <Row height="48" padding="0,16" align="center">
+        <Text font-size="14" font-weight="600" color={theme.fg}>提醒</Text>
+        <Spacer />
+        <Button a-on:click={close}>关闭</Button>
+      </Row>
+      <Divider />
+      <Column padding="16" gap="8">
+        <TextInput a-model={state.text} placeholder="提醒内容" />
+        <PrimaryButton a-on:click={save} width="96">保存</PrimaryButton>
+      </Column>
+    </Column>
+  </Modal>
+)
 ```
 
 要点:槽位**每帧都画**,开合靠 `a-model`;别忘了处理 `open` 事件,否则「点图标没反应」。
@@ -190,28 +192,29 @@ ui 段:
 }
 ```
 
-`ui/FilesPage.aui`:
+`ui/FilesPage.tsx`:
 
-```aui
-<template>
-  <Column fill gap="8" padding="14">
-    <Text font-size="13" font-weight="600" a-bind:color="theme.fg">当前会话</Text>
-    <Text font-size="11" a-bind:color="theme.muted">{{ state.title }}</Text>
-    <PrimaryButton a-on:click="openIt">打开</PrimaryButton>
-  </Column>
-</template>
+```tsx
+import { reactive } from "ada:surface"
 
-<script lang="ts">
 export default {
+  name: "FilesPage",
   setup(props, ctx) {
     const theme = ctx.theme()
     const cur = ctx.api.call("host", "sessions.current")
-    const state = { title: cur && cur.title ? cur.title : "(没有会话)" }
+    const state = reactive({ title: cur && cur.title ? cur.title : "(没有会话)" })
     const openIt = () => ctx.emitHost("page.open", null)
     return { theme, state, openIt }
   },
 }
-</script>
+
+export const template = (
+  <Column fill gap="8" padding="14">
+    <Text font-size="13" font-weight="600" color={theme.fg}>当前会话</Text>
+    <Text font-size="12" color={theme.muted}>{state.title}</Text>
+    <PrimaryButton a-on:click={openIt}>打开</PrimaryButton>
+  </Column>
+)
 ```
 
 要点:打开要 `emitHost('page.open')`;宿主会画「← 返回对话」,插件不用自己做逃生入口。

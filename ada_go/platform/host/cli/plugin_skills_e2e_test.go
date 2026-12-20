@@ -85,7 +85,7 @@ func TestPluginHelperShipsAuthoringSkill(t *testing.T) {
 		"references/manifest.md",
 		"references/ts-api.md",
 		"references/ui-plugin.md",
-		"references/aui.md",
+		"references/tsx.md",
 		"references/examples.md",
 		"references/pitfalls.md",
 	} {
@@ -104,7 +104,7 @@ func TestPluginHelperShipsAuthoringSkill(t *testing.T) {
 
 	// 分级引入:SKILL.md 要明显短于各引用之和,否则等于没有拆分。
 	total := int64(len(data))
-	for _, ref := range []string{"ts-api.md", "ui-plugin.md", "aui.md"} {
+	for _, ref := range []string{"ts-api.md", "ui-plugin.md", "tsx.md"} {
 		info, serr := os.Stat(filepath.Join(dir, "references", ref))
 		if serr != nil {
 			t.Fatalf("%s 应真实存在: %v", ref, serr)

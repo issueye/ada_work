@@ -1,48 +1,3 @@
-<meta>
-{ "name": "AskForm" }
-</meta>
-<template>
-  <Modal a-model="state.open" width="520" padding="0" radius="12" a-bind:background="theme.elevated">
-    <Column gap="0">
-      <Row height="48" padding="0,16" justify="space-between" align="center">
-        <Row gap="8" align="center" min-width="0">
-          <Text font-size="14" font-weight="600" a-bind:color="theme.fg">提问</Text>
-          <Text a-if="state.progress !== ''" font-size="12" single-line a-bind:color="theme.tertiary">{{ state.progress }}</Text>
-        </Row>
-        <Row a-on:click="cancel" width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" a-bind:hover-background="theme.border">
-          <Text font-size="18" a-bind:color="theme.tertiary">×</Text>
-        </Row>
-      </Row>
-      <Column padding="0,16,16,16" gap="12">
-        <Text font-size="14" a-bind:color="theme.fg">{{ state.question }}</Text>
-        <Text a-if="state.multi" font-size="12" a-bind:color="theme.tertiary">可多选:勾选多项后提交</Text>
-        <Column a-if="state.opts.length > 0" gap="6">
-          <Row a-for="opt in state.opts" a-key="opt.id" a-on:click="pick(opt.id)" gap="10" align="center" padding="8,10"
-               radius="6" border="1" cursor="pointer"
-               a-bind:border-color="picked(opt.id) ? theme.accent : theme.border"
-               a-bind:background="picked(opt.id) ? theme.accentBg : theme.elevated"
-               a-bind:hover-background="picked(opt.id) ? theme.accentBg : theme.panel">
-            <Icon a-bind:name="iconFor(opt.id)" font-size="14"
-                  a-bind:color="picked(opt.id) ? theme.accent : theme.tertiary" />
-            <Column gap="2" grow min-width="0">
-              <Text font-size="13" a-bind:color="theme.fg">{{ opt.label }}</Text>
-              <Text a-if="opt.description !== ''" font-size="12" line-height="1.4" a-bind:color="theme.tertiary">{{ opt.description }}</Text>
-            </Column>
-          </Row>
-        </Column>
-        <TextInput a-if="state.free" a-model="state.draft" placeholder="输入回答…" a-on:submit="next" />
-        <Text a-if="state.hint !== ''" font-size="12" a-bind:color="theme.tertiary">{{ state.hint }}</Text>
-        <Text a-if="state.error !== ''" font-size="12" a-bind:color="theme.errorText || '#B93B12'">{{ state.error }}</Text>
-      </Column>
-      <Row padding="12,16" justify="end" gap="8" align="center">
-        <Button a-on:click="cancel">取消</Button>
-        <Button a-if="state.step > 0" a-on:click="prev">上一题</Button>
-        <PrimaryButton a-on:click="next">{{ state.last ? '提交回答' : '下一题' }}</PrimaryButton>
-      </Row>
-    </Column>
-  </Modal>
-</template>
-<script lang="ts">
 // 提问表单:agent 侧经 RPC `_ada/ask` 发问,宿主把提问推给本组件(事件 ask),
 // 回答经 host.ask.answer / host.ask.cancel 回传。组件只持有向导状态,
 // 待答提问与超时仍由宿主和 agent 侧掌握,重载插件不会丢问题。
@@ -221,4 +176,45 @@ export default {
     return { theme, state, pick, prev, next, cancel, picked, iconFor }
   },
 }
-</script>
+
+export const template = (
+<Modal a-model={state.open} width="520" padding="0" radius="12" a-bind:background={theme.elevated}>
+    <Column gap="0">
+      <Row height="48" padding="0,16" justify="space-between" align="center">
+        <Row gap="8" align="center" min-width="0">
+          <Text font-size="14" font-weight="600" a-bind:color={theme.fg}>提问</Text>
+          <Text a-if={state.progress !== ''} font-size="12" single-line a-bind:color={theme.tertiary}>{state.progress}</Text>
+        </Row>
+        <Row a-on:click={cancel} width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" a-bind:hover-background={theme.border}>
+          <Text font-size="18" a-bind:color={theme.tertiary}>×</Text>
+        </Row>
+      </Row>
+      <Column padding="0,16,16,16" gap="12">
+        <Text font-size="14" a-bind:color={theme.fg}>{state.question}</Text>
+        <Text a-if={state.multi} font-size="12" a-bind:color={theme.tertiary}>可多选:勾选多项后提交</Text>
+        <Column a-if={state.opts.length > 0} gap="6">
+          <Row a-for="opt in state.opts" a-key={opt.id} a-on:click={pick(opt.id)} gap="10" align="center" padding="8,10"
+               radius="6" border="1" cursor="pointer"
+               a-bind:border-color={picked(opt.id) ? theme.accent : theme.border}
+               a-bind:background={picked(opt.id) ? theme.accentBg : theme.elevated}
+               a-bind:hover-background={picked(opt.id) ? theme.accentBg : theme.panel}>
+            <Icon a-bind:name={iconFor(opt.id)} font-size="14"
+                  a-bind:color={picked(opt.id) ? theme.accent : theme.tertiary} />
+            <Column gap="2" grow min-width="0">
+              <Text font-size="13" a-bind:color={theme.fg}>{opt.label}</Text>
+              <Text a-if={opt.description !== ''} font-size="12" line-height="1.4" a-bind:color={theme.tertiary}>{opt.description}</Text>
+            </Column>
+          </Row>
+        </Column>
+        <TextInput a-if={state.free} a-model={state.draft} placeholder="输入回答…" a-on:submit={next} />
+        <Text a-if={state.hint !== ''} font-size="12" a-bind:color={theme.tertiary}>{state.hint}</Text>
+        <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>{state.error}</Text>
+      </Column>
+      <Row padding="12,16" justify="end" gap="8" align="center">
+        <Button a-on:click={cancel}>取消</Button>
+        <Button a-if={state.step > 0} a-on:click={prev}>上一题</Button>
+        <PrimaryButton a-on:click={next}>{state.last ? '提交回答' : '下一题'}</PrimaryButton>
+      </Row>
+    </Column>
+  </Modal>
+)

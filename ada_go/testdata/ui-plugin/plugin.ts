@@ -1,4 +1,4 @@
-// 全栈插件示例的后端:只注册一个工具;界面在 ui/HelloCard.aui。
+// 全栈插件示例的后端:只注册一个工具;界面在 ui/HelloCard.tsx。
 type ToolSpec = {
   name: string
   summary?: string

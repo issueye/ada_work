@@ -1,7 +1,7 @@
 package ui_test
 
 // 定时任务的管理界面是 page.main 整页:从左侧插件抽屉点「定时任务」进入,
-// 列表与新建表单都在 ScheduleCard.aui;宿主提供页头/返回栏与 host.schedule.* 数据服务。
+// 列表与新建表单都在 ScheduleCard.tsx;宿主提供页头/返回栏与 host.schedule.* 数据服务。
 //
 // 这组用例是「内置插件也走插件路径」的回归:新增/启停/删除都必须落到共享清单
 // (.ada/schedules.json),而那个文件同时也是 agent 的 schedule-helper 读写的那一份。
@@ -47,9 +47,9 @@ func openScheduleDialog(t *testing.T, tt *mui.Tester) {
 }
 
 // TestSchedulePluginDialog 守住「定时任务是 page.main 整页」:
-// 宿主画页头与返回栏,页面内容(清单路径/刷新/空态/新建区)由 ScheduleCard.aui 画。
+// 宿主画页头与返回栏,页面内容(清单路径/刷新/空态/新建区)由 ScheduleCard.tsx 画。
 //
-// 这里**不模拟键盘填表**:.aui 的 TextInput 在 mygo tester 里没有可寻址的
+// 这里**不模拟键盘填表**:.tsx 的 TextInput 在 mygo tester 里没有可寻址的
 // label/placeholder,只能按标签名找控件;而新增/启停/删除这些写路径已经在
 // internal/plugins/schedule_test.go 里对 host.schedule.* 逐条验证过了
 // (含非法 cron 被拒、清单落盘、nextAt 计算)。UI 测试只负责「画出来了、能开关」。

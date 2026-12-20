@@ -14,7 +14,7 @@
 | `review-panel` | `ReviewCard` | 20 | `host.review.get` |
 | `team-watch-panel` | `TeamWatchCard` | 30 | `host.watch.get` |
 
-清单与 `.aui` 源码分别在 `ada_go/plugins/ui/review-panel/`、`ada_go/plugins/ui/team-watch-panel/`，
+清单与 `.tsx` 源码分别在 `ada_go/plugins/ui/review-panel/`、`ada_go/plugins/ui/team-watch-panel/`，
 由 `ada_chat/internal/plugins/builtin.go` 的 `builtinIDs` 装载。宿主只提供只读快照，
 文案、显隐与展开状态都在插件组件里。
 

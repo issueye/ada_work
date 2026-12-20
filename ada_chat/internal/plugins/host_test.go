@@ -23,7 +23,7 @@ import (
 	"ada_chat/internal/design"
 )
 
-// TestTokensOfIncludesDesignKeys 守住宿主 → .aui 的令牌契约:
+// TestTokensOfIncludesDesignKeys 守住宿主 → .tsx 的令牌契约:
 // 语义色与间距/字号/圆角键必须两套明暗都有,否则插件绑定会拿到空色。
 func TestTokensOfIncludesDesignKeys(t *testing.T) {
 	keys := []string{
@@ -131,7 +131,7 @@ func TestHasUI(t *testing.T) {
 // 内置 UI 插件与外部插件走同一条清单解析路径:plugin.json 里字段写错(未知字段、
 // 缺 caps ui、槽位非法)在启动时就会失败,而不是靠 Go 字面量绕过校验(ADR 0027 §4)。
 //
-// 它们现在**从磁盘装载**(不 go:embed):清单与 .aui 只有一份,在 ada_go/plugins/ 下。
+// 它们现在**从磁盘装载**(不 go:embed):清单与 .tsx 只有一份,在 ada_go/plugins/ 下。
 // 找不到那份目录时跳过——仓库外的单模块检出没有它,不该让测试假装通过。
 func TestBuiltinManifests(t *testing.T) {
 	root := builtinRoot()
@@ -157,14 +157,14 @@ func TestBuiltinManifests(t *testing.T) {
 		}
 		uiDir := filepath.Join(dir, m.UIDir())
 		// 两种合法形态:
-		//   - 源码仓库:有 <entry>.aui,桌面现场编译;
+		//   - 源码仓库:有 <entry>.tsx,桌面现场编译;
 		//   - 发布包:源码被剥离,只有预编译产物 ui.manifest.json,桌面 ParseBuilt。
 		// 判据与 compilePluginDir 一致(有产物就预编译),所以测试也只要求
 		// 「两者有其一」,而不是写死源码存在——否则同一个包在两种形态下必有一个红。
-		_, srcErr := os.Stat(filepath.Join(uiDir, m.UIEntry()+".aui"))
+		_, srcErr := os.Stat(filepath.Join(uiDir, m.UIEntry()+".tsx"))
 		_, builtErr := os.Stat(filepath.Join(uiDir, "ui.manifest.json"))
 		if srcErr != nil && builtErr != nil {
-			t.Fatalf("%s 既没有组件源码 %s.aui,也没有预编译产物 ui.manifest.json(目录 %s)",
+			t.Fatalf("%s 既没有组件源码 %s.tsx,也没有预编译产物 ui.manifest.json(目录 %s)",
 				id, m.UIEntry(), uiDir)
 		}
 	}

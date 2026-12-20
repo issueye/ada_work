@@ -1,6 +1,6 @@
 # 插件最小闭环(ada_t 作为宿主侧运行时)
 
-> 目标:在**同一个进程**里,让第三方 `.aui` 组件包安全地嵌进宿主界面(如 ada_chat),
+> 目标:在**同一个进程**里,让第三方 `.tsx` 组件包安全地嵌进宿主界面(如 ada_chat),
 > 而宿主仍然掌控布局、尺寸、主题、服务能力与事件边界。
 
 ## 0. 边界先说清楚
@@ -22,8 +22,8 @@
 examples/plugins/hello/
   plugin.json          # 清单(与 ada_go 共用形状)
   ui/                  # 组件(entry 与 slot 组件)
-    HelloCard.aui
-    HelloSide.aui
+    HelloCard.tsx
+    HelloSide.tsx
     util.ts            # 可选的相对导入模块
 ```
 
@@ -177,9 +177,9 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 宿主可以注册一个**常驻**槽位(例如 ada_chat 的 `dialog.layer`),每帧都画一次;插件组件
 在里面直接用 `<Modal>` 包住自己的弹窗:
 
-```aui
-<Modal a-model="state.open" width="560" gap="0" padding="0" radius="12"
-       a-bind:background="theme.elevated">
+```tsx
+<Modal a-model={state.open} width="560" gap="0" padding="0" radius="12"
+       background={theme.elevated}>
   <Column gap="0">
     <Row height="48" padding="0,16">
       <Text font-size="14" font-weight="600">MCP 服务器</Text>
@@ -194,7 +194,7 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 - 遮罩、居中、焦点与关闭手势由 mygo 提供;标题/内容/按钮/主题全归插件。
 - `Modal` 的布局属性与 `Column` 相同。面板默认是 mygo 素样式,插件用
   `background`/`radius`/`padding`/`gap` 调成宿主对话框的外观(例如
-  `padding="0" radius="12" a-bind:background="theme.elevated"`),与宿主的
+  `padding="0" radius="12" background={theme.elevated}`),与宿主的
   `feedback.Modal` 保持一致。
 - 宿主必须**每帧**画这个槽位(不能只在“打开时”画),否则插件没有渲染入口;组件没打开时
   只产出零尺寸占位。
@@ -235,7 +235,7 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 ```js
 const theme = ctx.theme()      // { bg:'#10151d', panel:'#1d2430', fg:'#e8eef7', ... }
 ctx.theme('fg')                // 单个令牌;缺失返回 ''
-return { theme, state }        // 模板里 a-bind:color="theme.fg" / a-bind:background="theme.panel"
+return { theme, state }        // 模板里 color={theme.fg} / background={theme.panel}
 ```
 
 `ctx.theme()` 返回的是**实时只读视图**(Proxy),不是拷贝:组件在 `setup` 里保存的
@@ -244,14 +244,14 @@ return { theme, state }        // 模板里 a-bind:color="theme.fg" / a-bind:bac
 不必等下一次状态写入。宿主应在创建 `adat.App` 时通过 `AppOptions.Theme` 注入初始令牌;
 只在启动后 `SetTheme` 的话,组件首帧拿到的仍是空表,背景/边框这类绑定会渲染成透明。
 
-```aui
-<Column a-bind:background="theme.panel" radius="6">
-  <Text a-bind:color="theme.fg">…</Text>
+```tsx
+<Column background={theme.panel} radius="6">
+  <Text color={theme.fg}>…</Text>
 </Column>
 ```
 
 ada_chat 可把 lobe-mygo 的 token 直接映射成扁平表,插件就不需要自带一套配色。
-scoped `<style>` 仍然可用(令牌按组件隔离)。
+`export const style` 仍然可用(令牌按组件隔离)。
 
 ada_t 自带该映射:`ada_t/lobe`.`Theme.FlatTokens(dark)` 产出完整令牌表,
 `ApplyFlat(app, dark)` 下发到 `adat.App.SetTheme`;原生渲染同源应用 lobe-mygo 主题。
@@ -268,13 +268,13 @@ ada_t 自带该映射:`ada_t/lobe`.`Theme.FlatTokens(dark)` 产出完整令牌�
 | 字号 | `fontCaption` 12 · `fontLabel` 13 · `fontBody` 14 · `fontTitle` 16 · `fontHeading` 18 | 数值 |
 | 圆角 | `radius` 6 · `radiusSM` 6 · `radiusMD` 8 · `radiusLG` 12 | 数值 |
 
-**不要再在 `.aui` 里写 `#c92a2a` / `#b8860b` / `#2f6fed`**:错误用
+**不要再在 `.tsx` 组件里硬编码 `#c92a2a` / `#b8860b` / `#2f6fed`**:错误用
 `theme.errorText`、警示/优先级用 `theme.warningText`、信息/宿主态用 `theme.info`,
 并保留一个浅色 fallback 以兼容未下发新键的自建宿主:
 
-```aui
-<Text a-if="state.error !== ''" a-bind:color="theme.errorText || '#B93B12'">
-   {{ state.error }}
+```tsx
+<Text a-if={state.error !== ''} color={theme.errorText || '#B93B12'}>
+  {state.error}
 </Text>
 ```
 

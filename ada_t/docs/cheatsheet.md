@@ -1,37 +1,38 @@
 # Ada 组件速查卡
 
-> 面向 `.aui` 组件作者的完整参考。架构与设计决策见 [README.md](../README.md)。
+> 面向 `.tsx` 组件作者的速查卡（路线 A 受限 TSX）。完整契约/限制见 [tsx.md](tsx.md)，架构见 [README.md](../README.md)。
 
 ## 文件结构
 
-```aui
-<meta>    { "name": "组件名" }                     可选(缺省用文件名)
-<template>  模板(单根元素)                        必需
-<script lang="ts">  default export { setup }      可选
-<style scoped>  .class { 属性: 值 }               可选
-<i18n>    { "zh-CN": { key: 文案 } }               可选
+```tsx
+export const template = (…单个根元素… )          // 必需：静态 JSX 外观
+export default { name: '组件名', setup() {…} }    // 可选：其余 TS 即脚本，name 缺省用文件名
+export const style = `.class { 属性: 值 }`        // 可选：样式令牌字符串
+export const i18n = { "zh-CN": { key: "文案" } } // 可选：JSON 对象字面量
 ```
 
 一个目录 = 一个组件包;多组件时入口用 `-entry` 指定或 Options.Entry。
 组件名不能与内置控件重名(重名按内置控件处理)。
+目录顶层所有 `.tsx` 都视为组件；工具模块用 `.ts`/`.js`。只允许单根；不支持片段、spread、hooks 或任意 JS JSX。
 
 ## 模板指令
 
 | 写法 | 含义 |
 |---|---|
-| `{{ expr }}` | 插值(转义;表达式见下) |
-| `a-if="cond"` / `a-else-if` / `a-else` | 条件链(必须相邻兄弟) |
-| `a-for="item, i in list"` + `a-key="item.id"` | 列表(a-key 建议提供;当前只用于缺失告警,实例按渲染路径复用) |
-| `a-on:click="handler"` | 事件:裸名收 `$event` 为第一参 |
-| `a-on:click="pick(item)"` | 带参调用 |
-| `a-on:submit="send"` | TextInput 回车(仅 TextInput) |
-| `a-model="state.x"` | 双向绑定(见各控件) |
-| `a-bind:gap="state.gap"` | 动态属性 |
-| `a-class:active="state.on"` | 动态 class(配样式令牌) |
-| `a-prop:label="state.label"` | 子组件 props |
+| `{expr}` | 插值(受限表达式见下，不 eval) |
+| `a-if={cond}` / `a-else-if={cond}` / `a-else` | 条件链(必须相邻兄弟) |
+| `a-for="item, i in list"` + `a-key={item.id}` | 列表；`a-for` 用引号字符串迷你语法，`a-key` 用表达式；缺 key 仅告警，实例仍按路径复用 |
+| `a-on:click={handler}` | 事件：裸名收 `$event` 为第一参 |
+| `a-on:click={pick(item)}` | 带参调用（只允许一次调用，不能写箭头函数/任意 JS） |
+| `a-on:submit={send}` | TextInput 回车(仅 TextInput) |
+| `a-model={state.x}` | 双向绑定(见各控件) |
+| `gap={state.gap}` / `a-bind:gap={state.gap}` | 动态属性（控件普通表达式属性自动等价 `a-bind:`） |
+| `a-class:active={state.on}` | 动态 class(配样式令牌) |
+| `label={expr}`（组件）/ `a-prop:label={expr}` | 子组件动态 props；组件静态 prop 直接写字符串 |
 
-约定:`a-key` 只能与 `a-for` 一起使用;组件标签只接受静态 prop 与 `a-prop:`/`a-on:`
+约定:`a-key` 只能与 `a-for` 一起使用;组件标签只接受静态 prop 与 `a-prop:`/`a-on:`（组件上普通 `expr` 属性也降级为动态 prop）
 (组件上的 `a-html`/`a-ref`/`on*` 会被拒绝);动态 class 只作用于原生控件。
+JSX 注释 `{/* … */}` 不产生节点。显式 `a-*` 属性也可写引号表达式（如 `a-if="state.x"`），但推荐 `{}`。
 
 静态文本与静态属性支持 HTML 实体:`&amp;` `&lt;` `&gt;` `&quot;` `&apos;` `&nbsp;`,
 以及数字实体 `&#65;` / `&#x1F600;`;表达式与指令值内不解码。
@@ -41,7 +42,7 @@
 字面量 · 路径/下标 · `!`/`-` · `+ - * / %` · `==`(严格)· `< > <= >=` · `&&` `||` `??` · 三元 · 数组 · 括号 · 函数调用(作用域内,含零参 `now()`)· `$t(key, ...)`。
 ref/computed 在表达式根部自动解包;赋值/`new`/`this`/链式调用禁止。
 `a-for` 遍历数组得到元素;遍历对象得到**键名**(与 Vue 的取值语义不同)。
-组件标签名 = 子组件编译后的名字(`<meta>` name 或文件名),不是 import 别名。
+组件标签名 = 子组件编译后的名字(default export `name` 或文件名),不是 import 别名。
 
 ## setup 契约
 
@@ -179,10 +180,10 @@ single-line / max-lines / line-height / size / grow。颜色 `#hex` 或有限命
 
 ## i18n
 
-```aui
-<i18n>{ "zh-CN": { "hello": "你好 {0}" } }</i18n>
+```tsx
+export const i18n = { "zh-CN": { "hello": "你好 {0}" } }
 ```
-模板 `{{ $t('hello', name) }}`;脚本 `ctx.t('hello', name)`。
+模板 `{$t('hello', name)}`（或指令绑定 `a-bind:title={$t('...')}`）;脚本 `ctx.t('hello', name)`。
 回退:组件 → 应用级(AppI18n)→ key 本身(带告警)。占位 `{0}` `{1}`。
 
 ## Go 服务桥
@@ -200,23 +201,22 @@ ctx.on('event', fn)                               // 订阅广播
 
 ## 组件协作
 
-```aui
-<!-- 父 -->
-<Child a-prop:items="state.list" a-on:pick="onPick" />
-<!-- 子模板 -->
-<Button a-on:click="pick(item)">…</Button>
-<!-- 子脚本:ctx.emit('pick', { id: item.id }) -->
+```tsx
+// 父子组件标签仍按组件名；import Child from './Child' 解析到 Child.tsx.js
+<Child a-prop:items={state.list} a-on:pick={onPick} />
+<Button a-on:click={pick(item)}>…</Button>
+// 子脚本里: ctx.emit('pick', { id: item.id })
 ```
 子实例按渲染路径复用;props 响应式更新;卸载自动清理订阅与清理函数。
 `a-key` 不参与实例身份:重排/头部插入会让条目状态跟随下标。
 
 ## 常见模式
 
-**页签**:`<Tabs a-model="state.tab" options="A,B" />` + `<Column a-if="state.tab === 'A'">…`
+**页签**:`<Tabs a-model={state.tab} options="A,B" />` + `<Column a-if={state.tab === 'A'}>…`
 
-**列表选中**:`<Table a-model="state.sel" rows=… />` + `{{ rows[sel].name }}`
+**列表选中**:`<Table a-model={state.sel} rows={rows} />` + `{rows[sel].name}`
 
-**确认后执行**:`askClear() { state.confirming = true }` → `AlertDialog a-on:action="onConfirm"`
+**确认后执行**:`askClear() { state.confirming = true }` → `<AlertDialog a-model={state.confirming} a-on:action={onConfirm} … />`
 → `onConfirm(e) { if (e.index === 1) { … } }`
 
 **异步加载**:`onMount(async () => { state.data = await ctx.api.callAsync(...) })`

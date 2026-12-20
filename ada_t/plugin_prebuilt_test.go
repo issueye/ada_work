@@ -2,7 +2,7 @@ package adat_test
 
 // 新清单(kind=ui + ui 段)的预编译装载与信任策略:
 //   - 源码目录 → 编译出 style/i18n/模块;
-//   - Build 产物 → ParseBuilt 复原,不再读 .aui;
+//   - Build 产物 → ParseBuilt 复原,不再读 .tsx;
 //   - RequirePrebuilt / RequireSignature / ui.digest 的拒绝与通过路径。
 
 import (
@@ -21,17 +21,7 @@ import (
 	"github.com/issueye/ada_t/plugin"
 )
 
-const preCardAUI = `
-<meta>
-{ "name": "PreCard" }
-</meta>
-<template>
-  <Column gap="4">
-    <Text class="hero">{{ state.msg }}</Text>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const preCardTSX = `import { reactive } from 'ada:surface'
 import { tag } from './util'
 export default {
   name: 'PreCard',
@@ -40,13 +30,16 @@ export default {
     return { state }
   },
 }
-</script>
-<style scoped>
-.hero { font-size: 20; color: #2f6fed; }
-</style>
-<i18n>
-{ "zh-CN": { "hello": "你好" } }
-</i18n>
+
+export const template = (
+<Column gap="4">
+    <Text class="hero">{state.msg}</Text>
+  </Column>
+)
+
+export const style = ".hero { font-size: 20; color: #2f6fed; }"
+
+export const i18n = { "zh-CN": { "hello": "你好" } }
 `
 
 const preUtilTS = `export function tag(): string { return 'pre-util' }`
@@ -74,7 +67,7 @@ func writePrebuiltPlugin(t *testing.T, root string) {
 }`
 	for name, body := range map[string]string{
 		"plugin.json": manifest,
-		"PreCard.aui": preCardAUI,
+		"PreCard.tsx": preCardTSX,
 		"util.ts":     preUtilTS,
 	} {
 		target := filepath.Join(root, name)
@@ -103,7 +96,7 @@ func TestCompileUIPluginSource(t *testing.T) {
 	if len(pkg.Components) != 1 || pkg.Components[0].Style == nil || pkg.Components[0].I18n == nil {
 		t.Fatalf("源码编译应带 style/i18n: %+v", pkg.Components[0])
 	}
-	if len(pkg.Modules) != 2 { // PreCard.aui.js + util.ts
+	if len(pkg.Modules) != 2 { // PreCard.tsx.js + util.ts
 		t.Fatalf("模块数 = %d", len(pkg.Modules))
 	}
 }
@@ -121,7 +114,7 @@ func TestBuildParseBuiltKeepsStyleAndI18n(t *testing.T) {
 	}
 	// 把产物放进插件目录的 ui/,并把源码删掉:只有预编译产物时也能装载。
 	uiDir := filepath.Join(root, "ui")
-	for _, name := range []string{"PreCard.aui", "util.ts"} {
+	for _, name := range []string{"PreCard.tsx", "util.ts"} {
 		if err := os.Remove(filepath.Join(uiDir, name)); err != nil {
 			t.Fatal(err)
 		}

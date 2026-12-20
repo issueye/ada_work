@@ -24,7 +24,7 @@
 信任与能力（[platform/caps/caps.go](../platform/caps/caps.go)）。它只有 `go`/`ts` 两种 kind，
 产物是「编译进宿主的 Go 代码」或「TS Artifact」。
 
-`ada_t` 是另一套闭环：`.aui` 组件包 + 自己的 `plugin.json`（
+`ada_t` 是另一套闭环：`.tsx` 组件包 + 自己的 `plugin.json`（
 [ada_t/plugin/plugin.go](../../ada_t/plugin/plugin.go)），由桌面宿主 `ada_chat` 装载
 （[ada_chat/internal/plugins/host.go](../../ada_chat/internal/plugins/host.go)）。
 它解决「插件往宿主界面里放组件」，但**没有安装、没有统一验签、没有预编译装载**。
@@ -108,8 +108,8 @@
 
 | 组件 | 负责 | 不负责 |
 |---|---|---|
-| `ada_go` | 清单/安装/验签/索引；agent 装配；UI 产物完整性校验 | 不编译 `.aui`、不渲染 |
-| `ada_t` | `.aui` 编译与产物格式；预编译装载；UI 运行时；槽位/能力白名单 | 不签名、不安装、不做信任决策 |
+| `ada_go` | 清单/安装/验签/索引；agent 装配；UI 产物完整性校验 | 不编译 `.tsx`、不渲染 |
+| `ada_t` | `.tsx` 编译与产物格式；预编译装载；UI 运行时；槽位/能力白名单 | 不签名、不安装、不做信任决策 |
 | `ada_chat` | 发现根、加载 UI 插件、宿主服务、主题 | 不替 agent 装配插件 |
 | 共享规范包 `ada_plugin`（新增） | `ui` 段 schema、UI 产物 digest、签名信封消息 | 不做 IO、不依赖 GUI |
 
@@ -281,7 +281,7 @@ sigDigest     = backendDigest                                   // 无 ui：与�
   "planVersion": 1,
   "entry": "HelloCard",
   "components": [
-    { "name": "HelloCard", "plan": "HelloCard.plan.json", "module": "HelloCard.aui.js",
+    { "name": "HelloCard", "plan": "HelloCard.plan.json", "module": "HelloCard.tsx.js",
       "moduleFile": "HelloCard.module.js",
       "style": "HelloCard.style.json", "i18n": "HelloCard.i18n.json" }
   ],
@@ -293,7 +293,7 @@ sigDigest     = backendDigest                                   // 无 ui：与�
 
 规则：
 
-- `module` 是运行时模块名（`HelloCard.aui.js`），`moduleFile` 是落盘文件；两者不能混。
+- `module` 是运行时模块名（`HelloCard.tsx.js`），`moduleFile` 是落盘文件；两者不能混。
 - `style`/`i18n` 为空时省略；相对导入模块保留原始 `path`，落盘名扁平化为 `dep_<…>.js`。
 - `digest` 覆盖 `format`/`planVersion`/`entry`/`components`/`modules`/`files`；
   `Build` 与 `Verify` 共用 `ada_plugin.ComputeDigest`。
@@ -314,7 +314,7 @@ func (a *App) LoadPluginAt(root string) (PluginInfo, error) // 等价 LoadPlugin
 判定规则：
 
 - `<ui.dir>/ui.manifest.json` 存在 → **预编译**，必须通过 `Verify`；
-- 只有 `.aui` 源码 → 仅本地开发目录允许现场编译；安装根内出现源码 → `EUIARTIFACT` 拒绝
+- 只有 `.tsx` 源码 → 仅本地开发目录允许现场编译；安装根内出现源码 → `EUIARTIFACT` 拒绝
   （`ada_plugin.Verify` 找不到 `ui.manifest.json`）；
 - 预编译校验失败时**不回落源码**（fail-closed）。
 
@@ -364,7 +364,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
   详情「纯 UI 插件只能装给桌面宿主,不参与 agent 装配」；不是「未知 kind」，也不静默跳过；
 - 全栈插件按后端正常装配，`ui` 段不产生 fiber；`loader.Lookup` 对 `kind:"ui"` 也给出明确错误；
 - `ada verify <dir>` 展示插件 kind/digest 并校验后端与 UI 产物；`ada check` 负责清单/计划/编译，
-  `.aui` 的诊断仍由 `adat lint` 负责（ada_go 不编译 UI）。
+  `.tsx` 的诊断仍由 `adat lint` 负责（ada_go 不编译 UI）。
 
 ### 9.3 `ada_chat` 发现与信任
 
@@ -394,7 +394,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
   plugin.json
   plugin.ts            // 注册 hello_greet 工具
   ui/
-    HelloCard.aui      // 侧栏卡片，调用 host.bots.list
+    HelloCard.tsx      // 侧栏卡片，调用 host.bots.list
 ```
 
 预期：agent 用 preset 启动后出现 `hello_greet`；桌面启动后侧栏出现卡片；
@@ -406,7 +406,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 
 1. 导出 builtins 清单后，对每个 UI 插件目录（`-UiPlugins` 或自动发现 `kind=ts` + `ui` 段）调用
    `go run ./cmd/adat plugin build <dir> -write`（在 `../ada_t` 下执行），把产物写进 `<dir>/ui/`；
-2. 发布包默认**只带产物**（剥离 `ui/*.aui` 与 `ui/*.ts` 源码）；开发包用 `-KeepUiSources`；
+2. 发布包默认**只带产物**（剥离 `ui/*.tsx` 与 `ui/*.ts` 源码）；开发包用 `-KeepUiSources`；
 3. 自检：`go run ./cmd/adat plugin verify <dir>/ui`、`ada verify <dir>`、全 preset `ada plan`；
    UI 插件未签名（`ui` 能力要求 `verified`）时，先移出 `plugins/` 再跑 `ada check plugins`，
    避免「示例打包必失败」与「放宽 caps 信任要求」二选一；
@@ -435,7 +435,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 | 带 UI 插件安装成功，索引 digest = `sigDigest` | 通过 | S3 |
 | 篡改 `ui.manifest.json` / plan / module / style | 验签或摘要失败 | S3 |
 | 缺失 `ui.manifest.json` 的安装目录 | `EUIARTIFACT` | S2/S3 |
-| 安装根含 `.aui` 源码 | 生产拒绝装载 | S4 |
+| 安装根含 `.tsx` 源码 | 生产拒绝装载 | S4 |
 | 预编译产物缺失 style/i18n | 装载失败，不回退源码 | S2 |
 | 传输层跳过 `ui/` | 后端 digest 不含 UI 文件 | S2 |
 | 非 UI 插件目录被桌面扫描 | 一条 info，不报错，其余继续 | S4 |
@@ -487,7 +487,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 | `ada_plugin`（新模块） | [spec.go](../../ada_plugin/spec.go)（ui 段/槽位/能力）、[artifact.go](../../ada_plugin/artifact.go)（`ui.manifest.json`、`format:2`、摘要/验文件）、[envelope.go](../../ada_plugin/envelope.go)（组合摘要/签名原文/ed25519） |
 | `ada_go` | [manifest.go](../platform/plugin/manifest.go)（`kind:"ui"`/`UI`/`Digest` 校验）、[install.go](../platform/install/install.go)（双产物摘要/签名 `digest`）、[loader.go](../platform/loader/loader.go)（跳过 `ui/`、kind ui 明确报错）、[plan.go](../platform/assemble/plan.go)（`ui-plugin` 计划问题）、[package.ps1](../scripts/package.ps1)（`-UiPlugins`/剥离源码/自检）、[testdata/ui-plugin](../testdata/ui-plugin)（全栈示例） |
 | `ada_t` | [plugin.go](../../ada_t/plugin/plugin.go)（新旧清单归一/`ui` 段/`kind` 校验）、[plugin_host.go](../../ada_t/plugin_host.go)（预编译优先/信任信封/`LoadBuiltinPlugin`）、[compile.go](../../ada_t/internal/compile/compile.go)（`format:2`/style/i18n/模块表/`ParseBuilt`）、[cmd/adat/plugin.go](../../ada_t/cmd/adat/plugin.go)（`plugin build/verify`） |
-| `ada_chat` | [host.go](../../ada_chat/internal/plugins/host.go)（跳过非 UI/keyring/能力预检）、[todo.go](../../ada_chat/internal/plugins/todo.go) + [TodoCard.aui](../../ada_chat/internal/plugins/TodoCard.aui)（内置任务面板插件）、[main.go](../../ada_chat/cmd/ada_chat/main.go)（安装根与 roots） |
+| `ada_chat` | [host.go](../../ada_chat/internal/plugins/host.go)（跳过非 UI/keyring/能力预检）、[todo.go](../../ada_chat/internal/plugins/todo.go) + [TodoCard.tsx](../../ada_chat/internal/plugins/TodoCard.tsx)（内置任务面板插件）、[main.go](../../ada_chat/cmd/ada_chat/main.go)（安装根与 roots） |
 
 ### 16.2 验证
 
@@ -513,7 +513,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 
 - [ ] 一个 `plugin.json`（含 `ui`）能被 ada_go、ada_t 同时解析，字段/默认值一致；
 - [ ] 安装/验签覆盖后端 + UI，篡改任一份产物都失败；
-- [ ] 安装端不编译 `.aui`；预编译产物不依赖源码即可装载；
+- [ ] 安装端不编译 `.tsx`；预编译产物不依赖源码即可装载；
 - [ ] agent preset 中 `kind:"ui"` 报 `ui-plugin`；全栈插件后端正常装配；
 - [ ] 桌面生产根拒绝未签名/摘要不符；非 UI 目录只记一条 info；
 - [ ] `plugins/` 中的 `ui/` 不进入后端 Artifact digest；

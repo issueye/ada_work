@@ -1,6 +1,6 @@
 # UI 插件(桌面侧)
 
-UI 插件把 `.aui` 组件放进桌面宿主(`ada_chat`)的**具名槽位**。宿主掌控布局、尺寸、主题、
+UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada_chat`)的**具名槽位**。宿主掌控布局、尺寸、主题、
 可用服务与事件边界;插件只声明「放哪个槽位、用哪个组件」。
 
 ## 0. 边界先说清楚
@@ -43,8 +43,8 @@ UI 插件把 `.aui` 组件放进桌面宿主(`ada_chat`)的**具名槽位**。�
 
 宿主注册一个**常驻**槽位并每帧画一次,组件在里面直接用 `<Modal>` 包住自己:
 
-```aui
-<Modal a-model="state.open" width="560" padding="0" radius="12" a-bind:background="theme.elevated">
+```tsx
+<Modal a-model={state.open} width="560" padding="0" radius="12" background={theme.elevated}>
   <Column gap="0">
     <Row height="48" padding="0,16"><Text font-size="14" font-weight="600">我的面板</Text></Row>
     ...
@@ -131,13 +131,13 @@ return { theme, state }
 ```
 
 - 返回的是**实时只读视图**(Proxy),明暗切换后已挂载的组件立刻按新令牌换色;
-- 模板里绑定:`a-bind:background="theme.panel"`、`a-bind:color="theme.fg"`;
-- 不要自带一套配色;scoped `<style>` 仍可用,令牌按组件隔离。
+- 模板里绑定：`background={theme.panel}`、`color={theme.fg}`（或显式 `a-bind:`）；
+- 不要自带一套配色；`export const style` 样式令牌仍可用，令牌按组件隔离。
 
 ## 6. 已知限制
 
-- **组件名全局唯一**:不能与宿主或其它插件重名(模板按标签名查注册表);需要时用
-  `<meta name="Frontend.HelloCard">` 手工前缀;
+- **组件名全局唯一**:不能与宿主或其它插件重名(模板按标签名查注册表);需要前缀时用 default export 的
+  `name: 'HelloCard'` 命名并在文件名/清单中保持一致（组件名必须是合法标识符，不能含点号）；
 - **插件不能 Expose 自己的服务**:插件 → 宿主只走 `ctx.emitHost` 或宿主暴露的服务;
 - **无运行时权限隔离**:宿主暴露的每个服务都是潜在攻击面,服务实现要自己校验输入;
 - **不支持插件 HMR**:改完要 `UnloadPlugin` + 重新装载(重开窗口最省事);

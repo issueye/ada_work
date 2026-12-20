@@ -35,7 +35,7 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 | `references/manifest.md` | 清单字段全表、三种 kind、ui 段、Go 清单的生成与一致性、信任与安装位置 |
 | `references/ts-api.md` | TS 插件的 ctx 能力、可用模块(`ada:*` / `node:*`)、工具定义、事件、注入与上报 |
 | `references/ui-plugin.md` | UI 插件:槽位表、page/drawer 开合协议、`dialog.layer`、能力白名单与宿主服务表、主题、已知限制 |
-| `references/aui.md` | `.aui` 语法:模板指令、表达式、setup 契约、控件、样式、i18n、调试 |
+| `references/tsx.md` | `.tsx` 语法:模板指令、表达式、setup 契约、控件、样式、i18n、调试 |
 | `references/examples.md` | 五个完整例子:工具插件、右栏卡片、自绘弹窗、整页插件、全栈插件 |
 | `references/pitfalls.md` | 症状 → 原因 → 修法,以及三个常见误解 |
 

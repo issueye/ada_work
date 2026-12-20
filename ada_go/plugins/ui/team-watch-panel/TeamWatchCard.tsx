@@ -1,44 +1,3 @@
-<meta>
-{ "name": "TeamWatchCard" }
-</meta>
-<template>
-  <!-- leader 监听状态浮窗:只在当前会话属于有 leader 的项目组时出现。
-       头部永远显示「运行中/待命/已关闭」,这是「当前页能否看出存在监听」的答案;
-       任务数、提醒次数与策略放在展开区,默认不挡消息。 -->
-  <!-- 停靠右侧:展开时是贴右的完整卡片;收起时只留一枚靠右的 36×36 眼睛图标。 -->
-  <Column gap="0" width="100%" align="end">
-    <Column a-if="state.teamId > 0 && state.open" width="100%" gap="0" radius="12" clip border="1"
-            a-bind:border-color="theme.border" shadow="2" shadow-y="1" shadow2="32" shadow2-y="12"
-            a-bind:background="theme.elevated">
-      <Row a-on:click="toggle" padding="9,12,9,12" gap="6" align="center" cursor="pointer"
-           animate="160" animate-ease="out"
-           a-bind:background="theme.elevated" a-bind:hover-background="theme.bg">
-        <Icon name="eye" font-size="14" a-bind:color="theme.tertiary" />
-        <Text font-size="12" font-weight="600" a-bind:color="theme.muted">leader 监听</Text>
-        <Text font-size="12" grow single-line basis="0" min-width="0"
-              a-bind:color="statusColor()">{{ headline() }}</Text>
-        <Icon name="chevron-down" font-size="12" a-bind:color="theme.tertiary" />
-      </Row>
-      <Column gap="0">
-        <Divider a-bind:color="theme.border" />
-        <Column gap="6" padding="10,12,12,12">
-          <Text font-size="12" line-height="1.45" a-bind:color="theme.muted">{{ statusText() }}</Text>
-          <Text font-size="12" line-height="1.45" a-bind:color="theme.fg">{{ leaderText() }}</Text>
-          <Text a-if="state.enabled" font-size="12" line-height="1.45" a-bind:color="theme.muted">{{ ruleText() }}</Text>
-          <Text a-if="state.enabled" font-size="12" line-height="1.45" a-bind:color="theme.muted">{{ detailText() }}</Text>
-          <Text a-if="state.enabled" font-size="12" line-height="1.45" a-bind:color="theme.muted">{{ autoText() }}</Text>
-        </Column>
-      </Column>
-    </Column>
-    <Row a-if="state.teamId > 0 && !state.open" a-on:click="toggle" width="36" height="36" radius="10"
-         align="center" justify="center" cursor="pointer" border="1"
-         a-bind:border-color="theme.border" a-bind:background="theme.elevated" a-bind:hover-background="theme.bg"
-         shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" animate="160" animate-ease="out">
-      <Icon name="eye" font-size="16" a-bind:color="statusColor()" />
-    </Row>
-  </Column>
-</template>
-<script lang="ts">
 import { reactive } from 'ada:surface'
 
 export default {
@@ -138,4 +97,41 @@ export default {
     return { state, theme, toggle, headline, statusColor, statusText, leaderText, ruleText, detailText, autoText }
   },
 }
-</script>
+
+export const template = (
+/* leader 监听状态浮窗:只在当前会话属于有 leader 的项目组时出现。
+       头部永远显示「运行中/待命/已关闭」,这是「当前页能否看出存在监听」的答案;
+       任务数、提醒次数与策略放在展开区,默认不挡消息。 */
+  /* 停靠右侧:展开时是贴右的完整卡片;收起时只留一枚靠右的 36×36 眼睛图标。 */
+  <Column gap="0" width="100%" align="end">
+    <Column a-if={state.teamId > 0 && state.open} width="100%" gap="0" radius="12" clip border="1"
+            a-bind:border-color={theme.border} shadow="2" shadow-y="1" shadow2="32" shadow2-y="12"
+            a-bind:background={theme.elevated}>
+      <Row a-on:click={toggle} padding="9,12,9,12" gap="6" align="center" cursor="pointer"
+           animate="160" animate-ease="out"
+           a-bind:background={theme.elevated} a-bind:hover-background={theme.bg}>
+        <Icon name="eye" font-size="14" a-bind:color={theme.tertiary} />
+        <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>leader 监听</Text>
+        <Text font-size="12" grow single-line basis="0" min-width="0"
+              a-bind:color={statusColor()}>{headline()}</Text>
+        <Icon name="chevron-down" font-size="12" a-bind:color={theme.tertiary} />
+      </Row>
+      <Column gap="0">
+        <Divider a-bind:color={theme.border} />
+        <Column gap="6" padding="10,12,12,12">
+          <Text font-size="12" line-height="1.45" a-bind:color={theme.muted}>{statusText()}</Text>
+          <Text font-size="12" line-height="1.45" a-bind:color={theme.fg}>{leaderText()}</Text>
+          <Text a-if={state.enabled} font-size="12" line-height="1.45" a-bind:color={theme.muted}>{ruleText()}</Text>
+          <Text a-if={state.enabled} font-size="12" line-height="1.45" a-bind:color={theme.muted}>{detailText()}</Text>
+          <Text a-if={state.enabled} font-size="12" line-height="1.45" a-bind:color={theme.muted}>{autoText()}</Text>
+        </Column>
+      </Column>
+    </Column>
+    <Row a-if={state.teamId > 0 && !state.open} a-on:click={toggle} width="36" height="36" radius="10"
+         align="center" justify="center" cursor="pointer" border="1"
+         a-bind:border-color={theme.border} a-bind:background={theme.elevated} a-bind:hover-background={theme.bg}
+         shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" animate="160" animate-ease="out">
+      <Icon name="eye" font-size="16" a-bind:color={statusColor()} />
+    </Row>
+  </Column>
+)

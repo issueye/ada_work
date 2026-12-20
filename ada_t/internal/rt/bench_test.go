@@ -25,35 +25,33 @@ func listComponent(keyed bool, n int) string {
 	if keyed {
 		keyAttr = ` a-key="it.id"`
 	}
-	return fmt.Sprintf(`
-<template>
-  <Column fill gap="4">
-    <Text>{{ state.title }}</Text>
-    <Row a-for="it in state.items"%s gap="2" padding="4">
-      <Text bold>{{ it.id }}</Text>
-      <Text>{{ it.name }}</Text>
-      <Text color="gray">{{ it.desc }}</Text>
-    </Row>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+	return fmt.Sprintf(`import { reactive } from 'ada:surface'
 export default {
   setup() {
     const state = reactive({ title: '列表', items: [%s] })
     return { state }
   },
 }
-</script>
+
+export const template = (
+<Column fill gap="4">
+    <Text>{state.title}</Text>
+    <Row a-for="it in state.items"%s gap="2" padding="4">
+      <Text bold>{it.id}</Text>
+      <Text>{it.name}</Text>
+      <Text color="gray">{it.desc}</Text>
+    </Row>
+  </Column>
+)
 `, keyAttr, items.String())
 }
 
 func benchRender(b *testing.B, keyed bool, n int) {
 	files := map[string]string{
-		"L.aui":   listComponent(keyed, n),
+		"L.tsx":   listComponent(keyed, n),
 		"util.ts": "export function fmt(n: number): string { return '#' + n }",
 	}
-	pkg := mustCompile(b, "L.aui", files)
+	pkg := mustCompile(b, "L.tsx", files)
 	h := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: h.Apply})
 	if err != nil {

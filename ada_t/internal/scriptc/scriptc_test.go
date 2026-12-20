@@ -18,7 +18,7 @@ export default {
     return { s, label: props.name }
   },
 }`
-	res, err := TransformWith("C.aui.js", []byte(src), api.LoaderTS)
+	res, err := TransformWith("C.tsx.js", []byte(src), api.LoaderTS)
 	if err != nil {
 		t.Fatalf("Transform 失败: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestLoaderFor(t *testing.T) {
 	if LoaderFor("x.mjs") != api.LoaderJS {
 		t.Fatal(".mjs 应选 JS loader")
 	}
-	if LoaderFor("C.aui.js") != api.LoaderJS {
-		t.Fatal("组件脚本(.aui.js)应选 JS loader")
+	if LoaderFor("C.tsx.js") != api.LoaderJS {
+		t.Fatal("组件脚本(.tsx.js)应选 JS loader")
 	}
 }

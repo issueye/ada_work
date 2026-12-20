@@ -1,7 +1,9 @@
-// Package templatec 把 .aui 的 <template> 编译为 RenderPlan(JSON AST)。
+// Package templatec 把 TSX 前端降级出的模板 token 编译为 RenderPlan(JSON AST)。
 //
-// 受控 HTML 子集 + Ada 指令(§4.2):a-if/a-else-if/a-else、a-for(+a-key)、
-// a-on:event、a-model、a-bind:name、a-class:name、a-prop:name。
+// 受控控件标签 + Ada 指令(§4.2):a-if/a-else-if/a-else、a-for(+a-key)、
+// a-on:event、a-model、a-bind:name/a-class:name/a-prop:name。TSX 前端
+// (internal/tsxc)只负责 JSX 语法到 InputToken 的静态降级，标签/属性
+// 白名单、指令与受限表达式校验全部在这里完成。
 // 标签词表是 native 控件面(Column/Row/Text/Button/...),大写标签解析为
 // 包内组件。裸文本自动包一层 Text。产物是 planVersion=1 的 JSON,
 // 由 surface.js(moejs)解释渲染。
@@ -116,19 +118,61 @@ type Options struct {
 	Component string
 }
 
-// Compile 解析并编译模板文本,返回 Plan 与告警。
-func Compile(src string, opts Options) (*Plan, []Diagnostic, error) {
+// InputAttr 是预分词模板输入的一个属性。Val 对静态属性是原始值(编译时
+// 做实体解码与类型归一)，对 Ada 指令/动态属性则是受限表达式或动作源码。
+type InputAttr struct {
+	Key  string
+	Val  string
+	Line int
+	Col  int
+}
+
+// InputToken 是供 TSX 等前端复用的模板 token 流:
+//
+//	start 元素开始(Name/SelfClose/Attrs)
+//	end   元素结束(Name)
+//	text  Parts 已是静态文本/受限表达式 AST 的交替序列
+//
+// 所有 Line/Col 都是原组件文件的真实坐标，供诊断直接使用。
+type InputToken struct {
+	Kind      string
+	Name      string
+	SelfClose bool
+	Attrs     []InputAttr
+	Parts     []TextPart
+	Line      int
+	Col       int
+}
+
+// CompileInput 编译预分词 token 流：标签白名单、指令校验、分支/循环归一化
+// 与稳定节点编号都在这一条管线完成。
+func CompileInput(inputs []InputToken, opts Options) (*Plan, []Diagnostic, error) {
+	toks := make([]token, 0, len(inputs))
+	for _, in := range inputs {
+		t := token{kind: in.Kind, name: in.Name, selfClose: in.SelfClose, textParts: in.Parts, line: in.Line, col: in.Col}
+		for _, a := range in.Attrs {
+			t.attrs = append(t.attrs, attr{key: a.Key, val: a.Val, line: a.Line, col: a.Col})
+		}
+		toks = append(toks, t)
+	}
+	return compileTokens(toks, opts)
+}
+
+func compileTokens(toks []token, opts Options) (*Plan, []Diagnostic, error) {
 	c := &compiler{opts: opts}
-	root, err := c.build(src)
+	root, err := c.buildTokens(toks)
 	if err != nil {
 		return nil, c.warns, err
 	}
+	return c.finish(root, opts), c.warns, nil
+}
+
+func (c *compiler) finish(root *Node, opts Options) *Plan {
 	component := opts.Component
 	if component == "" {
 		component = "Component"
 	}
-	plan := &Plan{PlanVersion: 1, Component: component, Root: root}
-	return plan, c.warns, nil
+	return &Plan{PlanVersion: 1, Component: component, Root: root}
 }
 
 // nativeTag: 控件词表与其合法属性(§4.2 白名单的 native 版)。
@@ -187,7 +231,6 @@ type token struct {
 	selfClose bool
 	attrs     []attr
 	// text
-	text      string
 	textParts []TextPart
 	line      int
 	col       int
@@ -202,13 +245,10 @@ func (c *compiler) warnf(line int, format string, args ...any) {
 	c.warns = append(c.warns, Diagnostic{Code: CodeTemplate, Line: line, Message: fmt.Sprintf(format, args...)})
 }
 
-// —— 入口:tokenize → 建树 → 分支归一化 → 编号 ——
+// —— 入口:建树 → 分支归一化 → 编号 ——
 
-func (c *compiler) build(src string) (*Node, error) {
-	toks, err := c.tokenize(src)
-	if err != nil {
-		return nil, err
-	}
+// buildTokens 对 token 流建树、归一化并编号。
+func (c *compiler) buildTokens(toks []token) (*Node, error) {
 	root, err := c.buildTree(toks)
 	if err != nil {
 		return nil, err
@@ -290,196 +330,6 @@ func (c *compiler) assignIDs(root *Node) {
 		}
 	}
 	walk([]*Node{root})
-}
-
-func lineCol(src string, off int) (int, int) {
-	line, col := 1, 1
-	for i := 0; i < off && i < len(src); i++ {
-		if src[i] == '\n' {
-			line++
-			col = 1
-		} else {
-			col++
-		}
-	}
-	return line, col
-}
-
-// —— tokenize ——
-
-func (c *compiler) tokenize(src string) ([]token, error) {
-	var toks []token
-	pos := 0
-	for pos < len(src) {
-		if strings.HasPrefix(src[pos:], "<!--") {
-			end := strings.Index(src[pos+4:], "-->")
-			if end < 0 {
-				l, col := lineCol(src, pos)
-				return nil, &Error{Code: CodeTemplate, Line: l, Col: col, Message: "注释没有闭合"}
-			}
-			pos += 4 + end + 3
-			continue
-		}
-		if src[pos] == '<' {
-			if strings.HasPrefix(src[pos:], "</") {
-				line, col := lineCol(src, pos)
-				pos += 2
-				start := pos
-				for pos < len(src) && src[pos] != '>' {
-					pos++
-				}
-				if pos >= len(src) {
-					return nil, &Error{Code: CodeTemplate, Line: line, Col: col, Message: "关闭标签没有闭合"}
-				}
-				name := strings.TrimSpace(src[start:pos])
-				pos++
-				toks = append(toks, token{kind: "end", name: name, line: line, col: col})
-				continue
-			}
-			line, col := lineCol(src, pos)
-			pos++ // <
-			tok := token{kind: "start", line: line, col: col}
-			nstart := pos
-			for pos < len(src) && !isSpace(src[pos]) && src[pos] != '>' && src[pos] != '/' {
-				pos++
-			}
-			if pos >= len(src) {
-				return nil, &Error{Code: CodeTemplate, Line: line, Col: col, Message: "标签没有闭合"}
-			}
-			tok.name = src[nstart:pos]
-			for {
-				for pos < len(src) && isSpace(src[pos]) {
-					pos++
-				}
-				if pos >= len(src) {
-					return nil, &Error{Code: CodeTemplate, Line: line, Col: col, Message: "标签没有闭合"}
-				}
-				if src[pos] == '/' {
-					pos++
-					if pos < len(src) && src[pos] == '>' {
-						pos++
-						tok.selfClose = true
-						break
-					}
-					return nil, &Error{Code: CodeTemplate, Line: line, Col: col, Message: "自闭合标签缺少 '>'"}
-				}
-				if src[pos] == '>' {
-					pos++
-					break
-				}
-				ks := pos
-				for pos < len(src) && !isSpace(src[pos]) && src[pos] != '=' && src[pos] != '>' && src[pos] != '/' {
-					pos++
-				}
-				key := src[ks:pos]
-				kl, kc := lineCol(src, ks)
-				if key == "" {
-					return nil, &Error{Code: CodeTemplate, Line: kl, Col: kc, Message: "标签内出现非法字符"}
-				}
-				a := attr{key: key, line: kl, col: kc}
-				p2 := pos
-				for p2 < len(src) && isSpace(src[p2]) {
-					p2++
-				}
-				if p2 < len(src) && src[p2] == '=' {
-					p2++
-					for p2 < len(src) && isSpace(src[p2]) {
-						p2++
-					}
-					if p2 < len(src) && (src[p2] == '"' || src[p2] == '\'') {
-						q := src[p2]
-						p2++
-						vs := p2
-						for p2 < len(src) && src[p2] != q {
-							p2++
-						}
-						if p2 >= len(src) {
-							return nil, &Error{Code: CodeTemplate, Line: kl, Col: kc, Message: "属性值没有闭合"}
-						}
-						a.val = src[vs:p2]
-						pos = p2 + 1
-					} else {
-						vs := p2
-						for p2 < len(src) && !isSpace(src[p2]) && src[p2] != '>' {
-							p2++
-						}
-						a.val = src[vs:p2]
-						pos = p2
-					}
-				}
-				tok.attrs = append(tok.attrs, a)
-			}
-			toks = append(toks, tok)
-			continue
-		}
-		// 文本(到下一个 '<' 或结尾)
-		start := pos
-		for pos < len(src) && src[pos] != '<' {
-			pos++
-		}
-		line, col := lineCol(src, start)
-		raw := src[start:pos]
-		parts, err := c.splitMustache(raw, line, col)
-		if err != nil {
-			return nil, err
-		}
-		if len(parts) > 0 {
-			toks = append(toks, token{kind: "text", text: raw, textParts: parts, line: line, col: col})
-		}
-	}
-	return toks, nil
-}
-
-// splitMustache 把文本切成静态与 {{ expr }} 混合段。
-// 整段先去首尾空白(模板缩进);段内空白保留(插值之间的 ": " 有意义),
-// 纯换行缩进段丢弃,纯空格段保留。
-func (c *compiler) splitMustache(raw string, line, col int) ([]TextPart, error) {
-	raw = strings.TrimSpace(raw)
-	var parts []TextPart
-	pos := 0
-	for pos < len(raw) {
-		open := strings.Index(raw[pos:], "{{")
-		if open < 0 {
-			parts = appendText(parts, raw[pos:])
-			break
-		}
-		close := strings.Index(raw[pos+open:], "}}")
-		if close < 0 {
-			return nil, &Error{Code: CodeTemplate, Line: line, Col: col, Message: "{{ 表达式没有闭合"}
-		}
-		parts = appendText(parts, raw[pos:pos+open])
-		esrc := strings.TrimSpace(raw[pos+open+2 : pos+open+close])
-		if esrc == "" {
-			return nil, &Error{Code: CodeTemplate, Line: line, Col: col, Message: "空的 {{ }} 表达式"}
-		}
-		ast, err := expr.Parse(esrc)
-		if err != nil {
-			if e, ok := err.(*expr.Error); ok {
-				return nil, &Error{Code: CodeTemplate, Line: line, Col: col, Message: "插值表达式错误: " + e.Message}
-			}
-			return nil, err
-		}
-		parts = append(parts, TextPart{E: ast})
-		pos += open + close + 2
-	}
-	return parts, nil
-}
-
-func appendText(parts []TextPart, s string) []TextPart {
-	if s == "" {
-		return parts
-	}
-	// 纯空白:含换行/制表的缩进段丢弃;纯空格(词间)保留
-	if strings.TrimSpace(s) == "" {
-		if strings.ContainsAny(s, "\n\r\t") {
-			return parts
-		}
-	}
-	return append(parts, TextPart{V: decodeEntities(s)})
-}
-
-func isSpace(b byte) bool {
-	return b == ' ' || b == '\t' || b == '\r' || b == '\n'
 }
 
 // —— 建树 ——
@@ -577,6 +427,9 @@ func (c *compiler) buildTree(toks []token) (*Node, error) {
 func isComponentTag(name string) bool {
 	return len(name) > 0 && name[0] >= 'A' && name[0] <= 'Z' && nativeTags[name] == nil
 }
+
+// IsComponentTag 报告大写标签是否为包内自定义组件（而不是同名内置控件）。
+func IsComponentTag(name string) bool { return isComponentTag(name) }
 
 func tagNames() []string {
 	names := make([]string, 0, len(nativeTags))

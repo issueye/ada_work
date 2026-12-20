@@ -1,47 +1,3 @@
-<meta>
-{ "name": "ReviewCard" }
-</meta>
-<template>
-  <!-- 回顾状态浮窗:只有当前会话绑定了机器人才出现。
-       它和消息下方的回顾行互补:行记录某一轮的结果,这张卡回答「这个机器人到底
-       有没有在回顾、最近一次是什么」。没有数据时也要能看出「未启用/等待连接」,
-       所以不按 hasLatest 隐藏整张卡。 -->
-  <!-- 停靠右侧:展开时是贴右的完整卡片(288 宽);收起时只留一枚靠右的 36×36 图标,
-       不再常驻标题/状态文字。 -->
-  <Column gap="0" width="100%" align="end">
-    <Column a-if="state.botId > 0 && state.open" width="100%" gap="0" radius="12" clip border="1"
-            a-bind:border-color="theme.border" shadow="2" shadow-y="1" shadow2="32" shadow2-y="12"
-            a-bind:background="theme.elevated">
-      <Row a-on:click="toggle" padding="9,12,9,12" gap="6" align="center" cursor="pointer"
-           animate="160" animate-ease="out"
-           a-bind:background="theme.elevated" a-bind:hover-background="theme.bg">
-        <Icon name="sparkles" font-size="14" a-bind:color="theme.tertiary" />
-        <Text font-size="12" font-weight="600" a-bind:color="theme.muted">回顾</Text>
-        <Text font-size="12" grow single-line basis="0" min-width="0"
-              a-bind:color="statusColor()">{{ headline() }}</Text>
-        <Icon name="chevron-down" font-size="12" a-bind:color="theme.tertiary" />
-      </Row>
-      <Column gap="0">
-        <Divider a-bind:color="theme.border" />
-        <Column gap="6" padding="10,12,12,12">
-          <Text font-size="12" line-height="1.45" a-bind:color="theme.muted">{{ statusText() }}</Text>
-          <Column a-if="state.hasLatest" gap="4">
-            <Text font-size="12" font-weight="600" line-height="1.45" a-bind:color="theme.fg">{{ latestText() }}</Text>
-            <Text a-if="state.latestReason !== ''" font-size="12" line-height="1.45"
-                  a-bind:color="theme.tertiary">{{ state.latestReason }}</Text>
-          </Column>
-        </Column>
-      </Column>
-    </Column>
-    <Row a-if="state.botId > 0 && !state.open" a-on:click="toggle" width="36" height="36" radius="10"
-         align="center" justify="center" cursor="pointer" border="1"
-         a-bind:border-color="theme.border" a-bind:background="theme.elevated" a-bind:hover-background="theme.bg"
-         shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" animate="160" animate-ease="out">
-      <Icon name="sparkles" font-size="16" a-bind:color="statusColor()" />
-    </Row>
-  </Column>
-</template>
-<script lang="ts">
 import { reactive } from 'ada:surface'
 
 export default {
@@ -134,4 +90,44 @@ export default {
     return { state, theme, toggle, headline, latestText, statusText, statusColor }
   },
 }
-</script>
+
+export const template = (
+/* 回顾状态浮窗:只有当前会话绑定了机器人才出现。
+       它和消息下方的回顾行互补:行记录某一轮的结果,这张卡回答「这个机器人到底
+       有没有在回顾、最近一次是什么」。没有数据时也要能看出「未启用/等待连接」,
+       所以不按 hasLatest 隐藏整张卡。 */
+  /* 停靠右侧:展开时是贴右的完整卡片(288 宽);收起时只留一枚靠右的 36×36 图标,
+       不再常驻标题/状态文字。 */
+  <Column gap="0" width="100%" align="end">
+    <Column a-if={state.botId > 0 && state.open} width="100%" gap="0" radius="12" clip border="1"
+            a-bind:border-color={theme.border} shadow="2" shadow-y="1" shadow2="32" shadow2-y="12"
+            a-bind:background={theme.elevated}>
+      <Row a-on:click={toggle} padding="9,12,9,12" gap="6" align="center" cursor="pointer"
+           animate="160" animate-ease="out"
+           a-bind:background={theme.elevated} a-bind:hover-background={theme.bg}>
+        <Icon name="sparkles" font-size="14" a-bind:color={theme.tertiary} />
+        <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>回顾</Text>
+        <Text font-size="12" grow single-line basis="0" min-width="0"
+              a-bind:color={statusColor()}>{headline()}</Text>
+        <Icon name="chevron-down" font-size="12" a-bind:color={theme.tertiary} />
+      </Row>
+      <Column gap="0">
+        <Divider a-bind:color={theme.border} />
+        <Column gap="6" padding="10,12,12,12">
+          <Text font-size="12" line-height="1.45" a-bind:color={theme.muted}>{statusText()}</Text>
+          <Column a-if={state.hasLatest} gap="4">
+            <Text font-size="12" font-weight="600" line-height="1.45" a-bind:color={theme.fg}>{latestText()}</Text>
+            <Text a-if={state.latestReason !== ''} font-size="12" line-height="1.45"
+                  a-bind:color={theme.tertiary}>{state.latestReason}</Text>
+          </Column>
+        </Column>
+      </Column>
+    </Column>
+    <Row a-if={state.botId > 0 && !state.open} a-on:click={toggle} width="36" height="36" radius="10"
+         align="center" justify="center" cursor="pointer" border="1"
+         a-bind:border-color={theme.border} a-bind:background={theme.elevated} a-bind:hover-background={theme.bg}
+         shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" animate="160" animate-ease="out">
+      <Icon name="sparkles" font-size="16" a-bind:color={statusColor()} />
+    </Row>
+  </Column>
+)

@@ -13,31 +13,8 @@ import (
 	"github.com/issueye/ada_t/widget"
 )
 
-// counterAUI 是端到端冒烟组件:计数器 + 输入 + 列表 + 条件 + computed + i18n。
-const counterAUI = `
-<meta>
-{ "name": "Counter" }
-</meta>
-
-<template>
-  <Column fill center gap="12">
-    <Text font-size="40" bold>{{ display }}</Text>
-    <Row gap="8">
-      <PrimaryButton a-on:click="inc">Increment</PrimaryButton>
-      <Button a-on:click="dec">Dec</Button>
-    </Row>
-    <TextInput a-model="state.query" placeholder="Type here" />
-    <Text>{{ $t('echo') }}: {{ state.query }}</Text>
-    <Text a-if="state.n > 2">{{ $t('many') }}</Text>
-    <Row a-for="item, i in state.items" a-key="item" gap="4">
-      <Text>{{ i }}: {{ item }}</Text>
-    </Row>
-    <Button a-on:click="addItem">Add</Button>
-  </Column>
-</template>
-
-<script lang="ts">
-import { reactive, computed, watch } from 'ada:surface'
+// counterTSX 是端到端冒烟组件:计数器 + 输入 + 列表 + 条件 + computed + i18n。
+const counterTSX = `import { reactive, computed, watch } from 'ada:surface'
 
 export default {
   name: 'Counter',
@@ -55,20 +32,29 @@ export default {
     return { state, display, inc, dec, addItem }
   },
 }
-</script>
 
-<style scoped>
-.hero {
-  font-size: 40;
-  bold: true;
-}
-</style>
+export const template = (
+<Column fill center gap="12">
+    <Text font-size="40" bold>{display}</Text>
+    <Row gap="8">
+      <PrimaryButton a-on:click={inc}>Increment</PrimaryButton>
+      <Button a-on:click={dec}>Dec</Button>
+    </Row>
+    <TextInput a-model={state.query} placeholder="Type here" />
+    <Text>{$t('echo')}: {state.query}</Text>
+    <Text a-if={state.n > 2}>{$t('many')}</Text>
+    <Row a-for="item, i in state.items" a-key={item} gap="4">
+      <Text>{i}: {item}</Text>
+    </Row>
+    <Button a-on:click={addItem}>Add</Button>
+  </Column>
+)
 
-<i18n>
-{
+export const style = ".hero {\n  font-size: 40;\n  bold: true;\n}"
+
+export const i18n = {
   "zh-CN": { "echo": "回显", "many": "超过 2 了" }
 }
-</i18n>
 `
 
 func mustCompile(t testing.TB, entry string, files map[string]string, opts ...compile.Options) *compile.Package {
@@ -114,7 +100,7 @@ func findTagID(tree *widget.Node, tag, text string) string {
 }
 
 func TestCounterEndToEnd(t *testing.T) {
-	pkg := mustCompile(t, "Counter.aui", map[string]string{"Counter.aui": counterAUI})
+	pkg := mustCompile(t, "Counter.tsx", map[string]string{"Counter.tsx": counterTSX})
 	b := headless.New()
 	var logs []string
 	r, err := rt.New(pkg, rt.Options{
@@ -229,15 +215,7 @@ func TestCounterEndToEnd(t *testing.T) {
 }
 
 // TestNestedComponent 验证包内子组件:props 传递 + emit 回传。
-const parentAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.v }}</Text>
-    <CountBox a-prop:value="state.v" a-on:change="onChange" />
-  </Column>
-</template>
-<script lang="ts">
-import CountBox from './CountBox'
+const parentTSX = `import CountBox from './CountBox'
 import { reactive } from 'ada:surface'
 export default {
   components: { CountBox },
@@ -247,21 +225,16 @@ export default {
     return { state, onChange }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.v}</Text>
+    <CountBox a-prop:value={state.v} a-on:change={onChange} />
+  </Column>
+)
 `
 
-const stepperAUI = `
-<meta>
-{ "name": "CountBox" }
-</meta>
-<template>
-  <Row gap="4">
-    <PrimaryButton a-on:click="bump">+1</PrimaryButton>
-    <Text>{{ props.value }}</Text>
-  </Row>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const stepperTSX = `import { reactive } from 'ada:surface'
 export default {
   name: 'CountBox',
   setup(props, ctx) {
@@ -271,12 +244,18 @@ export default {
     return { bump }
   },
 }
-</script>
+
+export const template = (
+<Row gap="4">
+    <PrimaryButton a-on:click={bump}>+1</PrimaryButton>
+    <Text>{props.value}</Text>
+  </Row>
+)
 `
 
 func TestNestedComponent(t *testing.T) {
-	files := map[string]string{"Parent.aui": parentAUI, "CountBox.aui": stepperAUI}
-	pkg := mustCompile(t, "Parent.aui", files)
+	files := map[string]string{"Parent.tsx": parentTSX, "CountBox.tsx": stepperTSX}
+	pkg := mustCompile(t, "Parent.tsx", files)
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{
 		Logf:   func(f string, a ...any) { t.Logf("[js] "+f, a...) },
@@ -317,14 +296,14 @@ func TestNestedComponent(t *testing.T) {
 
 // TestUnregisteredComponentImport 拒绝裸包名导入(EUIIMPORT;发生在 Link 时)。
 func TestUnregisteredComponentImport(t *testing.T) {
-	files := map[string]string{"Bad.aui": `
-<template><Column><Text>{{ x }}</Text></Column></template>
-<script lang="ts">
-import { something } from 'lodash'
+	files := map[string]string{"Bad.tsx": `import { something } from 'lodash'
 export default { setup() { return { x: something } } }
-</script>
+
+export const template = (
+<Column><Text>{x}</Text></Column>
+)
 `}
-	pkg, err := compile.CompileFiles("Bad.aui", files, compile.Options{})
+	pkg, err := compile.CompileFiles("Bad.tsx", files, compile.Options{})
 	if err != nil {
 		t.Fatalf("编译应成功(裸包名在 Link 时拒绝): %v", err)
 	}
@@ -339,18 +318,7 @@ export default { setup() { return { x: something } } }
 }
 
 // TestServiceBridge:Go 服务暴露给组件(ctx.api.call),参数/返回值/错误传播。
-const apiAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.sum }}</Text>
-    <Text>{{ state.msg }}</Text>
-    <Text>{{ state.err }}</Text>
-    <PrimaryButton a-on:click="add">Add</PrimaryButton>
-    <Button a-on:click="boom">Boom</Button>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const apiTSX = `import { reactive } from 'ada:surface'
 export default {
   setup(props, ctx) {
     const state = reactive({ sum: 0, msg: '', err: '' })
@@ -367,11 +335,20 @@ export default {
     return { state, add, boom }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.sum}</Text>
+    <Text>{state.msg}</Text>
+    <Text>{state.err}</Text>
+    <PrimaryButton a-on:click={add}>Add</PrimaryButton>
+    <Button a-on:click={boom}>Boom</Button>
+  </Column>
+)
 `
 
 func TestServiceBridge(t *testing.T) {
-	pkg := mustCompile(t, "Api.aui", map[string]string{"Api.aui": apiAUI})
+	pkg := mustCompile(t, "Api.tsx", map[string]string{"Api.tsx": apiTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -427,14 +404,7 @@ func TestServiceBridge(t *testing.T) {
 }
 
 // TestHostEvent:Go → 组件事件(Notify + ctx.on),并验证卸载退订。
-const eventAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.ticks }}</Text>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const eventTSX = `import { reactive } from 'ada:surface'
 export default {
   setup(props, ctx) {
     const state = reactive({ ticks: 0 })
@@ -442,11 +412,16 @@ export default {
     return { state }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.ticks}</Text>
+  </Column>
+)
 `
 
 func TestHostEvent(t *testing.T) {
-	pkg := mustCompile(t, "Ev.aui", map[string]string{"Ev.aui": eventAUI})
+	pkg := mustCompile(t, "Ev.tsx", map[string]string{"Ev.tsx": eventTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -484,7 +459,7 @@ func TestHostEvent(t *testing.T) {
 
 // TestServiceExposeAfterMount:挂载后再 Expose,ctx.api 动态可见。
 func TestServiceExposeAfterMount(t *testing.T) {
-	pkg := mustCompile(t, "Api.aui", map[string]string{"Api.aui": apiAUI})
+	pkg := mustCompile(t, "Api.tsx", map[string]string{"Api.tsx": apiTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -512,15 +487,7 @@ func TestServiceExposeAfterMount(t *testing.T) {
 
 // TestErrorBoundary:setup 抛错 → 窗口显示错误卡片而不是挂载失败;
 // 子组件渲染抛错 → 只降级为占位文本,窗口其余部分正常。
-const brokenAUI = `
-<template>
-  <Column gap="4">
-    <Text>窗口还活着</Text>
-    <Broken a-prop:x="state.v" />
-  </Column>
-</template>
-<script lang="ts">
-import Broken from './Broken'
+const brokenTSX = `import Broken from './Broken'
 import { reactive } from 'ada:surface'
 export default {
   components: { Broken },
@@ -529,21 +496,23 @@ export default {
     return { state }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>窗口还活着</Text>
+    <Broken a-prop:x={state.v} />
+  </Column>
+)
 `
 
-const brokenChildAUI = `
-<meta>
-{ "name": "Broken" }
-</meta>
-<template>
-  <Row><Text>{{ props.x.crash() }}</Text></Row>
-</template>
+const brokenChildTSX = `export const template = (
+<Row><Text>{props.x.crash()}</Text></Row>
+)
 `
 
 func TestErrorBoundary(t *testing.T) {
-	files := map[string]string{"BrokenHost.aui": brokenAUI, "Broken.aui": brokenChildAUI}
-	pkg := mustCompile(t, "BrokenHost.aui", files)
+	files := map[string]string{"BrokenHost.tsx": brokenTSX, "Broken.tsx": brokenChildTSX}
+	pkg := mustCompile(t, "BrokenHost.tsx", files)
 	b := headless.New()
 	var logs []string
 	r, err := rt.New(pkg, rt.Options{
@@ -590,15 +559,15 @@ func TestErrorBoundary(t *testing.T) {
 
 // TestSetupErrorCard:根组件 setup 抛错 → 窗口渲染错误卡片(应用仍可启动)。
 func TestSetupErrorCard(t *testing.T) {
-	files := map[string]string{"Bad2.aui": `
-<template><Column><Text>{{ state.x }}</Text></Column></template>
-<script lang="ts">
-export default {
+	files := map[string]string{"Bad2.tsx": `export default {
   setup() { throw new Error('setup 爆炸了') },
 }
-</script>
+
+export const template = (
+<Column><Text>{state.x}</Text></Column>
+)
 `}
-	pkg := mustCompile(t, "Bad2.aui", files)
+	pkg := mustCompile(t, "Bad2.tsx", files)
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -626,16 +595,7 @@ export default {
 
 // TestAsyncService:callAsync 返回 Promise;慢服务不阻塞渲染;
 // 等待期间 loop 仍响应事件(Notify 顺带验证)。
-const asyncAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.v }}</Text>
-    <Text>{{ state.ticks }}</Text>
-    <PrimaryButton a-on:click="load">Load</PrimaryButton>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const asyncTSX = `import { reactive } from 'ada:surface'
 export default {
   setup(props, ctx) {
     const state = reactive({ v: 0, ticks: 0 })
@@ -646,11 +606,18 @@ export default {
     return { state, load }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.v}</Text>
+    <Text>{state.ticks}</Text>
+    <PrimaryButton a-on:click={load}>Load</PrimaryButton>
+  </Column>
+)
 `
 
 func TestAsyncService(t *testing.T) {
-	pkg := mustCompile(t, "Async.aui", map[string]string{"Async.aui": asyncAUI})
+	pkg := mustCompile(t, "Async.tsx", map[string]string{"Async.tsx": asyncTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -688,15 +655,7 @@ func TestAsyncService(t *testing.T) {
 }
 
 // TestAsyncServiceError:Go error → Promise 拒绝 → 组件 catch。
-const asyncErrAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.err }}</Text>
-    <Button a-on:click="boom">Boom</Button>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const asyncErrTSX = `import { reactive } from 'ada:surface'
 export default {
   setup(props, ctx) {
     const state = reactive({ err: '' })
@@ -711,11 +670,17 @@ export default {
     return { state, boom }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.err}</Text>
+    <Button a-on:click={boom}>Boom</Button>
+  </Column>
+)
 `
 
 func TestAsyncServiceError(t *testing.T) {
-	pkg := mustCompile(t, "AsyncErr.aui", map[string]string{"AsyncErr.aui": asyncErrAUI})
+	pkg := mustCompile(t, "AsyncErr.tsx", map[string]string{"AsyncErr.tsx": asyncErrTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -747,17 +712,7 @@ func TestAsyncServiceError(t *testing.T) {
 }
 
 // TestAlertDialogModel:对话框 open 的双向绑定(action/change 经 a-model 写回)。
-const dialogAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.open }}</Text>
-    <Text>{{ state.last }}</Text>
-    <Button a-on:click="open">Open</Button>
-    <AlertDialog a-model="state.open" title="确认" message="确定吗?" buttons="取消,确定" a-on:action="onAction" />
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const dialogTSX = `import { reactive } from 'ada:surface'
 export default {
   setup(props, ctx) {
     const state = reactive({ open: false, last: '' })
@@ -769,11 +724,19 @@ export default {
     return { state, open, onAction }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.open}</Text>
+    <Text>{state.last}</Text>
+    <Button a-on:click={open}>Open</Button>
+    <AlertDialog a-model={state.open} title="确认" message="确定吗?" buttons="取消,确定" a-on:action={onAction} />
+  </Column>
+)
 `
 
 func TestAlertDialogModel(t *testing.T) {
-	pkg := mustCompile(t, "Dlg.aui", map[string]string{"Dlg.aui": dialogAUI})
+	pkg := mustCompile(t, "Dlg.tsx", map[string]string{"Dlg.tsx": dialogTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -839,24 +802,22 @@ func TestAlertDialogModel(t *testing.T) {
 }
 
 // TestToastQueue:ctx.toast 入队,DrainToasts 按窗口取走。
-const toastAUI = `
-<template>
-  <Column gap="4">
-    <Button a-on:click="pop">Pop</Button>
-  </Column>
-</template>
-<script lang="ts">
-export default {
+const toastTSX = `export default {
   setup(props, ctx) {
     function pop() { ctx.toast('已保存') }
     return { pop }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Button a-on:click={pop}>Pop</Button>
+  </Column>
+)
 `
 
 func TestToastQueue(t *testing.T) {
-	pkg := mustCompile(t, "Toast.aui", map[string]string{"Toast.aui": toastAUI})
+	pkg := mustCompile(t, "Toast.tsx", map[string]string{"Toast.tsx": toastTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -889,27 +850,25 @@ func TestToastQueue(t *testing.T) {
 }
 
 // TestTabsPanes:页签(choice)驱动 a-if 内容面板切换。
-const tabsAUI = `
-<template>
-  <Column gap="4">
-    <Tabs a-model="state.tab" options="计数,设置" fill-x />
-    <Text a-if="state.tab === '计数'">计数面板</Text>
-    <Text a-if="state.tab === '设置'">设置面板</Text>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const tabsTSX = `import { reactive } from 'ada:surface'
 export default {
   setup() {
     const state = reactive({ tab: '计数' })
     return { state }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Tabs a-model={state.tab} options="计数,设置" fill-x />
+    <Text a-if={state.tab === '计数'}>计数面板</Text>
+    <Text a-if={state.tab === '设置'}>设置面板</Text>
+  </Column>
+)
 `
 
 func TestTabsPanes(t *testing.T) {
-	pkg := mustCompile(t, "Tabs.aui", map[string]string{"Tabs.aui": tabsAUI})
+	pkg := mustCompile(t, "Tabs.tsx", map[string]string{"Tabs.tsx": tabsTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -949,29 +908,27 @@ func TestTabsPanes(t *testing.T) {
 }
 
 // TestSplitSync:分栏尺寸双向(input 事件写回 a-model 状态)。
-const splitAUI = `
-<template>
-  <Column fill gap="4">
-    <Text>{{ state.pane }}</Text>
-    <Split a-model="state.pane" size="260" fill>
-      <Column><Text>first</Text></Column>
-      <Column><Text>second</Text></Column>
-    </Split>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const splitTSX = `import { reactive } from 'ada:surface'
 export default {
   setup() {
     const state = reactive({ pane: 260 })
     return { state }
   },
 }
-</script>
+
+export const template = (
+<Column fill gap="4">
+    <Text>{state.pane}</Text>
+    <Split a-model={state.pane} size="260" fill>
+      <Column><Text>first</Text></Column>
+      <Column><Text>second</Text></Column>
+    </Split>
+  </Column>
+)
 `
 
 func TestSplitSync(t *testing.T) {
-	pkg := mustCompile(t, "Split.aui", map[string]string{"Split.aui": splitAUI})
+	pkg := mustCompile(t, "Split.tsx", map[string]string{"Split.tsx": splitTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -1024,7 +981,7 @@ func statsOf(t *testing.T, r *rt.Runtime) map[string]float64 {
 // TestLeakMountUnmount:挂载/卸载 100 次,实例/handler/事件订阅/窗口计数
 // 必须回到基线(§14 泄漏口径)。组件带 ctx.on 订阅与 a-model 输入。
 func TestLeakMountUnmount(t *testing.T) {
-	pkg := mustCompile(t, "Counter.aui", map[string]string{"Counter.aui": counterAUI})
+	pkg := mustCompile(t, "Counter.tsx", map[string]string{"Counter.tsx": counterTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -1052,16 +1009,7 @@ func TestLeakMountUnmount(t *testing.T) {
 }
 
 // TestLeakChildDispose:a-for 列表清空后,子组件实例被 dispose(计数回落)。
-const leakChildAUI = `
-<template>
-  <Column gap="4">
-    <Child a-for="it in state.items" a-key="it" a-prop:name="it" />
-    <Button a-on:click="clearAll">Clear</Button>
-    <Button a-on:click="refill">Refill</Button>
-  </Column>
-</template>
-<script lang="ts">
-import Child from './Child'
+const leakChildTSX = `import Child from './Child'
 import { reactive } from 'ada:surface'
 export default {
   components: { Child },
@@ -1072,24 +1020,27 @@ export default {
     return { state, clearAll, refill }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Child a-for="it in state.items" a-key={it} a-prop:name={it} />
+    <Button a-on:click={clearAll}>Clear</Button>
+    <Button a-on:click={refill}>Refill</Button>
+  </Column>
+)
 `
 
-const leakGrandAUI = `
-<meta>
-{ "name": "Child" }
-</meta>
-<template>
-  <Row><Text>{{ props.name }}</Text></Row>
-</template>
+const leakGrandTSX = `export const template = (
+<Row><Text>{props.name}</Text></Row>
+)
 `
 
 func TestLeakChildDispose(t *testing.T) {
 	files := map[string]string{
-		"Host.aui":  leakChildAUI,
-		"Child.aui": leakGrandAUI,
+		"Host.tsx":  leakChildTSX,
+		"Child.tsx": leakGrandTSX,
 	}
-	pkg := mustCompile(t, "Host.aui", files)
+	pkg := mustCompile(t, "Host.tsx", files)
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -1135,15 +1086,7 @@ func TestLeakChildDispose(t *testing.T) {
 }
 
 // TestHMRTemplateSwap:模板变更 → 只换数据,状态保留,新模板立即生效。
-const hmrV1 = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.n }}</Text>
-    <PrimaryButton a-on:click="inc">Inc</PrimaryButton>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const hmrV1 = `import { reactive } from 'ada:surface'
 export default {
   setup() {
     const state = reactive({ n: 0 })
@@ -1151,18 +1094,16 @@ export default {
     return { state, inc }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.n}</Text>
+    <PrimaryButton a-on:click={inc}>Inc</PrimaryButton>
+  </Column>
+)
 `
 
-const hmrV2 = `
-<template>
-  <Column gap="4">
-    <Text>v2: {{ state.n }}</Text>
-    <PrimaryButton a-on:click="inc">Inc</PrimaryButton>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const hmrV2 = `import { reactive } from 'ada:surface'
 export default {
   setup() {
     const state = reactive({ n: 0 })
@@ -1170,11 +1111,17 @@ export default {
     return { state, inc }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>v2: {state.n}</Text>
+    <PrimaryButton a-on:click={inc}>Inc</PrimaryButton>
+  </Column>
+)
 `
 
 func TestHMRTemplateSwap(t *testing.T) {
-	pkg := mustCompile(t, "H.aui", map[string]string{"H.aui": hmrV1})
+	pkg := mustCompile(t, "H.tsx", map[string]string{"H.tsx": hmrV1})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -1197,7 +1144,7 @@ func TestHMRTemplateSwap(t *testing.T) {
 	}
 
 	// 模板变更热重载(脚本字节相同)
-	pkg2 := mustCompile(t, "H.aui", map[string]string{"H.aui": hmrV2})
+	pkg2 := mustCompile(t, "H.tsx", map[string]string{"H.tsx": hmrV2})
 	if err := r.HotReload(pkg2); err != nil {
 		t.Fatalf("HotReload: %v", err)
 	}
@@ -1207,31 +1154,22 @@ func TestHMRTemplateSwap(t *testing.T) {
 }
 
 // TestHMRScriptChange:脚本变更 → 重跑 setup(props 保留),窗口不关。
-const hmrScriptV1 = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.msg }}</Text>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const hmrScriptV1 = `import { reactive } from 'ada:surface'
 export default {
   setup(props) {
     const state = reactive({ msg: '旧实现 ' + props.title })
     return { state }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.msg}</Text>
+  </Column>
+)
 `
 
-const hmrScriptV2 = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.msg }}</Text>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const hmrScriptV2 = `import { reactive } from 'ada:surface'
 export default {
   setup(props, ctx) {
     ctx.log('v2 setup 运行')
@@ -1239,11 +1177,16 @@ export default {
     return { state }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.msg}</Text>
+  </Column>
+)
 `
 
 func TestHMRScriptChange(t *testing.T) {
-	pkg := mustCompile(t, "S.aui", map[string]string{"S.aui": hmrScriptV1})
+	pkg := mustCompile(t, "S.tsx", map[string]string{"S.tsx": hmrScriptV1})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -1257,7 +1200,7 @@ func TestHMRScriptChange(t *testing.T) {
 		return b.Tree("main") != nil && findTagID(b.Tree("main"), "Text", "旧实现 演示") != ""
 	}, "首帧未渲染")
 
-	pkg2 := mustCompile(t, "S.aui", map[string]string{"S.aui": hmrScriptV2})
+	pkg2 := mustCompile(t, "S.tsx", map[string]string{"S.tsx": hmrScriptV2})
 	if err := r.HotReload(pkg2); err != nil {
 		t.Fatalf("HotReload: %v", err)
 	}
@@ -1268,46 +1211,38 @@ func TestHMRScriptChange(t *testing.T) {
 }
 
 // TestHMRNewComponent:热重载新增组件并使用。
-const hmrHostV1 = `
-<template>
-  <Column gap="4">
-    <Text>宿主 v1</Text>
-  </Column>
-</template>
-<script lang="ts">
-export default {
+const hmrHostV1 = `export default {
   setup() { return {} },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>宿主 v1</Text>
+  </Column>
+)
 `
 
-const hmrHostV2 = `
-<template>
-  <Column gap="4">
-    <Text>宿主 v2</Text>
-    <Fresh />
-  </Column>
-</template>
-<script lang="ts">
-import Fresh from './Fresh'
+const hmrHostV2 = `import Fresh from './Fresh'
 export default {
   components: { Fresh },
   setup() { return {} },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>宿主 v2</Text>
+    <Fresh />
+  </Column>
+)
 `
 
-const hmrFreshAUI = `
-<meta>
-{ "name": "Fresh" }
-</meta>
-<template>
-  <Row><Text color="gray">新组件</Text></Row>
-</template>
+const hmrFreshTSX = `export const template = (
+<Row><Text color="gray">新组件</Text></Row>
+)
 `
 
 func TestHMRNewComponent(t *testing.T) {
-	pkg := mustCompile(t, "Host.aui", map[string]string{"Host.aui": hmrHostV1})
+	pkg := mustCompile(t, "Host.tsx", map[string]string{"Host.tsx": hmrHostV1})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -1320,9 +1255,9 @@ func TestHMRNewComponent(t *testing.T) {
 	}
 	waitFor(t, func() bool { return b.Tree("main") != nil }, "首帧未渲染")
 
-	pkg2 := mustCompile(t, "Host.aui", map[string]string{
-		"Host.aui":  hmrHostV2,
-		"Fresh.aui": hmrFreshAUI,
+	pkg2 := mustCompile(t, "Host.tsx", map[string]string{
+		"Host.tsx":  hmrHostV2,
+		"Fresh.tsx": hmrFreshTSX,
 	}, compile.Options{Entry: "Host"})
 	if err := r.HotReload(pkg2); err != nil {
 		t.Fatalf("HotReload: %v", err)
@@ -1337,26 +1272,24 @@ func TestHMRNewComponent(t *testing.T) {
 }
 
 // TestTableModel:Table rows 数据进树 + 选中行 change 写回。
-const tableAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.rows[state.sel] && state.rows[state.sel].name }}</Text>
-    <Table a-model="state.sel" a-bind:rows="state.rows" columns="名称" fields="name" height="200" />
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const tableTSX = `import { reactive } from 'ada:surface'
 export default {
   setup() {
     const state = reactive({ rows: [{ name: 'alpha' }, { name: 'beta' }], sel: -1 })
     return { state }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.rows[state.sel] && state.rows[state.sel].name}</Text>
+    <Table a-model={state.sel} a-bind:rows={state.rows} columns="名称" fields="name" height="200" />
+  </Column>
+)
 `
 
 func TestTableModel(t *testing.T) {
-	pkg := mustCompile(t, "T.aui", map[string]string{"T.aui": tableAUI})
+	pkg := mustCompile(t, "T.tsx", map[string]string{"T.tsx": tableTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -1394,7 +1327,7 @@ func TestTableModel(t *testing.T) {
 
 // TestInspectorPanel:Inspector 附加包 + __inspector 推送 → 树行渲染。
 func TestInspectorPanel(t *testing.T) {
-	pkg := mustCompile(t, "Counter.aui", map[string]string{"Counter.aui": counterAUI})
+	pkg := mustCompile(t, "Counter.tsx", map[string]string{"Counter.tsx": counterTSX})
 	b := headless.New()
 	var logs []string
 	r, err := rt.New(pkg, rt.Options{

@@ -32,8 +32,8 @@ func TestDisabledPluginSkippedAtLoad(t *testing.T) {
 }`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "Skip.aui"),
-		[]byte("<meta>\n{ \"name\": \"Skip\" }\n</meta>\n<template><Text>x</Text></template>\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Skip.tsx"),
+		[]byte("export const template = (<Text>x</Text>)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

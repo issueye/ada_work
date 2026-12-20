@@ -9,8 +9,8 @@ import (
 	"github.com/issueye/ada_t/internal/compile"
 )
 
-//go:embed inspector.aui
-var inspectorAUI string
+//go:embed Inspector.tsx
+var inspectorTSX string
 
 var (
 	once   sync.Once
@@ -21,8 +21,8 @@ var (
 // Package 返回 Inspector 组件的编译产物(单例;失败时返回错误)。
 func Package() (*compile.Package, error) {
 	once.Do(func() {
-		pkg, pkgErr = compile.CompileFiles("Inspector.aui", map[string]string{
-			"Inspector.aui": inspectorAUI,
+		pkg, pkgErr = compile.CompileFiles("Inspector.tsx", map[string]string{
+			"Inspector.tsx": inspectorTSX,
 		}, compile.Options{Entry: "Inspector"})
 	})
 	return pkg, pkgErr

@@ -36,7 +36,7 @@ version: 1.0.0
 | 你要写的 | 先读 | 需要时再读 |
 |---|---|---|
 | TS 工具插件(给模型加工具) | `references/ts-api.md` | `references/manifest.md` → `references/examples.md` |
-| UI 组件(往桌面界面里放一块) | `references/ui-plugin.md` | `references/aui.md` → `references/examples.md` |
+| UI 组件(往桌面界面里放一块) | `references/ui-plugin.md` | `references/tsx.md` → `references/examples.md` |
 | 全栈(后端 + 界面,一份清单) | `references/ui-plugin.md` | `references/ts-api.md`、`references/manifest.md` |
 | 清单字段、种类、校验与生成 | `references/manifest.md` | —— |
 | 报错、对不上号 | `references/pitfalls.md` | —— |
@@ -86,7 +86,7 @@ export function apply(ctx, config) {
 
 ## 四、最小可跑:UI 卡片
 
-`plugin.json` 里加一段 `ui`,组件放 `ui/*.aui`:
+`plugin.json` 里加一段 `ui`,组件放 `ui/*.tsx`:
 
 ```json
 {
@@ -104,26 +104,31 @@ export function apply(ctx, config) {
 }
 ```
 
-`ui/HelloCard.aui`:
+`ui/HelloCard.tsx`（受限 TSX 路线 A：静态 JSX 外观 + setup，不是 React；旧 `.aui` 已移除）:
 
-```aui
-<template>
-  <Column fill padding="10" gap="6" radius="8" a-bind:background="theme.panel">
-    <Text font-size="12" font-weight="600" a-bind:color="theme.fg">当前会话</Text>
-    <Text font-size="11" a-bind:color="theme.muted">{{ state.title }}</Text>
-  </Column>
-</template>
+```tsx
+import { reactive } from "ada:surface"
 
-<script lang="ts">
 export default {
+  name: "HelloCard",
   setup(props, ctx) {
     const theme = ctx.theme()
-    const state = { title: ctx.api.call("host", "sessions.current").title }
+    const state = reactive({ title: ctx.api.call("host", "sessions.current").title || "" })
     return { theme, state }
   },
 }
-</script>
+
+export const template = (
+  <Column fill padding="10" gap="6" radius="8" background={theme.panel}>
+    <Text font-size="12" font-weight="600" color={theme.fg}>当前会话</Text>
+    <Text font-size="12" color={theme.muted}>{state.title}</Text>
+  </Column>
+)
 ```
+
+组件文件是标准 `.tsx`，`export const template = (JSX)` 静态降级到 RenderPlan，其余 TS 是 setup；
+可选导出 `style`（模板字符串，class 令牌）与 `i18n`（JSON 对象字面量）。只写真实控件词表/属性，
+表达式用 `{…}` 绑定；完整规则见 `references/tsx.md`。
 
 UI 插件**不参与** agent 装配(计划期报 `ui-plugin`),只装进桌面安装根;
 `ui.capabilities` 是桌面服务白名单,`caps` 里必须另写 `"ui"`。

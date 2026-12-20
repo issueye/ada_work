@@ -53,6 +53,10 @@ func decodeEntities(s string) string {
 	return b.String()
 }
 
+// DecodeStaticText 解码静态文本/属性里的 HTML 实体；TSX 前端在把 JSX
+// 文本降级为 token 时复用它，保证两种前端的文本语义一致。
+func DecodeStaticText(s string) string { return decodeEntities(s) }
+
 func decodeEntity(ent string) (string, bool) {
 	if strings.HasPrefix(ent, "#") {
 		num := ent[1:]

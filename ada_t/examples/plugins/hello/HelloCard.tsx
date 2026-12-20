@@ -1,17 +1,3 @@
-<meta>
-{ "name": "HelloCard" }
-</meta>
-<template>
-  <Column gap="6" padding="8" radius="6" a-bind:background="theme.panel">
-    <Text bold a-bind:color="theme.fg">插件卡片 · composer.action</Text>
-    <Text font-size="12" a-bind:color="theme.muted">{{ state.msg }}</Text>
-    <Row gap="6">
-      <PrimaryButton a-on:click="greet">向宿主打招呼</PrimaryButton>
-      <Button a-on:click="sendCommand">发命令给宿主</Button>
-    </Row>
-  </Column>
-</template>
-<script lang="ts">
 import { reactive } from 'ada:surface'
 export default {
   name: 'HelloCard',
@@ -29,4 +15,14 @@ export default {
     return { state, theme: ctx.theme(), greet, sendCommand }
   },
 }
-</script>
+
+export const template = (
+<Column gap="6" padding="8" radius="6" a-bind:background={theme.panel}>
+    <Text bold a-bind:color={theme.fg}>插件卡片 · composer.action</Text>
+    <Text font-size="12" a-bind:color={theme.muted}>{state.msg}</Text>
+    <Row gap="6">
+      <PrimaryButton a-on:click={greet}>向宿主打招呼</PrimaryButton>
+      <Button a-on:click={sendCommand}>发命令给宿主</Button>
+    </Row>
+  </Column>
+)

@@ -22,7 +22,7 @@ TS 插件的 `plugin.ts` 与 `plugin.json` 本来就在同一目录。
    都在 `plugins/tool/`,新增 TS 插件不需要改打包脚本);
 3.1 对带 `ui` 段的插件(自动发现或 `-UiPlugins`):在 `../ada_t` 下执行
    `adat plugin build <dir> -write`,把 plan/module/style/i18n 与 `ui.manifest.json` 写进 `ui/`,
-   再 `adat plugin verify`;默认剥离 `.aui`/`ui/*.ts` 源码(开发包用 `-KeepUiSources`);
+   再 `adat plugin verify`;默认剥离 `.tsx`/`ui/*.ts` 源码(开发包用 `-KeepUiSources`);
 3.2 对每个 `kind=ts` 插件跑 `go run ./scripts/tools/ts-artifact -dir <插件目录>`:
    生成 `artifact.json`(loader.CollectSources + compile.Build)并把 `"artifact": "artifact.json"`
    写回清单(entry 保留)。loader 因此直接反序列化 Artifact,启动时不再跑 esbuild;
@@ -45,7 +45,7 @@ pwsh scripts/package.ps1 -SkipBuild -NoZip                 # 复用已有 bin,�
 pwsh scripts/package.ps1 -StripDebug                       # 发布 strip
 pwsh scripts/package.ps1 -LLMEndpoint http://127.0.0.1:3050/v1 -LLMModel tokenharbor/deepseek-v4.1-flash:free
 pwsh scripts/package.ps1 -UiPlugins testdata/ui-plugin   # 打一个全栈 UI 插件(后端 + ui/)
-pwsh scripts/package.ps1 -KeepUiSources                  # 保留 ui/ 下的 .aui 源码(默认剥离)
+pwsh scripts/package.ps1 -KeepUiSources                  # 保留 ui/ 下的 .tsx 源码(默认剥离)
 ```
 
 `-LLMEndpoint` + `-LLMModel` 同时给出时,额外生成
@@ -180,5 +180,5 @@ UI 插件未签名时 `caps:["ui"]` 要求 `verified`,直接跑 `ada check` 会�
 3. **没有真实端点自动探测**:真实 preset 的 endpoint/model 只来自参数,不在脚本里猜。
 4. **zip 只是本地产物**:未做签名/公证/安装器;发布签名仍走 `install` 的密钥体系。
 5. **UI 插件默认不随包**:不传 `-UiPlugins` 时只自动发现仓库 `plugins/` 下 `kind=ts` + `ui` 的插件;
-   发布包里的 `ui/` 只带预编译产物,`.aui` 源码留在仓库(见 `ui-plugin-integration.md`)。
+   发布包里的 `ui/` 只带预编译产物,`.tsx` 源码留在仓库(见 `ui-plugin-integration.md`)。
 5. **交叉编译不能在本机执行自检**:这是有意跳过,不代表包已验证目标平台的运行时行为。

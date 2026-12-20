@@ -517,7 +517,7 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
   图按可用宽度自动换行收窄（limu 的 `MaxWidth`），解析失败回退成代码块并在其下给出
   一行错误。流式期间仍按代码块显示，收尾后再换成图。见 [docs/mermaid.md](docs/mermaid.md)。
 - **向用户提问/通知**：agent 通过控制端点扩展 `ask.request` / `notify` 与桌面交互；
-  提问由内置 ada_t 插件 `chat-ask`（`AskForm.aui`，`dialog.layer` 槽位）渲染：
+  提问由内置 ada_t 插件 `chat-ask`（`AskForm.tsx`，`dialog.layer` 槽位）渲染：
   多题是一张分步表单（「上一题 / 下一题 / 提交回答」），提交前逐题校验，
   选项按钮与自由输入并存；题目带 `multiple` 时是勾选项（可点多个、再点取消，
   提交回 `optionIds`），单选仍回 `optionId`。关闭/取消按取消回传；通知用 toast
@@ -567,7 +567,7 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
 - **输入框下方居中显示本轮用量**：`缓存命中 60% · 上下文 1% (120/8.2K)`，点这一行会弹出
   上下文/缓存明细的**原生 Popover**（`上下文已用 1%`、进度条、缓存读取、本轮输入/输出、
   剩余上下文、模型）。整行与弹层**由内置 UI 插件 `chat-usage` 渲染**
-  （`builtin/chat-usage/UsageCard.aui` 随二进制嵌入，槽位 `composer.stats`），宿主只通过
+  （`builtin/chat-usage/UsageCard.tsx` 随二进制嵌入，槽位 `composer.stats`），宿主只通过
   `host.usage.get` 与 `usage` 事件提供数据，不再在 Go 里拼用量文字：
   - 缓存命中率 = `cacheRead / inputTokens`（整轮累加）；始终显示，供应商没报或本轮无命中时为 0%；
   - 上下文占比 = `contextUsed / contextWindow`，`contextUsed` 取最后一次请求的 prompt+completion；
@@ -589,7 +589,7 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
 - **任务面板**：agent 的计划走 `control.Update` 的 `plugin:plan/updated` 更新，写进会话的 `Todo`（随 `state.json` 持久化；
   `session.load` 恢复成功时保留，新 agent 会话才清空），
   由内置 UI 插件 `todo-panel` 渲染在对话消息区右上角的浮动槽位 `chat.overlay.top_right`
-  （`TodoCard.aui` 在 `ada_go/plugins/ui/todo-panel/`，随包编译并走 ada_t 的槽位/能力白名单）。
+  （`TodoCard.tsx` 在 `ada_go/plugins/ui/todo-panel/`，随包编译并走 ada_t 的槽位/能力白名单）。
 卡片不进布局、不占能力抽屉，不能挤动消息与输入框；宿主只通过 `host.todo.get` 与 `todo`
   事件提供数据。没有计划时整卡不渲染，有步骤时默认展开，折叠后只留「任务 1/2」窄条，
   按会话记住折叠状态；
@@ -685,7 +685,7 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   通常只做占位，真正的弹窗仍放 `dialog.layer`。
 - **内置用量插件**：`chat-usage`（`kind:"ui"`，槽位 `composer.stats`，能力 `host.usage.get`）
   同样随二进制装载；缓存比、上下文比与点击后的 Popover 都在
-  `internal/plugins/builtin/chat-usage/UsageCard.aui`，宿主的 Go 输入框不再拼用量文字。
+  `internal/plugins/builtin/chat-usage/UsageCard.tsx`，宿主的 Go 输入框不再拼用量文字。
 - **内置 MCP 管理插件**：`chat-mcp`（`kind:"ui"`，槽位 `dialog.layer`，能力
   `host.mcp.get` / `host.mcp.save`）；弹窗是组件自己的 `<Modal a-model="state.open">`，
   宿主只发一次 `open` 事件并每帧画这个槽位；只读写机器人家目录 `mcp.json`，server

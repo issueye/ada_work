@@ -1,59 +1,3 @@
-<meta>
-{ "name": "McpCard" }
-</meta>
-<template>
-  <!-- MCP 客户端整页(page.main):页头与返回栏由宿主画,这里画当前机器人的服务器列表。
-       配置保存在当前机器人的 .ada/mcp.json;保存后重启机器人进程生效。 -->
-  <Column fill gap="0">
-    <Scroll fill-y grow>
-      <Column padding="16,24" gap="12">
-        <Row justify="space-between" align="center" gap="8">
-          <Text font-size="12" single-line grow basis="0" min-width="0" a-bind:color="theme.tertiary">{{ state.pathText }}</Text>
-          <Button a-on:click="refresh">刷新</Button>
-          <PrimaryButton a-on:click="save">保存</PrimaryButton>
-        </Row>
-        <Text a-if="state.error !== ''" font-size="12" a-bind:color="theme.errorText || '#B93B12'">{{ state.error }}</Text>
-        <Text a-if="state.status !== ''" font-size="12" a-bind:color="theme.tertiary">{{ state.status }}</Text>
-
-        <Column a-if="state.available" gap="12">
-          <Text a-if="state.servers.length === 0" font-size="12" a-bind:color="theme.tertiary">还没有配置 MCP 服务器。</Text>
-          <Column a-if="state.servers.length > 0" gap="8">
-            <Row a-for="s in state.servers" a-key="s.name" gap="8" align="center" padding="10,12" radius="12" border="1"
-                 a-bind:border-color="theme.border" a-bind:background="theme.elevated"
-                 transition="150" transition-ease="out" enter exit>
-              <Column gap="2" grow basis="0" min-width="0">
-                <Row gap="6" align="center">
-                  <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ s.name }}</Text>
-                  <Text a-if="!enabled(s)" font-size="12" a-bind:color="theme.errorText || '#B93B12'">已停用</Text>
-                </Row>
-                <Text font-size="12" single-line a-bind:color="theme.tertiary">{{ transport(s) }}</Text>
-                <Text a-if="state.testName === s.name" font-size="12" a-bind:color="testColor()">{{ state.testText }}</Text>
-              </Column>
-              <Button a-on:click="probe(s)">测试</Button>
-              <Button a-if="enabled(s)" a-on:click="toggle(s)">停用</Button>
-              <Button a-if="!enabled(s)" a-on:click="toggle(s)">启用</Button>
-              <Button a-on:click="remove(s.name)">删除</Button>
-            </Row>
-          </Column>
-          <Divider a-bind:color="theme.border" />
-          <Column gap="8">
-            <Text font-size="13" font-weight="600" a-bind:color="theme.fg">新增服务器</Text>
-            <Row gap="6" align="center">
-              <TextInput a-model="state.newName" placeholder="名称,如 filesystem" grow />
-              <TextInput a-model="state.newCommand" placeholder="stdio 命令,如 npx" grow />
-            </Row>
-            <Row gap="6" align="center">
-              <TextInput a-model="state.newArgs" placeholder="stdio 参数,空格分隔" grow />
-              <TextInput a-model="state.newURL" placeholder="HTTP URL" grow />
-              <Button a-on:click="add">添加</Button>
-            </Row>
-          </Column>
-        </Column>
-      </Column>
-    </Scroll>
-  </Column>
-</template>
-<script lang="ts">
 import { reactive } from 'ada:surface'
 
 export default {
@@ -202,4 +146,56 @@ export default {
     return { state, theme, refresh, add, remove, save, transport, enabled, toggle, probe, testColor }
   },
 }
-</script>
+
+export const template = (
+/* MCP 客户端整页(page.main):页头与返回栏由宿主画,这里画当前机器人的服务器列表。
+       配置保存在当前机器人的 .ada/mcp.json;保存后重启机器人进程生效。 */
+  <Column fill gap="0">
+    <Scroll fill-y grow>
+      <Column padding="16,24" gap="12">
+        <Row justify="space-between" align="center" gap="8">
+          <Text font-size="12" single-line grow basis="0" min-width="0" a-bind:color={theme.tertiary}>{state.pathText}</Text>
+          <Button a-on:click={refresh}>刷新</Button>
+          <PrimaryButton a-on:click={save}>保存</PrimaryButton>
+        </Row>
+        <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>{state.error}</Text>
+        <Text a-if={state.status !== ''} font-size="12" a-bind:color={theme.tertiary}>{state.status}</Text>
+
+        <Column a-if={state.available} gap="12">
+          <Text a-if={state.servers.length === 0} font-size="12" a-bind:color={theme.tertiary}>还没有配置 MCP 服务器。</Text>
+          <Column a-if={state.servers.length > 0} gap="8">
+            <Row a-for="s in state.servers" a-key={s.name} gap="8" align="center" padding="10,12" radius="12" border="1"
+                 a-bind:border-color={theme.border} a-bind:background={theme.elevated}
+                 transition="150" transition-ease="out" enter exit>
+              <Column gap="2" grow basis="0" min-width="0">
+                <Row gap="6" align="center">
+                  <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>{s.name}</Text>
+                  <Text a-if={!enabled(s)} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>已停用</Text>
+                </Row>
+                <Text font-size="12" single-line a-bind:color={theme.tertiary}>{transport(s)}</Text>
+                <Text a-if={state.testName === s.name} font-size="12" a-bind:color={testColor()}>{state.testText}</Text>
+              </Column>
+              <Button a-on:click={probe(s)}>测试</Button>
+              <Button a-if={enabled(s)} a-on:click={toggle(s)}>停用</Button>
+              <Button a-if={!enabled(s)} a-on:click={toggle(s)}>启用</Button>
+              <Button a-on:click={remove(s.name)}>删除</Button>
+            </Row>
+          </Column>
+          <Divider a-bind:color={theme.border} />
+          <Column gap="8">
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>新增服务器</Text>
+            <Row gap="6" align="center">
+              <TextInput a-model={state.newName} placeholder="名称,如 filesystem" grow />
+              <TextInput a-model={state.newCommand} placeholder="stdio 命令,如 npx" grow />
+            </Row>
+            <Row gap="6" align="center">
+              <TextInput a-model={state.newArgs} placeholder="stdio 参数,空格分隔" grow />
+              <TextInput a-model={state.newURL} placeholder="HTTP URL" grow />
+              <Button a-on:click={add}>添加</Button>
+            </Row>
+          </Column>
+        </Column>
+      </Column>
+    </Scroll>
+  </Column>
+)

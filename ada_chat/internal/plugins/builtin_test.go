@@ -24,7 +24,7 @@ func writeFakePlugin(t *testing.T, dir string) {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "TodoCard.aui"), []byte("<meta>\n{}\n</meta>\n<template><Text>x</Text></template>\n<script lang=\"ts\">\nexport default { setup(){ return {} } }\n</script>\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "TodoCard.tsx"), []byte("export default { setup(){ return {} } }\nexport const template = (<Text>x</Text>)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -1,10 +1,3 @@
-<meta>
-{ "name": "HelloComposer" }
-</meta>
-<template>
-  <Button a-on:click="insert">插件按钮</Button>
-</template>
-<script lang="ts">
 export default {
   name: 'HelloComposer',
   setup(props, ctx) {
@@ -15,4 +8,7 @@ export default {
     return { insert }
   },
 }
-</script>
+
+export const template = (
+<Button a-on:click={insert}>插件按钮</Button>
+)

@@ -18,7 +18,7 @@ import (
 	"ada_chat/internal/ui"
 )
 
-// pagePluginJSON 声明整页与抽屉两个槽位,组件名与 .aui 一致。
+// pagePluginJSON 声明整页与抽屉两个槽位,组件名与 .tsx 一致。
 const pagePluginJSON = `{
   "id": "page-demo",
   "version": "0.1.0",
@@ -36,24 +36,20 @@ const pagePluginJSON = `{
   }
 }`
 
-// pagePluginAUI 是最小的可用组件:一段能被 Find 到的文本。
-const pagePluginAUI = `<meta>
-{ "name": "PageDemo" }
-</meta>
-<template>
-  <Column fill gap="8" padding="16">
-    <Text a-bind:color="theme.fg">插件整页内容</Text>
-  </Column>
-</template>
-<script lang="ts">
-export default {
+// pagePluginTSX 是最小的可用组件:一段能被 Find 到的文本。
+const pagePluginTSX = `export default {
   name: 'PageDemo',
   setup(props, ctx) {
     const theme = ctx.theme() || {}
     return { theme }
   },
 }
-</script>
+
+export const template = (
+<Column fill gap="8" padding="16">
+    <Text a-bind:color={theme.fg}>插件整页内容</Text>
+  </Column>
+)
 `
 
 // pageApp 造一个装好 page-demo 插件的工作台。
@@ -67,7 +63,7 @@ func pageApp(t *testing.T) (*app.App, *ui.UI, *mui.Tester, *plugins.Host) {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(pagePluginJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "PageDemo.aui"), []byte(pagePluginAUI), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "PageDemo.tsx"), []byte(pagePluginTSX), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

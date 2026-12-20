@@ -1,6 +1,6 @@
 // 聊天示例:演示「前端式开发 golang native GUI」的完整双端闭环。
 //
-// UI 全部在 .aui 组件里(Chat/Sidebar/Bubble);Go 只提供数据面:
+// UI 全部在 .tsx 组件里(Chat/Sidebar/Bubble);Go 只提供数据面:
 //   - app.Expose:chat.contacts / chat.history / chat.send(组件里 ctx.api.call)
 //   - app.Emit:机器人回声消息异步推送(组件里 ctx.on('message'))
 //
@@ -64,7 +64,7 @@ func newStore() *chatStore {
 		now: func() string { return time.Now().Format("15:04") },
 	}
 	seed := map[string][][2]string{
-		"ada":  {{"ada", "嗨!这个示例怎么样?"}, {"me", "我刚把界面写进 .aui 了"}},
+		"ada":  {{"ada", "嗨!这个示例怎么样?"}, {"me", "我刚把界面写进 .tsx 了"}},
 		"bot":  {{"bot", "我是回声机器人,发消息试试。"}},
 		"team": {{"team", "王五: 例会改到下午三点"}},
 	}

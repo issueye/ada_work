@@ -28,23 +28,19 @@ const settingsDemoPluginJSON = `{
   }
 }`
 
-const settingsDemoAUI = `<meta>
-{ "name": "SettingsDemo" }
-</meta>
-<template>
-  <Column fill gap="8" padding="16">
-    <Text a-bind:color="theme.fg">插件设置内容</Text>
-  </Column>
-</template>
-<script lang="ts">
-export default {
+const settingsDemoTSX = `export default {
   name: 'SettingsDemo',
   setup(props, ctx) {
     const theme = ctx.theme() || {}
     return { theme }
   },
 }
-</script>
+
+export const template = (
+<Column fill gap="8" padding="16">
+    <Text a-bind:color={theme.fg}>插件设置内容</Text>
+  </Column>
+)
 `
 
 // TestStandaloneSettingsKeepsPluginHost 守住独立设置窗接入真实插件宿主：
@@ -57,7 +53,7 @@ func TestStandaloneSettingsKeepsPluginHost(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(settingsDemoPluginJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "SettingsDemo.aui"), []byte(settingsDemoAUI), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "SettingsDemo.tsx"), []byte(settingsDemoTSX), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	h, err := plugins.New(a, func(fn func()) { fn() })

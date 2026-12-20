@@ -268,7 +268,7 @@ type Host struct {
 // roots 是插件搜索根:只有它们里面的 index.json 会被当成安装期验签结论;
 // 不传表示开发模式(不读索引,按 keyring 策略自证)。
 func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
-	pkg, err := adat.CompileSource("Host.aui", "<template><Column><Text>host</Text></Column></template>")
+	pkg, err := adat.CompileSource("Host.tsx", "export const template = (<Column><Text>host</Text></Column>)")
 	if err != nil {
 		return nil, fmt.Errorf("编译宿主占位组件: %w", err)
 	}

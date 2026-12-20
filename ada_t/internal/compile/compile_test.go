@@ -7,14 +7,7 @@ import (
 	"testing"
 )
 
-const counterAUI = `<template>
-  <Column gap="4">
-    <Text>{{ display }}</Text>
-    <PrimaryButton a-on:click="inc">Add</PrimaryButton>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive, computed } from 'ada:surface'
+const simpleCounterTSX = `import { reactive, computed } from 'ada:surface'
 import { fmt } from './util'
 export default {
   setup() {
@@ -24,17 +17,23 @@ export default {
     return { state, display, inc }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{display}</Text>
+    <PrimaryButton a-on:click={inc}>Add</PrimaryButton>
+  </Column>
+)
 `
 
 const utilTS = `export function fmt(n: number): string { return '#' + n }`
 
 func files() map[string]string {
-	return map[string]string{"Counter.aui": counterAUI, "util.ts": utilTS}
+	return map[string]string{"Counter.tsx": simpleCounterTSX, "util.ts": utilTS}
 }
 
 func TestCompileFiles(t *testing.T) {
-	pkg, err := CompileFiles("Counter.aui", files(), Options{})
+	pkg, err := CompileFiles("Counter.tsx", files(), Options{})
 	if err != nil {
 		t.Fatalf("编译失败: %v", err)
 	}
@@ -49,33 +48,41 @@ func TestCompileFiles(t *testing.T) {
 		t.Fatalf("组件: %v hasScript=%v", c.Name, c.HasScript)
 	}
 	// 模块表:组件脚本 + 相对导入
-	if _, ok := pkg.Modules["Counter.aui.js"]; !ok {
-		t.Fatal("缺组件脚本模块 Counter.aui.js")
+	if _, ok := pkg.Modules["Counter.tsx.js"]; !ok {
+		t.Fatal("缺组件脚本模块 Counter.tsx.js")
 	}
 	if _, ok := pkg.Modules["util.ts"]; !ok {
 		t.Fatal("缺相对导入模块 util.ts")
 	}
 	// 解析:相对导入 ./util → util.ts
-	resolved, ok := pkg.Resolve("Counter.aui.js", "./util")
+	resolved, ok := pkg.Resolve("Counter.tsx.js", "./util")
 	if !ok || resolved != "util.ts" {
 		t.Fatalf("Resolve ./util = %q ok=%v", resolved, ok)
 	}
 	// 拒绝裸包名
-	if _, ok := pkg.Resolve("Counter.aui.js", "lodash"); ok {
+	if _, ok := pkg.Resolve("Counter.tsx.js", "lodash"); ok {
 		t.Fatal("裸包名应拒绝")
 	}
 	// 拒绝越界
-	if _, ok := pkg.Resolve("Counter.aui.js", "../../etc/passwd"); ok {
+	if _, ok := pkg.Resolve("Counter.tsx.js", "../../etc/passwd"); ok {
 		t.Fatal("越界路径应拒绝")
 	}
 }
 
-func TestMultiAUIEntry(t *testing.T) {
+func TestMultiTSXEntry(t *testing.T) {
 	files := map[string]string{
-		"App.aui": `<template><Column><Sub /></Column></template><script lang="ts">import Sub from './Sub'; export default { components: { Sub }, setup() { return {} } }</script>`,
-		"Sub.aui": `<template><Row><Text>sub</Text></Row></template>`,
+		"App.tsx": `import Sub from './Sub'; export default { components: { Sub }, setup() { return {} } }
+
+export const template = (
+<Column><Sub /></Column>
+)
+`,
+		"Sub.tsx": `export const template = (
+<Row><Text>sub</Text></Row>
+)
+`,
 	}
-	pkg, err := CompileFiles("App.aui", files, Options{})
+	pkg, err := CompileFiles("App.tsx", files, Options{})
 	if err != nil {
 		t.Fatalf("多组件编译失败: %v", err)
 	}
@@ -86,27 +93,33 @@ func TestMultiAUIEntry(t *testing.T) {
 
 func TestExplicitEntry(t *testing.T) {
 	files := map[string]string{
-		"A.aui": `<template><Column /></template>`,
-		"B.aui": `<template><Row /></template>`,
+		"A.tsx": `export const template = (
+<Column />
+)
+`,
+		"B.tsx": `export const template = (
+<Row />
+)
+`,
 	}
-	if _, err := CompileFiles("A.aui", files, Options{}); err != nil {
+	if _, err := CompileFiles("A.tsx", files, Options{}); err != nil {
 		t.Fatalf("entryFile 决定默认入口: %v", err)
 	}
-	pkg, err := CompileFiles("A.aui", files, Options{Entry: "B"})
+	pkg, err := CompileFiles("A.tsx", files, Options{Entry: "B"})
 	if err != nil {
 		t.Fatalf("显式入口失败: %v", err)
 	}
 	if pkg.Entry != "B" {
 		t.Fatalf("Entry = %q", pkg.Entry)
 	}
-	_, err = CompileFiles("A.aui", files, Options{Entry: "Z"})
+	_, err = CompileFiles("A.tsx", files, Options{Entry: "Z"})
 	if err == nil {
 		t.Fatal("未知入口组件应失败")
 	}
 }
 
 func TestBuildAndVerify(t *testing.T) {
-	pkg, err := CompileFiles("Counter.aui", files(), Options{})
+	pkg, err := CompileFiles("Counter.tsx", files(), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +153,7 @@ func TestBuildAndVerify(t *testing.T) {
 
 func TestCompileDir(t *testing.T) {
 	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "Counter.aui"), []byte(counterAUI), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "Counter.tsx"), []byte(simpleCounterTSX), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "util.ts"), []byte(utilTS), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "ignore.txt"), []byte("x"), 0o644)
 	pkg, err := CompileDir(dir, Options{})
@@ -155,9 +168,46 @@ func TestCompileDir(t *testing.T) {
 	}
 }
 
-func TestCompileDirNoAUI(t *testing.T) {
+func TestCompileDirNoTSX(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := CompileDir(dir, Options{}); err == nil {
-		t.Fatal("无 .aui 目录应失败")
+		t.Fatal("无 .tsx 目录应失败")
+	}
+}
+
+// 旧 .aui 文件不再被识别为组件：入口拒绝、目录忽略；仅有旧文件时明确失败。
+func TestLegacyTSXSourceUnsupported(t *testing.T) {
+	const legacy = "<template><Column><Text>x</Text></Column></template>"
+	if _, err := CompileFiles("Old.aui", map[string]string{"Old.aui": legacy}, Options{}); err == nil || !strings.Contains(err.Error(), "不是 .tsx") {
+		t.Fatalf("CompileFiles 应拒绝 .aui 入口: %v", err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Old.aui"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	onlyLegacy := DirSignature(dir)
+	if _, err := CompileDir(dir, Options{}); err == nil || !strings.Contains(err.Error(), "没有 .tsx") {
+		t.Fatalf("只有 .aui 的目录应报缺少 .tsx: %v", err)
+	}
+	// 热重载指纹也不应再被旧文件触碰。
+	if err := os.WriteFile(filepath.Join(dir, "Old.aui"), []byte(legacy+"\n<!-- 旧文件变更 -->"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if DirSignature(dir) != onlyLegacy {
+		t.Fatal("DirSignature 不应再监听 .aui 文件")
+	}
+	// 混放时旧文件被忽略，只编译 TSX 组件。
+	if err := os.WriteFile(filepath.Join(dir, "Good.tsx"), []byte(simpleCounterTSX), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := CompileDir(dir, Options{})
+	if err != nil {
+		t.Fatalf("混放目录应只编译 TSX: %v", err)
+	}
+	if len(pkg.Components) != 1 || pkg.Components[0].Name != "Good" {
+		t.Fatalf("旧 .aui 不应进入组件表: %+v", pkg.Components)
+	}
+	if _, ok := pkg.Modules["Old.aui.js"]; ok {
+		t.Fatal("旧 .aui 不应生成脚本模块")
 	}
 }

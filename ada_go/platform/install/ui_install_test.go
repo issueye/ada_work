@@ -49,7 +49,7 @@ func writeUIArtifacts(t *testing.T, dir string) string {
 	m := &ap.Manifest{
 		Format: ap.ArtifactFormat, PlanVersion: ap.PlanVersion, Entry: "HelloCard",
 		Components: []ap.ComponentEntry{{
-			Name: "HelloCard", Plan: "HelloCard.plan.json", Module: "HelloCard.aui.js",
+			Name: "HelloCard", Plan: "HelloCard.plan.json", Module: "HelloCard.tsx.js",
 			ModuleFile: "HelloCard.module.js", Style: "HelloCard.style.json", I18n: "HelloCard.i18n.json",
 		}},
 		Modules: []ap.ModuleEntry{{Path: "util.ts", File: "dep_util.js"}},

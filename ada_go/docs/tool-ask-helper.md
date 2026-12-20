@@ -27,7 +27,7 @@
 | `ada agent`（终端） | `provider/ask-cli` | 打印问题与编号选项；支持编号、选项名或自由输入；多选一行写多个（`1,3` 或 `继续、跳过`） |
 | `ada rpc`（桌面） | `provider/control-rpc` | `ask.request` / `notify`；`ada_chat` 把提问交给内置 `ask-helper`（ada_t 插件）渲染，通知用 toast |
 
-`ada_chat` 侧：`ask-helper` 的 `AskForm.aui` 挂在 `dialog.layer`，多题时是一张分步表单——
+`ada_chat` 侧：`ask-helper` 的 `AskForm.tsx` 挂在 `dialog.layer`，多题时是一张分步表单——
 「上一题 / 下一题 / 提交回答」，提交前逐题校验；单选点一下即替换，`multiple` 的题是
 勾选项（再点一次取消），提交回 `optionIds`。组件经 `host.ask.pending` / `host.ask.answer` /
 `host.ask.cancel` 读写待答提问，待答真源在 `ada_chat` 的 `app.Questions`，所以插件重载不会丢问题。

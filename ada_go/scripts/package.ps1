@@ -23,7 +23,7 @@ param(
     # UI 插件目录(含 plugin.json 与 ui 段);也可直接传插件根。
     # 未传时自动扫描源码 plugins/ 下 kind=ts 且带 ui 段的插件。
     [string[]]$UiPlugins = @(),
-    # 保留 ui/ 下的 .aui/.ts 源码(默认剥离,发布包只带预编译产物)。
+    # 保留 ui/ 下的 .tsx/.ts 源码(默认剥离,发布包只带预编译产物)。
     [switch]$KeepUiSources
 )
 
@@ -280,7 +280,7 @@ try {
         }
         if (-not $KeepUiSources) {
             # 发布包只带预编译产物:源码留在仓库里,包内出现源码会让「安装端不编译」失效。
-            Get-ChildItem $uiDir -Filter "*.aui" -File | Remove-Item -Force
+            Get-ChildItem $uiDir -Filter "*.tsx" -File | Remove-Item -Force
             Get-ChildItem $uiDir -Filter "*.ts" -File | Remove-Item -Force
             Get-ChildItem $uiDir -Filter "*.js" -File |
                 Where-Object { $_.Name -notlike "*.module.js" -and $_.Name -notlike "dep_*" } |
@@ -315,7 +315,7 @@ try {
             Pop-Location
         }
         if (-not $KeepUiSources) {
-            Get-ChildItem $uiDir -Filter "*.aui" -File | Remove-Item -Force
+            Get-ChildItem $uiDir -Filter "*.tsx" -File | Remove-Item -Force
             Get-ChildItem $uiDir -Filter "*.ts" -File | Remove-Item -Force
         }
         $uiIds += $id

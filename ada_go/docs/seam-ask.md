@@ -97,7 +97,7 @@ type Asker interface {
 ### 2.2 桌面通道（ada_chat）
 
 `ask.request` 到达后，`ada_chat` 把提问放进 `app.Questions`，再由内置 ada_t 插件
-`ask-helper`（`AskForm.aui`，槽位 `dialog.layer`）渲染成表单：
+`ask-helper`（`AskForm.tsx`，槽位 `dialog.layer`）渲染成表单：
 
 - 组件读到 `host.ask.pending`，收到 `ask` 事件即打开；多题时「上一题 / 下一题 / 提交回答」，
   提交前逐题校验；关闭、Esc 或点遮罩按取消处理；

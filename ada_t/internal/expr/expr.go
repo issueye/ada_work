@@ -1,4 +1,4 @@
-// Package expr 编译 .aui 模板里的受限表达式(§4.2)。
+// Package expr 编译 .tsx 模板里的受限表达式(§4.2)。
 //
 // 语法:字面量、数组、标识符路径、成员/下标、一元 !/-、比较、逻辑、??、
 // 三元、括号与「作用域内函数」调用。刻意拒绝赋值、new、await、this 与
@@ -49,7 +49,7 @@ type Seg struct {
 	Idx *Node  `json:"idx,omitempty"`
 }
 
-// Pos 是表达式在 .aui 文件里的位置(诊断用)。
+// Pos 是表达式在 .tsx 文件里的位置(诊断用)。
 type Pos struct {
 	Line, Col int
 }

@@ -15,34 +15,17 @@ import (
 	"github.com/issueye/ada_t/plugin"
 )
 
-const pluginHostAUI = `
-<meta>
-{ "name": "Host" }
-</meta>
-<template>
-  <Column gap="4"><Text>host-root</Text></Column>
-</template>
-<script lang="ts">
-export default { setup() { return {} } }
-</script>
+const pluginHostTSX = `export default { setup() { return {} } }
+
+export const template = (
+<Column gap="4"><Text>host-root</Text></Column>
+)
 `
 
-func pluginAUI(prefix string) (entry string, files map[string]string) {
+func pluginTSX(prefix string) (entry string, files map[string]string) {
 	entry = prefix + "Card"
 	files = map[string]string{
-		prefix + "Card.aui": fmt.Sprintf(`
-<meta>
-{ "name": "%sCard" }
-</meta>
-<template>
-  <Column gap="4">
-    <Text>{{ state.msg }}</Text>
-    <PrimaryButton a-on:click="ask">Ask</PrimaryButton>
-    <Button a-on:click="secret">Secret</Button>
-  </Column>
-</template>
-<script lang="ts">
-import { tag } from './util'
+		prefix + "Card.tsx": fmt.Sprintf(`import { tag } from './util'
 import { reactive } from 'ada:surface'
 export default {
   name: '%sCard',
@@ -59,19 +42,21 @@ export default {
     return { state, ask, secret }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.msg}</Text>
+    <PrimaryButton a-on:click={ask}>Ask</PrimaryButton>
+    <Button a-on:click={secret}>Secret</Button>
+  </Column>
+)
+`, prefix),
+		prefix + "Side.tsx": fmt.Sprintf(`export default { name: '%sSide', setup() { return {} } }
+
+export const template = (
+<Row><Text>%s-side</Text></Row>
+)
 `, prefix, prefix),
-		prefix + "Side.aui": fmt.Sprintf(`
-<meta>
-{ "name": "%sSide" }
-</meta>
-<template>
-  <Row><Text>%s-side</Text></Row>
-</template>
-<script lang="ts">
-export default { name: '%sSide', setup() { return {} } }
-</script>
-`, prefix, prefix, prefix),
 		"util.ts": fmt.Sprintf("export function tag(): string { return '%s-util' }", prefix),
 	}
 	return entry, files
@@ -79,8 +64,8 @@ export default { name: '%sSide', setup() { return {} } }
 
 func mustPlugin(t *testing.T, id, prefix string, caps []string, slots []plugin.Contribution) (*plugin.Manifest, *compile.Package) {
 	t.Helper()
-	entry, files := pluginAUI(prefix)
-	pkg, err := compile.CompileFiles(entry+".aui", files, compile.Options{Entry: entry})
+	entry, files := pluginTSX(prefix)
+	pkg, err := compile.CompileFiles(entry+".tsx", files, compile.Options{Entry: entry})
 	if err != nil {
 		t.Fatalf("编译插件 %s 失败: %v", id, err)
 	}
@@ -95,7 +80,7 @@ func mustPlugin(t *testing.T, id, prefix string, caps []string, slots []plugin.C
 }
 
 func TestPluginLifecycle(t *testing.T) {
-	hostPkg := mustCompile(t, "Host.aui", map[string]string{"Host.aui": pluginHostAUI})
+	hostPkg := mustCompile(t, "Host.tsx", map[string]string{"Host.tsx": pluginHostTSX})
 	b := headless.New()
 	var mu sync.Mutex
 	var logs []string
@@ -249,7 +234,7 @@ func TestPluginLifecycle(t *testing.T) {
 
 // TestPluginCapabilitiesListing:宿主可用 HostCapabilities 生成插件能力文档。
 func TestPluginCapabilitiesListing(t *testing.T) {
-	hostPkg := mustCompile(t, "Host.aui", map[string]string{"Host.aui": pluginHostAUI})
+	hostPkg := mustCompile(t, "Host.tsx", map[string]string{"Host.tsx": pluginHostTSX})
 	r, err := rt.New(hostPkg, rt.Options{Logf: func(string, ...any) {}})
 	if err != nil {
 		t.Fatalf("运行时: %v", err)

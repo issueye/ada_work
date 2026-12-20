@@ -1,28 +1,3 @@
-<template>
-  <Row fill gap="0">
-    <Sidebar a-prop:chats="state.chats" a-prop:selected="state.selected" a-on:select="onSelect" />
-    <Column grow fill-y gap="8" background="#10151d">
-      <Text class="title" bold>{{ currentName }}</Text>
-      <Scroll grow fill-x background="#10151d">
-        <Column gap="6" padding="10" fill-x>
-          <Bubble a-for="m in state.messages" a-key="m.id" a-prop:msg="m" />
-          <Text a-if="state.messages.length === 0" color="gray">{{ $t('empty') }}</Text>
-        </Column>
-      </Scroll>
-      <Row gap="8" padding="8">
-        <TextInput a-model="state.draft" a-on:submit="send" placeholder="输入消息,回车发送" grow />
-        <PrimaryButton a-on:click="send">{{ state.sending ? $t('sending') : $t('send') }}</PrimaryButton>
-      </Row>
-      <Row a-if="state.err !== ''" padding="8"><Text color="red">{{ state.err }}</Text></Row>
-      <Row gap="8" padding="8" justify="end">
-        <Button a-on:click="askClear">{{ $t('clear') }}</Button>
-      </Row>
-      <AlertDialog a-model="state.confirming" a-bind:title="$t('confirm-title')" a-bind:message="$t('confirm-msg')" buttons="取消,清空" a-on:action="onConfirm" a-on:dismiss="onDismiss" />
-    </Column>
-  </Row>
-</template>
-
-<script lang="ts">
 import Sidebar from './Sidebar'
 import Bubble from './Bubble'
 import { reactive, computed } from 'ada:surface'
@@ -122,17 +97,39 @@ export default {
     return { state, currentName, onSelect, send, askClear, onConfirm, onDismiss }
   },
 }
-</script>
 
-<style scoped>
+export const template = (
+<Row fill gap="0">
+    <Sidebar a-prop:chats={state.chats} a-prop:selected={state.selected} a-on:select={onSelect} />
+    <Column grow fill-y gap="8" background="#10151d">
+      <Text class="title" bold>{currentName}</Text>
+      <Scroll grow fill-x background="#10151d">
+        <Column gap="6" padding="10" fill-x>
+          <Bubble a-for="m in state.messages" a-key={m.id} a-prop:msg={m} />
+          <Text a-if={state.messages.length === 0} color="gray">{$t('empty')}</Text>
+        </Column>
+      </Scroll>
+      <Row gap="8" padding="8">
+        <TextInput a-model={state.draft} a-on:submit={send} placeholder="输入消息,回车发送" grow />
+        <PrimaryButton a-on:click={send}>{state.sending ? $t('sending') : $t('send')}</PrimaryButton>
+      </Row>
+      <Row a-if={state.err !== ''} padding="8"><Text color="red">{state.err}</Text></Row>
+      <Row gap="8" padding="8" justify="end">
+        <Button a-on:click={askClear}>{$t('clear')}</Button>
+      </Row>
+      <AlertDialog a-model={state.confirming} a-bind:title={$t('confirm-title')} a-bind:message={$t('confirm-msg')} buttons="取消,清空" a-on:action={onConfirm} a-on:dismiss={onDismiss} />
+    </Column>
+  </Row>
+)
+
+export const style = `
 .title {
   font-size: 16;
   color: #e8eef7;
 }
-</style>
+`
 
-<i18n>
-{
+export const i18n = {
   "zh-CN": { "send": "发送",
     "sending": "发送中…", "empty": "还没有消息,打个招呼吧", "unnamed": "未选择",
     "clear": "清空会话", "confirm-title": "清空会话?", "confirm-msg": "将删除当前会话的全部消息,不可恢复。",
@@ -142,4 +139,3 @@ export default {
     "clear": "Clear chat", "confirm-title": "Clear this chat?", "confirm-msg": "All messages in this chat will be deleted. This cannot be undone.",
     "cleared": "Chat cleared", "toast-demo": "A message from Go" }
 }
-</i18n>

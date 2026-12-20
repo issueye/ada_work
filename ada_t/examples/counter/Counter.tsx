@@ -1,48 +1,3 @@
-<template>
-  <Column fill gap="10" padding="10">
-    <Tabs a-model="state.tab" options="计数,设置,数据" fill-x />
-
-    <Column gap="12" center a-if="state.tab === '计数'">
-      <Text class="hero" a-bind:font-size="state.size" bold>{{ display }}</Text>
-      <Row gap="8">
-        <PrimaryButton a-on:click="inc">Increment</PrimaryButton>
-        <Stepper a-model="state.n" min="-20" max="99" step="1" />
-        <Button a-on:click="dec">Decrement</Button>
-        <Button a-on:click="reset">Reset</Button>
-      </Row>
-      <Text color="gray">{{ $t('heartbeat') }}: {{ state.ticks }}</Text>
-    </Column>
-
-    <Column gap="10" a-if="state.tab === '设置'">
-      <Text bold>{{ $t('appearance') }}</Text>
-      <Segmented a-model="state.sizeMode" options="小,中,大" fill-x />
-      <Slider a-model="state.size" min="16" max="72" width="240" />
-      <Row gap="8" center>
-        <Text>{{ $t('name') }}:</Text>
-        <TextInput a-model="state.who" placeholder="Ada" width="140" />
-        <Button a-on:click="greet">Greet</Button>
-      </Row>
-      <Text a-if="state.greeted !== ''">{{ state.greeted }}</Text>
-      <Row gap="8" center>
-        <Button a-on:click="fetchTime">{{ $t('servertime') }}</Button>
-        <Text>{{ state.time }}</Text>
-      </Row>
-      <Row a-for="log, i in state.log" a-key="log" gap="4">
-        <Text color="gray">{{ i }}: {{ log }}</Text>
-      </Row>
-    </Column>
-
-    <Column gap="10" a-if="state.tab === '数据'">
-      <Text bold>{{ $t('events') }}</Text>
-      <Table a-model="state.selRow" a-bind:rows="state.log" columns="序号,事件" fields="i,text" grow fill-x follow-end />
-      <Text a-if="state.selRow >= 0" color="gray">{{ $t('picked') }}: {{ state.log[state.selRow] && state.log[state.selRow].text }}</Text>
-    </Column>
-
-    <Text a-if="state.err !== ''" color="red">{{ state.err }}</Text>
-  </Column>
-</template>
-
-<script lang="ts">
 import { reactive, computed, watch } from 'ada:surface'
 
 export default {
@@ -85,18 +40,60 @@ export default {
     return { state, display, inc, dec, reset, greet, fetchTime }
   },
 }
-</script>
 
-<style scoped>
+export const template = (
+<Column fill gap="10" padding="10">
+    <Tabs a-model={state.tab} options="计数,设置,数据" fill-x />
+
+    <Column gap="12" center a-if={state.tab === '计数'}>
+      <Text class="hero" a-bind:font-size={state.size} bold>{display}</Text>
+      <Row gap="8">
+        <PrimaryButton a-on:click={inc}>Increment</PrimaryButton>
+        <Stepper a-model={state.n} min="-20" max="99" step="1" />
+        <Button a-on:click={dec}>Decrement</Button>
+        <Button a-on:click={reset}>Reset</Button>
+      </Row>
+      <Text color="gray">{$t('heartbeat')}: {state.ticks}</Text>
+    </Column>
+
+    <Column gap="10" a-if={state.tab === '设置'}>
+      <Text bold>{$t('appearance')}</Text>
+      <Segmented a-model={state.sizeMode} options="小,中,大" fill-x />
+      <Slider a-model={state.size} min="16" max="72" width="240" />
+      <Row gap="8" center>
+        <Text>{$t('name')}:</Text>
+        <TextInput a-model={state.who} placeholder="Ada" width="140" />
+        <Button a-on:click={greet}>Greet</Button>
+      </Row>
+      <Text a-if={state.greeted !== ''}>{state.greeted}</Text>
+      <Row gap="8" center>
+        <Button a-on:click={fetchTime}>{$t('servertime')}</Button>
+        <Text>{state.time}</Text>
+      </Row>
+      <Row a-for="log, i in state.log" a-key={log} gap="4">
+        <Text color="gray">{i}: {log}</Text>
+      </Row>
+    </Column>
+
+    <Column gap="10" a-if={state.tab === '数据'}>
+      <Text bold>{$t('events')}</Text>
+      <Table a-model={state.selRow} a-bind:rows={state.log} columns="序号,事件" fields="i,text" grow fill-x follow-end />
+      <Text a-if={state.selRow >= 0} color="gray">{$t('picked')}: {state.log[state.selRow] && state.log[state.selRow].text}</Text>
+    </Column>
+
+    <Text a-if={state.err !== ''} color="red">{state.err}</Text>
+  </Column>
+)
+
+export const style = `
 .hero {
   font-size: 44;
   bold: true;
   color: #2f6fed;
 }
-</style>
+`
 
-<i18n>
-{
+export const i18n = {
   "zh-CN": {
     "name": "名字",
     "hello": "你好",
@@ -120,4 +117,3 @@ export default {
     "picked": "Selected"
   }
 }
-</i18n>

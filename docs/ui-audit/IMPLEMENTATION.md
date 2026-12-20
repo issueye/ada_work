@@ -76,30 +76,30 @@
 
 `ada_t/lobe.FlatTokens` 从 10 键扩到 **39 键**：
 
-- 补 `accentBg` / `accentText`（解决 `AskForm.aui` 用 `theme.accentBg` 却在公共映射里拿不到）；
+- 补 `accentBg` / `accentText`（解决 `AskForm.tsx` 用 `theme.accentBg` 却在公共映射里拿不到）；
 - 补语义色：`error/errorText/errorBg`、`success/successText/successBg`、`warning/warningText/warningBg`、`info/infoText/infoBg`；
 - 补 `spaceXS…space2XL`、`fontCaption…fontHeading`、`radiusSM/MD/LG`；
 - `ada_chat/internal/plugins/host.go` 的私有 `tokensOf` 改为 `design.FlatTokens(tk.Dark)`，宿主与 `ada_t` 公共 API 共用同一张扁平表；
 - `ada_t/docs/plugins.md` 第 6 节重写为完整键表 + 用法示例。
 
-### 1.6 插件 `.aui` 去掉自创语义色
+### 1.6 插件 `.tsx` 去掉自创语义色
 
 | 文件 | 改动 |
 | --- | --- |
-| `ask-helper/AskForm.aui` | 错误文字 → `theme.errorText || '#B93B12'` |
-| `schedule-helper/ScheduleCard.aui` | 4 处错误/非法/失败 → `theme.errorText` |
-| `task-helper/TaskCard.aui` | 错误 → `theme.errorText`；P4 优先级 → `theme.warningText` |
-| `mcp-client/McpCard.aui` | 错误/停用 → `theme.errorText`；测试状态色走主题 |
-| `todo-panel/TodoCard.aui` | 高优先级 → `theme.warningText`；进行中 → `theme.info`（回退 accent） |
-| `bus-panel/BusPanel.aui` | 「宿主」→ `theme.info`、「allowSelf」→ `theme.warningText`；9px → 12px |
-| `workflow-helper/WorkflowCard.aui` | 状态常量改可访问 fallback，运行时优先 `theme.successText/errorText/tertiary` |
+| `ask-helper/AskForm.tsx` | 错误文字 → `theme.errorText || '#B93B12'` |
+| `schedule-helper/ScheduleCard.tsx` | 4 处错误/非法/失败 → `theme.errorText` |
+| `task-helper/TaskCard.tsx` | 错误 → `theme.errorText`；P4 优先级 → `theme.warningText` |
+| `mcp-client/McpCard.tsx` | 错误/停用 → `theme.errorText`；测试状态色走主题 |
+| `todo-panel/TodoCard.tsx` | 高优先级 → `theme.warningText`；进行中 → `theme.info`（回退 accent） |
+| `bus-panel/BusPanel.tsx` | 「宿主」→ `theme.info`、「allowSelf」→ `theme.warningText`；9px → 12px |
+| `workflow-helper/WorkflowCard.tsx` | 状态常量改可访问 fallback，运行时优先 `theme.successText/errorText/tertiary` |
 
 所有绑定都保留浅色 fallback，未下发新键的自建宿主不会渲染成透明/空色。
 
 ### 1.7 字号：去掉 10/11px
 
 - 宿主 UI 的 **166 处** 10px/11px 全部改为 `design.FontCaption = 12`（保留 13 标签、14 正文、15/16 标题）；
-- 插件 `.aui` 的 **100 处** 9px/10px/11px 全部改为 `font-size="12"`（含 BusPanel、TodoCard、AskForm、ScheduleCard、TaskCard、McpCard、WorkflowCard、Review、TeamWatch、Usage 等）；
+- 插件 `.tsx` 的 **100 处** 9px/10px/11px 全部改为 `font-size="12"`（含 BusPanel、TodoCard、AskForm、ScheduleCard、TaskCard、McpCard、WorkflowCard、Review、TeamWatch、Usage 等）；
 - 现在宿主显式字号只剩 12/13/14/15/16/17/18/19/22/24，`10/11` 计数为 0；
 - 小字仍用 `TextSecondary` 或更深的语义色，不靠字号小来区分层级。
 
@@ -146,7 +146,7 @@ cd ada_t;    go test ./...
 | 插件 9/10/11px 字号 | 100 处 | 0 处；统一 12px |
 | 间距字面量 | 236 个 Gap、104 个 Padding 调用 | 98% 非零参数走 `space*`，仅 9 个布局光学值保留 |
 | 插件令牌键 | 10（缺 `accentBg`） | 39（含语义/间距/字号/圆角） |
-| 插件 `.aui` 自创语义色 | `#c92a2a` 10 处、`#b8860b` 3 处、`#2f6fed` 3 处 | 0 处（示例与 fallback 除外） |
+| 插件 `.tsx` 自创语义色 | `#c92a2a` 10 处、`#b8860b` 3 处、`#2f6fed` 3 处 | 0 处（示例与 fallback 除外） |
 
 ## 3. 还没做（下一批）
 
@@ -154,7 +154,7 @@ cd ada_t;    go test ./...
 2. **剩余 9 个光学间距**：5/22/26/28/48 是行内微调、团队缩进、引导卡片与预览页留白，需要按组件命名成 `layout.*` 常量，而不是继续散落。
 3. **命名色板**：Blue/Gold 已修；Purple/Red/Magenta 等未在宿主大面积使用，留待插件设计规范统一。
 4. **品牌色决策**：仍是「无彩色主按钮 + 未使用的米色 `#F7F2E8`」；是否引入 `#2563EB` 强调色需要产品拍板，本批不动主按钮。
-5. **插件静态 lint**：`.aui` 目前禁止语义色硬编码是约定；下一批在构建期加规则（禁 `#hex`、禁 `font-size < 12`）。
+5. **插件静态 lint**：`.tsx` 目前禁止语义色硬编码是约定；下一批在构建期加规则（禁 `#hex`、禁 `font-size < 12`）。
 6. **像素基线**：现有 100+ 帧仍只用于人工核对，下一批选 20 个关键界面存 golden。
 
 ---
@@ -243,7 +243,7 @@ cd ada_t;    go test ./...
 ### 4.6 仍未做
 
 - 浅色弹窗白雾遮罩/无边框（反馈 3 与此无关，仍待库升级或自绘）。
-- `.aui` 构建期 lint（禁硬编码色/小于 12px 字号）与 20 个关键界面的像素基线尚未接入 CI。
+- `.tsx` 构建期 lint（禁硬编码色/小于 12px 字号）与 20 个关键界面的像素基线尚未接入 CI。
 - 通知/开关的焦点环仍用 Lobe `Info` 蓝（语义信息色），自定义主色下焦点环不随 accent 变色；如需完全跟随可另建 Focus token。
 
 ## 5. 第四批（2026-12-17）：常规设置 · 搜索型两栏布局
@@ -389,7 +389,7 @@ cd ada_t;    go test ./...
 ### 13.1 右侧浮动插件停靠右缘、收起只剩一枚图标
 
 - 宿主 `chatTopRightOverlay` 保留顶部 16 DIP 呼吸，右侧停靠留白从 16 DIP 收到 **4 DIP**（`chatOverlayRightMargin`）；展开卡片内容右缘在 1180 宽窗口约 1154，紧贴对话区右缘。
-- `review-panel/ReviewCard.aui`、`team-watch-panel/TeamWatchCard.aui`、`todo-panel/TodoCard.aui` 统一改成「展开卡片 / 收起图标」二态：
+- `review-panel/ReviewCard.tsx`、`team-watch-panel/TeamWatchCard.tsx`、`todo-panel/TodoCard.tsx` 统一改成「展开卡片 / 收起图标」二态：
   - 收起：只画一枚 **36×36、圆角 10** 的主色淡底描边图标，外层 `align="end"` 贴右排列；不再常驻标题、状态、进度等文字。
   - 展开：仍是 288 宽的完整卡片（回顾/监听状态详情、任务步骤列表），点标题行再收起；按会话记住开合状态不变。
   - 图标颜色带状态：回顾可用/监听开启用主色，等待/关闭用三级灰；任务进行中蓝色、全部完成绿色。任务卡默认仍展开（进行中的计划一眼可见），收起后同样只剩图标。
@@ -420,7 +420,7 @@ cd ada_t;    go test ./...
 ### 13.3 定时任务改为 page.main 整页
 
 - `ada_go/plugins/tool/schedule-helper/plugin.json`：槽位从 `dialog.layer` 改为 `page.main`，标题「定时任务」。
-- `ScheduleCard.aui` 由自绘 `Modal` 改为全幅整页：路径/刷新工具行、空态、任务卡片列表（立即运行/停用/启用/删除）、新建任务表单；去掉插件自绘标题栏、遮罩、关闭 × 与取消按钮，改由宿主统一页头 + 「← 返回对话」。
+- `ScheduleCard.tsx` 由自绘 `Modal` 改为全幅整页：路径/刷新工具行、空态、任务卡片列表（立即运行/停用/启用/删除）、新建任务表单；去掉插件自绘标题栏、遮罩、关闭 × 与取消按钮，改由宿主统一页头 + 「← 返回对话」。
 - `Host.OpenSchedule()` 改走 `OpenPage("schedule-helper")`；`OpenPage` 成功时向插件发一次 `open` 提示，整页组件复用挂载时仍会重新读取磁盘清单。
 
 ![定时任务整页](images/batch4-schedule-page.png)
@@ -428,7 +428,7 @@ cd ada_t;    go test ./...
 ### 13.4 MCP 客户端改为 page.main 整页
 
 - `ada_go/plugins/tool/mcp-client/plugin.json`：槽位从 `dialog.layer` 改为 `page.main`，标题「MCP 服务器」。
-- `McpCard.aui` 由自绘 `Modal` 改为整页：顶部路径/刷新/保存工具行，服务器卡片（测试/停用/启用/删除）、新增服务器两行输入与「添加」；「保存」成功后不再关闭页面而是留在本页继续编辑并 toast 提示，同时去掉常驻说明副标题。
+- `McpCard.tsx` 由自绘 `Modal` 改为整页：顶部路径/刷新/保存工具行，服务器卡片（测试/停用/启用/删除）、新增服务器两行输入与「添加」；「保存」成功后不再关闭页面而是留在本页继续编辑并 toast 提示，同时去掉常驻说明副标题。
 - `Host.OpenMCP()` 改走 `OpenPage("mcp-client")`；`openByEvent` 只剩仍为弹窗的流程编排、消息总线。
 
 ### 13.5 多整页插件并存的关键修正

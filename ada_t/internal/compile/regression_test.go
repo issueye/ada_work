@@ -12,13 +12,22 @@ import (
 
 func TestBuildDeterministic(t *testing.T) {
 	files := map[string]string{
-		"A.aui": `<template><Column><Text>a</Text></Column></template>`,
-		"B.aui": `<template><Column><Text>b</Text></Column></template>`,
-		"C.aui": `<template><Column><Text>c</Text></Column></template>`,
+		"A.tsx": `export const template = (
+<Column><Text>a</Text></Column>
+)
+`,
+		"B.tsx": `export const template = (
+<Column><Text>b</Text></Column>
+)
+`,
+		"C.tsx": `export const template = (
+<Column><Text>c</Text></Column>
+)
+`,
 	}
 	var digest string
 	for i := 0; i < 3; i++ {
-		pkg, err := CompileFiles("A.aui", files, Options{})
+		pkg, err := CompileFiles("A.tsx", files, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,15 +53,19 @@ func TestBuildDeterministic(t *testing.T) {
 }
 
 func TestDuplicateComponentName(t *testing.T) {
-	const aui = `<meta>{ "name": "Same" }</meta><template><Column><Text>x</Text></Column></template>`
-	_, err := CompileFiles("A.aui", map[string]string{"A.aui": aui, "B.aui": aui}, Options{Entry: "Same"})
+	const src = `export default { name: 'Same', setup() { return {} } }
+export const template = (
+<Column><Text>x</Text></Column>
+)
+`
+	_, err := CompileFiles("A.tsx", map[string]string{"A.tsx": src, "B.tsx": src}, Options{Entry: "Same"})
 	if err == nil || !strings.Contains(err.Error(), "重复") {
 		t.Fatalf("组件重名应报错: %v", err)
 	}
 }
 
 func TestVerifyRejectsManifestTamper(t *testing.T) {
-	pkg, err := CompileFiles("Counter.aui", files(), Options{})
+	pkg, err := CompileFiles("Counter.tsx", files(), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +98,7 @@ func TestVerifyRejectsUnsafeArtifactName(t *testing.T) {
 		Format:      ArtifactFormat,
 		PlanVersion: PlanVersion,
 		Entry:       "A",
-		Components:  []CompEntry{{Name: "A", Plan: "A.plan.json", Module: "A.aui.js", ModuleFile: "A.module.js"}},
+		Components:  []CompEntry{{Name: "A", Plan: "A.plan.json", Module: "A.tsx.js", ModuleFile: "A.module.js"}},
 		Files:       []FileEntry{{Name: "../outside", SHA256: "x", Bytes: 1}},
 	}
 	digest, err := m.ComputeDigest()
@@ -102,15 +115,15 @@ func TestVerifyRejectsUnsafeArtifactName(t *testing.T) {
 	}
 }
 
-func TestCompileDirRequiresEntryForMultipleAUI(t *testing.T) {
+func TestCompileDirRequiresEntryForMultipleTSX(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"A.aui", "B.aui"} {
-		src := `<template><Column><Text>` + name + `</Text></Column></template>`
+	for _, name := range []string{"A.tsx", "B.tsx"} {
+		src := "export const template = (\n<Column><Text>" + name + "</Text></Column>\n)\n"
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := CompileDir(dir, Options{}); err == nil || !strings.Contains(err.Error(), "多个 .aui") {
+	if _, err := CompileDir(dir, Options{}); err == nil || !strings.Contains(err.Error(), "多个 .tsx") {
 		t.Fatalf("多组件目录未指定入口应报错: %v", err)
 	}
 	if _, err := CompileDir(dir, Options{Entry: "A"}); err != nil {
@@ -121,21 +134,24 @@ func TestCompileDirRequiresEntryForMultipleAUI(t *testing.T) {
 // TestPackageDigest:产物摘要同输入稳定、内容变化即变(插件完整性校验用)。
 func TestPackageDigest(t *testing.T) {
 	files := map[string]string{
-		"A.aui": `<meta>{ "name": "A" }</meta>
-<template><Column><Text>{{ state.n }}</Text></Column></template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+		"A.tsx": `import { reactive } from 'ada:surface'
 export default { setup() { const state = reactive({ n: 1 }); return { state } } }
-</script>
-<style scoped>.x { color: #abc; }</style>
-<i18n>{ "zh-CN": { "k": "v" } }</i18n>`,
+
+export const template = (
+<Column><Text>{state.n}</Text></Column>
+)
+
+export const style = ".x { color: #abc; }"
+
+export const i18n = { "zh-CN": { "k": "v" } }
+`,
 		"util.ts": "export const K = 1",
 	}
-	p1, err := CompileFiles("A.aui", files, Options{})
+	p1, err := CompileFiles("A.tsx", files, Options{})
 	if err != nil {
 		t.Fatalf("编译: %v", err)
 	}
-	p2, err := CompileFiles("A.aui", files, Options{})
+	p2, err := CompileFiles("A.tsx", files, Options{})
 	if err != nil {
 		t.Fatalf("编译(第二次): %v", err)
 	}
@@ -146,7 +162,7 @@ export default { setup() { const state = reactive({ n: 1 }); return { state } } 
 		t.Fatalf("摘要格式异常: %q", p1.Digest())
 	}
 	files["util.ts"] = "export const K = 2"
-	p3, err := CompileFiles("A.aui", files, Options{})
+	p3, err := CompileFiles("A.tsx", files, Options{})
 	if err != nil {
 		t.Fatalf("编译(改依赖后): %v", err)
 	}
@@ -155,80 +171,74 @@ export default { setup() { const state = reactive({ n: 1 }); return { state } } 
 	}
 }
 
-// TestWarningUsesFileCoordinates:模板告警也要回填 <template> 块偏移。
+// TestWarningUsesFileCoordinates: TSX 模板告警直接使用源文件行列。
 func TestWarningUsesFileCoordinates(t *testing.T) {
-	src := `<template>
-  <Column>
-    <Row a-for="x in xs"><Text>{{ x }}</Text></Row>
+	src := `export const template = (
+<Column>
+    <Row a-for="x in xs"><Text>{x}</Text></Row>
   </Column>
-</template>`
-	pkg, err := CompileFiles("W.aui", map[string]string{"W.aui": src}, Options{})
+)
+`
+	pkg, err := CompileFiles("W.tsx", map[string]string{"W.tsx": src}, Options{})
 	if err != nil {
 		t.Fatalf("编译: %v", err)
 	}
 	if len(pkg.Warnings) == 0 {
 		t.Fatal("缺 a-key 应产生告警")
 	}
-	// a-for 在源文件第 3 行;修复前会报成 template 内的第 2 行。
-	if !strings.Contains(pkg.Warnings[0], "W.aui:3:") {
+	// a-for 在源文件第 3 行。
+	if !strings.Contains(pkg.Warnings[0], "W.tsx:3:") {
 		t.Fatalf("告警应使用源文件行号: %v", pkg.Warnings)
 	}
 }
 
-// TestScriptErrorUsesFileCoordinates:esbuild 诊断换算到 .aui 源文件坐标。
+// TestScriptErrorUsesFileCoordinates: esbuild 诊断保留 TSX 源文件行列（去除块偏移）。
 func TestScriptErrorUsesFileCoordinates(t *testing.T) {
-	src := `<template><Column><Text>x</Text></Column></template>
-
-<script lang="ts">
-export default {
+	src := `export default {
   setup() {
     const = 1
   },
 }
-</script>`
-	_, err := CompileFiles("E.aui", map[string]string{"E.aui": src}, Options{})
+
+export const template = (
+<Column><Text>x</Text></Column>
+)
+`
+	_, err := CompileFiles("E.tsx", map[string]string{"E.tsx": src}, Options{})
 	if err == nil {
 		t.Fatal("语法错误应报错")
 	}
-	if !strings.Contains(err.Error(), "E.aui:6:") || strings.Contains(err.Error(), ".aui.js:") {
-		t.Fatalf("脚本诊断应使用源文件坐标(第 6 行): %v", err)
+	if !strings.Contains(err.Error(), "E.tsx:3:") || strings.Contains(err.Error(), ".tsx.js:") {
+		t.Fatalf("脚本诊断应使用源文件坐标(第 3 行): %v", err)
 	}
 }
 
-// TestStyleErrorUsesFileCoordinates:样式诊断换算到 .aui 源文件坐标。
+// TestStyleErrorUsesFileCoordinates: 样式模板字符串诊断保留 TSX 源文件行列。
 func TestStyleErrorUsesFileCoordinates(t *testing.T) {
-	src := `<template><Column><Text>x</Text></Column></template>
-
-<style scoped>
-.x {
-  color: #12;
-}
-</style>`
-	_, err := CompileFiles("F.aui", map[string]string{"F.aui": src}, Options{})
+	src := "export const template = (\n<Column><Text>x</Text></Column>\n)\n\n" +
+		"export const style = `\n.x {\n  color: #12;\n}\n`\n"
+	_, err := CompileFiles("F.tsx", map[string]string{"F.tsx": src}, Options{})
 	if err == nil {
 		t.Fatal("非法颜色应报错")
 	}
-	if !strings.Contains(err.Error(), "F.aui:5:") || !strings.Contains(err.Error(), "EUISTYLE") {
-		t.Fatalf("样式诊断应使用源文件坐标(第 5 行): %v", err)
+	if !strings.Contains(err.Error(), "F.tsx:7:") || !strings.Contains(err.Error(), "EUISTYLE") {
+		t.Fatalf("样式诊断应使用源文件坐标(第 7 行): %v", err)
 	}
 }
 
 func TestDiagnosticLineUsesFileCoordinates(t *testing.T) {
-	src := `<meta>
-{ "name": "L" }
-</meta>
-
-<template>
-  <Column>
+	src := `export const template = (
+<Column>
     <Column badattr="1"><Text>x</Text></Column>
   </Column>
-</template>`
-	_, err := CompileFiles("L.aui", map[string]string{"L.aui": src}, Options{})
+)
+`
+	_, err := CompileFiles("L.tsx", map[string]string{"L.tsx": src}, Options{})
 	if err == nil {
 		t.Fatal("非法属性应报错")
 	}
-	// 真实源文件第 7 行;修复前会报成 template 内的第 2 行。
-	if !strings.Contains(err.Error(), "L.aui:") || !strings.Contains(err.Error(), "EUITEMPLATE 7:") {
+	// 真实源文件第 3 行。
+	if !strings.Contains(err.Error(), "L.tsx:") || !strings.Contains(err.Error(), "EUITEMPLATE 3:") {
 		t.Fatalf("诊断应使用源文件行号: %v", err)
 	}
 }

@@ -1,8 +1,11 @@
 # ada_t — 前端式开发 golang native GUI 的运行时编译层
 
-> 一句话:用 `.aui` 单文件组件(模板 + TypeScript setup + scoped 样式)写界面,像写 Vue 一样;
+> 一句话:用 `.tsx` 单文件组件(受限 JSX 外观模板 + TypeScript setup + 可选样式/文案)写界面;
 > 本层在 Go 进程内完成 **运行时编译**(模板→RenderPlan、esbuild 降级 TS→ESM、moejs 跑细粒度响应式
 > 与 Plan 解释器),再由后端重放为 **mygo 原生控件**(GPU 绘制,无 webview、无 Node)。
+> **路线 A 的 TSX 是受限的静态外观语法糖**：JSX 只写在 `export const template` 里并静态降级到原有
+> RenderPlan，不是 React，不在 setup/render 中执行任意 JSX、hooks 或虚拟 DOM。完整契约见
+> [docs/tsx.md](docs/tsx.md)。旧的 `.aui` 格式及其编译器支持已移除。
 
 设计依据:
 
@@ -17,17 +20,17 @@
 
 ```
 ┌────────────────────────────────────────────────────────────────────┐
-│ .aui 组件源码(前端式开发)                                        │
-│   <template> 模板 + Ada 指令 · <script lang="ts"> setup ·          │
-│   <style scoped> class 令牌 · <i18n> 文案 · <meta> 名字            │
+│ .tsx 组件源码(路线 A 受限 TSX)                                   │
+│   export const template = JSX 外观 + Ada 指令                     │
+│   export default { name, setup } · export const style / i18n      │
 └──────────────┬─────────────────────────────────────────────────────┘
                │ ① 运行时编译层(Go,进程内,同输入同字节可 golden)
 ┌──────────────▼─────────────────────────────────────────────────────┐
-│  sfc/        切块 meta/template/script/style/i18n                  │
-│  templatec/  模板 tokenizer+parser → RenderPlan(JSON AST)         │
+│  tsxc/       顶层提取 template/style/i18n；受限 JSX → 模板 token   │
+│  templatec/  token → RenderPlan(白名单/指令/分支循环归一/稳定 id) │
 │  expr/       受限表达式 → JSON AST(§4.2;禁赋值/new/this/全局)      │
-│  scriptc/    esbuild:TS → ES2022 ESM(逐文件 Transform,不打包)     │
-│  stylec/     <style scoped> → class → 控件属性令牌                 │
+│  scriptc/    esbuild:剥离外观后的 TSX setup → ES2022 ESM(逐文件)  │
+│  stylec/     export const style 字符串 → class → 控件属性令牌     │
 │  compile/    整合:相对导入解析、产物 manifest(sha256)与 Verify    │
 └──────────────┬─────────────────────────────────────────────────────┘
                │ ② JS 运行时(moejs + eventloop,专属 goroutine)
@@ -63,7 +66,7 @@
 ## 0.1 lobe-mygo 视觉支持
 
 ada_t 原生渲染可接 [lobe-mygo](https://github.com/lobehub/lobe-mygo)(Lobe UI for mygo),
-让 `.aui` 应用开箱即用 Lobe UI 设计令牌(颜色/圆角/字号,明/暗跟随系统外观):
+让 `.tsx` 应用开箱即用 Lobe UI 设计令牌(颜色/圆角/字号,明/暗跟随系统外观):
 
 - **`backend/mygoui`**:`mygoui.New()` 默认每帧应用 lobe-mygo 原生主题;
   `mygoui.WithoutLobeTheme()` 关闭,`mygoui.WithLobeTheme(lobe.Default())` 换自定义主题。
@@ -96,10 +99,10 @@ _ = adalobe.Default().ApplyFlat(app, false /* dark */) // 令牌 → ctx.theme()
 | D1 | 模板/组件在 Go 里编译,运行时只解释 Plan | D1/D2 | 浏览器换成 moejs;「浏览器不做编译」变成「moejs 不做编译」 |
 | D2 | RenderPlan 是可序列化 JSON AST | D2 | Plan 同时喂给 surface.js(渲染)与 manifest(签名/审计) |
 | D3 | 细粒度响应式 + 解释器,不做虚拟 DOM | D3/D10 | Proxy 深代理在 moejs 里原生可用(test262 全过) |
-| D4 | esbuild 只做 TS→ESM 降级,逐文件 Transform | §5.3 | 相同;虚拟模块名 `<File>.aui.js`,loader 按 lang 显式指定 |
+| D4 | esbuild 只做 TS→ESM 降级,逐文件 Transform | §5.3 | 相同;虚拟模块名 `<File>.tsx.js`;外观 JSX 在进 esbuild 前已由 tsxc 静态剥离并降级为 Plan |
 | D5 | 表达式是静态 AST,运行时解释求值,不 eval/拼字符串 | §4.2/§9.1 | 相同;`DisableDynamicCode: true` 关闭 moejs 的 eval/Function |
 | D6 | 裸文本自动包 `<Text>`;标签/属性白名单 = native 控件面 | §4.2 白名单 | 浏览器 HTML 子集换成 Column/Row/Text/Button/TextInput… |
-| D7 | 样式编译为「class → 控件属性令牌」 | §4.4 令牌 | 无 CSS 引擎:`.hero { font-size: 44 }` 编译期变成控件属性 |
+| D7 | `export const style` 编译为「class → 控件属性令牌」 | §4.4 令牌 | 无 CSS 引擎:``.hero { font-size: 44 }`` 在编译期变成控件属性 |
 | D8 | 渲染输出纯数据树,由 Backend 重放为原生控件 | §6.3 Op 序列 | 立即模式(mygo 每帧重建)天然贴合,无需 diff |
 | D9 | headless 后端 + op/帧日志做 CI 门禁 | §14 OpAdapter | 无 GUI 也能验证编译层闭环(`adat render`) |
 
@@ -108,7 +111,7 @@ _ = adalobe.Default().ApplyFlat(app, false /* dark */) // 令牌 → ctx.theme()
 1. **渲染是「状态变更 → 全树重求值」,不是绑定级 effect**:mygo 是 immediate mode,每帧重建本来就是它的
    工作方式;全树求值在组件规模(数十节点)下远低于帧预算。JS 侧响应式保留完整(依赖追踪、computed 缓存、
    watch),它驱动「何时渲染」;「渲染什么」由 Plan 全量求值。Plan 级 diff 留作 headless 断言与未来优化。
-2. **事件动作允许裸名路径**(如 `a-on:click="todo.remove"`):求值期校验「是函数」,编译期不做跨文件类型推断
+2. **事件动作允许裸名路径**(如 `a-on:click={todo.remove}`):求值期校验「是函数」,编译期不做跨文件类型推断
    (与 §5.2 一致)。
 3. **`onMount` 在 setup 完成后立即执行**(无首帧前/后区分):native 组件没有「挂载到 DOM」的时点。
 4. **a-model 目标只允许点路径**(拒绝下标):输入绑定键要跨帧稳定(后端持指针)。
@@ -139,7 +142,7 @@ ADAT_INSPECT=1 go run ./examples/chat
 
 > Windows PowerShell 用 `$env:ADAT_INSPECT=1; go run ./examples/chat`,CMD 用 `set ADAT_INSPECT=1 && ...`。
 
-> 目录内有多个 `.aui` 时,CLI 必须用 `-entry`(或 `compile.Options.Entry`)指定入口;
+> 目录内有多个 `.tsx` 时,CLI 必须用 `-entry`(或 `compile.Options.Entry`)指定入口;
 > 未指定会直接报错,而不是猜测第一个文件。
 
 ## 组件级热重载(HMR)
@@ -153,9 +156,9 @@ ADAT_CHAT_WATCH=1 ADAT_CHAT_DEMO=1 go run ./examples/chat   # 示例自带 watch
 
 | 变更 | 行为 |
 |---|---|
-| 模板 / 样式 / i18n | 只换数据,实例与状态**完整保留**,下一帧生效 |
-| 脚本 | 重跑受影响组件的 setup(props 保留,组件内部状态重置),窗口不关 |
-| 被导入的模块(.ts/.js) | 变更沿 import 反向闭包传播:受影响模块与其导入者重新定义,相关组件重跑 setup |
+| `export const template` / `style` / `i18n` | 剥离后脚本逐字节不变，只换 Plan/样式/文案数据，实例与状态**完整保留**，下一帧生效 |
+| 其余 TS（`export default`、setup、组件内常量） | 脚本字节变化 → 重跑受影响组件的 setup（组件内部状态重置），窗口不关 |
+| 被导入的模块(.ts/.js) | 变更沿 import 反向闭包传播：受影响模块与其导入者重新定义，相关组件重跑 setup |
 | 新增组件 | 热装载并可立即使用 |
 | 编译失败 | 旧世界继续服务,错误打在终端 |
 
@@ -171,7 +174,7 @@ ADAT_CHAT_WATCH=1 ADAT_CHAT_DEMO=1 go run ./examples/chat   # 示例自带 watch
 
 ## 插件(宿主把组件包嵌进自己的窗口)
 
-`.aui` 不仅能驱动自己的窗口,也能作为**插件**嵌进宿主(如 ada_chat)已有的 mygo 界面:
+`.tsx` 不仅能驱动自己的窗口,也能作为**插件**嵌进宿主(如 ada_chat)已有的 mygo 界面:
 宿主决定位置/尺寸/主题,插件只声明「槽位 + 组件」,能调哪些服务由能力白名单控制。
 完整设计见 [docs/plugins.md](docs/plugins.md)。
 
@@ -232,7 +235,7 @@ app.UnloadPlugin("hello")                                                 // 视
 
 ![计数器:设置页签](docs/screenshots/counter-4-settings.png)
 
-聊天 HMR:编辑 `.aui` 占位文案后热重载进运行中的窗口(消息与推送全部保留):
+聊天 HMR:编辑 `.tsx` 占位文案后热重载进运行中的窗口(消息与推送全部保留):
 
 ![聊天:HMR](docs/screenshots/chat-4-hmr.png)
 
@@ -294,39 +297,40 @@ ADAT_INSPECT=1 go run ./examples/chat             # 或向终端周期转储
 
 面板实时展示注册表统计(实例/handler/事件订阅/窗口)与各窗口的组件树
 (按深度缩进,含模型绑定与事件)。数据链路:`widget.Flatten` + `rt.FlatRows`
-→ `__inspector` 事件推送 → 内嵌 `Inspector.aui` 组件渲染。组件包经
+→ `__inspector` 事件推送 → 内嵌 `Inspector.tsx` 组件渲染。组件包经
 `rt.LoadAdditional` 装载(附加包语义:不影响主包热重载基准)。
 
 ## 对话框与提示
 
-```aui
-<!-- 确认对话框:a-model 双向开关,Escape/按钮关闭自动写回 -->
-<AlertDialog a-model="state.confirming"
-             a-bind:title="$t('confirm-title')" a-bind:message="$t('confirm-msg')"
-             buttons="取消,删除" a-on:action="onConfirm" a-on:dismiss="onDismiss" />
+```tsx
+export const template = (
+  <AlertDialog a-model={state.confirming}
+               a-bind:title={$t('confirm-title')} a-bind:message={$t('confirm-msg')}
+               buttons="取消,删除" a-on:action={onConfirm} a-on:dismiss={onDismiss} />
+)
 ```
 
-```aui
-<!-- 自绘模态弹窗:标题/表单/按钮全在组件里;宿主用常驻槽位每帧画它
-     面板外观用 Column 的布局属性对齐宿主对话框 -->
-<Modal a-model="state.open" width="560" gap="0" padding="0" radius="12"
-       a-bind:background="theme.elevated">
-  <Column gap="0">
-    <Row height="48" padding="0,16" justify="space-between" align="center">
-      <Text font-size="14" font-weight="600">MCP 服务器</Text>
-      <Row a-on:click="close" width="32" height="32" align="center" justify="center">
-        <Text font-size="18">×</Text>
+```tsx
+export const template = (
+  <Modal a-model={state.open} width="560" gap="0" padding="0" radius="12"
+         a-bind:background={theme.elevated}>
+    <Column gap="0">
+      <Row height="48" padding="0,16" justify="space-between" align="center">
+        <Text font-size="14" font-weight="600">MCP 服务器</Text>
+        <Row a-on:click={close} width="32" height="32" align="center" justify="center">
+          <Text font-size="18">×</Text>
+        </Row>
       </Row>
-    </Row>
-    <Column padding="0,16,16,16" gap="10">
-      <TextInput a-model="state.name" placeholder="名称" />
+      <Column padding="0,16,16,16" gap="10">
+        <TextInput a-model={state.name} placeholder="名称" />
+      </Column>
+      <Row padding="12,16" justify="end" gap="8">
+        <Button a-on:click={close}>取消</Button>
+        <PrimaryButton a-on:click={save}>保存</PrimaryButton>
+      </Row>
     </Column>
-    <Row padding="12,16" justify="end" gap="8">
-      <Button a-on:click="close">取消</Button>
-      <PrimaryButton a-on:click="save">保存</PrimaryButton>
-    </Row>
-  </Column>
-</Modal>
+  </Modal>
+)
 ```
 
 ```js
@@ -342,22 +346,9 @@ ctx.toast('已保存')   // 窗口底部弹一条几秒自动消失的提示
 - `ctx.toast`:入队到所属窗口,重放帧经 `context.Toast` 显示;需要后端实现 `backend.ToastSource`
   (App 已自动接线到 rt 的队列)
 
-组件(`examples/counter/Counter.aui`,完整版见该文件):
+组件(`examples/counter/Counter.tsx`,完整版见该文件):
 
-```aui
-<template>
-  <Column fill center gap="12">
-    <Text font-size="40" bold>{{ display }}</Text>
-    <PrimaryButton a-on:click="inc">Increment</PrimaryButton>
-    <TextInput a-model="state.who" placeholder="Ada" />
-    <Text a-if="state.who !== ''">你好, {{ state.who }}!</Text>
-    <Row a-for="log, i in state.log" a-key="log" gap="4">
-      <Text color="gray">{{ i }}: {{ log }}</Text>
-    </Row>
-  </Column>
-</template>
-
-<script lang="ts">
+```tsx
 import { reactive, computed, watch } from 'ada:surface'
 
 export default {
@@ -370,16 +361,29 @@ export default {
     return { state, display, inc }
   },
 }
-</script>
 
-<style scoped>
+export const template = (
+  <Column fill center gap="12">
+    <Text font-size="40" bold>{display}</Text>
+    <PrimaryButton a-on:click={inc}>Increment</PrimaryButton>
+    <TextInput a-model={state.who} placeholder="Ada" />
+    <Text a-if={state.who !== ''}>你好, {state.who}!</Text>
+    <Row a-for="log, i in state.log" a-key={log} gap="4">
+      <Text color="gray">{i}: {log}</Text>
+    </Row>
+  </Column>
+)
+
+export const style = `
 .hero { font-size: 44; bold: true; color: #2f6fed; }
-</style>
+`
 
-<i18n>
-{ "zh-CN": { "zero": "零", "hello": "你好" } }
-</i18n>
+export const i18n = { "zh-CN": { "zero": "零", "hello": "你好" } }
 ```
+
+模板、样式、文案是 `export const template/style/i18n`；其余 TypeScript（含 `export default`）是 setup 脚本。
+JSX 中 `{表达式}` 与动态属性 `color={expr}` 走受限表达式 AST；`a-if`、`a-for`、`a-on:*`、`a-model`、
+`a-bind:*`、`a-class:*`、`a-prop:*` 保留 Ada 指令名，值可以写 `{表达式}`。详见 [docs/tsx.md](docs/tsx.md)。
 
 Go 侧只需装载与开窗:
 
@@ -392,7 +396,7 @@ app.Run()
 
 ## 2.1 Go 服务桥(ctx.api.call / Emit)
 
-UI 写在 `.aui` 里,数据面写在 Go 里,两者经桥连接(ui-framework.md §9.5 能力桥的 native 版):
+UI 写在 `.tsx` 里,数据面写在 Go 里,两者经桥连接(ui-framework.md §9.5 能力桥的 native 版):
 
 ```go
 // Go 侧:暴露服务(任意时刻可调)
@@ -424,28 +428,38 @@ ctx.on('tick', (p) => { state.ticks = p.n })  // 订阅广播;实例卸载自动
 
 
 
-## 3. `.aui` 组件契约
+## 3. `.tsx` 组件契约（路线 A）
 
-| 块 | 必需 | 说明 |
-|---|------|------|
-| `<meta>` | 否 | `{"name": "Counter"}`;缺省用文件名 |
-| `<template>` | **是** | 单根元素;Ada 指令;大写标签 = 包内组件 |
-| `<script lang="ts">` | 否 | default export `{ setup(props, ctx) → bindings }`;可 `components: { Sub }` |
-| `<style scoped>` | 否 | 只允许 `.class { 属性: 值 }`;属性白名单;天然按组件隔离 |
-| `<i18n>` | 否 | `locale → key → 文案`;`$t(key, ...args)` 用 `{0}` 占位 |
+一个 `.tsx` 文件就是普通 TypeScript TSX 源码，但采用四个固定顶层导出作为外观契约；其余代码是 setup。
+
+| 导出 | 必需 | 说明 |
+|---|---|---|
+| `export const template = (<…/>)` | **是** | 静态 JSX 外观（单根元素，允许外层括号与前置 JS 块注释）；由 tsxc 降级为 RenderPlan，不进 esbuild 运行时 |
+| `export default { name, setup(props, ctx) → bindings }` | 否 | setup 脚本；`name` 缺省用文件名；可带 `components: { Sub }`。纯外观组件可省略 |
+| `export const style`（模板字符串或普通字符串） | 否 | 只允许 `.class { 属性: 值 }`；属性白名单；按组件隔离 |
+| `export const i18n = { … }` | 否 | `locale → key → 文案` 的 JSON 对象子集；`$t(key, ...args)` 用 `{0}` 占位 |
+
+**JSX 外观只是语法糖**：组件名需与引用它的 JSX 标签一致（`name` 或文件名，大写）；普通 JSX 文本/插值 `{expr}`
+静态降级为文本槽，普通静态属性继续走控件属性白名单，普通表达式属性 `gap={expr}` 等价于 `a-bind:gap`（组件上
+等价于 `a-prop:gap`）。只允许一个根元素，不支持 `<>…</>` 片段、spread `{...props}`、hooks、render 函数、
+条件 JSX 语法（请用 `a-if`）、`.map()` 生成子节点（请用 `a-for`）或任意组件标签。目录内所有 `.tsx` 都是组件；
+普通工具模块请用 `.ts`/`.js`。完整规则与错误面见 [docs/tsx.md](docs/tsx.md)。
 
 **指令**:(`§4.2` 的 native 子集)
 
 | 写法 | 含义 |
 |---|------|
-| `{{ expr }}` | 插值(转义;AST 解释求值,不 eval) |
-| `a-if` / `a-else-if` / `a-else` | 条件链(必须相邻兄弟;归一为单 if 节点) |
-| `a-for="item, i in list"` + `a-key` | 列表;缺 a-key 告警 |
-| `a-on:click="inc"` / `select(item)` | 事件;裸名动作收 `$event` 作为第一参 |
-| `a-model="state.query"` | 双向绑定(TextInput 文本 / NumberInput 数值 / Switch/Checkbox 布尔) |
-| `a-bind:gap="state.gap"` | 动态属性 |
-| `a-class:active="state.on"` | 动态 class(配合样式令牌) |
-| `a-prop:label="state.label"` | 子组件动态 props;静态属性直传 |
+| `{expr}` | 文本插值 / 子表达式（受限 AST 解释求值，不 eval） |
+| `a-if={cond}` / `a-else-if={cond}` / `a-else` | 条件链（必须相邻兄弟；归一为单 if 节点） |
+| `a-for="item, i in list"` + `a-key={expr}` | 列表；缺 a-key 告警。`a-for` 是字符串迷你语法，不写花括号 |
+| `a-on:click={inc}` / `a-on:click={pick(item)}` | 事件；裸名动作收 `$event` 作为第一参 |
+| `a-model={state.query}` | 双向绑定（TextInput 文本 / NumberInput 数值 / Switch/Checkbox 布尔等） |
+| `a-bind:gap={state.gap}` 或 `gap={state.gap}` | 动态属性 |
+| `a-class:active={state.on}` | 动态 class（配合样式令牌） |
+| `a-prop:label={state.label}` 或 `label={expr}`（组件） | 子组件动态 props；静态属性直传 |
+
+显式 `a-*` 指令值写成 `{表达式}` 或同义字符串（`a-if="state.x"`）均可；`{/* 注释 */}` 是 JSX 注释，
+不产生节点。`<Text>{'&amp;'}</Text>` 的字符串字面量保持源码语义，静态文本里的 HTML 实体编译期解码。
 
 **表达式**(ui/expr):字面量、路径/下标、一元 `!`/`-`、算术、比较(`==` 即严格相等)、`&&`/`||`/`??`、
 三元、数组、括号、作用域内函数调用与 `$t`。拒绝赋值、`new`、`this`、`await`、链式调用。
@@ -456,7 +470,7 @@ ctx.on('tick', (p) => { state.ticks = p.n })  // 订阅广播;实例卸载自动
 选择 Segmented/Tabs/Table/Rating/Switch/Checkbox;反馈 AlertDialog/Progress;占位 Spacer/Divider。
 可双向绑定的控件另受 `modelTags` 约束。新增控件 = 白名单 + `modelKind`(若可绑定)+ mygoui 重放分支 + 重放测试。
 
-**诊断码**(附录 A 子集):`EUISTRUCT`(切块/结构)、`EUITEMPLATE`(指令/标签/属性)、`EUIEXPR`(表达式)、
+**诊断码**(附录 A 子集):`EUISTRUCT`(组件结构/缺少 template/根约束)、`EUITEMPLATE`(JSX/指令/标签/属性)、`EUIEXPR`(表达式)、
 `EUISTYLE`(样式)、`EUISECURITY`(on*/a-html)、`EUIIMPORT`(裸包名/越界导入,Link 时)、`EUIARTIFACT`(产物摘要)。
 
 ## 4. 线程模型(moejs 硬约束)
@@ -491,12 +505,12 @@ dist/ui/
 | 层 | 文件 | 覆盖 |
 |---|---|---|
 | 表达式 | `internal/expr/expr_test.go` | 语法面、拒绝面(赋值/new/this/链式调用)、动作、AST JSON golden |
-| 切块 | `internal/sfc/sfc_test.go` | 五块、缺失/重复/未知块、未闭合 |
-| 模板 | `internal/templatec/templatec_test.go` | if 链归一、for 包裹、裸文本包 Text、词间空白、a-model(控件白名单/事件冲突)、安全拒绝、根约束、告警、id 稳定 |
+| TSX 前端 | `internal/tsxc/`、`internal/compile/tsx_test.go` | 顶层提取/脚本等长剥离、受限 JSX 文本/属性/指令降级、白名单与安全拒绝、原文件坐标诊断、纯外观组件、标准 TSX 语法校验 |
+| 模板 | `internal/templatec/templatec_test.go` | 经真实 TSX 前端喂 token：if 链归一、for 包裹、裸文本包 Text、词间空白、a-model(控件白名单/事件冲突)、安全拒绝、根约束、告警、id 稳定 |
 | 样式 | `internal/stylec/stylec_test.go` | 令牌、@规则/全局选择器/url()/白名单外属性/重复规则拒绝 |
 | 降级 | `internal/scriptc/scriptc_test.go` | TS 擦除 + enum 内联、语法错误、loader 选择 |
 | 编译 | `internal/compile/compile_test.go`、`regression_test.go` | 相对导入解析、裸包名/越界拒绝、多组件入口、Build→Verify→篡改检测、构建确定性、manifest 摘要/路径安全、模板/脚本/样式诊断源文件坐标 |
-| 运行时 | `internal/rt/rt_test.go`、`regression_test.go`、`roadmap_test.go` | 端到端:首帧、点击→computed、a-if、a-model、a-for 增长、watch、$t、嵌套组件 props/emit、EUIIMPORT;多窗口事件、handler 跨帧稳定、动态 props、附加包后 HMR、子组件 setup 错误卡片、服务 panic、watch stop;props 删除同步、零参调用、单次渲染、渲染错误保子实例、HMR 依赖传播、Close 不挂起 |
+| 运行时 | `internal/rt/rt_test.go`、`regression_test.go`、`roadmap_test.go`、`tsx_test.go` | 端到端:首帧、点击→computed、a-if、a-model、a-for 增长、watch、$t、嵌套组件 props/emit、EUIIMPORT;TSX 外观 HMR 保留状态、脚本 HMR 重跑 setup;多窗口事件、handler 跨帧稳定、动态 props、附加包后 HMR、子组件 setup 错误卡片、服务 panic、watch stop;props 删除同步、零参调用、单次渲染、渲染错误保子实例、HMR 依赖传播、Close 不挂起 |
 | 原生重放 | `backend/mygoui/replay_test.go`、`fixes_test.go` | mygo Tester 无窗口驱动:按钮点击、TextInput 双向同步、Checkbox/Segmented 事件与去重;Split 绑定、容器点击冒泡、非法颜色回退、grow 布局、Text 行内对齐、22 标签重放冒烟 |
 | 后端 | `backend/headless/headless_test.go` | Apply/帧计数/日志、Fire 查树派发、Stop-before-Run 不阻塞、Run/Stop |
 | 插件 | `plugin/plugin_test.go`、`internal/rt/plugin_test.go`、`plugin_host_test.go` | 清单校验/通配/ed25519 签名;装载首帧、能力允许/拒绝、事件前缀、模块前缀隔离、卸载回滚、重名拒绝;公共 API + embed 绘制 + 点击回传 + 主题 + 槽位注册 + 信任策略;示例插件不漂移 |
@@ -514,11 +528,11 @@ Windows 做全量测试、race 与基准冒烟。`backend/mygoui` 的集成测�
 ```
 app.go                       公共 API(NewApp/Window/Run/Stop)
 widget/widget.go             widget 树契约(JS→Go 边界)
-internal/sfc/                .aui 切块
+internal/tsxc/               受限 TSX 顶层提取 + JSX 静态降级为模板 token
 internal/expr/               受限表达式 → AST
-internal/templatec/          模板 → RenderPlan
-internal/scriptc/            esbuild TS→ESM
-internal/stylec/             class → 控件属性令牌
+internal/templatec/          token → RenderPlan（白名单/指令/归一化/稳定编号）
+internal/scriptc/            esbuild TS/TSX setup → ESM
+internal/stylec/             export const style → class → 控件属性令牌
 internal/colorval/           颜色字面量校验(编译期诊断与重放兜底共用)
 internal/compile/            编译整合 + 相对导入解析 + manifest/Verify + 目录指纹
 internal/rt/                 moejs loop 宿主 + 渲染桥
@@ -530,7 +544,7 @@ backend/embed/               embed 后端:槽位树画进宿主自己的 ui.Cont
 plugin/                      插件清单(manifest/能力/签名)与槽位常量
 plugin_host.go               公共插件 API(LoadPlugin/UnloadPlugin/SlotViews/信任策略)
 cmd/adat/                    CLI(lint/build/render/inspect/run/watch/plugin/version)
-examples/counter/            示例:Counter.aui + main.go(服务桥 + 心跳)
+examples/counter/            示例:Counter.tsx + main.go(服务桥 + 心跳)
 examples/chat/               示例:聊天(Sidebar/Bubble 子组件、Scroll、回车发送、机器人回声)
 examples/plugin-host/        示例:宿主原生窗口 + 插件槽位(Draw)
 examples/plugins/hello/      示例插件:plugin.json + 两个槽位组件
@@ -549,8 +563,8 @@ examples/plugins/hello/      示例插件:plugin.json + 两个槽位组件
   **不是**运行时权限隔离。组件名全局唯一;插件不参与主包 HMR(改动后 UnloadPlugin + 重装);
   `deps` 只记录不解析;插件不能自己 Expose 服务。
 - `ctx.emit` 在 setup 之后触发(渲染期的父绑定);`onUnmount` 由实例清扫保证。
-- 组件标签名必须等于被引用组件编译后的名字(`<meta>` 的 name 或文件名),而不是 `import` 的别名;
-  两者不一致时运行期会报「没有 Plan」。建议保持 `import Sub from './Sub'` 且 `<meta name="Sub">`。
+- 组件标签名必须等于被引用组件编译后的名字(default export 的 `name` 或文件名),而不是 `import` 的别名;
+  两者不一致时运行期会报「没有 Plan」。建议保持 `import Sub from './Sub'` 且 `Sub.tsx` 的 `name: 'Sub'`。
 - 数组批量变更(push/splice)粗粒度触发父键依赖;索引级细粒度留作优化。
 
 ### 性能实测(headless,`RenderOnce`:JS 全树求值 + stringify + 跨边界取字符串)

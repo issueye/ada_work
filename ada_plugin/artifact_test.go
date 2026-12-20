@@ -42,7 +42,7 @@ func writeArtifact(t *testing.T) (string, *Manifest) {
 	m := &Manifest{
 		Format: ArtifactFormat, PlanVersion: PlanVersion, Entry: "Hello",
 		Components: []ComponentEntry{{
-			Name: "Hello", Plan: "Hello.plan.json", Module: "Hello.aui.js",
+			Name: "Hello", Plan: "Hello.plan.json", Module: "Hello.tsx.js",
 			ModuleFile: "Hello.module.js", Style: "Hello.style.json", I18n: "Hello.i18n.json",
 		}},
 		Modules: []ModuleEntry{{Path: "util.ts", File: "dep_util.js"}},

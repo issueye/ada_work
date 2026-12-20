@@ -12,8 +12,11 @@ import (
 
 func testPackage(t *testing.T) *compile.Package {
 	t.Helper()
-	pkg, err := compile.CompileFiles("A.aui", map[string]string{
-		"A.aui": `<template><Column><Text>ok</Text></Column></template>`,
+	pkg, err := compile.CompileFiles("A.tsx", map[string]string{
+		"A.tsx": `export const template = (
+<Column><Text>ok</Text></Column>
+)
+`,
 	}, compile.Options{})
 	if err != nil {
 		t.Fatalf("编译: %v", err)

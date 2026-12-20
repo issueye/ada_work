@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `ts` | `plugin.ts`(ESM 源码) | `ada_go` 装配时用内置 esbuild 现场编译(**不需要 Node**) | **能**:写进工作区目录 + 改 preset + 重启机器人进程 |
 | `go` | 编译进宿主的 Go 实现,注册在 `platform/host/builtins` | `ada_go` | **不能**:改代码 + 注册 builtins + 重新编译 |
-| `ui` | `ui/*.aui` 组件 | 桌面宿主 `ada_chat` | **能**:装进桌面安装根 + 重启桌面进程 |
+| `ui` | `ui/*.tsx` 组件 | 桌面宿主 `ada_chat` | **能**:装进桌面安装根 + 重启桌面进程 |
 
 - `kind` 缺省视为**旧清单**(组件与 `plugin.json` 同目录、`entry` 是组件名),
   `plugin.Load` 会把它归一成 `ui` 段;新清单必须写 `kind`。
@@ -20,7 +20,7 @@ plugins/<id>/
   plugin.json   清单(id 与目录同名)
   plugin.ts     后端入口(kind=ts)
   ui/           界面组件(kind=ui 或全栈;ui.dir 缺省 ui)
-    HelloCard.aui
+    HelloCard.tsx
   README.md     可选:给下一个维护者
 ```
 
@@ -87,7 +87,7 @@ go run ../ada_t/cmd/adat plugin build <dir> -write   # 编译 ui/ 与 ui.manifes
 go run ../ada_t/cmd/adat plugin verify <dir>/ui      # 只校验产物摘要
 ```
 
-发布包默认**不带** `.aui` 源码,只带预编译产物(`ui.manifest.json` + plan/module/style/i18n)。
+发布包默认**不带** `.tsx` 源码,只带预编译产物(`ui.manifest.json` + plan/module/style/i18n)。
 
 ## 6. 信任与安装位置
 

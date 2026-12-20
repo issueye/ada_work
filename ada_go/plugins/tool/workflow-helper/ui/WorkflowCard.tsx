@@ -1,95 +1,3 @@
-<meta>
-{ "name": "WorkflowCard" }
-</meta>
-<template>
-  <Modal a-model="state.open" width="80%" height="82%" gap="0" padding="0" radius="12" a-bind:background="theme.elevated">
-    <Column fill gap="0">
-      <Row height="48" padding="0,16" justify="space-between" align="center">
-        <Row gap="8" align="center">
-          <Text font-size="14" font-weight="600" a-bind:color="theme.fg">任务编排</Text>
-          <Text font-size="12" single-line max-width="560" a-bind:color="state.hintColor">{{ state.hint }}</Text>
-        </Row>
-        <Row a-on:click="close" width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
-          <Text font-size="18" a-bind:color="theme.tertiary">×</Text>
-        </Row>
-      </Row>
-      <Row fill gap="0" align="start">
-        <Column width="210" fill-y gap="6" padding="10,10,10,10" border="1" a-bind:border-color="theme.border">
-          <Row padding="0,8" justify="space-between" align="center">
-            <Text font-size="12" font-weight="600" a-bind:color="theme.muted">工作区编排</Text>
-            <Button a-on:click="newFlow">新建</Button>
-          </Row>
-          <Scroll fill-y grow>
-            <Column gap="2">
-              <Text a-if="state.flows.length === 0" font-size="12" padding="0,8" a-bind:color="theme.tertiary">还没有编排,点「新建」画一条</Text>
-              <Column a-for="f in state.flows" a-key="f.name" gap="1" padding="6,8" radius="6" transition="120"
-                      a-bind:background="f.name === state.sel ? theme.border : theme.elevated" a-on:click="pick(f.name)">
-                <Row gap="6" align="center">
-                  <Text font-size="12" single-line grow a-bind:color="theme.fg">{{ f.name }}</Text>
-                  <Text font-size="12" a-bind:color="theme.tertiary">{{ f.steps.length }} 步</Text>
-                </Row>
-                <Text a-if="f.description !== ''" font-size="12" single-line a-bind:color="theme.muted">{{ f.description }}</Text>
-              </Column>
-            </Column>
-          </Scroll>
-        </Column>
-
-        <Column grow fill-y gap="8" padding="10,12,12,12">
-          <Row gap="6" align="center">
-            <TextInput a-model="state.name" placeholder="编排名(字母/数字/点/下划线)" width="220" />
-            <TextInput a-model="state.desc" placeholder="一句话说明(可空)" grow />
-            <PrimaryButton a-on:click="save">保存</PrimaryButton>
-            <Button a-if="!state.confirmDel" a-on:click="askDelete">删除</Button>
-            <PrimaryButton a-if="state.confirmDel" a-on:click="doDelete">确认删除</PrimaryButton>
-          </Row>
-          <Text a-if="state.status !== ''" font-size="12" a-bind:color="theme.tertiary">{{ state.status }}</Text>
-
-          <Scroll grow fill-y fill-x clip radius="8" border="1" a-bind:border-color="theme.border" a-bind:background="theme.elevated">
-            <Column gap="0" fill-x padding="6,16">
-              <Column a-if="state.steps.length === 0" fill gap="6" padding="120,24,0,24" align="center">
-                <Text font-size="12" a-bind:color="theme.tertiary">这条编排还是空的</Text>
-                <Text font-size="12" a-bind:color="theme.muted">用下面「+ 派活步骤」加一步:派给哪个成员、做什么</Text>
-              </Column>
-              <Column a-for="s in state.steps" a-key="s.key" fill-x gap="0" align="center">
-                <Column a-if="s.i > 0" width="2" height="18" a-bind:background="theme.border" />
-                <Row width="380" padding="8,10" radius="8" border="1" gap="8" cursor="pointer" transition="120"
-                     a-bind:border-color="theme.border" a-bind:background="theme.elevated" a-on:click="pickStep(s.i)">
-                  <Text font-size="12" a-bind:color="s.statusColor">{{ s.dot }}</Text>
-                  <Column gap="2" grow>
-                    <Row gap="6" align="center">
-                      <Text font-size="12" font-weight="600" a-bind:color="theme.fg">{{ s.id }}</Text>
-                      <Text font-size="12" a-bind:color="theme.fg">{{ s.bot }}</Text>
-                      <Text a-if="s.status !== ''" font-size="12" a-bind:color="s.statusColor">{{ s.status }}</Text>
-                    </Row>
-                    <Text font-size="12" single-line a-bind:color="theme.tertiary">{{ s.task }}</Text>
-                  </Column>
-                </Row>
-              </Column>
-            </Column>
-          </Scroll>
-
-          <Row gap="6" align="center">
-            <Button a-on:click="addStep">+ 派活步骤</Button>
-            <Button a-if="state.selStep >= 0" a-on:click="move(-1)">上移</Button>
-            <Button a-if="state.selStep >= 0" a-on:click="move(1)">下移</Button>
-            <Button a-if="state.selStep >= 0" a-on:click="removeStep">删步骤</Button>
-          </Row>
-          <Text a-if="state.selStep < 0" font-size="12" a-bind:color="theme.muted">点画布上的节点:可以改成员、任务说明与 id,再上移/下移/删除</Text>
-          <Row a-if="state.selStep >= 0" gap="6" align="center">
-            <TextInput a-model="state.editID" placeholder="步骤 id" width="150" />
-            <TextInput a-model="state.editBot" placeholder="成员(id 或唯一名字)" width="220" />
-            <TextInput a-model="state.editTask" placeholder="任务说明(目标 / 范围 / 验收)" grow />
-            <Button a-on:click="applyEdits">应用</Button>
-          </Row>
-        </Column>
-      </Row>
-      <Row padding="10,16" justify="end" gap="8" align="center">
-        <Button a-on:click="close">关闭</Button>
-      </Row>
-    </Column>
-  </Modal>
-</template>
-<script lang="ts">
 import { reactive } from 'ada:surface'
 
 const STATUS_OK = '#067647'
@@ -360,4 +268,92 @@ export default {
     return { state, theme, pick, newFlow, addStep, pickStep, applyEdits, move, removeStep, save, askDelete, doDelete, close }
   },
 }
-</script>
+
+export const template = (
+<Modal a-model={state.open} width="80%" height="82%" gap="0" padding="0" radius="12" a-bind:background={theme.elevated}>
+    <Column fill gap="0">
+      <Row height="48" padding="0,16" justify="space-between" align="center">
+        <Row gap="8" align="center">
+          <Text font-size="14" font-weight="600" a-bind:color={theme.fg}>任务编排</Text>
+          <Text font-size="12" single-line max-width="560" a-bind:color={state.hintColor}>{state.hint}</Text>
+        </Row>
+        <Row a-on:click={close} width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
+          <Text font-size="18" a-bind:color={theme.tertiary}>×</Text>
+        </Row>
+      </Row>
+      <Row fill gap="0" align="start">
+        <Column width="210" fill-y gap="6" padding="10,10,10,10" border="1" a-bind:border-color={theme.border}>
+          <Row padding="0,8" justify="space-between" align="center">
+            <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>工作区编排</Text>
+            <Button a-on:click={newFlow}>新建</Button>
+          </Row>
+          <Scroll fill-y grow>
+            <Column gap="2">
+              <Text a-if={state.flows.length === 0} font-size="12" padding="0,8" a-bind:color={theme.tertiary}>还没有编排,点「新建」画一条</Text>
+              <Column a-for="f in state.flows" a-key={f.name} gap="1" padding="6,8" radius="6" transition="120"
+                      a-bind:background={f.name === state.sel ? theme.border : theme.elevated} a-on:click={pick(f.name)}>
+                <Row gap="6" align="center">
+                  <Text font-size="12" single-line grow a-bind:color={theme.fg}>{f.name}</Text>
+                  <Text font-size="12" a-bind:color={theme.tertiary}>{f.steps.length} 步</Text>
+                </Row>
+                <Text a-if={f.description !== ''} font-size="12" single-line a-bind:color={theme.muted}>{f.description}</Text>
+              </Column>
+            </Column>
+          </Scroll>
+        </Column>
+
+        <Column grow fill-y gap="8" padding="10,12,12,12">
+          <Row gap="6" align="center">
+            <TextInput a-model={state.name} placeholder="编排名(字母/数字/点/下划线)" width="220" />
+            <TextInput a-model={state.desc} placeholder="一句话说明(可空)" grow />
+            <PrimaryButton a-on:click={save}>保存</PrimaryButton>
+            <Button a-if={!state.confirmDel} a-on:click={askDelete}>删除</Button>
+            <PrimaryButton a-if={state.confirmDel} a-on:click={doDelete}>确认删除</PrimaryButton>
+          </Row>
+          <Text a-if={state.status !== ''} font-size="12" a-bind:color={theme.tertiary}>{state.status}</Text>
+
+          <Scroll grow fill-y fill-x clip radius="8" border="1" a-bind:border-color={theme.border} a-bind:background={theme.elevated}>
+            <Column gap="0" fill-x padding="6,16">
+              <Column a-if={state.steps.length === 0} fill gap="6" padding="120,24,0,24" align="center">
+                <Text font-size="12" a-bind:color={theme.tertiary}>这条编排还是空的</Text>
+                <Text font-size="12" a-bind:color={theme.muted}>用下面「+ 派活步骤」加一步:派给哪个成员、做什么</Text>
+              </Column>
+              <Column a-for="s in state.steps" a-key={s.key} fill-x gap="0" align="center">
+                <Column a-if={s.i > 0} width="2" height="18" a-bind:background={theme.border} />
+                <Row width="380" padding="8,10" radius="8" border="1" gap="8" cursor="pointer" transition="120"
+                     a-bind:border-color={theme.border} a-bind:background={theme.elevated} a-on:click={pickStep(s.i)}>
+                  <Text font-size="12" a-bind:color={s.statusColor}>{s.dot}</Text>
+                  <Column gap="2" grow>
+                    <Row gap="6" align="center">
+                      <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>{s.id}</Text>
+                      <Text font-size="12" a-bind:color={theme.fg}>{s.bot}</Text>
+                      <Text a-if={s.status !== ''} font-size="12" a-bind:color={s.statusColor}>{s.status}</Text>
+                    </Row>
+                    <Text font-size="12" single-line a-bind:color={theme.tertiary}>{s.task}</Text>
+                  </Column>
+                </Row>
+              </Column>
+            </Column>
+          </Scroll>
+
+          <Row gap="6" align="center">
+            <Button a-on:click={addStep}>+ 派活步骤</Button>
+            <Button a-if={state.selStep >= 0} a-on:click={move(-1)}>上移</Button>
+            <Button a-if={state.selStep >= 0} a-on:click={move(1)}>下移</Button>
+            <Button a-if={state.selStep >= 0} a-on:click={removeStep}>删步骤</Button>
+          </Row>
+          <Text a-if={state.selStep < 0} font-size="12" a-bind:color={theme.muted}>点画布上的节点:可以改成员、任务说明与 id,再上移/下移/删除</Text>
+          <Row a-if={state.selStep >= 0} gap="6" align="center">
+            <TextInput a-model={state.editID} placeholder="步骤 id" width="150" />
+            <TextInput a-model={state.editBot} placeholder="成员(id 或唯一名字)" width="220" />
+            <TextInput a-model={state.editTask} placeholder="任务说明(目标 / 范围 / 验收)" grow />
+            <Button a-on:click={applyEdits}>应用</Button>
+          </Row>
+        </Column>
+      </Row>
+      <Row padding="10,16" justify="end" gap="8" align="center">
+        <Button a-on:click={close}>关闭</Button>
+      </Row>
+    </Column>
+  </Modal>
+)

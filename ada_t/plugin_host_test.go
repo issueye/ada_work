@@ -21,27 +21,12 @@ import (
 	"github.com/issueye/ada_t/plugin"
 )
 
-const hostAUI = `
-<meta>
-{ "name": "Host" }
-</meta>
-<template>
-  <Column gap="4"><Text>host-root</Text></Column>
-</template>
+const hostTSX = `export const template = (
+<Column gap="4"><Text>host-root</Text></Column>
+)
 `
 
-const helloCardAUI = `
-<meta>
-{ "name": "HelloCard" }
-</meta>
-<template>
-  <Column gap="4">
-    <Text>{{ state.msg }}</Text>
-    <PrimaryButton a-on:click="ask">Ask</PrimaryButton>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const helloCardTSX = `import { reactive } from 'ada:surface'
 export default {
   name: 'HelloCard',
   setup(props, ctx) {
@@ -53,16 +38,18 @@ export default {
     return { state, ask }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.msg}</Text>
+    <PrimaryButton a-on:click={ask}>Ask</PrimaryButton>
+  </Column>
+)
 `
 
-const helloSideAUI = `
-<meta>
-{ "name": "HelloSide" }
-</meta>
-<template>
-  <Row><Text>hello-side</Text></Row>
-</template>
+const helloSideTSX = `export const template = (
+<Row><Text>hello-side</Text></Row>
+)
 `
 
 const helloManifest = `{
@@ -81,8 +68,8 @@ func writePlugin(t *testing.T, dir, manifest string) {
 	t.Helper()
 	files := map[string]string{
 		"plugin.json":   manifest,
-		"HelloCard.aui": helloCardAUI,
-		"HelloSide.aui": helloSideAUI,
+		"HelloCard.tsx": helloCardTSX,
+		"HelloSide.tsx": helloSideTSX,
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
@@ -94,7 +81,7 @@ func writePlugin(t *testing.T, dir, manifest string) {
 func mustHostPkg(t *testing.T) *compile.Package {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "Host.aui"), []byte(hostAUI), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Host.tsx"), []byte(hostTSX), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	pkg, err := adat.CompileDir(dir, "")
@@ -352,13 +339,9 @@ func waitFor(t *testing.T, cond func() bool, msg string) {
 }
 
 // 消息级槽位:同一个组件按 key 挂多份实例,props 各自不同、状态互不影响。
-const propsCardAUI = `
-<meta>
-{ "name": "PropsCard" }
-</meta>
-<template>
-  <Column gap="2"><Text>{{ props.text }}</Text></Column>
-</template>
+const propsCardTSX = `export const template = (
+<Column gap="2"><Text>{props.text}</Text></Column>
+)
 `
 
 const propsManifest = `{
@@ -374,7 +357,7 @@ func TestSlotInstancePerKey(t *testing.T) {
 	dir := t.TempDir()
 	for name, body := range map[string]string{
 		"plugin.json":   propsManifest,
-		"PropsCard.aui": propsCardAUI,
+		"PropsCard.tsx": propsCardTSX,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)

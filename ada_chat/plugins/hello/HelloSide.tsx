@@ -1,18 +1,3 @@
-<meta>
-{ "name": "HelloSide" }
-</meta>
-<template>
-  <Column gap="4" padding="6" radius="6" a-bind:background="theme.panel">
-    <Row gap="6" align="center">
-      <Text bold a-bind:color="theme.fg">示例插件</Text>
-      <Spacer />
-      <Text font-size="12" a-bind:color="theme.muted">{{ state.sessions }} 个会话</Text>
-    </Row>
-    <Text font-size="12" a-bind:color="theme.muted">{{ state.current }}</Text>
-    <Button a-on:click="insert">插入一条消息</Button>
-  </Column>
-</template>
-<script lang="ts">
 import { reactive } from 'ada:surface'
 export default {
   name: 'HelloSide',
@@ -42,4 +27,15 @@ export default {
     return { state, theme: ctx.theme(), insert }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4" padding="6" radius="6" a-bind:background={theme.panel}>
+    <Row gap="6" align="center">
+      <Text bold a-bind:color={theme.fg}>示例插件</Text>
+      <Spacer />
+      <Text font-size="12" a-bind:color={theme.muted}>{state.sessions} 个会话</Text>
+    </Row>
+    <Text font-size="12" a-bind:color={theme.muted}>{state.current}</Text>
+    <Button a-on:click={insert}>插入一条消息</Button>
+  </Column>
+)

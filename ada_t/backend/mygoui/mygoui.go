@@ -398,7 +398,7 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 		}
 		return el
 	case "Text":
-		// 所有 AUI 文本、图标与按钮走 Onevra 对应组件;宿主/插件主题里的
+		// 所有 ada_t TSX 组件的文本、图标与按钮走 Onevra 对应组件;宿主/插件主题里的
 		// 颜色、字号、字重与点击事件语义仍通过 Element 上的覆盖保持。
 		el := components.Text(c, n.Text()).Element
 		if v, ok := propFloat(n.Props, "font-size"); ok {
@@ -510,7 +510,7 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			step = v
 		}
 		ptr := in.syncNum(key, numProp(n.Props, "value"), func(p any) { fireEvent(n, winID, "input", p, fire) })
-		// AUI 的 NumberInput 与 Stepper 都是数值编辑器:Onevra 用
+		// ada_t 的 NumberInput 与 Stepper 都是数值编辑器:Onevra 用
 		// NumberInput(可拖动、可步进)替代 MyGo 的两种旧控件。
 		return applyLayout(components.NumberInput(c, ptr, lo, hi, step).Element, n.Props)
 	case "Switch":
@@ -805,7 +805,7 @@ func modelKeyOr(n *widget.Node, prefix string) string {
 	return prefix + n.ID
 }
 
-// absoluteDialogSize 把 AUI Modal 的百分比宽高换算成窗口尺寸对应的 DIP。
+// absoluteDialogSize 把 ada_t Modal 的百分比宽高换算成窗口尺寸对应的 DIP。
 // Onevra Dialog 自带 20 DIP 视口边距,其面板位于内缩后的容器里;若直接把
 // "70%" 交给布局,会按容器(窗口减边距)再取 70%,比约定的窗口 70% 小。
 func absoluteDialogSize(c *ui.Context, props map[string]any) map[string]any {

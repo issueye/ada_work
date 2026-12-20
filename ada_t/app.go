@@ -1,7 +1,7 @@
 // Package adat 是「前端式开发 golang native GUI」的运行时编译层公共入口。
 //
-// 开发者用 .aui 单文件组件(模板 + TS setup + scoped 样式)描述界面,
-// 本层在 Go 进程内完成:模板→RenderPlan、esbuild TS→ESM、moejs 里跑
+// 开发者用受限 TSX 组件(export const template 的静态 JSX 外观 + TS setup +
+// 可选 style/i18n)描述界面,本层在 Go 进程内完成:JSX→RenderPlan、esbuild TS→ESM、moejs 里跑
 // 细粒度响应式与 Plan 解释器,再由 Backend 重放为原生控件(mygo GPU 绘制
 // 或 headless 快照)。架构与决策见 README.md。
 //

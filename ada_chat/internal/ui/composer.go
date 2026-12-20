@@ -93,7 +93,7 @@ func (u *UI) hasQueue() bool {
 // composerUsage 把输入框下方的用量行交给内置 UI 插件(chat-usage)渲染。
 //
 // 宿主只提供 host.usage.get 数据;缓存比、上下文比和点击后的弹层都在
-// UsageCard.aui 里,避免把展示逻辑写进 Go,也方便以后换一套用量视图。
+// UsageCard.tsx 里,避免把展示逻辑写进 Go,也方便以后换一套用量视图。
 func (u *UI) composerUsage(c *mui.Context) {
 	if !u.hasPluginSlot(chatplugins.SlotComposerStats) {
 		return

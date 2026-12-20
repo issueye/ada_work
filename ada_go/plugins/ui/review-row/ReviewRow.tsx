@@ -1,22 +1,3 @@
-<meta>
-{ "name": "ReviewRow" }
-</meta>
-<template>
-  <!-- 宿主按消息 id 挂实例,props.review 是这一轮的回顾结果(null 表示没有)。
-       没有结果就整块不渲染:宿主每帧都会调 Draw,不能留下一行空白。
-       条件必须写在内层:编译器不允许根元素带 a-if。 -->
-  <Column gap="0">
-    <Column a-if="props.review" gap="0" padding="2,4,2,0">
-      <Row gap="6" align="center">
-        <Icon name="sparkles" font-size="12" a-bind:color="theme.tertiary" />
-        <Text font-size="12" font-weight="500" a-bind:color="labelColor()">{{ label() }}</Text>
-        <Text a-if="props.review.reason !== ''" font-size="12" single-line grow basis="0" min-width="0"
-              a-bind:color="theme.tertiary">· {{ props.review.reason }}</Text>
-      </Row>
-    </Column>
-  </Column>
-</template>
-<script lang="ts">
 export default {
   name: 'ReviewRow',
   setup(props, ctx) {
@@ -44,4 +25,19 @@ export default {
     return { theme, label, labelColor }
   },
 }
-</script>
+
+export const template = (
+/* 宿主按消息 id 挂实例,props.review 是这一轮的回顾结果(null 表示没有)。
+       没有结果就整块不渲染:宿主每帧都会调 Draw,不能留下一行空白。
+       条件必须写在内层:编译器不允许根元素带 a-if。 */
+  <Column gap="0">
+    <Column a-if={props.review} gap="0" padding="2,4,2,0">
+      <Row gap="6" align="center">
+        <Icon name="sparkles" font-size="12" a-bind:color={theme.tertiary} />
+        <Text font-size="12" font-weight="500" a-bind:color={labelColor()}>{label()}</Text>
+        <Text a-if={props.review.reason !== ''} font-size="12" single-line grow basis="0" min-width="0"
+              a-bind:color={theme.tertiary}>· {props.review.reason}</Text>
+      </Row>
+    </Column>
+  </Column>
+)

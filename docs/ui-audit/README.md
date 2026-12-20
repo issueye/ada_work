@@ -1,7 +1,7 @@
 # A哒 UI 全面评估
 
 - 日期：2026-12-16
-- 范围：`ada_chat`（桌面宿主）+ `ada_t`/`ada_go` 的 `.aui` 插件界面；示例与 Android demo 作为旁证
+- 范围：`ada_chat`（桌面宿主）+ `ada_t`/`ada_go` 的 `.tsx` 插件界面；示例与 Android demo 作为旁证
 - 方法：源码审读（37 个 UI 源文件、11,629 行）+ 无头渲染截图（106 帧）+ WCAG 2.2 对比度计算
 - 结论：**界面本身干净、克制，暗色质量明显优于浅色；但设计系统只完成了「颜色」一半，间距与字号仍是手写常量，插件层又各自发明了一套颜色。综合 5.3/10。**
 - 实施状态：前三批（P0 + 字号/间距/插件契约 + 主色调主题/统一图标/感叹号提示/类 macOS 设置行）及后续迭代（右侧插件停靠、插件分类、定时任务/MCP 整页等，见 [IMPLEMENTATION.md](IMPLEMENTATION.md) 第 5 节起）已落地。**本文数值是优化前的基线**。
@@ -30,8 +30,8 @@
 1. **主色不是一种颜色，而是「黑/白」**。Primary 为 `#222222`（浅色）/`#EEEEEE`（暗色），对比度 14.98:1 / 18.10:1，按钮很扎实；但没有任何品牌彩度。`theme.accent` 实际映射的就是这个 Primary，插件作者拿不到「强调色」，于是自行硬编码蓝色 `#2F6FED`（6 处）——令牌的命名承诺与实现不一致。
 2. **浅色主题的次级文字是最大的可访问性欠账**。`TextTertiary #8A8A8A` 在页面 `#F8F8F8` 上是 **3.25:1**（白底 3.45:1），而它被用在 11px/12px 的时间戳、描述、空态说明上：同链统计 **72 处 11px + 25 处 12px + 4 处 13px + 4 处 14px + 3 处 10px = 108 处**；错误文字用 `tk.Error`（3.35:1）另有 **16 处**。浅色下合计 **≥124 处文字** 不达 WCAG AA。
 3. **没有间距 token**。`Gap(` 236 次、`Padding` 104 次全是字面量，`.Space(` 调用 **0 次**；框架提供的 `Theme.Spacing = 4` 在 `ada_chat` 中从未使用。实际节奏是 8/6/4/2（79%），但夹着 3、7、9、14、18，以及 `Padding(10,8,2,8)`、`Padding(12,16,14,16)` 这类手工不对称值。
-4. **字号体系漂移**。显式 `FontSize` 共 317 处，其中 11px **161 处（51%）**、12px 81、13px 33、14px（基准）仅 20（6%）；`tk.FontSize` 只用了 4 次。插件 `.aui` 里另有 34 处 10px、64 处 11px。11px 是全局最高频字号，却也是浅色下最常配 Tertiary 的字号。
-5. **令牌治理有三处漂移 + 一批死 token**。`ada_chat` 私有 `tokensOf`（12 键，含 `accentBg`）≠ `ada_t/lobe.FlatTokens`（10 键，缺 `accentBg`）≠ 文档（先写 6 键、后写 10 键）。`ControlHeight` 四档、`FontSizeHeading1–5`、`FontSizeLG/XL`、`BorderRadiusXS` 在生成后从未被组件消费（按钮实际用 24/32/40，token 写的是 27/36/45）。插件契约没有语义色、间距、字号，直接导致 `.aui` 中 44 处硬编码颜色（`#c92a2a` 10 次、`#2f6fed` 6 次、`#b8860b` 3 次）。
+4. **字号体系漂移**。显式 `FontSize` 共 317 处，其中 11px **161 处（51%）**、12px 81、13px 33、14px（基准）仅 20（6%）；`tk.FontSize` 只用了 4 次。插件 `.tsx` 里另有 34 处 10px、64 处 11px。11px 是全局最高频字号，却也是浅色下最常配 Tertiary 的字号。
+5. **令牌治理有三处漂移 + 一批死 token**。`ada_chat` 私有 `tokensOf`（12 键，含 `accentBg`）≠ `ada_t/lobe.FlatTokens`（10 键，缺 `accentBg`）≠ 文档（先写 6 键、后写 10 键）。`ControlHeight` 四档、`FontSizeHeading1–5`、`FontSizeLG/XL`、`BorderRadiusXS` 在生成后从未被组件消费（按钮实际用 24/32/40，token 写的是 27/36/45）。插件契约没有语义色、间距、字号，直接导致 `.tsx` 中 44 处硬编码颜色（`#c92a2a` 10 次、`#2f6fed` 6 次、`#b8860b` 3 次）。
 
 ### 0.3 做得好的地方
 
@@ -50,7 +50,7 @@
 | 层 | 内容 | 规模 |
 | --- | --- | --- |
 | `ada_chat` 宿主 | 工作区/侧栏/对话/输入/设置/弹窗/抽屉/整页/插件槽 | 37 个 Go UI 文件，11,629 行；106 帧截图 |
-| `.aui` 插件层 | 任务、总线、回顾、leader 监听、定时、提问、MCP、工作区任务 | 22 个 `.aui`：5 个插槽插件 + 6 个工具 UI + 示例/hello |
+| `.tsx` 插件层 | 任务、总线、回顾、leader 监听、定时、提问、MCP、工作区任务 | 22 个 `.tsx`：5 个插槽插件 + 6 个工具 UI + 示例/hello |
 | `ada_t` 运行时 | 模板/样式编译、`theme.*` 契约 | `stylec` 白名单 73 个属性；`lobe.FlatTokens` |
 | 示例/demo | chat/counter/plugin-host/inspector、Android 记账 | 第四套配色（`#10151D/#2F6FED` 与 demo 的 `#6366F1→#0EA5E9`） |
 
@@ -100,7 +100,7 @@
 
 1. **机器人身份色**：`bots.go:32-41` 写死 8 个高饱和色（`#7858F9 #EB2F96 #1677FF #13C2C2 #FAAD14 #52C41A #F88C13 #383838`），头像 = 该色 14% 透明底 + 同色图标（`bots.go:73-81`）。
 2. **插件头像**：`display.Avatar` 按名字哈希生成彩色/渐变方块（`plugin_tray.go:146-150`），11 个插件抽屉里是彩虹色。
-3. **示例与插件兜底**：`#2F6FED` 蓝（`ada_t/examples/plugin-host/main.go:29-36`、多个 `.aui` 的 fallback）。
+3. **示例与插件兜底**：`#2F6FED` 蓝（`ada_t/examples/plugin-host/main.go:29-36`、多个 `.tsx` 的 fallback）。
 
 第四套是 Android demo 的 `#6366F1 → #0EA5E9` 渐变（`demo/screens.go:52`）。demo 属独立样例，可不统一，但它也在向新用户传递「Ada 是蓝紫色」的印象。
 
@@ -110,7 +110,7 @@
 - **品牌决策二选一**：
   - **A（推荐，低风险）**：保留无彩色主按钮；引入**唯一**品牌强调色 `#2563EB`（浅色文字/填充都是 5.17:1），暗色用 `#7FB0FF`（8.8–9.6:1），用于选中指示、链接、焦点环、插件宿主标签；再把 `#F7F2E8` 米色作为品牌底（引导页/空态/Logo 背景）。这样既保留 Lobe 的克制，又有可识别的 Ada 色。
   - **B（强品牌）**：Primary 改用 `#1D4ED8`（白字 7.8:1）/暗色 `#60A5FA` + 黑字（8.8:1），所有主按钮变蓝。改动面大，且与 Lobe 的无彩色语言冲突，需要重画全部主按钮与选中态。
-- **禁止插件自创色**：把 `#2F6FED`、`#C92A2A`、`#B8860B` 收敛到 `accent / error / warning` 令牌；给 `.aui` 提供语义色键，否则治理不了。
+- **禁止插件自创色**：把 `#2F6FED`、`#C92A2A`、`#B8860B` 收敛到 `accent / error / warning` 令牌；给 `.tsx` 提供语义色键，否则治理不了。
 - **机器人色板分主题**：见 §3.3，当前 8 色在浅色下 4 个低于 3:1（另外 2 个在 3.0–3.3），暗色下 `#383838` 只有 1.71:1。
 
 ---
@@ -261,7 +261,7 @@ space-16 = 32
 
 `tk.FontSize`（14）只被使用 **4 次**。Lobe 的类型阶梯（12/14/16/20/24/30/38）在应用中只剩 12/14/16，且 11px 成为事实上的「小字」。**11px 是全局最高频字号，这本身就不健康**：在 100% 缩放的 Windows 上尚可，在 125%/150% 缩放、以及 CJK 字重 600 的情况下会明显变糊。
 
-插件 `.aui` 独立统计：11px 64 次、10px 34 次、12px 27 次、14px 11 次、18px 6 次、13px 5 次、9px 2 次、15px 1 次。`BusPanel.aui` 里甚至有 9px 的「宿主」「allowSelf」标签——9px 中文在任何 DPI 下都不可读。
+插件 `.tsx` 独立统计：11px 64 次、10px 34 次、12px 27 次、14px 11 次、18px 6 次、13px 5 次、9px 2 次、15px 1 次。`BusPanel.tsx` 里甚至有 9px 的「宿主」「allowSelf」标签——9px 中文在任何 DPI 下都不可读。
 
 ### 5.2 行高与字重
 
@@ -309,9 +309,9 @@ ui.Text(c, p.Description).FontSize(13).TextColor(tk.TextTertiary).MaxWidth(13 * 
 | `ada_chat` 宿主 → 插件 | `internal/plugins/host.go:1110-1126` | 12 | `dark bg panel elevated fg muted tertiary accent accentHover accentBg border radius` |
 | `ada_t` 公共 API | `ada_t/lobe/lobe.go:65-80` | 10 | **缺 `accentBg`**；radius 取 SM=6 |
 | 文档 | `ada_t/docs/plugins.md:253-258` | 先 6 键、后 10 键 | 与代码不同步；未提 `accentBg` |
-| `.aui` 实际 | 各插件 | — | 44 处硬编码色 / 150 处字号字面量 |
+| `.tsx` 实际 | 各插件 | — | 44 处硬编码色 / 150 处字号字面量 |
 
-`AskForm.aui` 已经使用 `theme.accentBg`（`TeamWatchCard.aui` 使用 `theme.accent`）——在 `ada_chat` 宿主里能用，在 `ada_t` 公共映射/示例宿主里拿不到。这是**已经发生的漂移**，不是理论风险。
+`AskForm.tsx` 已经使用 `theme.accentBg`（`TeamWatchCard.tsx` 使用 `theme.accent`）——在 `ada_chat` 宿主里能用，在 `ada_t` 公共映射/示例宿主里拿不到。这是**已经发生的漂移**，不是理论风险。
 
 ### 6.2 契约缺口
 
@@ -324,8 +324,8 @@ dark bg panel elevated fg muted tertiary accent accentHover accentBg border radi
 缺：
 
 - **语义色**：error / success / warning / info（及其文字版、底色版）→ 插件只能用 `#c92a2a`、`#b8860b`。
-- **间距**：xs/sm/md/lg → `.aui` 只能用 `gap="6"`、`padding="9,12,9,12"`。
-- **字号**：caption/label/body/title → `.aui` 只能写 `font-size="9/10/11"`。
+- **间距**：xs/sm/md/lg → `.tsx` 只能用 `gap="6"`、`padding="9,12,9,12"`。
+- **字号**：caption/label/body/title → `.tsx` 只能写 `font-size="9/10/11"`。
 - **阴影/层级**：插件弹窗靠 `shadow="2" shadow2="32"` 手写。
 - **`accent` 语义错误**：它是黑白 Primary，不是彩色强调。
 
@@ -347,7 +347,7 @@ dark bg panel elevated fg muted tertiary accent accentHover accentBg border radi
 1. **收敛为一份**：新建 `ada_t/design`（或 `ada_plugin` 下的 `ui` 段），生成 `tokens.json`（版本号 + 明/暗两套 + 语义/间距/字号/圆角/高度），`ada_chat` 与 `ada_t` 都从这里读；删除 `host.go` 私有 `tokensOf` 与 `lobe.FlatTokens` 的重复实现。
 2. **给插件契约补键**：`error/warning/success/info` 各带 `fg/bg`；`space.{xs,s,md,lg}`；`font.{caption,label,body,title}`；`radius.{sm,md,lg}`；`shadow.{1,2}`。
 3. **语义化 `accent`**：要么改名为 `emphasis`，要么真正给彩色；两者只能选一个，不能继续让 `accent=Primary`。
-4. **加 lint / golden**：CI 禁止 `.aui` 出现 `#xxxxxx`（白名单除外）和 `font-size` < 12；对 20 个关键界面做像素基线（现有测试已能截图，只差基线比对）。
+4. **加 lint / golden**：CI 禁止 `.tsx` 出现 `#xxxxxx`（白名单除外）和 `font-size` < 12；对 20 个关键界面做像素基线（现有测试已能截图，只差基线比对）。
 5. **对齐组件与 token**：`ControlHeight` 改成 32/36/40，或组件改成 27/36/45；二选一后同步文档。
 
 ---
@@ -425,7 +425,7 @@ dark bg panel elevated fg muted tertiary accent accentHover accentBg border radi
 ![消息总线插件](images/09-bus-panel.png)
 
 - 11 个插件用名字哈希渐变头像，形成一条彩虹栅格；与宿主的黑/白/灰语言强冲突，但也确实让插件可区分。建议保留「名字决定颜色」的机制，但降低饱和度/统一明度，或统一用宿主 `accent` 的 tint。
-- `BusPanel.aui`：标题 14 600；正文 11/10；9px 标签；`#c92a2a` 错误红、`#2f6fed` 蓝「宿主」、`#b8860b` 金「allowSelf」。暗色下 `#2f6fed` 在 `#1A1A1A` 上是 3.83:1，`#c92a2a` 是 3.19:1，都不合格；浅色下 `#b8860b` 是 3.25:1。
+- `BusPanel.tsx`：标题 14 600；正文 11/10；9px 标签；`#c92a2a` 错误红、`#2f6fed` 蓝「宿主」、`#b8860b` 金「allowSelf」。暗色下 `#2f6fed` 在 `#1A1A1A` 上是 3.83:1，`#c92a2a` 是 3.19:1，都不合格；浅色下 `#b8860b` 是 3.25:1。
 - 插件弹窗常有两个关闭入口（右上 X + 底部「关闭」），主操作不明确（Bus 的「发布」是普通按钮，Workflow 的「保存」才是主按钮）。宿主无法强制插件用 `Primary`，建议在契约里给出「弹窗必须有一个 Primary」并在模板/文档示范。
 - 插件字号 9/10/11 密集，信息密度比宿主更高；在 1180 宽的弹窗里显得「内容少、字更小」。
 
@@ -468,7 +468,7 @@ dark bg panel elevated fg muted tertiary accent accentHover accentBg border radi
 **P2（品牌与治理，持续）**
 
 12. 选择「无彩色 + 一个品牌强调色」或「全无彩色」，并写进设计文档；把米色 `#F7F2E8` 用到引导/空态/Logo。
-13. `.aui` 禁用硬编码颜色/字号；CI lint + golden 基线。
+13. `.tsx` 禁用硬编码颜色/字号；CI lint + golden 基线。
 14. 文档与 `FlatTokens` 同步，标注键的语义与明暗值。
 15. 增加 `focus/selected/disabled/hover` 四态 token，不再用 0.5 透明度叠两层。
 
@@ -476,7 +476,7 @@ dark bg panel elevated fg muted tertiary accent accentHover accentBg border radi
 
 - 浅色主题 0 处文字 < 4.5:1（`TextDisabled`、纯装饰除外）。
 - 暗色 0 处文字 < 4.5:1；灰色标签 ≥ 4.5。
-- `.aui` 0 处 `#hex`（白名单除外）、0 处 `font-size` < 12。
+- `.tsx` 0 处 `#hex`（白名单除外）、0 处 `font-size` < 12。
 - 90% 以上 spacing 来自 `space-*`；0 处 3/7/9/14/18 的非令牌间距。
 - 所有可点击目标 ≥ 24×24；输入/按钮边界 ≥ 3:1（或至少 2:1 + 填充差）。
 - 20 个关键界面的像素基线通过。

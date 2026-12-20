@@ -1,4 +1,5 @@
-// Package stylec 把 .aui 的 <style scoped> 编译为「class → widget 属性令牌」。
+// Package stylec 把 TSX 组件 export const style 的样式字符串编译为
+// 「class → widget 属性令牌」。
 //
 // native GUI 没有 CSS 引擎:样式编译期变成控件属性(设计令牌的 native 映射),
 // 渲染时由 surface.js 按 class 合并进 widget props(静态属性优先)。

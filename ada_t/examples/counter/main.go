@@ -1,6 +1,6 @@
 // 命令 adat-counter 演示:前端式开发 golang native GUI。
 //
-// Counter.aui 是一个 .aui 单文件组件(模板 + TS setup + scoped 样式 + i18n);
+// Counter.tsx 是一个 .tsx 单文件组件(模板 + TS setup + scoped 样式 + i18n);
 // 本 main 只负责装载与开窗——界面与交互全部在组件里,和写 Vue 一样,
 // 但窗口是 mygo 的原生 UI(GPU 绘制,没有 webview)。
 //

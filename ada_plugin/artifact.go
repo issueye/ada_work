@@ -31,7 +31,7 @@ type FileEntry struct {
 	Bytes  int    `json:"bytes"`
 }
 
-// ComponentEntry 是一个组件的产物文件。Module 是原始模块名(如 "Hello.aui.js"),
+// ComponentEntry 是一个组件的产物文件。Module 是原始模块名(如 "Hello.tsx.js"),
 // ModuleFile 是落盘文件名(如 "Hello.module.js"):运行时按模块名挂载,磁盘按
 // 内容寻址/可读命名,两者不能混。
 type ComponentEntry struct {

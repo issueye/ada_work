@@ -18,18 +18,7 @@ func treeHasText(b *headless.Backend, win, text string) bool {
 	return tree != nil && findTagID(tree, "Text", text) != ""
 }
 
-const propsClearParentAUI = `
-<meta>
-{ "name": "PParent" }
-</meta>
-<template>
-  <Column gap="4">
-    <Child a-prop:value="state.v" />
-    <Button a-on:click="clear">Clear</Button>
-  </Column>
-</template>
-<script lang="ts">
-import Child from './Child'
+const propsClearParentTSX = `import Child from './Child'
 import { reactive } from 'ada:surface'
 export default {
   name: 'PParent',
@@ -40,24 +29,26 @@ export default {
     return { state, clear }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Child a-prop:value={state.v} />
+    <Button a-on:click={clear}>Clear</Button>
+  </Column>
+)
 `
 
-const propsClearChildAUI = `
-<meta>
-{ "name": "Child" }
-</meta>
-<template>
-  <Column><Text>{{ props.value ?? 'nil' }}</Text></Column>
-</template>
+const propsClearChildTSX = `export const template = (
+<Column><Text>{props.value ?? 'nil'}</Text></Column>
+)
 `
 
 // TestChildPropUndefinedSyncs:动态 prop 变成 undefined 时子实例必须收到,
 // 而不是保留旧值。
 func TestChildPropUndefinedSyncs(t *testing.T) {
-	pkg := mustCompile(t, "PParent.aui", map[string]string{
-		"PParent.aui": propsClearParentAUI,
-		"Child.aui":   propsClearChildAUI,
+	pkg := mustCompile(t, "PParent.tsx", map[string]string{
+		"PParent.tsx": propsClearParentTSX,
+		"Child.tsx":   propsClearChildTSX,
 	})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
@@ -78,16 +69,7 @@ func TestChildPropUndefinedSyncs(t *testing.T) {
 	waitFor(t, func() bool { return treeHasText(b, "main", "nil") }, "prop 变 undefined 后子组件仍显示旧值")
 }
 
-const zeroArgCallAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ greet() }}</Text>
-    <Button a-on:click="bump()">Bump</Button>
-    <Text>{{ state.n }}</Text>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const zeroArgCallTSX = `import { reactive } from 'ada:surface'
 export default {
   setup() {
     const state = reactive({ n: 0 })
@@ -96,13 +78,20 @@ export default {
     return { state, greet, bump }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{greet()}</Text>
+    <Button a-on:click={bump()}>Bump</Button>
+    <Text>{state.n}</Text>
+  </Column>
+)
 `
 
 // TestZeroArgCalls:零参表达式的 args 会被 omitempty 省略,
 // 渲染/动作求值都不能假设 ast.args 存在。
 func TestZeroArgCalls(t *testing.T) {
-	pkg := mustCompile(t, "Zero.aui", map[string]string{"Zero.aui": zeroArgCallAUI})
+	pkg := mustCompile(t, "Zero.tsx", map[string]string{"Zero.tsx": zeroArgCallTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -121,16 +110,7 @@ func TestZeroArgCalls(t *testing.T) {
 	waitFor(t, func() bool { return treeHasText(b, "main", "1") }, "零参动作调用未执行")
 }
 
-const computedWatchAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.hits[0] ?? '-' }}</Text>
-    <Text>{{ state.n }}</Text>
-    <PrimaryButton a-on:click="inc">Inc</PrimaryButton>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive, computed, watch } from 'ada:surface'
+const computedWatchTSX = `import { reactive, computed, watch } from 'ada:surface'
 export default {
   setup() {
     const state = reactive({ n: 0, hits: [] })
@@ -140,13 +120,20 @@ export default {
     return { state, inc }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.hits[0] ?? '-'}</Text>
+    <Text>{state.n}</Text>
+    <PrimaryButton a-on:click={inc}>Inc</PrimaryButton>
+  </Column>
+)
 `
 
 // TestComputedWatchRunsInSameFlush:computed 的下游 watch 必须在同一轮 flush 里跑完,
 // 不能依赖 1ms 兜底定时器补跑(否则一次变更会渲染两次)。
 func TestComputedWatchRunsInSameFlush(t *testing.T) {
-	pkg := mustCompile(t, "CW.aui", map[string]string{"CW.aui": computedWatchAUI})
+	pkg := mustCompile(t, "CW.tsx", map[string]string{"CW.tsx": computedWatchTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -172,15 +159,7 @@ func TestComputedWatchRunsInSameFlush(t *testing.T) {
 	}
 }
 
-const renderOnceAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ state.n }}</Text>
-    <PrimaryButton a-on:click="inc">Inc</PrimaryButton>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const renderOnceTSX = `import { reactive } from 'ada:surface'
 export default {
   setup() {
     const state = reactive({ n: 0 })
@@ -188,13 +167,19 @@ export default {
     return { state, inc }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{state.n}</Text>
+    <PrimaryButton a-on:click={inc}>Inc</PrimaryButton>
+  </Column>
+)
 `
 
 // TestStateChangeRendersOnce:一次状态变更只安排一次渲染 pass
 // (微任务 flush 与 1ms 兜底定时器不能各通知一次)。
 func TestStateChangeRendersOnce(t *testing.T) {
-	pkg := mustCompile(t, "Once.aui", map[string]string{"Once.aui": renderOnceAUI})
+	pkg := mustCompile(t, "Once.tsx", map[string]string{"Once.tsx": renderOnceTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -227,15 +212,7 @@ func TestStateChangeRendersOnce(t *testing.T) {
 	}
 }
 
-const preserveParentAUI = `
-<template>
-  <Column gap="4">
-    <Text>{{ boom() }}</Text>
-    <Child a-prop:n="state.n" />
-  </Column>
-</template>
-<script lang="ts">
-import Child from './Child'
+const preserveParentTSX = `import Child from './Child'
 import { reactive } from 'ada:surface'
 export default {
   name: 'PreserveParent',
@@ -251,18 +228,16 @@ export default {
     return { state, boom }
   },
 }
-</script>
+
+export const template = (
+<Column gap="4">
+    <Text>{boom()}</Text>
+    <Child a-prop:n={state.n} />
+  </Column>
+)
 `
 
-const preserveChildAUI = `
-<meta>
-{ "name": "Child" }
-</meta>
-<template>
-  <Column><Text>{{ state.mark }}</Text></Column>
-</template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+const preserveChildTSX = `import { reactive } from 'ada:surface'
 export default {
   name: 'Child',
   setup(props, ctx) {
@@ -271,15 +246,18 @@ export default {
     return { state }
   },
 }
-</script>
+
+export const template = (
+<Column><Text>{state.mark}</Text></Column>
+)
 `
 
 // TestRenderErrorKeepsChildInstances:根树渲染抛错时不能清扫子实例,
 // 恢复后子组件内部状态与 setup 次数都应保持。
 func TestRenderErrorKeepsChildInstances(t *testing.T) {
-	pkg := mustCompile(t, "PreserveParent.aui", map[string]string{
-		"PreserveParent.aui": preserveParentAUI,
-		"Child.aui":          preserveChildAUI,
+	pkg := mustCompile(t, "PreserveParent.tsx", map[string]string{
+		"PreserveParent.tsx": preserveParentTSX,
+		"Child.tsx":          preserveChildTSX,
 	})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
@@ -321,15 +299,7 @@ func TestRenderErrorKeepsChildInstances(t *testing.T) {
 	}
 }
 
-const hmrDepHostAUI = `
-<meta>
-{ "name": "DepHost" }
-</meta>
-<template>
-  <Column><Text>{{ state.v }}</Text></Column>
-</template>
-<script lang="ts">
-import { value } from './dep'
+const hmrDepHostTSX = `import { value } from './dep'
 import { reactive } from 'ada:surface'
 export default {
   name: 'DepHost',
@@ -338,7 +308,10 @@ export default {
     return { state }
   },
 }
-</script>
+
+export const template = (
+<Column><Text>{state.v}</Text></Column>
+)
 `
 
 const hmrDepV1 = `export function value(): string { return 'dep-v1' }`
@@ -347,8 +320,8 @@ const hmrDepV2 = `export function value(): string { return 'dep-v2' }`
 // TestHMRPropagatesDependencyChange:只改被导入的 .ts、组件脚本不变时,
 // 组件也必须重新 adopt(否则 require 仍拿到旧 exports)。
 func TestHMRPropagatesDependencyChange(t *testing.T) {
-	pkg1 := mustCompile(t, "DepHost.aui", map[string]string{
-		"DepHost.aui": hmrDepHostAUI,
+	pkg1 := mustCompile(t, "DepHost.tsx", map[string]string{
+		"DepHost.tsx": hmrDepHostTSX,
 		"dep.ts":      hmrDepV1,
 	})
 	b := headless.New()
@@ -362,8 +335,8 @@ func TestHMRPropagatesDependencyChange(t *testing.T) {
 	}
 	waitFor(t, func() bool { return treeHasText(b, "main", "dep-v1") }, "首帧未渲染")
 
-	pkg2 := mustCompile(t, "DepHost.aui", map[string]string{
-		"DepHost.aui": hmrDepHostAUI, // 脚本完全不变
+	pkg2 := mustCompile(t, "DepHost.tsx", map[string]string{
+		"DepHost.tsx": hmrDepHostTSX, // 脚本完全不变
 		"dep.ts":      hmrDepV2,
 	})
 	if err := r.HotReload(pkg2); err != nil {
@@ -374,7 +347,7 @@ func TestHMRPropagatesDependencyChange(t *testing.T) {
 
 // TestCloseDoesNotHangInFlightCalls:Close 与在途 Stats 并发时不能永久阻塞。
 func TestCloseDoesNotHangInFlightCalls(t *testing.T) {
-	pkg := mustCompile(t, "Once.aui", map[string]string{"Once.aui": renderOnceAUI})
+	pkg := mustCompile(t, "Once.tsx", map[string]string{"Once.tsx": renderOnceTSX})
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}})
 	if err != nil {
 		t.Fatalf("运行时: %v", err)

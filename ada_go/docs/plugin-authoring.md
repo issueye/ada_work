@@ -100,7 +100,7 @@ plugins/<id>/
 }
 ```
 
-- 组件放 `<id>/ui/*.aui`（`ui.dir`，缺省 `ui`）；顶层 `entry` 是后端入口，**不是组件名**。
+- 组件放 `<id>/ui/*.tsx`（`ui.dir`，缺省 `ui`）；顶层 `entry` 是后端入口，**不是组件名**。
 - 桌面宿主槽位（`ui.slots[].slot`）：`sidebar.item`（画在侧栏底部「插件」抽屉里的
   「插件入口」一节，不在机器人/会话列表里）、`composer.action`、`chat.header`、
   `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层）、
@@ -176,7 +176,7 @@ plugins/<id>/
 - `kind:"ui"` 表示纯界面；它不能出现在 agent preset（计划期报 `ui-plugin`），
   但可以装进桌面安装根。
 - 产物：`go run ./cmd/adat plugin build <dir> -write`（写 `ui/` 与 `ui.digest`）；
-  校验：`go run ./cmd/adat plugin verify <dir>/ui`。发布包默认不带 `.aui` 源码。
+  校验：`go run ./cmd/adat plugin verify <dir>/ui`。发布包默认不带 `.tsx` 源码。
 
 ## 4. 代码形状（TS）
 

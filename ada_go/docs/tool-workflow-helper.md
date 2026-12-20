@@ -105,7 +105,7 @@
 
 | 项 | 值 |
 |---|---|
-| 组件 | `ui/WorkflowCard.aui` |
+| 组件 | `ui/WorkflowCard.tsx` |
 | 槽位 | `dialog.layer`(`order 30`,标题「任务编排」) |
 | 宿主能力 | `host.workflow.get` / `host.workflow.save` / `host.workflow.delete` |
 

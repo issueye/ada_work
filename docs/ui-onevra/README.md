@@ -62,11 +62,11 @@
 
 宿主侧所有可见控件都已改由 Onevra 组件绘制。保留的 Lobe 引用只剩三类：兼容适配层的参数类型（`action.ButtonProps`、`field.InputProps`、`overlay.MenuItem` 等，不再直接渲染）、表单校验/布局/动画辅助（`form.Form/Group/View/Field`、`layout.Block/Divider/DraggablePanel`、`motion.Drawer`），以及 Onevra 没有对应组件的 Markdown/Mermaid/代码高亮（Markdown 外层已是本地安全渲染器，颜色仍取 Onevra 令牌）。`feedback.ShowToast` 只是向 MyGo 通知队列入队，实际画面由 `components.Toasts` 绘制。
 
-页签已全部统一为 Onevra Tabs：桌面宿主中不再有 Lobe `nav.Tabs` 或原生 `ui.Tabs` / `ui.Segmented`；`ada_t` 的 `.aui` 运行时也改为由 `components.Tabs` 绘制，模板里的 `<Tabs>` 对应 `TabsUnderline`，`<Segmented>` 对应 `TabsSegmented`，仍绑定原来的 `a-model` 并回传 `change` 事件。
+页签已全部统一为 Onevra Tabs：桌面宿主中不再有 Lobe `nav.Tabs` 或原生 `ui.Tabs` / `ui.Segmented`；`ada_t` 的 `.tsx` 运行时也改为由 `components.Tabs` 绘制，模板里的 `<Tabs>` 对应 `TabsUnderline`，`<Segmented>` 对应 `TabsSegmented`，仍绑定原来的 `a-model` 并回传 `change` 事件。
 
 ### 2.1 AUI 插件运行时（`ada_t`）
 
-插件页面此前大部分是 MyGo 原生控件套主题；本次一并切换到真实 Onevra 组件，宿主所有 `.aui` 插件页（MCP、定时任务、任务卡、提问表单、用量卡、消息总线等）随包生效：
+插件页面此前大部分是 MyGo 原生控件套主题；本次一并切换到真实 Onevra 组件，宿主所有 `.tsx` 插件页（MCP、定时任务、任务卡、提问表单、用量卡、消息总线等）随包生效：
 
 | AUI 标签 | 迁移前 | 现状 |
 | --- | --- | --- |
@@ -98,7 +98,7 @@
 - **首次引导**：由普通表单卡改为带赤陶品牌标记、暖色阴影的向导卡，并加入真正的 Onevra Stepper；Stepper 容器底由中性 `FillQuaternary` 改为 `PrimaryFillQuaternary`，全部字段说明与校验规则不变。
 - **插件抽屉 / 插件列表**：抽屉插件图标统一主色 14% 淡底，宿主自绘的插件格/列表 hover 改为薄雾主色；列表卡片保持暖白表面 + 细边，聚焦行是赤陶淡底与强调色描边。
 - **记忆、团队汇总、任务与日志**：记忆记录与团队共享记忆统一为描边暖白卡片（不再是大块灰底）；团队任务/需求卡使用薄雾主色底与描边；托管任务只读提示条用 `PrimaryBg`；能力抽屉参数卡、技能预览、技能自检报告用薄雾主色底；运行日志选中行用 `PrimaryBg`。角色/项目组模板选中卡为 `PrimaryBg` + 主色描边，未选中 hover 为薄雾主色。
-- **插件卡片与插件页**：宿主 `FlatTokens` 随新主题下发暖色背景/面板/文字/边框/圆角与赤陶 accent；`TodoCard.aui` 的完成色/进行中色与中性 fallback 一并换成 Onevra 语义令牌。AUI 运行时的按钮、TextBox、Progress、Modal 等已是真实 Onevra 控件，MCP/定时任务等插件整页内的输入框与按钮与宿主表单风格一致。
+- **插件卡片与插件页**：宿主 `FlatTokens` 随新主题下发暖色背景/面板/文字/边框/圆角与赤陶 accent；`TodoCard.tsx` 的完成色/进行中色与中性 fallback 一并换成 Onevra 语义令牌。AUI 运行时的按钮、TextBox、Progress、Modal 等已是真实 Onevra 控件，MCP/定时任务等插件整页内的输入框与按钮与宿主表单风格一致。
 
 ## 4. 视觉对照
 

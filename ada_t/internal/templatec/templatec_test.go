@@ -1,14 +1,27 @@
-package templatec
+package templatec_test
 
 import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/issueye/ada_t/internal/templatec"
+	"github.com/issueye/ada_t/internal/tsxc"
 )
+
+// compile 接受一个 JSX 外观片段，经真实 TSX 前端降级后交给 templatec。
+// 这样这里验证的指令/属性规则与产品路径完全一致，不再保留第二套 HTML 词法器。
+func compile(src string, opts templatec.Options) (*templatec.Plan, []templatec.Diagnostic, error) {
+	ex, err := tsxc.Extract("export const template = (\n" + src + "\n)\n")
+	if err != nil {
+		return nil, nil, err
+	}
+	return templatec.CompileInput(ex.Template, opts)
+}
 
 func compileOK(t *testing.T, src string) map[string]any {
 	t.Helper()
-	plan, warns, err := Compile(src, Options{Component: "C"})
+	plan, warns, err := compile(src, templatec.Options{Component: "C"})
 	if err != nil {
 		t.Fatalf("编译失败: %v\n模板:\n%s", err, src)
 	}
@@ -55,7 +68,7 @@ func TestIfElseChain(t *testing.T) {
 
 func TestForWrap(t *testing.T) {
 	plan := compileOK(t, `<Column>
-  <Row a-for="item, i in state.items" a-key="item"><Text>{{ i }}</Text></Row>
+  <Row a-for="item, i in state.items" a-key="item"><Text>{i}</Text></Row>
 </Column>`)
 	kids := plan["root"].(map[string]any)["children"].([]any)
 	forNode := kids[0].(map[string]any)
@@ -75,7 +88,7 @@ func TestForWrap(t *testing.T) {
 }
 
 func TestBareTextAutoWrap(t *testing.T) {
-	plan := compileOK(t, `<Column>Hello {{ name }}!</Column>`)
+	plan := compileOK(t, `<Column>Hello {name}!</Column>`)
 	kids := plan["root"].(map[string]any)["children"].([]any)
 	if len(kids) != 1 {
 		t.Fatalf("裸文本应包成一个 Text,得到 %d 个子节点", len(kids))
@@ -94,7 +107,7 @@ func TestBareTextAutoWrap(t *testing.T) {
 }
 
 func TestInterpolationWhitespaceKept(t *testing.T) {
-	plan := compileOK(t, `<Column><Text>{{ $t('echo') }}: {{ state.q }}</Text></Column>`)
+	plan := compileOK(t, `<Column><Text>{$t('echo')}: {state.q}</Text></Column>`)
 	kids := plan["root"].(map[string]any)["children"].([]any)
 	text := kids[0].(map[string]any)
 	parts := text["parts"].([]any)
@@ -120,7 +133,7 @@ func TestModel(t *testing.T) {
 }
 
 func TestModelOnlyDotPath(t *testing.T) {
-	_, _, err := Compile(`<Column><TextInput a-model="items[0]" /></Column>`, Options{})
+	_, _, err := compile(`<Column><TextInput a-model="items[0]" /></Column>`, templatec.Options{})
 	if err == nil {
 		t.Fatalf("下标路径的 a-model 应拒绝(绑定键要稳定)")
 	}
@@ -160,7 +173,7 @@ func TestSecurityRejections(t *testing.T) {
 		"on* 大写变体": `<Column><Button onClick="x()">B</Button></Column>`,
 	}
 	for name, src := range cases {
-		_, _, err := Compile(src, Options{})
+		_, _, err := compile(src, templatec.Options{})
 		if err == nil {
 			t.Errorf("%s 应被拒绝", name)
 			continue
@@ -175,29 +188,29 @@ func TestSecurityRejections(t *testing.T) {
 
 func TestRootConstraints(t *testing.T) {
 	// 多根
-	_, _, err := Compile(`<Column /><Row />`, Options{})
+	_, _, err := compile(`<Column /><Row />`, templatec.Options{})
 	if err == nil || !strings.Contains(err.Error(), "根节点") {
 		t.Fatalf("多根应拒绝: %v", err)
 	}
 	// 根带 a-for
-	_, _, err = Compile(`<Row a-for="x in y" />`, Options{})
+	_, _, err = compile(`<Row a-for="x in y" />`, templatec.Options{})
 	if err == nil || !strings.Contains(err.Error(), "根元素不能带") {
 		t.Fatalf("根 a-for 应拒绝: %v", err)
 	}
 	// for 与 if 同标签
-	_, _, err = Compile(`<Column><Text a-if="a" a-for="x in y">t</Text></Column>`, Options{})
+	_, _, err = compile(`<Column><Text a-if="a" a-for="x in y">t</Text></Column>`, templatec.Options{})
 	if err == nil || !strings.Contains(err.Error(), "不能同时") {
 		t.Fatalf("for+if 同标签应拒绝: %v", err)
 	}
 	// else 缺前驱
-	_, _, err = Compile(`<Column><Text a-else>x</Text></Column>`, Options{})
+	_, _, err = compile(`<Column><Text a-else>x</Text></Column>`, templatec.Options{})
 	if err == nil || !strings.Contains(err.Error(), "紧跟") {
 		t.Fatalf("孤立 a-else 应拒绝: %v", err)
 	}
 }
 
 func TestWarnMissingKey(t *testing.T) {
-	_, warns, err := Compile(`<Column><Row a-for="x in xs"><Text>{{x}}</Text></Row></Column>`, Options{})
+	_, warns, err := compile(`<Column><Row a-for="x in xs"><Text>{x}</Text></Row></Column>`, templatec.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,9 +220,9 @@ func TestWarnMissingKey(t *testing.T) {
 }
 
 func TestIDsStable(t *testing.T) {
-	src := `<Column><Text>{{ a }}</Text><Text>{{ b }}</Text></Column>`
-	p1, _, _ := Compile(src, Options{Component: "C"})
-	p2, _, _ := Compile(src, Options{Component: "C"})
+	src := `<Column><Text>{a}</Text><Text>{b}</Text></Column>`
+	p1, _, _ := compile(src, templatec.Options{Component: "C"})
+	p2, _, _ := compile(src, templatec.Options{Component: "C"})
 	b1, _ := json.Marshal(p1)
 	b2, _ := json.Marshal(p2)
 	if string(b1) != string(b2) {
@@ -256,15 +269,15 @@ func TestEntityDecoding(t *testing.T) {
 		"&lt;b&gt;": "<b>",
 	}
 	for in, want := range cases {
-		if got := decodeEntities(in); got != want {
-			t.Errorf("decodeEntities(%q) = %q, want %q", in, got, want)
+		if got := templatec.DecodeStaticText(in); got != want {
+			t.Errorf("DecodeStaticText(%q) = %q, want %q", in, got, want)
 		}
 	}
 
 	plan := compileOK(t, `<Column>
   <Text>A &amp; B &lt;x&gt; &#65; &#x1F600; &unknown; &nbsp;</Text>
   <TextInput placeholder="Tom &amp; Jerry" />
-  <Text>{{ '&amp;' }}</Text>
+  <Text>{'&amp;'}</Text>
 </Column>`)
 	kids := plan["root"].(map[string]any)["children"].([]any)
 	text := kids[0].(map[string]any)
@@ -294,17 +307,17 @@ func TestEntityDecoding(t *testing.T) {
 }
 
 func TestModelRejectsUnsupportedTag(t *testing.T) {
-	_, _, err := Compile(`<Column><Text a-model="state.x">t</Text></Column>`, Options{})
+	_, _, err := compile(`<Column><Text a-model="state.x">t</Text></Column>`, templatec.Options{})
 	if err == nil || !strings.Contains(err.Error(), "不支持 a-model") {
 		t.Fatalf("非绑定控件的 a-model 应拒绝: %v", err)
 	}
 }
 
 func TestModelEventConflict(t *testing.T) {
-	if _, _, err := Compile(`<Column><TextInput a-model="state.q" a-on:input="log" /></Column>`, Options{}); err == nil || !strings.Contains(err.Error(), "已占用") {
+	if _, _, err := compile(`<Column><TextInput a-model="state.q" a-on:input="log" /></Column>`, templatec.Options{}); err == nil || !strings.Contains(err.Error(), "已占用") {
 		t.Fatalf("a-model 与 a-on:input 冲突应拒绝: %v", err)
 	}
-	if _, _, err := Compile(`<Column><TextInput a-model="state.q" a-on:submit="send" /></Column>`, Options{}); err != nil {
+	if _, _, err := compile(`<Column><TextInput a-model="state.q" a-on:submit="send" /></Column>`, templatec.Options{}); err != nil {
 		t.Fatalf("a-model + submit 不应冲突: %v", err)
 	}
 }
@@ -321,25 +334,25 @@ func TestModelSplitNumber(t *testing.T) {
 
 // TestEventModifiersRejected:修饰符没有 native 语义,不能静默编译进 Plan。
 func TestEventModifiersRejected(t *testing.T) {
-	_, _, err := Compile(`<Column><Button a-on:click.stop="go">B</Button></Column>`, Options{})
+	_, _, err := compile(`<Column><Button a-on:click.stop="go">B</Button></Column>`, templatec.Options{})
 	if err == nil || !strings.Contains(err.Error(), "修饰符") {
 		t.Fatalf("事件修饰符应被拒绝: %v", err)
 	}
 }
 
 func TestDuplicateEventHandler(t *testing.T) {
-	_, _, err := Compile(`<Column><Button a-on:click="a" a-on:click="b">x</Button></Column>`, Options{})
+	_, _, err := compile(`<Column><Button a-on:click="a" a-on:click="b">x</Button></Column>`, templatec.Options{})
 	if err == nil || !strings.Contains(err.Error(), "重复的事件") {
 		t.Fatalf("重复 a-on 应拒绝: %v", err)
 	}
 }
 
 func TestSubmitOnlyTextInput(t *testing.T) {
-	_, _, err := Compile(`<Column><Button a-on:submit="go">B</Button></Column>`, Options{})
+	_, _, err := compile(`<Column><Button a-on:submit="go">B</Button></Column>`, templatec.Options{})
 	if err == nil || !strings.Contains(err.Error(), "submit") {
 		t.Fatalf("非 TextInput 的 submit 应拒绝: %v", err)
 	}
-	if _, _, err := Compile(`<Column><TextInput a-on:submit="go" /></Column>`, Options{}); err != nil {
+	if _, _, err := compile(`<Column><TextInput a-on:submit="go" /></Column>`, templatec.Options{}); err != nil {
 		t.Fatalf("TextInput submit 应通过: %v", err)
 	}
 }
@@ -351,14 +364,14 @@ func TestRejectInvalidHexColor(t *testing.T) {
 		`<Column><Text color="#ggg">t</Text></Column>`,
 		`<Column fill background="#12345"><Text>t</Text></Column>`,
 	} {
-		if _, _, err := Compile(src, Options{}); err == nil {
+		if _, _, err := compile(src, templatec.Options{}); err == nil {
 			t.Errorf("%q 应因非法颜色被拒绝", src)
 		}
 	}
-	if _, _, err := Compile(`<Column><Text color="#abc">t</Text></Column>`, Options{}); err != nil {
+	if _, _, err := compile(`<Column><Text color="#abc">t</Text></Column>`, templatec.Options{}); err != nil {
 		t.Fatalf("合法颜色应通过: %v", err)
 	}
-	if _, _, err := Compile(`<Column><Text color="gray">t</Text></Column>`, Options{}); err != nil {
+	if _, _, err := compile(`<Column><Text color="gray">t</Text></Column>`, templatec.Options{}); err != nil {
 		t.Fatalf("命名色应通过: %v", err)
 	}
 }
@@ -372,7 +385,7 @@ func TestComponentTagRejectsDirectives(t *testing.T) {
 		`<Sub a-class:on="x" />`: "EUITEMPLATE",
 	}
 	for tag, code := range cases {
-		_, _, err := Compile(`<Column>`+tag+`</Column>`, Options{})
+		_, _, err := compile(`<Column>`+tag+`</Column>`, templatec.Options{})
 		if err == nil {
 			t.Errorf("%s 应被拒绝", tag)
 			continue
@@ -381,18 +394,18 @@ func TestComponentTagRejectsDirectives(t *testing.T) {
 			t.Errorf("%s 应报 %s,得到 %v", tag, code, err)
 		}
 	}
-	if _, _, err := Compile(`<Column><Sub foo="1" /></Column>`, Options{}); err != nil {
+	if _, _, err := compile(`<Column><Sub foo="1" /></Column>`, templatec.Options{}); err != nil {
 		t.Fatalf("普通静态 prop 应通过: %v", err)
 	}
 }
 
 // TestKeyWithoutForRejected:a-key 必须与 a-for 搭配(否则会静默进 Plan 而无人消费)。
 func TestKeyWithoutForRejected(t *testing.T) {
-	_, _, err := Compile(`<Column><Text a-key="state.k">t</Text></Column>`, Options{})
+	_, _, err := compile(`<Column><Text a-key="state.k">t</Text></Column>`, templatec.Options{})
 	if err == nil || !strings.Contains(err.Error(), "a-key 只能") {
 		t.Fatalf("孤立 a-key 应拒绝: %v", err)
 	}
-	if _, _, err := Compile(`<Column><Row a-for="x in xs" a-key="x"><Text>t</Text></Row></Column>`, Options{}); err != nil {
+	if _, _, err := compile(`<Column><Row a-for="x in xs" a-key="x"><Text>t</Text></Row></Column>`, templatec.Options{}); err != nil {
 		t.Fatalf("a-for + a-key 应通过: %v", err)
 	}
 }
@@ -408,7 +421,7 @@ func TestMalformedNumberStaysString(t *testing.T) {
 
 // TestExprErrorUsesEUIEXPR:表达式错误保留自己的诊断码,而不是混进 EUITEMPLATE。
 func TestExprErrorUsesEUIEXPR(t *testing.T) {
-	_, _, err := Compile(`<Column><Text a-if="a + ">t</Text></Column>`, Options{})
+	_, _, err := compile(`<Column><Text a-if="a + ">t</Text></Column>`, templatec.Options{})
 	if err == nil {
 		t.Fatal("非法表达式应报错")
 	}
@@ -447,7 +460,7 @@ func TestPopoverPanes(t *testing.T) {
 		`<Column><Popover><Row><Text>锚点</Text></Row></Popover></Column>`,
 		`<Column><Popover><Row><Text>锚点</Text></Row><Column><Text>面板</Text></Column><Text>多余</Text></Popover></Column>`,
 	} {
-		if _, _, err := Compile(src, Options{}); err == nil {
+		if _, _, err := compile(src, templatec.Options{}); err == nil {
 			t.Fatalf("子节点数不对时应报错: %s", src)
 		} else if !strings.Contains(err.Error(), "Popover") {
 			t.Fatalf("应报告 Popover 子节点错误: %v", err)

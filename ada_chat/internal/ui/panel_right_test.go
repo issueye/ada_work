@@ -32,23 +32,19 @@ const panelPluginJSON = `{
   }
 }`
 
-const panelPluginAUI = `<meta>
-{ "name": "PanelDemo" }
-</meta>
-<template>
-  <Column fill gap="4" padding="10">
-    <Text a-bind:color="theme.fg">插件侧栏卡片</Text>
-  </Column>
-</template>
-<script lang="ts">
-export default {
+const panelPluginTSX = `export default {
   name: 'PanelDemo',
   setup(props, ctx) {
     const theme = ctx.theme() || {}
     return { theme }
   },
 }
-</script>
+
+export const template = (
+<Column fill gap="4" padding="10">
+    <Text a-bind:color={theme.fg}>插件侧栏卡片</Text>
+  </Column>
+)
 `
 
 // panelApp 造一个「有会话,但既没有任务计划、也定位不到机器人」的工作台,
@@ -66,7 +62,7 @@ func panelApp(t *testing.T) (*ui.UI, *mui.Tester) {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(panelPluginJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "PanelDemo.aui"), []byte(panelPluginAUI), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "PanelDemo.tsx"), []byte(panelPluginTSX), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

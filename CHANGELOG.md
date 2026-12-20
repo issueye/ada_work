@@ -7,6 +7,15 @@
 
 ## 未发布
 
+### 重构：ada_t 组件迁移到受限 TSX（路线 A）并移除 `.aui`
+
+- `ada_t` 新增 `internal/tsxc` 受限 TSX 前端：每个组件是标准 `.tsx`，`export const template = (JSX)` 是静态外观，`export const style`/`export const i18n` 可选，其余 TypeScript（`export default { name, setup, components }` 等）由 esbuild TSX loader 降级为 ESM。JSX 文本/插值/属性/`a-if`/`a-for`/`a-on:*`/`a-model`/`a-bind:*`/`a-class:*`/`a-prop:*` 经自有解析器静态降级为 `templatec.CompileInput` 的模板 token，继续复用同一份 RenderPlan、native 标签/属性白名单、受限表达式/动作 AST、分支循环归一化、稳定节点 id 与样式令牌；不是 React，不引入 npm/Node/虚拟 DOM/hooks。
+- 外观声明在进 esbuild 前按等长空白剥离，行列保持源文件坐标且只改 template/style/i18n 时脚本字节不变；HMR 保持「外观 data-only 保留实例状态、脚本变更重跑 setup」。模块名改为 `<File>.tsx.js`，manifest/预编译格式、运行时 surface/后端重放不变。
+- 删除 `internal/sfc` 旧切块器、HTML 模板词法器与 `.aui` 编译分支；`CompileFiles` 只接受 `.tsx` 入口，`CompileDir` 只把 `.tsx` 当组件并忽略旧文件，`DirSignature` 不再监听 `.aui`。样式/脚本/表达式诊断保留源文件行列，新增 TSX 结构/JSX/受限表达式/安全/重复声明等诊断测试。
+- 全仓 20 个 `.aui` 组件迁移为 `.tsx`：`ada_t` 示例（Counter/Chat/Sidebar/Bubble/Hello/Host）与内嵌 `Inspector`，`ada_chat/plugins/hello`，`ada_go` 的 11 个工具/界面插件 UI 及 `testdata/ui-plugin`。迁移前后 20 个组件的 RenderPlan、样式、i18n 与告警逐字节一致；迁移后的文件同时通过标准 esbuild TSX 语法解析。
+- `ada_t` Go 测试夹具改为 TSX（含新增 `internal/rt/tsx_test.go` 端到端/HMR 与 `internal/compile/tsx_test.go`）；`ada_chat`、`ada_go`、`ada_plugin`、`ada_go/testdata` 测试与插件示例同步。`ada_go/scripts/package.ps1` 的 UI 发布剥源码规则改剥离 `*.tsx`。
+- 文档：新增 `ada_t/docs/tsx.md`（完整契约、旧格式对应表与边界），重写 `ada_t/README.md`、`docs/cheatsheet.md`、`docs/plugins.md`、插件助手 `plugin-authoring` 的 TSX 参考（`references/aui.md` 更名为 `references/tsx.md`）、插件/打包/桌面 README；`ada_go/docs/ui-framework.md` 为历史 RFC，仅添加已被 native TSX 路线取代的说明。旧 `.aui` 仅保留在历史变更/ADR/审计记录与明确的「已移除」回归断言中。
+
 ### 移除：task-helper（agent 工具与桌面任务卡）
 
 - 桌面：从 `plugins.builtinIDs` 移除 `task-helper`，内置托盘/列表不再装载「任务进度」；删除宿主的 `task.go`、`host.task.get` 服务暴露与机器人右键菜单「查看 task 列表」，并清理插件分类/图标映射。内置 UI 插件由 11 个减为 10 个，`TestBuiltinPluginsActuallyLoad` 增加退役断言，不再保留针对该插件的宿主测试。

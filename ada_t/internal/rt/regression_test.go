@@ -23,7 +23,7 @@ func countEvents(n *widget.Node) int {
 
 // 两窗口同组件:任意一轮渲染后,两个窗口的 handler 都必须存活。
 func TestMultiWindowEvents(t *testing.T) {
-	pkg := mustCompile(t, "Counter.aui", map[string]string{"Counter.aui": counterAUI})
+	pkg := mustCompile(t, "Counter.tsx", map[string]string{"Counter.tsx": counterTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -66,7 +66,7 @@ func TestMultiWindowEvents(t *testing.T) {
 
 // 同一棵不变的树渲染两次应该得到完全相同的 JSON(handler id 跨帧稳定)。
 func TestRenderJSONStable(t *testing.T) {
-	pkg := mustCompile(t, "Counter.aui", map[string]string{"Counter.aui": counterAUI})
+	pkg := mustCompile(t, "Counter.tsx", map[string]string{"Counter.tsx": counterTSX})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -100,19 +100,21 @@ func minInt(a, b int) int {
 // 对象/数组字面量作为动态 props:不能因为每帧新身份而自激渲染。
 func TestLiteralPropDoesNotLoop(t *testing.T) {
 	files := map[string]string{
-		"P.aui": `
-<template><Column><Child a-prop:items="[1, 2, 3]" /></Column></template>
-<script lang="ts">
-import Child from './Child'
+		"P.tsx": `import Child from './Child'
 export default { name: 'P', components: { Child }, setup() { return {} } }
-</script>`,
-		"Child.aui": `
-<template><Column><Row a-for="x in props.items"><Text>{{ x }}</Text></Row></Column></template>
-<script lang="ts">
-export default { name: 'Child' }
-</script>`,
+
+export const template = (
+<Column><Child a-prop:items={[1, 2, 3]} /></Column>
+)
+`,
+		"Child.tsx": `export default { name: 'Child' }
+
+export const template = (
+<Column><Row a-for="x in props.items"><Text>{x}</Text></Row></Column>
+)
+`,
 	}
-	pkg := mustCompile(t, "P.aui", files)
+	pkg := mustCompile(t, "P.tsx", files)
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -136,20 +138,30 @@ export default { name: 'Child' }
 
 // 附加包(Inspector)先装载之后,主包首次热重载仍须成功。
 func TestHMRAfterAdditionalPackage(t *testing.T) {
-	const parentV1 = `<template><Column><Text>{{ v }}</Text><Child /></Column></template>
-<script lang="ts">
-import Child from './Child'
+	const parentV1 = `import Child from './Child'
 export default { name: 'P', components: { Child }, setup() { return { v: 1 } } }
-</script>`
-	const parentV2 = `<template><Column><Text>{{ v }}</Text><Child /></Column></template>
-<script lang="ts">
-import Child from './Child'
-export default { name: 'P', components: { Child }, setup() { return { v: 2 } } }
-</script>`
-	const child = `<template><Text>c</Text></template>`
-	const dummy = `<template><Column><Text>d</Text></Column></template>`
 
-	pkg1, err := compile.CompileFiles("P.aui", map[string]string{"P.aui": parentV1, "Child.aui": child}, compile.Options{Entry: "P"})
+export const template = (
+<Column><Text>{v}</Text><Child /></Column>
+)
+`
+	const parentV2 = `import Child from './Child'
+export default { name: 'P', components: { Child }, setup() { return { v: 2 } } }
+
+export const template = (
+<Column><Text>{v}</Text><Child /></Column>
+)
+`
+	const child = `export const template = (
+<Text>c</Text>
+)
+`
+	const dummy = `export const template = (
+<Column><Text>d</Text></Column>
+)
+`
+
+	pkg1, err := compile.CompileFiles("P.tsx", map[string]string{"P.tsx": parentV1, "Child.tsx": child}, compile.Options{Entry: "P"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,14 +174,14 @@ export default { name: 'P', components: { Child }, setup() { return { v: 2 } } }
 	if _, err := r.MountWindow("main", "P", nil); err != nil {
 		t.Fatal(err)
 	}
-	dpkg, err := compile.CompileFiles("D.aui", map[string]string{"D.aui": dummy}, compile.Options{Entry: "D"})
+	dpkg, err := compile.CompileFiles("D.tsx", map[string]string{"D.tsx": dummy}, compile.Options{Entry: "D"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := r.LoadAdditional(dpkg); err != nil {
 		t.Fatalf("LoadAdditional: %v", err)
 	}
-	pkg2, err := compile.CompileFiles("P.aui", map[string]string{"P.aui": parentV2, "Child.aui": child}, compile.Options{Entry: "P"})
+	pkg2, err := compile.CompileFiles("P.tsx", map[string]string{"P.tsx": parentV2, "Child.tsx": child}, compile.Options{Entry: "P"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,9 +194,7 @@ export default { name: 'P', components: { Child }, setup() { return { v: 2 } } }
 // 子组件 onMount 在渲染期修改父状态:渲染结束后必须补一轮,界面不能停在旧值。
 func TestRenderTimeStateChangeRepaints(t *testing.T) {
 	files := map[string]string{
-		"Host.aui": `<template><Column><Text>{{ state.ready ? 'ready' : 'wait' }}</Text><Child a-prop:onReady="markReady" /></Column></template>
-<script lang="ts">
-import Child from './Child'
+		"Host.tsx": `import Child from './Child'
 import { reactive } from 'ada:surface'
 export default {
   name: 'Host',
@@ -195,10 +205,12 @@ export default {
     return { state, markReady }
   },
 }
-</script>`,
-		"Child.aui": `<template><Text>child</Text></template>
-<script lang="ts">
-import { onMount } from 'ada:surface'
+
+export const template = (
+<Column><Text>{state.ready ? 'ready' : 'wait'}</Text><Child a-prop:onReady={markReady} /></Column>
+)
+`,
+		"Child.tsx": `import { onMount } from 'ada:surface'
 export default {
   name: 'Child',
   setup(props) {
@@ -206,9 +218,13 @@ export default {
     return {}
   },
 }
-</script>`,
+
+export const template = (
+<Text>child</Text>
+)
+`,
 	}
-	pkg := mustCompile(t, "Host.aui", files)
+	pkg := mustCompile(t, "Host.tsx", files)
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -226,15 +242,7 @@ export default {
 
 // watch 返回的 stop 必须真正解除依赖;setup 里创建的 watch 随实例清理。
 func TestWatchStop(t *testing.T) {
-	const aui = `<template>
-  <Column>
-    <Text>{{ state.n }} / {{ state.hits }}</Text>
-    <Button a-on:click="inc">Inc</Button>
-    <Button a-on:click="stopWatch">Stop</Button>
-  </Column>
-</template>
-<script lang="ts">
-import { reactive, watch } from 'ada:surface'
+	const aui = `import { reactive, watch } from 'ada:surface'
 export default {
   setup() {
     const state = reactive({ n: 0, hits: 0 })
@@ -244,8 +252,16 @@ export default {
     return { state, inc, stopWatch }
   },
 }
-</script>`
-	pkg := mustCompile(t, "W.aui", map[string]string{"W.aui": aui})
+
+export const template = (
+<Column>
+    <Text>{state.n} / {state.hits}</Text>
+    <Button a-on:click={inc}>Inc</Button>
+    <Button a-on:click={stopWatch}>Stop</Button>
+  </Column>
+)
+`
+	pkg := mustCompile(t, "W.tsx", map[string]string{"W.tsx": aui})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -277,17 +293,21 @@ export default {
 // 子组件 setup 失败:展示自己的错误卡片,而不是空 Column。
 func TestChildSetupErrorCard(t *testing.T) {
 	files := map[string]string{
-		"Host.aui": `<template><Column><Text>host</Text><Bad /></Column></template>
-<script lang="ts">
-import Bad from './Bad'
+		"Host.tsx": `import Bad from './Bad'
 export default { name: 'Host', components: { Bad }, setup() { return {} } }
-</script>`,
-		"Bad.aui": `<template><Column><Text>{{ state.msg }}</Text></Column></template>
-<script lang="ts">
-export default { name: 'Bad', setup() { throw new Error('子组件 setup 爆炸') } }
-</script>`,
+
+export const template = (
+<Column><Text>host</Text><Bad /></Column>
+)
+`,
+		"Bad.tsx": `export default { name: 'Bad', setup() { throw new Error('子组件 setup 爆炸') } }
+
+export const template = (
+<Column><Text>{state.msg}</Text></Column>
+)
+`,
 	}
-	pkg := mustCompile(t, "Host.aui", files)
+	pkg := mustCompile(t, "Host.tsx", files)
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {
@@ -310,9 +330,7 @@ export default { name: 'Bad', setup() { throw new Error('子组件 setup 爆炸'
 
 // 服务 panic 必须变成 JS 异常,而不是带崩进程。
 func TestServicePanicBecomesError(t *testing.T) {
-	const aui = `<template><Column><Text>{{ state.err }}</Text><Button a-on:click="boom">Boom</Button></Column></template>
-<script lang="ts">
-import { reactive } from 'ada:surface'
+	const aui = `import { reactive } from 'ada:surface'
 export default {
   setup(props, ctx) {
     const state = reactive({ err: '' })
@@ -322,8 +340,12 @@ export default {
     return { state, boom }
   },
 }
-</script>`
-	pkg := mustCompile(t, "Panic.aui", map[string]string{"Panic.aui": aui})
+
+export const template = (
+<Column><Text>{state.err}</Text><Button a-on:click={boom}>Boom</Button></Column>
+)
+`
+	pkg := mustCompile(t, "Panic.tsx", map[string]string{"Panic.tsx": aui})
 	b := headless.New()
 	r, err := rt.New(pkg, rt.Options{Logf: func(string, ...any) {}, OnTree: b.Apply})
 	if err != nil {

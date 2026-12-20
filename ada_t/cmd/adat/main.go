@@ -123,15 +123,16 @@ func usage() {
   adat plugin  verify <uiDir>        校验预编译 UI 产物(ui.manifest.json)
   adat version                    版本与 planVersion
 
-.aui 组件 = <template>(Ada 指令) + <script lang="ts">(esbuild 降级)
-         + <style scoped>(class→控件属性令牌) + <i18n>($t 查表) + <meta>
+.tsx 组件(路线 A) = export const template = JSX 外观(Ada 指令，静态降级到 RenderPlan)
+         + 其余 TypeScript setup(esbuild 降级)；可选 export const style/i18n
+         模板只接受受限 JSX/表达式，不是 React 运行时；详见 docs/tsx.md
 多组件目录加 -entry 指定入口组件(如 examples/chat -entry Chat)
 
 退出码:0 成功 · 1 编译/运行错误 · 2 用法错误
 `)
 }
 
-// compileFor 编译一个目录(入口 = 目录里唯一或名字匹配的 .aui)。
+// compileFor 编译一个目录(入口 = 目录里唯一或名字匹配的 .tsx)。
 func compileFor(dir, entry string) (*compile.Package, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
