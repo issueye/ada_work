@@ -21,13 +21,18 @@ func (fakeEnv) Snapshot() map[string]string { return nil }
 
 // fakeShell 记录最后一次命令并返回固定结果,用于验证 ada:shell.exec 的结构化返回值。
 type fakeShell struct {
-	cmd seamshell.Command
+	cmd     seamshell.Command
+	success bool // true 时退出码为 0;默认模拟非零退出(供结构化结果/失败状态用例)
 }
 
 func (f *fakeShell) Run(_ context.Context, cmd seamshell.Command) (seamshell.Result, error) {
 	f.cmd = cmd
+	exit := 3
+	if f.success {
+		exit = 0
+	}
 	return seamshell.Result{
-		Stdout: []byte("out"), Stderr: []byte("err"), ExitCode: 3,
+		Stdout: []byte("out"), Stderr: []byte("err"), ExitCode: exit,
 		Truncated: true, Duration: 5 * time.Millisecond,
 		Facts: seamshell.Facts{Enforced: true, Backend: "fake", Mode: "workspace-write"},
 	}, nil

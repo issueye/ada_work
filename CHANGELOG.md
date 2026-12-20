@@ -7,6 +7,15 @@
 
 ## 未发布
 
+### 修复：Agent 工具故障空转与 Token 膨胀（会话 #140）
+
+- 根因复盘：#140 一轮 184 次模型调用、285 次工具调用，累计输入 23,344,721（缓存 22,635,392）、输出 263,073，最终 `aborted`。工具只成功写了 2 次文件；`run_shell` 因 release preset 用 `cmd.exe /C` 且机器人 PATH 将含同名 `cmd.exe` 垫片的 nvm bin 前置，命令反复以 `0xC0000142` 退出；`read_file` 在 `limit<512` 时把正文预算扣成 1 字节，模型陷入 `offset=1` 重读与 89 次读文件/90 次搜索的空转，长推理随历史累加被重复发送。
+- `text-helper.read_file`：`limit` 低于 4 KiB 时抬到 4 KiB，正文预算 `limit-512` 始终能推进（旧实现返回 1 字节）；schema 明示下限。新增 `TestReadFileSmallLimitDoesNotCollapseToOneByte` 覆盖 1/80/100/140/220/300/400/511/512/1000 与连续第二页，保留原分页/UTF-8/32 KiB 上限。
+- `shell-local`（Windows）：`cmd`/`cmd.exe` 与 `powershell`/`powershell.exe` 裸名固定到 `%SystemRoot%` 系统路径，忽略 PATH 前置垫片；子进程用 `CREATE_NO_WINDOW|HideWindow`；受管环境补齐 `SYSTEMROOT/WINDIR/SYSTEMDRIVE/COMSPEC`；新增 PATH 假 `cmd.exe` 劫持回归、受管环境 PowerShell 实跑及无控制台父进程实跑用例。`shell-helper` 非零退出改为 `status=error`（保留 stdout/stderr/exitCode），界面不再把失败 shell 显示成绿勾。
+- 打包 preset：Windows release 的 `shell-helper`/`background-helper` 从 `cmd.exe /C` 统一为默认 PowerShell 参数 `-NoLogo -NoProfile -NonInteractive -Command`，与工具说明及模型命令语法一致。
+- `core/agent-loop` 本轮预算保护（默认值，可在 `agent-loop` 段配置，`RunOptions.MaxSteps/MaxTurnTokens/MaxRepeatedFailures` 单次覆盖；0 用默认、负数关闭）：`maxSteps=64`、`maxTurnTokens=4,000,000`（累计 input+output，含缓存命中与子代理用量）、`maxRepeatedFailures=3`（同一工具连续同类失败熔断，成功清零）。到限在下一次模型调用前/当前步工具结果落盘后以 `ELIMIT` 中止，保留真实已发生步骤与用量；新增 4 个 guard 回归（步数、Token 预算、重复失败熔断、成功清零不误熔断）。
+- 文档：更新 `docs/tool-text-helper.md`、`prompt-cache.md`、`tool-shell-helper.md`、`m4.5-agent-core.md`、`seam-api.md`、`subagent.md`；同步工具/桥接/agent-loop 测试与根变更记录。
+
 ### 重构：ada_t 组件迁移到受限 TSX（路线 A）并移除 `.aui`
 
 - `ada_t` 新增 `internal/tsxc` 受限 TSX 前端：每个组件是标准 `.tsx`，`export const template = (JSX)` 是静态外观，`export const style`/`export const i18n` 可选，其余 TypeScript（`export default { name, setup, components }` 等）由 esbuild TSX loader 降级为 ESM。JSX 文本/插值/属性/`a-if`/`a-for`/`a-on:*`/`a-model`/`a-bind:*`/`a-class:*`/`a-prop:*` 经自有解析器静态降级为 `templatec.CompileInput` 的模板 token，继续复用同一份 RenderPlan、native 标签/属性白名单、受限表达式/动作 AST、分支循环归一化、稳定节点 id 与样式令牌；不是 React，不引入 npm/Node/虚拟 DOM/hooks。

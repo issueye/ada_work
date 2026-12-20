@@ -31,6 +31,11 @@ const VIRTUAL_ROOTS = ["/workspace", "/tmp", "/host", "/plugin"]
 // search_files 每条命中只保留片段。
 const READ_DEFAULT_BYTES = 32 << 10
 const READ_MAX_BYTES = 32 << 10
+// limit 是「整份返回(正文+分页提示)」的预算;分页提示固定预留 512 字节。
+// 若允许模型传 80/100/300 之类的小 limit,正文预算会退化成 1 字节,看起来像
+// 分页器坏掉并诱发模型反复用 offset=1 重读(真实会话 #140 的放大因素之一)。
+// 因此小于 4 KiB 的值一律抬到 4 KiB,保证每次都能推进至少 3.5 KiB 正文。
+const READ_MIN_BYTES = 4 << 10
 // 分页提示自己也要占字节:给正文少留一点,保证「正文 + 提示」不超过 limit,
 // 不会紧接着被 policy/tool-result-cap 再截一刀。
 const READ_NOTE_RESERVE = 512
@@ -164,14 +169,14 @@ export function apply(ctx: Ctx): void {
         properties: {
           path: { type: "string", description: "相对 /workspace 的路径、虚拟路径,或宿主绝对路径(如 E:/codes/x;工作区外仅完全权限可读)" },
           offset: { type: "integer", description: "从第几个字节开始读(缺省 0;大文件分页用)" },
-          limit: { type: "integer", description: "本次最多读多少字节(缺省 32768,上限 32768)" },
+          limit: { type: "integer", description: "本次最多读多少字节(缺省 32768,上限 32768;小于 4096 按 4096 处理)" },
         },
       },
     },
     (args: any) => {
       const path = asPath(args?.path)
       const offset = nonNegInt(args?.offset)
-      const limit = clampLimit(args?.limit, READ_DEFAULT_BYTES, READ_MAX_BYTES)
+      const limit = Math.max(READ_MIN_BYTES, clampLimit(args?.limit, READ_DEFAULT_BYTES, READ_MAX_BYTES))
       try {
         const content = read(path)
         const total = utf8Len(content)

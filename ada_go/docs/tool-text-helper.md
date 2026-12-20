@@ -36,7 +36,7 @@ examples/text-ts/
 
 | 工具 | 行为 | 加固点 |
 |---|---|---|
-| `read_file` | 读取文本;`offset`/`limit`(字节,缺省/上限 32 KiB)分页读大文件 | 只读;`path` 只做词法归一(含宿主绝对路径 → `/host`),越界/权限由 fs 实现与策略判定 |
+| `read_file` | 读取文本;`offset`/`limit`(字节,缺省/上限 32 KiB,小于 4 KiB 的 `limit` 抬到 4 KiB)分页读大文件 | 只读;`path` 只做词法归一(含宿主绝对路径 → `/host`),越界/权限由 fs 实现与策略判定 |
 | `write_file` | 原子写入(自动建目录) | 回执带 UTF-8 字节数 |
 | `edit_file` | 精确替换(read-before-edit) | `old` 必填校验 |
 | `search_files` | 搜索文本,返回 `path:line: text`;每条命中只给命中位置附近 240 字 | `limit` 缺省 200、上限 1000;整份结果 32 KiB 封顶 |
@@ -101,5 +101,8 @@ go run ./cmd/ada agent --preset examples/agent/agent.preset.json -message "读�
 4. **搜索/列目录返回 JSON**,脚本再格式化;`limit` 已夹到 200/1000,`list_dir` 会多取一条判断是否截断并追加提示,不会把整棵树拉进上下文。
 5. **`read_file` 单次最多 32 KiB**:继续读用返回提示里的 `offset`;`fs` 的单文件
    上限仍是 1 MiB,超过的部分分页也读不到。
+   `limit` 下限是 4 KiB:分页提示自身预留 512 字节,早期实现会把小 `limit` 扣成
+   1 字节正文,模型因此误以为分页损坏并反复以 `offset=1` 重读;现在小值会被抬到
+   4 KiB,正文预算 `limit-512` 始终有足够内容推进到下一页。
 6. **无 SDK 类型**:`ctx.tool`/`ada:fs` 类型仍由插件自己声明;后续接 `@ada/sdk` 时再替换。
 7. **生产需挂 fs-sandbox/caps**:示例只挂 fs-local。

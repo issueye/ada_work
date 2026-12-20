@@ -10,6 +10,9 @@ import (
 // wrapBatch 在 POSIX 上无需处理:程序按原样交给 exec。
 func wrapBatch(program string, args []string) (string, []string) { return program, args }
 
+// canonicalProgram 在非 Windows 上不改写程序名。
+func canonicalProgram(program string) string { return program }
+
 // configure 让子进程进入独立进程组,便于超时时杀掉整棵树。
 func configure(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

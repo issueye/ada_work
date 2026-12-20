@@ -390,8 +390,11 @@ try {
     $disableWorkspace = @($ids | Where-Object { $_ -notin $workspaceAllow })
 
     if ($goosValue -eq "windows") {
-        $shellProgram = "cmd.exe"
-        $shellArgs = @("/C")
+        # 与 shell-helper 的默认 Windows shell 及工具说明保持一致:模型按 PowerShell
+        # 语法写命令;cmd.exe /C 会把这些命令当外部程序名而全部失败。shell-local 会把
+        # 裸 powershell.exe 固定到 %SystemRoot% 下的系统 PowerShell,不会被 PATH 垫片劫持。
+        $shellProgram = "powershell.exe"
+        $shellArgs = @("-NoLogo", "-NoProfile", "-NonInteractive", "-Command")
     } else {
         $shellProgram = "/bin/sh"
         $shellArgs = @("-c")
@@ -427,7 +430,9 @@ try {
     )
 
     $agentPatch = [ordered]@{
-        "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools }
+        # 本轮防空转预算显式写进发布 preset(与 agent-loop 默认值一致):64 次模型调用、
+        # 累计 4M input+output、同工具连续 3 次同类失败熔断;RPC 会话可按需覆盖该 preset。
+        "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; maxSteps = 64; maxTurnTokens = 4000000; maxRepeatedFailures = 3 }
         # tool-helper:隐藏工具做成索引随请求注入(与上面的清单同一份,别只改一边)。
         "tool-helper" = @{ autoInject = $true; exposeAll = $false; expose = $exposeTools }
         "llm-replay" = [ordered]@{
@@ -486,7 +491,7 @@ try {
         plugins = @("../plugins")
         disable = $disableWorkspace
         patch = [ordered]@{
-            "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools }
+            "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; maxSteps = 64; maxTurnTokens = 4000000; maxRepeatedFailures = 3 }
             "tool-helper" = @{ autoInject = $true; exposeAll = $false; expose = $exposeTools }
             "llm-replay" = [ordered]@{
                 path = "data/workspace-replay.jsonl"; models = $replayModels; defaultModel = "replay"
@@ -577,7 +582,7 @@ try {
         $realPatch = [ordered]@{}
         foreach ($key in $agentPatch.Keys) { $realPatch[$key] = $agentPatch[$key] }
         $realPatch.Remove("llm-replay")
-        $realPatch["agent-loop"] = @{ model = $LLMModel; toolsCompact = $true; toolsExpose = $exposeTools }
+        $realPatch["agent-loop"] = @{ model = $LLMModel; toolsCompact = $true; toolsExpose = $exposeTools; maxSteps = 64; maxTurnTokens = 4000000; maxRepeatedFailures = 3 }
         $realPatch["llm-openai"] = @{ endpoint = $LLMEndpoint; model = $LLMModel; apiKeyEnv = "ADA_LLM_API_KEY"; maxTokens = 512 }
         # 会话回顾只在真实模型上默认开启:回放 preset 的演示脚本是定长响应,
         # 回顾多出来的那次模型调用会把演示打乱;默认值留在插件里,这里是显式选择。

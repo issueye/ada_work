@@ -168,7 +168,9 @@ type ScopedRunner interface {
 
 1. **工具范围**：`RunScoped` 在运行时把 `opts.Tools` 放进 ctx（`tools.WithScope`）；`Registry.List/Invoke` 都按它过滤，`Deny` 优先。越权返回 `StatusDenied`，**不执行 handler**。范围只作用于这次运行，不改全局 `Restrict`。
 2. **系统提示**：`PromptSuffix` 作为 `prompts.AssembleInput.Extra` 里的一条 section（Order 1000+），仍受 `promptBudget` 裁剪。
-3. **步数**：不设上限；由模型停止、工具 `Terminate`、ctx 取消/超时或上下文预算结束。
+3. **步数/累计成本**：沿用父 `agent-loop` 的本轮预算保护（默认最多 64 步、累计 4,000,000
+   Token、同工具连续 3 次同类失败熔断），子代理可用 `RunOptions` 的 `MaxSteps`、
+   `MaxTurnTokens`、`MaxRepeatedFailures` 覆盖；超限以 `ELIMIT` 返回，父调用方映射为失败摘要而不是空转。
 4. **归因**：若 `sess.Meta().Agent != ""`，`CallInfo.Origin = "subagent:" + Agent`，否则 `model`；`session.事件.Source` 仍为 `core/agent-loop`（子会话自己就是事实来源）。
 5. **审批**：若 `sess.Meta().Parent != ""`，子代理的工具调用把「UI 会话」设为父会话 id，详见 §8.3。
 
@@ -246,7 +248,8 @@ JSON 增量字段，旧 jsonl 读取不受影响；`session-jsonl`/`session-memo
 
 - 累加 `tools.Result.Usage` 到 `TurnResult.Usage`（缓存命中率/上下文占用按整轮算，子代理算进父轮）。
 - `ToolResult` 仍按调用顺序写；子代理的执行发生在 `tool/call` 之后、`tool/result` 之前。
-- 无步数上限的现状保留（RunOptions 才设上限），避免改变老预设行为。
+- 子代理不再独立于预算之外：继承 `agent-loop` 默认保护，避免父代理给一个坏 shell 的子任务
+  无限重试；需要更长/更短的子任务按档案在 `RunOptions` 设置。
 
 ### 3.4 工具 `subagent`（`plugins/tool/subagent-helper`）
 
@@ -356,7 +359,8 @@ tool/result {status, summary, usage, details.childSessionId}
 | 子会话数/父轮 | 不额外限制（并发受 maxConcurrent） | — | 由父步内工具数决定 |
 | 子代理用量 | 计入父 `TurnResult.Usage` | agent-loop 累加 | 只记账，不阻断；配额策略后续接 |
 
-**步数不设上限**：子代理的循环和父一致，由模型停止、ctx 取消/超时或上下文预算结束；
+**步数受本轮预算保护**：子代理的循环和父一致，默认上限 64 步 / 累计 4,000,000 Token /
+同工具连续 3 次同类失败；超限以 `ELIMIT` 中止并由父端保留进展，仍可由 ctx 取消/超时提前结束；
 
 
 **上下文**：

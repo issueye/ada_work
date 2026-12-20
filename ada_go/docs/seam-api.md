@@ -665,9 +665,12 @@ tools ──（List 提供 schema）
 
 ```go
 type RunOptions struct {
-    Model        string      // 覆盖 preset 默认模型
-    PromptSuffix string      // 追加到系统提示(走 prompts 的 Extra,仍受预算裁剪)
-    Tools        tools.Scope // 逐轮工具范围(空 Allow = 父可见集合,Deny 优先)
+    Model               string      // 覆盖 preset 默认模型
+    PromptSuffix        string      // 追加到系统提示(走 prompts 的 Extra,仍受预算裁剪)
+    Tools               tools.Scope // 逐轮工具范围(空 Allow = 父可见集合,Deny 优先)
+    MaxSteps            int         // 本轮模型调用上限;0 用默认 64,负数关闭
+    MaxTurnTokens       int         // 本轮累计 input+output Token 上限;0 用默认 4,000,000,负数关闭
+    MaxRepeatedFailures int         // 同一工具连续同类失败熔断阈值;0 用默认 3,负数关闭
 }
 
 type ScopedRunner interface {
@@ -687,7 +690,8 @@ type ImageRunner interface {
 2. `PromptSuffix` 走 `prompts.AssembleInput.Extra`，不修改全局 section。
 3. `sess.Meta().Agent != ""` 时，`tool/call` 的 `Origin` 标为 `subagent:<agent>`；`Meta().Parent != ""` 时审批归属父会话（`approval.Request.Details.sessionId/agent`）。
 4. `tools.Result.Usage` 计入本轮 `TurnResult.Usage`（子代理成本按父轮汇总）。
-5. 未实现 `RunScoped` 的后端在需要时返回 `EUNIMPLEMENTED`，调用方不得静默降级。
+5. 步数/累计 Token/重复失败预算在本轮模型调用前检查，超限以 `ELIMIT` 中止并保留已完成步骤与用量；`RunOptions` 非零值只覆盖这一次运行，不影响其它会话。
+6. 未实现 `RunScoped` 的后端在需要时返回 `EUNIMPLEMENTED`，调用方不得静默降级。
 
 ---
 

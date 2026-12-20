@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
@@ -22,7 +23,7 @@ func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount(t, app, tools.Plugin())
 	mount(t, app, seamshell.Plugin())
-	fake := &fakeShell{}
+	fake := &fakeShell{success: true}
 	mount(t, app, kernel.Func("fake-shell", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
 		chain, err := kernel.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
@@ -100,6 +101,21 @@ func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
 	if got := fake.cmd.Args[len(fake.cmd.Args)-1]; got != "echo hi" {
 		t.Fatalf("title 不应改变真正执行的 command, got %q", got)
 	}
+	// 非零退出必须是失败状态:正文保留 stdout/stderr/[exit N],界面不再显示绿勾。
+	fake.success = false
+	bad, err := reg.Invoke(context.Background(), tools.CallInfo{
+		Name: "run_shell", Args: json.RawMessage(`{"command":"exit 3","title":"模拟失败"}`),
+	})
+	if err != nil || bad.Status != tools.StatusError || len(bad.Content) != 1 || !strings.Contains(bad.Content[0].Text, "[exit 3]") {
+		t.Fatalf("非零退出应返回 StatusError 且保留退出码: %+v err=%v", bad, err)
+	}
+	var details struct {
+		ExitCode int `json:"exitCode"`
+	}
+	if json.Unmarshal(bad.Details, &details) != nil || details.ExitCode != 3 {
+		t.Fatalf("失败结果仍应带结构化 exitCode=3: %s", bad.Details)
+	}
+	fake.success = true
 
 	// title 必传:空字符串、空白或缺失都不能启动命令。
 	before := fake.cmd

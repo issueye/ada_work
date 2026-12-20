@@ -447,7 +447,7 @@ type managedEnv struct {
 	names  map[string]bool
 }
 
-var defaultEnvNames = []string{"PATH", "PATHEXT", "SYSTEMROOT", "HOME", "TEMP", "TMP", "TMPDIR", "USERPROFILE", "LANG", "LC_ALL"}
+var defaultEnvNames = []string{"PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "HOME", "TEMP", "TMP", "TMPDIR", "USERPROFILE", "LANG", "LC_ALL"}
 
 // envNameCanonical 返回用于比较的环境变量名。
 //
@@ -495,15 +495,42 @@ func (e *managedEnv) ensureWindowsDefaults() {
 	if runtime.GOOS != "windows" {
 		return
 	}
-	if strings.TrimSpace(e.values["PATH"]) == "" {
-		root := strings.TrimSpace(e.values["SYSTEMROOT"])
-		if root == "" {
-			// os.Getenv 在 Windows 上走 GetEnvironmentVariable,不区分大小写。
-			root = strings.TrimSpace(os.Getenv("SystemRoot"))
-		}
-		if root == "" {
+	root := strings.TrimSpace(e.values["SYSTEMROOT"])
+	if root == "" {
+		// os.Getenv 在 Windows 上走 GetEnvironmentVariable,不区分大小写。
+		root = strings.TrimSpace(os.Getenv("SystemRoot"))
+	}
+	if root == "" {
+		root = strings.TrimSpace(e.values["WINDIR"])
+	}
+	if root == "" {
+		if drive := strings.TrimSpace(e.values["SYSTEMDRIVE"]); drive != "" {
+			root = drive + `\Windows`
+		} else {
 			root = `C:\Windows`
 		}
+	}
+	// SystemRoot/WINDIR/SystemDrive/ComSpec 是 Windows 加载 DLL、cmd.exe 与批处理
+	// 初始化的基础环境。桌面机器人可能从裁剪过环境的启动器继承不到它们,而 PATH
+	// 单独补系统目录不足以让系统 shell 可靠启动;这些值都是非敏感的系统路径。
+	if strings.TrimSpace(e.values["SYSTEMROOT"]) == "" {
+		e.values["SYSTEMROOT"] = root
+		e.names["SYSTEMROOT"] = true
+	}
+	if strings.TrimSpace(e.values["WINDIR"]) == "" {
+		e.values["WINDIR"] = root
+		e.names["WINDIR"] = true
+	}
+	if strings.TrimSpace(e.values["SYSTEMDRIVE"]) == "" {
+		if drive := filepath.VolumeName(root); drive != "" {
+			e.values["SYSTEMDRIVE"] = drive
+			e.names["SYSTEMDRIVE"] = true
+		}
+	}
+	// ComSpec 指向真实系统 cmd,避免 PATH 前置目录里的同名 shim 被批处理包装误用。
+	e.values["COMSPEC"] = filepath.Join(root, "System32", "cmd.exe")
+	e.names["COMSPEC"] = true
+	if strings.TrimSpace(e.values["PATH"]) == "" {
 		e.values["PATH"] = strings.Join([]string{
 			filepath.Join(root, "System32"),
 			root,

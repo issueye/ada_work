@@ -27,8 +27,12 @@ import (
 // PluginName 是插件 id。
 const PluginName = "agent-loop"
 
-// DefaultMaxParallelTools 是同一步内并行工具的上限。
-const DefaultMaxParallelTools = 4
+const (
+	DefaultMaxParallelTools    = 4         // 同一步内并行工具上限
+	DefaultMaxSteps            = 64        // 单轮模型调用上限;无上限时工具故障可重试上百轮
+	DefaultMaxTurnTokens       = 4_000_000 // 单轮累计 input+output(含缓存命中与子代理用量)
+	DefaultMaxRepeatedFailures = 3         // 同一工具连续同类失败熔断阈值
+)
 
 type config struct {
 	Model         string `json:"model,omitempty"`
@@ -36,6 +40,10 @@ type config struct {
 	PromptBudget  int    `json:"promptBudget,omitempty"`
 	ContextBudget int    `json:"contextBudget,omitempty"`
 	MaxParallel   int    `json:"maxParallelTools,omitempty"`
+	// 本轮预算保护:0 用默认值(64 / 4,000,000 / 3),负数关闭;RunOptions 可逐次覆盖。
+	MaxSteps            int `json:"maxSteps,omitempty"`
+	MaxTurnTokens       int `json:"maxTurnTokens,omitempty"`
+	MaxRepeatedFailures int `json:"maxRepeatedFailures,omitempty"`
 	// Compact 为 true 时只把 ToolsExpose 里的工具直接写进请求的 tools 列表;
 	// 其余工具不进 schema,模型按「工具索引」用 tool_find / tool_exec 访问。
 	// 它是**策略**:由 preset 决定(工具多时省上下文),工具本身的能力不受影响,
@@ -46,6 +54,89 @@ type config struct {
 	// tool_find / tool_exec 会被自动补上(注册表里有才补):它们是访问隐藏工具的唯一
 	// 入口,漏配等于把工具全部锁死,这一条不能交给数据层「记得写对」。
 	ToolsExpose []string `json:"toolsExpose,omitempty"`
+}
+
+func effectiveLimit(configured, override, fallback int) int {
+	v := configured
+	if override != 0 {
+		v = override
+	}
+	if v == 0 {
+		v = fallback
+	}
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
+type failureStreak struct {
+	signature string
+	count     int
+}
+
+type guardTrip struct {
+	tool   string
+	count  int
+	status tools.Status
+}
+
+type turnGuard struct {
+	maxSteps, maxTurnTokens, maxFailures int
+	failures                             map[string]failureStreak
+	tripped                              *guardTrip
+}
+
+func (g *turnGuard) checkBeforeCall(step int, res TurnResult) error {
+	if g.maxSteps > 0 && step > g.maxSteps {
+		return seamerr.New(seamerr.ErrLimit, PluginName, fmt.Sprintf("本轮已达到模型调用上限 maxSteps=%d，已中止以避免空转；请检查进展后发送新消息继续", g.maxSteps), false)
+	}
+	used := res.Usage.InputTokens + res.Usage.OutputTokens
+	if g.maxTurnTokens > 0 && used >= g.maxTurnTokens {
+		return seamerr.New(seamerr.ErrLimit, PluginName,
+			fmt.Sprintf("本轮累计 Token 已达上限 maxTurnTokens=%d(输入 %d + 输出 %d)，已中止以避免继续消耗；请压缩范围后发送新消息继续", g.maxTurnTokens, res.Usage.InputTokens, res.Usage.OutputTokens), false)
+	}
+	return nil
+}
+
+func failureSignature(tr tools.Result) (string, bool) {
+	if tr.Status == tools.StatusOK || tr.Status == "" {
+		return "", false
+	}
+	var parts []string
+	for _, b := range tr.Content {
+		if b.Kind == llm.BlockText {
+			parts = append(parts, b.Text)
+		}
+	}
+	runes := []rune(strings.Join(parts, "\n"))
+	runes = runes[:min(len(runes), 512)]
+	return string(tr.Status) + "\x00" + string(runes), true
+}
+
+func (g *turnGuard) observe(name string, tr tools.Result) {
+	if g.maxFailures <= 0 {
+		return
+	}
+	sig, failed := failureSignature(tr)
+	if !failed {
+		delete(g.failures, name)
+		return
+	}
+	prev := g.failures[name]
+	count := 1
+	if prev.signature == sig {
+		count = prev.count + 1
+	}
+	g.failures[name] = failureStreak{signature: sig, count: count}
+	if count >= g.maxFailures && g.tripped == nil {
+		g.tripped = &guardTrip{tool: name, count: count, status: tr.Status}
+	}
+}
+
+func (g *turnGuard) tripError() error {
+	t := g.tripped
+	return seamerr.New(seamerr.ErrLimit, PluginName, fmt.Sprintf("工具 %s 连续 %d 次同类失败(最近状态 %s)，已熔断本轮以避免继续消耗 Token；请检查该工具所需的环境/参数，不要原样重试", t.tool, t.count, t.status), false)
 }
 
 // Agent 是对外服务值:创建会话并跑一轮。
@@ -212,10 +303,18 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	}
 
 	res := TurnResult{TurnID: turn.ID, Model: model.ID, ContextWindow: model.ContextWindow}
-	// 不设步数上限:由模型「不再调用工具」、工具返回 Terminate、上下文取消/报错等
-	// 自然结束。调用方必须通过 ctx 超时或取消承担兜底责任。
+	// 正常结束仍由模型停止调用工具、工具 Terminate、ctx 取消/报错或上下文预算负责;
+	// 本轮预算保护只兜底故障/死循环:每步模型调用前检查步数与累计 Token,同工具连续
+	// 同类失败则在当前步工具结果落盘后熔断。所有检查都在真实调用发生前生效。
+	guard := &turnGuard{failures: map[string]failureStreak{}}
+	guard.maxSteps = effectiveLimit(a.conf.MaxSteps, opts.MaxSteps, DefaultMaxSteps)
+	guard.maxTurnTokens = effectiveLimit(a.conf.MaxTurnTokens, opts.MaxTurnTokens, DefaultMaxTurnTokens)
+	guard.maxFailures = effectiveLimit(a.conf.MaxRepeatedFailures, opts.MaxRepeatedFailures, DefaultMaxRepeatedFailures)
 	for step := 1; ; step++ {
 		if err := ctx.Err(); err != nil {
+			return a.abort(ctx, sess, turn, res, userText, err)
+		}
+		if err := guard.checkBeforeCall(step, res); err != nil {
 			return a.abort(ctx, sess, turn, res, userText, err)
 		}
 		res.Steps = step
@@ -328,7 +427,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		}
 
 		terminate := false
-		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res)
+		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res, guard)
 		if err != nil {
 			return TurnResult{}, err
 		}
@@ -342,6 +441,9 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		if terminate {
 			return a.finish(ctx, sess, turn, res, userText)
 		}
+		if guard.tripped != nil {
+			return a.abort(ctx, sess, turn, res, userText, guard.tripError())
+		}
 	}
 }
 
@@ -354,7 +456,7 @@ type toolOutcome struct {
 // runTools 先按调用顺序写 tool/call,再并发执行,最后仍按调用顺序写 tool/result。
 //
 // 事件顺序固定,模型看到的结果顺序与 tool_calls 顺序一致;并发只发生在执行阶段。
-func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult) (int, bool, error) {
+func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult, guard *turnGuard) (int, bool, error) {
 	infos := make([]tools.CallInfo, len(calls))
 	origin := originOf(sess)
 	for i, call := range calls {
@@ -395,6 +497,7 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		if outcomes[i].err != nil {
 			tr = tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: outcomes[i].err.Error()}}}
 		}
+		guard.observe(outcomes[i].call.Name, tr)
 		if tr.Terminate {
 			terminate = true
 		}

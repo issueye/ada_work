@@ -3,6 +3,7 @@ package shelllocal
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -52,6 +53,16 @@ func TestManagedEnvWindowsPathFallback(t *testing.T) {
 	}
 	if _, ok := env.Get("PATHEXT"); !ok {
 		t.Fatalf("PATHEXT 缺失时应补默认扩展名")
+	}
+	// 只有 PATH 不够:没有控制台/被裁剪环境的机器人进程还要补系统根与真实 cmd。
+	for _, name := range []string{"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE"} {
+		if v, ok := env.Get(name); !ok || strings.TrimSpace(v) == "" {
+			t.Fatalf("%s 缺失时应补系统默认值,实际 %q ok=%v", name, v, ok)
+		}
+	}
+	comspec, ok := env.Get("COMSPEC")
+	if !ok || !strings.EqualFold(filepath.Base(comspec), "cmd.exe") || !strings.Contains(strings.ToLower(comspec), `\system32\`) {
+		t.Fatalf("COMSPEC 应指向真实系统 cmd.exe,实际 %q", comspec)
 	}
 }
 

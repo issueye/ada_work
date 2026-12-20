@@ -19,6 +19,8 @@ Go 版本已删除:插件目录只保留 `plugin.json` 与 `plugin.ts`,由 esbui
 `program`/`args`。Windows 优先使用系统自带的 `powershell.exe`：固定加上
 `-NoLogo -NoProfile -NonInteractive -Command`，不加载用户配置、不等待交互输入；其他平台用
 `/bin/sh -c`。
+发布脚本在 Windows 也使用同一组 PowerShell 参数;早期 release preset 覆盖为 `cmd.exe /C`,
+与工具说明不一致(模型按 PowerShell 语法写的命令在 cmd 下必然失败),现已统一。
 命令形态是 `program + args + command`,例如 Windows 上实际执行:
 
 ```text
@@ -65,8 +67,9 @@ powershell.exe -NoLogo -NoProfile -NonInteractive -Command echo probe-ok
 ## 结果与事件
 
 工具结果包含 stdout、stderr、退出码与截断提示;`Details` 字段带 program、dir、exitCode、
-耗时、`enforced`(是否 OS 级隔离)与 sandbox mode。非零退出码仍返回 `StatusOK`,让模型自己判断,
-真正的执行错误(拒绝/找不到目录/超时)返回 `StatusError`。
+耗时、`enforced`(是否 OS 级隔离)与 sandbox mode。退出码为 0 返回 `StatusOK`;非零退出码
+返回 `StatusError`(正文仍保留 stdout/stderr/`[exit N]`,让模型与界面都能识别失败,而不是把
+起不来的 shell 绿勾成「已完成」)。真正的执行错误(拒绝/找不到目录/超时)也返回 `StatusError`。
 
 桌面宿主经自研 RPC 收到工具过程（`control.Update` 的 `tool/call` / `tool/result`）；
 `ada rpc` 把 `tools/pre-execute` / `tools/result` 作为控制层事件转发：
@@ -98,7 +101,15 @@ ada_chat 按 `turn` + `toolCallId` 更新对话里的工具卡片;卡片默认�
   U+FFFD。现在 `Run`/`Stream` 的结果在返回前做一次转码:合法 UTF-8 原样通过(git / node /
   配了 `PYTHONUTF8` 的 python 走这条),不合法才按代码页解码(RPC 与 OEM 都试,取可疑字符更少的
   那一份,实现在 `shell-local/text_windows.go`,用 syscall 调 `MultiByteToWideChar`,不新增依赖)。
-  不做「让子进程输出 UTF-8」:控制台代码页是进程级状态,GUI 起的 agent 没有控制台,`chcp` 设不上。
+ 不做「让子进程输出 UTF-8」:控制台代码页是进程级状态,GUI 起的 agent 没有控制台,`chcp` 设不上。
+
+- **Windows 系统 shell 不按 PATH 猜测**:`shell-local` 把 `cmd`/`cmd.exe` 固定到
+  `%SystemRoot%\System32\cmd.exe`,把 `powershell`/`powershell.exe` 固定到
+  `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`(显式带路径的 program 原样使用)。
+  否则用户环境把 nvm 等工具的 `bin` 目录前置后,同名 `cmd.exe` 兼容垫片会被当成系统 shell,
+  在裁剪过的环境中可能以 `0xC0000142` 退出。子进程另用 `CREATE_NO_WINDOW` 启动,桌面机器人
+  由 `CREATE_NO_WINDOW` 拉起时不再尝试分配控制台;受管环境补齐 `SYSTEMROOT`/`WINDIR`/
+  `COMSPEC`/`SYSTEMDRIVE` 系统默认值。
 
 > 注意:`shell-helper` 把 `program`/`args` 直接交给 shell 实现,**不会设置 `Command.Shell=true`**。
 > 因此 `shell-guard.allowShell` 对 `run_shell` 不构成门禁;真正的 workspace-write 放行由

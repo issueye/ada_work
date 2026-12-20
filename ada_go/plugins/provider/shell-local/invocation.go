@@ -49,7 +49,7 @@ func (s *Shell) prepare(ctx context.Context, cmd seamshell.Command) (invocation,
 		return invocation{}, err
 	}
 
-	program := cmd.Program
+	program := canonicalProgram(cmd.Program)
 	args := append([]string(nil), cmd.Args...)
 	if cmd.Shell {
 		if !s.allowShell {
@@ -59,7 +59,7 @@ func (s *Shell) prepare(ctx context.Context, cmd seamshell.Command) (invocation,
 			return invocation{}, seamshell.Invalid("shell-local: ShellProgram 未配置")
 		}
 		line := strings.Join(append([]string{cmd.Program}, cmd.Args...), " ")
-		program = s.shellProgram
+		program = canonicalProgram(s.shellProgram)
 		args = append(append([]string(nil), cmd.ShellArgs...), line)
 	} else {
 		program, args = wrapBatch(program, args)
