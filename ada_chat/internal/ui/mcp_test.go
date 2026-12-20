@@ -42,7 +42,7 @@ func mcpApp(t *testing.T) (*app.App, string) {
 // 插件页组件挂载后要等首帧把服务器与新增表单渲染出来。
 func openMCPDialog(t *testing.T, tt *mui.Tester) {
 	t.Helper()
-	openPluginFromTray(t, tt, "mcp-client")
+	openPluginFromTray(t, tt, "MCP 服务")
 	waitText(t, tt, "新增服务器")
 }
 

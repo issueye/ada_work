@@ -164,7 +164,28 @@ func (u *UI) memoryRow(c *mui.Context, tk *theme.Tokens, rec memory.Record) {
 				u.memDeleteUp = true
 			}
 		})
-		mui.Text(c, rec.Text).FontSize(fontBody).LineHeight(1.6).TextColor(tk.Text)
+		body := mui.Text(c, rec.Text).FontSize(fontBody).LineHeight(1.6).TextColor(tk.Text)
+		// 长记录先显示约四行摘要，卡片高度可预测、列表可扫读；原文完整保留在
+		// 同一节点的语义里，需要时可逐条展开/收起，不删除也不改写记忆。
+		long := len([]rune(rec.Text)) > 180 || strings.Count(rec.Text, "\n") >= 5
+		expanded := u.memExpanded[rec.ID]
+		if long && !expanded {
+			body.MaxLines(4)
+		}
+		if long {
+			label := "展开全文"
+			if expanded {
+				label = "收起全文"
+			}
+			toggle := kit.Button(c, label, action.ButtonProps{Size: theme.Small, Variant: action.Text}).AlignSelf(mui.Start)
+			if toggle.Clicked() {
+				if u.memExpanded == nil {
+					u.memExpanded = map[string]bool{}
+				}
+				u.memExpanded[rec.ID] = !expanded
+				c.Invalidate()
+			}
+		}
 	})
 }
 

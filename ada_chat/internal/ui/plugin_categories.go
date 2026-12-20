@@ -10,6 +10,22 @@ import (
 	"github.com/issueye/ada_t"
 )
 
+// pluginDisplayName 是面向用户的内置插件短名。少数早期内置插件只有英文
+// slug（mcp-client / session-stats）；界面主标签用清楚的中文用途名，原始 ID
+// 仍保留在列表次行与悬停详情里，便于排查和配置。第三方插件继续用自带名称。
+func pluginDisplayName(id, name string) string {
+	switch id {
+	case "mcp-client":
+		return "MCP 服务"
+	case "session-stats":
+		return "会话用量"
+	}
+	if name != "" {
+		return name
+	}
+	return id
+}
+
 // pluginCategory 是一个展示分组。
 type pluginCategory struct {
 	Key   string

@@ -13,11 +13,12 @@ import (
 
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
@@ -42,6 +43,7 @@ func (u *UI) openLogs() {
 	u.logSel = ""
 	u.logAt = time.Time{}
 	u.logBody, u.logErr = "", ""
+	u.logQuery, u.logFilter = "", 0
 	best := app.LogFile{}
 	for _, f := range u.App.LogFiles() {
 		switch {
@@ -167,21 +169,155 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 			})
 			return
 		}
-		lines := logLines(u.logBody)
+		rawLines := logLines(u.logBody)
+		severities := classifyLogLines(rawLines)
+		lines, kinds := filterLogLines(rawLines, severities, u.logQuery, u.logFilter)
+		// 第二行是检索与级别筛选：长日志按关键词收窄；高频装配行与异常行混在
+		// 一起时，一键只看错误/警告（其后的堆栈延续行会随所属级别保留）。
+		mui.Row(c).FillWidth().Gap(spaceSM).AlignItems(mui.Center).Padding(0, 0, spaceMD, 0).Children(func() {
+			kit.Input(c, &u.logQuery, field.InputProps{Placeholder: "搜索日志内容", Prefix: lucide.Search()}).
+				Label("搜索日志").Grow(1).Basis(0).MinWidth(0)
+			idx := u.logFilter
+			if idx < 0 || idx > 1 {
+				idx = 0
+			}
+			tabs := components.Tabs(c, &idx, components.TabsSegmented, "全部", "仅问题")
+			tabs.List.Label("日志级别")
+			if idx != u.logFilter {
+				u.logFilter = idx
+				c.Invalidate()
+			}
+			errs, warns := countLogSeverities(severities)
+			summary := fmt.Sprintf("%d 行", len(lines))
+			if strings.TrimSpace(u.logQuery) != "" || u.logFilter == 1 {
+				summary += fmt.Sprintf(" / 共 %d", len(rawLines))
+			}
+			summary += fmt.Sprintf(" · %d 错误 · %d 警告", errs, warns)
+			mui.Text(c, summary).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine().Shrink(0)
+		})
 		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 			mui.Column(c).Gap(spaceXS).Padding(spaceSM, spaceMD).Children(func() {
 				if len(lines) == 0 {
-					mui.Text(c, "(空)").FontSize(12).TextColor(tk.TextTertiary)
+					hint := "(空)"
+					if len(rawLines) > 0 {
+						hint = "没有匹配的日志行。试试更短的关键词，或切回「全部」。"
+					}
+					mui.Text(c, hint).FontSize(fontLabel).TextColor(tk.TextTertiary)
 					return
 				}
-				for _, line := range lines {
-					kit.Text(c, line, display.TextProps{
-						Type: display.TextSecondary, FontSize: fontLabel, Code: true,
-					}).LineHeight(1.55)
+				for i, line := range lines {
+					u.logLine(c, tk, line, kinds[i])
 				}
 			})
 		})
 	})
+}
+
+// logSeverity 是运行日志视图的轻量级别判断：只用于着色与「仅问题」筛选，
+// 不改变原始行，也不假装完整解析任意 logger 的格式。
+type logSeverity int
+
+const (
+	logInfo logSeverity = iota
+	logWarning
+	logError
+)
+
+// classifyLogLines 逐行给出级别。Error/Fatal/Panic/异常/失败等归错误；
+// Warn/警告/重试/降级等归警告；紧跟在问题行后的 "at ..." 堆栈延续行继承
+// 上一行级别，这样「仅问题」仍能看到完整调用栈。
+func classifyLogLines(lines []string) []logSeverity {
+	out := make([]logSeverity, len(lines))
+	prev := logInfo
+	for i, line := range lines {
+		lower := strings.ToLower(line)
+		trimmed := strings.TrimSpace(lower)
+		sev := logInfo
+		switch {
+		case strings.Contains(lower, "error") || strings.Contains(lower, "fatal") ||
+			strings.Contains(lower, "panic") || strings.Contains(lower, "exception") ||
+			containsAny(lower, "失败", "错误", "异常", "超时", "拒绝访问", "无法打开", "eacces", "enoent", "etimedout"):
+			sev = logError
+		case strings.Contains(lower, "warn") || containsAny(lower, "警告", "重试", "降级", "超时重连", "deprecated"):
+			sev = logWarning
+		case (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") || strings.HasPrefix(trimmed, "at ")) && prev != logInfo:
+			sev = prev
+		}
+		out[i] = sev
+		if sev != logInfo {
+			prev = sev
+		} else if trimmed != "" && !strings.HasPrefix(trimmed, "at ") {
+			prev = logInfo
+		}
+	}
+	return out
+}
+
+func containsAny(s string, needles ...string) bool {
+	for _, n := range needles {
+		if strings.Contains(s, n) {
+			return true
+		}
+	}
+	return false
+}
+
+func countLogSeverities(all []logSeverity) (errs, warns int) {
+	for _, s := range all {
+		switch s {
+		case logError:
+			errs++
+		case logWarning:
+			warns++
+		}
+	}
+	return
+}
+
+// filterLogLines 按全部关键词（不区分大小写）与级别选择共同筛选；返回选中
+// 行及其对应级别，保持原顺序供复制定位。
+func filterLogLines(lines []string, severities []logSeverity, query string, filter int) ([]string, []logSeverity) {
+	terms := strings.Fields(strings.ToLower(strings.TrimSpace(query)))
+	outLines := make([]string, 0, len(lines))
+	outKinds := make([]logSeverity, 0, len(lines))
+	for i, line := range lines {
+		if filter == 1 && (i >= len(severities) || severities[i] == logInfo) {
+			continue
+		}
+		lower := strings.ToLower(line)
+		matched := true
+		for _, term := range terms {
+			if !strings.Contains(lower, term) {
+				matched = false
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		outLines = append(outLines, line)
+		if i < len(severities) {
+			outKinds = append(outKinds, severities[i])
+		} else {
+			outKinds = append(outKinds, logInfo)
+		}
+	}
+	return outLines, outKinds
+}
+
+// logLine 渲染一行等宽日志：错误暖红淡底 + 红字，警告暖黄淡底 + 深琥珀字，
+// 普通行沿用正文说明色；颜色之外级别关键词本身仍在原文里可读。
+func (u *UI) logLine(c *mui.Context, tk *theme.Tokens, line string, kind logSeverity) {
+	e := mui.Text(c, line).Font("monospace").FontSize(fontLabel).LineHeight(1.55).FillWidth().
+		Padding(spaceXS, spaceMD).Radius(tk.BorderRadiusSM)
+	switch kind {
+	case logError:
+		e.Background(tk.ErrorBg).TextColor(tk.Error)
+	case logWarning:
+		e.Background(tk.WarningBg).TextColor(tk.Warning)
+	default:
+		e.TextColor(tk.TextDescription)
+	}
 }
 
 // logButton 是工具行上的图标按钮;返回 true 表示这一帧被点了。

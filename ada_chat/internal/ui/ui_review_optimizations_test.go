@@ -89,7 +89,7 @@ func TestCapsDrawerFiltersByHumanPurposeOrIdentifier(t *testing.T) {
 	if tt.HasText("read_file") || tt.HasText("skill_list") {
 		t.Fatalf("不匹配的工具应被过滤: %v", tt.Texts())
 	}
-	if !tt.HasText("1 / 3 个") {
+	if !tt.HasText("1 / 3 个工具") {
 		t.Fatalf("搜索时应同时显示命中数与总数: %v", tt.Texts())
 	}
 	shot(t, tt, "caps-search-filtered.png")
@@ -104,4 +104,86 @@ func TestCapsDrawerFiltersByHumanPurposeOrIdentifier(t *testing.T) {
 	if tt.HasText("GitHub Trending") || tt.HasText("天气查询") {
 		t.Fatalf("技能页不应绕过搜索条件展示全部技能: %v", tt.Texts())
 	}
+}
+
+// TestLogPanelNarrowsByKeywordAndSeverity 守住长日志的第二轮可读性优化：
+// 关键词只保留命中行；「仅问题」保留错误及其堆栈延续行、隐藏普通装配行；
+// 叠加后没有命中时给出解释而不是一块无法判断的空白。
+func TestLogPanelNarrowsByKeywordAndSeverity(t *testing.T) {
+	_, tt := logsApp(t)
+	if !tt.HasText("===== 启动 agent") || !tt.HasText("jsrt: JS 异常") {
+		t.Fatalf("筛选前应显示完整日志: %v", tt.Texts())
+	}
+	// 仅问题：错误行与紧随其后的 at 堆栈行都保留，普通启动行隐藏。
+	if err := tt.Click("仅问题"); err != nil {
+		t.Fatalf("切到仅问题失败: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("jsrt: JS 异常") || !tt.HasText("at plugin.ts") {
+		t.Fatalf("仅问题应保留错误及堆栈: %v", tt.Texts())
+	}
+	if tt.HasText("===== 启动 agent") {
+		t.Fatalf("仅问题不应显示普通启动行: %v", tt.Texts())
+	}
+	// 在错误行里再搜一个不存在的词：空态应说明是筛选无结果。
+	if err := tt.Click("搜索日志"); err != nil {
+		t.Fatalf("聚焦日志搜索失败: %v", err)
+	}
+	tt.Type("绝不会命中的词")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("没有匹配的日志行") {
+		t.Fatalf("关键词与级别叠加无命中时应显示空态: %v", tt.Texts())
+	}
+	if tt.HasText("jsrt: JS 异常") {
+		t.Fatalf("不匹配的日志行不应保留: %v", tt.Texts())
+	}
+
+	// 重新打开面板恢复全部；仅用关键词即可命中错误行并隐藏无关启动行。
+	_, tt = logsApp(t)
+	if err := tt.Click("搜索日志"); err != nil {
+		t.Fatalf("聚焦日志搜索失败: %v", err)
+	}
+	tt.Type("列目录")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("jsrt: JS 异常") {
+		t.Fatalf("关键词应保留命中行: %v", tt.Texts())
+	}
+	if tt.HasText("===== 启动 agent") || tt.HasText("at plugin.ts") {
+		t.Fatalf("关键词应过滤不匹配的普通行与堆栈行: %v", tt.Texts())
+	}
+	shot(t, tt, "log-panel-filtered.png")
+}
+
+// TestPluginListShowsFriendlyNamesAndCollapsesTechDetails 守住插件信息层级：
+// 早期只有英文 slug 的内置插件显示中文用途名，原始 ID 仍可核对；槽位与能力
+// 等技术契约默认收起，按行展开，不再占满每张卡的常驻第二行。
+func TestPluginListShowsFriendlyNamesAndCollapsesTechDetails(t *testing.T) {
+	_, tt := pluginPageApp(t)
+	openPluginListPage(t, tt)
+	if !tt.HasText("MCP 服务") || !tt.HasText("会话用量") {
+		t.Fatalf("技术 slug 插件应显示可读的用途名: %v", tt.Texts())
+	}
+	if !tt.HasText("#mcp-client") || !tt.HasText("#session-stats") {
+		t.Fatalf("原始插件 ID 仍应保留供核对: %v", tt.Texts())
+	}
+	joined := strings.Join(tt.Texts(), "\n")
+	if strings.Contains(joined, "槽位 ") || strings.Contains(joined, "能力 host.") {
+		t.Fatalf("技术详情默认应收起，不占满常驻卡片: %v", tt.Texts())
+	}
+	if err := tt.Click("技术详情"); err != nil {
+		t.Fatalf("应有可展开技术详情的入口: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	joined = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(joined, "槽位 ") {
+		t.Fatalf("展开后应显示槽位等技术详情: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("收起详情"); !ok {
+		t.Fatalf("展开后应提供收起入口: %v", tt.Texts())
+	}
+	shot(t, tt, "plugin-list-details-expanded.png")
 }

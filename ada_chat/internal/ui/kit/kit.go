@@ -80,6 +80,40 @@ func DangerButton(c *mui.Context, label string, size theme.Size) mui.Element {
 	return b
 }
 
+// dangerPrimaryButton 是危险确认框里的实心确认键：沿用 Onevra Primary 的
+// 几何与交互，但填充改用语义危险色，和普通「保存/创建」的暖色主按钮区分。
+func dangerPrimaryButton(c *mui.Context, label string) mui.Element {
+	tk := theme.TokensOf(c)
+	b := components.Button(c, label, components.ButtonPrimary)
+	if tk == nil {
+		return b
+	}
+	bg, fg := tk.Error, mui.RGB(255, 255, 255)
+	if tk.Dark {
+		// 暗色危险色是提亮的暖粉，实心按钮上改用深色字保持高对比。
+		fg = mui.Hex("#291B14")
+	}
+	if !b.IsDisabled() {
+		switch {
+		case b.Pressed():
+			bg = tk.ErrorActive
+		case b.Hovered():
+			bg = tk.ErrorHover
+		}
+	}
+	return b.Background(bg).TextColor(fg).Border(1, bg)
+}
+
+// destructiveConfirmLabel 识别确认按钮文案是否属于不可逆/放弃性动作。
+// 文案由宿主各调用点提供，名单保持显式，避免误把「拒绝」「保存」染红。
+func destructiveConfirmLabel(label string) bool {
+	switch label {
+	case "删除", "确认移除", "移出", "放弃更改":
+		return true
+	}
+	return false
+}
+
 // ActionIconProps 与宿主原有图标按钮描述兼容。
 type ActionIconProps = action.ActionIconProps
 
@@ -185,7 +219,13 @@ func Modal(c *mui.Context, open *bool, p feedback.ModalProps, content func()) bo
 				if components.Button(c, cancel, components.ButtonOutline).Clicked() {
 					*open = false
 				}
-				if components.Button(c, confirm, components.ButtonPrimary).Clicked() {
+				var confirmBtn mui.Element
+				if destructiveConfirmLabel(confirm) {
+					confirmBtn = dangerPrimaryButton(c, confirm)
+				} else {
+					confirmBtn = components.Button(c, confirm, components.ButtonPrimary)
+				}
+				if confirmBtn.Clicked() {
 					ok = true
 				}
 			})

@@ -96,9 +96,21 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 	rows, botName, botKnown := u.pluginRows()
 
 	u.pageFrame(c, tk, func() {
-		meta := strconv.Itoa(len(rows)) + " 个"
+		desktopCount, botCount := 0, 0
+		for _, r := range rows {
+			if r.Source.Has(SourceDesktop) {
+				desktopCount++
+			}
+			if r.Source.Has(SourceBot) {
+				botCount++
+			}
+		}
+		// 托盘只数随窗口装载的桌面入口；这里是桌面与机器人运行时合并后的
+		// 并集，因此明确写出三个口径，避免「为什么从 11 变成了 58」的困惑。
+		meta := "共 " + strconv.Itoa(len(rows)) + " 项 · 桌面侧 " + strconv.Itoa(desktopCount) +
+			" · 机器人侧 " + strconv.Itoa(botCount)
 		if botName != "" {
-			meta += " · 机器人 " + botName
+			meta += "（" + botName + "）"
 		}
 		u.pageHeader(c, tk, pageHeaderSpec{
 			Icon:  lucide.Puzzle(),
@@ -225,11 +237,13 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 					if focused {
 						card.Background(tk.PrimaryBg).Border(1, tk.Primary)
 					}
+					detail := pluginDetailLine(r)
+					showDetail := focused || u.pluginTechOpen[r.ID]
 					card.Children(func() {
 						mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 							mui.Icon(c, sourceIcon(r.Source)).FontSize(14).
 								TextColor(sourceColor(tk, r.Enabled))
-							mui.Text(c, r.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
+							mui.Text(c, pluginDisplayName(r.ID, r.Name)).FontSize(fontBody).FontWeight(600).TextColor(tk.Text).SingleLine()
 							mui.Text(c, "#"+r.ID).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 							kit.Tag(c, r.Source.Label(), display.TagProps{
 								Variant: display.TagOutlined, Color: display.TagGray, Size: theme.Small,
@@ -245,6 +259,19 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 								})
 							}
 							mui.Spacer(c)
+							if detail != "" {
+								label := "技术详情"
+								if showDetail {
+									label = "收起详情"
+								}
+								if kit.Button(c, label, action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+									if u.pluginTechOpen == nil {
+										u.pluginTechOpen = map[string]bool{}
+									}
+									u.pluginTechOpen[r.ID] = !showDetail
+									c.Invalidate()
+								}
+							}
 							if r.Version != "" {
 								mui.Text(c, r.Version).FontSize(fontCaption).TextColor(tk.TextTertiary)
 							}
@@ -257,8 +284,8 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 								return
 							}
 						})
-						if detail := pluginDetailLine(r); detail != "" {
-							kit.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+						if detail != "" && showDetail {
+							kit.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption}).LineHeight(1.5)
 						}
 					})
 				}

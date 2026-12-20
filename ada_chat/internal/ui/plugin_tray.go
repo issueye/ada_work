@@ -123,12 +123,13 @@ func (u *UI) pluginTray(c *mui.Context, tk *theme.Tokens) {
 	}
 }
 
-// pluginTrayHeader 是抽屉顶部:标题、数量、关闭。
+// pluginTrayHeader 是抽屉顶部:标题、已装载数量、关闭。这里只列随窗口装载
+// 的桌面插件；完整列表还会合并机器人运行时装配的插件，两个口径在标题里写明。
 func (u *UI) pluginTrayHeader(c *mui.Context, tk *theme.Tokens, n int) {
 	mui.Row(c).Height(36).Shrink(0).Padding(0, space10).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 		mui.Icon(c, lucide.Puzzle()).FontSize(15).TextColor(tk.TextSecondary)
-		mui.Text(c, "插件").FontSize(13).FontWeight(600).TextColor(tk.Text)
-		mui.Text(c, strconv.Itoa(n)).FontSize(fontCaption).TextColor(tk.TextTertiary)
+		mui.Text(c, "桌面插件").FontSize(13).FontWeight(600).TextColor(tk.Text)
+		mui.Text(c, "已装载 "+strconv.Itoa(n)).FontSize(fontCaption).TextColor(tk.TextTertiary)
 		mui.Spacer(c)
 		if kit.ActionIcon(c, lucide.X(), action.ActionIconProps{Size: theme.Small, Title: "关闭插件面板"}).Clicked() {
 			u.pluginTrayUp = false
@@ -160,7 +161,8 @@ func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.Plugin
 			mui.Row(c).Wrap().Gap(spaceLG).Children(func() {
 				for _, p := range group.Plugins {
 					p := p
-					tile := mui.ButtonBase(c).Label("打开插件 "+p.Name).Column().
+					displayName := pluginDisplayName(p.ID, p.Name)
+					tile := mui.ButtonBase(c).Label("打开插件 "+displayName).Column().
 						Gap(spaceMD).AlignItems(mui.Center).Width(pluginTrayTileWidth).
 						Padding(spaceMD, spaceXS, spaceMD, spaceXS).Radius(tk.BorderRadius).Cursor(mui.CursorPointer)
 					if tile.Hovered() {
@@ -169,7 +171,7 @@ func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.Plugin
 					tile.Children(func() {
 						// 插件图标与用户/机器人头像同一语言:主色淡底 + 语义线形图标。
 						tonedIcon(c, tk, pluginGlyph(p.ID, p.Name), 40)
-						mui.Text(c, p.Name).FontSize(fontCaption).TextColor(tk.TextSecondary).
+						mui.Text(c, displayName).FontSize(fontCaption).TextColor(tk.TextSecondary).
 							MaxLines(2).LineHeight(1.2).MaxWidth(pluginTrayTileWidth - 4)
 					})
 					kit.Tooltip(c, tile, trayTooltip(p), overlay.TooltipProps{})
@@ -195,7 +197,7 @@ func (u *UI) pluginTrayFooter(c *mui.Context, tk *theme.Tokens, n int) {
 			mui.Icon(c, lucide.ListOrdered()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)
 			mui.Text(c, "插件列表").FontSize(13).TextColor(tk.Text)
 			mui.Spacer(c)
-			mui.Text(c, "启停 / 槽位").FontSize(fontCaption).TextColor(tk.TextTertiary)
+			mui.Text(c, "启停 · 详情").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		})
 		if row.Clicked() {
 			u.openPluginList()
@@ -233,16 +235,14 @@ func (u *UI) pluginTrayButton(c *mui.Context, tk *theme.Tokens) {
 	}
 }
 
-// trayPlugins 返回抽屉里要展示的插件:已装载的那些,按名字排序。
+// trayPlugins 返回抽屉里要展示的插件:已装载的那些，按稳定 ID 排序。完整
+// 插件列表也按同一 ID 键排序，同一对象在两处保持相同相对位置。
 func (u *UI) trayPlugins() []adat.PluginInfo {
 	if u.Plugins == nil {
 		return nil
 	}
 	list := u.Plugins.Plugins()
 	sort.SliceStable(list, func(i, j int) bool {
-		if list[i].Name != list[j].Name {
-			return list[i].Name < list[j].Name
-		}
 		return list[i].ID < list[j].ID
 	})
 	return list
@@ -250,7 +250,7 @@ func (u *UI) trayPlugins() []adat.PluginInfo {
 
 // trayTooltip 是图标上的悬停提示:id、版本与它提供什么形态的界面。
 func trayTooltip(p adat.PluginInfo) string {
-	parts := []string{"#" + p.ID}
+	parts := []string{pluginDisplayName(p.ID, p.Name) + " · #" + p.ID}
 	if p.Version != "" {
 		parts = append(parts, "v"+p.Version)
 	}

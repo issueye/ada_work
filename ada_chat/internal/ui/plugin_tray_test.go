@@ -58,7 +58,8 @@ func TestPluginTrayShowsPluginsAsIcons(t *testing.T) {
 
 	openPluginTray(t, tt)
 	// 内置插件按名字出现在栅格里(名字来自 plugin.json 的 name)。
-	for _, name := range []string{"mcp-client", "定时任务", "任务面板", "session-stats"} {
+	// 内置技术 slug 在界面显示为可读的中文用途名，原始 ID 保留在列表次行。
+	for _, name := range []string{"MCP 服务", "定时任务", "任务面板", "会话用量"} {
 		if _, ok := tt.Find("打开插件 " + name); !ok {
 			t.Fatalf("插件面板里缺少 %q 的图标\n文本: %v", name, tt.Texts())
 		}
@@ -72,7 +73,7 @@ func TestPluginTrayShowsPluginsAsIcons(t *testing.T) {
 	tt.Key(0, mui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("打开插件 mcp-client"); ok {
+	if _, ok := tt.Find("打开插件 MCP 服务"); ok {
 		t.Fatalf("按 Esc 后插件面板应关闭\n文本: %v", tt.Texts())
 	}
 }
@@ -82,7 +83,7 @@ func TestPluginTrayShowsPluginsAsIcons(t *testing.T) {
 func TestPluginTrayOpensPagePlugin(t *testing.T) {
 	_, tt := trayApp(t)
 
-	openPluginFromTray(t, tt, "mcp-client")
+	openPluginFromTray(t, tt, "MCP 服务")
 	waitText(t, tt, "新增服务器")
 	if !tt.HasText("返回对话") || hasSendButton(tt) {
 		t.Fatalf("mcp-client 应打开为主区整页: %v", tt.Texts())
@@ -116,7 +117,7 @@ func TestPluginTrayGroupsByCategory(t *testing.T) {
 	automation, _ := tt.Find("集成与自动化")
 	diagnostics, _ := tt.Find("运行与诊断")
 	todo, okTodo := tt.Find("打开插件 任务面板")
-	mcp, okMCP := tt.Find("打开插件 mcp-client")
+	mcp, okMCP := tt.Find("打开插件 MCP 服务")
 	bus, okBus := tt.Find("打开插件 消息总线")
 	if !okTodo || !okMCP || !okBus {
 		t.Fatalf("分类里的插件入口缺失: todo=%v mcp=%v bus=%v", okTodo, okMCP, okBus)
@@ -137,7 +138,7 @@ func TestPluginTrayGroupsByCategory(t *testing.T) {
 func TestPluginTrayAmbientGoesToDetail(t *testing.T) {
 	_, tt := trayApp(t)
 
-	openPluginFromTray(t, tt, "session-stats")
+	openPluginFromTray(t, tt, "会话用量")
 	waitText(t, tt, "#session-stats")
 	if _, ok := tt.Find("从插件面板进入"); !ok {
 		t.Fatalf("进插件列表后应高亮被点的那一行\n文本: %v", tt.Texts())

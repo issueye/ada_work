@@ -775,7 +775,28 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 						if r.Pinned {
 							line = "[固定] " + line
 						}
-						mui.Text(c, line).FontSize(fontLabel).LineHeight(1.6).TextColor(tk.Text)
+						body := mui.Text(c, line).FontSize(fontLabel).LineHeight(1.6).TextColor(tk.Text)
+						// 与独立记忆页一致：先给可扫读的四行摘要，长记录按条展开。
+						key := strconv.Itoa(team.ID) + ":" + r.ID
+						expanded := u.teamMemoryExpanded[key]
+						long := len([]rune(r.Text)) > 160 || strings.Count(r.Text, "\n") >= 4
+						if long && !expanded {
+							body.MaxLines(4)
+						}
+						if long {
+							label := "展开全文"
+							if expanded {
+								label = "收起全文"
+							}
+							toggle := kit.Button(c, label, action.ButtonProps{Size: theme.Small, Variant: action.Text}).AlignSelf(mui.Start)
+							if toggle.Clicked() {
+								if u.teamMemoryExpanded == nil {
+									u.teamMemoryExpanded = map[string]bool{}
+								}
+								u.teamMemoryExpanded[key] = !expanded
+								c.Invalidate()
+							}
+						}
 						meta := "#" + r.ID + " · " + r.BotName
 						if len(r.Tags) > 0 {
 							meta += " · " + strings.Join(r.Tags, " · ")

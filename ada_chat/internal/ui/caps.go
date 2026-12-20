@@ -137,6 +137,7 @@ type capsTabSpec struct {
 	label string
 	icon  *mui.SVG
 	count int
+	unit  string
 	items []capItem
 	hint  string
 	empty string
@@ -166,17 +167,17 @@ func (u *UI) capsSections(c *mui.Context, tk *theme.Tokens) {
 	skills := u.App.SkillsForBot(bot)
 	tabs := []capsTabSpec{
 		{
-			label: "工具", icon: lucide.Wrench(), count: tools, items: toolCapItems(bot),
+			label: "工具", icon: lucide.Wrench(), count: tools, unit: "个工具", items: toolCapItems(bot),
 			hint:  "agent 在 RPC hello 里报告的工具;机器人没启动时显示「—」",
 			empty: "这个机器人还没有工具。",
 		},
 		{
-			label: "技能", icon: lucide.Sparkles(), count: len(skills), items: skillItems(skills),
+			label: "技能", icon: lucide.Sparkles(), count: len(skills), unit: "个技能", items: skillItems(skills),
 			hint:  "扫描工作区的 skills/、.ada/skills,以及组家目录与机器人家目录的 skills/;每个含 SKILL.md 的目录算一个",
 			empty: "没有技能:工作区没有 skills/ 目录,或下面没有 SKILL.md。",
 		},
 		{
-			label: "插件", icon: lucide.Puzzle(), count: plugins, items: pluginCapItems(bot),
+			label: "插件", icon: lucide.Puzzle(), count: plugins, unit: "个运行插件", items: pluginCapItems(bot),
 			hint:  "agent 进程装配的插件(fiber);机器人没启动时显示「—」",
 			empty: "这个机器人没有装配插件。",
 		},
@@ -233,7 +234,11 @@ func (u *UI) capsTabContent(c *mui.Context, tk *theme.Tokens, tab capsTabSpec) {
 			count = strconv.Itoa(len(items)) + " / " + strconv.Itoa(tab.count)
 		}
 		if tab.count >= 0 {
-			count += " 个"
+			unit := tab.unit
+			if unit == "" {
+				unit = "个"
+			}
+			count += " " + unit
 		}
 		mui.Text(c, count).FontSize(fontCaption).TextColor(tk.TextTertiary)
 		if tab.hint != "" {

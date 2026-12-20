@@ -198,6 +198,10 @@ type UI struct {
 	logBody string
 	logErr  string
 	logAt   time.Time
+	// logQuery/logFilter 是运行日志的即时视图筛选：关键词（空白分词、全匹配）
+	// 与 0=全部 / 1=仅错误与警告；都不改写磁盘日志，切换文件时保留筛选条件。
+	logQuery  string
+	logFilter int
 
 	botDraft  app.Bot
 	botEditID int
@@ -270,6 +274,9 @@ type UI struct {
 	// 在插件列表页高亮的那一行(空串表示不高亮)。
 	pluginTrayUp    bool
 	pluginTrayFocus string
+	// pluginTechOpen 记录插件列表里哪些行明确展开了槽位/能力技术详情；
+	// 默认收起，从托盘点进的那一行仍自动展开以便对照。
+	pluginTechOpen map[string]bool
 
 	// settingsTab 是常规设置左栏选中的大项(见 settings_pane.go)。
 	settingsTab int
@@ -291,6 +298,10 @@ type UI struct {
 	memErr      string
 	memDeleteID string
 	memDeleteUp bool
+	// memExpanded 记住哪些长记忆被用户明确展开；默认折叠为可扫读的摘要。
+	memExpanded map[string]bool
+	// teamMemoryExpanded 同上，键为 teamID:recordID，仅影响显示不删除内容。
+	teamMemoryExpanded map[string]bool
 
 	// onboardActive 表示当前在首次引导页;onboard 是它的草稿,onboardErr 是校验错误,
 	// onboardStep 是当前步号(0..onboardSteps-1)。
@@ -306,17 +317,19 @@ type UI struct {
 // New 把视图接到一份应用状态上。
 func New(a *app.App) *UI {
 	u := &UI{
-		App:           a,
-		sidebarWidth:  sidebarDefault,
-		sidebarOpen:   true,
-		settings:      form.New(a.Prefs),
-		botDraft:      app.Bot{Workspace: a.Workspace},
-		activeID:      a.ActiveID,
-		imageCache:    map[string]*mui.Bitmap{},
-		botExpanded:   map[int]bool{},
-		botCollapsed:  map[int]bool{},
-		teamCollapsed: map[int]bool{},
-		processOpen:   map[int]bool{},
+		App:                a,
+		sidebarWidth:       sidebarDefault,
+		sidebarOpen:        true,
+		settings:           form.New(a.Prefs),
+		botDraft:           app.Bot{Workspace: a.Workspace},
+		activeID:           a.ActiveID,
+		imageCache:         map[string]*mui.Bitmap{},
+		botExpanded:        map[int]bool{},
+		botCollapsed:       map[int]bool{},
+		teamCollapsed:      map[int]bool{},
+		processOpen:        map[int]bool{},
+		memExpanded:        map[string]bool{},
+		teamMemoryExpanded: map[string]bool{},
 	}
 	// 每次打开窗口都从「全部收起」开始：项目组只留组行、机器人只留机器人行，
 	// 不把上次运行中展开的组员/会话带回来（这些状态本来就只在本次运行里）。
