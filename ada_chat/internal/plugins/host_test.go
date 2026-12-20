@@ -361,7 +361,18 @@ func TestLoadRootsSkipsLoadedBuiltin(t *testing.T) {
 	if !isDir(uiRoot) {
 		t.Skipf("找不到内置 UI 插件目录: %s", uiRoot)
 	}
-	ids, errs := h.LoadRoots(uiRoot)
+	// 只把已编译进桌面的内置目录作为重复搜索根：源码树也可以存放由安装根加载的
+	// 可选 UI 插件（例如 token-weather），它们不是 builtinIDs，不该混入这条断言。
+	dirs := make([]string, 0, len(builtinIDs))
+	for _, id := range builtinIDs {
+		if dir, ok := builtinDir(uiRoot, id); ok {
+			dirs = append(dirs, dir)
+		}
+	}
+	if len(dirs) == 0 {
+		t.Skipf("内置 UI 插件目录下没有 builtinIDs: %s", uiRoot)
+	}
+	ids, errs := h.LoadRoots(dirs...)
 	if len(errs) != 0 {
 		t.Fatalf("重复目录不应产生装载错误: %v", errs)
 	}

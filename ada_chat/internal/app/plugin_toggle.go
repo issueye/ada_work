@@ -51,20 +51,23 @@ func (a *App) SetPluginEnabled(id string, enabled bool) (bool, error) {
 	if current == enabled {
 		return false, nil
 	}
-	a.apply(func() {
-		kept := make([]string, 0, len(a.Prefs.DisabledPlugins)+1)
-		for _, v := range a.Prefs.DisabledPlugins {
-			if v != id {
-				kept = append(kept, v)
-			}
+	// 插件列表的点击在 UI 线程执行，调用方随后就在同一帧读取启用状态并重载插件。
+	// 这里不能走 a.apply：窗口的 Update 只是把闭包排到下一帧，旧实现会先按旧值写盘，
+	// 宿主重载时也仍读到「用户停用」而跳过，下一帧界面便因既未装载也不在停用表而丢行。
+	old := append([]string(nil), a.Prefs.DisabledPlugins...)
+	kept := make([]string, 0, len(old)+1)
+	for _, v := range old {
+		if v != id {
+			kept = append(kept, v)
 		}
-		if !enabled {
-			kept = append(kept, id)
-		}
-		sort.Strings(kept)
-		a.Prefs.DisabledPlugins = kept
-	})
+	}
+	if !enabled {
+		kept = append(kept, id)
+	}
+	sort.Strings(kept)
+	a.Prefs.DisabledPlugins = kept
 	if err := a.SavePrefs(); err != nil {
+		a.Prefs.DisabledPlugins = old
 		return true, err
 	}
 	return true, nil

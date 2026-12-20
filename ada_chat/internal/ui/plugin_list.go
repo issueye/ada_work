@@ -310,6 +310,22 @@ func (u *UI) togglePlugin(c *mui.Context, r pluginRow) {
 	// 桌面插件:能运行期启停的就立刻生效(来自磁盘的那些)。
 	if u.Plugins != nil && r.Source.Has(SourceDesktop) {
 		if err := u.Plugins.SetEnabled(r.ID, enable); err != nil {
+			if _, fromDisk := u.Plugins.PluginDir(r.ID); fromDisk {
+				// 磁盘插件的重载/卸载失败时，回滚刚写入的意图；否则它既没运行也不在
+				// 停用表里，下一帧整行消失，用户看不到失败原因也无法重试。
+				title, description := "启用失败，已保持停用", err.Error()
+				if !enable {
+					title = "停用失败，已保持启用"
+				}
+				if _, rollbackErr := u.App.SetPluginEnabled(r.ID, !enable); rollbackErr != nil {
+					description += "；恢复原状态也失败: " + rollbackErr.Error()
+				}
+				feedback.ShowToast(c, feedback.ToastProps{
+					Title: title, Description: description, Type: feedback.ToastError,
+				})
+				c.Invalidate()
+				return
+			}
 			// 内置插件无法运行期启停(它们编译进二进制且没有来源目录):
 			// 如实告知,不要假装成功。
 			feedback.ShowToast(c, feedback.ToastProps{

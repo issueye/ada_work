@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 修复：插件列表点击「启用」后磁盘插件消失
+
+- 根因：`App.SetPluginEnabled` 先经 `a.apply` 改内存再 `SavePrefs`，但正式窗口的 `dispatch`（`win.Update`）只把闭包排到下一帧。点击启用时磁盘仍写入旧的停用列表，宿主紧接着执行 `SetEnabled → LoadDir` 又读到旧的停用值而跳过装载；下一帧内存才移除停用项，于是插件既没运行也不在停用表，列表整行消失。停用意图的落盘也存在同一时序缺口。
+- `internal/app/plugin_toggle.go`：`SetPluginEnabled` 在调用线程同步更新 `DisabledPlugins` 并完成落盘，返回时内存与 `config.json` 已一致，宿主可立即重载；写盘失败回滚内存旧值并返回错误。
+- `internal/ui/plugin_list.go`：磁盘插件启用/卸载失败时回滚启停意图并提示具体错误，保留原列表行供排查后重试；内置插件仍如实提示「已保存，但需要重启窗口才生效」。
+- 回归：新增 `PluginTogglePersistsBeforeQueuedFrame`、`PluginToggleRollsBackWhenSaveFails`、`EnableDisabledPluginWithQueuedDispatch`，以及真实 UI 点击 `PluginListEnableKeepsRowAndLoads` / `PluginListEnableFailureRollsBackAndKeepsRow`，覆盖异步调度、落盘失败、启用成功保留行、重载失败回滚与重启后状态。
+
 ### 修复：Agent 工具故障空转与 Token 膨胀（会话 #140）
 
 - 根因复盘：#140 一轮 184 次模型调用、285 次工具调用，累计输入 23,344,721（缓存 22,635,392）、输出 263,073，最终 `aborted`。工具只成功写了 2 次文件；`run_shell` 因 release preset 用 `cmd.exe /C` 且机器人 PATH 将含同名 `cmd.exe` 垫片的 nvm bin 前置，命令反复以 `0xC0000142` 退出；`read_file` 在 `limit<512` 时把正文预算扣成 1 字节，模型陷入 `offset=1` 重读与 89 次读文件/90 次搜索的空转，长推理随历史累加被重复发送。
