@@ -1664,6 +1664,8 @@ func (s *Supervisor) canceledNow(turn int) bool {
 
 // retryablePromptError 判断 RPC 请求失败是否值得重试:用户取消、参数/权限/会话不存在
 // 这类错误重发也不会成功;超时、连接中断、内部错误按瞬时故障处理。
+// ELIMIT 是 agent-loop 的确定性预算熔断(步数/Token/重复失败),不是传输抖动:
+// 整轮重发会拿到全新预算再跑一轮,让用户看到无声的多次重试和成倍消耗，必须直接交还原因。
 func retryablePromptError(err error) bool {
 	if err == nil {
 		return false
@@ -1672,6 +1674,7 @@ func retryablePromptError(err error) bool {
 	for _, bad := range []string{
 		"invalid params", "einvalid", "permission denied", "not supported",
 		"unauthorized", "forbidden", "no such session", "session not found",
+		"elimit:",
 		"已经停止", "已取消", "取消", "cancel",
 	} {
 		if strings.Contains(msg, bad) {

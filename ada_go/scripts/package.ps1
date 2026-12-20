@@ -429,6 +429,16 @@ try {
         "workflow_list", "workflow_show", "workflow_run"
     )
 
+    # 所有发布 agent 共用的执行纪律：工具/技能文档只解决“怎么做”，这里约束“何时停查、直接交付”。
+    # 内容对请求前缀稳定，不随步骤变化，不破坏提示词缓存。
+    $executionRules = @(
+        '执行方式（优先直接交付）:'
+        '- 先做最小必要调查：读当前任务需要的规范或目标文件后，就落盘第一版并验证；不要为常规实现扫描整仓、宿主编译产物、无关模块源码或历史会话日志，已有事实足够就停止调查。'
+        '- 读文件、列目录、搜文本优先用 read_file/list_dir/search_files；run_shell 只用于构建、测试、运行程序或文件工具做不到的系统命令，不要拿 Get-Content/Select-String/Get-ChildItem 代替文件工具。'
+        '- 报错后只修真实失败点；验证通过就结束。推导、猜宿主实现细节、重复确认同一事实不算进度。'
+        '- 常规 UI/TS 插件按已注入技能 plugin/plugin-authoring 的最小流程直接写清单与源码；选最接近的现成槽位或接口，编译校验通过即可交付。adat render 的 headless 环境不提供 host.* 服务，服务未注册属预期，不要据此逆查宿主源码。'
+        '- 插件或配置需要重启进程才生效时，如实告知用户并交付；不要杀掉承载当前会话的宿主。除非任务明确要求修改宿主或打包，否则不要改宿主源码，也不要为找热重载反复读实现。'
+    ) -join "`n"
     $agentPatch = [ordered]@{
         # 本轮防空转预算显式写进发布 preset(与 agent-loop 默认值一致):64 次模型调用、
         # 累计 4M input+output、同工具连续 3 次同类失败熔断;RPC 会话可按需覆盖该 preset。
@@ -455,7 +465,7 @@ try {
         # 这是「重试机制」的第一层,RPC/RPC 的整轮时长策略是第二层。
         "llm-retry" = @{ maxRetries = 2; baseDelayMs = 500; maxDelayMs = 4000 }
         "system-prompt" = @{
-            tools = "计划:
+            tools = $executionRules + "`n计划:
 - 多步骤任务先 plan_set 建计划;
 - 推进到某一步时用 plan_update 更新状态与结果;
 - 需要复述当前计划用 plan_show。

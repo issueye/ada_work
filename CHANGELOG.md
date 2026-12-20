@@ -7,6 +7,16 @@
 
 ## 未发布
 
+### 优化：插件任务直接交付，预算熔断不再被宿主自动重试
+
+- 复盘会话 #143：一个 UI 插件请求实际跑成 3 轮，118 次模型调用、138 次工具调用（其中 `run_shell` 111 次），累计输入 10,974,911（含缓存命中）、输出 124,317，耗时约 20 分 58 秒。第一轮 62 次调用没有落盘任何插件文件，耗尽 `maxTurnTokens=4,000,000` 后却只以“传输中断”中止；宿主的自动重试给了两轮全新预算，第二轮写完文件后又把时间花在逆查宿主加载/主题/日志实现，第三轮才最终交付。
+- `ada_chat/internal/bot`：`retryablePromptError` 将内层 `ELIMIT` 判为确定性终态，不再因外层包着 `EUNAVAILABLE` 而当瞬时传输故障重启整轮。预算到限时直接把真实原因交还界面/用户，不自动重置预算、重复计费；超时、连接中断等真正瞬时错误的重试语义不变。
+- 工具说明：`run_shell` 明示只用于执行程序、构建、测试，读文件/列目录/搜文本改用 `read_file`/`list_dir`/`search_files`；三个文件工具的首选摘要同步补齐，减少用 PowerShell 翻整仓、读编译产物和日志的低效探查。
+- `core/agent-loop`：新增只读空转软提醒。连续 8 个工具步骤未通过 `write_file`/`edit_file`/`tool_exec` 推进产物时，下一次请求尾部附一条临时 system 提醒，要求立即落盘第一版或直接交付；写入后清零，提醒不写入会话历史，稳定前缀缓存不受影响。新增 `TestProgressReminderBreaksReadOnlyLoops` 验证只读 8 步后第 9 次请求才出现、写入后消失且会话无残留。
+- 发布 preset：`package.ps1` 给 agent/RPC 系统提示加入稳定的「执行方式（优先直接交付）」规则：先做最小必要调查后落盘验证；不把扫描整仓/宿主源码/旧会话日志、推导实现或重复确认当进度；常规 UI/TS 插件按技能最小流程直接写并校验；`adat render` 无宿主服务属预期；需要重启时交付说明而不是杀当前宿主或找热重载。
+- 插件技能与速览：`plugin-authoring/SKILL.md` 增加「先直接交付」小节并修正 `adat` 命令（`lint` 目标为 UI 目录并带入口，`build -write` 与 `verify` 在 `ada_t` 模块执行）；`references/ui-plugin.md` 明示技能文档即宿主契约；`plugin_guide` 更新为 `ts/go/ui` 三类，补纯 UI 插件与直接流程，不再漏掉已有 `kind:"ui"` 路线。
+- 回归：`TestRetryablePromptError` 覆盖嵌套 `EUNAVAILABLE ... ELIMIT` 不重试；相关 bridge/helper 测试与全量测试保护提示、清单及工具行为。
+
 ### 修复：插件列表点击「启用」后磁盘插件消失
 
 - 根因：`App.SetPluginEnabled` 先经 `a.apply` 改内存再 `SavePrefs`，但正式窗口的 `dispatch`（`win.Update`）只把闭包排到下一帧。点击启用时磁盘仍写入旧的停用列表，宿主紧接着执行 `SetEnabled → LoadDir` 又读到旧的停用值而跳过装载；下一帧内存才移除停用项，于是插件既没运行也不在停用表，列表整行消失。停用意图的落盘也存在同一时序缺口。

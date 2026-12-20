@@ -1,7 +1,5 @@
 // Package agentloop 是 `core/agent-loop`:最小的一轮 agent 循环。
-//
-// 它只消费 session/prompts/llm/tools 四个 seam;模型调用、工具执行、会话存储
-// 都不在这里实现(seam-api §6)。
+// 它只消费 session/prompts/llm/tools 四个 seam;模型调用、工具执行、会话存储都不在这里实现(seam-api §6)。
 package agentloop
 
 import (
@@ -32,6 +30,7 @@ const (
 	DefaultMaxSteps            = 64        // 单轮模型调用上限;无上限时工具故障可重试上百轮
 	DefaultMaxTurnTokens       = 4_000_000 // 单轮累计 input+output(含缓存命中与子代理用量)
 	DefaultMaxRepeatedFailures = 3         // 同一工具连续同类失败熔断阈值
+	progressReminderEvery      = 8         // 连续只读工具步数阈值:插一次推进提醒,不落盘
 )
 
 type config struct {
@@ -44,15 +43,11 @@ type config struct {
 	MaxSteps            int `json:"maxSteps,omitempty"`
 	MaxTurnTokens       int `json:"maxTurnTokens,omitempty"`
 	MaxRepeatedFailures int `json:"maxRepeatedFailures,omitempty"`
-	// Compact 为 true 时只把 ToolsExpose 里的工具直接写进请求的 tools 列表;
-	// 其余工具不进 schema,模型按「工具索引」用 tool_find / tool_exec 访问。
-	// 它是**策略**:由 preset 决定(工具多时省上下文),工具本身的能力不受影响,
-	// 走 tool_exec 调用时 scope / guard / approval / caps 照常生效。
+	// Compact 为 true 时只把 ToolsExpose 里的工具直接写进请求的 tools 列表;其余工具不进 schema,
+	// 模型按「工具索引」用 tool_find / tool_exec 访问。这是 preset 决定的策略,走 tool_exec 时各层门禁照常生效。
 	Compact bool `json:"toolsCompact,omitempty"`
-	// ToolsExpose 是 Compact 时直接暴露的工具名。
-	//
-	// tool_find / tool_exec 会被自动补上(注册表里有才补):它们是访问隐藏工具的唯一
-	// 入口,漏配等于把工具全部锁死,这一条不能交给数据层「记得写对」。
+	// ToolsExpose 是 Compact 时直接暴露的工具名。tool_find / tool_exec 会被自动补上(注册表里有才补):
+	// 它们是访问隐藏工具的唯一入口,漏配等于把工具全部锁死,这一条不能交给数据层「记得写对」。
 	ToolsExpose []string `json:"toolsExpose,omitempty"`
 }
 
@@ -85,6 +80,8 @@ type turnGuard struct {
 	maxSteps, maxTurnTokens, maxFailures int
 	failures                             map[string]failureStreak
 	tripped                              *guardTrip
+	idle                                 int
+	reminder                             string
 }
 
 func (g *turnGuard) checkBeforeCall(step int, res TurnResult) error {
@@ -139,6 +136,19 @@ func (g *turnGuard) tripError() error {
 	return seamerr.New(seamerr.ErrLimit, PluginName, fmt.Sprintf("工具 %s 连续 %d 次同类失败(最近状态 %s)，已熔断本轮以避免继续消耗 Token；请检查该工具所需的环境/参数，不要原样重试", t.tool, t.count, t.status), false)
 }
 
+func (g *turnGuard) progress(calls []llm.ToolCall) {
+	g.idle++
+	for _, c := range calls {
+		if c.Name == "write_file" || c.Name == "edit_file" || c.Name == "tool_exec" {
+			g.idle = 0
+		}
+	}
+	g.reminder = ""
+	if g.idle > 0 && g.idle%progressReminderEvery == 0 {
+		g.reminder = fmt.Sprintf("【推进提醒】已连续 %d 个工具步骤只做调查或校验，尚未写入/修改交付物。若任务需要创建或修改，请基于已有信息立即落盘第一版，再只修真实报错；若无需改动，请直接给出最终结论。停止扫描无关源码、历史日志、编译产物或重复确认同一事实。", g.idle)
+	}
+}
+
 // Agent 是对外服务值:创建会话并跑一轮。
 type Agent struct {
 	bus      *kernel.Context
@@ -174,8 +184,7 @@ func (r seamRunner) Run(ctx context.Context, sess session.Session, userText stri
 	return seamResult(res, err)
 }
 
-// RunImages 必须显式转发:RunImages 的接收者是 *Agent,而这里提供的 seamRunner
-// 是值,方法集不会自动带上指针接收者的方法;漏了它控制层会以为 agent 不支持图片。
+// RunImages 必须显式转发:其接收者是 *Agent,值类型 seamRunner 不会自动获得指针方法,漏了控制层会以为不支持图片。
 func (r seamRunner) RunImages(ctx context.Context, sess session.Session, userText string, images []seamagent.Image) (seamagent.Result, error) {
 	res, err := r.Agent.RunImages(ctx, sess, userText, images)
 	return seamResult(res, err)
@@ -206,9 +215,7 @@ func (a *Agent) Open(ctx context.Context, meta session.Meta) (session.Session, e
 	return a.sessions.Open(ctx, "", meta)
 }
 
-// Resume 按 id 恢复既有会话(seam/agent.Resumer)。
-//
-// 它要求默认 session provider 实现 session.Resumer(如 session-jsonl 的 OpenID);
+// Resume 按 id 恢复既有会话(seam/agent.Resumer):要求默认 session provider 实现 session.Resumer(如 session-jsonl 的 OpenID);
 // 否则返回 EUNIMPLEMENTED,由调用方决定是否降级,不静默新建会话。
 func (a *Agent) Resume(ctx context.Context, id string) (session.Session, error) {
 	if id == "" {
@@ -236,8 +243,7 @@ func (a *Agent) RunImages(ctx context.Context, sess session.Session, userText st
 	return a.run(ctx, sess, userText, images, seamagent.RunOptions{})
 }
 
-// RunScoped 在这一次运行上叠加模型/提示/工具范围/步数限制;
-// 不改变全局注册,也不影响同一 agent 的其它会话。
+// RunScoped 在这一次运行上叠加模型/提示/工具范围/步数限制;不改变全局注册,也不影响同一 agent 的其它会话。
 func (a *Agent) RunScoped(ctx context.Context, sess session.Session, userText string, opts seamagent.RunOptions) (TurnResult, error) {
 	return a.run(ctx, sess, userText, nil, opts)
 }
@@ -252,16 +258,14 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	// 会话上下文:工具/策略需要把控制面事件(计划等)写到正确的会话。
 	ctx = session.WithSession(ctx, sess)
 	if len(opts.Tools.Allow) > 0 || len(opts.Tools.Deny) > 0 {
-		// 子代理范围与父 ctx 的已有范围取交集;Registry 内会再强制一次,
-		// tool_exec 这类 meta 工具无法借道越权。
+		// 子代理范围与父 ctx 的已有范围取交集;Registry 内会再强制一次,tool_exec 这类 meta 工具无法借道越权。
 		ctx = tools.WithScope(ctx, opts.Tools)
 	}
 	// 子代理的审批落回父会话,而不是 RPC client 不认识的子会话 id。
 	if parent := sess.Meta().Parent; parent != "" {
 		ctx = approval.WithUISession(ctx, parent, originOf(sess))
 	}
-	// 工作区绑定来自 session.Meta,不另存会话→工作区映射;没有绑定时由
-	// workspace provider 的 Current 决定,旧 preset 完全不受影响。
+	// 工作区绑定来自 session.Meta,不另存映射;无绑定由 workspace provider 的 Current 决定,旧 preset 不受影响。
 	if id := sess.Meta().Workspace; id != "" {
 		ctx = workspace.WithBinding(ctx, workspace.Binding{
 			SessionID: sess.ID(), Workspace: workspace.ID(id),
@@ -303,9 +307,8 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	}
 
 	res := TurnResult{TurnID: turn.ID, Model: model.ID, ContextWindow: model.ContextWindow}
-	// 正常结束仍由模型停止调用工具、工具 Terminate、ctx 取消/报错或上下文预算负责;
-	// 本轮预算保护只兜底故障/死循环:每步模型调用前检查步数与累计 Token,同工具连续
-	// 同类失败则在当前步工具结果落盘后熔断。所有检查都在真实调用发生前生效。
+	// 正常结束由模型停止调用工具、工具 Terminate、ctx 取消/报错或上下文预算负责;预算保护只兜底故障/死循环:
+	// 调用前检查步数与累计 Token,同工具连续同类失败在结果落盘后熔断。只读空转则由 progress 在请求尾部插临时提醒。
 	guard := &turnGuard{failures: map[string]failureStreak{}}
 	guard.maxSteps = effectiveLimit(a.conf.MaxSteps, opts.MaxSteps, DefaultMaxSteps)
 	guard.maxTurnTokens = effectiveLimit(a.conf.MaxTurnTokens, opts.MaxTurnTokens, DefaultMaxTurnTokens)
@@ -359,6 +362,9 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 				req = *r
 			}
 		}
+		if guard.reminder != "" {
+			req.Messages = append(req.Messages, llm.Message{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: guard.reminder}}})
+		}
 		provider, err := a.llms.Get("")
 		if err != nil {
 			return a.abort(ctx, sess, turn, res, userText, err)
@@ -397,8 +403,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		res.ContextUsed = resp.Usage.InputTokens + resp.Usage.OutputTokens
 		if a.bus != nil {
 			a.bus.EmitContext(ctx, llm.EventResponse, &resp)
-			// 用量快照随每次模型调用广播:宿主据此实时更新输入框下方的
-			// 缓存命中率与上下文占比,不用等到整轮结束。
+			// 用量快照随每次模型调用广播:宿主实时刷新缓存命中率与上下文占比,不用等到整轮结束。
 			a.bus.EmitContext(ctx, seamagent.EventUsage, seamagent.UsageEvent{
 				SessionID: sess.ID(), TurnID: turn.ID, Step: step,
 				Usage: res.Usage, ContextUsed: res.ContextUsed,
@@ -433,6 +438,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		}
 		res.ToolCalls += count
 		terminate = terminated
+		guard.progress(resp.ToolCalls)
 		if _, err := sess.Append(session.Event{
 			Type: session.TypeStepEnd, TurnID: turn.ID, StepID: stepID, Source: "core/agent-loop",
 		}); err != nil {
@@ -604,10 +610,8 @@ func (a *Agent) abort(ctx context.Context, sess session.Session, turn session.Tu
 	return res, cause
 }
 
-// turnEndTextLimit 是 EventTurnEnd 里每段文本的字数上限。
-//
-// 事件会跨 JSON 边界并广播给所有监听者;把整段会话抄进去既违反 AGENTS §5.6,
-// 也会让每个监听者都为它付一次解码成本。需要全文的插件用 ada:session.history 分页。
+// turnEndTextLimit 是 EventTurnEnd 里每段文本的字数上限:事件跨 JSON 边界广播,抄整段既违反 AGENTS §5.6
+// 也让每个监听者多付一次解码成本;需要全文的插件用 ada:session.history 分页。
 const turnEndTextLimit = 4000
 
 // emitTurnEnd 广播一轮结束。它是观察事件:失败不影响这一轮的结果,
@@ -690,10 +694,8 @@ const (
 	execToolName = "tool_exec"
 )
 
-// compactTools 按名单裁剪直接暴露的工具。
-//
-// 名单之外的名称(拼错了、插件被禁用)直接忽略:自动补 find/exec 也不能替数据层
-// 兜底到「全都暴露」——那会让上下文预算在不知不觉中回到旧状态。
+// compactTools 按名单裁剪直接暴露的工具。名单外名称(拼错、插件禁用)直接忽略:
+// 自动补 find/exec 不能替数据层兜底到「全都暴露」,否则上下文预算会悄悄退回旧状态。
 func compactTools(list []tools.ToolInfo, expose []string) []tools.ToolInfo {
 	allow := make(map[string]bool, len(expose)+2)
 	for _, name := range expose {

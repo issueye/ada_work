@@ -146,7 +146,7 @@ export function apply(ctx: Ctx, cfg?: Config): void {
   ctx.tool(
     {
       name: "run_shell",
-      summary: "在工作区执行一条 shell 命令,返回 stdout/stderr 与退出码",
+      summary: "执行程序、构建、测试或文件工具做不到的系统命令;只读文件/目录/文本请用 read_file、list_dir、search_files,不要用 shell 代替文件浏览",
       readOnly: false,
       timeoutMs: (maxTimeout + 30) * 1000,
       input: {
@@ -158,7 +158,7 @@ export function apply(ctx: Ctx, cfg?: Config): void {
           },
           command: {
             type: "string",
-            description: "要执行的命令,经本机 shell 解析(Windows 默认 PowerShell,其他平台 sh),支持管道与重定向",
+            description: "要执行的命令,经本机 shell 解析(Windows 默认 PowerShell,其他平台 sh),支持管道与重定向;不要用 Get-Content/Select-String/Get-ChildItem 做本可由文件工具完成的探查",
           },
           dir: {
             type: "string",

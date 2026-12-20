@@ -9,6 +9,14 @@ version: 1.0.0
 一个插件 = **一个目录 + 一份 `plugin.json`**。目录名就是插件 id(kebab-case)。
 决定它长什么样的只有三件事:**归属**(哪一类插件)、**kind**(串在哪儿)、**注入**(依赖哪些服务)。
 
+## 零、先直接交付(避免调查空转)
+
+- **规范和一份参考足够开始。** 常规插件不需要逆查 `ada_chat`/`ada_t` 宿主源码、包内编译后的 `.module.js`/`.plan.json` 或历史会话日志；用户的位置/交互描述不精确时，从下表的现成槽位或接口里选最接近的一个，写完在交付里说明边界，不要为“更完美的位置”反复推演。
+- **先落盘，再验证，再收尾。** 常见 UI 插件读本技能 → `references/ui-plugin.md` → 有语法缺口才读 `references/tsx.md` → 写 `plugin.json` 与 `ui/<Entry>.tsx` → `adat plugin build -write` + `verify` → 交付。目标是前几个工具步骤内写出文件，不把整仓扫描、编译产物阅读或重复 `plan_show`/`git status` 当作进度。
+- **查文件优先用 `read_file`/`list_dir`/`search_files`。** `run_shell` 只用于构建、校验、测试或真正需要程序执行的步骤，不用 `Get-ChildItem`/`Get-Content`/`Select-String` 代替文件工具；PowerShell 输出中文乱码通常是控制台编码，不代表文件损坏。
+- **只修真实失败。** `adat render` 在 headless 环境没有宿主服务，`host.*` 调用出现“服务未注册”或错误树是预期，不是插件 setup 的 bug；以 `plugin build -write`、`plugin verify` 和宿主重装为准，不因此追读宿主主题/服务实现。
+- **部署边界如实说明。** UI 插件在桌面宿主启动时装载（或在插件列表点【启用】触发重装）；不要杀掉承载当前会话的 `ada_chat.exe`，也不要翻进程树/日志来确认部署。把可装载的目录与校验结果交付，并明确告知用户重启桌面或点启用即可；只有任务明确要求时才修改/重编宿主。
+
 ## 一、先别写代码:三问定归属
 
 1. **它该是插件吗?** 只有四类东西不是插件:内核、基础设施(`platform/*`)、组合数据(preset/bundle)、
@@ -145,15 +153,15 @@ go run ./cmd/ada check <插件目录>            # 清单 + 编译 + 能力
 go run ./cmd/ada inspect --preset <preset>  # fiber / 服务 / effect / 装饰器链
 ```
 
-4. UI 侧编译与校验(产物与摘要必须一起写回):
+4. UI 侧编译与校验(产物与摘要必须一起写回)。下面的命令在 `ada_t` 模块目录执行，`<插件目录>` 是相对 `ada_t` 的路径（例如仓库内 `../ada_go/plugins/ui/hello-panel`，已部署副本 `../dist/<包>/data/plugins/hello-panel`）:
 
 ```powershell
-go run ../ada_t/cmd/adat plugin build <插件目录> -write
-go run ../ada_t/cmd/adat plugin verify <插件目录>/ui
-go run ../ada_t/cmd/adat lint <插件目录>     # 只有编译诊断,不落盘
+go run ./cmd/adat lint <插件目录>/ui -entry <入口组件>   # 只有编译诊断,不落盘
+go run ./cmd/adat plugin build <插件目录> -write        # 预编译产物与 ui.digest 一起写回清单
+go run ./cmd/adat plugin verify <插件目录>/ui
 ```
 
-5. **重启机器人进程**(或桌面进程),新插件才生效。
+5. **重启对应进程才生效**：agent 侧重启机器人进程，UI 侧重启桌面宿主（或由用户在插件列表启用）。校验全部通过即完成交付，不要求也不尝试由机器人重启当前宿主。
 
 ## 六、硬约束(评审直接拒)
 

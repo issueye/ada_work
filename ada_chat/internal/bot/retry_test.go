@@ -23,6 +23,11 @@ func TestRetryablePromptError(t *testing.T) {
 		"会话不存在": {errors.New("session not found"), false},
 		"权限":    {errors.New("permission denied"), false},
 		"用户取消":  {errors.New("已被用户取消"), false},
+		// 外层可能包着 EUNAVAILABLE，但内层 ELIMIT 是确定性预算熔断，不能当传输故障重发。
+		"预算熔断": {
+			errors.New("rpc: -32603 EUNAVAILABLE: control-rpc: EUNAVAILABLE: control: prompt 失败: ELIMIT: agent-loop: 本轮累计 Token 已达上限 maxTurnTokens=4000000"),
+			false,
+		},
 	}
 	for name, c := range cases {
 		if got := retryablePromptError(c.err); got != c.want {

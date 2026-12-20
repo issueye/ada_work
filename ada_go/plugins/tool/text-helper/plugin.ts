@@ -160,7 +160,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "read_file",
-      summary: "读取文本文件(工作区内,或完全权限下的宿主绝对路径;大文件用 offset/limit 分页)",
+      summary: "读取文本文件的首选工具(工作区内,或完全权限下的宿主绝对路径;大文件用 offset/limit 分页),不要改用 shell 的 Get-Content/cat 读取",
       readOnly: true,
       timeoutMs: 30000,
       input: {
@@ -256,7 +256,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "search_files",
-      summary: "在工作区搜索文本",
+      summary: "在工作区搜索文本的首选工具,不要改用 shell 的 Select-String/grep",
       readOnly: true,
       timeoutMs: 30000,
       input: {
@@ -302,7 +302,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "list_dir",
-      summary: "列出工作区目录",
+      summary: "列出工作区目录的首选工具,不要改用 shell 的 Get-ChildItem/ls 列出文件",
       readOnly: true,
       timeoutMs: 30000,
       input: {
