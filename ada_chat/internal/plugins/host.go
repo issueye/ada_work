@@ -255,7 +255,8 @@ type Host struct {
 	// loaded 记录每个磁盘插件的来源目录:id → dir。
 	//
 	// 运行期「重新启用」要再装载一次,而 Plugins() 的摘要里没有目录。
-	// 内置插件不在这里(它们不从磁盘装载,也没有运行期启停)。
+	// 登记进 builtinIDs 的内置插件不在这里(它们走 loadBuiltin);从内置根自动发现的
+	// 可选纯 UI 插件与安装根插件一样记录来源,因此支持运行期停用后重新启用。
 	loaded map[string]string
 
 	// msgSlots 是消息级槽位(message.renderer)按消息 key 挂载的实例缓存。

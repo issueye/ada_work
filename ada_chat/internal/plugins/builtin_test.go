@@ -126,3 +126,85 @@ func TestBuiltinPluginsActuallyLoad(t *testing.T) {
 		h.ClosePage()
 	}
 }
+
+// TestOptionalUIInBuiltinRootRuntimeToggle 守住打包自动发现但未列入 builtinIDs 的纯 UI 插件：
+// 它应作为普通磁盘插件装载，能停用卸载；重启时尊重停用配置记住来源，点击启用后立即重新装载。
+func TestOptionalUIInBuiltinRootRuntimeToggle(t *testing.T) {
+	pkgRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(pkgRoot, ".ada-base"), []byte("test package root"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(pkgRoot, "plugins")
+	const id = "optional-weather"
+	dir := filepath.Join(root, id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+  "id": "optional-weather", "name": "可选天气", "version": "0.1.0", "kind": "ui", "caps": ["ui"],
+  "ui": {"apiVersion": 1, "dir": ".", "entry": "OptionalWeather", "components": ["OptionalWeather"],
+         "slots": [{"slot": "composer.above.right", "component": "OptionalWeather"}], "capabilities": []}
+}`
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "OptionalWeather.tsx"),
+		[]byte("export const template = (<Text>晴</Text>)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(builtinRootEnv, root)
+	app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	loaded := func(h *Host) bool {
+		for _, p := range h.Plugins() {
+			if p.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+
+	a := &app.App{}
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建宿主: %v", err)
+	}
+	h.Start()
+	t.Cleanup(h.Stop)
+	if !loaded(h) {
+		t.Fatal("打包根下未登记的纯 UI 插件应自动装载")
+	}
+	if changed, err := a.SetPluginEnabled(id, false); err != nil || !changed {
+		t.Fatalf("停用写盘失败: changed=%v err=%v", changed, err)
+	}
+	if err := h.SetEnabled(id, false); err != nil {
+		t.Fatalf("运行期停用失败: %v", err)
+	}
+	if loaded(h) {
+		t.Fatal("停用后插件仍装载")
+	}
+	h.Stop()
+
+	// 模拟重启：配置里仍停用，启动时应跳过但记住来源目录，随后点击启用立即可用。
+	a2 := &app.App{Prefs: app.Prefs{DisabledPlugins: []string{id}}}
+	h2, err := New(a2, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("重新创建宿主: %v", err)
+	}
+	h2.Start()
+	t.Cleanup(h2.Stop)
+	if loaded(h2) {
+		t.Fatal("重启时不应装载用户已停用的可选 UI 插件")
+	}
+	if got, ok := h2.PluginDir(id); !ok || got != dir {
+		t.Fatalf("停用时应记住来源目录供启用: ok=%v dir=%q", ok, got)
+	}
+	if changed, err := a2.SetPluginEnabled(id, true); err != nil || !changed {
+		t.Fatalf("启用写盘失败: changed=%v err=%v", changed, err)
+	}
+	if err := h2.SetEnabled(id, true); err != nil {
+		t.Fatalf("运行期启用失败: %v", err)
+	}
+	if !loaded(h2) {
+		t.Fatal("点击启用后未装载可选 UI 插件")
+	}
+}

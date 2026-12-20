@@ -12,7 +12,9 @@
 - 根因：`App.SetPluginEnabled` 先经 `a.apply` 改内存再 `SavePrefs`，但正式窗口的 `dispatch`（`win.Update`）只把闭包排到下一帧。点击启用时磁盘仍写入旧的停用列表，宿主紧接着执行 `SetEnabled → LoadDir` 又读到旧的停用值而跳过装载；下一帧内存才移除停用项，于是插件既没运行也不在停用表，列表整行消失。停用意图的落盘也存在同一时序缺口。
 - `internal/app/plugin_toggle.go`：`SetPluginEnabled` 在调用线程同步更新 `DisabledPlugins` 并完成落盘，返回时内存与 `config.json` 已一致，宿主可立即重载；写盘失败回滚内存旧值并返回错误。
 - `internal/ui/plugin_list.go`：磁盘插件启用/卸载失败时回滚启停意图并提示具体错误，保留原列表行供排查后重试；内置插件仍如实提示「已保存，但需要重启窗口才生效」。
+- `internal/plugins/builtin.go`：`package.ps1` 会把源码中 `kind=ui` 的插件自动复制进包内 `plugins/`，但未列入 `builtinIDs` 的可选界面插件原先不会装载。现在发布包（父目录含 `.ada-base`）启动时同时发现这些目录，按普通磁盘 UI 插件走 `loadManifest`（尊重停用配置、记录来源目录），因此可运行期停用并在点击启用后立即重装；显式登记的内置插件与源码树开发/测试路径不变。
 - 回归：新增 `PluginTogglePersistsBeforeQueuedFrame`、`PluginToggleRollsBackWhenSaveFails`、`EnableDisabledPluginWithQueuedDispatch`，以及真实 UI 点击 `PluginListEnableKeepsRowAndLoads` / `PluginListEnableFailureRollsBackAndKeepsRow`，覆盖异步调度、落盘失败、启用成功保留行、重载失败回滚与重启后状态。
+- `internal/plugins/builtin_test.go` 新增 `OptionalUIInBuiltinRootRuntimeToggle`：未登记的纯 UI 插件从内置根自动装载、停用卸载、重启按配置跳过并记住目录、启用立即重装。
 
 ### 修复：Agent 工具故障空转与 Token 膨胀（会话 #140）
 

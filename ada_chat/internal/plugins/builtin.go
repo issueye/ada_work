@@ -160,13 +160,70 @@ func (h *Host) loadBuiltins() []error {
 		return nil
 	}
 	var errs []error
+	builtinSet := make(map[string]bool, len(builtinIDs))
 	for _, id := range builtinIDs {
+		builtinSet[id] = true
 		if err := h.loadBuiltin(root, id); err != nil {
 			// 单个面板失败不拖垮窗口:内置 chrome 是体验增强。
 			errs = append(errs, fmt.Errorf("%s: %w", id, err))
 		}
 	}
+	// 打包脚本会把源码里所有 kind=ui 的插件复制进包内 plugins/，但不强制每个都改
+	// builtinIDs。发布包（父目录有 .ada-base）里未登记的可选界面插件按普通磁盘插件
+	// 装载，走用户停用与运行期启停；源码树里的未登记文件不自动混进开发/测试宿主。
+	if _, err := os.Stat(filepath.Join(filepath.Dir(root), ".ada-base")); err != nil {
+		return errs
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return append(errs, fmt.Errorf("读取内置插件根 %s: %w", root, err))
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		first := filepath.Join(root, e.Name())
+		if _, statErr := os.Stat(filepath.Join(first, plugin.ManifestName)); statErr == nil {
+			if err := h.loadOptionalUI(first, builtinSet); err != nil {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		// 源码仓库按 <分类>/<id>/ 组织，发布包则是上面的平铺 <id>/ 布局。
+		children, listErr := os.ReadDir(first)
+		if listErr != nil {
+			continue
+		}
+		for _, child := range children {
+			if !child.IsDir() || strings.HasPrefix(child.Name(), ".") {
+				continue
+			}
+			dir := filepath.Join(first, child.Name())
+			if _, statErr := os.Stat(filepath.Join(dir, plugin.ManifestName)); statErr != nil {
+				continue
+			}
+			if err := h.loadOptionalUI(dir, builtinSet); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
 	return errs
+}
+
+// loadOptionalUI 装载一个不在 builtinIDs 里的纯界面插件。它仍走普通磁盘插件的
+// 停用检查与来源记录，因此用户停用后可在运行期重新启用，而不是被当成内置 chrome。
+func (h *Host) loadOptionalUI(dir string, builtinSet map[string]bool) error {
+	m, err := plugin.Load(dir)
+	if err != nil {
+		return fmt.Errorf("读取可选 UI 清单 %s: %w", dir, err)
+	}
+	if m.Kind != "ui" || builtinSet[m.ID] {
+		return nil
+	}
+	if _, err := h.loadManifest(dir, m); err != nil {
+		return fmt.Errorf("可选 UI 插件 %s: %w", m.ID, err)
+	}
+	return nil
 }
 
 // loadBuiltin 从磁盘装载一个内置 UI 插件:清单 + 组件源码,与外部插件同一入口解析/编译。

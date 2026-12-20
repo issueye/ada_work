@@ -23,6 +23,8 @@ TS 插件的 `plugin.ts` 与 `plugin.json` 本来就在同一目录。
 3.1 对带 `ui` 段的插件(自动发现或 `-UiPlugins`):在 `../ada_t` 下执行
    `adat plugin build <dir> -write`,把 plan/module/style/i18n 与 `ui.manifest.json` 写进 `ui/`,
    再 `adat plugin verify`;默认剥离 `.tsx`/`ui/*.ts` 源码(开发包用 `-KeepUiSources`);
+   仅界面插件(`kind:"ui"`)整目录复制进包内 `plugins/`:登记在 `builtinIDs` 的由桌面宿主按内置面板装载,
+    其余目录由发布包里的 `ada_chat`（父目录含 `.ada-base`）启动时自动发现为可选磁盘插件,遵守 `disabledPlugins` 并可在插件列表运行期启停;
 3.2 对每个 `kind=ts` 插件跑 `go run ./scripts/tools/ts-artifact -dir <插件目录>`:
    生成 `artifact.json`(loader.CollectSources + compile.Build)并把 `"artifact": "artifact.json"`
    写回清单(entry 保留)。loader 因此直接反序列化 Artifact,启动时不再跑 esbuild;
