@@ -39,6 +39,12 @@ type UI struct {
 	// 为 nil 时沿用旧的内嵌整页行为（测试与无独立窗口环境）。
 	openSettingsWindow func()
 	settingsApplied    func()
+	// sharedPrefsChanged 只在主视图使用：外部（主窗）改写了共享偏好时通知
+	// 已打开的独立设置窗重绘，并在下一帧同步未编辑的外观字段。
+	sharedPrefsChanged func()
+	// rerunOnboarding 只在独立设置视图使用：请求宿主把「重新运行向导」转交
+	// 主窗口；没有宿主回调时留在设置页，绝不进入既无设置也无向导的空壳。
+	rerunOnboarding func()
 	// settingsSavedPending 只在主视图使用：独立设置窗口保存成功后由回调置位，
 	// 下一帧在主窗口顶部显示一次保存成功提示。
 	settingsSavedPending bool
@@ -66,6 +72,13 @@ type UI struct {
 	chatMenu bool
 
 	settings *form.Form[app.Prefs]
+	// settingsPrefsBaseline 是打开/保存/放弃时整份共享偏好的深拷贝基线。
+	// 独立窗保存时用它做三方合并：草稿相对基线真正改过的字段才覆盖当前
+	// App.Prefs，主窗期间对主题、插件停用、模板等的写入不会被旧快照抹掉。
+	settingsPrefsBaseline app.Prefs
+	// systemDark 是本帧 SetTheme 前的系统明暗（不受固定皮肤强制覆盖），
+	// 用于设置页预览「跟随系统」时默认皮肤与双色包的真实外观。
+	systemDark bool
 	// settingsPageOpen 表示常规设置占用整页；它不是弹窗，打开时隐藏对话侧栏，
 	// 由标题栏的「返回对话」回到原工作区；只有确有待保存修改时才显示
 	// 「保存并返回」与「放弃更改」，Esc 在有改动时先询问，不再静默提交。
@@ -264,6 +277,9 @@ type UI struct {
 	bundleToast    *feedback.ToastProps
 	pickSaveBundle func(name string) (string, error)
 	dispatch       func(func())
+	// redraw 是自有窗口的重绘入口（测试/嵌入可注入）；真实桌面由
+	// invalidateOwnWindow 直接 Invalidate u.win。只用于异步完成后的自发刷新。
+	redraw func()
 
 	chatList mui.ListState
 	activeID int
@@ -525,6 +541,9 @@ func (u *UI) resetListIfSwitched() {
 
 // applyTheme 按偏好的明暗模式切换主题;偏好为空时跟随系统。
 func (u *UI) applyTheme(c *mui.Context) {
+	// 记下本次 SetTheme 之前由系统给出的明暗；固定皮肤随后会覆盖 c 的
+	// 外观，但设置页预览默认/双色包时仍需要真实的系统外观。
+	u.systemDark = theme.TokensOf(c).Dark
 	cfg := design.ConfigForSkin(u.App.Prefs.Accent, u.App.Prefs.Skin)
 	// 单色皮肤包（只提供 light 或 dark 调色板）像 Bowel 一样固定外观；
 	// 双色包与默认 Onevra 继续跟随 Theme/系统。

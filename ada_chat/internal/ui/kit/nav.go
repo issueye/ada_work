@@ -19,7 +19,7 @@ func BackButton(c *mui.Context, label string) mui.Element {
 		label = "返回对话"
 	}
 	tk := theme.TokensOf(c)
-	iconColor := tk.Primary
+	iconColor := tk.PrimaryText
 	bg, border := tk.PrimaryBg, tk.PrimaryBorder
 	b := mui.ButtonBase(c).Label(label).
 		Height(28).PaddingX(design.Space10).Gap(design.SpaceMD).
@@ -28,7 +28,7 @@ func BackButton(c *mui.Context, label string) mui.Element {
 		bg, border = tk.PrimaryBgHover, tk.PrimaryBorderHover
 	}
 	if b.Pressed() {
-		bg, border, iconColor = tk.PrimaryBgHover, tk.PrimaryBorderHover, tk.PrimaryActive
+		bg, border, iconColor = tk.PrimaryBgHover, tk.PrimaryBorderHover, tk.PrimaryTextActive
 	}
 	b.Background(bg).Border(1, border)
 	b.Children(func() {

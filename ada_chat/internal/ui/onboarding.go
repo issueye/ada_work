@@ -70,6 +70,21 @@ func (u *UI) startOnboarding() {
 	u.onboardActive = true
 }
 
+// RerunOnboarding 是独立设置窗口请求主视图重新运行首次引导的入口。
+// 它只在主视图生效：收起设置入口、按已保存偏好装入向导草稿并请求重绘；
+// 独立设置视图自己调用会变成没有向导页面的空壳，因此明确拒绝。
+func (u *UI) RerunOnboarding() {
+	if u == nil || u.standaloneSettings {
+		return
+	}
+	u.settingsPageOpen = false
+	u.providerPageOpen = false
+	u.startOnboarding()
+	if u.win != nil && !u.win.IsDestroyed() {
+		u.win.Invalidate()
+	}
+}
+
 // onboardTitles 是每一步的标题(索引即步号)。
 var onboardTitles = [onboardSteps]string{
 	"数据与目录", "Agent", "模型供应商", "确认并开始",

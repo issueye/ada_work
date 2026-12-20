@@ -289,6 +289,24 @@ func (a *trayApp) quit() {
 	mygo.App.Quit()
 }
 
+// quitStarted/quitCanceled 维护「正在真正退出」这一跨窗口状态。显式退出
+// 时设置窗不得再以未保存草稿拦下 Quit：MyGo 已先关闭了主窗，再取消退出会
+// 留下一个没有主窗/托盘入口的脏设置窗。退出被其它监听者取消时必须复位，
+// 否则此后主窗关闭按钮会误以为仍在退出而直接销毁主窗。
+func (a *trayApp) quitStarted() { a.quitting = true }
+func (a *trayApp) quitCanceled() {
+	a.quitting = false
+}
+
+// shouldInterceptSettingsClose 决定设置窗的原生关闭是否弹「放弃未保存」。
+// 用户点 X/Esc 时脏草稿要确认；应用级退出统一放行，未保存草稿不落盘。
+func (a *trayApp) shouldInterceptSettingsClose(sv *ui.UI) bool {
+	if a == nil || a.quitting || sv == nil {
+		return false
+	}
+	return sv.InterceptSettingsWindowClose()
+}
+
 func trayVersionLabel() string {
 	if app.Version == "" || app.Version == "dev" {
 		return "开发版"

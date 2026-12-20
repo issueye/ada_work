@@ -56,9 +56,15 @@ func main() {
 	view := ui.New(state)
 	desk := &trayApp{state: state, view: view}
 	view.SetOpenSettingsWindow(desk.openSettingsWindow)
+	view.SetSharedPrefsChanged(func() {
+		if desk.settingsWin != nil && !desk.settingsWin.IsDestroyed() {
+			desk.settingsWin.Invalidate()
+		}
+	})
 	// 真正退出的开始（托盘的「退出」、Cmd+Q、系统结束会话）先置位；
 	// 用户点窗口关闭按钮时 OnClose 才能分辨「关到托盘」和「退出」。
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { desk.quitting = true })
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { desk.quitStarted() })
+	mygo.App.OnQuitCanceled(desk.quitCanceled)
 
 	var win *mygo.Window
 	dispatch := func(fn func()) {

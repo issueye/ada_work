@@ -7,6 +7,17 @@
 
 ## 未发布
 
+### 优化：皮肤与独立设置窗口评审整改
+
+- 评审基线为 `f26cdbc`，两名独立评审分别检查皮肤数据/令牌链路与双窗口生命周期；以下均为确认问题后的最小修复，不改产品范围与内嵌兼容路径。
+- 皮肤前景闭环：`kit.BackButton` 箭头、`kit.Select` 选中勾、`kit.TextInfo`、侧栏搜索命中文字改用 `PrimaryText*`/`InfoText`，不再把原始亮色 accent 直接当小字。`Info*` 与注释也改用可读强调色；`Volcano/Geekblue/Purple` 从外层 Lobe 默认色改映射到皮肤的 `warn/good/signal`，`TextQuaternary` 作为代码注释提升到 ≥4.5:1；`GoldActive` 使用校准后的 warn。
+- 可读表面补齐：`skinReadableSurfaces` 纳入 `PrimaryBgHover`、选中行叠搜索命中/头像淡底等 7.5%/14%/15% accent 透明叠层，并先校准再复校语义色的自身 Bg/Hover tint；`ink2` 真正用于次级文字，`faint` 保留 alpha 合成后用于禁用文字。新增运行时 `auditSkinTokens/auditSkinTheme`：内置包每种模式与外部包注册前均检查全部文字/语法角色、Primary raw/hover/pressed 填充前景、状态 tint、控件静息/悬停边界；静态合法但 card/sheet 与 ink 同色的外部包会被拒绝并返回 finding。
+- 皮肤身份与注册安全：主题元数据由四个颜色字段的浅签名改为完整 `Tokens` 值，自定义同色包、单色包双分支与同 ID 重载不再串皮肤/控件边界/插件表；重载原子失效旧主题与旧元数据。`RegisterInstalled` 无条件保留 `onevra` 和内置 ID、拒绝同批重复、对无效/保留/审计失败返回 finding；`Builtins/Lookup/RegisterInstalled` 深拷贝 Names/Notes/Tags/调色板，测试不再污染全局内置包。
+- 皮肤文件读取加固：`ParsedColor` 只接受严格十进制 0..1 alpha，拒绝 NaN/Inf/十六进制浮点；文字、表面与语义色必须实色，仅 hair/hair2/hover 可半透明；接受 UTF-8 BOM、拒绝非法 UTF-8。`LoadDir` 先拒绝符号链接/非 regular 文件，再对已打开句柄 Stat 并用 `io.LimitReader` 限制读取上限，消除 `/dev/zero`/FIFO/Stat 后增长的无界读。新增 `internal/skins/skins_test.go` 覆盖这些边界。
+- 独立窗口退出与生命周期：`OnBeforeQuit → quitStarted`、`OnQuitCanceled → quitCanceled`，显式退出时 `shouldInterceptSettingsClose` 放行脏设置窗，不会在主窗销毁后又被设置窗否决 Quit 留下孤儿窗，也修复取消后 `quitting` 永不复位。独立窗挂接与主窗相同的插件宿主并 Publish/SyncTheme，恢复 `settings.tab`「插件设置」分类；获得自己的 `sw.Update` 异步调度，文件/目录选择不再阻塞 UI 线程，迟到结果丢弃；「立即自检」完成后主动 Invalidate 设置窗。`重新运行设置向导` 经主窗 `RerunOnboarding` 实际进入引导并清理关闭设置窗，无宿主桥接时不落入空壳。
+- 双窗口偏好与外观：新增 `settings_merge.go` 基线深拷贝与 `mergeSettingsPrefs` 三方合并，只把用户真正改过的常规字段补丁到当前共享偏好，保留主窗期间写入的 Theme、Providers、DisabledPlugins、BotTemplates、Onboarded；主窗切主题通知设置窗重绘，未编辑的 Theme 同步新值，显式草稿优先。固定单色皮肤下主窗隐藏「明暗切换」且 `toggleTheme` 拒绝写隐藏值，设置页深浅色改只读说明；Onevra 预览卡用草稿 Accent 与草稿/系统真实明暗取色，单色包同时标「暗/浅」。主窗主题写盘失败也回滚并提示。
+- 新回归：`settings_window_review_test.go` 覆盖三方合并/显式冲突、固定皮肤只读与隐藏入口、向导路由/无桥接保护、异步选择不阻塞、自检完成主动重绘、写盘失败回滚与同草稿重试成功、预览取色；`settings_window_plugin_internal_test.go` 真实 `settings.tab` 插件在独立窗渲染；`cmd/ada_chat/settings_window_test.go` 覆盖脏窗普通关闭拦截/退出放行/取消防护；`plugins/host_test.go` 覆盖皮肤切换主题去重键。`docs/ui-skins.md` 与 `docs/ui-settings-window.md` 同步实现边界、验证与截图。
+
 ### 变更：常规设置拆分为独立原生窗口
 
 - 主窗口的标题栏齿轮、`Ctrl/⌘+,` 与用户菜单「常规设置」统一经 `UI.requestOpenSettings` 分流：桌面宿主注入 `SetOpenSettingsWindow` 后打开独立 **「A哒 · 设置」** 窗口，主窗口保持原会话/输入/皮肤/能力栏不变；重复请求会恢复、显示并聚焦已有设置窗口。无回调的内嵌整页路径保留兼容。

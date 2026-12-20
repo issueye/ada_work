@@ -308,6 +308,10 @@ func (u *UI) runSkillAuditFromSettings(c *mui.Context) {
 	}
 	u.skillAuditBusy, u.skillAuditNotice = true, ""
 	n := u.App.RunSkillAuditAllAsync(time.Now(), cfg, func(count int) {
+		if u.ownWindowClosed() {
+			return
+		}
+		defer u.invalidateOwnWindow()
 		u.skillAuditBusy = false
 		if count == 0 {
 			u.skillAuditNotice = "自检没有完成:没有可读的技能目录"
@@ -329,6 +333,10 @@ func (u *UI) runSkillAuditAsync(botID int, cfg app.SkillAuditConfig) bool {
 	}
 	u.skillAuditBusy, u.skillAuditNotice = true, ""
 	if !u.App.RunSkillAuditForBotAsync(botID, time.Now(), cfg, func(report app.SkillAuditReport, ok bool) {
+		if u.ownWindowClosed() {
+			return
+		}
+		defer u.invalidateOwnWindow()
 		u.skillAuditBusy = false
 		if !ok {
 			u.skillAuditNotice = "自检没有完成:技能目录不可读或报告写入失败"

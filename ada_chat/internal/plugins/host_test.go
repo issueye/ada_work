@@ -63,6 +63,41 @@ func TestTokensOfFollowsChosenAccent(t *testing.T) {
 	}
 }
 
+// TestSyncThemeKeyIncludesAppliedSkin 守住插件主题去重键：皮肤切换必须
+// 改变键并下发新令牌，而不只是按明暗/原生 accent 判断；扁平表里的 accent
+// 保持包的原始填充色，面板/文字/语义色来自该皮肤主题。
+func TestSyncThemeKeyIncludesAppliedSkin(t *testing.T) {
+	h, err := New(&app.App{}, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主失败: %v", err)
+	}
+	t.Cleanup(h.Stop)
+	h.Start()
+	for _, tc := range []struct {
+		accent, skin string
+		dark         bool
+		want         string
+	}{
+		{"terracotta", "sakura", false, "light:skin:sakura:sakura"},
+		{"terracotta", "phosphor", true, "dark:skin:phosphor:phosphor"},
+		{"blue", "onevra", false, "light:blue:onevra"},
+	} {
+		tk := design.ConfigForSkin(tc.accent, tc.skin).Tokens(tc.dark)
+		h.SyncTheme(tk)
+		h.mu.Lock()
+		got := h.themeID
+		h.mu.Unlock()
+		if got != tc.want {
+			t.Fatalf("SyncTheme(%q,dark=%v) 去重键=%q want %q", tc.skin, tc.dark, got, tc.want)
+		}
+		flat := tokensOf(tk)
+		wantAccent := fmt.Sprintf("#%02x%02x%02x", tk.Primary.R, tk.Primary.G, tk.Primary.B)
+		if flat["accent"] != wantAccent || flat["panel"] != fmt.Sprintf("#%02x%02x%02x", tk.BgContainer.R, tk.BgContainer.G, tk.BgContainer.B) {
+			t.Fatalf("SyncTheme(%q) 扁平令牌未带对应皮肤: accent=%v panel=%v", tc.skin, flat["accent"], flat["panel"])
+		}
+	}
+}
+
 func writeManifest(t *testing.T, dir, body string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(body), 0o644); err != nil {

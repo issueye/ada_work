@@ -18,6 +18,7 @@ import (
 	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
 )
 
@@ -293,7 +294,7 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 			// 主色下划线/淡底 + 加粗标出关键词，让用户一眼知道为何命中。
 			row.MinHeight(48)
 			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceXS).Children(func() {
-				title := mui.RichText(c, highlightSearchSpans(s.Title, u.query, tk.Text, tk.PrimaryActive, tk.PrimaryFillTertiary)...).
+				title := mui.RichText(c, highlightSearchSpans(s.Title, u.query, tk.Text, tk.PrimaryTextActive, tk.PrimaryFillTertiary)...).
 					FontSize(fontLabel).SingleLine().FillWidth().MinWidth(0)
 				if active {
 					title.FontWeight(500)
@@ -302,7 +303,7 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 				// 时仍显示开头摘要，作为识别这条会话的线索。
 				if text := strings.TrimSpace(s.Preview); text != "" {
 					snippet := searchSnippet(text, u.query, 8, 22)
-					mui.RichText(c, highlightSearchSpans(snippet, u.query, tk.TextDescription, tk.PrimaryActive, tk.PrimaryFillQuaternary)...).
+					mui.RichText(c, highlightSearchSpans(snippet, u.query, tk.TextDescription, tk.PrimaryTextActive, tk.PrimaryFillQuaternary)...).
 						FontSize(fontCaption).LineHeight(1.45).MaxLines(2).FillWidth().MinWidth(0)
 				}
 			})
@@ -533,11 +534,15 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "偏好与外观", u.requestOpenSettings)
 				u.menuRow(c, tk, lucide.ScrollText(), "运行日志", "宿主 / 机器人", u.openLogs)
 				u.menuRow(c, tk, lucide.Database(), "记忆", "统一记忆", u.openMemoryPage)
-				icon, hint := lucide.Moon(), "浅色"
-				if theme.TokensOf(c).Dark {
-					icon, hint = lucide.Sun(), "深色"
+				// 固定明暗的单色皮肤由皮肤决定外观：不显示一个点了没有
+				// 视觉变化、却悄悄写 Theme 的入口。切回默认或双色皮肤后恢复。
+				if design.SkinFixedMode(u.App.Prefs.Skin) == "" {
+					icon, hint := lucide.Moon(), "浅色"
+					if theme.TokensOf(c).Dark {
+						icon, hint = lucide.Sun(), "深色"
+					}
+					u.menuRow(c, tk, icon, "明暗切换", hint, func() { u.toggleTheme(c) })
 				}
-				u.menuRow(c, tk, icon, "明暗切换", hint, func() { u.toggleTheme(c) })
 			})
 		})
 	})
@@ -569,7 +574,11 @@ func (u *UI) menuRow(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title, hin
 
 // toggleTheme 在浅色/深色之间切换并落盘;跟随系统时按当前实际外观决定切到哪一边。
 func (u *UI) toggleTheme(c *mui.Context) {
+	if design.SkinFixedMode(u.App.Prefs.Skin) != "" {
+		return // 固定外观的皮肤不篡改其不生效的持久 Theme
+	}
 	dark := theme.TokensOf(c).Dark
+	old := u.App.Prefs.Theme
 	switch u.App.Prefs.Theme {
 	case "dark":
 		u.App.Prefs.Theme = "light"
@@ -582,5 +591,14 @@ func (u *UI) toggleTheme(c *mui.Context) {
 			u.App.Prefs.Theme = "dark"
 		}
 	}
-	_ = u.App.SavePrefs()
+	if err := u.App.SavePrefs(); err != nil {
+		u.App.Prefs.Theme = old
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "切换明暗失败", Description: "写入配置文件失败: " + err.Error(), Type: feedback.ToastError,
+		})
+		return
+	}
+	if u.sharedPrefsChanged != nil {
+		u.sharedPrefsChanged()
+	}
 }

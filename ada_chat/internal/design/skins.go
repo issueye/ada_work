@@ -6,6 +6,7 @@ package design
 // plugins; picking a skin never changes interaction or data.
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -37,16 +38,12 @@ type skinTokenInfo struct {
 	border, hover mui.Color
 }
 
-type skinSig struct {
-	primary, layout, container, text mui.Color
-}
-
 var (
 	skinRegistryMu sync.RWMutex
 	skinPacks      = initSkinPacks()
 	skinExternal   = map[string]bool{}
 	skinThemes     sync.Map // id -> *adat.Theme
-	skinTokenMeta  sync.Map // skinSig -> skinTokenInfo
+	skinTokenMeta  sync.Map // 完整 Tokens 值 -> skinTokenInfo（精确反查皮肤与控件边界）
 )
 
 func initSkinPacks() map[string]*sk.Pack {
@@ -58,30 +55,62 @@ func initSkinPacks() map[string]*sk.Pack {
 	return out
 }
 
-// RegisterInstalled adds user-installed Bowel-format packs (already validated
-// by the skins loader). Built-in IDs and the native Onevra ID are reserved;
-// invalid registrations leave the catalog unchanged.
-func RegisterInstalled(packs []sk.Pack) {
+// RegisterInstalled adds user-installed Bowel-format packs. Built-in IDs and
+// the native Onevra ID are reserved. It returns findings for rejected packs
+// (invalid data, reserved IDs, duplicates, or themes that fail readability
+// invariants); rejected input leaves the active catalog unchanged. A valid
+// previously installed external ID may be replaced atomically on reload.
+func RegisterInstalled(packs []sk.Pack) []error {
 	skinRegistryMu.Lock()
 	defer skinRegistryMu.Unlock()
-	changed := false
+	var findings []error
+	seen := map[string]bool{}
 	for i := range packs {
-		p := packs[i]
-		if p.ID == sk.DefaultID || !skinExternal[p.ID] {
-			if _, exists := skinPacks[p.ID]; exists {
-				continue
-			}
-		}
+		p := packs[i].Clone()
 		if err := p.Validate(); err != nil {
+			findings = append(findings, fmt.Errorf("%s: %w", p.ID, err))
 			continue
 		}
-		pack := p
-		skinPacks[p.ID] = &pack
+		if p.ID == sk.DefaultID {
+			findings = append(findings, fmt.Errorf("%s: reserved native skin ID", p.ID))
+			continue
+		}
+		if _, exists := skinPacks[p.ID]; exists && !skinExternal[p.ID] {
+			findings = append(findings, fmt.Errorf("%s: reserved built-in skin ID", p.ID))
+			continue
+		}
+		if seen[p.ID] {
+			findings = append(findings, fmt.Errorf("%s: duplicate skin ID in the same batch", p.ID))
+			continue
+		}
+		// 构建审计主题本身就会登记精确令牌元数据。先移除同一外部 ID 的
+		// 旧主题/旧令牌，再构建；构建失败时保留旧注册，下次使用会按需重建。
+		invalidateSkinCaches(p.ID)
+		audit := adat.New(buildSkinConfig(&p))
+		if err := auditSkinTheme(audit, &p); err != nil {
+			invalidateSkinCaches(p.ID) // 清掉失败审计留下的令牌元数据
+			findings = append(findings, fmt.Errorf("%s: generated theme is not readable: %w", p.ID, err))
+			continue
+		}
+		seen[p.ID] = true
+		skinPacks[p.ID] = &p
 		skinExternal[p.ID] = true
-		skinThemes.Delete(p.ID)
-		changed = true
+		// 审计用的主题已经过完整校验，直接作为注册后的缓存，无需重复构建。
+		skinThemes.Store(p.ID, audit)
 	}
-	_ = changed
+	return findings
+}
+
+// invalidateSkinCaches 同步失效某 ID 的主题与令牌元数据；调用方须持有
+// skinRegistryMu 写锁，确保 ThemeForSkin 的构建/缓存写入不会与之交错。
+func invalidateSkinCaches(id string) {
+	skinThemes.Delete(id)
+	skinTokenMeta.Range(func(key, value any) bool {
+		if info, ok := value.(skinTokenInfo); ok && info.id == id {
+			skinTokenMeta.Delete(key)
+		}
+		return true
+	})
 }
 
 // LoadUserSkins reads <root>/<id>/skin.json packs and registers valid ones.
@@ -90,7 +119,7 @@ func RegisterInstalled(packs []sk.Pack) {
 func LoadUserSkins(root string) []error {
 	packs, findings := sk.LoadInstalled(root)
 	if len(packs) > 0 {
-		RegisterInstalled(packs)
+		findings = append(findings, RegisterInstalled(packs)...)
 	}
 	return findings
 }
@@ -215,14 +244,17 @@ func ThemeForSkin(accent, skinID string) *adat.Theme {
 	if v, ok := skinThemes.Load(id); ok {
 		return v.(*adat.Theme)
 	}
+	// 构建与写入缓存全程持有读锁，与 RegisterInstalled 的写锁互斥：
+	// 外部包刷新时不会出现「旧主题在 Delete 之后又被写回缓存」的竞态。
 	skinRegistryMu.RLock()
 	p := skinPacks[id]
-	skinRegistryMu.RUnlock()
 	if p == nil {
+		skinRegistryMu.RUnlock()
 		return ThemeFor(accent)
 	}
 	built := adat.New(buildSkinConfig(p))
 	actual, _ := skinThemes.LoadOrStore(id, built)
+	skinRegistryMu.RUnlock()
 	return actual.(*adat.Theme)
 }
 
@@ -245,8 +277,7 @@ func skinInfoForTokens(tk *lobetheme.Tokens) (skinTokenInfo, bool) {
 	if tk == nil {
 		return skinTokenInfo{}, false
 	}
-	sig := skinSig{primary: tk.Primary, layout: tk.BgLayout, container: tk.BgContainer, text: tk.Text}
-	v, ok := skinTokenMeta.Load(sig)
+	v, ok := skinTokenMeta.Load(*tk)
 	if !ok {
 		return skinTokenInfo{}, false
 	}
@@ -340,6 +371,29 @@ func readableToward(fg mui.Color, ink mui.Color, backgrounds []mui.Color, target
 	return ink
 }
 
+// readableSemantic calibrates a status seed on neutral/accent surfaces first,
+// then on the translucent status backgrounds derived from the calibrated
+// color itself. Two short passes converge without changing the palette's hue
+// family; Theme audit still rejects a pack if the target cannot be reached.
+func readableSemantic(seed, ink, card mui.Color, surfaces []mui.Color, target float64) mui.Color {
+	col := readableToward(seed, ink, surfaces, target)
+	for pass := 0; pass < 3; pass++ {
+		bgs := append([]mui.Color(nil), surfaces...)
+		bgs = append(bgs,
+			lobetheme.Mix(card, col, 0.085),
+			lobetheme.Mix(card, col, 0.15),
+			lobetheme.Mix(card, col, 0.22),
+		)
+		next := readableToward(col, ink, bgs, target+0.1)
+		if next == col {
+			break
+		}
+		col = next
+	}
+	col.A = 255
+	return col
+}
+
 func bestForeground(bg mui.Color) mui.Color {
 	black := mui.RGB(0, 0, 0)
 	white := mui.RGB(255, 255, 255)
@@ -349,9 +403,167 @@ func bestForeground(bg mui.Color) mui.Color {
 	return white
 }
 
+// skinReadableSurfaces lists every background on which the host paints themed
+// text or icons: opaque page/card/sheet surfaces, opaque selected/hover accent
+// tints, and the translucent accent fills (hover, avatar chips, search marks)
+// composited over any of those. A foreground that clears these also clears the
+// nested active-row + hover combinations, not only flat page surfaces.
+func skinReadableSurfaces(raw mui.Color, bases ...mui.Color) []mui.Color {
+	out := append([]mui.Color(nil), bases...)
+	for _, bg := range bases {
+		for _, tint := range [...]float32{0.075, 0.14, 0.15} {
+			out = append(out, lobetheme.Mix(bg, raw, tint))
+		}
+	}
+	return out
+}
+
+// skinCodeBackgrounds lists the surfaces on which lobe-mygo paints syntax
+// spans: Outlined code uses the card, Snippet uses paper2, and the default
+// Filled highlighter composites the pack's translucent hover fill over card.
+func skinCodeBackgrounds(tk *lobetheme.Tokens) []mui.Color {
+	filled := tk.BgContainer
+	if hover := tk.FillQuaternary; hover.A == 255 {
+		filled = hover
+	} else if hover.A != 0 {
+		opaque := hover
+		opaque.A = 255
+		filled = lobetheme.Mix(tk.BgContainer, opaque, float32(hover.A)/255)
+	}
+	return []mui.Color{tk.BgContainer, tk.FillTertiary, filled}
+}
+
+// auditSkinTokens is the runtime invariant for installed packs. Static pack
+// validation can only compare authored paper/ink pairs; it cannot see derived
+// surfaces, raw accent fills, hover states or syntax colors. Any pack whose
+// generated theme misses these targets is reported and never registered.
+func auditSkinTokens(tk *lobetheme.Tokens) error {
+	if tk == nil {
+		return fmt.Errorf("nil tokens")
+	}
+	raw := tk.Primary
+	raw.A = 255
+	bgs := skinReadableSurfaces(raw, tk.BgLayout, tk.BgContainer, tk.BgElevated,
+		tk.BgContainerSecondary, tk.PrimaryBg, tk.PrimaryBgHover)
+	for _, bg := range bgs {
+		if bg.A != 255 {
+			return fmt.Errorf("derived background is not opaque: %v", bg)
+		}
+	}
+	roles := []struct {
+		name string
+		c    mui.Color
+	}{
+		{"text", tk.Text}, {"label", tk.TextLabel}, {"secondary", tk.TextSecondary},
+		{"description", tk.TextDescription}, {"tertiary", tk.TextTertiary},
+		{"placeholder", tk.TextPlaceholder}, {"quaternary/comment", tk.TextQuaternary},
+		{"accent", tk.PrimaryText}, {"accent hover", tk.PrimaryTextHover},
+		{"accent pressed", tk.PrimaryTextActive}, {"link", tk.Link},
+		{"link hover", tk.LinkHover}, {"link pressed", tk.LinkActive},
+		{"info", tk.Info}, {"info hover", tk.InfoHover}, {"info pressed", tk.InfoActive},
+		{"info text", tk.InfoText}, {"info text hover", tk.InfoTextHover},
+		{"info text pressed", tk.InfoTextActive},
+		{"syntax keyword", tk.Info}, {"syntax string", tk.Success},
+		{"syntax type", tk.Warning}, {"syntax property", tk.Volcano},
+		{"syntax function", tk.Geekblue}, {"syntax attribute", tk.Purple},
+		{"error", tk.Error}, {"warning", tk.Warning}, {"success", tk.Success},
+	}
+	for _, role := range roles {
+		if role.c.A != 255 {
+			return fmt.Errorf("%s is not opaque", role.name)
+		}
+		for _, bg := range bgs {
+			if got := skinContrast(role.c, bg); got+0.005 < 4.5 {
+				return fmt.Errorf("%s contrast %.2f < 4.5 on %v", role.name, got, bg)
+			}
+		}
+	}
+	for _, bg := range skinCodeBackgrounds(tk) {
+		for _, syntax := range []struct {
+			name string
+			c    mui.Color
+		}{
+			{"syntax text/fallback", tk.Text}, {"syntax keyword", tk.Info}, {"syntax string", tk.Success},
+			{"syntax type", tk.Warning}, {"syntax property", tk.Volcano},
+			{"syntax function", tk.Geekblue}, {"syntax attribute", tk.Purple},
+			{"syntax comment", tk.TextQuaternary}, {"syntax invalid", tk.Error},
+		} {
+			if got := skinContrast(syntax.c, bg); got+0.005 < 4.5 {
+				return fmt.Errorf("%s contrast %.2f < 4.5 on code background %v", syntax.name, got, bg)
+			}
+		}
+	}
+	for _, bg := range []mui.Color{tk.Primary, tk.PrimaryHover, tk.PrimaryActive} {
+		if got := skinContrast(tk.PrimaryForeground, bg); got+0.005 < 4.5 {
+			return fmt.Errorf("primary fill foreground contrast %.2f < 4.5 on %v", got, bg)
+		}
+	}
+	for _, status := range []struct {
+		name string
+		fg   mui.Color
+		bgs  []mui.Color
+	}{
+		{"error text on tint", tk.Error, []mui.Color{tk.ErrorBg, tk.ErrorBgHover, tk.ErrorBgActive}},
+		{"success text on tint", tk.Success, []mui.Color{tk.SuccessBg, tk.SuccessBgHover}},
+		{"warning text on tint", tk.Warning, []mui.Color{tk.WarningBg, tk.WarningBgHover}},
+	} {
+		if status.fg.A != 255 {
+			return fmt.Errorf("%s is not opaque", status.name)
+		}
+		for _, bg := range status.bgs {
+			if got := skinContrast(status.fg, bg); got+0.005 < 4.5 {
+				return fmt.Errorf("%s contrast %.2f < 4.5 on %v", status.name, got, bg)
+			}
+		}
+	}
+	border, hover := ControlBorder(tk), ControlBorderHover(tk)
+	if border.A != 255 || hover.A != 255 {
+		return fmt.Errorf("control borders must be opaque")
+	}
+	for _, bg := range []mui.Color{tk.BgLayout, tk.BgContainer, tk.BgElevated, tk.BgContainerSecondary} {
+		if got := skinContrast(border, bg); got+0.005 < 3.0 {
+			return fmt.Errorf("control border contrast %.2f < 3.0 on %v", got, bg)
+		}
+	}
+	if hover == border {
+		return fmt.Errorf("control hover border equals resting border")
+	}
+	return nil
+}
+
+// auditSkinTheme checks every authored mode and the native accent foreground
+// before an external pack can enter the catalog.
+func auditSkinTheme(th *adat.Theme, p *sk.Pack) error {
+	var modes []bool
+	if p.Light != nil {
+		modes = append(modes, false)
+	}
+	if p.Dark != nil {
+		modes = append(modes, true)
+	}
+	for _, dark := range modes {
+		label := "light"
+		if dark {
+			label = "dark"
+		}
+		tk := th.Tokens(dark)
+		if got := SkinOf(&tk); got != p.ID {
+			return fmt.Errorf("%s: token metadata belongs to %q", label, got)
+		}
+		if err := auditSkinTokens(&tk); err != nil {
+			return fmt.Errorf("%s: %v", label, err)
+		}
+		nt := th.NativeTheme(dark)
+		if got := skinContrast(nt.AccentText, nt.Accent); got+0.005 < 4.5 {
+			return fmt.Errorf("%s: native accent foreground contrast %.2f < 4.5", label, got)
+		}
+	}
+	return nil
+}
+
 // accessibleAccent returns the accent used for native interactive components
 // and text/icons on a palette: the pack's authored accent adjusted only as
-// much as needed for 4.5:1 on the palette surfaces.
+// much as needed for 4.5:1 on the palette surfaces, including accent tints.
 func accessibleAccent(raw mui.Color, ink mui.Color, dark bool, bgs []mui.Color) mui.Color {
 	toward := mui.RGB(0, 0, 0)
 	if dark {
@@ -384,27 +596,39 @@ func accessibleAccent(raw mui.Color, ink mui.Color, dark bool, bgs []mui.Color) 
 func buildSkinConfig(p *sk.Pack) *lobetheme.Config {
 	lightBase, darkBase := baseTokens()
 	var light, dark = lightBase, darkBase
+	var lightInfo, darkInfo skinTokenInfo
 	if p.Dark != nil {
-		applySkinPalette(&dark, p, p.Dark, true)
+		darkInfo = applySkinPalette(&dark, p, p.Dark, true)
 	}
 	if p.Light != nil {
-		applySkinPalette(&light, p, p.Light, false)
+		lightInfo = applySkinPalette(&light, p, p.Light, false)
 	} else {
 		light = dark
 		light.Dark = false
+		lightInfo = darkInfo
 	}
 	cfg := lobetheme.NewConfig(light, dark)
-	applySkinNative(cfg.Theme(false), &light, p, false)
-	applySkinNative(cfg.Theme(true), &dark, p, true)
+	// NewConfig 会规范化两套令牌的 Dark 标志。以最终令牌值（而非易碰撞的
+	// 几个主色字段）为键登记元数据，这样自定义皮肤即使色板相近，SkinOf、
+	// 控件边界和插件主题也不会串到另一套皮肤；单色包的两个分支同样安全。
+	if lightInfo.id != "" {
+		skinTokenMeta.Store(*cfg.Tokens(false), lightInfo)
+	}
+	if p.Dark != nil {
+		skinTokenMeta.Store(*cfg.Tokens(true), darkInfo)
+	}
+	applySkinNative(cfg.Theme(false), &light, p, false, lightInfo)
+	applySkinNative(cfg.Theme(true), &dark, p, true, darkInfo)
 	return cfg
 }
 
-func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bool) {
+func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bool) skinTokenInfo {
 	paper := skinOpaque(pal.Paper)
 	paper2 := skinOpaque(pal.Paper2)
 	card := skinOpaque(pal.Card)
 	sheet := skinOpaque(pal.Sheet)
 	ink := skinOpaque(pal.Ink)
+	ink2 := skinOpaque(pal.Ink2)
 	mute := skinOpaque(pal.Mute)
 
 	tk.Dark = dark
@@ -450,7 +674,7 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 		pressed = lobetheme.Mix(raw, mui.RGB(0, 0, 0), 0.25)
 	}
 	applyAccent(tk, [4]string{skinHex(raw), skinHex(hover), skinHex(pressed), skinHex(rawFG)})
-	bgs := []mui.Color{paper, card, sheet, paper2, tk.PrimaryBg}
+	bgs := skinReadableSurfaces(raw, paper, card, sheet, paper2, tk.PrimaryBg, tk.PrimaryBgHover)
 	accentInk := accessibleAccent(raw, ink, dark, bgs)
 	toward := mui.RGB(0, 0, 0)
 	if dark {
@@ -466,7 +690,7 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 
 	// Text roles: Bowel ink/ink2; muted values are nudged just enough to keep
 	// the host's 4.5:1 target on every surface including selected tints.
-	secondary := readableToward(mute, ink, bgs, 4.6)
+	secondary := readableToward(ink2, ink, bgs, 4.6)
 	description := readableToward(mute, ink, bgs, 4.8)
 	tk.Text = ink
 	tk.TextBase, tk.TextHeading = ink, ink
@@ -474,17 +698,25 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 	tk.TextSecondary = secondary
 	tk.TextDescription, tk.TextTertiary = description, description
 	tk.TextPlaceholder = description
-	tk.TextQuaternary = readableToward(mute, ink, bgs, 3.0)
-	tk.TextDisabled = lobetheme.Mix(description, paper, 0.48)
+	// TextQuaternary 也被代码块的注释等真实小字使用，不能只按装饰图标
+	// 的 3:1 处理；与其它正文角色一样保留 4.5:1 以上。
+	tk.TextQuaternary = readableToward(mute, ink, bgs, 4.6)
+	// faint 是包给最弱/禁用文字的色阶；保留作者 alpha，合成到纸面上，
+	// 而不是把半透明颜色直接当文字色。禁用态按 WCAG 不强制 4.5:1。
+	faint := skinRGBA(pal.Faint)
+	faintAlpha := float32(faint.A) / 255
+	faint.A = 255
+	tk.TextDisabled = lobetheme.Mix(paper, faint, faintAlpha)
 	tk.TextLightSolid = mui.RGB(255, 255, 255)
 	tk.Icon, tk.IconHover = secondary, ink
 	tk.White = mui.RGB(255, 255, 255)
-	tk.BlueActive, tk.GoldActive, tk.GrayActive = accentInk, skinOpaque(pal.Warn), secondary
 
-	// Semantic colors are the pack's signal/good/warn, adjusted for text.
-	errCol := readableToward(skinOpaque(pal.Signal), ink, bgs, 4.5)
-	goodCol := readableToward(skinOpaque(pal.Good), ink, bgs, 4.5)
-	warnCol := readableToward(skinOpaque(pal.Warn), ink, bgs, 4.5)
+	// Semantic colors are the pack's signal/good/warn, adjusted for text on
+	// both neutral/accent surfaces and their own tinted status badges.
+	errCol := readableSemantic(skinOpaque(pal.Signal), ink, card, bgs, 4.55)
+	goodCol := readableSemantic(skinOpaque(pal.Good), ink, card, bgs, 4.55)
+	warnCol := readableSemantic(skinOpaque(pal.Warn), ink, card, bgs, 4.55)
+	tk.BlueActive, tk.GoldActive, tk.GrayActive = accentInk, warnCol, secondary
 	tk.Error, tk.ErrorActive, tk.ErrorHover = errCol, errCol, errCol
 	tk.ErrorText, tk.ErrorTextActive, tk.ErrorTextHover = errCol, errCol, errCol
 	tk.ErrorAffix = errCol
@@ -515,10 +747,16 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 	tk.WarningOutline = lobetheme.Mix(card, warnCol, 0.14)
 	tk.WarningFill, tk.WarningFillSecondary, tk.WarningFillTertiary, tk.WarningFillQuaternary =
 		warnCol.Alpha(0.34), warnCol.Alpha(0.22), warnCol.Alpha(0.14), warnCol.Alpha(0.07)
-	tk.Info, tk.InfoActive, tk.InfoHover = raw, hover, pressed
+	// Info 会被语法高亮等当作文本色使用；文字角色统一取可读强调色，
+	// 原始包主色仍保留在 Primary 供实心填充与预览使用。
+	tk.Info, tk.InfoHover, tk.InfoActive = accentInk, accHover, accPressed
 	tk.InfoBg, tk.InfoBgHover, tk.InfoBorder, tk.InfoBorderHover = tk.PrimaryBg, tk.PrimaryBgHover, tk.PrimaryBorder, tk.PrimaryBorderHover
 	tk.InfoFill, tk.InfoFillSecondary, tk.InfoFillTertiary, tk.InfoFillQuaternary =
 		tk.PrimaryFill, tk.PrimaryFillSecondary, tk.PrimaryFillTertiary, tk.PrimaryFillQuaternary
+	// lobe-mygo 的代码高亮读取 Info/Success/Warning/Volcano/Geekblue/Purple。
+	// 皮肤不沿用外层 Lobe 默认调色板，而把命名角色收敛到皮肤的可读语义色；
+	// 红绿信号色在 Bowel 包中各有独立出处，函数/数字/属性仍可彼此区分。
+	tk.Volcano, tk.Geekblue, tk.Purple = warnCol, goodCol, errCol
 
 	// Geometry follows the pack's round multiplier, with a small floor so
 	// controls never become sub-pixel or completely indistinguishable.
@@ -539,12 +777,10 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 		hoverCtrl = lobetheme.Mix(ctrl, ink, 0.18)
 	}
 	hoverCtrl.A = 255
-	sig := skinSig{primary: tk.Primary, layout: tk.BgLayout, container: tk.BgContainer, text: tk.Text}
-	skinTokenMeta.Store(sig, skinTokenInfo{id: p.ID, border: ctrl, hover: hoverCtrl})
+	return skinTokenInfo{id: p.ID, border: ctrl, hover: hoverCtrl}
 }
 
-func applySkinNative(nt *mui.Theme, tk *lobetheme.Tokens, p *sk.Pack, dark bool) {
-	info, _ := skinInfoForTokens(tk)
+func applySkinNative(nt *mui.Theme, tk *lobetheme.Tokens, p *sk.Pack, dark bool, info skinTokenInfo) {
 	nt.Dark = dark
 	nt.Background, nt.Text, nt.TextMuted = tk.BgLayout, tk.Text, tk.TextSecondary
 	nt.Surface, nt.SurfaceHover, nt.SurfacePressed = tk.FillTertiary, tk.FillSecondary, tk.Fill

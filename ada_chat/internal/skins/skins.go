@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // DefaultID is A哒's native Onevra look. It is not a Bowel pack: it keeps the
@@ -76,14 +78,18 @@ type Palette struct {
 type RGBA struct{ R, G, B, A uint8 }
 
 var idPattern = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
+var alphaPattern = regexp.MustCompile(`^(?:0(?:\.[0-9]+)?|1(?:\.0+)?)$`)
 
 // ParsedColor parses "#rrggbb", "#rrggbbaa" or Bowel's "#rrggbb@0.4".
 func ParsedColor(s string) (RGBA, error) {
 	s = strings.TrimSpace(s)
 	alpha := float64(1)
 	if base, a, ok := strings.Cut(s, "@"); ok {
+		if !alphaPattern.MatchString(a) {
+			return RGBA{}, fmt.Errorf("alpha %q must be between 0 and 1", a)
+		}
 		v, err := strconv.ParseFloat(a, 64)
-		if err != nil || v < 0 || v > 1 || strings.ContainsAny(a, "eE+") {
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
 			return RGBA{}, fmt.Errorf("alpha %q must be between 0 and 1", a)
 		}
 		s, alpha = base, v
@@ -217,18 +223,28 @@ func (p *Pack) Validate() error {
 }
 
 func (p *Palette) validate() error {
-	fields := []struct{ name, value string }{
-		{"paper", p.Paper}, {"paper2", p.Paper2}, {"card", p.Card}, {"sheet", p.Sheet},
-		{"ink", p.Ink}, {"ink2", p.Ink2}, {"mute", p.Mute}, {"faint", p.Faint},
-		{"hair", p.Hair}, {"hair2", p.Hair2}, {"hover", p.Hover},
-		{"signal", p.Signal}, {"good", p.Good}, {"warn", p.Warn},
+	fields := []struct {
+		name     string
+		value    string
+		decorate bool
+	}{
+		{"paper", p.Paper, false}, {"paper2", p.Paper2, false}, {"card", p.Card, false}, {"sheet", p.Sheet, false},
+		{"ink", p.Ink, false}, {"ink2", p.Ink2, false}, {"mute", p.Mute, false}, {"faint", p.Faint, false},
+		{"hair", p.Hair, true}, {"hair2", p.Hair2, true}, {"hover", p.Hover, true},
+		{"signal", p.Signal, false}, {"good", p.Good, false}, {"warn", p.Warn, false},
 	}
 	for _, f := range fields {
 		if strings.TrimSpace(f.value) == "" {
 			return fmt.Errorf("%s is required", f.name)
 		}
-		if _, err := ParsedColor(f.value); err != nil {
+		c, err := ParsedColor(f.value)
+		if err != nil {
 			return fmt.Errorf("%s: %v", f.name, err)
+		}
+		// 只有装饰性的 hair/hair2/hover 允许半透明；文字、表面与语义色
+		// 必须是实色，对比度验证才不会被隐藏的 alpha 架空。
+		if !f.decorate && c.A != 255 {
+			return fmt.Errorf("%s: must be opaque (no alpha suffix)", f.name)
 		}
 	}
 	return nil
@@ -279,6 +295,15 @@ func parse(data []byte, folder string) (*Pack, error) {
 	if len(data) == 0 || len(data) > 256*1024 {
 		return nil, errors.New("skin.json must be between 1 byte and 256 KiB")
 	}
+	// Windows 编辑器常用 UTF-8 BOM；只剥离开头的 BOM，其余非法 UTF-8
+	// 直接报 finding，避免 json.Unmarshal 静默替换成 U+FFFD 后写入界面。
+	data = []byte(strings.TrimPrefix(string(data), "\xef\xbb\xbf"))
+	if len(data) == 0 {
+		return nil, errors.New("skin.json is empty after BOM")
+	}
+	if !utf8.Valid(data) {
+		return nil, errors.New("skin.json is not valid UTF-8")
+	}
 	var p Pack
 	if err := json.Unmarshal(data, &p); err != nil {
 		return nil, fmt.Errorf("skin.json: %w", err)
@@ -294,13 +319,43 @@ func parse(data []byte, folder string) (*Pack, error) {
 
 // Builtins returns a copy of the vendored, validated Bowel packs. A哒's own
 // Onevra default is represented separately by DefaultID and is not in this list.
-func Builtins() []Pack { return append([]Pack(nil), builtins...) }
+func Builtins() []Pack {
+	out := make([]Pack, len(builtins))
+	for i := range builtins {
+		out[i] = builtins[i].Clone()
+	}
+	return out
+}
+
+// Clone 深拷贝包及其可变字段（名称、说明、标签、调色板），调用方修改
+// 返回的 Pack 不会污染内嵌包或已登记的主题。
+func (p Pack) Clone() Pack {
+	out := p
+	out.Names = make(map[string]string, len(p.Names))
+	for k, v := range p.Names {
+		out.Names[k] = v
+	}
+	out.Notes = make(map[string]string, len(p.Notes))
+	for k, v := range p.Notes {
+		out.Notes[k] = v
+	}
+	out.Tags = append([]string(nil), p.Tags...)
+	if p.Light != nil {
+		pal := *p.Light
+		out.Light = &pal
+	}
+	if p.Dark != nil {
+		pal := *p.Dark
+		out.Dark = &pal
+	}
+	return out
+}
 
 // Lookup finds a vendored pack by ID.
 func Lookup(id string) (*Pack, bool) {
 	for i := range builtins {
 		if builtins[i].ID == id {
-			p := builtins[i]
+			p := builtins[i].Clone()
 			return &p, true
 		}
 	}
@@ -312,16 +367,36 @@ func Lookup(id string) (*Pack, bool) {
 // <config>/skins/<id>/; unsupported painter layers are safely ignored.
 func LoadDir(dir string) (*Pack, error) {
 	path := filepath.Join(dir, "skin.json")
-	st, err := os.Stat(path)
+	// 先 Lstat 拒绝符号链接/FIFO/设备等特殊文件，再打开句柄验证 regular
+	// 并对读取本身限流：不能只信 Stat 的大小，/dev/zero 的 Stat.Size 是 0。
+	link, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
+	}
+	if link.Mode()&os.ModeSymlink != 0 || !link.Mode().IsRegular() {
+		return nil, errors.New("skin.json must be a regular file (not a symlink or special file)")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, errors.New("skin.json must be a regular file")
 	}
 	if st.Size() > 256*1024 {
 		return nil, errors.New("skin.json exceeds 256 KiB")
 	}
-	data, err := os.ReadFile(path)
+	data, err := io.ReadAll(io.LimitReader(f, 256*1024+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(data) > 256*1024 {
+		return nil, errors.New("skin.json exceeds 256 KiB")
 	}
 	return parse(data, filepath.Base(filepath.Clean(dir)))
 }

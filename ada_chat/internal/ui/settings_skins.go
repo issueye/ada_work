@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"fmt"
-
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/form"
@@ -16,6 +14,32 @@ import (
 	"ada_chat/internal/ui/kit"
 )
 
+// previewAppearanceDark 按草稿里的明暗选择预判预览模式；「跟随系统」才使用
+// 本帧 SetTheme 前记录的系统明暗。不能拿当前生效的 tk.Dark：若正在看固定
+// 暗色皮肤，默认 Onevra 或双色包切回后本来应按用户的 Theme 选择显示浅色。
+func previewAppearanceDark(themeChoice string, systemDark bool) bool {
+	switch themeChoice {
+	case "light":
+		return false
+	case "dark":
+		return true
+	default:
+		return systemDark
+	}
+}
+
+// skinTilePreview 返回一张皮肤卡的 paper/card/ink/accent 预览色。默认
+// Onevra 的主色点是草稿里用户选择的 Accent，而不是当前 Bowel 皮肤自带的
+// 原始强调色；否则切回 Onevra 后实际颜色会与卡片预览不一致。
+func skinTilePreview(info design.SkinInfo, accent, themeChoice string, systemDark bool) (paper, card, ink, accentHex string) {
+	dark := previewAppearanceDark(themeChoice, systemDark)
+	paper, card, ink, accentHex = design.SkinPreviewHex(info.ID, dark)
+	if info.ID == sk.DefaultID {
+		accentHex = design.AccentHex(design.NormalizeAccent(accent), dark)
+	}
+	return
+}
+
 // skinPicker 是「外观与输入 → 界面皮肤」：把 Bowel 的皮肤库缩成可扫读的
 // 预览卡片。每张卡用该包真实的 paper/card/ink/accent 画迷你配色，选中项用
 // 主色描边与勾选（RadioBase 暴露 selected 语义给读屏），点选只改表单草稿，
@@ -28,11 +52,7 @@ func (u *UI) skinPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Prefs
 			for _, info := range catalog {
 				info := info
 				selected := current == info.ID
-				paper, card, ink, accent := design.SkinPreviewHex(info.ID, tk.Dark)
-				if info.ID == sk.DefaultID {
-					// 默认肤色的预览强调色随用户当前主色调走动。
-					accent = fmt.Sprintf("#%02x%02x%02x", tk.Primary.R, tk.Primary.G, tk.Primary.B)
-				}
+				paper, card, ink, accent := skinTilePreview(info, f.Values.Accent, f.Values.Theme, u.systemDark)
 				edge := design.ControlBorder(tk)
 				b := mui.RadioBase(c.Key("skin-"+info.ID), &f.Values.Skin, info.ID).
 					Width(118).Column().Padding(0).Clip().Radius(tk.BorderRadius).
@@ -60,6 +80,8 @@ func (u *UI) skinPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Prefs
 							mui.Icon(c, lucide.Check()).FontSize(13).TextColor(tk.PrimaryText).Shrink(0)
 						} else if info.Mode == "dark" {
 							mui.Text(c, "暗").FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
+						} else if info.Mode == "light" {
+							mui.Text(c, "浅").FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
 						}
 					})
 				})

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log"
+
 	"github.com/egoist/mygo"
 
 	"ada_chat/internal/ui"
@@ -23,8 +25,22 @@ func (a *trayApp) openSettingsWindow() {
 		return
 	}
 	sv := ui.NewSettingsWindow(a.state)
+	if a.view != nil {
+		// 插件设置分类只在宿主挂接时出现；独立窗与主窗共享同一个插件宿主。
+		sv.SetPlugins(a.view.Plugins)
+	}
 	sw := mygo.NewWindow(ui.SettingsWindowOptions(sv))
 	sv.SetWindow(sw)
+	if err := sw.SetIcon(ui.AppIcon()); err != nil {
+		log.Printf("设置窗口图标失败: %v", err)
+	}
+	// 目录/文件选择器在后台 goroutine 完成，经本窗自己的 Update 回到 UI
+	// 线程并重绘本窗，不再落进主窗的调度队列或阻塞 UI 帧。
+	sv.SetDispatch(func(fn func()) {
+		if !sw.IsDestroyed() {
+			sw.Update(fn)
+		}
+	})
 	sv.SetSettingsApplied(func() {
 		if a.view != nil {
 			a.view.NotifySettingsSaved()
@@ -33,10 +49,16 @@ func (a *trayApp) openSettingsWindow() {
 			a.win.Invalidate()
 		}
 	})
+	sv.SetRerunOnboarding(func() {
+		if a.view != nil {
+			a.view.RerunOnboarding()
+			a.showMainWindow()
+		}
+	})
 	// 原生标题栏 X/Esc 关闭时若有未保存修改，先弹出设置视图里的放弃确认；
 	// 干净关闭不写盘。真正确认放弃或保存成功后 finishSettingsExit 会关闭本窗。
 	sw.OnClose(func(e *mygo.CloseEvent) {
-		if sv.InterceptSettingsWindowClose() {
+		if a.shouldInterceptSettingsClose(sv) {
 			e.PreventDefault()
 			sw.Invalidate()
 		}

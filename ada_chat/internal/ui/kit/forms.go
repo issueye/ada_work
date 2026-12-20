@@ -143,7 +143,7 @@ func Select(c *mui.Context, selected *string, p field.SelectProps) mui.Element {
 				}
 				components.Text(c, opt.Label).Grow(1).Shrink(1).MinWidth(0).FontSize(13).SingleLine()
 				if opt.Value == *selected {
-					components.Icon(c, lucide.Check).Size(14, 14).TextColor(tk.Primary).Shrink(0)
+					components.Icon(c, lucide.Check).Size(14, 14).TextColor(tk.PrimaryText).Shrink(0)
 				}
 			})
 		}

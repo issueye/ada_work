@@ -90,6 +90,7 @@ func (u *UI) currentSettingsAux() settingsAuxState {
 // captureSettingsBaseline 在打开、成功保存或放弃修改后记录干净基线。
 func (u *UI) captureSettingsBaseline() {
 	u.settingsAuxBaseline = u.currentSettingsAux()
+	u.settingsPrefsBaseline = cloneSettingsPrefs(u.settings.Values)
 }
 
 // settingsDirty 报告设置页是否存在任何尚未落盘的改动：既包括 form.Form
@@ -578,18 +579,21 @@ func (u *UI) settingsInputGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			Build: func(c *mui.Context) {
 				tk := theme.TokensOf(c)
 				settingsFieldControl(c, f, "theme", f.Values.Theme, func() {
+					if fixed := design.SkinFixedMode(f.Values.Skin); fixed != "" {
+						label := "当前皮肤固定为浅色外观"
+						if fixed == "dark" {
+							label = "当前皮肤固定为暗色外观"
+						}
+						mui.Text(c, label).FontSize(fontLabel).FontWeight(500).TextColor(tk.Text)
+						mui.Text(c, "单色皮肤包自带完整调色板；切回默认或双色皮肤后，可在这里选择跟随系统、浅色或深色。").
+							FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
+						return
+					}
 					idx := themeSegmentIndex(f.Values.Theme)
 					tabs := components.Tabs(c, &idx, components.TabsSegmented, "跟随系统", "浅色", "深色")
 					tabs.List.Label("深浅色")
 					if tabs.List.Changed() || idx != themeSegmentIndex(f.Values.Theme) {
 						f.Values.Theme = themeSegmentValue(idx)
-					}
-					if fixed := design.SkinFixedMode(f.Values.Skin); fixed != "" {
-						note := "当前皮肤固定为浅色外观；切回默认皮肤或双色皮肤后此选项生效。"
-						if fixed == "dark" {
-							note = "当前皮肤固定为暗色外观；切回默认皮肤或双色皮肤后此选项生效。"
-						}
-						mui.Text(c, note).FontSize(fontCaption).TextColor(tk.TextTertiary)
 					}
 				})
 			},
@@ -644,6 +648,18 @@ func (u *UI) settingsOtherGroups(f *form.Form[app.Prefs]) []components.SettingsG
 		Keywords:    []string{"设置向导", "重新运行", "首次引导", "onboarding"},
 		Build: func(c *mui.Context) {
 			if kit.Button(c, "重新运行设置向导", action.ButtonProps{Size: theme.Small}).Clicked() {
+				if u.standaloneSettings {
+					if u.rerunOnboarding == nil {
+						// 没有宿主桥接时不把独立窗切成既无设置也无向导的空壳。
+						return
+					}
+					// 主动重跑向导视为放弃设置草稿：先恢复基线使关闭不再被
+					// 脏状态拦截，再交主窗进入引导并关闭本设置窗。
+					u.discardSettingsDraft(nil)
+					u.rerunOnboarding()
+					u.finishSettingsExit()
+					return
+				}
 				u.settingsPageOpen = false
 				u.startOnboarding()
 			}

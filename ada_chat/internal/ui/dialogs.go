@@ -92,12 +92,13 @@ func (u *UI) savePrefs(c *mui.Context) {
 		return
 	}
 	v.TurnIdleMinutes = idle
-	// 设置表单是启动时的快照:供应商/标签可能已在别处改过,以 App 上的为准。
-	v.Providers = u.App.Prefs.Providers
-	v.ActiveProvider = u.App.Prefs.ActiveProvider
-	v.ThinkingTags = u.App.Prefs.ThinkingTags
+	// 独立窗口与主窗共享 App：只把草稿中真正改过的常规字段补丁到当前
+	// 偏好上，保留主窗期间写入的主题、供应商、插件停用列表与模板。
+	// 不能直接用整份旧表单快照覆盖 App.Prefs。
+	current := u.App.Prefs
+	v = mergeSettingsPrefs(u.settingsPrefsBaseline, v, current)
 	v.SyncLegacy()
-	oldPrefs := u.App.Prefs
+	oldPrefs := current
 	u.App.Prefs = v
 	if err := u.App.SavePrefs(); err != nil {
 		// 写盘失败时恢复内存偏好并保持设置页/窗口打开，用户可修正后重试；
@@ -351,6 +352,9 @@ func (u *UI) pickSettingsDir(kind string, dst *string) {
 		pick = pickFolder
 	}
 	apply := func(dir string, err error) {
+		if u.ownWindowClosed() {
+			return // 设置窗已关闭，迟到的选择结果不再改写脱离的视图
+		}
 		u.pathPicking = ""
 		if err == nil && dir != "" {
 			*dst = dir
@@ -380,6 +384,9 @@ func (u *UI) pickSettingsFile(kind string, dst *string) {
 		pick = pickAgentFile
 	}
 	apply := func(path string, err error) {
+		if u.ownWindowClosed() {
+			return
+		}
 		u.pathPicking = ""
 		if err == nil && path != "" {
 			*dst = path

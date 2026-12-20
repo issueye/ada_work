@@ -38,6 +38,22 @@ func (u *UI) SetSettingsApplied(fn func()) {
 	}
 }
 
+// SetSharedPrefsChanged 由宿主注入主视图：主窗切换明暗等外部写入后，
+// 请求已经打开的独立设置窗重绘并同步未编辑的外观字段。
+func (u *UI) SetSharedPrefsChanged(fn func()) {
+	if u != nil {
+		u.sharedPrefsChanged = fn
+	}
+}
+
+// SetRerunOnboarding 由宿主注入独立设置视图：「重新运行设置向导」交给
+// 主窗口显示，当前设置窗在草稿清理后正常关闭。
+func (u *UI) SetRerunOnboarding(fn func()) {
+	if u != nil {
+		u.rerunOnboarding = fn
+	}
+}
+
 // requestOpenSettings 是用户点击设置入口的统一分流点。
 func (u *UI) requestOpenSettings() {
 	if u.openSettingsWindow != nil {
@@ -51,6 +67,13 @@ func (u *UI) requestOpenSettings() {
 // 动作）、居中限宽的原生 Onevra Settings、放弃确认与反馈层；不绘制主窗口
 // 的侧栏、对话、插件或托盘，也跳过主窗口的全局快捷键。
 func (u *UI) settingsWindowRoot(c *mui.Context, tk *theme.Tokens) {
+	// 先与共享偏好对齐，再绘制页签与草稿；插件设置页依赖与主窗相同的
+	// 发布快照和皮肤主题，不能因为入口换到独立窗口而丢失插件宿主。
+	u.syncExternalSettings()
+	if u.Plugins != nil {
+		u.Plugins.Publish(u.App)
+		u.Plugins.SyncTheme(tk)
+	}
 	page := mui.Column(c).Fill()
 	if !c.Vibrancy() {
 		page.Background(tk.BgLayout)
@@ -72,6 +95,26 @@ func (u *UI) finishSettingsExit() {
 	u.settingsPageOpen = false
 	if u.standaloneSettings && u.win != nil && !u.win.IsDestroyed() {
 		u.win.Close()
+	}
+}
+
+// ownWindowClosed 报告所属原生窗口是否已销毁；无窗口的无头测试返回 false。
+func (u *UI) ownWindowClosed() bool {
+	return u != nil && u.win != nil && u.win.IsDestroyed()
+}
+
+// invalidateOwnWindow 在后台结果回到 UI 线程后请求重绘结果所属的窗口。
+// 独立设置窗不能依赖主窗的调度顺带刷新；无头测试可注入 redraw 观察调用。
+func (u *UI) invalidateOwnWindow() {
+	if u == nil || u.ownWindowClosed() {
+		return
+	}
+	if u.redraw != nil {
+		u.redraw()
+		return
+	}
+	if u.win != nil {
+		u.win.Invalidate()
 	}
 }
 

@@ -30,7 +30,7 @@ func Text(c *mui.Context, value string, p display.TextProps) mui.Element {
 	case display.TextDanger:
 		color = tk.Error
 	case display.TextInfo:
-		color = tk.Info
+		color = tk.InfoText
 	}
 	e.TextColor(color)
 	if p.FontSize > 0 {
