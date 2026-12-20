@@ -21,6 +21,7 @@ Go 版本已删除:插件目录只保留 `plugin.json` 与 `plugin.ts`,由 esbui
 `/bin/sh -c`。
 发布脚本在 Windows 也使用同一组 PowerShell 参数;早期 release preset 覆盖为 `cmd.exe /C`,
 与工具说明不一致(模型按 PowerShell 语法写的命令在 cmd 下必然失败),现已统一。
+`background-helper` 的宿主默认解释器同样改为这组 PowerShell 参数,不再回落到 `cmd.exe /C`。
 命令形态是 `program + args + command`,例如 Windows 上实际执行:
 
 ```text

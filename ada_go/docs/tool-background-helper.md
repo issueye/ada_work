@@ -21,8 +21,11 @@
 | `background_cancel` | `id` | 取消仍在运行的任务(ctx 取消,shell-local 杀掉进程组) |
 
 `background_run` 的 `command` 交给配置的解释器执行:
-Windows 默认 `cmd.exe /C`,其它平台默认 `/bin/sh -c`;`program` / `args` 可在 preset
-里覆盖。`cwd` 是虚拟路径(如 `/workspace/sub`),仍受 workspace 根约束。
+Windows 默认与 `shell-helper` 一致,使用系统 PowerShell
+`powershell.exe -NoLogo -NoProfile -NonInteractive -Command`;其它平台默认 `/bin/sh -c`。
+`program` / `args` 可在 preset 里覆盖(发布 preset 显式写同一组 PowerShell 参数;
+`shell-local` 会把裸 `powershell.exe` 固定到 `%SystemRoot%` 系统路径)。`cwd` 是虚拟路径
+(如 `/workspace/sub`),仍受 workspace 根约束。
 
 ## 完成结果自动注入
 
@@ -48,8 +51,8 @@ job-1 completed · `python build.py` · 12s
 ```json
 {
   "background-helper": {
-    "program": "cmd.exe",
-    "args": ["/C"],
+    "program": "powershell.exe",
+    "args": ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"],
     "maxConcurrent": 4,
     "defaultTimeoutSeconds": 600,
     "maxTimeoutSeconds": 1800,

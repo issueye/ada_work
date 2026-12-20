@@ -86,6 +86,15 @@ type jobManager struct {
 	closed bool
 }
 
+// defaultBackgroundShell 与 shell-helper 的 Windows 默认一致:模型按 PowerShell 语法写命令,
+// 后台通道不能悄悄回落到 cmd.exe /C;其它平台仍用 /bin/sh -c。
+func defaultBackgroundShell() (string, []string) {
+	if runtime.GOOS == "windows" {
+		return "powershell.exe", []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command"}
+	}
+	return "/bin/sh", []string{"-c"}
+}
+
 func newJobManager(chain *shell.Chain, log *slog.Logger) *jobManager {
 	return &jobManager{chain: chain, log: log, jobs: map[string]*bgJob{}}
 }
@@ -109,11 +118,7 @@ func (m *jobManager) run(ctx context.Context, specJSON, sessionID string) (strin
 	program := strings.TrimSpace(spec.Program)
 	args := spec.Args
 	if program == "" {
-		if runtime.GOOS == "windows" {
-			program, args = "cmd.exe", []string{"/C"}
-		} else {
-			program, args = "/bin/sh", []string{"-c"}
-		}
+		program, args = defaultBackgroundShell()
 	}
 	timeout := time.Duration(spec.TimeoutMs) * time.Millisecond
 	if timeout <= 0 {

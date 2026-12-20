@@ -199,7 +199,7 @@ export function apply(ctx: Ctx, config?: Config): void {
         type: "object",
         required: ["command"],
         properties: {
-          command: { type: "string", description: "要执行的命令/脚本(交给 cmd.exe /C 或 sh -c)" },
+          command: { type: "string", description: "要执行的命令/脚本(Windows 默认交给 PowerShell,其他平台交给 sh -c)" },
           label: { type: "string", description: "给人看的一句话说明" },
           cwd: { type: "string", description: "可选工作目录(虚拟路径,如 /workspace/sub)" },
           timeoutSeconds: {
