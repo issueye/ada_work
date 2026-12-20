@@ -67,8 +67,8 @@ A哒原生已有「明暗 × 7 个强调色」，但没有跨调色板、字体�
   - 皮肤强调色由包决定；默认 Onevra 继续使用用户的 7 色主色调；
   - 插件宿主缓存键加入皮肤，皮肤切换时重新下发扁平令牌；`SkinOf/AccentOf/FlatTokensOf/ControlBorder*` 通过完整 Tokens 值精确反查，不再以四个颜色字段为全局键，色板相近的自定义包、单色包双分支和同 ID 合法重载不会串主题/插件令牌；重载先原子失效该 ID 的旧主题与旧元数据；
   - `RegisterInstalled` 无条件保留原生 `onevra` 与 23 个内置 ID，同批重复 ID 只接受第一份，合法外部 ID 可替换；所有拒绝/静态校验失败/生成主题审计失败都返回 finding。静态校验通过后，外部包还必须通过与内置包相同的完整可读性审计才进入目录，card/sheet 与 ink 同色等“语法合法但派生主题不可读”的包会被拒绝。
-- 设置 → 外观与输入新增「界面皮肤」预览网格：24 张卡（默认 + 23 包），迷你色纸使用包的真实 paper/card/ink/accent；默认 Onevra 卡的主色点取草稿 Accent，paper/card 取草稿 Theme 或系统真实外观，不被当前 Bowel 原始强调色/固定暗色带偏；RadioBase 提供可读选中态与键盘操作；单色包按模式标注「暗」或「浅」，选中后展示说明。非默认皮肤时主色调项明确提示「强调色由皮肤决定」；单色皮肤时深浅色项为**只读模式说明**，不修改不生效的隐藏 Theme。
-- `Reload/applyTheme` 每帧按 `Prefs.Skin` 选配置；固定暗色包在浅色偏好下也渲染暗色；保存前只改 form 草稿，保存并返回后生效并落盘；设置脏状态/放弃逻辑自动覆盖 Skin。
+- 设置 → 外观与输入新增「界面皮肤」预览网格：24 张卡（默认 + 23 包），迷你色纸使用包的真实 paper/card/ink/accent；默认 Onevra 卡的主色点取当前草稿 Accent，paper/card 取草稿 Theme 或系统真实外观，不被当前 Bowel 原始强调色/固定暗色带偏；RadioBase 提供可读选中态与键盘操作；单色包按模式标注「暗」或「浅」，选中后展示说明。非默认皮肤时主色调项明确提示「强调色由皮肤决定」；单色皮肤时深浅色项为**只读模式说明**，不修改不生效的隐藏 Theme。
+- `Reload/applyTheme` 每帧按 `Prefs.Skin` 选配置；固定暗色包在浅色偏好下也渲染暗色。独立设置窗里点选皮肤是**立即生效项**：同一帧写盘、重绘设置窗并请求主窗重绘，不需要全局保存；默认/双色包下主题与主色点选同理，旧内嵌整页兼容路径仍以表单草稿保存。
 - 桌面入口启动时扫描 `<config>/skins`，非法包只写日志。
 
 ### 2.2 令牌映射与无障碍校准
@@ -117,9 +117,9 @@ Bowel palette 到 A哒/Onevra 角色的主要映射：
 
 1. 打开 **设置 → 外观与输入 → 界面皮肤**。
 2. 在网格中点选皮肤，例如「荧光屏」「樱」「蓝图」「纸墨」；下方说明会显示固定单色/强调色提示与中文简介。
-3. 点标题栏「保存并返回」后整窗生效；未保存时按既有脏状态规则可放弃修改。
+3. 独立设置窗中点选即立即生效并落盘，无需再点保存；旧内嵌整页兼容入口仍是「保存并返回」。
 4. 回到默认：选择「A哒 · Onevra」，原有 7 种主色调继续生效。
-5. 想一次清空所有外观试验：点击皮肤网格底部的「恢复默认外观」，草稿会还原为跟随系统 + 赤陶 + Onevra 原生皮肤，不会改 Enter 发送等非外观偏好；点「保存并关闭」后生效，也可放弃。
+5. 想一次清空所有外观试验：点击皮肤网格底部的「恢复默认外观」，独立窗会立即还原为跟随系统 + 赤陶 + Onevra 原生皮肤并落盘，不会改 Enter 发送等非外观偏好；旧内嵌页点击后仍是草稿，需「保存并返回」。
 
 安装额外包（当前为开发者入口）：
 
@@ -131,7 +131,7 @@ Bowel palette 到 A哒/Onevra 角色的主要映射：
 
 - `internal/skins/skins_test.go`：颜色语法/alpha 表驱动（含 `@NaN`、十六进制浮点、越界）、BOM/非法 UTF-8/字节上限、不透明角色与装饰 alpha、目录占用 skin.json、超限、合法文件符号链接（平台允许时）以及缺失目录/多坏包 findings。
 - `internal/design/skins_test.go`：23 个包在各自可用明暗模式逐一通过 `auditSkinTokens`（含透明 accent 叠层、Primary 填充 hover/pressed、状态自身 tint、控件边界）并遍历实际 `code.Theme` 全部语法 token 在真实代码背景上验算；验证深拷贝隔离、onevra/内置保留 findings、同批重复拒绝、静态合法但 card 与 ink 同色的外部包被运行时审计拒绝、四色相近外部包精确反查各自 SkinOf/AccentOf/ControlBorder/插件表、合法同 ID 重载后旧令牌降级且不串新主题。
-- `internal/ui/settings_skins_test.go` 与 `settings_window_review_test.go`：设置网格目录、Radio 选中态、草稿不提前生效、保存后写盘并固定暗色、再次打开仍选中；固定皮肤隐藏切换/只读深浅色；预览卡用草稿 Accent 与草稿/系统外观。
+- `internal/ui/settings_skins_test.go` 与 `settings_window_test.go`：旧内嵌页守住网格目录、Radio 选中态、草稿不提前生效、保存后写盘并固定暗色、再次打开仍选中；独立窗 `TestStandaloneAppearanceAppliesImmediatelyAndRefreshesMain` 守住点选当帧写盘/重绘主窗/无全局保存，`TestStandaloneAppearanceResetRestoresNativeDefaultsImmediately` 守住恢复默认立即生效且保留 Enter 发送；固定皮肤隐藏切换/只读深浅色；预览卡用草稿 Accent 与草稿/系统外观。
 - `internal/ui/skins_visual_test.go`：真实工作区以 phosphor（固定暗色）、sakura、blueprint、obsidian、paper（暗色）渲染，断言实际像素背景来自包 palette、内容完整；生成的截图人工核对后保存在本目录 `images/`。
 
 ### 视觉对照

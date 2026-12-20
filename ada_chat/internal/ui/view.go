@@ -39,6 +39,9 @@ type UI struct {
 	// 为 nil 时沿用旧的内嵌整页行为（测试与无独立窗口环境）。
 	openSettingsWindow func()
 	settingsApplied    func()
+	// settingsLiveApplied 只在独立设置视图由宿主注入：立即生效类设置写盘
+	// 后仅请求主窗重绘，不弹「设置已保存」；显式点「保存」仍走 settingsApplied。
+	settingsLiveApplied func()
 	// sharedPrefsChanged 只在主视图使用：外部（主窗）改写了共享偏好时通知
 	// 已打开的独立设置窗重绘，并在下一帧同步未编辑的外观字段。
 	sharedPrefsChanged func()
@@ -72,6 +75,11 @@ type UI struct {
 	chatMenu bool
 
 	settings *form.Form[app.Prefs]
+	// settingsEditing/settingsEditErr 是独立设置窗的单项编辑态：一次只编辑
+	// 一个有「修改」按钮的设置项，点「保存」才提交该项，取消/关窗丢弃草稿。
+	// 其它立即生效项不进入全局待保存状态，修改即写盘并应用。
+	settingsEditing string
+	settingsEditErr string
 	// settingsPrefsBaseline 是打开/保存/放弃时整份共享偏好的深拷贝基线。
 	// 独立窗保存时用它做三方合并：草稿相对基线真正改过的字段才覆盖当前
 	// App.Prefs，主窗期间对主题、插件停用、模板等的写入不会被旧快照抹掉。

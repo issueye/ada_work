@@ -51,33 +51,34 @@ func (u *UI) titleBar(c *mui.Context) {
 			// 它统一应用全部草稿并返回；不再露出会空切 sidebarOpen 的侧栏开关，
 			// 也收起重复的设置齿轮。退出设置后恢复普通标题栏。
 			if u.settingsPageOpen {
-				dirty := u.settingsDirty()
-				label := "返回对话"
-				if dirty {
-					label = "保存并返回"
-				}
 				if u.standaloneSettings {
-					// 独立窗口不是主视图内的一页：文案明确是关闭本窗口，
-					// 有改动时明确保存并关闭，不再说「返回对话」。
-					label = "关闭设置"
-					if dirty {
-						label = "保存并关闭"
-					}
-				}
-				if kit.BackButton(c, label).Clicked() {
-					if dirty {
-						u.savePrefs(c)
-					} else {
-						// 没有改动时只是离开，不写盘也不弹「设置已保存」。
+					// 独立窗口没有全局保存：立即生效项已写盘，显式编辑项在各自
+					// 设置项内「保存/取消」。标题栏只负责关闭窗口，关窗丢弃尚未
+					// 点保存的单项草稿；不再出现「保存并关闭 / 放弃更改」。
+					if kit.BackButton(c, "关闭设置").Clicked() {
 						u.finishSettingsExit()
 					}
-				}
-				if dirty {
-					discard := kit.Button(c, "放弃更改", action.ButtonProps{Size: theme.Small, Variant: action.Text})
-					discard.TextColor(tk.Error)
-					if discard.Clicked() {
-						u.settingsLeaveConfirm = true
-						c.Invalidate()
+				} else {
+					dirty := u.settingsDirty()
+					label := "返回对话"
+					if dirty {
+						label = "保存并返回"
+					}
+					if kit.BackButton(c, label).Clicked() {
+						if dirty {
+							u.savePrefs(c)
+						} else {
+							// 没有改动时只是离开，不写盘也不弹「设置已保存」。
+							u.finishSettingsExit()
+						}
+					}
+					if dirty {
+						discard := kit.Button(c, "放弃更改", action.ButtonProps{Size: theme.Small, Variant: action.Text})
+						discard.TextColor(tk.Error)
+						if discard.Clicked() {
+							u.settingsLeaveConfirm = true
+							c.Invalidate()
+						}
 					}
 				}
 			} else {
@@ -170,6 +171,8 @@ func (u *UI) windowControls(c *mui.Context, height float32) {
 func (u *UI) openSettings() {
 	u.settingsTab = 0
 	u.settingsQuery = ""
+	u.settingsEditing = ""
+	u.settingsEditErr = ""
 	u.resetSettingsDraftValues()
 	u.captureSettingsBaseline()
 	u.showKey = false

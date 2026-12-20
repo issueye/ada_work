@@ -14,10 +14,10 @@ import (
 	"ada_chat/internal/design"
 )
 
-// TestStandaloneSettingsMergesConcurrentExternalPrefs 守住两窗共享 App 时的
-// 三方合并：主窗把浅色切到深色，插件管理停用插件，其它入口写入模板/引导
-// 标记后，设置窗只改显示名称再保存，所有外部修改都必须保留；设置窗未编辑
-// 的主题也会在同帧刷新为已保存的深色，而不是一边深色一边显示旧选项。
+// TestStandaloneSettingsMergesConcurrentExternalPrefs 守住双窗共享 App 时的
+// 写入边界：主窗把浅色切到深色，插件管理停用插件，其它入口写入模板/引导
+// 标记后，设置窗先同步未编辑的主题，再通过「修改显示名称 → 保存」只提交
+// 名称；外部修改全部保留，且显式保存才触发一次主窗保存通知。
 func TestStandaloneSettingsMergesConcurrentExternalPrefs(t *testing.T) {
 	_, a, _ := settingsApp(t)
 	a.Prefs.Theme = "light"
@@ -30,11 +30,14 @@ func TestStandaloneSettingsMergesConcurrentExternalPrefs(t *testing.T) {
 	changed := 0
 	main.SetSharedPrefsChanged(func() { changed++ })
 	sv := NewSettingsWindow(a)
+	live, saved := 0, 0
+	sv.SetSettingsLiveApplied(func() { live++ })
+	sv.SetSettingsApplied(func() { saved++ })
 	mt := mui.NewTester(main.Root, 1060, 760)
 	mt.Frame()
 	mt.Frame()
 
-	// 通过真实主窗口用户菜单切主题（会写盘并通知独立设置窗重绘）。
+	// 通过真实主窗口用户菜单切主题（写盘并通知独立设置窗重绘）。
 	if err := mt.Click("老王"); err != nil {
 		t.Fatalf("打开主窗用户菜单失败: %v", err)
 	}
@@ -66,20 +69,30 @@ func TestStandaloneSettingsMergesConcurrentExternalPrefs(t *testing.T) {
 	if sv.settingsDirty() {
 		t.Fatal("外部更新同步后设置窗应仍为干净状态，不应误报未保存")
 	}
-	// 只修改设置窗自己的字段，其余全部依赖合并保留。
+	// 显式编辑显示名称：点修改前只读，点保存前共享偏好不变。
+	if err := st.Click("修改显示名称"); err != nil {
+		t.Fatalf("打开显示名称编辑失败: %v", err)
+	}
+	st.Frame()
 	sv.settings.Values.Name = "新名字"
 	st.Frame()
-	if err := st.Click("保存并关闭"); err != nil {
-		t.Fatalf("独立窗保存失败: %v", err)
+	if a.Prefs.Name != "老王" {
+		t.Fatalf("点保存前不应改写共享名称: %q", a.Prefs.Name)
+	}
+	if err := st.Click("保存"); err != nil {
+		t.Fatalf("保存显示名称失败: %v", err)
 	}
 	st.Advance(250 * time.Millisecond)
 	st.Frame()
-	if sv.settingsPageOpen {
-		t.Fatal("保存成功后设置窗应关闭")
+	if sv.settingsEditing != "" || !sv.settingsPageOpen {
+		t.Fatalf("单项保存后应回到只读摘要且设置窗保持打开: editing=%q open=%v", sv.settingsEditing, sv.settingsPageOpen)
+	}
+	if live != 0 || saved != 1 {
+		t.Fatalf("显式保存只应触发一次保存回调，不应走立即生效通知: live=%d saved=%d", live, saved)
 	}
 	got := a.Prefs
 	if got.Name != "新名字" {
-		t.Fatalf("草稿字段未保存: name=%q", got.Name)
+		t.Fatalf("单项字段未保存: name=%q", got.Name)
 	}
 	if got.Theme != "dark" {
 		t.Fatalf("设置窗旧快照覆盖了主窗新主题: theme=%q", got.Theme)
@@ -92,23 +105,24 @@ func TestStandaloneSettingsMergesConcurrentExternalPrefs(t *testing.T) {
 	}
 }
 
-// TestStandaloneSettingsExplicitAppearanceWinsAfterExternalChange 守住冲突
-// 规则：进入设置后主窗先改外观，设置窗随后明确选择另一个选项，则显式草稿
-// 优先；若只改无关字段，则外部选择保留（上一用例已覆盖）。
-func TestStandaloneSettingsExplicitAppearanceWinsAfterExternalChange(t *testing.T) {
+// TestStandaloneAppearanceImmediateWinsAfterExternalChange 守住外观冲突：
+// 主窗先改明暗后设置窗重绘同步新值；随后在设置窗明确点另一个外观选项，
+// 该选择立即写盘并生效，不需要再点全局保存，也没有延迟保存提示。
+func TestStandaloneAppearanceImmediateWinsAfterExternalChange(t *testing.T) {
 	_, a, _ := settingsApp(t)
 	a.Prefs.Theme = "dark"
 	a.Prefs.Skin = "onevra"
 	a.Prefs.Accent = "terracotta"
-	main := New(a)
-	main.onboardActive = false
 	sv := NewSettingsWindow(a)
 	sv.settingsTab = settingsTabInput
+	live, saved := 0, 0
+	sv.SetSettingsLiveApplied(func() { live++ })
+	sv.SetSettingsApplied(func() { saved++ })
 	st := mui.NewTester(sv.Root, 1060, 860)
 	st.Frame()
 	st.Frame()
 
-	// 主窗外部切到浅色并落盘；在设置窗绘制前共享 App 已是浅色。
+	// 主窗外部切到浅色并落盘；设置窗绘制时先同步未编辑的主题。
 	a.Prefs.Theme = "light"
 	if err := a.SavePrefs(); err != nil {
 		t.Fatal(err)
@@ -121,16 +135,11 @@ func TestStandaloneSettingsExplicitAppearanceWinsAfterExternalChange(t *testing.
 		t.Fatalf("设置窗选择深色失败: %v", err)
 	}
 	st.Frame()
-	if sv.settings.Values.Theme != "dark" || !sv.settingsDirty() {
-		t.Fatalf("用户显式选择应成为脏草稿: theme=%q dirty=%v", sv.settings.Values.Theme, sv.settingsDirty())
+	if a.Prefs.Theme != "dark" || live != 1 || saved != 0 {
+		t.Fatalf("显式点选深色应立即生效并只通知重绘: theme=%q live=%d saved=%d", a.Prefs.Theme, live, saved)
 	}
-	if err := st.Click("保存并关闭"); err != nil {
-		t.Fatalf("保存冲突草稿失败: %v", err)
-	}
-	st.Advance(250 * time.Millisecond)
-	st.Frame()
-	if a.Prefs.Theme != "dark" || sv.settingsPageOpen {
-		t.Fatalf("显式草稿应覆盖外部旧选择并关闭: theme=%q open=%v", a.Prefs.Theme, sv.settingsPageOpen)
+	if !sv.settingsPageOpen {
+		t.Fatal("立即生效项不应关闭设置窗口")
 	}
 }
 
@@ -302,63 +311,121 @@ func TestStandaloneSettingsAsyncPickerAndAuditRefresh(t *testing.T) {
 	}
 }
 
-// TestStandaloneSaveFailureKeepsDraftAndRetries 守住写盘失败路径：恢复内存
-// 旧偏好、草稿与脏状态保留、设置窗不关闭、提示失败且不通知主窗；修正
-// 可写位置后同一草稿重试成功才调用 applied 并退出。
-func TestStandaloneSaveFailureKeepsDraftAndRetries(t *testing.T) {
+// TestStandaloneImmediateSaveFailureRollsBackAndRetries 守住立即生效项的写盘
+// 失败：恢复内存旧偏好与控件显示、不通知主窗，修正后再次点选即可成功。
+func TestStandaloneImmediateSaveFailureRollsBackAndRetries(t *testing.T) {
 	_, a, dir := settingsApp(t)
 	a.Prefs.Theme = "light"
 	a.Prefs.Skin = "onevra"
 	a.Prefs.Accent = "terracotta"
 	sv := NewSettingsWindow(a)
 	sv.settingsTab = settingsTabInput
-	applied := 0
-	sv.SetSettingsApplied(func() { applied++ })
+	live, saved := 0, 0
+	sv.SetSettingsLiveApplied(func() { live++ })
+	sv.SetSettingsApplied(func() { saved++ })
 	// 让配置目标位置变成目录，文件重命名必失败。
 	blocked := filepath.Join(dir, "config.json")
 	if err := os.MkdirAll(blocked, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	sv.settings.Values.Name = "失败后仍保留"
 	st := mui.NewTester(sv.Root, 1060, 1020)
 	st.Frame()
 	st.Frame()
 	if err := st.Click("深色"); err != nil {
 		t.Fatalf("选择深色失败: %v", err)
 	}
+	st.Advance(250 * time.Millisecond)
 	st.Frame()
-	if err := st.Click("保存并关闭"); err != nil {
+	st.Frame()
+	if a.Prefs.Theme != "light" {
+		t.Fatalf("写盘失败应恢复内存旧主题: %q", a.Prefs.Theme)
+	}
+	if sv.settings.Values.Theme != "light" || sv.settingsDirty() {
+		t.Fatalf("失败后控件应回滚为已生效的浅色且无待提交草稿: theme=%q dirty=%v", sv.settings.Values.Theme, sv.settingsDirty())
+	}
+	if live != 0 || saved != 0 {
+		t.Fatalf("失败时不得通知主窗: live=%d saved=%d", live, saved)
+	}
+	if !st.HasText("保存设置失败") {
+		t.Fatalf("应提示保存失败: %v", st.Texts())
+	}
+	if !sv.settingsPageOpen {
+		t.Fatal("立即生效失败不应关闭设置窗口")
+	}
+	// 清除故障后再次点深色：同一控件状态应重新应用成功。
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	st.Frame()
+	if err := st.Click("深色"); err != nil {
+		t.Fatalf("重试点深色失败: %v", err)
+	}
+	st.Frame()
+	if a.Prefs.Theme != "dark" || sv.settings.Values.Theme != "dark" || live != 1 || saved != 0 {
+		t.Fatalf("重试应立即写盘生效并仅通知重绘: app=%q draft=%q live=%d saved=%d", a.Prefs.Theme, sv.settings.Values.Theme, live, saved)
+	}
+}
+
+// TestStandaloneExplicitSaveFailureKeepsDraftAndRetries 守住显式编辑项的写盘
+// 失败：内存旧偏好恢复、编辑器保持打开、用户文本与错误保留、不通知主窗；
+// 修正后点击同一「保存」才提交成功，设置窗不因单项保存而关闭。
+func TestStandaloneExplicitSaveFailureKeepsDraftAndRetries(t *testing.T) {
+	_, a, dir := settingsApp(t)
+	a.Prefs.Theme = "light"
+	a.Prefs.Skin = "onevra"
+	a.Prefs.Accent = "terracotta"
+	sv := NewSettingsWindow(a)
+	saved := 0
+	sv.SetSettingsApplied(func() { saved++ })
+	blocked := filepath.Join(dir, "config.json")
+	if err := os.MkdirAll(blocked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st := mui.NewTester(sv.Root, 1060, 1020)
+	st.Frame()
+	st.Frame()
+	if err := st.Click("修改显示名称"); err != nil {
+		t.Fatalf("打开显示名称编辑失败: %v", err)
+	}
+	st.Frame()
+	sv.settings.Values.Name = "失败后仍保留"
+	st.Frame()
+	if err := st.Click("保存"); err != nil {
 		t.Fatalf("点击保存失败: %v", err)
 	}
 	st.Advance(250 * time.Millisecond)
 	st.Frame()
 	st.Frame()
-	if !sv.settingsPageOpen || !sv.settingsDirty() {
-		t.Fatalf("失败后设置窗应保持打开且仍为脏: open=%v dirty=%v", sv.settingsPageOpen, sv.settingsDirty())
+	if sv.settingsEditing != editName || !sv.settingsPageOpen {
+		t.Fatalf("失败后编辑器应保持打开: editing=%q open=%v", sv.settingsEditing, sv.settingsPageOpen)
 	}
-	if a.Prefs.Theme != "light" || a.Prefs.Name != "老王" {
-		t.Fatalf("失败后内存偏好应恢复旧值: %+v", a.Prefs)
+	if a.Prefs.Name != "老王" {
+		t.Fatalf("失败后内存偏好应恢复旧值: name=%q", a.Prefs.Name)
 	}
-	if sv.settings.Values.Theme != "dark" || sv.settings.Values.Name != "失败后仍保留" {
-		t.Fatalf("失败后用户草稿不应丢失: %+v", sv.settings.Values)
+	if sv.settings.Values.Name != "失败后仍保留" || !strings.Contains(sv.settingsEditErr, "保存失败") {
+		t.Fatalf("失败后用户草稿/错误提示不应丢失: name=%q err=%q", sv.settings.Values.Name, sv.settingsEditErr)
 	}
-	if applied != 0 {
-		t.Fatalf("失败时不得通知主窗已应用, applied=%d", applied)
+	if saved != 0 {
+		t.Fatalf("失败时不得通知主窗已保存: saved=%d", saved)
 	}
 	if !st.HasText("保存设置失败") {
 		t.Fatalf("应提示保存失败: %v", st.Texts())
 	}
-	// 清除故障后重试同一份草稿。
 	if err := os.Remove(blocked); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Click("保存并关闭"); err != nil {
+	if err := st.Click("保存"); err != nil {
 		t.Fatalf("重试保存点击失败: %v", err)
 	}
 	st.Advance(250 * time.Millisecond)
 	st.Frame()
-	if a.Prefs.Theme != "dark" || a.Prefs.Name != "失败后仍保留" || applied != 1 || sv.settingsPageOpen {
-		t.Fatalf("重试应成功写回并关闭/通知: theme=%q name=%q applied=%d open=%v", a.Prefs.Theme, a.Prefs.Name, applied, sv.settingsPageOpen)
+	if a.Prefs.Name != "失败后仍保留" || saved != 1 || sv.settingsEditing != "" || !sv.settingsPageOpen {
+		t.Fatalf("重试应成功写回并退出编辑/通知一次，窗口保持打开: name=%q saved=%d editing=%q open=%v",
+			a.Prefs.Name, saved, sv.settingsEditing, sv.settingsPageOpen)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	if err != nil || !strings.Contains(string(raw), "失败后仍保留") {
+		t.Fatalf("重试成功后应落盘: err=%v raw=%s", err, raw)
 	}
 }
 
@@ -384,9 +451,8 @@ func TestSkinTilePreviewUsesDraftAccentAndAppearance(t *testing.T) {
 	if accent != design.AccentHex("blue", true) || paper != "#171715" {
 		t.Fatalf("跟随深色系统时默认卡应按深色原生预览: paper=%q accent=%q", paper, accent)
 	}
-	// 固定暗色皮肤正在生效也不影响预览：草稿选浅色时默认卡应是浅色+草稿主色。
 	paper, _, _, accent = skinTilePreview(native, "teal", "light", true)
-	if pairPaper := "#fcfbf9"; paper != pairPaper || accent != design.AccentHex("teal", false) {
+	if paper != "#fcfbf9" || accent != design.AccentHex("teal", false) {
 		t.Fatalf("草稿固定浅色时预览不应被当前暗色皮肤带跑: paper=%q accent=%q", paper, accent)
 	}
 	if _, _, _, bp := skinTilePreview(blueprint, "blue", "light", false); bp == design.AccentHex("blue", false) {

@@ -49,6 +49,12 @@ func (a *trayApp) openSettingsWindow() {
 			a.win.Invalidate()
 		}
 	})
+	sv.SetSettingsLiveApplied(func() {
+		// 立即生效的开关/主题/皮肤只让主窗重绘；不产生「设置已保存」提示。
+		if a.win != nil && !a.win.IsDestroyed() {
+			a.win.Invalidate()
+		}
+	})
 	sv.SetRerunOnboarding(func() {
 		if a.view != nil {
 			a.view.RerunOnboarding()

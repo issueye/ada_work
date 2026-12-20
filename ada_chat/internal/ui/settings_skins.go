@@ -42,8 +42,9 @@ func skinTilePreview(info design.SkinInfo, accent, themeChoice string, systemDar
 
 // skinPicker 是「外观与输入 → 界面皮肤」：把 Bowel 的皮肤库缩成可扫读的
 // 预览卡片。每张卡用该包真实的 paper/card/ink/accent 画迷你配色，选中项用
-// 主色描边与勾选（RadioBase 暴露 selected 语义给读屏），点选只改表单草稿，
-// 保存并返回后整套皮肤才生效。默认 Onevra 卡沿用当前主色调色值。
+// 主色描边与勾选（RadioBase 暴露 selected 语义给读屏）。独立窗点选即立即
+// 写盘应用；旧内嵌页仍先改表单草稿，保存并返回后生效。默认 Onevra 卡
+// 沿用草稿所选主色调色值。
 func (u *UI) skinPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Prefs]) {
 	catalog := design.SkinCatalog()
 	current := design.NormalizeSkin(f.Values.Skin)
@@ -105,8 +106,8 @@ func (u *UI) skinPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Prefs
 			mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary).
 					Grow(1).Basis(0).MinWidth(0)
-				// 一键把外观草稿还原为 A哒原生 Onevra：保留 Enter 发送等
-				// 非外观偏好；仍需「保存并关闭」后生效，可随时放弃。
+				// 一键还原为 A哒原生 Onevra：独立窗立即写盘生效；旧内嵌页
+				// 只改外观草稿。两种形态都保留 Enter 发送等非外观偏好。
 				if kit.Button(c, "恢复默认外观", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
 					f.Values.Skin = sk.DefaultID
 					f.Values.Accent = design.DefaultAccent

@@ -2,62 +2,80 @@
 
 日期：2026-12-20
 
-## 行为
+## 入口与布局
 
-- 主窗口点击标题栏齿轮、按 `Ctrl/⌘+,`，或在左下角用户菜单选择「常规设置」时，不再把主窗口切成设置整页，而是打开独立的原生窗口 **「A哒 · 设置」**。
-- 主窗口保持原样：侧栏、会话、正在输入的内容、能力栏与皮肤均不被替换；设置窗口可以与主窗口并排使用，主窗口隐藏到托盘时也可以单独打开设置。
-- 再次点击任意设置入口会恢复/显示并聚焦已打开的设置窗口，不会重复创建。
-- 设置窗口默认 1060×860 DIP，最小 640×560，可自由缩放/最大化，使用自己的窗口位置尺寸记忆键 `ada-chat-settings`，不覆盖主窗口的 `ada-chat-main` 状态。
-- 两个窗口共享同一个 `App` 状态与偏好；设置窗口拥有自己的 `UI` 视图、Onevra Settings 表单与关闭生命周期。表单保存采用**基线三方合并**：只把草稿相对打开/上次保存时真正改过的常规字段补丁到当前偏好，供应商、插件停用列表、机器人模板、引导标记及主窗新改的主题不会被旧快照覆盖。主窗外部改主题会通知设置窗重绘并同步未编辑的外观字段；设置窗随后显式改动同一字段时以显式草稿为准。
-- 居中限宽（最大 1000 DIP）时，左侧留白延续原生 Settings 导航的 3.5% 墨色叠层到窗口左缘，不再形成独立空白竖条；右侧留白与内容 Surface 同色。1060 宽时左侧视觉上是连续的暖色侧栏，1192 宽内嵌页与任意皮肤下都按当前主题 token 动态计算。
+- 主窗口标题栏齿轮、`Ctrl/⌘+,` 与左下角用户菜单「常规设置」统一经 `UI.requestOpenSettings` 打开独立原生窗口 **「A哒 · 设置」**；再次请求会恢复/显示并聚焦已有窗口，不重复创建。主窗口的侧栏、会话、输入草稿、能力栏与皮肤保持原样。
+- 默认 1060×860 DIP，最小 640×560，使用独立窗口状态键 `ada-chat-settings`，不覆盖主窗口位置尺寸记忆。
+- **左侧为什么曾空出一条**：Onevra 原生 `Settings` 自己带左导航背景，旧布局又把最大 1000 DIP 的整块面板居中。1060 宽窗口便留下左右各 30 DIP（1046 实际更窄）的面板外空白；之前仅把导航的 3.5% 墨色叠层补到这段外部留白，颜色虽连续，但那 23–30 DIP 仍是不属于导航的空白列，截图红框正好落在其中。
+- 现在独立窗口把有界面板 `AlignSelf(mui.Start)`：上限仍是 1000 DIP，但在 1060 宽下从 `x=0` 开始，原生导航直接贴窗口左缘，标题「设置」与搜索框采用 Onevra 自带的内边距（搜索框实测 `X≤24`，旧居中约 35）；右侧超过面板宽度的留白延续内容 Surface，同色不显边界。1192 宽的内嵌旧页仍按原设计居中并延续左侧叠层，不回归。
+- 两个窗口共享同一个 `App` 状态与偏好。独立窗口在设置项层面实时提交，但每次只基于**当前** `App.Prefs` 更新本次明确改变的字段，因此不会用旧表单快照覆盖主窗同时写入的主题、供应商、插件停用列表、机器人模板或引导标记。
 
-![独立设置窗口](images/settings-window-standalone.png)
+![独立设置窗口：贴左原生导航、只读摘要与修改入口](images/settings-window-standalone.png)
 
-![外观与皮肤设置](images/settings-window-appearance.png)
+## 不再全局保存：两种设置方式
 
-## 保存、放弃与关闭
+独立窗口取消了「先改一堆草稿，再点保存并关闭/放弃更改」的全局提交。各类设置按控件语义分成两类：
 
-- 设置窗口沿用此前打磨的脏状态语义，并使用独立窗口语境的文案：
-  - 无改动：顶部主操作是「关闭设置」，点击/Esc/原生关闭都只是关闭设置窗口，不写盘，不弹「设置已保存」。
-  - 有改动：标题栏变为「保存并关闭」+「放弃更改」。保存成功写盘后通知主窗口、关闭设置窗口；主窗口下一帧应用新的明暗/主色调/皮肤并显示一次「设置已保存」。
-  - 写盘失败：恢复内存里的旧偏好，保持设置窗口打开并提示失败原因，可修正后重试。
-  - 有改动时点击 Windows 自定义 X 或原生关闭：宿主 `Window.OnClose` 先询问视图，`InterceptSettingsWindowClose()` 返回 true 则 `PreventDefault`，窗口内弹出「放弃未保存的更改？」确认。选择「继续编辑」保留草稿；选择「放弃更改」恢复上次保存值后关闭窗口；Esc 同样先确认。
-  - 托盘「退出」/应用级 Quit 是显式退出：即使设置草稿为脏也直接放行并丢弃草稿，不写盘、不阻断退出。宿主用 `OnBeforeQuit → quitStarted` 与 `OnQuitCanceled → quitCanceled` 成对维护退出状态，避免主窗已销毁后仍留下孤儿设置窗或让主窗关闭转托盘失效。
-- 内嵌设置整页（`UI.openSettings()` / 无独立窗口回调的环境）仍保留，旧的无头测试与嵌入场景不受影响；应用入口通过 `SetOpenSettingsWindow` 统一分流到独立窗口。
-- 外观页底部提供「恢复默认外观」：一键把外观草稿还原为跟随系统 + 赤陶 + Onevra 原生皮肤；Enter 发送等非外观偏好不受影响。还原只改草稿，仍需「保存并关闭」落盘，也可放弃。
-- 独立窗挂接同一个插件宿主，插件贡献的 `settings.tab` 仍出现为「插件设置 → 扩展设置」，并随设置窗 Publish/SyncTheme；「其他 → 重新运行设置向导」经 `SetRerunOnboarding` 交主窗进入引导，设置窗在清理草稿后正常关闭，无宿主桥接时不会切到空壳。
-- 独立窗拥有自己的异步 `dispatch`（`sw.Update`）：目录/文件选择器在后台 goroutine 完成后回本窗重绘，迟到的结果遇到已销毁窗口直接丢弃；技能「立即自检」完成回调主动 Invalidate 所属窗口，因此独立窗无需等鼠标移动或主窗刷新即可显示结果。
-- 固定单色皮肤下主窗不再显示「明暗切换」菜单，设置页深浅色项改为只读说明，不写不生效的持久 `Theme`。Onevra 预览卡始终用草稿 Accent 与草稿/系统外观取色，不受当前 Bowel 原始 accent 或强制暗色污染；固定浅色包同样标「浅」。
+### 1. 修改设置项立即生效
 
-![未保存关闭确认](images/settings-window-close-confirm.png)
+适用于选择、开关与可直接撤销的外观项：
+
+| 分类 | 立即生效项 |
+| --- | --- |
+| 外观与输入 | 深浅色分段（默认/双色皮肤可用）、主色调 7 个色点、界面皮肤 24 张单选卡、「恢复默认外观」、Enter 发送 |
+| 技能自检 | 定期自检、只报告、合并后润色；「立即自检」本身是动作 |
+| leader 监听 | 启用监听 |
+
+- 点选/切换的同一帧末尾，`flushImmediateSettings` 把对应字段写入 `App.Prefs` 并 `SavePrefs`，随即可见（主题、主色、皮肤会重绘本窗并刷新主窗）。
+- 成功只调用 `SetSettingsLiveApplied → 主窗 Invalidate`，设置窗保持打开，不弹延迟的「设置已保存」。写盘失败则恢复内存旧值、把开关/选择回滚到已生效状态并提示「保存设置失败」，不会显示假成功。
+- 立即生效项会按需重载技能自检/leader 监听循环；不会触碰正在单项编辑中的未提交文本。「恢复默认外观」现在点击就以跟随系统 + 赤陶 + Onevra 生效并落盘，仍保留 Enter 发送等非外观偏好。
+- 固定单色皮肤下，主窗不显示无效的「明暗切换」，设置窗深浅色只显示只读模式说明，不写隐藏 Theme。Onevra 预览卡始终按当前/草稿 Accent 与真实系统或草稿明暗取色。
+
+![立即生效：外观页没有全局保存按钮](images/settings-window-appearance.png)
+
+### 2. 点「修改」后出现「保存 / 取消」
+
+适用于文本、路径、数值及需要整体校验的列表。只读时每个设置项显示**当前已生效值摘要**与一个「修改」按钮（屏幕阅读器名称如「修改显示名称」）；点击修改后才在设置项下方展开输入控件与 **保存**（主色实心）、**取消**（文本按钮）。
+
+| 分类 | 显式编辑项 |
+| --- | --- |
+| 个人资料 | 显示名称 |
+| Agent | Agent 路径、Agent preset（文件输入 + 选择文件） |
+| 机器人 | 数据目录、机器人根目录（目录输入 + 选择目录）、无进展中断（1–60 分钟） |
+| 环境 | 命令路径列表（命令名、绝对路径、添加/删除项、选择文件）；点「检测环境」会进入该项编辑并填入草稿 |
+| 技能自检 | 检查周期（1–8760 小时） |
+| leader 监听 | 无活动提醒、长任务提醒、同一任务冷却（1–1440 分钟）、每任务每小时提醒上限（1–1000 条） |
+
+- **一次只编辑一项**：某项展开后，其它显式项的「修改」禁用并显示禁止光标，避免点击另一项时静默丢失文本。
+- **保存**：只校验当前项（不存在的文件/目录、非法整数范围、环境路径重名/相对路径等显示在该项内的 Error 色文字），基于最新 `App.Prefs` 补丁当前项后写盘；成功后表单回到只读摘要并显示规范化值（去首尾空白、绝对路径、默认值映射），窗口保持打开，主窗收到一次「设置已保存」提示与重绘。失败保持编辑器、用户文本和错误，修正后可重试。
+- **取消 / Esc**：只丢弃当前项未提交文本并恢复已保存摘要，不写盘；关闭设置窗同样丢弃未点保存的单项输入，不影响此前已立即生效的其它设置。
+- **标题栏与关闭**：独立窗标题栏只有「关闭设置」，不再出现「保存并关闭 / 放弃更改」，原生 X/Esc/应用退出也不再有全局脏确认。显式保存与立即生效已各自处理落盘；应用退出仍由 `OnBeforeQuit → quitStarted`、`OnQuitCanceled → quitCanceled` 维护宿主状态。
+- **并发合并**：显式保存与立即生效提交都从调用当下的当前共享偏好派生，只补丁本次明确改变的字段，不再整份覆盖；`mergeSettingsPrefs` 仍负责外部外观同步与旧内嵌路径。主窗外部改主题会通知设置窗重绘并同步未编辑的 Theme；设置窗随后明确点另一个外观选项时立即生效并成为最新值。
+
+![单项编辑：显示名称输入与保存/取消](images/settings-window-edit-name.png)
+
+![单项编辑：环境命令列表展开，其它项保持只读](images/settings-window-edit-env.png)
+
+## 插件、异步与向导
+
+- 独立窗挂接同一个插件宿主，贡献 `settings.tab` 的插件仍出现为「插件设置 → 扩展设置」，根视图每帧 Publish/SyncTheme；插件皮肤切换主题去重键包含 `SkinOf`。
+- 独立窗拥有自己的 `sw.Update` 调度：目录/文件选择器在后台 goroutine 完成后回本窗重绘，迟到的结果遇到已销毁窗口丢弃；技能后台自检完成主动 `invalidateOwnWindow`，无需移动鼠标或等主窗刷新。
+- 「其他 → 重新运行设置向导」经 `SetRerunOnboarding` 交主窗口 `RerunOnboarding` 进入引导并关闭设置窗；无宿主桥接时留在设置页，不进入空壳。
 
 ## 实现位置
 
-- `ada_chat/internal/ui/settings_window.go`：
-  - `NewSettingsWindow(app)`：创建仅设置视图；
-  - `SetOpenSettingsWindow` / `requestOpenSettings`：主窗口入口分流；
-  - `settingsWindowRoot`：只画标题栏、设置面板、确认框与 Toasts，跳过主窗口全局快捷键/侧栏/对话；
-  - `finishSettingsExit`：内嵌恢复主区或关闭独立原生窗口；
-  - `InterceptSettingsWindowClose`：未保存关闭确认；
-  - `SetSettingsApplied` / `NotifySettingsSaved`：成功保存后的跨窗口回调。
-  - `SetSharedPrefsChanged` / `syncExternalSettings`：主窗外部外观写入后的设置窗同步；`SetRerunOnboarding`：向导重跑桥接。
-- `ada_chat/internal/ui/settings_merge.go`：`mergeSettingsPrefs` 显式三方合并与 `cloneSettingsPrefs` 基线深拷贝；供应商与外部维护字段始终取当前共享值。
-- `ada_chat/internal/ui/window.go`：`SettingsWindowOptions` 定义独立标题、尺寸、最小尺寸、自绘标题栏/圆角与状态键。
-- `ada_chat/cmd/ada_chat/settings_window.go`：宿主 `trayApp` 管理 `settingsWin/settingsView`，`mygo.NewWindow` 创建独立原生窗口，挂接插件宿主、自有 `sw.Update` 调度、向导桥接与图标；处理已存在时的 Restore/Show/Focus、原生 `OnClose` 脏检查拦截、`OnClosed` 清理引用，以及保存后刷新主窗口。显式退出时 `shouldInterceptSettingsClose` 直接放行。
-- 主窗口的齿轮、快捷键与用户菜单都走 `requestOpenSettings`；设置窗口使用共享 `App`，所以主题、皮肤、供应商与其它保存逻辑不需要第二套实现。
+- `ada_chat/internal/ui/settings_standalone.go`：`editableSetting` 单项外壳、`begin/cancel/saveSettingsEdit`、分项校验 `validateSettingsEdit`、只读摘要 `settingSummary`、`flushImmediateSettings`、`commitStandalonePrefs`、`syncImmediateDrafts`。
+- `ada_chat/internal/ui/settings_pane.go`、`settings_env.go`：独立窗分支把设置项接到上述两类；立即生效控件仍绑定原表单/辅助状态，显式项仅在编辑态绘制输入与保存/取消。旧内嵌整页 `savePrefs`/脏状态路径保留兼容。
+- `ada_chat/internal/ui/settings_window.go`：`NewSettingsWindow`、独立根、`SetSettingsApplied`/`NotifySettingsSaved`（显式保存）、`SetSettingsLiveApplied`（立即生效仅重绘）、`SetSharedPrefsChanged`、`SetRerunOnboarding`、`invalidateOwnWindow`。
+- `ada_chat/internal/ui/settings_merge.go`：`mergeSettingsPrefs` 与 `cloneSettingsPrefs` 保留外部字段的三方合并、外部外观同步。
+- `ada_chat/internal/ui/titlebar.go`：独立窗标题只保留「关闭设置」；旧内嵌页仍保留原返回/保存文案。
+- `ada_chat/cmd/ada_chat/settings_window.go`：宿主挂接插件、自有调度、向导桥接、图标、显式保存 toast 与立即生效主窗重绘。
 
 ## 验证
 
-- `settings_window_test.go`：
-  - 独立根只显示设置（无「添加机器人/搜索对话/输入框」），窗口标题/尺寸/最小尺寸/独立状态键正确；
-  - 独立窗口选「樱」并保存：草稿不提前影响共享偏好，保存落盘 `skin=sakura`，宿主回调一次，设置视图结束；主视图收到 Notice 后显示「设置已保存」并按新皮肤重绘；
-  - 原生关闭拦截：干净允许；有改动拦截并弹确认；继续编辑保留草稿/窗口；确认放弃恢复旧值并结束；
-  - 主窗口齿轮与用户菜单只请求独立窗口回调，不切换主视图内嵌设置。
-  - 「恢复默认外观」只还原 Theme/Accent/Skin 三项并保留 Enter 发送等；保存并关闭后写回原生默认值。
-- `settings_window_gallery_test.go` 渲染独立 1060×860 窗口全部 8 个分类，断言各页关键内容与布局可读并输出人工核对截图。
-- `settings_window_review_test.go`：两窗并发偏好三方合并（主窗切深色、停用插件、写模板/引导标记后设置窗只改名保存均保留）、外部更新后显式外观草稿优先、固定皮肤不露隐藏切换且深浅色只读、向导重跑路由主窗/无桥接不空壳、异步选择器不阻塞且回本窗调度、后台自检主动请求设置窗重绘、写盘失败回滚/保留草稿/修正后重试成功、预览卡草稿 accent 与外观取色。
-- `settings_window_plugin_internal_test.go`：真实 `settings.tab` 插件经独立窗挂接后出现「插件设置」分类并实际绘制插件内容。
-- `cmd/ada_chat/settings_window_test.go`：脏设置窗普通关闭仍拦截；`quitStarted` 后放行；`quitCanceled` 后复位为可拦截。
-- 像素断言：独立 1060 宽窗口 x=4 的左缘像素等于当前原生导航叠层、右缘等于 Surface；1192 宽内嵌页同样验证左缘连续，避免居中留白回归。
-- 原有内嵌设置整页、返回/保存/放弃、Toast、皮肤与全量 UI 测试保持通过；截图由 1060×860 无头渲染帧人工核对。
-- 原生多窗口创建/焦点切换由 MyGo `NewWindow` 承担；无头测试覆盖宿主路由、生命周期回调与视图行为，真实 DWM 下两个窗口的并排/焦点/托盘交互仍建议启动新版后人工确认一次。
+- `settings_window_test.go`：1060×860 独立根不含主工作区；搜索框 `X≤24` 与最左像素锁定导航从窗口左缘起铺、右侧 Surface 连续；选「樱」同一帧 `Prefs.Skin=sakura` 写盘、`live=1/saved=0`、主窗下帧按新皮肤重绘且不出现延迟保存提示；显示名称只读→修改→保存/取消/关窗丢弃全链路；恢复默认立即生效且保留 Enter 发送。
+- `settings_standalone_test.go`：真实点击主色点与全部立即生效开关（Enter/定期自检/只报告/合并后润色/启用监听），逐项核对落盘与无显式保存提示；11 个显式编辑项逐项「保存」精确提交当前字段并保留编辑期间外部停用的插件；11 组非法草稿保持编辑器、原值与磁盘不变；同一时刻只有一个修改按钮可用。
+- `settings_window_review_test.go`：双窗并发外部修改合并、外部改主题后的立即选择、固定皮肤只读、向导路由、异步选择/自检自发重绘、立即生效与显式保存各自的写盘失败回滚/重试、预览取色。
+- `settings_window_gallery_test.go` + 上述截图测试：全部 8 个分类、只读态、显示名称编辑态、环境列表编辑态在独立窗尺寸渲染并由 `ADA_CHAT_SHOT_DIR` 落盘；刷新后的截图位于 `docs/ui-settings-window/images/` 与 `docs/ui-skins/images/settings-skin-catalog.png`。
+- `cmd/ada_chat/settings_window_test.go`：普通关闭与显式退出均不被独立窗拦截；退出取消复位宿主标记。
+- 原有内嵌整页保存/放弃测试继续保留并通过；真实 Windows DWM 多窗口焦点/托盘交互仍建议发布前在桌面人工确认一次。

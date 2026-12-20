@@ -38,6 +38,14 @@ func (u *UI) SetSettingsApplied(fn func()) {
 	}
 }
 
+// SetSettingsLiveApplied 由宿主注入独立设置视图：立即生效项（主题、主色、
+// 皮肤、开关）写盘成功后只请求主窗重绘，不触发「设置已保存」提示。
+func (u *UI) SetSettingsLiveApplied(fn func()) {
+	if u != nil {
+		u.settingsLiveApplied = fn
+	}
+}
+
 // SetSharedPrefsChanged 由宿主注入主视图：主窗切换明暗等外部写入后，
 // 请求已经打开的独立设置窗重绘并同步未编辑的外观字段。
 func (u *UI) SetSharedPrefsChanged(fn func()) {
@@ -93,6 +101,9 @@ func (u *UI) settingsWindowRoot(c *mui.Context, tk *theme.Tokens) {
 // 都走这里。
 func (u *UI) finishSettingsExit() {
 	u.settingsPageOpen = false
+	u.settingsLeaveConfirm = false
+	u.settingsEditing = ""
+	u.settingsEditErr = ""
 	if u.standaloneSettings && u.win != nil && !u.win.IsDestroyed() {
 		u.win.Close()
 	}
@@ -118,15 +129,11 @@ func (u *UI) invalidateOwnWindow() {
 	}
 }
 
-// InterceptSettingsWindowClose 供宿主原生 OnClose 调用。独立设置窗口且存在
-// 未保存修改时返回 true：宿主应 PreventDefault、重绘窗口；这里改为弹出
-// 「放弃未保存的更改？」确认。无修改时返回 false，允许正常关闭且不写盘。
+// InterceptSettingsWindowClose 供宿主原生 OnClose 调用。独立窗口的新交互
+// 没有全局待保存草稿：立即生效项已经写盘，显式编辑项未点保存的文本只是
+// 单项临时输入，关窗即丢弃。因此始终放行；确认框只保留给旧内嵌路径。
 func (u *UI) InterceptSettingsWindowClose() bool {
-	if u == nil || !u.standaloneSettings || !u.settingsPageOpen || !u.settingsDirty() {
-		return false
-	}
-	u.settingsLeaveConfirm = true
-	return true
+	return false
 }
 
 // NotifySettingsSaved 由宿主在独立设置保存成功后的回调里调用，使主窗口下一

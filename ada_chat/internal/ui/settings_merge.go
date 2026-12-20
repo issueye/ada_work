@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 )
 
 // mergeSettingsPrefs 以「打开设置时的基线」为共同祖先合并三份偏好：
@@ -101,12 +102,17 @@ func (u *UI) syncExternalSettings() {
 		return
 	}
 	cur, base := u.App.Prefs, u.settingsPrefsBaseline
-	if cur.Theme == base.Theme && cur.Accent == base.Accent && cur.Skin == base.Skin {
+	// 旧配置可能把空 accent/skin 留给启动时归一；不要仅因展示归一值不同
+	// 就误判成外部修改，否则会把表单基线改成未归一原值而产生假 dirty。
+	normalized := cur
+	normalized.Accent = design.NormalizeAccent(cur.Accent)
+	normalized.Skin = design.NormalizeSkin(cur.Skin)
+	if normalized.Theme == base.Theme && normalized.Accent == base.Accent && normalized.Skin == base.Skin {
 		return
 	}
 	draft := u.settings.Values
-	mergedDraft := mergeSettingsPrefs(base, draft, cur)
-	newBase := mergeSettingsPrefs(base, base, cur)
+	mergedDraft := mergeSettingsPrefs(base, draft, normalized)
+	newBase := mergeSettingsPrefs(base, base, normalized)
 	// ResetTo 同时更新 lobe form 的私有基线；随后放回保留用户改动的草稿。
 	u.settings.ResetTo(newBase)
 	u.settings.Values = mergedDraft

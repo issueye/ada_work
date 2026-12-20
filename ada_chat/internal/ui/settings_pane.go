@@ -108,6 +108,8 @@ func (u *UI) discardSettingsDraft(c *mui.Context) {
 	u.resetSettingsDraftValues()
 	u.captureSettingsBaseline()
 	u.settingsLeaveConfirm = false
+	u.settingsEditing = ""
+	u.settingsEditErr = ""
 	if c != nil {
 		c.Invalidate()
 	}
@@ -173,6 +175,17 @@ func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
 	if !u.settingsLeaveConfirm && c.Shortcut(0, mui.KeyEscape) {
 		if strings.TrimSpace(u.settingsQuery) != "" {
 			u.settingsQuery = ""
+			c.Invalidate()
+			return
+		}
+		if u.standaloneSettings {
+			// 独立窗：Esc 先取消正在编辑的单项并丢弃未提交文本；没有编辑时
+			// 直接关闭窗口。已经立即生效的设置不回滚，也不存在全局保存。
+			if u.settingsEditing != "" {
+				u.cancelSettingsEdit(c, u.settingsEditing)
+				return
+			}
+			u.finishSettingsExit()
 			c.Invalidate()
 			return
 		}
@@ -296,7 +309,7 @@ func (u *UI) generalPane(c *mui.Context, tk *theme.Tokens) {
 		// 宽屏面板居中限宽时，左侧留白并不是无归属的空白条：把原生 Settings
 		// 导航的 3.5% 墨色叠层延伸到窗口左缘，与面板内导航拼成同一块连续
 		// 暖色侧栏；右侧留白与面板右栏 Surface 同色，天然融为内容底。
-		if margin := (float32(width) - settingsContentMax) / 2; margin > 0 {
+		if margin := (float32(width) - settingsContentMax) / 2; margin > 0 && !u.standaloneSettings {
 			mui.Box(c).Absolute().Top(0).Left(0).Bottom(0).Width(margin).
 				Background(theme.Mix(tk.BgContainer, tk.Text, 0.035))
 		}
@@ -305,8 +318,14 @@ func (u *UI) generalPane(c *mui.Context, tk *theme.Tokens) {
 		}, func() {
 			components.Settings(c, &state, u.settingsCategories(f), opts)
 		})
-		panel.Grow(1).Basis(0).FillWidth().MinWidth(0).MinHeight(0).
-			MaxWidth(settingsContentMax).AlignSelf(mui.Center)
+		panel.Grow(1).Basis(0).FillWidth().MinWidth(0).MinHeight(0).MaxWidth(settingsContentMax)
+		if u.standaloneSettings {
+			// 独立窗口把有界面板贴左：原生导航从窗口 x=0 起铺底，不再因居中
+			// 在原生导航之外多出一条 23–30px 的空白色带；右侧留白延续内容底。
+			panel.AlignSelf(mui.Start)
+		} else {
+			panel.AlignSelf(mui.Center)
+		}
 	})
 	// Settings 自己维护搜索词与当前分类;同帧写回宿主字段,让保存出错跳页与
 	// 直接设置 u.settingsTab 的内部调用继续生效。保存校验若在本帧已把页面
@@ -316,6 +335,11 @@ func (u *UI) generalPane(c *mui.Context, tk *theme.Tokens) {
 		if tab, ok := settingsTabOfCategory(state.Category); ok {
 			u.settingsTab = tab
 		}
+	}
+	// 独立设置窗：本帧内控件改动的立即生效字段在这里写盘并应用；显式编辑
+	// 项只改自己的草稿，直到该项的「保存」被点击。
+	if u.standaloneSettings {
+		u.flushImmediateSettings(c)
 	}
 }
 
@@ -327,6 +351,16 @@ func (u *UI) settingsProfileGroups(f *form.Form[app.Prefs]) []components.Setting
 		Keywords: []string{"显示名称", "用户名", "名字", "昵称", "个人资料"},
 		Stacked:  true,
 		Build: func(c *mui.Context) {
+			if u.standaloneSettings {
+				u.editableSetting(c, theme.TokensOf(c), editName, "显示名称", u.settingSummary(editName), func() {
+					mui.Row(c).Width(360).MaxWidthPercent(100).AlignSelf(mui.Start).Children(func() {
+						kit.Input(c, &f.Values.Name, field.InputProps{
+							Variant: field.InputOutlined, Placeholder: "你的名字",
+						}).Label("显示名称").FillWidth()
+					})
+				})
+				return
+			}
 			settingsFieldControl(c, f, "name", f.Values.Name, func() {
 				// form.Field 的竖排容器会把直接子控件横向拉伸；用显式的 360px
 				// 行容器承载短文本输入，避免显示名称被拉成整个右栏的长条。
@@ -350,6 +384,14 @@ func (u *UI) settingsAgentGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			Keywords:    []string{"Agent 路径", "preset", "runtime", "ada.exe", "RPC", "可执行文件"},
 			Stacked:     true,
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					u.editableSetting(c, theme.TokensOf(c), editRuntimePath, "Agent 路径", u.settingSummary(editRuntimePath), func() {
+						stretch(c, func() {
+							u.settingsPath(c, &f.Values.RuntimePath, "runtime", "Agent 路径", "选择 ada.exe")
+						})
+					})
+					return
+				}
 				settingsFieldControl(c, f, "runtime", f.Values.RuntimePath, func() {
 					stretch(c, func() {
 						u.settingsPath(c, &f.Values.RuntimePath, "runtime", "Agent 路径", "选择 ada.exe")
@@ -363,6 +405,14 @@ func (u *UI) settingsAgentGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			Keywords:    []string{"Agent preset", "preset", "runtime", "RPC", "装配"},
 			Stacked:     true,
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					u.editableSetting(c, theme.TokensOf(c), editAgentPreset, "Agent preset", u.settingSummary(editAgentPreset), func() {
+						stretch(c, func() {
+							u.settingsPath(c, &f.Values.AgentPreset, "preset", "Agent preset", "选择 rpc preset")
+						})
+					})
+					return
+				}
 				settingsFieldControl(c, f, "preset", f.Values.AgentPreset, func() {
 					stretch(c, func() {
 						u.settingsPath(c, &f.Values.AgentPreset, "preset", "Agent preset", "选择 rpc preset")
@@ -382,6 +432,14 @@ func (u *UI) settingsRobotGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			Keywords:    []string{"数据目录", "家目录根", "目录", "存储"},
 			Stacked:     true,
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					u.editableSetting(c, theme.TokensOf(c), editHomeRoot, "数据目录", u.settingSummary(editHomeRoot), func() {
+						stretch(c, func() {
+							u.settingsDirPath(c, &f.Values.HomeRoot, "homeroot", "数据目录", "留空使用 "+u.App.HomeRoot())
+						})
+					})
+					return
+				}
 				settingsFieldControl(c, f, "homeroot", f.Values.HomeRoot, func() {
 					stretch(c, func() {
 						u.settingsDirPath(c, &f.Values.HomeRoot, "homeroot", "数据目录", "留空使用 "+u.App.HomeRoot())
@@ -395,6 +453,14 @@ func (u *UI) settingsRobotGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			Keywords:    []string{"机器人根目录", "项目目录", "目录", "存储"},
 			Stacked:     true,
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					u.editableSetting(c, theme.TokensOf(c), editBotRoot, "机器人根目录", u.settingSummary(editBotRoot), func() {
+						stretch(c, func() {
+							u.settingsDirPath(c, &f.Values.BotRoot, "botroot", "机器人根目录", "留空使用默认目录")
+						})
+					})
+					return
+				}
 				settingsFieldControl(c, f, "botroot", f.Values.BotRoot, func() {
 					stretch(c, func() {
 						u.settingsDirPath(c, &f.Values.BotRoot, "botroot", "机器人根目录", "留空使用默认目录")
@@ -406,7 +472,14 @@ func (u *UI) settingsRobotGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			ID: "idle-timeout", Title: "无进展中断",
 			Description: "多久没有任何进展就中止这一轮（默认 10 分钟，1–60）",
 			Keywords:    []string{"无进展中断", "超时", "卡住", "分钟", "timeout"},
+			Stacked:     u.standaloneSettings,
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					u.editableSetting(c, theme.TokensOf(c), editIdleTimeout, "无进展中断", u.settingSummary(editIdleTimeout), func() {
+						settingsEditInput(c, &u.idleDraft, "无进展中断(分钟)", "10", 180)
+					})
+					return
+				}
 				settingsFieldControl(c, f, "idle", u.idleDraft, func() {
 					kit.Input(c, &u.idleDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "10",
@@ -434,7 +507,14 @@ func (u *UI) settingsSkillAuditGroups(f *form.Form[app.Prefs]) []components.Sett
 			ID: "skill-audit-hours", Title: "检查周期(小时)",
 			Description: "默认 168 小时（7 天），建议不少于 24",
 			Keywords:    []string{"检查周期", "小时", "频率", "技能"},
+			Stacked:     u.standaloneSettings,
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					u.editableSetting(c, theme.TokensOf(c), editSkillAuditHours, "检查周期", u.settingSummary(editSkillAuditHours), func() {
+						settingsEditInput(c, &u.skillAuditHoursDraft, "检查周期(小时)", "168", 180)
+					})
+					return
+				}
 				settingsFieldControl(c, f, "skillaudithours", u.skillAuditHoursDraft, func() {
 					kit.Input(c, &u.skillAuditHoursDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "168",
@@ -508,7 +588,14 @@ func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.Setti
 			ID: "team-watch-idle", Title: "无活动提醒(分钟)",
 			Description: "无活动多久后提醒 leader（默认 3 分钟，1–1440）",
 			Keywords:    []string{"无活动提醒", "空闲", "分钟", "同一任务冷却", "每小时提醒上限"},
+			Stacked:     u.standaloneSettings,
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					u.editableSetting(c, theme.TokensOf(c), editTeamWatchIdle, "无活动提醒", u.settingSummary(editTeamWatchIdle), func() {
+						settingsEditInput(c, &u.teamWatchIdleDraft, "无活动提醒(分钟)", "3", 180)
+					})
+					return
+				}
 				settingsFieldControl(c, f, "teamwatchidle", u.teamWatchIdleDraft, func() {
 					kit.Input(c, &u.teamWatchIdleDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "3",
@@ -520,7 +607,14 @@ func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.Setti
 			ID: "team-watch-long", Title: "长任务提醒(分钟)",
 			Description: "任务运行多久后提醒 leader（默认 20 分钟，1–1440）",
 			Keywords:    []string{"长任务提醒", "分钟", "leader"},
+			Stacked:     u.standaloneSettings,
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					u.editableSetting(c, theme.TokensOf(c), editTeamWatchLong, "长任务提醒", u.settingSummary(editTeamWatchLong), func() {
+						settingsEditInput(c, &u.teamWatchLongDraft, "长任务提醒(分钟)", "20", 180)
+					})
+					return
+				}
 				settingsFieldControl(c, f, "teamwatchlong", u.teamWatchLongDraft, func() {
 					kit.Input(c, &u.teamWatchLongDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "20",
@@ -532,7 +626,14 @@ func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.Setti
 			ID: "team-watch-cooldown", Title: "同一任务冷却(分钟)",
 			Description: "同一任务两次提醒的最小间隔（默认 10 分钟，1–1440）",
 			Keywords:    []string{"同一任务冷却", "冷却", "分钟", "提醒"},
+			Stacked:     u.standaloneSettings,
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					u.editableSetting(c, theme.TokensOf(c), editTeamWatchCool, "同一任务冷却", u.settingSummary(editTeamWatchCool), func() {
+						settingsEditInput(c, &u.teamWatchCooldownDraft, "同一任务冷却(分钟)", "10", 180)
+					})
+					return
+				}
 				settingsFieldControl(c, f, "teamwatchcooldown", u.teamWatchCooldownDraft, func() {
 					kit.Input(c, &u.teamWatchCooldownDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "10",
@@ -544,7 +645,14 @@ func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.Setti
 			ID: "team-watch-max", Title: "每任务每小时提醒上限(条)",
 			Description: "每个任务每小时最多提醒多少条，各任务独立计算（默认 6，1–1000）",
 			Keywords:    []string{"每任务每小时提醒上限", "每小时提醒上限", "配额", "提醒", "leader"},
+			Stacked:     u.standaloneSettings,
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					u.editableSetting(c, theme.TokensOf(c), editTeamWatchMax, "每任务每小时提醒上限", u.settingSummary(editTeamWatchMax), func() {
+						settingsEditInput(c, &u.teamWatchMaxDraft, "每任务每小时提醒上限(条)", "6", 220)
+					})
+					return
+				}
 				settingsFieldControl(c, f, "teamwatchmax", u.teamWatchMaxDraft, func() {
 					kit.Input(c, &u.teamWatchMaxDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "6",
@@ -703,7 +811,7 @@ func themeSegmentValue(index int) string {
 }
 
 // accentPicker 是「主色调」色板:七个预设色点,选中项带勾,右侧是当前明暗模式
-// 下主色的色值读数。值与 form.Form 绑定,点选只改草稿,按「保存」后才落盘并应用。
+// 下主色的色值读数。独立窗点选即立即写盘应用；旧内嵌页仍只改草稿待保存。
 func (u *UI) accentPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Prefs]) {
 	current := design.NormalizeAccent(f.Values.Accent)
 	mui.Row(c).FillWidth().Gap(spaceLG).AlignItems(mui.Center).Children(func() {

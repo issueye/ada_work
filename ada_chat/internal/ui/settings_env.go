@@ -34,6 +34,20 @@ func (u *UI) settingsEnvGroups(f *form.Form[app.Prefs]) []components.SettingsGro
 			Description: "查找 PowerShell、Node、Python 等常用工具；也可以手动填写或选择可执行文件。",
 			Keywords:    []string{"检测环境", "常用工具", "命令名", "绝对路径", "PATH", "PowerShell", "Node", "Python"},
 			Build: func(c *mui.Context) {
+				if u.standaloneSettings {
+					b := kit.Button(c, "检测环境", action.ButtonProps{Size: theme.Small})
+					if u.settingsEditing != "" && u.settingsEditing != editEnvPaths {
+						b.Disabled(true).Cursor(mui.CursorNotAllowed)
+					}
+					if b.Clicked() && (u.settingsEditing == "" || u.settingsEditing == editEnvPaths) {
+						if u.settingsEditing == "" {
+							u.beginSettingsEdit(c, editEnvPaths)
+						}
+						u.detectAndFillEnvPaths()
+						c.Invalidate()
+					}
+					return
+				}
 				if kit.Button(c, "检测环境", action.ButtonProps{Size: theme.Small}).Clicked() {
 					u.detectAndFillEnvPaths()
 				}
@@ -41,11 +55,20 @@ func (u *UI) settingsEnvGroups(f *form.Form[app.Prefs]) []components.SettingsGro
 		},
 		{
 			ID: "env-paths", Title: "命令路径",
-			Description: "保存后，这些文件所在目录会优先加入新建机器人进程的 PATH；命令名须与文件名一致，Windows 可省略 .exe/.cmd/.bat/.com。已在运行的机器人重启进程后生效。",
+			Description: "点本项「保存」后，这些文件所在目录会优先加入新建机器人进程的 PATH；命令名须与文件名一致，Windows 可省略 .exe/.cmd/.bat/.com。已在运行的机器人重启进程后生效。",
 			Keywords:    []string{"环境", "命令路径", "检测环境", "命令名", "绝对路径", "PATH", "添加环境项", "选择文件"},
 			Stacked:     true,
 			Build: func(c *mui.Context) {
 				tk := theme.TokensOf(c)
+				if u.standaloneSettings {
+					u.editableSetting(c, tk, editEnvPaths, "命令路径", u.settingSummary(editEnvPaths), func() {
+						u.envPathEditor(c, tk)
+						if u.envPathNotice != "" {
+							mui.Text(c, u.envPathNotice).FontSize(fontCaption).TextColor(tk.TextSecondary)
+						}
+					})
+					return
+				}
 				mui.Column(c).FillWidth().Gap(spaceSM).Children(func() {
 					u.envPathEditor(c, tk)
 					if u.envPathNotice != "" {
