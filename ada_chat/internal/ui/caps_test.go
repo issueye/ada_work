@@ -35,6 +35,12 @@ func capsWorkspace(t *testing.T) string {
 
 // capsApp 造一个会话绑定小张、小张报告了工具与插件的工作台。
 func capsApp(t *testing.T) (*app.App, *mui.Tester) {
+	return capsAppAt(t, 1180, 820)
+}
+
+// capsAppAt 用指定窗口尺寸造同样的能力工作台，供宽屏停靠/普通覆盖两种
+// 响应式形态分别取几何与截图。
+func capsAppAt(t *testing.T, width, height int) (*app.App, *mui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{
@@ -70,7 +76,7 @@ func capsApp(t *testing.T) (*app.App, *mui.Tester) {
 	a.Sessions[0].BotID = 1
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := mui.NewTester(u.Root, width, height)
 	tt.Frame()
 	return a, tt
 }

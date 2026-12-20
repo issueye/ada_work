@@ -39,8 +39,8 @@ func (u *UI) chatPanel(c *mui.Context) {
 		}
 		u.chatHeader(c, tk)
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-		// 标题栏铺满整张卡,下面只放消息 + 输入框;能力清单在右侧抽屉里，
-		// 打开时覆盖、不改变这一列的宽度。
+		// 标题栏铺满整张卡,下面只放消息 + 输入框。能力清单在宽屏是主 Row 的
+		// 第三列（由 Root 在同级追加）；普通窗口才以带遮罩侧页覆盖本卡片。
 		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
 			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {

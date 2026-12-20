@@ -402,14 +402,12 @@ func (u *UI) Root(c *mui.Context) {
 			// 标题栏的齿轮仍能用:常规设置作为独立页替换引导内容，退出后回到引导。
 			if u.settingsPageOpen {
 				u.settingsPageView(c, tk)
-				u.capsDrawer(c)
 				u.flushNotices(c)
 				u.flushBundleToast(c)
 				return
 			}
 			if u.providerPageOpen {
 				u.providerPageView(c, tk)
-				u.capsDrawer(c)
 				u.flushNotices(c)
 				u.flushBundleToast(c)
 				return
@@ -452,10 +450,16 @@ func (u *UI) Root(c *mui.Context) {
 				return
 			}
 			u.chatPanel(c)
+			// 宽屏能力栏是真实第三列：由主 Row 分配宽度，对话卡自动收窄。
+			if u.capsDocked(c) {
+				u.capsDock(c, tk)
+			}
 		})
-		// 能力抽屉在普通内容之上、模态对话框之下:从抽屉里打开「新建技能」时,
-		// 弹窗必须压住抽屉;但抽屉仍盖在对话与侧栏上方。
-		u.capsDrawer(c)
+		// 普通/较窄窗口能力栏是带遮罩的覆盖侧页，位于普通内容之上、模态对话框
+		// 之下；宽屏已作为 Row 第三列停靠，不再重复绘制或铺遮罩。
+		if !u.capsDocked(c) && !u.capsOnHostPage() {
+			u.capsDrawer(c)
+		}
 		u.renameDialog(c)
 		u.deleteDialog(c)
 		u.botDialog(c)

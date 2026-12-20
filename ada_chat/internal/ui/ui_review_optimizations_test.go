@@ -260,3 +260,90 @@ func TestShortcutsDoNotFireBehindCapsSheet(t *testing.T) {
 		t.Fatal("遮罩关闭后 Ctrl/⌘+K 应恢复正常聚焦搜索")
 	}
 }
+
+// TestCapsDockAlongsideChatOnWideWindow 守住响应式第三列：窗口达到停靠断点后
+// 能力栏作为真实布局列出现在对话右侧，搜索框与对话发送区互不重叠，正文不再
+// 被覆盖或裁切；普通宽度仍保持原来的覆盖侧页。
+func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
+	_, tt := capsAppAt(t, 1600, 900)
+	expandCaps(t, tt)
+	search, ok := tt.Access("搜索能力")
+	if !ok {
+		t.Fatalf("宽屏停靠能力栏缺少搜索框: %v", tt.AccessAll())
+	}
+	// 侧栏 240 + 可伸缩对话 + 固定 440 停靠列：能力列应从约 x=1160 起。
+	dockLeft := search.Bounds.X - 16 // 抽屉内容左右各 16 DIP 内边距
+	if dockLeft < 1150 || dockLeft > 1170 {
+		t.Fatalf("1600 宽时能力栏应停靠为右侧约 440px 列（左缘≈1160），得到 %.2f", dockLeft)
+	}
+	if search.Bounds.W < 400 {
+		t.Fatalf("停靠列内搜索框应占满约 408px 可读宽度，得到 %.2f", search.Bounds.W)
+	}
+	send, ok := tt.AccessByRole(mui.RoleButton, "发送")
+	if !ok {
+		t.Fatal("停靠模式下对话应保持可见，发送按钮缺失")
+	}
+	if send.Bounds.X+send.Bounds.W > dockLeft {
+		t.Fatalf("对话发送区不应被停靠能力列盖住: send=%+v dockLeft=%.2f", send.Bounds, dockLeft)
+	}
+	if !tt.HasText("read_file") || !tt.HasText("shell_exec") {
+		t.Fatalf("停靠列应正常列出能力: %v", tt.Texts())
+	}
+	// 对话区的顶部能力开关仍可见且带激活底；停靠栏自己的收起按钮也工作。
+	if _, ok := tt.AccessByRole(mui.RoleButton, "收起能力栏"); !ok {
+		t.Fatal("展开态应提供收起能力栏入口")
+	}
+	shot(t, tt, "caps-docked-wide.png")
+
+	// 从宽屏停靠态进入设置：能力栏属于对话工作区，应在整页设置上暂时退出，
+	// 不能突然变成一层遮罩压在设置上；返回对话后原停靠态自动恢复。
+	if err := tt.Click("设置 (Ctrl+,)"); err != nil {
+		t.Fatalf("从停靠态打开设置失败: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("搜索设置") || !tt.HasText("个人资料") {
+		t.Fatalf("应打开常规设置整页: %v", tt.Texts())
+	}
+	if _, ok := tt.Access("搜索能力"); ok {
+		t.Fatalf("设置整页显示时不应叠出能力搜索框: %v", tt.AccessAll())
+	}
+	if err := tt.Click("返回对话"); err != nil {
+		t.Fatalf("从设置干净返回失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	restored, ok := tt.Access("搜索能力")
+	if !ok {
+		t.Fatalf("返回对话后宽屏能力栏应恢复停靠: %v", tt.AccessAll())
+	}
+	if restored.Bounds.X < dockLeft-1 || restored.Bounds.X > dockLeft+32 {
+		t.Fatalf("恢复后应回到原停靠列位置: got X=%.2f want≈%.2f", restored.Bounds.X, dockLeft+16)
+	}
+
+	if err := tt.Click("收起能力栏"); err != nil {
+		t.Fatalf("收起停靠能力栏失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Access("搜索能力"); ok {
+		t.Fatalf("收起后不应残留能力搜索框: %v", tt.AccessAll())
+	}
+	if !hasSendButton(tt) {
+		t.Fatal("收起后对话输入应仍可用")
+	}
+
+	// 普通 1180 宽仍是覆盖侧页：面板右对齐约 520px，对话发送区在其下方。
+	_, sheet := capsAppAt(t, 1180, 820)
+	expandCaps(t, sheet)
+	sheetSearch, ok := sheet.Access("搜索能力")
+	if !ok {
+		t.Fatalf("普通宽度能力侧页缺少搜索框: %v", sheet.AccessAll())
+	}
+	sheetSend, ok := sheet.AccessByRole(mui.RoleButton, "发送")
+	if !ok {
+		t.Fatal("普通宽度发送按钮缺失")
+	}
+	if sheetSearch.Bounds.X >= sheetSend.Bounds.X {
+		t.Fatalf("1180 宽应保持覆盖侧页（搜索框在对话右侧上方）: searchX=%.2f sendX=%.2f", sheetSearch.Bounds.X, sheetSend.Bounds.X)
+	}
+}

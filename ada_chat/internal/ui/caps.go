@@ -3,9 +3,9 @@ package ui
 // 对话区右侧的「能力」抽屉:列出当前机器人装配的工具、插件,以及它看得见的技能,
 // 点任意条目可以看该项的说明、参数/元数据与技能正文。
 //
-// 以前它是常驻布局里的一列,会一直占掉对话宽度;现在改成从右侧滑出的抽屉:
-// 默认收起,打开时覆盖主区右侧、不抢输入焦点,消息区宽度不受影响。抽屉里仍然保留
-// panel.right 的插件卡槽位，插件继续自己画卡，宿主只提供壳和滚动。
+// 默认收起。打开后在足够宽的窗口里停靠为真实布局列，与对话并排、互不遮挡；
+// 普通/较窄窗口空间不足以同时舒适容纳两者时，退化为带遮罩的右侧侧页，明确
+// 暂时盖住对话而不是裁切正文。两种形态共享同一面板内容与 panel.right 插件槽。
 
 import (
 	"fmt"
@@ -16,6 +16,7 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
+	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
@@ -23,17 +24,39 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui/kit"
 )
 
-// capsDrawerWidth 是能力抽屉的目标宽度。旧插件卡按 238 自绘,现在抽屉给它
-// 更充裕的空间；仍限制上限,避免大窗口里吃掉半个对话。
+// capsDrawerWidth 是覆盖侧页形态的目标宽度。旧插件卡按 238 自绘,现在给它
+// 更充裕的空间；仍限制上限,避免普通窗口里吃掉半个对话。
 const capsDrawerWidth float32 = 520
+
+const (
+	// capsDockWidth 是宽屏停靠列宽度：440 DIP 足够放搜索框、能力名称/说明与
+	// 32px 动作，同时给对话区保留主要视觉宽度。
+	capsDockWidth float32 = 440
+	// capsDockMinWindow 是切换为并排停靠的最小窗口宽度。1440 宽时扣除 240
+	// 侧栏与 440 能力列仍余约 760 给对话；低于它继续用带遮罩的覆盖侧页，避免
+	// 把对话压成难以阅读的窄条。也可理解为响应式断点，而不是用户设置。
+	capsDockMinWindow float32 = 1440
+)
 
 // capsAvailable 报告能力抽屉是否可用:有机器人就有能力清单,插件卡也可能
 // 自带内容(没有机器人时也要能显示,见 panel.right 的用例)。
 func (u *UI) capsAvailable() bool {
 	return u.botForSession(u.App.Current()) != nil || u.hasPluginSlot(plugin.SlotPanelRight)
+}
+
+// capsOnHostPage 报告当前主区是否已被设置/供应商/记忆/团队/插件整页接管。
+// 能力栏属于当前对话工作区：这些页面显示时暂时不绘制它（状态仍保留，返回
+// 对话后在宽屏自动恢复停靠列、普通窗口恢复覆盖侧页），避免在设置页或记忆页
+// 上突兀叠一层遮罩，或让宽屏停靠列把二级页面挤成窄条。
+func (u *UI) capsOnHostPage() bool {
+	if u.settingsPageOpen || u.providerPageOpen || u.pluginListPage || u.memoryPage || u.teamOverviewPage {
+		return true
+	}
+	return u.Plugins != nil && u.Plugins.PageOwner() != "" && u.hasPluginSlot(plugins.SlotPageMain)
 }
 
 // capsToggle 是标题栏右上角的抽屉开关。它画在整张对话卡的最右侧;抽屉展开时
@@ -53,7 +76,41 @@ func (u *UI) capsToggle(c *mui.Context, tk *theme.Tokens) {
 	})
 }
 
-// capsDrawer 画右侧能力抽屉。它不占布局宽度，不铺遮罩，不抢主对话输入。
+// capsDocked 报告当前帧是否用并排停靠列承载能力栏。设置/供应商/记忆/团队/
+// 插件整页等主区已被其它页面接管时仍走覆盖侧页，避免在二级页面里挤压布局。
+func (u *UI) capsDocked(c *mui.Context) bool {
+	if !u.capsOpen || !u.capsAvailable() {
+		return false
+	}
+	width, _ := c.Size()
+	if width < capsDockMinWindow {
+		return false
+	}
+	if u.capsOnHostPage() {
+		return false
+	}
+	return true
+}
+
+// capsDock 是宽屏下的真实右侧列：作为主 Row 的第三列参与布局，对话卡自动
+// 让出宽度。没有 Overlay、遮罩、阴影或假装悬浮；左缘 1px 分隔与顶部 54 DIP
+// 页头同对话标题栏对齐，读起来是工作区的一部分而不是临时覆盖物。
+func (u *UI) capsDock(c *mui.Context, tk *theme.Tokens) {
+	mui.Column(c).Width(capsDockWidth).Shrink(0).FillHeight().MinWidth(0).MinHeight(0).
+		Background(tk.BgContainer).BorderWidth(0, 0, 0, 1).BorderColor(tk.BorderSecondary).
+		Children(func() {
+			u.capsDrawerHeader(c, tk, chatHeaderHeight)
+			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+			if u.capsDetail != "" {
+				u.capsDetailView(c, tk, u.capsDetail)
+				return
+			}
+			u.capsDrawerBody(c, tk)
+		})
+}
+
+// capsDrawer 画较窄窗口的覆盖侧页形态。它不占布局宽度，用遮罩明确底层暂时
+// 让位；能力栏内容与宽屏停靠列完全共用。
 func (u *UI) capsDrawer(c *mui.Context) {
 	if !u.capsOpen || !u.capsAvailable() {
 		return
@@ -89,7 +146,7 @@ func (u *UI) capsDrawer(c *mui.Context) {
 		}
 		panel.Children(func() {
 			mui.Column(c).Fill().Children(func() {
-				u.capsDrawerHeader(c, tk)
+				u.capsDrawerHeader(c, tk, 38)
 				mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 				if u.capsDetail != "" {
 					u.capsDetailView(c, tk, u.capsDetail)
@@ -102,14 +159,21 @@ func (u *UI) capsDrawer(c *mui.Context) {
 }
 
 // capsDrawerHeader 是抽屉顶部:标题与三个能力动作,最后是关闭按钮。
-func (u *UI) capsDrawerHeader(c *mui.Context, tk *theme.Tokens) {
-	mui.Row(c).Height(38).Shrink(0).Padding(spaceMD, spaceLG, spaceMD, space10).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+func (u *UI) capsDrawerHeader(c *mui.Context, tk *theme.Tokens, height float32) {
+	mui.Row(c).Height(height).Shrink(0).Padding(spaceMD, spaceLG, spaceMD, space10).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 		mui.Icon(c, lucide.Boxes()).FontSize(14).TextColor(tk.TextSecondary)
 		mui.Text(c, "能力").FontSize(12).FontWeight(600).TextColor(tk.TextSecondary)
 		mui.Spacer(c)
-		u.sidebarIconButton(c, tk, lucide.RefreshCw(), "重新扫描技能", false, u.App.InvalidateSkills)
-		u.sidebarIconButton(c, tk, lucide.ShieldCheck(), "技能自检", false, u.openSkillAuditDialog)
-		u.sidebarIconButton(c, tk, lucide.Plus(), "新建技能", false, u.openSkillDialog)
+		// 与关闭键统一为 32×32 透明命中区；停靠列与覆盖侧页共用。
+		if kit.ActionIcon(c, lucide.RefreshCw(), action.ActionIconProps{Size: theme.Small, Title: "重新扫描技能"}).Clicked() {
+			u.App.InvalidateSkills()
+		}
+		if kit.ActionIcon(c, lucide.ShieldCheck(), action.ActionIconProps{Size: theme.Small, Title: "技能自检"}).Clicked() {
+			u.openSkillAuditDialog()
+		}
+		if kit.ActionIcon(c, lucide.Plus(), action.ActionIconProps{Size: theme.Small, Title: "新建技能"}).Clicked() {
+			u.openSkillDialog()
+		}
 		if kit.ActionIcon(c, lucide.X(), small("收起能力栏")).Clicked() {
 			u.capsOpen = false
 			u.capsDetail = ""
