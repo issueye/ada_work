@@ -86,3 +86,34 @@ func TestMemoryPageCollapsesAndExpandsLongRecord(t *testing.T) {
 		t.Fatalf("展开/收起不应增删记忆: total=%d err=%v", total, err)
 	}
 }
+
+// TestSettingsLargeWindowCentersBoundedPanel 守住宽屏常规设置的限宽：1192 宽
+// 时原生 Settings 面板最宽 1000 并水平居中，导航与输入不再贴满超长整行；
+// 背景仍由整页暖白 Surface 铺满。980 及以下窄窗继续由原有整页测试守护。
+func TestSettingsLargeWindowCentersBoundedPanel(t *testing.T) {
+	u, _, _ := settingsApp(t)
+	u.settingsTab = settingsTabProfile
+	u.onboardActive = false
+	tt := mui.NewTester(u.Root, 1192, 870)
+	tt.Frame()
+	tt.Frame()
+	search, ok := tt.Access("搜索设置")
+	if !ok {
+		t.Fatalf("宽屏设置页缺少搜索设置: %v", tt.AccessAll())
+	}
+	// 面板左缘=(1192-1000)/2=96；原生导航内搜索框再内缩 12，约在 x=108。
+	if search.Bounds.X < 100 || search.Bounds.X > 120 {
+		t.Fatalf("1192 宽时 Settings 应居中限宽 1000（搜索框 X≈108），得到 %.2f", search.Bounds.X)
+	}
+	if search.Bounds.X+192 > 1000+96 {
+		t.Fatalf("导航不应越过限宽面板右缘: %+v", search.Bounds)
+	}
+	shotOnboard(t, tt, "settings-wide-centered.png")
+	edit, ok := tt.AccessByRole(mui.RoleTextField, "显示名称")
+	if !ok {
+		t.Fatalf("宽屏个人资料页缺少显示名称输入: %v", tt.AccessAll())
+	}
+	if edit.Bounds.W > 365 {
+		t.Fatalf("显示名称输入应保持紧凑宽度约 360，不被拉满整个右栏: %.2f", edit.Bounds.W)
+	}
+}

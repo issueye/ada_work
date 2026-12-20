@@ -79,6 +79,21 @@ func TestCompactActionIconKeepsDesktopHitArea(t *testing.T) {
 	}
 }
 
+// TestDestructiveConfirmLabels 守住危险确认按钮的显式文案名单：删除/清空
+// 等不可逆或放弃性动作使用危险实心键，普通确认操作不会被误染红。
+func TestDestructiveConfirmLabels(t *testing.T) {
+	for _, label := range []string{"删除", "确认移除", "移出", "清空", "放弃更改"} {
+		if !destructiveConfirmLabel(label) {
+			t.Errorf("%q 应识别为危险确认", label)
+		}
+	}
+	for _, label := range []string{"保存", "保存模型", "创建", "重命名", "允许一次", "拒绝", "取消"} {
+		if destructiveConfirmLabel(label) {
+			t.Errorf("%q 不应识别为危险确认", label)
+		}
+	}
+}
+
 func TestModalConfirmCancelAndClose(t *testing.T) {
 	t.Run("取消由 Onevra Dialog 关闭", func(t *testing.T) {
 		open, confirmed := true, false

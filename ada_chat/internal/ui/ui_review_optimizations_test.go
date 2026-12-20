@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -186,4 +187,76 @@ func TestPluginListShowsFriendlyNamesAndCollapsesTechDetails(t *testing.T) {
 		t.Fatalf("展开后应提供收起入口: %v", tt.Texts())
 	}
 	shot(t, tt, "plugin-list-details-expanded.png")
+}
+
+// TestLogClearRequiresDangerConfirmation 守住不可恢复的清空动作：第一次点
+// 垃圾桶只打开危险确认，不直接改文件；取消保留原日志，明确确认后才清空。
+func TestLogClearRequiresDangerConfirmation(t *testing.T) {
+	_, tt := logsApp(t)
+	path, err := app.BotLogPath(4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || len(strings.TrimSpace(string(data))) == 0 {
+		t.Fatalf("清空确认前日志应有内容: len=%d err=%v", len(data), err)
+	}
+	if err := tt.Click("清空这个日志"); err != nil {
+		t.Fatalf("点清空日志失败: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("清空这个日志？") {
+		t.Fatalf("清空日志前应弹二次确认: %v", tt.Texts())
+	}
+	if data, _ := os.ReadFile(path); len(strings.TrimSpace(string(data))) == 0 {
+		t.Fatal("仅打开确认框不得清空文件")
+	}
+	shot(t, tt, "log-clear-confirm.png")
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("点取消清空失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if data, _ := os.ReadFile(path); len(strings.TrimSpace(string(data))) == 0 {
+		t.Fatal("取消后应保留原日志")
+	}
+	if err := tt.Click("清空这个日志"); err != nil {
+		t.Fatalf("再次点清空日志失败: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("清空"); err != nil {
+		t.Fatalf("确认清空失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if data, err := os.ReadFile(path); err != nil || len(strings.TrimSpace(string(data))) != 0 {
+		t.Fatalf("确认后日志应被清空: len=%d err=%v", len(data), err)
+	}
+	if tt.HasText("jsrt: JS 异常") {
+		t.Fatalf("清空后旧日志行不应残留: %v", tt.Texts())
+	}
+}
+
+// TestShortcutsDoNotFireBehindCapsSheet 守住模态遮罩语义：能力抽屉展开时
+// 底层对话已被遮罩并暂时让位，Ctrl/⌘+K 不应把焦点送到被遮住的侧栏搜索框。
+func TestShortcutsDoNotFireBehindCapsSheet(t *testing.T) {
+	_, tt := capsApp(t)
+	expandCaps(t, tt)
+	mods, key := hotkey(t, "mod+k")
+	tt.Key(mods, key)
+	tt.Frame()
+	if tt.Focused("搜索对话") {
+		t.Fatal("能力抽屉/遮罩打开时，底层搜索不应被全局快捷键抢走焦点")
+	}
+	if err := tt.Click("收起能力栏"); err != nil {
+		t.Fatalf("收起能力栏失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	tt.Key(mods, key)
+	tt.Frame()
+	if !tt.Focused("搜索对话") {
+		t.Fatal("遮罩关闭后 Ctrl/⌘+K 应恢复正常聚焦搜索")
+	}
 }

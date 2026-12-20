@@ -108,7 +108,7 @@ func dangerPrimaryButton(c *mui.Context, label string) mui.Element {
 // 文案由宿主各调用点提供，名单保持显式，避免误把「拒绝」「保存」染红。
 func destructiveConfirmLabel(label string) bool {
 	switch label {
-	case "删除", "确认移除", "移出", "放弃更改":
+	case "删除", "确认移除", "移出", "清空", "放弃更改":
 		return true
 	}
 	return false

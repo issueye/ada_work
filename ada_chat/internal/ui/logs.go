@@ -44,6 +44,7 @@ func (u *UI) openLogs() {
 	u.logAt = time.Time{}
 	u.logBody, u.logErr = "", ""
 	u.logQuery, u.logFilter = "", 0
+	u.logClearConfirm = false
 	best := app.LogFile{}
 	for _, f := range u.App.LogFiles() {
 		switch {
@@ -73,6 +74,37 @@ func (u *UI) logsDialog(c *mui.Context) {
 			u.logBodyPane(c, tk, files)
 		})
 	})
+	u.logClearDialog(c, tk)
+}
+
+// logClearDialog 是清空日志前的危险确认。确认键由 kit.Modal 按「清空」
+// 文案绘制为实心危险色；取消/点遮罩不改动文件，确认成功后才刷新当前视图。
+func (u *UI) logClearDialog(c *mui.Context, tk *theme.Tokens) {
+	if !u.logsUp || !u.logClearConfirm {
+		return
+	}
+	ok := kit.Modal(c, &u.logClearConfirm, feedback.ModalProps{
+		Title: "清空这个日志？", Width: 420, OkText: "清空", CancelText: "取消",
+	}, func() {
+		mui.Text(c, "将清空当前选中的日志文件，已经写入的内容无法恢复；之后新产生的日志不受影响。").
+			FontSize(fontLabel).LineHeight(1.55).TextColor(tk.TextSecondary)
+	})
+	if !ok {
+		return
+	}
+	u.logClearConfirm = false
+	path := u.logSel
+	if path == "" {
+		return
+	}
+	if err := u.App.ClearLog(path); err != nil {
+		feedback.ShowToast(c, feedback.ToastProps{Title: "清空日志失败", Description: err.Error(), Type: feedback.ToastError})
+		return
+	}
+	u.logAt = time.Time{}
+	u.logBody, u.logErr = "", ""
+	feedback.ShowToast(c, feedback.ToastProps{Title: "日志已清空", Type: feedback.ToastInfo})
+	c.Invalidate()
 }
 
 // logFileList 是左边的文件列表。
@@ -150,8 +182,8 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 				}
 			}
 			if u.logButton(c, tk, lucide.Trash(), "清空这个日志", true) && sel != nil {
-				_ = u.App.ClearLog(sel.Path)
-				u.logAt = time.Time{}
+				u.logClearConfirm = true
+				c.Invalidate()
 			}
 		})
 

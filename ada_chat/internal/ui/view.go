@@ -202,6 +202,9 @@ type UI struct {
 	// 与 0=全部 / 1=仅错误与警告；都不改写磁盘日志，切换文件时保留筛选条件。
 	logQuery  string
 	logFilter int
+	// logClearConfirm 是「清空这个日志」的二次确认；清空不可恢复，不能因为
+	// 悬停变红后仍是一击即清而误触。
+	logClearConfirm bool
 
 	botDraft  app.Bot
 	botEditID int

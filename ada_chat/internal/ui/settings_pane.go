@@ -49,6 +49,11 @@ const settingsNavWidth float32 = 176
 // 隐藏，Narrow 直接按整窗宽度判断。
 const settingsWideWidth float32 = 620
 
+// settingsContentMax 是宽屏下原生 Settings 面板的最大宽度。窄于它时仍铺满
+// 整页；更宽的窗口只把面板居中并限制宽度，背景继续由 root 的 Surface 铺满，
+// 避免 933px 的行宽让开关、输入值离标签过远，也避免表单控件被无意义拉长。
+const settingsContentMax float32 = 1000
+
 // settingsAuxState 是 form.Form 之外、由设置页单独维护的草稿。它们与表单值
 // 一起决定「返回」究竟是普通离开还是需要保存。Providers/ActiveProvider 等
 // 由供应商页单独维护的字段不在 form 草稿里，因此不会造成假 dirty。
@@ -292,7 +297,8 @@ func (u *UI) generalPane(c *mui.Context, tk *theme.Tokens) {
 		}, func() {
 			components.Settings(c, &state, u.settingsCategories(f), opts)
 		})
-		panel.Grow(1).Basis(0).MinWidth(0).MinHeight(0).AlignSelf(mui.Stretch)
+		panel.Grow(1).Basis(0).FillWidth().MinWidth(0).MinHeight(0).
+			MaxWidth(settingsContentMax).AlignSelf(mui.Center)
 	})
 	// Settings 自己维护搜索词与当前分类;同帧写回宿主字段,让保存出错跳页与
 	// 直接设置 u.settingsTab 的内部调用继续生效。保存校验若在本帧已把页面
@@ -314,9 +320,13 @@ func (u *UI) settingsProfileGroups(f *form.Form[app.Prefs]) []components.Setting
 		Stacked:  true,
 		Build: func(c *mui.Context) {
 			settingsFieldControl(c, f, "name", f.Values.Name, func() {
-				kit.Input(c, &f.Values.Name, field.InputProps{
-					Variant: field.InputOutlined, Placeholder: "你的名字",
-				}).Label("显示名称").Width(360)
+				// form.Field 的竖排容器会把直接子控件横向拉伸；用显式的 360px
+				// 行容器承载短文本输入，避免显示名称被拉成整个右栏的长条。
+				mui.Row(c).Width(360).AlignSelf(mui.Start).Children(func() {
+					kit.Input(c, &f.Values.Name, field.InputProps{
+						Variant: field.InputOutlined, Placeholder: "你的名字",
+					}).Label("显示名称").FillWidth()
+				})
 			})
 		},
 	}}}}
