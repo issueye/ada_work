@@ -1,0 +1,102 @@
+{
+  "format": 1,
+  "id": "samaritan",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "Samaritan", "en": "Samaritan", "ja": "Samaritan", "zh-Hant": "Samaritan"},
+  "notes": {
+    "zh": "另一台机器：等宽字、细网格与一种红",
+    "en": "The other machine: monospace, a fine grid and one red",
+    "ja": "もう一台のマシン：等幅文字、細かなグリッドと赤をひとつ",
+    "zh-Hant": "另一台機器：等寬字、細網格與一種紅"
+  },
+  "tags": ["terminal", "grid"],
+  "accent": "#E3202B",
+  "look": {
+    "font": "plex",
+    "display": "plex",
+    "round": 0,
+    "label": "plex",
+    "caps": true,
+    "pick": "block",
+    "tags": "outline",
+    "marker": "cross",
+    "console": true
+  },
+  "light": {
+    "paper": "#f4f4f1", "paper2": "#eaeae6", "card": "#fafaf8", "sheet": "#ffffff",
+    "ink": "#101211", "ink2": "#343836", "mute": "#636965", "faint": "#b9bdb8",
+    "hair": "#101211@0.22", "hair2": "#101211@0.1", "hover": "#101211@0.05",
+    "signal": "#c8141d", "good": "#101211", "warn": "#806200",
+    "route": {"default": "#101211", "ai": "#e3202b", "media": "#74683c", "dev": "#3f6861", "direct": "#9a9f9a"},
+    "glow": null
+  },
+  "dark": {
+    "paper": "#0d0f0e", "paper2": "#171a19", "card": "#121514", "sheet": "#1b1f1d",
+    "ink": "#eceeea", "ink2": "#bfc4be", "mute": "#858b85", "faint": "#3d423e",
+    "hair": "#eceeea@0.24", "hair2": "#eceeea@0.1", "hover": "#eceeea@0.06",
+    "signal": "#ff4b4f", "good": "#eceeea", "warn": "#d9bd62",
+    "route": {"default": "#eceeea", "ai": "#e3202b", "media": "#b9ae8c", "dev": "#7fa39d", "direct": "#555b56"},
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "grid",
+          "motion": "static",
+          "items": [
+            {"kind": "grid", "step": 62.5, "width": 0, "color": "$ink@0.035", "major": {"every": 4, "color": "$ink@0.075"}},
+            {"kind": "lines", "step": 3, "width": 1, "color": "#000000@0.18", "when": {"dark": true}},
+            {"kind": "vignette", "color": "#000000@0.3", "when": {"dark": true}},
+            {
+              "kind": "group",
+              "when": {"minWidth": 400},
+              "items": [
+                {"kind": "rect", "at": [6, 6], "size": [14, 1.2], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": [6, 6], "size": [1.2, 14], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": ["100% - 20", 6], "size": [14, 1.2], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": ["100% - 7.2", 6], "size": [1.2, 14], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": [6, "100% - 7.2"], "size": [14, 1.2], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": [6, "100% - 20"], "size": [1.2, 14], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": ["100% - 20", "100% - 7.2"], "size": [14, 1.2], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": ["100% - 7.2", "100% - 20"], "size": [1.2, 14], "fill": "$ink@0.4"}
+              ]
+            },
+            {
+              "kind": "group",
+              "when": {"maxWidth": 400},
+              "items": [
+                {"kind": "rect", "at": [3.5, 3.5], "size": [7, 1.2], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": [3.5, 3.5], "size": [1.2, 7], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": ["100% - 10.5", 3.5], "size": [7, 1.2], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": ["100% - 4.7", 3.5], "size": [1.2, 7], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": [3.5, "100% - 4.7"], "size": [7, 1.2], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": [3.5, "100% - 10.5"], "size": [1.2, 7], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": ["100% - 10.5", "100% - 4.7"], "size": [7, 1.2], "fill": "$ink@0.4"},
+                {"kind": "rect", "at": ["100% - 4.7", "100% - 10.5"], "size": [1.2, 7], "fill": "$ink@0.4"}
+              ]
+            },
+            {
+              "kind": "group",
+              "id": "rails",
+              "when": {"minWidth": 400, "minHeight": 160},
+              "items": [
+                {"kind": "rect", "at": [3, 40], "size": [1, "100% - 80"], "fill": "$ink@0.3"},
+                {"kind": "rect", "at": [1, "30%"], "size": [5, 1], "fill": "$ink@0.45"},
+                {"kind": "rect", "at": [1, "50%"], "size": [5, 1], "fill": "$ink@0.45"},
+                {"kind": "rect", "at": [1, "70%"], "size": [5, 1], "fill": "$ink@0.45"},
+                {"kind": "rect", "at": ["100% - 4", 40], "size": [1, "100% - 80"], "fill": "$ink@0.3"},
+                {"kind": "rect", "at": ["100% - 6", "30%"], "size": [5, 1], "fill": "$ink@0.45"},
+                {"kind": "rect", "at": ["100% - 6", "50%"], "size": [5, 1], "fill": "$ink@0.45"},
+                {"kind": "rect", "at": ["100% - 6", "70%"], "size": [5, 1], "fill": "$ink@0.45"}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

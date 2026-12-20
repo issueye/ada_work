@@ -65,12 +65,12 @@ func markdownThemeFor(tk *ltheme.Tokens, p markdown.MarkdownProps) *mmd.Theme {
 		QuoteBar:         tk.Border,
 		QuoteText:        tk.TextSecondary,
 		QuoteBarWidth:    4,
-		Alerts:           [5]mui.Color{tk.Info, tk.Success, tk.Purple, tk.Warning, tk.Error},
+		Alerts:           [5]mui.Color{tk.InfoText, tk.Success, tk.Purple, tk.Warning, tk.Error},
 		Rule:             tk.Border,
 		TableBorder:      tk.BorderSecondary,
 		TableHeader:      tk.PrimaryFillQuaternary,
 		TableCellPadding: [2]float32{1, 0.75},
-		Checkbox:         tk.Primary,
+		Checkbox:         tk.PrimaryText,
 	}
 	grow := [6]float32{1.5, 1, 0.5, 0.25, 0, 0}
 	for i := range th.Headings {

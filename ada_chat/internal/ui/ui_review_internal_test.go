@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"ada_chat/internal/design"
 	"ada_chat/internal/memory"
 )
 
@@ -104,6 +106,12 @@ func TestSettingsLargeWindowCentersBoundedPanel(t *testing.T) {
 	// 面板左缘=(1192-1000)/2=96；原生导航内搜索框再内缩 12，约在 x=108。
 	if search.Bounds.X < 100 || search.Bounds.X > 120 {
 		t.Fatalf("1192 宽时 Settings 应居中限宽 1000（搜索框 X≈108），得到 %.2f", search.Bounds.X)
+	}
+	// 居中留白不能是突兀的空白条：左缘延续原生导航叠层，右边与 Surface 同色。
+	tk := design.ConfigForSkin("terracotta", "onevra").Tokens(false)
+	nav := theme.Mix(tk.BgContainer, tk.Text, 0.035)
+	if got := tt.Image().RGBAAt(4, 420); got.R != nav.R || got.G != nav.G || got.B != nav.B {
+		t.Fatalf("1192 宽设置页最左缘应延续导航叠层 %v, got %v", nav, got)
 	}
 	if search.Bounds.X+192 > 1000+96 {
 		t.Fatalf("导航不应越过限宽面板右缘: %+v", search.Bounds)

@@ -1,0 +1,244 @@
+{
+  "format": 1,
+  "id": "livery",
+  "version": "1.0.0",
+  "minApp": "0.5.7",
+  "author": "Bruce-in-CN",
+  "license": "MIT",
+  "names": {
+    "zh": "涂装",
+    "en": "Livery",
+    "zh-Hant": "塗裝",
+    "ja": "リバリー"
+  },
+  "notes": {
+    "zh": "经典赛车涂装的粉蓝与亮橙，深蓝细线",
+    "en": "Classic racing livery: powder blue, bright orange and navy pinstripes",
+    "zh-Hant": "經典賽車塗裝的粉藍與亮橙，深藍細線",
+    "ja": "クラシックなレーシングカラー：パウダーブルーと鮮やかなオレンジ、紺のピンストライプ"
+  },
+  "tags": [
+    "retro",
+    "racing",
+    "cool",
+    "flat"
+  ],
+  "accent": "#F26B1D",
+  "look": {
+    "font": "sans",
+    "display": "futura",
+    "label": "din",
+    "caps": true,
+    "round": 0.6,
+    "pick": "bracket",
+    "tags": "solid"
+  },
+  "colors": {
+    "stripe": "#F26B1D",
+    "pin": {
+      "light": "#0B2036",
+      "dark": "#8EC8EE"
+    },
+    "powder": {
+      "light": "#A9D2EE",
+      "dark": "#8EC8EE"
+    }
+  },
+  "light": {
+    "paper": "#A9D2EE",
+    "paper2": "#9DC9E7",
+    "card": "#B3D8F1",
+    "sheet": "#C9E3F5",
+    "ink": "#0B2036",
+    "ink2": "#21405F",
+    "mute": "#3D5E7E",
+    "faint": "#7FA6C4",
+    "hair": "#0B2036@0.18",
+    "hair2": "#0B2036@0.09",
+    "hover": "#0B2036@0.06",
+    "signal": "#A4161A",
+    "good": "#1E6B3A",
+    "warn": "#8A4B00",
+    "route": {
+      "default": "#B4480C",
+      "ai": "#5A3E9A",
+      "media": "#A3245C",
+      "dev": "#0B6066",
+      "direct": "#4E6478"
+    },
+    "glow": null
+  },
+  "dark": {
+    "paper": "#0E1B29",
+    "paper2": "#0A1520",
+    "card": "#122233",
+    "sheet": "#17293C",
+    "ink": "#EAF4FB",
+    "ink2": "#B9D6EC",
+    "mute": "#7FA2BF",
+    "faint": "#2E4660",
+    "hair": "#8EC8EE@0.16",
+    "hair2": "#8EC8EE@0.08",
+    "hover": "#8EC8EE@0.06",
+    "signal": "#FF7A6B",
+    "good": "#7FD99B",
+    "warn": "#FFB35C",
+    "route": {
+      "default": "#FF8A3D",
+      "ai": "#C0A8FF",
+      "media": "#FF8FB6",
+      "dev": "#5FD6CF",
+      "direct": "#7E93A8"
+    },
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "stripe",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "rect",
+              "size": [
+                "100%",
+                1
+              ],
+              "fill": "$pin"
+            },
+            {
+              "kind": "rect",
+              "at": [
+                0,
+                2
+              ],
+              "size": [
+                "100%",
+                4
+              ],
+              "fill": "$stripe"
+            },
+            {
+              "kind": "rect",
+              "at": [
+                0,
+                7
+              ],
+              "size": [
+                "100%",
+                1
+              ],
+              "fill": "$pin"
+            }
+          ]
+        }
+      ]
+    },
+    "card": {
+      "layers": [
+        {
+          "id": "card-stripe",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "path",
+              "scale": [
+                "100%",
+                "100%"
+              ],
+              "d": "M0.50 0 L0.535 0 L0.385 1 L0.35 1 Z",
+              "fill": "$pin"
+            },
+            {
+              "kind": "path",
+              "scale": [
+                "100%",
+                "100%"
+              ],
+              "d": "M0.55 0 L0.70 0 L0.55 1 L0.40 1 Z",
+              "fill": "$stripe"
+            },
+            {
+              "kind": "path",
+              "scale": [
+                "100%",
+                "100%"
+              ],
+              "d": "M0.715 0 L0.75 0 L0.60 1 L0.565 1 Z",
+              "fill": "$pin"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "adorn": {
+    "cell": [
+      {
+        "kind": "group",
+        "when": {
+          "cell": "hero",
+          "minWidth": 400
+        },
+        "items": [
+          {
+            "kind": "path",
+            "scale": [
+              "100%",
+              "100%"
+            ],
+            "d": "M0.74 0 L0.758 0 L0.638 1 L0.62 1 Z",
+            "fill": "$pin"
+          },
+          {
+            "kind": "path",
+            "scale": [
+              "100%",
+              "100%"
+            ],
+            "d": "M0.77 0 L0.88 0 L0.76 1 L0.65 1 Z",
+            "fill": "$stripe"
+          },
+          {
+            "kind": "path",
+            "scale": [
+              "100%",
+              "100%"
+            ],
+            "d": "M0.892 0 L0.91 0 L0.79 1 L0.772 1 Z",
+            "fill": "$pin"
+          }
+        ]
+      }
+    ],
+    "picked": [
+      {
+        "kind": "rect",
+        "at": [
+          0,
+          "100% - 4"
+        ],
+        "size": [
+          "100%",
+          4
+        ],
+        "fill": "$stripe"
+      }
+    ],
+    "exit": [
+      {
+        "kind": "rect",
+        "at": [
+          0,
+          "100% - 4"
+        ],
+        "size": [
+          "100%",
+          4
+        ],
+        "fill": "$stripe"
+      }
+    ]
+  }
+}

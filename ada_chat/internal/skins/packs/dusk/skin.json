@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "id": "dusk",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "暮色", "en": "Dusk", "ja": "夕暮れ", "zh-Hant": "暮色"},
+  "notes": {
+    "zh": "靛蓝的天沉向一线暖光",
+    "en": "An indigo sky sinking to a line of warm light",
+    "ja": "藍色の空が一筋の暖かい光へ沈んでいく",
+    "zh-Hant": "靛藍的天沉向一線暖光"
+  },
+  "tags": ["sky", "dark"],
+  "accent": "#FF9E7A",
+  "look": {"font": "sans", "display": "serif", "round": 1.2},
+  "dark": {
+    "paper": "#15132b", "paper2": "#1a1733", "card": "#1f1b3a", "sheet": "#252043",
+    "ink": "#f7efe9", "ink2": "#d6c9cf", "mute": "#9486a3", "faint": "#453c63",
+    "hair": "#ffe1d7@0.15", "hair2": "#ffe1d7@0.075", "hover": "#ffe1d7@0.05",
+    "signal": "#ff6b6b", "good": "#7fe0b0", "warn": "#ffc66b",
+    "route": {"default": "#8fb0ff", "ai": "#c9a0ff", "media": "#ff8fb0", "dev": "#6fe0d0", "direct": "#7d7296"},
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "sky",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "fill",
+              "fill": {
+                "linear": {"angle": 180, "stops": [["#ff5f8f@0", 0], ["#ff5f8f@0", 0.35], ["#ff5f8f@0.1", 0.75], ["#ffb060@0.2", 1]]}
+              }
+            },
+            {"kind": "glow", "at": ["30%", "112%"], "r": "%max 55", "color": "#ffb060@0.22"},
+            {"kind": "glow", "at": ["85%", 0], "r": "%max 40", "color": "#5a6bff@0.1"},
+            {
+              "kind": "scatter",
+              "seed": 0,
+              "region": {"rect": [0, 0, "100%", "15%"]},
+              "density": 3300,
+              "item": {"kind": "circle", "r": {"rand": [0.25, 0.75]}, "fill": "$ink", "alpha": {"rand": [0.2, 0.45]}}
+            },
+            {
+              "kind": "scatter",
+              "seed": 300,
+              "region": {"rect": [0, "15%", "100%", "60%"]},
+              "density": 9900,
+              "item": {"kind": "circle", "r": {"rand": [0.25, 0.75]}, "fill": "$ink", "alpha": {"rand": [0.15, 0.3]}}
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "id": "blueprint",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "蓝图", "en": "Blueprint", "ja": "青写真", "zh-Hant": "藍圖"},
+  "notes": {
+    "zh": "工程蓝底、网格与工程字体",
+    "en": "Engineer's blue, a grid and drafting type",
+    "ja": "製図の青、方眼と製図用の書体",
+    "zh-Hant": "工程藍底、網格與工程字型"
+  },
+  "tags": ["technical", "dark"],
+  "accent": "#FFD166",
+  "look": {"font": "sans", "display": "din", "round": 0.25},
+  "light": {
+    "paper": "#eef3f9", "paper2": "#e4ebf4", "card": "#f7fafd", "sheet": "#ffffff",
+    "ink": "#0e3363", "ink2": "#2b4f80", "mute": "#56739a", "faint": "#b3c3d8",
+    "hair": "#0e3363@0.22", "hair2": "#0e3363@0.1", "hover": "#0e3363@0.045",
+    "signal": "#d2452a", "good": "#12805a", "warn": "#a86f00",
+    "route": {"default": "#0e3363", "ai": "#a87800", "media": "#cc3d63", "dev": "#0a7fa6", "direct": "#8197b5"},
+    "glow": null
+  },
+  "dark": {
+    "paper": "#0e3363", "paper2": "#113a6e", "card": "#123e76", "sheet": "#15457f",
+    "ink": "#f0f7ff", "ink2": "#c7def6", "mute": "#86abd4", "faint": "#3f6ca3",
+    "hair": "#dcecff@0.26", "hair2": "#dcecff@0.11", "hover": "#dcecff@0.06",
+    "signal": "#ff7a59", "good": "#7dffb3", "warn": "#ffd166",
+    "route": {"default": "#ffffff", "ai": "#ffd166", "media": "#ff8fa3", "dev": "#7de3ff", "direct": "#86abd4"},
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "drafting",
+          "motion": "static",
+          "items": [
+            {"kind": "grid", "step": 16, "width": 0, "color": "$ink@0.045", "major": {"every": 5, "color": "$ink@0.1"}},
+            {
+              "kind": "group",
+              "id": "registration",
+              "items": [
+                {"kind": "line", "at": [10, 10], "to": [24, 10], "width": 1.2, "color": "$ink@0.45"},
+                {"kind": "line", "at": [10, 10], "to": [10, 24], "width": 1.2, "color": "$ink@0.45"},
+                {"kind": "line", "at": ["100% - 10", 10], "to": ["100% - 24", 10], "width": 1.2, "color": "$ink@0.45"},
+                {"kind": "line", "at": ["100% - 10", 10], "to": ["100% - 10", 24], "width": 1.2, "color": "$ink@0.45"},
+                {"kind": "line", "at": [10, "100% - 10"], "to": [24, "100% - 10"], "width": 1.2, "color": "$ink@0.45"},
+                {"kind": "line", "at": [10, "100% - 10"], "to": [10, "100% - 24"], "width": 1.2, "color": "$ink@0.45"},
+                {
+                  "kind": "line",
+                  "at": ["100% - 10", "100% - 10"],
+                  "to": ["100% - 24", "100% - 10"],
+                  "width": 1.2,
+                  "color": "$ink@0.45"
+                },
+                {
+                  "kind": "line",
+                  "at": ["100% - 10", "100% - 10"],
+                  "to": ["100% - 10", "100% - 24"],
+                  "width": 1.2,
+                  "color": "$ink@0.45"
+                }
+              ]
+            },
+            {"kind": "vignette", "color": "#04142b@0.35"}
+          ]
+        }
+      ]
+    }
+  }
+}

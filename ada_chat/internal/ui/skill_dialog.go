@@ -123,7 +123,7 @@ func scopeRow(c *mui.Context, tk *theme.Tokens, value, label, desc string, cur *
 		color := tk.TextTertiary
 		if chosen {
 			icon = lucide.CheckCircle2()
-			color = tk.Primary
+			color = tk.PrimaryText
 		}
 		mui.Icon(c, icon).FontSize(14).TextColor(color).Shrink(0)
 		mui.Column(c).Gap(spaceXS).Grow(1).MinWidth(0).Children(func() {

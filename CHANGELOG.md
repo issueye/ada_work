@@ -7,6 +7,25 @@
 
 ## 未发布
 
+### 变更：常规设置拆分为独立原生窗口
+
+- 主窗口的标题栏齿轮、`Ctrl/⌘+,` 与用户菜单「常规设置」统一经 `UI.requestOpenSettings` 分流：桌面宿主注入 `SetOpenSettingsWindow` 后打开独立 **「A哒 · 设置」** 窗口，主窗口保持原会话/输入/皮肤/能力栏不变；重复请求会恢复、显示并聚焦已有设置窗口。无回调的内嵌整页路径保留兼容。
+- 新增 `ui.NewSettingsWindow(a)` / `settingsWindowRoot`：独立视图只画自绘标题栏、居中限宽的 Onevra Settings、放弃确认与 Toasts，不画侧栏、对话、插件，也不响应主窗口全局快捷键。`SettingsWindowOptions` 定义独立标题/1060×860 默认/640×560 最小/自绘标题栏与 Windows 圆角/状态键 `ada-chat-settings`，不覆盖主窗口位置尺寸记忆。
+- 宿主 `trayApp` 管理 `settingsWin/settingsView`：`mygo.NewWindow` 创建原生窗口；`OnClose` 调用 `InterceptSettingsWindowClose`，有未保存改动时 `PreventDefault` 并弹「放弃未保存的更改？」（继续编辑保留草稿；放弃恢复旧值并关窗）；干净 X/Esc 直接关闭不写盘；`OnClosed` 清理引用。设置窗口隐藏/最小化后再次打开会 Restore/Show/Focus。
+- 共享 App 状态但各自拥有 UI 表单：保存成功才写盘并通知主窗口；写盘失败时恢复内存旧偏好、保持设置窗口打开并显示失败原因，不再提前关闭/假装成功。独立窗口保存成功通过 `SetSettingsApplied → NotifySettingsSaved → main.Invalidate()` 让主窗口下一帧应用新暗色/主色/皮肤并显示一次「设置已保存」；设置窗口自己的 Toasts 仍服务于错误/确认反馈。
+- 独立窗口文案与外观收尾：标题栏主操作在专属窗口改为「关闭设置」/有改动时「保存并关闭」，不再使用容易误以为回到内嵌页的「返回对话」；内嵌兼容路径文案不变。外观皮肤网格底部新增「恢复默认外观」，一键把 Theme/Accent/Skin 草稿还原为跟随系统 + 赤陶 + Onevra，不改 Enter 发送等非外观偏好，保存并关闭后才落盘。
+- 修复居中限宽后窗口左缘露出空白竖条：在原 1000 DIP 面板左侧留白处延续 Onevra Settings 原生的 3.5% 墨色导航叠层（`Mix(BgContainer, Text, 0.035)`），与面板内导航无缝拼成同一块从窗口左缘开始的暖色侧栏；右侧留白保持与右栏 Surface 同色。1060×860 独立窗口、1192 宽内嵌页的像素测试共同锁定边界色，皮肤/暗色主题下同样用当前 token 计算。
+- 新测试 `settings_window_test.go` 覆盖：独立根不含主工作区、窗口参数与状态键独立、独立窗口选择皮肤并写盘/回调/主窗口提示与像素换肤、原生关闭未保存拦截/继续编辑/确认放弃、主窗口齿轮及用户菜单只请求独立窗口。原有设置与全量 UI 回归保持通过；人工核对 1060×860 独立窗口与关闭确认截图，保存在 `docs/ui-settings-window/`。
+- 追加 `settings_window_gallery_test.go` 渲染独立窗口全部 8 个分类（个人资料/Agent/机器人/环境/外观与输入/技能自检/leader 监听/其他）并核对关键内容；测试覆盖恢复默认外观只清三项外观且保留 Enter 发送、独立窗口标题栏不再出现旧文案。
+
+### 新增：Bowel 兼容的声明式皮肤包与「界面皮肤」选择器
+
+- 分析并适配 Bowel 的皮肤体系：新增 `ada_chat/internal/skins`，以 `go:embed` 引入其 MIT 许可的 23 个内置 `skin.json`（原许可保存在 `BOWEL-LICENSE.txt`）。解析/校验 A哒采用的纯数据子集（format/id、多语言名、accent、字体预设、圆角倍率、light/dark 完整调色板与 Bowel 对比度门槛）；不执行包内容、不读网络/字体/脚本，未知的 surfaces/adorn/symbols 等装饰字段被安全忽略。支持 `<config>/skins/<id>/skin.json` 用户安装包，损坏/ID 不符只记 finding，不覆盖内置或原生默认。详见 `docs/ui-skins.md`。
+- `design` 新增皮肤目录与动态主题：`Prefs.Skin`（默认 `onevra`）持久化；`ThemeForSkin/ConfigForSkin/NormalizeSkin/SkinFixedMode/SkinOf/SkinCatalog/SkinPreviewHex` 等。默认 Onevra 完整保留原有明暗 × 7 主色；其它皮肤使用包自带 palette、accent、字体与圆角，单色包（phosphor/obsidian/neon/machine 等）固定 appearance，双色包跟随 Theme/系统。插件主题缓存键加入皮肤，切换时重新下发令牌。
+- 无障碍校准：Bowel palette 映射到 A哒/Onevra 全套结构/文字/边框/语义 token；Bowel `mute` 仅保证 3:1，而 A哒小字维持 ≥4.5:1，因此 secondary/tertiary/placeholder 向墨色按需校准。新增 `PrimaryText/PrimaryTextHover/PrimaryTextActive` 区分原始强调填充与文字/图标用色：亮色皮肤（如蓝图黄）实心填充仍用原 accent，文本、图标、焦点边与原生组件使用校准后的可读 accent；控件边界用该 palette 派生的 ≥3:1 静息/悬停色。主界面头像、选中勾、提示「新」、模板边、Markdown 复选框/提醒等宿主文字图标迁到 `PrimaryText`；默认皮肤下两者相等，旧测试与截图不变。
+- 设置 → 外观与输入新增「界面皮肤」：在主题、主色调之后展示 24 张单选预览卡（默认 Onevra + 23 包），每张用真实 paper/card/ink/accent 绘制迷你色纸，单色包标「暗」，RadioBase 暴露可读选中态，Tooltip/下方说明显示中文简介、固定明暗/强调色归属；选择只写 form 草稿，保存并返回后落盘生效，固定暗色包即使 Theme 为浅色也整窗切暗。非默认皮肤时主色调显示归属说明，单色皮肤时深浅色显示不生效提示。桌面入口启动时尝试登记用户 `skins` 目录并记录坏包日志。
+- 新增测试：`internal/design/skins_test.go` 对 23 包的可用明暗模式逐一断言 palette/字号圆角/原生主题/插件扁平令牌及全部关键文字与边界对比度，并验证外部合法/损坏包；`settings_skins_test.go` 守目录、单选、草稿、落盘、固定暗色与重新选中；`skins_visual_test.go` 实渲染荧光屏/樱/蓝图/黑曜/纸墨暗色工作区并核对实际像素。人工核对皮肤目录与 5 张工作区截图，保存在 `docs/ui-skins/images/`。
+
 ### 优化：第四轮 UI 评审整改（宽屏能力栏真实停靠列、整页自动让位与页头命中区）
 
 - 右侧能力栏改为响应式双形态：窗口宽度 ≥ 1440 DIP 且处于普通对话工作区时，采用 **440 DIP 的真实布局第三列**（停靠 `capsDock`），与 240 侧栏、可伸缩对话卡一起由主 Row 分配宽度；对话卡自动让位，不再有遮罩、悬浮阴影或底层半句正文，左缘仅保留 1px 分隔线，页头高度 54 DIP 与对话标题栏对齐（能力标题、工具/技能/插件页签、搜索、计数与明细全部共用原内容）。窗口 < 1440 DIP 时继续使用现有带暖色遮罩的覆盖侧页；1180 宽的默认窗口保持原样。1440 宽时对话仍余约 760 DIP，1600×900 截图实测停靠列左缘约 x=1160、搜索框约 408px、对话发送区在其左侧且互不重叠。

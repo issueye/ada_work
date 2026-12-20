@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "id": "dunhuang",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "敦煌", "en": "Dunhuang", "ja": "敦煌", "zh-Hant": "敦煌"},
+  "notes": {
+    "zh": "壁画的土黄、石青、石绿与朱砂",
+    "en": "A mural's ochre, azurite, malachite and cinnabar",
+    "ja": "壁画の黄土、群青、緑青と辰砂",
+    "zh-Hant": "壁畫的土黃、石青、石綠與硃砂"
+  },
+  "tags": ["mural", "warm"],
+  "accent": "#1E8573",
+  "look": {"font": "sans", "display": "serif", "round": 0.6},
+  "light": {
+    "paper": "#ead9bb", "paper2": "#e2cfae", "card": "#f1e3c8", "sheet": "#f5e9d2",
+    "ink": "#2a1a12", "ink2": "#4d3526", "mute": "#876c54", "faint": "#c4ad8a",
+    "hair": "#2a1a12@0.18", "hair2": "#2a1a12@0.086", "hover": "#2a1a12@0.04",
+    "signal": "#b8321f", "good": "#2f7a5e", "warn": "#b0700c",
+    "route": {"default": "#24528f", "ai": "#7a4a8a", "media": "#c2513a", "dev": "#1f7f72", "direct": "#96826a"},
+    "glow": null
+  },
+  "dark": {
+    "paper": "#1c1410", "paper2": "#231914", "card": "#291d17", "sheet": "#30231b",
+    "ink": "#f0dfc0", "ink2": "#d2bd99", "mute": "#97826a", "faint": "#54433a",
+    "hair": "#f0dfc0@0.16", "hair2": "#f0dfc0@0.075", "hover": "#f0dfc0@0.04",
+    "signal": "#e8604a", "good": "#5fbf9c", "warn": "#e6aa48",
+    "route": {"default": "#6f9be0", "ai": "#b98acb", "media": "#ee7a62", "dev": "#4fc4b0", "direct": "#86735f"},
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "plaster",
+          "motion": "static",
+          "items": [
+            {"kind": "grain", "amount": 420, "color": {"light": "$ink@0.08", "dark": "$ink@0.05"}},
+            {
+              "kind": "scatter",
+              "id": "patches",
+              "seed": 100,
+              "density": 45000,
+              "item": {"kind": "glow", "r": {"rand": [30, 100]}, "color": {"light": "#fff6dc@0.16", "dark": "#8a5a2e@0.07"}}
+            },
+            {"kind": "glow", "at": ["100%", "100%"], "r": "%max 50", "color": "$route.default@0.07"},
+            {"kind": "glow", "at": [0, 0], "r": "%max 45", "color": "$signal@0.06"},
+            {"kind": "vignette", "color": {"light": "#4a2a10@0.16", "dark": "#4a2a10@0.32"}}
+          ]
+        }
+      ]
+    }
+  }
+}

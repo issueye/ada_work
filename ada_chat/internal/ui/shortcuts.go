@@ -28,7 +28,7 @@ func (u *UI) handleShortcuts(c *mui.Context) {
 		return
 	}
 	if mods, key, ok := display.HotkeyBinding("mod+comma", display.HotkeyAuto); ok && c.Shortcut(mods, key) {
-		u.openSettings()
+		u.requestOpenSettings()
 		c.Invalidate()
 		return
 	}

@@ -33,7 +33,7 @@ func emptyState(c *mui.Context, p emptyStateProps) {
 				Background(tk.PrimaryBg).Border(1, tk.PrimaryBorder).
 				Shadow(0, design.SpaceSM, design.Space2XL, -4, tk.Primary.Alpha(0.12)).
 				Children(func() {
-					mui.Icon(c, p.Icon).FontSize(24).TextColor(tk.Primary)
+					mui.Icon(c, p.Icon).FontSize(24).TextColor(tk.PrimaryText)
 				})
 		}
 		if p.Title != "" {

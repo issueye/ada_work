@@ -150,7 +150,7 @@ func (u *UI) memoryRow(c *mui.Context, tk *theme.Tokens, rec memory.Record) {
 		Radius(design.RadiusCard).Background(tk.BgContainer).Border(1, tk.BorderSecondary)
 	card.Children(func() {
 		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, string(rec.Scope)).FontSize(fontCaption).FontWeight(600).TextColor(tk.Primary)
+			mui.Text(c, string(rec.Scope)).FontSize(fontCaption).FontWeight(600).TextColor(tk.PrimaryText)
 			if rec.Importance > 0 {
 				mui.Text(c, fmt.Sprintf("重要度 %d", rec.Importance)).FontSize(fontCaption).TextColor(tk.TextTertiary)
 			}

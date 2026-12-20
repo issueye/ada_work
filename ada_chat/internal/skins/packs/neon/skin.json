@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "id": "neon",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "霓虹", "en": "Neon", "ja": "ネオン", "zh-Hant": "霓虹"},
+  "notes": {
+    "zh": "深夜紫底上发光的品红与青",
+    "en": "Glowing magenta and cyan on midnight violet",
+    "ja": "深夜の紫に光るマゼンタとシアン",
+    "zh-Hant": "深夜紫底上發光的洋紅與青"
+  },
+  "tags": ["glow", "dark"],
+  "accent": "#FF3FA4",
+  "look": {"font": "sans", "display": "futura", "round": 1.3},
+  "dark": {
+    "paper": "#0d0a1f", "paper2": "#130f2b", "card": "#171233", "sheet": "#1c163f",
+    "ink": "#f6f2ff", "ink2": "#cbc2f2", "mute": "#857cb6", "faint": "#3b3468",
+    "hair": "#bea0ff@0.18", "hair2": "#bea0ff@0.09", "hover": "#bea0ff@0.06",
+    "signal": "#ff3b6b", "good": "#2bffc6", "warn": "#ffd23f",
+    "route": {"default": "#3bd8ff", "ai": "#b46bff", "media": "#ff3fa4", "dev": "#2bffc6", "direct": "#6c6699"},
+    "glow": "#ff3fa4@0.6"
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "lights",
+          "motion": "static",
+          "items": [
+            {"kind": "glow", "at": ["8%", "5%"], "r": "%max 55", "color": "$route.media@0.16"},
+            {"kind": "glow", "at": ["95%", "98%"], "r": "%max 55", "color": "$route.default@0.13"},
+            {"kind": "glow", "at": ["60%", "40%"], "r": "%max 30", "color": "$route.ai@0.05"},
+            {
+              "kind": "rect",
+              "size": ["100%", 2],
+              "fill": {"linear": {"angle": 90, "stops": [["$route.media", 0], ["$route.default", 1]]}}
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

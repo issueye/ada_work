@@ -1,0 +1,97 @@
+package ui
+
+import (
+	"fmt"
+
+	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/action"
+	"github.com/lobehub/lobe-mygo/pkg/form"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/overlay"
+	"github.com/lobehub/lobe-mygo/pkg/theme"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/design"
+	sk "ada_chat/internal/skins"
+	"ada_chat/internal/ui/kit"
+)
+
+// skinPicker 是「外观与输入 → 界面皮肤」：把 Bowel 的皮肤库缩成可扫读的
+// 预览卡片。每张卡用该包真实的 paper/card/ink/accent 画迷你配色，选中项用
+// 主色描边与勾选（RadioBase 暴露 selected 语义给读屏），点选只改表单草稿，
+// 保存并返回后整套皮肤才生效。默认 Onevra 卡沿用当前主色调色值。
+func (u *UI) skinPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Prefs]) {
+	catalog := design.SkinCatalog()
+	current := design.NormalizeSkin(f.Values.Skin)
+	mui.Column(c).FillWidth().Gap(spaceMD).Children(func() {
+		mui.Row(c).FillWidth().Wrap().Gap(spaceMD).Children(func() {
+			for _, info := range catalog {
+				info := info
+				selected := current == info.ID
+				paper, card, ink, accent := design.SkinPreviewHex(info.ID, tk.Dark)
+				if info.ID == sk.DefaultID {
+					// 默认肤色的预览强调色随用户当前主色调走动。
+					accent = fmt.Sprintf("#%02x%02x%02x", tk.Primary.R, tk.Primary.G, tk.Primary.B)
+				}
+				edge := design.ControlBorder(tk)
+				b := mui.RadioBase(c.Key("skin-"+info.ID), &f.Values.Skin, info.ID).
+					Width(118).Column().Padding(0).Clip().Radius(tk.BorderRadius).
+					Border(1, edge).Background(tk.BgContainer).Cursor(mui.CursorPointer)
+				b.Label(info.Name)
+				if selected {
+					b.Border(2, tk.PrimaryText)
+				} else if b.Hovered() {
+					b.Border(1, tk.PrimaryText).Background(tk.PrimaryFillQuaternary)
+				}
+				b.Children(func() {
+					// 顶部色纸：真实的包背景、卡片小样、墨色竖线与原始强调色。
+					mui.Row(c).FillWidth().Height(42).AlignItems(mui.Center).Justify(mui.Center).
+						Gap(spaceMD).Background(mui.Hex(paper)).Children(func() {
+						mui.Box(c).Size(12, 12).Radius(6).Background(mui.Hex(accent))
+						mui.Box(c).Size(26, 17).Radius(3*info.Round).Background(mui.Hex(card)).
+							Border(1, mui.Hex(ink).Alpha(0.22))
+						mui.Box(c).Size(3, 17).Radius(1.5).Background(mui.Hex(ink))
+					})
+					mui.Row(c).FillWidth().PaddingX(spaceLG).PaddingY(spaceMD).Gap(spaceSM).
+						AlignItems(mui.Center).Children(func() {
+						mui.Text(c, info.Name).FontSize(fontCaption).FontWeight(500).TextColor(tk.Text).
+							SingleLine().Grow(1).Basis(0).MinWidth(0)
+						if selected {
+							mui.Icon(c, lucide.Check()).FontSize(13).TextColor(tk.PrimaryText).Shrink(0)
+						} else if info.Mode == "dark" {
+							mui.Text(c, "暗").FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
+						}
+					})
+				})
+				tip := info.Name
+				if info.Note != "" {
+					tip += " · " + info.Note
+				}
+				kit.Tooltip(c, b, tip, overlay.TooltipProps{})
+			}
+		})
+		if info, ok := design.SkinInfoOf(current); ok {
+			desc := info.Note
+			if info.Mode == "dark" {
+				desc += " · 固定暗色外观"
+			} else if info.Mode == "light" {
+				desc += " · 固定浅色外观"
+			}
+			if info.ID != sk.DefaultID {
+				desc += " · 强调色由皮肤决定"
+			}
+			mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+				mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary).
+					Grow(1).Basis(0).MinWidth(0)
+				// 一键把外观草稿还原为 A哒原生 Onevra：保留 Enter 发送等
+				// 非外观偏好；仍需「保存并关闭」后生效，可随时放弃。
+				if kit.Button(c, "恢复默认外观", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+					f.Values.Skin = sk.DefaultID
+					f.Values.Accent = design.DefaultAccent
+					f.Values.Theme = ""
+					c.Invalidate()
+				}
+			})
+		}
+	})
+}

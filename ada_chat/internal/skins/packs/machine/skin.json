@@ -1,0 +1,108 @@
+{
+  "format": 1,
+  "id": "machine",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "The Machine", "en": "The Machine", "ja": "The Machine", "zh-Hant": "The Machine"},
+  "notes": {
+    "zh": "监控画面：黑底、白字、黄色的方框与角括号",
+    "en": "A surveillance feed: black, white type, yellow boxes and corner brackets",
+    "ja": "監視映像：黒い地、白い文字、黄色の枠と角括弧",
+    "zh-Hant": "監控畫面：黑底、白字、黃色的方框與角括號"
+  },
+  "tags": ["terminal", "dark"],
+  "accent": "#F2E02A",
+  "look": {
+    "font": "plex",
+    "display": "jost",
+    "round": 0,
+    "label": "jost",
+    "caps": true,
+    "pick": "bracket",
+    "tags": "solid",
+    "marker": "box",
+    "console": true
+  },
+  "dark": {
+    "paper": "#050505", "paper2": "#101010", "card": "#0b0b0b", "sheet": "#141414",
+    "ink": "#f4f4f2", "ink2": "#c9c9c6", "mute": "#8b8b88", "faint": "#3c3c3a",
+    "hair": "#f4f4f2@0.24", "hair2": "#f4f4f2@0.11", "hover": "#f4f4f2@0.06",
+    "signal": "#ff453a", "good": "#f4f4f2", "warn": "#f2e02a",
+    "route": {"default": "#f4f4f2", "ai": "#f2e02a", "media": "#5ec98b", "dev": "#4d8df7", "direct": "#6e6e6b"},
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "feed",
+          "motion": "static",
+          "items": [
+            {"kind": "lines", "step": 3, "width": 1, "color": "#000000@0.1"},
+            {
+              "kind": "group",
+              "id": "ruler",
+              "when": {"minWidth": 400},
+              "items": [
+                {
+                  "kind": "along",
+                  "curve": {"catenary": {"from": [125, 0], "to": ["100%", 0], "sag": 0}},
+                  "every": 125,
+                  "item": {"kind": "rect", "size": [1, 5], "fill": "$ink@0.45"}
+                },
+                {
+                  "kind": "along",
+                  "curve": {"catenary": {"from": [125, "100% - 5"], "to": ["100%", "100% - 5"], "sag": 0}},
+                  "every": 125,
+                  "item": {"kind": "rect", "size": [1, 5], "fill": "$ink@0.45"}
+                },
+                {
+                  "kind": "along",
+                  "curve": {"catenary": {"from": [0, 125], "to": [0, "100%"], "sag": 0}},
+                  "every": 125,
+                  "item": {"kind": "rect", "size": [5, 1], "fill": "$ink@0.45"}
+                },
+                {
+                  "kind": "along",
+                  "curve": {"catenary": {"from": ["100% - 5", 125], "to": ["100% - 5", "100%"], "sag": 0}},
+                  "every": 125,
+                  "item": {"kind": "rect", "size": [5, 1], "fill": "$ink@0.45"}
+                }
+              ]
+            },
+            {
+              "kind": "group",
+              "when": {"minWidth": 400},
+              "items": [
+                {"kind": "rect", "at": [6, 6], "size": [14, 1.2], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": [6, 6], "size": [1.2, 14], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": ["100% - 20", 6], "size": [14, 1.2], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": ["100% - 7.2", 6], "size": [1.2, 14], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": [6, "100% - 7.2"], "size": [14, 1.2], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": [6, "100% - 20"], "size": [1.2, 14], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": ["100% - 20", "100% - 7.2"], "size": [14, 1.2], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": ["100% - 7.2", "100% - 20"], "size": [1.2, 14], "fill": "$ink@0.6"}
+              ]
+            },
+            {
+              "kind": "group",
+              "when": {"maxWidth": 400},
+              "items": [
+                {"kind": "rect", "at": [3.5, 3.5], "size": [7, 1.2], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": [3.5, 3.5], "size": [1.2, 7], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": ["100% - 10.5", 3.5], "size": [7, 1.2], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": ["100% - 4.7", 3.5], "size": [1.2, 7], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": [3.5, "100% - 4.7"], "size": [7, 1.2], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": [3.5, "100% - 10.5"], "size": [1.2, 7], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": ["100% - 10.5", "100% - 4.7"], "size": [7, 1.2], "fill": "$ink@0.6"},
+                {"kind": "rect", "at": ["100% - 4.7", "100% - 10.5"], "size": [1.2, 7], "fill": "$ink@0.6"}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

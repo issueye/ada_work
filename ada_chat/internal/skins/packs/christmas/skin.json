@@ -1,0 +1,401 @@
+{
+  "format": 1,
+  "id": "christmas",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": { "zh": "圣诞", "en": "Christmas", "ja": "クリスマス", "zh-Hant": "聖誕" },
+  "notes": {
+    "zh": "松林夜色、冬青红、彩灯花环与积雪",
+    "en": "Pine woods at night, holly red, a garland of lights and fresh snow",
+    "ja": "夜の松林、ヒイラギの赤、電飾のガーランドと積もった雪",
+    "zh-Hant": "松林夜色、冬青紅、彩燈花環與積雪"
+  },
+  "tags": ["seasonal", "warm", "animated"],
+  "accent": "#C8302A",
+
+  "look": { "font": "sans", "display": "didot", "round": 1.1 },
+
+  "motion": { "twinkle": 900 },
+
+  "colors": {
+    "snow": { "light": "#ffffff", "dark": "#eef4f7" },
+    "shade": { "light": "#6e8ca5@0.4", "dark": "#8cafc8@0.35" },
+    "gold": { "light": "#c89a2e", "dark": "#f4c95d" },
+    "holly": "#d42c25"
+  },
+
+  "light": {
+    "paper": "#f8f1e4", "paper2": "#efe3cc", "card": "#fcf7ee", "sheet": "#fdf9f2",
+    "ink": "#1c2a20", "ink2": "#3d4a3e", "mute": "#8b826c", "faint": "#dccdb0",
+    "hair": "#783c14@0.14", "hair2": "#783c14@0.07", "hover": "#783c14@0.04",
+    "signal": "#c4261f", "good": "#1f6b43", "warn": "#b07d0f",
+    "route": { "default": "#1f6b43", "ai": "#6a4fa6", "media": "#c4261f", "dev": "#b5821f", "direct": "#a99b84" },
+    "glow": null
+  },
+  "dark": {
+    "paper": "#0a1c14", "paper2": "#132d22", "card": "#14301f", "sheet": "#173524",
+    "ink": "#fbf2df", "ink2": "#e6d9bc", "mute": "#a3b39f", "faint": "#38563f",
+    "hair": "#f4c95d@0.16", "hair2": "#f4c95d@0.07", "hover": "#f4c95d@0.05",
+    "signal": "#ff6a5c", "good": "#8fe0a8", "warn": "#f4c95d",
+    "route": { "default": "#f4c95d", "ai": "#c9a8ff", "media": "#ff6b5e", "dev": "#6fd8c4", "direct": "#7d9784" },
+    "glow": "#ffc45a@0.55"
+  },
+
+  "symbols": {
+    "star4": {
+      "params": { "color": "#fff1c2" },
+      "items": [
+        { "kind": "path", "d": "M0 -2L0.35 -0.35L2 0L0.35 0.35L0 2L-0.35 0.35L-2 0L-0.35 -0.35Z", "fill": "$param.color" }
+      ]
+    },
+
+    "crystal": {
+      "unit": 100,
+      "params": { "color": "#c9a24a" },
+      "items": [
+        { "kind": "group", "id": "arms", "items": [
+          { "kind": "path", "rotate": 0,   "d": "M0 0L0 -100M0 -38L18.38 -56.38M0 -38L-18.38 -56.38M0 -62L15.56 -77.56M0 -62L-15.56 -77.56M0 -84L9.19 -93.19M0 -84L-9.19 -93.19", "stroke": "$param.color", "width": 2.5, "cap": "round" },
+          { "kind": "path", "rotate": 60,  "d": "M0 0L0 -100M0 -38L18.38 -56.38M0 -38L-18.38 -56.38M0 -62L15.56 -77.56M0 -62L-15.56 -77.56M0 -84L9.19 -93.19M0 -84L-9.19 -93.19", "stroke": "$param.color", "width": 2.5, "cap": "round" },
+          { "kind": "path", "rotate": 120, "d": "M0 0L0 -100M0 -38L18.38 -56.38M0 -38L-18.38 -56.38M0 -62L15.56 -77.56M0 -62L-15.56 -77.56M0 -84L9.19 -93.19M0 -84L-9.19 -93.19", "stroke": "$param.color", "width": 2.5, "cap": "round" },
+          { "kind": "path", "rotate": 180, "d": "M0 0L0 -100M0 -38L18.38 -56.38M0 -38L-18.38 -56.38M0 -62L15.56 -77.56M0 -62L-15.56 -77.56M0 -84L9.19 -93.19M0 -84L-9.19 -93.19", "stroke": "$param.color", "width": 2.5, "cap": "round" },
+          { "kind": "path", "rotate": 240, "d": "M0 0L0 -100M0 -38L18.38 -56.38M0 -38L-18.38 -56.38M0 -62L15.56 -77.56M0 -62L-15.56 -77.56M0 -84L9.19 -93.19M0 -84L-9.19 -93.19", "stroke": "$param.color", "width": 2.5, "cap": "round" },
+          { "kind": "path", "rotate": 300, "d": "M0 0L0 -100M0 -38L18.38 -56.38M0 -38L-18.38 -56.38M0 -62L15.56 -77.56M0 -62L-15.56 -77.56M0 -84L9.19 -93.19M0 -84L-9.19 -93.19", "stroke": "$param.color", "width": 2.5, "cap": "round" }
+        ] }
+      ]
+    },
+
+    "present": {
+      "params": { "box": "#c4261f", "ribbon": "#f4c95d", "h": 30 },
+      "items": [
+        { "kind": "rect", "size": [34, "$param.h"], "radius": 2, "fill": "$param.box" },
+        { "kind": "rect", "at": [21.08, 0], "size": [12.92, "$param.h"], "radius": 2, "fill": "#000000@0.14" },
+        { "kind": "rect", "at": [-3, -6], "size": [40, 9], "radius": 2, "fill": "$param.box" },
+        { "kind": "rect", "at": [13.5, -6], "size": [7, 6], "fill": "$param.ribbon" },
+        { "kind": "rect", "at": [13.5, 0], "size": [7, "$param.h"], "fill": "$param.ribbon" },
+        { "kind": "path", "d": "M17 -6C33 -20 35 -4 17 -6Z", "fill": "$param.ribbon" },
+        { "kind": "path", "d": "M17 -6C1 -20 -1 -4 17 -6Z", "fill": "$param.ribbon" },
+        { "kind": "circle", "at": [17, -6], "r": 2.6, "fill": "$param.ribbon" },
+        { "kind": "path", "id": "lid-snow", "d": "M-3 -6Q8.5 -11 17 -8Q27.2 -12 37 -6Z", "fill": "$snow@0.95" }
+      ]
+    },
+
+    "holly": {
+      "items": [
+        { "kind": "path", "rotate": -58, "fill": "#2a6b44", "d": "M0 0C-8 -6 -10 -16 -6 -22C-12 -24 -12 -32 -6 -36C-12 -40 -10 -50 -2 -54C2 -46 10 -46 12 -40C8 -36 10 -28 14 -26C10 -20 8 -10 0 0Z" },
+        { "kind": "path", "rotate": 7,   "fill": "#3c8f5c", "d": "M0 0C-8 -6 -10 -16 -6 -22C-12 -24 -12 -32 -6 -36C-12 -40 -10 -50 -2 -54C2 -46 10 -46 12 -40C8 -36 10 -28 14 -26C10 -20 8 -10 0 0Z" },
+        { "kind": "path", "rotate": -23, "fill": "#24603f", "d": "M0 0C-8 -6 -10 -16 -6 -22C-12 -24 -12 -32 -6 -36C-12 -40 -10 -50 -2 -54C2 -46 10 -46 12 -40C8 -36 10 -28 14 -26C10 -20 8 -10 0 0Z" },
+        { "kind": "circle", "at": [-4, 2], "r": 7, "fill": "$holly" },
+        { "kind": "circle", "at": [-6.45, -0.45], "r": 2.1, "fill": "#ffffff@0.55" },
+        { "kind": "circle", "at": [6, 6], "r": 6, "fill": "$holly" },
+        { "kind": "circle", "at": [3.9, 3.9], "r": 1.8, "fill": "#ffffff@0.55" },
+        { "kind": "circle", "at": [-10, 9], "r": 5.5, "fill": "$holly" },
+        { "kind": "circle", "at": [-11.93, 7.08], "r": 1.65, "fill": "#ffffff@0.55" }
+      ]
+    },
+
+    "loops": {
+      "params": { "color": "#d4332b", "knot": "#a8221d" },
+      "items": [
+        { "kind": "path", "d": "M0 0C14 -12 20 2 14 6C9 9 4 4 0 0Z", "fill": "$param.color" },
+        { "kind": "path", "d": "M0 0C-14 -12 -20 2 -14 6C-9 9 -4 4 0 0Z", "fill": "$param.color" },
+        { "kind": "circle", "r": 3.4, "fill": "$param.knot" }
+      ]
+    },
+
+    "bow": {
+      "items": [
+        { "kind": "path", "d": "M0 0C-4 8 -10 16 -8 26L-3 22L1 27C0 16 3 8 0 0Z", "fill": "#b02219" },
+        { "kind": "path", "d": "M0 0C5 8 12 15 12 25L7 22L4 27C3 16 2 8 0 0Z", "fill": "#c8302a" },
+        { "kind": "use", "symbol": "loops" }
+      ]
+    },
+
+    "bulb": {
+      "params": { "color": "#ff4a3d" },
+      "items": [
+        { "kind": "rect", "at": [-0.5, 0], "size": [1, 7], "fill": "#5f5435" },
+        { "kind": "rect", "at": [-1.98, 6], "size": [3.96, 3.24], "radius": 1, "fill": "#8a7a50" },
+        { "kind": "path", "d": "M-1.8 8.08C-3.78 11.32 -3.24 15.64 0 16.72C3.24 15.64 3.78 11.32 1.8 8.08Z", "fill": "$param.color" },
+        { "kind": "rect", "at": [-1.8, 9.88], "size": [1.3, 3.6], "radius": 0.65, "fill": "#ffffff@0.6" }
+      ]
+    },
+
+    "bauble": {
+      "unit": 10,
+      "params": { "color": "#d8322b" },
+      "items": [
+        { "kind": "glow", "r": 26, "color": "$param.color@0.3", "when": { "dark": true } },
+        { "kind": "rect", "at": [-3.2, -14], "size": [6.4, 4.5], "radius": 1, "fill": "#d6b25a" },
+        { "kind": "circle", "r": 10, "fill": "$param.color" },
+        { "kind": "circle", "r": 10, "fill": { "radial": { "center": [0.35, 0.3], "r": 1.6, "stops": [["#ffffff@0.8", 0], ["#ffffff@0", 0.3], ["#000000@0", 0.6], ["#000000@0.35", 1]] } } },
+        { "kind": "path", "d": "M-9.2 2Q0 6.5 9.2 2", "stroke": "#f4d27a@0.85", "width": 1.4 }
+      ]
+    },
+
+    "pine": {
+      "unit": 100,
+      "params": { "green": { "light": "#2c5a44", "dark": "#123526" } },
+      "items": [
+        { "kind": "path", "d": "M0 -100L20 -58L-20 -58Z", "fill": "$param.green" },
+        { "kind": "path", "d": "M0 -100L11 -78Q0 -83 -11 -78Z", "fill": "$snow@0.95" },
+        { "kind": "path", "d": "M0 -74L30 -32L-30 -32Z", "fill": "$param.green" },
+        { "kind": "path", "d": "M0 -74L16.5 -52Q0 -57 -16.5 -52Z", "fill": "$snow@0.95" },
+        { "kind": "path", "d": "M0 -48L40 -6L-40 -6Z", "fill": "$param.green" },
+        { "kind": "path", "d": "M0 -48L22 -26Q0 -31 -22 -26Z", "fill": "$snow@0.95" }
+      ]
+    },
+
+    "tree": {
+      "items": [
+        { "kind": "glow", "at": [0, -46.8], "r": 93.6, "color": "#ffc760@0.2", "when": { "dark": true } },
+        { "kind": "rect", "at": [-4, -10], "size": [8, 10], "fill": { "light": "#6b4128", "dark": "#4a2f1e" } },
+        { "kind": "path", "d": "M0 -112L17.68 -72.48Q0 -67.48 -17.68 -72.48Z", "fill": { "light": "#1f5c3c", "dark": "#164a30" } },
+        { "kind": "path", "d": "M-17.68 -72.48Q-8.84 -76.48 0 -71.48Q8.84 -76.48 17.68 -72.48Q0 -67.48 -17.68 -72.48Z", "fill": "$snow@0.9" },
+        { "kind": "path", "d": "M0 -91.2L26.52 -47.68Q0 -42.68 -26.52 -47.68Z", "fill": { "light": "#28704a", "dark": "#1c5a3a" } },
+        { "kind": "path", "d": "M-26.52 -47.68Q-13.26 -51.68 0 -46.68Q13.26 -51.68 26.52 -47.68Q0 -42.68 -26.52 -47.68Z", "fill": "$snow@0.9" },
+        { "kind": "path", "d": "M0 -70.4L35.36 -22.88Q0 -17.88 -35.36 -22.88Z", "fill": { "light": "#2f8255", "dark": "#226a44" } },
+        { "kind": "path", "d": "M-35.36 -22.88Q-17.68 -26.88 0 -21.88Q17.68 -26.88 35.36 -22.88Q0 -17.88 -35.36 -22.88Z", "fill": "$snow@0.9" },
+        { "kind": "path", "d": "M0 -49.6L44.2 1.92Q0 6.92 -44.2 1.92Z", "fill": { "light": "#1f5c3c", "dark": "#164a30" } },
+        { "kind": "path", "d": "M-44.2 1.92Q-22.1 -2.08 0 2.92Q22.1 -2.08 44.2 1.92Q0 6.92 -44.2 1.92Z", "fill": "$snow@0.9" },
+        { "kind": "path", "id": "tinsel", "d": "M-13.52 -74.88Q0 -65.88 13.52 -78.88M-23.92 -52Q0 -43 23.92 -56M-34.32 -29.12Q0 -20.12 34.32 -33.12", "stroke": "$gold@0.95", "width": 1.3, "cap": "round", "dash": [1, 2.2] },
+        { "kind": "path", "id": "star", "d": "M0 -122L2 -116.75L7.61 -116.47L3.23 -112.95L4.7 -107.53L0 -110.6L-4.7 -107.53L-3.23 -112.95L-7.61 -116.47L-2 -116.75Z", "fill": { "light": "#d9a52a", "dark": "#ffd86b" } }
+      ]
+    },
+
+    "tree-lights": {
+      "items": [
+        { "kind": "glow", "id": "star-glow", "at": [0, -114], "r": 22, "color": "#ffd77a", "alpha": { "twinkle": [0.55, 0.8] }, "when": { "dark": true } },
+        { "kind": "scatter", "count": 16, "seed": 70,
+          "region": { "polygon": [[-9.93, -93.65], [9.93, -93.65], [31.35, -14.16], [-31.35, -14.16]] },
+          "item": { "kind": "circle", "r": { "rand": [1.8, 3] },
+                    "fill": { "pick": ["#e23b30", "#f4c95d", "#7fc8ff", "#ffffff", "#c58bff"] },
+                    "alpha": { "twinkle": [0.45, 1] } } }
+      ]
+    }
+  },
+
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "light",
+          "motion": "static",
+          "items": [
+            { "kind": "glow", "at": ["7%", "95%"],   "r": "%max 55", "color": "#ff9a3c@0.16", "when": { "dark": true } },
+            { "kind": "glow", "at": ["57%", 0],      "r": "%max 30", "color": "#ffc45a@0.12", "when": { "dark": true } },
+            { "kind": "glow", "at": ["96%", "100%"], "r": "%max 45", "color": "#2f8a5a@0.16", "when": { "dark": true } },
+            { "kind": "glow", "at": ["57%", 0],      "r": "%max 50", "color": "#ffd88a@0.28", "when": { "dark": false } },
+            { "kind": "glow", "at": ["5%", "97%"],   "r": "%max 45", "color": "#e8746a@0.1",  "when": { "dark": false } },
+            { "kind": "glow", "at": ["98%", "100%"], "r": "%max 40", "color": "#7fb38f@0.14", "when": { "dark": false } }
+          ]
+        },
+        {
+          "id": "crystals",
+          "motion": "static",
+          "items": [
+            { "kind": "use", "symbol": "crystal", "at": ["33%", "80%"], "scale": "%max 6.5", "params": { "color": { "light": "#c9a24a@0.16", "dark": "#f6e2a8@0.07" } } },
+            { "kind": "use", "symbol": "crystal", "at": ["95%", "55%"], "scale": "%max 4.2", "params": { "color": { "light": "#c9a24a@0.16", "dark": "#f6e2a8@0.07" } } },
+            { "kind": "use", "symbol": "crystal", "at": ["3%", "62%"],  "scale": "%max 3.6", "params": { "color": { "light": "#c9a24a@0.16", "dark": "#f6e2a8@0.07" } } }
+          ]
+        },
+        {
+          "id": "bank",
+          "motion": "static",
+          "scale": { "by": "width", "ref": 1000, "max": 1 },
+          "when": { "tabBar": false },
+          "items": [
+            { "kind": "ridge", "edge": "bottom", "seed": 300, "depth": [6, 28], "ease": "quad", "bumps": 14, "rough": [5, 7], "lift": 3, "fill": "$shade" },
+            { "kind": "ridge", "edge": "bottom", "seed": 300, "depth": [6, 28], "ease": "quad", "bumps": 14, "rough": [5, 7], "lift": 0, "fill": "$snow" },
+            { "kind": "use", "symbol": "present", "at": ["100% - 178", "100% - 28"], "scale": 0.588,
+              "params": { "box": { "light": "#ffffff", "dark": "#e9e1cf" }, "ribbon": "#c4261f", "h": 27.2 } },
+            { "kind": "use", "symbol": "present", "at": ["100% - 154", "100% - 44"], "scale": 1,
+              "params": { "box": "#c4261f", "ribbon": "#f4c95d", "h": 30 } },
+            { "kind": "use", "symbol": "present", "at": ["100% - 116", "100% - 36"], "scale": 0.765,
+              "params": { "box": { "light": "#24704a", "dark": "#1f6b43" }, "ribbon": "#e8473c", "h": 28.8 } },
+            { "kind": "use", "symbol": "holly", "at": ["100% - 38", "100% - 14"] }
+          ]
+        },
+        {
+          "id": "garland",
+          "motion": "static",
+          "scale": { "by": "width", "ref": 1000, "max": 1 },
+          "when": { "platform": "desktop" },
+          "items": [
+            { "kind": "along", "id": "needles",
+              "curve": { "catenary": { "through": [["37%", 3], ["53%", 3], ["69%", 3], ["82%", 3]], "sag": 15 } },
+              "every": 3.6,
+              "item": { "kind": "group", "scale": [1, 0.7], "items": [
+                { "kind": "line", "to": [{ "rand": [6.5, 11.7] }, 0], "rotate": { "rand": [0, 360] }, "width": 1.8, "cap": "round", "color": { "light": "#2f6b4c", "dark": "#1f4a35" } },
+                { "kind": "line", "to": [{ "rand": [6.5, 11.7] }, 0], "rotate": { "rand": [0, 360] }, "width": 1.8, "cap": "round", "color": { "light": "#3f7f5b", "dark": "#2c6247" } },
+                { "kind": "line", "to": [{ "rand": [6.5, 11.7] }, 0], "rotate": { "rand": [0, 360] }, "width": 1.8, "cap": "round", "color": { "light": "#24553c", "dark": "#173a2a" } },
+                { "kind": "line", "to": [{ "rand": [6.5, 11.7] }, 0], "rotate": { "rand": [0, 360] }, "width": 1.8, "cap": "round", "color": { "light": "#356e50", "dark": "#24563d" } }
+              ] } },
+            { "kind": "along", "id": "garland-snow",
+              "curve": { "catenary": { "through": [["37%", 3], ["53%", 3], ["69%", 3], ["82%", 3]], "sag": 15 } },
+              "count": 9, "from": 0.1, "to": 0.9,
+              "item": { "kind": "rect", "origin": "center", "at": [{ "rand": [-3, 3] }, -3.7], "size": [{ "rand": [10, 20] }, 3.6], "radius": 1.8, "fill": "$snow@0.92" } },
+            { "kind": "use", "symbol": "bow", "at": ["37%", 6] },
+            { "kind": "use", "symbol": "bow", "at": ["53%", 6] },
+            { "kind": "use", "symbol": "bow", "at": ["69%", 6] },
+            { "kind": "use", "symbol": "bow", "at": ["82%", 6] }
+          ]
+        },
+        {
+          "id": "bulbs",
+          "motion": "twinkle",
+          "scale": { "by": "width", "ref": 1000, "max": 1 },
+          "when": { "platform": "desktop" },
+          "items": [
+            { "kind": "along",
+              "curve": { "catenary": { "through": [["37%", 3], ["53%", 3], ["69%", 3], ["82%", 3]], "sag": 15 } },
+              "count": 8, "from": 0.1111, "to": 0.8889,
+              "item": { "kind": "group", "items": [
+                { "kind": "glow", "at": [0, 11.68], "r": { "light": 14.4, "dark": 16.2 },
+                  "color": { "pick": ["#ff4a3d", "#ffc94a", "#4fd08b", "#5aa9ff", "#fff1d0", "#ff7ad1"] },
+                  "alpha": { "light": { "twinkle": [0.19, 0.34] }, "dark": { "twinkle": [0.41, 0.75] } } },
+                { "kind": "use", "symbol": "bulb",
+                  "params": { "color": { "pick": ["#ff4a3d", "#ffc94a", "#4fd08b", "#5aa9ff", "#fff1d0", "#ff7ad1"] } },
+                  "alpha": { "twinkle": [0.865, 1] } }
+              ] } }
+          ]
+        },
+        {
+          "id": "garland-mobile",
+          "motion": "static",
+          "when": { "platform": "mobile" },
+          "items": [
+            { "kind": "along",
+              "curve": { "catenary": { "through": [["40%", -6], ["60%", -6], ["80%", -6], ["100% + 6", -6]], "sag": 9 } },
+              "every": 3.6,
+              "item": { "kind": "group", "scale": [1, 0.7], "items": [
+                { "kind": "line", "to": [{ "rand": [6.5, 11.7] }, 0], "rotate": { "rand": [0, 360] }, "width": 1.8, "cap": "round", "color": { "light": "#2f6b4c", "dark": "#1f4a35" } },
+                { "kind": "line", "to": [{ "rand": [6.5, 11.7] }, 0], "rotate": { "rand": [0, 360] }, "width": 1.8, "cap": "round", "color": { "light": "#3f7f5b", "dark": "#2c6247" } },
+                { "kind": "line", "to": [{ "rand": [6.5, 11.7] }, 0], "rotate": { "rand": [0, 360] }, "width": 1.8, "cap": "round", "color": { "light": "#24553c", "dark": "#173a2a" } },
+                { "kind": "line", "to": [{ "rand": [6.5, 11.7] }, 0], "rotate": { "rand": [0, 360] }, "width": 1.8, "cap": "round", "color": { "light": "#356e50", "dark": "#24563d" } }
+              ] } },
+            { "kind": "along",
+              "curve": { "catenary": { "through": [["40%", -6], ["60%", -6], ["80%", -6], ["100% + 6", -6]], "sag": 9 } },
+              "count": 9, "from": 0.1, "to": 0.9,
+              "item": { "kind": "rect", "origin": "center", "at": [{ "rand": [-3, 3] }, -3.7], "size": [{ "rand": [10, 20] }, 3.6], "radius": 1.8, "fill": "$snow@0.92" } },
+            { "kind": "use", "symbol": "loops", "at": ["40%", -4], "scale": 0.6 },
+            { "kind": "use", "symbol": "bow", "at": ["60%", -4] },
+            { "kind": "use", "symbol": "bow", "at": ["80%", -4] }
+          ]
+        },
+        {
+          "id": "bulbs-mobile",
+          "motion": "twinkle",
+          "when": { "platform": "mobile" },
+          "items": [
+            { "kind": "along",
+              "curve": { "catenary": { "through": [["40%", -6], ["60%", -6], ["80%", -6], ["100% + 6", -6]], "sag": 9 } },
+              "count": 4, "from": 0.2, "to": 0.8,
+              "item": { "kind": "group", "items": [
+                { "kind": "glow", "at": [0, 11.68], "r": { "light": 14.4, "dark": 16.2 },
+                  "color": { "pick": ["#ff4a3d", "#ffc94a", "#4fd08b", "#5aa9ff", "#fff1d0", "#ff7ad1"] },
+                  "alpha": { "light": { "twinkle": [0.19, 0.34] }, "dark": { "twinkle": [0.41, 0.75] } } },
+                { "kind": "use", "symbol": "bulb",
+                  "params": { "color": { "pick": ["#ff4a3d", "#ffc94a", "#4fd08b", "#5aa9ff", "#fff1d0", "#ff7ad1"] } },
+                  "alpha": { "twinkle": [0.865, 1] } }
+              ] } }
+          ]
+        },
+        {
+          "id": "stars",
+          "motion": "twinkle",
+          "scale": { "by": "width", "ref": 1000, "min": 0.7, "max": 1 },
+          "when": { "dark": true },
+          "items": [
+            { "kind": "scatter", "count": 16, "seed": 40, "region": { "rect": ["38%", "9%", "98%", "31%"] },
+              "item": { "kind": "use", "symbol": "star4", "scale": { "rand": [1.6, 4.6] }, "alpha": { "twinkle": [0.25, 0.85] } } }
+          ]
+        },
+        {
+          "id": "snowfall",
+          "motion": "frames",
+          "scale": { "by": "width", "ref": 1000, "min": 0.7, "max": 1 },
+          "items": [
+            { "kind": "group", "id": "baubles", "when": { "platform": "desktop" }, "items": [
+              { "kind": "group", "at": ["37% + 6", 9], "rotate": { "swing": { "deg": 4, "period": 4.83, "phase": 0 } }, "items": [
+                { "kind": "line", "to": [0, 21.5], "width": 1, "cap": "round", "color": "#d6b25a@0.9" },
+                { "kind": "use", "symbol": "bauble", "at": [0, 21.5], "scale": 0.65, "params": { "color": "#2f8f5b" } } ] },
+              { "kind": "group", "at": ["53%", 9], "rotate": { "swing": { "deg": 4, "period": 4.83, "phase": 1.3 } }, "items": [
+                { "kind": "line", "to": [0, 30], "width": 1, "cap": "round", "color": "#d6b25a@0.9" },
+                { "kind": "use", "symbol": "bauble", "at": [0, 30], "scale": 0.9, "params": { "color": "#d8322b" } } ] },
+              { "kind": "group", "at": ["69%", 9], "rotate": { "swing": { "deg": 4, "period": 4.83, "phase": 2.6 } }, "items": [
+                { "kind": "line", "to": [0, 37], "width": 1, "cap": "round", "color": "#d6b25a@0.9" },
+                { "kind": "use", "symbol": "bauble", "at": [0, 37], "scale": 0.8, "params": { "color": "#d9a83a" } } ] },
+              { "kind": "group", "at": ["82% - 6", 9], "rotate": { "swing": { "deg": 4, "period": 4.83, "phase": 3.9 } }, "items": [
+                { "kind": "line", "to": [0, 24], "width": 1, "cap": "round", "color": "#d6b25a@0.9" },
+                { "kind": "use", "symbol": "bauble", "at": [0, 24], "scale": 0.7, "params": { "color": "#3d7fd6" } } ] }
+            ] },
+            { "kind": "particles", "density": 4200,
+              "shapes": ["dot", "star6"], "starAbove": 0.93,
+              "size": [0.8, 2.7], "speed": [10, 44], "sway": [6, 16], "fall": "down", "spin": 0.3,
+              "color": { "light": "#7f9fb8", "dark": "#ffffff" },
+              "alpha": { "light": [0.21, 0.6], "dark": [0.28, 0.8] },
+              "fps": 20 }
+          ]
+        }
+      ]
+    },
+
+    "map": {
+      "minSize": [520, 320],
+      "layers": [
+        {
+          "id": "horizon",
+          "motion": "static",
+          "items": [
+            { "kind": "ridge", "edge": "bottom", "points": [[0.19, 40], [0.42, 20], [0.78, 34], [1, 48]], "fill": { "light": "#e8ddc6", "dark": "#173528" } },
+            { "kind": "ridge", "edge": "bottom", "points": [[0.22, 18], [0.5, 8], [0.86, 18], [1, 12]], "fill": { "light": "$snow", "dark": "$snow@0.2" } },
+            { "kind": "use", "symbol": "pine", "at": ["51%", "100% - 5.03"], "scale": 0.3,  "alpha": 0.7 },
+            { "kind": "use", "symbol": "pine", "at": ["55%", "100% - 8.64"], "scale": 0.22, "alpha": 0.6 },
+            { "kind": "use", "symbol": "pine", "at": ["83%", "100% - 5.07"], "scale": 0.4,  "alpha": 0.75 },
+            { "kind": "use", "symbol": "pine", "at": ["87%", "100% - 8.73"], "scale": 0.28, "alpha": 0.65 },
+            { "kind": "use", "symbol": "pine", "at": ["11%", "100% - 7.03"], "scale": 0.24, "alpha": 0.5 },
+            { "kind": "use", "symbol": "tree", "at": ["71%", "100% - 4"] },
+            { "kind": "text", "at": ["30%", "100% - 30"], "maxWidth": 220,
+              "text": { "en": "Merry Christmas" }, "face": "didot", "size": 17, "italic": true,
+              "color": { "light": "#c08f22@0.75", "dark": "#f4c95d@0.55" } }
+          ]
+        },
+        {
+          "id": "tree-lights",
+          "motion": "twinkle",
+          "items": [
+            { "kind": "use", "symbol": "tree-lights", "at": ["71%", "100% - 4"] }
+          ]
+        }
+      ]
+    }
+  },
+
+  "adorn": {
+    "room": 8,
+    "tab-track": [
+      { "kind": "drift", "depth": 5, "lumps": 22, "icicles": [1, 2], "fill": "$snow", "shade": "$shade" }
+    ],
+    "status-pill": [
+      { "kind": "drift", "depth": 5, "lumps": 22, "icicles": [1, 2], "fill": "$snow", "shade": "$shade" }
+    ],
+    "round-button": [
+      { "kind": "drift", "depth": 5, "lumps": 22, "icicles": [1, 2], "fill": "$snow", "shade": "$shade" }
+    ],
+    "primary-button": [
+      { "kind": "group", "id": "ribbon", "clip": "self", "items": [
+        { "kind": "rect", "at": ["100% - 10.5", 0], "size": [5, "100%"],
+          "fill": { "linear": { "angle": 90, "stops": [["#c9952c", 0], ["#f7dc86", 0.5], ["#c9952c", 1]] } } }
+      ] },
+      { "kind": "use", "id": "bow", "symbol": "loops", "at": ["100% - 8", 1], "scale": 0.5, "params": { "color": "#f4c95d", "knot": "#c9952c" } }
+    ],
+    "tab-bar": [
+      { "kind": "group", "at": [0, "-100% + 5"], "items": [
+        { "kind": "ridge", "edge": "bottom", "seed": 300, "depth": [6, 16], "ease": "quad", "bumps": 14, "rough": [3, 4], "lift": 2, "fill": "$shade" },
+        { "kind": "ridge", "edge": "bottom", "seed": 300, "depth": [6, 16], "ease": "quad", "bumps": 14, "rough": [3, 4], "fill": "$snow" }
+      ] }
+    ]
+  }
+}

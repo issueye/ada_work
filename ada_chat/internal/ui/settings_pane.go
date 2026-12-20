@@ -180,7 +180,7 @@ func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
 			c.Invalidate()
 			return
 		}
-		u.settingsPageOpen = false
+		u.finishSettingsExit()
 		c.Invalidate()
 		return
 	}
@@ -204,7 +204,7 @@ func (u *UI) settingsLeaveDialog(c *mui.Context) {
 	})
 	if ok {
 		u.discardSettingsDraft(c)
-		u.settingsPageOpen = false
+		u.finishSettingsExit()
 	}
 }
 
@@ -236,7 +236,7 @@ func (u *UI) settingsCategories(f *form.Form[app.Prefs]) []components.SettingsCa
 		},
 		{
 			ID: "appearance-input", Title: "外观与输入", Section: "常用", Icon: lucide.Palette(),
-			Description: "深浅色、主色调与发送方式", Groups: u.settingsInputGroups(f),
+			Description: "深浅色、主色调、界面皮肤与发送方式", Groups: u.settingsInputGroups(f),
 		},
 		{
 			ID: "skill-audit", Title: "技能自检", Section: "高级", Icon: lucide.ShieldCheck(),
@@ -292,6 +292,13 @@ func (u *UI) generalPane(c *mui.Context, tk *theme.Tokens) {
 	root := mui.Column(c).Grow(1).Basis(0).FillWidth().MinWidth(0).MinHeight(0).
 		Background(tk.BgContainer)
 	root.Children(func() {
+		// 宽屏面板居中限宽时，左侧留白并不是无归属的空白条：把原生 Settings
+		// 导航的 3.5% 墨色叠层延伸到窗口左缘，与面板内导航拼成同一块连续
+		// 暖色侧栏；右侧留白与面板右栏 Surface 同色，天然融为内容底。
+		if margin := (float32(width) - settingsContentMax) / 2; margin > 0 {
+			mui.Box(c).Absolute().Top(0).Left(0).Bottom(0).Width(margin).
+				Background(theme.Mix(tk.BgContainer, tk.Text, 0.035))
+		}
 		panel := form.View(c, f, form.Props[app.Prefs]{
 			Variant: form.Borderless, Layout: form.Vertical, Gap: 0,
 		}, func() {
@@ -569,12 +576,20 @@ func (u *UI) settingsInputGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			Keywords: []string{"外观", "深浅色", "跟随系统", "浅色", "深色", "主题色", "明暗"},
 			Stacked:  true,
 			Build: func(c *mui.Context) {
+				tk := theme.TokensOf(c)
 				settingsFieldControl(c, f, "theme", f.Values.Theme, func() {
 					idx := themeSegmentIndex(f.Values.Theme)
 					tabs := components.Tabs(c, &idx, components.TabsSegmented, "跟随系统", "浅色", "深色")
 					tabs.List.Label("深浅色")
 					if tabs.List.Changed() || idx != themeSegmentIndex(f.Values.Theme) {
 						f.Values.Theme = themeSegmentValue(idx)
+					}
+					if fixed := design.SkinFixedMode(f.Values.Skin); fixed != "" {
+						note := "当前皮肤固定为浅色外观；切回默认皮肤或双色皮肤后此选项生效。"
+						if fixed == "dark" {
+							note = "当前皮肤固定为暗色外观；切回默认皮肤或双色皮肤后此选项生效。"
+						}
+						mui.Text(c, note).FontSize(fontCaption).TextColor(tk.TextTertiary)
 					}
 				})
 			},
@@ -586,7 +601,25 @@ func (u *UI) settingsInputGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			Build: func(c *mui.Context) {
 				tk := theme.TokensOf(c)
 				settingsFieldControl(c, f, "accent", f.Values.Accent, func() {
+					if design.NormalizeSkin(f.Values.Skin) != "onevra" {
+						info, _ := design.SkinInfoOf(f.Values.Skin)
+						mui.Text(c, "当前使用「"+info.Name+"」自带的强调色；皮肤决定配色时主色调仅在切回默认皮肤后生效。").
+							FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
+						return
+					}
 					u.accentPicker(c, tk, f)
+				})
+			},
+		},
+		{
+			ID: "skin", Title: "界面皮肤",
+			Description: "整套配色、字体气质与圆角；默认保留 Onevra 暖白与主色调，其它皮肤来自 Bowel 的声明式皮肤包",
+			Keywords:    []string{"皮肤", "皮肤包", "skin", "外观", "主题", "Onevra", "Bowel", "荧光屏", "蓝图", "樱", "极光"},
+			Stacked:     true,
+			Build: func(c *mui.Context) {
+				tk := theme.TokensOf(c)
+				settingsFieldControl(c, f, "skin", f.Values.Skin, func() {
+					u.skinPicker(c, tk, f)
 				})
 			},
 		},

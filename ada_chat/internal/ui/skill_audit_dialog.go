@@ -46,7 +46,7 @@ func (u *UI) skillAuditBody(c *mui.Context, tk *theme.Tokens) {
 	mui.Scroll(c).MaxHeight(560).Children(func() {
 		mui.Column(c).Gap(space2XL).Children(func() {
 			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-				mui.Icon(c, lucide.ShieldCheck()).FontSize(15).TextColor(tk.Primary)
+				mui.Icon(c, lucide.ShieldCheck()).FontSize(15).TextColor(tk.PrimaryText)
 				mui.Column(c).Gap(spaceXS).Grow(1).MinWidth(0).Children(func() {
 					mui.Text(c, "盘点回顾生成的技能,按安全边界处理重复与过期。").
 						FontSize(12).TextColor(tk.Text)
@@ -164,7 +164,7 @@ func (u *UI) skillAuditFindings(c *mui.Context, tk *theme.Tokens, report app.Ski
 					mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 						mui.Text(c, skillAuditKindLabel(f.Kind)).FontSize(12).TextColor(tk.Text)
 						if f.Auto {
-							mui.Text(c, "可自动处理").FontSize(fontCaption).TextColor(tk.Primary)
+							mui.Text(c, "可自动处理").FontSize(fontCaption).TextColor(tk.PrimaryText)
 						}
 					})
 					mui.Text(c, strings.Join(f.IDs, "、")).FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
@@ -426,7 +426,7 @@ func skillAuditKindIcon(kind string) *mui.SVG {
 func skillAuditKindColor(tk *theme.Tokens, kind string) mui.Color {
 	switch kind {
 	case app.SkillAuditExactDuplicate, app.SkillAuditNearDuplicate:
-		return tk.Primary
+		return tk.PrimaryText
 	case app.SkillAuditStale:
 		return tk.Warning
 	case app.SkillAuditEdited, app.SkillAuditInvalid:

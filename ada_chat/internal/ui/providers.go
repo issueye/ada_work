@@ -299,7 +299,7 @@ func (u *UI) providerInfoPane(c *mui.Context, tk *theme.Tokens, p *app.Provider)
 		})
 		settingsFieldRow(c, "类型", "跟随 preset 时由 agent.preset.json 决定；Replay 使用 preset 里的离线脚本，不会访问网络。", false, func() {
 			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-				mui.Icon(c, providerKindIcon(p.Kind)).FontSize(15).TextColor(tk.Primary).Shrink(0)
+				mui.Icon(c, providerKindIcon(p.Kind)).FontSize(15).TextColor(tk.PrimaryText).Shrink(0)
 				mui.Text(c, providerKindLabel(p.Kind)).FontSize(fontLabel).FontWeight(500).TextColor(tk.Text).Wrap()
 			})
 		})
@@ -404,7 +404,7 @@ func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provide
 					}
 					star := kit.ActionIcon(c, lucide.Star(), action.ActionIconProps{Size: theme.Small, Title: starLabel, Active: currentModel})
 					if currentModel {
-						star.TextColor(tk.Primary)
+						star.TextColor(tk.PrimaryText)
 					}
 					if star.Clicked() {
 						selectID = m.ID

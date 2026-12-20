@@ -1,0 +1,477 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "minApp": "0.5.7",
+  "author": "Bruce-in-CN",
+  "license": "MIT",
+  "id": "calculator",
+  "names": {
+    "zh": "计算器",
+    "en": "Calculator",
+    "zh-Hant": "計算機",
+    "ja": "電卓"
+  },
+  "notes": {
+    "zh": "米白机身、深棕圆键、一颗黄色等号键",
+    "en": "Warm white body, dark brown round keys and one yellow equals key",
+    "zh-Hant": "米白機身、深棕圓鍵、一顆黃色等號鍵",
+    "ja": "ウォームホワイトのボディ、こげ茶の丸いキー、黄色のイコールキー"
+  },
+  "tags": [
+    "minimal",
+    "warm",
+    "flat",
+    "light"
+  ],
+  "accent": "#F2B200",
+  "look": {
+    "font": "sans",
+    "display": "sans",
+    "label": null,
+    "caps": false,
+    "round": 1.6,
+    "pick": "bracket",
+    "tags": "",
+    "marker": ""
+  },
+  "colors": {
+    "keyB": {
+      "light": "#3A2F28",
+      "dark": "#4A3D34"
+    },
+    "keyL": {
+      "light": "#9C968C",
+      "dark": "#8A847A"
+    },
+    "keyY": "#F2B200",
+    "keyG": "#4E8B3A",
+    "green": "#4E8B3A",
+    "knob": {
+      "light": "#FAF9F6",
+      "dark": "#D9D5CC"
+    },
+    "knobRing": {
+      "light": "#1E1E1C@0.12",
+      "dark": "#000000@0.25"
+    }
+  },
+  "light": {
+    "paper": "#ECEAE4",
+    "paper2": "#E3E0D9",
+    "card": "#F2F0EB",
+    "sheet": "#FAF9F6",
+    "ink": "#1E1D1B",
+    "ink2": "#45433E",
+    "mute": "#6E6B64",
+    "faint": "#BDB9B0",
+    "hair": "#1E1D1B@0.12",
+    "hair2": "#1E1D1B@0.06",
+    "hover": "#1E1D1B@0.045",
+    "signal": "#B8361E",
+    "good": "#3F7530",
+    "warn": "#8A6400",
+    "route": {
+      "default": "#3A2F28",
+      "ai": "#3F7530",
+      "media": "#A57A00",
+      "dev": "#B8541E",
+      "direct": "#827E77"
+    },
+    "glow": null
+  },
+  "dark": {
+    "paper": "#23211F",
+    "paper2": "#1C1A18",
+    "card": "#292724",
+    "sheet": "#312E2B",
+    "ink": "#F2EFE8",
+    "ink2": "#D0CCC3",
+    "mute": "#9A958C",
+    "faint": "#46423D",
+    "hair": "#F2EFE8@0.12",
+    "hair2": "#F2EFE8@0.06",
+    "hover": "#F2EFE8@0.05",
+    "signal": "#FF7A5E",
+    "good": "#8CCB74",
+    "warn": "#F2C14A",
+    "route": {
+      "default": "#E8E2D6",
+      "ai": "#8CCB74",
+      "media": "#F2C14A",
+      "dev": "#F08A55",
+      "direct": "#8A857C"
+    },
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": []
+    },
+    "card": {
+      "layers": [
+        {
+          "id": "card-keys",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "group",
+              "at": [
+                "60%",
+                "30%"
+              ],
+              "items": [
+                {
+                  "kind": "circle",
+                  "at": [
+                    0,
+                    0
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyG"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    22,
+                    0
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyB"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    44,
+                    0
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyB"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    66,
+                    0
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyB"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    0,
+                    22
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyL"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    22,
+                    22
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyB"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    44,
+                    22
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyB"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    66,
+                    22
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyB"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    0,
+                    44
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyL"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    22,
+                    44
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyB"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    44,
+                    44
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyB"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    66,
+                    44
+                  ],
+                  "r": 8.5,
+                  "fill": "$keyY"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "map": {
+      "layers": []
+    }
+  },
+  "adorn": {
+    "cell": [
+      {
+        "kind": "group",
+        "id": "keys",
+        "when": {
+          "cell": "hero",
+          "minWidth": 420,
+          "minHeight": 180
+        },
+        "at": [
+          "100% - 100",
+          "50% - 18"
+        ],
+        "items": [
+          {
+            "kind": "circle",
+            "at": [
+              0,
+              0
+            ],
+            "r": 8.5,
+            "fill": "$keyG"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              22,
+              0
+            ],
+            "r": 8.5,
+            "fill": "$keyB"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              44,
+              0
+            ],
+            "r": 8.5,
+            "fill": "$keyB"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              66,
+              0
+            ],
+            "r": 8.5,
+            "fill": "$keyB"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              0,
+              22
+            ],
+            "r": 8.5,
+            "fill": "$keyL"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              22,
+              22
+            ],
+            "r": 8.5,
+            "fill": "$keyB"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              44,
+              22
+            ],
+            "r": 8.5,
+            "fill": "$keyB"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              66,
+              22
+            ],
+            "r": 8.5,
+            "fill": "$keyB"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              0,
+              44
+            ],
+            "r": 8.5,
+            "fill": "$keyL"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              22,
+              44
+            ],
+            "r": 8.5,
+            "fill": "$keyB"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              44,
+              44
+            ],
+            "r": 8.5,
+            "fill": "$keyB"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              66,
+              44
+            ],
+            "r": 8.5,
+            "fill": "$keyY"
+          }
+        ]
+      }
+    ],
+    "button": [
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$sheet",
+        "stroke": "$hair",
+        "width": 1,
+        "when": {
+          "on": false
+        }
+      },
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$accent",
+        "when": {
+          "on": true
+        }
+      }
+    ],
+    "picked": [
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 8,
+        "fill": "$sheet"
+      },
+      {
+        "kind": "circle",
+        "at": [
+          "50%",
+          "100% - 5"
+        ],
+        "r": 2,
+        "fill": "$green"
+      }
+    ],
+    "exit": [
+      {
+        "kind": "rect",
+        "size": [
+          1,
+          1
+        ],
+        "fill": "#00000000"
+      }
+    ],
+    "switch-track": [
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$paper2",
+        "stroke": "$hair",
+        "width": 1,
+        "when": {
+          "on": false
+        }
+      },
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$green",
+        "when": {
+          "on": true
+        }
+      }
+    ],
+    "switch-knob": [
+      {
+        "kind": "circle",
+        "at": [
+          "50%",
+          "50%"
+        ],
+        "r": "50% - 2.5",
+        "fill": "$knob",
+        "stroke": "$knobRing",
+        "width": 1
+      },
+      {
+        "kind": "circle",
+        "at": [
+          "50%",
+          "50%"
+        ],
+        "r": "50% - 7",
+        "stroke": "$knobRing",
+        "width": 1
+      }
+    ]
+  }
+}

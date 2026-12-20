@@ -32,6 +32,16 @@ type UI struct {
 	// win is the window this view draws in. On Windows the title bar is
 	// frameless and its minimize/maximize/close controls call back into it.
 	win *mygo.Window
+	// standaloneSettings 表示这是一个专属「设置」窗口：Root 只画标题栏、
+	// 设置面板和反馈层，不画工作区侧栏/对话；由 NewSettingsWindow 创建。
+	standaloneSettings bool
+	// settingsWindowHooks 由桌面宿主注入：保存成功时刷新主窗口提示/重绘。
+	// 为 nil 时沿用旧的内嵌整页行为（测试与无独立窗口环境）。
+	openSettingsWindow func()
+	settingsApplied    func()
+	// settingsSavedPending 只在主视图使用：独立设置窗口保存成功后由回调置位，
+	// 下一帧在主窗口顶部显示一次保存成功提示。
+	settingsSavedPending bool
 
 	sidebarWidth float32
 	sidebarOpen  bool
@@ -383,6 +393,14 @@ func (u *UI) SetPlugins(h *plugins.Host) { u.Plugins = h }
 func (u *UI) Root(c *mui.Context) {
 	u.applyTheme(c)
 	tk := theme.TokensOf(c)
+	if u.standaloneSettings {
+		u.settingsWindowRoot(c, tk)
+		return
+	}
+	if u.settingsSavedPending {
+		u.settingsSavedPending = false
+		feedback.ShowToast(c, feedback.ToastProps{Title: "设置已保存", Type: feedback.ToastSuccess})
+	}
 	u.handleShortcuts(c)
 	// 插件:发布只读快照(服务线程不直接读 App)、外观切换时下发主题,
 	// 并把队首提问推给提问表单(内置弹窗已交给插件)。
@@ -507,12 +525,19 @@ func (u *UI) resetListIfSwitched() {
 
 // applyTheme 按偏好的明暗模式切换主题;偏好为空时跟随系统。
 func (u *UI) applyTheme(c *mui.Context) {
+	cfg := design.ConfigForSkin(u.App.Prefs.Accent, u.App.Prefs.Skin)
+	// 单色皮肤包（只提供 light 或 dark 调色板）像 Bowel 一样固定外观；
+	// 双色包与默认 Onevra 继续跟随 Theme/系统。
+	if fixed := design.SkinFixedMode(u.App.Prefs.Skin); fixed != "" {
+		c.SetTheme(cfg.Theme(fixed == "dark"))
+		return
+	}
 	switch u.App.Prefs.Theme {
 	case "light":
-		c.SetTheme(design.ConfigFor(u.App.Prefs.Accent).Theme(false))
+		c.SetTheme(cfg.Theme(false))
 	case "dark":
-		c.SetTheme(design.ConfigFor(u.App.Prefs.Accent).Theme(true))
+		c.SetTheme(cfg.Theme(true))
 	default:
-		design.ConfigFor(u.App.Prefs.Accent).Apply(c)
+		cfg.Apply(c)
 	}
 }

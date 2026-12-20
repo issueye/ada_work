@@ -1,0 +1,435 @@
+{
+  "format": 1,
+  "id": "gundam",
+  "version": "1.0.0",
+  "minApp": "0.5.7",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "高达", "en": "Gundam", "ja": "ガンダム", "zh-Hant": "鋼彈"},
+  "notes": {
+    "zh": "干净的白色装甲、细刻线与小警示字，蓝、红、黄只点在边角",
+    "en": "Clean white armor, fine panel lines and small stencils, with touches of blue, red and yellow",
+    "ja": "すっきりした白い装甲に細いパネルラインと小さなコーション。青・赤・黄は差し色だけ",
+    "zh-Hant": "乾淨的白色裝甲、細刻線與小警示字，藍、紅、黃只點在邊角"
+  },
+  "tags": ["mecha", "technical", "quiet"],
+  "accent": "#2B57B5",
+  "look": {"font": "sans", "display": "din", "label": "din", "round": 0.25, "caps": true, "pick": "bracket", "tags": "outline", "marker": ""},
+  "colors": {
+    "tone": {"light": "#28384c@0.035", "dark": "#a9bdea@0.035"},
+    "fine": {"light": "#28384c@0.1", "dark": "#a9bdea@0.085"},
+    "rivet": {"light": "#28384c@0.32", "dark": "#a9bdea@0.3"},
+    "seam": {"light": "#28384c@0.2", "dark": "#a9bdea@0.17"},
+    "edge": {"light": "#28384c@0.28", "dark": "#a9bdea@0.26"},
+    "blue": {"light": "#2b57b5", "dark": "#5b8bea"},
+    "red": {"light": "#d23b3b", "dark": "#f0625f"},
+    "yellow": {"light": "#f0b422", "dark": "#f5c344"},
+    "beam": {"light": "#f06aa6", "dark": "#ff86bb"},
+    "decal": {"light": "#5b6879@0.8", "dark": "#93a1ba@0.75"},
+    "sight": {"light": "#28384c@0.3", "dark": "#a9bdea@0.3"}
+  },
+  "light": {
+    "paper": "#f5f6f8",
+    "paper2": "#eceef2",
+    "card": "#ffffff",
+    "sheet": "#fcfcfd",
+    "ink": "#161c26",
+    "ink2": "#3c4757",
+    "mute": "#6b7686",
+    "faint": "#bcc4ce",
+    "hair": "#28384c@0.15",
+    "hair2": "#28384c@0.07",
+    "hover": "#28384c@0.04",
+    "signal": "#cc3a12",
+    "good": "#1b7a55",
+    "warn": "#8f6200",
+    "route": {"default": "#4a586c", "ai": "#a67400", "media": "#2b57b5", "dev": "#d23b3b", "direct": "#7f8a99"},
+    "glow": null
+  },
+  "dark": {
+    "paper": "#101319",
+    "paper2": "#161a22",
+    "card": "#1b202a",
+    "sheet": "#181c25",
+    "ink": "#eef1f6",
+    "ink2": "#c3cad6",
+    "mute": "#8791a2",
+    "faint": "#414a5a",
+    "hair": "#a9bdea@0.14",
+    "hair2": "#a9bdea@0.07",
+    "hover": "#a9bdea@0.045",
+    "signal": "#ff7d52",
+    "good": "#6fd9a8",
+    "warn": "#f5c344",
+    "route": {"default": "#dfe5ee", "ai": "#f5c344", "media": "#6b98f0", "dev": "#f0625f", "direct": "#7a8496"},
+    "glow": null
+  },
+  "symbols": {"rivet": {"items": [{"kind": "circle", "r": 1.9, "stroke": "$rivet", "width": 0.8}, {"kind": "circle", "r": 0.5, "fill": "$rivet"}]}},
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "brow",
+          "motion": "static",
+          "when": {"minWidth": 900, "platform": "desktop"},
+          "items": [
+            {"kind": "path", "at": ["50%", 0], "d": "M-84 0L-74 7H-22L-16 12H16L22 7H74L84 0", "stroke": "$seam", "width": 1},
+            {"kind": "path", "at": ["50%", 0], "d": "M-77 0L-72 3.5H72L77 0", "stroke": "$fine", "width": 1},
+            {"kind": "path", "at": ["50%", 0], "d": "M-5 0H5L3 5H-3Z", "fill": "$red"},
+            {"kind": "path", "at": ["50%", 0], "d": "M9 0H30L28 2H8ZM-9 0H-30L-28 2H-8Z", "fill": "$yellow"}
+          ]
+        }
+      ]
+    },
+    "card": {
+      "layers": [
+        {
+          "id": "sample",
+          "motion": "static",
+          "items": [
+            {"kind": "path", "at": ["100%", "100%"], "d": "M0 -46H-30L-44 -32V-16L-60 0", "stroke": "$seam", "width": 1},
+            {"kind": "path", "at": ["100%", "100%"], "d": "M0 -42H-28L-40 -30V-14L-54 0", "stroke": "$fine", "width": 1},
+            {"kind": "path", "at": ["100% - 20", "100% - 16"], "d": "M3 0L16 -9L14 -5L5 3ZM-3 0L-16 -9L-14 -5L-5 3Z", "fill": "$yellow"},
+            {"kind": "path", "at": ["100% - 20", "100% - 16"], "d": "M-2 -3H2L2.5 1L0 4L-2.5 1Z", "fill": "$red"},
+            {"kind": "path", "at": ["100%", 0], "d": "M0 0V12L-12 0Z", "fill": "$blue"}
+          ]
+        }
+      ]
+    }
+  },
+  "adorn": {
+    "cell": [
+      {
+        "kind": "group",
+        "when": {"cell": "hero", "minWidth": 440, "minHeight": 230, "on": false},
+        "items": [
+          {"kind": "path", "at": ["100%", "100%"], "d": "M0 -124H-58L-78 -104V-40L-118 0H0Z", "fill": "$tone"},
+          {"kind": "path", "at": ["100%", "100%"], "d": "M0 -124H-58L-78 -104V-40L-118 0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": ["100%", "100%"], "d": "M0 -119H-56L-73 -102V-38L-111 0", "stroke": "$fine", "width": 1},
+          {"kind": "path", "at": ["100% - 48", "100% - 36"], "d": "M0 0H30L28 1.5H-2ZM0 6H30L28 7.5H-2ZM0 12H30L28 13.5H-2Z", "fill": "$yellow"},
+          {
+            "kind": "text",
+            "at": ["100% - 62", "100% - 110"],
+            "text": {"zh": "BWL-01", "en": "BWL-01"},
+            "face": "din",
+            "size": 7.5,
+            "weight": 500,
+            "color": "$decal"
+          },
+          {"kind": "path", "at": ["100% - 62", "100% - 96"], "d": "M0 0H44M0 4H28M0 8H36", "stroke": "$fine", "width": 1},
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 10", "100% - 110"]},
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 10", "100% - 10"]},
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 88", "100% - 10"]}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "hero", "minWidth": 300, "minHeight": 170, "on": false},
+        "items": [
+          {"kind": "path", "at": ["100%", 0], "d": "M0 0V22L-22 0Z", "fill": "$blue"},
+          {"kind": "path", "at": ["100%", 0], "d": "M-30 0L0 30", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": ["100%", 0], "d": "M-35 0L0 35", "stroke": "$fine", "width": 1}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "hero", "minWidth": 300, "minHeight": 230, "on": false},
+        "items": [
+          {"kind": "path", "at": [0, "52%"], "d": "M0 0H6M0 8H3M0 16H3M0 24H3M0 32H6", "stroke": "$seam", "width": 1},
+          {"kind": "rect", "at": [0, "52% + 12"], "size": [2, 8], "fill": "$red"}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "mode", "minWidth": 300, "minHeight": 140, "on": false},
+        "items": [
+          {"kind": "path", "at": ["100%", 0], "d": "M-118 0V30L-96 52H0V0Z", "fill": "$tone"},
+          {"kind": "path", "at": ["100%", 0], "d": "M-118 0V30L-96 52H0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": ["100%", 0], "d": "M-113 0V28L-94 47H0", "stroke": "$fine", "width": 1},
+          {"kind": "path", "at": ["100% - 50", 34], "d": "M3 0L30 -17L26 -10L6 4ZM-3 0L-30 -17L-26 -10L-6 4Z", "fill": "$yellow"},
+          {"kind": "path", "at": ["100% - 50", 34], "d": "M-2.5 -5H2.5L3.5 1L0 6L-3.5 1Z", "fill": "$red"},
+          {"kind": "path", "at": ["100% - 50", 34], "d": "M5.5 5.5L22 -3M-5.5 5.5L-22 -3", "stroke": "$seam", "width": 1},
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 108", 9]},
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 9", 9]}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "mode", "minWidth": 440, "minHeight": 190, "on": false},
+        "items": [
+          {"kind": "path", "at": [0, "100%"], "d": "M0 -38H74L112 0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": [0, "100%"], "d": "M0 -33H72L105 0", "stroke": "$fine", "width": 1},
+          {
+            "kind": "text",
+            "at": [24, "100% - 22"],
+            "text": {"zh": "B-02", "en": "B-02"},
+            "face": "din",
+            "size": 7.5,
+            "weight": 500,
+            "color": "$decal"
+          },
+          {"kind": "path", "at": [52, "100% - 20"], "d": "M4 0H7L3 5H0ZM10 0H13L9 5H6ZM16 0H19L15 5H12Z", "fill": "$seam"},
+          {"kind": "path", "at": ["100%", "100%"], "d": "M0 -60L-14 -46V-18L-32 0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": ["100% - 86", "100% - 26"], "d": "M0 0H34L32 1.5H-2ZM0 5H34L32 6.5H-2ZM0 10H34L32 11.5H-2Z", "fill": "$seam"},
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 7", "100% - 10"]}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "takeover", "minWidth": 380, "minHeight": 195, "on": false},
+        "items": [
+          {"kind": "path", "at": ["100%", "100%"], "d": "M-112 0V-18L-96 -34H0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": ["100%", "100%"], "d": "M-107 0V-16L-94 -29H0", "stroke": "$fine", "width": 1},
+          {"kind": "path", "at": ["100% - 16", "100% - 11"], "d": "M0 0L-5 -8L-10 0Z", "stroke": "$red", "width": 1},
+          {
+            "kind": "text",
+            "at": ["100% - 92", "100% - 20"],
+            "text": {"zh": "NO STEP", "en": "NO STEP"},
+            "face": "din",
+            "size": 7.5,
+            "weight": 500,
+            "color": "$decal"
+          },
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 44", "100% - 15"]}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "takeover", "minWidth": 340, "minHeight": 190, "on": false},
+        "items": [
+          {"kind": "path", "at": [0, 0], "d": "M0 52H8V86H0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": [3.5, 58], "d": "M0 0V22", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": [0, "100% - 60"], "d": "M0 0H8V-34H0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": [3.5, "100% - 66"], "d": "M0 0V-22", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": ["100%", "50%"], "d": "M0 -8L-5 -3V3L0 8Z", "fill": "$blue"}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "groups", "minWidth": 240, "minHeight": 140, "on": false},
+        "items": [
+          {"kind": "path", "at": ["100%", 0], "d": "M0 0V14L-14 0Z", "fill": "$red"},
+          {"kind": "path", "at": ["100%", 0], "d": "M-21 0L0 21", "stroke": "$seam", "width": 1}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "groups", "minWidth": 340, "minHeight": 195, "on": false},
+        "items": [
+          {"kind": "path", "at": [0, "100%"], "d": "M0 -34H56L90 0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": [0, "100%"], "d": "M0 -29H54L83 0", "stroke": "$fine", "width": 1},
+          {
+            "kind": "text",
+            "at": [24, "100% - 19"],
+            "text": {"zh": "D-04", "en": "D-04"},
+            "face": "din",
+            "size": 7.5,
+            "weight": 500,
+            "color": "$decal"
+          },
+          {"kind": "path", "at": ["100%", "100%"], "d": "M0 -34H-86L-120 0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": ["100%", "100%"], "d": "M0 -29H-84L-113 0", "stroke": "$fine", "width": 1},
+          {"kind": "path", "at": ["100% - 40", "100% - 14"], "d": "M0 -8L1.6 -1.6L10 0L1.6 1.6L0 8L-1.6 1.6L-10 0L-1.6 -1.6Z", "fill": "$yellow"},
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 10", "100% - 14"]},
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 74", "100% - 14"]},
+          {"kind": "path", "at": ["50%", "100% - 12"], "d": "M-52 0H52M-52 -3V3M52 -3V3M-26 -2V2M0 -3V3M26 -2V2", "stroke": "$fine", "width": 1}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "traffic", "minWidth": 440, "minHeight": 170, "on": false},
+        "items": [
+          {"kind": "rect", "at": ["100% - 170", -1], "size": [170, 4], "fill": "$beam@0.16"},
+          {"kind": "rect", "at": ["100% - 168", 0], "size": [168, 1.5], "fill": "$beam"},
+          {"kind": "rect", "at": ["100% - 186", 0], "size": [10, 3], "fill": "$ink"},
+          {"kind": "rect", "at": ["100% - 174", 0], "size": [4, 3], "fill": "$yellow"},
+          {
+            "kind": "text",
+            "at": ["100% - 168", 10],
+            "text": {"zh": "BEAM", "en": "BEAM"},
+            "face": "din",
+            "size": 7.5,
+            "weight": 500,
+            "color": "$decal"
+          },
+          {"kind": "path", "at": ["100% - 140", 15], "d": "M0 0H60L70 10H140", "stroke": "$fine", "width": 1},
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 10", 13]}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "traffic", "minWidth": 440, "minHeight": 190, "on": false},
+        "items": [
+          {"kind": "path", "at": [0, 0], "d": "M112 0L122 10H190L200 0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": [0, "58%"], "d": "M0 0L5 5V29L0 34Z", "fill": "$blue"},
+          {"kind": "path", "at": [0, "100%"], "d": "M0 -20L20 0", "stroke": "$seam", "width": 1}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "apps", "minWidth": 340, "minHeight": 170, "on": false},
+        "items": [
+          {"kind": "path", "at": ["100%", 0], "d": "M-112 0L-94 18H-18L0 36", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": ["100%", 0], "d": "M-16 13L0 29", "stroke": "$fine", "width": 1},
+          {
+            "kind": "text",
+            "at": ["100% - 84", 4],
+            "text": {"zh": "F-06", "en": "F-06"},
+            "face": "din",
+            "size": 7.5,
+            "weight": 500,
+            "color": "$decal"
+          },
+          {"kind": "use", "symbol": "rivet", "at": ["100% - 22", 7]}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "apps", "minWidth": 340, "minHeight": 190, "on": false},
+        "items": [
+          {"kind": "path", "at": ["50%", "100%"], "d": "M-66 0L-48 -18H48L66 0Z", "fill": "$tone"},
+          {"kind": "path", "at": ["50%", "100%"], "d": "M-66 0L-48 -18H48L66 0", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": ["50%", "100%"], "d": "M-59 0L-46 -13H46L59 0", "stroke": "$fine", "width": 1},
+          {"kind": "path", "at": ["50%", "100% - 9"], "d": "M-9 -2H-5L0 3L5 -2H9L1.5 6H-1.5Z", "fill": "$yellow"},
+          {"kind": "use", "symbol": "rivet", "at": ["50% - 34", "100% - 7"]},
+          {"kind": "use", "symbol": "rivet", "at": ["50% + 34", "100% - 7"]},
+          {"kind": "path", "at": [0, "100% - 66"], "d": "M0 0L6 6V30L0 36", "stroke": "$seam", "width": 1}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "events", "minWidth": 340, "minHeight": 170, "on": false},
+        "items": [
+          {"kind": "path", "at": ["100%", 0], "d": "M-120 0L-104 16H-34L-16 34V74L0 90", "stroke": "$seam", "width": 1},
+          {"kind": "path", "at": ["100%", 0], "d": "M-32 11L-11 32V72L0 83", "stroke": "$fine", "width": 1},
+          {"kind": "path", "at": ["100% - 8", 8], "d": "M0 8V0H-8Z", "fill": "$blue"},
+          {
+            "kind": "text",
+            "at": ["100% - 94", 3],
+            "text": {"zh": "G-07", "en": "G-07"},
+            "face": "din",
+            "size": 7.5,
+            "weight": 500,
+            "color": "$decal"
+          },
+          {"kind": "path", "at": ["100% - 66", 5], "d": "M4 0H7L3 5H0ZM10 0H13L9 5H6Z", "fill": "$red"}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "events", "minWidth": 340, "minHeight": 190, "on": false},
+        "items": [
+          {"kind": "path", "at": [0, "100%"], "d": "M0 -58L6 -52V-20L0 -14", "stroke": "$seam", "width": 1},
+          {"kind": "rect", "at": [0, "100% - 46"], "size": [2, 20], "fill": "$red"}
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "map", "minWidth": 500, "on": false},
+        "items": [
+          {"kind": "path", "at": ["100% - 14", "50%"], "d": "M0 -50L0 50", "stroke": "$sight", "width": 5, "dash": [1, 9], "cap": "butt"},
+          {"kind": "path", "at": ["100% - 20", "50%"], "d": "M0 0L-6 -3.5L-6 3.5Z", "fill": "$yellow"},
+          {"kind": "path", "at": ["100% - 12", 62], "d": "M-16 0H0V16", "stroke": "$sight", "width": 1},
+          {"kind": "path", "at": [12, "100% - 12"], "d": "M16 0H0V-16", "stroke": "$sight", "width": 1},
+          {"kind": "path", "at": ["100% - 12", "100% - 12"], "d": "M-16 0H0V-16", "stroke": "$sight", "width": 1},
+          {
+            "kind": "path",
+            "at": ["30%", "100%"],
+            "d": "M0 0V-6M12 0V-3M24 0V-3M36 0V-3M48 0V-6M60 0V-3M72 0V-3M84 0V-3M96 0V-6",
+            "stroke": "$sight",
+            "width": 1
+          }
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {"cell": "map", "minWidth": 640, "minHeight": 280, "on": false},
+        "items": [
+          {
+            "kind": "group",
+            "at": ["74%", "70%"],
+            "items": [
+              {"kind": "circle", "r": 44, "stroke": "$fine", "width": 1},
+              {"kind": "circle", "r": 30, "stroke": "$sight", "width": 1},
+              {"kind": "path", "at": [0, 0], "d": "M-52 0H-38M38 0H52M0 -52V-38M0 38V52M-4 0H4M0 -4V4", "stroke": "$sight", "width": 1},
+              {"kind": "path", "at": [0, 0], "d": "M31 -31L38 -38H74", "stroke": "$sight", "width": 1}
+            ]
+          },
+          {
+            "kind": "text",
+            "at": ["74% + 40", "70% - 50"],
+            "text": {"zh": "SCAN 01", "en": "SCAN 01"},
+            "face": "din",
+            "size": 7.5,
+            "weight": 500,
+            "color": "$decal"
+          },
+          {"kind": "path", "at": ["100% - 44", "100% - 24"], "d": "M4 0H7L3 5H0ZM10 0H13L9 5H6ZM16 0H19L15 5H12Z", "fill": "$yellow"}
+        ]
+      }
+    ],
+    "button": [
+      {
+        "kind": "rect",
+        "at": [0, 0],
+        "size": ["100%", "100%"],
+        "fill": "$card",
+        "cut": [0, 0, 7, 0],
+        "stroke": "$edge",
+        "width": 1,
+        "when": {"on": false}
+      },
+      {"kind": "path", "at": ["100%", "100%"], "d": "M-12 -1L-1 -12", "stroke": "$fine", "width": 1},
+      {
+        "kind": "group",
+        "when": {"on": true},
+        "items": [
+          {"kind": "rect", "at": [0, 0], "size": ["100%", "100%"], "fill": "$accent", "cut": [0, 0, 7, 0]},
+          {"kind": "path", "at": ["100%", "100%"], "d": "M0 -5V0H-5Z", "fill": "$yellow"},
+          {"kind": "rect", "at": [0, 0], "size": [12, 1.5], "fill": "#ffffff@0.45"}
+        ]
+      }
+    ],
+    "picked": [
+      {"kind": "rect", "at": [0, 0], "size": ["100%", "100%"], "fill": {"light": "#28384c@0.07", "dark": "#a9bdea@0.11"}, "cut": [0, 7, 0, 0]},
+      {"kind": "path", "at": ["100% - 5", 0], "d": "M0 0L5 5V0Z", "fill": "$yellow"},
+      {"kind": "path", "at": [0, "100%"], "d": "M0 -7V0H7", "stroke": "$edge", "width": 1}
+    ],
+    "pill": [
+      {
+        "kind": "rect",
+        "at": [0, 0],
+        "size": ["100%", "100%"],
+        "fill": {"light": "#28384c@0.06", "dark": "#a9bdea@0.09"},
+        "cut": [0, 7, 0, 0],
+        "when": {"on": false}
+      },
+      {"kind": "rect", "at": [0, 0], "size": ["100%", "100%"], "fill": "$yellow@0.24", "cut": [0, 7, 0, 0], "when": {"on": true}},
+      {"kind": "path", "at": [0, "100%"], "d": "M0 -7V0H7", "stroke": "$edge", "width": 1}
+    ],
+    "exit": [
+      {"kind": "path", "at": [0, 0], "d": "M0 11V0H11", "stroke": "$ink", "width": 1.5},
+      {"kind": "path", "at": ["100%", "100%"], "d": "M0 -11V0H-11", "stroke": "$ink", "width": 1.5},
+      {"kind": "path", "at": ["100%", 0], "d": "M-6 0H0V6", "stroke": "$edge", "width": 1},
+      {"kind": "path", "at": [0, "100%"], "d": "M0 -6V0H6", "stroke": "$edge", "width": 1},
+      {"kind": "path", "at": ["50%", 0], "d": "M-8 0H8M0 -3V3", "stroke": "$edge", "width": 1},
+      {"kind": "path", "at": ["50%", "100%"], "d": "M-8 0H8M0 -3V3", "stroke": "$edge", "width": 1}
+    ],
+    "switch-track": [
+      {
+        "kind": "rect",
+        "at": [0, 0],
+        "size": ["100%", "100%"],
+        "fill": {"light": "#28384c@0.2", "dark": "#a9bdea@0.2"},
+        "cut": [0, 6, 0, 6],
+        "when": {"on": false}
+      },
+      {"kind": "rect", "at": [0, 0], "size": ["100%", "100%"], "fill": "$accent", "cut": [0, 6, 0, 6], "when": {"on": true}},
+      {"kind": "path", "at": ["22%", "50%"], "d": "M-3 -3L0 0L-3 3M1 -3L4 0L1 3", "stroke": "$onAccent@0.7", "width": 1, "when": {"on": true}}
+    ],
+    "switch-knob": [
+      {"kind": "rect", "at": [2.5, 2.5], "size": ["100% - 5", "100% - 5"], "fill": "#ffffff", "cut": [0, 4, 0, 4]},
+      {"kind": "rect", "at": ["50% - 0.5", "36%"], "size": [1, "28%"], "fill": "#28384c@0.35"}
+    ]
+  }
+}

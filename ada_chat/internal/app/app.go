@@ -146,6 +146,10 @@ type Prefs struct {
 	// 旧版本保存的 "ink" 在读取时归一到 terracotta,不再呈现旧的冷黑主题。
 	// 只影响主按钮、选中标记、头像/插件图标底色与插件 accent 令牌;明暗模式仍由 Theme 决定。
 	Accent string `json:"accent,omitempty"`
+	// Skin 是界面皮肤包 ID（Onevra 默认="onevra"；其它值来自嵌入或用户安装的
+	// Bowel 格式声明式皮肤）。皮肤应用完整配色、字体气质与圆角，并自带强调色；
+	// Accent 仅在默认 Onevra 皮肤下生效。空/未知值归一为 onevra。
+	Skin string `json:"skin,omitempty"`
 	// RuntimePath 是 RPC agent 可执行文件(ada 或任意 RPC agent)路径。
 	RuntimePath string `json:"runtimePath,omitempty"`
 	// AgentPreset 是传给 agent 的 RPC preset 文件路径。
@@ -586,6 +590,16 @@ func New() *App {
 
 // ConfigFile 返回偏好文件的位置；目录不存在时也能返回路径。
 func ConfigFile() (string, error) { return configFile() }
+
+// SkinsDir 是用户安装的声明式皮肤包目录（<配置目录>/skins/<id>/skin.json）。
+// 内置皮肤已嵌入程序;这个目录只承载用户自己放入/未来皮肤库安装的包。
+func SkinsDir() (string, error) {
+	path, err := configFile()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(path), "skins"), nil
+}
 
 var configPath = defaultConfigPath
 

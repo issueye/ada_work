@@ -35,7 +35,7 @@ func (u *UI) roleTemplateGallery(c *mui.Context, tk *theme.Tokens) {
 				selected := u.botTemplateKey == t.Key
 				edge := tk.BorderSecondary
 				if selected {
-					edge = tk.Primary
+					edge = tk.PrimaryText
 				}
 				tile := mui.ButtonBase(c).Label("使用角色模板 "+t.Name).Row().
 					Gap(5).AlignItems(mui.Center).Width(118).Padding(spaceMD, spaceMD).
@@ -76,7 +76,7 @@ func teamTemplateCards(c *mui.Context, tk *theme.Tokens, picked string, choose f
 				selected := picked == t.Key
 				edge := tk.BorderSecondary
 				if selected {
-					edge = tk.Primary
+					edge = tk.PrimaryText
 				}
 				tile := mui.ButtonBase(c).Label("使用项目组模板 "+t.Name).Column().
 					Gap(spaceXS).AlignItems(mui.Start).Width(252).Padding(spaceLG, spaceLG).

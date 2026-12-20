@@ -1,0 +1,853 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "minApp": "0.5.7",
+  "author": "Bruce-in-CN",
+  "license": "MIT",
+  "id": "synth",
+  "names": {
+    "zh": "合成器",
+    "en": "Synth",
+    "zh-Hant": "合成器",
+    "ja": "シンセ"
+  },
+  "notes": {
+    "zh": "浅灰机身、纯黑线条、亮橙按键与四色旋钮",
+    "en": "Light grey casing, black linework, orange keys and four colored encoders",
+    "zh-Hant": "淺灰機身、純黑線條、亮橙按鍵與四色旋鈕",
+    "ja": "ライトグレーの筐体、黒い線、オレンジのキーと四色のエンコーダー"
+  },
+  "tags": [
+    "minimal",
+    "industrial",
+    "flat",
+    "light"
+  ],
+  "accent": "#FF5A00",
+  "look": {
+    "font": "sans",
+    "display": "din",
+    "label": "mono",
+    "caps": true,
+    "round": 0.25,
+    "pick": "bracket",
+    "tags": "solid",
+    "marker": "cross"
+  },
+  "colors": {
+    "enc1": "#2F5BEA",
+    "enc2": "#18A058",
+    "enc3": {
+      "light": "#FAFAF8",
+      "dark": "#E8E8E4"
+    },
+    "enc4": "#FF5A00",
+    "orange": "#FF5A00",
+    "pickfill": {
+      "light": "#FF5A00",
+      "dark": "#D94600"
+    },
+    "gridline": {
+      "light": "#0A0A0A@0.07",
+      "dark": "#FFFFFF@0.06"
+    },
+    "gridmajor": {
+      "light": "#0A0A0A@0.13",
+      "dark": "#FFFFFF@0.11"
+    }
+  },
+  "light": {
+    "paper": "#E3E3E0",
+    "paper2": "#D8D8D5",
+    "card": "#EAEAE7",
+    "sheet": "#F6F6F4",
+    "ink": "#0A0A0A",
+    "ink2": "#2C2C2B",
+    "mute": "#595957",
+    "faint": "#A6A6A2",
+    "hair": "#0A0A0A@0.42",
+    "hair2": "#0A0A0A@0.16",
+    "hover": "#0A0A0A@0.06",
+    "signal": "#D2261B",
+    "good": "#0F7A43",
+    "warn": "#8F5B00",
+    "route": {
+      "default": "#D94800",
+      "ai": "#2F5BEA",
+      "media": "#0F7A43",
+      "dev": "#2C2C2B",
+      "direct": "#7C7C78"
+    },
+    "glow": null
+  },
+  "dark": {
+    "paper": "#161616",
+    "paper2": "#101010",
+    "card": "#1C1C1C",
+    "sheet": "#242424",
+    "ink": "#F2F2EF",
+    "ink2": "#CACAC6",
+    "mute": "#93938F",
+    "faint": "#3C3C3A",
+    "hair": "#F2F2EF@0.34",
+    "hair2": "#F2F2EF@0.12",
+    "hover": "#F2F2EF@0.06",
+    "signal": "#FF6B5C",
+    "good": "#3FD089",
+    "warn": "#FFB547",
+    "route": {
+      "default": "#FF6A1A",
+      "ai": "#6E8EFF",
+      "media": "#3FD089",
+      "dev": "#E8E8E4",
+      "direct": "#8A8A86"
+    },
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": []
+    },
+    "card": {
+      "layers": [
+        {
+          "id": "card-enc",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "group",
+              "at": [
+                "50% - 45",
+                "50%"
+              ],
+              "items": [
+                {
+                  "kind": "circle",
+                  "at": [
+                    0,
+                    0
+                  ],
+                  "r": 13.5,
+                  "fill": "$enc1",
+                  "stroke": "$ink",
+                  "width": 1.25
+                },
+                {
+                  "kind": "line",
+                  "at": [
+                    0,
+                    0
+                  ],
+                  "to": [
+                    5.0,
+                    -8.66
+                  ],
+                  "width": 2,
+                  "color": "$ink",
+                  "cap": "round"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    34,
+                    0
+                  ],
+                  "r": 13.5,
+                  "fill": "$enc2",
+                  "stroke": "$ink",
+                  "width": 1.25
+                },
+                {
+                  "kind": "line",
+                  "at": [
+                    34,
+                    0
+                  ],
+                  "to": [
+                    33.13,
+                    -9.96
+                  ],
+                  "width": 2,
+                  "color": "$ink",
+                  "cap": "round"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    68,
+                    0
+                  ],
+                  "r": 13.5,
+                  "fill": "$enc3",
+                  "stroke": "$ink",
+                  "width": 1.25
+                },
+                {
+                  "kind": "line",
+                  "at": [
+                    68,
+                    0
+                  ],
+                  "to": [
+                    61.57,
+                    -7.66
+                  ],
+                  "width": 2,
+                  "color": "$ink",
+                  "cap": "round"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    102,
+                    0
+                  ],
+                  "r": 13.5,
+                  "fill": "$enc4",
+                  "stroke": "$ink",
+                  "width": 1.25
+                },
+                {
+                  "kind": "line",
+                  "at": [
+                    102,
+                    0
+                  ],
+                  "to": [
+                    92.34,
+                    -2.59
+                  ],
+                  "width": 2,
+                  "color": "$ink",
+                  "cap": "round"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "map": {
+      "layers": [
+        {
+          "id": "grid",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "grid",
+              "step": 40,
+              "width": 0,
+              "color": "$gridline",
+              "major": {
+                "every": 4,
+                "color": "$gridmajor"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "adorn": {
+    "cell": [
+      {
+        "kind": "group",
+        "when": {
+          "cell": "hero",
+          "minWidth": 240
+        },
+        "at": [
+          "100% - 30",
+          10
+        ],
+        "items": [
+          {
+            "kind": "rect",
+            "size": [
+              22,
+              12
+            ],
+            "fill": "$ink"
+          },
+          {
+            "kind": "text",
+            "at": [
+              4,
+              1.5
+            ],
+            "text": {
+              "zh": "01",
+              "en": "01"
+            },
+            "face": "mono",
+            "size": 8,
+            "weight": 600,
+            "color": "$paper"
+          }
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {
+          "cell": "map",
+          "minWidth": 240
+        },
+        "at": [
+          "100% - 30",
+          10
+        ],
+        "items": [
+          {
+            "kind": "rect",
+            "size": [
+              22,
+              12
+            ],
+            "fill": "$ink"
+          },
+          {
+            "kind": "text",
+            "at": [
+              4,
+              1.5
+            ],
+            "text": {
+              "zh": "02",
+              "en": "02"
+            },
+            "face": "mono",
+            "size": 8,
+            "weight": 600,
+            "color": "$paper"
+          }
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {
+          "cell": "mode",
+          "minWidth": 240
+        },
+        "at": [
+          "100% - 30",
+          10
+        ],
+        "items": [
+          {
+            "kind": "rect",
+            "size": [
+              22,
+              12
+            ],
+            "fill": "$ink"
+          },
+          {
+            "kind": "text",
+            "at": [
+              4,
+              1.5
+            ],
+            "text": {
+              "zh": "03",
+              "en": "03"
+            },
+            "face": "mono",
+            "size": 8,
+            "weight": 600,
+            "color": "$paper"
+          }
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {
+          "cell": "takeover",
+          "minWidth": 240,
+          "minHeight": 150
+        },
+        "at": [
+          "100% - 30",
+          "100% - 20"
+        ],
+        "items": [
+          {
+            "kind": "rect",
+            "size": [
+              22,
+              12
+            ],
+            "fill": "$ink"
+          },
+          {
+            "kind": "text",
+            "at": [
+              4,
+              1.5
+            ],
+            "text": {
+              "zh": "04",
+              "en": "04"
+            },
+            "face": "mono",
+            "size": 8,
+            "weight": 600,
+            "color": "$paper"
+          }
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {
+          "cell": "groups",
+          "minWidth": 240
+        },
+        "at": [
+          "100% - 30",
+          10
+        ],
+        "items": [
+          {
+            "kind": "rect",
+            "size": [
+              22,
+              12
+            ],
+            "fill": "$ink"
+          },
+          {
+            "kind": "text",
+            "at": [
+              4,
+              1.5
+            ],
+            "text": {
+              "zh": "05",
+              "en": "05"
+            },
+            "face": "mono",
+            "size": 8,
+            "weight": 600,
+            "color": "$paper"
+          }
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {
+          "cell": "traffic",
+          "minWidth": 240
+        },
+        "at": [
+          "100% - 30",
+          10
+        ],
+        "items": [
+          {
+            "kind": "rect",
+            "size": [
+              22,
+              12
+            ],
+            "fill": "$ink"
+          },
+          {
+            "kind": "text",
+            "at": [
+              4,
+              1.5
+            ],
+            "text": {
+              "zh": "06",
+              "en": "06"
+            },
+            "face": "mono",
+            "size": 8,
+            "weight": 600,
+            "color": "$paper"
+          }
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {
+          "cell": "apps",
+          "minWidth": 240
+        },
+        "at": [
+          "100% - 30",
+          10
+        ],
+        "items": [
+          {
+            "kind": "rect",
+            "size": [
+              22,
+              12
+            ],
+            "fill": "$ink"
+          },
+          {
+            "kind": "text",
+            "at": [
+              4,
+              1.5
+            ],
+            "text": {
+              "zh": "07",
+              "en": "07"
+            },
+            "face": "mono",
+            "size": 8,
+            "weight": 600,
+            "color": "$paper"
+          }
+        ]
+      },
+      {
+        "kind": "group",
+        "when": {
+          "cell": "events",
+          "minWidth": 240
+        },
+        "at": [
+          "100% - 30",
+          10
+        ],
+        "items": [
+          {
+            "kind": "rect",
+            "size": [
+              22,
+              12
+            ],
+            "fill": "$ink"
+          },
+          {
+            "kind": "text",
+            "at": [
+              4,
+              1.5
+            ],
+            "text": {
+              "zh": "08",
+              "en": "08"
+            },
+            "face": "mono",
+            "size": 8,
+            "weight": 600,
+            "color": "$paper"
+          }
+        ]
+      },
+      {
+        "kind": "group",
+        "id": "encoders",
+        "when": {
+          "cell": "hero",
+          "minWidth": 420,
+          "minHeight": 180
+        },
+        "at": [
+          "100% - 136",
+          "50% - 2"
+        ],
+        "items": [
+          {
+            "kind": "circle",
+            "at": [
+              0,
+              0
+            ],
+            "r": 13.5,
+            "fill": "$enc1",
+            "stroke": "$ink",
+            "width": 1.25
+          },
+          {
+            "kind": "line",
+            "at": [
+              0,
+              0
+            ],
+            "to": [
+              5.0,
+              -8.66
+            ],
+            "width": 2,
+            "color": "$ink",
+            "cap": "round"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              34,
+              0
+            ],
+            "r": 13.5,
+            "fill": "$enc2",
+            "stroke": "$ink",
+            "width": 1.25
+          },
+          {
+            "kind": "line",
+            "at": [
+              34,
+              0
+            ],
+            "to": [
+              33.13,
+              -9.96
+            ],
+            "width": 2,
+            "color": "$ink",
+            "cap": "round"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              68,
+              0
+            ],
+            "r": 13.5,
+            "fill": "$enc3",
+            "stroke": "$ink",
+            "width": 1.25
+          },
+          {
+            "kind": "line",
+            "at": [
+              68,
+              0
+            ],
+            "to": [
+              61.57,
+              -7.66
+            ],
+            "width": 2,
+            "color": "$ink",
+            "cap": "round"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              102,
+              0
+            ],
+            "r": 13.5,
+            "fill": "$enc4",
+            "stroke": "$ink",
+            "width": 1.25
+          },
+          {
+            "kind": "line",
+            "at": [
+              102,
+              0
+            ],
+            "to": [
+              92.34,
+              -2.59
+            ],
+            "width": 2,
+            "color": "$ink",
+            "cap": "round"
+          },
+          {
+            "kind": "text",
+            "at": [
+              -2.5,
+              20
+            ],
+            "text": {
+              "zh": "A",
+              "en": "A"
+            },
+            "face": "mono",
+            "size": 7,
+            "weight": 600,
+            "color": "$ink2"
+          },
+          {
+            "kind": "text",
+            "at": [
+              31.5,
+              20
+            ],
+            "text": {
+              "zh": "B",
+              "en": "B"
+            },
+            "face": "mono",
+            "size": 7,
+            "weight": 600,
+            "color": "$ink2"
+          },
+          {
+            "kind": "text",
+            "at": [
+              65.5,
+              20
+            ],
+            "text": {
+              "zh": "C",
+              "en": "C"
+            },
+            "face": "mono",
+            "size": 7,
+            "weight": 600,
+            "color": "$ink2"
+          },
+          {
+            "kind": "text",
+            "at": [
+              99.5,
+              20
+            ],
+            "text": {
+              "zh": "D",
+              "en": "D"
+            },
+            "face": "mono",
+            "size": 7,
+            "weight": 600,
+            "color": "$ink2"
+          }
+        ]
+      }
+    ],
+    "button": [
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 2,
+        "fill": "$sheet",
+        "stroke": "$ink",
+        "width": 1.25,
+        "when": {
+          "on": false
+        }
+      },
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 2,
+        "fill": "$accent",
+        "when": {
+          "on": true
+        }
+      }
+    ],
+    "picked": [
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 2,
+        "fill": "$pickfill"
+      }
+    ],
+    "exit": [
+      {
+        "kind": "path",
+        "d": "M0 10V0H10",
+        "stroke": "$ink",
+        "width": 2
+      },
+      {
+        "kind": "path",
+        "at": [
+          "100%",
+          "100%"
+        ],
+        "d": "M0 -10V0H-10",
+        "stroke": "$ink",
+        "width": 2
+      }
+    ],
+    "switch-track": [
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$sheet",
+        "stroke": "$ink",
+        "width": 1.25,
+        "when": {
+          "on": false
+        }
+      },
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$accent",
+        "stroke": "$ink",
+        "width": 1.25,
+        "when": {
+          "on": true
+        }
+      }
+    ],
+    "switch-knob": [
+      {
+        "kind": "circle",
+        "at": [
+          "50%",
+          "50%"
+        ],
+        "r": "50% - 3",
+        "fill": "$enc3",
+        "stroke": "$ink",
+        "width": 1.25
+      },
+      {
+        "kind": "line",
+        "at": [
+          "50%",
+          "50%"
+        ],
+        "to": [
+          "50% - 5",
+          "50% - 5"
+        ],
+        "width": 2,
+        "color": "$ink",
+        "cap": "round",
+        "when": {
+          "on": false
+        }
+      },
+      {
+        "kind": "line",
+        "at": [
+          "50%",
+          "50%"
+        ],
+        "to": [
+          "50% + 5",
+          "50% - 5"
+        ],
+        "width": 2,
+        "color": "$ink",
+        "cap": "round",
+        "when": {
+          "on": true
+        }
+      }
+    ]
+  }
+}

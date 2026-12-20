@@ -235,7 +235,7 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 					card := mui.Column(c).Gap(spaceMD).Padding(spaceXL, space2XL).Radius(design.RadiusCard).
 						Background(tk.BgContainer).Border(1, tk.BorderSecondary)
 					if focused {
-						card.Background(tk.PrimaryBg).Border(1, tk.Primary)
+						card.Background(tk.PrimaryBg).Border(1, tk.PrimaryText)
 					}
 					detail := pluginDetailLine(r)
 					showDetail := focused || u.pluginTechOpen[r.ID]

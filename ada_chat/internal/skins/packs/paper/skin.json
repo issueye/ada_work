@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "id": "paper",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "纸墨", "en": "Paper", "ja": "紙と墨", "zh-Hant": "紙墨"},
+  "notes": {
+    "zh": "暖白纸面与墨色，安静的报刊排版",
+    "en": "Warm paper and ink, set quietly",
+    "ja": "温かい白い紙と墨、静かな誌面の組版",
+    "zh-Hant": "暖白紙面與墨色，安靜的報刊排版"
+  },
+  "tags": ["default", "quiet"],
+  "accent": "#DDFB4C",
+  "look": {"font": "sans", "display": "sans", "round": 1},
+  "light": {
+    "paper": "#f6f4ef", "paper2": "#efece5", "card": "#fbfaf7", "sheet": "#fdfcf9",
+    "ink": "#151413", "ink2": "#3b3936", "mute": "#8b877e", "faint": "#c2bdb2",
+    "hair": "#151413@0.11", "hair2": "#151413@0.06", "hover": "#151413@0.035",
+    "signal": "#e2462b", "good": "#2c9a5a", "warn": "#cf8a12",
+    "route": {"default": "#2f5bea", "ai": "#7a4de0", "media": "#e0457b", "dev": "#0e9db1", "direct": "#9a968c"},
+    "glow": null
+  },
+  "dark": {
+    "paper": "#171615", "paper2": "#1c1b1a", "card": "#201f1d", "sheet": "#242321",
+    "ink": "#f3f1ec", "ink2": "#cfccc5", "mute": "#8e8a82", "faint": "#4d4a45",
+    "hair": "#f4f3ee@0.11", "hair2": "#f4f3ee@0.06", "hover": "#f4f3ee@0.04",
+    "signal": "#ff5a3c", "good": "#3fc07a", "warn": "#f0a630",
+    "route": {"default": "#5b80ff", "ai": "#9a74ff", "media": "#ff5f93", "dev": "#22c3d6", "direct": "#77736b"},
+    "glow": null
+  }
+}

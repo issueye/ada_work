@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "id": "riso",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "孔版", "en": "Riso", "ja": "リソグラフ", "zh-Hant": "孔版"},
+  "notes": {
+    "zh": "孔版印刷：蓝墨、荧光粉与网点",
+    "en": "Risograph: blue ink, fluorescent pink and halftone dots",
+    "ja": "孔版印刷：青インク、蛍光ピンクと網点",
+    "zh-Hant": "孔版印刷：藍墨、螢光粉與網點"
+  },
+  "tags": ["print", "bright"],
+  "accent": "#FF48A0",
+  "look": {"font": "sans", "display": "futura", "round": 0.8},
+  "light": {
+    "paper": "#f4efe3", "paper2": "#ebe5d6", "card": "#faf6ec", "sheet": "#fdfaf2",
+    "ink": "#1b2466", "ink2": "#3a4388", "mute": "#7c83ad", "faint": "#c3c6da",
+    "hair": "#1b2466@0.18", "hair2": "#1b2466@0.086", "hover": "#1b2466@0.04",
+    "signal": "#f0425a", "good": "#1f9d6b", "warn": "#d99200",
+    "route": {"default": "#2b46d6", "ai": "#8a3fd1", "media": "#ff48a0", "dev": "#00a39a", "direct": "#9a9fbd"},
+    "glow": null
+  },
+  "dark": {
+    "paper": "#16151c", "paper2": "#1c1b24", "card": "#1f1e28", "sheet": "#26252f",
+    "ink": "#f4efe3", "ink2": "#cfcadb", "mute": "#9092b2", "faint": "#46475e",
+    "hair": "#f4efe3@0.18", "hair2": "#f4efe3@0.086", "hover": "#f4efe3@0.05",
+    "signal": "#ff5a6e", "good": "#3cc48c", "warn": "#f0ae2a",
+    "route": {"default": "#6a80ff", "ai": "#b277f2", "media": "#ff5fae", "dev": "#1fc6ba", "direct": "#7b7d9c"},
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "halftone",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "dots",
+              "step": 9,
+              "r": 3.25,
+              "color": "$route.media@0.26",
+              "center": ["100%", "100%"],
+              "reach": "%min 40"
+            },
+            {"kind": "dots", "step": 9, "r": 3.25, "color": "$route.default@0.2", "center": [0, "100%"], "reach": "%min 36"}
+          ]
+        }
+      ]
+    }
+  }
+}

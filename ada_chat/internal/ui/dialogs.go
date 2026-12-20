@@ -75,6 +75,7 @@ func (u *UI) savePrefs(c *mui.Context) {
 	v := u.settings.Values
 	v.Name = strings.TrimSpace(v.Name)
 	v.Accent = design.NormalizeAccent(v.Accent)
+	v.Skin = design.NormalizeSkin(v.Skin)
 	v.RuntimePath = strings.TrimSpace(v.RuntimePath)
 	v.AgentPreset = strings.TrimSpace(v.AgentPreset)
 	v.BotRoot = strings.TrimSpace(v.BotRoot)
@@ -96,24 +97,36 @@ func (u *UI) savePrefs(c *mui.Context) {
 	v.ActiveProvider = u.App.Prefs.ActiveProvider
 	v.ThinkingTags = u.App.Prefs.ThinkingTags
 	v.SyncLegacy()
+	oldPrefs := u.App.Prefs
 	u.App.Prefs = v
-	u.settings.ResetTo(v)
-	u.captureSettingsBaseline()
-	u.settingsPageOpen = false
-	u.settingsLeaveConfirm = false
 	if err := u.App.SavePrefs(); err != nil {
+		// 写盘失败时恢复内存偏好并保持设置页/窗口打开，用户可修正后重试；
+		// 不把「已应用」当成「已保存」。
+		u.App.Prefs = oldPrefs
 		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "设置已保存", Description: "但写入配置文件失败: " + err.Error(), Type: feedback.ToastError,
+			Title: "保存设置失败", Description: "写入配置文件失败: " + err.Error(), Type: feedback.ToastError,
 		})
 		return
 	}
+	u.settings.ResetTo(v)
+	u.captureSettingsBaseline()
+	u.settingsLeaveConfirm = false
 	// 周期/开关保存后立刻重启循环,不必等下次启动;关闭时这里只停旧循环。
 	u.App.ReloadSkillAuditLoop(u.App.SkillAuditConfig())
 	// leader 监听同样立即重载:新阈值、冷却和配额从下一帧起生效。
 	u.App.ReloadTeamWatchLoop(u.App.TeamWatchConfig())
 	if dirty {
-		feedback.ShowToast(c, feedback.ToastProps{Title: "设置已保存", Type: feedback.ToastSuccess})
+		if u.standaloneSettings && u.settingsApplied != nil {
+			u.settingsApplied()
+		} else {
+			feedback.ShowToast(c, feedback.ToastProps{Title: "设置已保存", Type: feedback.ToastSuccess})
+		}
 	}
+	if u.standaloneSettings {
+		u.finishSettingsExit()
+		return
+	}
+	u.settingsPageOpen = false
 }
 
 func (u *UI) checkAgent(c *mui.Context, v *app.Prefs) bool {

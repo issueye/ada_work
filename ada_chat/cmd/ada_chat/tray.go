@@ -34,6 +34,10 @@ type trayApp struct {
 	state *app.App
 	view  *ui.UI
 	win   *mygo.Window
+	// settingsWin/settingsView 是独立的「常规设置」窗口；主窗口与设置窗口
+	// 共享 state，但各自拥有视图与窗口生命周期。
+	settingsWin  *mygo.Window
+	settingsView *ui.UI
 
 	tray     *mygo.Tray
 	trayMenu *mygo.Menu

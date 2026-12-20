@@ -19,7 +19,7 @@ import (
 func tonedIcon(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, size float32) {
 	mui.Row(c).Size(size, size).Shrink(0).Radius(size / 4).Center().
 		Background(design.AccentSurface(tk)).Children(func() {
-		mui.Icon(c, icon).FontSize(size * 0.55).TextColor(tk.Primary)
+		mui.Icon(c, icon).FontSize(size * 0.55).TextColor(tk.PrimaryText)
 	})
 }
 

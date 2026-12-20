@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "id": "broadsheet",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "报刊", "en": "Broadsheet", "ja": "新聞", "zh-Hant": "報刊"},
+  "notes": {
+    "zh": "新闻纸、衬线大标题与朱红",
+    "en": "Newsprint, serif headlines and vermilion",
+    "ja": "新聞紙、セリフの大見出しと朱色",
+    "zh-Hant": "新聞紙、襯線大標題與朱紅"
+  },
+  "tags": ["print", "warm"],
+  "accent": "#B3261E",
+  "look": {"font": "sans", "display": "serif", "round": 0.3},
+  "light": {
+    "paper": "#efe7d4", "paper2": "#e7dec8", "card": "#f5eedd", "sheet": "#f8f2e4",
+    "ink": "#1b1712", "ink2": "#3e372d", "mute": "#7f7461", "faint": "#bcb098",
+    "hair": "#1b1712@0.2", "hair2": "#1b1712@0.09", "hover": "#1b1712@0.04",
+    "signal": "#b3261e", "good": "#2f6b3a", "warn": "#a8700c",
+    "route": {"default": "#1f3f74", "ai": "#6b3d7a", "media": "#b3261e", "dev": "#2b6a66", "direct": "#8a8170"},
+    "glow": null
+  },
+  "dark": {
+    "paper": "#1a1814", "paper2": "#201d18", "card": "#24211b", "sheet": "#2a261f",
+    "ink": "#efe6d0", "ink2": "#cdc3ab", "mute": "#8f8670", "faint": "#4e483b",
+    "hair": "#efe6d0@0.18", "hair2": "#efe6d0@0.08", "hover": "#efe6d0@0.04",
+    "signal": "#e0533f", "good": "#6fb87a", "warn": "#e2a540",
+    "route": {"default": "#7d9bd1", "ai": "#b48ac4", "media": "#e0705f", "dev": "#66b3a9", "direct": "#857c69"},
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "newsprint",
+          "motion": "static",
+          "items": [
+            {"kind": "grain", "amount": 520, "color": {"light": "$ink@0.07", "dark": "$ink@0.05"}},
+            {"kind": "vignette", "color": {"light": "#5a3c14@0.14", "dark": "#5a3c14@0.3"}}
+          ]
+        }
+      ]
+    }
+  }
+}

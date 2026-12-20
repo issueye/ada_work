@@ -136,7 +136,7 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 			}).Label("给 " + u.assistantName() + " 发消息")
 			area.Padding(0).FontSize(15).LineHeight(1.55).TextColor(tk.Text)
 			if area.Focused() {
-				card.Border(1, tk.Primary)
+				card.Border(1, tk.PrimaryText)
 			}
 			// 粘贴先经过附件判定:剪贴板里是截图就挂成待发送图片,
 			// 否则按普通文字粘贴(返回 false 走默认插入)。
@@ -301,10 +301,10 @@ func (u *UI) stopGenerationButton(c *mui.Context, tk *theme.Tokens, quiet bool) 
 	if quiet {
 		bg, border, fg := tk.BgContainer, design.ControlBorder(tk), tk.TextSecondary
 		if b.Hovered() {
-			bg, border, fg = tk.PrimaryBg, tk.PrimaryBorder, tk.Primary
+			bg, border, fg = tk.PrimaryBg, tk.PrimaryBorder, tk.PrimaryText
 		}
 		if b.Pressed() {
-			bg, border, fg = tk.PrimaryBgHover, tk.PrimaryBorderHover, tk.PrimaryActive
+			bg, border, fg = tk.PrimaryBgHover, tk.PrimaryBorderHover, tk.PrimaryTextActive
 		}
 		b.Background(bg).Border(1, border).TextColor(fg)
 	} else {

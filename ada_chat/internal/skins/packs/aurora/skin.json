@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "id": "aurora",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "极光", "en": "Aurora", "ja": "オーロラ", "zh-Hant": "極光"},
+  "notes": {
+    "zh": "极夜深蓝上垂下的绿与紫，几点星",
+    "en": "Curtains of green and violet over a polar night, and a few stars",
+    "ja": "極夜の深い青に垂れる緑と紫、いくつかの星",
+    "zh-Hant": "極夜深藍上垂下的綠與紫，幾點星"
+  },
+  "tags": ["sky", "dark"],
+  "accent": "#5FF0B0",
+  "look": {"font": "sans", "display": "din", "round": 1.1},
+  "dark": {
+    "paper": "#0a1220", "paper2": "#0e1828", "card": "#111d30", "sheet": "#152338",
+    "ink": "#e8f1fb", "ink2": "#bccbdf", "mute": "#7389a6", "faint": "#2f405a",
+    "hair": "#b4d7ff@0.15", "hair2": "#b4d7ff@0.075", "hover": "#b4d7ff@0.05",
+    "signal": "#ff6b7a", "good": "#5ff0b0", "warn": "#ffcf6b",
+    "route": {"default": "#6cb6ff", "ai": "#b79cff", "media": "#ff8fc0", "dev": "#4ff0d0", "direct": "#5f7391"},
+    "glow": "#5ff0b0@0.28"
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "polar-night",
+          "motion": "static",
+          "items": [
+            {"kind": "image", "id": "curtains", "src": "curtains.png", "size": ["100%", "56%"], "fit": "fill"},
+            {
+              "kind": "scatter",
+              "seed": 0,
+              "region": {"rect": [0, 0, "100%", "25%"]},
+              "density": 3500,
+              "item": {"kind": "circle", "r": {"rand": [0.25, 0.8]}, "fill": "$ink", "alpha": {"rand": [0.25, 0.48]}}
+            },
+            {
+              "kind": "scatter",
+              "seed": 300,
+              "region": {"rect": [0, "25%", "100%", "100%"]},
+              "density": 10500,
+              "item": {"kind": "circle", "r": {"rand": [0.25, 0.8]}, "fill": "$ink", "alpha": {"rand": [0.18, 0.3]}}
+            },
+            {"kind": "vignette", "color": "#02060c@0.4"}
+          ]
+        }
+      ]
+    }
+  }
+}

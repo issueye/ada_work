@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "id": "mrrobot",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "黑客军团", "en": "Mr. Robot", "ja": "MR. ROBOT", "zh-Hant": "駭客軍團"},
+  "notes": {
+    "zh": "入夜的终端：近黑底、冷灰等宽字与一抹 fsociety 红",
+    "en": "A terminal after dark: near-black, cold gray monospace and one fsociety red",
+    "ja": "夜更けの端末：黒に近い地、冷たい灰色の等幅文字、fsociety の赤をひとつ",
+    "zh-Hant": "入夜的終端機：近黑底、冷灰等寬字與一抹 fsociety 紅"
+  },
+  "tags": ["terminal", "dark"],
+  "accent": "#E0242B",
+  "look": {"font": "mono", "display": "mono", "round": 0, "console": true},
+  "motion": {"twinkle": 530},
+  "dark": {
+    "paper": "#0b0c0e", "paper2": "#121316", "card": "#16171a", "sheet": "#1e2024",
+    "ink": "#f2f2f2", "ink2": "#bcbcbc", "mute": "#8a8d94", "faint": "#4a4d54",
+    "hair": "#d4d4d4@0.15", "hair2": "#d4d4d4@0.075", "hover": "#e0242b@0.2",
+    "signal": "#ff2e3b", "good": "#6f9e72", "warn": "#e6c35c",
+    "route": {"default": "#7a9dd0", "ai": "#b385b5", "media": "#d9822b", "dev": "#88c3c5", "direct": "#6c7079"},
+    "glow": "#e0242b@0.3"
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "screen",
+          "motion": "static",
+          "items": [
+            {"kind": "glow", "at": ["50%", "45%"], "r": "%max 60", "color": "#9aa4b8@0.035"},
+            {"kind": "glow", "at": ["100%", "100%"], "r": "%max 42", "color": "#e0242b@0.09"},
+            {"kind": "lines", "step": 4, "width": 1, "color": "#000000@0.13"},
+            {"kind": "vignette", "color": "#000000@0.36"},
+            {
+              "kind": "rect",
+              "id": "rule",
+              "size": ["62%", 2],
+              "fill": {"linear": {"angle": 90, "stops": [["#e0242b", 0], ["#e0242b@0", 1]]}}
+            }
+          ]
+        },
+        {
+          "id": "cursor",
+          "motion": "twinkle",
+          "scale": {"by": "width", "ref": 233.33, "max": 1},
+          "items": [
+            {
+              "kind": "rect",
+              "at": ["100% - 15.4", "100% - 21"],
+              "size": [7, 12.6],
+              "fill": "#e0242b@0.9",
+              "alpha": {"blink": [1, 0]}
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

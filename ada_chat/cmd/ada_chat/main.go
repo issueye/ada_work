@@ -12,6 +12,7 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/bot"
+	"ada_chat/internal/design"
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui"
 )
@@ -32,6 +33,14 @@ func main() {
 	}
 	defer lock.Release()
 
+	// 皮肤包是纯声明式数据：先装载内置 Bowel 兼容包，再尝试登记用户放入
+	// <配置目录>/skins 的额外包；坏包只记日志，不影响默认 Onevra 外观。
+	if dir, err := app.SkinsDir(); err == nil {
+		for _, finding := range design.LoadUserSkins(dir) {
+			log.Printf("皮肤包未载入: %v", finding)
+		}
+	}
+
 	state := app.New()
 	// 启动时把状态文件位置与恢复出的数量写进日志:重新打包/换包后如果机器人不见了,
 	// 第一眼能看出是「读错了文件」还是「文件真的空了」。
@@ -46,6 +55,7 @@ func main() {
 	}
 	view := ui.New(state)
 	desk := &trayApp{state: state, view: view}
+	view.SetOpenSettingsWindow(desk.openSettingsWindow)
 	// 真正退出的开始（托盘的「退出」、Cmd+Q、系统结束会话）先置位；
 	// 用户点窗口关闭按钮时 OnClose 才能分辨「关到托盘」和「退出」。
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { desk.quitting = true })

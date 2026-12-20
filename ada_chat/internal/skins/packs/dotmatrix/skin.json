@@ -1,0 +1,1815 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "minApp": "0.5.7",
+  "author": "Bruce-in-CN",
+  "license": "MIT",
+  "id": "dotmatrix",
+  "names": {
+    "zh": "点阵",
+    "en": "Dot Matrix",
+    "zh-Hant": "點陣",
+    "ja": "ドットマトリクス"
+  },
+  "notes": {
+    "zh": "白色机身、黑色点阵、一颗红点",
+    "en": "White body, black dot matrix and a single red dot",
+    "zh-Hant": "白色機身、黑色點陣、一顆紅點",
+    "ja": "白いボディ、黒いドットマトリクス、ひとつの赤い点"
+  },
+  "tags": [
+    "minimal",
+    "mono",
+    "flat",
+    "light"
+  ],
+  "accent": "#D71921",
+  "look": {
+    "font": "sans",
+    "display": "mono",
+    "label": "mono",
+    "caps": true,
+    "round": 1.4,
+    "pick": "bracket",
+    "tags": "outline",
+    "marker": ""
+  },
+  "colors": {
+    "red": "#D71921",
+    "dotbg": {
+      "light": "#000000@0.11",
+      "dark": "#FFFFFF@0.09"
+    },
+    "knob": {
+      "light": "#FFFFFF",
+      "dark": "#FFFFFF"
+    }
+  },
+  "light": {
+    "paper": "#F2F2F2",
+    "paper2": "#EAEAEA",
+    "card": "#F7F7F7",
+    "sheet": "#FFFFFF",
+    "ink": "#000000",
+    "ink2": "#2A2A2A",
+    "mute": "#666666",
+    "faint": "#C4C4C4",
+    "hair": "#000000@0.12",
+    "hair2": "#000000@0.06",
+    "hover": "#000000@0.045",
+    "signal": "#D71921",
+    "good": "#1A1A1A",
+    "warn": "#8A6200",
+    "route": {
+      "default": "#D71921",
+      "ai": "#000000",
+      "media": "#3A3A3A",
+      "dev": "#636363",
+      "direct": "#878787"
+    },
+    "glow": null
+  },
+  "dark": {
+    "paper": "#000000",
+    "paper2": "#0A0A0A",
+    "card": "#0E0E0E",
+    "sheet": "#1A1A1A",
+    "ink": "#FFFFFF",
+    "ink2": "#D0D0D0",
+    "mute": "#8F8F8F",
+    "faint": "#333333",
+    "hair": "#FFFFFF@0.14",
+    "hair2": "#FFFFFF@0.07",
+    "hover": "#FFFFFF@0.06",
+    "signal": "#FF3B44",
+    "good": "#FFFFFF",
+    "warn": "#FFC24A",
+    "route": {
+      "default": "#FF3B44",
+      "ai": "#FFFFFF",
+      "media": "#BDBDBD",
+      "dev": "#8C8C8C",
+      "direct": "#5E5E5E"
+    },
+    "glow": null
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "dotgrid",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "dots",
+              "step": 20,
+              "r": 0.8,
+              "color": "$dotbg",
+              "angle": 0
+            }
+          ]
+        }
+      ]
+    },
+    "card": {
+      "layers": [
+        {
+          "id": "card-ring",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "group",
+              "at": [
+                "70%",
+                "50%"
+              ],
+              "scale": 0.8,
+              "items": [
+                {
+                  "kind": "circle",
+                  "at": [
+                    40.0,
+                    0.0
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    39.51,
+                    6.26
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    38.04,
+                    12.36
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    35.64,
+                    18.16
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    32.36,
+                    23.51
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    28.28,
+                    28.28
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    23.51,
+                    32.36
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    18.16,
+                    35.64
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    12.36,
+                    38.04
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    6.26,
+                    39.51
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    0.0,
+                    40.0
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -6.26,
+                    39.51
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -12.36,
+                    38.04
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -18.16,
+                    35.64
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -23.51,
+                    32.36
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -28.28,
+                    28.28
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -32.36,
+                    23.51
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -35.64,
+                    18.16
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -38.04,
+                    12.36
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -39.51,
+                    6.26
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -40.0,
+                    0.0
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -39.51,
+                    -6.26
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -38.04,
+                    -12.36
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -35.64,
+                    -18.16
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -32.36,
+                    -23.51
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -28.28,
+                    -28.28
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -23.51,
+                    -32.36
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -18.16,
+                    -35.64
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -12.36,
+                    -38.04
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -6.26,
+                    -39.51
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -0.0,
+                    -40.0
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    6.26,
+                    -39.51
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    12.36,
+                    -38.04
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    18.16,
+                    -35.64
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    23.51,
+                    -32.36
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    28.28,
+                    -28.28
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    32.36,
+                    -23.51
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    35.64,
+                    -18.16
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    38.04,
+                    -12.36
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    39.51,
+                    -6.26
+                  ],
+                  "r": 1.5,
+                  "fill": "$ink"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    28.0,
+                    0.0
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    27.3,
+                    6.23
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    25.23,
+                    12.15
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    21.89,
+                    17.46
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    17.46,
+                    21.89
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    12.15,
+                    25.23
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    6.23,
+                    27.3
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    0.0,
+                    28.0
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -6.23,
+                    27.3
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -12.15,
+                    25.23
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -17.46,
+                    21.89
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -21.89,
+                    17.46
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -25.23,
+                    12.15
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -27.3,
+                    6.23
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -28.0,
+                    0.0
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -27.3,
+                    -6.23
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -25.23,
+                    -12.15
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -21.89,
+                    -17.46
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -17.46,
+                    -21.89
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -12.15,
+                    -25.23
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -6.23,
+                    -27.3
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -0.0,
+                    -28.0
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    6.23,
+                    -27.3
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    12.15,
+                    -25.23
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    17.46,
+                    -21.89
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    21.89,
+                    -17.46
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    25.23,
+                    -12.15
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    27.3,
+                    -6.23
+                  ],
+                  "r": 1.2,
+                  "fill": "$ink@0.5"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    16.0,
+                    0.0
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    14.78,
+                    6.12
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    11.31,
+                    11.31
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    6.12,
+                    14.78
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    0.0,
+                    16.0
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -6.12,
+                    14.78
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -11.31,
+                    11.31
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -14.78,
+                    6.12
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -16.0,
+                    0.0
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -14.78,
+                    -6.12
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -11.31,
+                    -11.31
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -6.12,
+                    -14.78
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    -0.0,
+                    -16.0
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    6.12,
+                    -14.78
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    11.31,
+                    -11.31
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    14.78,
+                    -6.12
+                  ],
+                  "r": 1.0,
+                  "fill": "$ink@0.3"
+                },
+                {
+                  "kind": "circle",
+                  "at": [
+                    28.3,
+                    -28.3
+                  ],
+                  "r": 4,
+                  "fill": "$red"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "map": {
+      "layers": []
+    }
+  },
+  "adorn": {
+    "cell": [
+      {
+        "kind": "group",
+        "id": "ring",
+        "when": {
+          "cell": "hero",
+          "minWidth": 420,
+          "minHeight": 180
+        },
+        "at": [
+          "100% - 80",
+          "50% + 4"
+        ],
+        "items": [
+          {
+            "kind": "circle",
+            "at": [
+              40.0,
+              0.0
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              39.51,
+              6.26
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              38.04,
+              12.36
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              35.64,
+              18.16
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              32.36,
+              23.51
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              28.28,
+              28.28
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              23.51,
+              32.36
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              18.16,
+              35.64
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              12.36,
+              38.04
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              6.26,
+              39.51
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              0.0,
+              40.0
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -6.26,
+              39.51
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -12.36,
+              38.04
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -18.16,
+              35.64
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -23.51,
+              32.36
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -28.28,
+              28.28
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -32.36,
+              23.51
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -35.64,
+              18.16
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -38.04,
+              12.36
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -39.51,
+              6.26
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -40.0,
+              0.0
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -39.51,
+              -6.26
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -38.04,
+              -12.36
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -35.64,
+              -18.16
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -32.36,
+              -23.51
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -28.28,
+              -28.28
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -23.51,
+              -32.36
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -18.16,
+              -35.64
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -12.36,
+              -38.04
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -6.26,
+              -39.51
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -0.0,
+              -40.0
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              6.26,
+              -39.51
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              12.36,
+              -38.04
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              18.16,
+              -35.64
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              23.51,
+              -32.36
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              28.28,
+              -28.28
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              32.36,
+              -23.51
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              35.64,
+              -18.16
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              38.04,
+              -12.36
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              39.51,
+              -6.26
+            ],
+            "r": 1.5,
+            "fill": "$ink"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              28.0,
+              0.0
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              27.3,
+              6.23
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              25.23,
+              12.15
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              21.89,
+              17.46
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              17.46,
+              21.89
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              12.15,
+              25.23
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              6.23,
+              27.3
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              0.0,
+              28.0
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -6.23,
+              27.3
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -12.15,
+              25.23
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -17.46,
+              21.89
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -21.89,
+              17.46
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -25.23,
+              12.15
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -27.3,
+              6.23
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -28.0,
+              0.0
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -27.3,
+              -6.23
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -25.23,
+              -12.15
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -21.89,
+              -17.46
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -17.46,
+              -21.89
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -12.15,
+              -25.23
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -6.23,
+              -27.3
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -0.0,
+              -28.0
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              6.23,
+              -27.3
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              12.15,
+              -25.23
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              17.46,
+              -21.89
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              21.89,
+              -17.46
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              25.23,
+              -12.15
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              27.3,
+              -6.23
+            ],
+            "r": 1.2,
+            "fill": "$ink@0.5"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              16.0,
+              0.0
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              14.78,
+              6.12
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              11.31,
+              11.31
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              6.12,
+              14.78
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              0.0,
+              16.0
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -6.12,
+              14.78
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -11.31,
+              11.31
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -14.78,
+              6.12
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -16.0,
+              0.0
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -14.78,
+              -6.12
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -11.31,
+              -11.31
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -6.12,
+              -14.78
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              -0.0,
+              -16.0
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              6.12,
+              -14.78
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              11.31,
+              -11.31
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              14.78,
+              -6.12
+            ],
+            "r": 1.0,
+            "fill": "$ink@0.3"
+          },
+          {
+            "kind": "circle",
+            "at": [
+              28.3,
+              -28.3
+            ],
+            "r": 4,
+            "fill": "$red"
+          }
+        ]
+      }
+    ],
+    "button": [
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$sheet",
+        "stroke": "$ink",
+        "width": 1,
+        "when": {
+          "on": false
+        }
+      },
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$accent",
+        "when": {
+          "on": true
+        }
+      }
+    ],
+    "picked": [
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$sheet",
+        "stroke": "$ink",
+        "width": 1
+      },
+      {
+        "kind": "circle",
+        "at": [
+          "100% - 7",
+          7
+        ],
+        "r": 2.5,
+        "fill": "$red"
+      }
+    ],
+    "exit": [
+      {
+        "kind": "circle",
+        "at": [
+          -2,
+          "50%"
+        ],
+        "r": 3,
+        "fill": "$red"
+      }
+    ],
+    "switch-track": [
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$hair",
+        "when": {
+          "on": false
+        }
+      },
+      {
+        "kind": "rect",
+        "size": [
+          "100%",
+          "100%"
+        ],
+        "radius": 999,
+        "fill": "$ink",
+        "when": {
+          "on": true
+        }
+      }
+    ],
+    "switch-knob": [
+      {
+        "kind": "circle",
+        "at": [
+          "50%",
+          "50%"
+        ],
+        "r": "50% - 3",
+        "fill": {
+          "light": "#FFFFFF",
+          "dark": "#000000"
+        },
+        "when": {
+          "on": true
+        }
+      },
+      {
+        "kind": "circle",
+        "at": [
+          "50%",
+          "50%"
+        ],
+        "r": "50% - 3",
+        "fill": "#FFFFFF",
+        "when": {
+          "on": false
+        }
+      },
+      {
+        "kind": "circle",
+        "at": [
+          "50%",
+          "50%"
+        ],
+        "r": 2.5,
+        "fill": "$red",
+        "when": {
+          "on": true
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "id": "phosphor",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "荧光屏", "en": "Phosphor", "ja": "蛍光管", "zh-Hant": "螢光幕"},
+  "notes": {
+    "zh": "绿色荧光的老终端：等宽字、扫描线、直角",
+    "en": "An old green terminal: monospace, scan lines, square corners",
+    "ja": "緑に光る古い端末：等幅文字、走査線、直角",
+    "zh-Hant": "綠色螢光的老終端機：等寬字、掃描線、直角"
+  },
+  "tags": ["retro", "terminal", "dark"],
+  "accent": "#46F08A",
+  "look": {"font": "mono", "display": "mono", "round": 0},
+  "dark": {
+    "paper": "#050b07", "paper2": "#08120b", "card": "#0b170e", "sheet": "#0e1d12",
+    "ink": "#a6ffbc", "ink2": "#74dc8f", "mute": "#3f8f55", "faint": "#1e4a2a",
+    "hair": "#6eff96@0.2", "hair2": "#6eff96@0.09", "hover": "#6eff96@0.05",
+    "signal": "#ff5f4a", "good": "#5dff8a", "warn": "#ffc24a",
+    "route": {"default": "#46f08a", "ai": "#f5c542", "media": "#ff7a59", "dev": "#39d5ff", "direct": "#3f8f55"},
+    "glow": "#46f08a@0.55"
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "tube",
+          "motion": "static",
+          "items": [
+            {"kind": "glow", "at": ["50%", "50%"], "r": "%max 60", "color": "$ink@0.05"},
+            {"kind": "lines", "step": 3, "width": 1, "color": "#000000@0.28"},
+            {"kind": "vignette", "color": "#000000@0.55"}
+          ]
+        }
+      ]
+    }
+  }
+}

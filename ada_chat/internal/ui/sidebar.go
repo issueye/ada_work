@@ -322,7 +322,7 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 			if !searchMode {
 				label.FontWeight(500)
 			}
-			mui.Text(c, "新").FontSize(fontCaption).FontWeight(600).TextColor(tk.Primary)
+			mui.Text(c, "新").FontSize(fontCaption).FontWeight(600).TextColor(tk.PrimaryText)
 		default:
 			kit.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
@@ -530,7 +530,7 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 				// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
 				// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
 				u.menuRow(c, tk, lucide.Cpu(), "供应商", "模型", u.openProviderSettings)
-				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "偏好与外观", u.openSettings)
+				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "偏好与外观", u.requestOpenSettings)
 				u.menuRow(c, tk, lucide.ScrollText(), "运行日志", "宿主 / 机器人", u.openLogs)
 				u.menuRow(c, tk, lucide.Database(), "记忆", "统一记忆", u.openMemoryPage)
 				icon, hint := lucide.Moon(), "浅色"

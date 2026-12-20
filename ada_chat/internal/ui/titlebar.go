@@ -56,12 +56,20 @@ func (u *UI) titleBar(c *mui.Context) {
 				if dirty {
 					label = "保存并返回"
 				}
+				if u.standaloneSettings {
+					// 独立窗口不是主视图内的一页：文案明确是关闭本窗口，
+					// 有改动时明确保存并关闭，不再说「返回对话」。
+					label = "关闭设置"
+					if dirty {
+						label = "保存并关闭"
+					}
+				}
 				if kit.BackButton(c, label).Clicked() {
 					if dirty {
 						u.savePrefs(c)
 					} else {
 						// 没有改动时只是离开，不写盘也不弹「设置已保存」。
-						u.settingsPageOpen = false
+						u.finishSettingsExit()
 					}
 				}
 				if dirty {
@@ -94,7 +102,7 @@ func (u *UI) titleBar(c *mui.Context) {
 
 			if !u.settingsPageOpen {
 				if kit.ActionIcon(c, lucide.SlidersHorizontal(), small("设置 (Ctrl+,)")).Clicked() {
-					u.openSettings()
+					u.requestOpenSettings()
 				}
 			}
 		})
@@ -184,6 +192,7 @@ func (u *UI) resetSettingsDraftValues() {
 	// 为「有未保存修改」。保存时使用同一个归一化结果。
 	saved := u.App.Prefs
 	saved.Accent = design.NormalizeAccent(saved.Accent)
+	saved.Skin = design.NormalizeSkin(saved.Skin)
 	u.settings.ResetTo(saved)
 	u.idleDraft = ""
 	if m := u.App.Prefs.TurnIdleMinutes; m > 0 {

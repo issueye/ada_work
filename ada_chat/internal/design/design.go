@@ -171,6 +171,9 @@ func AccentOf(tk *lobetheme.Tokens) string {
 	if tk == nil {
 		return DefaultAccent
 	}
+	if info, ok := skinInfoForTokens(tk); ok {
+		return "skin:" + info.id
+	}
 	for _, s := range accentSpecs {
 		colors := s.light
 		if tk.Dark {
@@ -186,6 +189,11 @@ func AccentOf(tk *lobetheme.Tokens) string {
 // FlatTokensOf 按已应用令牌的主色返回对应的扁平令牌表。
 func FlatTokensOf(tk *lobetheme.Tokens) map[string]any {
 	dark := tk != nil && tk.Dark
+	if info, ok := skinInfoForTokens(tk); ok {
+		if v, ok := skinThemes.Load(info.id); ok {
+			return v.(*adat.Theme).FlatTokens(dark)
+		}
+	}
 	return FlatTokensFor(AccentOf(tk), dark)
 }
 
@@ -424,6 +432,9 @@ func uiRGB(r, g, b uint8) mui.Color { return mui.RGB(r, g, b) }
 // 侧栏底、主色淡底与暗色表面上都达到或超过非文本对比 3:1，低视力用户也能
 // 稳定识别「这里可以输入/点击」。
 func ControlBorder(tk *lobetheme.Tokens) mui.Color {
+	if info, ok := skinInfoForTokens(tk); ok {
+		return info.border
+	}
 	if tk != nil && tk.Dark {
 		return mui.Hex("#9F988C")
 	}
@@ -432,6 +443,9 @@ func ControlBorder(tk *lobetheme.Tokens) mui.Color {
 
 // ControlBorderHover 是控件悬停时的加深边界；聚焦仍由主色描边表达。
 func ControlBorderHover(tk *lobetheme.Tokens) mui.Color {
+	if info, ok := skinInfoForTokens(tk); ok {
+		return info.hover
+	}
 	if tk != nil && tk.Dark {
 		return mui.Hex("#C4BDB1")
 	}

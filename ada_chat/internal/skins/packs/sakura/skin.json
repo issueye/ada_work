@@ -1,0 +1,124 @@
+{
+  "format": 1,
+  "id": "sakura",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "樱", "en": "Sakura", "ja": "桜", "zh-Hant": "櫻"},
+  "notes": {
+    "zh": "樱花粉、圆润的角与飘落的花瓣",
+    "en": "Blossom pink, soft corners and falling petals",
+    "ja": "桜色、丸い角と舞い散る花びら",
+    "zh-Hant": "櫻花粉、圓潤的角與飄落的花瓣"
+  },
+  "tags": ["soft", "seasonal"],
+  "accent": "#E45A8A",
+  "look": {"font": "sans", "display": "rounded", "round": 1.6},
+  "light": {
+    "paper": "#fbf2f0", "paper2": "#f6e7e4", "card": "#fff9f7", "sheet": "#fffbfa",
+    "ink": "#2e1c23", "ink2": "#5c4049", "mute": "#a1838c", "faint": "#dcc2c8",
+    "hair": "#783246@0.13", "hair2": "#783246@0.067", "hover": "#783246@0.035",
+    "signal": "#de4358", "good": "#3a9a6c", "warn": "#d18a24",
+    "route": {"default": "#6c7fd8", "ai": "#a468d6", "media": "#e45a8a", "dev": "#35a6a1", "direct": "#b49aa1"},
+    "glow": null
+  },
+  "dark": {
+    "paper": "#1e1419", "paper2": "#24181e", "card": "#2a1c23", "sheet": "#302029",
+    "ink": "#f8e9ee", "ink2": "#dcc3cc", "mute": "#a08590", "faint": "#56404a",
+    "hair": "#ffc8dc@0.14", "hair2": "#ffc8dc@0.07", "hover": "#ffc8dc@0.043",
+    "signal": "#ff6b7f", "good": "#5fd39a", "warn": "#f2b04a",
+    "route": {"default": "#8e9cff", "ai": "#c792ff", "media": "#ff7fae", "dev": "#4fd1c9", "direct": "#8a7480"},
+    "glow": null
+  },
+  "symbols": {
+    "petal": {
+      "params": {"color": "#e45a8a"},
+      "items": [
+        {
+          "kind": "path",
+          "d": "M0 0C-0.62 -0.45 -0.31 -1 -0.0744 -0.92L0 -0.8L0.0744 -0.92C0.31 -1 0.62 -0.45 0 0Z",
+          "fill": "$param.color"
+        }
+      ]
+    }
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "blossom",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "glow",
+              "at": ["92%", "2%"],
+              "r": "%max 50",
+              "color": {"light": "$route.media@0.14", "dark": "$route.media@0.1"}
+            },
+            {
+              "kind": "scatter",
+              "seed": 0,
+              "region": {"rect": ["50%", 0, "100%", "25%"]},
+              "density": 10600,
+              "count": 2,
+              "item": {
+                "kind": "use",
+                "symbol": "petal",
+                "params": {"color": "$route.media"},
+                "scale": {"rand": [5, 12]},
+                "rotate": {"rand": [0, 360]},
+                "alpha": {"rand": [0.22, 0.28]}
+              }
+            },
+            {
+              "kind": "scatter",
+              "seed": 100,
+              "region": {"rect": [0, 0, "50%", "25%"]},
+              "density": 25700,
+              "count": 1,
+              "item": {
+                "kind": "use",
+                "symbol": "petal",
+                "params": {"color": "$route.media"},
+                "scale": {"rand": [5, 12]},
+                "rotate": {"rand": [0, 360]},
+                "alpha": {"rand": [0.22, 0.28]}
+              }
+            },
+            {
+              "kind": "scatter",
+              "seed": 200,
+              "region": {"rect": ["50%", "25%", "100%", "100%"]},
+              "density": 31800,
+              "count": 1,
+              "item": {
+                "kind": "use",
+                "symbol": "petal",
+                "params": {"color": "$route.media"},
+                "scale": {"rand": [5, 12]},
+                "rotate": {"rand": [0, 360]},
+                "alpha": {"rand": [0.12, 0.2]}
+              }
+            },
+            {
+              "kind": "scatter",
+              "seed": 300,
+              "region": {"rect": [0, "25%", "50%", "100%"]},
+              "density": 77000,
+              "count": 0,
+              "item": {
+                "kind": "use",
+                "symbol": "petal",
+                "params": {"color": "$route.media"},
+                "scale": {"rand": [5, 12]},
+                "rotate": {"rand": [0, 360]},
+                "alpha": {"rand": [0.12, 0.2]}
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

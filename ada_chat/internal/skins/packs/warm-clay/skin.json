@@ -1,0 +1,114 @@
+{
+  "format": 1,
+  "id": "warm-clay",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bruce-in-CN",
+  "license": "MIT",
+  "names": {
+    "zh": "暖陶",
+    "en": "Warm Clay",
+    "zh-Hant": "暖陶",
+    "ja": "暖陶"
+  },
+  "notes": {
+    "zh": "素烧陶土与燕麦色，平整干净，赤陶色点缀",
+    "en": "Bisque clay and oat, flat and clean, a touch of terracotta",
+    "zh-Hant": "素燒陶土與燕麥色，平整乾淨，赤陶色點綴",
+    "ja": "素焼きの土とオートミール色、フラットで清潔、テラコッタの差し色"
+  },
+  "tags": [
+    "warm",
+    "quiet",
+    "minimal",
+    "flat"
+  ],
+  "accent": "#D27A52",
+  "look": {
+    "font": "sans",
+    "display": "rounded",
+    "label": null,
+    "round": 1.5,
+    "pick": ""
+  },
+  "light": {
+    "paper": "#ECE5DC",
+    "paper2": "#E3DBD0",
+    "card": "#EFE8E0",
+    "sheet": "#F6F1EB",
+    "ink": "#2D231C",
+    "ink2": "#54443A",
+    "mute": "#79695C",
+    "faint": "#BFB1A3",
+    "hair": "#5A3C24@0.14",
+    "hair2": "#5A3C24@0.07",
+    "hover": "#6A4628@0.06",
+    "signal": "#B23D36",
+    "good": "#3C7549",
+    "warn": "#94600E",
+    "route": {
+      "default": "#3D69A3",
+      "ai": "#7653A3",
+      "media": "#B0456A",
+      "dev": "#2C7A74",
+      "direct": "#83725F"
+    },
+    "glow": null
+  },
+  "dark": {
+    "paper": "#2A2420",
+    "paper2": "#231E1A",
+    "card": "#2F2924",
+    "sheet": "#37302A",
+    "ink": "#F5EDE4",
+    "ink2": "#D7C9BB",
+    "mute": "#A79686",
+    "faint": "#5A4E44",
+    "hair": "#FFE2C4@0.13",
+    "hair2": "#FFE2C4@0.065",
+    "hover": "#FFE2C4@0.06",
+    "signal": "#FF8B7B",
+    "good": "#93D3A1",
+    "warn": "#F2BD6C",
+    "route": {
+      "default": "#89AFEA",
+      "ai": "#C3A8EF",
+      "media": "#F093AF",
+      "dev": "#7DCFC4",
+      "direct": "#A99A8B"
+    },
+    "glow": null
+  },
+  "colors": {
+    "speck": {
+      "light": "#5A3C24@0.10",
+      "dark": "#FFE2C4@0.05"
+    }
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "bisque",
+          "motion": "static",
+          "items": [
+            {
+              "kind": "grain",
+              "amount": 420,
+              "seed": 3,
+              "color": "$speck"
+            },
+            {
+              "kind": "vignette",
+              "color": {
+                "light": "#6A4A30@0.06",
+                "dark": "#000000@0.28"
+              },
+              "from": 0.6
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

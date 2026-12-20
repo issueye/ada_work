@@ -94,7 +94,7 @@ func (u *UI) teamRow(c *mui.Context, tk *theme.Tokens, t *app.Team, active bool)
 	row.Children(func() {
 		mui.Box(c).Shrink(0).Size(22, 22).Radius(tk.BorderRadiusSM).Background(design.AccentSurface(tk)).
 			Center().Children(func() {
-			mui.Icon(c, lucide.Bot()).FontSize(14).TextColor(tk.Primary)
+			mui.Icon(c, lucide.Bot()).FontSize(14).TextColor(tk.PrimaryText)
 		})
 		mui.Text(c, t.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().
 			Grow(1).Basis(0).MinWidth(0)
@@ -868,7 +868,7 @@ func (u *UI) teamOverviewPane(c *mui.Context, tk *theme.Tokens, team *app.Team, 
 				Background(tk.BgContainer).Border(1, tk.BorderSecondary)
 			memberCard.Children(func() {
 				mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-					mui.Icon(c, lucide.Users()).FontSize(15).TextColor(tk.Primary)
+					mui.Icon(c, lucide.Users()).FontSize(15).TextColor(tk.PrimaryText)
 					mui.Text(c, "成员").FontSize(fontLabel).FontWeight(600).TextColor(tk.Text)
 					mui.Spacer(c)
 					// 空组的「创建组员」在下面的空态里，这里只给已有成员的组补人入口。
@@ -920,7 +920,7 @@ func (u *UI) taskLockedBar(c *mui.Context, s *app.Session, tk *theme.Tokens) {
 	mui.Column(c).Shrink(0).Padding(spaceXL, space2XL, space2XL, space2XL).AlignItems(mui.Center).Children(func() {
 		mui.Row(c).Width(conversationWidth).MaxWidthPercent(100).Gap(spaceLG).AlignItems(mui.Center).
 			Padding(space10, spaceXL).Radius(tk.BorderRadius).Background(tk.PrimaryBg).Children(func() {
-			mui.Icon(c, lucide.ListChecks()).FontSize(15).TextColor(tk.Primary)
+			mui.Icon(c, lucide.ListChecks()).FontSize(15).TextColor(tk.PrimaryText)
 			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				kit.Text(c, "托管任务会话", display.TextProps{FontSize: 12, Strong: true})
 				kit.Text(c, "由项目组创建，只读；在任务板里查看结果或让 leader 处理", display.TextProps{

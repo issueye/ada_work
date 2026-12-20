@@ -1,0 +1,160 @@
+{
+  "format": 1,
+  "id": "celadon",
+  "version": "1.0.0",
+  "minApp": "0.5.0",
+  "author": "Bowel",
+  "license": "MIT",
+  "names": {"zh": "青瓷", "en": "Celadon", "ja": "青磁", "zh-Hant": "青瓷"},
+  "notes": {
+    "zh": "粉青釉色、衬线标题与细细的开片",
+    "en": "Pale green glaze, serif headlines and a fine crackle",
+    "ja": "淡い青磁の釉色、セリフの見出しと細かな貫入",
+    "zh-Hant": "粉青釉色、襯線標題與細細的開片"
+  },
+  "tags": ["glaze", "quiet"],
+  "accent": "#3E9C82",
+  "look": {"font": "sans", "display": "serif", "round": 1.25},
+  "light": {
+    "paper": "#e8efe8", "paper2": "#dee7de", "card": "#f1f6f0", "sheet": "#f6faf5",
+    "ink": "#14231d", "ink2": "#33483f", "mute": "#6c8277", "faint": "#b3c4b8",
+    "hair": "#14231d@0.13", "hair2": "#14231d@0.067", "hover": "#14231d@0.035",
+    "signal": "#c4452f", "good": "#2f8a5c", "warn": "#b9801a",
+    "route": {"default": "#2f6f9e", "ai": "#7a5aa8", "media": "#c4567a", "dev": "#1f8f86", "direct": "#8d9b92"},
+    "glow": null
+  },
+  "dark": {
+    "paper": "#0f1a17", "paper2": "#13201c", "card": "#172621", "sheet": "#1b2c26",
+    "ink": "#e4f0e9", "ink2": "#bcd0c5", "mute": "#7d968a", "faint": "#3b5148",
+    "hair": "#c8ebd7@0.13", "hair2": "#c8ebd7@0.067", "hover": "#c8ebd7@0.04",
+    "signal": "#f0705a", "good": "#5fcf98", "warn": "#e6b04e",
+    "route": {"default": "#6fb0dc", "ai": "#b094dc", "media": "#ee88a8", "dev": "#4fd0c2", "direct": "#6f857a"},
+    "glow": null
+  },
+  "symbols": {
+    "crack1": {
+      "items": [
+        {
+          "kind": "path",
+          "d": "M0 0L-29.1 -6.8L-58.5 10.8L-86.6 68.1L-103.7 102.2L-101.9 153.1L-75.7 199.3",
+          "stroke": "$ink@0.07",
+          "width": 0,
+          "join": "round"
+        }
+      ]
+    },
+    "crack2": {
+      "items": [
+        {
+          "kind": "path",
+          "d": "M0 0L40.0 39.9L67.5 56.3L95.9 73.9L101.1 104.3L117.9 156.5L128.4 214.7",
+          "stroke": "$ink@0.07",
+          "width": 0,
+          "join": "round"
+        }
+      ]
+    },
+    "crack3": {
+      "items": [
+        {
+          "kind": "path",
+          "d": "M0 0L-14.9 -54.0L-53.1 -84.3L-106.2 -75.7L-133.8 -96.7L-169.7 -107.6L-193.4 -157.9",
+          "stroke": "$ink@0.07",
+          "width": 0,
+          "join": "round"
+        }
+      ]
+    },
+    "crack4": {
+      "items": [
+        {
+          "kind": "path",
+          "d": "M0 0L-17.1 -32.6L-31.3 -98.7L3.2 -149.5L43.8 -165.7L93.9 -141.8L141.1 -118.1",
+          "stroke": "$ink@0.07",
+          "width": 0,
+          "join": "round"
+        }
+      ]
+    },
+    "crack5": {
+      "items": [
+        {
+          "kind": "path",
+          "d": "M0 0L9.1 35.5L49.1 57.3L81.5 91.4L85.9 148.7L84.6 194.2L62.8 256.9",
+          "stroke": "$ink@0.07",
+          "width": 0,
+          "join": "round"
+        }
+      ]
+    },
+    "crack6": {
+      "items": [
+        {
+          "kind": "path",
+          "d": "M0 0L37.8 20.4L90.7 27.9L128.3 44.3L149.1 67.2L170.0 90.2L193.0 137.5",
+          "stroke": "$ink@0.07",
+          "width": 0,
+          "join": "round"
+        }
+      ]
+    }
+  },
+  "surfaces": {
+    "window": {
+      "layers": [
+        {
+          "id": "glaze",
+          "motion": "static",
+          "items": [
+            {"kind": "glow", "at": ["12%", 0], "r": "%max 60", "color": "#7fe0c0@0.08", "when": {"dark": true}},
+            {"kind": "vignette", "color": "#020806@0.45", "when": {"dark": true}},
+            {"kind": "glow", "at": ["12%", 0], "r": "%max 60", "color": "#ffffff@0.45", "when": {"dark": false}},
+            {"kind": "vignette", "color": "#3f9478@0.16", "when": {"dark": false}},
+            {
+              "kind": "scatter",
+              "id": "crackle-1",
+              "seed": 500,
+              "density": 120000,
+              "item": {"kind": "use", "symbol": "crack1", "rotate": {"rand": [0, 360]}}
+            },
+            {
+              "kind": "scatter",
+              "id": "crackle-2",
+              "seed": 597,
+              "density": 120000,
+              "item": {"kind": "use", "symbol": "crack2", "rotate": {"rand": [0, 360]}}
+            },
+            {
+              "kind": "scatter",
+              "id": "crackle-3",
+              "seed": 694,
+              "density": 120000,
+              "item": {"kind": "use", "symbol": "crack3", "rotate": {"rand": [0, 360]}}
+            },
+            {
+              "kind": "scatter",
+              "id": "crackle-4",
+              "seed": 791,
+              "density": 120000,
+              "item": {"kind": "use", "symbol": "crack4", "rotate": {"rand": [0, 360]}}
+            },
+            {
+              "kind": "scatter",
+              "id": "crackle-5",
+              "seed": 888,
+              "density": 120000,
+              "item": {"kind": "use", "symbol": "crack5", "rotate": {"rand": [0, 360]}}
+            },
+            {
+              "kind": "scatter",
+              "id": "crackle-6",
+              "seed": 985,
+              "density": 120000,
+              "item": {"kind": "use", "symbol": "crack6", "rotate": {"rand": [0, 360]}}
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

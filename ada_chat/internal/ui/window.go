@@ -32,3 +32,17 @@ func WindowOptions(v *UI) mygo.WindowOptions {
 	}
 	return o
 }
+
+// SettingsWindowOptions 是独立「常规设置」窗口的参数：与主窗口同样的自绘
+// 标题栏/Windows 圆角与主题背景，但尺寸更紧凑、记住独立的位置尺寸，标题
+// 明确为「A哒 · 设置」。最小 640×560 与设置页窄屏断点相容。
+func SettingsWindowOptions(v *UI) mygo.WindowOptions {
+	o := WindowOptions(v)
+	o.Title = "A哒 · 设置"
+	o.Width = 1060
+	o.Height = 860
+	o.MinWidth = 640
+	o.MinHeight = 560
+	o.StateKey = "ada-chat-settings"
+	return o
+}

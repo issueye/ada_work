@@ -691,8 +691,9 @@ func (h *Host) SyncTheme(tk *theme.Tokens) {
 	if tk.Dark {
 		mode = "dark"
 	}
-	// 主色调也是主题的一部分:只按明暗去重的话,用户换主色后插件不会收到新 accent。
-	key := mode + ":" + design.AccentOf(tk)
+	// 主色调与皮肤都是主题的一部分:只按明暗去重的话,用户换主色/皮肤后
+	// 插件不会收到新 accent 或新表面配色。
+	key := mode + ":" + design.AccentOf(tk) + ":" + design.SkinOf(tk)
 	h.mu.Lock()
 	changed := h.themeID != key
 	h.themeID = key

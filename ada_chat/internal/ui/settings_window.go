@@ -1,0 +1,95 @@
+package ui
+
+import (
+	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
+
+	"ada_chat/internal/app"
+)
+
+// NewSettingsWindow 创建只承载「常规设置」的独立视图，与主窗口共享同一个
+// App 状态。宿主为它新建原生窗口并 SetWindow；保存写回共享偏好后由
+// settingsApplied 回调刷新/通知主窗口，随后关闭本窗口。无头测试可直接
+// 挂到 mui.Tester 上验证独立根布局。
+func NewSettingsWindow(a *app.App) *UI {
+	u := New(a)
+	u.standaloneSettings = true
+	u.openSettingsWindow = nil
+	u.settingsApplied = nil
+	u.openSettings()
+	return u
+}
+
+// SetOpenSettingsWindow 由桌面宿主注入：主窗口点击齿轮/Ctrl+,/用户菜单
+// 「常规设置」时改为打开或聚焦独立设置窗口；未注入时保持旧的内嵌整页，
+// 便于无头测试与嵌入场景。
+func (u *UI) SetOpenSettingsWindow(fn func()) {
+	if u != nil {
+		u.openSettingsWindow = fn
+	}
+}
+
+// SetSettingsApplied 由宿主注入：独立设置窗口成功写盘后调用，用来刷新
+// 主窗口并在主窗口提示「设置已保存」；失败时设置窗口保持打开供修正。
+func (u *UI) SetSettingsApplied(fn func()) {
+	if u != nil {
+		u.settingsApplied = fn
+	}
+}
+
+// requestOpenSettings 是用户点击设置入口的统一分流点。
+func (u *UI) requestOpenSettings() {
+	if u.openSettingsWindow != nil {
+		u.openSettingsWindow()
+		return
+	}
+	u.openSettings()
+}
+
+// settingsWindowRoot 是独立设置窗口的完整根视图：标题栏（含动态保存/放弃
+// 动作）、居中限宽的原生 Onevra Settings、放弃确认与反馈层；不绘制主窗口
+// 的侧栏、对话、插件或托盘，也跳过主窗口的全局快捷键。
+func (u *UI) settingsWindowRoot(c *mui.Context, tk *theme.Tokens) {
+	page := mui.Column(c).Fill()
+	if !c.Vibrancy() {
+		page.Background(tk.BgLayout)
+	}
+	page.Children(func() {
+		u.titleBar(c)
+		if u.settingsPageOpen {
+			u.settingsPageView(c, tk)
+		}
+		u.settingsLeaveDialog(c)
+		components.Toasts(c, components.ToastOptions{Placement: components.ToastTop})
+	})
+}
+
+// finishSettingsExit 统一收尾：内嵌形态恢复主工作区；独立形态关闭自己的
+// 原生窗口（宿主 OnClosed 回调再清理引用）。保存成功、干净返回/放弃确认
+// 都走这里。
+func (u *UI) finishSettingsExit() {
+	u.settingsPageOpen = false
+	if u.standaloneSettings && u.win != nil && !u.win.IsDestroyed() {
+		u.win.Close()
+	}
+}
+
+// InterceptSettingsWindowClose 供宿主原生 OnClose 调用。独立设置窗口且存在
+// 未保存修改时返回 true：宿主应 PreventDefault、重绘窗口；这里改为弹出
+// 「放弃未保存的更改？」确认。无修改时返回 false，允许正常关闭且不写盘。
+func (u *UI) InterceptSettingsWindowClose() bool {
+	if u == nil || !u.standaloneSettings || !u.settingsPageOpen || !u.settingsDirty() {
+		return false
+	}
+	u.settingsLeaveConfirm = true
+	return true
+}
+
+// NotifySettingsSaved 由宿主在独立设置保存成功后的回调里调用，使主窗口下一
+// 帧显示一次「设置已保存」；主窗口本身同时被 Invalidate 重绘应用新皮肤。
+func (u *UI) NotifySettingsSaved() {
+	if u != nil {
+		u.settingsSavedPending = true
+	}
+}
