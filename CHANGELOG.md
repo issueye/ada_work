@@ -7,6 +7,28 @@
 
 ## 未发布
 
+### 变更：PTY 改为多会话并迁到独立窗口槽位 `window.main`
+
+- `terminalManager` 从单一 active 会话改为 `map[id]*terminalSession`：`open` 每次新建，
+  每个会话独立 PTY、cwd、未读输出（128 KiB 尾）与界面 transcript（192 KiB 尾），
+  `list/snapshot/read/write/resize/close/clear` 全部按整数 id 寻址；`close` 只结束一个，
+  `closeAll` 用于停用插件/退出宿主。`TerminalState` 增加 `transcript`，事件增 `open`/`closed`。
+- PTY 插件从 `drawer.right` 迁到新标准槽位 **`window.main`**（`ada_t/plugin.SlotWindowMain`）：
+  `ada_chat` 注册该槽位、`Host.DrawOwned`、`WindowTitle`，`ui.NewPluginWindow` 创建独立视图，
+  `trayApp.openPluginWindow` 管理每插件一个 `mygo.NewWindow`（系统标题栏、位置尺寸记忆、
+  `SetOpenPluginWindow` 回调与跨窗口 Invalidate）；窗口里只画该插件的窗口组件；
+  关窗保留会话，重开可回放，停用/退出仍回收全部 PTY。
+- PTY 窗口变为多标签控制台：左侧会话卡片列表 +「新建会话」、当前标签的起始目录/状态、
+  重启/中断/清空显示/关闭终端；新会话默认取当时活动会话绑定机器人的有效工作区；
+  切标签用 `terminal.snapshot` 回放，事件按 id 分发，关闭当前标签不影响其它会话。
+- `pty-console` agent 工具新增 `pty_list`；所有操作工具（`pty_write`/`pty_read`/
+  `pty_resize`/`pty_close`）改用必填 `id`（不能叫 `sessionId`，那是 host.invoke 的会话身份
+  保留键）；`pty_open` 每次新建并返回 id；Host 增 `terminal.list`/`snapshot`/`read`/`clear`
+  服务，Supervisor 扩展注册 `terminal.list` 并按 id 转发。
+- 测试：真实 PTY 多会话隔离/关闭不影响另一个/snapshot 回放；Supervisor 两 RPC 会话
+  两个工作区 PTY；window.main 托盘回调、不占 drawer、多标签新建/切换/关闭；
+  TS bridge 六工具与 `id` 参数；磁盘 third-party 清单信任回归。
+
 ### 新增：PTY 控制台的 agent 工具（pty_open / pty_write / pty_read / pty_resize / pty_close）
 
 - `pty-console` 升级为 `kind:"ts"` 全栈插件：`plugin.ts` 经 `ada:host.invoke` 的

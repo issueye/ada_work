@@ -47,6 +47,11 @@ func (f *fakeTerminalHost) Invoke(_ context.Context, sessionID, method string, p
 	switch method {
 	case "terminal.open":
 		payload = map[string]any{"id": 3, "running": true, "cwd": "E:/work", "shell": "powershell.exe"}
+	case "terminal.list":
+		payload = map[string]any{"sessions": []map[string]any{
+			{"id": 3, "running": true, "cwd": "E:/work"},
+			{"id": 4, "running": false, "exitCode": 2, "cwd": "E:/other"},
+		}}
 	case "terminal.read":
 		payload = map[string]any{
 			"id": 3, "running": true, "cwd": "E:/work",
@@ -124,7 +129,7 @@ func ptyText(res seamtools.Result) string {
 }
 
 // TestTSPTYConsoleTools 守住 pty_* 工具存在、参数默认回车/控制键不回车、
-// 读取会清掉 ANSI 控制序列、resize/close 都走 terminal 扩展且自动绑定会话。
+// 读取会清掉 ANSI 控制序列、resize/close 都按 id 走 terminal 扩展且自动绑定会话。
 func TestTSPTYConsoleTools(t *testing.T) {
 	fake := &fakeTerminalHost{caps: rpc.Capabilities{Extensions: []string{"terminal"}}}
 	reg := mountPTYConsoleHelper(t, fake)
@@ -134,7 +139,7 @@ func TestTSPTYConsoleTools(t *testing.T) {
 			have[item.Name] = true
 		}
 	}
-	for _, name := range []string{"pty_open", "pty_write", "pty_read", "pty_resize", "pty_close"} {
+	for _, name := range []string{"pty_open", "pty_list", "pty_write", "pty_read", "pty_resize", "pty_close"} {
 		if !have[name] {
 			t.Fatalf("pty-console 没有注册工具 %s", name)
 		}
@@ -149,32 +154,47 @@ func TestTSPTYConsoleTools(t *testing.T) {
 		t.Fatalf("pty_open 应调用 terminal.open 并绑定会话: %s %s", fake.method, fake.session)
 	}
 
-	write := callPTYTool(t, reg, "pty_write", map[string]any{"text": "echo hi"})
-	if write.Status != seamtools.StatusOK || fake.method != "terminal.write" || fake.params["text"] != "echo hi\r" {
-		t.Fatalf("pty_write 默认应追加回车: %+v params=%+v", write, fake.params)
+	list := callPTYTool(t, reg, "pty_list", map[string]any{})
+	if list.Status != seamtools.StatusOK || !strings.Contains(ptyText(list), "#3") ||
+		!strings.Contains(ptyText(list), "#4") || !strings.Contains(ptyText(list), "已退出") {
+		t.Fatalf("pty_list 应列出所有会话: %+v", list)
 	}
-	ctrl := callPTYTool(t, reg, "pty_write", map[string]any{"text": "\u0003", "enter": false})
-	if ctrl.Status != seamtools.StatusOK || fake.params["text"] != "\u0003" {
+	if fake.method != "terminal.list" || fake.session != "s1" {
+		t.Fatalf("pty_list 应调用 terminal.list: method=%s session=%s", fake.method, fake.session)
+	}
+
+	write := callPTYTool(t, reg, "pty_write", map[string]any{"id": 3, "text": "echo hi"})
+	if write.Status != seamtools.StatusOK || fake.method != "terminal.write" ||
+		fake.params["id"] != float64(3) || fake.params["text"] != "echo hi\r" {
+		t.Fatalf("pty_write 默认应追加回车并带会话 id: %+v params=%+v", write, fake.params)
+	}
+	ctrl := callPTYTool(t, reg, "pty_write", map[string]any{"id": 4, "text": "\u0003", "enter": false})
+	if ctrl.Status != seamtools.StatusOK || fake.params["text"] != "\u0003" || fake.params["id"] != float64(4) {
 		t.Fatalf("pty_write enter=false 应原样发送控制键: %+v params=%+v", ctrl, fake.params)
 	}
 
-	read := callPTYTool(t, reg, "pty_read", map[string]any{"waitMs": 1234})
+	read := callPTYTool(t, reg, "pty_read", map[string]any{"id": 3, "waitMs": 1234})
 	if read.Status != seamtools.StatusOK || !strings.Contains(ptyText(read), "hello 红") ||
 		strings.Contains(ptyText(read), "\u001b[31m") {
 		t.Fatalf("pty_read 应返回清理后的输出: %+v", read)
 	}
-	if fake.method != "terminal.read" || fake.params["waitMs"] != float64(1234) {
+	if fake.method != "terminal.read" || fake.params["waitMs"] != float64(1234) || fake.params["id"] != float64(3) {
 		t.Fatalf("pty_read 应透传 waitMs: method=%s params=%+v", fake.method, fake.params)
 	}
 
-	resize := callPTYTool(t, reg, "pty_resize", map[string]any{"cols": 120, "rows": 40})
+	resize := callPTYTool(t, reg, "pty_resize", map[string]any{"id": 3, "cols": 120, "rows": 40})
 	if resize.Status != seamtools.StatusOK || fake.method != "terminal.resize" ||
-		fake.params["cols"] != float64(120) || fake.params["rows"] != float64(40) {
+		fake.params["cols"] != float64(120) || fake.params["rows"] != float64(40) ||
+		fake.params["id"] != float64(3) {
 		t.Fatalf("pty_resize 参数透传不符: %+v params=%+v", resize, fake.params)
 	}
-	closed := callPTYTool(t, reg, "pty_close", map[string]any{})
-	if closed.Status != seamtools.StatusOK || fake.method != "terminal.close" {
+	closed := callPTYTool(t, reg, "pty_close", map[string]any{"id": 4})
+	if closed.Status != seamtools.StatusOK || fake.method != "terminal.close" || fake.params["id"] != float64(4) {
 		t.Fatalf("pty_close 应调用 terminal.close: %+v method=%s", closed, fake.method)
+	}
+	// 缺 id 是参数错误，不能落到「操作默认会话」。
+	if bad := callPTYTool(t, reg, "pty_write", map[string]any{"text": "hi"}); bad.Status != seamtools.StatusError {
+		t.Fatalf("多会话的 pty_write 缺 id 应报错: %+v", bad)
 	}
 }
 

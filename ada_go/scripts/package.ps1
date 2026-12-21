@@ -426,7 +426,7 @@ try {
         # 技能:清单自动注入,正文按需读
         "skill_list", "skill_show",
         # PTY 控制台:只在 rpc-release 启用 pty-console 后这些名字才会出现在注册表
-        "pty_open", "pty_write", "pty_read", "pty_resize", "pty_close"
+        "pty_open", "pty_list", "pty_write", "pty_read", "pty_resize", "pty_close"
     )
 
     # 所有发布 agent 共用的执行纪律：工具/技能文档只解决“怎么做”，这里约束“何时停查、直接交付”。
@@ -568,7 +568,7 @@ try {
         $rpcSystemPrompt[$key] = $agentPatch["system-prompt"][$key]
     }
     $rpcSystemPrompt.tools = "长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n" + $rpcSystemPrompt.tools + "`n屏幕:`n- 用户问「屏幕上是什么」或需要看界面时,先 computer_displays 选屏,再 computer_screenshot;首次会请求授权(完全权限档除外)。`n- 小字看不清时用 region 只截关心的区域(物理像素,原点在所选显示器左上角),局部不会被缩小。`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。`n消息总线:`n- 需要广播事件或订阅别人的事件时用 bus_publish / bus_subscribe / bus_list;主题、模式与限制见 bus_guide。默认 pull:消息在下一次模型请求末尾出现,不额外开一轮;要立刻处理才用 auto(有频率上限)。不要发布 sys/*、不要订阅别人的 bot/<id>/inbox;订阅有数量上限,发布有频率上限。`n- 给另一个机器人发消息优先用 bus_send(兼容 bot_send);await:true 时对方完成后会唤醒你。"
-    $rpcSystemPrompt.tools = "交互式 PTY:`n- 只有需要真实交互终端(REPL、连续输入或全屏程序)时才用 pty_open;它会在当前会话的工作区打开桌面右侧可见的 PTY 控制台。pty_open 后先用 pty_read 看提示，pty_write 发送文本(默认自动回车;中断 Ctrl+C 用 enter:false，text 传 U+0003)，pty_read 只返回上次读取后的新输出；pty_resize 调大小，pty_close 结束。`n- 普通构建/测试/文件读写优先 run_shell/read_file，不要把每条命令都放进 PTY。`n" + $rpcSystemPrompt.tools
+    $rpcSystemPrompt.tools = "交互式 PTY:`n- 需要真实交互终端(REPL、连续输入或全屏程序)时才用 pty_open;它会在当前会话绑定的工作区新建一个 PTY 会话并返回 id。pty_list 看全部会话；pty_write {id,text} 发送文本(默认自动回车;中断 Ctrl+C 用 enter:false，text 传 U+0003)，pty_read {id,waitMs} 只返回该会话上次读取后的新输出，pty_resize {id,cols,rows} 调大小，pty_close {id} 只关这一个。多会话并行时每次都带对 id；普通构建/测试/文件读写优先 run_shell/read_file，不要把每条命令都放进 PTY。`n" + $rpcSystemPrompt.tools
     $rpcPatch["system-prompt"] = $rpcSystemPrompt
     # 记忆是宿主能力:只在有桌面宿主的 rpc preset 里打开自动召回。
     $rpcPatch["memory-helper"] = @{ autoRecall = $true }

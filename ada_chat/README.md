@@ -207,7 +207,8 @@ Windows 的自绘最大化按钮不提供 Windows 11 的 Snap Layouts 悬浮面�
 每个插件一块图标（颜色由名字决定，同一个插件永远同一块色），名字在图标下方；
 底部的「插件列表」进整页管理（槽位、能力、启停、机器人侧插件）。
 
-点图标按插件形态进入：有 `page.main` 的接管主区，有 `drawer.right` 的从右侧滑出；
+点图标按插件形态进入：有 `page.main` 的接管主区，有 `window.main` 的打开独立原生窗口，
+有 `drawer.right` 的从右侧滑出；
 面板自绘在 `dialog.layer` 上的（MCP 管理、定时任务）由宿主发一次 `open` 事件让它自己弹；
 随对话出现的（任务面板、用量统计、任务进度…）没有可打开的一页，于是进插件列表并高亮那一行。
 `plugin.SlotSidebarItem` 的贡献也收在抽屉里，不再混进机器人 / 会话列表。
@@ -683,11 +684,13 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   入口里登记，否则只能落到插件详情页）；展示所有订阅（owner、主题、模式、队列、丢弃、`where`/`allowSelf`）、最近消息与限额，
   提供 `topic/*` 测试发布框，以及面板自己的订阅/取消与「实时消息」区（收到 `bus.event` 通知后
   `host.bus.poll` 取正文）；清单与组件在 `ada_go/plugins/ui/bus-panel/`。
-- **内置 PTY 控制台插件**：`pty-console`（`kind:"ts"` 全栈，`ui` 槽位 `drawer.right`，能力
-  `host.terminal.open` / `.write` / `.resize` / `.close`）从插件托盘打开右侧抽屉；
-  默认 cwd 是当前会话绑定机器人的有效工作区，切换会话时自动跟随新工作区。
-  `plugin.ts` 另提供 `pty_open` / `pty_write` / `pty_read` / `pty_resize` / `pty_close`
-  五个 agent 工具，经桌面 `terminal` 扩展读写同一个控制台，供真实交互式终端流程使用。
+- **内置 PTY 控制台插件**：`pty-console`（`kind:"ts"` 全栈，`ui` 槽位 **`window.main`**
+  独立原生窗口）从插件托盘打开独立窗口；一个窗口可管理多个并行 PTY 标签，各按整数 id
+  独立读写/退出，默认新会话 cwd 是当前活动会话绑定机器人的有效工作区。
+  能力 `host.terminal.open` / `.list` / `.snapshot` / `.read` / `.write` / `.resize` /
+  `.close` / `.clear`。`plugin.ts` 提供 `pty_open` / `pty_list` / `pty_write` /
+  `pty_read` / `pty_resize` / `pty_close` 六个 agent 工具，经桌面 `terminal` 扩展按 id
+  访问同一批会话。窗口关闭不清会话，重新打开可回放；停用插件或退出宿主才回收全部。
   详见 [docs/pty-console.md](docs/pty-console.md)，清单与组件在
   `ada_go/plugins/ui/pty-console/`。
 - **机器人右键菜单点位**：`bot.menu`。插件在 `ui.slots` 里写

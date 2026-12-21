@@ -1,7 +1,8 @@
 package ui_test
 
-// PTY 控制台：从左侧插件面板打开后落在右侧抽屉，默认起始目录是当前会话
-// 绑定机器人的有效工作区。真实 PTY 的输入/输出由 plugins.TestTerminal* 覆盖。
+// PTY 控制台：插件托盘的 window.main 槽位打开独立窗口，窗口里可并行管理多个
+// PTY 会话，默认每个新会话落在当前活动会话绑定的工作区。真实 PTY 输入/输出
+// 与多会话隔离由 plugins.TestTerminal* 覆盖。
 
 import (
 	"os"
@@ -13,18 +14,40 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui"
 )
 
-// TestPTYConsoleDrawerInWorkspace 守住抽屉入口、标题、工作区起始目录与运行态。
-func TestPTYConsoleDrawerInWorkspace(t *testing.T) {
+func newPTYWindowTester(t *testing.T, a *app.App, h *plugins.Host) *mui.Tester {
+	t.Helper()
+	v := ui.NewPluginWindow(a, "pty-console")
+	v.SetPlugins(h)
+	h.Publish(a)
+	_ = h.Open("pty-console")
+	tt := mui.NewTester(v.Root, 1060, 720)
+	tt.Frame()
+	return tt
+}
+
+func closePTYSessions(h *plugins.Host) {
+	for _, s := range h.TerminalSessions() {
+		_ = h.TerminalClose(s.ID)
+	}
+}
+
+// TestPTYConsoleWindowSlotInWorkspace 守住：插件托盘进入 window.main 的独立
+// 窗口（不占 drawer），打开到当前会话工作区，组件为独立窗口视图。
+func TestPTYConsoleWindowSlotInWorkspace(t *testing.T) {
 	ws := t.TempDir()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: ws}}
 	a.Sessions[0].BotID = 1
 	h := todoHost(t, a)
+	t.Cleanup(func() { closePTYSessions(h) })
 	u := ui.New(a)
 	u.SetPlugins(h)
+	opened := ""
+	u.SetOpenPluginWindow(func(id string) bool { opened = id; return true })
 	tt := mui.NewTester(u.Root, 1180, 820)
 	tt.Frame()
 
@@ -34,40 +57,97 @@ func TestPTYConsoleDrawerInWorkspace(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	waitText(t, tt, "起始目录")
-	waitUntil(t, tt, "运行中")
-	waitNoText(t, tt, "正在连接 PTY…")
-	if !tt.HasText(ws) {
-		t.Fatalf("PTY 控制台默认起始目录应是当前工作区 %q: %v", ws, tt.Texts())
+	if opened != "pty-console" {
+		t.Fatalf("window.main 的插件托盘入口应请求独立窗口，实际 opened=%q", opened)
 	}
-	if h.DrawerOwner() != "pty-console" {
-		t.Fatalf("PTY 控制台应占用右侧抽屉，实际 %q", h.DrawerOwner())
+	if h.DrawerOwner() != "" || h.PageOwner() != "" {
+		t.Fatalf("PTY 控制台不应再占用主窗口抽屉/整页: drawer=%q page=%q", h.DrawerOwner(), h.PageOwner())
 	}
-	shot(t, tt, "pty-console.png")
 
-	// 关抽屉时宿主收掉 PTY；再点托盘应重新启动到同一个工作区。
-	if err := tt.Click("关闭插件抽屉"); err != nil {
-		t.Fatalf("关闭 PTY 抽屉失败: %v", err)
+	wt := newPTYWindowTester(t, a, h)
+	waitUntil(t, wt, "起始目录")
+	waitUntil(t, wt, "运行中")
+	waitNoText(t, wt, "正在连接 PTY…")
+	if !wt.HasText(ws) {
+		t.Fatalf("PTY 控制台默认起始目录应是当前工作区 %q: %v", ws, wt.Texts())
 	}
-	tt.Frame()
-	if h.DrawerOwner() != "" {
-		t.Fatalf("关闭后侧抽屉应空闲，实际 %q", h.DrawerOwner())
+	if !wt.HasText("1 个会话") {
+		t.Fatalf("独立窗口应显示会话计数与标签: %v", wt.Texts())
 	}
-	openPluginTray(t, tt)
-	if err := tt.Click("打开插件 PTY 控制台"); err != nil {
-		t.Fatalf("重新打开 PTY 控制台失败: %v", err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	waitUntil(t, tt, "运行中")
-	if !tt.HasText(ws) {
-		t.Fatalf("重开后应仍在当前工作区 %q: %v", ws, tt.Texts())
-	}
-	h.CloseDrawer()
+	shot(t, wt, "pty-console.png")
 }
 
-// TestPTYConsoleRunsCommand 守住界面输入走 host.terminal.write 并回显到控制台。
-// 用 echo 是最小可移植命令；输出去 ANSI 后应能看到标记。
+// TestPTYConsoleMultipleSessions 守住“多会话”的用户面：窗口里新建第二个
+// 会话（切到另一活动会话后新建时，默认 cwd 跟随新会话的机器人工作区），
+// 两个会话同时存活，关闭当前标签不影响另一个。
+func TestPTYConsoleMultipleSessions(t *testing.T) {
+	ws1, ws2 := t.TempDir(), t.TempDir()
+	a := baseApp(t)
+	a.Bots = []*app.Bot{
+		{ID: 1, Name: "小甲", Workspace: ws1},
+		{ID: 2, Name: "小乙", Workspace: ws2},
+	}
+	a.Sessions = []*app.Session{
+		{ID: 1, Title: "第一台", BotID: 1},
+		{ID: 2, Title: "第二台", BotID: 2},
+	}
+	a.ActiveID = 1
+	h := todoHost(t, a)
+	t.Cleanup(func() { closePTYSessions(h) })
+	tt := newPTYWindowTester(t, a, h)
+	waitUntil(t, tt, "运行中")
+	waitUntil(t, tt, ws1)
+
+	// 新会话未显式指定 cwd 时必须取当前活动会话的机器人工作区。
+	a.ActiveID = 2
+	tt.Frame()
+	if err := tt.Click("新建会话"); err != nil {
+		t.Fatalf("点击新建会话失败: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	waitUntil(t, tt, "2 个会话")
+	waitUntil(t, tt, ws2)
+	sessions := h.TerminalSessions()
+	if len(sessions) != 2 || !sessions[0].Running || !sessions[1].Running {
+		t.Fatalf("新建会话后应有两个同时运行的 PTY: %+v", sessions)
+	}
+	if sessions[0].Cwd != ws1 || sessions[1].Cwd != ws2 {
+		t.Fatalf("两个会话应各自在新建时的工作区: %+v", sessions)
+	}
+	// 点左侧会话 #1 的卡片切回第一个标签，再验证它的输出直接进入该标签。
+	clickAccessContaining(t, tt, "终端 #1")
+	tt.Frame()
+	if err := h.TerminalWrite(sessions[0].ID, "echo __PTY_MULTI_FIRST__\r"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, "__PTY_MULTI_FIRST__")
+	shot(t, tt, "pty-console-sessions.png")
+
+	// 当前标签切到了 #1；关闭它只应结束 #1，#2 仍运行并在窗口里保留。
+	if err := tt.Click("关闭终端"); err != nil {
+		t.Fatalf("点击关闭终端失败: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if got := h.TerminalSessions(); len(got) != 1 || got[0].ID != sessions[1].ID || !got[0].Running {
+		t.Fatalf("关闭当前会话不应结束其它会话: %+v", got)
+	}
+	waitUntil(t, tt, "1 个会话")
+}
+
+func clickAccessContaining(t *testing.T, tt *mui.Tester, want string) {
+	t.Helper()
+	for _, a := range tt.AccessAll() {
+		if strings.Contains(a.Name, want) {
+			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			return
+		}
+	}
+	t.Fatalf("找不到名称含 %q 的可访问元素: %+v", want, tt.AccessAll())
+}
+
+// TestPTYConsoleRunsCommand 守住界面输入走 host.terminal.write 并回显到当前标签。
 func TestPTYConsoleRunsCommand(t *testing.T) {
 	ws := t.TempDir()
 	if err := os.WriteFile(filepath.Join(ws, "marker.txt"), []byte("pty-console-marker-2068\n"), 0o644); err != nil {
@@ -77,16 +157,8 @@ func TestPTYConsoleRunsCommand(t *testing.T) {
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: ws}}
 	a.Sessions[0].BotID = 1
 	h := todoHost(t, a)
-	u := ui.New(a)
-	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
-	tt.Frame()
-	openPluginTray(t, tt)
-	if err := tt.Click("打开插件 PTY 控制台"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
+	t.Cleanup(func() { closePTYSessions(h) })
+	tt := newPTYWindowTester(t, a, h)
 	waitUntil(t, tt, "运行中")
 
 	var input mui.AccessInfo
@@ -105,47 +177,6 @@ func TestPTYConsoleRunsCommand(t *testing.T) {
 	tt.Frame()
 	waitUntil(t, tt, "pty-console-marker-2068")
 	shot(t, tt, "pty-console-output.png")
-	h.CloseDrawer()
-}
-
-// TestPTYConsoleFollowsSessionWorkspace 守住「默认 CD 到工作区」在切换会话时
-// 也成立：控制台换到新会话绑定机器人的工作区，旧工作区路径不再显示。
-func TestPTYConsoleFollowsSessionWorkspace(t *testing.T) {
-	ws1, ws2 := t.TempDir(), t.TempDir()
-	a := baseApp(t)
-	a.Bots = []*app.Bot{
-		{ID: 1, Name: "小甲", Workspace: ws1},
-		{ID: 2, Name: "小乙", Workspace: ws2},
-	}
-	a.Sessions = []*app.Session{
-		{ID: 1, Title: "第一台", BotID: 1},
-		{ID: 2, Title: "第二台", BotID: 2},
-	}
-	a.ActiveID = 1
-	h := todoHost(t, a)
-	u := ui.New(a)
-	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
-	tt.Frame()
-	openPluginTray(t, tt)
-	if err := tt.Click("打开插件 PTY 控制台"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	waitUntil(t, tt, ws1)
-	waitUntil(t, tt, "运行中")
-
-	a.ActiveID = 2
-	tt.Frame()
-	waitNoText(t, tt, ws1)
-	if !tt.HasText(ws2) {
-		t.Fatalf("切换会话后控制台应显示新工作区 %q: %v", ws2, tt.Texts())
-	}
-	if !tt.HasText("运行中") {
-		t.Fatalf("切换会话后新工作区的控制台应在运行: %v", tt.Texts())
-	}
-	h.CloseDrawer()
 }
 
 // waitUntil 等插件事件循环把后台 PTY 输出推回视图并完成重渲染。

@@ -4,19 +4,17 @@ export default {
   name: 'PtyConsole',
   setup(props, ctx) {
     const theme = ctx.theme() || {}
+    const empty = {
+      id: 0, running: false, pid: 0, cwd: '', shell: '',
+      cols: 0, rows: 0, exitCode: 0, error: '',
+    }
     const state = reactive({
-      id: 0,
-      running: false,
-      pid: 0,
-      cwd: '',
-      shell: '',
-      cols: 0,
-      rows: 0,
-      exitCode: 0,
-      error: '',
-      output: '',
+      sessions: [],
+      outputs: {},
+      current: 0,
       draft: '',
-      visible: true,
+      error: '',
+      loaded: false,
     })
 
     function errorText(e) {
@@ -37,178 +35,299 @@ export default {
       return s
     }
 
-    function appendOutput(raw) {
+    function sessionOf(id) {
+      return state.sessions.find(function (s) { return s.id === id }) || null
+    }
+
+    function currentInfo() {
+      return sessionOf(state.current) || empty
+    }
+
+    function currentOutput() {
+      return state.outputs[state.current] || ''
+    }
+
+    function currentCwd() {
+      return currentInfo().cwd
+    }
+
+    function setOutput(id, text) {
+      state.outputs[id] = text
+    }
+
+    function appendOutput(id, raw) {
       const text = cleanTerminalText(raw)
       if (text === '') return
-      state.output = state.output + text
+      let out = (state.outputs[id] || '') + text
       // 长时间运行的控制台只保留尾部，不能让一段刷屏输出无限撑大 JS 状态。
-      if (state.output.length > 180000) {
-        let cut = state.output.length - 120000
-        const newline = state.output.indexOf('\n', cut)
+      if (out.length > 180000) {
+        let cut = out.length - 120000
+        const newline = out.indexOf('\n', cut)
         if (newline >= 0) cut = newline + 1
-        state.output = state.output.slice(cut)
+        out = out.slice(cut)
+      }
+      setOutput(id, out)
+    }
+
+    function mergeSession(s) {
+      if (!s || !s.id) return null
+      let hit = sessionOf(s.id)
+      if (!hit) {
+        hit = Object.assign({}, empty)
+        state.sessions = state.sessions.concat([hit])
+      }
+      hit.id = s.id
+      hit.running = !!s.running
+      hit.pid = s.pid || 0
+      hit.cwd = s.cwd || ''
+      hit.shell = s.shell || ''
+      hit.cols = s.cols || 0
+      hit.rows = s.rows || 0
+      hit.exitCode = s.exitCode || 0
+      hit.error = s.error || ''
+      return hit
+    }
+
+    function loadSnapshot(id) {
+      try {
+        const s = ctx.api.call('host', 'terminal.snapshot', { id: id })
+        mergeSession(s)
+        setOutput(id, cleanTerminalText(s.transcript || ''))
+      } catch (e) {
+        state.error = errorText(e)
       }
     }
 
-    function apply(s) {
-      if (!s) return
-      if (state.id !== (s.id || 0)) state.output = ''
-      state.id = s.id || 0
-      state.running = !!s.running
-      state.pid = s.pid || 0
-      state.cwd = s.cwd || ''
-      state.shell = s.shell || ''
-      state.cols = s.cols || 0
-      state.rows = s.rows || 0
-      state.exitCode = s.exitCode || 0
-      state.error = s.error || ''
+    function listSessions() {
+      const list = ctx.api.call('host', 'terminal.list') || []
+      state.sessions = Array.isArray(list) ? list : []
+      state.loaded = true
+      if (state.current !== 0 && sessionOf(state.current)) return
+      state.current = state.sessions.length > 0 ? state.sessions[0].id : 0
+      if (state.current !== 0) loadSnapshot(state.current)
     }
 
-    function connect() {
+    function newSession(cwd) {
       state.error = ''
       try {
-        apply(ctx.api.call('host', 'terminal.open'))
+        const arg = cwd ? { cwd: cwd } : {}
+        const s = ctx.api.call('host', 'terminal.open', arg)
+        const hit = mergeSession(s)
+        if (hit) {
+          state.current = hit.id
+          state.draft = ''
+          loadSnapshot(hit.id)
+        }
       } catch (e) {
-        state.running = false
         state.error = errorText(e)
       }
     }
 
-    function onTerminal(ev) {
-      if (!ev || ev.id !== state.id) return
-      if (ev.kind === 'output') {
-        appendOutput(ev.text || '')
-        return
-      }
-      if (ev.kind === 'exit') {
-        state.running = false
-        state.exitCode = ev.exitCode || 0
-        if (ev.error) state.error = ev.error
-        appendOutput('\n[进程已退出，退出码 ' + String(state.exitCode) + ']\n')
-      }
-    }
-
-    function send() {
-      if (!state.running) {
-        state.error = '终端没有运行，点击「重启」后再输入。'
-        return
-      }
-      const line = state.draft
+    function select(id) {
+      if (id === state.current) return
+      state.current = id
       state.draft = ''
+      state.error = ''
+      loadSnapshot(id)
+    }
+
+    function openNew() {
+      newSession('')
+    }
+
+    function ensureStarted() {
+      state.error = ''
       try {
-        ctx.api.call('host', 'terminal.write', line + '\r')
+        listSessions()
+        if (state.sessions.length === 0) newSession('')
       } catch (e) {
         state.error = errorText(e)
+        state.loaded = true
       }
     }
 
-    function interrupt() {
-      if (!state.running) return
+    function afterClosed(id) {
+      state.sessions = state.sessions.filter(function (s) { return s.id !== id })
+      delete state.outputs[id]
+      if (state.current !== id) return
+      state.current = state.sessions.length > 0 ? state.sessions[0].id : 0
+      if (state.current !== 0) loadSnapshot(state.current)
+    }
+
+    function closeSession() {
+      const id = state.current
+      if (id === 0) return
       try {
-        ctx.api.call('host', 'terminal.write', '\u0003')
+        ctx.api.call('host', 'terminal.close', { id: id })
+        afterClosed(id)
       } catch (e) {
         state.error = errorText(e)
       }
     }
 
     function restart() {
+      const cur = currentInfo()
+      if (cur.id === 0) return
+      const cwd = cur.cwd
       state.error = ''
       try {
-        ctx.api.call('host', 'terminal.close')
+        ctx.api.call('host', 'terminal.close', { id: cur.id })
+        afterClosed(cur.id)
       } catch (e) {
         state.error = errorText(e)
       }
-      state.id = 0
-      state.running = false
-      state.output = ''
-      state.exitCode = 0
-      connect()
+      newSession(cwd)
+    }
+
+    function send() {
+      const cur = currentInfo()
+      if (cur.id === 0) return
+      if (!cur.running) {
+        state.error = '当前终端没有运行，点击「重启」后再输入。'
+        return
+      }
+      const line = state.draft
+      state.draft = ''
+      try {
+        ctx.api.call('host', 'terminal.write', { id: cur.id, text: line + '\r' })
+      } catch (e) {
+        state.error = errorText(e)
+      }
+    }
+
+    function interrupt() {
+      const cur = currentInfo()
+      if (cur.id === 0 || !cur.running) return
+      try {
+        ctx.api.call('host', 'terminal.write', { id: cur.id, text: '\u0003' })
+      } catch (e) {
+        state.error = errorText(e)
+      }
     }
 
     function clearOutput() {
-      state.output = ''
-    }
-
-    function closeConsole() {
-      state.visible = false
-      state.running = false
+      const id = state.current
+      if (id === 0) return
       try {
-        ctx.api.call('host', 'terminal.close')
+        ctx.api.call('host', 'terminal.clear', { id: id })
+        setOutput(id, '')
       } catch (e) {
         state.error = errorText(e)
       }
-      ctx.emitHost('drawer.close')
     }
 
-    function statusText() {
-      if (state.running) return '运行中'
-      if (state.error !== '') return '异常'
-      if (state.id > 0) return '已退出 · 代码 ' + String(state.exitCode)
-      return '未启动'
+    function onTerminal(ev) {
+      if (!ev || !ev.id) return
+      if (ev.kind === 'open') {
+        try { listSessions() } catch (e) { state.error = errorText(e) }
+        return
+      }
+      if (ev.kind === 'closed') {
+        afterClosed(ev.id)
+        return
+      }
+      if (ev.kind === 'output') {
+        if (typeof state.outputs[ev.id] === 'string') appendOutput(ev.id, ev.text || '')
+        return
+      }
+      if (ev.kind === 'exit') {
+        const s = sessionOf(ev.id)
+        if (s) {
+          s.running = false
+          s.exitCode = ev.exitCode || 0
+          if (ev.error) s.error = ev.error
+        }
+        if (typeof state.outputs[ev.id] === 'string') {
+          appendOutput(ev.id, '\n[进程已退出，退出码 ' + String(ev.exitCode || 0) + ']\n')
+        }
+      }
     }
 
-    function statusColor() {
-      if (state.running) return theme.successText || theme.fg
-      if (state.error !== '') return theme.errorText || '#B4444C'
+    function statusText(s) {
+      if (!s || s.id === 0) return '未启动'
+      if (s.running) return '运行中'
+      if (s.error !== '') return '异常'
+      return '已退出 · 代码 ' + String(s.exitCode || 0)
+    }
+
+    function statusColor(s) {
+      if (s && s.running) return theme.successText || theme.fg
+      if (s && s.error !== '') return theme.errorText || '#B4444C'
       return theme.tertiary
     }
 
-    // 抽屉由宿主打开后组件才首次 setup；此后关闭/再打开或切换会话时，都按
-    // 当前会话的有效工作区重新对齐终端（同一目录会复用已有进程）。
     ctx.on('terminal', onTerminal)
+    // 新窗口打开时组件实例可能沿用上次的（adata 的 slot view 按 view ID 存活），
+    // 每次重新显示都重读一次会话表，避免错过关窗期间新建的会话。
     ctx.on('open', function () {
-      state.visible = true
-      connect()
+      ensureStarted()
     })
-    ctx.on('drawer.close', function () {
-      state.visible = false
-      state.running = false
-    })
-    ctx.on('session', function () {
-      if (state.visible) connect()
-    })
-    ctx.onCleanup(function () {
-      try {
-        ctx.api.call('host', 'terminal.close')
-      } catch (e) {
-        ctx.log('关闭 PTY 失败: ' + errorText(e))
-      }
-    })
-    connect()
+    ensureStarted()
     return {
-      state, theme, send, interrupt, restart, clearOutput, closeConsole,
-      statusText, statusColor,
+      state, theme, send, interrupt, restart, clearOutput, closeSession, newSession, openNew, select,
+      currentCwd,
+      currentInfo, currentOutput, statusText, statusColor,
     }
   },
 }
 
 export const template = (
 <Column fill gap="0">
-    <Column gap="8" padding="0,0,10,0">
-      <Row gap="8" align="center" min-width="0">
-        <Text font-size="12" a-bind:color={theme.tertiary}>起始目录</Text>
-        <Text font-size="12" single-line grow basis="0" min-width="0" a-bind:color={theme.fg}>{state.cwd}</Text>
-        <Text font-size="12" font-weight="600" a-bind:color={statusColor()}>{statusText()}</Text>
-      </Row>
-      <Row gap="6" align="center">
-        <Button a-on:click={restart}>重启</Button>
-        <Button a-on:click={interrupt}>中断 Ctrl+C</Button>
-        <Button a-on:click={clearOutput}>清空显示</Button>
-        <Spacer />
-        <Button a-on:click={closeConsole}>关闭</Button>
-      </Row>
-      <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>{state.error}</Text>
-    </Column>
-    <Scroll fill-y grow min-height="0" radius="8" border="1"
-            a-bind:border-color={theme.border} a-bind:background={theme.panel}>
-      <Column padding="10,12" gap="0">
-        <Text a-if={state.output === ''} font-size="12" a-bind:color={theme.tertiary}>正在连接 PTY…</Text>
-        <Text a-if={state.output !== ''} font-size="12" line-height="1.5" a-bind:color={theme.fg}>{state.output}</Text>
+    <Row gap="8" align="center" padding="12,14,6,14">
+      <Text font-size="16" font-weight="600">PTY 控制台</Text>
+      <Text font-size="12" a-bind:color={theme.tertiary}>{state.sessions.length} 个会话</Text>
+      <Spacer />
+      <PrimaryButton a-on:click={openNew}>新建会话</PrimaryButton>
+    </Row>
+    <Row grow basis="0" min-height="0" gap="12" padding="0,14,10,14" align="stretch">
+      <Column width="220" min-height="0">
+        <Scroll grow min-height="0" radius="8" border="1"
+                a-bind:border-color={theme.border} a-bind:background={theme.panel}>
+          <Column padding="6" gap="4">
+            <Column a-for="s in state.sessions" a-key={s.id} a-on:click={select(s.id)}
+                    padding="8,10" gap="3" radius="8" border="1"
+                    a-bind:background={s.id === state.current ? theme.bg : theme.panel}
+                    a-bind:border-color={s.id === state.current ? theme.border : theme.panel}>
+              <Row gap="6" align="center">
+                <Text font-size="12" font-weight="600">终端 #{s.id}</Text>
+                <Spacer />
+                <Text font-size="11" a-bind:color={statusColor(s)}>{statusText(s)}</Text>
+              </Row>
+              <Text font-size="11" single-line a-bind:color={theme.tertiary}>{s.cwd}</Text>
+            </Column>
+            <Text a-if={state.loaded && state.sessions.length === 0} font-size="12"
+                  a-bind:color={theme.tertiary} padding="8">还没有会话</Text>
+          </Column>
+        </Scroll>
       </Column>
-    </Scroll>
-    <Row gap="8" align="center" padding="8,0,0,0">
-      <TextInput a-model={state.draft} grow placeholder="输入命令，按 Enter 发送" a-on:submit={send} />
-      <Button a-on:click={send}>发送</Button>
+      <Column grow basis="0" min-width="0" gap="8">
+        <Row gap="8" align="center" min-width="0">
+          <Text font-size="12" a-bind:color={theme.tertiary}>起始目录</Text>
+          <Text font-size="12" single-line grow basis="0" min-width="0"
+                a-bind:color={theme.fg}>{currentCwd()}</Text>
+          <Text font-size="12" font-weight="600" a-bind:color={statusColor(currentInfo())}>{statusText(currentInfo())}</Text>
+        </Row>
+        <Row gap="6" align="center">
+          <Button a-on:click={restart}>重启</Button>
+          <Button a-on:click={interrupt}>中断 Ctrl+C</Button>
+          <Button a-on:click={clearOutput}>清空显示</Button>
+          <Spacer />
+          <Button a-on:click={closeSession}>关闭终端</Button>
+        </Row>
+        <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>{state.error}</Text>
+        <Scroll grow min-height="0" radius="8" border="1"
+                a-bind:border-color={theme.border} a-bind:background={theme.panel}>
+          <Column padding="10,12" gap="0">
+            <Text a-if={state.current === 0} font-size="12" a-bind:color={theme.tertiary}>还没有 PTY 会话，点击「新建会话」。</Text>
+            <Text a-if={state.current !== 0 && currentOutput() === ''} font-size="12" a-bind:color={theme.tertiary}>正在连接 PTY…</Text>
+            <Text a-if={state.current !== 0 && currentOutput() !== ''} font-size="12" line-height="1.5" a-bind:color={theme.fg}>{currentOutput()}</Text>
+          </Column>
+        </Scroll>
+        <Row gap="8" align="center" padding="8,0,0,0">
+          <TextInput a-model={state.draft} grow placeholder="输入命令，按 Enter 发送" a-on:submit={send} />
+          <Button a-on:click={send}>发送</Button>
+        </Row>
+      </Column>
     </Row>
   </Column>
 )

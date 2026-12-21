@@ -20,7 +20,7 @@
     ],
     "slots": [
       {
-        "slot": "drawer.right",
+        "slot": "window.main",
         "component": "PtyConsole",
         "order": 30,
         "title": "PTY 控制台"
@@ -28,11 +28,15 @@
     ],
     "capabilities": [
       "host.terminal.open",
+      "host.terminal.list",
+      "host.terminal.snapshot",
+      "host.terminal.read",
       "host.terminal.write",
       "host.terminal.resize",
-      "host.terminal.close"
+      "host.terminal.close",
+      "host.terminal.clear"
     ],
-    "digest": "sha256:9dc4e09474063e2d57273c28e9ead231162d1a2b8d973373e3b2213c0f0a5e2d"
+    "digest": "sha256:34839580637b35fd5b4829823330ae76cec0f69e64643a61fc18fb2ec24b0e34"
   },
   "skills": [
     {

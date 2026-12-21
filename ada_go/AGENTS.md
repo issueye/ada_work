@@ -309,7 +309,8 @@ platform/bridge/*  ✓→ ada_jsrt/nodehost(网络实现下沉,ADR 0028);✗→ 
 
 - **`ui` 段与 `kind:"ui"`**（ADR 0019）：插件可带一段 `ui`（组件目录 `ui/`、`ui.entry`、槽位）；
   纯界面插件用 `kind:"ui"`，**不进 agent preset**（计划期报 `ui-plugin`），只装桌面安装根。
-  `ui.capabilities` 是桌面宿主服务白名单，不是 `caps`；带 `ui` 的插件 `caps` 必须声明 `ui`。
+  `ui.capabilities` 是桌面宿主服务白名单，不是 `caps`；纯 `kind:"ui"` 插件才用 `caps:["ui"]`，
+  带 `ui` 的 TS 全栈插件在 rpc-release 从磁盘装载是 third-party，不能声明该 verified 能力位。
   发布包里的 `ui/` 只放预编译产物（`ui.manifest.json` + plan/module/style/i18n），源码留仓库。
 - 目录：`plugins/seam/<name>`、`plugins/provider/<name>`、`plugins/policy/<name>`、`plugins/core/<name>`、`plugins/tool/<xx>-helper`。
 - **`plugins/seam/` 下不全是插件**：`seamerr` 是各 seam 共用的错误码词汇（只有类型与构造函数，没有 `Plugin()`），按 §5.1「seam 只放类型/错误/事件名」留在该目录；新增同名结构的共享包同理，不要为它补清单。

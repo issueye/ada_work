@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -14,8 +15,8 @@ import (
 	gopty "github.com/aymanbagabas/go-pty"
 )
 
-// pty-console 是桌面侧的纯 UI 插件；它只负责画在 drawer.right 里，PTY 的
-// 进程、输入与输出全部经宿主服务管理。插件不能直接 exec，避免绕过宿主审批。
+// pty-console 是桌面侧全栈插件：独立窗口画 UI，plugin.ts 暴露 pty_* 工具。
+// 多个 PTY 会话由宿主统一管理；插件不能直接 exec，避免绕过宿主审批。
 const (
 	terminalPluginID = "pty-console"
 	terminalEvent    = "terminal"
@@ -27,6 +28,7 @@ const (
 
 	terminalInputLimit = 256 << 10
 	terminalReadLimit  = 128 << 10
+	terminalOutputCap  = 192 << 10
 	terminalReadWait   = 20 * time.Second
 )
 
@@ -41,27 +43,29 @@ type TerminalState struct {
 	Rows     int    `json:"rows,omitempty"`
 	ExitCode int    `json:"exitCode,omitempty"`
 	Error    string `json:"error,omitempty"`
-	// Output 只由 terminal.read 返回：它是上次读取后尚未取走的输出。
+	// Output 只由 terminal.read 返回：它是该会话上次读取后尚未取走的输出。
 	Output string `json:"output,omitempty"`
+	// Transcript 是 terminal.snapshot 返回的最近输出，供重新打开窗口/切换标签回放。
+	Transcript string `json:"transcript,omitempty"`
 }
 
-// TerminalEvent 是宿主推给 pty-console 的增量输出或退出通知；ID 与
-// TerminalState.ID 对应，插件靠它丢弃已重启旧会话的迟到事件。
+// TerminalEvent 是宿主推给 pty-console 的会话事件；ID 与 TerminalState.ID
+// 对应。所有会话共用这个广播，插件必须按 ID 路由，不能只跟一个「当前」ID。
 type TerminalEvent struct {
-	Kind     string `json:"kind"` // output=输出；exit=退出
+	Kind     string `json:"kind"` // output=输出；exit=退出；open=新建；closed=显式关闭
 	ID       int    `json:"id"`
 	Text     string `json:"text,omitempty"`
 	ExitCode int    `json:"exitCode,omitempty"`
 	Error    string `json:"error,omitempty"`
 }
 
-// terminalManager 管理桌面进程里的一个交互式 PTY。同一时间只保留一个会话：
-// 打开另一个目录时旧会话先被结束，避免多个 shell 抢同一个工作区。
+// terminalManager 管理桌面进程里的多个交互式 PTY。会话用自增 ID 区分，
+// 每个标签/工具调用可各自运行，互不抢占；仅显式关闭或宿主退出时回收。
 type terminalManager struct {
-	mu     sync.Mutex
-	notify func(TerminalEvent)
-	nextID int
-	active *terminalSession
+	mu       sync.Mutex
+	notify   func(TerminalEvent)
+	nextID   int
+	sessions map[int]*terminalSession
 }
 
 type terminalSession struct {
@@ -82,14 +86,14 @@ type terminalSession struct {
 	readNotify chan struct{}
 	pending    string
 	pendingCut bool
+	transcript string
 }
 
 func newTerminalManager(notify func(TerminalEvent)) *terminalManager {
-	return &terminalManager{notify: notify}
+	return &terminalManager{notify: notify, sessions: map[int]*terminalSession{}}
 }
 
-// open 在 cwd 启动一个新的 PTY shell。已有会话仍在同一目录运行时直接复用；
-// 目录变化（例如切换了绑定的会话/机器人）会结束旧进程再启动新进程。
+// open 在 cwd 启动一个新的 PTY shell；已有会话不受影响，可以同时运行多个。
 func (m *terminalManager) open(cwd string) (TerminalState, error) {
 	cwd = filepath.Clean(strings.TrimSpace(cwd))
 	if cwd == "" || cwd == "." {
@@ -102,20 +106,12 @@ func (m *terminalManager) open(cwd string) (TerminalState, error) {
 	if err != nil {
 		return TerminalState{}, err
 	}
-
 	m.mu.Lock()
-	if s := m.active; s != nil && s.running && sameTerminalDir(s.cwd, cwd) {
-		st := m.stateLocked(s)
-		m.mu.Unlock()
-		return st, nil
-	}
-	old := m.active
-	m.active = nil
-	if old != nil {
-		old.terminate()
+	if m.sessions == nil {
+		m.sessions = map[int]*terminalSession{}
 	}
 	// 新进程的启动和会话登记在同一把锁内完成：打开请求可能来自并发的
-	// session 事件，不能两个请求都看到「没有会话」而各起一个 shell。
+	// 工具调用，必须拿到的 ID 唯一且注册原子。
 	term, err := gopty.New()
 	if err != nil {
 		m.mu.Unlock()
@@ -140,23 +136,30 @@ func (m *terminalManager) open(cwd string) (TerminalState, error) {
 		cols: terminalCols, rows: terminalRows, running: true,
 		readDone: make(chan struct{}), readNotify: make(chan struct{}, 1),
 	}
-	m.active = s
+	m.sessions[s.id] = s
 	st := m.stateLocked(s)
 	m.mu.Unlock()
 
 	go m.readLoop(s)
 	go m.waitLoop(s)
+	if m.notify != nil {
+		m.notify(TerminalEvent{Kind: "open", ID: st.ID})
+	}
 	return st, nil
 }
 
-// write 把用户的输入（包括 Enter、Ctrl+C 等控制字节）写入 PTY。
-func (m *terminalManager) write(text string) error {
+// write 把输入（包括 Enter、Ctrl+C 等控制字节）写入指定 PTY 会话。
+func (m *terminalManager) write(id int, text string) error {
 	if len(text) > terminalInputLimit {
 		return fmt.Errorf("单次终端输入过长（上限 %d 字节）", terminalInputLimit)
 	}
 	m.mu.Lock()
-	s := m.active
-	if s == nil || !s.running {
+	s := m.sessions[id]
+	if s == nil {
+		m.mu.Unlock()
+		return fmt.Errorf("PTY 会话 #%d 不存在或已关闭", id)
+	}
+	if !s.running {
 		m.mu.Unlock()
 		return errors.New("终端没有运行，请先重新打开或重启")
 	}
@@ -170,10 +173,10 @@ func (m *terminalManager) write(text string) error {
 	return nil
 }
 
-// read 返回上次读取后尚未取走的输出；没有输出时最多等 wait 毫秒，有输出
+// read 返回指定会话上次读取后尚未取走的输出；没有输出时最多等 wait 毫秒，有输出
 // 或进程退出的通知会立即唤醒。这段等待不是轮询：readLoop/waitLoop 会向
 // readNotify 发一次非阻塞信号。
-func (m *terminalManager) read(wait time.Duration) (TerminalState, error) {
+func (m *terminalManager) read(id int, wait time.Duration) (TerminalState, error) {
 	if wait < 0 {
 		wait = 0
 	}
@@ -181,10 +184,10 @@ func (m *terminalManager) read(wait time.Duration) (TerminalState, error) {
 		wait = terminalReadWait
 	}
 	m.mu.Lock()
-	s := m.active
+	s := m.sessions[id]
 	if s == nil {
 		m.mu.Unlock()
-		return TerminalState{}, errors.New("当前没有活动的 PTY 控制台，请先调用 pty_open")
+		return TerminalState{}, fmt.Errorf("PTY 会话 #%d 不存在或已关闭", id)
 	}
 	st := m.stateLocked(s)
 	if s.pending != "" {
@@ -206,15 +209,15 @@ func (m *terminalManager) read(wait time.Duration) (TerminalState, error) {
 	case <-timer.C:
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if m.active != s {
-			return TerminalState{}, errors.New("终端已切换，请重新调用 pty_open")
+		if m.sessions[s.id] != s {
+			return TerminalState{}, fmt.Errorf("PTY 会话 #%d 已关闭", id)
 		}
 		return m.stateLocked(s), nil
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.active != s {
-		return TerminalState{}, errors.New("终端已切换，请重新调用 pty_open")
+	if m.sessions[s.id] != s {
+		return TerminalState{}, fmt.Errorf("PTY 会话 #%d 已关闭", id)
 	}
 	st = m.stateLocked(s)
 	if s.pending != "" {
@@ -244,14 +247,67 @@ func (s *terminalSession) takePendingLocked() string {
 	return out
 }
 
-// resize 调整 PTY 的列数与行数（界面以后接入实际尺寸时调用）。
-func (m *terminalManager) resize(cols, rows int) error {
+// trimTerminalTail 保留尾部并尽量从换行后开始，避免截断一行中的 UTF-8 字符。
+func trimTerminalTail(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	cut := len(s) - limit
+	if i := strings.IndexByte(s[cut:], '\n'); i >= 0 {
+		cut += i + 1
+	}
+	return s[cut:]
+}
+
+// list 返回所有现存 PTY 会话的摘要（不含回放 transcript）；顺序稳定按 ID。
+func (m *terminalManager) list() []TerminalState {
+	m.mu.Lock()
+	out := make([]TerminalState, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		out = append(out, m.stateLocked(s))
+	}
+	m.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// snapshot 返回会话状态和可回放的最近输出，用于打开窗口或切换标签。
+func (m *terminalManager) snapshot(id int) (TerminalState, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil {
+		return TerminalState{}, fmt.Errorf("PTY 会话 #%d 不存在或已关闭", id)
+	}
+	st := m.stateLocked(s)
+	st.Transcript = s.transcript
+	return st, nil
+}
+
+// clearTranscript 只清界面回放缓冲，不清未读输出（agent 的 pty_read 不丢数据）。
+func (m *terminalManager) clearTranscript(id int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil {
+		return fmt.Errorf("PTY 会话 #%d 不存在或已关闭", id)
+	}
+	s.transcript = ""
+	return nil
+}
+
+// resize 调整指定 PTY 会话的列数与行数。
+func (m *terminalManager) resize(id, cols, rows int) error {
 	if cols < 20 || cols > 400 || rows < 5 || rows > 200 {
 		return fmt.Errorf("终端尺寸非法: %d×%d", cols, rows)
 	}
 	m.mu.Lock()
-	s := m.active
-	if s == nil || !s.running {
+	s := m.sessions[id]
+	if s == nil {
+		m.mu.Unlock()
+		return fmt.Errorf("PTY 会话 #%d 不存在或已关闭", id)
+	}
+	if !s.running {
 		m.mu.Unlock()
 		return errors.New("终端没有运行")
 	}
@@ -266,20 +322,45 @@ func (m *terminalManager) resize(cols, rows int) error {
 	return nil
 }
 
-// close 立即结束当前 PTY 并清空 active。它是幂等的，用于关抽屉、停用插件和
-// 宿主退出；已经交给旧会话的读取 goroutine 会因 active 不匹配丢弃后续事件。
-func (m *terminalManager) close() {
+// close 结束指定 PTY 并从会话表移除；其他会话继续运行。显式关闭后，旧读取
+// goroutine 的事件因查不到会话而丢弃，并广播 closed 供窗口移除标签。
+func (m *terminalManager) close(id int) error {
 	m.mu.Lock()
-	s := m.active
-	m.active = nil
-	m.mu.Unlock()
+	s := m.sessions[id]
 	if s != nil {
-		select {
-		case s.readNotify <- struct{}{}:
-		default:
-		}
-		s.terminate()
+		delete(m.sessions, id)
 	}
+	m.mu.Unlock()
+	if s == nil {
+		return fmt.Errorf("PTY 会话 #%d 不存在或已关闭", id)
+	}
+	s.signalAndTerminate()
+	if m.notify != nil {
+		m.notify(TerminalEvent{Kind: "closed", ID: id})
+	}
+	return nil
+}
+
+// closeAll 结束全部 PTY，用于停用插件与宿主退出。
+func (m *terminalManager) closeAll() {
+	m.mu.Lock()
+	old := m.sessions
+	m.sessions = map[int]*terminalSession{}
+	m.mu.Unlock()
+	for id, s := range old {
+		s.signalAndTerminate()
+		if m.notify != nil {
+			m.notify(TerminalEvent{Kind: "closed", ID: id})
+		}
+	}
+}
+
+func (s *terminalSession) signalAndTerminate() {
+	select {
+	case s.readNotify <- struct{}{}:
+	default:
+	}
+	s.terminate()
 }
 
 func (m *terminalManager) stateLocked(s *terminalSession) TerminalState {
@@ -303,12 +384,17 @@ func (m *terminalManager) readLoop(s *terminalSession) {
 		n, err := s.pty.Read(buf)
 		if n > 0 {
 			m.mu.Lock()
-			current := m.active == s
+			current := m.sessions[s.id] == s
 			if current {
-				s.pending += string(buf[:n])
+				chunk := string(buf[:n])
+				s.pending += chunk
 				if len(s.pending) > terminalReadLimit {
-					s.pending = s.pending[len(s.pending)-terminalReadLimit:]
+					s.pending = trimTerminalTail(s.pending, terminalReadLimit)
 					s.pendingCut = true
+				}
+				s.transcript += chunk
+				if len(s.transcript) > terminalOutputCap {
+					s.transcript = trimTerminalTail(s.transcript, terminalOutputCap)
 				}
 			}
 			m.mu.Unlock()
@@ -342,7 +428,7 @@ func (m *terminalManager) waitLoop(s *terminalSession) {
 		}
 	}
 	m.mu.Lock()
-	current := m.active == s
+	current := m.sessions[s.id] == s
 	if current {
 		s.running = false
 		s.exit = code
@@ -443,66 +529,138 @@ func (h *Host) terminalWorkspace() string {
 	return ""
 }
 
-func (h *Host) terminalOpen() (TerminalState, error) {
+type terminalOpenInput struct {
+	Cwd string `json:"cwd,omitempty"`
+}
+
+type terminalIDInput struct {
+	ID int `json:"id"`
+}
+
+type terminalWriteInput struct {
+	ID   int    `json:"id"`
+	Text string `json:"text"`
+}
+
+type terminalReadInput struct {
+	ID     int `json:"id"`
+	WaitMs int `json:"waitMs"`
+}
+
+type terminalResizeInput struct {
+	ID   int `json:"id"`
+	Cols int `json:"cols"`
+	Rows int `json:"rows"`
+}
+
+// terminalOpen 是 host.terminal.open：每次新建一个会话；不传 cwd 时默认当前
+// 活动会话绑定的机器人工作区。UI 的「重启」用当前标签的 cwd 调它。
+func (h *Host) terminalOpen(in terminalOpenInput) (TerminalState, error) {
 	if h == nil || h.term == nil {
 		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
 	}
-	cwd := h.terminalWorkspace()
+	cwd := strings.TrimSpace(in.Cwd)
 	if cwd == "" {
-		h.term.close()
+		cwd = h.terminalWorkspace()
+	}
+	if cwd == "" {
 		return TerminalState{}, errors.New("当前会话没有绑定工作区目录，先选择一个机器人的会话")
 	}
-	st, err := h.term.open(cwd)
-	if err != nil {
-		h.term.close()
-	}
-	return st, err
+	return h.TerminalOpenAt(cwd)
 }
 
-// TerminalOpenAt 按指定的工作区目录打开/复用桌面共享的 PTY 控制台，供桌面
-// 宿主转发给 agent 的 pty 工具使用；cwd 必须来自会话绑定的有效工作区。
+func (h *Host) terminalList() []TerminalState {
+	if h == nil || h.term == nil {
+		return []TerminalState{}
+	}
+	return h.term.list()
+}
+
+func (h *Host) terminalSnapshot(in terminalIDInput) (TerminalState, error) {
+	if h == nil || h.term == nil {
+		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.snapshot(in.ID)
+}
+
+func (h *Host) terminalRead(in terminalReadInput) (TerminalState, error) {
+	if h == nil || h.term == nil {
+		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.read(in.ID, time.Duration(in.WaitMs)*time.Millisecond)
+}
+
+func (h *Host) terminalWrite(in terminalWriteInput) error {
+	if h == nil || h.term == nil {
+		return errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.write(in.ID, in.Text)
+}
+
+func (h *Host) terminalResize(in terminalResizeInput) error {
+	if h == nil || h.term == nil {
+		return errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.resize(in.ID, in.Cols, in.Rows)
+}
+
+func (h *Host) terminalClose(in terminalIDInput) error {
+	if h == nil || h.term == nil {
+		return errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.close(in.ID)
+}
+
+func (h *Host) terminalClear(in terminalIDInput) error {
+	if h == nil || h.term == nil {
+		return errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.clearTranscript(in.ID)
+}
+
+// TerminalOpenAt 按指定工作区新建 PTY，供 supervisor 的 terminal 扩展调用；
+// cwd 来自 RPC 会话绑定的机器人，不允许模型伪造。
 func (h *Host) TerminalOpenAt(cwd string) (TerminalState, error) {
 	if h == nil || h.term == nil {
 		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
 	}
-	st, err := h.term.open(cwd)
-	if err != nil {
-		h.term.close()
-	}
-	return st, err
+	return h.term.open(cwd)
 }
 
-// TerminalRead 读取控制台尚未交给工具的输出（最多等待 waitMs 毫秒）。
-func (h *Host) TerminalRead(waitMs int) (TerminalState, error) {
+// TerminalSessions 返回所有 PTY 会话摘要（含自然退出但尚未关闭的）。
+func (h *Host) TerminalSessions() []TerminalState {
+	if h == nil || h.term == nil {
+		return []TerminalState{}
+	}
+	return h.term.list()
+}
+
+// TerminalRead 读取指定会话尚未交给工具的输出（最多等待 waitMs 毫秒）。
+func (h *Host) TerminalRead(id, waitMs int) (TerminalState, error) {
 	if h == nil || h.term == nil {
 		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
 	}
-	return h.term.read(time.Duration(waitMs) * time.Millisecond)
+	return h.term.read(id, time.Duration(waitMs)*time.Millisecond)
 }
 
-func (h *Host) terminalWrite(text string) error {
+// TerminalWrite 写入指定会话；TerminalResize/TerminalClose 同样按 ID 作用。
+func (h *Host) TerminalWrite(id int, text string) error {
 	if h == nil || h.term == nil {
 		return errors.New("PTY 宿主服务未就绪")
 	}
-	return h.term.write(text)
+	return h.term.write(id, text)
 }
 
-func (h *Host) terminalResize(cols, rows int) error {
+func (h *Host) TerminalResize(id, cols, rows int) error {
 	if h == nil || h.term == nil {
 		return errors.New("PTY 宿主服务未就绪")
 	}
-	return h.term.resize(cols, rows)
+	return h.term.resize(id, cols, rows)
 }
 
-// TerminalWrite / TerminalResize / TerminalClose 是宿主给 agent 的 pty 工具
-// 复用的内部入口；它们与 UI 插件使用同一个控制台会话。
-func (h *Host) TerminalWrite(text string) error     { return h.terminalWrite(text) }
-func (h *Host) TerminalResize(cols, rows int) error { return h.terminalResize(cols, rows) }
-func (h *Host) TerminalClose() error                { return h.terminalClose() }
-
-func (h *Host) terminalClose() error {
-	if h != nil && h.term != nil {
-		h.term.close()
+func (h *Host) TerminalClose(id int) error {
+	if h == nil || h.term == nil {
+		return errors.New("PTY 宿主服务未就绪")
 	}
-	return nil
+	return h.term.close(id)
 }

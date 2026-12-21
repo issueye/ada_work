@@ -22,15 +22,15 @@ const ManifestName = "plugin.json"
 
 // 宿主可注册的标准插槽名。宿主也可以自定义其它名字(通过 App.RegisterSlot)。
 const (
-	SlotSidebarItem     = "sidebar.item"       // 侧栏条目
-	SlotChatHeader      = "chat.header_action" // 会话头部动作按钮
-	SlotComposerAction  = "composer.action"    // 输入框旁的动作
+	SlotSidebarItem    = "sidebar.item"       // 侧栏条目
+	SlotChatHeader     = "chat.header_action" // 会话头部动作按钮
+	SlotComposerAction = "composer.action"    // 输入框旁的动作
 	// SlotMessageRenderer 是「消息级渲染」:宿主为每条消息按 key 各挂一份实例
 	// (MountSlotInstance),根组件 props 是这条消息自己的数据({messageId, role, review})。
 	// 它不进 SlotViews 的常驻视图,由宿主画在消息下方。
 	SlotMessageRenderer = "message.renderer"
-	SlotSettingsTab     = "settings.tab"       // 设置页签
-	SlotCommand         = "command"            // 命令面板条目
+	SlotSettingsTab     = "settings.tab" // 设置页签
+	SlotCommand         = "command"      // 命令面板条目
 	// SlotPageMain 是「整页」:接管宿主的主内容区(旁边通常还留着导航)。
 	// 与弹窗的区别是「换一块区域、随时可以返回」,而不是「盖住一切、必须先处理」。
 	SlotPageMain = "page.main"
@@ -40,6 +40,9 @@ const (
 	// 同宽、同右边缘,堆叠显示。适合「一直能看到的小结/状态」,
 	// 需要交互时仍应走抽屉或弹窗。
 	SlotPanelRight = "panel.right"
+	// SlotWindowMain 是「独立窗口」:宿主为贡献此槽位的插件新建一个原生窗口,
+	// 只画该插件自己的界面,不占主窗口的对话区;适合要与对话并排看的工具。
+	SlotWindowMain = "window.main"
 )
 
 // Contribution 是插件声明的一个槽位贡献(旧清单的 slots 字段类型)。

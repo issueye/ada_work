@@ -40,14 +40,15 @@ func TestTerminalHostUsesCallerWorkspaceAndReadsOutput(t *testing.T) {
 	if got := strings.ToLower(opened.Cwd); got != strings.ToLower(a.EffectiveWorkspace(a.BotByID(1))) {
 		t.Fatalf("terminal.open 应使用 session 绑定机器人工作区: got=%q", opened.Cwd)
 	}
-	writeParams, _ := json.Marshal(map[string]any{"sessionId": "sess-1", "text": "echo __BOT_TERMINAL_OK__\r"})
+	writeParams, _ := json.Marshal(map[string]any{"sessionId": "sess-1", "id": opened.ID, "text": "echo __BOT_TERMINAL_OK__\r"})
 	if _, err := s.rpcTerminalWrite(r, writeParams); err != nil {
 		t.Fatalf("terminal.write 失败: %v", err)
 	}
 	var got strings.Builder
 	deadline := time.Now().Add(12 * time.Second)
 	for !strings.Contains(got.String(), "__BOT_TERMINAL_OK__") && time.Now().Before(deadline) {
-		readRaw, err := s.rpcTerminalRead(r, json.RawMessage(`{"sessionId":"sess-1","waitMs":1000}`))
+		readParams, _ := json.Marshal(map[string]any{"sessionId": "sess-1", "id": opened.ID, "waitMs": 1000})
+		readRaw, err := s.rpcTerminalRead(r, readParams)
 		if err != nil {
 			t.Fatalf("terminal.read 失败: %v", err)
 		}
@@ -60,7 +61,30 @@ func TestTerminalHostUsesCallerWorkspaceAndReadsOutput(t *testing.T) {
 	if !strings.Contains(got.String(), "__BOT_TERMINAL_OK__") {
 		t.Fatalf("terminal.read 没读到命令输出: %q", got.String())
 	}
-	if _, err := s.rpcTerminalClose(r, json.RawMessage(`{"sessionId":"sess-1"}`)); err != nil {
+	// 另一个 RPC 会话可以同时拥有另一个工作区的 PTY，两个会话互不影响。
+	secondRaw, err := s.rpcTerminalOpen(r, json.RawMessage(`{"sessionId":"sess-2"}`))
+	if err != nil {
+		t.Fatalf("第二个 terminal.open 失败: %v", err)
+	}
+	second := secondRaw.(plugins.TerminalState)
+	if second.ID == opened.ID || !second.Running ||
+		strings.ToLower(second.Cwd) != strings.ToLower(a.EffectiveWorkspace(a.BotByID(2))) {
+		t.Fatalf("第二个会话应有独立 id 且绑定调用方机器人工作区: %+v", second)
+	}
+	listRaw, err := s.rpcTerminalList(r, json.RawMessage(`{"sessionId":"sess-2"}`))
+	if err != nil {
+		t.Fatalf("terminal.list 失败: %v", err)
+	}
+	sessions := listRaw.(map[string]any)["sessions"].([]plugins.TerminalState)
+	if len(sessions) != 2 || sessions[0].ID != opened.ID || sessions[1].ID != second.ID ||
+		!sessions[0].Running || !sessions[1].Running {
+		t.Fatalf("terminal.list 应同时返回两个运行中的会话: %+v", sessions)
+	}
+	closeParams, _ := json.Marshal(map[string]any{"sessionId": "sess-1", "id": opened.ID})
+	if _, err := s.rpcTerminalClose(r, closeParams); err != nil {
 		t.Fatalf("terminal.close 失败: %v", err)
+	}
+	if got := h.TerminalSessions(); len(got) != 1 || got[0].ID != second.ID || !got[0].Running {
+		t.Fatalf("关闭第一个会话不应结束第二个: %+v", got)
 	}
 }

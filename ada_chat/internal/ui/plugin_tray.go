@@ -266,6 +266,8 @@ func pluginForm(p adat.PluginInfo) string {
 	switch {
 	case hasContribution(p, plugins.SlotPageMain):
 		return "整页"
+	case hasContribution(p, plugins.SlotWindowMain):
+		return "独立窗口"
 	case hasContribution(p, plugins.SlotDrawerRight):
 		return "抽屉"
 	case hasContribution(p, plugins.SlotDialogLayer):
@@ -308,6 +310,15 @@ func (u *UI) enterPlugin(c *mui.Context, p adat.PluginInfo) {
 		u.teamOverviewPage = false
 		u.settingsPageOpen = false
 		u.providerPageOpen = false
+	case hasContribution(p, plugins.SlotWindowMain):
+		u.pluginTrayUp = false
+		if u.openPluginWindow == nil || !u.openPluginWindow(p.ID) {
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title: "独立窗口不可用", Description: "当前环境无法打开「" + p.Name + "」的独立窗口。",
+				Type: feedback.ToastWarning,
+			})
+			return
+		}
 	case hasContribution(p, plugins.SlotDrawerRight):
 		u.pluginTrayUp = false
 		if !u.Plugins.OpenDrawer(p.ID) {

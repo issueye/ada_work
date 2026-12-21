@@ -70,9 +70,12 @@ func main() {
 	dispatch := func(fn func()) {
 		if win != nil {
 			win.Update(fn)
-			return
+		} else {
+			fn()
 		}
-		fn()
+		// 插件树的 JS 回调只安排了主窗口的 Update；独立插件窗口同样要收到一帧
+		// 重绘，否则点击/输出更新后会停在上一次画面。
+		desk.invalidatePluginWindows()
 	}
 	state.SetDispatch(dispatch)
 	view.SetDispatch(dispatch)
@@ -93,6 +96,7 @@ func main() {
 		log.Printf("插件宿主不可用: %v", err)
 	} else {
 		view.SetPlugins(host)
+		view.SetOpenPluginWindow(desk.openPluginWindow)
 		if supervisor != nil {
 			supervisor.SetTerminalHost(host)
 		}

@@ -157,6 +157,7 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 | `SlotMessageRenderer` | `message.renderer` | 消息级实例（按 key 挂载，props 携带消息数据） |
 | `SlotSettingsTab` | `settings.tab` | 设置页签 |
 | `SlotCommand` | `command` | 命令面板条目 |
+| `SlotWindowMain` | `window.main` | 宿主另开原生窗口（由 ada_chat 注册并实现） |
 
 `SlotViews(slot)` 返回该槽位的视图(按 `slot`、`order`、`id` 排序),宿主逐条 `Draw`。
 贡献里的 `width`/`height` 只是**建议**,宿主可忽略。

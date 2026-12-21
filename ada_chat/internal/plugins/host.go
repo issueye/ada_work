@@ -66,6 +66,11 @@ const SlotPageMain = "page.main"
 // (日志、文件树、任务详情)。同一时刻只允许一个插件占着它。
 const SlotDrawerRight = "drawer.right"
 
+// SlotWindowMain 是「独立窗口」槽位：宿主为声明的插件创建原生窗口，窗口中只
+// 画这个插件自己的窗口组件；同一插件再次进入时聚焦已有窗口。与 page.main
+// 的不同是它不占主窗口，适合终端这类需要和对话并排看的工具。
+const SlotWindowMain = "window.main"
+
 // SlotChatOverlayTopRight 是对话消息区右上角的浮动插槽：插件卡不占布局、
 // 不挤动消息与输入框，适合任务进度这类需要一直看见但不该混进能力栏的小卡。
 const SlotChatOverlayTopRight = "chat.overlay.top_right"
@@ -308,7 +313,7 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 	})
 	allSlots := append(append([]string(nil), slots...), SlotComposerStats,
 		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight, plugin.SlotPanelRight,
-		plugin.SlotMessageRenderer)
+		plugin.SlotWindowMain, plugin.SlotMessageRenderer)
 	for _, s := range allSlots {
 		if err := aa.RegisterSlot(s); err != nil {
 			_ = aa.Stop()
@@ -343,7 +348,7 @@ func (h *Host) Stop() {
 		h.app.BusRemoveAllPluginSubs()
 	}
 	if h.term != nil {
-		h.term.close()
+		h.term.closeAll()
 	}
 	_ = h.adat.Stop()
 }
@@ -576,7 +581,7 @@ func (h *Host) Unload(id string) error {
 		h.app.BusRemovePlugin(id)
 	}
 	if id == terminalPluginID && h.term != nil {
-		h.term.close()
+		h.term.closeAll()
 	}
 	// 消息级实例的 ID 随插件卸载作废;缓存也要一并丢掉,重新启用时才会按同一条
 	// 消息重新挂载(否则 props 没变,会被当成「已经挂着」而一直不显示)。
@@ -675,6 +680,25 @@ func (h *Host) Has(slot string) bool {
 	return h != nil && len(h.adat.SlotViews(slot)) > 0
 }
 
+// WindowTitle 返回 window.main 插件独立窗口的标题；优先用它贡献的 title，
+// 没有时退回插件显示名，再退回 plugin id。
+func (h *Host) WindowTitle(pluginID string) string {
+	if h == nil {
+		return pluginID
+	}
+	for _, v := range h.adat.SlotViews(plugin.SlotWindowMain) {
+		if v.Plugin == pluginID && strings.TrimSpace(v.Title) != "" {
+			return v.Title
+		}
+	}
+	for _, p := range h.adat.Plugins() {
+		if p.ID == pluginID && strings.TrimSpace(p.Name) != "" {
+			return p.Name
+		}
+	}
+	return pluginID
+}
+
 // Draw 把某槽位的全部插件视图画进宿主当前的 ui.Context。
 // 只在 mygo 主线程调用。
 func (h *Host) Draw(c *ui.Context, slot string) {
@@ -695,6 +719,26 @@ func (h *Host) Draw(c *ui.Context, slot string) {
 			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
 		}
 	}
+}
+
+// DrawOwned 只画指定插件在槽位里的视图，供独立窗口使用（同一个 window.main
+// 槽位可以由多个插件贡献，每个窗口只显示自己的 owner）。
+func (h *Host) DrawOwned(c *ui.Context, slot, owner string) bool {
+	if h == nil {
+		return false
+	}
+	drew := false
+	for _, v := range h.adat.SlotViews(slot) {
+		if v.Plugin != owner {
+			continue
+		}
+		h.embed.Draw(c, v.ID)
+		for _, msg := range h.embed.DrainToasts(v.ID) {
+			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
+		}
+		drew = true
+	}
+	return drew
 }
 
 // SyncTheme 在主题(明暗或主色调)变化时把宿主 token 下发给插件。
@@ -887,9 +931,13 @@ func (h *Host) exposeServices() {
 	h.exposeAsk()
 	h.exposeSchedule()
 	_ = h.adat.ExposeHost("host", "terminal.open", h.terminalOpen)
+	_ = h.adat.ExposeHost("host", "terminal.list", h.terminalList)
+	_ = h.adat.ExposeHost("host", "terminal.snapshot", h.terminalSnapshot)
+	_ = h.adat.ExposeHost("host", "terminal.read", h.terminalRead)
 	_ = h.adat.ExposeHost("host", "terminal.write", h.terminalWrite)
 	_ = h.adat.ExposeHost("host", "terminal.resize", h.terminalResize)
 	_ = h.adat.ExposeHost("host", "terminal.close", h.terminalClose)
+	_ = h.adat.ExposeHost("host", "terminal.clear", h.terminalClear)
 }
 
 // busPublish 是 host.bus.publish 的实现：UI 插件只能发布 topic/* 公共主题。
@@ -1075,9 +1123,6 @@ func (h *Host) setSlotOwner(event, pluginID string) bool {
 			return false
 		}
 		slot.Store(nil)
-		if pluginID == terminalPluginID && h.term != nil {
-			h.term.close()
-		}
 	}
 	log.Printf("[plugin:%s] %s %s", pluginID, label, map[bool]string{true: "打开", false: "关闭"}[open])
 	if h.dispatch != nil {
@@ -1136,9 +1181,6 @@ func (h *Host) CloseDrawer() {
 		return
 	}
 	h.drawerOwner.Store(nil)
-	if owner == terminalPluginID && h.term != nil {
-		h.term.close()
-	}
 	_ = h.adat.EmitTo(owner, EventDrawerClose, nil)
 	if h.dispatch != nil {
 		h.dispatch(func() {})

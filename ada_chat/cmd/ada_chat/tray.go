@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -38,6 +39,11 @@ type trayApp struct {
 	// 共享 state，但各自拥有视图与窗口生命周期。
 	settingsWin  *mygo.Window
 	settingsView *ui.UI
+	// pluginWins/pluginViews 是按插件 id 打开的独立窗口；detach 与
+	// invalidatePluginWindows 可能从后台 dispatch 调用，用 pluginWinMu 保护。
+	pluginWinMu sync.Mutex
+	pluginWins  map[string]*mygo.Window
+	pluginViews map[string]*ui.UI
 
 	tray     *mygo.Tray
 	trayMenu *mygo.Menu

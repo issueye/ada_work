@@ -652,3 +652,20 @@ cd ada_t;    go test ./...
 
 ![PTY 控制台 · 默认在当前会话工作区启动](images/pty-console.png)
 ![PTY 控制台 · 输入命令并读回输出](images/pty-console-output.png)
+
+## 25. 变更（2026-12-21）：PTY 多会话与独立窗口槽位 `window.main`
+
+- `ada_t/plugin.SlotWindowMain = "window.main"` 成为标准独立窗口槽位；`ada_chat` 注册该
+  槽位，`ui.NewPluginWindow` 提供只画该插件窗口组件的独立视图，`trayApp.openPluginWindow`
+  管理每插件一个原生 `mygo` 窗口（系统标题栏、位置尺寸记忆），主窗口 dispatch 会
+  invalidate 已开的窗口。PTY 插件从 `drawer.right` 迁到 `window.main`，不再占主窗口。
+- `terminalManager` 改成按整数 id 的多会话表：每次 open 新建，list/snapshot/read/
+  write/resize/close/clear 都按 id；新会话仍默认取当前活动会话的 `EffectiveWorkspace`。
+  独立窗口左侧是全部会话卡片，可在「终端 #1 / #2」切换、新建会话、关闭当前会话；
+  关窗保留会话（重开可回放），停用插件/退出宿主才回收全部 PTY。
+- 界面截图：独立窗口单会话 `pty-console.png`，两个并行会话并切到 #1、可看到独立输出的
+  `pty-console-sessions.png`，输入 `type marker.txt` 读回 `pty-console-output.png`。
+
+![PTY 独立窗口 · 默认工作区单会话](images/pty-console.png)
+![PTY 独立窗口 · 多会话标签](images/pty-console-sessions.png)
+![PTY 独立窗口 · 输入命令读回](images/pty-console-output.png)

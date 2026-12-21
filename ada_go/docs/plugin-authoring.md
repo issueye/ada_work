@@ -105,6 +105,7 @@ plugins/<id>/
   「插件入口」一节，不在机器人/会话列表里）、`composer.action`、`chat.header`、
   `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层）、
   **`panel.right`（右侧信息栏卡片）**、**`page.main`（整页）**、**`drawer.right`（右侧抽屉）**，
+  **`window.main`（独立原生窗口）**、
   **`message.renderer`（消息级渲染，见下）**、**`chat.overlay.top_right`（对话消息区右上角浮动卡）**，
   以及输入框上方浮动区的 `composer.above.left` / `composer.above.center` /
   `composer.above.right`（同一行左/中/右三段）与 `composer.above.row`（整行，独占一行）。
@@ -153,6 +154,17 @@ plugins/<id>/
 - 目前只挂在助手消息下（用户消息没有回顾结果）；内置的 `review-row` 就是它。
 
 
+### 独立窗口（`window.main`）
+
+插件在 `ui.slots` 里贡献 `{"slot":"window.main","component":"...","title":"窗口标题"}`，
+宿主从插件托盘点它时打开（或聚焦）一个原生 `mygo` 独立窗口，窗口里只画该插件自己的
+窗口组件（不占主窗口的对话区，也没有页面/抽屉的 owner 抢占）。和 `page.main`/
+`drawer.right` 一样，从托盘打开或再次聚焦窗口时会发 `ctx.on('open', …)` 事件；插件用
+`ctx.on('open', …)` 刷新/重读数据。宿主为窗口使用系统标题栏、`StateKey` 记住位置尺寸，
+主窗口的插件树更新也会让已开的独立窗口重绘。窗口关闭不卸载插件也不丢插件状态，重开
+可以继续使用；`ctx.onCleanup` 只在插件被停用/卸载时触发。示例是 `pty-console`：
+一个 `window.main` 窗口里管理多个 PTY 会话。
+
 ### 整页与抽屉（`page.main` / `drawer.right`）
 
 这两种槽位都要**插件主动请求**才会显示，且同一时刻只允许一个插件占用：
@@ -174,8 +186,10 @@ plugins/<id>/
    （`ctx.on('open', …)`）；已经挂载的组件可据此重连或刷新，`drawer.right` 也无需
    依赖组件反复 setup 才恢复内容。
 
-- `ui.capabilities` 是桌面宿主服务白名单（`service.method`），**不进入** `caps`；
-  `caps` 必须另写 `"ui"`，安装同意页据此展示「会往界面里放东西」。
+- `ui.capabilities` 是桌面宿主服务白名单（`service.method`），**不进入** `caps`。
+  纯 `kind:"ui"` 插件要另写 `caps:["ui"]`；带 `ui` 段、同时进入 rpc-release 的 TS
+  全栈插件从磁盘装载时信任降为 `third-party`，不能声明要求 `verified` 的 `caps:["ui"]`
+  （否则整个 agent 装配失败）；它的界面能力只由 `ui.capabilities` 表达（如 `pty-console`）。
 - `kind:"ui"` 表示纯界面；它不能出现在 agent preset（计划期报 `ui-plugin`），
   但可以装进桌面安装根。
 - 产物：`go run ./cmd/adat plugin build <dir> -write`（写 `ui/` 与 `ui.digest`）；

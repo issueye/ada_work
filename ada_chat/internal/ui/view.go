@@ -35,6 +35,12 @@ type UI struct {
 	// standaloneSettings 表示这是一个专属「设置」窗口：Root 只画标题栏、
 	// 设置面板和反馈层，不画工作区侧栏/对话；由 NewSettingsWindow 创建。
 	standaloneSettings bool
+	// standalonePlugin 是独立插件窗口的 owner（空串表示普通主窗口）；由
+	// NewPluginWindow 创建，Root 只画该插件在 window.main 槽位的组件。
+	standalonePlugin string
+	// openPluginWindow 由桌面宿主注入：主窗口点 window.main 插件时创建/聚焦
+	// 它的独立原生窗口。nil 时（测试/嵌入）明确提示窗口不可用。
+	openPluginWindow func(pluginID string) bool
 	// settingsWindowHooks 由桌面宿主注入：保存成功时刷新主窗口提示/重绘。
 	// 为 nil 时沿用旧的内嵌整页行为（测试与无独立窗口环境）。
 	openSettingsWindow func()
@@ -420,6 +426,10 @@ func (u *UI) SetPlugins(h *plugins.Host) { u.Plugins = h }
 func (u *UI) Root(c *mui.Context) {
 	u.applyTheme(c)
 	tk := theme.TokensOf(c)
+	if u.standalonePlugin != "" {
+		u.pluginWindowRoot(c, tk)
+		return
+	}
 	if u.standaloneSettings {
 		u.settingsWindowRoot(c, tk)
 		return
