@@ -189,6 +189,7 @@ func (m *terminalManager) read(wait time.Duration) (TerminalState, error) {
 	st := m.stateLocked(s)
 	if s.pending != "" {
 		st.Output = s.takePendingLocked()
+		s.drainReadNotify()
 		m.mu.Unlock()
 		return st, nil
 	}
@@ -218,8 +219,19 @@ func (m *terminalManager) read(wait time.Duration) (TerminalState, error) {
 	st = m.stateLocked(s)
 	if s.pending != "" {
 		st.Output = s.takePendingLocked()
+		s.drainReadNotify()
 	}
 	return st, nil
+}
+
+func (s *terminalSession) drainReadNotify() {
+	for {
+		select {
+		case <-s.readNotify:
+		default:
+			return
+		}
+	}
 }
 
 func (s *terminalSession) takePendingLocked() string {
