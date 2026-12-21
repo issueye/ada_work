@@ -52,7 +52,8 @@ func pluginCategoryOf(id string) pluginCategory {
 		"ask-helper",       // 提问与通知
 		"review-panel",     // 回顾浮窗
 		"review-row",       // 回顾行
-		"team-watch-panel": // leader 监听浮窗
+		"team-watch-panel", // leader 监听浮窗
+		"pet-buddy":        // 宠物伙伴(对话入口)
 		return pluginCategoryAssist
 	case "schedule-helper", // 定时任务
 		"mcp-client": // MCP 服务器管理

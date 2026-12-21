@@ -281,6 +281,11 @@ type Host struct {
 	// computer 是独立 computer_use 进程的 RPC 客户端；UseComputerProcess
 	// 按 hello.methods 动态暴露 host.computer.*。
 	computer *computerClient
+
+	// showMain/ setPetPanel 由桌面入口注入，供桌面宠物窗口的 host.window.* 服务
+	// 还原主窗口与切换面板尺寸；测试/嵌入不注入时服务返回明确错误。
+	showMain    func()
+	setPetPanel func(open bool) bool
 }
 
 // New 创建插件宿主(尚不装载插件)。dispatch 是宿主用来把改动送回 UI 线程的函数。
@@ -323,7 +328,7 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 	})
 	allSlots := append(append([]string(nil), slots...), SlotComposerStats,
 		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight, plugin.SlotPanelRight,
-		plugin.SlotWindowMain, plugin.SlotMessageRenderer)
+		plugin.SlotWindowMain, SlotWindowPet, plugin.SlotMessageRenderer)
 	for _, s := range allSlots {
 		if err := aa.RegisterSlot(s); err != nil {
 			_ = aa.Stop()
@@ -936,6 +941,9 @@ func (h *Host) exposeServices() {
 		return true, nil
 	})
 	_ = h.adat.ExposeHost("host", "settings.get", func() PrefsInfo { return h.snapshot().Prefs })
+	h.exposeChat()
+	h.exposeWindow()
+	h.exposePet()
 	// 消息总线：诊断快照 + UI 插件自己的发布/订阅/轮询。插件订阅只读，
 	// 消息进订阅队列，由 host.bus.poll 取走。
 	_ = h.adat.ExposeHost("host", "bus.list", func() app.BusPanelInfo {

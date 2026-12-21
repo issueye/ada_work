@@ -97,6 +97,10 @@ func main() {
 	} else {
 		view.SetPlugins(host)
 		view.SetOpenPluginWindow(desk.openPluginWindow)
+		host.SetMainWindowHooks(
+			func() { desk.showMainWindow() },
+			func(open bool) bool { return desk.setPetPanelOpen(open) },
+		)
 		host.UseTerminalProcess(terminalProcessExecutable())
 		host.UseComputerProcess(computerUseProcessExecutable())
 		host.SetProcessHooks(
@@ -131,6 +135,9 @@ func main() {
 				desk.hideMainWindowToTray()
 			}
 		})
+		// 最小化后把宠物显示到桌面右下角；还原（含点宠物「主窗」/托盘显示）时收起。
+		win.OnMinimize(func() { desk.showDesktopPet() })
+		win.OnRestore(func() { desk.hideDesktopPet() })
 		desk.startTray()
 	})
 	runErr := mygo.App.Run()

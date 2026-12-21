@@ -52,9 +52,12 @@ func (a *trayApp) invalidatePluginWindows() {
 		return
 	}
 	a.pluginWinMu.Lock()
-	wins := make([]*mygo.Window, 0, len(a.pluginWins))
+	wins := make([]*mygo.Window, 0, len(a.pluginWins)+1)
 	for _, w := range a.pluginWins {
 		wins = append(wins, w)
+	}
+	if a.petWin != nil {
+		wins = append(wins, a.petWin)
 	}
 	a.pluginWinMu.Unlock()
 	for _, w := range wins {

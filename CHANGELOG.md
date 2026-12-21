@@ -7,6 +7,33 @@
 
 ## 未发布
 
+### 变更：宠物形象改用开源 Microsoft Fluent Emoji 3D 素材
+
+- 借鉴桌面宠物开源项目与表情开源库的做法，宠物形象从小尺寸线性 Lucide 图标换成 **Microsoft Fluent Emoji（MIT）** 的 3D 表情素材：小猫（Cat face）、小狗（Dog face）、小兔（Rabbit face）、小鸟（Bird）、小鱼（Fish）、小龟（Turtle）。6 张 256×256 PNG 以 data URL 形式内嵌在 `ada_go/plugins/ui/pet-buddy/ui/pet-art.ts`，由主窗口气泡/面板选择项/头部与桌面宠物大头像/选择项/头部共同使用；`PetBuddy.tsx` 与 `PetDesktop.tsx` 改用 `<Image>` 渲染，交互与 `petStyle` 持久化不变。
+- 许可证与出处：新增 `ada_go/plugins/ui/pet-buddy/LICENSES/fluentui-emoji-MIT.txt`（随发布包复制），并在 `ada_go/docs/third-party-licenses.md` 第 2 节登记 6 个上游文件路径、MIT 全文与“修改素材须同步更新文档”的约束；`pet-art.ts` 头部注明来源与许可。
+- 验证：`ada_chat/internal/plugins` 内置清单与实际装载测试通过（插件模块 `pet-art.ts` 编译进组件包）；`ada_chat/internal/ui` 的 `TestPetBuddyClickChooseBotAndChat`、`TestDesktopPetWindowView` 通过，新截图确认 3D 猫/狗形象与六选一选择行正常渲染；`ada_chat` 与 `ada_t` 构建通过。
+
+### 新增：宠物形象选择（pet-buddy 0.3.0）
+
+- `pet-buddy` 新增 6 种宠物形象：小猫（默认）、小狗、小兔、小鸟、小鱼、小龟，各自对应 Lucide 图标（`ada_t/backend/mygoui` 图标白名单补充 `dog` / `rabbit` / `bird` / `fish` / `turtle`）。主窗口宠物面板与桌面宠物面板都增加「选择形象」一行（6 个带图标与名称的选择项，当前项高亮），收起态气泡/桌面大头像、面板头部图标与名称随选择立即切换。
+- 选择持久化到宿主偏好 `Prefs.PetStyle`（`config.json` 的 `petStyle`）：`ada_chat/internal/app/pet.go` 提供 `ValidPetStyle` / `CurrentPetStyle` / `SetPetStyle`（白名单校验、非法值回落 `cat`、保存失败回滚）；`ada_chat/internal/plugins/pet.go` 暴露 `host.pet.get` / `host.pet.set`，切换后经 `EmitTo("pet-buddy", "pet.style", {style})` 广播，让主窗口宠物与桌面宠物两个组件同步换形象。
+- `pet-buddy` 插件升至 `0.3.0`，清单新增 `host.pet.get` / `host.pet.set` 能力；桌面宠物窗口展开态高度调整为 `372×450` 以容纳形象选择行。文档更新 `ada_chat/docs/pet-buddy.md`。
+- 验证：新增 `ada_chat/internal/app` 的 `TestPetStyleDefaultsAndPersistence`、`ada_chat/internal/plugins` 的 `TestHostPetServices`，并扩展 `TestPetBuddyClickChooseBotAndChat` / `TestDesktopPetWindowView` 覆盖点击「小狗」切换形象与偏好写入；`ada_t/backend/mygoui` 的 `TestIconByName` 覆盖 6 个宠物图标；相关测试与 `ada_chat`、`ada_t` 构建通过，截图确认选择行与图标渲染正常。
+
+### 新增：主窗口最小化后在桌面显示宠物（pet-buddy 桌面模式）
+
+- 主窗口最小化（标题栏最小化按钮或系统最小化）时，桌面入口创建并显示一个独立透明、无边框、始终置顶、不占任务栏的原生窗口（`Frameless + Transparent + AlwaysOnTop + SkipTaskbar`），放在主显示器工作区右下角（留 24 DIP 边距）；主窗口还原、点宠物面板的「主窗」或从托盘显示时自动隐藏，隐藏后停掉消息轮询。
+- 新槽位 `window.pet`（`ada_chat/internal/plugins/window.go`）与宠物组件 `PetDesktop.tsx`：收起态是大猫头像（96px 圆底）+ 对话气泡（显示最近一句助手回复，点击展开）；展开后是大 348px 精简面板（机器人列表、最近 6 条消息、输入框、发送），面板尺寸切换经 `host.window.setPetPanel` 在收起 `352×156` 与展开 `372×380` 间调整并保持底边稳定，点「主窗」经 `host.window.showMain` 还原主窗口。桌面视图由 `ada_chat/internal/ui/pet_window.go` 的 `NewDesktopPetWindow` / `DesktopPetWindowOptions` 提供，宿主 `Root` 对 `standalonePet` 走透明根。
+- 宿主新增 `Host.SetMainWindowHooks` 注入还原主窗与切换面板尺寸的回调，并暴露 `host.window.showMain` / `host.window.setPetPanel`；`pet-buddy` 插件升至 `0.2.0`，清单增加 `PetDesktop` 组件、`window.pet` 槽位及两项能力；主入口在 `win.OnMinimize` / `win.OnRestore` 上挂接显隐，`showMainWindow` / `hideMainWindowToTray` 同步收起宠物，独立窗口重绘循环也覆盖宠物窗口。
+- 验证：新增 `ada_chat/internal/plugins` 的 `TestHostWindowServices`（能力暴露、回调注入与未注入报错）与 `ada_chat/internal/ui` 的 `TestDesktopPetWindowView`（收起态文案、点击展开触发尺寸回调、选机器人、输入发送、回复展示、主窗/收起按钮回调），并生成收起/展开态截图；`ada_chat` 的 `go build ./...` 与 `go test ./cmd/ada_chat ./internal/plugins ./internal/ui` 相关用例通过。说明见 `ada_chat/docs/pet-buddy.md`。
+
+### 新增：宠物伙伴 UI 插件（pet-buddy）
+
+- 新增内置纯界面插件 `ada_go/plugins/ui/pet-buddy/`（`id: pet-buddy`，槽位 `chat.overlay.top_right`，order 40）：收起态是对话区右上角一枚带猫图标的「小宠」气泡，显示最近一句对话；点击展开面板后可选择机器人（按 `host.bots.list` 列出，当前选中项高亮）、输入文本并发送，面板内展示最近 6 条消息与角色标签，小宠气泡同步显示最新回复。
+- 宿主新增两个面向界面的服务 `host.chat.send` / `host.chat.read`（`ada_chat/internal/plugins/chat.go`），底层复用 `App.SendChatMessage` / `App.ReadChat`（`ada_chat/internal/app/chat_external.go`）：`send` 复用机器人最近一条普通会话（没有则新建），生成中自动排队，与输入框发送同一路径；`read` 按 `sessionId` 或最近普通会话返回裁剪后的消息只读快照。面板打开期间约 700ms 轮询一次，关闭或卸载停止定时器。
+- `ada_t/backend/mygoui` 图标白名单补充 `cat`（`lucide.Cat()`）；`ada_chat` 插件分类归入「对话与任务」，托盘图标补 `lucide.Cat()`；`builtinIDs` 登记 `pet-buddy`。
+- 验证：`ada_chat/internal/app`（`TestSendChatMessage*` / `TestReadChat*`）、`ada_chat/internal/plugins`（`TestHostChatServices`）、`ada_chat/internal/ui`（`TestPetBuddyClickChooseBotAndChat` 覆盖点击展开、选择机器人、输入发送、回复展示、收起）及 `ada_t/backend/mygoui`（`TestIconByName`）全部通过；`ada_chat`、`ada_t` `go build ./...` 通过。说明见 `ada_chat/docs/pet-buddy.md`。
+
 ### 变更：操作界面预览提升为 200ms 目标节拍与 2.5K 无损 PNG
 
 - 刷新频率：`ComputerUse.tsx` 的预览周期由 `1200ms` 提到 **`200ms`（5fps 目标）**，按两次抓取开始时间补足剩余间隔（截图/JS 处理耗时计入周期，较慢时完成即下一帧）；历史/脚本列表轮询降到约 1 秒。暂停/继续、关窗 `window.close` 停表与重开恢复保持不变。

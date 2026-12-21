@@ -1,0 +1,70 @@
+# 宠物伙伴插件（pet-buddy）
+
+对话区右上角的轻量入口：点小宠 → 选机器人 → 输入内容 → 查看简短对话。
+
+## 位置与形态
+
+- 插件目录：`ada_go/plugins/ui/pet-buddy/`（`kind:"ui"`，随桌面内置插件装载；`builtinIDs` 已登记）。
+- 槽位：`chat.overlay.top_right`，order 40（排在任务/回顾/监听卡之后，不改变既有卡片位置）。
+- 收起态：猫图标 + 「小宠」+ 最近一句对话的气泡；展开后是一张宽 280 的面板：
+  头部（图标、气泡、收起按钮）→ 机器人列表（每行「和 X 聊天」+ 运行状态）→ 最近 6 条消息
+  （「我」/机器人名 + 角色标签，超长裁剪到 180 字）→ 输入框 + 发送按钮 → 错误行。
+
+## 桌面模式（主窗口最小化后）
+
+- 主窗口最小化时，桌面入口显示独立透明、无边框、置顶、不占任务栏的原生窗口，位于主显示器工作区右下角（距右/下边缘 24 DIP）；主窗口还原、点面板「主窗」或从托盘显示时隐藏并停止轮询。
+- 槽位：`window.pet`（组件 `PetDesktop`，插件版本 `0.2.0`），由 `ui.NewDesktopPetWindow` 的透明根单独绘制（`ada_chat/internal/ui/pet_window.go`）。
+- 收起态：96px 猫头像圆底 + 对话气泡（显示最近一句助手回复，40 字截断）；点击展开。
+- 展开态：348px 精简面板（机器人列表、最近 6 条消息、输入框 + 发送、错误行），头部按钮「主窗」「收起」。
+- 窗口尺寸：收起 `352×156`，展开 `372×380`；面板展开/收起通过 `host.window.setPetPanel` 在两者间切换，底边位置保持不变。
+- 宿主事件：显示窗口时 `EmitTo(pet-buddy, "open")` 触刷新与轮询；隐藏窗口时发 `window.close` 停表。主窗按钮调用 `host.window.showMain`。
+
+## 宠物形象选择
+
+- 可选 6 种形象：`cat` 小猫（默认）、`dog` 小狗、`rabbit` 小兔、`bird` 小鸟、`fish` 小鱼、`turtle` 小龟。
+- 形象素材来自开源项目 [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji)（Fluent Emoji，MIT 许可）的 3D 表情：6 张 256×256 PNG 内嵌在 `ui/pet-art.ts`，通过 `<Image>` 渲染；许可证全文见 `ada_go/plugins/ui/pet-buddy/LICENSES/fluentui-emoji-MIT.txt`，出处登记在 `ada_go/docs/third-party-licenses.md` §2。组件里的 `icon` 字段仍保留与形象同名的 Lucide 名称作为语义标识；`ada_t/backend/mygoui` 图标白名单也保留了 `cat` / `dog` / `rabbit` / `bird` / `fish` / `turtle` 供其它插件使用。
+- 主窗口面板与桌面宠物面板都在头部下方提供「选择形象」一行：每项为图标 + 名称的小卡片，当前项用 `accentBg` / `accent` 高亮；点击立即换形象并写入偏好。
+- 持久化：`App.Prefs.PetStyle`（`config.json` 的 `petStyle`）。`App.CurrentPetStyle` 对空值/非法值回落 `cat`；`App.SetPetStyle` 校验白名单并落盘，保存失败回滚。
+- 同步：两个宠物组件（`PetBuddy` 主窗口 + `PetDesktop` 桌面窗口）各自在挂载、展开/显示时经 `host.pet.get` 读取，并监听宿主广播的 `pet.style` 事件；`host.pet.set` 成功后由宿主异步向 `pet-buddy` 广播 `{style}`，两边同时换图标与名称。
+- 收起态：主窗口气泡图标、桌面大头像图标随形象变化；桌面气泡标题同时显示形象名（如「小猫」）。
+
+## 交互与边界
+
+- 选机器人：调用 `host.bots.list`；默认选第一个，选中项用 `theme.accentBg` 高亮；会话写入后
+  小宠气泡显示「想和「X」聊点什么？」，没有机器人时提示先在侧栏添加。
+- 发送：`host.chat.send`，只发文本、发到该机器人最近一条普通会话（没有则新建），
+  不切换当前打开的会话；机器人正在生成时消息进入待发送队列，气泡提示已排队。
+- 读取：面板打开期间每 700ms 调 `host.chat.read`，只取最近 6 条；关闭面板或组件卸载即停止轮询。
+  气泡只显示最后一条助手消息的前 26 字，等待回复时保留「等它回你…」提示。
+- 不在本插件内：图片、工具过程、切换会话/机器人、跨机器人转发、非文本内容展示；
+  这些仍由宿主对话页与原有插件承担。
+
+## 宿主服务（`ada_chat/internal/plugins/chat.go` → `App.SendChatMessage/ReadChat`）
+
+| 能力 | 入参 | 出参 |
+|---|---|---|
+| `host.chat.send` | `{botId, text}` | `{botId, botName, sessionId, queued}` |
+| `host.chat.read` | `{botId, sessionId?, limit?}` | `{botId, botName, sessionId, running, messages:[{id, role, text, streaming}]}` |
+| `host.window.showMain` | 无 | `bool`（请求桌面入口还原主窗口） |
+| `host.window.setPetPanel` | `{open}` | `bool`（切换桌面宠物窗口收起/展开尺寸） |
+| `host.pet.get` | 无 | 当前形象 id（默认 `cat`） |
+| `host.pet.set` | `{style}` | 切换后的形象 id；未知形象报错且不改动偏好 |
+
+- 发送前校验机器人存在、文本非空且不超过 `MaxBotMessageRunes`（64 KiB）；发送沿用
+  `sendText`（写用户消息、必要时代为启动机器人、记录历史 preamble、追加助手占位）。
+- 读取会跳过归档会话与任务会话；指定会话不属于该机器人时报「对话不存在」；
+  单条正文裁剪到 200 字，`limit` 默认 6、上限 20。
+- 两个服务都经 `Host.onUI` 投递到 UI 线程，插件只拿到只读快照。
+
+## 验证
+
+```sh
+cd ada_chat
+go test ./internal/app -run 'TestSendChatMessage|TestReadChat' -count=1
+go test ./internal/plugins -run TestHostChatServices -count=1
+go test ./internal/ui -run TestPetBuddyClickChooseBotAndChat -count=1
+go test ./internal/ui -run TestDesktopPetWindowView -count=1
+go test ./internal/plugins -run 'TestHostChatServices|TestHostWindowServices|TestHostPetServices' -count=1
+go test ./internal/app -run TestPetStyleDefaultsAndPersistence -count=1
+cd ../ada_t; go test ./backend/mygoui -run TestIconByName -count=1
+```

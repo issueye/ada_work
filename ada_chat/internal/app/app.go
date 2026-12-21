@@ -164,6 +164,9 @@ type Prefs struct {
 	//   - 机器人插件:折算成 ADA_RPC_DISABLE_PLUGINS 注入新起的进程。
 	// 都只对新进程或下一次装载生效(机器人插件必须重启进程才能改装配)。
 	DisabledPlugins []string `json:"disabledPlugins,omitempty"`
+	// PetStyle 是宠物伙伴选择的形象 id(cat/dog/rabbit/bird/fish/turtle)；
+	// 空或未知值按默认 cat 处理，由 pet-buddy 插件通过宿主服务读写。
+	PetStyle string `json:"petStyle,omitempty"`
 	// BotRoot 是新建机器人时默认的工作区根目录:导入机器人时在它下面按名字新建
 	// 项目目录。留空表示回落到配置目录旁的 bots/(与 state.json 同级)。
 	BotRoot string `json:"botRoot,omitempty"`

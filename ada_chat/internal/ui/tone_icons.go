@@ -43,6 +43,7 @@ var pluginGlyphs = map[string]*mui.SVG{
 	"pty-console":      lucide.Terminal(),
 	"computer-use":     lucide.Monitor(),
 	"process-manager":  lucide.Cpu(),
+	"pet-buddy":        lucide.Cat(),
 }
 
 // pluginGlyph 返回插件的展示图标;大小写/前缀差异统一归一。

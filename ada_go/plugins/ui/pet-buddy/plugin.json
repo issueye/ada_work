@@ -1,0 +1,41 @@
+{
+  "id": "pet-buddy",
+  "name": "宠物伙伴",
+  "version": "0.3.0",
+  "kind": "ui",
+  "trust": "builtin",
+  "caps": [
+    "ui"
+  ],
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "PetBuddy",
+    "components": [
+      "PetBuddy",
+      "PetDesktop"
+    ],
+    "slots": [
+      {
+        "slot": "chat.overlay.top_right",
+        "component": "PetBuddy",
+        "order": 40
+      },
+      {
+        "slot": "window.pet",
+        "component": "PetDesktop",
+        "order": 10,
+        "title": "小宠"
+      }
+    ],
+    "capabilities": [
+      "host.bots.list",
+      "host.chat.read",
+      "host.chat.send",
+      "host.window.showMain",
+      "host.window.setPetPanel",
+      "host.pet.get",
+      "host.pet.set"
+    ]
+  }
+}

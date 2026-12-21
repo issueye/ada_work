@@ -47,6 +47,7 @@ var builtinIDs = []string{
 	"pty-console",
 	"computer-use",
 	"process-manager",
+	"pet-buddy",
 }
 
 // builtinRoot 解析内置插件根(含 <分类>/<id>/plugin.json 的目录)。

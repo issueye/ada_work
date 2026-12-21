@@ -1284,6 +1284,18 @@ func iconByName(name any) *ui.SVG {
 		return lucide.ChevronLeft()
 	case "chevron-up":
 		return lucide.ChevronUp()
+	case "cat":
+		return lucide.Cat()
+	case "dog":
+		return lucide.Dog()
+	case "rabbit":
+		return lucide.Rabbit()
+	case "bird":
+		return lucide.Bird()
+	case "fish":
+		return lucide.Fish()
+	case "turtle":
+		return lucide.Turtle()
 	}
 	return nil
 }

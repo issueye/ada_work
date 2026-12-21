@@ -215,7 +215,7 @@ func TestPaddingValues(t *testing.T) {
 }
 
 func TestIconByName(t *testing.T) {
-	for _, name := range []string{"list-todo", "chevron-down", "check-circle-2", "search", "clock", "eye"} {
+	for _, name := range []string{"list-todo", "chevron-down", "check-circle-2", "search", "clock", "eye", "cat", "dog", "rabbit", "bird", "fish", "turtle"} {
 		if iconByName(name) == nil {
 			t.Fatalf("图标 %q 未映射", name)
 		}
