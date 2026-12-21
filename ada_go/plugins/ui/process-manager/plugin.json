@@ -1,0 +1,33 @@
+{
+  "id": "process-manager",
+  "name": "进程管理",
+  "version": "0.1.0",
+  "kind": "ui",
+  "description": "查看并管理 ada_chat 自己管理的 agent、PTY 服务与会话进程",
+  "inject": {},
+  "caps": [
+    "ui"
+  ],
+  "trust": "builtin",
+  "ui": {
+    "apiVersion": 1,
+    "dir": ".",
+    "entry": "ProcessManager",
+    "components": [
+      "ProcessManager"
+    ],
+    "slots": [
+      {
+        "slot": "page.main",
+        "component": "ProcessManager",
+        "order": 20,
+        "title": "进程管理"
+      }
+    ],
+    "capabilities": [
+      "host.processes.list",
+      "host.processes.stop"
+    ],
+    "digest": "sha256:2a5657bd7cd1d9255d5511848b239baa123d9304c04097685824250a4c52df52"
+  }
+}

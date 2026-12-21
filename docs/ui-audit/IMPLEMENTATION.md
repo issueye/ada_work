@@ -682,3 +682,16 @@ cd ada_t;    go test ./...
 - 截图更新 `subagent-viewer.png`、`subagent-live.png`；PTY 窗口截图仍对应 dev.38 的布局。
 
 ![子会话头部只留标题、用时与关闭](images/subagent-viewer.png)
+
+## 27. 变更（2026-12-21）：PTY 独立进程 / host.pty.* / 进程管理
+
+- PTY 会话后端拆到独立 `ada_pty.exe`，与桌面走项目 `control-rpc/wire` 的 stdin/stdout
+  RPC；桌面 `terminalClient` 按需启动，`Host.UseTerminalProcess` 启用。对外命名
+  `host.pty.*`（进程 ID `pty`），旧 `host.terminal.*` 为兼容别名。
+- PTY 窗口界面优化：顶部终端图标与「独立进程 ada_pty · 多会话终端」副标题；会话侧栏
+  有标题和 accent 选中卡；起始目录/状态/按钮收进控制卡片，发送用主按钮。
+- 新增「进程管理」整页（`process-manager`）：列出宿主、Agent 工作区进程、ada_pty 服务
+  及 PTY shell，带 PID/状态/工作区；可二次确认结束受管进程，不扫系统其它进程。
+
+![进程管理整页](images/process-manager.png)
+![PTY 独立窗口 · 设计更新](images/pty-console-sessions.png)

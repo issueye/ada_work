@@ -4,7 +4,7 @@
 
 import { caps, invoke } from "ada:host"
 
-const EXTENSION = "terminal"
+const EXTENSION = "host.pty"
 const OPEN_TOOL = "pty_open"
 const LIST_TOOL = "pty_list"
 const WRITE_TOOL = "pty_write"
@@ -52,7 +52,7 @@ function ensureExtension(): string | null {
   try {
     const c: any = caps()
     if (!c || !Array.isArray(c.extensions) || c.extensions.indexOf(EXTENSION) < 0) {
-      return "当前宿主没有声明 terminal 扩展；pty_* 工具只在桌面版 ada_chat 可用"
+      return "当前宿主没有声明 host.pty 扩展；pty_* 工具只在桌面版 ada_chat 可用"
     }
     return null
   } catch (err) {
@@ -118,7 +118,7 @@ export function apply(ctx: Ctx): void {
     },
     () =>
       withTerminal("打开 PTY 控制台失败", () => {
-        const out = invoke("terminal.open", {}) as TerminalState
+        const out = invoke("host.pty.open", {}) as TerminalState
         return ok(stateText(out) +
           "\n之后 pty_write / pty_read / pty_resize / pty_close 都要带这个 id；pty_list 可查看全部会话。")
       }),
@@ -133,7 +133,7 @@ export function apply(ctx: Ctx): void {
     },
     () =>
       withTerminal("列出 PTY 会话失败", () => {
-        const out = invoke("terminal.list", {}) as { sessions?: TerminalState[] }
+        const out = invoke("host.pty.list", {}) as { sessions?: TerminalState[] }
         const list = out.sessions || []
         if (list.length === 0) return ok("当前没有 PTY 会话。需要真实交互终端时用 pty_open 新建。")
         const lines = list.map((s) => {
@@ -169,7 +169,7 @@ export function apply(ctx: Ctx): void {
         const text = typeof args.text === "string" ? args.text : ""
         if (text.length === 0) return failed("写入 PTY 控制台失败: text 不能为空")
         const enter = args.enter !== false
-        invoke("terminal.write", { id, text: enter ? text + "\r" : text })
+        invoke("host.pty.write", { id, text: enter ? text + "\r" : text })
         return ok("已写入 PTY 会话 #" + String(id) + (enter ? "（已自动回车）" : "（未自动回车）") +
           "。请调用 pty_read 读取该会话的输出。")
       }),
@@ -194,7 +194,7 @@ export function apply(ctx: Ctx): void {
         const id = terminalId(args)
         if (!id) return idError(READ_TOOL)
         const wait = typeof args.waitMs === "number" ? Math.max(0, Math.min(20000, Math.floor(args.waitMs))) : 500
-        const out = invoke("terminal.read", { id, waitMs: wait }) as TerminalState
+        const out = invoke("host.pty.read", { id, waitMs: wait }) as TerminalState
         let text = stateText(out)
         const output = cleanOutput(out.output || "")
         if (output === "") text += "\n(这段时间没有新的输出)"
@@ -222,7 +222,7 @@ export function apply(ctx: Ctx): void {
       withTerminal("调整 PTY 控制台尺寸失败", () => {
         const id = terminalId(args)
         if (!id) return idError(RESIZE_TOOL)
-        invoke("terminal.resize", { id, cols: args.cols, rows: args.rows })
+        invoke("host.pty.resize", { id, cols: args.cols, rows: args.rows })
         return ok("PTY 会话 #" + String(id) + " 已调整为 " + String(args.cols) + " 列 × " + String(args.rows) + " 行。")
       }),
   )
@@ -244,7 +244,7 @@ export function apply(ctx: Ctx): void {
       withTerminal("关闭 PTY 控制台失败", () => {
         const id = terminalId(args)
         if (!id) return idError(CLOSE_TOOL)
-        invoke("terminal.close", { id })
+        invoke("host.pty.close", { id })
         return ok("PTY 会话 #" + String(id) + " 已关闭；其它会话不受影响。")
       }),
   )

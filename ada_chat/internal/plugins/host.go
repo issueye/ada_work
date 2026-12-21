@@ -269,8 +269,14 @@ type Host struct {
 	msgMu    sync.Mutex
 	msgSlots map[string]*msgSlotEntry
 
-	// term 是桌面侧 PTY 控制台（pty-console 插件）的进程与会话状态。
-	term *terminalManager
+	// term 是桌面侧 PTY 控制台的会话后端：测试/嵌入用进程内管理器，桌面
+	// 入口通过 UseTerminalProcess 换成独立 ada_pty 进程的 RPC 客户端。
+	term terminalBackend
+
+	// procList/procStop 由桌面入口注入，汇总 ada_chat 管理的所有进程（自身、
+	// 工作区 agent、ada_pty 服务与 PTY shell）；测试不注入时为未配置。
+	procList func() []ProcessInfo
+	procStop func(id string) error
 }
 
 // New 创建插件宿主(尚不装载插件)。dispatch 是宿主用来把改动送回 UI 线程的函数。
@@ -938,6 +944,18 @@ func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "terminal.resize", h.terminalResize)
 	_ = h.adat.ExposeHost("host", "terminal.close", h.terminalClose)
 	_ = h.adat.ExposeHost("host", "terminal.clear", h.terminalClear)
+	// PTY 是独立进程 ID "pty"：插件通过 host.pty.* 调用，和进程内旧名
+	// host.terminal.* 指向同一套 terminalClient（保留旧名兼容已装插件）。
+	_ = h.adat.ExposeHost("host", "pty.open", h.terminalOpen)
+	_ = h.adat.ExposeHost("host", "pty.list", h.terminalList)
+	_ = h.adat.ExposeHost("host", "pty.snapshot", h.terminalSnapshot)
+	_ = h.adat.ExposeHost("host", "pty.read", h.terminalRead)
+	_ = h.adat.ExposeHost("host", "pty.write", h.terminalWrite)
+	_ = h.adat.ExposeHost("host", "pty.resize", h.terminalResize)
+	_ = h.adat.ExposeHost("host", "pty.close", h.terminalClose)
+	_ = h.adat.ExposeHost("host", "pty.clear", h.terminalClear)
+	_ = h.adat.ExposeHost("host", "processes.list", h.processesList)
+	_ = h.adat.ExposeHost("host", "processes.stop", h.processesStop)
 }
 
 // busPublish 是 host.bus.publish 的实现：UI 插件只能发布 topic/* 公共主题。

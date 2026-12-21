@@ -59,6 +59,20 @@ type TerminalEvent struct {
 	Error    string `json:"error,omitempty"`
 }
 
+// terminalBackend 是 PTY 会话后端的共同接口：默认进程内管理器用于单元测试，
+// 桌面入口用 terminalClient 经独立 ada_pty 进程的项目 RPC 转发同一组调用。
+type terminalBackend interface {
+	open(cwd string) (TerminalState, error)
+	list() []TerminalState
+	snapshot(id int) (TerminalState, error)
+	read(id int, wait time.Duration) (TerminalState, error)
+	write(id int, text string) error
+	resize(id, cols, rows int) error
+	close(id int) error
+	clearTranscript(id int) error
+	closeAll()
+}
+
 // terminalManager 管理桌面进程里的多个交互式 PTY。会话用自增 ID 区分，
 // 每个标签/工具调用可各自运行，互不抢占；仅显式关闭或宿主退出时回收。
 type terminalManager struct {
@@ -553,7 +567,7 @@ type terminalResizeInput struct {
 	Rows int `json:"rows"`
 }
 
-// terminalOpen 是 host.terminal.open：每次新建一个会话；不传 cwd 时默认当前
+// terminalOpen 是 host.pty.open：每次新建一个会话；不传 cwd 时默认当前
 // 活动会话绑定的机器人工作区。UI 的「重启」用当前标签的 cwd 调它。
 func (h *Host) terminalOpen(in terminalOpenInput) (TerminalState, error) {
 	if h == nil || h.term == nil {

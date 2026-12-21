@@ -290,6 +290,7 @@ var _ app.BotEngine = (*Supervisor)(nil)
 // InstanceInfo is a read-only view of one workspace process, for diagnostics
 // and a future process panel.
 type InstanceInfo struct {
+	Key       string
 	Workspace string
 	PID       int
 	Bots      int
@@ -304,11 +305,36 @@ func (s *Supervisor) Instances() []InstanceInfo {
 	out := make([]InstanceInfo, 0, len(s.instances))
 	for _, r := range s.instances {
 		out = append(out, InstanceInfo{
-			Workspace: r.workspace, PID: r.pid, Bots: len(r.bots),
+			Key: r.key, Workspace: r.workspace, PID: r.pid, Bots: len(r.bots),
 			State: r.state, Err: r.err,
 		})
 	}
 	return out
+}
+
+// StopInstance 结束一个工作区进程实例所服务的全部机器人；与 Stop 的逐成员
+// 停止组合，最后一个成员离开时现有清理逻辑会杀进程并停止自动重启。
+func (s *Supervisor) StopInstance(key string) error {
+	if strings.TrimSpace(key) == "" {
+		return errors.New("缺少进程实例 key")
+	}
+	s.mu.Lock()
+	r := s.instances[key]
+	if r == nil {
+		s.mu.Unlock()
+		return nil
+	}
+	ids := make([]int, 0, len(r.bots))
+	for id := range r.bots {
+		ids = append(ids, id)
+	}
+	s.mu.Unlock()
+	for _, id := range ids {
+		if err := s.Stop(id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Start 确保机器人的工作区有一个进程,并把它加为成员。

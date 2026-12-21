@@ -7,6 +7,30 @@
 
 ## 未发布
 
+### 变更：PTY 改为独立 ada_pty 进程，接入 host.pty.* RPC，新增进程管理
+
+- 新增独立程序 `ada_chat/cmd/ada_pty`（随包发布为 `bin/ada_pty.exe`）：stdin/stdout
+  走项目现有 `control-rpc/wire` 行式 JSON RPC，`hello` + `pty.open/list/snapshot/
+  read/write/resize/close/clear/closeAll` 会话方法及 `terminal` 事件；`RunTerminalWorker`
+  复用 multi-session terminalManager，退出时 closeAll。`ada_chat` 的 `terminalClient`
+  按需启动/握手、经 wire 请求和事件转发，实现 terminalBackend；`Host.UseTerminalProcess`
+  在桌面入口启用（测试/嵌入仍可用进程内 manager），`TerminalProcessStatus` 可读 PID。
+- 接口命名统一为 **host.<进程名ID>.***（进程 ID `pty`）：UI capabilities 从
+  `host.terminal.*` 迁到 `host.pty.*`（旧名保留兼容别名），TS 工具/插件用
+  `invoke("host.pty.*")`；`rpcclient.Hello` 声明 `host.pty`（保留旧 terminal），
+  Supervisor 注册 `host.pty.open/list/read/write/resize/close`。
+- 新增内置 `process-manager` UI 插件（`page.main`，`host.processes.list/stop`）与
+  `Host.SetProcessHooks`/`ProcessInfo`；`cmd/ada_chat/processes.go` 汇总 self、
+  `Supervisor.Instances()` 的 agent 工作区进程（新增 InstanceInfo.Key）、`ada_pty`
+  worker 和所有 PTY shell。支持 AlertDialog 二次确认「结束此进程」：
+  `Supervisor.StopInstance` 或 `Host.StopTerminalProcess/TerminalClose`。只列
+  ada_chat 管理的进程，不扫系统进程表。
+- PTY 界面设计更新：终端图标+副标题、带 accent 的当前会话卡片/边框、会话栏标题、
+  「起始目录/状态/按钮」控制卡片，发送键改 PrimaryButton。
+- 测试：`terminal_client_test.go` 用 `go build ./cmd/ada_pty` 后走真实子进程的 wire RPC
+  全链路与 Host.UseTerminalProcess；`process_manager_test.go` 覆盖页面列举与结束确认；
+  pty UI/bridge 测试更新宿主 `host.pty` 名称。
+
 ### 修复：子会话头部精简；PTY 独立窗口首帧不再停在「0 个会话」
 
 - 子代理只读抽屉的头部只保留标题（子会话 · <agent>）、用时与关闭按钮；不再显示

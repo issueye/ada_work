@@ -10,7 +10,7 @@ import (
 )
 
 // SetTerminalHost 让 Supervisor 的 RPC 反向扩展可以访问桌面插件宿主里的
-// 共享 PTY 会话表。只能通过 host.invoke("terminal.*") 调用，模型不能直接
+// 共享 PTY 会话表。只能通过 host.invoke("host.pty.*") 调用，模型不能直接
 // 触碰插件宿主对象。
 func (s *Supervisor) SetTerminalHost(h *plugins.Host) {
 	if s == nil {
@@ -19,25 +19,25 @@ func (s *Supervisor) SetTerminalHost(h *plugins.Host) {
 	s.terminal.Store(h)
 }
 
-// handleTerminal 注册桌面宿主的 terminal 扩展；它是 pty-console 插件
-// plugin.ts 暴露给 agent 工具的宿主通道。多会话用 id 区分。
+// handleTerminal 注册桌面宿主的 host.pty 扩展；进程名 ID 是 pty，它是
+// pty-console 插件 plugin.ts 暴露给 agent 工具的宿主通道。多会话用 id 区分。
 func (s *Supervisor) handleTerminal(r *instance) {
-	r.rpc.Handle("terminal.open", func(_ context.Context, params json.RawMessage) (any, error) {
+	r.rpc.Handle("host.pty.open", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTerminalOpen(r, params)
 	})
-	r.rpc.Handle("terminal.list", func(_ context.Context, params json.RawMessage) (any, error) {
+	r.rpc.Handle("host.pty.list", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTerminalList(r, params)
 	})
-	r.rpc.Handle("terminal.read", func(_ context.Context, params json.RawMessage) (any, error) {
+	r.rpc.Handle("host.pty.read", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTerminalRead(r, params)
 	})
-	r.rpc.Handle("terminal.write", func(_ context.Context, params json.RawMessage) (any, error) {
+	r.rpc.Handle("host.pty.write", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTerminalWrite(r, params)
 	})
-	r.rpc.Handle("terminal.resize", func(_ context.Context, params json.RawMessage) (any, error) {
+	r.rpc.Handle("host.pty.resize", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTerminalResize(r, params)
 	})
-	r.rpc.Handle("terminal.close", func(_ context.Context, params json.RawMessage) (any, error) {
+	r.rpc.Handle("host.pty.close", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTerminalClose(r, params)
 	})
 }
@@ -121,10 +121,10 @@ func (s *Supervisor) rpcTerminalRead(r *instance, params json.RawMessage) (any, 
 		WaitMs int `json:"waitMs"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
-		return nil, errors.New("terminal.read 参数非法")
+		return nil, errors.New("host.pty.read 参数非法")
 	}
 	if p.ID <= 0 {
-		return nil, errors.New("terminal.read 需要 PTY 会话 id（先用 pty_list / pty_open 取得）")
+		return nil, errors.New("host.pty.read 需要 PTY 会话 id（先用 pty_list / pty_open 取得）")
 	}
 	if p.WaitMs < 0 {
 		p.WaitMs = 0
@@ -145,10 +145,10 @@ func (s *Supervisor) rpcTerminalWrite(r *instance, params json.RawMessage) (any,
 		Text string `json:"text"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
-		return nil, errors.New("terminal.write 参数非法")
+		return nil, errors.New("host.pty.write 参数非法")
 	}
 	if p.ID <= 0 {
-		return nil, errors.New("terminal.write 需要 PTY 会话 id")
+		return nil, errors.New("host.pty.write 需要 PTY 会话 id")
 	}
 	return nil, h.TerminalWrite(p.ID, p.Text)
 }
@@ -164,10 +164,10 @@ func (s *Supervisor) rpcTerminalResize(r *instance, params json.RawMessage) (any
 		Rows int `json:"rows"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
-		return nil, errors.New("terminal.resize 参数非法")
+		return nil, errors.New("host.pty.resize 参数非法")
 	}
 	if p.ID <= 0 {
-		return nil, errors.New("terminal.resize 需要 PTY 会话 id")
+		return nil, errors.New("host.pty.resize 需要 PTY 会话 id")
 	}
 	if err := h.TerminalResize(p.ID, p.Cols, p.Rows); err != nil {
 		return nil, err
@@ -184,10 +184,10 @@ func (s *Supervisor) rpcTerminalClose(r *instance, params json.RawMessage) (any,
 		ID int `json:"id"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
-		return nil, errors.New("terminal.close 参数非法")
+		return nil, errors.New("host.pty.close 参数非法")
 	}
 	if p.ID <= 0 {
-		return nil, errors.New("terminal.close 需要 PTY 会话 id")
+		return nil, errors.New("host.pty.close 需要 PTY 会话 id")
 	}
 	if err := h.TerminalClose(p.ID); err != nil {
 		return nil, err

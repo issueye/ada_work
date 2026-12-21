@@ -3,6 +3,8 @@
 「PTY 控制台」是全栈 `kind:"ts"` 插件：`plugin.ts` 给模型提供 `pty_*` 工具，
 `ui/PtyConsole.tsx` 通过 **`window.main` 独立窗口槽位**画在原生窗口里，不再占主窗口
 的右侧抽屉；从左侧「插件」面板的「PTY 控制台」图标打开会新建或聚焦这个窗口。
+会话由**独立进程 `ada_pty.exe`** 托管（进程 ID `pty`）：项目同一 `control-rpc/wire`
+经 stdin/stdout RPC 通信，桌面 `terminalClient` 按需启动。
 
 - **多会话**：一个独立窗口可同时运行多个 PTY 标签（左侧列表），各自有 id、cwd、
   shell、状态、独立未读输出；`新建会话` 每次新建一个，`关闭终端` 只结束当前标签。
@@ -13,11 +15,12 @@
   「关闭终端」。底部输入框按 Enter 发送一行，输出是去 ANSI 的文本控制台。
 - 窗口关闭后宿主保留会话与回放；再次打开窗口能继续看到原会话。停用插件/退出宿主
   会结束全部 PTY，避免孤儿 shell 进程。
-- 桌面宿主服务：`host.terminal.open`（新建并返回会话）、`terminal.list`、
-  `terminal.snapshot`、`terminal.read`、`terminal.write`、`terminal.resize`、
-  `terminal.close`、`terminal.clear`；输出/退出/新建/显式关闭通过插件事件 `terminal`
+- 桌面宿主服务按 `host.<进程ID>.*` 命名：`host.pty.open`（新建并返回会话）、
+  `host.pty.list`、`host.pty.snapshot`、`host.pty.read`、`host.pty.write`、
+  `host.pty.resize`、`host.pty.close`、`host.pty.clear`（旧 `host.terminal.*` 兼容别名）；
+  输出/退出/新建/显式关闭通过插件事件 `terminal`
   的 `output`/`exit`/`open`/`closed` 广播。会话都按整数 id 寻址，不再有单一「当前」。
-- Agent 工具（`plugin.ts` 经 `ada:host.invoke` 的桌面 `terminal` 扩展，会话 id 用参数
+- Agent 工具（`plugin.ts` 经 `ada:host.invoke` 的桌面 `host.pty` 扩展，会话 id 用参数
   `id`）：`pty_open` 新建并返回 id；`pty_list` 列全部；`pty_write {id,text,enter?}`；
   `pty_read {id,waitMs?}`；`pty_resize {id,cols,rows}`；`pty_close {id}`。每次读是各自
   未读游标后的增量。插件技能「PTY 控制台使用说明」给出并发/读写/中断流程。

@@ -48,7 +48,7 @@ func (u *UI) SetOpenPluginWindow(fn func(pluginID string) bool) {
 // pluginWindowRoot 是独立插件窗口的完整根：只发布快照、下发主题并画该插件
 // 的 window.main 组件；不画主窗口的侧栏、对话与标题栏，也不吞主窗口快捷键。
 func (u *UI) pluginWindowRoot(c *mui.Context, tk *theme.Tokens) {
-	// 必须在画插件组件前发布快照：插件 setup/点击同步调用 host.terminal.open，
+	// 必须在画插件组件前发布快照：插件 setup/点击同步调用 host.pty.open，
 	// 它会用当前快照解析活动会话的默认工作区；放进 Children 回调就晚了一拍。
 	if u.Plugins != nil {
 		u.Plugins.Publish(u.App)

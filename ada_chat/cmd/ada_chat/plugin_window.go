@@ -2,11 +2,31 @@ package main
 
 import (
 	"log"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/egoist/mygo"
 
 	"ada_chat/internal/ui"
 )
+
+// terminalProcessExecutable 定位与 ada_chat 同目录发布的独立 PTY 程序。
+func terminalProcessExecutable() string {
+	if p := strings.TrimSpace(os.Getenv("ADA_PTY_EXE")); p != "" {
+		return p
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "ada_pty"
+	}
+	name := "ada_pty"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(filepath.Dir(exe), name)
+}
 
 // invalidatePluginWindows 在插件树/状态更新后请求所有仍存活的独立插件窗口
 // 重绘一帧。它只做线程安全的 Invalidate，不把主窗口的 Update 闭包搬到这里

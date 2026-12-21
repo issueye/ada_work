@@ -90,7 +90,7 @@ export default {
 
     function loadSnapshot(id) {
       try {
-        const s = ctx.api.call('host', 'terminal.snapshot', { id: id })
+        const s = ctx.api.call('host', 'pty.snapshot', { id: id })
         mergeSession(s)
         setOutput(id, cleanTerminalText(s.transcript || ''))
       } catch (e) {
@@ -99,7 +99,7 @@ export default {
     }
 
     function listSessions() {
-      const list = ctx.api.call('host', 'terminal.list') || []
+      const list = ctx.api.call('host', 'pty.list') || []
       state.sessions = Array.isArray(list) ? list : []
       state.loaded = true
       if (state.current !== 0 && sessionOf(state.current)) return
@@ -111,7 +111,7 @@ export default {
       state.error = ''
       try {
         const arg = cwd ? { cwd: cwd } : {}
-        const s = ctx.api.call('host', 'terminal.open', arg)
+        const s = ctx.api.call('host', 'pty.open', arg)
         const hit = mergeSession(s)
         if (hit) {
           state.current = hit.id
@@ -158,7 +158,7 @@ export default {
       const id = state.current
       if (id === 0) return
       try {
-        ctx.api.call('host', 'terminal.close', { id: id })
+        ctx.api.call('host', 'pty.close', { id: id })
         afterClosed(id)
       } catch (e) {
         state.error = errorText(e)
@@ -171,7 +171,7 @@ export default {
       const cwd = cur.cwd
       state.error = ''
       try {
-        ctx.api.call('host', 'terminal.close', { id: cur.id })
+        ctx.api.call('host', 'pty.close', { id: cur.id })
         afterClosed(cur.id)
       } catch (e) {
         state.error = errorText(e)
@@ -189,7 +189,7 @@ export default {
       const line = state.draft
       state.draft = ''
       try {
-        ctx.api.call('host', 'terminal.write', { id: cur.id, text: line + '\r' })
+        ctx.api.call('host', 'pty.write', { id: cur.id, text: line + '\r' })
       } catch (e) {
         state.error = errorText(e)
       }
@@ -199,7 +199,7 @@ export default {
       const cur = currentInfo()
       if (cur.id === 0 || !cur.running) return
       try {
-        ctx.api.call('host', 'terminal.write', { id: cur.id, text: '\u0003' })
+        ctx.api.call('host', 'pty.write', { id: cur.id, text: '\u0003' })
       } catch (e) {
         state.error = errorText(e)
       }
@@ -209,7 +209,7 @@ export default {
       const id = state.current
       if (id === 0) return
       try {
-        ctx.api.call('host', 'terminal.clear', { id: id })
+        ctx.api.call('host', 'pty.clear', { id: id })
         setOutput(id, '')
       } catch (e) {
         state.error = errorText(e)
@@ -273,23 +273,37 @@ export default {
 
 export const template = (
 <Column fill gap="0">
-    <Row gap="8" align="center" padding="12,14,6,14">
-      <Text font-size="16" font-weight="600">PTY 控制台</Text>
-      <Text font-size="12" a-bind:color={theme.tertiary}>{state.sessions.length} 个会话</Text>
+    <Row gap="10" align="center" padding="14,16,8,16">
+      <Row width="32" height="32" radius="8" align="center" justify="center"
+           a-bind:background={theme.accentBg}>
+        <Icon name="terminal" font-size="16" a-bind:color={theme.accent} />
+      </Row>
+      <Column gap="1">
+        <Text font-size="16" font-weight="600" a-bind:color={theme.fg}>PTY 控制台</Text>
+        <Text font-size="11" a-bind:color={theme.tertiary}>独立进程 ada_pty · 多会话终端</Text>
+      </Column>
       <Spacer />
+      <Text font-size="12" a-bind:color={theme.tertiary}>{state.sessions.length} 个会话</Text>
       <PrimaryButton a-on:click={openNew}>新建会话</PrimaryButton>
     </Row>
-    <Row grow basis="0" min-height="0" gap="12" padding="0,14,10,14" align="stretch">
-      <Column width="220" min-height="0">
-        <Scroll grow min-height="0" radius="8" border="1"
+    <Row grow basis="0" min-height="0" gap="14" padding="0,16,12,16" align="stretch">
+      <Column width="230" min-height="0" gap="4">
+        <Row gap="6" align="center" padding="0,4,4,4">
+          <Text font-size="11" font-weight="600" a-bind:color={theme.muted}>会话</Text>
+          <Spacer />
+          <Text font-size="11" a-bind:color={theme.tertiary}>点击切换</Text>
+        </Row>
+        <Scroll grow min-height="0" radius="10" border="1"
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
-          <Column padding="6" gap="4">
+          <Column padding="6" gap="6">
             <Column a-for="s in state.sessions" a-key={s.id} a-on:click={select(s.id)}
-                    padding="8,10" gap="3" radius="8" border="1"
-                    a-bind:background={s.id === state.current ? theme.bg : theme.panel}
-                    a-bind:border-color={s.id === state.current ? theme.border : theme.panel}>
+                    padding="10,12" gap="4" radius="10" border="1"
+                    a-bind:background={s.id === state.current ? theme.accentBg : theme.panel}
+                    a-bind:border-color={s.id === state.current ? theme.accent : theme.border}>
               <Row gap="6" align="center">
-                <Text font-size="12" font-weight="600">终端 #{s.id}</Text>
+                <Icon name="terminal" font-size="13"
+                      a-bind:color={s.id === state.current ? theme.accent : theme.tertiary} />
+                <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>终端 #{s.id}</Text>
                 <Spacer />
                 <Text font-size="11" a-bind:color={statusColor(s)}>{statusText(s)}</Text>
               </Row>
@@ -300,22 +314,25 @@ export const template = (
           </Column>
         </Scroll>
       </Column>
-      <Column grow basis="0" min-width="0" gap="8">
-        <Row gap="8" align="center" min-width="0">
-          <Text font-size="12" a-bind:color={theme.tertiary}>起始目录</Text>
-          <Text font-size="12" single-line grow basis="0" min-width="0"
-                a-bind:color={theme.fg}>{currentCwd()}</Text>
-          <Text font-size="12" font-weight="600" a-bind:color={statusColor(currentInfo())}>{statusText(currentInfo())}</Text>
-        </Row>
-        <Row gap="6" align="center">
-          <Button a-on:click={restart}>重启</Button>
-          <Button a-on:click={interrupt}>中断 Ctrl+C</Button>
-          <Button a-on:click={clearOutput}>清空显示</Button>
-          <Spacer />
-          <Button a-on:click={closeSession}>关闭终端</Button>
-        </Row>
+      <Column grow basis="0" min-width="0" gap="10">
+        <Column gap="7" padding="10,12" radius="10" border="1"
+                a-bind:border-color={theme.border} a-bind:background={theme.panel}>
+          <Row gap="8" align="center" min-width="0">
+            <Text font-size="12" a-bind:color={theme.tertiary}>起始目录</Text>
+            <Text font-size="12" single-line grow basis="0" min-width="0"
+                  a-bind:color={theme.fg}>{currentCwd()}</Text>
+            <Text font-size="12" font-weight="600" a-bind:color={statusColor(currentInfo())}>{statusText(currentInfo())}</Text>
+          </Row>
+          <Row gap="6" align="center">
+            <Button a-on:click={restart}>重启</Button>
+            <Button a-on:click={interrupt}>中断 Ctrl+C</Button>
+            <Button a-on:click={clearOutput}>清空显示</Button>
+            <Spacer />
+            <Button a-on:click={closeSession}>关闭终端</Button>
+          </Row>
+        </Column>
         <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>{state.error}</Text>
-        <Scroll grow min-height="0" radius="8" border="1"
+        <Scroll grow min-height="0" radius="10" border="1"
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Column padding="10,12" gap="0">
             <Text a-if={state.current === 0} font-size="12" a-bind:color={theme.tertiary}>还没有 PTY 会话，点击「新建会话」。</Text>
@@ -325,7 +342,7 @@ export const template = (
         </Scroll>
         <Row gap="8" align="center" padding="8,0,0,0">
           <TextInput a-model={state.draft} grow placeholder="输入命令，按 Enter 发送" a-on:submit={send} />
-          <Button a-on:click={send}>发送</Button>
+          <PrimaryButton a-on:click={send}>发送</PrimaryButton>
         </Row>
       </Column>
     </Row>

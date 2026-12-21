@@ -687,10 +687,16 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
 - **内置 PTY 控制台插件**：`pty-console`（`kind:"ts"` 全栈，`ui` 槽位 **`window.main`**
   独立原生窗口）从插件托盘打开独立窗口；一个窗口可管理多个并行 PTY 标签，各按整数 id
   独立读写/退出，默认新会话 cwd 是当前活动会话绑定机器人的有效工作区。
-  能力 `host.terminal.open` / `.list` / `.snapshot` / `.read` / `.write` / `.resize` /
-  `.close` / `.clear`。`plugin.ts` 提供 `pty_open` / `pty_list` / `pty_write` /
-  `pty_read` / `pty_resize` / `pty_close` 六个 agent 工具，经桌面 `terminal` 扩展按 id
-  访问同一批会话。窗口关闭不清会话，重新打开可回放；停用插件或退出宿主才回收全部。
+  实际会话托管在**独立进程 `ada_pty.exe`**（进程 ID `pty`）：stdin/stdout 走项目同一
+  `control-rpc/wire` RPC，`ada_chat` 的 `terminalClient` 按需启动并按 `host.pty.*`
+  暴露能力（`host.terminal.*` 保留兼容别名）。`plugin.ts` 提供 `pty_open` / `pty_list` /
+  `pty_write` / `pty_read` / `pty_resize` / `pty_close` 六个 agent 工具，经桌面
+  `host.pty` 扩展按 id 访问同一批会话。窗口关闭不清会话，重新打开可回放；停用插件或
+  退出宿主才回收全部。详见 [docs/pty-console.md](docs/pty-console.md)。
+- **内置进程管理插件**：`process-manager`（`kind:"ui"`，`page.main`，能力
+  `host.processes.list` / `host.processes.stop`）从插件托盘进入「进程管理」整页：列出
+  ada_chat 自己管理的宿主、各工作区 Agent 进程、独立 `ada_pty` 服务及各 PTY shell
+  的 PID/状态/工作区，可二次确认结束可管理进程；不扫描系统其它进程。
   详见 [docs/pty-console.md](docs/pty-console.md)，清单与组件在
   `ada_go/plugins/ui/pty-console/`。
 - **机器人右键菜单点位**：`bot.menu`。插件在 `ui.slots` 里写
@@ -713,8 +719,9 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、
   `host.usage.get`、`host.review.get`、`host.watch.get`、`host.mcp.get`、`host.mcp.save`、
    `host.mcp.test`、`host.bus.list`、`host.bus.publish`、
-   `host.bus.subscribe`、`host.bus.unsubscribe`、`host.bus.poll`、`host.terminal.open`、
-   `host.terminal.write`、`host.terminal.resize`、`host.terminal.close`；
+   `host.bus.subscribe`、`host.bus.unsubscribe`、`host.bus.poll`、`host.pty.open` /
+   `.list` / `.snapshot` / `.read` / `.write` / `.resize` / `.close` / `.clear`
+   （旧 `host.terminal.*` 为兼容别名）、`host.processes.list` / `.stop`；
   声明了未暴露的服务会拒绝装载。
 - **主题**：宿主下发 Lobe token，组件里用 `ctx.theme()` / `theme.fg` 读取。
 - **边界**：插件与桌面同进程、完全可信；签名只保证产物没被换，不是能力沙箱（见 `docs/plugins.md`）。

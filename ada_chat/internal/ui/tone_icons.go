@@ -41,6 +41,7 @@ var pluginGlyphs = map[string]*mui.SVG{
 	"mcp-client":       lucide.Plug(),
 	"session-stats":    lucide.ChartColumn(),
 	"pty-console":      lucide.Terminal(),
+	"process-manager":  lucide.Cpu(),
 }
 
 // pluginGlyph 返回插件的展示图标;大小写/前缀差异统一归一。

@@ -27,16 +27,16 @@
       }
     ],
     "capabilities": [
-      "host.terminal.open",
-      "host.terminal.list",
-      "host.terminal.snapshot",
-      "host.terminal.read",
-      "host.terminal.write",
-      "host.terminal.resize",
-      "host.terminal.close",
-      "host.terminal.clear"
+      "host.pty.open",
+      "host.pty.list",
+      "host.pty.snapshot",
+      "host.pty.read",
+      "host.pty.write",
+      "host.pty.resize",
+      "host.pty.close",
+      "host.pty.clear"
     ],
-    "digest": "sha256:34839580637b35fd5b4829823330ae76cec0f69e64643a61fc18fb2ec24b0e34"
+    "digest": "sha256:ee1200138bca14c753923325da3929b9a315eda0e36785f12d0e98c908c74c19"
   },
   "skills": [
     {

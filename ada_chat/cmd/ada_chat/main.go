@@ -97,6 +97,11 @@ func main() {
 	} else {
 		view.SetPlugins(host)
 		view.SetOpenPluginWindow(desk.openPluginWindow)
+		host.UseTerminalProcess(terminalProcessExecutable())
+		host.SetProcessHooks(
+			func() []plugins.ProcessInfo { return listManagedProcesses(supervisor, host) },
+			func(id string) error { return stopManagedProcess(supervisor, host, id) },
+		)
 		if supervisor != nil {
 			supervisor.SetTerminalHost(host)
 		}

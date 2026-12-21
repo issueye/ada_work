@@ -150,7 +150,7 @@ func clickAccessContaining(t *testing.T, tt *mui.Tester, want string) {
 	t.Fatalf("找不到名称含 %q 的可访问元素: %+v", want, tt.AccessAll())
 }
 
-// TestPTYConsoleRunsCommand 守住界面输入走 host.terminal.write 并回显到当前标签。
+// TestPTYConsoleRunsCommand 守住界面输入走 host.pty.write 并回显到当前标签。
 func TestPTYConsoleRunsCommand(t *testing.T) {
 	ws := t.TempDir()
 	if err := os.WriteFile(filepath.Join(ws, "marker.txt"), []byte("pty-console-marker-2068\n"), 0o644); err != nil {

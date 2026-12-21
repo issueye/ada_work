@@ -119,9 +119,10 @@ try {
             throw "-IncludeChat 需要同仓库的桌面宿主: $chatRoot"
         }
         $chatExe = Join-Path $binDir $chatName
+        $ptyExe = Join-Path $binDir ("ada_pty" + $ext)
         if ($SkipBuild) {
-            if (-not (Test-Path $chatExe)) {
-                throw "-SkipBuild 且 -IncludeChat 要求已有 $chatExe"
+            if (-not (Test-Path $chatExe) -or -not (Test-Path $ptyExe)) {
+                throw "-SkipBuild 且 -IncludeChat 要求已有 $chatExe 与 $ptyExe"
             }
         } else {
             # 与 ada_chat/build.bat 同一组发布参数:GUI 子系统只在 Windows 目标成立,
@@ -132,6 +133,11 @@ try {
                 "-s -w -H=windowsgui -X github.com/egoist/mygo.production=1 $chatVersionLd"
             } else {
                 "-s -w -X github.com/egoist/mygo.production=1 $chatVersionLd"
+            }
+            $ptyLd = if ($goosValue -eq "windows") {
+                "-s -w -H=windowsgui -X github.com/egoist/mygo.production=1"
+            } else {
+                "-s -w -X github.com/egoist/mygo.production=1"
             }
             Write-Host "build ada_chat -> $chatExe ($goosValue/$goarchValue)"
             Push-Location $chatRoot
@@ -146,6 +152,12 @@ try {
                 if ($LASTEXITCODE -ne 0) {
                     throw "编译 ada_chat 失败(exit $LASTEXITCODE)"
                 }
+                # PTY 会话管理不再是桌面进程内的一部分：独立 ada_pty 程序用
+                # stdin/stdout 的项目 RPC 协议服务，随 bin/ 一起发布。
+                & go build -trimpath -tags mygo_noinspector -ldflags $ptyLd -o $ptyExe ./cmd/ada_pty
+                if ($LASTEXITCODE -ne 0) {
+                    throw "编译 ada_pty 失败(exit $LASTEXITCODE)"
+                }
             } finally {
                 $env:GOOS = $oldChatGOOS
                 $env:GOARCH = $oldChatGOARCH
@@ -154,6 +166,8 @@ try {
             }
             $size = (Get-Item $chatExe).Length
             Write-Host ("  产物 {0:N2} MB" -f ($size / 1MB))
+            $ptySize = (Get-Item $ptyExe).Length
+            Write-Host ("  ada_pty 产物 {0:N2} MB -> {1}" -f ($ptySize / 1MB), $ptyExe)
         }
     }
 
