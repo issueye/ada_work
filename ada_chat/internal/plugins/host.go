@@ -263,6 +263,9 @@ type Host struct {
 	// 挂载在 JS 运行时上异步完成,UI 线程只读已经就绪的树。
 	msgMu    sync.Mutex
 	msgSlots map[string]*msgSlotEntry
+
+	// term 是桌面侧 PTY 控制台（pty-console 插件）的进程与会话状态。
+	term *terminalManager
 }
 
 // New 创建插件宿主(尚不装载插件)。dispatch 是宿主用来把改动送回 UI 线程的函数。
@@ -293,6 +296,9 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
 	}
 	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa, loaded: map[string]string{}}
+	h.term = newTerminalManager(func(ev TerminalEvent) {
+		_ = aa.EmitTo(terminalPluginID, terminalEvent, ev)
+	})
 	// UI 插件订阅的实时通知：只发订阅 id 与队列深度，正文由插件 poll 取走，
 	// 插件没装载/已卸载时 EmitTo 会报错，消息仍留在队列里等下次订阅。
 	a.SetBusUIHook(func(pluginID, subID string, queue int) {
@@ -335,6 +341,9 @@ func (h *Host) Stop() {
 	if h.app != nil {
 		h.app.SetBusUIHook(nil)
 		h.app.BusRemoveAllPluginSubs()
+	}
+	if h.term != nil {
+		h.term.close()
 	}
 	_ = h.adat.Stop()
 }
@@ -566,6 +575,9 @@ func (h *Host) Unload(id string) error {
 	if h.app != nil {
 		h.app.BusRemovePlugin(id)
 	}
+	if id == terminalPluginID && h.term != nil {
+		h.term.close()
+	}
 	// 消息级实例的 ID 随插件卸载作废;缓存也要一并丢掉,重新启用时才会按同一条
 	// 消息重新挂载(否则 props 没变,会被当成「已经挂着」而一直不显示)。
 	h.forgetPluginMessageSlots(id)
@@ -611,8 +623,9 @@ func (h *Host) SetEnabled(id string, enabled bool) error {
 
 // EventOpen 是宿主 → 插件的「打开你自己」事件:用户在插件面板里点了它的图标。
 //
-// 有 page.main / drawer.right 的插件由宿主直接开槽位,不需要这个事件;
-// 面板自绘在 dialog.layer 上的插件(没有 page/drawer)只能靠它收指令。
+// page.main / drawer.right 的插件由宿主直接开槽位;每次从托盘进入还会收到这个
+// 事件,已挂载的组件据此刷新数据或重连（例如 drawer.right 的 PTY 控制台）。
+// 面板自绘在 dialog.layer 上的插件(没有 page/drawer)也靠它收指令。
 const EventOpen = "open"
 
 // busPanelID 是消息总线诊断面板的插件 id。它只画在 dialog.layer 上，
@@ -873,6 +886,10 @@ func (h *Host) exposeServices() {
 	})
 	h.exposeAsk()
 	h.exposeSchedule()
+	_ = h.adat.ExposeHost("host", "terminal.open", h.terminalOpen)
+	_ = h.adat.ExposeHost("host", "terminal.write", h.terminalWrite)
+	_ = h.adat.ExposeHost("host", "terminal.resize", h.terminalResize)
+	_ = h.adat.ExposeHost("host", "terminal.close", h.terminalClose)
 }
 
 // busPublish 是 host.bus.publish 的实现：UI 插件只能发布 topic/* 公共主题。
@@ -1014,7 +1031,13 @@ func (h *Host) OpenPage(pluginID string) bool {
 
 // OpenDrawer 让某个插件占住右侧抽屉(drawer.right);语义同 OpenPage。
 func (h *Host) OpenDrawer(pluginID string) bool {
-	return h.setSlotOwner(EventDrawerOpen, pluginID)
+	if !h.setSlotOwner(EventDrawerOpen, pluginID) {
+		return false
+	}
+	// 抽屉组件只在首次绘制时 setup;关掉再点托盘时组件还活着，需要一次 open
+	// 才能重新连接资源（PTY 在关抽屉时已结束）。
+	_ = h.adat.EmitTo(pluginID, EventOpen, nil)
+	return true
 }
 
 // setSlotOwner 处理插件对 page/drawer 的占用请求,并请求一帧重绘。
@@ -1052,6 +1075,9 @@ func (h *Host) setSlotOwner(event, pluginID string) bool {
 			return false
 		}
 		slot.Store(nil)
+		if pluginID == terminalPluginID && h.term != nil {
+			h.term.close()
+		}
 	}
 	log.Printf("[plugin:%s] %s %s", pluginID, label, map[bool]string{true: "打开", false: "关闭"}[open])
 	if h.dispatch != nil {
@@ -1110,6 +1136,9 @@ func (h *Host) CloseDrawer() {
 		return
 	}
 	h.drawerOwner.Store(nil)
+	if owner == terminalPluginID && h.term != nil {
+		h.term.close()
+	}
 	_ = h.adat.EmitTo(owner, EventDrawerClose, nil)
 	if h.dispatch != nil {
 		h.dispatch(func() {})

@@ -112,7 +112,9 @@ func (u *UI) pluginDrawer(c *mui.Context) {
 		panel.Children(func() {
 			mui.Row(c).Height(36).Shrink(0).Padding(0, space10).Gap(spaceMD).
 				AlignItems(mui.Center).Children(func() {
-				kit.Text(c, owner, display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+				title, icon := u.pluginPageIdentity(owner)
+				mui.Icon(c, icon).FontSize(14).TextColor(tk.TextSecondary)
+				kit.Text(c, title, display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
 				mui.Row(c).Grow(1).Basis(0).Children(func() {})
 				if kit.ActionIcon(c, lucide.X(), small("关闭插件抽屉")).Clicked() {
 					u.Plugins.CloseDrawer()

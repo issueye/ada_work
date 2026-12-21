@@ -40,6 +40,7 @@ var pluginGlyphs = map[string]*mui.SVG{
 	"ask-helper":       lucide.MessageCircleQuestion(),
 	"mcp-client":       lucide.Plug(),
 	"session-stats":    lucide.ChartColumn(),
+	"pty-console":      lucide.Terminal(),
 }
 
 // pluginGlyph 返回插件的展示图标;大小写/前缀差异统一归一。

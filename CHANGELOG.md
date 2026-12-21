@@ -7,6 +7,22 @@
 
 ## 未发布
 
+### 新增：PTY 控制台插件（右侧抽屉，默认进入工作区）
+
+- 新增 `ada_go/plugins/ui/pty-console/` 纯 UI 插件，挂 `drawer.right`，从左侧「插件」面板
+  打开右侧抽屉；内置列表/分类/图标同步登记，清单带 README 与 UI 摘要。
+- 宿主 `ada_chat/internal/plugins/terminal.go` 用 `github.com/aymanbagabas/go-pty v0.2.3`
+  在 Windows 走真实 ConPTY + PowerShell，其它平台走系统 `$SHELL`；默认 cwd 取当前会话
+  绑定机器人的有效工作区（`Resolved`），同目录复用；切换会话/重启/关闭抽屉时回收旧进程。
+- 新增宿主能力 `host.terminal.open/write/resize/close` 与插件事件 `terminal`；输出清理
+  ANSI 控制序列并保留尾部，界面提供命令输入、重启、中断 Ctrl+C、清空显示和关闭。
+  `Host.OpenDrawer` 每次从托盘打开会发 `open` 事件，已挂载组件据此重连 PTY；
+  `CloseDrawer`/停用/卸载插件/退出宿主都会结束 PTY。
+- 测试：真实 PTY `terminal_test.go`（写入回显、同目录复用、不同 cwd 重启、当前会话 Resolved），
+  界面端到端 `pty_console_test.go`（右侧抽屉、起始目录、关后重开、切换会话跟随工作区、
+  `type marker.txt` 读回）；状态浮窗测试的异步启动等待顺手稳定（`settleOverlay`）。
+  依赖引入的理由与替代方案见 ADR 0033。
+
 ### 优化：README.md 与 SKILL.md 支持视图查看和源码查看切换
 
 - 能力抽屉的插件 README.md 与技能 SKILL.md 正文默认用本地 Markdown 渲染为视图；

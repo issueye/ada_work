@@ -1,0 +1,34 @@
+{
+  "id": "pty-console",
+  "name": "PTY 控制台",
+  "version": "0.1.0",
+  "kind": "ui",
+  "description": "在当前机器人的工作区里打开交互式 PTY 控制台",
+  "inject": {},
+  "caps": [
+    "ui"
+  ],
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "PtyConsole",
+    "components": [
+      "PtyConsole"
+    ],
+    "slots": [
+      {
+        "slot": "drawer.right",
+        "component": "PtyConsole",
+        "order": 30,
+        "title": "PTY 控制台"
+      }
+    ],
+    "capabilities": [
+      "host.terminal.open",
+      "host.terminal.write",
+      "host.terminal.resize",
+      "host.terminal.close"
+    ],
+    "digest": "sha256:9dc4e09474063e2d57273c28e9ead231162d1a2b8d973373e3b2213c0f0a5e2d"
+  }
+}

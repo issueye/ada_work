@@ -38,7 +38,7 @@ func waitText(t *testing.T, tt *mui.Tester, want string) {
 		tt.Frame()
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("等待文本 %q 超时", want)
+	t.Fatalf("等待文本 %q 超时: %v", want, tt.Texts())
 }
 
 func waitNoText(t *testing.T, tt *mui.Tester, want string) {

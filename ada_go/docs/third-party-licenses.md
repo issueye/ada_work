@@ -46,5 +46,6 @@ SOFTWARE.
 | `golang.org/x/sys` | Win32 系统调用(`NewLazySystemDLL` 等) | BSD-3-Clause |
 | `github.com/evanw/esbuild` | TS 插件编译(间接依赖) | MIT |
 | `github.com/MoeForge/moejs` | TS 插件运行时 | 见上游仓库 |
+| `github.com/aymanbagabas/go-pty` | PTY 控制台:Windows ConPTY / Unix PTY(仅 ada_chat;见 ADR 0033) | MIT |
 
 > 本页只列与**新增能力**直接相关的第三方代码;完整的依赖清单以 `go.mod` / `go.sum` 为准。

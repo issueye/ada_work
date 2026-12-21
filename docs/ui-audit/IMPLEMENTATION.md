@@ -638,3 +638,17 @@ cd ada_t;    go test ./...
 ![README.md 源码查看](images/caps-plugin-detail-readme-source.png)
 ![SKILL.md 视图查看](images/caps-skill-detail.png)
 ![SKILL.md 源码查看](images/caps-skill-detail-source.png)
+
+## 24. 追加（2026-12-21）：PTY 控制台插件与右侧抽屉
+
+- 新增 `ada_go/plugins/ui/pty-console/`（`kind:"ui"`，槽位 `drawer.right`），从左侧插件
+  托盘点「PTY 控制台」打开右侧抽屉。抽屉页头改用插件友好名称与终端图标。
+- 宿主 `host.terminal.open/write/resize/close` 驱动真实 PTY（Windows ConPTY），默认 cwd
+  取当前会话绑定机器人的 `EffectiveWorkspace`（`Resolved`）；切换会话自动跟随工作区。
+- 抽屉显示「起始目录」、运行状态、重启/中断 Ctrl+C/清空显示/关闭、文本控制台输出与
+  单行命令输入；关闭抽屉/停用插件/退出宿主会结束 shell。输出清理 ANSI 控制序列。
+- `terminal_test.go` 用真实 PTY 验证写入回显与切换 cwd；`pty_console_test.go` 走完托盘
+  打开、右侧抽屉、默认目录、关闭重开和 `type marker.txt` 读回。
+
+![PTY 控制台 · 默认在当前会话工作区启动](images/pty-console.png)
+![PTY 控制台 · 输入命令并读回输出](images/pty-console-output.png)

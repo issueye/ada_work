@@ -58,8 +58,9 @@ func pluginCategoryOf(id string) pluginCategory {
 		"mcp-client": // MCP 服务器管理
 		return pluginCategoryAutomation
 	case "session-stats", // 上下文/缓存用量
-		"bus-panel",  // 消息总线诊断
-		"bus-helper": // 总线助手
+		"bus-panel",   // 消息总线诊断
+		"bus-helper",  // 总线助手
+		"pty-console": // PTY 控制台
 		return pluginCategoryDiagnostics
 	default:
 		return pluginCategoryOther

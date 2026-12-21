@@ -152,6 +152,7 @@
 | [adr/0030](docs/adr/0030-mygo-upgrade-tray.md) | ADR(**已暂缓**):mygo 0.10.0 → 0.11.1 换取托盘 —— 实测编译通过但「编辑对话框下拉首击无效」,三条绕过均失败(复议 2027-03-31) |
 | [adr/0031](docs/adr/0031-fs-local-read-roots.md) | ADR:fs-local 增加只读绝对路径白名单(技能四作用域),预算 880 → 950(复议 2027-06-30) |
 | [adr/0032](docs/adr/0032-fs-local-write-roots.md) | ADR:fs-local 增加可写绝对路径白名单(技能写入不再走虚拟根),预算 950 → 1000(复议 2027-06-30) |
+| [adr/0033](docs/adr/0033-pty-console-go-pty.md) | ADR:PTY 控制台在 ada_chat 引入 go-pty v0.2.3(Windows ConPTY / Unix PTY),复议 2027-06-30 |
 | [seam-secrets.md](docs/seam-secrets.md) | M5 secret 能力:seam/secrets 与 provider/secrets-env |
 | [seam-fs.md](docs/seam-fs.md) | M5 安全第一刀:seam/fs、fs-local 实现与 fs-sandbox 策略 |
 | [workspace-plugin.md](docs/workspace-plugin.md) | 工作区:seam/workspace、workspace-local、workspace-guard、workspace-helper 与会话绑定 |

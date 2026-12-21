@@ -170,6 +170,9 @@ plugins/<id>/
 4. **组件照常渲染，但开合由宿主决定**：组件收到 `close` 事件后应清掉内部 `open` 状态。
 5. 与 `dialog.layer` 的分工：模态弹窗是「盖住一切、必须先处理」；整页/抽屉是
    「换一块区域、随时可返回」。需要用户在旁边继续对话的，用抽屉。
+6. 从插件托盘打开 `page.main` / `drawer.right` 时，宿主另发一次 `open` 事件
+   （`ctx.on('open', …)`）；已经挂载的组件可据此重连或刷新，`drawer.right` 也无需
+   依赖组件反复 setup 才恢复内容。
 
 - `ui.capabilities` 是桌面宿主服务白名单（`service.method`），**不进入** `caps`；
   `caps` 必须另写 `"ui"`，安装同意页据此展示「会往界面里放东西」。

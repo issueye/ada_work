@@ -683,6 +683,11 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   入口里登记，否则只能落到插件详情页）；展示所有订阅（owner、主题、模式、队列、丢弃、`where`/`allowSelf`）、最近消息与限额，
   提供 `topic/*` 测试发布框，以及面板自己的订阅/取消与「实时消息」区（收到 `bus.event` 通知后
   `host.bus.poll` 取正文）；清单与组件在 `ada_go/plugins/ui/bus-panel/`。
+- **内置 PTY 控制台插件**：`pty-console`（`kind:"ui"`，槽位 `drawer.right`，能力
+  `host.terminal.open` / `.write` / `.resize` / `.close`）从插件托盘打开右侧抽屉；
+  默认 cwd 是当前会话绑定机器人的有效工作区，切换会话时自动跟随新工作区。
+  详见 [docs/pty-console.md](docs/pty-console.md)，清单与组件在
+  `ada_go/plugins/ui/pty-console/`。
 - **机器人右键菜单点位**：`bot.menu`。插件在 `ui.slots` 里写
   `{ "slot": "bot.menu", "component": "X", "title": "菜单文案" }`，宿主把 `title` 追加到
   机器人右键菜单；选中后发 `ctx.on('bot.menu', ({ bot, component }) => …)`。`component`
@@ -702,8 +707,9 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
 - **宿主服务**：插件在 `ui.capabilities` 里声明后可用 `host.bots.list`、`host.sessions.list`、
   `host.sessions.current`、`host.chat.append`、`host.settings.get`、`host.todo.get`、
   `host.usage.get`、`host.review.get`、`host.watch.get`、`host.mcp.get`、`host.mcp.save`、
-  `host.mcp.test`、`host.bus.list`、`host.bus.publish`、
-  `host.bus.subscribe`、`host.bus.unsubscribe`、`host.bus.poll`；
+   `host.mcp.test`、`host.bus.list`、`host.bus.publish`、
+   `host.bus.subscribe`、`host.bus.unsubscribe`、`host.bus.poll`、`host.terminal.open`、
+   `host.terminal.write`、`host.terminal.resize`、`host.terminal.close`；
   声明了未暴露的服务会拒绝装载。
 - **主题**：宿主下发 Lobe token，组件里用 `ctx.theme()` / `theme.fg` 读取。
 - **边界**：插件与桌面同进程、完全可信；签名只保证产物没被换，不是能力沙箱（见 `docs/plugins.md`）。

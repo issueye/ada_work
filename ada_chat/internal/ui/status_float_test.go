@@ -299,6 +299,9 @@ func settleOverlay(tt *mui.Tester) {
 	for i := 0; i < 12; i++ {
 		tt.Advance(20 * time.Millisecond)
 		tt.Frame()
+		// 插件 runtime 在独立 goroutine 启动；只推虚拟时钟不保证首次装载已
+		// 完成。留几毫秒真实等待，避免前一个测试的调度把首帧拖到点击之后。
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
