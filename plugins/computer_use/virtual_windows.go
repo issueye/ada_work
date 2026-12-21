@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -43,6 +44,8 @@ type virtualDesktop struct {
 	pointerX   int
 	pointerY   int
 	pointerSet bool
+	// previewFrames 用原子计数供 status 读取，不与 opMu 锁顺序耦合。
+	previewFrames atomic.Uint64
 }
 
 func newVirtualBackend(screen seamcomputer.Screen) virtualBackend {
@@ -272,6 +275,7 @@ func (v *virtualDesktop) statusLocked(ok bool) (json.RawMessage, error) {
 		st = desktopStatus{
 			OK: ok, Mode: "virtual", Backend: "private-desktop", Isolated: true,
 			Created: v.desk != 0, DesktopName: v.name, Apps: apps, Windows: infos,
+			PreviewFrames: v.previewFrames.Load(),
 		}
 		if v.active != 0 {
 			st.ActiveHWND = v.active

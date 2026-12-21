@@ -40,7 +40,7 @@ func TestHandleRecordsHistoryAndScripts(t *testing.T) {
 // 历史/脚本列表）不得写进最近 300 条操作记录，否则真实键鼠操作会被很快挤掉。
 func TestObservationCallsDoNotPolluteHistory(t *testing.T) {
 	e := NewEngine()
-	for _, method := range []string{"computer.desktop.status", "computer.preview", "computer.history.list", "computer.script.list"} {
+	for _, method := range []string{"computer.desktop.status", "computer.displays", "computer.preview", "computer.history.list", "computer.script.list"} {
 		_, _ = e.Handle(method, json.RawMessage(`{}`))
 	}
 	raw, err := e.Handle("computer.history.list", json.RawMessage(`{"limit":300}`))

@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 变更：操作界面预览提升为 200ms 目标节拍与 2.5K 无损 PNG
+
+- 刷新频率：`ComputerUse.tsx` 的预览周期由 `1200ms` 提到 **`200ms`（5fps 目标）**，按两次抓取开始时间补足剩余间隔（截图/JS 处理耗时计入周期，较慢时完成即下一帧）；历史/脚本列表轮询降到约 1 秒。暂停/继续、关窗 `window.close` 停表与重开恢复保持不变。
+- 清晰度：`PREVIEW_EDGE` 由 `720` 提到 **`2560`**，输出格式由有损 JPEG 改为**无损 PNG**；活动窗口聚焦裁剪不变。`computer.preview` 走 `png.BestSpeed` 压缩（只减少压缩耗时、不损失像素，文件比默认压缩略大），普通 `computer.screenshot` 仍用默认压缩级别。成功预览帧数写入 `desktop.status.previewFrames` 供诊断/回归测量；`computer.displays` 也列为只读观察不写历史，避免操作台首次取显示器信息混进真实操作记录。
+- 内存预算：`ada_t` Image 解码上限由 1600 提到 **2560** 像素边（2.5K 原始像素不再被二次缩小）；位图缓存由「最多 16 张」升级为同时受 **32MiB 解码位图字节预算**约束，2560×1424 一帧约 14.6MiB、只保留最近约两帧，5Hz 连续换帧按最久未用淘汰并 `ReleasePixels`，避免高清预览累积数百 MB；同节点同 src 仍命中缓存不重复解码。
+- 验证：Windows 真机 UI 测试 `TestComputerUseConsoleWindowLivePreview` 以最大化记事本做 2560×1424 整屏高清压测，实际输出 `2560×1424` 无损 PNG（旧上限会压到约 720 长边），在每次新帧都真实解码渲染的情况下 **2.2 秒返回 10–11 帧（约 4.5–5fps，目标 200ms/帧）**；继续验证轮询不污染历史、关窗停止、重开恢复与无「图片无法显示」。`ada_t` 新增 `TestImageBitmapMemoryBudgetEvictsOldFrames`，`plugins/computer_use.TestObservationCallsDoNotPolluteHistory` 覆盖 `displays` 不记账。本条的 200ms/2560 PNG/解码边 2560/32MiB 预算参数取代下方上一条操作界面初版中的 1200ms/720 JPEG/1600/仅按 16 张计数口径。
+
 ### 新增：computer_use 独立操作界面（私有桌面实时预览/状态/记录）与 ada_t Image 控件
 
 - `ada_go/plugins/ui/computer-use` 的 `window.main` 组件升级为独立原生「computer_use 操作界面」（插件版本 0.2.0）：插件托盘打开后显示头部模式徽标/桌面名/可见窗口数/实时状态，左侧大画幅预览活动应用，右侧后端状态卡（活动窗口、虚拟指针、应用运行状态、捕获窗口/尺寸）、最近 100 条操作记录与脚本记录；保留脚本 JSON 运行、清空记录、手动刷新，新增「暂停预览/继续预览」。`interactive` 交互桌面模式只显示日志/状态，不自动截取用户真实屏幕。

@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +36,21 @@ func computerHistoryMethods(t *testing.T, h *plugins.Host) []string {
 		methods = append(methods, e.Method)
 	}
 	return methods
+}
+
+func computerPreviewFrames(t *testing.T, h *plugins.Host) uint64 {
+	t.Helper()
+	raw, err := h.ComputerInvoke("computer.desktop.status", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("读取 computer_use 预览帧计数失败: %v", err)
+	}
+	var st struct {
+		PreviewFrames uint64 `json:"previewFrames"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatalf("desktop.status 响应非法: %v raw=%s", err, raw)
+	}
+	return st.PreviewFrames
 }
 
 // TestComputerUseConsoleWindowLivePreview 守住 computer_use 的独立操作界面：
@@ -75,8 +92,9 @@ func TestComputerUseConsoleWindowLivePreview(t *testing.T) {
 		t.Fatalf("操作台应显示后端状态卡: %v", tt.Texts())
 	}
 
-	// 在私有桌面启动一个真实 GUI 应用，下一拍预览应拿到合成 JPEG 并显示为位图。
-	launch, _ := json.Marshal(map[string]any{"path": "notepad.exe", "waitMs": 8000})
+	// 在私有桌面启动一个真实 GUI 应用，下一拍预览应拿到无损 PNG 并显示为位图。
+	// maximize 让活动窗口覆盖整块屏幕，顺带压测 2560×1440 级整屏无损 PNG 的 200ms 节拍。
+	launch, _ := json.Marshal(map[string]any{"path": "notepad.exe", "waitMs": 8000, "maximize": true})
 	if raw, err := h.ComputerInvoke("computer.app.launch", launch); err != nil {
 		t.Logf("当前环境无法启动 notepad.exe，只验证空桌面状态：%v", err)
 	} else {
@@ -88,7 +106,7 @@ func TestComputerUseConsoleWindowLivePreview(t *testing.T) {
 			t.Logf("记事本未出现可见窗口，只验证空桌面状态：%s", raw)
 		} else {
 			waitUntil(t, tt, "实时预览中")
-			waitUntil(t, tt, "私有桌面合成截图")
+			waitUntil(t, tt, "私有桌面无损 PNG 合成")
 			joined := strings.Join(tt.Texts(), " ")
 			if strings.Contains(joined, "图片无法显示") {
 				t.Fatalf("操作台内联预览位图解码失败: %v", tt.Texts())
@@ -98,6 +116,52 @@ func TestComputerUseConsoleWindowLivePreview(t *testing.T) {
 			}
 			if !strings.Contains(joined, "输出 ") || !strings.Contains(joined, "原区域 ") {
 				t.Fatalf("预览元数据缺少聚焦裁剪后的尺寸: %v", tt.Texts())
+			}
+			if !strings.Contains(joined, "目标每 200ms 刷新") {
+				t.Fatalf("预览元数据应显示 200ms 目标节拍: %v", tt.Texts())
+			}
+			// 清晰度：2560 上限 + 无损 PNG。源区域长边超过旧 720 上限时，输出必须
+			// 真的高于 720（而不是换了元数据仍按 720 编码），且不超过新的 2560 上限。
+			dim := regexp.MustCompile(`输出 (\d+)×(\d+) · 原区域 (\d+)×(\d+)`).FindStringSubmatch(joined)
+			if len(dim) != 5 {
+				t.Fatalf("预览元数据缺少输出/原区域尺寸: %v", tt.Texts())
+			}
+			outW, _ := strconv.Atoi(dim[1])
+			outH, _ := strconv.Atoi(dim[2])
+			srcW, _ := strconv.Atoi(dim[3])
+			srcH, _ := strconv.Atoi(dim[4])
+			longOut := outW
+			if outH > longOut {
+				longOut = outH
+			}
+			longSrc := srcW
+			if srcH > longSrc {
+				longSrc = srcH
+			}
+			if longSrc > 720 && longOut <= 720 {
+				t.Fatalf("高清预览仍被缩到旧上限: out=%dx%d src=%dx%d", outW, outH, srcW, srcH)
+			}
+			if longOut > 2560 {
+				t.Fatalf("预览输出超过 maxEdge=2560: out=%dx%d", outW, outH)
+			}
+			t.Logf("预览尺寸: 输出 %dx%d / 原区域 %dx%d（无损 PNG）", outW, outH, srcW, srcH)
+			// 200ms 目标节拍：在真实渲染（每次新帧都要解码 PNG）的情况下统计 2.2 秒内
+			// 后端成功返回的预览帧数，应远高于旧 1200ms 节拍的约 2 帧。
+			beforeFrames := computerPreviewFrames(t, h)
+			start := time.Now()
+			for time.Since(start) < 2200*time.Millisecond {
+				tt.Advance(20 * time.Millisecond)
+				tt.Frame()
+				time.Sleep(5 * time.Millisecond)
+			}
+			elapsed := time.Since(start)
+			frames := computerPreviewFrames(t, h) - beforeFrames
+			t.Logf("高清预览实测: %d 帧 / %.2fs (%.1f fps，目标 200ms/帧=5fps)", frames, elapsed.Seconds(), float64(frames)/elapsed.Seconds())
+			if frames < 7 {
+				t.Fatalf("200ms 节拍下 2.2s 仅返回 %d 帧，刷新过慢（应接近 5fps）", frames)
+			}
+			if strings.Contains(strings.Join(tt.Texts(), " "), "图片无法显示") {
+				t.Fatalf("高清预览位图解码失败: %v", tt.Texts())
 			}
 			shot(t, tt, "computer-use-console.png")
 		}
@@ -109,7 +173,7 @@ func TestComputerUseConsoleWindowLivePreview(t *testing.T) {
 	}
 	for _, m := range methods {
 		switch m {
-		case "history.list", "script.list", "desktop.status", "preview", "screenshot":
+		case "history.list", "script.list", "desktop.status", "displays", "preview", "screenshot":
 			t.Fatalf("操作界面轮询把只读观察写进了操作历史: %v", methods)
 		}
 	}

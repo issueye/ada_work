@@ -15,10 +15,14 @@ import (
 )
 
 func solidPNGDataURL(t *testing.T, c color.RGBA) string {
+	return solidPNGDataURLSize(t, 8, 8, c)
+}
+
+func solidPNGDataURLSize(t *testing.T, w, h int, c color.RGBA) string {
 	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
-	for y := 0; y < 8; y++ {
-		for x := 0; x < 8; x++ {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
 			img.SetRGBA(x, y, c)
 		}
 	}
@@ -80,6 +84,34 @@ func TestImageBitmapCacheAndEviction(t *testing.T) {
 	in.mu.Unlock()
 	if got != maxCachedImagesPerWin {
 		t.Fatalf("位图缓存应淘汰到 %d，实际 %d", maxCachedImagesPerWin, got)
+	}
+}
+
+// TestImageBitmapMemoryBudgetEvictsOldFrames: 2560 级高清预览每帧可达十几 MB，
+// 即使帧数没到条数上限，也按解码后像素字节预算淘汰旧位图，内存不随播放时长增长。
+func TestImageBitmapMemoryBudgetEvictsOldFrames(t *testing.T) {
+	in := newWinInput()
+	for i := 0; i < 12; i++ {
+		src := solidPNGDataURLSize(t, 1280, 720, color.RGBA{R: uint8(20 + i*15), G: 90, B: 210, A: 255})
+		if _, err := in.imageBitmap("preview", src); err != nil {
+			t.Fatalf("第 %d 帧解码失败: %v", i, err)
+		}
+	}
+	in.mu.Lock()
+	var total int64
+	for _, entry := range in.images {
+		total += entry.size
+	}
+	count := len(in.images)
+	in.mu.Unlock()
+	if total > maxCachedImageBytes {
+		t.Fatalf("位图缓存应按字节预算淘汰: total=%d budget=%d", total, maxCachedImageBytes)
+	}
+	if count >= 10 {
+		t.Fatalf("12 帧 1280×720 约 44MB 应淘汰到 32MB 预算内，实际保留 %d 张", count)
+	}
+	if count == 0 {
+		t.Fatal("预算淘汰不应把当前帧也删掉")
 	}
 }
 

@@ -104,7 +104,7 @@ func Methods() []procMethod {
 	return []procMethod{
 		{"computer.displays", "列出显示器", `{}`},
 		{"computer.screenshot", "截屏（返回 base64 图片）", `{"monitor":"active","region":{"x":0,"y":0,"width":800,"height":600},"maxEdge":1568,"format":"png"}`},
-		{"computer.preview", "操作界面实时预览：仅私有虚拟桌面，返回合成 JPEG；不写入操作历史", `{"monitor":"primary","region":{"x":0,"y":0,"width":800,"height":600},"maxEdge":720,"format":"jpeg"}`},
+		{"computer.preview", "操作界面实时预览：仅私有虚拟桌面，返回无损合成图（界面默认 PNG/maxEdge 2560）；不写入操作历史", `{"monitor":"primary","region":{"x":0,"y":0,"width":800,"height":600},"maxEdge":2560,"format":"png"}`},
 		{"computer.mouse.move", "移动鼠标", `{"x":100,"y":100}`},
 		{"computer.mouse.click", "点击鼠标", `{"x":100,"y":100,"button":"left","count":1}`},
 		{"computer.mouse.scroll", "滚轮", `{"delta":120}`},
@@ -144,7 +144,7 @@ func (e *Engine) dispatch(method string, params json.RawMessage) (json.RawMessag
 		case "computer.screenshot":
 			return e.virtual.screenshot(params)
 		case "computer.preview":
-			return e.virtual.screenshot(params)
+			return e.virtual.preview(params)
 		case "computer.mouse.move":
 			return e.virtual.mouseMove(params)
 		case "computer.mouse.click":
@@ -243,7 +243,7 @@ func (e *Engine) Handle(method string, params json.RawMessage) (json.RawMessage,
 
 func isObservationMethod(method string) bool {
 	switch method {
-	case "computer.history.list", "computer.script.list", "computer.desktop.status", "computer.preview":
+	case "computer.history.list", "computer.script.list", "computer.desktop.status", "computer.displays", "computer.preview":
 		return true
 	}
 	return false

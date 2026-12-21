@@ -180,6 +180,20 @@ func vCompositeWindow(dst *image.RGBA, target image.Rectangle, w vWindow) bool {
 }
 
 func (v *virtualDesktop) screenshot(params json.RawMessage) (json.RawMessage, error) {
+	return v.screenshotWithCompression(params, png.DefaultCompression)
+}
+
+// preview 是操作界面轮询专用的预览入口：成功帧计入 previewFrames 供诊断/测试；
+// PNG 用 BestSpeed 压缩换更低编码延迟（界面预览 5Hz 时比最小体积更重要）。
+func (v *virtualDesktop) preview(params json.RawMessage) (json.RawMessage, error) {
+	out, err := v.screenshotWithCompression(params, png.BestSpeed)
+	if err == nil {
+		v.previewFrames.Add(1)
+	}
+	return out, err
+}
+
+func (v *virtualDesktop) screenshotWithCompression(params json.RawMessage, pngLevel png.CompressionLevel) (json.RawMessage, error) {
 	var in struct {
 		Monitor json.RawMessage      `json:"monitor"`
 		Region  *seamcomputer.Region `json:"region"`
@@ -252,7 +266,7 @@ func (v *virtualDesktop) screenshot(params json.RawMessage) (json.RawMessage, er
 		return nil, err
 	}
 	img := vDownscaleToFit(canvas, maxEdge)
-	encoded, mimeType, err := vEncodeImage(img, format)
+	encoded, mimeType, err := vEncodeImage(img, format, pngLevel)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +353,7 @@ func vDownscale(src *image.RGBA, dstW, dstH int) *image.RGBA {
 	return dst
 }
 
-func vEncodeImage(img *image.RGBA, format string) ([]byte, string, error) {
+func vEncodeImage(img *image.RGBA, format string, pngLevel png.CompressionLevel) ([]byte, string, error) {
 	var buf bytes.Buffer
 	var err error
 	mimeType := "image/png"
@@ -347,7 +361,8 @@ func vEncodeImage(img *image.RGBA, format string) ([]byte, string, error) {
 		mimeType = "image/jpeg"
 		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85})
 	} else {
-		err = png.Encode(&buf, img)
+		enc := png.Encoder{CompressionLevel: pngLevel}
+		err = enc.Encode(&buf, img)
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("虚拟桌面截图编码失败: %w", err)

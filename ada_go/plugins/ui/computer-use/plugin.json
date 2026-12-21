@@ -29,6 +29,6 @@
     "capabilities": [
       "host.computer.*"
     ],
-    "digest": "sha256:7b2514081b0aee416adeca5a52c312a3d5b42a8a7cdcdc55da23d92243c70040"
+    "digest": "sha256:7ed0d0298c16c74c5f5ea7d2ad2d2d55373cd4a5109bf2dc3239e4c178271bef"
   }
 }

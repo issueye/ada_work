@@ -13,16 +13,21 @@ import (
 const (
 	// 只接受内联 data URL；单帧原始字节和解码后的位图都有上限，避免插件把
 	// 任意大对象塞进每帧 widget 树把桌面宿主拖垮。预览由 computer_use 输出
-	// 小尺寸 JPEG/PNG，远低于上限。
+	// 约 2.5K 的无损 PNG，远低于压缩字节上限。
 	maxInlineImageURLLength = 12 << 20
 	maxInlineImageBytes     = 8 << 20
-	maxInlineImageSide      = 1600
-	maxCachedImagesPerWin   = 16
+	// 2.5K 预览（2560×…）保持原始像素解码；只有更大的图才缩到这个边。
+	maxInlineImageSide    = 2560
+	maxCachedImagesPerWin = 16
+	// 位图按解码后的像素字节计预算（RGBA 约 4 字节/像素）：2560×1424 一帧约
+	// 14.6MB，默认只保留最近 2 帧左右，高清预览每 200ms 换帧不会累积内存。
+	maxCachedImageBytes = 32 << 20
 )
 
 type cachedImage struct {
 	src  string
 	bmp  *ui.Bitmap
+	size int64
 	used int64
 }
 
@@ -82,14 +87,20 @@ func (w *winInput) imageBitmap(nodeID, src string) (*ui.Bitmap, error) {
 	if err != nil {
 		return nil, err
 	}
+	pw, ph := bmp.Size()
+	size := int64(pw) * int64(ph) * 4
 	var release []*ui.Bitmap
 	w.mu.Lock()
 	w.imageSeq++
 	if old := w.images[key]; old != nil {
 		release = append(release, old.bmp)
 	}
-	w.images[key] = &cachedImage{src: src, bmp: bmp, used: w.imageSeq}
-	for len(w.images) > maxCachedImagesPerWin {
+	w.images[key] = &cachedImage{src: src, bmp: bmp, size: size, used: w.imageSeq}
+	total := int64(0)
+	for _, entry := range w.images {
+		total += entry.size
+	}
+	for len(w.images) > maxCachedImagesPerWin || (total > maxCachedImageBytes && len(w.images) > 1) {
 		oldestKey, oldest := "", int64(0)
 		for k, entry := range w.images {
 			if k == key {
@@ -102,7 +113,9 @@ func (w *winInput) imageBitmap(nodeID, src string) (*ui.Bitmap, error) {
 		if oldestKey == "" {
 			break
 		}
-		release = append(release, w.images[oldestKey].bmp)
+		evicted := w.images[oldestKey]
+		release = append(release, evicted.bmp)
+		total -= evicted.size
 		delete(w.images, oldestKey)
 	}
 	w.mu.Unlock()

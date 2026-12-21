@@ -20,6 +20,9 @@ func (v *virtualUnavailable) displays(json.RawMessage) (json.RawMessage, error) 
 func (v *virtualUnavailable) screenshot(json.RawMessage) (json.RawMessage, error) {
 	return nil, errDesktopOnly
 }
+func (v *virtualUnavailable) preview(json.RawMessage) (json.RawMessage, error) {
+	return nil, errDesktopOnly
+}
 func (v *virtualUnavailable) mouseMove(json.RawMessage) (json.RawMessage, error) {
 	return nil, errDesktopOnly
 }

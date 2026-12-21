@@ -27,12 +27,12 @@
 | `app.launch` | **仅 virtual**：`{path,args?,cwd?,waitMs?,maximize?}`。把 GUI 应用启动到私有 Desktop，默认等待 `4000ms` 出现可见应用窗口并返回 `{ok,pid,launcherPid?,hwnd,title,class,desktopName,windowReady,waitedMs}`；超时未出窗口返回 `ok:true,windowReady:false`，进程非零退出报错。`waitMs=0` 只启动不等待。交互模式明确报错 |
 | `displays` | 列出显示器物理像素布局与缩放（两种模式共用；虚拟桌面不是独立显示器设备） |
 | `screenshot` | `{monitor?,region?,maxEdge?,format?}`。virtual 合成私有 Desktop 应用窗口，额外返回 `backend:"virtual"`、`capturedWindows`；interactive 截用户真实屏幕 |
-| `preview` | 操作界面专用实时预览：仅 virtual，返回聚焦活动窗口的合成 JPEG（界面传 `maxEdge:720`）；不写入操作历史，interactive 明确拒绝自动截取真实屏幕 |
+| `preview` | 操作界面专用实时预览：仅 virtual，返回聚焦活动窗口的无损 PNG（界面传 `maxEdge:2560,format:"png"`，编码用 `png.BestSpeed` 降低 5Hz 延迟）；成功帧计入 status 的 `previewFrames` 诊断计数；不写入操作历史，interactive 明确拒绝自动截取真实屏幕 |
 | `mouse.move` / `mouse.click` / `mouse.scroll` | virtual 只更新虚拟指针并向私有桌面窗口定向投递消息；interactive 才是真实鼠标 |
 | `keyboard.type` / `keyboard.key` | virtual 向私有 Desktop 活动窗口的输入控件发 `WM_CHAR`/按键消息；interactive 才是 `SendInput` |
 | `uia.list` | Windows UI Automation 控件树（名称/类型/AutomationId/类名/坐标/可用/离屏）。virtual 的助手只看见私有 Desktop；interactive 读用户桌面 |
 | `window.list` / `window.click` / `window.type` | virtual 只枚举/接受私有 Desktop 中的应用窗口及其子控件；foreign HWND 被拒绝；interactive 保留旧的真实桌面 PostMessage 行为 |
-| `script.run` / `script.list` / `history.list` / `history.clear` | 脚本顺序执行（1–100 步，沿用当前后端）与进程内操作/脚本记录。`history.list`、`script.list`、`desktop.status`、`preview` 是只读观察，不写入历史，避免轮询把真实操作挤出环形记录 |
+| `script.run` / `script.list` / `history.list` / `history.clear` | 脚本顺序执行（1–100 步，沿用当前后端）与进程内操作/脚本记录。`history.list`、`script.list`、`desktop.status`、`displays`、`preview` 是只读观察，不写入历史，避免轮询把真实操作挤出环形记录 |
 
 `hello.methods` 仍动态公布；host 侧映射为 `host.computer.*`，`ada_go` 的
 `computer-use` 插件提供对应工具并新增 `computer_desktop_status`、
@@ -46,23 +46,27 @@
 操作台用实时画面让用户看到机器人正在做什么：
 
 - **打开才轮询**：组件在插件装载时只读取历史列表，不启动定时器；宿主打开独立窗口发
-  `open` 后才每 `1200ms` 异步调用 `host.computer.desktop.status` 与
-  `host.computer.preview`。关闭独立窗口时宿主发 `window.close`（`EventWindowClose`），
+  `open` 后才按 **`200ms` 目标节拍（5Hz）**异步调用 `host.computer.desktop.status` 与
+  `host.computer.preview`；历史/脚本列表降到约 1 秒刷新。节拍按两次抓取**开始时间**计算，
+  截图/JS 处理耗时计入 200ms 周期（剩余时间才等待），机器较慢时完成即下一帧。关闭独立
+  窗口时宿主发 `window.close`（`EventWindowClose`），
   组件清除定时器、丢弃在途响应并释放最后一帧内存；重开重新开始。插件停用/卸载的
   `onUnmount` 同样清理。
 - **画面**：只对 `virtual` 且已有可见应用窗口的私有 Desktop 抓预览；`interactive`
   模式只显示操作记录，绝不自动截取用户真实屏幕。界面按状态里的活动窗口矩形选所在
-  显示器，取窗口并外扩 `24px` 并裁剪到显示器内作为 `region`，以 `maxEdge=720` JPEG
-  返回，小图聚焦活动应用而不是把整块 2K/4K 桌面缩成看不清的小窗；
-  `data:image/jpeg;base64,…` 交给 `ada_t` 新增的原生 `<Image>` 控件按比例 contain 显示。
+  显示器，取窗口并外扩 `24px` 并裁剪到显示器内作为 `region`，以 **`maxEdge=2560` 无损 PNG**
+  返回（多数 1080p/2K 桌面活动窗口保持原生像素；4K 仅等比缩到长边 2560，仍远高于
+  显示面板的约千像素宽度）；`png.BestSpeed` 让整屏 `2560×1424` 编码更快，只牺牲压缩率
+  不损失像素。`data:image/png;base64,…` 交给 `ada_t` 原生 `<Image>` 控件按比例 contain 显示。
 - **状态卡**：模式徽标（virtual/interactive）、`desktopName`、是否输入隔离、可见窗口数、
   活动窗口标题、虚拟指针坐标、应用标题/运行状态、预览输出尺寸/原始区域/捕获窗口数。
 - **操作记录/脚本**：保留最近 100 条操作记录与脚本记录、脚本输入执行、清空记录；新增
   「刷新」「暂停预览/继续预览」；暂停/继续只影响界面预览，不影响后台任务运行。
   轮询的状态/预览/列表调用不写入历史，记录里只会看到真正的 `app.launch`、键鼠、脚本等操作。
 - **控件能力**：`ada_t` 受限 TSX 新增 `Image` 原生控件（只接受白名单图片 MIME 的 base64
-  `data:` URL，拒绝文件/网络 URL；单图原始字节 ≤8MiB、解码边 ≤1600；渲染线程按窗口缓存
-  最近 16 张位图，预览换帧淘汰旧位图并 `ReleasePixels`）。
+  `data:` URL，拒绝文件/网络 URL；单图原始字节 ≤8MiB、解码边 ≤2560；渲染线程按窗口缓存
+  最近 16 张且**解码位图总字节 ≤32MiB**，2560×1424 一帧约 14.6MB、只保留最近约 2 帧，
+  预览换帧按字节预算淘汰旧位图并 `ReleasePixels`，5Hz 连续播放内存不增长）。
 
 ## 私有 Desktop 后端怎么工作
 
@@ -127,9 +131,10 @@
   数百毫秒，超时 25 秒；管理员权限应用受 UIPI 影响时 UIA 可能只读或操作失败。
 - **操作记录/脚本记录只在 worker 进程内**（最近 300 条/100 条），重启清空；虚拟桌面
   应用随 worker 退出/`reset` 终止，不做跨进程持久化。
-- **操作台预览不是实时视频流**：默认约 1.2 秒采样一帧合成的活动窗口截图；极小/快速消失
-  的菜单或动画帧可能没被采样到，以操作记录和最终状态为准。预览轮询只通过独立窗口
-  异步调用，不阻塞模型工具；关闭窗口后停止。
+- **操作台预览不是视频流编码**：目标是每 `200ms` 抓取并显示一帧无损合成图（5fps），
+  实际节拍受当前截图/编码/界面渲染速度限制；更高速动画可能丢帧。极小/快速消失的菜单或
+  动画帧可能没被采样到，以操作记录和最终状态为准。预览轮询只通过独立窗口异步调用，
+  不阻塞模型工具；关闭窗口后停止。
 
 ## 验证
 
@@ -155,7 +160,10 @@ Enter 换行、修饰键组合明确报错、虚拟指针对齐、Button 点击
 
 `ada_chat/internal/ui` 的 `TestComputerUseConsoleWindowLivePreview`（Windows）构建真实
 `computer_use.exe`，从插件宿主打开独立窗口、在私有桌面启动记事本、等待
-`实时预览中`/`私有桌面合成截图` 并确认没有位图解码失败，验证轮询不写入操作历史、
-宿主 `window.close` 后停止、重开恢复。`ada_t` 的 `TestImageWidgetRenders` /
-`TestImageBitmapCacheAndEviction` / `TestDecodeInlineImageGuards` 与
+`实时预览中`/`私有桌面无损 PNG 合成` 并确认没有位图解码失败，校验输出分辨率不再被旧
+720 上限压缩；以最大化记事本做 2560×1424 整屏压测，在每次新帧都实际解码渲染的情况下
+2.2 秒返回 10–11 帧（约 4.5–5fps，目标 200ms/帧），并验证轮询不写入操作历史、宿主
+`window.close` 后停止、重开恢复。`ada_t` 的 `TestImageWidgetRenders` /
+`TestImageBitmapCacheAndEviction` / `TestImageBitmapMemoryBudgetEvictsOldFrames` /
+`TestDecodeInlineImageGuards` 与
 `templatec.TestImage` 覆盖 Image 控件像素渲染、缓存淘汰、输入拒绝和模板白名单。

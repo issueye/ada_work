@@ -45,6 +45,8 @@ type desktopStatus struct {
 	Pointer     *virtualPointerInfo `json:"pointer,omitempty"`
 	Apps        []virtualAppInfo    `json:"apps"`
 	Windows     []windowInfo        `json:"windows,omitempty"`
+	// PreviewFrames 是操作界面 computer.preview 已成功返回的帧数（仅诊断/测试用）。
+	PreviewFrames uint64 `json:"previewFrames,omitempty"`
 }
 
 // launchResult 是 computer.app.launch 的响应。
@@ -69,6 +71,7 @@ type launchResult struct {
 type virtualBackend interface {
 	displays(json.RawMessage) (json.RawMessage, error)
 	screenshot(json.RawMessage) (json.RawMessage, error)
+	preview(json.RawMessage) (json.RawMessage, error)
 	mouseMove(json.RawMessage) (json.RawMessage, error)
 	mouseClick(json.RawMessage) (json.RawMessage, error)
 	mouseScroll(json.RawMessage) (json.RawMessage, error)

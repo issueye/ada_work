@@ -1,7 +1,7 @@
 import { reactive, onUnmount } from 'ada:surface'
 
-const PREVIEW_INTERVAL = 1200
-const PREVIEW_EDGE = 720
+const PREVIEW_INTERVAL = 200
+const PREVIEW_EDGE = 2560
 
 export default {
   name: 'ComputerUse',
@@ -37,6 +37,7 @@ export default {
     let timer = null
     let busy = false
     let monitors = []
+    let lastListsAt = 0
 
     function errorText(e) {
       if (e && typeof e === 'object' && typeof e.message === 'string') return e.message
@@ -55,6 +56,7 @@ export default {
         state.listsError = errorText(e)
         state.loaded = true
       }
+      lastListsAt = Date.now()
     }
 
     function clearDesktopState() {
@@ -164,7 +166,7 @@ export default {
           if (my !== session || !alive) return
           if (Array.isArray(ds)) monitors = ds
         }
-        const req = { monitor: 'active', maxEdge: PREVIEW_EDGE, format: 'jpeg' }
+        const req = { monitor: 'active', maxEdge: PREVIEW_EDGE, format: 'png' }
         const focus = previewRegionForActiveWindow()
         if (focus) {
           req.monitor = focus.monitor
@@ -178,11 +180,11 @@ export default {
           state.previewMeta = ''
           return
         }
-        state.preview = 'data:' + String(shot.mimeType || 'image/jpeg') + ';base64,' + String(shot.imageBase64)
+        state.preview = 'data:' + String(shot.mimeType || 'image/png') + ';base64,' + String(shot.imageBase64)
         state.previewError = ''
-        state.previewMeta = '私有桌面合成截图 · 输出 ' + String(shot.imageWidth || 0) + '×' + String(shot.imageHeight || 0) +
+        state.previewMeta = '私有桌面无损 PNG 合成 · 输出 ' + String(shot.imageWidth || 0) + '×' + String(shot.imageHeight || 0) +
           ' · 原区域 ' + String(shot.sourceWidth || 0) + '×' + String(shot.sourceHeight || 0) +
-          ' · 捕获窗口 ' + String(shot.capturedWindows || 0) + ' · 每 ' + String(PREVIEW_INTERVAL) + 'ms 刷新'
+          ' · 捕获窗口 ' + String(shot.capturedWindows || 0) + ' · 目标每 ' + String(PREVIEW_INTERVAL) + 'ms 刷新'
       } catch (e) {
         if (my !== session || !alive) return
         state.preview = ''
@@ -193,15 +195,21 @@ export default {
 
     async function refreshCycle(my) {
       if (my !== session || !alive || busy) return
+      const startedAt = Date.now()
       busy = true
       try {
-        reloadLists()
+        // 列表/脚本记录不需要 5Hz，降到约 1 秒一次；状态与预览才按 200ms 目标节拍。
+        if (startedAt - lastListsAt >= 1000) reloadLists()
         await refreshPreview(my)
       } finally {
+        const elapsed = Date.now() - startedAt
         if (my === session) busy = false
         if (my === session && alive && state.autoRefresh) {
           if (timer !== null) clearTimeout(timer)
-          timer = setTimeout(function () { refreshCycle(my) }, PREVIEW_INTERVAL)
+          // 按「两次抓取开始时间」的 200ms 节拍补足剩余时间；截图/解码本身耗时
+          // 已计入周期，不把间隔叠在耗时之后。机器较慢时最快完成即立刻下一帧。
+          const wait = Math.max(0, PREVIEW_INTERVAL - elapsed)
+          timer = setTimeout(function () { refreshCycle(my) }, wait)
         }
       }
     }
