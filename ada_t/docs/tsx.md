@@ -68,7 +68,7 @@ export const i18n = {
 
 ### 2.1 元素与文本
 
-- 标签词表仍是 `templatec.nativeTags`：`Column`/`Row`/`Scroll`/`Split`/`Popover`/`Modal`、`Text`/`Icon`、
+- 标签词表仍是 `templatec.nativeTags`：`Column`/`Row`/`Scroll`/`Split`/`Popover`/`Modal`、`Text`/`Icon`/`Image`、
   `Button`/`PrimaryButton`、`TextInput`/`NumberInput`/`Slider`/`Stepper`/`Switch`/`Checkbox`/
   `Segmented`/`Tabs`/`Table`/`Rating`/`AlertDialog`/`Progress`/`Spacer`/`Divider`。大写且不在词表中的标签
   是包内组件（须在 default 的 `components` 注册，导入路径可用 `./Child`，解析到 `Child.tsx.js`）。

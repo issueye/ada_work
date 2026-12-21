@@ -104,6 +104,7 @@ func Methods() []procMethod {
 	return []procMethod{
 		{"computer.displays", "列出显示器", `{}`},
 		{"computer.screenshot", "截屏（返回 base64 图片）", `{"monitor":"active","region":{"x":0,"y":0,"width":800,"height":600},"maxEdge":1568,"format":"png"}`},
+		{"computer.preview", "操作界面实时预览：仅私有虚拟桌面，返回合成 JPEG；不写入操作历史", `{"monitor":"primary","region":{"x":0,"y":0,"width":800,"height":600},"maxEdge":720,"format":"jpeg"}`},
 		{"computer.mouse.move", "移动鼠标", `{"x":100,"y":100}`},
 		{"computer.mouse.click", "点击鼠标", `{"x":100,"y":100,"button":"left","count":1}`},
 		{"computer.mouse.scroll", "滚轮", `{"delta":120}`},
@@ -142,6 +143,8 @@ func (e *Engine) dispatch(method string, params json.RawMessage) (json.RawMessag
 			return e.virtual.displays(params)
 		case "computer.screenshot":
 			return e.virtual.screenshot(params)
+		case "computer.preview":
+			return e.virtual.screenshot(params)
 		case "computer.mouse.move":
 			return e.virtual.mouseMove(params)
 		case "computer.mouse.click":
@@ -171,6 +174,8 @@ func (e *Engine) dispatch(method string, params json.RawMessage) (json.RawMessag
 	switch method {
 	case "computer.desktop.status":
 		return json.Marshal(desktopStatus{Mode: "interactive", Backend: "user-desktop", Apps: []virtualAppInfo{}})
+	case "computer.preview":
+		return nil, fmt.Errorf("computer_use: computer.preview 仅用于私有虚拟桌面；交互模式不会自动截取用户真实屏幕")
 	case "computer.desktop.reset":
 		return nil, fmt.Errorf("computer_use: 当前是交互桌面模式，没有私有 Desktop 可重置")
 	case "computer.app.launch":
@@ -217,6 +222,11 @@ func (e *Engine) dispatch(method string, params json.RawMessage) (json.RawMessag
 func (e *Engine) Handle(method string, params json.RawMessage) (json.RawMessage, error) {
 	start := time.Now()
 	out, err := e.dispatch(method, params)
+	// 操作界面每秒轮询状态/预览与列表；这些观察类方法若也写入环形历史，会很快把
+	// 真正的鼠标/键盘/启动操作挤出最近 300 条，因此只执行不记账。
+	if isObservationMethod(method) {
+		return out, err
+	}
 	entry := HistoryEntry{Time: time.Now().Format("2006-01-02 15:04:05"), Method: strings.TrimPrefix(method, "computer."),
 		Input: summarizeInput(method, params), OK: err == nil, DurationMs: time.Since(start).Milliseconds()}
 	if err != nil {
@@ -229,6 +239,14 @@ func (e *Engine) Handle(method string, params json.RawMessage) (json.RawMessage,
 	}
 	e.mu.Unlock()
 	return out, err
+}
+
+func isObservationMethod(method string) bool {
+	switch method {
+	case "computer.history.list", "computer.script.list", "computer.desktop.status", "computer.preview":
+		return true
+	}
+	return false
 }
 
 func summarizeInput(method string, params json.RawMessage) string {

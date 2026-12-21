@@ -646,6 +646,12 @@ func (h *Host) SetEnabled(id string, enabled bool) error {
 // 面板自绘在 dialog.layer 上的插件(没有 page/drawer)也靠它收指令。
 const EventOpen = "open"
 
+// EventWindowClose 是宿主 → window.main 插件的「独立原生窗口已关闭」通知。
+// 独立窗口组件在宿主装载时就已 setup 并保持挂载，关闭窗口不会自动 unmount；
+// 需要按窗口显隐启停的界面（例如 computer_use 的实时预览轮询）据此收尾，
+// 避免窗口关掉后仍在后台持续截取虚拟桌面。
+const EventWindowClose = "window.close"
+
 // busPanelID 是消息总线诊断面板的插件 id。它只画在 dialog.layer 上，
 // 没有 page/drawer 槽位，入口只能靠 open 事件（见 openByEvent）。
 const busPanelID = "bus-panel"
@@ -672,6 +678,19 @@ func (h *Host) Open(id string) error {
 		return fmt.Errorf("插件 id 不能为空")
 	}
 	return h.adat.EmitTo(id, EventOpen, nil)
+}
+
+// NotifyWindowClosed 通知 window.main 插件它的独立窗口已关闭。只发给指定
+// 插件自己的命名空间，其它插件收不到。
+func (h *Host) NotifyWindowClosed(owner string) {
+	if h == nil || h.adat == nil {
+		return
+	}
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
+		return
+	}
+	_ = h.adat.EmitTo(owner, EventWindowClose, nil)
 }
 
 // OpenMCP 让内置 MCP 客户端占据主区整页(page.main)。

@@ -163,7 +163,11 @@ plugins/<id>/
 `ctx.on('open', …)` 刷新/重读数据。宿主为窗口使用系统标题栏、`StateKey` 记住位置尺寸，
 主窗口的插件树更新也会让已开的独立窗口重绘。窗口关闭不卸载插件也不丢插件状态，重开
 可以继续使用；`ctx.onCleanup` 只在插件被停用/卸载时触发。示例是 `pty-console`：
-一个 `window.main` 窗口里管理多个 PTY 会话。
+一个 `window.main` 窗口里管理多个 PTY 会话。需要「只在窗口可见时运行」的轮询/刷新
+（如 `computer-use` 独立操作界面的实时预览）应在 `ctx.on('open', …)` 启动，在
+`ctx.on('window.close', …)` 停止：宿主在原生独立窗口关闭时会给 owner 发
+`EventWindowClose`（`window.close`），并在 `onUnmount` 随插件卸载一起清理；不要假设
+关窗会自动 unmount 组件。
 
 ### 整页与抽屉（`page.main` / `drawer.right`）
 

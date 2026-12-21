@@ -155,7 +155,7 @@ func (v *virtualDesktop) ensureDesktopLocked() error {
 	var desk uintptr
 	var lastErr error
 	name := ""
-	const createAttempts = 100
+	const createAttempts = 140
 	for attempt := 0; attempt < createAttempts; attempt++ {
 		v.seq++
 		name = fmt.Sprintf("AdaVirtual-%d-%d-%d", os.Getpid(), v.seq, time.Now().UnixNano()%100000)
@@ -174,7 +174,7 @@ func (v *virtualDesktop) ensureDesktopLocked() error {
 		}
 		lastErr = errno
 		// CloseDesktop 之后、尤其系统繁忙时 Windows 异步回收桌面堆可能变慢；
-		// 线性退避、上限 200ms，累计约 18 秒，跨过上一个 worker 退出后的清理窗口。
+		// 线性退避、上限 200ms，累计约 26 秒，跨过上一个 worker 退出后的清理窗口。
 		delay := 10 * (attempt + 1)
 		if delay > 200 {
 			delay = 200
@@ -448,8 +448,8 @@ func (v *virtualDesktop) launchLocked(app string, args []string, cwd string, wai
 			}
 		}
 		if found != nil {
-			// 给外壳一点时间补齐标题/尺寸，再用同一 HWND 刷新快照。
-			time.Sleep(80 * time.Millisecond)
+			// 给外壳一点时间补齐标题/尺寸并完成首绘，再用同一 HWND 刷新快照。
+			time.Sleep(150 * time.Millisecond)
 			for _, w := range v.appWindowsLocked() {
 				if w.HWND == found.HWND {
 					found = &w

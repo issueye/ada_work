@@ -36,6 +36,37 @@ func TestHandleRecordsHistoryAndScripts(t *testing.T) {
 	}
 }
 
+// TestObservationCallsDoNotPolluteHistory: 操作界面轮询的只读调用（状态、预览、
+// 历史/脚本列表）不得写进最近 300 条操作记录，否则真实键鼠操作会被很快挤掉。
+func TestObservationCallsDoNotPolluteHistory(t *testing.T) {
+	e := NewEngine()
+	for _, method := range []string{"computer.desktop.status", "computer.preview", "computer.history.list", "computer.script.list"} {
+		_, _ = e.Handle(method, json.RawMessage(`{}`))
+	}
+	raw, err := e.Handle("computer.history.list", json.RawMessage(`{"limit":300}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []HistoryEntry
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("只读观察调用不应记为操作历史，实际 %+v", entries)
+	}
+	if _, err := e.Handle("computer.preview", json.RawMessage(`{}`)); err == nil {
+		t.Fatal("交互模式 computer.preview 应明确拒绝，不截取真实屏幕")
+	}
+	// 真实操作仍然要记账。
+	if _, err := e.Handle("computer.script.run", json.RawMessage(`{"name":"observe","steps":[{"method":"history.list"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = e.Handle("computer.history.list", json.RawMessage(`{"limit":300}`))
+	if err := json.Unmarshal(raw, &entries); err != nil || len(entries) != 1 || entries[0].Method != "script.run" {
+		t.Fatalf("真实操作应记账: %+v err=%v", entries, err)
+	}
+}
+
 func TestLiveDisplaysScreenshotUIA(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode")

@@ -7,6 +7,14 @@
 
 ## 未发布
 
+### 新增：computer_use 独立操作界面（私有桌面实时预览/状态/记录）与 ada_t Image 控件
+
+- `ada_go/plugins/ui/computer-use` 的 `window.main` 组件升级为独立原生「computer_use 操作界面」（插件版本 0.2.0）：插件托盘打开后显示头部模式徽标/桌面名/可见窗口数/实时状态，左侧大画幅预览活动应用，右侧后端状态卡（活动窗口、虚拟指针、应用运行状态、捕获窗口/尺寸）、最近 100 条操作记录与脚本记录；保留脚本 JSON 运行、清空记录、手动刷新，新增「暂停预览/继续预览」。`interactive` 交互桌面模式只显示日志/状态，不自动截取用户真实屏幕。
+- 实时预览：组件在 `open` 事件后才启动异步轮询（1200ms，不阻塞 UI/模型），关闭独立窗口收到宿主新增的 `EventWindowClose`（`window.close`）后清定时器、丢弃在途写入并释放最后一帧；`ada_chat/cmd/ada_chat/plugin_window.go` 在 `OnClosed` 调用 `Host.NotifyWindowClosed`，`onUnmount` 兜底。预览按 `desktop.status` 的活动窗口矩形选所在显示器、外扩 24px 裁剪到屏幕内作为 `region`，以 `computer.preview` 返回聚焦活动的合成 JPEG（`maxEdge=720`），小桌面窗口不再缩成整屏里的一个小点。
+- `plugins/computer_use` 新增 `computer.preview`（仅 virtual，复用虚拟截图合成但 UI 传 JPEG；interactive 明确拒绝自动截真实屏）。`Engine.Handle` 将 `history.list/script.list/desktop.status/preview` 视为只读观察不写操作历史，避免每秒轮询把真实 `app.launch`/键鼠操作挤出最近 300 条。虚拟截图 PrintWindow 增强：读取 DIB 前先换回旧 GDI 对象保证像素落盘；成功返回但全零缓冲（窗口首绘未就绪）短暂让步重试最多 3 次，仍全零则不计入 `capturedWindows`，不把黑块盖到画布；launch 窗口出现后 settle 150ms。
+- `ada_t` 受限 TSX 新增原生 `<Image>` 控件：编译白名单 `src/fit/label/radius/width/height/min-max/grow/basis/padding/opacity/align`；`mygoui` 解码 `data:image/{png,jpeg,gif,webp,bmp};base64,…`，`contain`（缺省）/`cover`/`fill` 按布局尺寸显示，坏图显示占位而非拖垮窗口。只允许白名单 MIME 的内联 data URL（拒绝文件/网络/非图片 MIME/坏 base64，原始字节 ≤8MiB、解码边 ≤1600）；按窗口节点缓存已解码位图（同 src 不重复解码，最多 16 张，换帧淘汰并 `ReleasePixels`）。文档更新 `ada_t/docs/cheatsheet.md`、`tsx.md`、`ada_go/docs/plugin-authoring.md`。
+- 验证：`ada_t` 全量 `go test ./...` 通过，新增 `templatec.TestImage`、`mygoui.TestImageWidgetRenders`（实际 RGBA 像素为红色/坏图占位）、`TestImageBitmapCacheAndEviction`、`TestDecodeInlineImageGuards`；`ada_chat/internal/ui.TestComputerUseConsoleWindowLivePreview`（Windows）构建真实 `computer_use.exe`，在独立窗口里从空桌面等待到启动记事本后出现 `实时预览中/私有桌面合成截图/捕获窗口` 且无「图片无法显示」，并验证轮询不写入历史、`NotifyWindowClosed` 后停在「预览已停止」跨周期不恢复、重开恢复；`plugins/computer_use` 新增 `TestObservationCallsDoNotPolluteHistory` 并全量 `go vet/test` 通过。
+
 ### 新增：computer_use 私有 Desktop 轻量虚拟桌面后端（默认不抢用户输入）
 
 - `computer_use.exe` 升级到 `0.2.0`，新增桌面后端选择：`--desktop virtual|interactive` > 环境变量 `ADA_COMPUTER_DESKTOP`（`real` 为 `interactive` 别名）> **默认 `virtual`**。`ada_chat` 启动的机器人服务进程不带参数，因此机器人默认在私有虚拟桌面操作；需要旧的真实桌面行为时设置 `ADA_COMPUTER_DESKTOP=interactive` 后重启宿主。
@@ -14,7 +22,7 @@
 - 接口：`hello.methods` 新增 `computer.app.launch`、`computer.desktop.status`、`computer.desktop.reset`；原有 `computer.displays/screenshot/mouse.*/keyboard.*/uia.list/window.*/script.run` 名称不变，由 Engine 按启动模式路由到对应后端。`ada_go/plugins/ui/computer-use` 新增 `computer_app_launch`、`computer_desktop_status`、`computer_desktop_reset` 工具并更新工具摘要；`ada_chat` 动态映射保持原样。
 - 虚拟后端输入隔离：`mouse.move` 只更新虚拟指针并投递 `WM_MOUSEMOVE`；`mouse.click/scroll` 在私有桌面应用窗口 Z 序内做子控件命中测试后定向 `PostMessage`（左/右/中键、多击、`WM_MOUSEWHEEL`）；`keyboard.type` 沿活动窗口的输入子控件（RichEdit/Edit 等）发送 `WM_CHAR`，支持中英文与换行；`keyboard.key` 支持 enter/tab/backspace/delete/esc/方向键/home/end/PageUp/PageDown/F1–F12 与单字符，带修饰键组合明确报不支持；`window.click/type` 只接受私有桌面可见应用 HWND，顶层坐标自动换算/路由到子控件，foreign HWND 拒绝。虚拟后端源码不调用 `SendInput`、`SetCursorPos`、`mouse_event`、`keybd_event`、`SwitchDesktop`（新增静态守卫测试）。
 - 虚拟截图与 UIA：`screenshot` 用 `PrintWindow(PW_RENDERFULLCONTENT)` 按 Z 序把可见应用窗口合成到物理像素画布，支持显示器/区域/`maxEdge` 盒滤波缩小/PNG/JPEG，返回额外字段 `backend:"virtual"`、`capturedWindows`；不会截取用户真实屏幕。`uia.list` 用 `lpDesktop` 把隐藏的 Windows PowerShell 5.1 STA 助手启动在私有 Desktop 上执行同一份 UIA 遍历脚本（独立 stdout/stderr 管道、25 秒超时、加入同一 Job），因为默认桌面的 `AutomationElement.FromHandle(私有 HWND)` 会 `ElementNotAvailable`。
-- 清理：`desktop.reset` 终止并关闭旧 Job、换新 Job，清空 apps/活动窗口/虚拟指针并复用同一个 Desktop 对象（Windows 刚销毁桌面或系统繁忙时立即重建可能短暂返回 `ERROR_REVISION_MISMATCH`/`ERROR_NOACCESS`；首次创建用唯一名称最多重试 100 次、线性退避封顶 200ms，累计约 18 秒）。worker 正常退出关闭 Job 与 Desktop；被强杀时 Job 句柄关闭触发子进程全部终止。
+- 清理：`desktop.reset` 终止并关闭旧 Job、换新 Job，清空 apps/活动窗口/虚拟指针并复用同一个 Desktop 对象（Windows 刚销毁桌面或系统繁忙时立即重建可能短暂返回 `ERROR_REVISION_MISMATCH`/`ERROR_NOACCESS`；首次创建用唯一名称最多重试 140 次、线性退避封顶 200ms，累计约 26 秒）。worker 正常退出关闭 Job 与 Desktop；被强杀时 Job 句柄关闭触发子进程全部终止。
 - 边界：私有 Desktop 与用户同登录会话、同 Window Station，是输入/窗口隔离的轻量后端，**不是安全沙箱**（共享用户文件/网络/剪贴板）；普通 Win32/标准 Edit/RichEdit 可用，DirectComposition/部分 GPU/自绘控件可能不响应定向消息或 PrintWindow 空白，组合键、剪贴板 API、跨桌面接管用户已有窗口不在本期，详细说明见 `plugins/computer_use/README.md`。
 - 验证：新增 `TestVirtualPrivateDesktopEndToEnd`（真实 Windows 私有 Desktop 上启动独立 Win32 夹具：截图/缩放/UIA/中英文键入/Enter/组合键报错/虚拟鼠标移动点击滚轮/顶层 window.click/type/reset 后复用重启；真实 `GetCursorPos`、`GetForegroundWindow` 仅作诊断采样，外部用户/系统活动与线程 DPI 取整都会影响它，不作为隔离断言）与 `TestVirtualBackendAvoidsRealInputAPIs`（静态禁止虚拟后端生产源码使用真实输入/切桌面 API）、`TestDesktopModeResolution`、`TestResolveDesktopMode`；`ada_chat/internal/plugins.TestComputerUseClientHelloAndDisplays` 断言默认虚拟后端与新增方法。`go vet ./...`、`go test ./...`（`plugins/computer_use`）通过。
 

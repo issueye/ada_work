@@ -196,6 +196,9 @@ type winInput struct {
 	sIdx  map[string]int
 	sF32  map[string]float32
 	sPop  map[string]bool
+	// images 缓存已解码的 <Image> 位图：同节点同 src 不重复解码，替换/淘汰时释放旧像素。
+	images   map[string]*cachedImage
+	imageSeq int64
 }
 
 func newWinInput() *winInput {
@@ -205,6 +208,7 @@ func newWinInput() *winInput {
 		pops:  map[string]*bool{},
 		sText: map[string]string{}, sNum: map[string]float64{}, sBool: map[string]bool{},
 		sIdx: map[string]int{}, sF32: map[string]float32{}, sPop: map[string]bool{},
+		images: map[string]*cachedImage{},
 	}
 }
 
@@ -469,6 +473,29 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 				c = el.AnimateColor("color", c, a)
 			}
 			el = el.TextColor(c)
+		}
+		return applyLayout(el, n.Props)
+	case "Image":
+		src, _ := n.Props["src"].(string)
+		if strings.TrimSpace(src) == "" {
+			return applyLayout(ui.Text(c, "[无预览画面]").FontSize(12), n.Props)
+		}
+		bmp, err := in.imageBitmap(n.ID, src)
+		if err != nil {
+			el := ui.Text(c, "[图片无法显示]").FontSize(12).TextColor(ui.RGB(180, 68, 76))
+			return applyLayout(el, n.Props)
+		}
+		el := components.Image(c, bmp)
+		if label, _ := n.Props["label"].(string); label != "" {
+			el = el.Label(label)
+		}
+		switch strings.ToLower(strings.TrimSpace(strProp(n.Props, "fit"))) {
+		case "cover":
+			el = el.Fit(ui.Cover)
+		case "fill", "fill-box":
+			el = el.Fit(ui.FillBox)
+		default:
+			el = el.Fit(ui.Contain)
 		}
 		return applyLayout(el, n.Props)
 	case "Button":

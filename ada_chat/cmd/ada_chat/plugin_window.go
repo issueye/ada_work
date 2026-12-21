@@ -107,6 +107,10 @@ func (a *trayApp) openPluginWindow(owner string) bool {
 			delete(a.pluginViews, owner)
 		}
 		a.pluginWinMu.Unlock()
+		// 独立窗口组件仍挂载在插件运行时里；通知它停止只为该窗口服务的轮询/定时器。
+		if a.view != nil && a.view.Plugins != nil {
+			a.view.Plugins.NotifyWindowClosed(owner)
+		}
 	})
 	a.pluginWinMu.Lock()
 	if a.pluginWins == nil {

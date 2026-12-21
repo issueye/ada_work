@@ -164,13 +164,32 @@ func TestModal(t *testing.T) {
 	}
 }
 
+// TestImage: 插件可以把内联位图（如 computer_use 虚拟桌面预览）放进独立窗口；
+// src 走动态绑定，尺寸/适应模式/圆角/无障碍标签都是白名单属性。
+func TestImage(t *testing.T) {
+	plan := compileOK(t, `<Column>
+		<Image src={state.preview} width="100%" height="100%" fit="contain" radius="10" label="私有桌面实时预览" />
+	</Column>`)
+	kids := plan["root"].(map[string]any)["children"].([]any)
+	image := kids[0].(map[string]any)
+	if image["tag"] != "Image" {
+		t.Fatalf("tag = %v", image["tag"])
+	}
+	binds, _ := image["binds"].(map[string]any)
+	if binds["src"] == nil {
+		t.Fatalf("src 动态绑定缺失: %v", image)
+	}
+}
+
 func TestSecurityRejections(t *testing.T) {
 	cases := map[string]string{
-		"on* 属性":   `<Column><Button onclick="x()">B</Button></Column>`,
-		"a-html":   `<Column><Text a-html="x">T</Text></Column>`,
-		"未知标签":     `<Column><div>x</div></Column>`,
-		"未知属性":     `<Column fill-xxx="1"><Text>T</Text></Column>`,
-		"on* 大写变体": `<Column><Button onClick="x()">B</Button></Column>`,
+		"on* 属性":     `<Column><Button onclick="x()">B</Button></Column>`,
+		"a-html":     `<Column><Text a-html="x">T</Text></Column>`,
+		"未知标签":       `<Column><div>x</div></Column>`,
+		"未知属性":       `<Column fill-xxx="1"><Text>T</Text></Column>`,
+		"on* 大写变体":   `<Column><Button onClick="x()">B</Button></Column>`,
+		"Image 子节点":  `<Column><Image src="data:image/png;base64,AA">x</Image></Column>`,
+		"Image 未知属性": `<Column><Image src="data:image/png;base64,AA" onclick="x()" /></Column>`,
 	}
 	for name, src := range cases {
 		_, _, err := compile(src, templatec.Options{})

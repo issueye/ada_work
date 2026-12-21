@@ -27,22 +27,49 @@
 | `app.launch` | **仅 virtual**：`{path,args?,cwd?,waitMs?,maximize?}`。把 GUI 应用启动到私有 Desktop，默认等待 `4000ms` 出现可见应用窗口并返回 `{ok,pid,launcherPid?,hwnd,title,class,desktopName,windowReady,waitedMs}`；超时未出窗口返回 `ok:true,windowReady:false`，进程非零退出报错。`waitMs=0` 只启动不等待。交互模式明确报错 |
 | `displays` | 列出显示器物理像素布局与缩放（两种模式共用；虚拟桌面不是独立显示器设备） |
 | `screenshot` | `{monitor?,region?,maxEdge?,format?}`。virtual 合成私有 Desktop 应用窗口，额外返回 `backend:"virtual"`、`capturedWindows`；interactive 截用户真实屏幕 |
+| `preview` | 操作界面专用实时预览：仅 virtual，返回聚焦活动窗口的合成 JPEG（界面传 `maxEdge:720`）；不写入操作历史，interactive 明确拒绝自动截取真实屏幕 |
 | `mouse.move` / `mouse.click` / `mouse.scroll` | virtual 只更新虚拟指针并向私有桌面窗口定向投递消息；interactive 才是真实鼠标 |
 | `keyboard.type` / `keyboard.key` | virtual 向私有 Desktop 活动窗口的输入控件发 `WM_CHAR`/按键消息；interactive 才是 `SendInput` |
 | `uia.list` | Windows UI Automation 控件树（名称/类型/AutomationId/类名/坐标/可用/离屏）。virtual 的助手只看见私有 Desktop；interactive 读用户桌面 |
 | `window.list` / `window.click` / `window.type` | virtual 只枚举/接受私有 Desktop 中的应用窗口及其子控件；foreign HWND 被拒绝；interactive 保留旧的真实桌面 PostMessage 行为 |
-| `script.run` / `script.list` / `history.list` / `history.clear` | 脚本顺序执行（1–100 步，沿用当前后端）与进程内操作/脚本记录 |
+| `script.run` / `script.list` / `history.list` / `history.clear` | 脚本顺序执行（1–100 步，沿用当前后端）与进程内操作/脚本记录。`history.list`、`script.list`、`desktop.status`、`preview` 是只读观察，不写入历史，避免轮询把真实操作挤出环形记录 |
 
 `hello.methods` 仍动态公布；host 侧映射为 `host.computer.*`，`ada_go` 的
 `computer-use` 插件提供对应工具并新增 `computer_desktop_status`、
 `computer_app_launch`、`computer_desktop_reset`。
 
+## 独立操作界面
+
+`ada_go/plugins/ui/computer-use` 的 `ComputerUse.tsx` 注册在 `window.main`：桌面宿主
+插件托盘里的「computer_use 操作界面」会打开一个**独立原生窗口**（系统标题栏，不占
+对话区/抽屉/整页），窗口里只画该插件的操作台。因为私有 Desktop 不投到用户物理屏幕，
+操作台用实时画面让用户看到机器人正在做什么：
+
+- **打开才轮询**：组件在插件装载时只读取历史列表，不启动定时器；宿主打开独立窗口发
+  `open` 后才每 `1200ms` 异步调用 `host.computer.desktop.status` 与
+  `host.computer.preview`。关闭独立窗口时宿主发 `window.close`（`EventWindowClose`），
+  组件清除定时器、丢弃在途响应并释放最后一帧内存；重开重新开始。插件停用/卸载的
+  `onUnmount` 同样清理。
+- **画面**：只对 `virtual` 且已有可见应用窗口的私有 Desktop 抓预览；`interactive`
+  模式只显示操作记录，绝不自动截取用户真实屏幕。界面按状态里的活动窗口矩形选所在
+  显示器，取窗口并外扩 `24px` 并裁剪到显示器内作为 `region`，以 `maxEdge=720` JPEG
+  返回，小图聚焦活动应用而不是把整块 2K/4K 桌面缩成看不清的小窗；
+  `data:image/jpeg;base64,…` 交给 `ada_t` 新增的原生 `<Image>` 控件按比例 contain 显示。
+- **状态卡**：模式徽标（virtual/interactive）、`desktopName`、是否输入隔离、可见窗口数、
+  活动窗口标题、虚拟指针坐标、应用标题/运行状态、预览输出尺寸/原始区域/捕获窗口数。
+- **操作记录/脚本**：保留最近 100 条操作记录与脚本记录、脚本输入执行、清空记录；新增
+  「刷新」「暂停预览/继续预览」；暂停/继续只影响界面预览，不影响后台任务运行。
+  轮询的状态/预览/列表调用不写入历史，记录里只会看到真正的 `app.launch`、键鼠、脚本等操作。
+- **控件能力**：`ada_t` 受限 TSX 新增 `Image` 原生控件（只接受白名单图片 MIME 的 base64
+  `data:` URL，拒绝文件/网络 URL；单图原始字节 ≤8MiB、解码边 ≤1600；渲染线程按窗口缓存
+  最近 16 张位图，预览换帧淘汰旧位图并 `ReleasePixels`）。
+
 ## 私有 Desktop 后端怎么工作
 
 1. **桌面与作业**：`app.launch` 首次调用时创建 Job Object（`KILL_ON_JOB_CLOSE`）和
    私有 Desktop。Win32 在 desktop 堆清理瞬间可能短暂返回 `ERROR_REVISION_MISMATCH`
-   或 `ERROR_NOACCESS`，后端用唯一名称有界重试（最多 100 次、线性退避封顶 200ms，
-   累计约 18 秒；通常第一次或前几次即成功）。
+   或 `ERROR_NOACCESS`，后端用唯一名称有界重试（最多 140 次、线性退避封顶 200ms，
+   累计约 26 秒；通常第一次或前几次即成功）。
 2. **只启动到私有桌面**：`CreateProcessW` 以 `CREATE_SUSPENDED` 启动，`STARTUPINFO.lpDesktop`
    指向私有 Desktop 名；先 `AssignProcessToJobObject` 再 `ResumeThread`，让子进程
    默认继承同一个 Job 与桌面。使用 `CREATE_NO_WINDOW`，不为控制台程序弹黑框。
@@ -100,6 +127,9 @@
   数百毫秒，超时 25 秒；管理员权限应用受 UIPI 影响时 UIA 可能只读或操作失败。
 - **操作记录/脚本记录只在 worker 进程内**（最近 300 条/100 条），重启清空；虚拟桌面
   应用随 worker 退出/`reset` 终止，不做跨进程持久化。
+- **操作台预览不是实时视频流**：默认约 1.2 秒采样一帧合成的活动窗口截图；极小/快速消失
+  的菜单或动画帧可能没被采样到，以操作记录和最终状态为准。预览轮询只通过独立窗口
+  异步调用，不阻塞模型工具；关闭窗口后停止。
 
 ## 验证
 
@@ -107,7 +137,7 @@
 # 在 plugins/computer_use 模块下
 go vet ./...
 go test ./... -count=1
-# 只跑私有 Desktop 真机端到端：夹具 Win32 窗口 + 截图/UIA/键入/Enter/鼠标/滚轮/后台输入/reset
+# 只跑私有 Desktop 端到端：夹具 Win32 窗口 + 截图/UIA/键入/Enter/鼠标/滚轮/后台输入/reset
 go test -run TestVirtualPrivateDesktopEndToEnd -v -count=1
 # 跨平台编译检查（非 Windows 上 virtual 方法返回“仅支持 Windows”）
 $env:GOOS='linux'; go test -c -o $env:TEMP\computer_use_linux.test .
@@ -122,3 +152,10 @@ Enter 换行、修饰键组合明确报错、虚拟指针对齐、Button 点击
 `GetCursorPos`/`GetForegroundWindow` 诊断采样（外部用户或系统活动、线程 DPI 取整都
 可能让它变化，不能当隔离断言）。隔离的硬守卫是静态检查：虚拟后端生产源码不得出现
 真实输入/切桌面 API；真实光标是否被抢不依赖测试机当时安静。
+
+`ada_chat/internal/ui` 的 `TestComputerUseConsoleWindowLivePreview`（Windows）构建真实
+`computer_use.exe`，从插件宿主打开独立窗口、在私有桌面启动记事本、等待
+`实时预览中`/`私有桌面合成截图` 并确认没有位图解码失败，验证轮询不写入操作历史、
+宿主 `window.close` 后停止、重开恢复。`ada_t` 的 `TestImageWidgetRenders` /
+`TestImageBitmapCacheAndEviction` / `TestDecodeInlineImageGuards` 与
+`templatec.TestImage` 覆盖 Image 控件像素渲染、缓存淘汰、输入拒绝和模板白名单。

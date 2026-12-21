@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
@@ -124,18 +125,43 @@ func vCompositeWindow(dst *image.RGBA, target image.Rectangle, w vWindow) bool {
 	}
 	defer vDeleteObject.Call(hbm)
 	old, _, _ := vSelectObject.Call(hdc, hbm)
-	r, _, _ := vPrintWindow.Call(w.HWND, hdc, vPrintWindowRenderFullContent)
-	if r == 0 {
-		r, _, _ = vPrintWindow.Call(w.HWND, hdc, 0)
+	// PrintWindow 在窗口刚创建/外壳还没完成首绘时可能返回成功但整幅为全零。
+	// 全零缓冲视为这一帧未就绪，短暂让步后重试；仍全零则放弃该窗口，不把黑块盖到画布上。
+	src := make([]byte, ww*wh*4)
+	ready := false
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			vSelectObject.Call(hdc, hbm)
+		}
+		r, _, _ := vPrintWindow.Call(w.HWND, hdc, vPrintWindowRenderFullContent)
+		if r == 0 {
+			r, _, _ = vPrintWindow.Call(w.HWND, hdc, 0)
+		}
+		// 先换回旧 GDI 对象让 DIB 完成写入，再读取像素；位图仍被 SelectObject
+		// 选中时直接读 DIB 内存可能拿到尚未刷新的全零/半成品缓冲。
+		vSelectObject.Call(hdc, old)
+		if r != 0 {
+			vRtlMoveMemory.Call(uintptr(unsafe.Pointer(&src[0])), bits, uintptr(len(src)))
+			allZero := true
+			for i := 0; i < len(src); i += 4 {
+				if src[i] != 0 || src[i+1] != 0 || src[i+2] != 0 {
+					allZero = false
+					break
+				}
+			}
+			if !allZero {
+				ready = true
+				break
+			}
+		}
+		if attempt < 2 {
+			time.Sleep(40 * time.Millisecond)
+		}
 	}
-	vSelectObject.Call(hdc, old)
-	if r == 0 {
+	if !ready {
 		return false
 	}
-	// 先用 RtlMoveMemory 把 DIB 位图拷进 Go 内存再逐像素改写：不把系统分配的
-	// uintptr 转成 Go 指针，也避免在 GC 期间引用 C 侧内存。
-	src := make([]byte, ww*wh*4)
-	vRtlMoveMemory.Call(uintptr(unsafe.Pointer(&src[0])), bits, uintptr(len(src)))
+	// src 已是 Go 内存里的 BGRA DIB 副本；逐像素换序合成，不再触碰系统分配的 bits。
 	dx0 := clip.Min.X - target.Min.X
 	dy0 := clip.Min.Y - target.Min.Y
 	sx0 := clip.Min.X - w.Rect.Min.X
