@@ -9,11 +9,22 @@ import (
 	"ada_chat/procplugin"
 )
 
-// RunWorker 是 computer_use.exe 的 stdio RPC 服务入口。
+// RunWorker 保留给旧的进程内调用方，默认交互桌面；computer_use.exe 入口改用
+// RunWorkerMode 并默认 virtual。
 func RunWorker(in io.Reader, out io.Writer) error {
-	e := NewEngine()
+	return RunWorkerMode(in, out, "interactive")
+}
+
+// RunWorkerMode 按指定桌面模式启动 stdio RPC 服务；worker 入口默认 virtual，
+// 显式 interactive 时保留对用户真实桌面的旧行为。
+func RunWorkerMode(in io.Reader, out io.Writer, mode string) error {
+	e, err := NewEngineWithMode(mode)
+	if err != nil {
+		return err
+	}
+	defer e.Close()
 	srv := procplugin.NewServer(procplugin.ServerInfo{
-		Server: "computer_use", Version: "0.1.0", Protocol: 1,
+		Server: "computer_use", Version: "0.2.0", Protocol: 1,
 		ProcessID: "computer_use", Extensions: []string{"host.computer"},
 	}, in, out)
 	for _, m := range Methods() {

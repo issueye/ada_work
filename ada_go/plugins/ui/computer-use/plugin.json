@@ -3,7 +3,7 @@
   "name": "computer_use",
   "version": "0.1.0",
   "kind": "ts",
-  "description": "通过独立 computer_use 进程截图、操作鼠标键盘、读取 Windows 无障碍树和后台窗口",
+  "description": "通过独立 computer_use 进程默认在私有 Desktop 虚拟桌面启动应用并截图、定向输入、读取无障碍树；可显式切换真实桌面后端",
   "entry": "plugin.ts",
   "inject": {
     "required": [

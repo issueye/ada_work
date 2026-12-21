@@ -63,7 +63,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_displays",
-      summary: "列出可用显示器、物理像素坐标与缩放比例",
+      summary: "列出可用显示器、物理像素坐标与缩放比例（虚拟/交互后端共用显示器布局）",
       readOnly: true,
       input: { type: "object", properties: {} },
     },
@@ -72,8 +72,59 @@ export function apply(ctx: Ctx): void {
 
   ctx.tool(
     {
+      name: "computer_desktop_status",
+      summary: "查看 computer_use 当前桌面后端：默认 virtual 私有 Desktop（private-desktop）或 interactive 用户桌面；返回桌面名、运行中的应用/窗口、活动窗口与虚拟指针位置",
+      readOnly: true,
+      input: { type: "object", properties: {} },
+    },
+    () => withComputer("读取桌面后端状态失败", () => okText(JSON.stringify(call("desktop.status", {})))),
+  )
+
+  ctx.tool(
+    {
+      name: "computer_app_launch",
+      summary: "在私有虚拟桌面中启动 GUI 应用并等待窗口出现：默认 virtual 后端把应用放进独立 Desktop + Job Object，只在虚拟桌面显示/抢焦点，不操作用户真实桌面；返回 pid、hwnd、标题与 desktopName。之后用 computer_screenshot / computer_uia_list / keyboard / mouse 操作。仅 virtual 模式可用，interactive 模式会报错",
+      readOnly: false,
+      input: {
+        type: "object",
+        required: ["path"],
+        properties: {
+          path: { type: "string", description: "可执行文件路径或 PATH 中的名称，如 notepad.exe" },
+          args: { type: "array", items: { type: "string" }, description: "命令行参数数组，不含可执行文件本身" },
+          cwd: { type: "string", description: "工作目录，默认继承 computer_use" },
+          waitMs: { type: "integer", minimum: 0, maximum: 30000, description: "等待第一个可见窗口的毫秒数，默认 4000；0 表示不等待" },
+          maximize: { type: "boolean", description: "窗口出现后最大化" },
+        },
+      },
+    },
+    (args) =>
+      withComputer("启动虚拟桌面应用失败", () => {
+        const a: any = args || {}
+        const out = call("app.launch", {
+          path: a.path,
+          args: a.args || [],
+          cwd: a.cwd || "",
+          waitMs: a.waitMs ?? 4000,
+          maximize: a.maximize === true,
+        })
+        return okText(JSON.stringify(out))
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: "computer_desktop_reset",
+      summary: "终止私有虚拟桌面 Job 中的全部应用，清空虚拟指针/活动窗口/会话记录并解绑旧 Job；Desktop 对象可复用，下一次 computer_app_launch 会重新启动干净会话。只影响私有桌面，不影响用户真实桌面上的程序",
+      readOnly: false,
+      input: { type: "object", properties: {} },
+    },
+    () => withComputer("重置虚拟桌面失败", () => okText(JSON.stringify(call("desktop.reset", {})))),
+  )
+
+  ctx.tool(
+    {
       name: "computer_screenshot",
-      summary: "截取显示器/区域，把图像作为图片返回给模型看；computer_use 独立进程",
+      summary: "截取当前后端屏幕/区域并返回图片：默认 virtual 用 PrintWindow 合成私有 Desktop 中的应用窗口，不截取用户真实屏幕；interactive 才是用户真实桌面。亮度和空白区域取决于应用是否响应 PrintWindow",
       readOnly: true,
       input: {
         type: "object",
@@ -121,7 +172,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_mouse_move",
-      summary: "把真实鼠标移到屏幕坐标 x,y（物理像素，虚拟桌面坐标）",
+      summary: "移动指针到屏幕坐标 x,y：默认 virtual 只更新虚拟指针并向私有桌面命中窗口投递 WM_MOUSEMOVE，不移动用户真实光标；interactive 才移动真实鼠标",
       readOnly: false,
       input: { type: "object", required: ["x", "y"], properties: { x: { type: "integer" }, y: { type: "integer" } } },
     },
@@ -131,7 +182,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_mouse_click",
-      summary: "点击鼠标左/右/中键，可先移动坐标，可设置次数",
+      summary: "点击鼠标左/右/中键，可带屏幕坐标 x/y，可设置次数；virtual 只向私有桌面中命中测试到的窗口/子控件定向 PostMessage，不移动真实光标、不抢用户焦点；不带坐标时使用虚拟指针位置",
       readOnly: false,
       input: {
         type: "object",
@@ -148,7 +199,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_mouse_scroll",
-      summary: "滚动鼠标滚轮，delta 正值向上、负值向下（默认 120）",
+      summary: "滚动鼠标滚轮，delta 正值向上、负值向下（默认 120）；virtual 在虚拟指针处向私有桌面控件投递 WM_MOUSEWHEEL，不移动真实光标",
       readOnly: false,
       input: { type: "object", properties: { delta: { type: "integer" } } },
     },
@@ -158,7 +209,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_keyboard_type",
-      summary: "向当前前台输入目标输入文本（Unicode）",
+      summary: "输入 Unicode 文本：默认 virtual 用 WM_CHAR 定向发给私有 Desktop 活动窗口的输入控件（先 computer_app_launch 启动应用；可用 mouse_click 指定输入控件），不注入用户键盘；interactive 才向真实前台 SendInput",
       readOnly: false,
       input: { type: "object", required: ["text"], properties: { text: { type: "string" } } },
     },
@@ -168,7 +219,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_keyboard_key",
-      summary: "按一个键或组合键，例如 enter、tab、ctrl+c、ctrl+shift+s",
+      summary: "按一个键：enter/tab/backspace/delete/esc/方向键/home/end/pageup/pagedown/f1–f12 或单个字符。默认 virtual 轻量后端不支持 ctrl+c 等带修饰键的组合（会明确报错，不会假成功）；interactive 支持 ctrl+c、ctrl+shift+s 等组合键",
       readOnly: false,
       input: { type: "object", required: ["key"], properties: { key: { type: "string" } } },
     },
@@ -178,7 +229,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_uia_list",
-      summary: "用 Windows UI Automation 读取可访问元素（名称/类型/坐标/路径）；输出最多约 16K 字符，先从小 maxElements 开始，确认窗口内容优先用缩小的 computer_screenshot",
+      summary: "用 Windows UI Automation 读取可访问元素（名称/类型/坐标/路径）；默认 virtual 只读取私有 Desktop（助手也运行在该桌面），不枚举用户桌面；输出最多约 16K 字符，先从小 maxElements 开始，确认窗口内容优先用缩小的 computer_screenshot",
       readOnly: true,
       input: { type: "object", properties: { maxElements: { type: "integer", minimum: 1, maximum: 300 } } },
     },
@@ -191,7 +242,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_window_list",
-      summary: "列出可见顶层窗口（hwnd/title/class/pid/屏幕矩形），用于后台窗口模式",
+      summary: "列出可见顶层应用窗口（hwnd/title/class/pid/屏幕矩形）；默认 virtual 只返回私有 Desktop 中由 computer_app_launch 启动的应用窗口，interactive 才返回用户真实桌面窗口",
       readOnly: true,
       input: { type: "object", properties: {} },
     },
@@ -201,7 +252,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_window_click",
-      summary: "通过 PostMessage 向指定窗口客户区后台点击，不移动用户鼠标/不抢焦点",
+      summary: "向指定窗口客户区后台点击，不移动真实鼠标/不抢焦点：virtual 仅接受私有 Desktop 应用的 hwnd，顶层坐标会换算成屏幕坐标并命中实际子控件；interactive 用 PostMessage 到真实桌面窗口",
       readOnly: false,
       input: {
         type: "object",
@@ -215,7 +266,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_window_type",
-      summary: "通过 PostMessage WM_CHAR 向指定窗口后台输入文本，不抢用户焦点",
+      summary: "通过 WM_CHAR 后台输入文本：virtual 仅接受私有 Desktop 应用的 hwnd，顶层 HWND 会自动路由到输入子控件（如记事本的 RichEdit），不抢用户焦点；interactive 直接发给真实桌面窗口",
       readOnly: false,
       input: {
         type: "object",
@@ -229,7 +280,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_script_run",
-      summary: "顺序执行一组 computer_use 操作步骤（最多 100）并写入操作记录；method 用端点名而非工具名：displays、screenshot、mouse.move、mouse.click、keyboard.type、window.list、window.type、uia.list 等，可直接写带点名称或省略开头的 mouse./window. 等，禁止把工具名 computer_screenshot 或 computer_displays 当作 method",
+      summary: "顺序执行一组 computer_use 操作步骤（最多 100）并写入操作记录；method 用端点名而非工具名：desktop.status、desktop.reset、app.launch、displays、screenshot、mouse.move、mouse.click、keyboard.type、window.list、window.type、uia.list 等，可直接写带点名称，禁止把工具名 computer_screenshot 或 computer_displays 当作 method；virtual 模式沿用同一后端",
       readOnly: false,
       input: {
         type: "object",
@@ -242,7 +293,7 @@ export function apply(ctx: Ctx): void {
               type: "object",
               required: ["method"],
               properties: {
-                method: { type: "string", description: "端点名，如 displays、screenshot、mouse.move、keyboard.type、window.list、window.click、window.type、uia.list；不要写 computer_ 前缀的工具名或下划线" },
+                method: { type: "string", description: "端点名，如 desktop.status、desktop.reset、app.launch、displays、screenshot、mouse.move、keyboard.type、window.list、window.click、window.type、uia.list；不要写 computer_ 前缀的工具名或下划线" },
                 params: { type: "object" },
               },
             },

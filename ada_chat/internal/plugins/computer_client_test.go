@@ -28,10 +28,27 @@ func TestComputerUseClientHelloAndDisplays(t *testing.T) {
 	for _, m := range methods {
 		found[m.Name] = true
 	}
-	for _, name := range []string{"computer.screenshot", "computer.uia.list", "computer.window.click", "computer.script.run"} {
+	for _, name := range []string{"computer.screenshot", "computer.uia.list", "computer.window.click", "computer.script.run",
+		"computer.app.launch", "computer.desktop.status", "computer.desktop.reset"} {
 		if !found[name] {
 			t.Fatalf("hello.methods 缺少 %s: %+v", name, methods)
 		}
+	}
+	// 桌面宿主启动的 computer_use 默认使用私有虚拟桌面后端，避免抢用户输入。
+	statusRaw, err := c.Invoke("computer.desktop.status", json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("desktop.status 失败: %v", err)
+	}
+	var status struct {
+		Mode     string `json:"mode"`
+		Backend  string `json:"backend"`
+		Isolated bool   `json:"isolated"`
+	}
+	if err := json.Unmarshal(statusRaw, &status); err != nil {
+		t.Fatalf("desktop.status 响应非法: %s err=%v", statusRaw, err)
+	}
+	if status.Mode != "virtual" || status.Backend != "private-desktop" || !status.Isolated {
+		t.Fatalf("computer_use 默认应为私有虚拟桌面后端，实际 %+v (%s)", status, statusRaw)
 	}
 	raw, err := c.Invoke("computer.displays", json.RawMessage(`{}`))
 	if err != nil {

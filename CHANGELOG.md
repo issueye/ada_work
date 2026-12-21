@@ -7,6 +7,17 @@
 
 ## 未发布
 
+### 新增：computer_use 私有 Desktop 轻量虚拟桌面后端（默认不抢用户输入）
+
+- `computer_use.exe` 升级到 `0.2.0`，新增桌面后端选择：`--desktop virtual|interactive` > 环境变量 `ADA_COMPUTER_DESKTOP`（`real` 为 `interactive` 别名）> **默认 `virtual`**。`ada_chat` 启动的机器人服务进程不带参数，因此机器人默认在私有虚拟桌面操作；需要旧的真实桌面行为时设置 `ADA_COMPUTER_DESKTOP=interactive` 后重启宿主。
+- `plugins/computer_use` 新增 Windows 后端：用 `CreateDesktopW` 在当前 Window Station 创建 `AdaVirtual-<pid>-…` 私有 Desktop 对象，`computer.app.launch` 以 `CREATE_SUSPENDED` + `STARTUPINFO.lpDesktop` 把 GUI 应用启动到该桌面，先加入带 `KILL_ON_JOB_CLOSE` 的 Job Object 再恢复线程，使用 `CREATE_NO_WINDOW` 不弹控制台；支持 `args/cwd/waitMs/maximize` 并等待新应用窗口出现。进程/子进程/窗口只属于私有桌面，不调用 `SwitchDesktop`，用户屏幕不被切换。
+- 接口：`hello.methods` 新增 `computer.app.launch`、`computer.desktop.status`、`computer.desktop.reset`；原有 `computer.displays/screenshot/mouse.*/keyboard.*/uia.list/window.*/script.run` 名称不变，由 Engine 按启动模式路由到对应后端。`ada_go/plugins/ui/computer-use` 新增 `computer_app_launch`、`computer_desktop_status`、`computer_desktop_reset` 工具并更新工具摘要；`ada_chat` 动态映射保持原样。
+- 虚拟后端输入隔离：`mouse.move` 只更新虚拟指针并投递 `WM_MOUSEMOVE`；`mouse.click/scroll` 在私有桌面应用窗口 Z 序内做子控件命中测试后定向 `PostMessage`（左/右/中键、多击、`WM_MOUSEWHEEL`）；`keyboard.type` 沿活动窗口的输入子控件（RichEdit/Edit 等）发送 `WM_CHAR`，支持中英文与换行；`keyboard.key` 支持 enter/tab/backspace/delete/esc/方向键/home/end/PageUp/PageDown/F1–F12 与单字符，带修饰键组合明确报不支持；`window.click/type` 只接受私有桌面可见应用 HWND，顶层坐标自动换算/路由到子控件，foreign HWND 拒绝。虚拟后端源码不调用 `SendInput`、`SetCursorPos`、`mouse_event`、`keybd_event`、`SwitchDesktop`（新增静态守卫测试）。
+- 虚拟截图与 UIA：`screenshot` 用 `PrintWindow(PW_RENDERFULLCONTENT)` 按 Z 序把可见应用窗口合成到物理像素画布，支持显示器/区域/`maxEdge` 盒滤波缩小/PNG/JPEG，返回额外字段 `backend:"virtual"`、`capturedWindows`；不会截取用户真实屏幕。`uia.list` 用 `lpDesktop` 把隐藏的 Windows PowerShell 5.1 STA 助手启动在私有 Desktop 上执行同一份 UIA 遍历脚本（独立 stdout/stderr 管道、25 秒超时、加入同一 Job），因为默认桌面的 `AutomationElement.FromHandle(私有 HWND)` 会 `ElementNotAvailable`。
+- 清理：`desktop.reset` 终止并关闭旧 Job、换新 Job，清空 apps/活动窗口/虚拟指针并复用同一个 Desktop 对象（Windows 刚销毁桌面或系统繁忙时立即重建可能短暂返回 `ERROR_REVISION_MISMATCH`/`ERROR_NOACCESS`；首次创建用唯一名称最多重试 100 次、线性退避封顶 200ms，累计约 18 秒）。worker 正常退出关闭 Job 与 Desktop；被强杀时 Job 句柄关闭触发子进程全部终止。
+- 边界：私有 Desktop 与用户同登录会话、同 Window Station，是输入/窗口隔离的轻量后端，**不是安全沙箱**（共享用户文件/网络/剪贴板）；普通 Win32/标准 Edit/RichEdit 可用，DirectComposition/部分 GPU/自绘控件可能不响应定向消息或 PrintWindow 空白，组合键、剪贴板 API、跨桌面接管用户已有窗口不在本期，详细说明见 `plugins/computer_use/README.md`。
+- 验证：新增 `TestVirtualPrivateDesktopEndToEnd`（真实 Windows 私有 Desktop 上启动独立 Win32 夹具：截图/缩放/UIA/中英文键入/Enter/组合键报错/虚拟鼠标移动点击滚轮/顶层 window.click/type/reset 后复用重启；真实 `GetCursorPos`、`GetForegroundWindow` 仅作诊断采样，外部用户/系统活动与线程 DPI 取整都会影响它，不作为隔离断言）与 `TestVirtualBackendAvoidsRealInputAPIs`（静态禁止虚拟后端生产源码使用真实输入/切桌面 API）、`TestDesktopModeResolution`、`TestResolveDesktopMode`；`ada_chat/internal/plugins.TestComputerUseClientHelloAndDisplays` 断言默认虚拟后端与新增方法。`go vet ./...`、`go test ./...`（`plugins/computer_use`）通过。
+
 ### 变更：移除步数与累计 Token 上限；失败熔断仅限当轮；达到模型上下文阈值自动压缩
 
 - `core/agent-loop`：删除 `maxSteps=64` 与 `maxTurnTokens=4,000,000` 的默认值、配置字段、`RunOptions` 字段和检查逻辑；发布 preset 不再写这两项，也不在累计折算 Token 到限时中止。`TurnResult.Usage` 仍完整累计原始输入/缓存/输出供展示。`TestNoModelCallLimitAfter64` 验证连续 70 次工具调用后仍能完成最终答复。

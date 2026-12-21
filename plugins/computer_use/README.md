@@ -1,31 +1,124 @@
 # computer_use
 
-独立进程 computer_use（Windows 桌面自动化），通过公共 `ada_chat/procplugin`
-双向 RPC 与 ada_chat 通讯。可执行文件：`cmd/computer_use` → `computer_use.exe`。
+独立进程 `computer_use.exe`（Windows 桌面自动化），通过公共 `ada_chat/procplugin`
+双向 RPC 与 `ada_chat` 通讯。入口：`cmd/computer_use`。
 
-## 能力
+## 两种桌面后端
 
-- `computer.displays` / `computer.screenshot`：显示器枚举、整屏/区域截图（返回
-  base64 图片，模型工具侧以 image block 呈现）。
-- `computer.mouse.move` / `mouse.click` / `mouse.scroll`：SetCursorPos + mouse_event。
-- `computer.keyboard.type` / `keyboard.key`：SendInput Unicode / 组合键。
-- `computer.uia.list`：通过 Windows UI Automation 的 ControlViewWalker 读取控件树
-  （名称、控件类型、AutomationId、类名、坐标、可用/离屏状态）。
-- `computer.window.list` / `window.click` / `window.type`：枚举顶层窗口；
-  PostMessage WM_LBUTTONDOWN/WM_CHAR 做后台输入，不移动用户光标、不抢焦点。
-- `computer.script.run`：按步骤执行上述方法（1–100 步，带整体脚本记录）。
-- `computer.history.list` / `history.clear` / `script.list`：查看最近的进程内操作
-  记录和脚本，供 `computer_use` 独立窗口（ada_go/plugins/ui/computer-use）显示。
+| 模式 | 作用范围 | 输入方式 |
+|---|---|---|
+| `virtual`（**默认**） | 进程在当前 Window Station 里用 `CreateDesktopW` 创建的私有 Desktop `AdaVirtual-<pid>-…`，只操作由 `computer.app.launch` 启动到该桌面的 GUI 应用 | UIA、定向 `PostMessage`/`WM_CHAR`、`PrintWindow` 合成截图；**不调用** `SendInput`/`SetCursorPos`/`mouse_event`/`keybd_event`/`SwitchDesktop` |
+| `interactive`（旧行为，显式开启） | 用户真实桌面的屏幕、鼠标、键盘、UIA 与顶层窗口 | `SetCursorPos`、`mouse_event`、`SendInput`、真实桌面 UIA |
 
-## 协议
+选择优先级：命令行 `--desktop virtual|interactive` > 环境变量 `ADA_COMPUTER_DESKTOP`
+（`real` 是 `interactive` 别名）> 默认 `virtual`。桌面宿主 `ada_chat` 启动
+`computer_use.exe` 时不带参数，所以机器人默认用私有虚拟桌面；需要操作真实桌面时设
+`ADA_COMPUTER_DESKTOP=interactive` 后重启宿主即可。启动日志/进程状态仍只显示一个
+`computer_use` 服务进程。
 
-hello.methods 公布的接口前缀是 `computer.`；host 侧映射成 `host.computer.*`。
-`procplugin` 负责进程启动、hello 握手、方法调用和按需重启。
+## 接口（hello.methods 公布的 `computer.*`）
 
-## 安全边界
+模型工具名是 `computer_*`，脚本步骤和 RPC 端点是去掉 `computer.` 前缀的点号名。
 
-- 仅支持 Windows；非 Windows 返回明确错误。
-- 后台窗口消息只适用于接受 WM_* 消息的 Win32 控件，不是所有现代应用都响应。
-- 操作记录只在当前进程内保存（最近 300 条），进程重启后清空。
-- screenshot 使用者应只在授权场景下调用；此独立进程本身不做旧 computer-guard
-  的按会话审批（旧 computer-helper 及其 preset 消费者已移除）。
+| 端点 | 作用 |
+|---|---|
+| `desktop.status` | 当前模式 `mode`（virtual/interactive）、`backend`（private-desktop/user-desktop）、`isolated`、`created`、`desktopName`、`activeHwnd`、虚拟 `pointer`、`apps[]`（pid/路径/参数/工作目录/启动时间/窗口/是否运行中）、`windows[]` |
+| `desktop.reset` | 终止私有 Desktop 的 Job 中全部进程并换一个新 Job，清空 apps/活动窗口/虚拟指针；**复用同一个 Desktop 对象**（避开 Windows 销毁桌面后立即重建的异步清理抖动），返回带 `ok:true` 的状态。交互模式报错 |
+| `app.launch` | **仅 virtual**：`{path,args?,cwd?,waitMs?,maximize?}`。把 GUI 应用启动到私有 Desktop，默认等待 `4000ms` 出现可见应用窗口并返回 `{ok,pid,launcherPid?,hwnd,title,class,desktopName,windowReady,waitedMs}`；超时未出窗口返回 `ok:true,windowReady:false`，进程非零退出报错。`waitMs=0` 只启动不等待。交互模式明确报错 |
+| `displays` | 列出显示器物理像素布局与缩放（两种模式共用；虚拟桌面不是独立显示器设备） |
+| `screenshot` | `{monitor?,region?,maxEdge?,format?}`。virtual 合成私有 Desktop 应用窗口，额外返回 `backend:"virtual"`、`capturedWindows`；interactive 截用户真实屏幕 |
+| `mouse.move` / `mouse.click` / `mouse.scroll` | virtual 只更新虚拟指针并向私有桌面窗口定向投递消息；interactive 才是真实鼠标 |
+| `keyboard.type` / `keyboard.key` | virtual 向私有 Desktop 活动窗口的输入控件发 `WM_CHAR`/按键消息；interactive 才是 `SendInput` |
+| `uia.list` | Windows UI Automation 控件树（名称/类型/AutomationId/类名/坐标/可用/离屏）。virtual 的助手只看见私有 Desktop；interactive 读用户桌面 |
+| `window.list` / `window.click` / `window.type` | virtual 只枚举/接受私有 Desktop 中的应用窗口及其子控件；foreign HWND 被拒绝；interactive 保留旧的真实桌面 PostMessage 行为 |
+| `script.run` / `script.list` / `history.list` / `history.clear` | 脚本顺序执行（1–100 步，沿用当前后端）与进程内操作/脚本记录 |
+
+`hello.methods` 仍动态公布；host 侧映射为 `host.computer.*`，`ada_go` 的
+`computer-use` 插件提供对应工具并新增 `computer_desktop_status`、
+`computer_app_launch`、`computer_desktop_reset`。
+
+## 私有 Desktop 后端怎么工作
+
+1. **桌面与作业**：`app.launch` 首次调用时创建 Job Object（`KILL_ON_JOB_CLOSE`）和
+   私有 Desktop。Win32 在 desktop 堆清理瞬间可能短暂返回 `ERROR_REVISION_MISMATCH`
+   或 `ERROR_NOACCESS`，后端用唯一名称有界重试（最多 100 次、线性退避封顶 200ms，
+   累计约 18 秒；通常第一次或前几次即成功）。
+2. **只启动到私有桌面**：`CreateProcessW` 以 `CREATE_SUSPENDED` 启动，`STARTUPINFO.lpDesktop`
+   指向私有 Desktop 名；先 `AssignProcessToJobObject` 再 `ResumeThread`，让子进程
+   默认继承同一个 Job 与桌面。使用 `CREATE_NO_WINDOW`，不为控制台程序弹黑框。
+   Win11 记事本这类由执行别名转交的子进程及其窗口仍在同一 Job/桌面上。
+3. **窗口归属**：`EnumDesktopWindows(私有 HDESK)` + `GetWindowRect` 等物理像素坐标；
+   过滤不可见/最小化/1×1/`WS_EX_TOOLWINDOW` 及 IME、输入指示器、`UAC Input Indicator`、
+   Shell 等辅助窗口类，只保留真实应用顶层窗口，保持 Z 序（上层在前）。
+4. **虚拟指针与命中测试**：mouse.move 仅更新虚拟坐标并投递 `WM_MOUSEMOVE`。
+   click/scroll 在当前 Z 序顶层应用窗口内，从 `EnumChildWindows` 逐层选点：取包含
+   屏幕坐标的最深、可见、未禁用、非 `WS_EX_TRANSPARENT` 的子控件；`ScreenToClient`
+   换成客户区坐标，再 `PostMessage` `WM_LBUTTONDOWN/UP` 等（支持 left/right/middle、
+   count 1–10，第 2 次起用 DBLCLK 消息）。不调用全局输入 API，所以不会移动真实光标。
+5. **键盘路由**：活动顶层窗口由 launch/click 更新。`keyboard.type` 优先发到最近点中的
+   输入型子控件；否则在子树里按控件类打分选真正接收 `WM_CHAR` 的一层（RichEdit/Edit
+   最高，Win11 记事本的 `NotepadTextBox` 外壳较低，实际命中其下的 `RichEditD2DPT`）。
+   `\r\n`/`\n` 归一为 `WM_CHAR '\r'`；Unicode 按 UTF-16 code unit 投递。`keyboard.key`
+   支持 enter/tab/space、backspace/delete/esc、方向键、home/end/pageup/pagedown、
+   f1–f12 及单个字符。**带 Ctrl/Shift/Alt/Win 修饰键的组合明确返回不支持错误**：
+   PostMessage 不会改变目标线程的修饰键状态，后端不做假成功。
+6. **window.click / window.type**：先确认 HWND 是私有 Desktop 上可见应用窗口或其子控件。
+   `window.click` 的 x/y 按顶层客户区坐标换算成屏幕坐标并命中子控件；`window.type`
+   给顶层 HWND 时路由到该窗口的输入子控件，给子控件 HWND 时直投。后台输入都不是
+   真实键盘/鼠标注入。
+7. **截图**：对所选显示器/区域建立 RGBA 画布（未覆盖背景 `rgb(28,31,36)`），按 Z 序
+   从底向上对每个可见应用窗口 `PrintWindow(PW_RENDERFULLCONTENT)`，失败回退 flags=0；
+   把 DIB 位图裁到目标区域合成，再按 `maxEdge` 做盒滤波缩小、PNG/JPEG 编码。
+   不调用真实屏幕 BitBlt，所以不截用户桌面，也不会把私有桌面“切”到用户屏幕上。
+8. **UIA 助手**：`UIAutomationClient` 只能枚举调用线程所在桌面的窗口；在默认桌面用
+   `AutomationElement.FromHandle` 读私有 HWND 会得到 `ElementNotAvailable`。因此后端
+   用 `CreateProcessW`+`lpDesktop` 启动隐藏的 Windows PowerShell 5.1 STA 进程到私有
+   Desktop 上执行同一份 UIA 遍历脚本，独立 stdout/stderr 管道收集 JSON，25 秒超时；
+   助手也先挂起→加入当前 Job→恢复。它随 Job 一起被终止。
+9. **清理**：`desktop.reset` 先 `TerminateJobObject` 并关闭旧 Job，随后为同一 Desktop
+   建新 Job，清空会话状态；worker 正常退出时 `Engine.Close` 再关闭 Job 与 Desktop 句柄。
+   worker 被强杀时 Windows 关闭 Job 句柄触发 `KILL_ON_JOB_CLOSE`，作业内进程随之终止。
+
+## 安全边界（诚实记录）
+
+- **不是安全沙箱**：私有 Desktop 与用户同登录会话、同 Window Station(`WinSta0`)。
+  其中应用仍以当前用户令牌运行，能访问用户文件、注册表、网络；同一 Window Station
+  共享剪贴板等对象。它是**输入/窗口隔离的轻量桌面后端**，不是权限或数据隔离。
+  不可信程序、需要剪贴板/全局钩子/DirectComposition 完整隔离时应使用独立 RDP 会话、
+  Windows Sandbox 或虚拟机后端（未在本仓库实现）。
+- **只操作本后端启动的应用**：不会接管用户已经在真实桌面打开的窗口；`window.click/type`
+  的 HWND 必须属于私有 Desktop 可见应用，否则报错。不提供跨桌面激活或切换。
+- **没有真实显示器隔离**：私有 Desktop 复用同一显示器几何/DPI；应用坐标系是屏幕物理
+  像素，但非活动 Desktop 不被 DWM 投到物理屏幕，用户看不到它，也不会收到其焦点/输入。
+  多个应用窗口按私有 Desktop 自己的 Z 序与焦点运行。
+- **轻量后端依赖应用响应定向消息/PrintWindow**：普通 Win32 控件、标准 Edit/RichEdit、
+  常见 Win11 记事本（`RichEditD2DPT`）可工作；游戏、部分 GPU/DirectComposition/WinUI/UWP
+  自绘控件可能忽略 `WM_CHAR`/点击消息，或 `PrintWindow` 返回空白/缺少阴影/弹出菜单/
+  分层窗口。失败时工具会返回 error 或截图 `capturedWindows` 偏少，不会用真实输入兜底。
+- **组合键不支持**（见上）；没有剪贴板复制/粘贴工具，也没有拖拽、滚轮精确像素滚动保证。
+- **UIA 是进程外 PowerShell 助手**：依赖系统自带 Windows PowerShell 5.1；首次启动约
+  数百毫秒，超时 25 秒；管理员权限应用受 UIPI 影响时 UIA 可能只读或操作失败。
+- **操作记录/脚本记录只在 worker 进程内**（最近 300 条/100 条），重启清空；虚拟桌面
+  应用随 worker 退出/`reset` 终止，不做跨进程持久化。
+
+## 验证
+
+```powershell
+# 在 plugins/computer_use 模块下
+go vet ./...
+go test ./... -count=1
+# 只跑私有 Desktop 真机端到端：夹具 Win32 窗口 + 截图/UIA/键入/Enter/鼠标/滚轮/后台输入/reset
+go test -run TestVirtualPrivateDesktopEndToEnd -v -count=1
+# 跨平台编译检查（非 Windows 上 virtual 方法返回“仅支持 Windows”）
+$env:GOOS='linux'; go test -c -o $env:TEMP\computer_use_linux.test .
+```
+
+`virtual_windows_test.go` 的夹具进程在私有桌面创建标准 Win32 父窗口 + 多行 `Edit` +
+`Button`（点击改标题计数），覆盖：私有 Desktop 启动与 Job 清理、状态/窗口清单隔离、
+PrintWindow 合成截图像素与缩放、私有桌面内 PowerShell UIA、`keyboard.type` 中英文、
+Enter 换行、修饰键组合明确报错、虚拟指针对齐、Button 点击
+计数、顶层 `window.type` 路由/子 HWND 直投、顶层 `window.click` 客户区坐标命中、
+滚轮、foreign HWND 拒绝、reset 杀进程并复用 Desktop 重新启动；同时记录真实
+`GetCursorPos`/`GetForegroundWindow` 诊断采样（外部用户或系统活动、线程 DPI 取整都
+可能让它变化，不能当隔离断言）。隔离的硬守卫是静态检查：虚拟后端生产源码不得出现
+真实输入/切桌面 API；真实光标是否被抢不依赖测试机当时安静。

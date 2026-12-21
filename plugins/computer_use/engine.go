@@ -34,6 +34,9 @@ type ScreenshotResult struct {
 	ImageHeight  int         `json:"imageHeight"`
 	MimeType     string      `json:"mimeType"`
 	ImageBase64  string      `json:"imageBase64"`
+	// Backend 与 CapturedWindows 只由虚拟桌面后端填写，交互桌面保持缺省。
+	Backend         string `json:"backend,omitempty"`
+	CapturedWindows int    `json:"capturedWindows,omitempty"`
 }
 
 type HistoryEntry struct {
@@ -61,6 +64,8 @@ type Script struct {
 // Engine 持有屏幕抓取器与进程内操作记录；操作记录不落盘。
 type Engine struct {
 	screen seamcomputer.Screen
+	// virtual 非 nil 时所有桌面操作都路由到私有 Desktop 后端；interactive 模式为 nil。
+	virtual virtualBackend
 
 	mu      sync.Mutex
 	history []HistoryEntry
@@ -69,6 +74,28 @@ type Engine struct {
 
 func NewEngine() *Engine {
 	return &Engine{screen: computerwin32.New()}
+}
+
+// NewEngineWithMode 按桌面后端创建引擎。空串/interactive 保持原真实桌面行为；
+// virtual 使用私有 Desktop 对象。worker 入口默认 virtual，直接调 NewEngine 的
+// 单元测试默认 interactive，二者互不影响。
+func NewEngineWithMode(mode string) (*Engine, error) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "interactive", "real":
+		return NewEngine(), nil
+	case "virtual":
+		screen := computerwin32.New()
+		return &Engine{screen: screen, virtual: newVirtualBackend(screen)}, nil
+	default:
+		return nil, fmt.Errorf("computer_use: 未知桌面模式 %q（可选 interactive 或 virtual）", mode)
+	}
+}
+
+// Close 释放虚拟桌面的 Job Object 与 Desktop 对象；交互模式无操作。
+func (e *Engine) Close() {
+	if e != nil && e.virtual != nil {
+		e.virtual.Close()
+	}
 }
 
 // Methods 是 hello.methods 公布的接口清单；名称同时就是 host.computer.* 的
@@ -90,6 +117,9 @@ func Methods() []procMethod {
 		{"computer.script.list", "列出脚本", `{}`},
 		{"computer.history.list", "列出操作记录", `{"limit":100}`},
 		{"computer.history.clear", "清空操作记录", `{}`},
+		{"computer.desktop.status", "查看桌面后端模式、私有 Desktop 名称、应用窗口与虚拟指针", `{}`},
+		{"computer.desktop.reset", "终止私有 Desktop 中全部应用并清空会话状态（复用桌面对象，不影响用户桌面）", `{}`},
+		{"computer.app.launch", "在私有虚拟桌面中启动 GUI 应用并等待窗口出现", `{"path":"notepad.exe","args":[],"waitMs":4000,"maximize":false}`},
 	}
 }
 
@@ -105,7 +135,46 @@ func (e *Engine) dispatcher(method string, params json.RawMessage) (json.RawMess
 }
 
 func (e *Engine) dispatch(method string, params json.RawMessage) (json.RawMessage, error) {
+	// 私有桌面后端复用同一套 computer.* 方法名；模型工具不因模式改变而分叉。
+	if e.virtual != nil {
+		switch method {
+		case "computer.displays":
+			return e.virtual.displays(params)
+		case "computer.screenshot":
+			return e.virtual.screenshot(params)
+		case "computer.mouse.move":
+			return e.virtual.mouseMove(params)
+		case "computer.mouse.click":
+			return e.virtual.mouseClick(params)
+		case "computer.mouse.scroll":
+			return e.virtual.mouseScroll(params)
+		case "computer.keyboard.type":
+			return e.virtual.keyboardType(params)
+		case "computer.keyboard.key":
+			return e.virtual.keyboardKey(params)
+		case "computer.uia.list":
+			return e.virtual.uiaList(params)
+		case "computer.window.list":
+			return e.virtual.windowList(params)
+		case "computer.window.click":
+			return e.virtual.windowClick(params)
+		case "computer.window.type":
+			return e.virtual.windowType(params)
+		case "computer.desktop.status":
+			return e.virtual.status(params)
+		case "computer.desktop.reset":
+			return e.virtual.reset(params)
+		case "computer.app.launch":
+			return e.virtual.appLaunch(params)
+		}
+	}
 	switch method {
+	case "computer.desktop.status":
+		return json.Marshal(desktopStatus{Mode: "interactive", Backend: "user-desktop", Apps: []virtualAppInfo{}})
+	case "computer.desktop.reset":
+		return nil, fmt.Errorf("computer_use: 当前是交互桌面模式，没有私有 Desktop 可重置")
+	case "computer.app.launch":
+		return nil, fmt.Errorf("computer_use: 当前是交互桌面模式；请以 --desktop virtual 或 ADA_COMPUTER_DESKTOP=virtual 启动 computer_use 后再在私有桌面启动应用")
 	case "computer.displays":
 		return e.displays(params)
 	case "computer.screenshot":

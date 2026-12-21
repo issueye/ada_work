@@ -253,17 +253,6 @@ func keyCode(key string) (uint16, []uint16, error) {
 	return 0, nil, fmt.Errorf("不支持的按键 %q（可用 ctrl+c、enter、tab、方向键或单个字符）", key)
 }
 
-type windowInfo struct {
-	HWND   uintptr `json:"hwnd"`
-	Title  string  `json:"title"`
-	Class  string  `json:"class"`
-	PID    uint32  `json:"pid"`
-	X      int     `json:"x"`
-	Y      int     `json:"y"`
-	Width  int     `json:"width"`
-	Height int     `json:"height"`
-}
-
 type winRect struct{ Left, Top, Right, Bottom int32 }
 
 var (
