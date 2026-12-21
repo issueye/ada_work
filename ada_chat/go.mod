@@ -7,6 +7,7 @@ require (
 	github.com/egoist/mygo v0.10.0
 	github.com/firede/limu v0.5.1
 	github.com/firede/limu/limumygo v0.5.1
+	ada_chat/ada_kako v0.0.0
 	github.com/issueye/ada_go_v2 v0.0.0
 	github.com/issueye/ada_jsrt v0.0.0
 	github.com/issueye/ada_t v0.0.0-20261124083554-a4f16242a7af
@@ -16,6 +17,8 @@ require (
 
 // UI 运行时与插件契约在同一个仓库,本地开发用 replace 指向同级目录;
 // 发布包随二进制走,不需要模块缓存里的旧版本。
+replace ada_chat/ada_kako => ../plugins/ada_kako
+
 replace github.com/issueye/ada_t => ../ada_t
 
 replace github.com/issueye/ada_plugin => ../ada_plugin
@@ -44,3 +47,4 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	rsc.io/qr v0.2.0 // indirect
 )
+

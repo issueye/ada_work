@@ -16,7 +16,7 @@ func buildPTYProcess(t *testing.T) string {
 		name += ".exe"
 	}
 	exe := filepath.Join(t.TempDir(), name)
-	cmd := exec.Command("go", "build", "-o", exe, "../../cmd/ada_pty")
+	cmd := exec.Command("go", "build", "-o", exe, "../../../plugins/ada_kako/cmd/ada_pty")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("构建独立 ada_pty 失败: %v\n%s", err, out)
@@ -30,30 +30,30 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 	exe := buildPTYProcess(t)
 	events := make(chan TerminalEvent, 256)
 	c := newTerminalClient(exe, func(ev TerminalEvent) { events <- ev })
-	t.Cleanup(c.closeAll)
+	t.Cleanup(c.CloseAll)
 
 	dir := t.TempDir()
-	st, err := c.open(dir)
+	st, err := c.Open(dir)
 	if err != nil {
 		t.Skipf("当前环境无法启动独立 PTY: %v", err)
 	}
-	if !st.Running || st.ID == 0 || !sameTerminalDir(st.Cwd, dir) {
+	if !st.Running || st.ID == 0 || st.Cwd != dir {
 		t.Fatalf("独立进程 open 状态不符: %+v", st)
 	}
 	if pid, running := c.status(); !running || pid == 0 || pid == st.PID {
 		t.Fatalf("status 应报告 ada_pty 进程自身 pid/running: pid=%d running=%v shellPID=%d", pid, running, st.PID)
 	}
-	items := c.list()
+	items := c.List()
 	if len(items) != 1 || items[0].ID != st.ID || !items[0].Running {
 		t.Fatalf("list 应返回独立进程里的会话: %+v", items)
 	}
-	if err := c.write(st.ID, "echo __ADA_PTY_PROC_OK__\r"); err != nil {
+	if err := c.Write(st.ID, "echo __ADA_PTY_PROC_OK__\r"); err != nil {
 		t.Fatalf("pty.write 失败: %v", err)
 	}
 	var out strings.Builder
 	deadline := time.Now().Add(12 * time.Second)
 	for !strings.Contains(out.String(), "__ADA_PTY_PROC_OK__") && time.Now().Before(deadline) {
-		got, err := c.read(st.ID, time.Second)
+		got, err := c.Read(st.ID, time.Second)
 		if err != nil {
 			t.Fatalf("pty.read 失败: %v", err)
 		}
@@ -62,7 +62,7 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 	if !strings.Contains(out.String(), "__ADA_PTY_PROC_OK__") {
 		t.Fatalf("独立进程没读到命令输出: %q", out.String())
 	}
-	snap, err := c.snapshot(st.ID)
+	snap, err := c.Snapshot(st.ID)
 	if err != nil || !strings.Contains(snap.Transcript, "__ADA_PTY_PROC_OK__") {
 		t.Fatalf("snapshot 应带回放输出: %+v err=%v", snap, err)
 	}
@@ -76,13 +76,13 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 	if !gotEvent {
 		t.Fatal("独立进程应把 terminal output 事件经 RPC 广播回来")
 	}
-	if err := c.close(st.ID); err != nil {
+	if err := c.Close(st.ID); err != nil {
 		t.Fatalf("pty.close 失败: %v", err)
 	}
-	if items := c.list(); len(items) != 0 {
+	if items := c.List(); len(items) != 0 {
 		t.Fatalf("关闭后 list 应为空: %+v", items)
 	}
-	c.closeAll()
+	c.CloseAll()
 	wait := time.Now().Add(5 * time.Second)
 	for time.Now().Before(wait) {
 		if _, running := c.status(); !running {

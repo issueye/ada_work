@@ -24,7 +24,8 @@ func pluginRoots() []string {
 		out = append(out, filepath.Join(filepath.Dir(exe), "..", "plugins"))
 	}
 	if wd, err := os.Getwd(); err == nil {
-		out = append(out, filepath.Join(wd, "..", "ada_go", "plugins"), filepath.Join(wd, "ada_go", "plugins"))
+		out = append(out, filepath.Join(wd, "..", "..", "ada_go", "plugins"),
+			filepath.Join(wd, "..", "..", "..", "ada_go", "plugins"))
 	}
 	return out
 }

@@ -2,7 +2,7 @@ module ada_chat/ada_kako
 
 require ada_chat v0.0.0
 
-replace ada_chat => ../ada_chat
+replace ada_chat => ../../ada_chat
 
 go 1.27.3
 
@@ -20,16 +20,16 @@ require (
 
 // UI 运行时与插件契约在同一个仓库,本地开发用 replace 指向同级目录;
 // 发布包随二进制走,不需要模块缓存里的旧版本。
-replace github.com/issueye/ada_t => ../ada_t
+replace github.com/issueye/ada_t => ../../ada_t
 
-replace github.com/issueye/ada_plugin => ../ada_plugin
+replace github.com/issueye/ada_plugin => ../../ada_plugin
 
 // 桌面宿主只 import ada_go 的「线格式 + 控制契约」子包(control-rpc/wire、
 // seam/control、seamerr),不 import 任何 agent 实现;这样两端共用同一份
 // 编解码,S3 的 ACP/RPC 双跑才是在比同一件事(ADR 0026)。
-replace github.com/issueye/ada_go_v2 => ../ada_go
+replace github.com/issueye/ada_go_v2 => ../../ada_go
 
-replace github.com/issueye/ada_jsrt => ../ada_jsrt
+replace github.com/issueye/ada_jsrt => ../../ada_jsrt
 
 require (
 	github.com/MoeForge/moejs v0.1.0-alpha.11 // indirect
@@ -48,4 +48,6 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	rsc.io/qr v0.2.0 // indirect
 )
+
+
 

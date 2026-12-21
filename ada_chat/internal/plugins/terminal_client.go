@@ -87,7 +87,7 @@ func startTerminalProcess(exe string, notify func(TerminalEvent)) (*terminalProc
 	}
 	conn := wire.NewConn(context.Background(), stdout, stdin)
 	conn.SetEventHandler(func(ev string, payload json.RawMessage) {
-		if ev != terminalWorkerEventName || notify == nil {
+		if ev != terminalEvent || notify == nil {
 			return
 		}
 		var event TerminalEvent
@@ -143,13 +143,13 @@ func (c *terminalClient) request(method string, params any, out any) error {
 	return nil
 }
 
-func (c *terminalClient) open(cwd string) (TerminalState, error) {
+func (c *terminalClient) Open(cwd string) (TerminalState, error) {
 	var out TerminalState
 	err := c.request("pty.open", terminalOpenInput{Cwd: cwd}, &out)
 	return out, err
 }
 
-func (c *terminalClient) list() []TerminalState {
+func (c *terminalClient) List() []TerminalState {
 	var out []TerminalState
 	if err := c.request("pty.list", nil, &out); err != nil {
 		log.Printf("[pty] 读取 PTY 会话列表失败: %v", err)
@@ -158,57 +158,57 @@ func (c *terminalClient) list() []TerminalState {
 	return out
 }
 
-func (c *terminalClient) snapshot(id int) (TerminalState, error) {
+func (c *terminalClient) Snapshot(id int) (TerminalState, error) {
 	var out TerminalState
 	err := c.request("pty.snapshot", terminalIDInput{ID: id}, &out)
 	return out, err
 }
 
-func (c *terminalClient) read(id int, wait time.Duration) (TerminalState, error) {
+func (c *terminalClient) Read(id int, wait time.Duration) (TerminalState, error) {
 	var out TerminalState
 	err := c.request("pty.read", terminalReadInput{ID: id, WaitMs: int(wait / time.Millisecond)}, &out)
 	return out, err
 }
 
-func (c *terminalClient) write(id int, text string) error {
+func (c *terminalClient) Write(id int, text string) error {
 	return c.request("pty.write", terminalWriteInput{ID: id, Text: text}, nil)
 }
 
-func (c *terminalClient) resize(id, cols, rows int) error {
+func (c *terminalClient) Resize(id, cols, rows int) error {
 	return c.request("pty.resize", terminalResizeInput{ID: id, Cols: cols, Rows: rows}, nil)
 }
 
-func (c *terminalClient) close(id int) error {
+func (c *terminalClient) Close(id int) error {
 	return c.request("pty.close", terminalIDInput{ID: id}, nil)
 }
 
-func (c *terminalClient) clearTranscript(id int) error {
+func (c *terminalClient) ClearTranscript(id int) error {
 	return c.request("pty.clear", terminalIDInput{ID: id}, nil)
 }
 
-func (c *terminalClient) openSSH(in terminalSSHInput) (TerminalState, error) {
+func (c *terminalClient) OpenSSH(in terminalSSHInput) (TerminalState, error) {
 	var out TerminalState
 	err := c.request("ssh.open", in, &out)
 	return out, err
 }
 
-func (c *terminalClient) sftpList(id int, path string) (SftpListResult, error) {
+func (c *terminalClient) SftpList(id int, path string) (SftpListResult, error) {
 	var out SftpListResult
 	err := c.request("sftp.list", sftpPathInput{ID: id, Path: path}, &out)
 	return out, err
 }
 
-func (c *terminalClient) sftpRead(id int, path string) (string, error) {
+func (c *terminalClient) SftpRead(id int, path string) (string, error) {
 	var out string
 	err := c.request("sftp.read", sftpPathInput{ID: id, Path: path}, &out)
 	return out, err
 }
 
-func (c *terminalClient) sftpWrite(id int, path, text string) error {
+func (c *terminalClient) SftpWrite(id int, path, text string) error {
 	return c.request("sftp.write", sftpWriteInput{ID: id, Path: path, Text: text}, nil)
 }
 
-func (c *terminalClient) closeAll() {
+func (c *terminalClient) CloseAll() {
 	c.mu.Lock()
 	p := c.proc
 	c.proc = nil
@@ -274,5 +274,5 @@ func (h *Host) StopTerminalProcess() {
 	if h == nil || h.term == nil {
 		return
 	}
-	h.term.closeAll()
+	h.term.CloseAll()
 }

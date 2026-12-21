@@ -153,7 +153,8 @@ try {
                 }
                 # PTY 会话管理不再是桌面进程内的一部分：独立 ada_pty 程序用
                 # stdin/stdout 的项目 RPC 协议服务，随 bin/ 一起发布。
-                & go build -trimpath -tags mygo_noinspector -ldflags $ptyLd -o $ptyExe ./cmd/ada_pty
+                $kakoRoot = Join-Path (Split-Path -Parent $chatRoot) "plugins\ada_kako"
+                & go -C $kakoRoot build -trimpath -tags mygo_noinspector -ldflags $ptyLd -o $ptyExe ./cmd/ada_pty
                 if ($LASTEXITCODE -ne 0) {
                     throw "编译 ada_pty 失败(exit $LASTEXITCODE)"
                 }

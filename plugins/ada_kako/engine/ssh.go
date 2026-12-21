@@ -1,4 +1,4 @@
-package plugins
+package engine
 
 import (
 	"errors"
@@ -15,9 +15,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// terminalSSHInput 是 pty.ssh.open / host.pty.ssh.open 的参数：用户显式给出
+// SSHOpenInput 是 pty.ssh.open / host.pty.ssh.open 的参数：用户显式给出
 // 主机、端口、用户名与密码（密码只走过内存，不落盘、不进日志）。
-type terminalSSHInput struct {
+type SSHOpenInput struct {
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
 	User     string `json:"user"`
@@ -40,12 +40,12 @@ type SftpListResult struct {
 	Entries []SftpEntry `json:"entries"`
 }
 
-type sftpPathInput struct {
+type PathInput struct {
 	ID   int    `json:"id"`
 	Path string `json:"path"`
 }
 
-type sftpWriteInput struct {
+type WriteInputSftp struct {
 	ID   int    `json:"id"`
 	Path string `json:"path"`
 	Text string `json:"text"`
@@ -102,7 +102,7 @@ func (p *sshPty) closePipes() {
 	_ = p.outR.Close()
 }
 
-func (m *terminalManager) openSSH(in terminalSSHInput) (TerminalState, error) {
+func (m *Manager) OpenSSH(in SSHOpenInput) (TerminalState, error) {
 	host := strings.TrimSpace(in.Host)
 	user := strings.TrimSpace(in.User)
 	if host == "" || user == "" {
@@ -184,7 +184,7 @@ func (m *terminalManager) openSSH(in terminalSSHInput) (TerminalState, error) {
 	return st, nil
 }
 
-func (m *terminalManager) sshClientFor(id int) (*ssh.Client, error) {
+func (m *Manager) sshClientFor(id int) (*ssh.Client, error) {
 	m.mu.Lock()
 	s := m.sessions[id]
 	m.mu.Unlock()
@@ -198,7 +198,7 @@ func (m *terminalManager) sshClientFor(id int) (*ssh.Client, error) {
 	return remote.client, nil
 }
 
-func (m *terminalManager) sftpList(id int, path string) (SftpListResult, error) {
+func (m *Manager) SftpList(id int, path string) (SftpListResult, error) {
 	client, err := m.sshClientFor(id)
 	if err != nil {
 		return SftpListResult{}, err
@@ -231,7 +231,7 @@ func (m *terminalManager) sftpList(id int, path string) (SftpListResult, error) 
 	return out, nil
 }
 
-func (m *terminalManager) sftpRead(id int, path string) (string, error) {
+func (m *Manager) SftpRead(id int, path string) (string, error) {
 	client, err := m.sshClientFor(id)
 	if err != nil {
 		return "", err
@@ -253,7 +253,7 @@ func (m *terminalManager) sftpRead(id int, path string) (string, error) {
 	return string(b), nil
 }
 
-func (m *terminalManager) sftpWrite(id int, path, text string) error {
+func (m *Manager) SftpWrite(id int, path, text string) error {
 	client, err := m.sshClientFor(id)
 	if err != nil {
 		return err

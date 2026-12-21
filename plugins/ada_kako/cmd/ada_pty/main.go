@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"ada_chat/internal/plugins"
+	"ada_chat/ada_kako/engine"
 )
 
 func main() {
@@ -14,7 +14,7 @@ func main() {
 		fmt.Println("ada_pty 0.1.0")
 		return
 	}
-	if err := plugins.RunTerminalWorker(os.Stdin, os.Stdout); err != nil {
+	if err := engine.RunTerminalWorker(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "ada_pty:", err)
 		os.Exit(1)
 	}

@@ -354,7 +354,7 @@ func (h *Host) Stop() {
 		h.app.BusRemoveAllPluginSubs()
 	}
 	if h.term != nil {
-		h.term.closeAll()
+		h.term.CloseAll()
 	}
 	_ = h.adat.Stop()
 }
@@ -587,7 +587,7 @@ func (h *Host) Unload(id string) error {
 		h.app.BusRemovePlugin(id)
 	}
 	if id == terminalPluginID && h.term != nil {
-		h.term.closeAll()
+		h.term.CloseAll()
 	}
 	// 消息级实例的 ID 随插件卸载作废;缓存也要一并丢掉,重新启用时才会按同一条
 	// 消息重新挂载(否则 props 没变,会被当成「已经挂着」而一直不显示)。
