@@ -2,21 +2,20 @@
 
 ## 运行形态
 
-- `ada_chat/cmd/ada_pty/main.go` 是独立可执行程序 `ada_pty(.exe)`，和 `ada_chat` 同在
-  `bin/`；桌面宿主用 `Host.UseTerminalProcess(exe)` 把终端后端换成
-  `terminalClient`（`internal/plugins/terminal_client.go`）。不再由桌面进程内的
-  `terminalManager` 实际托管桌面 PTY（进程内 manager 保留作单元测试/嵌入兼容）。
+- `plugins/ada_kako/cmd/ada_pty/main.go` 是独立可执行程序 `ada_pty(.exe)`，和 `ada_chat`
+  同在 `bin/`；桌面宿主用 `Host.UseTerminalProcess(exe)` 把终端后端换成
+  `terminalClient`（`internal/plugins/terminal_client.go`）。它只做 terminalBackend
+  适配，启动/握手/调用/事件统一走公共 `ada_chat/procplugin`（`Process` 与 `Server`，
+  详见 `docs/process-rpc.md`）。进程内 manager 保留作单元测试/嵌入兼容。
 - 进程 ID 是 **`pty`**。接入的是项目现有 `control-rpc/wire` 行式 JSON RPC（与 agent
-  同源）：`ada_pty` 读 stdin、写 stdout，`terminalWorkerHandle`
-  （`terminal_worker.go`）的方法为 `hello`、`pty.open/list/snapshot/read/write/resize/
-  close/clear`、`pty.closeAll`；`terminal` 事件（output/exit/open/closed，带会话 id）
-  经 wire event 推回。客户端按需启动进程、校验 hello，出错或进程结束后下一请求可重起。
-- 对外命名 `host.<进程名ID>.*`：UI 插件调用 `ctx.api.call('host','pty.open',…)`，对应
-  `ui.capabilities` 里的 `host.pty.open` / `.list` / `.snapshot` / `.read` / `.write` /
-  `.resize` / `.close` / `.clear`。旧的 `host.terminal.*` 保留为同一实现的兼容别名。
-  agent 反向扩展也迁到 `host.pty.*`：`rpcclient.Hello.extensions` 声明 `host.pty`
-  （保留旧 `terminal`），`Supervisor.handleTerminal` 注册 `host.pty.open/list/read/write/
-  resize/close`，`plugin.ts` 用 `invoke("host.pty.…")`。
+  同源）：`ada_pty` 读 stdin、写 stdout。`procplugin.Server` 处理 `hello` 并按
+  `engine.Methods()` 公布的 `pty.open/list/snapshot/read/write/resize/close/clear、
+  pty.ssh.open、pty.sftp.*` 分发；`terminal` 事件（output/exit/open/closed，带会话 id）
+  经 wire event 推回。`procplugin.Process` 按需启动进程、校验 hello，出错或进程结束
+  后下一请求可重起。
+- 对外命名 `host.<进程名ID>.*`：UI 插件调用 `ctx.api.call('host','pty.open',…)`，
+  `ui.capabilities` 使用通配 `host.pty.*`。agent 反向扩展的 `rpcclient.Hello.extensions`
+  声明 `host.pty`，`plugin.ts` 用 `invoke("host.pty.…")`。
 - 接口映射类似 MCP 的 tools/list：ada_kako 的 `hello.methods` 公布 `MethodInfo[]`
   （`name/title/input`），`Host.exposeServices` 按清单逐条把 `host.<name>` 映射到
   `engine.Manager.Invoke(name, rawJSON)`；`Supervisor.handleTerminal` 同样按清单动态

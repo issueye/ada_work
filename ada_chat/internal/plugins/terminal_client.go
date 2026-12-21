@@ -1,160 +1,47 @@
 package plugins
 
-// terminal_client.go 把桌面侧原先进程内的 terminalManager 换成独立 ada_pty
-// 可执行程序：stdin/stdout 上传的是项目现有 control-rpc/wire 的行式 JSON RPC，
-// 方法名是 host.pty.* 对应的 pty.open/list/read/...，事件名是 terminal。
+// terminal_client.go 是 ada_kako 的 terminalBackend 适配器：进程启动、wire
+// 连接、hello 接口清单与方法调用全部委托给通用 procplugin.Process，不再
+// 在插件里手写一套 stdio/RPC 生命周期。
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"log"
-	"os/exec"
-	"sync"
 	"time"
 
-	wire "github.com/issueye/ada_go_v2/plugins/provider/control-rpc/wire"
+	"ada_chat/procplugin"
 )
 
 const terminalRequestTimeout = 30 * time.Second
 
-// terminalClient 实现 terminalBackend；进程按需启动，连接断开后下一次请求
-// 会重新启动。原桌面程序的 terminalManager 代码仍是独立进程里的实现本体，
-// 两边共用同一张 TerminalState/事件契约。
 type terminalClient struct {
-	exe    string
-	notify func(TerminalEvent)
-
-	mu   sync.Mutex
-	proc *terminalProcess
-}
-
-type terminalProcess struct {
-	cmd     *exec.Cmd
-	conn    *wire.Conn
-	stdin   io.WriteCloser
-	done    chan struct{}
-	methods []MethodInfo
+	process *procplugin.Process
 }
 
 func newTerminalClient(exe string, notify func(TerminalEvent)) *terminalClient {
-	return &terminalClient{exe: exe, notify: notify}
-}
-
-func (c *terminalClient) ensure() (*terminalProcess, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.proc != nil {
-		select {
-		case <-c.proc.done:
-			c.proc = nil
-		default:
-			return c.proc, nil
+	var onEvent func(string, json.RawMessage)
+	if notify != nil {
+		onEvent = func(event string, payload json.RawMessage) {
+			if event != terminalEvent {
+				return
+			}
+			var ev TerminalEvent
+			if err := json.Unmarshal(payload, &ev); err == nil && ev.Kind != "" {
+				notify(ev)
+			}
 		}
 	}
-	if c.exe == "" {
-		return nil, errors.New("没有配置独立 PTY 进程可执行文件")
-	}
-	p, err := startTerminalProcess(c.exe, c.notify)
-	if err != nil {
-		return nil, err
-	}
-	c.proc = p
-	return p, nil
-}
-
-func startTerminalProcess(exe string, notify func(TerminalEvent)) (*terminalProcess, error) {
-	cmd := exec.Command(exe)
-	configureTerminalCmd(cmd)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, fmt.Errorf("接入 ada_pty stdin 失败: %w", err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return nil, fmt.Errorf("接入 ada_pty stdout 失败: %w", err)
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return nil, fmt.Errorf("接入 ada_pty stderr 失败: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("启动 ada_pty 失败: %w", err)
-	}
-	conn := wire.NewConn(context.Background(), stdout, stdin)
-	conn.SetEventHandler(func(ev string, payload json.RawMessage) {
-		if ev != terminalEvent || notify == nil {
-			return
-		}
-		var event TerminalEvent
-		if err := json.Unmarshal(payload, &event); err == nil && event.Kind != "" {
-			notify(event)
-		}
-	})
-	p := &terminalProcess{cmd: cmd, conn: conn, stdin: stdin, done: make(chan struct{})}
-	go func() {
-		err := conn.Serve()
-		_ = cmd.Wait()
-		close(p.done)
-		if err != nil {
-			log.Printf("[pty] ada_pty RPC 已结束: %v", err)
-		}
-	}()
-	go func() {
-		sc := bufio.NewScanner(stderr)
-		for sc.Scan() {
-			log.Printf("[pty] %s", sc.Text())
-		}
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
-	defer cancel()
-	raw, err := conn.Request(ctx, "hello", nil)
-	if err != nil {
-		_ = conn.Close()
-		_ = stdin.Close()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		return nil, fmt.Errorf("ada_pty 握手失败: %w", err)
-	}
-	var hello struct {
-		Methods []MethodInfo `json:"methods"`
-	}
-	if err := json.Unmarshal(raw, &hello); err != nil {
-		_ = conn.Close()
-		_ = stdin.Close()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		return nil, fmt.Errorf("ada_pty 接口清单非法: %w", err)
-	}
-	p.methods = hello.Methods
-	return p, nil
+	return &terminalClient{process: procplugin.NewProcess(procplugin.ProcessOptions{
+		Executable: exe,
+		OnEvent:    onEvent,
+	})}
 }
 
 func (c *terminalClient) request(method string, params any, out any) error {
-	p, err := c.ensure()
-	if err != nil {
-		return err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
 	defer cancel()
-	raw, err := p.conn.Request(ctx, method, params)
-	if err != nil {
-		return err
-	}
-	if out == nil || len(raw) == 0 {
-		return nil
-	}
-	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("ada_pty %s 响应非法: %w", method, err)
-	}
-	return nil
+	return c.process.Call(ctx, method, params, out)
 }
 
 func (c *terminalClient) Open(cwd string) (TerminalState, error) {
@@ -222,63 +109,35 @@ func (c *terminalClient) SftpWrite(id int, path, text string) error {
 	return c.request("sftp.write", sftpWriteInput{ID: id, Path: path, Text: text}, nil)
 }
 
-// Methods 返回独立进程 hello 公布的接口清单；不在这里写死任何方法名。
+// Methods 触发按需启动并返回子进程 hello.methods 公布的接口清单。
 func (c *terminalClient) Methods() []MethodInfo {
-	p, err := c.ensure()
-	if err != nil {
-		return nil
-	}
-	return append([]MethodInfo(nil), p.methods...)
-}
-
-// Invoke 按 hello.methods 里的方法名透传原始 JSON 参数/结果；宿主据此
-// 动态映射 host.pty.<后缀>，不再为每个方法写 Go 转发函数。
-func (c *terminalClient) Invoke(method string, params json.RawMessage) (json.RawMessage, error) {
-	p, err := c.ensure()
-	if err != nil {
-		return nil, err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
 	defer cancel()
-	return p.conn.Request(ctx, method, params)
+	if err := c.process.Ensure(ctx); err != nil {
+		log.Printf("[pty] 读取 ada_kako 接口清单失败: %v", err)
+		return nil
+	}
+	return c.process.Methods()
+}
+
+// Invoke 按接口清单里的方法名透传原始 JSON 入参/结果。
+func (c *terminalClient) Invoke(method string, params json.RawMessage) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
+	defer cancel()
+	return c.process.Invoke(ctx, method, params)
 }
 
 func (c *terminalClient) CloseAll() {
-	c.mu.Lock()
-	p := c.proc
-	c.proc = nil
-	c.mu.Unlock()
-	if p == nil {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	_, _ = p.conn.Request(ctx, "pty.closeAll", nil)
+	_, _ = c.process.Invoke(ctx, "pty.closeAll", nil)
 	cancel()
-	_ = p.conn.Close()
-	_ = p.stdin.Close()
+	c.process.Close()
 }
 
-// status 返回独立 ada_pty 进程的 PID 与是否在运行，供进程管理页展示；
-// 不触发按需启动。
-func (c *terminalClient) status() (pid int, running bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.proc == nil {
-		return 0, false
-	}
-	select {
-	case <-c.proc.done:
-		return 0, false
-	default:
-	}
-	if c.proc.cmd != nil && c.proc.cmd.Process != nil {
-		return c.proc.cmd.Process.Pid, true
-	}
-	return 0, false
-}
+// status 返回独立 ada_kako 进程 PID 与是否在运行（不触发启动）。
+func (c *terminalClient) status() (int, bool) { return c.process.PID() }
 
-// UseTerminalProcess 将桌面宿主的 PTY 后端切换到独立 ada_pty 程序。应在界面
-// 打开前的主线程启动阶段调用；未调用时保持进程内 manager（测试与嵌入兼容）。
+// UseTerminalProcess 将桌面宿主的 PTY 后端切换到独立 ada_kako 进程。
 func (h *Host) UseTerminalProcess(exe string) {
 	if h == nil {
 		return
@@ -304,7 +163,7 @@ func (h *Host) TerminalProcessStatus() (pid int, running bool) {
 }
 
 // StopTerminalProcess 结束独立 PTY 服务进程并释放它管理中的全部 shell；
-// 下一次 terminal.open/list 仍会按需重新启动新的 ada_pty 进程。
+// 下一次 terminal.open/list 仍会按需重新启动新的 ada_kako 进程。
 func (h *Host) StopTerminalProcess() {
 	if h == nil || h.term == nil {
 		return

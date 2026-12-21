@@ -7,6 +7,17 @@
 
 ## 未发布
 
+### 变更：抽出通用进程 RPC（procplugin），ada_kako 切换到该方案
+
+- 新增公共包 `ada_chat/procplugin`：`Server` 封装 hello 方法清单公告、按名称
+  JSON 参数分发、事件广播；`Process`（RPC client）封装按需启动、管道接线、
+  握手、调用、stderr 日志、事件回调与断线后重启。
+- `plugins/ada_kako/engine/worker.go` 改用 `procplugin.Server`；`ada_chat` 的
+  `terminalClient` 删除手写进程/wire/client 生命周期，改为薄 `terminalBackend`
+  适配层并委托 `procplugin.Process`。
+- 新增 `ada_chat/procplugin/procplugin_test.go` 验证 hello 动态接口、方法分发、
+  hidden 方法、未知方法错误与事件帧。新增 `docs/process-rpc.md` 记录通用方案。
+
 ### 变更：ada_kako RPC 接口清单改为动态公布/映射
 
 - worker `hello` 新增 `methods: MethodInfo[]`（`pty.*`、`ssh.open`、`sftp.*` 的名称/

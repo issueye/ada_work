@@ -11,7 +11,7 @@ import (
 	"io"
 	"time"
 
-	wire "github.com/issueye/ada_go_v2/plugins/provider/control-rpc/wire"
+	"ada_chat/procplugin"
 )
 
 const (
@@ -20,14 +20,8 @@ const (
 	terminalWorkerEventName = "terminal"
 )
 
-// MethodInfo 是 worker 动态公布的接口清单；hello.methods 带回它，
-// 桌面宿主据此把 host.pty.<后缀> 的方法路由映射到 Call，而不是在
-// ada_chat 里写死方法名。Input 是给模型/界面看的参数提示。
-type MethodInfo struct {
-	Name  string `json:"name"`
-	Title string `json:"title,omitempty"`
-	Input string `json:"input,omitempty"`
-}
+// MethodInfo 是通用 procplugin 契约里的接口清单项。
+type MethodInfo = procplugin.MethodInfo
 
 // Methods 是 ada_kako 当前发布的 RPC 接口。pty.closeAll 仅供宿主收尾，
 // 不作为可发现/可调用的公共接口。
@@ -52,14 +46,27 @@ func Methods() []MethodInfo {
 // 结束所有 PTY shell；命令行入口把 os.Stdin/os.Stdout 传进来。
 func RunTerminalWorker(in io.Reader, out io.Writer) error {
 	m := NewManager(nil)
-	conn := wire.NewConn(context.Background(), in, out)
-	conn.SetRequestHandler(func(_ context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
-		return terminalWorkerHandle(m, method, params)
+	srv := procplugin.NewServer(procplugin.ServerInfo{
+		Server: "ada_kako", Version: "0.1.0", Protocol: terminalWorkerProtocol,
+		ProcessID: terminalProcessID, Extensions: []string{"host.pty"},
+	}, in, out)
+	for _, info := range Methods() {
+		info := info
+		if err := srv.HandleMethod(info, func(_ context.Context, params json.RawMessage) (json.RawMessage, error) {
+			return terminalWorkerHandle(m, info.Name, params)
+		}); err != nil {
+			return err
+		}
+	}
+	// pty.closeAll 仅供宿主收尾，不放进 hello.methods。
+	srv.HandleHidden("pty.closeAll", func(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
+		m.CloseAll()
+		return json.Marshal(map[string]bool{"ok": true})
 	})
 	m.notify = func(ev TerminalEvent) {
-		_ = conn.Emit(terminalWorkerEventName, ev)
+		_ = srv.Emit(terminalWorkerEventName, ev)
 	}
-	err := conn.Serve()
+	err := srv.Serve()
 	m.CloseAll()
 	return err
 }
@@ -68,12 +75,6 @@ func RunTerminalWorker(in io.Reader, out io.Writer) error {
 // host.pty.* 同名但省去 host.pty. 前缀（进程边界由 client 托管）。
 func terminalWorkerHandle(m *Manager, method string, params json.RawMessage) (json.RawMessage, error) {
 	switch method {
-	case "hello":
-		return json.Marshal(map[string]any{
-			"server": "ada_pty", "protocol": terminalWorkerProtocol,
-			"processId": terminalProcessID, "extensions": []string{"host.pty"},
-			"methods": Methods(),
-		})
 	case "pty.open":
 		var in OpenInput
 		if err := json.Unmarshal(params, &in); err != nil {
