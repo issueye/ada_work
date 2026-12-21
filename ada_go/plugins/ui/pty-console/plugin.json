@@ -34,9 +34,13 @@
       "host.pty.write",
       "host.pty.resize",
       "host.pty.close",
-      "host.pty.clear"
+      "host.pty.clear",
+      "host.pty.ssh.open",
+      "host.pty.sftp.list",
+      "host.pty.sftp.read",
+      "host.pty.sftp.write"
     ],
-    "digest": "sha256:ee1200138bca14c753923325da3929b9a315eda0e36785f12d0e98c908c74c19"
+    "digest": "sha256:c02db6444a093434a92385925ca30c3f88f72df3b5a948b51a0b63ce57c15648"
   },
   "skills": [
     {

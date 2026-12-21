@@ -112,13 +112,19 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: OPEN_TOOL,
-      summary: "在当前会话绑定的工作区目录新建一个 PTY 会话，返回会话 id；多个会话可同时在桌面独立窗口里切换",
+      summary: "在显式传入的 cwd 目录新建一个本地 PTY 会话，返回会话 id；cwd 必填（相对路径按当前会话工作区解析）",
       readOnly: false,
-      input: { type: "object", properties: {} },
+      input: {
+        type: "object",
+        required: ["cwd"],
+        properties: { cwd: { type: "string", description: "要打开的目录；显式必填，不再自动取活动工作区" } },
+      },
     },
-    () =>
+    (args) =>
       withTerminal("打开 PTY 控制台失败", () => {
-        const out = invoke("host.pty.open", {}) as TerminalState
+        const cwd = typeof args.cwd === "string" ? args.cwd.trim() : ""
+        if (!cwd) return failed("pty_open 需要显式传入 cwd 目录")
+        const out = invoke("host.pty.open", { cwd }) as TerminalState
         return ok(stateText(out) +
           "\n之后 pty_write / pty_read / pty_resize / pty_close 都要带这个 id；pty_list 可查看全部会话。")
       }),

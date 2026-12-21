@@ -116,6 +116,45 @@ func terminalWorkerHandle(m *terminalManager, method string, params json.RawMess
 	case "pty.closeAll":
 		m.closeAll()
 		return json.Marshal(map[string]bool{"ok": true})
+	case "ssh.open":
+		var in terminalSSHInput
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, fmt.Errorf("ssh.open 参数非法: %w", err)
+		}
+		st, err := m.openSSH(in)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(st)
+	case "sftp.list":
+		var in sftpPathInput
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, fmt.Errorf("sftp.list 参数非法: %w", err)
+		}
+		out, err := m.sftpList(in.ID, in.Path)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(out)
+	case "sftp.read":
+		var in sftpPathInput
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, fmt.Errorf("sftp.read 参数非法: %w", err)
+		}
+		out, err := m.sftpRead(in.ID, in.Path)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(out)
+	case "sftp.write":
+		var in sftpWriteInput
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, fmt.Errorf("sftp.write 参数非法: %w", err)
+		}
+		if err := m.sftpWrite(in.ID, in.Path, in.Text); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]bool{"ok": true})
 	default:
 		return nil, fmt.Errorf("unknown ada_pty method %q", method)
 	}

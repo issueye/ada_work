@@ -954,6 +954,10 @@ func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "pty.resize", h.terminalResize)
 	_ = h.adat.ExposeHost("host", "pty.close", h.terminalClose)
 	_ = h.adat.ExposeHost("host", "pty.clear", h.terminalClear)
+	_ = h.adat.ExposeHost("host", "pty.ssh.open", h.terminalSSHOpen)
+	_ = h.adat.ExposeHost("host", "pty.sftp.list", h.terminalSFTPList)
+	_ = h.adat.ExposeHost("host", "pty.sftp.read", h.terminalSFTPRead)
+	_ = h.adat.ExposeHost("host", "pty.sftp.write", h.terminalSFTPWrite)
 	_ = h.adat.ExposeHost("host", "processes.list", h.processesList)
 	_ = h.adat.ExposeHost("host", "processes.stop", h.processesStop)
 }

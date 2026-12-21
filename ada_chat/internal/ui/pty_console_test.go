@@ -18,7 +18,7 @@ import (
 	"ada_chat/internal/ui"
 )
 
-func newPTYWindowTester(t *testing.T, a *app.App, h *plugins.Host) *mui.Tester {
+func newPTYWindowTester(t *testing.T, a *app.App, h *plugins.Host, cwd string) *mui.Tester {
 	t.Helper()
 	v := ui.NewPluginWindow(a, "pty-console")
 	v.SetPlugins(h)
@@ -29,6 +29,12 @@ func newPTYWindowTester(t *testing.T, a *app.App, h *plugins.Host) *mui.Tester {
 	// setup 可能在插件装载时（快照仍为空）已跑过，这次事件必须能刷新并建首会话。
 	_ = h.Open("pty-console")
 	tt.Frame()
+	if cwd != "" {
+		if _, err := h.TerminalOpenAt(cwd); err != nil {
+			t.Fatalf("显式 cwd 打开本地会话失败: %v", err)
+		}
+		tt.Frame()
+	}
 	return tt
 }
 
@@ -67,7 +73,7 @@ func TestPTYConsoleWindowSlotInWorkspace(t *testing.T) {
 		t.Fatalf("PTY 控制台不应再占用主窗口抽屉/整页: drawer=%q page=%q", h.DrawerOwner(), h.PageOwner())
 	}
 
-	wt := newPTYWindowTester(t, a, h)
+	wt := newPTYWindowTester(t, a, h, ws)
 	waitUntil(t, wt, "起始目录")
 	waitUntil(t, wt, "运行中")
 	waitNoText(t, wt, "正在连接 PTY…")
@@ -97,15 +103,15 @@ func TestPTYConsoleMultipleSessions(t *testing.T) {
 	a.ActiveID = 1
 	h := todoHost(t, a)
 	t.Cleanup(func() { closePTYSessions(h) })
-	tt := newPTYWindowTester(t, a, h)
+	tt := newPTYWindowTester(t, a, h, ws1)
 	waitUntil(t, tt, "运行中")
 	waitUntil(t, tt, ws1)
 
 	// 新会话未显式指定 cwd 时必须取当前活动会话的机器人工作区。
 	a.ActiveID = 2
 	tt.Frame()
-	if err := tt.Click("新建会话"); err != nil {
-		t.Fatalf("点击新建会话失败: %v", err)
+	if _, err := h.TerminalOpenAt(ws2); err != nil {
+		t.Fatalf("显式 cwd 打开第二个会话失败: %v", err)
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
@@ -161,7 +167,7 @@ func TestPTYConsoleRunsCommand(t *testing.T) {
 	a.Sessions[0].BotID = 1
 	h := todoHost(t, a)
 	t.Cleanup(func() { closePTYSessions(h) })
-	tt := newPTYWindowTester(t, a, h)
+	tt := newPTYWindowTester(t, a, h, ws)
 	waitUntil(t, tt, "运行中")
 
 	var input mui.AccessInfo

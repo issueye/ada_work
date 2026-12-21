@@ -186,6 +186,28 @@ func (c *terminalClient) clearTranscript(id int) error {
 	return c.request("pty.clear", terminalIDInput{ID: id}, nil)
 }
 
+func (c *terminalClient) openSSH(in terminalSSHInput) (TerminalState, error) {
+	var out TerminalState
+	err := c.request("ssh.open", in, &out)
+	return out, err
+}
+
+func (c *terminalClient) sftpList(id int, path string) (SftpListResult, error) {
+	var out SftpListResult
+	err := c.request("sftp.list", sftpPathInput{ID: id, Path: path}, &out)
+	return out, err
+}
+
+func (c *terminalClient) sftpRead(id int, path string) (string, error) {
+	var out string
+	err := c.request("sftp.read", sftpPathInput{ID: id, Path: path}, &out)
+	return out, err
+}
+
+func (c *terminalClient) sftpWrite(id int, path, text string) error {
+	return c.request("sftp.write", sftpWriteInput{ID: id, Path: path, Text: text}, nil)
+}
+
 func (c *terminalClient) closeAll() {
 	c.mu.Lock()
 	p := c.proc

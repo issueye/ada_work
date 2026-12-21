@@ -145,7 +145,7 @@ func TestTSPTYConsoleTools(t *testing.T) {
 		}
 	}
 
-	open := callPTYTool(t, reg, "pty_open", map[string]any{})
+	open := callPTYTool(t, reg, "pty_open", map[string]any{"cwd": "E:/work"})
 	if open.Status != seamtools.StatusOK || !strings.Contains(ptyText(open), "运行中") ||
 		!strings.Contains(ptyText(open), "E:/work") {
 		t.Fatalf("pty_open 结果不符: %+v", open)

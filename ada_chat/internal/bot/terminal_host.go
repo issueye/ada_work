@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"ada_chat/internal/plugins"
@@ -96,9 +97,22 @@ func (s *Supervisor) rpcTerminalOpen(r *instance, params json.RawMessage) (any, 
 	if h == nil {
 		return nil, errors.New("桌面终端扩展未就绪")
 	}
-	cwd, err := s.terminalCallerWorkspace(r, sessionID)
-	if err != nil {
-		return nil, err
+	var in struct {
+		Cwd string `json:"cwd"`
+	}
+	if err := json.Unmarshal(params, &in); err != nil {
+		return nil, errors.New("host.pty.open 参数非法")
+	}
+	cwd := strings.TrimSpace(in.Cwd)
+	if cwd == "" {
+		return nil, errors.New("host.pty.open 需要显式传入 cwd（本地目录；相对路径按当前会话工作区解析）")
+	}
+	if !filepath.IsAbs(cwd) {
+		base, err := s.terminalCallerWorkspace(r, sessionID)
+		if err != nil {
+			return nil, err
+		}
+		cwd = filepath.Join(base, cwd)
 	}
 	return h.TerminalOpenAt(cwd)
 }

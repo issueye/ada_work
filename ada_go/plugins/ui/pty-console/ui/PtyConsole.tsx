@@ -15,6 +15,18 @@ export default {
       draft: '',
       error: '',
       loaded: false,
+      newCwd: '',
+      sshOpen: false,
+      sshHost: '',
+      sshPort: '22',
+      sshUser: '',
+      sshPass: '',
+      sftpOpen: false,
+      sftpPath: '.',
+      sftpEntries: [],
+      sftpPreview: '',
+      sftpFile: '',
+      sftpMsg: '',
     })
 
     function errorText(e) {
@@ -78,6 +90,8 @@ export default {
       }
       hit.id = s.id
       hit.running = !!s.running
+      hit.kind = s.kind || 'local'
+      hit.title = s.title || ''
       hit.pid = s.pid || 0
       hit.cwd = s.cwd || ''
       hit.shell = s.shell || ''
@@ -109,6 +123,10 @@ export default {
 
     function newSession(cwd) {
       state.error = ''
+      if (!cwd || String(cwd).trim() === '') {
+        state.error = '新建本地会话需要显式填写目录。'
+        return
+      }
       try {
         const arg = cwd ? { cwd: cwd } : {}
         const s = ctx.api.call('host', 'pty.open', arg)
@@ -132,17 +150,115 @@ export default {
     }
 
     function openNew() {
-      newSession('')
+      newSession(state.newCwd)
     }
 
     function ensureStarted() {
       state.error = ''
       try {
         listSessions()
-        if (state.sessions.length === 0) newSession('')
       } catch (e) {
         state.error = errorText(e)
         state.loaded = true
+      }
+    }
+
+    function sessionTitle(s) {
+      if (s.kind === 'ssh') return s.title || ('SSH ' + (s.cwd || ''))
+      return '终端 #' + s.id
+    }
+
+    function currentKind() {
+      return currentInfo().kind || 'local'
+    }
+
+    function currentLabel() {
+      return currentKind() === 'ssh' ? '远程主机' : '起始目录'
+    }
+
+    function toggleSSH() {
+      state.sshOpen = !state.sshOpen
+    }
+
+    function connectSSH() {
+      state.error = ''
+      if (!state.sshHost.trim() || !state.sshUser.trim()) {
+        state.error = 'SSH 连接需要填写主机与用户名。'
+        return
+      }
+      try {
+        const port = Number(state.sshPort) || 22
+        const s = ctx.api.call('host', 'pty.ssh.open', {
+          host: state.sshHost.trim(), port: port, user: state.sshUser.trim(),
+          password: state.sshPass, title: state.sshHost.trim(),
+        })
+        const hit = mergeSession(s)
+        if (hit) {
+          state.current = hit.id
+          state.sshOpen = false
+          state.sshPass = ''
+          state.sftpOpen = false
+          loadSnapshot(hit.id)
+        }
+      } catch (e) {
+        state.error = errorText(e)
+      }
+    }
+
+    function toggleFiles() {
+      if (state.sftpOpen) {
+        state.sftpOpen = false
+        return
+      }
+      state.sftpOpen = true
+      sftpReload()
+    }
+
+    function sftpReload() {
+      state.sftpMsg = ''
+      if (state.current === 0) return
+      try {
+        const out = ctx.api.call('host', 'pty.sftp.list', { id: state.current, path: state.sftpPath || '.' })
+        state.sftpPath = out.path || state.sftpPath
+        state.sftpEntries = out.entries || []
+      } catch (e) {
+        state.sftpMsg = errorText(e)
+      }
+    }
+
+    function joinSftpPath(name) {
+      let p = state.sftpPath || '.'
+      if (p === '.' || p === '') return name
+      if (p.endsWith('/')) return p + name
+      return p + '/' + name
+    }
+
+    function sftpClick(e) {
+      if (e.isDir) {
+        state.sftpPath = joinSftpPath(e.name)
+        state.sftpPreview = ''
+        state.sftpFile = ''
+        sftpReload()
+        return
+      }
+      try {
+        state.sftpFile = joinSftpPath(e.name)
+        state.sftpPreview = ctx.api.call('host', 'pty.sftp.read', { id: state.current, path: state.sftpFile })
+        state.sftpMsg = ''
+      } catch (err) {
+        state.sftpMsg = errorText(err)
+      }
+    }
+
+    function sftpSave() {
+      if (state.sftpFile === '') return
+      try {
+        ctx.api.call('host', 'pty.sftp.write', {
+          id: state.current, path: state.sftpFile, text: state.sftpPreview,
+        })
+        state.sftpMsg = '已保存 ' + state.sftpFile
+      } catch (err) {
+        state.sftpMsg = errorText(err)
       }
     }
 
@@ -267,6 +383,7 @@ export default {
       state, theme, send, interrupt, restart, clearOutput, closeSession, newSession, openNew, select,
       currentCwd,
       currentInfo, currentOutput, statusText, statusColor,
+      sessionTitle, currentKind, currentLabel, toggleSSH, connectSSH, toggleFiles, sftpReload, sftpClick, sftpSave,
     }
   },
 }
@@ -284,8 +401,22 @@ export const template = (
       </Column>
       <Spacer />
       <Text font-size="12" a-bind:color={theme.tertiary}>{state.sessions.length} 个会话</Text>
+      <Button a-on:click={toggleSSH}>SSH 连接</Button>
+    </Row>
+    <Row gap="6" align="center" padding="0,16,8,16">
+      <Text font-size="12" a-bind:color={theme.tertiary}>本地目录</Text>
+      <TextInput a-model={state.newCwd} grow placeholder="必填：新建本地会话的目录（绝对路径）" />
       <PrimaryButton a-on:click={openNew}>新建会话</PrimaryButton>
     </Row>
+    <Column a-if={state.sshOpen} gap="6" padding="0,16,8,16">
+      <Row gap="6" align="center">
+        <TextInput a-model={state.sshHost} grow placeholder="SSH 主机，如 127.0.0.1" />
+        <TextInput a-model={state.sshPort} width="70" placeholder="端口 22" />
+        <TextInput a-model={state.sshUser} width="130" placeholder="用户名" />
+        <TextInput a-model={state.sshPass} width="170" placeholder="密码（不保存）" />
+        <Button a-on:click={connectSSH}>连接 SSH</Button>
+      </Row>
+    </Column>
     <Row grow basis="0" min-height="0" gap="14" padding="0,16,12,16" align="stretch">
       <Column width="230" min-height="0" gap="4">
         <Row gap="6" align="center" padding="0,4,4,4">
@@ -303,7 +434,7 @@ export const template = (
               <Row gap="6" align="center">
                 <Icon name="terminal" font-size="13"
                       a-bind:color={s.id === state.current ? theme.accent : theme.tertiary} />
-                <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>终端 #{s.id}</Text>
+                <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>{sessionTitle(s)}</Text>
                 <Spacer />
                 <Text font-size="11" a-bind:color={statusColor(s)}>{statusText(s)}</Text>
               </Row>
@@ -318,7 +449,7 @@ export const template = (
         <Column gap="7" padding="10,12" radius="10" border="1"
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Row gap="8" align="center" min-width="0">
-            <Text font-size="12" a-bind:color={theme.tertiary}>起始目录</Text>
+            <Text font-size="12" a-bind:color={theme.tertiary}>{currentLabel()}</Text>
             <Text font-size="12" single-line grow basis="0" min-width="0"
                   a-bind:color={theme.fg}>{currentCwd()}</Text>
             <Text font-size="12" font-weight="600" a-bind:color={statusColor(currentInfo())}>{statusText(currentInfo())}</Text>
@@ -327,8 +458,32 @@ export const template = (
             <Button a-on:click={restart}>重启</Button>
             <Button a-on:click={interrupt}>中断 Ctrl+C</Button>
             <Button a-on:click={clearOutput}>清空显示</Button>
+            <Button a-if={currentKind() === 'ssh'} a-on:click={toggleFiles}>SFTP 文件</Button>
             <Spacer />
             <Button a-on:click={closeSession}>关闭终端</Button>
+          </Row>
+        </Column>
+        <Column a-if={currentKind() === 'ssh' && state.sftpOpen} gap="6" padding="8,12" radius="10"
+                border="1" a-bind:border-color={theme.border} a-bind:background={theme.panel}>
+          <Row gap="6" align="center">
+            <Text font-size="12" a-bind:color={theme.tertiary}>SFTP 路径</Text>
+            <TextInput a-model={state.sftpPath} grow placeholder="远程目录或文件的路径" />
+            <Button a-on:click={sftpReload}>加载</Button>
+          </Row>
+          <Text a-if={state.sftpMsg !== ''} font-size="11" a-bind:color={theme.errorText || '#B4444C'}>{state.sftpMsg}</Text>
+          <Scroll max-height="130" min-height="0">
+            <Column gap="2">
+              <Column a-for="e in state.sftpEntries" a-key={e.name} a-on:click={sftpClick(e)}
+                      padding="3,6" radius="6" a-bind:background={theme.bg}>
+                <Text font-size="12" single-line a-bind:color={theme.fg}>{e.isDir ? '[目录] ' : '[文件] '}{e.name}  {e.size}</Text>
+              </Column>
+            </Column>
+          </Scroll>
+          <TextInput a-model={state.sftpPreview} placeholder="点击文件载入文本内容" />
+          <Row gap="6" align="center">
+            <Text a-if={state.sftpFile !== ''} font-size="11" a-bind:color={theme.tertiary}>{state.sftpFile}</Text>
+            <Spacer />
+            <Button a-if={state.sftpFile !== ''} a-on:click={sftpSave}>保存 SFTP 文件</Button>
           </Row>
         </Column>
         <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>{state.error}</Text>

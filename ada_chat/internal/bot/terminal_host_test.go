@@ -25,7 +25,8 @@ func TestTerminalHostUsesCallerWorkspaceAndReadsOutput(t *testing.T) {
 		"sess-1": {BotID: 1, SessionID: 1},
 		"sess-2": {BotID: 2, SessionID: 2},
 	}}
-	openRaw, err := s.rpcTerminalOpen(r, json.RawMessage(`{"sessionId":"sess-1"}`))
+	openParams, _ := json.Marshal(map[string]any{"sessionId": "sess-1", "cwd": a.EffectiveWorkspace(a.BotByID(1))})
+	openRaw, err := s.rpcTerminalOpen(r, openParams)
 	if err != nil {
 		t.Fatalf("terminal.open 失败: %v", err)
 	}
@@ -62,7 +63,8 @@ func TestTerminalHostUsesCallerWorkspaceAndReadsOutput(t *testing.T) {
 		t.Fatalf("terminal.read 没读到命令输出: %q", got.String())
 	}
 	// 另一个 RPC 会话可以同时拥有另一个工作区的 PTY，两个会话互不影响。
-	secondRaw, err := s.rpcTerminalOpen(r, json.RawMessage(`{"sessionId":"sess-2"}`))
+	secondParams, _ := json.Marshal(map[string]any{"sessionId": "sess-2", "cwd": a.EffectiveWorkspace(a.BotByID(2))})
+	secondRaw, err := s.rpcTerminalOpen(r, secondParams)
 	if err != nil {
 		t.Fatalf("第二个 terminal.open 失败: %v", err)
 	}

@@ -35,6 +35,8 @@ const (
 // TerminalState 是 pty-console 插件可读的控制台状态。没有活动会话时返回零值。
 type TerminalState struct {
 	ID       int    `json:"id,omitempty"`
+	Kind     string `json:"kind,omitempty"` // local | ssh
+	Title    string `json:"title,omitempty"`
 	Running  bool   `json:"running"`
 	PID      int    `json:"pid,omitempty"`
 	Cwd      string `json:"cwd,omitempty"`
@@ -71,6 +73,10 @@ type terminalBackend interface {
 	close(id int) error
 	clearTranscript(id int) error
 	closeAll()
+	openSSH(in terminalSSHInput) (TerminalState, error)
+	sftpList(id int, path string) (SftpListResult, error)
+	sftpRead(id int, path string) (string, error)
+	sftpWrite(id int, path, text string) error
 }
 
 // terminalManager 管理桌面进程里的多个交互式 PTY。会话用自增 ID 区分，
@@ -82,17 +88,29 @@ type terminalManager struct {
 	sessions map[int]*terminalSession
 }
 
+// terminalPty 是本地 go-pty 与 SSH session 的共同读写/窗口尺寸接口。
+type terminalPty interface {
+	Read([]byte) (int, error)
+	Write([]byte) (int, error)
+	Resize(cols, rows int) error
+	Close() error
+}
+
 type terminalSession struct {
-	id      int
-	pty     gopty.Pty
-	cmd     *gopty.Cmd
-	cwd     string
-	shell   string
-	cols    int
-	rows    int
-	running bool
-	exit    int
-	err     string
+	id       int
+	pty      terminalPty
+	cmd      *gopty.Cmd
+	kind     string
+	title    string
+	pid      int
+	waitExit func() (int, string)
+	cwd      string
+	shell    string
+	cols     int
+	rows     int
+	running  bool
+	exit     int
+	err      string
 
 	writeMu    sync.Mutex
 	closeOnce  sync.Once
@@ -146,7 +164,22 @@ func (m *terminalManager) open(cwd string) (TerminalState, error) {
 	}
 	m.nextID++
 	s := &terminalSession{
-		id: m.nextID, pty: term, cmd: cmd, cwd: cwd, shell: shell,
+		id: m.nextID, pty: term, cmd: cmd, kind: "local", pid: cmd.Process.Pid,
+		waitExit: func() (int, string) {
+			err := cmd.Wait()
+			code := 0
+			if cmd.ProcessState != nil {
+				code = cmd.ProcessState.ExitCode()
+			}
+			msg := ""
+			if err != nil {
+				var ee *exec.ExitError
+				if !errors.As(err, &ee) {
+					msg = err.Error()
+				}
+			}
+			return code, msg
+		}, cwd: cwd, shell: shell,
 		cols: terminalCols, rows: terminalRows, running: true,
 		readDone: make(chan struct{}), readNotify: make(chan struct{}, 1),
 	}
@@ -382,11 +415,11 @@ func (m *terminalManager) stateLocked(s *terminalSession) TerminalState {
 		return TerminalState{}
 	}
 	st := TerminalState{
-		ID: s.id, Running: s.running, Cwd: s.cwd, Shell: s.shell,
+		ID: s.id, Kind: s.kind, Title: s.title, Running: s.running, Cwd: s.cwd, Shell: s.shell,
 		Cols: s.cols, Rows: s.rows, ExitCode: s.exit, Error: s.err,
 	}
-	if s.cmd != nil && s.cmd.Process != nil {
-		st.PID = s.cmd.Process.Pid
+	if s.pid > 0 {
+		st.PID = s.pid
 	}
 	return st
 }
@@ -429,18 +462,7 @@ func (m *terminalManager) readLoop(s *terminalSession) {
 }
 
 func (m *terminalManager) waitLoop(s *terminalSession) {
-	err := s.cmd.Wait()
-	code := 0
-	if s.cmd.ProcessState != nil {
-		code = s.cmd.ProcessState.ExitCode()
-	}
-	msg := ""
-	if err != nil {
-		var ee *exec.ExitError
-		if !errors.As(err, &ee) {
-			msg = err.Error()
-		}
-	}
+	code, msg := s.waitExit()
 	m.mu.Lock()
 	current := m.sessions[s.id] == s
 	if current {
@@ -575,10 +597,7 @@ func (h *Host) terminalOpen(in terminalOpenInput) (TerminalState, error) {
 	}
 	cwd := strings.TrimSpace(in.Cwd)
 	if cwd == "" {
-		cwd = h.terminalWorkspace()
-	}
-	if cwd == "" {
-		return TerminalState{}, errors.New("当前会话没有绑定工作区目录，先选择一个机器人的会话")
+		return TerminalState{}, errors.New("host.pty.open 需要显式传入 cwd（目录）")
 	}
 	return h.TerminalOpenAt(cwd)
 }
@@ -630,6 +649,34 @@ func (h *Host) terminalClear(in terminalIDInput) error {
 		return errors.New("PTY 宿主服务未就绪")
 	}
 	return h.term.clearTranscript(in.ID)
+}
+
+func (h *Host) terminalSSHOpen(in terminalSSHInput) (TerminalState, error) {
+	if h == nil || h.term == nil {
+		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.openSSH(in)
+}
+
+func (h *Host) terminalSFTPList(in sftpPathInput) (SftpListResult, error) {
+	if h == nil || h.term == nil {
+		return SftpListResult{}, errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.sftpList(in.ID, in.Path)
+}
+
+func (h *Host) terminalSFTPRead(in sftpPathInput) (string, error) {
+	if h == nil || h.term == nil {
+		return "", errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.sftpRead(in.ID, in.Path)
+}
+
+func (h *Host) terminalSFTPWrite(in sftpWriteInput) error {
+	if h == nil || h.term == nil {
+		return errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.sftpWrite(in.ID, in.Path, in.Text)
 }
 
 // TerminalOpenAt 按指定工作区新建 PTY，供 supervisor 的 terminal 扩展调用；
