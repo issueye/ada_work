@@ -466,8 +466,8 @@ try {
         '- 插件或配置需要重启进程才生效时，如实告知用户并交付；不要杀掉承载当前会话的宿主。除非任务明确要求修改宿主或打包，否则不要改宿主源码，也不要为找热重载反复读实现。'
     ) -join "`n"
     $agentPatch = [ordered]@{
-        # 本轮防空转预算显式写进发布 preset(与 agent-loop 默认值一致):64 次模型调用、
-        # 累计 4M input+output、同工具连续 3 次同类失败熔断;RPC 会话可按需覆盖该 preset。
+        # 本轮防空转预算与 agent-loop 默认一致:64 次模型调用、4M 折算 Token(未缓存输入+缓存命中×0.1+输出)、
+        # 同工具连续 3 次同类失败熔断;RPC 会话可按需覆盖该 preset。
         "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; maxSteps = 64; maxTurnTokens = 4000000; maxRepeatedFailures = 3 }
         # tool-helper:隐藏工具做成索引随请求注入(与上面的清单同一份,别只改一边)。
         "tool-helper" = @{ autoInject = $true; exposeAll = $false; expose = $exposeTools }

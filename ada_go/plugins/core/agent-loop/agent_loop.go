@@ -28,7 +28,7 @@ const PluginName = "agent-loop"
 const (
 	DefaultMaxParallelTools    = 4         // 同一步内并行工具上限
 	DefaultMaxSteps            = 64        // 单轮模型调用上限;无上限时工具故障可重试上百轮
-	DefaultMaxTurnTokens       = 4_000_000 // 单轮累计 input+output(含缓存命中与子代理用量)
+	DefaultMaxTurnTokens       = 4_000_000 // 单轮折算 Token:未缓存输入+缓存命中×0.1+输出(含子代理)
 	DefaultMaxRepeatedFailures = 3         // 同一工具连续同类失败熔断阈值
 	progressReminderEvery      = 8         // 连续只读工具步数阈值:插一次推进提醒,不落盘
 )
@@ -88,10 +88,11 @@ func (g *turnGuard) checkBeforeCall(step int, res TurnResult) error {
 	if g.maxSteps > 0 && step > g.maxSteps {
 		return seamerr.New(seamerr.ErrLimit, PluginName, fmt.Sprintf("本轮已达到模型调用上限 maxSteps=%d，已中止以避免空转；请检查进展后发送新消息继续", g.maxSteps), false)
 	}
-	used := res.Usage.InputTokens + res.Usage.OutputTokens
+	cached := min(res.Usage.CacheRead, res.Usage.InputTokens)
+	used := res.Usage.InputTokens - cached + cached/10 + res.Usage.OutputTokens
 	if g.maxTurnTokens > 0 && used >= g.maxTurnTokens {
 		return seamerr.New(seamerr.ErrLimit, PluginName,
-			fmt.Sprintf("本轮累计 Token 已达上限 maxTurnTokens=%d(输入 %d + 输出 %d)，已中止以避免继续消耗；请压缩范围后发送新消息继续", g.maxTurnTokens, res.Usage.InputTokens, res.Usage.OutputTokens), false)
+			fmt.Sprintf("本轮累计 Token 已达上限 maxTurnTokens=%d(折算 %d = 未缓存输入 %d + 缓存命中 %d×0.1 + 输出 %d；原始输入 %d)，已中止以避免继续消耗；请压缩范围后发送新消息继续", g.maxTurnTokens, used, res.Usage.InputTokens-cached, cached, res.Usage.OutputTokens, res.Usage.InputTokens), false)
 	}
 	return nil
 }

@@ -239,3 +239,41 @@ func TestRepeatedFailureResetsOnSuccess(t *testing.T) {
 		t.Fatalf("恢复后应正常收尾: %+v", res)
 	}
 }
+
+// 长会话里每步重发的大前缀主要命中缓存，只按未缓存输入 + 缓存命中的 10% + 输出计费；
+// 不能因原始 input 累计超过额度而打断正常的工具验证。真正未命中的大输入仍会触发熔断。
+func TestMaxTurnTokensWeightsCachedInput(t *testing.T) {
+	first := toolStep("c1", "ghost", 1_000_000, 100)
+	first.Response.Usage.CacheRead = 900_000
+	finish := finalStep("done", 10, 1)
+	finish.Response.Usage.CacheRead = 5
+	ag, _ := mountGuarded(t, map[string]any{"maxSteps": 5, "maxTurnTokens": 200_000, "maxRepeatedFailures": -1}, []replay.Step{first, finish})
+	ctx := context.Background()
+	sess, err := ag.Open(ctx, session.Meta{Title: "cached-budget"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := ag.Run(ctx, sess, "go")
+	if err != nil || res.Text != "done" || res.Steps != 2 {
+		t.Fatalf("缓存命中应按折扣计费，不应误熔断: res=%+v err=%v", res, err)
+	}
+	// 第一步折算=100,000 未缓存 + 90,000 缓存 + 100 输出 = 190,100 < 200,000；
+	// 第二步新增折算=10 + 0 + 1，仍应放行。
+	if res.Usage.InputTokens != 1_000_010 || res.Usage.CacheRead != 900_005 {
+		t.Fatalf("原始用量仍须如实累计供界面展示: %+v", res.Usage)
+	}
+
+	miss := toolStep("c2", "ghost", 300_000, 10)
+	ag, _ = mountGuarded(t, map[string]any{"maxSteps": 5, "maxTurnTokens": 200_000, "maxRepeatedFailures": -1}, []replay.Step{miss, finalStep("must-not-run", 1, 1)})
+	sess, err = ag.Open(ctx, session.Meta{Title: "cache-miss-budget"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = ag.Run(ctx, sess, "go")
+	if !seamerr.Is(err, seamerr.ErrLimit) || !strings.Contains(err.Error(), "maxTurnTokens=200000") || !strings.Contains(err.Error(), "未缓存输入 300000") {
+		t.Fatalf("未缓存大输入应触发折算预算 ELIMIT: res=%+v err=%v", res, err)
+	}
+	if res.Steps != 1 || res.Text == "must-not-run" {
+		t.Fatalf("预算到限后不应再调用模型: %+v", res)
+	}
+}

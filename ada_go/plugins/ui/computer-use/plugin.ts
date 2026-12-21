@@ -4,6 +4,7 @@
 import { caps, invoke } from "ada:host"
 
 const EXTENSION = "host.computer"
+const UIA_OUTPUT_LIMIT = 16000
 
 type Ctx = {
   log: (msg: string) => void
@@ -32,6 +33,30 @@ function withComputer(prefix: string, fn: () => any): any {
 
 function okText(text: string): any {
   return { status: "ok", content: text }
+}
+
+function uiaText(out: any): string {
+  const text = JSON.stringify(out)
+  if (text.length <= UIA_OUTPUT_LIMIT) return text
+  const all: any[] = Array.isArray(out?.elements) ? out.elements : []
+  let kept = all.length
+  let clipped = text
+  while (clipped.length > UIA_OUTPUT_LIMIT && kept > 0) {
+    kept--
+    clipped = JSON.stringify({
+      elements: all.slice(0, kept),
+      totalElements: all.length,
+      truncated: true,
+      note: "元素过多，仅保留前 " + kept + " 项；请减小 maxElements，或改用 computer_screenshot / 定向输入",
+    })
+  }
+  return clipped
+}
+
+function scriptResult(out: any): any {
+  const text = JSON.stringify(out)
+  if (out && out.ok === false) return { status: "error", content: text }
+  return okText(text)
 }
 
 export function apply(ctx: Ctx): void {
@@ -153,14 +178,13 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_uia_list",
-      summary: "用 Windows UI Automation（无障碍接口）读取可访问元素：名称、类型、坐标、HWND 等",
+      summary: "用 Windows UI Automation 读取可访问元素（名称/类型/坐标/路径）；输出最多约 16K 字符，先从小 maxElements 开始，确认窗口内容优先用缩小的 computer_screenshot",
       readOnly: true,
       input: { type: "object", properties: { maxElements: { type: "integer", minimum: 1, maximum: 300 } } },
     },
     (args) =>
       withComputer("读取无障碍树失败", () => {
-        const out = call("uia.list", args || {})
-        return okText(JSON.stringify(out).slice(0, 30000))
+        return okText(uiaText(call("uia.list", args || {})))
       }),
   )
 
@@ -205,7 +229,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_script_run",
-      summary: "顺序执行一组 computer_use 操作步骤（最多 100）并写入操作记录",
+      summary: "顺序执行一组 computer_use 操作步骤（最多 100）并写入操作记录；method 用端点名而非工具名：displays、screenshot、mouse.move、mouse.click、keyboard.type、window.list、window.type、uia.list 等，可直接写带点名称或省略开头的 mouse./window. 等，禁止把工具名 computer_screenshot 或 computer_displays 当作 method",
       readOnly: false,
       input: {
         type: "object",
@@ -217,13 +241,16 @@ export function apply(ctx: Ctx): void {
             items: {
               type: "object",
               required: ["method"],
-              properties: { method: { type: "string" }, params: { type: "object" } },
+              properties: {
+                method: { type: "string", description: "端点名，如 displays、screenshot、mouse.move、keyboard.type、window.list、window.click、window.type、uia.list；不要写 computer_ 前缀的工具名或下划线" },
+                params: { type: "object" },
+              },
             },
           },
         },
       },
     },
-    (args) => withComputer("脚本执行失败", () => okText(JSON.stringify(call("script.run", args || {})))),
+    (args) => withComputer("脚本执行失败", () => scriptResult(call("script.run", args || {}))),
   )
 
   ctx.tool(

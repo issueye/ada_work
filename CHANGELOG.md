@@ -7,6 +7,14 @@
 
 ## 未发布
 
+### 修复：长会话中缓存前缀重复计费误熔断，并清理 computer-use 空转与错误文案
+
+- 复盘 12 月 21 日会话 #143 的 `测试 computer_use`（turn-4）：同一会话沿用了前一天约 14.1 万 Token 的历史，本轮 27 次模型调用、29 次工具调用、207.7 秒内原始输入累计 4,147,192（缓存命中 3,668,608，命中率 88.5%；未缓存仅 478,584），输出 6,812。单次请求输入规模只从 141,221 增至 162,602 Token；旧预算把每步重发但已缓存的前缀按全额再次计入，第 28 次调用前以 `ELIMIT` 中止了正常验证。
+- `core/agent-loop`：`maxTurnTokens` 改为按**折算 Token** 约束：`未缓存输入 + 缓存命中×0.1 + 输出`，默认额度仍为 4,000,000，`maxSteps=64` 等其它保护不变；原始 `inputTokens/cacheRead/outputTokens` 仍如实累计供界面展示。`ELIMIT` 正文同时给出折算值、未缓存输入、缓存命中及原始输入，新增 `TestMaxTurnTokensWeightsCachedInput` 验证缓存前缀不再误伤、真正未命中大输入仍会中止。
+- `ada_chat` 失败展示：`BotTurnFailed` 按原因区分「本轮已中止 / 连接中断 / 执行未完成」；supervisor 从多层 RPC/控制包装中提取确定性 `ELIMIT` 的真实预算说明，不再把外层 `EUNAVAILABLE` 显示成断线。新增 `TestBudgetStopReasonUnwrapsLimit` 与 `TestFailureLabelDistinguishesBudgetFromDisconnect`。
+- `computer-use` 工具：`computer_script_run` 的摘要与 `method` schema 明示使用 `displays`、`screenshot`、`mouse.move`、`window.type` 等端点名，不能把 `computer_displays` 这类下划线工具名当步骤；独立进程的未知方法错误补充正确示例。脚本返回 `ok:false` 时映射为工具 `status=error`，让失败指纹与连续失败熔断能识别，不再显示绿勾成功。
+- `computer_uia_list`：300 元素响应原先输出 29,730 字符并截成无效 JSON，下一步输入立即增加约 1 万 Token。现在最多约 16K 字符，超出时保留能容纳的元素前缀并返回合法 JSON（`totalElements/truncated/note`），工具说明建议先用较小 `maxElements`、确认窗口优先用局部截图。
+
 ### 新增：computer_use 独立进程（截图/鼠标/键盘/UIA/后台窗口/脚本）并移除 computer-helper
 
 - 新增 `plugins/computer_use/` 独立 Go 模块与 `computer_use.exe`；基于公共

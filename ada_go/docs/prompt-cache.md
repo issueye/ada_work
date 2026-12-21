@@ -152,7 +152,8 @@ $rows | Sort-Object 输入 -Descending | Format-Table
 另设本轮保护(默认 `maxSteps=64`、`maxTurnTokens=4000000`、同一工具连续 3 次
 同类失败熔断),超限以 `ELIMIT` 中止并记录已发生的用量,避免长轮次把累计输入
 滚到千万级;连续 8 个只读工具步骤还会在请求尾部加一条临时推进提醒(不写入会话、
-不改变稳定前缀),详见 [m4.5-agent-core.md](m4.5-agent-core.md)。
+不改变稳定前缀)。预算按折算 Token 计:未缓存输入 + 缓存命中×0.1 + 输出;缓存命中
+按 10% 计价(约一折)，原始 `inputTokens/cacheRead` 仍原样展示，详见 [m4.5-agent-core.md](m4.5-agent-core.md)。
 
 ### 预期效果(按长会话的实测数据估算)
 

@@ -45,6 +45,20 @@ func TestRetryPromptText(t *testing.T) {
 	}
 }
 
+func TestBudgetStopReasonUnwrapsLimit(t *testing.T) {
+	err := errors.New("RPC 请求失败: EUNAVAILABLE: control-rpc: EUNAVAILABLE: control: prompt 失败: ELIMIT: agent-loop: 本轮累计 Token 已达上限 maxTurnTokens=4000000")
+	got, ok := budgetStopReason(err)
+	if !ok || !strings.Contains(got, "预算保护触发") || !strings.Contains(got, "agent-loop: 本轮累计 Token 已达上限") {
+		t.Fatalf("应从 ELIMIT 提取真实中止原因: ok=%v got=%q", ok, got)
+	}
+	if strings.Contains(got, "EUNAVAILABLE") || strings.Contains(got, "RPC 请求失败") {
+		t.Fatalf("不应把外层传输包装当原因展示: %q", got)
+	}
+	if _, ok := budgetStopReason(errors.New("RPC 请求失败: EUNAVAILABLE: read: connection reset")); ok {
+		t.Fatal("普通连接中断不应识别为预算保护")
+	}
+}
+
 func TestPromptRetryDelayGrows(t *testing.T) {
 	if promptRetryDelayFor(1) >= promptRetryDelayFor(2) {
 		t.Fatalf("第二次重试应等更久: %s vs %s", promptRetryDelayFor(1), promptRetryDelayFor(2))

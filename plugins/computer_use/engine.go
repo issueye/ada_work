@@ -140,7 +140,7 @@ func (e *Engine) dispatch(method string, params json.RawMessage) (json.RawMessag
 		e.mu.Unlock()
 		return json.RawMessage(`{"ok":true}`), nil
 	default:
-		return nil, fmt.Errorf("computer_use: 未知方法 %q", method)
+		return nil, fmt.Errorf("computer_use: 未知方法 %q(脚本步骤用端点名,如 displays、mouse.move、window.type,不带 computer_ 前缀或下划线)", method)
 	}
 }
 

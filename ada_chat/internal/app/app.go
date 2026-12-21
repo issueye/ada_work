@@ -2212,8 +2212,9 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 				m.Parts = append(m.Parts, Part{Kind: PartText, Text: m.Text})
 			}
 		} else {
-			m.Text += "\n\n（连接中断：" + reason + "）"
-			m.Parts = append(m.Parts, Part{Kind: PartText, Text: "（连接中断：" + reason + "）"})
+			note := "（" + failureLabel(reason) + "：" + reason + "）"
+			m.Text += "\n\n" + note
+			m.Parts = append(m.Parts, Part{Kind: PartText, Text: note})
 		}
 		m.Streaming = false
 		m.Retry = nil
@@ -2231,6 +2232,20 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		a.applyPendingRestart(botID)
 		a.drainQueue(s, a.Engine)
 	})
+}
+
+// failureLabel 区分传输故障、预算熔断与普通执行失败。RPC 错误即使被多层包装也带稳定码，
+// 不能把所有带部分输出的失败都写成「连接中断」，否则用户会把主动止损误判成断线。
+func failureLabel(reason string) string {
+	upper := strings.ToUpper(reason)
+	if strings.Contains(reason, "预算保护触发") || strings.Contains(upper, "ELIMIT:") {
+		return "本轮已中止"
+	}
+	if strings.Contains(upper, "EUNAVAILABLE:") || strings.Contains(upper, "ETIMEDOUT") ||
+		strings.Contains(strings.ToLower(reason), "connection reset") || strings.Contains(reason, "超时") || strings.Contains(reason, "连接中断") {
+		return "连接中断"
+	}
+	return "执行未完成"
 }
 
 func (a *App) botTurn(botID, turn int) (*Message, *Session) {
