@@ -669,3 +669,16 @@ cd ada_t;    go test ./...
 ![PTY 独立窗口 · 默认工作区单会话](images/pty-console.png)
 ![PTY 独立窗口 · 多会话标签](images/pty-console-sessions.png)
 ![PTY 独立窗口 · 输入命令读回](images/pty-console-output.png)
+
+## 26. 优化（2026-12-21）：子会话头部精简 · PTY 独立窗口首会话
+
+- 子会话抽屉头部只保留「子会话 · <agent>」标题、`用时 …` 与关闭按钮；移除只读徽标、
+  模型、步数、工具数、子会话 id 与状态尾注（只读属性仍由底部固定提示和没有输入框
+  表达）。`SubagentViewerReadOnly` 按文本顺序断言头部恰好为标题→用时→关闭；截图更新。
+- 修复 PTY 独立窗口打开时首帧停在「0 个会话」：`openPluginWindow` 原先把 `open` 事件
+  与重绘机会放在窗口登记进 `pluginWins` 之前，事件触发的状态更新虽然完成却不会重画
+  新窗口。现在先建窗、登记并显示，再 `Host.Open(owner)` + `Invalidate()`；浏览器式
+  窗口首帧与插件装载期 setup 两条路径都能在有效快照后创建首 PTY 会话。
+- 截图更新 `subagent-viewer.png`、`subagent-live.png`；PTY 窗口截图仍对应 dev.38 的布局。
+
+![子会话头部只留标题、用时与关闭](images/subagent-viewer.png)

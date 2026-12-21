@@ -53,7 +53,6 @@ func (a *trayApp) openPluginWindow(owner string) bool {
 	// 组件可能在宿主装载时就已 setup（当时快照还是空的）；真正开窗时再发布
 	// 最新状态并发一次 open，让它重新读会话表/按当前工作区建首会话。
 	a.view.Plugins.Publish(a.state)
-	_ = a.view.Plugins.Open(owner)
 	title := a.view.Plugins.WindowTitle(owner)
 	w := mygo.NewWindow(ui.PluginWindowOptions(v, title, owner))
 	v.SetWindow(w)
@@ -83,5 +82,10 @@ func (a *trayApp) openPluginWindow(owner string) bool {
 	a.pluginWinMu.Unlock()
 	w.Show()
 	w.Focus()
+	// 事件必须在窗口登记进 pluginWins 之后再发：它可能同步触发插件重读会话
+	// 表/新建首会话，并在 OnTree dispatch 里 invalidate 已登记的窗口。旧顺序
+	// 在登记前发出，状态更新虽完成却不再有机会把「0 个会话」刷成实际会话。
+	_ = a.view.Plugins.Open(owner)
+	w.Invalidate()
 	return true
 }

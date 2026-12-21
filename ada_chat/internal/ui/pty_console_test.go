@@ -23,8 +23,11 @@ func newPTYWindowTester(t *testing.T, a *app.App, h *plugins.Host) *mui.Tester {
 	v := ui.NewPluginWindow(a, "pty-console")
 	v.SetPlugins(h)
 	h.Publish(a)
-	_ = h.Open("pty-console")
 	tt := mui.NewTester(v.Root, 1060, 720)
+	tt.Frame()
+	// 和真实 openPluginWindow 同一顺序：窗口先画了首帧，再在登记后发 open。
+	// setup 可能在插件装载时（快照仍为空）已跑过，这次事件必须能刷新并建首会话。
+	_ = h.Open("pty-console")
 	tt.Frame()
 	return tt
 }

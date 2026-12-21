@@ -5,6 +5,7 @@ package ui_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +64,21 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	for _, want := range []string{"子会话 · explore", "查 foo", "找 foo 的定义", "read_file", "子代理结论:foo 在 a.go。"} {
 		waitText(t, tt, want)
 	}
+	if !tt.HasText("用时 5s") {
+		t.Fatalf("子会话头部应显示用时: %v", tt.Texts())
+	}
+	texts := tt.Texts()
+	head := -1
+	for i, s := range texts {
+		if s == "子会话 · explore" {
+			head = i
+			break
+		}
+	}
+	if head < 0 || head+2 >= len(texts) ||
+		strings.Join(texts[head:head+3], " ") != "子会话 · explore 用时 5s 关闭子会话抽屉" {
+		t.Fatalf("子会话头部只应留标题、用时与关闭按钮: %v", texts)
+	}
 	// 工具卡片和主对话一样默认折叠;点开后才能看到参数与结果。
 	if err := tt.Click("read_file"); err != nil {
 		t.Fatal(err)
@@ -105,7 +121,6 @@ func TestSubagentViewerLive(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	waitText(t, tt, "运行中 · 实时更新")
 	waitText(t, tt, "找 bar 的定义")
 	if _, ok := tt.Find("回复"); ok {
 		t.Fatal("运行中的只读抽屉也不应有回复输入")

@@ -7,6 +7,17 @@
 
 ## 未发布
 
+### 修复：子会话头部精简；PTY 独立窗口首帧不再停在「0 个会话」
+
+- 子代理只读抽屉的头部只保留标题（子会话 · <agent>）、用时与关闭按钮；不再显示
+  只读徽标、模型、步数、工具数、子会话 id、状态尾注，避免窄屏头部溢出两块。
+  只读属性继续由底部固定提示和没有消息输入框表达。`TestSubagentViewerReadOnly`
+  断言头部文本顺序恰为标题→用时→关闭，并更新 `subagent-viewer.png`/`subagent-live.png`。
+- `openPluginWindow` 原先在窗口登记入 `pluginWins` 之前就发 `Host.Open(owner)`；事件
+  触发的状态更新虽完成，随后 OnTree dispatch 却找不到该窗口可 Invalidate，首帧就停在
+  「0 个会话」。现在先建窗/登记/显示，再发 open 并显式 Invalidate，首个 PTY 会话自动
+  在当前活动会话绑定的工作区创建；无头测试按同一顺序（先首帧，再 open）回归。
+
 ### 变更：PTY 改为多会话并迁到独立窗口槽位 `window.main`
 
 - `terminalManager` 从单一 active 会话改为 `map[id]*terminalSession`：`open` 每次新建，

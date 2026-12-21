@@ -5,8 +5,6 @@ package ui
 // 记录部分仍用列表承载并自动跟随末尾,没有输入框与发送入口。
 
 import (
-	"fmt"
-
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/layout"
@@ -90,24 +88,11 @@ func (u *UI) subagentDrawerHeader(c *mui.Context, tk *theme.Tokens, d subagentDe
 	}
 	h := conversationHeaderSpec{
 		Title: title,
-		Chips: []headerChip{{Label: "只读", Icon: lucide.Lock()}},
-		Tail:  subagentStatusText(d),
-		Live:  subagentRunning(d),
 	}
-	if d.Subagent.Model != "" {
-		h.Meta = append(h.Meta, headerChip{Label: d.Subagent.Model})
-	}
-	if d.Subagent.Steps > 0 {
-		h.Meta = append(h.Meta, headerChip{Label: fmt.Sprintf("%d 步", d.Subagent.Steps)})
-	}
-	if d.Subagent.ToolCalls > 0 {
-		h.Meta = append(h.Meta, headerChip{Label: fmt.Sprintf("%d 次工具", d.Subagent.ToolCalls)})
-	}
-	if d.Subagent.ChildSessionID != "" {
-		h.Meta = append(h.Meta, headerChip{Label: d.Subagent.ChildSessionID})
-	}
+	// 子会话头部只留标题、用时与关闭按钮。只读属性由底部固定提示和没有
+	// 消息输入框本身表达，不再堆叠模型、步数、工具数和长会话 id 徽标。
 	if elapsed := subagentElapsed(d); elapsed != "" {
-		h.Meta = append(h.Meta, headerChip{Label: elapsed})
+		h.Meta = []headerChip{{Label: elapsed}}
 	}
 	h.Trailing = func() {
 		close := mui.ButtonBase(c).Label("关闭子会话抽屉").Size(28, 28).Radius(6).Center().Cursor(mui.CursorPointer)
