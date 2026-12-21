@@ -1,0 +1,189 @@
+package bridge_test
+
+// pty-console 现在是全栈插件：plugin.ts 暴露 pty_* 工具，经 ada:host.invoke
+// 调桌面 terminal 扩展。这里是纯工具契约测试，不启动真实 PTY（真终端在
+// ada_chat/internal/plugins/terminal_test.go 覆盖）。
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/host/builtins"
+	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/loader"
+	"github.com/issueye/ada_go_v2/platform/plugin"
+	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
+	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+type fakeTerminalHost struct {
+	caps       rpc.Capabilities
+	invoked    bool
+	method     string
+	session    string
+	params     map[string]any
+	emptyOther bool
+}
+
+func (f *fakeTerminalHost) Capabilities() rpc.Capabilities { return f.caps }
+func (f *fakeTerminalHost) ReadTextFile(context.Context, string, string, int, int) (string, error) {
+	return "", nil
+}
+func (f *fakeTerminalHost) WriteTextFile(context.Context, string, string, string) error {
+	return nil
+}
+
+func (f *fakeTerminalHost) Invoke(_ context.Context, sessionID, method string, params map[string]any, out any) error {
+	f.invoked = true
+	f.method, f.session, f.params = method, sessionID, params
+	if f.emptyOther && method != "terminal.resize" {
+		return nil
+	}
+	var payload any = map[string]any{}
+	switch method {
+	case "terminal.open":
+		payload = map[string]any{"id": 3, "running": true, "cwd": "E:/work", "shell": "powershell.exe"}
+	case "terminal.read":
+		payload = map[string]any{
+			"id": 3, "running": true, "cwd": "E:/work",
+			"output": "hello \u001b[31m红\u001b[0m\r\n",
+		}
+	case "terminal.write":
+		payload = map[string]any{}
+	case "terminal.resize":
+		payload = map[string]any{"ok": true}
+	case "terminal.close":
+		payload = map[string]any{"ok": true}
+	}
+	raw, _ := json.Marshal(payload)
+	return json.Unmarshal(raw, out)
+}
+
+func mountPTYConsoleHelper(t *testing.T, fake *fakeTerminalHost) *seamtools.Registry {
+	t.Helper()
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	mount := func(p kernel.Plugin) {
+		t.Helper()
+		f, err := app.Plugin(p, kernel.NewConfig(nil))
+		if err != nil {
+			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
+		}
+		if err := f.Ready(context.Background()); err != nil {
+			t.Fatalf("%s 未就绪: %v", p.Name(), err)
+		}
+	}
+	mount(seamtools.Plugin())
+	mount(rpc.Plugin())
+	reg, err := kernel.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Set(fake); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := plugin.Load("../../plugins/ui/pty-console")
+	if err != nil {
+		t.Fatalf("读取 pty-console 清单失败: %v", err)
+	}
+	lookup := loader.Lookup(loader.Options{Go: builtins.Plugins()})
+	p, err := lookup(manifest)
+	if err != nil {
+		t.Fatalf("构造 pty-console 失败: %v", err)
+	}
+	mount(p)
+	tools, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tools
+}
+
+func callPTYTool(t *testing.T, reg *seamtools.Registry, name string, args map[string]any) seamtools.Result {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: name, SessionID: "s1", Args: raw})
+	if err != nil {
+		t.Fatalf("%s 调用失败: %v", name, err)
+	}
+	return res
+}
+
+func ptyText(res seamtools.Result) string {
+	if len(res.Content) == 0 {
+		return ""
+	}
+	return res.Content[0].Text
+}
+
+// TestTSPTYConsoleTools 守住 pty_* 工具存在、参数默认回车/控制键不回车、
+// 读取会清掉 ANSI 控制序列、resize/close 都走 terminal 扩展且自动绑定会话。
+func TestTSPTYConsoleTools(t *testing.T) {
+	fake := &fakeTerminalHost{caps: rpc.Capabilities{Extensions: []string{"terminal"}}}
+	reg := mountPTYConsoleHelper(t, fake)
+	have := map[string]bool{}
+	if list, err := reg.List(context.Background()); err == nil {
+		for _, item := range list {
+			have[item.Name] = true
+		}
+	}
+	for _, name := range []string{"pty_open", "pty_write", "pty_read", "pty_resize", "pty_close"} {
+		if !have[name] {
+			t.Fatalf("pty-console 没有注册工具 %s", name)
+		}
+	}
+
+	open := callPTYTool(t, reg, "pty_open", map[string]any{})
+	if open.Status != seamtools.StatusOK || !strings.Contains(ptyText(open), "运行中") ||
+		!strings.Contains(ptyText(open), "E:/work") {
+		t.Fatalf("pty_open 结果不符: %+v", open)
+	}
+	if fake.method != "terminal.open" || fake.session != "s1" {
+		t.Fatalf("pty_open 应调用 terminal.open 并绑定会话: %s %s", fake.method, fake.session)
+	}
+
+	write := callPTYTool(t, reg, "pty_write", map[string]any{"text": "echo hi"})
+	if write.Status != seamtools.StatusOK || fake.method != "terminal.write" || fake.params["text"] != "echo hi\r" {
+		t.Fatalf("pty_write 默认应追加回车: %+v params=%+v", write, fake.params)
+	}
+	ctrl := callPTYTool(t, reg, "pty_write", map[string]any{"text": "\u0003", "enter": false})
+	if ctrl.Status != seamtools.StatusOK || fake.params["text"] != "\u0003" {
+		t.Fatalf("pty_write enter=false 应原样发送控制键: %+v params=%+v", ctrl, fake.params)
+	}
+
+	read := callPTYTool(t, reg, "pty_read", map[string]any{"waitMs": 1234})
+	if read.Status != seamtools.StatusOK || !strings.Contains(ptyText(read), "hello 红") ||
+		strings.Contains(ptyText(read), "\u001b[31m") {
+		t.Fatalf("pty_read 应返回清理后的输出: %+v", read)
+	}
+	if fake.method != "terminal.read" || fake.params["waitMs"] != float64(1234) {
+		t.Fatalf("pty_read 应透传 waitMs: method=%s params=%+v", fake.method, fake.params)
+	}
+
+	resize := callPTYTool(t, reg, "pty_resize", map[string]any{"cols": 120, "rows": 40})
+	if resize.Status != seamtools.StatusOK || fake.method != "terminal.resize" ||
+		fake.params["cols"] != float64(120) || fake.params["rows"] != float64(40) {
+		t.Fatalf("pty_resize 参数透传不符: %+v params=%+v", resize, fake.params)
+	}
+	closed := callPTYTool(t, reg, "pty_close", map[string]any{})
+	if closed.Status != seamtools.StatusOK || fake.method != "terminal.close" {
+		t.Fatalf("pty_close 应调用 terminal.close: %+v method=%s", closed, fake.method)
+	}
+}
+
+func TestTSPTYConsoleToolsRequireExtension(t *testing.T) {
+	fake := &fakeTerminalHost{}
+	reg := mountPTYConsoleHelper(t, fake)
+	res := callPTYTool(t, reg, "pty_open", map[string]any{})
+	if res.Status != seamtools.StatusDenied || fake.invoked {
+		t.Fatalf("宿主没声明 terminal 扩展时应拒绝且不发请求: %+v invoked=%v", res, fake.invoked)
+	}
+	if !strings.Contains(ptyText(res), "terminal") {
+		t.Fatalf("拒绝文案应说明缺 terminal 扩展: %s", ptyText(res))
+	}
+}

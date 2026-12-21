@@ -123,12 +123,12 @@ func (c *Client) Close() error {
 // Hello 完成握手,返回 agent 报告的能力清单。
 //
 // Extensions 声明桌面支持的反向扩展命名空间:agent 侧据此在能力声明里体现
-// bot/team/ask,工具才敢调用(它只是声明,不是门禁,见 ADR 0026 §2.4)。
+// bot/team/ask/terminal 等,工具才敢调用(它只是声明,不是门禁,见 ADR 0026 §2.4)。
 func (c *Client) Hello(ctx context.Context) (*Capabilities, error) {
 	var rep control.HelloReply
 	params := map[string]any{
 		"clientName": "ada_chat",
-		"extensions": []string{"bot", "team", "ask", "bus", "memory", "skill"},
+		"extensions": []string{"bot", "team", "ask", "bus", "memory", "skill", "terminal"},
 	}
 	if err := c.call(ctx, control.MethodHello, params, &rep); err != nil {
 		return nil, err

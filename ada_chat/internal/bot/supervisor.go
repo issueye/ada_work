@@ -23,6 +23,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/plugins"
 	"ada_chat/internal/rpcclient"
 )
 
@@ -55,6 +56,9 @@ type Supervisor struct {
 	canceled map[int]bool
 	// reqSeq 给审批与提问的 id 提供宿主内唯一的序号(见 nextRequestSeq)。
 	reqSeq atomic.Int64
+	// terminal 是桌面插件宿主里的共享 PTY 控制台；pty_console 的 agent 工具
+	// 经 host.invoke 的 terminal 扩展读写它，与右侧抽屉看到的是同一个会话。
+	terminal atomic.Pointer[plugins.Host]
 }
 
 type instance struct {
@@ -628,6 +632,7 @@ func (s *Supervisor) bindRPC(r *instance) {
 	r.rpc.Handle("bus.list", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcBusList(r, params)
 	})
+	s.handleTerminal(r)
 	s.handleMemory(r)
 	s.handleSkill(r)
 	r.rpc.Handle("bus.drain", func(_ context.Context, params json.RawMessage) (any, error) {

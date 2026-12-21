@@ -2,9 +2,15 @@
   "id": "pty-console",
   "name": "PTY 控制台",
   "version": "0.1.0",
-  "kind": "ui",
+  "kind": "ts",
   "description": "在当前机器人的工作区里打开交互式 PTY 控制台",
-  "inject": {},
+  "entry": "plugin.ts",
+  "inject": {
+    "required": [
+      "tools",
+      "host"
+    ]
+  },
   "caps": [
     "ui"
   ],
@@ -30,5 +36,12 @@
       "host.terminal.close"
     ],
     "digest": "sha256:9dc4e09474063e2d57273c28e9ead231162d1a2b8d973373e3b2213c0f0a5e2d"
-  }
+  },
+  "skills": [
+    {
+      "name": "PTY 控制台使用说明",
+      "description": "什么时候用 pty_* 工具，如何发送命令、等待输出并关闭交互式终端",
+      "path": "${PLUGIN_PATH}/skills/pty-guide/SKILL.md"
+    }
+  ]
 }

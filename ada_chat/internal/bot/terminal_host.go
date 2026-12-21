@@ -1,0 +1,165 @@
+package bot
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"ada_chat/internal/plugins"
+)
+
+// SetTerminalHost 让 Supervisor 的 RPC 反向扩展可以访问桌面插件宿主里的
+// 共享 PTY 控制台。只能通过 host.invoke("terminal.*") 调用，模型不能直接
+// 触碰插件宿主对象。
+func (s *Supervisor) SetTerminalHost(h *plugins.Host) {
+	if s == nil {
+		return
+	}
+	s.terminal.Store(h)
+}
+
+// handleTerminal 注册桌面宿主的 terminal 扩展；它是 pty-console 插件
+// plugin.ts 暴露给 agent 工具的宿主通道。
+func (s *Supervisor) handleTerminal(r *instance) {
+	r.rpc.Handle("terminal.open", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTerminalOpen(r, params)
+	})
+	r.rpc.Handle("terminal.read", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTerminalRead(r, params)
+	})
+	r.rpc.Handle("terminal.write", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTerminalWrite(r, params)
+	})
+	r.rpc.Handle("terminal.resize", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTerminalResize(r, params)
+	})
+	r.rpc.Handle("terminal.close", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTerminalClose(r, params)
+	})
+}
+
+// terminalCallSession 读取 host.invoke 由桥自动补的 sessionId；身份只能来自
+// 这条 RPC 会话，不能由模型参数覆盖。返回的检查只验证会话属于当前进程。
+func (s *Supervisor) terminalCallSession(r *instance, params json.RawMessage) (string, error) {
+	var p struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || strings.TrimSpace(p.SessionID) == "" {
+		return "", errors.New("terminal 扩展缺少会话上下文")
+	}
+	if _, err := s.bindingBot(r, p.SessionID); err != nil {
+		return "", err
+	}
+	return p.SessionID, nil
+}
+
+func (s *Supervisor) terminalCallerWorkspace(r *instance, sessionID string) (string, error) {
+	botID, err := s.bindingBot(r, sessionID)
+	if err != nil {
+		return "", err
+	}
+	var cwd string
+	if !s.app.OnUI(func() {
+		if b := s.app.BotByID(botID); b != nil {
+			cwd = s.app.EffectiveWorkspace(b)
+		}
+	}) {
+		return "", errors.New("界面线程未响应")
+	}
+	if strings.TrimSpace(cwd) == "" {
+		return "", errors.New("当前会话没有绑定机器人的工作区")
+	}
+	return cwd, nil
+}
+
+func (s *Supervisor) rpcTerminalOpen(r *instance, params json.RawMessage) (any, error) {
+	sessionID, err := s.terminalCallSession(r, params)
+	if err != nil {
+		return nil, err
+	}
+	h := s.terminal.Load()
+	if h == nil {
+		return nil, errors.New("桌面终端扩展未就绪")
+	}
+	cwd, err := s.terminalCallerWorkspace(r, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return h.TerminalOpenAt(cwd)
+}
+
+func (s *Supervisor) rpcTerminalRead(r *instance, params json.RawMessage) (any, error) {
+	if _, err := s.terminalCallSession(r, params); err != nil {
+		return nil, err
+	}
+	h := s.terminal.Load()
+	if h == nil {
+		return nil, errors.New("桌面终端扩展未就绪")
+	}
+	var p struct {
+		WaitMs int `json:"waitMs"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, errors.New("terminal.read 参数非法")
+	}
+	if p.WaitMs < 0 {
+		p.WaitMs = 0
+	}
+	if p.WaitMs > 20000 {
+		p.WaitMs = 20000
+	}
+	return h.TerminalRead(p.WaitMs)
+}
+
+func (s *Supervisor) rpcTerminalWrite(r *instance, params json.RawMessage) (any, error) {
+	if _, err := s.terminalCallSession(r, params); err != nil {
+		return nil, err
+	}
+	h := s.terminal.Load()
+	if h == nil {
+		return nil, errors.New("桌面终端扩展未就绪")
+	}
+	var p struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, errors.New("terminal.write 参数非法")
+	}
+	return nil, h.TerminalWrite(p.Text)
+}
+
+func (s *Supervisor) rpcTerminalResize(r *instance, params json.RawMessage) (any, error) {
+	if _, err := s.terminalCallSession(r, params); err != nil {
+		return nil, err
+	}
+	h := s.terminal.Load()
+	if h == nil {
+		return nil, errors.New("桌面终端扩展未就绪")
+	}
+	var p struct {
+		Cols int `json:"cols"`
+		Rows int `json:"rows"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, errors.New("terminal.resize 参数非法")
+	}
+	if err := h.TerminalResize(p.Cols, p.Rows); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "cols": p.Cols, "rows": p.Rows}, nil
+}
+
+func (s *Supervisor) rpcTerminalClose(r *instance, params json.RawMessage) (any, error) {
+	if _, err := s.terminalCallSession(r, params); err != nil {
+		return nil, err
+	}
+	h := s.terminal.Load()
+	if h == nil {
+		return nil, errors.New("桌面终端扩展未就绪")
+	}
+	if err := h.TerminalClose(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}

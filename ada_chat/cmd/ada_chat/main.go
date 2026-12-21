@@ -93,6 +93,9 @@ func main() {
 		log.Printf("插件宿主不可用: %v", err)
 	} else {
 		view.SetPlugins(host)
+		if supervisor != nil {
+			supervisor.SetTerminalHost(host)
+		}
 		ids, loadErrs := host.LoadRoots(roots...)
 		if len(ids) > 0 {
 			log.Printf("插件: 已装载 %v", ids)

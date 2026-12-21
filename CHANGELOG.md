@@ -7,6 +7,22 @@
 
 ## 未发布
 
+### 新增：PTY 控制台的 agent 工具（pty_open / pty_write / pty_read / pty_resize / pty_close）
+
+- `pty-console` 升级为 `kind:"ts"` 全栈插件：`plugin.ts` 经 `ada:host.invoke` 的
+  桌面 `terminal` 扩展提供 5 个工具，读写右侧抽屉里的同一份 PTY；带技能
+  「PTY 控制台使用说明」。`rpcclient.Hello` 的 extensions 增加 `terminal`，
+  `Supervisor.handleTerminal` 把会话身份映射到绑定机器人的工作区后调用 Host。
+- Host `terminal.read` 增加未读输出 buffer（最多 128 KiB 尾）与按需等待通知；
+  `host.terminal.write` 默认由工具补 `\r`，`enter:false` 可送 `\u0003` 控制键，返回
+  的 `pty_read` 清掉 ANSI 控制序列并把每次读取作为增量，不重复喂给模型。
+- `package.ps1` 把 `pty-console` 加入 `rpc-release` allowlist、暴露五个工具并在
+  rpc 系统提示里说明何时使用；普通 release preset 不启用。
+- 回归：`ada_chat/internal/plugins/terminal_test.go` 补增量读取；新增
+  `ada_chat/internal/bot/terminal_host_test.go`（Supervisor→Host 真实 PTY）与
+  `ada_go/platform/bridge/pty_console_helper_test.go`（TS 工具注册/回车/控制键/ANSI
+  清理/参数透传/缺 terminal 扩展拒绝）。
+
 ### 新增：PTY 控制台插件（右侧抽屉，默认进入工作区）
 
 - 新增 `ada_go/plugins/ui/pty-console/` 纯 UI 插件，挂 `drawer.right`，从左侧「插件」面板

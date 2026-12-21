@@ -465,7 +465,7 @@ Agent 环境契约（ada_chat 启动外部 agent 进程时设置）：
 
 | RPC 方法 | 用途 |
 |---|---|
-| `hello` | 握手：返回 `{server, version, caps:{tools,plugins,toolDetails,pluginDetails}}`；桌面在请求里声明 `bot`/`team`/`ask` 扩展 |
+| `hello` | 握手：返回 `{server, version, caps:{tools,plugins,toolDetails,pluginDetails}}`；桌面在请求里声明 `bot`/`team`/`ask`/`terminal` 等扩展 |
 | `session.create` | 每个对话懒创建一个 agent session，`cwd` 是机器人工作目录 |
 | `session.load`（`history:true`） | 用已保存的 sessionId 恢复会话并一次带回历史；回放不重复写 UI |
 | `session.prompt` | 发送一轮输入（text + images） |
@@ -473,7 +473,7 @@ Agent 环境契约（ada_chat 启动外部 agent 进程时设置）：
 | `session.list` | 列出 agent 已知会话（供恢复/诊断） |
 | `ev:"update"` | 流式更新；载荷**直接是** `control.Update`（`assistant/delta`、`tool/call`、`tool/result`、`tool/progress`、`usage`、`context/injected`、`plugin:plan/updated`…） |
 
-反向能力（agent → 桌面）：`session.permission`（审批）、`bot.*`/`team.*`/`bus.*`（平台扩展）、
+反向能力（agent → 桌面）：`session.permission`（审批）、`bot.*`/`team.*`/`bus.*`/`terminal.*`（平台扩展）、
 `ask.request`/`notify`（提问/通知）、`fs.read`/`fs.write`（宿主文件视图，桌面当前未声明）。
 错误码是 `seamerr` 字符串（例如 `EDENIED`），不再被抹成 JSON-RPC 的 `-32603`。
 
@@ -683,9 +683,11 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   入口里登记，否则只能落到插件详情页）；展示所有订阅（owner、主题、模式、队列、丢弃、`where`/`allowSelf`）、最近消息与限额，
   提供 `topic/*` 测试发布框，以及面板自己的订阅/取消与「实时消息」区（收到 `bus.event` 通知后
   `host.bus.poll` 取正文）；清单与组件在 `ada_go/plugins/ui/bus-panel/`。
-- **内置 PTY 控制台插件**：`pty-console`（`kind:"ui"`，槽位 `drawer.right`，能力
+- **内置 PTY 控制台插件**：`pty-console`（`kind:"ts"` 全栈，`ui` 槽位 `drawer.right`，能力
   `host.terminal.open` / `.write` / `.resize` / `.close`）从插件托盘打开右侧抽屉；
   默认 cwd 是当前会话绑定机器人的有效工作区，切换会话时自动跟随新工作区。
+  `plugin.ts` 另提供 `pty_open` / `pty_write` / `pty_read` / `pty_resize` / `pty_close`
+  五个 agent 工具，经桌面 `terminal` 扩展读写同一个控制台，供真实交互式终端流程使用。
   详见 [docs/pty-console.md](docs/pty-console.md)，清单与组件在
   `ada_go/plugins/ui/pty-console/`。
 - **机器人右键菜单点位**：`bot.menu`。插件在 `ui.slots` 里写

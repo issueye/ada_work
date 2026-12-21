@@ -84,3 +84,37 @@ func TestTerminalWorkspaceUsesActiveSession(t *testing.T) {
 		t.Fatalf("没有绑定机器人的活动会话不应有默认工作区，得到 %q", got)
 	}
 }
+
+// TestTerminalManagerReadIsIncremental 守住 agent 工具的 read：只返回上次读取后
+// 的新输出，等待时由输出/退出信号唤醒，不重复喂模型同一段内容。
+func TestTerminalManagerReadIsIncremental(t *testing.T) {
+	m := newTerminalManager(nil)
+	defer m.close()
+	if _, err := m.open(t.TempDir()); err != nil {
+		t.Skipf("当前环境无法启动 PTY: %v", err)
+	}
+	// 清掉启动提示，再用 unread buffer 验证增量读取。
+	_, _ = m.read(time.Second)
+	if err := m.write("echo __ADA_PTY_READ__\r"); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	deadline := time.Now().Add(12 * time.Second)
+	for !strings.Contains(out.String(), "__ADA_PTY_READ__") && time.Now().Before(deadline) {
+		st, err := m.read(time.Second)
+		if err != nil {
+			t.Fatalf("读取终端失败: %v", err)
+		}
+		out.WriteString(st.Output)
+	}
+	if !strings.Contains(out.String(), "__ADA_PTY_READ__") {
+		t.Fatalf("pty read 未取到命令输出: %q", out.String())
+	}
+	next, err := m.read(0)
+	if err != nil {
+		t.Fatalf("无新输出时读取失败: %v", err)
+	}
+	if strings.Contains(next.Output, "__ADA_PTY_READ__") {
+		t.Fatalf("已读取的输出不应再次返回: %q", next.Output)
+	}
+}
