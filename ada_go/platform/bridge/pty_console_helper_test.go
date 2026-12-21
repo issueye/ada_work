@@ -201,7 +201,7 @@ func TestTSPTYConsoleTools(t *testing.T) {
 func TestTSPTYConsoleToolsRequireExtension(t *testing.T) {
 	fake := &fakeTerminalHost{}
 	reg := mountPTYConsoleHelper(t, fake)
-	res := callPTYTool(t, reg, "pty_open", map[string]any{})
+	res := callPTYTool(t, reg, "pty_open", map[string]any{"cwd": "E:/work"})
 	if res.Status != seamtools.StatusDenied || fake.invoked {
 		t.Fatalf("宿主没声明 host.pty 扩展时应拒绝且不发请求: %+v invoked=%v", res, fake.invoked)
 	}

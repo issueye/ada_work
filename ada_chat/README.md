@@ -649,7 +649,8 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
 「需要审批」。「仅可查看」与「工作区修改」档默认**每个会话第一次截屏问一次**，允许后同一会话不再问；
 「完全权限」档不弹。没有审批通道或用户拒绝/超时时按 fail-closed 不截屏。截屏结果会以图片进入该轮对话
 与后续模型上下文，长会话注意上下文占用；说明见 ada_go_v2 的 `docs/seam-computer.md` 与
-`docs/tool-computer-helper.md`。
+`docs/tool-computer-helper.md`（旧 computer-helper 插件已移除，当前使用独立
+`plugins/computer_use` 进程和 `computer_*` 工具）。
 
 > 当前 ada_go_v2 宿主在一个进程内为每个 `botId` 建独立 session，并按 session 替换
 > system prompt 里的身份段（名称/指令下一轮生效）；但 preset、模型与 LLM provider 仍是进程级共享，

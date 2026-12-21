@@ -7,6 +7,22 @@
 
 ## 未发布
 
+### 新增：computer_use 独立进程（截图/鼠标/键盘/UIA/后台窗口/脚本）并移除 computer-helper
+
+- 新增 `plugins/computer_use/` 独立 Go 模块与 `computer_use.exe`；基于公共
+  `ada_chat/procplugin` Server，hello 动态公布 `computer.*` 方法。
+- 能力：display/screenshot；mouse move/click/scroll；keyboard type/key；Windows UI
+  Automation 控件树；顶层窗口枚举 + PostMessage 后台点击/输入（不抢焦点）；
+  最多 100 步的脚本执行、操作记录(最近 300 条)和脚本记录。
+- 新增 `ada_go/plugins/ui/computer-use` 插件：agent `computer_*` 工具 + window.main
+  独立窗口（查看操作历史、脚本记录、可运行单行 JSON 脚本）。
+- `ada_chat` 通过 Host.ComputerMethods/ComputerInvoke 动态映射 hello.methods 到
+  `host.computer.*`；Supervisor 动态注册 agent 反向 RPC；Hello.extensions 增
+  `host.computer`。computer_use.exe 随发布包构建到 bin/。
+- 移除 `ada_go/plugins/tool/computer-helper` 及 builtin 注册；rpc-release 的
+  computer-helper / seam-computer / computer-win32 / computer-guard 消费者换为
+  `computer-use`。旧的 seam/provider 实现文件保留供其他用途/历史参考。
+
 ### 变更：抽出通用进程 RPC（procplugin），ada_kako 切换到该方案
 
 - 新增公共包 `ada_chat/procplugin`：`Server` 封装 hello 方法清单公告、按名称

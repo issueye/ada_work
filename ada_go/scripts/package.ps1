@@ -120,9 +120,10 @@ try {
         }
         $chatExe = Join-Path $binDir $chatName
         $ptyExe = Join-Path $binDir ("ada_pty" + $ext)
+        $computerExe = Join-Path $binDir ("computer_use" + $ext)
         if ($SkipBuild) {
-            if (-not (Test-Path $chatExe) -or -not (Test-Path $ptyExe)) {
-                throw "-SkipBuild 且 -IncludeChat 要求已有 $chatExe 与 $ptyExe"
+            if (-not (Test-Path $chatExe) -or -not (Test-Path $ptyExe) -or -not (Test-Path $computerExe)) {
+                throw "-SkipBuild 且 -IncludeChat 要求已有 $chatExe、$ptyExe 与 $computerExe"
             }
         } else {
             # 与 ada_chat/build.bat 同一组发布参数:GUI 子系统只在 Windows 目标成立,
@@ -158,6 +159,11 @@ try {
                 if ($LASTEXITCODE -ne 0) {
                     throw "编译 ada_pty 失败(exit $LASTEXITCODE)"
                 }
+                $computerRoot = Join-Path (Split-Path -Parent $chatRoot) "plugins\computer_use"
+                & go -C $computerRoot build -trimpath -tags mygo_noinspector -ldflags $ptyLd -o $computerExe ./cmd/computer_use
+                if ($LASTEXITCODE -ne 0) {
+                    throw "编译 computer_use 失败(exit $LASTEXITCODE)"
+                }
             } finally {
                 $env:GOOS = $oldChatGOOS
                 $env:GOARCH = $oldChatGOARCH
@@ -168,6 +174,8 @@ try {
             Write-Host ("  产物 {0:N2} MB" -f ($size / 1MB))
             $ptySize = (Get-Item $ptyExe).Length
             Write-Host ("  ada_pty 产物 {0:N2} MB -> {1}" -f ($ptySize / 1MB), $ptyExe)
+            $computerSize = (Get-Item $computerExe).Length
+            Write-Host ("  computer_use 产物 {0:N2} MB -> {1}" -f ($computerSize / 1MB), $computerExe)
         }
     }
 
@@ -440,7 +448,11 @@ try {
         # 技能:清单自动注入,正文按需读
         "skill_list", "skill_show",
         # PTY 控制台:只在 rpc-release 启用 pty-console 后这些名字才会出现在注册表
-        "pty_open", "pty_list", "pty_write", "pty_read", "pty_resize", "pty_close"
+        "pty_open", "pty_list", "pty_write", "pty_read", "pty_resize", "pty_close",
+        # computer_use 独立进程：截图/鼠标/键盘/无障碍/后台窗口/脚本（rpc-release 启用）
+        "computer_displays", "computer_screenshot", "computer_mouse_click", "computer_mouse_move",
+        "computer_keyboard_type", "computer_keyboard_key", "computer_uia_list",
+        "computer_window_list", "computer_window_click", "computer_script_run"
     )
 
     # 所有发布 agent 共用的执行纪律：工具/技能文档只解决“怎么做”，这里约束“何时停查、直接交付”。
@@ -560,14 +572,14 @@ try {
         (($workspacePreset | ConvertTo-Json -Depth 10) + "`n"), $utf8)
     # rpc-release:在 agent-release 基础上额外启用 agent-control / seam-host / seam-approval,
     # 让 `ada rpc` 的控制层(control 服务 / 编辑器能力 / 审批路由)可用;否则报"没有 control 服务"。
-    # computer 截屏只进桌面线:agent-release 没有审批通道,computer-guard 会恒拒绝。
     $rpcAllow = $agentAllow + @(
         "agent-control", "seam-host", "seam-approval", "bot-helper", "bus-helper", "team-helper",
         # PTY 控制台工具走桌面 terminal 扩展，与右侧可见控制台共用会话。
         "pty-console",
         # 记忆是宿主能力(host.memory.*):只在有桌面宿主的 preset 里启用。
         "memory-helper",
-        "seam-computer", "computer-win32", "computer-guard", "computer-helper"
+        # computer_use 独立进程：screenshot/鼠标/键盘/UIA/后台窗口/脚本。
+        "computer-use"
     )
     $missingRPC = @($rpcAllow | Where-Object { $_ -notin $ids })
     if ($missingRPC.Count -gt 0) {

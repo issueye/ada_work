@@ -277,6 +277,10 @@ type Host struct {
 	// 工作区 agent、ada_pty 服务与 PTY shell）；测试不注入时为未配置。
 	procList func() []ProcessInfo
 	procStop func(id string) error
+
+	// computer 是独立 computer_use 进程的 RPC 客户端；UseComputerProcess
+	// 按 hello.methods 动态暴露 host.computer.*。
+	computer *computerClient
 }
 
 // New 创建插件宿主(尚不装载插件)。dispatch 是宿主用来把改动送回 UI 线程的函数。
@@ -355,6 +359,9 @@ func (h *Host) Stop() {
 	}
 	if h.term != nil {
 		h.term.CloseAll()
+	}
+	if h.computer != nil {
+		h.computer.Close()
 	}
 	_ = h.adat.Stop()
 }

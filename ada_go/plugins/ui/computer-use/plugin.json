@@ -1,0 +1,34 @@
+{
+  "id": "computer-use",
+  "name": "computer_use",
+  "version": "0.1.0",
+  "kind": "ts",
+  "description": "通过独立 computer_use 进程截图、操作鼠标键盘、读取 Windows 无障碍树和后台窗口",
+  "entry": "plugin.ts",
+  "inject": {
+    "required": [
+      "tools",
+      "host"
+    ]
+  },
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "ComputerUse",
+    "components": [
+      "ComputerUse"
+    ],
+    "slots": [
+      {
+        "slot": "window.main",
+        "component": "ComputerUse",
+        "order": 40,
+        "title": "computer_use"
+      }
+    ],
+    "capabilities": [
+      "host.computer.*"
+    ],
+    "digest": "sha256:66cf3ef1ec1632d8cac2d5c921c66dc259a253216ed3fb6cd4c5cf2ffdc260cb"
+  }
+}

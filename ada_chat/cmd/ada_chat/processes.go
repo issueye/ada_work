@@ -50,6 +50,16 @@ func listManagedProcesses(s *bot.Supervisor, h *plugins.Host) []plugins.ProcessI
 		State: state, Detail: "独立进程 · stdin/stdout control-rpc · host.pty.*",
 		Stoppable: running,
 	})
+	cpid, crunning := h.ComputerProcessStatus()
+	cstate := "未启动"
+	if crunning {
+		cstate = "运行中"
+	}
+	out = append(out, plugins.ProcessInfo{
+		ID: "computer-worker", Kind: "computer-worker", Name: "computer_use 服务进程", PID: cpid,
+		State: cstate, Detail: "独立进程 · procplugin · host.computer.*",
+		Stoppable: crunning,
+	})
 	if running {
 		for _, se := range h.TerminalSessions() {
 			st := "已退出"
@@ -96,6 +106,12 @@ func stopManagedProcess(s *bot.Supervisor, h *plugins.Host, id string) error {
 			return fmt.Errorf("PTY 进程管理未就绪")
 		}
 		h.StopTerminalProcess()
+		return nil
+	case id == "computer-worker":
+		if h == nil {
+			return fmt.Errorf("computer_use 进程管理未就绪")
+		}
+		h.StopComputerProcess()
 		return nil
 	case strings.HasPrefix(id, "pty:"):
 		n, err := strconv.Atoi(strings.TrimPrefix(id, "pty:"))

@@ -1,5 +1,9 @@
 # computer-helper — 让模型看到屏幕
 
+> 已移除：`computer-helper` 插件及 builtin 注册已删除，由独立进程
+> `plugins/computer_use` 与 `ada_go/plugins/ui/computer-use` 的 `computer_*` 工具替代。
+> 本文仅保留为旧插件的历史实现说明。
+
 > 契约来源:[seam-computer.md](seam-computer.md) 与 [seam-api.md](seam-api.md) §3.2。
 > 本页记录 `computer_displays` / `computer_screenshot` 的参数、返回、授权行为与启用方式。
 

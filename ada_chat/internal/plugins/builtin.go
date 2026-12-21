@@ -45,6 +45,7 @@ var builtinIDs = []string{
 	"ask-helper",
 	"schedule-helper",
 	"pty-console",
+	"computer-use",
 	"process-manager",
 }
 

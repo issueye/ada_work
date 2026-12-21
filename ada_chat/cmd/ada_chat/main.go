@@ -98,6 +98,7 @@ func main() {
 		view.SetPlugins(host)
 		view.SetOpenPluginWindow(desk.openPluginWindow)
 		host.UseTerminalProcess(terminalProcessExecutable())
+		host.UseComputerProcess(computerUseProcessExecutable())
 		host.SetProcessHooks(
 			func() []plugins.ProcessInfo { return listManagedProcesses(supervisor, host) },
 			func(id string) error { return stopManagedProcess(supervisor, host, id) },

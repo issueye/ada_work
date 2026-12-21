@@ -28,6 +28,22 @@ func terminalProcessExecutable() string {
 	return filepath.Join(filepath.Dir(exe), name)
 }
 
+// computerUseProcessExecutable 定位与 ada_chat 同目录发布的 computer_use.exe。
+func computerUseProcessExecutable() string {
+	if p := strings.TrimSpace(os.Getenv("ADA_COMPUTER_USE_EXE")); p != "" {
+		return p
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "computer_use"
+	}
+	name := "computer_use"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(filepath.Dir(exe), name)
+}
+
 // invalidatePluginWindows 在插件树/状态更新后请求所有仍存活的独立插件窗口
 // 重绘一帧。它只做线程安全的 Invalidate，不把主窗口的 Update 闭包搬到这里
 // （Update 闭包属于主视图状态，不能执行多次）。
