@@ -46,6 +46,18 @@ type CapPlugin struct {
 	Provide     []string `json:"provide,omitempty"`
 	Requires    []string `json:"requires,omitempty"`
 	Optional    []string `json:"optional,omitempty"`
+	// Tools 是插件注册的工具名（来自工具注册表的 source == 插件 id）。
+	Tools []string `json:"tools,omitempty"`
+	// Skills 是插件清单声明的自带技能。
+	Skills []CapPluginSkill `json:"skills,omitempty"`
+	// Readme 是插件目录 README.md 的正文。
+	Readme string `json:"readme,omitempty"`
+}
+
+// CapPluginSkill 是插件自带技能的展示说明。
+type CapPluginSkill struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
 }
 
 // SkillInfo 是技能目录里的一个技能:目录名是 id,名称与描述取自 SKILL.md 头。

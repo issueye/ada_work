@@ -545,9 +545,27 @@ func (u *UI) capPluginDetail(c *mui.Context, tk *theme.Tokens, bot *app.Bot, id 
 	if len(detail.Optional) > 0 {
 		capDetailRow(c, tk, "可选依赖", strings.Join(detail.Optional, " · "))
 	}
+	if len(detail.Tools) > 0 {
+		capDetailRow(c, tk, fmt.Sprintf("工具（%d）", len(detail.Tools)), strings.Join(detail.Tools, " · "))
+	}
+	if len(detail.Skills) > 0 {
+		mui.Column(c).Gap(spaceXS).Children(func() {
+			mui.Text(c, fmt.Sprintf("技能（%d）", len(detail.Skills))).FontSize(fontCaption).TextColor(tk.TextTertiary)
+			for _, s := range detail.Skills {
+				mui.Column(c).Gap(spaceXS).Children(func() {
+					mui.Text(c, s.Name).FontSize(12).FontWeight(500).TextColor(tk.Text)
+					if s.Description != "" {
+						mui.Text(c, s.Description).FontSize(fontCaption).TextColor(tk.TextSecondary).LineHeight(1.45)
+					}
+				})
+			}
+		})
+	}
+	capDetailRow(c, tk, "README.md", detail.Readme)
 	if !found || (detail.Name == "" && detail.Version == "" && detail.Description == "" &&
 		detail.Kind == "" && detail.Publisher == "" && detail.Trust == "" &&
-		len(detail.Caps) == 0 && len(detail.Provide) == 0 && len(detail.Requires) == 0 && len(detail.Optional) == 0) {
+		len(detail.Caps) == 0 && len(detail.Provide) == 0 && len(detail.Requires) == 0 && len(detail.Optional) == 0 &&
+		len(detail.Tools) == 0 && len(detail.Skills) == 0 && detail.Readme == "") {
 		u.capsNote(c, tk, "当前 agent 只报告了插件 id，没有返回版本、描述等明细；升级 agent 后可查看。")
 	}
 }

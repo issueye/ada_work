@@ -13,7 +13,9 @@
   复用 `skill-helper` 的目录发现规则。列表显示作用域/来源/使用次数；明细读取
   `SKILL.md` frontmatter 与正文，并显示 `version`。
 - **插件**：agent 在 `hello.caps.plugins` 里报告的已装配插件；`caps.pluginDetails`
-  补充 id 对应的清单名称、版本、类型、描述、发布者、能力、提供服务与依赖。
+  补充 id 对应的清单名称、版本、类型、描述、发布者、能力、提供服务与依赖，以及该插件
+  注册的工具（按工具 `source == 插件 id` 归属）、清单声明的自带技能，和插件目录
+  `README.md` 的正文。
 
 三个类目用一排**标签页**切换（`工具` / `技能` / `插件`，使用 MyGo 的标签页控件，
 一次只显示选中的一类，数量放在标签页内容顶部）；每条右侧箭头（无障碍名称为
@@ -47,13 +49,24 @@
     "description": "工作区文件读写",
     "caps": ["fs.read", "fs.write"],
     "provide": ["fs"]
+  }, {
+    "id": "text-helper",
+    "name": "文本读写",
+    "version": "0.2.0",
+    "kind": "ts",
+    "description": "文本读写与搜索",
+    "tools": ["read_file", "write_file"],
+    "skills": [{"name": "文本工具使用说明", "description": "读写与搜索工作区文件的用法"}],
+    "readme": "# text-helper\n\n用于读写、搜索工作区文本文件。"
   }]
 }
 ```
 
 `tools` / `plugins` 名字列表保留，旧宿主可以忽略新字段。`hostcaps.Collect` 从工具
 注册表和当前已装配 fiber 收集名字，再把 `platform/host/cli` 传入的插件清单元数据
-按 id 合并；只有已装配的插件才会出现在能力抽屉里。`rpcclient.Hello` 把字段带进
+按 id 合并；工具按注册表的 `source` 归到插件名下，技能取自清单的 `skills`，README.md
+从清单目录读取（缺失时为空、最多 128 KiB）。只有已装配的插件才会出现在能力抽屉里。
+`rpcclient.Hello` 把字段带进
 `bot.appCapabilities`，再写入 `Bot.Caps`（不落盘，进程停止即清空）。
 
 技能明细由 `App.SkillDetail(bot, scope, id)` 按作用域精确定位，去除 frontmatter 后
@@ -64,5 +77,7 @@
 - `internal/ui/caps_test.go`：抽屉开关、工具/技能/插件标签页切换、整体滚动、
   工具/技能/插件明细与返回。
 - `internal/ui/panel_right_test.go`、`skill_dialog_test.go`：抽屉内的插件卡和新建技能入口。
-- `internal/rpcclient/client_test.go`：hello 明细 JSON 往返。
+- `internal/rpcclient/client_test.go`、`internal/bot/supervisor_caps_test.go`：hello 的
+  插件工具/技能/README 往返与桌面映射。
+- `ada_go/platform/host/hostcaps/caps_test.go`：工具来源分组与 README 读取。
 - `ada_go/platform/bridge` / `platform/host/cli`：hello 明细、工具 schema 与插件清单。

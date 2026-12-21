@@ -55,8 +55,7 @@ func pluginCategoryOf(id string) pluginCategory {
 		"team-watch-panel": // leader 监听浮窗
 		return pluginCategoryAssist
 	case "schedule-helper", // 定时任务
-		"mcp-client",      // MCP 服务器管理
-		"workflow-helper": // 流程编排
+		"mcp-client": // MCP 服务器管理
 		return pluginCategoryAutomation
 	case "session-stats", // 上下文/缓存用量
 		"bus-panel",  // 消息总线诊断

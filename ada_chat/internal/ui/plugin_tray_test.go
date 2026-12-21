@@ -5,9 +5,6 @@ package ui_test
 // 插件(MCP 管理、定时任务、插件列表)只在这里,两边不混。
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -148,37 +145,6 @@ func TestPluginTrayAmbientGoesToDetail(t *testing.T) {
 	}
 }
 
-// TestPluginTrayOpensWorkflowPanel 守住流程编排面板的入口:它和 MCP、定时任务一样
-// 画在 dialog.layer 上,必须在 openByEvent 表里,否则点图标只会跳到插件列表——
-// 用户会以为「界面没做出来」(这条就是 0.1.4 包里发生的事)。
-func TestPluginTrayOpensWorkflowPanel(t *testing.T) {
-	_, tt := trayApp(t)
-
-	openPluginFromTray(t, tt, "流程编排")
-	// 面板文字是整段说明(不是可点击控件),所以按「节点文本包含」判断,
-	// 顺带确认它真的被打开成了弹窗,而不是落到插件列表。
-	if !containsNodeText(tt, "工作区编排") {
-		t.Fatalf("流程编排弹窗没打开\n文本: %v", tt.Texts())
-	}
-	// 面板是可编辑的画布:有「新建」与三种步骤的入口,不是一张空列表。
-	shot(t, tt, "workflow-panel.png")
-	for _, want := range []string{"新建", "+ 派活步骤", "保存", "删除"} {
-		if _, ok := tt.Find(want); !ok {
-			t.Fatalf("弹窗里应有 %q\n文本: %v", want, tt.Texts())
-		}
-	}
-}
-
-// containsNodeText 判断某个节点的文本里包含子串。
-func containsNodeText(tt *mui.Tester, want string) bool {
-	for _, s := range tt.Texts() {
-		if strings.Contains(s, want) {
-			return true
-		}
-	}
-	return false
-}
-
 // TestPopoverKeepsNativeOnly 守住「原生和插件分开」:// 用户菜单里不该再有插件入口(它们都在侧栏底部的插件面板里)。
 func TestPopoverKeepsNativeOnly(t *testing.T) {
 	_, tt := trayApp(t)
@@ -202,41 +168,4 @@ func TestPopoverKeepsNativeOnly(t *testing.T) {
 	if _, ok := tt.Find("Agent"); ok {
 		t.Fatal("Agent 已并入常规设置，不应再出现在用户菜单")
 	}
-}
-
-// TestWorkflowPanelShowsCanvasNodes 守住画布本身:定义里的步骤要画成节点链,
-// 节点带动作类型与「最近一次运行」的状态(完成/失败),顺序与定义一致。
-func TestWorkflowPanelShowsCanvasNodes(t *testing.T) {
-	a, tt := trayApp(t)
-	ws := a.Bots[0].Workspace
-	defDir := filepath.Join(ws, "workflows")
-	runDir := filepath.Join(ws, ".ada", "workflow", "runs")
-	for _, d := range []string{defDir, runDir} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	def := `{"workflow":"pipe","description":"两步接力","steps":[
-	  {"id":"api","bot":"小B","task":"补登录接口"},
-	  {"id":"ui","bot":"小C","task":"接 $.api.result 做页面"}]}`
-	if err := os.WriteFile(filepath.Join(defDir, "pipe.json"), []byte(def), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	run := `{"runId":"wf-1","workflow":"pipe","failed":"ui",
-	  "updatedAt":"2026-12-11T21:30:00Z","completed":["api"],"skipped":[]}`
-	if err := os.WriteFile(filepath.Join(runDir, "wf-1.json"), []byte(run), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	openPluginFromTray(t, tt, "流程编排")
-	if !containsNodeText(tt, "两步接力") {
-		t.Fatalf("画布应显示定义里的说明\n文本: %v", tt.Texts())
-	}
-	// 节点按顺序出现,每格写清「派给谁 + 做什么」,并带上最近一次运行的结论。
-	for _, want := range []string{"api", "小B", "补登录接口", "完成", "ui", "小C", "失败"} {
-		if !containsNodeText(tt, want) {
-			t.Fatalf("画布缺少 %q\n文本: %v", want, tt.Texts())
-		}
-	}
-	shot(t, tt, "workflow-canvas.png")
 }

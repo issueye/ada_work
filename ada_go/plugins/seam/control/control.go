@@ -116,6 +116,18 @@ type CapPlugin struct {
 	Provide     []string `json:"provide,omitempty"`
 	Requires    []string `json:"requires,omitempty"`
 	Optional    []string `json:"optional,omitempty"`
+	// Tools 是这个插件注册的工具名（registry 的 source 与插件 id 相同）。
+	Tools []string `json:"tools,omitempty"`
+	// Skills 是插件清单声明的自带技能。
+	Skills []CapPluginSkill `json:"skills,omitempty"`
+	// Readme 是插件目录 README.md 的正文；没有该文件时为空。
+	Readme string `json:"readme,omitempty"`
+}
+
+// CapPluginSkill 是插件自带技能的展示说明（不暴露宿主文件路径）。
+type CapPluginSkill struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
 }
 
 // ServerCaps 是 agent 在 hello 里报告的能力;空列表表示「未枚举」,不是「不支持」。

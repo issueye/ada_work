@@ -6,12 +6,20 @@ package hostcaps
 
 import (
 	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	seamcontrol "github.com/issueye/ada_go_v2/plugins/seam/control"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
+
+// pluginReadmeLimit 与技能正文的详情上限一致：README 只给详情页展示，不让文件
+// 异常时把一次 hello 的响应撑成无界负载。
+const pluginReadmeLimit = 128 << 10
 
 // Caps 是能力清单。空列表表示「未枚举」,不是「不支持」。
 type Caps = seamcontrol.ServerCaps
@@ -53,6 +61,7 @@ func Collect(ctx context.Context, app *kernel.App, manifests ...*plugin.Manifest
 			}
 		}
 	}
+	toolOwners := groupPluginTools(out.ToolDetails)
 	seen := make(map[string]bool, 32)
 	for _, f := range app.Inspect().Fibers {
 		if f.Plugin == "" || seen[f.Plugin] {
@@ -72,8 +81,46 @@ func Collect(ctx context.Context, app *kernel.App, manifests ...*plugin.Manifest
 			detail.Provide = append([]string(nil), m.Provide...)
 			detail.Requires = append([]string(nil), m.Inject.Required...)
 			detail.Optional = append([]string(nil), m.Inject.Optional...)
+			detail.Tools = append([]string(nil), toolOwners[f.Plugin]...)
+			for _, s := range m.Skills {
+				detail.Skills = append(detail.Skills, seamcontrol.CapPluginSkill{
+					Name: s.Name, Description: s.Description,
+				})
+			}
+			detail.Readme = readPluginReadme(m.Dir)
 		}
 		out.PluginDetails = append(out.PluginDetails, detail)
 	}
 	return out
+}
+
+// groupPluginTools 按 source 归还每个插件的工具名；registry.List 已按名字排序。
+// source 为空或不属于任何已装配插件时不归属，避免凭空把工具挂在别的插件上。
+func groupPluginTools(details []seamcontrol.CapTool) map[string][]string {
+	out := map[string][]string{}
+	for _, t := range details {
+		if t.Source == "" {
+			continue
+		}
+		out[t.Source] = append(out[t.Source], t.Name)
+	}
+	return out
+}
+
+// readPluginReadme 读取可选的 README.md。文件缺失、读失败或超过上限都不让
+// hello 失败：详情页可以少一段说明，但不能因此丢整个能力清单。
+func readPluginReadme(dir string) string {
+	if strings.TrimSpace(dir) == "" {
+		return ""
+	}
+	f, err := os.Open(filepath.Join(dir, "README.md"))
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, pluginReadmeLimit))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
 }

@@ -621,10 +621,9 @@ const busPanelID = "bus-panel"
 
 // openByEvent 是仍然「靠 open 事件打开」的插件:面板画在 dialog.layer 上。
 // MCP 客户端与定时任务已经改成 page.main 整页,点插件图标由槽位直接打开,
-// 不再在这张表里;流程编排与消息总线仍是自绘弹窗。
+// 不再在这张表里;消息总线仍是自绘弹窗。
 var openByEvent = map[string]bool{
-	workflowPluginID: true, // 流程编排(只读面板)
-	busPanelID:       true, // 消息总线诊断
+	busPanelID: true, // 消息总线诊断
 }
 
 // OpenableByEvent 报告这个插件是不是「靠 open 事件打开」的那一类。
@@ -874,7 +873,6 @@ func (h *Host) exposeServices() {
 	})
 	h.exposeAsk()
 	h.exposeSchedule()
-	h.exposeWorkflow()
 }
 
 // busPublish 是 host.bus.publish 的实现：UI 插件只能发布 topic/* 公共主题。

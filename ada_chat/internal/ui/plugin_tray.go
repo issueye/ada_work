@@ -288,7 +288,7 @@ func hasContribution(p adat.PluginInfo, slot string) bool {
 // enterPlugin 从抽屉进入一个插件。
 //
 // 四种形态各有落点:整页(page.main,如 MCP 客户端、定时任务)→ 接管主区;
-// 抽屉 → 右侧滑出;面板自绘在 dialog.layer 上的(流程编排、消息总线)→ 发 open
+// 抽屉 → 右侧滑出;面板自绘在 dialog.layer 上的(消息总线)→ 发 open
 // 事件让它自己弹;其余是「随对话出现」的(待办、用量、任务卡片…),没有可打开的
 // 一页,于是进插件列表并高亮那一行——那里的槽位与能力说明了它到底在哪儿出现。
 func (u *UI) enterPlugin(c *mui.Context, p adat.PluginInfo) {

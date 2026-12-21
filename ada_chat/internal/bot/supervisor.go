@@ -1073,12 +1073,17 @@ func appCapabilities(c *rpcclient.Capabilities) *app.Capabilities {
 	if len(c.PluginDetails) > 0 {
 		out.PluginDetails = make([]app.CapPlugin, 0, len(c.PluginDetails))
 		for _, p := range c.PluginDetails {
-			out.PluginDetails = append(out.PluginDetails, app.CapPlugin{
+			d := app.CapPlugin{
 				ID: p.ID, Name: p.Name, Version: p.Version, Kind: p.Kind, Description: p.Description,
 				Publisher: p.Publisher, Trust: p.Trust,
 				Caps: append([]string(nil), p.Caps...), Provide: append([]string(nil), p.Provide...),
 				Requires: append([]string(nil), p.Requires...), Optional: append([]string(nil), p.Optional...),
-			})
+				Tools: append([]string(nil), p.Tools...), Readme: p.Readme,
+			}
+			for _, s := range p.Skills {
+				d.Skills = append(d.Skills, app.CapPluginSkill{Name: s.Name, Description: s.Description})
+			}
+			out.PluginDetails = append(out.PluginDetails, d)
 		}
 	}
 	return out

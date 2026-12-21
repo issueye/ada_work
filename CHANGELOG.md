@@ -7,6 +7,23 @@
 
 ## 未发布
 
+### 移除：workflow-helper；插件明细展示工具、技能与 README.md
+
+- 移除 `ada_go/plugins/tool/workflow-helper`（后端工具、画布 `WorkflowCard.tsx`、清单与文档），
+  同时删掉 `platform/bridge/workflow_helper_test.go`。发布脚本的 `$exposeTools` 不再强制暴露
+  `workflow_list` / `workflow_show` / `workflow_run`，`$rpcAllow` 不再放行该插件。
+- 桌面侧删掉 `internal/plugins/workflow.go` 的 `host.workflow.*` 宿主服务与相关测试，以及
+  `builtinIDs`、插件分类、图标映射、`openByEvent`/`exposeWorkflow` 引用；`task-helper` 已在此前
+  的主线提交中移除，目录与注册项均无残留。
+- `seam/control.CapPlugin`（及桌面 `app.CapPlugin`）新增 `tools`、`skills`、`readme`：
+  `hostcaps.Collect` 把工具注册表按 `source == 插件 id` 归到插件，读取清单 `skills` 的
+  名称/描述，并从插件目录读取可选 `README.md`（上限 128 KiB）；经 `supervisor` 映射进
+  机器人能力快照。能力抽屉插件明细现在显示「工具（N）」「技能（N）」（含说明）和
+  「README.md」正文，旧 agent 无新字段时仍保持原降级文案。
+- 新增 `hostcaps.TestGroupPluginTools`、`TestReadPluginReadme`、`ui.TestCapsDrawerPluginDetailShowsToolsSkillsReadme`、
+  `bot.TestAppCapabilitiesKeepsPluginToolsSkillsReadme`，并扩展 `rpcclient.TestHelloAndSessionMethods`
+  的工具/技能/README 往返断言；移除两个流程编排专属 UI 测试。
+
 ### 优化：插件任务直接交付，预算熔断不再被宿主自动重试
 
 - 复盘会话 #143：一个 UI 插件请求实际跑成 3 轮，118 次模型调用、138 次工具调用（其中 `run_shell` 111 次），累计输入 10,974,911（含缓存命中）、输出 124,317，耗时约 20 分 58 秒。第一轮 62 次调用没有落盘任何插件文件，耗尽 `maxTurnTokens=4,000,000` 后却只以“传输中断”中止；宿主的自动重试给了两轮全新预算，第二轮写完文件后又把时间花在逆查宿主加载/主题/日志实现，第三轮才最终交付。

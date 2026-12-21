@@ -607,3 +607,19 @@ cd ada_t;    go test ./...
 
 ![leader 监听浮窗 · 每任务配额文案](images/team-watch-panel-open.png)
 ![leader 监听设置 · 每任务每小时提醒上限](images/settings-team-watch.png)
+
+## 22. 追加（2026-12-21）：移除 workflow-helper，插件明细展示工具/技能/README
+
+- 彻底移除 `workflow-helper`：删除 `ada_go/plugins/tool/workflow-helper`（含 `WorkflowCard.tsx`）、
+  bridge 测试和领域文档；发布脚本去掉 `workflow_list` / `workflow_show` / `workflow_run`
+  的强制暴露与 `$rpcAllow` 放行；桌面去掉 `internal/plugins/workflow.go` 的
+  `host.workflow.*` 服务、测试、`builtinIDs`、分类、图标与 `openByEvent` 引用。
+  `task-helper` 已在拉取的主线提交中移除，无源码与注册残留。
+- `CapPlugin` 契约（agent seam `control` → RPC hello → 桌面 `app.CapPlugin`）新增字段：
+  `tools`（按工具 registry 的 `source == 插件 id` 归属）、`skills`（清单自带技能的名称与
+  描述）、`readme`（插件目录 `README.md` 正文，可选，上限 128 KiB）。
+  `hostcaps.Collect` 负责归属与读取，`bot.appCapabilities` 负责桌面映射。
+- 能力抽屉的插件详情在原有元数据后增加「工具（N）」「技能（N）」（逐条带说明）与
+  「README.md」正文；没有该文件或技能时对应项省略。旧 agent 未报新字段仍走原降级说明。
+
+![插件明细 · 工具、技能与 README.md](images/caps-plugin-detail-tools-skills-readme.png)

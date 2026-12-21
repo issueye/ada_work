@@ -424,9 +424,7 @@ try {
         "plan_set", "plan_update", "plan_show",
         "task_add", "task_list", "task_done", "task_remove",
         # 技能:清单自动注入,正文按需读
-        "skill_list", "skill_show",
-        # 流程编排:先看有哪些流程,再跑一条;步骤细节用 workflow_show 按需查
-        "workflow_list", "workflow_show", "workflow_run"
+        "skill_list", "skill_show"
     )
 
     # 所有发布 agent 共用的执行纪律：工具/技能文档只解决“怎么做”，这里约束“何时停查、直接交付”。
@@ -551,9 +549,6 @@ try {
         "agent-control", "seam-host", "seam-approval", "bot-helper", "bus-helper", "team-helper",
         # 记忆是宿主能力(host.memory.*):只在有桌面宿主的 preset 里启用。
         "memory-helper",
-        # 机器人任务编排只能在桌面宿主里跑(派活走 team.assign,成员来自项目组),
-        # 所以它跟 seam-host 一起只进 rpc-release,不进通用 agent preset。
-        "workflow-helper",
         "seam-computer", "computer-win32", "computer-guard", "computer-helper"
     )
     $missingRPC = @($rpcAllow | Where-Object { $_ -notin $ids })

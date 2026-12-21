@@ -46,7 +46,7 @@ UI 段形状、产物摘要与签名信封由 `ada_plugin` 模块定义（与 `a
 plugins/<id>/
   plugin.json   清单（id 与目录同名）
   plugin.ts     入口（kind=ts）
-  README.md     可选：给下一个维护者
+  README.md     可选：给下一个维护者；有这篇时能力抽屉的插件详情也会展示正文
 ```
 
 ```json

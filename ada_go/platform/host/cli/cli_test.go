@@ -1091,10 +1091,16 @@ func TestRPCServe(t *testing.T) {
 				Input    map[string]any `json:"input"`
 			} `json:"toolDetails"`
 			PluginsDetail []struct {
-				ID          string `json:"id"`
-				Version     string `json:"version"`
-				Kind        string `json:"kind"`
-				Description string `json:"description"`
+				ID          string   `json:"id"`
+				Version     string   `json:"version"`
+				Kind        string   `json:"kind"`
+				Description string   `json:"description"`
+				Tools       []string `json:"tools"`
+				Skills      []struct {
+					Name        string `json:"name"`
+					Description string `json:"description"`
+				} `json:"skills"`
+				Readme string `json:"readme"`
 			} `json:"pluginDetails"`
 		} `json:"caps"`
 	}
@@ -1108,10 +1114,23 @@ func TestRPCServe(t *testing.T) {
 		hr.Caps.ToolsDetail[0].Summary == "" || len(hr.Caps.ToolsDetail[0].Input) == 0 {
 		t.Fatalf("hello 应带回工具明细: %+v", hr.Caps.ToolsDetail)
 	}
+	sawBotHelper := false
 	for _, p := range hr.Caps.PluginsDetail {
 		if p.ID == "" || p.Version == "" || p.Kind == "" {
 			t.Fatalf("hello 插件明细缺少 id/version/kind: %+v", p)
 		}
+		if p.ID == "bot-helper" {
+			sawBotHelper = true
+			if len(p.Tools) == 0 || p.Tools[0] == "" {
+				t.Fatalf("bot-helper 明细应列出它注册的工具: %+v", p.Tools)
+			}
+			if len(p.Skills) == 0 || p.Skills[0].Name == "" || p.Skills[0].Description == "" {
+				t.Fatalf("bot-helper 明细应列出清单里声明的技能: %+v", p.Skills)
+			}
+		}
+	}
+	if !sawBotHelper {
+		t.Fatalf("hello 插件明细缺少 bot-helper: %+v", hr.Caps.PluginsDetail)
 	}
 	if len(hr.Caps.PluginsDetail) == 0 {
 		t.Fatalf("hello 应带回插件明细: %+v", hr.Caps.PluginsDetail)

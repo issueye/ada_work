@@ -259,7 +259,9 @@ ada rpc --preset examples/rpc/rpc.preset.json
 - 协议唯一：自研 RPC，不再有协议开关；
 - `hello` 的能力清单（`tools` / `plugins` 名称 + `toolDetails` / `pluginDetails` 明细）由
   `platform/host/hostcaps` 汇总，与装配快照同源；插件明细由 `hostrpc.ServeWithManifests`
-  传入的 `cli` 清单补全，工具明细来自 `seam/tools` 注册表；
+  传入的 `cli` 清单补全，工具明细来自 `seam/tools` 注册表；插件明细还带上按工具
+  `source` 归属的工具名、清单 `skills` 的技能名/描述，以及插件目录的 `README.md`
+  正文（最多 128 KiB）；
 - stdout 只写协议帧；日志、警告、装配输出全部走 stderr，避免污染协议流；
 - 会话契约（`session.load` 带 `cwd` 重绑工作区、`session.cancel` 返回值等）见 §2。
 

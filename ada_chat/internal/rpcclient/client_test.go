@@ -29,6 +29,9 @@ func (fakeControl) Invoke(_ context.Context, method string, params json.RawMessa
 			}},
 			PluginDetails: []control.CapPlugin{{
 				ID: "seam-tools", Name: "工具服务", Version: "0.1.0", Description: "工具注册表",
+				Tools:  []string{"read_file"},
+				Skills: []control.CapPluginSkill{{Name: "工具服务说明", Description: "读取工具索引"}},
+				Readme: "# 工具服务\n\n提供 read_file。",
 			}},
 		}})
 	case control.MethodSessionCreate:
@@ -65,7 +68,10 @@ func TestHelloAndSessionMethods(t *testing.T) {
 		t.Fatalf("hello 应带回工具明细: %+v", caps.ToolDetails)
 	}
 	if len(caps.PluginDetails) != 1 || caps.PluginDetails[0].Version != "0.1.0" ||
-		caps.PluginDetails[0].Description != "工具注册表" {
+		caps.PluginDetails[0].Description != "工具注册表" ||
+		len(caps.PluginDetails[0].Tools) != 1 || caps.PluginDetails[0].Tools[0] != "read_file" ||
+		len(caps.PluginDetails[0].Skills) != 1 || caps.PluginDetails[0].Skills[0].Name != "工具服务说明" ||
+		caps.PluginDetails[0].Readme != "# 工具服务\n\n提供 read_file。" {
 		t.Fatalf("hello 应带回插件明细: %+v", caps.PluginDetails)
 	}
 	info, err := cli.NewSession(ctx, "demo", "")

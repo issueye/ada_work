@@ -69,7 +69,14 @@ func capsAppAt(t *testing.T, width, height int) (*app.App, *mui.Tester) {
 					Publisher: "ada", Trust: "official", Caps: []string{"fs.read", "fs.write"},
 					Provide: []string{"fs"},
 				},
-				{ID: "text-helper", Version: "0.2.0", Kind: "ts", Description: "文本读写与搜索"},
+				{
+					ID: "text-helper", Version: "0.2.0", Kind: "ts", Description: "文本读写与搜索",
+					Tools: []string{"read_file", "write_file"},
+					Skills: []app.CapPluginSkill{
+						{Name: "文本工具使用说明", Description: "读写、搜索工作区文件的用法与限制"},
+					},
+					Readme: "# text-helper\n\n用于读写、搜索工作区文本文件。",
+				},
 			},
 		},
 	}}
@@ -375,4 +382,26 @@ func TestCapsDrawerPluginDetail(t *testing.T) {
 		}
 	}
 	shot(t, tt, "caps-plugin-detail.png")
+}
+
+// TestCapsDrawerPluginDetailShowsToolsSkillsReadme 守住插件明细把该插件拥有的
+// 工具、自带技能与插件 README.md 一并列出，不只是一个清单头部。
+func TestCapsDrawerPluginDetailShowsToolsSkillsReadme(t *testing.T) {
+	_, tt := capsApp(t)
+	expandCaps(t, tt)
+	clickCapsTab(t, tt, "插件")
+	if err := tt.Click("查看 text-helper 明细"); err != nil {
+		t.Fatalf("点 text-helper 插件明细失败: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		"工具（2）", "read_file", "write_file",
+		"技能（1）", "文本工具使用说明", "读写、搜索工作区文件的用法与限制",
+		"README.md", "# text-helper", "用于读写、搜索工作区文本文件。",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("插件明细缺少 %q: %v", want, tt.Texts())
+		}
+	}
+	shot(t, tt, "caps-plugin-detail-tools-skills-readme.png")
 }
