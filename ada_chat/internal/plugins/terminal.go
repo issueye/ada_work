@@ -5,6 +5,7 @@ package plugins
 // 参数解析、cwd/会话身份校验与事件转发。
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ type TerminalState = engine.TerminalState
 type TerminalEvent = engine.TerminalEvent
 type SftpListResult = engine.SftpListResult
 type SftpEntry = engine.SftpEntry
+type MethodInfo = engine.MethodInfo
 
 type terminalBackend = engine.Backend
 
@@ -189,3 +191,27 @@ func (h *Host) TerminalClose(id int) error {
 }
 
 func newTerminalManager(notify func(TerminalEvent)) *engine.Manager { return engine.NewManager(notify) }
+
+// TerminalMethods 返回 ada_kako 进程通过 hello 公布的接口清单；UI/agent
+// 桥都据此动态注册 host.pty.*，不在 ada_chat 里硬编码方法表。
+func (h *Host) TerminalMethods() []MethodInfo {
+	if h == nil || h.term == nil {
+		return nil
+	}
+	return h.term.Methods()
+}
+
+// terminalInvoke 用接口清单里的方法名透传原始 JSON 参数/结果。fqn 是
+// 独立进程 wire 的方法名（如 pty.open），所有业务参数校验仍在 engine 里。
+func (h *Host) terminalInvoke(method string, args json.RawMessage) (json.RawMessage, error) {
+	if h == nil || h.term == nil {
+		return nil, errors.New("PTY 宿主服务未就绪")
+	}
+	return h.term.Invoke(method, args)
+}
+
+// TerminalInvoke 是 agent 反向 RPC 使用的通用调用入口：方法名由
+// TerminalMethods() 的接口清单得到，参数与结果保持原始 JSON 形状。
+func (h *Host) TerminalInvoke(method string, args json.RawMessage) (json.RawMessage, error) {
+	return h.terminalInvoke(method, args)
+}

@@ -113,7 +113,7 @@ export default {
     }
 
     function listSessions() {
-      const list = ctx.api.call('host', 'pty.list') || []
+      const list = ctx.api.call('host', 'pty.list', {}) || []
       state.sessions = Array.isArray(list) ? list : []
       state.loaded = true
       if (state.current !== 0 && sessionOf(state.current)) return

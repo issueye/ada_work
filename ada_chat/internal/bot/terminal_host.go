@@ -23,24 +23,59 @@ func (s *Supervisor) SetTerminalHost(h *plugins.Host) {
 // handleTerminal 注册桌面宿主的 host.pty 扩展；进程名 ID 是 pty，它是
 // pty-console 插件 plugin.ts 暴露给 agent 工具的宿主通道。多会话用 id 区分。
 func (s *Supervisor) handleTerminal(r *instance) {
-	r.rpc.Handle("host.pty.open", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTerminalOpen(r, params)
-	})
-	r.rpc.Handle("host.pty.list", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTerminalList(r, params)
-	})
-	r.rpc.Handle("host.pty.read", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTerminalRead(r, params)
-	})
-	r.rpc.Handle("host.pty.write", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTerminalWrite(r, params)
-	})
-	r.rpc.Handle("host.pty.resize", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTerminalResize(r, params)
-	})
-	r.rpc.Handle("host.pty.close", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTerminalClose(r, params)
-	})
+	h := s.terminal.Load()
+	if h == nil {
+		return
+	}
+	// 类似 MCP tools/list：注册的方法来自 ada_kako 进程 hello.methods 的接口
+	// 清单；ada_chat 不再写死 host.pty.open/list/read/... 的 Handler 表。
+	for _, method := range h.TerminalMethods() {
+		wireName := method.Name
+		rpcName := "host.pty." + strings.TrimPrefix(wireName, "pty.")
+		r.rpc.Handle(rpcName, func(_ context.Context, params json.RawMessage) (any, error) {
+			return s.rpcTerminalInvoke(r, wireName, params)
+		})
+	}
+}
+
+// rpcTerminalInvoke 只做身份/相对 cwd 的公共校验，随后按 hello.methods 的
+// 方法名与原始 JSON 参数转发给独立进程；接口参数语义由 engine 自己定义。
+func (s *Supervisor) rpcTerminalInvoke(r *instance, method string, params json.RawMessage) (any, error) {
+	if _, err := s.terminalCallSession(r, params); err != nil {
+		return nil, err
+	}
+	h := s.terminal.Load()
+	if h == nil {
+		return nil, errors.New("桌面终端扩展未就绪")
+	}
+	if method == "pty.open" {
+		var p struct {
+			SessionID string `json:"sessionId"`
+			Cwd       string `json:"cwd"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, errors.New("host.pty.open 参数非法")
+		}
+		cwd := strings.TrimSpace(p.Cwd)
+		if cwd == "" {
+			return nil, errors.New("host.pty.open 需要显式传入 cwd（本地目录；相对路径按当前会话工作区解析）")
+		}
+		if !filepath.IsAbs(cwd) {
+			base, err := s.terminalCallerWorkspace(r, p.SessionID)
+			if err != nil {
+				return nil, err
+			}
+			cwd = filepath.Join(base, cwd)
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(params, &obj); err != nil {
+			return nil, errors.New("host.pty.open 参数非法")
+		}
+		raw, _ := json.Marshal(cwd)
+		obj["cwd"] = raw
+		params, _ = json.Marshal(obj)
+	}
+	return h.TerminalInvoke(method, params)
 }
 
 // terminalCallSession 读取 host.invoke 由桥自动补的 sessionId；身份只能来自

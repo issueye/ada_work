@@ -33,10 +33,11 @@ type terminalClient struct {
 }
 
 type terminalProcess struct {
-	cmd   *exec.Cmd
-	conn  *wire.Conn
-	stdin io.WriteCloser
-	done  chan struct{}
+	cmd     *exec.Cmd
+	conn    *wire.Conn
+	stdin   io.WriteCloser
+	done    chan struct{}
+	methods []MethodInfo
 }
 
 func newTerminalClient(exe string, notify func(TerminalEvent)) *terminalClient {
@@ -112,7 +113,8 @@ func startTerminalProcess(exe string, notify func(TerminalEvent)) (*terminalProc
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
 	defer cancel()
-	if _, err := conn.Request(ctx, "hello", nil); err != nil {
+	raw, err := conn.Request(ctx, "hello", nil)
+	if err != nil {
 		_ = conn.Close()
 		_ = stdin.Close()
 		if cmd.Process != nil {
@@ -120,6 +122,18 @@ func startTerminalProcess(exe string, notify func(TerminalEvent)) (*terminalProc
 		}
 		return nil, fmt.Errorf("ada_pty 握手失败: %w", err)
 	}
+	var hello struct {
+		Methods []MethodInfo `json:"methods"`
+	}
+	if err := json.Unmarshal(raw, &hello); err != nil {
+		_ = conn.Close()
+		_ = stdin.Close()
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		return nil, fmt.Errorf("ada_pty 接口清单非法: %w", err)
+	}
+	p.methods = hello.Methods
 	return p, nil
 }
 
@@ -206,6 +220,27 @@ func (c *terminalClient) SftpRead(id int, path string) (string, error) {
 
 func (c *terminalClient) SftpWrite(id int, path, text string) error {
 	return c.request("sftp.write", sftpWriteInput{ID: id, Path: path, Text: text}, nil)
+}
+
+// Methods 返回独立进程 hello 公布的接口清单；不在这里写死任何方法名。
+func (c *terminalClient) Methods() []MethodInfo {
+	p, err := c.ensure()
+	if err != nil {
+		return nil
+	}
+	return append([]MethodInfo(nil), p.methods...)
+}
+
+// Invoke 按 hello.methods 里的方法名透传原始 JSON 参数/结果；宿主据此
+// 动态映射 host.pty.<后缀>，不再为每个方法写 Go 转发函数。
+func (c *terminalClient) Invoke(method string, params json.RawMessage) (json.RawMessage, error) {
+	p, err := c.ensure()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
+	defer cancel()
+	return p.conn.Request(ctx, method, params)
 }
 
 func (c *terminalClient) CloseAll() {

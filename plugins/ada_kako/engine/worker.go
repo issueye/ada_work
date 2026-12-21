@@ -20,6 +20,34 @@ const (
 	terminalWorkerEventName = "terminal"
 )
 
+// MethodInfo 是 worker 动态公布的接口清单；hello.methods 带回它，
+// 桌面宿主据此把 host.pty.<后缀> 的方法路由映射到 Call，而不是在
+// ada_chat 里写死方法名。Input 是给模型/界面看的参数提示。
+type MethodInfo struct {
+	Name  string `json:"name"`
+	Title string `json:"title,omitempty"`
+	Input string `json:"input,omitempty"`
+}
+
+// Methods 是 ada_kako 当前发布的 RPC 接口。pty.closeAll 仅供宿主收尾，
+// 不作为可发现/可调用的公共接口。
+func Methods() []MethodInfo {
+	return []MethodInfo{
+		{"pty.open", "打开本地会话", `{"cwd":"目录（必填）"}`},
+		{"pty.list", "列出会话", "{}"},
+		{"pty.snapshot", "会话快照", `{"id":1}`},
+		{"pty.read", "读取新输出", `{"id":1,"waitMs":500}`},
+		{"pty.write", "写入会话", `{"id":1,"text":"命令\\r"}`},
+		{"pty.resize", "调整终端尺寸", `{"id":1,"cols":100,"rows":30}`},
+		{"pty.close", "关闭会话", `{"id":1}`},
+		{"pty.clear", "清空显示回放", `{"id":1}`},
+		{"pty.ssh.open", "打开 SSH 会话", `{"host":"127.0.0.1","port":22,"user":"u","password":"…"}`},
+		{"pty.sftp.list", "浏览 SFTP 目录", `{"id":1,"path":"."}`},
+		{"pty.sftp.read", "读取 SFTP 文件", `{"id":1,"path":"./a.txt"}`},
+		{"pty.sftp.write", "写入 SFTP 文件", `{"id":1,"path":"./a.txt","text":"…"}`},
+	}
+}
+
 // RunTerminalWorker 在 in/out 上服务 PTY 会话 RPC，直到对端关闭。返回时
 // 结束所有 PTY shell；命令行入口把 os.Stdin/os.Stdout 传进来。
 func RunTerminalWorker(in io.Reader, out io.Writer) error {
@@ -44,6 +72,7 @@ func terminalWorkerHandle(m *Manager, method string, params json.RawMessage) (js
 		return json.Marshal(map[string]any{
 			"server": "ada_pty", "protocol": terminalWorkerProtocol,
 			"processId": terminalProcessID, "extensions": []string{"host.pty"},
+			"methods": Methods(),
 		})
 	case "pty.open":
 		var in OpenInput
@@ -159,3 +188,11 @@ func terminalWorkerHandle(m *Manager, method string, params json.RawMessage) (js
 		return nil, fmt.Errorf("unknown ada_pty method %q", method)
 	}
 }
+
+// Invoke 是动态路由的统一入口：ada_chat 从 hello.methods 得到名字后，
+// 按名字透传原始 JSON 参数；不再为每个终端方法写一个 Go 转发函数。
+func (m *Manager) Invoke(method string, params json.RawMessage) (json.RawMessage, error) {
+	return terminalWorkerHandle(m, method, params)
+}
+
+func (m *Manager) Methods() []MethodInfo { return Methods() }

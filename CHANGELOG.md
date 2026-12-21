@@ -7,6 +7,18 @@
 
 ## 未发布
 
+### 变更：ada_kako RPC 接口清单改为动态公布/映射
+
+- worker `hello` 新增 `methods: MethodInfo[]`（`pty.*`、`ssh.open`、`sftp.*` 的名称/
+  标题/参数提示）；`engine.Methods()` 是 ada_kako 自己维护的接口目录。
+- `ada_chat` 不再逐条写死 `host.pty.*` 的暴露/注册：Host 按清单动态
+  `ExposeHost("host", name, rawJSON 转发)`，Supervisor 按清单动态
+  `rpc.Handle("host.pty."+suffix)`；统一走 `engine.Backend.Invoke/TerminalInvoke`
+  透传原始 JSON 参数。新增 `host.pty.methods` 便于查看当前接口清单。
+- pty-console UI 的 `ui.capabilities` 改为通配 `host.pty.*`，`pty.list` 等无参调用
+  传 `{}` 以适配通用 RawMessage 转发。`terminal_client_test` 断言 hello.methods 返回
+  接口列表。
+
 ### 变更：PTY 改为独立 ada_pty 进程，接入 host.pty.* RPC，新增进程管理
 
 - 新增独立程序 `ada_chat/cmd/ada_pty`（随包发布为 `bin/ada_pty.exe`）：stdin/stdout

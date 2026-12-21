@@ -936,28 +936,16 @@ func (h *Host) exposeServices() {
 	})
 	h.exposeAsk()
 	h.exposeSchedule()
-	_ = h.adat.ExposeHost("host", "terminal.open", h.terminalOpen)
-	_ = h.adat.ExposeHost("host", "terminal.list", h.terminalList)
-	_ = h.adat.ExposeHost("host", "terminal.snapshot", h.terminalSnapshot)
-	_ = h.adat.ExposeHost("host", "terminal.read", h.terminalRead)
-	_ = h.adat.ExposeHost("host", "terminal.write", h.terminalWrite)
-	_ = h.adat.ExposeHost("host", "terminal.resize", h.terminalResize)
-	_ = h.adat.ExposeHost("host", "terminal.close", h.terminalClose)
-	_ = h.adat.ExposeHost("host", "terminal.clear", h.terminalClear)
-	// PTY 是独立进程 ID "pty"：插件通过 host.pty.* 调用，和进程内旧名
-	// host.terminal.* 指向同一套 terminalClient（保留旧名兼容已装插件）。
-	_ = h.adat.ExposeHost("host", "pty.open", h.terminalOpen)
-	_ = h.adat.ExposeHost("host", "pty.list", h.terminalList)
-	_ = h.adat.ExposeHost("host", "pty.snapshot", h.terminalSnapshot)
-	_ = h.adat.ExposeHost("host", "pty.read", h.terminalRead)
-	_ = h.adat.ExposeHost("host", "pty.write", h.terminalWrite)
-	_ = h.adat.ExposeHost("host", "pty.resize", h.terminalResize)
-	_ = h.adat.ExposeHost("host", "pty.close", h.terminalClose)
-	_ = h.adat.ExposeHost("host", "pty.clear", h.terminalClear)
-	_ = h.adat.ExposeHost("host", "pty.ssh.open", h.terminalSSHOpen)
-	_ = h.adat.ExposeHost("host", "pty.sftp.list", h.terminalSFTPList)
-	_ = h.adat.ExposeHost("host", "pty.sftp.read", h.terminalSFTPRead)
-	_ = h.adat.ExposeHost("host", "pty.sftp.write", h.terminalSFTPWrite)
+	// 类似 MCP tools/list：接口不是写死在 ada_chat。engine 的 hello.methods
+	// 给出接口清单，这里逐条映射成 host.<方法名>（如 host.pty.open）。
+	for _, method := range h.TerminalMethods() {
+		name := method.Name
+		_ = h.adat.ExposeHost("host", name, func(args json.RawMessage) (json.RawMessage, error) {
+			return h.terminalInvoke(name, args)
+		})
+	}
+	// 接口发现入口，供调试/UI 读取当前进程公布的方法清单。
+	_ = h.adat.ExposeHost("host", "pty.methods", h.TerminalMethods)
 	_ = h.adat.ExposeHost("host", "processes.list", h.processesList)
 	_ = h.adat.ExposeHost("host", "processes.stop", h.processesStop)
 }

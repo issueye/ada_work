@@ -17,6 +17,12 @@
   agent 反向扩展也迁到 `host.pty.*`：`rpcclient.Hello.extensions` 声明 `host.pty`
   （保留旧 `terminal`），`Supervisor.handleTerminal` 注册 `host.pty.open/list/read/write/
   resize/close`，`plugin.ts` 用 `invoke("host.pty.…")`。
+- 接口映射类似 MCP 的 tools/list：ada_kako 的 `hello.methods` 公布 `MethodInfo[]`
+  （`name/title/input`），`Host.exposeServices` 按清单逐条把 `host.<name>` 映射到
+  `engine.Manager.Invoke(name, rawJSON)`；`Supervisor.handleTerminal` 同样按清单动态
+  `rpc.Handle("host.pty."+suffix, …)`，并统一经 `Host.TerminalInvoke` 透传。新增/改名
+  engine 方法只需改 worker 的方法表；UI 插件 `ui.capabilities` 用 `host.pty.*` 通配，
+  不再在 ada_chat 里维护一组写死的方法名。另有 `host.pty.methods` 暴露当前清单。
 - 进程退出、`Host.Stop`、`Unload("pty-console")` 会 `pty.closeAll` 并关闭连接/进程；
   所有交互 shell 的最后回收在 `ada_pty` 的 `RunTerminalWorker` 返回前 `m.closeAll()`。
 

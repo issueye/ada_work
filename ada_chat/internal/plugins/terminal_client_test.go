@@ -40,6 +40,16 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 	if !st.Running || st.ID == 0 || st.Cwd != dir {
 		t.Fatalf("独立进程 open 状态不符: %+v", st)
 	}
+	methods := c.Methods()
+	haveMethod := false
+	for _, m := range methods {
+		if m.Name == "pty.open" {
+			haveMethod = true
+		}
+	}
+	if !haveMethod || len(methods) < 10 {
+		t.Fatalf("hello.methods 应公布动态接口清单（含 pty.open 等）: %+v", methods)
+	}
 	if pid, running := c.status(); !running || pid == 0 || pid == st.PID {
 		t.Fatalf("status 应报告 ada_pty 进程自身 pid/running: pid=%d running=%v shellPID=%d", pid, running, st.PID)
 	}

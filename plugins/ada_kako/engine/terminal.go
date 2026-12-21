@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -77,6 +78,8 @@ type Backend interface {
 	SftpList(id int, path string) (SftpListResult, error)
 	SftpRead(id int, path string) (string, error)
 	SftpWrite(id int, path, text string) error
+	Methods() []MethodInfo
+	Invoke(method string, params json.RawMessage) (json.RawMessage, error)
 }
 
 // Manager 管理桌面进程里的多个交互式 PTY。会话用自增 ID 区分，

@@ -27,20 +27,9 @@
       }
     ],
     "capabilities": [
-      "host.pty.open",
-      "host.pty.list",
-      "host.pty.snapshot",
-      "host.pty.read",
-      "host.pty.write",
-      "host.pty.resize",
-      "host.pty.close",
-      "host.pty.clear",
-      "host.pty.ssh.open",
-      "host.pty.sftp.list",
-      "host.pty.sftp.read",
-      "host.pty.sftp.write"
+      "host.pty.*"
     ],
-    "digest": "sha256:c02db6444a093434a92385925ca30c3f88f72df3b5a948b51a0b63ce57c15648"
+    "digest": "sha256:886671c293f12b25a92ebe269c9eab4df7ec8be8310900461ec31f464e7a3056"
   },
   "skills": [
     {
