@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/issueye/ada_go_v2/platform/assemble"
+	"github.com/issueye/ada_go_v2/platform/caps"
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
@@ -185,5 +187,24 @@ func TestTSPTYConsoleToolsRequireExtension(t *testing.T) {
 	}
 	if !strings.Contains(ptyText(res), "terminal") {
 		t.Fatalf("拒绝文案应说明缺 terminal 扩展: %s", ptyText(res))
+	}
+}
+
+// TestPTYConsoleDiskManifestPassesCapsGrant 守住从发布包磁盘装载的真实清单：
+// 不再是只画界面的 kind=ui 后，TS 插件会被降成 third-party；不能再声明要求
+// verified 的旧 ui 能力位，否则整个 agent 会在装配时退出、RPC 连接被关。
+func TestPTYConsoleDiskManifestPassesCapsGrant(t *testing.T) {
+	ms, err := plugin.LoadDir("../../plugins/ui/pty-console")
+	if err != nil {
+		t.Fatalf("读取磁盘 pty-console 清单失败: %v", err)
+	}
+	if len(ms) != 1 || ms[0].Trust != string(caps.TrustThirdParty) {
+		t.Fatalf("磁盘 TS 清单应降为 third-party: %+v", ms)
+	}
+	if len(ms[0].Caps) != 0 {
+		t.Fatalf("third-party pty-console 不应再声明旧 ui 能力: %v", ms[0].Caps)
+	}
+	if err := assemble.GrantManifests(caps.NewBroker(nil), ms); err != nil {
+		t.Fatalf("真实磁盘 pty-console 清单应能授予能力: %v", err)
 	}
 }

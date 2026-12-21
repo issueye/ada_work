@@ -11,9 +11,6 @@
       "host"
     ]
   },
-  "caps": [
-    "ui"
-  ],
   "ui": {
     "apiVersion": 1,
     "dir": "ui",

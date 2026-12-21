@@ -19,7 +19,8 @@
   - `pty_resize {cols, rows}`：调整列/行；
   - `pty_close`：结束当前 PTY，之后可以再次 `pty_open`。
 - 插件技能「PTY 控制台使用说明」说明何时用真实交互终端、发送/等待/中断流程。
-  `ui.caps` 只声明 `ui`；这是桌面全栈插件，不进通用 agent preset（只在 rpc-release 启用）。
+  这是桌面全栈插件，不进通用 agent preset（只在 rpc-release 启用）；TS 磁盘插件的
+  信任等级是 `third-party`，不能再声明要求 `verified` 的旧 `caps: ["ui"]` 能力位。
 
 已知边界：这是行输入控制台，不是完整 VT 屏幕模拟器；不支持方向键/多光标等屏幕级交互，
 ANSI 光标控制序列会被清理，长输出只保留尾部。需要完整终端可后续加 xterm 类渲染层。
