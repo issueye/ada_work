@@ -20,18 +20,35 @@ func pluginRoots() []string {
 		return filepath.SplitList(p)
 	}
 	var out []string
+	add := func(p string) {
+		if info, err := os.Stat(p); err == nil && info.IsDir() {
+			out = append(out, p)
+		}
+	}
 	if exe, err := os.Executable(); err == nil {
-		out = append(out, filepath.Join(filepath.Dir(exe), "..", "plugins"))
+		dir := filepath.Dir(exe)
+		// 发布包 bin/ada_kako.exe → <pkg>/plugins；源码 plugins/ada_kako/ada_kako.exe
+		// → ada_work/ada_go/plugins。
+		add(filepath.Join(dir, "..", "plugins"))
+		add(filepath.Join(dir, "..", "..", "ada_go", "plugins"))
+		add(filepath.Join(dir, "..", "..", "..", "ada_go", "plugins"))
 	}
 	if wd, err := os.Getwd(); err == nil {
-		out = append(out, filepath.Join(wd, "..", "..", "ada_go", "plugins"),
-			filepath.Join(wd, "..", "..", "..", "ada_go", "plugins"))
+		add(filepath.Join(wd, "..", "..", "ada_go", "plugins"))
+		add(filepath.Join(wd, "..", "..", "..", "ada_go", "plugins"))
 	}
 	return out
 }
 
 func main() {
 	mygo.App.SetLocale("zh-Hans")
+	// 独立程序用自己的状态文件，不能与正在运行的 ada_chat 写同一份 state.json。
+	if dir, err := os.UserConfigDir(); err == nil {
+		p := filepath.Join(dir, "ada_kako", "state.json")
+		if os.MkdirAll(filepath.Dir(p), 0o700) == nil {
+			app.SetStatePath(p)
+		}
+	}
 	a := app.New()
 	var win *mygo.Window
 	dispatch := func(fn func()) {
