@@ -168,9 +168,9 @@ type ScopedRunner interface {
 
 1. **工具范围**：`RunScoped` 在运行时把 `opts.Tools` 放进 ctx（`tools.WithScope`）；`Registry.List/Invoke` 都按它过滤，`Deny` 优先。越权返回 `StatusDenied`，**不执行 handler**。范围只作用于这次运行，不改全局 `Restrict`。
 2. **系统提示**：`PromptSuffix` 作为 `prompts.AssembleInput.Extra` 里的一条 section（Order 1000+），仍受 `promptBudget` 裁剪。
-3. **步数/累计成本**：沿用父 `agent-loop` 的本轮预算保护（默认最多 64 步、累计 4,000,000
-   Token、同工具连续 3 次同类失败熔断），子代理可用 `RunOptions` 的 `MaxSteps`、
-   `MaxTurnTokens`、`MaxRepeatedFailures` 覆盖；超限以 `ELIMIT` 返回，父调用方映射为失败摘要而不是空转。
+3. **失败保护与压缩**：不设调用次数或单轮累计 Token 上限；上下文达到所选模型的自动压缩阈值时先压缩。
+   同一工具连续 3 次同类失败仅在当次子任务运行内熔断，子代理可用 `RunOptions.MaxRepeatedFailures` 覆盖；
+   熔断以 `ELIMIT` 返回，父调用方映射为失败摘要而不是空转，下一次运行重新计数。
 4. **归因**：若 `sess.Meta().Agent != ""`，`CallInfo.Origin = "subagent:" + Agent`，否则 `model`；`session.事件.Source` 仍为 `core/agent-loop`（子会话自己就是事实来源）。
 5. **审批**：若 `sess.Meta().Parent != ""`，子代理的工具调用把「UI 会话」设为父会话 id，详见 §8.3。
 

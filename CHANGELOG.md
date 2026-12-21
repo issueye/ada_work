@@ -7,6 +7,15 @@
 
 ## 未发布
 
+### 变更：移除步数与累计 Token 上限；失败熔断仅限当轮；达到模型上下文阈值自动压缩
+
+- `core/agent-loop`：删除 `maxSteps=64` 与 `maxTurnTokens=4,000,000` 的默认值、配置字段、`RunOptions` 字段和检查逻辑；发布 preset 不再写这两项，也不在累计折算 Token 到限时中止。`TurnResult.Usage` 仍完整累计原始输入/缓存/输出供展示。`TestNoModelCallLimitAfter64` 验证连续 70 次工具调用后仍能完成最终答复。
+- `maxRepeatedFailures` 保留默认 3：`turnGuard` 每次 `Run` 新建，只记录当前用户消息这一轮同工具连续同类失败；成功清零、本轮结束即丢弃，下一条用户消息重新计数。`RunOptions.MaxRepeatedFailures` 仍只覆盖本次运行。新增 `TestRepeatedFailureResetsOnNextTurn` 验证同一会话第一轮熔断、第二轮正常完成。ELIMIT 的中止展示统一称作「保护机制触发」而不是预算耗尽。
+- `session-stats`：原 `tokens` 把每次模型调用的 `inputTokens` 累加并把历史压缩量简单相减，长会话投影会到千万级，不能代表当前上下文。现在每次 `assistant/message` 以该次真实 `inputTokens+outputTokens` **覆盖**当前占用，后续 `tool/result`/`user/message` 追加文本估算；`compact/summary` 将占用重置为摘要估算，下一次真实 usage 再校准。`TokenCount()` 返回实时上下文估算，原始用量仍由回合结果单独统计。投影版本升至 **v2**，旧检查点自动失效重放，不会把历史累计值当成当前占用而触发压缩。
+- 自动压缩：`agent-loop` 新增 `compactThreshold`（占模型 `ContextWindow` 的百分比，默认 80）；每次模型调用前若实时估算达到 `窗口×百分比/100`（或显式绝对 `contextBudget`），自动调用 `compaction` 服务写 `compact/summary` 再继续；压缩后仍达到阈值才返回 `ECONTEXT`。`compaction-basic` 默认确定性摘要（`keepRecent=8`、最多 4096 字符）。
+- 桌面模型设置接通运行时：`Supervisor.baseEnv` 下发 `ADA_LLM_CONTEXT_WINDOW` 与 `ADA_LLM_SUMMARY_THRESHOLD`；`host/cli.providerOverride` 把窗口写入 `llm-openai.models[].contextWindow`、把百分比写入 `agent-loop.compactThreshold`。当前模型设置 `1000000` / 摘要阈值 `80%` 时，实际约在上下文达到 800,000 Token 时触发压缩，未配置时用窗口默认与 80%。
+- 回归：`TestAutoCompactionAtModelWindowThreshold` 覆盖模型窗口 1000、阈值 50%、真实用量 650 自动写入 1 条摘要并完成；`TestCompactionFitsBudget`、`TestContextBudgetReturnsECONTEXT` 继续覆盖绝对阈值与压缩后仍超限；`session_stats_test.go` 验证真实 usage 覆盖不累加、压缩后按摘要重置；`TestProviderOverrideContextWindowAndSummaryThreshold`、`TestBaseEnvInjectsContextSettings` 覆盖桌面到运行时配置链路。此前「未发布」中关于 `maxSteps`/`maxTurnTokens` 的条目是已落盘历史，按本条最新口径为准。
+
 ### 修复：长会话中缓存前缀重复计费误熔断，并清理 computer-use 空转与错误文案
 
 - 复盘 12 月 21 日会话 #143 的 `测试 computer_use`（turn-4）：同一会话沿用了前一天约 14.1 万 Token 的历史，本轮 27 次模型调用、29 次工具调用、207.7 秒内原始输入累计 4,147,192（缓存命中 3,668,608，命中率 88.5%；未缓存仅 478,584），输出 6,812。单次请求输入规模只从 141,221 增至 162,602 Token；旧预算把每步重发但已缓存的前缀按全额再次计入，第 28 次调用前以 `ELIMIT` 中止了正常验证。

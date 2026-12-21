@@ -151,6 +151,40 @@ func TestProviderOverrideThinkingWithoutProvider(t *testing.T) {
 	}
 }
 
+// 桌面模型设置里的上下文窗口与摘要阈值走宿主环境下发：窗口进入 llm-openai.models
+// 供 agent-loop 算阈值，百分比进入 agent-loop.compactThreshold。
+func TestProviderOverrideContextWindowAndSummaryThreshold(t *testing.T) {
+	ms := providerManifests()
+	env := map[string]string{
+		"ADA_LLM_PROVIDER":          "openai",
+		"ADA_LLM_MODEL":             "deepseek-flash",
+		"ADA_LLM_CONTEXT_WINDOW":    "1000000",
+		"ADA_LLM_SUMMARY_THRESHOLD": "80",
+	}
+	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
+		t.Fatal(err)
+	}
+	models, ok := manifestByID(ms, "llm-openai").Config["models"].([]map[string]any)
+	if !ok || len(models) != 1 || models[0]["id"] != "deepseek-flash" || models[0]["contextWindow"] != 1000000 {
+		t.Fatalf("模型上下文窗口未下发: %#v", manifestByID(ms, "llm-openai").Config["models"])
+	}
+	if got := manifestByID(ms, "agent-loop").Config["compactThreshold"]; got != 80 {
+		t.Fatalf("摘要阈值未下发: %v", got)
+	}
+
+	ms = providerManifests()
+	env = map[string]string{"ADA_LLM_PROVIDER": "openai", "ADA_LLM_CONTEXT_WINDOW": "0", "ADA_LLM_SUMMARY_THRESHOLD": "bad"}
+	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := manifestByID(ms, "llm-openai").Config["models"]; ok {
+		t.Fatalf("未设置窗口时不应写 models: %v", manifestByID(ms, "llm-openai").Config)
+	}
+	if _, ok := manifestByID(ms, "agent-loop").Config["compactThreshold"]; ok {
+		t.Fatalf("未设置阈值时不应写 compactThreshold: %v", manifestByID(ms, "agent-loop").Config)
+	}
+}
+
 func manifestByID(manifests []*plugin.Manifest, id string) *plugin.Manifest {
 	for _, m := range manifests {
 		if m.ID == id {

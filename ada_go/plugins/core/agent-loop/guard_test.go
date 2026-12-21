@@ -2,6 +2,7 @@ package agentloop_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -9,7 +10,6 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
-	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -85,60 +85,48 @@ func finalStep(text string, in, out int) replay.Step {
 	}}
 }
 
-// 达到 maxSteps 后不再发起下一次模型调用,保留已完成步骤与用量,返回 ELIMIT。
-func TestMaxStepsAbortsWithELIMIT(t *testing.T) {
-	steps := []replay.Step{
-		toolStep("c1", "ghost", 10, 2),
-		toolStep("c2", "ghost", 20, 3),
-		finalStep("must-not-run", 999, 999),
+func okTool(t *testing.T, app *kernel.App) {
+	t.Helper()
+	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	if err != nil {
+		t.Fatal(err)
 	}
-	ag, _ := mountGuarded(t, map[string]any{"maxSteps": 2, "maxRepeatedFailures": -1}, steps)
+	if _, err := reg.Register(tools.ToolDef{
+		Name: "ok_tool",
+		Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {
+			return tools.Result{Status: tools.StatusOK, Content: []llm.Block{{Kind: llm.BlockText, Text: "ok"}}}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 步数上限已移除：连续 70 次模型调用（超过旧上限 64）仍可继续到最终回答。
+// 每步用量很小，不触发默认上下文压缩阈值。
+func TestNoModelCallLimitAfter64(t *testing.T) {
+	steps := make([]replay.Step, 0, 71)
+	for i := 0; i < 70; i++ {
+		steps = append(steps, toolStep(fmt.Sprintf("c%d", i), "ok_tool", 1, 1))
+	}
+	steps = append(steps, finalStep("done-after-70", 1, 1))
+	ag, app := mountGuarded(t, nil, steps)
+	okTool(t, app)
 	ctx := context.Background()
-	sess, err := ag.Open(ctx, session.Meta{Title: "steps"})
+	sess, err := ag.Open(ctx, session.Meta{Title: "no-step-limit"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	res, err := ag.Run(ctx, sess, "go")
-	if !seamerr.Is(err, seamerr.ErrLimit) || !strings.Contains(err.Error(), "maxSteps=2") {
-		t.Fatalf("应返回 maxSteps 的 ELIMIT,实际 %v", err)
+	if err != nil || res.Text != "done-after-70" || res.Steps != 71 || res.ToolCalls != 70 {
+		t.Fatalf("不应再有 64 步上限: res=%+v err=%v", res, err)
 	}
-	if res.Steps != 2 || res.ToolCalls != 2 {
-		t.Fatalf("超限后应保留前两步: %+v", res)
-	}
-	if res.Usage.InputTokens != 30 || res.Usage.OutputTokens != 5 {
-		t.Fatalf("只能累加已发生的两次调用(不能包含第 3 步): %+v", res.Usage)
-	}
-	if res.Text == "must-not-run" {
-		t.Fatal("达到步数上限后仍调用了模型")
+	// 累计 Token 上限也已移除：原始用量仍完整统计供展示。
+	if res.Usage.InputTokens != 71 || res.Usage.OutputTokens != 71 {
+		t.Fatalf("用量累计不正确: %+v", res.Usage)
 	}
 }
 
-// 累计 Token 到上限后,下一步模型调用前中止;单次 final 即使超出也不再产生新调用。
-func TestMaxTurnTokensAbortsBeforeNextCall(t *testing.T) {
-	ag, _, _ := mountTurn(t, []replay.Step{
-		toolStep("c1", "ghost", 100, 20),
-		finalStep("must-not-run", 999, 999),
-	})
-	ctx := context.Background()
-	sess, err := ag.Open(ctx, session.Meta{Title: "tokens"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := ag.RunScoped(ctx, sess, "go", seamagent.RunOptions{
-		MaxTurnTokens: 100, MaxRepeatedFailures: -1,
-	})
-	if !seamerr.Is(err, seamerr.ErrLimit) || !strings.Contains(err.Error(), "maxTurnTokens=100") {
-		t.Fatalf("应返回 maxTurnTokens 的 ELIMIT,实际 %v", err)
-	}
-	if res.Steps != 1 || res.ToolCalls != 1 || res.Text == "must-not-run" {
-		t.Fatalf("预算到顶后不应再调用模型: %+v", res)
-	}
-	if res.Usage.InputTokens != 100 || res.Usage.OutputTokens != 20 {
-		t.Fatalf("已发生用量必须保留用于计费/展示: %+v", res.Usage)
-	}
-}
-
-// 同一工具连续返回同类失败达到阈值:当前步结果写完后熔断,不进入下一步模型调用。
+// 同一工具连续返回同类失败达到阈值：当前步结果写完后熔断，不进入下一步模型调用。
 func TestRepeatedToolFailureCircuitBreaker(t *testing.T) {
 	steps := []replay.Step{
 		toolStep("c1", "always_broken", 10, 1),
@@ -182,7 +170,6 @@ func TestRepeatedToolFailureCircuitBreaker(t *testing.T) {
 	if res.Usage.InputTokens != 60 || res.Usage.OutputTokens != 3 {
 		t.Fatalf("应保留已发生三次调用用量: %+v", res.Usage)
 	}
-	// 三次失败的 tool/result 都已写入会话,模型可见历史完整。
 	evs, err := sess.Events(0, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +185,7 @@ func TestRepeatedToolFailureCircuitBreaker(t *testing.T) {
 	}
 }
 
-// 中间一次成功会清零该工具的连续失败计数;两次失败还不到阈值,不应误熔断。
+// 中间一次成功会清零该工具的连续失败计数；两次失败还不到阈值，不应误熔断。
 func TestRepeatedFailureResetsOnSuccess(t *testing.T) {
 	steps := []replay.Step{
 		toolStep("c1", "flaky", 1, 1),
@@ -208,7 +195,7 @@ func TestRepeatedFailureResetsOnSuccess(t *testing.T) {
 		toolStep("c5", "flaky", 1, 1),
 		finalStep("done", 1, 1),
 	}
-	ag, app := mountGuarded(t, map[string]any{"maxSteps": 10}, steps)
+	ag, app := mountGuarded(t, nil, steps)
 	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
@@ -240,40 +227,37 @@ func TestRepeatedFailureResetsOnSuccess(t *testing.T) {
 	}
 }
 
-// 长会话里每步重发的大前缀主要命中缓存，只按未缓存输入 + 缓存命中的 10% + 输出计费；
-// 不能因原始 input 累计超过额度而打断正常的工具验证。真正未命中的大输入仍会触发熔断。
-func TestMaxTurnTokensWeightsCachedInput(t *testing.T) {
-	first := toolStep("c1", "ghost", 1_000_000, 100)
-	first.Response.Usage.CacheRead = 900_000
-	finish := finalStep("done", 10, 1)
-	finish.Response.Usage.CacheRead = 5
-	ag, _ := mountGuarded(t, map[string]any{"maxSteps": 5, "maxTurnTokens": 200_000, "maxRepeatedFailures": -1}, []replay.Step{first, finish})
+// 失败熔断只在本次 Run（当前用户消息这一轮）生效：同一会话的下一次用户消息重新计数。
+func TestRepeatedFailureResetsOnNextTurn(t *testing.T) {
+	steps := []replay.Step{
+		toolStep("c1", "always_broken", 10, 1),
+		toolStep("c2", "always_broken", 20, 1),
+		toolStep("c3", "always_broken", 30, 1),
+		finalStep("fresh-turn-ok", 10, 2),
+	}
+	ag, app := mountGuarded(t, nil, steps)
+	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Register(tools.ToolDef{
+		Name: "always_broken",
+		Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {
+			return tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: "same failure"}}}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
-	sess, err := ag.Open(ctx, session.Meta{Title: "cached-budget"})
+	sess, err := ag.Open(ctx, session.Meta{Title: "turn-reset"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := ag.Run(ctx, sess, "go")
-	if err != nil || res.Text != "done" || res.Steps != 2 {
-		t.Fatalf("缓存命中应按折扣计费，不应误熔断: res=%+v err=%v", res, err)
+	if _, err := ag.Run(ctx, sess, "第一轮"); !seamerr.Is(err, seamerr.ErrLimit) {
+		t.Fatalf("第一轮连续失败应熔断: %v", err)
 	}
-	// 第一步折算=100,000 未缓存 + 90,000 缓存 + 100 输出 = 190,100 < 200,000；
-	// 第二步新增折算=10 + 0 + 1，仍应放行。
-	if res.Usage.InputTokens != 1_000_010 || res.Usage.CacheRead != 900_005 {
-		t.Fatalf("原始用量仍须如实累计供界面展示: %+v", res.Usage)
-	}
-
-	miss := toolStep("c2", "ghost", 300_000, 10)
-	ag, _ = mountGuarded(t, map[string]any{"maxSteps": 5, "maxTurnTokens": 200_000, "maxRepeatedFailures": -1}, []replay.Step{miss, finalStep("must-not-run", 1, 1)})
-	sess, err = ag.Open(ctx, session.Meta{Title: "cache-miss-budget"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err = ag.Run(ctx, sess, "go")
-	if !seamerr.Is(err, seamerr.ErrLimit) || !strings.Contains(err.Error(), "maxTurnTokens=200000") || !strings.Contains(err.Error(), "未缓存输入 300000") {
-		t.Fatalf("未缓存大输入应触发折算预算 ELIMIT: res=%+v err=%v", res, err)
-	}
-	if res.Steps != 1 || res.Text == "must-not-run" {
-		t.Fatalf("预算到限后不应再调用模型: %+v", res)
+	res, err := ag.Run(ctx, sess, "第二轮")
+	if err != nil || res.Text != "fresh-turn-ok" || res.Steps != 1 || res.ToolCalls != 0 {
+		t.Fatalf("下一条用户消息应解除上一轮熔断: res=%+v err=%v", res, err)
 	}
 }

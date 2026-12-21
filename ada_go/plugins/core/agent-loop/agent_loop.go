@@ -26,11 +26,10 @@ import (
 const PluginName = "agent-loop"
 
 const (
-	DefaultMaxParallelTools    = 4         // 同一步内并行工具上限
-	DefaultMaxSteps            = 64        // 单轮模型调用上限;无上限时工具故障可重试上百轮
-	DefaultMaxTurnTokens       = 4_000_000 // 单轮折算 Token:未缓存输入+缓存命中×0.1+输出(含子代理)
-	DefaultMaxRepeatedFailures = 3         // 同一工具连续同类失败熔断阈值
-	progressReminderEvery      = 8         // 连续只读工具步数阈值:插一次推进提醒,不落盘
+	DefaultMaxParallelTools    = 4  // 同一步内并行工具上限
+	DefaultMaxRepeatedFailures = 3  // 同一工具连续同类失败熔断阈值(仅当轮,下次用户消息重置)
+	DefaultCompactThreshold    = 80 // 模型上下文窗口占用百分比达到该值即自动压缩
+	progressReminderEvery      = 8  // 连续只读工具步数阈值:插一次推进提醒,不落盘
 )
 
 type config struct {
@@ -39,9 +38,10 @@ type config struct {
 	PromptBudget  int    `json:"promptBudget,omitempty"`
 	ContextBudget int    `json:"contextBudget,omitempty"`
 	MaxParallel   int    `json:"maxParallelTools,omitempty"`
-	// 本轮预算保护:0 用默认值(64 / 4,000,000 / 3),负数关闭;RunOptions 可逐次覆盖。
-	MaxSteps            int `json:"maxSteps,omitempty"`
-	MaxTurnTokens       int `json:"maxTurnTokens,omitempty"`
+	// CompactThreshold 是自动压缩阈值(占模型窗口的百分比);0 用默认 80。
+	// ContextBudget 是绝对 Token 阈值覆盖(测试/嵌入用);两者都不限制总调用次数或累计用量。
+	CompactThreshold int `json:"compactThreshold,omitempty"`
+	// MaxRepeatedFailures 仅约束同一轮内同工具连续同类失败;0 默认 3,负数关闭,RunOptions 可覆盖。
 	MaxRepeatedFailures int `json:"maxRepeatedFailures,omitempty"`
 	// Compact 为 true 时只把 ToolsExpose 里的工具直接写进请求的 tools 列表;其余工具不进 schema,
 	// 模型按「工具索引」用 tool_find / tool_exec 访问。这是 preset 决定的策略,走 tool_exec 时各层门禁照常生效。
@@ -77,24 +77,11 @@ type guardTrip struct {
 }
 
 type turnGuard struct {
-	maxSteps, maxTurnTokens, maxFailures int
-	failures                             map[string]failureStreak
-	tripped                              *guardTrip
-	idle                                 int
-	reminder                             string
-}
-
-func (g *turnGuard) checkBeforeCall(step int, res TurnResult) error {
-	if g.maxSteps > 0 && step > g.maxSteps {
-		return seamerr.New(seamerr.ErrLimit, PluginName, fmt.Sprintf("本轮已达到模型调用上限 maxSteps=%d，已中止以避免空转；请检查进展后发送新消息继续", g.maxSteps), false)
-	}
-	cached := min(res.Usage.CacheRead, res.Usage.InputTokens)
-	used := res.Usage.InputTokens - cached + cached/10 + res.Usage.OutputTokens
-	if g.maxTurnTokens > 0 && used >= g.maxTurnTokens {
-		return seamerr.New(seamerr.ErrLimit, PluginName,
-			fmt.Sprintf("本轮累计 Token 已达上限 maxTurnTokens=%d(折算 %d = 未缓存输入 %d + 缓存命中 %d×0.1 + 输出 %d；原始输入 %d)，已中止以避免继续消耗；请压缩范围后发送新消息继续", g.maxTurnTokens, used, res.Usage.InputTokens-cached, cached, res.Usage.OutputTokens, res.Usage.InputTokens), false)
-	}
-	return nil
+	maxFailures int
+	failures    map[string]failureStreak
+	tripped     *guardTrip
+	idle        int
+	reminder    string
 }
 
 func failureSignature(tr tools.Result) (string, bool) {
@@ -308,17 +295,15 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	}
 
 	res := TurnResult{TurnID: turn.ID, Model: model.ID, ContextWindow: model.ContextWindow}
-	// 正常结束由模型停止调用工具、工具 Terminate、ctx 取消/报错或上下文预算负责;预算保护只兜底故障/死循环:
-	// 调用前检查步数与累计 Token,同工具连续同类失败在结果落盘后熔断。只读空转则由 progress 在请求尾部插临时提醒。
+	// 正常结束由模型停止调用工具、Terminate、取消/报错负责；不设调用次数/累计 Token 上限。
+	// 每轮只新建本回合的失败计数(同工具连续失败在结果落盘后熔断)，并预判上下文阈值以自动压缩。
 	guard := &turnGuard{failures: map[string]failureStreak{}}
-	guard.maxSteps = effectiveLimit(a.conf.MaxSteps, opts.MaxSteps, DefaultMaxSteps)
-	guard.maxTurnTokens = effectiveLimit(a.conf.MaxTurnTokens, opts.MaxTurnTokens, DefaultMaxTurnTokens)
 	guard.maxFailures = effectiveLimit(a.conf.MaxRepeatedFailures, opts.MaxRepeatedFailures, DefaultMaxRepeatedFailures)
 	for step := 1; ; step++ {
 		if err := ctx.Err(); err != nil {
 			return a.abort(ctx, sess, turn, res, userText, err)
 		}
-		if err := guard.checkBeforeCall(step, res); err != nil {
+		if err := a.checkContext(ctx, sess, model); err != nil {
 			return a.abort(ctx, sess, turn, res, userText, err)
 		}
 		res.Steps = step
@@ -346,9 +331,6 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			return a.abort(ctx, sess, turn, res, userText, err)
 		}
 
-		if err := a.checkContext(ctx, sess); err != nil {
-			return a.abort(ctx, sess, turn, res, userText, err)
-		}
 		req := llm.Request{
 			Model: model.ID, Messages: a.render(sess),
 			Tools: a.toolSchemas(ctx), SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID,
@@ -524,17 +506,35 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 	return len(outcomes), terminate, nil
 }
 
-// checkContext 用 turn-stats 投影估算上下文;超预算时尝试 compaction 服务。
-// 投影未挂载时保持旧行为。
-func (a *Agent) checkContext(ctx context.Context, sess session.Session) error {
-	if a.conf.ContextBudget <= 0 {
+func (a *Agent) contextBudget(model llm.ModelInfo) int {
+	if a.conf.ContextBudget > 0 {
+		return a.conf.ContextBudget
+	}
+	pct := a.conf.CompactThreshold
+	if pct <= 0 {
+		pct = DefaultCompactThreshold
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	if model.ContextWindow <= 0 {
+		return 0
+	}
+	return model.ContextWindow * pct / 100
+}
+
+// checkContext 用实时上下文估算判断是否达到模型窗口阈值；达到即自动调用 compaction，
+// 压缩后仍放不下才返回 ECONTEXT；不限制调用次数或累计 Token。
+func (a *Agent) checkContext(ctx context.Context, sess session.Session, model llm.ModelInfo) error {
+	budget := a.contextBudget(model)
+	if budget <= 0 {
 		return nil
 	}
 	ts, err := a.stats(sess)
 	if err != nil {
 		return err
 	}
-	if ts == nil || ts.TokenCount() <= a.conf.ContextBudget {
+	if ts == nil || ts.TokenCount() < budget {
 		return nil
 	}
 	if a.bus != nil {
@@ -549,7 +549,7 @@ func (a *Agent) checkContext(ctx context.Context, sess session.Session) error {
 				if err != nil {
 					return err
 				}
-				if ts != nil && ts.TokenCount() <= a.conf.ContextBudget {
+				if ts == nil || ts.TokenCount() < budget {
 					return nil
 				}
 			}
@@ -560,7 +560,7 @@ func (a *Agent) checkContext(ctx context.Context, sess session.Session) error {
 		tokens = ts.TokenCount()
 	}
 	return seamerr.New(seamerr.ErrContext, "agent-loop",
-		fmt.Sprintf("上下文估算 %d tokens 超过预算 %d", tokens, a.conf.ContextBudget), false)
+		fmt.Sprintf("上下文估算 %d tokens 达到自动压缩阈值 %d(模型窗口 %d)，未能压缩到阈值以下", tokens, budget, model.ContextWindow), false)
 }
 
 func (a *Agent) stats(sess session.Session) (interface{ TokenCount() int }, error) {

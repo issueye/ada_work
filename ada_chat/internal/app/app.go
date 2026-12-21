@@ -2234,11 +2234,11 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 	})
 }
 
-// failureLabel 区分传输故障、预算熔断与普通执行失败。RPC 错误即使被多层包装也带稳定码，
+// failureLabel 区分传输故障、保护性熔断与普通执行失败。RPC 错误即使被多层包装也带稳定码，
 // 不能把所有带部分输出的失败都写成「连接中断」，否则用户会把主动止损误判成断线。
 func failureLabel(reason string) string {
 	upper := strings.ToUpper(reason)
-	if strings.Contains(reason, "预算保护触发") || strings.Contains(upper, "ELIMIT:") {
+	if strings.Contains(reason, "保护机制触发") || strings.Contains(upper, "ELIMIT:") {
 		return "本轮已中止"
 	}
 	if strings.Contains(upper, "EUNAVAILABLE:") || strings.Contains(upper, "ETIMEDOUT") ||
@@ -2273,6 +2273,27 @@ func (a *App) ContextWindowFor(model string) int {
 				if m.ContextWindow > 0 {
 					return m.ContextWindow
 				}
+			}
+		}
+	}
+	return 0
+}
+
+// SummaryThresholdFor 返回机器人在用的模型配置的自动摘要阈值（上下文占比 %）。
+// 0 表示模型没有显式配置，由运行时使用默认 80%；宿主只负责把显式设置交给 agent。
+func (a *App) SummaryThresholdFor(model string) int {
+	model = strings.TrimSpace(model)
+	if prov, ok := a.Prefs.ActiveProviderSpec(); ok {
+		for _, m := range prov.Models {
+			if (model == "" || strings.TrimSpace(m.ID) == model) && m.SummaryThreshold > 0 {
+				return m.SummaryThreshold
+			}
+		}
+	}
+	for _, p := range a.Prefs.Providers {
+		for _, m := range p.Models {
+			if (model == "" || strings.TrimSpace(m.ID) == model) && m.SummaryThreshold > 0 {
+				return m.SummaryThreshold
 			}
 		}
 	}

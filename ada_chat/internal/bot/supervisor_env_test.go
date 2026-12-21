@@ -108,6 +108,33 @@ func TestBaseEnvInjectsThinking(t *testing.T) {
 	}
 }
 
+// 模型参数里的上下文窗口/摘要阈值随进程环境下发，运行时才能按正确窗口触发自动压缩。
+func TestBaseEnvInjectsContextSettings(t *testing.T) {
+	a := &app.App{Prefs: app.Prefs{
+		Model: "global-model", ActiveProvider: "p", AgentPreset: "preset.json",
+		Providers: []app.Provider{{ID: "p", Models: []app.ModelSpec{{
+			ID: "global-model", ContextWindow: 1000000, SummaryThreshold: 75,
+		}}}},
+	}}
+	sup, err := NewSupervisor(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &app.Bot{Name: "小张", Workspace: t.TempDir()}
+	env := sup.baseEnv(b)
+	if got := envValue(env, "ADA_LLM_CONTEXT_WINDOW"); got != "1000000" {
+		t.Fatalf("上下文窗口应注入 1000000，实际 %q", got)
+	}
+	if got := envValue(env, "ADA_LLM_SUMMARY_THRESHOLD"); got != "75" {
+		t.Fatalf("摘要阈值应注入 75，实际 %q", got)
+	}
+
+	a.Prefs.Providers[0].Models[0].SummaryThreshold = 0
+	if _, ok := envLookup(sup.baseEnv(b), "ADA_LLM_SUMMARY_THRESHOLD"); ok {
+		t.Fatal("模型未配置阈值时不应下发，应让运行时用默认值")
+	}
+}
+
 // envLookup 报告 env 里是否有这个变量;与 envValue 分开,空值也要能区分「没注入」。
 func envLookup(env []string, key string) (string, bool) {
 	prefix := key + "="

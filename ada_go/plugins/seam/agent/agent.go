@@ -118,10 +118,9 @@ type RunOptions struct {
 	// Tools 是本次运行的可见工具范围;空 Allow 表示父可见集合,
 	// Deny 永远优先。由 tools.WithScope 放进 ctx,Registry 内强制。
 	Tools tools.Scope
-	// MaxSteps/MaxTurnTokens/MaxRepeatedFailures 覆盖本轮预算保护:
-	// 0 使用 agent-loop 配置/默认值,负数显式关闭该项,正数为本次运行上限。
-	MaxSteps            int
-	MaxTurnTokens       int
+	// MaxRepeatedFailures 覆盖本轮的同工具连续同类失败熔断阈值:
+	// 0 使用 agent-loop 配置/默认值 3,负数为本次运行关闭,正数为次数。
+	// 失败计数只属于这次 Run，不跨用户消息保留；调用次数与累计 Token 不设上限。
 	MaxRepeatedFailures int
 }
 

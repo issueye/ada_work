@@ -466,9 +466,9 @@ try {
         '- 插件或配置需要重启进程才生效时，如实告知用户并交付；不要杀掉承载当前会话的宿主。除非任务明确要求修改宿主或打包，否则不要改宿主源码，也不要为找热重载反复读实现。'
     ) -join "`n"
     $agentPatch = [ordered]@{
-        # 本轮防空转预算与 agent-loop 默认一致:64 次模型调用、4M 折算 Token(未缓存输入+缓存命中×0.1+输出)、
-        # 同工具连续 3 次同类失败熔断;RPC 会话可按需覆盖该 preset。
-        "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; maxSteps = 64; maxTurnTokens = 4000000; maxRepeatedFailures = 3 }
+        # 不设调用次数/累计 Token 上限；上下文占用达到模型窗口的 80% 自动压缩，
+        # 同工具连续 3 次同类失败仅在本轮熔断（下一条用户消息清零）。桌面宿主可按模型设置覆盖阈值。
+        "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; compactThreshold = 80; maxRepeatedFailures = 3 }
         # tool-helper:隐藏工具做成索引随请求注入(与上面的清单同一份,别只改一边)。
         "tool-helper" = @{ autoInject = $true; exposeAll = $false; expose = $exposeTools }
         "llm-replay" = [ordered]@{
@@ -527,7 +527,7 @@ try {
         plugins = @("../plugins")
         disable = $disableWorkspace
         patch = [ordered]@{
-            "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; maxSteps = 64; maxTurnTokens = 4000000; maxRepeatedFailures = 3 }
+            "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; compactThreshold = 80; maxRepeatedFailures = 3 }
             "tool-helper" = @{ autoInject = $true; exposeAll = $false; expose = $exposeTools }
             "llm-replay" = [ordered]@{
                 path = "data/workspace-replay.jsonl"; models = $replayModels; defaultModel = "replay"
@@ -618,7 +618,7 @@ try {
         $realPatch = [ordered]@{}
         foreach ($key in $agentPatch.Keys) { $realPatch[$key] = $agentPatch[$key] }
         $realPatch.Remove("llm-replay")
-        $realPatch["agent-loop"] = @{ model = $LLMModel; toolsCompact = $true; toolsExpose = $exposeTools; maxSteps = 64; maxTurnTokens = 4000000; maxRepeatedFailures = 3 }
+        $realPatch["agent-loop"] = @{ model = $LLMModel; toolsCompact = $true; toolsExpose = $exposeTools; compactThreshold = 80; maxRepeatedFailures = 3 }
         $realPatch["llm-openai"] = @{ endpoint = $LLMEndpoint; model = $LLMModel; apiKeyEnv = "ADA_LLM_API_KEY"; maxTokens = 512 }
         # 会话回顾只在真实模型上默认开启:回放 preset 的演示脚本是定长响应,
         # 回顾多出来的那次模型调用会把演示打乱;默认值留在插件里,这里是显式选择。

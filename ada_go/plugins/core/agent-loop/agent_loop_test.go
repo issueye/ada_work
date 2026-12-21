@@ -94,7 +94,7 @@ func TestCompactionFitsBudget(t *testing.T) {
 	mount("seam-session", nil)
 	mount("session-memory", nil)
 	mountSessionStats(t, app)
-	mountCompactionBasic(t, app, map[string]any{"keepRecent": 4})
+	mountCompactionBasic(t, app, map[string]any{"keepRecent": 4, "maxSummaryRune": 512})
 	mount("seam-prompts", nil)
 	mount("seam-llm", nil)
 	mount("llm-replay", map[string]any{
@@ -133,6 +133,70 @@ func TestCompactionFitsBudget(t *testing.T) {
 	}
 	if res.Text != "done" {
 		t.Fatalf("回复不正确: %+v", res)
+	}
+}
+
+// 未配置绝对 contextBudget 时，按模型窗口的 compactThreshold 百分比自动压缩：
+// 首次响应真实用量 650 达到 1000×50%=500，下一次调用前应写入 compact/summary 并继续完成。
+func TestAutoCompactionAtModelWindowThreshold(t *testing.T) {
+	ctx := context.Background()
+	app := kernel.New(kernel.Options{})
+	defer func() { _ = app.Stop(ctx) }()
+	mount := func(id string, cfg map[string]any) {
+		t.Helper()
+		mk := builtins.Plugins()[id]
+		if mk == nil {
+			t.Fatalf("内置插件缺失: %s", id)
+		}
+		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		if err != nil {
+			t.Fatalf("挂载 %s 失败: %v", id, err)
+		}
+		if err := f.Ready(ctx); err != nil {
+			t.Fatalf("等待 %s 就绪失败: %v", id, err)
+		}
+	}
+	mount("seam-session", nil)
+	mount("session-memory", nil)
+	mountSessionStats(t, app)
+	mountCompactionBasic(t, app, map[string]any{"keepRecent": 4, "maxSummaryRune": 512})
+	mount("seam-prompts", nil)
+	mount("seam-llm", nil)
+	mount("llm-replay", map[string]any{
+		"steps": []replay.Step{
+			toolStep("c1", "ghost", 600, 50),
+			finalStep("done-after-compress", 10, 2),
+		},
+		"models":       []llm.ModelInfo{{ID: "replay", ContextWindow: 1000}},
+		"defaultModel": "replay",
+	})
+	mount("seam-tools", nil)
+	mount("agent-loop", map[string]any{"model": "replay", "compactThreshold": 50, "maxRepeatedFailures": -1})
+	raw, err := app.Root().Service("agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag := raw.(*agentloop.Agent)
+	sess, err := ag.Open(ctx, session.Meta{Title: "auto-compact"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := ag.Run(ctx, sess, "go")
+	if err != nil || res.Text != "done-after-compress" || res.Steps != 2 || res.ToolCalls != 1 {
+		t.Fatalf("达到阈值应自动压缩后继续: res=%+v err=%v", res, err)
+	}
+	evs, err := sess.Events(0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summaries := 0
+	for _, e := range evs {
+		if e.Type == session.TypeCompactSummary {
+			summaries++
+		}
+	}
+	if summaries != 1 {
+		t.Fatalf("应在第二次模型调用前自动写入 1 条摘要，实际 %d", summaries)
 	}
 }
 

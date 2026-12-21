@@ -47,7 +47,7 @@ func TestSessionStatsTSProjection(t *testing.T) {
 		session.Event{Type: session.TypeAssistantMessage, Data: []byte(`{"message":{"role":"assistant","content":[{"kind":"text","text":"hi"}]},"usage":{"inputTokens":10,"outputTokens":2}}`)},
 		session.Event{Type: session.TypeToolCall, Data: []byte(`{"id":"c1","name":"read_file"}`)},
 		session.Event{Type: session.TypeToolResult, Data: []byte(`{"call":{"id":"c1"},"result":{"status":"ok","content":[{"kind":"text","text":"data"}]}}`)},
-		session.Event{Type: session.TypeCompactSummary, Data: []byte(`{"upTo":2,"tokens":5}`)},
+		session.Event{Type: session.TypeCompactSummary, Data: []byte(`{"upTo":2,"summary":"old summary","tokens":5}`)},
 		session.Event{Type: session.TypeStepStart, Data: []byte(`{"index":1}`)},
 	); err != nil {
 		t.Fatalf("写入失败: %v", err)
@@ -60,10 +60,10 @@ func TestSessionStatsTSProjection(t *testing.T) {
 	if !ok {
 		t.Fatalf("投影视图形状不对: %T", v)
 	}
-	// tokens: user(hello world 11 字 → 3) + assistant(hi 2 字 → 1) + usage(10+2) + tool(data 4 字 → 1) = 17;
-	// compact/summary 记了 5 个已压缩 token → TokenCount 12。
-	if got := sv.TokenCount(); got != 12 {
-		t.Fatalf("TokenCount 不符: got=%d want=12", got)
+	// 模型真实用量校准上下文: assistant usage(10+2)=12，随后 tool(data 4 字→1) 加到 13；
+	// compact/summary 把上下文重置为摘要 "old summary"(11 字→3)，已压缩 token 仅作历史统计。
+	if got := sv.TokenCount(); got != 3 {
+		t.Fatalf("TokenCount 不符: got=%d want=3", got)
 	}
 	if got := sv.CompactedToSeq(); got != 2 {
 		t.Fatalf("CompactedToSeq 不符: got=%d want=2", got)
@@ -78,13 +78,27 @@ func TestSessionStatsTSProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]float64{
-		"turns": 1, "messages": 2, "toolCalls": 1, "tokens": 17,
+		"turns": 1, "messages": 2, "toolCalls": 1, "tokens": 3,
 		"compactedTokens": 5, "lastSeq": 6, "compactedTo": 2,
 	}
 	for k, w := range want {
 		if fields[k] != w {
 			t.Fatalf("状态字段 %s 不符: got=%v want=%v(fields=%v)", k, fields[k], w, fields)
 		}
+	}
+	// 第二次模型调用的真实用量覆盖估算而非累加：上下文从 30+5=35 起算。
+	if _, err := s.Append(session.Event{
+		Type: session.TypeAssistantMessage,
+		Data: []byte(`{"message":{"role":"assistant","content":[{"kind":"text","text":"next"}]},"usage":{"inputTokens":30,"outputTokens":5}}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	v, err = s.Project("turn-stats")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(statsView).TokenCount(); got != 35 {
+		t.Fatalf("第二次真实用量应校准为 35（不累加历史调用），实际 %d", got)
 	}
 }
 

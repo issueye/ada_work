@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/issueye/ada_go_v2/platform/assemble"
@@ -1274,11 +1275,37 @@ func providerOverride(manifests []*plugin.Manifest, getenv func(string) string) 
 		if thinking := strings.TrimSpace(getenv("ADA_LLM_THINKING")); thinking != "" {
 			conf["reasoningEffort"] = thinking
 		}
-		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-openai", DisableID: "llm-replay", AgentID: "agent-loop", Model: model, Config: conf})
+		if err := catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-openai", DisableID: "llm-replay", AgentID: "agent-loop", Model: model, Config: conf}); err != nil {
+			return err
+		}
+		applyContextSettings(manifests, model, getenv)
+		return nil
 	case "replay":
 		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-replay", DisableID: "llm-openai", AgentID: "agent-loop", Model: catalog.PickModel(manifests, "llm-replay", getenv("ADA_LLM_MODEL"), "replay")})
 	default:
 		return fmt.Errorf("未知的 LLM provider: %q(只支持 openai / replay)", provider)
+	}
+}
+
+// applyContextSettings 把桌面模型设置里的上下文窗口与摘要阈值下发到运行时：
+// 窗口写入 llm-openai 的 models 元数据，百分比写入 agent-loop.compactThreshold。
+func applyContextSettings(manifests []*plugin.Manifest, model string, getenv func(string) string) {
+	positive := func(name string) int {
+		n, _ := strconv.Atoi(strings.TrimSpace(getenv(name)))
+		if n <= 0 {
+			return 0
+		}
+		return n
+	}
+	window, threshold := positive("ADA_LLM_CONTEXT_WINDOW"), positive("ADA_LLM_SUMMARY_THRESHOLD")
+	for _, m := range manifests {
+		switch {
+		case m == nil:
+		case m.ID == "llm-openai" && window > 0:
+			setManifestConfig(m, "models", []map[string]any{{"id": model, "contextWindow": window}})
+		case m.ID == "agent-loop" && threshold > 0:
+			setManifestConfig(m, "compactThreshold", threshold)
+		}
 	}
 }
 

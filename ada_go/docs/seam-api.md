@@ -668,9 +668,7 @@ type RunOptions struct {
     Model               string      // 覆盖 preset 默认模型
     PromptSuffix        string      // 追加到系统提示(走 prompts 的 Extra,仍受预算裁剪)
     Tools               tools.Scope // 逐轮工具范围(空 Allow = 父可见集合,Deny 优先)
-    MaxSteps            int         // 本轮模型调用上限;0 用默认 64,负数关闭
-    MaxTurnTokens       int         // 本轮累计 input+output Token 上限;0 用默认 4,000,000,负数关闭
-    MaxRepeatedFailures int         // 同一工具连续同类失败熔断阈值;0 用默认 3,负数关闭
+    MaxRepeatedFailures int         // 仅本轮的同工具连续同类失败熔断阈值;0 用默认 3,负数关闭,下一用户消息清零
 }
 
 type ScopedRunner interface {

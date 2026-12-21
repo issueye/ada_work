@@ -1,4 +1,4 @@
-// session-stats:把会话事件投影成轮次/消息/工具/token 统计。
+// session-stats:把会话事件投影成轮次/消息/工具/当前上下文估算。
 //
 // 它不写 session,只消费事件;`agent-loop`、compaction 与 UI 都通过
 // `Session.Project("turn-stats")` 读同一份派生状态。
@@ -7,7 +7,8 @@
 
 const SERVICE = "session.projection"
 const PROJECTION_NAME = "turn-stats"
-const PROJECTION_VERSION = 1
+// v2: tokens 从「跨调用累计估算」改为「当前实时上下文」；旧检查点必须整体重放。
+const PROJECTION_VERSION = 2
 
 type Ctx = {
   log: (msg: string) => void
@@ -110,11 +111,13 @@ function applyEvent(state: any, ev: any): { state: Stats; changed: boolean } {
       const p = dataOf(ev)
       if (p !== null) {
         next.messages += 1
-        next.tokens += tokensMessage(p.message)
         const u = p.usage !== null && typeof p.usage === "object" ? p.usage : {}
         const inTok = num(u.inputTokens)
         const outTok = num(u.outputTokens)
-        if (inTok > 0 || outTok > 0) next.tokens += inTok + outTok
+        // 每次模型调用的 input 已包含完整提示前缀，output 是刚生成的续写；两者之和
+        // 就是此刻模型上下文的真实占用，用它校准/覆盖此前的事件估算，绝不跨调用累加。
+        if (inTok > 0 || outTok > 0) next.tokens = inTok + outTok
+        else next.tokens += tokensMessage(p.message)
         changed = true
       }
       break
@@ -138,6 +141,9 @@ function applyEvent(state: any, ev: any): { state: Stats; changed: boolean } {
         if (Number.isFinite(rawUpTo) && rawUpTo >= next.compactedTo) {
           next.compactedTo = rawUpTo
           next.compactedTokens += Number(p.tokens) || 0
+          // 压缩后旧前缀不再进入模型；以摘要文本重置估算，随后的事件继续累加，
+          // 下一次真实模型调用会再用 input+output 校准。
+          next.tokens = estimateTokens(typeof p.summary === "string" ? p.summary : "")
           changed = true
         }
       }
@@ -150,11 +156,11 @@ function applyEvent(state: any, ev: any): { state: Stats; changed: boolean } {
   return { state: next, changed: true }
 }
 
-// tokenCount 对应 Go 侧 Stats.TokenCount():总 token 减去已压缩前缀,下界 0。
+// tokenCount 供 agent-loop 的上下文阈值判断：返回当前仍在模型上下文里的估算，
+// 已压缩前缀不再计入；真实 usage 到达时以单次 input+output 覆盖。
 function tokenCount(state: any): number {
   const s = toStats(state)
-  const n = s.tokens - s.compactedTokens
-  return n < 0 ? 0 : n
+  return s.tokens < 0 ? 0 : s.tokens
 }
 
 // compactedToSeq 对应 Go 侧 Stats.CompactedToSeq():已压缩边界的事件 seq。

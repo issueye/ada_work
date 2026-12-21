@@ -458,6 +458,14 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	if model != "" {
 		env = setEnv(env, "ADA_LLM_MODEL", model)
 	}
+	// 模型窗口与摘要阈值来自桌面供应商配置：运行时据此判断何时自动压缩；
+	// 未配置时不下发，由 agent-loop 使用默认阈值/保守窗口。
+	if window := s.app.ContextWindowFor(model); window > 0 {
+		env = setEnv(env, "ADA_LLM_CONTEXT_WINDOW", strconv.Itoa(window))
+	}
+	if threshold := s.app.SummaryThresholdFor(model); threshold > 0 {
+		env = setEnv(env, "ADA_LLM_SUMMARY_THRESHOLD", strconv.Itoa(threshold))
+	}
 	// 思考等级同样只对这个机器人生效:显式选择优先,否则跟随模型配置。
 	// 空值不注入,让 agent 不必区分「没设置」与「设为空」。
 	if thinking := strings.TrimSpace(s.app.EffectiveThinking(b)); thinking != "" {
@@ -1625,7 +1633,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			if retries > 0 {
 				reason = fmt.Sprintf("自动重试 %d 次后仍失败: %s", retries, errText(perr))
 			}
-			if stop, ok := budgetStopReason(perr); ok {
+			if stop, ok := protectionStopReason(perr); ok {
 				reason = stop
 			}
 			s.app.BotTurnFailed(b.ID, turn, reason)
@@ -1724,9 +1732,9 @@ func retryablePromptError(err error) bool {
 	return true
 }
 
-// budgetStopReason 把多层 RPC/控制包装里的确定性 ELIMIT 提取成人能读懂的中止原因；
+// protectionStopReason 把多层 RPC/控制包装里的确定性 ELIMIT 提取成人能读懂的中止原因；
 // 外层 EUNAVAILABLE 只是传输壳，不应展示成连接中断。
-func budgetStopReason(err error) (string, bool) {
+func protectionStopReason(err error) (string, bool) {
 	raw := errText(err)
 	i := strings.LastIndex(strings.ToUpper(raw), "ELIMIT:")
 	if i < 0 {
@@ -1736,7 +1744,7 @@ func budgetStopReason(err error) (string, bool) {
 	if detail == "" {
 		detail = "本轮预算保护已触发"
 	}
-	return "预算保护触发：" + detail, true
+	return "保护机制触发：" + detail, true
 }
 
 // retryPromptText 是重发时的提示:带上原任务,要求从中断处继续。

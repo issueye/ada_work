@@ -23,9 +23,9 @@ func TestRetryablePromptError(t *testing.T) {
 		"会话不存在": {errors.New("session not found"), false},
 		"权限":    {errors.New("permission denied"), false},
 		"用户取消":  {errors.New("已被用户取消"), false},
-		// 外层可能包着 EUNAVAILABLE，但内层 ELIMIT 是确定性预算熔断，不能当传输故障重发。
-		"预算熔断": {
-			errors.New("rpc: -32603 EUNAVAILABLE: control-rpc: EUNAVAILABLE: control: prompt 失败: ELIMIT: agent-loop: 本轮累计 Token 已达上限 maxTurnTokens=4000000"),
+		// 外层可能包着 EUNAVAILABLE，但内层 ELIMIT 是确定性保护熔断，不能当传输故障重发。
+		"工具连续失败熔断": {
+			errors.New("rpc: -32603 EUNAVAILABLE: control-rpc: EUNAVAILABLE: control: prompt 失败: ELIMIT: agent-loop: 工具 broken 连续 3 次同类失败，已熔断"),
 			false,
 		},
 	}
@@ -45,17 +45,17 @@ func TestRetryPromptText(t *testing.T) {
 	}
 }
 
-func TestBudgetStopReasonUnwrapsLimit(t *testing.T) {
-	err := errors.New("RPC 请求失败: EUNAVAILABLE: control-rpc: EUNAVAILABLE: control: prompt 失败: ELIMIT: agent-loop: 本轮累计 Token 已达上限 maxTurnTokens=4000000")
-	got, ok := budgetStopReason(err)
-	if !ok || !strings.Contains(got, "预算保护触发") || !strings.Contains(got, "agent-loop: 本轮累计 Token 已达上限") {
+func TestProtectionStopReasonUnwrapsLimit(t *testing.T) {
+	err := errors.New("RPC 请求失败: EUNAVAILABLE: control-rpc: EUNAVAILABLE: control: prompt 失败: ELIMIT: agent-loop: 工具 broken 连续 3 次同类失败，已熔断")
+	got, ok := protectionStopReason(err)
+	if !ok || !strings.Contains(got, "保护机制触发") || !strings.Contains(got, "agent-loop: 工具 broken 连续 3 次同类失败") {
 		t.Fatalf("应从 ELIMIT 提取真实中止原因: ok=%v got=%q", ok, got)
 	}
 	if strings.Contains(got, "EUNAVAILABLE") || strings.Contains(got, "RPC 请求失败") {
 		t.Fatalf("不应把外层传输包装当原因展示: %q", got)
 	}
-	if _, ok := budgetStopReason(errors.New("RPC 请求失败: EUNAVAILABLE: read: connection reset")); ok {
-		t.Fatal("普通连接中断不应识别为预算保护")
+	if _, ok := protectionStopReason(errors.New("RPC 请求失败: EUNAVAILABLE: read: connection reset")); ok {
+		t.Fatal("普通连接中断不应识别为保护性中止")
 	}
 }
 
