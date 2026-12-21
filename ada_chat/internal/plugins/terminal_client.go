@@ -67,6 +67,7 @@ func (c *terminalClient) ensure() (*terminalProcess, error) {
 
 func startTerminalProcess(exe string, notify func(TerminalEvent)) (*terminalProcess, error) {
 	cmd := exec.Command(exe)
+	configureTerminalCmd(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("接入 ada_pty stdin 失败: %w", err)

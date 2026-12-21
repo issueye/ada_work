@@ -134,11 +134,10 @@ try {
             } else {
                 "-s -w -X github.com/egoist/mygo.production=1 $chatVersionLd"
             }
-            $ptyLd = if ($goosValue -eq "windows") {
-                "-s -w -H=windowsgui -X github.com/egoist/mygo.production=1"
-            } else {
-                "-s -w -X github.com/egoist/mygo.production=1"
-            }
+            # ada_pty 必须是控制台子系统：windowsgui 产物用重定向 stdio 时
+            # os.Stdout 句柄为空，host 的 stdin/stdout RPC 会读不到响应；父进程
+            # 用 SysProcAttr.HideWindow 隐藏子进程控制台即可，不丢管道句柄。
+            $ptyLd = "-s -w -X github.com/egoist/mygo.production=1"
             Write-Host "build ada_chat -> $chatExe ($goosValue/$goarchValue)"
             Push-Location $chatRoot
             $oldChatGOOS = $env:GOOS
