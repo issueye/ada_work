@@ -11,11 +11,12 @@
   只读属性、超时、来源、标签与 JSON Schema 输入参数。
 - **技能**：ada_chat 扫描项目 `skills/`、`.ada/skills/`、组家目录与机器人私有目录，
   复用 `skill-helper` 的目录发现规则。列表显示作用域/来源/使用次数；明细读取
-  `SKILL.md` frontmatter 与正文，并显示 `version`。
+  `SKILL.md` frontmatter 与正文，并显示 `version`。正文默认以 Markdown 视图渲染，
+  可用文档标题右侧的「视图查看 / 源码查看」切换为原始文本。
 - **插件**：agent 在 `hello.caps.plugins` 里报告的已装配插件；`caps.pluginDetails`
   补充 id 对应的清单名称、版本、类型、描述、发布者、能力、提供服务与依赖，以及该插件
   注册的工具（按工具 `source == 插件 id` 归属）、清单声明的自带技能，和插件目录
-  `README.md` 的正文。
+  `README.md` 的正文。README 同样支持「视图查看 / 源码查看」切换，默认视图渲染。
 
 三个类目用一排**标签页**切换（`工具` / `技能` / `插件`，使用 MyGo 的标签页控件，
 一次只显示选中的一类，数量放在标签页内容顶部）；每条右侧箭头（无障碍名称为
@@ -71,6 +72,8 @@
 
 技能明细由 `App.SkillDetail(bot, scope, id)` 按作用域精确定位，去除 frontmatter 后
 最多展示 128 KiB 正文；同名技能在项目/项目组/机器人私有作用域各自独立。
+文档查看方式按 `capsDetail` 的稳定 key 记在 `UI.capsDocSource` 中，同一篇的 README.md
+或 SKILL.md 回到列表后再进入会沿用上次选择。
 
 ## 测试
 

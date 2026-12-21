@@ -7,6 +7,16 @@
 
 ## 未发布
 
+### 优化：README.md 与 SKILL.md 支持视图查看和源码查看切换
+
+- 能力抽屉的插件 README.md 与技能 SKILL.md 正文默认用本地 Markdown 渲染为视图；
+  文档标题右侧新增「视图查看 / 源码查看」分段切换，源码模式原样显示 Markdown 文本。
+  切换方式按文档明细 key 记住（`UI.capsDocSource`），回到列表再进入同一篇文档不会丢选择。
+- 视图复用聊天的 `markdownView`（含 Mermaid/代码块），正文过长提示与 128 KiB 截断不改；
+  没有正文时仍显示「(没有正文)」。
+- 回归：`TestCapsDrawerSkillDetail`、`TestCapsDrawerPluginDetailShowsToolsSkillsReadme`
+  覆盖默认视图、切源码看 `##`/`#` 原始标记、切回视图以及两种渲染的截图。
+
 ### 移除：workflow-helper；插件明细展示工具、技能与 README.md
 
 - 移除 `ada_go/plugins/tool/workflow-helper`（后端工具、画布 `WorkflowCard.tsx`、清单与文档），

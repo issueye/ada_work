@@ -364,7 +364,46 @@ func TestCapsDrawerSkillDetail(t *testing.T) {
 			t.Fatalf("技能明细缺少 %q\n文本: %v", want, tt.Texts())
 		}
 	}
+	for _, want := range []string{"视图查看", "源码查看"} {
+		if !tt.HasText(want) {
+			t.Fatalf("SKILL.md 应有查看方式切换项 %q: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("## 步骤") {
+		t.Fatalf("默认应使用 Markdown 视图，不应显示源码标记: %v", tt.Texts())
+	}
+	if err := tt.Click("源码查看"); err != nil {
+		t.Fatalf("切换 SKILL.md 源码查看失败: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("## 步骤") {
+		t.Fatalf("源码查看应原样显示 SKILL.md 的 Markdown 标记: %v", tt.Texts())
+	}
+	shot(t, tt, "caps-skill-detail-source.png")
+	if err := tt.Click("视图查看"); err != nil {
+		t.Fatalf("切回 SKILL.md 视图查看失败: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("## 步骤") || !tt.HasText("抓取趋势榜并生成中文报告。") {
+		t.Fatalf("切回视图查看应继续渲染 SKILL.md 正文: %v", tt.Texts())
+	}
 	shot(t, tt, "caps-skill-detail.png")
+	// 查看方式按文档记：切回源码后回到列表再进同一篇，仍保持源码查看。
+	if err := tt.Click("源码查看"); err != nil {
+		t.Fatalf("再次切换源码查看失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("返回能力列表"); err != nil {
+		t.Fatalf("返回技能列表失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("查看 GitHub Trending 明细"); err != nil {
+		t.Fatalf("重新打开技能明细失败: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("## 步骤") {
+		t.Fatalf("重新打开同一篇 SKILL.md 应记住源码查看选择: %v", tt.Texts())
+	}
 }
 
 // TestCapsDrawerPluginDetail 守住插件明细：版本、说明、能力列表与依赖字段。
@@ -397,11 +436,29 @@ func TestCapsDrawerPluginDetailShowsToolsSkillsReadme(t *testing.T) {
 	for _, want := range []string{
 		"工具（2）", "read_file", "write_file",
 		"技能（1）", "文本工具使用说明", "读写、搜索工作区文件的用法与限制",
-		"README.md", "# text-helper", "用于读写、搜索工作区文本文件。",
+		"README.md", "视图查看", "源码查看", "text-helper", "用于读写、搜索工作区文本文件。",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("插件明细缺少 %q: %v", want, tt.Texts())
 		}
+	}
+	if tt.HasText("# text-helper") {
+		t.Fatalf("默认应使用 Markdown 视图，不应显示 README.md 源码标记: %v", tt.Texts())
+	}
+	if err := tt.Click("源码查看"); err != nil {
+		t.Fatalf("切换 README.md 源码查看失败: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("# text-helper") {
+		t.Fatalf("源码查看应原样显示 README.md: %v", tt.Texts())
+	}
+	shot(t, tt, "caps-plugin-detail-readme-source.png")
+	if err := tt.Click("视图查看"); err != nil {
+		t.Fatalf("切回 README.md 视图查看失败: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("# text-helper") || !tt.HasText("用于读写、搜索工作区文本文件。") {
+		t.Fatalf("切回视图查看应继续渲染 README.md: %v", tt.Texts())
 	}
 	shot(t, tt, "caps-plugin-detail-tools-skills-readme.png")
 }

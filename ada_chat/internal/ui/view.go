@@ -306,6 +306,9 @@ type UI struct {
 	capsQuery string
 	// capsDetail 是能力抽屉当前打开的工具/技能/插件明细键；空串表示显示能力列表。
 	capsDetail string
+	// capsDocSource 记录能力明细里的 README.md / SKILL.md 是否选择「源码查看」；
+	// 没有记录的文档默认用 Markdown 渲染的视图查看。
+	capsDocSource map[string]bool
 
 	// pluginTrayUp 是左侧插件抽屉的开合;pluginTrayFocus 是「从抽屉进入插件」时
 	// 在插件列表页高亮的那一行(空串表示不高亮)。

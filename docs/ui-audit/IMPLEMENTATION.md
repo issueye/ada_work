@@ -623,3 +623,18 @@ cd ada_t;    go test ./...
   「README.md」正文；没有该文件或技能时对应项省略。旧 agent 未报新字段仍走原降级说明。
 
 ![插件明细 · 工具、技能与 README.md](images/caps-plugin-detail-tools-skills-readme.png)
+
+## 23. 追加（2026-12-21）：README.md / SKILL.md 支持视图查看与源码查看
+
+- 能力抽屉的插件 README.md 与技能 SKILL.md 正文，默认通过 `markdownView` 渲染成
+  Markdown 视图；文档标题右侧用 Onevra 分段 Tabs「视图查看 / 源码查看」切换。源码模式
+  原样展示 Markdown 文本（`#`、`##` 等标记保留），切回视图后继续渲染。
+- 查看方式按明细 key 存入 `UI.capsDocSource`，同一篇文档返回列表再进入保持上次选择。
+  标题、截断提示与 128 KiB 正文上限不变；空正文继续提示「(没有正文)」。
+- 测试在 `TestCapsDrawerSkillDetail` 与 `TestCapsDrawerPluginDetailShowsToolsSkillsReadme`
+  内覆盖默认视图、切源码、切回视图，并输出视图/源码两组截图。
+
+![README.md 视图查看](images/caps-plugin-detail-tools-skills-readme.png)
+![README.md 源码查看](images/caps-plugin-detail-readme-source.png)
+![SKILL.md 视图查看](images/caps-skill-detail.png)
+![SKILL.md 源码查看](images/caps-skill-detail-source.png)

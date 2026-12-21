@@ -21,7 +21,9 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/markdown"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
@@ -434,6 +436,40 @@ func capDetailRow(c *mui.Context, tk *theme.Tokens, label, value string) {
 	})
 }
 
+// capsMarkdownDoc 画 README.md / SKILL.md 的标题、查看方式切换与正文。
+// 默认用 Markdown 视图，切到「源码查看」则原样显示；选择按文档 key 记住。
+func (u *UI) capsMarkdownDoc(c *mui.Context, tk *theme.Tokens, key, heading, body string) {
+	idx := 0
+	if u.capsDocSource != nil && u.capsDocSource[key] {
+		idx = 1
+	}
+	before := idx
+	mui.Column(c).Gap(spaceXS).Children(func() {
+		mui.Row(c).FillWidth().Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+			mui.Text(c, heading).FontSize(fontCaption).TextColor(tk.TextTertiary)
+			mui.Spacer(c)
+			tabs := components.Tabs(c, &idx, components.TabsSegmented, "视图查看", "源码查看")
+			tabs.List.Label("文档查看方式")
+		})
+		if idx != before {
+			if u.capsDocSource == nil {
+				u.capsDocSource = map[string]bool{}
+			}
+			u.capsDocSource[key] = idx == 1
+			c.Invalidate()
+		}
+		if strings.TrimSpace(body) == "" {
+			u.capsNote(c, tk, "(没有正文)")
+			return
+		}
+		if idx == 1 {
+			mui.Text(c, body).FontSize(12).TextColor(tk.Text).LineHeight(1.55)
+			return
+		}
+		markdownView(c, body, markdown.MarkdownProps{Variant: markdown.Chat, FontSize: 12})
+	})
+}
+
 func (u *UI) findToolCap(bot *app.Bot, name string) (app.CapTool, bool) {
 	if bot == nil || bot.Caps == nil {
 		return app.CapTool{}, false
@@ -561,7 +597,9 @@ func (u *UI) capPluginDetail(c *mui.Context, tk *theme.Tokens, bot *app.Bot, id 
 			}
 		})
 	}
-	capDetailRow(c, tk, "README.md", detail.Readme)
+	if strings.TrimSpace(detail.Readme) != "" {
+		u.capsMarkdownDoc(c, tk, "plugin:"+id+"/readme", "README.md", detail.Readme)
+	}
 	if !found || (detail.Name == "" && detail.Version == "" && detail.Description == "" &&
 		detail.Kind == "" && detail.Publisher == "" && detail.Trust == "" &&
 		len(detail.Caps) == 0 && len(detail.Provide) == 0 && len(detail.Requires) == 0 && len(detail.Optional) == 0 &&
@@ -604,17 +642,10 @@ func (u *UI) capSkillDetail(c *mui.Context, tk *theme.Tokens, bot *app.Bot, scop
 		}
 	}
 	capDetailRow(c, tk, "目录", detail.Dir)
-	mui.Column(c).Gap(spaceXS).Children(func() {
-		mui.Text(c, "SKILL.md 正文").FontSize(fontCaption).TextColor(tk.TextTertiary)
-		if strings.TrimSpace(detail.Body) == "" {
-			u.capsNote(c, tk, "(没有正文)")
-		} else {
-			mui.Text(c, detail.Body).FontSize(12).TextColor(tk.Text).LineHeight(1.55)
-		}
-		if detail.Truncated {
-			u.capsNote(c, tk, "正文过长，界面只展示前 128 KiB；完整内容请用 skill_show 读取。")
-		}
-	})
+	u.capsMarkdownDoc(c, tk, "skill:"+scope+"/"+id, "SKILL.md 正文", detail.Body)
+	if detail.Truncated {
+		u.capsNote(c, tk, "正文过长，界面只展示前 128 KiB；完整内容请用 skill_show 读取。")
+	}
 }
 
 // nameItems 把名字包成条目。
