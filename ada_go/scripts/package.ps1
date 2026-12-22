@@ -367,7 +367,7 @@ try {
         "agent-loop", "plan", "compaction-basic", "fs-local", "llm-replay",
         "seam-fs", "seam-llm", "seam-prompts", "seam-session", "seam-tools",
         "session-jsonl", "session-memory", "session-stats", "system-prompt",
-        "text-helper", "tool-helper", "schedule-helper"
+        "text-helper", "tool-helper", "schedule-helper", "img-helper"
     )
     # shell 栈只在 agent preset 里打开;workspace preset 保持无命令执行。
     $shellAllow = @(
@@ -447,6 +447,8 @@ try {
         "task_add", "task_list", "task_done", "task_remove",
         # 技能:清单自动注入,正文按需读
         "skill_list", "skill_show",
+        # 图片读取与处理:内部任务直接用,不必先 tool_find
+        "image_info", "image_read", "image_edit",
         # PTY 控制台:只在 rpc-release 启用 pty-console 后这些名字才会出现在注册表
         "pty_open", "pty_list", "pty_write", "pty_read", "pty_resize", "pty_close",
         # computer_use 独立进程：截图/鼠标/键盘/无障碍/后台窗口/脚本（rpc-release 启用）
@@ -498,7 +500,7 @@ try {
 工作区任务:
 - 跨会话的持久任务用 task_add/task_list/task_done/task_remove;
 - 会话内的多步骤执行仍用 plan_*。
-定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。`n插件开发:`n- 新建插件前先调 plugin_guide 读规范;`n- 用 plugin_scaffold 生成 TS 骨架(只生成 TS;Go 插件必须编译进宿主);`n- 查看/体检已有插件用 plugin_list / plugin_show;`n- 把插件接入 preset 用 plugin_preset;接进 preset 后要重启机器人进程才生效。`n联网:`n- 抓取网页用 http_request(默认把 HTML 清洗成正文,需要原文时传 clean:false);`n- 搜索网页用 http_search(DeepSeek 需 key,无 key 自动用 DuckDuckGo)。`n技能:`n- 当前技能清单会随请求自动注入;需要步骤细节时用 skill_show 读正文(可带 file 读附带文件);`n- 清单里没有的技能用 skill_list 查;`n- 新建技能用 skill_scaffold。"
+定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。`n图片:`n- 需要看图片内容或提取图中文字时用 image_read(大图先用 maxEdge 缩小,照片可转 jpeg);`n- 查图片格式/尺寸/透明通道用 image_info;`n- 裁剪、旋转、翻转、缩放或转 png/jpeg 用 image_edit,结果写入新文件。`n插件开发:`n- 新建插件前先调 plugin_guide 读规范;`n- 用 plugin_scaffold 生成 TS 骨架(只生成 TS;Go 插件必须编译进宿主);`n- 查看/体检已有插件用 plugin_list / plugin_show;`n- 把插件接入 preset 用 plugin_preset;接进 preset 后要重启机器人进程才生效。`n联网:`n- 抓取网页用 http_request(默认把 HTML 清洗成正文,需要原文时传 clean:false);`n- 搜索网页用 http_search(DeepSeek 需 key,无 key 自动用 DuckDuckGo)。`n技能:`n- 当前技能清单会随请求自动注入;需要步骤细节时用 skill_show 读正文(可带 file 读附带文件);`n- 清单里没有的技能用 skill_list 查;`n- 新建技能用 skill_scaffold。"
         }
         "subagent-local" = @{ maxDepth = 1; maxConcurrent = 4 }
         "subagent-helper" = [ordered]@{

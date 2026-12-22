@@ -102,6 +102,7 @@
 | [git-client.md](docs/git-client.md) | 设计提案:内置 git 客户端(seam/git + go-git),无 git 环境的能力矩阵与降级 |
 | [tool-command-helper.md](docs/tool-command-helper.md) | 脚本插件示例:TS command-helper + 注入 ada:shell |
 | [tool-text-helper.md](docs/tool-text-helper.md) | 唯一文件工具:text-helper(TS)+ ada:fs 读写/编辑/搜索/列目录 |
+| [tool-img-helper.md](docs/tool-img-helper.md) | Go 工具插件:img-helper(`image_info` / `image_read` / `image_edit`;图片读取与裁剪/旋转/翻转/缩放/格式转换,经 seam/fs) |
 | [tool-shell-helper.md](docs/tool-shell-helper.md) | TS 工具插件:shell-helper + ada:shell.exec(含 moejs/bridge 扩展) |
 | [tool-http-helper.md](docs/tool-http-helper.md) | TS 工具插件:http-helper(http_request + http_search)+ node:http/node:zlib/ada:secrets |
 | [tool-plugin-helper.md](docs/tool-plugin-helper.md) | TS 工具插件:plugin-helper(清单体检 / 生成 TS 插件骨架 / 改 preset) |

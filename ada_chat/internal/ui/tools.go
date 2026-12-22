@@ -34,6 +34,10 @@ func toolIcon(name string) *mui.SVG {
 		return lucide.Search()
 	case "list_dir":
 		return lucide.Folder()
+	case "image_read", "image_info":
+		return lucide.Image()
+	case "image_edit":
+		return lucide.ImagePlus()
 	}
 	return lucide.Wrench()
 }

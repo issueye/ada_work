@@ -243,6 +243,57 @@ func (u *UI) userImages(c *mui.Context, tk *theme.Tokens, images []app.ImageAtta
 	})
 }
 
+// messageToolImages 收集一轮回答里所有工具结果带回的图片,按工具调用顺序合并。
+func messageToolImages(m *app.Message) []app.ImageAttachment {
+	if m == nil {
+		return nil
+	}
+	var out []app.ImageAttachment
+	for _, call := range m.Tools {
+		if call != nil {
+			out = append(out, call.Images...)
+		}
+	}
+	return out
+}
+
+// toolImageStrip 把工具读回的图片(如 image_read 的画面)直接展示在助手消息里:
+// 过程折起、展开或仍在生成时都可见,点缩略图走全窗口预览;没有图片时不占位。
+func (u *UI) toolImageStrip(c *mui.Context, tk *theme.Tokens, m *app.Message) {
+	images := messageToolImages(m)
+	if len(images) == 0 {
+		return
+	}
+	mui.Column(c).Gap(spaceSM).Children(func() {
+		mui.Text(c, "读取的图片").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary)
+		mui.Row(c).Gap(spaceMD).Wrap().Children(func() {
+			for _, img := range images {
+				img := img
+				bmp := u.bitmapFor(img.Path)
+				if bmp == nil {
+					kit.Tag(c, "图片不可用: "+img.Name, display.TagProps{
+						Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small,
+					})
+					continue
+				}
+				w, h := fitImage(bmp, 300, 220)
+				mui.Column(c).Gap(spaceXS).Children(func() {
+					box := mui.Box(c).Cursor(mui.CursorZoomIn).Radius(tk.BorderRadiusLG).Clip().
+						Border(1, tk.BorderSecondary).Label("预览工具图片 " + img.Name).Children(func() {
+						mui.Image(c, bmp).Width(w).Height(h)
+					})
+					if box.Clicked() {
+						u.openPreview(img)
+					}
+					kit.Text(c, img.Name+" · "+humanBytes(int64(img.Bytes)), display.TextProps{
+						Type: display.TextSecondary, FontSize: fontCaption,
+					})
+				})
+			}
+		})
+	})
+}
+
 // previewDecodeSide 是预览图解码的边长上限。气泡与缩略图只解到 640,
 // 直接放大来看是糊的,所以预览另解一份;上限挡住超大截图的内存开销。
 const previewDecodeSide = 1600

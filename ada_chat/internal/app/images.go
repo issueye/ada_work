@@ -19,6 +19,8 @@ const (
 	// RPC 的 8 MiB 单行消息里。
 	MaxImagesTotalBytes = 5 << 20
 	MaxImagesPerMessage = 4
+	// MaxToolImages 是一次工具结果最多展示的图片数;image_read 通常只回一张。
+	MaxToolImages = 4
 )
 
 // imageExt 是允许发送的图片类型;它同时是 MyGo 画布能解码的格式,
@@ -63,12 +65,6 @@ func (a *App) AttachImageBytes(data []byte, name string) (ImageAttachment, error
 	if len(a.DraftImages) >= MaxImagesPerMessage {
 		return ImageAttachment{}, fmt.Errorf("一条消息最多带 %d 张图片", MaxImagesPerMessage)
 	}
-	if len(data) == 0 {
-		return ImageAttachment{}, fmt.Errorf("图片是空文件")
-	}
-	if len(data) > MaxImageBytes {
-		return ImageAttachment{}, fmt.Errorf("图片太大(%d KB),单张上限 %d KB;请先压缩", len(data)/1024, MaxImageBytes/1024)
-	}
 	var total int
 	for _, img := range a.DraftImages {
 		total += img.Bytes
@@ -76,6 +72,23 @@ func (a *App) AttachImageBytes(data []byte, name string) (ImageAttachment, error
 	if total+len(data) > MaxImagesTotalBytes {
 		return ImageAttachment{}, fmt.Errorf("一条消息的图片合计太大(%d KB),上限 %d KB;请减少图片或先压缩",
 			(total+len(data))/1024, MaxImagesTotalBytes/1024)
+	}
+	img, err := storeImage(data, name)
+	if err != nil {
+		return ImageAttachment{}, err
+	}
+	a.DraftImages = append(a.DraftImages, img)
+	return img, nil
+}
+
+// storeImage 按内容哈希把图片字节写入聊天目录 images/ 并返回附件。
+// 同一张图反复读取(用户附件或工具结果)只占一份,调用方自己做数量/总量限制。
+func storeImage(data []byte, name string) (ImageAttachment, error) {
+	if len(data) == 0 {
+		return ImageAttachment{}, fmt.Errorf("图片是空文件")
+	}
+	if len(data) > MaxImageBytes {
+		return ImageAttachment{}, fmt.Errorf("图片太大(%d KB),单张上限 %d KB;请先压缩", len(data)/1024, MaxImageBytes/1024)
 	}
 	mime := strings.Split(http.DetectContentType(data), ";")[0]
 	ext, ok := imageExt[mime]
@@ -87,8 +100,6 @@ func (a *App) AttachImageBytes(data []byte, name string) (ImageAttachment, error
 		name = "图片" + ext
 	}
 
-	// 落盘文件名按内容哈希:同一张图反复粘贴/选择只占一份,也与来源的
-	// 文件名无关(剪贴板粘贴根本没有文件名)。
 	sum := sha256.Sum256(data)
 	file := hex.EncodeToString(sum[:]) + ext
 	dir, err := imageDir()
@@ -104,9 +115,32 @@ func (a *App) AttachImageBytes(data []byte, name string) (ImageAttachment, error
 			return ImageAttachment{}, fmt.Errorf("保存图片失败: %w", err)
 		}
 	}
-	img := ImageAttachment{Path: dst, Mime: mime, Name: name, Bytes: len(data)}
-	a.DraftImages = append(a.DraftImages, img)
-	return img, nil
+	return ImageAttachment{Path: dst, Mime: mime, Name: name, Bytes: len(data)}, nil
+}
+
+// storeToolImages 把工具结果带回的图片落盘;失败/超限的图片跳过,不影响工具卡片本身。
+func (a *App) storeToolImages(images []ToolImage) []ImageAttachment {
+	if len(images) == 0 {
+		return nil
+	}
+	if len(images) > MaxToolImages {
+		images = images[:MaxToolImages]
+	}
+	out := make([]ImageAttachment, 0, len(images))
+	seen := make(map[string]bool, len(images))
+	for _, img := range images {
+		name := strings.TrimSpace(img.Name)
+		if name == "" {
+			name = "工具图片"
+		}
+		att, err := storeImage(img.Data, name)
+		if err != nil || seen[att.Path] {
+			continue
+		}
+		seen[att.Path] = true
+		out = append(out, att)
+	}
+	return out
 }
 
 // RemoveDraftImage 从输入框待发送列表里移除一张图(按索引)。

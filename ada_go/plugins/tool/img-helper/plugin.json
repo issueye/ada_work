@@ -1,0 +1,17 @@
+{
+  "id": "img-helper",
+  "name": "img-helper",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {
+    "required": [
+      "tools",
+      "fs"
+    ]
+  },
+  "caps": [
+    "fs.read",
+    "fs.write"
+  ],
+  "trust": "builtin"
+}

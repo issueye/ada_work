@@ -443,6 +443,8 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					if u.processOpen[m.ID] {
 						u.processBody(c, tk, m, view)
 					}
+					// 工具读回的图片独立于过程折叠展示:折起/展开过程都能看到。
+					u.toolImageStrip(c, tk, m)
 					u.finalText(c, m)
 				} else {
 					u.messageBody(c, tk, m, view)
@@ -491,6 +493,8 @@ func (u *UI) messageBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 					u.reasoningCard(c, tk, m, i, &m.Parts[i], m.Streaming && i == len(m.Parts)-1)
 				}
 			}
+			// 工具读回的图片(如 image_read)在生成过程中也直接展示。
+			u.toolImageStrip(c, tk, m)
 			// 正文、工具都画完后,如果这一轮还在跑,补一个尾部的 loading:
 			// 模型在写下一段、或工具在长时间执行时,界面必须有「还在动」的信号。
 			// 最后一段是仍在流入的思考块时跳过——思考卡片自己已经有 spinner。
@@ -510,6 +514,7 @@ func (u *UI) messageBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 				u.toolCard(c, tk, m, call, view.ReadOnly)
 			}
 		})
+		u.toolImageStrip(c, tk, m)
 	}
 	switch {
 	case m.Text == "" && m.Streaming && len(m.Tools) == 0:

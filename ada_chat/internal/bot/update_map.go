@@ -7,6 +7,7 @@ package bot
 // 宿主直接用 control.Update 的语义更新界面。
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 
@@ -176,14 +177,17 @@ func toolCallEvent(raw json.RawMessage) (app.ToolEvent, bool) {
 func toolResultEvent(raw json.RawMessage, inProgress bool) (app.ToolEvent, bool) {
 	var p struct {
 		Call struct {
-			ID string `json:"id"`
+			ID   string          `json:"id"`
+			Name string          `json:"name"`
+			Args json.RawMessage `json:"args"`
 		} `json:"call"`
 		Text    string          `json:"text"`
 		Details json.RawMessage `json:"details"`
 		Result  struct {
 			Content []struct {
-				Kind string `json:"kind"`
-				Text string `json:"text"`
+				Kind     string `json:"kind"`
+				Text     string `json:"text"`
+				Resource string `json:"resource"`
 			} `json:"content"`
 			Status  string          `json:"status"`
 			Details json.RawMessage `json:"details"`
@@ -198,9 +202,21 @@ func toolResultEvent(raw json.RawMessage, inProgress bool) (app.ToolEvent, bool)
 		}, true
 	}
 	var b strings.Builder
+	var images []app.ToolImage
+	// 工具结果里的图片块(如 image_read 的画面):解码后交给宿主落盘展示,
+	// 文本块仍按原逻辑拼成工具卡片的结果说明。
+	name := toolImageName(p.Call.Args)
 	for _, block := range p.Result.Content {
-		if block.Kind == "" || block.Kind == "text" {
+		switch block.Kind {
+		case "", "text":
 			b.WriteString(block.Text)
+		case "image":
+			if len(images) >= app.MaxToolImages {
+				continue
+			}
+			if data, ok := decodeToolImage(block.Resource); ok {
+				images = append(images, app.ToolImage{Name: name, Data: data})
+			}
 		}
 	}
 	status := "error"
@@ -209,7 +225,48 @@ func toolResultEvent(raw json.RawMessage, inProgress bool) (app.ToolEvent, bool)
 	}
 	return app.ToolEvent{
 		ID: p.Call.ID, Status: status, Text: b.String(), Details: rawText(p.Result.Details),
+		Images: images,
 	}, true
+}
+
+// decodeToolImage 解出图片块的原始字节:Resource 可能是裸 base64,也可能是
+// data URL(data:image/png;base64,...);非法或超限的块直接跳过,不影响工具卡片。
+func decodeToolImage(resource string) ([]byte, bool) {
+	resource = strings.TrimSpace(resource)
+	if resource == "" {
+		return nil, false
+	}
+	if strings.HasPrefix(resource, "data:") {
+		i := strings.Index(resource, ",")
+		if i < 0 {
+			return nil, false
+		}
+		resource = resource[i+1:]
+	}
+	data, err := base64.StdEncoding.DecodeString(resource)
+	if err != nil || len(data) == 0 || len(data) > app.MaxImageBytes {
+		return nil, false
+	}
+	return data, true
+}
+
+// toolImageName 从工具参数里取图片文件名(path 优先,其次 out),用于缩略图说明。
+func toolImageName(args json.RawMessage) string {
+	var a struct {
+		Path string `json:"path"`
+		Out  string `json:"out"`
+	}
+	if len(args) == 0 || json.Unmarshal(args, &a) != nil {
+		return ""
+	}
+	p := strings.TrimSpace(a.Path)
+	if p == "" {
+		p = strings.TrimSpace(a.Out)
+	}
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		p = p[i+1:]
+	}
+	return p
 }
 
 // planTodo 把 plan/updated 载荷解码成宿主任务列表。

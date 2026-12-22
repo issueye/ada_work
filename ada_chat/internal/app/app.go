@@ -2021,6 +2021,8 @@ func (a *App) BotReasoning(botID, turn int, chunk string) {
 
 // BotTool 更新一轮回答里某次工具调用的状态；running 先建卡片，结果到达后再补内容。
 func (a *App) BotTool(botID, turn int, ev ToolEvent) {
+	// 图片在进 UI 线程前落盘:同一张图按内容哈希去重,重复事件/回放不会多占空间。
+	images := a.storeToolImages(ev.Images)
 	a.apply(func() {
 		m, _ := a.botTurn(botID, turn)
 		if m == nil || ev.ID == "" {
@@ -2071,6 +2073,13 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		}
 		if ev.Duration > 0 {
 			call.Took = ev.Duration
+		}
+		if len(images) > 0 {
+			// 工具读回的图片(如 image_read)挂在调用上,界面直接展示缩略图。
+			call.Images = images
+			if call.Result == "" {
+				call.Result = fmt.Sprintf("返回 %d 张图片", len(images))
+			}
 		}
 		if call.State == ToolDone && call.Result == "" {
 			call.Result = "(无输出)"

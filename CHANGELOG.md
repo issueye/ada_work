@@ -7,6 +7,22 @@
 
 ## 未发布
 
+### 新增：工具读取的图片在 ada_chat 对话中展示
+
+- 工具结果里的图片块（如 `image_read` 返回的 `llm.BlockImage`）现在会随 `tool/result` 流式更新传到桌面端：`ada_chat/internal/bot/update_map.go` 解析 `result.content` 中的 `kind:"image"` 块（支持裸 base64 与 `data:` URL，坏块/非图片/超限跳过），文件名取调用参数里的 `path`（其次 `out`）；`App.BotTool` 把图片按内容哈希落盘到聊天目录 `images/`，挂到 `ToolCall.Images`（随 `state.json` 持久化，重开聊天仍可见；单次最多 4 张、单张沿用 5 MiB 上限，重复图片复用同一文件）。
+- 界面：助手消息里新增「读取的图片」缩略图条（按 300×220 等比缩放，标注文件名与大小），生成中、过程折起、展开过程三种状态都保持可见；点缩略图走现有全窗口预览看原图；`image_read` / `image_info` / `image_edit` 的工具图标改为图片图标。
+- 测试：`TestBotToolStoresImages`（落盘/去重/坏图/持久化字段）、`TestRPCUpdateToolImages` / `TestRPCUpdateToolImagesRejectsInvalid`（事件解析）、`TestToolImageShownInChat`（生成中/折起/展开 + 预览，截图 `tool-image-streaming.png`、`tool-image-folded.png`、`tool-image-expanded.png`）。
+
+### 新增：img-helper 图片读取与处理工具插件（Go 内置）
+
+- 新增 `ada_go/plugins/tool/img-helper`（kind=go，`inject: tools + fs`，`caps: fs.read / fs.write`，`trust: builtin`），注册进 `platform/host/builtins`，提供 3 个工具：
+  - `image_info`：读取格式、MIME、宽高、是否含透明像素、文件大小；
+  - `image_read`：读取图片并以 `llm.BlockImage` 返回模型（`maxEdge` 默认 1280，支持 png/jpeg 与 quality，默认 png）；
+  - `image_edit`：按 裁剪→旋转(90/180/270)→翻转→缩放(contain/cover/stretch)→编码 处理并原子写入新文件，支持 png/jpeg 转换与 `out` 扩展名推断。
+- 仅通过 `seam/fs` 读写，调用时以 `img-helper` 身份走 caps/sandbox/workspace 策略链；纯 Go 标准库编解码（无新增依赖），上限：输入 ≤32 MiB、像素 ≤40 MP、输出 ≤4 MiB；GIF 只处理首帧、不解析 EXIF、JPEG 透明铺白底。
+- `platform/catalog.BuiltinManifestAt` 回读源码清单时新增保留 `trust`（与 `ui`/`caps` 一致），使声明 `fs.write` 的 Go 内置插件可被 `assemble.GrantManifests` 以 builtin 信任授权。插件已接入 `examples/agent/agent.preset.json`（enable + toolsExpose + tool-helper.expose）与 `scripts/package.ps1`（`$agentBase`、`$exposeTools`、系统提示词图片用法）。
+- 验证：新增 `img_helper_test.go`（真实 tools+fs+fs-local 链路：info/read/edit、缩放/裁剪/旋转/翻转/cover/JPEG、非法参数不落盘）与 `img_ops_test.go`（路径归一/格式推断）；`go test ./plugins/tool/img-helper -race`、`./platform/...`、`go vet`、`ada plan --preset examples/agent/agent.preset.json` 通过；插件生产代码 795 行，满足单插件 ≤800 行预算。文档见 `ada_go/docs/tool-img-helper.md`。
+
 ### 修复：PowerShell run_shell 中文结果乱码（UTF-8 被当 GBK 再编码）
 
 - 现象：`run_shell` 经 Windows PowerShell 5.1（`powershell.exe`）执行 `git branch -vv` 等命令时，git 输出的 UTF-8 中文在无控制台的 GUI 宿主里被 PowerShell 按 ANSI 936 解码，变成另一串**合法 UTF-8** 的 mojibake；`shell-local` 原有的「非法 UTF-8 才按代码页兜底」看不到它已坏，原样送进卡片。

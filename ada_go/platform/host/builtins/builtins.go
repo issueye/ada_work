@@ -50,6 +50,7 @@ import (
 	seamsubagent "github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
+	imghelper "github.com/issueye/ada_go_v2/plugins/tool/img-helper"
 )
 
 // Plugins 返回编译进宿主的内置 Go 插件注册表;第三方 Go 插件仍需宿主编译时注册,这里只放仓库内置的参考实现。
@@ -99,6 +100,7 @@ func Plugins() map[string]func() kernel.Plugin {
 		"seam-computer":   seamcomputer.Plugin,
 		"computer-win32":  computerwin32.Plugin,
 		"computer-guard":  computerguard.Plugin,
+		"img-helper":      imghelper.Plugin,
 	}
 }
 

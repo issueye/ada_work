@@ -23,6 +23,15 @@ type ToolCall struct {
 	State   ToolState     `json:"state"`
 	Took    time.Duration `json:"took,omitempty"`
 	Open    bool          `json:"open,omitempty"`
+	// Images 是工具结果里带回的图片(如 image_read 的图片块):和用户附件一样
+	// 复制到聊天目录 images/,state.json 只存路径,重开聊天仍能显示。
+	Images []ImageAttachment `json:"images,omitempty"`
+}
+
+// ToolImage 是工具结果里携带的一张图片的原始字节;宿主落盘后再写进 ToolCall.Images。
+type ToolImage struct {
+	Name string
+	Data []byte
 }
 
 // ToolEvent 是机器人进程发来的一个工具状态；Status 取 running/ok/denied/error/timeout。
@@ -34,6 +43,7 @@ type ToolEvent struct {
 	Status   string
 	Text     string
 	Duration time.Duration
+	Images   []ToolImage
 }
 
 // Approval 是一次升级审批请求：工具或沙箱要越权时，runtime 经 RPC 让宿主决定；

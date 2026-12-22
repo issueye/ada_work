@@ -1,0 +1,90 @@
+package ui_test
+
+import (
+	"os"
+	"testing"
+	"time"
+
+	mui "github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/ui"
+)
+
+// TestToolImageShownInChat 守住「工具读图片在 ada_chat 也展示」:
+// image_read 返回的图片在生成中与回合结束后(过程折起/展开)都以缩略图出现,
+// 点缩略图能打开全窗口预览。
+func TestToolImageShownInChat(t *testing.T) {
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir(), State: app.BotRunning}}
+	a.Sessions[0].BotID = 1
+	src := t.TempDir() + "/shot.png"
+	writeTestPNG(t, src)
+	data, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Sessions[0].Messages = []*app.Message{{
+		ID: 5, Role: app.RoleAssistant, At: time.Now().Add(-2 * time.Minute), Streaming: true,
+	}}
+	a.BotTool(1, 5, app.ToolEvent{
+		ID: "call-img", Name: "image_read", Args: `{"path":"shot.png"}`, Status: "ok",
+		Text:   "已读取图片 shot.png：原图 320×200，返回 320×200 PNG。",
+		Images: []app.ToolImage{{Name: "shot.png", Data: data}},
+	})
+	a.BotDelta(1, 5, "图里是一片暖色渐变。")
+
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 1100, 820)
+	tt.Frame()
+
+	// 生成中:工具卡片下方出现图片缩略图。
+	waitText(t, tt, "读取的图片")
+	if _, ok := tt.Find("预览工具图片 shot.png"); !ok {
+		t.Fatalf("生成中应展示工具读取的图片: %v", tt.Texts())
+	}
+	shot(t, tt, "tool-image-streaming.png")
+
+	call := a.Sessions[0].Messages[0].Tools[0]
+	if len(call.Images) != 1 {
+		t.Fatalf("工具调用应挂上图片: %+v", call.Images)
+	}
+	if err := tt.Click("预览工具图片 shot.png"); err != nil {
+		t.Fatalf("点工具图片失败: %v", err)
+	}
+	tt.Frame()
+	if u.PreviewPath() != call.Images[0].Path {
+		t.Fatalf("点缩略图应打开原图预览,实际 %q", u.PreviewPath())
+	}
+	tt.Key(0, mui.KeyEscape)
+	tt.Frame()
+	if u.PreviewPath() != "" {
+		t.Fatalf("按 Esc 后应关闭预览")
+	}
+
+	// 回合结束:过程折成一行,图片仍直接展示在最终汇报之前。
+	a.BotTurnDone(1, 5, "图里是一片暖色渐变。")
+	tt.Frame()
+	summary := "已完成 · 用时 2 分钟 · 1 个工具"
+	waitText(t, tt, summary)
+	if _, ok := tt.Find("预览工具图片 shot.png"); !ok {
+		t.Fatalf("过程折起后图片仍应可见: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("image_read"); ok {
+		t.Fatalf("工具卡片本身应折起,但图片保留: %v", tt.Texts())
+	}
+	shot(t, tt, "tool-image-folded.png")
+
+	// 展开过程看工具详情时,图片不被藏进折叠区。
+	if err := tt.Click(summary); err != nil {
+		t.Fatalf("展开过程失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("image_read"); !ok {
+		t.Fatalf("展开后应看到工具卡片: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("预览工具图片 shot.png"); !ok {
+		t.Fatalf("展开过程后图片仍应可见: %v", tt.Texts())
+	}
+	shot(t, tt, "tool-image-expanded.png")
+}

@@ -4,7 +4,14 @@ package bot
 // 测试按 rpcmap 的既有载荷形状构造数据(它是同一条线的 agent 侧实现)。
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
@@ -76,6 +83,55 @@ func TestRPCUpdateTools(t *testing.T) {
 	}
 	if tc.State != app.ToolDone || tc.Result != "已写入" {
 		t.Fatalf("工具结果没写回: %+v", tc)
+	}
+}
+
+// TestRPCUpdateToolImages 守住工具结果里的图片块:base64 解码后交给宿主落盘,
+// 名字取自调用参数里的 path,文本结果与图片同时保留。
+func TestRPCUpdateToolImages(t *testing.T) {
+	a, s, r := fixture()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 3))
+	img.Set(1, 1, color.RGBA{R: 20, G: 180, B: 90, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	b64 := base64.StdEncoding.EncodeToString(buf.Bytes())
+
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: session.TypeToolCall,
+		Data: json.RawMessage(`{"id":"call-img","name":"image_read","args":{"path":"assets/cat.png"}}`)})
+	payload := fmt.Sprintf(`{"call":{"id":"call-img","name":"image_read","args":{"path":"assets/cat.png"}},"result":{"status":"ok","content":[{"kind":"text","text":"已读取图片"},{"kind":"image","mimeType":"image/png","resource":"%s"}]}}`, b64)
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: session.TypeToolResult, Data: json.RawMessage(payload)})
+
+	msg := a.Sessions[0].Messages[0]
+	if len(msg.Tools) != 1 {
+		t.Fatalf("应有一条工具卡片: %+v", msg.Tools)
+	}
+	tc := msg.Tools[0]
+	if tc.State != app.ToolDone || tc.Result != "已读取图片" {
+		t.Fatalf("文本结果或状态丢失: %+v", tc)
+	}
+	if len(tc.Images) != 1 {
+		t.Fatalf("应落下一张工具图片: %+v", tc.Images)
+	}
+	got := tc.Images[0]
+	if got.Name != "cat.png" || got.Bytes != buf.Len() {
+		t.Fatalf("图片元数据不对: %+v", got)
+	}
+	data, err := os.ReadFile(got.Path)
+	if err != nil || !bytes.Equal(data, buf.Bytes()) {
+		t.Fatalf("落盘图片内容不一致: err=%v", err)
+	}
+}
+
+// TestRPCUpdateToolImagesRejectsInvalid 坏 base64 / 非图片字节不应影响工具卡片与文本结果。
+func TestRPCUpdateToolImagesRejectsInvalid(t *testing.T) {
+	a, s, r := fixture()
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: session.TypeToolResult,
+		Data: json.RawMessage(`{"call":{"id":"c1","name":"image_read","args":{"path":"a.png"}},"result":{"status":"ok","content":[{"kind":"text","text":"读到了"},{"kind":"image","resource":"!!!"},{"kind":"image","resource":"aGVsbG8="}]}}`)})
+	tc := a.Sessions[0].Messages[0].Tools[0]
+	if tc.State != app.ToolDone || tc.Result != "读到了" || len(tc.Images) != 0 {
+		t.Fatalf("非法图片块应被跳过: %+v", tc)
 	}
 }
 
