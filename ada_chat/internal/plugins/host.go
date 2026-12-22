@@ -613,10 +613,12 @@ func (h *Host) Plugins() []adat.PluginInfo { return h.adat.Plugins() }
 // SetEnabled 在运行期启用/停用一个**已装载命中**的桌面插件。
 //
 // 停用走 Unload(下一帧起不再画它的槽位),启用走重新装载——两者都需要
-// 插件目录,所以按 id 在装载时记下的来源里找(见 loaded 表)。
+// 插件目录,所以按 id 在装载时记下的来源里找(见 loaded 表)。内置 UI 插件
+// 也登记目录:重新启用时走 loadBuiltinDir,保留 builtin 信任来源。
 //
 // 调用方必须先写 app.SetPluginEnabled 再调这里:装载路径会再查一次
-// 「用户是否停用它」(loadManifest),所以只调 SetEnabled 而不改配置会被跳过。
+// 「用户是否停用它」(loadManifest / loadBuiltinDir),所以只调 SetEnabled
+// 而不改配置会被跳过。
 // 界面侧的 togglePlugin 就是按这个顺序做的。
 //
 // 机器人插件不在这里:它们的装配在 agent 进程启动时定死,改配置只影响
@@ -636,12 +638,24 @@ func (h *Host) SetEnabled(id string, enabled bool) error {
 		return fmt.Errorf("插件 %s 不来自磁盘(内置或未装载),无法在运行期启停", id)
 	}
 	if enabled {
+		if isBuiltinUI(id) {
+			return h.loadBuiltinDir(dir, id)
+		}
 		if _, err := h.LoadDir(dir); err != nil {
 			return err
 		}
 		return nil
 	}
 	return h.Unload(id)
+}
+
+func isBuiltinUI(id string) bool {
+	for _, builtin := range builtinIDs {
+		if builtin == id {
+			return true
+		}
+	}
+	return false
 }
 
 // EventOpen 是宿主 → 插件的「打开你自己」事件:用户在插件面板里点了它的图标。

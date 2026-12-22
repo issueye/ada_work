@@ -129,6 +129,67 @@ func TestBuiltinPluginsActuallyLoad(t *testing.T) {
 	}
 }
 
+func builtinLoaded(h *Host, id string) bool {
+	for _, p := range h.Plugins() {
+		if p.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// TestDisabledBuiltinPetBuddySkippedAndReenabled 守住回归：pet-buddy 是内置 UI，
+// 不能绕过 DisabledPlugins。停用应立即卸载、重启后不得装载，并且点启用后
+// 能以 builtin 信任来源立即重新装载（而不是走需要签名的 LoadDir）。
+func TestDisabledBuiltinPetBuddySkippedAndReenabled(t *testing.T) {
+	if builtinRoot() == "" {
+		t.Skip("找不到内置插件根")
+	}
+	app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	a := &app.App{}
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	h.Start()
+	if !builtinLoaded(h, "pet-buddy") {
+		t.Fatal("初始应装载 pet-buddy")
+	}
+	if changed, err := a.SetPluginEnabled("pet-buddy", false); err != nil || !changed {
+		t.Fatalf("停用写盘失败: changed=%v err=%v", changed, err)
+	}
+	if err := h.SetEnabled("pet-buddy", false); err != nil {
+		t.Fatalf("内置 pet-buddy 运行期停用失败: %v", err)
+	}
+	if builtinLoaded(h, "pet-buddy") {
+		t.Fatal("停用后 pet-buddy 仍在装载列表")
+	}
+	h.Stop()
+
+	// 模拟重启：停用意图必须被内置装载路径尊重，且记住目录供启用。
+	h2, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("重启插件宿主: %v", err)
+	}
+	h2.Start()
+	t.Cleanup(h2.Stop)
+	if builtinLoaded(h2, "pet-buddy") {
+		t.Fatal("停用后重启仍装载了 pet-buddy")
+	}
+	if _, ok := h2.PluginDir("pet-buddy"); !ok {
+		t.Fatal("停用后应记住 pet-buddy 的目录供重新启用")
+	}
+	if changed, err := a.SetPluginEnabled("pet-buddy", true); err != nil || !changed {
+		t.Fatalf("启用写盘失败: changed=%v err=%v", changed, err)
+	}
+	if err := h2.SetEnabled("pet-buddy", true); err != nil {
+		t.Fatalf("重新启用 pet-buddy 失败: %v", err)
+	}
+	if !builtinLoaded(h2, "pet-buddy") {
+		t.Fatal("启用后 pet-buddy 应立即重新装载")
+	}
+}
+
 // TestOptionalUIInBuiltinRootRuntimeToggle 守住打包自动发现但未列入 builtinIDs 的纯 UI 插件：
 // 它应作为普通磁盘插件装载，能停用卸载；重启时尊重停用配置记住来源，点击启用后立即重新装载。
 func TestOptionalUIInBuiltinRootRuntimeToggle(t *testing.T) {

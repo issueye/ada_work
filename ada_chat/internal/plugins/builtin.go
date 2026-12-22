@@ -235,12 +235,27 @@ func (h *Host) loadBuiltin(root, id string) error {
 	if !ok {
 		return fmt.Errorf("内置插件目录不存在(%s)", id)
 	}
+	return h.loadBuiltinDir(dir, id)
+}
+
+// loadBuiltinDir 从已定位的目录装载内置插件；保留 builtin 信任来源。
+// 必须和 loadManifest 一样尊重用户停用意图：内置 UI 插件（尤其 pet-buddy
+// 这类常驻浮层）停用后重启不能再被无条件装载。已停用也记下来源目录，
+// 让插件列表点「启用」能在运行期重新装载。
+func (h *Host) loadBuiltinDir(dir, id string) error {
 	m, err := plugin.Load(dir)
 	if err != nil {
 		return fmt.Errorf("读取清单: %w", err)
 	}
 	if m.ID != id {
 		return fmt.Errorf("清单 id=%q 与目录名 %q 不一致", m.ID, id)
+	}
+	if h.app != nil && !h.app.PluginEnabled(m.ID) {
+		h.mu.Lock()
+		h.loaded[m.ID] = dir
+		h.mu.Unlock()
+		log.Printf("内置插件已跳过(用户停用): %s", m.ID)
+		return nil
 	}
 	pkg, err := adat.CompilePluginManifest(dir, m)
 	if err != nil {
@@ -252,6 +267,9 @@ func (h *Host) loadBuiltin(root, id string) error {
 	if _, err := h.adat.LoadBuiltinPlugin(pkg, m); err != nil {
 		return fmt.Errorf("装载: %w", err)
 	}
+	h.mu.Lock()
+	h.loaded[m.ID] = dir
+	h.mu.Unlock()
 	log.Printf("内置插件已装载: %s(%d 个槽位贡献)", m.ID, len(m.UISlots()))
 	return nil
 }

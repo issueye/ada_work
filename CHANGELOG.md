@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 修复：停用内置桌面插件（如 pet-buddy）后仍装载/悬浮面板仍然存在
+
+- `loadBuiltin` 现在与普通磁盘插件一样检查 `App.PluginEnabled(id)`：启动时跳过停用的内置 UI 插件，并把来源目录记入 `Host.loaded` 以便随后启用。
+- 已装载的内置插件现在会登记目录，插件列表点「停用」可立即 `Unload`，点「启用」走 `loadBuiltinDir` 保留 builtin 信任来源并重新装载；不再误走需要签名的 `LoadDir`。
+- 新增回归测试 `TestDisabledBuiltinPetBuddySkippedAndReenabled`：停用立即可卸载、重启仍跳过、重新启用立即恢复。
+
 ### 变更：宠物形象改用开源 Microsoft Fluent Emoji 3D 素材
 
 - 借鉴桌面宠物开源项目与表情开源库的做法，宠物形象从小尺寸线性 Lucide 图标换成 **Microsoft Fluent Emoji（MIT）** 的 3D 表情素材：小猫（Cat face）、小狗（Dog face）、小兔（Rabbit face）、小鸟（Bird）、小鱼（Fish）、小龟（Turtle）。6 张 256×256 PNG 以 data URL 形式内嵌在 `ada_go/plugins/ui/pet-buddy/ui/pet-art.ts`，由主窗口气泡/面板选择项/头部与桌面宠物大头像/选择项/头部共同使用；`PetBuddy.tsx` 与 `PetDesktop.tsx` 改用 `<Image>` 渲染，交互与 `petStyle` 持久化不变。
