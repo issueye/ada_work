@@ -5,6 +5,7 @@ package ui_test
 // 也能请求还原主窗口与收起面板。
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,46 @@ import (
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
 )
+
+// TestDesktopPetRendersMarkdown 守住桌面宠物消息区走 Markdown 渲染：
+// 列表、行内代码、围栏代码块和粗体不再以源码标记直接显示，同时保留消息全文。
+func TestDesktopPetRendersMarkdown(t *testing.T) {
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小蓝", State: app.BotRunning}}
+	a.Sessions[0].BotID = 1
+	a.Sessions[0].Messages = []*app.Message{
+		{ID: 1, Role: app.RoleAssistant, Text: "# 标题\n\n- **列表项**\n- 行内 `code`\n\n```go\nfmt.Println(\"hi\")\n```"},
+	}
+	h := todoHost(t, a)
+	h.Publish(a)
+	v := ui.NewDesktopPetWindow(a)
+	v.SetPlugins(h)
+	tt := mui.NewTester(v.Root, ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
+	tt.Frame()
+	if err := h.Open("pet-buddy"); err != nil {
+		t.Fatal(err)
+	}
+	waitText(t, tt, "点我聊天")
+	if err := tt.Click("点我聊天"); err != nil {
+		t.Fatal(err)
+	}
+	et := mui.NewTester(v.Root, ui.PetWindowExpandedWidth, ui.PetWindowExpandedHeight)
+	et.Frame()
+	waitHasText(t, et, "标题")
+	all := strings.Join(et.Texts(), "\n")
+	if !strings.Contains(all, "列表项") {
+		t.Fatalf("Markdown 列表项未显示: %s", all)
+	}
+	for _, raw := range []string{"**列表项**", "`code`", "```go"} {
+		if strings.Contains(all, raw) {
+			t.Fatalf("Markdown 源标记 %q 不应直接显示: %s", raw, all)
+		}
+	}
+	if !strings.Contains(all, "fmt.Println") {
+		t.Fatalf("代码块内容缺失: %s", all)
+	}
+	shot(t, et, "pet-desktop-markdown.png")
+}
 
 func TestDesktopPetWindowView(t *testing.T) {
 	a := baseApp(t)
@@ -66,6 +107,10 @@ func TestDesktopPetWindowView(t *testing.T) {
 	for _, want := range []string{"小宠", "选择形象", "选一个机器人", "和小橘聊天", "和小蓝聊天"} {
 		waitText(t, et, want)
 	}
+	if err := et.Click("选择形象"); err != nil {
+		t.Fatalf("打开形象下拉失败: %v", err)
+	}
+	waitText(t, et, "小狗")
 	// 切换宠物形象：写入偏好并立即换图标/名称。
 	if err := et.Click("小狗"); err != nil {
 		t.Fatalf("选择宠物形象失败: %v", err)

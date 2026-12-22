@@ -7,6 +7,17 @@
 
 ## 未发布
 
+### 优化：宠物对话消息按 Markdown 渲染
+
+- 新增通用 TSX 控件 `Markdown`（`ada_t/internal/templatec` 白名单 + `mygoui` 调用 MyGo `markdown.View`），支持标题、列表、引用、表格、链接、行内代码和围栏代码块，颜色随窗口主题。
+- `App.ReadChat` 改为 `clipMarkdown`，只按字符数裁剪不再用 `Clip` 折叠换行；否则列表/代码块会被压成单行。`host.chat.read` 的单条上限仍为 200 字符。
+- `PetDesktop` 与 `PetBuddy` 消息正文改用 `<Markdown>`；顶部气泡摘要 `state.speech` 用 `plainSpeech` 去掉 Markdown 原始标记，不再露出反引号/星号。
+- 新增 `TestReadChatPreservesMarkdownNewlines`、`TestDesktopPetRendersMarkdown` 覆盖换行保留、列表/粗体/行内代码/代码块渲染与原始标记不直接显示。
+
+### 优化：桌面宠物形象选择改为头部下拉
+
+- `PetDesktop` 顶部「主窗」按钮旁新增 Popover 下拉：锚点显示当前宠物形象、点击展开 6 个形象选项，选择后写回 `host.pet.set` 并收起；左侧栏去掉「选择形象」区域，只保留机器人与对话列表，释放更多垂直空间。
+
 ### 优化：桌面宠物启动即显示并支持拖动位置
 
 - 桌面宠物窗口在应用启动后即显示（不再等主窗口最小化）；主窗口还原/托盘显示不再隐藏宠物。`window.pet` 槽位停用或插件停用时通过新 `Host.SyncPetWindow` 钩子立即隐藏，重新启用时恢复。

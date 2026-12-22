@@ -16,7 +16,7 @@
 - 窗口整体是可拖动区域（`drag-window` TSX 属性映射到 MyGo `Element.DragWindow()`）；收起态可拖头像空白，气泡区域仍可点击展开，展开态可拖头部及空白区域。拖动位置写入偏好 `PetWindowX/Y/Moved`，下次启动恢复；尺寸切换保持用户指定的左上角并约束在工作区内。
 - 槽位：`window.pet`（组件 `PetDesktop`，插件版本 `0.2.0`），由 `ui.NewDesktopPetWindow` 的透明根单独绘制（`ada_chat/internal/ui/pet_window.go`）。
 - 收起态：96px 猫头像圆底 + 对话气泡（显示最近一句助手回复，40 字截断）；点击「点我聊天」或气泡展开，提示「可拖动我移动位置」。
-- 展开态：参考精简版 ada_chat 的双栏布局（展开窗口 `660×480`）：左侧是宠物形象与机器人选择栏，右侧是主对话区（机器人标题/运行状态、最近 20 条消息、输入框 + 发送、错误行）；头部保留「主窗」「收起」。
+- 展开态：参考精简版 ada_chat 的双栏布局（展开窗口 `660×480`）：左侧是机器人选择栏，右侧是主对话区（机器人标题/运行状态、最近 20 条消息、输入框 + 发送、错误行）；头部保留「主窗」「收起」，并把形象选择放在「主窗」旁的下拉按钮里（不占左侧栏）。
 - 窗口尺寸：收起 `352×156`，展开 `660×480`；面板展开/收起通过 `host.window.setPetPanel` 在两者间切换，底边位置保持不变。
 - 宿主事件：显示窗口时 `EmitTo(pet-buddy, "open")` 触刷新与轮询；隐藏窗口时发 `window.close` 停表。主窗按钮调用 `host.window.showMain`。
 
@@ -24,7 +24,7 @@
 
 - 可选 6 种形象：`cat` 小猫（默认）、`dog` 小狗、`rabbit` 小兔、`bird` 小鸟、`fish` 小鱼、`turtle` 小龟。
 - 形象素材来自开源项目 [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji)（Fluent Emoji，MIT 许可）的 3D 表情：6 张 256×256 PNG 内嵌在 `ui/pet-art.ts`，通过 `<Image>` 渲染；许可证全文见 `ada_go/plugins/ui/pet-buddy/LICENSES/fluentui-emoji-MIT.txt`，出处登记在 `ada_go/docs/third-party-licenses.md` §2。组件里的 `icon` 字段仍保留与形象同名的 Lucide 名称作为语义标识；`ada_t/backend/mygoui` 图标白名单也保留了 `cat` / `dog` / `rabbit` / `bird` / `fish` / `turtle` 供其它插件使用。
-- 主窗口面板与桌面宠物面板都在头部下方提供「选择形象」一行：每项为图标 + 名称的小卡片，当前项用 `accentBg` / `accent` 高亮；点击立即换形象并写入偏好。
+- 主窗口面板在头部下方提供「选择形象」一行；桌面宠物面板将同一组选项放进「主窗」旁的下拉（Popover，锚点显示当前形象与 `chevron-down`）：每项为图标 + 名称，当前项用 `accentBg` / `accent` 高亮；选择后立即换形象、写入偏好并收起下拉。
 - 持久化：`App.Prefs.PetStyle`（`config.json` 的 `petStyle`）。`App.CurrentPetStyle` 对空值/非法值回落 `cat`；`App.SetPetStyle` 校验白名单并落盘，保存失败回滚。
 - 同步：两个宠物组件（`PetBuddy` 主窗口 + `PetDesktop` 桌面窗口）各自在挂载、展开/显示时经 `host.pet.get` 读取，并监听宿主广播的 `pet.style` 事件；`host.pet.set` 成功后由宿主异步向 `pet-buddy` 广播 `{style}`，两边同时换图标与名称。
 - 收起态：主窗口气泡图标、桌面大头像图标随形象变化；桌面气泡标题同时显示形象名（如「小猫」）。

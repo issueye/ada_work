@@ -147,6 +147,27 @@ export default {
       return '（无内容）'
     }
 
+    function msgSource(m) {
+      const t = String(m.text || '')
+      if (t.trim() !== '') return t
+      if (m.streaming) return '…'
+      return '（无内容）'
+    }
+
+    function plainSpeech(md) {
+      return String(md || '')
+        .replace(/```[\s\S]*?```/g, ' [代码] ')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/^\s*[-*+]\s+/gm, '')
+        .replace(/^\s*\d+[.)]\s+/gm, '')
+        .replace(/[*_~]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    }
+
     // 只在最后一条是带正文的助手消息时更新气泡：发送后等待回复的阶段保留
     // “等它回你…”的提示，不会被上一轮的旧回复盖掉。
     function applySpeech() {
@@ -154,7 +175,7 @@ export default {
       const last = state.messages[state.messages.length - 1]
       if (!last || last.role !== 'assistant') return
       const t = String(last.text || '').trim()
-      if (t !== '') state.speech = clipText(t, 26)
+      if (t !== '') state.speech = clipText(plainSpeech(t), 26)
     }
 
     function refreshChat() {
@@ -304,7 +325,7 @@ export default {
     return {
       state, theme, pets, toggle, choosePet, petCardBg, petCardBorder, petCardText, petIconColor,
       chooseBot, isPicked, botRowBg, botRowColor,
-      stateLabel, botLabel, msgBg, roleLabel, msgText, send,
+      stateLabel, botLabel, msgBg, roleLabel, msgText, msgSource, send,
     }
   },
 }
@@ -367,7 +388,7 @@ export const template = (
             <Column a-for="m in state.messages" a-key={m.id} gap="2" padding="6,8" radius="8"
                     a-bind:background={msgBg(m.role)}>
               <Text font-size="11" a-bind:color={theme.tertiary}>{roleLabel(m)}</Text>
-              <Text font-size="12" line-height="1.45" a-bind:color={theme.fg}>{msgText(m)}</Text>
+              <Markdown text={msgSource(m)} font-size="12" />
             </Column>
           </Column>
         </Scroll>

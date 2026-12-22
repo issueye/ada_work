@@ -452,6 +452,13 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			el = el.LineHeight(float32(v))
 		}
 		return applyLayout(el, n.Props)
+	case "Markdown":
+		src, _ := n.Props["text"].(string)
+		size := float32(0)
+		if v, ok := propFloat(n.Props, "font-size"); ok {
+			size = float32(v)
+		}
+		return applyLayout(renderTSXMarkdown(c, src, size), n.Props)
 	case "Icon":
 		svg := iconByName(n.Props["name"])
 		if svg == nil {

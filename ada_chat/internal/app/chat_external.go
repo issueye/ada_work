@@ -126,10 +126,21 @@ func (a *App) ReadChat(botID, sessionID, limit int) (ChatReadResult, error) {
 			role = "assistant"
 		}
 		out.Messages = append(out.Messages, ChatMessageInfo{
-			ID: m.ID, Role: role, Text: Clip(m.Text, 200), Streaming: m.Streaming,
+			ID: m.ID, Role: role, Text: clipMarkdown(m.Text, 200), Streaming: m.Streaming,
 		})
 	}
 	return out, nil
+}
+
+// clipMarkdown 保留换行与连续空白：宠物对话窗要按 Markdown 渲染标题、列表
+// 与代码块，不能用 Clip 把正文压平成单行；仍按字符数限制上下文体积。
+func clipMarkdown(s string, n int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 // latestUpdatedChatSession 返回机器人最近更新的普通会话（未归档、非任务会话）。

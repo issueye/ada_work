@@ -86,6 +86,21 @@ func TestSendChatMessageQueuesWhileBusy(t *testing.T) {
 	}
 }
 
+func TestReadChatPreservesMarkdownNewlines(t *testing.T) {
+	src := "## 结果\n\n- **列表项**\n- 行内 `code`\n\n```go\nfmt.Println(\"hi\")\n```"
+	a := &App{
+		Bots:     []*Bot{{ID: 1, Name: "小蓝"}},
+		Sessions: []*Session{{ID: 1, BotID: 1, Messages: []*Message{{ID: 1, Role: RoleAssistant, Text: src}}}},
+	}
+	got, err := a.ReadChat(1, 0, 20)
+	if err != nil || len(got.Messages) != 1 || got.Messages[0].Text != src {
+		t.Fatalf("ReadChat 应原样保留 Markdown 空白供插件渲染: %+v err=%v", got, err)
+	}
+	if clipped := clipMarkdown(src, 10); clipped != string([]rune(src)[:10])+"…" {
+		t.Fatalf("长 Markdown 仍应按字符裁剪: %q", clipped)
+	}
+}
+
 // TestReadChatPicksLatestNormalSession 守住默认读取“最近更新的普通会话”：
 // 跳过归档与任务会话；指定不属于该机器人的会话要报错。
 func TestReadChatPicksLatestNormalSession(t *testing.T) {

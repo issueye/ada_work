@@ -37,6 +37,7 @@ export default {
       draft: '',
       speech: '喵～我在桌面上陪你～',
       error: '',
+      petMenuOpen: false,
     })
 
     let alive = true
@@ -78,11 +79,16 @@ export default {
 
     function choosePet(p) {
       if (!p) return
+      state.petMenuOpen = false
       try {
         applyStyle(ctx.api.call('host', 'pet.set', { style: p.id }))
       } catch (e) {
         state.error = errorText(e)
       }
+    }
+
+    function onPetMenu(e) {
+      state.petMenuOpen = !!(e && e.open)
     }
 
     function petCardBg(id) {
@@ -164,12 +170,33 @@ export default {
       return '（无内容）'
     }
 
+    function msgSource(m) {
+      const t = String(m.text || '')
+      if (t.trim() !== '') return t
+      if (m.streaming) return '…'
+      return '（无内容）'
+    }
+
+    function plainSpeech(md) {
+      return String(md || '')
+        .replace(/```[\s\S]*?```/g, ' [代码] ')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/^\s*[-*+]\s+/gm, '')
+        .replace(/^\s*\d+[.)]\s+/gm, '')
+        .replace(/[*_~]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    }
+
     function applySpeech() {
       if (state.messages.length === 0) return
       const last = state.messages[state.messages.length - 1]
       if (!last || last.role !== 'assistant') return
       const t = String(last.text || '').trim()
-      if (t !== '') state.speech = clipText(t, 40)
+      if (t !== '') state.speech = clipText(plainSpeech(t), 40)
     }
 
     function refreshChat() {
@@ -342,10 +369,10 @@ export default {
     loadPetStyle()
 
     return {
-      state, theme, pets, openPanel, closePanel, restoreMain, chooseBot, choosePet,
+      state, theme, pets, openPanel, closePanel, restoreMain, chooseBot, choosePet, onPetMenu,
       petCardBg, petCardBorder, petCardText, petIconColor,
       isPicked, botRowBg, botRowColor, botLabel, stateLabel,
-      selectedStateLabel, selectedHint, msgBg, roleLabel, msgText, send,
+      selectedStateLabel, selectedHint, msgBg, roleLabel, msgText, msgSource, send,
     }
   },
 }
@@ -391,22 +418,30 @@ export const template = (
           </Row>
           <Text font-size="11" single-line a-bind:color={theme.tertiary}>{state.speech}</Text>
         </Column>
+        <Popover a-bind:open={state.petMenuOpen} placement="bottom" a-on:change={onPetMenu}>
+          <Row gap="4" align="center" padding="4,8" radius="8" border="1" cursor="pointer"
+               a-bind:border-color={theme.border} a-bind:background={theme.bg}
+               a-bind:hover-background={theme.elevated}>
+            <Image a-bind:src={state.petArt} width="18" height="18" fit="contain" />
+            <Text font-size="11" a-bind:color={theme.fg}>选择形象</Text>
+            <Text font-size="11" a-bind:color={theme.tertiary}>{state.petName}</Text>
+            <Icon name="chevron-down" font-size="11" a-bind:color={theme.tertiary} />
+          </Row>
+          <Column width="152" gap="2" padding="6">
+            <Row a-for="p in pets" a-key={p.id} a-on:click={choosePet(p)} gap="6" align="center"
+                 padding="4,6" radius="8" border="1" cursor="pointer"
+                 a-bind:border-color={petCardBorder(p.id)} a-bind:background={petCardBg(p.id)}>
+              <Image a-bind:src={p.art} width="22" height="22" fit="contain" />
+              <Text font-size="11" a-bind:color={petCardText(p.id)}>{p.name}</Text>
+            </Row>
+          </Column>
+        </Popover>
         <Button a-on:click={restoreMain}>主窗</Button>
         <Button a-on:click={closePanel}>收起</Button>
       </Row>
       <Divider a-bind:color={theme.border} />
       <Row grow basis="0" min-height="0" gap="0" align="stretch">
         <Column width="194" min-height="0" gap="8" padding="10,12,10,12" a-bind:background={theme.bg}>
-          <Text font-size="11" font-weight="600" a-bind:color={theme.tertiary}>选择形象</Text>
-          <Column gap="2">
-            <Row a-for="p in pets" a-key={p.id} a-on:click={choosePet(p)} gap="6" align="center"
-                 padding="3,5" radius="8" border="1" cursor="pointer"
-                 a-bind:border-color={petCardBorder(p.id)} a-bind:background={petCardBg(p.id)}>
-              <Image a-bind:src={p.art} width="22" height="22" fit="contain" />
-              <Text font-size="11" a-bind:color={petCardText(p.id)}>{p.name}</Text>
-            </Row>
-          </Column>
-          <Divider a-bind:color={theme.border} />
           <Text font-size="11" font-weight="600" a-bind:color={theme.tertiary}>选一个机器人</Text>
           <Scroll grow min-height="0">
             <Column gap="4">
@@ -439,7 +474,7 @@ export const template = (
               <Column a-for="m in state.messages" a-key={m.id} gap="3" padding="8,10" radius="10"
                       border="1" a-bind:border-color={theme.border} a-bind:background={msgBg(m.role)}>
                 <Text font-size="10" a-bind:color={theme.tertiary}>{roleLabel(m)}</Text>
-                <Text font-size="12" line-height="1.5" a-bind:color={theme.fg}>{msgText(m)}</Text>
+                <Markdown text={msgSource(m)} font-size="12" />
               </Column>
               <Column a-if={state.messages.length === 0 && state.selectedId > 0} gap="4" padding="18,8" align="center">
                 <Text font-size="12" a-bind:color={theme.tertiary}>还没有对话</Text>
