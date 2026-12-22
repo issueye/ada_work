@@ -87,6 +87,7 @@ func cloneSettingsPrefs(p app.Prefs) app.Prefs {
 	out := p
 	out.BotTemplates = slices.Clone(p.BotTemplates)
 	out.DisabledPlugins = slices.Clone(p.DisabledPlugins)
+	out.DisabledPluginSlots = append([]app.DisabledPluginSlot(nil), p.DisabledPluginSlots...)
 	out.EnvPaths = slices.Clone(p.EnvPaths)
 	out.Providers = cloneProviders(p.Providers)
 	out.ThinkingTags = slices.Clone(p.ThinkingTags)

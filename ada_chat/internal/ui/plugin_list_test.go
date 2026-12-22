@@ -111,6 +111,43 @@ func TestPluginListTogglePersists(t *testing.T) {
 	}
 }
 
+// TestPluginListSlotToggleUI 守住桌面插件展开详情后可单独停用某个槽位。
+func TestPluginListSlotToggleUI(t *testing.T) {
+	a, tt := pluginPageApp(t)
+	oldSlots := append([]app.DisabledPluginSlot(nil), a.Prefs.DisabledPluginSlots...)
+	t.Cleanup(func() {
+		a.Prefs.DisabledPluginSlots = oldSlots
+		_ = a.SavePrefs()
+	})
+	for i := 0; i < 30 && !tt.HasText("window.pet"); i++ {
+		if err := tt.Click("技术详情"); err != nil {
+			break
+		}
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+	}
+	if !tt.HasText("window.pet") {
+		t.Fatalf("展开详情后应显示 pet-buddy 的 window.pet 槽位\n文本: %v", tt.Texts())
+	}
+	if !tt.HasText("桌面槽位（可单独停用，不影响该插件的其它槽位）") {
+		t.Fatal("应显示桌面槽位说明")
+	}
+	if countText(tt, "停用插槽") == 0 {
+		t.Fatal("槽位行应提供「停用插槽」按钮")
+	}
+	if err := tt.Click("停用插槽"); err != nil {
+		t.Fatalf("点停用插槽失败: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if len(a.Prefs.DisabledPluginSlots) == 0 {
+		t.Fatal("点击停用插槽后未写入 DisabledPluginSlots")
+	}
+	if !tt.HasText("启用插槽") {
+		t.Fatal("停用后对应槽位应显示「启用插槽」")
+	}
+}
+
 // TestPluginListToggleIsIdempotent 守住幂等:重复设置为同一个值不写盘、不报错。
 func TestPluginListToggleIsIdempotent(t *testing.T) {
 	a := baseApp(t)

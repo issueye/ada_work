@@ -728,7 +728,27 @@ func (h *Host) OpenMCP() error {
 
 // Has 报告某槽位是否有插件内容。
 func (h *Host) Has(slot string) bool {
-	return h != nil && len(h.adat.SlotViews(slot)) > 0
+	return h != nil && len(h.slotViews(slot)) > 0
+}
+
+// slotViews 返回指定槽位当前应绘制的插件视图，过滤用户停用的单槽位。
+// 过滤放在宿主读取层，所以 Draw/DrawOwned/Has/WindowTitle/BotMenuEntries
+// 以及各页面/抽屉入口都会一致生效；插件本身仍装载，其他槽位照常工作。
+func (h *Host) slotViews(slot string) []adat.SlotView {
+	if h == nil || h.adat == nil {
+		return nil
+	}
+	views := h.adat.SlotViews(slot)
+	if h.app == nil || len(views) == 0 {
+		return views
+	}
+	out := make([]adat.SlotView, 0, len(views))
+	for _, v := range views {
+		if h.app.PluginSlotEnabled(v.Plugin, v.Slot) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // WindowTitle 返回 window.main 插件独立窗口的标题；优先用它贡献的 title，
@@ -737,7 +757,7 @@ func (h *Host) WindowTitle(pluginID string) string {
 	if h == nil {
 		return pluginID
 	}
-	for _, v := range h.adat.SlotViews(plugin.SlotWindowMain) {
+	for _, v := range h.slotViews(plugin.SlotWindowMain) {
 		if v.Plugin == pluginID && strings.TrimSpace(v.Title) != "" {
 			return v.Title
 		}
@@ -756,7 +776,7 @@ func (h *Host) Draw(c *ui.Context, slot string) {
 	if h == nil {
 		return
 	}
-	for _, v := range h.adat.SlotViews(slot) {
+	for _, v := range h.slotViews(slot) {
 		// 多个插件都可以声明 page.main,但同一时刻只有 pageOwner 占着整页:
 		// 只画 owner 的视图,避免打开 A 时把 B 的整页也叠在主区里。
 		if slot == SlotPageMain {
@@ -779,7 +799,7 @@ func (h *Host) DrawOwned(c *ui.Context, slot, owner string) bool {
 		return false
 	}
 	drew := false
-	for _, v := range h.adat.SlotViews(slot) {
+	for _, v := range h.slotViews(slot) {
 		if v.Plugin != owner {
 			continue
 		}
@@ -894,7 +914,7 @@ func (h *Host) BotMenuEntries() []BotMenuEntry {
 	if h == nil {
 		return nil
 	}
-	views := h.adat.SlotViews(SlotBotMenu)
+	views := h.slotViews(SlotBotMenu)
 	out := make([]BotMenuEntry, 0, len(views))
 	for _, v := range views {
 		label := strings.TrimSpace(v.Title)

@@ -164,6 +164,9 @@ type Prefs struct {
 	//   - 机器人插件:折算成 ADA_RPC_DISABLE_PLUGINS 注入新起的进程。
 	// 都只对新进程或下一次装载生效(机器人插件必须重启进程才能改装配)。
 	DisabledPlugins []string `json:"disabledPlugins,omitempty"`
+	// DisabledPluginSlots 是用户停用的「桌面插件槽位」（只隐藏该插件的一个
+	// 槽位贡献，不卸载整个插件）。空表示所有槽位都启用。
+	DisabledPluginSlots []DisabledPluginSlot `json:"disabledPluginSlots,omitempty"`
 	// PetStyle 是宠物伙伴选择的形象 id(cat/dog/rabbit/bird/fish/turtle)；
 	// 空或未知值按默认 cat 处理，由 pet-buddy 插件通过宿主服务读写。
 	PetStyle string `json:"petStyle,omitempty"`

@@ -287,11 +287,76 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 						if detail != "" && showDetail {
 							kit.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption}).LineHeight(1.5)
 						}
+						if showDetail && r.Source.Has(SourceDesktop) && len(r.Slots) > 0 {
+							mui.Column(c).Gap(spaceXS).Children(func() {
+								mui.Text(c, "桌面槽位（可单独停用，不影响该插件的其它槽位）").
+									FontSize(fontCaption).TextColor(tk.TextTertiary)
+								for _, s := range uniquePluginSlots(r.Slots) {
+									slot := s.Slot
+									slotEnabled := u.App == nil || u.App.PluginSlotEnabled(r.ID, slot)
+									mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+										label := slot
+										if s.Component != "" {
+											label += " / " + s.Component
+										}
+										mui.Text(c, label).FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
+										if !slotEnabled {
+											kit.Tag(c, "槽位已停用", display.TagProps{
+												Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
+											})
+										}
+										mui.Spacer(c)
+										button := "停用插槽"
+										if !slotEnabled {
+											button = "启用插槽"
+										}
+										if kit.Button(c, button, action.ButtonProps{Size: theme.Small}).Clicked() {
+											u.togglePluginSlot(c, r, slot)
+											return
+										}
+									})
+								}
+							})
+						}
 					})
 				}
 			})
 		}
 	})
+}
+
+// uniquePluginSlots 按槽位名去重：停用是按 (插件,槽位) 记录的；同一插件
+// 即使向一个槽位投了多个组件，也只有一个开关。
+func uniquePluginSlots(slots []plugin.Contribution) []plugin.Contribution {
+	seen := make(map[string]bool, len(slots))
+	out := make([]plugin.Contribution, 0, len(slots))
+	for _, s := range slots {
+		if seen[s.Slot] {
+			continue
+		}
+		seen[s.Slot] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+// togglePluginSlot 停用/启用某个桌面插件的一个槽位；它只改该槽位的过滤
+// 状态，不卸载插件，下一次重绘就生效。
+func (u *UI) togglePluginSlot(c *mui.Context, r pluginRow, slot string) {
+	if u.App == nil || !r.Source.Has(SourceDesktop) {
+		return
+	}
+	enabled := u.App.PluginSlotEnabled(r.ID, slot)
+	changed, err := u.App.SetPluginSlotEnabled(r.ID, slot, !enabled)
+	if err != nil {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "保存插件槽位设置失败", Description: err.Error(), Type: feedback.ToastError,
+		})
+		return
+	}
+	if changed {
+		c.Invalidate()
+	}
 }
 
 // togglePlugin 切换启用状态:写配置,再让对应宿主生效。

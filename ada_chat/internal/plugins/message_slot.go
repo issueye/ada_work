@@ -100,6 +100,9 @@ func (h *Host) mountMessageSlot(slot, key, cacheKey string, props map[string]any
 // drawMessageInstances 画已经就绪的实例;树还没到的跳过,不画占位。
 func (h *Host) drawMessageInstances(c *ui.Context, ids []adat.SlotView) {
 	for _, v := range ids {
+		if h.app != nil && !h.app.PluginSlotEnabled(v.Plugin, v.Slot) {
+			continue
+		}
 		if h.embed.Tree(v.ID) == nil {
 			continue
 		}

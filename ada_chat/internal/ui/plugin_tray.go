@@ -174,7 +174,7 @@ func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.Plugin
 						mui.Text(c, displayName).FontSize(fontCaption).TextColor(tk.TextSecondary).
 							MaxLines(2).LineHeight(1.2).MaxWidth(pluginTrayTileWidth - 4)
 					})
-					kit.Tooltip(c, tile, trayTooltip(p), overlay.TooltipProps{})
+					kit.Tooltip(c, tile, u.trayTooltip(p), overlay.TooltipProps{})
 					if tile.Clicked() {
 						u.enterPlugin(c, p)
 					}
@@ -249,12 +249,12 @@ func (u *UI) trayPlugins() []adat.PluginInfo {
 }
 
 // trayTooltip 是图标上的悬停提示:id、版本与它提供什么形态的界面。
-func trayTooltip(p adat.PluginInfo) string {
+func (u *UI) trayTooltip(p adat.PluginInfo) string {
 	parts := []string{pluginDisplayName(p.ID, p.Name) + " · #" + p.ID}
 	if p.Version != "" {
 		parts = append(parts, "v"+p.Version)
 	}
-	parts = append(parts, pluginForm(p))
+	parts = append(parts, u.pluginForm(p))
 	if slots := slotText(p.Slots); slots != "" {
 		parts = append(parts, "槽位 "+slots)
 	}
@@ -262,15 +262,15 @@ func trayTooltip(p adat.PluginInfo) string {
 }
 
 // pluginForm 说这个插件以什么形态出现:整页 / 抽屉 / 弹窗 / 随对话。
-func pluginForm(p adat.PluginInfo) string {
+func (u *UI) pluginForm(p adat.PluginInfo) string {
 	switch {
-	case hasContribution(p, plugins.SlotPageMain):
+	case u.hasContribution(p, plugins.SlotPageMain):
 		return "整页"
-	case hasContribution(p, plugins.SlotWindowMain):
+	case u.hasContribution(p, plugins.SlotWindowMain):
 		return "独立窗口"
-	case hasContribution(p, plugins.SlotDrawerRight):
+	case u.hasContribution(p, plugins.SlotDrawerRight):
 		return "抽屉"
-	case hasContribution(p, plugins.SlotDialogLayer):
+	case u.hasContribution(p, plugins.SlotDialogLayer):
 		return "弹窗"
 	default:
 		return "随对话"
@@ -287,6 +287,15 @@ func hasContribution(p adat.PluginInfo, slot string) bool {
 	return false
 }
 
+// hasContribution 同时检查该插件没有停用这个槽位；桌面插件的槽位开关
+// 只影响桌面渲染入口，机器人工具的装配不受影响。
+func (u *UI) hasContribution(p adat.PluginInfo, slot string) bool {
+	if !hasContribution(p, slot) {
+		return false
+	}
+	return u.App == nil || u.App.PluginSlotEnabled(p.ID, slot)
+}
+
 // enterPlugin 从抽屉进入一个插件。
 //
 // 四种形态各有落点:整页(page.main,如 MCP 客户端、定时任务)→ 接管主区;
@@ -298,7 +307,7 @@ func (u *UI) enterPlugin(c *mui.Context, p adat.PluginInfo) {
 		return
 	}
 	switch {
-	case hasContribution(p, plugins.SlotPageMain):
+	case u.hasContribution(p, plugins.SlotPageMain):
 		u.pluginTrayUp = false
 		if !u.Plugins.OpenPage(p.ID) {
 			feedback.ShowToast(c, feedback.ToastProps{
@@ -310,7 +319,7 @@ func (u *UI) enterPlugin(c *mui.Context, p adat.PluginInfo) {
 		u.teamOverviewPage = false
 		u.settingsPageOpen = false
 		u.providerPageOpen = false
-	case hasContribution(p, plugins.SlotWindowMain):
+	case u.hasContribution(p, plugins.SlotWindowMain):
 		u.pluginTrayUp = false
 		if u.openPluginWindow == nil || !u.openPluginWindow(p.ID) {
 			feedback.ShowToast(c, feedback.ToastProps{
@@ -319,7 +328,7 @@ func (u *UI) enterPlugin(c *mui.Context, p adat.PluginInfo) {
 			})
 			return
 		}
-	case hasContribution(p, plugins.SlotDrawerRight):
+	case u.hasContribution(p, plugins.SlotDrawerRight):
 		u.pluginTrayUp = false
 		if !u.Plugins.OpenDrawer(p.ID) {
 			feedback.ShowToast(c, feedback.ToastProps{

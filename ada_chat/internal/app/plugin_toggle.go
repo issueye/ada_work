@@ -18,6 +18,12 @@ import (
 	"strings"
 )
 
+// DisabledPluginSlot 是「停用某个桌面插件的一个槽位」的持久化记录。
+type DisabledPluginSlot struct {
+	PluginID string `json:"pluginId"`
+	Slot     string `json:"slot"`
+}
+
 // PluginEnabled 报告某个插件是否被用户停用。
 func (a *App) PluginEnabled(id string) bool {
 	id = strings.TrimSpace(id)
@@ -80,4 +86,54 @@ func (a *App) SetPluginEnabled(id string, enabled bool) (bool, error) {
 func (a *App) DisabledPluginsCSV() string {
 	list := a.DisabledPluginIDs()
 	return strings.Join(list, ",")
+}
+
+// PluginSlotEnabled 报告某个桌面插件的某个槽位是否启用（未在停用表中即启用）。
+// 它与 PluginEnabled 独立：插件仍装载、其他槽位照常工作。
+func (a *App) PluginSlotEnabled(pluginID, slot string) bool {
+	pluginID, slot = strings.TrimSpace(pluginID), strings.TrimSpace(slot)
+	if pluginID == "" || slot == "" {
+		return true
+	}
+	for _, v := range a.Prefs.DisabledPluginSlots {
+		if v.PluginID == pluginID && v.Slot == slot {
+			return false
+		}
+	}
+	return true
+}
+
+// SetPluginSlotEnabled 启用或停用一个桌面插件的槽位并落盘；返回是否有变化。
+// 写盘失败时回滚内存，行为与 SetPluginEnabled 一致。
+func (a *App) SetPluginSlotEnabled(pluginID, slot string, enabled bool) (bool, error) {
+	pluginID, slot = strings.TrimSpace(pluginID), strings.TrimSpace(slot)
+	if pluginID == "" || slot == "" {
+		return false, fmt.Errorf("插件 id 与槽位名不能为空")
+	}
+	current := a.PluginSlotEnabled(pluginID, slot)
+	if current == enabled {
+		return false, nil
+	}
+	old := append([]DisabledPluginSlot(nil), a.Prefs.DisabledPluginSlots...)
+	kept := make([]DisabledPluginSlot, 0, len(old)+1)
+	for _, v := range old {
+		if v.PluginID != pluginID || v.Slot != slot {
+			kept = append(kept, v)
+		}
+	}
+	if !enabled {
+		kept = append(kept, DisabledPluginSlot{PluginID: pluginID, Slot: slot})
+	}
+	sort.Slice(kept, func(i, j int) bool {
+		if kept[i].PluginID != kept[j].PluginID {
+			return kept[i].PluginID < kept[j].PluginID
+		}
+		return kept[i].Slot < kept[j].Slot
+	})
+	a.Prefs.DisabledPluginSlots = kept
+	if err := a.SavePrefs(); err != nil {
+		a.Prefs.DisabledPluginSlots = old
+		return true, err
+	}
+	return true, nil
 }

@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 新增：插件列表可按槽位停用桌面插件
+
+- `Prefs.DisabledPluginSlots` 持久化 `{pluginId, slot}`；`App.PluginSlotEnabled` / `SetPluginSlotEnabled` 与整个 `DisabledPlugins` 独立：只隐藏某个槽位贡献，不卸载插件，也不影响该插件的其它槽位或机器人侧工具装配。
+- 插件列表展开详情后列出该桌面插件的槽位（去重），每个槽位有「停用插槽 / 启用插槽」按钮与「槽位已停用」标记。`Host.slotViews` 在读取层统一过滤，`Draw/DrawOwned/Has/WindowTitle/BotMenuEntries` 及消息级槽位绘制都遵守；插件托盘入口也忽略已停用槽位。
+- 新增 `TestPluginSlotTogglePersists` / `TestPluginSlotToggleRollsBackOnSaveFailure`（偏好落盘/回滚）与 `TestHostSlotDisableFiltersOnlyOneSlot`（停用 window.pet 只隐藏该槽位，聊天浮卡仍可用，重新启用恢复）。
+
 ### 修复：停用内置桌面插件（如 pet-buddy）后仍装载/悬浮面板仍然存在
 
 - `loadBuiltin` 现在与普通磁盘插件一样检查 `App.PluginEnabled(id)`：启动时跳过停用的内置 UI 插件，并把来源目录记入 `Host.loaded` 以便随后启用。
