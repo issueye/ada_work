@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 新增：宠物接收机器人下所有会话的返回结果推送
+
+- 根因：宠物原先用 `host.chat.read` 时把 `sessionId` 固定为第一次读到的会话；`sessionId=0` 也只取「最近更新的一个普通会话」。同一机器人其它会话（含并发/后台、归档、任务会话）的回复进不了宠物。
+- 后端：新增 `App.ReadChatAll(botID, limit)`（`ChatReadResult.SessionCount`，`ChatMessageInfo` 补 `SessionID/SessionTitle`），按消息 `At` 合并该机器人**所有会话**的最近消息（同刻按全局 ID，跳过其它机器人）；`host.chat.read` 新增 `allSessions:true` 走它，旧 `ReadChat(sessionID=0)` 的最近普通会话语义与测试保持不变。`publishTurnEnd`（done/failed/stopped 的唯一收尾）调用 `notifyChatResult` → `App.SetChatResultHook` 注册的回调；`plugins.New` 将其以 `chat.result` 事件推给 `pet-buddy`，载荷 `ChatResultInfo{botId,botName,sessionId,sessionTitle,turnId,status,text,elapsedMs}`（正文保留换行，4000 字上限）。同轮重复收尾不重推。
+- 宠物：主窗 `PetBuddy` 与桌面窗 `PetDesktop` 的 `refreshChat` 改传 `allSessions:true`（分别取 6/20 条），合并多个会话时每条消息头显示来源会话标题；新增 `ctx.on('chat.result')`，匹配当前选中机器人就立刻换气泡；面板关着/轮询停止时只靠事件也能更新气泡，打开时立即 `refreshChat()`。桌面提示改为「查看该机器人所有会话的最近消息 / 精简对话 · 覆盖该机器人所有会话的最近消息」。pet-buddy 0.3.2（`ui.digest` 重算）。
+- 测试：`TestReadChatAllMergesEverySession`、`TestChatResultHookPushesResultsFromAllSessions`（三会话 done+failed+幂等）、`TestHostChatReadAllSessions`；`TestPetBuddyAllSessionsAndPushWhenClosed` 与 `TestDesktopPetAllSessionsAndPushWhenClosed` 在关面板且停止轮询后，模拟另一会话 `BotTurnDone` 仍能用 `chat.result` 更新气泡。`ada_chat` 全量与 `ada_t` 全量通过。
+
 ### 优化：computer_use、PTY 控制台与宠物 UI 评审整改
 
 - 新增评审报告 `docs/ui-review-2026-12-22-operations-pet.md`（实机无头截图 + AccessAll 语义/几何 + WCAG 对比度 + 源码走查；优化前 6.2 → 复评 7.6，含 14 张前/后截图）。本期整改三块界面共同的「可点击容器不可聚焦/无角色」「危险动作无确认」「长列表不跟尾」「小字临界」问题。

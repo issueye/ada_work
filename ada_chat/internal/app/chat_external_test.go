@@ -101,6 +101,118 @@ func TestReadChatPreservesMarkdownNewlines(t *testing.T) {
 	}
 }
 
+// TestReadChatAllMergesEverySession 守住宠物跨会话读取：同一机器人下不论新旧、
+// 归档还是任务会话，结果都按时间合并进来；其它机器人的会话不混入。消息带来源。
+func TestReadChatAllMergesEverySession(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
+	now := time.Now()
+	a := &App{
+		Bots: []*Bot{{ID: 1, Name: "小蓝"}, {ID: 2, Name: "小橘"}},
+		Sessions: []*Session{
+			{ID: 1, BotID: 1, Title: "旧聊天", Updated: now.Add(-30 * time.Minute), Messages: []*Message{
+				{ID: 1, Role: RoleAssistant, Text: "旧聊天答复", At: now.Add(-30 * time.Minute)},
+			}},
+			{ID: 2, BotID: 1, Title: "新聊天", Updated: now.Add(-10 * time.Minute), Messages: []*Message{
+				{ID: 2, Role: RoleUser, Text: "新问题", At: now.Add(-20 * time.Minute)},
+				{ID: 3, Role: RoleAssistant, Text: "新聊天答复", At: now.Add(-10 * time.Minute)},
+			}},
+			{ID: 3, BotID: 1, Title: "归档聊天", Archived: true, Updated: now.Add(-40 * time.Minute), Messages: []*Message{
+				{ID: 4, Role: RoleAssistant, Text: "归档答复", At: now.Add(-40 * time.Minute)},
+			}},
+			{ID: 4, BotID: 1, Title: "任务 · 检查", TaskID: 8, Updated: now.Add(-5 * time.Minute), Messages: []*Message{
+				{ID: 5, Role: RoleAssistant, Text: "任务答复", At: now.Add(-5 * time.Minute)},
+			}},
+			{ID: 5, BotID: 2, Title: "别的机器人", Updated: now, Messages: []*Message{
+				{ID: 6, Role: RoleAssistant, Text: "不该混入", At: now},
+			}},
+		},
+	}
+	got, err := a.ReadChatAll(1, 3)
+	if err != nil {
+		t.Fatalf("跨会话读取失败: %v", err)
+	}
+	if got.SessionCount != 4 {
+		t.Fatalf("应汇总该机器人全部 4 个会话: %+v", got)
+	}
+	if len(got.Messages) != 3 {
+		t.Fatalf("应只取最近 3 条: %+v", got.Messages)
+	}
+	wantIDs := []int{2, 3, 5}
+	for i, m := range got.Messages {
+		if m.ID != wantIDs[i] {
+			t.Fatalf("合并顺序应为按时间升序的最后 3 条 (%v): %+v", wantIDs, got.Messages)
+		}
+		if m.SessionID == 0 || m.SessionTitle == "" {
+			t.Fatalf("跨会话消息应带来源会话: %+v", m)
+		}
+	}
+	if got.Messages[1].Text != "新聊天答复" || got.Messages[1].SessionTitle != "新聊天" {
+		t.Fatalf("新聊天结果/来源不符: %+v", got.Messages[1])
+	}
+	if got.Messages[2].Text != "任务答复" || got.Messages[2].SessionTitle != "任务 · 检查" {
+		t.Fatalf("任务会话也应纳入所有会话: %+v", got.Messages[2])
+	}
+	if got.Messages[0].Role != "user" || got.Messages[0].Text != "新问题" {
+		t.Fatalf("用户消息应原样纳入: %+v", got.Messages[0])
+	}
+	if _, err := a.ReadChatAll(99, 3); err == nil {
+		t.Fatal("不存在的机器人应报错")
+	}
+	// 旧接口语义不变：ReadChat(…,0) 仍取最近更新的普通会话（跳过归档/任务）。
+	old, err := a.ReadChat(1, 0, 20)
+	if err != nil || old.SessionID != 2 {
+		t.Fatalf("ReadChat(0) 兼容语义应保留: %+v err=%v", old, err)
+	}
+}
+
+// TestChatResultHookPushesResultsFromAllSessions 守住「任一会话返回结果都推送」：
+// 成功/失败轮结束都触发同一 hook，带机器人、会话、轮次和文本；重复收尾不重推。
+func TestChatResultHookPushesResultsFromAllSessions(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
+	a := &App{Engine: &chatEngine{}}
+	a.Bots = []*Bot{{ID: 1, Name: "小蓝"}}
+	a.Sessions = []*Session{
+		{ID: 11, BotID: 1, Title: "会话甲", Messages: []*Message{
+			{ID: 101, Role: RoleAssistant, Streaming: true},
+		}},
+		{ID: 12, BotID: 1, Title: "会话乙", Messages: []*Message{
+			{ID: 201, Role: RoleAssistant, Streaming: true},
+		}},
+		{ID: 13, BotID: 1, Title: "会话丙", Messages: []*Message{
+			{ID: 301, Role: RoleAssistant, Streaming: true},
+		}},
+	}
+	var got []ChatResultInfo
+	a.SetChatResultHook(func(info ChatResultInfo) { got = append(got, info) })
+
+	a.BotDelta(1, 101, "甲的答复")
+	a.BotTurnDone(1, 101, "甲的答复")
+	a.BotDelta(1, 201, "乙的答复")
+	a.BotTurnDone(1, 201, "乙的答复")
+	a.BotTurnFailed(1, 301, "连接断开")
+
+	if len(got) != 3 {
+		t.Fatalf("三个会话各有一次结果，应推送 3 次: %+v", got)
+	}
+	if got[0].SessionID != 11 || got[0].SessionTitle != "会话甲" || got[0].Text != "甲的答复" || got[0].Status != "done" {
+		t.Fatalf("会话甲推送不符: %+v", got[0])
+	}
+	if got[1].SessionID != 12 || got[1].SessionTitle != "会话乙" || got[1].Text != "乙的答复" {
+		t.Fatalf("会话乙推送不符: %+v", got[1])
+	}
+	if got[2].SessionID != 13 || got[2].Status != "failed" || !strings.Contains(got[2].Text, "连接断开") {
+		t.Fatalf("失败会话也应推送最终结果: %+v", got[2])
+	}
+	if got[0].BotName != "小蓝" || got[0].TurnID != 101 {
+		t.Fatalf("推送应带机器人名与轮次: %+v", got[0])
+	}
+	// 同一轮重复收尾（幂等）不得再次推送。
+	a.BotTurnDone(1, 101, "甲的答复")
+	if len(got) != 3 {
+		t.Fatalf("同一轮重复 BotTurnDone 不应重推: %d", len(got))
+	}
+}
+
 // TestReadChatPicksLatestNormalSession 守住默认读取“最近更新的普通会话”：
 // 跳过归档与任务会话；指定不属于该机器人的会话要报错。
 func TestReadChatPicksLatestNormalSession(t *testing.T) {

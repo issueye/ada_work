@@ -22,10 +22,12 @@ type ChatSendInput struct {
 }
 
 // ChatReadInput 是 host.chat.read 的入参；SessionID 为 0 表示取该机器人最近会话。
+// AllSessions=true 时把该机器人所有会话的最近消息按时间合并（忽略 SessionID）。
 type ChatReadInput struct {
-	BotID     int `json:"botId"`
-	SessionID int `json:"sessionId,omitempty"`
-	Limit     int `json:"limit,omitempty"`
+	BotID       int  `json:"botId"`
+	SessionID   int  `json:"sessionId,omitempty"`
+	Limit       int  `json:"limit,omitempty"`
+	AllSessions bool `json:"allSessions,omitempty"`
 }
 
 // exposeChat 暴露按机器人发送/读取对话的宿主服务。
@@ -56,7 +58,13 @@ func (h *Host) chatRead(in ChatReadInput) (app.ChatReadResult, error) {
 	if h.app == nil {
 		return out, fmt.Errorf("宿主应用不可用")
 	}
-	if !h.onUI(func() { out, err = h.app.ReadChat(in.BotID, in.SessionID, in.Limit) }) {
+	if !h.onUI(func() {
+		if in.AllSessions {
+			out, err = h.app.ReadChatAll(in.BotID, in.Limit)
+		} else {
+			out, err = h.app.ReadChat(in.BotID, in.SessionID, in.Limit)
+		}
+	}) {
 		return out, fmt.Errorf("宿主忙，读取失败")
 	}
 	return out, err

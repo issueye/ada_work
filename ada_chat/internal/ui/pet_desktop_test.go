@@ -214,3 +214,72 @@ func TestDesktopPetWindowView(t *testing.T) {
 		t.Fatalf("收起面板应通知宿主 setPetPanel(false): %v", panelStates)
 	}
 }
+
+// TestDesktopPetAllSessionsAndPushWhileClosed 守住桌面小宠也看该机器人全部会话：
+// 两个会话的答复同时显示并带来源；停止轮询后其它会话结束仍靠 chat.result 推送换气泡。
+func TestDesktopPetAllSessionsAndPushWhileClosed(t *testing.T) {
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小橘", State: app.BotRunning}}
+	a.Sessions[0].BotID = 1
+	a.Sessions[0].Title = "会话一"
+	a.Sessions[0].Messages = []*app.Message{
+		{ID: 101, Role: app.RoleAssistant, Text: "会话一结果", At: time.Now().Add(-2 * time.Minute)},
+	}
+	a.Sessions = append(a.Sessions, &app.Session{
+		ID: 2, BotID: 1, Title: "会话二", Updated: time.Now().Add(-time.Minute),
+		Messages: []*app.Message{{ID: 102, Role: app.RoleAssistant, Text: "会话二结果", At: time.Now().Add(-time.Minute)}},
+	})
+	h := todoHost(t, a)
+	h.SetMainWindowHooks(func() {}, func(open bool) bool { return true })
+	h.Publish(a)
+	v := ui.NewDesktopPetWindow(a)
+	v.SetPlugins(h)
+	tt := mui.NewTester(v.Root, ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
+	tt.Frame()
+	if err := h.Open("pet-buddy"); err != nil {
+		t.Fatal(err)
+	}
+	waitText(t, tt, "点我聊天")
+	if err := tt.Click("点我聊天"); err != nil {
+		t.Fatalf("展开桌面宠物失败: %v", err)
+	}
+	et := mui.NewTester(v.Root, ui.PetWindowExpandedWidth, ui.PetWindowExpandedHeight)
+	et.Frame()
+	waitText(t, et, "选一个机器人")
+	for _, want := range []string{"会话一结果", "会话二结果", "会话二"} {
+		waitText(t, et, want)
+	}
+	shot(t, et, "pet-desktop-all-sessions.png")
+	if err := et.Click("收起"); err != nil {
+		t.Fatalf("收起桌面宠物面板失败: %v", err)
+	}
+	waitNoText(t, et, "选一个机器人")
+	// 模拟窗口隐藏：宿主发 window.close，轮询停止；结果仍应由事件推送换气泡。
+	h.NotifyWindowClosed("pet-buddy")
+	s2 := a.SessionByID(2)
+	turn := 9002
+	s2.Messages = append(s2.Messages, &app.Message{
+		ID: turn, Role: app.RoleAssistant, Streaming: true, At: time.Now(),
+	})
+	s2.Updated = time.Now()
+	a.BotDelta(1, turn, "桌面收着也收到的新结果")
+	a.BotTurnDone(1, turn, "桌面收着也收到的新结果")
+	ct := mui.NewTester(v.Root, ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
+	ct.Frame()
+	deadline := time.Now().Add(3 * time.Second)
+	found := false
+	for time.Now().Before(deadline) && !found {
+		ct.Advance(20 * time.Millisecond)
+		ct.Frame()
+		time.Sleep(10 * time.Millisecond)
+		for _, ai := range ct.AccessAll() {
+			if ai.Role == mui.RoleButton && strings.Contains(ai.Name, "桌面收着也收到的新结果") {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("桌面小宠在停止轮询后没有收到其它会话的结果推送: %v", ct.Texts())
+	}
+}

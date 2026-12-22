@@ -3,6 +3,7 @@ package plugins
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"ada_chat/internal/app"
 )
@@ -71,5 +72,41 @@ func TestHostChatServices(t *testing.T) {
 	}
 	if _, err := h.chatSend(ChatSendInput{BotID: 99, Text: "你好"}); err == nil {
 		t.Fatal("不存在的机器人应报错")
+	}
+}
+
+// TestHostChatReadAllSessions 守住 host.chat.read 的 allSessions 模式：
+// 只读一个会话的旧语义不变；宠物传 allSessions=true 时合并该机器人全部会话。
+func TestHostChatReadAllSessions(t *testing.T) {
+	app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	now := time.Now()
+	a := &app.App{Bots: []*app.Bot{{ID: 1, Name: "小橘", State: app.BotRunning}}}
+	a.Sessions = []*app.Session{
+		{ID: 1, BotID: 1, Title: "会话一", Updated: now.Add(-time.Minute), Messages: []*app.Message{
+			{ID: 10, Role: app.RoleAssistant, Text: "第一条结果", At: now.Add(-time.Minute)},
+		}},
+		{ID: 2, BotID: 1, Title: "会话二", Updated: now, Messages: []*app.Message{
+			{ID: 20, Role: app.RoleAssistant, Text: "第二条结果", At: now},
+		}},
+	}
+	h, err := New(a, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	h.Start()
+	t.Cleanup(h.Stop)
+
+	read, err := h.chatRead(ChatReadInput{BotID: 1, AllSessions: true, Limit: 10})
+	if err != nil {
+		t.Fatalf("跨会话读取失败: %v", err)
+	}
+	if read.SessionCount != 2 || len(read.Messages) != 2 ||
+		read.Messages[0].Text != "第一条结果" || read.Messages[1].SessionTitle != "会话二" {
+		t.Fatalf("allSessions 应合并该机器人全部会话并带来源: %+v", read)
+	}
+	// 不传 allSessions 时保持旧语义：默认只给最近一条普通会话。
+	single, err := h.chatRead(ChatReadInput{BotID: 1, Limit: 10})
+	if err != nil || single.SessionID != 2 || len(single.Messages) != 1 {
+		t.Fatalf("默认模式仍应只读最近会话: %+v err=%v", single, err)
 	}
 }

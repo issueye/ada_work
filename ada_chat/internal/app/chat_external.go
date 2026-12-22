@@ -2,7 +2,9 @@ package app
 
 import (
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -15,10 +17,12 @@ import (
 
 // ChatMessageInfo 是一条给插件展示的对话消息只读视图。
 type ChatMessageInfo struct {
-	ID        int    `json:"id"`
-	Role      string `json:"role"`
-	Text      string `json:"text"`
-	Streaming bool   `json:"streaming,omitempty"`
+	ID           int    `json:"id"`
+	Role         string `json:"role"`
+	Text         string `json:"text"`
+	Streaming    bool   `json:"streaming,omitempty"`
+	SessionID    int    `json:"sessionId,omitempty"`
+	SessionTitle string `json:"sessionTitle,omitempty"`
 }
 
 // ChatSendResult 是 SendChatMessage 的结果。
@@ -31,11 +35,52 @@ type ChatSendResult struct {
 
 // ChatReadResult 是 ReadChat 的结果；SessionID 为 0 表示该机器人还没有普通会话。
 type ChatReadResult struct {
-	BotID     int               `json:"botId"`
-	BotName   string            `json:"botName"`
-	SessionID int               `json:"sessionId"`
-	Running   bool              `json:"running"`
-	Messages  []ChatMessageInfo `json:"messages"`
+	BotID        int               `json:"botId"`
+	BotName      string            `json:"botName"`
+	SessionID    int               `json:"sessionId"`
+	Running      bool              `json:"running"`
+	Messages     []ChatMessageInfo `json:"messages"`
+	SessionCount int               `json:"sessionCount,omitempty"`
+}
+
+// ChatResultInfo 是任一会话一轮结束后的结果推送（不按「当前会话」筛选）。
+// 文本沿用宠物展示的 4000 字符上限并保留 Markdown 换行；elapsedMs 为这一轮耗时。
+type ChatResultInfo struct {
+	BotID        int    `json:"botId"`
+	BotName      string `json:"botName"`
+	SessionID    int    `json:"sessionId"`
+	SessionTitle string `json:"sessionTitle,omitempty"`
+	TurnID       int    `json:"turnId"`
+	Status       string `json:"status"` // done / failed / stopped
+	Text         string `json:"text"`
+	ElapsedMs    int64  `json:"elapsedMs,omitempty"`
+}
+
+// SetChatResultHook 注册会话结果回调；每个会话的一轮结束都会调用（含失败与停止）。
+// 插件宿主用它在 UI 线程把结果实时推给宠物，不再只靠宠物轮询某一条会话。
+func (a *App) SetChatResultHook(fn func(ChatResultInfo)) {
+	if a == nil {
+		return
+	}
+	a.onChatResult = fn
+}
+
+func (a *App) notifyChatResult(botID, sessionID, turnID int, status, text string, elapsed time.Duration) {
+	hook := a.onChatResult
+	if hook == nil || botID <= 0 {
+		return
+	}
+	info := ChatResultInfo{
+		BotID: botID, SessionID: sessionID, TurnID: turnID, Status: status,
+		Text: clipMarkdown(text, chatReadTextLimit), ElapsedMs: elapsed.Milliseconds(),
+	}
+	if bot := a.BotByID(botID); bot != nil {
+		info.BotName = bot.Name
+	}
+	if s := a.SessionByID(sessionID); s != nil {
+		info.SessionTitle = s.Title
+	}
+	hook(info)
 }
 
 // SendChatMessage 以用户身份向指定机器人发送一条文本消息。
@@ -114,6 +159,7 @@ func (a *App) ReadChat(botID, sessionID, limit int) (ChatReadResult, error) {
 		return out, nil
 	}
 	out.SessionID = s.ID
+	out.SessionCount = 1
 	out.Running = s.Running()
 	start := len(s.Messages) - limit
 	if start < 0 {
@@ -127,6 +173,77 @@ func (a *App) ReadChat(botID, sessionID, limit int) (ChatReadResult, error) {
 		}
 		out.Messages = append(out.Messages, ChatMessageInfo{
 			ID: m.ID, Role: role, Text: clipMarkdown(m.Text, chatReadTextLimit), Streaming: m.Streaming,
+			SessionID: s.ID, SessionTitle: s.Title,
+		})
+	}
+	return out, nil
+}
+
+// ReadChatAll 返回指定机器人**所有会话**的最近消息（按消息时间合并，最多 limit 条）。
+//
+// 与 ReadChat(sessionID=0) 的「最近一条普通会话」不同：分页/轮询不能因为只盯
+// 当前会话而漏掉同机器人其它会话的回复。每条消息带 SessionID/SessionTitle，
+// 宠物可据此在合并列表里标明来源；SessionCount 为纳入汇总的会话数。
+// 不限定归档/任务会话——「所有会话」包括它们，调用方自行决定是否隐藏来源。
+func (a *App) ReadChatAll(botID, limit int) (ChatReadResult, error) {
+	if a == nil {
+		return ChatReadResult{}, fmt.Errorf("应用尚未初始化")
+	}
+	bot := a.BotByID(botID)
+	if bot == nil {
+		return ChatReadResult{}, fmt.Errorf("机器人不存在")
+	}
+	if limit <= 0 {
+		limit = 6
+	}
+	if limit > 20 {
+		limit = 20
+	}
+	type feedItem struct {
+		msg  *Message
+		sess *Session
+		at   time.Time
+	}
+	items := make([]feedItem, 0)
+	out := ChatReadResult{BotID: bot.ID, BotName: bot.Name}
+	for _, s := range a.Sessions {
+		if s == nil || s.BotID != botID {
+			continue
+		}
+		out.SessionCount++
+		if s.Running() {
+			out.Running = true
+		}
+		for _, m := range s.Messages {
+			if m == nil {
+				continue
+			}
+			at := m.At
+			if at.IsZero() {
+				at = s.Updated
+			}
+			items = append(items, feedItem{msg: m, sess: s, at: at})
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if !items[i].at.Equal(items[j].at) {
+			return items[i].at.Before(items[j].at)
+		}
+		// 同一时刻的消息（或都是零时间）按全局自增 id 兜底；ID 大的是后写入的。
+		return items[i].msg.ID < items[j].msg.ID
+	})
+	if len(items) > limit {
+		items = items[len(items)-limit:]
+	}
+	out.Messages = make([]ChatMessageInfo, 0, len(items))
+	for _, it := range items {
+		role := "user"
+		if it.msg.Role == RoleAssistant {
+			role = "assistant"
+		}
+		out.Messages = append(out.Messages, ChatMessageInfo{
+			ID: it.msg.ID, Role: role, Text: clipMarkdown(it.msg.Text, chatReadTextLimit),
+			Streaming: it.msg.Streaming, SessionID: it.sess.ID, SessionTitle: it.sess.Title,
 		})
 	}
 	return out, nil

@@ -3,6 +3,7 @@ package ui_test
 // 宠物伙伴插件：点击小宠展开面板 → 选择机器人 → 输入并发送 → 面板显示对话内容。
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -140,4 +141,67 @@ func TestPetBuddyClickChooseBotAndChat(t *testing.T) {
 	}
 	waitText(t, tt, "小宠")
 	waitNoText(t, tt, "选一个机器人")
+}
+
+// TestPetBuddyAllSessionsAndPushWhenClosed 守住「机器人下所有会话结果都推给宠物」：
+// 面板里同时出现多个会话的答复并标明来源；收起后没有轮询时，其它会话的一轮结束
+// 仍通过 host 的 chat.result 事件更新小宠气泡。
+func TestPetBuddyAllSessionsAndPushWhenClosed(t *testing.T) {
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小橘", State: app.BotRunning}}
+	a.Sessions[0].BotID = 1
+	a.Sessions[0].Title = "会话一"
+	a.Sessions[0].Messages = []*app.Message{
+		{ID: 101, Role: app.RoleAssistant, Text: "会话一结果", At: time.Now().Add(-2 * time.Minute)},
+	}
+	a.Sessions = append(a.Sessions, &app.Session{
+		ID: 2, BotID: 1, Title: "会话二", Updated: time.Now().Add(-time.Minute),
+		Messages: []*app.Message{{ID: 102, Role: app.RoleAssistant, Text: "会话二结果", At: time.Now().Add(-time.Minute)}},
+	})
+	h := todoHost(t, a)
+	h.Publish(a)
+	u := ui.New(a)
+	u.SetPlugins(h)
+	tt := mui.NewTester(u.Root, 1100, 820)
+	tt.Frame()
+	waitText(t, tt, "小宠")
+	if err := tt.Click("小宠"); err != nil {
+		t.Fatalf("点小宠失败: %v", err)
+	}
+	waitText(t, tt, "选一个机器人")
+	// 默认选中小橘：两条来自不同会话的答复应同时可见，来源标题由合并读取带回。
+	for _, want := range []string{"会话一结果", "会话二结果", "会话二"} {
+		waitText(t, tt, want)
+	}
+	shot(t, tt, "pet-buddy-all-sessions.png")
+	if err := tt.Click("收起"); err != nil {
+		t.Fatalf("点收起失败: %v", err)
+	}
+	waitNoText(t, tt, "选一个机器人")
+
+	// 面板已收起、轮询已停：只靠 chat.result 推送更新气泡。
+	s2 := a.SessionByID(2)
+	turn := 9001
+	s2.Messages = append(s2.Messages, &app.Message{
+		ID: turn, Role: app.RoleAssistant, Streaming: true, At: time.Now(),
+	})
+	s2.Updated = time.Now()
+	a.BotDelta(1, turn, "关着也收到的新结果")
+	a.BotTurnDone(1, turn, "关着也收到的新结果")
+	deadline := time.Now().Add(3 * time.Second)
+	found := false
+	for time.Now().Before(deadline) && !found {
+		tt.Advance(20 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+		for _, ai := range tt.AccessAll() {
+			if ai.Role == mui.RoleButton && strings.Contains(ai.Name, "关着也收到的新结果") {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("面板关着时其它会话的结果没有推送到小宠气泡: %v", tt.Texts())
+	}
 }

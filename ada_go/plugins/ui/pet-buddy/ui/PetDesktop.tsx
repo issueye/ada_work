@@ -32,7 +32,7 @@ export default {
       bots: [],
       selectedId: 0,
       selectedName: '',
-      sessionId: 0,
+      sessionCount: 0,
       messages: [],
       draft: '',
       speech: '我在桌面上陪你呀',
@@ -131,7 +131,7 @@ export default {
 
     function selectedHint() {
       if (!state.selectedId) return '在左侧选择机器人开始对话'
-      return '与完整 ada_chat 共用同一个会话'
+      return '查看该机器人所有会话的最近消息'
     }
 
     function botLabel(b) {
@@ -179,6 +179,12 @@ export default {
       return (state.selectedName || '机器人') + streaming
     }
 
+    function messageOrigin(m) {
+      const title = String(m.sessionTitle || '').trim()
+      if (title === '' || state.sessionCount <= 1) return ''
+      return title
+    }
+
     function msgText(m) {
       const t = String(m.text || '').trim()
       if (t !== '') return clipText(t, 800)
@@ -220,12 +226,12 @@ export default {
       try {
         const r = ctx.api.call('host', 'chat.read', {
           botId: state.selectedId,
-          sessionId: state.sessionId,
+          allSessions: true,
           limit: 20,
         })
         if (r) {
-          if (r.sessionId) state.sessionId = r.sessionId
           state.messages = Array.isArray(r.messages) ? r.messages : []
+          state.sessionCount = Number(r.sessionCount) || 0
           applySpeech()
         }
         if (state.open) state.error = ''
@@ -238,7 +244,7 @@ export default {
       if (!b) return
       state.selectedId = b.id
       state.selectedName = b.name || ('机器人 ' + String(b.id))
-      state.sessionId = 0
+      state.sessionCount = 0
       state.messages = []
       state.error = ''
       state.speech = '想和「' + state.selectedName + '」聊点什么？'
@@ -268,7 +274,7 @@ export default {
       } else {
         state.selectedId = 0
         state.selectedName = ''
-        state.sessionId = 0
+        state.sessionCount = 0
         state.messages = []
       }
     }
@@ -348,7 +354,6 @@ export default {
         })
         state.draft = ''
         state.error = ''
-        if (r && r.sessionId) state.sessionId = r.sessionId
         state.speech = r && r.queued
           ? '它正忙，我先把话排上队～'
           : '收到！等「' + state.selectedName + '」回你…'
@@ -374,6 +379,14 @@ export default {
 
     ctx.on('open', onShow)
     ctx.on('window.close', onHide)
+    // 任一会话的一轮结束都由宿主推 chat.result：收起态也能换气泡，开着就立刻刷新。
+    ctx.on('chat.result', function (ev) {
+      if (!ev || !ev.botId) return
+      if (state.selectedId !== 0 && state.selectedId !== ev.botId) return
+      const t = String(ev.text || '').trim()
+      if (t !== '') state.speech = clipText(plainSpeech(t), 40)
+      if (state.open) refreshChat()
+    })
     ctx.on('pet.style', function (p) {
       applyStyle(p && p.style)
     })
@@ -389,7 +402,7 @@ export default {
       petCardBg, petCardBorder, petCardText, petIconColor,
       petCardLabel, botRowLabel, petMenuLabel, collapsedLabel,
       isPicked, botRowBg, botRowColor, botLabel, stateLabel,
-      selectedStateLabel, selectedHint, msgBg, roleLabel, msgText, msgSource, send,
+      selectedStateLabel, selectedHint, msgBg, roleLabel, messageOrigin, msgText, msgSource, send,
     }
   },
 }
@@ -493,7 +506,12 @@ export const template = (
             <Column padding="10,12" gap="8">
               <Column a-for="m in state.messages" a-key={m.id} gap="3" padding="8,10" radius="10"
                       border="1" a-bind:border-color={theme.border} a-bind:background={msgBg(m.role)}>
-                <Text font-size="11" a-bind:color={theme.tertiary}>{roleLabel(m)}</Text>
+                <Row gap="6" align="center">
+                  <Text font-size="11" a-bind:color={theme.tertiary}>{roleLabel(m)}</Text>
+                  <Spacer />
+                  <Text a-if={messageOrigin(m) !== ''} font-size="11" single-line max-width="240"
+                        a-bind:color={theme.tertiary}>{messageOrigin(m)}</Text>
+                </Row>
                 <Markdown text={msgSource(m)} font-size="13" />
               </Column>
               <Column a-if={state.messages.length === 0 && state.selectedId > 0} gap="4" padding="18,8" align="center">
@@ -511,7 +529,7 @@ export const template = (
               <PrimaryButton a-on:click={send}>发送</PrimaryButton>
             </Row>
             <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>{state.error}</Text>
-            <Text font-size="11" a-bind:color={theme.tertiary}>精简对话 · 与完整 ada_chat 共用同一个会话</Text>
+            <Text font-size="11" a-bind:color={theme.tertiary}>精简对话 · 覆盖该机器人所有会话的最近消息</Text>
           </Column>
         </Column>
       </Row>

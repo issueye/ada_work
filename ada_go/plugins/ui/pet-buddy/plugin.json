@@ -1,7 +1,7 @@
 {
   "id": "pet-buddy",
   "name": "宠物伙伴",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "kind": "ui",
   "inject": {},
   "caps": [
@@ -38,6 +38,6 @@
       "host.pet.get",
       "host.pet.set"
     ],
-    "digest": "sha256:ffd3610db1045c50d17de1828512f748fdebf963d4031ebd0d61c223346ec281"
+    "digest": "sha256:9ae5e521611fdfcf4520383a69fdfa63222c8f9e8600d42d12feeab6da7899b3"
   }
 }

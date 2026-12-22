@@ -320,6 +320,11 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 	h.term = newTerminalManager(func(ev TerminalEvent) {
 		_ = aa.EmitTo(terminalPluginID, terminalEvent, ev)
 	})
+	// 任一会话的一轮结束（成功/失败/停止）都推给宠物，不只推它正在读的那条会话。
+	// 推送走插件事件而非轮询：宠物面板关闭时也能更新气泡的最近回复。
+	a.SetChatResultHook(func(info app.ChatResultInfo) {
+		_ = aa.EmitTo(PetPluginID, "chat.result", info)
+	})
 	// UI 插件订阅的实时通知：只发订阅 id 与队列深度，正文由插件 poll 取走，
 	// 插件没装载/已卸载时 EmitTo 会报错，消息仍留在队列里等下次订阅。
 	a.SetBusUIHook(func(pluginID, subID string, queue int) {

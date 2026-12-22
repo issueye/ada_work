@@ -124,6 +124,9 @@ func (a *App) publishTurnEnd(botID, sessionID, turnID int, status, text string, 
 		"status":    status,
 		"elapsedMs": strconv.FormatInt(elapsed.Milliseconds(), 10),
 	})
+	// 总线事件面向订阅者/agent；onChatResult 是宠物专用的实时推送入口，
+	// 带完整（4000 字符上限）文本与会话标题，直接由插件宿主转发。
+	a.notifyChatResult(botID, sessionID, turnID, status, text, elapsed)
 }
 
 func (a *App) publishScheduleFire(botID, sessionID int, scheduleID, cron, title string) {

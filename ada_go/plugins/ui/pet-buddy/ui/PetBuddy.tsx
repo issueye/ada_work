@@ -31,7 +31,7 @@ export default {
       bots: [],
       selectedId: 0,
       selectedName: '',
-      sessionId: 0,
+      sessionCount: 0,
       messages: [],
       draft: '',
       speech: '你好呀，点我聊聊天吧',
@@ -157,6 +157,12 @@ export default {
       return (state.selectedName || '机器人') + streaming
     }
 
+    function messageOrigin(m) {
+      const title = String(m.sessionTitle || '').trim()
+      if (title === '' || state.sessionCount <= 1) return ''
+      return title
+    }
+
     function msgText(m) {
       const t = String(m.text || '').trim()
       if (t !== '') return clipText(t, 180)
@@ -200,12 +206,12 @@ export default {
       try {
         const r = ctx.api.call('host', 'chat.read', {
           botId: state.selectedId,
-          sessionId: state.sessionId,
+          allSessions: true,
           limit: 6,
         })
         if (r) {
-          if (r.sessionId) state.sessionId = r.sessionId
           state.messages = Array.isArray(r.messages) ? r.messages : []
+          state.sessionCount = Number(r.sessionCount) || 0
           applySpeech()
         }
         if (state.open) state.error = ''
@@ -218,7 +224,7 @@ export default {
       if (!b) return
       state.selectedId = b.id
       state.selectedName = b.name || ('机器人 ' + String(b.id))
-      state.sessionId = 0
+      state.sessionCount = 0
       state.messages = []
       state.error = ''
       state.speech = '想和「' + state.selectedName + '」聊点什么？'
@@ -249,7 +255,7 @@ export default {
       } else {
         state.selectedId = 0
         state.selectedName = ''
-        state.sessionId = 0
+        state.sessionCount = 0
         state.messages = []
       }
     }
@@ -314,7 +320,6 @@ export default {
         })
         state.draft = ''
         state.error = ''
-        if (r && r.sessionId) state.sessionId = r.sessionId
         state.speech = r && r.queued
           ? '它正忙，我先把话排上队～'
           : '收到！等「' + state.selectedName + '」回你…'
@@ -327,6 +332,15 @@ export default {
 
     ctx.on('session', function () {
       if (state.open) refreshBots()
+    })
+    // 任一会话的一轮结束都由宿主推 chat.result：面板关着也能换气泡，开着就立刻刷新。
+    ctx.on('chat.result', function (ev) {
+      if (!ev || !ev.botId) return
+      // 已选定机器人时只跟随它；还没选过时接受任意机器人的最新结果。
+      if (state.selectedId !== 0 && state.selectedId !== ev.botId) return
+      const t = String(ev.text || '').trim()
+      if (t !== '') state.speech = clipText(plainSpeech(t), 26)
+      if (state.open) refreshChat()
     })
     // 另一个宠物组件切换形象后，宿主广播 pet.style 同步当前组件。
     ctx.on('pet.style', function (p) {
@@ -342,7 +356,7 @@ export default {
     return {
       state, theme, pets, toggle, choosePet, petCardBg, petCardBorder, petCardText, petIconColor,
       chooseBot, isPicked, botRowBg, botRowColor, botRowBorder,
-      petCardLabel, botRowLabel, collapsedLabel,
+      petCardLabel, botRowLabel, collapsedLabel, messageOrigin,
       stateLabel, botLabel, msgBg, roleLabel, msgText, msgSource, send,
     }
   },
@@ -409,7 +423,12 @@ export const template = (
           <Column gap="6">
             <Column a-for="m in state.messages" a-key={m.id} gap="2" padding="6,8" radius="8"
                     a-bind:background={msgBg(m.role)}>
-              <Text font-size="11" a-bind:color={theme.tertiary}>{roleLabel(m)}</Text>
+              <Row gap="6" align="center">
+                <Text font-size="11" a-bind:color={theme.tertiary}>{roleLabel(m)}</Text>
+                <Spacer />
+                <Text a-if={messageOrigin(m) !== ''} font-size="11" single-line max-width="120"
+                      a-bind:color={theme.tertiary}>{messageOrigin(m)}</Text>
+              </Row>
               <Markdown text={msgSource(m)} font-size="13" />
             </Column>
           </Column>

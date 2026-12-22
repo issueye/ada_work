@@ -35,18 +35,19 @@
   小宠气泡显示「想和「X」聊点什么？」，没有机器人时提示先在侧栏添加。
 - 发送：`host.chat.send`，只发文本、发到该机器人最近一条普通会话（没有则新建），
   不切换当前打开的会话；机器人正在生成时消息进入待发送队列，气泡提示已排队。
-- 读取：面板打开期间每 700ms 调 `host.chat.read`，桌面宠物对话窗取最近 20 条；消息区 Scroll 用 `scroll-key="pet-chat-messages" follow-end`，首次与新消息时自动滚到最新，用户手动上滚后不强行拉底。关闭面板或组件卸载即停止轮询。
+- 读取：面板打开期间每 700ms 调 `host.chat.read` 并传 `allSessions:true`：**该机器人所有会话**的最近消息按时间合并（主窗 6 条 / 桌面 20 条），不因只盯一个会话漏掉其它会话的回复。每条消息带 `sessionId` / `sessionTitle`，当合并了多个会话时消息头会显示来源会话标题。消息区 Scroll 用 `scroll-key="pet-chat-messages" follow-end`，首次与新消息时自动滚到最新，用户手动上滚后不强行拉底。关闭面板或组件卸载即停止轮询。
   气泡只显示最后一条助手消息的前 26 字，等待回复时保留「等它回你…」提示。
+- 推送：任一会话一轮结束（成功 `done` / 失败 `failed` / 停止 `stopped`）时，宿主经 `App.SetChatResultHook` 收到结果，并以 `chat.result` 插件事件推给 `pet-buddy`（`{botId, botName, sessionId, sessionTitle, turnId, status, text, elapsedMs}`）。两只宠物都监听此事件：当前选中的机器人匹配时立刻换气泡；面板开着才 `refreshChat()`，**关着/轮询停止时也能收到气泡更新**。`App.ReadChatAll` 只做聚合兜底，推送不再依赖它轮询到某一条会话。
 - 可访问性 / 可读性：主窗口小宠气泡、6 个形象卡与机器人行，以及桌面气泡、形象下拉锚点与选项、机器人行都带 `role="button"` + `focusable` + 读屏 `label`（含当前形象的「当前形象」、当前机器人的「已选中」状态）；Tab 可聚焦，Enter/Space 走同一个 `a-on:click`。桌面头像仍是拖动热区（不改造成按钮免得抢走拖动）。选中状态用 `a-bind:selected` → `AccessSelected` 暴露，不改变自绘配色；两处消息区都用 `scroll-key + follow-end`；机器人列表 max-height 从 80 调到 132，避免两行机器人只露半行。正文 Markdown 13px、角色标签与辅助文字 11px（原来 10px）。
 - 不在本插件内：图片、工具过程、切换会话/机器人、跨机器人转发、非文本内容展示；
   这些仍由宿主对话页与原有插件承担。
 
-## 宿主服务（`ada_chat/internal/plugins/chat.go` → `App.SendChatMessage/ReadChat`）
+## 宿主服务（`ada_chat/internal/plugins/chat.go` → `App.SendChatMessage/ReadChat/ReadChatAll`）
 
 | 能力 | 入参 | 出参 |
 |---|---|---|
 | `host.chat.send` | `{botId, text}` | `{botId, botName, sessionId, queued}` |
-| `host.chat.read` | `{botId, sessionId?, limit?}` | `{botId, botName, sessionId, running, messages:[{id, role, text, streaming}]}` |
+| `host.chat.read` | `{botId, sessionId?, limit?, allSessions?}` | `{botId, botName, sessionId, running, sessionCount?, messages:[{id, role, text, streaming, sessionId?, sessionTitle?}]}` |
 | `host.window.showMain` | 无 | `bool`（请求桌面入口还原主窗口） |
 | `host.window.setPetPanel` | `{open}` | `bool`（切换桌面宠物窗口收起/展开尺寸） |
 | `host.pet.get` | 无 | 当前形象 id（默认 `cat`） |
@@ -54,8 +55,11 @@
 
 - 发送前校验机器人存在、文本非空且不超过 `MaxBotMessageRunes`（64 KiB）；发送沿用
   `sendText`（写用户消息、必要时代为启动机器人、记录历史 preamble、追加助手占位）。
-- 读取会跳过归档会话与任务会话；指定会话不属于该机器人时报「对话不存在」；
-  单条正文裁剪到 4000 字（保留新行供 Markdown 渲染），`limit` 默认 6、上限 20。
+- 默认 `ReadChat(botID,sessionID,limit)` 语义不变：`sessionID=0` 取最近更新的普通会话（跳过归档/任务）；
+  指定会话不属于该机器人时报「对话不存在」；单条正文裁剪到 4000 字（保留新行）。
+- `allSessions:true` / `App.ReadChatAll(botID, limit)` 把该机器人**所有会话**（含归档、任务会话）
+  的消息按 `At` 合并，同一时刻按全局消息 ID 兜底，取最近 limit 条；`sessionCount` 是汇总会话数，
+  消息带上 `sessionId/sessionTitle`。`limit` 默认 6、上限 20。
 - 两个服务都经 `Host.onUI` 投递到 UI 线程，插件只拿到只读快照。
 
 ## 验证
@@ -63,9 +67,11 @@
 ```sh
 cd ada_chat
 go test ./internal/app -run 'TestSendChatMessage|TestReadChat' -count=1
+go test ./internal/app -run 'TestReadChatAllMergesEverySession|TestChatResultHookPushesResultsFromAllSessions' -count=1
 go test ./internal/plugins -run TestHostChatServices -count=1
-go test ./internal/ui -run TestPetBuddyClickChooseBotAndChat -count=1
-go test ./internal/ui -run TestDesktopPetWindowView -count=1
+go test ./internal/plugins -run TestHostChatReadAllSessions -count=1
+go test ./internal/ui -run 'TestPetBuddy(ClickChooseBotAndChat|AllSessionsAndPushWhenClosed)' -count=1
+go test ./internal/ui -run 'TestDesktopPet(WindowView|AllSessionsAndPushWhenClosed)' -count=1
 go test ./internal/plugins -run 'TestHostChatServices|TestHostWindowServices|TestHostPetServices' -count=1
 go test ./internal/app -run TestPetStyleDefaultsAndPersistence -count=1
 cd ../ada_t; go test ./backend/mygoui -run TestIconByName -count=1
@@ -84,3 +90,20 @@ cd ../ada_t; go test ./backend/mygoui -run TestIconByName -count=1
   都补了可聚焦按钮语义；桌面形象 Popover 的锚点也暴露展开态。
 - **布局与文案**：主窗机器人列表不再裁到两行只露一半；桌面角色标签、辅助文字 10→11px、消息
   Markdown 12→13px；主窗消息区加 `scroll-key + follow-end`；默认问候从猫叫改为槽位化的「你好呀」「我在桌面上陪你呀」，换狗后不会仍说「喵」。
+
+## 所有会话结果推送到宠物（2026-12-22）
+
+- 原因：宠物原先把 `host.chat.read` 的 `sessionId` 固定在第一次读到的会话上，`sessionId=0` 时
+  也只看「最近更新的一个普通会话」；同一机器人的其它会话回复不会进入宠物。
+- 读取改走 `allSessions:true` → `App.ReadChatAll`（`ChatMessageInfo` 增加 `sessionId` /
+  `sessionTitle`，结果增加 `sessionCount`）。主窗 6 条、桌面 20 条是「所有会话的最近消息」窗口，
+  多会话时消息头显示来源标题；`ReadChat` 旧语义与 `LatestNormalSession` 测试保持不变。
+- 推送：`publishTurnEnd` 在 `BotTurnDone/BotTurnFailed/stopTurn` 后调用
+  `App.notifyChatResult` → `onChatResult` hook（`plugins.New` 注册）→
+  `EmitTo("pet-buddy","chat.result",ChatResultInfo)`。`ChatResultInfo` 含
+  `botId/botName/sessionId/sessionTitle/turnId/status/text/elapsedMs`，`text` 保留 Markdown
+  换行并按 4000 字上限裁剪。主窗和桌面窗监听事件：匹配当前选中机器人时更新 `speech`；面板
+  打开则 `refreshChat()`（默认已聚合所有会话），关闭/停止轮询也仍能靠推送更新气泡。
+- 覆盖测试：`TestReadChatAllMergesEverySession`（多会话/归档/任务/其它机器人隔离/来源字段）、
+  `TestChatResultHookPushesResultsFromAllSessions`（done+failed+幂等）、`TestHostChatReadAllSessions`、
+  主窗/桌面窗的 `...AllSessionsAndPushWhenClosed` UI 用例（关着且无轮询时只靠 chat.result 更新气泡）。
