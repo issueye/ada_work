@@ -1,6 +1,6 @@
 // 桌面宠物：主窗口最小化后，由宿主画进独立透明置顶窗口（window.pet 槽位）。
 // 收起态是一只宠物头像 + 最近一句对话气泡；点击后展开精简面板，可切换形象、
-// 选择机器人、输入内容并查看最近 6 条对话，也可点「主窗」还原 A哒 主窗口。
+// 选择机器人、输入内容并查看最近 20 条对话，也可点「主窗」还原 A哒 主窗口。
 //
 // 边界：组件只持有面板开关、草稿与最近消息快照；发送/读取走 host.chat.*，
 // 形象读写走 host.pet.*，窗口缩放与还原主窗走 host.window.*；窗口显示时宿主
@@ -96,7 +96,7 @@ export default {
     }
 
     function petCardText(id) {
-      if (state.petStyle === id) return theme.accentText || theme.fg || ''
+      if (state.petStyle === id) return theme.accent || theme.fg || ''
       return theme.fg || ''
     }
 
@@ -109,6 +109,23 @@ export default {
       if (s === 2) return '运行中'
       if (s === 1) return '启动中'
       return '未启动'
+    }
+
+    function selectedBot() {
+      for (let i = 0; i < state.bots.length; i++) {
+        if (state.bots[i].id === state.selectedId) return state.bots[i]
+      }
+      return null
+    }
+
+    function selectedStateLabel() {
+      const b = selectedBot()
+      return b ? stateLabel(b.state) : ''
+    }
+
+    function selectedHint() {
+      if (!state.selectedId) return '在左侧选择机器人开始对话'
+      return '与完整 ada_chat 共用同一个会话'
     }
 
     function botLabel(b) {
@@ -125,7 +142,7 @@ export default {
     }
 
     function botRowColor(id) {
-      if (isPicked(id)) return theme.accentText || theme.fg || ''
+      if (isPicked(id)) return theme.accent || theme.fg || ''
       return theme.fg || ''
     }
 
@@ -142,7 +159,7 @@ export default {
 
     function msgText(m) {
       const t = String(m.text || '').trim()
-      if (t !== '') return clipText(t, 180)
+      if (t !== '') return clipText(t, 800)
       if (m.streaming) return '…'
       return '（无内容）'
     }
@@ -161,7 +178,7 @@ export default {
         const r = ctx.api.call('host', 'chat.read', {
           botId: state.selectedId,
           sessionId: state.sessionId,
-          limit: 6,
+          limit: 20,
         })
         if (r) {
           if (r.sessionId) state.sessionId = r.sessionId
@@ -328,7 +345,7 @@ export default {
       state, theme, pets, openPanel, closePanel, restoreMain, chooseBot, choosePet,
       petCardBg, petCardBorder, petCardText, petIconColor,
       isPicked, botRowBg, botRowColor, botLabel, stateLabel,
-      msgBg, roleLabel, msgText, send,
+      selectedStateLabel, selectedHint, msgBg, roleLabel, msgText, send,
     }
   },
 }
@@ -356,10 +373,10 @@ export const template = (
         <Text font-size="11" a-bind:color={theme.accent}>点我和机器人聊天</Text>
       </Column>
     </Row>
-    <Column a-if={state.open} width="348" max-width="100%" gap="8" padding="12" radius="14"
+    <Column a-if={state.open} width="636" height="456" gap="0" padding="0" radius="14"
             border="1" a-bind:border-color={theme.border} a-bind:background={theme.elevated}
             shadow="2" shadow-y="1" shadow2="32" shadow2-y="12">
-      <Row gap="8" align="center">
+      <Row gap="10" align="center" padding="12,14,10,14">
         <Row width="30" height="30" radius="10" align="center" justify="center"
              a-bind:background={theme.accentBg}>
           <Image a-bind:src={state.petArt} width="24" height="24" fit="contain" />
@@ -375,45 +392,71 @@ export const template = (
         <Button a-on:click={closePanel}>收起</Button>
       </Row>
       <Divider a-bind:color={theme.border} />
-      <Text font-size="11" a-bind:color={theme.tertiary}>选择形象</Text>
-      <Row gap="3" align="center">
-        <Column a-for="p in pets" a-key={p.id} a-on:click={choosePet(p)} gap="2" align="center"
-                padding="4,4" radius="8" border="1" cursor="pointer"
-                a-bind:border-color={petCardBorder(p.id)} a-bind:background={petCardBg(p.id)}>
-          <Image a-bind:src={p.art} width="24" height="24" fit="contain" />
-          <Text font-size="11" a-bind:color={petCardText(p.id)}>{p.name}</Text>
-        </Column>
-      </Row>
-      <Text font-size="11" a-bind:color={theme.tertiary}>选一个机器人</Text>
-      <Text a-if={state.loaded && state.bots.length === 0} font-size="12" a-bind:color={theme.tertiary}>还没有机器人，先回到主窗添加一个吧。</Text>
-      <Scroll a-if={state.bots.length > 0} max-height="72">
-        <Column gap="4">
-          <Row a-for="b in state.bots" a-key={b.id} a-on:click={chooseBot(b)} gap="6" align="center"
-               padding="5,8" radius="8" cursor="pointer" a-bind:background={botRowBg(b.id)}>
-            <Text font-size="12" font-weight="600" single-line grow basis="0" min-width="0"
-                  a-bind:color={botRowColor(b.id)}>{botLabel(b)}</Text>
-            <Text font-size="11" a-bind:color={theme.tertiary}>{stateLabel(b.state)}</Text>
-          </Row>
-        </Column>
-      </Scroll>
-      <Divider a-bind:color={theme.border} />
-      <Column a-if={state.messages.length > 0} gap="4">
-        <Scroll max-height="120">
-          <Column gap="6">
-            <Column a-for="m in state.messages" a-key={m.id} gap="2" padding="6,8" radius="8"
-                    a-bind:background={msgBg(m.role)}>
-              <Text font-size="11" a-bind:color={theme.tertiary}>{roleLabel(m)}</Text>
-              <Text font-size="12" line-height="1.45" a-bind:color={theme.fg}>{msgText(m)}</Text>
-            </Column>
+      <Row grow basis="0" min-height="0" gap="0" align="stretch">
+        <Column width="194" min-height="0" gap="8" padding="10,12,10,12" a-bind:background={theme.bg}>
+          <Text font-size="11" font-weight="600" a-bind:color={theme.tertiary}>选择形象</Text>
+          <Column gap="2">
+            <Row a-for="p in pets" a-key={p.id} a-on:click={choosePet(p)} gap="6" align="center"
+                 padding="3,5" radius="8" border="1" cursor="pointer"
+                 a-bind:border-color={petCardBorder(p.id)} a-bind:background={petCardBg(p.id)}>
+              <Image a-bind:src={p.art} width="22" height="22" fit="contain" />
+              <Text font-size="11" a-bind:color={petCardText(p.id)}>{p.name}</Text>
+            </Row>
           </Column>
-        </Scroll>
-      </Column>
-      <Text a-if={state.messages.length === 0 && state.selectedId > 0} font-size="12" a-bind:color={theme.tertiary}>还没有对话，和「{state.selectedName}」打个招呼吧～</Text>
-      <Row gap="6" align="center">
-        <TextInput a-model={state.draft} placeholder="对小宠说点什么…" grow a-on:submit={send} />
-        <PrimaryButton a-on:click={send}>发送</PrimaryButton>
+          <Divider a-bind:color={theme.border} />
+          <Text font-size="11" font-weight="600" a-bind:color={theme.tertiary}>选一个机器人</Text>
+          <Scroll grow min-height="0">
+            <Column gap="4">
+              <Row a-for="b in state.bots" a-key={b.id} a-on:click={chooseBot(b)} gap="6" align="center"
+                   padding="6,8" radius="8" cursor="pointer" border="1"
+                   a-bind:border-color={isPicked(b.id) ? theme.accent : theme.border}
+                   a-bind:background={botRowBg(b.id)}>
+                <Column gap="2" grow basis="0" min-width="0">
+                  <Text font-size="12" font-weight="600" single-line
+                        a-bind:color={botRowColor(b.id)}>{botLabel(b)}</Text>
+                  <Text font-size="10" a-bind:color={theme.tertiary}>{stateLabel(b.state)}</Text>
+                </Column>
+              </Row>
+              <Text a-if={state.loaded && state.bots.length === 0} font-size="11"
+                    a-bind:color={theme.tertiary} padding="4">还没有机器人，先回到主窗添加。</Text>
+            </Column>
+          </Scroll>
+        </Column>
+        <Column grow basis="0" min-width="0" min-height="0" gap="0">
+          <Row gap="8" align="center" padding="9,12,8,12">
+            <Column gap="1" grow basis="0" min-width="0">
+              <Text font-size="14" font-weight="600" single-line a-bind:color={theme.fg}>{state.selectedName || '未选择机器人'}</Text>
+              <Text font-size="11" single-line a-bind:color={theme.tertiary}>{selectedHint()}</Text>
+            </Column>
+            <Text a-if={state.selectedId > 0} font-size="11" a-bind:color={theme.accent}>{selectedStateLabel()}</Text>
+          </Row>
+          <Divider a-bind:color={theme.border} />
+          <Scroll grow min-height="0">
+            <Column padding="10,12" gap="8">
+              <Column a-for="m in state.messages" a-key={m.id} gap="3" padding="8,10" radius="10"
+                      border="1" a-bind:border-color={theme.border} a-bind:background={msgBg(m.role)}>
+                <Text font-size="10" a-bind:color={theme.tertiary}>{roleLabel(m)}</Text>
+                <Text font-size="12" line-height="1.5" a-bind:color={theme.fg}>{msgText(m)}</Text>
+              </Column>
+              <Column a-if={state.messages.length === 0 && state.selectedId > 0} gap="4" padding="18,8" align="center">
+                <Text font-size="12" a-bind:color={theme.tertiary}>还没有对话</Text>
+                <Text font-size="12" a-bind:color={theme.tertiary}>和「{state.selectedName}」打个招呼吧～</Text>
+              </Column>
+              <Text a-if={state.messages.length === 0 && state.selectedId === 0} font-size="12"
+                    a-bind:color={theme.tertiary} padding="18,8">在左侧选择一个机器人开始对话。</Text>
+            </Column>
+          </Scroll>
+          <Divider a-bind:color={theme.border} />
+          <Column gap="5" padding="10,12,10,12">
+            <Row gap="6" align="center">
+              <TextInput a-model={state.draft} placeholder="对小宠说点什么…" grow a-on:submit={send} />
+              <PrimaryButton a-on:click={send}>发送</PrimaryButton>
+            </Row>
+            <Text a-if={state.error !== ''} font-size="11" a-bind:color={theme.errorText || '#B93B12'}>{state.error}</Text>
+            <Text font-size="10" a-bind:color={theme.tertiary}>精简对话 · 与完整 ada_chat 共用同一个会话</Text>
+          </Column>
+        </Column>
       </Row>
-      <Text a-if={state.error !== ''} font-size="11" a-bind:color={theme.errorText || '#B93B12'}>{state.error}</Text>
     </Column>
   </Column>
 )

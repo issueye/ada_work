@@ -15,8 +15,8 @@ import (
 const (
 	PetWindowCollapsedWidth  = 352
 	PetWindowCollapsedHeight = 156
-	PetWindowExpandedWidth   = 372
-	PetWindowExpandedHeight  = 450
+	PetWindowExpandedWidth   = 660
+	PetWindowExpandedHeight  = 480
 )
 
 // NewDesktopPetWindow 创建只画 window.pet 槽位组件的独立视图：透明背景、

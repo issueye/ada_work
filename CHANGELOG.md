@@ -7,6 +7,11 @@
 
 ## 未发布
 
+### 优化：桌面宠物对话窗改成精简版 ada_chat 双栏布局
+
+- 展开窗口由 `372×380` 增为 `660×480`：左侧是宠物形象选择 + 机器人列表（选中行用强调色描边），右侧是主对话区（当前机器人名称与状态、最近 20 条消息、输入框与发送按钮）；保留「主窗」「收起」与原有轮询/发送服务。
+- 修正选中项文字对比度（`accentBg` 上使用 `theme.accent`），桌面宠物由 `PetDesktop.tsx` 更新并重新编译插件摘要。
+
 ### 新增：插件列表可按槽位停用桌面插件
 
 - `Prefs.DisabledPluginSlots` 持久化 `{pluginId, slot}`；`App.PluginSlotEnabled` / `SetPluginSlotEnabled` 与整个 `DisabledPlugins` 独立：只隐藏某个槽位贡献，不卸载插件，也不影响该插件的其它槽位或机器人侧工具装配。
