@@ -72,8 +72,8 @@ func toolParamLine(call *app.ToolCall) string {
 	if call == nil || strings.TrimSpace(call.Args) == "" {
 		return ""
 	}
-	var args map[string]any
-	if err := json.Unmarshal([]byte(call.Args), &args); err != nil {
+	args := parseToolArgs(call.Args)
+	if args == nil {
 		return ""
 	}
 	// title 是给模型用的卡片标题（新调用必传），不是要执行的命令；只对声明了该参数的
@@ -145,6 +145,7 @@ func ToolParamLineForTest(call *app.ToolCall) string { return toolParamLine(call
 // 工具是「过程」:默认只留一行低对比度的标题,不套外框、不用卡片底色;展开后的参数/结果
 // 也走无边框样式,避免每次调用都在对话里砸出一个方块。
 func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *app.ToolCall, readOnly bool) {
+	change, hasChange := toolChangeFor(call)
 	p := mui.CollapsibleBase(c.Key(toolKey(call)), &call.Open)
 	tr := p.Trigger.Label(call.Name).Row().FillWidth().AlignSelf(mui.Stretch).Padding(spaceXS, processPadX).Gap(processGap).
 		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
@@ -162,6 +163,12 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 			mui.Text(c, param).FontSize(fontCaption).TextColor(tk.TextTertiary).AlignSelf(mui.Center).
 				SingleLine().Grow(1).Shrink(1).Basis(0).MinWidth(0)
 		}
+		if hasChange {
+			if stat := change.statText(); stat != "" {
+				mui.Text(c, stat).FontSize(fontCaption).TextColor(tk.TextTertiary).
+					AlignSelf(mui.Center).Shrink(0)
+			}
+		}
 		// 不再留 Spacer:参数占满剩余宽度,状态与耗时自然落到行尾;
 		// 两者都 Grow 时会把空档对半分,长参数反而更早被截断。
 		toolStatus(c, tk, call)
@@ -177,12 +184,16 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 			// 内容限高并在内部滚动:工具结果可能是整页 HTML,不能让卡片顶穿整条对话。
 			mui.Scroll(c).MaxHeight(320).MaxWidthPercent(100).Children(func() {
 				mui.Column(c).Padding(spaceLG, space10, space10, space10).Gap(spaceMD).Children(func() {
-					mui.Text(c, "参数").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary)
-					// 参数可能是很长的单行 JSON:用可折行的代码块,避免只看到前半截。
-					code.Highlighter(c, call.Args, code.HighlighterProps{
-						Language: "json", Variant: code.Borderless, HideLanguage: true,
-						Wrap: true, FontSize: 12,
-					})
+					if hasChange {
+						toolChangeView(c, tk, change)
+					} else {
+						mui.Text(c, "参数").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary)
+						// 参数先做 BOM/换行清洗与缩进；很长的单行 JSON 用可折行代码块。
+						code.Highlighter(c, prettyToolArgs(call.Args), code.HighlighterProps{
+							Language: "json", Variant: code.Borderless, HideLanguage: true,
+							Wrap: true, FontSize: 12,
+						})
+					}
 					if !readOnly {
 						if d, ok := parseSubagentDetails(call.Details); ok {
 							label := "查看子会话"
@@ -210,11 +221,12 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 						mui.Column(c).FillWidth().Gap(spaceSM).Padding(space10, spaceXL).Radius(design.RadiusCard).
 							Background(tk.ErrorBg).Border(1, tk.ErrorBorder).Children(func() {
 							components.Text(c, "工具没有跑完").FontSize(fontCaption).FontWeight(600).TextColor(tk.Error)
-							components.Text(c, call.Result).FontSize(fontCaption).LineHeight(1.55).TextColor(tk.Error)
+							failedText, _ := normalizeToolText(call.Result)
+							components.Text(c, strings.TrimSpace(failedText)).FontSize(fontCaption).LineHeight(1.55).TextColor(tk.Error)
 						})
 						return
 					}
-					markdownView(c, call.Result, markdown.MarkdownProps{Variant: markdown.Chat, FontSize: 12})
+					toolResultView(c, tk, call.Result)
 				})
 			})
 		})
@@ -246,4 +258,149 @@ func toolTook(call *app.ToolCall) string {
 		return strconv.Itoa(int(call.Took/time.Millisecond)) + "ms"
 	}
 	return strconv.FormatFloat(call.Took.Seconds(), 'f', 1, 64) + "s"
+}
+
+// toolChangeView 画 write_file / edit_file 的变更预览：一行汇总 + 可选 BOM/
+// 换行提示 + 带红绿语义底色的逐行 diff。不再把整份 content 当 JSON 转义串展示。
+func toolChangeView(c *mui.Context, tk *theme.Tokens, change toolChangeInfo) {
+	label := "变更"
+	if change.Write {
+		label = "文件内容"
+	}
+	mui.Row(c).FillWidth().AlignItems(mui.Center).Gap(spaceSM).Children(func() {
+		mui.Text(c, label).FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary)
+		if change.All {
+			mui.Text(c, "全部替换").FontSize(fontCaption).TextColor(tk.TextTertiary)
+		}
+		if change.Path != "" {
+			mui.Text(c, change.Path).FontSize(fontCaption).TextColor(tk.TextTertiary).
+				SingleLine().Grow(1).Shrink(1).Basis(0).MinWidth(0)
+		}
+		if change.Added > 0 {
+			mui.Text(c, "+"+strconv.Itoa(change.Added)).FontSize(fontCaption).TextColor(tk.SuccessText).Shrink(0)
+		}
+		if change.Removed > 0 {
+			mui.Text(c, "−"+strconv.Itoa(change.Removed)).FontSize(fontCaption).TextColor(tk.Error).Shrink(0)
+		}
+	})
+	if change.HasBOM {
+		toolBOMNotice(c, tk)
+	}
+	if change.OnlyNewlineDiff {
+		mui.Text(c, "仅 CRLF / LF 换行差异；预览已统一为 LF，文本内容没有变化。").
+			FontSize(fontCaption).TextColor(tk.TextTertiary)
+		return
+	}
+	if change.Added == 0 && change.Removed == 0 {
+		mui.Text(c, "没有可显示的内容变化。").FontSize(fontCaption).TextColor(tk.TextTertiary)
+		return
+	}
+	if len(change.Lines) > 0 {
+		toolDiffView(c, tk, change.Lines)
+	}
+}
+
+func toolBOMNotice(c *mui.Context, tk *theme.Tokens) {
+	mui.Text(c, "含 UTF-8 BOM（EF BB BF）· 仅预览已去除，不改变实际内容。").
+		FontSize(fontCaption).TextColor(tk.TextTertiary)
+}
+
+// toolDiffView 是逐行 diff 的公共外观：新增 SuccessBg / 删除 ErrorBg，
+// 上下文走容器底；内容等宽、可折行，长文件最多显示 toolDiffMaxLines 行。
+func toolDiffView(c *mui.Context, tk *theme.Tokens, lines []toolDiffLine) {
+	box := mui.Column(c).FillWidth().Clip().Radius(tk.BorderRadiusSM).Border(1, tk.BorderSecondary)
+	box.Children(func() {
+		for _, line := range lines {
+			switch line.Kind {
+			case '~', '@':
+				mui.Row(c).FillWidth().Background(tk.BgContainer).Padding(spaceXS, spaceSM).Children(func() {
+					mui.Text(c, line.Text).Font("monospace").FontSize(fontCaption).TextColor(tk.TextTertiary).
+						FillWidth().LineHeight(1.5)
+				})
+			default:
+				bg := tk.BgContainer
+				sign, signColor := " ", tk.TextTertiary
+				text := line.Text
+				if line.Kind == '+' {
+					bg, sign, signColor = tk.SuccessBg, "+", tk.SuccessText
+				} else if line.Kind == '-' {
+					bg, sign, signColor = tk.ErrorBg, "−", tk.Error
+				}
+				if text == "" {
+					text = " "
+				}
+				mui.Row(c).FillWidth().AlignItems(mui.Start).Gap(spaceSM).Background(bg).
+					Padding(spaceXS, spaceSM).Children(func() {
+					mui.Text(c, sign).Font("monospace").FontSize(fontCaption).FontWeight(600).
+						TextColor(signColor).Shrink(0)
+					mui.Text(c, text).Font("monospace").FontSize(fontCaption).TextColor(tk.Text).
+						Grow(1).Basis(0).MinWidth(0).LineHeight(1.5)
+				})
+			}
+		}
+	})
+}
+
+// toolResultView 按结果形态排：统一 diff → 逐行红绿 diff；普通多行输出 →
+// 等宽代码块（保留换行，不再被 Markdown 把单行换行折成空格）；短文本/带
+// Markdown 结构的报告仍走原来的 Markdown 渲染。
+func toolResultView(c *mui.Context, tk *theme.Tokens, raw string) {
+	text, hadBOM := normalizeToolText(raw)
+	text = strings.TrimSpace(text)
+	if text == "" {
+		mui.Text(c, "（无输出）").FontSize(fontCaption).TextColor(tk.TextTertiary)
+		return
+	}
+	if hadBOM {
+		toolBOMNotice(c, tk)
+	}
+	if toolResultLooksLikeDiff(text) {
+		toolDiffView(c, tk, toolResultDiffLines(text))
+		return
+	}
+	if strings.Contains(text, "\n") && !toolResultPrefersMarkdown(text) {
+		lang := ""
+		if json.Valid([]byte(strings.TrimSpace(text))) {
+			lang = "json"
+		}
+		code.Highlighter(c, text, code.HighlighterProps{
+			Language: lang, Variant: code.Filled, HideLanguage: true, Wrap: true, FontSize: 12,
+		})
+		return
+	}
+	markdownView(c, text, markdown.MarkdownProps{Variant: markdown.Chat, FontSize: 12})
+}
+
+// toolResultPrefersMarkdown 只在结果确实带 Markdown 结构时才按报告排版，
+// 避免把 shell 输出里的单换行当成段落空格。
+func toolResultPrefersMarkdown(s string) bool {
+	bullets, tableRows := 0, 0
+	for _, line := range strings.Split(s, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "# ") || strings.HasPrefix(t, "## ") || strings.HasPrefix(t, "### ") ||
+			strings.HasPrefix(t, "> ") || strings.HasPrefix(t, "```") {
+			return true
+		}
+		if strings.HasPrefix(t, "|") {
+			tableRows++
+			if tableRows >= 2 {
+				return true
+			}
+		}
+		if strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") || toolOrderedListItem(t) {
+			bullets++
+			if bullets >= 2 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func toolOrderedListItem(t string) bool {
+	i := 0
+	for i < len(t) && t[i] >= '0' && t[i] <= '9' {
+		i++
+	}
+	return i > 0 && i+1 < len(t) && (t[i] == '.' || t[i] == ')') && t[i+1] == ' '
 }

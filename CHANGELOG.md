@@ -7,6 +7,14 @@
 
 ## 未发布
 
+### 优化：工具调用卡片展示（diff / BOM / CRLF / 结果排版）
+
+- **代码改写用 diff 展示**：`write_file` / `edit_file` 展开后不再把整段 `content` 当转义 JSON 铺给用户。`edit_file` 按 `old`/`new` 生成带上下文（前后 2 行）的行级 LCS diff：新增行 `+` 用 `SuccessBg`、删除行 `−` 用 `ErrorBg`，同一处改动先删后加；`write_file` 按新增行展示文件内容；`run_shell` 等工具的统一 diff 结果（`diff --git` / `---` / `+++` / `@@`）也走同一红绿 diff；折叠标题行右侧显示 `+N −M`（写入为 `+N 行`）。大 diff 最多显示 160 行并提示省略数量，避免长文件把卡片顶爆。
+- **UTF-8 BOM（EF BB BF）**：展示层 `normalizeToolText` 剥离开头 BOM（并检测提示「含 UTF-8 BOM（EF BB BF）· 仅预览已去除，不改变实际内容。」）；`parseToolArgs` 先剥 BOM 再解析，参数标题/主参数不会因 BOM 丢失；旧 JSON 参数会缩进（`prettyToolArgs`）后再进代码高亮器。
+- **CRLF / LF 抹平**：展示层把 `\r\n` 与 `\r` 统一为 `\n` 后再做 diff/代码块排版；`edit_file` 若 `old`→`new` 只差换行符（内容完全相同），显示「仅 CRLF / LF 换行差异」而不是整篇增删；diff 的 LCS 比较、上下文行与每行显示均在归一化文本上进行，不改写原始 Args/Result/会话记录。
+- **结果输出排版**：普通多行结果（shell 输出、代码、JSON）改用 `code.Highlighter`（等宽、可折行、保留换行，JSON 自动语言），修复 Markdown 把单换行折成空格导致的一整段文字墙；确认过带 Markdown 结构（标题/≥2 条列表/表格/代码围栏/引用）的报告仍走原 Markdown 渲染。失败结果的文本也先做 BOM/换行归一化。
+- 测试：`tool_diff_internal_test.go` 覆盖 BOM 剥离、CRLF 统一、edit 上下文/先删后加、仅换行差异、write_file BOM、超大 diff 截断、diff 识别与 Markdown 启发式；`tool_card_review_test.go` 真实渲染 edit diff / write BOM / 多行代码结果 / 统一 diff 结果四张截图（`tool-card-edit-diff.png`、`tool-card-write-bom.png`、`tool-card-result-code.png`、`tool-card-result-diff.png`）。原有 `TestToolRow*` / `TestToolCardScrollsInternally` / `TestTurnDoneCollapsesDetails` 回归通过；`ada_chat` 全量通过。
+
 ### 新增：宠物接收机器人下所有会话的返回结果推送
 
 - 根因：宠物原先用 `host.chat.read` 时把 `sessionId` 固定为第一次读到的会话；`sessionId=0` 也只取「最近更新的一个普通会话」。同一机器人其它会话（含并发/后台、归档、任务会话）的回复进不了宠物。
