@@ -93,6 +93,9 @@ func TestDesktopPetWindowView(t *testing.T) {
 	waitText(t, tt, "小宠")
 	waitText(t, tt, "桌面上陪你")
 	waitText(t, tt, "点我和机器人聊天")
+	if _, ok := tt.AccessByRole(mui.RoleButton, "点我聊天"); !ok {
+		t.Fatalf("收起态宠物应有可聚焦的按钮语义，不能只能点静态文本: %+v", tt.AccessAll())
+	}
 	shot(t, tt, "pet-desktop-collapsed.png")
 
 	// 点击宠物展开面板：请求宿主把窗口切成展开尺寸。
@@ -114,6 +117,9 @@ func TestDesktopPetWindowView(t *testing.T) {
 	et.Frame()
 	for _, want := range []string{"小宠", "选择形象", "选一个机器人", "和小橘聊天", "和小蓝聊天"} {
 		waitText(t, et, want)
+	}
+	if _, ok := et.AccessByRole(mui.RoleButton, "和小橘聊天，运行中，已选中"); !ok {
+		t.Fatalf("当前机器人应有 button + 已选中语义: %+v", et.AccessAll())
 	}
 	if err := et.Click("选择形象"); err != nil {
 		t.Fatalf("打开形象下拉失败: %v", err)
@@ -138,6 +144,9 @@ func TestDesktopPetWindowView(t *testing.T) {
 	et.Advance(80 * time.Millisecond)
 	et.Frame()
 	waitText(t, et, "想和「小蓝」聊点什么？")
+	if _, ok := et.AccessByRole(mui.RoleButton, "和小蓝聊天，运行中，已选中"); !ok {
+		t.Fatalf("切换后新机器人应暴露已选中语义: %+v", et.AccessAll())
+	}
 
 	var field mui.AccessInfo
 	foundField := false

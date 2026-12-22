@@ -59,6 +59,9 @@ func TestPetBuddyClickChooseBotAndChat(t *testing.T) {
 	for _, name := range []string{"和小橘聊天", "和小蓝聊天", "发送"} {
 		waitText(t, tt, name)
 	}
+	if _, ok := tt.AccessByRole(mui.RoleButton, "小猫，当前形象"); !ok {
+		t.Fatalf("形象选项应有 button + 当前形象语义: %+v", tt.AccessAll())
+	}
 
 	// 选择宠物形象：点击「小狗」后写回宿主偏好。
 	if err := tt.Click("小狗"); err != nil {

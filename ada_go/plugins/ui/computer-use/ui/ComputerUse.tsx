@@ -30,6 +30,9 @@ export default {
       previewMeta: '',
       autoRefresh: true,
       polling: false,
+      historyQuery: '',
+      onlyFailed: false,
+      confirmClear: false,
     })
 
     let alive = false
@@ -296,6 +299,38 @@ export default {
       }
     }
 
+    function historyMatches(h) {
+      if (state.onlyFailed && h.ok) return false
+      const q = String(state.historyQuery || '').trim().toLowerCase()
+      if (q === '') return true
+      const hay = [h.method, h.input, h.error, h.time].join(' ').toLowerCase()
+      return hay.indexOf(q) >= 0
+    }
+
+    function historyShownCount() {
+      let n = 0
+      for (let i = 0; i < state.history.length; i++) {
+        if (historyMatches(state.history[i])) n++
+      }
+      return n
+    }
+
+    function historyFiltered() {
+      return String(state.historyQuery || '').trim() !== '' || state.onlyFailed
+    }
+
+    // 清空记录会丢掉排障依据，先从普通样式按钮进入二次确认；确认后才写宿主。
+    function askClearHistory() {
+      state.message = ''
+      state.confirmClear = true
+    }
+
+    function clearConfirmed(e) {
+      if (!e || e.index !== 1) return
+      state.confirmClear = false
+      clearHistory()
+    }
+
     function modeText() {
       if (state.mode === 'virtual') return '虚拟桌面 · virtual'
       if (state.mode === 'interactive') return '交互桌面 · interactive'
@@ -388,9 +423,9 @@ export default {
     reloadLists()
 
     return {
-      state, theme, reload: manualRefresh, toggleAuto, scriptText, runScript, clearHistory,
+      state, theme, reload: manualRefresh, toggleAuto, scriptText, runScript, askClearHistory, clearConfirmed,
       modeText, desktopSummary, previewPlaceholder, windowSummary, pointerSummary, appSummary,
-      previewStatusText, noticeText,
+      previewStatusText, noticeText, historyMatches, historyShownCount, historyFiltered,
     }
   },
 }
@@ -410,14 +445,14 @@ export const template = (
       <Text font-size="12" a-bind:color={theme.tertiary}>{state.history.length} 条记录 · {state.scripts.length} 个脚本</Text>
       <Button a-on:click={reload}>刷新</Button>
       <Button a-on:click={toggleAuto}>{state.autoRefresh ? '暂停预览' : '继续预览'}</Button>
-      <Button a-on:click={clearHistory}>清空记录</Button>
+      <Button a-on:click={askClearHistory}>清空记录</Button>
     </Row>
     <Row grow basis="0" min-height="0" gap="14" padding="0,16,12,16" align="stretch">
       <Column grow basis="0" min-width="0" min-height="0" gap="8">
         <Row gap="8" align="center" padding="8,10" radius="10" border="1"
              a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Row padding="3,8" radius="12" a-bind:background={theme.accentBg}>
-            <Text font-size="11" font-weight="600" a-bind:color={theme.accent}>{modeText()}</Text>
+            <Text font-size="11" font-weight="600" a-bind:color={theme.fg}>{modeText()}</Text>
           </Row>
           <Text font-size="11" single-line grow basis="0" min-width="0" a-bind:color={theme.tertiary}>{desktopSummary()}</Text>
           <Text font-size="11" font-weight="600" a-bind:color={theme.accent}>{previewStatusText()}</Text>
@@ -454,21 +489,31 @@ export const template = (
           <Text font-size="11" single-line a-bind:color={theme.tertiary}>{appSummary()}</Text>
           <Text a-if={state.statusError !== ''} font-size="11" a-bind:color={theme.errorText || '#B4444C'}>{state.statusError}</Text>
         </Column>
-        <Text font-size="11" font-weight="600" a-bind:color={theme.muted}>操作记录（最近 100 条）</Text>
-        <Scroll grow min-height="0" radius="10" border="1"
+        <Row gap="6" align="center">
+          <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>操作记录（最近 100 条）</Text>
+          <Spacer />
+          <Text a-if={historyFiltered()} font-size="11" a-bind:color={theme.tertiary}>{historyShownCount()} / {state.history.length} 条</Text>
+        </Row>
+        <Row gap="6" align="center">
+          <TextInput a-model={state.historyQuery} grow placeholder="搜索方法、参数或错误…" />
+          <Checkbox a-model={state.onlyFailed}>仅失败</Checkbox>
+        </Row>
+        <Scroll grow min-height="0" radius="10" border="1" scroll-key="computer-use-history" follow-end
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Column padding="6" gap="4">
             <Text a-if={state.loaded && state.history.length === 0} font-size="12" a-bind:color={theme.tertiary} padding="8">还没有操作记录。可以让模型调用 computer_* 工具，或在上方运行脚本。</Text>
-            <Column a-for="h in state.history" a-key={h.time + h.method}
-                    padding="7,9" gap="2" radius="8" a-bind:background={theme.bg}>
-              <Row gap="6" align="center">
-                <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>{h.method}</Text>
-                <Text font-size="11" a-bind:color={h.ok ? theme.accent : (theme.errorText || '#B4444C')}>{h.ok ? '成功' : '失败'}</Text>
-                <Spacer />
-                <Text font-size="10" a-bind:color={theme.tertiary}>{h.time} · {h.durationMs}ms</Text>
-              </Row>
-              <Text a-if={!!h.input} font-size="11" single-line a-bind:color={theme.tertiary}>{h.input}</Text>
-              <Text a-if={!!h.error} font-size="11" a-bind:color={theme.errorText || '#B4444C'}>{h.error}</Text>
+            <Text a-if={state.loaded && state.history.length > 0 && historyShownCount() === 0} font-size="12" a-bind:color={theme.tertiary} padding="8">没有符合条件的操作记录。</Text>
+            <Column a-for="h in state.history" a-key={h.time + h.method}>
+              <Column a-if={historyMatches(h)} padding="7,9" gap="2" radius="8" a-bind:background={theme.bg}>
+                <Row gap="6" align="center">
+                  <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>{h.method}</Text>
+                  <Text font-size="11" a-bind:color={h.ok ? theme.accent : (theme.errorText || '#B4444C')}>{h.ok ? '成功' : '失败'}</Text>
+                  <Spacer />
+                  <Text font-size="11" a-bind:color={theme.tertiary}>{h.time} · {h.durationMs}ms</Text>
+                </Row>
+                <Text a-if={!!h.input} font-size="12" single-line a-bind:color={theme.tertiary}>{h.input}</Text>
+                <Text a-if={!!h.error} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>{h.error}</Text>
+              </Column>
             </Column>
           </Column>
         </Scroll>
@@ -491,5 +536,8 @@ export const template = (
         </Scroll>
       </Column>
     </Row>
+    <AlertDialog a-model={state.confirmClear} title="清空操作记录"
+                 message="将清空全部操作记录（最近 300 条），无法恢复。"
+                 buttons="取消,清空记录" a-on:action={clearConfirmed} />
   </Column>
 )

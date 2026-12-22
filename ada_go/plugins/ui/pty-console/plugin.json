@@ -1,7 +1,7 @@
 {
   "id": "pty-console",
   "name": "PTY 控制台",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "kind": "ts",
   "description": "在当前机器人的工作区里打开交互式 PTY 控制台",
   "entry": "plugin.ts",
@@ -29,7 +29,7 @@
     "capabilities": [
       "host.pty.*"
     ],
-    "digest": "sha256:886671c293f12b25a92ebe269c9eab4df7ec8be8310900461ec31f464e7a3056"
+    "digest": "sha256:7d7a3a28778281adf58437ca54b5cc8960842968dac857a98f047b0afab3d848"
   },
   "skills": [
     {

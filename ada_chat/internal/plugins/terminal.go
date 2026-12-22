@@ -7,6 +7,7 @@ package plugins
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -53,17 +54,25 @@ func (h *Host) terminalWorkspace() string {
 	return ""
 }
 
-// terminalOpen 是 host.pty.open：每次新建一个会话；不传 cwd 时默认当前
-// 活动会话绑定的机器人工作区。UI 的「重启」用当前标签的 cwd 调它。
-func (h *Host) terminalOpen(in terminalOpenInput) (TerminalState, error) {
-	if h == nil || h.term == nil {
-		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
+// withTerminalDefaultCwd 给 host.pty.open 的透传参数补默认 cwd：UI 留空目录
+// 新建会话（以及首次开窗自动建首会话）时回落到当前活动会话绑定的工作区。
+// 独立 ada_kako 引擎只接受显式 cwd，因此补默认值必须留在宿主适配层。
+func (h *Host) withTerminalDefaultCwd(args json.RawMessage) (json.RawMessage, error) {
+	var in terminalOpenInput
+	if len(args) > 0 && string(args) != "null" {
+		if err := json.Unmarshal(args, &in); err != nil {
+			return nil, fmt.Errorf("pty.open 参数非法: %w", err)
+		}
 	}
 	cwd := strings.TrimSpace(in.Cwd)
 	if cwd == "" {
-		return TerminalState{}, errors.New("host.pty.open 需要显式传入 cwd（目录）")
+		cwd = strings.TrimSpace(h.terminalWorkspace())
 	}
-	return h.TerminalOpenAt(cwd)
+	if cwd == "" {
+		return nil, errors.New("当前活动会话没有绑定工作区，请在「本地目录」填写绝对路径后新建")
+	}
+	in.Cwd = cwd
+	return json.Marshal(in)
 }
 
 func (h *Host) terminalList() []TerminalState {
@@ -206,6 +215,13 @@ func (h *Host) TerminalMethods() []MethodInfo {
 func (h *Host) terminalInvoke(method string, args json.RawMessage) (json.RawMessage, error) {
 	if h == nil || h.term == nil {
 		return nil, errors.New("PTY 宿主服务未就绪")
+	}
+	if method == "pty.open" {
+		var err error
+		args, err = h.withTerminalDefaultCwd(args)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return h.term.Invoke(method, args)
 }

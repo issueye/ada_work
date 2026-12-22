@@ -99,6 +99,13 @@ export const i18n = {
 值如果写成引号字符串，会按受限表达式/动作源码解析；`a-for` 始终是引号字符串。属性 `class="a b"` 是静态
 样式类；动态 class 用 `a-class:name`。组件的静态 prop 用 `label="固定值"`。
 
+`Row` / `Column` 还可以写 `role`、`label`、`description`、`focusable`、`a-bind:selected`、`a-bind:expanded`
+这组无障碍属性。只有 `a-on:click` 的布局容器以前在读屏里只是静态文本、Tab 也到不了；补上
+`role="button"` + `label="…"` + `focusable` 后，MyGo 会以按钮角色暴露并在 Tab 聚焦后让
+Enter/Space 走同一个 click。`selected` 用 `AccessSelected`（读屏状态，不覆盖插件自己的 accent
+配色），`expanded` 对应展开/收起状态。支持的 role 值：`button`、`link`、`listitem`、`tab`、
+`tablist`、`radio`、`checkbox`、`switch`、`heading`、`region`、`status`、`log`、`group`。
+
 安全与白名单仍在 `templatec` 单点执行：未知标签/属性、事件修饰符、`on*`（如 `onClick`）、`a-html`、
 `a-ref`、在原生控件上误用 `a-prop`、在组件上误用绑定等都会报错；JSX 展开属性 `{...x}` 和展开子节点
 `{...x}` 直接拒绝。所有表达式仍是 `internal/expr` 的静态 AST：字面量、路径/下标、一元 `!`/`-`、算术、

@@ -402,6 +402,7 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			el = ui.Row(c)
 		}
 		el = applyLayout(el, n.Props)
+		el = applyA11y(el, n.Props)
 		if propBool(n.Props, "drag-window") {
 			el = el.DragWindow()
 		}
@@ -1052,6 +1053,66 @@ func applySize(el ui.Element, props map[string]any) ui.Element {
 		el = el.Basis(float32(v))
 	}
 	return el
+}
+
+// applyA11y 把 TSX 容器的可访问性属性映射到 MyGo。Row/Column 本身没有语义:
+// 只绑 a-on:click 时读屏只看到一块静态文本,键盘也到不了;插件可显式声明
+// role/label 让它成为可聚焦按钮,并用 selected/expanded 暴露选择与展开状态。
+// selected 用 AccessSelected(只告诉读屏),不改变插件自己的强调色配色。
+func applyA11y(el ui.Element, props map[string]any) ui.Element {
+	if s, ok := props["role"].(string); ok && strings.TrimSpace(s) != "" {
+		el = el.Role(parseA11yRole(s))
+	}
+	if s, ok := props["label"].(string); ok && s != "" {
+		el = el.Label(s)
+	}
+	if s, ok := props["description"].(string); ok && s != "" {
+		el = el.Description(s)
+	}
+	if propBool(props, "focusable") {
+		el = el.Focusable()
+	}
+	if _, ok := props["selected"]; ok {
+		el = el.AccessSelected(propBool(props, "selected"))
+	}
+	if _, ok := props["expanded"]; ok {
+		el = el.Expanded(propBool(props, "expanded"))
+	}
+	return el
+}
+
+// parseA11yRole 解析 TSX role 名到 MyGo 的可访问角色。只支持对自定义可点击
+// 容器有意义的常见角色;未知值回退 RoleAuto(由 MyGo 按行为推断)。
+func parseA11yRole(s string) ui.Role {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "button":
+		return ui.RoleButton
+	case "link":
+		return ui.RoleLink
+	case "listitem":
+		return ui.RoleListItem
+	case "tab":
+		return ui.RoleTab
+	case "tablist":
+		return ui.RoleTabList
+	case "radio":
+		return ui.RoleRadio
+	case "checkbox":
+		return ui.RoleCheckBox
+	case "switch":
+		return ui.RoleSwitch
+	case "heading":
+		return ui.RoleHeading
+	case "region":
+		return ui.RoleRegion
+	case "status":
+		return ui.RoleStatus
+	case "log":
+		return ui.RoleLog
+	case "group":
+		return ui.RoleGroup
+	}
+	return ui.RoleAuto
 }
 
 func parseAlign(s string) ui.Align {

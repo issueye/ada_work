@@ -27,6 +27,9 @@ export default {
       sftpPreview: '',
       sftpFile: '',
       sftpMsg: '',
+      sftpLoaded: false,
+      confirmClose: false,
+      confirmRestart: false,
     })
 
     function errorText(e) {
@@ -123,12 +126,10 @@ export default {
 
     function newSession(cwd) {
       state.error = ''
-      if (!cwd || String(cwd).trim() === '') {
-        state.error = '新建本地会话需要显式填写目录。'
-        return
-      }
+      const target = String(cwd || '').trim()
       try {
-        const arg = cwd ? { cwd: cwd } : {}
+        // 留空时宿主回落到当前活动会话绑定的工作区；显式目录仍优先。
+        const arg = target ? { cwd: target } : {}
         const s = ctx.api.call('host', 'pty.open', arg)
         const hit = mergeSession(s)
         if (hit) {
@@ -157,6 +158,9 @@ export default {
       state.error = ''
       try {
         listSessions()
+        // 首次打开时按当前工作区建一个会话（与旧版桌面行为一致）；
+        // 只有列表真正为空才建，不会抢占已有会话。
+        if (state.sessions.length === 0) newSession('')
       } catch (e) {
         state.error = errorText(e)
         state.loaded = true
@@ -216,6 +220,7 @@ export default {
 
     function sftpReload() {
       state.sftpMsg = ''
+      state.sftpLoaded = true
       if (state.current === 0) return
       try {
         const out = ctx.api.call('host', 'pty.sftp.list', { id: state.current, path: state.sftpPath || '.' })
@@ -295,6 +300,30 @@ export default {
       newSession(cwd)
     }
 
+    function askClose() {
+      if (state.current === 0) return
+      state.error = ''
+      state.confirmClose = true
+    }
+
+    function closeConfirmed(e) {
+      if (!e || e.index !== 1) return
+      state.confirmClose = false
+      closeSession()
+    }
+
+    function askRestart() {
+      if (state.current === 0) return
+      state.error = ''
+      state.confirmRestart = true
+    }
+
+    function restartConfirmed(e) {
+      if (!e || e.index !== 1) return
+      state.confirmRestart = false
+      restart()
+    }
+
     function send() {
       const cur = currentInfo()
       if (cur.id === 0) return
@@ -372,6 +401,31 @@ export default {
       return theme.tertiary
     }
 
+    // 空输出的提示要区分「首次加载」「正在运行但清屏了」「已退出」，
+    // 不能一直写“正在连接 PTY…”（清空显示后也清空了输出）。
+    function outputHint() {
+      if (state.current === 0) {
+        if (!state.loaded) return '正在读取会话…'
+        return '还没有 PTY 会话，可在上方「新建会话」开始。'
+      }
+      if (currentOutput() !== '') return ''
+      if (currentInfo().running) return '终端已就绪，输入命令开始使用。'
+      if (currentInfo().error !== '') return '终端异常：' + currentInfo().error
+      return '终端没有输出。'
+    }
+
+    function outputScrollKey() {
+      return 'pty-console-output-' + String(state.current)
+    }
+
+    function sessionLabel(s) {
+      return sessionTitle(s) + '，' + statusText(s) + (s.id === state.current ? '，当前会话' : '') + '，' + (s.cwd || '')
+    }
+
+    function sftpEntryLabel(e) {
+      return (e.isDir ? '文件夹 ' : '文件 ') + e.name + (e.size ? '，' + e.size : '')
+    }
+
     ctx.on('terminal', onTerminal)
     // 新窗口打开时组件实例可能沿用上次的（adata 的 slot view 按 view ID 存活），
     // 每次重新显示都重读一次会话表，避免错过关窗期间新建的会话。
@@ -382,7 +436,8 @@ export default {
     return {
       state, theme, send, interrupt, restart, clearOutput, closeSession, newSession, openNew, select,
       currentCwd,
-      currentInfo, currentOutput, statusText, statusColor,
+      currentInfo, currentOutput, statusText, statusColor, outputHint, outputScrollKey,
+      askClose, closeConfirmed, askRestart, restartConfirmed, sessionLabel, sftpEntryLabel,
       sessionTitle, currentKind, currentLabel, toggleSSH, connectSSH, toggleFiles, sftpReload, sftpClick, sftpSave,
     }
   },
@@ -401,11 +456,11 @@ export const template = (
       </Column>
       <Spacer />
       <Text font-size="12" a-bind:color={theme.tertiary}>{state.sessions.length} 个会话</Text>
-      <Button a-on:click={toggleSSH}>SSH 连接</Button>
+      <Button a-on:click={toggleSSH}>{state.sshOpen ? '取消 SSH' : 'SSH 连接'}</Button>
     </Row>
     <Row gap="6" align="center" padding="0,16,8,16">
       <Text font-size="12" a-bind:color={theme.tertiary}>本地目录</Text>
-      <TextInput a-model={state.newCwd} grow placeholder="必填：新建本地会话的目录（绝对路径）" />
+      <TextInput a-model={state.newCwd} grow placeholder="留空则用当前会话的工作区；或填绝对路径" />
       <PrimaryButton a-on:click={openNew}>新建会话</PrimaryButton>
     </Row>
     <Column a-if={state.sshOpen} gap="6" padding="0,16,8,16">
@@ -428,20 +483,21 @@ export const template = (
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Column padding="6" gap="6">
             <Column a-for="s in state.sessions" a-key={s.id} a-on:click={select(s.id)}
+                    role="button" focusable a-bind:label={sessionLabel(s)} a-bind:selected={s.id === state.current}
                     padding="10,12" gap="4" radius="10" border="1"
                     a-bind:background={s.id === state.current ? theme.accentBg : theme.panel}
                     a-bind:border-color={s.id === state.current ? theme.accent : theme.border}>
               <Row gap="6" align="center">
                 <Icon name="terminal" font-size="13"
                       a-bind:color={s.id === state.current ? theme.accent : theme.tertiary} />
-                <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>{sessionTitle(s)}</Text>
+                <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>{sessionTitle(s)}</Text>
                 <Spacer />
                 <Text font-size="11" a-bind:color={statusColor(s)}>{statusText(s)}</Text>
               </Row>
-              <Text font-size="11" single-line a-bind:color={theme.tertiary}>{s.cwd}</Text>
+              <Text font-size="12" single-line a-bind:color={theme.tertiary}>{s.cwd}</Text>
             </Column>
             <Text a-if={state.loaded && state.sessions.length === 0} font-size="12"
-                  a-bind:color={theme.tertiary} padding="8">还没有会话</Text>
+                  a-bind:color={theme.tertiary} padding="8">还没有会话，点击上方「新建会话」开始。</Text>
           </Column>
         </Scroll>
       </Column>
@@ -455,12 +511,12 @@ export const template = (
             <Text font-size="12" font-weight="600" a-bind:color={statusColor(currentInfo())}>{statusText(currentInfo())}</Text>
           </Row>
           <Row gap="6" align="center">
-            <Button a-on:click={restart}>重启</Button>
+            <Button a-on:click={askRestart}>重启</Button>
             <Button a-on:click={interrupt}>中断 Ctrl+C</Button>
             <Button a-on:click={clearOutput}>清空显示</Button>
             <Button a-if={currentKind() === 'ssh'} a-on:click={toggleFiles}>SFTP 文件</Button>
             <Spacer />
-            <Button a-on:click={closeSession}>关闭终端</Button>
+            <Button a-on:click={askClose}>关闭终端</Button>
           </Row>
         </Column>
         <Column a-if={currentKind() === 'ssh' && state.sftpOpen} gap="6" padding="8,12" radius="10"
@@ -473,7 +529,10 @@ export const template = (
           <Text a-if={state.sftpMsg !== ''} font-size="11" a-bind:color={theme.errorText || '#B4444C'}>{state.sftpMsg}</Text>
           <Scroll max-height="130" min-height="0">
             <Column gap="2">
+              <Text a-if={state.sftpLoaded && state.sftpEntries.length === 0 && state.sftpMsg === ''}
+                    font-size="12" a-bind:color={theme.tertiary} padding="4">此目录没有文件。</Text>
               <Column a-for="e in state.sftpEntries" a-key={e.name} a-on:click={sftpClick(e)}
+                      role="button" focusable a-bind:label={sftpEntryLabel(e)}
                       padding="3,6" radius="6" a-bind:background={theme.bg}>
                 <Text font-size="12" single-line a-bind:color={theme.fg}>{e.isDir ? '[目录] ' : '[文件] '}{e.name}  {e.size}</Text>
               </Column>
@@ -488,11 +547,11 @@ export const template = (
         </Column>
         <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>{state.error}</Text>
         <Scroll grow min-height="0" radius="10" border="1"
+                a-bind:scroll-key={outputScrollKey()} follow-end
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Column padding="10,12" gap="0">
-            <Text a-if={state.current === 0} font-size="12" a-bind:color={theme.tertiary}>还没有 PTY 会话，点击「新建会话」。</Text>
-            <Text a-if={state.current !== 0 && currentOutput() === ''} font-size="12" a-bind:color={theme.tertiary}>正在连接 PTY…</Text>
-            <Text a-if={state.current !== 0 && currentOutput() !== ''} font-size="12" line-height="1.5" a-bind:color={theme.fg}>{currentOutput()}</Text>
+            <Text a-if={outputHint() !== ''} font-size="12" a-bind:color={theme.tertiary}>{outputHint()}</Text>
+            <Text a-if={currentOutput() !== ''} font-size="12" line-height="1.5" a-bind:color={theme.fg}>{currentOutput()}</Text>
           </Column>
         </Scroll>
         <Row gap="8" align="center" padding="8,0,0,0">
@@ -501,5 +560,11 @@ export const template = (
         </Row>
       </Column>
     </Row>
+    <AlertDialog a-model={state.confirmClose} title="关闭终端"
+                 message={"将结束「" + sessionTitle(currentInfo()) + "」中正在运行的程序。关闭后进程和未保存的输出都不可恢复。"}
+                 buttons="取消,关闭终端" a-on:action={closeConfirmed} />
+    <AlertDialog a-model={state.confirmRestart} title="重启终端"
+                 message={"将结束当前「" + sessionTitle(currentInfo()) + "」并新建同目录终端，当前运行的程序会被中断。"}
+                 buttons="取消,重启" a-on:action={restartConfirmed} />
   </Column>
 )

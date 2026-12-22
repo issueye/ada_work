@@ -7,6 +7,15 @@
 
 ## 未发布
 
+### 优化：computer_use、PTY 控制台与宠物 UI 评审整改
+
+- 新增评审报告 `docs/ui-review-2026-12-22-operations-pet.md`（实机无头截图 + AccessAll 语义/几何 + WCAG 对比度 + 源码走查；优化前 6.2 → 复评 7.6，含 14 张前/后截图）。本期整改三块界面共同的「可点击容器不可聚焦/无角色」「危险动作无确认」「长列表不跟尾」「小字临界」问题。
+- `ada_t` TSX 新增容器无障碍属性：`Column`/`Row` 可写 `role`、`label`、`description`、`focusable`、`a-bind:selected`、`a-bind:expanded`（`templatec` 白名单 + `mygoui.applyA11y`/`parseA11yRole`）。`role="button"` + `label` + `focusable` 让读屏看到按钮语义、Tab 可聚焦且 Enter/Space 复用同一个 `a-on:click`；`selected` 走 `AccessSelected` 只暴露状态、不覆盖插件自绘配色。新增 `TestClickableContainerAccessibility`，文档同步 `ada_t/docs/tsx.md` / `cheatsheet.md`。
+- 宠物：选中机器人/形象的文字由 `accentText`（白字压 `accentBg` 浅 1.16:1 / 暗 1.56:1）改为 `fg`（10.93:1 / 8.92:1），选中机器人行补 `accent` 边框并把主窗机器人行高补到 32；主窗小宠气泡、6 个形象卡与机器人行、桌面气泡/形象 Popover 锚点与选项全部带 `role=button` + `focusable` + `label`（桌面收起态原先 0 个可聚焦控件；头像仍保留拖动热区不改按钮）；主窗机器人列表 max-height 80→132 不再裁半行，消息区补 `scroll-key + follow-end`，Markdown 12→13px、辅助文字 10→11px，默认问候改为不绑物种的「你好呀 / 我在桌面上陪你呀」。pet-buddy 0.3.1。
+- PTY 控制台：修复 `host.pty.open` 动态透传绕开 `terminalOpen` 的根因（`withTerminalDefaultCwd`：空 cwd 回落当前活动会话工作区），`ensureStarted` 在空列表时自动建首会话，本地目录可留空；输出 Scroll 加按会话分键的 `scroll-key + follow-end`；`outputHint()` 区分首次加载/清屏后已就绪/退出，不再永远「正在连接 PTY…」；关闭终端、重启加 `AlertDialog`（取消不动、确认才执行）；会话卡/SFTP 行加 role/focus/selected，SSH 按钮在展开时变「取消 SSH」；会话名 13px、路径 12px。pty-console 0.1.1。新增 `TestPTYConsoleAutoOpensWorkspaceSession` 与确认框取消/确认回归。
+- computer_use 操作界面：操作记录上方新增搜索框 + 「仅失败」复选与命中数 / 无命中空态，历史 Scroll 加 `scroll-key + follow-end`；「清空记录」加二次确认（取消不改历史，文案纠正为只清操作记录）；模式徽标 `accent` → `fg` on `accentBg`（4.41→10.93:1）；记录方法 13px、input/错误 12px、时间 11px。computer-use 0.2.1。三个插件 `plugin.json` 用 `adat plugin build -write` 重算 `ui.digest`；`TestComputerUseConsoleWindowLivePreview` 实测 11 帧/2.2s（5.0fps）并覆盖新筛选与确认流。
+- 验证：`ada_t` 全量 `go test ./...` 通过；`ada_chat` `go test ./internal/ui -count=1` 通过（含 Windows 真实 computer_use 与真实 PTY 用例）。未做真实 NVDA 读屏、强制暗色与高 DPI 人工走查（报告 §5 列明）。
+
 ### 优化：宠物对话自动跟随最新消息并放宽正文长度
 
 - `App.ReadChat` 的单条 Markdown 正文字符上限从 200 提到 `4000`（`chatReadTextLimit`），长回答的标题、列表、表格与代码块不再在半句处截断；仍保留 `…` 省略与换行。

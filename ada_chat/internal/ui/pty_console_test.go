@@ -26,10 +26,17 @@ func newPTYWindowTester(t *testing.T, a *app.App, h *plugins.Host, cwd string) *
 	tt := mui.NewTester(v.Root, 1060, 720)
 	tt.Frame()
 	// 和真实 openPluginWindow 同一顺序：窗口先画了首帧，再在登记后发 open。
-	// setup 可能在插件装载时（快照仍为空）已跑过，这次事件必须能刷新并建首会话。
+	// setup 可能在插件装载时（快照仍为空）已跑过，这次事件必须能刷新并建首会话：
+	// 空列表时组件会用 host.pty.open 的默认工作区回退自动新建。
 	_ = h.Open("pty-console")
 	tt.Frame()
-	if cwd != "" {
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && len(h.TerminalSessions()) == 0 {
+		tt.Advance(20 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(h.TerminalSessions()) == 0 && cwd != "" {
 		if _, err := h.TerminalOpenAt(cwd); err != nil {
 			t.Fatalf("显式 cwd 打开本地会话失败: %v", err)
 		}
@@ -42,6 +49,38 @@ func closePTYSessions(h *plugins.Host) {
 	for _, s := range h.TerminalSessions() {
 		_ = h.TerminalClose(s.ID)
 	}
+}
+
+// TestPTYConsoleAutoOpensWorkspaceSession 守住首次开窗的默认路径：列表为空时
+// 组件自动用 host.pty.open（空 cwd → 宿主回落当前工作区）建首会话，用户不再
+// 面对「必须先手打绝对路径」的空屏；该测试不调用 TerminalOpenAt，避免假绿。
+func TestPTYConsoleAutoOpensWorkspaceSession(t *testing.T) {
+	ws := t.TempDir()
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: ws}}
+	a.Sessions[0].BotID = 1
+	h := todoHost(t, a)
+	t.Cleanup(func() { closePTYSessions(h) })
+	h.Publish(a)
+	v := ui.NewPluginWindow(a, "pty-console")
+	v.SetPlugins(h)
+	tt := mui.NewTester(v.Root, 1060, 720)
+	tt.Frame()
+	if err := h.Open("pty-console"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) && len(h.TerminalSessions()) == 0 {
+		tt.Advance(20 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := h.TerminalSessions()
+	if len(got) != 1 || got[0].Cwd != ws {
+		t.Fatalf("首次开窗应自动在当前工作区建一个会话: %+v (want cwd %q)", got, ws)
+	}
+	waitUntil(t, tt, "1 个会话")
+	waitUntil(t, tt, "终端已就绪，输入命令开始使用。")
 }
 
 // TestPTYConsoleWindowSlotInWorkspace 守住：插件托盘进入 window.main 的独立
@@ -76,7 +115,7 @@ func TestPTYConsoleWindowSlotInWorkspace(t *testing.T) {
 	wt := newPTYWindowTester(t, a, h, ws)
 	waitUntil(t, wt, "起始目录")
 	waitUntil(t, wt, "运行中")
-	waitNoText(t, wt, "正在连接 PTY…")
+	waitUntil(t, wt, "终端已就绪，输入命令开始使用。")
 	if !wt.HasText(ws) {
 		t.Fatalf("PTY 控制台默认起始目录应是当前工作区 %q: %v", ws, wt.Texts())
 	}
@@ -137,12 +176,37 @@ func TestPTYConsoleMultipleSessions(t *testing.T) {
 	if err := tt.Click("关闭终端"); err != nil {
 		t.Fatalf("点击关闭终端失败: %v", err)
 	}
+	// 关闭是危险动作：先弹确认框；取消不结束会话，确认后才走 pty.close。
+	waitText(t, tt, "取消")
+	clickRoleButton(t, tt, "取消")
+	waitNoText(t, tt, "取消")
+	if got := h.TerminalSessions(); len(got) != 2 {
+		t.Fatalf("取消关闭不应结束会话: %+v", got)
+	}
+	if err := tt.Click("关闭终端"); err != nil {
+		t.Fatalf("再次打开关闭确认失败: %v", err)
+	}
+	waitText(t, tt, "取消")
+	clickRoleButton(t, tt, "关闭终端")
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
 	if got := h.TerminalSessions(); len(got) != 1 || got[0].ID != sessions[1].ID || !got[0].Running {
 		t.Fatalf("关闭当前会话不应结束其它会话: %+v", got)
 	}
 	waitUntil(t, tt, "1 个会话")
+}
+
+// clickRoleButton 按可访问角色 + 名称点击按钮；AlertDialog 的确认按钮与页面
+// 上同名按钮并存时，普通文本点击会先命中对话框标题，不能区分目标。
+func clickRoleButton(t *testing.T, tt *mui.Tester, name string) {
+	t.Helper()
+	for _, a := range tt.AccessAll() {
+		if a.Role == mui.RoleButton && a.Name == name {
+			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			return
+		}
+	}
+	t.Fatalf("找不到按钮 %q: %+v", name, tt.AccessAll())
 }
 
 func clickAccessContaining(t *testing.T, tt *mui.Tester, want string) {

@@ -81,6 +81,8 @@ export default {
 
 `Column` / `Row` 额外支持 `drag-window`（布尔属性）：给它加上后用鼠标按住这块区域可拖动所在原生窗口（由 MyGo `Element.DragWindow()` 提供；内部可点击控件仍优先响应点击）。
 
+`Column` / `Row` 作为可点击容器时还可以写无障碍属性：`role="button"`（也支持 `link`/`listitem`/`tab`/`radio`/`checkbox`/`heading`/`region` 等）、`label="…"`、`description="…"`、`focusable`、`a-bind:selected={state.on}`、`a-bind:expanded={state.open}`。加 `role` + `label` + `focusable` 后，原本只有静态文本的卡片会出现在读屏树里，Tab 可聚焦且 Enter/Space 复用同一个 `a-on:click`；`selected` 用 `AccessSelected` 只告诉读屏（不改你画的配色）。
+
 `Scroll` 额外支持 `scroll-key`（跨帧保存滚动偏移的键）与 `follow-end`（布尔属性）：新内容到来时，若上次停在末尾就自动跟随到最新；用户手动上滚后保留位置，不再强行拉回。
 
 ### 文本

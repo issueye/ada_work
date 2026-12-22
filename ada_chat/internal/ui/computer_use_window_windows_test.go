@@ -178,6 +178,32 @@ func TestComputerUseConsoleWindowLivePreview(t *testing.T) {
 		}
 	}
 
+	// 操作记录筛选：不存在的关键词给出明确空态；清空记录先确认、取消不改历史。
+	var search mui.AccessInfo
+	for _, a := range tt.AccessAll() {
+		if a.Role == mui.RoleTextField && strings.Contains(a.Placeholder, "搜索方法") {
+			search = a
+			break
+		}
+	}
+	if search.Bounds.W == 0 {
+		t.Fatalf("操作记录应提供搜索框: %+v", tt.AccessAll())
+	}
+	tt.ClickAt(search.Bounds.X+search.Bounds.W/2, search.Bounds.Y+search.Bounds.H/2)
+	tt.Type("no-such-computer-method")
+	waitUntil(t, tt, "没有符合条件的操作记录。")
+	if err := tt.Click("清空记录"); err != nil {
+		t.Fatalf("点击清空记录失败: %v", err)
+	}
+	waitUntil(t, tt, "清空操作记录")
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("取消清空确认失败: %v", err)
+	}
+	waitUntil(t, tt, "没有符合条件的操作记录。")
+	if got := computerHistoryMethods(t, h); len(got) == 0 {
+		t.Fatal("取消清空确认不应清掉操作记录")
+	}
+
 	// 关闭独立窗口：宿主通知 window.close，组件停止定时截图并释放最后一帧。
 	h.NotifyWindowClosed("computer-use")
 	waitUntil(t, tt, "预览已停止")

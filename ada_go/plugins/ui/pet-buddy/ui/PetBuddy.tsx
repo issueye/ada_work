@@ -34,7 +34,7 @@ export default {
       sessionId: 0,
       messages: [],
       draft: '',
-      speech: '喵～点我聊聊天吧',
+      speech: '你好呀，点我聊聊天吧',
       error: '',
     })
 
@@ -96,7 +96,7 @@ export default {
     }
 
     function petCardText(id) {
-      if (state.petStyle === id) return theme.accentText || theme.fg || ''
+      if (state.petStyle === id) return theme.fg || ''
       return theme.fg || ''
     }
 
@@ -125,8 +125,25 @@ export default {
     }
 
     function botRowColor(id) {
-      if (isPicked(id)) return theme.accentText || theme.fg || ''
+      if (isPicked(id)) return theme.fg || ''
       return theme.fg || ''
+    }
+
+    function botRowBorder(id) {
+      if (isPicked(id)) return theme.accent || theme.border || ''
+      return theme.border || ''
+    }
+
+    function petCardLabel(p) {
+      return p.name + (state.petStyle === p.id ? '，当前形象' : '')
+    }
+
+    function botRowLabel(b) {
+      return '和' + (b.name || ('机器人' + String(b.id))) + '聊天，' + stateLabel(b.state) + (isPicked(b.id) ? '，已选中' : '')
+    }
+
+    function collapsedLabel() {
+      return '小宠，' + state.petName + '：' + state.speech + '。点击展开对话面板'
     }
 
     function msgBg(role) {
@@ -324,7 +341,8 @@ export default {
 
     return {
       state, theme, pets, toggle, choosePet, petCardBg, petCardBorder, petCardText, petIconColor,
-      chooseBot, isPicked, botRowBg, botRowColor,
+      chooseBot, isPicked, botRowBg, botRowColor, botRowBorder,
+      petCardLabel, botRowLabel, collapsedLabel,
       stateLabel, botLabel, msgBg, roleLabel, msgText, msgSource, send,
     }
   },
@@ -333,7 +351,8 @@ export default {
 export const template = (
   <Column gap="0" align="start">
     <Column a-if={!state.open} gap="0">
-      <Row a-on:click={toggle} align="center" gap="6" padding="4,10,4,8" radius="14"
+      <Row a-on:click={toggle} role="button" focusable a-bind:label={collapsedLabel()}
+           align="center" gap="6" padding="4,10,4,8" radius="14"
            border="1" a-bind:border-color={theme.border} a-bind:background={theme.elevated}
            a-bind:hover-background={theme.bg} cursor="pointer"
            shadow="2" shadow-y="1" shadow2="24" shadow2-y="8">
@@ -360,21 +379,24 @@ export const template = (
         <Button a-on:click={toggle}>收起</Button>
       </Row>
       <Divider a-bind:color={theme.border} />
-      <Text font-size="11" a-bind:color={theme.tertiary}>选择形象</Text>
+      <Text font-size="12" a-bind:color={theme.tertiary}>选择形象</Text>
       <Row gap="3" align="center">
         <Column a-for="p in pets" a-key={p.id} a-on:click={choosePet(p)} gap="2" align="center"
+                role="button" focusable a-bind:label={petCardLabel(p)} a-bind:selected={state.petStyle === p.id}
                 padding="4,4" radius="8" border="1" cursor="pointer"
                 a-bind:border-color={petCardBorder(p.id)} a-bind:background={petCardBg(p.id)}>
           <Image a-bind:src={p.art} width="24" height="24" fit="contain" />
           <Text font-size="11" a-bind:color={petCardText(p.id)}>{p.name}</Text>
         </Column>
       </Row>
-      <Text font-size="11" a-bind:color={theme.tertiary}>选一个机器人</Text>
+      <Text font-size="12" a-bind:color={theme.tertiary}>选一个机器人</Text>
       <Text a-if={state.loaded && state.bots.length === 0} font-size="12" a-bind:color={theme.tertiary}>还没有机器人，先在侧栏添加一个吧。</Text>
-      <Scroll a-if={state.bots.length > 0} max-height="80">
+      <Scroll a-if={state.bots.length > 0} max-height="132" scroll-key="pet-buddy-bots">
         <Column gap="4">
           <Row a-for="b in state.bots" a-key={b.id} a-on:click={chooseBot(b)} gap="6" align="center"
-               padding="5,8" radius="8" cursor="pointer" a-bind:background={botRowBg(b.id)}>
+               role="button" focusable a-bind:label={botRowLabel(b)} a-bind:selected={isPicked(b.id)}
+               padding="7,8" radius="8" border="1" cursor="pointer"
+               a-bind:background={botRowBg(b.id)} a-bind:border-color={botRowBorder(b.id)}>
             <Text font-size="12" font-weight="600" single-line grow basis="0" min-width="0"
                   a-bind:color={botRowColor(b.id)}>{botLabel(b)}</Text>
             <Text font-size="11" a-bind:color={theme.tertiary}>{stateLabel(b.state)}</Text>
@@ -383,12 +405,12 @@ export const template = (
       </Scroll>
       <Divider a-bind:color={theme.border} />
       <Column a-if={state.messages.length > 0} gap="4">
-        <Scroll max-height="120">
+        <Scroll max-height="120" scroll-key="pet-buddy-messages" follow-end>
           <Column gap="6">
             <Column a-for="m in state.messages" a-key={m.id} gap="2" padding="6,8" radius="8"
                     a-bind:background={msgBg(m.role)}>
               <Text font-size="11" a-bind:color={theme.tertiary}>{roleLabel(m)}</Text>
-              <Markdown text={msgSource(m)} font-size="12" />
+              <Markdown text={msgSource(m)} font-size="13" />
             </Column>
           </Column>
         </Scroll>
@@ -398,7 +420,7 @@ export const template = (
         <TextInput a-model={state.draft} placeholder="对小宠说点什么…" grow a-on:submit={send} />
         <PrimaryButton a-on:click={send}>发送</PrimaryButton>
       </Row>
-      <Text a-if={state.error !== ''} font-size="11" a-bind:color={theme.errorText || '#B93B12'}>{state.error}</Text>
+      <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>{state.error}</Text>
     </Column>
   </Column>
 )
