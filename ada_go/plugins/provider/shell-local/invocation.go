@@ -6,6 +6,8 @@ package shelllocal
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -64,5 +66,41 @@ func (s *Shell) prepare(ctx context.Context, cmd seamshell.Command) (invocation,
 	} else {
 		program, args = wrapBatch(program, args)
 	}
+	args = withPowerShellUTF8(program, args)
 	return invocation{program: program, args: args, dir: dir, env: env, idle: timeout}, nil
+}
+
+// powerShellUTF8Prelude 让 Windows PowerShell 在运行用户脚本前把「读取原生命令
+// 输出」与「写管道输出」都固定为 UTF-8。中文 Windows 上 GUI 启动的 PowerShell
+// 没有控制台，[Console]::OutputEncoding 默认是 ANSI(936)；git 等现代工具输出
+// 的 UTF-8 会被当成 GBK 解码成另一串合法 UTF-8 的 mojibake，
+// shell-local 的非法 UTF-8 兜底转码看不出它已坏。这里在命令前显式设定编码，
+// 且 catch 掉个别宿主无法设置控制台编码的情况，不阻断用户命令。
+const powerShellUTF8Prelude = "try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}; $OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
+
+func isPowerShellProgram(program string) bool {
+	switch strings.ToLower(filepath.Base(program)) {
+	case "powershell", "powershell.exe", "pwsh", "pwsh.exe":
+		return true
+	}
+	return false
+}
+
+// withPowerShellUTF8 只在 Windows 的 PowerShell `-Command` 脚本前注入 UTF-8
+// 引导：其它 shell（sh/cmd）不受影响，也不碰 `-File/-EncodedCommand` 形态。
+func withPowerShellUTF8(program string, args []string) []string {
+	if runtime.GOOS != "windows" || !isPowerShellProgram(program) {
+		return args
+	}
+	for i := 0; i+1 < len(args); i++ {
+		if strings.EqualFold(args[i], "-Command") || strings.EqualFold(args[i], "-c") {
+			if strings.HasPrefix(args[i+1], powerShellUTF8Prelude) {
+				return args
+			}
+			out := append([]string(nil), args...)
+			out[i+1] = powerShellUTF8Prelude + out[i+1]
+			return out
+		}
+	}
+	return args
 }

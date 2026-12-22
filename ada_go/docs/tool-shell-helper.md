@@ -102,7 +102,13 @@ ada_chat 按 `turn` + `toolCallId` 更新对话里的工具卡片;卡片默认�
   U+FFFD。现在 `Run`/`Stream` 的结果在返回前做一次转码:合法 UTF-8 原样通过(git / node /
   配了 `PYTHONUTF8` 的 python 走这条),不合法才按代码页解码(RPC 与 OEM 都试,取可疑字符更少的
   那一份,实现在 `shell-local/text_windows.go`,用 syscall 调 `MultiByteToWideChar`,不新增依赖)。
- 不做「让子进程输出 UTF-8」:控制台代码页是进程级状态,GUI 起的 agent 没有控制台,`chcp` 设不上。
+  **PowerShell 另走一层显式 UTF-8**：GUI 起的 agent 没有控制台，Windows PowerShell 5.1 的
+  `[Console]::OutputEncoding` 可能是 ANSI 936，会把 git 的 UTF-8 中文按 GBK 解码成另一串
+  **合法 UTF-8** 的 mojibake，绕过程序末尾的「非法 UTF-8 才转码」兜底。`shell-local`
+  在 Windows 下对 PowerShell 的 `-Command` 脚本前置
+  `try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}; $OutputEncoding = ...;`
+  再执行用户的脚本，因此 `run_shell` 与后台 job 的 PowerShell 通道都会用 UTF-8 读写（不依赖
+  `chcp`，不改用户命令，`-File`、`cmd`、`sh` 不受影响）。不过 `chcp` 这类进程级控制台状态仍不碰。
 
 - **Windows 系统 shell 不按 PATH 猜测**:`shell-local` 把 `cmd`/`cmd.exe` 固定到
   `%SystemRoot%\System32\cmd.exe`,把 `powershell`/`powershell.exe` 固定到

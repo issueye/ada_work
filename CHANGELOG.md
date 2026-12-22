@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 修复：PowerShell run_shell 中文结果乱码（UTF-8 被当 GBK 再编码）
+
+- 现象：`run_shell` 经 Windows PowerShell 5.1（`powershell.exe`）执行 `git branch -vv` 等命令时，git 输出的 UTF-8 中文在无控制台的 GUI 宿主里被 PowerShell 按 ANSI 936 解码，变成另一串**合法 UTF-8** 的 mojibake；`shell-local` 原有的「非法 UTF-8 才按代码页兜底」看不到它已坏，原样送进卡片。
+- 修复在 `shell-local` 的 `prepare` 统一注入（`invocation.go` 的 `withPowerShellUTF8`，Windows 下的 `powershell.exe`/`pwsh.exe` + `-Command`/`-c`）：在用户脚本前加 `try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}; $OutputEncoding = [System.Text.UTF8Encoding]::new($false);`，把原生输出解码与写管道都固定 UTF-8；不会注入 cmd/sh、`-File` 或已有前缀的命令。`run_shell` 与后台 job 共用 shell seam，一处修复两路生效。
+- 测试：`powershell_encoding_windows_test.go` 的 `TestWithPowerShellUTF8Prelude`（注入、幂等、不误伤 cmd/-File）与 `TestPowerShellCommandSeesUTF8OutputEncoding`（真实 PowerShell 返回 `Console.OutputEncoding.CodePage == 65001` 与中文「中文输出」）；原 cmd GBK 兜底与 PowerShell 受管环境测试继续通过。`ada_go` 全量通过。文档 `ada_go/docs/tool-shell-helper.md` 的编码说明已改。
+
 ### 优化：工具调用卡片展示（diff / BOM / CRLF / 结果排版）
 
 - **代码改写用 diff 展示**：`write_file` / `edit_file` 展开后不再把整段 `content` 当转义 JSON 铺给用户。`edit_file` 按 `old`/`new` 生成带上下文（前后 2 行）的行级 LCS diff：新增行 `+` 用 `SuccessBg`、删除行 `−` 用 `ErrorBg`，同一处改动先删后加；`write_file` 按新增行展示文件内容；`run_shell` 等工具的统一 diff 结果（`diff --git` / `---` / `+++` / `@@`）也走同一红绿 diff；折叠标题行右侧显示 `+N −M`（写入为 `+N 行`）。大 diff 最多显示 160 行并提示省略数量，避免长文件把卡片顶爆。
