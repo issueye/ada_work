@@ -355,6 +355,9 @@ func (u *UI) togglePluginSlot(c *mui.Context, r pluginRow, slot string) {
 		return
 	}
 	if changed {
+		if u.Plugins != nil {
+			u.Plugins.SyncPetWindow()
+		}
 		c.Invalidate()
 	}
 }
@@ -405,6 +408,9 @@ func (u *UI) togglePlugin(c *mui.Context, r pluginRow) {
 			Description: "重启该机器人的进程后生效(装配在进程启动时定死)。",
 			Type:        feedback.ToastInfo,
 		})
+	}
+	if u.Plugins != nil {
+		u.Plugins.SyncPetWindow()
 	}
 	c.Invalidate()
 }

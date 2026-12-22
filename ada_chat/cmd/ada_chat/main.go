@@ -101,6 +101,7 @@ func main() {
 			func() { desk.showMainWindow() },
 			func(open bool) bool { return desk.setPetPanelOpen(open) },
 		)
+		host.SetPetWindowSync(func() { desk.syncDesktopPetVisibility() })
 		host.UseTerminalProcess(terminalProcessExecutable())
 		host.UseComputerProcess(computerUseProcessExecutable())
 		host.SetProcessHooks(
@@ -121,6 +122,7 @@ func main() {
 	}
 
 	mygo.App.WhenReady(func() {
+		desk.loadPetPosition()
 		win = mygo.NewWindow(ui.WindowOptions(view))
 		view.SetWindow(win)
 		desk.win = win
@@ -135,10 +137,11 @@ func main() {
 				desk.hideMainWindowToTray()
 			}
 		})
-		// 最小化后把宠物显示到桌面右下角；还原（含点宠物「主窗」/托盘显示）时收起。
+		// 最小化只确保宠物仍显示；应用启动即由 syncDesktopPetVisibility 显示，
+		// 还原/切回主窗不再收起宠物。
 		win.OnMinimize(func() { desk.showDesktopPet() })
-		win.OnRestore(func() { desk.hideDesktopPet() })
 		desk.startTray()
+		desk.syncDesktopPetVisibility()
 	})
 	runErr := mygo.App.Run()
 	desk.stopTray()

@@ -44,11 +44,15 @@ type trayApp struct {
 	pluginWinMu sync.Mutex
 	pluginWins  map[string]*mygo.Window
 	pluginViews map[string]*ui.UI
-	// petWin/petView 是主窗口最小化后显示的桌面宠物透明窗口；与插件独立窗口
+	// petWin/petView 是应用启动即显示的桌面宠物透明窗口；与插件独立窗口
 	// 共用 pluginWinMu 保护（invalidate 可能从后台 dispatch 调用）。
 	petWin      *mygo.Window
 	petView     *ui.UI
 	petExpanded bool
+	// 拖动后的左上角位置（DIP）；petMoved=false 时仍使用工作区右下角默认位置。
+	petX, petY   int
+	petMoved     bool
+	petSaveTimer *time.Timer
 
 	tray     *mygo.Tray
 	trayMenu *mygo.Menu
@@ -238,8 +242,6 @@ func (a *trayApp) showMainWindow() {
 	a.win.Show()
 	a.win.Focus()
 	a.win.Invalidate()
-	// 从托盘/任务栏回来时同步收起桌面宠物，避免主窗与宠物同时留在桌面上。
-	a.hideDesktopPet()
 }
 
 func (a *trayApp) hideMainWindowToTray() {
@@ -247,7 +249,6 @@ func (a *trayApp) hideMainWindowToTray() {
 		return
 	}
 	a.win.Hide()
-	a.hideDesktopPet()
 }
 
 // newConversation 给当前对话的机器人开一条新会话。没有当前机器人时取

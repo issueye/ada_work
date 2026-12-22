@@ -170,6 +170,11 @@ type Prefs struct {
 	// PetStyle 是宠物伙伴选择的形象 id(cat/dog/rabbit/bird/fish/turtle)；
 	// 空或未知值按默认 cat 处理，由 pet-buddy 插件通过宿主服务读写。
 	PetStyle string `json:"petStyle,omitempty"`
+	// PetWindowX/Y 是用户拖动桌面宠物窗口后记住的左上角位置（屏幕 DIP）。
+	// PetWindowMoved 为 false 时使用主显示器工作区右下角默认位置。
+	PetWindowX     int  `json:"petWindowX,omitempty"`
+	PetWindowY     int  `json:"petWindowY,omitempty"`
+	PetWindowMoved bool `json:"petWindowMoved,omitempty"`
 	// BotRoot 是新建机器人时默认的工作区根目录:导入机器人时在它下面按名字新建
 	// 项目目录。留空表示回落到配置目录旁的 bots/(与 state.json 同级)。
 	BotRoot string `json:"botRoot,omitempty"`

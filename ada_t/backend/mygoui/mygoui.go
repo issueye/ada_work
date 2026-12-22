@@ -387,6 +387,9 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 			el = ui.Row(c)
 		}
 		el = applyLayout(el, n.Props)
+		if propBool(n.Props, "drag-window") {
+			el = el.DragWindow()
+		}
 		stagger, _ := propFloat(n.Props, "stagger")
 		reverse := strings.EqualFold(stringOf(n.Props["stagger-from"]), "end")
 		el.Children(func() {

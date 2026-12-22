@@ -20,7 +20,7 @@ const (
 )
 
 // NewDesktopPetWindow 创建只画 window.pet 槽位组件的独立视图：透明背景、
-// 无边框、始终置顶、不占任务栏；由桌面入口在主窗口最小化时显示。
+// 无边框、始终置顶、不占任务栏；由桌面入口在应用启动后显示，可拖动。
 func NewDesktopPetWindow(a *app.App) *UI {
 	u := New(a)
 	u.standalonePet = true

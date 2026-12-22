@@ -54,3 +54,15 @@ func TestHostWindowServices(t *testing.T) {
 		t.Fatalf("面板回调顺序不符: %v", panelOpen)
 	}
 }
+
+func TestHostSyncPetWindowCallback(t *testing.T) {
+	h := &Host{}
+	// 没有桌面入口注入时应是 no-op，不能因停用槽位而 panic。
+	h.SyncPetWindow()
+	calls := 0
+	h.SetPetWindowSync(func() { calls++ })
+	h.SyncPetWindow()
+	if calls != 1 {
+		t.Fatalf("SyncPetWindow 应调用注入的回调一次，实际 %d", calls)
+	}
+}

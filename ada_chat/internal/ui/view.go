@@ -38,7 +38,7 @@ type UI struct {
 	// standalonePlugin 是独立插件窗口的 owner（空串表示普通主窗口）；由
 	// NewPluginWindow 创建，Root 只画该插件在 window.main 槽位的组件。
 	standalonePlugin string
-	// standalonePet 表示这是主窗口最小化后显示的桌面宠物透明窗口；由
+	// standalonePet 表示这是应用启动即显示的桌面宠物透明窗口；由
 	// NewDesktopPetWindow 创建，Root 只画 window.pet 槽位的宠物组件。
 	standalonePet bool
 	// openPluginWindow 由桌面宿主注入：主窗口点 window.main 插件时创建/聚焦

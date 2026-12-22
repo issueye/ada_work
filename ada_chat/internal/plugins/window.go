@@ -1,7 +1,7 @@
 package plugins
 
 // 桌面宠物窗口相关的宿主约定：插件以 window.pet 槽位提供桌面宠物组件，
-// 桌面入口在主窗口最小化时把它画进独立透明原生窗口。
+// 桌面入口在应用启动后把它画进独立透明原生窗口。
 //
 // host.window.* 只暴露两个最小能力：
 //   - window.showMain：点击「主窗」还原并聚焦主窗口（桌面入口决定具体行为）；
@@ -31,6 +31,23 @@ func (h *Host) SetMainWindowHooks(showMain func(), setPetPanel func(open bool) b
 	}
 	h.showMain = showMain
 	h.setPetPanel = setPetPanel
+}
+
+// SetPetWindowSync 由桌面入口注入：按当前是否还启用 window.pet 槽位，
+// 立即显示或隐藏桌面宠物窗口。插件整体启停或单槽位停用后 UI 调
+// SyncPetWindow，避免停用后留下一个透明/空内容窗口。
+func (h *Host) SetPetWindowSync(fn func()) {
+	if h == nil {
+		return
+	}
+	h.syncPet = fn
+}
+
+// SyncPetWindow 请求桌面入口重新核对 window.pet 槽位的显示状态。
+func (h *Host) SyncPetWindow() {
+	if h != nil && h.syncPet != nil {
+		h.syncPet()
+	}
 }
 
 func (h *Host) exposeWindow() {

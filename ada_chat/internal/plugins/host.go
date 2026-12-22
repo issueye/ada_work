@@ -286,6 +286,7 @@ type Host struct {
 	// 还原主窗口与切换面板尺寸；测试/嵌入不注入时服务返回明确错误。
 	showMain    func()
 	setPetPanel func(open bool) bool
+	syncPet     func()
 }
 
 // New 创建插件宿主(尚不装载插件)。dispatch 是宿主用来把改动送回 UI 线程的函数。

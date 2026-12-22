@@ -1,4 +1,4 @@
-// 桌面宠物：主窗口最小化后，由宿主画进独立透明置顶窗口（window.pet 槽位）。
+// 桌面宠物：应用启动后，由宿主画进独立透明置顶窗口（window.pet 槽位）。
 // 收起态是一只宠物头像 + 最近一句对话气泡；点击后展开精简面板，可切换形象、
 // 选择机器人、输入内容并查看最近 20 条对话，也可点「主窗」还原 A哒 主窗口。
 //
@@ -324,7 +324,7 @@ export default {
       startPolling()
     }
 
-    // 主窗口还原、宠物窗口隐藏时宿主发 window.close：停表，避免后台空转。
+    // 宠物窗口隐藏（如 window.pet 槽位停用）时宿主发 window.close：停表，避免后台空转。
     function onHide() {
       stopPolling()
     }
@@ -351,17 +351,20 @@ export default {
 }
 
 export const template = (
-  <Column gap="0" align="center" justify="center">
-    <Row a-if={!state.open} a-on:click={openPanel} gap="12" align="end" padding="8,10" cursor="pointer">
+  <Column gap="0" align="center" justify="center" drag-window>
+    <Row a-if={!state.open} gap="12" align="end" padding="8,10">
       <Column align="center" gap="4">
         <Row width="88" height="88" radius="44" align="center" justify="center"
              border="1" a-bind:border-color={theme.border} a-bind:background={theme.elevated}
              shadow="2" shadow-y="2" shadow2="18" shadow2-y="6">
           <Image a-bind:src={state.petArt} width="72" height="72" fit="contain" />
         </Row>
-        <Text font-size="11" a-bind:color={theme.tertiary}>点我聊天</Text>
+        <Row a-on:click={openPanel} cursor="pointer" padding="2,4">
+          <Text font-size="11" a-bind:color={theme.tertiary}>点我聊天</Text>
+        </Row>
+        <Text font-size="10" a-bind:color={theme.tertiary}>可拖动我移动位置</Text>
       </Column>
-      <Column gap="4" padding="10,12" radius="14" max-width="208"
+      <Column a-on:click={openPanel} cursor="pointer" gap="4" padding="10,12" radius="14" max-width="208"
               border="1" a-bind:border-color={theme.border} a-bind:background={theme.elevated}
               shadow="2" shadow-y="1" shadow2="24" shadow2-y="8">
         <Row gap="6" align="center">

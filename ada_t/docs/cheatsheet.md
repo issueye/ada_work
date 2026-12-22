@@ -79,6 +79,8 @@ export default {
 | `Spacer` / `Divider` | Spacer 支持 width / height;Divider 支持 color / height | 占位/分隔 |
 | `Split` | size(第一面板宽,a-model 双向)/ vertical | 可拖拽分栏;恰好两个子节点 |
 
+`Column` / `Row` 额外支持 `drag-window`（布尔属性）：给它加上后用鼠标按住这块区域可拖动所在原生窗口（由 MyGo `Element.DragWindow()` 提供；内部可点击控件仍优先响应点击）。
+
 ### 文本
 | 控件 | 属性 |
 |---|---|
