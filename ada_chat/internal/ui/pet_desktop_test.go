@@ -37,6 +37,14 @@ func TestDesktopPetRendersMarkdown(t *testing.T) {
 	if err := tt.Click("点我聊天"); err != nil {
 		t.Fatal(err)
 	}
+	for i := 0; i < 20 && !tt.HasText("选一个机器人"); i++ {
+		tt.Advance(20 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !tt.HasText("选一个机器人") {
+		t.Fatalf("点击宠物应展开对话面板: %v", tt.Texts())
+	}
 	et := mui.NewTester(v.Root, ui.PetWindowExpandedWidth, ui.PetWindowExpandedHeight)
 	et.Frame()
 	waitHasText(t, et, "标题")

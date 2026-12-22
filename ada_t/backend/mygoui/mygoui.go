@@ -11,6 +11,7 @@ package mygoui
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -182,20 +183,21 @@ func (b *Backend) Stop() error {
 // —— 输入绑定状态(a-model 双向同步) ——
 
 type winInput struct {
-	mu    sync.Mutex
-	texts map[string]*string
-	nums  map[string]*float64
-	bools map[string]*bool
-	idxs  map[string]*int
-	f32s  map[string]*float32
-	lists map[string]*ui.ListState
-	pops  map[string]*bool
-	sText map[string]string
-	sNum  map[string]float64
-	sBool map[string]bool
-	sIdx  map[string]int
-	sF32  map[string]float32
-	sPop  map[string]bool
+	mu      sync.Mutex
+	texts   map[string]*string
+	nums    map[string]*float64
+	bools   map[string]*bool
+	idxs    map[string]*int
+	f32s    map[string]*float32
+	lists   map[string]*ui.ListState
+	scrolls map[string]*ui.ScrollState
+	pops    map[string]*bool
+	sText   map[string]string
+	sNum    map[string]float64
+	sBool   map[string]bool
+	sIdx    map[string]int
+	sF32    map[string]float32
+	sPop    map[string]bool
 	// images 缓存已解码的 <Image> 位图：同节点同 src 不重复解码，替换/淘汰时释放旧像素。
 	images   map[string]*cachedImage
 	imageSeq int64
@@ -205,11 +207,24 @@ func newWinInput() *winInput {
 	return &winInput{
 		texts: map[string]*string{}, nums: map[string]*float64{}, bools: map[string]*bool{},
 		idxs: map[string]*int{}, f32s: map[string]*float32{}, lists: map[string]*ui.ListState{},
-		pops:  map[string]*bool{},
-		sText: map[string]string{}, sNum: map[string]float64{}, sBool: map[string]bool{},
+		scrolls: map[string]*ui.ScrollState{},
+		pops:    map[string]*bool{},
+		sText:   map[string]string{}, sNum: map[string]float64{}, sBool: map[string]bool{},
 		sIdx: map[string]int{}, sF32: map[string]float32{}, sPop: map[string]bool{},
 		images: map[string]*cachedImage{},
 	}
+}
+
+// scrollState 按 scroll-key 跨帧保留滚动偏移，供 follow-end 自动跟到末尾。
+func (w *winInput) scrollState(key string) *ui.ScrollState {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s := w.scrolls[key]
+	if s == nil {
+		s = &ui.ScrollState{}
+		w.scrolls[key] = s
+	}
+	return s
 }
 
 // syncText 取文本绑定指针;先回报用户编辑,再同步 JS 值。
@@ -667,6 +682,15 @@ func replayEl(c *ui.Context, n *widget.Node, winID string, in *winInput, fire ba
 	case "Scroll":
 		// 垂直滚动容器;内容多时滚动,配合 grow 填满剩余空间。
 		el := applyLayout(ui.Scroll(c), n.Props)
+		if key, ok := n.Props["scroll-key"].(string); ok && key != "" {
+			s := in.scrollState(key)
+			// follow-end: 之前停在末尾（或第一次渲染）就继续跟到最新内容；
+			// 用户手动上滚后 Y < MaxY，不再强制拉回，保留阅读位置。
+			if propBool(n.Props, "follow-end") && (s.MaxY == 0 || s.Y >= s.MaxY-0.5) {
+				s.Y = math.MaxFloat32
+			}
+			el = el.TrackScroll(s)
+		}
 		el.Children(func() {
 			for _, ch := range n.Children {
 				replay(c, ch, winID, in, fire)

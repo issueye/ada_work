@@ -7,10 +7,16 @@
 
 ## 未发布
 
+### 优化：宠物对话自动跟随最新消息并放宽正文长度
+
+- `App.ReadChat` 的单条 Markdown 正文字符上限从 200 提到 `4000`（`chatReadTextLimit`），长回答的标题、列表、表格与代码块不再在半句处截断；仍保留 `…` 省略与换行。
+- TSX `Scroll` 新增 `scroll-key` + `follow-end` 属性：按 key 跨帧保存 MyGo `ScrollState`，原来在末尾（或首次）自动滚到最新内容；用户手动上滚后不再拉底，保留阅读位置。桌面宠物消息区使用 `scroll-key="pet-chat-messages" follow-end`。
+- `TestReadChatPreservesMarkdownNewlines` 等测试同步更新，覆盖 4000 字符裁剪与 Markdown 多块内容。
+
 ### 优化：宠物对话消息按 Markdown 渲染
 
 - 新增通用 TSX 控件 `Markdown`（`ada_t/internal/templatec` 白名单 + `mygoui` 调用 MyGo `markdown.View`），支持标题、列表、引用、表格、链接、行内代码和围栏代码块，颜色随窗口主题。
-- `App.ReadChat` 改为 `clipMarkdown`，只按字符数裁剪不再用 `Clip` 折叠换行；否则列表/代码块会被压成单行。`host.chat.read` 的单条上限仍为 200 字符。
+- `App.ReadChat` 改为 `clipMarkdown`，只按字符数裁剪不再用 `Clip` 折叠换行；否则列表/代码块会被压成单行。`host.chat.read` 的单条上限后来放宽为 4000 字符（见上一条）。
 - `PetDesktop` 与 `PetBuddy` 消息正文改用 `<Markdown>`；顶部气泡摘要 `state.speech` 用 `plainSpeech` 去掉 Markdown 原始标记，不再露出反引号/星号。
 - 新增 `TestReadChatPreservesMarkdownNewlines`、`TestDesktopPetRendersMarkdown` 覆盖换行保留、列表/粗体/行内代码/代码块渲染与原始标记不直接显示。
 

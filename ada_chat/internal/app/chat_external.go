@@ -126,11 +126,15 @@ func (a *App) ReadChat(botID, sessionID, limit int) (ChatReadResult, error) {
 			role = "assistant"
 		}
 		out.Messages = append(out.Messages, ChatMessageInfo{
-			ID: m.ID, Role: role, Text: clipMarkdown(m.Text, 200), Streaming: m.Streaming,
+			ID: m.ID, Role: role, Text: clipMarkdown(m.Text, chatReadTextLimit), Streaming: m.Streaming,
 		})
 	}
 	return out, nil
 }
+
+// chatReadTextLimit 是给宠物对话窗的单条 Markdown 正文上限；足够容纳列表、
+// 表格和代码块，同时不让 20 条历史把 RPC/UI 状态撑得过大。
+const chatReadTextLimit = 4000
 
 // clipMarkdown 保留换行与连续空白：宠物对话窗要按 Markdown 渲染标题、列表
 // 与代码块，不能用 Clip 把正文压平成单行；仍按字符数限制上下文体积。

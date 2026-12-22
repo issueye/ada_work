@@ -114,7 +114,7 @@ func TestReadChatPicksLatestNormalSession(t *testing.T) {
 		{ID: 3, BotID: 1, Updated: now, TaskID: 9, Messages: []*Message{{ID: 3, Role: RoleUser, Text: "任务"}}},
 		{ID: 4, BotID: 1, Updated: now.Add(-time.Minute), Messages: []*Message{
 			{ID: 4, Role: RoleUser, Text: "新会话"},
-			{ID: 5, Role: RoleAssistant, Text: strings.Repeat("长", 260)},
+			{ID: 5, Role: RoleAssistant, Text: strings.Repeat("长", chatReadTextLimit+10)},
 		}},
 	}
 	read, err := a.ReadChat(1, 0, 1)

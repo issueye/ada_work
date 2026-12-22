@@ -469,7 +469,7 @@ export const template = (
             <Text a-if={state.selectedId > 0} font-size="11" a-bind:color={theme.accent}>{selectedStateLabel()}</Text>
           </Row>
           <Divider a-bind:color={theme.border} />
-          <Scroll grow min-height="0">
+          <Scroll grow min-height="0" scroll-key="pet-chat-messages" follow-end>
             <Column padding="10,12" gap="8">
               <Column a-for="m in state.messages" a-key={m.id} gap="3" padding="8,10" radius="10"
                       border="1" a-bind:border-color={theme.border} a-bind:background={msgBg(m.role)}>
