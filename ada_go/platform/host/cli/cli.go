@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -22,6 +24,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/catalog"
 	"github.com/issueye/ada_go_v2/platform/cli"
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
+	hostrelay "github.com/issueye/ada_go_v2/platform/host/relay"
 	hostrpc "github.com/issueye/ada_go_v2/platform/host/rpc"
 	"github.com/issueye/ada_go_v2/platform/install"
 	installcli "github.com/issueye/ada_go_v2/platform/install/cli"
@@ -73,6 +76,8 @@ func RunWithIO(args []string, in io.Reader, out, errOut io.Writer) int {
 		return cmdAgent(args[1:], out, errOut)
 	case "rpc":
 		return cmdRPC(args[1:], in, out, errOut)
+	case "relay":
+		return cmdRelay(args[1:], out, errOut)
 	case "verify":
 		return inst.Verify(args[1:], out, errOut)
 	case "install":
@@ -112,7 +117,8 @@ func usage(w io.Writer) {
   ada up      <插件目录|--preset 文件>
   ada inspect <插件目录|--preset 文件> [-json] [-chain]
   ada agent   <插件目录|--preset 文件> -message <文本> [-workspace <id>] [-json]
-  ada rpc     <插件目录|--preset 文件>
+  ada rpc     <插件目录|--preset 文件> [-listen 地址 [-token 令牌] | -relay 地址 -room 房间 [-token 令牌]]
+  ada relay   -listen 地址 [-token 令牌]
   ada verify  <插件目录> [-keys 密钥文件] [-require-signature]
   ada install <插件目录> -dest <安装根> [-keys 密钥文件] [-require-signature] [-yes]
   ada list    -dest <安装根>
@@ -128,6 +134,11 @@ func usage(w io.Writer) {
 
 rpc 在 stdin/stdout 上说自研 RPC 控制协议(ADR 0026);
 stdout 只输出协议消息,日志一律走 stderr。
+rpc -listen 地址 改为 TCP 监听(建议同时设 -token;非本机监听必须设),
+移动端 ada_mobile 通过「局域网模式」直连同一个 agent。
+rpc -relay 地址 -room 房间 改为主动连接中继服务(ada relay);手机切到「中继模式」
+填同一中继地址、房间与令牌即可从任意网络接入,无需在同一局域网。
+relay 启动中继服务:只做握手鉴权与按房间转发,不解析 RPC;手机断开后电脑端保持在线。
 
 退出码:0=成功,1=计划不可执行/装配或校验失败,2=用法错误。
 `)
@@ -520,11 +531,107 @@ func cmdVersion(out io.Writer) int {
 	return 0
 }
 
+// rpcFlags 是 rpc 子命令自己的网络开关;其余参数仍交给 parseTarget。
+type rpcFlags struct {
+	listen string
+	relay  string
+	room   string
+	token  string
+}
+
+// parseRPCFlags 从参数里摘出 -listen / -relay / -room / -token,其余原样返回给目标参数解析。
+func parseRPCFlags(args []string) (rpcFlags, []string, string) {
+	var f rpcFlags
+	rest := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		name, val, hasEq := strings.Cut(arg, "=")
+		switch name {
+		case "-listen", "--listen", "-relay", "--relay", "-room", "--room", "-token", "--token":
+			if !hasEq {
+				if i+1 >= len(args) {
+					return f, nil, name + " 需要值"
+				}
+				i++
+				val = args[i]
+			}
+			switch name {
+			case "-listen", "--listen":
+				f.listen = strings.TrimSpace(val)
+			case "-relay", "--relay":
+				f.relay = strings.TrimSpace(val)
+			case "-room", "--room":
+				f.room = strings.TrimSpace(val)
+			default:
+				f.token = val
+			}
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	return f, rest, ""
+}
+
+// requireTokenForRemote 报告监听地址是否暴露到非本机:非回环地址没有令牌时拒绝启动。
+func requireTokenForRemote(addr, token string) error {
+	if strings.TrimSpace(token) != "" {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("监听地址非法 %q: %w", addr, err)
+	}
+	if host == "" {
+		return fmt.Errorf("监听 %s 会暴露到所有网卡,必须设置 -token", addr)
+	}
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("监听 %s 不是本机地址,必须设置 -token", addr)
+}
+
 // cmdRPC 在 stdin/stdout 上跑自研 RPC(ADR 0026):装配 preset 后交给 host/rpc。
 //
 // 旧协议适配层已删除，协议唯一。
 // stdout 只放协议消息;日志/警告/装配输出全部走 stderr,避免污染协议流。
+// 指定 -listen 时改为 TCP 监听,供移动端/远程客户端连接。
 func cmdRPC(args []string, in io.Reader, out, errOut io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	return cmdRPCContext(ctx, args, in, out, errOut)
+}
+
+// cmdRPCContext 是 cmdRPC 的可取消版本(测试用来关闭 TCP 监听)。
+func cmdRPCContext(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) int {
+	rpc, args, bad := parseRPCFlags(args)
+	if bad != "" {
+		fmt.Fprintln(errOut, bad)
+		usage(errOut)
+		return 2
+	}
+	if rpc.listen != "" && rpc.relay != "" {
+		fmt.Fprintln(errOut, "-listen 与 -relay 不能同时使用")
+		return 2
+	}
+	if rpc.listen != "" {
+		if err := requireTokenForRemote(rpc.listen, rpc.token); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 2
+		}
+	}
+	if rpc.relay != "" {
+		if _, err := hostrelay.NormalizeAddr(rpc.relay); err != nil {
+			fmt.Fprintln(errOut, err)
+			return 2
+		}
+		if rpc.room == "" {
+			fmt.Fprintln(errOut, "中继模式需要 -room 房间号")
+			return 2
+		}
+	}
 	t := parseTarget(args)
 	if t.bad != "" {
 		fmt.Fprintln(errOut, t.bad)
@@ -586,10 +693,102 @@ func cmdRPC(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 1
 	}
 	defer func() { _ = app.Stop(context.Background()) }()
-	if err := hostrpc.ServeWithManifests(context.Background(), app, in, out, manifests); err != nil {
+	if rpc.relay != "" {
+		target, _ := hostrelay.NormalizeAddr(rpc.relay)
+		fmt.Fprintf(out, "中继连接: %s（房间 %s）\n", target, rpc.room)
+		serve := func(conn io.ReadWriteCloser) error {
+			return hostrpc.ServeWithOptions(ctx, app, conn, conn, hostrpc.Options{Manifests: manifests, Token: rpc.token})
+		}
+		err := hostrelay.RunAgent(ctx, hostrelay.AgentOptions{
+			Addr: target, Room: rpc.room, Token: rpc.token,
+			Logf: func(format string, args ...any) { fmt.Fprintf(errOut, "中继: "+format+"\n", args...) },
+		}, serve)
+		if err != nil {
+			if ctx.Err() != nil {
+				fmt.Fprintln(out, "已停止。")
+				return 0
+			}
+			fmt.Fprintln(errOut, "中继服务失败:", err)
+			return 1
+		}
+		fmt.Fprintln(out, "已停止。")
+		return 0
+	}
+	if rpc.listen != "" {
+		ln, err := net.Listen("tcp", rpc.listen)
+		if err != nil {
+			fmt.Fprintln(errOut, "监听失败:", err)
+			return 1
+		}
+		fmt.Fprintf(out, "RPC 服务: tcp://%s\n", ln.Addr().String())
+		if rpc.token == "" {
+			fmt.Fprintln(errOut, "提示: 未设置 -token，仅建议本机回环地址使用。")
+		}
+		if err := hostrpc.ServeTCP(ctx, app, ln, hostrpc.TCPOptions{Manifests: manifests, Token: rpc.token}); err != nil {
+			fmt.Fprintln(errOut, "控制服务失败:", err)
+			return 1
+		}
+		fmt.Fprintln(out, "已停止。")
+		return 0
+	}
+	if err := hostrpc.ServeWithOptions(ctx, app, in, out, hostrpc.Options{Manifests: manifests}); err != nil {
 		fmt.Fprintln(errOut, "控制服务失败:", err)
 		return 1
 	}
+	return 0
+}
+
+// cmdRelay 启动中继服务:手机与电脑都主动连它,按房间配对并逐行透传 RPC 帧。
+func cmdRelay(args []string, out, errOut io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	return cmdRelayContext(ctx, args, out, errOut)
+}
+
+// cmdRelayContext 是 cmdRelay 的可取消版本(测试用来关闭监听)。
+func cmdRelayContext(ctx context.Context, args []string, out, errOut io.Writer) int {
+	f, rest, bad := parseRPCFlags(args)
+	if bad != "" {
+		fmt.Fprintln(errOut, bad)
+		usage(errOut)
+		return 2
+	}
+	if len(rest) > 0 {
+		fmt.Fprintln(errOut, "未知参数:", rest[0])
+		usage(errOut)
+		return 2
+	}
+	if f.relay != "" || f.room != "" {
+		fmt.Fprintln(errOut, "ada relay 不接受 -relay / -room（它们属于 ada rpc）")
+		return 2
+	}
+	if f.listen == "" {
+		fmt.Fprintln(errOut, "relay 需要 -listen 地址")
+		usage(errOut)
+		return 2
+	}
+	if err := requireTokenForRemote(f.listen, f.token); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
+	ln, err := net.Listen("tcp", f.listen)
+	if err != nil {
+		fmt.Fprintln(errOut, "监听失败:", err)
+		return 1
+	}
+	fmt.Fprintf(out, "中继服务: tcp://%s\n", ln.Addr().String())
+	if f.token == "" {
+		fmt.Fprintln(errOut, "提示: 未设置 -token，仅建议本机回环测试使用。")
+	}
+	opts := hostrelay.ServerOptions{
+		Token: f.token,
+		Logf:  func(format string, args ...any) { fmt.Fprintf(errOut, "中继: "+format+"\n", args...) },
+	}
+	if err := hostrelay.ServeTCP(ctx, ln, opts); err != nil {
+		fmt.Fprintln(errOut, "中继服务失败:", err)
+		return 1
+	}
+	fmt.Fprintln(out, "已停止。")
 	return 0
 }
 

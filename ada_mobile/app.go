@@ -1,0 +1,662 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	kit "github.com/Cyenoch/mygoui/uiarc"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
+
+	"ada_mobile/internal/ada"
+)
+
+// appVersion 是移动端版本号，展示在「我的」页与关于区。
+const appVersion = "0.2.0"
+
+// screen 是移动端的页面：三个底部 Tab + 全屏聊天页。
+type screen int
+
+const (
+	screenHome screen = iota // 底部 Tab 0：对话
+	screenCaps               // 底部 Tab 1：能力
+	screenMe                 // 底部 Tab 2：我的
+	screenChat               // 全屏：聊天
+)
+
+const (
+	statusDisconnected = iota
+	statusConnecting
+	statusConnected
+)
+
+const (
+	maxReconnectAttempts = 3
+	// startCommand 是「我的」页展示的电脑端局域网启动示例；点击可复制。
+	startCommand = "ada rpc --preset presets/rpc-release.preset.json -listen 0.0.0.0:17890 -token 你的令牌"
+)
+
+// 连接模式：局域网直连 ada rpc -listen，或经中继 ada relay 配对。
+const (
+	modeLAN = iota
+	modeRelay
+)
+
+const (
+	modeNameLAN   = "lan"
+	modeNameRelay = "relay"
+)
+
+// connectConfig 是一次连接所需的目标信息，由「我的」页配置生成。
+type connectConfig struct {
+	Mode      string
+	Addr      string
+	RelayAddr string
+	Room      string
+	Token     string
+}
+
+// reconnectDelay 是第 attempt 次自动重连前的等待；测试里可以改小。
+var reconnectDelay = func(attempt int) time.Duration {
+	return time.Duration(1<<attempt) * time.Second
+}
+
+// transport 是 App 对 RPC 客户端的最小依赖；测试用 fake 替换，生产走 internal/ada。
+type transport interface {
+	ListSessions(ctx context.Context) ([]control.SessionInfo, error)
+	CreateSession(ctx context.Context, title, cwd string) (control.SessionInfo, error)
+	LoadSession(ctx context.Context, id string) (control.LoadReply, error)
+	Prompt(ctx context.Context, sessionID, text string) (control.TurnResult, error)
+	Cancel(ctx context.Context, sessionID string) (bool, error)
+	Handle(method string, h ada.Handler)
+	Done() <-chan struct{}
+	Close() error
+}
+
+type dialFactory func(cfg connectConfig, onUpdate func(control.Update)) (transport, control.HelloReply, error)
+
+// dialReal 按模式建立连接（局域网直连或中继配对），完成 hello 握手后返回可用传输。
+func dialReal(cfg connectConfig, onUpdate func(control.Update)) (transport, control.HelloReply, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	var (
+		c   *ada.Client
+		err error
+	)
+	if cfg.Mode == modeNameRelay {
+		c, err = ada.DialRelay(ctx, cfg.RelayAddr, cfg.Room, cfg.Token, onUpdate)
+	} else {
+		c, err = ada.Dial(ctx, cfg.Addr, cfg.Token, onUpdate)
+	}
+	if err != nil {
+		return nil, control.HelloReply{}, err
+	}
+	rep, err := c.Hello(ctx)
+	if err != nil {
+		_ = c.Close()
+		return nil, control.HelloReply{}, err
+	}
+	return c, rep, nil
+}
+
+// app 是移动端全部状态。信号在 UI 线程读写；网络回调通过 postRun 回到 UI 线程。
+type app struct {
+	appearance *kit.Appearance
+
+	screen     *ui.Signal[int]
+	mode       *ui.Signal[int]
+	addr       *ui.Signal[string]
+	relayAddr  *ui.Signal[string]
+	room       *ui.Signal[string]
+	token      *ui.Signal[string]
+	status     *ui.Signal[int]
+	statusText *ui.Signal[string]
+	errText    *ui.Signal[string]
+	serverInfo *ui.Signal[string]
+
+	caps    *ui.Signal[*capsInfo]
+	capsTab *ui.Signal[int]
+
+	sessions      *ui.Signal[[]control.SessionInfo]
+	filtered      *ui.Memo[[]control.SessionInfo]
+	search        *ui.Signal[string]
+	activeSession *ui.Signal[string]
+	currentChat   *ui.Signal[*chatState]
+	chats         map[string]*chatState // 只在 UI 线程访问
+
+	permissions *ui.Signal[[]*permissionPrompt]
+	asks        *ui.Signal[[]*askPrompt]
+
+	preview     *ui.Signal[*ui.Bitmap]
+	previewOpen *ui.Signal[bool]
+	copiedCmd   *ui.Signal[bool]
+
+	configFile  string
+	pendingAuto bool
+
+	postMu sync.RWMutex
+	post   func(func())
+
+	mu           sync.Mutex
+	tr           transport
+	factory      dialFactory
+	manualClosed bool
+}
+
+func newApp() *app {
+	a := &app{
+		appearance:    kit.NewAppearance(false, kit.Violet),
+		screen:        ui.NewSignal(int(screenHome)),
+		mode:          ui.NewSignal(modeLAN),
+		addr:          ui.NewSignal(ada.DefaultAddr),
+		relayAddr:     ui.NewSignal(""),
+		room:          ui.NewSignal(""),
+		token:         ui.NewSignal(""),
+		status:        ui.NewSignal(statusDisconnected),
+		statusText:    ui.NewSignal("未连接"),
+		errText:       ui.NewSignal(""),
+		serverInfo:    ui.NewSignal(""),
+		caps:          ui.NewSignal[*capsInfo](nil),
+		capsTab:       ui.NewSignal(0),
+		sessions:      ui.NewSignalFunc[[]control.SessionInfo](nil, nil),
+		search:        ui.NewSignal(""),
+		activeSession: ui.NewSignal(""),
+		currentChat:   ui.NewSignal[*chatState](nil),
+		chats:         map[string]*chatState{},
+		permissions:   ui.NewSignalFunc[[]*permissionPrompt](nil, nil),
+		asks:          ui.NewSignalFunc[[]*askPrompt](nil, nil),
+		preview:       ui.NewSignal[*ui.Bitmap](nil),
+		previewOpen:   ui.NewSignal(false),
+		copiedCmd:     ui.NewSignal(false),
+	}
+	// filtered 是「会话列表 + 搜索关键词」的派生结果；Home 用 For 订阅它。
+	a.filtered = ui.NewMemoFunc(func() []control.SessionInfo {
+		list := a.sessions.Get()
+		q := strings.ToLower(strings.TrimSpace(a.search.Get()))
+		if q == "" {
+			return list
+		}
+		out := make([]control.SessionInfo, 0, len(list))
+		for _, s := range list {
+			if strings.Contains(strings.ToLower(s.Title), q) || strings.Contains(strings.ToLower(s.ID), q) {
+				out = append(out, s)
+			}
+		}
+		return out
+	}, nil)
+	return a
+}
+
+func (a *app) setPost(fn func(func())) {
+	a.postMu.Lock()
+	a.post = fn
+	a.postMu.Unlock()
+}
+
+// postRun 把 fn 投递到 UI 线程；测试/未建窗口时直接执行。
+func (a *app) postRun(fn func()) {
+	a.postMu.RLock()
+	p := a.post
+	a.postMu.RUnlock()
+	if p != nil {
+		p(fn)
+		return
+	}
+	fn()
+}
+
+// ---- 配置 ----
+
+type mobileConfig struct {
+	Mode      string `json:"mode,omitempty"` // lan（默认）/ relay
+	Addr      string `json:"addr"`
+	RelayAddr string `json:"relayAddr,omitempty"`
+	Room      string `json:"room,omitempty"`
+	Token     string `json:"token,omitempty"`
+	Dark      bool   `json:"dark,omitempty"`
+}
+
+func (a *app) configPath() string {
+	if a.configFile != "" {
+		return a.configFile
+	}
+	dir, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil || dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "mobile.json")
+}
+
+// loadConfig 读取本机保存的连接配置；返回是否已有保存配置（用于启动自动连接）。
+func (a *app) loadConfig() bool {
+	path := a.configPath()
+	if path == "" {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var cfg mobileConfig
+	if json.Unmarshal(raw, &cfg) != nil {
+		return false
+	}
+	if cfg.Mode == modeNameRelay {
+		a.mode.Set(modeRelay)
+	}
+	if strings.TrimSpace(cfg.Addr) != "" {
+		a.addr.Set(strings.TrimSpace(cfg.Addr))
+	}
+	a.relayAddr.Set(strings.TrimSpace(cfg.RelayAddr))
+	a.room.Set(strings.TrimSpace(cfg.Room))
+	a.token.Set(cfg.Token)
+	if cfg.Dark {
+		a.appearance.Dark.Set(true)
+	}
+	if a.mode.Peek() == modeRelay {
+		return strings.TrimSpace(cfg.RelayAddr) != "" && strings.TrimSpace(cfg.Room) != ""
+	}
+	return strings.TrimSpace(cfg.Addr) != ""
+}
+
+func (a *app) saveConfig() {
+	path := a.configPath()
+	if path == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	mode := modeNameLAN
+	if a.mode.Peek() == modeRelay {
+		mode = modeNameRelay
+	}
+	cfg := mobileConfig{
+		Mode:      mode,
+		Addr:      strings.TrimSpace(a.addr.Peek()),
+		RelayAddr: strings.TrimSpace(a.relayAddr.Peek()),
+		Room:      strings.TrimSpace(a.room.Peek()),
+		Token:     a.token.Peek(),
+		Dark:      a.appearance.Dark.Peek(),
+	}
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(path, append(raw, '\n'), 0o600)
+}
+
+// ---- 连接 ----
+
+func (a *app) connect() { a.connectInternal(0) }
+
+// connectInternal 连接 agent；attempt > 0 表示第 attempt 次自动重连。
+func (a *app) connectInternal(attempt int) {
+	if a.status.Peek() == statusConnecting || a.status.Peek() == statusConnected {
+		return
+	}
+	cfg := connectConfig{
+		Mode:      modeNameLAN,
+		Addr:      strings.TrimSpace(a.addr.Peek()),
+		RelayAddr: strings.TrimSpace(a.relayAddr.Peek()),
+		Room:      strings.TrimSpace(a.room.Peek()),
+		Token:     a.token.Peek(),
+	}
+	if a.mode.Peek() == modeRelay {
+		cfg.Mode = modeNameRelay
+		switch {
+		case cfg.RelayAddr == "":
+			a.errText.Set("请先在「我的」里填写中继地址")
+			a.screen.Set(int(screenMe))
+			return
+		case cfg.Room == "":
+			a.errText.Set("请先在「我的」里填写房间号")
+			a.screen.Set(int(screenMe))
+			return
+		}
+	} else if cfg.Addr == "" {
+		a.errText.Set("请先在「我的」里填写服务器地址")
+		a.screen.Set(int(screenMe))
+		return
+	}
+	factory := a.factory
+	if factory == nil {
+		factory = dialReal
+	}
+	a.mu.Lock()
+	a.manualClosed = false
+	a.mu.Unlock()
+	a.status.Set(statusConnecting)
+	if attempt > 0 {
+		a.statusText.Set(fmt.Sprintf("自动重连中（%d/%d）…", attempt, maxReconnectAttempts))
+	} else {
+		a.statusText.Set("正在连接…")
+	}
+	a.errText.Set("")
+	go func() {
+		tr, hello, err := factory(cfg, func(u control.Update) {
+			a.postRun(func() { a.onUpdate(u) })
+		})
+		a.postRun(func() {
+			if err != nil {
+				a.status.Set(statusDisconnected)
+				a.statusText.Set("未连接")
+				if attempt > 0 {
+					a.errText.Set(fmt.Sprintf("自动重连失败（%d/%d）: %s", attempt, maxReconnectAttempts, ada.ErrorText(err)))
+					if attempt < maxReconnectAttempts {
+						a.scheduleReconnect(attempt + 1)
+					}
+				} else {
+					a.errText.Set("连接失败: " + ada.ErrorText(err))
+				}
+				return
+			}
+			tr.Handle(control.MethodSessionPermission, a.handlePermission)
+			tr.Handle("ask.request", a.handleAsk)
+			go func() {
+				<-tr.Done()
+				a.postRun(func() { a.onTransportClosed(tr) })
+			}()
+			a.mu.Lock()
+			a.tr = tr
+			a.mu.Unlock()
+			a.status.Set(statusConnected)
+			a.statusText.Set("已连接")
+			a.errText.Set("")
+			a.applyHello(hello)
+			a.saveConfig()
+			a.refreshSessions()
+		})
+	}()
+}
+
+func (a *app) disconnect() {
+	a.mu.Lock()
+	tr := a.tr
+	a.tr = nil
+	a.manualClosed = true
+	a.mu.Unlock()
+	if tr != nil {
+		_ = tr.Close()
+	}
+	a.status.Set(statusDisconnected)
+	a.statusText.Set("未连接")
+	a.serverInfo.Set("")
+	a.caps.Set(nil)
+	a.sessions.Set(nil)
+	a.search.Set("")
+	a.errText.Set("")
+	a.cancelAllPermissions()
+	a.cancelAllAsks()
+}
+
+// currentTransport 返回当前可用传输。
+func (a *app) currentTransport() transport {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.tr
+}
+
+// onTransportClosed 是传输意外断开（服务端退出/网络中断）的统一收尾：清状态并自动重连。
+func (a *app) onTransportClosed(tr transport) {
+	a.mu.Lock()
+	same := a.tr == tr
+	if same {
+		a.tr = nil
+	}
+	manual := a.manualClosed
+	a.mu.Unlock()
+	if !same {
+		return // 主动断开/重连替换掉的旧连接
+	}
+	a.status.Set(statusDisconnected)
+	a.statusText.Set("未连接")
+	a.serverInfo.Set("")
+	a.caps.Set(nil)
+	a.cancelAllPermissions()
+	a.cancelAllAsks()
+	if manual {
+		return
+	}
+	a.errText.Set("连接已断开，正在自动重连…")
+	a.scheduleReconnect(1)
+}
+
+// scheduleReconnect 在延迟后尝试第 attempt 次自动重连；手动断开/已连上时取消。
+func (a *app) scheduleReconnect(attempt int) {
+	if attempt > maxReconnectAttempts {
+		a.errText.Set("连接已断开，请检查网络后手动重连")
+		return
+	}
+	time.AfterFunc(reconnectDelay(attempt), func() {
+		a.postRun(func() {
+			a.mu.Lock()
+			manual, has := a.manualClosed, a.tr != nil
+			a.mu.Unlock()
+			if manual || has || a.status.Peek() != statusDisconnected {
+				return
+			}
+			a.connectInternal(attempt)
+		})
+	})
+}
+
+func (a *app) saveAndConnect() {
+	a.saveConfig()
+	if a.status.Peek() == statusConnected || a.status.Peek() == statusConnecting {
+		a.disconnect()
+	}
+	a.screen.Set(int(screenHome))
+	a.connect()
+}
+
+// ---- 会话 ----
+
+func sessionWhen(s control.SessionInfo) time.Time {
+	if !s.UpdatedAt.IsZero() {
+		return s.UpdatedAt
+	}
+	return s.CreatedAt
+}
+
+func formatWhen(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	loc := t.Local()
+	now := time.Now()
+	if loc.Year() == now.Year() && loc.YearDay() == now.YearDay() {
+		return loc.Format("15:04")
+	}
+	if loc.Year() == now.Year() {
+		return loc.Format("1月2日")
+	}
+	return loc.Format("2006-1-2")
+}
+
+func (a *app) refreshSessions() {
+	tr := a.currentTransport()
+	if tr == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		list, err := tr.ListSessions(ctx)
+		a.postRun(func() {
+			if a.currentTransport() != tr {
+				return
+			}
+			if err != nil {
+				a.errText.Set("读取会话失败: " + ada.ErrorText(err))
+				return
+			}
+			sort.SliceStable(list, func(i, j int) bool {
+				return sessionWhen(list[i]).After(sessionWhen(list[j]))
+			})
+			a.sessions.Set(list)
+		})
+	}()
+}
+
+func (a *app) newSession() {
+	tr := a.currentTransport()
+	if tr == nil {
+		a.errText.Set("尚未连接 ada")
+		return
+	}
+	a.errText.Set("")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		info, err := tr.CreateSession(ctx, "新对话", "")
+		a.postRun(func() {
+			if err != nil {
+				a.errText.Set("新建对话失败: " + ada.ErrorText(err))
+				return
+			}
+			list := append([]control.SessionInfo{info}, a.sessions.Peek()...)
+			a.sessions.Set(list)
+			st := a.ensureChat(info.ID, info.Title)
+			a.openChat(st)
+		})
+	}()
+}
+
+func (a *app) ensureChat(id, title string) *chatState {
+	if st, ok := a.chats[id]; ok {
+		if title != "" {
+			st.title.Set(title)
+		}
+		return st
+	}
+	st := newChatState(id, title)
+	a.chats[id] = st
+	return st
+}
+
+func (a *app) openChat(st *chatState) {
+	a.activeSession.Set(st.sessionID)
+	a.currentChat.Set(st)
+	a.screen.Set(int(screenChat))
+}
+
+func (a *app) openSession(id string) {
+	info := control.SessionInfo{ID: id}
+	for _, s := range a.sessions.Peek() {
+		if s.ID == id {
+			info = s
+			break
+		}
+	}
+	st, exists := a.chats[id]
+	if !exists {
+		st = a.ensureChat(id, info.Title)
+		st.loading.Set(true)
+		tr := a.currentTransport()
+		if tr != nil {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				rep, err := tr.LoadSession(ctx, id)
+				a.postRun(func() {
+					st.loading.Set(false)
+					if err != nil {
+						st.err.Set("加载历史失败: " + ada.ErrorText(err))
+						return
+					}
+					if rep.Session.Title != "" {
+						st.title.Set(rep.Session.Title)
+					}
+					st.applyHistory(rep.Updates)
+				})
+			}()
+		} else {
+			st.loading.Set(false)
+		}
+	}
+	a.openChat(st)
+}
+
+// sessionBusy 表示该会话正在流式回复，用于首页「生成中」标记。
+func (a *app) sessionBusy(id string) bool {
+	if st, ok := a.chats[id]; ok {
+		return st.streaming.Get()
+	}
+	return false
+}
+
+// pendingCount 是待确认的权限请求与待回答的提问总数。
+func (a *app) pendingCount() int {
+	return len(a.permissions.Get()) + len(a.asks.Get())
+}
+
+// pendingSession 返回第一条待处理的会话 id，用于首页提示卡跳转。
+func (a *app) pendingSession() string {
+	if list := a.permissions.Get(); len(list) > 0 {
+		return list[0].req.SessionID
+	}
+	if list := a.asks.Get(); len(list) > 0 {
+		return list[0].sessionID
+	}
+	return ""
+}
+
+// openPending 跳到有待处理事项的会话（已在当前会话则直接切回聊天页）。
+func (a *app) openPending() {
+	sid := a.pendingSession()
+	if sid == "" {
+		return
+	}
+	if cur := a.currentChat.Peek(); cur != nil && cur.sessionID == sid {
+		a.screen.Set(int(screenChat))
+		return
+	}
+	a.openSession(sid)
+}
+
+// modeLabel 返回当前连接模式的中文名。
+func (a *app) modeLabel() string {
+	if a.mode.Get() == modeRelay {
+		return "中继"
+	}
+	return "局域网"
+}
+
+// endpointText 是首页/我的页展示的连接目标摘要。
+func (a *app) endpointText() string {
+	if a.mode.Get() == modeRelay {
+		relay := strings.TrimSpace(a.relayAddr.Get())
+		room := strings.TrimSpace(a.room.Get())
+		switch {
+		case relay == "" && room == "":
+			return "中继 · 尚未配置"
+		case room == "":
+			return "中继 · " + relay
+		case relay == "":
+			return "中继 · 房间 " + room
+		default:
+			return "中继 · " + relay + " · 房间 " + room
+		}
+	}
+	return "局域网 · " + strings.TrimSpace(a.addr.Get())
+}
+
+func (a *app) applyHello(hello control.HelloReply) {
+	server := strings.TrimSpace(hello.Server)
+	if server == "" {
+		server = "ada"
+	}
+	tools := buildCapTools(hello.Caps)
+	plugins := buildCapPlugins(hello.Caps)
+	a.serverInfo.Set(fmt.Sprintf("%s · %d 个工具 · %d 个插件", server, len(tools), len(plugins)))
+	a.caps.Set(&capsInfo{Tools: tools, Plugins: plugins, Server: server})
+}

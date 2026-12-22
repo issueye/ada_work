@@ -7,6 +7,40 @@
 
 ## 未发布
 
+### 新增：移动端双连接模式（局域网 / 中继）与 `ada relay`
+
+- 新增 `ada_go/platform/host/relay` 包：先以一行 JSON 完成 `agent`/`client` 注册与配对握手（房间号 1–64 字符、令牌常量时间比较、房间数上限），之后按行透传 RPC 帧；同一房间只保留最新电脑端与一个手机端连接，手机断开后电脑端保持在线，手机可重新配对；提供 `DialAgent`/`DialClient`/`Endpoint` 与带 1s→2s→…→15s 退避的 `RunAgent`（令牌错误等明确拒绝不重试）。
+- CLI 新增中继入口：`ada relay -listen 地址 [-token 令牌]`（非本机监听无令牌拒绝启动）；`ada rpc` 新增 `-relay 地址 -room 房间`（与 `-listen` 互斥，省略端口补 17900，`-token` 同时用于中继校验与 RPC hello）；用法与提示同步更新。
+- 移动端新增「局域网 / 中继」双模式：`internal/ada` 新增 `DialRelay`（经 `relay.DialClient` 配对后复用同一套 wire/control RPC）；`mobile.json` 新增 `mode`/`relayAddr`/`room`；「我的」页用分段控件切换模式并展示对应字段与启动命令，首页状态条显示 `局域网 · 地址` 或 `中继 · 中继地址 · 房间 房间号`，校验缺失字段并支持编辑时清除旧错误；自动重连在两种模式下同样生效。
+- 验证：`go test ./platform/host/...`（新增 `relay` 包测试与 `TestRelayModeEndToEnd` 真实中继 + `ada rpc --relay` 端到端：令牌校验、hello、session.create/list、手机重连后电脑端仍在线）；`ada_mobile` 新增 `internal/ada/relay_test.go` 与 `TestMobileRelayModeSettingsAndConnect`；`go test ./...`、`go vet` 通过；截图见 `ada_mobile/docs/mobile-me-relay.png`、`mobile-home-relay.png`。
+
+### 新增：A哒移动端 0.2.0——功能调研、UI 设计稿与富交互实现
+
+- 调研与设计：新增 `ada_mobile/docs/feature-research.md`（现状诊断、Happy/Happier/RikkaHub/Kelivo/商业助手的对标矩阵、场景 S1–S7、FR-01 ~ FR-20 分级需求、协议可行性映射与验收清单）与 `ada_mobile/docs/ui-design.html`（设计 tokens、信息架构、7 个界面高保真稿与组件状态规范）。
+- 信息架构：底部三 Tab（对话 / 能力 / 我的）+ 全屏聊天页；对话首页改为状态条（含自动重连状态）+ 待处理提示卡 + 会话搜索 + 新建 + 会话列表（带「生成中」标记）。
+- 富助手消息（`ada_mobile/chat.go`、`view_chat.go`）：一条助手消息按序展示过程注记（`context/injected`、`retrospect/result`）、可折叠思考卡（`assistant/reasoning` 流式 + 完成字数 + 展开全文）、任务计划卡（`plugin:plan/updated`，n/m 进度与步骤三态）、工具调用卡（`tool/call` / `tool/progress` / `tool/result`，展开看参数与结果）、正文 `MarkdownStream`、用量行（模型/输入/输出/缓存与上下文占比例进度条）；工具结果中的 `image` 块解码为位图（≤2 张、单张 ≤1.5 MiB），展示缩略图并可点击全屏预览；历史回放复用同一解析器。
+- 权限与提问（`ask.go`）：权限卡按 `session.permission.options` 渲染全部选项（允许一次/始终允许/拒绝/始终拒绝，按 kind 排序并兜底默认两项），支持多请求计数；新增 `ask.request` 处理器与表单（单选/多选/补充文本、未答完不可提交、提交回传 `{outcome:"answered",answers:[...]}`、跳回传 `{outcome:"cancelled"}`，超时按服务端值封顶 15 分钟）。
+- 能力页与我的页：新增 `caps.go` 解析 `hello.caps.toolDetails/pluginDetails`（旧服务端回退名称列表），「能力」页分工具/插件展示说明、来源、只读标记与信任等级；「我的」页整合连接配置、深色外观、启动命令复制与关于信息。
+- 输入与可靠性：多行输入框（1–4 行自适应）、快捷指令 chips、复制回复（1.5s「已复制」）、失败消息「重试」、断线自动重连（2s/4s/8s，最多 3 次）；品牌主按钮统一为紫罗兰色，自定义配色用 `LightDark` 跟随深色主题。
+- 验证：`ada_mobile` 单测覆盖连接/搜索/历史回放、富消息（思考/工具/图片预览/计划/用量/注记/复制）、权限四选项、提问提交与跳过、能力/我的页、待处理提示、自动重连、失败重试、深色主题；`go test ./...`、`go vet ./...` 通过；`go tool mygo build -platform android/arm64` 产出 0.2.0 APK/AAB；截图见 `ada_mobile/docs/`。
+
+### 新增：A哒移动端（ada_mobile，MyGo + MyGoui）与 ada RPC 的网络适配
+
+- 新增独立模块 `ada_mobile`（`module ada_mobile`，Go 1.27.3，依赖 `github.com/Cyenoch/mygoui v0.6.0` + `github.com/egoist/mygo v1.0.0-beta.14` + `github.com/Cyenoch/mygoicons v0.5.0`），用 MyGo 原生窗口 + UIArc 组件实现手机端界面（`KitProvider`/`Button`/`Card`/`TextInput`/`PasswordInput`/`Badge`/`Alert`/`EmptyState`/`MarkdownStream`/`Spinner`/`Separator`/`ThemeSwitch`/`Surface`），无 WebView/JS 运行时：
+  - 会话列表页：连接状态卡（已连接/连接中/未连接、server 能力摘要、连接/断开/设置/刷新会话）、新建对话、会话列表（按更新时间排序，空态提示）；
+  - 聊天页：`session.prompt` 流式增量 + `assistant/message` 兜底，`MarkdownStream` 渲染、工具调用/进度/结果状态胶囊、生成中「停止」（`session.cancel`）、`session.load(history=true)` 回放历史、每会话独立流式状态缓存；
+  - 权限确认：agent 反向 `session.permission` 请求在聊天页顶部弹出确认卡，回传 `PermissionDecision`（允许一次/拒绝），断开/超时按取消（fail-closed）；
+  - 连接设置页：地址/令牌输入（密码框可显示令牌）、保存并连接、命令示例、深色外观切换；配置落盘到应用目录 `mobile.json`（0600），有保存配置时启动自动连接一次。
+- 新增 `ada_mobile/internal/ada` TCP 客户端：复用 `ada_go` 的 `control-rpc/wire` 与 `seam/control` 类型实现 Dial/NormalizeAddr/Hello/ListSessions/CreateSession/LoadSession/Prompt/Cancel/Inject/CloseSession/反向请求分发；连接断开、认证失败、超时映射为可读中文错误。
+- `ada_go` 适配网络客户端：
+  - `ada rpc` 新增 `-listen 地址` 与 `-token 令牌`（`platform/host/rpc/tcp.go`：`ServeTCP` 单连接模型，失败连接直接关闭）；非回环地址无令牌拒绝启动；启动在 stdout 打印 `RPC 服务: tcp://地址`；
+  - `seam/control.HelloRequest` 新增可选 `token` 字段；`hostrpc` 的 hello 入口做令牌校验（`EAUTH`），认证前拒绝其它方法；stdio 模式行为不变；
+  - `cmdRPC` 拆出可取消的 `cmdRPCContext` 便于测试。
+- 验证：
+  - `ada_go`：`TestRPCListenTCPAuthAndSession`（真实 TCP 监听的拒绝无令牌 hello → 带令牌 hello → session.create/list → 取消退出）、`TestRPCListenRemoteRequiresToken`；`go test ./platform/host/... ./plugins/seam/control ./plugins/core/agent-control` 通过；
+  - `ada_mobile`：`internal/ada` 假服务端测试（认证、会话方法、增量、权限反向请求）、`TestMobileConnectBrowseAndSend`/`TestMobilePermissionPrompt`/`TestMobileStopGeneration`/`TestMobileHistoryEntries`（390×844 MyGo Tester，截图见 `ada_mobile/docs/`）、`TestLiveAgent`（对真实 `ada rpc -preset examples/rpc/rpc.preset.json -listen 127.0.0.1:17891 -token t0ken` 联调通过，返回 `你好，我是 RPC agent。`）；`go test ./...`、`go vet ./...` 通过；
+  - `go tool mygo build -platform android/arm64` 成功产出 `dist/android/a-da-yi-dong-duan-0.1.0.apk`（17.2 MB）与 `.aab`（8.3 MB，调试签名）。文档见 `ada_mobile/README.md`。
+
 ### 新增：工具读取的图片在 ada_chat 对话中展示
 
 - 工具结果里的图片块（如 `image_read` 返回的 `llm.BlockImage`）现在会随 `tool/result` 流式更新传到桌面端：`ada_chat/internal/bot/update_map.go` 解析 `result.content` 中的 `kind:"image"` 块（支持裸 base64 与 `data:` URL，坏块/非图片/超限跳过），文件名取调用参数里的 `path`（其次 `out`）；`App.BotTool` 把图片按内容哈希落盘到聊天目录 `images/`，挂到 `ToolCall.Images`（随 `state.json` 持久化，重开聊天仍可见；单次最多 4 张、单张沿用 5 MiB 上限，重复图片复用同一文件）。

@@ -6,9 +6,11 @@ package hostrpc
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/issueye/ada_go_v2/platform/host/hostcaps"
 	"github.com/issueye/ada_go_v2/platform/kernel"
@@ -17,6 +19,7 @@ import (
 	seamask "github.com/issueye/ada_go_v2/plugins/seam/ask"
 	seamcontrol "github.com/issueye/ada_go_v2/plugins/seam/control"
 	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
+	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
 // Serve 在 in/out 上跑自研 RPC,直到对端关闭输入或 ctx 取消。
@@ -26,9 +29,22 @@ func Serve(ctx context.Context, app *kernel.App, in io.Reader, out io.Writer) er
 	return ServeWithManifests(ctx, app, in, out, nil)
 }
 
+// Options 是一次 RPC 服务的可选设置。
+type Options struct {
+	// Manifests 把已加载的插件清单一并交给 hello 计算明细。
+	Manifests []*plugin.Manifest
+	// Token 非空时要求客户端在 hello 里携带相同令牌；认证前其它方法一律拒绝。
+	Token string
+}
+
 // ServeWithManifests 与 Serve 相同，但把已加载的插件清单一并交给 hello 计算明细。
 // 清单只补元数据；哪些插件已装配仍以 app 的 fiber 快照为准。
 func ServeWithManifests(ctx context.Context, app *kernel.App, in io.Reader, out io.Writer, manifests []*plugin.Manifest) error {
+	return ServeWithOptions(ctx, app, in, out, Options{Manifests: manifests})
+}
+
+// ServeWithOptions 与 ServeWithManifests 相同，并支持访问令牌校验（网络监听用）。
+func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io.Writer, opts Options) error {
 	raw, err := app.Root().Service(seamcontrol.ServiceName)
 	if err != nil {
 		return fmt.Errorf("没有 control 服务(需要在 preset 里启用 agent-control): %w", err)
@@ -43,7 +59,7 @@ func ServeWithManifests(ctx context.Context, app *kernel.App, in io.Reader, out 
 
 	// 能力清单与 旧协议的 initialize 同源(platform/host/hostcaps),只是换成 hello 的形状。
 	// 版本号留空(ada 没有编译期版本变量),宿主应按「未知」展示。
-	caps := hostcaps.Collect(ctx, app, manifests...)
+	caps := hostcaps.Collect(ctx, app, opts.Manifests...)
 	reply := seamcontrol.HelloReply{
 		Server:     "ada",
 		Caps:       caps,
@@ -53,7 +69,7 @@ func ServeWithManifests(ctx context.Context, app *kernel.App, in io.Reader, out 
 	// 适配器据此更新能力声明(工具用它判断宿主是否支持扩展方法)。
 	hostAdapter := controlrpc.NewHostAdapter(conn, controlrpc.HostOptions{})
 	srv := controlrpc.NewServer(conn, seamcontrol.New(&helloInvoker{
-		inner: inv, reply: reply,
+		inner: inv, reply: reply, token: opts.Token,
 		onHello: func(req seamcontrol.HelloRequest) { hostAdapter.SetExtensions(req.Extensions) },
 	}))
 
@@ -111,22 +127,46 @@ func ServeWithManifests(ctx context.Context, app *kernel.App, in io.Reader, out 
 
 // helloInvoker 拦截 hello:能力清单由宿主入口汇总,控制层实现不拥有装配快照。
 // onHello 用于把请求里的扩展声明(desktop 支持 bot/team)回填到反向能力适配器。
+// token 非空时还负责握手认证:hello 携带的 Token 必须匹配,认证前拒绝其它方法。
 // 其余方法原样透传给 seam/control 的 Invoker。
 type helloInvoker struct {
 	inner   seamcontrol.Invoker
 	reply   seamcontrol.HelloReply
 	onHello func(seamcontrol.HelloRequest)
+	token   string
+
+	mu     sync.Mutex
+	authed bool
 }
 
 func (h *helloInvoker) Invoke(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
 	if method == seamcontrol.MethodHello {
-		if h.onHello != nil && len(params) > 0 {
-			var req seamcontrol.HelloRequest
-			if err := json.Unmarshal(params, &req); err == nil {
-				h.onHello(req)
+		var req seamcontrol.HelloRequest
+		if len(params) > 0 && string(params) != "null" {
+			if err := json.Unmarshal(params, &req); err != nil {
+				return nil, seamerr.New(seamerr.ErrInvalid, "rpc", "hello 参数非法: "+err.Error(), false)
 			}
 		}
+		if h.token != "" {
+			if subtle.ConstantTimeCompare([]byte(req.Token), []byte(h.token)) != 1 {
+				return nil, seamerr.New(seamerr.ErrAuth, "rpc", "访问令牌无效", false)
+			}
+			h.mu.Lock()
+			h.authed = true
+			h.mu.Unlock()
+		}
+		if h.onHello != nil {
+			h.onHello(req)
+		}
 		return json.Marshal(h.reply)
+	}
+	if h.token != "" {
+		h.mu.Lock()
+		ok := h.authed
+		h.mu.Unlock()
+		if !ok {
+			return nil, seamerr.New(seamerr.ErrAuth, "rpc", "请先完成 hello 令牌认证", false)
+		}
 	}
 	return h.inner.Invoke(ctx, method, params)
 }

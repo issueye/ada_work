@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A哒移动端 · UI 设计稿 v0.2</title>
+<style>
+  :root{
+    --bg:#f3f1ec; --surface:#ffffff; --surface-2:#f7f6f2; --surface-3:#efede7;
+    --ink:#1c1917; --ink-2:#57534e; --muted:#8a837b; --line:#e7e5e4; --line-strong:#d6d3d1;
+    --accent:#6d5ae6; --accent-strong:#5b49d6; --accent-soft:#efecfe; --accent-ink:#ffffff;
+    --success:#16a34a; --success-soft:#e8f6ee; --warning:#d97706; --warning-soft:#fdf1e3;
+    --danger:#dc2626; --danger-soft:#fdeceb; --info:#2563eb; --info-soft:#eaf1fe;
+    --radius-xl:24px; --radius-lg:18px; --radius-md:14px; --radius-sm:10px;
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.55;
+       background-image:radial-gradient(1200px 500px at 15% -10%,#e9e4ff 0,transparent 60%),
+                        radial-gradient(900px 400px at 95% 0,#fde9d9 0,transparent 55%);}
+  .page{max-width:1440px;margin:0 auto;padding:48px 40px 80px}
+  .hero{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:40px}
+  .hero .kicker{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent-strong);font-weight:700}
+  .hero h1{margin:8px 0 10px;font-size:38px;letter-spacing:-.02em;line-height:1.15}
+  .hero p{margin:0;max-width:640px;color:var(--ink-2);font-size:15px}
+  .hero .meta{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  .pill{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12px;color:var(--ink-2)}
+  .pill b{color:var(--ink)}
+
+  section{margin-top:52px}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:18px}
+  .sec-head .no{font-family:var(--mono);font-size:12px;color:var(--accent-strong);background:var(--accent-soft);
+                border-radius:999px;padding:2px 10px;font-weight:600}
+  .sec-head h2{font-size:20px;margin:0;letter-spacing:-.01em}
+  .sec-head .desc{color:var(--muted);font-size:13px;margin-left:auto}
+
+  .panel{background:rgba(255,255,255,.72);backdrop-filter:blur(8px);border:1px solid var(--line);
+         border-radius:20px;padding:22px 24px}
+  .grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .token{border-radius:14px;padding:12px 14px;border:1px solid rgba(0,0,0,.05);font-size:12px}
+  .token .sw{height:44px;border-radius:10px;margin-bottom:10px;border:1px solid rgba(0,0,0,.06)}
+  .token b{display:block;font-size:13px}
+  .token code{font-family:var(--mono);font-size:11px;color:var(--ink-2)}
+  .type-row{display:flex;align-items:baseline;gap:16px;padding:10px 0;border-bottom:1px dashed var(--line)}
+  .type-row:last-child{border-bottom:0}
+  .type-row .label{width:120px;color:var(--muted);font-size:12px;flex:none}
+  .type-row .value{flex:1}
+
+  /* ---- phone frames ---- */
+  .frames{display:flex;flex-wrap:wrap;gap:34px 28px;align-items:flex-start}
+  .frame-wrap{width:390px}
+  .frame-cap{display:flex;align-items:center;justify-content:space-between;margin:0 4px 10px}
+  .frame-cap b{font-size:14px}
+  .frame-cap span{font-size:12px;color:var(--muted)}
+  .phone{width:390px;height:844px;background:var(--surface);border-radius:40px;border:8px solid #1f1d24;
+         box-shadow:0 26px 60px rgba(31,29,36,.22),0 2px 0 rgba(255,255,255,.4) inset;
+         overflow:hidden;position:relative;display:flex;flex-direction:column;color:var(--ink)}
+  .phone *{flex-shrink:0}
+  .statusbar{height:34px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;
+             font-size:12px;font-weight:600;color:var(--ink);background:var(--surface)}
+  .statusbar .dots{display:flex;gap:4px;align-items:center}
+  .sb{width:16px;height:8px;border:1.5px solid currentColor;border-radius:2px;position:relative;opacity:.8}
+  .sb:after{content:"";position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1px}
+
+  .p-header{display:flex;align-items:center;gap:10px;padding:8px 16px 12px;background:var(--surface)}
+  .logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(145deg,#7f6ef2,#5b49d6);
+        color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;
+        box-shadow:0 6px 14px rgba(91,73,214,.32)}
+  .h-title{font-size:20px;font-weight:800;letter-spacing:-.01em;line-height:1.15}
+  .h-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .iconbtn{width:36px;height:36px;border-radius:12px;border:1px solid var(--line);background:var(--surface);
+           display:flex;align-items:center;justify-content:center;color:var(--ink-2);font-size:16px}
+  .grow{flex:1;min-width:0}
+
+  .p-body{flex:1;min-height:0;overflow:hidden;padding:0 16px 12px;display:flex;flex-direction:column;gap:12px;background:var(--surface)}
+  .p-body.scrolly{overflow-y:auto}
+
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px}
+  .card.soft{background:var(--surface-2);border-color:transparent}
+  .card.accent{background:var(--accent-soft);border-color:#ddd6fb}
+
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--success);display:inline-block}
+  .dot.off{background:#b8b2a8}.dot.warn{background:var(--warning)}
+  .badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;border-radius:999px;
+         padding:3px 9px;line-height:1.4}
+  .badge.ok{color:#0f7a37;background:var(--success-soft)}
+  .badge.warn{color:#b45309;background:var(--warning-soft)}
+  .badge.danger{color:#b91c1c;background:var(--danger-soft)}
+  .badge.info{color:#1d4ed8;background:var(--info-soft)}
+  .badge.accent{color:var(--accent-strong);background:var(--accent-soft)}
+  .badge.neutral{color:var(--ink-2);background:var(--surface-3)}
+  .badge.outline{background:transparent;border:1px solid var(--line-strong);color:var(--ink-2)}
+
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:12px;font-size:13.5px;
+       font-weight:650;padding:0 14px;height:42px;border:1px solid transparent;cursor:default;white-space:nowrap}
+  .btn.primary{background:var(--accent);color:#fff;box-shadow:0 6px 16px rgba(109,90,230,.26)}
+  .btn.secondary{background:var(--surface);border-color:var(--line-strong);color:var(--ink)}
+  .btn.ghost{background:transparent;color:var(--ink-2)}
+  .btn.danger{background:var(--danger);color:#fff}
+  .btn.sm{height:32px;font-size:12px;padding:0 10px;border-radius:9px}
+  .btn.block{width:100%}
+
+  .input{display:flex;align-items:center;gap:8px;height:42px;border:1px solid var(--line-strong);border-radius:12px;
+         background:var(--surface);padding:0 12px;font-size:13px;color:var(--muted)}
+  .input .ph{color:var(--muted)}
+  .label{font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:6px}
+
+  /* tab bar */
+  .tabbar{height:66px;border-top:1px solid var(--line);background:var(--surface);display:flex;align-items:center;padding:4px 26px 8px}
+  .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;color:var(--muted);font-weight:600}
+  .tab .ic{width:34px;height:26px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:16px}
+  .tab.on{color:var(--accent-strong)}
+  .tab.on .ic{background:var(--accent-soft)}
+
+  /* home specific */
+  .status-card{display:flex;flex-direction:column;gap:8px}
+  .status-row{display:flex;align-items:center;gap:8px;font-size:13px}
+  .addr{font-family:var(--mono);font-size:11.5px;color:var(--muted);background:var(--surface-2);
+        padding:2px 7px;border-radius:7px;border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sessions{display:flex;flex-direction:column;gap:9px}
+  .s-row{display:flex;align-items:center;gap:11px;border:1px solid var(--line);border-radius:15px;padding:11px 12px;background:var(--surface)}
+  .s-ic{width:40px;height:40px;border-radius:12px;background:var(--accent-soft);color:var(--accent-strong);
+        display:flex;align-items:center;justify-content:center;font-size:17px}
+  .s-title{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .s-meta{font-size:11.5px;color:var(--muted);margin-top:2px;display:flex;align-items:center;gap:6px}
+  .chev{color:#b8b2a8;font-size:16px}
+  .sec-title{font-size:14px;font-weight:800;display:flex;align-items:center;gap:8px}
+  .count{font-size:11px;font-weight:600;color:var(--ink-2);background:var(--surface-3);border-radius:999px;padding:2px 8px}
+
+  /* chat */
+  .chat-head{display:flex;align-items:center;gap:8px;padding:6px 12px 10px;border-bottom:1px solid var(--line);background:var(--surface)}
+  .back{display:flex;align-items:center;gap:2px;font-size:12.5px;color:var(--ink-2);font-weight:600;padding:6px 8px;border-radius:10px}
+  .chat-title{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chat-sub{font-size:11px;color:var(--muted);margin-top:1px}
+  .chat-scroll{flex:1;min-height:0;overflow:hidden;padding:12px 14px 8px;display:flex;flex-direction:column;gap:12px;background:var(--surface)}
+  .user-row{display:flex;justify-content:flex-end}
+  .bubble-user{max-width:292px;background:var(--accent);color:#fff;padding:10px 14px;border-radius:17px 17px 5px 17px;
+               font-size:13.5px;line-height:1.5;box-shadow:0 6px 14px rgba(109,90,230,.22)}
+  .ai-row{display:flex;gap:8px;align-items:flex-start}
+  .ai-av{width:26px;height:26px;border-radius:9px;background:var(--accent);color:#fff;font-weight:800;font-size:12px;
+         display:flex;align-items:center;justify-content:center;margin-top:1px;flex:none}
+  .ai-col{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+  .think{border:1px solid var(--line);background:var(--surface-2);border-radius:13px;padding:8px 10px}
+  .think-head{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--ink-2)}
+  .think-text{font-size:11.5px;color:var(--muted);line-height:1.55;margin-top:6px;padding-left:9px;border-left:2px solid var(--line-strong)}
+  .spin{width:11px;height:11px;border:2px solid var(--accent-soft);border-top-color:var(--accent);border-radius:50%}
+  .tool{border:1px solid var(--line);border-radius:13px;background:var(--surface);overflow:hidden}
+  .tool-head{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:12px}
+  .tool-ic{width:22px;height:22px;border-radius:7px;background:var(--surface-3);display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--ink-2)}
+  .tool-name{font-family:var(--mono);font-size:11.5px;font-weight:650;color:var(--ink)}
+  .tool-sum{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+  .tool-body{border-top:1px dashed var(--line);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+  .code{font-family:var(--mono);font-size:10.5px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;
+        padding:7px 8px;color:var(--ink-2);line-height:1.55;white-space:pre-wrap}
+  .thumb{border-radius:10px;height:112px;border:1px solid var(--line);overflow:hidden;position:relative;
+         background:linear-gradient(135deg,#d8ccff 0%,#ffd9c2 45%,#bde8ff 100%)}
+  .thumb:after{content:"screenshot.png · 248 KB";position:absolute;left:8px;bottom:6px;font-size:10px;color:#3f3a52;
+               background:rgba(255,255,255,.78);border-radius:6px;padding:2px 6px;backdrop-filter:blur(4px)}
+  .thumb .win{position:absolute;left:22px;top:18px;width:150px;height:68px;border-radius:8px;background:rgba(255,255,255,.72);
+              box-shadow:0 6px 14px rgba(63,58,82,.14);padding:8px}
+  .thumb .win i{display:block;height:5px;border-radius:3px;background:#c9c2e6;margin-bottom:5px}
+  .thumb .win i:nth-child(2){width:70%}.thumb .win i:nth-child(3){width:86%;background:#e6c9c9}
+  .plan{border:1px solid #ddd6fb;background:linear-gradient(180deg,#f6f4ff,#fdfcff);border-radius:14px;padding:10px 12px}
+  .plan-head{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:800;color:var(--accent-strong)}
+  .plan-prog{margin-left:auto;font-size:10.5px;color:var(--ink-2);font-weight:600}
+  .step{display:flex;align-items:flex-start;gap:7px;font-size:11.5px;margin-top:6px;color:var(--ink-2)}
+  .step .st{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--line-strong);display:flex;align-items:center;
+            justify-content:center;font-size:9px;margin-top:1px;flex:none;color:#fff}
+  .step.done .st{background:var(--success);border-color:var(--success)}
+  .step.doing .st{background:var(--accent);border-color:var(--accent)}
+  .step.done{color:var(--muted);text-decoration:line-through}
+  .md{font-size:13.5px;line-height:1.62;color:var(--ink)}
+  .md p{margin:0 0 6px}.md p:last-child{margin:0}
+  .md code{font-family:var(--mono);font-size:11.5px;background:var(--surface-3);padding:1px 5px;border-radius:5px}
+  .usage{display:flex;align-items:center;gap:8px;font-size:10.5px;color:var(--muted)}
+  .usage .bar{height:4px;border-radius:4px;background:var(--surface-3);flex:1;overflow:hidden}
+  .usage .bar i{display:block;height:100%;width:18%;background:var(--accent);border-radius:4px}
+  .msg-actions{display:flex;align-items:center;gap:6px;margin-top:-2px}
+  .chip-btn{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--ink-2);border:1px solid var(--line);
+            border-radius:9px;padding:4px 9px;background:var(--surface)}
+  .note{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);padding:2px 0}
+  .note b{color:var(--ink-2);font-weight:600}
+
+  /* composer */
+  .composer{border-top:1px solid var(--line);padding:9px 14px 14px;background:var(--surface);display:flex;flex-direction:column;gap:8px}
+  .chips{display:flex;gap:6px;overflow:hidden}
+  .chip{font-size:11px;color:var(--accent-strong);background:var(--accent-soft);border-radius:999px;padding:5px 10px;white-space:nowrap;font-weight:600}
+  .input-row{display:flex;align-items:flex-end;gap:8px}
+  .textarea{flex:1;min-height:42px;max-height:96px;border:1px solid var(--line-strong);border-radius:21px;background:var(--surface);
+            padding:10px 14px;font-size:13px;color:var(--muted)}
+  .send{width:42px;height:42px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;
+        font-size:16px;box-shadow:0 6px 14px rgba(109,90,230,.28);flex:none}
+  .send.stop{background:var(--danger);border-radius:14px;font-size:13px}
+
+  /* permission / ask */
+  .perm{border:1px solid #f2d3ae;background:#fffaf3;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .perm-head{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:#b45309}
+  .perm-title{font-size:13.5px;font-weight:700}
+  .perm-detail{font-size:11.5px;color:var(--ink-2);line-height:1.5}
+  .perm-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .ask{border:1px solid #c7d7fb;background:#f7faff;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px}
+  .ask-head{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:#1d4ed8}
+  .q{display:flex;flex-direction:column;gap:6px}
+  .q-title{font-size:12.5px;font-weight:700}
+  .opts{display:flex;flex-direction:column;gap:5px}
+  .opt{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:7px 9px;font-size:12px;background:var(--surface)}
+  .opt .radio{width:15px;height:15px;border-radius:50%;border:1.5px solid var(--line-strong);flex:none}
+  .opt.sel{border-color:var(--accent);background:var(--accent-soft)}
+  .opt.sel .radio{border-color:var(--accent);background:radial-gradient(circle,var(--accent) 0 4px,transparent 4.5px)}
+  .opt .cb{width:15px;height:15px;border-radius:4px;border:1.5px solid var(--line-strong);flex:none}
+  .opt.sel .cb{background:var(--accent);border-color:var(--accent);position:relative}
+  .opt.sel .cb:after{content:"✓";position:absolute;inset:-2px 0 0 1px;color:#fff;font-size:11px;font-weight:800}
+  .opt small{color:var(--muted);font-size:10.5px;margin-left:auto}
+
+  /* caps */
+  .seg{display:flex;background:var(--surface-3);border-radius:12px;padding:3px;gap:2px}
+  .seg div{flex:1;text-align:center;font-size:12px;font-weight:700;padding:7px 0;border-radius:9px;color:var(--ink-2)}
+  .seg .on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .cap-row{display:flex;gap:10px;border:1px solid var(--line);border-radius:14px;padding:11px 12px;background:var(--surface)}
+  .cap-ic{width:34px;height:34px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);display:flex;
+          align-items:center;justify-content:center;font-size:14px;color:var(--ink-2);flex:none}
+  .cap-name{font-family:var(--mono);font-size:12.5px;font-weight:700}
+  .cap-desc{font-size:11.5px;color:var(--ink-2);line-height:1.45;margin-top:2px}
+  .cap-meta{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .tag{font-size:10px;color:var(--muted);background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+  .tag.ro{color:#0f7a37;background:var(--success-soft);border-color:#c9ecd7}
+
+  /* settings */
+  .field{display:flex;flex-direction:column;gap:5px}
+  .kv{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;padding:7px 0;border-bottom:1px dashed var(--line)}
+  .kv:last-child{border-bottom:0}
+  .kv span{color:var(--ink-2)}
+  .kv b{font-weight:650}
+  .switch{width:40px;height:24px;border-radius:999px;background:var(--accent);position:relative;flex:none}
+  .switch:after{content:"";position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+  .switch.off{background:var(--line-strong)}
+  .switch.off:after{right:auto;left:3px}
+  .cmd{font-family:var(--mono);font-size:10.5px;line-height:1.55;background:var(--surface-2);border:1px solid var(--line);
+       border-radius:10px;padding:9px 10px;color:var(--ink-2);word-break:break-all}
+
+  /* dark phone */
+  .phone.dark{--surface:#1b1a1f;--surface-2:#232128;--surface-3:#2c2a33;--ink:#f5f3ef;--ink-2:#d6d1c9;--muted:#a8a29e;
+              --line:#2f2d36;--line-strong:#3d3a46;--accent:#8b7cf6;--accent-strong:#b3a8fb;--accent-soft:#2a2440;
+              --success-soft:#173326;--warning-soft:#3a2a15;--danger-soft:#3a1d1d;background:var(--surface);color:var(--ink)}
+  .phone.dark .statusbar{background:var(--surface);color:var(--ink)}
+  .phone.dark .logo{background:linear-gradient(145deg,#9c8ffa,#7a68ea)}
+  .phone.dark .badge.ok{color:#7ee2a8}
+  .phone.dark .badge.accent{color:#c9c0ff}
+  .phone.dark .bubble-user{background:linear-gradient(145deg,#8b7cf6,#6d5ae6)}
+  .phone.dark .thumb .win{background:rgba(27,26,31,.72)}
+  .phone.dark .thumb:after{background:rgba(27,26,31,.78);color:#e7e3f7}
+  .phone.dark .plan{border-color:#39325c;background:linear-gradient(180deg,#211d35,#1b1a1f)}
+  .phone.dark .perm{background:#2a2114;border-color:#4a3618}
+  .phone.dark .ask{background:#182238;border-color:#2a3d63}
+  .phone.dark .seg .on{background:#2c2a33}
+
+  .anno{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:16px}
+  .anno .item{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:rgba(255,255,255,.7);font-size:12.5px;color:var(--ink-2)}
+  .anno .item b{display:block;color:var(--ink);font-size:13px;margin-bottom:3px}
+  .flow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px}
+  .flow .node{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:8px 12px;font-weight:650}
+  .flow .node.primary{border-color:#c9bffa;background:var(--accent-soft);color:var(--accent-strong)}
+  .flow .arrow{color:var(--muted)}
+  footer{margin-top:60px;color:var(--muted);font-size:12px;text-align:center}
+  @media (max-width:900px){.page{padding:28px 18px}.hero{flex-direction:column;align-items:flex-start}.grid-4{grid-template-columns:repeat(2,1fr)}.grid-3{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="hero">
+    <div>
+      <div class="kicker">A哒移动端 · Design Spec</div>
+      <h1>把桌面 Agent 握在手里</h1>
+      <p>看进度 · 做决定 · 继续追问。基于 <code>docs/feature-research.md</code> 的 P0 需求（FR-01 ~ FR-14），用 MyGo + MyGoui（UIArc）原生实现。</p>
+    </div>
+    <div class="meta">
+      <div class="pill">版本 <b>v0.2 设计稿</b></div>
+      <div class="pill">画布 <b>390 × 844</b></div>
+      <div class="pill">浅色 / 深色 <b>双主题</b></div>
+      <div class="pill">组件 <b>MyGoui UIArc v0.6</b></div>
+    </div>
+  </header>
+
+  <!-- 01 tokens -->
+  <section>
+    <div class="sec-head"><span class="no">01</span><h2>设计基调与 Tokens</h2><span class="desc">温和纸感底色 + 单一紫罗兰品牌色，信息靠层次而非边框堆叠</span></div>
+    <div class="panel">
+      <div class="grid-4" style="margin-bottom:16px">
+        <div class="token"><div class="sw" style="background:#6d5ae6"></div><b>品牌主色 Accent</b><code>#6D5AE6 · 白字对比 4.9:1</code></div>
+        <div class="token"><div class="sw" style="background:#efecfe"></div><b>品牌浅底 Accent Subtle</b><code>#EFECFE · 选中/图标底</code></div>
+        <div class="token"><div class="sw" style="background:#f7f6f2"></div><b>纸感背景 Surface Muted</b><code>#F7F6F2 · 思考卡/代码底</code></div>
+        <div class="token"><div class="sw" style="background:#1c1917"></div><b>主文字 Ink</b><code>#1C1917 · 暖黑，非纯黑</code></div>
+      </div>
+      <div class="grid-4" style="margin-bottom:20px">
+        <div class="token"><div class="sw" style="background:#16a34a"></div><b>成功 Success</b><code>#16A34A · 工具完成/已连接</code></div>
+        <div class="token"><div class="sw" style="background:#d97706"></div><b>警示 Warning</b><code>#D97706 · 权限确认/思考中</code></div>
+        <div class="token"><div class="sw" style="background:#dc2626"></div><b>危险 Danger</b><code>#DC2626 · 失败/停止</code></div>
+        <div class="token"><div class="sw" style="background:#2563eb"></div><b>信息 Info</b><code>#2563EB · 提问/工具进度</code></div>
+      </div>
+      <div class="grid-3">
+        <div>
+          <div class="type-row"><div class="label">页面大标题</div><div class="value" style="font-size:20px;font-weight:800">A哒 · 会话</div></div>
+          <div class="type-row"><div class="label">区块标题</div><div class="value" style="font-size:14px;font-weight:800">最近会话</div></div>
+          <div class="type-row"><div class="label">正文 / 消息</div><div class="value" style="font-size:13.5px">13.5px / 行高 1.6</div></div>
+          <div class="type-row"><div class="label">辅助说明</div><div class="value" style="font-size:11.5px;color:var(--muted)">11.5px · 次要信息</div></div>
+        </div>
+        <div>
+          <div class="type-row"><div class="label">圆角</div><div class="value">卡片 16 · 气泡 17 · 按钮 12 · 胶囊 999</div></div>
+          <div class="type-row"><div class="label">间距</div><div class="value">页面边距 16 · 卡片内 12–14 · 消息间 12</div></div>
+          <div class="type-row"><div class="label">触控尺寸</div><div class="value">主按钮 42–46 · 输入 42 · 图标按钮 36</div></div>
+          <div class="type-row"><div class="label">动效</div><div class="value">状态切换 120–160ms · 思考/工具展开即时</div></div>
+        </div>
+        <div>
+          <div class="type-row"><div class="label">图标体系</div><div class="value">Lucide 线性图标 16–20px，随文字色</div></div>
+          <div class="type-row"><div class="label">深色</div><div class="value">由 MyGoui KitProvider 统一切换，不写死颜色</div></div>
+          <div class="type-row"><div class="label">信息层级</div><div class="value">主色只给「发送/允许/新建」等主动作</div></div>
+          <div class="type-row"><div class="label">语气</div><div class="value">短句、第二人称；状态用「正在…」而非术语</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 flow -->
+  <section>
+    <div class="sec-head"><span class="no">02</span><h2>信息架构与主流程</h2><span class="desc">底部三 Tab + 全屏聊天；聊天页承载「看过程 / 做决定 / 继续追问」</span></div>
+    <div class="panel">
+      <div class="flow">
+        <div class="node primary">对话首页</div><span class="arrow">→</span>
+        <div class="node">搜索 / 新建 / 点会话</div><span class="arrow">→</span>
+        <div class="node primary">聊天页</div><span class="arrow">→</span>
+        <div class="node">思考折叠卡 · 工具卡 · 计划卡 · 图片</div><span class="arrow">→</span>
+        <div class="node">权限 / 提问卡</div><span class="arrow">→</span>
+        <div class="node">允许 · 拒绝 · 提交 · 跳过</div>
+      </div>
+      <div class="flow" style="margin-top:12px">
+        <div class="node primary">能力</div><span class="arrow">↔</span><div class="node">工具 / 插件明细（hello.caps）</div>
+        <span class="arrow" style="margin-left:24px">·</span>
+        <div class="node primary">我的</div><span class="arrow">↔</span><div class="node">地址令牌 / 深色 / 启动命令 / 关于</div>
+        <span class="arrow" style="margin-left:24px">·</span>
+        <div class="node">断线</div><span class="arrow">→</span><div class="node">自动重连 2s / 4s / 8s（最多 3 次）</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 screens -->
+  <section>
+    <div class="sec-head"><span class="no">03</span><h2>高保真界面</h2><span class="desc">7 个关键界面：首页 / 聊天 / 待处理 / 能力 ×2 / 我的 / 深色</span></div>
+    <div class="frames">
+
+      <!-- ============ SCREEN 1: HOME ============ -->
+      <div class="frame-wrap">
+        <div class="frame-cap"><b>① 对话首页（已连接）</b><span>FR-01 · FR-14</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>14:32</span><div class="dots"><span>5G</span><span class="sb"></span></div></div>
+          <div class="p-header">
+            <div class="logo">A</div>
+            <div class="grow"><div class="h-title">A哒</div><div class="h-sub">你的桌面 Agent，随手可达</div></div>
+            <div class="iconbtn">⚙</div>
+          </div>
+          <div class="p-body">
+            <div class="card status-card">
+              <div class="status-row">
+                <span class="dot"></span><b style="font-size:13.5px">已连接</b>
+                <span class="addr">127.0.0.1:17890</span>
+                <span style="margin-left:auto;font-size:12px;color:var(--muted);font-weight:600">断开</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted)">
+                ada · 8 个工具 · 2 个插件
+                <span class="badge accent" style="margin-left:auto">v0.3</span>
+              </div>
+            </div>
+            <div class="input"><span>⌕</span><span class="ph">搜索会话</span></div>
+            <div class="btn primary block">＋ 新建对话</div>
+            <div class="sec-title" style="margin-top:2px">最近会话 <span class="count">3</span></div>
+            <div class="sessions">
+              <div class="s-row">
+                <div class="s-ic">▤</div>
+                <div class="grow">
+                  <div class="s-title">重构支付模块</div>
+                  <div class="s-meta"><span class="badge accent" style="padding:1px 7px"><span class="dot" style="width:5px;height:5px;background:var(--accent)"></span>生成中</span><span>今天 14:32</span></div>
+                </div>
+                <div class="chev">›</div>
+              </div>
+              <div class="s-row">
+                <div class="s-ic" style="background:var(--surface-3);color:var(--ink-2)">▤</div>
+                <div class="grow">
+                  <div class="s-title">分析项目结构</div>
+                  <div class="s-meta"><span>今天 11:05</span><span>·</span><span>s-9f2a</span></div>
+                </div>
+                <div class="chev">›</div>
+              </div>
+              <div class="s-row">
+                <div class="s-ic" style="background:var(--surface-3);color:var(--ink-2)">▤</div>
+                <div class="grow">
+                  <div class="s-title">写周报草稿</div>
+                  <div class="s-meta"><span>昨天 18:20</span></div>
+                </div>
+                <div class="chev">›</div>
+              </div>
+            </div>
+          </div>
+          <div class="tabbar">
+            <div class="tab on"><div class="ic">◫</div>对话</div>
+            <div class="tab"><div class="ic">✦</div>能力</div>
+            <div class="tab"><div class="ic">◉</div>我的</div>
+          </div>
+        </div>
+        <div class="anno">
+          <div class="item"><b>状态条</b>已连接时折叠成一行，保留「断开」；未连接时展开说明与「连接 / 设置」按钮。</div>
+          <div class="item"><b>会话卡片</b>正在流式回复的会话带「生成中」胶囊，用户不用点进去也知道进度。</div>
+        </div>
+      </div>
+
+      <!-- ============ SCREEN 2: CHAT ============ -->
+      <div class="frame-wrap">
+        <div class="frame-cap"><b>② 聊天 · 富助手消息</b><span>FR-02 ~ FR-07 · FR-10 · FR-11</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>14:33</span><div class="dots"><span>5G</span><span class="sb"></span></div></div>
+          <div class="chat-head">
+            <div class="back">‹ 返回</div>
+            <div class="grow" style="margin-left:2px"><div class="chat-title">重构支付模块</div><div class="chat-sub">正在回复 · 3 个工具</div></div>
+            <span class="badge ok"><span class="dot" style="width:5px;height:5px"></span>在线</span>
+          </div>
+          <div class="chat-scroll">
+            <div class="user-row"><div class="bubble-user">帮我看看支付模块为什么编译失败，顺便把报错的截图也看一下</div></div>
+            <div class="ai-row">
+              <div class="ai-av">A</div>
+              <div class="ai-col">
+                <div class="note">✦ 已注入上下文 · <b>workspace</b></div>
+                <div class="think">
+                  <div class="think-head"><span class="spin"></span>思考过程 · 进行中 <span style="margin-left:auto;color:var(--muted)">⌃</span></div>
+                  <div class="think-text">先定位支付模块的入口文件。编译报错指向 <code>pay.go</code> 第 42 行，可能是接口签名变更后没有同步更新实现……</div>
+                </div>
+                <div class="plan">
+                  <div class="plan-head">◈ 任务计划 <span class="plan-prog">2 / 4</span></div>
+                  <div class="step done"><span class="st">✓</span>定位编译错误与相关文件</div>
+                  <div class="step done"><span class="st">✓</span>读取报错截图确认现场</div>
+                  <div class="step doing"><span class="st"></span>修复 pay.go 的接口实现</div>
+                  <div class="step"><span class="st"></span>运行测试并验证</div>
+                </div>
+                <div class="tool">
+                  <div class="tool-head">
+                    <div class="tool-ic">⌘</div>
+                    <div class="tool-name">run_shell</div>
+                    <div class="tool-sum">npm test · 退出码 1</div>
+                    <span class="badge danger">失败</span><span style="color:var(--muted)">⌄</span>
+                  </div>
+                  <div class="tool-body">
+                    <div class="code">$ npm test -- pay
+FAIL  internal/pay/pay_test.go:18
+expected 200, got 500</div>
+                  </div>
+                </div>
+                <div class="tool">
+                  <div class="tool-head">
+                    <div class="tool-ic">▣</div>
+                    <div class="tool-name">image_read</div>
+                    <div class="tool-sum">screenshot.png · 返回 1 张图片</div>
+                    <span class="badge ok">完成</span><span style="color:var(--muted)">⌄</span>
+                  </div>
+                  <div class="tool-body">
+                    <div class="thumb"><div class="win"><i></i><i></i><i></i></div></div>
+                  </div>
+                </div>
+                <div class="md">
+                  <p>找到原因了：<code>pay.go</code> 里 <code>Refund</code> 的返回值少了一个 <code>error</code>，导致接口不匹配。已补上并同步了调用方，<code>npm test</code> 现在是 12/12 通过。</p>
+                </div>
+                <div class="usage">
+                  <span>deepseek-v4</span><span>输入 8.2k</span><span>输出 640</span><span style="margin-left:auto">上下文 18%</span>
+                  <div class="bar" style="width:56px;flex:none"><i></i></div>
+                </div>
+                <div class="msg-actions"><span class="chip-btn">⧉ 复制</span><span class="chip-btn">↻ 重试</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="composer">
+            <div class="chips"><span class="chip">总结当前项目</span><span class="chip">列出工作目录</span><span class="chip">你能做什么？</span></div>
+            <div class="input-row">
+              <div class="textarea">给 A哒 发消息…</div>
+              <div class="send">➤</div>
+            </div>
+          </div>
+        </div>
+        <div class="anno">
+          <div class="item"><b>思考折叠卡</b>默认折叠为一行「思考过程」；流式时转圈，点开看全文；完成后变静态摘要。</div>
+          <div class="item"><b>工具卡</b>一行显示名称 + 摘要 + 状态；点击展开参数（等宽字体）与结果；图片点击全屏预览。</div>
+          <div class="item"><b>计划卡</b>进度 n/m，步骤三态：完成（绿勾）/ 进行中（主色点）/ 待办（空心）。</div>
+          <div class="item"><b>用量行</b>模型 · 本轮输入/输出 · 上下文占比条；服务端未报用量时整行隐藏。</div>
+          <div class="item"><b>快捷指令</b>输入框上方三枚胶囊，点击填入输入框，可编辑后再发。</div>
+          <div class="item"><b>复制 / 重试</b>正文完成后出现；点复制 1.5s 内显示「已复制」；失败消息显示「重试」。</div>
+        </div>
+      </div>
+
+      <!-- ============ SCREEN 3: PENDING ============ -->
+      <div class="frame-wrap">
+        <div class="frame-cap"><b>③ 待处理 · 权限与提问</b><span>FR-08 · FR-09</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>14:34</span><div class="dots"><span>5G</span><span class="sb"></span></div></div>
+          <div class="chat-head">
+            <div class="back">‹ 返回</div>
+            <div class="grow" style="margin-left:2px"><div class="chat-title">重构支付模块</div><div class="chat-sub">等待你确认 · 2 项待处理</div></div>
+            <span class="badge warn"><span class="dot warn" style="width:5px;height:5px"></span>待处理</span>
+          </div>
+          <div class="chat-scroll" style="background:var(--surface-2);gap:10px">
+            <div class="perm">
+              <div class="perm-head">⛨ 需要你确认 <span class="badge neutral" style="margin-left:auto;font-family:var(--mono);font-size:10px">run_shell</span></div>
+              <div class="perm-title">执行命令：npm test</div>
+              <div class="perm-detail">将在工作目录 E:\codes\pay 下运行测试，会启动本地 Node 子进程。</div>
+              <div class="perm-grid">
+                <div class="btn primary">允许一次</div>
+                <div class="btn secondary">始终允许</div>
+                <div class="btn secondary" style="color:var(--danger);border-color:#f3c7c7">拒绝</div>
+                <div class="btn ghost">始终拒绝</div>
+              </div>
+              <div style="font-size:11px;color:var(--muted)">还有 1 项待确认</div>
+            </div>
+            <div class="ask">
+              <div class="ask-head">◌ A哒 想问你 <span style="margin-left:auto;color:var(--muted);font-weight:600">第 1 / 2 题</span></div>
+              <div class="q">
+                <div class="q-title">要修复哪个模块？</div>
+                <div class="opts">
+                  <div class="opt sel"><span class="radio"></span>支付模块</div>
+                  <div class="opt"><span class="radio"></span>订单模块</div>
+                  <div class="opt"><span class="radio"></span>都修复</div>
+                </div>
+              </div>
+              <div class="q">
+                <div class="q-title">需要同步更新测试吗？<small style="color:var(--muted);font-weight:500">（可多选）</small></div>
+                <div class="opts">
+                  <div class="opt sel"><span class="cb"></span>单元测试</div>
+                  <div class="opt"><span class="cb"></span>端到端测试</div>
+                </div>
+              </div>
+              <div class="q">
+                <div class="q-title">补充说明</div>
+                <div class="input" style="height:38px"><span class="ph">可选：写一句给 A哒 的补充…</span></div>
+              </div>
+              <div style="display:flex;gap:8px">
+                <div class="btn secondary" style="flex:1;height:40px">跳过</div>
+                <div class="btn primary" style="flex:1;height:40px">提交</div>
+              </div>
+            </div>
+            <div class="note" style="justify-content:center">↳ 确认/回答后，Agent 会继续这一轮</div>
+          </div>
+          <div class="composer" style="opacity:.45">
+            <div class="input-row"><div class="textarea">给 A哒 发消息…</div><div class="send">➤</div></div>
+          </div>
+        </div>
+        <div class="anno">
+          <div class="item"><b>权限卡</b>按服务端 options 渲染，主/次按钮区分「允许类 / 拒绝类」；多于 1 个请求显示计数。</div>
+          <div class="item"><b>提问卡</b>单选点选替换、多选可勾多项、自由文本可选；每题有答案才可提交；「跳过」回传空答案。</div>
+        </div>
+      </div>
+
+      <!-- ============ SCREEN 4: CAPS tools ============ -->
+      <div class="frame-wrap">
+        <div class="frame-cap"><b>④ 能力 · 工具</b><span>FR-12</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>14:35</span><div class="dots"><span>5G</span><span class="sb"></span></div></div>
+          <div class="p-header">
+            <div class="logo" style="background:linear-gradient(145deg,#ffb27a,#e98b4f);box-shadow:0 6px 14px rgba(233,139,79,.28)">✦</div>
+            <div class="grow"><div class="h-title" style="font-size:19px">Agent 能力</div><div class="h-sub">ada 已装配 8 个工具 · 2 个插件</div></div>
+          </div>
+          <div class="p-body" style="gap:10px">
+            <div class="seg"><div class="on">工具 8</div><div>插件 2</div></div>
+            <div class="cap-row">
+              <div class="cap-ic">▤</div>
+              <div class="grow">
+                <div style="display:flex;align-items:center;gap:6px"><div class="cap-name">read_file</div><span class="tag ro">只读</span></div>
+                <div class="cap-desc">读取工作区文件内容，可按行号区间读取。</div>
+                <div class="cap-meta"><span class="tag">来源 text-helper</span></div>
+              </div>
+            </div>
+            <div class="cap-row">
+              <div class="cap-ic">⌘</div>
+              <div class="grow">
+                <div style="display:flex;align-items:center;gap:6px"><div class="cap-name">run_shell</div><span class="tag" style="color:#b45309;background:var(--warning-soft);border-color:#f5d7b2">需授权</span></div>
+                <div class="cap-desc">在工作区执行 shell 命令并返回输出，调用前按权限档位请求确认。</div>
+                <div class="cap-meta"><span class="tag">来源 shell-helper</span><span class="tag">超时 60s</span></div>
+              </div>
+            </div>
+            <div class="cap-row">
+              <div class="cap-ic">▣</div>
+              <div class="grow">
+                <div style="display:flex;align-items:center;gap:6px"><div class="cap-name">image_read</div><span class="tag ro">只读</span></div>
+                <div class="cap-desc">读取图片并把画面作为图片块返回给模型看。</div>
+                <div class="cap-meta"><span class="tag">来源 img-helper</span><span class="tag">返回图片</span></div>
+              </div>
+            </div>
+            <div class="cap-row">
+              <div class="cap-ic">✂</div>
+              <div class="grow">
+                <div style="display:flex;align-items:center;gap:6px"><div class="cap-name">image_edit</div></div>
+                <div class="cap-desc">裁剪、旋转、翻转、缩放或转换图片并另存为新文件。</div>
+                <div class="cap-meta"><span class="tag">来源 img-helper</span></div>
+              </div>
+            </div>
+            <div class="cap-row">
+              <div class="cap-ic">✎</div>
+              <div class="grow">
+                <div style="display:flex;align-items:center;gap:6px"><div class="cap-name">edit_file</div></div>
+                <div class="cap-desc">对文件做精确字符串替换，自动生成 diff。</div>
+                <div class="cap-meta"><span class="tag">来源 text-helper</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="tabbar">
+            <div class="tab"><div class="ic">◫</div>对话</div>
+            <div class="tab on"><div class="ic">✦</div>能力</div>
+            <div class="tab"><div class="ic">◉</div>我的</div>
+          </div>
+        </div>
+        <div class="anno">
+          <div class="item"><b>数据来源</b>连接握手 <code>hello.caps.toolDetails / pluginDetails</code>；旧服务端无明细时回退成名称列表。</div>
+          <div class="item"><b>视觉</b>工具名用等宽字体、说明截断两行；「只读 / 需授权」帮助用户预判会不会弹审批。</div>
+        </div>
+      </div>
+
+      <!-- ============ SCREEN 5: CAPS plugins ============ -->
+      <div class="frame-wrap">
+        <div class="frame-cap"><b>⑤ 能力 · 插件</b><span>FR-12</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>14:35</span><div class="dots"><span>5G</span><span class="sb"></span></div></div>
+          <div class="p-header">
+            <div class="logo" style="background:linear-gradient(145deg,#ffb27a,#e98b4f);box-shadow:0 6px 14px rgba(233,139,79,.28)">✦</div>
+            <div class="grow"><div class="h-title" style="font-size:19px">Agent 能力</div><div class="h-sub">ada 已装配 8 个工具 · 2 个插件</div></div>
+          </div>
+          <div class="p-body" style="gap:10px">
+            <div class="seg"><div>工具 8</div><div class="on">插件 2</div></div>
+            <div class="cap-row">
+              <div class="cap-ic" style="background:var(--success-soft);color:#0f7a37">▣</div>
+              <div class="grow">
+                <div style="display:flex;align-items:center;gap:6px"><div class="cap-name" style="font-family:var(--font);font-size:13px">img-helper</div><span class="badge ok" style="padding:1px 7px">内置</span><span style="margin-left:auto;font-size:10.5px;color:var(--muted)">v0.1.0</span></div>
+                <div class="cap-desc">图片读取与处理：解析元数据、把图片带回模型、裁剪旋转缩放。</div>
+                <div class="cap-meta"><span class="tag">tool · 3 个工具</span><span class="tag">fs.read</span><span class="tag">fs.write</span></div>
+              </div>
+            </div>
+            <div class="cap-row">
+              <div class="cap-ic">✎</div>
+              <div class="grow">
+                <div style="display:flex;align-items:center;gap:6px"><div class="cap-name" style="font-family:var(--font);font-size:13px">text-helper</div><span class="badge ok" style="padding:1px 7px">内置</span><span style="margin-left:auto;font-size:10.5px;color:var(--muted)">v0.1.0</span></div>
+                <div class="cap-desc">文件读写、编辑、搜索与列目录，是 Agent 操作工作区的基础工具集。</div>
+                <div class="cap-meta"><span class="tag">tool · 5 个工具</span><span class="tag">fs.read</span></div>
+              </div>
+            </div>
+            <div class="card soft" style="font-size:11.5px;color:var(--muted);line-height:1.55">
+              <b style="color:var(--ink-2)">清单来自 hello.caps</b><br>
+              这里只展示已装配的插件与工具，不提供启用/停用；如需调整请到桌面端插件管理或启动参数。
+            </div>
+          </div>
+          <div class="tabbar">
+            <div class="tab"><div class="ic">◫</div>对话</div>
+            <div class="tab on"><div class="ic">✦</div>能力</div>
+            <div class="tab"><div class="ic">◉</div>我的</div>
+          </div>
+        </div>
+        <div class="anno">
+          <div class="item"><b>插件卡片</b>显示名称、内置标记、版本、说明、提供的能力与工具数。</div>
+          <div class="item"><b>边界</b>只读展示，不做插件开关（需要新协议）。</div>
+        </div>
+      </div>
+
+      <!-- ============ SCREEN 6: SETTINGS ============ -->
+      <div class="frame-wrap">
+        <div class="frame-cap"><b>⑥ 我的 · 连接与设置</b><span>FR-13</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>14:36</span><div class="dots"><span>5G</span><span class="sb"></span></div></div>
+          <div class="p-header">
+            <div class="logo" style="background:linear-gradient(145deg,#8de0b4,#3fae77);box-shadow:0 6px 14px rgba(63,174,119,.28)">◉</div>
+            <div class="grow"><div class="h-title" style="font-size:19px">我的</div><div class="h-sub">连接、外观与关于</div></div>
+          </div>
+          <div class="p-body" style="gap:12px">
+            <div class="card" style="display:flex;flex-direction:column;gap:10px">
+              <div style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-2);font-weight:700">
+                <span class="dot"></span>已连接 · ada
+                <span style="margin-left:auto;font-size:11.5px;color:var(--muted);font-weight:600">断开连接</span>
+              </div>
+              <div class="field"><div class="label">服务器地址</div><div class="input" style="font-family:var(--mono);color:var(--ink);font-size:12px">192.168.1.10:17890</div></div>
+              <div class="field"><div class="label">访问令牌</div><div class="input"><span style="letter-spacing:2px;color:var(--ink)">••••••••</span><span style="margin-left:auto;font-size:11.5px;color:var(--accent-strong);font-weight:600">显示令牌</span></div></div>
+              <div class="btn primary block">保存并连接</div>
+              <div style="font-size:11px;color:var(--muted)">与电脑上 <code>ada rpc -listen … -token</code> 一致；仅本机回环监听可留空。</div>
+            </div>
+            <div class="card" style="display:flex;align-items:center;gap:10px">
+              <div class="grow"><div style="font-size:13px;font-weight:700">深色外观</div><div style="font-size:11px;color:var(--muted)">立即切换全部页面配色</div></div>
+              <div class="switch"></div>
+            </div>
+            <div class="card" style="display:flex;flex-direction:column;gap:8px">
+              <div style="display:flex;align-items:center;gap:6px"><b style="font-size:12.5px">电脑端启动命令</b><span class="chip-btn" style="margin-left:auto;font-size:10.5px">⧉ 复制</span></div>
+              <div class="cmd">ada rpc --preset presets/rpc-release.preset.json \<br>&nbsp;&nbsp;-listen 0.0.0.0:17890 -token 你的令牌</div>
+              <div style="font-size:11px;color:var(--muted)">非本机监听必须带令牌；Android 模拟器用 10.0.2.2:17890。</div>
+            </div>
+            <div class="card">
+              <div class="kv"><span>客户端版本</span><b>A哒移动端 0.2.0</b></div>
+              <div class="kv"><span>控制协议</span><b>ada RPC v1</b></div>
+              <div class="kv"><span>服务端</span><b>ada · 8 工具 · 2 插件</b></div>
+            </div>
+          </div>
+          <div class="tabbar">
+            <div class="tab"><div class="ic">◫</div>对话</div>
+            <div class="tab"><div class="ic">✦</div>能力</div>
+            <div class="tab on"><div class="ic">◉</div>我的</div>
+          </div>
+        </div>
+        <div class="anno">
+          <div class="item"><b>设置合并</b>原「连接设置」独立页并入「我的」；聊天页的返回逻辑不变。</div>
+          <div class="item"><b>错误与重连</b>连接失败在卡片内用红色提示条展示；断线后自动重连状态同步到首页状态条与聊天页副标题。</div>
+        </div>
+      </div>
+
+      <!-- ============ SCREEN 7: DARK HOME ============ -->
+      <div class="frame-wrap">
+        <div class="frame-cap"><b>⑦ 深色主题（首页）</b><span>Token 全量映射</span></div>
+        <div class="phone dark">
+          <div class="statusbar"><span>14:37</span><div class="dots"><span>5G</span><span class="sb"></span></div></div>
+          <div class="p-header">
+            <div class="logo">A</div>
+            <div class="grow"><div class="h-title">A哒</div><div class="h-sub">你的桌面 Agent，随手可达</div></div>
+            <div class="iconbtn">⚙</div>
+          </div>
+          <div class="p-body">
+            <div class="card status-card">
+              <div class="status-row">
+                <span class="dot"></span><b style="font-size:13.5px">已连接</b>
+                <span class="addr">192.168.1.10:17890</span>
+                <span style="margin-left:auto;font-size:12px;color:var(--muted);font-weight:600">断开</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted)">
+                ada · 8 个工具 · 2 个插件
+                <span class="badge accent" style="margin-left:auto">v0.3</span>
+              </div>
+            </div>
+            <div class="input"><span>⌕</span><span class="ph">搜索会话</span></div>
+            <div class="btn primary block">＋ 新建对话</div>
+            <div class="sec-title" style="margin-top:2px">最近会话 <span class="count">3</span></div>
+            <div class="sessions">
+              <div class="s-row">
+                <div class="s-ic">▤</div>
+                <div class="grow">
+                  <div class="s-title">重构支付模块</div>
+                  <div class="s-meta"><span class="badge accent" style="padding:1px 7px">生成中</span><span>今天 14:32</span></div>
+                </div>
+                <div class="chev">›</div>
+              </div>
+              <div class="s-row">
+                <div class="s-ic" style="background:var(--surface-3);color:var(--ink-2)">▤</div>
+                <div class="grow">
+                  <div class="s-title">分析项目结构</div>
+                  <div class="s-meta"><span>今天 11:05</span></div>
+                </div>
+                <div class="chev">›</div>
+              </div>
+              <div class="s-row">
+                <div class="s-ic" style="background:var(--surface-3);color:var(--ink-2)">▤</div>
+                <div class="grow">
+                  <div class="s-title">写周报草稿</div>
+                  <div class="s-meta"><span>昨天 18:20</span></div>
+                </div>
+                <div class="chev">›</div>
+              </div>
+            </div>
+            <div class="card" style="border-color:#3d3a46;background:#232128">
+              <div style="display:flex;align-items:center;gap:8px">
+                <div class="ai-av">A</div>
+                <div class="grow">
+                  <div style="font-size:12.5px;font-weight:700">重构支付模块 · 有 1 项待确认</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:2px">run_shell 请求执行 npm test</div>
+                </div>
+                <span class="badge warn">处理</span>
+              </div>
+            </div>
+          </div>
+          <div class="tabbar">
+            <div class="tab on"><div class="ic">◫</div>对话</div>
+            <div class="tab"><div class="ic">✦</div>能力</div>
+            <div class="tab"><div class="ic">◉</div>我的</div>
+          </div>
+        </div>
+        <div class="anno">
+          <div class="item"><b>深色原则</b>背景不用纯黑：<code>#1B1A1F</code> / 卡片 <code>#232128</code>；品牌色提亮到 <code>#8B7CF6</code> 保证对比度。</div>
+          <div class="item"><b>待处理提示</b>首页在有待确认/待回答时显示一张提示卡，点击进入对应会话。</div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- 04 component spec -->
+  <section>
+    <div class="sec-head"><span class="no">04</span><h2>组件规格与状态</h2><span class="desc">与实现一一对应（MyGoui UIArc 组件 + 自定义消息块）</span></div>
+    <div class="panel">
+      <div class="grid-3">
+        <div class="card soft">
+          <b style="font-size:13px">思考折叠卡</b>
+          <div style="font-size:12px;color:var(--ink-2);margin-top:6px;line-height:1.6">
+            收起：图标 + 「思考过程」+ 状态（流式：转圈「思考中…」；完成：「已思考」）+ 首行摘要<br>
+            展开：等宽感淡色正文，左竖线，最多高度由页面滚动承接<br>
+            默认状态：折叠；状态切到完成后文案变「思考过程 · n 字」
+          </div>
+        </div>
+        <div class="card soft">
+          <b style="font-size:13px">工具调用卡</b>
+          <div style="font-size:12px;color:var(--ink-2);margin-top:6px;line-height:1.6">
+            头部：工具图标 + 等宽工具名 + 摘要 + 状态徽章 + 展开箭头<br>
+            运行中：摘要为进度文本，徽章「运行中」<br>
+            成功/失败：徽章「完成 / 失败」<br>
+            展开：参数 JSON（最多 600 字）+ 结果正文（最多 1200 字）+ 图片（≤2 张）
+          </div>
+        </div>
+        <div class="card soft">
+          <b style="font-size:13px">计划卡</b>
+          <div style="font-size:12px;color:var(--ink-2);margin-top:6px;line-height:1.6">
+            头部：✧ 任务计划 + 进度 n/m + 折叠箭头<br>
+            步骤：done 绿勾删除线 / in_progress 主色点 / pending 空心<br>
+            数据：会话级最新快照，历史回放与实时更新共用
+          </div>
+        </div>
+        <div class="card soft">
+          <b style="font-size:13px">用量行</b>
+          <div style="font-size:12px;color:var(--ink-2);margin-top:6px;line-height:1.6">
+            文案：模型 · 输入 x · 输出 y（有缓存时 + 缓存 z）· 上下文 p%<br>
+            进度条：ContextWindow &gt; 0 时显示，宽度 = ContextUsed / ContextWindow<br>
+            无用量上报：整行不渲染
+          </div>
+        </div>
+        <div class="card soft">
+          <b style="font-size:13px">权限确认卡</b>
+          <div style="font-size:12px;color:var(--ink-2);margin-top:6px;line-height:1.6">
+            暖色边框 + 盾牌标题「需要你确认」+ 工具名徽章 + 标题 + 详情<br>
+            按钮按 options：allow_* 主样式、reject_* 次样式，两列等宽<br>
+            多请求：底部「还有 N 项待确认」；25s 超时按取消
+          </div>
+        </div>
+        <div class="card soft">
+          <b style="font-size:13px">提问卡（ask.request）</b>
+          <div style="font-size:12px;color:var(--ink-2);margin-top:6px;line-height:1.6">
+            蓝色边框 + 标题「A哒 想问你」+ 题号进度<br>
+            单选/多选选项行 + 可选补充输入框<br>
+            底部「跳过 / 提交」；未全部作答时「提交」禁用<br>
+            超时取 agent 传入值（默认 5 分钟，封顶 15 分钟）
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>A哒移动端 UI 设计稿 v0.2 · 需求依据 docs/feature-research.md · 实现见 ada_mobile（MyGo + MyGoui UIArc）</footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "A哒移动端",
+  "identifier": "com.issueye.ada.mobile",
+  "version": "0.2.0",
+  "out": "dist",
+  "android": {
+    "minSdk": 26,
+    "adaptiveIcon": {
+      "foreground": "resources/icon-foreground.png",
+      "background": "#f4f1ea"
+    },
+    "splash": "#f4f1ea"
+  },
+  "ios": {
+    "minimumSystemVersion": "17.0"
+  }
+}

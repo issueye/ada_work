@@ -85,7 +85,10 @@ type SessionInfo struct {
 
 // HelloRequest 是宿主发起的握手请求。
 type HelloRequest struct {
-	ClientName string          `json:"clientName,omitempty"`
+	ClientName string `json:"clientName,omitempty"`
+	// Token 是网络监听（ada rpc -listen）配置的访问令牌。本机 stdio 不需要；
+	// 非空时宿主入口只接受 Token 匹配的 hello，其它方法在认证前一律拒绝。
+	Token      string          `json:"token,omitempty"`
 	Extensions []string        `json:"extensions,omitempty"`
 	Features   map[string]bool `json:"features,omitempty"`
 }
