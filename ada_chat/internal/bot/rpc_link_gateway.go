@@ -24,6 +24,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/wire"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
 
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/rpcclient"
@@ -226,7 +227,7 @@ func (g *rpcLinkGateway) startBots() error {
 		g.mu.Unlock()
 
 		botID := spec.BotID
-		cli.OnUpdate(func(u control.Update) { g.forwardUpdate(botID, u) })
+		cli.OnUpdate(func(u control.Update) { g.forwardChildUpdate(botID, u) })
 		cli.Handle(control.MethodSessionPermission, func(ctx context.Context, params json.RawMessage) (any, error) {
 			return g.forwardReverse(ctx, botID, control.MethodSessionPermission, params)
 		})
@@ -497,6 +498,28 @@ func (g *rpcLinkGateway) forwardUpdate(botID int, u control.Update) {
 	g.mu.Unlock()
 	if conn != nil {
 		_ = conn.Emit(wire.EventUpdate, u)
+	}
+}
+
+// forwardChildUpdate 是手机自己触发的子 agent 事件：用户消息已经由手机先
+// 加到本地消息里，这里只过滤 tool/assistant 等其余事件，避免重复气泡。
+// 桌面 Supervisor 的实时事件（含桌面端新发起的 user/message）走 forwardUpdate。
+func (g *rpcLinkGateway) forwardChildUpdate(botID int, u control.Update) {
+	if u.Kind == session.TypeUserMessage {
+		return
+	}
+	g.forwardUpdate(botID, u)
+}
+
+// forwardGatewayUpdate 是桌面自身 Supervisor 的实时事件入口：同一会话的
+// 流式输出、工具卡、审批与回顾也进当前手机的聚合连接，而不只依赖 session.load
+// 打开时的快照。已停止或未启动网关时快速返回。
+func (l *rpcLinkState) forwardGatewayUpdate(botID int, u control.Update) {
+	l.mu.Lock()
+	g := l.gateway
+	l.mu.Unlock()
+	if g != nil {
+		g.forwardUpdate(botID, u)
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 	controlrpc "github.com/issueye/ada_go_v2/plugins/provider/control-rpc"
 	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/wire"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
@@ -335,6 +336,23 @@ func TestRPCLinkOneEgressListsBotsAndRoutesSessions(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("未收到聚合网关转发的 update 事件")
+	}
+	// 桌面 Supervisor 自己跑出的实时事件也要镜像给手机，同一桌面会话的
+	// 旧 rpcSessionId "s" 必须改写成聚合键 1:101。
+	desktopInstance := &instance{rpcBindings: map[string]rpcBinding{
+		"s": {BotID: 1, Turn: 1, SessionID: 101},
+	}}
+	sup.rpcUpdate(desktopInstance, control.Update{
+		SessionID: "s", TurnID: "turn-2", Kind: session.TypeUserMessage,
+		Data: json.RawMessage(`{"role":"user","content":[{"kind":"text","text":"桌面新提问"}]}`),
+	})
+	select {
+	case u := <-events:
+		if u.SessionID != "1:101" || u.Kind != session.TypeUserMessage {
+			t.Fatalf("桌面实时事件未按桌面 App 会话映射: %+v", u)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("未收到桌面 Supervisor 镜像的 update 事件")
 	}
 
 	stopped, err := sup.RPCLinkStop()

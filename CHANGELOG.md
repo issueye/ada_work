@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 修复：移动端打开桌面会话后看不到桌面端继续生成的回复
+
+- 根因：`session.load` 只能拿到打开瞬间的历史快照；桌面端自己的 `Supervisor` 后续收到的 token 增量/工具/上下文等 update 事件只进了桌面 `App`，没有进入聚合网关（网关另起的子 agent 也不是桌面正在跑的那个进程），所以手机打开桌面正在生成的会话后停在旧快照。
+- `Supervisor.rpcUpdate` 在绑定校验后把同一份 `control.Update` 镜像给 `rpcLink.gateway.forwardGatewayUpdate(bind.BotID,u)`，按已有 `rpcSessionId → botId:App会话id` 映射改写会话键后发给手机。手机发起的子 agent 路径改走 `forwardChildUpdate`（跳过它回显的 user/message），避免自己发的消息出现两个气泡；桌面端新发起的 user/message 由手机 `applyUpdate` 新增处理，`assistant/delta`、工具卡、上下文注入、回顾等沿用原解析器实时落到当前会话。
+- 回归：`ada_chat/internal/bot/rpc_link_test.go` 直接构造 `instance{rpcBindings:...}` 调 `Supervisor.rpcUpdate` 断言手机收到 `1:101` 的 `user/message`；`ada_mobile/client_hierarchy_test.go` 的 `TestMobileReceivesDesktopLiveUpdate` 断言桌面新 user 消息 + assistant 增量实时出现且用户气泡只有一个。`ada_chat`、`ada_mobile` 全量测试及 `go vet` 通过。
+
 ### 修复：移动端拿不到桌面端已有会话
 
 - 根因：`agent-control` 的 `session.list` 只枚举子进程内存里的会话表；聚合网关为每个机器人新起的 stdio `ada rpc` 还没加载桌面 `App.Sessions` 的持久化目录，所以手机只看到自己新建的一条会话（桌面已有会话全部缺失）。桌面会话真正挂在 `App.Sessions`，其 `RPCSessionID` 才指向 `.ada/sessions` 的 JSONL 历史。

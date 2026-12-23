@@ -61,16 +61,21 @@
   请求同样替换 `sessionId`，回答按原 request id 返回该机器人。子 agent 的原始 rpcSessionId
   到 App 数字会话聚合键有缓存映射（流式 update 不逐事件回 UI 线程），缓存未命中才
   `App.OnUI` 查一次；
+- 桌面自己的 `Supervisor.rpcUpdate` 也会把同一份实时 update 镜像进
+  `gateway.forwardGatewayUpdate(bind.BotID,u)`：手机打开一个正在桌面端生成的会话后，能继续
+  收到 user/message、assistant/delta、工具、上下文注入与回顾事件，而不是停在 `session.load`
+  时的历史快照。手机自己 prompt 的子 agent 路径跳过 user/message 回显，避免重复气泡；
 - hello 带访问令牌校验与令牌一致的 `ServerCaps` 并集（公开给「能力」页）；该 hello 不向
   机器人声明桌面专属 host 扩展，避免它调用网关没有代理的反向能力。
 
 `RPCLinkInfo` 的 `state` 是聚合出口状态（`stopped` / `starting` / `running` / `error`），
 `running` 表示当前有活动出口（含启动中）；`members` 是已包含的机器人，`address`/`addresses`
 或 `relay`/`room` 是唯一出口。一次只允许一轮启动；停止清空成员与出口。子进程仍是独立
-`ada rpc` agent（使用对应机器人的工作区、模型、权限、插件与 session-jsonl 目录，因此读到的
-是该机器人已保存的会话），不把桌面现有 stdio 连接直接暴露到网络，也不保证与桌面窗口的
-实时审批/流式状态自动同步。桌面退出时全部连接结束；重启桌面不会自动开启，配置与所选
-机器人仍在页面回填。
+`ada rpc` agent（使用对应机器人的工作区、模型、权限、插件与 session-jsonl 目录）。
+不把桌面现有 stdio 连接直接暴露到网络：读取旧会话历史时由子 agent 从 JSONL 恢复；手机
+打开一个桌面端正在生成的会话时，桌面 `Supervisor.rpcUpdate` 的流式 update 会镜像过来
+（桌面端的审批弹窗仍由桌面自己回答，不自动转成手机待确认卡）。桌面退出时全部连接结束；
+重启桌面不会自动开启，配置与所选机器人仍在页面回填。
 
 ## 宿主服务
 

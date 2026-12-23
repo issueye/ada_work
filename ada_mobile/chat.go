@@ -367,6 +367,12 @@ func (st *chatState) upsertTool(ev toolEvent) {
 // applyUpdate 把一条 control.Update 落到会话消息上。
 func (st *chatState) applyUpdate(u control.Update) {
 	switch u.Kind {
+	case session.TypeUserMessage:
+		// 桌面端自己发起的消息经聚合网关实时推来；手机自己发的那条已在输入
+		// 时加到本地消息里，网关的 forwardChildUpdate 已过滤它的回显。
+		if text := strings.TrimSpace(contentText(u.Data)); text != "" {
+			st.addUser(text)
+		}
 	case control.UpdateAssistantDelta:
 		text := deltaText(u.Data)
 		if text == "" {

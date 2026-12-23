@@ -47,6 +47,9 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 	if bind.Ended != (u.Kind == control.UpdateReview) {
 		return
 	}
+	// 桌面端自己跑的 agent 更新也要镜像给当前手机连接（同一聚合会话键）。
+	// 手机端另起的子 agent 事件由 gateway 自己转发，不经这里，不会重复。
+	s.rpcLink.forwardGatewayUpdate(bind.BotID, u)
 	switch u.Kind {
 	case control.UpdateAssistantDelta:
 		if text := deltaText(u.Data); text != "" {

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
 
 // TestMobileClientBotsSessionsHierarchy 守住新的层级：先连客户端，展开客户端
@@ -82,5 +84,49 @@ func TestMobileClientBotsSessionsHierarchy(t *testing.T) {
 	})
 	if a.activeSession.Peek() == s2 {
 		t.Fatal("不应打开机器人 2 的同名原始会话 id")
+	}
+}
+
+// TestMobileReceivesDesktopLiveUpdate 守住桌面端原生会话在手机打开后继续
+// 运行时能看到实时推送：桌面新发的 user/message 与 assistant 增量都落到当前
+// 会话消息里（session.load 快照之后的新增内容以前不会出现）。
+func TestMobileReceivesDesktopLiveUpdate(t *testing.T) {
+	sid := control.JoinClientSessionID(1, "s")
+	fake := newFakeTransport(control.SessionInfo{ID: sid, Title: "实时对话", UpdatedAt: time.Now(), BotID: 1})
+	a := newTestApp(t, fake)
+	tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("连接"); err != nil {
+		t.Fatal(err)
+	}
+	waitTextUI(t, tt, "实时对话")
+	if err := tt.Click("打开会话 实时对话"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, "实时会话历史加载完", func() bool {
+		st := a.chats[sid]
+		return st != nil && !st.loading.Peek() && a.screen.Peek() == int(screenChat)
+	})
+
+	raw, _ := json.Marshal(map[string]any{
+		"role": "user", "content": []map[string]any{{"kind": "text", "text": "桌面新提问"}},
+	})
+	fake.pushUpdate(control.Update{SessionID: sid, Kind: session.TypeUserMessage, Data: raw})
+	fake.pushUpdate(control.Update{
+		SessionID: sid, Kind: control.UpdateAssistantDelta, Data: json.RawMessage(`{"text":"桌面实时回复"}`),
+	})
+	waitTextUI(t, tt, "桌面新提问")
+	waitTextUI(t, tt, "桌面实时回复")
+
+	// 这条桌面 user/message 只应生成一个用户气泡，后续可继续按正常会话消息追加。
+	count := 0
+	for _, m := range a.chats[sid].messages.Peek() {
+		if m.mine && m.text.Peek() == "桌面新提问" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("桌面实时用户消息应只出现一次，实际 %d", count)
 	}
 }
