@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui/uiarc"
@@ -63,10 +64,7 @@ func (a *app) capsScreen() {
 }
 
 func capTag(label string) ui.Element {
-	return ui.Box().Style(s.Padding(1, 6), s.Radius(6), s.Background(thinkingBg), s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border)).Children(func() {
-		ui.Text(label).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
-	})
+	return ui.Text(label).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
 }
 
 func (a *app) capToolCard(t capTool) {
@@ -77,15 +75,15 @@ func (a *app) capToolCard(t capTool) {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text(t.Name).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
 				if t.ReadOnly {
-					kit.BadgeWith("只读", kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Pill: true})
+					ui.Text("只读").Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
 				} else {
-					kit.BadgeWith("需授权", kit.BadgeOptions{Tone: kit.BadgeWarning, Size: kit.Small, Pill: true})
+					ui.Text("需授权").Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Warning))
 				}
 			})
 			if t.Summary != "" {
 				ui.Text(t.Summary).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45), s.MaxLines(3))
 			}
-			ui.Row().Style(s.Gap(5), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				if t.Source != "" {
 					capTag("来源 " + t.Source)
 				}
@@ -108,7 +106,7 @@ func (a *app) capPluginCard(p capPlugin) {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text(p.Name).Style(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true))
 				if trust := trustLabel(p.Trust); trust != "" {
-					kit.BadgeWith(trust, kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Pill: true})
+					ui.Text(trust).Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
 				}
 				ui.Spacer()
 				if p.Version != "" {
@@ -118,9 +116,9 @@ func (a *app) capPluginCard(p capPlugin) {
 			if p.Description != "" {
 				ui.Text(p.Description).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45), s.MaxLines(4))
 			}
-			ui.Row().Style(s.Gap(5), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				if p.Kind != "" {
-					capTag(p.Kind)
+					capTag(pluginKindLabel(p.Kind))
 				}
 				if n := len(p.Tools); n > 0 {
 					capTag(fmt.Sprintf("%d 个工具", n))
@@ -131,4 +129,24 @@ func (a *app) capPluginCard(p capPlugin) {
 			})
 		})
 	})
+}
+
+// pluginKindLabel 把服务端上报的插件类型翻成中文；未知类型原样展示。
+func pluginKindLabel(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "tool":
+		return "工具插件"
+	case "ui":
+		return "界面插件"
+	case "core":
+		return "核心插件"
+	case "provider":
+		return "服务插件"
+	case "seam":
+		return "契约插件"
+	case "policy":
+		return "策略插件"
+	default:
+		return kind
+	}
 }

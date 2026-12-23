@@ -152,6 +152,9 @@ type chatMessage struct {
 	planSteps *ui.Signal[[]*planStep]
 	planOpen  *ui.Signal[bool]
 
+	// processOpen 是一轮结束后的「展开执行过程」开关；默认收起，只显示最终报告。
+	processOpen *ui.Signal[bool]
+
 	usage *ui.Signal[*usageView]
 	notes *ui.Signal[[]*noteView]
 }
@@ -167,23 +170,24 @@ type chatBlock struct {
 
 func newChatMessage(id int, mine bool, text string, done bool) *chatMessage {
 	return &chatMessage{
-		id:        id,
-		mine:      mine,
-		text:      ui.NewSignal(text),
-		done:      ui.NewSignal(done),
-		failed:    ui.NewSignal(false),
-		copied:    ui.NewSignal(false),
-		reasoning: ui.NewSignal(""),
-		thinkOpen: ui.NewSignal(false),
-		blocks:    ui.NewSignalFunc[[]*chatBlock](nil, nil),
-		tools:     ui.NewSignalFunc[[]*toolCallView](nil, nil),
-		toolsOpen: ui.NewSignal(""),
-		planShown: ui.NewSignal(false),
-		planTitle: ui.NewSignal(""),
-		planSteps: ui.NewSignalFunc[[]*planStep](nil, nil),
-		planOpen:  ui.NewSignal(true),
-		usage:     ui.NewSignal[*usageView](nil),
-		notes:     ui.NewSignalFunc[[]*noteView](nil, nil),
+		id:          id,
+		mine:        mine,
+		text:        ui.NewSignal(text),
+		done:        ui.NewSignal(done),
+		failed:      ui.NewSignal(false),
+		copied:      ui.NewSignal(false),
+		reasoning:   ui.NewSignal(""),
+		thinkOpen:   ui.NewSignal(false),
+		blocks:      ui.NewSignalFunc[[]*chatBlock](nil, nil),
+		tools:       ui.NewSignalFunc[[]*toolCallView](nil, nil),
+		toolsOpen:   ui.NewSignal(""),
+		planShown:   ui.NewSignal(false),
+		planTitle:   ui.NewSignal(""),
+		planSteps:   ui.NewSignalFunc[[]*planStep](nil, nil),
+		planOpen:    ui.NewSignal(true),
+		processOpen: ui.NewSignal(false),
+		usage:       ui.NewSignal[*usageView](nil),
+		notes:       ui.NewSignalFunc[[]*noteView](nil, nil),
 	}
 }
 
@@ -191,6 +195,8 @@ func newChatMessage(id int, mine bool, text string, done bool) *chatMessage {
 type chatState struct {
 	sessionID string
 	title     *ui.Signal[string]
+	// botName 是该会话所属机器人的展示名；多机器人客户端里在聊天页头标出。
+	botName   *ui.Signal[string]
 	messages  *ui.Signal[[]*chatMessage]
 	streaming *ui.Signal[bool]
 	draft     *ui.Signal[string]
@@ -207,6 +213,7 @@ func newChatState(id, title string) *chatState {
 	return &chatState{
 		sessionID: id,
 		title:     ui.NewSignal(title),
+		botName:   ui.NewSignal(""),
 		messages:  ui.NewSignalFunc[[]*chatMessage](nil, nil),
 		streaming: ui.NewSignal(false),
 		draft:     ui.NewSignal(""),
@@ -791,6 +798,88 @@ func decodeImageResource(resource string) *ui.Bitmap {
 		return nil
 	}
 	return ui.NewBitmap(img)
+}
+
+// statusText 是聊天页头的连接状态文案：知道机器人名时带上「机器人名 · 在线/离线」。
+func (st *chatState) statusText(state string) string {
+	if name := strings.TrimSpace(st.botName.Get()); name != "" {
+		return name + " · " + state
+	}
+	return state
+}
+
+// finalTextBlock 返回最后一段非空正文块：过程折叠后只展示它作为最终报告。
+func finalTextBlock(m *chatMessage) *chatBlock {
+	blocks := m.blocks.Get()
+	for i := len(blocks) - 1; i >= 0; i-- {
+		b := blocks[i]
+		if b.kind == "text" && strings.TrimSpace(b.text.Get()) != "" {
+			return b
+		}
+	}
+	return nil
+}
+
+// reasoningCount 是这一轮产生过的思考段数（非空思考块）。
+func reasoningCount(m *chatMessage) int {
+	n := 0
+	for _, b := range m.blocks.Get() {
+		if b.kind == "reasoning" && strings.TrimSpace(b.text.Get()) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// hasCollapsibleProcess 判断这一轮是否有可折起的过程：注记、思考、工具、计划，
+// 或最终报告之前的中间正文。只有「纯一段最终报告」的消息不显示过程行。
+func hasCollapsibleProcess(m *chatMessage) bool {
+	if len(m.notes.Get()) > 0 || m.planShown.Get() || len(m.tools.Get()) > 0 {
+		return true
+	}
+	texts := 0
+	for _, b := range m.blocks.Get() {
+		switch b.kind {
+		case "reasoning":
+			if strings.TrimSpace(b.text.Get()) != "" {
+				return true
+			}
+		case "text":
+			if strings.TrimSpace(b.text.Get()) != "" {
+				texts++
+			}
+		}
+	}
+	return texts > 1
+}
+
+// processSummaryText 是过程折叠后的一行摘要：状态 + 思考段数 + 工具次数 + 计划进度。
+func processSummaryText(m *chatMessage) string {
+	label := "已完成"
+	if m.failed.Get() {
+		label = "已中断"
+	}
+	parts := []string{label}
+	if n := reasoningCount(m); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d 段思考", n))
+	}
+	if n := len(m.tools.Get()); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个工具", n))
+	}
+	if m.planShown.Get() {
+		steps := m.planSteps.Get()
+		done := 0
+		for _, st := range steps {
+			if st.status.Get() == "completed" {
+				done++
+			}
+		}
+		parts = append(parts, fmt.Sprintf("计划 %d/%d", done, len(steps)))
+	}
+	if len(parts) == 1 {
+		parts = append(parts, "执行过程")
+	}
+	return strings.Join(parts, " · ")
 }
 
 type planSnapshot struct {

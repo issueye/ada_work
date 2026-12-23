@@ -38,47 +38,57 @@ func (a *app) homeScreen() {
 }
 
 func (a *app) statusCard() {
-	kit.Card("连接状态", kit.CardOptions{Description: "连接桌面客户端，打开机器人与会话。"}, func() {
-		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Text("连接状态").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+			ui.Spacer()
 			ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
-				kit.BadgeWith("已连接", kit.BadgeOptions{Tone: kit.BadgeSuccess, Dot: true, Pill: true})
+				ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+					ui.Box().Style(s.Size(7, 7), s.Radius(999), s.Background(s.Palette.Success))
+					ui.Text("已连接").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
+				})
 			}, func() {
 				ui.Show(func() bool { return a.status.Get() == statusConnecting }, func() {
-					kit.BadgeWith("连接中", kit.BadgeOptions{Tone: kit.BadgeWarning, Dot: true, Pill: true})
+					ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+						ui.Box().Style(s.Size(7, 7), s.Radius(999), s.Background(s.Palette.Warning))
+						ui.Text("连接中").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Warning))
+					})
 				}, func() {
-					kit.BadgeWith("未连接", kit.BadgeOptions{Tone: kit.BadgeNeutral, Dot: true, Pill: true})
+					ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+						ui.Box().Style(s.Size(7, 7), s.Radius(999), s.Background(s.Palette.TextMuted))
+						ui.Text("未连接").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+					})
 				})
 			})
-			ui.Text(func() string { return a.endpointText() }).
-				Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
 		})
+		ui.Text(func() string { return a.endpointText() }).
+			Style(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true))
 		ui.Show(func() bool { return a.status.Get() == statusConnecting }, func() {
 			ui.Text(a.statusText).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 		})
 		ui.Show(func() bool { return strings.TrimSpace(a.serverInfo.Get()) != "" }, func() {
-			ui.Text(a.serverInfo).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+			ui.Text(a.serverInfo).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		})
-		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
+				kit.Button("刷新", kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
+					Style:   []s.Attr{s.MinHeight(44), s.Padding(0, 12)},
+					Leading: iconLeading(lucide.RefreshCw),
+				}}).OnClick(a.refreshSessions)
 				kit.Button("断开", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
-					Style: []s.Attr{s.Grow(1)},
+					Style: []s.Attr{s.Grow(1), s.MinHeight(44)},
 				}}).OnClick(a.disconnect)
 			}, func() {
 				ui.Show(func() bool { return a.status.Get() == statusConnecting }, func() {
 					kit.Button("连接中…", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
-						Style: primaryStyle(s.Grow(1)),
+						Style: primaryStyle(s.Grow(1), s.MinHeight(44)),
 					}}).Disabled(true)
 				}, func() {
 					kit.Button("连接", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
-						Style:   primaryStyle(s.Grow(1)),
+						Style:   primaryStyle(s.Grow(1), s.MinHeight(44)),
 						Leading: iconLeading(lucide.Link),
 					}}).OnClick(a.connect)
 				})
-			})
-			ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
-				kit.Button("刷新", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
-					Leading: iconLeading(lucide.RefreshCw),
-				}}).OnClick(a.refreshSessions)
 			})
 		})
 	})
@@ -138,6 +148,7 @@ func (a *app) sessionsSection() {
 }
 
 // clientBotSection 是一个机器人及其会话目录：新建对话只建到该机器人里。
+// 头部整行可点，在同机器人下收起/展开会话列表；搜索时强制展开。
 func (a *app) clientBotSection(b control.ClientBotInfo) {
 	title := strings.TrimSpace(b.Name)
 	if title == "" {
@@ -150,44 +161,75 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 	if sub == "" {
 		sub = "会话目录"
 	}
+	expanded := func() bool { return !a.botCollapsed(b.ID) }
 	ui.Column().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			ui.Icon(lucide.Bot()).Style(s.Size(19), s.TextColor(s.Palette.Accent), s.Shrink(0))
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.MinWidth(0), s.SingleLine(true))
-					ui.Text(func() string {
-						n := 0
-						for _, item := range a.filtered.Peek() {
-							if item.BotID == b.ID {
-								n++
-							}
-						}
-						return strconv.Itoa(n) + " 个会话"
-					}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
-				})
-				ui.Text(sub).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
-			})
-			kit.Button("新建对话", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
-				Style:   []s.Attr{s.MinHeight(44), s.Padding(0, 12), s.Radius(12), s.Shrink(0)},
-				Leading: iconLeading(lucide.Plus),
-			}}).Label("和 " + title + " 新建对话").OnClick(func() { a.newSession(b.ID) })
-		})
-		ui.Column().Style(s.Gap(0), s.Width(s.Fill)).Children(func() {
-			ui.For(a.filtered, func(item control.SessionInfo) string { return item.ID }, func(item control.SessionInfo) {
-				if item.BotID == b.ID {
-					a.sessionRow(item)
-				}
-			})
-			ui.Show(func() bool {
-				for _, item := range a.filtered.Get() {
-					if item.BotID == b.ID {
-						return false
+		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			head := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Gap(8), s.Align(s.Center),
+				s.Radius(12), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
+				s.Pressed(s.Background(s.Palette.SurfacePressed))).
+				Role(ui.RoleDisclosure).Expanded(expanded).
+				Label(func() string {
+					if expanded() {
+						return "收起 " + title + " 的会话"
 					}
-				}
-				return true
-			}, func() {
-				ui.Text("暂无会话").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					return "展开 " + title + " 的会话"
+				}).
+				OnClick(func() { a.toggleBotSessions(b.ID) })
+			head.Children(func() {
+				ui.Icon(lucide.Bot()).Style(s.Size(19), s.TextColor(s.Palette.Accent), s.Shrink(0))
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+					ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.MinWidth(0), s.SingleLine(true))
+						ui.Text(func() string {
+							n := 0
+							for _, item := range a.filtered.Peek() {
+								if item.BotID == b.ID {
+									n++
+								}
+							}
+							return strconv.Itoa(n) + " 个会话"
+						}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+					})
+					ui.Text(func() string {
+						if !expanded() {
+							return sub + " · 已收起"
+						}
+						return sub
+					}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
+				})
+				ui.Icon(func() *ui.SVG {
+					if expanded() {
+						return lucide.ChevronUp()
+					}
+					return lucide.ChevronDown()
+				}).Style(s.Size(16), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+			})
+			// 新建会话只显示一个图标按钮，收进机器人行末尾；可访问名称仍带机器人名。
+			ui.Box().Style(s.Size(44, 44), s.Radius(12), s.Background(s.Transparent), s.Align(s.Center),
+				s.Justify(s.Center), s.Shrink(0), s.Cursor(s.CursorPointer),
+				s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+				Role(ui.RoleButton).Label("和 " + title + " 新建对话").
+				OnClick(func() { a.newSession(b.ID) }).Children(func() {
+				ui.Icon(lucide.Plus()).Style(s.Size(18), s.TextColor(s.Palette.Accent))
+			})
+		})
+		ui.Show(expanded, func() {
+			ui.Column().Style(s.Gap(0), s.Width(s.Fill)).Children(func() {
+				ui.For(a.filtered, func(item control.SessionInfo) string { return item.ID }, func(item control.SessionInfo) {
+					if item.BotID == b.ID {
+						a.sessionRow(item)
+					}
+				})
+				ui.Show(func() bool {
+					for _, item := range a.filtered.Get() {
+						if item.BotID == b.ID {
+							return false
+						}
+					}
+					return true
+				}, func() {
+					ui.Text("暂无会话").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				})
 			})
 		})
 	})

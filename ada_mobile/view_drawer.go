@@ -11,28 +11,30 @@ import (
 )
 
 // botDrawer 是左侧抽屉：按项目组归类展示客户端，点击客户端切换连接。
+// 视觉沿用简洁风格：无大色块主按钮、无整卡描边，靠细线/留白与文字层级分区。
 func (a *app) botDrawer() {
 	kit.Drawer(a.drawerOpen, kit.ModalOptions{
 		Title:       "客户端与项目组",
-		Description: "点客户端即可切换连接；项目组用于归类展示本机保存的客户端。",
+		Description: "点选客户端切换连接，项目组仅本机归类。",
 		Side:        kit.DrawerLeft,
 		CloseLabel:  "收起抽屉",
-		Close:       kit.Override{Style: []s.Attr{s.Width(44), s.Height(44)}},
+		Close: kit.Override{Style: []s.Attr{s.Width(44), s.Height(44),
+			s.Background(s.Transparent), s.BorderColor(s.Transparent),
+			s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))}},
 	}, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			kit.Button("添加客户端", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
-				Style:   primaryStyle(s.Width(s.Fill)),
-				Leading: iconLeading(lucide.Plus),
-			}}).OnClick(func() { a.openBotEditor("", "") })
-			ui.Text(func() string {
-				p := a.activeProfile()
-				return "当前客户端：" + p.Name
-			}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return strconv.Itoa(len(a.bots.Get())) + " 个客户端" }).
+					Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+				kit.Button("添加客户端", kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
+					Style:   []s.Attr{s.MinHeight(44), s.Padding(0, 10), s.Shrink(0), s.TextColor(s.Palette.Accent)},
+					Leading: iconLeading(lucide.Plus),
+				}}).OnClick(func() { a.openBotEditor("", "") })
+			})
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				ui.For(a.directory, func(row dirRow) string { return row.Key }, a.botDirRow)
 			})
-			ui.Text("客户端与项目组保存在本机 mobile.json；每个客户端对应一条 ada agent 连接配置。").
-				Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+			ui.Text("保存在本机 mobile.json").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
 		})
 	})
 }
@@ -40,8 +42,8 @@ func (a *app) botDrawer() {
 func (a *app) botDirRow(row dirRow) {
 	switch row.Kind {
 	case dirKindSection:
-		ui.Text(row.Title).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted),
-			s.Padding(8, 2, 2, 2))
+		ui.Text(row.Title).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted),
+			s.Padding(12, 4, 2, 4))
 	case dirKindGroup:
 		a.drawerGroupRow(row)
 	case dirKindBot:
@@ -50,18 +52,18 @@ func (a *app) botDirRow(row dirRow) {
 }
 
 func (a *app) drawerGroupRow(row dirRow) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 2), s.Gap(7), s.Align(s.Center)).Children(func() {
-		ui.Icon(lucide.FolderOpen()).Style(s.Size(15), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
-		ui.Text(row.Title).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 4, 4, 4), s.Gap(7), s.Align(s.Center)).Children(func() {
+		ui.Icon(lucide.FolderOpen()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+		ui.Text(row.Title).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		ui.Spacer()
-		ui.Text(strconv.Itoa(a.groupCount(row.Title))).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+		ui.Text(strconv.Itoa(a.groupCount(row.Title))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
 func (a *app) drawerBotRow(id string) {
 	active := func() bool { return a.activeBot.Get() == id }
-	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 4), s.Gap(6), s.Align(s.Center), s.Radius(12),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).
+	ui.Row().Style(s.Width(s.Fill), s.Padding(4, 6), s.Gap(4), s.Align(s.Center), s.Radius(12),
+		s.Hover(s.Background(s.Palette.SurfaceHover))).
 		Style(s.Dynamic(func() s.Attr {
 			if active() {
 				return s.Background(accentSubtle)
@@ -78,7 +80,7 @@ func (a *app) drawerBotRow(id string) {
 					ui.Text(func() string { return a.botNameByID(id, "客户端") }).
 						Style(s.FontSize(13.5), s.FontWeight(s.Semibold), s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
 					ui.Show(active, func() {
-						kit.BadgeWith("当前", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true})
+						ui.Text("当前").Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 					})
 				})
 				ui.Text(func() string {

@@ -127,10 +127,21 @@ func TestMobileReceivesDesktopLiveUpdate(t *testing.T) {
 		st := a.chats[sid]
 		return st != nil && st.lastAssistant != nil && st.lastAssistant.done.Get() && !st.streaming.Get()
 	})
-	waitTextContaining(t, tt, "已思考")
+	waitTextContaining(t, tt, "已完成 · 1 段思考")
 	if tt.HasText("思考中…") {
 		t.Fatal("轮次结束后不应继续显示思考中")
 	}
+	if tt.HasText("思考过程") {
+		t.Fatal("轮次结束后思考过程应默认收起")
+	}
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatalf("展开过程失败: %v", err)
+	}
+	waitTextContaining(t, tt, "已思考")
+	if err := tt.Click("展开思考过程"); err != nil {
+		t.Fatalf("展开思考过程失败: %v", err)
+	}
+	waitTextUI(t, tt, "先查一下天气")
 
 	// 这条桌面 user/message 只应生成一个用户气泡，后续可继续按正常会话消息追加。
 	count := 0

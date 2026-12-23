@@ -129,7 +129,9 @@ type app struct {
 	sessions *ui.Signal[[]control.SessionInfo]
 	filtered *ui.Memo[[]control.SessionInfo]
 	// clientBots 是当前已连接客户端上报的机器人；sessions 按 SessionInfo.BotID 归属。
-	clientBots    *ui.Signal[[]control.ClientBotInfo]
+	clientBots *ui.Signal[[]control.ClientBotInfo]
+	// collapsedBots 记录首页里被收起的机器人 id；搜索时强制展开。
+	collapsedBots *ui.Signal[map[int]bool]
 	search        *ui.Signal[string]
 	activeSession *ui.Signal[string]
 	currentChat   *ui.Signal[*chatState]
@@ -191,6 +193,7 @@ func newApp() *app {
 		capsTab:       ui.NewSignal(0),
 		sessions:      ui.NewSignalFunc[[]control.SessionInfo](nil, nil),
 		clientBots:    ui.NewSignalFunc[[]control.ClientBotInfo](nil, nil),
+		collapsedBots: ui.NewSignalFunc(map[int]bool{}, nil),
 		search:        ui.NewSignal(""),
 		activeSession: ui.NewSignal(""),
 		currentChat:   ui.NewSignal[*chatState](nil),
@@ -536,6 +539,31 @@ func (a *app) saveAndConnect() {
 	a.connect()
 }
 
+// botCollapsed 表示首页里该机器人的会话列表是否收起；搜索关键词非空时强制展开，
+// 免得收起状态下搜到了会话却看不见。
+func (a *app) botCollapsed(botID int) bool {
+	if strings.TrimSpace(a.search.Get()) != "" {
+		return false
+	}
+	return a.collapsedBots.Get()[botID]
+}
+
+// toggleBotSessions 收起或展开某个机器人的会话列表。map 每次写入新副本，
+// 让响应式信号能感知变化。
+func (a *app) toggleBotSessions(botID int) {
+	cur := a.collapsedBots.Get()
+	next := make(map[int]bool, len(cur)+1)
+	for id, collapsed := range cur {
+		next[id] = collapsed
+	}
+	if next[botID] {
+		delete(next, botID)
+	} else {
+		next[botID] = true
+	}
+	a.collapsedBots.Set(next)
+}
+
 // ---- 会话 ----
 
 func sessionWhen(s control.SessionInfo) time.Time {
@@ -635,11 +663,40 @@ func (a *app) ensureChat(id, title string) *chatState {
 		if title != "" {
 			st.title.Set(title)
 		}
+		if name := a.botTitleFor(id, control.SessionInfo{ID: id}); name != "" {
+			st.botName.Set(name)
+		}
 		return st
 	}
 	st := newChatState(id, title)
+	st.botName.Set(a.botTitleFor(id, control.SessionInfo{ID: id}))
 	a.chats[id] = st
 	return st
+}
+
+// botTitleFor 按会话 id 或回包里的 SessionInfo 找出所属机器人名；找不到返回空串。
+func (a *app) botTitleFor(id string, info control.SessionInfo) string {
+	botID := info.BotID
+	if botID == 0 {
+		for _, item := range a.sessions.Peek() {
+			if item.ID == id {
+				botID = item.BotID
+				break
+			}
+		}
+	}
+	if botID == 0 {
+		return ""
+	}
+	for _, b := range a.clientBots.Peek() {
+		if b.ID == botID {
+			if name := strings.TrimSpace(b.Name); name != "" {
+				return name
+			}
+			return "未命名机器人"
+		}
+	}
+	return ""
 }
 
 func (a *app) openChat(st *chatState) {
@@ -674,6 +731,9 @@ func (a *app) openSession(id string) {
 					}
 					if rep.Session.Title != "" {
 						st.title.Set(rep.Session.Title)
+					}
+					if name := a.botTitleFor(id, rep.Session); name != "" {
+						st.botName.Set(name)
 					}
 					st.applyHistory(rep.Updates)
 				})

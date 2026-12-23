@@ -75,7 +75,15 @@ func TestMobileUIReviewTouchTargetsAndSelection(t *testing.T) {
 	})
 	tt.Frame()
 	assertTouchTarget(t, tt, "返回", "消息输入", "发送",
-		"快捷指令 总结当前项目", "展开思考过程", "复制回复")
+		"快捷指令 总结当前项目", "展开过程", "复制回复")
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatalf("展开过程失败: %v", err)
+	}
+	waitTextUI(t, tt, "思考过程")
+	assertTouchTarget(t, tt, "展开思考过程")
+	if err := tt.Click("收起过程"); err != nil {
+		t.Fatalf("收起过程失败: %v", err)
+	}
 	if err := tt.Click("返回"); err != nil {
 		t.Fatal(err)
 	}

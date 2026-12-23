@@ -15,7 +15,7 @@ func (a *app) meScreen() {
 		pageHeaderWithLead(a.drawerButton, lucide.UserRound, "我的", "连接、外观与关于", nil)
 		ui.ScrollView().Style(scrollStyle).Children(func() {
 			ui.Column().Style(contentCol).Children(func() {
-				kit.Card("连接", kit.CardOptions{Description: "连接桌面客户端，查看客户端下的机器人与会话。"}, func() {
+				settingsSection("连接", "连接桌面客户端，查看客户端下的机器人与会话。", func() {
 					ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 						ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
 							kit.BadgeWith("已连接", kit.BadgeOptions{Tone: kit.BadgeSuccess, Dot: true, Pill: true})
@@ -56,7 +56,7 @@ func (a *app) meScreen() {
 							Label: "房间号", Placeholder: "例如：办公室-电脑",
 							Style: []s.Attr{s.Width(s.Fill)},
 						}))
-						ui.Text("电脑端在「RPC 连接」插件中选择中继连接，填同一中继地址、房间号与令牌并开启；手机与电脑不必在同一局域网。").
+						ui.Text("中继需与电脑端填同一地址、房间号与令牌，无需同一局域网。").
 							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					})
 					ui.Text("访问令牌").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
@@ -67,6 +67,13 @@ func (a *app) meScreen() {
 						},
 						RevealLabel: "显示令牌",
 					}))
+					ui.Show(func() bool { return a.mode.Get() == modeRelay }, func() {
+						ui.Text("令牌同时用于中继校验与 RPC 握手，需与电脑端一致。").
+							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+					}, func() {
+						ui.Text("与桌面端「RPC 连接」里设置的访问令牌一致。").
+							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+					})
 					kit.Button("保存并连接", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
 						Style:   primaryStyle(s.Width(s.Fill), s.MinHeight(46)),
 						Leading: iconLeading(lucide.Link),
@@ -79,15 +86,9 @@ func (a *app) meScreen() {
 					ui.Show(func() bool { return strings.TrimSpace(a.errText.Get()) != "" }, func() {
 						kit.Alert(a.errText, kit.NoticeOptions{Tone: kit.ErrorTone})
 					})
-					ui.Show(func() bool { return a.mode.Get() == modeRelay }, func() {
-						ui.Text("中继模式下令牌同时用于中继校验与 RPC 握手，需与桌面端「RPC 连接」和 ada relay 的令牌一致。").
-							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
-					}, func() {
-						ui.Text("与桌面端「RPC 连接」里设置的访问令牌一致。").
-							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
-					})
 				})
-				kit.Card("外观", kit.CardOptions{}, func() {
+				kit.Separator()
+				settingsSection("外观", "", func() {
 					ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10)).Children(func() {
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 							ui.Text("深色外观").Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
@@ -96,7 +97,8 @@ func (a *app) meScreen() {
 						kit.ThemeSwitch(a.appearance, kit.Override{})
 					})
 				})
-				kit.Card("电脑端连接指引", kit.CardOptions{Description: "在桌面端「插件 → RPC 连接」开启聚合客户端出口。"}, func() {
+				kit.Separator()
+				settingsSection("电脑端连接指引", "在桌面端「插件 → RPC 连接」开启聚合客户端出口。", func() {
 					kit.Surface(func() {
 						ui.Text(func() string { return a.startupCommands() }).
 							Style(s.FontSize(10.5), s.LineHeight(1.55), s.TextColor(s.Palette.TextMuted))
@@ -120,7 +122,8 @@ func (a *app) meScreen() {
 							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					})
 				})
-				kit.Card("关于", kit.CardOptions{}, func() {
+				kit.Separator()
+				settingsSection("关于", "", func() {
 					a.kvRow("客户端版本", "A哒移动端 "+appVersion)
 					a.kvRow("控制协议", "ada RPC v1")
 					a.kvRowFunc("服务端", func() string {
@@ -132,6 +135,19 @@ func (a *app) meScreen() {
 				})
 			})
 		})
+	})
+}
+
+// settingsSection 是「我的」页的简洁分组：标题 + 说明 + 内容，不用整块描边卡片。
+func settingsSection(title, desc string, body func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		ui.Column().Style(s.Gap(2), s.Width(s.Fill)).Children(func() {
+			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold))
+			if strings.TrimSpace(desc) != "" {
+				ui.Text(desc).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+			}
+		})
+		body()
 	})
 }
 

@@ -5,27 +5,27 @@
 开启的**聚合客户端出口**连接一个**客户端**，连上后展示客户端下的机器人与机器人下的会话，复用
 同一套自研 RPC 控制协议（ADR 0026）及 `client.bots.list` 扩展。
 
-支持两种接入方式：**局域网模式**（手机直连桌面客户端的监听地址）与**中继模式**（手机和电脑都主动连 `ada relay`，适合不在同一局域网）。0.3.0 新增**客户端与项目组抽屉**：从页头左侧入口打开，按项目组归类展示本机保存的客户端连接配置，可切换连接、添加/编辑/删除客户端与项目组；0.2.0 按《功能需求分析报告》与《UI 设计稿》完成改版：
+支持两种接入方式：**局域网模式**（手机直连桌面客户端的监听地址）与**中继模式**（手机和电脑都主动连 `ada relay`，适合不在同一局域网）。界面采用简洁风格（去卡片描边、字号与留白分层、细线分隔）；对话结束后默认把思考 / 工具 / 计划等过程折成一行，主要展示最终报告。0.3.0 新增**客户端与项目组抽屉**：从页头左侧入口打开，按项目组归类展示本机保存的客户端连接配置，可切换连接、添加/编辑/删除客户端与项目组；0.2.0 按《功能需求分析报告》与《UI 设计稿》完成改版：
 
 - 需求报告：[`docs/feature-research.md`](docs/feature-research.md)（现状诊断、竞品调研、FR-01 ~ FR-14 验收口径）
 - UI 设计稿：[`docs/ui-design.html`](docs/ui-design.html)（浏览器直接打开：设计 tokens、页面流、7 个界面高保真稿）
-- UI 评审：[`docs/ui-review-2026-12-23.md`](docs/ui-review-2026-12-23.md)（触控目标、Tab 与抽屉选中语义、按压反馈等评审与整改）
+- UI 评审：[`docs/ui-review-2026-12-23.md`](docs/ui-review-2026-12-23.md)（触控目标、Tab 与抽屉选中语义、按压反馈等评审与整改）与[整体评审](docs/ui-review-2026-12-23-overall.md)（逐屏评审、评分与四项 P1 整改）
 
-| 对话首页 | 富助手消息（思考 / 计划 / 工具 / 图片） | 权限与提问 |
+| 对话首页 | 收起机器人会话 | 对话结束（过程收起，仅最终报告） | 展开过程（思考 / 工具 / 计划） |
+| --- | --- | --- | --- |
+| <img src="docs/mobile-home-connected.png" width="250" alt="对话首页" /> | <img src="docs/mobile-home-bot-collapsed.png" width="250" alt="收起机器人会话" /> | <img src="docs/mobile-chat-folded.png" width="250" alt="对话结束仅最终报告" /> | <img src="docs/mobile-chat-rich.png" width="250" alt="展开过程" /> |
+
+| 权限确认 | 工具展开与图片 | Agent 提问表单 |
 | --- | --- | --- |
-| <img src="docs/mobile-home-connected.png" width="250" alt="对话首页" /> | <img src="docs/mobile-chat-rich.png" width="250" alt="富助手消息" /> | <img src="docs/mobile-permission.png" width="250" alt="权限确认" /> |
+| <img src="docs/mobile-permission.png" width="250" alt="权限确认" /> | <img src="docs/mobile-chat-tools.png" width="250" alt="工具卡与图片" /> | <img src="docs/mobile-ask.png" width="250" alt="提问表单" /> |
 
-| 工具展开与图片 | Agent 提问表单 | 能力（工具 / 插件） |
+| 我的（连接 / 外观 / 启动命令） | 能力（工具 / 插件） | 首页（中继模式） |
 | --- | --- | --- |
-| <img src="docs/mobile-chat-tools.png" width="250" alt="工具卡与图片" /> | <img src="docs/mobile-ask.png" width="250" alt="提问表单" /> | <img src="docs/mobile-caps-tools.png" width="250" alt="能力页" /> |
+| <img src="docs/mobile-me.png" width="250" alt="我的" /> | <img src="docs/mobile-caps-tools.png" width="250" alt="能力页" /> | <img src="docs/mobile-home-relay.png" width="250" alt="中继模式首页" /> |
 
-| 我的（连接 / 外观 / 启动命令） | 中继模式连接设置 | 首页（中继模式） |
+| 首页待处理提示 | 深色主题 | 聊天（深色） |
 | --- | --- | --- |
-| <img src="docs/mobile-me.png" width="250" alt="我的" /> | <img src="docs/mobile-me-relay.png" width="250" alt="中继模式设置" /> | <img src="docs/mobile-home-relay.png" width="250" alt="中继模式首页" /> |
-
-| 首页待处理提示 | 深色主题 |
-| --- | --- |
-| <img src="docs/mobile-home-pending.png" width="250" alt="待处理提示" /> | <img src="docs/mobile-home-dark.png" width="250" alt="深色主题" /> |
+| <img src="docs/mobile-home-pending.png" width="250" alt="待处理提示" /> | <img src="docs/mobile-home-dark.png" width="250" alt="深色主题" /> | <img src="docs/mobile-chat-dark.png" width="250" alt="聊天深色" /> |
 
 | 客户端与项目组抽屉 | 添加客户端（编辑对话框） | 新项目组归类 |
 | --- | --- | --- |
@@ -40,13 +40,22 @@
 页头左侧的菜单按钮打开「客户端与项目组」左侧抽屉（首页 / 能力 / 我的三个 Tab 都有入口）。
 抽屉里的每条连接配置代表一个可连接的桌面**客户端**（不是它下面的机器人）：
 
-- **展示结构**：先列「项目组」——每个项目组一行（文件夹图标 + 组名 + 成员数），下面列出组内客户端；
-  未分组客户端放在「客户端」一节。每个客户端行显示头像图标、名称、当前标记、连接端点
-  （`局域网 · 地址` 或 `中继 · 中继地址 · 房间 房间号`）和编辑按钮。
+- **展示结构**：抽屉顶部为「N 个客户端」计数与透明底紫色文字按钮「＋ 添加客户端」；先列「项目组」——
+  每个项目组一行（文件夹图标 + 组名 + 成员数），下面列出组内客户端；未分组客户端放在「客户端」一节。
+  每个客户端行显示图标、名称、当前标记（淡紫底 + 紫色「当前」文字）、连接端点
+  （`局域网 · 地址` 或 `中继 · 中继地址 · 房间 房间号`）和编辑按钮；底部只留一行「保存在本机 mobile.json」。
 - **连接后的层级**：连接客户端后，对话首页按「客户端 → 机器人 → 该机器人的会话目录」展示。机器人清单来自
   客户端的 `client.bots.list`，会话目录来自桌面 `App.Sessions` 的已保存会话（含旧历史）并按 `SessionInfo.BotID` 归属到对应机器人；每个机器人有独立的「新建对话」
   （`session.create` 携带 `botId`），会话也以客户端聚合的 `机器人ID:原会话ID` 作为唯一键。当前会话带
   「正在对话」徽标，流式中带「生成中」。
+- **机器人行内的新建入口**：每个机器人行末尾是一个 44×44 的透明底紫色「+」图标按钮，只显示图标、
+  不再显示「新建对话」文字（可访问名称仍为「和 X 新建对话」）；点击只在该机器人里新建会话。
+- **收起机器人会话**：每个机器人的头部（图标 / 名称 / 会话计数 / 摘要）是一整行 44 高的可点 disclosure
+  （无障碍 `RoleDisclosure` + `Expanded`，名称「收起 X 的会话 / 展开 X 的会话」）。点一下收起该机器人
+  下的会话列表，摘要追加「· 已收起」并换成向下箭头，机器人标题、会话计数、其它机器人与「新建对话」
+  不受影响；再点一下展开。收起状态只存在内存里（重连/重启后默认全部展开）。
+- **搜索时强制展开**：搜索框有关键词时所有匹配的机器人自动展开（收起状态下也能看到匹配会话）；
+  清空搜索后恢复之前的收起状态。
 - 打开桌面端已有的会话可回放其 JSONL 历史；若桌面端该会话仍在生成，后续 user/message、assistant
   增量、工具卡与上下文注记会经聚合网关实时推送到手机当前会话。
 - 手机端发起的提问也会在桌面端会话里出现并实时刷新（user/assistant/工具/用量投影），
@@ -90,12 +99,18 @@
   关于（客户端版本 / 控制协议 / 服务端信息）；编辑字段时自动清除旧的连接错误提示；
   页头左侧菜单同样可打开客户端与项目组抽屉。
 - **聊天**（全屏）：
-  - **富助手消息**：过程注记（`context/injected`、`retrospect/result`）→ 按事件顺序渲染的 blocks：
-    思考折叠卡（`assistant/reasoning`，每个步骤一块，流式显示「思考中…」，结束后显示字数、点开看全文）/
-    工具调用卡（`tool/call` / `tool/progress` / `tool/result`，展开看参数与结果）/ 正文 `MarkdownStream`
-    按真实顺序穿插；随后是任务计划卡（`plugin:plan/updated`，完成进度 n/m、步骤三态）与用量行
-    （模型、输入/输出/缓存、上下文占比与进度条）→ 复制 / 重试。历史回放同样保留多个思考块与工具/正文的顺序。
-    同一轮同一来源的 `context/injected` 只显示一行（多步工具循环每步 request 都会注入/上报工具索引，与桌面端按同来源合并的口径一致）。
+  - **对话结束默认收起过程**：一轮结束（实时 `turn/end`、`session.prompt` 返回、失败/停止或历史回放）后，
+    过程注记、思考块、工具调用、任务计划与最终报告之前的中间正文折叠成一行摘要
+    （如「已完成 · 1 段思考 · 2 个工具 · 计划 1/2」+「展开过程」），主区域只展示最后一段非空正文作为
+    最终报告；点摘要行在「展开过程 / 收起过程」间切换，最终报告始终保留。纯单段正文回复不显示摘要行。
+  - **富过程（运行中实时展开 · 结束后点开查看）**：过程注记（`context/injected`、`retrospect/result`）→
+    按事件顺序渲染的 blocks：思考折叠行（`assistant/reasoning`，每个步骤一块，流式显示「思考中…」，
+    结束后显示字数、点开看全文）/ 工具调用行（`tool/call` / `tool/progress` / `tool/result`，
+    状态点 + 名称 + 摘要，展开看参数与结果）/ 中间正文 `MarkdownStream` 按真实顺序穿插；
+    随后是任务计划卡（`plugin:plan/updated`，完成进度 n/m、步骤三态）与用量行
+    （模型、输入/输出/缓存、上下文占比与进度条）→ 复制 / 重试。历史回放同样保留多个思考块与工具/正文的顺序，
+    并遵守同样的默认折叠。同一轮同一来源的 `context/injected` 只显示一行（多步工具循环每步 request
+    都会注入/上报工具索引，与桌面端按同来源合并的口径一致）。
   - **工具图片**：工具结果里的 `image` 块（裸 base64 或 `data:` URL）解码为位图（最多 2 张、单张 ≤1.5 MiB），
     在工具卡内显示缩略图，点击弹出全屏预览。
   - **权限确认**：按 `session.permission.options` 渲染全部选项（允许一次 / 始终允许 / 拒绝 / 始终拒绝），
@@ -195,8 +210,8 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 | `ask.go` | 权限确认（多选项）与 `ask.request` 提问表单的状态与回传 |
 | `caps.go` | `hello.caps` 工具/插件明细整理与信任等级文案 |
 | `view.go` | 根视图、底部导航、图片预览对话框、通用控件与语义色 |
-| `view_home.go` | 对话首页：状态条、待处理卡、搜索、客户端下的机器人与各机器人的会话目录 |
-| `view_chat.go` | 聊天页：头部、权限/提问卡、富消息、工具卡、输入区 |
+| `view_home.go` | 对话首页：状态条、待处理卡、搜索、客户端下的机器人与各机器人可收起的会话目录 |
+| `view_chat.go` | 聊天页：简洁页头、权限/提问卡、过程摘要与最终报告、思考/工具行、输入区 |
 | `view_caps.go` | 能力页：工具 / 插件分段列表 |
 | `view_me.go` | 我的页：连接配置、外观、客户端连接指引、关于 |
 | `internal/ada/client.go` | 复用 ada_go wire/control 的 RPC 客户端：`Dial` / `DialRelay`、`ListBots`（client.bots.list）、按聚合 id 的会话/Prompt/Cancel/反向请求 |
@@ -207,6 +222,7 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 | `app_test.go` / `rich_test.go` | MyGo Tester 无窗口界面测试：连接、搜索、历史回放、富消息、权限、提问、能力/我的、自动重连、深色主题 |
 | `directory_test.go` | 目录/分组纯函数测试 + 抽屉界面测试：展示项目组与客户端、切换客户端、添加/删除、校验、持久化与旧配置兼容 |
 | `client_hierarchy_test.go` | 客户端下两个机器人、各自会话目录、按机器人新建对话与聚合会话键路由 |
+| `home_collapse_test.go` | 收起/展开机器人会话：默认展开、44 触控区与 Expanded 语义、搜索强制展开、清空恢复 |
 | `mygo.json` | 应用名、包名 `com.issueye.ada.mobile`、版本 0.3.0、图标与启动画面 |
 | `resources/` | 应用图标（复用仓库 `assets/logo` 的熊猫标记） |
 | `docs/` | 需求报告、UI 设计稿与界面截图 |

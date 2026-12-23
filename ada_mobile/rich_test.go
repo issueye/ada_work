@@ -115,7 +115,21 @@ func TestMobileRichAssistantMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// 对话结束后：过程默认收起为一行，主区域只展示最终报告。
 	waitTextUI(t, tt, "找到原因了，已修复并跑通测试。")
+	waitTextUI(t, tt, "已完成 · 1 段思考 · 2 个工具 · 计划 1/2")
+	waitTextUI(t, tt, "展开过程")
+	for _, hidden := range []string{"思考过程", "run_shell", "image_read", "任务计划 · 修复支付模块", "已注入上下文 · workspace"} {
+		if tt.HasText(hidden) {
+			t.Fatalf("对话结束后过程应默认收起，不应直接显示 %q: %v", hidden, tt.Texts())
+		}
+	}
+	shotUI(t, tt, "mobile-chat-folded.png")
+
+	// 展开过程：注记、思考、工具与计划按原顺序出现，最终报告仍保留在下方。
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatalf("展开过程失败: %v", err)
+	}
 	waitTextContaining(t, tt, "任务计划 · 修复支付模块")
 	waitTextUI(t, tt, "定位错误")
 	waitTextUI(t, tt, "修复实现")
@@ -138,9 +152,10 @@ func TestMobileRichAssistantMessage(t *testing.T) {
 	waitTextUI(t, tt, "上下文 18%")
 	waitTextUI(t, tt, "run_shell")
 	waitTextUI(t, tt, "image_read")
+	waitTextUI(t, tt, "找到原因了，已修复并跑通测试。")
 	shotUI(t, tt, "mobile-chat-rich.png")
 
-	// 展开思考过程看全文。
+	// 展开后思考卡仍需点击才看全文。
 	if err := tt.Click("展开思考过程"); err != nil {
 		t.Fatalf("展开思考失败: %v", err)
 	}
@@ -181,6 +196,19 @@ func TestMobileRichAssistantMessage(t *testing.T) {
 		t.Fatalf("点击复制失败: %v", err)
 	}
 	waitTextUI(t, tt, "已复制")
+
+	// 滚回顶部后点摘要行可以收回过程，最终报告仍在。
+	for i := 0; i < 4; i++ {
+		tt.Scroll(ui.Point{X: 195, Y: 300}, 0, -400)
+		tt.Frame()
+		tt.Advance(20 * time.Millisecond)
+	}
+	if err := tt.Click("收起过程"); err != nil {
+		t.Fatalf("收起过程失败: %v", err)
+	}
+	waitUntil(t, tt, "过程重新收起", func() bool {
+		return !tt.HasText("思考过程") && !tt.HasText("run_shell") && tt.HasText("找到原因了，已修复并跑通测试。")
+	})
 }
 
 // TestMobileAskForm 覆盖 ask.request：单选 / 多选 / 补充说明 / 提交，以及自由文本题的跳过。
@@ -457,4 +485,52 @@ func TestMobileDarkThemeScreenshot(t *testing.T) {
 	}
 	waitTextUI(t, tt, "开始对话")
 	shotUI(t, tt, "mobile-chat-dark.png")
+}
+
+// TestMobileHistoryProcessFoldedByDefault 守住历史回放同样遵守「对话结束收缩过程」：
+// 打开旧会话只展示摘要行与最终报告，中间正文/思考/工具都收在过程里。
+func TestMobileHistoryProcessFoldedByDefault(t *testing.T) {
+	fake := newFakeTransport(control.SessionInfo{ID: "s1", Title: "历史折叠", UpdatedAt: time.Now()})
+	fake.loads["s1"] = control.LoadReply{
+		Session: control.SessionInfo{ID: "s1", Title: "历史折叠"},
+		Updates: []control.Update{
+			{Kind: session.TypeUserMessage, Data: json.RawMessage(`{"role":"user","content":[{"kind":"text","text":"历史提问"}]}`)},
+			{Kind: session.TypeAssistantMessage, Data: json.RawMessage(`{"message":{"content":[{"kind":"reasoning","text":"先查日志"},{"kind":"text","text":"中间说明"}]}}`)},
+			{Kind: session.TypeToolCall, Data: json.RawMessage(`{"id":"t1","name":"read_file","args":{"path":"a.log"}}`)},
+			{Kind: session.TypeToolResult, Data: json.RawMessage(`{"call":{"id":"t1","name":"read_file","args":{"path":"a.log"}},"result":{"status":"ok","content":[{"kind":"text","text":"日志内容"}]}}`)},
+			{Kind: session.TypeAssistantMessage, Data: json.RawMessage(`{"message":{"content":[{"kind":"text","text":"最终报告"}]}}`)},
+			{Kind: session.TypeTurnEnd},
+		},
+	}
+	a := newTestApp(t, fake)
+	tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("连接"); err != nil {
+		t.Fatalf("连接失败: %v", err)
+	}
+	waitTextUI(t, tt, "已连接")
+	waitUntil(t, tt, "会话列表出现", func() bool { return a.sessions.Peek() != nil || tt.HasText("历史折叠") })
+	if err := tt.Click("打开会话 历史折叠"); err != nil {
+		t.Fatalf("打开历史会话失败: %v", err)
+	}
+
+	waitTextUI(t, tt, "历史提问")
+	waitTextUI(t, tt, "最终报告")
+	waitTextUI(t, tt, "已完成 · 1 段思考 · 1 个工具")
+	for _, hidden := range []string{"中间说明", "先查日志", "read_file", "日志内容"} {
+		if tt.HasText(hidden) {
+			t.Fatalf("历史回放的已完成对话应默认收起过程，不应显示 %q", hidden)
+		}
+	}
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatalf("展开历史过程失败: %v", err)
+	}
+	waitTextUI(t, tt, "中间说明")
+	waitTextUI(t, tt, "read_file")
+	if err := tt.Click("展开思考过程"); err != nil {
+		t.Fatalf("展开历史思考失败: %v", err)
+	}
+	waitTextUI(t, tt, "先查日志")
+	waitTextUI(t, tt, "最终报告")
 }

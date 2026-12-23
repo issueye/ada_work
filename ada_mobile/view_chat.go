@@ -64,26 +64,32 @@ func (a *app) chatScreen() {
 }
 
 func (a *app) chatHeader(st *chatState) {
-	ui.Row().Style(s.Padding(8, 12, 8, 12), s.Gap(8), s.Align(s.Center), s.Width(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
-		a.backButton(func() { a.screen.Set(int(screenHome)) })
+	ui.Row().Style(s.Padding(6, 8, 6, 8), s.Gap(4), s.Align(s.Center), s.Width(s.Fill),
+		s.Background(s.Palette.Surface)).Children(func() {
+		iconButton("返回", lucide.ArrowLeft, func() { a.screen.Set(int(screenHome)) })
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(func() string {
 				if t := strings.TrimSpace(st.title.Get()); t != "" {
 					return t
 				}
 				return "对话"
-			}).Style(s.FontSize(16), s.FontWeight(s.Bold), s.SingleLine(true))
-			ui.Text(func() string {
-				if st.streaming.Get() {
-					return "正在回复…"
-				}
-				return "A哒 · " + a.statusText.Get()
-			}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+			}).Style(s.FontSize(17), s.FontWeight(s.Bold), s.SingleLine(true))
+			ui.Show(func() bool { return st.streaming.Get() }, func() {
+				ui.Text("正在回复…").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+			})
 		})
 		ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
-			kit.BadgeWith("在线", kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Dot: true, Pill: true})
+			ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				ui.Box().Style(s.Size(7, 7), s.Radius(999), s.Background(s.Palette.Success), s.Shrink(0))
+				ui.Text(func() string { return st.statusText("在线") }).
+					Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxWidth(160), s.SingleLine(true))
+			})
 		}, func() {
-			kit.BadgeWith("离线", kit.BadgeOptions{Tone: kit.BadgeNeutral, Size: kit.Small, Dot: true, Pill: true})
+			ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
+				ui.Box().Style(s.Size(7, 7), s.Radius(999), s.Background(s.Palette.TextMuted), s.Shrink(0))
+				ui.Text(func() string { return st.statusText("离线") }).
+					Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxWidth(160), s.SingleLine(true))
+			})
 		})
 	})
 }
@@ -142,14 +148,15 @@ func (a *app) permissionCard(p *permissionPrompt) {
 
 func (a *app) permButton(p *permissionPrompt, o permOption) {
 	variant := kit.Secondary
+	// 只给「允许一次」填色主按钮；「拒绝一次」保持描边。
+	// 「始终允许 / 始终拒绝」都是影响后续所有调用的持久决定，统一降为文字按钮，
+	// 避免高风险项在视觉上压过拒绝项或与一次性操作同样显眼。
 	switch o.Kind {
 	case control.OptionAllowOnce:
 		variant = kit.Primary
-	case control.OptionAllowAlways:
-		variant = kit.Secondary
 	case control.OptionRejectOnce:
 		variant = kit.Secondary
-	case control.OptionRejectAlways:
+	default:
 		variant = kit.Ghost
 	}
 	style := []s.Attr{s.Grow(1)}
@@ -251,37 +258,47 @@ func (a *app) askOptionRow(q *askQuestionView, o askOptionView) {
 func (a *app) messageRow(st *chatState, m *chatMessage) {
 	if m.mine {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-			ui.Column().Style(s.MaxWidth(300), s.Padding(10, 14), s.Radius(16),
+			ui.Column().Style(s.MaxWidth(300), s.Padding(10, 14), s.Radius(18),
 				s.Background(s.Palette.Accent)).Children(func() {
 				ui.Text(m.text).Style(s.FontSize(14), s.LineHeight(1.5), s.TextColor(s.Palette.AccentText))
 			})
 		})
 		return
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(8)).Children(func() {
-		ui.Box().Style(s.Size(26, 26), s.Radius(9), s.Background(s.Palette.Accent), s.Align(s.Center),
-			s.Justify(s.Center), s.Shrink(0), s.MarginTop(2)).Children(func() {
-			ui.Text("A").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText))
-		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		// 运行中：过程（注记 / 思考 / 工具 / 计划）按事件顺序实时展开。
+		ui.Show(func() bool { return !m.done.Get() }, func() {
 			a.notesBlock(m)
-			a.blocksBlock(m)
+			a.blocksBlock(m, nil)
 			a.planBlock(m)
-			// 还没有任何内容时显示等待占位。
-			ui.Show(func() bool {
-				return !m.done.Get() && strings.TrimSpace(m.text.Get()) == "" && !hasActivity(m)
-			}, func() {
-				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					kit.SpinnerWith(kit.Small, "思考中", s.Size(14))
-					ui.Text("A哒 正在思考…").Style(mutedText)
-				})
-			})
-			ui.Show(func() bool { return m.failed.Get() }, func() {
-				kit.BadgeWith("发送失败", kit.BadgeOptions{Tone: kit.BadgeDanger, Size: kit.Small, Pill: true})
-			})
-			a.usageBlock(m)
-			a.messageActions(st, m)
 		})
+		// 已完成：过程折成一行摘要；点开才展开过程，最终报告始终单独展示。
+		ui.Show(func() bool { return m.done.Get() && hasCollapsibleProcess(m) }, func() {
+			a.processSummaryRow(m)
+			ui.Show(func() bool { return m.processOpen.Get() }, func() {
+				a.notesBlock(m)
+				a.blocksBlock(m, finalTextBlock(m))
+				a.planBlock(m)
+			})
+		})
+		// 还没有任何内容时显示等待占位。
+		ui.Show(func() bool {
+			return !m.done.Get() && strings.TrimSpace(m.text.Get()) == "" && !hasActivity(m)
+		}, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				kit.SpinnerWith(kit.Small, "思考中", s.Size(14))
+				ui.Text("A哒 正在思考…").Style(mutedText)
+			})
+		})
+		ui.Show(func() bool { return m.failed.Get() }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Icon(lucide.CircleAlert()).Style(s.Size(14), s.TextColor(s.Palette.Danger))
+				ui.Text("发送失败").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
+			})
+		})
+		a.finalReport(m)
+		a.usageBlock(m)
+		a.messageActions(st, m)
 	})
 }
 
@@ -294,22 +311,67 @@ func (a *app) notesBlock(m *chatMessage) {
 	ui.Show(func() bool { return len(m.notes.Get()) > 0 }, func() {
 		ui.Column().Style(s.Gap(2), s.Width(s.Fill)).Children(func() {
 			ui.For(m.notes, func(n *noteView) string { return n.key }, func(n *noteView) {
-				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-					ui.Icon(lucide.Sparkles()).Style(s.Size(11), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
-					ui.Text(n.text).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
-				})
+				ui.Text(n.text).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
 			})
 		})
+	})
+}
+
+// processSummaryRow 是过程收起后的那一行：状态 + 思考段数 + 工具次数 + 计划进度；
+// 点击在「展开过程 / 收起过程」间切换。最终报告在这行下面独立展示。
+func (a *app) processSummaryRow(m *chatMessage) {
+	open := func() bool { return m.processOpen.Get() }
+	row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 2), s.Gap(7), s.Align(s.Center),
+		s.Radius(10), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed))).
+		Role(ui.RoleButton).Label(func() string {
+		if open() {
+			return "收起过程"
+		}
+		return "展开过程"
+	}).OnClick(func() { m.processOpen.Set(!m.processOpen.Get()) })
+	row.Children(func() {
+		ui.Show(func() bool { return m.failed.Get() }, func() {
+			ui.Icon(lucide.CircleAlert()).Style(s.Size(15), s.TextColor(s.Palette.Danger), s.Shrink(0))
+		}, func() {
+			ui.Icon(lucide.CircleCheck()).Style(s.Size(15), s.TextColor(s.Palette.Success), s.Shrink(0))
+		})
+		ui.Text(func() string { return processSummaryText(m) }).
+			Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted),
+				s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+		ui.Text(func() string {
+			if open() {
+				return "收起过程"
+			}
+			return "展开过程"
+		}).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), s.Shrink(0))
+	})
+}
+
+// finalReport 是完成后的最终报告：只取最后一段非空正文；过程折叠后仍始终展示。
+func (a *app) finalReport(m *chatMessage) {
+	ui.Show(func() bool { return m.done.Get() }, func() {
+		blk := finalTextBlock(m)
+		if blk != nil {
+			kit.MarkdownStream(blk.text, m.done, kit.MarkdownOptions{PreserveLineBreaks: true})
+			return
+		}
+		if strings.TrimSpace(m.text.Get()) != "" {
+			kit.MarkdownStream(m.text, m.done, kit.MarkdownOptions{PreserveLineBreaks: true})
+		}
 	})
 }
 
 // blocksBlock 按真实事件顺序画思考、工具与正文：桌面端每个步骤的思考
 // 与工具交替出现时，手机端也保持同样的顺序，而不是把全轮思考合成最上面
 // 的一块、再把所有工具铺在下面。
-func (a *app) blocksBlock(m *chatMessage) {
+func (a *app) blocksBlock(m *chatMessage, skip *chatBlock) {
 	ui.Show(func() bool { return len(m.blocks.Get()) > 0 }, func() {
-		ui.Column().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Gap(2), s.Width(s.Fill)).Children(func() {
 			ui.For(m.blocks, func(b *chatBlock) string { return b.key }, func(b *chatBlock) {
+				if b == skip {
+					return
+				}
 				switch b.kind {
 				case "reasoning":
 					a.reasoningBlock(m, b)
@@ -331,14 +393,15 @@ func (a *app) blocksBlock(m *chatMessage) {
 // 清掉 spinner（done 是块级信号，不再依赖整轮消息的 m.done）。
 func (a *app) reasoningBlock(m *chatMessage, b *chatBlock) {
 	ui.Show(func() bool { return strings.TrimSpace(b.text.Get()) != "" }, func() {
-		ui.Column().Style(s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Radius(12), s.Overflow(s.Clip), s.Background(thinkingBg)).Children(func() {
-			head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 10), s.Gap(7), s.Align(s.Center),
-				s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label("展开思考过程").
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 2), s.Gap(7), s.Align(s.Center),
+				s.Radius(10), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
+				s.Pressed(s.Background(s.Palette.SurfacePressed))).
+				Role(ui.RoleButton).Label("展开思考过程").
 				OnClick(func() { b.open.Set(!b.open.Get()) })
 			head.Children(func() {
 				ui.Icon(lucide.Brain()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
-				ui.Text("思考过程").Style(s.FontSize(12), s.FontWeight(s.Semibold))
+				ui.Text("思考过程").Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 				ui.Show(func() bool { return !b.done.Get() }, func() {
 					kit.SpinnerWith(kit.Small, "", s.Size(12))
 				})
@@ -347,21 +410,18 @@ func (a *app) reasoningBlock(m *chatMessage, b *chatBlock) {
 						return fmt.Sprintf("已思考 · %d 字", runeLen(strings.TrimSpace(b.text.Get())))
 					}
 					return "思考中…"
-				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+				}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				ui.Spacer()
 				ui.Text(func() string {
 					if b.open.Get() {
 						return "收起"
 					}
 					return "展开"
-				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.Accent))
+				}).Style(s.FontSize(11), s.TextColor(s.Palette.Accent))
 			})
 			ui.Show(func() bool { return b.open.Get() }, func() {
-				ui.Text(b.text).Style(s.Padding(0, 10, 10, 10), s.FontSize(11.5), s.LineHeight(1.55),
-					s.TextColor(s.Palette.TextMuted))
-			}, func() {
-				ui.Text(func() string { return oneLine(b.text.Get(), 42) }).
-					Style(s.Padding(0, 10, 10, 10), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				ui.Text(b.text).Style(s.Width(s.Fill), s.Padding(10), s.Radius(12), s.Background(thinkingBg),
+					s.FontSize(12), s.LineHeight(1.6), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 	})
@@ -448,10 +508,11 @@ func (a *app) toolsBlock(m *chatMessage) {
 // toolCard 是一次工具调用：头部（名称/摘要/状态）+ 展开后的参数、结果与图片。
 func (a *app) toolCard(m *chatMessage, t *toolCallView) {
 	open := func() bool { return m.toolsOpen.Get() == t.id }
-	ui.Column().Style(s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(13),
-		s.Overflow(s.Clip), s.Background(s.Palette.Surface)).Children(func() {
-		head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 10), s.Gap(8), s.Align(s.Center),
-			s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label("工具 " + t.name).
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 2), s.Gap(7), s.Align(s.Center),
+			s.Radius(10), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.Pressed(s.Background(s.Palette.SurfacePressed))).
+			Role(ui.RoleButton).Label("工具 " + t.name).
 			OnClick(func() {
 				if open() {
 					m.toolsOpen.Set("")
@@ -460,22 +521,31 @@ func (a *app) toolCard(m *chatMessage, t *toolCallView) {
 				}
 			})
 		head.Children(func() {
-			ui.Box().Style(s.Size(22, 22), s.Radius(7), s.Background(thinkingBg), s.Align(s.Center),
-				s.Justify(s.Center), s.Shrink(0)).Children(func() {
-				ui.Icon(toolIcon(t.name)()).Style(s.Size(12), s.TextColor(s.Palette.TextMuted))
-			})
+			ui.Icon(toolIcon(t.name)()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					ui.Text(t.name).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.SingleLine(true))
-					ui.Show(func() bool { return t.status.Get() == "running" }, func() {
-						kit.BadgeWith("运行中", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true})
-					}, func() {
-						ui.Show(func() bool { return t.status.Get() == "ok" }, func() {
-							kit.BadgeWith("完成", kit.BadgeOptions{Tone: kit.BadgeSuccess, Size: kit.Small, Pill: true})
-						}, func() {
-							kit.BadgeWith("失败", kit.BadgeOptions{Tone: kit.BadgeDanger, Size: kit.Small, Pill: true})
-						})
-					})
+					ui.Text(t.name).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.SingleLine(true))
+					ui.Box().Style(s.Size(6, 6), s.Radius(3), s.Shrink(0)).Style(s.Dynamic(func() s.Attr {
+						tk := kit.CurrentTokens()()
+						switch t.status.Get() {
+						case "running":
+							return s.Background(tk.Accent)
+						case "ok":
+							return s.Background(tk.Success)
+						default:
+							return s.Background(tk.Danger)
+						}
+					}))
+					ui.Text(func() string {
+						switch t.status.Get() {
+						case "running":
+							return "运行中"
+						case "ok":
+							return "完成"
+						default:
+							return "失败"
+						}
+					}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				})
 				ui.Text(t.summary).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			})
@@ -484,19 +554,19 @@ func (a *app) toolCard(m *chatMessage, t *toolCallView) {
 					return "收起"
 				}
 				return "展开"
-			}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+			}).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), s.Shrink(0))
 		})
 		ui.Show(open, func() {
-			ui.Column().Style(s.Padding(0, 10, 10, 10), s.Gap(6), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Padding(0, 2, 2, 2), s.Gap(6), s.Width(s.Fill)).Children(func() {
 				if t.args != "" {
-					ui.Text("参数").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
-					ui.Text(t.args).Style(s.Width(s.Fill), s.Padding(8), s.Radius(8), s.Background(thinkingBg),
-						s.FontSize(10.5), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+					ui.Text("参数").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+					ui.Text(t.args).Style(s.Width(s.Fill), s.Padding(10), s.Radius(10), s.Background(thinkingBg),
+						s.FontSize(11), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 				}
 				ui.Show(func() bool { return strings.TrimSpace(t.result.Get()) != "" }, func() {
-					ui.Text("结果").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
-					ui.Text(t.result).Style(s.Width(s.Fill), s.Padding(8), s.Radius(8), s.Background(thinkingBg),
-						s.FontSize(10.5), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+					ui.Text("结果").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+					ui.Text(t.result).Style(s.Width(s.Fill), s.Padding(10), s.Radius(10), s.Background(thinkingBg),
+						s.FontSize(11), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 				})
 				ui.Show(func() bool { return len(t.images.Get()) > 0 }, func() {
 					ui.Row().Style(s.Gap(6), s.Wrap(true), s.Width(s.Fill)).Children(func() {
