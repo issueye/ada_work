@@ -12,22 +12,11 @@ import (
 // capsScreen 是「能力」Tab：展示 hello 握手带回的工具与插件明细。
 func (a *app) capsScreen() {
 	ui.Column().Style(screenStyle).Children(func() {
-		ui.Row().Style(headerStyle).Children(func() {
-			a.drawerButton()
-			ui.Box().Style(s.Size(36, 36), s.Radius(11), s.Background(s.Palette.Accent), s.Align(s.Center),
-				s.Justify(s.Center), s.Shrink(0)).Children(func() {
-				ui.Icon(lucide.Sparkles()).Style(s.Size(19), s.TextColor(s.Palette.AccentText))
-			})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-				ui.Text("Agent 能力").Style(s.FontSize(20), s.FontWeight(s.Bold), s.SingleLine(true))
-				ui.Text(func() string {
-					if info := a.serverInfo.Get(); info != "" {
-						return info
-					}
-					return "连接后查看已装配的工具与插件"
-				}).Style(mutedText, s.SingleLine(true))
-			})
-		})
+		sub := a.serverInfo.Get()
+		if sub == "" {
+			sub = "连接后查看已装配的工具与插件"
+		}
+		pageHeaderWithLead(a.drawerButton, lucide.Sparkles, "Agent 能力", sub, nil)
 		ui.ScrollView().Style(scrollStyle).Children(func() {
 			ui.Column().Style(contentCol).Children(func() {
 				ui.Show(func() bool { return a.caps.Get() != nil }, func() {
@@ -45,7 +34,7 @@ func (a *app) capsScreen() {
 							kit.EmptyState("没有工具", kit.NoticeOptions{Description: "服务端没有上报工具明细。"})
 							return
 						}
-						ui.Column().Style(s.Gap(9), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Gap(0), s.Width(s.Fill)).Children(func() {
 							for _, t := range info.Tools {
 								a.capToolCard(t)
 							}
@@ -56,7 +45,7 @@ func (a *app) capsScreen() {
 							kit.EmptyState("没有插件", kit.NoticeOptions{Description: "服务端没有上报插件明细。"})
 							return
 						}
-						ui.Column().Style(s.Gap(9), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Gap(0), s.Width(s.Fill)).Children(func() {
 							for _, p := range info.Plugins {
 								a.capPluginCard(p)
 							}
@@ -81,12 +70,9 @@ func capTag(label string) ui.Element {
 }
 
 func (a *app) capToolCard(t capTool) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(11, 12), s.Gap(10), s.Align(s.Start),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(14)).Children(func() {
-		ui.Box().Style(s.Size(34, 34), s.Radius(10), s.Background(thinkingBg), s.BorderWidth(1),
-			s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center), s.Shrink(0)).Children(func() {
-			ui.Icon(toolIcon(t.Name)()).Style(s.Size(15), s.TextColor(s.Palette.TextMuted))
-		})
+	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 4), s.Gap(10), s.Align(s.Start),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+		ui.Icon(toolIcon(t.Name)()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text(t.Name).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
@@ -115,12 +101,9 @@ func (a *app) capToolCard(t capTool) {
 }
 
 func (a *app) capPluginCard(p capPlugin) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(11, 12), s.Gap(10), s.Align(s.Start),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(14)).Children(func() {
-		ui.Box().Style(s.Size(34, 34), s.Radius(10), s.Background(successSoftBg), s.BorderWidth(1),
-			s.BorderColor(successSoftBorder), s.Align(s.Center), s.Justify(s.Center), s.Shrink(0)).Children(func() {
-			ui.Icon(lucide.Puzzle()).Style(s.Size(15), s.TextColor(s.Palette.Success))
-		})
+	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 4), s.Gap(10), s.Align(s.Start),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+		ui.Icon(lucide.Puzzle()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text(p.Name).Style(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true))

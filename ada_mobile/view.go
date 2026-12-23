@@ -98,16 +98,8 @@ func (a *app) tabBar() {
 					})).
 					Role(ui.RoleTab).Label(tabs[i].label).AccessSelected(selected).
 					OnClick(func() { a.screen.Set(i) }).Children(func() {
-					ui.Box().Style(s.Padding(4, 12), s.Radius(999)).Style(s.Dynamic(func() s.Attr {
-						t := kit.CurrentTokens()()
-						if selected {
-							return s.Background(t.AccentSubtle)
-						}
-						return s.Background(s.Transparent)
-					})).Children(func() {
-						ui.Icon(func() *ui.SVG { return tabs[i].icon() }).Style(s.Size(18))
-					})
-					ui.Text(tabs[i].label).Style(s.FontSize(11), s.FontWeight(s.Semibold))
+					ui.Icon(func() *ui.SVG { return tabs[i].icon() }).Style(s.Size(20))
+					ui.Text(tabs[i].label).Style(s.FontSize(11.5), s.FontWeight(s.Semibold))
 				})
 			}
 			// AccessSelected 不是动态样式闭包：切换 Tab 后要让选中态分支真正重建，
@@ -134,24 +126,25 @@ func (a *app) previewDialog() {
 	})
 }
 
-// iconButton 是 44×44 的圆角图标按钮（首页设置入口等），满足移动端最小触控目标。
+// iconButton 是 44×44 的幽灵图标按钮（首页设置入口等），满足移动端最小触控目标。
+// 不画边框和底色：页面头部保留一个清晰的信息层级，不让每个入口都变成卡片。
 func iconButton(label string, icon func() *ui.SVG, onClick func()) ui.Element {
-	return ui.Box().Style(s.Size(44, 44), s.Radius(13), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Background(s.Palette.Surface), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+	return ui.Box().Style(s.Size(44, 44), s.Radius(12), s.Background(s.Transparent),
+		s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 		Role(ui.RoleButton).Label(label).OnClick(onClick).Children(func() {
-		ui.Icon(icon()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted))
+		ui.Icon(icon()).Style(s.Size(19), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
 // chipButton 是消息下方的轻量胶囊按钮（复制 / 重试）。
 func chipButton(label string, text func() string, onClick func()) ui.Element {
-	return ui.Box().Style(s.MinHeight(44), s.Padding(0, 12), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	return ui.Box().Style(s.MinWidth(44), s.MinHeight(44), s.Padding(0, 4), s.Radius(10),
 		s.Align(s.Center), s.Justify(s.Center),
-		s.Background(s.Palette.Surface), s.Cursor(s.CursorPointer),
+		s.Background(s.Transparent), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 		Role(ui.RoleButton).Label(label).OnClick(onClick).Children(func() {
-		ui.Text(text).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+		ui.Text(text).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 	})
 }
 
@@ -172,10 +165,7 @@ func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title, subtitle string
 		if lead != nil {
 			lead()
 		}
-		ui.Box().Style(s.Size(36, 36), s.Radius(11), s.Background(s.Palette.Accent),
-			s.Align(s.Center), s.Justify(s.Center), s.Shrink(0)).Children(func() {
-			ui.Icon(icon()).Style(s.Size(19), s.TextColor(s.Palette.AccentText))
-		})
+		ui.Icon(icon()).Style(s.Size(24), s.TextColor(s.Palette.Accent), s.Shrink(0))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(title).Style(s.FontSize(20), s.FontWeight(s.Bold), s.SingleLine(true))
 			ui.Text(subtitle).Style(mutedText, s.SingleLine(true))

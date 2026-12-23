@@ -370,8 +370,7 @@ func (a *app) reasoningBlock(m *chatMessage, b *chatBlock) {
 // planBlock 是任务计划卡：标题 + 完成进度 + 步骤状态。
 func (a *app) planBlock(m *chatMessage) {
 	ui.Show(func() bool { return m.planShown.Get() }, func() {
-		ui.Column().Style(s.Width(s.Fill), s.BorderWidth(1), s.Radius(14),
-			s.Background(accentSubtle), s.BorderColor(accentSoftBorder)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Radius(14), s.Background(accentSubtle)).Children(func() {
 			head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(9, 11), s.Gap(7), s.Align(s.Center),
 				s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label("展开任务计划").
 				OnClick(func() { m.planOpen.Set(!m.planOpen.Get()) })
@@ -591,10 +590,11 @@ func (a *app) composer(st *chatState) {
 			ui.Row().Style(s.Gap(6), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 				for _, text := range chips {
 					text := text
-					ui.Box().Style(s.MinHeight(44), s.Padding(0, 12), s.Radius(999), s.Background(accentSubtle),
-						s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+					ui.Box().Style(s.MinHeight(44), s.Padding(0, 12), s.Radius(999), s.Background(s.Transparent),
+						s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 						Role(ui.RoleButton).Label("快捷指令 " + text).OnClick(func() { st.draft.Set(text) }).Children(func() {
-						ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+						ui.Text(text).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 					})
 				}
 			})

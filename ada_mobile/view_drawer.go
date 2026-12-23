@@ -50,40 +50,29 @@ func (a *app) botDirRow(row dirRow) {
 }
 
 func (a *app) drawerGroupRow(row dirRow) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(12),
-		s.Background(accentSubtle), s.BorderWidth(1), s.BorderColor(accentSoftBorder)).Children(func() {
-		ui.Icon(lucide.FolderOpen()).Style(s.Size(16), s.TextColor(s.Palette.Accent), s.Shrink(0))
+	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 2), s.Gap(7), s.Align(s.Center)).Children(func() {
+		ui.Icon(lucide.FolderOpen()).Style(s.Size(15), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 		ui.Text(row.Title).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-		kit.BadgeWith(func() string { return strconv.Itoa(a.groupCount(row.Title)) }, kit.BadgeOptions{
-			Tone: kit.BadgeNeutral, Size: kit.Small, Pill: true,
-		})
+		ui.Spacer()
+		ui.Text(strconv.Itoa(a.groupCount(row.Title))).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
 func (a *app) drawerBotRow(id string) {
 	active := func() bool { return a.activeBot.Get() == id }
-	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6), s.Align(s.Center), s.Radius(13),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
+	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 4), s.Gap(6), s.Align(s.Center), s.Radius(12),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).
 		Style(s.Dynamic(func() s.Attr {
 			if active() {
 				return s.Background(accentSubtle)
 			}
-			return s.Background(s.Palette.Surface)
-		})).
-		Style(s.Dynamic(func() s.Attr {
-			if active() {
-				return s.BorderColor(s.Palette.Accent)
-			}
-			return s.BorderColor(s.Palette.Border)
+			return s.Background(s.Transparent)
 		})).Children(func() {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).
-			Role(ui.RoleButton).Selected(active()).
+			Role(ui.RoleButton).AccessSelected(active()).
 			Label(func() string { return "切换到客户端 " + a.botNameByID(id, "客户端") }).
 			OnClick(func() { a.switchBot(id) }).Children(func() {
-			ui.Box().Style(s.Size(32, 32), s.Radius(10), s.Background(accentSubtle),
-				s.Align(s.Center), s.Justify(s.Center), s.Shrink(0)).Children(func() {
-				ui.Icon(lucide.Bot()).Style(s.Size(16), s.TextColor(s.Palette.Accent))
-			})
+			ui.Icon(lucide.Bot()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 					ui.Text(func() string { return a.botNameByID(id, "客户端") }).
