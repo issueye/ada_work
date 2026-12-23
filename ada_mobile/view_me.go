@@ -15,7 +15,7 @@ func (a *app) meScreen() {
 		pageHeaderWithLead(a.drawerButton, lucide.UserRound, "我的", "连接、外观与关于", nil)
 		ui.ScrollView().Style(scrollStyle).Children(func() {
 			ui.Column().Style(contentCol).Children(func() {
-				kit.Card("连接", kit.CardOptions{Description: "局域网直连 ada rpc -listen，或经中继 ada relay 配对。"}, func() {
+				kit.Card("连接", kit.CardOptions{Description: "连接桌面客户端，查看客户端下的机器人与会话。"}, func() {
 					ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 						ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
 							kit.BadgeWith("已连接", kit.BadgeOptions{Tone: kit.BadgeSuccess, Dot: true, Pill: true})
@@ -56,7 +56,7 @@ func (a *app) meScreen() {
 							Label: "房间号", Placeholder: "例如：办公室-电脑",
 							Style: []s.Attr{s.Width(s.Fill)},
 						}))
-						ui.Text("电脑端运行 ada rpc --relay 中继地址 --room 房间号 --token 令牌 注册到同一中继；手机与电脑不必在同一局域网。").
+						ui.Text("电脑端在「RPC 连接」插件中选择中继连接，填同一中继地址、房间号与令牌并开启；手机与电脑不必在同一局域网。").
 							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					})
 					ui.Text("访问令牌").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
@@ -80,10 +80,10 @@ func (a *app) meScreen() {
 						kit.Alert(a.errText, kit.NoticeOptions{Tone: kit.ErrorTone})
 					})
 					ui.Show(func() bool { return a.mode.Get() == modeRelay }, func() {
-						ui.Text("中继模式下令牌同时用于中继校验与 RPC 握手，需与 ada relay / ada rpc --relay 的 -token 一致。").
+						ui.Text("中继模式下令牌同时用于中继校验与 RPC 握手，需与桌面端「RPC 连接」和 ada relay 的令牌一致。").
 							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					}, func() {
-						ui.Text("与电脑上 ada rpc -listen … -token 一致；仅本机回环监听可留空。").
+						ui.Text("与桌面端「RPC 连接」里设置的访问令牌一致。").
 							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					})
 				})
@@ -96,13 +96,13 @@ func (a *app) meScreen() {
 						kit.ThemeSwitch(a.appearance, kit.Override{})
 					})
 				})
-				kit.Card("电脑端启动命令", kit.CardOptions{Description: "在 ada_go 目录构建后运行；命令随连接模式切换。"}, func() {
+				kit.Card("电脑端连接指引", kit.CardOptions{Description: "在桌面端「插件 → RPC 连接」开启聚合客户端出口。"}, func() {
 					kit.Surface(func() {
 						ui.Text(func() string { return a.startupCommands() }).
 							Style(s.FontSize(10.5), s.LineHeight(1.55), s.TextColor(s.Palette.TextMuted))
 					}, s.Padding(10), s.Width(s.Fill))
 					ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
-						kit.Button("复制命令", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small, Override: kit.Override{
+						kit.Button("复制说明", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small, Override: kit.Override{
 							Leading: iconLeading(lucide.Copy),
 						}}).OnClick(a.copyStartCommand)
 						ui.Text(func() string {
@@ -149,11 +149,11 @@ func (a *app) kvRowFunc(label string, value func() string) {
 	})
 }
 
-// startupCommands 返回当前连接模式对应的电脑端启动命令（「我的」页展示与复制）。
+// startupCommands 返回当前连接模式对应的桌面端连接指引（「我的」页展示与复制）。
 func (a *app) startupCommands() string {
 	if a.mode.Get() == modeRelay {
-		return "ada relay -listen 0.0.0.0:17900 -token 你的令牌\n" +
-			"ada rpc --preset presets/rpc-release.preset.json --relay 中继地址:17900 --room 房间号 -token 你的令牌"
+		return "在桌面端打开「RPC 连接」插件 → 中继连接 → 填中继地址、房间号与令牌 → 勾选机器人 → 开启 RPC 连接\n" +
+			"中继服务另需运行：ada relay -listen 0.0.0.0:17900 -token 你的令牌"
 	}
 	return startCommand
 }

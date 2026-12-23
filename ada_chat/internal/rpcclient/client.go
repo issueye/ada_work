@@ -125,12 +125,17 @@ func (c *Client) Close() error {
 // Extensions 声明桌面支持的反向扩展命名空间:agent 侧据此在能力声明里体现
 // bot/team/ask/terminal 等,工具才敢调用(它只是声明,不是门禁,见 ADR 0026 §2.4)。
 func (c *Client) Hello(ctx context.Context) (*Capabilities, error) {
+	return c.HelloWith(ctx, control.HelloRequest{
+		ClientName: "ada_chat",
+		Extensions: []string{"bot", "team", "ask", "bus", "memory", "skill", "terminal", "host.pty", "host.computer"},
+	})
+}
+
+// HelloWith 用调用方给定的 hello 参数握手；聚合 RPC 网关对单个机器人转发时
+// 不声明桌面专属的 host 反向扩展，避免机器人去调用网关没有代理的能力。
+func (c *Client) HelloWith(ctx context.Context, req control.HelloRequest) (*Capabilities, error) {
 	var rep control.HelloReply
-	params := map[string]any{
-		"clientName": "ada_chat",
-		"extensions": []string{"bot", "team", "ask", "bus", "memory", "skill", "terminal", "host.pty", "host.computer"},
-	}
-	if err := c.call(ctx, control.MethodHello, params, &rep); err != nil {
+	if err := c.call(ctx, control.MethodHello, req, &rep); err != nil {
 		return nil, err
 	}
 	return &Capabilities{

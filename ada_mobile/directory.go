@@ -7,15 +7,15 @@ import (
 	"ada_mobile/internal/ada"
 )
 
-// 机器人目录是本机保存的 agent 连接配置：一个机器人对应一条 ada agent 连接
-// （局域网地址或中继房间），项目组只是把机器人归类展示，不改动电脑端配置。
+// 客户端目录是本机保存的 agent 连接配置：一个客户端对应一条 ada agent 连接
+// （局域网地址或中继房间），项目组只是把客户端归类展示，不改动电脑端配置。
 
 const (
 	defaultBotID   = "default"
 	defaultBotName = "本机 Agent"
 )
 
-// botProfile 是 mobile.json 里的一个机器人连接配置。
+// botProfile 是 mobile.json 里的一个客户端连接配置。
 type botProfile struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -27,7 +27,7 @@ type botProfile struct {
 	Group     string `json:"group,omitempty"` // 所属项目组；空表示未分组
 }
 
-// dirRow 是抽屉列表的一行：分组小标题、项目组标题或机器人行。
+// dirRow 是抽屉列表的一行：分组小标题、项目组标题或客户端行。
 type dirRow struct {
 	Key   string
 	Kind  string // section / group / bot
@@ -63,12 +63,12 @@ func normalizeProfile(p botProfile) botProfile {
 	p.Token = strings.TrimSpace(p.Token)
 	p.Group = strings.TrimSpace(p.Group)
 	if p.Name == "" {
-		p.Name = "未命名机器人"
+		p.Name = "未命名客户端"
 	}
 	return p
 }
 
-// normalizeProfiles 清理列表并保证 id 唯一、至少有一个机器人。
+// normalizeProfiles 清理列表并保证 id 唯一、至少有一个客户端。
 func normalizeProfiles(in []botProfile) []botProfile {
 	out := make([]botProfile, 0, len(in))
 	seen := map[string]bool{}
@@ -122,7 +122,7 @@ func (a *app) botNameByID(id, fallback string) string {
 	return fallback
 }
 
-// activeProfile 返回当前选中的机器人；目录里找不到时回退第一个。
+// activeProfile 返回当前选中的客户端；目录里找不到时回退第一个。
 func (a *app) activeProfile() botProfile {
 	list := a.bots.Get()
 	if p, ok := findProfileIn(list, a.activeBot.Peek()); ok {
@@ -163,7 +163,7 @@ func profileEndpoint(p botProfile) string {
 	return "局域网 · " + addr
 }
 
-// applyProfile 把机器人配置写进「我的」页的连接字段（连接逻辑仍读这些字段）。
+// applyProfile 把客户端配置写进「我的」页的连接字段（连接逻辑仍读这些字段）。
 func (a *app) applyProfile(p botProfile) {
 	if profileModeName(p.Mode) == modeNameRelay {
 		a.mode.Set(modeRelay)
@@ -176,7 +176,7 @@ func (a *app) applyProfile(p botProfile) {
 	a.token.Set(p.Token)
 }
 
-// syncActiveFields 把当前连接字段写回当前机器人（保存、切换前调用）。
+// syncActiveFields 把当前连接字段写回当前客户端（保存、切换前调用）。
 func (a *app) syncActiveFields() {
 	id := a.activeBot.Peek()
 	list := append([]botProfile(nil), a.bots.Peek()...)
@@ -202,7 +202,7 @@ func (a *app) syncActiveFields() {
 	}
 }
 
-// buildDirRows 把机器人列表整理成抽屉行：先按项目组分组，再列未分组机器人。
+// buildDirRows 把客户端列表整理成抽屉行：先按项目组分组，再列未分组客户端。
 func buildDirRows(list []botProfile) []dirRow {
 	order := make([]string, 0)
 	groups := map[string][]botProfile{}
@@ -229,7 +229,7 @@ func buildDirRows(list []botProfile) []dirRow {
 		}
 	}
 	if len(free) > 0 || len(order) == 0 {
-		rows = append(rows, dirRow{Key: "section:bots", Kind: dirKindSection, Title: "机器人"})
+		rows = append(rows, dirRow{Key: "section:bots", Kind: dirKindSection, Title: "客户端"})
 		for _, p := range free {
 			rows = append(rows, dirRow{Key: "bot:" + p.ID, Kind: dirKindBot, BotID: p.ID})
 		}
@@ -247,23 +247,15 @@ func (a *app) groupCount(name string) int {
 	return n
 }
 
-// openDrawer 打开机器人与项目组抽屉前先同步当前表单里的连接字段。
+// openDrawer 打开客户端抽屉前先同步当前表单里的连接字段。
 func (a *app) openDrawer() {
 	a.syncActiveFields()
 	a.drawerOpen.Set(true)
-	// 机器人下的会话目录：当前机器人的现成列表刷新一次，其余机器人用临时连接
-	// 拉取缓存（结果回来前显示「正在加载会话目录…」）。
 	a.refreshSessions()
-	a.prefetchBotSessions()
 }
 
-// switchBot 切换当前机器人：保存旧机器人的字段、应用新配置并重新连接。
+// switchBot 切换当前客户端：保存旧连接的字段，应用新客户端的连接配置并重连。
 func (a *app) switchBot(id string) {
-	a.switchBotWithSession(id, "")
-}
-
-// switchBotWithSession 切换机器人，并在连接与目录刷新完成后打开 sessionID。
-func (a *app) switchBotWithSession(id, sessionID string) {
 	target, ok := a.findBot(id)
 	if !ok {
 		return
@@ -288,23 +280,20 @@ func (a *app) switchBotWithSession(id, sessionID string) {
 		a.disconnect()
 	}
 	a.resetSessionState()
-	if e := a.botSessionEntryFor(id); e.Loaded {
-		a.sessions.Set(e.Sessions)
-	}
-	a.pendingOpenSession = sessionID
 	a.screen.Set(int(screenHome))
 	a.connect()
 }
 
 func (a *app) resetSessionState() {
 	a.sessions.Set(nil)
+	a.clientBots.Set(nil)
 	a.chats = map[string]*chatState{}
 	a.currentChat.Set(nil)
 	a.activeSession.Set("")
 	a.search.Set("")
 }
 
-// openBotEditor 打开添加/编辑机器人对话框；id 为空表示新增。
+// openBotEditor 打开添加/编辑客户端对话框；id 为空表示新增。
 func (a *app) openBotEditor(id, presetGroup string) {
 	a.editingBot = id
 	a.botErr.Set("")
@@ -341,11 +330,11 @@ func (a *app) closeBotEditor() {
 	a.botErr.Set("")
 }
 
-// saveBotDraft 校验并保存机器人表单；编辑当前机器人时同步连接字段并在已连接时重连。
+// saveBotDraft 校验并保存客户端表单；编辑当前客户端时同步连接字段并在已连接时重连。
 func (a *app) saveBotDraft() {
 	name := strings.TrimSpace(a.botName.Get())
 	if name == "" {
-		a.botErr.Set("请填写机器人名称")
+		a.botErr.Set("请填写客户端名称")
 		return
 	}
 	mode := modeNameLAN
@@ -365,7 +354,7 @@ func (a *app) saveBotDraft() {
 			return
 		}
 	} else if addr == "" {
-		a.botErr.Set("请填写机器人地址")
+		a.botErr.Set("请填写客户端地址")
 		return
 	}
 	updated := normalizeProfile(botProfile{
@@ -396,7 +385,6 @@ func (a *app) saveBotDraft() {
 	}
 	wasActive := a.activeBot.Peek() == updated.ID
 	a.bots.Set(list)
-	a.forgetBotSessionEntry(updated.ID)
 	if wasActive {
 		a.applyProfile(updated)
 	}
@@ -411,7 +399,7 @@ func (a *app) saveBotDraft() {
 	}
 }
 
-// deleteEditingBot 删除正在编辑的机器人；至少保留一个。
+// deleteEditingBot 删除正在编辑的客户端；至少保留一个。
 func (a *app) deleteEditingBot() {
 	id := a.editingBot
 	if id == "" {
@@ -419,7 +407,7 @@ func (a *app) deleteEditingBot() {
 	}
 	list := append([]botProfile(nil), a.bots.Peek()...)
 	if len(list) <= 1 {
-		a.botErr.Set("至少保留一个机器人")
+		a.botErr.Set("至少保留一个客户端")
 		return
 	}
 	next := make([]botProfile, 0, len(list)-1)
@@ -430,7 +418,6 @@ func (a *app) deleteEditingBot() {
 	}
 	wasActive := a.activeBot.Peek() == id
 	a.bots.Set(next)
-	a.forgetBotSessionEntry(id)
 	if wasActive {
 		p := next[0]
 		a.activeBot.Set(p.ID)

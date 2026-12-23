@@ -39,7 +39,7 @@ func TestLiveAgent(t *testing.T) {
 	if len(rep.Caps.Tools) == 0 {
 		t.Fatalf("hello 应报告工具清单: %+v", rep.Caps)
 	}
-	info, err := cli.CreateSession(ctx, "live-mobile", "")
+	info, err := cli.CreateSession(ctx, 1, "live-mobile", "")
 	if err != nil || info.ID == "" {
 		t.Fatalf("session.create 失败: %+v err=%v", info, err)
 	}

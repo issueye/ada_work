@@ -228,15 +228,27 @@ func (c *Client) ListSessions(ctx context.Context) ([]control.SessionInfo, error
 	return list, nil
 }
 
-// CreateSession 新建会话。
-func (c *Client) CreateSession(ctx context.Context, title, cwd string) (control.SessionInfo, error) {
+// ListBots 列出已连接桌面客户端聚合出口下的机器人。
+func (c *Client) ListBots(ctx context.Context) ([]control.ClientBotInfo, error) {
+	var list []control.ClientBotInfo
+	if err := c.call(ctx, control.MethodClientBotsList, map[string]any{}, &list); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// CreateSession 在客户端下指定机器人里新建会话；会话 id 是客户端命名的聚合键。
+func (c *Client) CreateSession(ctx context.Context, botID int, title, cwd string) (control.SessionInfo, error) {
 	var info control.SessionInfo
-	req := control.CreateRequest{Title: title, Cwd: cwd}
+	req := map[string]any{"botId": botID, "title": title, "cwd": cwd}
 	if err := c.call(ctx, control.MethodSessionCreate, req, &info); err != nil {
 		return control.SessionInfo{}, err
 	}
 	if info.ID == "" {
 		return control.SessionInfo{}, errors.New("session.create 没有返回会话 id")
+	}
+	if info.BotID == 0 {
+		info.BotID = botID
 	}
 	return info, nil
 }

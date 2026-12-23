@@ -5,7 +5,6 @@ package ui_test
 // 已有机器人、LAN 与中继两种模式的表单、状态与停止流程。
 
 import (
-	"strconv"
 	"sync"
 	"testing"
 
@@ -30,11 +29,7 @@ type rpcLinkFakeBackend struct {
 
 func (f *rpcLinkFakeBackend) snapshot() plugins.RPCLinkInfo {
 	out := f.info
-	out.Targets = make([]plugins.RPCLinkTargetInfo, len(f.info.Targets))
-	for i, t := range f.info.Targets {
-		out.Targets[i] = t
-		out.Targets[i].Addresses = append([]string(nil), t.Addresses...)
-	}
+	out.Members = append([]plugins.RPCLinkMemberInfo(nil), f.info.Members...)
 	return out
 }
 
@@ -57,27 +52,21 @@ func (f *rpcLinkFakeBackend) RPCLinkStart(bots []*app.Bot, cfg plugins.RPCLinkCo
 	f.info.Running = true
 	f.info.State = "running"
 	f.info.Message = ""
-	f.info.Targets = nil
-	for i, b := range bots {
-		t := plugins.RPCLinkTargetInfo{
+	f.info.Members = make([]plugins.RPCLinkMemberInfo, 0, len(bots))
+	f.info.Address = "192.168.1.20:17890"
+	f.info.Addresses = []string{"192.168.1.20:17890"}
+	f.info.Relay = ""
+	f.info.Room = ""
+	for _, b := range bots {
+		f.info.Members = append(f.info.Members, plugins.RPCLinkMemberInfo{
 			BotID: b.ID, BotName: b.Name, Workspace: b.Workspace,
-			State: "running", Running: true, PID: 4242 + i,
-		}
-		port := 17890 + i
-		if cfg.Mode == plugins.RPCLinkModeRelay {
-			room := cfg.Room
-			if i > 0 {
-				room += "-" + strconv.Itoa(b.ID)
-			}
-			t.Relay = cfg.Relay
-			t.Room = room
-			t.Message = "已连接中继，房间 " + room + " 上线"
-		} else {
-			t.Address = "192.168.1.20:" + strconv.Itoa(port)
-			t.Addresses = []string{"192.168.1.20:" + strconv.Itoa(port)}
-			t.Message = "RPC 服务已启动，等待移动端连接"
-		}
-		f.info.Targets = append(f.info.Targets, t)
+		})
+	}
+	if cfg.Mode == plugins.RPCLinkModeRelay {
+		f.info.Address = ""
+		f.info.Addresses = nil
+		f.info.Relay = cfg.Relay
+		f.info.Room = cfg.Room
 	}
 	return f.snapshot(), nil
 }
@@ -88,7 +77,11 @@ func (f *rpcLinkFakeBackend) RPCLinkStop() (plugins.RPCLinkInfo, error) {
 	f.stopCalls++
 	f.info.Running = false
 	f.info.State = "stopped"
-	f.info.Targets = nil
+	f.info.Members = nil
+	f.info.Address = ""
+	f.info.Addresses = nil
+	f.info.Relay = ""
+	f.info.Room = ""
 	f.info.Message = "RPC 连接已停止"
 	return f.snapshot(), nil
 }
@@ -124,7 +117,7 @@ func TestRPCLinkPageMultiSelectStartsLANAndRelay(t *testing.T) {
 	if !h.OpenPage("rpc-link") {
 		t.Fatal("RPC 连接插件不能占用 page.main")
 	}
-	waitText(t, tt, "供移动端连接桌面端的 RPC agent")
+	waitText(t, tt, "供移动端连接桌面客户端，统一访问多个机器人")
 	waitText(t, tt, "已有机器人")
 	waitUntil(t, tt, "已选 1 / 3")
 	waitText(t, tt, "小张")
@@ -147,18 +140,22 @@ func TestRPCLinkPageMultiSelectStartsLANAndRelay(t *testing.T) {
 	fillMCPHeaderField(t, tt, "访问令牌（手机连接时填同一个）", "tok-lan")
 	clickRoleButton(t, tt, "开启 RPC 连接")
 	waitUntil(t, tt, "192.168.1.20:17890")
-	waitUntil(t, tt, "192.168.1.20:17891")
 	waitUntil(t, tt, "运行中")
+	waitUntil(t, tt, "2 个机器人 · 共用 1 个出口")
+	waitUntil(t, tt, "已包含的机器人（2）")
+	if tt.HasText("17891") {
+		t.Fatal("聚合出口不应为第二个机器人另开端口")
+	}
 	if call := fake.lastStart(); len(call.BotIDs) != 2 || call.BotIDs[0] != 1 || call.BotIDs[1] != 2 ||
 		call.Config.Mode != "lan" || call.Config.Listen != "0.0.0.0:17890" || call.Config.Token != "tok-lan" {
 		t.Fatalf("LAN 多选启动参数不符: %+v", call)
 	}
 	shot(t, tt, "rpc-link-lan-running.png")
 
-	clickRoleButton(t, tt, "停止全部连接")
+	clickRoleButton(t, tt, "停止客户端连接")
 	waitUntil(t, tt, "RPC 连接已停止")
-	if _, ok := tt.Find("停止全部连接"); ok {
-		t.Fatal("停止后不应继续显示停止全部连接")
+	if _, ok := tt.Find("停止客户端连接"); ok {
+		t.Fatal("停止后不应继续显示停止客户端连接")
 	}
 	waitUntil(t, tt, "已选 2 / 3")
 	if err := tt.Click("中继连接"); err != nil {
@@ -171,7 +168,9 @@ func TestRPCLinkPageMultiSelectStartsLANAndRelay(t *testing.T) {
 	clickRoleButton(t, tt, "开启 RPC 连接")
 	waitUntil(t, tt, "中继：relay.example.com:17900")
 	waitUntil(t, tt, "房间号：办公室")
-	waitUntil(t, tt, "房间号：办公室-2")
+	if tt.HasText("办公室-2") {
+		t.Fatal("聚合中继出口不应为第二个机器人生成第二个房间")
+	}
 	if call := fake.lastStart(); len(call.BotIDs) != 2 || call.BotIDs[0] != 1 || call.BotIDs[1] != 2 ||
 		call.Config.Mode != "relay" || call.Config.Relay != "relay.example.com:17900" ||
 		call.Config.Room != "办公室" || call.Config.Token != "tok-lan" {

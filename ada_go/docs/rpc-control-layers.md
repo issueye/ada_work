@@ -75,6 +75,16 @@ type Invoker interface {
 | `session.permission` | **agent → 宿主** | `PermissionRequest` | `PermissionDecision` | 反向请求；由 `control-rpc` 的审批人发出 |
 | `session.close` | 宿主 → agent | `{sessionId}` | `{}` | 取消在跑的轮次并从控制层遗忘该会话 |
 
+聚合客户端网关（如桌面 `rpc-link` 的一个出口）在以上方法上增加一层按机器人路由的约定，
+普通单 agent 的 control 服务不需要实现：
+
+| 方法/字段 | 方向 | 说明 |
+|---|---|---|
+| `client.bots.list` | 宿主 → 聚合网关 | 返回 `ClientBotInfo{id,name,description?,model?,workspace?}[]`；网关下所有可用的机器人 |
+| `SessionInfo.BotID` | 聚合网关 → 宿主 | 非零时表示这条会话属于网关下的哪个机器人 |
+| `SessionInfo.ID` | 聚合网关 ↔ 宿主 | 网关用 `control.JoinClientSessionID(botID, rawID)`，会话方法传回时由 `SplitClientSessionID` 还原路由 |
+| `session.create` 的 `botId` | 宿主 → 聚合网关 | 新建会话要指定机器人；后续 `load/prompt/inject/cancel/close` 由聚合会话 id 路由，`control/update` 与 `session.permission` / `ask.request` 的 `sessionId` 也会同步改写 |
+
 语义要点：
 
 - **同一会话同一时刻只允许一轮 prompt**：第二个并发 `session.prompt` 返回 `EINVALID`，

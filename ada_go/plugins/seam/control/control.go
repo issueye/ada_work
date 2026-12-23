@@ -26,6 +26,8 @@ const ServiceName = "control"
 const (
 	// MethodHello 是握手:交换版本、扩展与能力,取代 旧协议的 initialize(不建立会话)。
 	MethodHello = "hello"
+	// MethodClientBotsList 是聚合客户端网关的方法:列出这个出口下可用的机器人。
+	MethodClientBotsList = "client.bots.list"
 
 	MethodSessionCreate     = "session.create"
 	MethodSessionLoad       = "session.load"
@@ -81,6 +83,8 @@ type SessionInfo struct {
 	Cwd       string    `json:"cwd,omitempty"`
 	CreatedAt time.Time `json:"createdAt,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+	// BotID 仅聚合客户端网关填写:这条会话属于客户端下的哪个机器人(本机单 agent 为空)。
+	BotID int `json:"botId,omitempty"`
 }
 
 // HelloRequest 是宿主发起的握手请求。
@@ -147,6 +151,18 @@ type HelloReply struct {
 	Version    string     `json:"version,omitempty"`
 	Caps       ServerCaps `json:"caps,omitempty"`
 	Extensions []string   `json:"extensions,omitempty"`
+}
+
+// ClientBotInfo 是聚合客户端网关 `client.bots.list` 返回的一个机器人。
+//
+// 它只包含选择会话所需的元数据；会话、权限与模型设置仍由机器人自己的
+// mapping 路由到对应的 agent。
+type ClientBotInfo struct {
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Workspace   string `json:"workspace,omitempty"`
 }
 
 // CreateRequest 创建一个新会话。

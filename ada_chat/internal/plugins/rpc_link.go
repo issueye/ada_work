@@ -42,39 +42,36 @@ type RPCLinkStartInput struct {
 	Config RPCLinkConfig `json:"config"`
 }
 
-// RPCLinkTargetInfo 是一个已选机器人对应的 RPC 连接。局域网多选时端口从
-// Listen 的基础端口起依次 +1；中继多选时第一个用原房间，其余用 "房间-id"。
-type RPCLinkTargetInfo struct {
-	BotID     int    `json:"botId"`
-	BotName   string `json:"botName"`
-	Workspace string `json:"workspace,omitempty"`
-
-	State   string `json:"state"` // stopped / starting / running / error
-	Running bool   `json:"running"`
-	PID     int    `json:"pid,omitempty"`
-
-	Address   string   `json:"address,omitempty"`
-	Addresses []string `json:"addresses,omitempty"`
-	Relay     string   `json:"relay,omitempty"`
-	Room      string   `json:"room,omitempty"`
-	Message   string   `json:"message,omitempty"`
+// RPCLinkMemberInfo 是聚合客户端出口里包含的一个机器人。
+type RPCLinkMemberInfo struct {
+	BotID       int    `json:"botId"`
+	BotName     string `json:"botName"`
+	Description string `json:"description,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Workspace   string `json:"workspace,omitempty"`
 }
 
 // RPCLinkInfo 返回给「RPC 连接」组件的完整状态。
 //
 // Bots 是桌面已有的机器人清单（供多选）；BotID/BotName/Workspace 是当前
-// 活动会话的机器人（默认勾选候选）；Targets 是本轮启动后的逐机器人状态。
+// 活动会话的机器人（默认勾选候选）；Members 是这个聚合客户端出口下包含的
+// 机器人。无论多选多少个机器人，对外只有一个 Address（或一个中继 Room）。
 type RPCLinkInfo struct {
 	Available bool                `json:"available"`
 	State     string              `json:"state"`
 	Running   bool                `json:"running"`
 	Config    RPCLinkConfig       `json:"config"`
 	Bots      []BotInfo           `json:"bots"`
-	Targets   []RPCLinkTargetInfo `json:"targets"`
+	Members   []RPCLinkMemberInfo `json:"members"`
 
 	BotID     int    `json:"botId,omitempty"`
 	BotName   string `json:"botName,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
+
+	Address   string   `json:"address,omitempty"`
+	Addresses []string `json:"addresses,omitempty"`
+	Relay     string   `json:"relay,omitempty"`
+	Room      string   `json:"room,omitempty"`
 
 	Message   string `json:"message,omitempty"`
 	StartedAt string `json:"startedAt,omitempty"`
@@ -113,7 +110,7 @@ func (h *Host) rpcLinkCurrentBot() (BotInfo, bool) {
 }
 
 // decorateRPCLinkInfo 补上桌面机器人清单与当前活动会话的候选机器人。后端
-// 自己的目标列表（Targets）保留不变，插件页据此展示逐机器人连接状态。
+// 自己的成员列表（Members）与单一出口地址保留不变。
 func (h *Host) decorateRPCLinkInfo(info RPCLinkInfo) RPCLinkInfo {
 	if info.Config.Mode == "" {
 		info.Config = DefaultRPCLinkConfig()

@@ -40,8 +40,8 @@ const (
 
 const (
 	maxReconnectAttempts = 3
-	// startCommand 是「我的」页展示的电脑端局域网启动示例；点击可复制。
-	startCommand = "ada rpc --preset presets/rpc-release.preset.json -listen 0.0.0.0:17890 -token 你的令牌"
+	// startCommand 是「我的」页展示的桌面端局域网连接指引；点击可复制。
+	startCommand = "桌面端打开「RPC 连接」插件 → 局域网直连 → 填监听地址与访问令牌 → 勾选机器人 → 开启 RPC 连接"
 )
 
 // 连接模式：局域网直连 ada rpc -listen，或经中继 ada relay 配对。
@@ -71,8 +71,9 @@ var reconnectDelay = func(attempt int) time.Duration {
 
 // transport 是 App 对 RPC 客户端的最小依赖；测试用 fake 替换，生产走 internal/ada。
 type transport interface {
+	ListBots(ctx context.Context) ([]control.ClientBotInfo, error)
 	ListSessions(ctx context.Context) ([]control.SessionInfo, error)
-	CreateSession(ctx context.Context, title, cwd string) (control.SessionInfo, error)
+	CreateSession(ctx context.Context, botID int, title, cwd string) (control.SessionInfo, error)
 	LoadSession(ctx context.Context, id string) (control.LoadReply, error)
 	Prompt(ctx context.Context, sessionID, text string) (control.TurnResult, error)
 	Cancel(ctx context.Context, sessionID string) (bool, error)
@@ -125,15 +126,14 @@ type app struct {
 	caps    *ui.Signal[*capsInfo]
 	capsTab *ui.Signal[int]
 
-	sessions      *ui.Signal[[]control.SessionInfo]
-	filtered      *ui.Memo[[]control.SessionInfo]
+	sessions *ui.Signal[[]control.SessionInfo]
+	filtered *ui.Memo[[]control.SessionInfo]
+	// clientBots 是当前已连接客户端上报的机器人；sessions 按 SessionInfo.BotID 归属。
+	clientBots    *ui.Signal[[]control.ClientBotInfo]
 	search        *ui.Signal[string]
 	activeSession *ui.Signal[string]
 	currentChat   *ui.Signal[*chatState]
 	chats         map[string]*chatState // 只在 UI 线程访问
-	// pendingOpenSession 是切换机器人后准备自动打开的会话；连接成功并刷新完该
-	// 机器人的会话列表后消费一次。正常切机器人时为空。
-	pendingOpenSession string
 
 	permissions *ui.Signal[[]*permissionPrompt]
 	asks        *ui.Signal[[]*askPrompt]
@@ -142,15 +142,13 @@ type app struct {
 	previewOpen *ui.Signal[bool]
 	copiedCmd   *ui.Signal[bool]
 
-	// 机器人与项目组目录（本地保存的连接配置）。drawerOpen 是左侧抽屉的开关。
+	// 客户端与项目组目录（本地保存的连接配置）。drawerOpen 是左侧抽屉的开关。
 	drawerOpen *ui.Signal[bool]
 	bots       *ui.Signal[[]botProfile]
 	activeBot  *ui.Signal[string]
 	directory  *ui.Memo[[]dirRow]
-	// 每个机器人会话目录的缓存，展开在「机器人与项目组」抽屉的机器人下面。
-	botSessions *ui.Signal[map[string]botSessionEntry]
 
-	// 机器人编辑器（抽屉内添加/编辑）；editingBot 为空表示新增。
+	// 客户端编辑器（抽屉内添加/编辑）；editingBot 为空表示新增。
 	botEditorOpen *ui.Signal[bool]
 	botName       *ui.Signal[string]
 	botMode       *ui.Signal[int]
@@ -172,7 +170,7 @@ type app struct {
 	tr           transport
 	factory      dialFactory
 	manualClosed bool
-	// connectSeq 让切换机器人/手动断开能作废仍在飞行中的旧拨号结果。
+	// connectSeq 让切换客户端/手动断开能作废仍在飞行中的旧拨号结果。
 	connectSeq int
 }
 
@@ -192,6 +190,7 @@ func newApp() *app {
 		caps:          ui.NewSignal[*capsInfo](nil),
 		capsTab:       ui.NewSignal(0),
 		sessions:      ui.NewSignalFunc[[]control.SessionInfo](nil, nil),
+		clientBots:    ui.NewSignalFunc[[]control.ClientBotInfo](nil, nil),
 		search:        ui.NewSignal(""),
 		activeSession: ui.NewSignal(""),
 		currentChat:   ui.NewSignal[*chatState](nil),
@@ -204,7 +203,6 @@ func newApp() *app {
 		drawerOpen:    ui.NewSignal(false),
 		bots:          ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
 		activeBot:     ui.NewSignal(defaultBotID),
-		botSessions:   ui.NewSignalFunc[map[string]botSessionEntry](map[string]botSessionEntry{}, nil),
 		botEditorOpen: ui.NewSignal(false),
 		botName:       ui.NewSignal(""),
 		botMode:       ui.NewSignal(modeLAN),
@@ -230,7 +228,7 @@ func newApp() *app {
 		}
 		return out
 	}, nil)
-	// directory 是「机器人列表」派生出的抽屉展示行（项目组分组标题 + 机器人行）。
+	// directory 是「客户端列表」派生出的抽屉展示行（项目组分组标题 + 客户端行）。
 	a.directory = ui.NewMemoFunc(func() []dirRow {
 		return buildDirRows(a.bots.Get())
 	}, nil)
@@ -296,7 +294,7 @@ func (a *app) loadConfig() bool {
 	if cfg.Dark {
 		a.appearance.Dark.Set(true)
 	}
-	// 新配置带机器人目录；旧配置只有单条连接，迁移成一个默认机器人。
+	// 新配置带客户端目录；旧配置只有单条连接，迁移成一个默认客户端。
 	if len(cfg.Bots) > 0 {
 		list := normalizeProfiles(cfg.Bots)
 		a.bots.Set(list)
@@ -330,7 +328,7 @@ func (a *app) saveConfig() {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return
 	}
-	// 把当前表单里的连接字段写回当前机器人，再整体保存（同时保留旧字段便于旧版本读取）。
+	// 把当前表单里的连接字段写回当前客户端，再整体保存（同时保留旧字段便于旧版本读取）。
 	a.syncActiveFields()
 	mode := modeNameLAN
 	if a.mode.Peek() == modeRelay {
@@ -471,9 +469,9 @@ func (a *app) disconnect() {
 	a.serverInfo.Set("")
 	a.caps.Set(nil)
 	a.sessions.Set(nil)
+	a.clientBots.Set(nil)
 	a.search.Set("")
 	a.errText.Set("")
-	a.pendingOpenSession = ""
 	a.cancelAllPermissions()
 	a.cancelAllAsks()
 }
@@ -570,47 +568,62 @@ func (a *app) refreshSessions() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		bots, botErr := tr.ListBots(ctx)
 		list, err := tr.ListSessions(ctx)
 		a.postRun(func() {
 			if a.currentTransport() != tr {
+				return
+			}
+			if botErr != nil {
+				a.errText.Set("读取客户端机器人失败: " + ada.ErrorText(botErr))
 				return
 			}
 			if err != nil {
 				a.errText.Set("读取会话失败: " + ada.ErrorText(err))
 				return
 			}
+			a.clientBots.Set(bots)
+			if len(bots) == 1 {
+				for i := range list {
+					if list[i].BotID == 0 {
+						list[i].BotID = bots[0].ID
+					}
+				}
+			}
 			sort.SliceStable(list, func(i, j int) bool {
 				return sessionWhen(list[i]).After(sessionWhen(list[j]))
 			})
 			a.sessions.Set(list)
-			a.rememberBotSessions(a.activeBot.Peek(), list)
-			if sid := a.pendingOpenSession; sid != "" {
-				a.pendingOpenSession = ""
-				a.openSession(sid)
-			}
 		})
 	}()
 }
 
-func (a *app) newSession() {
+// newSession 在客户端下指定的机器人里新建会话；会话 id 已由客户端带上机器人前缀。
+func (a *app) newSession(botID int) {
 	tr := a.currentTransport()
 	if tr == nil {
 		a.errText.Set("尚未连接 ada")
+		return
+	}
+	if botID <= 0 {
+		a.errText.Set("请选择一个机器人")
 		return
 	}
 	a.errText.Set("")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		info, err := tr.CreateSession(ctx, "新对话", "")
+		info, err := tr.CreateSession(ctx, botID, "新对话", "")
 		a.postRun(func() {
 			if err != nil {
 				a.errText.Set("新建对话失败: " + ada.ErrorText(err))
 				return
 			}
+			if info.BotID == 0 {
+				info.BotID = botID
+			}
 			list := append([]control.SessionInfo{info}, a.sessions.Peek()...)
 			a.sessions.Set(list)
-			a.rememberBotSessions(a.activeBot.Peek(), list)
 			st := a.ensureChat(info.ID, info.Title)
 			a.openChat(st)
 		})

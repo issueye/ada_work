@@ -819,7 +819,7 @@ func (a *app) copyMessage(m *chatMessage) {
 	})
 }
 
-// copyStartCommand 复制当前连接模式对应的电脑端启动命令。
+// copyStartCommand 复制当前连接模式对应的电脑端连接指引。
 func (a *app) copyStartCommand() {
 	if c := ui.Current(); c != nil {
 		c.WriteClipboard(a.startupCommands())

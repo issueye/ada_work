@@ -159,7 +159,7 @@ func pageHeader(icon func() *ui.SVG, title, subtitle string, right func()) {
 	pageHeaderWithLead(nil, icon, title, subtitle, right)
 }
 
-// pageHeaderWithLead 在品牌栏最左侧再留一个插槽（首页的机器人抽屉入口）。
+// pageHeaderWithLead 在品牌栏最左侧再留一个插槽（首页的客户端抽屉入口）。
 func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title, subtitle string, right func()) {
 	ui.Row().Style(headerStyle).Children(func() {
 		if lead != nil {
@@ -179,7 +179,7 @@ func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title, subtitle string
 	})
 }
 
-// drawerButton 是页头左侧的抽屉入口：打开机器人与项目组。
+// drawerButton 是页头左侧的抽屉入口：打开客户端与项目组。
 func (a *app) drawerButton() {
-	iconButton("机器人与项目组", lucide.Menu, a.openDrawer)
+	iconButton("客户端与项目组", lucide.Menu, a.openDrawer)
 }

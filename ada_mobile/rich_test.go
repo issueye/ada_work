@@ -361,7 +361,7 @@ func TestMobileCapsAndMe(t *testing.T) {
 		t.Fatalf("打开我的页失败: %v", err)
 	}
 	waitTextUI(t, tt, "保存并连接")
-	waitTextUI(t, tt, "电脑端启动命令")
+	waitTextUI(t, tt, "电脑端连接指引")
 	waitTextUI(t, tt, "服务器地址")
 	shotUI(t, tt, "mobile-me.png")
 	// 滚动到底部再复制启动命令、查看「关于」。
@@ -371,8 +371,8 @@ func TestMobileCapsAndMe(t *testing.T) {
 		tt.Advance(20 * time.Millisecond)
 	}
 	waitTextUI(t, tt, "A哒移动端 0.3.0")
-	if err := tt.Click("复制命令"); err != nil {
-		t.Fatalf("复制命令失败: %v", err)
+	if err := tt.Click("复制说明"); err != nil {
+		t.Fatalf("复制说明失败: %v", err)
 	}
 	waitTextUI(t, tt, "已复制")
 	shotUI(t, tt, "mobile-me-scroll.png")

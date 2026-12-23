@@ -12,7 +12,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 )
 
-// homeScreen 是「对话」Tab：状态条 → 待处理提示 → 搜索 → 新建 → 当前机器人的会话目录。
+// homeScreen 是「对话」Tab：状态条 → 待处理提示 → 搜索 → 客户端下的机器人及各自会话目录。
 func (a *app) homeScreen() {
 	ui.Column().Style(screenStyle).Children(func() {
 		pageHeaderWithLead(a.drawerButton, lucide.Bot, "A哒", "你的桌面 Agent，随手可达", func() {
@@ -31,7 +31,6 @@ func (a *app) homeScreen() {
 						Style: []s.Attr{s.Width(s.Fill)},
 					})
 				})
-				a.newChatButton()
 				a.sessionsSection()
 			})
 		})
@@ -39,7 +38,7 @@ func (a *app) homeScreen() {
 }
 
 func (a *app) statusCard() {
-	kit.Card("连接状态", kit.CardOptions{Description: "局域网直连 ada rpc -listen，或经中继 ada relay 配对。"}, func() {
+	kit.Card("连接状态", kit.CardOptions{Description: "连接桌面客户端；客户端下的机器人和会话会在下面列出。"}, func() {
 		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 			ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
 				kit.BadgeWith("已连接", kit.BadgeOptions{Tone: kit.BadgeSuccess, Dot: true, Pill: true})
@@ -103,44 +102,97 @@ func (a *app) pendingCard() {
 	})
 }
 
-func (a *app) newChatButton() {
-	kit.Button("新建对话", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
-		Style:   primaryStyle(s.Width(s.Fill), s.MinHeight(46)),
-		Leading: iconLeading(lucide.Plus),
-	}}).Disabled(func() bool { return a.status.Get() != statusConnected }).OnClick(a.newSession)
+func (a *app) sessionsSection() {
+	ui.Column().Style(s.Gap(12), s.Width(s.Fill)).Children(func() {
+		ui.Show(func() bool { return a.status.Get() != statusConnected }, func() {
+			kit.EmptyState("尚未连接", kit.NoticeOptions{Description: "点上方「连接」连到电脑上的客户端。"})
+		})
+		ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
+			ui.Column().Style(s.Gap(12), s.Width(s.Fill)).Children(func() {
+				// 连接的是客户端；机器人列在客户端下面，会话列在各机器人下面。
+				ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(9)).Children(func() {
+					ui.Box().Style(s.Size(32, 32), s.Radius(10), s.Background(accentSubtle), s.Align(s.Center),
+						s.Justify(s.Center), s.Shrink(0)).Children(func() {
+						ui.Icon(lucide.Monitor()).Style(s.Size(17), s.TextColor(s.Palette.Accent))
+					})
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+						ui.Text(func() string { return a.activeProfile().Name }).
+							Style(s.FontSize(15), s.FontWeight(s.Bold), s.SingleLine(true))
+						ui.Text(func() string {
+							return "客户端 · " + strconv.Itoa(len(a.clientBots.Get())) + " 个机器人 · " +
+								strconv.Itoa(len(a.sessions.Get())) + " 个会话"
+						}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+					})
+				})
+				ui.Show(func() bool { return len(a.clientBots.Get()) == 0 }, func() {
+					kit.EmptyState("客户端还没有机器人", kit.NoticeOptions{Description: "在桌面端 RPC 连接里选择要开放的机器人。"})
+				})
+				ui.Show(func() bool {
+					return len(a.clientBots.Get()) > 0 && strings.TrimSpace(a.search.Get()) != "" && len(a.filtered.Get()) == 0
+				}, func() {
+					kit.EmptyState("没有匹配的会话", kit.NoticeOptions{Description: "换个关键词试试，或清空搜索。"})
+				})
+				ui.For(a.clientBots, func(b control.ClientBotInfo) string { return strconv.Itoa(b.ID) },
+					func(b control.ClientBotInfo) { a.clientBotSection(b) })
+			})
+		})
+	})
 }
 
-func (a *app) sessionsSection() {
-	ui.Column().Style(s.Gap(10), s.Width(s.Fill)).Children(func() {
-		// 当前机器人位于它自己的会话目录上方，首页一眼能看出这些会话属于谁。
-		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(9)).Children(func() {
+// clientBotSection 是一个机器人及其会话目录：新建对话只建到该机器人里。
+func (a *app) clientBotSection(b control.ClientBotInfo) {
+	title := strings.TrimSpace(b.Name)
+	if title == "" {
+		title = "未命名机器人"
+	}
+	sub := strings.TrimSpace(b.Description)
+	if sub == "" {
+		sub = strings.TrimSpace(b.Workspace)
+	}
+	if sub == "" {
+		sub = "会话目录"
+	}
+	ui.Column().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			ui.Box().Style(s.Size(32, 32), s.Radius(10), s.Background(accentSubtle), s.Align(s.Center),
 				s.Justify(s.Center), s.Shrink(0)).Children(func() {
 				ui.Icon(lucide.Bot()).Style(s.Size(17), s.TextColor(s.Palette.Accent))
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-				ui.Text(func() string { return a.activeProfile().Name }).
-					Style(s.FontSize(15), s.FontWeight(s.Bold), s.SingleLine(true))
-				ui.Text("会话目录").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-			})
-			kit.BadgeWith(func() string { return strconv.Itoa(len(a.filtered.Get())) }, kit.BadgeOptions{
-				Tone: kit.BadgeNeutral, Size: kit.Small, Pill: true,
-			})
-		})
-		ui.Show(func() bool { return a.status.Get() != statusConnected }, func() {
-			kit.EmptyState("尚未连接", kit.NoticeOptions{Description: "点上方「连接」连到电脑上的 ada agent。"})
-		})
-		ui.Show(func() bool { return a.status.Get() == statusConnected && len(a.sessions.Get()) == 0 }, func() {
-			kit.EmptyState("还没有会话", kit.NoticeOptions{Description: "点「新建对话」开始和 A哒 聊天。"})
-		})
-		ui.Show(func() bool { return a.status.Get() == statusConnected && len(a.sessions.Get()) > 0 }, func() {
-			ui.Column().Style(s.Gap(9), s.Width(s.Fill)).Children(func() {
-				ui.Show(func() bool { return len(a.filtered.Get()) == 0 }, func() {
-					kit.EmptyState("没有匹配的会话", kit.NoticeOptions{Description: "换个关键词试试，或清空搜索。"})
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.MinWidth(0), s.SingleLine(true))
+					kit.BadgeWith(func() string {
+						n := 0
+						for _, item := range a.filtered.Peek() {
+							if item.BotID == b.ID {
+								n++
+							}
+						}
+						return strconv.Itoa(n)
+					}, kit.BadgeOptions{Tone: kit.BadgeNeutral, Size: kit.Small, Pill: true})
 				})
-				ui.For(a.filtered, func(item control.SessionInfo) string { return item.ID }, func(item control.SessionInfo) {
+				ui.Text(sub).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
+			})
+			kit.Button("新建对话", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+				Style:   []s.Attr{s.MinHeight(34), s.Padding(0, 10), s.Radius(10), s.Shrink(0)},
+				Leading: iconLeading(lucide.Plus),
+			}}).Label("和 " + title + " 新建对话").OnClick(func() { a.newSession(b.ID) })
+		})
+		ui.Column().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
+			ui.For(a.filtered, func(item control.SessionInfo) string { return item.ID }, func(item control.SessionInfo) {
+				if item.BotID == b.ID {
 					a.sessionRow(item)
-				})
+				}
+			})
+			ui.Show(func() bool {
+				for _, item := range a.filtered.Get() {
+					if item.BotID == b.ID {
+						return false
+					}
+				}
+				return true
+			}, func() {
+				ui.Text("暂无会话").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 	})

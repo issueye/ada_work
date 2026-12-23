@@ -1,81 +1,91 @@
 # RPC 连接（rpc-link）
 
 `ada_go/plugins/ui/rpc-link/` 是桌面内置的纯 UI 插件（`kind:"ui"`，槽位 `page.main`，组件
-`RpcLink`，能力 `host.rpclink.get` / `host.rpclink.start` / `host.rpclink.stop`）。从左侧
-插件面板的「RPC 连接」进入，**多选桌面已有的机器人**，为每个机器人各开启一个可供移动端
-连接的 RPC 入口：
-
-- **局域网直连**：让 `ada rpc` 监听 TCP（等价于每台机器人各一条 `ada rpc ... -listen 地址 [-token 令牌]`）。
-- **中继连接**：让电脑端主动连中继并注册房间（等价于每台机器人各一条 `ada rpc ... -relay 地址 -room 房间 [-token 令牌]`）。
+`RpcLink`，能力 `host.rpclink.get` / `host.rpclink.start` / `host.rpclink.stop`）。页面可
+**多选桌面已有机器人**，但这些机器人**聚合在同一个客户端出口下**：局域网只监听一个地址，
+中继只使用一个房间，不再按机器人生成端口号或派生房间号。移动端先连接这个客户端，再从
+客户端里查看机器人和各机器人的会话目录。
 
 ## 界面
 
 - 页面列出桌面已有的全部机器人（带工作区）；当前活动会话所属的机器人默认勾选，可继续勾选
   或取消其它机器人。支持多选，已选数量实时显示。
-- **局域网**：监听地址默认 `0.0.0.0:17890`（也接受裸端口 `17890`，归一为 `0.0.0.0:17890`）。
-  监听非回环地址必须设置访问令牌；只监听 `127.0.0.1` / `localhost` 可免令牌。多选时按机器人
-  ID 升序从基础端口依次 +1（第二个机器人用 17891、第三个 17892……；填端口 0 则由系统分别
-  分配）。每个机器人实际监听地址会按其 stdout 回显推导手机可填的 `host:port`（`0.0.0.0` /
-  `::` 枚举本机非回环单播地址）。
-- **中继**：地址按 `host` 或 `host:port` 填（省略端口补 `17900`），基础房间号 1–64 个字符。
-  多选时第一个机器人用原房间号，其余使用「基础房间号-机器人ID」，界面逐条展示实际房间号。
+- **局域网**：只有一个监听地址，默认 `0.0.0.0:17890`（也接受裸端口 `17890`，归一为
+  `0.0.0.0:17890`）。监听非回环地址必须设置访问令牌；只监听 `127.0.0.1` / `localhost`
+  可免令牌。端口填 0 时由系统分配一个实际端口。就绪后从实际监听地址推导手机可填的
+  `host:port`（`0.0.0.0` / `::` 枚举本机非回环单播地址）。
+- **中继**：中继地址按 `host` 或 `host:port` 填（省略端口补 `17900`），房间号 1–64 个字符；
+  无论选几个机器人，都只连接中继的这一个房间。
 - 访问令牌同时用于 `ada rpc` 的 RPC hello 校验与中继握手；令牌保存在
-  `<配置目录>/rpc-link.json`（0600），不进日志。中继和局域网提示都明确说明中继为明文 TCP，
+  `<配置目录>/rpc-link.json`（0600），不进日志。中继和局域网提示都写明中继为明文 TCP，
   只应放在可信网络或 VPN/SSH 隧道内。
-- 运行中隐藏选择/编辑表单，展示「连接结果」：每个机器人的状态（连接中 / 运行中 / 启动失败）、
-  PID、手机要填的地址/房间与最近状态；可「停止全部连接」或顶部「刷新状态」。`page.close` 时
-  停止 1 秒轮询。每个成功启动的独立进程都按自己的机器人配置运行。
+- 运行中隐藏选择/编辑表单，显示一个「客户端出口」状态（启动中 / 运行中 / 启动失败）、
+  这一个地址/房间与已包含的机器人列表；可「停止客户端连接」或顶部「刷新状态」。`page.close`
+  时停止 1 秒轮询。
 
 ## 后端与生命周期
 
 `cmd/ada_chat/main.go` 创建插件宿主后调用 `host.SetRPCLinkBackend(supervisor)`；
 `bot.Supervisor` 的 `RPCLinkInfo` / `RPCLinkStart` / `RPCLinkStop` / `RPCLinkClose`
-实现 `plugins.RPCLinkBackend`。`Host.Stop` 与 `Supervisor.Close` 都会回收子进程；
+实现 `plugins.RPCLinkBackend`。`Host.Stop` 与 `Supervisor.Close` 都会回收全部资源；
 关闭后不允许再启动。
 
 每次启动会：
 
-1. 校验配置（`normalizeRPCLinkConfig`）：LAN 地址/端口与非回环令牌要求、中继地址归一与
+1. 校验配置（`normalizeRPCLinkConfig`）：单一 LAN 地址/端口与非回环令牌要求、中继地址归一与
    房间校验；同时确认所选机器人的工作区有效，并按机器人 ID 排序；
-2. 按机器人数量计算监听端口计划/房间号计划，并把含 `botIds` 的配置持久化到
-   `<配置目录>/rpc-link.json`；
-3. 为每个机器人各解析同一 `Prefs.RuntimePath` / `ADA_BOT_RUNTIME` 可执行文件，以
+2. 把含 `botIds` 的配置持久化到 `<配置目录>/rpc-link.json`；
+3. 为每个机器人各启动一条 **stdio** `ada rpc` agent：用同一 `Prefs.RuntimePath` /
+   `ADA_BOT_RUNTIME` 可执行文件与 `rpcArgs()`（没有 `-listen` / `-relay` 参数），以
    `EffectiveWorkspace(bot)` 为工作目录、`baseEnv(bot)` 为环境（模型供应商/密钥、权限、
-   插件停用列表、MCP/定时任务文件、团队插件与技能路径等），执行
-   `rpcArgs() + [-listen 地址 | -relay 地址 -room 房间] + [-token 令牌]`；
-4. 逐行读取每个子进程的 stdout/stderr：LAN 的 `RPC 服务: tcp://…` 或中继的
-   `中继: 已连接中继…` 把该机器人的目标状态置为 `running`；中继失败保持 `starting`
-   （`RunAgent` 自己退避重连）；意外退出置为 `error` 并保留最后一行原因。停止时对全部子进程
-   Kill 并等各自 `Wait` 回收，再清空目标列表。
+   插件停用列表、MCP/定时任务文件、团队插件与技能路径等）；逐机器人 hello 成功后才对外
+   开启服务。子进程不占任何端口；
+4. 全部就绪后只绑定**一个** `net.Listen("tcp", cfg.Listen)`，或调用 `hostrelay.RunAgent`
+   注册**一个** `cfg.Room`。当前手机连接断开后出口继续等待重连；全部 HTTP/中继服务与
+   子进程在 Stop/失败时关闭并回收。
 
-`RPCLinkInfo` 的 `state` 是目标聚合状态（`stopped` / `starting` / `running` / `error`），
-`running` 表示是否有任意目标进程仍存活；`targets` 是逐机器人状态（含 `running`、`pid`、
-`address`/`addresses`、`relay`/`room`、`message`）。一次只允许一轮启动：有目标进程还在运行时
-不能再 Start，必须先 Stop；部分目标启动失败时其余目标继续，失败原因保留在对应目标上。
-子进程是**独立 `ada rpc` agent**，不是把桌面现有 stdio RPC 连接直接暴露到网络；它使用对应
-机器人的工作区、模型、权限和插件配置，但移动端会话不与桌面窗口状态自动同步。桌面退出时
-全部连接结束；重启桌面不会自动开启，配置与所选机器人仍在页面回填。
+`bot/rpc_link_gateway.go` 实现聚合协议。对外仍是同一条 control-rpc 线：
+
+- `client.bots.list` 返回 `[]control.ClientBotInfo`（ID/名称/描述/模型/工作区）；
+- `session.list` 汇总各机器人会话，`SessionInfo.ID = control.JoinClientSessionID(botId, 原id)`，
+  `SessionInfo.BotID` 标记归属；
+- `session.create` 参数带 `botId` 新建到对应机器人；`session.load/prompt/inject/cancel/close`
+  只收聚合会话键，网关用 `SplitClientSessionID` 解出机器人后转发到该机器人的子进程；
+- 子进程的 `control/update` 事件在 `SessionID` 上换成聚合键后发给当前手机；权限 / 提问的反向
+  请求同样替换 `sessionId`，回答按原 request id 返回该机器人；
+- hello 带访问令牌校验与令牌一致的 `ServerCaps` 并集（公开给「能力」页）；该 hello 不向
+  机器人声明桌面专属 host 扩展，避免它调用网关没有代理的反向能力。
+
+`RPCLinkInfo` 的 `state` 是聚合出口状态（`stopped` / `starting` / `running` / `error`），
+`running` 表示当前有活动出口（含启动中）；`members` 是已包含的机器人，`address`/`addresses`
+或 `relay`/`room` 是唯一出口。一次只允许一轮启动；停止清空成员与出口。子进程仍是独立
+`ada rpc` agent（使用对应机器人的工作区、模型、权限、插件与 session-jsonl 目录，因此读到的
+是该机器人已保存的会话），不把桌面现有 stdio 连接直接暴露到网络，也不保证与桌面窗口的
+实时审批/流式状态自动同步。桌面退出时全部连接结束；重启桌面不会自动开启，配置与所选
+机器人仍在页面回填。
 
 ## 宿主服务
 
 | 能力 | 参数 | 返回 |
 |---|---|---|
-| `host.rpclink.get` | 无 | `RPCLinkInfo`（已有机器人 `bots`、候选 `botId`、配置、逐机器人 `targets`） |
+| `host.rpclink.get` | 无 | `RPCLinkInfo`（已有机器人 `bots`、候选 `botId`、配置、`members`、单一 `address(es)`/`relay`/`room`） |
 | `host.rpclink.start` | `{botIds:[...], config:{mode, listen?, relay?, room?, token?}}` | `RPCLinkInfo`；校验/启动失败返回错误 |
-| `host.rpclink.stop` | 无 | `RPCLinkInfo`（`stopped`，目标列表清空） |
+| `host.rpclink.stop` | 无 | `RPCLinkInfo`（`stopped`，成员与出口清空） |
 
-插件宿主只读 UI 快照里的机器人列表；`RPCLinkStart` 在 UI 线程按 `botIds` 取 `*app.Bot` 后，
-才允许 `bot.Supervisor` 读取环境、工作区和设置。插件不直接访问 `app.App`。`RPCLinkConfig`
-可带 `botIds` 持久化选择；没有选择时界面把当前会话机器人作为默认勾选。
+`RPCLinkStart` 在 UI 线程按 `botIds` 取 `*app.Bot`、读取环境和工作区后，才启动网关。插件
+不直接访问 `app.App`。`RPCLinkConfig` 可带 `botIds` 持久化选择；没有选择时界面把当前会话
+机器人作为默认勾选。测试可注入 `plugins.RPCLinkBackend` 替身，经真实插件装载验证多选、
+单出口、LAN→停止→中继。
 
 ## 测试
 
-- `ada_chat/internal/bot/rpc_link_test.go`：校验规则；端口/房间计划；用当前测试二进制当假的
-  `ada rpc` 覆盖 LAN 与中继的参数、环境/工作目录、就绪/停止与失败退出；多选 LAN 的递增端口
-  与多选中继的派生房间、配置写盘。
-- `ada_chat/internal/ui/rpc_link_test.go`：用替身后端走真实插件装载 + 整页槽位，验证已有机器人
-  多选（默认当前会话、再勾第二台）、LAN→停止→中继、令牌透传与返回对话回收 page.main。
-- 既有 `TestBuiltinPluginsActuallyLoad` 同时确认插件被内置入口装载。
+- `ada_chat/internal/bot/rpc_link_test.go`：用当前测试二进制作为 stdio 的假 `ada rpc`（按
+  control-rpc 应答），覆盖唯一 LAN 地址（端口 +1 拨不通）、成员列表、`client.bots.list`、
+  聚合会话 id 的 create/load/prompt 与 update 路由、中继同一房间、启动失败状态与配置校验。
+- `ada_chat/internal/ui/rpc_link_test.go`：替身后端走真实插件装载与整页槽位，验证默认当前会话
+  机器人、再勾第二台、多个机器人共用 1 个出口（无 17891/办公室-2）、停止与返回。
+- `ada_mobile/client_hierarchy_test.go`：移动端连接客户端后展示两个机器人及各自会话；按
+  机器人新建会话、互不覆盖同名原始 id；同时覆盖 `ada_mobile/internal/ada` 的 `ListBots`。
 
-已知边界：令牌按 `ada rpc` CLI 的约定经 `-token` 传入，因此会出现在对应子进程命令行里；
-配置文件为 0600 且输出日志不打印令牌，但本机其它同一用户进程仍可从进程参数看到。
+已知边界：令牌按 `ada rpc` CLI 的约定经 `-token` 传入（当前聚合网关只在 hello 参数里校验，
+不经命令行）；配置文件为 0600 且日志不打印令牌。中继为明文 TCP。

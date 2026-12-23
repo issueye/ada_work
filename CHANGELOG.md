@@ -12,13 +12,14 @@
 - 根因：`tool-helper` 在每次 `llm/request` 的 waterfall 注入一次工具索引并上报 `context/injected`；一次用户回合里的多步工具循环会发起多次模型请求，所以同一回合会收到多次同来源上报（每次请求本身仍只有一份索引）。桌面端 `App.NoteAgentContext` 本来就按「同一轮同一来源」合并，移动端 `chatState.addNote` 却逐条追加，截图中的 6 条由此产生。
 - `ada_mobile/chat.go` 给 `noteView` 增加 `source` 并按助手消息内的来源去重（`addContextNote`），同轮同来源只保留一行、不同来源仍各自展示；`applyHistory` 的历史回放走同一解析器同样受益。`rich_test.go` 增加三次重复上报只出现一行的回归断言。
 
-### 新增：RPC 多选已有机器人，移动端图标发送与机器人会话目录
+### 重构：RPC 多选机器人聚合为一个客户端出口，移动端按客户端→机器人→会话展示
 
-- 桌面 `rpc-link` 插件改为**多选桌面已有机器人**：页面列出全部机器人并显示勾选数与工作区（当前会话机器人默认选中，可再勾其它机器人）；`host.rpclink.start` 改为 `{botIds:[...], config}`，返回 `RPCLinkInfo{bots, targets}`。`RPCLinkConfig.BotIDs` 持久化选择。
-- `bot.Supervisor` 为每个所选机器人各起一个独立 `ada rpc` 子进程：LAN 按机器人 ID 升序从基础监听端口依次 +1（`0.0.0.0:17890` → 17891/17892，端口 0 由系统分配），中继第一个沿用基础房间，其余使用「基础房间-机器人ID」。每个目标单独维护 starting/running/error、PID、实际地址列表、中继地址与房间、最近消息；LAN 地址由实际 stdout 回显推导。单个进程启动失败只留在对应目标上；Stop 等全部子进程 Wait 回收后清空目标；关闭宿主同样回收。
-- 移动端聊天发送按钮改为只显示纸飞机图标（`Content` 仅渲染图标，宽高 40 的圆形按钮仍保留可访问名称「发送」与禁用状态）；停止键仍保留图标+「停止」文字。
-- 移动端机器人会话目录：`ada_mobile/bot_sessions.go` 用 `botSessions` 信号缓存每个机器人的会话；已连接机器人的列表在 `refreshSessions`/新建会话后同步。打开机器人抽屉时为其它已配置机器人经临时连接预取列表（读完即关，缓存后不重复拨号），每个机器人行下方缩进展示其会话目录。点会话会切到对应机器人，连接并经 `refreshSessions` 刷新后自动打开目标会话；当前会话在抽屉与首页均带「正在对话」徽标（流式中另带「生成中」）。首页「会话目录」显示当前机器人名并高亮当前会话；抽屉未连接/加载中/失败/无会话均有对应提示。
-- 测试：`ada_chat/internal/bot/rpc_link_test.go` 增加多选 LAN 端口递增与多选中继房间派生；`ada_chat/internal/ui/rpc_link_test.go` 覆盖默认勾选/勾第二台/多目标地址/中继房间/停止；`ada_mobile/bot_sessions_test.go` 覆盖抽屉预取、跨机器人切连接并打开会话、首页「正在对话」与缓存目录；移动端截图 `mobile-chat-typing.png`、`mobile-chat-stop.png`、`mobile-drawer-sessions.png` 已刷新。`ada_chat`、`ada_mobile` 全量测试及 `go vet` 通过。
+- 桌面 `rpc-link` 插件可**多选桌面已有机器人**，但所有机器人**聚合为一个客户端出口**：只使用一个监听地址或一个中继房间，不再按机器人产生端口号或派生房间号。`RPCLinkInfo` 以 `members`（`botId/botName/description/model/workspace`）列出所含机器人，顶层 `address`/`addresses` 或 `relay`/`room` 只描述这一个出口；运行中隐藏勾选和表单，展示出口状态与所含机器人，可「停止客户端连接」。
+- `bot.Supervisor` 的聚合网关为每个所选机器人各起一条**stdio** `ada rpc` agent（不监听端口）；全部 hello 成功后才 `net.Listen` 一次或 `hostrelay.RunAgent` 注册一个房间。停止/失败时关闭唯一出口、当前手机连接和全部子进程。新增 `ada_chat/internal/bot/rpc_link_gateway.go`，公共拒绝/错误与状态写回沿用 `rpcLinkState`。
+- 控制协议新增 `client.bots.list` → `[]ClientBotInfo`，`SessionInfo.BotID` 标注会话所属机器人。网关用 `control.JoinClientSessionID(botId, sessionId)` 作为唯一会话键，转发 `session.create/load/prompt/inject/cancel/close`；`control.Update.SessionID` 与权限/提问反向请求里的 `sessionId` 同步改写成聚合键，回答在同一请求返回。hello 的 `Caps` 是各机器人工具/插件明细的并集去重，令牌校验沿用 `HelloRequest.Token`。
+- 移动端连接对象改为**桌面客户端**（原「机器人连接配置」重命名为「客户端」，抽屉改名「客户端与项目组」，连接指引改为在桌面端「RPC 连接」插件开启聚合出口）。连接后调用 `ListBots` 和 `ListSessions`，首页按 **客户端 → 机器人 → 该机器人的会话目录** 展示；每个机器人带自己的「新建对话」（`session.create` 带 `botId`），会话通过聚合 id 路由，当前会话仍带「正在对话」/「生成中」。旧的 `bot_sessions.go` 临时连接预取与缓存已删除，不再为每个本地配置做二次拨号。
+- 移动端发送按钮保持仅纸飞机图标（40×40 圆钮，可访问名称「发送」）。截图已刷新（`mobile-home-connected.png`、`mobile-drawer.png` 等）。
+- 测试：`ada_chat/internal/bot/rpc_link_test.go` 用当前测试二进制作为 stdio 假 `ada rpc`，覆盖唯一出口、无第二端口、`client.bots.list`、聚合会话 id 的创建/加载/提示与 update、中继只用一个房间；`ada_chat/internal/ui/rpc_link_test.go` 覆盖聚合出口 UI；`ada_mobile/client_hierarchy_test.go` 覆盖客户端下两个机器人、各自会话与按机器人新建对话。`ada_chat`、`ada_mobile` 全量测试及 `go vet` 通过。
 
 ### 优化：移动端输入框内嵌发送按钮，底部三 Tab 固定
 

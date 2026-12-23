@@ -28,21 +28,37 @@ type fakeTransport struct {
 	onUpdate   func(control.Update)
 	handlers   map[string]ada.Handler
 	sessions   []control.SessionInfo
+	bots       []control.ClientBotInfo
 	loads      map[string]control.LoadReply
 	promptFn   func(ctx context.Context, sessionID, text string) (control.TurnResult, error)
 	cancelFn   func(ctx context.Context, sessionID string) (bool, error)
 	promptSeen []string
 	cancelSeen []string
 	createSeq  int
+	createBot  int
 }
 
 func newFakeTransport(sessions ...control.SessionInfo) *fakeTransport {
+	for i := range sessions {
+		if sessions[i].BotID == 0 {
+			sessions[i].BotID = 1
+		}
+	}
 	return &fakeTransport{
 		done:     make(chan struct{}),
 		handlers: map[string]ada.Handler{},
 		sessions: sessions,
+		bots:     []control.ClientBotInfo{{ID: 1, Name: "A哒助手", Description: "测试机器人"}},
 		loads:    map[string]control.LoadReply{},
 	}
+}
+
+func (f *fakeTransport) ListBots(context.Context) ([]control.ClientBotInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]control.ClientBotInfo, len(f.bots))
+	copy(out, f.bots)
+	return out, nil
 }
 
 func (f *fakeTransport) ListSessions(context.Context) ([]control.SessionInfo, error) {
@@ -53,11 +69,12 @@ func (f *fakeTransport) ListSessions(context.Context) ([]control.SessionInfo, er
 	return out, nil
 }
 
-func (f *fakeTransport) CreateSession(_ context.Context, title, _ string) (control.SessionInfo, error) {
+func (f *fakeTransport) CreateSession(_ context.Context, botID int, title, _ string) (control.SessionInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.createBot = botID
 	f.createSeq++
-	info := control.SessionInfo{ID: fmt.Sprintf("s-new-%d", f.createSeq), Title: title, UpdatedAt: time.Now()}
+	info := control.SessionInfo{ID: fmt.Sprintf("s-new-%d", f.createSeq), Title: title, UpdatedAt: time.Now(), BotID: botID}
 	f.sessions = append([]control.SessionInfo{info}, f.sessions...)
 	return info, nil
 }
@@ -133,7 +150,7 @@ func (f *fakeTransport) deltaOn(sessionID, text string) {
 // testHello 是带工具/插件明细的握手结果，供连接后的「能力」页与统计使用。
 func testHello() control.HelloReply {
 	return control.HelloReply{
-		Server: "ada",
+		Server: "A哒客户端",
 		Caps: control.ServerCaps{
 			Tools:   []string{"read_file", "image_read"},
 			Plugins: []string{"img-helper", "text-helper"},
@@ -260,7 +277,7 @@ func TestMobileConnectBrowseAndSend(t *testing.T) {
 	}
 	waitTextUI(t, tt, "我的")
 	waitTextUI(t, tt, "服务器地址")
-	waitTextUI(t, tt, "电脑端启动命令")
+	waitTextUI(t, tt, "电脑端连接指引")
 	focusField(t, tt, "访问令牌")
 	tt.Type("s3cret")
 	tt.Frame()
@@ -274,9 +291,10 @@ func TestMobileConnectBrowseAndSend(t *testing.T) {
 	if gotAddr != ada.DefaultAddr {
 		t.Fatalf("应使用默认地址 %q, 实际 %q", ada.DefaultAddr, gotAddr)
 	}
-	waitTextUI(t, tt, "ada · 2 个工具 · 2 个插件")
+	waitTextUI(t, tt, "A哒客户端 · 2 个工具 · 2 个插件")
 	waitTextUI(t, tt, "旧对话")
-	waitTextUI(t, tt, "会话目录")
+	waitTextUI(t, tt, "客户端 · 1 个机器人 · 1 个会话")
+	waitTextUI(t, tt, "A哒助手")
 	shotUI(t, tt, "mobile-home-connected.png")
 
 	// 搜索：有关键词时过滤，没匹配时给出空态。
@@ -303,7 +321,7 @@ func TestMobileConnectBrowseAndSend(t *testing.T) {
 		t.Fatalf("返回会话列表失败: %v", err)
 	}
 	waitTextUI(t, tt, "连接状态")
-	if err := tt.Click("新建对话"); err != nil {
+	if err := tt.Click("和 A哒助手 新建对话"); err != nil {
 		t.Fatalf("新建对话失败: %v", err)
 	}
 	waitTextUI(t, tt, "新对话")

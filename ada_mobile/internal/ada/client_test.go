@@ -57,6 +57,8 @@ func (s *fakeServer) serve(nc net.Conn) {
 			}})
 		case control.MethodSessionList:
 			return json.Marshal([]control.SessionInfo{{ID: "s1", Title: "旧对话"}})
+		case control.MethodClientBotsList:
+			return json.Marshal([]control.ClientBotInfo{{ID: 1, Name: "小张"}})
 		case control.MethodSessionCreate:
 			var req control.CreateRequest
 			_ = json.Unmarshal(params, &req)
@@ -147,7 +149,11 @@ func TestClientDialHelloAndAuth(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].ID != "s1" {
 		t.Fatalf("list 不符: %+v err=%v", list, err)
 	}
-	created, err := cli.CreateSession(ctx, "手机对话", "")
+	bots, err := cli.ListBots(ctx)
+	if err != nil || len(bots) != 1 || bots[0].Name != "小张" {
+		t.Fatalf("client.bots.list 不符: %+v err=%v", bots, err)
+	}
+	created, err := cli.CreateSession(ctx, 1, "手机对话", "")
 	if err != nil || created.ID != "s2" || created.Title != "手机对话" {
 		t.Fatalf("create 不符: %+v err=%v", created, err)
 	}
