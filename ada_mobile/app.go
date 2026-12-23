@@ -20,7 +20,7 @@ import (
 )
 
 // appVersion 是移动端版本号，展示在「我的」页与关于区。
-const appVersion = "0.2.0"
+const appVersion = "0.3.0"
 
 // screen 是移动端的页面：三个底部 Tab + 全屏聊天页。
 type screen int
@@ -139,6 +139,24 @@ type app struct {
 	previewOpen *ui.Signal[bool]
 	copiedCmd   *ui.Signal[bool]
 
+	// 机器人与项目组目录（本地保存的连接配置）。drawerOpen 是左侧抽屉的开关。
+	drawerOpen *ui.Signal[bool]
+	bots       *ui.Signal[[]botProfile]
+	activeBot  *ui.Signal[string]
+	directory  *ui.Memo[[]dirRow]
+
+	// 机器人编辑器（抽屉内添加/编辑）；editingBot 为空表示新增。
+	botEditorOpen *ui.Signal[bool]
+	botName       *ui.Signal[string]
+	botMode       *ui.Signal[int]
+	botAddr       *ui.Signal[string]
+	botRelayAddr  *ui.Signal[string]
+	botRoom       *ui.Signal[string]
+	botToken      *ui.Signal[string]
+	botGroup      *ui.Signal[string]
+	botErr        *ui.Signal[string]
+	editingBot    string
+
 	configFile  string
 	pendingAuto bool
 
@@ -149,6 +167,8 @@ type app struct {
 	tr           transport
 	factory      dialFactory
 	manualClosed bool
+	// connectSeq 让切换机器人/手动断开能作废仍在飞行中的旧拨号结果。
+	connectSeq int
 }
 
 func newApp() *app {
@@ -176,6 +196,18 @@ func newApp() *app {
 		preview:       ui.NewSignal[*ui.Bitmap](nil),
 		previewOpen:   ui.NewSignal(false),
 		copiedCmd:     ui.NewSignal(false),
+		drawerOpen:    ui.NewSignal(false),
+		bots:          ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
+		activeBot:     ui.NewSignal(defaultBotID),
+		botEditorOpen: ui.NewSignal(false),
+		botName:       ui.NewSignal(""),
+		botMode:       ui.NewSignal(modeLAN),
+		botAddr:       ui.NewSignal(""),
+		botRelayAddr:  ui.NewSignal(""),
+		botRoom:       ui.NewSignal(""),
+		botToken:      ui.NewSignal(""),
+		botGroup:      ui.NewSignal(""),
+		botErr:        ui.NewSignal(""),
 	}
 	// filtered 是「会话列表 + 搜索关键词」的派生结果；Home 用 For 订阅它。
 	a.filtered = ui.NewMemoFunc(func() []control.SessionInfo {
@@ -191,6 +223,10 @@ func newApp() *app {
 			}
 		}
 		return out
+	}, nil)
+	// directory 是「机器人列表」派生出的抽屉展示行（项目组分组标题 + 机器人行）。
+	a.directory = ui.NewMemoFunc(func() []dirRow {
+		return buildDirRows(a.bots.Get())
 	}, nil)
 	return a
 }
@@ -216,12 +252,14 @@ func (a *app) postRun(fn func()) {
 // ---- 配置 ----
 
 type mobileConfig struct {
-	Mode      string `json:"mode,omitempty"` // lan（默认）/ relay
-	Addr      string `json:"addr"`
-	RelayAddr string `json:"relayAddr,omitempty"`
-	Room      string `json:"room,omitempty"`
-	Token     string `json:"token,omitempty"`
-	Dark      bool   `json:"dark,omitempty"`
+	Mode      string       `json:"mode,omitempty"` // lan（默认）/ relay
+	Addr      string       `json:"addr"`
+	RelayAddr string       `json:"relayAddr,omitempty"`
+	Room      string       `json:"room,omitempty"`
+	Token     string       `json:"token,omitempty"`
+	Dark      bool         `json:"dark,omitempty"`
+	Bots      []botProfile `json:"bots,omitempty"`
+	ActiveBot string       `json:"activeBot,omitempty"`
 }
 
 func (a *app) configPath() string {
@@ -249,22 +287,33 @@ func (a *app) loadConfig() bool {
 	if json.Unmarshal(raw, &cfg) != nil {
 		return false
 	}
-	if cfg.Mode == modeNameRelay {
-		a.mode.Set(modeRelay)
-	}
-	if strings.TrimSpace(cfg.Addr) != "" {
-		a.addr.Set(strings.TrimSpace(cfg.Addr))
-	}
-	a.relayAddr.Set(strings.TrimSpace(cfg.RelayAddr))
-	a.room.Set(strings.TrimSpace(cfg.Room))
-	a.token.Set(cfg.Token)
 	if cfg.Dark {
 		a.appearance.Dark.Set(true)
 	}
-	if a.mode.Peek() == modeRelay {
-		return strings.TrimSpace(cfg.RelayAddr) != "" && strings.TrimSpace(cfg.Room) != ""
+	// 新配置带机器人目录；旧配置只有单条连接，迁移成一个默认机器人。
+	if len(cfg.Bots) > 0 {
+		list := normalizeProfiles(cfg.Bots)
+		a.bots.Set(list)
+		active := strings.TrimSpace(cfg.ActiveBot)
+		if _, ok := findProfileIn(list, active); !ok {
+			active = list[0].ID
+		}
+		a.activeBot.Set(active)
+		p, _ := findProfileIn(list, active)
+		a.applyProfile(p)
+		return profileComplete(p)
 	}
-	return strings.TrimSpace(cfg.Addr) != ""
+	p := defaultBotProfile()
+	p.Mode = profileModeName(cfg.Mode)
+	p.Addr = strings.TrimSpace(cfg.Addr)
+	p.RelayAddr = strings.TrimSpace(cfg.RelayAddr)
+	p.Room = strings.TrimSpace(cfg.Room)
+	p.Token = cfg.Token
+	list := []botProfile{p}
+	a.bots.Set(list)
+	a.activeBot.Set(p.ID)
+	a.applyProfile(p)
+	return profileComplete(p)
 }
 
 func (a *app) saveConfig() {
@@ -275,6 +324,8 @@ func (a *app) saveConfig() {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return
 	}
+	// 把当前表单里的连接字段写回当前机器人，再整体保存（同时保留旧字段便于旧版本读取）。
+	a.syncActiveFields()
 	mode := modeNameLAN
 	if a.mode.Peek() == modeRelay {
 		mode = modeNameRelay
@@ -286,6 +337,8 @@ func (a *app) saveConfig() {
 		Room:      strings.TrimSpace(a.room.Peek()),
 		Token:     a.token.Peek(),
 		Dark:      a.appearance.Dark.Peek(),
+		Bots:      append([]botProfile(nil), a.bots.Peek()...),
+		ActiveBot: a.activeBot.Peek(),
 	}
 	raw, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
@@ -333,6 +386,8 @@ func (a *app) connectInternal(attempt int) {
 	}
 	a.mu.Lock()
 	a.manualClosed = false
+	a.connectSeq++
+	seq := a.connectSeq
 	a.mu.Unlock()
 	a.status.Set(statusConnecting)
 	if attempt > 0 {
@@ -343,9 +398,26 @@ func (a *app) connectInternal(attempt int) {
 	a.errText.Set("")
 	go func() {
 		tr, hello, err := factory(cfg, func(u control.Update) {
-			a.postRun(func() { a.onUpdate(u) })
+			a.postRun(func() {
+				a.mu.Lock()
+				stale := a.connectSeq != seq
+				a.mu.Unlock()
+				if stale {
+					return
+				}
+				a.onUpdate(u)
+			})
 		})
 		a.postRun(func() {
+			a.mu.Lock()
+			stale := a.connectSeq != seq
+			a.mu.Unlock()
+			if stale {
+				if tr != nil {
+					_ = tr.Close()
+				}
+				return
+			}
 			if err != nil {
 				a.status.Set(statusDisconnected)
 				a.statusText.Set("未连接")
@@ -383,6 +455,7 @@ func (a *app) disconnect() {
 	tr := a.tr
 	a.tr = nil
 	a.manualClosed = true
+	a.connectSeq++
 	a.mu.Unlock()
 	if tr != nil {
 		_ = tr.Close()

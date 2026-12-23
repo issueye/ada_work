@@ -11,7 +11,7 @@
 | [ada_plugin](ada_plugin) | `github.com/issueye/ada_plugin` | UI 插件契约：`ui` 段、`ui.manifest.json` 摘要、签名信封；被 `ada_go`/`ada_t`/`ada_chat` 共用 |
 | [ada_t](ada_t) | `github.com/issueye/ada_t` | 运行时模板/脚本编译与原生控件 UI |
 | `ada_chat` | `ada_chat` | 桌面聊天客户端，依赖 `ada_t` 与 `ada_plugin`（通过 `ada_t`） |
-| [ada_mobile](ada_mobile) | `ada_mobile` | 用 MyGo + MyGoui（UIArc）写的原生手机客户端：支持局域网直连 `ada rpc -listen` 与中继 `ada relay` 两种模式，提供会话搜索、富助手消息（思考/工具/图片/计划/用量）、权限与提问、能力页、自动重连，见 [ada_mobile/README.md](ada_mobile/README.md) 与 [功能需求报告](ada_mobile/docs/feature-research.md) |
+| [ada_mobile](ada_mobile) | `ada_mobile` | 用 MyGo + MyGoui（UIArc）写的原生手机客户端：支持局域网直连 `ada rpc -listen` 与中继 `ada relay` 两种模式，提供机器人与项目组抽屉、会话搜索、富助手消息（思考/工具/图片/计划/用量）、权限与提问、能力页、自动重连，见 [ada_mobile/README.md](ada_mobile/README.md) 与 [功能需求报告](ada_mobile/docs/feature-research.md) |
 | [demo](demo) | `demo/mygo-sample` | 用 MyGo 写的安卓示例「小样」：原生 UI 记账 demo，可打 APK/AAB，见 [demo/README.md](demo/README.md) |
 | `dist/` | — | 发布打包产物，不入库 |
 

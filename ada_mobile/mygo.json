@@ -1,7 +1,7 @@
 {
   "name": "A哒移动端",
   "identifier": "com.issueye.ada.mobile",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "out": "dist",
   "android": {
     "minSdk": 26,

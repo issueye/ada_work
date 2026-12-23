@@ -12,7 +12,7 @@ import (
 // meScreen 是「我的」Tab：连接配置、外观、启动命令与关于。
 func (a *app) meScreen() {
 	ui.Column().Style(fillStyle).Children(func() {
-		pageHeader(lucide.UserRound, "我的", "连接、外观与关于", nil)
+		pageHeaderWithLead(a.drawerButton, lucide.UserRound, "我的", "连接、外观与关于", nil)
 		ui.ScrollView().Style(scrollStyle).Children(func() {
 			ui.Column().Style(contentCol).Children(func() {
 				kit.Card("连接", kit.CardOptions{Description: "局域网直连 ada rpc -listen，或经中继 ada relay 配对。"}, func() {

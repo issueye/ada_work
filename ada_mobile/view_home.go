@@ -15,7 +15,7 @@ import (
 // homeScreen 是「对话」Tab：状态条 → 待处理提示 → 搜索 → 新建 → 会话列表。
 func (a *app) homeScreen() {
 	ui.Column().Style(fillStyle).Children(func() {
-		pageHeader(lucide.Bot, "A哒", "你的桌面 Agent，随手可达", func() {
+		pageHeaderWithLead(a.drawerButton, lucide.Bot, "A哒", "你的桌面 Agent，随手可达", func() {
 			iconButton("设置", lucide.Settings, func() { a.screen.Set(int(screenMe)) })
 		})
 		ui.ScrollView().Style(scrollStyle).Children(func() {

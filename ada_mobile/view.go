@@ -59,6 +59,8 @@ func (a *app) view() {
 				})
 			})
 			ui.Show(func() bool { return a.screen.Get() == int(screenChat) }, a.chatScreen)
+			a.botDrawer()
+			a.botEditorDialog()
 			a.previewDialog()
 		})
 	})
@@ -149,7 +151,15 @@ func (a *app) backButton(onClick func()) {
 
 // pageHeader 是三个 Tab 页共用的品牌栏：图标块 + 标题 + 副标题 + 右侧插槽。
 func pageHeader(icon func() *ui.SVG, title, subtitle string, right func()) {
+	pageHeaderWithLead(nil, icon, title, subtitle, right)
+}
+
+// pageHeaderWithLead 在品牌栏最左侧再留一个插槽（首页的机器人抽屉入口）。
+func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title, subtitle string, right func()) {
 	ui.Row().Style(headerStyle).Children(func() {
+		if lead != nil {
+			lead()
+		}
 		ui.Box().Style(s.Size(36, 36), s.Radius(11), s.Background(s.Palette.Accent),
 			s.Align(s.Center), s.Justify(s.Center), s.Shrink(0)).Children(func() {
 			ui.Icon(icon()).Style(s.Size(19), s.TextColor(s.Palette.AccentText))
@@ -162,4 +172,9 @@ func pageHeader(icon func() *ui.SVG, title, subtitle string, right func()) {
 			right()
 		}
 	})
+}
+
+// drawerButton 是页头左侧的抽屉入口：打开机器人与项目组。
+func (a *app) drawerButton() {
+	iconButton("机器人与项目组", lucide.Menu, a.openDrawer)
 }

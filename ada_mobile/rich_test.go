@@ -356,7 +356,7 @@ func TestMobileCapsAndMe(t *testing.T) {
 		tt.Frame()
 		tt.Advance(20 * time.Millisecond)
 	}
-	waitTextUI(t, tt, "A哒移动端 0.2.0")
+	waitTextUI(t, tt, "A哒移动端 0.3.0")
 	if err := tt.Click("复制命令"); err != nil {
 		t.Fatalf("复制命令失败: %v", err)
 	}

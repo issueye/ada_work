@@ -13,6 +13,7 @@ import (
 func (a *app) capsScreen() {
 	ui.Column().Style(fillStyle).Children(func() {
 		ui.Row().Style(headerStyle).Children(func() {
+			a.drawerButton()
 			ui.Box().Style(s.Size(36, 36), s.Radius(11), s.Background(s.Palette.Accent), s.Align(s.Center),
 				s.Justify(s.Center), s.Shrink(0)).Children(func() {
 				ui.Icon(lucide.Sparkles()).Style(s.Size(19), s.TextColor(s.Palette.AccentText))
