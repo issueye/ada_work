@@ -83,6 +83,7 @@
     流式显示「思考中…」，完成后显示字数，点开看全文）→ 任务计划卡（`plugin:plan/updated`，完成进度 n/m、
     步骤三态）→ 工具调用卡（`tool/call` / `tool/progress` / `tool/result`，展开看参数与结果）→ 正文
     `MarkdownStream` → 用量行（模型、输入/输出/缓存、上下文占比与进度条）→ 复制 / 重试。
+    同一轮同一来源的 `context/injected` 只显示一行（多步工具循环每步 request 都会注入/上报工具索引，与桌面端按同来源合并的口径一致）。
   - **工具图片**：工具结果里的 `image` 块（裸 base64 或 `data:` URL）解码为位图（最多 2 张、单张 ≤1.5 MiB），
     在工具卡内显示缩略图，点击弹出全屏预览。
   - **权限确认**：按 `session.permission.options` 渲染全部选项（允许一次 / 始终允许 / 拒绝 / 始终拒绝），

@@ -7,6 +7,11 @@
 
 ## 未发布
 
+### 修复：移动端同轮重复显示「已注入上下文 · 工具索引」
+
+- 根因：`tool-helper` 在每次 `llm/request` 的 waterfall 注入一次工具索引并上报 `context/injected`；一次用户回合里的多步工具循环会发起多次模型请求，所以同一回合会收到多次同来源上报（每次请求本身仍只有一份索引）。桌面端 `App.NoteAgentContext` 本来就按「同一轮同一来源」合并，移动端 `chatState.addNote` 却逐条追加，截图中的 6 条由此产生。
+- `ada_mobile/chat.go` 给 `noteView` 增加 `source` 并按助手消息内的来源去重（`addContextNote`），同轮同来源只保留一行、不同来源仍各自展示；`applyHistory` 的历史回放走同一解析器同样受益。`rich_test.go` 增加三次重复上报只出现一行的回归断言。
+
 ### 新增：RPC 多选已有机器人，移动端图标发送与机器人会话目录
 
 - 桌面 `rpc-link` 插件改为**多选桌面已有机器人**：页面列出全部机器人并显示勾选数与工作区（当前会话机器人默认选中，可再勾其它机器人）；`host.rpclink.start` 改为 `{botIds:[...], config}`，返回 `RPCLinkInfo{bots, targets}`。`RPCLinkConfig.BotIDs` 持久化选择。

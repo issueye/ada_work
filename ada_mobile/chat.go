@@ -122,8 +122,9 @@ func formatTokens(n int) string {
 
 // noteView 是助手消息上方的一条过程注记（上下文注入 / 回顾结果）。
 type noteView struct {
-	key  string
-	text string
+	key    string
+	text   string
+	source string // context/injected 的来源标签；同一助手消息内按它去重
 }
 
 // chatMessage 是界面里的一条消息；各类内容各自是信号，流式增量只更新对应部分。
@@ -251,11 +252,33 @@ func (st *chatState) addNote(text string) {
 		return
 	}
 	m := st.noteTarget()
+	st.pushNote(m, text, "")
+}
+
+// addContextNote 把 agent 每次 llm/request 的上下文注入上报折成一条过程注记。
+// 一次用户回合里每走一步工具循环就会再请求一次模型，工具索引因此会重复上报
+// 多次；正文本来就在当次请求里，界面只需保留同一来源的一行（与桌面
+// App.NoteAgentContext 的同一策略一致）。
+func (st *chatState) addContextNote(source string) {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return
+	}
+	m := st.noteTarget()
+	for _, n := range m.notes.Peek() {
+		if n.source == source {
+			return
+		}
+	}
+	st.pushNote(m, "已注入上下文 · "+source, source)
+}
+
+func (st *chatState) pushNote(m *chatMessage, text, source string) {
 	st.noteSeq++
 	prev := m.notes.Peek()
 	next := make([]*noteView, len(prev)+1)
 	copy(next, prev)
-	next[len(prev)] = &noteView{key: fmt.Sprintf("n%d", st.noteSeq), text: text}
+	next[len(prev)] = &noteView{key: fmt.Sprintf("n%d", st.noteSeq), text: text, source: source}
 	m.notes.Set(next)
 }
 
@@ -391,8 +414,8 @@ func (st *chatState) applyUpdate(u control.Update) {
 		}
 	case control.UpdateContext:
 		var in control.ContextInjected
-		if json.Unmarshal(u.Data, &in) == nil && strings.TrimSpace(in.Source) != "" {
-			st.addNote("已注入上下文 · " + strings.TrimSpace(in.Source))
+		if json.Unmarshal(u.Data, &in) == nil {
+			st.addContextNote(in.Source)
 		}
 	case control.UpdateReview:
 		var rv struct {

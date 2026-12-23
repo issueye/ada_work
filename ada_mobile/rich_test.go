@@ -58,6 +58,10 @@ func TestMobileRichAssistantMessage(t *testing.T) {
 			fake.pushUpdate(control.Update{SessionID: sessionID, Kind: kind, Data: raw})
 		}
 		push(control.UpdateContext, map[string]any{"source": "workspace", "text": "项目资料"})
+		// 工具循环每多请求一次模型，tool-helper 就会重报同源工具索引；同一条
+		// 助手消息里只能保留一行「已注入上下文 · workspace」。
+		push(control.UpdateContext, map[string]any{"source": "workspace", "text": "项目资料（刷新）"})
+		push(control.UpdateContext, map[string]any{"source": "workspace", "text": "项目资料（再刷新）"})
 		push(control.UpdateAssistantReasoning, map[string]string{"text": "先看代码，"})
 		push(control.UpdateAssistantReasoning, map[string]string{"text": "再修复。"})
 		push(session.TypeToolCall, map[string]any{"id": "tool-1", "name": "run_shell", "args": map[string]any{"command": "npm test"}})
@@ -119,6 +123,16 @@ func TestMobileRichAssistantMessage(t *testing.T) {
 	waitTextUI(t, tt, "思考过程")
 	waitUntil(t, tt, "思考完成态", func() bool { return hasTextContaining(tt, "已思考") })
 	waitTextUI(t, tt, "已注入上下文 · workspace")
+	msgList := a.chats["s1"].messages.Peek()
+	noteCount := 0
+	for _, n := range msgList[len(msgList)-1].notes.Peek() {
+		if n.text == "已注入上下文 · workspace" {
+			noteCount++
+		}
+	}
+	if noteCount != 1 {
+		t.Fatalf("同一轮同一来源的上下文注入应折叠为一行，实际 %d 行", noteCount)
+	}
 	waitTextUI(t, tt, "回顾：记住 2 条")
 	waitTextContaining(t, tt, "deepseek-v4 · 输入 1.2k · 输出 340 · 缓存 200")
 	waitTextUI(t, tt, "上下文 18%")
