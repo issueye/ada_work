@@ -139,6 +139,11 @@ type chatMessage struct {
 	reasoning *ui.Signal[string]
 	thinkOpen *ui.Signal[bool]
 
+	// blocks 保留真实的事件顺序：一个步骤的思考结束后跟工具，下一步又可能
+	// 再思考；只把思考聚成一条字符串会让所有思考跑到工具前面并合成一块。
+	blocks   *ui.Signal[[]*chatBlock]
+	blockSeq int
+
 	tools     *ui.Signal[[]*toolCallView]
 	toolsOpen *ui.Signal[string]
 
@@ -151,6 +156,15 @@ type chatMessage struct {
 	notes *ui.Signal[[]*noteView]
 }
 
+type chatBlock struct {
+	key  string
+	kind string // "reasoning" | "text" | "tool"
+	text *ui.Signal[string]
+	done *ui.Signal[bool] // 思考块在该步骤结束时置 true
+	open *ui.Signal[bool]
+	tool *toolCallView
+}
+
 func newChatMessage(id int, mine bool, text string, done bool) *chatMessage {
 	return &chatMessage{
 		id:        id,
@@ -161,6 +175,7 @@ func newChatMessage(id int, mine bool, text string, done bool) *chatMessage {
 		copied:    ui.NewSignal(false),
 		reasoning: ui.NewSignal(""),
 		thinkOpen: ui.NewSignal(false),
+		blocks:    ui.NewSignalFunc[[]*chatBlock](nil, nil),
 		tools:     ui.NewSignalFunc[[]*toolCallView](nil, nil),
 		toolsOpen: ui.NewSignal(""),
 		planShown: ui.NewSignal(false),
@@ -235,6 +250,64 @@ func (st *chatState) assistant() *chatMessage {
 	return st.addAssistant("")
 }
 
+func (m *chatMessage) newBlock(kind string) *chatBlock {
+	m.blockSeq++
+	return &chatBlock{
+		key: fmt.Sprintf("%s-%d", kind, m.blockSeq), kind: kind,
+		text: ui.NewSignal(""), done: ui.NewSignal(false), open: ui.NewSignal(false),
+	}
+}
+
+func (m *chatMessage) appendBlock(b *chatBlock) {
+	prev := m.blocks.Peek()
+	next := make([]*chatBlock, len(prev)+1)
+	copy(next, prev)
+	next[len(prev)] = b
+	m.blocks.Set(next)
+}
+
+// finishReasoning 把已结束步骤的思考块标为完成；新的思考块会在下一段
+// reasoning delta 出现时再创建，不会把全轮的思考混成一条。
+func (m *chatMessage) finishReasoning() {
+	for _, b := range m.blocks.Peek() {
+		if b.kind == "reasoning" && !b.done.Peek() {
+			b.done.Set(true)
+		}
+	}
+}
+
+// appendReasoningDelta 只续写当前末尾的思考块；被工具/正文/新步骤隔开后
+// 另起一块，界面便能看到多个按顺序排列的「思考过程」。
+func (m *chatMessage) appendReasoningDelta(text string) {
+	m.reasoning.Set(m.reasoning.Peek() + text)
+	blocks := m.blocks.Peek()
+	if n := len(blocks); n > 0 && blocks[n-1].kind == "reasoning" {
+		b := blocks[n-1]
+		b.text.Set(b.text.Peek() + text)
+		return
+	}
+	m.finishReasoning()
+	b := m.newBlock("reasoning")
+	b.text.Set(text)
+	m.appendBlock(b)
+}
+
+// appendTextDelta 续写当前末尾的正文块；工具/思考隔开的文本另起一块。
+// m.text 仍是整轮正文聚合，复制与旧测试继续可用。
+func (m *chatMessage) appendTextDelta(text string) {
+	m.text.Set(m.text.Peek() + text)
+	blocks := m.blocks.Peek()
+	if n := len(blocks); n > 0 && blocks[n-1].kind == "text" {
+		b := blocks[n-1]
+		b.text.Set(b.text.Peek() + text)
+		return
+	}
+	m.finishReasoning()
+	b := m.newBlock("text")
+	b.text.Set(text)
+	m.appendBlock(b)
+}
+
 // noteTarget 找过程注记挂载的助手消息：优先当前轮，其次最后一条助手消息。
 func (st *chatState) noteTarget() *chatMessage {
 	if st.lastAssistant != nil {
@@ -303,6 +376,7 @@ func (st *chatState) applyHistory(updates []control.Update) {
 	}
 	for _, m := range st.messages.Peek() {
 		m.done.Set(true)
+		m.finishReasoning()
 		for _, t := range m.tools.Peek() {
 			if t.status.Peek() == "running" {
 				t.status.Set("error")
@@ -345,6 +419,10 @@ func (st *chatState) upsertTool(ev toolEvent) {
 		copy(next, list)
 		next[len(list)] = t
 		m.tools.Set(next)
+		m.finishReasoning()
+		b := m.newBlock("tool")
+		b.tool = t
+		m.appendBlock(b)
 		return
 	}
 	t := list[idx]
@@ -382,6 +460,7 @@ func (st *chatState) applyUpdate(u control.Update) {
 		// 桌面端实时推来的轮次结束也是完成态：清掉「思考中…」/loading 状态。
 		if m := st.lastAssistant; m != nil {
 			m.done.Set(true)
+			m.finishReasoning()
 		}
 		st.streaming.Set(false)
 	case control.UpdateAssistantDelta:
@@ -390,28 +469,43 @@ func (st *chatState) applyUpdate(u control.Update) {
 			return
 		}
 		m := st.assistant()
-		m.text.Set(m.text.Peek() + text)
+		m.appendTextDelta(text)
 	case control.UpdateAssistantReasoning:
 		text := deltaText(u.Data)
 		if text == "" {
 			return
 		}
 		m := st.assistant()
-		m.reasoning.Set(m.reasoning.Peek() + text)
+		m.appendReasoningDelta(text)
 	case session.TypeAssistantMessage:
+		m := st.assistant()
+		// JSONL 的完整 assistant/message 带 reasoning 内容而不会带 reasoning
+		// 增量；历史回放靠它还原思考块。实时若已收到同段 reasoning delta，
+		// m.reasoning 已包含该段，这里不能重复追加。
+		if reasoning := strings.TrimSpace(contentReasoning(u.Data)); reasoning != "" {
+			duplicate := false
+			for _, b := range m.blocks.Peek() {
+				if b.kind == "reasoning" && strings.TrimSpace(b.text.Peek()) == reasoning {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				m.appendReasoningDelta(reasoning)
+			}
+		}
 		text := contentText(u.Data)
 		if strings.TrimSpace(text) == "" {
 			return
 		}
-		m := st.assistant()
 		cur := m.text.Peek()
 		switch {
 		case strings.TrimSpace(cur) == "":
-			m.text.Set(text)
+			m.appendTextDelta(text)
 		case cur == text || strings.Contains(cur, text):
 			// 已由流式增量覆盖或重复事件，不重复追加。
 		default:
-			m.text.Set(cur + text)
+			m.appendTextDelta(text)
 		}
 	case session.TypeToolCall:
 		if ev, ok := parseToolCall(u.Data); ok {
@@ -529,6 +623,32 @@ func contentText(raw json.RawMessage) string {
 	var b strings.Builder
 	for _, blk := range blocks {
 		if blk.Kind == "" || blk.Kind == "text" {
+			b.WriteString(blk.Text)
+		}
+	}
+	return b.String()
+}
+
+// contentReasoning 取 assistant/message 里的 reasoning 内容块。落盘的 JSONL
+// 只有整条 message 事件，不会保存流式 reasoning delta；回放历史时要靠它还原
+// 每个步骤的思考过程。
+func contentReasoning(raw json.RawMessage) string {
+	var env struct {
+		Message struct {
+			Content []textBlock `json:"content"`
+		} `json:"message"`
+		Content []textBlock `json:"content"`
+	}
+	if json.Unmarshal(raw, &env) != nil {
+		return ""
+	}
+	blocks := env.Content
+	if len(env.Message.Content) > 0 {
+		blocks = env.Message.Content
+	}
+	var b strings.Builder
+	for _, blk := range blocks {
+		if blk.Kind == "reasoning" || blk.Kind == "thinking" {
 			b.WriteString(blk.Text)
 		}
 	}
@@ -776,10 +896,11 @@ func (a *app) runPrompt(st *chatState, tr transport, text string) {
 		a.postRun(func() {
 			st.streaming.Set(false)
 			reply.done.Set(true)
+			reply.finishReasoning()
 			if err != nil {
 				msg := ada.ErrorText(err)
 				if strings.TrimSpace(reply.text.Peek()) == "" && len(reply.reasoning.Peek()) == 0 && len(reply.tools.Peek()) == 0 {
-					reply.text.Set("（发送失败：" + msg + "）")
+					reply.appendTextDelta("（发送失败：" + msg + "）")
 					reply.failed.Set(true)
 				}
 				st.err.Set("发送失败: " + msg)
@@ -790,9 +911,9 @@ func (a *app) runPrompt(st *chatState, tr transport, text string) {
 			if strings.TrimSpace(reply.text.Peek()) == "" {
 				switch {
 				case strings.TrimSpace(res.Text) != "":
-					reply.text.Set(res.Text)
+					reply.appendTextDelta(res.Text)
 				case len(reply.tools.Peek()) == 0 && strings.TrimSpace(reply.reasoning.Peek()) == "":
-					reply.text.Set("（没有回复内容）")
+					reply.appendTextDelta("（没有回复内容）")
 				}
 			}
 			if uv := usageFromTurn(res.Usage); uv != nil {

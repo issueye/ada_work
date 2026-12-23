@@ -233,6 +233,13 @@ func (u *UI) toolCard(c *mui.Context, tk *theme.Tokens, m *app.Message, call *ap
 					toolResultView(c, tk, call.Result)
 				})
 			})
+			// 读图结果放在这张工具卡内、滚动区之外:展开卡片就能看到缩略图，
+			// 不会被参数/结果的长文本挤出内部滚动视口。
+			if len(call.Images) > 0 {
+				mui.Column(c).FillWidth().Padding(0, space10, space10, space10).Children(func() {
+					u.toolImageStrip(c, tk, call.Images)
+				})
+			}
 		})
 	})
 }

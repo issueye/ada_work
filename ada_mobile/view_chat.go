@@ -265,12 +265,8 @@ func (a *app) messageRow(st *chatState, m *chatMessage) {
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(8)).Children(func() {
 			a.notesBlock(m)
-			a.thinkingBlock(m)
+			a.blocksBlock(m)
 			a.planBlock(m)
-			a.toolsBlock(m)
-			ui.Show(func() bool { return strings.TrimSpace(m.text.Get()) != "" }, func() {
-				kit.MarkdownStream(m.text, m.done, kit.MarkdownOptions{PreserveLineBreaks: true})
-			})
 			// 还没有任何内容时显示等待占位。
 			ui.Show(func() bool {
 				return !m.done.Get() && strings.TrimSpace(m.text.Get()) == "" && !hasActivity(m)
@@ -290,7 +286,7 @@ func (a *app) messageRow(st *chatState, m *chatMessage) {
 }
 
 func hasActivity(m *chatMessage) bool {
-	return strings.TrimSpace(m.reasoning.Get()) != "" || len(m.tools.Get()) > 0 ||
+	return len(m.blocks.Get()) > 0 || strings.TrimSpace(m.reasoning.Get()) != "" || len(m.tools.Get()) > 0 ||
 		strings.TrimSpace(m.planTitle.Get()) != "" || m.planShown.Get()
 }
 
@@ -307,39 +303,64 @@ func (a *app) notesBlock(m *chatMessage) {
 	})
 }
 
-// thinkingBlock 是可折叠的思考过程卡：流式时标题显示「思考中…」。
-func (a *app) thinkingBlock(m *chatMessage) {
-	ui.Show(func() bool { return strings.TrimSpace(m.reasoning.Get()) != "" }, func() {
+// blocksBlock 按真实事件顺序画思考、工具与正文：桌面端每个步骤的思考
+// 与工具交替出现时，手机端也保持同样的顺序，而不是把全轮思考合成最上面
+// 的一块、再把所有工具铺在下面。
+func (a *app) blocksBlock(m *chatMessage) {
+	ui.Show(func() bool { return len(m.blocks.Get()) > 0 }, func() {
+		ui.Column().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
+			ui.For(m.blocks, func(b *chatBlock) string { return b.key }, func(b *chatBlock) {
+				switch b.kind {
+				case "reasoning":
+					a.reasoningBlock(m, b)
+				case "text":
+					ui.Show(func() bool { return strings.TrimSpace(b.text.Get()) != "" }, func() {
+						kit.MarkdownStream(b.text, m.done, kit.MarkdownOptions{PreserveLineBreaks: true})
+					})
+				case "tool":
+					if b.tool != nil {
+						a.toolCard(m, b.tool)
+					}
+				}
+			})
+		})
+	})
+}
+
+// reasoningBlock 是可折叠的思考过程卡：每个步骤一块，结束时显示字数并
+// 清掉 spinner（done 是块级信号，不再依赖整轮消息的 m.done）。
+func (a *app) reasoningBlock(m *chatMessage, b *chatBlock) {
+	ui.Show(func() bool { return strings.TrimSpace(b.text.Get()) != "" }, func() {
 		ui.Column().Style(s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 			s.Radius(12), s.Overflow(s.Clip), s.Background(thinkingBg)).Children(func() {
 			head := ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(7), s.Align(s.Center),
 				s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label("展开思考过程").
-				OnClick(func() { m.thinkOpen.Set(!m.thinkOpen.Get()) })
+				OnClick(func() { b.open.Set(!b.open.Get()) })
 			head.Children(func() {
 				ui.Icon(lucide.Brain()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 				ui.Text("思考过程").Style(s.FontSize(12), s.FontWeight(s.Semibold))
-				ui.Show(func() bool { return !m.done.Get() }, func() {
+				ui.Show(func() bool { return !b.done.Get() }, func() {
 					kit.SpinnerWith(kit.Small, "", s.Size(12))
 				})
 				ui.Text(func() string {
-					if m.done.Get() {
-						return fmt.Sprintf("已思考 · %d 字", runeLen(strings.TrimSpace(m.reasoning.Get())))
+					if b.done.Get() {
+						return fmt.Sprintf("已思考 · %d 字", runeLen(strings.TrimSpace(b.text.Get())))
 					}
 					return "思考中…"
 				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
 				ui.Spacer()
 				ui.Text(func() string {
-					if m.thinkOpen.Get() {
+					if b.open.Get() {
 						return "收起"
 					}
 					return "展开"
 				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.Accent))
 			})
-			ui.Show(func() bool { return m.thinkOpen.Get() }, func() {
-				ui.Text(m.reasoning).Style(s.Padding(0, 10, 10, 10), s.FontSize(11.5), s.LineHeight(1.55),
+			ui.Show(func() bool { return b.open.Get() }, func() {
+				ui.Text(b.text).Style(s.Padding(0, 10, 10, 10), s.FontSize(11.5), s.LineHeight(1.55),
 					s.TextColor(s.Palette.TextMuted))
 			}, func() {
-				ui.Text(func() string { return oneLine(m.reasoning.Get(), 42) }).
+				ui.Text(func() string { return oneLine(b.text.Get(), 42) }).
 					Style(s.Padding(0, 10, 10, 10), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			})
 		})

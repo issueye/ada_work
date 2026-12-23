@@ -243,24 +243,10 @@ func (u *UI) userImages(c *mui.Context, tk *theme.Tokens, images []app.ImageAtta
 	})
 }
 
-// messageToolImages 收集一轮回答里所有工具结果带回的图片,按工具调用顺序合并。
-func messageToolImages(m *app.Message) []app.ImageAttachment {
-	if m == nil {
-		return nil
-	}
-	var out []app.ImageAttachment
-	for _, call := range m.Tools {
-		if call != nil {
-			out = append(out, call.Images...)
-		}
-	}
-	return out
-}
-
-// toolImageStrip 把工具读回的图片(如 image_read 的画面)直接展示在助手消息里:
-// 过程折起、展开或仍在生成时都可见,点缩略图走全窗口预览;没有图片时不占位。
-func (u *UI) toolImageStrip(c *mui.Context, tk *theme.Tokens, m *app.Message) {
-	images := messageToolImages(m)
+// toolImageStrip 把一次工具调用读回的图片放在它自己的展开卡片里:
+// image_read / computer_screenshot 的缩略图属于对应那张工具卡，不应被
+// 汇总到整轮消息末尾而和工具脱节。点缩略图走全窗口预览;没有图片时不占位。
+func (u *UI) toolImageStrip(c *mui.Context, tk *theme.Tokens, images []app.ImageAttachment) {
 	if len(images) == 0 {
 		return
 	}

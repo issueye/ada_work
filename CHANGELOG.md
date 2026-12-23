@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 修复：工具图片回到对应卡片；移动端思考过程按步骤分块显示
+
+- 桌面端 `image_read` / `computer_screenshot` 等工具带回的图片此前在整条助手消息末尾用 `toolImageStrip` 汇总展示，和真正读图的工具卡脱节。现在图片放进该工具卡自己的展开面板里（结果滚动区之后，避免被长参数/结果挤出内部滚动视口）；不再从 `App.Message.Tools` 合并到消息末尾。`tool_image_test.go` 改为先展开 `image_read` 卡再检查缩略图/预览，折叠过程时不应再看到外露图片，过程展开后重新点开 `image_read` 图仍在卡内。
+- 移动端此前把一轮的所有 `assistant/reasoning` 聚合成一条 `reasoning` 字符串，视图固定先画思考块、再画全部工具：桌面端「思考 → 工具 → 再思考 → …」到手机就成为最上面一大块 2918 字。现在 `chatMessage` 增加按事件顺序的 `blocks`（reasoning / text / tool），reasoning 只续写当前末尾思考块；工具或正文出现时收尾该思考块（独立 `done`，不再用整轮 `m.done` 的 loading 状态），随后再起的思考另起一块，工具/正文也按真实顺序穿插渲染。旧的 `m.reasoning`/`m.tools`/`m.text` 聚合仍更新，兼容复制与既有测试。
+- 历史回放补齐：JSONL 的 `assistant/message` 把思考放在 `message.content` 的 `reasoning` 块里而不会保存 reasoning delta，`contentReasoning` 现在把每步 reasoning 还原为思考块；实时已收到同段 delta 时按块文本去重，避免重复。新增 `ada_mobile/blocks_test.go` 覆盖 `reasoning→tool→reasoning→text` 顺序、多块不合并且历史 reasoning 块还原。
+
 ### 修复：移动端思考状态停在「思考中」；生成中停止键去掉文字
 
 - 根因：桌面端实时 update 在手机端用 `st.assistant()` 新建的 assistant 消息 `done` 默认是 false，只有手机自己 `session.prompt` 返回后才会在 `runPrompt` 里置 `done=true`；桌面端推来的回答没有这条收尾，所以正文已经结束，`thinkingBlock` 仍按 `m.done` 显示「思考中…」和 loading。同时 `addUser` 没清空 `lastAssistant`，历史多轮时后续助手内容会并到上一轮消息上。
