@@ -56,7 +56,8 @@ func pluginCategoryOf(id string) pluginCategory {
 		"pet-buddy":        // 宠物伙伴(对话入口)
 		return pluginCategoryAssist
 	case "schedule-helper", // 定时任务
-		"mcp-client": // MCP 服务器管理
+		"mcp-client", // MCP 服务器管理
+		"rpc-link":   // 移动端 RPC 连接
 		return pluginCategoryAutomation
 	case "session-stats", // 上下文/缓存用量
 		"bus-panel",       // 消息总线诊断

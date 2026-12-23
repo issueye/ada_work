@@ -1,0 +1,333 @@
+import { reactive, onUnmount } from 'ada:surface'
+
+function errorText(e) {
+  if (e && typeof e === 'object' && typeof e.message === 'string') return e.message
+  return String(e)
+}
+
+export default {
+  name: 'RpcLink',
+  setup(props, ctx) {
+    const theme = ctx.theme() || {}
+    const state = reactive({
+      loaded: false,
+      available: false,
+      busy: false,
+      error: '',
+      stateName: 'stopped',
+      running: false,
+      pid: 0,
+      tab: '局域网直连',
+      listen: '0.0.0.0:17890',
+      relay: '',
+      room: '',
+      token: '',
+      botId: 0,
+      botName: '',
+      workspace: '',
+      targetBotId: 0,
+      targetBotName: '',
+      targetWorkspace: '',
+      address: '',
+      addresses: [],
+      message: '',
+      startedAt: '',
+    })
+
+    let pollTimer = null
+    let pollEpoch = 0
+    let alive = true
+
+    function applyConfig(cfg) {
+      if (!cfg) return
+      state.tab = cfg.mode === 'relay' ? '中继连接' : '局域网直连'
+      state.listen = cfg.listen || '0.0.0.0:17890'
+      state.relay = cfg.relay || ''
+      state.room = cfg.room || ''
+      state.token = cfg.token || ''
+    }
+
+    function applyInfo(info, syncForm) {
+      if (!info) return false
+      state.available = !!info.available
+      state.stateName = info.state || 'stopped'
+      state.running = !!info.running
+      state.pid = Number(info.pid) || 0
+      state.botId = Number(info.botId) || 0
+      state.botName = info.botName || ''
+      state.workspace = info.workspace || ''
+      state.targetBotId = Number(info.targetBotId) || 0
+      state.targetBotName = info.targetBotName || ''
+      state.targetWorkspace = info.targetWorkspace || ''
+      state.address = info.address || ''
+      state.addresses = Array.isArray(info.addresses) ? info.addresses : []
+      state.message = info.message || ''
+      state.startedAt = info.startedAt || ''
+      if (syncForm) applyConfig(info.config || {})
+      state.loaded = true
+      return true
+    }
+
+    function refreshAll() {
+      state.error = ''
+      try {
+        applyInfo(ctx.api.call('host', 'rpclink.get'), true)
+      } catch (e) {
+        state.error = errorText(e)
+      }
+      state.loaded = true
+    }
+
+    function refreshStatus() {
+      try {
+        applyInfo(ctx.api.call('host', 'rpclink.get'), false)
+      } catch (e) {
+        state.error = errorText(e)
+      }
+    }
+
+    function formConfig() {
+      return {
+        mode: state.tab === '中继连接' ? 'relay' : 'lan',
+        listen: state.listen,
+        relay: state.relay,
+        room: state.room,
+        token: state.token,
+      }
+    }
+
+    async function start() {
+      if (state.busy) return
+      if (state.running) {
+        state.error = 'RPC 连接已在运行，请先停止当前连接'
+        return
+      }
+      if (!state.available) {
+        state.error = 'RPC 连接后端未就绪'
+        return
+      }
+      if (!state.botId) {
+        state.error = '先在左侧选择一个会话，确定要开放哪个机器人的工作区'
+        return
+      }
+      state.busy = true
+      state.error = ''
+      try {
+        const info = await ctx.api.callAsync('host', 'rpclink.start', {
+          botId: state.botId,
+          config: formConfig(),
+        })
+        applyInfo(info, true)
+        ctx.toast('已发起 RPC 连接')
+      } catch (e) {
+        state.error = errorText(e)
+      } finally {
+        state.busy = false
+      }
+    }
+
+    async function stop() {
+      if (state.busy) return
+      state.busy = true
+      state.error = ''
+      try {
+        const info = await ctx.api.callAsync('host', 'rpclink.stop')
+        applyInfo(info, false)
+        ctx.toast('RPC 连接已停止')
+      } catch (e) {
+        state.error = errorText(e)
+      } finally {
+        state.busy = false
+      }
+    }
+
+    function stopPolling() {
+      pollEpoch++
+      if (pollTimer !== null) {
+        clearTimeout(pollTimer)
+        pollTimer = null
+      }
+    }
+
+    async function poll(my) {
+      if (!alive || my !== pollEpoch) return
+      try {
+        const info = await ctx.api.callAsync('host', 'rpclink.get')
+        if (!alive || my !== pollEpoch) return
+        applyInfo(info, false)
+      } catch (_e) {
+        // 轮询失败不覆盖用户正在看的错误提示；下一次请求会重新尝试。
+      }
+      if (alive && my === pollEpoch) {
+        pollTimer = setTimeout(function () { poll(my) }, 1000)
+      }
+    }
+
+    function startPolling() {
+      stopPolling()
+      const my = pollEpoch
+      pollTimer = setTimeout(function () { poll(my) }, 250)
+    }
+
+    function botLine() {
+      if (!state.botName) return '尚未选择会话'
+      return state.botName + (state.workspace ? ' · ' + state.workspace : '')
+    }
+
+    function targetLine() {
+      return state.targetBotName || state.botName || '—'
+    }
+
+    function statusLabel() {
+      if (state.stateName === 'running') return '运行中'
+      if (state.stateName === 'starting') return state.tab === '中继连接' ? '正在连接中继…' : '正在启动…'
+      if (state.stateName === 'error') return '连接已中断'
+      return '未启动'
+    }
+
+    function statusColor() {
+      if (state.stateName === 'running') return theme.successText || theme.fg
+      if (state.stateName === 'error') return theme.errorText || '#B4444C'
+      return theme.tertiary
+    }
+
+    function tokenState() {
+      return state.token ? '已设置' : '未设置'
+    }
+
+    function canStop() {
+      return state.running && !state.busy
+    }
+
+    function canStart() {
+      return !state.running && !state.busy
+    }
+
+    ctx.on('session', refreshStatus)
+    ctx.on('open', function () {
+      refreshAll()
+      startPolling()
+    })
+    ctx.on('page.close', stopPolling)
+    onUnmount(function () {
+      alive = false
+      stopPolling()
+    })
+    refreshAll()
+
+    return {
+      state, theme, refreshStatus, start, stop,
+      botLine, targetLine, statusLabel, statusColor, tokenState, canStop, canStart,
+    }
+  },
+}
+
+export const template = (
+  <Column fill gap="0" padding="16,22,14,22">
+    <Row gap="10" align="center">
+      <Text font-size="20" font-weight="600" a-bind:color={theme.fg}>RPC 连接</Text>
+      <Text font-size="12" a-bind:color={theme.tertiary}>供移动端连接桌面端的 RPC agent</Text>
+      <Spacer />
+      <Button a-on:click={refreshStatus}>刷新状态</Button>
+    </Row>
+    <Text font-size="12" a-bind:color={theme.tertiary} padding="6,0,8,0">
+      开启后按当前机器人的工作区、模型、权限和插件配置启动独立的 ada rpc 进程；桌面现有会话不受影响。手机可在「我的 → 连接模式」里连接这里显示的局域网地址，或经中继器配对。
+    </Text>
+    <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'} padding="0,0,8,0">{state.error}</Text>
+
+    <Scroll fill-y grow min-height="0" radius="10" border="1"
+            a-bind:border-color={theme.border} a-bind:background={theme.panel}>
+      <Column padding="12" gap="10">
+        <Column gap="4" padding="10,12" radius="8" border="1"
+                a-bind:border-color={theme.border} a-bind:background={theme.bg}>
+          <Row gap="8" align="center">
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>当前会话机器人</Text>
+            <Text font-size="12" single-line grow basis="0" min-width="0"
+                  a-bind:color={theme.tertiary}>{botLine()}</Text>
+          </Row>
+          <Text a-if={state.running} font-size="12" a-bind:color={theme.tertiary}>
+            正在提供：{targetLine()}
+          </Text>
+        </Column>
+
+        <Column gap="4" padding="10,12" radius="8" border="1"
+                a-bind:border-color={theme.border} a-bind:background={theme.bg}>
+          <Row gap="8" align="center">
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>连接状态</Text>
+            <Text font-size="12" font-weight="600" a-bind:color={statusColor()}>{statusLabel()}</Text>
+            <Text a-if={state.pid > 0} font-size="12" a-bind:color={theme.tertiary}>PID {state.pid}</Text>
+            <Spacer />
+            <Text font-size="12" a-bind:color={theme.tertiary}>访问令牌：{tokenState()}</Text>
+          </Row>
+          <Text a-if={state.message !== ''} font-size="12" a-bind:color={theme.tertiary}>{state.message}</Text>
+
+          <Column a-if={state.running && state.tab === '局域网直连'} gap="3">
+            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>手机端「局域网模式」填写</Text>
+            <Text font-size="12" a-bind:color={theme.tertiary}>服务器地址（任选一个手机能访问到本机的地址）：</Text>
+            <Text a-for="addr in state.addresses" a-key={addr} font-size="14" font-weight="600"
+                  a-bind:color={theme.fg}>{addr}</Text>
+            <Text a-if={state.addresses.length === 0} font-size="12" a-bind:color={theme.tertiary}>
+              当前没有发现可用的局域网地址。可改监听 0.0.0.0 后重启，或用 adb reverse 配 127.0.0.1。
+            </Text>
+            <Text font-size="12" a-bind:color={theme.tertiary}>访问令牌：与上方设置保持一致（当前{tokenState()}）。</Text>
+          </Column>
+
+          <Column a-if={state.running && state.tab === '中继连接'} gap="3">
+            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>手机端「中继模式」填写</Text>
+            <Text font-size="13" a-bind:color={theme.fg}>中继地址：{state.relay}</Text>
+            <Text font-size="13" a-bind:color={theme.fg}>房间号：{state.room}</Text>
+            <Text font-size="12" a-bind:color={theme.tertiary}>访问令牌：与上方设置保持一致（当前{tokenState()}）。</Text>
+          </Column>
+        </Column>
+
+        <Column a-if={!state.running} gap="10">
+          <Tabs a-model={state.tab} options="局域网直连,中继连接" />
+
+          <Column a-if={state.tab === '局域网直连'} gap="6">
+            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>监听地址</Text>
+            <TextInput a-model={state.listen} placeholder="监听地址，如 0.0.0.0:17890" />
+            <Text font-size="12" a-bind:color={theme.tertiary}>
+              0.0.0.0:17890 可供同一 Wi-Fi 里的手机访问；只填 127.0.0.1 则限本机。监听非回环地址时必须填写访问令牌。
+            </Text>
+          </Column>
+
+          <Column a-if={state.tab === '中继连接'} gap="6">
+            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>中继地址</Text>
+            <TextInput a-model={state.relay} placeholder="中继地址，如 relay.example.com:17900" />
+            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>房间号</Text>
+            <TextInput a-model={state.room} placeholder="房间号，如 office-desktop" />
+            <Text font-size="12" a-bind:color={theme.tertiary}>
+              中继服务需已运行（ada relay）；手机与电脑填相同的地址、房间号和令牌。省略端口时默认 17900。
+            </Text>
+          </Column>
+
+          <Column gap="6">
+            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>访问令牌</Text>
+            <TextInput a-model={state.token} placeholder="访问令牌（手机连接时填同一个）" />
+            <Text font-size="12" a-bind:color={theme.tertiary}>
+              桌面端与手机必须一致。强烈建议设置；局域网监听非回环地址时必填。令牌保存在本机配置目录，不会写入日志。
+            </Text>
+          </Column>
+
+          <Row gap="8" align="center">
+            <PrimaryButton a-if={canStart()} a-on:click={start}>开启 RPC 连接</PrimaryButton>
+            <Text a-if={state.busy} font-size="12" a-bind:color={theme.tertiary}>正在处理…</Text>
+            <Text a-if={!state.botId} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>
+              请先在左侧选择机器人会话。
+            </Text>
+          </Row>
+        </Column>
+
+        <Row a-if={state.running} gap="8" align="center">
+          <Button a-if={canStop()} a-on:click={stop}>停止连接</Button>
+          <Text a-if={state.busy} font-size="12" a-bind:color={theme.tertiary}>正在处理…</Text>
+          <Text font-size="12" a-bind:color={theme.tertiary}>停止后可重新选择模式并修改参数。</Text>
+        </Row>
+
+        <Text font-size="12" a-bind:color={theme.tertiary}>
+          提示：这是桌面端启动的独立 RPC agent。关闭或退出桌面后连接会结束；再次打开此页点「开启 RPC 连接」即可。中继为明文 TCP，请放在可信网络或 VPN/SSH 隧道内。
+        </Text>
+      </Column>
+    </Scroll>
+  </Column>
+)

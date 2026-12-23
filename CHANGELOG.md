@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 新增：桌面端「RPC 连接」插件——局域网监听或连接中继供移动端接入
+
+- 新增内置 UI 插件 `rpc-link`（`ada_go/plugins/ui/rpc-link/`，`page.main`，能力 `host.rpclink.get` / `.start` / `.stop`），从左侧插件面板进入。页面以当前会话所属机器人为目标，默认「局域网直连」（监听地址默认 `0.0.0.0:17890`），也可切「中继连接」填中继地址（省略端口补 17900）、房间号与访问令牌；运行中展示手机要填的地址/房间、PID 与状态，可停止。
+- 宿主接入 `bot.Supervisor` 的 `RPCLinkInfo` / `RPCLinkStart` / `RPCLinkStop` / `RPCLinkClose`：用与桌面机器人相同的 `RuntimePath`/preset、`EffectiveWorkspace`、`baseEnv`（含模型/供应商、权限、插件停用与 MCP/技能路径）启动 `ada rpc -listen` 或 `--relay` 子进程；逐行读取输出更新 starting/running/error，停止时 Kill 并等 `Wait` 回收。配置持久化到 `<配置目录>/rpc-link.json`（0600），读写不写日志。LAN 非回环监听强制令牌、中继地址与房间先做归一/校验。
+- 安全与边界：子进程为独立 `ada rpc` agent，不把桌面 stdout RPC 连接暴露到网络，也不自动同步桌面窗口会话；关闭/退出桌面时连接结束且不自动重启。中继明文 TCP 的边界在界面与 docs/rpc-link.md 说明。
+- 测试：新增 `ada_chat/internal/bot/rpc_link_test.go`（校验规则、LAN/中继生命周期用测试二进制假 `ada rpc` 检查参数/环境变量/工作目录/配置、失败退出）与 `ada_chat/internal/ui/rpc_link_test.go`（插件装载、LAN→停止→中继 完整页面流程）；`ada_chat` 全量测试通过。文档见 `ada_chat/docs/rpc-link.md`。
+
 ### 新增：MCP 管理页支持配置 HTTP 请求头
 
 - `ada_go/plugins/tool/mcp-client/ui/McpCard.tsx`：新增 HTTP 服务器表单加入「HTTP 请求头（可选）」逐行键值编辑；已有 HTTP 服务器卡片新增「编辑请求头」，读回原 `headers`，支持增删行、完成应用与取消；顶部「保存」会连同尚未收起的请求头编辑一起落盘。测试连接 `host.mcp.test` 使用编辑后的 headers，可直接验证 `X-API-Key` 等鉴权是否生效。

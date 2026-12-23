@@ -1,0 +1,34 @@
+{
+  "id": "rpc-link",
+  "name": "RPC 连接",
+  "version": "0.1.0",
+  "kind": "ui",
+  "description": "为移动端开启桌面 RPC 连接：局域网监听或连接中继器",
+  "inject": {},
+  "caps": [
+    "ui"
+  ],
+  "trust": "builtin",
+  "ui": {
+    "apiVersion": 1,
+    "dir": ".",
+    "entry": "RpcLink",
+    "components": [
+      "RpcLink"
+    ],
+    "slots": [
+      {
+        "slot": "page.main",
+        "component": "RpcLink",
+        "order": 30,
+        "title": "RPC 连接"
+      }
+    ],
+    "capabilities": [
+      "host.rpclink.get",
+      "host.rpclink.start",
+      "host.rpclink.stop"
+    ],
+    "digest": "sha256:0a49ce1c5bd5b5e48e2cb5fffde2e433d19acfcf568213bce254a34ccf33501c"
+  }
+}

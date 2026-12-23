@@ -43,6 +43,7 @@ var pluginGlyphs = map[string]*mui.SVG{
 	"pty-console":      lucide.Terminal(),
 	"computer-use":     lucide.Monitor(),
 	"process-manager":  lucide.Cpu(),
+	"rpc-link":         lucide.Smartphone(),
 	"pet-buddy":        lucide.Cat(),
 }
 

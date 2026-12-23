@@ -109,6 +109,7 @@ func main() {
 			func(id string) error { return stopManagedProcess(supervisor, host, id) },
 		)
 		if supervisor != nil {
+			host.SetRPCLinkBackend(supervisor)
 			supervisor.SetTerminalHost(host)
 		}
 		ids, loadErrs := host.LoadRoots(roots...)

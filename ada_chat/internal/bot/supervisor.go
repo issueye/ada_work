@@ -59,6 +59,8 @@ type Supervisor struct {
 	// terminal 是桌面插件宿主里的共享 PTY 控制台；pty_console 的 agent 工具
 	// 经 host.invoke 的 terminal 扩展读写它，与右侧抽屉看到的是同一个会话。
 	terminal atomic.Pointer[plugins.Host]
+	// rpcLink 是桌面 RPC 连接子进程（供移动端监听或中继）的状态与生命周期。
+	rpcLink rpcLinkState
 }
 
 type instance struct {
@@ -347,20 +349,9 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 	if b == nil {
 		return errors.New("机器人不存在")
 	}
-	runtimePath := strings.TrimSpace(s.app.Prefs.RuntimePath)
-	if runtimePath == "" {
-		runtimePath = strings.TrimSpace(os.Getenv("ADA_BOT_RUNTIME"))
-	}
-	if runtimePath == "" {
-		return configErrorf("没有配置 Agent 路径，请在设置里选择 ada（或其他 RPC agent）")
-	}
-	if abs, err := filepath.Abs(runtimePath); err != nil {
-		return configErrorf("Agent 路径非法: %v", err)
-	} else {
-		runtimePath = abs
-	}
-	if info, err := os.Stat(runtimePath); err != nil || info.IsDir() {
-		return configErrorf("Agent 路径不存在或不是文件: %s", runtimePath)
+	runtimePath, err := s.runtimePath()
+	if err != nil {
+		return err
 	}
 	key := app.InstanceKey(b)
 	if manual {
@@ -2095,6 +2086,7 @@ func (s *Supervisor) Stop(id int) error {
 
 // Close stops every workspace process instance, 并取消所有待执行的重启。
 func (s *Supervisor) Close() error {
+	s.RPCLinkClose()
 	s.closing.Store(true)
 	s.mu.Lock()
 	runs := make([]*instance, 0, len(s.instances))

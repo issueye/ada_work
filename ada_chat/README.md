@@ -701,6 +701,11 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   的 PID/状态/工作区，可二次确认结束可管理进程；不扫描系统其它进程。
   详见 [docs/pty-console.md](docs/pty-console.md)，清单与组件在
   `ada_go/plugins/ui/pty-console/`。
+- **内置 RPC 连接插件**：`rpc-link`（`kind:"ui"`，`page.main`，能力
+  `host.rpclink.get` / `host.rpclink.start` / `host.rpclink.stop`）从插件托盘进入
+  「RPC 连接」整页：为当前会话机器人开启局域网 `ada rpc -listen` 入口，或让电脑端
+  `ada rpc --relay` 连接中继器；展示移动端要填的地址/房间，可停止并回收子进程。
+  详见 [docs/rpc-link.md](docs/rpc-link.md)，清单与组件在 `ada_go/plugins/ui/rpc-link/`。
 - **机器人右键菜单点位**：`bot.menu`。插件在 `ui.slots` 里写
   `{ "slot": "bot.menu", "component": "X", "title": "菜单文案" }`，宿主把 `title` 追加到
   机器人右键菜单；选中后发 `ctx.on('bot.menu', ({ bot, component }) => …)`。`component`
@@ -723,7 +728,8 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
    `host.mcp.test`、`host.bus.list`、`host.bus.publish`、
    `host.bus.subscribe`、`host.bus.unsubscribe`、`host.bus.poll`、`host.pty.open` /
    `.list` / `.snapshot` / `.read` / `.write` / `.resize` / `.close` / `.clear`
-   （旧 `host.terminal.*` 为兼容别名）、`host.processes.list` / `.stop`；
+   （旧 `host.terminal.*` 为兼容别名）、`host.processes.list` / `.stop`、
+   `host.rpclink.get` / `.start` / `.stop`；
   声明了未暴露的服务会拒绝装载。
 - **主题**：宿主下发 Lobe token，组件里用 `ctx.theme()` / `theme.fg` 读取。
 - **边界**：插件与桌面同进程、完全可信；签名只保证产物没被换，不是能力沙箱（见 `docs/plugins.md`）。

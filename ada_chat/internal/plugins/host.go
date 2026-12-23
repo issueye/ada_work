@@ -282,6 +282,10 @@ type Host struct {
 	// 按 hello.methods 动态暴露 host.computer.*。
 	computer *computerClient
 
+	// rpcLink 由桌面入口注入（bot.Supervisor 的真实实现），负责 -listen / -relay
+	// 子进程；测试可换成替身。插件只经 host.rpclink.* 访问，不直接起进程。
+	rpcLink RPCLinkBackend
+
 	// showMain/ setPetPanel 由桌面入口注入，供桌面宠物窗口的 host.window.* 服务
 	// 还原主窗口与切换面板尺寸；测试/嵌入不注入时服务返回明确错误。
 	showMain    func()
@@ -373,6 +377,9 @@ func (h *Host) Stop() {
 	}
 	if h.computer != nil {
 		h.computer.Close()
+	}
+	if h.rpcLink != nil {
+		h.rpcLink.RPCLinkClose()
 	}
 	_ = h.adat.Stop()
 }
@@ -1022,6 +1029,9 @@ func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "pty.methods", h.TerminalMethods)
 	_ = h.adat.ExposeHost("host", "processes.list", h.processesList)
 	_ = h.adat.ExposeHost("host", "processes.stop", h.processesStop)
+	_ = h.adat.ExposeHost("host", "rpclink.get", h.rpcLinkGet)
+	_ = h.adat.ExposeHost("host", "rpclink.start", h.rpcLinkStart)
+	_ = h.adat.ExposeHost("host", "rpclink.stop", h.rpcLinkStop)
 }
 
 // busPublish 是 host.bus.publish 的实现：UI 插件只能发布 topic/* 公共主题。
