@@ -56,7 +56,9 @@
   inject/cancel/close` 收到聚合键后，用 `App.SessionByID` 找到 `Session.RPCSessionID`，再调用
   该机器人子 agent 的 `session.load` 等——旧桌面会话的文件历史（JSONL）就通过它恢复。
   没有 `RPCSessionID` 的新会话在首次 prompt 时由子 agent `session.create` 创建并写回
-  `App.SetSessionRPCID`；prompt 完成后同步标题/更新时间（`App.NoteGatewayPrompt`）；
+  `App.SetSessionRPCID`；prompt 前调 `App.BeginGatewayTurn` 在桌面对应会话里追加 user 消息
+  与流式 assistant 占位，prompt 的每个子 agent update 经 `Supervisor.applyControlUpdateToApp`
+  回填桌面 Message（工具/思考/用量/注记），结束时 `BotTurnDone`/`BotTurnFailed`；
 - 子进程的 `control/update` 事件在 `SessionID` 上换成聚合键后发给当前手机；权限 / 提问的反向
   请求同样替换 `sessionId`，回答按原 request id 返回该机器人。子 agent 的原始 rpcSessionId
   到 App 数字会话聚合键有缓存映射（流式 update 不逐事件回 UI 线程），缓存未命中才
@@ -65,6 +67,9 @@
   `gateway.forwardGatewayUpdate(bind.BotID,u)`：手机打开一个正在桌面端生成的会话后，能继续
   收到 user/message、assistant/delta、工具、上下文注入与回顾事件，而不是停在 `session.load`
   时的历史快照。手机自己 prompt 的子 agent 路径跳过 user/message 回显，避免重复气泡；
+  手机自己发起的 prompt 也会经 `BeginGatewayTurn` + `applyControlUpdateToApp` 落到桌面
+  App.Session，桌面端可见同一轮的用户消息、流式回复与工具卡。若该会话此时正在桌面端生成，
+  手机端 prompt 会被拒绝并提示等本轮结束（`session.load` 查看不受影响）；
 - hello 带访问令牌校验与令牌一致的 `ServerCaps` 并集（公开给「能力」页）；该 hello 不向
   机器人声明桌面专属 host 扩展，避免它调用网关没有代理的反向能力。
 

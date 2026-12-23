@@ -329,6 +329,12 @@ func TestRPCLinkOneEgressListsBotsAndRoutesSessions(t *testing.T) {
 	if s := sup.app.SessionByID(1); s == nil || s.Title != "你好" {
 		t.Fatalf("移动端首条消息应同步桌面会话标题: %+v", s)
 	}
+	if s := sup.app.SessionByID(1); s == nil || len(s.Messages) != 2 ||
+		s.Messages[0].Role != app.RoleUser || s.Messages[0].Text != "你好" ||
+		s.Messages[1].Role != app.RoleAssistant || s.Messages[1].Text != "stream" ||
+		s.Messages[1].Streaming {
+		t.Fatalf("移动端 prompt 应同步成桌面 App 的 user/assistant 消息投影: %+v", s)
+	}
 	select {
 	case u := <-events:
 		if u.SessionID != created.ID || u.Kind != control.UpdateAssistantDelta {

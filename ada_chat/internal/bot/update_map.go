@@ -50,37 +50,43 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 	// 桌面端自己跑的 agent 更新也要镜像给当前手机连接（同一聚合会话键）。
 	// 手机端另起的子 agent 事件由 gateway 自己转发，不经这里，不会重复。
 	s.rpcLink.forwardGatewayUpdate(bind.BotID, u)
+	s.applyControlUpdateToApp(bind.BotID, bind.Turn, u)
+}
+
+// applyControlUpdateToApp 把一条 control.Update 落到桌面 App 的消息状态；桌面
+// Supervisor 的 rpcUpdate 与聚合网关子 agent 的 prompt 共用这一份映射。
+func (s *Supervisor) applyControlUpdateToApp(botID, turn int, u control.Update) {
 	switch u.Kind {
 	case control.UpdateAssistantDelta:
 		if text := deltaText(u.Data); text != "" {
-			s.app.BotDelta(bind.BotID, bind.Turn, text)
+			s.app.BotDelta(botID, turn, text)
 		}
 	case control.UpdateAssistantReasoning:
 		if text := deltaText(u.Data); text != "" {
-			s.app.BotReasoning(bind.BotID, bind.Turn, text)
+			s.app.BotReasoning(botID, turn, text)
 		}
 	case session.TypeAssistantMessage:
 		// 流式时 agent 侧已抑制整段消息;这里只处理没流式的完整回复。
 		if text := messageText(u.Data); text != "" {
-			s.app.BotDelta(bind.BotID, bind.Turn, text)
+			s.app.BotDelta(botID, turn, text)
 		}
 	case session.TypeToolCall:
 		if ev, ok := toolCallEvent(u.Data); ok {
-			s.app.BotTool(bind.BotID, bind.Turn, ev)
+			s.app.BotTool(botID, turn, ev)
 		}
 	case session.TypeToolResult:
 		if ev, ok := toolResultEvent(u.Data, false); ok {
-			s.app.BotTool(bind.BotID, bind.Turn, ev)
+			s.app.BotTool(botID, turn, ev)
 		}
 	case control.UpdateToolProgress:
 		if ev, ok := toolResultEvent(u.Data, true); ok {
-			s.app.BotTool(bind.BotID, bind.Turn, ev)
+			s.app.BotTool(botID, turn, ev)
 		}
 	case control.UpdateUsage:
 		var usage control.TurnUsage
 		if json.Unmarshal(u.Data, &usage) == nil &&
 			(usage.InputTokens != 0 || usage.OutputTokens != 0 || usage.CacheRead != 0) {
-			s.app.BotUsageLive(bind.BotID, bind.Turn, app.Usage{
+			s.app.BotUsageLive(botID, turn, app.Usage{
 				InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens,
 				CacheRead: usage.CacheRead, ContextUsed: usage.ContextUsed,
 				LastInputTokens: usage.LastInputTokens, LastCacheRead: usage.LastCacheRead,
@@ -90,7 +96,7 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 	case control.UpdateContext:
 		var in control.ContextInjected
 		if json.Unmarshal(u.Data, &in) == nil && strings.TrimSpace(in.Source) != "" {
-			s.app.NoteAgentContext(bind.BotID, bind.Turn, app.InjectedContext{
+			s.app.NoteAgentContext(botID, turn, app.InjectedContext{
 				Source: in.Source, Text: clipContextText(in.Text),
 			})
 		}
@@ -99,11 +105,11 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 		// 「记住几条」与「为什么没记」都要看得见。
 		var review app.ReviewInfo
 		if json.Unmarshal(u.Data, &review) == nil && strings.TrimSpace(review.Action) != "" {
-			s.app.NoteReview(bind.BotID, bind.Turn, review)
+			s.app.NoteReview(botID, turn, review)
 		}
 	case planseam.EventUpdated:
 		if todo, ok := planTodo(u.Data); ok {
-			s.app.BotTodo(bind.BotID, bind.Turn, todo)
+			s.app.BotTodo(botID, turn, todo)
 		}
 	}
 }

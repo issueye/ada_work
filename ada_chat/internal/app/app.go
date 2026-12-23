@@ -1942,21 +1942,33 @@ func (a *App) NewGatewaySession(botID int, title string) (*Session, error) {
 	return s, nil
 }
 
-// NoteGatewayPrompt 在移动端从聚合客户端发出的 prompt 成功后同步桌面会话的
-// 标题/预览/更新时间；正文仍由 agent 的 session-jsonl 保管，桌面 App 的
-// Message 投影不在这里硬造，避免两份消息状态打架。
-func (a *App) NoteGatewayPrompt(sessionID int, text string) {
+// BeginGatewayTurn 在移动端从聚合客户端发出 prompt 时，先往桌面 App.Session 里
+// 放好 user 消息与流式中的 assistant 占位（和桌面输入框发送的 Message 投影保持
+// 同一形状），返回本轮 turn id 供子 agent 的 update 回填。不调用桌面 Engine，
+// 真正发送仍由网关的子 agent 完成；这样桌面界面会即时看到并持续更新移动端的
+// 问题与回答，而不是只看到会话标题变化。
+func (a *App) BeginGatewayTurn(sessionID int, text string) int {
 	s := a.SessionByID(sessionID)
 	if s == nil {
-		return
+		return 0
 	}
 	text = strings.TrimSpace(text)
-	if text != "" && (len(s.Messages) == 0 || s.Title == "新对话") {
-		s.Title = Clip(text, 48)
-		s.Preview = Clip(text, 88)
+	if text == "" {
+		return 0
 	}
+	if len(s.Messages) == 0 {
+		s.Title = Clip(text, 48)
+	}
+	s.Preview = Clip(text, 88)
 	s.Updated = a.now()
+	s.Unread = 0
+	s.Messages = append(s.Messages,
+		&Message{ID: a.id(), Role: RoleUser, Text: text, At: a.now()},
+		&Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true},
+	)
 	a.persist()
+	// 最后一个 Message 是本轮等待子 agent update 的 assistant 占位。
+	return s.Messages[len(s.Messages)-1].ID
 }
 
 // OpenBotChat 打开这个机器人最近的一条对话；没有就新建一条，并确保它的进程在运行。

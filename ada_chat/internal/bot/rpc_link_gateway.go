@@ -77,6 +77,9 @@ type rpcLinkGateway struct {
 	// update 每份增量都要查，不能每份都去等 UI 线程读 App.Sessions。
 	keyMu       sync.Mutex
 	sessionKeys map[string]string
+	// sessionTurns 记录移动端 prompt 在桌面 App 里创建的那个 assistant turn id，
+	// 子 agent 的流式 update 用它回填桌面的 Message/Tool 投影。
+	sessionTurns map[string]int
 
 	failureMu sync.Mutex
 	failure   error
@@ -91,6 +94,7 @@ func newRPCLinkGateway(s *Supervisor, l *rpcLinkState, cfg plugins.RPCLinkConfig
 	return &rpcLinkGateway{
 		s: s, l: l, cfg: cfg, specs: specs, runtimePath: runtimePath, args: args,
 		ctx: ctx, cancel: cancel, done: make(chan struct{}), sessionKeys: map[string]string{},
+		sessionTurns: map[string]int{},
 	}
 }
 
@@ -508,11 +512,16 @@ func (g *rpcLinkGateway) forwardChildUpdate(botID int, u control.Update) {
 	if u.Kind == session.TypeUserMessage {
 		return
 	}
+	// 把同一条子 agent 更新也投影到桌面 App.Session，桌面端才能看到手机
+	// 发起的提问、流式回复与工具卡（BeginGatewayTurn 已建好 assistant 占位）。
+	if turn := g.sessionTurn(botID, u.SessionID); turn > 0 {
+		g.s.applyControlUpdateToApp(botID, turn, u)
+	}
 	g.forwardUpdate(botID, u)
 }
 
 // forwardGatewayUpdate 是桌面自身 Supervisor 的实时事件入口：同一会话的
-// 流式输出、工具卡、审批与回顾也进当前手机的聚合连接，而不只依赖 session.load
+// 流式输出、工具卡、上下文注入与回顾也进当前手机的聚合连接，而不只依赖 session.load
 // 打开时的快照。已停止或未启动网关时快速返回。
 func (l *rpcLinkState) forwardGatewayUpdate(botID int, u control.Update) {
 	l.mu.Lock()
@@ -521,6 +530,21 @@ func (l *rpcLinkState) forwardGatewayUpdate(botID int, u control.Update) {
 	if g != nil {
 		g.forwardUpdate(botID, u)
 	}
+}
+
+func (g *rpcLinkGateway) setSessionTurn(botID int, raw string, turn int) {
+	mapKey := rpcLinkRawSessionMapKey(botID, raw)
+	g.keyMu.Lock()
+	g.sessionTurns[mapKey] = turn
+	g.keyMu.Unlock()
+}
+
+func (g *rpcLinkGateway) sessionTurn(botID int, raw string) int {
+	mapKey := rpcLinkRawSessionMapKey(botID, raw)
+	g.keyMu.Lock()
+	turn := g.sessionTurns[mapKey]
+	g.keyMu.Unlock()
+	return turn
 }
 
 func rpcLinkRawSessionMapKey(botID int, raw string) string {
@@ -690,6 +714,7 @@ type rpcLinkDesktopSession struct {
 	Title        string
 	UpdatedAt    time.Time
 	RPCSessionID string
+	Running      bool
 }
 
 // desktopSessions 在 UI 线程读 App.Sessions。控制层的 session.list 只枚举
@@ -707,7 +732,8 @@ func (g *rpcLinkGateway) desktopSessions() ([]rpcLinkDesktopSession, error) {
 				continue
 			}
 			out = append(out, rpcLinkDesktopSession{
-				ID: s.ID, BotID: s.BotID, Title: s.Title, UpdatedAt: s.Updated, RPCSessionID: s.RPCSessionID,
+				ID: s.ID, BotID: s.BotID, Title: s.Title, UpdatedAt: s.Updated,
+				RPCSessionID: s.RPCSessionID, Running: s.Running(),
 			})
 		}
 	}) {
@@ -740,7 +766,8 @@ func (g *rpcLinkGateway) lookupDesktopSession(key string) (rpcLinkDesktopSession
 				continue
 			}
 			out = rpcLinkDesktopSession{
-				ID: s.ID, BotID: s.BotID, Title: s.Title, UpdatedAt: s.Updated, RPCSessionID: s.RPCSessionID,
+				ID: s.ID, BotID: s.BotID, Title: s.Title, UpdatedAt: s.Updated,
+				RPCSessionID: s.RPCSessionID, Running: s.Running(),
 			}
 			found = true
 			return
@@ -887,16 +914,30 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 	if err != nil {
 		return nil, err
 	}
+	if d.Running {
+		return nil, rpcLinkInvalid("这个会话正在桌面端生成，请等本轮结束后再从手机发送")
+	}
 	b := g.botByID(d.BotID)
 	rpcID, err := g.ensureChildSession(ctx, b, d)
 	if err != nil {
 		return nil, err
 	}
+	var turn int
+	if !g.s.app.OnUI(func() { turn = g.s.app.BeginGatewayTurn(d.ID, req.Text) }) {
+		return nil, fmt.Errorf("桌面界面线程繁忙，稍后重试")
+	}
+	if turn <= 0 {
+		return nil, rpcLinkInvalid("消息不能为空或会话不存在")
+	}
+	g.setSessionTurn(d.BotID, rpcID, turn)
 	rep, err := b.cli.Prompt(ctx, rpcID, req.Text, req.Images)
 	if err != nil {
+		_ = g.s.app.OnUI(func() {
+			g.s.app.BotTurnFailed(d.BotID, turn, "移动端请求失败: "+err.Error())
+		})
 		return nil, err
 	}
-	_ = g.s.app.OnUI(func() { g.s.app.NoteGatewayPrompt(d.ID, req.Text) })
+	_ = g.s.app.OnUI(func() { g.s.app.BotTurnDone(d.BotID, turn, rep.Text) })
 	return json.Marshal(rep)
 }
 

@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 修复：移动端发起的对话没有同步回桌面端
+
+- 根因：移动端 prompt 走聚合网关的子 agent，子 agent 的流式 update 只发给手机并写入它的 JSONL；桌面 `App.Session.Messages` 是另一份投影，只有桌面自己 Supervisor 的绑定更新才会回填，所以从手机发的新问题/新回复在桌面会话里看不到。
+- 新增 `App.BeginGatewayTurn`：手机在网关发 prompt 前先在桌面对应会话里追加 user 消息和流式 assistant 占位（与输入框发送同一 Message 投影，但不调用桌面 Engine）。网关保存子 agent 的 `rpcSessionId → turn id`，每个子 agent `control.Update` 经抽出的 `Supervisor.applyControlUpdateToApp` 回填桌面 `BotDelta/BotReasoning/BotTool/BotUsageLive/NoteAgentContext/NoteReview/BotTodo`，结束时 `BotTurnDone`（失败则 `BotTurnFailed`）。桌面侧本来已有的 `rpcUpdate` 与手机镜像也共用这份映射。
+- 同一会话在桌面端生成时拒绝移动端再发 prompt（`这个会话正在桌面端生成…`），但 `session.load` 仍可正常读取历史/查看；`App.NewGatewaySession` 新建的会话也不再只有标题，桌面侧会显示手机输入与实际回复。
+- 回归：`ada_chat/internal/bot/rpc_link_test.go` 断言手机 prompt 后桌面 App.Session 出现 user/assistant 两条消息、流式文本写入并结束 Streaming；原有桌面实时 update 镜像和手机端 live update 用例继续通过。`ada_chat`、`ada_mobile` 全量测试及 `go vet` 通过。
+
 ### 修复：移动端打开桌面会话后看不到桌面端继续生成的回复
 
 - 根因：`session.load` 只能拿到打开瞬间的历史快照；桌面端自己的 `Supervisor` 后续收到的 token 增量/工具/上下文等 update 事件只进了桌面 `App`，没有进入聚合网关（网关另起的子 agent 也不是桌面正在跑的那个进程），所以手机打开桌面正在生成的会话后停在旧快照。
@@ -17,7 +24,7 @@
 
 - 根因：`agent-control` 的 `session.list` 只枚举子进程内存里的会话表；聚合网关为每个机器人新起的 stdio `ada rpc` 还没加载桌面 `App.Sessions` 的持久化目录，所以手机只看到自己新建的一条会话（桌面已有会话全部缺失）。桌面会话真正挂在 `App.Sessions`，其 `RPCSessionID` 才指向 `.ada/sessions` 的 JSONL 历史。
 - 聚合网关改为在 `App.OnUI` 内读 `App.Sessions`（`desktopSessions`）：`session.list` 只返回所选机器人的桌面会话，`SessionInfo.ID = botId:App会话数字id`、`SessionInfo.BotID` 标归属，并按更新时间排序。`session.load` 经 `App.SessionByID` 取 `RPCSessionID` 后调子 agent `session.load` 恢复旧 JSONL 历史；无 `RPCSessionID` 的会话返回空历史壳，首次 prompt 时惰性建子会话并 `App.SetSessionRPCID` 写回。
-- `session.create` 改为 `App.NewGatewaySession`：把手机新建的会话写入桌面会话目录但不改变桌面 `ActiveID`；prompt 后用 `App.NoteGatewayPrompt` 同步标题/预览/更新时间。子 agent 原始 `rpcSessionId` 到聚合会话键的映射做了缓存，流式 update 与权限/提问反向请求的 `sessionId` 仍正确改写为聚合键，且不会每个增量都等 UI 线程。
+- `session.create` 改为 `App.NewGatewaySession`：把手机新建的会话写入桌面会话目录但不改变桌面 `ActiveID`；prompt 后用 `App.BeginGatewayTurn` + `BotDelta/BotTool` 等投影把标题、预览和消息同步到桌面（详见上方最新修复）。子 agent 原始 `rpcSessionId` 到聚合会话键的映射做了缓存，流式 update 与权限/提问反向请求的 `sessionId` 仍正确改写为聚合键，且不会每个增量都等 UI 线程。
 - 回归测试：`ada_chat/internal/bot/rpc_link_test.go` 预置两条 `App.Sessions`（不同机器人与 `RPCSessionID`），断言 `session.list` 返回桌面旧会话、`session.load` 按 `RPCSessionID` 取历史、新建会写进桌面目录且不改 `ActiveID`、首次 prompt 写回 `RPCSessionID` 且 update 的聚合键正确；`ada_chat`、`ada_mobile`、`ada_go` 全量测试及 `go vet` 通过。
 
 ### 修复：移动端同轮重复显示「已注入上下文 · 工具索引」
