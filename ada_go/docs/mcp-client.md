@@ -73,11 +73,15 @@ mcp__<server>__<tool>
 A哒 左下角用户区的「MCP 服务器」是一扇独立弹窗(不混在常规设置里)，
 由内置 UI 插件 `chat-mcp` **自己画**(`<Modal>` 在宿主的 `dialog.layer` 槽位上)：
 标题、列表、表单、关闭与 Esc 都由组件负责。它列出当前会话所属机器人的
-MCP server，支持新增/删除、启用/停用与逐条「测试」(连接一次并统计 `tools/list`)，
-宽度和高度各占宿主窗口的 70%，内容超出时内部滚动。保存到 `.ada/mcp.json` 后页面提示“重启机器人进程生效”；
-agent 侧 `mcp-client` 在重启时读同一文件，所以不需要手改 preset。
+  MCP server，支持新增/删除、启用/停用与逐条「测试」(连接一次并统计 `tools/list`)，
+  宽度和高度各占宿主窗口的 70%，内容超出时内部滚动。保存到 `.ada/mcp.json` 后页面提示“重启机器人进程生效”；
+  agent 侧 `mcp-client` 在重启时读同一文件，所以不需要手改 preset。
+  HTTP server 的 `headers` 也能在页面里编辑：新增 HTTP server 时可逐行填写 Header 名称与值，
+  已有 HTTP server 的「编辑请求头」会读回原值，可增删行并应用；空名称、非法 Header 名称、
+  大小写不敏感的重名与含换行的值会被拒绝（全空行忽略，空值允许）。值支持 `${VAR}` 引用环境变量。
+  stdio 的 `env` 仍需直接编辑同一份 JSON。
 
-弹窗的数据/写入通过 `host.mcp.get` / `host.mcp.save` 两个宿主服务提供；
+弹窗的数据/写入与连接测试通过 `host.mcp.get` / `host.mcp.save` / `host.mcp.test` 提供；
 页面本身不读文件、不执行 server。
 
 ## 3. 协议与工具映射

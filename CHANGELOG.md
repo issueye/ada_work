@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 新增：MCP 管理页支持配置 HTTP 请求头
+
+- `ada_go/plugins/tool/mcp-client/ui/McpCard.tsx`：新增 HTTP 服务器表单加入「HTTP 请求头（可选）」逐行键值编辑；已有 HTTP 服务器卡片新增「编辑请求头」，读回原 `headers`，支持增删行、完成应用与取消；顶部「保存」会连同尚未收起的请求头编辑一起落盘。测试连接 `host.mcp.test` 使用编辑后的 headers，可直接验证 `X-API-Key` 等鉴权是否生效。
+- 校验：忽略整行空白，允许空值请求头；拒绝空名称、非法 Header 名称、大小写不敏感的重名和含换行的值；新增表单里填了请求头但没有 HTTP URL 时提示先填 URL。值支持 `${VAR}` 引用环境变量（本地探测用宿主环境展开，agent 侧经 `ada:env.expand`）；stdio 的 `env` 仍需编辑同一份 JSON。`mcp-client` 版本升至 0.1.1，UI digest 同步。
+- 测试：新增 `ada_chat/internal/ui/mcp_headers_ui_test.go`，用要求 `X-API-Key` 的 httptest MCP server 验证：已有 header 读回并改值 → 「测试」通过鉴权 → 「保存」写回 `.ada/mcp.json`；新增 HTTP 服务器加 header → 「测试」→ 保存。原 MCP 管理页回归用例通过。
+
 ### 新增：A哒移动端 0.3.0——机器人与项目组抽屉
 
 - 页头左侧新增抽屉入口（对话 / 能力 / 我的三个 Tab 均可打开），左侧抽屉「机器人与项目组」按项目组展示本机保存的机器人：项目组行（文件夹图标 + 组名 + 成员数）下列出组内机器人，未分组机器人在「机器人」一节；机器人行显示端点、当前标记与编辑按钮。

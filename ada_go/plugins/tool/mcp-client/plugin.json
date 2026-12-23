@@ -1,7 +1,7 @@
 {
   "id": "mcp-client",
   "name": "mcp-client",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "kind": "ts",
   "entry": "plugin.ts",
   "inject": {
@@ -39,6 +39,7 @@
       "host.mcp.get",
       "host.mcp.save",
       "host.mcp.test"
-    ]
+    ],
+    "digest": "sha256:ff3b700a66de61a06a642af91290d8bfc6ce5e1d21d545d2f70e3b3c0fa71470"
   }
 }

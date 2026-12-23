@@ -19,9 +19,17 @@ export default {
       testName: '',
       testText: '',
       testOK: true,
+      newHeaders: [],
+      editHeader: '',
+      editHeaders: [],
+      editHeaderError: '',
+      headerSeq: 1,
     })
 
     function apply(info) {
+      state.editHeader = ''
+      state.editHeaders = []
+      state.editHeaderError = ''
       if (!info) {
         state.available = false
         state.pathText = ''
@@ -54,6 +62,93 @@ export default {
       s.enabled = !enabled(s)
       state.status = '未保存'
       state.testName = ''
+    }
+
+    function headerCount(s) {
+      return Object.keys(s.headers || {}).length
+    }
+
+    function headerNames(s) {
+      return Object.keys(s.headers || {}).join(', ')
+    }
+
+    function newHeaderRow() {
+      const row = { id: state.headerSeq, key: '', value: '' }
+      state.headerSeq++
+      return row
+    }
+
+    // headersFromRows 汇总键值行；全空行忽略，空值允许（HTTP 允许空值请求头）。
+    function headersFromRows(rows) {
+      const headers = Object.create(null)
+      const seen = Object.create(null)
+      for (const row of rows) {
+        const key = String(row.key || '').trim()
+        const value = String(row.value || '').trim()
+        if (key === '' && value === '') continue
+        if (key === '') return { error: '请求头名称不能为空', headers: null }
+        if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(key)) {
+          return { error: '请求头名称不合法: ' + key, headers: null }
+        }
+        if (/[\r\n]/.test(value)) return { error: '请求头值不能包含换行: ' + key, headers: null }
+        const lower = key.toLowerCase()
+        if (seen[lower]) return { error: '请求头名称重复: ' + key, headers: null }
+        seen[lower] = true
+        headers[key] = value
+      }
+      return { error: '', headers: headers }
+    }
+
+    function addNewHeader() {
+      state.newHeaders = state.newHeaders.concat([newHeaderRow()])
+    }
+
+    function removeNewHeader(id) {
+      state.newHeaders = state.newHeaders.filter((h) => h.id !== id)
+    }
+
+    function toggleHeaders(s) {
+      if (state.editHeader === s.name) {
+        state.editHeader = ''
+        state.editHeaders = []
+        state.editHeaderError = ''
+        return
+      }
+      state.editHeader = s.name
+      state.editHeaderError = ''
+      state.editHeaders = Object.keys(s.headers || {}).map((key) => {
+        const row = newHeaderRow()
+        row.key = key
+        row.value = String((s.headers || {})[key] ?? '')
+        return row
+      })
+    }
+
+    function addEditHeader() {
+      state.editHeaders = state.editHeaders.concat([newHeaderRow()])
+    }
+
+    function removeEditHeader(id) {
+      state.editHeaders = state.editHeaders.filter((h) => h.id !== id)
+    }
+
+    function cancelHeaders() {
+      state.editHeader = ''
+      state.editHeaders = []
+      state.editHeaderError = ''
+    }
+
+    function applyHeaders(s) {
+      const result = headersFromRows(state.editHeaders)
+      if (result.error !== '') {
+        state.editHeaderError = result.error
+        return
+      }
+      s.headers = result.headers
+      state.editHeader = ''
+      state.editHeaders = []
+      state.editHeaderError = ''
+      state.status = '请求头已更新，点击保存后生效'
     }
 
     function testColor() {
@@ -94,6 +189,15 @@ export default {
           return
         }
       }
+      const headerResult = headersFromRows(state.newHeaders)
+      if (headerResult.error !== '') {
+        state.status = headerResult.error
+        return
+      }
+      if (Object.keys(headerResult.headers).length > 0 && state.newURL.trim() === '') {
+        state.status = '请求头只用于 HTTP 服务器，请填 HTTP URL'
+        return
+      }
       const args = state.newArgs.trim() === '' ? [] : state.newArgs.trim().split(/\s+/)
       state.servers.push({
         name: name,
@@ -101,7 +205,7 @@ export default {
         args: args,
         env: {},
         url: state.newURL.trim(),
-        headers: {},
+        headers: headerResult.headers,
         timeoutMs: 0,
         enabled: true,
       })
@@ -109,16 +213,37 @@ export default {
       state.newCommand = ''
       state.newArgs = ''
       state.newURL = ''
+      state.newHeaders = []
       state.status = '未保存'
     }
 
     function remove(name) {
       state.servers = state.servers.filter((s) => s.name !== name)
       if (state.testName === name) state.testName = ''
+      if (state.editHeader === name) {
+        state.editHeader = ''
+        state.editHeaders = []
+        state.editHeaderError = ''
+      }
       state.status = '未保存'
     }
 
     function save() {
+      if (state.editHeader !== '') {
+        const editing = state.servers.find((s) => s.name === state.editHeader)
+        if (editing) {
+          const result = headersFromRows(state.editHeaders)
+          if (result.error !== '') {
+            state.editHeaderError = result.error
+            state.status = result.error
+            return
+          }
+          editing.headers = result.headers
+          state.editHeader = ''
+          state.editHeaders = []
+          state.editHeaderError = ''
+        }
+      }
       try {
         apply(ctx.api.call('host', 'mcp.save', state.servers))
         state.status = ''
@@ -143,7 +268,11 @@ export default {
       state.testName = ''
       reload()
     })
-    return { state, theme, refresh, add, remove, save, transport, enabled, toggle, probe, testColor }
+    return {
+      state, theme, refresh, add, remove, save, transport, enabled, toggle, probe, testColor,
+      headerCount, headerNames, addNewHeader, removeNewHeader,
+      toggleHeaders, addEditHeader, removeEditHeader, cancelHeaders, applyHeaders,
+    }
   },
 }
 
@@ -164,22 +293,46 @@ export const template = (
         <Column a-if={state.available} gap="12">
           <Text a-if={state.servers.length === 0} font-size="12" a-bind:color={theme.tertiary}>还没有配置 MCP 服务器。</Text>
           <Column a-if={state.servers.length > 0} gap="8">
-            <Row a-for="s in state.servers" a-key={s.name} gap="8" align="center" padding="10,12" radius="12" border="1"
+            <Column a-for="s in state.servers" a-key={s.name} gap="8" padding="10,12" radius="12" border="1"
                  a-bind:border-color={theme.border} a-bind:background={theme.elevated}
                  transition="150" transition-ease="out" enter exit>
-              <Column gap="2" grow basis="0" min-width="0">
+              <Row gap="8" align="center">
+                <Column gap="2" grow basis="0" min-width="0">
+                  <Row gap="6" align="center">
+                    <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>{s.name}</Text>
+                    <Text a-if={!enabled(s)} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>已停用</Text>
+                  </Row>
+                  <Text font-size="12" single-line a-bind:color={theme.tertiary}>{transport(s)}</Text>
+                  <Text a-if={headerCount(s) > 0} font-size="12" single-line a-bind:color={theme.tertiary}>请求头 {headerCount(s)} 项：{headerNames(s)}</Text>
+                  <Text a-if={state.testName === s.name} font-size="12" a-bind:color={testColor()}>{state.testText}</Text>
+                </Column>
+                <Button a-on:click={probe(s)}>测试</Button>
+                <Button a-if={!!s.url} a-on:click={toggleHeaders(s)}>编辑请求头</Button>
+                <Button a-if={enabled(s)} a-on:click={toggle(s)}>停用</Button>
+                <Button a-if={!enabled(s)} a-on:click={toggle(s)}>启用</Button>
+                <Button a-on:click={remove(s.name)}>删除</Button>
+              </Row>
+              <Column a-if={state.editHeader === s.name} gap="6" padding="10" radius="8"
+                      a-bind:background={theme.bg}>
+                <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>HTTP 请求头</Text>
+                <Text font-size="12" a-bind:color={theme.tertiary}>值可写 $&#123;MCP_TOKEN&#125; 引用环境变量；保存后需重启机器人进程。</Text>
+                <Column a-if={state.editHeaders.length > 0} gap="6">
+                  <Row a-for="h in state.editHeaders" a-key={h.id} gap="6" align="center">
+                    <TextInput a-model={h.key} placeholder="请求头名称，如 X-API-Key" grow />
+                    <TextInput a-model={h.value} placeholder="请求头值，可用 ${VAR}" grow />
+                    <Button a-on:click={removeEditHeader(h.id)}>移除</Button>
+                  </Row>
+                </Column>
+                <Text a-if={state.editHeaders.length === 0} font-size="12" a-bind:color={theme.tertiary}>还没有请求头，点「新增一行」填写名称与值。</Text>
+                <Text a-if={state.editHeaderError !== ''} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>{state.editHeaderError}</Text>
                 <Row gap="6" align="center">
-                  <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>{s.name}</Text>
-                  <Text a-if={!enabled(s)} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>已停用</Text>
+                  <Button a-on:click={addEditHeader}>新增一行</Button>
+                  <Spacer />
+                  <Button a-on:click={cancelHeaders}>取消</Button>
+                  <PrimaryButton a-on:click={applyHeaders(s)}>完成</PrimaryButton>
                 </Row>
-                <Text font-size="12" single-line a-bind:color={theme.tertiary}>{transport(s)}</Text>
-                <Text a-if={state.testName === s.name} font-size="12" a-bind:color={testColor()}>{state.testText}</Text>
               </Column>
-              <Button a-on:click={probe(s)}>测试</Button>
-              <Button a-if={enabled(s)} a-on:click={toggle(s)}>停用</Button>
-              <Button a-if={!enabled(s)} a-on:click={toggle(s)}>启用</Button>
-              <Button a-on:click={remove(s.name)}>删除</Button>
-            </Row>
+            </Column>
           </Column>
           <Divider a-bind:color={theme.border} />
           <Column gap="8">
@@ -193,6 +346,18 @@ export const template = (
               <TextInput a-model={state.newURL} placeholder="HTTP URL" grow />
               <Button a-on:click={add}>添加</Button>
             </Row>
+            <Row gap="6" align="center">
+              <Text font-size="12" a-bind:color={theme.tertiary}>HTTP 请求头（可选）</Text>
+              <Spacer />
+              <Button a-on:click={addNewHeader}>添加请求头</Button>
+            </Row>
+            <Column a-if={state.newHeaders.length > 0} gap="6">
+              <Row a-for="h in state.newHeaders" a-key={h.id} gap="6" align="center">
+                <TextInput a-model={h.key} placeholder="请求头名称，如 X-API-Key" grow />
+                <TextInput a-model={h.value} placeholder="请求头值，可用 ${VAR}" grow />
+                <Button a-on:click={removeNewHeader(h.id)}>移除</Button>
+              </Row>
+            </Column>
           </Column>
         </Column>
       </Column>
