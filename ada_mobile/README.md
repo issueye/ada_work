@@ -9,6 +9,7 @@
 
 - 需求报告：[`docs/feature-research.md`](docs/feature-research.md)（现状诊断、竞品调研、FR-01 ~ FR-14 验收口径）
 - UI 设计稿：[`docs/ui-design.html`](docs/ui-design.html)（浏览器直接打开：设计 tokens、页面流、7 个界面高保真稿）
+- UI 评审：[`docs/ui-review-2026-12-23.md`](docs/ui-review-2026-12-23.md)（触控目标、Tab 与抽屉选中语义、按压反馈等评审与整改）
 
 | 对话首页 | 富助手消息（思考 / 计划 / 工具 / 图片） | 权限与提问 |
 | --- | --- | --- |

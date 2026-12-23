@@ -102,7 +102,7 @@ func (a *app) meScreen() {
 							Style(s.FontSize(10.5), s.LineHeight(1.55), s.TextColor(s.Palette.TextMuted))
 					}, s.Padding(10), s.Width(s.Fill))
 					ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
-						kit.Button("复制说明", kit.ButtonOptions{Variant: kit.Secondary, Size: kit.Small, Override: kit.Override{
+						kit.Button("复制说明", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
 							Leading: iconLeading(lucide.Copy),
 						}}).OnClick(a.copyStartCommand)
 						ui.Text(func() string {

@@ -86,29 +86,33 @@ func (a *app) tabBar() {
 	ui.Row().Style(s.Width(s.Fill), s.Background(s.Palette.Surface), s.Gap(4), s.Align(s.Center), s.Padding(4, 18, 8, 18), s.Shrink(0)).Children(func() {
 		for i := range tabs {
 			i := i
-			active := func() bool { return a.screen.Get() == i }
-			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Gap(3), s.Padding(6, 0, 2, 0),
-				s.Radius(12), s.Cursor(s.CursorPointer)).
-				Style(s.Dynamic(func() s.Attr {
-					t := kit.CurrentTokens()()
-					if active() {
-						return s.TextColor(t.Accent)
-					}
-					return s.TextColor(t.TextMuted)
-				})).
-				Role(ui.RoleButton).Label(tabs[i].label).
-				OnClick(func() { a.screen.Set(i) }).Children(func() {
-				ui.Box().Style(s.Padding(4, 12), s.Radius(999)).Style(s.Dynamic(func() s.Attr {
-					t := kit.CurrentTokens()()
-					if active() {
-						return s.Background(t.AccentSubtle)
-					}
-					return s.Background(s.Transparent)
-				})).Children(func() {
-					ui.Icon(func() *ui.SVG { return tabs[i].icon() }).Style(s.Size(18))
+			drawTab := func(selected bool) {
+				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Gap(3), s.Padding(6, 0, 2, 0),
+					s.Radius(12), s.Cursor(s.CursorPointer)).
+					Style(s.Dynamic(func() s.Attr {
+						t := kit.CurrentTokens()()
+						if selected {
+							return s.TextColor(t.Accent)
+						}
+						return s.TextColor(t.TextMuted)
+					})).
+					Role(ui.RoleTab).Label(tabs[i].label).AccessSelected(selected).
+					OnClick(func() { a.screen.Set(i) }).Children(func() {
+					ui.Box().Style(s.Padding(4, 12), s.Radius(999)).Style(s.Dynamic(func() s.Attr {
+						t := kit.CurrentTokens()()
+						if selected {
+							return s.Background(t.AccentSubtle)
+						}
+						return s.Background(s.Transparent)
+					})).Children(func() {
+						ui.Icon(func() *ui.SVG { return tabs[i].icon() }).Style(s.Size(18))
+					})
+					ui.Text(tabs[i].label).Style(s.FontSize(11), s.FontWeight(s.Semibold))
 				})
-				ui.Text(tabs[i].label).Style(s.FontSize(11), s.FontWeight(s.Semibold))
-			})
+			}
+			// AccessSelected 不是动态样式闭包：切换 Tab 后要让选中态分支真正重建，
+			// 否则无障碍树会一直把首个「对话」报成 Selected。
+			ui.Show(func() bool { return a.screen.Get() == i }, func() { drawTab(true) }, func() { drawTab(false) })
 		}
 	})
 }
@@ -116,7 +120,9 @@ func (a *app) tabBar() {
 // previewDialog 是全屏图片预览（工具读取的图片点击后打开）。
 func (a *app) previewDialog() {
 	ui.Show(func() bool { return a.previewOpen.Get() }, func() {
-		kit.Dialog(a.previewOpen, kit.ModalOptions{Title: "图片预览", CloseLabel: "关闭"}, func() {
+		kit.Dialog(a.previewOpen, kit.ModalOptions{
+			Title: "图片预览", CloseLabel: "关闭", Close: kit.Override{Style: []s.Attr{s.Width(44), s.Height(44)}},
+		}, func() {
 			bmp := a.preview.Get()
 			if bmp == nil {
 				return
@@ -128,28 +134,29 @@ func (a *app) previewDialog() {
 	})
 }
 
-// iconButton 是 36×36 的圆角图标按钮（首页设置入口等）。
+// iconButton 是 44×44 的圆角图标按钮（首页设置入口等），满足移动端最小触控目标。
 func iconButton(label string, icon func() *ui.SVG, onClick func()) ui.Element {
-	return ui.Box().Style(s.Size(36, 36), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	return ui.Box().Style(s.Size(44, 44), s.Radius(13), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(s.Palette.Surface), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(s.Palette.SurfaceHover))).
+		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 		Role(ui.RoleButton).Label(label).OnClick(onClick).Children(func() {
-		ui.Icon(icon()).Style(s.Size(17), s.TextColor(s.Palette.TextMuted))
+		ui.Icon(icon()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
 // chipButton 是消息下方的轻量胶囊按钮（复制 / 重试）。
 func chipButton(label string, text func() string, onClick func()) ui.Element {
-	return ui.Box().Style(s.Padding(4, 9), s.Radius(9), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	return ui.Box().Style(s.MinHeight(44), s.Padding(0, 12), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Align(s.Center), s.Justify(s.Center),
 		s.Background(s.Palette.Surface), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(s.Palette.SurfaceHover))).
+		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 		Role(ui.RoleButton).Label(label).OnClick(onClick).Children(func() {
-		ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+		ui.Text(text).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
 func (a *app) backButton(onClick func()) {
-	kit.Button("返回", kit.ButtonOptions{Variant: kit.Ghost, Size: kit.Small, Override: kit.Override{
+	kit.Button("返回", kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
 		Leading: iconLeading(lucide.ArrowLeft),
 	}}).OnClick(onClick)
 }

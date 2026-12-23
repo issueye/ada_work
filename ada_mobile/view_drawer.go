@@ -17,6 +17,7 @@ func (a *app) botDrawer() {
 		Description: "点客户端即可切换连接；项目组用于归类展示本机保存的客户端。",
 		Side:        kit.DrawerLeft,
 		CloseLabel:  "收起抽屉",
+		Close:       kit.Override{Style: []s.Attr{s.Width(44), s.Height(44)}},
 	}, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			kit.Button("添加客户端", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
@@ -75,8 +76,8 @@ func (a *app) drawerBotRow(id string) {
 			}
 			return s.BorderColor(s.Palette.Border)
 		})).Children(func() {
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).
-			Role(ui.RoleButton).
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+			Role(ui.RoleButton).Selected(active()).
 			Label(func() string { return "切换到客户端 " + a.botNameByID(id, "客户端") }).
 			OnClick(func() { a.switchBot(id) }).Children(func() {
 			ui.Box().Style(s.Size(32, 32), s.Radius(10), s.Background(accentSubtle),
@@ -99,8 +100,9 @@ func (a *app) drawerBotRow(id string) {
 				}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
 			})
 		})
-		ui.Box().Style(s.Size(30, 30), s.Radius(9), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center),
-			s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		ui.Box().Style(s.Size(44, 44), s.Radius(12), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center),
+			s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.Pressed(s.Background(s.Palette.SurfacePressed))).
 			Role(ui.RoleButton).
 			Label(func() string { return "编辑客户端 " + a.botNameByID(id, "客户端") }).
 			OnClick(func() { a.openBotEditor(id, "") }).Children(func() {
@@ -115,6 +117,7 @@ func (a *app) botEditorDialog() {
 		Title:       "客户端设置",
 		Description: "客户端保存为一条 ada agent 连接配置；所属项目组只用于本机归类。",
 		CloseLabel:  "关闭客户端设置",
+		Close:       kit.Override{Style: []s.Attr{s.Width(44), s.Height(44)}},
 		Footer: func() {
 			kit.Button("取消", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
 				Style: []s.Attr{s.Grow(1)},

@@ -88,7 +88,8 @@ func (a *app) statusCard() {
 func (a *app) pendingCard() {
 	ui.Show(func() bool { return a.pendingCount() > 0 }, func() {
 		row := ui.Row().Style(s.Width(s.Fill), s.Padding(12), s.Gap(10), s.Align(s.Center), s.Radius(14),
-			s.BorderWidth(1), s.Background(warningSoftBg), s.BorderColor(warningSoftBorder), s.Cursor(s.CursorPointer)).
+			s.BorderWidth(1), s.Background(warningSoftBg), s.BorderColor(warningSoftBorder), s.Cursor(s.CursorPointer),
+			s.Pressed(s.Background(s.Palette.SurfaceHover))).
 			Role(ui.RoleButton).Label("处理待确认事项").OnClick(a.openPending)
 		row.Children(func() {
 			ui.Icon(lucide.ShieldCheck()).Style(s.Size(18), s.TextColor(s.Palette.Warning), s.Shrink(0))
@@ -168,13 +169,13 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 								n++
 							}
 						}
-						return strconv.Itoa(n)
+						return strconv.Itoa(n) + " 个会话"
 					}, kit.BadgeOptions{Tone: kit.BadgeNeutral, Size: kit.Small, Pill: true})
 				})
 				ui.Text(sub).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
 			})
 			kit.Button("新建对话", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
-				Style:   []s.Attr{s.MinHeight(34), s.Padding(0, 10), s.Radius(10), s.Shrink(0)},
+				Style:   []s.Attr{s.MinHeight(44), s.Padding(0, 12), s.Radius(12), s.Shrink(0)},
 				Leading: iconLeading(lucide.Plus),
 			}}).Label("和 " + title + " 新建对话").OnClick(func() { a.newSession(b.ID) })
 		})
@@ -210,7 +211,8 @@ func (a *app) sessionRow(item control.SessionInfo) {
 	when := formatWhen(sessionWhen(item))
 	active := func() bool { return a.activeSession.Get() == item.ID }
 	row := ui.Row().Style(s.Width(s.Fill), s.Padding(11, 12), s.Gap(11), s.Align(s.Center),
-		s.BorderWidth(1), s.Radius(15), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		s.BorderWidth(1), s.Radius(15), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed))).
 		Style(s.Dynamic(func() s.Attr {
 			if active() {
 				return s.Of(s.Background(accentSubtle), s.BorderColor(accentSoftBorder))

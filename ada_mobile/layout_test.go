@@ -28,7 +28,7 @@ func TestMobileBottomTabsPinnedWhileScrolling(t *testing.T) {
 
 	before := map[string]ui.Rect{}
 	for _, name := range []string{"对话", "能力", "我的"} {
-		info, ok := tt.AccessByRole(ui.RoleButton, name)
+		info, ok := tt.AccessByRole(ui.RoleTab, name)
 		if !ok {
 			t.Fatalf("底部导航缺少按钮 %q", name)
 		}
@@ -50,7 +50,7 @@ func TestMobileBottomTabsPinnedWhileScrolling(t *testing.T) {
 		t.Fatalf("页面内容应已向上滚动: before=%+v after=%+v", saveBefore.Bounds, saveAfter.Bounds)
 	}
 	for _, name := range []string{"对话", "能力", "我的"} {
-		info, ok := tt.AccessByRole(ui.RoleButton, name)
+		info, ok := tt.AccessByRole(ui.RoleTab, name)
 		if !ok {
 			t.Fatalf("滚动后底部导航按钮 %q 消失", name)
 		}

@@ -211,7 +211,7 @@ func (a *app) askCard(p *askPrompt) {
 
 func (a *app) askOptionRow(q *askQuestionView, o askOptionView) {
 	tokens := kit.CurrentTokens()
-	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(10),
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(10),
 		s.BorderWidth(1), s.Cursor(s.CursorPointer)).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
@@ -333,7 +333,7 @@ func (a *app) reasoningBlock(m *chatMessage, b *chatBlock) {
 	ui.Show(func() bool { return strings.TrimSpace(b.text.Get()) != "" }, func() {
 		ui.Column().Style(s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 			s.Radius(12), s.Overflow(s.Clip), s.Background(thinkingBg)).Children(func() {
-			head := ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(7), s.Align(s.Center),
+			head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 10), s.Gap(7), s.Align(s.Center),
 				s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label("展开思考过程").
 				OnClick(func() { b.open.Set(!b.open.Get()) })
 			head.Children(func() {
@@ -372,7 +372,7 @@ func (a *app) planBlock(m *chatMessage) {
 	ui.Show(func() bool { return m.planShown.Get() }, func() {
 		ui.Column().Style(s.Width(s.Fill), s.BorderWidth(1), s.Radius(14),
 			s.Background(accentSubtle), s.BorderColor(accentSoftBorder)).Children(func() {
-			head := ui.Row().Style(s.Width(s.Fill), s.Padding(9, 11), s.Gap(7), s.Align(s.Center),
+			head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(9, 11), s.Gap(7), s.Align(s.Center),
 				s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label("展开任务计划").
 				OnClick(func() { m.planOpen.Set(!m.planOpen.Get()) })
 			head.Children(func() {
@@ -451,7 +451,7 @@ func (a *app) toolCard(m *chatMessage, t *toolCallView) {
 	open := func() bool { return m.toolsOpen.Get() == t.id }
 	ui.Column().Style(s.Width(s.Fill), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(13),
 		s.Overflow(s.Clip), s.Background(s.Palette.Surface)).Children(func() {
-		head := ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center),
+		head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 10), s.Gap(8), s.Align(s.Center),
 			s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label("工具 " + t.name).
 			OnClick(func() {
 				if open() {
@@ -591,7 +591,8 @@ func (a *app) composer(st *chatState) {
 			ui.Row().Style(s.Gap(6), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 				for _, text := range chips {
 					text := text
-					ui.Box().Style(s.Padding(5, 10), s.Radius(999), s.Background(accentSubtle), s.Cursor(s.CursorPointer)).
+					ui.Box().Style(s.MinHeight(44), s.Padding(0, 12), s.Radius(999), s.Background(accentSubtle),
+						s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
 						Role(ui.RoleButton).Label("快捷指令 " + text).OnClick(func() { st.draft.Set(text) }).Children(func() {
 						ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 					})
@@ -608,7 +609,7 @@ func (a *app) composer(st *chatState) {
 			ta := ui.TextAreaBase(st.draft).Lines(1, 4)
 			ta.Label("消息输入")
 			ta.Placeholder("给 A哒 发消息…")
-			ta.BaseStyle(s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(40), s.Padding(9, 6, 9, 10), s.Radius(20),
+			ta.BaseStyle(s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Padding(9, 6, 9, 10), s.Radius(20),
 				s.BorderWidth(0), s.FontSize(14), s.Overflow(s.Clip), s.Cursor(s.CursorText)))
 			ta.Style(s.Dynamic(func() s.Attr {
 				t := kit.CurrentTokens()()
@@ -618,13 +619,13 @@ func (a *app) composer(st *chatState) {
 			ta.OnSubmit(a.send)
 			ui.Show(func() bool { return st.streaming.Get() }, func() {
 				kit.Button("停止", kit.ButtonOptions{Variant: kit.Danger, Override: kit.Override{
-					Style: []s.Attr{s.Width(40), s.Height(40), s.MinHeight(40), s.Padding(0), s.Radius(20)},
+					Style: []s.Attr{s.Width(44), s.Height(44), s.MinHeight(44), s.Padding(0), s.Radius(22)},
 					// 生成中停止键也同样只显示图标；可访问名称保留「停止」。
 					Content: kit.Slot{Render: func() ui.Element { return ui.Icon(lucide.Square()).Style(s.Size(17)) }},
 				}}).OnClick(func() { a.cancelTurn(st) })
 			}, func() {
 				kit.Button("发送", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
-					Style: primaryStyle(s.Width(40), s.Height(40), s.MinHeight(40), s.Padding(0), s.Radius(20)),
+					Style: primaryStyle(s.Width(44), s.Height(44), s.MinHeight(44), s.Padding(0), s.Radius(22)),
 					// 发送只显示图标；按钮的可访问名称仍是「发送」，点击与读屏语义不变。
 					Content: kit.Slot{Render: func() ui.Element { return ui.Icon(lucide.Send()).Style(s.Size(18)) }},
 				}}).Disabled(func() bool {

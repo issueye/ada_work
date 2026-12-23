@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 移动端 UI 评审：触控目标、Tab 选中语义与按压反馈
+
+- 评审报告：[`ada_mobile/docs/ui-review-2026-12-23.md`](ada_mobile/docs/ui-review-2026-12-23.md)。用 `tt.AccessAll()` 核对 390×844 下 44×44 最小触控区与 Selected 语义，覆盖首页、富消息、权限/提问、能力、我的、客户端抽屉。
+- 自绘按钮/行：`iconButton` 36→44；返回恢复 Medium(44)；新建对话 34→44；复制/重试、快捷指令、思考/计划/工具卡头、输入区、发送/停止、提问选项、抽屉关闭/切换/编辑全部到 ≥44；发送和停止仍为纯图标，停止 44 圆钮旋停。图标写入、复制、会话行、待处理卡、抽屉编辑补 `s.Pressed(SurfacePressed)` 触屏按下反馈。
+- 无障碍：底部三个 Tab 用 `RoleTab` + `AccessSelected`，按选中/未选中分支重建（原静态 builder 读 `active()` 会让选中停在首个 Tab）；当前客户端行 `Selected(active())`。机器人 badge 由裸数字改为「N 个会话」；抽屉关闭/编辑扩大到 44。UIArc 自带的 36–42 高紧凑控件属库级密度，保留并在报告列为后续。
+- 回归：新增 `ada_mobile/ui_review_test.go`（`TestMobileUIReviewTouchTargetsAndSelection`）覆盖 44 命中区与 Tab Selected 只跟当前页；`layout_test.go` 按 RoleTab 查询；`ada_mobile/docs` 截图已刷新；全量 `go test ./...`、`go vet ./...` 通过。
+
 ### 修复：工具图片回到对应卡片；移动端思考过程按步骤分块显示
 
 - 桌面端 `image_read` / `computer_screenshot` 等工具带回的图片此前在整条助手消息末尾用 `toolImageStrip` 汇总展示，和真正读图的工具卡脱节。现在图片放进该工具卡自己的展开面板里（结果滚动区之后，避免被长参数/结果挤出内部滚动视口）；不再从 `App.Message.Tools` 合并到消息末尾。`tool_image_test.go` 改为先展开 `image_read` 卡再检查缩略图/预览，折叠过程时不应再看到外露图片，过程展开后重新点开 `image_read` 图仍在卡内。
