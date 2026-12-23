@@ -312,6 +312,7 @@ func TestMobileConnectBrowseAndSend(t *testing.T) {
 	focusField(t, tt, "消息输入")
 	tt.Type("你好 A哒")
 	tt.Frame()
+	shotUI(t, tt, "mobile-chat-typing.png")
 	if err := tt.Click("发送"); err != nil {
 		t.Fatalf("发送失败: %v", err)
 	}
@@ -538,6 +539,7 @@ func TestMobileStopGeneration(t *testing.T) {
 	}
 	waitTextUI(t, tt, "部分输出")
 	waitTextUI(t, tt, "停止")
+	shotUI(t, tt, "mobile-chat-stop.png")
 	if err := tt.Click("停止"); err != nil {
 		t.Fatalf("点击停止失败: %v", err)
 	}

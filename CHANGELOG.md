@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 优化：移动端输入框内嵌发送按钮，底部三 Tab 固定
+
+- `ada_mobile/view_chat.go`：聊天输入区改为一个圆角外框，`TextArea` 去边框并 `Grow`，发送 / 停止按钮放进外框内右侧（`Align(End)`，多行输入时贴右下角）；令牌/禁用/生成中 `session.cancel` 状态与无障碍名称「发送」「停止」「消息输入」保持。按钮高度调为 40，输入框 1–4 行自适应不变。
+- `ada_mobile/view.go`：新增 `screenStyle`（`Grow(1)` + `MinHeight(0)`），三个 Tab 页的根节点从固定 `Height(Fill)` 改为占「头部 / 滚动内容 / 底栏」的中间剩余高度；分隔线与底部 Tab 的 Row 加 `Shrink(0)`，`scrollStyle` 也补 `MinHeight(0)`。长内容（如「我的」页滚到底）不再把底部三个按钮顶出窗口，底栏固定且仍能切页。
+- 测试与截图：新增 `ada_mobile/layout_test.go` 验证长页面滚动后「对话 / 能力 / 我的」仍在原底部位置（并断言内容确实滚动）；`app_test.go` 增加 `mobile-chat-typing.png`、`mobile-chat-stop.png` 截图。`ada_mobile` 的 `go test ./...`、`go vet ./...` 通过，`docs/` 界面截图已刷新。
+
 ### 新增：桌面端「RPC 连接」插件——局域网监听或连接中继供移动端接入
 
 - 新增内置 UI 插件 `rpc-link`（`ada_go/plugins/ui/rpc-link/`，`page.main`，能力 `host.rpclink.get` / `.start` / `.stop`），从左侧插件面板进入。页面以当前会话所属机器人为目标，默认「局域网直连」（监听地址默认 `0.0.0.0:17890`），也可切「中继连接」填中继地址（省略端口补 17900）、房间号与访问令牌；运行中展示手机要填的地址/房间、PID 与状态，可停止。

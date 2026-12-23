@@ -8,9 +8,12 @@ import (
 )
 
 var (
-	fillStyle   = s.Of(s.Width(s.Fill), s.Height(s.Fill))
+	fillStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill))
+	// screenStyle 是底部 Tab 页的内容区：只占「头部 + 滚动内容 + 固定底栏」里
+	// 中间剩下的高度，MinHeight(0) 让中间的长列表真正滚动而不是把底栏顶出窗口。
+	screenStyle = s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 	headerStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(10, 16), s.Gap(10), s.Width(s.Fill))
-	scrollStyle = s.Of(s.Grow(1), s.Width(s.Fill))
+	scrollStyle = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
 	contentCol  = s.Of(s.Padding(16, 16, 28, 16), s.Gap(14), s.Width(s.Fill))
 	mutedText   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 
@@ -77,8 +80,10 @@ func (a *app) tabBar() {
 		{"能力", lucide.Sparkles},
 		{"我的", lucide.UserRound},
 	}
-	kit.Separator()
-	ui.Row().Style(s.Width(s.Fill), s.Background(s.Palette.Surface), s.Gap(4), s.Align(s.Center), s.Padding(4, 18, 8, 18)).Children(func() {
+	// 底部导航不参与中间 ScrollView 的滚动：两条都禁止在剩余空间不足时被压缩，
+	// 与上面的 screenStyle（Grow + MinHeight(0)）一起形成「头部 / 滚动内容 / 固定底栏」。
+	kit.Separator(s.Shrink(0))
+	ui.Row().Style(s.Width(s.Fill), s.Background(s.Palette.Surface), s.Gap(4), s.Align(s.Center), s.Padding(4, 18, 8, 18), s.Shrink(0)).Children(func() {
 		for i := range tabs {
 			i := i
 			active := func() bool { return a.screen.Get() == i }

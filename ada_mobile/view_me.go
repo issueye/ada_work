@@ -11,7 +11,7 @@ import (
 
 // meScreen 是「我的」Tab：连接配置、外观、启动命令与关于。
 func (a *app) meScreen() {
-	ui.Column().Style(fillStyle).Children(func() {
+	ui.Column().Style(screenStyle).Children(func() {
 		pageHeaderWithLead(a.drawerButton, lucide.UserRound, "我的", "连接、外观与关于", nil)
 		ui.ScrollView().Style(scrollStyle).Children(func() {
 			ui.Column().Style(contentCol).Children(func() {

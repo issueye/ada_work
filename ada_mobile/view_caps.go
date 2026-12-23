@@ -11,7 +11,7 @@ import (
 
 // capsScreen 是「能力」Tab：展示 hello 握手带回的工具与插件明细。
 func (a *app) capsScreen() {
-	ui.Column().Style(fillStyle).Children(func() {
+	ui.Column().Style(screenStyle).Children(func() {
 		ui.Row().Style(headerStyle).Children(func() {
 			a.drawerButton()
 			ui.Box().Style(s.Size(36, 36), s.Radius(11), s.Background(s.Palette.Accent), s.Align(s.Center),

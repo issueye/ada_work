@@ -577,25 +577,32 @@ func (a *app) composer(st *chatState) {
 				}
 			})
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+		// 输入区采用常见的「胶囊输入框 + 内嵌发送键」：外层 Row 负责边框/背景，
+		// TextArea 去边框并在里面生长，停止/发送按钮始终贴右下角、与文本区同属一个框。
+		ui.Row().Style(s.Gap(4), s.Align(s.End), s.Width(s.Fill),
+			s.Padding(3, 4, 3, 4), s.Radius(24), s.BorderWidth(1)).Style(s.Dynamic(func() s.Attr {
+			t := kit.CurrentTokens()()
+			return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderStrong))
+		})).Children(func() {
 			ta := ui.TextAreaBase(st.draft).Lines(1, 4)
 			ta.Label("消息输入")
 			ta.Placeholder("给 A哒 发消息…")
-			ta.BaseStyle(s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(42), s.Padding(10, 14), s.Radius(21),
-				s.BorderWidth(1), s.FontSize(14), s.Overflow(s.Clip), s.Cursor(s.CursorText)))
+			ta.BaseStyle(s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(40), s.Padding(9, 6, 9, 10), s.Radius(20),
+				s.BorderWidth(0), s.FontSize(14), s.Overflow(s.Clip), s.Cursor(s.CursorText)))
 			ta.Style(s.Dynamic(func() s.Attr {
 				t := kit.CurrentTokens()()
-				return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderStrong), s.TextColor(t.Foreground),
+				return s.Of(s.Background(s.Transparent), s.TextColor(t.Foreground),
 					s.PlaceholderColor(t.TextMuted))
 			}))
 			ta.OnSubmit(a.send)
 			ui.Show(func() bool { return st.streaming.Get() }, func() {
 				kit.Button("停止", kit.ButtonOptions{Variant: kit.Danger, Override: kit.Override{
 					Leading: iconLeading(lucide.Square),
+					Style:   []s.Attr{s.MinHeight(40), s.Padding(0, 12), s.Radius(20)},
 				}}).OnClick(func() { a.cancelTurn(st) })
 			}, func() {
 				kit.Button("发送", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
-					Style:   primaryStyle(),
+					Style:   primaryStyle(s.MinHeight(40), s.Padding(0, 12), s.Radius(20)),
 					Leading: iconLeading(lucide.Send),
 				}}).Disabled(func() bool {
 					return strings.TrimSpace(st.draft.Get()) == "" || a.status.Get() != statusConnected
