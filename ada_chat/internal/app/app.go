@@ -1923,6 +1923,42 @@ func (a *App) NewBotSession(botID int) (*Session, error) {
 	return s, nil
 }
 
+// NewGatewaySession 给 RPC 客户端聚合出口新建一条桌面可见的会话记录，但不
+// 改变桌面当前选中的 ActiveID。移动端连上客户端后要能在机器人下列出并继续
+// 对话，所以会话必须落在 App.Sessions 里，而不能只存在于子 agent 的内存表中。
+func (a *App) NewGatewaySession(botID int, title string) (*Session, error) {
+	if a.BotByID(botID) == nil {
+		return nil, fmt.Errorf("机器人不存在")
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "新对话"
+	}
+	s := &Session{
+		ID: a.id(), Title: Clip(title, 48), BotID: botID, Updated: a.now(), Preview: "新会话",
+	}
+	a.Sessions = append([]*Session{s}, a.Sessions...)
+	a.persist()
+	return s, nil
+}
+
+// NoteGatewayPrompt 在移动端从聚合客户端发出的 prompt 成功后同步桌面会话的
+// 标题/预览/更新时间；正文仍由 agent 的 session-jsonl 保管，桌面 App 的
+// Message 投影不在这里硬造，避免两份消息状态打架。
+func (a *App) NoteGatewayPrompt(sessionID int, text string) {
+	s := a.SessionByID(sessionID)
+	if s == nil {
+		return
+	}
+	text = strings.TrimSpace(text)
+	if text != "" && (len(s.Messages) == 0 || s.Title == "新对话") {
+		s.Title = Clip(text, 48)
+		s.Preview = Clip(text, 88)
+	}
+	s.Updated = a.now()
+	a.persist()
+}
+
 // OpenBotChat 打开这个机器人最近的一条对话；没有就新建一条，并确保它的进程在运行。
 func (a *App) OpenBotChat(id int) bool {
 	bot := a.BotByID(id)

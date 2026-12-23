@@ -47,12 +47,20 @@
 `bot/rpc_link_gateway.go` 实现聚合协议。对外仍是同一条 control-rpc 线：
 
 - `client.bots.list` 返回 `[]control.ClientBotInfo`（ID/名称/描述/模型/工作区）；
-- `session.list` 汇总各机器人会话，`SessionInfo.ID = control.JoinClientSessionID(botId, 原id)`，
-  `SessionInfo.BotID` 标记归属；
-- `session.create` 参数带 `botId` 新建到对应机器人；`session.load/prompt/inject/cancel/close`
-  只收聚合会话键，网关用 `SplitClientSessionID` 解出机器人后转发到该机器人的子进程；
+- `session.list` **读桌面 `App.Sessions`**（经 `App.OnUI` 在 UI 线程取持久化会话，而不是子
+  agent 的内存 `session.list` 表）；`SessionInfo.ID = control.JoinClientSessionID(botId, App会话数字id)`，
+  `SessionInfo.BotID` 标记归属。这样桌面已有的历史会话才会出现在手机里，刚启动的
+  子 agent 也不会因为内存会话表为空而显示 0 条；
+- `session.create` 参数带 `botId`，经 `App.NewGatewaySession` 在桌面会话目录里建记录（不改变
+  桌面活动的 `ActiveID`、不截走桌面视图），返回 App 会话数字 id 的聚合键；`session.load/prompt/
+  inject/cancel/close` 收到聚合键后，用 `App.SessionByID` 找到 `Session.RPCSessionID`，再调用
+  该机器人子 agent 的 `session.load` 等——旧桌面会话的文件历史（JSONL）就通过它恢复。
+  没有 `RPCSessionID` 的新会话在首次 prompt 时由子 agent `session.create` 创建并写回
+  `App.SetSessionRPCID`；prompt 完成后同步标题/更新时间（`App.NoteGatewayPrompt`）；
 - 子进程的 `control/update` 事件在 `SessionID` 上换成聚合键后发给当前手机；权限 / 提问的反向
-  请求同样替换 `sessionId`，回答按原 request id 返回该机器人；
+  请求同样替换 `sessionId`，回答按原 request id 返回该机器人。子 agent 的原始 rpcSessionId
+  到 App 数字会话聚合键有缓存映射（流式 update 不逐事件回 UI 线程），缓存未命中才
+  `App.OnUI` 查一次；
 - hello 带访问令牌校验与令牌一致的 `ServerCaps` 并集（公开给「能力」页）；该 hello 不向
   机器人声明桌面专属 host 扩展，避免它调用网关没有代理的反向能力。
 
@@ -80,7 +88,8 @@
 ## 测试
 
 - `ada_chat/internal/bot/rpc_link_test.go`：用当前测试二进制作为 stdio 的假 `ada rpc`（按
-  control-rpc 应答），覆盖唯一 LAN 地址（端口 +1 拨不通）、成员列表、`client.bots.list`、
+  control-rpc 应答），预置 `App.Sessions` 覆盖「桌面已有会话可见」、`RPCSessionID` → 子 agent
+  `session.load` 的历史恢复、唯一 LAN 地址（端口 +1 拨不通）、成员列表、`client.bots.list`、
   聚合会话 id 的 create/load/prompt 与 update 路由、中继同一房间、启动失败状态与配置校验。
 - `ada_chat/internal/ui/rpc_link_test.go`：替身后端走真实插件装载与整页槽位，验证默认当前会话
   机器人、再勾第二台、多个机器人共用 1 个出口（无 17891/办公室-2）、停止与返回。

@@ -13,6 +13,8 @@ import (
 	"log"
 	"net"
 	"os/exec"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,7 +36,7 @@ func rpcLinkInvalid(msg string) error {
 }
 
 // rpcLinkBotSpec 是从桌面当前状态在 UI 线程抄下来的机器人启动规格。网关
-// 线程只使用这份拷贝，不再跨线程读 App。
+// 线程只使用这份拷贝；会话目录等仍需读 App 的数据经 App.OnUI 回到 UI 线程。
 type rpcLinkBotSpec struct {
 	BotID       int
 	BotName     string
@@ -70,6 +72,11 @@ type rpcLinkGateway struct {
 	connClose io.Closer
 	caps      control.ServerCaps
 
+	// sessionKeys 把子 agent 的原始 rpcSessionId 映射到移动端聚合键；流式
+	// update 每份增量都要查，不能每份都去等 UI 线程读 App.Sessions。
+	keyMu       sync.Mutex
+	sessionKeys map[string]string
+
 	failureMu sync.Mutex
 	failure   error
 
@@ -82,7 +89,7 @@ func newRPCLinkGateway(s *Supervisor, l *rpcLinkState, cfg plugins.RPCLinkConfig
 	ctx, cancel := context.WithCancel(context.Background())
 	return &rpcLinkGateway{
 		s: s, l: l, cfg: cfg, specs: specs, runtimePath: runtimePath, args: args,
-		ctx: ctx, cancel: cancel, done: make(chan struct{}),
+		ctx: ctx, cancel: cancel, done: make(chan struct{}), sessionKeys: map[string]string{},
 	}
 }
 
@@ -480,13 +487,56 @@ func (g *rpcLinkGateway) forwardUpdate(botID int, u control.Update) {
 	if u.Kind == "" || u.SessionID == "" || g.ctx.Err() != nil {
 		return
 	}
-	u.SessionID = control.JoinClientSessionID(botID, u.SessionID)
+	key := g.aggregateSessionKey(botID, u.SessionID)
+	if key == "" {
+		return
+	}
+	u.SessionID = key
 	g.mu.Lock()
 	conn := g.conn
 	g.mu.Unlock()
 	if conn != nil {
 		_ = conn.Emit(wire.EventUpdate, u)
 	}
+}
+
+func rpcLinkRawSessionMapKey(botID int, raw string) string {
+	return strconv.Itoa(botID) + "\x00" + raw
+}
+
+// rememberSessionKey 把子 agent 原始 rpcSessionId 与手机聚合键关联，供流式
+// update 与反向请求同步改写 sessionId。
+func (g *rpcLinkGateway) rememberSessionKey(botID int, raw, aggregate string) {
+	if botID <= 0 || raw == "" || aggregate == "" {
+		return
+	}
+	g.keyMu.Lock()
+	g.sessionKeys[rpcLinkRawSessionMapKey(botID, raw)] = aggregate
+	g.keyMu.Unlock()
+}
+
+// aggregateSessionKey 流式 update 的热路径：命中缓存不发 UI 调用；首次见到
+// 某条旧桌面会话的 rpcSessionId 时，才回 UI 线程在 App.Sessions 里查一次。
+func (g *rpcLinkGateway) aggregateSessionKey(botID int, raw string) string {
+	mapKey := rpcLinkRawSessionMapKey(botID, raw)
+	g.keyMu.Lock()
+	key := g.sessionKeys[mapKey]
+	g.keyMu.Unlock()
+	if key != "" {
+		return key
+	}
+	if !g.s.app.OnUI(func() {
+		for _, s := range g.s.app.Sessions {
+			if s != nil && s.BotID == botID && s.RPCSessionID == raw {
+				key = control.JoinClientSessionID(botID, strconv.Itoa(s.ID))
+				return
+			}
+		}
+	}) {
+		return ""
+	}
+	g.rememberSessionKey(botID, raw, key)
+	return key
 }
 
 // forwardReverse 把一个机器人发起的权限/提问请求转给当前手机连接；它的
@@ -504,7 +554,11 @@ func (g *rpcLinkGateway) forwardReverse(ctx context.Context, botID int, method s
 	if sessionID == "" {
 		return nil, fmt.Errorf("反向请求缺少 sessionId")
 	}
-	key, _ := json.Marshal(control.JoinClientSessionID(botID, sessionID))
+	aggregate := g.aggregateSessionKey(botID, sessionID)
+	if aggregate == "" {
+		return nil, fmt.Errorf("未找到该机器人会话对应的桌面会话")
+	}
+	key, _ := json.Marshal(aggregate)
 	m["sessionId"] = key
 	reqParams, err := json.Marshal(m)
 	if err != nil {
@@ -605,21 +659,118 @@ func (c *rpcLinkGatewayConn) handle(ctx context.Context, method string, params j
 	}
 }
 
-func (g *rpcLinkGateway) listSessions(ctx context.Context) (json.RawMessage, error) {
-	out := make([]control.SessionInfo, 0)
-	for _, b := range g.botList() {
-		list, err := b.cli.ListSessions(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("读取机器人「%s」的会话失败: %w", b.spec.BotName, err)
-		}
-		for _, s := range list {
-			if s.ID == "" {
+// rpcLinkDesktopSession 是 App 里一条桌面会话的只读快照。桌面会话以 App 的
+// 数字 id 为目录项，agent 侧的 rpcSessionId 只用于找 JSONL 历史；二者不能混用。
+type rpcLinkDesktopSession struct {
+	ID           int
+	BotID        int
+	Title        string
+	UpdatedAt    time.Time
+	RPCSessionID string
+}
+
+// desktopSessions 在 UI 线程读 App.Sessions。控制层的 session.list 只枚举
+// 当前子进程内存里的会话表，读不到桌面已经落盘的旧会话；会话目录必须来自
+// 桌面 App 的真实持久化列表（见 App.NewGatewaySession/NewBotSession）。
+func (g *rpcLinkGateway) desktopSessions() ([]rpcLinkDesktopSession, error) {
+	selected := make(map[int]bool, len(g.specs))
+	for _, spec := range g.specs {
+		selected[spec.BotID] = true
+	}
+	var out []rpcLinkDesktopSession
+	if !g.s.app.OnUI(func() {
+		for _, s := range g.s.app.Sessions {
+			if s == nil || !selected[s.BotID] {
 				continue
 			}
-			s.ID = control.JoinClientSessionID(b.spec.BotID, s.ID)
-			s.BotID = b.spec.BotID
-			out = append(out, s)
+			out = append(out, rpcLinkDesktopSession{
+				ID: s.ID, BotID: s.BotID, Title: s.Title, UpdatedAt: s.Updated, RPCSessionID: s.RPCSessionID,
+			})
 		}
+	}) {
+		return nil, fmt.Errorf("桌面界面线程繁忙，稍后刷新会话目录")
+	}
+	return out, nil
+}
+
+// lookupDesktopSession 通过聚合键里的 App 会话数字 id 找回桌面会话记录；
+// 找不到或机器人对不上时拒绝，避免旧会话 id 被误路由到别人的历史。
+func (g *rpcLinkGateway) lookupDesktopSession(key string) (rpcLinkDesktopSession, error) {
+	botID, rawID, ok := control.SplitClientSessionID(key)
+	if !ok {
+		return rpcLinkDesktopSession{}, rpcLinkInvalid("会话标识非法（缺少机器人前缀）")
+	}
+	appID, err := strconv.Atoi(rawID)
+	if err != nil || appID <= 0 {
+		return rpcLinkDesktopSession{}, rpcLinkInvalid("会话标识非法（缺少桌面会话 id）")
+	}
+	if g.botByID(botID) == nil {
+		return rpcLinkDesktopSession{}, rpcLinkInvalid(fmt.Sprintf("机器人 %d 不存在", botID))
+	}
+	var (
+		found bool
+		out   rpcLinkDesktopSession
+	)
+	if !g.s.app.OnUI(func() {
+		for _, s := range g.s.app.Sessions {
+			if s == nil || s.ID != appID || s.BotID != botID {
+				continue
+			}
+			out = rpcLinkDesktopSession{
+				ID: s.ID, BotID: s.BotID, Title: s.Title, UpdatedAt: s.Updated, RPCSessionID: s.RPCSessionID,
+			}
+			found = true
+			return
+		}
+	}) {
+		return rpcLinkDesktopSession{}, fmt.Errorf("桌面界面线程繁忙，稍后重试")
+	}
+	if !found {
+		return rpcLinkDesktopSession{}, rpcLinkInvalid("会话不存在或已被删除")
+	}
+	if out.RPCSessionID != "" {
+		g.rememberSessionKey(botID, out.RPCSessionID, control.JoinClientSessionID(botID, strconv.Itoa(out.ID)))
+	}
+	return out, nil
+}
+
+// ensureChildSession 为尚无 agent 会话 id 的桌面会话惰性建一个子 agent 会话，
+// 并把对应 id 写回桌面 App 的 RPCSessionID。已有的桌面会话直接复用原 id。
+func (g *rpcLinkGateway) ensureChildSession(ctx context.Context, b *rpcLinkGatewayBot, d rpcLinkDesktopSession) (string, error) {
+	if strings.TrimSpace(d.RPCSessionID) != "" {
+		return d.RPCSessionID, nil
+	}
+	info, err := b.cli.NewSession(ctx, d.Title, "")
+	if err != nil {
+		return "", err
+	}
+	if !g.s.app.OnUI(func() { g.s.app.SetSessionRPCID(d.ID, info.ID) }) {
+		return "", fmt.Errorf("保存会话关联超时")
+	}
+	g.rememberSessionKey(d.BotID, info.ID, control.JoinClientSessionID(d.BotID, strconv.Itoa(d.ID)))
+	return info.ID, nil
+}
+
+func (g *rpcLinkGateway) listSessions(ctx context.Context) (json.RawMessage, error) {
+	rows, err := g.desktopSessions()
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].UpdatedAt.After(rows[j].UpdatedAt) })
+	out := make([]control.SessionInfo, 0, len(rows))
+	for _, s := range rows {
+		title := strings.TrimSpace(s.Title)
+		if title == "" {
+			title = "未命名对话"
+		}
+		key := control.JoinClientSessionID(s.BotID, strconv.Itoa(s.ID))
+		if s.RPCSessionID != "" {
+			g.rememberSessionKey(s.BotID, s.RPCSessionID, key)
+		}
+		out = append(out, control.SessionInfo{
+			ID: key, Title: title,
+			UpdatedAt: s.UpdatedAt, BotID: s.BotID,
+		})
 	}
 	return json.Marshal(out)
 }
@@ -630,24 +781,10 @@ func (g *rpcLinkGateway) botList() []*rpcLinkGatewayBot {
 	return append([]*rpcLinkGatewayBot(nil), g.bots...)
 }
 
-func (g *rpcLinkGateway) routeSession(key string) (*rpcLinkGatewayBot, string, error) {
-	botID, sessionID, ok := control.SplitClientSessionID(key)
-	if !ok {
-		return nil, "", rpcLinkInvalid("会话标识非法（缺少机器人前缀）")
-	}
-	b := g.botByID(botID)
-	if b == nil {
-		return nil, "", rpcLinkInvalid(fmt.Sprintf("机器人 %d 不存在", botID))
-	}
-	return b, sessionID, nil
-}
-
 func (g *rpcLinkGateway) createSession(ctx context.Context, params json.RawMessage) (json.RawMessage, error) {
 	var req struct {
-		BotID int            `json:"botId"`
-		Title string         `json:"title"`
-		Cwd   string         `json:"cwd"`
-		Meta  map[string]any `json:"meta"`
+		BotID int    `json:"botId"`
+		Title string `json:"title"`
 	}
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, rpcLinkInvalid("session.create 参数非法: " + err.Error())
@@ -656,12 +793,29 @@ func (g *rpcLinkGateway) createSession(ctx context.Context, params json.RawMessa
 	if b == nil {
 		return nil, rpcLinkInvalid(fmt.Sprintf("机器人 %d 不存在，无法新建会话", req.BotID))
 	}
-	info, err := b.cli.NewSession(ctx, req.Title, req.Cwd)
-	if err != nil {
-		return nil, err
+	var (
+		appID     int
+		title     string
+		updated   time.Time
+		createErr error
+	)
+	if !g.s.app.OnUI(func() {
+		s, err := g.s.app.NewGatewaySession(req.BotID, req.Title)
+		if err != nil {
+			createErr = err
+			return
+		}
+		appID, title, updated = s.ID, s.Title, s.Updated
+	}) {
+		return nil, fmt.Errorf("桌面界面线程繁忙，稍后重试")
 	}
-	info.ID = control.JoinClientSessionID(b.spec.BotID, info.ID)
-	info.BotID = b.spec.BotID
+	if createErr != nil {
+		return nil, createErr
+	}
+	info := control.SessionInfo{
+		ID: control.JoinClientSessionID(req.BotID, strconv.Itoa(appID)), Title: title,
+		UpdatedAt: updated, BotID: req.BotID,
+	}
 	return json.Marshal(info)
 }
 
@@ -670,16 +824,29 @@ func (g *rpcLinkGateway) loadSession(ctx context.Context, params json.RawMessage
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, rpcLinkInvalid("session.load 参数非法: " + err.Error())
 	}
-	b, rawID, err := g.routeSession(req.SessionID)
+	d, err := g.lookupDesktopSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
-	rep, err := b.cli.LoadSession(ctx, rawID, req.Cwd)
+	b := g.botByID(d.BotID)
+	if strings.TrimSpace(d.RPCSessionID) == "" {
+		// 桌面端刚建、还没发过消息的会话没有 agent 历史；返回空历史的壳。
+		return json.Marshal(control.LoadReply{Session: control.SessionInfo{
+			ID: req.SessionID, Title: d.Title, UpdatedAt: d.UpdatedAt, BotID: d.BotID,
+		}})
+	}
+	rep, err := b.cli.LoadSession(ctx, d.RPCSessionID, "")
 	if err != nil {
 		return nil, err
 	}
 	rep.Session.ID = req.SessionID
-	rep.Session.BotID = b.spec.BotID
+	rep.Session.BotID = d.BotID
+	if d.Title != "" {
+		rep.Session.Title = d.Title
+	}
+	if !d.UpdatedAt.IsZero() {
+		rep.Session.UpdatedAt = d.UpdatedAt
+	}
 	for i := range rep.Updates {
 		if rep.Updates[i].SessionID != "" {
 			rep.Updates[i].SessionID = req.SessionID
@@ -693,14 +860,20 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, rpcLinkInvalid("session.prompt 参数非法: " + err.Error())
 	}
-	b, rawID, err := g.routeSession(req.SessionID)
+	d, err := g.lookupDesktopSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
-	rep, err := b.cli.Prompt(ctx, rawID, req.Text, req.Images)
+	b := g.botByID(d.BotID)
+	rpcID, err := g.ensureChildSession(ctx, b, d)
 	if err != nil {
 		return nil, err
 	}
+	rep, err := b.cli.Prompt(ctx, rpcID, req.Text, req.Images)
+	if err != nil {
+		return nil, err
+	}
+	_ = g.s.app.OnUI(func() { g.s.app.NoteGatewayPrompt(d.ID, req.Text) })
 	return json.Marshal(rep)
 }
 
@@ -709,11 +882,16 @@ func (g *rpcLinkGateway) injectSession(ctx context.Context, params json.RawMessa
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, rpcLinkInvalid("session.inject 参数非法: " + err.Error())
 	}
-	b, rawID, err := g.routeSession(req.SessionID)
+	d, err := g.lookupDesktopSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
-	if err := b.cli.Inject(ctx, rawID, req.Text); err != nil {
+	b := g.botByID(d.BotID)
+	rpcID, err := g.ensureChildSession(ctx, b, d)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.cli.Inject(ctx, rpcID, req.Text); err != nil {
 		return nil, err
 	}
 	return json.RawMessage("null"), nil
@@ -726,11 +904,15 @@ func (g *rpcLinkGateway) cancelSession(ctx context.Context, params json.RawMessa
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, rpcLinkInvalid("session.cancel 参数非法: " + err.Error())
 	}
-	b, rawID, err := g.routeSession(req.SessionID)
+	d, err := g.lookupDesktopSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
-	cancelled, err := b.cli.Cancel(ctx, rawID)
+	if strings.TrimSpace(d.RPCSessionID) == "" {
+		return json.Marshal(control.CancelReply{Cancelled: false})
+	}
+	b := g.botByID(d.BotID)
+	cancelled, err := b.cli.Cancel(ctx, d.RPCSessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -744,11 +926,15 @@ func (g *rpcLinkGateway) closeSession(ctx context.Context, params json.RawMessag
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, rpcLinkInvalid("session.close 参数非法: " + err.Error())
 	}
-	b, rawID, err := g.routeSession(req.SessionID)
+	d, err := g.lookupDesktopSession(req.SessionID)
 	if err != nil {
 		return nil, err
 	}
-	if err := b.cli.CloseSession(ctx, rawID); err != nil {
+	if strings.TrimSpace(d.RPCSessionID) == "" {
+		return json.RawMessage("null"), nil
+	}
+	b := g.botByID(d.BotID)
+	if err := b.cli.CloseSession(ctx, d.RPCSessionID); err != nil {
 		return nil, err
 	}
 	return json.RawMessage("null"), nil

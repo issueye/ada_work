@@ -96,6 +96,8 @@ func newRPCLinkTest(t *testing.T) (*Supervisor, *app.Bot) {
 	t.Helper()
 	restoreConfig := app.SetConfigPath(filepath.Join(t.TempDir(), "config.json"))
 	t.Cleanup(restoreConfig)
+	restoreState := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	t.Cleanup(restoreState)
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +214,12 @@ func TestNormalizeRPCLinkConfigRules(t *testing.T) {
 func TestRPCLinkOneEgressListsBotsAndRoutesSessions(t *testing.T) {
 	sup, b1 := newRPCLinkTest(t)
 	b2 := &app.Bot{ID: 2, Name: "小李", Description: "另一个机器人", Workspace: t.TempDir()}
+	sup.app.Bots = []*app.Bot{b1, b2}
+	now := time.Now()
+	sup.app.Sessions = []*app.Session{
+		{ID: 101, BotID: 1, Title: "小张的桌面会话", Updated: now.Add(-time.Minute), RPCSessionID: "s"},
+		{ID: 102, BotID: 2, Title: "小李的桌面会话", Updated: now, RPCSessionID: "s"},
+	}
 	base := rpcLinkFreeTCPPortBase(t)
 	cfg := plugins.RPCLinkConfig{Mode: "lan", Listen: fmt.Sprintf("127.0.0.1:%d", base), Token: "egress-tok"}
 	if _, err := sup.RPCLinkStart([]*app.Bot{b2, b1}, cfg); err != nil {
@@ -268,15 +276,27 @@ func TestRPCLinkOneEgressListsBotsAndRoutesSessions(t *testing.T) {
 
 	var sessions []control.SessionInfo
 	rpcLinkRawCall(t, ctx, conn, control.MethodSessionList, map[string]any{}, &sessions)
-	if len(sessions) != 2 || sessions[0].ID != "1:s" || sessions[0].BotID != 1 ||
-		sessions[1].ID != "2:s" || sessions[1].BotID != 2 {
-		t.Fatalf("会话列表应带机器人与聚合 id: %+v", sessions)
+	if len(sessions) != 2 || sessions[0].ID != "2:102" || sessions[0].BotID != 2 ||
+		sessions[1].ID != "1:101" || sessions[1].BotID != 1 ||
+		sessions[0].Title != "小李的桌面会话" || sessions[1].Title != "小张的桌面会话" {
+		t.Fatalf("会话列表应来自桌面 App.Sessions 并带机器人/聚合 id: %+v", sessions)
+	}
+
+	// 旧桌面对话的 agent 历史藏在 RPCSessionID 指向的 JSONL 里；用 App 的
+	// 数字会话 id 作聚合键，仍能按 rpcSessionId 加载那份历史。
+	var existing control.LoadReply
+	rpcLinkRawCall(t, ctx, conn, control.MethodSessionLoad, map[string]any{"sessionId": "1:101", "history": true}, &existing)
+	if existing.Session.ID != "1:101" || existing.Session.BotID != 1 || existing.Session.Title != "小张的桌面会话" {
+		t.Fatalf("桌面旧会话加载结果不符: %+v", existing.Session)
 	}
 
 	var created control.SessionInfo
 	rpcLinkRawCall(t, ctx, conn, control.MethodSessionCreate, map[string]any{"botId": 2, "title": "手机新建"}, &created)
 	if created.BotID != 2 || !strings.HasPrefix(created.ID, "2:") || created.Title != "手机新建" {
 		t.Fatalf("给机器人 2 新建会话的返回不符: %+v", created)
+	}
+	if len(sup.app.Sessions) != 3 || sup.app.Sessions[0].ID != 1 || sup.app.Sessions[0].BotID != 2 {
+		t.Fatalf("移动端新建应写进桌面会话目录且不改变桌面 ActiveID: %+v", sup.app.Sessions)
 	}
 
 	var loaded control.LoadReply
@@ -301,6 +321,12 @@ func TestRPCLinkOneEgressListsBotsAndRoutesSessions(t *testing.T) {
 	}, &result)
 	if result.Text != "echo@小李: 你好" {
 		t.Fatalf("session.prompt 未路由到机器人 2: %+v", result)
+	}
+	if got := sup.app.SessionRPCID(1); got == "" {
+		t.Fatal("首次 prompt 后应把子 agent 的会话 id 写回桌面 App 的 RPCSessionID")
+	}
+	if s := sup.app.SessionByID(1); s == nil || s.Title != "你好" {
+		t.Fatalf("移动端首条消息应同步桌面会话标题: %+v", s)
 	}
 	select {
 	case u := <-events:

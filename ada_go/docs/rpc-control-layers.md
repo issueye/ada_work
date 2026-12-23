@@ -82,7 +82,7 @@ type Invoker interface {
 |---|---|---|
 | `client.bots.list` | 宿主 → 聚合网关 | 返回 `ClientBotInfo{id,name,description?,model?,workspace?}[]`；网关下所有可用的机器人 |
 | `SessionInfo.BotID` | 聚合网关 → 宿主 | 非零时表示这条会话属于网关下的哪个机器人 |
-| `SessionInfo.ID` | 聚合网关 ↔ 宿主 | 网关用 `control.JoinClientSessionID(botID, rawID)`，会话方法传回时由 `SplitClientSessionID` 还原路由 |
+| `SessionInfo.ID` | 聚合网关 ↔ 宿主 | 网关用 `control.JoinClientSessionID(botID, 自己的会话id)` 生成不透明键，会话方法传回时由 `SplitClientSessionID` 还原机器人路由；`rpc-link` 的会话id取桌面 `App.Sessions` 的数字 id，其 `RPCSessionID` 用来恢复 agent JSONL 历史 |
 | `session.create` 的 `botId` | 宿主 → 聚合网关 | 新建会话要指定机器人；后续 `load/prompt/inject/cancel/close` 由聚合会话 id 路由，`control/update` 与 `session.permission` / `ask.request` 的 `sessionId` 也会同步改写 |
 
 语义要点：

@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 修复：移动端拿不到桌面端已有会话
+
+- 根因：`agent-control` 的 `session.list` 只枚举子进程内存里的会话表；聚合网关为每个机器人新起的 stdio `ada rpc` 还没加载桌面 `App.Sessions` 的持久化目录，所以手机只看到自己新建的一条会话（桌面已有会话全部缺失）。桌面会话真正挂在 `App.Sessions`，其 `RPCSessionID` 才指向 `.ada/sessions` 的 JSONL 历史。
+- 聚合网关改为在 `App.OnUI` 内读 `App.Sessions`（`desktopSessions`）：`session.list` 只返回所选机器人的桌面会话，`SessionInfo.ID = botId:App会话数字id`、`SessionInfo.BotID` 标归属，并按更新时间排序。`session.load` 经 `App.SessionByID` 取 `RPCSessionID` 后调子 agent `session.load` 恢复旧 JSONL 历史；无 `RPCSessionID` 的会话返回空历史壳，首次 prompt 时惰性建子会话并 `App.SetSessionRPCID` 写回。
+- `session.create` 改为 `App.NewGatewaySession`：把手机新建的会话写入桌面会话目录但不改变桌面 `ActiveID`；prompt 后用 `App.NoteGatewayPrompt` 同步标题/预览/更新时间。子 agent 原始 `rpcSessionId` 到聚合会话键的映射做了缓存，流式 update 与权限/提问反向请求的 `sessionId` 仍正确改写为聚合键，且不会每个增量都等 UI 线程。
+- 回归测试：`ada_chat/internal/bot/rpc_link_test.go` 预置两条 `App.Sessions`（不同机器人与 `RPCSessionID`），断言 `session.list` 返回桌面旧会话、`session.load` 按 `RPCSessionID` 取历史、新建会写进桌面目录且不改 `ActiveID`、首次 prompt 写回 `RPCSessionID` 且 update 的聚合键正确；`ada_chat`、`ada_mobile`、`ada_go` 全量测试及 `go vet` 通过。
+
 ### 修复：移动端同轮重复显示「已注入上下文 · 工具索引」
 
 - 根因：`tool-helper` 在每次 `llm/request` 的 waterfall 注入一次工具索引并上报 `context/injected`；一次用户回合里的多步工具循环会发起多次模型请求，所以同一回合会收到多次同来源上报（每次请求本身仍只有一份索引）。桌面端 `App.NoteAgentContext` 本来就按「同一轮同一来源」合并，移动端 `chatState.addNote` 却逐条追加，截图中的 6 条由此产生。
