@@ -114,10 +114,23 @@ func TestMobileReceivesDesktopLiveUpdate(t *testing.T) {
 	})
 	fake.pushUpdate(control.Update{SessionID: sid, Kind: session.TypeUserMessage, Data: raw})
 	fake.pushUpdate(control.Update{
+		SessionID: sid, Kind: control.UpdateAssistantReasoning, Data: json.RawMessage(`{"text":"先查一下天气"}`),
+	})
+	waitTextUI(t, tt, "思考中…")
+	fake.pushUpdate(control.Update{
 		SessionID: sid, Kind: control.UpdateAssistantDelta, Data: json.RawMessage(`{"text":"桌面实时回复"}`),
 	})
 	waitTextUI(t, tt, "桌面新提问")
 	waitTextUI(t, tt, "桌面实时回复")
+	fake.pushUpdate(control.Update{SessionID: sid, Kind: session.TypeTurnEnd})
+	waitUntil(t, tt, "桌面实时回复完成态", func() bool {
+		st := a.chats[sid]
+		return st != nil && st.lastAssistant != nil && st.lastAssistant.done.Get() && !st.streaming.Get()
+	})
+	waitTextContaining(t, tt, "已思考")
+	if tt.HasText("思考中…") {
+		t.Fatal("轮次结束后不应继续显示思考中")
+	}
 
 	// 这条桌面 user/message 只应生成一个用户气泡，后续可继续按正常会话消息追加。
 	count := 0

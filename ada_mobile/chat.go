@@ -211,6 +211,9 @@ func (st *chatState) appendMessage(m *chatMessage) {
 func (st *chatState) addUser(text string) *chatMessage {
 	st.nextID++
 	st.lastUserText = text
+	// 新一轮必须有自己的助手消息；否则历史回放/桌面实时推送会把后续回答
+	// 追加到上一轮的 assistant 消息上，既看不出轮次分隔，也清不掉旧 loading。
+	st.lastAssistant = nil
 	m := newChatMessage(st.nextID, true, text, true)
 	st.appendMessage(m)
 	return m
@@ -292,6 +295,7 @@ func (st *chatState) applyHistory(updates []control.Update) {
 		if u.Kind == session.TypeUserMessage {
 			if text := strings.TrimSpace(contentText(u.Data)); text != "" {
 				st.addUser(text)
+				st.assistant() // 给接下来这一步的思考/工具/正文落点，也为上下文注记挂载
 			}
 			continue
 		}
@@ -372,7 +376,14 @@ func (st *chatState) applyUpdate(u control.Update) {
 		// 时加到本地消息里，网关的 forwardChildUpdate 已过滤它的回显。
 		if text := strings.TrimSpace(contentText(u.Data)); text != "" {
 			st.addUser(text)
+			st.assistant()
 		}
+	case session.TypeTurnEnd:
+		// 桌面端实时推来的轮次结束也是完成态：清掉「思考中…」/loading 状态。
+		if m := st.lastAssistant; m != nil {
+			m.done.Set(true)
+		}
+		st.streaming.Set(false)
 	case control.UpdateAssistantDelta:
 		text := deltaText(u.Data)
 		if text == "" {

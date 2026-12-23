@@ -597,8 +597,9 @@ func (a *app) composer(st *chatState) {
 			ta.OnSubmit(a.send)
 			ui.Show(func() bool { return st.streaming.Get() }, func() {
 				kit.Button("停止", kit.ButtonOptions{Variant: kit.Danger, Override: kit.Override{
-					Leading: iconLeading(lucide.Square),
-					Style:   []s.Attr{s.MinHeight(40), s.Padding(0, 12), s.Radius(20)},
+					Style: []s.Attr{s.Width(40), s.Height(40), s.MinHeight(40), s.Padding(0), s.Radius(20)},
+					// 生成中停止键也同样只显示图标；可访问名称保留「停止」。
+					Content: kit.Slot{Render: func() ui.Element { return ui.Icon(lucide.Square()).Style(s.Size(17)) }},
 				}}).OnClick(func() { a.cancelTurn(st) })
 			}, func() {
 				kit.Button("发送", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{

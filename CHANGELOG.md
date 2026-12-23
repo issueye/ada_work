@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 修复：移动端思考状态停在「思考中」；生成中停止键去掉文字
+
+- 根因：桌面端实时 update 在手机端用 `st.assistant()` 新建的 assistant 消息 `done` 默认是 false，只有手机自己 `session.prompt` 返回后才会在 `runPrompt` 里置 `done=true`；桌面端推来的回答没有这条收尾，所以正文已经结束，`thinkingBlock` 仍按 `m.done` 显示「思考中…」和 loading。同时 `addUser` 没清空 `lastAssistant`，历史多轮时后续助手内容会并到上一轮消息上。
+- 修复：`addUser` 重置 `lastAssistant`；`applyHistory` 与实时 `user/message` 在用户消息后补一条本轮 assistant 占位；处理 `session.TypeTurnEnd`，结束当前 `lastAssistant.done=true` 并清 `st.streaming`，桌面的思考/工具/正文在轮次结束后显示完成态（`已思考 · N 字`）。
+- 生成中的停止键从「图标 + 停止文字」改为仅 Lucide 方形停止图标、40×40 圆钮；可访问名称仍是「停止」，点击语义不变，发送键同样保持图标-only。
+- 回归：`ada_mobile/client_hierarchy_test.go` 的桌面实时用例新增 reasoning 增量、断言之前显示「思考中…」、收到 `turn/end` 后显示「已思考」且不再有「思考中…」/`st.streaming=false`；全部移动端测试及 `go vet` 通过。
+
 ### 修复：移动端发起的对话没有同步回桌面端
 
 - 根因：移动端 prompt 走聚合网关的子 agent，子 agent 的流式 update 只发给手机并写入它的 JSONL；桌面 `App.Session.Messages` 是另一份投影，只有桌面自己 Supervisor 的绑定更新才会回填，所以从手机发的新问题/新回复在桌面会话里看不到。
