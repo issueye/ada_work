@@ -703,8 +703,9 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   `ada_go/plugins/ui/pty-console/`。
 - **内置 RPC 连接插件**：`rpc-link`（`kind:"ui"`，`page.main`，能力
   `host.rpclink.get` / `host.rpclink.start` / `host.rpclink.stop`）从插件托盘进入
-  「RPC 连接」整页：为当前会话机器人开启局域网 `ada rpc -listen` 入口，或让电脑端
-  `ada rpc --relay` 连接中继器；展示移动端要填的地址/房间，可停止并回收子进程。
+  「RPC 连接」整页：可多选桌面已有的机器人，为每个机器人各开启局域网 `ada rpc -listen`
+  入口（多选时端口依次 +1），或让电脑端 `ada rpc --relay` 连接中继器（多选时房间号按
+  「基础房间-机器人ID」派生）；逐机器人展示移动端要填的地址/房间，可停止并回收全部子进程。
   详见 [docs/rpc-link.md](docs/rpc-link.md)，清单与组件在 `ada_go/plugins/ui/rpc-link/`。
 - **机器人右键菜单点位**：`bot.menu`。插件在 `ui.slots` 里写
   `{ "slot": "bot.menu", "component": "X", "title": "菜单文案" }`，宿主把 `title` 追加到

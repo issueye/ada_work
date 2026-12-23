@@ -8,6 +8,7 @@ import (
 	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
 )
 
 // botDrawer 是左侧抽屉：按项目组归类展示机器人，点击机器人切换连接。
@@ -45,6 +46,7 @@ func (a *app) botDirRow(row dirRow) {
 		a.drawerGroupRow(row)
 	case dirKindBot:
 		a.drawerBotRow(row.BotID)
+		a.drawerBotSessions(row.BotID)
 	}
 }
 
@@ -105,6 +107,75 @@ func (a *app) drawerBotRow(id string) {
 			Label(func() string { return "编辑机器人 " + a.botNameByID(id, "机器人") }).
 			OnClick(func() { a.openBotEditor(id, "") }).Children(func() {
 			ui.Icon(lucide.Pencil()).Style(s.Size(15), s.TextColor(s.Palette.TextMuted))
+		})
+	})
+}
+
+// drawerBotSessions 把机器人的会话目录缩进挂在机器人行下面；点会话会切到
+// 对应机器人（若需要）并打开它——历史会话继续对话，正在对话的会话带徽标。
+func (a *app) drawerBotSessions(id string) {
+	ui.Show(func() bool { return a.botSessionEntryFor(id).Loading }, func() {
+		ui.Text("正在加载会话目录…").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(1, 12, 4, 38))
+	})
+	ui.Show(func() bool {
+		e := a.botSessionEntryFor(id)
+		return !e.Loading && e.Err != "" && len(e.Sessions) == 0
+	}, func() {
+		ui.Text("读取会话失败："+a.botSessionEntryFor(id).Err).Style(s.FontSize(11), s.TextColor(s.Palette.Danger),
+			s.Padding(1, 12, 4, 38), s.LineHeight(1.4))
+	})
+	ui.Show(func() bool {
+		e := a.botSessionEntryFor(id)
+		return !e.Loading && e.Err == "" && !e.Loaded
+	}, func() {
+		ui.Text("连接后查看会话").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(1, 12, 4, 38))
+	})
+	ui.Show(func() bool {
+		e := a.botSessionEntryFor(id)
+		return e.Loaded && len(e.Sessions) == 0
+	}, func() {
+		ui.Text("暂无会话").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(1, 12, 4, 38))
+	})
+	ui.Show(func() bool { return len(a.botSessionEntryFor(id).Sessions) > 0 }, func() {
+		ui.Column().Style(s.Gap(4), s.Width(s.Fill), s.Padding(0, 0, 6, 0)).Children(func() {
+			for _, item := range a.botSessionEntryFor(id).Sessions {
+				a.drawerSessionRow(id, item)
+			}
+		})
+	})
+}
+
+func (a *app) drawerSessionRow(botID string, item control.SessionInfo) {
+	title := sessionTitle(item)
+	name := a.botNameByID(botID, "机器人")
+	active := func() bool {
+		return a.activeBot.Get() == botID && a.activeSession.Get() == item.ID
+	}
+	busy := func() bool { return active() && a.sessionBusy(item.ID) }
+	ui.Row().Style(s.Width(s.Fill), s.Padding(7, 9, 7, 34), s.Gap(7), s.Align(s.Center), s.Radius(10),
+		s.Cursor(s.CursorPointer), s.BorderWidth(1)).
+		Style(s.Dynamic(func() s.Attr {
+			if active() {
+				return s.Of(s.Background(accentSubtle), s.BorderColor(accentSoftBorder))
+			}
+			return s.Of(s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border))
+		})).
+		Role(ui.RoleButton).Label("打开 " + name + " 的会话 " + title).
+		OnClick(func() { a.openBotSession(botID, item.ID) }).Children(func() {
+		ui.Icon(lucide.MessageSquare()).Style(s.Size(13), s.TextColor(s.Palette.Accent), s.Shrink(0))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(title).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.SingleLine(true))
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Show(active, func() {
+					kit.BadgeWith("正在对话", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true, Dot: true})
+				})
+				ui.Show(busy, func() {
+					kit.BadgeWith("生成中", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true, Dot: true})
+				})
+				if when := formatWhen(sessionWhen(item)); when != "" {
+					ui.Text(when).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				}
+			})
 		})
 	})
 }

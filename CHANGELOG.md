@@ -7,6 +7,14 @@
 
 ## 未发布
 
+### 新增：RPC 多选已有机器人，移动端图标发送与机器人会话目录
+
+- 桌面 `rpc-link` 插件改为**多选桌面已有机器人**：页面列出全部机器人并显示勾选数与工作区（当前会话机器人默认选中，可再勾其它机器人）；`host.rpclink.start` 改为 `{botIds:[...], config}`，返回 `RPCLinkInfo{bots, targets}`。`RPCLinkConfig.BotIDs` 持久化选择。
+- `bot.Supervisor` 为每个所选机器人各起一个独立 `ada rpc` 子进程：LAN 按机器人 ID 升序从基础监听端口依次 +1（`0.0.0.0:17890` → 17891/17892，端口 0 由系统分配），中继第一个沿用基础房间，其余使用「基础房间-机器人ID」。每个目标单独维护 starting/running/error、PID、实际地址列表、中继地址与房间、最近消息；LAN 地址由实际 stdout 回显推导。单个进程启动失败只留在对应目标上；Stop 等全部子进程 Wait 回收后清空目标；关闭宿主同样回收。
+- 移动端聊天发送按钮改为只显示纸飞机图标（`Content` 仅渲染图标，宽高 40 的圆形按钮仍保留可访问名称「发送」与禁用状态）；停止键仍保留图标+「停止」文字。
+- 移动端机器人会话目录：`ada_mobile/bot_sessions.go` 用 `botSessions` 信号缓存每个机器人的会话；已连接机器人的列表在 `refreshSessions`/新建会话后同步。打开机器人抽屉时为其它已配置机器人经临时连接预取列表（读完即关，缓存后不重复拨号），每个机器人行下方缩进展示其会话目录。点会话会切到对应机器人，连接并经 `refreshSessions` 刷新后自动打开目标会话；当前会话在抽屉与首页均带「正在对话」徽标（流式中另带「生成中」）。首页「会话目录」显示当前机器人名并高亮当前会话；抽屉未连接/加载中/失败/无会话均有对应提示。
+- 测试：`ada_chat/internal/bot/rpc_link_test.go` 增加多选 LAN 端口递增与多选中继房间派生；`ada_chat/internal/ui/rpc_link_test.go` 覆盖默认勾选/勾第二台/多目标地址/中继房间/停止；`ada_mobile/bot_sessions_test.go` 覆盖抽屉预取、跨机器人切连接并打开会话、首页「正在对话」与缓存目录；移动端截图 `mobile-chat-typing.png`、`mobile-chat-stop.png`、`mobile-drawer-sessions.png` 已刷新。`ada_chat`、`ada_mobile` 全量测试及 `go vet` 通过。
+
 ### 优化：移动端输入框内嵌发送按钮，底部三 Tab 固定
 
 - `ada_mobile/view_chat.go`：聊天输入区改为一个圆角外框，`TextArea` 去边框并 `Grow`，发送 / 停止按钮放进外框内右侧（`Align(End)`，多行输入时贴右下角）；令牌/禁用/生成中 `session.cancel` 状态与无障碍名称「发送」「停止」「消息输入」保持。按钮高度调为 40，输入框 1–4 行自适应不变。

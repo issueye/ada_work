@@ -12,7 +12,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 )
 
-// homeScreen 是「对话」Tab：状态条 → 待处理提示 → 搜索 → 新建 → 会话列表。
+// homeScreen 是「对话」Tab：状态条 → 待处理提示 → 搜索 → 新建 → 当前机器人的会话目录。
 func (a *app) homeScreen() {
 	ui.Column().Style(screenStyle).Children(func() {
 		pageHeaderWithLead(a.drawerButton, lucide.Bot, "A哒", "你的桌面 Agent，随手可达", func() {
@@ -112,8 +112,17 @@ func (a *app) newChatButton() {
 
 func (a *app) sessionsSection() {
 	ui.Column().Style(s.Gap(10), s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
-			ui.Text("最近会话").Style(s.FontSize(15), s.FontWeight(s.Bold))
+		// 当前机器人位于它自己的会话目录上方，首页一眼能看出这些会话属于谁。
+		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(9)).Children(func() {
+			ui.Box().Style(s.Size(32, 32), s.Radius(10), s.Background(accentSubtle), s.Align(s.Center),
+				s.Justify(s.Center), s.Shrink(0)).Children(func() {
+				ui.Icon(lucide.Bot()).Style(s.Size(17), s.TextColor(s.Palette.Accent))
+			})
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				ui.Text(func() string { return a.activeProfile().Name }).
+					Style(s.FontSize(15), s.FontWeight(s.Bold), s.SingleLine(true))
+				ui.Text("会话目录").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+			})
 			kit.BadgeWith(func() string { return strconv.Itoa(len(a.filtered.Get())) }, kit.BadgeOptions{
 				Tone: kit.BadgeNeutral, Size: kit.Small, Pill: true,
 			})
@@ -147,9 +156,15 @@ func sessionTitle(s control.SessionInfo) string {
 func (a *app) sessionRow(item control.SessionInfo) {
 	title := sessionTitle(item)
 	when := formatWhen(sessionWhen(item))
+	active := func() bool { return a.activeSession.Get() == item.ID }
 	row := ui.Row().Style(s.Width(s.Fill), s.Padding(11, 12), s.Gap(11), s.Align(s.Center),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(15),
-		s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		s.BorderWidth(1), s.Radius(15), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover))).
+		Style(s.Dynamic(func() s.Attr {
+			if active() {
+				return s.Of(s.Background(accentSubtle), s.BorderColor(accentSoftBorder))
+			}
+			return s.Of(s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border))
+		})).
 		Role(ui.RoleButton).Label("打开会话 " + title).
 		OnClick(func() { a.openSession(item.ID) })
 	row.Children(func() {
@@ -161,6 +176,9 @@ func (a *app) sessionRow(item control.SessionInfo) {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return a.sessionBusy(item.ID) }, func() {
 					kit.BadgeWith("生成中", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true, Dot: true})
+				})
+				ui.Show(active, func() {
+					kit.BadgeWith("正在对话", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true, Dot: true})
 				})
 				if when != "" {
 					ui.Text(when).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))

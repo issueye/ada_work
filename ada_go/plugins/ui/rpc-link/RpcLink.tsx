@@ -16,20 +16,16 @@ export default {
       error: '',
       stateName: 'stopped',
       running: false,
-      pid: 0,
       tab: '局域网直连',
       listen: '0.0.0.0:17890',
       relay: '',
       room: '',
       token: '',
+      choices: [],
+      targets: [],
       botId: 0,
       botName: '',
       workspace: '',
-      targetBotId: 0,
-      targetBotName: '',
-      targetWorkspace: '',
-      address: '',
-      addresses: [],
       message: '',
       startedAt: '',
     })
@@ -47,23 +43,82 @@ export default {
       state.token = cfg.token || ''
     }
 
+    function seedSelection(info) {
+      const ids = info && info.config && Array.isArray(info.config.botIds) ? info.config.botIds : []
+      const seen = {}
+      const out = []
+      for (const raw of ids) {
+        const id = Number(raw)
+        if (id > 0 && !seen[id]) {
+          seen[id] = true
+          out.push(id)
+        }
+      }
+      if (out.length === 0 && state.botId > 0) out.push(state.botId)
+      return out
+    }
+
+    function mapChoice(b, chosen) {
+      const id = Number(b.id) || 0
+      return {
+        id: id,
+        name: b.name || '',
+        workspace: b.resolved || b.workspace || '',
+        current: id === state.botId,
+        selected: !!chosen[id],
+      }
+    }
+
+    // rebuildChoices 在重置表单时用保存的 BotIDs（没有就默认当前会话机器人）。
+    function rebuildChoices(infoBots, info) {
+      const list = Array.isArray(infoBots) ? infoBots : []
+      const chosen = {}
+      for (const id of seedSelection(info)) chosen[id] = true
+      state.choices = list.map((b) => mapChoice(b, chosen))
+    }
+
+    // mergeChoices 在轮询时刷新已有机器人清单，但保留用户当前的勾选。
+    function mergeChoices(infoBots) {
+      const list = Array.isArray(infoBots) ? infoBots : []
+      const chosen = {}
+      for (const old of state.choices) {
+        if (old.selected) chosen[old.id] = true
+      }
+      if (state.choices.length === 0) {
+        for (const id of seedSelection({ config: {} })) chosen[id] = true
+      }
+      state.choices = list.map((b) => mapChoice(b, chosen))
+    }
+
+    function selectedIDs() {
+      const out = []
+      for (const c of state.choices) {
+        if (c.selected) out.push(c.id)
+      }
+      return out
+    }
+
+    function selectedCount() {
+      return selectedIDs().length
+    }
+
     function applyInfo(info, syncForm) {
       if (!info) return false
       state.available = !!info.available
       state.stateName = info.state || 'stopped'
       state.running = !!info.running
-      state.pid = Number(info.pid) || 0
       state.botId = Number(info.botId) || 0
       state.botName = info.botName || ''
       state.workspace = info.workspace || ''
-      state.targetBotId = Number(info.targetBotId) || 0
-      state.targetBotName = info.targetBotName || ''
-      state.targetWorkspace = info.targetWorkspace || ''
-      state.address = info.address || ''
-      state.addresses = Array.isArray(info.addresses) ? info.addresses : []
+      state.targets = Array.isArray(info.targets) ? info.targets : []
       state.message = info.message || ''
       state.startedAt = info.startedAt || ''
-      if (syncForm) applyConfig(info.config || {})
+      if (syncForm) {
+        applyConfig(info.config || {})
+        rebuildChoices(info.bots, info)
+      } else {
+        mergeChoices(info.bots)
+      }
       state.loaded = true
       return true
     }
@@ -106,19 +161,20 @@ export default {
         state.error = 'RPC 连接后端未就绪'
         return
       }
-      if (!state.botId) {
-        state.error = '先在左侧选择一个会话，确定要开放哪个机器人的工作区'
+      const ids = selectedIDs()
+      if (ids.length === 0) {
+        state.error = '至少勾选一个已有的机器人'
         return
       }
       state.busy = true
       state.error = ''
       try {
         const info = await ctx.api.callAsync('host', 'rpclink.start', {
-          botId: state.botId,
+          botIds: ids,
           config: formConfig(),
         })
         applyInfo(info, true)
-        ctx.toast('已发起 RPC 连接')
+        ctx.toast('已发起 RPC 连接（' + ids.length + ' 个机器人）')
       } catch (e) {
         state.error = errorText(e)
       } finally {
@@ -169,38 +225,29 @@ export default {
       pollTimer = setTimeout(function () { poll(my) }, 250)
     }
 
-    function botLine() {
-      if (!state.botName) return '尚未选择会话'
-      return state.botName + (state.workspace ? ' · ' + state.workspace : '')
-    }
-
-    function targetLine() {
-      return state.targetBotName || state.botName || '—'
-    }
-
-    function statusLabel() {
-      if (state.stateName === 'running') return '运行中'
-      if (state.stateName === 'starting') return state.tab === '中继连接' ? '正在连接中继…' : '正在启动…'
-      if (state.stateName === 'error') return '连接已中断'
-      return '未启动'
-    }
-
-    function statusColor() {
-      if (state.stateName === 'running') return theme.successText || theme.fg
-      if (state.stateName === 'error') return theme.errorText || '#B4444C'
-      return theme.tertiary
-    }
-
     function tokenState() {
       return state.token ? '已设置' : '未设置'
     }
 
     function canStop() {
-      return state.running && !state.busy
+      return state.targets.length > 0 && !state.busy
     }
 
     function canStart() {
       return !state.running && !state.busy
+    }
+
+    function targetLabel(t) {
+      if (t.state === 'running') return '运行中'
+      if (t.state === 'starting') return '连接中…'
+      if (t.state === 'error') return '启动失败'
+      return '未启动'
+    }
+
+    function targetColor(t) {
+      if (t.state === 'running') return theme.successText || theme.fg
+      if (t.state === 'error') return theme.errorText || '#B4444C'
+      return theme.tertiary
     }
 
     ctx.on('session', refreshStatus)
@@ -217,7 +264,7 @@ export default {
 
     return {
       state, theme, refreshStatus, start, stop,
-      botLine, targetLine, statusLabel, statusColor, tokenState, canStop, canStart,
+      selectedCount, tokenState, canStop, canStart, targetLabel, targetColor,
     }
   },
 }
@@ -231,52 +278,34 @@ export const template = (
       <Button a-on:click={refreshStatus}>刷新状态</Button>
     </Row>
     <Text font-size="12" a-bind:color={theme.tertiary} padding="6,0,8,0">
-      开启后按当前机器人的工作区、模型、权限和插件配置启动独立的 ada rpc 进程；桌面现有会话不受影响。手机可在「我的 → 连接模式」里连接这里显示的局域网地址，或经中继器配对。
+      可以多选桌面已有的机器人：每个机器人按自己的工作区、模型、权限和插件配置启动独立的 ada rpc 进程。局域网多选时监听端口从基础端口依次 +1；中继多选时第一个沿用房间号，其余使用「房间号-机器人ID」。
     </Text>
     <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'} padding="0,0,8,0">{state.error}</Text>
+    <Text a-if={state.message !== ''} font-size="12" a-bind:color={theme.tertiary} padding="0,0,8,0">{state.message}</Text>
 
     <Scroll fill-y grow min-height="0" radius="10" border="1"
             a-bind:border-color={theme.border} a-bind:background={theme.panel}>
       <Column padding="12" gap="10">
-        <Column gap="4" padding="10,12" radius="8" border="1"
+        <Column a-if={!state.running} gap="8" padding="10,12" radius="8" border="1"
                 a-bind:border-color={theme.border} a-bind:background={theme.bg}>
           <Row gap="8" align="center">
-            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>当前会话机器人</Text>
-            <Text font-size="12" single-line grow basis="0" min-width="0"
-                  a-bind:color={theme.tertiary}>{botLine()}</Text>
-          </Row>
-          <Text a-if={state.running} font-size="12" a-bind:color={theme.tertiary}>
-            正在提供：{targetLine()}
-          </Text>
-        </Column>
-
-        <Column gap="4" padding="10,12" radius="8" border="1"
-                a-bind:border-color={theme.border} a-bind:background={theme.bg}>
-          <Row gap="8" align="center">
-            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>连接状态</Text>
-            <Text font-size="12" font-weight="600" a-bind:color={statusColor()}>{statusLabel()}</Text>
-            <Text a-if={state.pid > 0} font-size="12" a-bind:color={theme.tertiary}>PID {state.pid}</Text>
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>已有机器人</Text>
+            <Text font-size="12" a-bind:color={theme.tertiary}>已选 {selectedCount()} / {state.choices.length}</Text>
             <Spacer />
-            <Text font-size="12" a-bind:color={theme.tertiary}>访问令牌：{tokenState()}</Text>
+            <Text a-if={state.botName !== ''} font-size="12" a-bind:color={theme.tertiary}>当前会话：{state.botName}</Text>
           </Row>
-          <Text a-if={state.message !== ''} font-size="12" a-bind:color={theme.tertiary}>{state.message}</Text>
-
-          <Column a-if={state.running && state.tab === '局域网直连'} gap="3">
-            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>手机端「局域网模式」填写</Text>
-            <Text font-size="12" a-bind:color={theme.tertiary}>服务器地址（任选一个手机能访问到本机的地址）：</Text>
-            <Text a-for="addr in state.addresses" a-key={addr} font-size="14" font-weight="600"
-                  a-bind:color={theme.fg}>{addr}</Text>
-            <Text a-if={state.addresses.length === 0} font-size="12" a-bind:color={theme.tertiary}>
-              当前没有发现可用的局域网地址。可改监听 0.0.0.0 后重启，或用 adb reverse 配 127.0.0.1。
-            </Text>
-            <Text font-size="12" a-bind:color={theme.tertiary}>访问令牌：与上方设置保持一致（当前{tokenState()}）。</Text>
-          </Column>
-
-          <Column a-if={state.running && state.tab === '中继连接'} gap="3">
-            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>手机端「中继模式」填写</Text>
-            <Text font-size="13" a-bind:color={theme.fg}>中继地址：{state.relay}</Text>
-            <Text font-size="13" a-bind:color={theme.fg}>房间号：{state.room}</Text>
-            <Text font-size="12" a-bind:color={theme.tertiary}>访问令牌：与上方设置保持一致（当前{tokenState()}）。</Text>
+          <Text a-if={state.choices.length === 0} font-size="12" a-bind:color={theme.tertiary}>
+            桌面还没有已存在的机器人，请先在主界面添加机器人。
+          </Text>
+          <Column a-if={state.choices.length > 0} gap="6">
+            <Column a-for="bot in state.choices" a-key={bot.id} gap="2" padding="8,10" radius="8" border="1"
+                    a-bind:border-color={theme.border} a-bind:background={theme.panel}>
+              <Row gap="6" align="center">
+                <Checkbox a-model={bot.selected}>{bot.name}</Checkbox>
+                <Text a-if={bot.current} font-size="11" a-bind:color={theme.tertiary}>当前会话</Text>
+              </Row>
+              <Text font-size="11" single-line a-bind:color={theme.tertiary}>{bot.workspace || '未设置工作区'}</Text>
+            </Column>
           </Column>
         </Column>
 
@@ -284,20 +313,20 @@ export const template = (
           <Tabs a-model={state.tab} options="局域网直连,中继连接" />
 
           <Column a-if={state.tab === '局域网直连'} gap="6">
-            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>监听地址</Text>
+            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>监听地址（基础端口）</Text>
             <TextInput a-model={state.listen} placeholder="监听地址，如 0.0.0.0:17890" />
             <Text font-size="12" a-bind:color={theme.tertiary}>
-              0.0.0.0:17890 可供同一 Wi-Fi 里的手机访问；只填 127.0.0.1 则限本机。监听非回环地址时必须填写访问令牌。
+              0.0.0.0:17890 可供同一 Wi-Fi 里的手机访问；只填 127.0.0.1 则限本机。多选时第二个机器人用 17891、第三个用 17892……；端口填 0 则由系统分别分配。监听非回环地址时必须填写访问令牌。
             </Text>
           </Column>
 
           <Column a-if={state.tab === '中继连接'} gap="6">
             <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>中继地址</Text>
             <TextInput a-model={state.relay} placeholder="中继地址，如 relay.example.com:17900" />
-            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>房间号</Text>
+            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>房间号（基础房间）</Text>
             <TextInput a-model={state.room} placeholder="房间号，如 office-desktop" />
             <Text font-size="12" a-bind:color={theme.tertiary}>
-              中继服务需已运行（ada relay）；手机与电脑填相同的地址、房间号和令牌。省略端口时默认 17900。
+              中继服务需已运行（ada relay）；手机与电脑填相同的地址、房间号和令牌。省略端口时默认 17900。多选时第一个机器人用此房间号，其余使用「房间号-机器人ID」。
             </Text>
           </Column>
 
@@ -312,20 +341,51 @@ export const template = (
           <Row gap="8" align="center">
             <PrimaryButton a-if={canStart()} a-on:click={start}>开启 RPC 连接</PrimaryButton>
             <Text a-if={state.busy} font-size="12" a-bind:color={theme.tertiary}>正在处理…</Text>
-            <Text a-if={!state.botId} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>
-              请先在左侧选择机器人会话。
+            <Text a-if={state.choices.length > 0 && selectedCount() === 0} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>
+              至少勾选一个机器人。
             </Text>
           </Row>
         </Column>
 
-        <Row a-if={state.running} gap="8" align="center">
-          <Button a-if={canStop()} a-on:click={stop}>停止连接</Button>
+        <Row a-if={state.targets.length > 0} gap="8" align="center">
+          <Button a-if={canStop()} a-on:click={stop}>停止全部连接</Button>
           <Text a-if={state.busy} font-size="12" a-bind:color={theme.tertiary}>正在处理…</Text>
-          <Text font-size="12" a-bind:color={theme.tertiary}>停止后可重新选择模式并修改参数。</Text>
+          <Text font-size="12" a-bind:color={theme.tertiary}>停止后可重新选择机器人并修改参数。</Text>
         </Row>
 
+        <Column a-if={state.targets.length > 0} gap="8">
+          <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>连接结果</Text>
+          <Column a-for="t in state.targets" a-key={t.botId} gap="4" padding="10,12" radius="8" border="1"
+                  a-bind:border-color={theme.border} a-bind:background={theme.bg}>
+            <Row gap="8" align="center">
+              <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>{t.botName}</Text>
+              <Text font-size="12" font-weight="600" a-bind:color={targetColor(t)}>{targetLabel(t)}</Text>
+              <Text a-if={t.pid > 0} font-size="12" a-bind:color={theme.tertiary}>PID {t.pid}</Text>
+              <Spacer />
+              <Text a-if={state.tab === '中继连接' && t.room !== ''} font-size="12" a-bind:color={theme.tertiary}>房间 {t.room}</Text>
+            </Row>
+            <Column a-if={state.tab === '局域网直连' && t.addresses.length > 0} gap="2">
+              <Text font-size="12" a-bind:color={theme.tertiary}>手机端「局域网模式」服务器地址（任选一个）：</Text>
+              <Text a-for="addr in t.addresses" a-key={addr} font-size="14" font-weight="600"
+                    a-bind:color={theme.fg}>{addr}</Text>
+            </Column>
+            <Text a-if={state.tab === '局域网直连' && t.state === 'running' && t.addresses.length === 0} font-size="12" a-bind:color={theme.tertiary}>
+              未发现可用局域网地址，可改监听 0.0.0.0 后重试，或用 adb reverse 配 127.0.0.1。
+            </Text>
+            <Text a-if={state.tab === '局域网直连' && t.state === 'starting' && t.addresses.length === 0} font-size="12" a-bind:color={theme.tertiary}>
+              正在启动 RPC 服务…
+            </Text>
+            <Column a-if={state.tab === '中继连接'} gap="2">
+              <Text font-size="13" a-bind:color={theme.fg}>中继：{t.relay}</Text>
+              <Text font-size="13" a-bind:color={theme.fg}>房间号：{t.room}</Text>
+            </Column>
+            <Text a-if={t.message !== ''} font-size="12" a-bind:color={theme.tertiary}>{t.message}</Text>
+          </Column>
+          <Text font-size="12" a-bind:color={theme.tertiary}>访问令牌：与上方设置保持一致（当前{tokenState()}）。</Text>
+        </Column>
+
         <Text font-size="12" a-bind:color={theme.tertiary}>
-          提示：这是桌面端启动的独立 RPC agent。关闭或退出桌面后连接会结束；再次打开此页点「开启 RPC 连接」即可。中继为明文 TCP，请放在可信网络或 VPN/SSH 隧道内。
+          提示：每个机器人都是桌面端启动的独立 RPC agent，关闭或退出桌面后连接结束。中继为明文 TCP，请放在可信网络或 VPN/SSH 隧道内。
         </Text>
       </Column>
     </Scroll>

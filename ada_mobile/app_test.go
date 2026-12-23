@@ -276,7 +276,7 @@ func TestMobileConnectBrowseAndSend(t *testing.T) {
 	}
 	waitTextUI(t, tt, "ada · 2 个工具 · 2 个插件")
 	waitTextUI(t, tt, "旧对话")
-	waitTextUI(t, tt, "最近会话")
+	waitTextUI(t, tt, "会话目录")
 	shotUI(t, tt, "mobile-home-connected.png")
 
 	// 搜索：有关键词时过滤，没匹配时给出空态。

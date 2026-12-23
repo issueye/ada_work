@@ -131,6 +131,9 @@ type app struct {
 	activeSession *ui.Signal[string]
 	currentChat   *ui.Signal[*chatState]
 	chats         map[string]*chatState // 只在 UI 线程访问
+	// pendingOpenSession 是切换机器人后准备自动打开的会话；连接成功并刷新完该
+	// 机器人的会话列表后消费一次。正常切机器人时为空。
+	pendingOpenSession string
 
 	permissions *ui.Signal[[]*permissionPrompt]
 	asks        *ui.Signal[[]*askPrompt]
@@ -144,6 +147,8 @@ type app struct {
 	bots       *ui.Signal[[]botProfile]
 	activeBot  *ui.Signal[string]
 	directory  *ui.Memo[[]dirRow]
+	// 每个机器人会话目录的缓存，展开在「机器人与项目组」抽屉的机器人下面。
+	botSessions *ui.Signal[map[string]botSessionEntry]
 
 	// 机器人编辑器（抽屉内添加/编辑）；editingBot 为空表示新增。
 	botEditorOpen *ui.Signal[bool]
@@ -199,6 +204,7 @@ func newApp() *app {
 		drawerOpen:    ui.NewSignal(false),
 		bots:          ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
 		activeBot:     ui.NewSignal(defaultBotID),
+		botSessions:   ui.NewSignalFunc[map[string]botSessionEntry](map[string]botSessionEntry{}, nil),
 		botEditorOpen: ui.NewSignal(false),
 		botName:       ui.NewSignal(""),
 		botMode:       ui.NewSignal(modeLAN),
@@ -467,6 +473,7 @@ func (a *app) disconnect() {
 	a.sessions.Set(nil)
 	a.search.Set("")
 	a.errText.Set("")
+	a.pendingOpenSession = ""
 	a.cancelAllPermissions()
 	a.cancelAllAsks()
 }
@@ -576,6 +583,11 @@ func (a *app) refreshSessions() {
 				return sessionWhen(list[i]).After(sessionWhen(list[j]))
 			})
 			a.sessions.Set(list)
+			a.rememberBotSessions(a.activeBot.Peek(), list)
+			if sid := a.pendingOpenSession; sid != "" {
+				a.pendingOpenSession = ""
+				a.openSession(sid)
+			}
 		})
 	}()
 }
@@ -598,6 +610,7 @@ func (a *app) newSession() {
 			}
 			list := append([]control.SessionInfo{info}, a.sessions.Peek()...)
 			a.sessions.Set(list)
+			a.rememberBotSessions(a.activeBot.Peek(), list)
 			st := a.ensureChat(info.ID, info.Title)
 			a.openChat(st)
 		})

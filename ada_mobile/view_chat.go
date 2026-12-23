@@ -602,8 +602,9 @@ func (a *app) composer(st *chatState) {
 				}}).OnClick(func() { a.cancelTurn(st) })
 			}, func() {
 				kit.Button("发送", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
-					Style:   primaryStyle(s.MinHeight(40), s.Padding(0, 12), s.Radius(20)),
-					Leading: iconLeading(lucide.Send),
+					Style: primaryStyle(s.Width(40), s.Height(40), s.MinHeight(40), s.Padding(0), s.Radius(20)),
+					// 发送只显示图标；按钮的可访问名称仍是「发送」，点击与读屏语义不变。
+					Content: kit.Slot{Render: func() ui.Element { return ui.Icon(lucide.Send()).Style(s.Size(18)) }},
 				}}).Disabled(func() bool {
 					return strings.TrimSpace(st.draft.Get()) == "" || a.status.Get() != statusConnected
 				}).OnClick(a.send)

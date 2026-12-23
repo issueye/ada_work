@@ -251,10 +251,19 @@ func (a *app) groupCount(name string) int {
 func (a *app) openDrawer() {
 	a.syncActiveFields()
 	a.drawerOpen.Set(true)
+	// 机器人下的会话目录：当前机器人的现成列表刷新一次，其余机器人用临时连接
+	// 拉取缓存（结果回来前显示「正在加载会话目录…」）。
+	a.refreshSessions()
+	a.prefetchBotSessions()
 }
 
 // switchBot 切换当前机器人：保存旧机器人的字段、应用新配置并重新连接。
 func (a *app) switchBot(id string) {
+	a.switchBotWithSession(id, "")
+}
+
+// switchBotWithSession 切换机器人，并在连接与目录刷新完成后打开 sessionID。
+func (a *app) switchBotWithSession(id, sessionID string) {
 	target, ok := a.findBot(id)
 	if !ok {
 		return
@@ -279,6 +288,10 @@ func (a *app) switchBot(id string) {
 		a.disconnect()
 	}
 	a.resetSessionState()
+	if e := a.botSessionEntryFor(id); e.Loaded {
+		a.sessions.Set(e.Sessions)
+	}
+	a.pendingOpenSession = sessionID
 	a.screen.Set(int(screenHome))
 	a.connect()
 }
@@ -383,6 +396,7 @@ func (a *app) saveBotDraft() {
 	}
 	wasActive := a.activeBot.Peek() == updated.ID
 	a.bots.Set(list)
+	a.forgetBotSessionEntry(updated.ID)
 	if wasActive {
 		a.applyProfile(updated)
 	}
@@ -416,6 +430,7 @@ func (a *app) deleteEditingBot() {
 	}
 	wasActive := a.activeBot.Peek() == id
 	a.bots.Set(next)
+	a.forgetBotSessionEntry(id)
 	if wasActive {
 		p := next[0]
 		a.activeBot.Set(p.ID)
