@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 修复：review-row 渲染「窗口未挂载」噪声、网关会话 memory 未接线刷屏
+
+- **窗口未挂载**：`UnmountWindow` 先 dispose JS 侧再删 Go 注册，排队中的渲染 pass 在间隙快照到该窗口（mounted 仍为 true）却在 JS 侧找不到它。现先摘 Go 注册并清 mounted 再 dispose，渲染 pass 撞到未挂载也静默跳过。
+- **memory 未接线**：聚合网关子 agent 的 hello 只声明 `host.computer`、没注册 `memory.*` 反向 handler，移动端会话里 auto-recall 每轮报未知反向方法、回顾误判宿主没有统一记忆。现 hello 声明 `memory` 并注册 handler，身份按连接绑定的机器人解析（网关会话不在桌面绑定表里），写入仍只能落自己的 bot 作用域。
+- **降噪**：memory-helper auto-recall 失败只提示一次；retrospect 无统一记忆时日志只打首次，界面行照常上报。
+
 ### 修复：双端经中继时桌面新会话不自动同步、移动端续聊报「会话不存在」
 
 - **根因一（不自动刷新）**：桌面新建会话没有任何目录变更事件推给移动端，移动端对未知会话的实时更新直接丢弃，只能手动刷新。现桌面新建会话经聚合网关推 `session/created`（`control.UpdateSessionCreated`，载荷 `SessionInfo`），移动端插入目录；错过通知时未知会话更新也会触发目录自动刷新。

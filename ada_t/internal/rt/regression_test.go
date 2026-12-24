@@ -5,7 +5,9 @@ package rt_test
 // 这些用例对应 README/分析里已经复现过的缺陷,防止回退。
 
 import (
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -371,4 +373,43 @@ export const template = (
 		tree := b.Tree("main")
 		return tree != nil && strings.Contains(tree.Dump(), "caught:") && strings.Contains(tree.Dump(), "panic")
 	}, "服务 panic 未转成 JS 异常")
+}
+
+// TestUnmountRenderRaceNoNoise:消息级槽位(props 变化重建、闲置回收)会
+// 高频挂载/卸载同一窗口 id;卸载与排队中的渲染 pass 竞态时不得刷
+// 「窗口未挂载」——那是时序噪声,不是故障。
+func TestUnmountRenderRaceNoNoise(t *testing.T) {
+	pkg := mustCompile(t, "Counter.tsx", map[string]string{"Counter.tsx": counterTSX})
+	b := headless.New()
+	var mu sync.Mutex
+	var logs []string
+	r, err := rt.New(pkg, rt.Options{
+		Logf: func(f string, a ...any) {
+			mu.Lock()
+			logs = append(logs, fmt.Sprintf(f, a...))
+			mu.Unlock()
+		},
+		OnTree: b.Apply,
+	})
+	if err != nil {
+		t.Fatalf("运行时: %v", err)
+	}
+	defer r.Close()
+	for i := 0; i < 50; i++ {
+		if _, err := r.MountWindow("slot:message.renderer:review-row:0@697", "Counter", nil); err != nil {
+			t.Fatalf("第 %d 次挂载: %v", i, err)
+		}
+		r.UnmountWindow("slot:message.renderer:review-row:0@697")
+	}
+	// 等排队中的渲染 pass 跑完(stats 走 loop,排在它们后面)。
+	if _, err := r.Stats(); err != nil {
+		t.Fatalf("Stats: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, ln := range logs {
+		if strings.Contains(ln, "窗口未挂载") {
+			t.Fatalf("卸载竞态刷了噪声日志: %s", ln)
+		}
+	}
 }

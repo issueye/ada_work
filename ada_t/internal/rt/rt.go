@@ -457,6 +457,11 @@ func (r *Runtime) renderPass() {
 		}
 		out, err := r.callString("renderWindow", w.ID)
 		if err != nil {
+			// 卸载与渲染排队竞态:JS 侧已 dispose、Go 侧快照还留着时
+			// 这不是故障,跳过即可,别刷「窗口未挂载」噪声。
+			if strings.Contains(err.Error(), "窗口未挂载") {
+				continue
+			}
 			r.logf("rt: 渲染窗口 %s 失败: %v", w.ID, err)
 			continue
 		}
@@ -543,18 +548,23 @@ func (r *Runtime) Fire(hid string, payload any) {
 // UnmountWindow 移除窗口:surface 侧 dispose 根实例(连带子实例、
 // 事件订阅与 handler),Go 侧清注册与渲染树。可从任意 goroutine 调。
 func (r *Runtime) UnmountWindow(winID string) {
-	// 先在 loop 上 dispose JS 侧(surface 的 windows/instances/handlers)
-	_, _ = r.runOnLoopString("unmountWindow", winID)
+	// 先摘 Go 侧注册并清 mounted,再 dispose JS 侧:反过来时,dispose 任务
+	// 完成、Go 删除还没执行的那一瞬,排队的渲染 pass 会快照到这个窗口
+	// (mounted 仍为 true)却在 JS 侧找不到它,刷「窗口未挂载」。
 	r.mu.Lock()
 	w := r.windows[winID]
 	delete(r.windows, winID)
 	r.mu.Unlock()
+	if w != nil {
+		w.mu.Lock()
+		w.mounted = false
+		w.tree = nil
+		w.mu.Unlock()
+	}
+	_, _ = r.runOnLoopString("unmountWindow", winID)
 	if w == nil {
 		return
 	}
-	w.mu.Lock()
-	w.tree = nil
-	w.mu.Unlock()
 	if r.opts.OnTree != nil {
 		r.opts.OnTree(winID, nil)
 	}

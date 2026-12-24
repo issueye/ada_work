@@ -240,6 +240,12 @@ func (g *rpcLinkGateway) startBots() error {
 		// computer 工具在移动端会话里同样可用:hello 声明 host.computer
 		// 扩展(见 initBots),反向调用透传到桌面 computer_use 进程。
 		g.handleGatewayComputer(cli)
+		// 统一记忆同理:hello 声明 memory 扩展(见 initBots),反向调用由
+		// 桌面宿主承接,身份按本连接绑定的机器人解析。缺了它,移动端会话里
+		// memory auto-recall 每轮报未知反向方法、回顾误判宿主没有统一记忆。
+		g.s.registerMemoryHandlers(func(method string, h func(json.RawMessage) (any, error)) {
+			cli.Handle(method, func(_ context.Context, params json.RawMessage) (any, error) { return h(params) })
+		}, spec.BotID)
 		go func() {
 			werr := cmd.Wait()
 			close(gb.exited)
@@ -256,6 +262,11 @@ func (g *rpcLinkGateway) startBots() error {
 	}
 	return nil
 }
+
+// gatewayHelloExtensions 是网关子 agent 的 hello 扩展声明:声明了就必须有
+// 真 handler 承接(host.computer 见 handleGatewayComputer,memory 见
+// registerMemoryHandlers),否则插件每轮报未知反向方法。
+var gatewayHelloExtensions = []string{"host.computer", "memory"}
 
 // initBots 并行完成每个子进程的 hello。子进程不含任何对外监听，只有网关
 // 在全部机器人就绪后开出唯一出口。
@@ -274,7 +285,7 @@ func (g *rpcLinkGateway) initBots() error {
 		go func(i int, b *rpcLinkGatewayBot) {
 			defer wg.Done()
 			var rep control.HelloReply
-			rep, errs[i] = b.cli.HelloWith(ctx, control.HelloRequest{ClientName: "ada_mobile", Extensions: []string{"host.computer"}})
+			rep, errs[i] = b.cli.HelloWith(ctx, control.HelloRequest{ClientName: "ada_mobile", Extensions: gatewayHelloExtensions})
 			if errs[i] == nil {
 				caps[i] = client.CapabilitiesOf(rep)
 			}

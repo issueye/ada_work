@@ -106,7 +106,7 @@ function reportInjected(ctx: Ctx, req: any, text: string): void {
   }
 }
 
-function applyAutoRecall(s: Config, ctx: Ctx, req: any, next: (v: any) => any): any {
+function applyAutoRecall(s: Config, ctx: Ctx, req: any, next: (v: any) => any, warnOnce: (msg: string) => void): any {
   const out = next(req)
   if (!s.autoRecall) return out
   try {
@@ -126,7 +126,7 @@ function applyAutoRecall(s: Config, ctx: Ctx, req: any, next: (v: any) => any): 
     reportInjected(ctx, base, text)
     return out
   } catch (err) {
-    ctx.log("memory auto-recall 跳过: " + errText(err))
+    warnOnce("memory auto-recall 跳过(后续同类错误不再提示): " + errText(err))
     return out
   }
 }
@@ -137,7 +137,14 @@ export function apply(ctx: Ctx, config?: Config): void {
   ctx.log("memory-helper 装配完成(source=host.memory, autoRecall=" + (autoRecall ? "on" : "off") + ")")
   if (autoRecall) {
     if (typeof ctx.waterfall !== "function") throw new Error("autoRecall 需要宿主提供 ctx.waterfall")
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoRecall(s, ctx, req, next), { priority: 120, mode: "best-effort" })
+    // 宿主没有 memory 扩展时每轮都会失败:只提示一次,不刷屏。
+    let recallWarned = false
+    const warnOnce = (msg: string): void => {
+      if (recallWarned) return
+      recallWarned = true
+      ctx.log(msg)
+    }
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoRecall(s, ctx, req, next, warnOnce), { priority: 120, mode: "best-effort" })
   }
 
   ctx.tool({

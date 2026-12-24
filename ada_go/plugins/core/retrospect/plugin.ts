@@ -408,8 +408,8 @@ export function apply(ctx: Ctx, config?: Config): void {
         ctx.log("回顾未启用:宿主没有 memory 扩展(记忆是宿主能力)")
       }
       const result = { action: "skip", written: 0, skillsWritten: 0, reason: "当前宿主没有统一记忆", kinds: [] }
+      // 界面行照常上报;日志只在首次 warned 时打一行,别每轮刷屏。
       reportReview(ctx, payload, result)
-      ctx.log("回顾:跳过(当前宿主没有统一记忆)")
       return result
     }
     const result = review(ctx, s, payload || {})

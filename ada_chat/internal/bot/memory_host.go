@@ -54,8 +54,17 @@ type memListParams struct {
 	Offset    int    `json:"offset,omitempty"`
 }
 
-// memoryIdentity 解析调用方并返回可见作用域。
-func (s *Supervisor) memoryIdentity(sessionID string) (int, []string, error) {
+// memoryIdentity 解析调用方并返回可见作用域。botOverride>0 时身份已由
+// 连接绑定确定(网关子 agent 一条连接只服务一个机器人),不再按 sessionId
+// 查桌面实例绑定——网关会话不在桌面绑定表里,查了只会误报未知会话;
+// sessionId 仍须非空,证明调用确实发生在会话内。
+func (s *Supervisor) memoryIdentity(sessionID string, botOverride int) (int, []string, error) {
+	if botOverride > 0 {
+		if strings.TrimSpace(sessionID) == "" {
+			return 0, nil, fmt.Errorf("无法识别调用方会话: %s", sessionID)
+		}
+		return botOverride, s.app.ScopesForBot(botOverride), nil
+	}
 	botID, ok := s.BotForAgentSession(sessionID)
 	if !ok || botID <= 0 {
 		return 0, nil, fmt.Errorf("无法识别调用方会话: %s", sessionID)
@@ -72,12 +81,12 @@ func decodeMemoryParams[T any](params json.RawMessage) (T, error) {
 }
 
 // rpcMemorySearch 处理 memory.search。
-func (s *Supervisor) rpcMemorySearch(_ *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcMemorySearch(params json.RawMessage, botOverride int) (any, error) {
 	in, err := decodeMemoryParams[memSearchParams](params)
 	if err != nil {
 		return nil, err
 	}
-	_, scopes, err := s.memoryIdentity(in.SessionID)
+	_, scopes, err := s.memoryIdentity(in.SessionID, botOverride)
 	if err != nil {
 		return nil, err
 	}
@@ -85,12 +94,12 @@ func (s *Supervisor) rpcMemorySearch(_ *instance, params json.RawMessage) (any, 
 }
 
 // rpcMemoryWrite 处理 memory.write:只能写自己的 bot 作用域。
-func (s *Supervisor) rpcMemoryWrite(_ *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcMemoryWrite(params json.RawMessage, botOverride int) (any, error) {
 	in, err := decodeMemoryParams[memWriteParams](params)
 	if err != nil {
 		return nil, err
 	}
-	botID, _, err := s.memoryIdentity(in.SessionID)
+	botID, _, err := s.memoryIdentity(in.SessionID, botOverride)
 	if err != nil {
 		return nil, err
 	}
@@ -114,12 +123,12 @@ func (s *Supervisor) rpcMemoryWrite(_ *instance, params json.RawMessage) (any, e
 }
 
 // rpcMemoryRead 处理 memory.read。
-func (s *Supervisor) rpcMemoryRead(_ *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcMemoryRead(params json.RawMessage, botOverride int) (any, error) {
 	in, err := decodeMemoryParams[memIDParams](params)
 	if err != nil {
 		return nil, err
 	}
-	botID, _, err := s.memoryIdentity(in.SessionID)
+	botID, _, err := s.memoryIdentity(in.SessionID, botOverride)
 	if err != nil {
 		return nil, err
 	}
@@ -127,12 +136,12 @@ func (s *Supervisor) rpcMemoryRead(_ *instance, params json.RawMessage) (any, er
 }
 
 // rpcMemoryUpdate 处理 memory.update:只能改自己的 bot 记忆。
-func (s *Supervisor) rpcMemoryUpdate(_ *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcMemoryUpdate(params json.RawMessage, botOverride int) (any, error) {
 	in, err := decodeMemoryParams[memUpdateParams](params)
 	if err != nil {
 		return nil, err
 	}
-	botID, _, err := s.memoryIdentity(in.SessionID)
+	botID, _, err := s.memoryIdentity(in.SessionID, botOverride)
 	if err != nil {
 		return nil, err
 	}
@@ -143,12 +152,12 @@ func (s *Supervisor) rpcMemoryUpdate(_ *instance, params json.RawMessage) (any, 
 }
 
 // rpcMemoryForget 处理 memory.forget:只能删自己的 bot 记忆。
-func (s *Supervisor) rpcMemoryForget(_ *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcMemoryForget(params json.RawMessage, botOverride int) (any, error) {
 	in, err := decodeMemoryParams[memIDParams](params)
 	if err != nil {
 		return nil, err
 	}
-	botID, _, err := s.memoryIdentity(in.SessionID)
+	botID, _, err := s.memoryIdentity(in.SessionID, botOverride)
 	if err != nil {
 		return nil, err
 	}
@@ -163,12 +172,12 @@ func (s *Supervisor) rpcMemoryForget(_ *instance, params json.RawMessage) (any, 
 }
 
 // rpcMemoryList 处理 memory.list:只列可见作用域。
-func (s *Supervisor) rpcMemoryList(_ *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcMemoryList(params json.RawMessage, botOverride int) (any, error) {
 	in, err := decodeMemoryParams[memListParams](params)
 	if err != nil {
 		return nil, err
 	}
-	_, scopes, err := s.memoryIdentity(in.SessionID)
+	_, scopes, err := s.memoryIdentity(in.SessionID, botOverride)
 	if err != nil {
 		return nil, err
 	}
@@ -198,14 +207,14 @@ func (s *Supervisor) rpcMemoryList(_ *instance, params json.RawMessage) (any, er
 }
 
 // rpcMemoryStats 处理 memory.stats:返回可见范围内的统计。
-func (s *Supervisor) rpcMemoryStats(_ *instance, params json.RawMessage) (any, error) {
+func (s *Supervisor) rpcMemoryStats(params json.RawMessage, botOverride int) (any, error) {
 	in, err := decodeMemoryParams[struct {
 		SessionID string `json:"sessionId"`
 	}](params)
 	if err != nil {
 		return nil, err
 	}
-	_, scopes, err := s.memoryIdentity(in.SessionID)
+	_, scopes, err := s.memoryIdentity(in.SessionID, botOverride)
 	if err != nil {
 		return nil, err
 	}
@@ -239,27 +248,21 @@ func (s *Supervisor) ownedMemoryRecord(botID int, id string, ownOnly bool) (memo
 	return rec, nil
 }
 
-// handleMemory 把 host.memory.* 注册到这条连接上。
+// handleMemory 把 host.memory.* 注册到桌面连接上:身份按会话绑定解析。
 func (s *Supervisor) handleMemory(r *instance) {
-	r.rpc.Handle("memory.search", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcMemorySearch(r, params)
-	})
-	r.rpc.Handle("memory.write", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcMemoryWrite(r, params)
-	})
-	r.rpc.Handle("memory.read", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcMemoryRead(r, params)
-	})
-	r.rpc.Handle("memory.update", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcMemoryUpdate(r, params)
-	})
-	r.rpc.Handle("memory.forget", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcMemoryForget(r, params)
-	})
-	r.rpc.Handle("memory.list", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcMemoryList(r, params)
-	})
-	r.rpc.Handle("memory.stats", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcMemoryStats(r, params)
-	})
+	s.registerMemoryHandlers(func(method string, h func(json.RawMessage) (any, error)) {
+		r.rpc.Handle(method, func(_ context.Context, params json.RawMessage) (any, error) { return h(params) })
+	}, 0)
+}
+
+// registerMemoryHandlers 注册全部 memory.* 方法。botOverride>0 表示连接已
+// 绑定机器人(网关),身份不再查桌面绑定表。
+func (s *Supervisor) registerMemoryHandlers(handle func(string, func(json.RawMessage) (any, error)), botOverride int) {
+	handle("memory.search", func(params json.RawMessage) (any, error) { return s.rpcMemorySearch(params, botOverride) })
+	handle("memory.write", func(params json.RawMessage) (any, error) { return s.rpcMemoryWrite(params, botOverride) })
+	handle("memory.read", func(params json.RawMessage) (any, error) { return s.rpcMemoryRead(params, botOverride) })
+	handle("memory.update", func(params json.RawMessage) (any, error) { return s.rpcMemoryUpdate(params, botOverride) })
+	handle("memory.forget", func(params json.RawMessage) (any, error) { return s.rpcMemoryForget(params, botOverride) })
+	handle("memory.list", func(params json.RawMessage) (any, error) { return s.rpcMemoryList(params, botOverride) })
+	handle("memory.stats", func(params json.RawMessage) (any, error) { return s.rpcMemoryStats(params, botOverride) })
 }
