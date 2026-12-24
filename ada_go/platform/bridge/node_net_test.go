@@ -153,7 +153,7 @@ export async function apply(ctx: Ctx) {
 }`, srv.URL, srv.URL, tcpPort, tcpHost)
 
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
-	p, err := bridge.New(bridge.Options{Name: "node-net", Artifact: art})
+	p, err := bridge.New(bridge.Options{Name: "node-net", Artifact: art, HostAllow: []string{"net"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ export function apply(ctx: any) {
 }`, port)
 
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
-	p, err := bridge.New(bridge.Options{Name: "node-net-error", Artifact: art})
+	p, err := bridge.New(bridge.Options{Name: "node-net-error", Artifact: art, HostAllow: []string{"net"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ export function apply(ctx: any) {
 }`, srv.URL)
 
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
-	p, err := bridge.New(bridge.Options{Name: "node-https", Artifact: art})
+	p, err := bridge.New(bridge.Options{Name: "node-https", Artifact: art, HostAllow: []string{"net"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,7 @@ export function apply(ctx: any): Promise<void> {
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
-	p, err := bridge.New(bridge.Options{Name: "node-tls", Artifact: art})
+	p, err := bridge.New(bridge.Options{Name: "node-tls", Artifact: art, HostAllow: []string{"net"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ export function apply(ctx: any): Promise<void> {
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
-	p, err := bridge.New(bridge.Options{Name: "node-tls-timeout", Artifact: art})
+	p, err := bridge.New(bridge.Options{Name: "node-tls-timeout", Artifact: art, HostAllow: []string{"net"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,5 +37,6 @@
       "description": "什么时候用 pty_* 工具，如何发送命令、等待输出并关闭交互式终端",
       "path": "${PLUGIN_PATH}/skills/pty-guide/SKILL.md"
     }
-  ]
+  ],
+  "host": ["host"]
 }

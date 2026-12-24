@@ -123,17 +123,35 @@ func TestHostGateAllowsListedOnly(t *testing.T) {
 	}
 }
 
-func TestHostGateNilKeepsLegacyAllOpen(t *testing.T) {
+// TestHostGateNilDeniesAll:未声明 host(第三方默认)零命名空间,
+// 核心机制保留——这是 host 白名单默认收紧的验收点。
+func TestHostGateNilDeniesAll(t *testing.T) {
 	got := mountHostGateProbe(t, nil)
+	for name, value := range map[string]string{
+		"fs": got.FS, "ask": got.Ask, "rpc": got.RPC, "secrets": got.Secrets, "env": got.Env,
+	} {
+		if value != "undefined" {
+			t.Fatalf("未声明 host 时 %s 应被裁掉(零命名空间): %+v", name, got)
+		}
+	}
+	if got.Store != "object" || got.Tool != "function" {
+		t.Fatalf("核心机制应保留: %+v", got)
+	}
+}
+
+// TestHostGateLegacyListKeepsCompat:内置兼容期旧名单除 env 外全部开放,
+// 由 loader 在 trust=builtin 且未声明时显式构造并告警。
+func TestHostGateLegacyListKeepsCompat(t *testing.T) {
+	got := mountHostGateProbe(t, bridge.LegacyHostNamespaces())
 	for name, value := range map[string]string{
 		"fs": got.FS, "ask": got.Ask, "rpc": got.RPC, "secrets": got.Secrets,
 	} {
 		if value == "undefined" {
-			t.Fatalf("未声明 host 字段时应保持旧行为(全部开放),%s 被裁掉了: %+v", name, got)
+			t.Fatalf("兼容旧名单下 %s 应开放: %+v", name, got)
 		}
 	}
 	if got.Env != "undefined" {
-		t.Fatalf("未声明 host 时 env 是 opt-in 命名空间,应保持关闭: %+v", got)
+		t.Fatalf("兼容旧名单不含 env(opt-in),应保持关闭: %+v", got)
 	}
 }
 
@@ -173,8 +191,11 @@ export function apply(ctx: any) {
 	if err := tryMount([]string{"fs", "secrets"}); err != nil {
 		t.Fatalf("列入 secrets 后应可导入: %v", err)
 	}
-	if err := tryMount(nil); err != nil {
-		t.Fatalf("未声明 host 字段时旧行为应可导入: %v", err)
+	if err := tryMount(nil); err == nil {
+		t.Fatal("未声明 host 时静态 import ada:secrets 应失败(零命名空间)")
+	}
+	if err := tryMount(bridge.LegacyHostNamespaces()); err != nil {
+		t.Fatalf("兼容旧名单应可导入: %v", err)
 	}
 }
 

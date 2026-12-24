@@ -9,5 +9,6 @@
       "tools",
       "workspace"
     ]
-  }
+  },
+  "host": ["workspace"]
 }

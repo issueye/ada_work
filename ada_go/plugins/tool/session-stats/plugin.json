@@ -26,5 +26,6 @@
     "capabilities": [
       "host.usage.get"
     ]
-  }
+  },
+  "host": []
 }

@@ -64,22 +64,29 @@ func TestDispatchGateAndUnregistered(t *testing.T) {
 	if _, err := s.Dispatch(ctx, pluginhost.CallInfo{}, "nope", "ping", nil); err == nil || !strings.Contains(err.Error(), "未注册") {
 		t.Fatalf("未注册命名空间应报错: %v", err)
 	}
-	// nil 白名单:普通命名空间开放,opt-in 关闭;模块表同步裁剪。
-	out, err := s.Dispatch(ctx, pluginhost.CallInfo{}, "demo", "ping", nil)
-	if err != nil || !strings.Contains(string(out), `"consumer":"p1"`) {
-		t.Fatalf("demo 应可调用且实例按消费者建: %s %v", out, err)
+	// nil 白名单(未声明 host):零命名空间,普通与 opt-in 一律被拒,
+	// 模块表为空——第三方插件必须显式声明 host 才拿得到宿主能力。
+	if _, err := s.Dispatch(ctx, pluginhost.CallInfo{}, "demo", "ping", nil); err == nil || !strings.Contains(err.Error(), "未被清单") {
+		t.Fatalf("未声明 host 时普通命名空间也应被拒: %v", err)
 	}
 	if _, err := s.Dispatch(ctx, pluginhost.CallInfo{}, "secret-ish", "ping", nil); err == nil || !strings.Contains(err.Error(), "未被清单") {
 		t.Fatalf("opt-in 命名空间在 nil 白名单下应被拒: %v", err)
 	}
-	mods := s.Modules()
-	if _, ok := mods["ada:demo"]; !ok {
-		t.Fatalf("ada:demo 应在模块表: %v", mods)
-	}
-	if _, ok := mods["ada:secret-ish"]; ok {
-		t.Fatalf("opt-in 模块不应进 nil 白名单的模块表: %v", mods)
+	if mods := s.Modules(); len(mods) != 0 {
+		t.Fatalf("未声明 host 时模块表应为空: %v", mods)
 	}
 	_ = s.Close(ctx)
+
+	// 显式声明后实例按消费者建。
+	s1 := reg.Open(pluginhost.Consumer{PluginID: "p1"}, []string{"demo"})
+	out, err := s1.Dispatch(ctx, pluginhost.CallInfo{}, "demo", "ping", nil)
+	if err != nil || !strings.Contains(string(out), `"consumer":"p1"`) {
+		t.Fatalf("demo 应可调用且实例按消费者建: %s %v", out, err)
+	}
+	if _, ok := s1.Modules()["ada:demo"]; !ok {
+		t.Fatalf("ada:demo 应在模块表: %v", s1.Modules())
+	}
+	_ = s1.Close(ctx)
 
 	// 显式列表:只开放列出的;直调 dispatch 也不能绕过。
 	s2 := reg.Open(pluginhost.Consumer{PluginID: "p2"}, []string{"secret-ish"})
@@ -110,7 +117,7 @@ func TestSessionCloseDisposesInstances(t *testing.T) {
 	if err := reg.Register(fakeModule("demo", false, &disposed)); err != nil {
 		t.Fatal(err)
 	}
-	s := reg.Open(pluginhost.Consumer{PluginID: "p1"}, nil)
+	s := reg.Open(pluginhost.Consumer{PluginID: "p1"}, []string{"demo"})
 	if _, err := s.Dispatch(context.Background(), pluginhost.CallInfo{}, "demo", "ping", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +205,7 @@ func TestAvailableAndServicesLookup(t *testing.T) {
 	lookup := func(name string) (any, bool) { v, ok := services[name]; return v, ok }
 
 	// 服务缺席:模块不进模块表,权限不开放,dispatch 报错。
-	s := reg.OpenWithLookup(pluginhost.Consumer{PluginID: "p"}, nil, lookup)
+	s := reg.OpenWithLookup(pluginhost.Consumer{PluginID: "p"}, []string{"demo"}, lookup)
 	if _, ok := s.Modules()["ada:demo"]; ok {
 		t.Fatal("服务缺席时模块不应进入模块表")
 	}
@@ -212,7 +219,7 @@ func TestAvailableAndServicesLookup(t *testing.T) {
 
 	// 服务后装:新会话的模块表完整,dispatch 动态拿到服务。
 	services["demo-svc"] = "v1"
-	s = reg.OpenWithLookup(pluginhost.Consumer{PluginID: "p"}, nil, lookup)
+	s = reg.OpenWithLookup(pluginhost.Consumer{PluginID: "p"}, []string{"demo"}, lookup)
 	defer func() { _ = s.Close(context.Background()) }()
 	if _, ok := s.Modules()["ada:demo"]; !ok {
 		t.Fatal("服务在场时模块应进入模块表")

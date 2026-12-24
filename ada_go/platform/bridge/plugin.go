@@ -63,7 +63,8 @@ type Options struct {
 	// kernel 在挂载时先 s.Apply(默认值+校验),JS 的 apply 拿到的是补全后的配置。
 	ConfigSchema *schema.Schema
 	// HostAllow 来自清单的 host 字段:允许的宿主命名空间白名单。
-	// nil 表示未声明(全部开放,兼容旧插件);显式给出(含空)则只开放列出的命名空间。
+	// nil 表示未声明——零命名空间(第三方默认收紧);显式给出(含空)
+	// 只开放列出的命名空间。内置兼容旧名单由 loader 显式构造。
 	HostAllow []string
 	// Pool 是 worker 槽位数(来自清单 runtime.pool):0/1 为单 Runtime(默认)。
 	// >1 仅允许清单声明 stateless:true 的 TS 插件:每个 slot 是独立 jsrt.Runtime,

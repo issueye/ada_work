@@ -158,7 +158,7 @@ export function apply(ctx: Ctx) {
 	}).WithInject("shell"))
 
 	p, err := bridge.New(bridge.Options{
-		Name: "js-shell", Artifact: art,
+		Name: "js-shell", Artifact: art, HostAllow: []string{"shell"},
 		Inject: kernel.Inject{Names: []string{"tools", "shell"}},
 	})
 	if err != nil {

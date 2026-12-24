@@ -24,7 +24,8 @@ func mountStubMemory(t *testing.T, app *kernel.App) {
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
-  "inject": {"required": ["prompts"]}
+  "inject": {"required": ["prompts"]},
+  "host": ["prompt"]
 }`
 	source := `import { appendSystemSection } from "ada:prompt"
 export function apply(ctx: any): void {

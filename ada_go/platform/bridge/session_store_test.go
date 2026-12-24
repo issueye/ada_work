@@ -37,7 +37,7 @@ export function apply(ctx: Ctx) {
 }`,
 	})
 	p, err := bridge.New(bridge.Options{
-		Name: "js-session", Artifact: art,
+		Name: "js-session", Artifact: art, HostAllow: []string{"session"},
 		Inject: kernel.Inject{Names: []string{"tools"}},
 	})
 	if err != nil {
@@ -176,7 +176,7 @@ export function apply(ctx: Ctx) {
 }`,
 	})
 	p, err := bridge.New(bridge.Options{
-		Name: "js-history", Artifact: art,
+		Name: "js-history", Artifact: art, HostAllow: []string{"session"},
 		Inject: kernel.Inject{Names: []string{"tools"}},
 	})
 	if err != nil {

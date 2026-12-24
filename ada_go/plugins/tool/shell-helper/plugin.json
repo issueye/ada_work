@@ -6,5 +6,6 @@
   "entry": "plugin.ts",
   "inject": {
     "required": ["tools", "shell"]
-  }
+  },
+  "host": ["shell"]
 }

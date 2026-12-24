@@ -66,8 +66,8 @@ type HostModule interface {
 	NewInstance(consumer Consumer) (Instance, error)
 }
 
-// OptInModule 是可选接口:声明该命名空间在清单未声明 host 时
-// 也不默认开放(新能力 opt-in,旧插件不自动继承)。
+// OptInModule 是可选接口:声明该命名空间是新能力 opt-in——
+// 兼容期旧名单(LegacyHostNamespaces)不包含它,只有显式声明才开放。
 type OptInModule interface {
 	OptIn() bool
 }
@@ -194,12 +194,14 @@ func (r *Registry) lookup(ns string) (HostModule, bool) {
 }
 
 // Allowed 判断白名单是否放行某命名空间,语义与清单 host 字段一致:
-//   - allow 为 nil(未声明):旧行为全部开放,opt-in 命名空间除外;
+//   - allow 为 nil(未声明):零命名空间——第三方插件必须显式声明 host,
+//     未声明不继承任何宿主能力(optIn 参数保留给兼容期旧名单的构造,
+//     不再影响未声明的判定);
 //   - 含 "*":全部开放(含 opt-in);
 //   - 显式列表(含空):只开放列出的。
 func Allowed(allow []string, namespace string, optIn bool) bool {
 	if allow == nil {
-		return !optIn
+		return false
 	}
 	for _, name := range allow {
 		if name == "*" || name == namespace {
@@ -222,7 +224,7 @@ type Session struct {
 	closed    bool
 }
 
-// Open 为消费插件开一个会话。allow 是清单 host 白名单(nil=未声明)。
+// Open 为消费插件开一个会话。allow 是清单 host 白名单(nil=未声明,零命名空间)。
 func (r *Registry) Open(consumer Consumer, allow []string) *Session {
 	return r.OpenWithLookup(consumer, allow, nil)
 }

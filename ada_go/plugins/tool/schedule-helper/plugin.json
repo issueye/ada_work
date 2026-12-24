@@ -32,5 +32,6 @@
       "host.schedule.toggle",
       "host.schedule.run"
     ]
-  }
+  },
+  "host": ["fs", "sched"]
 }

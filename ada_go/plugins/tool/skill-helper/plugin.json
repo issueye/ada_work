@@ -4,6 +4,6 @@
   "version": "0.1.1",
   "kind": "ts",
   "entry": "plugin.ts",
-  "inject": {"required": ["tools", "fs"]}
+  "inject": {"required": ["tools", "fs"]},
+  "host": ["fs", "host", "prompt"]
 }
-

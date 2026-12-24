@@ -56,7 +56,7 @@ export function apply(ctx: any) {
   })
   ctx.tool({ name: "ping", summary: "ping", input: { type: "object", properties: {} } }, () => "pong")
 }`
-	p, err := bridge.New(bridge.Options{Name: "reload-probe", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src})})
+	p, err := bridge.New(bridge.Options{Name: "reload-probe", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src}), HostAllow: []string{"llm"}})
 	if err != nil {
 		t.Fatal(err)
 	}

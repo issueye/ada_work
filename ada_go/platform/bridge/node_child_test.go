@@ -29,7 +29,7 @@ export function apply(ctx: Ctx) {
 }`,
 	})
 	p, err := bridge.New(bridge.Options{
-		Name: "node-child", Artifact: art,
+		Name: "node-child", Artifact: art, HostAllow: []string{"shell"},
 		Inject: kernel.Inject{Names: []string{"shell"}},
 	})
 	if err != nil {

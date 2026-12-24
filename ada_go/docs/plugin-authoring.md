@@ -71,7 +71,7 @@ plugins/<id>/
 | `inject.required` / `optional` | 依赖的服务名。**required 缺失 → pending**，不是静默跳过 |
 | `provide` | 插件对外提供的服务名（Go 插件由代码声明；TS 用 `ctx.provide`） |
 | `caps` | 代码需要的调用点能力（`fs.read`/`fs.write`/`exec`…），是**声明**，不是授权 |
-| `host` | TS 插件的宿主命名空间白名单：`fs` / `shell` / `secrets` / `plan` / `session` / `llm` / `prompt` / `tools` / `workspace` / `sched` / `subagent` / `jobs` / `host` / `ask` / `net`。缺省 = 旧行为全部开放；显式给出（含 `[]`）= 只开放列出的命名空间；`"*"` = 全部开放。见 §4.0.2 |
+| `host` | TS 插件的宿主命名空间白名单：`fs` / `shell` / `secrets` / `plan` / `session` / `llm` / `prompt` / `tools` / `workspace` / `sched` / `subagent` / `jobs` / `host` / `ask` / `net`。缺省（未声明）= **零命名空间**；显式给出（含 `[]`）= 只开放列出的命名空间；`"*"` = 全部开放。见 §4.0.2 |
 | `runtime.pool` + `stateless` | TS 插件 worker 槽位数（`{"runtime":{"pool":2}}`）。`pool>1` 必须同时 `"stateless": true`，上限 8。见 §4.0.3 |
 | `trust` | 由安装来源决定；磁盘上的 TS 插件一律 third-party |
 | `config` | **不要写**：参数属于 preset 的 `patch` |
@@ -276,8 +276,9 @@ export function apply(ctx, config) {
 
 ### 4.0.2 宿主命名空间白名单（`host`）
 
-`__adaHost` 与 bridge 注入的 `ada:*` 模块默认对所有 TS 插件整体可见。第三方插件可在
-清单里声明 `host` 白名单，把不需要的宿主能力裁掉：
+`__adaHost` 与 bridge 注入的 `ada:*` 模块按清单 `host` 白名单裁剪。
+**未声明 `host` 的插件拿不到任何宿主命名空间**（只剩核心机制）——
+第三方插件必须显式声明它实际用到的命名空间：
 
 ```json
 { "id": "my-plugin", "kind": "ts", "entry": "plugin.ts", "host": ["fs", "prompt"] }
@@ -293,8 +294,11 @@ export function apply(ctx, config) {
   `ask`→`ada:ask`；`net`→`node:http`/`fetch` 的宿主出口（`HTTPDo`/`DNSLookup`/`NetDial`/`TLSDial`…）。
 - **核心机制永远保留**：`ctx.tool`、`ctx.provide`/`emit`/`on`/`effect`/`waterfall`、`ctx.store`、
   `ctx.sessionStore`、`ctx.log`、`ada:store`。
-- 兼容性：字段缺省（`host` 不存在）沿用旧行为**除 `env` 外全部开放**（`env` 是新增能力,
-  必须显式声明才可用）；显式 `[]` 表示全部裁掉（只剩核心机制）；`"*"` 表示全部开放。
+- 默认收紧：字段缺省（`host` 不存在）= 零命名空间，与显式 `[]` 等价；
+  `"*"` 表示全部开放。内置 TS 插件已全部显式声明（门禁
+  `catalog.TestBuiltinTSPluginsDeclareHost` 静态扫描源码实际使用并核对覆盖）；
+  兼容期只有 `trust=builtin` 且未声明的插件由 loader 按旧名单
+  （除 `env` 外全部）开放并告警，第三方不走兼容路径。
   `host` 只约束「脚本能调到哪些宿主入口」——具体的 `fs`/`shell`/审批
   安全边界仍由 `policy/*` 装饰器决定，两者不互相替代。
 - 完备性由 `bridge.TestHostGateCoversHostFields` 守着：`jsrt.Host` 每新增一个导出字段都必须
@@ -335,8 +339,8 @@ apply 期调用（`CallInfo.Applying`），注册的 section 随消费插件卸�
    如 sched），调用时经 `CallInfo.Services` 取自己的服务链，策略装饰器照常生效。
 2. 在 `hostmod.DefaultRegistry` 静态预注册；命名空间冲突装配期报错。
    只有 Go 内置代码能注册，TS 插件不能——这是信任边界。
-3. 新能力默认 opt-in（实现 `OptIn() bool` 返回 true）：清单未声明 `host`
-   的旧插件不自动继承；`host` 白名单语义不变（缺省旧行为、显式列表、`"*"`），
+3. 新能力默认 opt-in（实现 `OptIn() bool` 返回 true）：兼容期旧名单不包含它，
+   未显式声明的插件不自动继承；`host` 白名单语义不变（缺省零命名空间、显式列表、`"*"`），
    门禁在 dispatch 入口再查一遍，直调 dispatch 也不能绕过。
 4. 方法 payload/返回值走 JSON；JS 侧 API 形状由 shim 决定，错误文本原样抛回 JS。
 

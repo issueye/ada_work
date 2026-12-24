@@ -68,7 +68,7 @@ export function apply(ctx: Ctx) {
     return JSON.stringify({ sid, scoped, readErr, globalN: n, keys })
   })
 }`
-	p, err := bridge.New(bridge.Options{Name: "session-store-probe", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src})})
+	p, err := bridge.New(bridge.Options{Name: "session-store-probe", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src}), HostAllow: []string{"session"}})
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}

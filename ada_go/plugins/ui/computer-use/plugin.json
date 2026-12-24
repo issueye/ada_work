@@ -30,5 +30,6 @@
       "host.computer.*"
     ],
     "digest": "sha256:1072cf42f4fd2927994e578bed91a56b99109c74364bbdc3d7e6eb10a66ba3a2"
-  }
+  },
+  "host": ["host"]
 }

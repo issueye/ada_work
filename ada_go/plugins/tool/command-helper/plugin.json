@@ -5,5 +5,6 @@
   "kind": "ts",
   "entry": "plugin.ts",
   "inject": {"required": ["tools", "shell"]},
-  "config": {"allow": ["git", "go"]}
+  "config": {"allow": ["git", "go"]},
+  "host": ["shell"]
 }

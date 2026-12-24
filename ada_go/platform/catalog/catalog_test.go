@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -145,3 +146,119 @@ func TestSameIndir(t *testing.T) {
 		t.Fatal("不同路径不应判定为同一目录")
 	}
 }
+
+// TestBuiltinTSPluginsDeclareHost 是 host 白名单默认收紧的门禁:
+// 内置 TS 插件必须在 plugin.json 显式声明 host(可以是 []),
+// 且声明必须覆盖源码实际用到的宿主命名空间——静态扫描 ada:<ns> 导入、
+// dispatch("<ns>") 直调、host.rpc 对象与 node 网络模块/fetch。
+// 新增 TS 插件漏声明或少声明,都会在这里失败,而不是运行期静默拿到
+// 全部命名空间(旧默认)或静默缺能力。
+func TestBuiltinTSPluginsDeclareHost(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "plugins"))
+	if err != nil {
+		t.Fatalf("解析插件根目录失败: %v", err)
+	}
+	var manifests []string
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == "ui") {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() && d.Name() == "plugin.json" {
+			manifests = append(manifests, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("扫描插件清单失败: %v", err)
+	}
+	tsCount := 0
+	for _, path := range manifests {
+		m, err := plugin.Load(filepath.Dir(path))
+		if err != nil {
+			t.Fatalf("加载清单 %s 失败: %v", path, err)
+		}
+		if m.Kind != "ts" {
+			continue
+		}
+		tsCount++
+		if m.Host == nil {
+			t.Errorf("内置 TS 插件 %s 未声明 host 白名单(%s):未声明默认零命名空间,请按实际使用补 host(不用宿主能力写 [])", m.ID, path)
+			continue
+		}
+		declared := map[string]bool{}
+		for _, ns := range m.Host {
+			declared[ns] = true
+		}
+		for ns := range scanHostUsage(t, filepath.Dir(path)) {
+			if ns == "store" {
+				continue // ada:store 是核心机制,任何白名单下保留
+			}
+			if !declared["*"] && !declared[ns] {
+				t.Errorf("内置 TS 插件 %s 源码用到宿主命名空间 %q,但 host 声明 %v 未覆盖", m.ID, ns, m.Host)
+			}
+		}
+	}
+	if tsCount == 0 {
+		t.Fatal("没有扫到内置 TS 插件,门禁失效")
+	}
+}
+
+// scanHostUsage 静态扫描插件后端源码(跳过 ui/skills/node_modules)
+// 实际用到的宿主命名空间。只做门禁用的粗扫描:宁可多报不可漏报,
+// 注释里提到 ada:xxx 也算——声明多一个命名空间的代价远小于漏声明。
+func scanHostUsage(t *testing.T, dir string) map[string]bool {
+	t.Helper()
+	used := map[string]bool{}
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case "ui", "skills", "node_modules":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		switch filepath.Ext(d.Name()) {
+		case ".ts", ".tsx", ".js", ".jsx", ".mjs":
+		default:
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		src := string(data)
+		for _, match := range adaModulePattern.FindAllStringSubmatch(src, -1) {
+			used[match[1]] = true
+		}
+		for _, match := range dispatchPattern.FindAllStringSubmatch(src, -1) {
+			used[match[1]] = true
+		}
+		if strings.Contains(src, "host.rpc") || strings.Contains(src, "__adaHost.rpc") {
+			used["host"] = true
+		}
+		for _, mod := range []string{"node:http", "node:https", "node:net", "node:dns", "node:tls"} {
+			if strings.Contains(src, mod) {
+				used["net"] = true
+			}
+		}
+		if strings.Contains(src, "fetch(") {
+			used["net"] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("扫描 %s 源码失败: %v", dir, err)
+	}
+	return used
+}
+
+var (
+	adaModulePattern = regexp.MustCompile(`ada:([a-z][a-z0-9-]*)`)
+	dispatchPattern  = regexp.MustCompile(`dispatch\(\s*"([a-z][a-z0-9-]*)"`)
+)

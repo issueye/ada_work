@@ -38,7 +38,7 @@ export function apply(ctx: Ctx) {
 }`,
 	})
 	p, err := bridge.New(bridge.Options{
-		Name: "js-ws", Artifact: art,
+		Name: "js-ws", Artifact: art, HostAllow: []string{"fs"},
 		Inject: kernel.Inject{Names: []string{"tools", "fs"}},
 	})
 	if err != nil {

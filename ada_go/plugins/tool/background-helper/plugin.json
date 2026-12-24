@@ -9,5 +9,6 @@
       "tools",
       "shell"
     ]
-  }
+  },
+  "host": ["jobs", "prompt"]
 }

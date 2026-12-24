@@ -31,5 +31,6 @@
       "host.ask.answer",
       "host.ask.cancel"
     ]
-  }
+  },
+  "host": ["ask"]
 }

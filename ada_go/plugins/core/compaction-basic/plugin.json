@@ -7,5 +7,6 @@
   "inject": {},
   "provide": [
     "compaction"
-  ]
+  ],
+  "host": ["llm"]
 }

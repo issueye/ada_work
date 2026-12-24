@@ -16,5 +16,6 @@
       "description": "机器人之间如何发布/订阅事件;派活前先读",
       "path": "${PLUGIN_PATH}/skills/bus-guide/SKILL.md"
     }
-  ]
+  ],
+  "host": ["host", "prompt"]
 }

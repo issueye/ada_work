@@ -56,7 +56,7 @@ export async function apply(ctx: Ctx) {
 }`, srv.URL, srv.URL, srv.URL)
 
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
-	p, err := bridge.New(bridge.Options{Name: "web-fetch", Artifact: art})
+	p, err := bridge.New(bridge.Options{Name: "web-fetch", Artifact: art, HostAllow: []string{"net"}})
 	if err != nil {
 		t.Fatal(err)
 	}
