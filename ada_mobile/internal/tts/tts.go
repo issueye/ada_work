@@ -1,16 +1,10 @@
-// Package tts 是移动端报告语音输出（TTS）的 Go 侧：经 mygo 原生插件
-// ada_tts 调用 sherpa-onnx + Kokoro 本地合成并播放，逐句朗读，上层
-// 维护分句队列推进。模型包的下载/校验/解压见 model.go。
+// Package tts 是移动端报告语音输出的 Go 侧：复用 ada_go/platform/tts 的多引擎
+// 在线合成能力，并由 Controller 串行管理「后台合成 + 原生 MediaPlayer 播放」。
 //
-// 运行时嵌入：sherpa-onnx 官方 Maven 坐标只在 JitPack，mygo 的
-// Android 模板只有 google()+mavenCentral()、插件 json 也无
-// repositories/本地文件字段，故由载体 native module
-// internal/tts/sherpa 把官方 AAR（构建期下载、SHA256 锁定）以本地
-// 文件依赖带进构建，classes 与 jni .so 随包；本包空白导入它确保
-// mygo 发现该模块。原生层仍用反射绑定 sherpa-onnx 类（插件在宿主
-// 库内、载体模块依赖宿主，编译期直引会成环），consumer-rules 保
-// R8 不裁剪。iOS 尚无 xcframework 接入，Swift 侧只实现接口骨架并
-// 回 RuntimeMissing（见 ios/AdaTtsPlugin.swift），另开一件。
+// 架构：Go 侧负责调在线接口把一句/一段合成写成音频文件（WAV/MP3），再交给
+// 原生插件 ada_tts 的 MediaPlayer 播放；播完原生发 done、失败发 error 回 Go。
+// 上层 readout.go 维护分句队列，onDone(nil) 后继续下一句。语速在 MediaPlayer
+// 端统一调节（playbackParams），因此各引擎对语速参数支持不一也不影响体验。
 package tts
 
 import (
@@ -18,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -25,60 +20,84 @@ import (
 
 	"github.com/egoist/mygo"
 
-	// 载体 native module：把 sherpa-onnx AAR 带进 Android 构建，
-	// 空白导入让 mygo 的 go list -deps 发现它（见 sherpa 包说明）。
-	_ "ada_mobile/internal/tts/sherpa"
+	core "github.com/issueye/ada_go_v2/platform/tts"
+)
+
+// 引擎核心、配置与错误类型统一由 ada_go/platform/tts 提供，中继服务与移动端共用。
+type (
+	Config       = core.Config
+	Error        = core.Error
+	ProviderInfo = core.ProviderInfo
+	VoiceOption  = core.VoiceOption
+)
+
+const (
+	CodeRuntimeMissing  = core.CodeRuntimeMissing
+	CodeUnavailable     = core.CodeUnavailable
+	CodeBusy            = core.CodeBusy
+	CodeConfigMissing   = core.CodeConfigMissing
+	CodeCancelled       = core.CodeCancelled
+	CodeSpeakFailed     = core.CodeSpeakFailed
+	CodeContentRejected = core.CodeContentRejected
+
+	ProviderAda = core.ProviderAda
+
+	// 仅保留历史常量别名以兼容旧测试/内部引用；移动端 UI 只暴露 ProviderAda。
+	ProviderEdge     = core.ProviderEdge
+	ProviderDeepSeek = core.ProviderDeepSeek
+	ProviderStepFun  = core.ProviderStepFun
+	ProviderTencent  = core.ProviderTencent
+	ProviderOpenAI   = core.ProviderOpenAI
+
+	// 移动端只保留聚合服务这一个朗读引擎：各厂商引擎由中继服务统一托管。
+	DefaultTTSProvider = core.ProviderAda
 )
 
 const pluginID = "ada_tts"
 
-// DefaultSpeakerID 是 Kokoro v1.1 多语言包的中文女声音色 sid（中文
-// 音色在 sid 3 附近）；待真机试听后调整，只改这一处。
-const DefaultSpeakerID = 3
-
-// 错误码：原生侧 PluginFailure 与事件 error 共用同一套，上层按 Code 映射文案。
-const (
-	CodeRuntimeMissing = "RuntimeMissing" // sherpa-onnx 运行时不在包内（iOS 未接入/Android 异常）
-	CodeUnavailable    = "Unavailable"    // 当前平台没有原生 TTS 插件（桌面预览）
-	CodeBusy           = "Busy"           // 已有一句在合成/播放
-	CodeCancelled      = "Cancelled"      // 播放途中被 Stop 作废
-	CodeModelMissing   = "ModelMissing"   // 模型目录缺关键文件
-	CodeSpeakFailed    = "SpeakFailed"    // 其它合成/播放失败
-)
-
-// Error 是带 Code 的语音输出错误；Message 是给人看的说明。
-type Error struct {
-	Code    string
-	Message string
+// Providers 返回移动端唯一可选的朗读引擎（A哒聚合服务）。
+func Providers() []core.ProviderInfo {
+	return []core.ProviderInfo{*core.ProviderByID(core.ProviderAda)}
 }
 
-func (e *Error) Error() string {
-	if e.Code == "" {
-		return e.Message
-	}
-	if e.Message == "" {
-		return e.Code
-	}
-	return e.Code + ": " + e.Message
+// ProviderByID 兼容旧配置里保存的其它引擎值：一律映射到聚合服务。
+func ProviderByID(id string) *core.ProviderInfo {
+	p := *core.ProviderByID(core.ProviderAda)
+	return &p
 }
 
-// Controller 串行管理一句朗读：同一时刻只允许一句在合成/播放，
-// 事件订阅只订一次、按当前句分发；done/error 到达或 Stop 后会话
-// 关闭，迟到事件直接丢弃，不会串到下一句。分句队列由上层维护：
-// onDone(nil) 后再 Speak 下一句。
+// NormalizeConfig 把任何旧引擎配置归一为聚合服务配置（保留令牌与地址/音色）。
+func NormalizeConfig(c Config) Config {
+	c.Provider = core.ProviderAda
+	return core.NormalizeConfig(c)
+}
+
+func ValidateConfig(c Config) error {
+	return core.ValidateConfig(NormalizeConfig(c))
+}
+
+// synthesizeFn 可在测试中替换，避免单测依赖外网。
+var synthesizeFn = func(ctx context.Context, cfg Config, text, outDir string) (string, error) {
+	return core.Synthesize(ctx, NormalizeConfig(cfg), text, outDir)
+}
+
+// Controller 串行管理一句朗读（含后台在线合成与原生播放）：同一时刻只允许
+// 一句在合成/播放。事件订阅只订一次、按当前句分发；Stop 会取消正在进行的
+// HTTP/WebSocket 请求并释放原生播放器，迟到事件直接丢弃。
 type Controller struct {
 	mu         sync.Mutex
 	subscribed bool
 	active     bool
 	gen        int
 	onDone     func(error)
+	cancel     context.CancelFunc
+	playPath   string
 }
 
-// New 创建语音输出控制器；桌面预览下 Available 为 false，入口应隐藏。
+// New 创建语音输出控制器；桌面预览下 Available 为 false，入口隐藏。
 func New() *Controller { return &Controller{} }
 
-// 测试可注入假的平台与原生调用，验证可用性、事件分发与竞态语义
-// （仿 internal/voice 的 currentGOOS/callNative 模式）。
+// 测试可注入假的平台与原生调用。
 var (
 	currentGOOS     = runtime.GOOS
 	nativeAvailable = func() bool { return mygo.Native(pluginID).Available() }
@@ -88,51 +107,41 @@ var (
 	subscribeNative = func(name string, fn func(data []byte)) {
 		mygo.Native(pluginID).On(name, fn)
 	}
-	// speak 的原生 reply 只确认已受理（合成在后台线程），不等待播完，
-	// 因此超时只需覆盖反射绑定与建实例；pause/resume/stop 是即时调用。
-	speakTimeout = 30 * time.Second
-	ctlTimeout   = 8 * time.Second
+	ctlTimeout = 8 * time.Second
 )
 
-// Available 报告当前平台能否朗读：仅 Android/iOS 且原生插件在包内。
-// Android 运行时由载体模块随包；iOS 未接入，Speak 回
-// CodeRuntimeMissing，上层据此明示。
-// RuntimeEmbedded 报告 sherpa-onnx 运行时是否随包：Android 由载体
-// 模块嵌入 AAR 为真；iOS xcframework 未接入为假，引导文案据此决定
-// 是否警告「下载后暂不能播放」。
-func RuntimeEmbedded() bool { return currentGOOS == "android" }
-
+// Available 报告当前平台能否朗读：Android 且原生播放插件在包内。
+// 在线引擎在 Go 侧合成，原生只负责 MediaPlayer 播放，无需本地模型/运行时。
 func (c *Controller) Available() bool {
 	if c == nil {
 		return false
 	}
-	if currentGOOS != "android" && currentGOOS != "ios" {
+	if currentGOOS != "android" {
 		return false
 	}
 	return nativeAvailable()
 }
 
 type speakArgs struct {
-	ModelDir string  `json:"modelDir"`
-	Text     string  `json:"text"`
-	Speed    float64 `json:"speed"`
-	SID      int     `json:"sid"`
+	Path  string  `json:"path"`
+	Speed float64 `json:"speed"`
 }
 
-// Speak 合成并播放一句。原生受理成功后立即返回，播完经 onDone(nil)
-// 通知、合成/播放失败经 onDone(err) 通知（回调在主线程触发，mygo
-// Native.On 语义）。不可用回 CodeUnavailable、已有一句在播回
-// CodeBusy、运行时缺库回 CodeRuntimeMissing——这些同步错误不会再
-// 调 onDone。speed 会夹到 [0.5, 2.0]，0 按 1.0。
-func (c *Controller) Speak(modelDir, text string, speed float64, onDone func(error)) error {
+// Speak 开始朗读一段文本：先在后台调用所选在线引擎合成，合成成功后交给原生
+// 播放器播放；播完经 onDone(nil)、失败经 onDone(err) 通知（原生事件在主线程，
+// 合成失败从后台 goroutine 回调，调用方按需 postRun 回 UI 线程）。参数校验失败、
+// 未连接原生或 Busy 同步返回错误且不调 onDone。speed 夹到 [0.5, 2.0]，0 按 1.0。
+func (c *Controller) Speak(cfg Config, text string, speed float64, onDone func(error)) error {
 	if !c.Available() {
 		return &Error{Code: CodeUnavailable, Message: "当前平台不支持语音朗读"}
 	}
-	if strings.TrimSpace(modelDir) == "" {
-		return &Error{Code: CodeModelMissing, Message: "语音模型尚未下载"}
-	}
-	if strings.TrimSpace(text) == "" {
+	text = strings.TrimSpace(text)
+	if text == "" {
 		return &Error{Code: CodeSpeakFailed, Message: "没有可朗读的文本"}
+	}
+	cfg = NormalizeConfig(cfg)
+	if err := ValidateConfig(cfg); err != nil {
+		return err
 	}
 	if speed <= 0 {
 		speed = 1
@@ -153,29 +162,41 @@ func (c *Controller) Speak(modelDir, text string, speed float64, onDone func(err
 	gen := c.gen
 	c.active = true
 	c.onDone = onDone
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	c.cancel = cancel
 	c.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), speakTimeout)
-	defer cancel()
-	args := speakArgs{ModelDir: modelDir, Text: text, Speed: speed, SID: DefaultSpeakerID}
-	if err := callNative(ctx, "speak", args); err != nil {
-		// 受理失败（含 RuntimeMissing）：会话归还，允许上层重试/提示；
-		// 途中被 Stop（gen 已变）时会话归新状态管，这里不回滚。
-		c.mu.Lock()
-		if c.gen == gen {
-			c.active = false
-			c.onDone = nil
+	go func() {
+		path, err := synthesizeFn(ctx, cfg, text, os.TempDir())
+		cancel() // 合成阶段结束，后续原生播放不再受合成 ctx 约束
+		if err != nil {
+			c.failIfCurrent(gen, asError(err))
+			return
 		}
+		c.mu.Lock()
+		if c.gen != gen || !c.active {
+			c.mu.Unlock()
+			_ = os.Remove(path)
+			return
+		}
+		c.playPath = path
 		c.mu.Unlock()
-		return asError(err)
-	}
+
+		sctx, scancel := context.WithTimeout(context.Background(), ctlTimeout)
+		err = callNative(sctx, "speak", speakArgs{Path: path, Speed: speed})
+		scancel()
+		if err != nil {
+			_ = os.Remove(path)
+			c.failIfCurrent(gen, asError(err))
+		}
+	}()
 	return nil
 }
 
-// Pause 暂停当前句播放（原生 AudioTrack.pause）；没有句子在播时空操作。
+// Pause 暂停当前播放；正在后台合成时也会记下，原生 prepared 后保持暂停。
 func (c *Controller) Pause() { c.control("pause") }
 
-// Resume 继续当前句播放（原生 AudioTrack.play）；没有句子在播时空操作。
+// Resume 继续当前播放。
 func (c *Controller) Resume() { c.control("resume") }
 
 func (c *Controller) control(method string) {
@@ -192,9 +213,8 @@ func (c *Controller) control(method string) {
 	}
 }
 
-// Stop 立即停播并作废当前句（新一轮开始/离开会话/审批到达时用）：
-// 会话当场关闭且不调 onDone，之后到达的 done/error 不再分发。
-// 没有句子在播时是空操作。
+// Stop 立即停播并作废当前句（取消在线请求、释放原生播放器）：会话当场关闭且
+// 不调 onDone，之后到达的 done/error 不再分发。没有句子在跑时是空操作。
 func (c *Controller) Stop() {
 	c.mu.Lock()
 	if !c.active {
@@ -203,8 +223,19 @@ func (c *Controller) Stop() {
 	}
 	c.gen++
 	c.active = false
+	fnCancel := c.cancel
+	c.cancel = nil
+	path := c.playPath
+	c.playPath = ""
 	c.onDone = nil
 	c.mu.Unlock()
+
+	if fnCancel != nil {
+		fnCancel()
+	}
+	if path != "" {
+		_ = os.Remove(path)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), ctlTimeout)
 	defer cancel()
 	if err := callNative(ctx, "stop", nil); err != nil {
@@ -212,8 +243,47 @@ func (c *Controller) Stop() {
 	}
 }
 
+func (c *Controller) failIfCurrent(gen int, err error) {
+	if fn, ok := c.closeSessionFor(gen); ok && fn != nil {
+		fn(err)
+	}
+}
+
+func (c *Controller) closeSessionFor(gen int) (func(error), bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.active || c.gen != gen {
+		return nil, false
+	}
+	return c.closeSessionLocked(), true
+}
+
+func (c *Controller) closeSession() (func(error), bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.active {
+		return nil, false
+	}
+	return c.closeSessionLocked(), true
+}
+
+func (c *Controller) closeSessionLocked() func(error) {
+	c.active = false
+	fn := c.onDone
+	c.onDone = nil
+	if c.cancel != nil {
+		c.cancel()
+		c.cancel = nil
+	}
+	path := c.playPath
+	c.playPath = ""
+	if path != "" {
+		go func() { _ = os.Remove(path) }()
+	}
+	return fn
+}
+
 // subscribeLocked 只订一次 done/error 两个事件，之后按当前句分发。
-// 调用方须持有 c.mu。
 func (c *Controller) subscribeLocked() {
 	if c.subscribed {
 		return
@@ -229,30 +299,13 @@ func (c *Controller) subscribeLocked() {
 			Code    string `json:"code"`
 			Message string `json:"message"`
 		}
-		if json.Unmarshal(data, &p) != nil {
-			p.Code = CodeSpeakFailed
-		}
-		if p.Code == "" {
+		if json.Unmarshal(data, &p) != nil || p.Code == "" {
 			p.Code = CodeSpeakFailed
 		}
 		if fn, ok := c.closeSession(); ok && fn != nil {
 			fn(&Error{Code: p.Code, Message: p.Message})
 		}
 	})
-}
-
-// closeSession 关闭当前句并返回其 onDone；没有句子时 ok=false，
-// 迟到/重复的 done/error 据此丢弃。
-func (c *Controller) closeSession() (func(error), bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.active {
-		return nil, false
-	}
-	c.active = false
-	fn := c.onDone
-	c.onDone = nil
-	return fn, true
 }
 
 // asError 把原生调用错误归一成 *Error，保留原生 Code 供上层映射文案。
@@ -265,7 +318,10 @@ func asError(err error) error {
 		return &Error{Code: CodeUnavailable, Message: "当前平台不支持语音朗读"}
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return &Error{Code: CodeSpeakFailed, Message: "等待语音合成启动超时"}
+		return &Error{Code: CodeSpeakFailed, Message: "语音请求超时，请检查网络后重试"}
+	}
+	if errors.Is(err, context.Canceled) {
+		return &Error{Code: CodeCancelled, Message: "朗读已取消"}
 	}
 	var te *Error
 	if errors.As(err, &te) {

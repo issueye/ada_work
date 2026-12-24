@@ -22,7 +22,7 @@ import (
 )
 
 // appVersion 是移动端版本号，展示在「我的」页与关于区。
-const appVersion = "0.4.2"
+const appVersion = "0.5.4"
 
 // screen 是移动端的页面：三个底部 Tab + 全屏聊天页。
 type screen int
@@ -209,23 +209,31 @@ type app struct {
 	dictationBase string
 	dictationChat *chatState
 	dictationGen  int
-	// ttsSvc/ttsModel 是报告语音输出（main 注入 tts.New()，模型
-	// 管理器按配置目录懒创建，测试注入假实现）；nil 或平台不可用
-	// 时朗读入口隐藏。speechMode/Msg/Full/SpeedIdx/ModelStatus 是
-	// 朗读与下载引导信号，speechQueue/Idx/Gen/Text/Chat 记录分句
-	// 队列与归属，Gen 作废停止/切换后迟到的 onDone。只在 UI 线程访问。
-	ttsSvc         ttsService
-	ttsModel       ttsModelService
-	speechMode     *ui.Signal[speechMode]
-	speechMsg      *ui.Signal[*chatMessage]
-	speechFull     *ui.Signal[bool]
-	speechSpeedIdx *ui.Signal[int]
-	speechStatus   *ui.Signal[tts.ModelStatus]
-	speechQueue    []string
-	speechIdx      int
-	speechGen      int
-	speechText     string
-	speechChat     *chatState
+	// ttsSvc 是报告语音输出（main 注入 tts.New()，测试注入假实现）；
+	// nil 或平台不可用时朗读入口隐藏。在线引擎设置按引擎各存一份 profile，
+	// 切换引擎不丢各自已填的 Key 与音色。speechMode/Msg/GuideReason 与
+	// speechQueue/Idx/Gen/Text/Chat 是朗读状态，只在 UI 线程访问。
+	ttsSvc            ttsService
+	speechMode        *ui.Signal[speechMode]
+	speechMsg         *ui.Signal[*chatMessage]
+	speechGuideReason *ui.Signal[string]
+	ttsProvider       *ui.Signal[string]
+	ttsKey            *ui.Signal[string]
+	ttsBaseURL        *ui.Signal[string]
+	ttsVoice          *ui.Signal[string]
+	ttsModelName      *ui.Signal[string]
+	ttsSecretID       *ui.Signal[string]
+	ttsSecretKey      *ui.Signal[string]
+	ttsRegion         *ui.Signal[string]
+	ttsProfilesMu     sync.Mutex
+	ttsProfiles       map[string]tts.Config
+	speechCfg         tts.Config
+	speechQueue       []string
+	speechIdx         int
+	speechSkipped     int
+	speechGen         int
+	speechText        string
+	speechChat        *chatState
 	// residentOn 表示当前连接策略需要后台常驻（中继重试期间保持，手动断开释放）。
 	residentOn *ui.Signal[bool]
 
@@ -307,40 +315,47 @@ func newApp() *app {
 		roomRevealed:    ui.NewSignalFunc(map[string]bool{}, nil),
 		// 默认视为已看过：只有 loadConfig 确认是首次打开（无保存配置）
 		// 时才放出引导/提示，老用户升级不被打扰，测试也不受影响。
-		guideSeen:      ui.NewSignal(true),
-		hintSeen:       ui.NewSignal(true),
-		copiedCmd:      ui.NewSignal(false),
-		themeMode:      ui.NewSignal(themeSystem),
-		creatingBot:    ui.NewSignal(0),
-		refreshing:     ui.NewSignal(false),
-		saving:         ui.NewSignal(false),
-		sessionMenu:    ui.NewSignal(""),
-		unread:         ui.NewSignalFunc(map[string]bool{}, nil),
-		outbox:         ui.NewSignalFunc[[]queuedMessage](nil, nil),
-		sessionLimits:  ui.NewSignalFunc(map[int]int{}, nil),
-		capToolLimit:   ui.NewSignal(capsPageSize),
-		capPluginLimit: ui.NewSignal(capsPageSize),
-		lastToast:      ui.NewSignal(""),
-		residentOn:     ui.NewSignal(false),
-		dictating:      ui.NewSignal(false),
-		speechMode:     ui.NewSignal(speechIdle),
-		speechMsg:      ui.NewSignal[*chatMessage](nil),
-		speechFull:     ui.NewSignal(false),
-		speechSpeedIdx: ui.NewSignal(speechDefaultSpeedIdx),
-		speechStatus:   ui.NewSignal(tts.ModelStatus{Total: tts.ModelSize}),
-		drawerOpen:     ui.NewSignal(false),
-		bots:           ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
-		activeBot:      ui.NewSignal(defaultBotID),
-		botEditorOpen:  ui.NewSignal(false),
-		botDeleteArmed: ui.NewSignal(false),
-		botName:        ui.NewSignal(""),
-		botMode:        ui.NewSignal(modeLAN),
-		botAddr:        ui.NewSignal(""),
-		botRelayAddr:   ui.NewSignal(""),
-		botRoom:        ui.NewSignal(""),
-		botToken:       ui.NewSignal(""),
-		botGroup:       ui.NewSignal(""),
-		botErr:         ui.NewSignal(""),
+		guideSeen:         ui.NewSignal(true),
+		hintSeen:          ui.NewSignal(true),
+		copiedCmd:         ui.NewSignal(false),
+		themeMode:         ui.NewSignal(themeSystem),
+		creatingBot:       ui.NewSignal(0),
+		refreshing:        ui.NewSignal(false),
+		saving:            ui.NewSignal(false),
+		sessionMenu:       ui.NewSignal(""),
+		unread:            ui.NewSignalFunc(map[string]bool{}, nil),
+		outbox:            ui.NewSignalFunc[[]queuedMessage](nil, nil),
+		sessionLimits:     ui.NewSignalFunc(map[int]int{}, nil),
+		capToolLimit:      ui.NewSignal(capsPageSize),
+		capPluginLimit:    ui.NewSignal(capsPageSize),
+		lastToast:         ui.NewSignal(""),
+		residentOn:        ui.NewSignal(false),
+		dictating:         ui.NewSignal(false),
+		speechMode:        ui.NewSignal(speechIdle),
+		speechMsg:         ui.NewSignal[*chatMessage](nil),
+		speechGuideReason: ui.NewSignal(""),
+		ttsProvider:       ui.NewSignal(tts.DefaultTTSProvider),
+		ttsKey:            ui.NewSignal(""),
+		ttsBaseURL:        ui.NewSignal(""),
+		ttsVoice:          ui.NewSignal(""),
+		ttsModelName:      ui.NewSignal(""),
+		ttsSecretID:       ui.NewSignal(""),
+		ttsSecretKey:      ui.NewSignal(""),
+		ttsRegion:         ui.NewSignal("ap-guangzhou"),
+		ttsProfiles:       map[string]tts.Config{},
+		drawerOpen:        ui.NewSignal(false),
+		bots:              ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
+		activeBot:         ui.NewSignal(defaultBotID),
+		botEditorOpen:     ui.NewSignal(false),
+		botDeleteArmed:    ui.NewSignal(false),
+		botName:           ui.NewSignal(""),
+		botMode:           ui.NewSignal(modeLAN),
+		botAddr:           ui.NewSignal(""),
+		botRelayAddr:      ui.NewSignal(""),
+		botRoom:           ui.NewSignal(""),
+		botToken:          ui.NewSignal(""),
+		botGroup:          ui.NewSignal(""),
+		botErr:            ui.NewSignal(""),
 	}
 	// filtered 是「会话列表 + 搜索关键词」的派生结果；Home 用 For 订阅它。
 	// 关键词同时匹配会话标题/id 与所属机器人名：搜机器人名能看到它名下
@@ -442,6 +457,13 @@ func (a *app) startClock() {
 			ticker := time.NewTicker(time.Second)
 			defer ticker.Stop()
 			for range ticker.C {
+				// 无窗口运行器时不在后台 ticker 线程读 UI 信号，避免测试间串扰。
+				a.postMu.RLock()
+				hasRunner := a.post != nil
+				a.postMu.RUnlock()
+				if !hasRunner {
+					continue
+				}
 				a.postRun(func() {
 					if len(a.permissions.Peek())+len(a.asks.Peek()) > 0 {
 						a.clock.Set(time.Now().Unix())
@@ -487,6 +509,9 @@ type mobileConfig struct {
 	// 旧配置没有该字段（老用户视为已看过）与新配置明确记为未看过。
 	GuideSeen *bool `json:"guideSeen,omitempty"`
 	HintSeen  *bool `json:"hintSeen,omitempty"`
+	// TTSProfiles 按引擎保存在线朗读设置（键为 edge/deepseek/stepfun/tencent/openai）。
+	TTSProfiles map[string]tts.Config `json:"ttsProfiles,omitempty"`
+	TTSProvider string                `json:"ttsProvider,omitempty"`
 }
 
 func (a *app) configPath() string {
@@ -519,6 +544,7 @@ func (a *app) loadConfig() bool {
 		a.hintSeen.Set(false)
 		return false
 	}
+	a.loadTTSProfiles(cfg.TTSProfiles, cfg.TTSProvider)
 	// 旧配置没有引导字段：已在用的人不打扰（引导按是否已有完整连接
 	// 配置判定，隐藏入口提示直接视为已看过）。
 	if cfg.GuideSeen != nil {
@@ -612,17 +638,19 @@ func (a *app) saveConfig() {
 	}
 	guideSeen, hintSeen := a.guideSeen.Peek(), a.hintSeen.Peek()
 	cfg := mobileConfig{
-		GuideSeen: &guideSeen,
-		HintSeen:  &hintSeen,
-		Mode:      mode,
-		Addr:      strings.TrimSpace(a.addr.Peek()),
-		RelayAddr: strings.TrimSpace(a.relayAddr.Peek()),
-		Room:      strings.TrimSpace(a.room.Peek()),
-		Token:     a.token.Peek(),
-		Dark:      a.appearance.Dark.Peek(),
-		Theme:     themeModeName(a.themeMode.Peek()),
-		Bots:      append([]botProfile(nil), a.bots.Peek()...),
-		ActiveBot: a.activeBot.Peek(),
+		TTSProfiles: a.snapshotTTSProfiles(),
+		TTSProvider: a.ttsProvider.Peek(),
+		GuideSeen:   &guideSeen,
+		HintSeen:    &hintSeen,
+		Mode:        mode,
+		Addr:        strings.TrimSpace(a.addr.Peek()),
+		RelayAddr:   strings.TrimSpace(a.relayAddr.Peek()),
+		Room:        strings.TrimSpace(a.room.Peek()),
+		Token:       a.token.Peek(),
+		Dark:        a.appearance.Dark.Peek(),
+		Theme:       themeModeName(a.themeMode.Peek()),
+		Bots:        append([]botProfile(nil), a.bots.Peek()...),
+		ActiveBot:   a.activeBot.Peek(),
 	}
 	for k, v := range a.unread.Peek() {
 		if v {
@@ -660,6 +688,14 @@ func (a *app) persistDraft(st *chatState) {
 	a.recordDraft(st)
 	if a.draftSaveTimer != nil {
 		a.draftSaveTimer.Stop()
+	}
+	// 仅在已挂载窗口运行器（有 post 可回到 UI 线程）时走后台防抖保存；
+	// 测试/无窗口内联环境由 flushDrafts 显式落盘，避免定时器在测试结束后跨测试并发读写状态。
+	a.postMu.RLock()
+	hasRunner := a.post != nil
+	a.postMu.RUnlock()
+	if !hasRunner {
+		return
 	}
 	a.draftSaveTimer = time.AfterFunc(500*time.Millisecond, func() {
 		a.postRun(a.saveConfig)

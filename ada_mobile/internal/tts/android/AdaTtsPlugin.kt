@@ -1,336 +1,173 @@
 package dev.mygo
 
 import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.Executors
-import kotlin.math.max
-import kotlin.math.min
 
 /**
- * Go 侧 ada_tts 插件的 Android 入口：sherpa-onnx + Kokoro 本地合成
- * 报告朗读，逐句 generate 后用 AudioTrack 流式播放 16bit PCM，
- * done/error 经 PluginHost.emit 回 Go。
+ * Go 侧 ada_tts 插件的 Android 播放入口：纯 MediaPlayer 播放器。
  *
- * 运行时由载体 native module internal/tts/sherpa 把官方 AAR 以
- * 本地文件依赖带进构建（构建期下载、SHA256 锁定），classes 与
- * jni .so 随包。这里仍用反射绑定 com.k2fsa.sherpa.onnx.* 类：
- * 本插件在宿主库内、载体模块依赖宿主，编译期直引会成环；反射
- * 目标类由载体模块的 consumer-rules 保 R8 不裁剪。类不在包内
- * （异常构建）时 speak 回 RuntimeMissing 明示，不假装可用。
- *
- * 反射目标（sherpa-onnx Kotlin API）：
- * OfflineTts(OfflineTtsConfig(model=OfflineTtsModelConfig(
- *   kokoro=OfflineTtsKokoroModelConfig(model, voices, tokens,
- *   dataDir, lexicon, dictDir, lang="zh"), numThreads, provider="cpu"),
- *   ruleFsts="phone-zh.fst,date-zh.fst,number-zh.fst 全路径逗号拼接",
- *   maxNumSentences=1))，generate(text, sid, speed) 返回
- * GeneratedAudio(samples: FloatArray, sampleRate: Int)。
- * 配置类用无参构造（Kotlin 全默认参数生成）+ 反射 setter/字段赋值，
- * 避免写死随版本增减的构造参数表。
+ * 在线 TTS 合成在 Go 侧完成（Edge / DeepSeek / 阶跃 / 腾讯云 / OpenAI 兼容接口），
+ * 合成结果落盘成 WAV 或 MP3 文件后把路径交给本插件播放；语速通过 playbackParams
+ * 统一调节（DeepSeek 等不支持语速参数的接口也能变速）。播完发 done、出错发 error。
  */
 class AdaTtsPlugin : MyGoPlugin {
     private val lock = Any()
-    private val worker = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "ada-tts").apply { isDaemon = true }
-    }
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var generation = 0
     private var speaking = false
     private var paused = false
-    private var track: AudioTrack? = null
-
-    // OfflineTts 实例缓存：modelDir 不变时复用（建实例要加载
-    // 约 140MB 模型），变化时 release 旧实例再重建。
-    private var tts: Any? = null
-    private var ttsModelDir: String? = null
+    private var player: MediaPlayer? = null
 
     override fun call(method: String, args: JSONObject, reply: PluginReply) {
         when (method) {
-            "speak" -> speak(args, reply)
+            "speak" -> mainHandler.post { speak(args, reply) }
             "pause" -> {
-                // 合成尚未出声时先记下暂停，playPcm 建好 track 后立即 pause。
-                synchronized(lock) { paused = true; track?.pause() }
+                mainHandler.post {
+                    synchronized(lock) {
+                        paused = true
+                        try {
+                            val mp = player
+                            if (mp != null && mp.isPlaying) mp.pause()
+                        } catch (e: IllegalStateException) {
+                            Log.w(TAG, "pause: ${e.message}")
+                        }
+                    }
+                }
                 reply.success(mapOf("paused" to true))
             }
             "resume" -> {
-                synchronized(lock) { paused = false; track?.play() }
+                mainHandler.post {
+                    synchronized(lock) {
+                        paused = false
+                        try {
+                            val mp = player
+                            if (mp != null && !mp.isPlaying) mp.start()
+                        } catch (e: IllegalStateException) {
+                            // 仍在 prepare 中：OnPrepared 会按 paused 标记启动。
+                            Log.w(TAG, "resume before prepared: ${e.message}")
+                        }
+                    }
+                }
                 reply.success(mapOf("paused" to false))
             }
-            "stop" -> stop(reply)
+            "stop" -> {
+                mainHandler.post { stop() }
+                reply.success(mapOf("speaking" to false))
+            }
             else -> reply.failure(PluginFailure("UnknownMethod", method))
         }
     }
 
     private fun speak(args: JSONObject, reply: PluginReply) {
-        val modelDir = args.optString("modelDir")
-        val text = args.optString("text")
-        val speed = args.optDouble("speed", 1.0).toFloat()
-        val sid = args.optInt("sid", DEFAULT_SID)
-        if (modelDir.isEmpty() || text.isBlank()) {
-            reply.failure(PluginFailure("SpeakFailed", "缺少模型目录或朗读文本"))
+        val path = args.optString("path")
+        val speed = args.optDouble("speed", 1.0).toFloat().coerceIn(0.5f, 2.0f)
+        if (path.isBlank() || !File(path).isFile) {
+            reply.failure(PluginFailure("SpeakFailed", "音频文件不存在或已被清理，请重新朗读"))
             return
-        }
-        // 先确认运行时在包内：缺库同步回 RuntimeMissing，
-        // 不让上层先进入「朗读中」再异步失败。
-        try {
-            Class.forName("com.k2fsa.sherpa.onnx.OfflineTts")
-        } catch (e: Throwable) {
-            reply.failure(
-                PluginFailure(
-                    "RuntimeMissing",
-                    "sherpa-onnx 运行时不在包内，暂不能朗读",
-                ),
-            )
-            return
-        }
-        for (name in KEY_FILES) {
-            if (!File(modelDir, name).isFile) {
-                reply.failure(PluginFailure("ModelMissing", "语音模型不完整，缺 $name"))
-                return
-            }
         }
         val gen: Int
+        val mp = MediaPlayer()
         synchronized(lock) {
-            if (speaking) {
-                reply.failure(PluginFailure("Busy", "语音朗读已在进行中"))
-                return
-            }
-            gen = ++generation
+            releaseLocked()
+            generation++
+            gen = generation
             speaking = true
             paused = false
+            player = mp
         }
-        reply.success(mapOf("speaking" to true))
-        worker.execute { generateAndPlay(gen, modelDir, text, sid, speed) }
-    }
-
-    /** 后台线程：反射构造/复用 OfflineTts，generate 后 AudioTrack 播放。 */
-    private fun generateAndPlay(gen: Int, modelDir: String, text: String, sid: Int, speed: Float) {
         try {
-            val engine = obtainTts(modelDir)
-            val generated = engine.javaClass
-                .getMethod("generate", String::class.java, Int::class.javaPrimitiveType, Float::class.javaPrimitiveType)
-                .invoke(engine, text, sid, speed)
-                ?: throw IllegalStateException("合成结果为空")
-            val samples = generated.javaClass.getMethod("getSamples").invoke(generated) as FloatArray
-            val sampleRate = (generated.javaClass.getMethod("getSampleRate").invoke(generated) as Number).toInt()
-            if (!isCurrent(gen)) return
-            playPcm(gen, samples, if (sampleRate > 0) sampleRate else DEFAULT_SAMPLE_RATE)
-            if (isCurrent(gen)) {
-                finish(gen)
-                PluginHost.emit("ada_tts", "done", JSONObject())
-            }
-        } catch (e: Throwable) {
-            val cause = e.cause ?: e
-            Log.w(TAG, "speak: ${cause.message}")
-            if (isCurrent(gen)) {
-                finish(gen)
-                PluginHost.emit(
-                    "ada_tts", "error",
-                    JSONObject().put("code", "SpeakFailed")
-                        .put("message", cause.message ?: "语音合成失败"),
-                )
-            }
-        }
-    }
-
-    /**
-     * Float PCM [-1,1] 转 16bit 后分块写 AudioTrack（Kokoro 输出
-     * 24kHz 单声道）。pause/resume 直接作用于 track；stop 时
-     * pause+flush+stop 打断阻塞中的 write，本循环按 generation 退出。
-     */
-    private fun playPcm(gen: Int, samples: FloatArray, sampleRate: Int) {
-        val minBuffer = AudioTrack.getMinBufferSize(
-            sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
-        )
-        val audioTrack = AudioTrack.Builder()
-            .setAudioAttributes(
+            mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .build(),
-            )
-            .setBufferSizeInBytes(max(minBuffer, sampleRate / 2))
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-        synchronized(lock) {
-            if (gen != generation) {
-                audioTrack.release()
-                return
-            }
-            track = audioTrack
-        }
-        try {
-            audioTrack.play()
-            if (synchronized(lock) { paused }) audioTrack.pause()
-            val chunk = ShortArray(CHUNK_SAMPLES)
-            var offset = 0
-            while (offset < samples.size && isCurrent(gen)) {
-                val count = min(CHUNK_SAMPLES, samples.size - offset)
-                for (i in 0 until count) {
-                    val v = samples[offset + i].coerceIn(-1f, 1f)
-                    chunk[i] = (v * 32767f).toInt().toShort()
-                }
-                val written = audioTrack.write(chunk, 0, count)
-                if (written <= 0) break // stop 打断或设备错误
-                offset += written
-            }
-            // 等缓冲播完再报 done：按剩余帧数估算等待，期间 stop 可打断。
-            if (isCurrent(gen)) {
-                val totalFrames = samples.size.toLong()
-                while (isCurrent(gen) &&
-                    audioTrack.playbackHeadPosition.toLong() < totalFrames
-                ) {
-                    Thread.sleep(30)
+            mp.setDataSource(path)
+            mp.setOnPreparedListener { m ->
+                synchronized(lock) {
+                    if (player !== m || generation != gen) return@setOnPreparedListener
+                    try {
+                        val params = m.playbackParams
+                        m.playbackParams = params.setSpeed(speed)
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "set playback speed failed: ${e.message}")
+                    }
+                    try {
+                        if (!paused) m.start()
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "start on prepared failed: ${e.message}")
+                    }
                 }
             }
-        } finally {
+            mp.setOnCompletionListener { m ->
+                val shouldEmit = synchronized(lock) {
+                    if (player !== m) false
+                    else {
+                        releaseLocked()
+                        true
+                    }
+                }
+                if (shouldEmit) PluginHost.emit("ada_tts", "done", JSONObject())
+            }
+            mp.setOnErrorListener { m, what, extra ->
+                val shouldEmit = synchronized(lock) {
+                    if (player !== m) false
+                    else {
+                        releaseLocked()
+                        true
+                    }
+                }
+                if (shouldEmit) {
+                    PluginHost.emit(
+                        "ada_tts", "error",
+                        JSONObject().put("code", "SpeakFailed")
+                            .put("message", "音频播放失败（MediaPlayer $what/$extra）"),
+                    )
+                }
+                true
+            }
+            mp.prepareAsync()
+            reply.success(mapOf("speaking" to true))
+        } catch (e: Throwable) {
             synchronized(lock) {
-                if (track === audioTrack) track = null
+                if (player === mp) releaseLocked()
             }
-            try {
-                audioTrack.stop()
-            } catch (e: Exception) {
-                Log.w(TAG, "track stop: ${e.message}")
-            }
-            audioTrack.release()
+            reply.failure(PluginFailure("SpeakFailed", e.message ?: "无法初始化音频播放器"))
         }
     }
 
-    /** 立即停播并作废当前句：不发 done/error，迟到结果按 generation 丢弃。 */
-    private fun stop(reply: PluginReply) {
-        val current: AudioTrack?
+    /** 释放当前 MediaPlayer（内部须持有 lock）；不递增 generation 也不发 done。 */
+    private fun releaseLocked() {
+        val mp = player
+        player = null
+        speaking = false
+        if (mp != null) {
+            try {
+                mp.setOnCompletionListener(null)
+                mp.setOnErrorListener(null)
+                mp.setOnPreparedListener(null)
+                mp.reset()
+                mp.release()
+            } catch (e: Throwable) {
+                Log.w(TAG, "release player: ${e.message}")
+            }
+        }
+    }
+
+    private fun stop() {
         synchronized(lock) {
             generation++
-            speaking = false
             paused = false
-            current = track
-            track = null
+            releaseLocked()
         }
-        try {
-            current?.pause()
-            current?.flush()
-            current?.stop()
-        } catch (e: Exception) {
-            Log.w(TAG, "stop: ${e.message}")
-        }
-        reply.success(mapOf("speaking" to false))
-    }
-
-    private fun finish(gen: Int) {
-        synchronized(lock) {
-            if (gen == generation) speaking = false
-        }
-    }
-
-    private fun isCurrent(gen: Int): Boolean = synchronized(lock) {
-        gen == generation && speaking
-    }
-
-    /** 取缓存的 OfflineTts；modelDir 变化时释放旧实例并反射重建。 */
-    private fun obtainTts(modelDir: String): Any {
-        synchronized(lock) {
-            val cached = tts
-            if (cached != null && ttsModelDir == modelDir) return cached
-            if (cached != null) {
-                try {
-                    cached.javaClass.getMethod("release").invoke(cached)
-                } catch (e: Throwable) {
-                    Log.w(TAG, "release old tts: ${e.message}")
-                }
-                tts = null
-                ttsModelDir = null
-            }
-        }
-        val built = buildTts(modelDir)
-        synchronized(lock) {
-            tts = built
-            ttsModelDir = modelDir
-        }
-        return built
-    }
-
-    private fun buildTts(modelDir: String): Any {
-        fun path(name: String) = File(modelDir, name).absolutePath
-
-        val kokoroClass = Class.forName("com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig")
-        val kokoro = kokoroClass.getDeclaredConstructor().newInstance()
-        setField(kokoro, "model", path("model.int8.onnx"))
-        setField(kokoro, "voices", path("voices.bin"))
-        setField(kokoro, "tokens", path("tokens.txt"))
-        setField(kokoro, "dataDir", path("espeak-ng-data"))
-        setField(
-            kokoro, "lexicon",
-            listOf("lexicon-zh.txt", "lexicon-us-en.txt", "lexicon-gb-en.txt")
-                .joinToString(",") { path(it) },
-        )
-        setField(kokoro, "dictDir", path("dict"))
-        setField(kokoro, "lang", "zh")
-
-        val modelClass = Class.forName("com.k2fsa.sherpa.onnx.OfflineTtsModelConfig")
-        val model = modelClass.getDeclaredConstructor().newInstance()
-        setField(model, "kokoro", kokoro)
-        setField(model, "numThreads", NUM_THREADS)
-        setField(model, "provider", "cpu")
-
-        val configClass = Class.forName("com.k2fsa.sherpa.onnx.OfflineTtsConfig")
-        val config = configClass.getDeclaredConstructor().newInstance()
-        setField(config, "model", model)
-        setField(
-            config, "ruleFsts",
-            listOf("phone-zh.fst", "date-zh.fst", "number-zh.fst")
-                .joinToString(",") { path(it) },
-        )
-        setField(config, "maxNumSentences", 1)
-
-        val ttsClass = Class.forName("com.k2fsa.sherpa.onnx.OfflineTts")
-        return ttsClass.getDeclaredConstructor(configClass).newInstance(config)
-    }
-
-    /** 反射赋值：优先 Kotlin var 的 setter，找不到再写字段（含父类）。 */
-    private fun setField(target: Any, name: String, value: Any) {
-        val setter = "set" + name.replaceFirstChar { it.uppercaseChar() }
-        for (method in target.javaClass.methods) {
-            if (method.name == setter && method.parameterCount == 1 &&
-                method.parameterTypes[0].isAssignableFrom(value.javaClass) ||
-                (method.name == setter && method.parameterCount == 1 &&
-                    method.parameterTypes[0].isPrimitive)
-            ) {
-                method.invoke(target, value)
-                return
-            }
-        }
-        var cls: Class<*>? = target.javaClass
-        while (cls != null) {
-            try {
-                val field = cls.getDeclaredField(name)
-                field.isAccessible = true
-                field.set(target, value)
-                return
-            } catch (e: NoSuchFieldException) {
-                cls = cls.superclass
-            }
-        }
-        throw NoSuchFieldException("${target.javaClass.name}.$name")
     }
 
     private companion object {
         const val TAG = "AdaTts"
-        // 中文女声音色 sid（Kokoro v1.1 中文音色在 3 附近），
-        // 与 Go 侧 DefaultSpeakerID 一致，待真机试听调整。
-        const val DEFAULT_SID = 3
-        const val NUM_THREADS = 2
-        const val DEFAULT_SAMPLE_RATE = 24000
-        const val CHUNK_SAMPLES = 4096
-        val KEY_FILES = listOf("model.int8.onnx", "voices.bin", "tokens.txt", "lexicon-zh.txt")
     }
 }

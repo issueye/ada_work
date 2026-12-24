@@ -22,9 +22,8 @@ func main() {
 	})
 	// 语音输入：Android/iOS 原生识别，桌面预览 Available 为 false 自动隐藏入口。
 	a.dictation = voice.New()
-	// 语音输出：Android/iOS 原生插件 ada_tts（sherpa-onnx 反射
-	// 绑定），桌面预览 Available 为 false 自动隐藏朗读入口；
-	// 模型管理器按配置目录懒创建，首次点朗读时引导下载。
+	// 语音输出：Go 侧调用在线 TTS（Edge/DeepSeek/阶跃/腾讯云/OpenAI 兼容），
+	// 原生插件 ada_tts 负责 MediaPlayer 播放；桌面预览隐藏朗读入口。
 	a.ttsSvc = tts.New()
 	a.resident = resident.New(
 		"A哒正在后台保持连接",

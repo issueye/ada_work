@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,30 +15,37 @@ import (
 	"ada_mobile/internal/tts"
 )
 
-// fakeTTS 是 ttsService 的内存替身：记录每句与控制调用，测试手动
-// 驱动 onDone 推进队列。
+// fakeTTS 是 ttsService 的内存替身：记录每句与控制调用，测试手动驱动 onDone 推进队列。
 type fakeTTS struct {
-	mu        sync.Mutex
-	available bool
-	speakErr  error
-	spoken    []string
-	speeds    []float64
-	onDone    func(error)
-	pauses    int
-	resumes   int
-	stops     int
+	mu             sync.Mutex
+	available      bool
+	speakErr       error
+	speakErrByText map[string]error
+	spoken         []string
+	speeds         []float64
+	cfgs           []tts.Config
+	onDone         func(error)
+	pauses         int
+	resumes        int
+	stops          int
 }
 
 func (f *fakeTTS) Available() bool { return f.available }
 
-func (f *fakeTTS) Speak(modelDir, text string, speed float64, onDone func(error)) error {
+func (f *fakeTTS) Speak(cfg tts.Config, text string, speed float64, onDone func(error)) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.speakErrByText != nil {
+		if e := f.speakErrByText[text]; e != nil {
+			return e
+		}
+	}
 	if f.speakErr != nil {
 		return f.speakErr
 	}
 	f.spoken = append(f.spoken, text)
 	f.speeds = append(f.speeds, speed)
+	f.cfgs = append(f.cfgs, cfg)
 	f.onDone = onDone
 	return nil
 }
@@ -45,7 +54,6 @@ func (f *fakeTTS) Pause()  { f.mu.Lock(); f.pauses++; f.mu.Unlock() }
 func (f *fakeTTS) Resume() { f.mu.Lock(); f.resumes++; f.mu.Unlock() }
 func (f *fakeTTS) Stop()   { f.mu.Lock(); f.stops++; f.mu.Unlock() }
 
-// done 模拟原生播完当前句。
 func (f *fakeTTS) done(err error) {
 	f.mu.Lock()
 	fn := f.onDone
@@ -61,62 +69,20 @@ func (f *fakeTTS) counts() (spoken []string, pauses, resumes, stops int) {
 	return append([]string(nil), f.spoken...), f.pauses, f.resumes, f.stops
 }
 
-// fakeTTSModel 是 ttsModelService 的内存替身：状态可控，Start 记录
-// 回调供测试推送进度/就绪。
-type fakeTTSModel struct {
-	mu      sync.Mutex
-	status  tts.ModelStatus
-	onProg  func(tts.ModelStatus)
-	starts  int
-	cancels int
-}
-
-func (f *fakeTTSModel) ModelDir() string { return "/fake/model" }
-
-func (f *fakeTTSModel) Refresh() tts.ModelStatus {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.status
-}
-
-func (f *fakeTTSModel) Start(onUpdate func(tts.ModelStatus)) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.starts++
-	f.onProg = onUpdate
-	f.status = tts.ModelStatus{State: tts.StateDownloading, Total: tts.ModelSize}
-	return nil
-}
-
-func (f *fakeTTSModel) Cancel() {
-	f.mu.Lock()
-	f.cancels++
-	f.status = tts.ModelStatus{State: tts.StateNotDownloaded, Total: tts.ModelSize}
-	f.mu.Unlock()
-}
-
-func (f *fakeTTSModel) push(st tts.ModelStatus) {
-	f.mu.Lock()
-	f.status = st
-	fn := f.onProg
-	f.mu.Unlock()
-	if fn != nil {
-		fn(st)
-	}
-}
-
-func newReadoutApp(t *testing.T, modelReady bool) (*app, *fakeTTS, *fakeTTSModel, *chatState, *chatMessage) {
+func newReadoutApp(t *testing.T, configReady bool) (*app, *fakeTTS, *chatState, *chatMessage) {
 	t.Helper()
 	a := newApp()
 	a.configFile = filepath.Join(t.TempDir(), "mobile.json")
 	fake := &fakeTTS{available: true}
 	a.ttsSvc = fake
-	state := tts.StateNotDownloaded
-	if modelReady {
-		state = tts.StateReady
+	if configReady {
+		a.ttsProvider.Set(tts.DefaultTTSProvider)
+		a.ttsKey.Set("test-relay-token")
+		a.ttsBaseURL.Set("http://127.0.0.1:36100")
+	} else {
+		a.ttsProvider.Set(tts.DefaultTTSProvider)
+		a.ttsKey.Set("") // 缺聚合服务令牌触发引导
 	}
-	model := &fakeTTSModel{status: tts.ModelStatus{State: state, Total: tts.ModelSize}}
-	a.ttsModel = model
 	st := a.ensureChat("s1", "会话")
 	a.currentChat.Set(st)
 	a.screen.Set(int(screenChat))
@@ -124,140 +90,82 @@ func newReadoutApp(t *testing.T, modelReady bool) (*app, *fakeTTS, *fakeTTSModel
 	m.appendTextDelta("结论是已修复。细节在第二段。\n\n第二段内容，不进摘要。")
 	m.done.Set(true)
 	st.streaming.Set(false)
-	return a, fake, model, st, m
+	return a, fake, st, m
 }
 
-func TestReadoutSummaryQueueAdvancePauseResumeStop(t *testing.T) {
-	a, fake, _, st, m := newReadoutApp(t, true)
+func TestReadoutDefaultFullQueueAdvanceAndStop(t *testing.T) {
+	a, fake, st, m := newReadoutApp(t, true)
 	a.toggleReadout(st, m)
-	if a.speechMode.Peek() != speechPlaying || a.speechFull.Peek() {
-		t.Fatalf("就绪后应默认读摘要: mode=%v full=%v", a.speechMode.Peek(), a.speechFull.Peek())
+	if a.speechMode.Peek() != speechPlaying {
+		t.Fatalf("配置就绪后应开始朗读: mode=%v", a.speechMode.Peek())
 	}
 	spoken, _, _, _ := fake.counts()
 	if len(spoken) != 1 || spoken[0] != "结论是已修复。" {
 		t.Fatalf("第一句 = %v", spoken)
 	}
-	// 暂停/继续透传原生，状态同步。
-	a.toggleSpeechPause()
-	if a.speechMode.Peek() != speechPaused {
-		t.Fatal("暂停后 mode 应为 paused")
+	fake.mu.Lock()
+	speed := fake.speeds[0]
+	fake.mu.Unlock()
+	if speed != speechSpeed {
+		t.Fatalf("默认语速应为 %v，实际 %v", speechSpeed, speed)
 	}
-	a.toggleSpeechPause()
-	if a.speechMode.Peek() != speechPlaying {
-		t.Fatal("继续后 mode 应为 playing")
-	}
-	_, pauses, resumes, _ := fake.counts()
-	if pauses != 1 || resumes != 1 {
-		t.Fatalf("pause/resume = %d/%d", pauses, resumes)
-	}
-	// 播完推进到摘要第二句，摘要不含第二段。
 	fake.done(nil)
 	spoken, _, _, _ = fake.counts()
 	if len(spoken) != 2 || spoken[1] != "细节在第二段。" {
 		t.Fatalf("第二句 = %v", spoken)
 	}
-	// 停止打断：迟到 onDone 不再推进、不复活状态。
+	fake.done(nil)
+	spoken, _, _, _ = fake.counts()
+	if len(spoken) != 3 || spoken[2] != "第二段内容，不进摘要。" {
+		t.Fatalf("默认应读全文（含第二段）: %v", spoken)
+	}
 	a.stopSpeech()
 	if a.speechMode.Peek() != speechIdle || a.speechMsg.Peek() != nil {
 		t.Fatal("停止后应复位")
 	}
 	fake.done(nil)
 	spoken, _, _, stops := fake.counts()
-	if len(spoken) != 2 || stops == 0 {
+	if len(spoken) != 3 || stops == 0 {
 		t.Fatalf("停止后不应再朗读: spoken=%v stops=%d", spoken, stops)
 	}
 }
 
-func TestReadoutFullAndSpeedCycle(t *testing.T) {
-	a, fake, _, st, m := newReadoutApp(t, true)
-	a.toggleReadout(st, m)
-	a.toggleSpeechFull()
-	if !a.speechFull.Peek() {
-		t.Fatal("读全文后 full 应为 true")
-	}
-	spoken, _, _, _ := fake.counts()
-	if spoken[len(spoken)-1] != "结论是已修复。" {
-		t.Fatalf("全文应从头读: %v", spoken)
-	}
-	// 语速循环 1.0 -> 1.25 并以新语速重读当前句。
-	a.cycleSpeechSpeed()
-	if got := speechSpeeds[a.speechSpeedIdx.Peek()]; got != 1.25 {
-		t.Fatalf("语速 = %v", got)
-	}
-	fake.mu.Lock()
-	lastSpeed := fake.speeds[len(fake.speeds)-1]
-	fake.mu.Unlock()
-	if lastSpeed != 1.25 {
-		t.Fatalf("重读语速 = %v", lastSpeed)
-	}
-	a.cycleSpeechSpeed()
-	a.cycleSpeechSpeed()
-	if got := speechSpeeds[a.speechSpeedIdx.Peek()]; got != 1.0 {
-		t.Fatalf("语速循环一圈应回 1.0，实际 %v", got)
-	}
-	// 全文队列含第二段。
-	for i := 0; i < 6 && a.speechMode.Peek() == speechPlaying; i++ {
-		fake.done(nil)
-	}
-	spoken, _, _, _ = fake.counts()
-	if !strings.Contains(strings.Join(spoken, ""), "第二段内容") {
-		t.Fatalf("全文应含第二段: %v", spoken)
-	}
-	if a.speechMode.Peek() != speechIdle {
-		t.Fatal("读完应复位 idle")
-	}
-}
-
-func TestReadoutGuideDownloadThenAutoSpeak(t *testing.T) {
-	a, fake, model, st, m := newReadoutApp(t, false)
+func TestReadoutGuideForMissingTokenAndOpenSettings(t *testing.T) {
+	a, fake, st, m := newReadoutApp(t, false)
 	a.toggleReadout(st, m)
 	if a.speechMode.Peek() != speechGuide {
-		t.Fatalf("未下载应展开引导条，mode=%v", a.speechMode.Peek())
+		t.Fatalf("缺令牌应展开引导条，mode=%v", a.speechMode.Peek())
 	}
 	if spoken, _, _, _ := fake.counts(); len(spoken) != 0 {
-		t.Fatalf("未下载不应朗读: %v", spoken)
+		t.Fatalf("未配置完整不应朗读: %v", spoken)
 	}
-	guide := speechGuideText(a.speechStatus.Peek())
-	for _, want := range []string{"140MB", "Apache-2.0", "Wi-Fi", "尚未嵌入"} {
-		if !strings.Contains(guide, want) {
-			t.Fatalf("引导文案缺 %q: %q", want, guide)
-		}
+	if !strings.Contains(a.speechGuideReason.Peek(), "令牌") {
+		t.Fatalf("引导原因应说明缺聚合服务令牌: %q", a.speechGuideReason.Peek())
 	}
-	a.downloadSpeechModel()
-	if model.starts != 1 {
-		t.Fatal("应开始下载")
-	}
-	model.push(tts.ModelStatus{State: tts.StateDownloading, Downloaded: tts.ModelSize / 2, Total: tts.ModelSize})
-	if got := a.speechStatus.Peek().Percent(); got != 49 {
-		t.Fatalf("下载进度 = %d%%", got)
-	}
-	// 取消后回未下载，引导保留可重试。
-	a.cancelSpeechModelDownload()
-	if model.cancels != 1 {
-		t.Fatal("应取消下载")
-	}
-	a.downloadSpeechModel()
-	model.push(tts.ModelStatus{State: tts.StateReady, Downloaded: tts.ModelSize, Total: tts.ModelSize})
+
+	a.ttsKey.Set("test-relay-token")
+	a.toggleReadout(st, m)
 	if a.speechMode.Peek() != speechPlaying {
-		t.Fatalf("就绪后应自动读摘要，mode=%v", a.speechMode.Peek())
+		t.Fatalf("补齐令牌后应开始朗读: mode=%v", a.speechMode.Peek())
 	}
 	if spoken, _, _, _ := fake.counts(); len(spoken) != 1 {
-		t.Fatalf("就绪后应朗读第一句: %v", spoken)
+		t.Fatalf("补齐令牌后应朗读第一句: %v", spoken)
 	}
-	a.stopSpeech()
+	a.openTTSSettings()
+	if a.screen.Peek() != int(screenMe) || a.speechMode.Peek() != speechIdle {
+		t.Fatalf("去设置应跳到我的页并复位状态: screen=%v mode=%v", a.screen.Peek(), a.speechMode.Peek())
+	}
 }
 
 func TestReadoutAutoStopOnSendOpenChatAndPending(t *testing.T) {
-	a, fake, _, st, m := newReadoutApp(t, true)
+	a, fake, st, m := newReadoutApp(t, true)
 
-	// 审批/提问到达（notifyPending）自动停止，即使通知器未注入。
 	a.toggleReadout(st, m)
 	a.notifyPending("s1", "需要审批", "执行命令")
 	if a.speechMode.Peek() != speechIdle {
 		t.Fatal("审批到达应停止朗读")
 	}
 
-	// 离开会话（openChat 到别的会话）自动停止。
 	a.toggleReadout(st, m)
 	other := a.ensureChat("s2", "别的会话")
 	a.openChat(other)
@@ -266,7 +174,6 @@ func TestReadoutAutoStopOnSendOpenChatAndPending(t *testing.T) {
 	}
 	a.openChat(st)
 
-	// 新一轮开始（send）自动停止。未连接时进离线队列也算开始。
 	a.toggleReadout(st, m)
 	st.draft.Set("下一句")
 	a.send()
@@ -278,30 +185,77 @@ func TestReadoutAutoStopOnSendOpenChatAndPending(t *testing.T) {
 	}
 }
 
-func TestReadoutRuntimeMissingToastAndReset(t *testing.T) {
-	a, fake, _, st, m := newReadoutApp(t, true)
-	fake.speakErr = &tts.Error{Code: tts.CodeRuntimeMissing, Message: "sherpa-onnx 运行时未随包提供"}
+func TestReadoutErrorToastAndReset(t *testing.T) {
+	a, fake, st, m := newReadoutApp(t, true)
+	fake.speakErr = &tts.Error{Code: tts.CodeSpeakFailed, Message: "DeepSeek：API Key 无效"}
 	a.toggleReadout(st, m)
 	if a.speechMode.Peek() != speechIdle {
-		t.Fatal("运行时缺失应复位 idle")
+		t.Fatal("同步失败应复位 idle")
 	}
-	if !strings.Contains(a.lastToast.Peek(), "不在包内") {
-		t.Fatalf("应明示运行时不在包内，toast=%q", a.lastToast.Peek())
+	if !strings.Contains(a.lastToast.Peek(), "API Key 无效") {
+		t.Fatalf("toast 应展示可读原因，实际 %q", a.lastToast.Peek())
 	}
-	// 异步合成失败同样复位并 toast。
 	fake.speakErr = nil
 	a.toggleReadout(st, m)
-	fake.done(errors.New("合成崩了"))
-	if a.speechMode.Peek() != speechIdle || !strings.Contains(a.lastToast.Peek(), "合成崩了") {
+	fake.done(errors.New("网络连接中断"))
+	if a.speechMode.Peek() != speechIdle || !strings.Contains(a.lastToast.Peek(), "网络连接中断") {
 		t.Fatalf("异步失败应复位并提示: mode=%v toast=%q", a.speechMode.Peek(), a.lastToast.Peek())
 	}
 }
 
-// TestReadoutButtonInMessageActions 覆盖界面接线：TTS 可用时报告
-// 末尾有 44 高朗读钮，点击进入朗读并出现暂停/停止/读全文/语速；
-// 未注入（桌面预览）时隐藏。
+func TestTTSSettingsAggregatedProviderPersist(t *testing.T) {
+	a := newApp()
+	a.configFile = filepath.Join(t.TempDir(), "mobile.json")
+	if len(tts.Providers()) != 1 || tts.Providers()[0].ID != tts.ProviderAda {
+		t.Fatalf("移动端应只暴露聚合服务引擎: %+v", tts.Providers())
+	}
+
+	a.ttsKey.Set("relay-token-123")
+	a.ttsBaseURL.Set("http://43.142.64.87:36100")
+	a.ttsVoice.Set("zh-CN-YunxiNeural")
+	a.ttsModelName.Set("edge")
+	a.saveTTSSettingsSilent()
+
+	// 旧配置里遗留的直连引擎在重载时应归一到唯一的聚合服务，并保留令牌。
+	raw, err := os.ReadFile(a.configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved mobileConfig
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	saved.TTSProvider = "deepseek"
+	saved.TTSProfiles = map[string]tts.Config{
+		"deepseek": {Provider: "deepseek", APIKey: "old-key", Voice: "tide"},
+	}
+	patched, _ := json.Marshal(saved)
+	if err := os.WriteFile(a.configFile, patched, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	b := newApp()
+	b.configFile = a.configFile
+	b.loadConfig()
+	if b.ttsProvider.Peek() != tts.ProviderAda || b.ttsKey.Peek() != "old-key" {
+		t.Fatalf("旧引擎配置未归一到聚合服务: provider=%s key=%q", b.ttsProvider.Peek(), b.ttsKey.Peek())
+	}
+	if b.ttsVoice.Peek() != "" || b.ttsProvider.Peek() != tts.ProviderAda {
+		t.Fatalf("音色应按聚合服务目录重置: voice=%q", b.ttsVoice.Peek())
+	}
+}
+
+func TestTTSTokenFallsBackToRelayToken(t *testing.T) {
+	a := newApp()
+	a.configFile = filepath.Join(t.TempDir(), "mobile.json")
+	a.token.Set("relay-shared-token")
+	if a.currentTTSConfig().APIKey != "relay-shared-token" {
+		t.Fatalf("未单独填 TTS 令牌时应沿用中继令牌: %q", a.currentTTSConfig().APIKey)
+	}
+}
+
 func TestReadoutButtonInMessageActions(t *testing.T) {
-	a, fake, _, st, m := newReadoutApp(t, true)
+	a, _, st, m := newReadoutApp(t, true)
 	_ = m
 	tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
 	defer tt.Close()
@@ -311,17 +265,20 @@ func TestReadoutButtonInMessageActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, "进入朗读", func() bool {
-		_, ok := accessInfo(tt, "暂停朗读")
+		_, ok := accessInfo(tt, "停止朗读")
 		return ok && a.speechMode.Peek() == speechPlaying
 	})
-	assertTouchTarget(t, tt, "暂停朗读", "停止朗读", "朗读全文", "切换语速")
-	if err := tt.Click("暂停朗读"); err != nil {
-		t.Fatal(err)
+	assertTouchTarget(t, tt, "复制回复", "停止朗读")
+	for _, gone := range []string{"暂停朗读", "继续朗读", "朗读全文", "切换语速", "朗读报告"} {
+		if _, ok := accessInfo(tt, gone); ok {
+			t.Fatalf("朗读中不应展示 %q", gone)
+		}
 	}
-	waitUntil(t, tt, "暂停", func() bool {
-		_, ok := accessInfo(tt, "继续朗读")
-		return ok && a.speechMode.Peek() == speechPaused
-	})
+	for _, txt := range tt.Texts() {
+		if txt == "复制" || txt == "朗读" || txt == "停止" || txt == "暂停" {
+			t.Fatalf("消息按钮只应展示图标，不应出现文字 %q", txt)
+		}
+	}
 	if err := tt.Click("停止朗读"); err != nil {
 		t.Fatal(err)
 	}
@@ -329,12 +286,7 @@ func TestReadoutButtonInMessageActions(t *testing.T) {
 		_, ok := accessInfo(tt, "朗读报告")
 		return ok && a.speechMode.Peek() == speechIdle
 	})
-	if spoken, _, _, _ := fake.counts(); len(spoken) == 0 {
-		t.Fatal("点击朗读应调用 TTS")
-	}
-	_ = st
 
-	// 未注入 TTS（桌面预览）时朗读入口隐藏，复制仍在。
 	a2 := newTestApp(t, newFakeTransport(control.SessionInfo{ID: "s1", Title: "旧对话", BotID: 1}))
 	st2 := a2.ensureChat("s1", "旧对话")
 	a2.openChat(st2)
@@ -348,4 +300,31 @@ func TestReadoutButtonInMessageActions(t *testing.T) {
 		t.Fatal("TTS 未注入时不应展示朗读钮")
 	}
 	assertTouchTarget(t, tt2, "复制回复")
+	_ = st
+}
+
+func TestReadoutSkipsContentRejectedSentenceAndContinues(t *testing.T) {
+	a, fake, _, m := newReadoutApp(t, true)
+	fake.speakErrByText = map[string]error{
+		"第二句触发审核。": &tts.Error{Code: tts.CodeContentRejected, Message: "该句触发了 DeepSeek 内容审核"},
+	}
+	a.speechMsg.Set(m)
+	a.speechText = "第一句正常。第二句触发审核。第三句也正常。"
+	a.startSpeech()
+	if a.speechMode.Peek() != speechPlaying {
+		t.Fatalf("开始应为朗读中: %v", a.speechMode.Peek())
+	}
+	fake.done(nil) // 第一句正常播完 -> 进入第二句并同步返回审核拒绝 -> 自动跳到第三句
+	// 第二句被跳过后应立即开始第三句。
+	spoken, _, _, _ := fake.counts()
+	if len(spoken) != 2 || spoken[0] != "第一句正常。" || spoken[1] != "第三句也正常。" {
+		t.Fatalf("被审核句应跳过并续读第三句: %v", spoken)
+	}
+	fake.done(nil) // 第三句播完
+	if a.speechMode.Peek() != speechIdle {
+		t.Fatalf("全部读完应回到空闲态: %v", a.speechMode.Peek())
+	}
+	if !strings.Contains(a.lastToast.Peek(), "1 句") || !strings.Contains(a.lastToast.Peek(), "跳过") {
+		t.Fatalf("结束应提示有 1 句被跳过: %q", a.lastToast.Peek())
+	}
 }

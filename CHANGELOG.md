@@ -7,6 +7,19 @@
 
 ## 未发布
 
+### 改进：移动端消息按钮精简为图标，默认读报告全文（0.5.4）
+
+- 复制与朗读改为 44 圆形纯图标钮（复制成功切对勾，动态 Label 仅供读屏与测试），不再渲染按钮文字；点击朗读后原位只显示停止图标钮，移除暂停/继续、读全文/读摘要切换与语速档等其它朗读控件。
+- 朗读默认按报告全文分句推进（1.0 语速），`readout.go` 删除 `speechPaused`、`speechFull`、`speechSpeedIdx` 及对应控制函数；发送新一轮、离开会话、审批/提问到达仍自动停止。
+- 验证：`ada_mobile` 全量 `go test ./...` 通过（含默认全文队列推进、停止、按钮可见性与复制反馈）。
+
+### 新增：中继聚合 TTS 服务，移动端只保留聚合引擎（0.5.3）
+
+- **引擎下沉**：`ada_go/platform/tts` 承接多引擎在线 TTS 核心（Edge TTS/WebSocket、DeepSeek、阶跃星辰、腾讯云精品音色、OpenAI 兼容）以及 `Error`/配置/音色目录；`ada_mobile/internal/tts` 收敛为 `Controller` + 类型别名，双端复用同一份实现。
+- **中继聚合**：`ada-relay` 新增 `-tts-listen` / `ttsListen` 与 `tts` 配置段，在同一进程内额外提供 HTTP `/v1/audio/speech`（OpenAI 兼容）、`/v1/audio/synthesize`、`/v1/voices`、`/healthz`；复用中继令牌鉴权（Bearer 或 X-API-Key），托管各引擎密钥，提供磁盘缓存（TTL/容量淘汰）、并发限流、请求体/文本长度限制、主引擎失败按 `tts.fallbacks` 降级、单句审核拒绝 422 `ContentRejected` 映射与优雅关停。Edge 上游网络抖动由 3 次重试增强到 4 次并缩短退避间隔。
+- **移动端收敛**：`ada_mobile/internal/tts` 只暴露 `ProviderAda`（A哒聚合服务），移除设置页多引擎切换与「用免费 Edge 朗读」引导动作；服务地址默认 `http://43.142.64.87:36100`，令牌留空自动沿用中继令牌，旧配置自动归一并迁移令牌。
+- **部署与验证**：服务器 `ada-relay.service` 增量开启 `0.0.0.0:36100` 与 `/var/cache/ada-tts` 缓存目录，Web 控制台与房间快照不受影响；公网实测 Edge 合成返回 23KB MP3、缓存 HIT、无令牌 401，Go 客户端联调 3/3 成功。`ada_go`/`ada_mobile` 全量单测通过。
+
 ### 新增：移动端报告语音输出（Kokoro 嵌入式 TTS，Android 运行时已嵌入）
 
 - **原生插件 `ada_tts`**（`ada_mobile/internal/tts`）：Go `tts.Controller` 逐句朗读（`Speak`/`Pause`/`Resume`/`Stop`，事件只订一次按句分发，重复 Speak 回 `Busy`、Stop 作废迟到 done/error，错误带 Code）。Android Kotlin 反射绑定 sherpa-onnx `OfflineTts`（Kokoro 配置：`model.int8.onnx`/`voices.bin`/`tokens.txt`/`espeak-ng-data`/`lexicon-*.txt`/`dict`/`lang="zh"`，`ruleFsts` 为 phone/date/number-zh.fst，实例按 modelDir 缓存），`generate` 后 AudioTrack 流式播放 24kHz PCM 转 16bit，pause/resume/stop 对应 AudioTrack 控制；iOS Swift 只实现接口骨架，speak 回 `RuntimeMissing` 并写明 xcframework 接入步骤。中文音色 sid=3 待真机试听。

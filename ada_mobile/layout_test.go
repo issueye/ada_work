@@ -44,7 +44,7 @@ func TestMobileBottomTabsPinnedWhileScrolling(t *testing.T) {
 		tt.Frame()
 		tt.Advance(20 * time.Millisecond)
 	}
-	waitTextUI(t, tt, "A哒移动端 0.4.2")
+	waitTextUI(t, tt, "A哒移动端 0.5.4")
 	saveAfter, ok := tt.AccessByRole(ui.RoleButton, "保存并连接")
 	if ok && saveAfter.Bounds.Y >= saveBefore.Bounds.Y {
 		t.Fatalf("页面内容应已向上滚动: before=%+v after=%+v", saveBefore.Bounds, saveAfter.Bounds)

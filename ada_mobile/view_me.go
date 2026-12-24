@@ -146,6 +146,8 @@ func (a *app) meScreen() {
 						return "未连接"
 					})
 				})
+				kit.Separator()
+				a.ttsSettingsSection()
 			})
 		})
 	})

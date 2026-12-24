@@ -27,18 +27,21 @@ import (
 	"time"
 
 	hostrelay "github.com/issueye/ada_go_v2/platform/host/relay"
+	"github.com/issueye/ada_go_v2/platform/tts"
 	"github.com/issueye/ada_go_v2/platform/version"
 )
 
 const defaultMaxRooms = 256
 
 type config struct {
-	Listen       string `json:"listen"`
-	Token        string `json:"token,omitempty"`
-	MaxRooms     int    `json:"maxRooms,omitempty"`
-	TLSCert      string `json:"tlsCert,omitempty"`
-	TLSKey       string `json:"tlsKey,omitempty"`
-	HealthListen string `json:"healthListen,omitempty"`
+	Listen       string        `json:"listen"`
+	Token        string        `json:"token,omitempty"`
+	MaxRooms     int           `json:"maxRooms,omitempty"`
+	TLSCert      string        `json:"tlsCert,omitempty"`
+	TLSKey       string        `json:"tlsKey,omitempty"`
+	HealthListen string        `json:"healthListen,omitempty"`
+	TTSListen    string        `json:"ttsListen,omitempty"`
+	TTS          tts.APIConfig `json:"tts,omitempty"`
 }
 
 func main() {
@@ -108,6 +111,7 @@ func parseOptions(args []string) (config, error) {
 	tlsCert := fs.String("tls-cert", cfg.TLSCert, "TLS 证书文件（PEM）；与 -tls-key 同时提供")
 	tlsKey := fs.String("tls-key", cfg.TLSKey, "TLS 私钥文件（PEM）；与 -tls-cert 同时提供")
 	healthListen := fs.String("health-listen", cfg.HealthListen, "可选的本机健康检查 HTTP 监听地址")
+	ttsListen := fs.String("tts-listen", cfg.TTSListen, "可选的对外 HTTP 监听地址，提供 TTS 合成接口 /v1/audio/speech")
 	_ = fs.String("config", configPath, "JSON 配置文件路径")
 	_ = fs.Bool("version", false, "打印版本后退出")
 	if err := fs.Parse(args); err != nil {
@@ -122,6 +126,7 @@ func parseOptions(args []string) (config, error) {
 	cfg.TLSCert = strings.TrimSpace(*tlsCert)
 	cfg.TLSKey = strings.TrimSpace(*tlsKey)
 	cfg.HealthListen = strings.TrimSpace(*healthListen)
+	cfg.TTSListen = strings.TrimSpace(*ttsListen)
 	return cfg, nil
 }
 
@@ -172,6 +177,7 @@ func readConfigFile(path string) (config, error) {
 	cfg.TLSCert = strings.TrimSpace(cfg.TLSCert)
 	cfg.TLSKey = strings.TrimSpace(cfg.TLSKey)
 	cfg.HealthListen = strings.TrimSpace(cfg.HealthListen)
+	cfg.TTSListen = strings.TrimSpace(cfg.TTSListen)
 	// 配置里的相对证书路径按配置文件所在目录解析，避免启动目录不同导致找不到证书。
 	base := filepath.Dir(abs)
 	if cfg.TLSCert != "" && !filepath.IsAbs(cfg.TLSCert) {
@@ -196,6 +202,7 @@ func applyEnvironment(cfg *config) error {
 	set("ADA_RELAY_TLS_CERT", &cfg.TLSCert)
 	set("ADA_RELAY_TLS_KEY", &cfg.TLSKey)
 	set("ADA_RELAY_HEALTH_LISTEN", &cfg.HealthListen)
+	set("ADA_RELAY_TTS_LISTEN", &cfg.TTSListen)
 	if v := strings.TrimSpace(os.Getenv("ADA_RELAY_MAX_ROOMS")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
@@ -238,47 +245,69 @@ func serve(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 	}
 
 	var relaySrv atomic.Pointer[hostrelay.Server]
-	var healthSrv *http.Server
-	var healthDone chan error
-	if cfg.HealthListen != "" {
-		healthLn, listenErr := net.Listen("tcp", cfg.HealthListen)
+	var ttsAPI *tts.APIServer
+	if cfg.TTSListen != "" {
+		api, apiErr := tts.NewAPIServer(cfg.TTS, log.New(stderr, "TTS: ", log.LstdFlags).Printf)
+		if apiErr != nil {
+			_ = ln.Close()
+			fmt.Fprintf(stderr, "ada-relay: %v\n", apiErr)
+			return 2
+		}
+		ttsAPI = api
+	}
+
+	handler := buildHTTPHandler(cfg, &relaySrv, ttsAPI)
+	type httpListener struct {
+		name string
+		srv  *http.Server
+		done chan error
+	}
+	var httpListeners []httpListener
+	seenAddr := map[string]bool{}
+	addHTTP := func(name, addr string, writeTimeout time.Duration) bool {
+		if addr == "" || seenAddr[addr] {
+			return true
+		}
+		httpLn, listenErr := net.Listen("tcp", addr)
 		if listenErr != nil {
 			_ = ln.Close()
-			fmt.Fprintf(stderr, "ada-relay: 健康检查监听 %s 失败: %v\n", cfg.HealthListen, listenErr)
+			fmt.Fprintf(stderr, "ada-relay: %s监听 %s 失败: %v\n", name, addr, listenErr)
+			return false
+		}
+		seenAddr[addr] = true
+		srv := &http.Server{
+			Handler:           handler,
+			ReadHeaderTimeout: 5 * time.Second,
+			WriteTimeout:      writeTimeout,
+			IdleTimeout:       60 * time.Second,
+		}
+		done := make(chan error, 1)
+		go func() { done <- srv.Serve(httpLn) }()
+		httpListeners = append(httpListeners, httpListener{name: name, srv: srv, done: done})
+		fmt.Fprintf(stderr, "%s: http://%s/healthz\n", name, httpLn.Addr().String())
+		return true
+	}
+	if !addHTTP("健康检查", cfg.HealthListen, 10*time.Second) {
+		return 1
+	}
+	if !addHTTP("TTS 服务", cfg.TTSListen, time.Duration(cfg.TTS.RequestTimeout+10)*time.Second) {
+		return 1
+	}
+	if ttsAPI != nil && cfg.TTSListen == "" {
+		if !addHTTP("TTS 服务", cfg.HealthListen, time.Duration(cfg.TTS.RequestTimeout+10)*time.Second) {
 			return 1
 		}
-		mux := http.NewServeMux()
-		mux.HandleFunc("/healthz", healthHandler)
-		mux.HandleFunc("/readyz", healthHandler)
-		// /api/rooms 只允许本机回环访问，且需带 Bearer 中继令牌；由本机 Web 控制台后端代理。
-		mux.HandleFunc("/api/rooms", func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			remoteHost, _, splitErr := net.SplitHostPort(r.RemoteAddr)
-			if splitErr != nil || !isLoopbackHost(remoteHost) {
-				w.WriteHeader(http.StatusForbidden)
-				_, _ = w.Write([]byte(`{"error":"仅允许本机查询"}`))
-				return
+	}
+	httpDone := make(chan error, len(httpListeners)+2)
+	for _, hl := range httpListeners {
+		hl := hl
+		go func() {
+			err := <-hl.done
+			if err == nil {
+				err = errors.New("服务意外退出")
 			}
-			if cfg.Token != "" {
-				got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-				if subtle.ConstantTimeCompare([]byte(got), []byte(cfg.Token)) != 1 {
-					w.WriteHeader(http.StatusUnauthorized)
-					_, _ = w.Write([]byte(`{"error":"令牌不正确或缺失"}`))
-					return
-				}
-			}
-			srv := relaySrv.Load()
-			if srv == nil {
-				w.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = w.Write([]byte(`{"error":"中继尚未就绪"}`))
-				return
-			}
-			srv.ServeSnapshotHTTP(w, r)
-		})
-		healthSrv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-		healthDone = make(chan error, 1)
-		go func() { healthDone <- healthSrv.Serve(healthLn) }()
-		fmt.Fprintf(stderr, "健康检查: http://%s/healthz\n", healthLn.Addr().String())
+			httpDone <- fmt.Errorf("%s失败: %w", hl.name, err)
+		}()
 	}
 
 	logger := log.New(stderr, "中继: ", log.LstdFlags)
@@ -293,11 +322,11 @@ func serve(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 	var runErr error
 	select {
 	case runErr = <-serveDone:
-	case herr := <-healthDone:
+	case herr := <-httpDone:
 		if herr == nil {
 			herr = errors.New("服务意外退出")
 		}
-		runErr = fmt.Errorf("健康检查服务失败: %w", herr)
+		runErr = fmt.Errorf("HTTP 服务失败: %w", herr)
 		_ = ln.Close()
 		<-serveDone
 	case <-ctx.Done():
@@ -305,19 +334,22 @@ func serve(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 		runErr = <-serveDone
 	}
 	_ = ln.Close()
-	if healthSrv != nil {
+	for _, hl := range httpListeners {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		herr := healthSrv.Shutdown(shutdownCtx)
+		herr := hl.srv.Shutdown(shutdownCtx)
 		cancel()
 		if herr != nil {
-			_ = healthSrv.Close()
+			_ = hl.srv.Close()
 			if runErr == nil {
-				runErr = fmt.Errorf("关闭健康检查服务失败: %w", herr)
+				runErr = fmt.Errorf("关闭%s失败: %w", hl.name, herr)
 			}
 		}
-		soErr := <-healthDone
-		if soErr != nil && !errors.Is(soErr, http.ErrServerClosed) && runErr == nil {
-			runErr = fmt.Errorf("健康检查服务失败: %w", soErr)
+		select {
+		case soErr := <-hl.done:
+			if soErr != nil && !errors.Is(soErr, http.ErrServerClosed) && runErr == nil {
+				runErr = fmt.Errorf("%s失败: %w", hl.name, soErr)
+			}
+		default:
 		}
 	}
 	if runErr != nil {
@@ -326,6 +358,66 @@ func serve(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "已停止。")
 	return 0
+}
+
+// buildHTTPHandler 组装中继健康检查、房间快照与 TTS 合成路由；共用同一套令牌鉴权。
+func buildHTTPHandler(cfg config, relaySrv *atomic.Pointer[hostrelay.Server], ttsAPI *tts.APIServer) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthHandler)
+	mux.HandleFunc("/readyz", healthHandler)
+	// /api/rooms 只允许本机回环访问，且需带 Bearer 中继令牌；由本机 Web 控制台后端代理。
+	mux.HandleFunc("/api/rooms", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		remoteHost, _, splitErr := net.SplitHostPort(r.RemoteAddr)
+		if splitErr != nil || !isLoopbackHost(remoteHost) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"仅允许本机查询"}`))
+			return
+		}
+		if !checkBearer(w, r, cfg.Token) {
+			return
+		}
+		srv := relaySrv.Load()
+		if srv == nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"中继尚未就绪"}`))
+			return
+		}
+		srv.ServeSnapshotHTTP(w, r)
+	})
+	if ttsAPI != nil {
+		ttsHandler := ttsAPI.Handler()
+		withAuth := func(w http.ResponseWriter, r *http.Request) {
+			if !checkBearer(w, r, cfg.Token) {
+				return
+			}
+			ttsHandler.ServeHTTP(w, r)
+		}
+		// 所有 /v1/ 路由统一走令牌鉴权，具体路径由 tts.APIServer.Handler 分派。
+		mux.HandleFunc("/v1/", withAuth)
+	}
+	return mux
+}
+
+func checkBearer(w http.ResponseWriter, r *http.Request, token string) bool {
+	got := strings.TrimSpace(r.Header.Get("Authorization"))
+	if got != "" {
+		if strings.HasPrefix(strings.ToLower(got), "bearer ") {
+			got = strings.TrimSpace(got[7:])
+		} else {
+			got = ""
+		}
+	}
+	if got == "" {
+		got = strings.TrimSpace(r.Header.Get("X-API-Key"))
+	}
+	if token == "" || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"code":"unauthorized","message":"令牌不正确或缺失","type":"tts_error"}}`))
+		return false
+	}
+	return true
 }
 
 func validateConfig(cfg config) (config, error) {
@@ -352,6 +444,15 @@ func validateConfig(cfg config) (config, error) {
 	if cfg.HealthListen != "" {
 		if _, _, err := net.SplitHostPort(cfg.HealthListen); err != nil {
 			return config{}, fmt.Errorf("健康检查地址应为 host:port（收到 %q）", cfg.HealthListen)
+		}
+	}
+	if cfg.TTSListen != "" {
+		host, _, err := net.SplitHostPort(cfg.TTSListen)
+		if err != nil {
+			return config{}, fmt.Errorf("TTS 监听地址应为 host:port（收到 %q）", cfg.TTSListen)
+		}
+		if cfg.Token == "" && !isLoopbackHost(host) {
+			return config{}, fmt.Errorf("TTS 监听 %s 会暴露到网络，必须设置 -token 或 ADA_RELAY_TOKEN", cfg.TTSListen)
 		}
 	}
 	return cfg, nil
@@ -394,18 +495,24 @@ func printUsage(w io.Writer) {
   -tls-cert 文件       TLS 证书（PEM），与 -tls-key 同时提供；客户端中继地址写 tls://主机:端口
   -tls-key 文件        TLS 私钥（PEM）；证书须覆盖客户端连接使用的主机名
   -health-listen 地址  可选本机 HTTP 监听：GET /healthz、/readyz（公开），/api/rooms（回环+令牌）
+  -tts-listen 地址     可选对外 HTTP 监听，聚合提供 TTS 接口（需令牌）：
+                       POST /v1/audio/speech、GET /v1/voices、GET /healthz
   -config 文件         JSON 配置；相对证书路径按配置文件目录解析
   -version             打印版本后退出
 
 环境变量: ADA_RELAY_CONFIG、ADA_RELAY_LISTEN、ADA_RELAY_TOKEN、ADA_RELAY_MAX_ROOMS、
-          ADA_RELAY_TLS_CERT、ADA_RELAY_TLS_KEY、ADA_RELAY_HEALTH_LISTEN。
+          ADA_RELAY_TLS_CERT、ADA_RELAY_TLS_KEY、ADA_RELAY_HEALTH_LISTEN、ADA_RELAY_TTS_LISTEN。
 优先级: 命令行参数 > 环境变量 > 配置文件 > 默认值。
 
 配置文件字段（JSON，未知字段会被拒绝）:
-  listen、token、maxRooms、tlsCert、tlsKey、healthListen
+  listen、token、maxRooms、tlsCert、tlsKey、healthListen、ttsListen、tts
+  tts 段可托管各引擎凭据，例如：
+    "tts": {"defaultProvider": "edge", "providers": {"edge": {"voice": "zh-CN-XiaoxiaoNeural"}}}
 
 电脑端: ada rpc --relay tls://主机:17900 --room 房间 -token 令牌
-移动端: 连接模式选中继，中继地址填 tls://主机:17900，房间与令牌保持两端一致。
-中继只做握手鉴权与按行转发，不解析 RPC，也不终止 RPC 自身的令牌校验。
+移动端: 连接模式选中继，中继地址填 tls://主机:17900，房间与令牌保持两端一致；
+        朗读引擎选「A哒聚合服务」，服务地址填 http://主机:36100，令牌同上。
+中继对 TCP 只做握手鉴权与按行转发，不解析 RPC，也不终止 RPC 自身的令牌校验；
+HTTP 侧由同一令牌保护 TTS 合成与房间快照接口。
 `, version.String(), defaultMaxRooms)
 }
