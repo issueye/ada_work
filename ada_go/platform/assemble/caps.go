@@ -25,25 +25,36 @@ func GrantManifests(broker *caps.Broker, manifests []*plugin.Manifest) error {
 		if len(m.Caps) == 0 {
 			continue
 		}
-		trust := caps.Trust(m.Trust)
-		if trust == "" {
-			trust = caps.TrustThirdParty
-		}
-		if !caps.ValidTrust(trust) {
-			return fmt.Errorf("assemble: 插件 %q 的 trust 非法: %q", m.ID, m.Trust)
-		}
-		for _, spec := range m.Caps {
-			c, err := caps.Parse(spec)
-			if err != nil {
-				return fmt.Errorf("assemble: 插件 %q 的能力非法: %w", m.ID, err)
-			}
-			if !caps.AllowedByTrust(c, trust) {
-				return fmt.Errorf("assemble: 插件 %q 的 trust %q 不足以持有能力 %q(需要 %q)",
-					m.ID, trust, c, caps.Requirement(c))
-			}
+		if err := checkManifestCaps(m); err != nil {
+			return err
 		}
 		if err := broker.Grant(m.ID, m.Caps...); err != nil {
 			return fmt.Errorf("assemble: 授予插件 %q 失败: %w", m.ID, err)
+		}
+	}
+	return nil
+}
+
+// checkManifestCaps 只校验 caps 与 trust 的相容性,不授予任何能力。
+//
+// 热重载门禁在拆旧版之前先跑它:新版能力与 trust 冲突时旧版原样保留,
+// 不能先 Grant 再发现冲突——那会把未生效的新权限留在授权表里。
+func checkManifestCaps(m *plugin.Manifest) error {
+	trust := caps.Trust(m.Trust)
+	if trust == "" {
+		trust = caps.TrustThirdParty
+	}
+	if !caps.ValidTrust(trust) {
+		return fmt.Errorf("assemble: 插件 %q 的 trust 非法: %q", m.ID, m.Trust)
+	}
+	for _, spec := range m.Caps {
+		c, err := caps.Parse(spec)
+		if err != nil {
+			return fmt.Errorf("assemble: 插件 %q 的能力非法: %w", m.ID, err)
+		}
+		if !caps.AllowedByTrust(c, trust) {
+			return fmt.Errorf("assemble: 插件 %q 的 trust %q 不足以持有能力 %q(需要 %q)",
+				m.ID, trust, c, caps.Requirement(c))
 		}
 	}
 	return nil

@@ -185,6 +185,8 @@ go run ./cmd/ada inspect --preset examples/git-ts/git.preset.json -json
 | 并发 Ensure 只挂载一次(-race) | `assemble.TestDeferredConcurrentEnsure` |
 | 并发 TriggerOnCron 只成功一次 | `assemble.TestDeferredConcurrentTrigger` |
 | TriggerOnEvent 触发/取消/参数 | `assemble.TestTriggerOnEvent` |
+| 懒激活回收/重新激活/依赖者跳过/换清单 | `assemble.TestDeferredReclaimIdleAndReEnsure`、`TestDeferredReclaimSkipsDependents`、`TestDeferredReplaceManifest` |
+| 热重载成功/失败回滚/lookup 失败保旧/门禁拒绝/状态保留/Broker 同步/Adopt | `assemble.TestReloader*`(8 例) |
 | 清单信息不足/未知 kind / 扫描排除规则 | `loader.TestTSLookupErrors`、`loader.TestCollectSources` |
 
 ## 9. 已知边界与下一步
@@ -195,8 +197,13 @@ go run ./cmd/ada inspect --preset examples/git-ts/git.preset.json -json
 4. **`ada inspect` 不含 JS 侧 effect**:bridge 的 effect 由 Apply disposer 执行,不进入内核快照(见 m2-execution §2.3)。
 5. **Go 插件无法从 CLI 动态加载**:Go 插件必须编译进宿主,CLI 对 ts 插件完整可用。
 6. **隔离槽**:`Isolate` 语义还没进入清单(`isolate: { shell: true }`)。
-7. **`ada up` 仍是全量编译**:kernel 的 `Fiber.Reload` 已支持 fiber 级热重载,但没有宿主接线。
+7. **`ada up` 仍是全量编译**:装配层热重载管理器 `assemble.Reloader` 已落地
+   (门禁/拆旧装新/失败回滚/状态明示,见 plugin-authoring §5.1),但没有宿主接线,
+   文件监听也未做;生产宿主改插件仍靠重启。
 8. **触发 helper 已做**:`EnsureForService`/`TriggerOnCron`/`TriggerOnEvent`;真正的事件源(onPage/命令面板)仍由宿主产生。
+   空闲回收已接线:`Deferred.ReclaimIdle` 只回收已挂载的 on-demand 插件并明示跳过原因,
+   回收后 `Ensure` 重新装配(状态重置);startup 插件 inject on-demand 服务时
+   `UpLazy` 等就绪超时,宿主应先激活提供者或把消费者也设为 on-demand。
 
 ## 10. 验证命令
 

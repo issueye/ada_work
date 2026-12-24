@@ -45,7 +45,7 @@ kernel 包内别名已全部删除；`Func`/`FuncPlugin` 构造器迁入 contrac
 
 | 面 | 理由 |
 |---|---|
-| 懒激活：`App.ReclaimIdle`、`Fiber.Touch/LastActive`、`assemble.UpLazy` | 未接线（生产宿主全量挂载），形状未验证 |
+| 懒激活与热重载：`App.ReclaimIdle`、`Fiber.Touch/LastActive`、`assemble.UpLazy/Deferred.ReclaimIdle/ReplaceManifest`、`assemble.Reloader`（含 `Gate` consent 注入与 `StateExporter/StateImporter` 可选接口） | 装配层已接线（回收后可重新激活、重载失败回滚、门禁同安装口径，见 plugin-authoring §5.1），但生产宿主未接线（仍全量挂载），形状未经真实消费者验证 |
 | `Fiber.Update`、Epoch 强语义 | Update 无调用方；Epoch 只冻结「不透明、变化需重载」 |
 | `State.Loading/Unloading` 可观察时机 | 瞬态，保留常量保状态机完整，不承诺可观察性 |
 | `ServiceSpec.Kind` 取值集合 | stream/router 未落地，内核不解释 |

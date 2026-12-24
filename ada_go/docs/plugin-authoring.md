@@ -531,7 +531,8 @@ ctx.waterfall("llm/request", (req, next) => {
 1. `plugin_scaffold` 生成骨架（或手写清单 + 源码）；
 2. 把插件目录写进 preset 的 `plugins`（相对路径按 preset 文件所在目录解析）；
    preset 用 `enable` 白名单时把 id 加进 `enable`；默认关闭时从 `disable` 里移除；
-3. **重启机器人进程**——装配只发生在进程启动时，运行中的进程不会热加载新插件；
+3. **重启机器人进程**——生产宿主的装配只发生在进程启动时；开发模式的热重载
+   机制已在装配层落地（见 §5.1），但宿主尚未接线，改完插件仍以重启为准；
 4. 验证：
 
 ```powershell
@@ -541,6 +542,40 @@ go run ./cmd/ada inspect --preset <preset>   # fiber / 服务 / effect / 装饰�
 go run ../ada_t/cmd/adat plugin build <插件目录> -write   # 编译 UI 产物并写 ui.digest
 go run ../ada_t/cmd/adat plugin verify <插件目录>/ui      # 校验 UI 产物摘要
 ```
+
+## 5.1 懒激活与热重载（开发模式，experimental）
+
+装配层（`platform/assemble`）已提供两件机制，均为 experimental
+（见 [kernel-contract.md](kernel-contract.md) §3），生产宿主尚未接线：
+当前宿主仍全量挂载、改插件靠重启。接线后语义如下，插件作者现在就应按此写代码。
+
+**懒激活**：清单 `activation:"on-demand"` 的插件启动时不挂载，宿主经
+`Deferred.Ensure/EnsureForService/TriggerOnEvent/TriggerOnCron` 触发激活。
+`Deferred.ReclaimIdle(ctx, ttl, now)` 回收空闲超 ttl 且无依赖者的已挂载
+懒插件（报告明示回收了谁、跳过了谁及原因），回收后下一次触发重新装配。
+注意：startup 插件 `inject` 懒插件的服务时，`UpLazy` 会等就绪超时——
+宿主应先激活提供者，或把消费者也设为 on-demand。
+
+**热重载**：`assemble.Reloader` 在同一进程内把受管插件换成新清单重装配
+（`Mount` 首次挂载、`Adopt` 接管已挂载 fiber、`Reload` 换版），文件监听
+由宿主负责。顺序固定：门禁 → 构造新版（TS 在此编译）→ 导出状态 →
+拆旧装新；前三步失败旧版原样保留，装新失败自动按旧清单回滚旧版，
+错误（`ReloadError`）明示失败阶段与回滚结果。未挂载的懒插件换版走
+`Deferred.ReplaceManifest`，下一次激活按新清单装配。
+
+**状态处置（默认重置）**：回收与重载都是「卸载旧 fiber + 挂载新 fiber」——
+内存状态、监听器、effect 全部清掉，`apply` 必须可重入、无模块级状态
+（§4 已有此要求）；依赖者会随之重新 `apply`，状态同样重置。持久化状态
+（`ctx.store`、磁盘、session 事件）不随重载清除，格式变更由插件自己迁移。
+Go 插件可实现可选接口 `assemble.StateExporter/StateImporter` 保留内存状态
+（拆旧前导出、装新前导入）；回滚不承诺恢复拆旧前的内存状态。
+
+**门禁不绕过**：重载走与安装/装配相同的校验——清单形状与 `host` 命名空间
+词表、`caps` 与 `trust` 相容性，consent 不能覆盖校验失败。权限面
+（`caps`/`host`/`ui.capabilities`）相对旧版扩大或 `trust` 变化时需要重新
+consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-closed），
+与安装期「声明权限需 `-yes`」同口径；权限不变/缩小免重新同意。
+新版 `host` 白名单在重装配时由 loader/bridge 重新裁剪，旧白名单不残留。
 
 ## 6. 测试与文档（缺一不算完成）
 
