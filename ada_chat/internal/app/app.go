@@ -510,6 +510,9 @@ type App struct {
 	// onChatResult 在任一会话一轮结束时收到最终结果（成功/失败/停止），
 	// 由插件宿主注册后转发给宠物；不按「当前会话」筛选。
 	onChatResult func(ChatResultInfo)
+	// onSessionCreated 在桌面端新建会话时收到通知;Supervisor 注册后转发给
+	// 聚合网关,已连接的移动端据此自动把新会话加进目录,不必手动刷新。
+	onSessionCreated func(SessionCreatedInfo)
 	// watchCfg / teamWatchLoop / teamWatchSentByTask / teamWatchAutoSteers 是 leader 后台监听的状态
 	// （见 team_watch.go）：配置在启动/重载循环时写入，后两张表只在 UI 线程读写。
 	// 投递记录只保留最近一小时，进程重启后清空；自动纠偏计数同理。
@@ -1911,6 +1914,7 @@ func (a *App) NewBotSession(botID int) (*Session, error) {
 	a.Sessions = append([]*Session{s}, a.Sessions...)
 	a.ActiveID = s.ID
 	a.persist()
+	a.notifySessionCreated(s)
 	return s, nil
 }
 

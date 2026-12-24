@@ -7,6 +7,11 @@
 
 ## 未发布
 
+### 修复：双端经中继时桌面新会话不自动同步、移动端续聊报「会话不存在」
+
+- **根因一（不自动刷新）**：桌面新建会话没有任何目录变更事件推给移动端，移动端对未知会话的实时更新直接丢弃，只能手动刷新。现桌面新建会话经聚合网关推 `session/created`（`control.UpdateSessionCreated`，载荷 `SessionInfo`），移动端插入目录；错过通知时未知会话更新也会触发目录自动刷新。
+- **根因二（会话不存在）**：桌面会话跑在 Supervisor 子进程，移动端 prompt 走聚合网关的另一个子进程，该进程从没加载过这个会话，控制层只认内存表便报 `EINVALID: control: 会话不存在: sess-…`。现 `session.prompt/inject/history` 与 `session.load` 一样先按 id 从落盘恢复；网关发送前关闭并重新 load 取最新落盘状态，发送后失效桌面子进程的同会话快照，桌面下次发送重新恢复，不丢移动端轮次、不双写 seq。注入优先走持有进行中轮次的桌面活进程。
+
 ### 重构：插件样板同构合并（泛型装饰器链 / policy 骨架 / hostmod 辅助 / ada:tool）
 
 - **seam Chain 五份合一**：fs/shell/workspace/secrets 的 Chain 与 llm Registry 的装饰器部分抽为 `plugins/seam/chain` 泛型实现，各 seam 以嵌入保留自己的 Chain 类型身份与方法签名，错误文案不变；secrets 的历史语义（`Applied()` 返回装饰器 id、底座 disposer 清空装饰器）经选项保留。

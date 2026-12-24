@@ -737,10 +737,21 @@ func (st *chatState) applyUpdate(u control.Update) {
 	}
 }
 
-// onUpdate 是传输层回调：只落到已打开的会话；未知会话忽略。
+// onUpdate 是传输层回调：落到已打开的会话；桌面新建会话的目录通知直接
+// 插入会话列表；未知会话的更新说明目录已过期（桌面端新建/继续了手机还没
+// 见过的会话），自动刷新目录而不是丢弃——否则新会话要等手动刷新才出现。
 // 历史加载期间到达的实时事件先缓存，等 applyHistory 后再按序回放，避免被快照覆盖丢失。
 func (a *app) onUpdate(u control.Update) {
 	if u.Kind == "" || u.SessionID == "" {
+		return
+	}
+	if u.Kind == control.UpdateSessionCreated {
+		var info control.SessionInfo
+		if json.Unmarshal(u.Data, &info) == nil && info.ID != "" {
+			a.upsertSessionInfo(info)
+		} else {
+			a.refreshSessions()
+		}
 		return
 	}
 	if st := a.chats[u.SessionID]; st != nil {
@@ -749,6 +760,19 @@ func (a *app) onUpdate(u control.Update) {
 			return
 		}
 		a.applyLiveToChat(st, u, true)
+		return
+	}
+	// 目录里也没有这条会话：桌面端刚新建并已开始对话，自动刷新目录让它
+	// 出现（refreshSessions 自带防重复合并，流式增量不会刷成请求风暴）。
+	known := false
+	for _, item := range a.sessions.Peek() {
+		if item.ID == u.SessionID {
+			known = true
+			break
+		}
+	}
+	if !known {
+		a.refreshSessions()
 	}
 }
 

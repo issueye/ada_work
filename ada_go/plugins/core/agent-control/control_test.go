@@ -684,6 +684,23 @@ func TestGoControlLoadResumes(t *testing.T) {
 	}
 }
 
+// TestGoControlPromptResumesWithoutLoad 复现双端中继场景:桌面进程创建并
+// 落盘的会话,聚合网关的另一个子进程从没 load 过它,移动端直接 prompt
+// 不能报「会话不存在」——prompt/history 与 load 一样先按 id 恢复。
+func TestGoControlPromptResumesWithoutLoad(t *testing.T) {
+	app, c := mount(t, func(reg *session.Registry) seamagent.Runner { return resumableRunner{reg: reg} })
+	reg := kernaltest.Service[*session.Registry](t, app, "session")
+	sess, err := reg.Open(context.Background(), "", session.Meta{Title: "desktop"})
+	kernaltest.NoErr(t, err)
+	turn, err := c.Prompt(context.Background(), control.PromptRequest{SessionID: sess.ID(), Text: "手机续聊"})
+	if err != nil || turn.Text != "resumed:手机续聊" {
+		t.Fatalf("未 load 直接 prompt 应恢复会话: %+v err=%v", turn, err)
+	}
+	if _, err := c.Prompt(context.Background(), control.PromptRequest{SessionID: "missing", Text: "hi"}); err == nil {
+		t.Fatal("未知 id 的 prompt 应失败")
+	}
+}
+
 func TestGoControlHistory(t *testing.T) {
 	_, c := mount(t, func(reg *session.Registry) seamagent.Runner { return fakeRunner{reg: reg} })
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "history"})

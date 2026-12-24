@@ -260,7 +260,7 @@ func NewSupervisor(a *app.App) (*Supervisor, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Supervisor{
+	sup := &Supervisor{
 		app: a, args: args,
 		instances:     map[string]*instance{},
 		cancels:       map[int]context.CancelFunc{},
@@ -271,7 +271,12 @@ func NewSupervisor(a *app.App) (*Supervisor, error) {
 		restartLimit:  defaultRestartLimit,
 		restartWindow: defaultRestartWindow,
 		stableAfter:   defaultStableAfter,
-	}, nil
+	}
+	// 桌面新建会话实时推给已连接的移动端;网关未启动/机器人未选中时转发层自会丢弃。
+	a.SetSessionCreatedHook(func(info app.SessionCreatedInfo) {
+		sup.rpcLink.forwardSessionCreated(info)
+	})
+	return sup, nil
 }
 
 // runtimeArgs 把 ADA_BOT_RUNTIME_ARGS 解析成命令行参数数组(JSON 字符串数组)。

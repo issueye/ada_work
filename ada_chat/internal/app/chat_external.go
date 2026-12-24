@@ -65,6 +65,33 @@ func (a *App) SetChatResultHook(fn func(ChatResultInfo)) {
 	a.onChatResult = fn
 }
 
+// SessionCreatedInfo 是桌面端新建一条会话时的通知载荷。
+type SessionCreatedInfo struct {
+	BotID     int
+	SessionID int
+	Title     string
+	UpdatedAt time.Time
+}
+
+// SetSessionCreatedHook 注册新建会话回调;Supervisor 用它把桌面新会话实时
+// 推给经中继/局域网连接的移动端。只通知桌面入口新建的会话,移动端自己
+// 经网关建的会话它已经从 session.create 回包知道,不重复通知。
+func (a *App) SetSessionCreatedHook(fn func(SessionCreatedInfo)) {
+	if a == nil {
+		return
+	}
+	a.onSessionCreated = fn
+}
+
+func (a *App) notifySessionCreated(s *Session) {
+	if a.onSessionCreated == nil || s == nil {
+		return
+	}
+	a.onSessionCreated(SessionCreatedInfo{
+		BotID: s.BotID, SessionID: s.ID, Title: s.Title, UpdatedAt: s.Updated,
+	})
+}
+
 func (a *App) notifyChatResult(botID, sessionID, turnID int, status, text string, elapsed time.Duration) {
 	hook := a.onChatResult
 	if hook == nil || botID <= 0 {

@@ -91,6 +91,11 @@ type Invoker interface {
   避免事件、取消与历史互相踩踏。
 - `session.load` 的 `history=false` 保持旧形状（只返回会话）；`history=true` 一次往返拿
   `{session, updates}`，消灭「回放期无主更新」。
+- `session.prompt` / `session.inject` / `session.history` 与 `session.load` 一样:
+  会话不在本进程内存表时先按 id 从落盘恢复再执行。桌面进程创建的会话被聚合
+  网关的另一个子进程继续时不能误报「会话不存在」。网关在移动端发送前还会
+  关闭并重新 load 该会话取最新落盘状态,发送后失效桌面子进程的同会话快照,
+  避免两个进程各写一份 seq。
 - `session.load` 带 `cwd` 时控制层重新解析工作区并覆盖本进程内会话的 `Meta.Workspace`；
   会话正在跑 prompt 时拒绝切换，避免运行中的工具与工作区不一致。
 - `session.inject` 只在 `m.cancel != nil`（有运行中的 prompt）时可用，否则返回 `EINVALID`；
@@ -126,6 +131,7 @@ type Update struct {
 | `usage` | `TurnUsage` | 一轮进行中的用量快照 |
 | `context/injected` | `{source,text}` | agent 侧已把这段上下文并入请求（见 §5） |
 | `retrospect/result` | `{action,written,reason,kinds}` | 一轮结束后的会话回顾判定；桌面落成该轮助手消息下的「回顾」行，跳过也要上报（否则界面与没启用无法区分） |
+| `session/created` | `SessionInfo` | 聚合网关的会话目录变更:桌面端新建会话时推给已连接移动端(id 为聚合键),移动端插入目录不必手动刷新;不是会话事件,不进历史 |
 | 会话事件类型 | 原 session 事件 `data` | `assistant/message`、`tool/call`、`tool/result`、`turn/start`、`turn/end`、`step/start`、`step/end`、`compact/summary`、`error`、`plugin:plan/updated` 等 |
 
 `control.Update.Kind` 不再有旧协议时代的 `rpcmap.controlPlaneKinds` 黑名单：

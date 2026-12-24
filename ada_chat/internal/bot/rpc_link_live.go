@@ -15,6 +15,8 @@ import (
 type liveSessionOps interface {
 	loadSessionWithHistory(ctx context.Context, sessionID, cwd string) (control.LoadReply, error)
 	cancelSessionRPC(ctx context.Context, sessionID string) (bool, error)
+	injectSessionRPC(ctx context.Context, sessionID, text string) error
+	closeSessionRPC(ctx context.Context, sessionID string) error
 }
 
 func (e *rpcEngine) loadSessionWithHistory(ctx context.Context, sessionID, cwd string) (control.LoadReply, error) {
@@ -23,6 +25,14 @@ func (e *rpcEngine) loadSessionWithHistory(ctx context.Context, sessionID, cwd s
 
 func (e *rpcEngine) cancelSessionRPC(ctx context.Context, sessionID string) (bool, error) {
 	return e.cli.Cancel(ctx, sessionID)
+}
+
+func (e *rpcEngine) injectSessionRPC(ctx context.Context, sessionID, text string) error {
+	return e.cli.Inject(ctx, sessionID, text)
+}
+
+func (e *rpcEngine) closeSessionRPC(ctx context.Context, sessionID string) error {
+	return e.cli.CloseSession(ctx, sessionID)
 }
 
 // liveSessionEngine 在 Supervisor 的实例表里定位拥有该会话的子进程引擎。
@@ -77,4 +87,46 @@ func (s *Supervisor) liveCancelSession(ctx context.Context, botID, appID int, rp
 	}
 	okCancel, err := ops.cancelSessionRPC(ctx, rpcID)
 	return okCancel, true, err
+}
+
+// liveInjectSession 把注入送到真正持有进行中轮次的桌面子进程。
+func (s *Supervisor) liveInjectSession(ctx context.Context, botID, appID int, rpcID, text string) (bool, error) {
+	eng := s.liveSessionEngine(botID, appID, rpcID)
+	if eng == nil {
+		return false, nil
+	}
+	ops, ok := eng.(liveSessionOps)
+	if !ok {
+		return false, nil
+	}
+	return true, ops.injectSessionRPC(ctx, rpcID, text)
+}
+
+// invalidateLiveSession 在移动端经网关子进程续写了会话后,失效桌面
+// Supervisor 子进程里的同会话快照:删 rpcSessions 缓存并让子进程关闭
+// 控制层会话,桌面下次发送时 rpcSessionFor 会按落盘历史重新恢复,
+// 移动端这一轮不会丢,两个进程也不会各写一份 seq。找不到活实例时无事可做。
+func (s *Supervisor) invalidateLiveSession(ctx context.Context, botID, appID int, rpcID string) {
+	if rpcID == "" {
+		return
+	}
+	s.mu.Lock()
+	var eng engine
+	for _, r := range s.instances {
+		if r == nil || r.rpc == nil {
+			continue
+		}
+		if id, ok := r.rpcSessions[appID]; ok && id == rpcID {
+			delete(r.rpcSessions, appID)
+			eng = r.rpc
+			break
+		}
+	}
+	s.mu.Unlock()
+	if eng == nil {
+		return
+	}
+	if ops, ok := eng.(liveSessionOps); ok {
+		_ = ops.closeSessionRPC(ctx, rpcID)
+	}
 }

@@ -1143,6 +1143,38 @@ func (a *app) refreshSessions() {
 	}()
 }
 
+// upsertSessionInfo 把桌面端 session/created 通知的会话插入/更新目录，
+// 按更新时间倒序与 refreshSessions 的排序保持一致；已在目录里只更新元数据。
+func (a *app) upsertSessionInfo(info control.SessionInfo) {
+	if info.ID == "" {
+		return
+	}
+	list := append([]control.SessionInfo(nil), a.sessions.Peek()...)
+	found := false
+	for i := range list {
+		if list[i].ID == info.ID {
+			if info.Title != "" {
+				list[i].Title = info.Title
+			}
+			if !info.UpdatedAt.IsZero() {
+				list[i].UpdatedAt = info.UpdatedAt
+			}
+			if info.BotID != 0 {
+				list[i].BotID = info.BotID
+			}
+			found = true
+			break
+		}
+	}
+	if !found {
+		list = append(list, info)
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		return sessionWhen(list[i]).After(sessionWhen(list[j]))
+	})
+	a.sessions.Set(list)
+}
+
 // newSession 在客户端下指定的机器人里新建会话；会话 id 已由客户端带上机器人前缀。
 // 进行中防重复点击：同一时刻只建一个，按钮显示 spinner。
 func (a *app) newSession(botID int) {

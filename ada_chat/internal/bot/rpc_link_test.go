@@ -31,6 +31,9 @@ type rpcLinkFakeAgent struct {
 	mu   sync.Mutex
 	next int
 	emit func(control.Update)
+	// registered 模拟真实 agent-control 的内存会话表:只有 create/load 过的
+	// 会话才能 prompt,桌面进程创建的会话在本进程里直接 prompt 会报不存在。
+	registered map[string]bool
 }
 
 func (f *rpcLinkFakeAgent) Invoke(_ context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
@@ -49,15 +52,31 @@ func (f *rpcLinkFakeAgent) Invoke(_ context.Context, method string, params json.
 		f.mu.Lock()
 		f.next++
 		id := fmt.Sprintf("new-%d", f.next)
+		if f.registered == nil {
+			f.registered = map[string]bool{}
+		}
+		f.registered[id] = true
 		f.mu.Unlock()
 		return json.Marshal(control.SessionInfo{ID: id, Title: req.Title, UpdatedAt: time.Now()})
 	case control.MethodSessionLoad:
 		var req control.LoadRequest
 		_ = json.Unmarshal(params, &req)
+		f.mu.Lock()
+		if f.registered == nil {
+			f.registered = map[string]bool{}
+		}
+		f.registered[req.SessionID] = true
+		f.mu.Unlock()
 		return json.Marshal(control.LoadReply{Session: control.SessionInfo{ID: req.SessionID, Title: f.name + " 的会话"}})
 	case control.MethodSessionPrompt:
 		var req control.PromptRequest
 		_ = json.Unmarshal(params, &req)
+		f.mu.Lock()
+		known := f.registered[req.SessionID]
+		f.mu.Unlock()
+		if !known {
+			return nil, fmt.Errorf("EINVALID: control: 会话不存在: %s", req.SessionID)
+		}
 		if f.emit != nil {
 			f.emit(control.Update{
 				SessionID: req.SessionID, Kind: control.UpdateAssistantDelta,
@@ -67,7 +86,16 @@ func (f *rpcLinkFakeAgent) Invoke(_ context.Context, method string, params json.
 		return json.Marshal(control.TurnResult{Text: "echo@" + f.name + ": " + req.Text})
 	case control.MethodSessionCancel:
 		return json.Marshal(control.CancelReply{Cancelled: true})
-	case control.MethodSessionInject, control.MethodSessionClose:
+	case control.MethodSessionClose:
+		var req struct {
+			SessionID string `json:"sessionId"`
+		}
+		_ = json.Unmarshal(params, &req)
+		f.mu.Lock()
+		delete(f.registered, req.SessionID)
+		f.mu.Unlock()
+		return json.RawMessage("null"), nil
+	case control.MethodSessionInject:
 		return json.RawMessage("null"), nil
 	default:
 		return nil, fmt.Errorf("fake agent 不支持方法 %s", method)
@@ -444,5 +472,83 @@ func TestRPCLinkProcessFailureIsVisible(t *testing.T) {
 	})
 	if info.Running || info.Message == "" || !strings.Contains(info.Message, "小张") {
 		t.Fatalf("失败应进入可见错误状态: %+v", info)
+	}
+}
+
+// TestRPCLinkDesktopSessionSyncsAndMobileCanPrompt 复现双端经中继/局域网的
+// 两个问题:桌面端新建会话移动端不自动出现;移动端在桌面发起的会话里发送
+// 报「会话不存在」(网关子进程从没加载过桌面进程创建的会话)。
+func TestRPCLinkDesktopSessionSyncsAndMobileCanPrompt(t *testing.T) {
+	sup, b1 := newRPCLinkTest(t)
+	sup.app.Bots = []*app.Bot{b1}
+	now := time.Now()
+	sup.app.Sessions = []*app.Session{
+		{ID: 101, BotID: 1, Title: "明天天气", Updated: now, RPCSessionID: "sess-desktop-1"},
+	}
+	cfg := plugins.RPCLinkConfig{Mode: "lan", Listen: "127.0.0.1:0", Token: "sync-tok"}
+	if _, err := sup.RPCLinkStart([]*app.Bot{b1}, cfg); err != nil {
+		t.Fatalf("启动聚合出口: %v", err)
+	}
+	info := waitRPCLink(t, sup, func(v plugins.RPCLinkInfo) bool {
+		return v.State == "running" && v.Address != ""
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	nc, err := net.DialTimeout("tcp", info.Address, 2*time.Second)
+	if err != nil {
+		t.Fatalf("连接出口失败: %v", err)
+	}
+	conn := wire.NewConn(ctx, nc, nc)
+	go func() { _ = conn.Serve() }()
+	defer func() {
+		_ = conn.Close()
+		_ = nc.Close()
+	}()
+	events := make(chan control.Update, 8)
+	conn.SetEventHandler(func(ev string, payload json.RawMessage) {
+		if ev != wire.EventUpdate {
+			return
+		}
+		var u control.Update
+		if json.Unmarshal(payload, &u) == nil {
+			events <- u
+		}
+	})
+	var hello control.HelloReply
+	rpcLinkRawCall(t, ctx, conn, control.MethodHello, control.HelloRequest{Token: "sync-tok"}, &hello)
+
+	// 问题二:移动端在桌面发起的会话(1:101)里发送,必须成功而不是会话不存在。
+	var result control.TurnResult
+	rpcLinkRawCall(t, ctx, conn, control.MethodSessionPrompt, control.PromptRequest{
+		SessionID: "1:101", Text: "温度走向",
+	}, &result)
+	if result.Text != "echo@小张: 温度走向" {
+		t.Fatalf("移动端在桌面会话发送结果不符: %+v", result)
+	}
+
+	// 问题一:桌面端新建会话,已连接的移动端应收到 session/created 通知。
+	created, err := sup.app.NewBotSession(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantKey := control.JoinClientSessionID(1, fmt.Sprintf("%d", created.ID))
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case u := <-events:
+			if u.Kind != control.UpdateSessionCreated {
+				continue
+			}
+			if u.SessionID != wantKey {
+				t.Fatalf("session/created 聚合键不符: %q want %q", u.SessionID, wantKey)
+			}
+			var info control.SessionInfo
+			if json.Unmarshal(u.Data, &info) != nil || info.ID != wantKey || info.BotID != 1 {
+				t.Fatalf("session/created 载荷不符: %+v", info)
+			}
+			return
+		case <-deadline:
+			t.Fatal("桌面新建会话后移动端未收到 session/created 通知")
+		}
 	}
 }

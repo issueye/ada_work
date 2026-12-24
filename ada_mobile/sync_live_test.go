@@ -132,3 +132,35 @@ func TestMobileLoadBuffersLiveAndTurnEndBackfillsStreamedPrefix(t *testing.T) {
 		return !st.streaming.Peek() && !st.loading.Peek()
 	})
 }
+
+// TestMobileDesktopNewSessionAppearsWithoutManualRefresh 复现「桌面端发起的
+// 新会话移动端不自动刷新」:session/created 通知直接入目录;错过通知时,
+// 未知会话的实时更新也会触发目录自动刷新,而不是被丢弃。
+func TestMobileDesktopNewSessionAppearsWithoutManualRefresh(t *testing.T) {
+	sid := control.JoinClientSessionID(1, "101")
+	fake := newFakeTransport(control.SessionInfo{ID: sid, Title: "旧会话", UpdatedAt: time.Now(), BotID: 1})
+	a := newTestApp(t, fake)
+	tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("连接"); err != nil {
+		t.Fatal(err)
+	}
+	waitTextUI(t, tt, "旧会话")
+
+	// 桌面新建会话:网关推 session/created,目录应自动出现,不点刷新。
+	newID := control.JoinClientSessionID(1, "102")
+	fake.pushUpdate(control.Update{
+		SessionID: newID, Kind: control.UpdateSessionCreated,
+		Data: uJSON(control.SessionInfo{ID: newID, Title: "明天天气", UpdatedAt: time.Now(), BotID: 1}),
+	})
+	waitTextUI(t, tt, "明天天气")
+
+	// 错过 created 通知的会话:未知会话更新到达时自动刷新目录补上。
+	lateID := control.JoinClientSessionID(1, "103")
+	fake.mu.Lock()
+	fake.sessions = append(fake.sessions, control.SessionInfo{ID: lateID, Title: "桌面补聊", UpdatedAt: time.Now(), BotID: 1})
+	fake.mu.Unlock()
+	fake.pushUpdate(userMsgUpdate(lateID, "温度走向"))
+	waitTextUI(t, tt, "桌面补聊")
+}

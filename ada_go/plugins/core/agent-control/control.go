@@ -77,9 +77,9 @@ func (s *Service) Invoke(ctx context.Context, method string, params json.RawMess
 	case control.MethodSessionPrompt:
 		return s.prompt(ctx, params)
 	case control.MethodSessionInject:
-		return s.inject(params)
+		return s.inject(ctx, params)
 	case control.MethodSessionHistory:
-		return s.history(params)
+		return s.history(ctx, params)
 	case control.MethodSessionCancel:
 		return s.cancel(params)
 	case control.MethodSessionPermission:
@@ -138,15 +138,9 @@ func (s *Service) load(ctx context.Context, raw json.RawMessage) (json.RawMessag
 	if err := json.Unmarshal(raw, &req); err != nil || req.SessionID == "" {
 		return nil, control.Invalid("session.load 需要 sessionId")
 	}
-	s.mu.Lock()
-	m := s.sessions[req.SessionID]
-	s.mu.Unlock()
+	m := s.getOrResume(ctx, req.SessionID)
 	if m == nil {
-		// 内存表里没有时尝试让 runner 按 id 恢复;恢复失败保持「会话不存在」。
-		m = s.resume(ctx, req.SessionID)
-		if m == nil {
-			return nil, control.Invalid("会话不存在: " + req.SessionID)
-		}
+		return nil, control.Invalid("会话不存在: " + req.SessionID)
 	}
 	if req.Cwd != "" {
 		workspaceID, err := s.bindWorkspace(ctx, req.Cwd)
@@ -172,7 +166,7 @@ func (s *Service) load(ctx context.Context, raw json.RawMessage) (json.RawMessag
 		// 旧语义(RPC session/load):只返回会话;历史由 session.history 单独拿。
 		return json.Marshal(info)
 	}
-	updates, err := s.updates(req.SessionID)
+	updates, err := s.updates(ctx, req.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -215,6 +209,20 @@ func (s *Service) bindWorkspace(ctx context.Context, cwd string) (string, error)
 	return string(info.ID), nil
 }
 
+// getOrResume 返回内存表里的会话;不在表里时让 runner 按 id 从持久化恢复
+// 并登记。load/prompt/inject/history 共用:桌面进程创建的会话被另一个客户端
+// 进程(聚合网关子 agent)继续时,那个进程的内存表里没有它,只认内存表会误报
+// 「会话不存在」——会话明明已落盘。恢复失败返回 nil,调用方报不存在。
+func (s *Service) getOrResume(ctx context.Context, id string) *managed {
+	s.mu.Lock()
+	m := s.sessions[id]
+	s.mu.Unlock()
+	if m != nil {
+		return m
+	}
+	return s.resume(ctx, id)
+}
+
 // resume 让 runner 按 id 恢复会话并登记;不实现 Resumer 或恢复失败都返回 nil。
 func (s *Service) resume(ctx context.Context, id string) *managed {
 	r, ok := s.runner.(seamagent.Resumer)
@@ -237,14 +245,14 @@ func (s *Service) resume(ctx context.Context, id string) *managed {
 }
 
 // history 返回会话的既有事件,投影成控制层更新;顺序与存储一致。
-func (s *Service) history(raw json.RawMessage) (json.RawMessage, error) {
+func (s *Service) history(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	var req struct {
 		SessionID string `json:"sessionId"`
 	}
 	if err := json.Unmarshal(raw, &req); err != nil || req.SessionID == "" {
 		return nil, control.Invalid("session.history 需要 sessionId")
 	}
-	out, err := s.updates(req.SessionID)
+	out, err := s.updates(ctx, req.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -253,10 +261,8 @@ func (s *Service) history(raw json.RawMessage) (json.RawMessage, error) {
 
 // updates 把会话既有事件投影成控制层更新;session.load(history=true) 与
 // session.history 共用,保证「回放」和「单独取历史」看到同一份内容。
-func (s *Service) updates(id string) ([]control.Update, error) {
-	s.mu.Lock()
-	m := s.sessions[id]
-	s.mu.Unlock()
+func (s *Service) updates(ctx context.Context, id string) ([]control.Update, error) {
+	m := s.getOrResume(ctx, id)
 	if m == nil || m.sess == nil {
 		return nil, control.Invalid("会话不存在: " + id)
 	}
@@ -288,14 +294,12 @@ func (s *Service) list() (json.RawMessage, error) {
 	return json.Marshal(out)
 }
 
-func (s *Service) inject(raw json.RawMessage) (json.RawMessage, error) {
+func (s *Service) inject(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	var req control.InjectRequest
 	if err := json.Unmarshal(raw, &req); err != nil || req.SessionID == "" || strings.TrimSpace(req.Text) == "" {
 		return nil, control.Invalid("session.inject 需要 sessionId 与 text")
 	}
-	s.mu.Lock()
-	m := s.sessions[req.SessionID]
-	s.mu.Unlock()
+	m := s.getOrResume(ctx, req.SessionID)
 	if m == nil || m.sess == nil {
 		return nil, control.Invalid("会话不存在: " + req.SessionID)
 	}
@@ -356,9 +360,7 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	if req.Text == "" && len(req.Images) == 0 {
 		return nil, control.Invalid("session.prompt 需要 text 或 image")
 	}
-	s.mu.Lock()
-	m := s.sessions[req.SessionID]
-	s.mu.Unlock()
+	m := s.getOrResume(ctx, req.SessionID)
 	if m == nil {
 		return nil, control.Invalid("会话不存在: " + req.SessionID)
 	}

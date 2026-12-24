@@ -14,6 +14,8 @@ type fakeLiveEngine struct {
 	cancelOK bool
 	gotLoad  string
 	gotCanc  string
+	gotInj   string
+	gotClose string
 }
 
 func (f *fakeLiveEngine) loadSessionWithHistory(_ context.Context, id, _ string) (control.LoadReply, error) {
@@ -24,6 +26,16 @@ func (f *fakeLiveEngine) loadSessionWithHistory(_ context.Context, id, _ string)
 func (f *fakeLiveEngine) cancelSessionRPC(_ context.Context, id string) (bool, error) {
 	f.gotCanc = id
 	return f.cancelOK, nil
+}
+
+func (f *fakeLiveEngine) injectSessionRPC(_ context.Context, id, _ string) error {
+	f.gotInj = id
+	return nil
+}
+
+func (f *fakeLiveEngine) closeSessionRPC(_ context.Context, id string) error {
+	f.gotClose = id
+	return nil
 }
 
 func TestSupervisorLiveSessionPrefersOwningInstance(t *testing.T) {
@@ -49,6 +61,20 @@ func TestSupervisorLiveSessionPrefersOwningInstance(t *testing.T) {
 	ok, handled, err := s.liveCancelSession(context.Background(), 7, 42, "rpc-live")
 	if err != nil || !handled || !ok || owner.gotCanc != "rpc-live" || other.gotCanc != "" {
 		t.Fatalf("取消应路由到持有该会话的实例: handled=%v ok=%v err=%v", handled, ok, err)
+	}
+
+	handled, err = s.liveInjectSession(context.Background(), 7, 42, "rpc-live", "补充")
+	if err != nil || !handled || owner.gotInj != "rpc-live" {
+		t.Fatalf("注入应路由到持有该会话的实例: handled=%v err=%v got=%q", handled, err, owner.gotInj)
+	}
+
+	// 移动端续写后失效桌面快照:删缓存并关闭子进程里的会话,下次发送重新恢复。
+	s.invalidateLiveSession(context.Background(), 7, 42, "rpc-live")
+	if owner.gotClose != "rpc-live" {
+		t.Fatalf("失效快照应关闭桌面子进程会话: got=%q", owner.gotClose)
+	}
+	if _, ok := s.instances["owner"].rpcSessions[42]; ok {
+		t.Fatal("失效快照应删除 rpcSessions 缓存")
 	}
 
 	// 非本实例的会话：返回 handled=false 让网关回退到自己的子进程。

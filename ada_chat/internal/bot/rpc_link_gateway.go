@@ -27,6 +27,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 
+	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
 )
 
@@ -537,6 +538,37 @@ func (l *rpcLinkState) forwardGatewayUpdate(botID int, u control.Update) {
 	}
 }
 
+// forwardSessionCreated 把桌面端新建的会话推给当前手机连接(session/created),
+// 手机据此把新会话插入目录,不必手动刷新。机器人不在本出口选中范围、网关
+// 未启动或手机未连接时直接丢弃——手机下次连接/刷新时目录里自然有它。
+func (l *rpcLinkState) forwardSessionCreated(info app.SessionCreatedInfo) {
+	l.mu.Lock()
+	g := l.gateway
+	l.mu.Unlock()
+	if g == nil || g.ctx.Err() != nil || g.botByID(info.BotID) == nil {
+		return
+	}
+	key := control.JoinClientSessionID(info.BotID, strconv.Itoa(info.SessionID))
+	title := strings.TrimSpace(info.Title)
+	if title == "" {
+		title = "未命名对话"
+	}
+	data, err := json.Marshal(control.SessionInfo{
+		ID: key, Title: title, UpdatedAt: info.UpdatedAt, BotID: info.BotID,
+	})
+	if err != nil {
+		return
+	}
+	g.mu.Lock()
+	conn := g.conn
+	g.mu.Unlock()
+	if conn != nil {
+		_ = conn.Emit(wire.EventUpdate, control.Update{
+			SessionID: key, Kind: control.UpdateSessionCreated, Data: data,
+		})
+	}
+}
+
 func (g *rpcLinkGateway) setSessionTurn(botID int, raw string, turn int) {
 	mapKey := rpcLinkRawSessionMapKey(botID, raw)
 	g.keyMu.Lock()
@@ -931,6 +963,16 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(d.RPCSessionID) != "" {
+		// 桌面端发起的会话跑在 Supervisor 的子进程里,网关自己的子进程从没
+		// 创建/加载过它,直接 prompt 会被控制层以「会话不存在」拒绝;即便
+		// 之前加载过,桌面端后续追加的轮次也不在它的内存快照里。发送前先
+		// 关闭再重新 load,让网关子进程按落盘历史恢复出最新状态。
+		_ = b.cli.CloseSession(ctx, rpcID)
+		if _, err := b.cli.LoadSession(ctx, rpcID, ""); err != nil {
+			return nil, err
+		}
+	}
 	var turn int
 	if !g.s.app.OnUI(func() { turn = g.s.app.BeginGatewayTurn(d.ID, req.Text) }) {
 		return nil, fmt.Errorf("桌面界面线程繁忙，稍后重试")
@@ -940,6 +982,10 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 	}
 	g.setSessionTurn(d.BotID, rpcID, turn)
 	rep, err := b.cli.Prompt(ctx, rpcID, req.Text, req.Images...)
+	// 本轮已写进会话落盘历史;桌面 Supervisor 子进程里的同会话快照随之过期,
+	// 失效它的缓存,桌面下次发送时按落盘历史重新恢复,不会丢移动端这一轮,
+	// 也不会两个进程各写一份 seq。
+	g.s.invalidateLiveSession(ctx, d.BotID, d.ID, rpcID)
 	if err != nil {
 		_ = g.s.app.OnUI(func() {
 			g.s.app.BotTurnFailed(d.BotID, turn, "移动端请求失败: "+err.Error())
@@ -963,6 +1009,14 @@ func (g *rpcLinkGateway) injectSession(ctx context.Context, params json.RawMessa
 	rpcID, err := g.ensureChildSession(ctx, b, d)
 	if err != nil {
 		return nil, err
+	}
+	// 正在跑的轮次在桌面 Supervisor 的子进程里;网关子进程即使恢复了会话,
+	// 它那份也没有进行中的 prompt,注入必须先走活进程(与 cancel 同理)。
+	if handled, err := g.s.liveInjectSession(ctx, d.BotID, d.ID, rpcID, req.Text); handled {
+		if err != nil {
+			return nil, err
+		}
+		return json.RawMessage("null"), nil
 	}
 	if err := b.cli.Inject(ctx, rpcID, req.Text); err != nil {
 		return nil, err

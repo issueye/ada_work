@@ -68,6 +68,11 @@ const (
 	// 宿主把它落成该轮助手消息下的一行,让「回顾决定不记」也看得见——
 	// 只写日志的话,用户会以为功能没生效。
 	UpdateReview = "retrospect/result"
+	// UpdateSessionCreated 是聚合客户端网关的会话目录变更通知:桌面端新建
+	// 会话时经 control/update 推给已连接的移动端,Data 是 SessionInfo 的 JSON
+	// (id 为聚合会话键)。移动端据此把新会话插入目录,不必手动刷新;
+	// 它不是会话事件,不进历史、不回放。
+	UpdateSessionCreated = "session/created"
 )
 
 // Invoker 是控制层的语言中立服务值。
