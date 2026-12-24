@@ -135,6 +135,13 @@ func Validate(m *Manifest) error {
 			return fail("caps 非法: %v", err)
 		}
 	}
+	// host 词表与 caps 同源登记(platform/caps):拼错/未知命名空间
+	// 必须报错,不能静默当成「没声明这个能力」——作者会以为它生效了。
+	for _, ns := range m.Host {
+		if !caps.ValidHostNamespace(ns) {
+			return fail("host 命名空间 %q 未知(合法值: %s,或 \"*\")", ns, strings.Join(caps.HostNamespaces(), "/"))
+		}
+	}
 	opt := map[string]bool{}
 	for _, name := range m.Inject.Optional {
 		if strings.TrimSpace(name) == "" {

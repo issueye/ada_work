@@ -75,6 +75,8 @@ func TestValidateHostAllowlist(t *testing.T) {
 		"通配与其它混用": `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["*","fs"]}`,
 		"大写非法":    `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["FS"]}`,
 		"空格非法":    `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["f s"]}`,
+		"拼错未知":    `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["shelll"]}`,
+		"caps词误用": `{"id":"a","version":"0.1.0","kind":"ts","entry":"plugin.ts","host":["exec"]}`,
 	}
 	for name, src := range bad {
 		if _, err := plugin.Parse([]byte(src), ""); err == nil {

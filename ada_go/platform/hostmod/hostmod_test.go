@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/issueye/ada_go_v2/platform/caps"
 	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_jsrt/pluginhost"
@@ -46,5 +47,15 @@ func TestPluginProvidesRegistryService(t *testing.T) {
 	reg, ok := raw.(*pluginhost.Registry)
 	if !ok || len(reg.Namespaces()) != 10 {
 		t.Fatalf("host.modules 应是预注册样板的注册表: %T", raw)
+	}
+}
+
+// TestRegistryNamespacesInVocabulary:反转注册的贡献者命名空间
+// 必须落在 caps 登记的 host 词表内,新增模块先登记词表。
+func TestRegistryNamespacesInVocabulary(t *testing.T) {
+	for _, ns := range hostmod.DefaultRegistry().Namespaces() {
+		if !caps.ValidHostNamespace(ns) {
+			t.Errorf("贡献者命名空间 %q 不在 host 词表内,请先在 platform/caps 登记", ns)
+		}
 	}
 }

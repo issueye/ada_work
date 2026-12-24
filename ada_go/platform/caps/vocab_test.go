@@ -1,0 +1,91 @@
+package caps_test
+
+// 词表对齐门禁:caps 与 host 两套词表统一登记在 platform/caps,
+// 映射目标必须落在词表内,未知词一律非法(不静默)。
+
+import (
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/caps"
+)
+
+func TestHostVocabulary(t *testing.T) {
+	namespaces := caps.HostNamespaces()
+	if len(namespaces) == 0 {
+		t.Fatal("host 词表不能为空")
+	}
+	seen := map[string]bool{}
+	for _, ns := range namespaces {
+		if seen[ns] {
+			t.Fatalf("host 词表重复 %q", ns)
+		}
+		seen[ns] = true
+		if !caps.ValidHostNamespace(ns) {
+			t.Fatalf("词表内命名空间 %q 应合法", ns)
+		}
+	}
+	if !caps.ValidHostNamespace("*") {
+		t.Fatal("通配 * 应合法")
+	}
+	for _, bad := range []string{"", "shelll", "filesystem", "FS", "rpc", "exec", "store"} {
+		if caps.ValidHostNamespace(bad) {
+			t.Fatalf("未知 host 命名空间 %q 应非法", bad)
+		}
+	}
+}
+
+func TestCapHostMappingAligned(t *testing.T) {
+	// 每个 caps 命名空间都有映射登记,映射目标都在 host 词表内。
+	for _, capNS := range caps.CapNamespaces() {
+		hosts, ok := caps.HostNamespacesForCap(caps.Cap(capNS))
+		if !ok {
+			t.Fatalf("caps 命名空间 %q 没有映射登记", capNS)
+		}
+		for _, h := range hosts {
+			if !caps.ValidHostNamespace(h) || h == "*" {
+				t.Fatalf("caps %q 映射到词表外 host 命名空间 %q", capNS, h)
+			}
+		}
+	}
+	// Parse 接受的 caps 命名空间与映射表一致:词表外一律拒绝。
+	for _, bad := range []string{"shell", "net.fetch", "host.call", "env.read", "tools.invoke"} {
+		if _, err := caps.Parse(bad); err == nil {
+			t.Fatalf("未知 caps %q 应被拒绝", bad)
+		}
+	}
+	// 对应关系抽查:同一资源的两个入口同名或明确对应。
+	cases := map[caps.Cap][]string{
+		"fs.read":         {"fs"},
+		"fs.write":        {"fs"},
+		"exec":            {"shell", "jobs"},
+		"secrets.API_KEY": {"secrets"},
+		"rpc.call":        {"host"},
+		"rpc.listen.tcp":  {"net"},
+		"config.bot":      {},
+		"ui":              {},
+	}
+	for c, want := range cases {
+		got, ok := caps.HostNamespacesForCap(c)
+		if !ok || len(got) != len(want) {
+			t.Fatalf("%s 映射应为 %v,实际 %v", c, want, got)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s 映射应为 %v,实际 %v", c, want, got)
+			}
+		}
+	}
+	if _, ok := caps.HostNamespacesForCap("nope"); ok {
+		t.Fatal("未知 caps 命名空间不应有映射")
+	}
+	// 反向:有 caps 对应的 host 命名空间能查回;纯 host 入口返回空但合法。
+	if got, ok := caps.CapsForHostNamespace("fs"); !ok || len(got) != 1 || got[0] != "fs" {
+		t.Fatalf("host fs 应对应 caps fs,实际 %v ok=%v", got, ok)
+	}
+	if got, ok := caps.CapsForHostNamespace("prompt"); !ok || len(got) != 0 {
+		t.Fatalf("host prompt 无 caps 对应,应返回空且合法,实际 %v ok=%v", got, ok)
+	}
+	if _, ok := caps.CapsForHostNamespace("shelll"); ok {
+		t.Fatal("未知 host 命名空间应非法")
+	}
+}

@@ -30,6 +30,30 @@ rpc.listen.<network>
 ```
 
 - 未知命名空间、层级错误、空名一律非法(清单校验期拒绝)。
+
+### 2.1 与 host 词表对齐
+
+`caps` 与清单 `host`(TS 宿主命名空间白名单)是同一批宿主资源的两个入口:
+`caps` 约束 seam 调用链,`host` 约束脚本能调到哪些 `ada:*` 模块。
+两套词表统一登记在 `platform/caps`(词表 + 映射),拼错/未知词在清单
+校验期一律报错,不静默失效。
+
+| caps | 对应 host | 说明 |
+|---|---|---|
+| `fs.read` / `fs.write` | `fs` | `ada:fs` 经 fs 策略链 |
+| `exec` / `process` | `shell`、`jobs` | `ada:shell` 与后台命令都经 shell seam |
+| `secrets.<name>` | `secrets` | `ada:secrets` 经 secrets-guard |
+| `rpc.call` | `host` | `ada:host` 反向调用 |
+| `rpc.listen.<network>` | `net` | 网络监听出口 |
+| `config.<namespace>` | — | 配置由 kernel 注入,无宿主命名空间 |
+| `ui` | — | 对应 `ui.capabilities`,不是 `host` |
+
+`host` 全集:`ask`/`env`/`fs`/`host`/`jobs`/`llm`/`net`/`plan`/`prompt`/
+`sched`/`secrets`/`session`/`shell`/`subagent`/`tools`/`workspace`。
+其中 `ask`/`env`/`llm`/`plan`/`prompt`/`sched`/`session`/`subagent`/
+`tools`/`workspace` 没有 caps 对应,只受 host 白名单与各自 seam 策略约束。
+新增命名空间先在 `platform/caps` 登记,门禁测试核对 bridge 字段归类与
+pluginhost 注册表都落在词表内。
 - 通配只放宽**目标**,不放宽命名空间:`rpc.call` 覆盖 `rpc.call.agent.session.list`;
   `secrets.*` 覆盖 `secrets.GITHUB_TOKEN`;持有 `fs.read` 不会获得 `fs.write`。
 - `net.fetch` 已随 ADR 0012 移除:网络没有受控 seam,写进清单也会被判为未知命名空间。
