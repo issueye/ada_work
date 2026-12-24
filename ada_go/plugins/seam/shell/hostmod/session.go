@@ -1,8 +1,8 @@
-package bridge
+package hostmod
 
-// 交互式 shell 会话的 TS 宿主实现(ada:shell.open):走同一条 shell seam,
-// 沙箱/guard/审批等装饰器照常生效;每个插件运行时持有自己的会话表,
-// 插件卸载时由 closeAll 终止全部子进程。
+// 交互式 shell 会话实现(ada:shell.open):走同一条 shell seam,
+// 沙箱/guard/审批等装饰器照常生效;会话表按消费插件实例持有,
+// 卸载时由 Dispose→closeAll 终止全部子进程。
 
 import (
 	"context"
@@ -20,15 +20,14 @@ import (
 )
 
 type shellSessionManager struct {
-	chain    *shell.Chain
 	mu       sync.Mutex
 	seq      int64
 	sessions map[string]shell.Session
 	closed   bool
 }
 
-func newShellSessionManager(chain *shell.Chain) *shellSessionManager {
-	return &shellSessionManager{chain: chain, sessions: map[string]shell.Session{}}
+func newShellSessionManager() *shellSessionManager {
+	return &shellSessionManager{sessions: map[string]shell.Session{}}
 }
 
 type shellSessionOpen struct {
@@ -56,8 +55,9 @@ type shellSessionWait struct {
 	TimeoutMs int64  `json:"timeoutMs"`
 }
 
-// handle 执行一次 ada:shell.open 的会话操作,返回 JSON 文本。
-func (m *shellSessionManager) handle(ctx context.Context, op, payloadJSON string) (string, error) {
+// handle 执行一次会话操作;chain 在调用时查得(open 用),其余操作
+// 只碰已建会话,不依赖服务在场。
+func (m *shellSessionManager) handle(ctx context.Context, chain *shell.Chain, op, payloadJSON string) (string, error) {
 	switch op {
 	case "open":
 		var p shellSessionOpen
@@ -67,7 +67,7 @@ func (m *shellSessionManager) handle(ctx context.Context, op, payloadJSON string
 		if strings.TrimSpace(p.Program) == "" {
 			return "", fmt.Errorf("shellSession open 缺少 program")
 		}
-		if m.chain == nil {
+		if chain == nil {
 			return "", fmt.Errorf("shell 服务不可用")
 		}
 		m.mu.Lock()
@@ -76,7 +76,7 @@ func (m *shellSessionManager) handle(ctx context.Context, op, payloadJSON string
 		if closed {
 			return "", fmt.Errorf("shellSession 管理器已关闭")
 		}
-		sh, err := m.chain.Get()
+		sh, err := chain.Get()
 		if err != nil {
 			return "", err
 		}

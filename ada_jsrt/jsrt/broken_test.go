@@ -20,7 +20,7 @@ func TestBrokenRuntimeFailsFast(t *testing.T) {
 	art, err := compile.Build("broken", "plugin.ts", map[string]string{
 		"plugin.ts": `
 export async function run(path: string): Promise<string> {
-  return await __adaHost.fs.read(path);
+  return __adaHost.dispatch("fs", "read", JSON.stringify({ path }));
 }
 `,
 	}, compile.Options{})
@@ -30,7 +30,7 @@ export async function run(path: string): Promise<string> {
 	rt, err := jsrt.New(context.Background(), jsrt.Options{
 		Artifact: art,
 		Host: jsrt.Host{
-			FSRead: func(context.Context, string) (string, error) {
+			Dispatch: func(context.Context, string, string, string) (string, error) {
 				<-release
 				return "ok", nil
 			},

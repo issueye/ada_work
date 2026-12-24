@@ -1,4 +1,4 @@
-package bridge
+package hostmod
 
 // ada:jobs 的宿主实现:后台命令(经 shell seam 与同一条策略链)。
 //
@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"runtime"
 	"sort"
 	"strings"
@@ -20,7 +19,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
-	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/shell"
 )
 
@@ -77,9 +75,6 @@ type jobJSON struct {
 }
 
 type jobManager struct {
-	chain *shell.Chain
-	log   *slog.Logger
-
 	mu     sync.Mutex
 	jobs   map[string]*bgJob
 	seq    atomic.Uint64
@@ -95,13 +90,13 @@ func defaultBackgroundShell() (string, []string) {
 	return "/bin/sh", []string{"-c"}
 }
 
-func newJobManager(chain *shell.Chain, log *slog.Logger) *jobManager {
-	return &jobManager{chain: chain, log: log, jobs: map[string]*bgJob{}}
+func newJobManager() *jobManager {
+	return &jobManager{jobs: map[string]*bgJob{}}
 }
 
 // run 启动一个后台 job;返回 job JSON。
-func (m *jobManager) run(ctx context.Context, specJSON, sessionID string) (string, error) {
-	if m.chain == nil {
+func (m *jobManager) run(ctx context.Context, chain *shell.Chain, specJSON, sessionID string) (string, error) {
+	if chain == nil {
 		return "", fmt.Errorf("shell 服务不可用:请挂载 seam-shell 与 shell provider")
 	}
 	if sessionID == "" {
@@ -160,13 +155,13 @@ func (m *jobManager) run(ctx context.Context, specJSON, sessionID string) (strin
 	m.jobs[j.id] = j
 	m.mu.Unlock()
 
-	go m.execute(jobCtx, j, cmd)
+	go m.execute(jobCtx, chain, j, cmd)
 	return marshalJob(j), nil
 }
 
-func (m *jobManager) execute(ctx context.Context, j *bgJob, cmd shell.Command) {
+func (m *jobManager) execute(ctx context.Context, chain *shell.Chain, j *bgJob, cmd shell.Command) {
 	defer close(j.done)
-	svc, err := m.chain.Get()
+	svc, err := chain.Get()
 	var res shell.Result
 	if err == nil {
 		res, err = svc.Run(ctx, cmd)
@@ -334,12 +329,4 @@ func clipJobOutput(s string) string {
 		return s
 	}
 	return string([]rune(s)[:jobsMaxJSONOutputSize]) + "…"
-}
-
-// sessionIDFrom 取 ctx 上的会话(waterfall 等没有工具调用的场景)。
-func sessionIDFrom(ctx context.Context) string {
-	if sess, ok := session.FromContext(ctx); ok && sess != nil {
-		return sess.ID()
-	}
-	return ""
 }

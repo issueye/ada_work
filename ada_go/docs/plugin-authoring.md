@@ -276,7 +276,7 @@ export function apply(ctx, config) {
 
 ### 4.0.2 宿主命名空间白名单（`host`）
 
-`__adaHost` 与 bridge 注入的 `ada:*` 模块按清单 `host` 白名单裁剪。
+`ada:*` 宿主模块与 `__adaHost` 的资源出口按清单 `host` 白名单裁剪。
 **未声明 `host` 的插件拿不到任何宿主命名空间**（只剩核心机制）——
 第三方插件必须显式声明它实际用到的命名空间：
 
@@ -284,9 +284,10 @@ export function apply(ctx, config) {
 { "id": "my-plugin", "kind": "ts", "entry": "plugin.ts", "host": ["fs", "prompt"] }
 ```
 
-- 装配时 bridge 只保留白名单命名空间的 `jsrt.Host` 回调（其余置 nil，jsrt 因此不会把
-  对应对象挂到 `__adaHost` 上），并从模块表里删除未授权的 `ada:*` 模块——静态
-  `import` 会失败、插件无法装配。
+- 装配时未授权的 `ada:*` 模块不进入模块表——静态 `import` 会失败、插件无法装配；
+  dispatch 入口再查一遍白名单，直调 `__adaHost.dispatch` 也不能绕过。
+  `jsrt.Host` 只剩机制回调：网络出口（`net`）与子进程出口（`shell`，供
+  `node:child_process`）仍按命名空间裁剪，未授权置 nil。
 - 命名空间与模块/回调的对应：`fs`→`ada:fs`；`shell`→`ada:shell`；`env`→`ada:env`；`secrets`→`ada:secrets`；
   `plan`→`ada:plan`；`session`→`ada:session`；`llm`→`ada:llm`；`prompt`→`ada:prompt`；
   `tools`→`ada:tools`；`workspace`→`ada:workspace`；`sched`→`ada:sched`；
@@ -302,7 +303,8 @@ export function apply(ctx, config) {
   `host` 只约束「脚本能调到哪些宿主入口」——具体的 `fs`/`shell`/审批
   安全边界仍由 `policy/*` 装饰器决定，两者不互相替代。
 - 完备性由 `bridge.TestHostGateCoversHostFields` 守着：`jsrt.Host` 每新增一个导出字段都必须
-  归到某个命名空间或「永远保留」表里，否则测试失败。
+  归到某个命名空间或「永远保留」表里，否则测试失败；命名空间词表与贡献者注册表
+  由 `bridge.TestHostVocabularyAligned` 核对一致。
 
 ### 4.0.2.1 宿主模块反转注册（新增 `ada:*` 模块的准入）
 
@@ -310,13 +312,16 @@ export function apply(ctx, config) {
 注册进 `host.modules` 服务（`platform/hostmod` 基础设施插件提供，
 `ada_jsrt/pluginhost` 是注册表/dispatch/门禁机制），bridge 只按白名单裁剪
 shim 并把 `__adaHost.dispatch(namespace, method, payloadJSON)` 接到会话上，
-不认识命名空间背后的业务。已迁移：第一批 `ada:env`（pluginhost 自带）、
+不认识命名空间背后的业务。三批已全部迁移：第一批 `ada:env`（pluginhost 自带）、
 `ada:sched`（`platform/sched` 自带，与桌面共用同一份 cron 实现）；第二批
 无状态 seam 模块 `ada:ask`/`ada:plan`/`ada:workspace`/`ada:secrets`/
-`ada:fs`/`ada:llm`/`ada:session`/`ada:prompt`（各自住
+`ada:fs`/`ada:llm`/`ada:session`/`ada:prompt`；第三批有状态模块
+`ada:shell`/`ada:jobs`（同住 `plugins/seam/shell/hostmod`，jobs 的执行链
+就是 shell Chain）/`ada:tools`/`ada:subagent`/`ada:host`（各自住
 `plugins/seam/<name>/hostmod` 子包，seam 包本身仍只放类型/错误/事件名）。
-剩余第三批有状态模块：`ada:shell`/`ada:jobs`/`ada:tools`/`ada:subagent`/
-`ada:host`，仍由 bridge 接线。
+bridge 已无业务模块，`jsrt.Host` 已清掉全部业务字段，只留机制回调
+（provide/emit/on/effect/waterfall/tool/store/sessionStore、网络与子进程
+出口、stdin）与 dispatch/dispatchAsync。
 
 注册时机与 shim 收集（第二批定版）：贡献者**静态预注册**进注册表
 （`hostmod.DefaultRegistry`，bridge 在 `host.modules` 服务缺席时用它兜底，
@@ -327,7 +332,12 @@ shim 并把 `__adaHost.dispatch(namespace, method, payloadJSON)` 接到会话上
 （缺席即报错），不留捕获旧链的僵尸引用。`ada:prompt.section` 只允许
 apply 期调用（`CallInfo.Applying`），注册的 section 随消费插件卸载撤销。
 已迁移命名空间不再挂 `__adaHost.<ns>` 对象：脚本只能用 `ada:<ns>` 模块
-（或直调 `__adaHost.dispatch`，门禁同样生效）。
+（或直调 `__adaHost.dispatch`，门禁同样生效）。有状态模块的状态按消费
+插件实例持有（交互 shell 会话表、后台 job 表），卸载时 `Dispose` 终止
+子进程/取消 job；等待型方法（`ada:shell.open` 的会话操作）走
+`__adaHost.dispatchAsync` 返回 Promise，不按住 worker。嵌套调用归因
+（外层调用 id/轮次/步骤/工具名/origin）经 `CallInfo.CallID/CallAttrs`
+机制字段传递，pluginhost 不认识业务词汇。
 
 新增宿主模块按此准入，**不碰 bridge、不给 `jsrt.Host` 加字段**：
 

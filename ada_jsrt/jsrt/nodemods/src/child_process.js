@@ -12,7 +12,7 @@ function unsupported(name) {
 }
 
 function requireHost() {
-  if (!host || typeof host.shellExec !== "function") {
+  if (!host || typeof host.exec !== "function") {
     const err = new Error("Cannot import \"node:child_process\": shell 服务不可用");
     err.code = "ERR_ACCESS_DENIED";
     throw err;
@@ -60,7 +60,7 @@ function run(file, args, options) {
   const cwd = normalizeCwd(options && options.cwd);
   let timeout = Number(options && options.timeout);
   if (!Number.isFinite(timeout) || timeout <= 0) timeout = 120000;
-  const result = JSON.parse(host.shellExec(file.trim(), argv, cwd, JSON.stringify({ timeoutMs: timeout })));
+  const result = JSON.parse(host.exec(file.trim(), argv, cwd, JSON.stringify({ timeoutMs: timeout })));
   return result;
 }
 

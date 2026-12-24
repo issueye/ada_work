@@ -1,10 +1,12 @@
-package bridge
-
-// ada:subagent 的宿主实现:一次委派 + 运行期快照上报。
+// Package hostmod 是 ada:subagent 的贡献者:shim 与方法实现随
+// seam/subagent 一起维护,bridge 不再认识 subagent 命名空间。住 seam
+// 的子包是为了守住「seam 包只放类型/错误/事件名」(AGENTS §5.1)。
 //
-// 脚本只传「档案参数与任务」;父会话/轮次/步骤、工具范围求交、实时进度与
-// 最终 Result 的落盘语义都在宿主完成。运行期快照仍走 tools.ReportProgress,
-// 细节结构与桌面抽屉一致(docs/tool-subagent-helper.md)。
+// 脚本只传「档案参数与任务」;父会话/轮次/步骤(经 CallInfo 机制字段
+// 归因)、工具范围求交、实时进度与最终 Result 的落盘语义都在宿主完成。
+// 运行期快照仍走 tools.ReportProgress,细节结构与桌面抽屉一致
+// (docs/tool-subagent-helper.md)。实例无状态:运行期聚合器按次创建。
+package hostmod
 
 import (
 	"context"
@@ -18,7 +20,55 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+	"github.com/issueye/ada_jsrt/pluginhost"
 )
+
+// HostModule 返回 ada:subagent 的宿主模块贡献。subagent 服务缺席时
+// 模块不进模块表(静态 import 失败),与迁移前一致。
+func HostModule() pluginhost.HostModule {
+	return pluginhost.Module{
+		NS: "subagent",
+		ShimJS: `const host = globalThis.__adaHost;
+export function run(spec) { return JSON.parse(host.dispatch("subagent", "run", JSON.stringify(spec === undefined ? {} : spec))); }
+`,
+		AvailableWhen: func(lookup pluginhost.ServiceLookup) bool {
+			v, ok := lookup(subagent.ServiceName)
+			if !ok {
+				return false
+			}
+			_, ok = v.(*subagent.Registry)
+			return ok
+		},
+		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
+			return pluginhost.CallFunc(call), nil
+		},
+	}
+}
+
+func call(ctx context.Context, info pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {
+	if method != "run" {
+		return nil, fmt.Errorf("ada:subagent 没有方法 %q", method)
+	}
+	var reg *subagent.Registry
+	var toolsReg *tools.Registry
+	if info.Services != nil {
+		if v, ok := info.Services(subagent.ServiceName); ok {
+			reg, _ = v.(*subagent.Registry)
+		}
+		if v, ok := info.Services("tools"); ok {
+			toolsReg, _ = v.(*tools.Registry)
+		}
+	}
+	// 外层工具调用坐标经 CallInfo 机制字段重建(见 pluginhost.CallInfo)。
+	hasCall := info.CallAttrs != nil
+	cur := tools.CallInfo{
+		ID: info.CallID, Name: info.CallAttrs["toolName"], SessionID: info.SessionID,
+		TurnID: info.CallAttrs["turnId"], StepID: info.CallAttrs["stepId"],
+		Origin: info.CallAttrs["origin"],
+	}
+	out, err := hostSubagentRun(ctx, string(payload), reg, toolsReg, cur, hasCall)
+	return []byte(out), err
+}
 
 // subagentSpec 是脚本给的委派参数(档案字段由 preset 决定,脚本只选档案与任务)。
 type subagentSpec struct {

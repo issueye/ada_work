@@ -1,8 +1,8 @@
 package bridge_test
 
-// 清单 host 白名单:未声明的命名空间在装配时被裁掉——未迁移模块在
-// __adaHost 上不存在,已反转注册的模块经 dispatch 门禁拒绝;
-// 核心机制(ctx.tool / ctx.store / ctx.sessionStore)不受影响。
+// 清单 host 白名单:未声明的命名空间在装配时被裁掉——ada:* 模块
+// 全部反转注册,经 dispatch 门禁拒绝;核心机制(ctx.tool /
+// ctx.store / ctx.sessionStore)不受影响。
 
 import (
 	"context"
@@ -47,7 +47,7 @@ export function apply(ctx: Ctx) {
         secrets: viaDispatch("secrets", "get", JSON.stringify({ name: "x" })),
         fs: viaDispatch("fs", "read", JSON.stringify({ path: "/workspace/x" })),
         ask: viaDispatch("ask", "notify", JSON.stringify({ title: "t" })),
-        rpc: typeof host.rpc,
+        rpc: viaDispatch("host", "caps", "{}"),
         env: (() => { try { host.dispatch("env", "expand", JSON.stringify({ text: "x" })); return "function" } catch (_e) { return "undefined" } })(),
         secretsGet: typeof host.secretsGet,
         store: typeof ctx.store,

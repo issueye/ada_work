@@ -2,6 +2,7 @@ package jsrt_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -91,35 +92,37 @@ func TestHostCallbackErrorsSurfaceInJS(t *testing.T) {
 	}
 }
 
-// ada:plan 的宿主回调:参数与返回值都必须经过 __adaHost.plan。
-func TestHostPlanCallbacks(t *testing.T) {
+// dispatch/dispatchAsync 是宿主模块的统一分发口:同步返回 JSON 文本,
+// 异步返回 Promise,错误原样变成异常/reject。
+func TestHostDispatchCallbacks(t *testing.T) {
 	art := newArtifact(t, map[string]string{
-		"plugin.ts": `export function run() {
+		"plugin.ts": `export async function run() {
   const host = (globalThis as any).__adaHost
-  const setOut = host.plan.set(JSON.stringify({ steps: [{ content: "a" }] }))
-  const updateOut = host.plan.update(1, "completed")
-  const getOut = host.plan.get()
-  return [setOut, updateOut, getOut].join("|")
+  const syncOut = host.dispatch("plan", "set", JSON.stringify({ steps: [{ content: "a" }] }))
+  const asyncOut = await host.dispatchAsync("plan", "get", "{}")
+  let rejected = ""
+  try { await host.dispatchAsync("plan", "boom", "{}") } catch (e: any) { rejected = String(e && e.message || e) }
+  return [syncOut, asyncOut, rejected].join("|")
 }`,
 	})
-	var (
-		gotSet    string
-		gotIndex  int
-		gotStatus string
-	)
+	var gotPayload string
+	dispatch := func(_ context.Context, ns, method, payload string) (string, error) {
+		if ns != "plan" {
+			return "", errors.New("未知命名空间 " + ns)
+		}
+		switch method {
+		case "set":
+			gotPayload = payload
+			return payload, nil
+		case "get":
+			return `{"steps":[]}`, nil
+		default:
+			return "", errors.New("plan.boom 失败")
+		}
+	}
 	rt, err := jsrt.New(context.Background(), jsrt.Options{
 		Artifact: art,
-		Host: jsrt.Host{
-			PlanGet: func(context.Context) (string, error) { return `{"steps":[]}`, nil },
-			PlanSet: func(_ context.Context, body string) (string, error) {
-				gotSet = body
-				return body, nil
-			},
-			PlanUpdate: func(_ context.Context, index int, status string) (string, error) {
-				gotIndex, gotStatus = index, status
-				return `{"ok":true}`, nil
-			},
-		},
+		Host:     jsrt.Host{Dispatch: dispatch, DispatchAsync: dispatch},
 	})
 	if err != nil {
 		t.Fatalf("装配失败: %v", err)
@@ -130,14 +133,11 @@ func TestHostPlanCallbacks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("调用失败: %v", err)
 	}
-	if gotSet == "" || !strings.Contains(gotSet, `"content":"a"`) {
-		t.Fatalf("plan.set 参数不符: %q", gotSet)
-	}
-	if gotIndex != 1 || gotStatus != "completed" {
-		t.Fatalf("plan.update 参数不符: index=%d status=%q", gotIndex, gotStatus)
+	if !strings.Contains(gotPayload, `"content":"a"`) {
+		t.Fatalf("dispatch payload 不符: %q", gotPayload)
 	}
 	text, _ := out.(string)
-	if !strings.Contains(text, `{"steps":[]}`) || !strings.Contains(text, `{"ok":true}`) {
-		t.Fatalf("plan 返回值不符: %q", text)
+	if !strings.Contains(text, `{"steps":[]}`) || !strings.Contains(text, "plan.boom 失败") {
+		t.Fatalf("dispatch 返回值不符: %q", text)
 	}
 }

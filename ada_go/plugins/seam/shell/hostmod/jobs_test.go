@@ -1,6 +1,7 @@
-package bridge
+package hostmod
 
 import (
+	"context"
 	"runtime"
 	"slices"
 	"testing"
@@ -17,5 +18,21 @@ func TestDefaultBackgroundShell(t *testing.T) {
 	}
 	if program != "/bin/sh" || !slices.Equal(args, []string{"-c"}) {
 		t.Fatalf("非 Windows 后台默认应为 /bin/sh -c,实际 %q %v", program, args)
+	}
+}
+
+// TestJobsInstanceDisposeCancels:实例 Dispose 取消在跑 job 且拒绝新 run。
+func TestJobsInstanceDisposeCancels(t *testing.T) {
+	inst := &jobsInstance{jobs: newJobManager()}
+	canceled := false
+	inst.jobs.jobs["job-1"] = &bgJob{
+		id: "job-1", session: "s", status: "running",
+		done: make(chan struct{}), cancel: func() { canceled = true },
+	}
+	if err := inst.Dispose(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !canceled {
+		t.Fatal("Dispose 应取消在跑的后台任务")
 	}
 }

@@ -35,12 +35,19 @@ type ServiceLookup func(name string) (any, bool)
 
 // CallInfo 是单次 dispatch 的机制信息:谁在调、属于哪个会话、
 // 以什么主体、是否处于消费插件 apply 阶段,以及服务查找口。
-// 业务归因(轮次、工具范围等)不进这里,由贡献者从 ctx 或自己的
-// 服务链补全。
+// 嵌套调用归因只用机制字段表达:CallID 是外层调用的 id,
+// CallAttrs 是宿主给的键值坐标(如 turnId/stepId/origin),
+// 键的含义由贡献者与宿主约定,本包不认识业务词汇。
+// CallAttrs 非 nil 表示本次 dispatch 发生在一次外层调用之内。
 type CallInfo struct {
 	PluginID  string
 	SessionID string
 	Principal string
+	// CallID 是外层调用 id(不在外层调用里时为空);
+	// 贡献者据此把内层进度/审计对齐到外层卡片。
+	CallID string
+	// CallAttrs 是外层调用的机制坐标键值;nil 表示不在外层调用里。
+	CallAttrs map[string]string
 	// Applying 为 true 表示调用发生在消费插件 apply 期间;
 	// 只允许 apply 期注册的贡献者(如 ada:prompt.section)据此拒绝运行期调用。
 	Applying bool

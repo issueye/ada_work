@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
+	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
 
@@ -27,9 +28,10 @@ func TestHostGateCoversHostFields(t *testing.T) {
 	}
 }
 
-// TestHostVocabularyAligned 守住词表对齐:bridge 字段归类与模块表
-// 用到的命名空间必须与 platform/caps 登记的 host 词表完全一致——
-// 新增命名空间先登记词表,词表里也不能留没有入口的死词。
+// TestHostVocabularyAligned 守住词表对齐:bridge 字段归类、模块表与
+// pluginhost 注册表(贡献者命名空间)用到的命名空间必须与
+// platform/caps 登记的 host 词表完全一致——新增命名空间先登记词表,
+// 词表里也不能留没有入口的死词。
 func TestHostVocabularyAligned(t *testing.T) {
 	used := map[string]bool{}
 	for _, ns := range hostFieldNamespace {
@@ -40,6 +42,9 @@ func TestHostVocabularyAligned(t *testing.T) {
 			used[ns] = true
 		}
 	}
+	for _, ns := range hostmod.DefaultRegistry().Namespaces() {
+		used[ns] = true
+	}
 	for ns := range used {
 		if !caps.ValidHostNamespace(ns) {
 			t.Errorf("bridge 用到词表外 host 命名空间 %q,请先在 platform/caps 登记", ns)
@@ -47,7 +52,7 @@ func TestHostVocabularyAligned(t *testing.T) {
 	}
 	for _, ns := range caps.HostNamespaces() {
 		if !used[ns] {
-			t.Errorf("host 词表里的 %q 在 bridge 没有入口(死词),请接线或删词", ns)
+			t.Errorf("host 词表里的 %q 没有入口(死词),请接贡献者/字段或删词", ns)
 		}
 	}
 	// 兼容旧名单 = 词表减 opt-in(env)。

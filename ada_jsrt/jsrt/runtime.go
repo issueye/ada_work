@@ -175,43 +175,20 @@ type Host struct {
 	// 由模块贡献者定义(见 pluginhost),引擎不认识业务;白名单门禁
 	// 由宿主在 dispatch 实现里执行。nil 时 __adaHost.dispatch 不存在。
 	Dispatch func(ctx context.Context, namespace, method, payloadJSON string) (string, error)
-	// Shell 是 JS 侧 ctx.shell / 注入模块的宿主实现。
-	Shell func(ctx context.Context, program string, args []string, dir string) (string, error)
-	// ShellExec 是 ada:shell.exec 的宿主实现:options 是 JSON 字符串,
-	// 返回值也是 JSON 字符串(stdout/stderr/exitCode/truncated/durationMs 等)。
-	// 与 Shell 分开是为了不破坏已有脚本插件的字符串返回契约。
-	ShellExec func(ctx context.Context, program string, args []string, dir string, options string) (string, error)
-	// ShellSession 是 ada:shell.open 的宿主实现:op 为 open/write/read/close/kill/wait/stderr,
-	// payloadJSON 与返回值均为 JSON 文本;读写数据用 base64 跨 JSON 边界。
-	ShellSession func(ctx context.Context, op, payloadJSON string) (string, error)
-	// EnvExpand 按 ${VAR}/$VAR 展开宿主环境变量(ada:env.expand),供可信配置占位符使用。
-	EnvExpand func(ctx context.Context, text string) (string, error)
+	// DispatchAsync 是 Dispatch 的异步形态:__adaHost.dispatchAsync(...)
+	// 返回 Promise,宿主函数在 goroutine 里跑。给等待型模块方法用
+	// (交互会话的 open/read/wait),同步 dispatch 会把 worker 按住。
+	// 语义与 Dispatch 完全一致,只是结算方式不同。
+	DispatchAsync func(ctx context.Context, namespace, method, payloadJSON string) (string, error)
+	// Exec 是 node:child_process 的宿主出口:执行一个程序并返回
+	// 结构化结果 JSON(stdout/stderr/exitCode/...)。它是机制回调
+	// (与网络出口同级),不承载业务:宿主决定接哪条执行链,
+	// Permissions.Child 的程序白名单在调用点先查。nil 时
+	// node:child_process 不可用。
+	Exec func(ctx context.Context, program string, args []string, dir string, options string) (string, error)
 	// Tool 是 JS 侧 ctx.tool(spec, handler) 的宿主实现;invoke 在工具被调用时执行 JS handler。
 	// timeout 来自 spec.timeoutMs,0 表示使用 tools seam 的默认超时。
 	Tool func(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, invoke func(ctx context.Context, args any) (any, error)) error
-	// FSRead/FSWrite 是注入模块 ada:fs 的宿主实现。
-	FSRead   func(ctx context.Context, path string) (string, error)
-	FSWrite  func(ctx context.Context, path, content string, createDirs bool) error
-	FSEdit   func(ctx context.Context, path, old, new string, all bool) (int, error)
-	FSSearch func(ctx context.Context, path, query string, limit int) (string, error)
-	FSList   func(ctx context.Context, path string, recursive bool, limit int) (string, error)
-	// PlanGet/PlanSet/PlanUpdate 是注入模块 ada:plan 的宿主实现。
-	// 计划属于会话:实现从调用 ctx 取会话,没有会话时返回错误。
-	PlanGet    func(ctx context.Context) (string, error)
-	PlanSet    func(ctx context.Context, planJSON string) (string, error)
-	PlanUpdate func(ctx context.Context, index int, status string) (string, error)
-	// SessionCurrent/SessionAppend 是注入模块 ada:session 的宿主实现。
-	// Current 返回会话 JSON 或 "null";Append 只能写插件自有事件(kind 由宿主加前缀)。
-	SessionCurrent func(ctx context.Context) (string, error)
-	SessionAppend  func(ctx context.Context, kind, dataJSON string) (uint64, error)
-	// SessionHistory/SessionRecent 是 ada:session 的只读事件接口:
-	// 返回事件数组 JSON;读取范围与大小上限由宿主决定。
-	SessionHistory func(ctx context.Context, from uint64, limit int) (string, error)
-	SessionRecent  func(ctx context.Context, limit int) (string, error)
-	// LLMComplete 执行一次独立的、非流式的模型调用:messagesJSON 是 llm.Message 数组,
-	// optionsJSON 是 {model, maxTokens, temperature};返回值是结果的 JSON。
-	// 用哪个 provider、是否受策略约束由宿主决定,jsrt 只负责转发。
-	LLMComplete func(ctx context.Context, messagesJSON, optionsJSON string) (string, error)
 	// StoreGet/StoreSet/StoreDelete/StoreList 是 ctx.store / ada:store 的宿主实现。
 	// 值是 JSON 字符串;Get 在键不存在时返回 "null"。
 	StoreGet    func(ctx context.Context, key string) (string, error)
@@ -243,50 +220,6 @@ type Host struct {
 	NetListen func(ctx context.Context, network, address string) (NetListener, error)
 	// TLSListen 监听一个 TLS 地址;未实现时 tls.createServer/https 服务端不可用。
 	TLSListen func(ctx context.Context, network, address string, opts TLSOptions) (NetListener, error)
-	// Secrets 按名读取宿主的 secret。实现由宿主接到自己的 secret 服务,
-	// 授权与审计由 policy 装饰器负责;没有 secrets 服务时返回错误而不是空串,
-	// 让调用方知道「不能读」与「读到了空值」是两件事。
-	Secrets func(ctx context.Context, name string) (string, error)
-	// WorkspaceInfo/WorkspaceList 是 ada:workspace 的宿主实现:只读查询
-	// 当前工作区、会话绑定与已配置列表(JSON)。工作区根属于宿主选择,
-	// 脚本没有切换能力。
-	WorkspaceInfo func(ctx context.Context) (string, error)
-	WorkspaceList func(ctx context.Context) (string, error)
-	// ToolsList/ToolsInvoke 是 ada:tools 的宿主实现:只读枚举与按名调用。
-	// invoke 的会话/轮次/步骤与 Origin 由宿主按当前工具调用补全;内层工具
-	// 仍走完整的 guard、审批、超时与作用域链。
-	ToolsList   func(ctx context.Context) (string, error)
-	ToolsInvoke func(ctx context.Context, name string, argsJSON string, timeoutMs int64) (string, error)
-	// SchedNext 计算 5 段 cron 的下一次触发(本地时间,格式 "2006-01-02 15:04");
-	// from 为空表示现在。解析失败返回错误,5 年内无解返回空串。
-	SchedNext func(ctx context.Context, cron, from string) (string, error)
-	// SubagentRun 执行一次子代理委派(specJSON: agent/description/prompt/
-	// model/promptSuffix/tools/timeoutMs);运行期进度由宿主上报,
-	// 返回 subagent.Result 的 JSON。
-	SubagentRun func(ctx context.Context, specJSON string) (string, error)
-	// JobsRun/JobsGet/JobsList/JobsWait/JobsCancel/JobsTakeCompleted 是 ada:jobs
-	// 的宿主实现:后台命令经 shell seam(与前台命令同一条策略链);job 状态在
-	// agent 进程内存里,进程重启即丢。
-	JobsRun           func(ctx context.Context, specJSON string) (string, error)
-	JobsGet           func(ctx context.Context, id string) (string, error)
-	JobsList          func(ctx context.Context, includeDone bool) (string, error)
-	JobsWait          func(ctx context.Context, id string, timeoutMs int64) (string, error)
-	JobsCancel        func(ctx context.Context, id string) (string, error)
-	JobsTakeCompleted func(ctx context.Context) (string, error)
-	// RPCRead/RPCWrite/RPCRun/RPCCaps/RPCInvoke 是 ada:host 的宿主实现(宿主反向能力,seam/host);
-	// 会话 id 取自当前工具调用,客户端能力在宿主侧再校验一次。
-	RPCRead   func(ctx context.Context, path string, line, limit int) (string, error)
-	RPCWrite  func(ctx context.Context, path, content string) (string, error)
-	RPCRun    func(ctx context.Context, specJSON string) (string, error)
-	RPCCaps   func(ctx context.Context) (string, error)
-	RPCInvoke func(ctx context.Context, method, paramsJSON, progress string) (string, error)
-	// PromptSection 注册一条系统提示 section(Title/Body/Key/Order),由 prompts 引擎
-	// 合并进请求;比 llm/request waterfall 更适合「稳定说明」——它不占 JS 调用,
-	// 子代理运行期间也不会因为同一运行时忙而超时。key 为空表示由宿主按插件 id 补全。
-	PromptSection func(ctx context.Context, title, body, key string, order int) error
-	// Ask/Notify 是 ada:ask 的宿主实现(问答/通知)。
-	Ask    func(ctx context.Context, specJSON string) (string, error)
-	Notify func(ctx context.Context, specJSON string) (string, error)
 	// StdinRead 读一段标准输入(最多 maxBytes 字节),返回已解码的 UTF-8 文本。
 	//
 	// 契约:空串表示 EOF(输入结束),不是错误;error 只表示「读失败」。
@@ -861,117 +794,21 @@ func (r *Runtime) load(ctx context.Context) error {
 			return fmt.Errorf("jsrt: 注入 __adaHost.dispatch 失败: %w", err)
 		}
 	}
+	if r.opts.Host.DispatchAsync != nil {
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("dispatchAsync"), raw.Function("dispatchAsync", 3, r.nativeDispatchAsync(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.dispatchAsync 失败: %w", err)
+		}
+	}
+	// node:child_process 的宿主出口(机制回调,见 Host.Exec)。
+	if r.opts.Host.Exec != nil {
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("exec"), raw.Function("exec", 4, r.nativeExec(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.exec 失败: %w", err)
+		}
+	}
 	// 宿主调用口:模块用异步 invoke 回调宿主(mmnode:ipc 就是这条路)。
 	if r.opts.Invoke != nil {
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("invoke"), raw.Function("invoke", 2, r.nativeInvoke(raw))); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.invoke 失败: %w", err)
-		}
-	}
-	if r.opts.Host.Shell != nil {
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("shell"), raw.Function("shell", 3, r.nativeShell(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.shell 失败: %w", err)
-		}
-	}
-	if r.opts.Host.ShellExec != nil {
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("shellExec"), raw.Function("shellExec", 4, r.nativeShellExec(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.shellExec 失败: %w", err)
-		}
-	}
-	if r.opts.Host.ShellSession != nil {
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("shellSession"), raw.Function("shellSession", 2, r.nativeShellSession(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.shellSession 失败: %w", err)
-		}
-	}
-	if r.opts.Host.EnvExpand != nil {
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("envExpand"), raw.Function("envExpand", 1, r.nativeEnvExpand(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.envExpand 失败: %w", err)
-		}
-	}
-	if r.opts.Host.FSRead != nil || r.opts.Host.FSWrite != nil || r.opts.Host.FSEdit != nil || r.opts.Host.FSSearch != nil || r.opts.Host.FSList != nil {
-		fsObj := realm.NewObject()
-		if r.opts.Host.FSRead != nil {
-			if err := fsObj.SetProp(realm, realm.KeyFromGoString("read"), raw.Function("read", 1, r.nativeFSRead(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.fs.read 失败: %w", err)
-			}
-		}
-		if r.opts.Host.FSWrite != nil {
-			if err := fsObj.SetProp(realm, realm.KeyFromGoString("write"), raw.Function("write", 3, r.nativeFSWrite(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.fs.write 失败: %w", err)
-			}
-		}
-		if r.opts.Host.FSEdit != nil {
-			if err := fsObj.SetProp(realm, realm.KeyFromGoString("edit"), raw.Function("edit", 4, r.nativeFSEdit(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.fs.edit 失败: %w", err)
-			}
-		}
-		if r.opts.Host.FSSearch != nil {
-			if err := fsObj.SetProp(realm, realm.KeyFromGoString("search"), raw.Function("search", 3, r.nativeFSSearch(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.fs.search 失败: %w", err)
-			}
-		}
-		if r.opts.Host.FSList != nil {
-			if err := fsObj.SetProp(realm, realm.KeyFromGoString("list"), raw.Function("list", 3, r.nativeFSList(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.fs.list 失败: %w", err)
-			}
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("fs"), engine.ObjectValue(fsObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.fs 失败: %w", err)
-		}
-	}
-	if r.opts.Host.PlanGet != nil || r.opts.Host.PlanSet != nil || r.opts.Host.PlanUpdate != nil {
-		planObj := realm.NewObject()
-		if r.opts.Host.PlanGet != nil {
-			if err := planObj.SetProp(realm, realm.KeyFromGoString("get"), raw.Function("get", 0, r.nativePlanGet(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.plan.get 失败: %w", err)
-			}
-		}
-		if r.opts.Host.PlanSet != nil {
-			if err := planObj.SetProp(realm, realm.KeyFromGoString("set"), raw.Function("set", 1, r.nativePlanSet(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.plan.set 失败: %w", err)
-			}
-		}
-		if r.opts.Host.PlanUpdate != nil {
-			if err := planObj.SetProp(realm, realm.KeyFromGoString("update"), raw.Function("update", 2, r.nativePlanUpdate(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.plan.update 失败: %w", err)
-			}
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("plan"), engine.ObjectValue(planObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.plan 失败: %w", err)
-		}
-	}
-	if r.opts.Host.SessionCurrent != nil || r.opts.Host.SessionAppend != nil {
-		sessionObj := realm.NewObject()
-		if r.opts.Host.SessionCurrent != nil {
-			if err := sessionObj.SetProp(realm, realm.KeyFromGoString("current"), raw.Function("current", 0, r.nativeSessionCurrent(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.session.current 失败: %w", err)
-			}
-		}
-		if r.opts.Host.SessionAppend != nil {
-			if err := sessionObj.SetProp(realm, realm.KeyFromGoString("append"), raw.Function("append", 2, r.nativeSessionAppend(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.session.append 失败: %w", err)
-			}
-		}
-		if r.opts.Host.SessionHistory != nil {
-			if err := sessionObj.SetProp(realm, realm.KeyFromGoString("history"), raw.Function("history", 2, r.nativeSessionHistory(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.session.history 失败: %w", err)
-			}
-		}
-		if r.opts.Host.SessionRecent != nil {
-			if err := sessionObj.SetProp(realm, realm.KeyFromGoString("recent"), raw.Function("recent", 1, r.nativeSessionRecent(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.session.recent 失败: %w", err)
-			}
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("session"), engine.ObjectValue(sessionObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.session 失败: %w", err)
-		}
-	}
-	if r.opts.Host.LLMComplete != nil {
-		llmObj := realm.NewObject()
-		if err := llmObj.SetProp(realm, realm.KeyFromGoString("complete"), raw.Function("complete", 2, r.nativeLLMComplete(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.llm.complete 失败: %w", err)
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("llm"), engine.ObjectValue(llmObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.llm 失败: %w", err)
 		}
 	}
 	if r.opts.Host.StoreGet != nil || r.opts.Host.StoreSet != nil || r.opts.Host.StoreDelete != nil || r.opts.Host.StoreList != nil {
@@ -1110,142 +947,11 @@ func (r *Runtime) load(ctx context.Context) error {
 	if err := hostObj.SetProp(realm, realm.KeyFromGoString("monoMs"), raw.Function("monoMs", 0, r.nativeMonoMs(raw))); err != nil {
 		return fmt.Errorf("jsrt: 注入 __adaHost.monoMs 失败: %w", err)
 	}
-	// secrets 只按名读取;来源、白名单与授权都在 seam/secrets 的 provider 与 policy。
-	if r.opts.Host.Secrets != nil {
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("secretsGet"), raw.Function("secretsGet", 1, r.nativeSecretsGet(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.secretsGet 失败: %w", err)
-		}
-	}
-	// 工作区只读查询:ada:workspace.info/list。工作区根与切换属于宿主,不暴露给脚本。
-	if r.opts.Host.WorkspaceInfo != nil || r.opts.Host.WorkspaceList != nil {
-		wsObj := realm.NewObject()
-		if r.opts.Host.WorkspaceInfo != nil {
-			if err := wsObj.SetProp(realm, realm.KeyFromGoString("info"), raw.Function("info", 0, r.nativeWorkspaceInfo(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.workspace.info 失败: %w", err)
-			}
-		}
-		if r.opts.Host.WorkspaceList != nil {
-			if err := wsObj.SetProp(realm, realm.KeyFromGoString("list"), raw.Function("list", 0, r.nativeWorkspaceList(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.workspace.list 失败: %w", err)
-			}
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("workspace"), engine.ObjectValue(wsObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.workspace 失败: %w", err)
-		}
-	}
-	// 工具枚举与按名调用:ada:tools.list/invoke。只暴露宿主决定的可见集合,
-	// 内层调用仍会经过 tools 注册表的 scope/guard/approval/超时。
-	if r.opts.Host.ToolsList != nil || r.opts.Host.ToolsInvoke != nil {
-		toolsObj := realm.NewObject()
-		if r.opts.Host.ToolsList != nil {
-			if err := toolsObj.SetProp(realm, realm.KeyFromGoString("list"), raw.Function("list", 0, r.nativeToolsList(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.tools.list 失败: %w", err)
-			}
-		}
-		if r.opts.Host.ToolsInvoke != nil {
-			if err := toolsObj.SetProp(realm, realm.KeyFromGoString("invoke"), raw.Function("invoke", 3, r.nativeToolsInvoke(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.tools.invoke 失败: %w", err)
-			}
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("tools"), engine.ObjectValue(toolsObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.tools 失败: %w", err)
-		}
-	}
-	// cron 计算:ada:sched.next。语义与宿主 platform/sched 完全一致(5 段、本地时间),
-	// 脚本不自己实现 cron,避免与桌面宿主的触发判断漂移。
-	if r.opts.Host.SchedNext != nil {
-		schedObj := realm.NewObject()
-		if err := schedObj.SetProp(realm, realm.KeyFromGoString("next"), raw.Function("next", 2, r.nativeSchedNext(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.sched.next 失败: %w", err)
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("sched"), engine.ObjectValue(schedObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.sched 失败: %w", err)
-		}
-	}
-	if r.opts.Host.Ask != nil {
-		askObj := realm.NewObject()
-		if err := askObj.SetProp(realm, realm.KeyFromGoString("ask"), raw.Function("ask", 1, r.nativeAsk(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.ask.ask 失败: %w", err)
-		}
-		if err := askObj.SetProp(realm, realm.KeyFromGoString("notify"), raw.Function("notify", 1, r.nativeNotify(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.ask.notify 失败: %w", err)
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("ask"), engine.ObjectValue(askObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.ask 失败: %w", err)
-		}
-	}
 	// 标准输入:__adaHost.stdinReadAsync(maxBytes) → Promise<string>。
 	// 只有宿主实现了 StdinRead 才注入 —— 没有 stdin 的宿主不该让脚本看到一个永远读不到东西的流。
 	if r.opts.Host.StdinRead != nil {
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString("stdinReadAsync"), raw.Function("stdinReadAsync", 1, r.nativeStdinReadAsync(raw))); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.stdinReadAsync 失败: %w", err)
-		}
-	}
-	// 系统提示 section:ada:prompt.section。由 prompts 引擎合并,不占 JS 调用。
-	if r.opts.Host.PromptSection != nil {
-		promptObj := realm.NewObject()
-		if err := promptObj.SetProp(realm, realm.KeyFromGoString("section"), raw.Function("section", 4, r.nativePromptSection(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.prompt.section 失败: %w", err)
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("prompt"), engine.ObjectValue(promptObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.prompt 失败: %w", err)
-		}
-	}
-	// 宿主反向能力:ada:host.read/write/run/caps（run 已随 ADR 0026 移除，仅保留历史回调位）。
-	if r.opts.Host.RPCRead != nil || r.opts.Host.RPCInvoke != nil {
-		rpcObj := realm.NewObject()
-		if err := rpcObj.SetProp(realm, realm.KeyFromGoString("read"), raw.Function("read", 3, r.nativeRPCRead(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.rpc.read 失败: %w", err)
-		}
-		if err := rpcObj.SetProp(realm, realm.KeyFromGoString("write"), raw.Function("write", 2, r.nativeRPCWrite(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.rpc.write 失败: %w", err)
-		}
-		if err := rpcObj.SetProp(realm, realm.KeyFromGoString("run"), raw.Function("run", 1, r.nativeRPCRun(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.rpc.run 失败: %w", err)
-		}
-		if err := rpcObj.SetProp(realm, realm.KeyFromGoString("caps"), raw.Function("caps", 0, r.nativeRPCCaps(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.rpc.caps 失败: %w", err)
-		}
-		if r.opts.Host.RPCInvoke != nil {
-			if err := rpcObj.SetProp(realm, realm.KeyFromGoString("invoke"), raw.Function("invoke", 3, r.nativeRPCInvoke(raw))); err != nil {
-				return fmt.Errorf("jsrt: 注入 __adaHost.rpc.invoke 失败: %w", err)
-			}
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("rpc"), engine.ObjectValue(rpcObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.rpc 失败: %w", err)
-		}
-	} // 后台命令:ada:jobs.run/get/list/wait/cancel/takeCompleted。
-	if r.opts.Host.JobsRun != nil {
-		jobsObj := realm.NewObject()
-		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("run"), raw.Function("run", 1, r.nativeJobsRun(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.run 失败: %w", err)
-		}
-		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("get"), raw.Function("get", 1, r.nativeJobsGet(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.get 失败: %w", err)
-		}
-		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("list"), raw.Function("list", 1, r.nativeJobsList(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.list 失败: %w", err)
-		}
-		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("wait"), raw.Function("wait", 2, r.nativeJobsWait(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.wait 失败: %w", err)
-		}
-		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("cancel"), raw.Function("cancel", 1, r.nativeJobsCancel(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.cancel 失败: %w", err)
-		}
-		if err := jobsObj.SetProp(realm, realm.KeyFromGoString("takeCompleted"), raw.Function("takeCompleted", 0, r.nativeJobsTakeCompleted(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.jobs.takeCompleted 失败: %w", err)
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("jobs"), engine.ObjectValue(jobsObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.jobs 失败: %w", err)
-		}
-	} // 子代理委派:ada:subagent.run。父会话/工具范围/实时进度都由宿主负责。
-	if r.opts.Host.SubagentRun != nil {
-		subObj := realm.NewObject()
-		if err := subObj.SetProp(realm, realm.KeyFromGoString("run"), raw.Function("run", 1, r.nativeSubagentRun(raw))); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.subagent.run 失败: %w", err)
-		}
-		if err := hostObj.SetProp(realm, realm.KeyFromGoString("subagent"), engine.ObjectValue(subObj)); err != nil {
-			return fmt.Errorf("jsrt: 注入 __adaHost.subagent 失败: %w", err)
 		}
 	}
 	// node:fs 的补齐层(mkdtemp/symlink/link/chmod/chown/truncate/utimes):
@@ -1857,6 +1563,53 @@ func (r *Runtime) nativeDispatch(raw *moejs.Runtime) moejs.NativeFunc {
 	}
 }
 
+// nativeDispatchAsync 实现 __adaHost.dispatchAsync(namespace, method, payloadJSON):
+// 与 dispatch 同一分发口,但返回 Promise——等待型模块方法(交互会话
+// open/read/wait)在 goroutine 里跑,不按住 worker;错误 reject,文案不变。
+func (r *Runtime) nativeDispatchAsync(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		dispatch := r.opts.Host.DispatchAsync
+		if dispatch == nil {
+			return engine.Undefined(), fmt.Errorf("dispatchAsync 未启用")
+		}
+		if len(args) < 2 {
+			return engine.Undefined(), fmt.Errorf("dispatchAsync(namespace, method, payloadJSON) 需要命名空间与方法")
+		}
+		namespace, err := toString(raw, args[0])
+		if err != nil || namespace == "" {
+			return engine.Undefined(), fmt.Errorf("dispatchAsync namespace 必须是非空字符串")
+		}
+		method, err := toString(raw, args[1])
+		if err != nil || method == "" {
+			return engine.Undefined(), fmt.Errorf("dispatchAsync method 必须是非空字符串")
+		}
+		payload := "{}"
+		if len(args) > 2 {
+			if s, cerr := toString(raw, args[2]); cerr == nil && s != "" {
+				payload = s
+			}
+		}
+		r.mu.Lock()
+		loop := r.loop
+		r.mu.Unlock()
+		if loop == nil {
+			return engine.Undefined(), fmt.Errorf("dispatchAsync: 事件循环不可用")
+		}
+		ctx := r.currentContext()
+		p, settle := loop.NewPromise()
+		go func() {
+			out, callErr := dispatch(ctx, namespace, method, payload)
+			settle(func(rt *moejs.Runtime) (engine.Value, error) {
+				if callErr != nil {
+					return engine.Undefined(), callErr
+				}
+				return rt.FromGo(out)
+			})
+		}()
+		return p, nil
+	}
+}
+
 // nativeInvoke 实现 __adaHost.invoke(method, argsJSON):把调用交给宿主,返回 Promise。
 //
 // 参数与返回值只走字符串(JSON 文本):跨边界不传引用,宿主也就不必认识 engine.Value。
@@ -1951,74 +1704,20 @@ func (r *Runtime) nativeStdinReadAsync(raw *moejs.Runtime) moejs.NativeFunc {
 	}
 }
 
-// nativeShell 实现宿主注入模块用的 __adaHost.shell(program, args, dir)。
-//
-// 返回值是 stdout 字符串;非零退出与 stderr 由宿主实现合并后返回。
-func (r *Runtime) nativeShell(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.Shell == nil {
-			return engine.Undefined(), fmt.Errorf("shell 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("shell(program, args, dir) 至少需要 program")
-		}
-		program, err := toString(raw, args[0])
-		if err != nil || program == "" {
-			return engine.Undefined(), fmt.Errorf("shell program 必须是非空字符串")
-		}
-		if r.opts.Permissions.Child.Enabled {
-			if cerr := r.opts.Permissions.Child.check(program); cerr != nil {
-				r.emitPermission("child", "exec", program, cerr)
-				return engine.Undefined(), cerr
-			}
-		}
-		var argv []string
-		if len(args) > 1 {
-			v, convErr := raw.ToGo(args[1])
-			if convErr != nil {
-				return engine.Undefined(), fmt.Errorf("shell args 无法转换: %w", convErr)
-			}
-			list, ok := v.([]any)
-			if !ok {
-				return engine.Undefined(), fmt.Errorf("shell args 必须是数组")
-			}
-			for _, item := range list {
-				s, ok := item.(string)
-				if !ok {
-					return engine.Undefined(), fmt.Errorf("shell args 只能包含字符串")
-				}
-				argv = append(argv, s)
-			}
-		}
-		dir := "/workspace"
-		if len(args) > 2 {
-			if s, convErr := toString(raw, args[2]); convErr == nil && s != "" {
-				dir = s
-			}
-		}
-		// 用当前 worker 任务的 ctx:工具调用链路的取消、超时与 workspace 绑定都随它传播。
-		out, err := r.opts.Host.Shell(r.currentContext(), program, argv, dir)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeShellExec 实现 __adaHost.shellExec(program, args, dir, options)。
+// nativeExec 实现 __adaHost.exec(program, args, dir, options):node:child_process 的宿主出口。
 //
 // 它只做参数解码与转发;结构化结果由宿主构造,避免 jsrt 依赖 seam/shell 类型。
-func (r *Runtime) nativeShellExec(raw *moejs.Runtime) moejs.NativeFunc {
+func (r *Runtime) nativeExec(raw *moejs.Runtime) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.ShellExec == nil {
-			return engine.Undefined(), fmt.Errorf("shell.exec 未启用")
+		if r.opts.Host.Exec == nil {
+			return engine.Undefined(), fmt.Errorf("exec 未启用")
 		}
 		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("shell.exec(program, args, dir, options) 至少需要 program")
+			return engine.Undefined(), fmt.Errorf("exec(program, args, dir, options) 至少需要 program")
 		}
 		program, err := toString(raw, args[0])
 		if err != nil || program == "" {
-			return engine.Undefined(), fmt.Errorf("shell.exec program 必须是非空字符串")
+			return engine.Undefined(), fmt.Errorf("exec program 必须是非空字符串")
 		}
 		if r.opts.Permissions.Child.Enabled {
 			if cerr := r.opts.Permissions.Child.check(program); cerr != nil {
@@ -2030,16 +1729,16 @@ func (r *Runtime) nativeShellExec(raw *moejs.Runtime) moejs.NativeFunc {
 		if len(args) > 1 {
 			v, convErr := raw.ToGo(args[1])
 			if convErr != nil {
-				return engine.Undefined(), fmt.Errorf("shell.exec args 无法转换: %w", convErr)
+				return engine.Undefined(), fmt.Errorf("exec args 无法转换: %w", convErr)
 			}
 			list, ok := v.([]any)
 			if !ok {
-				return engine.Undefined(), fmt.Errorf("shell.exec args 必须是数组")
+				return engine.Undefined(), fmt.Errorf("exec args 必须是数组")
 			}
 			for _, item := range list {
 				s, ok := item.(string)
 				if !ok {
-					return engine.Undefined(), fmt.Errorf("shell.exec args 只能包含字符串")
+					return engine.Undefined(), fmt.Errorf("exec args 只能包含字符串")
 				}
 				argv = append(argv, s)
 			}
@@ -2056,225 +1755,7 @@ func (r *Runtime) nativeShellExec(raw *moejs.Runtime) moejs.NativeFunc {
 				options = s
 			}
 		}
-		out, err := r.opts.Host.ShellExec(r.currentContext(), program, argv, dir, options)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeShellSession 实现 __adaHost.shellSession(op, payloadJSON):Promise<string>。
-// 异步是因为 open/read/wait 都可能等待子进程,不能把 worker 按住。
-func (r *Runtime) nativeShellSession(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		session := r.opts.Host.ShellSession
-		if session == nil {
-			return engine.Undefined(), fmt.Errorf("shellSession 未启用")
-		}
-		op, err := toString(raw, argAt(args, 0))
-		if err != nil || strings.TrimSpace(op) == "" {
-			return engine.Undefined(), fmt.Errorf("shellSession 的 op 必须是非空字符串")
-		}
-		payload := "{}"
-		if len(args) > 1 {
-			if s, cerr := toString(raw, args[1]); cerr == nil && strings.TrimSpace(s) != "" {
-				payload = s
-			}
-		}
-		r.mu.Lock()
-		loop := r.loop
-		r.mu.Unlock()
-		if loop == nil {
-			return engine.Undefined(), fmt.Errorf("shellSession: 事件循环不可用")
-		}
-		ctx := r.currentContext()
-		p, settle := loop.NewPromise()
-		go func() {
-			out, callErr := session(ctx, op, payload)
-			settle(func(rt *moejs.Runtime) (engine.Value, error) {
-				if callErr != nil {
-					return engine.Undefined(), callErr
-				}
-				return rt.FromGo(out)
-			})
-		}()
-		return p, nil
-	}
-}
-
-// nativeEnvExpand 实现 __adaHost.envExpand(text)。
-func (r *Runtime) nativeEnvExpand(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.EnvExpand == nil {
-			return engine.Undefined(), fmt.Errorf("envExpand 未启用")
-		}
-		text, err := toString(raw, argAt(args, 0))
-		if err != nil {
-			return engine.Undefined(), fmt.Errorf("env.expand 的 text 必须是字符串")
-		}
-		out, err := r.opts.Host.EnvExpand(r.currentContext(), text)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeFSRead 实现 __adaHost.fs.read(path)。
-func (r *Runtime) nativeFSRead(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.FSRead == nil {
-			return engine.Undefined(), fmt.Errorf("fs.read 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("fs.read(path) 需要路径")
-		}
-		p, err := toString(raw, args[0])
-		if err != nil || p == "" {
-			return engine.Undefined(), fmt.Errorf("fs.read 路径必须是非空字符串")
-		}
-		out, err := r.opts.Host.FSRead(r.currentContext(), p)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeFSWrite 实现 __adaHost.fs.write(path, content, createDirs)。
-func (r *Runtime) nativeFSWrite(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.FSWrite == nil {
-			return engine.Undefined(), fmt.Errorf("fs.write 未启用")
-		}
-		if len(args) < 2 {
-			return engine.Undefined(), fmt.Errorf("fs.write(path, content, createDirs) 需要路径与内容")
-		}
-		p, err := toString(raw, args[0])
-		if err != nil || p == "" {
-			return engine.Undefined(), fmt.Errorf("fs.write 路径必须是非空字符串")
-		}
-		content, err := toString(raw, args[1])
-		if err != nil {
-			return engine.Undefined(), fmt.Errorf("fs.write 内容必须是字符串")
-		}
-		createDirs := true
-		if len(args) > 2 {
-			if v, convErr := raw.ToGo(args[2]); convErr == nil {
-				if b, ok := v.(bool); ok {
-					createDirs = b
-				}
-			}
-		}
-		if err := r.opts.Host.FSWrite(r.currentContext(), p, content, createDirs); err != nil {
-			return engine.Undefined(), err
-		}
-		return engine.Undefined(), nil
-	}
-}
-
-// nativeFSEdit 实现 __adaHost.fs.edit(path, old, new, all)。
-func (r *Runtime) nativeFSEdit(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.FSEdit == nil {
-			return engine.Undefined(), fmt.Errorf("fs.edit 未启用")
-		}
-		if len(args) < 3 {
-			return engine.Undefined(), fmt.Errorf("fs.edit(path, old, new, all) 至少需要三个参数")
-		}
-		p, err := toString(raw, args[0])
-		if err != nil || p == "" {
-			return engine.Undefined(), fmt.Errorf("fs.edit 路径非法")
-		}
-		old, err := toString(raw, args[1])
-		if err != nil || old == "" {
-			return engine.Undefined(), fmt.Errorf("fs.edit old 不能为空")
-		}
-		newText, err := toString(raw, args[2])
-		if err != nil {
-			return engine.Undefined(), fmt.Errorf("fs.edit new 必须是字符串")
-		}
-		all := false
-		if len(args) > 3 {
-			if v, convErr := raw.ToGo(args[3]); convErr == nil {
-				if b, ok := v.(bool); ok {
-					all = b
-				}
-			}
-		}
-		n, err := r.opts.Host.FSEdit(r.currentContext(), p, old, newText, all)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(n)
-	}
-}
-
-// nativeFSSearch 实现 __adaHost.fs.search(path, query, limit):返回 JSON 字符串。
-func (r *Runtime) nativeFSSearch(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.FSSearch == nil {
-			return engine.Undefined(), fmt.Errorf("fs.search 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("fs.search(query) 需要 query")
-		}
-		query, err := toString(raw, args[0])
-		if err != nil || query == "" {
-			return engine.Undefined(), fmt.Errorf("fs.search query 不能为空")
-		}
-		dir := "/workspace"
-		if len(args) > 1 {
-			if s, convErr := toString(raw, args[1]); convErr == nil && s != "" {
-				dir = s
-			}
-		}
-		limit := 0
-		if len(args) > 2 {
-			if v, convErr := raw.ToGo(args[2]); convErr == nil {
-				if n, ok := toInt64(v); ok {
-					limit = int(n)
-				}
-			}
-		}
-		out, err := r.opts.Host.FSSearch(r.currentContext(), dir, query, limit)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeFSList 实现 __adaHost.fs.list(path, recursive, limit):返回 JSON 字符串。
-func (r *Runtime) nativeFSList(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.FSList == nil {
-			return engine.Undefined(), fmt.Errorf("fs.list 未启用")
-		}
-		dir := "/workspace"
-		if len(args) > 0 {
-			if s, convErr := toString(raw, args[0]); convErr == nil && s != "" {
-				dir = s
-			}
-		}
-		recursive := false
-		if len(args) > 1 {
-			if v, convErr := raw.ToGo(args[1]); convErr == nil {
-				if b, ok := v.(bool); ok {
-					recursive = b
-				}
-			}
-		}
-		limit := 0
-		if len(args) > 2 {
-			if v, convErr := raw.ToGo(args[2]); convErr == nil {
-				if n, ok := toInt64(v); ok {
-					limit = int(n)
-				}
-			}
-		}
-		out, err := r.opts.Host.FSList(r.currentContext(), dir, recursive, limit)
+		out, err := r.opts.Host.Exec(r.currentContext(), program, argv, dir, options)
 		if err != nil {
 			return engine.Undefined(), err
 		}
@@ -2307,639 +1788,6 @@ func numberToFloat(v any) (float64, bool) {
 		return float64(n), true
 	}
 	return 0, false
-}
-
-// nativeTool 实现 ctx.tool(spec, handler):handler 是 JS 函数,工具调用时回调。
-// nativePlanGet 实现 __adaHost.plan.get():返回计划 JSON,"null" 表示没有计划。
-func (r *Runtime) nativePlanGet(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
-		if r.opts.Host.PlanGet == nil {
-			return engine.Undefined(), fmt.Errorf("plan.get 未启用")
-		}
-		out, err := r.opts.Host.PlanGet(r.currentContext())
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativePlanSet 实现 __adaHost.plan.set(planJSON)。
-func (r *Runtime) nativePlanSet(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.PlanSet == nil {
-			return engine.Undefined(), fmt.Errorf("plan.set 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("plan.set(planJSON) 需要参数")
-		}
-		body, err := toString(raw, args[0])
-		if err != nil || body == "" {
-			return engine.Undefined(), fmt.Errorf("plan.set 参数必须是非空 JSON 字符串")
-		}
-		out, err := r.opts.Host.PlanSet(r.currentContext(), body)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativePlanUpdate 实现 __adaHost.plan.update(index, status)。
-func (r *Runtime) nativePlanUpdate(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.PlanUpdate == nil {
-			return engine.Undefined(), fmt.Errorf("plan.update 未启用")
-		}
-		if len(args) < 2 {
-			return engine.Undefined(), fmt.Errorf("plan.update(index, status) 需要两个参数")
-		}
-		got, err := raw.ToGo(args[0])
-		if err != nil {
-			return engine.Undefined(), fmt.Errorf("plan.update 的 index 无法转换: %w", err)
-		}
-		index, ok := toInt64(got)
-		if !ok || index < 1 {
-			return engine.Undefined(), fmt.Errorf("plan.update 的 index 必须是从 1 开始的整数")
-		}
-		status, err := toString(raw, args[1])
-		if err != nil || status == "" {
-			return engine.Undefined(), fmt.Errorf("plan.update 的 status 必须是非空字符串")
-		}
-		out, err := r.opts.Host.PlanUpdate(r.currentContext(), int(index), status)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeSessionCurrent 实现 __adaHost.session.current():返回会话 JSON 或 "null"。
-func (r *Runtime) nativeSessionCurrent(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
-		if r.opts.Host.SessionCurrent == nil {
-			return engine.Undefined(), fmt.Errorf("session.current 未启用")
-		}
-		out, err := r.opts.Host.SessionCurrent(r.currentContext())
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeSessionAppend 实现 __adaHost.session.append(kind, dataJSON)。
-func (r *Runtime) nativeSessionAppend(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.SessionAppend == nil {
-			return engine.Undefined(), fmt.Errorf("session.append 未启用")
-		}
-		if len(args) < 2 {
-			return engine.Undefined(), fmt.Errorf("session.append(kind, data) 需要两个参数")
-		}
-		kind, err := toString(raw, args[0])
-		if err != nil || kind == "" {
-			return engine.Undefined(), fmt.Errorf("session.append 的 kind 必须是非空字符串")
-		}
-		data, err := toString(raw, args[1])
-		if err != nil {
-			return engine.Undefined(), fmt.Errorf("session.append 的 data 必须是 JSON 字符串")
-		}
-		seq, err := r.opts.Host.SessionAppend(r.currentContext(), kind, data)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(int64(seq))
-	}
-}
-
-// nativeSessionHistory 实现 __adaHost.session.history(from, limit)。
-func (r *Runtime) nativeSessionHistory(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.SessionHistory == nil {
-			return engine.Undefined(), fmt.Errorf("session.history 未启用")
-		}
-		var from int64
-		if len(args) > 0 {
-			got, err := raw.ToGo(args[0])
-			if err != nil {
-				return engine.Undefined(), fmt.Errorf("session.history 的 from 无法转换: %w", err)
-			}
-			n, ok := toInt64(got)
-			if !ok || n < 0 {
-				return engine.Undefined(), fmt.Errorf("session.history 的 from 必须是非负整数")
-			}
-			from = n
-		}
-		limit := 0
-		if len(args) > 1 {
-			got, err := raw.ToGo(args[1])
-			if err != nil {
-				return engine.Undefined(), fmt.Errorf("session.history 的 limit 无法转换: %w", err)
-			}
-			n, ok := toInt64(got)
-			if !ok || n < 0 {
-				return engine.Undefined(), fmt.Errorf("session.history 的 limit 必须是非负整数")
-			}
-			limit = int(n)
-		}
-		out, err := r.opts.Host.SessionHistory(r.currentContext(), uint64(from), limit)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeSessionRecent 实现 __adaHost.session.recent(limit)。
-func (r *Runtime) nativeSessionRecent(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.SessionRecent == nil {
-			return engine.Undefined(), fmt.Errorf("session.recent 未启用")
-		}
-		limit := 0
-		if len(args) > 0 {
-			got, err := raw.ToGo(args[0])
-			if err != nil {
-				return engine.Undefined(), fmt.Errorf("session.recent 的 limit 无法转换: %w", err)
-			}
-			n, ok := toInt64(got)
-			if !ok || n < 0 {
-				return engine.Undefined(), fmt.Errorf("session.recent 的 limit 必须是非负整数")
-			}
-			limit = int(n)
-		}
-		out, err := r.opts.Host.SessionRecent(r.currentContext(), limit)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeLLMComplete 实现 __adaHost.llm.complete(messagesJSON, optionsJSON)。
-func (r *Runtime) nativeLLMComplete(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.LLMComplete == nil {
-			return engine.Undefined(), fmt.Errorf("llm.complete 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("llm.complete(messagesJSON, optionsJSON) 需要参数")
-		}
-		messages, err := toString(raw, args[0])
-		if err != nil || messages == "" {
-			return engine.Undefined(), fmt.Errorf("llm.complete 的 messages 必须是非空 JSON 字符串")
-		}
-		options := ""
-		if len(args) > 1 {
-			options, err = toString(raw, args[1])
-			if err != nil {
-				return engine.Undefined(), fmt.Errorf("llm.complete 的 options 无法转换: %w", err)
-			}
-		}
-		out, err := r.opts.Host.LLMComplete(r.currentContext(), messages, options)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeWorkspaceInfo 实现 __adaHost.workspace.info():返回 JSON 字符串。
-func (r *Runtime) nativeWorkspaceInfo(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
-		if r.opts.Host.WorkspaceInfo == nil {
-			return engine.Undefined(), fmt.Errorf("workspace.info 未启用")
-		}
-		out, err := r.opts.Host.WorkspaceInfo(r.currentContext())
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeWorkspaceList 实现 __adaHost.workspace.list():返回 JSON 数组字符串。
-func (r *Runtime) nativeWorkspaceList(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
-		if r.opts.Host.WorkspaceList == nil {
-			return engine.Undefined(), fmt.Errorf("workspace.list 未启用")
-		}
-		out, err := r.opts.Host.WorkspaceList(r.currentContext())
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeToolsList 实现 __adaHost.tools.list():返回可见工具信息(JSON 数组)。
-func (r *Runtime) nativeToolsList(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
-		if r.opts.Host.ToolsList == nil {
-			return engine.Undefined(), fmt.Errorf("tools.list 未启用")
-		}
-		out, err := r.opts.Host.ToolsList(r.currentContext())
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeToolsInvoke 实现 __adaHost.tools.invoke(name, argsJSON, timeoutMs)。
-func (r *Runtime) nativeToolsInvoke(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.ToolsInvoke == nil {
-			return engine.Undefined(), fmt.Errorf("tools.invoke 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("tools.invoke(name, argsJSON, timeoutMs) 需要 name")
-		}
-		name, err := toString(raw, args[0])
-		if err != nil || name == "" {
-			return engine.Undefined(), fmt.Errorf("tools.invoke 的 name 必须是非空字符串")
-		}
-		argsJSON := "{}"
-		if len(args) > 1 {
-			if s, convErr := toString(raw, args[1]); convErr == nil && s != "" {
-				argsJSON = s
-			}
-		}
-		var timeoutMs int64
-		if len(args) > 2 {
-			if v, convErr := raw.ToGo(args[2]); convErr == nil {
-				if n, ok := toInt64(v); ok {
-					timeoutMs = n
-				}
-			}
-		}
-		out, err := r.opts.Host.ToolsInvoke(r.currentContext(), name, argsJSON, timeoutMs)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeSchedNext 实现 __adaHost.sched.next(cron, from):返回 "YYYY-MM-DD HH:MM"。
-func (r *Runtime) nativeSchedNext(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.SchedNext == nil {
-			return engine.Undefined(), fmt.Errorf("sched.next 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("sched.next(cron, from) 需要 cron")
-		}
-		cron, err := toString(raw, args[0])
-		if err != nil || cron == "" {
-			return engine.Undefined(), fmt.Errorf("sched.next 的 cron 必须是非空字符串")
-		}
-		from := ""
-		if len(args) > 1 {
-			if s, convErr := toString(raw, args[1]); convErr == nil {
-				from = s
-			}
-		}
-		out, err := r.opts.Host.SchedNext(r.currentContext(), cron, from)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeSubagentRun 实现 __adaHost.subagent.run(specJSON)。
-func (r *Runtime) nativeSubagentRun(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.SubagentRun == nil {
-			return engine.Undefined(), fmt.Errorf("subagent.run 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("subagent.run(specJSON) 需要参数")
-		}
-		spec, err := toString(raw, args[0])
-		if err != nil || strings.TrimSpace(spec) == "" {
-			return engine.Undefined(), fmt.Errorf("subagent.run 的 spec 必须是非空 JSON 字符串")
-		}
-		out, err := r.opts.Host.SubagentRun(r.currentContext(), spec)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeAsk 实现 __adaHost.ask.ask(specJSON)。
-func (r *Runtime) nativeAsk(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.Ask == nil {
-			return engine.Undefined(), fmt.Errorf("ask 未启用")
-		}
-		spec, err := toString(raw, argAt(args, 0))
-		if err != nil || strings.TrimSpace(spec) == "" {
-			return engine.Undefined(), fmt.Errorf("ask(specJSON) 需要参数")
-		}
-		out, err := r.opts.Host.Ask(r.currentContext(), spec)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeNotify 实现 __adaHost.ask.notify(specJSON)。
-func (r *Runtime) nativeNotify(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.Notify == nil {
-			return engine.Undefined(), fmt.Errorf("ask.notify 未启用")
-		}
-		spec, err := toString(raw, argAt(args, 0))
-		if err != nil || strings.TrimSpace(spec) == "" {
-			return engine.Undefined(), fmt.Errorf("ask.notify(specJSON) 需要参数")
-		}
-		out, err := r.opts.Host.Notify(r.currentContext(), spec)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativePromptSection 实现 __adaHost.prompt.section(title, body, order, key)。
-func (r *Runtime) nativePromptSection(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.PromptSection == nil {
-			return engine.Undefined(), fmt.Errorf("prompt.section 未启用")
-		}
-		if len(args) < 2 {
-			return engine.Undefined(), fmt.Errorf("prompt.section(title, body, order, key) 需要 title 与 body")
-		}
-		title, err := toString(raw, args[0])
-		if err != nil || strings.TrimSpace(title) == "" {
-			return engine.Undefined(), fmt.Errorf("prompt.section 的 title 必须是非空字符串")
-		}
-		body, err := toString(raw, args[1])
-		if err != nil || strings.TrimSpace(body) == "" {
-			return engine.Undefined(), fmt.Errorf("prompt.section 的 body 必须是非空字符串")
-		}
-		order := 0
-		if len(args) > 2 {
-			if v, convErr := raw.ToGo(args[2]); convErr == nil {
-				if n, ok := toInt64(v); ok {
-					order = int(n)
-				}
-			}
-		}
-		key := ""
-		if len(args) > 3 {
-			k, kerr := toString(raw, args[3])
-			if kerr != nil {
-				return engine.Undefined(), fmt.Errorf("prompt.section 的 key 必须是字符串")
-			}
-			key = k
-		}
-		if err := r.opts.Host.PromptSection(r.currentContext(), title, body, key, order); err != nil {
-			return engine.Undefined(), err
-		}
-		return engine.Undefined(), nil
-	}
-}
-
-// nativeJobsRun 实现 __adaHost.jobs.run(specJSON)。
-func (r *Runtime) nativeJobsRun(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.JobsRun == nil {
-			return engine.Undefined(), fmt.Errorf("jobs.run 未启用")
-		}
-		if len(args) < 1 {
-			return engine.Undefined(), fmt.Errorf("jobs.run(specJSON) 需要参数")
-		}
-		spec, err := toString(raw, args[0])
-		if err != nil || strings.TrimSpace(spec) == "" {
-			return engine.Undefined(), fmt.Errorf("jobs.run 的 spec 必须是非空 JSON 字符串")
-		}
-		out, err := r.opts.Host.JobsRun(r.currentContext(), spec)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeJobsGet 实现 __adaHost.jobs.get(id)。
-func (r *Runtime) nativeJobsGet(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.JobsGet == nil {
-			return engine.Undefined(), fmt.Errorf("jobs.get 未启用")
-		}
-		id, err := toString(raw, argAt(args, 0))
-		if err != nil || id == "" {
-			return engine.Undefined(), fmt.Errorf("jobs.get 需要 id")
-		}
-		out, err := r.opts.Host.JobsGet(r.currentContext(), id)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeJobsList 实现 __adaHost.jobs.list(includeDone)。
-func (r *Runtime) nativeJobsList(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.JobsList == nil {
-			return engine.Undefined(), fmt.Errorf("jobs.list 未启用")
-		}
-		include := false
-		if v, convErr := raw.ToGo(argAt(args, 0)); convErr == nil {
-			if b, ok := v.(bool); ok {
-				include = b
-			}
-		}
-		out, err := r.opts.Host.JobsList(r.currentContext(), include)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeJobsWait 实现 __adaHost.jobs.wait(id, timeoutMs)。
-func (r *Runtime) nativeJobsWait(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.JobsWait == nil {
-			return engine.Undefined(), fmt.Errorf("jobs.wait 未启用")
-		}
-		id, err := toString(raw, argAt(args, 0))
-		if err != nil || id == "" {
-			return engine.Undefined(), fmt.Errorf("jobs.wait 需要 id")
-		}
-		var timeoutMs int64
-		if v, convErr := raw.ToGo(argAt(args, 1)); convErr == nil {
-			if n, ok := toInt64(v); ok {
-				timeoutMs = n
-			}
-		}
-		out, err := r.opts.Host.JobsWait(r.currentContext(), id, timeoutMs)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeJobsCancel 实现 __adaHost.jobs.cancel(id)。
-func (r *Runtime) nativeJobsCancel(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.JobsCancel == nil {
-			return engine.Undefined(), fmt.Errorf("jobs.cancel 未启用")
-		}
-		id, err := toString(raw, argAt(args, 0))
-		if err != nil || id == "" {
-			return engine.Undefined(), fmt.Errorf("jobs.cancel 需要 id")
-		}
-		out, err := r.opts.Host.JobsCancel(r.currentContext(), id)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeJobsTakeCompleted 实现 __adaHost.jobs.takeCompleted()。
-func (r *Runtime) nativeJobsTakeCompleted(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
-		if r.opts.Host.JobsTakeCompleted == nil {
-			return engine.Undefined(), fmt.Errorf("jobs.takeCompleted 未启用")
-		}
-		out, err := r.opts.Host.JobsTakeCompleted(r.currentContext())
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// argAt 返回第 i 个参数;越界时返回 undefined,便于统一走 toString/ToGo。
-func argAt(args []engine.Value, i int) engine.Value {
-	if i < len(args) {
-		return args[i]
-	}
-	return engine.Undefined()
-}
-
-// nativeRPCRead 实现 __adaHost.rpc.read(path, line, limit)。
-func (r *Runtime) nativeRPCRead(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.RPCRead == nil {
-			return engine.Undefined(), fmt.Errorf("rpc.read 未启用")
-		}
-		path, err := toString(raw, argAt(args, 0))
-		if err != nil || strings.TrimSpace(path) == "" {
-			return engine.Undefined(), fmt.Errorf("rpc.read 需要非空 path")
-		}
-		line, limit := 0, 0
-		if v, convErr := raw.ToGo(argAt(args, 1)); convErr == nil {
-			if n, ok := toInt64(v); ok {
-				line = int(n)
-			}
-		}
-		if v, convErr := raw.ToGo(argAt(args, 2)); convErr == nil {
-			if n, ok := toInt64(v); ok {
-				limit = int(n)
-			}
-		}
-		out, err := r.opts.Host.RPCRead(r.currentContext(), path, line, limit)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeRPCWrite 实现 __adaHost.rpc.write(path, content)。
-func (r *Runtime) nativeRPCWrite(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.RPCWrite == nil {
-			return engine.Undefined(), fmt.Errorf("rpc.write 未启用")
-		}
-		path, err := toString(raw, argAt(args, 0))
-		if err != nil || strings.TrimSpace(path) == "" {
-			return engine.Undefined(), fmt.Errorf("rpc.write 需要非空 path")
-		}
-		content, _ := toString(raw, argAt(args, 1))
-		out, err := r.opts.Host.RPCWrite(r.currentContext(), path, content)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeRPCRun 实现 __adaHost.rpc.run(specJSON)。
-func (r *Runtime) nativeRPCRun(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.RPCRun == nil {
-			return engine.Undefined(), fmt.Errorf("rpc.run 未启用")
-		}
-		spec, err := toString(raw, argAt(args, 0))
-		if err != nil || strings.TrimSpace(spec) == "" {
-			return engine.Undefined(), fmt.Errorf("rpc.run 的 spec 必须是非空 JSON 字符串")
-		}
-		out, err := r.opts.Host.RPCRun(r.currentContext(), spec)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeRPCCaps 实现 __adaHost.rpc.caps()。
-func (r *Runtime) nativeRPCCaps(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
-		if r.opts.Host.RPCCaps == nil {
-			return engine.Undefined(), fmt.Errorf("rpc.caps 未启用")
-		}
-		out, err := r.opts.Host.RPCCaps(r.currentContext())
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
-}
-
-// nativeRPCInvoke 实现 __adaHost.rpc.invoke(method, paramsJSON, progress)。
-//
-// 它只承载 RPC client 的扩展命名空间;方法名与命名空间是否允许由宿主侧
-// HostInvoker 再校验,jsrt 不替它做白名单。
-func (r *Runtime) nativeRPCInvoke(raw *moejs.Runtime) moejs.NativeFunc {
-	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		if r.opts.Host.RPCInvoke == nil {
-			return engine.Undefined(), fmt.Errorf("rpc.invoke 未启用")
-		}
-		method, err := toString(raw, argAt(args, 0))
-		if err != nil || strings.TrimSpace(method) == "" {
-			return engine.Undefined(), fmt.Errorf("rpc.invoke 的 method 必须是非空字符串")
-		}
-		params := "{}"
-		if len(args) > 1 {
-			if v, convErr := toString(raw, args[1]); convErr == nil && strings.TrimSpace(v) != "" {
-				params = v
-			}
-		}
-		progress := ""
-		if len(args) > 2 {
-			if v, convErr := toString(raw, args[2]); convErr == nil {
-				progress = strings.TrimSpace(v)
-			}
-		}
-		out, err := r.opts.Host.RPCInvoke(r.currentContext(), strings.TrimSpace(method), params, progress)
-		if err != nil {
-			return engine.Undefined(), err
-		}
-		return raw.FromGo(out)
-	}
 }
 
 // storeOps 是一组 store 形状的宿主函数:全局 ctx.store 与会话 ctx.sessionStore 共用同一套包装。

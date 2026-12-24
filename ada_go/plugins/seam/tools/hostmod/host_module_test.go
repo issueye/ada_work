@@ -1,4 +1,4 @@
-package bridge
+package hostmod
 
 // hostToolsInvoke 的图片剥离:ada:tools 的结果要整份 JSON 化交给脚本,
 // image 块必须换成文字占位,否则几百 KB 的 base64 会过 JSON 边界(AGENTS §5.6)。

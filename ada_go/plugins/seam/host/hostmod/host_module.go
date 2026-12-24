@@ -1,11 +1,12 @@
-package bridge
-
-// ada:host 的宿主实现:宿主反向能力(读文件/写文件/扩展方法调用)。
+// Package hostmod 是 ada:host 的贡献者:shim 与方法实现随 seam/host
+// 一起维护,bridge 不再认识 host 命名空间。住 seam 的子包是为了守住
+// 「seam 包只放类型/错误/事件名」(AGENTS §5.1)。实例无状态:
+// 反向能力注册表在调用时经 CallInfo.Services 查,扩展调用的进度
+// 心跳按次起停。
 //
-// 术语说明:JS 模块名与回调名仍是 `ada:host` / `RPC*`(ada_jsrt 的宿主接口),
-// 但它背后的服务已经从 `seam/rpc` 换成 `seam/host`(ADR 0026);terminal 能力
-// 按该 ADR 删除,`ada:host.run` 不再提供。模块名统一改名放到 S5 的收尾提交,
-// 这样这一轮只换实现、不动 ada_jsrt 的公开回调。
+// 术语说明:JS 模块名仍是 ada:host,背后服务是 seam/host(ADR 0026);
+// terminal/run 已删除,不再提供。
+package hostmod
 
 import (
 	"context"
@@ -16,7 +17,101 @@ import (
 
 	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	tools "github.com/issueye/ada_go_v2/plugins/seam/tools"
+	"github.com/issueye/ada_jsrt/pluginhost"
 )
+
+// HostModule 返回 ada:host 的宿主模块贡献。host 服务缺席时模块
+// 不进模块表(静态 import 失败),与迁移前一致。
+func HostModule() pluginhost.HostModule {
+	return pluginhost.Module{
+		NS: "host",
+		ShimJS: `const host = globalThis.__adaHost;
+export function read(path, line, limit) { return JSON.parse(host.dispatch("host", "read", JSON.stringify({ path: String(path), line: Number(line) || 0, limit: Number(limit) || 0 }))).value; }
+export function write(path, content) { return JSON.parse(host.dispatch("host", "write", JSON.stringify({ path: String(path), content: String(content) }))).value; }
+export function caps() { return JSON.parse(host.dispatch("host", "caps", "{}")); }
+export function invoke(method, params, options) { return JSON.parse(host.dispatch("host", "invoke", JSON.stringify({ method: String(method), params: params === undefined ? {} : params, progress: options && options.progress ? String(options.progress) : "" }))); }
+`,
+		AvailableWhen: func(lookup pluginhost.ServiceLookup) bool {
+			v, ok := lookup(seamhost.ServiceName)
+			if !ok {
+				return false
+			}
+			_, ok = v.(*seamhost.Registry)
+			return ok
+		},
+		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
+			return pluginhost.CallFunc(call), nil
+		},
+	}
+}
+
+func call(ctx context.Context, info pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {
+	var reg *seamhost.Registry
+	var toolsReg *tools.Registry
+	if info.Services != nil {
+		if v, ok := info.Services(seamhost.ServiceName); ok {
+			reg, _ = v.(*seamhost.Registry)
+		}
+		if v, ok := info.Services("tools"); ok {
+			toolsReg, _ = v.(*tools.Registry)
+		}
+	}
+	switch method {
+	case "read":
+		var req struct {
+			Path  string `json:"path"`
+			Line  int    `json:"line"`
+			Limit int    `json:"limit"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, fmt.Errorf("host.read 的参数不是合法 JSON: %w", err)
+		}
+		out, err := hostRPCRead(ctx, reg, info.SessionID, req.Path, req.Line, req.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(struct {
+			Value string `json:"value"`
+		}{Value: out})
+	case "write":
+		var req struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, fmt.Errorf("host.write 的参数不是合法 JSON: %w", err)
+		}
+		out, err := hostRPCWrite(ctx, reg, info.SessionID, req.Path, req.Content)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(struct {
+			Value string `json:"value"`
+		}{Value: out})
+	case "caps":
+		out, err := hostRPCCaps(reg)
+		return []byte(out), err
+	case "invoke":
+		var req struct {
+			Method   string          `json:"method"`
+			Params   json.RawMessage `json:"params"`
+			Progress string          `json:"progress"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, fmt.Errorf("host.invoke 的参数不是合法 JSON: %w", err)
+		}
+		// 外层工具调用坐标经 CallInfo 机制字段重建(心跳归因)。
+		hasCall := info.CallAttrs != nil
+		cur := tools.CallInfo{
+			ID: info.CallID, SessionID: info.SessionID,
+			TurnID: info.CallAttrs["turnId"], StepID: info.CallAttrs["stepId"],
+		}
+		out, err := hostRPCInvoke(ctx, reg, toolsReg, cur, hasCall, info.SessionID, req.Method, string(req.Params), req.Progress)
+		return []byte(out), err
+	default:
+		return nil, fmt.Errorf("ada:host 没有方法 %q", method)
+	}
+}
 
 // rpcInvokeHeartbeat 是扩展调用阻塞期间的进度心跳间隔。
 // 测试可以调小它;生产固定 20 秒,小于宿主的 2 分钟空闲超时。

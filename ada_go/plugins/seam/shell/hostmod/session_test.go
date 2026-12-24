@@ -1,4 +1,4 @@
-package bridge
+package hostmod
 
 // shellSession 的语义测试:wait 超时只应报告超时,不应把子进程杀掉。
 
@@ -44,8 +44,8 @@ func (s *blockingSession) Close() error { return nil }
 
 func TestShellSessionWaitTimeoutKeepsProcess(t *testing.T) {
 	sess := newBlockingSession()
-	m := &shellSessionManager{chain: nil, sessions: map[string]shell.Session{"s1": sess}}
-	if _, err := m.handle(context.Background(), "wait", `{"id":"s1","timeoutMs":120}`); err == nil {
+	m := &shellSessionManager{sessions: map[string]shell.Session{"s1": sess}}
+	if _, err := m.handle(context.Background(), nil, "wait", `{"id":"s1","timeoutMs":120}`); err == nil {
 		t.Fatal("wait 超时应返回错误")
 	}
 	if sess.killed.Load() {
@@ -55,10 +55,28 @@ func TestShellSessionWaitTimeoutKeepsProcess(t *testing.T) {
 		t.Fatalf("超时后会话应仍可继续使用: %v", err)
 	}
 	// close 才是终止点。
-	if _, err := m.handle(context.Background(), "close", `{"id":"s1"}`); err != nil {
+	if _, err := m.handle(context.Background(), nil, "close", `{"id":"s1"}`); err != nil {
 		t.Fatalf("close 失败: %v", err)
 	}
 	if !sess.killed.Load() {
 		t.Fatal("close 应终止会话")
+	}
+}
+
+// TestShellInstanceDisposeClosesSessions:实例 Dispose(消费插件卸载)
+// 必须终止全部交互子进程,状态不跨插件残留。
+func TestShellInstanceDisposeClosesSessions(t *testing.T) {
+	sess := newBlockingSession()
+	inst := &shellInstance{sessions: &shellSessionManager{
+		sessions: map[string]shell.Session{"s1": sess},
+	}}
+	if err := inst.Dispose(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !sess.killed.Load() {
+		t.Fatal("Dispose 应终止交互子进程")
+	}
+	if _, err := inst.sessions.get("s1"); err == nil {
+		t.Fatal("Dispose 后会话表应清空")
 	}
 }

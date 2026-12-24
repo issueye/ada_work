@@ -25,7 +25,7 @@ export function run(file: string): string {
 	rt, err := jsrt.New(context.Background(), jsrt.Options{
 		Artifact: art,
 		Host: jsrt.Host{
-			ShellExec: func(_ context.Context, program string, _ []string, _ string, _ string) (string, error) {
+			Exec: func(_ context.Context, program string, _ []string, _ string, _ string) (string, error) {
 				calls = append(calls, program)
 				return `{"stdout":"ok","stderr":"","exitCode":0}`, nil
 			},
@@ -53,6 +53,6 @@ export function run(file: string): string {
 		t.Fatalf("未授权命令应被拒绝: %v", got)
 	}
 	if len(calls) != 1 || calls[0] != "git" {
-		t.Fatalf("未授权命令不应调用 Host.ShellExec: %v", calls)
+		t.Fatalf("未授权命令不应调用 Host.Exec: %v", calls)
 	}
 }

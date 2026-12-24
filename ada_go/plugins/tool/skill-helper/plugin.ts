@@ -383,15 +383,17 @@ function withinSkill(s: Skill, file: unknown): string {
 
 // touchSkill 记录一次真实使用(宿主据此判断「过期」)。只有机器人私有技能
 // 归宿主管;工作区/项目组/插件技能不在这个扩展的范围内。桌面没有 seam-host
-// 时 __adaHost.rpc 不存在,静默跳过,不影响 skill_show。
+// 时 ada:host 不可用(dispatch 报错),静默跳过,不影响 skill_show。
+// 这里不静态 import "ada:host":没有 host 服务的 preset 里该模块不会注册,
+// 静态导入会让插件装配失败。
 function touchSkill(skill: Skill): void {
   if (!skill.id.startsWith("bot/")) return
   try {
     const host = (globalThis as any).__adaHost
-    const rpc = host && host.rpc
-    if (!rpc || typeof rpc.invoke !== "function") return
-    const p = rpc.invoke("skill.touch", JSON.stringify({ id: skill.id }))
-    if (p && typeof p.catch === "function") p.catch(() => {})
+    if (!host || typeof host.dispatch !== "function") return
+    host.dispatch("host", "invoke", JSON.stringify({
+      method: "skill.touch", params: { id: skill.id }, progress: "",
+    }))
   } catch (_err) {
     // 使用记录是增强能力,失败不影响读取本身。
   }

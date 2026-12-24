@@ -1,4 +1,4 @@
-package bridge
+package hostmod
 
 // ada:host.invoke 的内部测试:会话绑定、参数校验与阻塞期心跳。
 // 这里直接调用 hostRPCInvoke,避免为了心跳去等 20 秒。

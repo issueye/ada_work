@@ -93,9 +93,10 @@ func newHost(opts Options) (*localHost, *closeOnce) {
 
 // host 返回交给 jsrt 的能力集合。nil 字段表示「本宿主不启用该能力」。
 //
-// Shell / ShellExec / FS* / HTTPDo / DNSLookup / NetDial / TLSDial / Secrets
-// 全部留 nil:文件走 node:fs(由 Permissions.FS 决定),网络走 node:* 的直连实现,
-// 子进程要 --allow-run 由 CLI 单独注入(见 cmd/mmnode)。
+// Dispatch / Exec / HTTPDo / DNSLookup / NetDial / TLSDial 全部留 nil
+// (网络由下面 nodehost.Bind 接上):文件走 node:fs(由 Permissions.FS
+// 决定),网络走 node:* 的直连实现;ada:* 宿主模块与子进程出口在
+// mmnode 改用 pluginhost 时再接(第四批)。
 func (h *localHost) host() jsrt.Host {
 	hst := jsrt.Host{
 		Provide:           h.provide,

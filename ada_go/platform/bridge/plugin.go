@@ -26,11 +26,8 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
-	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
-	"github.com/issueye/ada_go_v2/plugins/seam/shell"
-	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_jsrt/jsrt"
@@ -389,6 +386,14 @@ func (s *callStack) pop() {
 	s.mu.Unlock()
 }
 
+// sessionIDFrom 取 ctx 上的会话(waterfall 等没有工具调用的场景)。
+func sessionIDFrom(ctx context.Context) string {
+	if sess, ok := session.FromContext(ctx); ok && sess != nil {
+		return sess.ID()
+	}
+	return ""
+}
+
 func (s *callStack) current() (tools.CallInfo, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -464,35 +469,12 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	if v, ok := ctx.TryService("tools"); ok {
 		toolsReg, _ = v.(*tools.Registry)
 	}
-	// subagent 是可选能力:没有它时 ada:subagent 不注册(依赖它的插件按缺失处理)。
-	var subagents *subagent.Registry
-	if v, ok := ctx.TryService(subagent.ServiceName); ok {
-		subagents, _ = v.(*subagent.Registry)
-	}
 	// session 是投影注册的目标:TS 插件的 session.projection 会注册进 ProjectionRegistry。
 	var sessions *session.Registry
 	if v, ok := ctx.TryService("session"); ok {
 		sessions, _ = v.(*session.Registry)
 	}
-	// host 是可选能力:没有控制连接时 ada:host(历史模块名)不注册。
-	var rpcReg *seamhost.Registry
-	if v, ok := ctx.TryService(seamhost.ServiceName); ok {
-		rpcReg, _ = v.(*seamhost.Registry)
-	}
-	var shellChain *shell.Chain
-	if v, ok := ctx.TryService("shell"); ok {
-		shellChain, _ = v.(*shell.Chain)
-	}
-	// 后台命令:job 状态挂在插件实例上,卸载时取消在跑的任务。
-	jobs := newJobManager(shellChain, ctx.Log().With("plugin", p.opts.Name))
-	// 交互式 shell 会话(ada:shell.open):随插件卸载终止全部子进程。
-	shellSessions := newShellSessionManager(shellChain)
 	applyOK := false
-	defer func() {
-		if !applyOK {
-			shellSessions.closeAll()
-		}
-	}()
 	// 插件私有 KV:进程内,随 fiber 卸载丢弃;持久化需要 storage seam。
 	store := newPluginStore()
 	// 宿主模块反转注册:ada:* 模块由贡献者自带 shim 与实现并静态
@@ -514,123 +496,6 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 		}
 	}()
 	modules := map[string]*moejs.Module{}
-	// ada:shell 始终可导入:没有 shell 服务时调用返回明确错误;run 保留旧契约,
-	// exec 返回结构化结果,open 返回交互式会话(写/读/关闭)。
-	shellMod, cerr := moejs.Compile("ada:shell", `const host = globalThis.__adaHost;
-export function run(program, args, dir) { return host.shell(program, args, dir); }
-export function exec(program, args, dir, options) {
-  return JSON.parse(host.shellExec(program, args, dir, JSON.stringify(options || {})));
-}
-export function platform() { return globalThis.__adaOS; }
-export function open(program, args, options) {
-  var opts = options || {};
-  var env = {};
-  if (opts.env && typeof opts.env === "object") {
-    for (var k in opts.env) {
-      if (Object.prototype.hasOwnProperty.call(opts.env, k)) env[k] = String(opts.env[k]);
-    }
-  }
-  var spec = {
-    program: String(program === undefined || program === null ? "" : program),
-    args: Array.isArray(args) ? args.map(String) : [],
-    dir: opts.dir ? String(opts.dir) : "",
-    env: env,
-    timeoutMs: Number(opts.timeoutMs) || 0,
-    noIdleTimeout: !!opts.noIdleTimeout,
-  };
-  return host.shellSession("open", JSON.stringify(spec)).then(function (raw) {
-    var id = JSON.parse(raw).id;
-    return {
-      id: id,
-      write: function (data) {
-        return host.shellSession("write", JSON.stringify({ id: id, data: String(data === undefined || data === null ? "" : data) })).then(function (out) {
-          return JSON.parse(out).written;
-        });
-      },
-      read: function (options) {
-        var ro = options || {};
-        return host.shellSession("read", JSON.stringify({
-          id: id, maxBytes: Number(ro.maxBytes) || 0, timeoutMs: Number(ro.timeoutMs) || 0,
-        })).then(function (out) {
-          var r = JSON.parse(out);
-          return { data: Buffer.from(r.data || "", "base64"), eof: !!r.eof };
-        });
-      },
-      stderr: function () {
-        return host.shellSession("stderr", JSON.stringify({ id: id })).then(function (out) {
-          return JSON.parse(out).text || "";
-        });
-      },
-      kill: function () { return host.shellSession("kill", JSON.stringify({ id: id })).then(function () {}); },
-      close: function () { return host.shellSession("close", JSON.stringify({ id: id })).then(function () {}); },
-      wait: function (options) {
-        var wo = options || {};
-        return host.shellSession("wait", JSON.stringify({ id: id, timeoutMs: Number(wo.timeoutMs) || 0 })).then(function (out) {
-          return JSON.parse(out);
-        });
-      },
-    };
-  });
-}
-`)
-	if cerr != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-	}
-	modules["ada:shell"] = shellMod
-	// ada:tools:枚举可见工具与按名调用(内层仍走 scope/guard/approval/超时)。
-	if toolsReg != nil {
-		toolsMod, cerr := moejs.Compile("ada:tools", `const host = globalThis.__adaHost;
-export function list() { return JSON.parse(host.tools.list()); }
-export function invoke(name, args, options) {
-  const payload = JSON.stringify(args === undefined ? {} : args);
-  const timeoutMs = Number(options && options.timeoutMs) || 0;
-  return JSON.parse(host.tools.invoke(String(name), payload, timeoutMs));
-}
-`)
-		if cerr != nil {
-			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-		}
-		modules["ada:tools"] = toolsMod
-	}
-	// ada:subagent:一次委派(档案与任务由脚本给,父会话与范围由宿主补全)。
-	if subagents != nil {
-		subMod, cerr := moejs.Compile("ada:subagent", `const host = globalThis.__adaHost;
-export function run(spec) { return JSON.parse(host.subagent.run(JSON.stringify(spec === undefined ? {} : spec))); }
-`)
-		if cerr != nil {
-			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-		}
-		modules["ada:subagent"] = subMod
-	}
-	// ada:host:宿主反向能力(读文件/写文件/扩展调用)。模块名沿用 ada:host,
-	// 背后服务是 seam/host(ADR 0026)。terminal/run 已删除。
-	if rpcReg != nil {
-		rpcMod, cerr := moejs.Compile("ada:host", `const host = globalThis.__adaHost;
-export function read(path, line, limit) { return host.rpc.read(String(path), Number(line) || 0, Number(limit) || 0); }
-export function write(path, content) { return host.rpc.write(String(path), String(content)); }
-export function caps() { return JSON.parse(host.rpc.caps()); }
-export function invoke(method, params, options) { return JSON.parse(host.rpc.invoke(String(method), JSON.stringify(params === undefined ? {} : params), options && options.progress ? String(options.progress) : "")); }
-`)
-		if cerr != nil {
-			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-		}
-		modules["ada:host"] = rpcMod
-	}
-	// ada:jobs:后台命令(经 shell seam),按会话隔离。
-	if shellChain != nil {
-		jobsMod, cerr := moejs.Compile("ada:jobs", `const host = globalThis.__adaHost;
-export function run(spec) { return JSON.parse(host.jobs.run(JSON.stringify(spec === undefined ? {} : spec))); }
-export function get(id) { return JSON.parse(host.jobs.get(String(id))); }
-export function list(includeDone) { return JSON.parse(host.jobs.list(includeDone === true)); }
-export function wait(id, timeoutMs) { return JSON.parse(host.jobs.wait(String(id), Number(timeoutMs) || 0)); }
-export function cancel(id) { return JSON.parse(host.jobs.cancel(String(id))); }
-export function takeCompleted() { return JSON.parse(host.jobs.takeCompleted()); }
-`)
-		if cerr != nil {
-			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-		}
-		modules["ada:jobs"] = jobsMod
-	}
 	// ada:store 是 ctx.store 的模块形式:插件私有、进程内 KV;重启不保留。
 	storeMod, cerr := moejs.Compile("ada:store", `const host = globalThis.__adaHost;
 export function get(key) { return host.store.get(String(key)); }
@@ -673,6 +538,25 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			}
 			return sessionIDFrom(jctx)
 		}
+		// dispatch 是全部 ada:* 宿主模块的统一分发口:贡献者自带 shim
+		// 与实现并注册进 host.modules,bridge 只填机制归因(插件/会话/
+		// 主体/外层调用坐标)并把调用交给会话,白名单门禁在会话内执行,
+		// 直调 dispatch 也不能绕过。同步与异步共用同一闭包。
+		dispatch := func(dctx context.Context, namespace, method, payload string) (string, error) {
+			info := pluginhost.CallInfo{
+				PluginID: p.opts.Name, SessionID: slotSession(dctx), Principal: ctx.Principal(),
+				Applying: stage.applying(),
+			}
+			if call, ok := slotCalls.current(); ok {
+				info.CallID = call.ID
+				info.CallAttrs = map[string]string{
+					"turnId": call.TurnID, "stepId": call.StepID, "origin": call.Origin,
+					"toolName": call.Name,
+				}
+			}
+			out, err := hostSession.Dispatch(dctx, info, namespace, method, []byte(payload))
+			return string(out), err
+		}
 		rt, err := jsrt.New(actx, jsrt.Options{
 			Artifact:    p.opts.Artifact,
 			Limits:      jsrt.Limits{CPUBudget: p.opts.cpuBudget()},
@@ -695,135 +579,31 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 				WaterfallWithOptions: stage.waterfallWithOptions,
 				// 网络能力直连标准库(ADR 0011/0012):约束只针对文件与写入,仓库已无 net seam/policy。
 				// 实现已下沉 `ada_jsrt/nodehost`(ADR 0028):bridge 只做装配,mmnode 用同一份。
-				HTTPDo:    nodehost.HTTPDo,
-				DNSLookup: nodehost.DNSLookup,
-				NetDial:   nodehost.NetDial,
-				TLSDial:   nodehost.TLSDial,
-				// 工具枚举与按名调用:ada:tools 的宿主实现。
-				ToolsList: func(tctx context.Context) (string, error) {
-					return hostToolsList(toolsReg, tctx)
-				},
-				ToolsInvoke: func(tctx context.Context, name, argsJSON string, timeoutMs int64) (string, error) {
-					call, ok := slotCalls.current()
-					return hostToolsInvoke(toolsReg, tctx, call, ok, name, argsJSON, timeoutMs)
-				},
-				// 宿主模块分发:ada:* 经注册表会话调用贡献者,
-				// 白名单门禁在会话内执行,直调 dispatch 也不能绕过。
-				Dispatch: func(dctx context.Context, namespace, method, payload string) (string, error) {
-					out, err := hostSession.Dispatch(dctx, pluginhost.CallInfo{
-						PluginID: p.opts.Name, SessionID: slotSession(dctx), Principal: ctx.Principal(),
-						Applying: stage.applying(),
-					}, namespace, method, []byte(payload))
-					return string(out), err
-				},
-				// 子代理委派:父会话/工具范围/实时进度由宿主补全。
-				SubagentRun: func(sctx context.Context, specJSON string) (string, error) {
-					call, ok := slotCalls.current()
-					return hostSubagentRun(sctx, specJSON, subagents, toolsReg, call, ok)
-				},
-				// 后台命令:经同一个 shell 链执行,按会话隔离。
-				JobsRun: func(jctx context.Context, specJSON string) (string, error) {
-					return jobs.run(jctx, specJSON, slotSession(jctx))
-				},
-				JobsGet: func(jctx context.Context, id string) (string, error) {
-					return jobs.get(id, slotSession(jctx))
-				},
-				JobsList: func(jctx context.Context, includeDone bool) (string, error) {
-					return jobs.list(includeDone, slotSession(jctx))
-				},
-				JobsWait: func(jctx context.Context, id string, timeoutMs int64) (string, error) {
-					return jobs.wait(jctx, id, slotSession(jctx), timeoutMs)
-				},
-				JobsCancel: func(jctx context.Context, id string) (string, error) {
-					return jobs.cancel(id, slotSession(jctx))
-				},
-				JobsTakeCompleted: func(jctx context.Context) (string, error) {
-					return jobs.takeCompleted(slotSession(jctx))
-				},
-				// 宿主反向能力:会话取自当前工具调用;waterfall/事件里取 ctx 上的会话。
-				RPCRead: func(actx context.Context, path string, line, limit int) (string, error) {
-					return hostRPCRead(actx, rpcReg, slotSession(actx), path, line, limit)
-				},
-				RPCWrite: func(actx context.Context, path, content string) (string, error) {
-					return hostRPCWrite(actx, rpcReg, slotSession(actx), path, content)
-				},
-				RPCCaps: func(_ context.Context) (string, error) {
-					return hostRPCCaps(rpcReg)
-				},
-				RPCInvoke: func(actx context.Context, method, paramsJSON, progress string) (string, error) {
-					call, ok := slotCalls.current()
-					return hostRPCInvoke(actx, rpcReg, toolsReg, call, ok, slotSession(actx), method, paramsJSON, progress)
-				},
-				Shell: func(sctx context.Context, program string, args []string, dir string) (string, error) {
-					if shellChain == nil {
-						return "", fmt.Errorf("shell 服务不可用")
+				HTTPDo:        nodehost.HTTPDo,
+				DNSLookup:     nodehost.DNSLookup,
+				NetDial:       nodehost.NetDial,
+				TLSDial:       nodehost.TLSDial,
+				Dispatch:      dispatch,
+				DispatchAsync: dispatch,
+				// node:child_process 的宿主出口:经 dispatch 落到 shell
+				// 贡献者的 exec,同一条策略链;白名单未授权 shell 时
+				// gateHost 把它置 nil,child_process 按不可用报错。
+				Exec: func(ectx context.Context, program string, args []string, dir string, options string) (string, error) {
+					opts := json.RawMessage(strings.TrimSpace(options))
+					if len(opts) == 0 {
+						opts = json.RawMessage("{}")
 					}
-					sh, err := shellChain.Get()
+					payload, err := json.Marshal(struct {
+						Program string          `json:"program"`
+						Args    []string        `json:"args"`
+						Dir     string          `json:"dir"`
+						Options json.RawMessage `json:"options"`
+					}{Program: program, Args: args, Dir: dir, Options: opts})
 					if err != nil {
-						return "", err
+						return "", fmt.Errorf("shell.exec 的 options 非法: %w", err)
 					}
-					res, err := sh.Run(sctx, shell.Command{Program: program, Args: args, Dir: shell.Path(dir), Timeout: 30 * time.Second})
-					if err != nil {
-						return "", err
-					}
-					text := strings.TrimSpace(string(res.Stdout))
-					if stderr := strings.TrimSpace(string(res.Stderr)); stderr != "" {
-						if text != "" {
-							text += "\\n"
-						}
-						text += stderr
-					}
-					if res.ExitCode != 0 {
-						return "", fmt.Errorf("命令退出码 %d: %s", res.ExitCode, text)
-					}
-					return text, nil
+					return dispatch(ectx, "shell", "exec", string(payload))
 				},
-				ShellExec: func(sctx context.Context, program string, args []string, dir string, options string) (string, error) {
-					if shellChain == nil {
-						return "", fmt.Errorf("shell 服务不可用")
-					}
-					var opts struct {
-						TimeoutMs int64 `json:"timeoutMs"`
-					}
-					if strings.TrimSpace(options) != "" {
-						if err := json.Unmarshal([]byte(options), &opts); err != nil {
-							return "", fmt.Errorf("shell.exec 的 options 非法: %w", err)
-						}
-					}
-					sh, err := shellChain.Get()
-					if err != nil {
-						return "", err
-					}
-					res, err := sh.Run(sctx, shell.Command{
-						Program: program, Args: args, Dir: shell.Path(dir),
-						Timeout: time.Duration(opts.TimeoutMs) * time.Millisecond,
-					})
-					if err != nil {
-						return "", err
-					}
-					// 跨 JSON 边界前再收一刀:shell-local 可能返回 4 MiB,
-					// 但 AGENTS §5.6 不允许把大对象塞进 JSON。
-					stdout, stderr := res.Stdout, res.Stderr
-					truncated := res.Truncated
-					half := maxShellExecBytes / 2
-					if len(stdout) > half {
-						stdout, truncated = stdout[:half], true
-					}
-					if len(stderr) > half {
-						stderr, truncated = stderr[:half], true
-					}
-					payload, err := json.Marshal(shellExecResult{
-						Stdout: string(stdout), Stderr: string(stderr),
-						ExitCode: res.ExitCode, Truncated: truncated,
-						DurationMs: res.Duration.Milliseconds(),
-						Enforced:   res.Facts.Enforced, Backend: res.Facts.Backend, Mode: string(res.Facts.Mode),
-					})
-					if err != nil {
-						return "", err
-					}
-					return string(payload), nil
-				},
-				ShellSession: shellSessions.handle,
 				// ctx.store / ada:store:插件私有、进程内 KV。
 				StoreGet:    store.get,
 				StoreSet:    store.set,
@@ -1204,8 +984,6 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 		if tasks != nil {
 			tasks.close()
 		}
-		// 后台命令随插件卸载取消(与任务队列同寿命)。
-		jobs.close()
 		// 工具先注销,再跑 JS 清理,最后关闭运行时。
 		var errs []error
 		for i := len(toolDisposers) - 1; i >= 0; i-- {
@@ -1217,9 +995,8 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 		for _, ex := range extraRegs {
 			errs = append(errs, runEffects(p.opts.Name, ex.effects, dctx)...)
 		}
-		// 交互式子进程随插件卸载终止(包括还在运行的工具调用持有的会话)。
-		shellSessions.closeAll()
-		// 宿主模块实例随消费插件卸载释放。
+		// 宿主模块实例随消费插件卸载释放(交互子进程终止、后台
+		// job 取消、prompt section 撤销都在贡献者 Dispose 里)。
 		if cerr := hostSession.Close(dctx); cerr != nil {
 			errs = append(errs, cerr)
 		}
@@ -1306,24 +1083,6 @@ func (p *Plugin) emitTo(stage *stager, event string, payload any) error {
 	}
 	ctx.EmitContext(context.Background(), event, payload)
 	return nil
-}
-
-// maxShellExecBytes 是单次 shell.exec 跨 JSON 边界的输出上限(stdout+stderr)。
-const maxShellExecBytes = 256 << 10
-
-// shellExecResult 是 ada:shell.exec 的结构化返回值。
-//
-// 字段名与 shell-helper 的 Details 保持接近;Mode/Backend 为空时表示
-// 当前 shell 实现没有从 sandbox 回填 Facts(已知边界)。
-type shellExecResult struct {
-	Stdout     string `json:"stdout"`
-	Stderr     string `json:"stderr"`
-	ExitCode   int    `json:"exitCode"`
-	Truncated  bool   `json:"truncated"`
-	DurationMs int64  `json:"durationMs"`
-	Enforced   bool   `json:"enforced"`
-	Backend    string `json:"backend,omitempty"`
-	Mode       string `json:"mode,omitempty"`
 }
 
 // toolResultFromJS 识别脚本工具返回的结构化结果:

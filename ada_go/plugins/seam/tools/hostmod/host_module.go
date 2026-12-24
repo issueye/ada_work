@@ -1,9 +1,12 @@
-package bridge
-
-// ada:tools 的宿主实现:枚举可见工具与按名调用。
+// Package hostmod 是 ada:tools 的贡献者:shim 与方法实现随 seam/tools
+// 一起维护,bridge 不再认识 tools 命名空间。住 seam 的子包是为了守住
+// 「seam 包只放类型/错误/事件名」(AGENTS §5.1)。
 //
 // 内层调用走同一个 tools.Registry.Invoke:scope、guard、审批、超时与 caps
-// 全部照常执行;宿主只补全会话/轮次/步骤与 Origin,便于审计与审批归因。
+// 全部照常执行;会话/轮次/步骤归因经 pluginhost.CallInfo 的机制字段
+// (SessionID/CallID/CallAttrs)补全,便于审计与审批归因。
+// 实例无状态:注册表在调用时经 CallInfo.Services 查。
+package hostmod
 
 import (
 	"context"
@@ -15,7 +18,82 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+	"github.com/issueye/ada_jsrt/pluginhost"
 )
+
+// HostModule 返回 ada:tools 的宿主模块贡献。tools 服务缺席时模块
+// 不进模块表(静态 import 失败),与迁移前一致。
+func HostModule() pluginhost.HostModule {
+	return pluginhost.Module{
+		NS: "tools",
+		ShimJS: `const host = globalThis.__adaHost;
+export function list() { return JSON.parse(host.dispatch("tools", "list", "{}")); }
+export function invoke(name, args, options) {
+  const payload = args === undefined ? {} : args;
+  const timeoutMs = Number(options && options.timeoutMs) || 0;
+  return JSON.parse(host.dispatch("tools", "invoke", JSON.stringify({ name: String(name), args: payload, timeoutMs: timeoutMs })));
+}
+`,
+		AvailableWhen: func(lookup pluginhost.ServiceLookup) bool {
+			v, ok := lookup("tools")
+			if !ok {
+				return false
+			}
+			_, ok = v.(*tools.Registry)
+			return ok
+		},
+		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
+			return pluginhost.CallFunc(call), nil
+		},
+	}
+}
+
+// registry 在调用时取 tools 注册表:注册静态、装配动态。
+func registry(info pluginhost.CallInfo) *tools.Registry {
+	if info.Services != nil {
+		if v, ok := info.Services("tools"); ok {
+			if reg, ok := v.(*tools.Registry); ok {
+				return reg
+			}
+		}
+	}
+	return nil
+}
+
+// outerCall 从 CallInfo 的机制字段重建外层工具调用坐标;
+// CallAttrs 非 nil 表示 dispatch 发生在一次工具调用之内。
+func outerCall(info pluginhost.CallInfo) (tools.CallInfo, bool) {
+	if info.CallAttrs == nil {
+		return tools.CallInfo{}, false
+	}
+	return tools.CallInfo{
+		ID: info.CallID, Name: info.CallAttrs["toolName"], SessionID: info.SessionID,
+		TurnID: info.CallAttrs["turnId"], StepID: info.CallAttrs["stepId"],
+		Origin: info.CallAttrs["origin"],
+	}, true
+}
+
+func call(ctx context.Context, info pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {
+	switch method {
+	case "list":
+		out, err := hostToolsList(registry(info), ctx)
+		return []byte(out), err
+	case "invoke":
+		var req struct {
+			Name      string          `json:"name"`
+			Args      json.RawMessage `json:"args"`
+			TimeoutMs int64           `json:"timeoutMs"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, fmt.Errorf("tools.invoke 的参数不是合法 JSON: %w", err)
+		}
+		cur, hasCur := outerCall(info)
+		out, err := hostToolsInvoke(registry(info), ctx, cur, hasCur, req.Name, string(req.Args), req.TimeoutMs)
+		return []byte(out), err
+	default:
+		return nil, fmt.Errorf("ada:tools 没有方法 %q", method)
+	}
+}
 
 // maxNestedToolTimeout 是 ada:tools.invoke 的附加超时上限(由脚本传入)。
 const maxNestedToolTimeout = 10 * time.Minute
