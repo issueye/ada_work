@@ -651,11 +651,11 @@ func (a *app) finalReport(m *chatMessage) {
 	ui.Show(func() bool { return m.done.Get() }, func() {
 		blk := finalTextBlock(m)
 		if blk != nil {
-			kit.MarkdownStream(blk.text, m.done, kit.MarkdownOptions{PreserveLineBreaks: true})
+			markdownBody(blk.text, m.done)
 			return
 		}
 		if strings.TrimSpace(m.text.Get()) != "" {
-			kit.MarkdownStream(m.text, m.done, kit.MarkdownOptions{PreserveLineBreaks: true})
+			markdownBody(m.text, m.done)
 		}
 	})
 }
@@ -675,7 +675,7 @@ func (a *app) blocksBlock(m *chatMessage, skip *chatBlock) {
 					a.reasoningBlock(m, b)
 				case "text":
 					ui.Show(func() bool { return strings.TrimSpace(b.text.Get()) != "" }, func() {
-						kit.MarkdownStream(b.text, m.done, kit.MarkdownOptions{PreserveLineBreaks: true})
+						markdownBody(b.text, m.done)
 					})
 				case "tool":
 					if b.tool != nil {
