@@ -11,7 +11,7 @@
 | [ada_plugin](ada_plugin) | `github.com/issueye/ada_plugin` | UI 插件契约：`ui` 段、`ui.manifest.json` 摘要、签名信封；被 `ada_go`/`ada_t`/`ada_chat` 共用 |
 | [ada_t](ada_t) | `github.com/issueye/ada_t` | 运行时模板/脚本编译与原生控件 UI |
 | `ada_chat` | `ada_chat` | 桌面聊天客户端，依赖 `ada_t` 与 `ada_plugin`（通过 `ada_t`） |
-| [ada_mobile](ada_mobile) | `ada_mobile` | 用 MyGo + MyGoui（UIArc）写的原生手机客户端：支持局域网直连 `ada rpc -listen` 与中继 `ada relay` 两种模式，提供机器人与项目组抽屉、会话搜索、富助手消息（思考/工具/图片/计划/用量）、权限与提问、能力页、自动重连，见 [ada_mobile/README.md](ada_mobile/README.md) 与 [功能需求报告](ada_mobile/docs/feature-research.md) |
+| [ada_mobile](ada_mobile) | `ada_mobile` | 用 MyGo + MyGoui（UIArc）写的原生手机客户端：支持局域网直连 `ada rpc -listen` 与中继 `ada relay` 两种模式，提供机器人与项目组抽屉、会话搜索、富助手消息（思考/工具/图片/计划/用量）、权限与提问、能力页、自动重连，见 [ada_mobile/README.md](ada_mobile/README.md) |
 | `dist/` | — | 发布打包产物，不入库 |
 
 ## 架构与现状
@@ -23,14 +23,8 @@
 `ada_jsrt` 是 TS 插件执行层，`ada_t` 把 TSX 编译为 mygo 原生控件，
 `ada_plugin` 是三方共用的 UI 插件契约。
 
-完成度：稳定基线 `0.3.0`，移动端 `0.4.x`；M1–M4 完成，M4.5/M5 部分完成，
-剩余 OS 级沙箱强制与真实桌面窗口（ADR 0001，复议 2027-01-15）。
-已知边界：网络模块不经 seam/caps（ADR 0011/0012 主动放弃）、sandbox 只判定
-不强制、子代理 P0 只读不可嵌套。
-
-风险：体量大且单人维护，文档与代码同步压力大；mygo 版本分裂
-（ada_chat v0.10.0 / ada_mobile beta.14）；本地 `replace` 依赖使模块未独立发布；
-无 GitHub Release 与签名分发。
+完成度与已知边界以 [docs/feature-inventory.md](docs/feature-inventory.md) 为单一出处，
+变更以 [CHANGELOG.md](CHANGELOG.md) 为准；本文不复述状态。
 
 文档入口见 [docs/README.md](docs/README.md)（文档地图）；
 功能全貌见 [docs/feature-inventory.md](docs/feature-inventory.md)（功能清单）。

@@ -16,45 +16,11 @@
 
 ## 1. 现在是什么样
 
-一条铁律：**机器人的一切都在它的工作区里**。`ADA_WORKSPACE` 既是 agent 进程的 cwd，
-也是 `ada:fs` 的虚拟根 `/workspace`，而所有 `.ada/` 数据都按这个根定位。
+已实现，现状见 §3 目标模型与 §11 实施记录。
 
-| 数据 | 现在落在哪 | 谁读写 |
-|---|---|---|
-| 私有技能 | `<ws>/.ada/bot-skills/<botID>/` | 宿主注入 `ADA_SKILL_BOT`；`skill-helper` 按绝对路径读 |
-| 工作区/项目技能 | `<ws>/.ada/skills/`、兼容 `<ws>/skills/` | 同上（`${WORKSPACE_PATH}`） |
-| 全局技能 | `<配置目录>/ada_chat/.ada/skills/` | 同上（`ADA_SKILL_GLOBAL`） |
-| 个人长期记忆 | `<ws>/.ada/memory.json` | `memory-helper` 的 `path`；团队里由宿主改成 `/workspace/.ada/team/memory/private-<id>.json` |
-| MCP 配置 | `<ws>/.ada/mcp.json` | `mcp-client` 的 `file`；`ADA_RPC_MCP_FILE` 可覆盖 |
-| 任务清单 | `/workspace/.ada/tasks.json`（**硬编码**） | `task-helper` |
-| 定时任务 | `/workspace/.ada/schedules.json`（**硬编码**） | `schedule-helper` |
-| 项目自有插件 | `<ws>/.ada/plugins/` | `ADA_RPC_PLUGIN_DIRS` |
-| 团队记忆 | `<teamWs>/.ada/team/memory.json`、`MEMORY.md` | 宿主单写者 |
-| 团队成员个人记忆 | `<teamWs>/.ada/team/memory/private-<id>.json` | 每个 bot 一个文件 |
-| 团队任务产物 / 副本 | `<teamWs>/.ada/team/tasks/<id>/`、`.../copies/task-<id>/` | 宿主 |
-| 会话历史（桌面） | `<配置目录>/ada_chat/state.json` | 宿主 |
-| 会话历史（agent） | preset 里 `session-jsonl.dir`，发布包是包内 `workspace/.ada/sessions` | agent |
-| 机器人资料 / 环境变量 | `<配置目录>/ada_chat/state.json` | 宿主 |
+## 2. 问题
 
-团队为了绕开「多进程共写同一个 `.ada`」已经打了三个补丁：个人记忆按 bot 分文件、
-成员进程固定停用 `task-helper`/`schedule-helper`（`ADA_RPC_DISABLE_PLUGINS`）、
-任务副本里物化一份 `.ada/memory.json` 再读回合并（`team_copy.go`）。
-这些都是「数据长在别人的目录里」的后果，不是设计。
-
-## 2. 问题（每条都能复现）
-
-1. **换项目就丢家当**。把机器人的工作区改成另一个目录，它的技能、记忆、MCP、任务清单
-   一个都跟不过去——它们按 cwd 定位，而 cwd 变了。用户看不到任何提示，只看到「记忆没了」。
-2. **同一个目录里的多个机器人互相踩**。两个非团队机器人指向同一个目录时，共用
-   `.ada/memory.json`、`tasks.json`、`schedules.json`、`mcp.json`、`.ada/plugins`；
-   只有技能按 id 分了家。这是数据丢失，不是省钱。
-3. **删项目 = 删记忆**。用户清理一个工程目录（`rm -rf`、重新 clone），`.ada/` 一起没了，
-   机器人失忆。宿主要求用户「别删你项目里的隐藏目录」说不通。
-4. **备份/迁移要拼图**。搬家一台机器，得同时搬「项目目录里的 `.ada`」和「配置目录里的
-   `state.json`」，`.adabot` 导出是为了绕这个坑打的补丁——它的默认导入落点
-   `<配置目录>/ada_chat/bots/<名字>` 其实已经在暗示「工作区兼作家目录」。
-5. **权限面被撑大**。为了让插件读到工作区里的 `.ada`，`ada:fs` 的虚拟根就是工作区，
-   等于把「模型能读写的项目目录」和「宿主的私有数据」放在同一层路径下。
+立项问题已解决，原文靠 git。
 
 ## 3. 目标模型
 
@@ -187,44 +153,13 @@
 
 任务进程直接读写宿主统一记忆（`memory.Store`，有写锁）；副本里不再物化记忆、
 也不再读回合并。`team_copy.go` 里原来那段物化/合并逻辑已删除。
-## 7. 分阶段落地（每阶段都能独立发布）
+## 7. 分阶段落地
 
-| 阶段 | 内容 | 验收 |
-|---|---|---|
-| P0 | 引入 `BotHome`/`TeamHome` 路径函数 + `Prefs.HomeRoot`；只加不迁（两处并存） | 单元测试：路径推导、自定义根、中文/空格路径 |
-| P1 | 技能 + 记忆搬到 home；`ADA_SKILL_BOT`/`ADA_RPC_MEMORY_FILE` 注入绝对值；fs 白名单 | 端到端：换项目目录后技能/记忆仍在；`skill_scope` 测试改家目录 |
-| P2 | MCP / 任务清单 / 定时任务搬 home（新增两条 env + 插件绝对路径支持）；解除团队停用 | 并发测试：两个成员各写自己的 tasks/schedules 不串 |
-| P3 | 迁移工具 + `.adabot` v2 + 团队任务副本/产物进组家目录 | 迁移幂等/回滚测试；v1 包仍可导入 |
-| P4 | UI：设置页「数据目录」、机器人页显示「家目录」、共用户目录提示 | 截图 + 交互测试 |
-
-P1 之前是纯增量：不注入新变量时行为与今天完全一致，可随时回退。
+已落地，记录见 §11。
 
 ## 8. 影响面（文件级）
 
-**ada_chat**
-
-| 文件 | 改什么 |
-|---|---|
-| `internal/app/skill_scope.go` | 三个落点改家目录；`BotSkillRoot/Dir` 换成 `BotHome`/`TeamHome` |
-| `internal/app/paths.go` | 新增 `HomeRoot`、`BotHome(id)`、`TeamHome(id)`（与 `statePath` 同级） |
-| `internal/app/app.go` | `Prefs.HomeRoot` |
-| `internal/app/team_memory.go` / `team_copy.go` / `team_task.go` | 团队目录改 `TeamHome`；副本与产物进组家目录；物化/读回逻辑按 §6.3 简化 |
-| `internal/app/bot_bundle.go` | v2 包 = 家目录 |
-| `internal/app/state.go` | 迁移触发点 + `.ada-migrated.json` |
-| `internal/bot/supervisor.go` | `baseEnv` 注入家目录与绝对路径；团队那两条停用去掉 |
-| `internal/plugins/{task,mcp,schedule}.go` | 宿主自己的面板也读同一份 `.ada/*`：改读家目录（现在按 `bot.Workspace` 拼路径） |
-| `internal/app/schedules.go` | 定时任务文件路径从「工作区」改「家目录」 |
-
-**ada_go**
-
-| 文件 | 改什么 |
-|---|---|
-| `plugins/tool/task-helper/plugin.ts` | `FILE` 读 `ADA_RPC_TASKS_FILE`（缺省不变） |
-| `plugins/tool/schedule-helper/plugin.ts` | 同上 `ADA_RPC_SCHEDULES_FILE` |
-| `plugins/tool/memory-helper/plugin.ts` | 允许绝对路径（已有 `path` 配置，确认 fs 能读） |
-| `plugins/provider/fs-local` | `readRoots`/`writeRoots` 增家目录（已有机制，只加配置） |
-| `platform/host/cli/cli.go` | `envOverrides` 增加 tasks/schedules；技能 scope 改家目录（P3 才加 `${TEAM_PATH}`） |
-| 文档 | `docs/seam-fs.md` 补「绝对路径」约定；技能占位符文档补 `${TEAM_PATH}`、废弃 `${WORKSPACE_BOT_PATH}` |
+已落地，以代码为准。
 
 ## 9. 决策记录
 

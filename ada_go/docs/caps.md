@@ -60,19 +60,7 @@ pluginhost 注册表都落在词表内。
 
 ## 3. 信任等级
 
-| 能力 | 最低信任 |
-|---|---|
-| `fs.read` | third-party |
-| `fs.write` / `ui` / `config` / `secrets` / `rpc.listen` | verified |
-| `rpc.call` | third-party |
-| `exec` / `process` | official |
-
-`builtin` > `official` > `verified` > `third-party`;`AllowedByTrust` 做等级比较。
-设计口径是信任来自**安装来源**(签名/仓库),不来自清单自述;当前实现已把
-**磁盘上的 TS 插件**一律降为 `third-party`(`plugin.LoadDir` 的 `ApplySourceTrust`);
-安装根目录则由 `install.LoadDir` 按 `index.json` 的 trust 回填 verified/official,
-再交给 `builtins.ApplyAutoGrants` 灌进 Broker。程序内直接构造的 `Manifest`
-仍可自述 trust(测试/宿主内部用,不经过磁盘加载)。
+最低信任与词表对照的权威表在生成物 [../sdk/ts/reference.generated.md](../sdk/ts/reference.generated.md)（源自 platform/caps 词表，门禁防漂移）；通配语义与 Broker 行为见 §2/§4。
 
 ## 4. Broker
 
@@ -109,23 +97,7 @@ broker.Authorize(ctx, "plugin-a", "fs.write", "/workspace/a") // → *DeniedErro
 
 ## 6. 测试矩阵
 
-| 场景 | 用例 |
-|---|---|
-| fs 授权放行/未授权/无身份拒绝 | `capsgate.TestFSAuthorization` |
-| shell exec 授权 | `capsgate.TestShellAuthorization` |
-| 内核集成:`ctx.Context()` 携带身份,background 绕过被拒 | `capsgate.TestKernelIntegration` |
-| caps 服务优先于 config grants | `capsgate.TestServiceBrokerPreferred` |
-| caps-static 提供 Broker | `capsstatic.TestProvidesBroker` |
-| 清单 caps/trust 灌入 Broker、trust 不足拒绝 | `assemble.TestGrantManifests` |
-| 能力名合法/非法集合 | `caps.TestParse` |
-| 通配匹配(主机/名字/命名空间不放宽) | `caps.TestGrantsWildcard` |
-| 授权 fail-closed、拒绝错误码、审计、撤销 | `caps.TestBrokerAuthorize` |
-| 信任等级矩阵 | `caps.TestTrust` |
-| 拒绝 reason/URL target 脱敏 | `caps.TestDenyAuditReasonAndRedaction` |
-| caps 拒绝落 JSONL | `auditlog.TestCapsDeny` |
-| 并发授权(-race) | `caps.TestConcurrent` |
-| 拒绝信息可读 | `caps.TestDeniedMessage` |
-| 清单 caps/trust 校验 | `plugin.TestCapsAndTrust` |
+用例在代码中。
 
 ## 7. 下一步
 
@@ -147,8 +119,4 @@ go run ./cmd/ada caps <目录> -json                # 结构化输出(ok/error/p
 
 ## 9. 验证命令
 
-```powershell
-go test -race -count=1 ./caps ./plugin
-go test -race -count=1 ./...
-pwsh scripts/guard.ps1
-```
+门禁命令见 AGENTS §5.2。

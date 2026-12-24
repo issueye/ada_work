@@ -241,52 +241,7 @@ app.UnloadPlugin("hello")                                                 // 视
 
 ## 控件词表(native 标签)
 
-> 完整的组件作者参考(指令/表达式/setup 契约/常见模式)见 [docs/cheatsheet.md](docs/cheatsheet.md)。
-
-| 标签 | 关键属性 | 事件 |
-|---|---|---|
-| Column / Row | fill / fill-x / fill-y / center / gap / gap-x / gap-y / padding(1/2/4 值) / width / height / min-width / max-width / grow / basis / align / justify / background / hover-background / cursor / opacity / z-index / animate / animate-ease / animate-delay / radius / border / border-color / clip / shadow / shadow-y / shadow-color / shadow2 / shadow2-y / shadow2-color | click(仅绑定了 click 的容器参与命中,不吞子级点击) |
-| Scroll | fill / grow(填满剩余空间)/ max-height(内容不足时按内容高度) | — |
-| Text | text(内容)/ font-size / font-weight / bold / italic / underline / color / hover-color / align(行内对齐)/ width / height / min-width / max-width / grow / basis / padding / single-line / max-lines / line-height / animate | — |
-| Icon | name(Lucide 名)/ size / font-size / color / hover-color / animate | — |
-| Button / PrimaryButton | label(子文本)/ width / height / grow | click |
-| TextInput | a-model 文本 / placeholder / grow | input、submit(回车) |
-| NumberInput | a-model 数值 / min / max / step / grow | input |
-| Slider | a-model 数值 / min / max / grow | input(拖动) |
-| Stepper | a-model 数值 / min / max / step / grow | input |
-| Segmented | a-model = 选中项文本 / options="小,中,大" / fill-x / grow | change |
-| Tabs | a-model = 选中项文本 / options="页1,页2" / fill-x / grow | change(配合 a-if 切换内容面板) |
-| Split | a-model = 第一面板宽度(DIP,可拖拽双向)/ vertical 上下分栏 | input |
-| Switch / Checkbox | a-model 布尔 / label | change |
-| AlertDialog | a-model 开关(双向)/ title / message / buttons="取消,确定" | action({index,label})、dismiss |
-| Modal | a-model 开关(双向)/ width;子节点就是弹窗内容(标题/表单自己画);width/height 支持 `"70%"` 这种百分比 | change({value}) |
-| Progress | value / width / grow | — |
-| Table | a-model = 选中行下标 / a-bind:rows = 行对象数组 / columns="标题1,标题2" / fields="字段1,字段2" / follow-end 贴底 | change({value}) |
-| Rating | a-model = 星数(int)/ max | change({value}) |
-| Spacer / Divider | Spacer: width / height;Divider: color / height | — |
-
-约定:大写自定义组件名不能与内置控件重名(重名会被当成内置控件);表单控件的值
-经后端双向同步(用户编辑实时回传,JS 更新实时下发)。所有布局属性
-(fill/grow/padding…)对输入与选择类控件同样生效,`Text` 的 `align` 映射为行内文本对齐。
-颜色值支持 `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa` 与有限命名色,非法 `#hex` 在编译期报
-`EUISTYLE`/`EUITEMPLATE`(动态 `a-bind` 由重放层兜底)。
-
-动画用 `animate`(毫秒)、`animate-ease`(`out`/`in`/`in-out`/`linear`)与 `animate-delay`;
-`opacity`、`width`/`height`、`background`/`hover-background`、`border-color`、`color`/`hover-color`
-会在值变化时平滑过渡(由 mygo `AnimateTo`/`AnimateColor` 驱动;系统降低动效时颜色仍过渡)。
-出现/消失用 `transition`(毫秒)+ `enter`/`exit`(默认淡入淡出 + 上移 4 DIP,
-可用 `enter-y`/`exit-y`/`enter-opacity`/`exit-opacity`/`enter-scale`/`exit-scale` 调整);
-它还能顺带过渡尺寸、背景、边框与阴影。
-
-更复杂的动效:
-
-- **独立变换**:`x`/`y`(位移)、`scale`/`scale-x`/`scale-y`、`rotate`、`blur`;带 `animate` 时平滑变化。
-- **关键帧/循环**:`keyframes="0%:0;50%:1;100%:0"` + `keyframes-property` / `keyframes-duration` /
-  `keyframes-repeat="forever"` / `keyframes-alternate` / `keyframes-run` / `keyframes-ease`。
-- **时间线**:`timeline="opacity:0>1@0-200;x:-20>0@50-300"`(`from>to@start-end`,ms),
-  配合 `timeline-repeat` / `timeline-alternate` / `timeline-run` / `timeline-ease` / `timeline-delay`。
-- **列表 stagger**:父容器 `stagger="30"` 给有 `transition` 的子项按顺序加进入/退出延迟,
-  `stagger-from="end"` 反向;也可用 `transition-delay` / `exit-delay` 单独覆盖。
+唯一正本：[docs/cheatsheet.md](docs/cheatsheet.md)「控件速查」。
 
 ## 调试面板(Inspector)
 
@@ -430,49 +385,7 @@ ctx.on('tick', (p) => { state.ticks = p.n })  // 订阅广播;实例卸载自动
 
 ## 3. `.tsx` 组件契约（路线 A）
 
-一个 `.tsx` 文件就是普通 TypeScript TSX 源码，但采用四个固定顶层导出作为外观契约；其余代码是 setup。
-
-| 导出 | 必需 | 说明 |
-|---|---|---|
-| `export const template = (<…/>)` | **是** | 静态 JSX 外观（单根元素，允许外层括号与前置 JS 块注释）；由 tsxc 降级为 RenderPlan，不进 esbuild 运行时 |
-| `export default { name, setup(props, ctx) → bindings }` | 否 | setup 脚本；`name` 缺省用文件名；可带 `components: { Sub }`。纯外观组件可省略 |
-| `export const style`（模板字符串或普通字符串） | 否 | 只允许 `.class { 属性: 值 }`；属性白名单；按组件隔离 |
-| `export const i18n = { … }` | 否 | `locale → key → 文案` 的 JSON 对象子集；`$t(key, ...args)` 用 `{0}` 占位 |
-
-**JSX 外观只是语法糖**：组件名需与引用它的 JSX 标签一致（`name` 或文件名，大写）；普通 JSX 文本/插值 `{expr}`
-静态降级为文本槽，普通静态属性继续走控件属性白名单，普通表达式属性 `gap={expr}` 等价于 `a-bind:gap`（组件上
-等价于 `a-prop:gap`）。只允许一个根元素，不支持 `<>…</>` 片段、spread `{...props}`、hooks、render 函数、
-条件 JSX 语法（请用 `a-if`）、`.map()` 生成子节点（请用 `a-for`）或任意组件标签。目录内所有 `.tsx` 都是组件；
-普通工具模块请用 `.ts`/`.js`。完整规则与错误面见 [docs/tsx.md](docs/tsx.md)。
-
-**指令**:(`§4.2` 的 native 子集)
-
-| 写法 | 含义 |
-|---|------|
-| `{expr}` | 文本插值 / 子表达式（受限 AST 解释求值，不 eval） |
-| `a-if={cond}` / `a-else-if={cond}` / `a-else` | 条件链（必须相邻兄弟；归一为单 if 节点） |
-| `a-for="item, i in list"` + `a-key={expr}` | 列表；缺 a-key 告警。`a-for` 是字符串迷你语法，不写花括号 |
-| `a-on:click={inc}` / `a-on:click={pick(item)}` | 事件；裸名动作收 `$event` 作为第一参 |
-| `a-model={state.query}` | 双向绑定（TextInput 文本 / NumberInput 数值 / Switch/Checkbox 布尔等） |
-| `a-bind:gap={state.gap}` 或 `gap={state.gap}` | 动态属性 |
-| `a-class:active={state.on}` | 动态 class（配合样式令牌） |
-| `a-prop:label={state.label}` 或 `label={expr}`（组件） | 子组件动态 props；静态属性直传 |
-
-显式 `a-*` 指令值写成 `{表达式}` 或同义字符串（`a-if="state.x"`）均可；`{/* 注释 */}` 是 JSX 注释，
-不产生节点。`<Text>{'&amp;'}</Text>` 的字符串字面量保持源码语义，静态文本里的 HTML 实体编译期解码。
-
-**表达式**(ui/expr):字面量、路径/下标、一元 `!`/`-`、算术、比较(`==` 即严格相等)、`&&`/`||`/`??`、
-三元、数组、括号、作用域内函数调用与 `$t`。拒绝赋值、`new`、`this`、`await`、链式调用。
-根表达式是 ref/computed 时自动解包一层。
-
-**控件词表**(native 标签,26 个)与属性白名单见 `internal/templatec/templatec.go` 的 `nativeTags`:
-布局 Column/Row/Scroll/Split;文本 Text/Markdown;媒体 Icon/Image;按钮 Button/PrimaryButton;
-输入 TextInput/NumberInput/Slider/Stepper;选择 Segmented/Tabs/Table/Rating/Switch/Checkbox;
-反馈 AlertDialog/Progress;浮层 Popover/Modal;占位 Spacer/Divider。
-可双向绑定的控件另受 `modelTags` 约束。新增控件 = 白名单 + `modelKind`(若可绑定)+ mygoui 重放分支 + 重放测试。
-
-**诊断码**(附录 A 子集):`EUISTRUCT`(组件结构/缺少 template/根约束)、`EUITEMPLATE`(JSX/指令/标签/属性)、`EUIEXPR`(表达式)、
-`EUISTYLE`(样式)、`EUISECURITY`(on*/a-html)、`EUIIMPORT`(裸包名/越界导入,Link 时)、`EUIARTIFACT`(产物摘要)。
+契约正本：[docs/tsx.md](docs/tsx.md)。
 
 ## 4. 线程模型(moejs 硬约束)
 

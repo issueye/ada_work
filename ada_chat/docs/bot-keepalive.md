@@ -24,38 +24,7 @@
 
 ## 2. 现状（以代码为准）
 
-### 2.1 启动只发生在按需路径
-
-| 触发 | 路径 | 行为 |
-|---|---|---|
-| 用户点机器人 / 新建会话 | `App.OpenBotChat` → `StartBot`（[app.go](../internal/app/app.go#L1036)） | 起进程 |
-| 用户发消息 | `sendToBot` → `StartBot`；`Supervisor.send` 也补一次启动（[supervisor.go](../internal/bot/supervisor.go#L1032)） | 起进程 |
-| 定时任务到点 | `fireSchedule` → `StartBot`（[schedules.go](../internal/app/schedules.go#L445)） | 起进程 |
-| 跨机器人消息 | `SendBotMessage` → `sendText` → `sendToBot` | 起进程 |
-| 应用重启 | `normalizeRestored` 把机器人恢复成 `BotStopped`（[state.go](../internal/app/state.go#L98)） | **不自动启动** |
-
-启动后进程一直保留（没有空闲回收），但**没有任何自动重启**：
-
-- 子进程退出 → `wait` → `lost`（[supervisor.go](../internal/bot/supervisor.go#L981)、[#L993](../internal/bot/supervisor.go#L993)）→ 实例从 `instances` 摘掉，成员机器人被置为 `BotError`，原因写进 `Bot.Err`。
-- RPC 握手失败 → `failed`（[#L1007](../internal/bot/supervisor.go#L1007)），同样只是置错。
-- 下一次用户操作/发消息/定时任务才会重新 `Start`（懒启动）。
-
-### 2.2 已有的恢复能力
-
-- **会话重建**：`rpcSessionFor`（[#L761](../internal/bot/supervisor.go#L761)）在新进程里重新 `session/new`，宿主用 `TakeHistoryPrompt` 把已有对话作为 preamble 发过去，模型侧上下文能接上。
-- **共享实例**：`InstanceKey` 相同的机器人共用一个进程；`Start` 会把同键的成员一起挂上（[#L251](../internal/bot/supervisor.go#L251)）。
-- **按轮兜底**：无进展 10 分钟（`app.TurnIdleTimeout`，可在常规设置里改，1–60 分钟）、单轮总时长 60 分钟，挂死的**一轮**会在超时后失败。
-
-### 2.3 现存缺口
-
-| # | 缺口 | 后果 |
-|---|---|---|
-| G1 | 没有自动重启 | 进程崩一次，机器人就一直是「启动失败」，直到用户再点它 |
-| G2 | 没有退避/熔断 | （修 G1 时必须一起做，否则配置错误会变成进程风暴） |
-| G3 | 没有空闲期健康检查 | 进程活但挂死时，只有下一轮对话会踩到；每次都要等 idle 阈值（默认 10 分钟）才失败 |
-| G4 | 崩溃不会立即收尾 | `lost` 只置 `BotError`；流式消息靠 prompt 调用失败或 30 分钟 maxCtx 才结束，审批请求最长挂 30 秒 |
-| G5 | 没有「用户主动停止」语义 | 只有删除机器人和关窗；保活无法区分「用户不想让它跑」与「它挂了」 |
-| G6 | 重启不可观察 | UI 只有「启动失败」+ 一行错误，用户不知道是否还会重试 |
+P0 已实现；现状见 §5–§11，未做项 P1 探活/P2 ping 见功能清单。
 
 ## 3. 概念模型
 
@@ -248,31 +217,11 @@ LastExit string    // 最近一次退出原因（与 Err 区分：Err 是给用�
 
 ## 12. 测试计划
 
-1. **keeper 单元测试**（纯内存，可注入时钟）：
-   - 退避序列 1s/5s/15s/60s/60s 与抖动范围；
-   - 10 分钟 5 次上限、熔断、`Retries = -1` 展示；
-   - 成功运行 60s 清零；
-   - `Stop(id)` / 删除成员后不再重启；
-   - 键变化时丢弃旧目标；
-   - `gen` 取消后旧定时器不执行（single-flight）。
-2. **崩溃收尾测试**：构造实例 + 在途 turn + 审批 channel，调 `lost`，断言消息 `Streaming=false`、`BotTurnFailed` 只写一次、审批从 `App.Approvals` 消失、`Caps` 清空。
-3. **健康检查测试**：假 RPC 客户端（仓库已有 `net.Pipe` 夹具）：
-   - 正常响应不重启；
-   - 连续 2 次超时触发 `lost`；
-   - `MethodNotFound` 关闭 L2，后续不再探活。
-4. **进程级集成测试**：用测试二进制作为假 agent（`os.Executable()` + 环境变量开关，`TestMain` 里识别后直接 `os.Exit(1)`），验证：真实 `cmd.Wait` → 自动重启 → 第二次启动成功 → 机器人回到 Running；以及 5 次崩溃后熔断。
-5. **回归**：`go test -race ./internal/bot ./internal/app ./internal/ui`；确保 `TestRPCBot*`、`TestDeleteBot*`、`TestStopDetachesMembers` 全绿。
-6. **手工验证**：在任务管理器杀掉 `ada.exe`，观察侧栏状态 → 重启 → 自动恢复；确认日志与 tooltip 一致。
+用例在代码中。
 
 ## 13. 分阶段实施
 
-| 阶段 | 内容 | 改动 | 验收 |
-|---|---|---|---|
-| **P0** | 崩溃收尾 + 自动重启 + 退避/熔断 + 停止入口 + 展示字段 | `supervisor.go`、`keeper.go`、`app.go`、`bots.go`、`view.go` | ✅ 已实现:杀掉 agent 进程自动回来;连续失败熔断;界面不再卡「生成中」 |
-| **P1** | L2 空闲探活（`session/list`）+ 兼容降级 + `Instances()` 扩展 | `supervisor.go` | 假 agent 挂死 → 30s 内被重启；不支持 `session/list` 的 agent 自动降级 |
-| **P2** | `ping` 扩展（ada_go + `seam/control`）+ 重启后 plan 恢复策略 | `ada_go/plugins/seam/control`、`provider/control-rpc`、`supervisor.go` | 探活不再依赖 `session.list`；plan 在重启后可续 |
-
-P0 是「保活」的语义闭环，P1 补挂死检测，P2 是可选的协议级优化。
+P0 已落地；剩余见功能清单。
 
 ## 14. 待确认的决策
 
@@ -284,12 +233,7 @@ P0 是「保活」的语义闭环，P1 补挂死检测，P2 是可选的协议�
 
 ## 15. 备选方案与取舍
 
-| 方案 | 优点 | 缺点 | 结论 |
-|---|---|---|---|
-| A. 应用内 keeper（本方案） | 与 UI/会话/审批同生命周期；无外部依赖；可测 | 宿主崩溃时一起停（但宿主本来就是产品进程） | ✅ 采用 |
-| B. OS 守护（systemd/launchd/服务） | 宿主崩溃也能重启 agent | 分发复杂、跨平台三套、权限与日志难统一 | ❌ |
-| C. 只靠懒启动（现状） | 零改动 | 机器人长时间不可用；挂死无人知 | ❌ |
-| D. 外部 watchdog 进程监视宿主 | 宿主崩溃可重启 | 需要第二个进程与 IPC；桌面产品体验差 | ❌ |
+已否决方案压为结论：不做独立旁路时钟，见 §16。
 
 ## 16. 旁路时钟 vs 定时任务（新增评审结论）
 

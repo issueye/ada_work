@@ -18,13 +18,7 @@
 
 ## 1. M1 的范围(与不做)
 
-做:Context 派生、Fiber 六态、Service 表、Effect 栈、五种事件分发、Config、Schema、App/Inspect、Go 插件演示、生命周期测试。
-
-不做:`plugins/seam/*`、`provider/*`、`policy/*`、`compile`、`jsrt`、`assemble`、`flow`、`sched`、`platform/host/*`;不引入任何第三方依赖。
-
-**并发模型(M1 明确假设)**:生命周期操作(挂载/卸载/重载/派发)在**单一控制协程**调用,与设计 §3.2 的 kernel goroutine 一致;`-race` 只需覆盖「注册表读取 vs 控制协程写入」这一层。跨协程调用在 M2 接入执行层时统一加锁。
-
-**监听器的并发例外**:每次调用监听器都会起一个 goroutine(为了能对单个监听器计时与取消),内核只保证「分发调用返回时已决定是否继续」,不保证超时监听器已经停止——见 §3.7 与 §6 边界。
+M1 为历史阶段；仍有效的并发假设见 §3，现行冻结面见 [kernel-contract.md](kernel-contract.md)。
 
 ## 2. 类型与签名
 
@@ -146,58 +140,8 @@ type EffectInfo struct{ Fiber, Plugin, Label string }
 
 ## 5. 验收(M1 DoD)
 
-- 20 个 Go 插件按依赖拓扑激活,挂载顺序任意(`TestTwentyPluginTopology`);
-- 提供者缺失时消费者 `pending`,提供者上线后自动激活;提供者下线后消费者回到 `pending`;
-- Effect 逆序回收、父子级联;卸载错误聚合上报;重载 100 次无重复监听、无残留副作用;
-- 卸载消费者不影响兄弟插件;失败的插件可经 `Reload` 复活;
-- waterfall 超时后下游不执行;监听器在超时时收到 ctx 取消;
-- `Inspect` 能列出 fiber/服务/effect 标签,卸载后立即消失;
-- `go test -race ./...` 全绿;
-- `platform/kernel/` 无 agent 词汇、无 `os/exec|net/http|os.Open`、生产代码 ≤ 3000 行(gofmt、交叉编译同属门禁)。
+M1 已落地，验收证据在代码与 conformance 套件；冻结面现行口径见 [kernel-contract.md](kernel-contract.md)。
 
-## 6. M1 实现状态(2026-11-19)
+## 6. M1 实现状态
 
-已落地:`platform/kernel/`(生产 2396 行,测试 1062 行)+ `platform/kernel/schema` + `cmd/ada-demo` + `scripts/guard.ps1` + `docs/adr/0003-handler-context-and-timeout-gate.md`。
-
-```powershell
-go test -race -count=1 -timeout 120s ./...   # 29 + 7 个用例全绿
-go test -run xxx -bench . -benchmem ./kernel # 性能基线
-go run ./cmd/ada-demo                        # 依赖门控、级联重载演示
-pwsh scripts/guard.ps1                       # 门禁:词汇/依赖/gofmt/build/vet/staticcheck/race/交叉编译/预算
-pwsh scripts/bench.ps1                       # 性能预算:≤20 μs/次、50 插件冷启动 ≤150 ms
-```
-
-本机性能基线(i5-13420H / windows-amd64,`pwsh scripts/bench.ps1`;预算来自 AGENTS §6.3):
-
-| 基准 | 实测 | 预算 | 说明 |
-|---|---|---|---|
-| `BenchmarkServiceResolve` | **36 ns**,0 allocs | 1 µs | 服务解析 + 可见性检查 |
-| `BenchmarkEmitSingleListener` | **1.46 µs**,10 allocs | 20 µs | 广播一个监听器(含计时 goroutine) |
-| `BenchmarkWaterfallThreeLayers` | **4.72 µs**,36 allocs | 20 µs | 三层 waterfall |
-| `BenchmarkMountFiftyPlugins` | **0.37 ms**,1463 allocs | 150 ms | 50 插件冷启动(每次重建 App) |
-
-门禁:`pwsh scripts/bench.ps1` 校验绝对预算;同机回归用 `-WriteBaseline` 生成基线、`-Baseline` 做 ±15% 比对(跨机器基线会把「换了台快机器」误报成回归)。
-
-本轮修复(每条都有回归用例):
-
-| 缺陷 | 回归用例 |
-|---|---|
-| waterfall 超时后下游「幽灵执行」 | `TestWaterfallTimeoutBlocksDownstream` |
-| 监听器无法取消、超时 goroutine 不被回收 | `TestListenerSeesCanceledContext` |
-| 卸载消费者误拆共享依赖的兄弟插件 | `TestDisposeDoesNotTouchSiblings` |
-| 提供者下线未正确通知依赖方 | `TestProviderDisposeStopsConsumer` |
-| `failed` 插件永久无法复活 | `TestFailedFiberCanRecover` |
-| 卸载错误被静默丢弃 | `TestDisposeReportsDisposerFailure` |
-| fiber 注册表只增不减 | `TestDisposedFiberLeavesRegistry` |
-| `Intercept` 合并方向相反 | `TestInterceptNearestWins` |
-| `Stop` 后仍派发事件 | `TestStopSealsEventsAndRegistry` |
-| schema 嵌套关键字/type 静默放行、`$ref` 不解析 | `platform/kernel/schema` 7 个用例 |
-
-已知边界(文档化而非隐藏):
-
-1. 生命周期操作假定在单一控制协程调用(见 §1);跨协程并发留给 M2。
-2. `Failed` 的 fiber 在同一依赖指纹下不会自动重试,重试由 `Reload`/`Update`/依赖变化触发。
-3. 隔离槽没有提供者时不回落到全局槽(有意的严格语义)。
-4. 超时只能「停止等待」:不遵守 ctx 的监听器 goroutine 会继续跑到自己返回为止。waterfall 的下游由超时闸门保证不会被执行,但监听器自身的副作用无法撤销。
-5. `$ref` 只解析文档内引用(`#/...`);外部引用在解析期报错,不存在的目标与成环在 `Apply`/`Validate` 时报错。
-6. 循环依赖目前只表现为参与者全部 `pending`,环路径点名留给 M3 的装配报告;`CodeCycle` 已预留。
+历史状态表已删（数字已过期）；现状见功能清单与 CHANGELOG。仍有效边界：隔离槽不回落、`$ref` 仅文档内，见 §3。

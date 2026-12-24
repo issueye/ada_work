@@ -114,62 +114,11 @@
 
 ## 2. 现状盘点：哪些直接复用
 
-| 需求 | 现有落点 | 状态 |
-|---|---|---|
-| TS→JS | `compile.Transform`（esbuild `api.Transform`，ES2022 ESM，无类型检查） | ✅ 直接用 |
-| 多文件产物 | `compile.Build`（逐文件、入口校验、sha256 摘要）、`Artifact.Resolve`（相对导入、省略扩展名、`/index`） | ✅ 直接用 |
-| 堆栈映射 | `Artifact.SourceMap` + `jsrt.mapStack` | ✅ 打开 `SourceMap` 即可 |
-| JS 世界 | `jsrt.New`（一运行时一 goroutine、Link/Load、`Exports`、`Call/CallWithHost`） | ✅ 直接用 |
-| 常驻循环 | `Options.Mode = LoopResident`（`Start()` + 永久 hold + `Wait`） | ✅ 直接用 |
-| 顶层 await | `Load` 返回 `ErrModulePending` + `__adaReady` 哨兵 | ✅ 已支持 |
-| 退出码 | `ExitPolicy=ExitRequest` + Resident → `process.exit(n)` → `Wait` 返回 `*jsrt.ExitError` | ✅ 直接用 |
-| 定时器 | `eventloop` 安装 Node 形状定时器；Resident 下跨调用存活 | ✅ 直接用 |
-| 文件 | moejs `node:fs` + `fsx.js` 补齐层 + `Permissions.FS`（Root/Mount/Cwd/Allow/Deny/配额） | ✅ 直接用 |
-| Node 模块 | `jsrt/nodemods`（27 个）+ moejs `node` | ✅ 直接用 |
-| Web API | `webapi.Install`（fetch/URL/Streams/AbortController/performance） | ✅ 直接用（P2 补网络出口） |
-| 权限事件 | `Options.OnEvent`（`permission`/`uncaught_exception`/`unhandled_rejection`） | ✅ 直接用 |
-| 异步宿主调用 | `nodenet.go`/`nodefsx.go`/`nodecrypto.go` 的 `loop.NewPromise()` + goroutine + settle 范式 | ✅ 可照抄给 stdin |
-| IPC 帧/语义 | `ada_go/plugins/provider/jsonrpc2`（双向 JSON-RPC 2.0、行上限、id/取消/通知） | ✅ 同形实现（见 D13） |
-
-**`jsrt.Host` 的通用面**（22 个字段；mmnode 按需实现，Ada 桥接 31 个字段留 nil）：
-
-```go
-Provide / Emit / On / OnBackground / Effect / Waterfall / WaterfallPriority
-Shell / ShellExec
-Tool
-FSRead / FSWrite / FSEdit / FSSearch / FSList   // mmnode 不注册 ada:fs，可留 nil
-HTTPDo / DNSLookup / NetDial / TLSDial / NetListen / TLSListen
-Secrets
-```
-
-`StoreGet / StoreSet / StoreDelete / StoreList` 在 README 里归 Ada 组，但语义是通用 KV
-（`ctx.store`），mmnode 也实现，不算 agent 能力。
-
----
+P0–P3 已完成，现状见 README 与功能清单；设计本体见 §4。
 
 ## 3. 缺口与证据
 
-> 缺口全部在「壳」上；`jsrt` 只需一处向后兼容的小改（G2 的 argv 一族），其余都在 `mmnode` 里做。
-
-| # | 缺口 | 证据 | 影响 |
-|---|---|---|---|
-| G1 | 没有 `console` | `runtime.go` load 段注释「裸 Runtime 没有 console(C4)」；`prelude.js` 只补 `queueMicrotask` | 脚本没有 stdout |
-| G2 | `process` 是硬编码的 | `nodemods/src/process.js`：`argv = []`、`execPath = "/ada"`、`cwd()` 恒 `/workspace`、`pid = 0`、`exitCode` 不可写 | 无法传参、无法真实 cwd、无法设退出码 |
-| G3 | 没有 stdin/stdout/stderr | `nodemods/src/tty.js` 注释「不存在可交付给插件的 stdin/stdout 流」；`readline` 需要外部 `input` 流 | 不能读管道、不能流式输出 |
-| G4 | `process.exit` 有双前置条件 | `runtime.go` 1267–1272：非 `ExitRequest` 或非 `Resident` 都报错 | mmnode 必须两者都设（设计上正好要） |
-| G5 | **常驻循环没有空闲退出** | `runtime.go` 1298–1305 取永久 hold；`Wait` 只在 `Close`/退出请求时返回；`eventloop` 的 `Start` 是 "alive while idle" | 「脚本跑完自动退出」只能靠 `main()` 结算或显式 `exit` |
-| G6 | 没有 `Importer` | `load` 建 runtime 只传 `MemoryLimit`/`DisableDynamicCode`；moejs：`Importer == nil` 时 `import()` reject `TypeError` | 动态导入、`import.meta` 不可用 |
-| G7 | 只有「导出函数 + Call」模型 | `Call` 需要导出名；`boot.js` 只导出 `__adaInvoke`/`__adaInvokeFn` | 没有「把模块当程序跑」的入口，需要合成入口 |
-| G8 | 源码收集在 `ada_go` | `platform/loader/loader.go` 的 `CollectSources`；`ada_jsrt` 只有 `Build(map[string]string)` | mmnode 需要自己的磁盘装载与依赖图 |
-| G9 | 网络 provider 在 `ada_go` | `platform/bridge/node_net.go` 实现 `HTTPDo/DNSLookup/NetDial/TLSDial` | 独立 mmnode 要么复制，要么下沉（§4.10） |
-| G10 | shell provider 在 `ada_go` | `bridge/plugin.go` 626–735 的 `Shell`/`ShellExec` 走 seam 链 | `node:child_process` 需要一份本地实现（§4.7） |
-| G11 | 权限默认全拒绝 | `Permissions` 零值 = 全部拒绝 | 本地跑脚本要另一套默认值（§4.8） |
-| G12 | fs 只有虚拟根 | `installNode` 用 `FS.Root + Mount(/workspace) + Cwd` | 脚本看到虚拟路径（设计保留，D4） |
-| G13 | 没有信号 | `process.on('SIGINT')` 未接线；`jsrt` 不注册 signal handler | 只能由 mmnode 捕获 → `Close` |
-| G14 | 没有 watch/缓存 | —— | 开发体验项，P2 |
-| G15 | **没有父子通道** | `shell`/`jobs` 只有整包 stdout/stderr（`bridge` 的 `shellExec` 返回一次性 JSON），无法请求/响应；`jsonrpc2` 住在 `ada_go` 插件里 | 长跑/重状态 TS 只能塞进进程内的同一个 worker（`ts-background.md` §5 已记录排队问题） |
-
----
+缺口已补齐（依赖打包/CPU 限额/流式 IPC），见 CHANGELOG。
 
 ## 4. 设计
 
@@ -1022,55 +971,11 @@ mmnode IPC **仍然是两套语义**（RPC 是 agent 会话协议，mmnode IPC �
 
 ## 6. 分阶段实施
 
-| 阶段 | 内容 | 验收 |
-|---|---|---|
-| **P0 最小闭环** ✅ | `mmnode` 包（New/Run/Options/合成入口/Host 通用面/产物与清单草稿）、`cmd/mmnode run|check|build|version`、`loader.go`、A1（`process.js`）、A2（`Host.Print`）、A6（Resident 回调修复） | ✅ 跑通「console.log + `main(ctx,args)` + `process.exit(3)` + 顶层 await + 相对导入多文件」；`--` 传参；堆栈映射回 `.ts`；`build` 产物 `ParseArtifact` 通过；`go test ./...` 与 `-race` 全绿 |
-| **P1 IPC + 契约收口** | ✅ **IPC 半程已落地**(2026-12-09):`ipc/` 包、`mmnode:ipc`、`mmnode serve`(stdio)、inproc 直连、`Worker`/`Spawn`、握手/取消/关闭/限额;  ⬜ **未做**:ADR 0024 `Shell.Open`(seam + `shell-local` + 4 个 policy + 3 处 fake)。ADR 0025 的「删 `provider/jsonrpc2`、改 import」已由 ADR 0026 S4 提前完成(见 ADR 0025 §7.2) | ✅ 父进程 spawn → 握手 → `Call` handler → handler 回调 `host/*` → 超时/cancel/关闭/退出码全通(stdio 与 inproc 同一组断言);stdout 只走帧(console 一律 stderr);`go test ./...` 与 `-race` 全绿。⬜ 待:父侧接入 `seam/shell` 后 `ada rpc` 的端到端用例 + `guard.ps1` |
-| **P2 能力面** | ✅ `check` 全量(2026-12-09);✅ 缓存(`--cache`);✅ `import()`(A3);✅ 网络 provider 下沉(`nodehost`,ADR 0028);✅ stdin(异步 `Host.StdinRead` + 最小 Readable,serve 模式不提供);✅ `--watch`(ADR 0029:ticker 采样 + 整进程重跑) —— **P2 完成** | ✅ `mmnode check` 报出 CJS/动态代码问题并带行列,有任一问题按 1 退出(CI 不静默放行);未完成的四项仍按原验收 |
-| **P3 收口** | ✅ `--list-tools/--list-services`(2026-12-09);✅ 示例(`examples/mmnode/`);✅ CI job(`.github/workflows/libs.yml` 的三平台 `CGO_ENABLED=0` 交叉编译 + 示例 `check`);✅ **`ada_chat` 进程管理器接 worker**(2026-12-09:`internal/bot/worker.go`) | ✅ 三平台 `CGO_ENABLED=0` 构建(linux/amd64、darwin/arm64、windows/amd64 实测通过);✅ 崩溃退出按退避重启、主动停止不重启、连续失败熔断(`TestWorkerManagerRestartsAfterCrash` / `TestWorkerManagerCallAndStop` / `TestWorkerManagerExhausts`) |
-
-P0 顺手做完的两项（原计划在 P3）：**信号**（`signal.NotifyContext` → ctx 取消 →
-`Close`，退出码 130/143）与 **`--keep-alive`**（`main` 结算后转 `Wait`，由
-`process.exit` 或信号收尾）。它们与 P0 的退出码模型是同一件事，分开做会留下
-「退出码对了但 Ctrl-C 不生效」的中间态。
-
-依赖：P0 → P1 → P2 → P3。P1 原本要求三件事同一个提交（IPC / 合并 / `Shell.Open`），
-实际按「IPC 先走」拆成了两个提交：`Shell` 加方法只会让 `ada_go` 的实现编译失败，
-`ipc` 只服务 `ada_jsrt`，两者之间没有编译依赖，所以中间态是可编译的（ADR 0026 之后
-合并那一半已经不存在）。`Shell.Open` 落地时仍需一次性改完 seam + provider + policy + fake。
-
-P1 的 IPC 不依赖 P2 的网络；P2 的 `nodehost` 下沉可与 `check` 并行。
-P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go` 已有退避/停止/窗口用例可扩）。
-
----
+P0–P3 全部完成，记录见 CHANGELOG。
 
 ## 7. 测试矩阵
 
-| 层 | 用例 |
-|---|---|
-| 装载 | 单文件 / 多文件 / 省略扩展名 / `/index.ts` / 图外文件拒绝 / 裸说明符与 `ada:*` 的报错文案 |
-| 依赖打包 | ✅ ESM/CJS/scoped/子路径依赖构建后脱离 `node_modules` 可运行(`TestDepsBundledPluginArtifactRuns`)/ 未声明·未装·版本不符·相对直达 `node_modules`·URL 拒绝(`TestDepsDeclarationGate`)/ `.node` 直接·传递·相对拒绝(`TestDepsNativeRejected`)/ 裸内置名不要求声明(`TestBareBuiltinStillWorks`)/ 缓存 key 跟随 bundle(`TestDepsCacheKeyFollowsBundle`)/ 清单 digest 与旧产物兼容(`compile.TestArtifactDeps*`、`TestArtifactNoDepsDigestCompat`) |
-| 编译 | 枚举与装饰器(`TsconfigRaw`)/ 语法错误带行列 / sourcemap 映射 / ✅ 缓存命中、损坏回退与 key 随源码变化(`mmnode.TestCache*`) |
-| 程序语义 | `argv`（含 `--`）/ `cwd` / `env` 读写 / `process.exit(0/3)` / `main` 返回数字 / 无导出 / `apply` 兼容模式 / `--keep-alive` |
-| 产物 | `build` 的 Artifact 能被 `ParseArtifact` 读入；`--for-plugin` 的导出面与源码一致（无程序专用名）；顺带生成的 `plugin.json` 不覆盖作者的 `id`/`version`/`inject`，且不含 `inject`/`caps`/`ui`/`digest` |
-| 事件循环 | 顶层 await / 定时器 / 未处理拒绝的退出码 / 取消后的 `broken` 不可复用 |
-| 动态导入 | ✅ Artifact 内求值(`TestDynamicImportFromArtifact`)/ 产物外 reject 且文案可读(`TestDynamicImportMissingRejects`)/ 同一模块只求值一次(`TestDynamicImportEvaluatesOnce`) |
-| stdin | ✅ node:readline 逐行(TestStdinReadline)/ 没有来源时 process.stdin 为 undefined(TestStdinAbsentWithoutReader)/ data+end 直连(TestStdinDataEvent)/ serve 模式没有 stdin(TestServeHasNoStdin) |
-| watch | ✅ 采样等到变更(TestWaitForSourceChangeDetectsEdit)/ ctx 结束返回错误(TestWaitForSourceChangeExitsOnCancel)/ 改文件后真重跑(TestWatchRunRerunsOnChange) |
-| 清单 | ✅ --list-tools/--list-services 列出 apply 注册的名字且不执行 main(TestListOnlyDoesNotRunMain / CLI TestListToolsAndServices) |
-| 插件产物 | ✅ `build` 拒绝 `mmnode:*` 依赖(`TestForPluginRejectsIPCModule`) |
-| 进程管理 | ✅ 桌面管理器接管 worker(`ada_chat/internal/bot`):崩溃按退避重启(`TestWorkerManagerRestartsAfterCrash`)、主动停止不重启(`TestWorkerManagerCallAndStop`)、连续失败熔断(`TestWorkerManagerExhausts`) |
-| 输出 | `run` 下 out/err 分流；`serve` 下全部进 stderr、stdout 只有帧；管道下不串流 |
-| 权限 | `--read-only` → `EROFS`；`--deny` → `EACCES`；`--allow-run` 白名单外拒绝；`--env` 收窄 |
-| 模块 | `node:fs/path/os/events/stream/zlib/crypto` 冒烟；`node:worker_threads` 链接失败；✅ `ada:fs` 在 `check` 报迁移;✅ CJS/动态代码体检;✅ `fetch`/`node:http` 经 `nodehost` 打通(`mmnode.TestFetchThroughNodehost`/`TestNodeHTTPThroughNodehost`),`--deny-net` 仍在调用点拒绝(`TestFetchDeniedByPermission`) |
-| IPC 协议 | ✅ 握手版本不匹配 → `-32004`；未授权 `host/*` → `-32001`（父侧 Router 未注册该方法的 handler）；超时 → `-32002` 且脚本侧 `signal.aborted`；超长行 → `-32006` 且连接继续可用；⬜ 未知 handler → `-32601`（父侧名单先拦成 `-32001`，子侧未知帧路径未单独测）；⬜ `-32003`（父侧主动 `mmnode/cancel` 无公开 API，只有超时路径） |
-| IPC 生命周期 | ✅ stdin EOF / 显式 shutdown 后退出 0（stdio 与 inproc）；✅ ready 之前父侧不派发（`Worker.Call` 过名单）；⬜ 子进程非 0 退出带 stderr 尾部（`ExitError` 已实现但未写用例）；⬜ 父侧 kill 后无僵尸进程 |
-| IPC 一致性 | ✅ 同一脚本 `TestServeInprocCall`（inproc）与 `TestServeStdio`（spawn 子进程）跑同一组断言（handler 名单/调用结果/关闭） |
-| 进程管理 | 崩溃退出（非 0）→ 桌面管理器按退避重启；`shutdown` 后**不**重启；窗口内连续失败触发熔断（扩 `keeper_test.go`） |
-| 模型边界 | `--timeout` 中断死循环 → 124；`--cpu-budget` 截断纯 CPU 死循环 → 125 且长等待不误杀（`jsrt.TestCPUBudget*`/`mmnode.TestCPUBudget*`/`TestServeCPUBudget`/CLI `TestRunCPUBudgetFlag`）；SIGINT → 130；`Close` 后无 goroutine/fd 泄漏（`-race`） |
-| 性能 | 冷启动（编译 + Link + Load）≤ 150 ms；`Call` 开销仍 ≤ 20 µs；IPC 往返（本机 echo）≤ 1 ms |
-
----
+用例在代码中。
 
 ## 8. 已知边界（v1 必须写进 README，不是待办）
 
@@ -1130,82 +1035,8 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 
 ## 10. 附：CLI 草案
 
-```text
-mmnode run <script.ts|dir> [options] [-- args...]
-  --root <dir>              文件根 = FS.Root（默认 .，像 node）
-  --mount <path>            脚本看到的挂载点（默认 /workspace）
-  --cwd <path>              相对路径基准（默认挂载点）
-  --config <json|file>      apply(ctx, config) 的 config
-  --read-only               只读
-  --deny <glob>             额外拒绝（可重复）
-  --allow-watch             允许 fs.watch/watchFile
-  --deny-net | --allow-net <host[:port],...> | --allow-private-ips
-  --allow-run <prog,...>    允许 child_process
-  --allow-host <ns,...>     显式开放 ada:* 命名空间（当前只有 env；默认一个都不给）
-  --env <NAME,...>          收窄 process.env
-  --max-memory 256MiB
-  --startup-timeout 30s     启动墙钟上限
-  --timeout 0               单次调用墙钟上限，0 表示不限
-  --cpu-budget 30s          单次调用 CPU 忙碌预算，0 表示不限（等待不计，超限退出码 125）
-  --keep-alive              main 结算后继续运行，直到 process.exit/信号
-  --watch                   文件变化重跑（P2）
-  --sourcemap=on|off        默认 on
-  --list-tools              只装配并打印注册的工具名(不执行 main/apply)
-  --list-services           只装配并打印注册的服务名(不执行 main/apply)
-  -q | -v                   日志级别
+CLI 现状见 README「只跑 TS 的迷你运行时」与 `mmnode --help`。
 
-mmnode serve <script.ts> [options]           以 IPC 常驻（stdio 帧）
-  --ipc-timeout 30s          单请求默认预算
-  --ipc-max-inflight 8       子侧并发上限
-
-mmnode check <script.ts|dir>  编译 + 规范体检（未声明依赖/.node/require/eval/ada:*/ipc）
-mmnode build <script.ts> -o app.artifact.json [--for-plugin] [--manifest-out plugin.json]
-  --id <plugin-id>           清单草稿的 id（默认取产物目录名）
-  --version <semver>         清单草稿的 version（默认 0.0.1）
-  --sourcemap=off
-mmnode version
-```
-
-示例（程序模式）：
-
-```ts
-// hello.ts
-export async function main(_ctx: unknown, argv: string[]): Promise<number> {
-  console.log("参数:", argv.join(" "));
-  const start = Date.now();
-  await new Promise((r) => setTimeout(r, 10));
-  console.log("耗时(ms):", Date.now() - start);
-  return argv.includes("--fail") ? 2 : 0;
-}
-```
-
-```powershell
-mmnode run hello.ts -- a b        # stdout: 参数: a b；退出码 0
-mmnode run hello.ts -- --fail     # 退出码 2
-mmnode build hello.ts -o hello.artifact.json --for-plugin
-```
-
-示例（IPC 模式）：
-
-```ts
-// worker.ts
-import { readdir } from "node:fs/promises";
-import { handle, request, ready } from "mmnode:ipc";
-
-export async function setup(): Promise<void> {
-  handle("index/build", async ({ root }) => {
-    const files = await readdir(root, { recursive: true }); // 只给 node:fs
-    await request("session/append", {                       // 回调父侧（白名单内）
-      kind: "plugin:index/updated",
-      data: { files: files.length },
-    });
-    return { files: files.length };
-  });
-  ready();
-}
-```
-
-```powershell
 # 父进程（Go）：
 #   w, _ := mmnode.Spawn(ctx, "worker.ts", mmnode.ServeOptions{Router: router, ...})
 #   var out struct{ Files int `json:"files"` }

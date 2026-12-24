@@ -129,19 +129,7 @@ Enter/Space 走同一个 click。`selected` 用 `AccessSelected`（读屏状态�
 
 ## 4. 与旧 `.aui` 的对应关系
 
-| 旧写法 | TSX 写法 |
-|---|---|
-| `<meta>{ "name": "X" }</meta>` | default export 的 `name: 'X'`（或文件名 `X.tsx`）；纯外观组件用文件名 |
-| `<template>…</template>` | `export const template = (…JSX…)` |
-| `<style scoped>.x { … }</style>` | `export const style` 模板字符串，内容为 `.x { … }`（测试夹具可用普通字符串字面量） |
-| `<i18n>{…}</i18n>` | `export const i18n = {…}` |
-| `<script lang="ts">…</script>` | 其余 TypeScript 原样（含 import 与 `export default`） |
-| `{{ expr }}` | `{expr}` |
-| `a-if="expr"` / `a-bind:x="expr"` 等 | `a-if={expr}` / `a-bind:x={expr}`（或控件普通 `x={expr}`） |
-| `<!-- 注释 -->` | 根内 `{/* 注释 */}`；根外括号内 `/* 注释 */` |
-| `import Child from './Child'` | 不变，解析到 `Child.tsx.js`；标签仍为 `<Child>` |
-
-仓库内 `ada_t`、`ada_chat`、`ada_go` 的组件与测试夹具已全部迁移。旧格式文件不再被扫描或编译。
+迁移已完成，对照表靠 git 历史。
 
 ## 5. 范围与后续
 

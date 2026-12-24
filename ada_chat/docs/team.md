@@ -1,40 +1,10 @@
 # 项目组（Team）：leader 调度、任务副本与双记忆
 
-> 状态：**设计稿；P0 已部分落地**（`team_create` / `team_info` / `team_assign` / `team_tasks` /
-> `team_result` / `team_cancel` / `team_memory_*`、任务副本与团队/个人记忆）。基线 `65b912e`。
-> **协议注（2026-12-11）**：旧的协议已按 ADR 0026 删除；文中旧的 `initialize` /
-> `clientCapabilities._meta.ada_chat.extensions` 形状仅为历史设计，现行做法是在 RPC `hello`
-> 的 `extensions` 里声明 `team`，工具经 `ada:host.invoke` → 自研 RPC 访问宿主。
-> **实现注**：下文的 `internal/rpc`、`inject: rpc`、`rpc.Registry`、`rpcNotification`、
-> `session/new` 等命名同样已随旧协议删除；现行对应物是 `internal/rpcclient`、`inject: host`、
-> `seam/host`、`control.Update`、`session.create`。设计决策仍有效，实现细节以
-> [rpc-control-layers.md](../../ada_go/docs/rpc-control-layers.md) 与
-> [tool-team-helper.md](../../ada_go/docs/tool-team-helper.md) 为准。
-> **移除注（2026-12-20）**：`task-helper` 已随 agent 插件、桌面任务卡与发布 allowlist 一并退役；
-> 下文关于团队成员停用 `task-helper` 或 `.ada/tasks.json` 的段落只保留为旧架构的分析记录，
-> 现行任务协作统一使用宿主会话计划与项目组任务域。
-> **实现注（2026-12-13）**：首批优化已落地，逐条见 [team-bot-optimization.md](team-bot-optimization.md)：
-> 任务实例发出的审批/提问按**请求 id** 路由；副本应用时读不出来、不是普通文件、源被删都记冲突；
-> 取消任务、移出成员、删除机器人、删除项目组时停掉任务进程；`bot_send` / 消息总线 / `bot_wake`
-> 不再落到任务会话；项目组变更**等当前这一轮结束再重启**成员进程。
-> `worktree` 隔离**尚未实现**（建组、改组被拒绝；存量 worktree 组派单报错，§4.7.10 只是设计稿）；
-> `bot_add` 的 `team` 参数只有该组 leader 能用。
-> **实现注（2026-12-15）**：新增项目组需求/问题登记簿，leader 先 `team_item_add` 再按
-> `itemId` 用 `team_assign` 派单，团队概览增加「需求」「问题」两页；细节见
-> [team-items.md](team-items.md)。
-> **实现注（2026-12-15）**：团队共享记忆已并入宿主统一记忆 `memory.Store` 的
-> `team:<id>` 作用域，`team_memory_*` / 团队页 / 记忆页共用同一份快照；下面 §4.3、
-> §4.7.5 等关于 team home `memory.json` 的细节是历史设计，旧文件只在升级时导入一次。
-> 现状见 [team-items.md](team-items.md) 最后一节。
-> **实现注（2026-12-15）**：leader 职责收口为「需求/问题分析 → 登记 → 分配 → 监控 →
-> 纠偏 → 验收」；新增 `team_progress`（看运行中任务最新正文/工具/空闲）与
-> `team_steer`（仅 leader 对 running 任务注入 hint/warning 上下文，留在任务会话过程行）。
-> **实现注（2026-12-17）**：同一个机器人可以用**不同的会话并行多个任务**（不再按 bot 串行；
-> shared 仍按写集冲突调度）。`team_assign.branchFromSessionId` 可以从成员的已有会话复制一份
-> 独立分支会话保留已分析的上下文，原会话不动、可重复分支；对话菜单/会话右键也有「创建分支」。
-> 相关文档：[product-analysis.md](product-analysis.md) §3（项目群组方向）、
-> [bot-wake.md](bot-wake.md)（等待唤醒）、[bot-bundle.md](bot-bundle.md)（机器人包）、
-> [tool-bot-helper.md](../../ada_go/docs/tool-bot-helper.md)（跨机器人工具）。
+> 状态以功能清单与 CHANGELOG 为准，本文只保留规范与未决设计。现行协议：自研 RPC
+> `hello.extensions` 声明 `team`，工具经 `ada:host.invoke` 访问宿主（ADR 0026）；
+> 团队共享记忆在宿主统一记忆 `team:<id>` 作用域（见 [team-items.md](team-items.md)）；
+> `worktree` 隔离尚未实现（§4.7.10 为设计稿）。相关：[bot-wake.md](bot-wake.md)、
+> [bot-bundle.md](bot-bundle.md)、[team-bot-optimization.md](team-bot-optimization.md)（backlog）。
 
 ## 0. 结论摘要
 
@@ -85,97 +55,11 @@
 
 ## 2. 概念
 
-```mermaid
-flowchart LR
-  U[用户] -->|对话| L[leader 机器人]
-  L -->|team_assign| T[任务]
-  T --> M1[成员 A]
-  T --> M2[成员 B]
-  M1 --> W[(团队工作区)]
-  M2 --> W
-  L --> W
-  W --- F[文件/AGENTS.md]
-  W --- MEM[.ada/team/memory.json<br/>MEMORY.md]
-  W --- P[.ada/plugins · .ada/mcp.json<br/>skills/]
-```
-
-| 概念 | 定义 |
-|---|---|
-| **Team（项目组）** | 一条持久化记录：名字、共享工作区、leader、成员、共享开关、任务列表。 |
-| **Leader** | 项目组里唯一的“主导”机器人；只有它能调用 `team_assign`。它也是用户默认对话的对象。 |
-| **Member** | 项目组里的执行机器人；有自己的模型、权限、环境变量，但工作目录被团队工作区覆盖。 |
-| **Task（任务）** | 一次指派：标题、说明、执行者、独立会话、状态、结果文件。 |
-| **Shared workspace** | 团队基准工作区；`shared` 模式下所有成员 cwd 与 fs 根，`copy`/`worktree` 下是副本/分支的同步源与合并目标（§4.7.9、§4.7.10）。 |
-| **Team memory** | 宿主维护的团队级记忆库；所有成员可读，写入由宿主串行化。 |
-| **Managed session** | `TeamID != 0` 且 `TaskID != 0` 的任务会话；默认只读，防止用户输入干扰任务。 |
-
-关系约束：
-
-- 一个机器人同一时间最多属于 **一个** 项目组；
-- leader 必须是成员；**空组（0 个成员）没有 leader**，第一个加入的成员自动成为 leader；
-- 一个工作区最多属于一个项目组（避免两个团队抢同一个 `.ada`）；
-- 成员数 0–8（含 leader）；任务并发见 §9.4。
-
----
+项目组/leader/任务/副本概念见 §0 结论摘要与 §4 共享资源模型；用户视角说明见 ada_chat/README「项目组」。
 
 ## 3. 用户旅程
 
-### 3.1 创建项目组
-
-1. 侧栏“项目组”标题右侧 `+`。
-2. 填名字、描述，选 **基准工作区**（默认 = 所选 leader 的当前工作区；也可以选别的目录）。
-3. 选 leader（单选，可**暂不指定**），再勾成员（多选；已在其它项目组的机器人灰掉）。一个机器人都没有也可以直接建组。
-4. 隔离模式在对话框里选：**项目副本**（`copy`，默认）或 **共享工作区**（`shared`），旁边一句话说明各自的含义；“共享插件”默认开，旁边一行风险提示：*团队工作区 `.ada/plugins/` 里的 TS 插件会在成员进程内运行；只加入你信任的目录。*
-5. 创建后：写 `.ada/team/` 元数据、打开团队页；有 leader 时同时建 leader 会话。任务开始时才复制项目副本。
-6. 空的组在团队页里点 **创建组员**：直接新建一个机器人并入组（组员表单不填工作目录，进程固定跑在基准工作区），第一个组员自动成为 leader；已有组员时同一入口继续加人（上限见 §6.3）。
-
-> 默认用 leader 的工作区作为基准，是为了让 leader 不丢上下文。创建对话框必须显示一行：
-> *“成员的任务在项目副本里执行；成员自己工作区里的文件在团队内不可见，退出后恢复。”*
-
-### 3.2 用户和 leader 对话
-
-用户在团队页（或侧栏 leader 会话）输入，消息进 leader 会话。leader 的每一轮都带团队前置说明（§4.5），知道：
-
-- 自己是 leader；
-- 成员名单与各自状态；
-- 共享工作区路径；
-- 共享记忆摘要；
-- “可委派的工作用 `team_assign`，不要自己全做”；leader 的完整职责与禁区由内置
-  `leader-responsibilities` 技能说明。
-
-### 3.3 leader 指派
-
-leader 在一次回答里可以：
-
-- 调一次 `team_assign`：默认立刻返回任务 id，本轮可以先结束；成员完成时宿主把结果作为一条新消息送回 leader 会话，开始下一轮（复用 `bot_wake` 的等待机制）；
-- 调多次 `team_assign`（工具并发执行）：一次发出多个就是并行，结果逐个回来；
-- 传 `wait:true` 原地等到成员完成再继续（等待期间桥会发进度心跳，§9.3）。
-
-> 并行还是串行由 leader 决定：**一次发多个就是并行**（默认 copy 各自副本，安全）；**拿一个结果再发下一个就是串行**。不需要额外的 `parallel` 工具。
-
-### 3.4 用户查看与干预
-
-- 团队页右侧任务板：进行中 / 排队 / 已完成 / 失败；
-- 点任务打开成员的任务会话（P0 只读；“接管”见 P1）；
-- 可以取消任务、复制结果、在文件管理器中打开结果目录；
-- 成员向用户提问（`ask.request`）时，任务卡显示“等待回答”，顶部弹出原有提问表单；
-- 用户点“停止”停的是 leader 当前轮；成员任务默认继续跑，任务板可单独取消。
-
-### 3.5 移出 / 删除
-
-| 动作 | 行为 |
-|---|---|
-| 移出成员 | 要移出的成员手上还有排队/进行中的任务时先确认；确认后取消这些任务、停掉任务进程，再移出。原本在运行的机器人等当前这一轮结束再重启，回到自己的原工作区；本来就停着的不会被顺手拉起。 |
-| 更换 leader | 允许；leader 会话保留，新 leader 收到“你已成为 leader”的前置说明。 |
-| 删除项目组 | 确认后取消进行中任务并停掉任务进程；成员等当前这一轮结束再重启回各自工作区；机器人、会话都保留；**不删除工作区文件**，只删 `.ada/team` 元数据（可选勾选）。 |
-| 删除 leader 机器人 | 不要求先转移：删除时 leader 顺延给还在的第一个成员（角色改为 leader、清空缓存的 leader 会话）；组里一个人都不剩就退回空组（组长 0，组保留）。撤销按原角色放回，撤销的是 leader 就夺回 leader 位。 |
-
-> 项目组的任何变更（建组、改基准工作区、改项目组路径、切「共享插件」开关、加/移成员、删组）都**不当场停进程**：
-> 成员有轮次在跑时只记下“等这一轮结束再换进程”。这一轮结束（正常结束、失败、用户点「停止」、或那条对话
-> 被删掉）后先停旧进程、起新进程，再派排队的任务、发排队的消息。本来就停着的机器人不会被顺手拉起。
-> 机器人自己在这一轮里调 `team_create` 也不会被打断。界面上一次保存连着改几样时，每个成员只换一次进程。
-
----
+操作流程见 ada_chat/README「项目组」；协议与生命周期见 §7–§9。
 
 ## 4. 共享资源模型
 
@@ -346,22 +230,7 @@ flowchart LR
 
 ### 4.6 现有 `Workspace` 调用点审计
 
-改成 `EffectiveWorkspaceFor` 的地方（实现时逐项核对，避免“界面写团队目录、进程跑原目录”）：
-
-| 调用点 | 处理 |
-|---|---|
-| `Supervisor.spawnRPC` / `baseEnv` / `rpcSessionFor` | 改用有效工作区（进程 cwd、`ADA_BOT_WORKSPACE`、`session/new.cwd`） |
-| `app.InstanceKey` / `BotIDsInWorkspace` | 团队成员按 team/bot 强制独占实例（§4.1） |
-| `state.go` 恢复时的工作区存在性检查 | 用有效工作区；成员自己的目录暂时不存在不应把机器人标成错误 |
-| `ui/bots.go`、`ui/chat.go`、`ui/sidebar.go` 的路径显示 | 显示有效工作区，并加“项目组共享”徽标；编辑对话框的工作区字段禁用 |
-| `ui/caps.go` 技能扫描 | 用有效工作区（否则看不到团队 `skills/`） |
-| `plugins/mcp.go` 的 `.ada/mcp.json` | 用有效工作区；团队里只允许宿主/UI 写，成员模型不直接改（§4.7.5） |
-| `plugins/task.go` 的 `.ada/tasks.json` | 团队成员**禁用 `task-helper`**（多进程读改写会丢任务），任务统一进项目组任务板；非团队保持原逻辑 |
-| `app/bot_bundle.go` 导出/导入 | **保持 `b.Workspace`**：机器人包只带自己的原工作区，不导出团队共享内容 |
-| `app/schedules.go` 的定时任务文件 | 团队成员**禁用 `schedule-helper`**（共享 `.ada/schedules.json` 会重复触发）；P1 再做宿主级团队定时任务 |
-| `app/bot_ops.go` 的 `bot/add` | 带 `team` 时只允许该组的 leader 调用（成员名单归 leader 管；普通成员、组外机器人都会被拒绝）；空组没有 leader，第一名成员由用户在界面里创建。不带 `team` 的普通机器人不受影响 |
-
-> `ui/plugins` 里的 `chat-mcp`、`task` 卡片都读宿主快照；快照里增加 `EffectiveWorkspace`（普通会话）与 `TaskWorkspace`（任务会话）字段，比在 UI 里判断团队关系更稳。
+一次性审计已完成，结论已并入 §4.1/§4.7，原文靠 git。
 
 ### 4.7 并发与一致性
 
@@ -1216,107 +1085,7 @@ stateDiagram-v2
 
 ## 10. UI 设计
 
-### 10.1 侧栏
-
-```text
-┌ 机器人                          ⌕  ⤒  + ┐
-│ 项目组                              +    │
-│ ▾ 前端重构组                    ●3  3 人 │
-│     小A                                  │
-│       今天 09:41                         │
-│     小B                                  │
-│ ▸ 数据管道组                       2 人  │
-│                                          │
-│ 未分组                                   │
-│   小C                                    │
-│     今天 11:02                           │
-└──────────────────────────────────────────┘
-```
-
-- 团队行：图标 + 名字 + 人数；右侧 chevron 收起/展开**组员机器人**（与机器人行收起会话同形，不额外占列）。
-  **每次打开时全部收起**——项目组只留组行、组员与机器人会话都先隐藏；页头的「全部收起」
-  按钮可一键把它们收回。展开状态只存在本次运行，下次打开仍是全收起。
-- 组员机器人缩进 20 显示在组下面，它名下的会话再深一级（组 → 组员 → 会话一条竖线对齐）。
-  只列 `Team.Members` 里还在的机器人：删除机器人时**当场**把它从组里摘掉（见 §3.5），
-  侧栏的「N 人」与实际组员行因此始终一致；旧状态里残留的脏成员记录在重启归一化时清掉，
-  侧栏同时跳过它们，不画点不开的空气。
-- 没进项目组的机器人单独一段；**有项目组时**前面加一行「未分组」小标题，避免被误读成上面某个组的组员。
-  没有项目组时这一段就是原来的平铺列表，外观不变。
-- 任务会话也出现在执行成员下面的会话列表里（不再按 `Session.TaskID != 0` 隐藏），
-  默认新开的任务会话标题带「任务 · …」前缀；通过 `reuseSessionId` 复用的原有会话保留
-  原标题；通过 `branchFromSessionId` 创建的会话标题为「<原标题>（分支）」，并记
-  `BranchFromSessionID`。对话菜单和会话右键的「创建分支」也可以手动分支；点开是只读的
-  「托管任务会话」，输入框被只读提示替代。
-  这样既能从任务板按任务找会话，也能从成员名下回看指派过程；机器人互发/唤醒仍跳过
-  任务会话，不会因为列表可见就把普通对话投递进去。
-- **左键点团队行在右侧主区打开团队汇总界面**（不弹窗，与右键「团队概览」同一份：
-  概览 / 共享记忆 / 任务 / 需求 / 问题），不再直接切进 leader 会话。主区页面保留侧栏，
-  可直接切换会话或用页头「返回对话」返回。页头的「打开 leader 会话」按钮以及右键菜单
-  的「打开 leader 会话」仍进入对话；空组也在汇总页里用「创建组员」起步。
-- 团队行右键：团队概览、任务板、创建组员、打开 leader 会话、编辑项目组、导出项目组、删除项目组。
-
-> 侧栏只有一棵树：会话永远不会排在与机器人同级的顶层（除非机器人被删了，见「孤儿会话」兜底）。
-
-### 10.2 团队页
-
-```text
-┌──────────────────────────────────────────────────────────────────┐
-│ 前端重构组   ● 3 人   leader 小A        [共享] [任务板] [设置]   │
-│ 基准工作区 E:\proj\web · 记忆 12 条 · 插件 3 个 · 技能 4 个      │
-├───────────────────────────────────────────┬──────────────────────┤
-│  小A                                      │ 任务                 │
-│  我把登录页拆成两个任务并行做。            │ 进行中 2             │
-│  ┌─────────────────────────────────────┐  │ ▸ 小B 修复登录页 2m  │
-│  │ 指派 → 小B · 修复登录页 · 完成 2m36s │  │ ▸ 小C 补测试     1m  │
-│  └─────────────────────────────────────┘  │ 排队 1               │
-│  ┌─────────────────────────────────────┐  │ 已完成 5             │
-│  │ 指派 → 小C · 补测试 · 进行中 1m12s   │  │ ▸ 小B 接口层 12m     │
-│  └─────────────────────────────────────┘  │                      │
-│                                           │ [查看全部]           │
-│  结论：两处都已修复，测试通过。            │                      │
-├───────────────────────────────────────────┴──────────────────────┤
-│  对 leader 说…                                             [发送] │
-└──────────────────────────────────────────────────────────────────┘
-```
-
-- 顶部团队条常驻；成员头像可点，切到该成员最近的任务会话。
-- 团队汇总占右侧主区，不是弹窗；页头提供「打开 leader 会话」与「返回对话」，进入
-  leader 会话后也可由对话头部的「团队」按钮回到汇总。侧栏的会话/机器人仍可在页面
-  打开时直接点击并切回对话。
-- 右侧任务板可收起（宽度 280，拖拽记忆由 UI 状态保存）。
-- 任务卡状态色：进行中 accent、完成 muted、失败 danger、超时 warning；**有 `Conflicts`/`OutOfScope` 时加橙色“冲突”徽标**，点击进“冲突详情”：基线 / 当前 / 成员结果三栏 + 路径列表，提供“打开差异”“恢复基线（二次确认）”。
-- 排队任务显示原因（成员占用 / 写集等待 #N / 并发上限），不显示成“正在运行”。
-- copy 任务卡显示“副本”与“已应用/冲突”徽标；worktree 任务卡显示分支名与合并状态（待合并/已合并/合并冲突）；“合并/重新应用”按钮在 leader 详情或任务卡菜单里。
-- leader 的最终回答仍在主对话，享受“过程折叠”（已有能力），只展示最终汇报。
-
-### 10.3 对话框
-
-| 对话框 | 要点 |
-|---|---|
-| 创建项目组 | 名字、描述、工作区（文件夹选择器，默认 leader 工作区）、隔离模式（项目副本 / 共享工作区，见下）、leader（可暂不指定）、成员多选、共享插件开关 + 风险提示；没有机器人时可以直接建空组 |
-| 创建组员 | 名字、模型、思考等级、权限、提示词、环境变量、图标；工作目录固定为项目组基准工作区（只显示不可改）。保存时机器人记录、成员身份与进程一次写成；空组的第一个组员成为 leader |
-| 编辑项目组 | 同上；工作区/leader 在任务运行中禁用并说明原因。存量数据里的 worktree 组打开时退回项目副本，并提示“尚未实现，选一种模式保存即可恢复” |
-| 并发设置（仅 shared） | `严格`（默认，写集不相交才并行）/ `宽松`（允许并行，事后标冲突）；变更检测 git/扫描/关闭 |
-| 隔离设置 | `项目副本`（默认）/ `共享工作区`，在创建、编辑对话框里选，旁边一句话说明含义；团队概览显示同样的名字。`git worktree` 尚未实现，不在选项里 |
-| 添加成员 | 只列“不在任何项目组”的机器人；选中的机器人显示“将切换工作区” |
-| 移出成员 | 要移出的成员有排队/进行中的任务时二次确认，写明是谁；取消则回到编辑对话框，草稿保留 |
-| 导出/导入项目组 | `.adateam` 包（资料 + 组技能 + 团队记忆 + 组插件；成员、MCP、任务产物与副本不进包）；导入得到空组 |
-| 删除项目组 | 红色确认；列出运行中任务数；勾选“同时删除 .ada/team 元数据” |
-| 团队记忆 | 列表（固定优先）、搜索、新增、删除、pin；只改宿主文件，不让 agent 直接写 |
-| 个人记忆 | 每个机器人一个文件；成员详情里可查看条数与清理（P1），不暴露给其他成员 |
-| 共享资源 | 工作区路径、插件列表（TS 目录 + MCP server）、技能数；[打开文件夹] [重启成员] |
-
-弹窗之间不在同一帧切换：新建项目组 → 团队页、团队页 → 新建组员表单都先等前一个弹窗
-播完退场动画（`dialogExitDelay`）再打开下一个，避免新弹窗在看感上「闪」出来。
-
-### 10.4 空态与错误
-
-- 没有项目组：侧栏只有“项目组 +”，不占大块空白。
-- 没有成员：团队页显示“还没有组员”，并提供「创建组员」；有了组员才能指派任务。
-- leader 进程未运行：顶部黄色条“leader 未运行，发送消息时自动启动”。
-- 基准工作区不存在（被删/移走）：错误条 + “重新选择工作区”，任务暂停派发。
-
----
+界面现状以 ada_chat 实际界面与 README 为准；设计稿细节已删，权限见 §11。
 
 ## 11. 权限与安全
 
@@ -1360,132 +1129,11 @@ stateDiagram-v2
 
 ## 13. 测试计划
 
-### 13.1 ada_chat app
-
-| 测试 | 覆盖 |
-|---|---|
-| `TestTeamCreateConstraints` | 重名、工作区不存在、嵌套工作区、leader 不在成员里、成员已在别的团队、人数上限 |
-| `TestEffectiveWorkspace` | 团队/非团队、copy 任务/普通会话、worktree 成员/leader 的 cwd 选择 |
-| `TestCopyModeIsolation` | 两个任务副本互不影响；应用后源工作区正确 |
-| `TestCopyApplyConflict` | 任务期间源文件被改 → 冲突、源不被覆盖、副本保留 |
-| `TestCopyWriteSet` | 写集外改动进 `OutOfScope` 且不应用 |
-| `TestCopyLimits` | 文件数/字节超限拒绝并清理 |
-| `TestCopyExcludes` | `.git`/`node_modules` 等不复制，`skills/` 复制 |
-| `TestPersonalMemory` | 每 bot 独立文件；copy 物化/读回按 id/updatedAt 合并；团队记忆不受影响 |
-| `TestTeamTaskDispatch` | 新会话、标题、turn 绑定、queued→running→done、结果落盘 |
-| `TestTeamTaskFailure` | 启动失败、轮次失败、停止、超时、迟到完成、幂等键 |
-| `TestTeamTaskQueueFailureAndCancel` / `TestTeamTasksSameBotParallelInDifferentSessions` | 同机器人不同会话并行、排队上限、全局限流 |
-| `TestWriteSetNormalize` | 绝对路径/`..`/盘符/NUL 拒绝；模式数上限；Windows 大小写 |
-| `TestWriteSetOverlap` | 精确/通配/前缀；无法判定按冲突；保留路径 |
-| `TestStrictScheduling` | 写集不相交并行；冲突排队；未知写集串行；只读任务可并行 |
-| `TestTaskBaseSnapshot` | 基线复制、上限、哈希、非 git 回退 |
-| `TestTaskOutOfScope` | 越界路径进 `OutOfScope`；默认写集/空写集语义 |
-| `TestTaskConflictLoose` | loose 模式重叠写集标 `Conflicts`；无实际写入也保守标记 |
-| `TestTaskLeaseLifecycle` | 会话 ID 租约、结束删除、过期清理、任务状态校验 |
-| `TestTeamMemoryAtomicity` | 并发 add 串行、revision、写失败不改内存、坏文件隔离 |
-| `TestTeamWorkspaceLock` | 获取/心跳/过期接管/只读模式 |
-| `TestWorktreePreflight` | 非 git、脏树、工作区不是仓库根 → 拒绝并给出原因 |
-| `TestWorktreeTaskFlow` | 建 worktree/分支 → 提交 → diff 记录 → 合并 → 主工作区更新 |
-| `TestWorktreeMergeConflict` | 两个任务改同一行 → 第二个合并冲突 → 主工作区无半合并状态 |
-| `TestWorktreeCleanup` | 失败/取消/删除团队后的 worktree 与分支清理 |
-| `TestTeamMemory` | 增删查、pin、500 条上限、并发串行（UI 线程）、MEMORY.md 渲染 |
-| `TestTeamPreamble` | leader/member 文案、8 KiB 截断、记忆摘要、非团队为空 |
-| `TestTeamState` | 保存/恢复、孤儿任务清理、Schema 兼容 |
-
-### 13.2 ada_chat bot / RPC
-
-| 测试 | 覆盖 |
-|---|---|
-| `TestRPCTeamAssign` | 真实反向请求：leader 指派 → 成员完成 → 结果编码 |
-| `TestRPCTeamPermission` | 成员指派被拒、非成员调用被拒、读别人结果被拒 |
-| `TestRPCTeamWaitTimeout` | 超时返回 running，迟到结果仍可读 |
-| `TestRPCTeamMerge`（P1） | 合并成功、脏树拒绝、分支不符拒绝、冲突 abort |
-| `TestTeamAssignHeartbeat` | 等待期间每 20s 发一次 `tool/progress`，不被空闲超时取消 |
-| `TestTeamLeasePolicy`（P1） | fs 装饰器按会话租约拒绝越界写；无租约放行；只读任务拒绝所有写 |
-| `TestTeamEnvOverride` | `ADA_RPC_PLUGIN_DIRS` / `ADA_RPC_DISABLE_PLUGINS` / cwd |
-
-### 13.3 ada_chat UI（MyGo tester）
-
-| 测试 | 覆盖 |
-|---|---|
-| `TestTeamSidebar` | 团队行、展开/收起、任务会话不重复出现 |
-| `TestBotSidebarShowsTeamTaskSession` | 任务会话挂在执行成员名下、可点开且仍为只读 |
-| `TestTeamCreateDialog` | 校验错误、leader/成员选择、工作区默认值 |
-| `TestTeamPage` | 团队条、任务板状态、空态 |
-| `TestTeamTaskReadOnly` | 任务会话只读、接管提示（P1） |
-| `TestTeamIsolationUI` | 切 worktree 的脏树提示、任务分支/合并状态徽标、合并按钮（P1） |
-| 截图 | `team-create.png`、`team-page.png`、`team-board.png`、`team-memory.png` |
-
-### 13.4 ada_go
-
-| 测试 | 覆盖 |
-|---|---|
-| `bridge/team_helper_test.go` | TS `plugin.ts` 装载/编译；扩展缺失/无连接拒绝；参数校验；结果文案；`wait:false`；`writeSet` 透传 |
-| `bridge/rpc_invoke_test.go` | `ada:host.invoke` 绑定会话、禁止 sessionId、未知命名空间拒绝、结果 JSON、阻塞期间心跳 |
-| `cli` 测试 | 额外插件目录装配、目录缺失忽略、id 冲突报错、disable 生效、`ADA_RPC_MCP_FILE` |
-| `policy/write-lease`（P1） | 租约解析、越界拒绝、无租约放行、保留路径、过期租约 |
-| catalog/清单 | TS 插件清单与 `plugins/tool/team-helper` 目录一致；打包包含 `plugin.ts`；文档存在 |
-| 契约 | `ada check plugins/tool/team-helper`、`ada plan` |
-
-### 13.5 端到端
-
-用 replay preset 起两个真实 `ada rpc` 进程：
-
-1. 创建团队（临时目录），leader=bot1，member=bot2；默认 copy；
-2. leader `team_assign` → bot2 在任务副本里读文件、写结果；应用回基准工作区；
-3. 断言 bot2 的任务会话、结果文件、团队记忆、个人记忆、leader 拿到的结果；
-4. 断言 bot2 的任务 cwd 是任务副本、`plugins/` 被装配、`memory-helper` 指向私有文件；
-5. 并发场景：两个写集不相交的任务并行完成；写集重叠的第二个任务应用时标冲突；
-6. 并发记忆：leader 与两个成员同时写 `team_memory_add`，最终记录数与内容完整（宿主串行）；个人记忆互不覆盖；
-7. （P1）worktree 模式：初始化 git 仓库 → 两个任务各自分支 → 合并成功；再制造冲突验证 `mergeStatus=conflict` 且主工作区干净。
-
-条件：`ADA_RPC_INTEROP_*` 环境变量（与现有互操作测试一致）。
-
----
+用例在代码中；历史计划已删。
 
 ## 14. 里程碑
 
-### P0（必须）
-
-1. **ada_go**：TS `team-helper` + `ada:host.invoke` 底层桥 + 四个环境变量 + catalog/打包 + 文档/契约测试；重建发布包。
-2. **app**：Team/TeamTask/TeamMemory 数据模型；有效工作区；任务派发/完成/排队/超时/取消；幂等；前置说明；**默认 copy 副本、应用/冲突、个人记忆私有文件、团队记忆原子写、工作区锁**；shared 写入集/基线/检测作为可选模式。
-3. **bot**：RPC `team/*` 处理器；cwd/env（copy 任务级进程）；`InstanceKey` 团队/任务维度；等待心跳；shared 租约文件生命周期。
-4. **ui**：侧栏项目组、创建/编辑对话框、团队页、任务板、任务只读会话、团队/个人记忆管理、副本/冲突徽标/详情。
-5. **前置**：应用单实例锁（团队功能假设一个宿主；没有它，至少要有工作区锁的只读降级）。
-6. **验证**：`go test ./...`、`go vet`、tester 截图、手工端到端（含 copy 应用冲突与双记忆）；README/文档更新。
-
-**验收**：
-
-- 用户创建 2 人团队，对 leader 说“把登录页修一下”，leader 能指派并给出成员结果；
-- 任务板显示状态变化；成员会话可查看；结果落盘；
-- 默认 copy：两个任务并行各自副本，应用后源工作区正确；同一文件两人改时第二个标冲突、不覆盖；
-- 团队记忆写入后，另一个成员能在 `team_memory_search` 里搜到；个人记忆互不覆盖；并发写入不丢记录；
-- 成员任务 cwd 是任务副本，`plugins/` 里的测试插件出现在工具列表，`memory-helper` 指向私有文件；
-- 退出团队后成员恢复自己的原工作区。
-
-### P1
-
-- `wait:false` + 唤醒聚合（按批次只唤醒一次）；
-- copy 的文本三方合并 / 增量复制优化；
-- `policy/write-lease` fs 租约强制 + `ADA_RPC_LEASE_DIR`（仅 shared）；
-- **git worktree 隔离模式**（§4.7.10；尚未实现：建组、改组被拒绝，存量 worktree 组派单报错）：成员 worktree、任务分支、`team_merge`、合并冲突状态；
-- 冲突详情/三方差异与“恢复基线”UI；
-- 手动指派（用户直接给成员建任务，不经过 leader）；
-- 任务会话“接管”与 detached；
-- 任务过程抽屉（实时 transcript，复用 subagent drawer）；
-- @成员 的定向消息（仍不开放自由群聊）；
-- 共享插件变更检测提示（启动时对比摘要，不热加载）；
-- 宿主级团队定时任务（替代 `schedule-helper`）；
-- 团队模板（前端/数据/写作）。
-
-### P2
-
-- `.adateam` 团队包导出/导入；
-- 团队记忆的向量检索/自动摘要（受 `memory-helper` 能力约束）；
-- 任务依赖 DAG、批量验收、预算/配额；
-- 跨机/多人协作（需要传输与身份，另立设计）。
-
----
+状态以功能清单与 CHANGELOG 为准。未做项：worktree 隔离（§4.7 设计稿保留）、P1/P2 见 team-bot-optimization.md backlog。
 
 ## 15. 风险与待确认
 
@@ -1532,29 +1180,4 @@ stateDiagram-v2
 
 ## 16. 附：新增文件清单
 
-```text
-ada_chat/internal/app/team.go             Team/成员/有效工作区
-ada_chat/internal/app/team_task.go        任务派发/完成/队列
-ada_chat/internal/app/team_memory.go      团队记忆与 MEMORY.md
-ada_chat/internal/app/team_conflict.go    写集/调度/基线/完成校验（shared）
-ada_chat/internal/app/team_copy.go        copy 模式：复制/应用/冲突
-ada_chat/internal/app/team_worktree.go    P1：worktree/分支/提交/合并
-ada_chat/internal/app/team_lock.go        工作区锁与单实例
-ada_chat/internal/app/team_prompt.go      前置说明
-ada_chat/internal/app/team_*.go           测试
-ada_chat/internal/bot/supervisor_team.go  RPC team/* 处理器
-ada_chat/internal/ui/team.go              侧栏与团队页
-ada_chat/internal/ui/team_dialog.go       创建/编辑/记忆对话框
-ada_chat/internal/ui/team_board.go        任务板与冲突详情
-ada_chat/docs/team.md                     本文档
-ada_go/plugins/tool/team-helper/          plugin.json + plugin.ts（TS）+ 测试在 bridge
-ada_go/platform/bridge/rpc_module.go     ada:host.invoke（含阻塞期心跳）
-ada_go/platform/bridge/plugin.go         注入 invoke
-ada_go/platform/host/cli/cli.go          四个环境变量覆盖
-ada_go/plugins/policy/write-lease/         P1：Go fs 租约策略 + 测试（TS 不能注册 fs 装饰器）
-ada_go/docs/tool-team-helper.md           工具契约
-ada_go/docs/seam-host.md                  invoke 契约补充
-ada_go/docs/plugin-authoring.md           TS 可用模块补充
-```
-
-> 归属：**工具逻辑全部在 TS**；Go 只补“脚本够不到”的两层能力（RPC 扩展调用、工具进度）和 P1 的 fs 装饰器（TS 无法注册装饰器）。`team-helper` 不新增 Go 业务代码。
+以实际目录为准，清单已删。

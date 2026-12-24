@@ -2,7 +2,7 @@
 
 > 给在本仓库工作的 AI 代理与人类协作者。**动代码之前先读这一份**；它与设计文档冲突时，以本文件的红线为准，并立刻提 issue 修正文档。
 
-**当前阶段:M1 内核、M2 执行层、M3 装配、M4 编排(`sched`/`quota`/`flow`(含 fanout/subflow)/`bundle`,内核回收 + 装配层 on-demand 延迟激活(含 onService/onCron/onEvent 触发 helper)+ jobs 跨进程锁)、M4.5 Agent Core 第一刀(`prompts`/`llm`/`tools`/`agent-loop` + `provider/llm-openai`/`llm-replay` + `provider/session-jsonl`(每会话 actor) + `core/session-stats`(turn-stats 投影) + `core/compaction-basic`(确定性摘要) + `agent-loop` 并行工具 + `policy/approval-gate`/`llm-retry`/`tool-timeout` + 最小 preset,已跑通「用户消息 → 模型 → 工具 → 结果」的最小回路)、M5 安全(`fs`/`fs-local`/`fs-sandbox`、`shell`/`shell-local`/`shell-guard`、`sandbox`/`sandbox-none`、`fs-redact` 脱敏、`fs-observe`/`shell-observe` 观察事件、`audit-log` 审计落盘、`shell-redact` 输出脱敏,且 fs/shell 策略已调用 sandbox.Resolve、可升级拒绝走 approval(含 CLI 交互审批)、caps 静态授权 + `caps-gate` 调用点强制(fs/shell)、install 校验/原子落盘/本机索引/CLI 安装同意、`platform/host/cli`/`platform/host/server`/`platform/host/desktop`(视图映射骨架)/`platform/host/registry`(只读仓库服务)宿主适配器(共享 `platform/host/builtins` 内置插件)、网络直连(`node:http`/`net`/`dns` 走宿主标准库,无 `seam/net`/`net-guard`,见 ADR 0011/0012)、`secrets`(seam/secrets + provider/secrets-env + secrets-guard 授权)、`workspace`(seam/workspace + provider/workspace-local + workspace-guard + workspace-helper + fs/shell 托管解析 + 会话绑定)已落地**,M5 剩余 desktop 真实窗口/OS 级沙箱(Linux 后端;见 ADR 0001,复议 2027-01-15);C13 拒绝矩阵与 `ada inspect --chain` 已落地;自研 RPC 是唯一宿主协议,旧的 JSON-RPC 通讯栈(`seam/rpc` + `rpc-*`)已按 ADR 0018 移除。本文件始终生效:先用它约束设计,再用它约束实现。
+**当前阶段**：功能状态以 `../docs/feature-inventory.md` 为单一出处，变更以根 `../CHANGELOG.md` 为准，本文不复述状态。现行约束：M5 剩余 OS 级沙箱强制与真实桌面窗口（ADR 0001，复议 2027-01-15）；自研 RPC 是唯一宿主协议（ADR 0018/0026）。本文件始终生效：先用它约束设计，再用它约束实现。
 
 ---
 
@@ -64,110 +64,7 @@
 
 **目录结构**：`platform/` 是插件编排系统(kernel/assemble/plugin/loader/preset/bundle/caps/catalog/bridge/sched/quota/flow/expr/version/install/host);执行层的 `compile`/`jsrt` 已独立为同级库 **ada_jsrt**(模块 `github.com/issueye/ada_jsrt`,本仓库用 `replace` 指向 `../ada_jsrt`);`plugins/` 是**系统内置插件的唯一目录**(seam/provider/policy/core/tool,每个目录带与 `builtins.Plugins()` 同源的 `plugin.json`;新增插件必须放这里,一致性测试会拒绝只有代码没有清单、或清单与注册表不一致的目录);`examples/` 只放组合示例(preset 与数据);`cmd/` 是入口;`docs/`、`scripts/` 是配套。
 
-**当前产物**（全部在 `docs/`）：
-
-| 文档 | 作用 |
-|---|---|
-| [plugin-kernel-design.md](docs/plugin-kernel-design.md) | 主设计：内核、执行层、编排、安全、宿主、里程碑 |
-| [milestone-status.md](docs/milestone-status.md) | M4.5/M5 验收矩阵与证据(含未完成/例外) |
-| [seam-api.md](docs/seam-api.md) | 首批 seam 契约：llm / tools / session / prompts |
-| [m4.5-agent-core.md](docs/m4.5-agent-core.md) | M4.5 第一刀:prompts/llm/tools/agent-loop、最小 preset 与 golden |
-| [subagent.md](docs/subagent.md) | 子代理(P0):seam/provider/tool 三段、逐轮工具范围、深度/并发/审批归因 |
-| [seam-api-security.md](docs/seam-api-security.md) | 安全 seam 契约：sandbox / fs / shell |
-| [seam-rpc.md](docs/seam-rpc.md) | **已移除**:原 seam/rpc + rpc-* 通讯栈的移除说明与替代路径(ADR 0018) |
-| [rpc-control-layers.md](docs/rpc-control-layers.md) | 控制层与协议:control 契约、Go/TS 实现、自研 RPC |
-| [seam-host.md](docs/seam-host.md) | 宿主反向能力契约:fs.read/fs.write、ask/notify、bot/team 扩展方法 |
-| [mcp-client.md](docs/mcp-client.md) | MCP 客户端插件:stdio/Streamable HTTP、tools/list 注册、安全边界与已知边界 |
-| [ui-framework.md](docs/ui-framework.md) | 提案:无 Node 的插件化 SPA(未实现;浏览器路线延后) |
-| [ui-plugin-integration.md](docs/ui-plugin-integration.md) | 方案:native UI 插件接入(一份包、两个运行时;`ada_plugin`/`kind=ui`/组合摘要) |
-| [adr/0019](docs/adr/0019-ui-plugin-integration.md) | ADR:UI 插件接入与清单扩展(native 优先,浏览器 SPA 延后) |
-| [adr/0021](docs/adr/0021-subagent-execution.md) | ADR:子代理执行边界(进程内 + 逐轮工具作用域,P0 已接受) |
-| [adr/0020](docs/adr/0020-mcp-client-budget.md) | ADR:MCP 客户端单插件预算例外(stdio/HTTP 双传输) |
-| [kernel-api.md](docs/kernel-api.md) | M1 冻结的内核 API 与已知边界 |
-| [spikes.md](docs/spikes.md) | M0 验证报告（5 个已通过，7 个待做） |
-| [m2-execution.md](docs/m2-execution.md) | M2 执行层第一刀:compile / jsrt(已迁至独立库 ada_jsrt) / bridge 的契约、测试矩阵与已知边界 |
-| [event-loop.md](docs/event-loop.md) | 执行层事件循环:调用边界驱动、可 await 的东西、定时器作用域与已知边界 |
-| [m3-assembly.md](docs/m3-assembly.md) | M3 装配层:清单、依赖图、preset、事务化装配与 `ada plan`/`up`/`inspect` |
-| [seam-session.md](docs/seam-session.md) | seam/session、session-memory/jsonl、session-stats 与 compaction:契约、并发语义、契约测试与已知边界 |
-| [m4-orchestration.md](docs/m4-orchestration.md) | M4 编排:sched(时钟/cron/周期与定时任务)与 quota(配额与回压) |
-| [m4-flow.md](docs/m4-flow.md) | M4 流水线:声明式 flow、受限表达式、checkpoint/resume |
-| [m4-composition.md](docs/m4-composition.md) | M4 组合层:bundle / profile(整体替换与补丁) |
-| [version.md](docs/version.md) | 版本与引擎约束:semver 解析与 engine/engines 校验 |
-| [host-cli.md](docs/host-cli.md) | M5 宿主适配器第一刀:platform/host/cli 命令实现与测试 |
-| [host-server.md](docs/host-server.md) | 第二宿主适配器:platform/host/server 只读 HTTP API |
-| [host-desktop.md](docs/host-desktop.md) | 宿主适配器骨架:platform/host/desktop 视图映射 |
-| [host-registry.md](docs/host-registry.md) | 在线仓库服务端:platform/host/registry 只读 HTTP |
-| [audit-log.md](docs/audit-log.md) | M5 审计落盘:policy/audit-log JSONL |
-| [tool-git-helper.md](docs/tool-git-helper.md) | 脚本插件示例:TS git-helper + 注入 ada:shell + ctx.tool |
-| [git-client.md](docs/git-client.md) | 设计提案:内置 git 客户端(seam/git + go-git),无 git 环境的能力矩阵与降级 |
-| [tool-command-helper.md](docs/tool-command-helper.md) | 脚本插件示例:TS command-helper + 注入 ada:shell |
-| [tool-text-helper.md](docs/tool-text-helper.md) | 唯一文件工具:text-helper(TS)+ ada:fs 读写/编辑/搜索/列目录 |
-| [tool-img-helper.md](docs/tool-img-helper.md) | Go 工具插件:img-helper(`image_info` / `image_read` / `image_edit`;图片读取与裁剪/旋转/翻转/缩放/格式转换,经 seam/fs) |
-| [tool-shell-helper.md](docs/tool-shell-helper.md) | TS 工具插件:shell-helper + ada:shell.exec(含 moejs/bridge 扩展) |
-| [tool-http-helper.md](docs/tool-http-helper.md) | TS 工具插件:http-helper(http_request + http_search)+ node:http/node:zlib/ada:secrets |
-| [tool-plugin-helper.md](docs/tool-plugin-helper.md) | TS 工具插件:plugin-helper(清单体检 / 生成 TS 插件骨架 / 改 preset) |
-| [tool-skill-helper.md](docs/tool-skill-helper.md) | TS 工具插件:skill-helper(技能清单 / 读取 SKILL.md / 生成技能目录) |
-| [tool-schedule-helper.md](docs/tool-schedule-helper.md) | TS 工具插件:schedule-helper(定时任务清单一 `.ada/schedules.json`,cron 经 `ada:sched`,到点由桌面宿主执行) |
-| [tool-background-helper.md](docs/tool-background-helper.md) | TS 工具插件:background-helper(长命令/脚本后台执行、查询/等待/取消、完成结果自动注入,经 `ada:jobs`) |
-| [tool-subagent-helper.md](docs/tool-subagent-helper.md) | TS 工具插件:subagent-helper 的 `subagent`(档案、工具范围、摘要与 details,委派走 `ada:subagent`) |
-| [tool-memory-helper.md](docs/tool-memory-helper.md) | TS 长期记忆入口:memory-helper 调宿主统一记忆(host.memory.*),不持有存储 |
-| [retrospect.md](docs/retrospect.md) | 会话回顾:agent/turn-end → 模型判定 归纳/汇总/反思/总结 → 写宿主统一记忆的 bot 作用域(retrospect TS 单插件 + 后台监听 + ada:llm + host.memory.write;召回归 memory-helper) |
-| [tool-tool-helper.md](docs/tool-tool-helper.md) | TS 工具插件:tool-helper 的 tool_find / tool_exec(ada:tools) |
-| [tool-exposure.md](docs/tool-exposure.md) | 工具暴露策略:常用工具直接加载、其余以索引注入 + tool_find/tool_exec 按需取用 |
-| [prompt-cache.md](docs/prompt-cache.md) | 提示词缓存:命中率算法、实测数据、损失来源与工具结果预算(32 KiB)及分页读 |
-| [tool-bot-helper.md](docs/tool-bot-helper.md) | TS 工具插件:bot-helper(桌面宿主的 bot_list / bot_send / bot_read / context_find / bot_add / bot_update / bot_wake,经 `ada:host.invoke`;发送方由控制会话绑定,新建与修改受权限上限约束) |
-| [tool-bus-helper.md](docs/tool-bus-helper.md) | TS 工具插件:bus-helper(桌面宿主的 bus_publish / bus_subscribe / bus_unsubscribe / bus_list / bus_drain,经 `ada:host.invoke`;pull 在 `llm/request` 末尾注入,默认不开轮) |
-| [tool-team-helper.md](docs/tool-team-helper.md) | TS 工具插件:team-helper(项目组 team_create / team_info / team_assign / team_tasks / team_result / team_cancel / team_memory_*;经 `ada:host.invoke`,身份由控制会话绑定) |
-| [seam-computer.md](docs/seam-computer.md) | computer 能力:seam/computer、computer-win32 与 computer-guard(显示器枚举、截屏、授权、测试矩阵与扩展路径) |
-| [tool-computer-helper.md](docs/tool-computer-helper.md) | Go 工具插件:computer-helper(computer_displays / computer_screenshot;图片进模型上下文,首次截图走审批) |
-| [plan-plugin.md](docs/plan-plugin.md) | core/plan:会话级计划、plan_set/update/show、控制层与桌面映射 |
-| [bridge-session-store.md](docs/bridge-session-store.md) | bridge:`ada:session` 会话身份/插件事件、`ctx.store`/`ada:store` 私有 KV |
-| [node-compat.md](docs/node-compat.md) | Node 内置模块兼容层:node:fs/path/os/events/util 等 |
-| [env-file.md](docs/env-file.md) | 环境变量文件(.env):加载位置、优先级、语法与安全边界 |
-| [adr/0001](docs/adr/0001-deferred-m5-scope.md) | ADR:OS 级沙箱与真实桌面窗口延期(复议 2027-01-15) |
-| [adr/0002](docs/adr/0002-host-budget-exception.md) | ADR:host 层代码预算例外 |
-| [adr/0003](docs/adr/0003-handler-context-and-timeout-gate.md) | ADR:监听器 ctx 与 waterfall 超时闸门 |
-| [adr/0004](docs/adr/0004-execution-layer-deps.md) | ADR:执行层引入 esbuild 与 moejs |
-| [adr/0005](docs/adr/0005-ui-infrastructure.md) | ADR(提案):UI 编译器/运行时归 L2 |
-| [adr/0006](docs/adr/0006-custom-ui-components.md) | ADR(提案):受控自定义 UI 组件 |
-| [adr/0007](docs/adr/0007-host-web-budget.md) | ADR(提案):host/web 与 host 预算例外 |
-| [adr/0008](docs/adr/0008-desktop-webview-shell.md) | ADR(提案):桌面只做 WebView 壳 |
-| [adr/0009](docs/adr/0009-rpc-json-budget.md) | ADR:rpc-json 单插件预算例外(**已被 ADR 0018 撤销**) |
-| [adr/0010](docs/adr/0010-session-jsonl-budget.md) | ADR:session-jsonl 单插件预算例外 |
-| [adr/0011](docs/adr/0011-node-network-direct.md) | ADR:Node 网络模块直连,不接入 net-guard |
-| [adr/0012](docs/adr/0012-remove-seam-net.md) | ADR:移除 seam/net、net-http、net-guard、net-observe |
-| [adr/0013](docs/adr/0013-tool-plugin-budget-exception.md) | ADR:memory-helper / http-helper 代码预算例外(复议 2027-06-30) |
-| [adr/0014](docs/adr/0014-call-scoped-event-loop.md) | ADR:执行层事件循环按调用边界驱动(已接受,复议 2027-03-31) |
-| [adr/0015](docs/adr/0015-refused-node-modules.md) | ADR:不实现 worker_threads / inspector / async_hooks / trace_events(复议 2027-06-30) |
-| [adr/0016](docs/adr/0016-no-fs-watch.md) | ADR:不实现 fs.watch / fs.watchFile(复议 2027-06-30) |
-| [adr/0017](docs/adr/0017-control-rpc-budget.md) | ADR:control-rpc 单插件预算例外 ≤1200(复议 2027-06-30) |
-| [adr/0018](docs/adr/0018-remove-rpc-stack.md) | ADR:移除 seam/rpc 与 rpc-* 通讯栈、撤销 ADR 0009(复议 2027-06-30) |
-| [adr/0022](docs/adr/0022-budget-recalibration.md) | ADR:代码预算重新校准(host 2700/cli 1700、fs-local 880;复议 2027-06-30) |
-| [adr/0023](docs/adr/0023-git-client-gogit.md) | ADR(提案):引入 go-git v5.19.4 作为内置 git 客户端(复议 2027-06-30) |
-| [adr/0024](docs/adr/0024-shell-interactive-stdio.md) | ADR:seam/shell 增加交互式 stdio(`Shell.Open` → `Session`),不新增 seam/worker(已接受 2026-12-09;`shell-local` 预算例外 ≤1250;复议 2027-03-31) |
-| [adr/0025](docs/adr/0025-ipc-jsonrpc-consolidation.md) | ADR(提案):JSON-RPC 2.0 编解码下沉 `ada_jsrt/ipc`,删除 `provider/jsonrpc2`(已按 ADR 0026 收窄为 mmnode 内部通道) |
-| [adr/0026](docs/adr/0026-rpc-host-protocol.md) | ADR(已接受):自研 RPC 作为唯一宿主协议(线格式/方法集/事件/反向能力、删除三个 provider;复议 2027-03-31) |
-| [adr/0027](docs/adr/0027-plugin-manifest-unification.md) | ADR:插件清单单一并集 struct + 双校验器(`ada_go` 与 `ada_t` 共用)、`ada_plugin` 预算 800(复议 2027-06-30) |
-| [adr/0028](docs/adr/0028-nodehost-sink.md) | ADR:网络 provider 下沉 `ada_jsrt/nodehost`(已接受 2026-12-09;`bridge` 只做装配,mmnode 用同一份;复议 2027-03-31) |
-| [adr/0029](docs/adr/0029-mmnode-watch-polling.md) | ADR(提案):mmnode --watch 用 ticker 驱动的 mtime 采样(不引 fsnotify;复议 2027-03-31) |
-| [adr/0030](docs/adr/0030-mygo-upgrade-tray.md) | ADR(**已暂缓**):mygo 0.10.0 → 0.11.1 换取托盘 —— 实测编译通过但「编辑对话框下拉首击无效」,三条绕过均失败(复议 2027-03-31) |
-| [adr/0031](docs/adr/0031-fs-local-read-roots.md) | ADR:fs-local 增加只读绝对路径白名单(技能四作用域),预算 880 → 950(复议 2027-06-30) |
-| [adr/0032](docs/adr/0032-fs-local-write-roots.md) | ADR:fs-local 增加可写绝对路径白名单(技能写入不再走虚拟根),预算 950 → 1000(复议 2027-06-30) |
-| [adr/0033](docs/adr/0033-pty-console-go-pty.md) | ADR:PTY 控制台在 ada_chat 引入 go-pty v0.2.3(Windows ConPTY / Unix PTY),复议 2027-06-30 |
-| [seam-secrets.md](docs/seam-secrets.md) | M5 secret 能力:seam/secrets 与 provider/secrets-env |
-| [seam-fs.md](docs/seam-fs.md) | M5 安全第一刀:seam/fs、fs-local 实现与 fs-sandbox 策略 |
-| [workspace-plugin.md](docs/workspace-plugin.md) | 工作区:seam/workspace、workspace-local、workspace-guard、workspace-helper 与会话绑定 |
-| [seam-shell.md](docs/seam-shell.md) | M5 安全第二刀:seam/shell、shell-local 实现与 shell-guard 策略 |
-| [seam-sandbox.md](docs/seam-sandbox.md) | M5 安全第三刀:seam/sandbox 与 sandbox-none(policy-only) |
-| [context-inject.md](docs/context-inject.md) | 工作区上下文注入:llm/request 改写策略、配置与不变量 |
-| [plugin-authoring.md](docs/plugin-authoring.md) | 插件编写规范:形态、清单、ctx API、接入 preset 与验证 |
-| [seam-approval.md](docs/seam-approval.md) | M5 安全第四刀:seam/approval、approval-deny 与 fs 升级审批 |
-| [seam-ask.md](docs/seam-ask.md) | 向用户提问/通知:ask seam、CLI/控制端点通道、单选/多选与 `ask.request` 扩展 |
-| [tool-ask-helper.md](docs/tool-ask-helper.md) | TS 工具插件:ask_user / confirm / notify_user(含单选/多选) |
-| [caps.md](docs/caps.md) | M5 能力授权:caps 语法、信任等级与 Broker |
-| [install.md](docs/install.md) | M5 安装与签名:清单/摘要/Ed25519/原子安装 |
-| [third-party-licenses.md](docs/third-party-licenses.md) | 第三方许可证与代码出处(koma 的截屏 GDI 实现、依赖许可) |
-| [packaging.md](docs/packaging.md) | 编译与发布打包:builtins 自动导出清单、发布 preset 与包内自检 |
+**文档入口**：全仓文档地图见 `../docs/README.md`；ada_go 契约在 `docs/`（seam-*.md、kernel-contract.md、plugin-authoring.md、caps.md、install.md 与 `docs/adr/`），不在此复述清单。
 
 ---
 
@@ -382,10 +279,10 @@ ada_jsrt/{pluginhost,jsrt,mmnode} ✗→ 业务词 Turn/ToolCall/Model/Agent(Ses
 | 改动 | 必须先更新 |
 |---|---|
 | 新增/修改 seam 方法、事件、错误码 | `docs/seam-api*.md` 对应章节 |
-| 新增 kernel 导出 API | `docs/plugin-kernel-design.md` §4–§8 |
+| 新增 kernel 导出 API | `docs/kernel-contract.md`（冻结面）+ 主设计 §4–§8 rationale |
 | 新增 preset 字段或分层规则 | 主设计 §12.4/§12.6 |
 | 新增能力/权限点 | 主设计 §13 + 安全 seam 契约 |
-| 改里程碑或验收口径 | 主设计 §17 |
+| 改功能状态/验收口径 | `../docs/feature-inventory.md` + 根 CHANGELOG |
 
 规则：**先改文档，再改代码**；PR 里文档 diff 与代码 diff 同一个提交。文档里的示例代码必须在 CI 里能编译（M3 起）。
 
@@ -508,5 +405,5 @@ v1 的 `AGENTS.md` 记录了 2026-11-10 的「能力位不决定装什么」与�
 ## 14. 维护
 
 - 本文件与三份设计文档同步维护；任何红线变化必须同时改这里与对应章节。
-- 每完成一个里程碑，回来更新 §10 的「不许做」清单（把已完成的移走，把新的诱惑加进去）。
+- §10 只保留现行护栏；阶段状态不写进本文（见功能清单）。
 - 如果发现本文件与现实脱节，**先修文档再改代码**。

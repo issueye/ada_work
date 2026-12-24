@@ -21,40 +21,7 @@ const p = path.join("/workspace", "out.txt")
 
 ## 2. 已实现模块
 
-| 模块 | 来源 | 说明 |
-|---|---|---|
-| `node:fs` | moejs `node` 包 + 宿主补齐层 | 根固定为 `/workspace`;同步与回调形状可用;`mkdtemp`/`symlink`/`link`/`chmod`/`chown`/`truncate`/`utimes` 由宿主补齐(§3.1,三形态);fd 族与文件流见 §3.2;`FileHandle`/`opendir` 见 §3.3;`watch` 在 LoopResident + `FSPermission.Watch` 下轮询(ADR 0016 修订) |
-| `node:fs/promises` | moejs `node` 包 | 同上;真异步:promise 由事件循环驱动,`await` 之后文件已落盘 |
-| `node:buffer` | moejs `node` 包 | 同时安装全局 `Buffer` |
-| `node:path` | `ada_jsrt/jsrt/nodemods` | posix 算法;裸名 `path` 同实例 |
-| `node:os` | `ada_jsrt/jsrt/nodemods` | 来自 `__adaOSInfo`;`hostname()`/`homedir()` 为空 |
-| `node:events` | `ada_jsrt/jsrt/nodemods` | `EventEmitter` 常用面 |
-| `node:util` | `ada_jsrt/jsrt/nodemods` | `format`/`inspect`/`promisify` 等子集 |
-| `node:assert` | `ada_jsrt/jsrt/nodemods` | `ok`/`equal`/`deepStrictEqual`/`throws` 等 |
-| `node:url` | `ada_jsrt/jsrt/nodemods` | `URL`/`URLSearchParams`/`fileURLToPath` 子集 |
-| `node:querystring` | `ada_jsrt/jsrt/nodemods` | Node 形状子集 |
-| `node:string_decoder` | `ada_jsrt/jsrt/nodemods` | 仅 UTF-8 |
-| `node:process` | `ada_jsrt/jsrt/nodemods` | 插件宿主:`cwd()` 固定 `/workspace`、`env` 只含 bridge 白名单(`ADA_BOT_*` 身份变量,不含密钥)、`exit` 抛错、`argv` 为空;程序宿主(mmnode)通过注入 `__adaProcess` 提供 argv/cwd/execPath,`exitCode` 始终可读写 |
-| `node:crypto` | `ada_jsrt/jsrt/nodemods` | `createHash`/`createHmac`(md5/sha1/sha256/sha384/sha512)、`pbkdf2`/`pbkdf2Sync`、`randomBytes`/`randomFill`/`randomFillSync`/`randomInt`/`randomUUID`、`timingSafeEqual`;输入收 string/Buffer/Uint8Array;随机源是宿主 `crypto/rand`(§5.3) |
-| `node:zlib` | `ada_jsrt/jsrt/nodemods` | 同步 `gzipSync`/`gunzipSync`/`deflateSync`/`inflateSync`/`deflateRawSync`/`inflateRawSync`/`unzipSync`;无流式接口与 brotli |
-| `node:child_process` | `ada_jsrt/jsrt/nodemods` | 只有 `execFile`/`execFileSync`;经 shell seam、无 shell;`cwd` 限 `/workspace` |
-| `node:http` / `node:https` | `ada_jsrt/jsrt/nodemods` | 同步客户端:`request`/`get`/`ClientRequest`/`IncomingMessage`;无 `createServer` |
-| `node:dns` / `node:dns/promises` | `ada_jsrt/jsrt/nodemods` | 同步解析:`lookup`/`lookupSync`/`resolve*`/`reverse`;`setServers` 不支持 |
-| `node:net` | `ada_jsrt/jsrt/nodemods` | `isIP` 系列、`SocketAddress`、同步 TCP `Socket`(含 `read(n)` 扩展);无 `createServer` |
-| `node:timers` | `ada_jsrt/jsrt/nodemods` | 全局定时器的同一组函数(`timers.setTimeout === setTimeout`),调用内生效 |
-| `node:timers/promises` | `ada_jsrt/jsrt/nodemods` | `setTimeout`/`setImmediate`/`scheduler.wait`;`setInterval` 是异步可迭代对象 |
-| `node:stream` | `ada_jsrt/jsrt/nodemods` | `Readable`/`Writable`/`Duplex`/`Transform`/`PassThrough`、`pipe`、`pipeline`、`finished`、`Readable.from`、`for await`;**写队列与背压**:前一次 `_write` 未回调时后续写入排队,越过 `highWaterMark` 时 `write()` 返回 `false`、排空后发 `drain` |
-| `node:stream/promises` | `ada_jsrt/jsrt/nodemods` | `pipeline`/`finished` 的 Promise 形态 |
-| `node:readline` / `readline/promises` | `ada_jsrt/jsrt/nodemods` | 非 terminal 模式:按行切分 + `line`/`close` 事件 + 异步迭代 + `question`;不渲染 prompt |
-| `node:tty` | `ada_jsrt/jsrt/nodemods` | `isatty()` 恒 false;`ReadStream`/`WriteStream` 构造即抛 `ERR_NOT_SUPPORTED`(没有可包的 fd) |
-| `node:perf_hooks` | `ada_jsrt/jsrt/nodemods` | `performance.now`(宿主单调时钟)/`timeOrigin`/`mark`/`measure`/`getEntries*`/`clear*` + `PerformanceObserver`(微任务投递) |
-| `ada:fs` / `ada:shell` | `platform/bridge` | **旧接口,保留兼容**;不经过 Node 运行时 |
-| `ada:secrets` | `platform/bridge` | `get(name)` 按名读 secret、`has(name)` 只回答能否读到;走 `seam/secrets` 链(provider + policy),key 不进配置/日志 |
-| `ada:plan` | `platform/bridge` | `get()` / `set(plan)` / `update(index, status)` 读写当前会话计划;必须有会话上下文(工具调用),写入 `plugin:plan/updated` session 事件 |
-| `ada:session` | `platform/bridge` | `current()` 返回 `{id,title,workspace}`;`append(kind, data)` 写插件自有事件;`history(from?,limit?)` / `recent(limit?)` 有界读取事件 |
-| `ada:store` | `platform/bridge` | 插件私有 KV:`get/set/remove/list`;进程内,随插件卸载丢弃,不持久化 |
-
-`node:*` 与裸名(`fs`、`path`、`os`、`events`、`buffer` ...)解析到同一份模块实例。
+兼容矩阵唯一正本：[../../ada_jsrt/docs/node-runtime-compat.md](../../ada_jsrt/docs/node-runtime-compat.md)。本文只记宿主侧增量（§3 起）。
 
 ## 3. `node:fs` 的根与策略
 
@@ -281,61 +248,10 @@ zlib 校验失败)一律抛错,不返回近似结果。
 边界:跨边界只传 base64(不传二进制对象);单次输入 ≤ 8 MiB;算法白名单在 JS 侧校验,
 未知算法抛 `ERR_CRYPTO_INVALID_DIGEST`。
 
-## 5.4 Web API 全局:`fetch` / `URL` / Streams / `AbortController`
+### 5.4 Web API 全局
 
-执行层(`ada_jsrt/jsrt/webapi.go`)在装配时用 moejs 的 `webapi` 安装 Web 全局:
-
-- **有**:`fetch`、`Headers`、`Request`、`Response`、`URL`、`URLSearchParams`、
-  `ReadableStream`/`WritableStream`/`TransformStream`、`DOMException`、`Event`/`EventTarget`、
-  `AbortController`/`AbortSignal`(含 `timeout`/`any`)、`performance`;
-- **没有**:`Blob`/`File`/`FormData`/`WebSocket`;`Response` 只有 `text/json/arrayBuffer/bytes`;
-- **网络仍然直连**:与 §5 的 `node:http`/`net`/`dns` 一致,`Permissions.Net` 零值时不做逐主机门禁
-  (ADR 0011/0012 的结论没有变);fetch 在网络能力的判定上也与它们一致——宿主装了
-  `NetDial`/`HTTPDo`/`TLSDial` 或启用 `NetPermission` 才有出口(本仓库两者都有:bridge 注入
-  `nodeDial`/`nodeHTTPDo`,所以插件可以直接 `await fetch(...)`);两者都没有时 `fetch` 每次以
-  `TypeError`(cause `no network`)失败。宿主若显式配置 `NetPermission`,fetch 与 node 模块共用同一套
-  Allow/Deny/私网 IP 规则,重定向目标也逐跳判定;
-- **上限**:`MaxRequestBytes`/`MaxResponseBytes` 在配置了 `NetPermission` 时生效;`DialTimeout`/
-  `IdleTimeout` 落到 Go Transport;`MaxConnections` 不适用于 fetch;
-- **中止只有一套**:`AbortController` 由 webapi 提供,`prelude` 不再自建 polyfill;`node:net`/`node:http`
-  把它给出的 `DOMException` 归一成 `code=ABORT_ERR` 的 `AbortError`;
-- **代理**:Transport 从 `http.DefaultTransport` 克隆,`HTTP_PROXY` 等环境变量与 `node:http` 一致;
-  走代理时 IP/私网检查作用在代理地址上。
-
-`fetch` 与 `node:http` 的分工:`node:http` 是同步、整包、不跟随重定向的最小客户端(§5);
-`fetch` 是标准形状、可流式读响应体、可 `await`,需要 Web 生态写法时用它。
+见 compat 矩阵与 ada_jsrt README。
 
 ## 6. 测试
 
-```powershell
-go test ./platform/bridge -run 'NodeBuiltins|NodeHTTP|NodeZlib|NodeChild|JSShell|JSTool|FetchGlobal'
-(cd ../ada_jsrt; go test ./jsrt)
-(cd ../ada_jsrt; go test ./jsrt -run 'Await|Timer|Loop')   # 事件循环(见 event-loop.md)
-(cd ../ada_jsrt; go test ./jsrt -run 'NodeFSExt')          # node:fs 补齐 API 的三形态与错误码
-(cd ../ada_jsrt; go test ./jsrt -run 'TestNodeTimers|TestNodeStream|TestNodeReadline|TestNodePerfHooks|TestNodeTty')
-(cd ../ada_jsrt; go test ./jsrt -run 'TestNodeCrypto')     # 摘要/HMAC/PBKDF2 向量与随机、定长比较
-(cd ../ada_jsrt; go test ./jsrt -run 'TestNodeFS')        # fd 族 / 文件流 / FileHandle / Dir / watch 轮询
-(cd ../ada_jsrt; go test ./jsrt -run 'TestFetch|TestWebAPIGlobals')  # fetch/Web API 与 AbortSignal
-```
-
-`TestNodeBuiltins` 覆盖:
-
-- `node:fs` 读写与 `existsSync`;
-- `node:fs/promises` 的导出形状;
-- `node:crypto` 的 `sha256`(hex/base64)、`randomBytes` 长度与 v4 UUID 形状;
-- `node:path.join`;
-- `node:os.platform`;
-- `node:buffer` 的 hex 编码;
-- `node:events` 的 `on`/`emit`;
-- `node:util.format`;
-- `node:assert.strictEqual`;
-- `node:querystring.parse`、`node:string_decoder`、`node:url.fileURLToPath`;
-- `node:process.cwd()` 与 `node:process.platform`;
-- `TestNodeZlib`:`node:zlib` 的 gzip/deflate/raw 往返与 `unzipSync`,
-  且 JS 产出的 gzip 能被 Go 的 `compress/gzip` 解开;
-- `TestNodeChildProcess`:`execFileSync` 经 shell seam 执行,`spawn` 显式失败;
-- `TestNodeHTTPDNSNet`:本地 HTTP 服务上跑 `http.get`(含响应头/响应体)与
-  `http.request`+`write`/`end`(含请求体);`dns.lookupSync`/`lookup` 解析 localhost;
-  `net.isIP` 判定与同步 TCP 读写;`createServer` 显式拒绝;
-- `TestNodeHTTPError`:连不上时抛 `EHTTP`,不静默返回空响应;
-- `TestNodeFSDisabledByPolicy`:fs 链有 `fs-sandbox` 时 `node:fs` 必须不可用。
+用例在代码中。

@@ -84,28 +84,7 @@ RealClock / FakeClock ──▶ Scheduler
 
 ## 6. 测试矩阵
 
-| 场景 | 用例 |
-|---|---|
-| cron 通配/步长/范围/列表/月份与星期缩写/闰日 | `sched.TestCronNext` |
-| dom 与 dow 都受限时取先到的 | `sched.TestCronDOMOrDOW` |
-| 永不存在的日期 5 年内返回 false | `sched.TestCronImpossibleDate` |
-| 非法 cron 表达式全部拒绝 | `sched.TestCronRejectsBadSpecs` |
-| `Next` 严格晚于 `after` | `sched.TestCronStrictlyAfter` |
-| Every 每次推进触发一次、dispose 后停止 | `sched.TestEveryFiresEachInterval` |
-| 任务内不重叠 | `sched.TestEveryDoesNotOverlap` |
-| After 只触发一次 | `sched.TestAfterFiresOnce` |
-| Cron 按表达式触发 | `sched.TestCronFires` |
-| panic 后继续 | `sched.TestPanicDoesNotKillScheduler` |
-| Stop 后不再触发且拒绝新注册 | `sched.TestStopStopsEverything` |
-| 并发上限 / 速率上限 / 窗口重置 / release 幂等 / 并发申请(-race) | `quota` 6 个用例 |
-| 全局并发上限默认值/阻断/与 per-key 叠加/不限值/-race | `quota` 的 5 个全局 governor 用例 |
-| 非法参数/非法 cron 报错 | `sched.TestInvalidRegistrations` |
-| jobs 补跑策略(skip/once/all)与首次运行 | `sched.TestJobCatchUpOnce`、`TestJobCatchUpAll`、`TestJobCatchUpSkip`、`TestJobFirstRunWaitsNext` |
-| 租约占用/释放、非法声明 | `sched.TestJobLeaseBlocks`、`TestMemoryJobStoreLease`、`TestJobValidation` |
-| FileJobStore:跨实例可见/原子写/损坏报错/空存储 | `sched.TestFileJobStoreLeaseAcrossInstances`、`TestFileJobStoreAtomicWrite`、`TestFileJobStoreCorrupted`、`TestFileJobStoreFresh` |
-| 两个调度器共享 store:同一触发点只执行一次 | `sched.TestJobsSharedStoreRunsOnce` |
-| 跨进程锁:并发抢租约只有一个成功 | `sched.TestFileJobStoreCrossProcessLock` |
-| 过期锁回收、锁冲突时 SetLastRun 报错 | `sched.TestFileJobStoreStaleLock`、`TestFileJobStoreSetLastRunLockConflict` |
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。
 
 ## 7. 已知边界与下一步
 
@@ -118,8 +97,4 @@ RealClock / FakeClock ──▶ Scheduler
 
 ## 8. 验证命令
 
-```powershell
-go test -race -count=1 ./sched
-go test -race -count=1 ./...
-pwsh scripts/guard.ps1
-```
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。

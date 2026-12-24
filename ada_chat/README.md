@@ -10,8 +10,8 @@ ada_chat 是**宿主/桌面壳**：它管理「工作区 → 进程实例」、�
 
 启动时没有预置对话或固定回答，需要配置一个外部 agent(`ada rpc`，唯一入口)。
 
-> 产品方向、职责边界和待补能力见 [docs/product-analysis.md](docs/product-analysis.md)
-> （个人机器人助手 / 项目群组）。
+> 职责边界：ada_chat 管进程/UX/桌面持久化，ada_go 管 agent 执行/工作区策略/安全强制；
+> 功能状态以仓库根 `docs/feature-inventory.md` 为准，变更以根 CHANGELOG 为准。
 
 ## 运行
 
@@ -369,7 +369,6 @@ Windows 资源管理器里的**文件图标**来自 `cmd/ada_chat/rsrc_windows_a
 ada_chat/
 ├── cmd/ada_chat/main.go        # 装配状态、工作区进程管理器、视图、窗口
 ├── build.bat
-├── docs/product-analysis.md    # 两条产品方向与职责/缺口分析
 ├── docs/bot-keepalive.md       # 机器人保活:自动重启/退避熔断/崩溃收尾(P0 已实现)
 ├── docs/bot-wake.md            # 等待唤醒与主动唤醒:bot_send await / bot_wake
 ├── docs/env-paths.md           # 环境项:检测并固定 PowerShell / Node / Python 等绝对路径
@@ -646,7 +645,7 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
 旧对话记录里没有 title 时仍回退显示 command。
 安全说明见 ada_go_v2 的 `docs/tool-shell-helper.md` 与 `docs/seam-sandbox.md`。
 
-截屏走同一条审批链：模型调用 `computer_screenshot` 时，`computer-guard` 会按机器人权限档位决定是否弹
+截屏走同一条审批链：模型调用 `computer_screenshot` 时，宿主审批链会按机器人权限档位决定是否弹
 「需要审批」。「仅可查看」与「工作区修改」档默认**每个会话第一次截屏问一次**，允许后同一会话不再问；
 「完全权限」档不弹。没有审批通道或用户拒绝/超时时按 fail-closed 不截屏。截屏结果会以图片进入该轮对话
 与后续模型上下文，长会话注意上下文占用；说明见 ada_go_v2 的 `docs/seam-computer.md` 与

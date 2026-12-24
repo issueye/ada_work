@@ -81,31 +81,12 @@ manifests, warnings, err := p.Expand()
 
 ## 5. 测试矩阵
 
-| 场景 | 用例 |
-|---|---|
-| bundle 展开:config 整体替换 + disabled | `bundle.TestBundleExpand` |
-| profile 补丁:替换/覆盖/insert 告警 | `bundle.TestProfilePatch` |
-| 未知 patch id、跨 bundle 重复 id | `bundle.TestProfileErrors` |
-| entry id 与清单不一致 | `bundle.TestEntryIDMismatch` |
-| bundle 解析校验(未知字段/空/重复/逃逸) | `bundle.TestParseErrors` |
-| profile 解析校验 | `bundle.TestProfileValidation` |
-| 多 bundle 合并 | `bundle.TestMultipleBundles` |
-| entry `when` 为真装配/为假跳过 | `bundle.TestEntryWhen` |
-| patch `when` 为假不生效 | `bundle.TestPatchWhen` |
-| 非法 `when` 解析期拒绝 | `bundle.TestWhenInvalid` |
-| engine/engines 校验与宿主版本 | `bundle.TestEngineChecks`、`bundle.TestEngineInvalid` |
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。
 
 ## 6. 下一步
 
-1. 把 flow 的受限表达式抽成公共包,让 `disabled`/`when` 支持表达式(只读命名空间 `env/os/profile/features`)。
-2. `engine`/`version` 校验与宿主版本比较。
-3. entry 的 `isolate`/`intercept` 展开成内核标签。
-4. profile 继承链与优先级;bundle 仓库/在线拉取与签名联动。
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。
 
 ## 7. 验证命令
 
-```powershell
-go test -race -count=1 ./bundle
-go test -race -count=1 ./...
-pwsh scripts/guard.ps1
-```
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。

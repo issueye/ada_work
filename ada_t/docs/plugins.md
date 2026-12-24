@@ -389,10 +389,4 @@ ada_chat 是独立的 Go module,接入步骤:
 
 ## 10. 验收(仓库内测试)
 
-| 行为 | 测试 |
-|---|---|
-| 清单解析/校验/通配/签名、旧清单归一、新清单 ui 段 | `plugin/plugin_test.go` |
-| 装载、首帧、能力允许/拒绝、事件前缀、模块前缀隔离、卸载、重名拒绝 | `internal/rt/plugin_test.go` |
-| 公共 API + embed 绘制 + 点击回传 + 主题 + 槽位注册 + 信任策略 | `plugin_host_test.go` |
-| 产物格式/摘要/篡改、预编译装载保留 style/i18n、RequirePrebuilt/Signature | `internal/compile/compile_test.go`、`plugin_prebuilt_test.go` |
-| 示例插件不漂移 | `TestExamplePluginCompiles` |
+用例在代码中。

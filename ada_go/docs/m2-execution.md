@@ -165,33 +165,9 @@ out, err := svc.Call(ctx, "render")        // 方法调用转发到 JS worker
 | 反向调用(读方向) | 内核 → worker → `CallFunction`;只读不写内核 |
 | 内核无知 | `platform/kernel/` 不 import `compile`/`jsrt`/`bridge`(guard 的 `go list -deps` 强制) |
 
-## 4. 测试矩阵(M2 DoD 的 12 类 fixture)
+## 4. 测试矩阵
 
-| fixture | 状态 | 用例 |
-|---|---|---|
-| 正常调用 | ✅ | `jsrt.TestCallMultiModule`、`bridge.TestJSPluginRunsInKernel` |
-| JS 抛错 | ✅ | `jsrt.TestCallReportsJSException` |
-| 超时/死循环 | ✅ | `jsrt.TestTimeoutInterruptsAndRuntimeRecovers`(中断后运行时仍可用) |
-| 多文件相对导入 | ✅ | `jsrt.TestCallMultiModule`、`compile.TestBuildResolveAndDigest` |
-| 循环依赖 | ✅ | `jsrt.TestCircularImports` |
-| TS enum / 参数属性 | ✅ | `compile.TestTransformLowersTSRuntimeSemantics` |
-| 装饰器(现代 + 实验) | ✅ | `compile.TestTransformDecorator` |
-| TSX | ✅ | `compile.TestTransformTSX` |
-| 缺模块 | ✅ | `jsrt.TestErrorsAreExplicit` |
-| 缺导出 | ✅ | `jsrt.TestErrorsAreExplicit` |
-| JS 提供服务并由 Go 消费 | ✅ | `bridge.TestJSPluginRunsInKernel` |
-| JS 派发事件并由 Go 监听 | ✅ | `bridge.TestJSPluginRunsInKernel` |
-| 内核事件 → JS 回调 | ✅ | `jsrt.TestHostOnInvokesJSHandler`、`bridge.TestJSPluginRunsInKernel` |
-| Go 调用 JS 服务方法 | ✅ | `jsrt.TestServiceMethods`、`bridge.TestJSPluginRunsInKernel` |
-| JS effect 逆序清理 + 失败上报 | ✅ | `jsrt.TestHostEffect`、`bridge.TestJSEffectErrorSurfacesOnDispose` |
-| 运行期 emit(处理器里再 emit) | ✅ | `bridge.TestJSPluginRunsInKernel`、`jsrt.TestRuntimeEmitReentrantGuard` |
-| JS waterfall 改写/否决 + 重复 next + 嵌套防护 | ✅ | `jsrt.TestInvokeWaterfall`、`jsrt.TestWaterfallDoubleNextFails`、`jsrt.TestWaterfallReentrantFails`、`bridge.TestJSPluginRunsInKernel` |
-| JS waterfall 改写结构体指针输入后类型还原 | ✅ | `jsrt.TestWaterfallCoercesStructPointer`、`bridge.TestJSMemoryAutoRecall` |
-| ctx 能力未启用/参数非法时报错 | ✅ | `jsrt.TestHostCallbackErrorsSurfaceInJS`、`jsrt.TestHostOnRejectsNonFunction` |
-| JS 工具的原生 fs 继承调用 ctx(含 workspace 绑定) | ✅ | `bridge.TestJSNativeFSInheritsCallBinding` |
-| CJS(`require`/`module.exports`) | ❌ | design §10 规定走离线 Bundle,M2 未做 |
-| OOM / 内存上限 | ❌ | `jsrt.Options.MemoryLimit` 已透传,未写拒绝用例 |
-| 卡死(不响应中断) | ❌ | `ErrBroken` 路径已实现,未写用例(需要不可中断的宿主函数) |
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。
 
 ## 5. 已知边界与下一步
 
@@ -206,9 +182,4 @@ out, err := svc.Call(ctx, "render")        // 方法调用转发到 JS worker
 
 ## 6. 验证命令
 
-```powershell
-go test -race -count=1 ./...          # 内核 + schema + compile + jsrt + bridge
-go run ./cmd/ada-demo                 # M1:纯 Go 插件装配
-go run ./cmd/ada-ts-demo              # M2:TS 插件编译→加载→双向 ctx(服务/事件/回调/方法/清理/waterfall)
-pwsh scripts/guard.ps1                # 红线门禁(含 kernel 不依赖执行层的检查)
-```
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。

@@ -19,18 +19,7 @@
 
 ## 1. 背景
 
-`ada_go` 的插件体系已经完整：清单（[platform/plugin/manifest.go](../platform/plugin/manifest.go)）→
-装配（`assemble`）→ 安装/验签（[platform/install/install.go](../platform/install/install.go)）→
-信任与能力（[platform/caps/caps.go](../platform/caps/caps.go)）。它只有 `go`/`ts` 两种 kind，
-产物是「编译进宿主的 Go 代码」或「TS Artifact」。
-
-`ada_t` 是另一套闭环：`.tsx` 组件包 + 自己的 `plugin.json`（
-[ada_t/plugin/plugin.go](../../ada_t/plugin/plugin.go)），由桌面宿主 `ada_chat` 装载
-（[ada_chat/internal/plugins/host.go](../../ada_chat/internal/plugins/host.go)）。
-它解决「插件往宿主界面里放组件」，但**没有安装、没有统一验签、没有预编译装载**。
-
-两套体系各自能跑，合在一起的目标是：**一个插件既能给模型工具，又能给桌面界面**，
-而不是让 agent 进程长出窗口。
+S1–S5 已实施；契约本体见 §6–§10，决策见 ADR 0019。
 
 ## 2. 目标与非目标
 
@@ -52,40 +41,11 @@
 
 ## 3. 现状与冲突
 
-| 维度 | ada_go 插件体系 | ada_t 插件体系 |
-|---|---|---|
-| id | kebab-case 小写 | 允许大写、`_`、`.` |
-| version | 强制 semver | 非空即可 |
-| kind | `go` / `ts` | 无 |
-| `entry` 语义 | 源码入口（`plugin.ts`）/ Artifact | **组件名**（`HelloCard`） |
-| 依赖 | `inject` 服务名 → 拓扑装配，缺失 pending | `deps` 插件 id，「只记录不解析」 |
-| 能力 | `caps` 语法（`fs.read`/`exec`/`ui`…）+ 信任等级 | `capabilities` 是 `service.method` 白名单 |
-| 贡献 | 无 `contributes` | `slots[]`（slot/component/order/size/title） |
-| 摘要 | TS Artifact digest | `pkg.Digest()` 写入 `sha256` |
-| 签名 | `"ada-plugin-v2\n" + manifest + "\n" + digest`，`plugin.sig.json` + keyring | 对 `manifest.SHA256` 字符串本身签名，字段内嵌 |
-| 安装 | 验签 → 原子目录 → `index.json` → 升级/回滚 | **无安装**；`LoadPluginDir` 现场编译 |
-| 发现 | preset `plugins` 目录 + builtins + 安装根索引 | 硬编码扫描：env、用户配置、cwd、exe 旁 |
-
-直接混用的四个冲突点（均在代码里可验证）：
-
-1. **目录冲突**：发布包 `plugins/` 是 agent 清单（[package.ps1](../scripts/package.ps1) 导出），
-   ada_chat 的 [pluginRoots](../../ada_chat/cmd/ada_chat/main.go) 会扫 `cwd/plugins`；
-   两边清单都 `DisallowUnknownFields`，agent 清单在 ada_t 侧一律报「未知字段」。
-2. **能力词汇冲突**：[caps.Parse](../platform/caps/caps.go) 只认 `fs/exec/process/secrets/config/ui/rpc`，
-   `host.bots.list` 直接非法；ada_t 的能力是 `ctx.api.call` 的运行时白名单。两套语义不能共用一个字段。
-3. **kind 只有两条路**：[loader.Lookup](../platform/loader/loader.go) 与
-   [install.VerifyDir](../platform/install/install.go) 只处理 `go`/`ts`；纯 UI 插件在 agent 侧无路可走。
-4. **没有预编译装载**：ada_t 只有 `CompilePlugin`（读源码编译）与 `Verify`（校验 `dist/ui`），
-   无法把已签名产物复原成 `*compile.Package`；且 `Build` 只落 Plan/Module，
-   `Style`/`I18n`/模块路径没有进产物（见 §8.1）。
+立项冲突已由 §6 并集清单解决（ADR 0027）。
 
 ## 4. 备选方案
 
-| 方案 | 做法 | 代价 | 评价 |
-|---|---|---|---|
-| **A. 单清单 + 双运行时** | `plugin.json` 增加 `ui` 段；`kind:"ui"` 仅桌面；签名覆盖后端+UI；安装根共享 | 改 ada_go Manifest/install/loader/assemble、ada_t Manifest/Load/Build、ada_chat 发现与信任；需 ADR | **推荐**：真正「一个插件一组能力」 |
-| B. 双清单 | 保留两份 `plugin.json`（后端 + `ui/plugin.json`），只统一 id/version 与安装根，用检查工具保证一致 | 版本漂移、安装/签名两份 | 1–2 天可闭环「UI 插件可安装/可发现」，适合先验证需求 |
-| C. 进程内合并 | ada_go import ada_t，或把 ada_t 做成 kernel 插件 | 拉入 GUI 依赖、headless 无用、破坏分层与预算 | **否决** |
+已选方案 A（§5），备选论证靠 git。
 
 ## 5. 方案 A 总体设计
 
@@ -416,44 +376,15 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 
 ## 11. 实施切片
 
-| 切片 | 内容 | 主要文件 | 验收 |
-|---|---|---|---|
-| **S1 规范与清单**（P0，✅） | 新建 `ada_plugin` module：`Spec`/`Validate`/`PayloadDigest`/`Message`/`Artifact`；ada_go Manifest 加 `UI` 与 `kind:"ui"`；ada_t Manifest 复用同一类型并放宽后端字段；id/version 收紧 | 新 `ada_plugin/`；[manifest.go](../platform/plugin/manifest.go)；[ada_t/plugin/plugin.go](../../ada_t/plugin/plugin.go) | 同一 fixture 两边都能解析；未知字段、坏 id、坏 version、重复 slot 全拒绝 |
-| **S2 产物与预编译**（P0，✅） | `Build` 补 format/style/i18n/模块表；`ParseBuilt`；`CompilePlugin` 检测预编译/源码；传输层跳过 `ui/` | [ada_t/internal/compile/compile.go](../../ada_t/internal/compile/compile.go)、[plugin_host.go](../../ada_t/plugin_host.go)、[loader.go](../platform/loader/loader.go) | 删掉源码仍能装载；`Style`/`I18n` 生效；产物被改即 `EUIARTIFACT` |
-| **S3 安装与签名**（P0，✅） | `sigDigest` 公式、UI 产物校验、索引 digest；`kind:"ui"` 的安装/装配分支；`ada verify` 展示 | [install.go](../platform/install/install.go)、`assemble`、[cli](../platform/host/cli) | 无 UI 插件签名/索引不变；带 UI 的篡改被拒；`kind:"ui"` 在 preset 里报 `ui-plugin` |
-| **S4 桌面宿主**（P1，✅） | 发现根、跳过规则、`RequirePrebuilt + RequireSignature`、keyring、能力预检 | [ada_chat/internal/plugins/host.go](../../ada_chat/internal/plugins/host.go)、[main.go](../../ada_chat/cmd/ada_chat/main.go) | 有 keyring 时未签名拒绝；非 UI 目录只记 info；keyring/分类有测试，fixture 装载由 ada_t 测试覆盖 |
-| **S5 打包与文档**（P1，✅） | package.ps1、包自检、示例、文档同步（AGENTS/ADR/ui-framework/ada_t docs） | [package.ps1](../scripts/package.ps1)、`docs/*` | 打包全绿（`-UiPlugins testdata/ui-plugin`）；文档与代码同一提交 |
-| S6（后置） | `host.tools.list`/`host.tools.run`/`host.agent.*` 跨进程通路 | ada_chat + supervisor | 见 §14-7，不在本方案验收 |
+已实施，落地记录见 §16。
 
 ## 12. 测试矩阵
 
-| 场景 | 期望 | 归属 |
-|---|---|---|
-| 同一 `plugin.json`（含 `ui`）两边解析 | 都通过，字段一致 | S1 |
-| 纯 UI 插件进 agent preset | `ui-plugin`（`EASSEMBLEPLAN`） | S3 |
-| 无 UI 插件安装/签名/索引 | 与现状逐字节一致 | S3 |
-| 带 UI 插件安装成功，索引 digest = `sigDigest` | 通过 | S3 |
-| 篡改 `ui.manifest.json` / plan / module / style | 验签或摘要失败 | S3 |
-| 缺失 `ui.manifest.json` 的安装目录 | `EUIARTIFACT` | S2/S3 |
-| 安装根含 `.tsx` 源码 | 生产拒绝装载 | S4 |
-| 预编译产物缺失 style/i18n | 装载失败，不回退源码 | S2 |
-| 传输层跳过 `ui/` | 后端 digest 不含 UI 文件 | S2 |
-| 非 UI 插件目录被桌面扫描 | 一条 info，不报错，其余继续 | S4 |
-| 未签名插件进生产根 | 拒绝 | S4 |
-| `ui.capabilities` 引用未暴露服务 | 拒绝 | S4 |
-| 签名 keyring 轮换 | 旧 key 拒绝、新 key 通过 | S3 |
-| 打包自检 | 全绿；任一失败则打包失败 | S5 |
+用例在代码中。
 
 ## 13. 兼容与迁移
 
-1. 无 `ui` 插件的 `plugin.json`、签名、`index.json`、CLI 输出全部不变（`sigDigest = backendDigest`）。
-2. ada_t 现有字段 `sha256`/`signature` 保留为 legacy：存在 `plugin.sig.json` 时优先信封；
-   legacy 路径打弃用日志，计划在下一个版本删除。
-3. 现有 ada_t 插件（如 `hello`）需要补 `kind:"ui"`、`version` 已是 semver、id 已是 kebab-case；
-   ada_t 解析器对「无 `kind` 且 `entry` 是组件名」的旧清单，过渡期按 `kind:"ui"` 处理并告警。
-4. 仓库内 47 个内置 Go 插件清单不变（`catalog` 一致性测试不受影响）。
-5. `ada_chat` 旧插件目录：未改造前默认按开发根处理（不强制签名），避免升级即全挂；
-   生产根强制签名只对安装根生效。
+迁移已完成，现状见 §6–§9。
 
 ## 14. 风险、开放问题与 ADR 事项
 
@@ -511,11 +442,4 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 
 ## 15. 验收清单
 
-- [ ] 一个 `plugin.json`（含 `ui`）能被 ada_go、ada_t 同时解析，字段/默认值一致；
-- [ ] 安装/验签覆盖后端 + UI，篡改任一份产物都失败；
-- [ ] 安装端不编译 `.tsx`；预编译产物不依赖源码即可装载；
-- [ ] agent preset 中 `kind:"ui"` 报 `ui-plugin`；全栈插件后端正常装配；
-- [ ] 桌面生产根拒绝未签名/摘要不符；非 UI 目录只记一条 info；
-- [ ] `plugins/` 中的 `ui/` 不进入后端 Artifact digest；
-- [ ] 打包脚本与包内自检覆盖 UI 产物；端到端 demo 可运行；
-- [ ] AGENTS/ADR/ui-framework/ada_t docs/ada_chat README 与代码同一提交更新。
+已被 §16 落地记录取代。

@@ -42,56 +42,7 @@
 
 ## 1. 现状与缺口
 
-### 1.1 现在跨机器人只有一条通道：`bot_send`
-
-当前实现（`ada_chat/internal/app/bot_ops.go:119` `SendBotMessage`）：
-
-1. 发送方由会话绑定确定，模型只能选目标（`to` 按 id 或唯一名字解析）；
-2. 复用目标最近一条未归档会话，`newSession: true` 时新建；
-3. **先尝试注入**当前回合（`bot_ops.go:176`），注入失败才排队（`bot_ops.go:190`）
-   或开新一轮（`bot_ops.go:195`）；
-4. `await: true` 先登记等待（`bot_ops.go:157`），目标这一轮结束时由宿主唤醒发起方；
-5. 消息正文带 `【来自 X】` 前缀，目标不在当前会话时标未读。
-
-它把「发给某个机器人」与「在它的某个会话里落一条用户消息」焊在一起。这个焊点是
-**有用的**（模型确实需要一次能跑到它眼前的消息），但它也是下一条缺口的根因。
-
-`ada_chat` 里真正的投递原语只有三个（`internal/app/app.go`）：
-
-| 原语 | 位置 | 语义 |
-|---|---|---|
-| `deliverContext` | `app.go:811` | 信息：能注入就注入，忙则排队，闲则开一轮 |
-| `sendText` | `app.go:926` | 新一轮输入：落一条 user 消息并交给 agent |
-| `enqueue` | `app.go`（`Session.Queue`） | 目标忙且不支持注入时排队 |
-
-三者都是**点对点**：一次调用只作用于一条会话。
-
-### 1.2 七个具体缺口
-
-| # | 缺口 | 现在只能怎么做 | 代价 |
-|---|---|---|---|
-| G1 | 没有「订阅」概念 | agent 用 `bot_read` 轮询，或 `bot_send(await)` 挂一条 1:1 等待 | 轮询靠模型记得去看；等待有 30 分钟 TTL、5 条/机器人上限 |
-| G2 | 没有广播/扇出 | 逐个 `bot_send` | N 个订阅者 = N 次工具调用、N 次模型决策 |
-| G3 | 宿主事件不流向 agent | agent 只知道自己的回合；别的机器人的启动/完成/任务状态不可见 | 想协作就得轮询 `bot_list`/`bot_read`，或让宿主等它 |
-| G4 | 每加一种互动就加一组 RPC 与工具 | `bot.*` 已 8 个方法（`internal/bot/supervisor.go:468-493`） | 协议面随交互形态线性增长；模型工具清单同步膨胀 |
-| G5 | 等待是 1:1、不可组合 | `BotWait` 绑定「发起会话 → 目标会话 + 目标轮次」（`app/wake.go:30`） | 多目标要登记多条；互等直接拒绝（`wake.go:72`），不能表达「等任意一个」 |
-| G6 | 没有消息级身份与因果链 | 只有会话里的 `【来自 X】` 文本前缀 | 审计只能翻聊天记录；程序无法按来源/主题过滤 |
-| G7 | `ada_chat` 自己不是一等参与者 | UI 插件只有宿主服务调用与快照（`internal/plugins/host.go:714`），没有可订阅的事件流 | 插件只能轮询宿主状态；「机器人之间发生了什么」不可直接订阅 |
-
-### 1.3 现有事件通道盘点（为什么不是「再加一个」）
-
-| 通道 | 方向 | 消费者 | 是否可复用为总线 |
-|---|---|---|---|
-| `control/update`（`provider/control-rpc/endpoint.go:66`） | agent → 宿主，单连接 | 桌面 UI | 否：会话内流式状态，不是跨机器人事件；但它是总线的一个**事件源** |
-| `ask.request` / `notify`（`seam-host.md` §3） | agent → 宿主 | 桌面 UI | 否：单向、面向用户 |
-| `bot.*` / `team.*` 反向方法 | agent → 宿主 | 桌面宿主 | 否：点对点 RPC，不是订阅 |
-| `BotWait`（`app/wake.go`） | 宿主内部登记 | 等待方会话 | 否：1:1、有 TTL、不落盘 |
-| 项目组任务状态（`internal/app/team_task_ops.go`） | 宿主内存 + 文件 | leader 的 `team_tasks` 工具 | 否：查询式，不是推送 |
-| 定时任务（`internal/app/schedules.go`） | 宿主循环 | 目标会话 | 否：单目标触发 |
-
-**结论**：这些通道各有明确职责，缺的是一层「按主题解耦、可多播、可跨进程」的路由。
-
----
+立项时缺口已由 §5–§13 规范与实现覆盖；现状见功能清单。未完成：ack 与 bot_send 移除窗口，见 §14。
 
 ## 2. 目标与非目标
 
@@ -121,33 +72,9 @@
 
 ---
 
-## 3. 与 MQTT 的关系（采纳/裁剪表）
+## 3. 与 MQTT 的关系
 
-「类似 MQTT」指的是**订阅发布模型**，不是线协议。逐项对照：
-
-| MQTT 概念 | 本设计 | 说明 |
-|---|---|---|
-| topic / filter | ✅ | `/` 分段，`+` 单层，`#` 末尾多层 |
-| publisher/subscriber 解耦 | ✅ | broker 匹配后扇出 |
-| broker | ✅ | 在 `ada_chat` 进程内 |
-| QoS 0 | ✅ | 默认；投递尽力，失败计数 |
-| QoS 1 | ⚠️ | 只对 `auto` 的「写进会话」成立：一旦落进 `state.json` 就是持久事实；**不做重传** |
-| QoS 2 | ❌ | 无 exactly-once 需求 |
-| retain | ❌ | 状态快照走查询 API；避免「订阅时收到一条旧状态」的歧义 |
-| last will | ❌ | 宿主已经发布 `sys/bot/<id>/state`（崩溃/停止），不需要客户端遗嘱 |
-| keepalive | ❌ | 宿主 keeper 管进程；agent 不持有长连接心跳 |
-| clean/durable session | ❌ | 订阅持久化，消息队列不持久化 |
-| wildcards | ✅ | 但有 ACL 与深度限制 |
-| payload | ⚠️ | 只有 `text` + 扁平 `attrs`，不是任意字节 |
-| ordering | ✅（局部） | 同一 UI 线程、同一订阅 FIFO；无全局跨发布者顺序承诺 |
-| dedup | ❌ | 不重传，因此不需要去重；`id` 只用于审计与关联 |
-| request/response | ⚠️ | v1 靠现有等待唤醒；`replyTo`/`correlationId` 字段预留，P2 才实现 |
-| auth | ✅ | 身份来自控制连接绑定；没有独立凭证 |
-| TLS / 网络 | ❌ | 只在本机进程内 |
-
-**一句话**：借 MQTT 的**主题与解耦**，不借它的**线协议与投递保证**；投递保证由「会话事实」承担。
-
----
+采纳主题/订阅语义、裁剪 MQTT 协议层；规范本体见 §5–§8。
 
 ## 4. 总体架构
 
@@ -921,78 +848,12 @@ session 存在且未归档、team 身份仍匹配），校验失败的直接丢�
 
 ## 15. 代码落点与工作量
 
-| 模块 | 新增/改动 | 预估非空行 | 说明 |
-|---|---|---|---|
-| `ada_chat/internal/bus/` | 新 | ~1,100 | topic/信封/broker/限额；纯标准库 |
-| `ada_chat/internal/app/bus.go` + `bus_events.go` | 新 | ~600 | 宿主集成、事件格式、投递适配、sweep |
-| `ada_chat/internal/bot/supervisor_bus.go` | 新 | ~260 | RPC 方法、身份、错误映射 |
-| `ada_chat/internal/bot/supervisor.go` | 改 | ~15 | 注册处理器 + hello 扩展 |
-| `ada_chat/internal/app/{state,schedules,team_task_ops,team_memory,app}.go` | 改 | ~80 | 持久化字段、事件发布点、sweep 调用 |
-| `ada_chat/internal/ui/{sidebar,bots}.go` + `plugins/host.go` | 改/新 | ~150 | 订阅计数、插件服务（list/publish/subscribe/poll/unsubscribe + `bus.event`）与卸载回收 |
-| `ada_go/plugins/tool/bus-helper/` | 新 | ~370 | 工具 + waterfall 拉取 + guide |
-| `ada_go/plugins/tool/bus-helper/plugin.json` + `docs/tool-bus-helper.md` | 新 | ~80 | 清单与契约 |
-| `ada_go/plugins/tool/bot-helper/plugin.ts` | P1 改 | ~0（P2 弃用） | P1 不改工具 |
-| `ada_go/{examples/rpc/rpc.preset.json,scripts/package.ps1,AGENTS.md}` | 改 | ~15 | 启用、发布线、文档索引 |
-| 测试（Go + TS） | 新 | ~1,300 | 见 §16 |
-
-**总规模**：生产约 2,400 行、测试约 1,300 行。`ada_chat` 无行数门禁；`ada_go` 侧占用
-单插件默认 800 行预算内，不触发 ADR。
-
-**不引入任何第三方依赖**：broker 用标准库；TS 只用 `ada:host`/`ada:prompt`。
-
-### 15.1 实施顺序（每个切片都能独立验证）
-
-| 切片 | 内容 | 验证 |
-|---|---|---|
-| S1 | `internal/bus`：主题校验/匹配、订阅表、信封、限额 | `go test ./internal/bus`（纯逻辑，不碰 App） |
-| S2 | App 集成：隐式 inbox、`deliverToBotSession`、`turn-end`/`state` 事件 | `go test ./internal/app -run TestBus`（fake engine） |
-| S3 | RPC `bus.publish/subscribe/unsubscribe/list` + `bus-helper` + preset | `go test ./internal/bot -run TestRPCBus`、`platform/bridge -run TestTSBusHelper` |
-| S4 | `pull` 的 waterfall 注入、订阅持久化、会话/机器人清理 | `TestTSBusPullInjection`、`TestBusSubscriptionRestore` |
-| S5 | ACL/限额硬化、防环、UI 行与 tooltip | 拒绝矩阵、`TestBusSelfDeliveryBlocked`、UI 测试 |
-| S6 | P1：`bot.send` 改走 `deliverToBotSession`，做语义等价回归 | 既有 `bot_*`/`wake_*` 全绿 |
-| S7 | P2：UI 插件订阅（`host.bus.subscribe/poll/unsubscribe` + `bus.event` + 面板实时消息） | `TestUISubscribe`、`TestHostBusPluginSubscribe`、`TestBusPluginSubscribePoll` |
-| S8 | P2：`sys/bus/drop` 每 20 秒窗口聚合（含扇出超限）；UI 插件可订阅控制命名空间 | `TestDropAggregation`、`TestFanoutDropAggregation`、`TestBusDropEvent` |
-
-**先做 S1/S2 的原因**：它们不依赖 agent 侧插件，能先用 fake engine 把「发布 → 匹配 → 投进会话」
-跑通；S3 再接真实进程。这样每一步都有可回滚的中间态。
-
----
+已实现，落点以代码为准；历史切片计划已删。
 
 ## 16. 测试计划
 
-| 层 | 用例（提案命名） | 守什么 |
-|---|---|---|
-| `internal/bus` | `TestTopicValidate`、`TestTopicMatch`（含 `+`/`#` 边界、空段、8 层） | 语法与匹配 golden |
-| `internal/bus` | `TestBrokerFanoutOrder`、`TestBrokerQuota`、`TestBrokerQueueTTL` | FIFO、限额、队列清理 |
-| `internal/app` | `TestBusAutoInjectsIntoRunningTurn`、`TestBusAutoStartsTurnWhenIdle` | 与 `bot_send` 同分支 |
-| `internal/app` | `TestBusPullStaysUntilDrain`、`TestBusDrainMarksConsumed` | 拉取不丢/不重复（at-most-once 语义） |
-| `internal/bus` | `TestDigestAccepted` | digest v1 与 pull 同队列可用 |
-| `internal/plugins` | `TestHostBusList` | `host.bus.list` 暴露与快照字段 |
-| `internal/plugins` | `TestHostBusPluginSubscribe`、`TestHostBusList` | `host.bus.subscribe/poll/unsubscribe` 暴露与订阅归属、停机回收 |
-| `internal/app` | `TestBusPluginSubscribePoll`、`TestBusPluginSubsNotPersisted` | 插件订阅 ACL、`bus.event` 通知、poll 取走、不落盘 |
-| `internal/bus` | `TestUISubscribe`、`TestUISubscribeLimit`、`TestDropAggregation`、`TestFanoutDropAggregation`、`TestDrainResultWireFields` | 插件订阅 pull 语义、归属、回收、每插件上限、丢弃窗口聚合（含扇出超限）、drain 线上字段名 |
-| `internal/bot` | `TestRPCInteropBusPullInjection` | 真实 ada 进程：订阅 pull → allowSelf 发布 → 下一轮 llm/request 注入「消息总线」并建上下文行 |
-| `internal/app` | `TestBusReplyIsManual` | `replyTo`/`correlationId` 只透传：无自动 ack、回复或补发 |
-| `internal/app` | `TestTeamTaskEmptyResultFails` | 空结果判失败、任务结束回收该会话订阅 |
-| `internal/app` | `TestReadOnlyCopyTaskSkipsAudit` | 只读任务不回写、不产生写集外审计 |
-| `internal/app` | `TestBusDropEvent` | `sys/bus/drop` 聚合发布、UI 插件订阅可见、空窗口不发 |
-| `internal/app` | `TestBusDigestFlush` | 窗口到点合并投递、队列清空 |
-| `internal/app` | `TestBusSubscriptionCleanupOnSessionDelete`、`TestBusSubscriptionRestore` | 清理与持久化恢复 |
-| `internal/app` | `TestBusSelfDeliveryBlocked`、`TestBusAutoDegradesToPullAtRateLimit` | 防环与背压 |
-| `internal/bot` | `TestRPCBusPublishIdentity`、`TestRPCBusSubscribeACL`、`TestRPCBusDrainTimeout` | 身份/ACL/UI 超时 |
-| `internal/app` | `TestBusSendParityWithBotSend`（P1） | 会话内容/返回结构 golden |
-| `platform/bridge` | `TestTSBusHelper`、`TestTSBusPullInjection` | TS 工具与 `llm/request` 注入 |
-| `internal/ui` | `TestPluginTrayOpensBusPanel` | 抽屉入口 → `open` → 面板订阅/取消/实时消息链路 |
-| `internal/ui` | `TestBotRowShowsBusSubscriptions`、`TestBusContextRowLabel` | tooltip 与过程行 |
-| 互操作 | `TestRPCInteropBus`（沿用 `ADA_RPC_INTEROP_*` 开关） | 真实 `ada rpc` 进程：A 发布、B 订阅、B 会话出现总线行 |
+用例在代码中；历史计划已删。
 
-回归基线：P1 必须跑 `go test ./internal/app -run 'TestBotSend|TestWaiter|TestWake|TestBusSend|TestBusSendParity'`、
-`go test ./internal/bot -run 'TestRPCBotSendAwaitAndWake'`，以及 `bot_ops_test.go` /
-`bot_send_inject_test.go` 的全部用例。
-
-### 16.1 P0 已落地的验证
-
-```powershell
 # ada_chat
 go test ./internal/bus -count=1
 go test ./internal/app -run 'TestBus|TestBusSendParity' -count=1
@@ -1022,41 +883,11 @@ go test ./internal/bot -run TestRPCInteropBusPullInjection -v -count=1
 
 ## 17. 风险与替代方案
 
-| 风险 | 影响 | 缓解 | 残余 |
-|---|---|---|---|
-| 事件风暴烧 token | 成本失控 | 默认 `pull`、`auto` 3/6/20 三档频率、扇出 32、`digest` | 显式互订 `turn-end` 的低速循环 |
-| 提示注入 | 模型把别人消息当用户指令 | 前缀/说明/来源标注 + UI 可见 | 模型仍可能误判；需要 agent 侧提示词纪律 |
-| UI 线程被 publish 阻塞 | 卡帧/反向请求超时 | 64K/32 扇出上限；不做后台投递；`OnUI` 5s 超时 | 极端大扇出仍会占一帧 |
-| 订阅静默失效 | agent 以为还在收 | `bus.list` 显示、`sys/bus/drop` 诊断、队列 dropped 计数 | 没有主动告警；P2 面板 |
-| 身份/ACL 漏判 | 越权读私信/伪造宿主事件 | `inbox` 禁订阅、`sys/*` 禁发、别名只指自己、单测拒绝矩阵 | wildcard 与别名组合需要穷举测试 |
-| 持久化订阅变脏 | 重启后投给已删会话 | 恢复时校验 owner/archived；删除/归档时同步清理 | 跨版本字段兼容 |
-| `pull` 丢消息 | 事件处理缺一条 | 需要不丢用 `auto`；`dropped/more` 让模型知道 | at-most-once 是明确取舍 |
-| 与 `bot_send` 双写 | 同一条消息投两次 | P1 只保留一条投递路径；`bot.send` 不再直接调 `deliverContext` | 有条件的分支要代码审查 |
-| 非桌面宿主 | 工具报错 | `caps().extensions` 检查 + `EUNIMPLEMENTED` | 无 |
-
-**被否决的方案**（§4.2）：独立 broker 进程、agent 内 broker、文件队列轮询、扩 `bot_send`。
-**远期扩展**（不在本设计内）：`replyTo`/`correlationId` 请求-响应（P2）、retain 最后状态（P3）、
-独立 broker + 本机 Unix socket/TCP（若出现非桌面客户端）、`ada_chat` 多实例共享（需要传输与鉴权）。
-
----
+已决事项见 §0/§14；未完项仅 ack 与 bot_send 移除窗口。
 
 ## 18. 待确认决策
 
-| # | 问题 | 本设计建议 | 影响 |
-|---|---|---|---|
-| Q1 | 主题分隔符 | `/`（MQTT 风格） | 影响所有示例与工具文案 |
-| Q2 | agent 新建订阅的默认模式 | `pull` | 默认 `auto` 会大幅提高成本 |
-| Q3 | 订阅是否落盘 | 是（`busSubs`） | 与「等待不落盘」不同，理由见 §13 |
-| Q4 | `sys/team/**` 的读权限 | 仅成员（`@team`） | 普通机器人读不到别组任务 |
-| Q5 | 是否允许 agent 订阅自己的 `inbox` | 不允许（宿主已隐式投递） | 简化 ACL；想看自己的消息看会话 |
-| Q6 | 是否实现 `digest` | v1 已按队列合并实现；窗口 flush 留 P2 | 事件流的成本兜底 |
-| Q7 | `bot_send` 何时改为总线 | 总线稳定一个发布窗口后（P1） | 影响回归范围 |
-| Q8 | UI 总线面板 | P2 面板已实现：诊断、`topic/*` 测试发布、本面板订阅/取消、实时消息与 `sys/bus/drop` 可见 | 面板订阅只会通知本插件，不影响 agent |
-| Q9 | 是否给 UI 插件开放 `host.bus.*` | 已开放 list/publish/subscribe/poll/unsubscribe；发布限 `topic/*`，订阅只拒 `sys/bus`，插件订阅不落盘 | 插件生态；不阻塞核心 |
-| Q11 | 请求-响应的自动 ack/重传 | 不做；`replyTo`/`correlationId` 只透传，收到方自己回复 | 避免引入未定义的重传语义 |
-| Q10 | 远端/多实例 | 远期 | 需要网络传输与鉴权，另立设计 |
-
----
+已决，结论并入 §5–§14。
 
 ## 19. 一页速查
 

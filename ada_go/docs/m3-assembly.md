@@ -134,7 +134,6 @@ up, err := assemble.Up(app, manifests, plan, lookup)
 - 计划本身不通过时直接拒绝执行(不会「装一半再报错」)。
 
 ## 7. CLI: `ada plan` / `ada up` / `ada inspect`
-## 7. CLI: `ada plan` / `ada up`
 
 ```powershell
 go run ./cmd/ada plan examples/plugins                 # 纯目录:顺序 + 可选依赖告警
@@ -160,34 +159,7 @@ go run ./cmd/ada inspect --preset examples/git-ts/git.preset.json -json
 
 ## 8. 测试矩阵
 
-| 场景 | 用例 |
-|---|---|
-| 清单解析与字段校验 / 未知字段 / 目录扫描 | `plugin.TestParseValidManifest`、`plugin.TestValidateRules`、`plugin.TestRejectsUnknownField`、`plugin.TestLoadDir` |
-| 拓扑顺序 + 可选依赖告警 | `assemble.TestPlanOrderIsDeterministic` |
-| 缺提供者 / 重复提供者 / 成环 / 级联阻断 / disabled / 重复 id | `assemble.TestPlan*` |
-| 按序挂载并真的提供服务 | `assemble.TestUpMountsInPlanOrder` |
-| 失败逆序回滚 / 坏计划拒绝 / 缺 Lookup | `assemble.TestUpRollsBackOnFailure`、`assemble.TestUpRejectsBadPlan`、`assemble.TestUpWithoutLookup` |
-| preset:展开 + disabled + config 深合并 | `preset.TestLoadExpandAppliesDisableAndPatch` |
-| preset:enable 白名单收口 / 缺失目标报错 | `preset.TestExpandEnableAllowlist` |
-| preset:相对路径按文件目录解析 | `preset.TestRelativeToPresetDir` |
-| preset:未知 disable/patch 目标报错 | `preset.TestUnknownTargetsFail` |
-| preset:自身校验 / 跨目录重复 id | `preset.TestPresetValidation`、`preset.TestDuplicateIDAcrossDirs` |
-| go 插件按注册表装载(含缺注册报错) | `loader.TestGoLookup` |
-| ts 源码/Artifact 模式装载并挂载 | `loader.TestTSSourceLookup`、`loader.TestTSArtifactLookup` |
-| 清单信息不足/未知 kind / 扫描排除规则 | `loader.TestTSLookupErrors`、`loader.TestCollectSources` |
-| Inspect 能看到 fiber/服务/effect 标签 | `kernel.TestInspectShowsEffects` |
-| 延迟激活:startup only / Ensure 幂等 / 错误 | `assemble.TestUpLazyMountsStartupOnly`、`TestEnsureMounts`、`TestEnsureErrors` |
-| startup 失败逆序回滚 | `assemble.TestUpLazyStartupFailureRollsBack` |
-| activation 校验 | `plugin.TestActivation` |
-| 服务触发挂载/未知服务/幂等 | `assemble.TestEnsureForService` |
-| EnsureAll 按 id 排序挂载 | `assemble.TestEnsureAll` |
-| TriggerOnCron 参数校验/注册冲突/Dispose | `assemble.TestTriggerOnCronValidation`、`TestTriggerOnCronRegister` |
-| 并发 Ensure 只挂载一次(-race) | `assemble.TestDeferredConcurrentEnsure` |
-| 并发 TriggerOnCron 只成功一次 | `assemble.TestDeferredConcurrentTrigger` |
-| TriggerOnEvent 触发/取消/参数 | `assemble.TestTriggerOnEvent` |
-| 懒激活回收/重新激活/依赖者跳过/换清单 | `assemble.TestDeferredReclaimIdleAndReEnsure`、`TestDeferredReclaimSkipsDependents`、`TestDeferredReplaceManifest` |
-| 热重载成功/失败回滚/lookup 失败保旧/门禁拒绝/状态保留/Broker 同步/Adopt | `assemble.TestReloader*`(8 例) |
-| 清单信息不足/未知 kind / 扫描排除规则 | `loader.TestTSLookupErrors`、`loader.TestCollectSources` |
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。
 
 ## 9. 已知边界与下一步
 
@@ -207,11 +179,4 @@ go run ./cmd/ada inspect --preset examples/git-ts/git.preset.json -json
 
 ## 10. 验证命令
 
-```powershell
-go test -race -count=1 ./...                 # 含 plugin / assemble / loader / preset
-go run ./cmd/ada plan examples/plugins       # 人可读计划
-go run ./cmd/ada plan --preset examples/presets/base.preset.json
-go run ./cmd/ada up --preset examples/git-ts/git.preset.json      # 真的挂载 TS 插件
-go run ./cmd/ada inspect --preset examples/git-ts/git.preset.json # 诊断快照(fiber/服务/effect/事件)
-pwsh scripts/guard.ps1                       # 红线门禁
-```
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。

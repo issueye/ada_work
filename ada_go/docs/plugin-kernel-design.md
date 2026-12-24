@@ -4,8 +4,7 @@
 
 | 项 | 值 |
 |---|---|
-| 状态 | 设计稿（待评审），未写实现 |
-| 目标仓库 | `E:\codes\go_projects\ada_go_v2`（当前为空） |
+| 状态 | 设计 rationale（2026-11-19 立项）；功能状态以 `docs/feature-inventory.md` 为准，变更以根 CHANGELOG 为准 |
 | 依赖基线 | `github.com/egoist/mygo`（桌面壳/UI）、`github.com/MoeForge/moejs v0.1.0-alpha.11`、`github.com/evanw/esbuild v0.28.2` |
 | 参考实现 | DeepSeek Harness 的 `@deepseek-ai/cordis@4.1.0`（Context/Fiber/Service/Effect/Event/Loader） |
 | 现实基线 | ada_go v1（`internal/agent_core/plugins/platform/host/*`、`internal/common/pluginapi/*`） |
@@ -30,28 +29,11 @@
 
 ### 1.1 ada_go v1 已经跑通了什么
 
-v1 是一个成熟但**功能化**的插件宿主（`internal/agent_core/plugins/host`，约 60 个文件）：
-
-| 已有能力 | 实现位置 | 对 v2 的意义 |
-|---|---|---|
-| 清单校验 + 信任分级 + Ed25519 验签 | `pluginapi/manifest.go`、`trust.go`、`signature.go` | 直接移植；签名覆盖「去 sig 清单 + 目录摘要」 |
-| 每插件一个 moejs Runtime + 一条 owner goroutine | `platform/host/runtime.go` | 并发模型已验证：调用经 channel 串行，跨插件天然并行 |
-| 虚拟模块表 + `Link`/`Resolver`（不读盘、不解析 node_modules） | `platform/host/load.go` | v2 编译层的模块装载可直接复用 |
-| 宿主模块表（`node:fs/path/crypto/...` 自实现） | `platform/host/caps.go`、`platform/host/nodemods/*` | 纯计算部分可复用 |
-| 十类能力桥（fs/exec/process/config/events/turn/dispatch/catalog/processes/ui） | `platform/host/cap_*.go` | 沙箱边界与限额是最大资产 |
-| 预算分档 + 熔断半开探测 | `platform/host/budget.go`、`breaker.go` | 直接复用，v2 再叠「激活配额」 |
-| 贡献装配事务（staging → commit → rollback） | `platform/host/staging.go` | v2 升级为 effect 撤销栈 |
-| 钩子链（14 点位、5 档动作、超时忽略） | `plugins/hooks.go` | v2 泛化成事件总线的一种分发模式 |
+v1 盘点为历史背景，现行结论见 `ada_go/AGENTS.md` §11（四处有意反转、不迁移 v1 插件）；原文靠 git 追溯。
 
 ### 1.2 v1 的结构性缺口
 
-1. **没有依赖图**。装配顺序 = 产品声明顺序 + 第三方按 id 排序；没有 `inject`/`provide`，无法表达「A 必须在 B 之后，B 不在则 A 待机」。
-2. **没有服务容器**。`host.Context` 是「每调用注入的回调结构体」，不是服务定位器：插件拿不到别的插件，只能通过三条约定的桥（动作绑定、工具发现、投递）间接协作。
-3. **没有可撤销的贡献**。撤销粒度是「整插件」；运行期 `agent.register*` 只记 warning。
-4. **能力位已退化为词汇**。2026-11-10 决策后「能力不决定装什么」，宿主对全部插件装同一套桥——安全边界只剩宿主内建实现，清单里的 `capabilities` 不再有强制力。
-5. **钩子是空转资产**。14 个点位、动作分级、超时策略都实现了，但全仓 23 个插件零使用、零声明。
-6. **官方插件其实没编译 TS**。`plugins/official/build.mjs` 用 Node ≥22.13 的 `module.stripTypeScriptTypes` 做类型擦除；第三方插件的 `.ts` 直接当 JS 读。文档里「esbuild 编译」与代码不符。
-7. **重载是整装配双代重建**。改一个插件要重建整代装配、排空 30s，没有插件级热插拔。
+同 §1.1，现行结论见 AGENTS §11。
 
 ### 1.3 Cordis 值得学的与不值得学的
 
@@ -314,7 +296,6 @@ func (cronPlugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose,
               └──────────┘
 ```
 
-| 状态 | 含义 | 可接收的调用 |
 |---|---|---|
 | `pending` | 已创建，依赖未满足 | 无 |
 | `loading` | 正在 `Open` + `Apply` | 无（调用方等待 `Ready`） |
@@ -798,82 +779,7 @@ var FSTools = kernel.Func("tools-fs", func(ctx *kernel.Context, cfg kernel.Confi
 
 ### 9.2 `plugin.json`（v2 schema）
 
-> 实际实现的清单字段由 `ada_plugin.PluginManifest` 定义：与桌面侧(`ada_t`)共用一份并集 struct,
-> 两侧各跑一个校验器(`ValidateAgent` / `ValidateUI`),见 [ADR 0027](adr/0027-plugin-manifest-unification.md)。
-> 下面这段是设计期草案,字段形状以实际 struct 与 `docs/version.md` 为准。
-
-```jsonc
-{
-  "id": "tools-fs",                       // ^[a-z][a-z0-9-]{1,63}$，必须等于目录名
-  "name": "文件工具",
-  "version": "1.2.0",
-  "apiVersion": 2,                         // 内核 API 主版本，不匹配拒绝装载
-  "kind": "ts",                            // ts | go | bundle
-  "description": "读写工作区文件",
-  "trust": "official",                     // builtin | official | verified | third-party
-
-  "entry": "src/index.ts",                 // 插件目录内相对路径；打包产物见 artifact
-  "inject": ["tools", "clock"],            // 必需服务（未满足 → pending）
-  "injectOptional": ["approval"],          // 可选服务（缺失也激活）
-  "provide": [                             // 提供的服务与契约版本
-    { "name": "fs", "version": 1, "kind": "object" }
-  ],
-
-  "capabilities": [                        // 授权，不是服务可见性
-    "fs.read",
-    "fs.write.workspace",
-    "secrets.TOKEN"
-  ],
-
-  "config": "./config.schema.json",         // 也可内联：{ "type": "object", ... }
-
-  "contributes": {
-    "tools": [
-      { "name": "read_file", "summary": "读取文件",
-        "input": "./schemas/read_file.json",
-        "readOnly": true, "timeoutMs": 30000 }
-    ],
-    "pages":  [ { "slug": "fs", "title": "文件", "icon": "folder", "render": "host" } ],
-    "slots":  [ { "slot": "settings.section", "component": "FsSettings", "order": 20 } ],
-    "routes": [ { "method": "GET", "path": "/fs/tree" } ],
-    "commands":[ { "id": "fs.refresh", "title": "刷新文件树" } ],
-    "events": [ { "on": "turn/before", "mode": "waterfall", "handler": "beforeTurn" } ]
-  },
-
-  "runtime": {
-    "pool": 1,                             // 1 = 单 Runtime；>1 仅无状态插件
-    "memoryLimit": "64MiB",
-    "initTimeoutMs": 5000,
-    "callTimeoutMs": 30000,
-    "idleTTL": "10m"                       // 闲置回收（调度编排，§12.3）
-  },
-
-  "activation": ["onStartup", "onCommand:fs.refresh", "onService:fs"],
-
-  "engines": { "ada": ">=2.0.0 <3.0.0" },
-
-  "artifact": {
-    "entry": "dist/plugin.artifact.json",
-    "digest": "sha256:…",
-    "signature": "ed25519:…"
-  }
-}
-```
-
-字段规则（相对 v1 的变化）：
-
-| 字段 | 变化 | 理由 |
-|---|---|---|
-| `backend.entry` → `entry` | 拍平 | 前后端不再分两段（前端贡献由宿主渲染） |
-| 新增 `inject/injectOptional/provide` | **核心新增** | 依赖编排与延迟激活 |
-| `capabilities` | 语义从「词汇」恢复为「授权」 | §13 双重门禁 |
-| 新增 `contributes.events` | 声明式事件挂载 | 让贡献可静态审计，不必跑代码 |
-| 新增 `runtime` | 池化/预算/闲置 | 调度编排 |
-| 新增 `activation` | 懒加载 | 调度编排 |
-| 新增 `engines.ada` | 版本兼容 | 取代 v1 的 `minAppVersion` 语义 |
-| 删除 `frontend.slots/pages/...` | 统一进 `contributes` | 单一贡献目录 |
-
-校验时机：**install 时**做「形状 + schema + 编译 + 链接 + 签名」五连检（不执行代码，v1 `ValidateScript` 的加强版）；**装配时**做「依赖 + 能力 + 契约版本」检查；**运行期**只在贡献注册处做形状断言。
+字段权威是 `ada_plugin.PluginManifest` 代码形状 + ADR 0027 + [plugin-authoring.md](plugin-authoring.md) §3；设计期 JSONC 草案已删。信任边界不变：清单声明不等于授权，host/caps 校验见 [caps.md](caps.md)。
 
 ### 9.3 TS 插件模块形态
 
@@ -1098,17 +1004,7 @@ type PluginError struct {
 
 ### 10.7 编译期性能（实测）
 
-| 项 | 数值 | 来源 |
-|---|---|---|
-| `Transform` 524 B TSX | 0.77 ms | 本机实测（Go 1.27.1 / esbuild 0.28.2） |
-| `Transform` 5.2 KB TS | 0.88 ms | 同上 |
-| 16 goroutine × 50 次并发 | 259 ms / 800 次，0 错误 | 同上 |
-| `api.Build` 增量 `Rebuild` | ≈0.51 ms | 同上（虚拟文件系统） |
-| 20 文件插件一次全量编译 | ≈15–20 ms | 推算（0.8 ms × 20，串行） |
-
-结论：编译成本对「安装期/启动期一次性」完全可接受；**不应**在做「每次调用都编译」的设计。
-
----
+实测数字已过期且多处重复，删除；预算口径见 AGENTS §5.3/§6.3，现行状态见功能清单与 CHANGELOG。
 
 ## 11. 运行时层：moejs 的边界与桥
 
@@ -1816,53 +1712,7 @@ func (b *Broker) Authorize(ctx context.Context, p PluginRef, cap caps.Cap, targe
 
 ### 14.3 mygo 桌面宿主集成
 
-内核是 headless 的，mygo 只做「窗口 + UI 渲染 + 系统能力」。两者在 `platform/host/desktop` 一个适配器里会合：
-
-```go
-func main() {
-    app := ada.New(ada.Options{Home: home})
-    kernel := app.Kernel()
-
-    // 1) 内核在后台跑，UI 不等它
-    go func() { _ = kernel.Start(context.Background()) }()
-
-    // 2) 插件静态资源：自定义协议，零拷贝、可流式（mygo.Protocol.HandleFunc 原生支持）
-    _ = mygo.Protocol.HandleFunc("ada-plugin", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        if !kernel.CanServe(r.URL.Path) { http.NotFound(w, r); return }
-        kernel.ServeAsset(w, r)                       // 只服务已装插件目录
-    }))
-
-    // 3) 页面调用插件：类型化绑定，只给可信页面；方法内部再走内核权限
-    mygo.Bind(adaService{kernel})
-
-    // 4) 贡献变化 → mygo 类型化事件 → UI
-    contribChanged := mygo.NewEvent[ada.ContribEvent]("ada:contrib")
-    kernel.OnContribChanged(func(ev ada.ContribEvent) {
-        if err := contribChanged.Broadcast(ev); err != nil { /* log */ }
-    })
-
-    // 5) 需要直接操作原生 UI 时，切回主线程（阻塞式，勿在热路径调用）
-    mygo.RunOnMain(func() { panel.Refresh(kernel.Snapshot()) })
-
-    mygo.NewWindow(mygo.WindowOptions{URL: "/"})
-    mygo.Run()
-}
-```
-
-规则：
-
-| 关注点 | 做法 | 理由 |
-|---|---|---|
-| 线程 | 内核 goroutine 与 UI 主线程分离；UI 变更走 `mygo.RunOnMain`（阻塞）或 `mygo.NewEvent[T].Broadcast`（异步） | mygo 的 UI 只能在主线程改（C6） |
-| 插件页面 | `contributes.pages` 由宿主渲染成 mygo native UI（list/detail/form 组件），或在前端路由里挂 `slots` | v1 已验证：插件不画 UI，宿主决定展示 |
-| 插件窗口 | 只有显式 `ui.openWindow` 能力才允许；默认「面板」形态 | 防止插件乱开窗 |
-| 事件 | 内核事件 → mygo typed event（`mygo.NewEvent[T]`）→ 前端订阅 | 类型化 IPC，避免字符串协议 |
-| 大对象 | 图片/音频走 `ada-plugin://` URL 或字节流，不进 JSON | 数据面留在 Go（v1 核心经验） |
-| 开发 | `mygo dev` 跑前端热更；`ada dev` 跑插件热更；两者独立 | 关注点分离 |
-| 打包 | 内置插件 Artifact 用 `embed` 随二进制；第三方装到 `PathUserData/plugins` | 单二进制 + 可选扩展 |
-| 退出 | `mygo` 退出前 `kernel.Stop(10s)`，逆序回收 | 防止悬挂 goroutine/句柄 |
-
-**与 mygo 编译期插件（`mygo.Use`）的关系**：继续保留。mygo 的 `mygo.Plugin` 是「Go 服务 + npm 包」的**受信编译期能力**（fetch/sqlite/terminal），内核插件是**可安装的运行期扩展**。两者不互相替代：前者给页面用，后者给整个应用（含 headless）用。内核不依赖 mygo，桌面适配器才依赖。
+已被 ada_chat 取代（host/desktop 已放弃，见功能清单已放弃项）；桌面宿主现状见 ada_chat/README 与 team.md。
 
 ### 14.4 测试策略
 
@@ -1892,26 +1742,9 @@ func TestReadFile(t *testing.T) {
 
 ## 15. 性能与体积预算
 
-### 15.1 实测基线（本机 Go 1.27.1 / windows/amd64，`CGO_ENABLED=0`）
+### 15.1 实测基线
 
-| 二进制 | 未 strip | strip |
-|---|---|---|
-| 空程序（hello） | 1.85 MB | 1.22 MB |
-| + `moejs`（Compile+Runtime+Call 冒烟） | **12.32 MB**（+10.5） | **8.63 MB**（+7.4） |
-| + `esbuild/pkg/api`（Transform 冒烟） | **11.65 MB**（+9.8） | **8.33 MB**（+7.1） |
-| 三者同进程（推算） | ≈ 22 MB | ≈ 16 MB |
-
-> 结论：**moejs 是刚需，esbuild 不是**。发布物只带 moejs；esbuild 只进 CLI/开发构建（`-tags adaesbuild` 才进桌面应用）。
-
-| 运行时开销 | 数值 | 来源 |
-|---|---|---|
-| 新建 Runtime | 1.39 µs | moejs 基准 |
-| 新建 + 加载最大插件 | 71 µs | 同上 |
-| 单次跨边界调用（含参数/结果转换） | 6.86 µs | 同上 |
-| 每 Runtime 常驻 | 80.5 KiB | 同上 |
-| 编译最大插件（进程内一次） | 2.2 ms | 同上 |
-| `Transform` 单文件 | 0.77–0.88 ms | 本机实测 |
-| 20 文件插件全量编译 | 15–20 ms | 推算 |
+实测表已过期删除，预算口径见 AGENTS §5.3。
 
 ### 15.2 目标预算
 
@@ -1924,184 +1757,17 @@ func TestReadFile(t *testing.T) {
 | 内存（100 个活跃 JS 插件） | ≤ 120 MB | 80.5 KiB × 100 ≈ 8 MB 引擎 + 插件自身堆 |
 | 装配 200 entry 的 Plan 计算 | ≤ 20 ms | 纯图算法 |
 
-### 15.3 优化手段（按收益排序）
+### 15.3 优化手段
 
-1. **懒激活**（默认 `onService`）：启动只跑必需的 5–10 个插件。
-2. **Artifact 缓存 + 内容哈希**：跨进程命中，避免重复编译。
-3. **`*Module` 进程内共享**：同一插件多个 Runtime 只编译一次（池化插件受益最大）。
-4. **JSON 边界最小化**：大对象走句柄/URL；工具参数直接 `json.RawMessage` 透传，不二次解码。
-5. **数据面留在 Go**：图片/音频/流式增量不跨边界（v1 已验证这是最大收益点）。
-6. **idle 回收**：长尾插件回到 cold，释放 Runtime 与堆。
-7. **批量编译并发**：`Transform` 并发安全（实测 800 次 0 错误）。
-8. **不做的事**：不为「省 6 µs」把服务搬进 JS；不把字节码落盘（moejs 不支持）。
+历史优化清单删除，现行性能结论见 CHANGELOG。
 
----
 ## 16. 目录结构与代码骨架
 
-### 16.1 仓库布局
-
-```
-ada_go_v2/
-  go.mod                      module github.com/issueye/ada_go_v2
-  platform/kernel/                     ← 纯 Go，不依赖 moejs / mygo
-    app.go                    App：根 Context、代际、生命周期
-    context.go                Context 派生（Extend/Isolate/Intercept）
-    fiber.go                  Fiber 状态机、epoch、Ready/Update/Reload/Dispose
-    scope.go                  作用域与 effect 栈（逆序回收）
-    service.go                服务表、Impl、单写者、dependents
-    event.go                  五种分发 + 监听器排序/超时
-    config.go                 Config 快照、Decode、volatile
-    schema/                   JSON Schema 子集（校验 + 默认值 + simplify）
-    errors.go                 错误码与类型
-  platform/plugin/                     清单、发现、Artifact、安装、信任、签名
-  ../ada_jsrt/                        同级独立库(github.com/issueye/ada_jsrt)
-    compile/                  esbuild Transform 管线、模块表、缓存、sourcemap
-    jsrt/                     moejs 适配：Entry/Runtime/Loop/Loader/Bridge/Budget/Breaker
-      api/                    宿主模块实现（ada:fs / ada:exec / ada:clock …）
-  platform/caps/                       能力授权与沙箱（fs/net/exec/proc/secrets/ui/config/audit）
-  contrib/                    贡献目录（tools/providers/prompts/actions/routes/pages/slots/jobs）
-  platform/assemble/                   Plan/Graph/Assembler/Report/Generation
-  platform/flow/                       流水线：DSL、执行、检查点、受限表达式
-  platform/sched/                      激活、配额、闲置回收、cron
-  profile/                    bundle/patch 分层与合并
-  observe/                    日志、span、指标、健康、inspect
-  platform/host/
-    desktop/                  mygo 适配器（窗口、协议、绑定、面板）
-    cli/                      headless：up/dev/install
-    server/                   HTTP 适配器（可选）
-  plugins/                    基座插件（Go 或 TS，均走 kernel.Plugin）
-    seam/                     llm/tools/prompts/fs/shell/sandbox/storage/settings/
-                              secrets/clock/commands/jobs/schedule/telemetry/ui
-    provider/                 llm-openai · llm-anthropic · llm-replay · fs-local ·
-                              shell-local · sandbox-none · storage-json/sqlite
-    policy/                   llm-retry · llm-token-cap · fs-sandbox · tool-timeout ·
-                              tool-repeat-guard · approval-gate · context-budget
-    core/                     agent · agent-loop · session · system-prompt ·
-                              context-assembly · compaction-* · approval ·
-                              user-questions · subagent · goal · plan · team · workflow
-    tool/                     fs · fs-search · shell · web · todo · skill · office · job
-  presets/                    base / coder / designer / headless（JSON，见 §12.6）
-  sdk/
-    ts/                       @ada/sdk：类型声明 + 辅助函数（无运行时代码）
-    dts/                      由 Go 生成（单一事实来源）
-  cmd/ada/                    CLI
-  testdata/                   fixtures / golden / chaos
-```
-
-依赖禁令（CI 用 `go list` 检查）：
-
-```
-platform/kernel   ✗→ ada_jsrt/jsrt, ada_jsrt/compile, platform/assemble, platform/flow, platform/sched, platform/host/*, plugins/*
-                  ✗→ 出现 agent 词汇（Turn/Message/ToolCall/Model/Session）
-ada_jsrt/compile  ✗→ ada_jsrt/jsrt, platform/assemble
-ada_jsrt/jsrt     ✗→ platform/*（独立库只依赖标准库、moejs 与注入的 Host 能力）
-platform/assemble ✓→ platform/kernel, platform/plugin, platform/caps
-plugins/*         ✓→ platform/kernel, platform/caps（seam 插件之间只经服务与事件）
-platform/host/*   ✓→ 全部
-```
-
-> 第三条禁令（`kernel` 里不得出现 agent 词汇）是 §12.6 的守护线：一旦 `kernel` 需要认识「turn」，就说明这项能力该做成 core 插件而不是内核机制。
-
-### 16.2 骨架（把设计落成可编译的形状）
-
-```go
-// platform/kernel/app.go
-type App struct {
-    opts    Options
-    root    *Context
-    svc     *ServiceTable
-    events  *EventHub
-    fibers  sync.Map          // id → *Fiber
-    gen     atomic.Uint64
-    observe *observe.Hub
-}
-
-func New(opts Options) *App
-func (a *App) Start(ctx context.Context) error          // 归零：建根作用域、装内置服务
-func (a *App) Load(ctx context.Context, entries []Entry) (*Assembly, error)
-func (a *App) Fiber(id string) (*Fiber, bool)
-func (a *App) Ensure(ctx context.Context, id string) (*Fiber, error)  // onDemand 激活
-func (a *App) Inspect() InspectSnapshot
-func (a *App) Stop(ctx context.Context) error
-```
-
-```go
-// platform/assemble/assembler.go
-type Assembler struct {
-    app  *kernel.App
-    disc plugin.Discoverer
-    comp compile.Compiler
-    prov kernel.Provider        // jsrt.EntryProvider 实现它；内核不知道 moejs 的存在
-}
-
-func (a *Assembler) Plan(in PlanInput) (*Plan, error)
-func (a *Assembler) Apply(ctx context.Context, in PlanInput) (*kernel.Assembly, error)
-func (a *Assembler) Add(ctx context.Context, e profile.Entry) error    // 增量安装
-func (a *Assembler) Remove(ctx context.Context, id string) error
-```
-
-```go
-// ada_jsrt/jsrt/entry.go —— TS 插件实现 kernel.Plugin
-type EntryPlugin struct {
-    art  *plugin.Artifact
-    json Manifest
-}
-
-func (p *EntryPlugin) Name() string          { return p.json.ID }
-func (p *EntryPlugin) Inject() kernel.Inject { return p.json.Inject }
-func (p *EntryPlugin) Provide() []string     { return p.json.ProvideNames() }
-func (p *EntryPlugin) Config() *schema.Schema { return p.json.ConfigSchema() }
-
-func (p *EntryPlugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-    e := newEntry(p)
-    if err := e.open(ctx, cfg); err != nil { return nil, err }
-    d, err := e.callApply(ctx, cfg)           // 调 JS apply(ctx, config)
-    if err != nil { e.close(); return nil, err }
-    return func(c context.Context) error { return e.close() }, nil
-}
-```
-
-```ts
-// sdk/ts/index.d.ts（节选，由 Go 生成保证与实现一致）
-export interface Context {
-  readonly id: string
-  readonly config: Config
-  provide(name: string, impl: unknown, version?: number): () => Promise<void>
-  service<T = unknown>(name: string): T
-  tryService<T = unknown>(name: string): T | undefined
-  effect(label: string, fn: () => Disposer | Promise<Disposer>): Disposer
-  on(name: string, handler: (ev: any) => void | Promise<void>): Disposer
-  once(name: string, handler: (ev: any) => void | Promise<void>): Disposer
-  emit(name: string, ...args: unknown[]): void
-  waterfall<T>(name: string, input: T, ...args: unknown[]): Promise<T>
-  serial(name: string, ...args: unknown[]): Promise<void>
-  bail<T>(name: string, ...args: unknown[]): Promise<T | undefined>
-  inject(names: string[], fn: (ctx: Context) => void): Disposer
-  log: Logger
-  traceId: string
-}
-```
-
----
+仓库布局以 AGENTS §1 与实际目录为准，依赖禁令见 AGENTS §5.1，冻结 API 见 [kernel-contract.md](kernel-contract.md)；设计期骨架签名已删。
 
 ## 17. 里程碑与验收
 
-| 里程碑 | 内容 | 交付物 | 验收（DoD） | 估算 |
-|---|---|---|---|---|
-| **M0 验证周** | 跑通 12 个 spike（附录 D；S1/S2/S6/S8/S9 已预验），冻结内核 API 草案 | spike 报告 + 一页 API 摘要 | 每个 spike 有明确通过/失败结论；失败项有替代方案 | 4–5 天（**gate 已关闭**） |
-| **M1 内核骨架** | Context/Fiber/Scope/Effect/Service/Event/Config + 单测 | `platform/kernel/` 可独立跑 | 20 个 Go 插件按拓扑序装配；effect 逆序回收无泄漏；`-race` 全绿；`kernel` 无 agent 词汇（CI 检查） | 2 周 |
-| **M2 执行层** | compile + jsrt + bridge + 宿主模块 | TS 插件能跑 | 12 类 fixture（正常/抛错/超时/OOM/卡死/CJS/缺模块/循环/装饰器/enum/TSX/多文件）全部按预期 | 3 周 |
-| **M3 装配与配置** | Plan/Graph/Assembler/Report/Profile | `ada plan/up/install` | 装/卸/改配置不重建整代；失败保留旧代；热重载级联正确 | 2 周 |
-| **M4 编排** | flow / sched / 配额 / cron | 一条跨插件流水线示例 | 崩溃后从检查点恢复；闲置回收后再激活成功；配额拒绝有审计 | 3 周 |
-| **M4.5 Agent Core 插件化** | seam/provider/policy 三段式 + `core/agent`·`agent-loop`·`session`·`system-prompt` + `presets/base`（任务拆分见 [seam-api.md 附录 C](seam-api.md)） | 能跑通一次「用户消息 → 模型 → 工具 → 结果」的最小 agent | 删掉任一插件产品仍能装配；seam 无 provider 时返回 `EUNIMPLEMENTED`；换成 `headless` preset 行为一致 | 3 周 |
-| **M5 安全与宿主** | caps 强制点、信任/签名、CLI、mygo 适配器、inspect；fs/sandbox/shell 契约见 [seam-api-security.md](seam-api-security.md) | 桌面 demo + CLI | 拒绝矩阵全绿；安装签名校验；`ada inspect` 展示 fiber/服务/effect 树与装饰器链 | 3 周 |
-
-本路线图**不含 v1 插件迁移**,不提供 `ada migrate`;v1 仅作为行为参照保留在 §11。
-累计约 **15–17 周**（单人全职，含验证周）；若两人并行（内核/执行 vs 编排/agent core）可压到 12–14 周。
-
-**M0 的 gate 已关闭（2026-11-19）**：S2（1000 次 Runtime 重载，goroutine 0 泄漏、堆增量 358 KB 且不随轮次线性增长、单次 create+load+call+stop 平均 11.4 µs）与 S8（20 文件插件全量编译 13.3 ms；改 1 个文件的增量 transform+compile+link+load+call 平均 0.66 ms）均通过，无需启用备选方案。
-
----
+里程碑已成历史：功能状态以 `docs/feature-inventory.md` 为准，变更以根 CHANGELOG 为准，验收矩阵见 milestone-status.md。
 
 ## 18. 风险与对策
 
@@ -2158,87 +1824,16 @@ export interface Context {
 
 ## 附录 B：错误码
 
-| 码 | 含义 | 典型来源 |
-|---|---|---|
-| `EPLUGINFAULT` | 插件自身抛错 | JS exception / Go error |
-| `EPLUGINVIOLATION` | 越权（能力拒绝） | `caps.Broker` |
-| `ESERVICE` | 服务缺失/版本不符 | `ctx.Service` |
-| `ESERVICEINUSE` | 服务仍有依赖者 | dispose 超时 |
-| `EEFFECT` | effect 注册失败/已卸载后注册 | scope |
-| `ECONFIG` | 配置校验失败 | schema |
-| `EMANIFEST` | 清单非法 | platform/install/preflight |
-| `ESIGN` | 签名缺失/无效 | install |
-| `EARTIFACT` | Artifact 缺失/摘要不符 | load |
-| `ECOMPILE` | 编译失败（语法/CJS/.node） | compile |
-| `ELINK` | 模块链接失败（缺模块） | moejs `Link` |
-| `ETIMEOUT` | 调用超时 | budget |
-| `EMEMLIMIT` | 内存超限 | moejs |
-| `EINTERRUPT` | 被取消 | signal |
-| `EQUOTA` | 配额用尽 | sched |
-| `EBUSY` | 队列满 | runtime |
-| `EBREAKER` | 熔断中 | breaker |
-| `EDEP` | 依赖未满足（pending 原因） | assemble |
-| `ECYCLE` | 依赖成环 | assemble |
-| `EFLOW` | 流水线步骤失败 | flow |
-| `EUNIMPLEMENTED` | seam 已装载但无 provider | seam 调用 |
+已删除：错误码权威在 kernel-contract 与 contract 包；v1 不迁移（AGENTS §11）；M0 spike 与待决问题多已决，历史靠 git。
 
----
+## 附录 C
 
-## 附录 C：v1 → v2 迁移映射
+已删除：错误码权威在 kernel-contract 与 contract 包；v1 不迁移（AGENTS §11）；M0 spike 与待决问题多已决，历史靠 git。
 
-| v1 | v2 | 处理 |
-|---|---|---|
-| `pluginapi.Manifest`（ID/Name/Version/APIVersion/Trust/Sig/Backend/Frontend/Settings） | `plugin.Manifest` | 拍平 backend/frontend；`entry` 取代 `backend.entry`；新增 inject/provide/runtime/activation |
-| `backend.capabilities` / `frontend.capabilities` | `capabilities` | 统一；恢复调用点强制 |
-| `backend.hooks`（14 点位 + 动作等级） | `contributes.events` + 事件分发模式 | 见 §7.5 |
-| `frontend.slots/pages/blocks/nav/dashboard/actions/styles/assets` | `contributes.pages/slots/actions` | 渲染契约保留（Page/Section/Item） |
-| `host.Context`（每调用回调结构体） | 服务 + `CallContext` | 成员拆成服务：`ctx.fs` → `fs` 服务、`ctx.exec` → `exec` 服务、`ctx.state` → `store` |
-| `agent.registerTool/Provider/Prompt/Action/Route/Timer/Hook` | `contrib/*.Register` | 全部返回 disposer |
-| `platform/host/staging.go`（Targets.commit/undo） | `assemble` 的事务 + effect 栈 | 原子提交与回滚保留，粒度到贡献 |
-| `platform/host/runtime.go`（Load + frozen + 双代重载） | `jsrt.Entry` + `fiber.Reload` | 细粒度重载，双代保留为「整代回退」兜底 |
-| `platform/host/load.go`（Virtual module + Link/Resolver） | `compile` + `jsrt.Loader` | 结构照搬，输入从 `.ts` 源码改为 Artifact |
-| `plugins/official/build.mjs`（Node 类型擦除） | `compile`（esbuild Go） | 去掉 Node 依赖 |
-| `platform/host/budget.go` / `breaker.go` / `limits.go` | `jsrt.Budget/Breaker` | 参数沿用 |
-| `platform/host/cap_*.go` | `platform/caps/*` | 沙箱逻辑与限额照搬，加授权门禁与审计 |
-| `pluginapi/signature.go`（签目录） | `plugin.Sign`（签 Artifact digest） | 签名对象改为实际执行物 |
-| `app/app.go` 的组合根（七个 registry 硬编码） | `assemble` + 服务表 | 组合根只装基座服务 |
-| `cli/session_assembly.go`（整代重建 + 排空 30s） | `assemble.Apply/Add/Remove` | 增量装配 |
-| `platform/host/skills.go`（扫描 SKILL.md） | 保留为 `contrib` 的一个 kind | 触发时机改为 lazy |
+## 附录 D
 
----
+已删除：错误码权威在 kernel-contract 与 contract 包；v1 不迁移（AGENTS §11）；M0 spike 与待决问题多已决，历史靠 git。
 
-## 附录 D：M0 必做的 12 个 spike（带通过标准）
+## 附录 E
 
-| # | 验证 | 通过标准 | 失败备选 |
-|---|---|---|---|
-| S1 | esbuild Transform（TS/TSX/enum/装饰器/参数属性）→ moejs `Compile`+`Link` 多模块 | 5 种语法全部跑通；`plugin://` 相对解析正确 | 改用 esbuild `Build` 打成单文件 |
-| S2 | 热重载 100 次（新 Runtime 替换旧） | 内存回落到基线 ±5%；无 goroutine 泄漏；服务不中断 | 退化为整代重建 |
-| S3 | Go + JS 监听器混跑 waterfall（含取消/超时） | 顺序稳定；短路生效；超时按策略处理 | 只允许同类监听器混跑 |
-| S4 | 服务 epoch 级联（20 插件 A→B→C 链） | 提供者重载后消费者按拓扑序重载一次，无死锁 | 退化为「消费者不自动重载」 |
-| S5 | 内存上限语义 | 超限报 `EMEMLIMIT`，脚本不可 catch；`Stats` 可用 | 叠加宿主层 watchdog |
-| S6 | `pool: 4` 共享同一 `*Module` 并发调用 | 无 `ErrForeign`；吞吐线性 | 只支持 pool=1 |
-| S7 | sourcemap 反查 | 错误行号与原 TS 行一致率 ≥ 95% | 显示「编译后行号 + 源码片段」 |
-| S8 | 文件监听 + 增量编译 | 改 1 个文件到重载完成 ≤ 200 ms | 全量重编（仍 ≤ 2 s） |
-| S9 | ESM 循环依赖 | `Link` 行为符合 ESM 语义，或能被静态拒绝 | 编译期禁止循环 |
-| S10 | 闲置回收后再激活 | 5 次循环后无泄漏；贡献恢复正确 | 只回收无贡献插件 |
-| S11 | 拒绝矩阵 + 审计 | 20 个越权用例全部拒绝且落审计 | 缩小能力面 |
-| S12 | Windows 路径沙箱 | `..`/符号链接/大小写/UNC 全部拦住 | 收紧为「仅工作区相对路径」 |
-
-> **已预验（2026-11-19，临时 spike 工程）**：S1（enum + 构造器参数属性 + TS 注释 + 两模块相对导入，`Link` 后调用返回正确）、S2（1000 次重载无 goroutine 泄漏、堆增量 358 KB 不随轮次增长）、S6（12 个 Runtime 并发加载同一 `*Module`、每 Runtime 200 次调用，0 错误）、S8（20 文件全量 13.3 ms；单文件增量 0.66 ms）、S9（双向 import 链接并调用成功）。S1 的通过意味着「esbuild 补 moejs 的 TS 运行时语义」这条核心假设成立；S2/S8 通过意味着 M0 gate 关闭，可以进入 M1。
-
----
-
-## 附录 E：待决问题（评审时定）
-
-1. **内核 API 冻结范围**：插件作者可见面（ctx/清单/事件）冻结，内部接口（Assembler/Provider）允许演进——是否接受？
-2. **流水线（`flow`）是否属于 v2.0**：它是「编排」最直观的产物，但也会推迟 M4；建议保留但允许 M4 后期降级为「Go API only」。
-3. **`ada:api` 的 d.ts 生成方式**：从 Go 结构生成（单一事实来源）vs 手写（灵活）。建议生成 + 手写补充注释。
-4. **池化插件的静态检查强度**：编译器扫描「模块级可变状态」不可靠，是否需要作者显式声明 `stateless: true` 并承担后果。
-5. **受限表达式求值器**：自研（安全、弱）vs moejs 沙箱（强、需额外加固）。建议默认自研，`expr.lang: "js"` 显式开启。
-6. **能力授权模型**：桌面端「按插件 + 按能力」的同意 UI 粒度；CLI 安装是否需要逐能力 flag。
-7. **`moejs` 升级策略**：锁 alpha.11 直到对方发布稳定版，还是允许 minor 跟进（需要执行层契约测试兜底）。
-
-
-
-
-
+已删除：错误码权威在 kernel-contract 与 contract 包；v1 不迁移（AGENTS §11）；M0 spike 与待决问题多已决，历史靠 git。

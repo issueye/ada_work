@@ -1,11 +1,11 @@
 # 项目组 / 机器人优化方案
 
-> 状态：**P0（O1–O7 与小项）已实现，2026-12-13**；P1、P2 待定。基线 `dc7b94f`（v0.2.2）。
+> 状态：**P0（O1–O7 与小项）已实现，2026-12-13**；P1/P2 backlog 见 §3/§5（O11 已实现、O12 部分实现）。基线 `dc7b94f`（v0.2.2）。
 > 来源：对现行实现的设计走读。标「已复现」的结论，是用临时测试用例在现有夹具上跑出来的
 > （P0 各条已转成入库的回归测试，见 §2 的验收和附录 A）；标「走读」的只来自读代码。
 > 相关文档：[team.md](team.md)（项目组设计基线）、[bot-home.md](bot-home.md)（家目录）、
 > [bot-wake.md](bot-wake.md)（等待唤醒）、[message-bus.md](message-bus.md)（消息总线）、
-> [product-analysis.md](product-analysis.md)（产品方向）；agent 侧
+> agent 侧
 > [tool-team-helper.md](../../ada_go/docs/tool-team-helper.md)、
 > [context-inject.md](../../ada_go/docs/context-inject.md)。
 
@@ -78,140 +78,7 @@ O1–O7 和小项已实现（2026-12-13），当时悬而未决、实施时直�
 
 ## 2. 阶段一：止血（P0）
 
-每一项都不动结构，可以独立合并。验收用例名是建议，放在对应的包里。
-
-### O1 审批和提问按请求 id 路由（已复现）
-
-**现象。** `permission()` 把审批通道放在**收到请求的那个实例**里。成员同时有常驻实例和任务实例时
-（界面里创建的组员默认就带常驻进程，copy 任务再起一个），`Approve(botID, id)` 先按机器人 id 找到第一个
-实例就返回。通道在任务实例、却先命中常驻实例时，用户的决定被丢掉；任务侧等 30 秒超时后按拒绝处理。
-`ask_user` 的提问走 `Answer`，是同一段逻辑。
-
-实测 200 次里审批丢 181 次、提问丢 178 次：两个实例落在同一个哈希桶时，先命中任务实例的概率只有 1/8。
-
-**改法。** `Approve` 和 `Answer` 遍历全部实例，哪个实例持有这个请求 id 就投给哪个；找不到才返回。
-不再用 `bots` 成员资格做前置过滤。涉及 `internal/bot/supervisor.go` 的这两个函数。
-
-**验收。** `TestApproveRoutesToTaskInstance`、`TestAnswerRoutesToTaskInstance`（常驻和任务两个实例，
-通道在任务实例，重复 200 次全部送达）、`TestApproveUnknownIDIsNoop`。
-
-### O2 副本应用：读失败按冲突（已复现）
-
-**现象。** `hashFileIfExists` 对任何错误都返回「不存在」。副本路径存在但读不出时，会走「成员删除了文件」
-分支，源目录里没改过的同名文件被删除，任务仍报 `applied`，没有冲突也没有越界。
-
-**改法（最小）。** `hashFileIfExists` 改成三态：存在、不存在、读失败。副本或源任何一侧读失败，或者
-文件与目录的类型和基线不一致，都记冲突、不动源。完整判定表见 4.1，其中三行是行为变更：
-
-- 任一侧读失败：由「当成删除或覆盖」改为冲突。
-- 源与副本内容相同：由「冲突」改为视为已应用。这是 O12 重新应用的前提。
-- 源在任务期间被删、成员又改了它：由「恢复并覆盖」改为冲突（见 D3）。
-
-涉及 `internal/app/team_copy.go` 的 `applyTeamTaskCopy` 和 `hashFileIfExists`。
-
-**验收。** `TestCopyApplyUnreadableCopyIsConflict`、`TestCopyApplyUnreadableSourceIsConflict`、
-`TestCopyApplySourceDeletedIsConflict`、`TestCopyApplySkipsAlreadyApplied`、
-`TestCopyApplyBothDeletedIsConsistent`、`TestCopyApplyWithoutCopyDirKeepsSource`。
-
-### O3 取消、移出、删机器人时停掉任务进程（已复现）
-
-**现象。** 取消进行中的 copy 任务只取消了当前轮次。轮次收尾时 `finishTeamTask` 见状态已变直接返回，
-`StopTask` 不会执行，任务进程和副本目录一直留着。同类缺口（走读）：删除机器人、把成员移出项目组时，
-进行中的任务没有人停。
-
-**改法。** `CancelTeamTask` 的 running 分支在取消轮次后立刻 `StopTask`；`DeleteBot` 对该机器人进行中的任务
-先取消并停任务进程；`RemoveTeamMember` 对该成员的任务先取消，界面在移出前确认。
-
-批量取消（移出成员、删除机器人）有两处讲究：原因要写进任务的错误栏，随通知一起发给 leader，否则 leader
-只看到「已取消」，不知道执行者已经不在组里；中间不派下一个任务，全部收完再派一次，否则这个机器人还没
-轮到的排队任务会被先起起来、再被下一轮循环取消——copy 任务起一次就要复制一遍项目。
-
-**验收。** `TestCancelCopyTaskStopsTaskProcess`、`TestDeleteBotStopsItsTaskProcesses`、
-`TestRemoveMemberCancelsTheirTasks`、`TestDeleteTeamStopsTaskProcesses`、`TestRemoveMemberDoesNotStartQueuedTasks`；
-界面的确认框 `TestTeamEditRemoveBusyMemberAsksFirst`、`TestTeamEditRemoveIdleMemberNoConfirm`。
-
-### O4 机器人互发不落进任务会话（已复现）
-
-**现象。** `SendBotMessage`、总线的 `resolveBusSession`、`WakeBot`、`BotRecentMessages` 都取目标
-「第一条未归档会话」，而任务会话是前插的。实测 `bot_send` 排进了运行中的任务会话：运行中被注入任务回合，
-结束后在只读会话里开新轮。
-
-**改法。** 隐式选择一律跳过 `TaskID != 0` 的会话。显式指定只有 `bot_wake` 做得到：
-`targetSessionId` 指向任务会话时拒绝并说明原因，`bot_read` 允许（只读）。`bot_send` 没有指定目标会话的
-参数（只有 `newSession`），不存在「显式指到任务会话」；总线的会话订阅也不该拦——订阅者就是那个会话自己的
-进程。规则表见 4.5。
-
-**验收。** `TestBotSendSkipsTaskSession`、`TestBusInboxSkipsTaskSession`、`TestWakeSkipsTaskSession`、
-`TestWakeToTaskSessionRejected`、`TestBotReadToTaskSessionAllowed`、`TestOpenBotChatSkipsTaskSession`。
-
-### O5 空闲时重启（已复现）
-
-**现象。** `team_create` 建组时对所有成员停进程，发起方正在这一轮里，进程被杀，工具返回的「下一步」
-送不到模型。同一个 `stopForTeamWorkspaceChange` 还用在加成员、移出成员、换工作区、删项目组上：
-被停掉的机器人要等用户下一次操作才起来。
-
-**改法。** 把「立刻停」换成「空闲时重启」：
-
-- `Bot` 加瞬时字段 `restartPending`。
-- `restartWhenIdle(botID)`：没有在途轮次就立刻停再起，有就打标记。
-- `BotTurnDone` 和 `BotTurnFailed` 在轮次收尾、`finishTeamTask` 之后、`drainQueue` 之前执行
-  `applyPendingRestart`。排在 `drainQueue` 前面，排队消息才会在新进程里发出。
-- 只对正在运行或启动中的机器人生效：本来就停着的既不打标记也不启动。copy 任务在自己的任务进程里跑，
-  不算常驻进程的在途轮次；shared 任务就在常驻进程里，要算。
-- 成员等着换进程时，新派给它的任务先排队，换完由 `dispatchBotTasks` 统一放行。`startTeamTask` 和
-  `teamSharedCanStart` 都要拦：只拦前一处，shared 的循环派发会空转；只在换完之后派，又会漏掉换的过程中
-  到达的任务。
-- 「这一轮结束」有四条路：正常结束、失败、用户点「停止」、那条对话被删掉。后两条不走轮次收尾回调
-  （消息当场标成结束，迟到的回调看到已结束就返回），要在 `StopTurn` 和 `DeleteSession` 里接着做；
-  漏掉的话推迟的重启一直挂着，派给这个机器人的任务也跟着一直排队。
-- 同一个机器人在别的会话上还有一轮没跑完时继续等，不在那时候换进程。
-- 触发换进程的不只是成员归属和基准工作区：项目组路径和「共享插件」开关也是进程级输入（技能目录、
-  插件目录跟着路径走，开关决定给不给组的插件目录），`UpdateTeam` 改了它们同样走这条路。
-- 界面上一次保存会连着改好几样，每一步都登记一次换进程。`BatchRestarts` 把它们压到保存结束之后，
-  每个机器人只做一次，不让空闲的进程起了停、停了起。
-
-行为变更：项目组变更后，**原本在运行的**机器人在当前这一轮结束后自动恢复运行，之前停在「已停止」；
-本来就停着的仍然停着。范围见 D2。
-
-**验收。** `TestTeamCreateDefersCallerRestart`、`TestRestartWaitsForLiveTurn`、
-`TestPendingRestartRunsBeforeQueueDrain`、`TestRemoveMemberRestartsRunningBot`、
-`TestRestartSkipsStoppedBot`、`TestSharedTaskWaitsForRestart`、`TestCopyTaskWaitsForRestart`、
-`TestStopTurnAppliesPendingRestart`、`TestDeleteSessionAppliesPendingRestart`、
-`TestRestoreBotClearsPendingRestart`、`TestUpdateTeamRestartsMembersOnProcessInputs`、
-`TestBatchRestartsOncePerBot`、`TestBatchRestartsAlwaysFlushes`；界面 `TestTeamEditRestartsEachMemberOnce`。
-
-### O6 拒绝 worktree，界面可选隔离模式（已复现）
-
-**现象。** `worktree` 被接受并保存，任务按 `shared` 跑，没有任何提示。界面的项目组对话框没有隔离模式选项，
-用户只能用默认的 `copy`，`shared` 只有 agent 通过 `team_create` 能选到。
-
-**改法。** `TeamTaskAssign` 对 `worktree` 组直接报错；`team_create` 的 `isolation` 去掉 `worktree`，
-宿主的 `CreateTeam` 和 `UpdateTeam` 同步拒绝；`team_info` 与团队页标注「未实现」。项目组对话框增加
-「隔离模式」选择（copy / shared）。存量组的处置见 D7。
-
-**验收。** `TestWorktreeTeamRejectsAssign`、`TestCreateTeamRejectsWorktree`、`TestUpdateTeamRejectsWorktree`；
-agent 侧 `TestTSTeamHelperCreate` 补拒绝用例、`TestTSTeamHelperIsolationLabels`；界面
-`TestTeamDialogIsolationSelect`、`TestTeamEditKeepsSharedIsolation`、`TestTeamEditLegacyWorktreeFallsBackToCopy`。
-
-### O7 `bot_add team=` 仅 leader 可用（已复现）
-
-**现象。** 带 `team` 的 `bot_add` 只按名字找组，组外机器人也能往里加成员。
-
-**改法。** 要求发起方是该组的 leader，与 `team_create` 返回的「新机器人用 bot_add 建好」一致。
-空组没有 leader，提示到界面用「创建组员」。工具描述同步。这是产品决策，见 D1。
-
-**验收。** `TestAddBotByOpsTeamRequiresLeader`、`TestAddBotByOpsTeamEmptyRejected`；
-RPC 侧 `TestRPCBotAddTeamNotLeaderRejected`。
-
-### 随 P0 一起处理的小项（已实现）
-
-- 实例键含环境变量的截断哈希，进程退出和重启时整串写进宿主日志（`dropped`、`scheduleRestart`）。
-  日志里去掉这一段（`redactKey`；`TestRedactKeyHidesEnvFingerprint`）。
-- `rpcTeamAssign` 的 `taskSnapshot`、`rpcTeamTasks`、`rpcTeamCancel` 把任务指针或结构体交给 RPC 协程序列化，
-  而任务由 UI 线程独占。改成在 `OnUI` 闭包里取深拷贝，切片字段连底层数组一起拷
-  （`TestTeamRPCResultsAreSnapshots`；`TestTaskSnapshotCopiesEverySlice` 按反射遍历字段，新增切片漏拷会失败）。
-- 恢复时的工作目录检查用的是机器人自己的目录（`normalizeRestored`），成员应看有效目录。
-  先归一化项目组，再按 `EffectiveWorkspace` 检查（`TestRestoreChecksEffectiveWorkspace`）。
+O1–O7 与小项已实现（2026-12-13），根因与修复见 CHANGELOG 与回归测试；明细靠 git。本文保留 §3 起的 backlog（O8–O15）与 §4 关键设计。
 
 ## 3. 阶段二：结构修复（P1）
 
@@ -541,66 +408,11 @@ D6 的背景：审批只等 30 秒（`supervisor.go:1076`）。项目组任务�
 
 ## 9. 实施顺序与验收
 
-| 批次 | 内容 | 依赖 |
-|---|---|---|
-| 发布 1 | O1–O7 与小项 | 无，每项可独立合并 |
-| 发布 2 | O9、O8 | O8 依赖 O5 的空闲时重启 |
-| 发布 3 | O11、O12、O10、O13 | O12 依赖 O2 的幂等应用；O10 依赖 O11 的分类 |
-| 发布 4 | O14、O15 | O14 需要 agent 侧与宿主同包发布 |
-
-**总验收。**
-
-- 各条的验收用例全部通过；`go test ./...`、`go vet ./...`。
-- 端到端沿用 team.md §13.5 的 replay 场景，补四条：
-  任务里弹出的审批能被放行；取消 copy 任务后没有残留进程；复制超过 5 秒的大项目派发不报假失败、界面不卡；
-  改数据目录后机器人的记忆还在。
-- 文档按附录 B 同步。
-
-**实施记录（发布 1，2026-12-13）。**
-
-- O1–O7 与小项全部落地，验收用例见各条。`internal/app`、`internal/bot`、`internal/ui`、`internal/plugins`
-  四个包测试全绿；agent 侧 `platform/bridge` 全绿，两个 TS 插件 `ada check` 编译通过。
-  `go test -race` 在本机起不来（ThreadSanitizer 分配内存失败），并发安全目前只有读代码的结论。
-- 与方案有出入的地方：
-  - O4：`bot_send` 没有指定目标会话的参数，不存在「显式指到任务会话」；总线的会话订阅不该拦。
-    4.5 的规则表已按实现更正。
-  - O6：`UpdateTeam` 先校验隔离模式再改任何字段，被拒绝时不留改了一半的项目组。
-  - O3：界面只在「要移出的成员有排队或进行中的任务」时确认，取消后回到编辑对话框，草稿保留。
-- 实现之后做了一轮自评审，修掉的问题（每一条都验证过：把修复撤掉，对应用例就红；
-  「排队任务被先起再取消」更是先复现再修的）：
-  - 用户点「停止」或删掉正在生成的对话之后，推迟的换进程永远不执行（O5 漏了两条收尾路径）。
-  - 撤销移除机器人后，「等着换进程」的标记还挂在它身上，派给它的任务会一直排队。
-  - 批量取消任务时边取消边派，排队的任务被先起起来再取消；取消原因也没进发给 leader 的通知。
-  - 改项目组路径或切共享插件开关后成员不换进程，设置要等下次重启才生效。
-  - 一次界面保存连着触发多次换进程，空闲的成员进程起了停、停了起。
-  - 测试沙箱建不出临时目录时会退化成当前目录下的相对路径。
-- 评审时顺带发现、方案里没有的一个原有问题：**「共享插件」开关是空操作**（见 §6）。
-- 顺带修掉一个更要紧的问题：**跑测试会覆盖本机真实的 `state.json`**。大量用例用 `&App{}` 字面量做夹具，
-  没有重定向状态路径，`persist()` 直接写进 `%APPDATA%\ada_chat\state.json`；界面测试还会读到真实的
-  `config.json`，往设置里的家目录写东西。这次实施中就因此覆盖过真实状态（已从卷影副本恢复）。
-  修法分两层：各包的 `TestMain` 调 `app.Sandbox()`，把状态文件和偏好文件都指到临时目录；
-  `defaultStatePath` 和 `defaultConfigPath` 在测试进程里直接报错，漏掉沙箱的新包也写不进真实位置。
+P0 已落地；剩余项按 §3/§5 backlog 逐项排期，状态以 CHANGELOG 为准。
 
 ## 附录 A：已复现的问题
 
-下面每条断言都按「设计上应当成立」来写，失败即问题被证实。O1–O7 的断言已经转成入库的回归测试
-（见 §2 各条的验收），O8 的仍然只是临时用例。
-
-| 断言 | 结果 | 对应 |
-|---|---|---|
-| 任务会话里的审批，用户点放行后任务侧能收到 | 200 次丢 181 次 | O1 |
-| 任务会话里的提问，用户的回答能送达 | 200 次丢 178 次 | O1 |
-| 副本文件存在但读不出时，源文件不被删除 | 源文件被删，任务报 `applied` | O2 |
-| 取消 copy 任务后任务进程被停掉 | 没有调用 `StopTask` | O3 |
-| `bot_send` 不落进任务会话 | 落进任务会话并排队 | O4 |
-| `team_create` 后发起方进程仍在运行 | 变为已停止 | O5 |
-| `worktree` 组的任务不按 `shared` 跑 | 按 `shared` 跑且无报错 | O6 |
-| 组外机器人不能往项目组加成员 | 加成功 | O7 |
-| 提示词不同的机器人实例键不同 | 相同 | O8 |
-| 单实例下审批正常（对照） | 通过 | — |
-
-O2 的复现用的是「把副本文件换成同名目录」。文件被占用或权限不足的情形在本机没能制造出读失败
-（同进程独占句柄、跨进程锁、ACL 拒读都无效），它们走同一分支是读代码的结论。
+已转回归测试，复现表删除。
 
 ## 附录 B：文档与实现的偏差
 

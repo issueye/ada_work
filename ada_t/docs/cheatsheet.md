@@ -249,29 +249,4 @@ adat watch <dir> -entry X        # 热重载(模板变状态保留;脚本/依赖
 
 ## 插件(宿主视角)
 
-```sh
-adat plugin show  <dir>            # 查看 plugin.json
-adat plugin build <dir> -write     # 编译 + 把 sha256 写回清单
-```
-
-```json
-// plugin.json
-{ "id": "hello", "version": "0.1.0", "entry": "HelloCard",
-  "capabilities": ["host.greet"],
-  "slots": [{ "slot": "sidebar.item", "component": "HelloSide", "order": 10 }] }
-```
-
-```go
-// 宿主
-app.RegisterSlot(plugin.SlotSidebarItem)
-app.ExposeHost("host", "greet", func() string { return "hi" })
-info, _ := app.LoadPluginDir("path/to/plugin")
-for _, v := range app.SlotViews(plugin.SlotSidebarItem) { b.Draw(c, v.ID) }
-app.EmitTo("hello", "ping", nil)         // 宿主 → 插件
-app.OnPluginEvent(func(id, ev string, p any) { … }) // 插件 → 宿主(ctx.emitHost)
-app.UnloadPlugin("hello")
-```
-
-插件内:`ctx.theme()` / `ctx.theme('fg')`(宿主令牌)、`ctx.emitHost('cmd', p)`、
-`ctx.pluginId`;`ctx.on` 只订阅 `plugin.<id>.*`;`ctx.api.call('host', 'x')` 需在
-`capabilities` 声明 `host.x`,否则抛异常。完整说明见 [plugins.md](plugins.md)。
+清单与宿主接入见 [plugins.md](plugins.md)。

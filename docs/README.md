@@ -15,13 +15,12 @@
 ## 2. 模块文档（契约与设计）
 
 - `ada_go/docs/`：插件内核、seam 契约、工具说明与 ADR（`adr/` 33 篇，决策记录不删）。
-  入口：[plugin-kernel-design.md](../ada_go/docs/plugin-kernel-design.md)、
-  [seam-api.md](../ada_go/docs/seam-api.md)、
-  [milestone-status.md](../ada_go/docs/milestone-status.md)（验收矩阵，状态以 CHANGELOG 为准）。
+  入口：[plugin-kernel-design.md](../ada_go/docs/plugin-kernel-design.md)（设计 rationale）、
+  [seam-api.md](../ada_go/docs/seam-api.md)、[kernel-contract.md](../ada_go/docs/kernel-contract.md)（冻结面）。
+  状态单一出处：功能状态看 feature-inventory，变更看 CHANGELOG，其余文档不复述状态。
 - `ada_chat/docs/`：桌面宿主功能说明（团队、消息总线、单服务、宠物等）。
-- `ada_mobile/`：[README](../ada_mobile/README.md) 为现状，
-  [feature-research.md](../ada_mobile/docs/feature-research.md) 为需求基线，
-  最新评审 [ui-review-2026-12-24.md](../ada_mobile/docs/ui-review-2026-12-24.md)。
+- `ada_mobile/`：[README](../ada_mobile/README.md) 为现状与当前边界（含真机待验清单）；
+  需求调研与 UI 评审已删除，历史靠 git。
 - `ada_jsrt/docs/`：mmnode 与 Node 运行时设计；`ada_t/docs/`：TSX 与插件。
 - 本目录现行文档：[ui-onevra](ui-onevra/README.md)（桌面外观基线）、
   [ui-settings-window.md](ui-settings-window.md)、[ui-skins.md](ui-skins.md)、
@@ -34,5 +33,6 @@
 
 ## 过期文档规则
 
-过期评审直接删除，历史靠 git 追溯，不设归档目录；删除时同步清理
-CHANGELOG、README 与本文档地图中的链接/引用。ADR、契约与验收矩阵保留。
+过期评审/调研/已实现优化稿直接删除，历史靠 git 追溯，不设归档目录；删除时同步清理
+README 与本文档地图中的链接/引用（CHANGELOG 为变更记录，历史条目保留原文）。
+ADR 与契约文档保留；设计稿只保留 rationale 与未决项，已实现细节以代码/契约/功能清单为准。

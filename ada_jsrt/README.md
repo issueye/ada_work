@@ -223,26 +223,11 @@ CI 用 `mmnode check` 守住它们(见仓库根 `libs.yml`)。
 
 ## Node 内置模块
 
-- **moejs `node` 包直接提供**：`node:fs`、`node:fs/promises`、`node:buffer`（同时安装全局 `Buffer`）。
-- **本库自建**（`jsrt/nodemods`）：`node:path`、`node:os`、`node:events`、`node:util`、`node:assert`、`node:url`、`node:querystring`、`node:string_decoder`、`node:process`、`node:child_process`、`node:http`、`node:https`、`node:dns`、`node:dns/promises`、`node:net`、`node:tls`、`node:crypto`、`node:zlib`、`node:timers`、`node:timers/promises`、`node:stream`、`node:stream/promises`、`node:stream/web`、`node:readline`、`node:readline/promises`、`node:tty`、`node:perf_hooks`。
-- **`node:fs` 补齐层**（`fsx.js` + 宿主原生实现）：`mkdtemp`、`symlink`、`link`、`chmod`、`chown`、`truncate`、`utimes`、文件描述符族、`FileHandle`、`opendir`、文件流等。根固定为 `NodeFSOptions.Root`，脚本看到的是 `Mount`（默认 `/workspace`）；`fs.watch/watchFile` 在 `LoopResident` + `FSPermission.Watch` 下提供轮询实现，`unwatchFile` 可停止 `watchFile`。
-
-- **平台标识按 Node 的取值**：`os.platform()` / `process.platform` 在 Windows 上是 `win32`，`os.arch()` 在 x86-64 上是 `x64`，`os.type()` 是 `Windows_NT` / `Linux` / `Darwin`（不是 Go 的 `windows` / `amd64`），脚本可以按 Node 的习惯分支；
-
-进程级能力默认是关闭的：`process.exit` 默认抛错（`ExitRequest` 才请求关闭），`env` 只暴露 `EnvPermission` 白名单，没有 `worker_threads` / `inspector`。
+兼容矩阵唯一正本：[docs/node-runtime-compat.md](docs/node-runtime-compat.md)。
 
 ## Web API（fetch / URL / Streams）
 
-`jsrt` 用 moejs 的 `webapi` 安装 Web 全局（见 `jsrt/webapi.go`）。webapi 本身只负责形状，出口、权限与上限由本库决定：
-
-- **有**：`fetch`、`Headers`、`Request`、`Response`、`URL`、`URLSearchParams`、`ReadableStream` / `WritableStream` / `TransformStream`（含 reader/writer、`asyncIterator`）、`DOMException`、`Event` / `EventTarget`、`AbortController` / `AbortSignal`（含 `timeout` / `any`）、`performance`；
-- **没有**：`Blob`、`File`、`FormData`、`WebSocket`；`Response` 的 body 方法只有 `text/json/arrayBuffer/bytes`，没有 `blob()/formData()`；
-- **出口**：有没有网络能力与 `node:net`/`node:http` 同一判定——宿主装了出站网络（`Host.NetDial`/`HTTPDo`/`TLSDial`）或显式启用 `NetPermission` 才有；两者都没有时 `fetch` 仍然存在，但每次以 `TypeError`（cause 为 `no network`）失败，不会给裸运行时凭空开出口；
-- **出口的检查**：`fetch` 走 Go 的 `http.Client`，不经过 `__adaHost`。启用 `NetPermission` 时，每个请求（**含每次重定向**）都过 `checkNetHTTP`：scheme/host/port 规则、`Deny`、`Protocols`、DNS 解析后的私网/CIDR 检查；未配置策略时与 `node:net`/`node:http` 一致直连（约束在宿主网络环境，见 `ada_go` 的 ADR 0011/0012）；
-- **上限与超时**：`MaxRequestBytes`（已知长度在发出前拒绝，流式请求体边写边数）、`MaxResponseBytes`（`Content-Length` 超限在响应头就失败，流式超限在读的过程中让 body 报 `TypeError`）、`DialTimeout` / `IdleTimeout` 落到 Transport；`MaxConnections` 不适用于 fetch（连接池由 Transport 管理）；
-- **代理**：Transport 从 `http.DefaultTransport` 克隆，`HTTP_PROXY` 等环境变量与 `node:http` 行为一致；一旦走代理，Allow 与 IP 检查看到的是代理地址，目标由代理解析；
-- **生命周期**：Scoped 模式下在途请求跟随本次调用的 ctx（调用取消即中止）；Resident 模式下 fetch 属于进程生命周期；`Close` 会中止所有在途请求并收回连接池；
-- **AbortController 只有一个来源**：由 webapi 提供，`prelude` 不再手写 polyfill（两套 `AbortSignal` 互不 `instanceof`，fetch 只认自己的实例）。`node:net`/`node:http` 仍把中止归一成 `code=ABORT_ERR` 的 `AbortError`，脚本自定义的 `reason` 原样透出。
+见 compat 矩阵。
 
 ## 错误
 
@@ -317,9 +302,3 @@ rt, err := jsrt.New(ctx, jsrt.Options{
 - [mmnode 设计（只跑 TS 的迷你运行时 + 父子 IPC）](docs/mmnode-design.md)：以同一份 TS 脚本规范做第二个宿主，复用 `compile`+`jsrt`；`node:fs` 一个文件 API、`mmnode build` 产物可当插件 `artifact`、`mmnode serve` 走 JSON-RPC 2.0 stdio 与父进程互调。**P0 已实现**（`run`/`check`/`build`/`version`）；**P1 已实现**（`ipc` + `mmnode:ipc` + `serve` + `Spawn`/`Serve` + `Shell.Open`，stdio 与 inproc 同一组断言）；**P2 已全部实现**（`check` 全量、缓存、`import()`、网络下沉 `nodehost`、stdin、`--watch`）；**P3 已全部实现**（`--list-tools/--list-services`、示例、CI、`ada_chat` 进程管理器接 worker）。
 
 ## 来源
-
-代码迁移自 `ada_go_v2/platform/compile` 与 `ada_go_v2/platform/jsrt`，行为不变，改动只有：
-
-- Go 包路径：`github.com/issueye/ada_go_v2/platform/{compile,jsrt}` → `github.com/issueye/ada_jsrt/{compile,jsrt}`；
-- 去掉对 `ada_go` 设计文档的注释引用，边界说明改为本 README 与包注释；
-- 新增本 README 与可运行示例。

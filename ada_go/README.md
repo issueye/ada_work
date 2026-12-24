@@ -2,7 +2,7 @@
 
 **一个以插件为核心的程序基座**：Go 内核 + TypeScript 插件（纯 Go 编译与执行，无需 Node 环境）+ Cordis 式的作用域与编排。
 
-> 阶段与验收矩阵：[docs/milestone-status.md](docs/milestone-status.md)（M1–M4 已落地；M4.5 第一刀已跑通「用户消息 → 模型 → 工具 → 结果」；M5 只剩 OS 级沙箱与真实桌面窗口，见 ADR 0001）。**不做 v1 插件迁移。**
+> 功能状态以仓库根 `docs/feature-inventory.md` 为准，变更以根 CHANGELOG 为准。**不做 v1 插件迁移。**
 > 工作约定/红线：[AGENTS.md](AGENTS.md)（动代码或改设计前先读）。
 > 主设计与契约：[plugin-kernel-design.md](docs/plugin-kernel-design.md)、[seam-api.md](docs/seam-api.md)、[seam-api-security.md](docs/seam-api-security.md)。
 
@@ -52,7 +52,7 @@ esbuild 只做 TS→JS 降级，moejs 进程内执行；能力（授权）与服
 
 - 设计/契约：主设计 [plugin-kernel-design.md](docs/plugin-kernel-design.md)、
   [seam-api.md](docs/seam-api.md)、[seam-api-security.md](docs/seam-api-security.md)、[kernel-api.md](docs/kernel-api.md)
-- 里程碑与验收：[milestone-status.md](docs/milestone-status.md)（测试矩阵、预算、已知边界都只在这里维护）
+- 功能状态：仓库根 `docs/feature-inventory.md`（单一出处）
 - 宿主：[host-cli.md](docs/host-cli.md)（命令表）、[host-server.md](docs/host-server.md)、[host-registry.md](docs/host-registry.md)
 - 安全与安装：[caps.md](docs/caps.md)、[install.md](docs/install.md)、[seam-sandbox.md](docs/seam-sandbox.md)、[seam-approval.md](docs/seam-approval.md)
 - 插件与发布：[plugin-authoring.md](docs/plugin-authoring.md)、[packaging.md](docs/packaging.md)、[node-compat.md](docs/node-compat.md)、[event-loop.md](docs/event-loop.md)
@@ -89,7 +89,7 @@ go run ./cmd/ada rpc --preset examples/rpc/rpc.preset.json  # 控制宿主(stdio
 
 ## 当前状态与下一步
 
-- 阶段与剩余项以 [milestone-status.md](docs/milestone-status.md) 为准；不再在 README 里重复“已完成”清单。
+- 阶段与剩余项以功能清单为准；README 不重复“已完成”清单。
 - M4.5 剩余：摘要质量评估、投影检查点持久化、`core/agent` 拆分；M5 剩余 OS 级沙箱与真实桌面窗口（ADR 0001）。
 - 旧的 JSON-RPC 通讯栈已按 [ADR 0018](docs/adr/0018-remove-rpc-stack.md) 移除；现行宿主协议是自研 RPC（[ADR 0026](docs/adr/0026-rpc-host-protocol.md)）。
 - 文档跟随代码：示例必须能在 CI 装配；新增例外走 ADR（§12）。

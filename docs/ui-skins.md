@@ -7,46 +7,7 @@
 
 ## 1. Bowel 的皮肤是怎么做的
 
-### 1.1 产品层：皮肤是「整套外观」，不是换一个主色
-
-Bowel 有 **23 个内置包**（README 的 17 个是较早口径，当前目录为 23），另有社区皮肤库。一个皮肤会同时改变：
-
-- 浅色/暗色整套调色板（纸面、次要底、卡片、浮层、墨色、弱文字、四种细线/悬停、危险/成功/警告、地图路由色、glow）；
-- 字体气质与展示字体（`look.font` / `display` / `label`）；
-- 圆角倍率（`look.round`；terminal 类为 0，樱/暖陶为 1.6）；
-- 选择标记、标签、地图出口的图形语言（`pick` / `tags` / `marker` / `console`）；
-- 窗口与特定区域的纹理/图案（蓝图网格、CRT 扫描线、点阵、辉光、渐变、粒子、季节挂饰等）；
-- 少量控件外观覆写（`adorn`：标签轨道、状态胶囊、圆形/主要按钮、开关轨道与旋钮、选中的项等）；
-- 动效（twinkle 闪烁、frames 粒子，遵守减少动态偏好与停用开关）。
-
-内置包既有纯调色板型（paper / warm-clay / celadon / shanshui / sakura 等），也有依靠纹理和挂饰形成识别度的（blueprint / phosphor / christmas / gundam / dotmatrix 等）。
-
-### 1.2 数据层：skin.json 是纯声明式数据
-
-`skins/<id>/skin.json` 是唯一入口，结构为：
-
-| 部分 | 作用 |
-| --- | --- |
-| 元数据 | `format:1`、`id`（同时是文件夹名）、版本、作者、许可、多语言 `names/notes`、`tags`、默认 `accent` |
-| `look` | 字体预设或字体族、圆角倍率、caps/pick/tags/marker/console 风格 |
-| `light` / `dark` | 完整调色板，可只提供其一（单色皮肤固定 appearance） |
-| `colors` | 皮肤自定义颜色变量，可在后续图形值里用 `$name` 引用 |
-| `symbols` | 可复用矢量图形与参数 |
-| `surfaces` | window/card/map 的静态、twinkle 或 frames 图层；只描述数据，不是脚本或 shader |
-| `adorn` | 按固定控件目标绘制的外观，例如 primary-button、switch-track |
-| `motion` | twinkle 步进毫秒 |
-
-安全边界：
-
-- 包内没有可执行代码、脚本、网络、私有 shader 或自带字体；由应用引擎解释绘制。
-- JSON 最大 256 KiB、整包最大 2 MB、单图最大 1 MB/2048px；静态层/闪烁层有图元数量上限，frames 每表面最多 2 层、最多 30fps。
-- Bowel 的 `skin check` 检查 schema、引用、图片、对比度与预算；palette 要求 `ink/paper ≥7:1`、`ink2 ≥4.5:1`、`mute ≥3:1`。
-- 静态层按尺寸烘焙位图；运动层单独重绘。皮肤不改变业务行为，装饰不接收输入、对无障碍隐藏。
-- 官方皮肤库通过签名索引与逐文件 hash 校验后解压到 `<config>/skins/<id>`；无效/移除后回落内置默认 `paper`。
-
-### 1.3 渲染层：皮肤令牌 → 工具包主题
-
-Bowel 的 `skin.pal()` 按明暗取 Bowel 调色板，`themeOf()` 把 `paper/ink/mute/hair/card/paper2` 映射到 MyGo 主题，再按 `look.round` 缩放圆角、设置字体、glow。`skinPick()` 同时把皮肤默认 accent 设为用户主题色。`applyTheme()` 在每帧/切换时把两套主题安装给工具包。
+来源与许可见文首；A哒适配见 §2。Bowel 内部分析原文靠 git。
 
 ## 2. A哒如何应用这套功能
 
@@ -129,24 +90,7 @@ Bowel palette 到 A哒/Onevra 角色的主要映射：
 
 ## 4. 验证与截图
 
-- `internal/skins/skins_test.go`：颜色语法/alpha 表驱动（含 `@NaN`、十六进制浮点、越界）、BOM/非法 UTF-8/字节上限、不透明角色与装饰 alpha、目录占用 skin.json、超限、合法文件符号链接（平台允许时）以及缺失目录/多坏包 findings。
-- `internal/design/skins_test.go`：23 个包在各自可用明暗模式逐一通过 `auditSkinTokens`（含透明 accent 叠层、Primary 填充 hover/pressed、状态自身 tint、控件边界）并遍历实际 `code.Theme` 全部语法 token 在真实代码背景上验算；验证深拷贝隔离、onevra/内置保留 findings、同批重复拒绝、静态合法但 card 与 ink 同色的外部包被运行时审计拒绝、四色相近外部包精确反查各自 SkinOf/AccentOf/ControlBorder/插件表、合法同 ID 重载后旧令牌降级且不串新主题。
-- `internal/ui/settings_skins_test.go` 与 `settings_window_test.go`：旧内嵌页守住网格目录、Radio 选中态、草稿不提前生效、保存后写盘并固定暗色、再次打开仍选中；独立窗 `TestStandaloneAppearanceAppliesImmediatelyAndRefreshesMain` 守住点选当帧写盘/重绘主窗/无全局保存，`TestStandaloneAppearanceResetRestoresNativeDefaultsImmediately` 守住恢复默认立即生效且保留 Enter 发送；固定皮肤隐藏切换/只读深浅色；预览卡用草稿 Accent 与草稿/系统外观。
-- `internal/ui/skins_visual_test.go`：真实工作区以 phosphor（固定暗色）、sakura、blueprint、obsidian、paper（暗色）渲染，断言实际像素背景来自包 palette、内容完整；生成的截图人工核对后保存在本目录 `images/`。
-
-### 视觉对照
-
-| 皮肤目录（设置页） | 荧光屏（固定暗色 / 等宽 / 直角） |
-| --- | --- |
-| ![皮肤目录](ui-skins/images/settings-skin-catalog.png) | ![荧光屏](ui-skins/images/skin-phosphor-workspace.png) |
-
-| 樱（浅色 / 圆润 / 玫红） | 蓝图（浅色 / 直角 / 金黄强调） |
-| --- | --- |
-| ![樱](ui-skins/images/skin-sakura-workspace.png) | ![蓝图](ui-skins/images/skin-blueprint-workspace.png) |
-
-| 黑曜（固定暗色） | 默认 Onevra 仍保留 |
-| --- | --- |
-| ![黑曜](ui-skins/images/skin-obsidian-workspace.png) | 原有浅/暗工作区测试与强调色测试全部保持通过 |
+验证记录见 CHANGELOG。
 
 ## 5. 后续可扩大范围
 

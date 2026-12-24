@@ -139,33 +139,7 @@ type Runtime interface {
 
 ## 6. 测试矩阵
 
-| 场景 | 用例 |
-|---|---|
-| 路径/比较/逻辑/字面量/短路 | `flow.TestEvalExpressions` |
-| 非法表达式、类型不可比、非布尔条件 | `flow.TestEvalRejectsBadExpressions` |
-| 顺序执行 + `$.path` 参数解析 + event | `flow.TestRunSequential` |
-| `when` 跳过 / `abort` 否决 | `flow.TestWhenSkipAndAbort` |
-| retry 成功 / 用尽失败 | `flow.TestRetrySucceeds`、`flow.TestRetryExhausted` |
-| 步骤超时 | `flow.TestStepTimeout` |
-| checkpoint / resume | `flow.TestCheckpointResume` |
-| FileStore 往返/runID 校验/原子写 | `flow.TestFileStoreRoundTrip`、`TestFileStoreRunID`、`TestFileStoreNoTemp` |
-| OnFailure 步骤 | `flow.TestOnFailureSteps` |
-| 声明式 JSON 解析与校验 | `flow.TestParseFlowJSON` |
-| 并行分支结果合并 + 后续引用 | `flow.TestParallelBranches` |
-| collect 模式错误收集、abort 模式失败 | `flow.TestParallelCollect`、`flow.TestParallelAbort` |
-| 分支真的并发 | `flow.TestParallelConcurrent` |
-| 声明式 parallel 解析/校验 | `flow.TestParseParallel` |
-| forEach 结果收集与后续引用 | `flow.TestForEachResults` |
-| forEach 并发上限 | `flow.TestForEachConcurrency` |
-| forEach 失败点名索引 | `flow.TestForEachError` |
-| 声明式 forEach 解析/校验 | `flow.TestParseForEach` |
-| 补偿逆序执行 | `flow.TestCompensateReverse` |
-| fanout 解析/校验/执行 | `flow.TestFanout` |
-| subflow 加载/输入/结果回填 | `flow.TestSubflowRunsChild` |
-| subflow 缺失文件 | `flow.TestSubflowMissingFile` |
-| subflow 环检测 | `flow.TestSubflowCycle` |
-| 声明式 subflow 解析/校验 | `flow.TestParseSubflow` |
-| 与内核集成(服务 + waterfall) | `flow.TestKernelRuntimeIntegration` |
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。
 
 ## 7. 已知边界与下一步
 
@@ -179,8 +153,4 @@ type Runtime interface {
 
 ## 8. 验证命令
 
-```powershell
-go test -race -count=1 ./flow
-go test -race -count=1 ./...
-pwsh scripts/guard.ps1
-```
+测试用例在代码中，门禁命令见 AGENTS §5.2；历史矩阵已删，状态见功能清单与 CHANGELOG。

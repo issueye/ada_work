@@ -262,25 +262,7 @@ export function apply(ctx, config) {
 
 ### 4.0.1 配置 schema 与类型检查
 
-- 插件目录可选放一份 `config.schema.json`（`kernel/schema` 的 JSON Schema 子集）。loader 读取它并
-  交给 `bridge.Plugin.Config()`；kernel 在挂载前 `Apply`：补 `default`、校验类型/必填/边界，
-  非法配置在装配期就以 `EConfig` 失败。JS 的 `apply(ctx, config)` 收到的是补全后的对象。
-  支持的关键字见 [kernel-api.md](kernel-api.md) D2；`additionalProperties:false` 可拒绝未知字段
-  （对象值 schema 形式的 `additionalProperties` 目前不逐值校验）。示例：
-  `plugins/policy/tool-timeout/config.schema.json`、`plugins/core/compaction-basic/config.schema.json`。
-- `@ada/sdk` 是纯类型包（[sdk/ts/index.d.ts](../sdk/ts/index.d.ts)）：`PluginContext`、
-  `ToolSpec`、`ToolResult`、`WaterfallOptions` 以及 `ada:*` 注入模块的声明。作者在 tsconfig 里把
-  `@ada/sdk` 映射到 `sdk/ts/index.d.ts` 即可 `import type { PluginContext } from "@ada/sdk"`；
-  `modules.d.ts` / `shims.d.ts` 由入口 `.d.ts` 的 reference 带入，不需要安装 npm 包。
-  其中词表与声明形状（host 命名空间、caps、信任等级、内核错误码、服务版本声明
-  `provideVersions` / `inject.versions`）在 `sdk/ts/generated.d.ts`，由 Go 侧
-  `platform/caps` 词表、`kernel/contract` 与 `ada_plugin` 清单形状生成（勿手改；
-  改源后在 `ada_go` 目录 `go generate ./sdk/sdkgen/`，门禁测试逐字节比对防漂移），
-  参考表见 `sdk/ts/reference.generated.md`；`PluginContext` 方法面与 `ada:*`
-  模块签名仍是手写。
-- 开发期可运行 `pwsh scripts/typecheck-ts.ps1`（内部用 `npx -p typescript@5.6.3 tsc`）检查
-  `plugins/**/*.ts` 与 SDK 示例。构建/运行不需要 Node；esbuild 只降级不检查类型，所以这是
-可选的开发期门禁。当前 `strict:false`（历史插件大量 `any`），先保证 SDK/模块签名与常见笔误可见。
+生成与 typecheck 说明以 [../sdk/ts/README.md](../sdk/ts/README.md) 为准；词表/类型权威表在生成物 `../sdk/ts/reference.generated.md`，勿手改。
 
 ### 4.0.2 宿主命名空间白名单（`host`）
 
@@ -464,81 +446,7 @@ TS 插件的每次调用（`apply`、工具、事件/后台监听、`waterfall`�
 
 ### 4.1 注入上下文（以及怎么让用户看见）
 
-「上下文注入」指的是**在模型调用前把一段内容并入请求**，而不是发一条用户消息。
-它是 `policy/*` 的典型形态：监听 `llm/request` waterfall，按内容的稳定性选位置——
-稳定内容插在第一条 `system` 之后，每轮易变的内容追加到请求末尾
-（见 [context-inject.md](context-inject.md)）。
-
-**它默认是隐形的**：只改请求、不写会话，界面没有任何痕迹。用户只能看到模型「好像知道」
-某些信息，却无法确认到底注入了什么。所以注入类插件应当**上报**自己注入了什么——
-上报只是展示，不改变注入行为，失败也不阻断本轮（AGENTS P7：门禁才用装饰器）。
-
-两种上报方式，按插件跑在哪一侧选：
-
-| 插件形态 | 上报方式 | 落到哪里 |
-|---|---|---|
-| 桌面 UI 插件（`ada_chat` 侧） | `ctx.api.callAsync('host', 'context.insert', { sessionId, text, source })`，清单 `ui.capabilities` 声明 `host.context.insert` | `App.InsertContext`：**真的**把正文插进 agent 当前回合，并留一行注入记录 |
-| agent 侧插件（`ada_go` 侧，TS 或 Go） | `ctx.emit('control/update', { sessionId, turnId, kind: 'context/injected', data: { source, text } })` | 控制层 → 自研 RPC `{"v":1,"ev":"update"}`（载荷就是 `control.Update`，零映射）→ 宿主 `App.NoteAgentContext`：**只记录展示**，不再二次注入 |
-
-两者在聊天里显示成同一种过程行：`上下文注入 · <source>`，和工具/思考行同样缩进、
-同样可折叠，**默认收起**，点开看到 `<text>` 正文。
-
-```ts
-// agent 侧:注入完再上报(只上报、不阻断)
-ctx.waterfall("llm/request", (req, next) => {
-  if (req && Array.isArray(req.messages)) {
-    req.messages = mergeSystem(req.messages, body)   // 真正注入
-    if (typeof req.sessionId === "string" && req.sessionId !== "") {
-      try {
-        ctx.emit("control/update", {
-          sessionId: req.sessionId,
-          turnId: req.turnId ?? "",
-          kind: "context/injected",
-          data: { source: title, text: body },
-        })
-      } catch (_err) { /* 上报是展示层能力,失败不影响注入 */ }
-    }
-  }
-  return next(req)
-}, 50)
-```
-
-**写进会话的两条路**（会话事实，不是请求期注入）：
-
-- 正在跑的回合：`session.inject`（桌面侧 `host.context.insert`），追加一条 user 事件；
-- 新一轮开始前：`session.prompt` 的 `leading`，控制层先写 user 事件、再写问题，请求形态是
-  `[历史][user(上下文)][user(问题)]`（见 [rpc-control-layers.md](rpc-control-layers.md) §2.2）。
-
-两者都进历史、可回放、写完不能撤回；每轮都要重算的提醒不要用它们（会随轮数堆叠）。
-
-**位置按稳定性选**（前缀缓存的关键）：
-
-- 稳定内容（技能清单、工具索引、工作区上下文）用 `insertSystemSection` 插在首条 `system` 之后：
-  它们整段会话不变，留在缓存前缀里，只付一次全价；
-- 每轮/每次调用都可能变的内容（记忆召回、后台结果）用 `appendSystemSection`
-  追加到请求末尾：变化只废掉它自己之后的一小段，前面的 system 与整段历史对话继续命中；
-- 把易变内容插在历史之前，等于每次变化都让整段历史重算——这是最贵的缓存失误，
-  已有回归用例 `TestVolatileInjectionsSitAtTail` 在守；
-  组合用例 `TestCachePrefixStableAcrossQuestions` 把所有注入装进同一条请求，
-  换问法后头段必须逐字节相同——新增头部易变注入时它会先红。
-
-约定：
-
-- `source` 是给人看的来源标签（如「工作区上下文」「工具索引」），为空则整条忽略；
-- `text` 是实际注入的正文；宿主侧上限只是**防护**（当前 128 KiB，挡住整文件灌入），
-  正常长度必须完整可回看——限高由界面滚动区负责，不靠截断数据；
-- **同一轮同一 `source` 只保留一行**，多步工具循环重复上报时只更新正文——
-  否则每步一行会把过程区刷满；
-- 宿主侧上报**不会**再 `session/inject`：正文已经在这次请求里了，重复注入会让模型看到两份；
-- 会话没有正在生成的回合时上报被丢弃，不会凭空出现一条注入行。
-
-现状：`memory-helper`、`tool-helper` 等已按上面的方式上报；`policy/context-inject` 仍然只注入、
-不上报（补上只是多一处 `ctx.emit`，接口已就绪）。
-
-同一套口径也写成了随包技能 **`ada-context-injection`**（`skills/ada-context-injection/`）：
-写注入类插件前先 `skill_show name=ada-context-injection`，那里有模板、红线与自检清单，
-比这一节更适合直接照着做。
-
+规范见 [context-inject.md](context-inject.md)，可照做的模板见技能 `ada-context-injection` 与 plugin-helper 技能 references；本文不复述。
 
 ## 5. 接入并生效
 
@@ -613,14 +521,4 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
 
 ## 8. 常见错误
 
-| 症状 | 原因 | 修法 |
-|---|---|---|
-| `EPRESET: enable 指向不存在的插件` | preset 引用了不在扫描目录里的 id | 把插件目录加进 `plugins`，或修正 id |
-| 插件显示 pending | `inject.required` 的服务没有被启用 | 在 preset 里启用 provider，或改成 optional 并自己降级 |
-| `kind=go 插件没有注册实现` | Go 插件没进 builtins | 注册进 `platform/host/builtins` 并重新编译 |
-| 生成插件后对话里看不到 | 装配只在启动时发生 | 把插件接进 preset，重启机器人进程 |
-| 注入了内容但界面没有「上下文注入」行 | 注入插件没有上报（只改写请求，宿主不知道） | agent 侧 `ctx.emit('control/update', …)`，桌面侧 `host.context.insert`，见 §4.1 |
-| 注入行出现了两次 / 每步多一行 | 多步循环每步都上报且 `source` 不同 | 同一轮用固定 `source`，宿主会就地更新而不是新增 |
-| `kind:"ui"` 被 plan 拒绝（`ui-plugin`） | 纯界面插件不参与 agent 装配 | 装进桌面安装根（`ada_chat` 的 `data/plugins`），不要写进 agent preset |
-| 桌面找不到界面 | 没编译 UI 产物 / 目录不在插件根 | `adat plugin build <dir> -write`，并检查 `ADA_CHAT_PLUGINS` / `ADA_CHAT_INSTALL_ROOT` |
-| 写工作区被拒绝 | fs 策略/workspace 只读 | 让用户打开写权限，或改写到允许目录 |
+症状表见 plugin-helper 技能 `references/pitfalls.md`（超集）；本文不复述。
