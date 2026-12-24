@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 修复：mygo dev 运行时找不到 computer_use / ada_pty 独立进程
+
+- **根因**：独立进程只按 ada_chat 可执行文件同目录查找，`mygo dev` / `go run` 时 exe 在临时目录，同目录必然没有产物，computer 与终端工具全不可用。
+- **查找顺序**：环境变量（`ADA_COMPUTER_USE_EXE` / `ADA_PTY_EXE`）→ exe 同目录（发布版）→ 工作目录 `bin/` → 工作目录 → 仓库相对 `ada_chat/bin/`、`../plugins/<源码目录>/`。找不到时启动日志列出已查找路径与构建命令。
+- **前置步骤**：开发模式先把两进程构建到 `ada_chat/bin/`（`build.bat` 现一并构建三者），见 ada_chat README「运行」。
+
 ### 修复：review-row 渲染「窗口未挂载」噪声、网关会话 memory 未接线刷屏
 
 - **窗口未挂载**：`UnmountWindow` 先 dispose JS 侧再删 Go 注册，排队中的渲染 pass 在间隙快照到该窗口（mounted 仍为 true）却在 JS 侧找不到它。现先摘 Go 注册并清 mounted 再 dispose，渲染 pass 撞到未挂载也静默跳过。

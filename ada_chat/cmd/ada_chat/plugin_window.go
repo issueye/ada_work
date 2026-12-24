@@ -2,46 +2,21 @@ package main
 
 import (
 	"log"
-	"os"
-	"path/filepath"
-	"runtime"
-	"strings"
 
 	"github.com/egoist/mygo"
 
 	"ada_chat/internal/ui"
 )
 
-// terminalProcessExecutable 定位与 ada_chat 同目录发布的独立 PTY 程序。
+// terminalProcessExecutable 定位独立 PTY 程序：发布版同目录，
+// mygo dev 时按工作目录找仓库相对产物（见 sidecar.go）。
 func terminalProcessExecutable() string {
-	if p := strings.TrimSpace(os.Getenv("ADA_PTY_EXE")); p != "" {
-		return p
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return "ada_pty"
-	}
-	name := "ada_pty"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	return filepath.Join(filepath.Dir(exe), name)
+	return resolveSidecar("ADA_PTY_EXE", "ada_pty", "ada_kako", fileExists)
 }
 
-// computerUseProcessExecutable 定位与 ada_chat 同目录发布的 computer_use.exe。
+// computerUseProcessExecutable 定位 computer_use 独立进程，查找顺序同上。
 func computerUseProcessExecutable() string {
-	if p := strings.TrimSpace(os.Getenv("ADA_COMPUTER_USE_EXE")); p != "" {
-		return p
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return "computer_use"
-	}
-	name := "computer_use"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	return filepath.Join(filepath.Dir(exe), name)
+	return resolveSidecar("ADA_COMPUTER_USE_EXE", "computer_use", "computer_use", fileExists)
 }
 
 // invalidatePluginWindows 在插件树/状态更新后请求所有仍存活的独立插件窗口
