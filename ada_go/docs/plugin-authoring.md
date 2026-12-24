@@ -306,8 +306,24 @@ export function apply(ctx, config) {
 注册进 `host.modules` 服务（`platform/hostmod` 基础设施插件提供，
 `ada_jsrt/pluginhost` 是注册表/dispatch/门禁机制），bridge 只按白名单裁剪
 shim 并把 `__adaHost.dispatch(namespace, method, payloadJSON)` 接到会话上，
-不认识命名空间背后的业务。第一批样板：`ada:env`（pluginhost 自带）、
-`ada:sched`（`platform/sched` 自带，与桌面共用同一份 cron 实现）。
+不认识命名空间背后的业务。已迁移：第一批 `ada:env`（pluginhost 自带）、
+`ada:sched`（`platform/sched` 自带，与桌面共用同一份 cron 实现）；第二批
+无状态 seam 模块 `ada:ask`/`ada:plan`/`ada:workspace`/`ada:secrets`/
+`ada:fs`/`ada:llm`/`ada:session`/`ada:prompt`（各自住
+`plugins/seam/<name>/hostmod` 子包，seam 包本身仍只放类型/错误/事件名）。
+剩余第三批有状态模块：`ada:shell`/`ada:jobs`/`ada:tools`/`ada:subagent`/
+`ada:host`，仍由 bridge 接线。
+
+注册时机与 shim 收集（第二批定版）：贡献者**静态预注册**进注册表
+（`hostmod.DefaultRegistry`，bridge 在 `host.modules` 服务缺席时用它兜底，
+既有 preset 不迁移）；shim 在消费 TS 插件 Apply 时按注册表快照收集，
+经白名单与可用性（依赖服务是否在场，如 `ada:fs`/`ada:workspace`/`ada:ask`
+服务缺席时静态 import 失败，与迁移前一致）裁剪；dispatch 在调用时经
+`CallInfo.Services` 动态查贡献者自己的服务链，服务后装/卸载如实反映
+（缺席即报错），不留捕获旧链的僵尸引用。`ada:prompt.section` 只允许
+apply 期调用（`CallInfo.Applying`），注册的 section 随消费插件卸载撤销。
+已迁移命名空间不再挂 `__adaHost.<ns>` 对象：脚本只能用 `ada:<ns>` 模块
+（或直调 `__adaHost.dispatch`，门禁同样生效）。
 
 新增宿主模块按此准入，**不碰 bridge、不给 `jsrt.Host` 加字段**：
 
@@ -315,8 +331,9 @@ shim 并把 `__adaHost.dispatch(namespace, method, payloadJSON)` 接到会话上
    `Shim()`（`ada:<ns>` 的 JS 源码，只能经 `__adaHost.dispatch` 回宿主）、
    `NewInstance(consumer)`（按消费 TS 插件实例化，状态随卸载 `Dispose`）。
    纯机制模块住 `ada_jsrt/pluginhost`；带业务语义的模块住对应 seam/provider
-   插件（或其实现所在的包，如 sched），闭包持有自己的服务链，策略装饰器照常生效。
-2. 在装配期注册进 `host.modules` 注册表；命名空间冲突装配期报错。
+   插件（seam 模块住 `plugins/seam/<name>/hostmod` 子包，或其实现所在的包，
+   如 sched），调用时经 `CallInfo.Services` 取自己的服务链，策略装饰器照常生效。
+2. 在 `hostmod.DefaultRegistry` 静态预注册；命名空间冲突装配期报错。
    只有 Go 内置代码能注册，TS 插件不能——这是信任边界。
 3. 新能力默认 opt-in（实现 `OptIn() bool` 返回 true）：清单未声明 `host`
    的旧插件不自动继承；`host` 白名单语义不变（缺省旧行为、显式列表、`"*"`），

@@ -18,6 +18,8 @@ import (
 )
 
 // hostFieldNamespace 把 jsrt.Host 的回调字段映射到命名空间。
+// 已迁移模块的字段 bridge 不再填充(恒 nil),但字段本身本批不删,
+// 归类保留,免得将来有人填充时逃过白名单。
 // 新增 Host 字段而没有在这里归类时,TestHostGateCoversHostFields 会失败——
 // 不允许「新加的宿主能力默认逃过白名单」。
 var hostFieldNamespace = map[string]string{
@@ -68,14 +70,14 @@ var hostOptInNamespaces = map[string]bool{
 
 // hostModuleNamespace 把 bridge 注入的 ada:* 模块映射到命名空间;
 // 空串表示核心模块,任何白名单下都保留。未列入表的模块在有空名单时一律裁掉(fail closed)。
-// ada:env / ada:sched 已反转注册,不在此表:它们的 shim 由贡献者自带,
-// 白名单裁剪在 pluginhost 会话里完成,bridge 不再认识这两个命名空间。
+// 已反转注册的模块(env/sched 与第二批 ask/plan/workspace/secrets/fs/
+// llm/session/prompt)不在此表:shim 由贡献者自带,白名单裁剪在
+// pluginhost 会话里完成,bridge 不再认识这些命名空间。剩下的是
+// 第三批有状态模块(shell/jobs/tools/subagent/host)与核心 ada:store。
 var hostModuleNamespace = map[string]string{
-	"ada:shell": "shell", "ada:fs": "fs", "ada:secrets": "secrets",
-	"ada:plan": "plan", "ada:session": "session", "ada:workspace": "workspace",
+	"ada:shell": "shell",
 	"ada:tools": "tools", "ada:subagent": "subagent",
-	"ada:host": "host", "ada:ask": "ask", "ada:jobs": "jobs",
-	"ada:prompt": "prompt", "ada:llm": "llm",
+	"ada:host": "host", "ada:jobs": "jobs",
 	"ada:store": "",
 }
 

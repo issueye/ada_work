@@ -1,6 +1,6 @@
 # bridge：`ada:session` 与 `ctx.store`
 
-> 实现：`platform/bridge/session_store.go`；相关：[plan-plugin.md](plan-plugin.md)、[seam-session.md](seam-session.md)、[m2-execution.md](m2-execution.md)。
+> 实现：`ada:session` 贡献者住 `plugins/seam/session/hostmod`（反转注册第二批）；`ctx.store`/`ada:store` 私有 KV 仍在 `platform/bridge/session_store.go`；相关：[plan-plugin.md](plan-plugin.md)、[seam-session.md](seam-session.md)、[m2-execution.md](m2-execution.md)。
 
 ## 1. `ada:session`
 

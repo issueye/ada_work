@@ -133,8 +133,7 @@ ADA_SECRET_DEEPSEEK_API_KEY=sk-...
 | --- | --- | --- |
 | `__adaHost.zlib(op, base64)` | `ada_jsrt/jsrt/nodezlib.go` | 同步 gzip/deflate/raw-deflate 的压缩与解压,输出上限 8 MiB |
 | `node:zlib` | `ada_jsrt/jsrt/nodemods/src/zlib.js` | `gzipSync`/`gunzipSync`/`deflateSync`/`inflateSync`/`deflateRawSync`/`inflateRawSync`/`unzipSync` |
-| `__adaHost.secretsGet(name)` | `ada_jsrt/jsrt/secrets.go` | 按名读 secret,透传调用级 ctx(`secrets-guard` 从 ctx 取 principal) |
-| `ada:secrets` | `platform/bridge/plugin.go` | `get(name)` 读 secret、`has(name)` 只回答能否读到(不给值) |
+| `ada:secrets` | `plugins/seam/secrets/hostmod`(经 `__adaHost.dispatch`) | `get(name)` 按名读 secret、`has(name)` 只回答能否读到(不给值);透传调用级 ctx(`secrets-guard` 从 ctx 取 principal) |
 | HTTP 重定向与解压 | `plugins/tool/http-helper` | 组合上面两者,不新增 seam |
 
 `node:zlib` 的解压输出有上限(`maxZlibOutBytes`,8 MiB):压缩比可以做到上万倍,

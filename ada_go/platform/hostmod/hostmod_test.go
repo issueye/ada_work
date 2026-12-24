@@ -13,8 +13,8 @@ import (
 func TestDefaultRegistryHasSamples(t *testing.T) {
 	reg := hostmod.DefaultRegistry()
 	got := strings.Join(reg.Namespaces(), ",")
-	if got != "env,sched" {
-		t.Fatalf("第一批样板应为 env,sched: %s", got)
+	if got != "ask,env,fs,llm,plan,prompt,sched,secrets,session,workspace" {
+		t.Fatalf("内置贡献者应为第一批样板+第二批无状态 seam 模块: %s", got)
 	}
 	s := reg.Open(pluginhost.Consumer{PluginID: "p"}, []string{"env", "sched"})
 	defer func() { _ = s.Close(context.Background()) }()
@@ -44,7 +44,7 @@ func TestPluginProvidesRegistryService(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg, ok := raw.(*pluginhost.Registry)
-	if !ok || len(reg.Namespaces()) != 2 {
+	if !ok || len(reg.Namespaces()) != 10 {
 		t.Fatalf("host.modules 应是预注册样板的注册表: %T", raw)
 	}
 }

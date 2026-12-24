@@ -4,30 +4,59 @@
 //
 // 为什么是基础设施而不是业务插件:注册表只承载机制(注册、门禁、
 // 分发),不认识任何命名空间背后的业务;模块实现由贡献者自带
-// (第一批:pluginhost 自带的 env、platform/sched 自带的 sched)。
+// (env/sched 样板 + 第二批无状态 seam 模块)。本包只列贡献者
+// 构造函数的清单——与 builtins 列插件清单同理,清单不是耦合:
+// shim 与实现都在贡献者包里,加模块不改 bridge。
 // 只有 Go 内置代码能注册,TS 插件不能——这是信任边界。
+//
+// 注册时机与 shim 收集(第二批定版):
+//   - 注册:静态预注册。DefaultRegistry 在 host.modules 服务创建时
+//     (或 bridge 兜底时)就把全部内置贡献者注册好,不依赖 seam
+//     插件的 Apply 顺序;贡献者在调用时经 CallInfo.Services 查
+//     自己的服务链,服务缺席/后卸载时调用报错。
+//   - shim 收集:消费 TS 插件 Apply 时按注册表快照收集,经白名单
+//     与可用性(依赖服务是否在场)裁剪。此后才注册的贡献者不会
+//     补进已装配插件的模块表;已导入模块的 dispatch 动态可用。
 package hostmod
 
 import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/sched"
+	askhost "github.com/issueye/ada_go_v2/plugins/seam/ask/hostmod"
+	fshost "github.com/issueye/ada_go_v2/plugins/seam/fs/hostmod"
+	llmhost "github.com/issueye/ada_go_v2/plugins/seam/llm/hostmod"
+	planhost "github.com/issueye/ada_go_v2/plugins/seam/plan/hostmod"
+	prompthost "github.com/issueye/ada_go_v2/plugins/seam/prompts/hostmod"
+	secretshost "github.com/issueye/ada_go_v2/plugins/seam/secrets/hostmod"
+	sessionhost "github.com/issueye/ada_go_v2/plugins/seam/session/hostmod"
+	workspacehost "github.com/issueye/ada_go_v2/plugins/seam/workspace/hostmod"
 	"github.com/issueye/ada_jsrt/pluginhost"
 )
 
 // ServiceName 是注册表服务在 kernel 里的名字。
 const ServiceName = "host.modules"
 
-// DefaultRegistry 建一个预注册第一批样板模块的注册表。
+// DefaultRegistry 建一个预注册全部内置贡献者的注册表。
 // bridge 在 host.modules 服务缺席时用它兜底,保证既有 preset
 // 不迁移也能跑;服务在场时以服务为准,贡献者注册进同一张表。
 func DefaultRegistry() *pluginhost.Registry {
 	reg := pluginhost.NewRegistry()
 	// 内置贡献者注册失败是编程错误(命名空间写死),装配期直接暴露。
-	if err := reg.Register(pluginhost.EnvModule()); err != nil {
-		panic(err)
-	}
-	if err := reg.Register(sched.HostModule()); err != nil {
-		panic(err)
+	for _, m := range []pluginhost.HostModule{
+		pluginhost.EnvModule(),
+		sched.HostModule(),
+		askhost.HostModule(),
+		planhost.HostModule(),
+		workspacehost.HostModule(),
+		secretshost.HostModule(),
+		fshost.HostModule(),
+		llmhost.HostModule(),
+		sessionhost.HostModule(),
+		prompthost.HostModule(),
+	} {
+		if err := reg.Register(m); err != nil {
+			panic(err)
+		}
 	}
 	return reg
 }

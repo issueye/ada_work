@@ -6,7 +6,7 @@
 //
 // 与 Go 版的分工:
 //   - stdio 走 ada:shell.open(同一套 shell seam/sandbox/guard 门禁,不绕过策略);
-//   - 配置文件经 __adaHost.fs 读,CLI 只把 mcp.json 文件本身加入只读白名单;
+//   - 配置文件经 ada:fs 贡献者(dispatch)读,CLI 只把 mcp.json 文件本身加入只读白名单;
 //   - ${VAR} 展开走 ada:env.expand(宿主受控展开,拒绝密钥类变量),不是放开 process.env。
 
 import { open as openShell } from "ada:shell"
@@ -170,8 +170,11 @@ function normalizeConfig(raw: any): Config {
 // hostFS 返回宿主的 fs 能力;没有 fs 服务时返回 null。
 function hostFS(): any {
   const host = (globalThis as any).__adaHost
-  if (!host || !host.fs || typeof host.fs.read !== "function") return null
-  return host.fs
+  if (!host || typeof host.dispatch !== "function") return null
+  return {
+    read: (path: string) =>
+      JSON.parse(host.dispatch("fs", "read", JSON.stringify({ path: String(path) }))).value,
+  }
 }
 
 function workspacePath(file: string): string {
@@ -192,6 +195,11 @@ function readMCPFile(path: string): Record<string, ServerConfig> {
   } catch (err) {
     const msg = errText(err)
     if (msg.indexOf("ENOENT") >= 0 || msg.indexOf("路径不存在") >= 0) return {}
+    // fs 服务缺席/未被 host 白名单授权:与旧 __adaHost.fs 不存在同义。
+    if (msg.indexOf("fs 服务不可用") >= 0 || msg.indexOf("未被清单 host 白名单授权") >= 0) {
+      if (path === DEFAULT_FILE) return {}
+      throw new Error("fs 服务不可用,无法读取 MCP 配置 " + path)
+    }
     throw err
   }
   let doc: any

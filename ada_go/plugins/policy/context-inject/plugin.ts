@@ -69,10 +69,14 @@ function displayPath(p: string): string {
 // hostFS 返回宿主的 fs 能力;没有 fs 服务时返回 null(只注入静态 text)。
 // 这里不静态 import "ada:fs":没有 fs 的 preset 里该模块不会注册,静态导入会让
 // 插件装配失败,而上下文注入应当在最小 preset 里也能只注入 text。
+// 经 dispatch 调用贡献者:fs 缺席/未授权时 read 抛错,逐文件跳过。
 function hostFS(): any {
   const host = (globalThis as any).__adaHost
-  if (!host || !host.fs || typeof host.fs.read !== "function") return null
-  return host.fs
+  if (!host || typeof host.dispatch !== "function") return null
+  return {
+    read: (path: string) =>
+      JSON.parse(host.dispatch("fs", "read", JSON.stringify({ path: String(path) }))).value,
+  }
 }
 
 function utf8Len(s: string): number {

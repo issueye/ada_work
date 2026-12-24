@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -26,18 +25,13 @@ import (
 	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
-	"github.com/issueye/ada_go_v2/plugins/seam/ask"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
-	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
-	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
-	seamsecrets "github.com/issueye/ada_go_v2/plugins/seam/secrets"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/shell"
 	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
-	seamworkspace "github.com/issueye/ada_go_v2/plugins/seam/workspace"
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_jsrt/jsrt"
 	"github.com/issueye/ada_jsrt/nodehost"
@@ -154,7 +148,6 @@ type stager struct {
 	closed      bool
 	ons         []onReq
 	backgrounds []bgReq
-	promptSecs  []promptReq
 	tools       []toolReq
 	waterfalls  []wfReq
 	effects     []effectReq
@@ -180,27 +173,6 @@ func (s *stager) on(event string, invoke func(ctx context.Context, payload any) 
 }
 
 // onBackground 暂存后台监听;真正注册在内核协程上,执行交给 taskRunner。
-// promptReq 是 ctx.prompt.section(标题/正文/顺序/可选 key)的暂存项:注册必须回到内核协程。
-type promptReq struct {
-	title string
-	body  string
-	order int
-	// key 是可选的 section 显式键。缺省时使用 "<插件 id>/<title>"。
-	// 需要沿用既有契约键的插件(例如 system-prompt 的 identity/rules/tools)才传。
-	key string
-}
-
-// promptSection 暂存一条系统提示 section。
-func (s *stager) promptSection(_ context.Context, title, body, key string, order int) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return fmt.Errorf("prompt.section 只能在 apply 期间调用")
-	}
-	s.promptSecs = append(s.promptSecs, promptReq{title: title, body: body, order: order, key: key})
-	return nil
-}
-
 func (s *stager) onBackground(event string, invoke func(ctx context.Context, payload any) (any, error), timeout time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -292,11 +264,19 @@ func (s *stager) emit(event string, payload any) error {
 
 // drain 关闭入口并取出暂存请求。之后 JS 再调用会被拒绝:
 // 没有提交点的调用必须报错,而不是静默丢失。
-func (s *stager) drain() ([]wfReq, []onReq, []bgReq, []promptReq, []effectReq, []provideReq, []emitReq, []toolReq) {
+func (s *stager) drain() ([]wfReq, []onReq, []bgReq, []effectReq, []provideReq, []emitReq, []toolReq) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	return s.waterfalls, s.ons, s.backgrounds, s.promptSecs, s.effects, s.provides, s.emits, s.tools
+	return s.waterfalls, s.ons, s.backgrounds, s.effects, s.provides, s.emits, s.tools
+}
+
+// applying 报告 apply 是否还没结束:ada:prompt.section 等只允许
+// apply 期注册的宿主模块经 CallInfo.Applying 据此拒绝运行期调用。
+func (s *stager) applying() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.closed
 }
 
 func (s *stager) close() {
@@ -446,49 +426,6 @@ func nodeOptions() *jsrt.NodeOptions {
 	return &jsrt.NodeOptions{Buffer: true}
 }
 
-// nodePermissions 把 fs/workspace 的现有策略翻译成 jsrt 的 FS 权限。
-//
-// 规则与旧的 nodeOptions 保持一致：
-//   - fs/workspace 链上有策略时，node:fs 不开放（必须走 ada:fs，避免绕过策略）；
-//   - 没有策略时，以 fs 链的根为 /workspace，读开放，写按 workspace 当前根决定；
-//   - 路径白名单固定为 /workspace/**，不额外放宽。
-func nodePermissions(ctx *kernel.Context, fsChain *seamfs.Chain) jsrt.Permissions {
-	if ctx == nil || fsChain == nil || len(fsChain.Applied()) > 0 {
-		return jsrt.Permissions{}
-	}
-	write := true
-	if v, ok := ctx.TryService(seamworkspace.ServiceName); ok {
-		if ch, ok := v.(*seamworkspace.Chain); ok {
-			if len(ch.Applied()) > 0 {
-				return jsrt.Permissions{}
-			}
-			if svc, err := ch.Get(); err == nil {
-				if info, ierr := svc.Current(ctx.Context()); ierr != nil || info.ReadOnly {
-					write = false
-				}
-			} else {
-				write = false
-			}
-		}
-	}
-	root, err := fsChain.Root(ctx.Context())
-	if err != nil || root == "" {
-		return jsrt.Permissions{}
-	}
-	access := jsrt.FSReadOnly
-	if write {
-		access = jsrt.FSReadWrite
-	}
-	return jsrt.Permissions{FS: jsrt.FSPermission{
-		Enabled: true,
-		Root:    root,
-		Mount:   "/workspace",
-		Cwd:     "/workspace",
-		Access:  access,
-		Allow:   []string{"/workspace/**"},
-	}}
-}
-
 // bridgeEnvAllow 是允许 TS 插件读取的环境变量白名单:只有机器人身份相关的这几个,
 // 由 ada_chat 按机器人注入。密钥(ADA_LLM_API_KEY)、RPC/插件路径等一律不暴露;
 // 机器人 instruction 本来就会出现在系统提示里,给插件读不算扩大可见面。
@@ -497,10 +434,21 @@ var bridgeEnvAllow = []string{
 	"ADA_BOT_WORKSPACE", "ADA_BOT_PERMISSION",
 }
 
-// bridgePermissions 在 nodePermissions(FS 策略)之上补上只读的身份环境变量:
-// FS 策略存在时 nodePermissions 返回空权限,但 env 白名单对每个插件都生效。
-func bridgePermissions(ctx *kernel.Context, fsChain *seamfs.Chain) jsrt.Permissions {
-	perms := nodePermissions(ctx, fsChain)
+// bridgePermissions 把贡献者声明的文件权限翻译成 jsrt 权限,再补上
+// 只读的身份环境变量:文件权限缺席时 env 白名单仍对每个插件生效。
+// bridge 不认识权限背后的策略(fs/workspace 链),只做形状翻译。
+func bridgePermissions(ctx *kernel.Context, session *pluginhost.Session) jsrt.Permissions {
+	var perms jsrt.Permissions
+	if fp := session.Permissions(ctx.Context()); fp != nil {
+		access := jsrt.FSReadOnly
+		if fp.Write {
+			access = jsrt.FSReadWrite
+		}
+		perms.FS = jsrt.FSPermission{
+			Enabled: true, Root: fp.Root, Mount: fp.Mount, Cwd: fp.Cwd,
+			Access: access, Allow: fp.Allow,
+		}
+	}
 	perms.Env = jsrt.EnvPermission{Allow: append([]string(nil), bridgeEnvAllow...)}
 	return perms
 }
@@ -516,10 +464,6 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 		toolsReg, _ = v.(*tools.Registry)
 	}
 	// subagent 是可选能力:没有它时 ada:subagent 不注册(依赖它的插件按缺失处理)。
-	var askReg *ask.Registry
-	if v, ok := ctx.TryService(ask.ServiceName); ok {
-		askReg, _ = v.(*ask.Registry)
-	}
 	var subagents *subagent.Registry
 	if v, ok := ctx.TryService(subagent.ServiceName); ok {
 		subagents, _ = v.(*subagent.Registry)
@@ -533,12 +477,6 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	var rpcReg *seamhost.Registry
 	if v, ok := ctx.TryService(seamhost.ServiceName); ok {
 		rpcReg, _ = v.(*seamhost.Registry)
-	}
-	// llm 是可选能力:没有装 seam/llm 时 ada:llm 仍然可导入,
-	// 调用 complete 会得到「llm 服务不可用」的明确错误。
-	var llms *llm.Registry
-	if v, ok := ctx.TryService("llm"); ok {
-		llms, _ = v.(*llm.Registry)
 	}
 	var shellChain *shell.Chain
 	if v, ok := ctx.TryService("shell"); ok {
@@ -554,34 +492,21 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 			shellSessions.closeAll()
 		}
 	}()
-	var fsChain *seamfs.Chain
-	if v, ok := ctx.TryService("fs"); ok {
-		fsChain, _ = v.(*seamfs.Chain)
-	}
-	// workspace 是可选能力:没有它时 ada:workspace 不注册(依赖它的插件按缺失处理)。
-	var workspaceChain *seamworkspace.Chain
-	if v, ok := ctx.TryService(seamworkspace.ServiceName); ok {
-		workspaceChain, _ = v.(*seamworkspace.Chain)
-	}
-	// secrets 是可选能力:没有装 seam/secrets 时不提供,模块本身仍然可导入,
-	// 调用 get 会得到「宿主未安装 secrets」的明确错误(而不是链接期失败)。
-	var secretsChain *seamsecrets.Chain
-	if v, ok := ctx.TryService("secrets"); ok {
-		secretsChain, _ = v.(*seamsecrets.Chain)
-	}
 	// 插件私有 KV:进程内,随 fiber 卸载丢弃;持久化需要 storage seam。
 	store := newPluginStore()
-	// 宿主模块反转注册:ada:env / ada:sched 由贡献者注册进 host.modules
-	// 注册表,bridge 只按白名单裁剪 shim 并把 dispatch 接到会话上,
-	// 不认识命名空间背后的业务。服务缺席时用默认注册表兜底,
-	// 既有 preset 不迁移、行为不变;服务在场时以服务为准。
+	// 宿主模块反转注册:ada:* 模块由贡献者自带 shim 与实现并静态
+	// 预注册进 host.modules 注册表,bridge 只按白名单+可用性裁剪
+	// shim 并把 dispatch 接到会话上,不认识命名空间背后的业务。
+	// 服务查找口接到 kernel:贡献者在调用时取自己的服务链。
+	// host.modules 服务缺席时用默认注册表兜底,既有 preset 不迁移、
+	// 行为不变;服务在场时以服务为准。
 	hostRegistry := hostmod.DefaultRegistry()
 	if v, ok := ctx.TryService(hostmod.ServiceName); ok {
 		if reg, ok := v.(*pluginhost.Registry); ok && reg != nil {
 			hostRegistry = reg
 		}
 	}
-	hostSession := hostRegistry.Open(pluginhost.Consumer{PluginID: p.opts.Name}, p.opts.HostAllow)
+	hostSession := hostRegistry.OpenWithLookup(pluginhost.Consumer{PluginID: p.opts.Name}, p.opts.HostAllow, ctx.TryService)
 	defer func() {
 		if !applyOK {
 			_ = hostSession.Close(context.Background())
@@ -651,59 +576,6 @@ export function open(program, args, options) {
 		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:shell"] = shellMod
-	if fsChain != nil {
-		m, cerr := moejs.Compile("ada:fs", "const host = globalThis.__adaHost;\nexport function read(path) { return host.fs.read(path); }\nexport function write(path, content, createDirs) { return host.fs.write(path, content, createDirs); }\nexport function edit(path, old, newText, all) { return host.fs.edit(path, old, newText, all); }\nexport function search(query, path, limit) { return JSON.parse(host.fs.search(query, path || \"/workspace\", limit || 0)); }\nexport function list(path, recursive, limit) { return JSON.parse(host.fs.list(path || \"/workspace\", recursive, limit || 0)); }\n")
-		if cerr != nil {
-			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-		}
-		modules["ada:fs"] = m
-	}
-	// ada:secrets 始终可导入:get(name) 走 seam/secrets 链(带调用级 ctx,
-	// secrets-guard 据此取 principal);has(name) 只回答「能不能读到」,不返回值。
-	// 这样脚本可以按「有没有配 key」切换 provider,而不必把 secret 暴露给模型。
-	sm, cerr := moejs.Compile("ada:secrets", `const host = globalThis.__adaHost;
-export function get(name) { return host.secretsGet(String(name)); }
-export function has(name) { try { get(name); return true } catch (_err) { return false } }
-`)
-	if cerr != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-	}
-	modules["ada:secrets"] = sm
-	// ada:plan 始终可导入:计划属于会话,宿主函数从调用 ctx 取会话;
-	// 没有会话上下文时 get/set/update 返回明确错误,而不是写到某个猜出来的会话。
-	pm, cerr := moejs.Compile("ada:plan", `const host = globalThis.__adaHost;
-export function get() { return JSON.parse(host.plan.get()); }
-export function set(plan) { return JSON.parse(host.plan.set(JSON.stringify(plan))); }
-export function update(index, status) { return JSON.parse(host.plan.update(index, status)); }
-`)
-	if cerr != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-	}
-	modules["ada:plan"] = pm
-	// ada:session 提供会话身份与「插件自有事件」追加;写事件时由宿主加
-	// plugin:<id>/ 前缀并强制 Ignorable,脚本不能伪造模型可见事件。
-	sessionMod, cerr := moejs.Compile("ada:session", `const host = globalThis.__adaHost;
-export function current() { const v = host.session.current(); return v === null ? null : JSON.parse(v); }
-export function append(kind, data) { return host.session.append(String(kind), JSON.stringify(data === undefined ? null : data)); }
-export function history(from, limit) { return JSON.parse(host.session.history(Number(from) || 0, Number(limit) || 0)); }
-export function recent(limit) { return JSON.parse(host.session.recent(Number(limit) || 0)); }
-`)
-	if cerr != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-	}
-	modules["ada:session"] = sessionMod
-	// ada:workspace 只做只读查询:当前工作区、会话绑定与已配置列表。
-	// 工作区根的切换属于宿主/用户,不暴露成脚本能力。
-	if workspaceChain != nil {
-		wsMod, cerr := moejs.Compile("ada:workspace", `const host = globalThis.__adaHost;
-export function info() { return JSON.parse(host.workspace.info()); }
-export function list() { return JSON.parse(host.workspace.list()); }
-`)
-		if cerr != nil {
-			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-		}
-		modules["ada:workspace"] = wsMod
-	}
 	// ada:tools:枚举可见工具与按名调用(内层仍走 scope/guard/approval/超时)。
 	if toolsReg != nil {
 		toolsMod, cerr := moejs.Compile("ada:tools", `const host = globalThis.__adaHost;
@@ -743,17 +615,6 @@ export function invoke(method, params, options) { return JSON.parse(host.rpc.inv
 		}
 		modules["ada:host"] = rpcMod
 	}
-	// ada:ask:向用户提问/通知(seam/ask)。
-	if askReg != nil {
-		askMod, cerr := moejs.Compile("ada:ask", `const host = globalThis.__adaHost;
-export function ask(spec) { return JSON.parse(host.ask.ask(JSON.stringify(spec === undefined ? {} : spec))); }
-export function notify(spec) { return JSON.parse(host.ask.notify(JSON.stringify(spec === undefined ? {} : spec))); }
-`)
-		if cerr != nil {
-			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-		}
-		modules["ada:ask"] = askMod
-	}
 	// ada:jobs:后台命令(经 shell seam),按会话隔离。
 	if shellChain != nil {
 		jobsMod, cerr := moejs.Compile("ada:jobs", `const host = globalThis.__adaHost;
@@ -769,69 +630,6 @@ export function takeCompleted() { return JSON.parse(host.jobs.takeCompleted()); 
 		}
 		modules["ada:jobs"] = jobsMod
 	}
-	// ada:prompt 只做「往 messages 里插一条系统段」的纯函数:
-	// 多个 llm/request 注入者共用同一套去重/定位逻辑,避免各自手写 splice。
-	//
-	// 两个位置:
-	//   - insertSystemSection:插在第一条 system 之后(稳定内容,靠前=缓存前缀里)
-	//   - appendSystemSection:追加到最末尾(每轮易变的内容,靠后=只废掉它自己之后)
-	// 提示词缓存是前缀缓存,位置决定命中长度,所以这两件事必须是显式选择而不是随手 splice。
-	promptMod, cerr := moejs.Compile("ada:prompt", `const host = globalThis.__adaHost;
-const norm = (s) => s.replace(/^\s+/, "");
-const injected = (m, marker) => {
-  if (!m || m.role !== "system") return false;
-  const blocks = Array.isArray(m.content) ? m.content : [];
-  for (const b of blocks) if (b && typeof b.text === "string" && norm(b.text).indexOf(marker) === 0) return true;
-  return false;
-};
-const blockAt = (m, marker) => {
-  if (!m || m.role !== "system") return -1;
-  const blocks = Array.isArray(m.content) ? m.content : [];
-  for (let i = 0; i < blocks.length; i++) {
-    const b = blocks[i];
-    if (b && typeof b.text === "string" && norm(b.text).indexOf(marker) === 0) return i;
-  }
-  return -1;
-};
-export function hasSystemSection(messages, marker) {
-  if (!Array.isArray(messages) || typeof marker !== "string" || marker === "") return false;
-  for (const m of messages) if (injected(m, marker)) return true;
-  return false;
-}
-export function section(title, body, order, key) { host.prompt.section(String(title), String(body), Number(order) || 0, key === undefined || key === null ? "" : String(key)); }
-
-export function insertSystemSection(messages, marker, text) {
-  if (!Array.isArray(messages) || typeof marker !== "string" || marker === "" ||
-      typeof text !== "string" || text === "") return messages;
-  if (hasSystemSection(messages, marker)) return messages;
-  const at = messages.length > 0 && messages[0] && messages[0].role === "system" ? 1 : 0;
-  messages.splice(at, 0, { role: "system", content: [{ kind: "text", text: text }] });
-  return messages;
-}
-
-// appendSystemSection 把一段系统内容放到**请求最末尾**,已有同名段时原位替换。
-//
-// 用在「每轮都可能变」的注入上(记忆召回、后台结果、会话回顾):它们排在所有稳定内容和
-// 历史对话之后,变动只让自身之后的一小段重算,前面整段仍命中前缀缓存。
-export function appendSystemSection(messages, marker, text) {
-  if (!Array.isArray(messages) || typeof marker !== "string" || marker === "" ||
-      typeof text !== "string" || text === "") return messages;
-  for (let i = 0; i < messages.length; i++) {
-    const at = blockAt(messages[i], marker);
-    if (at < 0) continue;
-    const kept = messages[i].content.slice();
-    kept[at] = { kind: "text", text: text };
-    messages[i] = { role: "system", content: kept };
-    return messages;
-  }
-  messages.push({ role: "system", content: [{ kind: "text", text: text }] });
-  return messages;
-}
-`)
-	if cerr != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-	}
-	modules["ada:prompt"] = promptMod
 	// ada:store 是 ctx.store 的模块形式:插件私有、进程内 KV;重启不保留。
 	storeMod, cerr := moejs.Compile("ada:store", `const host = globalThis.__adaHost;
 export function get(key) { return host.store.get(String(key)); }
@@ -843,19 +641,8 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:store"] = storeMod
-	// ada:llm 让脚本发起一次独立的模型调用;模型与上限由宿主定,
-	// 并且和 agent-loop 一样先走 llm/request 的改写链。
-	llmMod, cerr := moejs.Compile("ada:llm", `const host = globalThis.__adaHost;
-export function complete(messages, options) {
-  return JSON.parse(host.llm.complete(JSON.stringify(messages || []), JSON.stringify(options || {})));
-}
-`)
-	if cerr != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-	}
-	modules["ada:llm"] = llmMod
 	gateHostModules(modules, p.opts.HostAllow)
-	// 反转注册的宿主模块(ada:env / ada:sched):shim 由贡献者自带,
+	// 反转注册的宿主模块:shim 由贡献者自带,
 	// 会话已按白名单裁剪,这里只编译进模块表。
 	for name, shim := range hostSession.Modules() {
 		m, cerr := moejs.Compile(name, shim)
@@ -870,7 +657,6 @@ export function complete(messages, options) {
 		waterfalls  []wfReq
 		ons         []onReq
 		backgrounds []bgReq
-		promptSecs  []promptReq
 		effects     []effectReq
 		provides    []provideReq
 		emits       []emitReq
@@ -892,7 +678,7 @@ export function complete(messages, options) {
 			Logf:        p.record,
 			Modules:     modules,
 			Node:        nodeOptions(),
-			Permissions: bridgePermissions(ctx, fsChain),
+			Permissions: bridgePermissions(ctx, hostSession),
 			// 运行时损坏后不留在原地:异步重载整个插件(重建 runtime / 服务 / 监听器)。
 			OnBroken: p.scheduleReload,
 			// 注入宿主 OS,供 ada:shell 选择默认 shell(powershell.exe / /bin/sh)。
@@ -912,25 +698,6 @@ export function complete(messages, options) {
 				DNSLookup: nodehost.DNSLookup,
 				NetDial:   nodehost.NetDial,
 				TLSDial:   nodehost.TLSDial,
-				// secret 按名读,走 seam/secrets 链:provider 决定来源,policy 决定授权,
-				// 桥接层不缓存、不写日志,避免 secret 出现在事件或审计里。
-				Secrets: func(sctx context.Context, name string) (string, error) {
-					if secretsChain == nil {
-						return "", fmt.Errorf("secrets 服务不可用:请挂载 seam-secrets 与 secrets-env")
-					}
-					getter, gerr := secretsChain.Get()
-					if gerr != nil {
-						return "", gerr
-					}
-					return getter.Get(sctx, name)
-				},
-				// 工作区只读查询:ada:workspace 的宿主实现(不含 Host 根)。
-				WorkspaceInfo: func(wctx context.Context) (string, error) {
-					return hostWorkspaceInfo(workspaceChain, wctx)
-				},
-				WorkspaceList: func(wctx context.Context) (string, error) {
-					return hostWorkspaceList(workspaceChain, wctx)
-				},
 				// 工具枚举与按名调用:ada:tools 的宿主实现。
 				ToolsList: func(tctx context.Context) (string, error) {
 					return hostToolsList(toolsReg, tctx)
@@ -939,22 +706,14 @@ export function complete(messages, options) {
 					call, ok := slotCalls.current()
 					return hostToolsInvoke(toolsReg, tctx, call, ok, name, argsJSON, timeoutMs)
 				},
-				// 宿主模块分发:ada:env / ada:sched 经注册表会话调用贡献者,
+				// 宿主模块分发:ada:* 经注册表会话调用贡献者,
 				// 白名单门禁在会话内执行,直调 dispatch 也不能绕过。
 				Dispatch: func(dctx context.Context, namespace, method, payload string) (string, error) {
 					out, err := hostSession.Dispatch(dctx, pluginhost.CallInfo{
 						PluginID: p.opts.Name, SessionID: slotSession(dctx), Principal: ctx.Principal(),
+						Applying: stage.applying(),
 					}, namespace, method, []byte(payload))
 					return string(out), err
-				},
-				// 系统提示 section:由 prompts 引擎合并,不占 JS 调用。
-				PromptSection: stage.promptSection,
-				// 问答/通知:会话取自当前工具调用。
-				Ask: func(actx context.Context, specJSON string) (string, error) {
-					return hostAsk(actx, askReg, slotSession(actx), specJSON)
-				},
-				Notify: func(actx context.Context, specJSON string) (string, error) {
-					return hostNotify(actx, askReg, slotSession(actx), specJSON)
 				},
 				// 子代理委派:父会话/工具范围/实时进度由宿主补全。
 				SubagentRun: func(sctx context.Context, specJSON string) (string, error) {
@@ -1064,117 +823,6 @@ export function complete(messages, options) {
 					return string(payload), nil
 				},
 				ShellSession: shellSessions.handle,
-				FSRead: func(fctx context.Context, path string) (string, error) {
-					if fsChain == nil {
-						return "", fmt.Errorf("fs 服务不可用")
-					}
-					impl, err := fsChain.Get()
-					if err != nil {
-						return "", err
-					}
-					res, err := impl.Read(fctx, seamfs.ReadRequest{Path: seamfs.Path(path)})
-					if err != nil {
-						return "", err
-					}
-					return res.Content, nil
-				},
-				FSWrite: func(fctx context.Context, path, content string, createDirs bool) error {
-					if fsChain == nil {
-						return fmt.Errorf("fs 服务不可用")
-					}
-					impl, err := fsChain.Get()
-					if err != nil {
-						return err
-					}
-					_, err = impl.Write(fctx, seamfs.WriteRequest{
-						Path: seamfs.Path(path), Content: []byte(content), CreateDirs: createDirs,
-					})
-					return err
-				},
-				FSEdit: func(fctx context.Context, path, old, newText string, all bool) (int, error) {
-					if fsChain == nil {
-						return 0, fmt.Errorf("fs 服务不可用")
-					}
-					impl, err := fsChain.Get()
-					if err != nil {
-						return 0, err
-					}
-					read, err := impl.Read(fctx, seamfs.ReadRequest{Path: seamfs.Path(path)})
-					if err != nil {
-						return 0, err
-					}
-					res, err := impl.Edit(fctx, seamfs.EditRequest{
-						Path: seamfs.Path(path), IfVersion: read.Version, Old: old, New: newText, All: all,
-					})
-					if err != nil {
-						return 0, err
-					}
-					return res.Replacements, nil
-				},
-				FSSearch: func(fctx context.Context, path, query string, limit int) (string, error) {
-					if fsChain == nil {
-						return "", fmt.Errorf("fs 服务不可用")
-					}
-					if !hostPathAbsolute(path) {
-						path = "/workspace/" + path
-					}
-					impl, err := fsChain.Get()
-					if err != nil {
-						return "", err
-					}
-					res, err := impl.Search(fctx, seamfs.SearchRequest{Path: seamfs.Path(path), Query: query, Limit: limit})
-					if err != nil {
-						return "", err
-					}
-					// 空结果必须是 [] 而不是 null:TS 侧直接读 matches.length,
-					// JSON null 会变成 null 并抛 TypeError(用户侧表现为「工具没有跑完」)。
-					matches := res.Matches
-					if matches == nil {
-						matches = []seamfs.SearchMatch{}
-					}
-					b, err := json.Marshal(matches)
-					if err != nil {
-						return "", err
-					}
-					return string(b), nil
-				},
-				FSList: func(fctx context.Context, path string, recursive bool, limit int) (string, error) {
-					if fsChain == nil {
-						return "", fmt.Errorf("fs 服务不可用")
-					}
-					if !hostPathAbsolute(path) {
-						path = "/workspace/" + path
-					}
-					impl, err := fsChain.Get()
-					if err != nil {
-						return "", err
-					}
-					entries, err := impl.List(fctx, seamfs.ListRequest{Path: seamfs.Path(path), Recursive: recursive, Limit: limit})
-					if err != nil {
-						return "", err
-					}
-					// 空目录同理:给 TS 一个 [] 而不是 null。
-					if entries == nil {
-						entries = []seamfs.DirEntry{}
-					}
-					b, err := json.Marshal(entries)
-					if err != nil {
-						return "", err
-					}
-					return string(b), nil
-				},
-				// ada:plan 的宿主实现:从调用 ctx 取会话,写 plugin:plan/updated 事件。
-				PlanGet:    planGet,
-				PlanSet:    planSet,
-				PlanUpdate: planUpdate,
-				// ada:session:身份读取 + 插件自有事件追加(kind 由宿主加前缀)。
-				SessionCurrent: sessionCurrent,
-				SessionAppend: func(sctx context.Context, kind, dataJSON string) (uint64, error) {
-					return sessionAppend(p.opts.Name, sctx, kind, dataJSON)
-				},
-				// ada:session 的只读事件接口:history 分页,recent 取最近 N 条。
-				SessionHistory: sessionHistory,
-				SessionRecent:  sessionRecent,
 				// ctx.store / ada:store:插件私有、进程内 KV。
 				StoreGet:    store.get,
 				StoreSet:    store.set,
@@ -1209,10 +857,6 @@ export function complete(messages, options) {
 						return "", err
 					}
 					return store.listScoped(sctx, id, prefix)
-				},
-				// ada:llm 的宿主实现:一次独立的模型调用,受 llm/request 策略链约束。
-				LLMComplete: func(lctx context.Context, messagesJSON, optionsJSON string) (string, error) {
-					return hostLLMComplete(llms, p.opts.Name, lctx, messagesJSON, optionsJSON)
 				},
 				Tool: func(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, invoke func(ctx context.Context, args any) (any, error)) error {
 					if toolsReg == nil {
@@ -1273,8 +917,8 @@ export function complete(messages, options) {
 			_ = rt.Close(context.Background())
 			return nil, slotRegs{}, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 的 apply 失败", p.opts.Name)
 		}
-		wf, on, bg, ps, ef, pr, em, td := stage.drain()
-		return rt, slotRegs{waterfalls: wf, ons: on, backgrounds: bg, promptSecs: ps,
+		wf, on, bg, ef, pr, em, td := stage.drain()
+		return rt, slotRegs{waterfalls: wf, ons: on, backgrounds: bg,
 			effects: ef, provides: pr, emits: em, toolDefs: td, res: res}, nil
 	}
 
@@ -1286,8 +930,8 @@ export function complete(messages, options) {
 	if err != nil {
 		return nil, err
 	}
-	waterfalls, ons, backgrounds, promptSecs, effects, provides, emits, toolDefs :=
-		primary.waterfalls, primary.ons, primary.backgrounds, primary.promptSecs,
+	waterfalls, ons, backgrounds, effects, provides, emits, toolDefs :=
+		primary.waterfalls, primary.ons, primary.backgrounds,
 		primary.effects, primary.provides, primary.emits, primary.toolDefs
 	res := primary.res
 
@@ -1450,36 +1094,6 @@ export function complete(messages, options) {
 			})
 			return nil, nil
 		})
-	}
-	// 系统提示 section:注册进 prompts 引擎,随插件 fiber 卸载自动撤销。
-	// 比 llm/request waterfall 更适合稳定说明——不占 JS 调用,子代理运行期间
-	// 也不会因为同一运行时忙而超时。
-	var promptsEngine *prompts.Engine
-	if v, ok := ctx.TryService("prompts"); ok {
-		promptsEngine, _ = v.(*prompts.Engine)
-	}
-	for _, req := range promptSecs {
-		if promptsEngine == nil {
-			runEffects(p.opts.Name, effects, context.Background())
-			closeRuntimes()
-			return nil, kernel.Wrap(kernel.CodeInvalid,
-				fmt.Errorf("prompts 服务不可用:请挂载 seam-prompts"), "JS 插件 %s 注册提示 section 失败", p.opts.Name)
-		}
-		key := req.key
-		if key == "" {
-			key = p.opts.Name + "/" + req.title
-		}
-		sec := prompts.Section{
-			Key: key, Title: req.title, Body: req.body,
-			Order: req.order, Scope: prompts.ScopeSession,
-		}
-		if _, err := ctx.Effect("prompt/"+sec.Key, func() (kernel.Dispose, error) {
-			return promptsEngine.Section(sec)
-		}); err != nil {
-			runEffects(p.opts.Name, effects, context.Background())
-			closeRuntimes()
-			return nil, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 注册提示 section 失败", p.opts.Name)
-		}
 	}
 	for _, req := range provides {
 		value := any(req.value)
@@ -1713,19 +1327,6 @@ type shellExecResult struct {
 
 // toolResultFromJS 识别脚本工具返回的结构化结果:
 // {status, content, details, terminate}。没有 status 的对象仍按旧契约转 JSON 文本。
-
-// hostPathAbsolute 判断路径是不是「本来就是绝对路径」。
-//
-// ada:fs 的虚拟路径一律以 / 开头;Windows 盘符路径(C:\... 或 C:/...)不以 / 开头,
-// 但它已经是绝对路径。若再补一次 /workspace,provider 会拿到 /workspace/C:\...
-// 这种非法串(表现为 EINVALID「路径不能包含反斜杠」),技能作用域的只读白名单
-// (宿主绝对路径)就会整条失效。
-func hostPathAbsolute(p string) bool {
-	if strings.HasPrefix(p, "/") {
-		return true
-	}
-	return filepath.IsAbs(filepath.FromSlash(p))
-}
 
 // toolResultFromJS 把 JS 返回的结果转换成工具结果。
 func toolResultFromJS(out any) (tools.Result, bool) {

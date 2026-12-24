@@ -55,7 +55,7 @@ plugins/policy/context-inject/   监听 llm/request,把文件内容并入第一�
 4. 依赖 `fs` 服务；没有 fs 时只能注入 `text`。
 
 实现是 TS（[plugin.ts](../plugins/policy/context-inject/plugin.ts)）：读取直接走
-宿主的 `__adaHost.fs`（与 `ada:fs` 同一条策略链），不静态 import `ada:fs`——没有 fs
+宿主的 `ada:fs` 贡献者（经 `__adaHost.dispatch`，同一条策略链），不静态 import `ada:fs`——没有 fs
 的 preset 里该模块不会注册，静态导入会让插件装配失败。
 
 > **界面可见性（当前缺口）**：本插件还没有把注入的内容上报给宿主，所以桌面端聊天里

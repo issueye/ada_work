@@ -1,6 +1,7 @@
 package bridge_test
 
-// 清单 host 白名单:未声明的命名空间在装配时被裁掉,__adaHost 上不存在;
+// 清单 host 白名单:未声明的命名空间在装配时被裁掉——未迁移模块在
+// __adaHost 上不存在,已反转注册的模块经 dispatch 门禁拒绝;
 // 核心机制(ctx.tool / ctx.store / ctx.sessionStore)不受影响。
 
 import (
@@ -33,12 +34,19 @@ type Ctx = {
 }
 export function apply(ctx: Ctx) {
   const host: any = (globalThis as any).__adaHost
+  // 已反转注册的命名空间没有 __adaHost 对象:用 dispatch 是否被白名单
+  // 门禁拒绝来探针(服务缺席的报错说明已授权、只是没装 seam)。
+  const viaDispatch = (ns: string, method: string, payload: string) => {
+    try { host.dispatch(ns, method, payload); return "function" } catch (e: any) {
+      return String(e && e.message || e).indexOf("未被清单 host 白名单授权") >= 0 ? "undefined" : "function"
+    }
+  }
   ctx.provide("hostgate.probe", {
     probe() {
       return JSON.stringify({
-        secrets: typeof host.secretsGet,
-        fs: typeof host.fs,
-        ask: typeof host.ask,
+        secrets: viaDispatch("secrets", "get", JSON.stringify({ name: "x" })),
+        fs: viaDispatch("fs", "read", JSON.stringify({ path: "/workspace/x" })),
+        ask: viaDispatch("ask", "notify", JSON.stringify({ title: "t" })),
         rpc: typeof host.rpc,
         env: (() => { try { host.dispatch("env", "expand", JSON.stringify({ text: "x" })); return "function" } catch (_e) { return "undefined" } })(),
         secretsGet: typeof host.secretsGet,
@@ -104,7 +112,7 @@ func mountHostGateProbe(t *testing.T, allow []string) hostGateProbe {
 
 func TestHostGateAllowsListedOnly(t *testing.T) {
 	got := mountHostGateProbe(t, []string{"fs", "ask"})
-	if got.FS != "object" || got.Ask != "object" {
+	if got.FS != "function" || got.Ask != "function" {
 		t.Fatalf("列出的命名空间应可用: %+v", got)
 	}
 	if got.Secrets != "undefined" || got.RPC != "undefined" {

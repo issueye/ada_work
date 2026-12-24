@@ -160,3 +160,74 @@ func TestExpandEnvRejectsSecrets(t *testing.T) {
 		t.Fatalf("声明 env 后应可展开: %s %v", out2, err)
 	}
 }
+
+// TestAvailableAndServicesLookup 守住第二批定版:shim 收集按服务可用性
+// 裁剪(快照),dispatch 时 pluginhost.CallInfo.Services 动态查服务。
+func TestAvailableAndServicesLookup(t *testing.T) {
+	reg := pluginhost.NewRegistry()
+	err := reg.Register(pluginhost.Module{
+		NS:     "demo",
+		ShimJS: "export const x = 1",
+		AvailableWhen: func(lookup pluginhost.ServiceLookup) bool {
+			_, ok := lookup("demo-svc")
+			return ok
+		},
+		PermissionsWhen: func(_ context.Context, lookup pluginhost.ServiceLookup) *pluginhost.Permissions {
+			if _, ok := lookup("demo-svc"); !ok {
+				return nil
+			}
+			return &pluginhost.Permissions{Root: "/r", Mount: "/workspace", Write: true}
+		},
+		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
+			return pluginhost.CallFunc(func(_ context.Context, call pluginhost.CallInfo, _ string, _ []byte) ([]byte, error) {
+				if call.Services == nil {
+					return nil, errNoLookup
+				}
+				v, ok := call.Services("demo-svc")
+				if !ok {
+					return nil, errNoLookup
+				}
+				return []byte(v.(string)), nil
+			}), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	services := map[string]any{}
+	lookup := func(name string) (any, bool) { v, ok := services[name]; return v, ok }
+
+	// 服务缺席:模块不进模块表,权限不开放,dispatch 报错。
+	s := reg.OpenWithLookup(pluginhost.Consumer{PluginID: "p"}, nil, lookup)
+	if _, ok := s.Modules()["ada:demo"]; ok {
+		t.Fatal("服务缺席时模块不应进入模块表")
+	}
+	if s.Permissions(context.Background()) != nil {
+		t.Fatal("服务缺席时不应开放文件权限")
+	}
+	if _, err := s.Dispatch(context.Background(), pluginhost.CallInfo{}, "demo", "get", nil); err == nil {
+		t.Fatal("服务缺席时 dispatch 应报错")
+	}
+	_ = s.Close(context.Background())
+
+	// 服务后装:新会话的模块表完整,dispatch 动态拿到服务。
+	services["demo-svc"] = "v1"
+	s = reg.OpenWithLookup(pluginhost.Consumer{PluginID: "p"}, nil, lookup)
+	defer func() { _ = s.Close(context.Background()) }()
+	if _, ok := s.Modules()["ada:demo"]; !ok {
+		t.Fatal("服务在场时模块应进入模块表")
+	}
+	if perms := s.Permissions(context.Background()); perms == nil || !perms.Write {
+		t.Fatalf("服务在场时应开放文件权限: %+v", perms)
+	}
+	out, err := s.Dispatch(context.Background(), pluginhost.CallInfo{}, "demo", "get", nil)
+	if err != nil || string(out) != "v1" {
+		t.Fatalf("dispatch 应动态查到服务: %s %v", out, err)
+	}
+}
+
+var errNoLookup = errorString("服务缺席")
+
+type errorString string
+
+func (e errorString) Error() string { return string(e) }

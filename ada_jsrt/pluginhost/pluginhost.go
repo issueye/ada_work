@@ -27,13 +27,25 @@ type Consumer struct {
 	PluginID string
 }
 
+// ServiceLookup 按名查宿主服务(bridge 接到 kernel 的 TryService)。
+// 贡献者在调用时经它取自己的 seam 服务链,而不是在注册时闭包捕获:
+// 注册时机(静态预注册)与服务装配时机解耦,服务后装/卸载都能在
+// 调用时如实反映(缺席即报错),不留捕获了旧链的僵尸引用。
+type ServiceLookup func(name string) (any, bool)
+
 // CallInfo 是单次 dispatch 的机制信息:谁在调、属于哪个会话、
-// 以什么主体。业务归因(轮次、工具范围等)不进这里,由贡献者从
-// ctx 或自己的服务链补全。
+// 以什么主体、是否处于消费插件 apply 阶段,以及服务查找口。
+// 业务归因(轮次、工具范围等)不进这里,由贡献者从 ctx 或自己的
+// 服务链补全。
 type CallInfo struct {
 	PluginID  string
 	SessionID string
 	Principal string
+	// Applying 为 true 表示调用发生在消费插件 apply 期间;
+	// 只允许 apply 期注册的贡献者(如 ada:prompt.section)据此拒绝运行期调用。
+	Applying bool
+	// Services 是服务查找口;nil 表示宿主没有提供(贡献者应按服务缺席报错)。
+	Services ServiceLookup
 }
 
 // Instance 是一个宿主模块对某个消费插件的实例。
@@ -60,18 +72,58 @@ type OptInModule interface {
 	OptIn() bool
 }
 
+// AvailableModule 是可选接口:声明该模块在当前装配下是否可导入。
+// shim 收集发生在消费 TS 插件 Apply 时(注册表快照),贡献者可按
+// 依赖服务是否在场决定模块进不进模块表——保留「服务缺席时静态
+// import 失败」的旧语义;dispatch 仍在调用时动态查服务,服务后
+// 卸载时调用报错而不是用到旧引用。lookup 为 nil 时不做可用性裁剪。
+type AvailableModule interface {
+	Available(lookup ServiceLookup) bool
+}
+
+// Permissions 是贡献者为消费插件声明的运行时文件权限(node:fs 挂载)。
+// 形状是机制词汇(根/挂载点/读写/路径白名单),不含业务:bridge 把它
+// 翻译成 jsrt.Permissions,不认识背后的策略。nil 表示不开放。
+type Permissions struct {
+	Root  string
+	Mount string
+	Cwd   string
+	Write bool
+	Allow []string
+}
+
+// PermissionModule 是可选接口:贡献者按当前装配决定 node:fs 权限。
+// 例如 fs 贡献者在策略链上有装饰器时返回 nil,逼脚本走 ada:fs,
+// 避免 node:fs 成为绕过策略的第二条通道。
+type PermissionModule interface {
+	Permissions(ctx context.Context, lookup ServiceLookup) *Permissions
+}
+
 // Module 是 HostModule 的函数式适配器,供贡献者少写样板。
 type Module struct {
 	NS     string
 	ShimJS string
 	// OptInNamespace 为 true 时,清单未声明 host 的插件拿不到本模块。
 	OptInNamespace bool
-	New            func(consumer Consumer) (Instance, error)
+	// AvailableWhen 非 nil 时决定模块是否进入消费插件的模块表(见 AvailableModule)。
+	AvailableWhen func(lookup ServiceLookup) bool
+	// PermissionsWhen 非 nil 时声明运行时文件权限(见 PermissionModule)。
+	PermissionsWhen func(ctx context.Context, lookup ServiceLookup) *Permissions
+	New             func(consumer Consumer) (Instance, error)
 }
 
 func (m Module) Namespace() string { return m.NS }
 func (m Module) Shim() string      { return m.ShimJS }
 func (m Module) OptIn() bool       { return m.OptInNamespace }
+func (m Module) Available(lookup ServiceLookup) bool {
+	return m.AvailableWhen == nil || m.AvailableWhen(lookup)
+}
+func (m Module) Permissions(ctx context.Context, lookup ServiceLookup) *Permissions {
+	if m.PermissionsWhen == nil {
+		return nil
+	}
+	return m.PermissionsWhen(ctx, lookup)
+}
 func (m Module) NewInstance(c Consumer) (Instance, error) {
 	if m.New == nil {
 		return nil, fmt.Errorf("pluginhost: 模块 %q 没有实例构造函数", m.NS)
@@ -163,6 +215,7 @@ type Session struct {
 	reg      *Registry
 	consumer Consumer
 	allow    []string
+	lookup   ServiceLookup
 
 	mu        sync.Mutex
 	instances map[string]Instance
@@ -171,14 +224,23 @@ type Session struct {
 
 // Open 为消费插件开一个会话。allow 是清单 host 白名单(nil=未声明)。
 func (r *Registry) Open(consumer Consumer, allow []string) *Session {
+	return r.OpenWithLookup(consumer, allow, nil)
+}
+
+// OpenWithLookup 同 Open,另带服务查找口:shim 收集时做可用性裁剪,
+// dispatch 时填进 CallInfo.Services 供贡献者调用时取服务链。
+func (r *Registry) OpenWithLookup(consumer Consumer, allow []string, lookup ServiceLookup) *Session {
 	return &Session{
-		reg: r, consumer: consumer, allow: allow,
+		reg: r, consumer: consumer, allow: allow, lookup: lookup,
 		instances: map[string]Instance{},
 	}
 }
 
 // Modules 返回本会话可导入的 ada:* 模块 shim(命名空间 → 源码),
-// 已按白名单裁剪:未授权模块不进入模块表,静态 import 直接失败。
+// 已按白名单与可用性裁剪:未授权或依赖服务缺席的模块不进入模块表,
+// 静态 import 直接失败。快照时机是消费插件 Apply:此后注册的贡献者
+// 不会补进已装配插件的模块表(与旧 bridge 按服务在场决定模块一致);
+// 已导入模块的 dispatch 则在调用时动态查服务。
 func (s *Session) Modules() map[string]string {
 	out := map[string]string{}
 	for _, ns := range s.reg.Namespaces() {
@@ -186,9 +248,35 @@ func (s *Session) Modules() map[string]string {
 		if !ok || !s.allowed(m) {
 			continue
 		}
+		if s.lookup != nil {
+			if a, ok := m.(AvailableModule); ok && !a.Available(s.lookup) {
+				continue
+			}
+		}
 		out["ada:"+ns] = m.Shim()
 	}
 	return out
+}
+
+// Permissions 收集贡献者声明的运行时文件权限(第一个非 nil,按
+// 命名空间序)。不按白名单裁剪:node:fs 挂载与 host 白名单是两条
+// 独立语义,迁移前 bridge 也不按白名单关 node:fs,保持不变。
+func (s *Session) Permissions(ctx context.Context) *Permissions {
+	if s.lookup == nil {
+		return nil
+	}
+	for _, ns := range s.reg.Namespaces() {
+		m, ok := s.reg.lookup(ns)
+		if !ok {
+			continue
+		}
+		if pm, ok := m.(PermissionModule); ok {
+			if perms := pm.Permissions(ctx, s.lookup); perms != nil {
+				return perms
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Session) allowed(m HostModule) bool {
@@ -215,6 +303,9 @@ func (s *Session) Dispatch(ctx context.Context, call CallInfo, namespace, method
 	}
 	if call.PluginID == "" {
 		call.PluginID = s.consumer.PluginID
+	}
+	if call.Services == nil {
+		call.Services = s.lookup
 	}
 	return inst.Call(ctx, call, method, payload)
 }

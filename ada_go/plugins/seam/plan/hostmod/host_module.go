@@ -1,0 +1,135 @@
+// Package hostmod 是 ada:plan 的贡献者:shim 与方法实现随 seam/plan
+// 一起维护,bridge 不再认识 plan 命名空间。住 seam 的子包是为了守住
+// 「seam 包只放类型/错误/事件名」(AGENTS §5.1)。计划属于会话:
+// 实现从调用 ctx 取会话(seam/session 的上下文约定),没有会话时
+// 返回明确错误,而不是写到某个猜出来的会话;变更写成 session 事件,
+// fork/resume/replay 都能恢复。
+package hostmod
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/issueye/ada_go_v2/plugins/seam/plan"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
+	"github.com/issueye/ada_jsrt/pluginhost"
+)
+
+// HostModule 返回 ada:plan 的宿主模块贡献。模块始终可导入,
+// 没有会话上下文时调用报错,与迁移前一致。
+func HostModule() pluginhost.HostModule {
+	return pluginhost.Module{
+		NS: "plan",
+		ShimJS: `const host = globalThis.__adaHost;
+export function get() { return JSON.parse(host.dispatch("plan", "get", "{}")); }
+export function set(plan) { return JSON.parse(host.dispatch("plan", "set", JSON.stringify(plan))); }
+export function update(index, status) { return JSON.parse(host.dispatch("plan", "update", JSON.stringify({ index: Number(index), status: String(status) }))); }
+`,
+		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
+			return pluginhost.CallFunc(call), nil
+		},
+	}
+}
+
+func call(ctx context.Context, _ pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {
+	switch method {
+	case "get":
+		sess, err := planSession(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p, ok := latest(sess)
+		if !ok {
+			return []byte("null"), nil
+		}
+		b, err := json.Marshal(p)
+		if err != nil {
+			return nil, fmt.Errorf("ada:plan.get 编码失败: %w", err)
+		}
+		return b, nil
+	case "set":
+		sess, err := planSession(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var p plan.Plan
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return nil, fmt.Errorf("ada:plan.set 参数非法: %w", err)
+		}
+		normalized, err := plan.Normalize(p)
+		if err != nil {
+			return nil, err
+		}
+		if err := appendPlan(sess, normalized); err != nil {
+			return nil, fmt.Errorf("ada:plan.set 写入失败: %w", err)
+		}
+		b, _ := json.Marshal(normalized)
+		return b, nil
+	case "update":
+		var req struct {
+			Index  int    `json:"index"`
+			Status string `json:"status"`
+		}
+		if err := json.Unmarshal(payload, &req); err != nil {
+			return nil, fmt.Errorf("ada:plan.update 参数非法: %w", err)
+		}
+		sess, err := planSession(ctx)
+		if err != nil {
+			return nil, err
+		}
+		st := plan.Status(req.Status)
+		if !st.Valid() {
+			return nil, fmt.Errorf("ada:plan.update 的 status 非法: %s", req.Status)
+		}
+		p, ok := latest(sess)
+		if !ok {
+			return nil, fmt.Errorf("还没有计划,先调用 ada:plan.set")
+		}
+		if req.Index < 1 || req.Index > len(p.Steps) {
+			return nil, fmt.Errorf("ada:plan.update 的 index 超出范围: %d(共 %d 步)", req.Index, len(p.Steps))
+		}
+		p.Steps[req.Index-1].Status = st
+		if err := appendPlan(sess, p); err != nil {
+			return nil, fmt.Errorf("ada:plan.update 写入失败: %w", err)
+		}
+		b, _ := json.Marshal(p)
+		return b, nil
+	default:
+		return nil, fmt.Errorf("ada:plan 没有方法 %q", method)
+	}
+}
+
+// planSession 取调用作用域的会话;计划只能写在会话里。
+func planSession(ctx context.Context) (session.Session, error) {
+	sess, ok := session.FromContext(ctx)
+	if !ok || sess == nil {
+		return nil, fmt.Errorf("ada:plan 只能在有会话上下文的工具调用里使用")
+	}
+	return sess, nil
+}
+
+// latest 从会话历史倒序取最后一条计划事件。
+func latest(sess session.Session) (plan.Plan, bool) {
+	events, err := sess.Events(0, 0)
+	if err != nil {
+		return plan.Plan{}, false
+	}
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Type != plan.EventUpdated {
+			continue
+		}
+		if p, derr := plan.Decode(events[i].Data); derr == nil {
+			return p, true
+		}
+	}
+	return plan.Plan{}, false
+}
+
+func appendPlan(sess session.Session, p plan.Plan) error {
+	_, err := sess.Append(session.Event{
+		Type: plan.EventUpdated, Data: plan.Encode(p),
+		Source: "bridge/plan", Ignorable: true,
+	})
+	return err
+}

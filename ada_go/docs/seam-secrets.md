@@ -13,8 +13,9 @@ plugins/policy/secrets-guard/ 策略:principal + secrets.<name> 授权
 
 授权由 `secrets-guard` 强制(`secrets.<name>`,可用 `secrets.*` 通配);审计尚未实现。
 
-消费方不止 Go 插件:桥接层给所有 TS 插件注入 `ada:secrets`(`get(name)` / `has(name)`),
-底层是 `jsrt` 的 `__adaHost.secretsGet(name)`,调用时透传工具调用的 ctx——所以
+消费方不止 Go 插件:TS 插件可用 `ada:secrets`(`get(name)` / `has(name)`,
+贡献者住 `plugins/seam/secrets/hostmod`,经 `__adaHost.dispatch` 回宿主),
+调用时透传工具调用的 ctx——所以
 `secrets-guard` 仍然按 principal 生效,key 不会出现在 config、日志或工具结果里。
 `has(name)` 只返回布尔,供脚本「有 key 就用、没有就换 provider」,不泄露值。
 
