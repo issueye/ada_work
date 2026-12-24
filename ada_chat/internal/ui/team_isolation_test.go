@@ -300,3 +300,35 @@ func TestTeamEditRemoveIdleMemberNoConfirm(t *testing.T) {
 		t.Fatal("移出空闲成员不该弹确认")
 	}
 }
+
+// TestTeamDialogCopyExcludeDraft 守住副本排除草稿：编辑时带出规则与
+// gitignore 有效值，多行拆行丢空行。
+func TestTeamDialogCopyExcludeDraft(t *testing.T) {
+	isolateStatePath(t)
+	off := false
+	a := &app.App{Bots: []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}}
+	tm, err := a.CreateTeam(app.TeamInput{
+		Name: "前端组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1},
+		CopyExclude: []string{"coverage", "!dist"}, CopyUseGitignore: &off,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := New(a)
+	u.openTeamEdit(tm)
+	if u.teamDraftCopyExclude != "coverage\n!dist" {
+		t.Fatalf("编辑草稿应带出排除规则: %q", u.teamDraftCopyExclude)
+	}
+	if u.teamDraftUseGitignore {
+		t.Fatal("gitignore 开关草稿应为关")
+	}
+	got := parseTeamCopyExcludeDraft(" coverage \n\npackages/*/dist\n")
+	if len(got) != 2 || got[0] != "coverage" || got[1] != "packages/*/dist" {
+		t.Fatalf("拆行不对: %v", got)
+	}
+	u.openTeamDialog(nil)
+	if u.teamDraftCopyExclude != "" || !u.teamDraftUseGitignore {
+		t.Fatalf("新建草稿应为空规则+默认开 gitignore: %q %v",
+			u.teamDraftCopyExclude, u.teamDraftUseGitignore)
+	}
+}

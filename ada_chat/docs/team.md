@@ -586,10 +586,10 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
 ```
 
 - 从 `<teamWorkspace>` 复制**当前状态**（包括未提交/未跟踪的用户文件），这样不要求干净树；复制时对源做一次 manifest（路径/大小/mtime/SHA-256）。
-- 默认排除 `.ada/`（项目自带的 `.ada/plugins/` 单独复制进副本）、`.ada_tmp/`、`.git/`、`node_modules/`、`dist/`、`build/`、`bin/`、`target/`、`.venv/`、`__pycache__/`（团队设置可追加）；应用阶段永远不写 `.ada/**`。
+- 排除分层（优先级从高到低，创建/shared 基线/应用三处共用同一判定器）：硬排除任意深度的 `.git/`、`node_modules/`、`.venv/`、`__pycache__/`、`.ada_tmp/`（取反救不回）；`Team.CopyExclude` 自定义规则（≤64 条，项目组对话框多行编辑，无斜杠按名匹配、含斜杠锚定根、`**` 跨段、尾随 `/` 仅目录、`!` 取反）；`.gitignore` 层（默认开可关，仅 git 仓库且能用 `git ls-files` 拿到已跟踪集合时生效，已跟踪文件与 `.env`/`.env.*` 永不被这一层排除，git 不可用时整层失效；不读 `.git/info/exclude` 与全局 gitignore）；根层默认仅项目根的 `dist/`、`build/`、`bin/`、`target/`（子目录同名目录是源码，正常进副本）。`.ada/` 整体排除后单独注入 `.ada/skills/`、`.ada/plugins/`，不受任何规则影响；应用阶段永远不写 `.ada/**`。副本里落在排除路径上的变化归「忽略」：不应用、不计越界、不进改动清单、不阻止清理，结果报计数。
 - 复制完主目录后，只把源项目自带的 `.ada/plugins/` 复制进副本；技能与记忆都在家目录，任务进程按绝对路径直接读，不进副本。
 - 技能由宿主的家目录注入（`ADA_SKILL_BOT` / `ADA_SKILL_TEAM`）直接读到，副本里不需要再放一份；MCP 走 `ADA_RPC_MCP_FILE` 指向组家目录；个人记忆同样直读家目录（§4.3）。
-- 上限：单任务复制 ≤ 20000 个文件 / 500 MiB；超过时拒绝并提示“改用 shared/worktree 或把大目录加入排除”，不静默截断。
+- 上限：单任务复制 ≤ 20000 个文件 / 500 MiB；超过时拒绝并提示在项目组设置里添加副本排除规则或开启按 .gitignore 排除，不静默截断。
 - 复制失败的半成品目录直接删除，任务 `failed`。
 
 **执行流程**：

@@ -25,13 +25,6 @@ const (
 // 退回串行，不为几个文件起一堆 goroutine。
 const teamCopyMaxWorkers = 8
 
-var teamCopySkipDirs = map[string]bool{
-	".git": true, "node_modules": true, "dist": true, "build": true, "bin": true,
-	"target": true, ".venv": true, "__pycache__": true,
-	// 新版临时目录只使用 .ada_tmp；旧目录继续排除，避免升级前留下的任务副本噪声。
-	WorkspaceTempDirName: true, ".ada-tmp": true,
-}
-
 // teamCopyHashCalls 记录实际读文件算哈希的次数（hashFile 与边复制边哈希）。
 // 测试用它断言 stat 预筛真的跳过了哈希；生产里只是个原子计数。
 var teamCopyHashCalls atomic.Int64
@@ -55,9 +48,9 @@ type teamCopyManifest struct {
 	Files       map[string]teamCopyEntry `json:"files"`
 }
 
-func teamCopyExcluded(name string) bool {
-	return teamCopySkipDirs[name]
-}
+// teamCopyLimitHint 是副本超限时的出路提示：排除入口在这批补齐了
+// （项目组对话框的副本排除规则与 .gitignore 开关），提示不能再指向不存在的入口。
+const teamCopyLimitHint = "可在项目组设置里添加副本排除规则，或开启按 .gitignore 排除后重试"
 
 // teamCopyParallel 有界并行执行 fn(0..n-1)，聚合全部错误。
 // 每个下标只写自己的结果槽位，调用方不需要额外加锁。
@@ -120,15 +113,17 @@ func statMatchesBase(size, modTimeNs int64, base teamCopyEntry, createdAtNs int6
 
 // createTeamTaskCopy 把团队基准工作区复制成任务副本，并记录基线 manifest。
 //
-// 排除 .ada/（个人记忆/技能单独处理）、.git/ 与常见构建目录；超过文件/字节
-// 上限时拒绝，不静默截断。复制保留源文件 mtime 与权限位、边复制边哈希
-// （源只读一遍），walk 收集清单后有界并行复制。
+// 排除按分层规则（见 team_copy_exclude.go）：硬排除、CopyExclude、
+// .gitignore、根层默认；.ada/ 整体排除后单独注入 skills/plugins。
+// 超过文件/字节上限时拒绝，不静默截断。复制保留源文件 mtime 与权限位、
+// 边复制边哈希（源只读一遍），walk 收集清单后有界并行复制。
 func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 	if t == nil || task == nil {
 		return fmt.Errorf("项目组或任务不存在")
 	}
 	start := time.Now()
 	src := t.Workspace
+	matcher := newTeamExcludeMatcher(t)
 	dst := a.TeamCopyDir(t.ID, task.ID)
 	if err := os.RemoveAll(dst); err != nil {
 		return fmt.Errorf("清理旧任务副本失败: %w", err)
@@ -152,17 +147,24 @@ func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
-		name := d.Name()
 		if d.IsDir() {
 			if path == src {
 				return nil
 			}
-			if name == ".ada" || teamCopyExcluded(name) {
+			if d.Name() == ".ada" {
 				return filepath.SkipDir
 			}
+			if matcher.dirAction(rel) == dirWalkPrune {
+				return filepath.SkipDir
+			}
+			// dirWalkShadow 也下探：被排除的目录里可能藏着取反捞回、
+			// 已跟踪或 .env 文件，文件逐个按最终判定决定去留。
 			return nil
 		}
 		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if matcher.excluded(rel, false) {
 			return nil
 		}
 		info, ierr := d.Info()
@@ -175,10 +177,10 @@ func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 		}
 		totalBytes += info.Size()
 		if len(items)+1 > MaxTeamCopyFiles {
-			return fmt.Errorf("任务副本文件数超过上限 %d", MaxTeamCopyFiles)
+			return fmt.Errorf("任务副本文件数超过上限 %d，%s", MaxTeamCopyFiles, teamCopyLimitHint)
 		}
 		if totalBytes > MaxTeamCopyBytes {
-			return fmt.Errorf("任务副本超过上限 %d MiB", MaxTeamCopyBytes>>20)
+			return fmt.Errorf("任务副本超过上限 %d MiB，%s", MaxTeamCopyBytes>>20, teamCopyLimitHint)
 		}
 		items = append(items, copyItem{
 			rel:     rel,
@@ -249,7 +251,7 @@ func (a *App) createTeamTaskCopy(t *Team, task *TeamTask) error {
 // snapshotSharedTaskBase 为 shared 任务记录基线；任务结束用同一份 manifest 做变化检测。
 func (a *App) snapshotSharedTaskBase(t *Team, task *TeamTask) error {
 	start := time.Now()
-	files, hashed, err := collectTeamWorkspaceManifest(t.Workspace, nil)
+	files, hashed, err := collectTeamWorkspaceManifest(t.Workspace, nil, newTeamExcludeMatcher(t))
 	if err != nil {
 		return err
 	}
@@ -274,7 +276,7 @@ func (a *App) checkSharedTaskChanges(t *Team, task *TeamTask) {
 	if base.Files == nil {
 		base.Files = map[string]teamCopyEntry{}
 	}
-	now, hashed, err := collectTeamWorkspaceManifest(t.Workspace, &base)
+	now, hashed, err := collectTeamWorkspaceManifest(t.Workspace, &base, newTeamExcludeMatcher(t))
 	if err != nil {
 		task.Error = appendError(task.Error, "共享任务变化检测失败: "+err.Error())
 		return
@@ -320,7 +322,10 @@ func appendError(old, add string) string {
 // collectTeamWorkspaceManifest 收集工作区清单。base 非空时（shared 变化
 // 检测）stat 与基线一致且非 racy 的文件直接复用基线哈希，不再读文件；
 // 其余文件并行哈希。返回实际哈希的文件数。
-func collectTeamWorkspaceManifest(root string, base *teamCopyManifest) (map[string]teamCopyEntry, int, error) {
+func collectTeamWorkspaceManifest(root string, base *teamCopyManifest, matcher *teamExcludeMatcher) (map[string]teamCopyEntry, int, error) {
+	if matcher == nil {
+		matcher = &teamExcludeMatcher{}
+	}
 	type manifestItem struct {
 		rel  string
 		path string
@@ -338,12 +343,15 @@ func collectTeamWorkspaceManifest(root string, base *teamCopyManifest) (map[stri
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if rel == ".ada" || strings.HasPrefix(rel, ".ada/") || teamCopyExcluded(d.Name()) {
+			if d.Name() == ".ada" || matcher.dirAction(rel) == dirWalkPrune {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if matcher.excluded(rel, false) {
 			return nil
 		}
 		info, ierr := d.Info()
@@ -471,7 +479,23 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 	if manifest.Files == nil {
 		manifest.Files = map[string]teamCopyEntry{}
 	}
+	// 排除规则以应用时刻为准重新加载：CopyExclude 从项目组读，
+	// .gitignore 与跟踪集合重新取（源在任务期间可能变了）。
+	matcher := newTeamExcludeMatcher(t)
 	paths := map[string]bool{}
+	// ignored 是「忽略」类别计数：落在排除路径上的变化不应用、不计越界、
+	// 不进 ChangedFiles、不阻止清理，只报个数。被排除的目录在边界记 1
+	// 且不深入计数（node_modules 里几万文件只记 1），文件逐个记。
+	ignored := 0
+	var ignoredBoundaries []string
+	underIgnored := func(rel string) bool {
+		for _, b := range ignoredBoundaries {
+			if rel == b || strings.HasPrefix(rel, b+"/") {
+				return true
+			}
+		}
+		return false
+	}
 	_ = filepath.WalkDir(task.CopyPath, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d == nil {
 			return nil
@@ -482,8 +506,31 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if strings.HasPrefix(rel, ".ada") || teamCopyExcluded(d.Name()) {
+			if rel == ".ada" {
+				// 宿主管辖目录（含注入的 skills/plugins）：不应用也不计数。
 				return filepath.SkipDir
+			}
+			switch matcher.dirAction(rel) {
+			case dirWalkPrune:
+				if !underIgnored(rel) {
+					ignored++
+					ignoredBoundaries = append(ignoredBoundaries, rel)
+				}
+				return filepath.SkipDir
+			case dirWalkShadow:
+				if !underIgnored(rel) {
+					ignored++
+					ignoredBoundaries = append(ignoredBoundaries, rel)
+				}
+				// 影子下探找取反/跟踪/.env 捞回的文件；界内被排除的
+				// 文件不再逐个计数。
+				return nil
+			}
+			return nil
+		}
+		if matcher.excluded(rel, false) {
+			if !underIgnored(rel) {
+				ignored++
 			}
 			return nil
 		}
@@ -491,8 +538,20 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 		return nil
 	})
 	for rel := range manifest.Files {
+		if matcher.excluded(rel, false) {
+			// 基线文件现在落在排除路径上（规则在任务期间变了，或成员
+			// 把它删了）：按忽略处理，不当删除应用。walk 已在边界
+			// 计过的不重复计。
+			if !paths[rel] && !underIgnored(rel) {
+				if _, err := os.Lstat(filepath.Join(task.CopyPath, filepath.FromSlash(rel))); os.IsNotExist(err) {
+					ignored++
+				}
+			}
+			continue
+		}
 		paths[rel] = true
 	}
+	task.IgnoredFiles = ignored
 	rels := make([]string, 0, len(paths))
 	for rel := range paths {
 		rels = append(rels, rel)
@@ -542,7 +601,7 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 		if !item.changed || item.copyProbe.state == fileUnreadable {
 			continue
 		}
-		if !teamTaskCanApply(item.rel) || task.ReadOnly ||
+		if !teamTaskCanApply(item.rel, matcher) || task.ReadOnly ||
 			(len(task.WriteSet) > 0 && !matchTeamWriteSet(item.rel, task.WriteSet)) {
 			continue
 		}
@@ -581,7 +640,7 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 			unreadable++
 			continue
 		}
-		if !teamTaskCanApply(item.rel) || task.ReadOnly ||
+		if !teamTaskCanApply(item.rel, matcher) || task.ReadOnly ||
 			(len(task.WriteSet) > 0 && !matchTeamWriteSet(item.rel, task.WriteSet)) {
 			item.status = teamDiffStatusOutOfScope
 			outOfScope = append(outOfScope, item.rel)
@@ -753,17 +812,17 @@ func teamChangedFileList(items []*teamApplyItem) []string {
 	return sortedDedupeStrings(out)
 }
 
-func teamTaskCanApply(rel string) bool {
+// teamTaskCanApply 判断副本路径的改动能不能应用回源。.ada/ 是宿主管辖
+// （记忆/技能/插件/MCP），永远不回写，否则成员任务可以悄悄改掉别人的
+// 技能和插件；排除路径上的变化在收集阶段已归入「忽略」，这里再挡一层
+// 是防判定口径漂移。
+func teamTaskCanApply(rel string, matcher *teamExcludeMatcher) bool {
 	rel = filepath.ToSlash(rel)
-	// .ada/ 是宿主管辖（记忆/技能/插件/MCP）；任务副本的改动不回写这里，
-	// 否则成员任务可以悄悄改掉别人的技能和插件。
 	if strings.HasPrefix(rel, ".ada/") || rel == ".ada" {
 		return false
 	}
-	for _, part := range strings.Split(rel, "/") {
-		if teamCopyExcluded(part) {
-			return false
-		}
+	if matcher != nil && matcher.excluded(rel, false) {
+		return false
 	}
 	return true
 }

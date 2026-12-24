@@ -247,6 +247,8 @@ func (u *UI) openTeamDialog(c *mui.Context) {
 	}
 	u.teamSharePlugins = true
 	u.teamDraftIsolation = app.TeamIsolationCopy
+	u.teamDraftCopyExclude = ""
+	u.teamDraftUseGitignore = true
 	u.teamErr = ""
 	u.teamUp = true
 }
@@ -273,6 +275,8 @@ func (u *UI) openTeamEdit(team *app.Team) {
 	if u.teamDraftIsolation != app.TeamIsolationShared {
 		u.teamDraftIsolation = app.TeamIsolationCopy
 	}
+	u.teamDraftCopyExclude = strings.Join(team.CopyExclude, "\n")
+	u.teamDraftUseGitignore = team.CopyGitignoreEnabled()
 	u.teamErr = ""
 	u.teamUp = true
 }
@@ -319,6 +323,17 @@ func (u *UI) teamDialog(c *mui.Context) {
 					mui.Text(c, "这个项目组存的是尚未实现的 worktree 隔离，任务不会派发；选一种模式并保存即可恢复。").
 						FontSize(fontCaption).TextColor(tk.Warning)
 				}
+			})
+			settingsFieldRowSized(c, "副本排除", "按 .gitignore 排除：开启时被 .gitignore 忽略的未跟踪文件不进副本（已跟踪文件和 .env 仍会进）。", false, spaceXL, func() {
+				settingControlEnd(c, func() {
+					components.Switch(c, &u.teamDraftUseGitignore, "按 .gitignore 排除", components.SwitchOptions{HideLabel: true})
+				})
+			})
+			settingsFieldRowSized(c, "排除规则", "一行一条，如 coverage、packages/*/dist；! 开头重新包含。最多 64 条，.git/node_modules 等硬排除改不了。", false, spaceXL, func() {
+				kit.TextArea(c, &u.teamDraftCopyExclude, field.TextAreaProps{
+					Variant: field.InputOutlined, Placeholder: "例如：coverage\npackages/*/dist",
+					MinRows: 3, MaxRows: 6,
+				}).Label("副本排除规则")
 			})
 			settingsFieldRowSized(c, "项目目录", "基准工作区：成员进程在这里启动，任务默认在项目副本里执行。", false, spaceXL, func() {
 				mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
@@ -438,12 +453,15 @@ func (u *UI) teamDialog(c *mui.Context) {
 		c.Invalidate()
 		return
 	}
+	copyExclude := parseTeamCopyExcludeDraft(u.teamDraftCopyExclude)
+	useGitignore := u.teamDraftUseGitignore
 	if u.teamEditID == 0 && u.teamTemplateKey != "" {
 		share := u.teamSharePlugins
 		team, err := u.App.CreateTeamFromTemplate(u.teamTemplateKey, app.TeamInput{
 			Name: name, Description: strings.TrimSpace(u.teamDraftDesc),
 			Workspace: strings.TrimSpace(u.teamDraftWS), Home: strings.TrimSpace(u.teamDraftHome),
 			SharePlugins: &share, Isolation: u.teamDraftIsolation,
+			CopyExclude: copyExclude, CopyExcludeSet: true, CopyUseGitignore: &useGitignore,
 		})
 		if err != nil {
 			u.teamErr = err.Error()
@@ -508,6 +526,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 				if _, err := u.App.UpdateTeam(team.ID, app.TeamInput{
 					Name: name, Description: strings.TrimSpace(u.teamDraftDesc), SharePlugins: &share,
 					Home: strings.TrimSpace(u.teamDraftHome), Isolation: u.teamDraftIsolation,
+					CopyExclude: copyExclude, CopyExcludeSet: true, CopyUseGitignore: &useGitignore,
 				}); err != nil {
 					fail(err)
 					return
@@ -577,6 +596,7 @@ func (u *UI) teamDialog(c *mui.Context) {
 		Name: name, Description: strings.TrimSpace(u.teamDraftDesc),
 		Workspace: strings.TrimSpace(u.teamDraftWS), Home: strings.TrimSpace(u.teamDraftHome), LeaderID: u.teamDraftLeader,
 		Members: members, SharePlugins: &share, Isolation: u.teamDraftIsolation,
+		CopyExclude: copyExclude, CopyExcludeSet: true, CopyUseGitignore: &useGitignore,
 	})
 	if err != nil {
 		u.teamErr = err.Error()
@@ -611,6 +631,18 @@ func teamIsolationHint(isolation string) string {
 	default:
 		return "每个任务在项目副本里执行，结束后按基线应用回基准目录；和基准冲突的改动记为冲突，不动源文件。"
 	}
+}
+
+// parseTeamCopyExcludeDraft 把多行草稿拆成规则列表:空行丢弃,
+// 其余原样交给 app 校验(超限/绝对路径等错误在对话框里显示)。
+func parseTeamCopyExcludeDraft(draft string) []string {
+	var out []string
+	for _, line := range strings.Split(draft, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
 }
 
 // teamRemoveDialog 确认「要移出的成员手上还有在途任务」:移出会取消这些任务。

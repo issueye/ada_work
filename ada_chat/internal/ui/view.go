@@ -180,6 +180,10 @@ type UI struct {
 	teamEditID       int
 	// teamDraftIsolation 是隔离模式草稿:copy(项目副本)| shared(共享工作区)。
 	teamDraftIsolation string
+	// teamDraftCopyExclude 是副本排除规则草稿:一行一条,保存时拆行。
+	teamDraftCopyExclude string
+	// teamDraftUseGitignore 是副本按 .gitignore 排除的开关草稿(有效值)。
+	teamDraftUseGitignore bool
 	// teamRemoveUp/teamRemoveID/teamRemoveNames/teamRemoveApply 是「移出的成员手上
 	// 还有在途任务」的确认框:移出会取消对方的任务,先问一句;点「移出」后才执行排队的
 	// 保存动作。

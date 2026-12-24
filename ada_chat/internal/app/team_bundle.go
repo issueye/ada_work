@@ -43,6 +43,9 @@ type TeamBundleInfo struct {
 	Color        string `json:"color,omitempty"`
 	SharePlugins bool   `json:"sharePlugins,omitempty"`
 	Isolation    string `json:"isolation,omitempty"`
+	// CopyExclude/CopyUseGitignore 是副本排除设置；旧包无此字段即默认。
+	CopyExclude      []string `json:"copyExclude,omitempty"`
+	CopyUseGitignore *bool    `json:"copyUseGitignore,omitempty"`
 }
 
 // TeamBundleManifest 是项目组包 manifest.json 的形状。
@@ -62,12 +65,14 @@ func TeamBundleInfoOf(t *Team) TeamBundleInfo {
 		return TeamBundleInfo{}
 	}
 	return TeamBundleInfo{
-		Name:         t.Name,
-		Description:  t.Description,
-		Icon:         t.Icon,
-		Color:        t.Color,
-		SharePlugins: t.SharePlugins,
-		Isolation:    normalizeTeamIsolation(t.Isolation),
+		Name:             t.Name,
+		Description:      t.Description,
+		Icon:             t.Icon,
+		Color:            t.Color,
+		SharePlugins:     t.SharePlugins,
+		Isolation:        normalizeTeamIsolation(t.Isolation),
+		CopyExclude:      append([]string(nil), t.CopyExclude...),
+		CopyUseGitignore: t.CopyUseGitignore,
 	}
 }
 
@@ -158,13 +163,15 @@ func (a *App) ImportTeam(src string) (*Team, error) {
 	}
 	share := man.Team.SharePlugins
 	team, err := a.CreateTeam(TeamInput{
-		Name:         uniqueTeamName(a, man.Team.Name),
-		Description:  man.Team.Description,
-		Icon:         man.Team.Icon,
-		Color:        man.Team.Color,
-		SharePlugins: &share,
-		Isolation:    man.Team.Isolation,
-		Workspace:    ws,
+		Name:             uniqueTeamName(a, man.Team.Name),
+		Description:      man.Team.Description,
+		Icon:             man.Team.Icon,
+		Color:            man.Team.Color,
+		SharePlugins:     &share,
+		Isolation:        man.Team.Isolation,
+		CopyExclude:      man.Team.CopyExclude,
+		CopyUseGitignore: man.Team.CopyUseGitignore,
+		Workspace:        ws,
 		// 家目录留空:按新组 id 落在数据目录下;用户之后可以改成自己的目录。
 	})
 	if err != nil {

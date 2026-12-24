@@ -48,9 +48,15 @@ type Team struct {
 	// Isolation 是隔离模式：copy（默认，每个任务在项目副本里跑）| shared（任务直接在
 	// 成员的常驻进程里跑）。worktree 尚未实现:建组、改组会被拒绝,存量 worktree 组
 	// 由 TeamTaskAssign 明确报错。
-	Isolation string    `json:"isolation,omitempty"`
-	CreatedAt time.Time `json:"createdAt,omitempty"`
-	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+	Isolation string `json:"isolation,omitempty"`
+	// CopyExclude 是副本自定义排除规则（上限 MaxCopyExcludes 条，模式语义
+	// 见 team_copy_exclude.go）；旧 state.json 无此字段即零值。
+	CopyExclude []string `json:"copyExclude,omitempty"`
+	// CopyUseGitignore 控制副本是否按 .gitignore 排除未跟踪文件；
+	// nil 表示默认开（兼容旧数据），显式 false 才关。
+	CopyUseGitignore *bool     `json:"copyUseGitignore,omitempty"`
+	CreatedAt        time.Time `json:"createdAt,omitempty"`
+	UpdatedAt        time.Time `json:"updatedAt,omitempty"`
 }
 
 // TeamMember 是项目组里的一个机器人；leader 也是成员，role 为 leader。
@@ -73,6 +79,12 @@ type TeamInput struct {
 	Color        string
 	SharePlugins *bool
 	Isolation    string
+	// CopyExclude 是副本排除规则；UpdateTeam 只在 CopyExcludeSet 时改它
+	// （区分「没传」与「传空列表清空」）。
+	CopyExclude    []string
+	CopyExcludeSet bool
+	// CopyUseGitignore 为 nil 表示不改（创建时即默认开）。
+	CopyUseGitignore *bool
 }
 
 // TeamByID 返回项目组；不存在时返回 nil。
@@ -212,6 +224,10 @@ func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 	if err := checkTeamIsolation(in.Isolation); err != nil {
 		return nil, err
 	}
+	copyExclude, err := validateTeamCopyExclude(in.CopyExclude)
+	if err != nil {
+		return nil, err
+	}
 	ws, err := a.teamWorkspace(in.Workspace, 0)
 	if err != nil {
 		return nil, err
@@ -239,18 +255,20 @@ func (a *App) CreateTeam(in TeamInput) (*Team, error) {
 	}
 	now := a.now()
 	t := &Team{
-		ID:          a.id(),
-		Name:        name,
-		Description: strings.TrimSpace(in.Description),
-		Workspace:   ws,
-		Home:        home,
-		LeaderID:    leader,
-		Members:     members,
-		Icon:        in.Icon,
-		Color:       in.Color,
-		Isolation:   normalizeTeamIsolation(in.Isolation),
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:               a.id(),
+		Name:             name,
+		Description:      strings.TrimSpace(in.Description),
+		Workspace:        ws,
+		Home:             home,
+		LeaderID:         leader,
+		Members:          members,
+		Icon:             in.Icon,
+		Color:            in.Color,
+		Isolation:        normalizeTeamIsolation(in.Isolation),
+		CopyExclude:      copyExclude,
+		CopyUseGitignore: in.CopyUseGitignore,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	}
 	if in.SharePlugins == nil || *in.SharePlugins {
 		t.SharePlugins = true
@@ -298,6 +316,14 @@ func (a *App) UpdateTeam(id int, in TeamInput) (*Team, error) {
 			return nil, err
 		}
 	}
+	var copyExclude []string
+	if in.CopyExcludeSet {
+		var err error
+		copyExclude, err = validateTeamCopyExclude(in.CopyExclude)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// 项目组路径和共享插件开关是进程级输入:技能目录、插件目录、MCP 文件都跟着路径走,
 	// 开关决定要不要把插件目录给成员进程。改了要换进程才生效,同样等当前这一轮结束。
 	processInputsChanged := home != t.Home || (in.SharePlugins != nil && *in.SharePlugins != t.SharePlugins)
@@ -310,6 +336,12 @@ func (a *App) UpdateTeam(id int, in TeamInput) (*Team, error) {
 	}
 	if strings.TrimSpace(in.Isolation) != "" {
 		t.Isolation = normalizeTeamIsolation(in.Isolation)
+	}
+	if in.CopyExcludeSet {
+		t.CopyExclude = copyExclude
+	}
+	if in.CopyUseGitignore != nil {
+		t.CopyUseGitignore = in.CopyUseGitignore
 	}
 	t.UpdatedAt = a.now()
 	a.persist()

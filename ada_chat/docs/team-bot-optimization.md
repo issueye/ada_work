@@ -273,7 +273,14 @@ RPC 侧 `TestRPCBotAddTeamNotLeaderRejected`。
 **验收。** `TestAssignReturnsBeforeCopyFinishes`、`TestCancelDuringPrepareCleansUp`、
 `TestApplyRunsOffUIThread`、`TestNextTaskWaitsForApply`、`TestRestartDuringApplyLeavesReapplicableCopy`。
 
-### O11 副本排除规则分层（走读）
+### O11 副本排除规则分层（已实现）
+
+> 已实现（副本排除批）：分层默认、`Team.CopyExclude`（≤64 条、对话框多行编辑）、
+> 「忽略」类别与计数均落地；另加 `.gitignore` 层（默认开可关）。与原设计的偏差/补充：
+> .gitignore 仅 git 仓库且 `git ls-files` 能取到已跟踪集合时生效（git 不可用整层失效，
+> 不裸丢已跟踪文件）；已跟踪文件与 `.env`/`.env.*` 永不被 .gitignore 层排除；
+> 不读 `.git/info/exclude` 与全局 gitignore；CopyExclude 支持 `!` 取反覆盖根层默认与
+> .gitignore，但覆盖不了硬排除。
 
 **现象。** `teamCopySkipDirs` 按目录名在任意层级排除 `.git`、`node_modules`、`dist`、`build`、`bin`、
 `target`、`.venv`、`__pycache__`、`.ada_tmp`（`team_copy.go:19`）。两个后果：

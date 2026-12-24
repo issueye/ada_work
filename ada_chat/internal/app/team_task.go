@@ -71,6 +71,9 @@ type TeamTask struct {
 	// ChangedFiles 是任务相对基线的全部变化（copy 与 shared 都填；
 	// copy 的重命名记为 "old -> new" 一条）。
 	ChangedFiles []string `json:"changedFiles,omitempty"`
+	// IgnoredFiles 是 copy 应用时落在排除路径上的变化计数（生成文件/目录）：
+	// 不应用、不计越界、不阻止副本清理，只报个数。
+	IgnoredFiles int `json:"ignoredFiles,omitempty"`
 	// DiffStat 是 copy 应用 diff 的总统计，如 "+120 -30"；明细在任务目录
 	// 的 diff.patch 与 DiffFileStats（每文件一行）里。
 	DiffStat      string   `json:"diffStat,omitempty"`

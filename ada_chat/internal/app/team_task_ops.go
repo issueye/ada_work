@@ -573,6 +573,9 @@ func (a *App) finishTeamTask(botID, sessionID, turn int, text string, failed boo
 				}
 				body += header + "：\n- " + strings.Join(lines, "\n- ")
 			}
+			if task.IgnoredFiles > 0 {
+				body += fmt.Sprintf("\n忽略 %d 个生成文件/目录（落在副本排除路径上，未应用）", task.IgnoredFiles)
+			}
 			if len(task.OutOfScope) > 0 {
 				body += "\n写集外/只读越界：\n- " + strings.Join(task.OutOfScope, "\n- ")
 			}
