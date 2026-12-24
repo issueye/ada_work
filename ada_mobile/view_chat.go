@@ -398,6 +398,9 @@ func (a *app) permButton(p *permissionPrompt, o permOption) {
 }
 
 // askCard 渲染 Agent 的提问表单（单选/多选/自由文本）。
+// 多题参照桌面端 AskForm 一题一屏：进度「第 N / M 题」、上一题/下一题分页、
+// 最后一题才提交；已答状态存在各题信号里，来回翻页保留、可回改。
+// 仍是聊天页内联卡（弹窗深度 0），按钮触控高 44。
 func (a *app) askCard(p *askPrompt) {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(10), s.Radius(16), s.BorderWidth(1),
 		s.Background(infoSoftBg), s.BorderColor(infoSoftBorder)).Children(func() {
@@ -408,45 +411,65 @@ func (a *app) askCard(p *askPrompt) {
 				Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 			ui.Spacer()
 			if len(p.questions) > 1 {
-				ui.Text(fmt.Sprintf("共 %d 题", len(p.questions))).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string {
+					return fmt.Sprintf("第 %d / %d 题", p.stepIndex()+1, len(p.questions))
+				}).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 			}
 		})
 		for qi, q := range p.questions {
 			qi, q := qi, q
-			ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
-				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					if len(p.questions) > 1 {
-						ui.Text(fmt.Sprintf("第 %d / %d 题", qi+1, len(p.questions))).
-							Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+			ui.Show(func() bool { return p.stepIndex() == qi }, func() {
+				ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+						ui.Spacer()
+						ui.Text(askModeLabel(q)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+					})
+					ui.Text(q.Question).Style(s.FontSize(13.5), s.FontWeight(s.Semibold), s.LineHeight(1.45))
+					if len(q.Options) > 0 {
+						ui.Column().Style(s.Gap(5), s.Width(s.Fill)).Children(func() {
+							for _, o := range q.Options {
+								o := o
+								a.askOptionRow(q, o)
+							}
+						})
 					}
-					ui.Spacer()
-					ui.Text(askModeLabel(q)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+					if q.AllowFreeText {
+						kit.TextInput(q.text, kit.InputOptions{
+							Label:       q.freeLabel(),
+							Placeholder: q.freePlaceholder(),
+							Style:       []s.Attr{s.Width(s.Fill)},
+						})
+					}
 				})
-				ui.Text(q.Question).Style(s.FontSize(13.5), s.FontWeight(s.Semibold), s.LineHeight(1.45))
-				if len(q.Options) > 0 {
-					ui.Column().Style(s.Gap(5), s.Width(s.Fill)).Children(func() {
-						for _, o := range q.Options {
-							o := o
-							a.askOptionRow(q, o)
-						}
-					})
-				}
-				if q.AllowFreeText {
-					kit.TextInput(q.text, kit.InputOptions{
-						Label:       q.freeLabel(),
-						Placeholder: q.freePlaceholder(),
-						Style:       []s.Attr{s.Width(s.Fill)},
-					})
-				}
 			})
 		}
+		// 当前题未答就点下一题/提交：原地提示，答上后自动消失（与桌面端同口径）。
+		ui.Show(func() bool {
+			q := p.currentQuestion()
+			return p.errorSignal().Get() && q != nil && !q.answered()
+		}, func() {
+			ui.Text(func() string { return askErrorText(p.currentQuestion()) }).
+				Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Warning), s.LineHeight(1.4))
+		})
 		ui.Row().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
 			kit.Button("跳过", kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
-				Style: []s.Attr{s.Width(88), s.Shrink(0), s.MinHeight(44)},
+				Style: []s.Attr{s.Width(64), s.Shrink(0), s.MinHeight(44)},
 			}}).OnClick(func() { a.skipAsk(p) })
-			kit.Button("提交", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
-				Style: primaryStyle(s.Grow(1), s.MinHeight(44)),
-			}}).Disabled(func() bool { return !p.complete() }).OnClick(func() { a.submitAsk(p) })
+			ui.Show(func() bool { return p.stepIndex() > 0 }, func() {
+				kit.Button("上一题", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+					Style: []s.Attr{s.Width(88), s.Shrink(0), s.MinHeight(44)},
+				}}).OnClick(func() { p.prevAsk() })
+			})
+			ui.Show(func() bool { return !p.isLast() }, func() {
+				kit.Button("下一题", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
+					Style: primaryStyle(s.Grow(1), s.MinHeight(44)),
+				}}).OnClick(func() { p.nextAsk() })
+			})
+			ui.Show(func() bool { return p.isLast() }, func() {
+				kit.Button("提交", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
+					Style: primaryStyle(s.Grow(1), s.MinHeight(44)),
+				}}).OnClick(func() { a.submitAsk(p) })
+			})
 		})
 		ui.Text("「跳过」会取消本次提问并返回给 Agent，不会提交当前选择。").
 			Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4))

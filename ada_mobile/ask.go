@@ -281,11 +281,85 @@ func (q *askQuestionView) freePlaceholder() string {
 }
 
 // askPrompt 是一次等待用户回答的提问（可多题）。
+// 多题按桌面端 AskForm 的向导语义一题一屏：step 是当前题下标，
+// 已答状态存在各题自己的 picked/text 信号里，上一题/下一题来回不丢、可回改。
 type askPrompt struct {
 	sessionID string
 	questions []*askQuestionView
 	reply     chan map[string]any
 	deadline  time.Time
+
+	step      *ui.Signal[int]
+	showError *ui.Signal[bool]
+}
+
+// stepSignal / errorSignal 惰性建信号：测试与旧构造路径直接拼 askPrompt 时也能用。
+func (p *askPrompt) stepSignal() *ui.Signal[int] {
+	if p.step == nil {
+		p.step = ui.NewSignal(0)
+	}
+	return p.step
+}
+
+func (p *askPrompt) errorSignal() *ui.Signal[bool] {
+	if p.showError == nil {
+		p.showError = ui.NewSignal(false)
+	}
+	return p.showError
+}
+
+// stepIndex 是夹紧后的当前题下标（0 起）。
+func (p *askPrompt) stepIndex() int {
+	if len(p.questions) == 0 {
+		return 0
+	}
+	step := p.stepSignal().Get()
+	if step < 0 {
+		return 0
+	}
+	if step > len(p.questions)-1 {
+		return len(p.questions) - 1
+	}
+	return step
+}
+
+func (p *askPrompt) currentQuestion() *askQuestionView {
+	if len(p.questions) == 0 {
+		return nil
+	}
+	return p.questions[p.stepIndex()]
+}
+
+func (p *askPrompt) isLast() bool { return p.stepIndex() >= len(p.questions)-1 }
+
+// prevAsk 回到上一题；已答状态保留在各题信号里，回改不丢。
+func (p *askPrompt) prevAsk() {
+	if step := p.stepIndex(); step > 0 {
+		p.errorSignal().Set(false)
+		p.stepSignal().Set(step - 1)
+	}
+}
+
+// nextAsk 前进到下一题：与桌面端一致，当前题未答不前进并亮出提示。
+func (p *askPrompt) nextAsk() {
+	q := p.currentQuestion()
+	if q == nil || p.isLast() {
+		return
+	}
+	if !q.answered() {
+		p.errorSignal().Set(true)
+		return
+	}
+	p.errorSignal().Set(false)
+	p.stepSignal().Set(p.stepIndex() + 1)
+}
+
+// askErrorText 是当前题未答时前进/提交的提示文案（与桌面端同口径）。
+func askErrorText(q *askQuestionView) string {
+	if q != nil && q.Multiple {
+		return "请至少勾选一项，或填写回答"
+	}
+	return "请选择一项或填写回答"
 }
 
 func (p *askPrompt) complete() bool {
@@ -306,7 +380,8 @@ func (a *app) handleAsk(ctx context.Context, raw json.RawMessage) (any, error) {
 	if err := json.Unmarshal(raw, &p); err != nil || p.SessionID == "" || len(p.Questions) == 0 {
 		return client.AskCancelled(), nil
 	}
-	prompt := &askPrompt{sessionID: p.SessionID, reply: make(chan map[string]any, 1)}
+	prompt := &askPrompt{sessionID: p.SessionID, reply: make(chan map[string]any, 1),
+		step: ui.NewSignal(0), showError: ui.NewSignal(false)}
 	for _, q := range p.NormalizedQuestions() {
 		qv := &askQuestionView{
 			ID:            q.ID,
@@ -361,9 +436,17 @@ func (a *app) removeAsk(p *askPrompt) {
 	a.asks.Set(kept)
 }
 
-// submitAsk 收集所有题目的答案并回传；未答完不提交。
+// submitAsk 收集所有题目的答案并回传；未答完不提交，
+// 并跳回第一道未答题亮提示（回改时取消勾选/清空文本也走这里兜底）。
 func (a *app) submitAsk(p *askPrompt) {
 	if !p.complete() {
+		for i, q := range p.questions {
+			if !q.answered() {
+				p.stepSignal().Set(i)
+				p.errorSignal().Set(true)
+				break
+			}
+		}
 		return
 	}
 	answers := make([]map[string]any, 0, len(p.questions))

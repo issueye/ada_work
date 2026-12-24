@@ -304,29 +304,36 @@ func TestMobilePendingIsolationAndAskOptionRoles(t *testing.T) {
 	if r, ok := tt.AccessByRole(ui.RoleRadio, "选项 方案 A"); !ok || r.Checked {
 		t.Fatalf("单选项应为未选中的 RoleRadio: %+v ok=%v", r, ok)
 	}
-	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "选项 开发环境"); !ok {
-		t.Fatal("多选项应暴露 RoleCheckBox")
+	// 一题一屏：第二题的多选项与提交此时不在画面里。
+	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "选项 开发环境"); ok {
+		t.Fatal("第一题不应同屏渲染第二题选项")
 	}
-	if submit, ok := accessInfo(tt, "提交"); !ok || !submit.Disabled {
-		t.Fatalf("未答完时提交应禁用: %+v ok=%v", submit, ok)
+	if _, ok := accessInfo(tt, "提交"); ok {
+		t.Fatal("非最后一题不应显示提交")
 	}
+	assertTouchTarget(t, tt, "跳过", "下一题")
 	if err := tt.Click("选项 方案 A"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("选项 开发环境"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if r, _ := tt.AccessByRole(ui.RoleRadio, "选项 方案 A"); !r.Checked {
 		t.Fatalf("选中后 RoleRadio.Checked 应为 true: %+v", r)
 	}
+	if err := tt.Click("下一题"); err != nil {
+		t.Fatal(err)
+	}
+	waitTextUI(t, tt, "第 2 / 2 题")
+	if _, ok := tt.AccessByRole(ui.RoleCheckBox, "选项 开发环境"); !ok {
+		t.Fatal("多选项应暴露 RoleCheckBox")
+	}
+	if err := tt.Click("选项 开发环境"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if c, _ := tt.AccessByRole(ui.RoleCheckBox, "选项 开发环境"); !c.Checked {
 		t.Fatalf("选中后 RoleCheckBox.Checked 应为 true: %+v", c)
 	}
-	assertTouchTarget(t, tt, "跳过", "提交")
-	if submit, _ := accessInfo(tt, "提交"); submit.Disabled {
-		t.Fatalf("答完后提交不应禁用: %+v", submit)
-	}
+	assertTouchTarget(t, tt, "跳过", "上一题", "提交")
 
 	opts := permissionOptions(control.PermissionRequest{Options: []control.PermissionOption{
 		{ID: "aa", Kind: control.OptionAllowAlways, Label: "始终允许"},

@@ -309,13 +309,45 @@ func TestMobileAskForm(t *testing.T) {
 	}
 	waitTextUI(t, tt, "A哒 想问你")
 	waitTextUI(t, tt, "要修复哪个模块？")
-	waitTextUI(t, tt, "需要同步更新测试吗？")
+	waitTextUI(t, tt, "第 1 / 2 题")
+	// 一题一屏：第二题与提交按钮此时都不在画面里，也没有上一题。
+	if tt.HasText("需要同步更新测试吗？") || tt.HasText("上一题") {
+		t.Fatalf("第一题不应同屏显示第二题/上一题: %v", tt.Texts())
+	}
+	if _, ok := accessInfo(tt, "提交"); ok {
+		t.Fatal("非最后一题不应显示提交")
+	}
 	shotUI(t, tt, "mobile-ask.png")
 
-	// 单选 + 多选 + 补充说明。
+	// 未答点下一题：留在本题并亮提示（桌面端语义）。
+	if err := tt.Click("下一题"); err != nil {
+		t.Fatalf("点击下一题失败: %v", err)
+	}
+	waitTextUI(t, tt, "请选择一项或填写回答")
+	if !tt.HasText("要修复哪个模块？") {
+		t.Fatal("未答时不应前进到下一题")
+	}
+
+	// 单选后下一题；上一题回退时已选保留，再前进不丢。
 	if err := tt.Click("支付模块"); err != nil {
 		t.Fatalf("选择单选失败: %v", err)
 	}
+	if err := tt.Click("下一题"); err != nil {
+		t.Fatalf("点击下一题失败: %v", err)
+	}
+	waitTextUI(t, tt, "需要同步更新测试吗？")
+	waitTextUI(t, tt, "第 2 / 2 题")
+	if err := tt.Click("上一题"); err != nil {
+		t.Fatalf("点击上一题失败: %v", err)
+	}
+	waitTextUI(t, tt, "要修复哪个模块？")
+	if r, ok := tt.AccessByRole(ui.RoleRadio, "选项 支付模块"); !ok || !r.Checked {
+		t.Fatalf("上一题回退后单选应保留选中: %+v ok=%v", r, ok)
+	}
+	if err := tt.Click("下一题"); err != nil {
+		t.Fatalf("再次点击下一题失败: %v", err)
+	}
+	waitTextUI(t, tt, "需要同步更新测试吗？")
 	if err := tt.Click("单元测试"); err != nil {
 		t.Fatalf("选择多选失败: %v", err)
 	}
