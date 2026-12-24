@@ -64,8 +64,23 @@ func (a *app) capsScreen() {
 						ui.Show(func() bool { return len(toolList.Get()) == 0 }, func() {
 							kit.EmptyState("没有匹配的工具", kit.NoticeOptions{Description: "换个关键词，或清空搜索。"})
 						})
-						ui.For(toolList, func(t capTool) string { return t.Name }, func(t capTool) {
+						// 分页渲染：只渲染前 N 条，避免长列表一次建全部节点。
+						visibleTools := ui.NewMemoFunc(func() []capTool {
+							list := toolList.Get()
+							if limit := a.capToolLimit.Get(); len(list) > limit {
+								return list[:limit]
+							}
+							return list
+						}, nil)
+						ui.For(visibleTools, func(t capTool) string { return t.Name }, func(t capTool) {
 							a.capToolCard(t)
+						})
+						ui.Show(func() bool { return len(toolList.Get()) > a.capToolLimit.Get() }, func() {
+							kit.Button(func() string {
+								return fmt.Sprintf("显示更多工具（还有 %d 个）", len(toolList.Get())-a.capToolLimit.Get())
+							}, kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
+								Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44), s.TextColor(s.Palette.Accent)},
+							}}).OnClick(func() { a.capToolLimit.Set(a.capToolLimit.Peek() + capsPageSize) })
 						})
 					})
 					ui.Show(func() bool { return a.capsTab.Get() == 1 }, func() {
@@ -82,8 +97,22 @@ func (a *app) capsScreen() {
 						ui.Show(func() bool { return len(pluginList.Get()) == 0 }, func() {
 							kit.EmptyState("没有匹配的插件", kit.NoticeOptions{Description: "换个关键词，或清空搜索。"})
 						})
-						ui.For(pluginList, func(p capPlugin) string { return p.ID }, func(p capPlugin) {
+						visiblePlugins := ui.NewMemoFunc(func() []capPlugin {
+							list := pluginList.Get()
+							if limit := a.capPluginLimit.Get(); len(list) > limit {
+								return list[:limit]
+							}
+							return list
+						}, nil)
+						ui.For(visiblePlugins, func(p capPlugin) string { return p.ID }, func(p capPlugin) {
 							a.capPluginCard(p)
+						})
+						ui.Show(func() bool { return len(pluginList.Get()) > a.capPluginLimit.Get() }, func() {
+							kit.Button(func() string {
+								return fmt.Sprintf("显示更多插件（还有 %d 个）", len(pluginList.Get())-a.capPluginLimit.Get())
+							}, kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
+								Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44), s.TextColor(s.Palette.Accent)},
+							}}).OnClick(func() { a.capPluginLimit.Set(a.capPluginLimit.Peek() + capsPageSize) })
 						})
 						ui.Text("这里只读展示 Agent 已装配的能力；启用/停用请到桌面端插件管理。").
 							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.5))

@@ -403,6 +403,9 @@ func (a *app) validateBotDraft() (botProfile, bool) {
 // saveBotDraft 是表单保存入口：编辑当前客户端且已连接时保存会断开重连，
 // 有待审批/草稿时先在表单内内联确认，不静默取消审批。
 func (a *app) saveBotDraft() {
+	if a.saving.Peek() {
+		return
+	}
 	if _, ok := a.validateBotDraft(); !ok {
 		return
 	}
@@ -416,7 +419,22 @@ func (a *app) saveBotDraft() {
 }
 
 // doSaveBotDraft 真正保存客户端表单；编辑当前客户端时同步连接字段并在已连接时重连。
+// saving 进行中态防重复点击，经 postRun 延到下一帧让「保存中…」渲染出来。
 func (a *app) doSaveBotDraft() {
+	if a.saving.Peek() {
+		return
+	}
+	if _, ok := a.validateBotDraft(); !ok {
+		return
+	}
+	a.saving.Set(true)
+	a.postRun(func() {
+		a.saving.Set(false)
+		a.applySaveBotDraft()
+	})
+}
+
+func (a *app) applySaveBotDraft() {
 	updated, ok := a.validateBotDraft()
 	if !ok {
 		return
@@ -447,6 +465,7 @@ func (a *app) doSaveBotDraft() {
 	a.editingBot = ""
 	a.botErr.Set("")
 	a.saveConfig()
+	a.toast("已保存客户端")
 	if wasActive && (a.status.Peek() == statusConnected || a.status.Peek() == statusConnecting) {
 		a.flushDrafts()
 		a.disconnect()

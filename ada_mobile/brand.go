@@ -106,14 +106,16 @@ func brandTheme(dark bool) *ui.Theme {
 }
 
 type brandThemeKey struct {
-	dark         bool
+	mode         int
 	highContrast bool
 	textScale    float32
 	spacing      float32
 }
 
-// brandProvider 是移动端的主题根：与 UIArc KitProvider 相同的响应式主题切换、
-// 系统偏好跟随与窗口主题设置，但使用从 LOGO 提取的品牌 Token。
+// brandProvider 是移动端的主题根：外观三态（跟随系统/浅色/深色）使用从
+// LOGO 提取的品牌 Token。跟随系统走 Context.SetThemes(浅, 深)，系统外观
+// 变化时 mygo 自动切换；浅/深走 SetTheme 强制。appearance.Dark 同步为
+// 当前实际深色，供系统栏图标明暗与旧字段落盘使用。
 func (a *app) brandProvider(content func()) ui.Element {
 	window := ui.Current()
 	ui.Watch(a.appearance.ReduceMotion.Get, func(reduce, _ bool) {
@@ -130,15 +132,35 @@ func (a *app) brandProvider(content func()) ui.Element {
 			spacing = a.appearance.Spacing.Get()
 		}
 		return brandThemeKey{
-			dark: a.appearance.Dark.Get(), highContrast: preferences.HighContrast,
+			mode: a.themeMode.Get(), highContrast: preferences.HighContrast,
 			textScale: preferences.TextScale, spacing: spacing,
 		}
 	}, func(key, _ brandThemeKey) {
-		theme := brandTheme(key.dark)
-		theme.Spacing = key.spacing
-		window.SetTheme(theme.WithPreferences(ui.Preferences{HighContrast: key.highContrast, TextScale: key.textScale}))
+		prefs := ui.Preferences{HighContrast: key.highContrast, TextScale: key.textScale}
+		makeTheme := func(dark bool) *ui.Theme {
+			theme := brandTheme(dark)
+			theme.Spacing = key.spacing
+			return theme.WithPreferences(prefs)
+		}
+		switch key.mode {
+		case themeLight:
+			window.SetTheme(makeTheme(false))
+		case themeDark:
+			window.SetTheme(makeTheme(true))
+		default:
+			window.SetThemes(makeTheme(false), makeTheme(true))
+		}
+	})
+	// 实际深色变化（含跟随系统时系统切换）同步 appearance.Dark 与系统栏。
+	ui.Watch(func() bool {
+		t := window.Theme()
+		return t != nil && t.Dark
+	}, func(dark, _ bool) {
+		if a.appearance.Dark.Peek() != dark {
+			a.appearance.Dark.Set(dark)
+		}
 		if mygo.App.IsReady() {
-			if key.dark {
+			if dark {
 				mygo.SystemBars.SetStyle(mygo.BarStyleLight)
 			} else {
 				mygo.SystemBars.SetStyle(mygo.BarStyleDark)

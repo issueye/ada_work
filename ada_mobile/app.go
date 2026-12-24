@@ -170,6 +170,24 @@ type app struct {
 	previewOpen *ui.Signal[bool]
 	copiedCmd   *ui.Signal[bool]
 
+	// P1 状态：外观三态、进行中态（新建/刷新/保存）、会话长按菜单、
+	// 未读点、离线队列、分页上限与轻量 toast 记录。
+	themeMode      *ui.Signal[int]
+	creatingBot    *ui.Signal[int] // 正在新建会话的机器人 id，0 表示无
+	refreshing     *ui.Signal[bool]
+	saving         *ui.Signal[bool]
+	sessionMenu    *ui.Signal[string] // 长按菜单展开的会话 id，空表示关闭
+	unread         *ui.Signal[map[string]bool]
+	outbox         *ui.Signal[[]queuedMessage]
+	sessionLimits  *ui.Signal[map[int]int]
+	capToolLimit   *ui.Signal[int]
+	capPluginLimit *ui.Signal[int]
+	lastToast      *ui.Signal[string]
+	uiCtx          *ui.Context
+	refreshBusy    bool // 刷新在飞行中（防重复，含下拉刷新）
+	refreshToast   bool // 本次刷新完成后是否 toast（手动刷新才提示）
+	outboxSending  bool // 离线队列正在发一条，等它返回再发下一条
+
 	notifier messageNotifier
 	resident backgroundResident
 	// residentOn 表示当前连接策略需要后台常驻（中继重试期间保持，手动断开释放）。
@@ -248,6 +266,17 @@ func newApp() *app {
 		preview:         ui.NewSignal[*ui.Bitmap](nil),
 		previewOpen:     ui.NewSignal(false),
 		copiedCmd:       ui.NewSignal(false),
+		themeMode:       ui.NewSignal(themeSystem),
+		creatingBot:     ui.NewSignal(0),
+		refreshing:      ui.NewSignal(false),
+		saving:          ui.NewSignal(false),
+		sessionMenu:     ui.NewSignal(""),
+		unread:          ui.NewSignalFunc(map[string]bool{}, nil),
+		outbox:          ui.NewSignalFunc[[]queuedMessage](nil, nil),
+		sessionLimits:   ui.NewSignalFunc(map[int]int{}, nil),
+		capToolLimit:    ui.NewSignal(capsPageSize),
+		capPluginLimit:  ui.NewSignal(capsPageSize),
+		lastToast:       ui.NewSignal(""),
 		residentOn:      ui.NewSignal(false),
 		drawerOpen:      ui.NewSignal(false),
 		bots:            ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
@@ -328,6 +357,12 @@ func (a *app) disableResident() {
 // onForeground 在应用回到前台时调用；系统可能回收过后台服务，因此需要重新申请。
 func (a *app) onForeground() {
 	a.appActive.Set(true)
+	// 回到前台正看着聊天页，该会话的未读点即视为已读。
+	if a.screen.Peek() == int(screenChat) {
+		if st := a.currentChat.Peek(); st != nil {
+			a.setUnread(st.sessionID, false)
+		}
+	}
 	if a.residentOn.Peek() {
 		a.enableResident()
 	}
@@ -380,11 +415,15 @@ type mobileConfig struct {
 	RelayAddr string       `json:"relayAddr,omitempty"`
 	Room      string       `json:"room,omitempty"`
 	Token     string       `json:"token,omitempty"`
-	Dark      bool         `json:"dark,omitempty"`
+	Dark      bool         `json:"dark,omitempty"`  // 旧字段：实际是否深色，供旧版本读取
+	Theme     string       `json:"theme,omitempty"` // system/light/dark 外观三态
 	Bots      []botProfile `json:"bots,omitempty"`
 	ActiveBot string       `json:"activeBot,omitempty"`
 	// Drafts 是各会话未发送草稿，键为 draftKey(客户端id, 会话id)。
 	Drafts map[string]string `json:"drafts,omitempty"`
+	// Unread 是未读会话键集合（draftKey 形式）；Outbox 是离线待发送队列。
+	Unread []string        `json:"unread,omitempty"`
+	Outbox []queuedMessage `json:"outbox,omitempty"`
 }
 
 func (a *app) configPath() string {
@@ -412,9 +451,36 @@ func (a *app) loadConfig() bool {
 	if json.Unmarshal(raw, &cfg) != nil {
 		return false
 	}
-	if cfg.Dark {
+	// 外观三态：有 theme 字段按它恢复；旧配置只有 dark 布尔，
+	// 保持原有浅/深选择不被新默认「跟随系统」悄悄改变。
+	if mode, ok := parseThemeMode(cfg.Theme); ok {
+		a.themeMode.Set(mode)
+		if mode == themeDark {
+			a.appearance.Dark.Set(true)
+		} else if mode == themeLight {
+			a.appearance.Dark.Set(false)
+		}
+	} else if cfg.Dark {
+		a.themeMode.Set(themeDark)
 		a.appearance.Dark.Set(true)
+	} else {
+		a.themeMode.Set(themeLight)
+		a.appearance.Dark.Set(false)
 	}
+	unread := map[string]bool{}
+	for _, k := range cfg.Unread {
+		if strings.TrimSpace(k) != "" {
+			unread[k] = true
+		}
+	}
+	a.unread.Set(unread)
+	outbox := make([]queuedMessage, 0, len(cfg.Outbox))
+	for _, q := range cfg.Outbox {
+		if q.ID != "" && q.SessionID != "" && strings.TrimSpace(q.Text) != "" {
+			outbox = append(outbox, q)
+		}
+	}
+	a.outbox.Set(outbox)
 	a.drafts = map[string]string{}
 	for k, v := range cfg.Drafts {
 		if strings.TrimSpace(v) != "" {
@@ -468,8 +534,18 @@ func (a *app) saveConfig() {
 		Room:      strings.TrimSpace(a.room.Peek()),
 		Token:     a.token.Peek(),
 		Dark:      a.appearance.Dark.Peek(),
+		Theme:     themeModeName(a.themeMode.Peek()),
 		Bots:      append([]botProfile(nil), a.bots.Peek()...),
 		ActiveBot: a.activeBot.Peek(),
+	}
+	for k, v := range a.unread.Peek() {
+		if v {
+			cfg.Unread = append(cfg.Unread, k)
+		}
+	}
+	sort.Strings(cfg.Unread)
+	if len(a.outbox.Peek()) > 0 {
+		cfg.Outbox = append([]queuedMessage(nil), a.outbox.Peek()...)
 	}
 	if len(a.drafts) > 0 {
 		cfg.Drafts = make(map[string]string, len(a.drafts))
@@ -749,6 +825,8 @@ func (a *app) connectInternal(attempt int) {
 			a.refreshSessions()
 			a.resyncChats(tr)
 			a.enableResident()
+			// 连上后自动发送离线队列（按序，一条一轮）。
+			a.flushOutbox()
 		})
 	}()
 }
@@ -803,6 +881,7 @@ func (a *app) disconnect() {
 	a.cancelAllPermissions()
 	a.cancelAllAsks()
 	a.interruptChats()
+	a.outboxSending = false
 	a.disableResident()
 }
 
@@ -832,6 +911,7 @@ func (a *app) onTransportClosed(tr transport) {
 	a.cancelAllPermissions()
 	a.cancelAllAsks()
 	a.interruptChats()
+	a.outboxSending = false
 	if manual {
 		return
 	}
@@ -871,6 +951,9 @@ func (a *app) scheduleReconnect(attempt int) {
 // saveAndConnect 是「我的」页入口：已连接且有待处理事项时先内联确认，
 // 因为它会先断开当前连接。
 func (a *app) saveAndConnect() {
+	if a.saving.Peek() {
+		return
+	}
 	active := a.status.Peek() == statusConnected || a.status.Peek() == statusConnecting
 	if active && a.needsInlineConfirm() {
 		a.confirmAction.Set(confirmRequest{kind: confirmSaveConnect})
@@ -879,13 +962,23 @@ func (a *app) saveAndConnect() {
 	a.doSaveAndConnect()
 }
 
+// doSaveAndConnect 保存配置并（重）连接。saving 进行中态防重复点击，
+// 经 postRun 延到下一帧执行，让「保存中…」至少渲染一帧再切换页面。
 func (a *app) doSaveAndConnect() {
-	a.saveConfig()
-	if a.status.Peek() == statusConnected || a.status.Peek() == statusConnecting {
-		a.disconnect()
+	if a.saving.Peek() {
+		return
 	}
-	a.screen.Set(int(screenHome))
-	a.connect()
+	a.saving.Set(true)
+	a.postRun(func() {
+		a.saveConfig()
+		if a.status.Peek() == statusConnected || a.status.Peek() == statusConnecting {
+			a.disconnect()
+		}
+		a.saving.Set(false)
+		a.screen.Set(int(screenHome))
+		a.toast("配置已保存")
+		a.connect()
+	})
 }
 
 // botCollapsed 表示首页里该机器人的会话列表是否收起；搜索关键词非空时强制展开，
@@ -937,17 +1030,36 @@ func formatWhen(t time.Time) string {
 	return loc.Format("2006-1-2")
 }
 
+// refreshSessionsManual 是用户手动刷新（按钮/下拉）：完成后给轻量 toast。
+func (a *app) refreshSessionsManual() {
+	a.refreshToast = true
+	a.refreshSessions()
+}
+
+// refreshSessions 拉取机器人与会话目录。进行中重复调用直接合并（防重复点击，
+// 下拉刷新与按钮共用 refreshing 信号）；手动刷新完成时 toast 提示。
 func (a *app) refreshSessions() {
 	tr := a.currentTransport()
 	if tr == nil {
+		a.refreshing.Set(false)
+		a.refreshToast = false
 		return
 	}
+	if a.refreshBusy {
+		return
+	}
+	a.refreshBusy = true
+	a.refreshing.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		bots, botErr := tr.ListBots(ctx)
 		list, err := tr.ListSessions(ctx)
 		a.postRun(func() {
+			a.refreshBusy = false
+			a.refreshing.Set(false)
+			toast := a.refreshToast
+			a.refreshToast = false
 			if a.currentTransport() != tr {
 				return
 			}
@@ -971,12 +1083,19 @@ func (a *app) refreshSessions() {
 				return sessionWhen(list[i]).After(sessionWhen(list[j]))
 			})
 			a.sessions.Set(list)
+			if toast {
+				a.toast("已刷新会话列表")
+			}
 		})
 	}()
 }
 
 // newSession 在客户端下指定的机器人里新建会话；会话 id 已由客户端带上机器人前缀。
+// 进行中防重复点击：同一时刻只建一个，按钮显示 spinner。
 func (a *app) newSession(botID int) {
+	if a.creatingBot.Peek() != 0 {
+		return
+	}
 	tr := a.currentTransport()
 	if tr == nil {
 		a.errText.Set("尚未连接 ada")
@@ -987,11 +1106,13 @@ func (a *app) newSession(botID int) {
 		return
 	}
 	a.errText.Set("")
+	a.creatingBot.Set(botID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		info, err := tr.CreateSession(ctx, botID, "新对话", "")
 		a.postRun(func() {
+			a.creatingBot.Set(0)
 			if err != nil {
 				a.errText.Set("新建对话失败: " + ada.ErrorText(err))
 				return
@@ -1003,6 +1124,7 @@ func (a *app) newSession(botID int) {
 			a.sessions.Set(list)
 			st := a.ensureChat(info.ID, info.Title)
 			a.openChat(st)
+			a.toast("已新建对话")
 		})
 	}()
 }
@@ -1056,6 +1178,10 @@ func (a *app) openChat(st *chatState) {
 	a.activeSession.Set(st.sessionID)
 	a.currentChat.Set(st)
 	a.screen.Set(int(screenChat))
+	a.sessionMenu.Set("")
+	// 打开会话即已读，清掉未读点；离线队列气泡补回展示。
+	a.setUnread(st.sessionID, false)
+	a.restoreQueuedBubbles(st)
 }
 
 // openSession 打开会话：先展示本地缓存避免白屏，随后每次都从服务端同步最新历史。
@@ -1122,6 +1248,7 @@ func (a *app) loadChatHistory(tr transport, st *chatState) {
 				st.botName.Set(name)
 			}
 			st.applyHistory(rep.Updates)
+			a.restoreQueuedBubbles(st)
 			st.err.Set("")
 			for _, u := range pending {
 				a.applyLiveToChat(st, u, false)

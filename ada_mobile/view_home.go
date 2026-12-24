@@ -18,7 +18,9 @@ func (a *app) homeScreen() {
 		pageHeaderWithLead(a.drawerButton, lucide.Bot, "A哒", "你的桌面 Agent，随手可达", func() {
 			headerIconButton("设置", lucide.Settings, func() { a.screen.Set(int(screenMe)) })
 		})
-		ui.ScrollView().Style(scrollStyle).Children(func() {
+		// 下拉刷新：mygo PullToRefresh（iOS/Android 原生手势指示器），
+		// 与「刷新」按钮共用 refreshing 进行中态，防重复触发。
+		ui.ScrollView().AlwaysBounce().PullToRefresh(a.refreshing, a.refreshSessionsManual).Style(scrollStyle).Children(func() {
 			ui.Column().Style(contentCol).Children(func() {
 				a.statusCard()
 				ui.Show(func() bool { return strings.TrimSpace(a.errText.Get()) != "" }, func() {
@@ -72,10 +74,15 @@ func (a *app) statusCard() {
 		ui.Row().Style(s.Gap(8), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
 				// 已连接时「断开」只是低频辅助操作，不能占据整行最大宽度压过会话内容。
-				kit.Button("刷新", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+				kit.Button(func() string {
+					if a.refreshing.Get() {
+						return "刷新中…"
+					}
+					return "刷新"
+				}, kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
 					Style:   []s.Attr{s.Grow(1), s.MinHeight(44)},
 					Leading: iconLeading(lucide.RefreshCw),
-				}}).OnClick(a.refreshSessions)
+				}}).Disabled(func() bool { return a.refreshing.Get() }).OnClick(a.refreshSessionsManual)
 				kit.Button("断开", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
 					Style: []s.Attr{s.Shrink(0), s.MinHeight(44), s.Padding(0, 14)},
 				}}).OnClick(a.requestDisconnect)
@@ -225,12 +232,22 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 				})
 			})
 			// 新建会话只显示一个图标按钮，收进机器人行末尾；可访问名称仍带机器人名。
+			// 进行中换 spinner 且防重复点击（newSession 内同样有闸）。
 			ui.Box().Style(s.Size(44, 44), s.Radius(12), s.Background(s.Transparent), s.Align(s.Center),
 				s.Justify(s.Center), s.Shrink(0), s.Cursor(s.CursorPointer),
 				s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
-				Role(ui.RoleButton).Label("和 " + title + " 新建对话").
+				Role(ui.RoleButton).Label(func() string {
+				if a.creatingBot.Get() == b.ID {
+					return "正在为 " + title + " 新建对话"
+				}
+				return "和 " + title + " 新建对话"
+			}).
 				OnClick(func() { a.newSession(b.ID) }).Children(func() {
-				ui.Icon(lucide.Plus()).Style(s.Size(18), s.TextColor(s.Palette.Accent))
+				ui.Show(func() bool { return a.creatingBot.Get() == b.ID }, func() {
+					kit.SpinnerWith(kit.Small, "新建中", s.Size(16))
+				}, func() {
+					ui.Icon(lucide.Plus()).Style(s.Size(18), s.TextColor(s.Palette.Accent))
+				})
 			})
 		})
 		ui.Show(expanded, func() {
@@ -238,19 +255,39 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 			ui.Row().Style(s.Gap(10), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 				ui.Box().Style(s.Width(2), s.Radius(1), s.Background(s.Palette.Border), s.Shrink(0))
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
-					ui.For(a.filtered, func(item control.SessionInfo) string { return item.ID }, func(item control.SessionInfo) {
-						if item.BotID == b.ID {
-							a.sessionRow(item)
-						}
-					})
-					ui.Show(func() bool {
+					// 分页渲染：每机器人只渲染前 N 个会话，点「显示更多」扩一页
+					// （ui.List 评估见 p1.go 分页说明：嵌套滚动下虚拟化失效）。
+					botSessions := ui.NewMemoFunc(func() []control.SessionInfo {
+						var out []control.SessionInfo
 						for _, item := range a.filtered.Get() {
 							if item.BotID == b.ID {
-								return false
+								out = append(out, item)
 							}
 						}
-						return true
+						return out
+					}, nil)
+					visible := ui.NewMemoFunc(func() []control.SessionInfo {
+						list := botSessions.Get()
+						limit := pageLimit(a.sessionLimits.Get(), b.ID, sessionPageSize)
+						if len(list) > limit {
+							return list[:limit]
+						}
+						return list
+					}, nil)
+					ui.For(visible, func(item control.SessionInfo) string { return item.ID }, func(item control.SessionInfo) {
+						a.sessionRow(item)
+					})
+					ui.Show(func() bool {
+						return len(botSessions.Get()) > pageLimit(a.sessionLimits.Get(), b.ID, sessionPageSize)
 					}, func() {
+						kit.Button(func() string {
+							rest := len(botSessions.Get()) - pageLimit(a.sessionLimits.Get(), b.ID, sessionPageSize)
+							return "显示更多会话（还有 " + strconv.Itoa(rest) + " 个）"
+						}, kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
+							Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44), s.TextColor(s.Palette.Accent)},
+						}}).OnClick(func() { growPage(a.sessionLimits, b.ID, sessionPageSize) })
+					})
+					ui.Show(func() bool { return len(botSessions.Get()) == 0 }, func() {
 						ui.Text("暂无会话").Style(s.FontSize(11.5), s.Padding(10, 4), s.TextColor(s.Palette.TextMuted))
 					})
 				})
@@ -270,36 +307,119 @@ func (a *app) sessionRow(item control.SessionInfo) {
 	title := sessionTitle(item)
 	when := formatWhen(sessionWhen(item))
 	active := func() bool { return a.activeSession.Get() == item.ID }
-	row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(56), s.Padding(10, 10), s.Gap(8), s.Align(s.Center),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(borderSubtleInk), s.Radius(10),
-		s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed))).
-		Style(s.Dynamic(func() s.Attr {
-			if active() {
-				return s.Background(accentSubtle)
-			}
-			return s.Background(s.Transparent)
-		})).
-		Role(ui.RoleButton).Label("打开会话 " + title).AccessSelected(active).
-		OnClick(func() { a.openSession(item.ID) })
-	row.Children(func() {
-		ui.Show(active, func() {
-			ui.Box().Style(s.Width(3), s.Height(24), s.Radius(2), s.Background(s.Palette.Accent), s.Shrink(0))
-		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true))
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Show(func() bool { return a.sessionBusy(item.ID) }, func() {
-					kit.BadgeWith("生成中", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true, Dot: true})
-				})
-				ui.Show(active, func() {
-					kit.BadgeWith("正在对话", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true, Dot: true})
-				})
-				if when != "" {
-					ui.Text(when).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	unread := func() bool { return a.sessionUnread(item.ID) }
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		// 外层行只承载视觉与长按；「打开会话」与「会话操作」是并列的两个
+		// 按钮（嵌套按钮会被无障碍树吞掉内层）。
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(56), s.Padding(6, 4, 6, 10), s.Gap(4), s.Align(s.Center),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(borderSubtleInk), s.Radius(10),
+			s.Hover(s.Background(s.Palette.SurfaceHover))).
+			Style(s.Dynamic(func() s.Attr {
+				if active() {
+					return s.Background(accentSubtle)
 				}
+				return s.Background(s.Transparent)
+			})).
+			OnLongPress(func() { a.toggleSessionMenu(item.ID) }).Children(func() {
+			main := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Gap(8), s.Align(s.Center),
+				s.Radius(10), s.Cursor(s.CursorPointer),
+				s.Pressed(s.Background(s.Palette.SurfacePressed))).
+				Role(ui.RoleButton).Label(func() string {
+				if unread() {
+					return "打开会话 " + title + "，未读"
+				}
+				return "打开会话 " + title
+			}).AccessSelected(active).
+				OnClick(func() { a.openSession(item.ID) }).
+				// 长按展开会话菜单（内联展开，不叠弹窗）；右侧「更多」按钮是
+				// 同一菜单的可发现入口，读屏/桌面也能用。
+				OnLongPress(func() { a.toggleSessionMenu(item.ID) })
+			main.Children(func() {
+				ui.Show(active, func() {
+					ui.Box().Style(s.Width(3), s.Height(24), s.Radius(2), s.Background(s.Palette.Accent), s.Shrink(0))
+				})
+				// 未读点：新回复未打开时显示，打开会话即清除。
+				ui.Show(unread, func() {
+					ui.Box().Style(s.Size(8, 8), s.Radius(4), s.Background(s.Palette.Danger), s.Shrink(0))
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+					ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true))
+					ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Show(func() bool { return a.sessionBusy(item.ID) }, func() {
+							kit.BadgeWith("生成中", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true, Dot: true})
+						})
+						ui.Show(active, func() {
+							kit.BadgeWith("正在对话", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true, Dot: true})
+						})
+						ui.Show(unread, func() {
+							ui.Text("未读").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
+						})
+						if when != "" {
+							ui.Text(when).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+						}
+					})
+				})
+			})
+			ui.Box().Style(s.Size(44, 44), s.Radius(12), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center),
+				s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
+				s.Pressed(s.Background(s.Palette.SurfacePressed))).
+				Role(ui.RoleButton).Label("会话操作 " + title).
+				OnClick(func() { a.toggleSessionMenu(item.ID) }).Children(func() {
+				ui.Icon(lucide.Ellipsis()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted))
 			})
 		})
-		ui.Icon(lucide.ChevronRight()).Style(s.Size(16), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+		a.sessionMenuPanel(item, title)
+	})
+}
+
+func (a *app) toggleSessionMenu(id string) {
+	if a.sessionMenu.Peek() == id {
+		a.sessionMenu.Set("")
+		return
+	}
+	a.sessionMenu.Set(id)
+}
+
+// sessionMenuPanel 是长按/「更多」展开的内联会话菜单（弹窗深度 0）。
+// 服务端控制协议只有 create/load/list/prompt/inject/history/cancel/close，
+// 没有重命名/删除/置顶方法，故菜单只放已有能力：打开、复制标题、
+// 标为未读/已读（本机状态）、生成中时停止生成，不做假入口。
+func (a *app) sessionMenuPanel(item control.SessionInfo, title string) {
+	ui.Show(func() bool { return a.sessionMenu.Get() == item.ID }, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(6, 10, 10, 10), s.Gap(2), s.Radius(12),
+			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(borderSubtleInk)).Children(func() {
+			menuItem := func(label string, icon func() *ui.SVG, onClick func()) {
+				kit.Button(label, kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
+					Style:   []s.Attr{s.Width(s.Fill), s.MinHeight(44), s.Justify(s.Start)},
+					Leading: iconLeading(icon),
+				}}).OnClick(onClick)
+			}
+			menuItem("打开会话", lucide.MessageSquare, func() { a.openSession(item.ID) })
+			menuItem("复制标题", lucide.Copy, func() {
+				if c := ui.Current(); c != nil {
+					c.WriteClipboard(title)
+				}
+				a.sessionMenu.Set("")
+				a.toast("已复制标题")
+			})
+			ui.Show(func() bool { return a.sessionUnread(item.ID) }, func() {
+				menuItem("标为已读", lucide.Check, func() {
+					a.setUnread(item.ID, false)
+					a.sessionMenu.Set("")
+				})
+			}, func() {
+				menuItem("标为未读", lucide.CircleDot, func() {
+					a.setUnread(item.ID, true)
+					a.sessionMenu.Set("")
+				})
+			})
+			ui.Show(func() bool { return a.sessionBusy(item.ID) }, func() {
+				menuItem("停止生成", lucide.Square, func() {
+					a.sessionMenu.Set("")
+					a.cancelTurn(a.ensureChat(item.ID, title))
+				})
+			})
+			menuItem("关闭菜单", lucide.X, func() { a.sessionMenu.Set("") })
+		})
 	})
 }

@@ -311,7 +311,7 @@ func TestMobileBrandPaletteDrawerWidthAndSafeArea(t *testing.T) {
 
 	a.drawerOpen.Set(false)
 	settleUI(tt)
-	a.appearance.Dark.Set(true)
+	a.setThemeMode(themeDark)
 	// 等主题颜色过渡结束再取样，避免截到墨色到米白的中间插值。
 	for i := 0; i < 20; i++ {
 		tt.Advance(50 * time.Millisecond)

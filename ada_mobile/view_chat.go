@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -44,6 +45,8 @@ func (a *app) chatScreen(st *chatState) {
 
 // chatMessageViewport 用 ZStack 承载消息列表与悬浮层：悬浮的计划与当前会话用量放在
 // Position(Absolute) 的子树里（脱离正常文档流），因此输入框与消息视口尺寸完全不变。
+// 消息分页渲染（只渲染最近 N 条，顶部「加载更早消息」扩页）；上滑读历史时
+// 右下出现「回到底部」；横屏时计划/用量收成一行摘要，点开才展开完整卡片。
 func (a *app) chatMessageViewport(st *chatState) {
 	planItems := ui.NewMemoFunc(func() []*chatMessage {
 		if m := latestPlanMessage(st.messages.Get()); m != nil {
@@ -55,11 +58,39 @@ func (a *app) chatMessageViewport(st *chatState) {
 	})
 	usage := ui.NewMemoFunc(func() *usageView { return latestSessionUsage(st.messages.Get()) },
 		func(x, y *usageView) bool { return x == y })
+	visible := ui.NewMemoFunc(func() []*chatMessage {
+		msgs := st.messages.Get()
+		if limit := st.msgLimit.Get(); len(msgs) > limit {
+			return msgs[len(msgs)-limit:]
+		}
+		return msgs
+	}, nil)
+	size := ui.Current().Size()
+	landscape := func() bool {
+		sz := size.Get()
+		return sz.Width > sz.Height && sz.Height > 0 && sz.Height < 560
+	}
+	summaryMode := func() bool {
+		return landscape() && !st.metaExpanded.Get() &&
+			(len(planItems.Get()) > 0 || usage.Get() != nil)
+	}
+	farFromBottom := func() bool { return st.scroll.MaxY()-st.scroll.Y() > 240 }
+	inset := func() float32 {
+		base := floatingBottomInset(planItems.Get(), usage.Get(), st.usageOpen.Get())
+		if summaryMode() {
+			base = 44 + 18
+		}
+		if farFromBottom() {
+			base += 50 // 「回到底部」按钮行高 + 间距
+		}
+		return base
+	}
 
 	ui.ZStack().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.ScrollView().FollowEnd().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().FollowEnd().TrackScroll(st.scroll).
+			Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Style(s.Dynamic(func() s.Attr {
-				return s.Padding(12, 14, floatingBottomInset(planItems.Get(), usage.Get()), 14)
+				return s.Padding(12, 14, inset(), 14)
 			})).Children(func() {
 				ui.Show(func() bool { return st.loading.Get() && len(st.messages.Get()) == 0 }, func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
@@ -70,7 +101,14 @@ func (a *app) chatMessageViewport(st *chatState) {
 				ui.Show(func() bool { return !st.loading.Get() && len(st.messages.Get()) == 0 }, func() {
 					kit.EmptyState("开始对话", kit.NoticeOptions{Description: "在下方输入消息开始对话。"})
 				})
-				ui.For(st.messages, func(m *chatMessage) int { return m.id }, func(m *chatMessage) {
+				ui.Show(func() bool { return len(st.messages.Get()) > st.msgLimit.Get() }, func() {
+					kit.Button(func() string {
+						return fmt.Sprintf("加载更早消息（还有 %d 条）", len(st.messages.Get())-st.msgLimit.Get())
+					}, kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
+						Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44), s.TextColor(s.Palette.Accent)},
+					}}).OnClick(func() { st.msgLimit.Set(st.msgLimit.Peek() + messagePageSize) })
+				})
+				ui.For(visible, func(m *chatMessage) int { return m.id }, func(m *chatMessage) {
 					a.messageRow(st, m)
 				})
 				ui.Show(func() bool { return strings.TrimSpace(st.err.Get()) != "" }, func() {
@@ -81,13 +119,74 @@ func (a *app) chatMessageViewport(st *chatState) {
 
 		// 贴输入框上沿的悬浮层：无交互容器的空白处命中测试自动穿透给下面的消息列表。
 		ui.Column().Style(s.Position(s.Absolute), s.Left(12), s.Right(12), s.Bottom(8), s.Gap(6)).Children(func() {
-			ui.For(planItems, func(m *chatMessage) int { return m.id }, func(m *chatMessage) {
-				a.floatingPlanCard(m)
+			// 上滑读历史后回到底部：距底部超过一屏左右才出现，悬浮卡上方右侧。
+			ui.Show(farFromBottom, func() {
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+					ui.Box().Style(s.Width(112), s.Height(44), s.Padding(0, 14),
+						s.Radius(22), s.Background(s.Palette.Surface), s.BorderWidth(1),
+						s.BorderColor(s.Palette.Border), floatingCardShadow,
+						s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+						s.Pressed(s.Background(s.Palette.SurfacePressed))).
+						Role(ui.RoleButton).Label("回到底部").
+						OnClick(func() { st.scroll.ScrollTo(0, math.MaxFloat32, ui.Smooth) }).Children(func() {
+						ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+							ui.Icon(lucide.ArrowDown()).Style(s.Size(15), s.TextColor(s.Palette.Accent))
+							ui.Text("回到底部").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+						})
+					})
+				})
 			})
-			ui.Show(func() bool { return usage.Get() != nil }, func() {
-				a.floatingUsageCard(usage)
+			ui.Show(summaryMode, func() {
+				a.floatingMetaSummary(st, planItems, usage)
+			}, func() {
+				ui.For(planItems, func(m *chatMessage) int { return m.id }, func(m *chatMessage) {
+					a.floatingPlanCard(m)
+				})
+				ui.Show(func() bool { return usage.Get() != nil }, func() {
+					a.floatingUsageCard(st, usage)
+				})
 			})
 		})
+	})
+}
+
+// floatingMetaSummary 是横屏下计划+用量的一行摘要：高度受限时不让两张
+// 悬浮卡占掉大半消息区；点摘要展开完整卡片。
+func (a *app) floatingMetaSummary(st *chatState, planItems *ui.Memo[[]*chatMessage], usage *ui.Memo[*usageView]) {
+	bar := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 11), s.Gap(7), s.Align(s.Center),
+		s.Radius(14), s.Background(s.Palette.Surface), s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border), floatingCardShadow, s.Cursor(s.CursorPointer),
+		s.Pressed(s.Background(s.Palette.SurfacePressed))).
+		Role(ui.RoleButton).Label("展开计划与用量").
+		OnClick(func() { st.metaExpanded.Set(true) })
+	bar.Children(func() {
+		ui.Icon(lucide.ListChecks()).Style(s.Size(15), s.TextColor(s.Palette.Accent), s.Shrink(0))
+		ui.Text(func() string {
+			var parts []string
+			if plans := planItems.Get(); len(plans) > 0 {
+				m := plans[0]
+				steps := m.planSteps.Get()
+				done := 0
+				for _, step := range steps {
+					if step.status.Get() == "completed" {
+						done++
+					}
+				}
+				title := strings.TrimSpace(m.planTitle.Get())
+				if title == "" {
+					title = "任务计划"
+				}
+				parts = append(parts, fmt.Sprintf("%s %d/%d", title, done, len(steps)))
+			}
+			if u := usage.Get(); u != nil {
+				parts = append(parts, u.line())
+				if cl := u.contextLine(); cl != "" {
+					parts = append(parts, cl)
+				}
+			}
+			return strings.Join(parts, " · ")
+		}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+		ui.Icon(lucide.ChevronUp()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 	})
 }
 
@@ -114,7 +213,7 @@ func latestSessionUsage(messages []*chatMessage) *usageView {
 
 // floatingBottomInset 只是滚动内容内部的底部留白（用于把最后一条消息滚到悬浮卡上方），
 // 不是悬浮卡本身的布局占位；视口和输入框的位置高度均不受它影响。
-func floatingBottomInset(plans []*chatMessage, u *usageView) float32 {
+func floatingBottomInset(plans []*chatMessage, u *usageView, usageOpen bool) float32 {
 	hasPlan := len(plans) > 0 && plans[0] != nil
 	if !hasPlan && u == nil {
 		return 20
@@ -133,10 +232,10 @@ func floatingBottomInset(plans []*chatMessage, u *usageView) float32 {
 		}
 	}
 	if u != nil {
-		if u.ContextWindow > 0 {
-			h += 52
+		if usageOpen && u.ContextWindow > 0 {
+			h += 68
 		} else {
-			h += 38
+			h += 46 // 收起为一行（44 触控行）或无上下文进度条
 		}
 	}
 	if hasPlan && u != nil {
@@ -414,10 +513,25 @@ func (a *app) askOptionRow(q *askQuestionView, o askOptionView) {
 
 func (a *app) messageRow(st *chatState, m *chatMessage) {
 	if m.mine {
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-			ui.Column().Style(s.MaxWidth(300), s.Padding(10, 14), s.Radius(18),
-				s.Background(s.Palette.Accent)).Children(func() {
-				ui.Text(m.text).Style(s.FontSize(14), s.LineHeight(1.5), s.TextColor(s.Palette.AccentText))
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(2)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+				ui.Column().Style(s.MaxWidth(300), s.Padding(10, 14), s.Radius(18),
+					s.Background(s.Palette.Accent)).Style(s.Dynamic(func() s.Attr {
+					if m.queued.Get() {
+						return s.Opacity(.65)
+					}
+					return s.Opacity(1)
+				})).Children(func() {
+					ui.Text(m.text).Style(s.FontSize(14), s.LineHeight(1.5), s.TextColor(s.Palette.AccentText))
+				})
+			})
+			// 离线待发送标记 + 撤销（连上自动发，发送前可撤）。
+			ui.Show(func() bool { return m.queued.Get() }, func() {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Icon(lucide.Clock()).Style(s.Size(12), s.TextColor(s.Palette.TextMuted))
+					ui.Text("待发送 · 连上后自动发送").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					chipButton("撤销待发送", func() string { return "撤销" }, func() { a.undoQueued(m.queuedID) })
+				})
 			})
 		})
 		return
@@ -782,11 +896,20 @@ var floatingCardShadow = s.Shadow(s.BoxShadow{
 
 // floatingUsageCard 是当前会话最近一次用量（模型/token/缓存 + 上下文占比）的悬浮摘要，
 // 紧贴输入框上方，随会话最新 usage 事件实时更新，不随历史消息滚动。
-func (a *app) floatingUsageCard(usage *ui.Memo[*usageView]) {
-	ui.Column().Style(s.Width(s.Fill), s.Radius(14), s.Padding(8, 11), s.Gap(6),
+// 点标题行可收起为一行（只剩模型/token/上下文百分比），再点展开进度条。
+func (a *app) floatingUsageCard(st *chatState, usage *ui.Memo[*usageView]) {
+	ui.Column().Style(s.Width(s.Fill), s.Radius(14), s.Padding(0, 11, 8, 11), s.Gap(6),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(borderSubtleInk),
 		floatingCardShadow).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+		head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Gap(8), s.Align(s.Center),
+			s.Radius(14), s.Cursor(s.CursorPointer), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+			Role(ui.RoleButton).Label(func() string {
+			if st.usageOpen.Get() {
+				return "收起用量"
+			}
+			return "展开用量"
+		}).OnClick(func() { st.usageOpen.Set(!st.usageOpen.Peek()) })
+		head.Children(func() {
 			ui.Icon(lucide.Gauge()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 			ui.Text(func() string {
 				if u := usage.Get(); u != nil {
@@ -805,10 +928,16 @@ func (a *app) floatingUsageCard(usage *ui.Memo[*usageView]) {
 					return ""
 				}).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.Shrink(0))
 			})
+			ui.Icon(func() *ui.SVG {
+				if st.usageOpen.Get() {
+					return lucide.ChevronDown()
+				}
+				return lucide.ChevronUp()
+			}).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 		})
 		ui.Show(func() bool {
 			u := usage.Get()
-			return u != nil && u.ContextWindow > 0
+			return st.usageOpen.Get() && u != nil && u.ContextWindow > 0
 		}, func() {
 			kit.Progress(func() float64 {
 				u := usage.Get()
@@ -860,9 +989,21 @@ func (a *app) composer(st *chatState) {
 				OnClick(func() { a.screen.Set(int(screenHome)) })
 			bar.Children(func() {
 				ui.Icon(lucide.WifiOff()).Style(s.Size(14), s.TextColor(s.Palette.Warning), s.Shrink(0))
-				ui.Text("未连接电脑，草稿已保留").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+				ui.Text("未连接，发送将加入队列").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 				ui.Text("去连接").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent), s.Shrink(0))
 				ui.Icon(lucide.ChevronRight()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+			})
+		})
+		// 离线队列条：本会话有待发送消息时显示条数与撤销入口。
+		ui.Show(func() bool { return a.queuedFor(st.sessionID) > 0 }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center),
+				s.Radius(12), s.Background(infoSoftBg), s.BorderWidth(1), s.BorderColor(infoSoftBorder)).Children(func() {
+				ui.Icon(lucide.Clock()).Style(s.Size(14), s.TextColor(s.Palette.Accent), s.Shrink(0))
+				ui.Text(func() string {
+					return fmt.Sprintf("%d 条待发送，连上后自动发送", a.queuedFor(st.sessionID))
+				}).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+				chipButton("撤销最近一条待发送", func() string { return "撤销" },
+					func() { a.undoLastQueued(st.sessionID) })
 			})
 		})
 		ui.Show(func() bool { return a.status.Get() == statusConnecting && !st.streaming.Get() }, func() {
@@ -894,9 +1035,9 @@ func (a *app) composer(st *chatState) {
 			ta.Placeholder(func() string {
 				switch a.status.Get() {
 				case statusDisconnected:
-					return "未连接，可先输入草稿…"
+					return "未连接，发送将加入队列…"
 				case statusConnecting:
-					return "连接中，可先输入草稿…"
+					return "连接中，发送将加入队列…"
 				default:
 					return "给 A哒 发消息…"
 				}
@@ -915,27 +1056,40 @@ func (a *app) composer(st *chatState) {
 			ta.OnChange(func() { a.persistDraft(st) })
 
 			ui.Show(func() bool { return st.streaming.Get() }, func() {
-				kit.Button("停止", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
-					Style: []s.Attr{
-						s.Width(44), s.Height(44), s.MinHeight(44), s.Padding(0), s.Radius(22), s.BorderWidth(0),
-						s.Background(s.Palette.Danger), s.BorderColor(s.Palette.Danger),
-						// 点完「发送」后鼠标/触摸悬停会立刻落到同位置的「停止」上，必须同时覆写 Hover，否则按钮会变成浅底白块。
-						s.Hover(s.Background(s.Palette.Danger), s.BorderColor(s.Palette.Danger)),
-						s.Pressed(s.Opacity(.85)),
-					},
-					// 实心方块 + 实色圆钮：停止语义一眼可辨，不再像灰白次级按钮。
-					Content: kit.Slot{Render: func() ui.Element {
-						return ui.Box().Style(s.Size(13, 13), s.Radius(3), s.Background(s.Palette.Background))
-					}},
-				}}).OnClick(func() { a.cancelTurn(st) })
+				stopStyle := []s.Attr{
+					s.Width(44), s.Height(44), s.MinHeight(44), s.Padding(0), s.Radius(22), s.BorderWidth(0),
+					s.Background(s.Palette.Danger), s.BorderColor(s.Palette.Danger),
+					// 点完「发送」后鼠标/触摸悬停会立刻落到同位置的「停止」上，必须同时覆写 Hover，否则按钮会变成浅底白块。
+					s.Hover(s.Background(s.Palette.Danger), s.BorderColor(s.Palette.Danger)),
+					s.Pressed(s.Opacity(.85)),
+					s.Disabled(s.Opacity(.75), s.Background(s.Palette.Danger), s.BorderColor(s.Palette.Danger)),
+				}
+				ui.Show(func() bool { return st.stopping.Get() }, func() {
+					// 停止请求进行中：spinner + 禁用，防重复点击。
+					kit.Button("停止中", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+						Style: stopStyle,
+						Content: kit.Slot{Render: func() ui.Element {
+							return kit.SpinnerWith(kit.Small, "停止中", s.Size(16))
+						}},
+					}}).Disabled(true)
+				}, func() {
+					kit.Button("停止", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+						Style: stopStyle,
+						// 实心方块 + 实色圆钮：停止语义一眼可辨，不再像灰白次级按钮。
+						Content: kit.Slot{Render: func() ui.Element {
+							return ui.Box().Style(s.Size(13, 13), s.Radius(3), s.Background(s.Palette.Background))
+						}},
+					}}).OnClick(func() { a.cancelTurn(st) })
+				})
 			}, func() {
+				// 离线也可点发送：进离线队列，连上自动发（见 send）。
 				kit.Button("发送", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
 					Style: primaryStyle(s.Width(44), s.Height(44), s.MinHeight(44), s.Padding(0), s.Radius(22)),
 					Content: kit.Slot{Render: func() ui.Element {
 						return ui.Icon(lucide.ArrowUp()).Style(s.Size(20))
 					}},
 				}}).Disabled(func() bool {
-					return strings.TrimSpace(st.draft.Get()) == "" || a.status.Get() != statusConnected
+					return strings.TrimSpace(st.draft.Get()) == ""
 				}).OnClick(a.send)
 			})
 		})

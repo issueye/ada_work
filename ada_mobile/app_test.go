@@ -33,6 +33,8 @@ type fakeTransport struct {
 	loadFn     func(ctx context.Context, id string) (control.LoadReply, error)
 	promptFn   func(ctx context.Context, sessionID, text string) (control.TurnResult, error)
 	cancelFn   func(ctx context.Context, sessionID string) (bool, error)
+	createFn   func(ctx context.Context, botID int, title string) (control.SessionInfo, error)
+	listFn     func(ctx context.Context) ([]control.SessionInfo, error)
 	promptSeen []string
 	cancelSeen []string
 	createSeq  int
@@ -62,7 +64,13 @@ func (f *fakeTransport) ListBots(context.Context) ([]control.ClientBotInfo, erro
 	return out, nil
 }
 
-func (f *fakeTransport) ListSessions(context.Context) ([]control.SessionInfo, error) {
+func (f *fakeTransport) ListSessions(ctx context.Context) ([]control.SessionInfo, error) {
+	f.mu.Lock()
+	fn := f.listFn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := make([]control.SessionInfo, len(f.sessions))
@@ -70,7 +78,13 @@ func (f *fakeTransport) ListSessions(context.Context) ([]control.SessionInfo, er
 	return out, nil
 }
 
-func (f *fakeTransport) CreateSession(_ context.Context, botID int, title, _ string) (control.SessionInfo, error) {
+func (f *fakeTransport) CreateSession(ctx context.Context, botID int, title, _ string) (control.SessionInfo, error) {
+	f.mu.Lock()
+	fn := f.createFn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, botID, title)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.createBot = botID

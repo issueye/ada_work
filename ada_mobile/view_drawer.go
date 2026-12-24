@@ -186,9 +186,14 @@ func (a *app) botEditorForm() {
 			kit.Button("取消", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
 				Style: []s.Attr{s.Grow(1), s.MinHeight(44)},
 			}}).OnClick(a.closeBotEditor)
-			kit.Button("保存客户端", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
+			kit.Button(func() string {
+				if a.saving.Get() {
+					return "保存中…"
+				}
+				return "保存客户端"
+			}, kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
 				Style: primaryStyle(s.Grow(1), s.MinHeight(44)),
-			}}).OnClick(a.saveBotDraft)
+			}}).Disabled(func() bool { return a.saving.Get() }).OnClick(a.saveBotDraft)
 		})
 		ui.Show(func() bool { return a.editingBot != "" }, func() {
 			kit.Separator()

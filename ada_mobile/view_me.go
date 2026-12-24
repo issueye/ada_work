@@ -79,10 +79,15 @@ func (a *app) meScreen() {
 							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					})
 					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						kit.Button("保存并连接", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
+						kit.Button(func() string {
+							if a.saving.Get() {
+								return "保存中…"
+							}
+							return "保存并连接"
+						}, kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
 							Style:   primaryStyle(s.Grow(1), s.MinHeight(46)),
 							Leading: iconLeading(lucide.Link),
-						}}).OnClick(a.saveAndConnect)
+						}}).Disabled(func() bool { return a.saving.Get() }).OnClick(a.saveAndConnect)
 						ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
 							kit.Button("断开连接", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
 								Style: []s.Attr{s.Shrink(0), s.MinHeight(46), s.Padding(0, 16)},
@@ -139,27 +144,58 @@ func (a *app) meScreen() {
 
 var passwordRevealStyle = []s.Attr{s.Width(44), s.Height(44), s.MinHeight(44), s.Padding(0), s.Shrink(0)}
 
-// appearanceToggleRow 把整行做成一个开关：既修复 UIArc ThemeSwitch 38×38 偏小且
-// 读屏名称为英文「Dark mode」的问题，也不再只有右侧小按钮能点。
+// appearanceToggleRow 是外观三态选择：跟随系统 / 浅色 / 深色，三项等宽、
+// 每项 ≥44 高、RoleRadio + Checked 语义；点选立即生效并落盘（setThemeMode）。
 func (a *app) appearanceToggleRow() {
-	ui.Row().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(8, 10), s.Gap(12), s.Align(s.Center),
-		s.Radius(12), s.Cursor(s.CursorPointer), s.Pressed(s.Background(s.Palette.SurfacePressed))).
-		Role(ui.RoleSwitch).Label("深色外观").Checked(a.appearance.Dark).
-		OnClick(func() { a.appearance.Dark.Set(!a.appearance.Dark.Peek()) }).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text("深色外观").Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
-			ui.Text("立即切换全部页面配色").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+	options := []struct {
+		mode  int
+		label string
+		icon  func() *ui.SVG
+	}{
+		{themeSystem, "跟随系统", lucide.Smartphone},
+		{themeLight, "浅色", lucide.Sun},
+		{themeDark, "深色", lucide.Moon},
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text("外观").Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
+				ui.Text(func() string {
+					switch a.themeMode.Get() {
+					case themeLight:
+						return "始终浅色，立即生效"
+					case themeDark:
+						return "始终深色，立即生效"
+					default:
+						if a.appearance.Dark.Get() {
+							return "跟随系统 · 当前深色"
+						}
+						return "跟随系统 · 当前浅色"
+					}
+				}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+			})
 		})
-		ui.Row().Style(s.Width(46), s.Height(28), s.Radius(14), s.Padding(4), s.Align(s.Center)).Style(s.Dynamic(func() s.Attr {
-			t := kit.CurrentTokens()()
-			if a.appearance.Dark.Get() {
-				return s.Of(s.Background(t.Accent), s.Justify(s.End))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(4), s.Radius(14),
+			s.Background(surfaceMutedFill)).Children(func() {
+			for _, opt := range options {
+				opt := opt
+				selected := func() bool { return a.themeMode.Get() == opt.mode }
+				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Gap(5), s.Align(s.Center),
+					s.Justify(s.Center), s.Radius(11), s.Cursor(s.CursorPointer),
+					s.Pressed(s.Background(s.Palette.SurfacePressed))).
+					Style(s.Dynamic(func() s.Attr {
+						t := kit.CurrentTokens()()
+						if selected() {
+							return s.Of(s.Background(t.SurfaceRaised), s.TextColor(t.Foreground))
+						}
+						return s.Of(s.Background(s.Transparent), s.TextColor(t.TextMuted))
+					})).
+					Role(ui.RoleRadio).Label("外观 " + opt.label).Checked(selected).
+					OnClick(func() { a.setThemeMode(opt.mode) }).Children(func() {
+					ui.Icon(opt.icon()).Style(s.Size(15), s.Shrink(0))
+					ui.Text(opt.label).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.SingleLine(true))
+				})
 			}
-			return s.Of(s.Background(t.BorderStrong), s.Justify(s.Start))
-		})).Children(func() {
-			ui.Box().Style(s.Size(20, 20), s.Radius(10)).Style(s.Dynamic(func() s.Attr {
-				return s.Background(kit.CurrentTokens()().SurfaceRaised)
-			}))
 		})
 	})
 }

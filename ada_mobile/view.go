@@ -53,7 +53,19 @@ func iconLeading(fn func() *ui.SVG) func() {
 
 func (a *app) view() {
 	c := ui.Current()
+	a.uiCtx = c
 	a.setPost(c.Post)
+	// Android 系统返回键：mygo 先以 Escape 关弹窗/抽屉层，再以 KeyBack
+	// 送进内容。只在返回键应被应用消费时注册快捷键；首页不注册，
+	// 返回键不被消费、由系统退出应用（见 handleBack）。
+	ui.Show(func() bool { return a.backConsumable() }, func() {
+		ui.Shortcut(0, ui.KeyBack, func() { a.handleBack() })
+	})
+	// Toast 放在输入区/底栏上方，避免遮挡发送键与底部 Tab。
+	ui.ToastViewport(func(v ui.Element) {
+		v.Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(96),
+			s.Align(s.Center), s.Gap(8))
+	})
 	if a.pendingAuto {
 		a.pendingAuto = false
 		c.Post(a.connect)
@@ -128,9 +140,14 @@ func (a *app) tabBar() {
 					})).
 					Role(ui.RoleTab).Label(func() string {
 					if i == int(screenHome) {
+						label := tabs[i].label
 						if n := a.pendingCount(); n > 0 {
-							return tabs[i].label + "，" + strconv.Itoa(n) + " 项待确认"
+							label += "，" + strconv.Itoa(n) + " 项待确认"
 						}
+						if n := a.unreadCount(); n > 0 {
+							label += "，" + strconv.Itoa(n) + " 个会话未读"
+						}
+						return label
 					}
 					return tabs[i].label
 				}).AccessSelected(selected).
@@ -144,6 +161,12 @@ func (a *app) tabBar() {
 								ui.Text(func() string { return strconv.Itoa(a.pendingCount()) }).
 									Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Background))
 							})
+						})
+						// 未读点：无待确认角标时以小圆点提示有会话新回复。
+						ui.Show(func() bool {
+							return i == int(screenHome) && a.pendingCount() == 0 && a.unreadCount() > 0
+						}, func() {
+							ui.Box().Style(s.Size(8, 8), s.Radius(4), s.Background(s.Palette.Danger), s.Shrink(0))
 						})
 					})
 					ui.Text(tabs[i].label).Style(s.FontSize(12), s.FontWeight(s.Semibold))

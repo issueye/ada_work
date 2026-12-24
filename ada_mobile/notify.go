@@ -64,7 +64,7 @@ func (n *mygoMessageNotifier) Notify(msg turnNotice) {
 // notifyTurnCompleted 在成功轮次结束后发一次消息提示。turnID 是首选幂等键：
 // 手机自己发起的 Prompt 返回值与实时 turn/end 可能先后到达，两者同 ID 只提示一次。
 func (a *app) notifyTurnCompleted(st *chatState, turnID string) {
-	if a == nil || st == nil || a.notifier == nil {
+	if a == nil || st == nil {
 		return
 	}
 	turnID = strings.TrimSpace(turnID)
@@ -73,6 +73,11 @@ func (a *app) notifyTurnCompleted(st *chatState, turnID string) {
 			return
 		}
 		st.lastNotifiedTurn = turnID
+	}
+	// 不在看着该会话时标未读点（与系统通知相互独立，通知器未注入也标）。
+	a.markUnreadIfAway(st)
+	if a.notifier == nil {
+		return
 	}
 	bot := strings.TrimSpace(st.botName.Peek())
 	if bot == "" {

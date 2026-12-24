@@ -139,6 +139,9 @@ type chatMessage struct {
 	done   *ui.Signal[bool]
 	failed *ui.Signal[bool]
 	copied *ui.Signal[bool]
+	// queued 表示离线待发送的用户气泡；queuedID 对应 outbox 条目，可撤销。
+	queued   *ui.Signal[bool]
+	queuedID string
 
 	reasoning *ui.Signal[string]
 	// interrupted 表示断线/断开时这一轮还没结束，被收尾成已中断（区别于发送失败）。
@@ -156,6 +159,9 @@ type chatMessage struct {
 	planTitle *ui.Signal[string]
 	planSteps *ui.Signal[[]*planStep]
 	planOpen  *ui.Signal[bool]
+	// planAutoCollapsed 记录计划全部完成时已自动收起过一次；
+	// 用户手动展开后不被后续同状态更新反复收起，计划重新打开时重置。
+	planAutoCollapsed bool
 
 	// processOpen 是一轮结束后的「展开执行过程」开关；默认收起，只显示最终报告。
 	processOpen *ui.Signal[bool]
@@ -181,6 +187,7 @@ func newChatMessage(id int, mine bool, text string, done bool) *chatMessage {
 		done:        ui.NewSignal(done),
 		failed:      ui.NewSignal(false),
 		copied:      ui.NewSignal(false),
+		queued:      ui.NewSignal(false),
 		reasoning:   ui.NewSignal(""),
 		interrupted: ui.NewSignal(false),
 		blocks:      ui.NewSignalFunc[[]*chatBlock](nil, nil),
@@ -207,6 +214,16 @@ type chatState struct {
 	draft     *ui.Signal[string]
 	loading   *ui.Signal[bool]
 	err       *ui.Signal[string]
+	// stopping 是「停止」请求进行中态，防重复点击。
+	stopping *ui.Signal[bool]
+	// scroll 跟踪消息列表位置，驱动「回到底部」按钮显隐与滚动。
+	scroll *ui.ScrollState
+	// msgLimit 是分页渲染上限：只渲染最近 msgLimit 条消息。
+	msgLimit *ui.Signal[int]
+	// usageOpen 控制悬浮用量卡展开/收起为一行；metaExpanded 是横屏
+	// 摘要条手动展开为完整计划/用量卡的开关。
+	usageOpen    *ui.Signal[bool]
+	metaExpanded *ui.Signal[bool]
 	// notices 是会话级注记（如审批/提问超时取消），在聊天页顶部内联展示、
 	// 可手动关闭，不随过程折叠隐藏。
 	notices *ui.Signal[[]string]
@@ -229,15 +246,20 @@ type chatState struct {
 
 func newChatState(id, title string) *chatState {
 	return &chatState{
-		sessionID: id,
-		title:     ui.NewSignal(title),
-		botName:   ui.NewSignal(""),
-		messages:  ui.NewSignalFunc[[]*chatMessage](nil, nil),
-		streaming: ui.NewSignal(false),
-		draft:     ui.NewSignal(""),
-		loading:   ui.NewSignal(false),
-		err:       ui.NewSignal(""),
-		notices:   ui.NewSignalFunc[[]string](nil, nil),
+		sessionID:    id,
+		title:        ui.NewSignal(title),
+		botName:      ui.NewSignal(""),
+		messages:     ui.NewSignalFunc[[]*chatMessage](nil, nil),
+		streaming:    ui.NewSignal(false),
+		draft:        ui.NewSignal(""),
+		loading:      ui.NewSignal(false),
+		err:          ui.NewSignal(""),
+		stopping:     ui.NewSignal(false),
+		scroll:       ui.NewScrollState(),
+		msgLimit:     ui.NewSignal(messagePageSize),
+		usageOpen:    ui.NewSignal(true),
+		metaExpanded: ui.NewSignal(false),
+		notices:      ui.NewSignalFunc[[]string](nil, nil),
 	}
 }
 
@@ -593,6 +615,7 @@ func (st *chatState) applyUpdate(u control.Update) {
 			m.finishReasoning()
 		}
 		st.streaming.Set(false)
+		st.stopping.Set(false)
 	case control.UpdateAssistantDelta:
 		text := deltaText(u.Data)
 		if text == "" {
@@ -690,8 +713,24 @@ func (st *chatState) applyUpdate(u control.Update) {
 			first := !m.planShown.Peek()
 			m.planSteps.Set(steps)
 			m.planShown.Set(true)
-			if first {
-				m.planOpen.Set(true)
+			allDone := len(steps) > 0
+			for _, s := range steps {
+				if s.status.Peek() != "completed" {
+					allDone = false
+					break
+				}
+			}
+			switch {
+			case allDone && !m.planAutoCollapsed:
+				// 计划全部完成自动收起悬浮卡，只留一行标题与进度；
+				// 只自动收一次，用户手动展开后不再被同状态更新收起。
+				m.planAutoCollapsed = true
+				m.planOpen.Set(false)
+			case !allDone:
+				m.planAutoCollapsed = false
+				if first {
+					m.planOpen.Set(true)
+				}
 			}
 		}
 	}
@@ -727,6 +766,10 @@ func (a *app) applyLiveToChat(st *chatState, u control.Update, allowResync bool)
 				a.loadChatHistory(tr, st)
 			}
 		}
+	}
+	if u.Kind == session.TypeTurnEnd {
+		// 桌面端轮次结束可能正是离线队列在等的时机。
+		a.flushOutbox()
 	}
 }
 
@@ -1094,21 +1137,22 @@ func draftForSend(raw string) (string, bool) {
 
 func (a *app) send() {
 	st := a.currentChat.Peek()
-	// 与输入框发送按钮保持一致：未连接/重连中和生成中都不能通过快捷键把草稿发出去。
-	if st == nil || st.streaming.Peek() || a.status.Peek() != statusConnected {
+	// 生成中不能通过快捷键把草稿发出去；未连接/重连中则进离线队列，
+	// 连上后自动按序发送（发送前可撤销）。
+	if st == nil || st.streaming.Peek() {
 		return
 	}
 	text, ok := draftForSend(st.draft.Peek())
 	if !ok {
 		return
 	}
+	st.draft.Set("")
+	a.persistDraft(st) // 已发送/已入队的草稿从落盘表删除，重启后不复活
 	tr := a.currentTransport()
-	if tr == nil {
-		st.err.Set("尚未连接 ada，请先连接")
+	if a.status.Peek() != statusConnected || tr == nil {
+		a.enqueueOffline(st, text)
 		return
 	}
-	st.draft.Set("")
-	a.persistDraft(st) // 已发送的草稿从落盘表删除，重启后不复活
 	st.addUser(text)
 	a.runPrompt(st, tr, text)
 }
@@ -1123,8 +1167,9 @@ func (a *app) retry(st *chatState) {
 		return
 	}
 	tr := a.currentTransport()
-	if tr == nil {
-		st.err.Set("尚未连接 ada，请先连接")
+	if a.status.Peek() != statusConnected || tr == nil {
+		// 离线重试同样进队列，连上自动发。
+		a.enqueueOffline(st, text)
 		return
 	}
 	msgs := st.messages.Peek()
@@ -1136,6 +1181,7 @@ func (a *app) retry(st *chatState) {
 
 func (a *app) runPrompt(st *chatState, tr transport, text string) {
 	st.err.Set("")
+	st.stopping.Set(false)
 	st.streaming.Set(true)
 	st.lastAssistant = nil
 	st.promptInFlight = true
@@ -1151,6 +1197,7 @@ func (a *app) runPrompt(st *chatState, tr transport, text string) {
 				return
 			}
 			st.promptInFlight = false
+			st.stopping.Set(false)
 			if err != nil {
 				if isConnDropError(err) || a.currentTransport() != tr {
 					// 手机到中继/电脑的 TCP 断了，但电脑端 agent 仍在正常执行这一轮。
@@ -1168,6 +1215,8 @@ func (a *app) runPrompt(st *chatState, tr transport, text string) {
 							a.scheduleReconnect(1)
 						}
 					}
+					// 连接已断，队列等重连成功后再发，不能往死连接上送。
+					a.outboxSending = false
 					return
 				}
 				st.streaming.Set(false)
@@ -1181,6 +1230,7 @@ func (a *app) runPrompt(st *chatState, tr transport, text string) {
 				st.err.Set("发送失败: " + msg)
 				st.lastAssistant = nil
 				a.refreshSessions()
+				a.outboxPromptDone()
 				return
 			}
 			st.streaming.Set(false)
@@ -1205,6 +1255,7 @@ func (a *app) runPrompt(st *chatState, tr transport, text string) {
 			}
 			st.lastAssistant = nil
 			a.refreshSessions()
+			a.outboxPromptDone()
 		})
 	}()
 }
@@ -1241,20 +1292,28 @@ func isConnDropError(err error) bool {
 	return false
 }
 
+// cancelTurn 请求停止当前轮次；进行中防重复点击，按钮显示「停止中」。
 func (a *app) cancelTurn(st *chatState) {
-	if st == nil || !st.streaming.Peek() {
+	if st == nil || !st.streaming.Peek() || st.stopping.Peek() {
 		return
 	}
 	tr := a.currentTransport()
 	if tr == nil {
 		return
 	}
+	st.stopping.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if _, err := tr.Cancel(ctx, st.sessionID); err != nil {
-			a.postRun(func() { st.err.Set("停止失败: " + ada.ErrorText(err)) })
-		}
+		_, err := tr.Cancel(ctx, st.sessionID)
+		a.postRun(func() {
+			st.stopping.Set(false)
+			if err != nil {
+				st.err.Set("停止失败: " + ada.ErrorText(err))
+				return
+			}
+			a.toast("已请求停止")
+		})
 	}()
 }
 

@@ -136,7 +136,7 @@ func TestMobileUIReviewSecondPassTouchAndSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTextUI(t, tt, "保存并连接")
-	assertTouchTarget(t, tt, "显示令牌", "保存并连接", "断开连接", "深色外观", "局域网", "中继")
+	assertTouchTarget(t, tt, "显示令牌", "保存并连接", "断开连接", "外观 跟随系统", "外观 浅色", "外观 深色", "局域网", "中继")
 	lan, ok := accessInfo(tt, "局域网")
 	if !ok {
 		t.Fatal("缺少局域网选项")
@@ -150,23 +150,28 @@ func TestMobileUIReviewSecondPassTouchAndSwitch(t *testing.T) {
 		t.Fatalf("连接模式分段应等宽填满：局域网 %.1f，中继 %.1f", lan.Bounds.W, relay.Bounds.W)
 	}
 
-	sw, ok := tt.AccessByRole(ui.RoleSwitch, "深色外观")
-	if !ok || sw.Checked {
-		t.Fatalf("深色开关初始语义不符: %+v ok=%v", sw, ok)
+	// 外观三态：默认跟随系统（测试系统为浅色），点深色立即生效并落盘。
+	sw, ok := tt.AccessByRole(ui.RoleRadio, "外观 跟随系统")
+	if !ok || !sw.Checked || a.themeMode.Peek() != themeSystem {
+		t.Fatalf("外观默认应跟随系统: %+v ok=%v mode=%d", sw, ok, a.themeMode.Peek())
 	}
-	if err := tt.Click("深色外观"); err != nil {
+	if err := tt.Click("外观 深色"); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, tt, "深色开关打开", func() bool { return a.appearance.Dark.Peek() })
+	waitUntil(t, tt, "深色生效", func() bool {
+		return a.themeMode.Peek() == themeDark && a.appearance.Dark.Peek()
+	})
 	tt.Frame()
-	sw, _ = tt.AccessByRole(ui.RoleSwitch, "深色外观")
+	sw, _ = tt.AccessByRole(ui.RoleRadio, "外观 深色")
 	if !sw.Checked {
-		t.Fatalf("点击整行后深色开关应暴露 Checked: %+v", sw)
+		t.Fatalf("点选深色后应暴露 Checked: %+v", sw)
 	}
-	if err := tt.Click("深色外观"); err != nil {
+	if err := tt.Click("外观 浅色"); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, tt, "深色开关关闭", func() bool { return !a.appearance.Dark.Peek() })
+	waitUntil(t, tt, "浅色生效", func() bool {
+		return a.themeMode.Peek() == themeLight && !a.appearance.Dark.Peek()
+	})
 
 	if err := tt.Click("客户端与项目组"); err != nil {
 		t.Fatal(err)
@@ -486,10 +491,10 @@ func TestMobileFloatingPlanAndUsageAboveComposer(t *testing.T) {
 	}
 	settleUI(tt)
 	shotUI(t, tt, "mobile-chat-floating-meta.png")
-	a.appearance.Dark.Set(true)
+	a.setThemeMode(themeDark)
 	settleUI(tt)
 	shotUI(t, tt, "mobile-chat-floating-meta-dark.png")
-	a.appearance.Dark.Set(false)
+	a.setThemeMode(themeLight)
 	settleUI(tt)
 
 	if err := tt.Click("收起任务计划"); err != nil {
@@ -584,19 +589,21 @@ func TestMobileComposerFocusMultilineDraftAndOffline(t *testing.T) {
 		t.Fatalf("发送内容应保留代码缩进并统一换行: %q", sent)
 	}
 
-	// 模拟网络异常断开：草稿保留，快捷键与直接 send 都不能把草稿发出去。
+	// 模拟网络异常断开：发送进离线队列（不直发），连上后自动发送。
 	st.draft.Set("断线前写了一半的提示")
 	a.onTransportClosed(fake)
 	tt.Frame()
-	waitTextUI(t, tt, "未连接电脑，草稿已保留")
+	waitTextUI(t, tt, "未连接，发送将加入队列")
 	assertTouchTarget(t, tt, "去首页连接电脑", "消息输入", "发送")
 	focusField(t, tt, "消息输入")
 	tt.Key(ui.Cmd, ui.KeyEnter)
-	a.send()
+	a.send() // 草稿已入队清空，重复 send 不应再入队
 	tt.Frame()
-	if st.draft.Peek() != "断线前写了一半的提示" || promptCount() != 1 {
-		t.Fatalf("断线时草稿不得被清空或发出: draft=%q prompts=%d", st.draft.Peek(), promptCount())
+	if st.draft.Peek() != "" || promptCount() != 1 || a.queuedFor(st.sessionID) != 1 {
+		t.Fatalf("断线发送应只入队一条: draft=%q prompts=%d queued=%d",
+			st.draft.Peek(), promptCount(), a.queuedFor(st.sessionID))
 	}
+	waitTextUI(t, tt, "1 条待发送，连上后自动发送")
 	settleUI(tt)
 	shotUI(t, tt, "mobile-composer-offline-draft.png")
 
@@ -604,19 +611,22 @@ func TestMobileComposerFocusMultilineDraftAndOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, "返回首页连接", func() bool { return a.screen.Peek() == int(screenHome) })
-	if st.draft.Peek() != "断线前写了一半的提示" {
-		t.Fatalf("去首页连接过程中草稿丢失: %q", st.draft.Peek())
-	}
 	if err := tt.Click("连接"); err != nil {
 		t.Fatal(err)
 	}
 	waitTextUI(t, tt, "已连接")
-	if err := tt.Click("打开会话 输入框测试"); err != nil {
+	// 连上后离线队列自动发送，队列清空。
+	waitUntil(t, tt, "离线队列自动发送", func() bool {
+		return promptCount() == 2 && a.queuedFor(st.sessionID) == 0
+	})
+	// 队列轮次在首页完成，该会话标未读；打开后清除。
+	if err := tt.Click("打开会话 输入框测试，未读"); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, tt, "回到原会话且草稿仍在", func() bool {
-		return a.screen.Peek() == int(screenChat) && st.draft.Peek() == "断线前写了一半的提示"
+	waitUntil(t, tt, "回到原会话且未读清除", func() bool {
+		return a.screen.Peek() == int(screenChat) && !a.sessionUnread(st.sessionID)
 	})
+	st.draft.Set("生成中写下一稿")
 
 	// 生成中编辑下一条草稿时显示保留提示与实色停止按钮。
 	st.streaming.Set(true)

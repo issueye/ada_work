@@ -490,7 +490,7 @@ func TestMobilePendingCard(t *testing.T) {
 func TestMobileDarkThemeScreenshot(t *testing.T) {
 	fake := newFakeTransport(control.SessionInfo{ID: "s1", Title: "深色会话", UpdatedAt: time.Now()})
 	a := newTestApp(t, fake)
-	a.appearance.Dark.Set(true)
+	a.setThemeMode(themeDark)
 	tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
 	defer tt.Close()
 	tt.Frame()
