@@ -43,7 +43,7 @@
 
 ### 移动端 UI 整体评审与四项展示整改
 
-- 新增整体评审报告 `ada_mobile/docs/ui-review-2026-12-23-overall.md`：逐屏评审 26 张截图（首页各状态、聊天折起/展开/工具/停止/历史、权限、提问、能力、我的、抽屉与设置、深色）、7 维评分与 P1/P2/P3 改进清单。
+- 新增整体评审报告 `ada_mobile/docs/archive/ui-review-2026-12-23-overall.md`：逐屏评审 26 张截图（首页各状态、聊天折起/展开/工具/停止/历史、权限、提问、能力、我的、抽屉与设置、深色）、7 维评分与 P1/P2/P3 改进清单。
 - **权限按钮权重（安全）**：`view_chat.go` 的 `permButton` 只给「允许一次」主色填色；「拒绝一次」保留描边；「始终允许 / 始终拒绝」统一降为 Ghost 文字按钮，避免持久授权比拒绝更醒目。
 - **聊天页显示机器人归属**：`chatState` 新增 `botName` 信号，`App.botTitleFor` 按会话/回包解析机器人名；聊天页头在线/离线前显示「机器人名 · 在线/离线」（无名称时退回原样）。
 - **我的页表单顺序**：访问令牌说明移到输入框下方、「保存并连接」移到表单最后；中继模式长说明缩成一行，中继令牌说明同步精简。
@@ -61,14 +61,14 @@
 
 ### 移动端简洁风格整体优化
 
-- 评审续篇见 [`ada_mobile/docs/ui-review-2026-12-23.md`](ada_mobile/docs/ui-review-2026-12-23.md)「第二轮」。思路：主要靠字号、留白与细线分隔，减少卡片嵌套/色块/描边。
+- 评审续篇见 [`ada_mobile/docs/archive/ui-review-2026-12-23.md`](ada_mobile/docs/archive/ui-review-2026-12-23.md)「第二轮」。思路：主要靠字号、留白与细线分隔，减少卡片嵌套/色块/描边。
 - 页头品牌图标与菜单/设置改为裸图标或 44 幽灵按钮；底部导航去掉选中药丸背景，以紫色图标/文字表达选中；能力页复用统一页头。
 - 首页状态说明缩为一行；客户端/机器人去掉彩色图标块，会话行改为 56 高细线列表（标题/生成中/正在对话/时间/箭头），活动行只留淡紫底；数量改为浅灰「N 个会话」文字；聊天快捷指令与复制/重试改为透明底文字按钮；计划卡去描边；能力与抽屉项目组/客户端列表去掉逐张描边卡与彩色图标块。抽屉当前客户端用 `AccessSelected`（无绘制），修复 `Selected` 把内层行刷成实心紫的视觉问题。
 - 保留第一轮 44×44 触控目标与 RoleTab/AccessSelected 语义回归；`ada_mobile` 全量测试、`go vet` 通过，`docs/*.png` 截图已刷新。
 
 ### 移动端 UI 评审：触控目标、Tab 选中语义与按压反馈
 
-- 评审报告：[`ada_mobile/docs/ui-review-2026-12-23.md`](ada_mobile/docs/ui-review-2026-12-23.md)。用 `tt.AccessAll()` 核对 390×844 下 44×44 最小触控区与 Selected 语义，覆盖首页、富消息、权限/提问、能力、我的、客户端抽屉。
+- 评审报告：[`ada_mobile/docs/archive/ui-review-2026-12-23.md`](ada_mobile/docs/archive/ui-review-2026-12-23.md)。用 `tt.AccessAll()` 核对 390×844 下 44×44 最小触控区与 Selected 语义，覆盖首页、富消息、权限/提问、能力、我的、客户端抽屉。
 - 自绘按钮/行：`iconButton` 36→44；返回恢复 Medium(44)；新建对话 34→44；复制/重试、快捷指令、思考/计划/工具卡头、输入区、发送/停止、提问选项、抽屉关闭/切换/编辑全部到 ≥44；发送和停止仍为纯图标，停止 44 圆钮旋停。图标写入、复制、会话行、待处理卡、抽屉编辑补 `s.Pressed(SurfacePressed)` 触屏按下反馈。
 - 无障碍：底部三个 Tab 用 `RoleTab` + `AccessSelected`，按选中/未选中分支重建（原静态 builder 读 `active()` 会让选中停在首个 Tab）；当前客户端行 `Selected(active())`。机器人 badge 由裸数字改为「N 个会话」；抽屉关闭/编辑扩大到 44。UIArc 自带的 36–42 高紧凑控件属库级密度，保留并在报告列为后续。
 - 回归：新增 `ada_mobile/ui_review_test.go`（`TestMobileUIReviewTouchTargetsAndSelection`）覆盖 44 命中区与 Tab Selected 只跟当前页；`layout_test.go` 按 RoleTab 查询；`ada_mobile/docs` 截图已刷新；全量 `go test ./...`、`go vet ./...` 通过。
@@ -220,7 +220,7 @@
 
 ### 优化：computer_use、PTY 控制台与宠物 UI 评审整改
 
-- 新增评审报告 `docs/ui-review-2026-12-22-operations-pet.md`（实机无头截图 + AccessAll 语义/几何 + WCAG 对比度 + 源码走查；优化前 6.2 → 复评 7.6，含 14 张前/后截图）。本期整改三块界面共同的「可点击容器不可聚焦/无角色」「危险动作无确认」「长列表不跟尾」「小字临界」问题。
+- 新增评审报告 `docs/archive/ui-review-2026-12-22-operations-pet.md`（实机无头截图 + AccessAll 语义/几何 + WCAG 对比度 + 源码走查；优化前 6.2 → 复评 7.6，含 14 张前/后截图）。本期整改三块界面共同的「可点击容器不可聚焦/无角色」「危险动作无确认」「长列表不跟尾」「小字临界」问题。
 - `ada_t` TSX 新增容器无障碍属性：`Column`/`Row` 可写 `role`、`label`、`description`、`focusable`、`a-bind:selected`、`a-bind:expanded`（`templatec` 白名单 + `mygoui.applyA11y`/`parseA11yRole`）。`role="button"` + `label` + `focusable` 让读屏看到按钮语义、Tab 可聚焦且 Enter/Space 复用同一个 `a-on:click`；`selected` 走 `AccessSelected` 只暴露状态、不覆盖插件自绘配色。新增 `TestClickableContainerAccessibility`，文档同步 `ada_t/docs/tsx.md` / `cheatsheet.md`。
 - 宠物：选中机器人/形象的文字由 `accentText`（白字压 `accentBg` 浅 1.16:1 / 暗 1.56:1）改为 `fg`（10.93:1 / 8.92:1），选中机器人行补 `accent` 边框并把主窗机器人行高补到 32；主窗小宠气泡、6 个形象卡与机器人行、桌面气泡/形象 Popover 锚点与选项全部带 `role=button` + `focusable` + `label`（桌面收起态原先 0 个可聚焦控件；头像仍保留拖动热区不改按钮）；主窗机器人列表 max-height 80→132 不再裁半行，消息区补 `scroll-key + follow-end`，Markdown 12→13px、辅助文字 10→11px，默认问候改为不绑物种的「你好呀 / 我在桌面上陪你呀」。pet-buddy 0.3.1。
 - PTY 控制台：修复 `host.pty.open` 动态透传绕开 `terminalOpen` 的根因（`withTerminalDefaultCwd`：空 cwd 回落当前活动会话工作区），`ensureStarted` 在空列表时自动建首会话，本地目录可留空；输出 Scroll 加按会话分键的 `scroll-key + follow-end`；`outputHint()` 区分首次加载/清屏后已就绪/退出，不再永远「正在连接 PTY…」；关闭终端、重启加 `AlertDialog`（取消不动、确认才执行）；会话卡/SFTP 行加 role/focus/selected，SSH 按钮在展开时变「取消 SSH」；会话名 13px、路径 12px。pty-console 0.1.1。新增 `TestPTYConsoleAutoOpensWorkspaceSession` 与确认框取消/确认回归。
@@ -533,7 +533,7 @@
 
 - 桌面：从 `plugins.builtinIDs` 移除 `task-helper`，内置托盘/列表不再装载「任务进度」；删除宿主的 `task.go`、`host.task.get` 服务暴露与机器人右键菜单「查看 task 列表」，并清理插件分类/图标映射。内置 UI 插件由 11 个减为 10 个，`TestBuiltinPluginsActuallyLoad` 增加退役断言，不再保留针对该插件的宿主测试。
 - 共享运行时与发布：删除 `ada_go/plugins/tool/task-helper/`（`plugin.json`、`plugin.ts`、`ui/TaskCard.aui`）及 `examples/task-ts/` 示例；从 `scripts/package.ps1` 的 agent/workspace 发布 allowlist 移除，TS 自动发现因此不再复制或编译该插件。CLI 的家目录环境覆盖只保留 `schedule-helper`，移除 `HomeTasksEnv`/`ADA_RPC_TASKS_FILE` 覆盖；Ada Chat supervisor 也不再为机器人进程注入 `ADA_RPC_TASKS_FILE`。
-- 测试与文档：移除 task-helper 的 Ada Chat 内置插件测试、ada_go CLI 的 task 装配/运行测试（33、34），更新环境覆盖测试与桌面内置数量；删除 `ada_go/docs/tool-task-helper.md`，同步 AGENTS 索引、打包/里程碑/ADR/计划文档与 Ada Chat README、bot-home、team、single-service 说明。`docs/ui-audit/IMPLEMENTATION.md` 等历史评审记录保留原始引用。
+- 测试与文档：移除 task-helper 的 Ada Chat 内置插件测试、ada_go CLI 的 task 装配/运行测试（33、34），更新环境覆盖测试与桌面内置数量；删除 `ada_go/docs/tool-task-helper.md`，同步 AGENTS 索引、打包/里程碑/ADR/计划文档与 Ada Chat README、bot-home、team、single-service 说明。`docs/archive/ui-audit/IMPLEMENTATION.md` 等历史评审记录保留原始引用。
 - 兼容边界：旧机器人数据中的 `data/tasks.json` 仍由 `App.BotTasksFile`、一次性迁移与 `.adabot` 导入导出路径识别，避免升级时丢文件；不再有 task-helper 运行时读取/写入/展示，也不再有内置任务卡。原生会话计划（`plan`/todo）与项目组任务板不受影响。
 
 ### 优化：设置窗口贴左导航与「立即生效 / 单项编辑」双模式

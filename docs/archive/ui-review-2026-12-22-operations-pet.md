@@ -263,15 +263,15 @@ go test ./internal/plugins -count=1                  # 含 host.pty 透传 / 终
 
 | 优化前 | 优化后 |
 | --- | --- |
-| ![computer_use 操作界面（前）](ui-review-2026-12-22/images/before-computer-use.png) | ![computer_use 操作界面（后）](ui-review-2026-12-22/images/after-computer-use.png) |
-| ![PTY 控制台（前）](ui-review-2026-12-22/images/before-pty-console.png) | ![PTY 控制台（后）](ui-review-2026-12-22/images/after-pty-console.png) |
-| ![主窗小宠（前）](ui-review-2026-12-22/images/before-pet-buddy.png) | ![主窗小宠（后）](ui-review-2026-12-22/images/after-pet-buddy.png) |
-| ![桌面宠物展开（前）](ui-review-2026-12-22/images/before-pet-desktop-expanded.png) | ![桌面宠物展开（后）](ui-review-2026-12-22/images/after-pet-desktop-expanded.png) |
+| ![computer_use 操作界面（前）](../ui-review-2026-12-22/images/before-computer-use.png) | ![computer_use 操作界面（后）](../ui-review-2026-12-22/images/after-computer-use.png) |
+| ![PTY 控制台（前）](../ui-review-2026-12-22/images/before-pty-console.png) | ![PTY 控制台（后）](../ui-review-2026-12-22/images/after-pty-console.png) |
+| ![主窗小宠（前）](../ui-review-2026-12-22/images/before-pet-buddy.png) | ![主窗小宠（后）](../ui-review-2026-12-22/images/after-pet-buddy.png) |
+| ![桌面宠物展开（前）](../ui-review-2026-12-22/images/before-pet-desktop-expanded.png) | ![桌面宠物展开（后）](../ui-review-2026-12-22/images/after-pet-desktop-expanded.png) |
 
-另见：[桌面宠物收起态（前）](ui-review-2026-12-22/images/before-pet-desktop-collapsed.png) /
-[（后）](ui-review-2026-12-22/images/after-pet-desktop-collapsed.png)、[PTY 多会话（后）](ui-review-2026-12-22/images/after-pty-console-sessions.png)、
-[PTY 输出（后）](ui-review-2026-12-22/images/after-pty-console-output.png)、[宠物 Markdown（后）](ui-review-2026-12-22/images/after-pet-desktop-markdown.png)、
-[主窗小宠收起态（后）](ui-review-2026-12-22/images/after-pet-buddy-collapsed.png)。
+另见：[桌面宠物收起态（前）](../ui-review-2026-12-22/images/before-pet-desktop-collapsed.png) /
+[（后）](../ui-review-2026-12-22/images/after-pet-desktop-collapsed.png)、[PTY 多会话（后）](../ui-review-2026-12-22/images/after-pty-console-sessions.png)、
+[PTY 输出（后）](../ui-review-2026-12-22/images/after-pty-console-output.png)、[宠物 Markdown（后）](../ui-review-2026-12-22/images/after-pet-desktop-markdown.png)、
+[主窗小宠收起态（后）](../ui-review-2026-12-22/images/after-pet-buddy-collapsed.png)。
 
 > 一句话：三块界面的风格已经统一；这一轮把**能看、能点、能确认、能续尾**这四件事补上后，
 > 它们更像可交付的操作台，而不是演示原型。剩下的主要是信息设计（把人话放到第一层）与

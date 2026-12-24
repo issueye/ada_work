@@ -15,6 +15,26 @@
 | [demo](demo) | `demo/mygo-sample` | 用 MyGo 写的安卓示例「小样」：原生 UI 记账 demo，可打 APK/AAB，见 [demo/README.md](demo/README.md) |
 | `dist/` | — | 发布打包产物，不入库 |
 
+## 架构与现状
+
+数据流：用户在 `ada_chat`（桌面）或 `ada_mobile`（手机）发消息 → 自研 RPC
+（ADR 0026，手机不在局域网时经 `ada-relay` 房间配对透传）→ `ada_go` agent
+进程按 preset 装配插件（llm/tools/session/policy）→ 工具执行
+（fs/shell/子代理/项目组）→ 事件流回客户端渲染思考/工具/计划/用量。
+`ada_jsrt` 是 TS 插件执行层，`ada_t` 把 TSX 编译为 mygo 原生控件，
+`ada_plugin` 是三方共用的 UI 插件契约。
+
+完成度：稳定基线 `0.3.0`，移动端 `0.4.x`；M1–M4 完成，M4.5/M5 部分完成，
+剩余 OS 级沙箱强制与真实桌面窗口（ADR 0001，复议 2027-01-15）。
+已知边界：网络模块不经 seam/caps（ADR 0011/0012 主动放弃）、sandbox 只判定
+不强制、子代理 P0 只读不可嵌套。
+
+风险：体量大且单人维护，文档与代码同步压力大；mygo 版本分裂
+（ada_chat v0.10.0 / ada_mobile beta.14）；本地 `replace` 依赖使模块未独立发布；
+无 GitHub Release 与签名分发。
+
+文档入口见 [docs/README.md](docs/README.md)（文档地图与归档规则）。
+
 ## 验证
 
 ```powershell

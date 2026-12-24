@@ -10,7 +10,7 @@
 - 现在独立窗口把有界面板 `AlignSelf(mui.Start)`：上限仍是 1000 DIP，但在 1060 宽下从 `x=0` 开始，原生导航直接贴窗口左缘，标题「设置」与搜索框采用 Onevra 自带的内边距（搜索框实测 `X≤24`，旧居中约 35）；右侧超过面板宽度的留白延续内容 Surface，同色不显边界。1192 宽的内嵌旧页仍按原设计居中并延续左侧叠层，不回归。
 - 两个窗口共享同一个 `App` 状态与偏好。独立窗口在设置项层面实时提交，但每次只基于**当前** `App.Prefs` 更新本次明确改变的字段，因此不会用旧表单快照覆盖主窗同时写入的主题、供应商、插件停用列表、机器人模板或引导标记。
 
-![独立设置窗口：贴左原生导航、只读摘要与修改入口](images/settings-window-standalone.png)
+![独立设置窗口：贴左原生导航、只读摘要与修改入口](ui-settings-window/images/settings-window-standalone.png)
 
 ## 不再全局保存：两种设置方式
 
@@ -31,7 +31,7 @@
 - 立即生效项会按需重载技能自检/leader 监听循环；不会触碰正在单项编辑中的未提交文本。「恢复默认外观」现在点击就以跟随系统 + 赤陶 + Onevra 生效并落盘，仍保留 Enter 发送等非外观偏好。
 - 固定单色皮肤下，主窗不显示无效的「明暗切换」，设置窗深浅色只显示只读模式说明，不写隐藏 Theme。Onevra 预览卡始终按当前/草稿 Accent 与真实系统或草稿明暗取色。
 
-![立即生效：外观页没有全局保存按钮](images/settings-window-appearance.png)
+![立即生效：外观页没有全局保存按钮](ui-settings-window/images/settings-window-appearance.png)
 
 ### 2. 点「修改」后出现「保存 / 取消」
 
@@ -52,9 +52,9 @@
 - **标题栏与关闭**：独立窗标题栏只有「关闭设置」，不再出现「保存并关闭 / 放弃更改」，原生 X/Esc/应用退出也不再有全局脏确认。显式保存与立即生效已各自处理落盘；应用退出仍由 `OnBeforeQuit → quitStarted`、`OnQuitCanceled → quitCanceled` 维护宿主状态。
 - **并发合并**：显式保存与立即生效提交都从调用当下的当前共享偏好派生，只补丁本次明确改变的字段，不再整份覆盖；`mergeSettingsPrefs` 仍负责外部外观同步与旧内嵌路径。主窗外部改主题会通知设置窗重绘并同步未编辑的 Theme；设置窗随后明确点另一个外观选项时立即生效并成为最新值。
 
-![单项编辑：显示名称输入与保存/取消](images/settings-window-edit-name.png)
+![单项编辑：显示名称输入与保存/取消](ui-settings-window/images/settings-window-edit-name.png)
 
-![单项编辑：环境命令列表展开，其它项保持只读](images/settings-window-edit-env.png)
+![单项编辑：环境命令列表展开，其它项保持只读](ui-settings-window/images/settings-window-edit-env.png)
 
 ## 插件、异步与向导
 

@@ -82,10 +82,10 @@ go test ./internal/ui -count=1
   Markdown 合并成一句；统一 diff 结果走 diff 布局。原 `TestToolRow*` /
   `TestToolCardScrollsInternally` / `TestTurnDoneCollapsesDetails` 均通过。
 - 截图：
-  - [edit_file diff](ui-review-2026-12-22/images/tool-card-edit-diff.png)
-  - [write_file BOM](ui-review-2026-12-22/images/tool-card-write-bom.png)
-  - [多行代码结果](ui-review-2026-12-22/images/tool-card-result-code.png)
-  - [统一 diff 结果](ui-review-2026-12-22/images/tool-card-result-diff.png)
+  - [edit_file diff](../ui-review-2026-12-22/images/tool-card-edit-diff.png)
+  - [write_file BOM](../ui-review-2026-12-22/images/tool-card-write-bom.png)
+  - [多行代码结果](../ui-review-2026-12-22/images/tool-card-result-code.png)
+  - [统一 diff 结果](../ui-review-2026-12-22/images/tool-card-result-diff.png)
 
 ## 4. 后续可做（未在本轮）
 

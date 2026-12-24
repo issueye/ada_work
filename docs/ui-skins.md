@@ -138,15 +138,15 @@ Bowel palette 到 A哒/Onevra 角色的主要映射：
 
 | 皮肤目录（设置页） | 荧光屏（固定暗色 / 等宽 / 直角） |
 | --- | --- |
-| ![皮肤目录](images/settings-skin-catalog.png) | ![荧光屏](images/skin-phosphor-workspace.png) |
+| ![皮肤目录](ui-skins/images/settings-skin-catalog.png) | ![荧光屏](ui-skins/images/skin-phosphor-workspace.png) |
 
 | 樱（浅色 / 圆润 / 玫红） | 蓝图（浅色 / 直角 / 金黄强调） |
 | --- | --- |
-| ![樱](images/skin-sakura-workspace.png) | ![蓝图](images/skin-blueprint-workspace.png) |
+| ![樱](ui-skins/images/skin-sakura-workspace.png) | ![蓝图](ui-skins/images/skin-blueprint-workspace.png) |
 
 | 黑曜（固定暗色） | 默认 Onevra 仍保留 |
 | --- | --- |
-| ![黑曜](images/skin-obsidian-workspace.png) | 原有浅/暗工作区测试与强调色测试全部保持通过 |
+| ![黑曜](ui-skins/images/skin-obsidian-workspace.png) | 原有浅/暗工作区测试与强调色测试全部保持通过 |
 
 ## 5. 后续可扩大范围
 
