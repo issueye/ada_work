@@ -42,6 +42,7 @@ type config struct {
 	HealthListen string        `json:"healthListen,omitempty"`
 	TTSListen    string        `json:"ttsListen,omitempty"`
 	TTS          tts.APIConfig `json:"tts,omitempty"`
+	configPath   string        // 内部记录配置文件路径，供 TTS 管理接口持久化改动
 }
 
 func main() {
@@ -127,6 +128,7 @@ func parseOptions(args []string) (config, error) {
 	cfg.TLSKey = strings.TrimSpace(*tlsKey)
 	cfg.HealthListen = strings.TrimSpace(*healthListen)
 	cfg.TTSListen = strings.TrimSpace(*ttsListen)
+	cfg.configPath = configPath
 	return cfg, nil
 }
 
@@ -247,7 +249,7 @@ func serve(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 	var relaySrv atomic.Pointer[hostrelay.Server]
 	var ttsAPI *tts.APIServer
 	if cfg.TTSListen != "" {
-		api, apiErr := tts.NewAPIServer(cfg.TTS, log.New(stderr, "TTS: ", log.LstdFlags).Printf)
+		api, apiErr := tts.NewAPIServer(cfg.TTS, log.New(stderr, "TTS: ", log.LstdFlags).Printf, cfg.configPath)
 		if apiErr != nil {
 			_ = ln.Close()
 			fmt.Fprintf(stderr, "ada-relay: %v\n", apiErr)
@@ -496,7 +498,8 @@ func printUsage(w io.Writer) {
   -tls-key 文件        TLS 私钥（PEM）；证书须覆盖客户端连接使用的主机名
   -health-listen 地址  可选本机 HTTP 监听：GET /healthz、/readyz（公开），/api/rooms（回环+令牌）
   -tts-listen 地址     可选对外 HTTP 监听，聚合提供 TTS 接口（需令牌）：
-                       POST /v1/audio/speech、GET /v1/voices、GET /healthz
+                       POST /v1/audio/speech、GET /v1/voices、GET /healthz、
+                       GET/POST /v1/tts/config（管理页配置各引擎凭据，改动写回 -config 文件）
   -config 文件         JSON 配置；相对证书路径按配置文件目录解析
   -version             打印版本后退出
 

@@ -122,24 +122,26 @@ type cacheClearResponse struct {
 
 // APIServer 持有运行时状态，所有字段并发安全。
 type APIServer struct {
-	cfg      APIConfig
-	sem      chan struct{}
-	cacheDir string
-	cacheTTL time.Duration
-	cacheMax int64
-	mu       sync.Mutex // 保护缓存清理、统计与 lastError
-	active   int
-	lastErr  string
-	requests atomic.Int64
-	ok       atomic.Int64
-	failed   atomic.Int64
-	hits     atomic.Int64
-	degrade  atomic.Int64
-	logf     func(format string, args ...any)
+	cfg        atomic.Pointer[APIConfig] // 配置可经管理接口热更新，读取一律取快照
+	configFile string                    // 可选：管理接口保存配置时写回的 JSON 配置文件路径
+	sem        chan struct{}
+	cacheDir   string
+	cacheTTL   time.Duration
+	cacheMax   int64
+	mu         sync.Mutex // 保护缓存清理、统计与 lastError
+	active     int
+	lastErr    string
+	requests   atomic.Int64
+	ok         atomic.Int64
+	failed     atomic.Int64
+	hits       atomic.Int64
+	degrade    atomic.Int64
+	logf       func(format string, args ...any)
 }
 
 // NewAPIServer 校验并初始化 TTS HTTP 子系统；调用方负责鉴权。
-func NewAPIServer(cfg APIConfig, logf func(format string, args ...any)) (*APIServer, error) {
+// configFile 可选，传入后管理接口 /v1/tts/config 会把改动持久化到该 JSON 配置文件。
+func NewAPIServer(cfg APIConfig, logf func(format string, args ...any), configFile ...string) (*APIServer, error) {
 	if cfg.DefaultProvider == "" {
 		cfg.DefaultProvider = DefaultTTSProvider
 	}
@@ -184,15 +186,22 @@ func NewAPIServer(cfg APIConfig, logf func(format string, args ...any)) (*APISer
 		logf = log.Printf
 	}
 	s := &APIServer{
-		cfg:      cfg,
 		sem:      make(chan struct{}, cfg.MaxConcurrent),
 		cacheDir: cacheDir,
 		cacheTTL: time.Duration(cfg.CacheTTLHours) * time.Hour,
 		cacheMax: cfg.CacheMaxBytes,
 		logf:     logf,
 	}
+	if len(configFile) > 0 {
+		s.configFile = strings.TrimSpace(configFile[0])
+	}
+	s.cfg.Store(&cfg)
 	s.sweepCache()
 	return s, nil
+}
+
+func (s *APIServer) config() *APIConfig {
+	return s.cfg.Load()
 }
 
 // Handler 返回已挂载 TTS 路由的 http.Handler（鉴权由中继统一中间件完成）。
@@ -202,38 +211,45 @@ func (s *APIServer) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/audio/speech", s.handleSpeech)
 	mux.HandleFunc("POST /v1/audio/synthesize", s.handleSpeech)
 	mux.HandleFunc("GET /v1/tts/overview", s.handleOverview)
+	mux.HandleFunc("GET /v1/tts/config", s.handleGetConfig)
+	mux.HandleFunc("POST /v1/tts/config", s.handleUpdateConfig)
 	mux.HandleFunc("POST /v1/tts/cache/clear", s.handleClearCache)
 	return mux
 }
 
 func (s *APIServer) configuredEngines() []string {
 	var names []string
-	for k := range s.cfg.Providers {
-		names = append(names, k)
+	for k, v := range s.config().Providers {
+		c := v
+		c.Provider = k
+		if ValidateConfig(c) == nil {
+			names = append(names, k)
+		}
 	}
 	sort.Strings(names)
 	return names
 }
 
 func (s *APIServer) handleOverview(w http.ResponseWriter, r *http.Request) {
+	snap := s.config()
 	h := s.Health()
 	s.mu.Lock()
 	lastErr := s.lastErr
 	s.mu.Unlock()
-	voices := make(map[string]string, len(s.cfg.Providers))
-	for k, v := range s.cfg.Providers {
+	voices := make(map[string]string, len(snap.Providers))
+	for k, v := range snap.Providers {
 		voices[k] = v.Voice
 	}
 	writeJSON(w, http.StatusOK, APIOverview{
 		APIHealth:    h,
-		Fallbacks:    append([]string(nil), s.cfg.Fallbacks...),
+		Fallbacks:    append([]string(nil), snap.Fallbacks...),
 		EngineVoices: voices,
 		Limits: APILimits{
-			MaxConcurrent:  s.cfg.MaxConcurrent,
-			MaxTextRunes:   s.cfg.MaxTextRunes,
-			RequestTimeout: s.cfg.RequestTimeout,
-			CacheTTLHours:  s.cfg.CacheTTLHours,
-			CacheMaxBytes:  s.cfg.CacheMaxBytes,
+			MaxConcurrent:  snap.MaxConcurrent,
+			MaxTextRunes:   snap.MaxTextRunes,
+			RequestTimeout: snap.RequestTimeout,
+			CacheTTLHours:  snap.CacheTTLHours,
+			CacheMaxBytes:  snap.CacheMaxBytes,
 		},
 		CacheDir: s.cacheDir,
 		Stats: APIStats{
@@ -284,7 +300,7 @@ func (s *APIServer) Health() APIHealth {
 	s.mu.Unlock()
 	return APIHealth{
 		Version:        APIVersion,
-		DefaultEngine:  s.cfg.DefaultProvider,
+		DefaultEngine:  s.config().DefaultProvider,
 		Configured:     names,
 		CacheEntries:   entries,
 		CacheBytes:     bytes,
@@ -294,7 +310,7 @@ func (s *APIServer) Health() APIHealth {
 
 func (s *APIServer) handleVoices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, voicesResponse{
-		DefaultEngine: s.cfg.DefaultProvider,
+		DefaultEngine: s.config().DefaultProvider,
 		Configured:    s.configuredEngines(),
 		Providers:     Providers(),
 	})
@@ -332,7 +348,8 @@ func (s *APIServer) handleSpeech(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "invalid_request", "请求不是合法 JSON: "+err.Error())
 		return
 	}
-	cfg, ext, contentType, err := s.resolveConfig(req)
+	snap := s.config()
+	cfg, ext, contentType, err := s.resolveConfig(req, snap)
 	if err != nil {
 		fail(http.StatusBadRequest, "invalid_request", err.Error())
 		return
@@ -344,9 +361,9 @@ func (s *APIServer) handleSpeech(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "invalid_request", "input 不能为空（或清洗后无可读内容）")
 		return
 	}
-	if n := len([]rune(text)); n > s.cfg.MaxTextRunes {
+	if n := len([]rune(text)); n > snap.MaxTextRunes {
 		fail(http.StatusBadRequest, "invalid_request",
-			fmt.Sprintf("文本过长（%d 字，上限 %d 字）", n, s.cfg.MaxTextRunes))
+			fmt.Sprintf("文本过长（%d 字，上限 %d 字）", n, snap.MaxTextRunes))
 		return
 	}
 	if err := ValidateConfig(cfg); err != nil {
@@ -354,7 +371,7 @@ func (s *APIServer) handleSpeech(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(s.cfg.RequestTimeout)*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(snap.RequestTimeout)*time.Second)
 	defer cancel()
 	select {
 	case s.sem <- struct{}{}:
@@ -401,11 +418,11 @@ func (s *APIServer) handleSpeech(w http.ResponseWriter, r *http.Request) {
 	defer os.RemoveAll(tmpDir)
 
 	attempts := []Config{cfg}
-	for _, fb := range s.cfg.Fallbacks {
+	for _, fb := range snap.Fallbacks {
 		if fb == cfg.Provider {
 			continue
 		}
-		fc := s.cfg.Providers[fb]
+		fc := snap.Providers[fb]
 		fc.Provider = fb
 		fc = NormalizeConfig(fc)
 		if ValidateConfig(fc) == nil {
@@ -475,16 +492,19 @@ func (s *APIServer) handleSpeech(w http.ResponseWriter, r *http.Request) {
 }
 
 // resolveConfig 合并服务端托管配置与请求覆盖项，并返回音频扩展名与 MIME。
-func (s *APIServer) resolveConfig(req SpeechRequest) (Config, string, string, error) {
+func (s *APIServer) resolveConfig(req SpeechRequest, snap *APIConfig) (Config, string, string, error) {
+	if snap == nil {
+		snap = s.config()
+	}
 	provider := strings.ToLower(strings.TrimSpace(req.Model))
 	switch provider {
 	case "", "tts-1", "tts-1-hd", "gpt-4o-mini-tts":
-		provider = s.cfg.DefaultProvider
+		provider = snap.DefaultProvider
 	case ProviderAda, ProviderEdge, ProviderDeepSeek, ProviderStepFun, ProviderTencent, ProviderOpenAI:
 	default:
 		return Config{}, "", "", fmt.Errorf("不支持的 model/引擎: %s（可选 edge/deepseek/stepfun/tencent/openai）", provider)
 	}
-	cfg := s.cfg.Providers[provider]
+	cfg := snap.Providers[provider]
 	cfg.Provider = provider
 	if req.Voice != "" {
 		cfg.Voice = strings.TrimSpace(req.Voice)
