@@ -77,4 +77,33 @@ Isolate/Intercept/Extend/Entry/ServiceConfig 保留 experimental，
    增删行 diff 与更新命令。kernel 本体不入快照（experimental 面可演进，
    冻结面只有 contract）。guard.ps1 §8.5 同步跑该测试（无 pwsh 时以
    Go 版为准）。
-4. 一致性测试套件（`contract/conformance`）+ 错误码语义表
+4. ✅ 一致性测试套件（`contract/conformance`）+ 错误码语义表：
+   `Run(t, factory)` 只经 contract 接口断言 v1 冻结语义 21 例
+   （依赖门控/拓扑/pending 点名/版本门控/可见性/单写者/effect 逆序/
+   级联/兄弟隔离/提供者下线/失败回滚与复活/disposer 失败上报/事件
+   优先级/waterfall 改写短路与超时 fail-closed/监听器取消/principal/
+   重载不重复/配置/Stop 封口）；`RunExperimental` 4 例（闲置回收/
+   诊断计数，不构成兼容承诺）。kernel 侧适配在
+   `platform/kernel/conformance_test.go`；原 `kernel_*_test.go` 保留
+   回归细节与 Inspect/experimental 形状，冻结语义以套件为准，
+   principal 两例已迁入套件去重。错误码语义表在
+   `contract/errors_test.go`：13 码逐项钉死码值与 Fail/Wrap/IsCode。
+
+四批到此完成：插件只对 contract 编程，导出面有快照门禁，
+语义有一致性套件，内核内部可独立演进。
+
+## 6. 后续演进规则
+
+- **新增能力**：走可选接口（调用方类型断言探测），不往已冻结接口
+  加方法；新错误码只许新增。加完更新 API 快照（diff 进评审）并给
+  conformance 加用例。
+- **破坏性变更**（删/改签名、改语义、改错误码字符串）：升
+  `contract.APIVersion` 并保留旧版适配；快照更新命令
+  `go test ./platform/guard/ -run TestContractAPISnapshot -update`，
+  更新前先确认 diff 里每一行都是有意的。
+- **experimental 转正条件**：有真实生产接线（如懒激活进宿主）、
+  形状经至少一个真实消费者验证、conformance 用例从
+  `RunExperimental` 迁入 `Run`、快照随之更新。四条齐了才进 v1
+  （或下一大版本），不提前冻结未验证的形状。
+- **语义变更流程**：先改本文与 conformance 用例，再改实现；
+  实现与套件不一致时以套件为准（套件即冻结语义的可执行版本）。

@@ -84,7 +84,19 @@ func contractAPILines(t *testing.T, dir string) []string {
 	t.Helper()
 	fset := token.NewFileSet()
 	var lines []string
-	for _, file := range goFiles(t, dir) {
+	// 只扫 contract 包本目录:conformance 等子包不是冻结面。
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go") {
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	sort.Strings(files)
+	for _, file := range files {
 		f, err := parser.ParseFile(fset, file, nil, 0)
 		if err != nil {
 			t.Fatalf("解析 %s 失败: %v", file, err)
