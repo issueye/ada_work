@@ -123,15 +123,18 @@ export async function main(_ctx: unknown, argv: string[]): Promise<number> {
 }
 ```
 
-与插件规范一致的部分：ESM only、只允许相对导入与 `node:*`、禁止 `eval`、`ctx` 通用面可用。
+与插件规范一致的部分：ESM only、相对导入与 `node:*`、第三方依赖构建期打包
+（`package.json` 声明 + bundle 进产物，运行时无 `node_modules`，`.node` 拒绝）、
+禁止 `eval`、`ctx` 通用面可用。
 刻意不同的部分：提供 `console`、没有 `ada:*`（文件走 `node:fs`）、Resident 循环 +
 `process.exit` 可用、默认权限按「跑自己的代码」给。全部边界见
 [`docs/mmnode-design.md`](docs/mmnode-design.md)。
 
 ## 示例
 
-`examples/mmnode/` 下有同一份 TS 规范的两个形态(`hello.ts` 程序模式、`worker.ts` 服务模式),
-直接用 `go run ./cmd/mmnode` 跑,不需要 Node;CI 用 `mmnode check` 守住它们(见仓库根 `libs.yml`)。
+`examples/mmnode/` 下有同一份 TS 规范的形态(`hello.ts` 程序模式、`worker.ts` 服务模式、
+`deps/` 构建期依赖打包),直接用 `go run ./cmd/mmnode` 跑,不需要 Node;
+CI 用 `mmnode check` 守住它们(见仓库根 `libs.yml`)。
 
 ## 线程模型与硬边界
 

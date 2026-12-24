@@ -32,7 +32,7 @@
 
 | kind | 是什么 | 能否运行期新增 |
 |---|---|---|
-| `ts` | `plugin.ts` 源码，装配时由内置 esbuild 现场编译（无 Node） | **能**：写进工作区目录 + 改 preset + **重启机器人进程** |
+| `ts` | `plugin.ts` 源码，装配时由内置 esbuild 现场编译（无 Node）；或预编译 `artifact`（第三方依赖走这条，见 §4.0.4） | **能**：写进工作区目录 + 改 preset + **重启机器人进程** |
 | `go` | 编译进宿主的实现，经 `platform/host/builtins` 注册 | **不能**：必须改 Go 代码、注册 builtins、重新编译宿主 |
 | `ui` | 只有界面、没有 agent 后端；由桌面宿主 `ada_chat` 装载 | **能**：装进桌面安装根 + 重启桌面进程（agent preset 不能引用） |
 
@@ -223,6 +223,8 @@ export function apply(ctx, config) {
   `mode` 缺省 `mandatory`（worker 正忙时排队/超时失败，绝不跳过），只有提示词增强类改写才用
   `mode: "best-effort"` 允许忙时 `next(input)`。策略/门禁类监听器必须保持 mandatory。
   需要确定顺序的请求改写类插件应显式给 priority，例如 `context-inject` 200、后台结果 150、记忆 120、技能 100。
+- 第三方依赖：纯 JS/TS 包可以走构建期打包（§4.0.4）；运行时没有 `node_modules`，
+  未声明的裸说明符与 `.node` 一律拒绝。
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec/open：`open(program, args, options)` 走 shell seam 返回交互式 `ShellSession`，带 `write/read/stderr/kill/close/wait`）、`ada:env`（expand：展开 `${VAR}`/`$VAR`，用于可信配置占位符；拒绝 `ADA_LLM_API_KEY`/`ADA_SECRET_*` 等密钥类变量）、
   `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history）、
   `ada:store`、`ada:prompt`（section(title, body, order, key?)：注册一条系统提示 section，key 省略时由宿主生成 `<plugin>/<title>`；hasSystemSection 判断；insertSystemSection 插在首条 system 之后（稳定内容）；appendSystemSection 追加到请求末尾、同名段原位替换（易变内容））、
@@ -320,6 +322,38 @@ export function apply(ctx, config) {
   任一 slot 的运行时损坏都会触发整个插件重载（同 §4.0.1 的自动重载）。
   `bridge.TSStats().Busy` 是全部 slot 的合计。
 - 验证：`bridge.TestPool*`（并行耗时、各槽位独立全局、waterfall 并行进入不同槽位、工具集/waterfall 不一致装配失败）。
+
+### 4.0.4 第三方依赖（构建期打包）
+
+纯 JS/TS 的第三方包可以进插件，但**只走构建期打包**，运行时不解析 `node_modules`：
+
+```json
+// 插件目录的 package.json：声明面（安装由你自己的包管理器在构建前完成）
+{ "dependencies": { "tiny-greet": "^1.0.0" } }
+```
+
+```ts
+// plugin.ts：按包名 import，子路径与 @scope/pkg 同理
+import { greet } from "tiny-greet"
+export function apply(ctx, config) { /* … */ }
+```
+
+```powershell
+# 构建成自包含 artifact（清单写 "artifact": "app.artifact.json"），再按 §5 接入
+go run ../ada_jsrt/cmd/mmnode build plugin.ts --root <插件目录> -o <插件目录>/app.artifact.json
+```
+
+规则（实现与细节见 `ada_jsrt/docs/mmnode-design.md` §4.6.2）：
+
+- 包必须在 `package.json` 的 `dependencies` 里声明且已安装到 `node_modules`；
+  未声明、未装、实际版本与声明不符（`^`/`~`/`>=` 等最小子集，`||`/`file:` 请改精确版本），构建直接拒绝。
+- 每个裸说明符被 esbuild bundle 进产物，`Artifact.Deps` 锁定实际版本与内容 digest，
+  产物 digest 覆盖清单；删掉 `node_modules` 产物仍可运行，内容被换掉校验会拒绝。
+- `.node` 原生模块一律拒绝（直接或传递引用都算）；相对路径直达 `node_modules`、
+  URL/`file:` 说明符同样拒绝；依赖里不能引用 `ada:*`/`mmnode:*`。
+- **源码入口直装（`entry`）不解析裸说明符**：用了第三方依赖的插件必须以
+  `artifact` 形态交付；没有依赖的插件两种形态都行。
+- 示例：`ada_jsrt/examples/mmnode/deps/`。
 
 ### 4.1 注入上下文（以及怎么让用户看见）
 
@@ -431,7 +465,8 @@ go run ../ada_t/cmd/adat plugin verify <插件目录>/ui      # 校验 UI 产物
 - 强制逻辑不许走事件：拒绝只能是装饰器 / guard；
 - secret 不进 config、日志、事件、工具结果，按名走 `ada:secrets`；
 - 不在 kernel / host 加业务特判，产品差异写进 preset；
-- 禁止 `eval`、npm 包、`node_modules`、`.node`、`require`；
+- 禁止 `eval`、运行时 `node_modules` 解析、`.node`、`require`；第三方纯 JS 依赖只能
+  在 `package.json` 声明后构建期打包进 artifact（§4.0.4）；
 - 注释与文案用中文，标识符用英文；注释写「为什么」，不写「做了什么」。
 
 ## 8. 常见错误

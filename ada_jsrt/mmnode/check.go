@@ -46,12 +46,14 @@ type rule struct {
 
 // specRules 是「插件规范里能静态判定」的那几条。
 //
-// 为什么不查裸说明符与 `ada:*`:它们在依赖图解析阶段就会失败,并且带迁移提示
-// (见 loader.go 的 specifierHint)—— 那是**已经覆盖**的部分,重复报只会让输出更吵。
+// 为什么不查裸说明符与 `ada:*`:裸说明符由构建期打包的声明门控把关
+// (未声明/版本不符/.node 在 bundleDeps 报错),`ada:*` 在依赖图解析阶段
+// 失败并带迁移提示(见 loader.go 的 specifierHint)——都是**已经覆盖**的
+// 部分,重复报只会让输出更吵。
 var specRules = []rule{
 	{
 		kind: "cjs", needle: "require(",
-		message: "mmnode 只支持 ESM:不允许 require();请改成 import(第三方包本来也不可用)",
+		message: "mmnode 只支持 ESM:不允许 require();请改成 import(第三方依赖在 package.json 声明后构建期打包)",
 	},
 	{
 		kind: "cjs", needle: "module.exports",
@@ -80,7 +82,12 @@ func Check(opts Options) (CheckResult, error) {
 	if err != nil {
 		return CheckResult{}, err
 	}
-	sources, err := collectSources(root, files, opts)
+	got, err := collectSources(root, files, opts)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	sources := got.sources
+	precompiled, deps, err := bundleDeps(root, got.bare, opts)
 	if err != nil {
 		return CheckResult{}, err
 	}
@@ -99,7 +106,7 @@ func Check(opts Options) (CheckResult, error) {
 	for k, v := range sources {
 		copied[k] = v
 	}
-	art, err := compileWith(opts, files.rel, copied)
+	art, err := compileWith(opts, files.rel, copied, precompiled, deps)
 	if err != nil {
 		return res, err
 	}

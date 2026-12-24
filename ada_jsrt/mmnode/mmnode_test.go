@@ -163,7 +163,8 @@ func TestImportsMultiFile(t *testing.T) {
 	}
 }
 
-// TestBareSpecifierRejected 守住规范体检:node_modules 不是能力,要明确报错。
+// TestBareSpecifierRejected 守住声明门控:未在 package.json 声明的裸说明符
+// 不能用,要明确报错并指出修法(声明 + 安装,构建期打包)。
 func TestBareSpecifierRejected(t *testing.T) {
 	root := writeTree(t, map[string]string{
 		"script.ts": "import { x } from \"lodash\";\nexport function main() { return x }\n",
@@ -173,8 +174,8 @@ func TestBareSpecifierRejected(t *testing.T) {
 		t.Fatal("裸说明符应当被拒绝")
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "node_modules") || !strings.Contains(msg, "lodash") {
-		t.Fatalf("错误信息应说明没有 node_modules: %v", err)
+	if !strings.Contains(msg, "package.json") || !strings.Contains(msg, "lodash") {
+		t.Fatalf("错误信息应指出未声明的依赖与声明位置: %v", err)
 	}
 }
 

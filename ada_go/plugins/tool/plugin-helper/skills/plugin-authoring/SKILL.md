@@ -169,7 +169,7 @@ go run ./cmd/adat plugin verify <插件目录>/ui
 - 强制逻辑不许走事件:拒绝只能是装饰器 / guard(事件顺序不可靠、可 panic、不可审计);
 - secret 不进 config、日志、事件、工具结果,按名从 `ada:secrets` 取;
 - 不在 kernel / host 加业务特判,产品差异写进 preset;
-- 禁止 `eval`、npm 包、`node_modules`、`.node`、`require`;
+- 禁止 `eval`、运行时 `node_modules` 解析、`.node`、`require`;第三方纯 JS 依赖在 `package.json` 声明后构建期打包进 artifact;
 - 注释与文案用中文,标识符用英文;注释写「为什么」,不写「做了什么」。
 
 ## 七、写完自检(缺一不算完成)

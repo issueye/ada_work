@@ -6,6 +6,9 @@
 > 网络下沉(`ada_jsrt/nodehost`)、stdin(§4.4)、`--watch`(ADR 0029,§4.3.1);
 > **P3 已全部实现**:`--list-tools/--list-services`、示例、CI job、`ada_chat` 进程管理器接 worker。
 > **P0–P3 全部完成**;设计里的「仍待定」项见 §9(其中 `--watch` 已由 ADR 0029 关闭)。
+> **构建期依赖打包已落地**:`package.json` 的 `dependencies` 声明的纯 JS/TS 第三方
+> 依赖在构建期用 esbuild bundle 进 `Artifact` 并锁定版本与内容 digest(§4.6.2);
+> 运行时仍无 `node_modules`、无裸导入解析,`.node` 一律拒绝。
 > 范围：`ada_jsrt`（`compile` + `jsrt` + 新增 `mmnode`、`ipc`）+ `cmd/mmnode`
 > 目标：在不引入 Node、不引入新依赖的前提下，用现有 `moejs + esbuild` 做出一个
 > 「只跑 TS 脚本」的迷你运行时，脚本形状与 [TS 插件规范](../../ada_go/docs/plugin-authoring.md) §4 对齐，
@@ -62,8 +65,9 @@
 
 **三个必须提前说清的取舍**：
 
-1. **mmnode 不是 Node**：ESM only、只允许相对导入、无 npm/`node_modules`、无 CommonJS、
-   无 `worker_threads`/`vm`/`inspector`。与现有 TS 插件规范一致，不是能力缺口。
+1. **mmnode 不是 Node**：ESM only、无 CommonJS、无 `worker_threads`/`vm`/`inspector`；
+   相对导入与 `node:*` 之外,第三方依赖只能走构建期打包(§4.6.2)——声明在
+   `package.json`、bundle 进产物,运行时没有 `node_modules` 可解析。与 TS 插件规范一致。
 2. **默认生命周期与 Node 不同**：v1 用「`main()` 结算即退出」+ `process.exit` + 信号，
    **不做**「事件循环空了自己退出」（`eventloop.Start` 在 idle 时永远等任务，见 §3 G5）。
 3. **默认权限按「跑自己的代码」给**（像 `go run`）：FS 可写、网络直连、child 关闭。
@@ -85,18 +89,19 @@
 |---|---|---|
 | G1 | 同一份 TS 规范两处可跑 | 只依赖 `ctx` 通用面 + `node:*` + `node:fs` 的 `plugin.ts`，`mmnode run` 与 `ada agent` 都能跑通 |
 | G2 | 程序语义完整 | `argv`、`cwd`、`env`、`exit code`、stdout/stderr、顶层 await、`process.exit(n)` 都有确定行为 |
-| G3 | 无 Node 依赖 | `CGO_ENABLED=0` 单二进制；不装 Node、不读 `node_modules` |
+| G3 | 无 Node 依赖 | `CGO_ENABLED=0` 单二进制；不装 Node；`node_modules` 只在构建期读(§4.6.2),运行时不读 |
 | G4 | 失败可见 | TS 语法错误带 `file:line:col`；运行时异常带**映射回 .ts 源码**的堆栈 |
 | G5 | 权限可收紧 | 默认宽松，但 `--read-only` / `--deny-net` / `--allow-run` 能把能力收回来，JS 侧绕不过 |
-| G6 | 规范可体检 | `mmnode check` 在跑之前报出裸说明符、`require`、`eval`、`ada:*`（应改 `node:*`） |
+| G6 | 规范可体检 | `mmnode check` 在跑之前报出未声明依赖、`.node`、`require`、`eval`、`ada:*`（应改 `node:*`） |
 | G7 | 可被父进程驱动 | `mmnode serve` 暴露 handler、能回调父侧能力；父侧取消/超时/关闭有确定语义 |
 | G8 | 产物可复用 | `mmnode build` 的 JSON 能被 `compile.ParseArtifact` 读入，直接当插件 `artifact` |
 
 ### 1.3 非目标（明确不做，不是「以后再说」）
 
-- **不做完整 Node**：CommonJS、`require`、`node_modules`、原生 addon、`worker_threads`、
-  `cluster`、`vm`、`inspector`、WASI；
-- **不做包管理器**：没有 `npm i`、没有 lockfile、没有 `package.json` 解析；
+- **不做完整 Node**：CommonJS、`require`(用户源码)、运行时 `node_modules` 解析、原生
+  addon(`.node`)、`worker_threads`、`cluster`、`vm`、`inspector`、WASI；
+- **不做包管理器**：没有 `npm i`、没有 lockfile 生成;`package.json` 只读 `dependencies`
+  声明面(§4.6.2),安装仍由作者自己的包管理器在构建前完成;
 - **不做 REPL / 调试器**：没有 `--inspect`，调试靠 `console` + IPC 日志；
 - **不做 agent**：没有 kernel/preset/fiber/seam/policy；`ada:*` 一律不可用（`check` 给 `node:*` 迁移提示）；
 - **不做新宿主协议**：对外仍然只有 RPC。mmnode IPC 是**父子进程通道**，不替代 RPC，
@@ -265,7 +270,8 @@ P1 之后的拆分计划（**下一步就要做，不是待办清单**）：`ser
 | `node:*` | `fs`、`fs/promises`、`buffer`、`path`、`os`、`events`、`util`、`assert`、`url`、`querystring`、`string_decoder`、`process`、`timers`、`timers/promises`、`stream`、`stream/promises`、`stream/web`、`readline`、`readline/promises`、`perf_hooks`、`crypto`、`zlib`、`child_process`（需 `--allow-run`）、`http`、`https`、`dns`、`dns/promises`、`net`、`tls` | 同一份 `nodemods` |
 | mmnode 专有 | `mmnode:ipc`（仅 `serve`/嵌入模式注册） | §4.11 |
 | 产物内部 | `__mmnode_globals.ts`（生成文件，不是模块名） | 合成入口 import 它，脚本不该直接引 |
-| **禁止** | 裸说明符（`lodash`）、`ada:*`、`node:worker_threads`/`vm`/`inspector`/`cluster`、`file:`/`http:` 说明符 | 报错文案要说明「没有 node_modules」「`ada:fs` 请改用 `node:fs`」 |
+| 第三方依赖 | 裸说明符（`lodash`、`pkg/sub`、`@scope/pkg`） | 仅限 `package.json` 的 `dependencies` 声明过的包,构建期打包(§4.6.2);未声明/版本不符/`.node` 一律拒绝并给出修法 |
+| **禁止** | `ada:*`、`node:worker_threads`/`vm`/`inspector`/`cluster`、`file:`/`http:`/`data:` 说明符、相对路径直达 `node_modules` | 报错文案要说明替代写法（「`ada:fs` 请改用 `node:fs`」、依赖按包名 import 并声明） |
 
 **文件 API 的迁移提示**（决策 3：只给 `node:fs`）：`check` 对 `ada:fs` / `ada:shell` /
 `ada:store` / `ada:secrets` 给出对照表：
@@ -282,7 +288,7 @@ P1 之后的拆分计划（**下一步就要做，不是待办清单**）：`ser
 | 规范条款 | mmnode 行为 |
 |---|---|
 | ESM only | 同（`FormatESModule`；`require`/`module.exports` 在 `check` 报错） |
-| 只允许相对导入 / 禁止 npm、`node_modules`、`.node` | 同；`check` 编译前先报 |
+| 第三方依赖构建期打包 / 禁止运行时 `node_modules`、`.node` | 同（§4.6.2）；`check` 编译前先报未声明与 `.node` |
 | 禁止 `eval` / `new Function` | `DisableDynamicCode: true`，运行时 `EvalError`；`check` 静态告警 |
 | `apply(ctx, config)` 可重入、无模块级状态 | 兼容模式支持；一次性进程里可重入无意义，`check` 只给「模块级可变状态」告警 |
 | `ctx.*` 通用面 | 全支持（§4.7） |
@@ -446,15 +452,17 @@ res := api.Build(api.BuildOptions{
 （Link、堆栈映射、digest 都建立在这个形状上）；metafile 只用来解析路径，产物不用它的
 bundle 输出。
 
-- 裸说明符（`lodash`）在 metafile 阶段就 `Could not resolve`：改写成
-  「mmnode 没有 node_modules，只支持相对导入与 node:*」；
+- 裸说明符（`lodash`）被图期插件捕获并标 external,不在图期解析,交给构建期
+  依赖打包(§4.6.2)的声明门控;裸内置名（`path`、`fs/promises` 等）是宿主模块,
+  同样 external 但不进清单;`file:`/`http:`/`data:` 说明符直接拒绝;
 - `ada:*` 同样在这一步报错，并给 §4.2 的迁移提示；
 - 图外的文件（`../outside.ts`）默认拒绝，`--allow-outside` 放开；
 - `tsconfig.json` 存在时读出透传 `TsconfigRaw`（装饰器、`useDefineForClassFields`）；
 - 默认 `SourceMap: true`，堆栈经 `mapStack` 映射回 `.ts`；
 - 缓存（P2，✅ 已落地 2026-12-09）：`.mmnode/cache/<sha256(options+sources)>.artifact.json`，
   命中直接 `compile.ParseArtifact`（自带 digest 校验）；不缓存字节码（moejs 硬约束）。
-  key = 缓存版本 + entry + SourceMap + TsconfigRaw + ForPlugin + 每个源文件的 (路径, sha256)；
+  key = 缓存版本 + entry + SourceMap + TsconfigRaw + ForPlugin + 每个源文件的 (路径, sha256)
+  + 依赖锁定清单(§4.6.2;缓存版本已升到 2);有依赖时仍先 bundle 才能算 key,缓存省的是逐文件编译;
   原子写（temp → rename）；损坏/截断只当未命中（缓存不能变成故障源）。默认关闭，`--cache` 显式打开。
 
 **合成入口**（`loader.go` 生成，`run` 与 `build` 共用同一份）：
@@ -482,9 +490,9 @@ export * from "./<用户入口>";
 
 | 项 | 值 |
 |---|---|
-| 产物 | `compile.Artifact` JSON（`Entry`/`Files`/`SourceMap?`/`Digest`），可被 `compile.ParseArtifact` 读入 |
+| 产物 | `compile.Artifact` JSON（`Entry`/`Files`/`SourceMap?`/`Deps?`/`Digest`），可被 `compile.ParseArtifact` 读入 |
 | `Entry` | `__mmnode_entry.ts`（合成入口） |
-| `Files` | 用户文件 + `__mmnode_globals.ts` + `__mmnode_entry.ts` |
+| `Files` | 用户文件 + `__mmnode_globals.ts` + `__mmnode_entry.ts` + 依赖 bundle（`__mmnode_deps__/<说明符>-<hash>.js`） |
 | `--for-plugin` | 合成入口只 `import globals` + `export *`（不 import user 命名空间）；产物放进插件目录，清单写 `"artifact": "app.artifact.json"` |
 | 清单草稿 | ✅ 已做（决策 4）：`WriteManifestDraft` 只写 `id/name/version/kind/artifact`；已有清单时只补/更新，不覆盖作者的 `inject`/`caps`/`ui`/`entry` |
 | 限制 | 用了 `mmnode:ipc` 或 `ada:*` 的脚本不能走插件产物（编译期就报）；`process.argv` 在插件里为空（宿主没注入 `__adaProcess`），`console` 仍可用（走 `__adaLog` → 插件日志） |
@@ -501,7 +509,24 @@ export * from "./<用户入口>";
 | 注释 | 去掉行内 `//` 后再匹配;多行块注释与字符串里的 `//` 仍可能误判(静态体检接受的精度) |
 | 迁移表 | `ada:*` 在依赖图阶段就失败,`specifierHint` 给逐项对照(`ada:fs`→`node:fs`、`ada:shell`→`node:child_process execFile`、`ada:store`→`ctx.store`/`node:fs`、`ada:secrets`→`process.env`、`ada:plan`/`ada:llm`→「属于 agent」) |
 | 退出码 | 有任一规范问题 → 1(与编译失败同档);CLI 一次把结论与文件名都打出来 |
-| 不查什么 | 裸说明符、`node:worker_threads` 等「链接期才暴露」的问题:它们在依赖图或 Link 阶段已有明确报错,重复报只会更吵 |
+| 不查什么 | `node:worker_threads` 等「链接期才暴露」的问题:它们在 Link 阶段已有明确报错,重复报只会更吵。裸说明符由声明门控在打包阶段把关(未声明/版本不符/`.node` 直接让 check 失败) |
+
+#### 4.6.2 构建期依赖打包(已落地)
+
+第三方纯 JS/TS 依赖走「构建期打包、运行时查表」,不打开运行时裸导入:
+
+| 环节 | 约定 |
+|---|---|
+| 声明 | 说明符所属包必须在 Root 的 `package.json` 的 `dependencies` 里声明;未声明、没 `package.json`、声明未装,一律拒绝并指出修法。相对路径直达 `node_modules` 同样拒绝(绕过门控的后门) |
+| 版本 | 读 `node_modules/<pkg>/package.json` 的实际版本,与声明比对(精确/`^`/`~`/`>=` 等复合条件、部分版本与 `x` 区间;`^0.2` 上界是 `<0.3`;判定不了的写法如 `\|\|`、`file:`、`workspace:` 一律不满足,请改精确版本)。不符拒绝,不静默用装错的包 |
+| 打包 | 每个裸说明符(含子路径、`@scope/pkg`)用 esbuild 单独 bundle 成 ESM(`__mmnode_deps__/<说明符>-<hash>.js`,hash 防 `a/b` 与 `a_b` 撞名);传递依赖一并打入,不要求单独声明。`node:*` 与裸内置名 external(运行时 linker 解析);`exports` 走 `node` 条件;`process.env.NODE_ENV` 定义为 `"production"` |
+| 拒绝 | `.node` 原生模块(直接、传递、相对引用都算)、依赖里引用 `ada:*`/`mmnode:*`(宿主注入面不是库依赖)、URL/`file:`/`data:` 说明符。资产文件(`.wasm`/`.txt` 等非 JS)没有 loader,bundle 阶段报错 |
+| 锁定 | `Artifact.Deps` 逐条记录 `{name, version(实际安装), specifier, file, digest(bundle 内容 sha256)}`;产物 `Digest` 覆盖文件与清单,改任一处 `Verify` 都拒绝。清单不进 `plugin.json`——它与 bundle 同属一份产物、被同一 digest 覆盖,`plugin.json` 是跨模块契约,不为执行层细节扩字段 |
+| 运行时 | `Artifact.Resolve` 对裸说明符只做清单精确匹配查表(子路径也要单独声明过的说明符才算);动态 `import("pkg")` 同样走这张表。没有清单的旧产物 digest 公式不变、JSON 不出现 `deps` 字段,存量 artifact 不失效 |
+| 缓存/watch | 缓存 key 含锁定清单(同版本内容被换掉也会重打);`--watch` 盯 `package.json` 但不盯整棵 `node_modules`(装完依赖改一次源码或 `package.json` 触发重跑) |
+
+示例:`examples/mmnode/deps/`(声明 + vendored 小包 + `apply` 插件形态);
+用例:`mmnode.TestDeps*`、`compile.TestArtifactDeps*`/`TestArtifactNoDepsDigestCompat`。
 
 ### 4.7 能力矩阵（Host 的本地实现）
 
@@ -834,11 +859,11 @@ mmnode IPC **仍然是两套语义**（RPC 是 agent 会话协议，mmnode IPC �
 | 命令 | `mmnode build script.ts -o app.artifact.json [--manifest-out plugin.json] [--for-plugin]` |
 | 产物 | `compile.Artifact` JSON（同 `Artifact.JSON()`），`ParseArtifact` 可校验 |
 | 入口 | `__mmnode_entry.ts`（合成入口）；`--for-plugin` 时只 `import globals` + `export *`，导出面与源码一致 |
-| 文件 | 用户文件 + `__mmnode_globals.ts` + 合成入口 |
+| 文件 | 用户文件 + `__mmnode_globals.ts` + 合成入口 + 依赖 bundle 与 `Deps` 锁定清单（§4.6.2） |
 | 插件侧可用 | `ctx` 通用面、`console`（→ `__adaLog` → 插件日志）、`node:*`（受插件自身权限） |
 | 插件侧不可用 | `mmnode:ipc`（模块不注册）、`ada:*`、`process.argv` 注入（空数组） |
 | `plugin.json` | **顺带生成草稿**（决策 4）：`{id, name, version, kind:"ts", artifact:"app.artifact.json"}`；已有清单时只补/更新 `artifact`，不覆盖作者字段 |
-| 校验 | `mmnode check --for-plugin`：发现 `mmnode:ipc`/`ada:*` 直接失败 |
+| 校验 | `mmnode check`：发现 `mmnode:ipc`/`ada:*`、未声明依赖、`.node` 直接失败（`build` 恒为插件形态，`Options.ForPlugin`） |
 
 **清单草稿的边界**（避免 mmnode 长成第二个 `ada_go`）：
 
@@ -879,6 +904,7 @@ mmnode IPC **仍然是两套语义**（RPC 是 agent 会话协议，mmnode IPC �
 | D17 | **重启归桌面宿主的进程管理器** | provider 内重启 / mmnode 自我重启 | 决策 6：`ada_chat/internal/bot/keeper.go` 已有退避 + 窗口预算 + 成员广播，第二套重启会抢拉起；mmnode 只区分「崩溃退出」与「主动 shutdown」 |
 | D18 | **`jsonrpc2` 合并进 `ada_jsrt/ipc`** | 两份并存 / 别名包 / 新 module | 决策 7，ADR 0025：三套编解码必然漂移，而行上限/容错是安全边界；别名包会让人误以为仍有两份 |
 | D19 | `build` **顺带生成清单草稿**，但只写 id/name/version/kind/artifact | 不生成 / 生成完整清单 | 决策 4；`inject`/`caps`/`ui`/`digest` 只能作者或 install 决定，猜错会变成 `pending` 或越权 |
+| D20 | 第三方依赖**构建期打包 + 声明门控 + digest 锁定**（§4.6.2） | ① 运行时解析 `node_modules` ② 整包 bundle 用户源码 ③ 不打开 npm 生态 | ① 把文件系统与版本漂移带进执行层,产物不自包含;② 丢掉一文件一模块的 Link/堆栈/digest(D3);③ 插件底座的生态面打不开。构建期打包让产物自包含且可校验,`.node` 仍拒绝(任意原生代码绕过权限与隔离) |
 
 ---
 
@@ -911,6 +937,7 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 | 层 | 用例 |
 |---|---|
 | 装载 | 单文件 / 多文件 / 省略扩展名 / `/index.ts` / 图外文件拒绝 / 裸说明符与 `ada:*` 的报错文案 |
+| 依赖打包 | ✅ ESM/CJS/scoped/子路径依赖构建后脱离 `node_modules` 可运行(`TestDepsBundledPluginArtifactRuns`)/ 未声明·未装·版本不符·相对直达 `node_modules`·URL 拒绝(`TestDepsDeclarationGate`)/ `.node` 直接·传递·相对拒绝(`TestDepsNativeRejected`)/ 裸内置名不要求声明(`TestBareBuiltinStillWorks`)/ 缓存 key 跟随 bundle(`TestDepsCacheKeyFollowsBundle`)/ 清单 digest 与旧产物兼容(`compile.TestArtifactDeps*`、`TestArtifactNoDepsDigestCompat`) |
 | 编译 | 枚举与装饰器(`TsconfigRaw`)/ 语法错误带行列 / sourcemap 映射 / ✅ 缓存命中、损坏回退与 key 随源码变化(`mmnode.TestCache*`) |
 | 程序语义 | `argv`（含 `--`）/ `cwd` / `env` 读写 / `process.exit(0/3)` / `main` 返回数字 / 无导出 / `apply` 兼容模式 / `--keep-alive` |
 | 产物 | `build` 的 Artifact 能被 `ParseArtifact` 读入；`--for-plugin` 的导出面与源码一致（无程序专用名）；顺带生成的 `plugin.json` 不覆盖作者的 `id`/`version`/`inject`，且不含 `inject`/`caps`/`ui`/`digest` |
@@ -952,6 +979,9 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 11. **moejs 是 alpha**：API 可能变；mmnode 的依赖面保持在 `jsrt.Options/Host/Runtime` 与 `compile` 两层，不直接碰 `moejs`。
 12. **脚本错误没有 `code`**（P1）：`handle` 抛出的错误一律是 `-32603` + 文本；JS 错误对象上的 `code` 还没跨边界。
 13. **`serve` 的 stdout 被独占**：`console.*`、`ctx.log`、运行时诊断全部进 stderr；脚本自己 `process.stdout.write` 会污染帧（v1 不做隔离）。
+14. **依赖打包的边界**（§4.6.2）：只打包纯 JS/TS（`.node` 与资产文件拒绝）；版本判定是最小子集
+    （`||`/`file:`/`workspace:` 请改精确版本）；`--watch` 不盯 `node_modules` 整棵树；
+    依赖 bundle 没有 sourcemap，堆栈停在 bundle 文件行列。
 
 ---
 
@@ -1014,7 +1044,7 @@ mmnode serve <script.ts> [options]           以 IPC 常驻（stdio 帧）
   --ipc-timeout 30s          单请求默认预算
   --ipc-max-inflight 8       子侧并发上限
 
-mmnode check <script.ts|dir> [--for-plugin]  编译 + 规范体检（裸导入/require/eval/ada:*/ipc）
+mmnode check <script.ts|dir>  编译 + 规范体检（未声明依赖/.node/require/eval/ada:*/ipc）
 mmnode build <script.ts> -o app.artifact.json [--for-plugin] [--manifest-out plugin.json]
   --id <plugin-id>           清单草稿的 id（默认取产物目录名）
   --version <semver>         清单草稿的 version（默认 0.0.1）

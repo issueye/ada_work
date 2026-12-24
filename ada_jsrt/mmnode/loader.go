@@ -1,8 +1,8 @@
 // 本文件是「磁盘 → Artifact」的装载步:入口定位、依赖图、源码收集、合成入口。
 //
 // 为什么依赖图用 esbuild 的 metafile 而不是正则扫 import:注释、模板串、动态
-// import() 都会让正则误判;metafile 是解析器的权威结果,而且裸说明符在它那里
-// 天然报 "Could not resolve",正好就是规范体检要的那条错。
+// import() 都会让正则误判;metafile 是解析器的权威结果。裸说明符在图期被捕获
+// 交给构建期打包(deps.go),ada:* 仍报 "Could not resolve" 并给迁移提示。
 package mmnode
 
 import (
@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
 )
@@ -84,32 +85,44 @@ func virtualEntryPath(rel, mount string) string {
 	return strings.TrimSuffix(mount, "/") + "/" + rel
 }
 
+// collected 是一次装载的全部输入:用户源码 + 裸说明符(待构建期打包)。
+type collected struct {
+	sources map[string]string
+	bare    []string
+}
+
 // collectSources 用 esbuild 解析依赖图,再逐文件读源码。
 //
 // 只收**依赖图里出现过的**文件:目录里无关文件的语法错误不该让脚本跑不起来,
 // 而入口真正 import 到的文件出错必须在编译期报出来。
-func collectSources(root string, files entryFiles, opts Options) (map[string]string, error) {
-	graph, err := resolveGraph(root, files.abs, opts)
+func collectSources(root string, files entryFiles, opts Options) (collected, error) {
+	graph, bare, err := resolveGraph(root, files.abs, opts)
 	if err != nil {
-		return nil, err
+		return collected{}, err
 	}
 	sources := make(map[string]string, len(graph)+2)
 	for _, rel := range graph {
+		// 相对路径直达 node_modules 是绕过声明门控的后门:依赖只能按包名
+		// import、在 package.json 声明后构建期打包;vendored 源码请放在
+		// node_modules 之外按普通源码管理。
+		if rel == "node_modules" || strings.HasPrefix(rel, "node_modules/") || strings.Contains(rel, "/node_modules/") {
+			return collected{}, fmt.Errorf("mmnode: %s 在 node_modules 里,不能用相对路径直接 import;请按包名 import 并在 package.json 的 dependencies 里声明(构建期打包)", rel)
+		}
 		// 生成文件名被用户占用时直接失败:静默覆盖会让人以为 import 到了自己的文件。
 		if rel == globalsFile || rel == entryFile {
-			return nil, fmt.Errorf("mmnode: 源码里有保留文件名 %s(生成文件专用),请改名", rel)
+			return collected{}, fmt.Errorf("mmnode: 源码里有保留文件名 %s(生成文件专用),请改名", rel)
 		}
 		abs := filepath.Join(root, filepath.FromSlash(rel))
 		data, err := os.ReadFile(abs)
 		if err != nil {
-			return nil, fmt.Errorf("mmnode: 读取 %s 失败: %w", rel, err)
+			return collected{}, fmt.Errorf("mmnode: 读取 %s 失败: %w", rel, err)
 		}
 		sources[rel] = string(data)
 	}
 	if _, ok := sources[files.rel]; !ok {
-		return nil, fmt.Errorf("mmnode: 依赖图里没有入口 %s", files.rel)
+		return collected{}, fmt.Errorf("mmnode: 依赖图里没有入口 %s", files.rel)
 	}
-	return sources, nil
+	return collected{sources: sources, bare: bare}, nil
 }
 
 // resolveGraph 返回入口可达的源文件(相对 Root、`/` 分隔、按名排序)。
@@ -117,8 +130,43 @@ func collectSources(root string, files entryFiles, opts Options) (map[string]str
 // 做法:用 esbuild 打一次 in-memory bundle 拿 metafile。它解析的路径规则与我们
 // 需要的完全一致(相对导入、省略扩展名、/index),而 External 里的 node:* 与
 // mmnode:* 会原样留在 imports 里供规范体检使用。
-func resolveGraph(root, entryAbs string, opts Options) ([]string, error) {
+func resolveGraph(root, entryAbs string, opts Options) ([]string, []string, error) {
+	// esbuild 的 OnResolve 回调可能并发调用,bareSet 必须加锁。
+	var bareMu sync.Mutex
+	bareSet := map[string]bool{}
+	capture := api.Plugin{
+		Name: "mmnode-capture-bare",
+		Setup: func(build api.PluginBuild) {
+			// 裸说明符(第三方依赖)不在图期解析:记下来交给构建期打包,
+			// 并标 external 让 esbuild 不去 node_modules 里翻文件。
+			// ada:* 不捕获——它必须继续报 Could not resolve 并给迁移提示。
+			// 裸内置名(path/fs/promises 等)是宿主模块,同样 external 但不记录。
+			build.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				spec := args.Path
+				if strings.HasPrefix(spec, "node:") || strings.HasPrefix(spec, "mmnode:") || strings.HasPrefix(spec, "ada:") {
+					return api.OnResolveResult{}, nil
+				}
+				if isBareBuiltin(spec) {
+					return api.OnResolveResult{Path: spec, External: true}, nil
+				}
+				if strings.Contains(spec, "://") || strings.HasPrefix(spec, "file:") || strings.HasPrefix(spec, "data:") {
+					return api.OnResolveResult{}, fmt.Errorf("说明符 %q 被拒绝:mmnode 不从 URL/文件协议加载模块;第三方依赖请在 package.json 声明后构建期打包", spec)
+				}
+				if strings.HasSuffix(strings.ToLower(spec), ".node") {
+					return api.OnResolveResult{}, fmt.Errorf("原生模块 %q 被拒绝:.node 绕过权限与隔离,mmnode 只打包纯 JS/TS 依赖", spec)
+				}
+				bareMu.Lock()
+				bareSet[spec] = true
+				bareMu.Unlock()
+				return api.OnResolveResult{Path: spec, External: true}, nil
+			})
+			build.OnResolve(api.OnResolveOptions{Filter: `\.node$`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				return api.OnResolveResult{}, fmt.Errorf("原生模块 %q 被拒绝:.node 绕过权限与隔离,mmnode 只打包纯 JS/TS 依赖", args.Path)
+			})
+		},
+	}
 	res := api.Build(api.BuildOptions{
+		Plugins:       []api.Plugin{capture},
 		EntryPoints:   []string{entryAbs},
 		AbsWorkingDir: root,
 		Bundle:        true,
@@ -134,13 +182,13 @@ func resolveGraph(root, entryAbs string, opts Options) ([]string, error) {
 		External: []string{"node:*", "mmnode:*"},
 	})
 	if len(res.Errors) > 0 {
-		return nil, graphError(res.Errors)
+		return nil, nil, graphError(res.Errors)
 	}
 	var meta struct {
 		Inputs map[string]json.RawMessage `json:"inputs"`
 	}
 	if err := json.Unmarshal([]byte(res.Metafile), &meta); err != nil {
-		return nil, fmt.Errorf("mmnode: 解析依赖图失败: %w", err)
+		return nil, nil, fmt.Errorf("mmnode: 解析依赖图失败: %w", err)
 	}
 	out := make([]string, 0, len(meta.Inputs))
 	for name := range meta.Inputs {
@@ -152,15 +200,20 @@ func resolveGraph(root, entryAbs string, opts Options) ([]string, error) {
 	}
 	sort.Strings(out)
 	if len(out) == 0 {
-		return nil, fmt.Errorf("mmnode: 入口没有任何可执行源码")
+		return nil, nil, fmt.Errorf("mmnode: 入口没有任何可执行源码")
 	}
-	return out, nil
+	bare := make([]string, 0, len(bareSet))
+	for spec := range bareSet {
+		bare = append(bare, spec)
+	}
+	sort.Strings(bare)
+	return out, bare, nil
 }
 
 // graphError 把 esbuild 的诊断翻成一句能照着修的话。
 //
-// 两种错误要区别对待:裸说明符/ada:* 是**规范问题**(意味着用了 node_modules 或
-// agent 能力),语法错误是**代码问题**。两者的修法完全不同。
+// 两种错误要区别对待:ada:* 是**规范问题**(意味着用了 agent 能力),
+// 语法错误是**代码问题**。两者的修法完全不同。
 //
 // 文案不带 "mmnode: " 前缀:调用方(CLI)会统一加,这里重复会让错误读起来像
 // 「mmnode: mmnode: 编译失败」。
@@ -208,7 +261,7 @@ func specifierHint(spec string) string {
 	if strings.HasPrefix(spec, "node:") {
 		return fmt.Sprintf("  mmnode 没有实现 %s(见 node-runtime-compat.md 的模块矩阵)", spec)
 	}
-	return fmt.Sprintf("  mmnode 没有 node_modules:%q 无法解析;只支持相对导入与 node:*", spec)
+	return fmt.Sprintf("  %q 无法解析:第三方依赖须在 package.json 的 dependencies 里声明并安装到 node_modules,构建期打包进产物;未声明的裸说明符一律拒绝", spec)
 }
 
 // adaMigration 是 `ada:*` → `node:*` 的对照表(设计 §4.2 的迁移表)。

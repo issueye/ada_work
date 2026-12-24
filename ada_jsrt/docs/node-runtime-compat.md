@@ -36,6 +36,24 @@
 | `tty` / `perf_hooks` | C1 | 轻量实现 |
 | `fetch` 与 Web API | C1 | moejs `webapi`（见下节）；逐请求（含重定向）走 `Net` 规则，受请求/响应字节上限与拨号/空闲超时约束 |
 | `worker_threads` / `inspector` / `cluster` | C0 | 不提供 |
+| 原生 addon（`.node`） | C0 | 不提供;构建期打包与产物校验都一律拒绝（见「模块解析与第三方依赖」） |
+
+## 模块解析与第三方依赖
+
+运行时**没有** `node_modules` 解析:模块只有相对导入、宿主注入（`ada:*`/`mmnode:*`）、
+上表内置模块（`node:*` 与裸名 `path`/`fs/promises` 等别名同等可用），以及构建期
+打包进 `Artifact` 的第三方依赖。
+
+- 第三方纯 JS/TS 依赖在构建期打包：包必须在项目 `package.json` 的 `dependencies`
+  里声明并已安装到 `node_modules`，`mmnode`（`run`/`check`/`build`）用 esbuild 把每个
+  裸说明符（含子路径、`@scope/pkg`）bundle 进产物，`Artifact.Deps` 锁定实际版本与
+  bundle 内容 digest；运行时 `Artifact.Resolve` 只按清单精确查表，动态 `import("pkg")`
+  同样走这张表。细节见 [mmnode-design.md](mmnode-design.md) §4.6.2。
+- 未声明的裸说明符、声明与实际安装版本不符、相对路径直达 `node_modules`、
+  URL/`file:`/`data:` 说明符，一律在构建期拒绝。
+- `.node` 原生模块（直接或传递引用）一律拒绝；依赖里引用 `ada:*`/`mmnode:*`
+  也拒绝（宿主注入面不是库依赖）。
+- 没有依赖清单的旧 `Artifact` 的 digest 公式与 JSON 形状不变，存量产物不失效。
 
 ## Web API（`jsrt/webapi.go`）
 

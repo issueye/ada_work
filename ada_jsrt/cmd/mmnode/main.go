@@ -677,7 +677,7 @@ serve 专用:
   --host-method <name>      允许回调父侧的方法名(可重复;默认一个都不允许)
 
 脚本规范(与 TS 插件规范同源,参见 docs/mmnode-design.md):
-  · ESM only;只允许相对导入与 node:*,没有 node_modules
+  · ESM only;相对导入、node:* 与 package.json 声明的第三方依赖(构建期打包,运行时无 node_modules;.node 拒绝)
   · 入口三选一:main(ctx, argv) / apply(ctx, config) / 无导出(顶层即全部)
   · 没有 ada:*:文件用 node:fs;命令用 node:child_process(需 --allow-run)
 `)

@@ -156,7 +156,7 @@ const PLUGIN_GUIDE = [
   "- 插件之间不 import 彼此的包,协作走服务或事件;",
   "- secret 不进 config、日志、事件、工具结果;按名从 ada:secrets 取;",
   "- 不在 kernel/host 加业务特判;产品差异写进 preset;",
-  "- 注释用中文、标识符用英文;禁止 eval、npm 包、node_modules、.node。",
+  "- 注释用中文、标识符用英文;禁止 eval、运行时 node_modules、.node;第三方纯 JS 依赖在 package.json 声明后构建期打包进 artifact。",
   "",
   "## 更细的文档(按需读,别全读)",
   "",

@@ -146,18 +146,24 @@ func entryRels(opts Options) []string {
 	return []string{filepath.ToSlash(rel)}
 }
 
-// artifactRels 返回产物里**用户源码**的文件名单:生成文件(`__mmnode_*`)不在磁盘上,
-// 盯它们只会白跑采样。
+// artifactRels 返回产物里**用户源码**的文件名单:生成文件(`__mmnode_*`,
+// 含依赖 bundle 目录)不在磁盘上,盯它们只会白跑采样。有依赖时把
+// package.json 一并盯住:声明变了产物就该重打(node_modules 本身不盯——
+// 那是整棵树,采样成本与误报都不划算;装完依赖改一次源码或 package.json
+// 即可触发)。
 func artifactRels(art *compile.Artifact) []string {
 	if art == nil {
 		return nil
 	}
 	names := make([]string, 0, len(art.Files))
 	for name := range art.Files {
-		if name == globalsFile || name == entryFile {
+		if name == globalsFile || name == entryFile || strings.HasPrefix(name, depsDir) {
 			continue
 		}
 		names = append(names, name)
+	}
+	if len(art.Deps) > 0 {
+		names = append(names, "package.json")
 	}
 	sort.Strings(names)
 	return names

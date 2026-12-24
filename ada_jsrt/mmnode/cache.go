@@ -20,14 +20,14 @@ import (
 // 不需要人手动清目录。
 const (
 	cacheDirName = ".mmnode/cache"
-	cacheVersion = 1
+	cacheVersion = 2
 )
 
 // cacheKey 是「会影响产物的一切」的摘要:版本 + 选项 + 每个源文件的路径与内容。
 //
 // 为什么不把半成品产物也喂进去:key 只依赖**输入**,这样「同一输入必然同一产物」
 // 才可验证;若把上一次产物混进 key,命中率会变成实现细节。
-func cacheKey(opts Options, entry string, sources map[string]string) string {
+func cacheKey(opts Options, entry string, sources map[string]string, deps []compile.Dependency) string {
 	type fileFingerprint struct {
 		Name string `json:"name"`
 		Hash string `json:"hash"`
@@ -40,15 +40,16 @@ func cacheKey(opts Options, entry string, sources map[string]string) string {
 	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
 
 	payload := struct {
-		Version   int               `json:"version"`
-		Entry     string            `json:"entry"`
-		SourceMap bool              `json:"sourceMap"`
-		Tsconfig  string            `json:"tsconfig,omitempty"`
-		ForPlugin bool              `json:"forPlugin,omitempty"`
-		Files     []fileFingerprint `json:"files"`
+		Version   int                  `json:"version"`
+		Entry     string               `json:"entry"`
+		SourceMap bool                 `json:"sourceMap"`
+		Tsconfig  string               `json:"tsconfig,omitempty"`
+		ForPlugin bool                 `json:"forPlugin,omitempty"`
+		Files     []fileFingerprint    `json:"files"`
+		Deps      []compile.Dependency `json:"deps,omitempty"`
 	}{
 		Version: cacheVersion, Entry: entry, SourceMap: opts.SourceMap,
-		Tsconfig: opts.TsconfigRaw, ForPlugin: opts.ForPlugin, Files: files,
+		Tsconfig: opts.TsconfigRaw, ForPlugin: opts.ForPlugin, Files: files, Deps: deps,
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

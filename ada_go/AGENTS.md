@@ -358,7 +358,7 @@ platform/bridge/*  ✓→ ada_jsrt/nodehost(网络实现下沉,ADR 0028);✗→ 
 
 - ESM only；`apply(ctx, config)` 必须可重入、无模块级状态；状态进 `ctx.store`。
 - **允许 async**：`apply`、工具处理器、事件监听器都可以 `await`(由执行层事件循环驱动,见 [event-loop.md](docs/event-loop.md))。但**不许靠「留下定时器」做后台工作**——未 await 的定时器会在调用结束时被清掉;周期性工作用 `sched` 的调度能力。
-- 允许 `node:*`(宿主安装的 Node 兼容模块)、`ada:*` 或 Artifact 内联模块;禁止 npm 包、磁盘模块或 `.node`。
+- 允许 `node:*`(宿主安装的 Node 兼容模块)、`ada:*`、Artifact 内联模块,或构建期打包的第三方纯 JS 依赖(`package.json` 的 `dependencies` 声明 + esbuild bundle 进 Artifact 并锁定 digest,见 `ada_jsrt/docs/mmnode-design.md` §4.6.2);禁止运行时 `node_modules` 解析、磁盘模块或 `.node`。
 - 不在高频回调里做重活（`llm.stream` 的 onDelta 应只做转发/累加小量）。
 - 类型来自 `@ada/sdk`，不手写重复声明。
 

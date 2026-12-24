@@ -91,7 +91,8 @@ type Options struct {
 	WatchInterval time.Duration
 	// OnRerun 在每次「检测到变更、准备重跑」时调用一次(CLI 用它打印提示)。
 	OnRerun func()
-	// Cache 打开产物缓存(设计 §4.6):命中时跳过 esbuild,直接读 `compile.ParseArtifact`。
+	// Cache 打开产物缓存(设计 §4.6):命中时跳过逐文件编译,直接读 `compile.ParseArtifact`;
+	// 有第三方依赖时仍要先 bundle 才能算 key(依赖 digest 进 key),缓存省的是编译与落盘往返。
 	// 默认关闭:缓存是开发体验项,不该在「同一份脚本、不同权限」的调用里悄悄生效——
 	// 调用方显式打开它,才说明它接受「同一份源码 + 同一组选项 → 同一份产物」。
 	Cache bool
@@ -337,18 +338,22 @@ func BuildArtifact(opts Options) (*compile.Artifact, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	sources, err := collectSources(root, files, opts)
+	got, err := collectSources(root, files, opts)
+	if err != nil {
+		return nil, "", err
+	}
+	precompiled, deps, err := bundleDeps(root, got.bare, opts)
 	if err != nil {
 		return nil, "", err
 	}
 	var cachePath string
 	if opts.Cache {
-		cachePath = cacheFilePath(root, cacheKey(opts, files.rel, sources))
+		cachePath = cacheFilePath(root, cacheKey(opts, files.rel, got.sources, deps))
 		if art, ok := loadCachedArtifact(cachePath); ok {
 			return art, files.vpath, nil
 		}
 	}
-	art, err := compileWith(opts, files.rel, sources)
+	art, err := compileWith(opts, files.rel, got.sources, precompiled, deps)
 	if err != nil {
 		return nil, "", err
 	}
@@ -361,11 +366,11 @@ func BuildArtifact(opts Options) (*compile.Artifact, string, error) {
 	return art, files.vpath, nil
 }
 
-// compileWith 组装合成入口并交给 compile.Build。
+// compileWith 组装合成入口并交给 compile.BuildWithDeps(无依赖时与 Build 等价)。
 //
 // 合成入口存在两个理由:console 必须先于用户代码定义(否则模块顶层就调不到),
 // 以及给程序和插件两种形态一个共同的文件名(Artifact.Entry 必须真实存在于 Files)。
-func compileWith(opts Options, userEntry string, sources map[string]string) (*compile.Artifact, error) {
+func compileWith(opts Options, userEntry string, sources, precompiled map[string]string, deps []compile.Dependency) (*compile.Artifact, error) {
 	if opts.ForPlugin {
 		// 插件产物不能依赖 mmnode:*:插件宿主不注册它们(设计 §4.12)。这里提前失败,
 		// 而不是让装配期在 Link 阶段报一句「无法解析 mmnode:ipc」。
@@ -377,7 +382,7 @@ func compileWith(opts Options, userEntry string, sources map[string]string) (*co
 	}
 	sources[globalsFile] = globalsSource()
 	sources[entryFile] = entrySource(userEntry, opts.ForPlugin)
-	return compile.Build(moduleID(userEntry), entryFile, sources, compile.Options{
+	return compile.BuildWithDeps(moduleID(userEntry), entryFile, sources, precompiled, deps, compile.Options{
 		SourceMap:   opts.SourceMap,
 		TsconfigRaw: opts.TsconfigRaw,
 	})

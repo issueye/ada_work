@@ -57,7 +57,7 @@ export function apply(ctx, config) {
 - 插件之间不 import 彼此的包；协作走服务或事件；
 - 拒绝只能走装饰器 / guard，不许用事件做门禁；
 - secret 不进 config、日志、事件、工具结果；
-- 禁止 eval、npm 包、node_modules、`.node`、`require`；
+- 禁止 eval、运行时 node_modules 解析、`.node`、`require`；第三方纯 JS 依赖在 package.json 声明后构建期打包进 artifact；
 - 注释与文案用中文，标识符用英文。
 
 ## 常见失败
