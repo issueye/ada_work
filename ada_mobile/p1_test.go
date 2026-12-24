@@ -502,6 +502,11 @@ func TestP1PaginationAndBackToBottom(t *testing.T) {
 		return ok && info.Bounds.W >= 44 && info.Bounds.H >= 44
 	})
 	assertTouchTarget(t, tt, "回到底部")
+	// 纯图标圆形钮：44×44（原文字胶囊宽 112），语义只在无障碍 Label。
+	if info, ok := tt.AccessByRole(ui.RoleButton, "回到底部"); !ok ||
+		info.Bounds.W != 44 || info.Bounds.H != 44 {
+		t.Fatalf("回到底部应为 44×44 圆形钮: %+v ok=%v", info.Bounds, ok)
+	}
 	if err := tt.Click("回到底部"); err != nil {
 		t.Fatal(err)
 	}

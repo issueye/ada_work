@@ -122,17 +122,16 @@ func (a *app) chatMessageViewport(st *chatState) {
 			// 上滑读历史后回到底部：距底部超过一屏左右才出现，悬浮卡上方右侧。
 			ui.Show(farFromBottom, func() {
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-					ui.Box().Style(s.Width(112), s.Height(44), s.Padding(0, 14),
+					// 纯图标圆形钮：文字胶囊占消息区宽度且与悬浮卡抢视线，
+					// 语义靠无障碍 Label「回到底部」保留，触控仍 44×44。
+					ui.Box().Style(s.Width(44), s.Height(44),
 						s.Radius(22), s.Background(s.Palette.Surface), s.BorderWidth(1),
 						s.BorderColor(s.Palette.Border), floatingCardShadow,
 						s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 						s.Pressed(s.Background(s.Palette.SurfacePressed))).
 						Role(ui.RoleButton).Label("回到底部").
 						OnClick(func() { st.scroll.ScrollTo(0, math.MaxFloat32, ui.Smooth) }).Children(func() {
-						ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-							ui.Icon(lucide.ArrowDown()).Style(s.Size(15), s.TextColor(s.Palette.Accent))
-							ui.Text("回到底部").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
-						})
+						ui.Icon(lucide.ArrowDown()).Style(s.Size(18), s.TextColor(s.Palette.Accent))
 					})
 				})
 			})
