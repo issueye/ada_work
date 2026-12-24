@@ -1,3 +1,4 @@
+// 手写文件;词表类类型见 generated.d.ts(生成,勿手改)。
 // Node 内置模块的最小环境声明:只用于开发期 tsc --noEmit 类型检查。
 // 运行时由 ada_jsrt 的 nodemods 提供;真实 API 比这里宽,但插件不应依赖未声明的新 API。
 // 不安装 @types/node:保持仓库零 npm 依赖、离线可 typecheck(只需 typescript 编译器)。

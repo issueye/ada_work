@@ -89,3 +89,43 @@ func TestCapHostMappingAligned(t *testing.T) {
 		t.Fatal("未知 host 命名空间应非法")
 	}
 }
+
+func TestCapFormsAlignedWithParse(t *testing.T) {
+	// 形态词表与 Parse 语法对齐:自由段代入示例名后必须能解析,
+	// 且每个 caps 命名空间至少有一个形态(SDK 生成据此产出 Cap 类型)。
+	forms := caps.CapForms()
+	if len(forms) == 0 {
+		t.Fatal("cap 形态词表不能为空")
+	}
+	seen := map[string]bool{}
+	covered := map[string]bool{}
+	for _, form := range forms {
+		if seen[form] {
+			t.Fatalf("cap 形态重复 %q", form)
+		}
+		seen[form] = true
+		probe := form
+		if len(probe) > 2 && probe[len(probe)-2:] == ".*" {
+			probe = probe[:len(probe)-1] + "example"
+		}
+		c, err := caps.Parse(probe)
+		if err != nil {
+			t.Fatalf("cap 形态 %q(代入 %q)应能被 Parse 接受: %v", form, probe, err)
+		}
+		covered[c.Namespace()] = true
+	}
+	for _, ns := range caps.CapNamespaces() {
+		if !covered[ns] {
+			t.Fatalf("caps 命名空间 %q 没有形态登记", ns)
+		}
+	}
+	// 信任等级词表与 ValidTrust 对齐。
+	for _, level := range caps.TrustLevels() {
+		if !caps.ValidTrust(level) {
+			t.Fatalf("信任等级 %q 应合法", level)
+		}
+	}
+	if caps.ValidTrust("root") {
+		t.Fatal("未知信任等级应非法")
+	}
+}

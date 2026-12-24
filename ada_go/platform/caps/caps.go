@@ -41,11 +41,18 @@ const (
 	TrustThirdParty Trust = "third-party"
 )
 
+// TrustLevels 返回全部信任等级(由高到低)。可枚举词表:
+// SDK 生成器据此产出 TS Trust 联合类型,新增等级只改这里与常量。
+func TrustLevels() []Trust {
+	return []Trust{TrustBuiltin, TrustOfficial, TrustVerified, TrustThirdParty}
+}
+
 // ValidTrust 判断信任等级是否合法。
 func ValidTrust(t Trust) bool {
-	switch t {
-	case TrustBuiltin, TrustOfficial, TrustVerified, TrustThirdParty:
-		return true
+	for _, known := range TrustLevels() {
+		if t == known {
+			return true
+		}
 	}
 	return false
 }

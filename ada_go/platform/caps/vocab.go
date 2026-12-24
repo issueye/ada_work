@@ -51,6 +51,36 @@ var capHostMapping = map[string][]string{
 	"rpc":     {"host", "net"},
 }
 
+// capForms 是 caps 的全部合法形态(排序),与 Parse 的语法一一对应:
+// 末尾 ".*" 表示该段是自由名(config.<name>、secrets.<name>、
+// ui.<name>、rpc.call.<method>),其余是字面能力名。
+// 它是可枚举的词表:SDK 生成器据此产出 TS Cap 联合类型,
+// 门禁测试校验每个形态代入自由段后都能被 Parse 接受、
+// 且每个 caps 命名空间至少有一个形态——Parse 改语法时必须同步这里,
+// 否则 SDK 类型会与运行时校验分叉。
+var capForms = []string{
+	"config.*",
+	"exec",
+	"fs.read",
+	"fs.write",
+	"process",
+	"process.isolated",
+	"rpc.call",
+	"rpc.call.*",
+	"rpc.listen.pipe",
+	"rpc.listen.tcp",
+	"rpc.listen.tls",
+	"rpc.listen.unix",
+	"secrets.*",
+	"ui",
+	"ui.*",
+}
+
+// CapForms 返回 caps 的全部合法形态(副本,排序);形态语义见 capForms。
+func CapForms() []string {
+	return append([]string(nil), capForms...)
+}
+
 // CapNamespaces 返回 caps 的全部合法命名空间(排序)。
 func CapNamespaces() []string {
 	out := make([]string, 0, len(capHostMapping))

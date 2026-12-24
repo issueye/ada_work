@@ -8,9 +8,17 @@
 //   "paths": { "@ada/sdk": ["path/to/ada_go/sdk/ts/index.d.ts"] }
 // 模块声明 (ada:fs / ada:llm / ...) 在同目录 modules.d.ts,由本文件引用引入。
 // 运行时由 ada_go/platform/bridge 注入这些模块;类型必须与 bridge 的 JS 包装保持同源。
+//
+// 手写/生成边界:本文件与 modules.d.ts、shims.d.ts 是手写(PluginContext
+// 方法面与 ada:* 模块签名对应 bridge 的 JS 包装,无可枚举词表);
+// 词表与声明形状(host 命名空间、caps、信任等级、内核错误码、服务版本
+// 声明 provideVersions/inject.versions 等)在 generated.d.ts,由 Go 侧
+// 契约生成(勿手改,见其文件头),经下面的 export * 并入 @ada/sdk。
 
 /// <reference path="./modules.d.ts" />
 /// <reference path="./shims.d.ts" />
+
+export * from "./generated"
 
 export type MaybePromise<T> = T | Promise<T>
 
@@ -159,5 +167,6 @@ export type AdaErrorCode =
   | "ELIMIT"
 
 export interface AdaError extends Error {
-  code?: AdaErrorCode | string
+  /** seam 层码(AdaErrorCode,手写)或内核层码(KernelErrorCode,生成)。 */
+  code?: AdaErrorCode | import("./generated").KernelErrorCode | string
 }

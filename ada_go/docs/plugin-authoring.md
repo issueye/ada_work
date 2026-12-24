@@ -272,6 +272,12 @@ export function apply(ctx, config) {
   `ToolSpec`、`ToolResult`、`WaterfallOptions` 以及 `ada:*` 注入模块的声明。作者在 tsconfig 里把
   `@ada/sdk` 映射到 `sdk/ts/index.d.ts` 即可 `import type { PluginContext } from "@ada/sdk"`；
   `modules.d.ts` / `shims.d.ts` 由入口 `.d.ts` 的 reference 带入，不需要安装 npm 包。
+  其中词表与声明形状（host 命名空间、caps、信任等级、内核错误码、服务版本声明
+  `provideVersions` / `inject.versions`）在 `sdk/ts/generated.d.ts`，由 Go 侧
+  `platform/caps` 词表、`kernel/contract` 与 `ada_plugin` 清单形状生成（勿手改；
+  改源后在 `ada_go` 目录 `go generate ./sdk/sdkgen/`，门禁测试逐字节比对防漂移），
+  参考表见 `sdk/ts/reference.generated.md`；`PluginContext` 方法面与 `ada:*`
+  模块签名仍是手写。
 - 开发期可运行 `pwsh scripts/typecheck-ts.ps1`（内部用 `npx -p typescript@5.6.3 tsc`）检查
   `plugins/**/*.ts` 与 SDK 示例。构建/运行不需要 Node；esbuild 只降级不检查类型，所以这是
 可选的开发期门禁。当前 `strict:false`（历史插件大量 `any`），先保证 SDK/模块签名与常见笔误可见。

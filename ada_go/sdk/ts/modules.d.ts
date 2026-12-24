@@ -1,3 +1,4 @@
+// 手写文件(ada:* 模块签名对应 bridge 的 JS 包装);词表类类型见 generated.d.ts(生成,勿手改)。
 // ada:* 注入模块的环境声明。
 //
 // 这些模块由 ada_go/platform/bridge 的 moejs 注入模块提供;不是 npm 包。
