@@ -20,7 +20,7 @@ import (
 )
 
 // appVersion 是移动端版本号，展示在「我的」页与关于区。
-const appVersion = "0.4.1"
+const appVersion = "0.4.2"
 
 // screen 是移动端的页面：三个底部 Tab + 全屏聊天页。
 type screen int
@@ -552,44 +552,11 @@ func (a *app) manualClosedLocked() bool {
 // 重新 LoadSession 后 applyHistory 会按服务端真实进度恢复「运行中」或「已完成」。
 func (a *app) resyncChats(tr transport) {
 	cur := a.currentChat.Peek()
-	var ids []string
-	for id, st := range a.chats {
+	for _, st := range a.chats {
 		if st == cur || st.streaming.Peek() || st.hasInterrupted() {
-			ids = append(ids, id)
+			a.loadChatHistory(tr, st)
 		}
 	}
-	if len(ids) == 0 {
-		return
-	}
-	go func() {
-		for _, sid := range ids {
-			id := sid
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			rep, err := tr.LoadSession(ctx, id)
-			cancel()
-			if err != nil {
-				return // 若再次断线，交给下一轮重连再恢复
-			}
-			a.postRun(func() {
-				if a.currentTransport() != tr {
-					return // 旧连接的迟到回包不能覆盖新连接
-				}
-				st := a.chats[id]
-				if st == nil {
-					return
-				}
-				st.loading.Set(false)
-				if rep.Session.Title != "" {
-					st.title.Set(rep.Session.Title)
-				}
-				if name := a.botTitleFor(id, rep.Session); name != "" {
-					st.botName.Set(name)
-				}
-				st.applyHistory(rep.Updates)
-				st.err.Set("")
-			})
-		}
-	}()
 }
 
 // interruptChats 在连接断开时收尾所有仍处在生成态的会话：桌面端驱动的
@@ -862,6 +829,8 @@ func (a *app) openChat(st *chatState) {
 	a.screen.Set(int(screenChat))
 }
 
+// openSession 打开会话：先展示本地缓存避免白屏，随后每次都从服务端同步最新历史。
+// 只缓存不刷新会导致再次进入时停在旧内容、只能看到进入后的最新增量。
 func (a *app) openSession(id string) {
 	info := control.SessionInfo{ID: id}
 	for _, s := range a.sessions.Peek() {
@@ -870,36 +839,66 @@ func (a *app) openSession(id string) {
 			break
 		}
 	}
-	st, exists := a.chats[id]
-	if !exists {
-		st = a.ensureChat(id, info.Title)
-		st.loading.Set(true)
-		tr := a.currentTransport()
-		if tr != nil {
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-				defer cancel()
-				rep, err := tr.LoadSession(ctx, id)
-				a.postRun(func() {
-					st.loading.Set(false)
-					if err != nil {
-						st.err.Set("加载历史失败: " + ada.ErrorText(err))
-						return
-					}
-					if rep.Session.Title != "" {
-						st.title.Set(rep.Session.Title)
-					}
-					if name := a.botTitleFor(id, rep.Session); name != "" {
-						st.botName.Set(name)
-					}
-					st.applyHistory(rep.Updates)
-				})
-			}()
-		} else {
-			st.loading.Set(false)
-		}
-	}
+	st := a.ensureChat(id, info.Title)
 	a.openChat(st)
+	if tr := a.currentTransport(); tr != nil {
+		a.loadChatHistory(tr, st)
+	}
+}
+
+// loadChatHistory 拉取会话最新历史并重建消息。加载期间到达的实时事件缓存在 pendingLive，
+// 快照应用后按序回放，既不丢实时帧也不把进入前/加载期的消息漏掉。手机本地有 Prompt
+// 在跑（promptInFlight）时不拉快照覆盖本地流式状态。
+func (a *app) loadChatHistory(tr transport, st *chatState) {
+	if st == nil || st.promptInFlight {
+		return
+	}
+	st.loadGen++
+	gen := st.loadGen
+	st.loading.Set(true)
+	st.err.Set("")
+	id := st.sessionID
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		rep, err := tr.LoadSession(ctx, id)
+		a.postRun(func() {
+			if st.loadGen != gen {
+				return // 已有更新的加载接管
+			}
+			pending := st.pendingLive
+			st.pendingLive = nil
+			st.loading.Set(false)
+			if a.currentTransport() != tr {
+				// 连接已被更新的连接替换：只回放暂存的实时帧，不套旧连接快照。
+				for _, u := range pending {
+					a.applyLiveToChat(st, u, false)
+				}
+				return
+			}
+			if err != nil || st.promptInFlight || (len(rep.Updates) == 0 && len(st.messages.Peek()) > 0) {
+				// 已缓存的消息不能被空快照清空；本地轮次在跑时也不覆盖。
+				for _, u := range pending {
+					a.applyLiveToChat(st, u, false)
+				}
+				if err != nil && len(st.messages.Peek()) == 0 {
+					st.err.Set("加载历史失败: " + ada.ErrorText(err))
+				}
+				return
+			}
+			if rep.Session.Title != "" {
+				st.title.Set(rep.Session.Title)
+			}
+			if name := a.botTitleFor(id, rep.Session); name != "" {
+				st.botName.Set(name)
+			}
+			st.applyHistory(rep.Updates)
+			st.err.Set("")
+			for _, u := range pending {
+				a.applyLiveToChat(st, u, false)
+			}
+		})
+	}()
 }
 
 // sessionBusy 表示该会话正在流式回复，用于首页「生成中」标记。

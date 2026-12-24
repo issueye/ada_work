@@ -30,6 +30,7 @@ type fakeTransport struct {
 	sessions   []control.SessionInfo
 	bots       []control.ClientBotInfo
 	loads      map[string]control.LoadReply
+	loadFn     func(ctx context.Context, id string) (control.LoadReply, error)
 	promptFn   func(ctx context.Context, sessionID, text string) (control.TurnResult, error)
 	cancelFn   func(ctx context.Context, sessionID string) (bool, error)
 	promptSeen []string
@@ -79,7 +80,13 @@ func (f *fakeTransport) CreateSession(_ context.Context, botID int, title, _ str
 	return info, nil
 }
 
-func (f *fakeTransport) LoadSession(_ context.Context, id string) (control.LoadReply, error) {
+func (f *fakeTransport) LoadSession(ctx context.Context, id string) (control.LoadReply, error) {
+	f.mu.Lock()
+	fn := f.loadFn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, id)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.loads[id], nil

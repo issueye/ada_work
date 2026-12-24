@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -235,6 +237,7 @@ func serve(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "提示: 当前为明文 TCP；公网部署建议配置 TLS，并让客户端使用 tls:// 中继地址。")
 	}
 
+	var relaySrv atomic.Pointer[hostrelay.Server]
 	var healthSrv *http.Server
 	var healthDone chan error
 	if cfg.HealthListen != "" {
@@ -247,6 +250,31 @@ func serve(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/healthz", healthHandler)
 		mux.HandleFunc("/readyz", healthHandler)
+		// /api/rooms 只允许本机回环访问，且需带 Bearer 中继令牌；由本机 Web 控制台后端代理。
+		mux.HandleFunc("/api/rooms", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			remoteHost, _, splitErr := net.SplitHostPort(r.RemoteAddr)
+			if splitErr != nil || !isLoopbackHost(remoteHost) {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":"仅允许本机查询"}`))
+				return
+			}
+			if cfg.Token != "" {
+				got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				if subtle.ConstantTimeCompare([]byte(got), []byte(cfg.Token)) != 1 {
+					w.WriteHeader(http.StatusUnauthorized)
+					_, _ = w.Write([]byte(`{"error":"令牌不正确或缺失"}`))
+					return
+				}
+			}
+			srv := relaySrv.Load()
+			if srv == nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"error":"中继尚未就绪"}`))
+				return
+			}
+			srv.ServeSnapshotHTTP(w, r)
+		})
 		healthSrv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 		healthDone = make(chan error, 1)
 		go func() { healthDone <- healthSrv.Serve(healthLn) }()
@@ -258,6 +286,7 @@ func serve(ctx context.Context, cfg config, stdout, stderr io.Writer) int {
 	go func() {
 		serveDone <- hostrelay.ServeTCP(ctx, ln, hostrelay.ServerOptions{
 			Token: cfg.Token, MaxRooms: cfg.MaxRooms, Logf: logger.Printf,
+			OnServerCreated: func(s *hostrelay.Server) { relaySrv.Store(s) },
 		})
 	}()
 
@@ -364,7 +393,7 @@ func printUsage(w io.Writer) {
   -max-rooms N         同时保留的房间数上限，默认 %d；每个房间一台电脑端 + 一部手机端
   -tls-cert 文件       TLS 证书（PEM），与 -tls-key 同时提供；客户端中继地址写 tls://主机:端口
   -tls-key 文件        TLS 私钥（PEM）；证书须覆盖客户端连接使用的主机名
-  -health-listen 地址  可选 HTTP 健康检查监听，提供 GET /healthz 与 /readyz
+  -health-listen 地址  可选本机 HTTP 监听：GET /healthz、/readyz（公开），/api/rooms（回环+令牌）
   -config 文件         JSON 配置；相对证书路径按配置文件目录解析
   -version             打印版本后退出
 

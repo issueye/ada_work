@@ -885,9 +885,13 @@ func (g *rpcLinkGateway) loadSession(ctx context.Context, params json.RawMessage
 			ID: req.SessionID, Title: d.Title, UpdatedAt: d.UpdatedAt, BotID: d.BotID,
 		}})
 	}
-	rep, err := b.cli.LoadSession(ctx, d.RPCSessionID, "")
-	if err != nil {
-		return nil, err
+	// 优先读桌面 Supervisor 持有该会话的子进程（实时内存事件），读不到再回退网关自己的子进程。
+	rep, handled, err := g.s.liveLoadSession(ctx, d.BotID, d.ID, d.RPCSessionID)
+	if !handled || err != nil {
+		rep, err = b.cli.LoadSession(ctx, d.RPCSessionID, "")
+		if err != nil {
+			return nil, err
+		}
 	}
 	rep.Session.ID = req.SessionID
 	rep.Session.BotID = d.BotID
@@ -974,6 +978,10 @@ func (g *rpcLinkGateway) cancelSession(ctx context.Context, params json.RawMessa
 	}
 	if strings.TrimSpace(d.RPCSessionID) == "" {
 		return json.Marshal(control.CancelReply{Cancelled: false})
+	}
+	// 桌面发起的轮次跑在 Supervisor 的子进程里，网关自己的子进程持有不了它的 cancel，必须先走 Supervisor。
+	if cancelled, handled, err := g.s.liveCancelSession(ctx, d.BotID, d.ID, d.RPCSessionID); handled && err == nil {
+		return json.Marshal(control.CancelReply{Cancelled: cancelled})
 	}
 	b := g.botByID(d.BotID)
 	cancelled, err := b.cli.Cancel(ctx, d.RPCSessionID)

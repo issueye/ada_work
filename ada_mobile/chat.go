@@ -212,6 +212,9 @@ type chatState struct {
 	lastAssistant *chatMessage
 	lastUserText  string
 	noteSeq       int
+	// loadGen 用于作废已被更新加载取代的历史回包；pendingLive 暂存历史加载期间到达的实时事件。
+	loadGen     int
+	pendingLive []control.Update
 
 	// promptInFlight 表示手机自己发起的 Prompt 尚未返回；实时 turn/end 到达时
 	// 由 Prompt 返回值统一提示，避免两条完成路径重复通知。
@@ -667,16 +670,34 @@ func (st *chatState) applyUpdate(u control.Update) {
 }
 
 // onUpdate 是传输层回调：只落到已打开的会话；未知会话忽略。
+// 历史加载期间到达的实时事件先缓存，等 applyHistory 后再按序回放，避免被快照覆盖丢失。
 func (a *app) onUpdate(u control.Update) {
 	if u.Kind == "" || u.SessionID == "" {
 		return
 	}
 	if st := a.chats[u.SessionID]; st != nil {
-		st.applyUpdate(u)
-		// 桌面端发起或继续的会话：实时 turn/end 就是移动端能看到的完成边界。
-		// 手机自己发起的轮次等待 Prompt 返回的 TurnResult（文本/用量更完整）。
-		if u.Kind == session.TypeTurnEnd && !st.promptInFlight && isSuccessfulTurnEnd(u.Data) {
-			a.notifyTurnCompleted(st, u.TurnID)
+		if st.loading.Peek() {
+			st.pendingLive = append(st.pendingLive, u)
+			return
+		}
+		a.applyLiveToChat(st, u, true)
+	}
+}
+
+// applyLiveToChat 应用一条非缓存的实时更新并触发完成通知；allowResync 为 false 时
+// （回放加载窗口内暂存的更新）不重复触发 turn/end 重拉，只做幂等通知与状态更新。
+func (a *app) applyLiveToChat(st *chatState, u control.Update, allowResync bool) {
+	st.applyUpdate(u)
+	// 桌面端发起或继续的会话：实时 turn/end 就是移动端能看到的完成边界。
+	// 手机自己发起的轮次等待 Prompt 返回的 TurnResult（文本/用量更完整）。
+	if u.Kind == session.TypeTurnEnd && !st.promptInFlight && isSuccessfulTurnEnd(u.Data) {
+		a.notifyTurnCompleted(st, u.TurnID)
+		// 流式轮次里未流完的半段正文不会实时收到整条 assistant/message；结束后静默
+		// 重拉一次历史，补齐进入前已流出的前半段与断线期遗漏，保证与桌面端完全一致。
+		if allowResync {
+			if tr := a.currentTransport(); tr != nil {
+				a.loadChatHistory(tr, st)
+			}
 		}
 	}
 }

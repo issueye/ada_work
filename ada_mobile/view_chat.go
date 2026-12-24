@@ -60,7 +60,7 @@ func (a *app) chatMessageViewport(st *chatState) {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Style(s.Dynamic(func() s.Attr {
 				return s.Padding(12, 14, floatingBottomInset(planItems.Get(), usage.Get()), 14)
 			})).Children(func() {
-				ui.Show(func() bool { return st.loading.Get() }, func() {
+				ui.Show(func() bool { return st.loading.Get() && len(st.messages.Get()) == 0 }, func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
 						kit.SpinnerWith(kit.Small, "加载中", s.Size(16))
 						ui.Text("正在加载历史…").Style(mutedText)
