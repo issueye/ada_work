@@ -14,7 +14,7 @@
 | `jsrt` | 运行时：每个实例一个 moejs Runtime、一个专属 goroutine、一个事件循环与宿主能力桥 |
 | `jsrt/nodemods` | 自建的 Node 内置模块（`embed` 的 ESM 源码） |
 | `mmnode` | **只跑 TS 的迷你运行时**：程序语义（argv/cwd/console/退出码）、从磁盘装载、本地宿主、父子 IPC（`serve`/`Spawn`/`Serve`）。见 [`docs/mmnode-design.md`](docs/mmnode-design.md) |
-| `ipc` | 最小的双向 JSON-RPC 2.0 NDJSON 编解码与连接（只服务 `mmnode` 的父子通道；`ada_go` 不引用） |
+| `ipc` | 最小的双向 JSON-RPC 2.0 NDJSON 编解码与连接（只服务 `mmnode` 的父子通道；`ada_go` 不引用）；含流式扩展 `stream/1`（增量块+信用背压）与 `binary/1`（原始字节分帧），能力协商兼容旧对端 |
 | `nodehost` | Node 网络模块的宿主实现(`node:http`/`https`/`dns`/`net`/`tls` 与 `fetch` 的出口):HTTPDo/DNSLookup/NetDial/TLSDial;`ada_go` 的 bridge 与 mmnode 共用(ADR 0028) |
 
 ## 接入
@@ -112,6 +112,10 @@ w, err := mmnode.Spawn(ctx, "worker.ts", mmnode.ServeOptions{
 })
 var out struct{ Files int `json:"files"` }
 err = w.Call(ctx, "index/build", map[string]any{"root": "/workspace"}, &out)
+// 流式:handler 里 await ctx.emit(...) 发进度/token 块,父侧按序消费
+// (信用窗口背压;旧子侧自动退回 Call)。细节见 docs/mmnode-design.md §4.11.2。
+err = w.CallStream(ctx, "index/build", map[string]any{"root": "/workspace"},
+    func(c ipc.Chunk) error { /* c.Data 是 JSON 块,c.Binary 是原始字节块 */ return nil }, &out)
 _ = w.Close(ctx)
 ```
 

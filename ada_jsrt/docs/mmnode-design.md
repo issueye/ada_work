@@ -9,6 +9,8 @@
 > **构建期依赖打包已落地**:`package.json` 的 `dependencies` 声明的纯 JS/TS 第三方
 > 依赖在构建期用 esbuild bundle 进 `Artifact` 并锁定版本与内容 digest(§4.6.2);
 > 运行时仍无 `node_modules`、无裸导入解析,`.node` 一律拒绝。
+> **流式 IPC 已落地**(§4.11.2):`stream/1` 增量块 + 信用窗口背压 +
+> `binary/1` 原始字节分帧,能力协商向后兼容旧 handler/旧对端。
 > 范围：`ada_jsrt`（`compile` + `jsrt` + 新增 `mmnode`、`ipc`）+ `cmd/mmnode`
 > 目标：在不引入 Node、不引入新依赖的前提下，用现有 `moejs + esbuild` 做出一个
 > 「只跑 TS 脚本」的迷你运行时，脚本形状与 [TS 插件规范](../../ada_go/docs/plugin-authoring.md) §4 对齐，
@@ -210,7 +212,7 @@ ada_jsrt/
 |---|---|---|---|
 | `mmnode/` | ≤ 900 | **2063** | P0 的 1323 + P1 的 `serve.go` 1001（两侧 + 握手/取消/关闭/限额）、`ipcmodule.go` 133；`mmnode.go`/`host.go` 各增约 20 行（assemble 共用、OnService 接缝） |
 | `cmd/mmnode/` | ≤ 250 | **623** | 参数解析（混排重排、单位解析、`--` 切分）+ 五个子命令 + 用法文本 |
-| `ipc/` | ≤ 450 | **517** | 诊断帧与「超限继续读」是新增语义（见 §4.11.1），比原 `provider/jsonrpc2` 多 100 行 |
+| `ipc/` | ≤ 450 | **1162** | P1 的 517（诊断帧与「超限继续读」，见 §4.11.1）+ 流式扩展 `stream.go` 与连接层改造（§4.11.2）；预算重估与 `mmnode/` 同理，待与拆分计划一起处理 |
 
 估算错在哪：我按「一个 main + 一个 Host 结构体」估的，但**程序语义的实际面比插件大** ——
 退出码有三条来源（main 返回值 / `process.exit` / 信号）、产物要同时管 Artifact 与清单、
@@ -697,7 +699,9 @@ agent 进程 (ada_go / 宿主)                     mmnode 进程
 - 单行上限 8 MiB（与 `jsonrpc2.defaultMaxLine` 一致），超限回 `-32006` 并继续读；
 - stdio 约定：**stdin/stdout 只走帧，stderr 走日志**（`serve` 模式强制 `console` → stderr）；
 - `params` 必须是对象，`result` 必须是对象或 `null`（便于加字段）；
-- 大对象（>256 KiB，AGENTS §5.6）不走帧：传路径/句柄，由父侧再读。
+- 大对象（>256 KiB，AGENTS §5.6）不塞进单个 JSON 帧：流式调用走增量块/
+  二进制分帧（§4.11.2），或传路径/句柄由父侧再读；`params` 与最终
+  `result` 仍受单行 8 MiB 上限。
 
 错误码：JSON-RPC 标准码 + 私有段 `-32000..-32099`：
 
@@ -714,8 +718,8 @@ agent 进程 (ada_go / 宿主)                     mmnode 进程
 #### 握手与生命周期
 
 ```text
-父 → 子  mmnode/initialize {protocol:1, cwd, script, capabilities:[...], limits:{maxInflight, timeoutMs}}
-子 → 父  result {protocol:1, handlers:[...], version:"..."}
+父 → 子  mmnode/initialize {protocol:1, script, hostMethods:[...], capabilities:["stream/1","binary/1"]}
+子 → 父  result {protocol:1, version:"...", pid, capabilities:["stream/1","binary/1"]}
 子 → 父  mmnode/ready   （notice，setup() 完成后）
 父 ⇄ 子  业务方法 / host/* / mmnode/log
 父 → 子  mmnode/shutdown → 子 result → 子退出 0
@@ -754,8 +758,11 @@ export async function setup() {
 export function dispose() { /* shutdown 前调用，逆序清理 */ }
 ```
 
-- `handle(name, fn)`：`fn` 可 async，签名收 `(params, { signal })`；返回值 JSON 序列化；
+- `handle(name, fn)`：`fn` 可 async，签名收 `(params, { signal, emit, emitBytes })`；返回值 JSON 序列化；
   抛错 → JSON-RPC error（`err.code` 是数字时透传，否则 `-32603`，`err.message` 进 `message`）；
+- `await ctx.emit(data)` / `await ctx.emitBytes(uint8array)`：流式增量块（§4.11.2）；
+  受信用窗口背压，父侧消费慢时 `await` 停住；旧父侧普通 `Call` 时增量被丢弃、
+  `emit` 立刻成功，所以**最终返回值必须自包含完整结论**；
 - `request(method, params, {timeoutMs, signal})`：调父侧能力；未在握手声明 → 父侧 `-32001`；
 - `notify(method, params)`：单向，不等待；
 - `log(level, text, fields)`：等价 `mmnode/log` 通知；
@@ -774,7 +781,9 @@ export function dispose() { /* shutdown 前调用，逆序清理 */ }
 type Conn struct{ /* ... */ }
 func New(ctx context.Context, rw io.ReadWriteCloser, opts ...Option) *Conn
 func (c *Conn) Handle(method string, h Handler) (dispose func())
+func (c *Conn) HandleStream(method string, h StreamHandler) (dispose func()) // §4.11.2
 func (c *Conn) Call(ctx context.Context, method string, params, result any) error
+func (c *Conn) CallStream(ctx, method, params, onChunk, result, opts...) error // §4.11.2
 func (c *Conn) Notify(ctx context.Context, method string, params any) error
 func (c *Conn) Close() error
 
@@ -791,6 +800,8 @@ type ServeOptions struct {
 type Worker struct{ /* ... */ }
 func Spawn(ctx context.Context, script string, opts ServeOptions) (*Worker, error)
 func (w *Worker) Call(ctx context.Context, handler string, params, out any) error
+func (w *Worker) CallStream(ctx, handler, params, onChunk, out, opts...) error // 旧子侧自动退回 Call
+func (w *Worker) SupportsStream() bool // 握手是否协商到 stream/1
 func (w *Worker) Notify(handler string, params any) error
 func (w *Worker) Close(ctx context.Context) error   // shutdown → 等 CloseTimeout → kill
 
@@ -816,6 +827,8 @@ inproc 实现都满足它；`mmnode:ipc` 的 native 只是把 JS 调用转给当
 | CPU 忙碌预算 | 默认 30s（`--cpu-budget` 或 `ServeOptions.Limits.CPUBudget`，负值/`0` 不限）；超限中断 JS、回 `-32005` 后子侧以 125 退出，父侧据此重启（不自动重启） |
 | 并发 | 子侧同时在跑的 handler ≤ 8（可配）；超出的父侧请求排队，队列上限 32，溢出回 `-32006` |
 | 帧 | 单行 ≤ 8 MiB；超过 `-32006`，连接继续可用 |
+| 流式背压 | 信用窗口默认 16 块（`WithStreamWindow` 可调，上限 1024）；消费完一块才 ack 回一信用，慢消费者不无限缓冲（§4.11.2） |
+| 二进制 | 原始字节分帧、单块 ≤ 64 KiB 自动切分，总量不限且不撞单行上限；未协商 `binary/1` 时发送方明示报错、一字节不发 |
 | 关闭 | `shutdown` → 停止接收新请求 → 等 in-flight（上限 `CloseTimeout`，默认 5s）→ 退出 0；`shutdown{force:true}` 直接中断 JS；超时由父侧 kill |
 | 隔离 | `serve` 默认只走 stdio（**不开 TCP/命名管道**）；文件/网络/child 仍由 mmnode 的 `Permissions` 决定 |
 | 信任 | 子默认**不能**调父（白名单空）；父侧每次调用再校验一遍 |
@@ -844,6 +857,70 @@ inproc 实现都满足它；`mmnode:ipc` 的 native 只是把 JS 调用转给当
 
 **未做（明确留给 P2/P3）**：`--watch`、缓存、`import()`、stdin、信号监听
 （`process.on('SIGINT')` 仍未接线）、`ada_chat` 的进程管理器接入。
+
+
+#### 4.11.2 流式 IPC（stream/1 + binary/1，已落地）
+
+长任务进度、token 流、大载荷走流式扩展，仍在同一条 JSON-RPC 连接上，
+不另起协议。线格式（`$/` 前缀为 `ipc` 包保留，业务 handler 不许用）：
+
+```text
+请求      {id, method, params, stream:{window:16, binary:true}}   // 显式 opt-in
+JSON 块   {method:"$/stream", params:{id, seq, data:<任意 JSON>}}
+二进制块  {method:"$/stream", params:{id, seq, binary:N}}\n<N 字节原始数据>\n
+确认      {method:"$/stream/ack", params:{id, seq, credit:1}}
+取消      {method:"$/stream/cancel", params:{id}}
+最终      {id, result|error}   // 与普通响应同形，排在所有块之后
+```
+
+**背压（信用窗口）**：请求带初始窗口（块数，默认 16，上限 1024），发送方
+每发一块扣一信用，接收方**消费完**一块才 ack 回一信用。慢消费者不 ack，
+发送方就停在窗口处：Go 侧阻塞在 `StreamSender.Send`，脚本侧 `await ctx.emit`
+不结算；接收队列容量 = 窗口+1。两端都不无限缓冲，在途字节 ≤ 窗口 × 块上限。
+对端无视窗口狂发块（队列溢出）视为协议破坏，断开连接。
+
+**大载荷/二进制**：二进制块是「帧头一行 JSON 声明字节数 + 原始字节 + 换行」，
+不走 base64（无 33% 膨胀），单块 ≤ 64 KiB 由 `SendBytes`/`ctx.emitBytes`
+自动切分，总量再大也不撞 8 MiB 单行上限（单行上限更小时块随之缩小）。
+JSON 块单块同样 ≤ 64 KiB，超限回 `-32006` 明示切分。接收方对二进制声明
+设 1 MiB 硬上限，超限断开（无法安全重同步）。`params` 与最终 `result`
+仍是单帧、仍受 8 MiB 上限——大载荷放增量块，不要塞参数或返回值。
+脚本侧 `emitBytes` 内部切 48 KiB 一块经进程内 invoke（这一跳是 JSON，
+只能 base64 且单块 ≤ 256 KiB，AGENTS §5.6）；Go→父侧线格式是原始字节。
+
+**取消传播**：调用方 ctx 取消/超时、或 `onChunk` 返回错误，都会发
+`$/stream/cancel`，对端 handler 的 ctx 随之取消、阻塞中的 `Send`/`emit`
+立刻以 `-32003` 醒来；mmnode 侧同时发 `mmnode/cancel` abort 脚本
+`signal`（顺带修复了 `mmnode/cancel` 以带引号 id 查在途表、永远查不到的
+旧 bug，id 坐标已归一）。普通 `Call` 的 ctx 取消同样发这条通知，
+旧对端不认识就丢弃。取消是协作式的：handler 应检查 `signal`/`Send` 错误
+尽快收尾；纯 CPU 死循环仍靠 CPU 看门狗（`-32005`）。
+
+**向后兼容（能力协商，不升协议版本）**：`protocol` 仍是 1，握手互报
+`capabilities:["stream/1","binary/1"]`。兼容矩阵：
+
+| 组合 | 行为 |
+|---|---|
+| 新父侧 `CallStream` → 旧子侧（握手没报能力） | 父侧根本不发流式帧，自动退回普通 `Call`，只拿最终结果 |
+| 新父侧 `CallStream` → 旧 handler（普通 `Handle`） | 请求带 `stream` 字段被忽略，只回最终结果，无块、不报错 |
+| 旧父侧普通 `Call` → 新流式 handler | 增量块被丢弃（`sender.Enabled()==false`，`emit` 立刻成功），只回最终结果，线上无 `$/stream` 帧 |
+| 未协商 `binary` 时 `SendBytes` | 明示报错（`-32001`）且一字节不发：原始字节发给旧对端会打乱它的行解析 |
+
+由此定下契约：**handler 的最终结果必须自包含完整结论**，增量块是给新对端
+的进度/加速，不是唯一数据源。`ServeOptions.Timeout` 是含流式全程的总预算。
+
+**接线示例**：`examples/mmnode/worker.ts` 的 `count` handler
+（`await ctx.emit({progress})`）+ 父侧 `Worker.CallStream`；
+Go 侧通用形态是 `ipc.Conn.HandleStream`/`CallStream`
+（`StreamSender.Send`/`SendBytes`）。进程内 TS 插件的 `ctx` 没有 emit
+流式面——流式是 sidecar（mmnode serve）形态的能力，见 plugin-authoring §4.0.6。
+
+**测试**：`ipc/stream_test.go`（顺序/背压上界/取消/消费者报错/9 MiB 二进制
+在 128 KiB 单行上限下传完/未协商 binary 拒绝/旧 handler/旧客户端原始帧/
+旧服务端手写对端/块超限/中途报错）、`mmnode/serve_stream_test.go`
+（脚本 emit 顺序、二进制逐字节、脚本侧背压、取消 abort 且 worker 不作废、
+旧父侧原始帧）、`mmnode/stream_internal_test.go`（旧子侧降级不发流式帧、
+握手能力解析）。
 
 #### 与 `ada` 的接入（决策 5/6/7）
 

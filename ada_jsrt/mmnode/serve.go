@@ -8,6 +8,7 @@ package mmnode
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -211,6 +212,9 @@ type Worker struct {
 	mu       sync.RWMutex
 	version  string
 	handlers map[string]struct{}
+	// caps 是子侧在握手里自报的能力(stream/1、binary/1)。
+	// 旧子侧不报 = 空集,CallStream 据此退回普通 Call,不发流式帧。
+	caps map[string]struct{}
 
 	readyCh   chan struct{}
 	readyOnce sync.Once
@@ -292,14 +296,18 @@ func (w *Worker) handshake(ctx context.Context) error {
 	hctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var res struct {
-		Protocol int    `json:"protocol"`
-		Version  string `json:"version"`
-		Pid      int    `json:"pid"`
+		Protocol     int      `json:"protocol"`
+		Version      string   `json:"version"`
+		Pid          int      `json:"pid"`
+		Capabilities []string `json:"capabilities"`
 	}
+	// 能力协商而非协议版本升级:protocol 仍是 1,旧子侧忽略 capabilities
+	// 字段、响应里也不带它,父侧据此知道对端不懂流式(见 CallStream)。
 	if err := w.conn.Call(hctx, methodInitialize, map[string]any{
-		"protocol":    ipcProtocolVersion,
-		"script":      w.script,
-		"hostMethods": w.opts.HostMethods,
+		"protocol":     ipcProtocolVersion,
+		"script":       w.script,
+		"hostMethods":  w.opts.HostMethods,
+		"capabilities": []string{ipc.CapStream, ipc.CapBinary},
 	}, &res); err != nil {
 		return fmt.Errorf("mmnode: 握手失败: %w", err)
 	}
@@ -309,6 +317,10 @@ func (w *Worker) handshake(ctx context.Context) error {
 	}
 	w.mu.Lock()
 	w.version = res.Version
+	w.caps = map[string]struct{}{}
+	for _, c := range res.Capabilities {
+		w.caps[c] = struct{}{}
+	}
 	w.mu.Unlock()
 
 	select {
@@ -335,6 +347,26 @@ func (w *Worker) Version() string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	return w.version
+}
+
+// Capabilities 返回子侧在握手里自报的能力(排序);旧子侧为空。
+func (w *Worker) Capabilities() []string {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	out := make([]string, 0, len(w.caps))
+	for c := range w.caps {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// SupportsStream 报告子侧是否协商了流式 IPC(stream/1)。
+func (w *Worker) SupportsStream() bool {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	_, ok := w.caps[ipc.CapStream]
+	return ok
 }
 
 // Handlers 返回允许调用的 handler 名单(排序)。
@@ -366,6 +398,43 @@ func (w *Worker) Call(ctx context.Context, handler string, params, out any) erro
 	defer cancel()
 	id := w.nextID()
 	err := w.conn.CallID(cctx, id, handler, params, out)
+	if err == nil {
+		return nil
+	}
+	if cctx.Err() != nil {
+		w.cancelRemote(id)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return ipc.NewError(ipc.CodeCanceled, "调用方已取消")
+		}
+		return ipc.NewError(ipc.CodeTimeout, "请求超时")
+	}
+	return err
+}
+
+// CallStream 调一个 handler 并按序消费它 emit 的增量块(进度/token/
+// 二进制),最终结果解码进 out。onChunk 同步执行:它慢,子侧就被信用
+// 窗口按住(背压),不会无限缓冲。ctx 取消或超时会同时发 $/stream/cancel
+// 与 mmnode/cancel,脚本侧 signal 随之 abort;返回码与 Call 同规矩
+// (-32003 已取消 / -32002 超时)。Timeout 是含流式全程的总预算。
+//
+// 旧子侧(握手没报 stream/1)自动退回普通 Call:onChunk 永不被调用,
+// 只拿最终结果——所以 handler 的最终结果必须自包含完整结论。
+func (w *Worker) CallStream(ctx context.Context, handler string, params any,
+	onChunk func(ipc.Chunk) error, out any, opts ...ipc.StreamOption) error {
+	if !w.allowsHandler(handler) {
+		return ipc.NewError(ipc.CodeUnauthorized, "父侧未允许调用该 handler: "+handler)
+	}
+	if !w.SupportsStream() {
+		return w.Call(ctx, handler, params, out)
+	}
+	timeout := w.opts.Timeout
+	if timeout <= 0 {
+		timeout = defaultIPCTimeout
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	id := w.nextID()
+	err := w.conn.CallStreamID(cctx, id, handler, params, onChunk, out, opts...)
 	if err == nil {
 		return nil
 	}
@@ -587,9 +656,10 @@ func runServer(ctx context.Context, script string, opts ServeOptions, rwc io.Rea
 func registerProtocol(conn *ipc.Conn, b *ipcBridge) {
 	conn.Handle(methodInitialize, func(_ context.Context, req ipc.Request) (any, error) {
 		var in struct {
-			Protocol    int      `json:"protocol"`
-			Script      string   `json:"script"`
-			HostMethods []string `json:"hostMethods"`
+			Protocol     int      `json:"protocol"`
+			Script       string   `json:"script"`
+			HostMethods  []string `json:"hostMethods"`
+			Capabilities []string `json:"capabilities"`
 		}
 		if err := json.Unmarshal(req.Params, &in); err != nil {
 			return nil, ipc.NewError(ipc.CodeInvalidParams, "initialize 参数不是合法 JSON")
@@ -599,8 +669,12 @@ func registerProtocol(conn *ipc.Conn, b *ipcBridge) {
 				fmt.Sprintf("协议版本必须是 %d,收到 %d", ipcProtocolVersion, in.Protocol))
 		}
 		b.setHostMethods(in.HostMethods)
+		// 父侧能力只作记录:真正决定发不发增量块的是每个请求自己的
+		// stream opt-in(ipc 层),旧父侧不带 opt-in 就只收最终结果。
+		b.setPeerCapabilities(in.Capabilities)
 		return map[string]any{
 			"protocol": ipcProtocolVersion, "version": version, "pid": os.Getpid(),
+			"capabilities": []string{ipc.CapStream, ipc.CapBinary},
 		}, nil
 	})
 	conn.Handle(methodCancel, func(_ context.Context, req ipc.Request) (any, error) {
@@ -627,6 +701,7 @@ type ipcBridge struct {
 
 	mu          sync.RWMutex
 	hostMethods map[string]struct{}
+	peerCaps    map[string]struct{}
 	services    map[string]*jsrt.Service
 	readySent   bool
 	reqs        map[string]*inflight
@@ -652,6 +727,8 @@ type inflight struct {
 	handler string
 	svc     *jsrt.Service
 	cancel  context.CancelFunc
+	// sender 是本次请求的增量发送端:脚本 emit 经 invoke 按 id 找到它。
+	sender *ipc.StreamSender
 }
 
 func newIPCBridge(conn *ipc.Conn, opts ServeOptions) *ipcBridge {
@@ -712,6 +789,17 @@ func (b *ipcBridge) setHostMethods(methods []string) {
 	}
 }
 
+// setPeerCapabilities 记录父侧握手自报的能力(诊断与未来门控用;
+// 当前发块与否由每请求的 stream opt-in 决定,见 ipc.StreamSender)。
+func (b *ipcBridge) setPeerCapabilities(caps []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.peerCaps = map[string]struct{}{}
+	for _, c := range caps {
+		b.peerCaps[c] = struct{}{}
+	}
+}
+
 func (b *ipcBridge) allowedHost(method string) bool {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -732,14 +820,26 @@ func (b *ipcBridge) addHandler(service string, svc *jsrt.Service) error {
 	}
 	b.services[name] = svc
 	b.mu.Unlock()
-	b.conn.Handle(name, func(ctx context.Context, req ipc.Request) (any, error) {
-		return b.dispatch(ctx, name, svc, req)
+	b.conn.HandleStream(name, func(ctx context.Context, req ipc.Request, sender *ipc.StreamSender) (any, error) {
+		return b.dispatch(ctx, name, svc, req, sender)
 	})
 	return nil
 }
 
+// requestIDKey 把帧 id 归一成字符串坐标:字符串 id 去掉 JSON 引号,
+// 这样父侧 mmnode/cancel{id:"q-1"}、脚本 emit 的 id、取消事件的 id
+// 三处用的是同一个键。(此前 reqs 以带引号的原始 JSON 为键,
+// mmnode/cancel 永远查不到在途请求,取消只能靠子侧超时兜底。)
+func requestIDKey(raw json.RawMessage) string {
+	var str string
+	if err := json.Unmarshal(raw, &str); err == nil {
+		return str
+	}
+	return string(raw)
+}
+
 // dispatch 执行一次 handler 调用:限流 → 超时 → 交给 JS → 回结果。
-func (b *ipcBridge) dispatch(parent context.Context, name string, svc *jsrt.Service, req ipc.Request) (any, error) {
+func (b *ipcBridge) dispatch(parent context.Context, name string, svc *jsrt.Service, req ipc.Request, sender *ipc.StreamSender) (any, error) {
 	if b.cpuDead.Load() {
 		return nil, ipc.NewError(ipc.CodeCPUBudget, "worker 已因 CPU 预算超限作废,请重启")
 	}
@@ -754,9 +854,9 @@ func (b *ipcBridge) dispatch(parent context.Context, name string, svc *jsrt.Serv
 	}
 	reqCtx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	id := string(req.ID)
+	id := requestIDKey(req.ID)
 	b.mu.Lock()
-	b.reqs[id] = &inflight{handler: name, svc: svc, cancel: cancel}
+	b.reqs[id] = &inflight{handler: name, svc: svc, cancel: cancel, sender: sender}
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
@@ -773,7 +873,9 @@ func (b *ipcBridge) dispatch(parent context.Context, name string, svc *jsrt.Serv
 	// 那等于杀掉 worker(设计 §4.11 明确不该这么做)。reqCtx 只用来决定「什么时候回
 	// -32002/-32003」,JS 那边是协作式取消(AbortSignal)。
 	go func() {
-		value, err := svc.Call(parent, "invoke", req.Params, id)
+		// parent 是每请求 ctx(取消/超时都会取消它),更不能传给 JS:
+		// 理由同上,中断会作废整个 worker。JS 只认连接 ctx 与 signal。
+		value, err := svc.Call(b.conn.Context(), "invoke", req.Params, id)
 		done <- outcome{value: value, err: err}
 	}()
 	select {
@@ -909,6 +1011,45 @@ func (b *ipcBridge) invoke(ctx context.Context, method, argsJSON string) (string
 			return "", ipc.NewError(ipc.CodeUnauthorized, "父侧未授权: "+spec.Method)
 		}
 		if err := b.conn.Notify(ctx, hostMethodPrefix+spec.Method, spec.Params); err != nil {
+			return "", err
+		}
+		return "", nil
+	case "emit", "emitBytes":
+		// 脚本侧 ctx.emit/emitBytes:按请求 id 找到 sender 发增量块。
+		// Send 在信用耗尽时阻塞——这个 invoke goroutine 停住,JS 那边
+		// await emit 的 Promise 就不结算,背压由此传回脚本生产者。
+		// 旧父侧(没 opt-in)时 sender 是丢弃模式,emit 立刻成功。
+		var spec struct {
+			ID     string          `json:"id"`
+			Data   json.RawMessage `json:"data"`
+			Base64 string          `json:"base64"`
+		}
+		if err := json.Unmarshal([]byte(argsJSON), &spec); err != nil {
+			return "", ipc.NewError(ipc.CodeInvalidParams, "emit 参数不是合法 JSON")
+		}
+		b.mu.RLock()
+		req := b.reqs[spec.ID]
+		b.mu.RUnlock()
+		if req == nil || req.sender == nil {
+			return "", ipc.NewError(ipc.CodeCanceled, "请求已结束或已取消,不能再 emit")
+		}
+		if method == "emit" {
+			if err := req.sender.SendRaw(spec.Data); err != nil {
+				return "", err
+			}
+			return "", nil
+		}
+		// JS→Go 这一跳是进程内 JSON,二进制只能 base64;脚本侧已切成
+		// 48 KiB 一块,这里再设上限防单次 invoke 塞大对象(AGENTS §5.6)。
+		// Go→父侧的线格式是原始字节分帧,没有 base64 膨胀。
+		raw, err := base64.StdEncoding.DecodeString(spec.Base64)
+		if err != nil {
+			return "", ipc.NewError(ipc.CodeInvalidParams, "emitBytes 的 base64 不合法")
+		}
+		if len(raw) > 256<<10 {
+			return "", ipc.NewError(ipc.CodeFrameLimit, "emitBytes 单块超过 256 KiB,请切分")
+		}
+		if err := req.sender.SendBytes(raw); err != nil {
 			return "", err
 		}
 		return "", nil

@@ -392,6 +392,28 @@ TS 插件的每次调用（`apply`、工具、事件/后台监听、`waterfall`�
 （`ada:jobs`）或 Go 插件，并与宿主协商预算。机制细节见
 `ada_jsrt/docs/mmnode-design.md` §4.3.2。
 
+### 4.0.6 流式 IPC（mmnode serve 形态）
+
+进程内 TS 插件的 `ctx` 没有流式增量面；需要长任务进度、token 流或大载荷
+分块传输时，把这段工作放到 **mmnode serve sidecar** 形态：脚本用
+`mmnode:ipc` 的 `handle(name, async (params, ctx) => {...})` 注册 handler，
+`await ctx.emit(data)` 发 JSON 增量块（进度/token），
+`await ctx.emitBytes(uint8array)` 发原始字节（自动切成 ≤64 KiB 分帧，
+总量不限、不撞 8 MiB 单行上限、线格式无 base64 膨胀）；父侧 Go 用
+`Worker.CallStream` 按序消费。机制细节见
+`ada_jsrt/docs/mmnode-design.md` §4.11.2，要点：
+
+- **背压是真的**：信用窗口（默认 16 块）——父侧消费慢，`await emit`
+  就停住。生产循环里必须 `await emit`，不要攒一大批再发。
+- **最终返回值必须自包含完整结论**：旧父侧用普通 `Call` 调进来时增量
+  被丢弃（`emit` 立刻成功），只能拿到返回值；新父侧对旧子侧也会自动
+  退回普通 `Call`。增量是进度/加速，不是唯一数据源。
+- **取消是协作式的**：父侧取消/超时会 abort `ctx.signal` 并让阻塞中的
+  `emit` 以 `-32003` 失败；handler 应据此尽快收尾。`Timeout` 是含流式
+  全程的总预算，长流要把预算给够。
+- 能力协商走握手 `capabilities:["stream/1","binary/1"]`，协议版本不变；
+  `params` 与最终返回值仍受单行 8 MiB 上限，大载荷放增量块。
+
 ### 4.1 注入上下文（以及怎么让用户看见）
 
 「上下文注入」指的是**在模型调用前把一段内容并入请求**，而不是发一条用户消息。

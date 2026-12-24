@@ -39,7 +39,12 @@ func handlerNameOf(service string) (string, bool) {
 //
 // 约定(与设计 §4.11 的 JS API 一致):
 //
-//	handle(name, fn)         fn(params, {signal}) 可以是 async,返回值按 JSON 回给父侧
+//	handle(name, fn)         fn(params, {signal, emit, emitBytes}) 可以是 async,
+//	                         返回值按 JSON 回给父侧(最终结果,必须自包含);
+//	                         await emit(data) 发一块 JSON 增量(进度/token),
+//	                         await emitBytes(uint8array) 发原始字节(自动切分);
+//	                         两者都受信用窗口背压:父侧消费慢,await 就停住。
+//	                         父侧是旧对端(普通 Call)时增量被丢弃,emit 立刻成功
 //	request(method, params)  await 父侧能力,白名单由握手决定;失败 throw(带 code)
 //	notify(method, params)   单向通知,不等父侧
 //	log(level, text, fields) 结构化日志(mmnode/log 通知,由父侧落盘)
@@ -67,8 +72,24 @@ function call(method, payload) {
   return Promise.resolve(p).catch(function (e) { throw ipcError(e); });
 }
 
+// b64encode 把一小块字节编成 base64:JS→Go 的 invoke 只走 JSON 字符串,
+// 这一跳只能 base64(脚本侧切 48 KiB 一块);Go→父侧线格式是原始字节。
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function b64encode(bytes) {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i];
+    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    out += B64[a >> 2] + B64[((a & 3) << 4) | (b >> 4)];
+    out += i + 1 < bytes.length ? B64[((b & 15) << 2) | (c >> 6)] : "=";
+    out += i + 2 < bytes.length ? B64[c & 63] : "=";
+  }
+  return out;
+}
+
 // service 是 handle() 交给宿主的服务对象:
-//   invoke(params, id) 由宿主按帧调用,id 用来对上 mmnode/cancel;
+//   invoke(params, id) 由宿主按帧调用,id 用来对上 mmnode/cancel 与 emit;
 //   cancel(id) 由宿主在父侧取消时调用,abort 该请求的 signal。
 function service(fn) {
   return {
@@ -78,9 +99,38 @@ function service(fn) {
       controllers.set(key, ctl);
       const done = function (v) { controllers.delete(key); return v; };
       const fail = function (e) { controllers.delete(key); throw e; };
+      // emit 串行链:不 await 连续 emit 也保持顺序;await 则拿到背压
+      // (信用耗尽时 Promise 不结算)。链本身吞掉失败,单次 emit 的
+      // Promise 仍如实 reject,handler 据此知道已被取消。
+      let chain = Promise.resolve();
+      const enqueue = function (job) {
+        const run = chain.then(job);
+        chain = run.catch(function () { return undefined; });
+        return run;
+      };
+      const emit = function (data) {
+        return enqueue(function () {
+          return call("emit", { id: key, data: data === undefined ? null : data });
+        }).then(function () { return undefined; });
+      };
+      const emitBytes = function (input) {
+        let bytes;
+        if (input instanceof Uint8Array) bytes = input;
+        else if (input instanceof ArrayBuffer) bytes = new Uint8Array(input);
+        else if (Array.isArray(input)) bytes = Uint8Array.from(input);
+        else return Promise.reject(new TypeError("emitBytes(bytes):需要 Uint8Array/ArrayBuffer/number[]"));
+        return enqueue(async function () {
+          // 48 KiB 一块逐块 await:单次 invoke 不塞大对象,且每块都过背压。
+          for (let off = 0; off < bytes.length || (off === 0 && bytes.length === 0); off += 49152) {
+            const part = bytes.subarray(off, Math.min(off + 49152, bytes.length));
+            await call("emitBytes", { id: key, base64: b64encode(part) });
+            if (bytes.length === 0) break;
+          }
+        }).then(function () { return undefined; });
+      };
       let out;
       try {
-        out = fn(params, { signal: ctl.signal });
+        out = fn(params, { signal: ctl.signal, emit: emit, emitBytes: emitBytes });
       } catch (e) {
         controllers.delete(key);
         throw e;

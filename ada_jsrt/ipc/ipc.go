@@ -101,6 +101,9 @@ type Message struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
+	// Stream 是流式扩展的 opt-in 字段(见 stream.go):只有 CallStream
+	// 的请求带它。旧对端忽略未知字段、只回最终结果,不受影响。
+	Stream *StreamRequest `json:"stream,omitempty"`
 }
 
 // IsRequest 表示带 id 的方法调用,调用方要等响应。
