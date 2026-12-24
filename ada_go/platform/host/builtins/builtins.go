@@ -1,6 +1,8 @@
 // Package builtins 是宿主共用的内置 Go 插件注册表与 caps 接线;host/cli 与 host/server 共享。
 package builtins
 
+//go:generate go run ../../../scripts/tools/hostmod-gen -root ../../..
+
 import (
 	"github.com/issueye/ada_go_v2/platform/assemble"
 	"github.com/issueye/ada_go_v2/platform/caps"

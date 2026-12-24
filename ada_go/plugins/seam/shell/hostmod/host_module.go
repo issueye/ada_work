@@ -18,9 +18,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/plugins/seam/shell"
 	"github.com/issueye/ada_jsrt/pluginhost"
 )
+
+// init 自注册:贡献者声明自己,中心清单不再枚举(见 platform/hostmod)。
+func init() {
+	hostmod.MustRegister(ShellModule())
+	hostmod.MustRegister(JobsModule())
+}
 
 // chain 在调用时取 shell 服务链:注册是静态的,服务装配是动态的。
 func chain(info pluginhost.CallInfo) *shell.Chain {

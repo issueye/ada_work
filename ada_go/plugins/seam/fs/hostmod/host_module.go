@@ -12,10 +12,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/plugins/seam/fs"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
 	"github.com/issueye/ada_jsrt/pluginhost"
 )
+
+// init 自注册:贡献者声明自己,中心清单不再枚举(见 platform/hostmod)。
+func init() { hostmod.MustRegister(HostModule()) }
 
 // HostModule 返回 ada:fs 的宿主模块贡献。
 // fs 服务缺席时模块不进模块表(静态 import 失败),与迁移前一致。

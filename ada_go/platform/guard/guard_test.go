@@ -91,10 +91,10 @@ func TestBridgeSeamImportRatchet(t *testing.T) {
 }
 
 // TestPlatformPluginImportsOnlyCompositionRoots:platform 下 import
-// plugins/* 的只许 bridge(托管机制,受上一条棘轮约束)、host/**
-// (组合根:builtins 清单与宿主适配)与 hostmod(贡献者清单,与
-// builtins 同理是清单不是耦合)。其余 platform 包 import 插件
-// 说明业务逻辑漏进了基础设施。
+// plugins/* 的只许 bridge(托管机制,受上一条棘轮约束)与 host/**
+// (组合根:builtins 清单、贡献者发现生成物与宿主适配)。hostmod
+// 已改为贡献者自注册,不再枚举清单,豁免随之取消。其余 platform
+// 包 import 插件说明业务逻辑漏进了基础设施。
 func TestPlatformPluginImportsOnlyCompositionRoots(t *testing.T) {
 	root := repoRoot(t)
 	platform := filepath.Join(root, "ada_go", "platform")
@@ -104,7 +104,7 @@ func TestPlatformPluginImportsOnlyCompositionRoots(t *testing.T) {
 			t.Fatal(err)
 		}
 		top := strings.Split(filepath.ToSlash(rel), "/")[0]
-		if top == "bridge" || top == "host" || top == "hostmod" {
+		if top == "bridge" || top == "host" {
 			continue
 		}
 		data, err := os.ReadFile(file)
@@ -112,7 +112,7 @@ func TestPlatformPluginImportsOnlyCompositionRoots(t *testing.T) {
 			t.Fatal(err)
 		}
 		if m := importPattern.FindStringSubmatch(string(data)); m != nil {
-			t.Errorf("platform/%s import 了 %q:platform 下只有 bridge/host/hostmod 能 import plugins/*", rel, m[1])
+			t.Errorf("platform/%s import 了 %q:platform 下只有 bridge/host 能 import plugins/*", rel, m[1])
 		}
 	}
 }

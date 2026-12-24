@@ -10,6 +10,9 @@ import (
 	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_jsrt/pluginhost"
+
+	// 贡献者靠组合根空白 import 发现;测试二进制同样经 builtins 拉入。
+	_ "github.com/issueye/ada_go_v2/platform/host/builtins"
 )
 
 func TestDefaultRegistryHasSamples(t *testing.T) {
@@ -57,6 +60,31 @@ func TestRegistryNamespacesInVocabulary(t *testing.T) {
 	for _, ns := range hostmod.DefaultRegistry().Namespaces() {
 		if !caps.ValidHostNamespace(ns) {
 			t.Errorf("贡献者命名空间 %q 不在 host 词表内,请先在 platform/caps 登记", ns)
+		}
+	}
+}
+
+// TestRegisterConflict:自注册冲突/非法直接报错,不取决于 init 顺序。
+func TestRegisterConflict(t *testing.T) {
+	// 用已自注册的 sched 命名空间重复注册,必须报错。
+	again := pluginhost.Module{NS: "sched", ShimJS: "export {}",
+		New: func(pluginhost.Consumer) (pluginhost.Instance, error) { return nil, nil }}
+	if err := hostmod.Register(again); err == nil {
+		t.Fatal("重复注册同一命名空间应报错")
+	}
+	if err := hostmod.Register(nil); err == nil {
+		t.Fatal("注册 nil 应报错")
+	}
+	bad := pluginhost.Module{NS: "Bad NS", ShimJS: "export {}",
+		New: func(pluginhost.Consumer) (pluginhost.Instance, error) { return nil, nil }}
+	if err := hostmod.Register(bad); err == nil {
+		t.Fatal("非法命名空间应报错")
+	}
+	// 顺序确定性:Contributors 按命名空间排序。
+	mods := hostmod.Contributors()
+	for i := 1; i < len(mods); i++ {
+		if mods[i-1].Namespace() >= mods[i].Namespace() {
+			t.Fatalf("Contributors 应按命名空间排序: %s >= %s", mods[i-1].Namespace(), mods[i].Namespace())
 		}
 	}
 }

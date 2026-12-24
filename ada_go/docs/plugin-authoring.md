@@ -332,8 +332,12 @@ bridge 已无业务模块，`jsrt.Host` 已清掉全部业务字段，只留机�
 （provide/emit/on/effect/waterfall/tool/store/sessionStore、网络与子进程
 出口、stdin）与 dispatch/dispatchAsync。
 
-注册时机与 shim 收集（第二批定版，第四批收尾）：贡献者**静态预注册**进
-注册表（`hostmod.DefaultRegistry`，由 `host-modules` 插件提供
+注册时机与 shim 收集（第二批定版，第四批收尾）：贡献者包在 `init` 里
+**自注册**（`hostmod.MustRegister`），`platform/hostmod` 不再枚举贡献者
+清单；组合根 `platform/host/builtins` 的 `contributors_gen.go` 以空白
+import 拉入全部贡献者包（`scripts/tools/hostmod-gen` 扫描
+`plugins/seam/*/hostmod` 生成，勿手改，门禁测试核对与目录一致）。
+`hostmod.DefaultRegistry` 把已自注册贡献者装入注册表，由 `host-modules` 插件提供
 `host.modules` 服务）。**preset 的 enable 清单必须包含 `host-modules`**：
 第四批起 bridge 不再用默认注册表兜底，服务缺席时 TS 插件装配直接报错
 （loader 给 TS 插件声明了 `host.modules` 可选 inject 只为装配排序）；shim 在消费 TS 插件 Apply 时按注册表快照收集，
@@ -358,7 +362,9 @@ apply 期调用（`CallInfo.Applying`），注册的 section 随消费插件卸�
    纯机制模块住 `ada_jsrt/pluginhost`；带业务语义的模块住对应 seam/provider
    插件（seam 模块住 `plugins/seam/<name>/hostmod` 子包，或其实现所在的包，
    如 sched），调用时经 `CallInfo.Services` 取自己的服务链，策略装饰器照常生效。
-2. 在 `hostmod.DefaultRegistry` 静态预注册；命名空间冲突装配期报错。
+2. 在贡献者包的 `init` 里 `hostmod.MustRegister(HostModule())` 自注册，
+   然后跑 `go generate ./platform/host/builtins/...` 更新发现生成物；
+   不改任何中心清单。命名空间冲突在启动期报错。
    只有 Go 内置代码能注册，TS 插件不能——这是信任边界。
 3. 新能力默认 opt-in（实现 `OptIn() bool` 返回 true）：兼容期旧名单不包含它，
    未显式声明的插件不自动继承；`host` 白名单语义不变（缺省零命名空间、显式列表、`"*"`），
