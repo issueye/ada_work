@@ -260,7 +260,7 @@ P1 之后的拆分计划（**下一步就要做，不是待办清单**）：`ser
 | stdout / stderr | `run` 模式：`console.log/info/debug` → stdout，`warn/error` → stderr；`ctx.log` → stderr。`serve` 模式：**全部 → stderr**（stdout 是 IPC 通道） | §4.4 |
 | stdin | v1 不提供；P2 加 `Host.Stdin`（`serve` 模式下 stdin 是 IPC 通道，不能再当输入） | §4.4 |
 | 结束 | `main()` 结算 / `process.exit(n)` / 信号 / `--timeout`；`serve` 模式到 `mmnode/shutdown` 或 stdin EOF | §4.3 |
-| 退出码 | `0` 成功；`1` 编译或运行失败；`2` 用法错误；`124` 超时；`130` SIGINT；`143` SIGTERM | 与 `ada` CLI（0/1/2）对齐并扩展 |
+| 退出码 | `0` 成功；`1` 编译或运行失败；`2` 用法错误；`124` 墙钟超时；`125` CPU 忙碌预算超限；`130` SIGINT；`143` SIGTERM | 与 `ada` CLI（0/1/2）对齐并扩展；124/125 分开是让 shell/CI 区分「等太久」与「烧太多 CPU」（§4.3.2） |
 
 **模块白名单**：
 
@@ -330,7 +330,8 @@ mmnode run script.ts [-- args]
 | `main()` 结算 | 返回数字 → 退出码；其它 → 0。随后 `Close` |
 | `process.exit(n)` | `ExitRequest` → `requestExit` → `Close` → `Wait` 返回 `ExitError{n}` |
 | 信号 | 捕获 SIGINT/SIGTERM → 取消调用 ctx（中断 JS）→ `Close` → 130/143 |
-| `--timeout` | 同信号路径，退出码 124 |
+| `--timeout` | 同信号路径，退出码 124（墙钟，等待也计入） |
+| CPU 超限 | 看门狗中断 JS → 运行时作废 → 退出码 125（忙碌预算，等待不计，§4.3.2） |
 
 **未处理的拒绝/异常**：`OnEvent` 收到 `unhandled_rejection` / `uncaught_exception` 时打印
 stderr 并置「失败」标记（默认最终退出码 1，`--no-exit-on-error` 关）。`OnEvent` 可能在循环
@@ -356,6 +357,32 @@ goroutine 上被调用，**不能直接 `Close`**（`Terminate` 会等循环，�
 | 退出 | `Ctrl-C`/`SIGTERM` → ctx 取消 → 130/143,不打印「重跑」 |
 | 已知边界 | 新增一个被 import 的文件时,要先改一次被监听文件才被发现(不监听目录) |
 （`serve` 模式天然常驻，不需要它。）
+
+#### 4.3.2 CPU 硬限额（看门狗，✅ 已落地）
+
+四类限额语义不同，不要混用：
+
+| 限额 | 计什么 | 默认 | 超限结局 |
+|---|---|---|---|
+| `--max-memory`（`Limits.MemoryBytes`） | JS 堆保留+分配 | 256 MiB | 引擎中断，`ErrMemoryLimit` |
+| `--startup-timeout`（`Limits.StartupTimeout`） | 启动墙钟（含顶层 await 等待） | 30s | `ErrStartupTimeout` |
+| `--timeout` / `--ipc-timeout`（调用 ctx） | 单次调用/请求墙钟（等待也计入） | 不限 / 30s | 取消 ctx，退出码 124 / IPC `-32002` |
+| `--cpu-budget`（`Limits.CPUBudget`） | 单次调用（及启动）的**忙碌时间**：同步占用事件循环的时间，等待定时器/IO/宿主异步不计 | 30s（`0` 表示不限） | 看门狗中断，`ErrCPUBudgetExceeded`，退出码 125 / IPC `-32005`，运行时作废须重建 |
+
+机制（`jsrt/cpu.go`）：moejs 没有 fuel/指令计数，JS 又跑在事件循环 goroutine 上
+（Resident 下宿主拿不到它的 OS 线程），跨平台读线程 CPU 时间要钉线程 + 三套系统
+调用。看门狗改用**探针采样**：每间隔（预算/20，收进 [2ms, 50ms]）向循环投一个
+空任务；探针在一个间隔内没被执行，说明循环正被同步 JS（或同步宿主回调）占住，
+该间隔计入忙碌。计量是采样近似（误差不超过一个间隔），分片计算按单次调用累计，
+让出循环的短片段按采样计入。同一运行时并发在途的调用共享计量（无法归因到具体
+哪一个）；无在途调用时 Resident 后台回调（`setInterval` 等）按连续忙碌累计。
+超限不是静默的：中断 JS、标记 `broken`、发 `cpu_budget_exceeded` 事件（mmnode
+打到 stderr）、唤醒在途调用与 `Wait`，错误可 `errors.Is(ErrCPUBudgetExceeded)`
+与墙钟超时区分。插件侧同一套机制：`bridge.Options.CPUBudget`（宿主策略，默认
+30s，负值不限；不进插件清单，插件不能自报放宽），超限后经既有 `OnBroken`
+自动重载。长计算脚本用 `--cpu-budget` 调大或关掉；等待型长任务不受影响，
+这是它与 `--timeout` 的分工。同步宿主回调阻塞期间循环被占，计入忙碌；
+宿主 Go 代码自身死循环看门狗停不掉（中断只能停 JS，与取消同级边界）。
 
 ### 4.4 console 与 stdio
 
@@ -559,7 +586,8 @@ export * from "./<用户入口>";
 | `Permissions.Child` | 关闭 | 执行外部程序是显式能力，`--allow-run git,pwsh` 才开 |
 | `DisableDynamicCode` | `true` | 规范禁止 `eval` |
 | `Limits.MemoryBytes` | 256 MiB | 与 `node-runtime-design.md` 示例一致 |
-| `Limits.StartupTimeout` | 30s | 顶层 await 上限 |
+| `Limits.StartupTimeout` | 30s | 顶层 await 墙钟上限 |
+| `Limits.CPUBudget` | 30s | 单次调用忙碌预算，`--cpu-budget 0` 不限（§4.3.2） |
 | `ExitPolicy` / `Mode` | `ExitRequest` / `LoopResident` | §4.3 |
 
 CLI → Options 映射（只列差异项）：
@@ -574,7 +602,7 @@ CLI → Options 映射（只列差异项）：
 | `--deny-net` / `--allow-net <host[:port],...>` / `--allow-private-ips` | `Net.*` |
 | `--allow-run <prog,...>` | `Child.Enabled=true` + `Allow` |
 | `--env <NAME,...>` | `Env.Allow`（替换默认 `["*"]`） |
-| `--max-memory` / `--startup-timeout` / `--timeout` | `Limits.*` / 调用 ctx deadline |
+| `--max-memory` / `--startup-timeout` / `--timeout` / `--cpu-budget` | `Limits.*` / 调用 ctx deadline（§4.3.2 的四类限额） |
 
 > 权限判定只在 Go 侧（`fsPolicy`/`netPolicy`/`Child.check`），mmnode 只是执行者；
 > `--read-only` 之后 JS 拿到 `EROFS`，不是「看起来只读」。
@@ -680,6 +708,7 @@ agent 进程 (ada_go / 宿主)                     mmnode 进程
 | `-32002` | 超时（请求方预算耗尽） |
 | `-32003` | 已取消（收到 `mmnode/cancel`） |
 | `-32004` | 协议版本不匹配 |
+| `-32005` | CPU 忙碌预算超限（worker 已作废，父侧应重启；与 `-32002` 墙钟超时区分） |
 | `-32006` | 帧/并发超限 |
 
 #### 握手与生命周期
@@ -736,7 +765,7 @@ export function dispose() { /* shutdown 前调用，逆序清理 */ }
   `signal.aborted` 变 true。**不**对 JS 发 `jsrt` 中断：中断是「整运行时」级的，Resident 下
   会把 worker 标成 `broken`（`runtime.go` 2901–2914），等于把 worker 杀掉；那属于
   `mmnode/shutdown{force:true}` 或父侧 kill，不是普通取消。
-- 冷边界：纯 CPU 死循环**不会**被取消（没有抢占）。父侧超时后回 `-32002` 并自行决定是否杀掉 worker。
+- 冷边界：取消本身仍是协作式的，但纯 CPU 死循环由子侧 CPU 看门狗截断（§4.3.2）：handler 回 `-32005` 后子侧排空响应并以 125 退出，父侧据此重启，不再需要父侧 kill 才能脱困。
 
 #### Go 侧 API
 
@@ -784,6 +813,7 @@ inproc 实现都满足它；`mmnode:ipc` 的 native 只是把 JS 调用转给当
 | 项 | 约定 |
 |---|---|
 | 单请求超时 | 默认 30s（`--ipc-timeout` 或 `ServeOptions.Timeout`）；超时先发 `mmnode/cancel`，仍不收尾则回 `-32002` |
+| CPU 忙碌预算 | 默认 30s（`--cpu-budget` 或 `ServeOptions.Limits.CPUBudget`，负值/`0` 不限）；超限中断 JS、回 `-32005` 后子侧以 125 退出，父侧据此重启（不自动重启） |
 | 并发 | 子侧同时在跑的 handler ≤ 8（可配）；超出的父侧请求排队，队列上限 32，溢出回 `-32006` |
 | 帧 | 单行 ≤ 8 MiB；超过 `-32006`，连接继续可用 |
 | 关闭 | `shutdown` → 停止接收新请求 → 等 in-flight（上限 `CloseTimeout`，默认 5s）→ 退出 0；`shutdown{force:true}` 直接中断 JS；超时由父侧 kill |
@@ -955,7 +985,7 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 | IPC 生命周期 | ✅ stdin EOF / 显式 shutdown 后退出 0（stdio 与 inproc）；✅ ready 之前父侧不派发（`Worker.Call` 过名单）；⬜ 子进程非 0 退出带 stderr 尾部（`ExitError` 已实现但未写用例）；⬜ 父侧 kill 后无僵尸进程 |
 | IPC 一致性 | ✅ 同一脚本 `TestServeInprocCall`（inproc）与 `TestServeStdio`（spawn 子进程）跑同一组断言（handler 名单/调用结果/关闭） |
 | 进程管理 | 崩溃退出（非 0）→ 桌面管理器按退避重启；`shutdown` 后**不**重启；窗口内连续失败触发熔断（扩 `keeper_test.go`） |
-| 模型边界 | `--timeout` 中断死循环 → 124；SIGINT → 130；`Close` 后无 goroutine/fd 泄漏（`-race`） |
+| 模型边界 | `--timeout` 中断死循环 → 124；`--cpu-budget` 截断纯 CPU 死循环 → 125 且长等待不误杀（`jsrt.TestCPUBudget*`/`mmnode.TestCPUBudget*`/`TestServeCPUBudget`/CLI `TestRunCPUBudgetFlag`）；SIGINT → 130；`Close` 后无 goroutine/fd 泄漏（`-race`） |
 | 性能 | 冷启动（编译 + Link + Load）≤ 150 ms；`Call` 开销仍 ≤ 20 µs；IPC 往返（本机 echo）≤ 1 ms |
 
 ---
@@ -972,7 +1002,7 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 6. **虚拟路径**：脚本看到 `/workspace`，看不到宿主真实路径；报错里不泄露宿主根。
 7. **IPC 只有 stdio 与 inproc**：没有 TCP/命名管道；没有自动重连/重启（归父侧）。
 8. **IPC 只能传 JSON**：>256 KiB 的负载请传路径/句柄；没有共享内存。
-9. **IPC 取消是协作式的**：没有抢占；纯 CPU 死循环只能由父侧 kill。`shutdown{force:true}` 才会中断 JS（并让 worker 作废）。
+9. **IPC 取消是协作式的**：普通取消没有抢占；但纯 CPU 死循环由子侧 CPU 看门狗截断并回 `-32005`（§4.3.2），worker 作废后父侧应重启。`shutdown{force:true}` 也会中断 JS（并让 worker 作废）。
    补充（P1 实测）：取消靠 `AbortSignal`，**不响应 abort 的 handler 会继续占着调用位**——
    jsrt 的 `callMu` 让调用串行，后续 `Call` 会排队而不是并行；父侧超时只回 `-32002`，不杀进程。
 10. **不是沙箱**：与 `go run` 同级信任；`--read-only` 是防手滑，不是防恶意。
@@ -1031,8 +1061,9 @@ mmnode run <script.ts|dir> [options] [-- args...]
   --allow-run <prog,...>    允许 child_process
   --env <NAME,...>          收窄 process.env
   --max-memory 256MiB
-  --startup-timeout 30s
-  --timeout 0               0 表示不限
+  --startup-timeout 30s     启动墙钟上限
+  --timeout 0               单次调用墙钟上限，0 表示不限
+  --cpu-budget 30s          单次调用 CPU 忙碌预算，0 表示不限（等待不计，超限退出码 125）
   --keep-alive              main 结算后继续运行，直到 process.exit/信号
   --watch                   文件变化重跑（P2）
   --sourcemap=on|off        默认 on

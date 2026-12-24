@@ -165,7 +165,7 @@ CI 用 `mmnode check` 守住它们(见仓库根 `libs.yml`)。
 | `Artifact` | 必填。`compile.Build` 的产物，装配前会做 `Verify`（入口存在、摘要匹配） |
 | `Mode` | `LoopScoped`（默认）或 `LoopResident` |
 | `Permissions` | 文件/网络/子进程/env 白名单；四种作用域均已接入执行入口 |
-| `Limits` | 启动/调用/关闭超时与配额；当前内存上限、FSWorkers、启动超时生效 |
+| `Limits` | 资源限额：内存上限、FSWorkers、启动墙钟超时、CPU 忙碌预算（`CPUBudget`，等待不计，超限 `ErrCPUBudgetExceeded` 且运行时作废；零值不限，默认值由宿主给）生效；调用墙钟超时由宿主套 ctx |
 | `ExitPolicy` | `ExitDeny`（默认，`process.exit` 抛错）或 `ExitRequest`（请求关闭，`Wait` 返回 `ExitError`） |
 | `OnEvent` | 权限拒绝、未处理拒绝等事件回调；可能从请求 goroutine 调用（`fetch` 的权限判定），实现需线程安全 |
 | `MemoryLimit` | JS 堆上限（字节），0 表示不限 |

@@ -73,7 +73,9 @@ func normalizePermissions(p jsrt.Permissions, opts Options) jsrt.Permissions {
 	return p
 }
 
-// limitsOf 返回生效的配额:零值取默认(内存 256 MiB、启动 30s)。
+// limitsOf 返回生效的配额:零值取默认(内存 256 MiB、启动 30s、CPU 忙碌 30s)。
+// CPUBudget 负值是「显式不限」的哨兵(CLI --cpu-budget 0),翻译成 jsrt 的零值;
+// 内存/启动没有不限档位,零与负都取默认(与既有行为一致)。
 func limitsOf(opts Options) jsrt.Limits {
 	l := opts.Limits
 	if l.MemoryBytes <= 0 {
@@ -81,6 +83,12 @@ func limitsOf(opts Options) jsrt.Limits {
 	}
 	if l.StartupTimeout <= 0 {
 		l.StartupTimeout = DefaultStartupTimeout
+	}
+	switch {
+	case l.CPUBudget < 0:
+		l.CPUBudget = 0
+	case l.CPUBudget == 0:
+		l.CPUBudget = DefaultCPUBudget
 	}
 	return l
 }

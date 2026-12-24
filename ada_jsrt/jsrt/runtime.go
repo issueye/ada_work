@@ -44,6 +44,10 @@ var (
 	ErrBroken = errors.New("jsrt: 运行时已损坏")
 	// ErrStartupTimeout 表示入口（含顶层 await）在启动上限内没有完成。
 	ErrStartupTimeout = errors.New("jsrt: 启动超时")
+	// ErrCPUBudgetExceeded 表示单次调用(或启动/后台回调)的忙碌时间超过
+	// Limits.CPUBudget,看门狗已中断 JS 并把运行时标记为损坏。
+	// 它与墙钟超时(context.DeadlineExceeded)可区分:等待不计入忙碌。
+	ErrCPUBudgetExceeded = errors.New("jsrt: CPU 预算超限")
 )
 
 // markBroken 把运行时标记为损坏,并在首次损坏时通知宿主(OnBroken)。
@@ -324,7 +328,8 @@ type Options struct {
 	Mode LoopMode
 	// Permissions 是文件/网络/子进程/环境变量的静态白名单；零值全部拒绝。
 	Permissions Permissions
-	// Limits 是资源限制；零值表示不额外限制。
+	// Limits 是资源限制；零值表示不额外限制(CPUBudget 零值=不限,
+	// 默认值由宿主给,见 Limits 的语义说明)。
 	Limits Limits
 	// ExitPolicy 控制 process.exit；零值是 ExitDeny。
 	ExitPolicy ExitPolicy
@@ -378,13 +383,15 @@ type Runtime struct {
 	opts Options
 
 	// 权限与限制（编译后的策略不可变，可并发使用）。
-	mode        LoopMode
-	perms       Permissions
-	fsPerm      FSPermission
-	fsPolicy    *fsPolicy
-	fsEnforce   bool
-	netPolicy   *netPolicy
-	limits      Limits
+	mode      LoopMode
+	perms     Permissions
+	fsPerm    FSPermission
+	fsPolicy  *fsPolicy
+	fsEnforce bool
+	netPolicy *netPolicy
+	limits    Limits
+	// cpu 是 CPU 硬限额看门狗;Limits.CPUBudget 为零时为 nil(不限)。
+	cpu         *cpuWatch
 	exitPolicy  ExitPolicy
 	exitCode    int
 	exitErr     error
@@ -582,6 +589,9 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		fds:          make(map[uint64]*fdEntry),
 		clockStart:   time.Now(),
 	}
+	// CPU 看门狗先于装载启动:模块顶层的死循环也要被截断,
+	// 不能等运行时就绪了才开始计量。
+	r.cpu = newCPUWatch(r, opts.Limits.CPUBudget)
 	go r.worker()
 
 	ready := make(chan error, 1)
@@ -725,6 +735,9 @@ func (r *Runtime) requestExit(code int) {
 
 // load 在 worker 上执行:编译 Artifact 的每个模块 → Link → Load。
 func (r *Runtime) load(ctx context.Context) error {
+	// 启动本身是一次「调用」:顶层同步烧 CPU 计入同一份预算,
+	// 顶层 await 的等待不计(与 StartupTimeout 的墙钟语义区分)。
+	defer r.cpuRegister("启动")()
 	raw := moejs.NewRuntime(moejs.Options{
 		MemoryLimit:        r.memoryLimit,
 		DisableDynamicCode: r.opts.DisableDynamicCode,
@@ -1451,14 +1464,18 @@ func (r *Runtime) load(ctx context.Context) error {
 		select {
 		case err := <-done:
 			if err != nil {
-				return fmt.Errorf("jsrt: 加载失败: %w", err)
+				return fmt.Errorf("jsrt: 加载失败: %w", r.cpuErrOr(err))
 			}
+		case <-r.cpuKillCh():
+			return r.cpuKillErr()
 		case <-ctx.Done():
 			return fmt.Errorf("jsrt: 装配被取消: %w", ctx.Err())
 		}
 		timeout := r.startupTimeout()
 		select {
 		case <-readyCh:
+		case <-r.cpuKillCh():
+			return r.cpuKillErr()
 		case <-time.After(timeout):
 			return fmt.Errorf("%w: 入口在 %s 内未完成", ErrStartupTimeout, timeout)
 		case <-ctx.Done():
@@ -1500,7 +1517,7 @@ func (r *Runtime) load(ctx context.Context) error {
 		close(loadDone)
 		if runErr != nil {
 			release()
-			return fmt.Errorf("jsrt: 加载失败: %w", runErr)
+			return fmt.Errorf("jsrt: 加载失败: %w", r.cpuErrOr(runErr))
 		}
 		select {
 		case <-readyCh:
@@ -3175,7 +3192,9 @@ func (r *Runtime) call(ctx context.Context, export string, withHost bool, args .
 
 	select {
 	case got := <-res:
-		return got.value, got.err
+		return got.value, r.cpuErrOr(got.err)
+	case <-r.cpuKillCh():
+		return nil, r.cpuKillErr()
 	case <-ctx.Done():
 		r.interrupt(ctx.Err())
 		select {
@@ -3263,6 +3282,7 @@ func (r *Runtime) callResident(ctx context.Context, export string, payload [][]b
 		return nil, fmt.Errorf("jsrt: 运行时引导模块缺少 %s", invokeExport)
 	}
 
+	defer r.cpuRegister("调用 " + export)()
 	c := &loopCall{res: make(chan callResult, 1)}
 	posted := r.postToLoop(func(rt *moejs.Runtime) {
 		r.callCtx = ctx
@@ -3319,7 +3339,9 @@ func (r *Runtime) callResident(ctx context.Context, export string, payload [][]b
 
 	select {
 	case got := <-c.res:
-		return got.value, got.err
+		return got.value, r.cpuErrOr(got.err)
+	case <-r.cpuKillCh():
+		return nil, r.cpuKillErr()
 	case <-ctx.Done():
 		r.interrupt(ctx.Err())
 		select {
@@ -3549,7 +3571,9 @@ func (r *Runtime) invokeCallback(ctx context.Context, id uint64, payload [][]byt
 	}
 	select {
 	case got := <-res:
-		return got.value, got.err
+		return got.value, r.cpuErrOr(got.err)
+	case <-r.cpuKillCh():
+		return nil, r.cpuKillErr()
 	case <-ctx.Done():
 		r.interrupt(ctx.Err())
 		select {
@@ -3682,7 +3706,9 @@ func (r *Runtime) invokeMethod(ctx context.Context, id uint64, payload [][]byte)
 	}
 	select {
 	case got := <-res:
-		return got.value, got.err
+		return got.value, r.cpuErrOr(got.err)
+	case <-r.cpuKillCh():
+		return nil, r.cpuKillErr()
 	case <-ctx.Done():
 		r.interrupt(ctx.Err())
 		select {
@@ -3897,6 +3923,14 @@ func (r *Runtime) invokeWaterfall(ctx context.Context, id uint64, input any, nex
 			}
 			// JS 只能返回 JSON;还原成输入类型后,宿主的 `v.(*T)` 才能看到改写。
 			return coerceWaterfall(input, got.value), nil
+		case <-r.cpuKillCh():
+			// 与 ctx 取消同理:worker 可能阻塞在 next 上等结果,
+			// 不放它出来就会泄漏协程;中断已由看门狗发出。
+			select {
+			case nextResp <- wfValue{err: r.cpuKillErr()}:
+			default:
+			}
+			return nil, r.cpuKillErr()
 		case req := <-nextReq:
 			// 在监听器所在的 goroutine 上继续下游,与宿主 waterfall 语义一致。
 			// 下游如果是 Go 处理器,它期望的是类型化输入,因此 next 参数也先还原。
@@ -4031,6 +4065,8 @@ func (r *Runtime) releaseLoopHold() {
 
 // Close 停止运行时。可重复调用。
 func (r *Runtime) Close(ctx context.Context) error {
+	// 先停看门狗:关闭路径自己会中断 JS,不该再被 CPU 超限抢先报成另一种死法。
+	r.cpu.stop()
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -4069,6 +4105,7 @@ func (r *Runtime) Close(ctx context.Context) error {
 
 // shutdown 是 New 失败路径的清理:停 worker 但不要求优雅(还没有可用的 Runtime)。
 func (r *Runtime) shutdown() {
+	r.cpu.stop()
 	r.mu.Lock()
 	r.closed = true
 	r.finish()

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
 	"github.com/issueye/ada_go_v2/platform/kernel"
@@ -31,6 +32,9 @@ type Options struct {
 	Logf func(format string, args ...any)
 	// Compile 覆盖 TS 源码编译选项。
 	Compile compile.Options
+	// CPUBudget 是 TS 插件单次调用的 CPU 忙碌预算(宿主策略):
+	// 零值取 bridge 默认 30s,负值表示不限。见 bridge.Options.CPUBudget。
+	CPUBudget time.Duration
 }
 
 // sourceExts 是会被当作 TS 源码收集的扩展名。
@@ -69,7 +73,7 @@ func Lookup(opts Options) func(m *plugin.Manifest) (kernel.Plugin, error) {
 			}
 			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
 				Inject:       kernel.Inject{Names: m.Inject.Required, Optional: m.Inject.Optional},
-				ConfigSchema: cfgSchema, HostAllow: m.Host, Pool: pool})
+				ConfigSchema: cfgSchema, HostAllow: m.Host, Pool: pool, CPUBudget: opts.CPUBudget})
 		case "ui":
 			return nil, fmt.Errorf("loader: 插件 %q 只有界面(kind=ui),没有 agent 实现;它只能装给桌面宿主", m.ID)
 		default:

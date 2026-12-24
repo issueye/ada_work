@@ -97,6 +97,7 @@ type prelude struct {
 	maxMem       string
 	startup      string
 	timeout      string
+	cpuBudget    string
 	config       string
 	keep         bool
 	cache        bool
@@ -126,7 +127,8 @@ func registerPrelude(p *prelude, fs *flag.FlagSet) {
 	fs.StringVar(&p.allowNet, "allow-net", "", "出站目标白名单(逗号分隔)")
 	fs.StringVar(&p.maxMem, "max-memory", "", "JS 堆上限(如 256MiB)")
 	fs.StringVar(&p.startup, "startup-timeout", "", "启动(含顶层 await)上限")
-	fs.StringVar(&p.timeout, "timeout", "", "单次调用上限,0 表示不限")
+	fs.StringVar(&p.timeout, "timeout", "", "单次调用上限(墙钟),0 表示不限")
+	fs.StringVar(&p.cpuBudget, "cpu-budget", "", "单次调用 CPU 忙碌预算(默认 30s,0 表示不限;等待不计)")
 	fs.StringVar(&p.config, "config", "", "apply(ctx, config) 的配置(JSON 文本或 @文件)")
 	fs.BoolVar(&p.keep, "keep-alive", false, "main 结算后继续运行,直到 process.exit 或信号")
 	fs.BoolVar(&p.cache, "cache", false, "复用 .mmnode/cache 里的编译产物(同一输入 → 同一产物)")
@@ -224,6 +226,20 @@ func (p prelude) options() (mmnode.Options, error) {
 			return opts, usageErrorf("--timeout: %v", err)
 		}
 		opts.Limits.CallTimeout = d
+	}
+	if p.cpuBudget != "" {
+		d, err := parseDuration(p.cpuBudget)
+		if err != nil {
+			return opts, usageErrorf("--cpu-budget: %v", err)
+		}
+		if d < 0 {
+			return opts, usageErrorf("--cpu-budget 不能为负(0 表示不限)")
+		}
+		if d == 0 {
+			// 0 是「显式不限」:翻译成负值哨兵,免得被 limitsOf 当未设置填默认。
+			d = -1
+		}
+		opts.Limits.CPUBudget = d
 	}
 	if p.startup != "" {
 		d, err := parseDuration(p.startup)
@@ -654,8 +670,9 @@ func usage(w io.Writer) {
   --allow-run <prog,...>    允许 node:child_process 执行的程序
   --deny-net | --allow-net <host[:port],...>
   --max-memory <size>       JS 堆上限(默认 256MiB)
-  --startup-timeout <dur>   启动上限(默认 30s)
-  --timeout <dur>           单次调用上限,0 表示不限
+  --startup-timeout <dur>   启动上限(墙钟,默认 30s)
+  --timeout <dur>           单次调用上限(墙钟,等待也计入),0 表示不限
+  --cpu-budget <dur>        单次调用 CPU 忙碌预算(默认 30s,0 表示不限;等待不计,超限退出码 125)
   --config <json|@file>     apply(ctx, config) 的配置
   --keep-alive              main 结算后继续运行,直到 process.exit 或信号
   --cache                   复用 .mmnode/cache 的编译产物(同一输入 → 同一产物)

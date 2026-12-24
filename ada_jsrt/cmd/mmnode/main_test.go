@@ -330,3 +330,37 @@ func TestConfigFromFileAndInline(t *testing.T) {
 		t.Fatal("非对象应报错")
 	}
 }
+
+// TestRunCPUBudgetFlag 守住 --cpu-budget:死循环退出码 125 且 stderr 明示,
+// --cpu-budget 0 是显式不限(长计算能跑完),负值是用法错误。
+func TestRunCPUBudgetFlag(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"spin.ts": "export function main(): void { let x = 0; for (;;) { x++; } }\n",
+		"work.ts": `
+export function main(): number {
+  let x = 0;
+  const until = Date.now() + 400;
+  while (Date.now() < until) { x++; }
+  return x > 0 ? 0 : 1;
+}
+`,
+	})
+	var stdout, stderr bytes.Buffer
+	code := run("run", []string{"spin.ts", "--root", root, "--cpu-budget", "200ms"}, &stdout, &stderr)
+	if code != mmnode.ExitCPUBudget {
+		t.Fatalf("死循环退出码应为 %d,实际 %d(stderr=%s)", mmnode.ExitCPUBudget, code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "CPU 预算超限") {
+		t.Fatalf("stderr 应明示 CPU 超限: %q", stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run("run", []string{"work.ts", "--root", root, "--cpu-budget", "0"}, &stdout, &stderr); code != mmnode.ExitOK {
+		t.Fatalf("--cpu-budget 0 应不限,退出码应为 0,实际 %d(stderr=%s)", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run("run", []string{"work.ts", "--root", root, "--cpu-budget", "-5s"}, &stdout, &stderr); code != mmnode.ExitUsage {
+		t.Fatalf("负预算应为用法错误 2,实际 %d", code)
+	}
+}

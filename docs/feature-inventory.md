@@ -83,9 +83,9 @@
 | seam/provider/policy 三段式 | ada_go | 可用 | `ada_go/plugins/seam/` 等 | 14 个 seam 各有 provider 与 policy |
 | preset 装配 | ada_go | 可用 | `ada_go/platform/preset/` | 未知字段/id 报错；无继承/条件语法 |
 | 第三方插件安装/签名/仓库 | ada_go | 部分 | `ada_go/platform/install/`、`host/registry/` | Ed25519 验签、回滚；仓库只读无上传 |
-| TS 插件执行 | ada_jsrt | 可用 | `ada_jsrt/jsrt/runtime.go` | esbuild 降级+moejs 进程内运行，无 Node/CGO |
+| TS 插件执行 | ada_jsrt | 可用 | `ada_jsrt/jsrt/runtime.go` | esbuild 降级+moejs 进程内运行，无 Node/CGO；单次调用 CPU 忙碌预算默认 30s（等待不计，超限中断并自动重载） |
 | Node 兼容子集 | ada_jsrt | 部分 | `ada_jsrt/docs/node-runtime-compat.md` | fs/net/http 等 C1~C2-；worker/inspector 明确不提供 |
-| mmnode 独立 TS 程序 | ada_jsrt | 部分 | `ada_jsrt/cmd/mmnode/` | run/check/build/serve/watch；第三方依赖构建期打包（声明门控+digest 锁定，`.node` 拒绝）；JS 信号监听不提供 |
+| mmnode 独立 TS 程序 | ada_jsrt | 部分 | `ada_jsrt/cmd/mmnode/` | run/check/build/serve/watch；第三方依赖构建期打包（声明门控+digest 锁定，`.node` 拒绝）；CPU 忙碌预算默认 30s（`--cpu-budget`，超限退出码 125/serve `-32005`）；JS 信号监听不提供 |
 | 受限 TSX 编译 | ada_t | 可用 | `ada_t/internal/tsxc/`、`docs/tsx.md` | 静态 JSX→RenderPlan，禁 eval；非 React |
 | 原生控件与双向绑定 | ada_t | 部分 | `ada_t/internal/templatec/` | 25 个标签；富文本/日期等未接入 |
 | 四渲染后端 | ada_t | 部分 | `ada_t/backend/` | mygoui/lobe/headless/embed；无像素级目测 |

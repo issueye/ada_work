@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/issueye/ada_jsrt/ipc"
@@ -62,8 +63,10 @@ type ServeOptions struct {
 	Mount       string
 	Cwd         string
 	Permissions jsrt.Permissions
-	Limits      jsrt.Limits
-	SourceMap   bool
+	// Limits 与 Options 同义:零值取默认(内存 256MiB/启动 30s/CPU 忙碌 30s),
+	// CPUBudget 负值表示不限。Spawn 时经 CLI flag 传给子进程,不静默丢弃。
+	Limits    jsrt.Limits
+	SourceMap bool
 	// Logf 收运行时诊断;nil 时写 Stderr(serve 模式 stdout 是帧,不能混日志)。
 	Logf func(format string, args ...any)
 	// Stderr 是 console 与日志的落点;nil 时用 os.Stderr。
@@ -348,8 +351,9 @@ func (w *Worker) Handlers() []string {
 
 // Call 调一个 handler;handler 不在白名单里直接 -32001。
 //
-// 超时先发 mmnode/cancel 再回 -32002:取消是协作式的,父侧不因此杀进程
-// (设计 §4.11:纯 CPU 死循环只能由调用方 kill)。
+// 超时先发 mmnode/cancel 再回 -32002:取消是协作式的,父侧不因此杀进程。
+// 纯 CPU 死循环由子侧 CPU 看门狗截断并回 -32005(worker 作废,应重启),
+// 不再需要父侧 kill 才能脱困(设计 §4.11)。
 func (w *Worker) Call(ctx context.Context, handler string, params, out any) error {
 	if !w.allowsHandler(handler) {
 		return ipc.NewError(ipc.CodeUnauthorized, "父侧未允许调用该 handler: "+handler)
@@ -491,6 +495,21 @@ func SpawnArgs(script string, opts ServeOptions) []string {
 	if opts.Timeout > 0 {
 		args = append(args, "--ipc-timeout", opts.Timeout.String())
 	}
+	// 资源限额必须传到子进程:父侧设了却不生效是静默失效。
+	// CPUBudget 负值(不限)传 0,与 CLI 的 --cpu-budget 0 同义。
+	if opts.Limits.CPUBudget != 0 {
+		d := opts.Limits.CPUBudget
+		if d < 0 {
+			d = 0
+		}
+		args = append(args, "--cpu-budget", d.String())
+	}
+	if opts.Limits.MemoryBytes > 0 {
+		args = append(args, "--max-memory", strconv.FormatInt(opts.Limits.MemoryBytes, 10))
+	}
+	if opts.Limits.StartupTimeout > 0 {
+		args = append(args, "--startup-timeout", opts.Limits.StartupTimeout.String())
+	}
 	if opts.MaxInflight > 0 {
 		args = append(args, "--ipc-max-inflight", strconv.Itoa(opts.MaxInflight))
 	}
@@ -516,8 +535,8 @@ func runServer(ctx context.Context, script string, opts ServeOptions, rwc io.Rea
 	}
 	rt, host, effects, err := assemble(ctx, runOpts, art, entry)
 	if err != nil {
-		bridge.fail(ExitFailed, err)
-		return ExitFailed, err
+		bridge.fail(exitCodeOf(err), err)
+		return exitCodeOf(err), err
 	}
 	bridge.setRuntime(rt)
 	bridge.setHost(host)
@@ -525,10 +544,10 @@ func runServer(ctx context.Context, script string, opts ServeOptions, rwc io.Rea
 	// serve 模式不调 main:顶层与 setup 才是服务;main 是程序模式的入口。
 	if hasExport(rt.Exports(), "setup") {
 		if _, err := rt.CallWithHost(ctx, "setup"); err != nil {
-			bridge.fail(ExitFailed, err)
+			bridge.fail(exitCodeOf(err), err)
 			effects.close(ctx)
 			_ = rt.Close(context.Background())
-			return ExitFailed, err
+			return exitCodeOf(err), err
 		}
 	}
 	if err := bridge.sendReady(); err != nil {
@@ -542,6 +561,7 @@ func runServer(ctx context.Context, script string, opts ServeOptions, rwc io.Rea
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- rt.Wait(context.Background()) }()
 	code := ExitOK
+	var runErr error
 	select {
 	case <-ctx.Done():
 		code = ExitInterrupted
@@ -551,10 +571,16 @@ func runServer(ctx context.Context, script string, opts ServeOptions, rwc io.Rea
 		// 父侧直接关了通道(EOF):与 shutdown 同义;崩溃退出会走 process.exit/Wait 那条。
 	case werr := <-waitDone:
 		code = pickExitCode(0, werr, nil)
+		if errors.Is(werr, jsrt.ErrCPUBudgetExceeded) {
+			// CPU 超限:先等在途 handler 的 -32005 响应写完再收尾,
+			// 否则父侧只看到 EOF;随后以 125 退出明示,重启归父侧。
+			runErr = werr
+			conn.Drain(2 * time.Second)
+		}
 	}
 	effects.close(context.Background())
 	_ = rt.Close(context.Background())
-	return code, nil
+	return code, runErr
 }
 
 // 子侧协议方法:握手、取消、关闭。它们不经过脚本,直接改 bridge 状态。
@@ -612,6 +638,10 @@ type ipcBridge struct {
 
 	rt   *jsrt.Runtime
 	host *localHost
+
+	// cpuDead 标记运行时已因 CPU 超限作废:排空期间的并发请求直接回 -32005 明示
+	// 「请重启 worker」,而不是让每个 handler 各自撞一次 ErrBroken。
+	cpuDead atomic.Bool
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -710,6 +740,9 @@ func (b *ipcBridge) addHandler(service string, svc *jsrt.Service) error {
 
 // dispatch 执行一次 handler 调用:限流 → 超时 → 交给 JS → 回结果。
 func (b *ipcBridge) dispatch(parent context.Context, name string, svc *jsrt.Service, req ipc.Request) (any, error) {
+	if b.cpuDead.Load() {
+		return nil, ipc.NewError(ipc.CodeCPUBudget, "worker 已因 CPU 预算超限作废,请重启")
+	}
 	if err := b.acquire(); err != nil {
 		return nil, err
 	}
@@ -746,6 +779,14 @@ func (b *ipcBridge) dispatch(parent context.Context, name string, svc *jsrt.Serv
 	select {
 	case out := <-done:
 		if out.err != nil {
+			if errors.Is(out.err, jsrt.ErrCPUBudgetExceeded) {
+				// 运行时已作废:标记后后续请求直接 -32005,不假活。
+				// 随后子侧排空响应并以 125 退出(见 runServer),重启归父侧。
+				b.cpuDead.Store(true)
+				if b.opts.Logf != nil {
+					b.opts.Logf("CPU 预算超限,worker 作废: %v", out.err)
+				}
+			}
 			return nil, handlerError(out.err)
 		}
 		return out.value, nil
@@ -946,6 +987,10 @@ func (b *ipcBridge) fail(code int, err error) {
 // handlerError 把 JS 抛出的错误收敛成 JSON-RPC 错误:文本保留(同一个工作目录下的对端),
 // 截断避免一条巨大堆栈把帧撑爆。
 func handlerError(err error) error {
+	if errors.Is(err, jsrt.ErrCPUBudgetExceeded) {
+		// 与 -32002(墙钟请求超时)区分:这是忙碌预算,worker 已作废。
+		return ipc.NewError(ipc.CodeCPUBudget, err.Error())
+	}
 	text := err.Error()
 	if runes := []rune(text); len(runes) > 400 {
 		text = string(runes[:400]) + "…"

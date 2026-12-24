@@ -35,6 +35,9 @@ const (
 	CodeCanceled = -32003
 	// CodeVersionMismatch 是握手协议版本不匹配。
 	CodeVersionMismatch = -32004
+	// CodeCPUBudget 是子侧 CPU 忙碌预算超限:worker 已作废,父侧应重启。
+	// 与 CodeTimeout(墙钟请求预算)区分:等待不计入 CPU 预算。
+	CodeCPUBudget = -32005
 	// CodeFrameLimit 是单帧超限或并发溢出。超限的帧被丢弃,连接继续可用。
 	CodeFrameLimit = -32006
 )

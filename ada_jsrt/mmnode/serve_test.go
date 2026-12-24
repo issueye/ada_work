@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/issueye/ada_jsrt/ipc"
+	"github.com/issueye/ada_jsrt/jsrt"
 	"github.com/issueye/ada_jsrt/mmnode"
 )
 
@@ -55,6 +56,21 @@ func serveChild(argv []string) int {
 		case "--ipc-timeout":
 			if d, err := time.ParseDuration(next()); err == nil {
 				opts.Timeout = d
+			}
+		case "--cpu-budget":
+			if d, err := time.ParseDuration(next()); err == nil {
+				if d == 0 {
+					d = -1
+				}
+				opts.Limits.CPUBudget = d
+			}
+		case "--max-memory":
+			if n, err := strconv.ParseInt(next(), 10, 64); err == nil {
+				opts.Limits.MemoryBytes = n
+			}
+		case "--startup-timeout":
+			if d, err := time.ParseDuration(next()); err == nil {
+				opts.Limits.StartupTimeout = d
 			}
 		case "--ipc-max-inflight":
 			if n, err := strconv.Atoi(next()); err == nil {
@@ -409,8 +425,9 @@ func TestSpawnArgsFlagMapping(t *testing.T) {
 		Timeout:     3 * time.Second,
 		MaxInflight: 4,
 		HostMethods: []string{"session/append", "llm/complete"},
+		Limits:      jsrt.Limits{CPUBudget: 5 * time.Second, MemoryBytes: 1 << 20, StartupTimeout: 9 * time.Second},
 	}), " ")
-	for _, want := range []string{"serve worker.ts", "--root /tmp/r", "--ipc-timeout 3s", "--ipc-max-inflight 4", "--host-method session/append", "--host-method llm/complete"} {
+	for _, want := range []string{"serve worker.ts", "--root /tmp/r", "--ipc-timeout 3s", "--ipc-max-inflight 4", "--host-method session/append", "--host-method llm/complete", "--cpu-budget 5s", "--max-memory 1048576", "--startup-timeout 9s"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("SpawnArgs 缺 %q:\n%s", want, args)
 		}

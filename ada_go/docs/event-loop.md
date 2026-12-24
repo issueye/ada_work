@@ -73,7 +73,7 @@ rt.Call(ctx, "apply", cfg)
 | Promise 拒绝 | 同上,拒绝值有 `stack` 时带堆栈 |
 | 定时器回调抛错 | 交给 `eventloop.Options.OnError` → `Logf`;**不让当前调用失败**(一个后台刷新失败不该毁掉工具调用) |
 | 调用 ctx 取消 | `Loop.Interrupt(ctx.Err())`;`Run` 返回 `*moejs.InterruptedError`,清中断后运行时继续可用 |
-| 死循环 | 同取消路径,由调用 ctx 的 deadline 触发 |
+| 死循环 | 调用 ctx 的 deadline 触发取消中断;或 CPU 忙碌预算(`Limits.CPUBudget`,插件默认 30s,等待不计)超限由看门狗中断并作废运行时(`ErrCPUBudgetExceeded`,见 plugin-authoring §4.0.5) |
 
 ### 3.4 与 `node:fs` 的关系
 

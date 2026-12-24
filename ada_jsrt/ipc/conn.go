@@ -13,6 +13,7 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // options 是连接参数;只由 Option 设置。
@@ -172,6 +173,20 @@ func (c *Conn) Close() error {
 		_ = c.rw.Close()
 	})
 	return nil
+}
+
+// Drain 等在途 dispatch 写完响应,上限 grace。宿主在致命错误后收尾前调用:
+// 直接 Close 会抢在响应帧写出之前关掉通道,对端只看到 EOF 而不是错误码。
+func (c *Conn) Drain(grace time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		c.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(grace):
+	}
 }
 
 // Done 在连接关闭(对端断开、读写失败或显式 Close)后关闭,供宿主等待通道结束。

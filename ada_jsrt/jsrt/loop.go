@@ -167,6 +167,9 @@ func (c *loopCall) settle(v any, err error) {
 // build 必须在事件循环上把调用挂上去(只调用一次 raw.Call);它返回的错误表示
 // 「挂上去这一步就失败了」(例如参数转换失败),此时不会有结算回调。
 func (r *Runtime) runCall(build func(rt *moejs.Runtime, ok, fail moejs.Value) error) (any, error) {
+	// Scoped 的一次调用一次循环:登记覆盖从入口段到循环空闲退出的全部
+	// 同步执行(含调用期间到期的定时器回调),等待不计入 CPU 预算。
+	defer r.cpuRegister("调用")()
 	r.mu.Lock()
 	loop, raw, broken := r.loop, r.raw, r.broken
 	r.mu.Unlock()
@@ -235,6 +238,7 @@ func (r *Runtime) runCall(build func(rt *moejs.Runtime, ok, fail moejs.Value) er
 //
 // 用它的入口在语义上就是同步的:middleware 必须在返回前给出值,才能把 next 链续下去。
 func (r *Runtime) runOnLoop(fn func(*moejs.Runtime) error) error {
+	defer r.cpuRegister("同步回调")()
 	r.mu.Lock()
 	loop, raw, broken := r.loop, r.raw, r.broken
 	r.mu.Unlock()
@@ -265,6 +269,7 @@ func (r *Runtime) runOnResident(ctx context.Context, build func(rt *moejs.Runtim
 	if r.mode != LoopResident {
 		return r.runCall(build)
 	}
+	defer r.cpuRegister("回调")()
 	r.mu.Lock()
 	raw, resident, broken := r.raw, r.resident, r.broken
 	r.mu.Unlock()
@@ -310,13 +315,15 @@ func (r *Runtime) runOnResident(ctx context.Context, build func(rt *moejs.Runtim
 
 	select {
 	case got := <-c.res:
-		return got.value, got.err
+		return got.value, r.cpuErrOr(got.err)
+	case <-r.cpuKillCh():
+		return nil, r.cpuKillErr()
 	case <-ctx.Done():
 		r.interrupt(ctx.Err())
 		select {
 		case got := <-c.res:
 			if got.err != nil {
-				return nil, got.err
+				return nil, r.cpuErrOr(got.err)
 			}
 			return got.value, fmt.Errorf("jsrt: 回调已取消: %w", ctx.Err())
 		case <-time.After(interruptGrace):

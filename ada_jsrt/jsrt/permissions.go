@@ -120,12 +120,22 @@ type EnvPermission struct {
 	Set   bool
 }
 
-// Limits 是运行时资源限制。
+// Limits 是运行时资源限制。四类限额语义不同,不要混用:
+//   - MemoryBytes:JS 堆上限,超限由引擎中断(ErrMemoryLimit);
+//   - StartupTimeout/CallTimeout:墙钟上限,等待也计入,靠调用 ctx 取消实现
+//     (CallTimeout 由宿主套 ctx,jsrt 本身不强制);
+//   - CPUBudget:忙碌时间上限,只计同步占用事件循环的时间,等待不计,
+//     超限由看门狗中断并返回 ErrCPUBudgetExceeded(见 cpu.go)。
 type Limits struct {
 	MemoryBytes    int64
 	StartupTimeout time.Duration
 	CallTimeout    time.Duration
 	CloseTimeout   time.Duration
+	// CPUBudget 是单次调用(及启动)的忙碌时间预算;零值表示不限,
+	// 宿主(mmnode/插件桥)负责给默认值。计量为探针采样近似:
+	// 同一运行时并发在途的调用共享计量,无在途调用时后台回调按
+	// 连续忙碌累计。超限后运行时作废(ErrBroken 同级),必须重建。
+	CPUBudget time.Duration
 
 	MaxTimers    int
 	MaxListeners int
@@ -844,8 +854,8 @@ func (p ChildPermission) check(program string) error {
 
 // Validate 校验 Limits；负值一律拒绝。
 func (l Limits) Validate() error {
-	if l.MemoryBytes < 0 || l.StartupTimeout < 0 || l.CallTimeout < 0 || l.CloseTimeout < 0 {
-		return errors.New("jsrt: Limits 的内存/超时不能为负")
+	if l.MemoryBytes < 0 || l.StartupTimeout < 0 || l.CallTimeout < 0 || l.CloseTimeout < 0 || l.CPUBudget < 0 {
+		return errors.New("jsrt: Limits 的内存/超时/CPU 预算不能为负")
 	}
 	if l.MaxTimers < 0 || l.MaxListeners < 0 || l.MaxSockets < 0 || l.MaxWatches < 0 {
 		return errors.New("jsrt: Limits 的计数不能为负")

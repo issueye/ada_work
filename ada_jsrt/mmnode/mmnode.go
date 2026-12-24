@@ -33,8 +33,11 @@ const (
 	ExitFailed = 1
 	// ExitUsage 是用法错误。
 	ExitUsage = 2
-	// ExitTimeout 是 --timeout 打断调用。
+	// ExitTimeout 是 --timeout 打断调用(墙钟,等待也计入)。
 	ExitTimeout = 124
+	// ExitCPUBudget 是 CPU 忙碌预算超限被看门狗终止(等待不计入)。
+	// 与 124 分开:shell/CI 要能区分「等太久」与「烧太多 CPU」。
+	ExitCPUBudget = 125
 	// ExitInterrupted 是 SIGINT。
 	ExitInterrupted = 130
 	// ExitTerminated 是 SIGTERM。
@@ -45,6 +48,10 @@ const (
 const (
 	DefaultMemoryBytes    = 256 << 20
 	DefaultStartupTimeout = 30 * time.Second
+	// DefaultCPUBudget 是单次调用(及启动/后台回调)的忙碌时间预算。
+	// 与 IPC 单请求墙钟预算同量级(30s);等待型长任务不受影响,
+	// 长计算脚本用 --cpu-budget 调大或关掉(0 表示不限)。
+	DefaultCPUBudget = 30 * time.Second
 )
 
 // Options 描述一次 mmnode 运行。
@@ -70,7 +77,9 @@ type Options struct {
 	// Permissions 是文件/网络/子进程/环境变量的能力白名单。
 	// 零值时用 DefaultPermissions():可写、env 全开、child 关闭、网络直连。
 	Permissions jsrt.Permissions
-	// Limits 是资源限制;MemoryBytes/StartupTimeout 为零时用默认值。
+	// Limits 是资源限制;MemoryBytes/StartupTimeout/CPUBudget 为零时用
+	// 默认值(256MiB/30s/30s)。CPUBudget 为负表示不限(CLI 的
+	// --cpu-budget 0 翻译成负值,免得与「未设置」混淆)。
 	Limits jsrt.Limits
 	// SourceMap 控制是否生成 sourcemap(默认 true:堆栈要能映射回 .ts)。
 	SourceMap bool
@@ -161,7 +170,8 @@ func runArtifact(ctx context.Context, opts Options, art *compile.Artifact, entry
 
 	rt, host, effects, err := assemble(ctx, opts, art, entry)
 	if err != nil {
-		res.ExitCode, res.Err = ExitFailed, err
+		// 装配期失败也可能是顶层烧 CPU 超限:退出码要能区分(125)。
+		res.ExitCode, res.Err = exitCodeOf(err), err
 		return res, err
 	}
 	res.Exports = rt.Exports()
@@ -176,7 +186,7 @@ func runArtifact(ctx context.Context, opts Options, art *compile.Artifact, entry
 			if _, applyErr := rt.CallWithHost(ctx, "apply", cfg); applyErr != nil {
 				_ = effects.close(ctx)
 				_ = rt.Close(context.Background())
-				res.ExitCode, res.Err = ExitFailed, applyErr
+				res.ExitCode, res.Err = exitCodeOf(applyErr), applyErr
 				return res, res.Err
 			}
 			res.Services = host.serviceNames()
@@ -271,6 +281,10 @@ func dispatch(ctx context.Context, rt *jsrt.Runtime, opts Options, exports []str
 		// 错误文本来自 jsrt,但「超时还是被取消」只能从调用 ctx 读:Resident 的取消路径
 		// 把 ctx 错误包成了 ErrBroken(见 jsrt.callResident),信号与 --timeout 在那层
 		// 已经分辨不出来。这里补回原始原因,退出码才分得清 124/130。
+		if errors.Is(err, jsrt.ErrCPUBudgetExceeded) {
+			// CPU 超限与墙钟超时是两种死法:不套 ctx 的原因,免得退出码变 124。
+			return 0, err
+		}
 		if ctxErr := callCtx.Err(); ctxErr != nil {
 			return 0, fmt.Errorf("%w: %w", ctxErr, err)
 		}
@@ -314,6 +328,10 @@ func pickExitCode(mainCode int, waitErr, runErr error) int {
 	}
 	if runErr != nil {
 		return exitCodeOf(runErr)
+	}
+	if waitErr != nil {
+		// Wait 也能带回非退出请求的原因(后台回调 CPU 超限):不能吞成 0。
+		return exitCodeOf(waitErr)
 	}
 	return mainCode
 }
@@ -414,6 +432,9 @@ func exitCodeOf(err error) int {
 	var exit *jsrt.ExitError
 	if errors.As(err, &exit) {
 		return exit.Code
+	}
+	if errors.Is(err, jsrt.ErrCPUBudgetExceeded) {
+		return ExitCPUBudget
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return ExitTimeout
