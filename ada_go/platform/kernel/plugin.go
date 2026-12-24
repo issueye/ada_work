@@ -24,3 +24,21 @@ func injectMinVersion(i contract.Inject, name string) int {
 	}
 	return i.MinVersion[name]
 }
+
+func injectMaxVersion(i contract.Inject, name string) int {
+	if i.MaxVersion == nil {
+		return 0
+	}
+	return i.MaxVersion[name]
+}
+
+// versionSatisfied 判断注册主版本是否落在 [MinVersion, MaxVersion) 内。
+func versionSatisfied(i contract.Inject, name string, major int) bool {
+	if major < injectMinVersion(i, name) {
+		return false
+	}
+	if max := injectMaxVersion(i, name); max > 0 && major >= max {
+		return false
+	}
+	return true
+}

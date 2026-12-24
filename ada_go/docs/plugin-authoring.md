@@ -70,6 +70,8 @@ plugins/<id>/
 | `entry` / `artifact` | ts 必须有其一：源码入口或预编译产物 |
 | `inject.required` / `optional` | 依赖的服务名。**required 缺失 → pending**，不是静默跳过 |
 | `provide` | 插件对外提供的服务名（Go 插件由代码声明；TS 用 `ctx.provide`） |
+| `provideVersions` | 所提供服务的版本（服务名 → semver），键须在 `provide` 里；未声明按 1.0.0 计 |
+| `inject.versions` | 依赖的版本约束（服务名 → 约束，如 `">=2.0.0"`），键须在 required/optional 里。必需不兼容 → plan 阻断点名；可选不兼容 → 告警并按缺失处理。见 [version.md](version.md) §7 |
 | `caps` | 代码需要的调用点能力（`fs.read`/`fs.write`/`exec`…），是**声明**，不是授权 |
 | `host` | TS 插件的宿主命名空间白名单：`fs` / `shell` / `secrets` / `plan` / `session` / `llm` / `prompt` / `tools` / `workspace` / `sched` / `subagent` / `jobs` / `host` / `ask` / `net` / `env`(词表与 caps 对齐登记在 `platform/caps`,未知/拼错命名空间清单校验期报错)。缺省（未声明）= **零命名空间**；显式给出（含 `[]`）= 只开放列出的命名空间；`"*"` = 全部开放。见 §4.0.2 |
 | `runtime.pool` + `stateless` | TS 插件 worker 槽位数（`{"runtime":{"pool":2}}`）。`pool>1` 必须同时 `"stateless": true`，上限 8。见 §4.0.3 |

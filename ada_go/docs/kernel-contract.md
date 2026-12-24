@@ -13,7 +13,9 @@
 - **小接口是冻结单位**：插件依赖自己真正需要的那一面（如只要 `ServiceLookup`），
   不依赖整个 `Context` 组合接口。
 - **服务名是字符串契约**：接口冻结管不了名字；命名与版本约束走服务版本规范
-  （`Inject.MinVersion` + `WithVersion`），不在本页范围。
+  （清单 `provideVersions`/`inject.versions` + 内核 `Inject.MinVersion`/`MaxVersion`
+  整数主版本门控 + `WithVersion`），见 [version.md](version.md) §7。
+  服务版本与 `APIVersion` 独立：前者是单个服务契约的 semver，后者是本契约面大版本。
 - **预算口径**：`kernel/contract` 是接口+值类型、无实现，不计入 kernel 3000 行
   本体预算（guard §7 已排除）；其增长由 API 快照门禁评审（第三批）。
 
@@ -95,8 +97,9 @@ Isolate/Intercept/Extend/Entry/ServiceConfig 保留 experimental，
 ## 6. 后续演进规则
 
 - **新增能力**：走可选接口（调用方类型断言探测），不往已冻结接口
-  加方法；新错误码只许新增。加完更新 API 快照（diff 进评审）并给
-  conformance 加用例。
+  加方法；新错误码只许新增。值类型加法字段（零值 = 旧行为，如
+  `Inject.MaxVersion`，插件 P1 件二）同属新增，不升 `APIVersion`。
+  加完更新 API 快照（diff 进评审）并给 conformance 加用例。
 - **破坏性变更**（删/改签名、改语义、改错误码字符串）：升
   `contract.APIVersion` 并保留旧版适配；快照更新命令
   `go test ./platform/guard/ -run TestContractAPISnapshot -update`，

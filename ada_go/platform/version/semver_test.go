@@ -82,3 +82,35 @@ func TestSatisfy(t *testing.T) {
 		t.Fatalf("不满足应报错,实际 %v", err)
 	}
 }
+
+// 约束到内核整数主版本门控的投影:下界给地板、上界给天花板(不含),
+// 排除类(!=)两者皆无——精确判定只在装配计划。
+func TestConstraintMajorProjection(t *testing.T) {
+	cases := []struct {
+		constraint string
+		floor      int
+		hasFloor   bool
+		ceil       int
+		hasCeil    bool
+	}{
+		{">=2.1.0", 2, true, 0, false},
+		{">2.0.0", 2, true, 0, false},
+		{"=2.1.0", 2, true, 3, true},
+		{"2.1.0", 2, true, 3, true},
+		{"<3.0.0", 0, false, 3, true},
+		{"<=2.9.9", 0, false, 3, true},
+		{"!=2.0.0", 0, false, 0, false},
+	}
+	for _, c := range cases {
+		parsed, err := version.ParseConstraint(c.constraint)
+		if err != nil {
+			t.Fatalf("%s 解析失败: %v", c.constraint, err)
+		}
+		if floor, ok := parsed.FloorMajor(); floor != c.floor || ok != c.hasFloor {
+			t.Fatalf("%s FloorMajor=(%d,%v),期望 (%d,%v)", c.constraint, floor, ok, c.floor, c.hasFloor)
+		}
+		if ceil, ok := parsed.CeilMajor(); ceil != c.ceil || ok != c.hasCeil {
+			t.Fatalf("%s CeilMajor=(%d,%v),期望 (%d,%v)", c.constraint, ceil, ok, c.ceil, c.hasCeil)
+		}
+	}
+}

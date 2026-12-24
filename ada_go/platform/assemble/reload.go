@@ -376,6 +376,11 @@ func (r *Reloader) mountPluginLocked(ctx context.Context, m *plugin.Manifest, p 
 		r.syncBrokerLocked(m.ID, nil)
 		return nil, fmt.Errorf("%w(状态 %s): %w", errNotReady, state, readyErr)
 	}
+	if err := verifyProvidedVersions(r.app, m); err != nil {
+		_ = f.Dispose(context.Background())
+		r.syncBrokerLocked(m.ID, nil)
+		return nil, err
+	}
 	return f, nil
 }
 

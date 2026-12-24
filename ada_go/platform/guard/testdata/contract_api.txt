@@ -25,6 +25,7 @@ const Unloading State = iota (iota=4)
 field Error.Code Code
 field Error.Err error
 field Error.Msg string
+field Inject.MaxVersion map[string]int
 field Inject.MinVersion map[string]int
 field Inject.Names []string
 field Inject.Optional []string

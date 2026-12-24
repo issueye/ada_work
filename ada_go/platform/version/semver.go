@@ -164,6 +164,34 @@ func (c Constraint) Check(v Version) bool {
 	return false
 }
 
+// FloorMajor 返回约束蕴含的整数主版本下限(内核 ServiceSpec.Version 的粗粒度门控用)。
+//
+// 只有下界类约束(>=、>、=、==)有下限;上界与排除类(<、<=、!=)返回 false。
+// 这是地板不是等价:">=2.1.0" 的地板是 2,主版本 2 但次版本不够的实现
+// 内核放行、装配计划按完整 semver 拦截——精确判定在 plan,内核只做第二道粗筛。
+func (c Constraint) FloorMajor() (int, bool) {
+	switch c.Op {
+	case ">=", ">", "=", "==":
+		return c.Version.Major, true
+	}
+	return 0, false
+}
+
+// CeilMajor 返回约束蕴含的整数主版本上界(不含,内核 MaxVersion 用)。
+//
+// "<2.0.0" → 2(主版本 ≥2 一律排除);"<=2.9.9" → 3(2.x 全放行、3 起排除);
+// "=2.1.0" → 3(只认主版本 2)。下界与排除类(>=、>、!=)返回 false。
+// 与 FloorMajor 同为粗粒度投影,精确判定在装配计划。
+func (c Constraint) CeilMajor() (int, bool) {
+	switch c.Op {
+	case "<":
+		return c.Version.Major, true
+	case "<=", "=", "==":
+		return c.Version.Major + 1, true
+	}
+	return 0, false
+}
+
 // CheckString 解析 host 后判断约束。
 func (c Constraint) CheckString(host string) (bool, error) {
 	v, err := Parse(host)

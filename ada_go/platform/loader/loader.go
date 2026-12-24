@@ -20,6 +20,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/bridge"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/platform/plugin"
+	"github.com/issueye/ada_go_v2/platform/version"
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_plugin"
 )
@@ -90,8 +91,9 @@ func Lookup(opts Options) func(m *plugin.Manifest) (contract.Plugin, error) {
 				optional = append(optional, "host.modules")
 			}
 			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
-				Inject:       contract.Inject{Names: m.Inject.Required, Optional: optional},
-				ConfigSchema: cfgSchema, HostAllow: hostAllow, Pool: pool, CPUBudget: opts.CPUBudget})
+				Inject:       contract.Inject{Names: m.Inject.Required, Optional: optional, MinVersion: injectMinVersions(m), MaxVersion: injectMaxVersions(m)},
+				ConfigSchema: cfgSchema, HostAllow: hostAllow, Pool: pool, CPUBudget: opts.CPUBudget,
+				ProvideVersions: provideMajors(m)})
 		case "ui":
 			return nil, fmt.Errorf("loader: 插件 %q 只有界面(kind=ui),没有 agent 实现;它只能装给桌面宿主", m.ID)
 		default:
@@ -199,4 +201,60 @@ func CollectSources(dir string) (map[string]string, error) {
 		return nil, fmt.Errorf("loader: 目录 %s 下没有任何 TS/JS 源码", dir)
 	}
 	return files, nil
+}
+
+// injectMinVersions 把清单 inject.versions 约束投影成内核的整数主版本地板。
+//
+// 精确 semver 判定在 assemble.Plan;内核这道粗筛防的是运行时实际注册
+// 版本低于声明下限(必需依赖停 pending、可选依赖按缺失处理,与 plan 口径一致)。
+// 排除类约束(!=)没有地板,不投影。清单已过 plugin.Validate,这里解析失败
+// 只可能是代码构造的清单——跳过该条,plan 的 invalid-version 会先行点名。
+func injectMinVersions(m *plugin.Manifest) map[string]int {
+	var out map[string]int
+	for name, raw := range m.Inject.Versions {
+		c, err := version.ParseConstraint(raw)
+		if err != nil {
+			continue
+		}
+		if major, ok := c.FloorMajor(); ok && major > 1 {
+			if out == nil {
+				out = map[string]int{}
+			}
+			out[name] = major
+		}
+	}
+	return out
+}
+
+// provideMajors 把清单 provideVersions 投影成主版本表,供 bridge 注册时 WithVersion。
+func provideMajors(m *plugin.Manifest) map[string]int {
+	if len(m.ProvideVersions) == 0 {
+		return nil
+	}
+	out := make(map[string]int, len(m.ProvideVersions))
+	for name, raw := range m.ProvideVersions {
+		if v, err := version.Parse(raw); err == nil && v.Major > 0 {
+			out[name] = v.Major
+		}
+	}
+	return out
+}
+
+// injectMaxVersions 把清单约束的上界投影成内核 MaxVersion(不含上界),
+// 使可选依赖的版本不兼容在运行时也按缺失处理,不把不兼容版本递给消费者。
+func injectMaxVersions(m *plugin.Manifest) map[string]int {
+	var out map[string]int
+	for name, raw := range m.Inject.Versions {
+		c, err := version.ParseConstraint(raw)
+		if err != nil {
+			continue
+		}
+		if major, ok := c.CeilMajor(); ok && major > 0 {
+			if out == nil {
+				out = map[string]int{}
+			}
+			out[name] = major
+		}
+	}
+	return out
 }

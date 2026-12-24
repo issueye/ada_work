@@ -13,6 +13,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/platform/sched"
+	"github.com/issueye/ada_go_v2/platform/version"
 )
 
 // CodeUp 是装配执行层的错误码。
@@ -125,8 +126,50 @@ func mountOne(app *kernel.App, m *plugin.Manifest, lookup Lookup, report *UpRepo
 		_ = fiber.Dispose(context.Background())
 		return nil, fmt.Errorf("未就绪(状态 %s): %w", state, readyErr)
 	}
+	if err := verifyProvidedVersions(app, m); err != nil {
+		_ = fiber.Dispose(context.Background())
+		return nil, err
+	}
 	report.Fibers[m.ID] = fiber.ID()
 	return fiber, nil
+}
+
+// verifyProvidedVersions 核对实际注册的服务主版本与清单 provideVersions 声明。
+//
+// plan 按声明判定兼容;这一道防「声明 2.0.0、代码却注册主版本 1」——
+// 不核对的话消费者会拿到自以为的 v2 实为 v1(静默降级),或 pending 到超时
+// 只报一句未就绪。只在服务已注册且主版本对不上时报错;尚未注册
+// (条件提供/懒注册)不在这里判,消费者就绪等待自会暴露。
+func verifyProvidedVersions(app *kernel.App, m *plugin.Manifest) error {
+	if len(m.ProvideVersions) == 0 {
+		return nil
+	}
+	registered := map[string][]int{}
+	for _, svc := range app.Inspect().Services {
+		registered[svc.Name] = append(registered[svc.Name], svc.Version)
+	}
+	for _, name := range sortedKeys(m.ProvideVersions) {
+		declared := m.ProvideVersions[name]
+		v, err := version.Parse(declared)
+		if err != nil {
+			return fmt.Errorf("服务 %q 的声明版本 %q 非法: %w", name, declared, err)
+		}
+		got := registered[name]
+		if len(got) == 0 {
+			continue
+		}
+		matched := false
+		for _, major := range got {
+			if major == v.Major {
+				matched = true
+			}
+		}
+		if !matched {
+			return fmt.Errorf("服务 %q 注册主版本 %v 与清单声明版本 %s 不一致(Go 插件须 WithVersion(%d),TS 插件由 loader 按声明注入)",
+				name, got, declared, v.Major)
+		}
+	}
+	return nil
 }
 
 // Deferred 是延迟激活插件的句柄:宿主在需要时调用 Ensure 挂载。
@@ -372,6 +415,10 @@ func (d *Deferred) Ensure(ctx context.Context, id string) (contract.Fiber, error
 	if readyErr != nil {
 		_ = f.Dispose(context.Background())
 		return nil, fmt.Errorf("assemble: %q 未就绪(状态 %s): %w", id, f.State(), readyErr)
+	}
+	if err := verifyProvidedVersions(d.app, m); err != nil {
+		_ = f.Dispose(context.Background())
+		return nil, fmt.Errorf("assemble: %q %w", id, err)
 	}
 	d.mounted[id] = f
 	return f, nil

@@ -17,11 +17,24 @@ import (
 )
 
 // Inject 是依赖声明:服务名。必需缺失 → 不装配;可选缺失 → 只告警。
-// Inject 是依赖声明。
 type Inject struct {
 	Required []string `json:"required,omitempty"`
 	Optional []string `json:"optional,omitempty"`
+	// Versions 是服务版本约束:服务名 → 约束串(如 ">=2.0.0",语法见
+	// ada_go/platform/version;本包只做形状校验,约束解析在 ada_go 侧)。
+	// 键必须是 Required 或 Optional 里已声明的服务——给未声明的服务写约束
+	// 是作者笔误,校验期报错,不静默忽略。缺省(无此字段)= 不约束版本,
+	// 旧清单行为不变。必需依赖不兼容 → 装配计划阻断;可选依赖不兼容 →
+	// 告警并按缺失处理(不使用不兼容版本),见 ada_go/docs/version.md。
+	Versions map[string]string `json:"versions,omitempty"`
 }
+
+// DefaultServiceVersion 是未声明 provideVersions 时服务的默认版本。
+//
+// 与内核注册默认值对齐:contract.ServiceSpec.Version 缺省为整数主版本 1,
+// 清单层把它写成 semver "1.0.0"。旧清单(没有 provideVersions)因此
+// 全部按 1.0.0 参与版本判定,行为与加版本字段之前一致。
+const DefaultServiceVersion = "1.0.0"
 
 // PluginPathPlaceholder 在技能路径里代表「插件目录的绝对路径」。
 //
@@ -125,7 +138,12 @@ type PluginManifest struct {
 	Artifact    string   `json:"artifact,omitempty"`
 	Inject      Inject   `json:"inject"`
 	Provide     []string `json:"provide,omitempty"`
-	Caps        []string `json:"caps,omitempty"`
+	// ProvideVersions 是所提供服务的版本声明:服务名 → semver(如 "2.1.0")。
+	// 键必须是 Provide 里已声明的服务;未声明的服务按 DefaultServiceVersion
+	// (1.0.0)计。服务版本是「这个服务契约」的版本,与插件自身的 Version
+	// (发布版本)、内核契约 contract.APIVersion 都无关,三者独立演进。
+	ProvideVersions map[string]string `json:"provideVersions,omitempty"`
+	Caps            []string          `json:"caps,omitempty"`
 	// Host 是 TS 插件允许使用的宿主命名空间白名单(fs/shell/secrets/plan/session/
 	// llm/prompt/tools/workspace/sched/subagent/jobs/host/ask/net/env)。
 	// 缺省(nil)表示未声明——零命名空间;显式给出(含空数组)只开放列出的命名空间,
@@ -308,7 +326,7 @@ func (m *PluginManifest) ValidateAgent() error {
 		if m.Entry != "" || m.Artifact != "" {
 			return fmt.Errorf("plugin %s: kind=ui 时不能声明 entry/artifact(UI 插件没有 agent 后端)", m.ID)
 		}
-		if len(m.Inject.Required) > 0 || len(m.Inject.Optional) > 0 {
+		if len(m.Inject.Required) > 0 || len(m.Inject.Optional) > 0 || len(m.Inject.Versions) > 0 {
 			return fmt.Errorf("plugin %s: kind=ui 时 inject 必须为空(UI 插件不参与 agent 装配)", m.ID)
 		}
 		if m.UI == nil {
@@ -316,6 +334,9 @@ func (m *PluginManifest) ValidateAgent() error {
 		}
 	default:
 		return fmt.Errorf("plugin %s: kind 必须是 go、ts 或 ui,得到 %q", m.ID, m.Kind)
+	}
+	if err := m.validateServiceVersions(); err != nil {
+		return err
 	}
 	hostSeen := map[string]bool{}
 	for _, name := range m.Host {
@@ -412,7 +433,7 @@ func (m *PluginManifest) ValidateUI() error {
 		if m.Entry != "" || m.Artifact != "" {
 			return fmt.Errorf("plugin %s: kind=ui 时不能声明 entry/artifact", m.ID)
 		}
-		if len(m.Inject.Required) > 0 || len(m.Inject.Optional) > 0 {
+		if len(m.Inject.Required) > 0 || len(m.Inject.Optional) > 0 || len(m.Inject.Versions) > 0 {
 			return fmt.Errorf("plugin %s: kind=ui 时 inject 必须为空", m.ID)
 		}
 		if m.UI == nil {
@@ -433,6 +454,9 @@ func (m *PluginManifest) ValidateUI() error {
 			return err
 		}
 		// 桌面侧与 agent 侧同一口径:caps 与 ui 段正交,不在这里互相要求(ADR 0027 §8)。
+	}
+	if err := m.validateServiceVersions(); err != nil {
+		return err
 	}
 	seenDeps := map[string]bool{}
 	for _, d := range m.Deps {
@@ -455,6 +479,48 @@ func (m *PluginManifest) ValidateUI() error {
 	}
 	if m.Digest != "" && !IsDigest(m.Digest) {
 		return fmt.Errorf("plugin %s: digest 必须是 sha256:<64 位十六进制>", m.ID)
+	}
+	return nil
+}
+
+// ProvideVersion 返回服务 name 的声明版本;未声明时为 DefaultServiceVersion。
+func (m *PluginManifest) ProvideVersion(name string) string {
+	if v := strings.TrimSpace(m.ProvideVersions[name]); v != "" {
+		return v
+	}
+	return DefaultServiceVersion
+}
+
+// validateServiceVersions 是服务版本声明的形状校验(两侧共用):
+// 键必须落在已声明的 provide / inject 名单内,值非空,provide 版本是 semver 形状。
+// 约束串的语法解析依赖 ada_go 的 version 词表,不在本包(ADR 0027 §2.3)。
+func (m *PluginManifest) validateServiceVersions() error {
+	provided := map[string]bool{}
+	for _, name := range m.Provide {
+		provided[name] = true
+	}
+	for name, v := range m.ProvideVersions {
+		if !provided[name] {
+			return fmt.Errorf("plugin %s: provideVersions 给未在 provide 声明的服务 %q 写了版本", m.ID, name)
+		}
+		if !versionPattern.MatchString(strings.TrimSpace(v)) {
+			return fmt.Errorf("plugin %s: 服务 %q 的 provideVersions 必须是 semver,得到 %q", m.ID, name, v)
+		}
+	}
+	injected := map[string]bool{}
+	for _, name := range m.Inject.Required {
+		injected[name] = true
+	}
+	for _, name := range m.Inject.Optional {
+		injected[name] = true
+	}
+	for name, c := range m.Inject.Versions {
+		if !injected[name] {
+			return fmt.Errorf("plugin %s: inject.versions 给未在 inject 声明的服务 %q 写了约束", m.ID, name)
+		}
+		if strings.TrimSpace(c) == "" {
+			return fmt.Errorf("plugin %s: 服务 %q 的 inject.versions 约束不能为空", m.ID, name)
+		}
 	}
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/issueye/ada_go_v2/platform/plugin"
+	"github.com/issueye/ada_go_v2/platform/version"
 )
 
 // 问题类别。报告要能被人直接读懂,所以类别是稳定字符串。
@@ -19,6 +20,11 @@ const (
 	ProblemMissingProvider   = "missing-provider"
 	ProblemCycle             = "cycle"
 	ProblemUIPlugin          = "ui-plugin"
+	// ProblemVersionMismatch:必需依赖的提供版本不满足 inject.versions 约束。
+	ProblemVersionMismatch = "version-mismatch"
+	// ProblemInvalidVersion:版本声明本身非法(未知服务键/不可解析的版本或约束)。
+	// 清单经 plugin.Parse 进来时已在校验期拦截;这里兜住代码构造的清单。
+	ProblemInvalidVersion = "invalid-version"
 )
 
 // CodePlan 是装配计划层的错误码。
@@ -84,7 +90,10 @@ func (r *Report) Err() error {
 // 规则:
 //   - 提供者排在消费者之前(拓扑序),同级按 id 排序,保证确定性;
 //   - 必需依赖无人提供 → 阻断;提供者本身不可装配 → 级联阻断消费者;
-//   - 可选依赖无人提供 → 只告警;
+//   - 可选依赖无人提供 → 只告警;可选依赖版本不兼容 → 告警并按缺失处理
+//     (不建立顺序边、不使用不兼容版本),不阻断;
+//   - 必需依赖版本不兼容(provideVersions/默认 1.0.0 对 inject.versions)→
+//     阻断并点名服务、提供者、提供版本与要求约束,不静默降级;
 //   - 同一服务被多个启用插件提供 → 阻断(否则「谁生效取决于注册顺序」);
 //   - 成环 → 阻断并点名环上的插件。
 func Plan(manifests []*plugin.Manifest) *Report {
@@ -135,8 +144,45 @@ func Plan(manifests []*plugin.Manifest) *Report {
 		}
 	}
 
-	// 第一轮:直接阻断(缺提供者 / 提供者歧义)。
+	// 版本声明先行校验:非法声明(未知键/不可解析)直接阻断该插件,
+	// 消费者随后在级联轮被点名——不能让坏约束被当成「无约束」放行。
 	reason := map[string]string{}
+	for _, m := range enabled {
+		for _, name := range sortedKeys(m.ProvideVersions) {
+			v := m.ProvideVersions[name]
+			if !contains(m.Provide, name) {
+				reason[m.ID] = fmt.Sprintf("provideVersions 给未声明的服务 %q 写了版本", name)
+				report.Problems = append(report.Problems, Problem{
+					Kind: ProblemInvalidVersion, Plugin: m.ID, Service: name,
+					Detail: "provideVersions 的键必须在 provide 里声明",
+				})
+			} else if _, err := version.Parse(v); err != nil {
+				reason[m.ID] = fmt.Sprintf("服务 %q 的声明版本 %q 非法", name, v)
+				report.Problems = append(report.Problems, Problem{
+					Kind: ProblemInvalidVersion, Plugin: m.ID, Service: name,
+					Detail: fmt.Sprintf("provideVersions %q 不是合法 semver: %v", v, err),
+				})
+			}
+		}
+		for _, name := range sortedKeys(m.Inject.Versions) {
+			c := m.Inject.Versions[name]
+			if !contains(m.Inject.Required, name) && !contains(m.Inject.Optional, name) {
+				reason[m.ID] = fmt.Sprintf("inject.versions 给未声明的服务 %q 写了约束", name)
+				report.Problems = append(report.Problems, Problem{
+					Kind: ProblemInvalidVersion, Plugin: m.ID, Service: name,
+					Detail: "inject.versions 的键必须在 inject.required/optional 里声明",
+				})
+			} else if _, err := version.ParseConstraint(c); err != nil {
+				reason[m.ID] = fmt.Sprintf("服务 %q 的版本约束 %q 非法", name, c)
+				report.Problems = append(report.Problems, Problem{
+					Kind: ProblemInvalidVersion, Plugin: m.ID, Service: name,
+					Detail: fmt.Sprintf("inject.versions 约束 %q 非法: %v", c, err),
+				})
+			}
+		}
+	}
+
+	// 第一轮:直接阻断(缺提供者 / 提供者歧义 / 必需依赖版本不兼容)。
 	for _, m := range enabled {
 		for _, name := range m.Inject.Required {
 			ids := providers[name]
@@ -149,6 +195,18 @@ func Plan(manifests []*plugin.Manifest) *Report {
 				})
 			case ambiguous[name]:
 				reason[m.ID] = fmt.Sprintf("依赖 %q 的提供者不唯一", name)
+			default:
+				if constraint, ok := m.Inject.Versions[name]; ok {
+					provider := byID[ids[0]]
+					provided := provider.ProvideVersion(name)
+					if sat, err := satisfies(constraint, provided); err == nil && !sat {
+						reason[m.ID] = fmt.Sprintf("依赖 %q 版本不兼容", name)
+						report.Problems = append(report.Problems, Problem{
+							Kind: ProblemVersionMismatch, Plugin: m.ID, Service: name,
+							Detail: fmt.Sprintf("提供者 %s 提供版本 %s,不满足要求约束 %q", ids[0], provided, constraint),
+						})
+					}
+				}
 			}
 		}
 	}
@@ -226,6 +284,18 @@ func Plan(manifests []*plugin.Manifest) *Report {
 				report.Warnings = append(report.Warnings,
 					fmt.Sprintf("插件 %s 的可选依赖 %q 有多个提供者,不建立顺序约束", m.ID, name))
 			default:
+				if constraint, ok := m.Inject.Versions[name]; ok {
+					provided := byID[ids[0]].ProvideVersion(name)
+					if sat, err := satisfies(constraint, provided); err == nil && !sat {
+						// 可选语义:不兼容 = 按缺失处理。明示告警点名版本与约束,
+						// 不建立顺序边,运行时也不把不兼容版本当满足
+						// (loader 给内核的 MinVersion 地板同口径)。
+						report.Warnings = append(report.Warnings, fmt.Sprintf(
+							"插件 %s 的可选依赖 %q 版本不兼容:提供者 %s 提供版本 %s,不满足要求约束 %q(按缺失处理,不影响装配)",
+							m.ID, name, ids[0], provided, constraint))
+						continue
+					}
+				}
 				addEdge(ids[0], m.ID)
 			}
 		}
@@ -348,4 +418,33 @@ func findCycle(nodes []string, edges map[string]map[string]bool) []string {
 		}
 	}
 	return nil
+}
+
+// satisfies 判断提供版本是否满足约束;任一不可解析时返回 error
+// (非法声明已在计划先行校验里点名,这里只决定是否做兼容判定)。
+func satisfies(constraint, provided string) (bool, error) {
+	c, err := version.ParseConstraint(constraint)
+	if err != nil {
+		return false, err
+	}
+	return c.CheckString(provided)
+}
+
+func contains(list []string, name string) bool {
+	for _, x := range list {
+		if x == name {
+			return true
+		}
+	}
+	return false
+}
+
+// sortedKeys 让版本声明的诊断顺序确定(同 plan 的确定性要求)。
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }

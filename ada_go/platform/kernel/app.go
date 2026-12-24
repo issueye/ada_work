@@ -174,7 +174,7 @@ func (a *App) resolveDeps(inj contract.Inject, c *Context) (deps []*svcImpl, epo
 	epoch = 1469598103934665603
 	for _, name := range inj.Names {
 		im := a.services.resolve(name, c.isolateFor(name))
-		if im == nil || im.spec.Version < injectMinVersion(inj, name) {
+		if im == nil || !versionSatisfied(inj, name, im.spec.Version) {
 			return nil, 0, name
 		}
 		deps = append(deps, im)
@@ -182,7 +182,7 @@ func (a *App) resolveDeps(inj contract.Inject, c *Context) (deps []*svcImpl, epo
 	}
 	for _, name := range inj.Optional {
 		im := a.services.resolve(name, c.isolateFor(name))
-		if im == nil || im.spec.Version < injectMinVersion(inj, name) {
+		if im == nil || !versionSatisfied(inj, name, im.spec.Version) {
 			continue
 		}
 		deps = append(deps, im)

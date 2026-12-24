@@ -242,30 +242,48 @@ func casePendingError(t *testing.T, h Harness) {
 	}
 }
 
-// 服务版本门控:提供者版本低于消费者 MinVersion 视为依赖未满足。
+// 服务版本门控:提供者版本落在 [MinVersion, MaxVersion) 之外视为依赖未满足——
+// 必需依赖 pending,可选依赖按缺失处理(照常 active,不递不兼容版本)。
 func caseServiceVersionGating(t *testing.T, h Harness) {
 	mustMount(t, h, contract.Func("provider", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("svc", 1, contract.WithVersion(1))
 		return nil, err
 	}).WithProvide("svc"))
 	p := contract.Func("consumer", noop).WithInject("svc")
-	// MinVersion 经 Inject 声明:Func 构造器不带此项,用包装插件声明。
-	wrapped := minVersionPlugin{Plugin: p, svc: "svc", min: 2}
+	// MinVersion/MaxVersion 经 Inject 声明:Func 构造器不带此项,用包装插件声明。
+	wrapped := versionGatePlugin{Plugin: p, svc: "svc", min: 2}
 	f := mustMount(t, h, wrapped)
 	if f.State() != contract.Pending {
 		t.Fatalf("版本不足应 pending,实际 %s", f.State())
 	}
+	// 上界:要求主版本 <1,实际 1 → 同样未满足。
+	p2 := contract.Func("consumer-max", noop).WithInject("svc")
+	f2 := mustMount(t, h, versionGatePlugin{Plugin: p2, svc: "svc", max: 1})
+	if f2.State() != contract.Pending {
+		t.Fatalf("版本达到上界应 pending,实际 %s", f2.State())
+	}
+	// 可选依赖版本不兼容:按缺失处理,插件照常 active。
+	p3 := contract.Func("consumer-optional", noop).WithOptional("svc")
+	f3 := mustMount(t, h, versionGatePlugin{Plugin: p3, svc: "svc", min: 2})
+	if f3.State() != contract.Active {
+		t.Fatalf("可选依赖版本不兼容应按缺失处理并 active,实际 %s", f3.State())
+	}
 }
 
-type minVersionPlugin struct {
+type versionGatePlugin struct {
 	contract.Plugin
-	svc string
-	min int
+	svc      string
+	min, max int
 }
 
-func (p minVersionPlugin) Inject() contract.Inject {
+func (p versionGatePlugin) Inject() contract.Inject {
 	inj := p.Plugin.Inject()
-	inj.MinVersion = map[string]int{p.svc: p.min}
+	if p.min > 0 {
+		inj.MinVersion = map[string]int{p.svc: p.min}
+	}
+	if p.max > 0 {
+		inj.MaxVersion = map[string]int{p.svc: p.max}
+	}
 	return inj
 }
 

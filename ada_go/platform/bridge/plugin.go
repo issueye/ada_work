@@ -72,6 +72,10 @@ type Options struct {
 	// 插件不能自己声明放宽(与内存限额同理)。等待不计入,超限运行时
 	// 作废并经 OnBroken 自动重载,错误为 jsrt.ErrCPUBudgetExceeded。
 	CPUBudget time.Duration
+	// ProvideVersions 是清单 provideVersions 的主版本投影:服务名 → 主版本。
+	// JS ctx.provide 提交时按它 WithVersion 注册,使实际注册版本与清单声明
+	// 一致(装配层还会核对);未声明的服务按内核默认主版本 1。
+	ProvideVersions map[string]int
 }
 
 // DefaultCPUBudget 是 TS 插件单次调用的默认 CPU 忙碌预算。
@@ -931,7 +935,11 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			}
 			continue
 		}
-		if _, perr := ctx.Provide(req.name, value); perr != nil {
+		var provideOpts []contract.ProvideOption
+		if major := p.opts.ProvideVersions[req.name]; major > 0 {
+			provideOpts = append(provideOpts, contract.WithVersion(major))
+		}
+		if _, perr := ctx.Provide(req.name, value, provideOpts...); perr != nil {
 			runEffects(p.opts.Name, effects, context.Background())
 			closeRuntimes()
 			return nil, contract.Wrap(contract.CodeInvalid, perr, "JS 插件 %s 提供服务 %q 失败", p.opts.Name, req.name)

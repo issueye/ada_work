@@ -10,9 +10,15 @@ import (
 // 为什么必需与可选要分开:必需依赖缺失时插件必须停在 pending(不能半启动),
 // 可选依赖缺失时仍要工作,但提供者上线后要能触发重载(epoch 会变)。
 type Inject struct {
-	Names      []string
-	Optional   []string
+	Names    []string
+	Optional []string
+	// MinVersion 是服务主版本下限(含):提供者版本低于它视为依赖未满足。
 	MinVersion map[string]int
+	// MaxVersion 是服务主版本上界(不含):提供者版本达到或超过它视为
+	// 依赖未满足(必需 → pending,可选 → 按缺失处理)。与 MinVersion 同为
+	// 整数主版本的粗粒度门控;清单层 semver 约束的精确判定在装配计划,
+	// 见 docs/version.md「服务版本」。零值/缺省 = 无上界,旧行为不变。
+	MaxVersion map[string]int
 }
 
 // ServiceSpec 描述一个服务的契约:名字、主版本、形态。

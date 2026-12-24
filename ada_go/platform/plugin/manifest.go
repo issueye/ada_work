@@ -122,6 +122,18 @@ func Validate(m *Manifest) error {
 	if m.Trust != "" && !caps.ValidTrust(caps.Trust(m.Trust)) {
 		return fail("trust 非法(只允许 builtin/official/verified/third-party),得到 %q", m.Trust)
 	}
+	// 服务版本:形状(键落在 provide/inject 名单内)已由 ada_plugin 校验,
+	// 这里解析 semver 与约束语法——非法形式报错,不做「尽量理解」(同 engines 口径)。
+	for name, v := range m.ProvideVersions {
+		if _, err := version.Parse(v); err != nil {
+			return fail("服务 %q 的 provideVersions 非法: %v", name, err)
+		}
+	}
+	for name, constraint := range m.Inject.Versions {
+		if _, err := version.ParseConstraint(constraint); err != nil {
+			return fail("服务 %q 的 inject.versions 约束非法: %v", name, err)
+		}
+	}
 	for name, constraint := range m.Engines {
 		if name != "ada" {
 			return fail("engines 目前只支持 ada,得到 %q", name)

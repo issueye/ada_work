@@ -193,7 +193,7 @@ go run ./cmd/ada inspect --preset examples/git-ts/git.preset.json -json
 
 1. **install / 签名 / capability** 已由 M5 落地(见 [install.md](install.md)、[caps.md](caps.md));`ada plan/up` 仍只读本地目录。
 2. **bundle / profile 已在 `platform/bundle` 落地**:preset 仍是单层;多级组合见 [m4-composition.md](m4-composition.md)。
-3. **版本约束缺失**:`inject` 只按服务名匹配,没有「期望 provider ≥ v2」;内核对 `MinVersion` 已有支持,plan 还没用上。
+3. **服务版本已落地**(插件 P1 件二):清单 `provideVersions`/`inject.versions` 声明、plan 精确 semver 判定(必需不兼容阻断点名、可选不兼容告警按缺失)、装配期注册主版本核对;见 [version.md](version.md) §7。
 4. **`ada inspect` 不含 JS 侧 effect**:bridge 的 effect 由 Apply disposer 执行,不进入内核快照(见 m2-execution §2.3)。
 5. **Go 插件无法从 CLI 动态加载**:Go 插件必须编译进宿主,CLI 对 ts 插件完整可用。
 6. **隔离槽**:`Isolate` 语义还没进入清单(`isolate: { shell: true }`)。
