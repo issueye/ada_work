@@ -5,17 +5,18 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
 
-func mountJSONLStats(t *testing.T, dir string) *kernel.App {
+func mountJSONLStats(t *testing.T, dir string) *kernaltest.App {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-session", nil)
 	mountBuiltin(t, app, "session-jsonl", map[string]any{"dir": dir})
@@ -39,7 +40,7 @@ func statsTokenCount(t *testing.T, s session.Session) int {
 func TestSessionStatsTSProjectionWritesCheckpoint(t *testing.T) {
 	dir := t.TempDir()
 	app1 := mountJSONLStats(t, dir)
-	reg1, err := kernel.Service[*session.Registry](app1.Root(), "session")
+	reg1, err := contract.Service[*session.Registry](app1.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +67,7 @@ func TestSessionStatsTSProjectionWritesCheckpoint(t *testing.T) {
 
 	// 新 app(新 session.Registry、新 ProjectionRegistry):按 id 恢复同一会话。
 	app2 := mountJSONLStats(t, dir)
-	reg2, err := kernel.Service[*session.Registry](app2.Root(), "session")
+	reg2, err := contract.Service[*session.Registry](app2.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}

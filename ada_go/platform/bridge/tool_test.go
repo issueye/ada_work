@@ -3,12 +3,13 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"runtime"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -48,10 +49,10 @@ func (f *fakeShell) Open(_ context.Context, _ seamshell.Command) (seamshell.Sess
 
 func (f *fakeShell) Env() seamshell.Env { return fakeEnv{} }
 
-func mount(t *testing.T, app *kernel.App, p kernel.Plugin) *kernel.Fiber {
+func mount(t *testing.T, app *kernaltest.App, p contract.Plugin) contract.Fiber {
 	t.Helper()
 	ensureHostModules(t, app)
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载插件失败: %v", err)
 	}
@@ -79,20 +80,20 @@ export function apply(ctx: Ctx) {
 }`,
 	})
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount(t, app, tools.Plugin())
 
 	p, err := bridge.New(bridge.Options{
 		Name: "js-tools", Artifact: art,
-		Inject: kernel.Inject{Names: []string{"tools"}},
+		Inject: contract.Inject{Names: []string{"tools"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mount(t, app, p)
 
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,14 +145,14 @@ export function apply(ctx: Ctx) {
 }`,
 	})
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount(t, app, seamshell.Plugin())
 	mount(t, app, tools.Plugin())
 
 	fake := &fakeShell{}
-	mount(t, app, kernel.Func("fake-shell", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamshell.Chain](ctx, "shell")
+	mount(t, app, contract.Func("fake-shell", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
 			return nil, err
 		}
@@ -160,14 +161,14 @@ export function apply(ctx: Ctx) {
 
 	p, err := bridge.New(bridge.Options{
 		Name: "js-shell", Artifact: art, HostAllow: []string{"shell"},
-		Inject: kernel.Inject{Names: []string{"tools", "shell"}},
+		Inject: contract.Inject{Names: []string{"tools", "shell"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mount(t, app, p)
 
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

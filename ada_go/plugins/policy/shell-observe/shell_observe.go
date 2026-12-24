@@ -6,10 +6,10 @@ package shellobserve
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
 )
 
@@ -52,7 +52,7 @@ func (o *observer) record(ctx context.Context, rec Record, err error) {
 	if o.emit == nil || o.skip[rec.Op] {
 		return
 	}
-	if id, ok := kernel.Principal(ctx); ok {
+	if id, ok := contract.Principal(ctx); ok {
 		rec.Plugin = id
 	}
 	if err != nil {
@@ -163,15 +163,15 @@ type config struct {
 }
 
 // Plugin 返回 shell-observe 插件:inject shell seam,注册观察装饰器。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamshell.Chain](ctx, "shell")
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "shell-observe: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "shell-observe: 解析配置失败: %v", err)
 		}
 		emit := func(_ context.Context, rec Record) {
 			payload := map[string]any{

@@ -2,10 +2,10 @@ package kernel_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"testing"
 	"time"
-
-	"github.com/issueye/ada_go_v2/platform/kernel"
 )
 
 // 1. ttl 必须为正。
@@ -19,20 +19,20 @@ func TestReclaimRejectsBadTTL(t *testing.T) {
 // 2. 有 dependents 的提供者本轮不回收;依赖者先回收,下一轮再回收提供者。
 func TestReclaimSkipsProvidersWithDependents(t *testing.T) {
 	app := newApp(t)
-	provider, err := app.Plugin(kernel.Func("provider", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
+	provider, err := app.Plugin(contract.Func("provider", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("svc", 1)
 		return nil, err
-	}).WithProvide("svc"), kernel.NewConfig(nil))
+	}).WithProvide("svc"), contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载提供者失败: %v", err)
 	}
-	consumer, err := app.Plugin(kernel.Func("consumer", func(*kernel.Context, kernel.Config) (kernel.Dispose, error) {
+	consumer, err := app.Plugin(contract.Func("consumer", func(contract.Context, contract.Config) (contract.Dispose, error) {
 		return nil, nil
-	}).WithInject("svc"), kernel.NewConfig(nil))
+	}).WithInject("svc"), contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
-	if consumer.State() != kernel.Active {
+	if consumer.State() != contract.Active {
 		t.Fatalf("消费者应 active,实际 %s", consumer.State())
 	}
 
@@ -63,20 +63,21 @@ func TestReclaimSkipsProvidersWithDependents(t *testing.T) {
 // 3. 未超过 ttl 的 fiber 不回收;超过后回收。
 func TestReclaimRespectsTTL(t *testing.T) {
 	app := newApp(t)
-	f, err := app.Plugin(kernel.Func("idle", func(*kernel.Context, kernel.Config) (kernel.Dispose, error) {
+	f, err := app.Plugin(contract.Func("idle", func(contract.Context, contract.Config) (contract.Dispose, error) {
 		return nil, nil
-	}), kernel.NewConfig(nil))
+	}), contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
-	if f.LastActive().IsZero() {
+	kf := f.(*kernel.Fiber) // LastActive 是 experimental 面,不在 contract.Fiber 里
+	if kf.LastActive().IsZero() {
 		t.Fatalf("挂载后 LastActive 应有值")
 	}
 
-	if ids, err := app.ReclaimIdle(context.Background(), time.Hour, f.LastActive().Add(30*time.Minute)); err != nil || len(ids) != 0 {
+	if ids, err := app.ReclaimIdle(context.Background(), time.Hour, kf.LastActive().Add(30*time.Minute)); err != nil || len(ids) != 0 {
 		t.Fatalf("未超过 ttl 不应回收: ids=%v err=%v", ids, err)
 	}
-	ids, err := app.ReclaimIdle(context.Background(), time.Hour, f.LastActive().Add(2*time.Hour))
+	ids, err := app.ReclaimIdle(context.Background(), time.Hour, kf.LastActive().Add(2*time.Hour))
 	if err != nil || !containsID(ids, f.ID()) {
 		t.Fatalf("超过 ttl 应回收: ids=%v err=%v", ids, err)
 	}
@@ -85,30 +86,31 @@ func TestReclaimRespectsTTL(t *testing.T) {
 // 4. 服务解析会 touch 调用方,影响回收判定。
 func TestServiceAccessTouchesFiber(t *testing.T) {
 	app := newApp(t)
-	if _, err := app.Plugin(kernel.Func("provider", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
+	if _, err := app.Plugin(contract.Func("provider", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("svc", 1)
 		return nil, err
-	}).WithProvide("svc"), kernel.NewConfig(nil)); err != nil {
+	}).WithProvide("svc"), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载提供者失败: %v", err)
 	}
-	consumer, err := app.Plugin(kernel.Func("consumer", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
+	consumer, err := app.Plugin(contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		if _, err := ctx.Service("svc"); err != nil {
 			return nil, err
 		}
 		return nil, nil
-	}).WithInject("svc"), kernel.NewConfig(nil))
+	}).WithInject("svc"), contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
-	last := consumer.LastActive()
+	kc := consumer.(*kernel.Fiber) // Touch/LastActive 是 experimental 面
+	last := kc.LastActive()
 	if last.IsZero() {
 		t.Fatalf("服务解析后应有活动时间")
 	}
-	consumer.Touch()
-	if consumer.LastActive().Before(last) {
+	kc.Touch()
+	if kc.LastActive().Before(last) {
 		t.Fatalf("Touch 后 LastActive 不应倒退")
 	}
-	idleSince := consumer.LastActive()
+	idleSince := kc.LastActive()
 
 	// 消费者在 apply 里取过服务 → 最近活动时间被更新;此时只过了 30 分钟,不应回收。
 	if ids, err := app.ReclaimIdle(context.Background(), time.Hour, idleSince.Add(30*time.Minute)); err != nil || len(ids) != 0 {
@@ -124,13 +126,13 @@ func TestServiceAccessTouchesFiber(t *testing.T) {
 // 5. Pending/Failed 状态不参与回收(它们没有「活动」可言,由依赖门控管理)。
 func TestPendingNotReclaimed(t *testing.T) {
 	app := newApp(t)
-	pending, err := app.Plugin(kernel.Func("waits", func(*kernel.Context, kernel.Config) (kernel.Dispose, error) {
+	pending, err := app.Plugin(contract.Func("waits", func(contract.Context, contract.Config) (contract.Dispose, error) {
 		return nil, nil
-	}).WithInject("svc"), kernel.NewConfig(nil))
+	}).WithInject("svc"), contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
-	if pending.State() != kernel.Pending {
+	if pending.State() != contract.Pending {
 		t.Fatalf("应 pending,实际 %s", pending.State())
 	}
 	ids, err := app.ReclaimIdle(context.Background(), time.Minute, time.Now().Add(24*time.Hour))

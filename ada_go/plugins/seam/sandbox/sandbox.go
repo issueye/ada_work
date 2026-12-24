@@ -7,10 +7,10 @@ package sandbox
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -102,7 +102,7 @@ func NewRegistry() *Registry {
 }
 
 // Register 注册一个后端;dispose 时注销。
-func (r *Registry) Register(name string, impl Sandbox) (kernel.Dispose, error) {
+func (r *Registry) Register(name string, impl Sandbox) (contract.Dispose, error) {
 	if name == "" || impl == nil {
 		return nil, seamerr.New(seamerr.ErrInvalid, "sandbox", "后端名与实现不能为空", false)
 	}
@@ -160,9 +160,9 @@ func (r *Registry) Get(name string) (Sandbox, error) {
 const pluginID = "seam-sandbox"
 
 // Plugin 返回 seam/sandbox 插件:只提供 sandbox 服务(Registry),不做判定。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("sandbox", NewRegistry(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("sandbox", NewRegistry(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("sandbox")
 }

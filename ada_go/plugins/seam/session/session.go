@@ -12,12 +12,12 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"strconv"
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -125,11 +125,11 @@ type Session interface {
 	// Events 返回 seq >= from 的事件;from=0 表示从头;limit<=0 表示不限。
 	Events(from uint64, limit int) ([]Event, error)
 	// Subscribe 订阅事件(先回放既有事件,再推送新事件);dispose 后停止推送。
-	Subscribe(from uint64) (<-chan Event, kernel.Dispose)
+	Subscribe(from uint64) (<-chan Event, contract.Dispose)
 
 	Turn() TurnInfo
 	// Fork 复制 at 为止的历史成为一个新会话;父子互不影响。
-	Fork(at uint64) (Session, kernel.Dispose, error)
+	Fork(at uint64) (Session, contract.Dispose, error)
 	// Compact 把 upTo 之前的范围标记为已压缩,并追加一条摘要事件。
 	Compact(ctx context.Context, upTo uint64, summary Event) error
 	// Project 返回命名投影的当前视图(见 projection.go)。
@@ -182,7 +182,7 @@ type ProjectionBinder interface {
 }
 
 // Register 注册一个 provider;dispose 时注销。
-func (r *Registry) Register(p Provider) (kernel.Dispose, error) {
+func (r *Registry) Register(p Provider) (contract.Dispose, error) {
 	if p == nil {
 		return nil, seamerr.New(seamerr.ErrInvalid, "session", "provider 不能为 nil", false)
 	}
@@ -267,9 +267,9 @@ const pluginID = "seam-session"
 //
 // 为什么 seam 是插件:产品可以只装一部分 seam 而不装实现,未配置后端时
 // 消费者拿到的是 EUNIMPLEMENTED,而不是「服务不存在」导致 fiber pending 卡死。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("session", NewRegistry(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("session", NewRegistry(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("session")
 }

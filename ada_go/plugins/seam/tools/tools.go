@@ -8,11 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
@@ -159,10 +159,10 @@ type Guard func(ctx context.Context, call CallInfo) error
 
 // Tools 是工具契约。
 type Tools interface {
-	Register(def ToolDef) (kernel.Dispose, error)
+	Register(def ToolDef) (contract.Dispose, error)
 	List(ctx context.Context) ([]ToolInfo, error)
-	Restrict(names ...string) (kernel.Dispose, error)
-	Guard(fn Guard) (kernel.Dispose, error)
+	Restrict(names ...string) (contract.Dispose, error)
+	Guard(fn Guard) (contract.Dispose, error)
 	Invoke(ctx context.Context, call CallInfo) (Result, error)
 }
 
@@ -183,7 +183,7 @@ type Registry struct {
 	tools    map[string]ToolDef
 	restrict map[string]int
 	guards   []guardEntry
-	bus      *kernel.Context
+	bus      contract.Context
 }
 
 type guardEntry struct {
@@ -192,12 +192,12 @@ type guardEntry struct {
 }
 
 // NewRegistry 构造注册表;bus 可为 nil(单元测试/无事件场景)。
-func NewRegistry(bus *kernel.Context) *Registry {
+func NewRegistry(bus contract.Context) *Registry {
 	return &Registry{tools: map[string]ToolDef{}, restrict: map[string]int{}, bus: bus}
 }
 
 // Register 注册工具;同名重复失败,disposer 后消失。
-func (r *Registry) Register(def ToolDef) (kernel.Dispose, error) {
+func (r *Registry) Register(def ToolDef) (contract.Dispose, error) {
 	if def.Name == "" {
 		return nil, seamerr.New(seamerr.ErrInvalid, "tools", "工具名不能为空", false)
 	}
@@ -242,7 +242,7 @@ func (r *Registry) List(ctx context.Context) ([]ToolInfo, error) {
 }
 
 // Restrict 隐藏一组工具;disposer 只撤销自己这一次的隐藏。
-func (r *Registry) Restrict(names ...string) (kernel.Dispose, error) {
+func (r *Registry) Restrict(names ...string) (contract.Dispose, error) {
 	r.mu.Lock()
 	for _, n := range names {
 		r.restrict[n]++
@@ -266,7 +266,7 @@ func (r *Registry) Restrict(names ...string) (kernel.Dispose, error) {
 }
 
 // Guard 注册同步拒绝;返回 disposer。
-func (r *Registry) Guard(fn Guard) (kernel.Dispose, error) {
+func (r *Registry) Guard(fn Guard) (contract.Dispose, error) {
 	if fn == nil {
 		return nil, seamerr.New(seamerr.ErrInvalid, "tools", "guard 不能为 nil", false)
 	}
@@ -440,7 +440,7 @@ func (r *Registry) ReportProgress(ctx context.Context, call CallInfo, text strin
 }
 
 // finish 补默认状态并广播结果。
-func (r *Registry) finish(ctx context.Context, bus *kernel.Context, call CallInfo, res Result) (Result, error) {
+func (r *Registry) finish(ctx context.Context, bus contract.Context, call CallInfo, res Result) (Result, error) {
 	if res.Status == "" {
 		res.Status = StatusOK
 	}
@@ -478,9 +478,9 @@ func validateArgs(s *schema.Schema, raw json.RawMessage) error {
 const pluginID = "seam-tools"
 
 // Plugin 返回 seam/tools 插件:提供 tools 服务(Registry)。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("tools", NewRegistry(ctx), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("tools", NewRegistry(ctx), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("tools")
 }

@@ -8,20 +8,21 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
 
-func mountSessionStatsTS(t *testing.T) (session.Session, *kernel.App) {
+func mountSessionStatsTS(t *testing.T) (session.Session, *kernaltest.App) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-session", nil)
 	mountBuiltin(t, app, "session-memory", nil)
 	mountInto(t, app, "../../plugins/tool/session-stats", nil)
-	reg, err := kernel.Service[*session.Registry](app.Root(), "session")
+	reg, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,10 +7,10 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -202,7 +202,7 @@ func NewRegistry() *Registry {
 }
 
 // Register 注册 provider;返回 disposer。
-func (r *Registry) Register(p Provider) (kernel.Dispose, error) {
+func (r *Registry) Register(p Provider) (contract.Dispose, error) {
 	if p == nil {
 		return nil, seamerr.New(seamerr.ErrInvalid, "llm", "provider 不能为 nil", false)
 	}
@@ -240,7 +240,7 @@ func (r *Registry) Names() []string {
 }
 
 // Decorate 注册 provider 装饰器;priority 大者在外层。返回 disposer。
-func (r *Registry) Decorate(fn func(Provider) Provider, priority int) (kernel.Dispose, error) {
+func (r *Registry) Decorate(fn func(Provider) Provider, priority int) (contract.Dispose, error) {
 	if fn == nil {
 		return nil, seamerr.New(seamerr.ErrInvalid, "llm", "装饰器不能为 nil", false)
 	}
@@ -307,9 +307,9 @@ func (r *Registry) Models(ctx context.Context, name string) ([]ModelInfo, error)
 const pluginID = "seam-llm"
 
 // Plugin 返回 seam/llm 插件:只提供 llm 服务(Registry),不提供实现。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("llm", NewRegistry(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("llm", NewRegistry(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("llm")
 }

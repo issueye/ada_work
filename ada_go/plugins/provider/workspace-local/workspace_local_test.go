@@ -2,12 +2,13 @@ package workspacelocal_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
 	seamerr "github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
@@ -184,11 +185,11 @@ func TestResolveSymlinkEscape(t *testing.T) {
 // 8. 插件装配:inject workspace seam,安装实现后服务可用。
 func TestPluginInstalls(t *testing.T) {
 	root := dir(t)
-	app := kernel.New(kernel.Options{})
-	if _, err := app.Plugin(workspace.Plugin(), kernel.NewConfig(nil)); err != nil {
+	app := kernaltest.New(kernaltest.Options{})
+	if _, err := app.Plugin(workspace.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam 失败: %v", err)
 	}
-	cfg := kernel.NewConfig(map[string]any{
+	cfg := contract.NewConfig(map[string]any{
 		"active": "repo",
 		"workspaces": []any{
 			map[string]any{"id": "repo", "root": root},
@@ -197,7 +198,7 @@ func TestPluginInstalls(t *testing.T) {
 	if _, err := app.Plugin(workspacelocal.Plugin(), cfg); err != nil {
 		t.Fatalf("挂载 provider 失败: %v", err)
 	}
-	chain, err := kernel.Service[*workspace.Chain](app.Root(), workspace.ServiceName)
+	chain, err := contract.Service[*workspace.Chain](app.Root(), workspace.ServiceName)
 	if err != nil {
 		t.Fatalf("取服务失败: %v", err)
 	}

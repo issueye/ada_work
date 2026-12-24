@@ -269,8 +269,9 @@
 ```
 platform/kernel/  ✗→ ada_jsrt/jsrt, ada_jsrt/compile, platform/assemble, platform/flow, platform/sched, platform/host/*, plugins/*
                   ✗→ 任何 agent 词汇（Turn/Message/ToolCall/Model/Session/Agent）
-plugins/seam/*    ✗→ plugins/provider/*, plugins/policy/*, platform/host/*  （只允许 kernel + 标准库）
-plugins/provider/* ✗→ plugins/policy/*, platform/host/*                    （只允许 seam + kernel + ada_jsrt/ipc）
+plugins/**        ✗→ platform/kernel 本体（只许 kernel/contract + kernel/schema;测试装配走 kernel/kernaltest,guard §8.4 零容忍）
+plugins/seam/*    ✗→ plugins/provider/*, plugins/policy/*, platform/host/*  （只允许 contract + 标准库）
+plugins/provider/* ✗→ plugins/policy/*, platform/host/*                    （只允许 seam + contract + ada_jsrt/ipc）
 plugins/policy/*  ✓→ plugins/seam/*，✗→ provider 内部实现
 plugins/*         ✗→ platform/host/*（`ada_jsrt/ipc` 是纯 JSON-RPC 编解码，见 ADR 0025，允许）
 platform/host/*   ✓→ 全部

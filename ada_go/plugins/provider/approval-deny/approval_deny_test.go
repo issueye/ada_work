@@ -2,9 +2,10 @@ package approvaldeny_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	approvaldeny "github.com/issueye/ada_go_v2/plugins/provider/approval-deny"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 )
@@ -25,19 +26,19 @@ func TestAlwaysDenies(t *testing.T) {
 
 // 2. 经内核装配:seam/approval + approval-deny,消费者拿到默认审批人。
 func TestKernelIntegration(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
-	if _, err := app.Plugin(seamapproval.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamapproval.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam 失败: %v", err)
 	}
-	if _, err := app.Plugin(approvaldeny.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(approvaldeny.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 provider 失败: %v", err)
 	}
 
 	var decision seamapproval.Decision
-	consumer := kernel.Func("consumer", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		registry, err := kernel.Service[*seamapproval.Registry](ctx, "approval")
+	consumer := contract.Func("consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		registry, err := contract.Service[*seamapproval.Registry](ctx, "approval")
 		if err != nil {
 			return nil, err
 		}
@@ -48,7 +49,7 @@ func TestKernelIntegration(t *testing.T) {
 		decision, err = approver.Approve(context.Background(), seamapproval.Request{Source: "shell", Op: "shell.exec", Target: "curl"})
 		return nil, err
 	}).WithInject("approval")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
 	if decision.Allow {
@@ -58,12 +59,12 @@ func TestKernelIntegration(t *testing.T) {
 
 // 3. 没有审批人时 Get 返回 EUNIMPLEMENTED。
 func TestNoApprover(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamapproval.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamapproval.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam 失败: %v", err)
 	}
-	registry, err := kernel.Service[*seamapproval.Registry](app.Root(), "approval")
+	registry, err := contract.Service[*seamapproval.Registry](app.Root(), "approval")
 	if err != nil {
 		t.Fatalf("取服务失败: %v", err)
 	}

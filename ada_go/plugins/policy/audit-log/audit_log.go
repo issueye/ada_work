@@ -7,12 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"os"
 	"sync"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
@@ -39,17 +39,17 @@ type config struct {
 }
 
 // Plugin 返回 audit-log 插件:按配置路径追加 JSONL。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "audit-log: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "audit-log: 解析配置失败: %v", err)
 		}
 		if conf.Path == "" {
-			return nil, kernel.Fail(kernel.CodeInvalid, "audit-log: 必须配置 path")
+			return nil, contract.Fail(contract.CodeInvalid, "audit-log: 必须配置 path")
 		}
 		if conf.MaxBytes < 0 || conf.Keep < 0 {
-			return nil, kernel.Fail(kernel.CodeInvalid, "audit-log: maxBytes/keep 不能为负")
+			return nil, contract.Fail(contract.CodeInvalid, "audit-log: maxBytes/keep 不能为负")
 		}
 		keep := conf.Keep
 		if keep == 0 {
@@ -97,7 +97,7 @@ func Plugin() kernel.Plugin {
 			caps.EventDeny,
 		} {
 			eventName := name
-			ctx.On(eventName, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+			ctx.On(eventName, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 				var payload any
 				if len(args) > 0 {
 					payload = args[0]

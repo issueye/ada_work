@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	controlgo "github.com/issueye/ada_go_v2/plugins/core/agent-control"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
@@ -67,31 +68,31 @@ func (f blockingRunner) Run(_ context.Context, sess session.Session, text string
 }
 
 // mount 装配 session + 内存 provider + 假 runner + agent-control,返回控制层门面。
-func mount(t *testing.T, mk func(*session.Registry) seamagent.Runner) (*kernel.App, *control.Client) {
+func mount(t *testing.T, mk func(*session.Registry) seamagent.Runner) (*kernaltest.App, *control.Client) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	for _, p := range []kernel.Plugin{
+	for _, p := range []contract.Plugin{
 		session.Plugin(),
 		memory.Plugin(),
 		approval.Plugin(),
 	} {
-		if _, err := app.Plugin(p, kernel.NewConfig(nil)); err != nil {
+		if _, err := app.Plugin(p, contract.NewConfig(nil)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
 	}
-	reg, err := kernel.Service[*session.Registry](app.Root(), "session")
+	reg, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}
 	runner := mk(reg)
-	if _, err := app.Plugin(kernel.Func("fake-agent", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("agent.runner", runner, kernel.WithVersion(1), kernel.WithKind("object"))
+	if _, err := app.Plugin(contract.Func("fake-agent", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("agent.runner", runner, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
-	}).WithProvide("agent.runner"), kernel.NewConfig(nil)); err != nil {
+	}).WithProvide("agent.runner"), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 fake agent 失败: %v", err)
 	}
-	if _, err := app.Plugin(controlgo.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(controlgo.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 agent-control 失败: %v", err)
 	}
 	raw, err := app.Root().Service(control.ServiceName)
@@ -229,7 +230,7 @@ func TestGoControlPlugin(t *testing.T) {
 		t.Fatalf("Go control create 不符: %+v err=%v", info, err)
 	}
 	updates := make(chan control.Update, 1)
-	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			if u, ok := args[0].(control.Update); ok {
 				select {
@@ -277,7 +278,7 @@ func TestGoControlStreamsWhileRunning(t *testing.T) {
 		t.Fatalf("create 失败: %+v err=%v", info, err)
 	}
 	updates := make(chan control.Update, 4)
-	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			if u, ok := args[0].(control.Update); ok {
 				select {
@@ -330,7 +331,7 @@ func TestGoControlForwardsToolProgress(t *testing.T) {
 		t.Fatalf("create 失败: %+v err=%v", info, err)
 	}
 	updates := make(chan control.Update, 8)
-	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			if u, ok := args[0].(control.Update); ok {
 				updates <- u
@@ -396,7 +397,7 @@ func (allowAll) Approve(context.Context, approval.Request) (approval.Decision, e
 
 func TestGoControlPermissionPicksAllowOption(t *testing.T) {
 	app, c := mount(t, func(reg *session.Registry) seamagent.Runner { return fakeRunner{reg: reg} })
-	reg, err := kernel.Service[*approval.Registry](app.Root(), "approval")
+	reg, err := contract.Service[*approval.Registry](app.Root(), "approval")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +423,7 @@ func TestGoControlPermissionPicksAllowOption(t *testing.T) {
 // 控制层应当只发增量、跳过整条消息。
 type streamingRunner struct {
 	reg *session.Registry
-	bus *kernel.Context
+	bus contract.Context
 }
 
 func (r *streamingRunner) Open(ctx context.Context, meta session.Meta) (session.Session, error) {
@@ -464,7 +465,7 @@ func TestGoControlStreamsDeltas(t *testing.T) {
 		t.Fatal(err)
 	}
 	updates := make(chan control.Update, 16)
-	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			if u, ok := args[0].(control.Update); ok {
 				updates <- u
@@ -607,7 +608,7 @@ func (r resumableRunner) Resume(ctx context.Context, id string) (session.Session
 
 func TestGoControlLoadResumes(t *testing.T) {
 	app, c := mount(t, func(reg *session.Registry) seamagent.Runner { return resumableRunner{reg: reg} })
-	reg, err := kernel.Service[*session.Registry](app.Root(), "session")
+	reg, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -693,7 +694,7 @@ func TestGoControlLoadWithHistory(t *testing.T) {
 // reasoningOnlyRunner 只发推理增量、不流正文;整段 assistant 消息不能被抑制。
 type reasoningOnlyRunner struct {
 	reg *session.Registry
-	bus *kernel.Context
+	bus contract.Context
 }
 
 func (r *reasoningOnlyRunner) Open(ctx context.Context, meta session.Meta) (session.Session, error) {
@@ -725,7 +726,7 @@ func TestGoControlReasoningDoesNotSuppressMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	updates := make(chan control.Update, 16)
-	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			if u, ok := args[0].(control.Update); ok {
 				updates <- u
@@ -830,34 +831,34 @@ func TestGoControlCreateBindsWorkspaceByCwd(t *testing.T) {
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
 	}
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p kernel.Plugin, cfg kernel.Config) {
+	mount := func(p contract.Plugin, cfg contract.Config) {
 		t.Helper()
 		if _, err := app.Plugin(p, cfg); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
 	}
-	mount(session.Plugin(), kernel.NewConfig(nil))
-	mount(memory.Plugin(), kernel.NewConfig(nil))
-	mount(approval.Plugin(), kernel.NewConfig(nil))
-	mount(workspace.Plugin(), kernel.NewConfig(nil))
-	mount(workspacelocal.Plugin(), kernel.NewConfig(map[string]any{
+	mount(session.Plugin(), contract.NewConfig(nil))
+	mount(memory.Plugin(), contract.NewConfig(nil))
+	mount(approval.Plugin(), contract.NewConfig(nil))
+	mount(workspace.Plugin(), contract.NewConfig(nil))
+	mount(workspacelocal.Plugin(), contract.NewConfig(map[string]any{
 		"active": "repo",
 		"workspaces": []any{
 			map[string]any{"id": "repo", "root": root},
 		},
 	}))
-	reg, err := kernel.Service[*session.Registry](app.Root(), "session")
+	reg, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}
 	runner := &metaRunner{reg: reg}
-	mount(kernel.Func("fake-agent", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("agent.runner", runner, kernel.WithVersion(1), kernel.WithKind("object"))
+	mount(contract.Func("fake-agent", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("agent.runner", runner, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
-	}).WithProvide("agent.runner"), kernel.NewConfig(nil))
-	mount(controlgo.Plugin(), kernel.NewConfig(nil))
+	}).WithProvide("agent.runner"), contract.NewConfig(nil))
+	mount(controlgo.Plugin(), contract.NewConfig(nil))
 
 	raw, err := app.Root().Service(control.ServiceName)
 	if err != nil {
@@ -882,35 +883,35 @@ func TestGoControlLoadRebindsWorkspace(t *testing.T) {
 			*root = resolved
 		}
 	}
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p kernel.Plugin, cfg kernel.Config) {
+	mount := func(p contract.Plugin, cfg contract.Config) {
 		t.Helper()
 		if _, err := app.Plugin(p, cfg); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
 	}
-	mount(session.Plugin(), kernel.NewConfig(nil))
-	mount(memory.Plugin(), kernel.NewConfig(nil))
-	mount(approval.Plugin(), kernel.NewConfig(nil))
-	mount(workspace.Plugin(), kernel.NewConfig(nil))
-	mount(workspacelocal.Plugin(), kernel.NewConfig(map[string]any{
+	mount(session.Plugin(), contract.NewConfig(nil))
+	mount(memory.Plugin(), contract.NewConfig(nil))
+	mount(approval.Plugin(), contract.NewConfig(nil))
+	mount(workspace.Plugin(), contract.NewConfig(nil))
+	mount(workspacelocal.Plugin(), contract.NewConfig(map[string]any{
 		"active": "one",
 		"workspaces": []any{
 			map[string]any{"id": "one", "root": root1},
 			map[string]any{"id": "two", "root": root2},
 		},
 	}))
-	reg, err := kernel.Service[*session.Registry](app.Root(), "session")
+	reg, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}
 	runner := &metaRunner{reg: reg}
-	mount(kernel.Func("fake-agent", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("agent.runner", runner, kernel.WithVersion(1), kernel.WithKind("object"))
+	mount(contract.Func("fake-agent", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("agent.runner", runner, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
-	}).WithProvide("agent.runner"), kernel.NewConfig(nil))
-	mount(controlgo.Plugin(), kernel.NewConfig(nil))
+	}).WithProvide("agent.runner"), contract.NewConfig(nil))
+	mount(controlgo.Plugin(), contract.NewConfig(nil))
 	raw, err := app.Root().Service(control.ServiceName)
 	if err != nil {
 		t.Fatal(err)
@@ -1042,11 +1043,11 @@ func (p *recordProvider) messages() []llm.Message {
 // 控制层在 Run 之前写开场上下文,agent-loop 之后才写问题,所以顺序由事件 seq 保证。
 func TestPromptLeadingRendersBeforeQuestion(t *testing.T) {
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(ctx) })
-	mount := func(p kernel.Plugin) {
+	mount := func(p contract.Plugin) {
 		t.Helper()
-		f, err := app.Plugin(p, kernel.NewConfig(nil))
+		f, err := app.Plugin(p, contract.NewConfig(nil))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}

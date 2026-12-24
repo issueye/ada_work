@@ -6,6 +6,7 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -21,7 +22,7 @@ import (
 
 func TestJSScheduleHelper(t *testing.T) {
 	dir := t.TempDir()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -29,7 +30,7 @@ func TestJSScheduleHelper(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		if _, err := mountPlugin(t, app, mk(), kernel.NewConfig(cfg)); err != nil {
+		if _, err := mountPlugin(t, app, mk(), contract.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
 	}
@@ -46,14 +47,14 @@ func TestJSScheduleHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 schedule-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 schedule-helper 失败: %v", err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("schedule-helper 未就绪: %v", err)
 	}
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

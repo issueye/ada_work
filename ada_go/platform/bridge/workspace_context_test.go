@@ -3,13 +3,14 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
@@ -39,17 +40,17 @@ export function apply(ctx: Ctx) {
 	})
 	p, err := bridge.New(bridge.Options{
 		Name: "js-ws", Artifact: art, HostAllow: []string{"fs"},
-		Inject: kernel.Inject{Names: []string{"tools", "fs"}},
+		Inject: contract.Inject{Names: []string{"tools", "fs"}},
 	})
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(plugin kernel.Plugin, cfg map[string]any) {
+	mount := func(plugin contract.Plugin, cfg map[string]any) {
 		t.Helper()
-		if _, err := mountPlugin(t, app, plugin, kernel.NewConfig(cfg)); err != nil {
+		if _, err := mountPlugin(t, app, plugin, contract.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", plugin.Name(), err)
 		}
 	}
@@ -64,7 +65,7 @@ export function apply(ctx: Ctx) {
 	mount(seamfs.Plugin(), nil)
 	mount(fslocal.Plugin(), map[string]any{"workspace": "", "tmp": t.TempDir()})
 	mount(seamtools.Plugin(), nil)
-	bf, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	bf, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 bridge 失败: %v", err)
 	}
@@ -72,7 +73,7 @@ export function apply(ctx: Ctx) {
 		t.Fatalf("bridge 未就绪: %v", err)
 	}
 
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatalf("取 tools 失败: %v", err)
 	}

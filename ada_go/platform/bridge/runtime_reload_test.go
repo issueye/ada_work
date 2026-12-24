@@ -7,11 +7,12 @@ package bridge_test
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -33,11 +34,11 @@ func (s *slowLLM) Stream(context.Context, llm.Request, func(llm.Delta) error) (l
 }
 
 func TestBridgeReloadsBrokenRuntime(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	mountBuiltin(t, app, "seam-llm", nil)
-	llmReg, err := kernel.Service[*llm.Registry](app.Root(), "llm")
+	llmReg, err := contract.Service[*llm.Registry](app.Root(), "llm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,14 +61,14 @@ export function apply(ctx: any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

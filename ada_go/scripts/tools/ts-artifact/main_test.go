@@ -2,12 +2,13 @@ package main
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/hostmod"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_jsrt/compile"
@@ -62,13 +63,13 @@ func TestPrecompileWritesArtifactAndManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("加载预编译插件失败: %v", err)
 	}
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
 	// 第四批起 TS 插件装配要求 host.modules 在场(bridge 不再兜底)。
-	if _, err := app.Plugin(hostmod.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(hostmod.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := app.Plugin(p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

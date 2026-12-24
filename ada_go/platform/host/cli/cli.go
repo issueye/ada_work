@@ -29,6 +29,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/install"
 	installcli "github.com/issueye/ada_go_v2/platform/install/cli"
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/platform/preset"
@@ -475,7 +476,7 @@ func cmdAgent(args []string, out, errOut io.Writer) int {
 	meta := seamsession.Meta{Title: "cli"}
 	if t.workspace != "" {
 		// 只接工作区 ID,不接路径:根由 preset 配置,命令行不绕过宿主策略。
-		chain, err := kernel.Service[*seamworkspace.Chain](app.Root(), seamworkspace.ServiceName)
+		chain, err := contract.Service[*seamworkspace.Chain](app.Root(), seamworkspace.ServiceName)
 		if err != nil {
 			fmt.Fprintln(errOut, "没有 workspace 服务:", err)
 			return 1

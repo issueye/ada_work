@@ -3,11 +3,12 @@ package shellobserve_test
 import (
 	"context"
 	"errors"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"io"
 	"os/exec"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	shellobserve "github.com/issueye/ada_go_v2/plugins/policy/shell-observe"
 	shelllocal "github.com/issueye/ada_go_v2/plugins/provider/shell-local"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
@@ -41,7 +42,7 @@ func TestRecordsRun(t *testing.T) {
 	fake := &fakeShell{result: seamshell.Result{ExitCode: 0, Stdout: []byte("ok")}}
 	var rec shellobserve.Record
 	shell := shellobserve.New(fake, func(_ context.Context, r shellobserve.Record) { rec = r }, nil)
-	ctx := kernel.WithPrincipal(context.Background(), "p1")
+	ctx := contract.WithPrincipal(context.Background(), "p1")
 	if _, err := shell.Run(ctx, seamshell.Command{Program: "echo"}); err != nil {
 		t.Fatalf("执行失败: %v", err)
 	}
@@ -93,13 +94,13 @@ func TestKernelIntegration(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("环境中没有 go 可执行文件")
 	}
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	dir := t.TempDir()
 
-	mount := func(name string, p kernel.Plugin, cfg map[string]any) {
+	mount := func(name string, p contract.Plugin, cfg map[string]any) {
 		t.Helper()
-		if _, err := app.Plugin(p, kernel.NewConfig(cfg)); err != nil {
+		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", name, err)
 		}
 	}
@@ -108,8 +109,8 @@ func TestKernelIntegration(t *testing.T) {
 	mount("shell-observe", shellobserve.Plugin(), nil)
 
 	var payload map[string]any
-	mount("listener", kernel.Func("listener", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		ctx.On(seamshell.EventObserve, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	mount("listener", contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		ctx.On(seamshell.EventObserve, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) > 0 {
 				if m, ok := args[0].(map[string]any); ok {
 					payload = m
@@ -120,8 +121,8 @@ func TestKernelIntegration(t *testing.T) {
 		return nil, nil
 	}), nil)
 
-	mount("consumer", kernel.Func("consumer", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamshell.Chain](ctx, "shell")
+	mount("consumer", contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
 			return nil, err
 		}

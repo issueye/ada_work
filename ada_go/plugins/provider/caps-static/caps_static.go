@@ -6,7 +6,7 @@ package capsstatic
 
 import (
 	"github.com/issueye/ada_go_v2/platform/caps"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
 // ProviderName 是插件 id 与服务提供者名。
@@ -16,23 +16,23 @@ const ProviderName = "caps-static"
 const ServiceName = "caps"
 
 // Plugin 返回 caps-static 插件:provide "caps" 服务(*caps.Broker)。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		var conf struct {
 			Grants map[string][]string `json:"grants"`
 		}
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "caps-static: 解析 grants 失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "caps-static: 解析 grants 失败: %v", err)
 		}
 		broker := caps.NewBroker(func(d caps.Deny) {
 			ctx.Emit(caps.EventDeny, d)
 		})
 		for plugin, list := range conf.Grants {
 			if err := broker.Grant(plugin, list...); err != nil {
-				return nil, kernel.Fail(kernel.CodeInvalid, "caps-static: 授予 %q 失败: %v", plugin, err)
+				return nil, contract.Fail(contract.CodeInvalid, "caps-static: 授予 %q 失败: %v", plugin, err)
 			}
 		}
-		_, err := ctx.Provide(ServiceName, broker, kernel.WithVersion(1), kernel.WithKind("object"))
+		_, err := ctx.Provide(ServiceName, broker, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide(ServiceName)
 }

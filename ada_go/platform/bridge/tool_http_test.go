@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -91,7 +91,7 @@ func httpProbeServer(t *testing.T) *httptest.Server {
 func TestJSToolHTTPHelper(t *testing.T) {
 	srv := httpProbeServer(t)
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 
@@ -303,7 +303,7 @@ func TestJSToolHTTPHelper(t *testing.T) {
 
 // TestJSToolHTTPHelperRejectsBadArgs 守住 schema:缺 url 在调用点被拒。
 func TestJSToolHTTPHelperRejectsBadArgs(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 

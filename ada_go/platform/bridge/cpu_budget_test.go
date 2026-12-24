@@ -5,17 +5,18 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 func TestBridgeCPUBudgetKillsSpinningTool(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	src := `
@@ -34,14 +35,14 @@ export function apply(ctx: any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,13 +3,14 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
@@ -19,13 +20,13 @@ import (
 // TestJSShellHelperTitleAndDefaultShell 守住 run_shell 的 title 参数与 Windows
 // 默认 PowerShell:模型能声明卡片标题,真正的执行仍走原始 command。
 func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount(t, app, tools.Plugin())
 	mount(t, app, seamshell.Plugin())
 	fake := &fakeShell{success: true}
-	mount(t, app, kernel.Func("fake-shell", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamshell.Chain](ctx, "shell")
+	mount(t, app, contract.Func("fake-shell", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
 			return nil, err
 		}
@@ -42,7 +43,7 @@ func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
 	}
 	mount(t, app, p)
 
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

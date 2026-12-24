@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -15,7 +17,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -30,7 +31,7 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	ws := t.TempDir()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -38,7 +39,7 @@ func newHarness(t *testing.T) *harness {
 		if !ok {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -50,7 +51,7 @@ func newHarness(t *testing.T) *harness {
 	mount("seam-fs", nil)
 	mount("fs-local", map[string]any{"workspace": ws})
 	mount("img-helper", nil)
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatalf("取 tools 服务失败: %v", err)
 	}

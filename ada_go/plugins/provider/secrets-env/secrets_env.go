@@ -6,9 +6,9 @@ package secretsenv
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"os"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamsecrets "github.com/issueye/ada_go_v2/plugins/seam/secrets"
 )
 
@@ -50,19 +50,19 @@ type config struct {
 }
 
 // Plugin 返回 secrets-env 插件:inject secrets seam,Install 实现。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamsecrets.Chain](ctx, "secrets")
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamsecrets.Chain](ctx, "secrets")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "secrets-env: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "secrets-env: 解析配置失败: %v", err)
 		}
 		for _, name := range conf.Allow {
 			if err := seamsecrets.ValidateName(name); err != nil {
-				return nil, kernel.Fail(kernel.CodeInvalid, "secrets-env: %v", err)
+				return nil, contract.Fail(contract.CodeInvalid, "secrets-env: %v", err)
 			}
 		}
 		return chain.Install(New(conf.Allow))

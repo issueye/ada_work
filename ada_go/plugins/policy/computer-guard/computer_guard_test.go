@@ -3,11 +3,12 @@ package computerguard_test
 import (
 	"context"
 	"errors"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	computerguard "github.com/issueye/ada_go_v2/plugins/policy/computer-guard"
 	sandboxnone "github.com/issueye/ada_go_v2/plugins/provider/sandbox-none"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
@@ -64,10 +65,10 @@ func (s fakeSession) Append(...seamsession.Event) ([]uint64, error) { return nil
 func (s fakeSession) Events(uint64, int) ([]seamsession.Event, error) {
 	return nil, nil
 }
-func (s fakeSession) Subscribe(uint64) (<-chan seamsession.Event, kernel.Dispose) {
+func (s fakeSession) Subscribe(uint64) (<-chan seamsession.Event, contract.Dispose) {
 	return nil, func(context.Context) error { return nil }
 }
-func (s fakeSession) Fork(uint64) (seamsession.Session, kernel.Dispose, error) {
+func (s fakeSession) Fork(uint64) (seamsession.Session, contract.Dispose, error) {
 	return nil, nil, errors.New("fakeSession 不支持 Fork")
 }
 func (s fakeSession) Compact(context.Context, uint64, seamsession.Event) error { return nil }
@@ -350,11 +351,11 @@ func TestPlugin(t *testing.T) {
 	// assemble 挂出一条完整的链。approver 为 nil 表示不注册审批人。
 	assemble := func(t *testing.T, mode seamsandbox.Mode, cfg map[string]any, approver seamapproval.Approver, withDeps bool) assembled {
 		t.Helper()
-		app := kernel.New(kernel.Options{})
+		app := kernaltest.New(kernaltest.Options{})
 		t.Cleanup(func() { _ = app.Stop(context.Background()) })
-		mount := func(p kernel.Plugin, cfg map[string]any) {
+		mount := func(p contract.Plugin, cfg map[string]any) {
 			t.Helper()
-			f, err := app.Plugin(p, kernel.NewConfig(cfg))
+			f, err := app.Plugin(p, contract.NewConfig(cfg))
 			if err != nil {
 				t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 			}
@@ -364,8 +365,8 @@ func TestPlugin(t *testing.T) {
 				t.Fatalf("插件 %s 未就绪: %v", p.Name(), err)
 			}
 		}
-		base := kernel.Func("base", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-			chain, err := kernel.Service[*seamcomputer.Chain](ctx, "computer")
+		base := contract.Func("base", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+			chain, err := contract.Service[*seamcomputer.Chain](ctx, "computer")
 			if err != nil {
 				return nil, err
 			}
@@ -378,7 +379,7 @@ func TestPlugin(t *testing.T) {
 			mount(sandboxnone.Plugin(), map[string]any{"mode": string(mode)})
 			mount(seamapproval.Plugin(), nil)
 			if approver != nil {
-				reg, err := kernel.Service[*seamapproval.Registry](app.Root(), "approval")
+				reg, err := contract.Service[*seamapproval.Registry](app.Root(), "approval")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -390,7 +391,7 @@ func TestPlugin(t *testing.T) {
 		mount(base, nil)
 		mount(computerguard.Plugin(), cfg)
 
-		chain, err := kernel.Service[*seamcomputer.Chain](app.Root(), "computer")
+		chain, err := contract.Service[*seamcomputer.Chain](app.Root(), "computer")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -458,12 +459,12 @@ func TestPlugin(t *testing.T) {
 	})
 
 	t.Run("非法 approval 配置:装配失败", func(t *testing.T) {
-		app := kernel.New(kernel.Options{})
+		app := kernaltest.New(kernaltest.Options{})
 		t.Cleanup(func() { _ = app.Stop(context.Background()) })
-		if _, err := app.Plugin(seamcomputer.Plugin(), kernel.NewConfig(nil)); err != nil {
+		if _, err := app.Plugin(seamcomputer.Plugin(), contract.NewConfig(nil)); err != nil {
 			t.Fatal(err)
 		}
-		f, err := app.Plugin(computerguard.Plugin(), kernel.NewConfig(map[string]any{"approval": "sometimes"}))
+		f, err := app.Plugin(computerguard.Plugin(), contract.NewConfig(map[string]any{"approval": "sometimes"}))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,12 +3,13 @@ package capsgate_test
 import (
 	"context"
 	"errors"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	capsgate "github.com/issueye/ada_go_v2/plugins/policy/caps-gate"
 	capsstatic "github.com/issueye/ada_go_v2/plugins/provider/caps-static"
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
@@ -75,7 +76,7 @@ func TestFSAuthorization(t *testing.T) {
 	fake := &fakeFS{}
 	gate := capsgate.NewFS(fake, brokerWith(t, map[string][]string{"p1": {"fs.read"}}))
 
-	auth := kernel.WithPrincipal(context.Background(), "p1")
+	auth := contract.WithPrincipal(context.Background(), "p1")
 	if _, err := gate.Read(auth, seamfs.ReadRequest{Path: "/workspace/a"}); err != nil {
 		t.Fatalf("已授权读应放行: %v", err)
 	}
@@ -85,7 +86,7 @@ func TestFSAuthorization(t *testing.T) {
 	if _, err := gate.Write(context.Background(), seamfs.WriteRequest{Path: "/workspace/a"}); err == nil {
 		t.Fatalf("无身份应拒绝(context.Background() 绕过)")
 	}
-	if _, err := gate.Read(kernel.WithPrincipal(context.Background(), "p2"), seamfs.ReadRequest{Path: "/workspace/a"}); err == nil {
+	if _, err := gate.Read(contract.WithPrincipal(context.Background(), "p2"), seamfs.ReadRequest{Path: "/workspace/a"}); err == nil {
 		t.Fatalf("未登记插件应拒绝")
 	}
 	if fake.writes != 0 || fake.reads != 1 {
@@ -97,11 +98,11 @@ func TestFSAuthorization(t *testing.T) {
 func TestShellAuthorization(t *testing.T) {
 	fake := &fakeShell{}
 	gate := capsgate.NewShell(fake, brokerWith(t, map[string][]string{"p1": {"exec"}}))
-	auth := kernel.WithPrincipal(context.Background(), "p1")
+	auth := contract.WithPrincipal(context.Background(), "p1")
 	if _, err := gate.Run(auth, seamshell.Command{Program: "echo"}); err != nil {
 		t.Fatalf("已授权 exec 应放行: %v", err)
 	}
-	if _, err := gate.Run(kernel.WithPrincipal(context.Background(), "p2"), seamshell.Command{Program: "echo"}); err == nil {
+	if _, err := gate.Run(contract.WithPrincipal(context.Background(), "p2"), seamshell.Command{Program: "echo"}); err == nil {
 		t.Fatalf("未授权插件应拒绝")
 	}
 	if fake.runs != 1 {
@@ -112,12 +113,12 @@ func TestShellAuthorization(t *testing.T) {
 // 3. 内核集成:消费者用 ctx.Context() 携带身份才能写入;无授权/无身份被拒。
 func TestKernelIntegration(t *testing.T) {
 	dir := t.TempDir()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
-	mount := func(name string, p kernel.Plugin, cfg map[string]any) {
+	mount := func(name string, p contract.Plugin, cfg map[string]any) {
 		t.Helper()
-		if _, err := app.Plugin(p, kernel.NewConfig(cfg)); err != nil {
+		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", name, err)
 		}
 	}
@@ -127,8 +128,8 @@ func TestKernelIntegration(t *testing.T) {
 		"grants": map[string][]string{"consumer": {"fs.read", "fs.write"}},
 	})
 
-	consumer := kernel.Func("consumer", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+	consumer := contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}
@@ -141,11 +142,11 @@ func TestKernelIntegration(t *testing.T) {
 		}
 		// 用 background context 绕过 → 必须被拒绝(fail-closed)。
 		if _, err := fsys.Write(context.Background(), seamfs.WriteRequest{Path: "/workspace/b.txt", Content: []byte("y")}); err == nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "无身份写入不应成功")
+			return nil, contract.Fail(contract.CodeInvalid, "无身份写入不应成功")
 		}
 		return nil, nil
 	}).WithInject("fs")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
 
@@ -157,8 +158,8 @@ func TestKernelIntegration(t *testing.T) {
 	}
 
 	// 未授权插件:写入被拒。
-	denied := kernel.Func("denied-consumer", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+	denied := contract.Func("denied-consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}
@@ -169,7 +170,7 @@ func TestKernelIntegration(t *testing.T) {
 		_, err = fsys.Write(ctx.Context(), seamfs.WriteRequest{Path: "/workspace/c.txt", Content: []byte("z")})
 		return nil, err
 	}).WithInject("fs")
-	if _, err := app.Plugin(denied, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(denied, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("未授权插件挂载应失败(写入被拒): %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "c.txt")); err == nil {
@@ -180,12 +181,12 @@ func TestKernelIntegration(t *testing.T) {
 // 4. caps-gate 优先使用注入的 caps 服务(caps-static),忽略 config grants。
 func TestServiceBrokerPreferred(t *testing.T) {
 	dir := t.TempDir()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
-	mount := func(name string, p kernel.Plugin, cfg map[string]any) {
+	mount := func(name string, p contract.Plugin, cfg map[string]any) {
 		t.Helper()
-		if _, err := app.Plugin(p, kernel.NewConfig(cfg)); err != nil {
+		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", name, err)
 		}
 	}
@@ -197,8 +198,8 @@ func TestServiceBrokerPreferred(t *testing.T) {
 	// config grants 为空:如果 caps-gate 没使用服务,写会被拒绝。
 	mount("caps-gate", capsgate.Plugin(), map[string]any{"grants": map[string]any{}})
 
-	consumer := kernel.Func("consumer", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+	consumer := contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}
@@ -209,7 +210,7 @@ func TestServiceBrokerPreferred(t *testing.T) {
 		_, err = fsys.Write(ctx.Context(), seamfs.WriteRequest{Path: "/workspace/a.txt", Content: []byte("x")})
 		return nil, err
 	}).WithInject("fs")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("消费者应能通过 caps 服务授权: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err != nil {
@@ -221,11 +222,11 @@ func TestServiceBrokerPreferred(t *testing.T) {
 func TestShellOpenAuthorization(t *testing.T) {
 	fake := &fakeShell{}
 	gate := capsgate.NewShell(fake, brokerWith(t, map[string][]string{"p1": {"exec"}}))
-	auth := kernel.WithPrincipal(context.Background(), "p1")
+	auth := contract.WithPrincipal(context.Background(), "p1")
 	if _, err := gate.Open(auth, seamshell.Command{Program: "echo"}); err == nil || capCode(err) != seamshell.CodeInvalid {
 		t.Fatalf("已授权 exec 的 Open 应触底(fake 返回 EINVALID),实际 %v", err)
 	}
-	if _, err := gate.Open(kernel.WithPrincipal(context.Background(), "p2"), seamshell.Command{Program: "echo"}); err == nil || capCode(err) != seamshell.CodeDenied {
+	if _, err := gate.Open(contract.WithPrincipal(context.Background(), "p2"), seamshell.Command{Program: "echo"}); err == nil || capCode(err) != seamshell.CodeDenied {
 		t.Fatalf("未授权 Open 应拒绝,实际 %v", err)
 	}
 	if fake.runs != 1 {

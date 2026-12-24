@@ -10,12 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
@@ -52,7 +52,7 @@ type Service struct {
 	runner    seamagent.Runner
 	approval  *approval.Registry
 	workspace *workspace.Chain
-	bus       *kernel.Context
+	bus       contract.Context
 
 	mu       sync.Mutex
 	sessions map[string]*managed
@@ -428,7 +428,7 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	}
 
 	var updates <-chan session.Event
-	var dispose kernel.Dispose
+	var dispose contract.Dispose
 	if s.bus != nil && m.sess != nil {
 		from := uint64(1)
 		if events, eerr := m.sess.Events(0, 0); eerr == nil && len(events) > 0 {
@@ -474,9 +474,9 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 		}()
 	}
 
-	var disposeDelta kernel.Dispose
+	var disposeDelta contract.Dispose
 	if s.bus != nil {
-		disposeDelta = s.bus.On(seamagent.EventDelta, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+		disposeDelta = s.bus.On(seamagent.EventDelta, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) == 0 {
 				return nil, nil
 			}
@@ -509,9 +509,9 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 
 	// 用量快照:每次模型调用后转发一次,宿主据此实时刷新输入框下方的用量行。
 	// 它不是本轮结果,失败/取消时最终值仍由 TurnResult.Usage 覆盖。
-	var disposeUsage kernel.Dispose
+	var disposeUsage contract.Dispose
 	if s.bus != nil {
-		disposeUsage = s.bus.On(seamagent.EventUsage, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+		disposeUsage = s.bus.On(seamagent.EventUsage, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) == 0 {
 				return nil, nil
 			}
@@ -693,7 +693,7 @@ func (s *Service) info(id string, m *managed) control.SessionInfo {
 //
 // 只转发属于「正在跑的那一轮」的会话:工具可能被后台调用或已结束的轮次触发,
 // 这些更新没有客户端可收。进度是观察数据,不改变工具结果。
-func (s *Service) onToolProgress(ctx context.Context, _ *kernel.Context, args []any) (any, error) {
+func (s *Service) onToolProgress(ctx context.Context, _ contract.Context, args []any) (any, error) {
 	if len(args) == 0 {
 		return nil, nil
 	}
@@ -720,9 +720,9 @@ func (s *Service) onToolProgress(ctx context.Context, _ *kernel.Context, args []
 }
 
 // Plugin 返回 Go 控制层插件。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PluginName, func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		runner, err := kernel.Service[seamagent.Runner](ctx, "agent.runner")
+func Plugin() contract.Plugin {
+	return contract.Func(PluginName, func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		runner, err := contract.Service[seamagent.Runner](ctx, "agent.runner")
 		if err != nil {
 			return nil, err
 		}
@@ -735,7 +735,7 @@ func Plugin() kernel.Plugin {
 		if v, ok := ctx.TryService(workspace.ServiceName); ok {
 			svc.workspace, _ = v.(*workspace.Chain)
 		}
-		_, err = ctx.Provide(control.ServiceName, svc, kernel.WithVersion(1), kernel.WithKind("object"))
+		_, err = ctx.Provide(control.ServiceName, svc, contract.WithVersion(1), contract.WithKind("object"))
 		if err != nil {
 			return nil, err
 		}

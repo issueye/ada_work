@@ -8,8 +8,8 @@ package shellredact
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/redact"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
 )
@@ -73,19 +73,19 @@ type config struct {
 }
 
 // Plugin 返回 shell-redact 插件:inject shell seam,注册脱敏装饰器。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamshell.Chain](ctx, "shell")
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "shell-redact: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "shell-redact: 解析配置失败: %v", err)
 		}
 		rd, err := redact.New(conf.Patterns, conf.Replacement)
 		if err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "shell-redact: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "shell-redact: %v", err)
 		}
 		return chain.Decorate(func(inner seamshell.Shell) seamshell.Shell {
 			return &redactor{inner: inner, rd: rd}

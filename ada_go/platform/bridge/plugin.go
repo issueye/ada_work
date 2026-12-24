@@ -23,7 +23,7 @@ import (
 
 	"github.com/MoeForge/moejs"
 	"github.com/issueye/ada_go_v2/platform/hostmod"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -55,7 +55,7 @@ type Options struct {
 	// Logf 接收宿主判定的日志(JS 侧的 ctx.log);nil 表示丢弃。
 	Logf func(format string, args ...any)
 	// Inject 是清单声明的依赖;TS 插件可注入 tools/shell 以使用脚本工具能力。
-	Inject kernel.Inject
+	Inject contract.Inject
 	// ConfigSchema 来自插件目录的 config.schema.json;nil 表示不校验配置。
 	// kernel 在挂载时先 s.Apply(默认值+校验),JS 的 apply 拿到的是补全后的配置。
 	ConfigSchema *schema.Schema
@@ -202,8 +202,8 @@ func (s *stager) waterfallWithOptions(event string, opts jsrt.WaterfallOptions, 
 	if opts.Timeout < 0 {
 		return fmt.Errorf("ctx.waterfall 的 timeoutMs 不能为负")
 	}
-	if opts.Timeout > kernel.MaxListenerTimeout {
-		return fmt.Errorf("ctx.waterfall 的 timeoutMs 不能超过 %d(内核监听器上限)", kernel.MaxListenerTimeout.Milliseconds())
+	if opts.Timeout > contract.MaxListenerTimeout {
+		return fmt.Errorf("ctx.waterfall 的 timeoutMs 不能超过 %d(内核监听器上限)", contract.MaxListenerTimeout.Milliseconds())
 	}
 	if opts.Mode != "" && opts.Mode != "mandatory" && opts.Mode != "best-effort" {
 		return fmt.Errorf("ctx.waterfall 的 mode 只能是 mandatory 或 best-effort")
@@ -304,7 +304,7 @@ func runEffects(plugin string, effects []effectReq, ctx context.Context) []error
 	return errs
 }
 
-// Plugin 是 kernel.Plugin 的 JS 实现。
+// Plugin 是 contract.Plugin 的 JS 实现。
 type Plugin struct {
 	opts Options
 
@@ -312,7 +312,7 @@ type Plugin struct {
 	logs []string
 	// rts 是全部 worker slot 的运行时(slot 0 是主运行时)。
 	rts  []*jsrt.Runtime
-	kctx *kernel.Context // 运行期 emit 用;卸载时清空
+	kctx contract.Context // 运行期 emit 用;卸载时清空
 
 	// busy 表示 JS worker 正在执行一次工具调用;llm/request 的 JS waterfall
 	// 在这期间不能调用脚本(会撞监听上限),只能跳过本次改写。
@@ -418,7 +418,7 @@ func New(opts Options) (*Plugin, error) {
 func (p *Plugin) Name() string { return p.opts.Name }
 
 // Inject 声明无依赖:M2 第一段桥不做 JS 侧的服务注入。
-func (p *Plugin) Inject() kernel.Inject { return p.opts.Inject }
+func (p *Plugin) Inject() contract.Inject { return p.opts.Inject }
 
 // Provide 声明不提供服务:实际提供什么由 JS 在 apply 期间通过 ctx.provide 决定,
 // 装配期的预检(M3)会在加载 Artifact 后根据运行结果补上。
@@ -443,7 +443,7 @@ var bridgeEnvAllow = []string{
 // bridgePermissions 把贡献者声明的文件权限翻译成 jsrt 权限,再补上
 // 只读的身份环境变量:文件权限缺席时 env 白名单仍对每个插件生效。
 // bridge 不认识权限背后的策略(fs/workspace 链),只做形状翻译。
-func bridgePermissions(ctx *kernel.Context, session *pluginhost.Session) jsrt.Permissions {
+func bridgePermissions(ctx contract.Context, session *pluginhost.Session) jsrt.Permissions {
 	var perms jsrt.Permissions
 	if fp := session.Permissions(ctx.Context()); fp != nil {
 		access := jsrt.FSReadOnly
@@ -460,7 +460,7 @@ func bridgePermissions(ctx *kernel.Context, session *pluginhost.Session) jsrt.Pe
 }
 
 // Apply 装配 JS 运行时,调用入口模块的 apply(ctx, cfg),再提交暂存的 provide/emit。
-func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+func (p *Plugin) Apply(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 	// kernel.Apply 的签名没有 context(M1 冻结),这里用一个有界预算兜底。
 	actx, cancel := context.WithTimeout(context.Background(), applyTimeout)
 	defer cancel()
@@ -486,12 +486,12 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	// 「preset 漏装基础设施」静默变成「每个 TS 插件各一份注册表」。
 	v, ok := ctx.TryService(hostmod.ServiceName)
 	if !ok {
-		return nil, kernel.Fail(kernel.CodeServiceMissing,
+		return nil, contract.Fail(contract.CodeServiceMissing,
 			"JS 插件 %s 装配失败:host.modules 服务缺席,请在 preset 的 enable 清单里加入 host-modules", p.opts.Name)
 	}
 	hostRegistry, ok := v.(*pluginhost.Registry)
 	if !ok || hostRegistry == nil {
-		return nil, kernel.Fail(kernel.CodeServiceMissing,
+		return nil, contract.Fail(contract.CodeServiceMissing,
 			"JS 插件 %s 装配失败:host.modules 服务类型不是 *pluginhost.Registry", p.opts.Name)
 	}
 	hostSession := hostRegistry.OpenWithLookup(pluginhost.Consumer{PluginID: p.opts.Name}, p.opts.HostAllow, ctx.TryService)
@@ -509,7 +509,7 @@ export function remove(key) { host.store.delete(String(key)); }
 export function list(prefix) { return host.store.list(String(prefix || "")); }
 `)
 	if cerr != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+		return nil, contract.Wrap(contract.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:store"] = storeMod
 	gateHostModules(modules, p.opts.HostAllow)
@@ -518,7 +518,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 	for name, shim := range hostSession.Modules() {
 		m, cerr := moejs.Compile(name, shim)
 		if cerr != nil {
-			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块 %s 编译失败", p.opts.Name, name)
+			return nil, contract.Wrap(contract.CodeInvalid, cerr, "JS 插件 %s 注入模块 %s 编译失败", p.opts.Name, name)
 		}
 		modules[name] = m
 	}
@@ -691,7 +691,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			}, p.opts.HostAllow),
 		})
 		if err != nil {
-			return nil, slotRegs{}, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 装配失败", p.opts.Name)
+			return nil, slotRegs{}, contract.Wrap(contract.CodeInvalid, err, "JS 插件 %s 装配失败", p.opts.Name)
 		}
 
 		// AGENTS §6.2 的入口约定:apply(ctx, config)。
@@ -701,7 +701,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			// apply 失败前登记的 effect 也要清理:它们可能已经建了外部资源。
 			runEffects(p.opts.Name, stage.pendingEffects(), context.Background())
 			_ = rt.Close(context.Background())
-			return nil, slotRegs{}, kernel.Wrap(kernel.CodeInvalid, err, "JS 插件 %s 的 apply 失败", p.opts.Name)
+			return nil, slotRegs{}, contract.Wrap(contract.CodeInvalid, err, "JS 插件 %s 的 apply 失败", p.opts.Name)
 		}
 		wf, on, bg, ef, pr, em, td := stage.drain()
 		return rt, slotRegs{waterfalls: wf, ons: on, backgrounds: bg,
@@ -763,7 +763,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 				if !names[r.def.Name] {
 					closeRuntimes()
 					runEffects(p.opts.Name, effects, context.Background())
-					return nil, kernel.Wrap(kernel.CodeInvalid,
+					return nil, contract.Wrap(contract.CodeInvalid,
 						fmt.Errorf("pool 槽位 %d 注册了主槽位没有的工具 %q", si, r.def.Name),
 						"JS 插件 %s 的 pool 工具集不一致", p.opts.Name)
 				}
@@ -772,7 +772,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			if len(m) != len(names) {
 				closeRuntimes()
 				runEffects(p.opts.Name, effects, context.Background())
-				return nil, kernel.Wrap(kernel.CodeInvalid,
+				return nil, contract.Wrap(contract.CodeInvalid,
 					fmt.Errorf("pool 槽位 %d 缺少主槽位的工具", si),
 					"JS 插件 %s 的 pool 工具集不一致", p.opts.Name)
 			}
@@ -788,7 +788,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 				if len(ex.waterfalls) != len(waterfalls) {
 					closeRuntimes()
 					runEffects(p.opts.Name, effects, context.Background())
-					return nil, kernel.Wrap(kernel.CodeInvalid,
+					return nil, contract.Wrap(contract.CodeInvalid,
 						fmt.Errorf("pool 槽位 %d 的 waterfall 数量 %d 与主槽位 %d 不一致", si+1, len(ex.waterfalls), len(waterfalls)),
 						"JS 插件 %s 的 pool waterfall 不一致", p.opts.Name)
 				}
@@ -798,7 +798,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 					peer.timeout != want.timeout || peer.bestEffort != want.bestEffort {
 					closeRuntimes()
 					runEffects(p.opts.Name, effects, context.Background())
-					return nil, kernel.Wrap(kernel.CodeInvalid,
+					return nil, contract.Wrap(contract.CodeInvalid,
 						fmt.Errorf("pool 槽位 %d 的 waterfall %q 与主槽位登记不一致", si+1, peer.event),
 						"JS 插件 %s 的 pool waterfall 不一致", p.opts.Name)
 				}
@@ -811,11 +811,11 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 	// waterfall 先于普通监听器注册:中间件通常要包住整条链的其余部分。
 	for _, req := range waterfalls {
 		req := req
-		onOpts := []kernel.OnOption{kernel.WithPriority(req.priority)}
+		onOpts := []contract.OnOption{contract.WithPriority(req.priority)}
 		if req.timeout > 0 {
-			onOpts = append(onOpts, kernel.WithTimeout(req.timeout))
+			onOpts = append(onOpts, contract.WithTimeout(req.timeout))
 		}
-		ctx.OnWaterfall(req.event, func(lctx context.Context, _ *kernel.Context, input any, next kernel.Next) (any, error) {
+		ctx.OnWaterfall(req.event, func(lctx context.Context, _ contract.Context, input any, next contract.Next) (any, error) {
 			p.stats.waterfallCalls.Add(1)
 			// 只有显式声明 best-effort 的提示词改写类监听器才允许在 worker 正忙时跳过;
 			// 策略/门禁类(缺省 mandatory)绝不静默放行下游,忙时排队或按超时失败。
@@ -826,7 +826,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			out, err := req.invoke(lctx, input, next)
 			if err != nil {
 				p.stats.waterfallErrors.Add(1)
-				if kernel.IsCode(err, kernel.CodeTimeout) || errors.Is(err, context.DeadlineExceeded) {
+				if contract.IsCode(err, contract.CodeTimeout) || errors.Is(err, context.DeadlineExceeded) {
 					p.stats.waterfallTimeouts.Add(1)
 				}
 			}
@@ -838,7 +838,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 	// 反过来会让 JS 在 apply 里 emit 的事件打不到自己刚注册的处理器。
 	for _, req := range ons {
 		req := req
-		ctx.On(req.event, func(lctx context.Context, _ *kernel.Context, args []any) (any, error) {
+		ctx.On(req.event, func(lctx context.Context, _ contract.Context, args []any) (any, error) {
 			var payload any
 			switch len(args) {
 			case 0:
@@ -862,7 +862,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 	}
 	for _, req := range backgrounds {
 		req := req
-		ctx.On(req.event, func(lctx context.Context, _ *kernel.Context, args []any) (any, error) {
+		ctx.On(req.event, func(lctx context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) == 0 {
 				return nil, nil
 			}
@@ -888,7 +888,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			if werr != nil {
 				runEffects(p.opts.Name, effects, context.Background())
 				closeRuntimes()
-				return nil, kernel.Wrap(kernel.CodeInvalid, werr, "JS 插件 %s 提供 control 服务失败", p.opts.Name)
+				return nil, contract.Wrap(contract.CodeInvalid, werr, "JS 插件 %s 提供 control 服务失败", p.opts.Name)
 			}
 			value = wrapped
 		}
@@ -897,7 +897,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			if werr != nil {
 				runEffects(p.opts.Name, effects, context.Background())
 				closeRuntimes()
-				return nil, kernel.Wrap(kernel.CodeInvalid, werr, "JS 插件 %s 提供 compaction 服务失败", p.opts.Name)
+				return nil, contract.Wrap(contract.CodeInvalid, werr, "JS 插件 %s 提供 compaction 服务失败", p.opts.Name)
 			}
 			value = wrapped
 		}
@@ -906,38 +906,38 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			if werr != nil {
 				runEffects(p.opts.Name, effects, context.Background())
 				closeRuntimes()
-				return nil, kernel.Wrap(kernel.CodeInvalid, werr, "JS 插件 %s 提供投影服务失败", p.opts.Name)
+				return nil, contract.Wrap(contract.CodeInvalid, werr, "JS 插件 %s 提供投影服务失败", p.opts.Name)
 			}
 			if sessions == nil {
 				runEffects(p.opts.Name, effects, context.Background())
 				closeRuntimes()
-				return nil, kernel.Wrap(kernel.CodeInvalid, fmt.Errorf("session 服务不可用:请挂载 seam-session"),
+				return nil, contract.Wrap(contract.CodeInvalid, fmt.Errorf("session 服务不可用:请挂载 seam-session"),
 					"JS 插件 %s 注册投影失败", p.opts.Name)
 			}
 			disposeProj, rerr := sessions.Projections().Register(proj)
 			if rerr != nil {
 				runEffects(p.opts.Name, effects, context.Background())
 				closeRuntimes()
-				return nil, kernel.Wrap(kernel.CodeInvalid, rerr, "JS 插件 %s 注册投影 %q 失败", p.opts.Name, proj.Name())
+				return nil, contract.Wrap(contract.CodeInvalid, rerr, "JS 插件 %s 注册投影 %q 失败", p.opts.Name, proj.Name())
 			}
 			// 投影随插件 fiber 卸载注销。
-			if _, eerr := ctx.Effect("projection/"+proj.Name(), func() (kernel.Dispose, error) {
+			if _, eerr := ctx.Effect("projection/"+proj.Name(), func() (contract.Dispose, error) {
 				return disposeProj, nil
 			}); eerr != nil {
 				_ = disposeProj(context.Background())
 				runEffects(p.opts.Name, effects, context.Background())
 				closeRuntimes()
-				return nil, kernel.Wrap(kernel.CodeInvalid, eerr, "JS 插件 %s 注册投影失败", p.opts.Name)
+				return nil, contract.Wrap(contract.CodeInvalid, eerr, "JS 插件 %s 注册投影失败", p.opts.Name)
 			}
 			continue
 		}
 		if _, perr := ctx.Provide(req.name, value); perr != nil {
 			runEffects(p.opts.Name, effects, context.Background())
 			closeRuntimes()
-			return nil, kernel.Wrap(kernel.CodeInvalid, perr, "JS 插件 %s 提供服务 %q 失败", p.opts.Name, req.name)
+			return nil, contract.Wrap(contract.CodeInvalid, perr, "JS 插件 %s 提供服务 %q 失败", p.opts.Name, req.name)
 		}
 	}
-	var toolDisposers []kernel.Dispose
+	var toolDisposers []contract.Dispose
 	for _, req := range toolDefs {
 		def := req.def
 		if slots > 1 {
@@ -958,7 +958,7 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 			}
 			runEffects(p.opts.Name, effects, context.Background())
 			closeRuntimes()
-			return nil, kernel.Wrap(kernel.CodeInvalid, terr, "JS 插件 %s 注册工具 %q 失败", p.opts.Name, req.def.Name)
+			return nil, contract.Wrap(contract.CodeInvalid, terr, "JS 插件 %s 注册工具 %q 失败", p.opts.Name, req.def.Name)
 		}
 		toolDisposers = append(toolDisposers, d)
 	}

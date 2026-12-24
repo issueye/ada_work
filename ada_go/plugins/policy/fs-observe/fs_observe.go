@@ -6,8 +6,8 @@ package fsobserve
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 )
 
@@ -49,7 +49,7 @@ func (o *observer) record(ctx context.Context, op, path string, bytes int64, err
 		return
 	}
 	plugin := ""
-	if id, ok := kernel.Principal(ctx); ok {
+	if id, ok := contract.Principal(ctx); ok {
 		plugin = id
 	}
 	rec := Record{Op: op, Path: path, Bytes: bytes, Plugin: plugin}
@@ -100,15 +100,15 @@ type config struct {
 }
 
 // Plugin 返回 fs-observe 插件:inject fs seam,注册观察装饰器。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "fs-observe: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "fs-observe: 解析配置失败: %v", err)
 		}
 		emit := func(callCtx context.Context, rec Record) {
 			payload := map[string]any{

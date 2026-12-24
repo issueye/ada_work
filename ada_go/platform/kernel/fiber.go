@@ -9,30 +9,18 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
-// State 与状态常量的定义已迁入 contract 契约包;别名保证现有调用方零改动。
-type State = contract.State
-
-const (
-	Pending   = contract.Pending
-	Loading   = contract.Loading
-	Active    = contract.Active
-	Failed    = contract.Failed
-	Unloading = contract.Unloading
-	Disposed  = contract.Disposed
-)
-
 // Fiber 是一个插件实例:它拥有一个作用域、一份配置快照、一个状态机。
 type Fiber struct {
 	id     string
 	app    *App
-	plugin Plugin
-	cfg    Config
+	plugin contract.Plugin
+	cfg    contract.Config
 	ctx    *Context
 	parent *Fiber
 	scope  *scope
 
 	mu       sync.Mutex
-	state    State
+	state    contract.State
 	err      error
 	ch       chan struct{} // 每次状态变化关闭并重建,用于等待
 	epoch    uint64
@@ -42,7 +30,7 @@ type Fiber struct {
 	// 而不是「与我依赖同一服务」的兄弟(tracked)。
 	tracked     []*svcImpl
 	provided    []*svcImpl
-	parentEntry *entry // 父作用域里代表自己的条目(主动 Dispose 时摘除)
+	parentEntry *entry // 父作用域里代表自己的条目(主动 contract.Dispose 时摘除)
 
 	// lastActive 是最近一次活动(挂载/服务解析)的 UnixNano;由 atomic 读写,
 	// 因为服务解析可能来自多个并发调用方。
@@ -66,10 +54,10 @@ func (f *Fiber) LastActive() time.Time {
 }
 
 // Plugin 返回插件定义。
-func (f *Fiber) Plugin() Plugin { return f.plugin }
+func (f *Fiber) Plugin() contract.Plugin { return f.plugin }
 
 // State 返回当前状态。
-func (f *Fiber) State() State {
+func (f *Fiber) State() contract.State {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.state
@@ -82,7 +70,7 @@ func (f *Fiber) Epoch() uint64 {
 	return f.epoch
 }
 
-func (f *Fiber) setState(s State, err error) {
+func (f *Fiber) setState(s contract.State, err error) {
 	f.mu.Lock()
 	prev := f.state
 	f.state = s
@@ -127,23 +115,23 @@ func (f *Fiber) Ready(ctx context.Context) error {
 		st, err, ch := f.state, f.err, f.ch
 		f.mu.Unlock()
 		switch st {
-		case Active:
+		case contract.Active:
 			return nil
-		case Failed:
+		case contract.Failed:
 			return err
-		case Disposed:
-			return Fail(CodeFiberDisposed, "插件 %s 已卸载", f.plugin.Name())
+		case contract.Disposed:
+			return contract.Fail(contract.CodeFiberDisposed, "插件 %s 已卸载", f.plugin.Name())
 		}
 		select {
 		case <-ch:
 		case <-ctx.Done():
-			if st == Pending {
+			if st == contract.Pending {
 				// 返回存储的 pending 原因(含缺失的服务名),而不是一句泛泛的
 				// 「仍在等待依赖」——诊断时最需要知道的就是「在等谁」。
 				if err != nil {
 					return err
 				}
-				return Fail(CodePending, "插件 %s 仍在等待依赖", f.plugin.Name())
+				return contract.Fail(contract.CodePending, "插件 %s 仍在等待依赖", f.plugin.Name())
 			}
 			return ctx.Err()
 		}
@@ -155,12 +143,12 @@ func (f *Fiber) Reload(ctx context.Context) error {
 	f.mu.Lock()
 	if f.disposed {
 		f.mu.Unlock()
-		return Fail(CodeFiberDisposed, "插件 %s 已卸载", f.plugin.Name())
+		return contract.Fail(contract.CodeFiberDisposed, "插件 %s 已卸载", f.plugin.Name())
 	}
 	f.epoch = 0
 	f.mu.Unlock()
 	f.reconcile(ctx)
-	if err := f.Ready(ctx); err != nil && !IsCode(err, CodePending) {
+	if err := f.Ready(ctx); err != nil && !contract.IsCode(err, contract.CodePending) {
 		return err
 	}
 	return nil
@@ -168,25 +156,25 @@ func (f *Fiber) Reload(ctx context.Context) error {
 
 // Update 应用新配置:先用 schema 校验,再整体重载。
 // 校验失败时旧配置继续生效——半生效的配置比没有配置更难排查。
-func (f *Fiber) Update(cfg Config) error {
+func (f *Fiber) Update(cfg contract.Config) error {
 	raw := cfg.Raw()
 	if s := f.plugin.Config(); s != nil {
 		applied, err := s.Apply(raw)
 		if err != nil {
-			return Wrap(CodeConfig, err, "插件 %s 的配置无效", f.plugin.Name())
+			return contract.Wrap(contract.CodeConfig, err, "插件 %s 的配置无效", f.plugin.Name())
 		}
 		m, ok := applied.(map[string]any)
 		if !ok {
-			return Fail(CodeConfig, "插件 %s 的配置必须是对象", f.plugin.Name())
+			return contract.Fail(contract.CodeConfig, "插件 %s 的配置必须是对象", f.plugin.Name())
 		}
 		raw = m
 	}
 	f.mu.Lock()
 	if f.disposed {
 		f.mu.Unlock()
-		return Fail(CodeFiberDisposed, "插件 %s 已卸载", f.plugin.Name())
+		return contract.Fail(contract.CodeFiberDisposed, "插件 %s 已卸载", f.plugin.Name())
 	}
-	f.cfg = NewConfig(raw)
+	f.cfg = contract.NewConfig(raw)
 	f.epoch = 0
 	f.mu.Unlock()
 	f.reconcile(context.Background())
@@ -207,7 +195,7 @@ func (f *Fiber) Dispose(ctx context.Context) error {
 	f.mu.Unlock()
 
 	err := f.teardown(ctx)
-	f.setState(Disposed, nil)
+	f.setState(contract.Disposed, nil)
 	// 主动卸载时要把「挂在父作用域上的那一条」也摘掉;否则根作用域会随
 	// 反复挂载/卸载无限增长(父作用域关闭时这条已执行,调用无副作用)。
 	if f.parentEntry != nil {
@@ -228,7 +216,7 @@ func (f *Fiber) reconcile(ctx context.Context) {
 	f.mu.Lock()
 	// Loading 必须直接返回:Apply 内部会 Provide/挂子插件,那会触发重入的
 	// recompute;若允许在此重载,同一个 fiber 会在 Apply 未返回时被再次 Apply。
-	if f.disposed || f.state == Loading || f.state == Unloading || f.state == Disposed {
+	if f.disposed || f.state == contract.Loading || f.state == contract.Unloading || f.state == contract.Disposed {
 		f.mu.Unlock()
 		return
 	}
@@ -239,14 +227,14 @@ func (f *Fiber) reconcile(ctx context.Context) {
 		if f.loaded() {
 			_ = f.teardown(ctx)
 		}
-		f.setState(Pending, Fail(CodePending, "等待服务 %q", missing))
+		f.setState(contract.Pending, contract.Fail(contract.CodePending, "等待服务 %q", missing))
 		return
 	}
 
 	f.mu.Lock()
 	// 失败的实例在同一依赖指纹下不自动重试:否则每次 recompute 都会重跑 Apply,
 	// 一个必然失败的插件会把整个内核拖进死循环。重试由 Reload/Update/依赖变化触发。
-	same := (f.state == Active || f.state == Failed) && f.epoch == epoch
+	same := (f.state == contract.Active || f.state == contract.Failed) && f.epoch == epoch
 	f.mu.Unlock()
 	if same {
 		return
@@ -257,7 +245,7 @@ func (f *Fiber) reconcile(ctx context.Context) {
 func (f *Fiber) loaded() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.state == Active || f.state == Loading
+	return f.state == contract.Active || f.state == contract.Loading
 }
 
 // reload 先回收旧实例,再用新依赖重新 Apply。
@@ -269,7 +257,7 @@ func (f *Fiber) reload(ctx context.Context, epoch uint64, deps []*svcImpl) {
 	f.mu.Lock()
 	f.epoch = epoch
 	f.mu.Unlock()
-	f.setState(Loading, nil)
+	f.setState(contract.Loading, nil)
 
 	d, err := safeApply(f, f.ctx, f.cfg)
 	if err != nil {
@@ -294,7 +282,7 @@ func (f *Fiber) reload(ctx context.Context, epoch uint64, deps []*svcImpl) {
 		f.app.services.depend(im, f)
 	}
 
-	f.setState(Active, nil)
+	f.setState(contract.Active, nil)
 	f.app.recompute()
 }
 
@@ -303,7 +291,7 @@ func (f *Fiber) failAfter(ctx context.Context, cause error) {
 	if err := f.teardown(ctx); err != nil {
 		f.app.log.Warn("装配失败后回收出错", "plugin", f.plugin.Name(), "fiber", f.id, "err", err)
 	}
-	f.setState(Failed, cause)
+	f.setState(contract.Failed, cause)
 	f.app.recompute()
 }
 
@@ -321,7 +309,7 @@ func (f *Fiber) teardown(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	f.mu.Lock()
-	wasLoaded := f.state == Active || f.state == Loading
+	wasLoaded := f.state == contract.Active || f.state == contract.Loading
 	tracked := f.tracked
 	provided := f.provided
 	f.tracked = nil
@@ -331,7 +319,7 @@ func (f *Fiber) teardown(ctx context.Context) error {
 		return nil
 	}
 
-	f.setState(Unloading, nil)
+	f.setState(contract.Unloading, nil)
 
 	for _, im := range provided {
 		for _, dep := range f.app.services.dependentsOf(im) {
@@ -351,20 +339,20 @@ func (f *Fiber) teardown(ctx context.Context) error {
 	f.mu.Lock()
 	f.scope = newScope()
 	f.mu.Unlock()
-	f.setState(Pending, nil)
+	f.setState(contract.Pending, nil)
 	return err
 }
 
 // markDependencyLost 由提供者调用:本 fiber 依赖的服务没了,先停机。
 func (f *Fiber) markDependencyLost(ctx context.Context) {
 	f.mu.Lock()
-	loaded := f.state == Active || f.state == Loading
+	loaded := f.state == contract.Active || f.state == contract.Loading
 	f.mu.Unlock()
 	if loaded {
 		if err := f.teardown(ctx); err != nil {
 			f.app.log.Warn("依赖服务下线时回收出错", "plugin", f.plugin.Name(), "fiber", f.id, "err", err)
 		}
-		f.setState(Pending, Fail(CodePending, "依赖的服务已下线"))
+		f.setState(contract.Pending, contract.Fail(contract.CodePending, "依赖的服务已下线"))
 	}
 }
 
@@ -380,10 +368,10 @@ func (f *Fiber) effectLabels() []string {
 }
 
 // safeApply 把插件回调的 panic 转成错误,绝不让它穿过内核。
-func safeApply(f *Fiber, ctx *Context, cfg Config) (d Dispose, err error) {
+func safeApply(f *Fiber, ctx *Context, cfg contract.Config) (d contract.Dispose, err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			err = Fail(CodePanic, "插件 %s 装配时 panic: %v", f.plugin.Name(), rec)
+			err = contract.Fail(contract.CodePanic, "插件 %s 装配时 panic: %v", f.plugin.Name(), rec)
 		}
 	}()
 	return f.plugin.Apply(ctx, cfg)

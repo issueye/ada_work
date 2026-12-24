@@ -3,11 +3,11 @@ package bridge_test
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
 
@@ -18,7 +18,7 @@ import (
 // 必须是插件能直接用的全局,不能再回退到 node:http 的同步形状。
 func TestFetchGlobal(t *testing.T) {
 	srv := echoServer(t)
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	script := fmt.Sprintf(`type Ctx = { provide: (name: string, value: unknown) => void }

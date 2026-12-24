@@ -12,6 +12,7 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
@@ -86,8 +87,8 @@ func main() {
 		seenText any
 		rendered any
 	)
-	consumer := kernel.Func("ts-consumer", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		svc, err := kernel.Service[*jsrt.Service](ctx, "ts.greeting")
+	consumer := contract.Func("ts-consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		svc, err := contract.Service[*jsrt.Service](ctx, "ts.greeting")
 		if err != nil {
 			return nil, err
 		}
@@ -95,23 +96,23 @@ func main() {
 		rendered, err = svc.Call(context.Background(), "render")
 		return nil, err
 	}).WithInject("ts.greeting")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		fmt.Println("挂载消费者失败:", err)
 		os.Exit(1)
 	}
 
 	// 事件监听:JS 侧 emit 在 apply 返回后由内核协程提交。
-	app.Root().On("ts/ready", func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On("ts/ready", func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		fmt.Println("[go] 收到 ts/ready:", args)
 		return nil, nil
 	})
 	// 运行期 emit:JS 处理器里再次 emit 的事件也应到达 Go。
-	app.Root().On("ts/pong", func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On("ts/pong", func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		fmt.Println("[go] 收到 ts/pong:", args)
 		return nil, nil
 	})
 
-	fiber, err := app.Plugin(plugin, kernel.NewConfig(map[string]any{"name": "ada"}))
+	fiber, err := app.Plugin(plugin, contract.NewConfig(map[string]any{"name": "ada"}))
 	if err != nil {
 		fmt.Println("挂载失败:", err)
 		os.Exit(1)
@@ -122,7 +123,7 @@ func main() {
 	app.Root().Emit("ts/ping", map[string]any{"n": 1})
 
 	// waterfall:JS 中间件把输入 +1,Go 侧下游再 ×2。
-	app.Root().OnWaterfall("ts/chain", func(_ context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+	app.Root().OnWaterfall("ts/chain", func(_ context.Context, _ contract.Context, in any, next contract.Next) (any, error) {
 		return next(asInt64(in) * 2)
 	})
 	out, err := app.Root().Waterfall(context.Background(), "ts/chain", 1)
@@ -134,7 +135,7 @@ func main() {
 
 	fmt.Println("Go 消费者拿到的服务数据:", seenText)
 	fmt.Println("Go 调用 JS 方法 render():", rendered)
-	if fiber.State() != kernel.Active {
+	if fiber.State() != contract.Active {
 		os.Exit(1)
 	}
 

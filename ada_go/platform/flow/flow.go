@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,7 +21,6 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/expr"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/sched"
 )
 
@@ -164,7 +164,7 @@ func Parse(data []byte) (*Flow, error) {
 	dec.DisallowUnknownFields()
 	var f Flow
 	if err := dec.Decode(&f); err != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, err, "flow: 解析失败")
+		return nil, contract.Wrap(contract.CodeInvalid, err, "flow: 解析失败")
 	}
 	if err := f.Validate(); err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func Parse(data []byte) (*Flow, error) {
 func Load(path string) (*Flow, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, err, "flow: 读取 %s 失败", path)
+		return nil, contract.Wrap(contract.CodeInvalid, err, "flow: 读取 %s 失败", path)
 	}
 	f, err := Parse(data)
 	if err != nil {
@@ -189,10 +189,10 @@ func Load(path string) (*Flow, error) {
 // Validate 校验流线定义。
 func (f *Flow) Validate() error {
 	if f.Name == "" {
-		return kernel.Fail(kernel.CodeInvalid, "flow: 缺少 flow 名称")
+		return contract.Fail(contract.CodeInvalid, "flow: 缺少 flow 名称")
 	}
 	if len(f.Steps) == 0 {
-		return kernel.Fail(kernel.CodeInvalid, "flow %q: steps 不能为空", f.Name)
+		return contract.Fail(contract.CodeInvalid, "flow %q: steps 不能为空", f.Name)
 	}
 	ids := map[string]bool{}
 	if err := validateSteps(f.Steps, ids, f.Name); err != nil {
@@ -207,7 +207,7 @@ func (f *Flow) Validate() error {
 func validateSteps(steps []Step, ids map[string]bool, flowName string) error {
 	for _, s := range steps {
 		if ids[s.ID] {
-			return kernel.Fail(kernel.CodeInvalid, "flow %q: 步骤 id %q 重复", flowName, s.ID)
+			return contract.Fail(contract.CodeInvalid, "flow %q: 步骤 id %q 重复", flowName, s.ID)
 		}
 		if err := validateStep(s); err != nil {
 			return err
@@ -224,20 +224,20 @@ func validateSteps(steps []Step, ids map[string]bool, flowName string) error {
 
 func validateParallel(p *ParallelStep, id string) error {
 	if p == nil {
-		return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 parallel/fanout 不能为空", id)
+		return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 parallel/fanout 不能为空", id)
 	}
 	if len(p.Branches) == 0 {
-		return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 parallel/fanout 至少需要一个分支", id)
+		return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 parallel/fanout 至少需要一个分支", id)
 	}
 	if p.Mode != "" && p.Mode != "abort" && p.Mode != "collect" {
-		return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 parallel/fanout.mode 必须是 abort 或 collect", id)
+		return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 parallel/fanout.mode 必须是 abort 或 collect", id)
 	}
 	return nil
 }
 
 func validateStep(s Step) error {
 	if s.ID == "" {
-		return kernel.Fail(kernel.CodeInvalid, "flow: 步骤缺少 id")
+		return contract.Fail(contract.CodeInvalid, "flow: 步骤缺少 id")
 	}
 	n := 0
 	if s.Use != nil {
@@ -264,16 +264,16 @@ func validateStep(s Step) error {
 	if s.ForEach != nil {
 		n++
 		if s.ForEach.Step.ID == "" {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 forEach.step 缺少 id", s.ID)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 forEach.step 缺少 id", s.ID)
 		}
 		if s.ForEach.Over == "" || !strings.HasPrefix(s.ForEach.Over, "$.") {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 forEach.over 必须是 $.path", s.ID)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 forEach.over 必须是 $.path", s.ID)
 		}
 		if s.ForEach.Concurrency < 0 || s.ForEach.Concurrency > 32 {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 forEach.concurrency 必须在 0..32", s.ID)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 forEach.concurrency 必须在 0..32", s.ID)
 		}
 		if s.ForEach.Step.ForEach != nil {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 forEach 模板不能再是 forEach", s.ID)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 forEach 模板不能再是 forEach", s.ID)
 		}
 		if s.ForEach.Step.Parallel != nil || s.ForEach.Step.Use != nil || s.ForEach.Step.Event != nil || s.ForEach.Step.Abort != "" {
 			if err := validateStep(s.ForEach.Step); err != nil {
@@ -284,39 +284,39 @@ func validateStep(s Step) error {
 	if s.Subflow != nil {
 		n++
 		if s.Subflow.Path == "" {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 subflow 缺少 path", s.ID)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 subflow 缺少 path", s.ID)
 		}
 		// 跨平台拒绝绝对路径:POSIX 的 "/x"、Windows 盘符/UNC 与反斜杠混用都不接受。
 		if strings.HasPrefix(s.Subflow.Path, "/") || strings.Contains(s.Subflow.Path, `\`) || filepath.IsAbs(s.Subflow.Path) {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 subflow 只允许相对路径: %s", s.ID, s.Subflow.Path)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 subflow 只允许相对路径: %s", s.ID, s.Subflow.Path)
 		}
 		clean := filepath.Clean(s.Subflow.Path)
 		if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 subflow 路径不能逃逸 flow 目录: %s", s.ID, s.Subflow.Path)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 subflow 路径不能逃逸 flow 目录: %s", s.ID, s.Subflow.Path)
 		}
 	}
 	if n != 1 {
-		return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 必须且只能有 use/event/parallel/ fanout/forEach/subflow/abort 之一", s.ID)
+		return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 必须且只能有 use/event/parallel/ fanout/forEach/subflow/abort 之一", s.ID)
 	}
 	if s.Use != nil {
 		if s.Use.Service == "" || s.Use.Method == "" {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 use 需要 service 与 method", s.ID)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 use 需要 service 与 method", s.ID)
 		}
 	}
 	if s.Event != nil {
 		if s.Event.Name == "" {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 event 需要 name", s.ID)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 event 需要 name", s.ID)
 		}
 		if s.Event.Mode != "" && s.Event.Mode != "emit" && s.Event.Mode != "waterfall" {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的事件模式必须是 emit 或 waterfall", s.ID)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的事件模式必须是 emit 或 waterfall", s.ID)
 		}
 	}
 	if s.Retry != nil && s.Retry.Max < 0 {
-		return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 retry.max 不能为负", s.ID)
+		return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 retry.max 不能为负", s.ID)
 	}
 	if s.When != "" {
 		if err := expr.Validate(s.When); err != nil {
-			return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 when 非法: %v", s.ID, err)
+			return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 when 非法: %v", s.ID, err)
 		}
 	}
 	return nil
@@ -407,7 +407,7 @@ func (f *Flow) Run(ctx context.Context, rt Runtime, opts Options) (*Result, erro
 // seed 是子流线的初始值表。
 func (f *Flow) runWithStack(ctx context.Context, rt Runtime, opts Options, stack []string, seed map[string]any) (*Result, error) {
 	if rt == nil {
-		return nil, kernel.Fail(kernel.CodeInvalid, "flow %q: Runtime 不能为 nil", f.Name)
+		return nil, contract.Fail(contract.CodeInvalid, "flow %q: Runtime 不能为 nil", f.Name)
 	}
 	if err := f.Validate(); err != nil {
 		return nil, err
@@ -464,17 +464,17 @@ func (st *runState) restore(ctx context.Context, opts Options) ([]string, error)
 	}
 	data, err := opts.Store.Load(ctx, opts.RunID)
 	if err != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, err, "flow: 读取检查点失败")
+		return nil, contract.Wrap(contract.CodeInvalid, err, "flow: 读取检查点失败")
 	}
 	if len(data) == 0 {
 		return nil, nil
 	}
 	var cp checkpoint
 	if err := json.Unmarshal(data, &cp); err != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, err, "flow: 检查点损坏")
+		return nil, contract.Wrap(contract.CodeInvalid, err, "flow: 检查点损坏")
 	}
 	if cp.Flow != st.flow.Name {
-		return nil, kernel.Fail(kernel.CodeInvalid,
+		return nil, contract.Fail(contract.CodeInvalid,
 			"flow: 检查点属于流线 %q,当前是 %q", cp.Flow, st.flow.Name)
 	}
 	for k, v := range cp.Values {
@@ -482,7 +482,7 @@ func (st *runState) restore(ctx context.Context, opts Options) ([]string, error)
 	}
 	for _, id := range cp.Completed {
 		if !st.stepIDs[id] {
-			return nil, kernel.Fail(kernel.CodeInvalid, "flow: 检查点里的步骤 %q 不在当前流线中", id)
+			return nil, contract.Fail(contract.CodeInvalid, "flow: 检查点里的步骤 %q 不在当前流线中", id)
 		}
 	}
 	return cp.Completed, nil
@@ -495,10 +495,10 @@ func (st *runState) save(ctx context.Context, opts Options, step Step) error {
 	cp := checkpoint{Flow: st.flow.Name, Completed: st.completedList(), Values: st.values}
 	data, err := json.Marshal(cp)
 	if err != nil {
-		return kernel.Wrap(CodeFlow, err, "flow: 序列化检查点失败")
+		return contract.Wrap(CodeFlow, err, "flow: 序列化检查点失败")
 	}
 	if err := opts.Store.Save(ctx, opts.RunID, data); err != nil {
-		return kernel.Wrap(CodeFlow, err, "flow: 写入检查点失败")
+		return contract.Wrap(CodeFlow, err, "flow: 写入检查点失败")
 	}
 	return nil
 }
@@ -516,7 +516,7 @@ func (st *runState) runStep(ctx context.Context, step Step, record bool) error {
 	if step.When != "" {
 		ok, err := Eval(step.When, st.values)
 		if err != nil {
-			return kernel.Wrap(kernel.CodeInvalid, err, "flow: 步骤 %q 的 when 求值失败", step.ID)
+			return contract.Wrap(contract.CodeInvalid, err, "flow: 步骤 %q 的 when 求值失败", step.ID)
 		}
 		if !ok {
 			if record {
@@ -528,7 +528,7 @@ func (st *runState) runStep(ctx context.Context, step Step, record bool) error {
 	}
 
 	if step.Abort != "" {
-		return kernel.Fail(CodeAborted, "flow %q: 步骤 %q 主动否决: %s", st.flow.Name, step.ID, step.Abort)
+		return contract.Fail(CodeAborted, "flow %q: 步骤 %q 主动否决: %s", st.flow.Name, step.ID, step.Abort)
 	}
 
 	var err error
@@ -652,7 +652,7 @@ func (st *runState) runParallel(ctx context.Context, step Step) error {
 	ok := len(errs) == 0
 	st.values[step.ID] = map[string]any{"ok": ok, "errors": errs}
 	if !ok && p.Mode != "collect" {
-		return kernel.Wrap(CodeFlow, fmt.Errorf("%s", strings.Join(errs, "; ")),
+		return contract.Wrap(CodeFlow, fmt.Errorf("%s", strings.Join(errs, "; ")),
 			"flow %q: %d 个并行分支失败", st.flow.Name, len(errs))
 	}
 	return nil
@@ -693,7 +693,7 @@ func (st *runState) execWithRetry(ctx context.Context, step Step, fn func(contex
 			}
 		}
 	}
-	return kernel.Wrap(CodeFlow, last, "flow %q: 步骤 %q 失败(尝试 %d 次)", st.flow.Name, step.ID, attempts)
+	return contract.Wrap(CodeFlow, last, "flow %q: 步骤 %q 失败(尝试 %d 次)", st.flow.Name, step.ID, attempts)
 }
 
 // runCompensateSteps 逆序执行补偿步骤(尽力而为,错误记入 __compensateErrors)。
@@ -719,15 +719,15 @@ func (st *runState) runSubflow(ctx context.Context, step Step) (any, error) {
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return nil, kernel.Wrap(CodeFlow, err, "flow: subflow 路径非法: %s", p.Path)
+		return nil, contract.Wrap(CodeFlow, err, "flow: subflow 路径非法: %s", p.Path)
 	}
 	for _, seen := range st.stack {
 		if seen == abs {
-			return nil, kernel.Fail(CodeFlow, "flow: subflow 出现环: %s", abs)
+			return nil, contract.Fail(CodeFlow, "flow: subflow 出现环: %s", abs)
 		}
 	}
 	if len(st.stack) >= MaxSubflowDepth {
-		return nil, kernel.Fail(CodeFlow, "flow: subflow 嵌套超过上限 %d", MaxSubflowDepth)
+		return nil, contract.Fail(CodeFlow, "flow: subflow 嵌套超过上限 %d", MaxSubflowDepth)
 	}
 	child, err := Load(abs)
 	if err != nil {
@@ -755,7 +755,7 @@ func (st *runState) runForEach(ctx context.Context, step Step) error {
 	}
 	items, ok := itemsAny.([]any)
 	if !ok {
-		return kernel.Fail(kernel.CodeInvalid, "flow: 步骤 %q 的 forEach.over 不是数组", step.ID)
+		return contract.Fail(contract.CodeInvalid, "flow: 步骤 %q 的 forEach.over 不是数组", step.ID)
 	}
 	as := p.As
 	if as == "" {
@@ -790,7 +790,7 @@ func (st *runState) runForEach(ctx context.Context, step Step) error {
 			if err := sub.runStep(ctx2, p.Step, true); err != nil {
 				mu.Lock()
 				if firstErr == nil {
-					firstErr = kernel.Wrap(CodeFlow, err, "flow %q: forEach 第 %d 项失败", st.flow.Name, i)
+					firstErr = contract.Wrap(CodeFlow, err, "flow %q: forEach 第 %d 项失败", st.flow.Name, i)
 				}
 				mu.Unlock()
 				cancel()

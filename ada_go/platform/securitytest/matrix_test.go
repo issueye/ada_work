@@ -6,6 +6,7 @@ package securitytest
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	capsgate "github.com/issueye/ada_go_v2/plugins/policy/caps-gate"
 	fssandbox "github.com/issueye/ada_go_v2/plugins/policy/fs-sandbox"
 	shellguard "github.com/issueye/ada_go_v2/plugins/policy/shell-guard"
@@ -26,7 +26,7 @@ import (
 )
 
 func principalCtx(plugin string) context.Context {
-	return kernel.WithPrincipal(context.Background(), plugin)
+	return contract.WithPrincipal(context.Background(), plugin)
 }
 
 func newFS(t *testing.T, mode seamsandbox.Mode, grant string) seamfs.FS {

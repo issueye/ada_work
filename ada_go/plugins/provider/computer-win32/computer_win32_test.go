@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"image"
 	"image/color"
 	"image/png"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -345,15 +346,15 @@ func TestCaptureFailures(t *testing.T) {
 
 // 9. 插件把底座装进 seam:取消的调用不碰平台,所以三个平台的结果一致。
 func TestPluginInstallsBase(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamcomputer.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamcomputer.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam/computer 失败: %v", err)
 	}
-	if _, err := app.Plugin(Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 computer-win32 失败: %v", err)
 	}
-	chain, err := kernel.Service[*seamcomputer.Chain](app.Root(), "computer")
+	chain, err := contract.Service[*seamcomputer.Chain](app.Root(), "computer")
 	if err != nil {
 		t.Fatalf("取 computer 服务失败: %v", err)
 	}

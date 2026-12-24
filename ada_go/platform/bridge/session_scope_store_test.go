@@ -8,12 +8,13 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -28,13 +29,13 @@ type sessionStoreResult struct {
 }
 
 // mountSessionStore 挂一个只暴露 probe 工具的 TS 插件。
-func mountSessionStore(t *testing.T) (*kernel.App, *seamtools.Registry, *session.Registry, *bridge.Plugin) {
+func mountSessionStore(t *testing.T) (*kernaltest.App, *seamtools.Registry, *session.Registry, *bridge.Plugin) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p kernel.Plugin) {
+	mount := func(p contract.Plugin) {
 		t.Helper()
-		if _, err := mountPlugin(t, app, p, kernel.NewConfig(nil)); err != nil {
+		if _, err := mountPlugin(t, app, p, contract.NewConfig(nil)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
 	}
@@ -72,18 +73,18 @@ export function apply(ctx: Ctx) {
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 bridge 失败: %v", err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("bridge 未就绪: %v", err)
 	}
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions, err := kernel.Service[*session.Registry](app.Root(), "session")
+	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}

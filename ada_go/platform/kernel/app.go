@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
 // Options 是应用级配置。
@@ -75,8 +77,15 @@ func New(opts Options) *App {
 // Root 返回根上下文；宿主在这里挂载顶层插件。
 func (a *App) Root() *Context { return a.root }
 
-// Plugin 在根作用域挂载一个插件。
-func (a *App) Plugin(p Plugin, cfg Config) (*Fiber, error) { return a.mount(a.root, p, cfg) }
+// Plugin 在根作用域挂载一个插件。返回契约接口而非具体类型:
+// 组合根之外的调用方(assemble 等)不该拿到 *Fiber 具体形状。
+func (a *App) Plugin(p contract.Plugin, cfg contract.Config) (contract.Fiber, error) {
+	f, err := a.mount(a.root, p, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
 
 func (a *App) labelFor(name string) *label {
 	a.labelMu.Lock()
@@ -100,9 +109,9 @@ func (a *App) scopeFor(c *Context) *scope {
 
 // mount 是唯一创建 fiber 的地方。它先把配置补全校验，再建实例，
 // 最后交给 reconcile 决定「立即装配还是等待依赖」。
-func (a *App) mount(parent *Context, p Plugin, cfg Config) (*Fiber, error) {
+func (a *App) mount(parent *Context, p contract.Plugin, cfg contract.Config) (*Fiber, error) {
 	if p == nil {
-		return nil, Fail(CodeInvalid, "插件不能为 nil")
+		return nil, contract.Fail(contract.CodeInvalid, "插件不能为 nil")
 	}
 	if parent == nil {
 		parent = a.root
@@ -111,11 +120,11 @@ func (a *App) mount(parent *Context, p Plugin, cfg Config) (*Fiber, error) {
 	if s := p.Config(); s != nil {
 		applied, err := s.Apply(raw)
 		if err != nil {
-			return nil, Wrap(CodeConfig, err, "插件 %s 的配置无效", p.Name())
+			return nil, contract.Wrap(contract.CodeConfig, err, "插件 %s 的配置无效", p.Name())
 		}
 		m, ok := applied.(map[string]any)
 		if !ok {
-			return nil, Fail(CodeConfig, "插件 %s 的配置必须是对象", p.Name())
+			return nil, contract.Fail(contract.CodeConfig, "插件 %s 的配置必须是对象", p.Name())
 		}
 		raw = m
 	}
@@ -123,16 +132,16 @@ func (a *App) mount(parent *Context, p Plugin, cfg Config) (*Fiber, error) {
 	a.mu.Lock()
 	if a.stopped {
 		a.mu.Unlock()
-		return nil, Fail(CodeInvalid, "应用已停止，无法挂载插件 %s", p.Name())
+		return nil, contract.Fail(contract.CodeInvalid, "应用已停止，无法挂载插件 %s", p.Name())
 	}
 	id := fmt.Sprintf("%s#%d", p.Name(), a.seq.Add(1))
 	f := &Fiber{
 		id:     id,
 		app:    a,
 		plugin: p,
-		cfg:    NewConfig(raw),
+		cfg:    contract.NewConfig(raw),
 		scope:  newScope(),
-		state:  Pending,
+		state:  contract.Pending,
 		ch:     make(chan struct{}),
 		parent: parent.fiber,
 	}
@@ -161,7 +170,7 @@ func (a *App) mount(parent *Context, p Plugin, cfg Config) (*Fiber, error) {
 
 // resolveDeps 计算依赖指纹并返回已解析的实现。
 // 返回的 missing 非空表示必需依赖未满足；此时 fiber 必须停在 pending。
-func (a *App) resolveDeps(inj Inject, c *Context) (deps []*svcImpl, epoch uint64, missing string) {
+func (a *App) resolveDeps(inj contract.Inject, c *Context) (deps []*svcImpl, epoch uint64, missing string) {
 	epoch = 1469598103934665603
 	for _, name := range inj.Names {
 		im := a.services.resolve(name, c.isolateFor(name))
@@ -295,7 +304,7 @@ type EffectInfo struct {
 // 因此回收是「分轮收敛」的,不会出现一次调用里把依赖链拆散的情况。
 func (a *App) ReclaimIdle(ctx context.Context, ttl time.Duration, now time.Time) ([]string, error) {
 	if ttl <= 0 {
-		return nil, Fail(CodeInvalid, "kernel: ReclaimIdle 的 ttl 必须为正,得到 %s", ttl)
+		return nil, contract.Fail(contract.CodeInvalid, "kernel: ReclaimIdle 的 ttl 必须为正,得到 %s", ttl)
 	}
 	snap := a.Inspect()
 	depended := map[string]bool{}
@@ -308,7 +317,7 @@ func (a *App) ReclaimIdle(ctx context.Context, ttl time.Duration, now time.Time)
 	var reclaimed []string
 	var errs []error
 	for _, f := range a.snapshotFibers() {
-		if f.State() != Active || depended[f.ID()] {
+		if f.State() != contract.Active || depended[f.ID()] {
 			continue
 		}
 		if now.Sub(f.LastActive()) < ttl {
@@ -364,8 +373,8 @@ func (a *App) Stop(ctx context.Context) error {
 	for _, f := range a.snapshotFibers() {
 		f.mu.Lock()
 		f.disposed = true
-		if f.state != Disposed {
-			f.state = Disposed
+		if f.state != contract.Disposed {
+			f.state = contract.Disposed
 			f.err = nil
 			close(f.ch)
 			f.ch = make(chan struct{})

@@ -3,12 +3,13 @@ package approvalcli_test
 import (
 	"bytes"
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"io"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	approvalcli "github.com/issueye/ada_go_v2/plugins/provider/approval-cli"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 )
@@ -85,15 +86,15 @@ func TestPromptRedacted(t *testing.T) {
 
 // 6. 插件注册到 approval 服务。
 func TestPluginRegistration(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamapproval.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamapproval.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam/approval 失败: %v", err)
 	}
-	if _, err := app.Plugin(approvalcli.PluginWithIO(strings.NewReader("y\n"), io.Discard), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(approvalcli.PluginWithIO(strings.NewReader("y\n"), io.Discard), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 approval-cli 失败: %v", err)
 	}
-	reg, err := kernel.Service[*seamapproval.Registry](app.Root(), "approval")
+	reg, err := contract.Service[*seamapproval.Registry](app.Root(), "approval")
 	if err != nil {
 		t.Fatalf("取服务失败: %v", err)
 	}

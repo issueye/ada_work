@@ -7,8 +7,7 @@ package seamerr
 import (
 	"errors"
 	"fmt"
-
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
 // Code 是跨 seam 的统一错误码。
@@ -81,8 +80,8 @@ func Is(err error, code Code) bool {
 	if errors.As(err, &e) {
 		return e.Code == code
 	}
-	// 兼容 kernel 层错误码(kernel 用 kernel.Code 字符串枚举)。
-	var ke *kernel.Error
+	// 兼容 kernel 层错误码(kernel 用 contract.Code 字符串枚举)。
+	var ke *contract.Error
 	if errors.As(err, &ke) {
 		return string(ke.Code) == string(code)
 	}

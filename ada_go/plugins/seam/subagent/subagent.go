@@ -7,11 +7,11 @@ package subagent
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -110,7 +110,7 @@ type Registry struct {
 func NewRegistry() *Registry { return &Registry{backends: make(map[string]Backend)} }
 
 // Register 注册后端;dispose 时注销。
-func (r *Registry) Register(b Backend) (kernel.Dispose, error) {
+func (r *Registry) Register(b Backend) (contract.Dispose, error) {
 	if b == nil || b.Name() == "" {
 		return nil, seamerr.New(seamerr.ErrInvalid, "subagent", "后端名不能为空", false)
 	}
@@ -176,9 +176,9 @@ func (r *Registry) Run(ctx context.Context, name string, req Request) (Result, e
 }
 
 // Plugin 返回 seam/subagent 插件:只提供 Registry 服务,不连接任何后端。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide(ServiceName, NewRegistry(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide(ServiceName, NewRegistry(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide(ServiceName)
 }

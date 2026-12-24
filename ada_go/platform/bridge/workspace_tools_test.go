@@ -6,11 +6,12 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
@@ -20,11 +21,11 @@ import (
 
 func TestJSWorkspaceTools(t *testing.T) {
 	alpha, beta := t.TempDir(), t.TempDir()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p kernel.Plugin, cfg map[string]any) {
+	mount := func(p contract.Plugin, cfg map[string]any) {
 		t.Helper()
-		if _, err := mountPlugin(t, app, p, kernel.NewConfig(cfg)); err != nil {
+		if _, err := mountPlugin(t, app, p, contract.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
 	}
@@ -47,14 +48,14 @@ func TestJSWorkspaceTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 workspace-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 workspace-helper 失败: %v", err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("workspace-helper 未就绪: %v", err)
 	}
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

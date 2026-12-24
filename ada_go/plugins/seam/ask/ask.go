@@ -10,12 +10,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -106,7 +106,7 @@ func NewRegistry() *Registry {
 }
 
 // Register 注册提问通道;dispose 时注销。
-func (r *Registry) Register(impl Asker) (kernel.Dispose, error) {
+func (r *Registry) Register(impl Asker) (contract.Dispose, error) {
 	if impl == nil || impl.Name() == "" {
 		return nil, seamerr.New(seamerr.ErrInvalid, "ask", "提问通道不能为空", false)
 	}
@@ -339,9 +339,9 @@ func errorsIsTimeout(err error) bool  { return errors.Is(err, context.DeadlineEx
 func errorsIsCanceled(err error) bool { return errors.Is(err, context.Canceled) }
 
 // Plugin 返回 seam/ask 插件:只提供 Registry 服务,不连接任何通道。
-func Plugin() kernel.Plugin {
-	return kernel.Func("seam-ask", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide(ServiceName, NewRegistry(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func("seam-ask", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide(ServiceName, NewRegistry(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide(ServiceName)
 }

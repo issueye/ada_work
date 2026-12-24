@@ -2,11 +2,12 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
@@ -68,7 +69,7 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 		t.Fatalf("构造插件失败: %v", err)
 	}
 
-	a := kernel.New(kernel.Options{})
+	a := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = a.Stop(context.Background()) })
 
 	// 消费者先挂:依赖 JS 插件提供的服务,应当在 JS 提供后自动激活;
@@ -77,8 +78,8 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 		gotText  any
 		rendered any
 	)
-	consumer := kernel.Func("ts-consumer", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		svc, err := kernel.Service[*jsrt.Service](ctx, "ts.greeting")
+	consumer := contract.Func("ts-consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		svc, err := contract.Service[*jsrt.Service](ctx, "ts.greeting")
 		if err != nil {
 			return nil, err
 		}
@@ -86,17 +87,17 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 		rendered, err = svc.Call(context.Background(), "render")
 		return nil, err
 	}).WithInject("ts.greeting")
-	cf, err := mountPlugin(t, a, consumer, kernel.NewConfig(nil))
+	cf, err := mountPlugin(t, a, consumer, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
-	if cf.State() != kernel.Pending {
+	if cf.State() != contract.Pending {
 		t.Fatalf("消费者应先 pending,实际 %s", cf.State())
 	}
 
 	// 运行期 emit:JS 处理器里 emit 的事件也要能到 Go 监听器。
 	var pongPayload any
-	a.Root().On("ts/pong", func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	a.Root().On("ts/pong", func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			pongPayload = args[0]
 		}
@@ -105,21 +106,21 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 
 	// 事件在根作用域监听:JS 侧 emit 的提交点是 apply 之后的内核协程。
 	var eventPayload any
-	a.Root().On("ts/ready", func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	a.Root().On("ts/ready", func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			eventPayload = args[0]
 		}
 		return nil, nil
 	})
 
-	f, err := mountPlugin(t, a, p, kernel.NewConfig(map[string]any{"name": "ada"}))
+	f, err := mountPlugin(t, a, p, contract.NewConfig(map[string]any{"name": "ada"}))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
-	if f.State() != kernel.Active {
+	if f.State() != contract.Active {
 		t.Fatalf("JS 插件应 active,实际 %s", f.State())
 	}
-	if cf.State() != kernel.Active {
+	if cf.State() != contract.Active {
 		t.Fatalf("依赖 JS 服务的消费者应被激活,实际 %s", cf.State())
 	}
 	if gotText != "hello, ada" {
@@ -143,7 +144,7 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 
 	// waterfall:JS 中间件把输入 +1,Go 侧下游再翻倍 → 4。
 	pipelineRan := false
-	a.Root().OnWaterfall("ts/pipeline", func(_ context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+	a.Root().OnWaterfall("ts/pipeline", func(_ context.Context, _ contract.Context, in any, next contract.Next) (any, error) {
 		pipelineRan = true
 		return next(toInt(in) * 2)
 	})
@@ -157,11 +158,11 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 
 	// 优先级:JS 监听器(10)先于 Go 监听器(5)执行 → 先加 "!",再被包成 "[...]"。
 	orderRan := false
-	a.Root().OnWaterfall("ts/order", func(_ context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+	a.Root().OnWaterfall("ts/order", func(_ context.Context, _ contract.Context, in any, next contract.Next) (any, error) {
 		orderRan = true
 		s, _ := in.(string)
 		return next("[" + s + "]")
-	}, kernel.WithPriority(5))
+	}, contract.WithPriority(5))
 	orderGot, err := a.Root().Waterfall(context.Background(), "ts/order", "a")
 	if err != nil || orderGot != "[a!]" || !orderRan {
 		t.Fatalf("waterfall 优先级顺序不符: %v(ran=%v)", orderGot, orderRan)
@@ -169,7 +170,7 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 
 	// 否决:JS 不调 next,Go 侧下游不得执行。
 	vetoRan := false
-	a.Root().OnWaterfall("ts/veto", func(_ context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+	a.Root().OnWaterfall("ts/veto", func(_ context.Context, _ contract.Context, in any, next contract.Next) (any, error) {
 		vetoRan = true
 		return next(in)
 	})
@@ -189,7 +190,7 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 	if len(logs) != 4 || logs[2] != "cleanup:second" || logs[3] != "cleanup:first" {
 		t.Fatalf("清理顺序不正确: %v", logs)
 	}
-	if f.State() != kernel.Disposed {
+	if f.State() != contract.Disposed {
 		t.Fatalf("卸载后应为 disposed,实际 %s", f.State())
 	}
 }
@@ -207,14 +208,14 @@ export function apply(ctx: Ctx): void {
 	if err != nil {
 		t.Fatalf("构造插件失败: %v", err)
 	}
-	a := kernel.New(kernel.Options{})
+	a := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = a.Stop(context.Background()) })
 
-	f, err := mountPlugin(t, a, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, a, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
-	if f.State() != kernel.Active {
+	if f.State() != contract.Active {
 		t.Fatalf("JS 插件应 active,实际 %s", f.State())
 	}
 	if err := f.Dispose(context.Background()); err == nil || !strings.Contains(err.Error(), "cleanup failed") {
@@ -231,14 +232,14 @@ func TestJSPluginWithoutApplyFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造插件失败: %v", err)
 	}
-	a := kernel.New(kernel.Options{})
+	a := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = a.Stop(context.Background()) })
 
-	f, err := mountPlugin(t, a, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, a, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载本身不应失败: %v", err)
 	}
-	if f.State() != kernel.Failed {
+	if f.State() != contract.Failed {
 		t.Fatalf("缺 apply 时应 failed,实际 %s", f.State())
 	}
 }

@@ -11,9 +11,9 @@ package host
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -76,7 +76,7 @@ type Registry struct {
 func NewRegistry() *Registry { return &Registry{} }
 
 // Set 绑定当前连接的 client;已有绑定必须先 Dispose。
-func (r *Registry) Set(c Client) (kernel.Dispose, error) {
+func (r *Registry) Set(c Client) (contract.Dispose, error) {
 	if c == nil {
 		return nil, Invalid("host client 不能为 nil")
 	}
@@ -130,9 +130,9 @@ func Unavailable(msg string) error {
 }
 
 // Plugin 返回 seam/host 插件:只提供 host 服务(Registry),不连接任何客户端。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide(ServiceName, NewRegistry(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide(ServiceName, NewRegistry(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide(ServiceName)
 }

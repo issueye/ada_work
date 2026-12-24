@@ -8,10 +8,10 @@ package approvalgate
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"strings"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -33,12 +33,12 @@ type config struct {
 // Handler 返回 tools/pre-execute 的 waterfall handler。
 //
 // approval 为 nil 时,需要审批的工具一律拒绝(fail-closed)。
-func Handler(approval *seamapproval.Registry, backend string, require []string, all bool, timeout time.Duration) kernel.WaterfallHandler {
+func Handler(approval *seamapproval.Registry, backend string, require []string, all bool, timeout time.Duration) contract.WaterfallHandler {
 	set := map[string]bool{}
 	for _, name := range require {
 		set[strings.TrimSpace(name)] = true
 	}
-	return func(ctx context.Context, c *kernel.Context, input any, next kernel.Next) (any, error) {
+	return func(ctx context.Context, c contract.Context, input any, next contract.Next) (any, error) {
 		call, ok := input.(*tools.CallInfo)
 		if !ok || call == nil {
 			return next(input)
@@ -78,7 +78,7 @@ func Handler(approval *seamapproval.Registry, backend string, require []string, 
 				"source": "tool", "op": "tool.invoke", "target": call.Name,
 				"allow": allow, "approver": dec.Approver, "reason": reason,
 			}
-			if id, ok := kernel.Principal(ctx); ok {
+			if id, ok := contract.Principal(ctx); ok {
 				payload["plugin"] = id
 			}
 			c.EmitContext(ctx, "approval/decided", payload)
@@ -95,21 +95,21 @@ func Handler(approval *seamapproval.Registry, backend string, require []string, 
 }
 
 // Plugin 返回 approval-gate 插件:inject tools,可选 approval。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		_, err := kernel.Service[*tools.Registry](ctx, "tools")
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		_, err := contract.Service[*tools.Registry](ctx, "tools")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "approval-gate: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "approval-gate: 解析配置失败: %v", err)
 		}
 		var reg *seamapproval.Registry
 		if v, ok := ctx.TryService("approval"); ok {
 			reg, _ = v.(*seamapproval.Registry)
 		}
 		h := Handler(reg, conf.Backend, conf.Tools, conf.RequireAll, time.Duration(conf.TimeoutMs)*time.Millisecond)
-		return ctx.OnWaterfall(tools.EventPreExecute, h, kernel.WithPriority(Priority)), nil
+		return ctx.OnWaterfall(tools.EventPreExecute, h, contract.WithPriority(Priority)), nil
 	}).WithInject("tools").WithOptional("approval")
 }

@@ -2,16 +2,17 @@ package agentloop_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 )
 
 // mountToolText 挂载唯一的 TS 文件工具(text-helper);Go 内置注册表里没有它。
-func mountToolText(t *testing.T, app *kernel.App) {
+func mountToolText(t *testing.T, app *kernaltest.App) {
 	t.Helper()
 	m, err := plugin.Load("../../../plugins/tool/text-helper")
 	if err != nil {
@@ -22,7 +23,7 @@ func mountToolText(t *testing.T, app *kernel.App) {
 	if err != nil {
 		t.Fatalf("构造 text-helper 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := app.Plugin(p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 text-helper 失败: %v", err)
 	}

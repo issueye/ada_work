@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
@@ -123,7 +123,7 @@ func (s *Session) Events(from uint64, limit int) ([]session.Event, error) {
 }
 
 // Subscribe 先回放既有事件,再推送新事件;慢订阅者丢事件。
-func (s *Session) Subscribe(from uint64) (<-chan session.Event, kernel.Dispose) {
+func (s *Session) Subscribe(from uint64) (<-chan session.Event, contract.Dispose) {
 	ch := make(chan session.Event, 256)
 	s.mu.Lock()
 	if s.closed {
@@ -163,7 +163,7 @@ func (s *Session) Turn() session.TurnInfo {
 }
 
 // Fork 复制 at 为止的历史为子会话。
-func (s *Session) Fork(at uint64) (session.Session, kernel.Dispose, error) {
+func (s *Session) Fork(at uint64) (session.Session, contract.Dispose, error) {
 	return s.owner.fork(s, at)
 }
 

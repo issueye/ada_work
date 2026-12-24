@@ -2,6 +2,8 @@ package agentloop_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +11,6 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
@@ -26,11 +27,11 @@ func TestRealAgentTurn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
-		f, err := app.Plugin(builtins.Plugins()[id](), kernel.NewConfig(cfg))
+		f, err := app.Plugin(builtins.Plugins()[id](), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}

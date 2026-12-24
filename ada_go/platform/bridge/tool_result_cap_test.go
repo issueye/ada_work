@@ -6,19 +6,19 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"sync"
 	"testing"
 	"unicode/utf8"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 func mountToolResultCap(t *testing.T, cfg map[string]any) *tools.Registry {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	mountInto(t, app, "../../plugins/policy/tool-result-cap", cfg)

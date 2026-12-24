@@ -6,12 +6,12 @@ package prompts
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -57,7 +57,7 @@ type Assembly struct {
 
 // Prompts 是系统提示契约。
 type Prompts interface {
-	Section(s Section) (kernel.Dispose, error)
+	Section(s Section) (contract.Dispose, error)
 	Assemble(ctx context.Context, in AssembleInput) (Assembly, error)
 	Budget(ctx context.Context) (int, error)
 }
@@ -73,7 +73,7 @@ type Engine struct {
 	mu       sync.RWMutex
 	sections map[string]Section
 	budget   int
-	ctx      *kernel.Context
+	ctx      contract.Context
 }
 
 // NewEngine 构造组装引擎;budget<=0 时取 4096。
@@ -85,14 +85,14 @@ func NewEngine(budget int) *Engine {
 }
 
 // Attach 绑定插件作用域,用于发事件;必须在插件 apply 内调用一次。
-func (e *Engine) Attach(ctx *kernel.Context) {
+func (e *Engine) Attach(ctx contract.Context) {
 	e.mu.Lock()
 	e.ctx = ctx
 	e.mu.Unlock()
 }
 
 // Section 注册一段提示;key 全局唯一,重复注册返回错误。
-func (e *Engine) Section(s Section) (kernel.Dispose, error) {
+func (e *Engine) Section(s Section) (contract.Dispose, error) {
 	if strings.TrimSpace(s.Key) == "" {
 		return nil, seamerr.New(seamerr.ErrInvalid, "prompts", "section key 不能为空", false)
 	}
@@ -222,11 +222,11 @@ func trim(asm Assembly, budget int) Assembly {
 const pluginID = "seam-prompts"
 
 // Plugin 返回 seam/prompts 插件:提供 prompts 服务(Engine)。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		engine := NewEngine(cfg.Int("budget"))
 		engine.Attach(ctx)
-		_, err := ctx.Provide("prompts", engine, kernel.WithVersion(1), kernel.WithKind("object"))
+		_, err := ctx.Provide("prompts", engine, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("prompts")
 }

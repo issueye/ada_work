@@ -5,12 +5,13 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -18,14 +19,14 @@ import (
 )
 
 // mountToolIndexHelper 挂上 seam-tools + 若干工具 + tool-helper(autoInject)。
-func mountToolIndexHelper(t *testing.T, cfg map[string]any) (*kernel.App, *seamtools.Registry) {
+func mountToolIndexHelper(t *testing.T, cfg map[string]any) (*kernaltest.App, *seamtools.Registry) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := mountPlugin(t, app, seamtools.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := mountPlugin(t, app, seamtools.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam-tools 失败: %v", err)
 	}
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +52,7 @@ func mountToolIndexHelper(t *testing.T, cfg map[string]any) (*kernel.App, *seamt
 	if err != nil {
 		t.Fatalf("构造 tool-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(cfg))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(cfg))
 	if err != nil {
 		t.Fatalf("挂载 tool-helper 失败: %v", err)
 	}
@@ -146,7 +147,7 @@ func TestToolIndexReportsContext(t *testing.T) {
 		Text      string
 	}
 	got := make(chan report, 4)
-	dispose := app.Root().On("control/update", func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	dispose := app.Root().On("control/update", func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil
 		}
@@ -195,7 +196,7 @@ func TestToolIndexReportsContext(t *testing.T) {
 func TestToolIndexNoReportWhenAllExposed(t *testing.T) {
 	app, _ := mountToolIndexHelper(t, map[string]any{"autoInject": true, "exposeAll": true})
 	got := make(chan struct{}, 4)
-	dispose := app.Root().On("control/update", func(context.Context, *kernel.Context, []any) (any, error) {
+	dispose := app.Root().On("control/update", func(context.Context, contract.Context, []any) (any, error) {
 		got <- struct{}{}
 		return nil, nil
 	})

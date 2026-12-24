@@ -2,13 +2,14 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -22,9 +23,9 @@ import (
 func skillTestHome(workspace string) string {
 	return filepath.Join(workspace, "home")
 }
-func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*kernel.App, *tools.Registry) {
+func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*kernaltest.App, *tools.Registry) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	mountBuiltin(t, app, "seam-fs", nil)
@@ -103,7 +104,7 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	if _, ok := conf["scaffoldTeam"]; !ok {
 		conf["scaffoldTeam"] = teamSkills
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(conf))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(conf))
 	if err != nil {
 		t.Fatalf("挂载 skill-helper 失败: %v", err)
 	}

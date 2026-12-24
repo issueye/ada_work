@@ -2,13 +2,13 @@ package assemble_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/assemble"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/platform/sched"
 )
@@ -22,9 +22,9 @@ func lazyManifests() []*plugin.Manifest {
 
 func lazyLookup(t *testing.T) assemble.Lookup {
 	t.Helper()
-	return func(m *plugin.Manifest) (kernel.Plugin, error) {
+	return func(m *plugin.Manifest) (contract.Plugin, error) {
 		md := m
-		return kernel.Func(md.ID, func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
+		return contract.Func(md.ID, func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 			for _, name := range md.Provide {
 				if _, err := ctx.Provide(name, md.ID); err != nil {
 					return nil, err
@@ -75,7 +75,7 @@ func TestEnsureMounts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Ensure 失败: %v", err)
 	}
-	if f1.State() != kernel.Active {
+	if f1.State() != contract.Active {
 		t.Fatalf("Ensure 后应 active,实际 %s", f1.State())
 	}
 	snap := app.Inspect()
@@ -127,13 +127,13 @@ func TestUpLazyStartupFailureRollsBack(t *testing.T) {
 	good := mf("good", []string{"good-svc"}, nil, nil)
 	bad := mf("bad", nil, nil, nil)
 	plan := assemble.Plan([]*plugin.Manifest{good, bad})
-	lookup := func(m *plugin.Manifest) (kernel.Plugin, error) {
+	lookup := func(m *plugin.Manifest) (contract.Plugin, error) {
 		if m.ID == "bad" {
-			return kernel.Func("bad", func(*kernel.Context, kernel.Config) (kernel.Dispose, error) {
-				return nil, kernel.Fail(kernel.CodeInvalid, "故意失败")
+			return contract.Func("bad", func(contract.Context, contract.Config) (contract.Dispose, error) {
+				return nil, contract.Fail(contract.CodeInvalid, "故意失败")
 			}), nil
 		}
-		return kernel.Func("good", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
+		return contract.Func("good", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 			_, err := ctx.Provide("good-svc", "good")
 			return nil, err
 		}), nil
@@ -319,7 +319,7 @@ func TestDeferredConcurrentTrigger(t *testing.T) {
 		wg       sync.WaitGroup
 		success  int32
 		mu       sync.Mutex
-		disposes []kernel.Dispose
+		disposes []contract.Dispose
 	)
 	wg.Add(2)
 	for i := 0; i < 2; i++ {

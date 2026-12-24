@@ -5,18 +5,18 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"regexp"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
 
 // TestNodeCrypto 验证补充进 Node 内置库的 node:crypto:sha256、randomBytes、randomUUID。
 // 这些能力全部经 __adaHost 的字符串入口,跨边界不出现二进制对象。
 func TestNodeCrypto(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	art := buildArtifact(t, map[string]string{

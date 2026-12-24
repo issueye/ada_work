@@ -7,10 +7,10 @@ package shellguard
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"strings"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
@@ -137,7 +137,7 @@ func (g *guard) check(ctx context.Context, cmd seamshell.Command) error {
 	}
 
 	if g.broker != nil {
-		id, ok := kernel.Principal(ctx)
+		id, ok := contract.Principal(ctx)
 		if !ok {
 			return seamshell.Denied("cap", "缺少调用者身份:请使用 ctx.Context()")
 		}
@@ -216,13 +216,13 @@ func checkCommandEnv(deny []string, env map[string]string) error {
 }
 
 // Plugin 返回 shell-guard 插件:inject shell 与 sandbox,注册策略装饰器。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamshell.Chain](ctx, "shell")
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
 			return nil, err
 		}
-		registry, err := kernel.Service[*seamsandbox.Registry](ctx, "sandbox")
+		registry, err := contract.Service[*seamsandbox.Registry](ctx, "sandbox")
 		if err != nil {
 			return nil, err
 		}

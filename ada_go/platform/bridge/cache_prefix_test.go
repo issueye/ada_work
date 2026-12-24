@@ -13,12 +13,12 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
 )
 
@@ -30,10 +30,10 @@ const (
 
 // mountAllCachedInjectors 把稳定注入(工作区上下文 / 工具索引)与易变注入
 // (记忆召回)装进同一个 app,供组合位置用例使用。
-func mountAllCachedInjectors(t *testing.T) *kernel.App {
+func mountAllCachedInjectors(t *testing.T) *kernaltest.App {
 	t.Helper()
 	dir := t.TempDir()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	mountBuiltin(t, app, "seam-tools", nil)

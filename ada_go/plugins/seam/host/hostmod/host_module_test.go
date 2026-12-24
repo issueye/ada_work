@@ -6,11 +6,12 @@ package hostmod
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
 	tools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -51,7 +52,7 @@ func TestHostRPCInvokeBindsSessionAndHeartbeats(t *testing.T) {
 	rpcInvokeHeartbeat = 5 * time.Millisecond
 	defer func() { rpcInvokeHeartbeat = old }()
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	reg := rpc.NewRegistry()
 	fake := &blockingRPC{delay: 30 * time.Millisecond}
@@ -60,7 +61,7 @@ func TestHostRPCInvokeBindsSessionAndHeartbeats(t *testing.T) {
 	}
 	toolsReg := tools.NewRegistry(app.Root())
 	progress := make(chan tools.Progress, 8)
-	dispose := app.Root().On(tools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	dispose := app.Root().On(tools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 1 {
 			if p, ok := args[0].(tools.Progress); ok {
 				select {

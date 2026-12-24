@@ -6,18 +6,19 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
 func TestBridgeWithoutHostModulesFailsExplicitly(t *testing.T) {
 	art := buildArtifact(t, map[string]string{
 		"plugin.ts": `export function apply(ctx: any) {}`,
 	})
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	p, err := bridge.New(bridge.Options{Name: "no-host-modules", Artifact: art})
@@ -25,7 +26,7 @@ func TestBridgeWithoutHostModulesFailsExplicitly(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 故意不用 mountPlugin 助手:这里就是要验证缺席时报错。
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := app.Plugin(p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

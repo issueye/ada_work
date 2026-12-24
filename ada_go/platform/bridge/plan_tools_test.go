@@ -6,11 +6,12 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
@@ -20,11 +21,11 @@ import (
 )
 
 func TestJSPlanTools(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p kernel.Plugin) {
+	mount := func(p contract.Plugin) {
 		t.Helper()
-		if _, err := mountPlugin(t, app, p, kernel.NewConfig(nil)); err != nil {
+		if _, err := mountPlugin(t, app, p, contract.NewConfig(nil)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
 	}
@@ -41,7 +42,7 @@ func TestJSPlanTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 plan 插件失败: %v", err)
 	}
-	bf, err := mountPlugin(t, app, bp, kernel.NewConfig(nil))
+	bf, err := mountPlugin(t, app, bp, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 plan 插件失败: %v", err)
 	}
@@ -49,11 +50,11 @@ func TestJSPlanTools(t *testing.T) {
 		t.Fatalf("plan 插件未就绪: %v", err)
 	}
 
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions, err := kernel.Service[*session.Registry](app.Root(), "session")
+	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}

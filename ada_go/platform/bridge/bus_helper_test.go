@@ -5,12 +5,13 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
@@ -72,13 +73,13 @@ func (f *fakeBusHost) Invoke(_ context.Context, sessionID, method string, params
 	return json.Unmarshal(raw, out)
 }
 
-func mountBusHelper(t *testing.T, fake *fakeBusHost) (*kernel.App, *seamtools.Registry, *session.Registry) {
+func mountBusHelper(t *testing.T, fake *fakeBusHost) (*kernaltest.App, *seamtools.Registry, *session.Registry) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p kernel.Plugin) {
+	mount := func(p contract.Plugin) {
 		t.Helper()
-		f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+		f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
@@ -90,7 +91,7 @@ func mountBusHelper(t *testing.T, fake *fakeBusHost) (*kernel.App, *seamtools.Re
 	mount(seamhost.Plugin())
 	mount(session.Plugin())
 	mount(memory.Plugin())
-	reg, err := kernel.Service[*seamhost.Registry](app.Root(), seamhost.ServiceName)
+	reg, err := contract.Service[*seamhost.Registry](app.Root(), seamhost.ServiceName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,11 +108,11 @@ func mountBusHelper(t *testing.T, fake *fakeBusHost) (*kernel.App, *seamtools.Re
 		t.Fatalf("构造 bus-helper 失败: %v", err)
 	}
 	mount(p)
-	tools, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	tools, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions, err := kernel.Service[*session.Registry](app.Root(), "session")
+	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func TestTSBusHelperDrainsIntoRequest(t *testing.T) {
 
 	type report struct{ kind, source, text string }
 	got := make(chan report, 2)
-	dispose := app.Root().On("control/update", func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	dispose := app.Root().On("control/update", func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil
 		}

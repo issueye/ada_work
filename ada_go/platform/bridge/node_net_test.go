@@ -3,6 +3,7 @@ package bridge_test
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
 
@@ -84,7 +84,7 @@ func TestNodeHTTPDNSNet(t *testing.T) {
 	srv := echoServer(t)
 	tcpHost, tcpPort := echoTCP(t)
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	script := fmt.Sprintf(`import http from "node:http"
@@ -210,7 +210,7 @@ func TestNodeHTTPError(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	script := fmt.Sprintf(`import http from "node:http"
@@ -249,7 +249,7 @@ func TestNodeHTTPSInsecure(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	script := fmt.Sprintf(`import https from "node:https"
@@ -315,7 +315,7 @@ export function apply(ctx: any): Promise<void> {
   })
 }`, host, port, host)
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
 	p, err := bridge.New(bridge.Options{Name: "node-tls", Artifact: art, HostAllow: []string{"net"}})
@@ -380,7 +380,7 @@ export function apply(ctx: any): Promise<void> {
   })
 }`, host, port)
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
 	p, err := bridge.New(bridge.Options{Name: "node-tls-timeout", Artifact: art, HostAllow: []string{"net"}})

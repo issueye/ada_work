@@ -2,13 +2,14 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
 
@@ -18,7 +19,7 @@ func TestNodeBuiltins(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello node"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	// 先装 fs seam 与本地实现,再挂 JS 插件;node:fs 的根从 Chain.Root 取。
@@ -73,7 +74,7 @@ export function apply(ctx: Ctx) {
 	})
 	p, err := bridge.New(bridge.Options{
 		Name: "node-plugin", Artifact: art,
-		Inject: kernel.Inject{Names: []string{"fs"}},
+		Inject: contract.Inject{Names: []string{"fs"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +131,7 @@ export function apply(ctx: Ctx) {
 // 否则它会成为绕过 fs-sandbox/caps-gate 的第二条路径。
 func TestNodeFSDisabledByPolicy(t *testing.T) {
 	dir := t.TempDir()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-fs", nil)
 	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
@@ -144,12 +145,12 @@ export function apply() { fs.readFileSync("a.txt") }`,
 	})
 	p, err := bridge.New(bridge.Options{
 		Name: "node-fs-policy", Artifact: art,
-		Inject: kernel.Inject{Names: []string{"fs"}},
+		Inject: contract.Inject{Names: []string{"fs"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

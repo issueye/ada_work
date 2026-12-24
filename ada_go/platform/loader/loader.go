@@ -1,4 +1,4 @@
-// Package loader 是 L2 装载层:把清单变成可挂载的 kernel.Plugin。
+// Package loader 是 L2 装载层:把清单变成可挂载的 contract.Plugin。
 //
 // 它只负责「按 kind 选路」:
 //   - go 插件从宿主注册表取(Go 插件必须编译进宿主,CLI 无法动态加载 .so);
@@ -9,6 +9,7 @@ package loader
 
 import (
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,7 +18,6 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_jsrt/compile"
@@ -28,7 +28,7 @@ import (
 type Options struct {
 	// Go 是 kind=go 的注册表:插件 id → 构造函数。
 	// 找不到时返回明确错误——「静默跳过」会让产品少装插件却看不出来。
-	Go map[string]func() kernel.Plugin
+	Go map[string]func() contract.Plugin
 	// Logf 接收 TS 插件 ctx.log 的输出。
 	Logf func(format string, args ...any)
 	// Compile 覆盖 TS 源码编译选项。
@@ -47,8 +47,8 @@ var sourceExts = map[string]bool{
 //
 // 返回值在类型上与 assemble.Lookup 一致(未命名函数类型),可直接传入 assemble.Up,
 // 这样装配层不需要知道 compile/bridge 的存在。
-func Lookup(opts Options) func(m *plugin.Manifest) (kernel.Plugin, error) {
-	return func(m *plugin.Manifest) (kernel.Plugin, error) {
+func Lookup(opts Options) func(m *plugin.Manifest) (contract.Plugin, error) {
+	return func(m *plugin.Manifest) (contract.Plugin, error) {
 		switch m.Kind {
 		case "go":
 			mk, ok := opts.Go[m.ID]
@@ -90,7 +90,7 @@ func Lookup(opts Options) func(m *plugin.Manifest) (kernel.Plugin, error) {
 				optional = append(optional, "host.modules")
 			}
 			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
-				Inject:       kernel.Inject{Names: m.Inject.Required, Optional: optional},
+				Inject:       contract.Inject{Names: m.Inject.Required, Optional: optional},
 				ConfigSchema: cfgSchema, HostAllow: hostAllow, Pool: pool, CPUBudget: opts.CPUBudget})
 		case "ui":
 			return nil, fmt.Errorf("loader: 插件 %q 只有界面(kind=ui),没有 agent 实现;它只能装给桌面宿主", m.ID)

@@ -5,13 +5,14 @@ package loader_test
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/hostmod"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 )
@@ -49,13 +50,13 @@ export function apply(ctx: Ctx, config: any): void { ctx.log("n=" + String(confi
 	if p.Config() == nil {
 		t.Fatal("应从 config.schema.json 读到配置 schema")
 	}
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
 	// 第四批起 TS 插件装配要求 host.modules 在场(bridge 不再兜底)。
-	if _, err := app.Plugin(hostmod.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(hostmod.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 host-modules 失败: %v", err)
 	}
-	if _, err := app.Plugin(p, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(p, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("空配置应被补默认值后挂载成功: %v", err)
 	}
 	found := false
@@ -73,9 +74,9 @@ export function apply(ctx: Ctx, config: any): void { ctx.log("n=" + String(confi
 	if err != nil {
 		t.Fatal(err)
 	}
-	app2 := kernel.New(kernel.Options{})
+	app2 := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app2.Stop(context.Background()) }()
-	if _, err := app2.Plugin(bad, kernel.NewConfig(map[string]any{"n": "oops"})); err == nil {
+	if _, err := app2.Plugin(bad, contract.NewConfig(map[string]any{"n": "oops"})); err == nil {
 		t.Fatal("非法配置应被 schema 拒绝")
 	} else if !strings.Contains(err.Error(), "配置无效") {
 		t.Fatalf("错误应标明配置无效,实际 %v", err)

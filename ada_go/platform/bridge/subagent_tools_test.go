@@ -6,6 +6,7 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"sync"
 	"testing"
@@ -13,7 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
@@ -63,18 +64,18 @@ func (f *fakeSubagent) Run(_ context.Context, req subagent.Request) (subagent.Re
 	}, nil
 }
 
-func mountSubagentHelper(t *testing.T, cfg map[string]any, fake *fakeSubagent) (*kernel.App, *seamtools.Registry, *session.Registry, *subagent.Registry) {
+func mountSubagentHelper(t *testing.T, cfg map[string]any, fake *fakeSubagent) (*kernaltest.App, *seamtools.Registry, *session.Registry, *subagent.Registry) {
 	t.Helper()
 	return mountSubagentHelperWith(t, cfg, fake)
 }
 
-func mountSubagentHelperWith(t *testing.T, cfg map[string]any, backend subagent.Backend) (*kernel.App, *seamtools.Registry, *session.Registry, *subagent.Registry) {
+func mountSubagentHelperWith(t *testing.T, cfg map[string]any, backend subagent.Backend) (*kernaltest.App, *seamtools.Registry, *session.Registry, *subagent.Registry) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p kernel.Plugin) {
+	mount := func(p contract.Plugin) {
 		t.Helper()
-		if _, err := mountPlugin(t, app, p, kernel.NewConfig(nil)); err != nil {
+		if _, err := mountPlugin(t, app, p, contract.NewConfig(nil)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
 	}
@@ -84,14 +85,14 @@ func mountSubagentHelperWith(t *testing.T, cfg map[string]any, backend subagent.
 	mount(prompts.Plugin())
 	mount(subagent.Plugin())
 
-	subs, err := kernel.Service[*subagent.Registry](app.Root(), subagent.ServiceName)
+	subs, err := contract.Service[*subagent.Registry](app.Root(), subagent.ServiceName)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := subs.Register(backend); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,14 +115,14 @@ func mountSubagentHelperWith(t *testing.T, cfg map[string]any, backend subagent.
 	if err != nil {
 		t.Fatalf("构造 subagent-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(cfg))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(cfg))
 	if err != nil {
 		t.Fatalf("挂载 subagent-helper 失败: %v", err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("subagent-helper 未就绪: %v", err)
 	}
-	sessions, err := kernel.Service[*session.Registry](app.Root(), "session")
+	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +149,7 @@ func subagentConfig() map[string]any {
 func TestSubagentHelperPromptSection(t *testing.T) {
 	app, _, _, _ := mountSubagentHelper(t, subagentConfig(), &fakeSubagent{})
 
-	engine, err := kernel.Service[*prompts.Engine](app.Root(), "prompts")
+	engine, err := contract.Service[*prompts.Engine](app.Root(), "prompts")
 	if err != nil {
 		t.Fatalf("取 prompts 服务失败: %v", err)
 	}
@@ -179,7 +180,7 @@ func TestJSSubagentTool(t *testing.T) {
 
 	var mu sync.Mutex
 	var progress []seamtools.Progress
-	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			if p, ok := args[0].(seamtools.Progress); ok {
 				mu.Lock()
@@ -316,7 +317,7 @@ func TestJSSubagentLiveWindowSlides(t *testing.T) {
 
 	var mu sync.Mutex
 	var progress []seamtools.Progress
-	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			if p, ok := args[0].(seamtools.Progress); ok {
 				mu.Lock()

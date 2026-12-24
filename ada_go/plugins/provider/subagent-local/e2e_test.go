@@ -7,12 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
@@ -48,7 +49,7 @@ func TestSubagentEndToEnd(t *testing.T) {
 			Usage:   llm.Usage{InputTokens: 40, OutputTokens: 5},
 		}},
 	}
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -56,7 +57,7 @@ func TestSubagentEndToEnd(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s: %v", id, err)
 		}
@@ -75,8 +76,8 @@ func TestSubagentEndToEnd(t *testing.T) {
 	})
 	mount("seam-tools", nil)
 	// 子代理档案允许的测试工具。
-	if _, err := app.Plugin(kernel.Func("test-child-tool", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*tools.Registry](ctx, "tools")
+	if _, err := app.Plugin(contract.Func("test-child-tool", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*tools.Registry](ctx, "tools")
 		if err != nil {
 			return nil, err
 		}
@@ -84,7 +85,7 @@ func TestSubagentEndToEnd(t *testing.T) {
 			Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {
 				return tools.Result{Status: tools.StatusOK, Content: []llm.Block{{Kind: llm.BlockText, Text: "child tool ok"}}}, nil
 			}})
-	}).WithInject("tools"), kernel.NewConfig(nil)); err != nil {
+	}).WithInject("tools"), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
 	mount("seam-subagent", nil)
@@ -100,7 +101,7 @@ func TestSubagentEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("构造 %s: %v", dir, err)
 		}
-		f, err := app.Plugin(p, kernel.NewConfig(cfg))
+		f, err := app.Plugin(p, contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s: %v", dir, err)
 		}
@@ -126,7 +127,7 @@ func TestSubagentEndToEnd(t *testing.T) {
 	}
 	// 运行期进度:子代理还没结束时,父工具卡片就应该能拿到一份 running 快照。
 	progress := make(chan tools.Progress, 32)
-	disposeProgress := app.Root().On(tools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	disposeProgress := app.Root().On(tools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			if p, ok := args[0].(tools.Progress); ok {
 				select {

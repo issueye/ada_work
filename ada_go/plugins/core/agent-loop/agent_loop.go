@@ -6,11 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -139,7 +139,7 @@ func (g *turnGuard) progress(calls []llm.ToolCall) {
 
 // Agent 是对外服务值:创建会话并跑一轮。
 type Agent struct {
-	bus      *kernel.Context
+	bus      contract.Context
 	sessions *session.Registry
 	prompts  *prompts.Engine
 	llms     *llm.Registry
@@ -826,33 +826,33 @@ func mustJSON(v any) json.RawMessage {
 }
 
 // Plugin 返回 agent-loop 插件:inject 四个 seam,提供 agent 服务。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PluginName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*session.Registry](ctx, "session")
+func Plugin() contract.Plugin {
+	return contract.Func(PluginName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*session.Registry](ctx, "session")
 		if err != nil {
 			return nil, err
 		}
-		pr, err := kernel.Service[*prompts.Engine](ctx, "prompts")
+		pr, err := contract.Service[*prompts.Engine](ctx, "prompts")
 		if err != nil {
 			return nil, err
 		}
-		lm, err := kernel.Service[*llm.Registry](ctx, "llm")
+		lm, err := contract.Service[*llm.Registry](ctx, "llm")
 		if err != nil {
 			return nil, err
 		}
-		tl, err := kernel.Service[*tools.Registry](ctx, "tools")
+		tl, err := contract.Service[*tools.Registry](ctx, "tools")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "agent-loop: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "agent-loop: 解析配置失败: %v", err)
 		}
 		agent := &Agent{bus: ctx, sessions: reg, prompts: pr, llms: lm, tools: tl, conf: conf}
-		if _, err := ctx.Provide("agent", agent, kernel.WithVersion(1), kernel.WithKind("object")); err != nil {
+		if _, err := ctx.Provide("agent", agent, contract.WithVersion(1), contract.WithKind("object")); err != nil {
 			return nil, err
 		}
-		_, err = ctx.Provide("agent.runner", seamRunner{Agent: agent}, kernel.WithVersion(1), kernel.WithKind("object"))
+		_, err = ctx.Provide("agent.runner", seamRunner{Agent: agent}, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithInject("session", "prompts", "llm", "tools").WithProvide("agent", "agent.runner")
 }

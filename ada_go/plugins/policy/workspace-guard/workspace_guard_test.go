@@ -3,10 +3,11 @@ package workspaceguard_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	workspaceguard "github.com/issueye/ada_go_v2/plugins/policy/workspace-guard"
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
 	seamerr "github.com/issueye/ada_go_v2/plugins/seam/seamerr"
@@ -97,21 +98,21 @@ func TestEmptyAndInvalidPatterns(t *testing.T) {
 // 5. 插件装饰器:provider 安装在链上,策略拒绝写;事件负载可序列化。
 func TestPluginDecoration(t *testing.T) {
 	root := t.TempDir()
-	app := kernel.New(kernel.Options{})
-	if _, err := app.Plugin(workspace.Plugin(), kernel.NewConfig(nil)); err != nil {
+	app := kernaltest.New(kernaltest.Options{})
+	if _, err := app.Plugin(workspace.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam 失败: %v", err)
 	}
-	if _, err := app.Plugin(workspacelocal.Plugin(), kernel.NewConfig(map[string]any{
+	if _, err := app.Plugin(workspacelocal.Plugin(), contract.NewConfig(map[string]any{
 		"workspaces": []any{map[string]any{"id": "repo", "root": root}},
 	})); err != nil {
 		t.Fatalf("挂载 provider 失败: %v", err)
 	}
-	if _, err := app.Plugin(workspaceguard.Plugin(), kernel.NewConfig(map[string]any{
+	if _, err := app.Plugin(workspaceguard.Plugin(), contract.NewConfig(map[string]any{
 		"denyWrite": []any{".git"},
 	})); err != nil {
 		t.Fatalf("挂载 policy 失败: %v", err)
 	}
-	chain, err := kernel.Service[*workspace.Chain](app.Root(), workspace.ServiceName)
+	chain, err := contract.Service[*workspace.Chain](app.Root(), workspace.ServiceName)
 	if err != nil {
 		t.Fatalf("取服务失败: %v", err)
 	}

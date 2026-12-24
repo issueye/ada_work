@@ -7,9 +7,9 @@ package retry
 import (
 	"context"
 	"errors"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -134,15 +134,15 @@ func (r *retrier) retryable(err error) bool {
 }
 
 // Plugin 返回 llm-retry 插件:inject llm,注册 provider 装饰器。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		registry, err := kernel.Service[*llm.Registry](ctx, "llm")
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		registry, err := contract.Service[*llm.Registry](ctx, "llm")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "llm-retry: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "llm-retry: 解析配置失败: %v", err)
 		}
 		attempts := conf.MaxRetries
 		if attempts < 0 {

@@ -5,18 +5,18 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"io"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
 
 // TestNodeZlib 验证 node:zlib 的同步压缩/解压真的走宿主实现:
 // 压缩结果必须能被 Go 的 gzip 解开,解压结果必须与原文一致。
 func TestNodeZlib(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	script := `import zlib from "node:zlib"

@@ -2,11 +2,12 @@ package approval_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -141,19 +142,19 @@ func TestNotifierPanic(t *testing.T) {
 
 // 内核集成:requested 事件带调用者身份。
 func TestRequestedEvent(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(name string, p kernel.Plugin) {
+	mount := func(name string, p contract.Plugin) {
 		t.Helper()
-		if _, err := app.Plugin(p, kernel.NewConfig(nil)); err != nil {
+		if _, err := app.Plugin(p, contract.NewConfig(nil)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", name, err)
 		}
 	}
 	mount("seam/approval", seamapproval.Plugin())
 
 	var payload map[string]any
-	mount("listener", kernel.Func("listener", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		ctx.On(seamapproval.EventRequested, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	mount("listener", contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		ctx.On(seamapproval.EventRequested, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) > 0 {
 				if m, ok := args[0].(map[string]any); ok {
 					payload = m
@@ -163,16 +164,16 @@ func TestRequestedEvent(t *testing.T) {
 		})
 		return nil, nil
 	}))
-	mount("approver", kernel.Func("approver", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*seamapproval.Registry](ctx, "approval")
+	mount("approver", contract.Func("approver", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*seamapproval.Registry](ctx, "approval")
 		if err != nil {
 			return nil, err
 		}
 		_, err = reg.Register(&fakeApprover{name: "ui", dec: seamapproval.Decision{Allow: true}})
 		return nil, err
 	}).WithInject("approval"))
-	mount("consumer", kernel.Func("consumer", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*seamapproval.Registry](ctx, "approval")
+	mount("consumer", contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*seamapproval.Registry](ctx, "approval")
 		if err != nil {
 			return nil, err
 		}

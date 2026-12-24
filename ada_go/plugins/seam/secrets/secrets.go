@@ -6,11 +6,11 @@ package secrets
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"regexp"
 	"sort"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -37,7 +37,7 @@ type Chain struct {
 }
 
 // Install 安装底座实现;重复安装报错。
-func (c *Chain) Install(base Getter) (kernel.Dispose, error) {
+func (c *Chain) Install(base Getter) (contract.Dispose, error) {
 	if base == nil {
 		return nil, Invalid("secrets: 底座实现不能为 nil")
 	}
@@ -58,7 +58,7 @@ func (c *Chain) Install(base Getter) (kernel.Dispose, error) {
 }
 
 // Decorate 叠加装饰器;priority 越大越靠外。
-func (c *Chain) Decorate(fn func(Getter) Getter, priority int) (kernel.Dispose, error) {
+func (c *Chain) Decorate(fn func(Getter) Getter, priority int) (contract.Dispose, error) {
 	if fn == nil {
 		return nil, Invalid("secrets: 装饰器不能为 nil")
 	}
@@ -138,9 +138,9 @@ func Denied(reason string) error {
 const pluginID = "seam-secrets"
 
 // Plugin 返回 seam/secrets 插件:只提供 secrets 服务(Chain)。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("secrets", NewChain(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("secrets", NewChain(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("secrets")
 }

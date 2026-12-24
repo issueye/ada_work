@@ -6,6 +6,7 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/host/desktop"
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 )
 
@@ -20,13 +21,13 @@ func (f *fakeRenderer) Render(v desktop.View) error {
 
 func mountDemo(t *testing.T, app *kernel.App) {
 	t.Helper()
-	if _, err := app.Plugin(kernel.Func("demo", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
+	if _, err := app.Plugin(contract.Func("demo", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		if _, err := ctx.Provide("svc", "demo"); err != nil {
 			return nil, err
 		}
-		_, err := ctx.Effect("demo-effect", func() (kernel.Dispose, error) { return nil, nil })
+		_, err := ctx.Effect("demo-effect", func() (contract.Dispose, error) { return nil, nil })
 		return nil, err
-	}), kernel.NewConfig(nil)); err != nil {
+	}), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
 }
@@ -114,7 +115,7 @@ func TestOpenPage(t *testing.T) {
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	var got any
-	app.Root().On(desktop.EventPageOpen, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On(desktop.EventPageOpen, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			got = args[0]
 		}

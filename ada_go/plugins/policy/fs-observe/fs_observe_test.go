@@ -3,9 +3,10 @@ package fsobserve_test
 import (
 	"context"
 	"errors"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	capsgate "github.com/issueye/ada_go_v2/plugins/policy/caps-gate"
 	fsobserve "github.com/issueye/ada_go_v2/plugins/policy/fs-observe"
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
@@ -48,7 +49,7 @@ func TestRecordsReadAndWrite(t *testing.T) {
 	var got []fsobserve.Record
 	emit := func(_ context.Context, rec fsobserve.Record) { got = append(got, rec) }
 	fsys := fsobserve.New(fake, emit, nil)
-	ctx := kernel.WithPrincipal(context.Background(), "p1")
+	ctx := contract.WithPrincipal(context.Background(), "p1")
 
 	if _, err := fsys.Read(ctx, seamfs.ReadRequest{Path: "/workspace/a"}); err != nil {
 		t.Fatalf("读失败: %v", err)
@@ -92,16 +93,16 @@ func TestSkipOps(t *testing.T) {
 	}
 }
 
-func mount(t *testing.T, app *kernel.App, name string, p kernel.Plugin, cfg map[string]any) {
+func mount(t *testing.T, app *kernaltest.App, name string, p contract.Plugin, cfg map[string]any) {
 	t.Helper()
-	if _, err := app.Plugin(p, kernel.NewConfig(cfg)); err != nil {
+	if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
 		t.Fatalf("挂载 %s 失败: %v", name, err)
 	}
 }
 
 // 4. 内核集成:消费者读文件 → fs/observe 事件含调用者身份。
 func TestKernelIntegration(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	dir := t.TempDir()
 
@@ -110,8 +111,8 @@ func TestKernelIntegration(t *testing.T) {
 	mount(t, app, "fs-observe", fsobserve.Plugin(), nil)
 
 	var payload map[string]any
-	mount(t, app, "listener", kernel.Func("listener", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		ctx.On(seamfs.EventObserve, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	mount(t, app, "listener", contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		ctx.On(seamfs.EventObserve, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) > 0 {
 				if m, ok := args[0].(map[string]any); ok {
 					payload = m
@@ -122,8 +123,8 @@ func TestKernelIntegration(t *testing.T) {
 		return nil, nil
 	}), nil)
 
-	mount(t, app, "consumer", kernel.Func("consumer", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+	mount(t, app, "consumer", contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}
@@ -142,7 +143,7 @@ func TestKernelIntegration(t *testing.T) {
 
 // 5. 被 caps-gate 拒绝的写也会被观察记录(观察在最外层)。
 func TestObserveDeniedCalls(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	dir := t.TempDir()
 
@@ -152,8 +153,8 @@ func TestObserveDeniedCalls(t *testing.T) {
 	mount(t, app, "fs-observe", fsobserve.Plugin(), nil)
 
 	var payload map[string]any
-	mount(t, app, "listener", kernel.Func("listener", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		ctx.On(seamfs.EventObserve, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	mount(t, app, "listener", contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		ctx.On(seamfs.EventObserve, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) > 0 {
 				if m, ok := args[0].(map[string]any); ok {
 					payload = m
@@ -164,8 +165,8 @@ func TestObserveDeniedCalls(t *testing.T) {
 		return nil, nil
 	}), nil)
 
-	mount(t, app, "consumer", kernel.Func("consumer", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+	mount(t, app, "consumer", contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}

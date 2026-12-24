@@ -3,6 +3,7 @@ package flow_test
 import (
 	"context"
 	"errors"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/flow"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
 // fakeRT 是可脚本化的 Runtime:记录调用,回调决定结果。
@@ -62,9 +63,9 @@ func (f *fakeRT) callCount(key string) int {
 	return n
 }
 
-func newApp(t *testing.T) *kernel.App {
+func newApp(t *testing.T) *kernaltest.App {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	return app
 }
@@ -119,7 +120,7 @@ func TestWhenSkipAndAbort(t *testing.T) {
 		Add(flow.Step{ID: "c", When: "$.a == 1", Abort: "blocked"})
 
 	res, err := f.Run(context.Background(), rt, flow.Options{})
-	if !kernel.IsCode(err, kernel.Code(flow.CodeAborted)) {
+	if !contract.IsCode(err, contract.Code(flow.CodeAborted)) {
 		t.Fatalf("应返回 EABORTED,实际 %v", err)
 	}
 	if len(res.Skipped) != 1 || res.Skipped[0] != "b" {
@@ -166,7 +167,7 @@ func TestRetryExhausted(t *testing.T) {
 		Add(flow.Step{ID: "a", Retry: &flow.Retry{Max: 1}, Use: &flow.UseStep{Service: "svc", Method: "m"}})
 
 	_, err := f.Run(context.Background(), rt, flow.Options{})
-	if !kernel.IsCode(err, kernel.Code(flow.CodeFlow)) {
+	if !contract.IsCode(err, contract.Code(flow.CodeFlow)) {
 		t.Fatalf("应返回 EFLOW,实际 %v", err)
 	}
 	if !strings.Contains(err.Error(), "步骤 \"a\"") {
@@ -308,21 +309,21 @@ func TestParseFlowJSON(t *testing.T) {
 // 9. 与内核集成:KernelRuntime 走 inject 门禁与服务/waterfall。
 func TestKernelRuntimeIntegration(t *testing.T) {
 	app := newApp(t)
-	app.Root().OnWaterfall("flow/op", func(_ context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+	app.Root().OnWaterfall("flow/op", func(_ context.Context, _ contract.Context, in any, next contract.Next) (any, error) {
 		n, _ := in.(float64)
 		return next(n + 1)
 	})
 
-	provider := kernel.Func("provider", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	provider := contract.Func("provider", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("calc", calcService{})
 		return nil, err
 	}).WithProvide("calc")
-	if _, err := app.Plugin(provider, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(provider, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载提供者失败: %v", err)
 	}
 
 	var result *flow.Result
-	consumer := kernel.Func("consumer", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	consumer := contract.Func("consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		f := flow.New("kernel").
 			Add(flow.Step{ID: "dbl", Use: &flow.UseStep{Service: "calc", Method: "double", Args: map[string]any{"n": float64(2)}}}).
 			Add(flow.Step{ID: "op", Event: &flow.EventStep{Name: "flow/op", Mode: "waterfall", Input: "$.dbl"}})
@@ -331,7 +332,7 @@ func TestKernelRuntimeIntegration(t *testing.T) {
 		result, err = f.Run(context.Background(), rt, flow.Options{})
 		return nil, err
 	}).WithInject("calc")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
 	if result == nil {
@@ -350,7 +351,7 @@ type calcService struct{}
 
 func (calcService) Invoke(_ context.Context, method string, args map[string]any) (any, error) {
 	if method != "double" {
-		return nil, kernel.Fail(kernel.CodeInvalid, "未知方法 %q", method)
+		return nil, contract.Fail(contract.CodeInvalid, "未知方法 %q", method)
 	}
 	n, _ := args["n"].(float64)
 	return n * 2, nil

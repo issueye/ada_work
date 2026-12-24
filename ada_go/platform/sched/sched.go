@@ -7,10 +7,9 @@ package sched
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 	"time"
-
-	"github.com/issueye/ada_go_v2/platform/kernel"
 )
 
 // Clock 是调度用到的全部时间来源。
@@ -178,9 +177,9 @@ func New(opts Options) *Scheduler {
 }
 
 // Every 每 d 执行一次 fn(上一个 fn 返回后才开始计时,因此不会重叠)。
-func (s *Scheduler) Every(d time.Duration, fn func(context.Context) error) (kernel.Dispose, error) {
+func (s *Scheduler) Every(d time.Duration, fn func(context.Context) error) (contract.Dispose, error) {
 	if d <= 0 {
-		return nil, kernel.Fail(kernel.CodeInvalid, "sched: Every 的间隔必须为正,得到 %s", d)
+		return nil, contract.Fail(contract.CodeInvalid, "sched: Every 的间隔必须为正,得到 %s", d)
 	}
 	return s.add("every:"+d.String(), func(jobCtx context.Context) {
 		for {
@@ -195,9 +194,9 @@ func (s *Scheduler) Every(d time.Duration, fn func(context.Context) error) (kern
 }
 
 // After 在 d 之后执行一次 fn。
-func (s *Scheduler) After(d time.Duration, fn func(context.Context) error) (kernel.Dispose, error) {
+func (s *Scheduler) After(d time.Duration, fn func(context.Context) error) (contract.Dispose, error) {
 	if d <= 0 {
-		return nil, kernel.Fail(kernel.CodeInvalid, "sched: After 的延迟必须为正,得到 %s", d)
+		return nil, contract.Fail(contract.CodeInvalid, "sched: After 的延迟必须为正,得到 %s", d)
 	}
 	return s.add("after:"+d.String(), func(jobCtx context.Context) {
 		select {
@@ -210,7 +209,7 @@ func (s *Scheduler) After(d time.Duration, fn func(context.Context) error) (kern
 }
 
 // Cron 按 5 段 cron 表达式执行 fn(每次触发后重新计算下一次,避免漂移累积)。
-func (s *Scheduler) Cron(expr string, fn func(context.Context) error) (kernel.Dispose, error) {
+func (s *Scheduler) Cron(expr string, fn func(context.Context) error) (contract.Dispose, error) {
 	parsed, err := ParseCron(expr)
 	if err != nil {
 		return nil, err
@@ -236,11 +235,11 @@ func (s *Scheduler) Cron(expr string, fn func(context.Context) error) (kernel.Di
 	})
 }
 
-func (s *Scheduler) add(label string, loop func(jobCtx context.Context)) (kernel.Dispose, error) {
+func (s *Scheduler) add(label string, loop func(jobCtx context.Context)) (contract.Dispose, error) {
 	s.mu.Lock()
 	if s.stopped {
 		s.mu.Unlock()
-		return nil, kernel.Fail(kernel.CodeInvalid, "sched: 调度器已停止,无法注册 %q", label)
+		return nil, contract.Fail(contract.CodeInvalid, "sched: 调度器已停止,无法注册 %q", label)
 	}
 	jobCtx, cancel := context.WithCancel(s.ctx)
 	j := &job{cancel: cancel, done: make(chan struct{})}

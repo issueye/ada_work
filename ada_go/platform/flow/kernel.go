@@ -2,18 +2,17 @@ package flow
 
 import (
 	"context"
-
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
-// KernelRuntime 用 kernel.Context 实现 Runtime:
+// KernelRuntime 用 contract.Context 实现 Runtime:
 // 服务调用走 inject 门禁,事件走总线/waterfall,和普通插件调用同一条路径。
 type KernelRuntime struct {
-	ctx *kernel.Context
+	ctx contract.Context
 }
 
 // NewKernelRuntime 在插件上下文里创建运行时。
-func NewKernelRuntime(ctx *kernel.Context) *KernelRuntime {
+func NewKernelRuntime(ctx contract.Context) *KernelRuntime {
 	return &KernelRuntime{ctx: ctx}
 }
 
@@ -25,7 +24,7 @@ func (k *KernelRuntime) CallService(ctx context.Context, service, method string,
 	}
 	invoker, ok := value.(Invoker)
 	if !ok {
-		return nil, kernel.Fail(kernel.CodeInvalid,
+		return nil, contract.Fail(contract.CodeInvalid,
 			"flow: 服务 %q 不支持方法调用(需要实现 flow.Invoker)", service)
 	}
 	return invoker.Invoke(ctx, method, args)
@@ -34,7 +33,7 @@ func (k *KernelRuntime) CallService(ctx context.Context, service, method string,
 // DispatchEvent 按模式派发事件。
 func (k *KernelRuntime) DispatchEvent(ctx context.Context, name, mode string, input any) (any, error) {
 	if name == "" {
-		return nil, kernel.Fail(kernel.CodeInvalid, "flow: 事件名不能为空")
+		return nil, contract.Fail(contract.CodeInvalid, "flow: 事件名不能为空")
 	}
 	switch mode {
 	case "", "emit":
@@ -43,5 +42,5 @@ func (k *KernelRuntime) DispatchEvent(ctx context.Context, name, mode string, in
 	case "waterfall":
 		return k.ctx.Waterfall(ctx, name, input)
 	}
-	return nil, kernel.Fail(kernel.CodeInvalid, "flow: 未知事件模式 %q", mode)
+	return nil, contract.Fail(contract.CodeInvalid, "flow: 未知事件模式 %q", mode)
 }

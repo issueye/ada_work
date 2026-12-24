@@ -3,11 +3,11 @@ package jsonl
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
@@ -87,7 +87,7 @@ func (p *Provider) add(ctx context.Context, id string, meta session.Meta, create
 	return s, nil
 }
 
-func (p *Provider) fork(parent *Session, at uint64) (session.Session, kernel.Dispose, error) {
+func (p *Provider) fork(parent *Session, at uint64) (session.Session, contract.Dispose, error) {
 	events := parent.snapshot(at)
 	id := p.newID()
 	meta := parent.meta
@@ -141,20 +141,20 @@ func (p *Provider) CloseAll() {
 }
 
 // Plugin 返回 session-jsonl 插件:inject session seam,注册文件型 provider。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		var c config
 		if err := cfg.Decode(&c); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "session-jsonl: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "session-jsonl: 解析配置失败: %v", err)
 		}
 		if c.Dir == "" {
-			return nil, kernel.Fail(kernel.CodeInvalid, "session-jsonl: dir 不能为空")
+			return nil, contract.Fail(contract.CodeInvalid, "session-jsonl: dir 不能为空")
 		}
 		syncWrites := true
 		if c.Sync != nil {
 			syncWrites = *c.Sync
 		}
-		registry, err := kernel.Service[*session.Registry](ctx, "session")
+		registry, err := contract.Service[*session.Registry](ctx, "session")
 		if err != nil {
 			return nil, err
 		}

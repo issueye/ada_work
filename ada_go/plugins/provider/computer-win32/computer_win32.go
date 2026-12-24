@@ -8,9 +8,9 @@ package computerwin32
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"image"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -131,9 +131,9 @@ func (b *backend) selectMonitor(mons []seamcomputer.Monitor, want int) (int, err
 //
 // 非 Windows 平台同样注册:底座在调用时返回 EUNIMPLEMENTED,preset 因此不需要
 // 按平台分支。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamcomputer.Chain](ctx, "computer")
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamcomputer.Chain](ctx, "computer")
 		if err != nil {
 			return nil, err
 		}

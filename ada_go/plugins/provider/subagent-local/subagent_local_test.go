@@ -5,12 +5,13 @@ package subagentlocal_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
@@ -43,9 +44,9 @@ func (f *fakeRunner) RunScoped(ctx context.Context, sess session.Session, _ stri
 		Usage: llm.Usage{InputTokens: 5, OutputTokens: 2}}, nil
 }
 
-func newApp(t *testing.T, cfg map[string]any, runner seamagent.ScopedRunner) *kernel.App {
+func newApp(t *testing.T, cfg map[string]any, runner seamagent.ScopedRunner) *kernaltest.App {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount := func(id string, c map[string]any) {
 		t.Helper()
@@ -53,7 +54,7 @@ func newApp(t *testing.T, cfg map[string]any, runner seamagent.ScopedRunner) *ke
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(c))
+		f, err := app.Plugin(mk(), contract.NewConfig(c))
 		if err != nil {
 			t.Fatalf("挂载 %s: %v", id, err)
 		}
@@ -64,10 +65,10 @@ func newApp(t *testing.T, cfg map[string]any, runner seamagent.ScopedRunner) *ke
 	mount("seam-session", nil)
 	mount("session-memory", nil)
 	mount("seam-subagent", nil)
-	if _, err := app.Plugin(kernel.Func("test-agent-runner", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("agent.runner", runner, kernel.WithVersion(1), kernel.WithKind("object"))
+	if _, err := app.Plugin(contract.Func("test-agent-runner", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("agent.runner", runner, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
-	}).WithProvide("agent.runner"), kernel.NewConfig(nil)); err != nil {
+	}).WithProvide("agent.runner"), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
 	mount("subagent-local", cfg)

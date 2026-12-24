@@ -8,6 +8,7 @@ package workspacelocal
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"os"
 	"path"
 	"path/filepath"
@@ -16,7 +17,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
 )
 
@@ -340,15 +340,15 @@ func cloneInfo(info workspace.Info) workspace.Info {
 }
 
 // Plugin 返回 workspace-local 插件:inject workspace seam,安装本地实现。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*workspace.Chain](ctx, workspace.ServiceName)
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*workspace.Chain](ctx, workspace.ServiceName)
 		if err != nil {
 			return nil, err
 		}
 		var opts Options
 		if err := cfg.Decode(&opts); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "workspace-local: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "workspace-local: 解析配置失败: %v", err)
 		}
 		impl, err := New(opts, func(c context.Context, name string, payload any) {
 			ctx.EmitContext(c, name, payload)

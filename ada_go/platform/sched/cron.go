@@ -2,11 +2,10 @@ package sched
 
 import (
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/issueye/ada_go_v2/platform/kernel"
 )
 
 // Cron 是解析后的 5 段 cron 表达式(分 时 日 月 周)。
@@ -42,7 +41,7 @@ var dowNames = map[string]int{
 func ParseCron(spec string) (*Cron, error) {
 	fields := strings.Fields(spec)
 	if len(fields) != 5 {
-		return nil, kernel.Fail(kernel.CodeInvalid,
+		return nil, contract.Fail(contract.CodeInvalid,
 			"sched: cron 表达式需要 5 段(分 时 日 月 周),得到 %d 段: %q", len(fields), spec)
 	}
 	minutes, _, err := parseCronField(fields[0], 0, 59, nil)
@@ -82,7 +81,7 @@ func parseCronField(field string, min, max int, names map[string]int) (map[int]b
 	for _, raw := range strings.Split(field, ",") {
 		part := strings.TrimSpace(raw)
 		if part == "" {
-			return nil, false, kernel.Fail(kernel.CodeInvalid, "sched: cron 段里有空项: %q", field)
+			return nil, false, contract.Fail(contract.CodeInvalid, "sched: cron 段里有空项: %q", field)
 		}
 		base := part
 		step := 1
@@ -90,7 +89,7 @@ func parseCronField(field string, min, max int, names map[string]int) (map[int]b
 			base = part[:i]
 			n, err := strconv.Atoi(part[i+1:])
 			if err != nil || n <= 0 {
-				return nil, false, kernel.Fail(kernel.CodeInvalid,
+				return nil, false, contract.Fail(contract.CodeInvalid,
 					"sched: cron 步长非法: %q", part)
 			}
 			step = n
@@ -108,7 +107,7 @@ func parseCronField(field string, min, max int, names map[string]int) (map[int]b
 				return nil, false, err
 			}
 			if lo < min || hi > max || lo > hi {
-				return nil, false, kernel.Fail(kernel.CodeInvalid,
+				return nil, false, contract.Fail(contract.CodeInvalid,
 					"sched: cron 范围越界: %q(%d..%d,允许 %d..%d)", base, lo, hi, min, max)
 			}
 			for v := lo; v <= hi; v += step {
@@ -120,7 +119,7 @@ func parseCronField(field string, min, max int, names map[string]int) (map[int]b
 				return nil, false, err
 			}
 			if v < min || v > max {
-				return nil, false, kernel.Fail(kernel.CodeInvalid,
+				return nil, false, contract.Fail(contract.CodeInvalid,
 					"sched: cron 取值越界: %q(%d,允许 %d..%d)", base, v, min, max)
 			}
 			if step > 1 {
@@ -157,7 +156,7 @@ func parseCronValue(s string, names map[string]int) (int, error) {
 	}
 	v, err := strconv.Atoi(s)
 	if err != nil {
-		return 0, kernel.Fail(kernel.CodeInvalid, "sched: cron 值不是数字: %q", s)
+		return 0, contract.Fail(contract.CodeInvalid, "sched: cron 值不是数字: %q", s)
 	}
 	return v, nil
 }

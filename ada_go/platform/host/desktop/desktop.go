@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
 // Renderer 由桌面宿主实现:把 View 画到窗口。
@@ -78,12 +79,12 @@ func (h *Host) OpenPage(name string) error {
 // Subscribe 在根上下文上监听事件,事件到达时 Refresh 并重绘。
 //
 // 注意:重绘发生在事件派发回调里,渲染器应快速返回;返回的 Dispose 取消订阅。
-func (h *Host) Subscribe(events []string) (kernel.Dispose, error) {
+func (h *Host) Subscribe(events []string) (contract.Dispose, error) {
 	if len(events) == 0 {
 		return nil, errors.New("desktop: events 不能为空")
 	}
 	var mu sync.Mutex
-	var disposers []kernel.Dispose
+	var disposers []contract.Dispose
 	for _, name := range events {
 		if name == "" {
 			for _, d := range disposers {
@@ -92,7 +93,7 @@ func (h *Host) Subscribe(events []string) (kernel.Dispose, error) {
 			return nil, errors.New("desktop: 事件名不能为空")
 		}
 		eventName := name
-		d := h.app.Root().On(eventName, func(_ context.Context, _ *kernel.Context, _ []any) (any, error) {
+		d := h.app.Root().On(eventName, func(_ context.Context, _ contract.Context, _ []any) (any, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			_, _ = h.Refresh()

@@ -3,17 +3,18 @@ package assemble_test
 import (
 	"context"
 	"errors"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/assemble"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 )
 
-func newApp(t *testing.T) *kernel.App {
+func newApp(t *testing.T) *kernaltest.App {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	return app
 }
@@ -21,9 +22,9 @@ func newApp(t *testing.T) *kernel.App {
 // 1. 按计划顺序挂载,并真的提供服务让消费者就绪。
 func TestUpMountsInPlanOrder(t *testing.T) {
 	var order []string
-	lookup := func(m *plugin.Manifest) (kernel.Plugin, error) {
+	lookup := func(m *plugin.Manifest) (contract.Plugin, error) {
 		id := m.ID
-		return kernel.Func(id, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+		return contract.Func(id, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 			order = append(order, id)
 			for _, name := range m.Provide {
 				if _, err := ctx.Provide(name, id); err != nil {
@@ -58,16 +59,16 @@ func TestUpMountsInPlanOrder(t *testing.T) {
 // 2. 任一插件失败 → 已挂载的插件逆序卸载,不留半装状态。
 func TestUpRollsBackOnFailure(t *testing.T) {
 	disposed := false
-	ok := kernel.Func("a", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	ok := contract.Func("a", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		if _, err := ctx.Provide("x", "a"); err != nil {
 			return nil, err
 		}
 		return func(context.Context) error { disposed = true; return nil }, nil
 	})
-	bad := kernel.Func("b", func(*kernel.Context, kernel.Config) (kernel.Dispose, error) {
-		return nil, kernel.Fail(kernel.CodeInvalid, "故意失败")
+	bad := contract.Func("b", func(contract.Context, contract.Config) (contract.Dispose, error) {
+		return nil, contract.Fail(contract.CodeInvalid, "故意失败")
 	})
-	lookup := func(m *plugin.Manifest) (kernel.Plugin, error) {
+	lookup := func(m *plugin.Manifest) (contract.Plugin, error) {
 		if m.ID == "a" {
 			return ok, nil
 		}

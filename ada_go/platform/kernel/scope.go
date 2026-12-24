@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
 // scope 是「托管副作用」的栈：所有注册都入栈，关闭时逆序执行。
@@ -20,7 +22,7 @@ type scope struct {
 type entry struct {
 	label   string
 	timeout time.Duration
-	d       Dispose
+	d       contract.Dispose
 	scope   *scope
 
 	mu   sync.Mutex
@@ -31,7 +33,7 @@ type entry struct {
 func newScope() *scope { return &scope{} }
 
 // add 登记一个副作用，返回它的条目（调用方据此主动摘除）与错误。
-func (s *scope) add(label string, d Dispose, timeout time.Duration) (*entry, error) {
+func (s *scope) add(label string, d contract.Dispose, timeout time.Duration) (*entry, error) {
 	if d == nil {
 		return nil, nil
 	}
@@ -42,7 +44,7 @@ func (s *scope) add(label string, d Dispose, timeout time.Duration) (*entry, err
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return nil, Fail(CodeEffectDisposed, "作用域已关闭，无法注册副作用 %q", label)
+		return nil, contract.Fail(contract.CodeEffectDisposed, "作用域已关闭，无法注册副作用 %q", label)
 	}
 	s.entries = append(s.entries, e)
 	s.mu.Unlock()
@@ -111,11 +113,11 @@ func (s *scope) close(ctx context.Context) error {
 // 一律改写成 EINVALID 会把「disposer panic(EPANIC)」「超时(ETIMEOUT)」
 // 抹平成同一种错误,调用方再也无法按码分流。
 func wrapDisposeError(label string, err error) error {
-	var ke *Error
+	var ke *contract.Error
 	if errors.As(err, &ke) {
-		return Wrap(ke.Code, err, "副作用 %q 回收失败", label)
+		return contract.Wrap(ke.Code, err, "副作用 %q 回收失败", label)
 	}
-	return Wrap(CodeInvalid, err, "副作用 %q 回收失败", label)
+	return contract.Wrap(contract.CodeInvalid, err, "副作用 %q 回收失败", label)
 }
 
 // remove 从栈中摘除一个条目。
@@ -134,10 +136,10 @@ func (s *scope) remove(e *entry) {
 }
 
 // safeDispose 把 panic 转成错误，保证一个坏副作用不会中断整轮回收。
-func safeDispose(ctx context.Context, d Dispose) (err error) {
+func safeDispose(ctx context.Context, d contract.Dispose) (err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			err = Fail(CodePanic, "副作用 panic: %v", rec)
+			err = contract.Fail(contract.CodePanic, "副作用 panic: %v", rec)
 		}
 	}()
 	return d(ctx)

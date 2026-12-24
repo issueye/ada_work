@@ -7,9 +7,9 @@ package fssandbox
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"strings"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
@@ -134,13 +134,13 @@ func (s *sandbox) Edit(ctx context.Context, req seamfs.EditRequest) (seamfs.Edit
 }
 
 // Plugin 返回 fs-sandbox 插件:inject fs 与 sandbox,注册沙箱装饰器。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}
-		registry, err := kernel.Service[*seamsandbox.Registry](ctx, "sandbox")
+		registry, err := contract.Service[*seamsandbox.Registry](ctx, "sandbox")
 		if err != nil {
 			return nil, err
 		}

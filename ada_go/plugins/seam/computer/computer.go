@@ -11,11 +11,11 @@ package computer
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"image"
 	"sort"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -142,7 +142,7 @@ type decoration struct {
 func NewChain() *Chain { return &Chain{} }
 
 // Install 安装底座实现。
-func (c *Chain) Install(base Screen) (kernel.Dispose, error) {
+func (c *Chain) Install(base Screen) (contract.Dispose, error) {
 	if base == nil {
 		return nil, Invalid("computer: 底座实现不能为 nil")
 	}
@@ -167,7 +167,7 @@ func (c *Chain) Install(base Screen) (kernel.Dispose, error) {
 }
 
 // Decorate 注册装饰器;priority 高者在外层,同级后注册者在外层。
-func (c *Chain) Decorate(fn func(Screen) Screen, priority int) (kernel.Dispose, error) {
+func (c *Chain) Decorate(fn func(Screen) Screen, priority int) (contract.Dispose, error) {
 	if fn == nil {
 		return nil, Invalid("computer: 装饰器不能为 nil")
 	}
@@ -265,9 +265,9 @@ func CallFrom(ctx context.Context) (callID, toolName string, ok bool) {
 const pluginID = "seam-computer"
 
 // Plugin 返回 seam/computer 插件:只提供 computer 服务(Chain),不提供实现。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("computer", NewChain(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("computer", NewChain(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("computer")
 }

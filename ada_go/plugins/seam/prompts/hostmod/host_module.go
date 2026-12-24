@@ -19,9 +19,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	"github.com/issueye/ada_jsrt/pluginhost"
 )
@@ -100,7 +100,7 @@ type instance struct {
 
 	mu       sync.Mutex
 	sections map[string]prompts.Section
-	disposes []kernel.Dispose
+	disposes []contract.Dispose
 }
 
 func (in *instance) Call(_ context.Context, info pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {

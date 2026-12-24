@@ -8,13 +8,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -22,7 +23,7 @@ import (
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-func mountToolHelperForTest(t *testing.T, app *kernel.App) {
+func mountToolHelperForTest(t *testing.T, app *kernaltest.App) {
 	t.Helper()
 	manifest, err := plugin.Load("../../plugins/tool/tool-helper")
 	if err != nil {
@@ -33,7 +34,7 @@ func mountToolHelperForTest(t *testing.T, app *kernel.App) {
 	if err != nil {
 		t.Fatalf("构造 tool-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 tool-helper 失败: %v", err)
 	}
@@ -53,7 +54,7 @@ func TestSubagentProgressThroughToolExec(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var progress []seamtools.Progress
-	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil
 		}
@@ -184,7 +185,7 @@ func TestSubagentProgressThroughConcurrentToolExec(t *testing.T) {
 		t.Fatal(err)
 	}
 	progressCh := make(chan seamtools.Progress, 64)
-	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil
 		}

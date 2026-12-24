@@ -10,12 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
@@ -53,30 +53,30 @@ type config struct {
 type backend struct {
 	runner   seamagent.ScopedRunner
 	sessions *session.Registry
-	bus      *kernel.Context
+	bus      contract.Context
 	sem      chan struct{}
 	conf     config
 }
 
 // Plugin 返回 subagent-local:inject subagent/session/agent.runner,
 // 并在 subagent 注册表里注册自己。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PluginName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*subagent.Registry](ctx, "subagent")
+func Plugin() contract.Plugin {
+	return contract.Func(PluginName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*subagent.Registry](ctx, "subagent")
 		if err != nil {
 			return nil, err
 		}
-		sessions, err := kernel.Service[*session.Registry](ctx, "session")
+		sessions, err := contract.Service[*session.Registry](ctx, "session")
 		if err != nil {
 			return nil, err
 		}
-		runner, err := kernel.Service[seamagent.ScopedRunner](ctx, "agent.runner")
+		runner, err := contract.Service[seamagent.ScopedRunner](ctx, "agent.runner")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "subagent-local: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "subagent-local: 解析配置失败: %v", err)
 		}
 		normalize(&conf)
 		b := &backend{
@@ -277,9 +277,9 @@ func (b *backend) watch(ctx context.Context, child session.Session, req subagent
 		}
 	}()
 
-	var deltaDispose kernel.Dispose
+	var deltaDispose contract.Dispose
 	if b.bus != nil {
-		deltaDispose = b.bus.On(seamagent.EventDelta, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+		deltaDispose = b.bus.On(seamagent.EventDelta, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) == 0 {
 				return nil, nil
 			}

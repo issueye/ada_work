@@ -5,11 +5,8 @@
 // 内核改一个字段签名就波及全仓。契约包把「插件能依赖什么」收成
 // 一份可评审、可快照、可版本化的清单(见 docs/kernel-contract.md)。
 //
-// 过渡形态(第一批):涉及上下文类型的接口带类型参数 C——
-// 当前内核以具体类型实例化(Events[*kernel.Context]),
-// 第二批签名切换后实例化为本包的 Context 接口
-// (Events[contract.Context]),插件侧只换字面量参数类型。
-// 这样第一批零签名切换、零插件改动,接口形状先冻结下来评审。
+// 第二批签名切换后,上下文类型固定为本包 Context 接口,
+// 第一批的类型参数 C/F 已去除:插件侧字面量直接写 contract.Context。
 //
 // 本包零业务词汇、零第三方依赖;只依赖标准库与同级的 schema 子包。
 package contract
@@ -25,9 +22,8 @@ import (
 // 并保留旧版适配;新增能力走可选接口,不往已冻结接口加方法。
 const APIVersion = 1
 
-// Plugin 是内核认得的唯一插件形态。C 是装配时拿到的上下文类型:
-// 过渡期为 *kernel.Context,冻结后为本包 Context 接口。
-type Plugin[C any] interface {
+// Plugin 是内核认得的唯一插件形态。
+type Plugin interface {
 	// Name 是稳定标识,用于诊断与服务归属。
 	Name() string
 	// Inject 声明依赖。
@@ -37,7 +33,7 @@ type Plugin[C any] interface {
 	// Config 返回配置 schema;nil 表示不接受配置。
 	Config() *schema.Schema
 	// Apply 装配插件:注册服务、事件、副作用,返回清理函数(可为 nil)。
-	Apply(ctx C, cfg Config) (Dispose, error)
+	Apply(ctx Context, cfg Config) (Dispose, error)
 }
 
 // ServiceLookup 是取服务的一面。可见性门禁在 Service 里:
@@ -50,7 +46,7 @@ type ServiceLookup interface {
 
 // Service 是类型化取服务的辅助函数;类型不符明确报错而不是返回零值。
 // 泛型方法进不了接口,所以它以包级函数形态留在契约里,
-// 参数只要 ServiceLookup——第二批后插件传 contract.Context 即可。
+// 参数只要 ServiceLookup。
 func Service[T any](c ServiceLookup, name string) (T, error) {
 	var zero T
 	v, err := c.Service(name)
@@ -72,26 +68,26 @@ type Provider interface {
 
 // Handler 是普通监听器。ctx 是本次派发的取消上下文:
 // 父上下文取消或本监听器超时时被取消,监听器应尽快收尾。
-type Handler[C any] func(ctx context.Context, c C, args []any) (any, error)
+type Handler func(ctx context.Context, c Context, args []any) (any, error)
 
 // Next 是 waterfall 链里的「继续」;不调用即短路(用于否决/改写)。
 type Next func(any) (any, error)
 
 // WaterfallHandler 是中间件式监听器:可改写输入,也可不调 Next 直接否决。
-type WaterfallHandler[C any] func(ctx context.Context, c C, input any, next Next) (any, error)
+type WaterfallHandler func(ctx context.Context, c Context, input any, next Next) (any, error)
 
 // Events 是广播事件的一面。事件只广播、不做门禁(AGENTS 红线 3):
 // 单个监听器失败只记录,不影响其余监听器。
-type Events[C any] interface {
-	On(name string, fn Handler[C], opts ...OnOption) Dispose
+type Events interface {
+	On(name string, fn Handler, opts ...OnOption) Dispose
 	Emit(name string, args ...any)
 	EmitContext(ctx context.Context, name string, args ...any)
 }
 
 // Waterfall 是中间件链的一面:监听器按优先级改写输入,
 // 不调 Next 即短路;超时后 Next 被拒绝(fail-closed,ADR 0003)。
-type Waterfall[C any] interface {
-	OnWaterfall(name string, fn WaterfallHandler[C], opts ...OnOption) Dispose
+type Waterfall interface {
+	OnWaterfall(name string, fn WaterfallHandler, opts ...OnOption) Dispose
 	Waterfall(ctx context.Context, name string, input any, args ...any) (any, error)
 }
 
@@ -118,15 +114,16 @@ type Fiber interface {
 }
 
 // Host 是宿主能力的一面:日志、身份、子插件挂载。
-// F 是挂载返回的实例类型:过渡期为 *kernel.Fiber,冻结后为 Fiber 接口。
-type Host[C, F any] interface {
+type Host interface {
 	Log() *slog.Logger
 	// Principal 返回当前插件名(无插件上下文时为空)。
 	Principal() string
 	// Context 返回携带调用者身份的 context,供跨插件服务调用使用。
 	Context() context.Context
+	// Fiber 返回当前上下文所属的插件实例;根上下文返回 nil。
+	Fiber() Fiber
 	// Plugin 在当前作用域下挂载一个子插件;父卸载自动级联。
-	Plugin(p Plugin[C], cfg Config) (F, error)
+	Plugin(p Plugin, cfg Config) (Fiber, error)
 }
 
 // Context 是冻结后的插件上下文:六个小接口的组合。
@@ -135,8 +132,8 @@ type Host[C, F any] interface {
 type Context interface {
 	ServiceLookup
 	Provider
-	Events[Context]
-	Waterfall[Context]
+	Events
+	Waterfall
 	Effector
-	Host[Context, Fiber]
+	Host
 }

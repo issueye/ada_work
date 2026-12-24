@@ -7,9 +7,6 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
-// ServiceSpec 的定义已迁入 contract 契约包;别名保证现有调用方零改动。
-type ServiceSpec = contract.ServiceSpec
-
 // label 是隔离槽的身份。同名字符串复用同一指针，
 // 因此「同一标签 = 同一槽」，不需要额外的字符串比较规则。
 type label struct{ name string }
@@ -30,7 +27,7 @@ type svcKey struct {
 // 任何「提供者换了实现」都能被消费者通过 epoch 察觉。
 type svcImpl struct {
 	uid        uint64
-	spec       ServiceSpec
+	spec       contract.ServiceSpec
 	value      any
 	provider   *Fiber
 	dependents map[string]*Fiber
@@ -49,12 +46,12 @@ func newServiceTable() *serviceTable {
 
 // provide 注册实现。同一槽重复注册是错误：服务值是接口契约，
 // 两个插件同时写同一个名字会造成「谁生效取决装配顺序」的随机行为。
-func (t *serviceTable) provide(f *Fiber, lab *label, spec ServiceSpec, v any) (*svcImpl, error) {
+func (t *serviceTable) provide(f *Fiber, lab *label, spec contract.ServiceSpec, v any) (*svcImpl, error) {
 	key := svcKey{name: spec.Name, lab: lab}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if cur, ok := t.impl[key]; ok {
-		return nil, Fail(CodeServiceRegistered, "服务 %q 已由插件 %s 提供", spec.Name, cur.provider.id)
+		return nil, contract.Fail(contract.CodeServiceRegistered, "服务 %q 已由插件 %s 提供", spec.Name, cur.provider.id)
 	}
 	if spec.Version <= 0 {
 		spec.Version = 1
@@ -86,7 +83,7 @@ func (t *serviceTable) release(im *svcImpl) int {
 // set 只允许提供者自己更新值（单写者）。
 func (t *serviceTable) set(im *svcImpl, f *Fiber, v any) error {
 	if im.provider != f {
-		return Fail(CodeNotProvider, "服务 %q 只能由提供者更新", im.spec.Name)
+		return contract.Fail(contract.CodeNotProvider, "服务 %q 只能由提供者更新", im.spec.Name)
 	}
 	t.mu.Lock()
 	im.value = v

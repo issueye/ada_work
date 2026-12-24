@@ -3,6 +3,7 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,19 +11,19 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-func mountBuiltin(t *testing.T, app *kernel.App, id string, cfg map[string]any) {
+func mountBuiltin(t *testing.T, app *kernaltest.App, id string, cfg map[string]any) {
 	t.Helper()
 	mk := builtins.Plugins()[id]
 	if mk == nil {
 		t.Fatalf("内置插件缺失: %s", id)
 	}
-	f, err := mountPlugin(t, app, mk(), kernel.NewConfig(cfg))
+	f, err := mountPlugin(t, app, mk(), contract.NewConfig(cfg))
 	if err != nil {
 		t.Fatalf("挂载 %s 失败: %v", id, err)
 	}
@@ -34,7 +35,7 @@ func mountBuiltin(t *testing.T, app *kernel.App, id string, cfg map[string]any) 
 // TestJSToolText 用唯一的 TS 文件工具(text-helper)+ fs-local 覆盖读写/编辑/搜索/列目录。
 func TestJSToolText(t *testing.T) {
 	dir := t.TempDir()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	mountBuiltin(t, app, "seam-tools", nil)

@@ -5,18 +5,18 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
 )
 
 // mountVolatileInjectors 挂上易变注入替身(固定记忆段)。
 // 记忆本身已改由宿主统一服务提供,这里只验证「易变块排在历史之后」。
-func mountVolatileInjectors(t *testing.T) *kernel.App {
+func mountVolatileInjectors(t *testing.T) *kernaltest.App {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountStubMemory(t, app)
 	return app

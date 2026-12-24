@@ -6,21 +6,22 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
 )
 
-func mountContextInject(t *testing.T, cfg map[string]any, withFS bool, dir string) *kernel.App {
+func mountContextInject(t *testing.T, cfg map[string]any, withFS bool, dir string) *kernaltest.App {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	if withFS {
 		mountBuiltin(t, app, "seam-fs", nil)
@@ -35,7 +36,7 @@ func mountContextInject(t *testing.T, cfg map[string]any, withFS bool, dir strin
 	if err != nil {
 		t.Fatalf("构造 context-inject 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(cfg))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(cfg))
 	if err != nil {
 		t.Fatalf("挂载 context-inject 失败: %v", err)
 	}
@@ -45,7 +46,7 @@ func mountContextInject(t *testing.T, cfg map[string]any, withFS bool, dir strin
 	return app
 }
 
-func runRequestWaterfall(t *testing.T, app *kernel.App, req *seamllm.Request) *seamllm.Request {
+func runRequestWaterfall(t *testing.T, app *kernaltest.App, req *seamllm.Request) *seamllm.Request {
 	t.Helper()
 	v, err := app.Root().Waterfall(context.Background(), seamllm.EventRequest, req)
 	if err != nil {

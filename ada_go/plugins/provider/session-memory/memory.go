@@ -9,11 +9,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
@@ -161,7 +161,7 @@ func (s *memorySession) Events(from uint64, limit int) ([]session.Event, error) 
 //
 // 通道是带缓冲的,订阅者不读就丢:会话的权威来源是日志,不是通道;
 // 为了一个慢订阅者阻塞写方会违反 append-only 的可用性。
-func (s *memorySession) Subscribe(from uint64) (<-chan session.Event, kernel.Dispose) {
+func (s *memorySession) Subscribe(from uint64) (<-chan session.Event, contract.Dispose) {
 	ch := make(chan session.Event, 256)
 	s.mu.Lock()
 	for _, ev := range s.events {
@@ -196,7 +196,7 @@ func (s *memorySession) Turn() session.TurnInfo {
 }
 
 // Fork 复制 at 为止的历史为新会话(新会话 seq 从 1 重新编号)。
-func (s *memorySession) Fork(at uint64) (session.Session, kernel.Dispose, error) {
+func (s *memorySession) Fork(at uint64) (session.Session, contract.Dispose, error) {
 	s.mu.Lock()
 	limit := at
 	if limit == 0 || limit > uint64(len(s.events)) {
@@ -325,9 +325,9 @@ func notify(subs map[chan session.Event]struct{}, ev session.Event) {
 }
 
 // Plugin 返回 session-memory 插件:inject session seam,把内存 provider 注册进去。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		registry, err := kernel.Service[*session.Registry](ctx, "session")
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		registry, err := contract.Service[*session.Registry](ctx, "session")
 		if err != nil {
 			return nil, err
 		}

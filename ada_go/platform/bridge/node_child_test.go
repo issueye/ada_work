@@ -2,18 +2,19 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
 
 // TestNodeChildProcess 验证 node:child_process 只有 execFile/execFileSync,
 // 且命令经 shell seam 执行(不经过 shell 解析)。
 func TestNodeChildProcess(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-shell", nil)
 	mountBuiltin(t, app, "shell-local", map[string]any{"workspace": t.TempDir()})
@@ -30,7 +31,7 @@ export function apply(ctx: Ctx) {
 	})
 	p, err := bridge.New(bridge.Options{
 		Name: "node-child", Artifact: art, HostAllow: []string{"shell"},
-		Inject: kernel.Inject{Names: []string{"shell"}},
+		Inject: contract.Inject{Names: []string{"shell"}},
 	})
 	if err != nil {
 		t.Fatal(err)

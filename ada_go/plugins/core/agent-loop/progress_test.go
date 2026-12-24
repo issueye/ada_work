@@ -2,11 +2,12 @@ package agentloop_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -84,11 +85,11 @@ func hasProgressReminder(req llm.Request) bool {
 // 未见写文件时，只在第 9 次模型请求末尾附临时系统提醒；写入后清零并不写入会话历史。
 func TestProgressReminderBreaksReadOnlyLoops(t *testing.T) {
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(ctx) })
-	mount := func(p kernel.Plugin) {
+	mount := func(p contract.Plugin) {
 		t.Helper()
-		f, err := app.Plugin(p, kernel.NewConfig(nil))
+		f, err := app.Plugin(p, contract.NewConfig(nil))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
@@ -111,7 +112,7 @@ func TestProgressReminderBreaksReadOnlyLoops(t *testing.T) {
 	if _, err := rawLLM.(*llm.Registry).Register(provider); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,9 +3,9 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -90,7 +90,7 @@ func NewProjectionRegistry() *ProjectionRegistry {
 }
 
 // Register 注册投影;同名重复注册返回 EINVALID。
-func (r *ProjectionRegistry) Register(p Projection) (kernel.Dispose, error) {
+func (r *ProjectionRegistry) Register(p Projection) (contract.Dispose, error) {
 	if p == nil {
 		return nil, seamerr.New(seamerr.ErrInvalid, "session", "projection 不能为 nil", false)
 	}

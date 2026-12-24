@@ -152,3 +152,52 @@ func TestAdaJsrtNoBusinessWords(t *testing.T) {
 		}
 	}
 }
+
+// TestPluginsNoKernelBodyImport:plugins/**(含测试)禁 import 内核本体
+// platform/kernel,只许 contract 与 schema 子包。内核接口冻结第二批
+// 签名切换后插件只对 contract 编程;测试装配走 kernaltest harness
+// (组合根代行)。零容忍:出现一处即违规,无基线豁免。
+// 同步规则见 scripts/guard.ps1 §8.4。
+func TestPluginsNoKernelBodyImport(t *testing.T) {
+	root := repoRoot(t)
+	const kernelBody = `"github.com/issueye/ada_go_v2/platform/kernel"`
+	plugins := filepath.Join(root, "ada_go", "plugins")
+	err := filepath.WalkDir(plugins, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), kernelBody) {
+			rel, _ := filepath.Rel(root, path)
+			t.Errorf("%s import 了内核本体:插件只许 import kernel/contract 与 kernel/schema,测试装配走 kernel/kernaltest", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestKernaltestOnlyInTests:kernaltest 是测试装配 harness,转发内核
+// 本体类型;生产代码 import 它等于绕过上一条棘轮,一律禁止。
+func TestKernaltestOnlyInTests(t *testing.T) {
+	root := repoRoot(t)
+	const harness = `"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"`
+	adaGo := filepath.Join(root, "ada_go")
+	for _, file := range goFiles(t, adaGo) {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), harness) {
+			rel, _ := filepath.Rel(root, file)
+			t.Errorf("%s 生产代码 import 了 kernaltest:它只服务 _test.go", rel)
+		}
+	}
+}

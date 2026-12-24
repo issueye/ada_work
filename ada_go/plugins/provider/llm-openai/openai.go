@@ -10,13 +10,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	seamsecrets "github.com/issueye/ada_go_v2/plugins/seam/secrets"
@@ -630,15 +630,15 @@ type config struct {
 }
 
 // Plugin 返回 llm-openai 插件:inject llm seam,可选 secrets,注册 provider。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		registry, err := kernel.Service[*llm.Registry](ctx, "llm")
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		registry, err := contract.Service[*llm.Registry](ctx, "llm")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "llm-openai: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "llm-openai: 解析配置失败: %v", err)
 		}
 		key, err := resolveKey(ctx, conf)
 		if err != nil {
@@ -650,18 +650,18 @@ func Plugin() kernel.Plugin {
 			MaxTokens: conf.MaxTokens, ReasoningEffort: conf.ReasoningEffort,
 		})
 		if err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "llm-openai: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "llm-openai: %v", err)
 		}
 		return registry.Register(p)
 	}).WithInject("llm").WithOptional("secrets")
 }
 
 // resolveKey 优先用 secrets 服务,再退回环境变量;两者都没有时返回空 key(本地端点可无鉴权)。
-func resolveKey(ctx *kernel.Context, conf config) (string, error) {
+func resolveKey(ctx contract.Context, conf config) (string, error) {
 	name := conf.APIKeyName
 	if name != "" {
 		if err := seamsecrets.ValidateName(name); err != nil {
-			return "", kernel.Fail(kernel.CodeInvalid, "llm-openai: apiKeyName 非法: %v", err)
+			return "", contract.Fail(contract.CodeInvalid, "llm-openai: apiKeyName 非法: %v", err)
 		}
 		if v, ok := ctx.TryService("secrets"); ok {
 			if chain, ok := v.(*seamsecrets.Chain); ok {

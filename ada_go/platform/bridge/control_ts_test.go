@@ -2,10 +2,10 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 )
 
@@ -27,7 +27,7 @@ export function apply(ctx: Ctx): void {
   })
 }`,
 	})
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	p, err := bridge.New(bridge.Options{Name: "ts-control", Artifact: art})
 	if err != nil {

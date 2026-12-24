@@ -39,7 +39,14 @@ func newRootContext(a *App) *Context {
 func (c *Context) App() *App { return c.app }
 
 // Fiber 返回当前上下文所属的插件实例；根上下文返回 nil。
-func (c *Context) Fiber() *Fiber { return c.fiber }
+// 注意返回接口类型:根上下文必须显式返回 nil 接口,
+// 不能把 nil *Fiber 装箱(那样 != nil,调用方判空会失效)。
+func (c *Context) Fiber() contract.Fiber {
+	if c.fiber == nil {
+		return nil
+	}
+	return c.fiber
+}
 
 // Entry 返回来源信息。
 func (c *Context) Entry() EntryMeta { return c.v.entry }
@@ -106,12 +113,12 @@ func (c *Context) ServiceConfig(name string) ServiceConfig {
 func (c *Context) Service(name string) (any, error) {
 	if f := c.fiber; f != nil {
 		if !injectHas(f.plugin.Inject(), name) {
-			return nil, Fail(CodeNotInjected, "插件 %s 未声明依赖服务 %q", f.plugin.Name(), name)
+			return nil, contract.Fail(contract.CodeNotInjected, "插件 %s 未声明依赖服务 %q", f.plugin.Name(), name)
 		}
 	}
 	im := c.app.services.resolve(name, c.isolateFor(name))
 	if im == nil {
-		return nil, Fail(CodeServiceMissing, "服务 %q 尚未提供", name)
+		return nil, contract.Fail(contract.CodeServiceMissing, "服务 %q 尚未提供", name)
 	}
 	if c.fiber != nil {
 		c.fiber.Touch()
@@ -143,33 +150,19 @@ func (c *Context) Principal() string {
 //
 // 不缓存:身份只取决于 fiber;调用方每次拿一个新 context 更安全(不会被篡改)。
 func (c *Context) Context() context.Context {
-	return WithPrincipal(context.Background(), c.Principal())
+	return contract.WithPrincipal(context.Background(), c.Principal())
 }
-
-// Service 是类型化取服务的辅助函数;实现已迁入 contract
-// (参数只要 ServiceLookup),这里保留具体签名供现有调用方零改动。
-func Service[T any](c *Context, name string) (T, error) {
-	return contract.Service[T](c, name)
-}
-
-// ProvideOption 与构造器的定义已迁入 contract 契约包;别名零改动过渡。
-type ProvideOption = contract.ProvideOption
-
-var (
-	WithVersion = contract.WithVersion
-	WithKind    = contract.WithKind
-)
 
 // Provide 注册一个服务实现。只有插件可以 provide；
 // 注册本身是一个副作用，fiber 卸载时自动注销。
-func (c *Context) Provide(name string, v any, opts ...ProvideOption) (Dispose, error) {
+func (c *Context) Provide(name string, v any, opts ...contract.ProvideOption) (contract.Dispose, error) {
 	if c.fiber == nil {
-		return nil, Fail(CodeNotProvider, "只有插件可以提供服务 %q", name)
+		return nil, contract.Fail(contract.CodeNotProvider, "只有插件可以提供服务 %q", name)
 	}
 	if v == nil {
-		return nil, Fail(CodeInvalid, "服务 %q 的值不能为 nil", name)
+		return nil, contract.Fail(contract.CodeInvalid, "服务 %q 的值不能为 nil", name)
 	}
-	spec := ServiceSpec{Name: name, Version: 1, Kind: "value"}
+	spec := contract.ServiceSpec{Name: name, Version: 1, Kind: "value"}
 	for _, o := range opts {
 		o(&spec)
 	}
@@ -194,23 +187,11 @@ func (c *Context) Provide(name string, v any, opts ...ProvideOption) (Dispose, e
 	return e.Dispose, nil
 }
 
-// Set 更新服务值，只允许提供者自己调用（单写者）。
-func (c *Context) Set(name string, v any) error {
-	if c.fiber == nil {
-		return Fail(CodeNotProvider, "只有插件可以更新服务 %q", name)
-	}
-	im := c.app.services.resolve(name, c.isolateFor(name))
-	if im == nil {
-		return Fail(CodeServiceMissing, "服务 %q 尚未提供", name)
-	}
-	return c.app.services.set(im, c.fiber, v)
-}
-
 // Effect 登记一个托管副作用：立即执行注册逻辑，返回的撤销函数入栈，
 // fiber 卸载时按后进先出回收。
-func (c *Context) Effect(label string, fn func() (Dispose, error)) (Dispose, error) {
+func (c *Context) Effect(label string, fn func() (contract.Dispose, error)) (contract.Dispose, error) {
 	if c.fiber == nil {
-		return nil, Fail(CodeInvalid, "只有插件可以注册副作用 %q", label)
+		return nil, contract.Fail(contract.CodeInvalid, "只有插件可以注册副作用 %q", label)
 	}
 	d, err := fn()
 	if err != nil {
@@ -227,7 +208,7 @@ func (c *Context) Effect(label string, fn func() (Dispose, error)) (Dispose, err
 }
 
 // On 注册普通监听器。
-func (c *Context) On(name string, fn Handler, opts ...OnOption) Dispose {
+func (c *Context) On(name string, fn contract.Handler, opts ...contract.OnOption) contract.Dispose {
 	l := &listener{h: fn, owner: c.ownerName()}
 	for _, o := range opts {
 		applyOnOption(l, o)
@@ -238,7 +219,7 @@ func (c *Context) On(name string, fn Handler, opts ...OnOption) Dispose {
 }
 
 // OnWaterfall 注册中间件式监听器。
-func (c *Context) OnWaterfall(name string, fn WaterfallHandler, opts ...OnOption) Dispose {
+func (c *Context) OnWaterfall(name string, fn contract.WaterfallHandler, opts ...contract.OnOption) contract.Dispose {
 	l := &listener{w: fn, owner: c.ownerName()}
 	for _, o := range opts {
 		applyOnOption(l, o)
@@ -250,7 +231,7 @@ func (c *Context) OnWaterfall(name string, fn WaterfallHandler, opts ...OnOption
 
 // hold 把「注销监听器」挂到当前 fiber 的作用域上；
 // 根上下文没有 fiber，调用方需自行持有返回的 disposer。
-func (c *Context) hold(d Dispose) {
+func (c *Context) hold(d contract.Dispose) {
 	if c.fiber == nil {
 		return
 	}
@@ -279,21 +260,6 @@ func (c *Context) EmitContext(ctx context.Context, name string, args ...any) {
 	c.app.events.emit(ctx, c, name, args)
 }
 
-// Parallel 并发执行全部监听器并聚合错误。
-func (c *Context) Parallel(ctx context.Context, name string, args ...any) error {
-	return c.app.events.parallel(ctx, c, name, args)
-}
-
-// Serial 串行执行，遇到第一个错误即停。
-func (c *Context) Serial(ctx context.Context, name string, args ...any) error {
-	return c.app.events.serial(ctx, c, name, args)
-}
-
-// Bail 串行执行，第一个返回非 nil 的监听器胜出。
-func (c *Context) Bail(ctx context.Context, name string, args ...any) (any, error) {
-	return c.app.events.bail(ctx, c, name, args)
-}
-
 // Waterfall 以中间件链方式执行：监听器可改写输入，也可不调 Next 直接短路。
 func (c *Context) Waterfall(ctx context.Context, name string, input any, args ...any) (any, error) {
 	return c.app.events.waterfall(ctx, c, name, input, args)
@@ -308,16 +274,20 @@ func (c *Context) Log() *slog.Logger {
 }
 
 // Config 返回当前插件的配置快照；根上下文返回空配置。
-func (c *Context) Config() Config {
+func (c *Context) Config() contract.Config {
 	if c.fiber == nil {
-		return NewConfig(nil)
+		return contract.NewConfig(nil)
 	}
 	return c.fiber.cfg
 }
 
 // Plugin 在当前作用域下挂载一个子插件。
-func (c *Context) Plugin(p Plugin, cfg Config) (*Fiber, error) {
-	return c.app.mount(c, p, cfg)
+func (c *Context) Plugin(p contract.Plugin, cfg contract.Config) (contract.Fiber, error) {
+	f, err := c.app.mount(c, p, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 // Dispose 回收当前 fiber（根上下文则停止整个应用）。

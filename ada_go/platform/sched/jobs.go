@@ -6,10 +6,9 @@ package sched
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 	"time"
-
-	"github.com/issueye/ada_go_v2/platform/kernel"
 )
 
 // JobPolicy 是停机/重启后对错过的触发的处理策略。
@@ -49,15 +48,15 @@ type JobStore interface {
 }
 
 // Job 注册一个定时任务;返回的 dispose 停止该任务。
-func (s *Scheduler) Job(spec JobSpec, store JobStore) (kernel.Dispose, error) {
+func (s *Scheduler) Job(spec JobSpec, store JobStore) (contract.Dispose, error) {
 	if spec.ID == "" {
-		return nil, kernel.Fail(kernel.CodeInvalid, "sched: Job 的 ID 不能为空")
+		return nil, contract.Fail(contract.CodeInvalid, "sched: Job 的 ID 不能为空")
 	}
 	if spec.Handler == nil {
-		return nil, kernel.Fail(kernel.CodeInvalid, "sched: Job %q 的 Handler 不能为空", spec.ID)
+		return nil, contract.Fail(contract.CodeInvalid, "sched: Job %q 的 Handler 不能为空", spec.ID)
 	}
 	if store == nil {
-		return nil, kernel.Fail(kernel.CodeInvalid, "sched: Job %q 需要 JobStore(补跑与租约依赖它)", spec.ID)
+		return nil, contract.Fail(contract.CodeInvalid, "sched: Job %q 需要 JobStore(补跑与租约依赖它)", spec.ID)
 	}
 	policy := spec.Policy
 	if policy == "" {
@@ -66,7 +65,7 @@ func (s *Scheduler) Job(spec JobSpec, store JobStore) (kernel.Dispose, error) {
 	switch policy {
 	case JobSkip, JobOnce, JobAll:
 	default:
-		return nil, kernel.Fail(kernel.CodeInvalid, "sched: Job %q 的 Policy 非法: %q", spec.ID, policy)
+		return nil, contract.Fail(contract.CodeInvalid, "sched: Job %q 的 Policy 非法: %q", spec.ID, policy)
 	}
 	parsed, err := ParseCron(spec.Cron)
 	if err != nil {

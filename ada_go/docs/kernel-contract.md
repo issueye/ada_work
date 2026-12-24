@@ -21,22 +21,25 @@
 
 | 面 | 内容 |
 |---|---|
-| `Plugin[C]` | Name/Inject/Provide/Config/Apply |
+| `Plugin` | Name/Inject/Provide/Config/Apply（+ `Func`/`FuncPlugin` 构造器） |
 | `ServiceLookup` | Service/TryService + 包级泛型 `Service[T]`（泛型方法进不了接口，故为包级函数，参数只要 ServiceLookup） |
 | `Provider` | Provide（单写者、卸载自动注销） |
-| `Events[C]` | On/Emit/EmitContext（广播不做门禁） |
-| `Waterfall[C]` | OnWaterfall/Waterfall（超时 fail-closed，ADR 0003） |
+| `Events` | On/Emit/EmitContext（广播不做门禁） |
+| `Waterfall` | OnWaterfall/Waterfall（超时 fail-closed，ADR 0003） |
 | `Effector` | Effect（逆序回收） |
-| `Host[C,F]` | Log/Principal/Context/Plugin（子插件挂载，父卸载级联） |
+| `Host` | Log/Principal/Context/Fiber/Plugin（子插件挂载，父卸载级联） |
 | `Fiber` | ID/State/Epoch（弱语义：不透明）/Ready/Reload/Dispose |
-| `Context` | 上述六面的组合（第二批签名切换的目标类型） |
+| `Context` | 上述六面的组合 |
 | 值类型 | Inject、ServiceSpec、ProvideOption、OnOption、Config、State、Code/Error/Fail/Wrap/IsCode、Dispose、WithPrincipal/Principal、MaxListenerTimeout |
 
-涉及上下文的接口带类型参数 `C`（挂载返回带 `F`）：第一批内核以具体类型实例化
-（`Events[*kernel.Context]`、`Host[*kernel.Context,*kernel.Fiber]`），kernel 包内
-保留类型别名，现有调用方零改动；第二批切换为 `contract.Context`/`contract.Fiber`
-实例化并迁移插件 import，随后删除别名。编译期断言在
-`platform/kernel/contract_assert.go`。
+第二批签名切换已完成：`Apply`/监听器参数为 `contract.Context`，
+`Plugin()`/`Fiber()` 返回 `contract.Fiber`，第一批的类型参数 `C`/`F` 与
+kernel 包内别名已全部删除；`Func`/`FuncPlugin` 构造器迁入 contract。
+插件（含测试）禁 import 内核本体（guard §8.4 零容忍），测试装配走
+`platform/kernel/kernaltest` harness（只许 `_test.go`）；内核本体 import
+只剩组合根（host、assemble 的 `*kernel.App`、cmd 演示、kernel 自身测试）。
+`Context.App()` 不进契约（组合根专用，保留在具体类型上）。
+编译期断言在 `platform/kernel/contract_assert.go`。
 
 ## 3. experimental 清单（不进 v1，可改可删）
 
@@ -48,13 +51,13 @@
 | `ServiceSpec.Kind` 取值集合 | stream/router 未落地，内核不解释 |
 | 诊断面：`App.Inspect/Snapshot/FiberInfo/ServiceInfo/EffectInfo/ListenerCount/EffectCount` | 宿主/测试消费，形状随诊断需求演进 |
 | Context 派生组：`Extend/Entry/EntryMeta/Isolate/Intercept/ServiceConfig` | 插件零使用；作用域机制保留，接口形状未验证 |
-| Context 零使用组：`Parallel/Serial/Bail/Set/App()/Config()/Dispose()` | 零插件使用（Waterfall 派发有真实使用，已进 v1）；逐项裁决见下 |
+| `Context.App()/Config()/Dispose()` | 零插件使用，不进契约（Waterfall 派发有真实使用，已进 v1） |
 
-零使用组裁决（第一批结论，第二批前复核）：Parallel/Serial/Bail 与 Emit 重叠、
-无消费者，建议第二批删除或降私有；Set 绕过 Provide 的 effect 登记、与单写者
-模型冲突面大，建议删除；Isolate/Intercept/Extend 是作用域机制的预留面，
-保留 experimental 待多实例需求出现再定形状；`Context.App()/Fiber()` 是
-具体类型泄漏口，第二批切换时 Fiber() 改返回 `contract.Fiber`、App() 不进契约。
+零使用组处置（第二批已执行）：Parallel/Serial/Bail/Set 已删除
+（全仓复核无插件使用；kernel 自身测试改用 EmitContext 断言超时语义）；
+Isolate/Intercept/Extend/Entry/ServiceConfig 保留 experimental，
+只在具体类型 `*kernel.Context` 上、不进契约；`Fiber()` 已改返回
+`contract.Fiber`，`App()` 不进契约。
 
 ## 4. 冻结前瘦身（第一批已执行）
 
@@ -66,6 +69,6 @@
 ## 5. 分批计划
 
 1. ✅ 瘦身 + contract 骨架 + 别名过渡（本批）
-2. 签名切换（Apply/Handler 改 `contract.Context`）+ 插件 import 迁移 + 删别名
-3. API 快照门禁（guard golden）+ plugins 禁 import kernel 本体棘轮
+2. ✅ 签名切换（Apply/Handler 改 `contract.Context`）+ 插件 import 迁移 + 删别名 + guard 棘轮（本批）
+3. API 快照门禁（guard golden）
 4. 一致性测试套件（`contract/conformance`）+ 错误码语义表

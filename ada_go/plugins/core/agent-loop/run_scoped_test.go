@@ -6,11 +6,12 @@ package agentloop_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
@@ -21,13 +22,13 @@ import (
 )
 
 // scopedTools 注册 allowed/denied/tool_exec 三个测试工具。
-func scopedTools() kernel.Plugin {
-	return kernel.Func("test-scoped-tools", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*tools.Registry](ctx, "tools")
+func scopedTools() contract.Plugin {
+	return contract.Func("test-scoped-tools", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*tools.Registry](ctx, "tools")
 		if err != nil {
 			return nil, err
 		}
-		var ds []kernel.Dispose
+		var ds []contract.Dispose
 		okDef := tools.ToolDef{Name: "allowed", Summary: "allowed",
 			Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {
 				return tools.Result{Status: tools.StatusOK, Content: []llm.Block{{Kind: llm.BlockText, Text: "ok"}},
@@ -75,7 +76,7 @@ func TestRunScoped(t *testing.T) {
 			Usage:   llm.Usage{InputTokens: 20, OutputTokens: 6},
 		}},
 	}
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -83,7 +84,7 @@ func TestRunScoped(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -101,7 +102,7 @@ func TestRunScoped(t *testing.T) {
 		"models": []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}, {ID: "fast", ContextWindow: 4096}},
 	})
 	mount("seam-tools", nil)
-	f, err := app.Plugin(scopedTools(), kernel.NewConfig(nil))
+	f, err := app.Plugin(scopedTools(), contract.NewConfig(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func TestRunScoped(t *testing.T) {
 
 	// 捕获最终系统提示,确认 PromptSuffix 真的追加了。
 	var seenPrompt string
-	app.Root().On(prompts.EventAssembled, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On(prompts.EventAssembled, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if asm, ok := args[0].(*prompts.Assembly); ok && asm != nil {
 			seenPrompt = asm.Text
 		}

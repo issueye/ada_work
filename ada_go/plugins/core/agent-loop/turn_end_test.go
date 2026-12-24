@@ -2,11 +2,12 @@ package agentloop_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
@@ -18,7 +19,7 @@ import (
 func mountTurn(t *testing.T, steps []replay.Step) (*agentloop.Agent, <-chan seamagent.TurnEndEvent, <-chan seamagent.UsageEvent) {
 	t.Helper()
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(ctx) })
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -26,7 +27,7 @@ func mountTurn(t *testing.T, steps []replay.Step) (*agentloop.Agent, <-chan seam
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -48,7 +49,7 @@ func mountTurn(t *testing.T, steps []replay.Step) (*agentloop.Agent, <-chan seam
 	mount("agent-loop", map[string]any{"model": "replay"})
 
 	events := make(chan seamagent.TurnEndEvent, 4)
-	app.Root().On(seamagent.EventTurnEnd, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On(seamagent.EventTurnEnd, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil
 		}
@@ -58,7 +59,7 @@ func mountTurn(t *testing.T, steps []replay.Step) (*agentloop.Agent, <-chan seam
 		return nil, nil
 	})
 	usageEvents := make(chan seamagent.UsageEvent, 8)
-	app.Root().On(seamagent.EventUsage, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On(seamagent.EventUsage, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil
 		}

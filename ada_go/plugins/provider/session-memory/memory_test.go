@@ -2,9 +2,10 @@ package memory_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/session/sessiontest"
@@ -29,31 +30,31 @@ func TestConformance(t *testing.T) {
 
 // 集成:seam 插件提供 session 服务,provider 注册进来,消费者从 Registry 打开会话。
 func TestSeamAndProviderThroughKernel(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
-	if _, err := app.Plugin(session.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(session.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam 失败: %v", err)
 	}
-	providerFiber, err := app.Plugin(memory.Plugin(), kernel.NewConfig(nil))
+	providerFiber, err := app.Plugin(memory.Plugin(), contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 provider 失败: %v", err)
 	}
-	if providerFiber.State() != kernel.Active {
+	if providerFiber.State() != contract.Active {
 		// provider 依赖 seam 服务:seam 已挂载,所以这里必须 active。
 		t.Fatalf("provider 应 active,实际 %s", providerFiber.State())
 	}
 
 	var opened session.Session
-	consumer := kernel.Func("session-consumer", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		registry, err := kernel.Service[*session.Registry](ctx, "session")
+	consumer := contract.Func("session-consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		registry, err := contract.Service[*session.Registry](ctx, "session")
 		if err != nil {
 			return nil, err
 		}
 		opened, err = registry.Open(context.Background(), "", session.Meta{Title: "demo"})
 		return nil, err
 	}).WithInject("session")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
 	if opened == nil {
@@ -71,7 +72,7 @@ func TestSeamAndProviderThroughKernel(t *testing.T) {
 	if err := providerFiber.Dispose(context.Background()); err != nil {
 		t.Fatalf("卸载 provider 失败: %v", err)
 	}
-	registry, err := kernel.Service[*session.Registry](app.Root(), "session")
+	registry, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatalf("取 seam 服务失败: %v", err)
 	}
@@ -82,13 +83,13 @@ func TestSeamAndProviderThroughKernel(t *testing.T) {
 
 // 没有 provider 时,Registry 必须返回 EUNIMPLEMENTED 而不是让消费者 pending。
 func TestRegistryWithoutProvider(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(session.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(session.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam 失败: %v", err)
 	}
 
-	registry, err := kernel.Service[*session.Registry](app.Root(), "session")
+	registry, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatalf("取 seam 服务失败: %v", err)
 	}

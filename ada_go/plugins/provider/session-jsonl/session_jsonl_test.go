@@ -3,12 +3,13 @@ package jsonl
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/session/sessiontest"
@@ -278,19 +279,19 @@ func TestProjectionWithJSONL(t *testing.T) {
 // 插件经内核装配:seam 提供 Registry,provider 注册进来。
 func TestPluginThroughKernel(t *testing.T) {
 	dir := t.TempDir()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(session.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(session.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam: %v", err)
 	}
-	fiber, err := app.Plugin(Plugin(), kernel.NewConfig(map[string]any{"dir": dir, "sync": false}))
+	fiber, err := app.Plugin(Plugin(), contract.NewConfig(map[string]any{"dir": dir, "sync": false}))
 	if err != nil {
 		t.Fatalf("挂载 provider: %v", err)
 	}
-	if fiber.State() != kernel.Active {
+	if fiber.State() != contract.Active {
 		t.Fatalf("provider 应 active,实际 %s", fiber.State())
 	}
-	registry, err := kernel.Service[*session.Registry](app.Root(), "session")
+	registry, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatalf("取 session 服务: %v", err)
 	}

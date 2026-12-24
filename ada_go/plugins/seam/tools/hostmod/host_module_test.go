@@ -6,10 +6,11 @@ package hostmod
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -18,17 +19,17 @@ import (
 // 通过外层工具卡片展示,上报进度时必须沿用外层调用 id,否则会被控制层丢弃。
 func TestHostToolsInvokeKeepsOuterCallID(t *testing.T) {
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(ctx) })
 
-	fiber, err := app.Plugin(tools.Plugin(), kernel.NewConfig(nil))
+	fiber, err := app.Plugin(tools.Plugin(), contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 seam-tools 失败: %v", err)
 	}
 	if err := fiber.Ready(ctx); err != nil {
 		t.Fatalf("seam-tools 未就绪: %v", err)
 	}
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +54,7 @@ func TestHostToolsInvokeKeepsOuterCallID(t *testing.T) {
 	}
 
 	var progress []tools.Progress
-	app.Root().On(tools.EventProgress, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On(tools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
 			if p, ok := args[0].(tools.Progress); ok {
 				progress = append(progress, p)
@@ -95,17 +96,17 @@ func TestHostToolsInvokeKeepsOuterCallID(t *testing.T) {
 
 func TestHostToolsInvokeStripsImages(t *testing.T) {
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(ctx) })
 
-	fiber, err := app.Plugin(tools.Plugin(), kernel.NewConfig(nil))
+	fiber, err := app.Plugin(tools.Plugin(), contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 seam-tools 失败: %v", err)
 	}
 	if err := fiber.Ready(ctx); err != nil {
 		t.Fatalf("seam-tools 未就绪: %v", err)
 	}
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

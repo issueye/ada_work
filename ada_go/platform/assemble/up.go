@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/platform/sched"
 )
@@ -23,7 +24,7 @@ const readyTimeout = 10 * time.Second
 
 // Lookup 按清单返回可挂载的 kernel 插件。
 // go 插件从内存注册表取;ts 插件由 bridge 从 Artifact 构造(M3 后续)。
-type Lookup func(m *plugin.Manifest) (kernel.Plugin, error)
+type Lookup func(m *plugin.Manifest) (contract.Plugin, error)
 
 // UpReport 是一次装配的结果。
 type UpReport struct {
@@ -75,7 +76,7 @@ func Up(app *kernel.App, manifests []*plugin.Manifest, plan *Report, lookup Look
 	}
 
 	report := &UpReport{Order: append([]string{}, plan.Order...), Fibers: map[string]string{}}
-	mounted := make([]*kernel.Fiber, 0, len(plan.Order))
+	mounted := make([]contract.Fiber, 0, len(plan.Order))
 
 	rollback := func(id string, cause error) (*UpReport, error) {
 		var rollbackErrs []error
@@ -101,7 +102,7 @@ func Up(app *kernel.App, manifests []*plugin.Manifest, plan *Report, lookup Look
 }
 
 // mountOne 挂载一个插件并等待就绪;失败时返回可读错误。
-func mountOne(app *kernel.App, m *plugin.Manifest, lookup Lookup, report *UpReport) (*kernel.Fiber, error) {
+func mountOne(app *kernel.App, m *plugin.Manifest, lookup Lookup, report *UpReport) (contract.Fiber, error) {
 	if m == nil {
 		return nil, fmt.Errorf("计划里的插件在清单集合中不存在")
 	}
@@ -112,7 +113,7 @@ func mountOne(app *kernel.App, m *plugin.Manifest, lookup Lookup, report *UpRepo
 	if err != nil {
 		return nil, fmt.Errorf("解析实现失败: %w", err)
 	}
-	fiber, err := app.Plugin(p, kernel.NewConfig(m.Config))
+	fiber, err := app.Plugin(p, contract.NewConfig(m.Config))
 	if err != nil {
 		return nil, fmt.Errorf("挂载失败: %w", err)
 	}
@@ -133,7 +134,7 @@ type Deferred struct {
 	app           *kernel.App
 	byID          map[string]*plugin.Manifest
 	lookup        Lookup
-	mounted       map[string]*kernel.Fiber
+	mounted       map[string]contract.Fiber
 	triggers      map[string]bool
 	eventTriggers map[string]bool
 
@@ -161,7 +162,7 @@ func UpLazy(app *kernel.App, manifests []*plugin.Manifest, plan *Report, lookup 
 	}
 
 	report := &UpReport{Order: append([]string{}, plan.Order...), Fibers: map[string]string{}}
-	mounted := make([]*kernel.Fiber, 0, len(plan.Order))
+	mounted := make([]contract.Fiber, 0, len(plan.Order))
 	for _, id := range plan.Order {
 		m := byID[id]
 		if m != nil && m.Activation == "on-demand" {
@@ -177,7 +178,7 @@ func UpLazy(app *kernel.App, manifests []*plugin.Manifest, plan *Report, lookup 
 		mounted = append(mounted, fiber)
 	}
 
-	d := &Deferred{app: app, byID: byID, lookup: lookup, mounted: map[string]*kernel.Fiber{}, triggers: map[string]bool{}}
+	d := &Deferred{app: app, byID: byID, lookup: lookup, mounted: map[string]contract.Fiber{}, triggers: map[string]bool{}}
 	return report, d, nil
 }
 
@@ -185,7 +186,7 @@ func UpLazy(app *kernel.App, manifests []*plugin.Manifest, plan *Report, lookup 
 //
 // 返回 (fiber, found, err);找不到返回 (nil,false,nil)。已挂载时 Ensure 幂等。
 // 宿主应在挂载消费者之前调用它(消费者 inject 该服务时,内核本身不会自动触发)。
-func (d *Deferred) EnsureForService(ctx context.Context, service string) (*kernel.Fiber, bool, error) {
+func (d *Deferred) EnsureForService(ctx context.Context, service string) (contract.Fiber, bool, error) {
 	if service == "" {
 		return nil, false, fmt.Errorf("assemble: 服务名不能为空")
 	}
@@ -231,7 +232,7 @@ func (d *Deferred) EnsureAll(ctx context.Context) ([]string, error) {
 //
 // 返回的 Dispose 用于停止任务;cron/policy 的语义由 sched 负责。任务 id 固定为
 // "assemble-ensure-<插件 id>",重复注册同一插件会由 sched 报冲突。
-func (d *Deferred) TriggerOnCron(s *sched.Scheduler, store sched.JobStore, id, cron string, policy sched.JobPolicy) (kernel.Dispose, error) {
+func (d *Deferred) TriggerOnCron(s *sched.Scheduler, store sched.JobStore, id, cron string, policy sched.JobPolicy) (contract.Dispose, error) {
 	if s == nil {
 		return nil, fmt.Errorf("assemble: scheduler 不能为 nil")
 	}
@@ -283,7 +284,7 @@ func (d *Deferred) TriggerOnCron(s *sched.Scheduler, store sched.JobStore, id, c
 //
 // 用于 onPage/onCommand 等宿主事件;返回 Dispose 取消订阅。事件处理器里的错误
 // 会返回给事件总线(不会回滚已挂载插件)。
-func (d *Deferred) TriggerOnEvent(event, id string) (kernel.Dispose, error) {
+func (d *Deferred) TriggerOnEvent(event, id string) (contract.Dispose, error) {
 	if event == "" {
 		return nil, fmt.Errorf("assemble: 事件名不能为空")
 	}
@@ -306,7 +307,7 @@ func (d *Deferred) TriggerOnEvent(event, id string) (kernel.Dispose, error) {
 	d.eventTriggers[key] = true
 	d.mu.Unlock()
 
-	dispose := d.app.Root().On(event, func(ctx context.Context, _ *kernel.Context, _ []any) (any, error) {
+	dispose := d.app.Root().On(event, func(ctx context.Context, _ contract.Context, _ []any) (any, error) {
 		if _, err := d.Ensure(ctx, id); err != nil {
 			return nil, err
 		}
@@ -338,13 +339,13 @@ func (d *Deferred) IDs() []string {
 // Ensure 挂载一个 on-demand 插件并等待就绪;重复调用返回同一个 fiber。
 //
 // 并发安全:整段挂载在互斥锁内,32 个 goroutine 同时 Ensure 也只会挂载一次。
-func (d *Deferred) Ensure(ctx context.Context, id string) (*kernel.Fiber, error) {
+func (d *Deferred) Ensure(ctx context.Context, id string) (contract.Fiber, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if f, ok := d.mounted[id]; ok && f != nil && f.State() != kernel.Disposed {
+	if f, ok := d.mounted[id]; ok && f != nil && f.State() != contract.Disposed {
 		return f, nil
 	}
 	m, ok := d.byID[id]
@@ -361,7 +362,7 @@ func (d *Deferred) Ensure(ctx context.Context, id string) (*kernel.Fiber, error)
 	if err != nil {
 		return nil, fmt.Errorf("assemble: 解析 %q 实现失败: %w", id, err)
 	}
-	f, err := d.app.Plugin(p, kernel.NewConfig(m.Config))
+	f, err := d.app.Plugin(p, contract.NewConfig(m.Config))
 	if err != nil {
 		return nil, fmt.Errorf("assemble: 挂载 %q 失败: %w", id, err)
 	}

@@ -8,12 +8,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"net/url"
 	"sort"
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -63,7 +63,7 @@ func NewRegistry() *Registry {
 }
 
 // Register 注册审批人;dispose 时注销。
-func (r *Registry) Register(impl Approver) (kernel.Dispose, error) {
+func (r *Registry) Register(impl Approver) (contract.Dispose, error) {
 	if impl == nil || impl.Name() == "" {
 		return nil, seamerr.New(seamerr.ErrInvalid, "approval", "审批人不能为空", false)
 	}
@@ -143,20 +143,20 @@ func (r *Registry) Get(name string) (Approver, error) {
 const pluginID = "seam-approval"
 
 // Plugin 返回 seam/approval 插件:只提供 approval 服务(Registry)。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		registry := NewRegistry()
 		registry.SetNotifier(func(callCtx context.Context, req Request) {
 			payload := map[string]any{
 				"id": req.ID, "source": req.Source, "op": req.Op,
 				"target": RedactTarget(req.Target), "reason": req.Reason,
 			}
-			if id, ok := kernel.Principal(callCtx); ok {
+			if id, ok := contract.Principal(callCtx); ok {
 				payload["plugin"] = id
 			}
 			ctx.Emit(EventRequested, payload)
 		})
-		_, err := ctx.Provide("approval", registry, kernel.WithVersion(1), kernel.WithKind("object"))
+		_, err := ctx.Provide("approval", registry, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("approval")
 }

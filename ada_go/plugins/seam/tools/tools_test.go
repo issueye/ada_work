@@ -3,11 +3,12 @@ package tools_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -91,11 +92,11 @@ func TestTimeout(t *testing.T) {
 // 内层调用上下文已截止时,后置改写监听器没有执行预算,不能把原本的
 // timeout 结果覆盖成监听器自己的超时错误。
 func TestTimeoutKeepsResultWhenPostExecuteHasNoBudget(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	r := tools.NewRegistry(app.Root())
 	postCalled := false
-	app.Root().OnWaterfall(tools.EventPostExecute, func(_ context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+	app.Root().OnWaterfall(tools.EventPostExecute, func(_ context.Context, _ contract.Context, in any, next contract.Next) (any, error) {
 		postCalled = true
 		return nil, context.DeadlineExceeded
 	})

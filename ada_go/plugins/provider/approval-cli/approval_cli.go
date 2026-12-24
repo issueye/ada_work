@@ -8,12 +8,12 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"io"
 	"os"
 	"strings"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/approval"
 )
 
@@ -74,9 +74,9 @@ func (a *Approver) Approve(ctx context.Context, req approval.Request) (approval.
 }
 
 // PluginWithIO 返回使用指定 IO 的 approval-cli 插件。
-func PluginWithIO(r io.Reader, out io.Writer) kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*approval.Registry](ctx, "approval")
+func PluginWithIO(r io.Reader, out io.Writer) contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*approval.Registry](ctx, "approval")
 		if err != nil {
 			return nil, err
 		}
@@ -85,6 +85,6 @@ func PluginWithIO(r io.Reader, out io.Writer) kernel.Plugin {
 }
 
 // Plugin 返回默认用 stdin/stdout 的 approval-cli 插件。
-func Plugin() kernel.Plugin {
+func Plugin() contract.Plugin {
 	return PluginWithIO(os.Stdin, os.Stdout)
 }

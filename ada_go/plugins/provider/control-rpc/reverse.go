@@ -10,9 +10,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/ask"
 	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
@@ -157,8 +157,8 @@ func (a *Asker) Notify(ctx context.Context, n ask.Notification) error {
 }
 
 // BindAsk 把控制端点注册成 ask 通道;没有 ask 服务时返回错误。
-func (s *Server) BindAsk(root *kernel.Context) (kernel.Dispose, error) {
-	reg, err := kernel.Service[*ask.Registry](root, ask.ServiceName)
+func (s *Server) BindAsk(root contract.Context) (contract.Dispose, error) {
+	reg, err := contract.Service[*ask.Registry](root, ask.ServiceName)
 	if err != nil {
 		return nil, fmt.Errorf("control-rpc: 没有 ask 服务: %w", err)
 	}

@@ -3,11 +3,12 @@ package shellguard_test
 import (
 	"context"
 	"errors"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"runtime"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	shellguard "github.com/issueye/ada_go_v2/plugins/policy/shell-guard"
 	sandboxnone "github.com/issueye/ada_go_v2/plugins/provider/sandbox-none"
 	shelllocal "github.com/issueye/ada_go_v2/plugins/provider/shell-local"
@@ -127,12 +128,12 @@ func TestNoSandboxBackendFailsClosed(t *testing.T) {
 // 4. 与内核装配:seam/sandbox + sandbox-none + seam/shell + shell-local + shell-guard。
 func TestKernelIntegration(t *testing.T) {
 	dir := t.TempDir()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
-	mount := func(name string, p kernel.Plugin, cfg map[string]any) {
+	mount := func(name string, p contract.Plugin, cfg map[string]any) {
 		t.Helper()
-		if _, err := app.Plugin(p, kernel.NewConfig(cfg)); err != nil {
+		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", name, err)
 		}
 	}
@@ -146,8 +147,8 @@ func TestKernelIntegration(t *testing.T) {
 		output    string
 		deniedErr error
 	)
-	consumer := kernel.Func("consumer", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamshell.Chain](ctx, "shell")
+	consumer := contract.Func("consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
 			return nil, err
 		}
@@ -163,7 +164,7 @@ func TestKernelIntegration(t *testing.T) {
 		_, deniedErr = sh.Run(context.Background(), seamshell.Command{Program: "forbidden-program"})
 		return nil, nil
 	}).WithInject("shell")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
 
@@ -177,12 +178,12 @@ func TestKernelIntegration(t *testing.T) {
 
 // 5. 无 provider 时 Get 返回 EUNIMPLEMENTED。
 func TestKernelWithoutProvider(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamshell.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamshell.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam 失败: %v", err)
 	}
-	chain, err := kernel.Service[*seamshell.Chain](app.Root(), "shell")
+	chain, err := contract.Service[*seamshell.Chain](app.Root(), "shell")
 	if err != nil {
 		t.Fatalf("取服务失败: %v", err)
 	}
@@ -264,11 +265,11 @@ func TestCapsEnforcement(t *testing.T) {
 	fake := &fakeShell{}
 	g := shellguard.NewWithCaps(fake, registryWith(t, seamsandbox.ModeWorkspaceWrite), "", nil, false, nil, "", nil, broker)
 
-	auth := kernel.WithPrincipal(context.Background(), "p1")
+	auth := contract.WithPrincipal(context.Background(), "p1")
 	if _, err := g.Run(auth, seamshell.Command{Program: "echo"}); err != nil {
 		t.Fatalf("已授权应放行: %v", err)
 	}
-	if _, err := g.Run(kernel.WithPrincipal(context.Background(), "p2"), seamshell.Command{Program: "echo"}); err == nil {
+	if _, err := g.Run(contract.WithPrincipal(context.Background(), "p2"), seamshell.Command{Program: "echo"}); err == nil {
 		t.Fatalf("未授权应拒绝")
 	}
 	if _, err := g.Run(context.Background(), seamshell.Command{Program: "echo"}); err == nil {

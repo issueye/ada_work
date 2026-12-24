@@ -11,10 +11,10 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -183,7 +183,7 @@ type decoration struct {
 func NewChain() *Chain { return &Chain{} }
 
 // Install 安装底座实现;一个 workspace 只能有一个实现。
-func (c *Chain) Install(base Service) (kernel.Dispose, error) {
+func (c *Chain) Install(base Service) (contract.Dispose, error) {
 	if base == nil {
 		return nil, Invalid("workspace: 底座实现不能为 nil")
 	}
@@ -208,7 +208,7 @@ func (c *Chain) Install(base Service) (kernel.Dispose, error) {
 }
 
 // Decorate 注册装饰器;priority 高者在外层(先判),同级后注册者在外层。
-func (c *Chain) Decorate(fn func(Service) Service, priority int) (kernel.Dispose, error) {
+func (c *Chain) Decorate(fn func(Service) Service, priority int) (contract.Dispose, error) {
 	if fn == nil {
 		return nil, Invalid("workspace: 装饰器不能为 nil")
 	}
@@ -278,9 +278,9 @@ func (c *Chain) Applied() []int {
 }
 
 // Plugin 返回 seam/workspace 插件:只提供 workspace 服务(Chain),不提供实现。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PluginID, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide(ServiceName, NewChain(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func(PluginID, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide(ServiceName, NewChain(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide(ServiceName)
 }

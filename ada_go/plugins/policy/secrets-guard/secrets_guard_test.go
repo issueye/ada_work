@@ -2,10 +2,11 @@ package secretsguard_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	secretsguard "github.com/issueye/ada_go_v2/plugins/policy/secrets-guard"
 	capsstatic "github.com/issueye/ada_go_v2/plugins/provider/caps-static"
 	secretsenv "github.com/issueye/ada_go_v2/plugins/provider/secrets-env"
@@ -29,7 +30,7 @@ func brokerWith(t *testing.T, grants map[string][]string) *caps.Broker {
 
 // 1. 授权具体 secret / 通配 secrets.* 放行。
 func TestAllowed(t *testing.T) {
-	ctx := kernel.WithPrincipal(context.Background(), "p1")
+	ctx := contract.WithPrincipal(context.Background(), "p1")
 	inner := &fakeGetter{value: "tok"}
 	if v, err := secretsguard.New(inner, brokerWith(t, map[string][]string{"p1": {"secrets.GITHUB_TOKEN"}})).
 		Get(ctx, "GITHUB_TOKEN"); err != nil || v != "tok" {
@@ -44,7 +45,7 @@ func TestAllowed(t *testing.T) {
 // 2. 未授权 / 无身份拒绝。
 func TestDenied(t *testing.T) {
 	g := secretsguard.New(&fakeGetter{value: "tok"}, brokerWith(t, map[string][]string{"p1": {"secrets.AWS_KEY"}}))
-	if _, err := g.Get(kernel.WithPrincipal(context.Background(), "p1"), "GITHUB_TOKEN"); err == nil {
+	if _, err := g.Get(contract.WithPrincipal(context.Background(), "p1"), "GITHUB_TOKEN"); err == nil {
 		t.Fatalf("未授权 secret 应拒绝")
 	}
 	if _, err := g.Get(context.Background(), "GITHUB_TOKEN"); err == nil {
@@ -55,12 +56,12 @@ func TestDenied(t *testing.T) {
 // 3. 内核集成:优先使用注入的 caps 服务。
 func TestServiceBroker(t *testing.T) {
 	t.Setenv(secretsenv.EnvPrefix+"GITHUB_TOKEN", "tok")
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
-	mount := func(name string, p kernel.Plugin, cfg map[string]any) {
+	mount := func(name string, p contract.Plugin, cfg map[string]any) {
 		t.Helper()
-		if _, err := app.Plugin(p, kernel.NewConfig(cfg)); err != nil {
+		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", name, err)
 		}
 	}
@@ -72,8 +73,8 @@ func TestServiceBroker(t *testing.T) {
 	mount("secrets-guard", secretsguard.Plugin(), nil)
 
 	var got string
-	consumer := kernel.Func("consumer", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamsecrets.Chain](ctx, "secrets")
+	consumer := contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamsecrets.Chain](ctx, "secrets")
 		if err != nil {
 			return nil, err
 		}
@@ -84,7 +85,7 @@ func TestServiceBroker(t *testing.T) {
 		got, err = g.Get(ctx.Context(), "GITHUB_TOKEN")
 		return nil, err
 	}).WithInject("secrets")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("消费者应通过 caps 服务授权: %v", err)
 	}
 	if got != "tok" {

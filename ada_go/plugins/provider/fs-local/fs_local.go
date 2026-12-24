@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"io"
 	"os"
 	"path"
@@ -20,7 +21,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
@@ -967,9 +967,9 @@ func mimeFor(host string) string {
 // Plugin 返回 fs-local 插件:inject fs seam,把本地实现安装进 Chain。
 //
 // workspace 是可选依赖:旧 preset 没有 workspace 栈时完全按自己的根工作。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}

@@ -239,6 +239,27 @@ if ($wordBad) {
     Pass "ada_jsrt 无业务词(pluginhost/jsrt/mmnode)"
 }
 
+# 8.4 plugins/**(含测试)禁 import 内核本体 platform/kernel,只许
+#     contract/schema 子包;测试装配走 kernel/kernaltest(组合根代行),
+#     且 kernaltest 只许出现在 _test.go。零容忍,无基线豁免。
+#     Go 版同规则见 platform/guard TestPluginsNoKernelBodyImport /
+#     TestKernaltestOnlyInTests(本机无 pwsh 时以 Go 版为准)。
+$kernelBad = @()
+foreach ($file in (Get-ChildItem plugins -Recurse -Include *.go)) {
+    $hit = Select-String -Path $file.FullName -Pattern '"github\.com/issueye/ada_go_v2/platform/kernel"'
+    if ($hit) { $kernelBad += $file.FullName }
+}
+foreach ($file in (Get-ChildItem . -Recurse -Include *.go |
+        Where-Object { $_.Name -notlike '*_test.go' -and $_.FullName -notmatch 'kernaltest' })) {
+    $hit = Select-String -Path $file.FullName -Pattern '"github\.com/issueye/ada_go_v2/platform/kernel/kernaltest"'
+    if ($hit) { $kernelBad += $file.FullName }
+}
+if ($kernelBad) {
+    Fail "plugins 禁 import 内核本体 / kernaltest 只许测试" $kernelBad
+} else {
+    Pass "plugins 禁 import 内核本体 / kernaltest 只许测试"
+}
+
 if ($fail -ne 0) {
     Write-Host "`n门禁失败。" -ForegroundColor Red
     exit 1

@@ -7,10 +7,11 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
 type hostGateProbe struct {
@@ -60,7 +61,7 @@ export function apply(ctx: Ctx) {
 
 func mountHostGateProbe(t *testing.T, allow []string) hostGateProbe {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	mountBuiltin(t, app, "seam-session", nil)
@@ -73,7 +74,7 @@ func mountHostGateProbe(t *testing.T, allow []string) hostGateProbe {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
@@ -173,13 +174,13 @@ export function apply(ctx: any) {
   ctx.provide("hostgate.mod", { probe() { return typeof get } })
 }`
 	tryMount := func(allow []string) error {
-		app := kernel.New(kernel.Options{})
+		app := kernaltest.New(kernaltest.Options{})
 		t.Cleanup(func() { _ = app.Stop(context.Background()) })
 		p, err := bridge.New(bridge.Options{Name: "hostgate-mod", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src}), HostAllow: allow})
 		if err != nil {
 			return err
 		}
-		f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+		f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 		if err != nil {
 			return err
 		}

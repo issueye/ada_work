@@ -2,10 +2,11 @@ package approvalgate_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	approvalgate "github.com/issueye/ada_go_v2/plugins/policy/approval-gate"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -32,18 +33,18 @@ func (a *captureApprover) Approve(_ context.Context, req seamapproval.Request) (
 	return seamapproval.Decision{Allow: true, Approver: a.Name()}, nil
 }
 
-func setup(t *testing.T, allow *bool, withApproval bool) (*kernel.App, *seamtools.Registry, *int32) {
+func setup(t *testing.T, allow *bool, withApproval bool) (*kernaltest.App, *seamtools.Registry, *int32) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	// 手工挂载顺序:tools → approval → gate,避免测试依赖 preset。
-	if _, err := app.Plugin(seamtools.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamtools.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
 	if withApproval {
-		if _, err := app.Plugin(seamapproval.Plugin(), kernel.NewConfig(nil)); err != nil {
+		if _, err := app.Plugin(seamapproval.Plugin(), contract.NewConfig(nil)); err != nil {
 			t.Fatal(err)
 		}
-		reg, err := kernel.Service[*seamapproval.Registry](app.Root(), "approval")
+		reg, err := contract.Service[*seamapproval.Registry](app.Root(), "approval")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,10 +56,10 @@ func setup(t *testing.T, allow *bool, withApproval bool) (*kernel.App, *seamtool
 			t.Fatal(err)
 		}
 	}
-	if _, err := app.Plugin(approvalgate.Plugin(), kernel.NewConfig(map[string]any{"tools": []string{"danger"}})); err != nil {
+	if _, err := app.Plugin(approvalgate.Plugin(), contract.NewConfig(map[string]any{"tools": []string{"danger"}})); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func setup(t *testing.T, allow *bool, withApproval bool) (*kernel.App, *seamtool
 }
 
 func TestApprovalGateAllowDeny(t *testing.T) {
-	ctx := kernel.WithPrincipal(context.Background(), "p")
+	ctx := contract.WithPrincipal(context.Background(), "p")
 	allow := true
 	app, reg, calls := setup(t, &allow, true)
 	defer func() { _ = app.Stop(context.Background()) }()
@@ -98,22 +99,22 @@ func TestApprovalGateAllowDeny(t *testing.T) {
 func TestApprovalGateFailClosedWithoutService(t *testing.T) {
 	app, reg, calls := setup(t, nil, false)
 	defer func() { _ = app.Stop(context.Background()) }()
-	res, _ := reg.Invoke(kernel.WithPrincipal(context.Background(), "p"), seamtools.CallInfo{Name: "danger"})
+	res, _ := reg.Invoke(contract.WithPrincipal(context.Background(), "p"), seamtools.CallInfo{Name: "danger"})
 	if res.Status != seamtools.StatusDenied || *calls != 0 {
 		t.Fatalf("无 approval 服务应拒绝: %+v calls=%d", res, *calls)
 	}
 }
 
 func TestApprovalGatePassesSessionDetails(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
-	if _, err := app.Plugin(seamtools.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamtools.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.Plugin(seamapproval.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamapproval.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := kernel.Service[*seamapproval.Registry](app.Root(), "approval")
+	reg, err := contract.Service[*seamapproval.Registry](app.Root(), "approval")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +122,10 @@ func TestApprovalGatePassesSessionDetails(t *testing.T) {
 	if _, err := reg.Register(capture); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.Plugin(approvalgate.Plugin(), kernel.NewConfig(map[string]any{"tools": []string{"danger"}})); err != nil {
+	if _, err := app.Plugin(approvalgate.Plugin(), contract.NewConfig(map[string]any{"tools": []string{"danger"}})); err != nil {
 		t.Fatal(err)
 	}
-	toolsReg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	toolsReg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,15 +174,15 @@ func (a *blockingApprover) Approve(ctx context.Context, _ seamapproval.Request) 
 // 若把 gate 放进单 worker 的 JS waterfall,在途审批会把 safe 的 pre-execute 一起堵到
 // 2s 监听超时(ETIMEOUT),所以这里用时间上界守住。
 func TestApprovalGateDoesNotBlockOtherTools(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
-	if _, err := app.Plugin(seamtools.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamtools.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.Plugin(seamapproval.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamapproval.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
-	areg, err := kernel.Service[*seamapproval.Registry](app.Root(), "approval")
+	areg, err := contract.Service[*seamapproval.Registry](app.Root(), "approval")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,12 +190,12 @@ func TestApprovalGateDoesNotBlockOtherTools(t *testing.T) {
 	if _, err := areg.Register(slow); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.Plugin(approvalgate.Plugin(), kernel.NewConfig(map[string]any{
+	if _, err := app.Plugin(approvalgate.Plugin(), contract.NewConfig(map[string]any{
 		"tools": []string{"danger"}, "timeoutMs": 5000,
 	})); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

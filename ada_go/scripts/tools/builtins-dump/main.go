@@ -6,7 +6,7 @@
 //	 -source <plugins 根>:写回源码目录(plugins/<分类>/<目录>/plugin.json),让仓库里的
 //	进程内清单与注册表同步——清单是数据,不能靠手抄。
 //
-// 清单的 provide/inject 来自 kernel.Plugin,生成逻辑在 platform/host/builtins/catalog.go;
+// 清单的 provide/inject 来自 contract.Plugin,生成逻辑在 platform/host/builtins/catalog.go;
 // 该包的清单一致性测试会拿同一份逻辑对比仓库里的清单,防止漂移。
 package main
 
@@ -50,7 +50,7 @@ func main() {
 
 // dump 按发布包的扁平布局导出:plugins/<id>/plugin.json。
 //
-// ui 段与 caps 必须从**源码目录**回读并保留:kernel.Plugin 表达不了界面声明,
+// ui 段与 caps 必须从**源码目录**回读并保留:contract.Plugin 表达不了界面声明,
 // 从注册表重新生成会把「这个 Go 插件也带一段界面」抹掉,发布包里的桌面面板
 // 就再也找不到它(见 ADR 0027 §7)。
 //

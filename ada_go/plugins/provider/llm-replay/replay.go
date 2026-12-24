@@ -9,12 +9,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"os"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -166,15 +166,15 @@ type config struct {
 }
 
 // Plugin 返回 llm-replay 插件:inject llm seam,注册回放 provider。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		registry, err := kernel.Service[*llm.Registry](ctx, "llm")
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		registry, err := contract.Service[*llm.Registry](ctx, "llm")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "llm-replay: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "llm-replay: 解析配置失败: %v", err)
 		}
 		steps := conf.Steps
 		if conf.Path != "" {

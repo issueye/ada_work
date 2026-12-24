@@ -5,9 +5,9 @@ package secretsguard
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamsecrets "github.com/issueye/ada_go_v2/plugins/seam/secrets"
 )
 
@@ -31,7 +31,7 @@ func (g *guard) Get(ctx context.Context, name string) (string, error) {
 	if err := seamsecrets.ValidateName(name); err != nil {
 		return "", err
 	}
-	id, ok := kernel.Principal(ctx)
+	id, ok := contract.Principal(ctx)
 	if !ok {
 		return "", seamsecrets.Denied("缺少调用者身份:请使用 ctx.Context()")
 	}
@@ -46,15 +46,15 @@ type config struct {
 }
 
 // Plugin 返回 secrets-guard 插件:inject secrets(可选 caps 服务),注册授权装饰器。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamsecrets.Chain](ctx, "secrets")
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamsecrets.Chain](ctx, "secrets")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "secrets-guard: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "secrets-guard: 解析配置失败: %v", err)
 		}
 		broker := caps.NewBroker(func(d caps.Deny) { ctx.Emit(caps.EventDeny, d) })
 		fromService := false
@@ -67,7 +67,7 @@ func Plugin() kernel.Plugin {
 		if !fromService {
 			for plugin, list := range conf.Grants {
 				if err := broker.Grant(plugin, list...); err != nil {
-					return nil, kernel.Fail(kernel.CodeInvalid, "secrets-guard: 授予 %q 失败: %v", plugin, err)
+					return nil, contract.Fail(contract.CodeInvalid, "secrets-guard: 授予 %q 失败: %v", plugin, err)
 				}
 			}
 		}

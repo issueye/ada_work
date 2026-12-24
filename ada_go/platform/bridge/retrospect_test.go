@@ -10,12 +10,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	seamcontrol "github.com/issueye/ada_go_v2/plugins/seam/control"
 	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
@@ -160,9 +161,9 @@ func asInt(v any) int64 {
 
 // mountRetrospect 挂回顾需要的全部服务:llm / host / session + 记忆 provider,
 // 再挂 retrospect 本身;返回 app、会话注册表与上报收集器。
-func mountRetrospect(t *testing.T, host *fakeMemoryHost, cfg map[string]any) (*kernel.App, *session.Registry, *reviewUpdates) {
+func mountRetrospect(t *testing.T, host *fakeMemoryHost, cfg map[string]any) (*kernaltest.App, *session.Registry, *reviewUpdates) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	mountBuiltin(t, app, "seam-llm", nil)
@@ -170,7 +171,7 @@ func mountRetrospect(t *testing.T, host *fakeMemoryHost, cfg map[string]any) (*k
 	mountBuiltin(t, app, "seam-session", nil)
 	mountBuiltin(t, app, "session-memory", nil)
 
-	reg, err := kernel.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
+	reg, err := contract.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
 	if err != nil {
 		t.Fatalf("取 host 服务失败: %v", err)
 	}
@@ -179,12 +180,12 @@ func mountRetrospect(t *testing.T, host *fakeMemoryHost, cfg map[string]any) (*k
 	}
 	mountInto(t, app, "../../plugins/core/retrospect", cfg)
 
-	sessions, err := kernel.Service[*session.Registry](app.Root(), "session")
+	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatalf("取 session 服务失败: %v", err)
 	}
 	updates := &reviewUpdates{}
-	app.Root().On(seamcontrol.EventUpdate, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On(seamcontrol.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 1 {
 			if u, coerceOK := seamcontrol.CoerceUpdate(args[0]); coerceOK && u.Kind == "retrospect/result" {
 				updates.add(u)
@@ -223,7 +224,7 @@ type reviewData struct {
 }
 
 // registerReviewLLM 把 fake provider 注册进 llm 服务。
-func registerReviewLLM(t *testing.T, app *kernel.App, text string) {
+func registerReviewLLM(t *testing.T, app *kernaltest.App, text string) {
 	t.Helper()
 	raw, err := app.Root().Service("llm")
 	if err != nil {

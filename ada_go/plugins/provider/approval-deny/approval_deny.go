@@ -6,8 +6,8 @@ package approvaldeny
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/approval"
 )
 
@@ -33,9 +33,9 @@ func (Deny) Approve(context.Context, approval.Request) (approval.Decision, error
 }
 
 // Plugin 返回 approval-deny 插件:inject approval seam,注册默认拒绝审批人。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		registry, err := kernel.Service[*approval.Registry](ctx, "approval")
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		registry, err := contract.Service[*approval.Registry](ctx, "approval")
 		if err != nil {
 			return nil, err
 		}

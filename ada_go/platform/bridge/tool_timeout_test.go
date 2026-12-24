@@ -8,16 +8,17 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 func mountToolTimeout(t *testing.T, cfg map[string]any) *tools.Registry {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	mountInto(t, app, "../../plugins/policy/tool-timeout", cfg)
@@ -43,7 +44,7 @@ func registerSleeper(t *testing.T, reg *tools.Registry, name string, sleep time.
 
 func invokeTool(t *testing.T, reg *tools.Registry, name string) tools.Result {
 	t.Helper()
-	res, err := reg.Invoke(kernel.WithPrincipal(context.Background(), "p"), tools.CallInfo{Name: name})
+	res, err := reg.Invoke(contract.WithPrincipal(context.Background(), "p"), tools.CallInfo{Name: name})
 	if err != nil {
 		t.Fatalf("调用工具 %s 失败: %v", name, err)
 	}

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"image"
 	"image/color"
 	"image/draw"
@@ -24,7 +25,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -69,18 +69,18 @@ type helper struct {
 }
 
 // Plugin 返回 img-helper:inject tools + fs,注册三个图片工具。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PluginName, func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*tools.Registry](ctx, "tools")
+func Plugin() contract.Plugin {
+	return contract.Func(PluginName, func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*tools.Registry](ctx, "tools")
 		if err != nil {
 			return nil, err
 		}
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}
 		h := &helper{chain: chain}
-		var disposers []kernel.Dispose
+		var disposers []contract.Dispose
 		for _, def := range []tools.ToolDef{infoDef(h), readDef(h), editDef(h)} {
 			d, rerr := reg.Register(def)
 			if rerr != nil {
@@ -211,7 +211,7 @@ func (h *helper) load(ctx context.Context, rawPath string) (loaded, error) {
 		return loaded{}, err
 	}
 	// 以 img-helper 身份访问 fs:能力授权(caps)按插件清单的 fs.read/fs.write 判定。
-	fctx := kernel.WithPrincipal(ctx, PluginName)
+	fctx := contract.WithPrincipal(ctx, PluginName)
 	data, err := readAll(fctx, impl, vp, MaxSourceBytes)
 	if err != nil {
 		return loaded{}, err
@@ -450,7 +450,7 @@ func (h *helper) edit(ctx context.Context, call tools.CallInfo) (tools.Result, e
 	if err != nil {
 		return failure("写入图片", err), nil
 	}
-	fctx := kernel.WithPrincipal(ctx, PluginName)
+	fctx := contract.WithPrincipal(ctx, PluginName)
 	if _, err := impl.Write(fctx, seamfs.WriteRequest{Path: outPath, Content: data, CreateDirs: true}); err != nil {
 		return failure("写入图片", err), nil
 	}

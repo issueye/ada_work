@@ -2,9 +2,10 @@ package ask_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/ask"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -28,12 +29,12 @@ func (f *fakeAsker) Notify(_ context.Context, n ask.Notification) error {
 
 func mount(t *testing.T) (*ask.Registry, *fakeAsker) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(ask.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(ask.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := kernel.Service[*ask.Registry](app.Root(), ask.ServiceName)
+	reg, err := contract.Service[*ask.Registry](app.Root(), ask.ServiceName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,12 +117,12 @@ func TestAskMapsTimeoutAndCancel(t *testing.T) {
 }
 
 func TestAskNoChannel(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(ask.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(ask.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := kernel.Service[*ask.Registry](app.Root(), ask.ServiceName)
+	reg, err := contract.Service[*ask.Registry](app.Root(), ask.ServiceName)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,13 +2,14 @@ package loader_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/hostmod"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_jsrt/compile"
@@ -17,17 +18,17 @@ import (
 const tsPlugin = `type Ctx = { log: (m: string) => void }
 export function apply(ctx: Ctx): void { ctx.log("loaded") }`
 
-func mountState(t *testing.T, p kernel.Plugin) kernel.State {
+func mountState(t *testing.T, p contract.Plugin) contract.State {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	// 第四批起 TS 插件装配要求 host.modules 在场(bridge 不再兜底)。
-	if hf, err := app.Plugin(hostmod.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if hf, err := app.Plugin(hostmod.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 host-modules 失败: %v", err)
 	} else if err := hf.Ready(context.Background()); err != nil {
 		t.Fatalf("host-modules 未就绪: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := app.Plugin(p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
@@ -36,9 +37,9 @@ func mountState(t *testing.T, p kernel.Plugin) kernel.State {
 
 // 1. go 插件从宿主注册表取;缺注册必须报明确错误。
 func TestGoLookup(t *testing.T) {
-	lookup := loader.Lookup(loader.Options{Go: map[string]func() kernel.Plugin{
-		"g": func() kernel.Plugin {
-			return kernel.Func("g", func(*kernel.Context, kernel.Config) (kernel.Dispose, error) { return nil, nil })
+	lookup := loader.Lookup(loader.Options{Go: map[string]func() contract.Plugin{
+		"g": func() contract.Plugin {
+			return contract.Func("g", func(contract.Context, contract.Config) (contract.Dispose, error) { return nil, nil })
 		},
 	}})
 
@@ -46,7 +47,7 @@ func TestGoLookup(t *testing.T) {
 	if err != nil || p == nil {
 		t.Fatalf("应取到 go 插件: %v", err)
 	}
-	if got := mountState(t, p); got != kernel.Active {
+	if got := mountState(t, p); got != contract.Active {
 		t.Fatalf("go 插件应 active,实际 %s", got)
 	}
 
@@ -98,7 +99,7 @@ func TestTSSourceLookup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("装载失败: %v", err)
 	}
-	if got := mountState(t, p); got != kernel.Active {
+	if got := mountState(t, p); got != contract.Active {
 		t.Fatalf("ts 插件应 active,实际 %s", got)
 	}
 }
@@ -123,7 +124,7 @@ func TestTSArtifactLookup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("装载失败: %v", err)
 	}
-	if got := mountState(t, p); got != kernel.Active {
+	if got := mountState(t, p); got != contract.Active {
 		t.Fatalf("ts 插件应 active,实际 %s", got)
 	}
 }

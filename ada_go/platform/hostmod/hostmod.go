@@ -20,7 +20,7 @@
 package hostmod
 
 import (
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/sched"
 	askhost "github.com/issueye/ada_go_v2/plugins/seam/ask/hostmod"
 	fshost "github.com/issueye/ada_go_v2/plugins/seam/fs/hostmod"
@@ -72,9 +72,9 @@ func DefaultRegistry() *pluginhost.Registry {
 }
 
 // Plugin 返回提供 host.modules 服务的基础设施插件。
-func Plugin() kernel.Plugin {
-	return kernel.Func("host-modules", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide(ServiceName, DefaultRegistry(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func("host-modules", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide(ServiceName, DefaultRegistry(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide(ServiceName)
 }

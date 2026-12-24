@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
 // 性能基准(AGENTS.md §6.3:单次调用开销 ≤ 20 µs)。
@@ -14,7 +15,7 @@ import (
 func BenchmarkEmitSingleListener(b *testing.B) {
 	a := kernel.New(kernel.Options{})
 	root := a.Root()
-	root.On("bench/emit", func(context.Context, *kernel.Context, []any) (any, error) { return nil, nil })
+	root.On("bench/emit", func(context.Context, contract.Context, []any) (any, error) { return nil, nil })
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -26,7 +27,7 @@ func BenchmarkWaterfallThreeLayers(b *testing.B) {
 	a := kernel.New(kernel.Options{})
 	root := a.Root()
 	for i := 0; i < 3; i++ {
-		root.OnWaterfall("bench/flow", func(_ context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+		root.OnWaterfall("bench/flow", func(_ context.Context, _ contract.Context, in any, next contract.Next) (any, error) {
 			return next(in)
 		})
 	}
@@ -41,28 +42,28 @@ func BenchmarkWaterfallThreeLayers(b *testing.B) {
 
 func BenchmarkServiceResolve(b *testing.B) {
 	a := kernel.New(kernel.Options{})
-	prov := kernel.Func("bench-provider", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	prov := contract.Func("bench-provider", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("bench-svc", 7)
 		return nil, err
 	}).WithProvide("bench-svc")
-	if _, err := a.Plugin(prov, kernel.NewConfig(nil)); err != nil {
+	if _, err := a.Plugin(prov, contract.NewConfig(nil)); err != nil {
 		b.Fatalf("挂载提供者失败: %v", err)
 	}
 
 	// 取服务必须有 inject 声明(可见性门禁),所以基准用一个真实消费者上下文。
-	var captured *kernel.Context
-	cons := kernel.Func("bench-consumer", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	var captured contract.Context
+	cons := contract.Func("bench-consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		captured = ctx
 		return nil, nil
 	}).WithInject("bench-svc")
-	if _, err := a.Plugin(cons, kernel.NewConfig(nil)); err != nil {
+	if _, err := a.Plugin(cons, contract.NewConfig(nil)); err != nil {
 		b.Fatalf("挂载消费者失败: %v", err)
 	}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		v, err := kernel.Service[int](captured, "bench-svc")
+		v, err := contract.Service[int](captured, "bench-svc")
 		if err != nil || v != 7 {
 			b.Fatalf("取服务失败: %v %v", v, err)
 		}
@@ -79,8 +80,8 @@ func BenchmarkMountFiftyPlugins(b *testing.B) {
 		b.StartTimer()
 		for j := 0; j < 50; j++ {
 			name := fmt.Sprintf("p%02d", j)
-			p := kernel.Func(name, func(*kernel.Context, kernel.Config) (kernel.Dispose, error) { return nil, nil })
-			if _, err := a.Plugin(p, kernel.NewConfig(nil)); err != nil {
+			p := contract.Func(name, func(contract.Context, contract.Config) (contract.Dispose, error) { return nil, nil })
+			if _, err := a.Plugin(p, contract.NewConfig(nil)); err != nil {
 				b.Fatalf("挂载失败: %v", err)
 			}
 		}

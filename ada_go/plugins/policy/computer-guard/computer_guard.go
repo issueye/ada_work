@@ -14,10 +14,10 @@ package computerguard
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
@@ -245,11 +245,11 @@ type config struct {
 }
 
 // Plugin 返回 computer-guard 插件:inject computer,按需读取 sandbox 与 approval。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "computer-guard: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "computer-guard: 解析配置失败: %v", err)
 		}
 		mode := conf.Approval
 		if mode == "" {
@@ -258,9 +258,9 @@ func Plugin() kernel.Plugin {
 		switch mode {
 		case ApprovalSession, ApprovalAlways, ApprovalNever:
 		default:
-			return nil, kernel.Fail(kernel.CodeInvalid, "computer-guard: approval 只支持 session/always/never,得到 %q", mode)
+			return nil, contract.Fail(contract.CodeInvalid, "computer-guard: approval 只支持 session/always/never,得到 %q", mode)
 		}
-		chain, err := kernel.Service[*seamcomputer.Chain](ctx, "computer")
+		chain, err := contract.Service[*seamcomputer.Chain](ctx, "computer")
 		if err != nil {
 			return nil, err
 		}

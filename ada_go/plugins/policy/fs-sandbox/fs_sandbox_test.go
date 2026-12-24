@@ -2,11 +2,12 @@ package fssandbox_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	fssandbox "github.com/issueye/ada_go_v2/plugins/policy/fs-sandbox"
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	sandboxnone "github.com/issueye/ada_go_v2/plugins/provider/sandbox-none"
@@ -115,12 +116,12 @@ func TestKernelIntegration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello"), 0o644); err != nil {
 		t.Fatalf("准备文件失败: %v", err)
 	}
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
-	mount := func(name string, p kernel.Plugin, cfg map[string]any) {
+	mount := func(name string, p contract.Plugin, cfg map[string]any) {
 		t.Helper()
-		if _, err := app.Plugin(p, kernel.NewConfig(cfg)); err != nil {
+		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", name, err)
 		}
 	}
@@ -134,8 +135,8 @@ func TestKernelIntegration(t *testing.T) {
 		readContent string
 		writeErr    error
 	)
-	consumer := kernel.Func("consumer", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+	consumer := contract.Func("consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}
@@ -151,7 +152,7 @@ func TestKernelIntegration(t *testing.T) {
 		_, writeErr = fsys.Write(context.Background(), seamfs.WriteRequest{Path: "/workspace/new.txt", Content: []byte("x")})
 		return nil, nil
 	}).WithInject("fs")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
 

@@ -6,13 +6,14 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 )
@@ -42,7 +43,7 @@ export async function apply(ctx: Ctx): Promise<void> {
 `
 
 // newBackgroundPlugin 装配一个注册了后台监听的 TS 插件。
-func newBackgroundPlugin(t *testing.T) *kernel.App {
+func newBackgroundPlugin(t *testing.T) *kernaltest.App {
 	t.Helper()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "plugin.json"), `{
@@ -54,7 +55,7 @@ func newBackgroundPlugin(t *testing.T) *kernel.App {
 }`)
 	writeFile(t, filepath.Join(dir, "plugin.ts"), backgroundPluginSource)
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
 	manifest, err := plugin.Load(dir)
@@ -66,7 +67,7 @@ func newBackgroundPlugin(t *testing.T) *kernel.App {
 	if err != nil {
 		t.Fatalf("构造插件失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载插件失败: %v", err)
 	}
@@ -82,7 +83,7 @@ func TestBackgroundListenerRunsAfterEventReturns(t *testing.T) {
 	app := newBackgroundPlugin(t)
 
 	done := make(chan string, 1)
-	app.Root().On("test/bg-done", func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	app.Root().On("test/bg-done", func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		raw, _ := json.Marshal(args)
 		select {
 		case done <- string(raw):
@@ -114,7 +115,7 @@ func TestBackgroundListenerTimeout(t *testing.T) {
 	app := newBackgroundPlugin(t)
 
 	fired := make(chan struct{}, 1)
-	app.Root().On("test/bg-slow-done", func(_ context.Context, _ *kernel.Context, _ []any) (any, error) {
+	app.Root().On("test/bg-slow-done", func(_ context.Context, _ contract.Context, _ []any) (any, error) {
 		select {
 		case fired <- struct{}{}:
 		default:

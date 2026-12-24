@@ -7,18 +7,19 @@ package bridge_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-func mountWaterfallProbe(t *testing.T) (*kernel.App, *tools.Registry, *bridge.Plugin) {
+func mountWaterfallProbe(t *testing.T) (*kernaltest.App, *tools.Registry, *bridge.Plugin) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	src := `
@@ -40,14 +41,14 @@ export function apply(ctx: any) {
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 bridge 失败: %v", err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("bridge 未就绪: %v", err)
 	}
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +58,7 @@ export function apply(ctx: any) {
 func TestWaterfallMandatoryNotSkippedWhileBusy(t *testing.T) {
 	app, reg, probe := mountWaterfallProbe(t)
 	started := make(chan struct{}, 1)
-	app.Root().On("probe/started", func(context.Context, *kernel.Context, []any) (any, error) {
+	app.Root().On("probe/started", func(context.Context, contract.Context, []any) (any, error) {
 		started <- struct{}{}
 		return nil, nil
 	})

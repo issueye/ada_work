@@ -10,8 +10,8 @@ package fsredact
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/redact"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 )
@@ -70,20 +70,20 @@ type config struct {
 }
 
 // Plugin 返回 fs-redact 插件:inject fs seam,注册脱敏装饰器。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "fs-redact: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "fs-redact: 解析配置失败: %v", err)
 		}
 		// 配置期先编译,避免把错误藏到第一次读。
 		rd, err := redact.New(conf.Patterns, conf.Replacement)
 		if err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "fs-redact: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "fs-redact: %v", err)
 		}
 		return chain.Decorate(func(inner seamfs.FS) seamfs.FS {
 			return &redactor{inner: inner, rd: rd}

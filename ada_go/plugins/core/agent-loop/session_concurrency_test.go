@@ -3,11 +3,12 @@ package agentloop_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"sync"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -17,7 +18,7 @@ import (
 // TestConcurrentSessionsInOneProcess:两个会话并发 Run,事件不串、各自完成。
 func TestConcurrentSessionsInOneProcess(t *testing.T) {
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -25,7 +26,7 @@ func TestConcurrentSessionsInOneProcess(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}

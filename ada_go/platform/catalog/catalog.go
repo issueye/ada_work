@@ -63,7 +63,7 @@ func BuiltinManifest(id string) (plugin.Manifest, error) {
 
 // BuiltinManifestAt 与 BuiltinManifest 相同,但可以从插件源码根回读目录里已有的清单。
 //
-// ui 段/caps/trust 是必要的例外:kernel.Plugin 表达不了界面声明与能力声明,
+// ui 段/caps/trust 是必要的例外:contract.Plugin 表达不了界面声明与能力声明,
 // 而 Go 插件现在也能带界面(mcp-client / session-stats 的 ui/ 目录)或调用 fs
 // 等受 caps 约束的服务(如 img-helper 声明 fs.read/fs.write)。这些字段由目录里
 // 的现有清单保留,不从注册表重新生成——否则「重生成清单」会把界面/能力/信任

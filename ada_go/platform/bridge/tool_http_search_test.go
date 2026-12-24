@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -38,7 +39,7 @@ const ddgFixture = `<html><body>
 </body></html>`
 
 // mountHTTPHelper 以给定配置装载 http-helper(TS 现场编译)。
-func mountHTTPHelper(t *testing.T, app *kernel.App, cfg map[string]any) *tools.Registry {
+func mountHTTPHelper(t *testing.T, app *kernaltest.App, cfg map[string]any) *tools.Registry {
 	t.Helper()
 	manifest, err := plugin.Load("../../plugins/tool/http-helper")
 	if err != nil {
@@ -49,7 +50,7 @@ func mountHTTPHelper(t *testing.T, app *kernel.App, cfg map[string]any) *tools.R
 	if err != nil {
 		t.Fatalf("构造 http-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(cfg))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(cfg))
 	if err != nil {
 		t.Fatalf("挂载 http-helper 失败: %v", err)
 	}
@@ -95,7 +96,7 @@ func TestSearchDeepSeek(t *testing.T) {
 
 	t.Setenv("ADA_SECRET_DEEPSEEK_API_KEY", secret)
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	mountBuiltin(t, app, "seam-secrets", nil)
@@ -135,7 +136,7 @@ func TestSearchDeepSeek(t *testing.T) {
 // TestSearchDeepSeekWithoutSecret 守住 fail-closed:显式选 deepseek 但没有 secret 时
 // 必须报错并指出配置方式,而不是悄悄换成别的引擎。
 func TestSearchDeepSeekWithoutSecret(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	reg := mountHTTPHelper(t, app, map[string]any{"searchProvider": "deepseek"})
@@ -161,7 +162,7 @@ func TestSearchDuckDuckGo(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	reg := mountHTTPHelper(t, app, map[string]any{
@@ -197,7 +198,7 @@ func TestSearchAutoFallsBackToDuckDuckGo(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	reg := mountHTTPHelper(t, app, map[string]any{
@@ -228,7 +229,7 @@ func TestSearchSearXNG(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	reg := mountHTTPHelper(t, app, map[string]any{

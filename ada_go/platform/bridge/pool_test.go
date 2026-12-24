@@ -6,12 +6,13 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
@@ -35,21 +36,21 @@ export function apply(ctx: Ctx) {
 
 func mountPoolProbe(t *testing.T, pool int) *seamtools.Registry {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	p, err := bridge.New(bridge.Options{Name: "pool-probe", Artifact: buildArtifact(t, map[string]string{"plugin.ts": poolProbeSrc}), Pool: pool})
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("未就绪: %v", err)
 	}
-	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,14 +135,14 @@ export function apply(ctx: any) {
     ctx.tool({ name: "only_first", input: { type: "object", properties: {} } }, () => "x")
   }
 }`
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
 	mountBuiltin(t, app, "seam-tools", nil)
 	p, err := bridge.New(bridge.Options{Name: "pool-mismatch", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src}), Pool: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载调用本身应成功(错误在 Ready 暴露): %v", err)
 	}
@@ -161,13 +162,13 @@ type Ctx = {
 export function apply(ctx: Ctx) {
   ctx.waterfall("pool/probe", (input: any, next: any) => next(Number(input) + 1), 10)
 }`
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	p, err := bridge.New(bridge.Options{Name: "pool-waterfall", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src}), Pool: 2})
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
@@ -180,7 +181,7 @@ export function apply(ctx: Ctx) {
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
-	app.Root().OnWaterfall("pool/probe", func(ctx context.Context, _ *kernel.Context, in any, next kernel.Next) (any, error) {
+	app.Root().OnWaterfall("pool/probe", func(ctx context.Context, _ contract.Context, in any, next contract.Next) (any, error) {
 		arrived <- int(toInt(in))
 		select {
 		case <-release:
@@ -188,7 +189,7 @@ export function apply(ctx: Ctx) {
 			return nil, ctx.Err()
 		}
 		return next(in)
-	}, kernel.WithTimeout(15*time.Second))
+	}, contract.WithTimeout(15*time.Second))
 
 	type outcome struct {
 		got any

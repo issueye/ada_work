@@ -3,11 +3,12 @@ package agentloop_test
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -16,10 +17,10 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-func mountGuarded(t *testing.T, loopCfg map[string]any, steps []replay.Step) (*agentloop.Agent, *kernel.App) {
+func mountGuarded(t *testing.T, loopCfg map[string]any, steps []replay.Step) (*agentloop.Agent, *kernaltest.App) {
 	t.Helper()
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(ctx) })
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -27,7 +28,7 @@ func mountGuarded(t *testing.T, loopCfg map[string]any, steps []replay.Step) (*a
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -85,9 +86,9 @@ func finalStep(text string, in, out int) replay.Step {
 	}}
 }
 
-func okTool(t *testing.T, app *kernel.App) {
+func okTool(t *testing.T, app *kernaltest.App) {
 	t.Helper()
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +136,7 @@ func TestRepeatedToolFailureCircuitBreaker(t *testing.T) {
 		finalStep("must-not-run", 999, 999),
 	}
 	ag, app := mountGuarded(t, nil, steps)
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +197,7 @@ func TestRepeatedFailureResetsOnSuccess(t *testing.T) {
 		finalStep("done", 1, 1),
 	}
 	ag, app := mountGuarded(t, nil, steps)
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +237,7 @@ func TestRepeatedFailureResetsOnNextTurn(t *testing.T) {
 		finalStep("fresh-turn-ok", 10, 2),
 	}
 	ag, app := mountGuarded(t, nil, steps)
-	reg, err := kernel.Service[*tools.Registry](app.Root(), "tools")
+	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

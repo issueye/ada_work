@@ -8,10 +8,10 @@ package workspaceguard
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"path"
 	"strings"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
 )
 
@@ -98,15 +98,15 @@ func match(pattern, rel string) bool {
 }
 
 // Plugin 返回 workspace-guard 插件:inject workspace,注册路径拒绝装饰器。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*workspace.Chain](ctx, workspace.ServiceName)
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*workspace.Chain](ctx, workspace.ServiceName)
 		if err != nil {
 			return nil, err
 		}
 		var conf Config
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "workspace-guard: 解析配置失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "workspace-guard: 解析配置失败: %v", err)
 		}
 		return chain.Decorate(func(inner workspace.Service) workspace.Service {
 			return New(inner, conf, func(c context.Context, name string, payload any) {

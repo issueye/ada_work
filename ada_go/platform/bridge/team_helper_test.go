@@ -5,11 +5,12 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
@@ -172,11 +173,11 @@ func (f *fakeTeamHost) Invoke(_ context.Context, _ string, method string, params
 
 func mountTeamHelper(t *testing.T, fake *fakeTeamHost) *seamtools.Registry {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p kernel.Plugin) {
+	mount := func(p contract.Plugin) {
 		t.Helper()
-		f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+		f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
@@ -186,7 +187,7 @@ func mountTeamHelper(t *testing.T, fake *fakeTeamHost) *seamtools.Registry {
 	}
 	mount(seamtools.Plugin())
 	mount(rpc.Plugin())
-	reg, err := kernel.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
+	reg, err := contract.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +204,7 @@ func mountTeamHelper(t *testing.T, fake *fakeTeamHost) *seamtools.Registry {
 		t.Fatalf("构造 team-helper 失败: %v", err)
 	}
 	mount(p)
-	tools, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
+	tools, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
 	if err != nil {
 		t.Fatal(err)
 	}

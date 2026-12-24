@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +13,6 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
@@ -25,7 +26,7 @@ import (
 // 投影存在且超过 contextBudget 时,agent 必须返回 ECONTEXT,而不是把超长请求发给模型。
 func TestContextBudgetReturnsECONTEXT(t *testing.T) {
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(ctx) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -33,7 +34,7 @@ func TestContextBudgetReturnsECONTEXT(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -75,7 +76,7 @@ func TestContextBudgetReturnsECONTEXT(t *testing.T) {
 // 超预算时 agent 应调用 compaction 服务,压缩后继续请求,而不是直接拒绝。
 func TestCompactionFitsBudget(t *testing.T) {
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(ctx) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -83,7 +84,7 @@ func TestCompactionFitsBudget(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -140,7 +141,7 @@ func TestCompactionFitsBudget(t *testing.T) {
 // 首次响应真实用量 650 达到 1000×50%=500，下一次调用前应写入 compact/summary 并继续完成。
 func TestAutoCompactionAtModelWindowThreshold(t *testing.T) {
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(ctx) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -148,7 +149,7 @@ func TestAutoCompactionAtModelWindowThreshold(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -204,7 +205,7 @@ func TestAutoCompactionAtModelWindowThreshold(t *testing.T) {
 func TestParallelTools(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(ctx) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -212,7 +213,7 @@ func TestParallelTools(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -223,8 +224,8 @@ func TestParallelTools(t *testing.T) {
 
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
-	barrier := kernel.Func("barrier-tools", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*tools.Registry](ctx, "tools")
+	barrier := contract.Func("barrier-tools", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*tools.Registry](ctx, "tools")
 		if err != nil {
 			return nil, err
 		}
@@ -246,7 +247,7 @@ func TestParallelTools(t *testing.T) {
 	mount("session-memory", nil)
 	mount("seam-prompts", nil)
 	mount("seam-tools", nil)
-	fiber, err := app.Plugin(barrier, kernel.NewConfig(nil))
+	fiber, err := app.Plugin(barrier, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 barrier 失败: %v", err)
 	}
@@ -304,7 +305,7 @@ func TestParallelTools(t *testing.T) {
 func TestNoStepLimit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(ctx) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -312,7 +313,7 @@ func TestNoStepLimit(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -320,8 +321,8 @@ func TestNoStepLimit(t *testing.T) {
 			t.Fatalf("等待 %s 就绪失败: %v", id, err)
 		}
 	}
-	noop := kernel.Func("noop-tools", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*tools.Registry](ctx, "tools")
+	noop := contract.Func("noop-tools", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*tools.Registry](ctx, "tools")
 		if err != nil {
 			return nil, err
 		}
@@ -350,7 +351,7 @@ func TestNoStepLimit(t *testing.T) {
 	mount("session-memory", nil)
 	mount("seam-prompts", nil)
 	mount("seam-tools", nil)
-	fiber, err := app.Plugin(noop, kernel.NewConfig(nil))
+	fiber, err := app.Plugin(noop, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +393,7 @@ func TestTurnWithReplayAndTool(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -400,7 +401,7 @@ func TestTurnWithReplayAndTool(t *testing.T) {
 		if !ok {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -492,7 +493,7 @@ func TestTurnWithReplayAndTool(t *testing.T) {
 func TestWorkspaceBindingPropagates(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(ctx) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -500,7 +501,7 @@ func TestWorkspaceBindingPropagates(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
@@ -510,8 +511,8 @@ func TestWorkspaceBindingPropagates(t *testing.T) {
 	}
 
 	got := make(chan workspace.Binding, 1)
-	capture := kernel.Func("capture-workspace", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*tools.Registry](ctx, "tools")
+	capture := contract.Func("capture-workspace", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*tools.Registry](ctx, "tools")
 		if err != nil {
 			return nil, err
 		}
@@ -529,7 +530,7 @@ func TestWorkspaceBindingPropagates(t *testing.T) {
 	mount("session-memory", nil)
 	mount("seam-prompts", nil)
 	mount("seam-tools", nil)
-	fiber, err := app.Plugin(capture, kernel.NewConfig(nil))
+	fiber, err := app.Plugin(capture, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 capture 失败: %v", err)
 	}
@@ -580,7 +581,7 @@ func TestWorkspaceBindingPropagates(t *testing.T) {
 // 也有 image 块(MimeType + base64 Resource),而不是把图片降级成文字。
 func TestRunImagesRecordsImageBlock(t *testing.T) {
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	defer func() { _ = app.Stop(ctx) }()
 	mount := func(id string, cfg map[string]any) {
 		t.Helper()
@@ -588,7 +589,7 @@ func TestRunImagesRecordsImageBlock(t *testing.T) {
 		if !ok {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}

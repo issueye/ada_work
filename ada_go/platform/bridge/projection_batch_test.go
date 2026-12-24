@@ -6,10 +6,11 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
@@ -51,9 +52,9 @@ export function apply(ctx: any) {
 }`
 
 // mountProjectionProbe 挂一个同时提供 session.projection 与计数服务的 TS 插件。
-func mountProjectionProbe(t *testing.T) (*kernel.App, session.Session, *jsrt.Service) {
+func mountProjectionProbe(t *testing.T) (*kernaltest.App, session.Session, *jsrt.Service) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-session", nil)
 	mountBuiltin(t, app, "session-memory", nil)
@@ -62,14 +63,14 @@ func mountProjectionProbe(t *testing.T) (*kernel.App, session.Session, *jsrt.Ser
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 bridge 失败: %v", err)
 	}
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("bridge 未就绪: %v", err)
 	}
-	reg, err := kernel.Service[*session.Registry](app.Root(), "session")
+	reg, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}

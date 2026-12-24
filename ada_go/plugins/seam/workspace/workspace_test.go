@@ -2,11 +2,12 @@ package workspace_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
 )
@@ -166,16 +167,16 @@ func TestErrorsAndOps(t *testing.T) {
 
 // 5. seam 插件只提供服务值;未装 provider 时消费者拿到 EUNIMPLEMENTED。
 func TestPluginProvidesChain(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = app.Stop(ctx)
 	})
-	if _, err := app.Plugin(workspace.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(workspace.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam 插件失败: %v", err)
 	}
-	chain, err := kernel.Service[*workspace.Chain](app.Root(), workspace.ServiceName)
+	chain, err := contract.Service[*workspace.Chain](app.Root(), workspace.ServiceName)
 	if err != nil {
 		t.Fatalf("取 workspace 服务失败: %v", err)
 	}

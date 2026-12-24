@@ -2,9 +2,10 @@ package sandboxnone_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	sandboxnone "github.com/issueye/ada_go_v2/plugins/provider/sandbox-none"
 	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
@@ -79,13 +80,13 @@ func TestInvalidMode(t *testing.T) {
 
 // 4. 经内核装配:seam + provider,消费者按默认后端判定。
 func TestKernelIntegration(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 
-	if _, err := app.Plugin(seamsandbox.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamsandbox.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam 失败: %v", err)
 	}
-	if _, err := app.Plugin(sandboxnone.Plugin(), kernel.NewConfig(map[string]any{"mode": string(seamsandbox.ModeWorkspaceWrite)})); err != nil {
+	if _, err := app.Plugin(sandboxnone.Plugin(), contract.NewConfig(map[string]any{"mode": string(seamsandbox.ModeWorkspaceWrite)})); err != nil {
 		t.Fatalf("挂载 provider 失败: %v", err)
 	}
 
@@ -93,8 +94,8 @@ func TestKernelIntegration(t *testing.T) {
 		allowWorkspace bool
 		denyPlugin     bool
 	)
-	consumer := kernel.Func("consumer", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		registry, err := kernel.Service[*seamsandbox.Registry](ctx, "sandbox")
+	consumer := contract.Func("consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		registry, err := contract.Service[*seamsandbox.Registry](ctx, "sandbox")
 		if err != nil {
 			return nil, err
 		}
@@ -114,7 +115,7 @@ func TestKernelIntegration(t *testing.T) {
 		denyPlugin = !d2.Allow
 		return nil, nil
 	}).WithInject("sandbox")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
 	if !allowWorkspace || !denyPlugin {
@@ -124,12 +125,12 @@ func TestKernelIntegration(t *testing.T) {
 
 // 5. 无 provider 时 Get 返回 EUNIMPLEMENTED。
 func TestRegistryWithoutProvider(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamsandbox.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(seamsandbox.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam 失败: %v", err)
 	}
-	registry, err := kernel.Service[*seamsandbox.Registry](app.Root(), "sandbox")
+	registry, err := contract.Service[*seamsandbox.Registry](app.Root(), "sandbox")
 	if err != nil {
 		t.Fatalf("取服务失败: %v", err)
 	}

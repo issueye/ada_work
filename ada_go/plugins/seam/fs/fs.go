@@ -9,11 +9,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -218,7 +218,7 @@ type decoration struct {
 func NewChain() *Chain { return &Chain{} }
 
 // Install 安装底座实现;重复安装报错(一个 fs 只能有一个实现)。
-func (c *Chain) Install(base FS) (kernel.Dispose, error) {
+func (c *Chain) Install(base FS) (contract.Dispose, error) {
 	if base == nil {
 		return nil, Invalid("fs: 底座实现不能为 nil")
 	}
@@ -243,7 +243,7 @@ func (c *Chain) Install(base FS) (kernel.Dispose, error) {
 }
 
 // Decorate 注册装饰器;priority 高者在外层(先判),同级后注册者在外层。
-func (c *Chain) Decorate(fn func(FS) FS, priority int) (kernel.Dispose, error) {
+func (c *Chain) Decorate(fn func(FS) FS, priority int) (contract.Dispose, error) {
 	if fn == nil {
 		return nil, Invalid("fs: 装饰器不能为 nil")
 	}
@@ -342,9 +342,9 @@ const pluginID = "seam-fs"
 const EventObserve = "fs/observe"
 
 // Plugin 返回 seam/fs 插件:只提供 fs 服务(Chain),不提供实现。
-func Plugin() kernel.Plugin {
-	return kernel.Func(pluginID, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		_, err := ctx.Provide("fs", NewChain(), kernel.WithVersion(1), kernel.WithKind("object"))
+func Plugin() contract.Plugin {
+	return contract.Func(pluginID, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		_, err := ctx.Provide("fs", NewChain(), contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("fs")
 }

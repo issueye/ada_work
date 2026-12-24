@@ -2,12 +2,13 @@ package hostmod_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
 	"github.com/issueye/ada_go_v2/platform/hostmod"
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_jsrt/pluginhost"
 )
 
@@ -31,9 +32,9 @@ func TestDefaultRegistryHasSamples(t *testing.T) {
 }
 
 func TestPluginProvidesRegistryService(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	f, err := app.Plugin(hostmod.Plugin(), kernel.NewConfig(nil))
+	f, err := app.Plugin(hostmod.Plugin(), contract.NewConfig(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

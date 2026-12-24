@@ -7,9 +7,9 @@ package sandboxnone
 import (
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"strings"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -102,9 +102,9 @@ func (n *None) Facts(context.Context, seamsandbox.Request) seamsandbox.Facts {
 }
 
 // Plugin 返回 sandbox-none 插件:inject sandbox seam,把后端注册进去。
-func Plugin() kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		registry, err := kernel.Service[*seamsandbox.Registry](ctx, "sandbox")
+func Plugin() contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		registry, err := contract.Service[*seamsandbox.Registry](ctx, "sandbox")
 		if err != nil {
 			return nil, err
 		}

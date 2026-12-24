@@ -8,10 +8,11 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -33,9 +34,9 @@ func userMessageEvent(t *testing.T, text string) session.Event {
 	return session.Event{Type: session.TypeUserMessage, Data: data}
 }
 
-func openMemorySession(t *testing.T, app *kernel.App) session.Session {
+func openMemorySession(t *testing.T, app *kernaltest.App) session.Session {
 	t.Helper()
-	reg, err := kernel.Service[*session.Registry](app.Root(), "session")
+	reg, err := contract.Service[*session.Registry](app.Root(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func openMemorySession(t *testing.T, app *kernel.App) session.Session {
 }
 
 func TestCompactionBasicTSAppendsSummary(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-session", nil)
 	mountBuiltin(t, app, "session-memory", nil)
@@ -111,7 +112,7 @@ func TestCompactionBasicTSAppendsSummary(t *testing.T) {
 
 func TestCompactionBasicTSWithModelSummary(t *testing.T) {
 	ctx := context.Background()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(ctx) })
 	mountBuiltin(t, app, "seam-session", nil)
 	mountBuiltin(t, app, "session-memory", nil)
@@ -159,7 +160,7 @@ func TestCompactionBasicTSWithModelSummary(t *testing.T) {
 }
 
 func TestCompactionBasicTSNoopWhenShort(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-session", nil)
 	mountBuiltin(t, app, "session-memory", nil)
@@ -185,7 +186,7 @@ func TestCompactionBasicTSNoopWhenShort(t *testing.T) {
 // TestCompactionBasicTSEmptySummaryFallback 守住没有可摘要文本时的占位摘要,
 // 以及 maxSummaryRune 对摘要长度的截断。
 func TestCompactionBasicTSEmptySummaryFallback(t *testing.T) {
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-session", nil)
 	mountBuiltin(t, app, "session-memory", nil)

@@ -2,12 +2,13 @@ package fsredact_test
 
 import (
 	"context"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	fsredact "github.com/issueye/ada_go_v2/plugins/policy/fs-redact"
 	fsloc "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
@@ -102,16 +103,16 @@ func TestKernelIntegration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("AKIAABCDEFGHIJKLMNOP"), 0o644); err != nil {
 		t.Fatalf("写文件失败: %v", err)
 	}
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	for _, p := range []kernel.Plugin{seamfs.Plugin(), fsloc.Plugin(), fsredact.Plugin()} {
-		if _, err := app.Plugin(p, kernel.NewConfig(map[string]any{"workspace": dir})); err != nil {
+	for _, p := range []contract.Plugin{seamfs.Plugin(), fsloc.Plugin(), fsredact.Plugin()} {
+		if _, err := app.Plugin(p, contract.NewConfig(map[string]any{"workspace": dir})); err != nil {
 			t.Fatalf("挂载失败: %v", err)
 		}
 	}
 	var content string
-	consumer := kernel.Func("consumer", func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		chain, err := kernel.Service[*seamfs.Chain](ctx, "fs")
+	consumer := contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
 		}
@@ -126,7 +127,7 @@ func TestKernelIntegration(t *testing.T) {
 		content = res.Content
 		return nil, nil
 	}).WithInject("fs")
-	if _, err := app.Plugin(consumer, kernel.NewConfig(nil)); err != nil {
+	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
 	if strings.Contains(content, "AKIAABCDEFGHIJKLMNOP") {

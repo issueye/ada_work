@@ -12,11 +12,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"io"
 	"sync"
 	"sync/atomic"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -298,7 +298,7 @@ func codeOf(err error) string {
 	if errors.As(err, &se) {
 		return string(se.Code)
 	}
-	var ke *kernel.Error
+	var ke *contract.Error
 	if errors.As(err, &ke) {
 		return string(ke.Code)
 	}

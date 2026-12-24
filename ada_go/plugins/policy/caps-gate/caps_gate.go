@@ -9,9 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
 )
@@ -38,7 +38,7 @@ type fsGate struct {
 }
 
 func (g *fsGate) judge(ctx context.Context, spec, target string) error {
-	id, ok := kernel.Principal(ctx)
+	id, ok := contract.Principal(ctx)
 	if !ok {
 		return seamfs.Denied("cap", "缺少调用者身份:请使用 ctx.Context() 携带 principal")
 	}
@@ -96,7 +96,7 @@ type shellGate struct {
 }
 
 func (g *shellGate) judge(ctx context.Context, program string) error {
-	id, ok := kernel.Principal(ctx)
+	id, ok := contract.Principal(ctx)
 	if !ok {
 		return seamshell.Denied("cap", "缺少调用者身份:请使用 ctx.Context() 携带 principal")
 	}
@@ -135,11 +135,11 @@ type grantsConfig struct {
 }
 
 // Plugin 返回 caps-gate 插件:可选 inject fs / shell,按配置的 grants 强制能力授权。
-func Plugin() kernel.Plugin {
-	return kernel.Func(PolicyName, func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		var conf grantsConfig
 		if err := cfg.Decode(&conf); err != nil {
-			return nil, kernel.Fail(kernel.CodeInvalid, "caps-gate: 解析 grants 失败: %v", err)
+			return nil, contract.Fail(contract.CodeInvalid, "caps-gate: 解析 grants 失败: %v", err)
 		}
 		// 优先使用注入的 caps 服务(caps-static 提供),这样宿主可以把清单 caps
 		// 与 install 的 trust 灌进同一个 Broker;没有服务时才退回 config grants。
@@ -154,12 +154,12 @@ func Plugin() kernel.Plugin {
 		if !fromService {
 			for plugin, list := range conf.Grants {
 				if err := broker.Grant(plugin, list...); err != nil {
-					return nil, kernel.Fail(kernel.CodeInvalid, "caps-gate: 授予 %q 失败: %v", plugin, err)
+					return nil, contract.Fail(contract.CodeInvalid, "caps-gate: 授予 %q 失败: %v", plugin, err)
 				}
 			}
 		}
 
-		var disposers []kernel.Dispose
+		var disposers []contract.Dispose
 		if v, ok := ctx.TryService("fs"); ok {
 			if chain, ok := v.(*seamfs.Chain); ok {
 				d, err := chain.Decorate(func(inner seamfs.FS) seamfs.FS {

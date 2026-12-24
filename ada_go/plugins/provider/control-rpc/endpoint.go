@@ -10,9 +10,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"strings"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
@@ -63,11 +63,11 @@ func (s *Server) handle(ctx context.Context, method string, params json.RawMessa
 }
 
 // BindUpdates 订阅 control/update 并转发成线事件(零映射:载荷就是 control.Update)。
-func (s *Server) BindUpdates(root *kernel.Context) kernel.Dispose {
+func (s *Server) BindUpdates(root contract.Context) contract.Dispose {
 	if root == nil {
 		return func(context.Context) error { return nil }
 	}
-	return root.On(control.EventUpdate, func(_ context.Context, _ *kernel.Context, args []any) (any, error) {
+	return root.On(control.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil
 		}
@@ -80,8 +80,8 @@ func (s *Server) BindUpdates(root *kernel.Context) kernel.Dispose {
 
 // BindApproval 把控制端点注册成 approval 审批人:审批请求以反向
 // session.permission 请求发回宿主,由宿主弹窗决定。
-func (s *Server) BindApproval(root *kernel.Context) (kernel.Dispose, error) {
-	reg, err := kernel.Service[*approval.Registry](root, "approval")
+func (s *Server) BindApproval(root contract.Context) (contract.Dispose, error) {
+	reg, err := contract.Service[*approval.Registry](root, "approval")
 	if err != nil {
 		return nil, fmt.Errorf("control-rpc: 没有 approval 服务: %w", err)
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 )
 
@@ -24,7 +25,7 @@ func main() {
 
 	// 三个插件：greeting 提供服务，upper 依赖它，presenter 依赖 upper 并订阅事件。
 	// 挂载顺序故意反过来，验证依赖决定激活顺序而不是声明顺序。
-	greeting := kernel.Func("greeting", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	greeting := contract.Func("greeting", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		prefix := cfg.String("prefix")
 		if prefix == "" {
 			prefix = "你好"
@@ -38,8 +39,8 @@ func main() {
 	}).WithProvide("greeting").
 		WithSchema(schemaWithPrefix())
 
-	upper := kernel.Func("upper", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		base, err := kernel.Service[string](ctx, "greeting")
+	upper := contract.Func("upper", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		base, err := contract.Service[string](ctx, "greeting")
 		if err != nil {
 			return nil, err
 		}
@@ -48,17 +49,17 @@ func main() {
 		return nil, err
 	}).WithInject("greeting").WithProvide("upper")
 
-	presenter := kernel.Func("presenter", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		text, err := kernel.Service[string](ctx, "upper")
+	presenter := contract.Func("presenter", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		text, err := contract.Service[string](ctx, "upper")
 		if err != nil {
 			return nil, err
 		}
 		fmt.Println("[presenter] 渲染:", text)
-		ctx.On("demo/visit", func(_ context.Context, c *kernel.Context, args []any) (any, error) {
+		ctx.On("demo/visit", func(_ context.Context, c contract.Context, args []any) (any, error) {
 			fmt.Println("[presenter] 收到访问事件，参数:", args)
 			return nil, nil
 		})
-		_, err = ctx.Effect("订阅", func() (kernel.Dispose, error) {
+		_, err = ctx.Effect("订阅", func() (contract.Dispose, error) {
 			return func(context.Context) error {
 				fmt.Println("[presenter] 退订")
 				return nil
@@ -67,8 +68,8 @@ func main() {
 		return nil, err
 	}).WithInject("upper")
 
-	for _, p := range []kernel.Plugin{presenter, upper, greeting} {
-		f, err := app.Plugin(p, kernel.NewConfig(nil))
+	for _, p := range []contract.Plugin{presenter, upper, greeting} {
+		f, err := app.Plugin(p, contract.NewConfig(nil))
 		if err != nil {
 			fmt.Println("挂载失败:", err)
 			return

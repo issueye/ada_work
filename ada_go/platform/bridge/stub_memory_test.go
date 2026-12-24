@@ -5,17 +5,16 @@ package bridge_test
 // 这里用一个小 TS 插件注入固定段落,只用于位置断言。
 
 import (
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/issueye/ada_go_v2/platform/kernel"
 )
 
 const stubMemoryMark = "【长期记忆】"
 
 // mountStubMemory 挂一个最小插件:在 llm/request 末尾注入固定记忆段。
-func mountStubMemory(t *testing.T, app *kernel.App) {
+func mountStubMemory(t *testing.T, app *kernaltest.App) {
 	t.Helper()
 	dir := t.TempDir()
 	manifest := `{

@@ -13,13 +13,13 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"io"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/plugins/seam/ask"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -220,9 +220,9 @@ func (a *Asker) Notify(_ context.Context, n ask.Notification) error {
 }
 
 // PluginWithIO 返回使用指定 IO 的 ask-cli 插件。
-func PluginWithIO(r io.Reader, out io.Writer) kernel.Plugin {
-	return kernel.Func(ProviderName, func(ctx *kernel.Context, _ kernel.Config) (kernel.Dispose, error) {
-		reg, err := kernel.Service[*ask.Registry](ctx, ask.ServiceName)
+func PluginWithIO(r io.Reader, out io.Writer) contract.Plugin {
+	return contract.Func(ProviderName, func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		reg, err := contract.Service[*ask.Registry](ctx, ask.ServiceName)
 		if err != nil {
 			return nil, err
 		}
@@ -231,7 +231,7 @@ func PluginWithIO(r io.Reader, out io.Writer) kernel.Plugin {
 }
 
 // Plugin 返回使用标准输入输出的 ask-cli 插件。
-func Plugin() kernel.Plugin {
+func Plugin() contract.Plugin {
 	return PluginWithIO(os.Stdin, os.Stdout)
 }
 

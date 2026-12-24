@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 )
 
@@ -30,8 +31,8 @@ func TestDependencyGating(t *testing.T) {
 	a := newApp(t)
 
 	var got string
-	consumer := kernel.Func("consumer", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		v, err := kernel.Service[string](ctx, "greeting")
+	consumer := contract.Func("consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		v, err := contract.Service[string](ctx, "greeting")
 		if err != nil {
 			return nil, err
 		}
@@ -39,23 +40,23 @@ func TestDependencyGating(t *testing.T) {
 		return nil, nil
 	}).WithInject("greeting").WithProvide("consumer")
 
-	cf, err := a.Plugin(consumer, kernel.NewConfig(nil))
+	cf, err := a.Plugin(consumer, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
-	if cf.State() != kernel.Pending {
+	if cf.State() != contract.Pending {
 		t.Fatalf("依赖缺失时应为 pending，实际 %s", cf.State())
 	}
 
-	provider := kernel.Func("provider", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	provider := contract.Func("provider", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("greeting", "你好")
 		return nil, err
 	}).WithProvide("greeting")
-	if _, err := a.Plugin(provider, kernel.NewConfig(nil)); err != nil {
+	if _, err := a.Plugin(provider, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载提供者失败: %v", err)
 	}
 
-	if cf.State() != kernel.Active {
+	if cf.State() != contract.Active {
 		t.Fatalf("提供者上线后消费者应 active，实际 %s", cf.State())
 	}
 	if got != "你好" {
@@ -75,16 +76,16 @@ func TestTopologicalActivation(t *testing.T) {
 		order = append(order, name)
 	}
 
-	c := kernel.Func("c", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		if _, err := kernel.Service[string](ctx, "b"); err != nil {
+	c := contract.Func("c", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		if _, err := contract.Service[string](ctx, "b"); err != nil {
 			return nil, err
 		}
 		record("c")
 		return nil, nil
 	}).WithInject("b")
 
-	b := kernel.Func("b", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		if _, err := kernel.Service[string](ctx, "a"); err != nil {
+	b := contract.Func("b", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		if _, err := contract.Service[string](ctx, "a"); err != nil {
 			return nil, err
 		}
 		record("b")
@@ -92,14 +93,14 @@ func TestTopologicalActivation(t *testing.T) {
 		return nil, err
 	}).WithInject("a").WithProvide("b")
 
-	ap := kernel.Func("a", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	ap := contract.Func("a", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		record("a")
 		_, err := ctx.Provide("a", "a")
 		return nil, err
 	}).WithProvide("a")
 
-	for _, p := range []kernel.Plugin{c, b, ap} {
-		if _, err := a.Plugin(p, kernel.NewConfig(nil)); err != nil {
+	for _, p := range []contract.Plugin{c, b, ap} {
+		if _, err := a.Plugin(p, contract.NewConfig(nil)); err != nil {
 			t.Fatalf("挂载失败: %v", err)
 		}
 	}
@@ -115,10 +116,10 @@ func TestTopologicalActivation(t *testing.T) {
 func TestEffectReverseOrder(t *testing.T) {
 	a := newApp(t)
 	var order []string
-	p := kernel.Func("effecter", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	p := contract.Func("effecter", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		for _, name := range []string{"a", "b", "c"} {
 			n := name
-			if _, err := ctx.Effect("扣-"+n, func() (kernel.Dispose, error) {
+			if _, err := ctx.Effect("扣-"+n, func() (contract.Dispose, error) {
 				return func(context.Context) error {
 					order = append(order, n)
 					return nil
@@ -129,7 +130,7 @@ func TestEffectReverseOrder(t *testing.T) {
 		}
 		return nil, nil
 	})
-	f, err := a.Plugin(p, kernel.NewConfig(nil))
+	f, err := a.Plugin(p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
@@ -144,12 +145,12 @@ func TestEffectReverseOrder(t *testing.T) {
 // 4. 父子级联：父卸载时子插件被回收。
 func TestDisposeCascade(t *testing.T) {
 	a := newApp(t)
-	child := kernel.Func("child", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	child := contract.Func("child", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		return nil, nil
 	})
-	var childFiber *kernel.Fiber
-	parent := kernel.Func("parent", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		f, err := ctx.Plugin(child, kernel.NewConfig(nil))
+	var childFiber contract.Fiber
+	parent := contract.Func("parent", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		f, err := ctx.Plugin(child, contract.NewConfig(nil))
 		if err != nil {
 			return nil, err
 		}
@@ -157,17 +158,17 @@ func TestDisposeCascade(t *testing.T) {
 		return nil, nil
 	})
 
-	pf, err := a.Plugin(parent, kernel.NewConfig(nil))
+	pf, err := a.Plugin(parent, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
-	if childFiber == nil || childFiber.State() != kernel.Active {
+	if childFiber == nil || childFiber.State() != contract.Active {
 		t.Fatalf("子插件应已激活")
 	}
 	if err := pf.Dispose(context.Background()); err != nil {
 		t.Fatalf("卸载父插件失败: %v", err)
 	}
-	if childFiber.State() != kernel.Disposed {
+	if childFiber.State() != contract.Disposed {
 		t.Fatalf("父卸载后子插件应 disposed，实际 %s", childFiber.State())
 	}
 }
@@ -175,23 +176,23 @@ func TestDisposeCascade(t *testing.T) {
 // 5. 可见性：未 inject 的服务不可见。
 func TestServiceVisibility(t *testing.T) {
 	a := newApp(t)
-	provider := kernel.Func("provider", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	provider := contract.Func("provider", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("secret-value", 42)
 		return nil, err
 	})
-	if _, err := a.Plugin(provider, kernel.NewConfig(nil)); err != nil {
+	if _, err := a.Plugin(provider, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载提供者失败: %v", err)
 	}
 
-	nosy := kernel.Func("nosy", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	nosy := contract.Func("nosy", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Service("secret-value")
 		return nil, err
 	})
-	f, err := a.Plugin(nosy, kernel.NewConfig(nil))
+	f, err := a.Plugin(nosy, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
-	if f.State() != kernel.Failed {
+	if f.State() != contract.Failed {
 		t.Fatalf("未 inject 却取服务应失败，实际 %s", f.State())
 	}
 }
@@ -212,19 +213,19 @@ func TestConfigDefaultsAndValidation(t *testing.T) {
 	}
 	var n int
 	var name string
-	p := kernel.Func("with-config", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	p := contract.Func("with-config", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		n = cfg.Int("n")
 		name = cfg.String("name")
 		return nil, nil
 	}).WithSchema(sch)
-	if _, err := a.Plugin(p, kernel.NewConfig(nil)); err != nil {
+	if _, err := a.Plugin(p, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
 	if n != 3 || name != "ada" {
 		t.Fatalf("默认值未生效: n=%d name=%q", n, name)
 	}
-	if _, err := a.Plugin(p, kernel.NewConfig(map[string]any{"n": 0})); err != nil {
-		if !kernel.IsCode(err, kernel.CodeConfig) {
+	if _, err := a.Plugin(p, contract.NewConfig(map[string]any{"n": 0})); err != nil {
+		if !contract.IsCode(err, contract.CodeConfig) {
 			t.Fatalf("非法配置应报 ECONFIG，实际 %v", err)
 		}
 	} else {
@@ -244,20 +245,18 @@ func TestEvents(t *testing.T) {
 		order = append(order, n)
 		orderMu.Unlock()
 	}
-	low := ctx.On("demo/order", func(_ context.Context, c *kernel.Context, args []any) (any, error) {
+	low := ctx.On("demo/order", func(_ context.Context, c contract.Context, args []any) (any, error) {
 		appendOrder("low")
 		return nil, nil
-	}, kernel.WithPriority(1))
-	high := ctx.On("demo/order", func(_ context.Context, c *kernel.Context, args []any) (any, error) {
+	}, contract.WithPriority(1))
+	high := ctx.On("demo/order", func(_ context.Context, c contract.Context, args []any) (any, error) {
 		appendOrder("high")
 		return nil, nil
-	}, kernel.WithPriority(10))
+	}, contract.WithPriority(10))
 	defer func() { _ = low(context.Background()) }()
 	defer func() { _ = high(context.Background()) }()
 
-	if err := ctx.Serial(context.Background(), "demo/order"); err != nil {
-		t.Fatalf("parallel 失败: %v", err)
-	}
+	ctx.EmitContext(context.Background(), "demo/order")
 	orderMu.Lock()
 	defer orderMu.Unlock()
 	if len(order) != 2 || order[0] != "high" || order[1] != "low" {
@@ -265,11 +264,11 @@ func TestEvents(t *testing.T) {
 	}
 
 	// waterfall：第一层改写，第二层短路。
-	d1 := ctx.OnWaterfall("demo/flow", func(_ context.Context, c *kernel.Context, in any, next kernel.Next) (any, error) {
+	d1 := ctx.OnWaterfall("demo/flow", func(_ context.Context, c contract.Context, in any, next contract.Next) (any, error) {
 		return next(in.(int) + 1)
 	})
 	defer func() { _ = d1(context.Background()) }()
-	d2 := ctx.OnWaterfall("demo/flow", func(_ context.Context, c *kernel.Context, in any, next kernel.Next) (any, error) {
+	d2 := ctx.OnWaterfall("demo/flow", func(_ context.Context, c contract.Context, in any, next contract.Next) (any, error) {
 		return "短路:" + "ok", nil
 	})
 	defer func() { _ = d2(context.Background()) }()
@@ -285,16 +284,16 @@ func TestEvents(t *testing.T) {
 // 8. 重载 100 次：监听器不重复、作用域不增长。
 func TestReloadDoesNotLeak(t *testing.T) {
 	a := newApp(t)
-	p := kernel.Func("reloader", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
-		ctx.On("demo/reload", func(_ context.Context, c *kernel.Context, args []any) (any, error) { return nil, nil })
-		if _, err := ctx.Effect("timer", func() (kernel.Dispose, error) {
+	p := contract.Func("reloader", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		ctx.On("demo/reload", func(_ context.Context, c contract.Context, args []any) (any, error) { return nil, nil })
+		if _, err := ctx.Effect("timer", func() (contract.Dispose, error) {
 			return func(context.Context) error { return nil }, nil
 		}); err != nil {
 			return nil, err
 		}
 		return nil, nil
 	})
-	f, err := a.Plugin(p, kernel.NewConfig(nil))
+	f, err := a.Plugin(p, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
@@ -320,18 +319,18 @@ func TestReloadDoesNotLeak(t *testing.T) {
 // 9. Apply 失败要回滚已注册的服务，等待它的消费者保持 pending。
 func TestFailedApplyRollsBack(t *testing.T) {
 	a := newApp(t)
-	bad := kernel.Func("bad", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	bad := contract.Func("bad", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("flaky", "x")
 		if err != nil {
 			return nil, err
 		}
-		return nil, kernel.Fail(kernel.CodeInvalid, "故意失败")
+		return nil, contract.Fail(contract.CodeInvalid, "故意失败")
 	}).WithProvide("flaky")
-	bf, err := a.Plugin(bad, kernel.NewConfig(nil))
+	bf, err := a.Plugin(bad, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
-	if bf.State() != kernel.Failed {
+	if bf.State() != contract.Failed {
 		t.Fatalf("应进入 failed，实际 %s", bf.State())
 	}
 	for _, s := range a.Inspect().Services {
@@ -340,14 +339,14 @@ func TestFailedApplyRollsBack(t *testing.T) {
 		}
 	}
 
-	consumer := kernel.Func("needs-flaky", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	consumer := contract.Func("needs-flaky", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		return nil, nil
 	}).WithInject("flaky")
-	cf, err := a.Plugin(consumer, kernel.NewConfig(nil))
+	cf, err := a.Plugin(consumer, contract.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
-	if cf.State() != kernel.Pending {
+	if cf.State() != contract.Pending {
 		t.Fatalf("依赖缺失时应 pending，实际 %s", cf.State())
 	}
 }
@@ -355,11 +354,11 @@ func TestFailedApplyRollsBack(t *testing.T) {
 // 10. 默认值排序稳定性（Inspect 输出可做 golden）。
 func TestInspectStableOrder(t *testing.T) {
 	a := newApp(t)
-	p := kernel.Func("p", func(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, error) {
+	p := contract.Func("p", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("z", 1)
 		return nil, err
 	})
-	if _, err := a.Plugin(p, kernel.NewConfig(nil)); err != nil {
+	if _, err := a.Plugin(p, contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
 	snap := a.Inspect()

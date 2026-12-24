@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"context"
-	"errors"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -11,26 +10,9 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
-// Handler/Next/WaterfallHandler/OnOption 的定义已迁入 contract 契约包;
-// Handler 以具体上下文类型实例化是过渡形态,第二批切换为
-// contract.Handler[contract.Context]。别名保证现有监听器字面量零改动。
-type (
-	Handler          = contract.Handler[*Context]
-	Next             = contract.Next
-	WaterfallHandler = contract.WaterfallHandler[*Context]
-	OnOption         = contract.OnOption
-)
-
-const MaxListenerTimeout = contract.MaxListenerTimeout
-
-var (
-	WithPriority = contract.WithPriority
-	WithTimeout  = contract.WithTimeout
-)
-
 // applyOnOption 把契约选项落到内部监听器上。原 WithOnce 全仓零引用,
 // 冻结前连同 once 机制一并删除,不进契约面。
-func applyOnOption(l *listener, o OnOption) {
+func applyOnOption(l *listener, o contract.OnOption) {
 	if o.PrioritySet {
 		l.priority = o.Priority
 	}
@@ -44,8 +26,8 @@ type listener struct {
 	name     string
 	priority int
 	timeout  time.Duration
-	h        Handler
-	w        WaterfallHandler
+	h        contract.Handler
+	w        contract.WaterfallHandler
 	owner    string
 }
 
@@ -69,21 +51,21 @@ func newEventHub(defTimeout time.Duration) *eventHub {
 	if defTimeout <= 0 {
 		defTimeout = 2 * time.Second
 	}
-	if defTimeout > MaxListenerTimeout {
-		defTimeout = MaxListenerTimeout
+	if defTimeout > contract.MaxListenerTimeout {
+		defTimeout = contract.MaxListenerTimeout
 	}
 	return &eventHub{ls: make(map[string][]*listener), defTimeout: defTimeout}
 }
 
-func (h *eventHub) add(name string, l *listener) Dispose {
+func (h *eventHub) add(name string, l *listener) contract.Dispose {
 	h.mu.Lock()
 	l.id = h.seq.Add(1)
 	l.name = name
 	if l.timeout <= 0 {
 		l.timeout = h.defTimeout
 	}
-	if l.timeout > MaxListenerTimeout {
-		l.timeout = MaxListenerTimeout
+	if l.timeout > contract.MaxListenerTimeout {
+		l.timeout = contract.MaxListenerTimeout
 	}
 	h.ls[name] = append(h.ls[name], l)
 	h.mu.Unlock()
@@ -159,7 +141,7 @@ func (h *eventHub) invoke(ctx context.Context, c *Context, l *listener, args []a
 	go func() {
 		defer func() {
 			if rec := recover(); rec != nil {
-				done <- listenerResult{err: Fail(CodePanic, "监听器 panic: %v", rec)}
+				done <- listenerResult{err: contract.Fail(contract.CodePanic, "监听器 panic: %v", rec)}
 			}
 		}()
 		v, err := l.h(sub, c, args)
@@ -171,7 +153,7 @@ func (h *eventHub) invoke(ctx context.Context, c *Context, l *listener, args []a
 		return r.value, r.err
 	case <-sub.Done():
 		// 超时/取消:停止等待。监听器拿到的是同一个子 ctx,应当自行收尾。
-		return nil, Fail(CodeTimeout, "监听器 %q 超时(%s)", l.name, l.timeout)
+		return nil, contract.Fail(contract.CodeTimeout, "监听器 %q 超时(%s)", l.name, l.timeout)
 	}
 }
 
@@ -185,56 +167,6 @@ func (h *eventHub) emit(ctx context.Context, c *Context, name string, args []any
 			c.app.log.Warn("事件监听失败", "event", name, "err", err)
 		}
 	}
-}
-
-func (h *eventHub) parallel(ctx context.Context, c *Context, name string, args []any) error {
-	if !h.active() {
-		return nil
-	}
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	var errs []error
-	for _, l := range h.snapshot(name) {
-		wg.Add(1)
-		go func(l *listener) {
-			defer wg.Done()
-			if _, err := h.invoke(ctx, c, l, args); err != nil {
-				mu.Lock()
-				errs = append(errs, err)
-				mu.Unlock()
-			}
-		}(l)
-	}
-	wg.Wait()
-	return errors.Join(errs...)
-}
-
-func (h *eventHub) serial(ctx context.Context, c *Context, name string, args []any) error {
-	if !h.active() {
-		return nil
-	}
-	for _, l := range h.snapshot(name) {
-		if _, err := h.invoke(ctx, c, l, args); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (h *eventHub) bail(ctx context.Context, c *Context, name string, args []any) (any, error) {
-	if !h.active() {
-		return nil, nil
-	}
-	for _, l := range h.snapshot(name) {
-		res, err := h.invoke(ctx, c, l, args)
-		if err != nil {
-			return nil, err
-		}
-		if res != nil {
-			return res, nil
-		}
-	}
-	return nil, nil
 }
 
 func (h *eventHub) waterfall(ctx context.Context, c *Context, name string, input any, args []any) (any, error) {
@@ -265,18 +197,18 @@ func (h *eventHub) waterfall(ctx context.Context, c *Context, name string, input
 			mu.Lock()
 			if timedOut {
 				mu.Unlock()
-				return nil, Fail(CodeTimeout, "waterfall 监听器 %q 已超时(%s),拒绝继续下游", l.name, l.timeout)
+				return nil, contract.Fail(contract.CodeTimeout, "waterfall 监听器 %q 已超时(%s),拒绝继续下游", l.name, l.timeout)
 			}
 			if called {
 				mu.Unlock()
-				return nil, Fail(CodeInvalid, "waterfall 监听器 %q 重复调用 Next", l.name)
+				return nil, contract.Fail(contract.CodeInvalid, "waterfall 监听器 %q 重复调用 contract.Next", l.name)
 			}
 			// 双保险:以子上下文的截止时间为准,避免「超时与调用 Next」的竞态窗口里
 			// 放行下游。截止时间之前调用属于正常放行(此时下游已在执行中)。
 			if err := sub.Err(); err != nil {
 				timedOut = true
 				mu.Unlock()
-				return nil, Fail(CodeTimeout, "waterfall 监听器 %q 已超时(%s),拒绝继续下游", l.name, l.timeout)
+				return nil, contract.Fail(contract.CodeTimeout, "waterfall 监听器 %q 已超时(%s),拒绝继续下游", l.name, l.timeout)
 			}
 			called = true
 			mu.Unlock()
@@ -287,7 +219,7 @@ func (h *eventHub) waterfall(ctx context.Context, c *Context, name string, input
 		go func() {
 			defer func() {
 				if rec := recover(); rec != nil {
-					done <- listenerResult{err: Fail(CodePanic, "waterfall 监听器 panic: %v", rec)}
+					done <- listenerResult{err: contract.Fail(contract.CodePanic, "waterfall 监听器 panic: %v", rec)}
 				}
 			}()
 			v, err := l.w(sub, c, in, next)
@@ -301,7 +233,7 @@ func (h *eventHub) waterfall(ctx context.Context, c *Context, name string, input
 			mu.Lock()
 			timedOut = true
 			mu.Unlock()
-			return nil, Fail(CodeTimeout, "waterfall 监听器 %q 超时(%s)", l.name, l.timeout)
+			return nil, contract.Fail(contract.CodeTimeout, "waterfall 监听器 %q 超时(%s)", l.name, l.timeout)
 		}
 	}
 	return run(0, input)

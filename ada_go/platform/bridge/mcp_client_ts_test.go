@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +15,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
@@ -110,9 +110,9 @@ func mcpStringArg(m map[string]any, key string) string {
 }
 
 // mountMCPWith 挂载 seam-tools + 可选测试依赖 + TS mcp-client。
-func mountMCPWith(t *testing.T, conf map[string]any, setup func(*kernel.App)) (*kernel.App, *seamtools.Registry) {
+func mountMCPWith(t *testing.T, conf map[string]any, setup func(*kernaltest.App)) (*kernaltest.App, *seamtools.Registry) {
 	t.Helper()
-	app := kernel.New(kernel.Options{})
+	app := kernaltest.New(kernaltest.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mountBuiltin(t, app, "seam-tools", nil)
 	if setup != nil {
@@ -126,7 +126,7 @@ func mountMCPWith(t *testing.T, conf map[string]any, setup func(*kernel.App)) (*
 	return app, raw.(*seamtools.Registry)
 }
 
-func mountMCP(t *testing.T, conf map[string]any) (*kernel.App, *seamtools.Registry) {
+func mountMCP(t *testing.T, conf map[string]any) (*kernaltest.App, *seamtools.Registry) {
 	return mountMCPWith(t, conf, nil)
 }
 
@@ -208,7 +208,7 @@ func TestMCPLoadsServersFromFile(t *testing.T) {
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, reg := mountMCPWith(t, map[string]any{"file": path}, func(app *kernel.App) {
+	_, reg := mountMCPWith(t, map[string]any{"file": path}, func(app *kernaltest.App) {
 		mountBuiltin(t, app, "seam-fs", nil)
 		mountBuiltin(t, app, "fs-local", map[string]any{
 			"workspace": t.TempDir(),
@@ -242,7 +242,7 @@ func TestMCPDefaultFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".ada", "mcp.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, reg := mountMCPWith(t, map[string]any{}, func(app *kernel.App) {
+	_, reg := mountMCPWith(t, map[string]any{}, func(app *kernaltest.App) {
 		mountBuiltin(t, app, "seam-fs", nil)
 		mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
 	})
@@ -330,7 +330,7 @@ func TestMCPDisabledServerFromFile(t *testing.T) {
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, reg := mountMCPWith(t, map[string]any{"file": path}, func(app *kernel.App) {
+	_, reg := mountMCPWith(t, map[string]any{"file": path}, func(app *kernaltest.App) {
 		mountBuiltin(t, app, "seam-fs", nil)
 		mountBuiltin(t, app, "fs-local", map[string]any{
 			"workspace": t.TempDir(),
@@ -478,7 +478,7 @@ func TestMCPStdioRegistersAndForwardsTools(t *testing.T) {
 				"env":     map[string]any{"ADA_MCP_STDIO_HELPER": "1"},
 			},
 		},
-	}, func(app *kernel.App) {
+	}, func(app *kernaltest.App) {
 		mountBuiltin(t, app, "seam-shell", nil)
 		mountBuiltin(t, app, "shell-local", map[string]any{"workspace": workspace})
 	})
