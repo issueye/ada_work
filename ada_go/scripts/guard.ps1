@@ -260,6 +260,19 @@ if ($kernelBad) {
     Pass "plugins 禁 import 内核本体 / kernaltest 只许测试"
 }
 
+# 8.5 contract API 快照门禁(内核接口冻结第三批):导出面与 golden
+#     testdata/contract_api.txt 比对,实现在 Go 版 platform/guard
+#     TestContractAPISnapshot(ast 遍历),此处直接跑该测试;
+#     本机无 pwsh 时以 Go 版为准。有意变更更新快照:
+#     go test ./platform/guard/ -run TestContractAPISnapshot -update
+#     破坏性变更须升 contract.APIVersion(docs/kernel-contract.md)。
+go test ./platform/guard/ -run TestContractAPISnapshot 2>&1 | Write-Host
+if ($LASTEXITCODE -ne 0) {
+    Fail "contract API 快照" @("导出面与 golden 不一致,见上方 diff;确认有意变更后 -update 更新,破坏性变更升 APIVersion")
+} else {
+    Pass "contract API 快照"
+}
+
 if ($fail -ne 0) {
     Write-Host "`n门禁失败。" -ForegroundColor Red
     exit 1

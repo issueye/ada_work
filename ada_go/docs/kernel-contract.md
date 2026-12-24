@@ -70,5 +70,11 @@ Isolate/Intercept/Extend/Entry/ServiceConfig 保留 experimental，
 
 1. ✅ 瘦身 + contract 骨架 + 别名过渡（本批）
 2. ✅ 签名切换（Apply/Handler 改 `contract.Context`）+ 插件 import 迁移 + 删别名 + guard 棘轮（本批）
-3. API 快照门禁（guard golden）
+3. ✅ API 快照门禁（guard golden）：`platform/guard/api_snapshot_test.go`
+   以 ast 遍历 contract 导出面（类型/接口方法与嵌入/结构体导出字段/
+   函数与方法签名/常量含值，iota 续行显式化），与
+   `platform/guard/testdata/contract_api.txt` 逐行比对；失败信息给出
+   增删行 diff 与更新命令。kernel 本体不入快照（experimental 面可演进，
+   冻结面只有 contract）。guard.ps1 §8.5 同步跑该测试（无 pwsh 时以
+   Go 版为准）。
 4. 一致性测试套件（`contract/conformance`）+ 错误码语义表

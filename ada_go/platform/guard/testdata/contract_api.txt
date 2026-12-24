@@ -1,0 +1,122 @@
+# contract 导出面快照(内核接口冻结第三批,docs/kernel-contract.md)。
+# 本文件由 go test ./platform/guard/ -run TestContractAPISnapshot -update 生成,勿手改。
+# diff 即契约变更评审材料:破坏性变更须升 contract.APIVersion 并保留旧版适配。
+const APIVersion = 1
+const Active State = iota (iota=2)
+const CodeConfig Code = "ECONFIG"
+const CodeCycle Code = "ECYCLE"
+const CodeEffectDisposed Code = "EEFFECTDISPOSED"
+const CodeFiberDisposed Code = "EFIBERDISPOSED"
+const CodeFiberFailed Code = "EFIBERFAILED"
+const CodeInvalid Code = "EINVALID"
+const CodeNotInjected Code = "ENOTINJECTED"
+const CodeNotProvider Code = "ENOTPROVIDER"
+const CodePanic Code = "EPANIC"
+const CodePending Code = "EPENDING"
+const CodeServiceMissing Code = "ESERVICE"
+const CodeServiceRegistered Code = "ESERVICEINUSE"
+const CodeTimeout Code = "ETIMEOUT"
+const Disposed State = iota (iota=5)
+const Failed State = iota (iota=3)
+const Loading State = iota (iota=1)
+const MaxListenerTimeout = 10 * time.Second
+const Pending State = iota
+const Unloading State = iota (iota=4)
+field Error.Code Code
+field Error.Err error
+field Error.Msg string
+field Inject.MinVersion map[string]int
+field Inject.Names []string
+field Inject.Optional []string
+field OnOption.Priority int
+field OnOption.PrioritySet bool
+field OnOption.Timeout time.Duration
+field ServiceSpec.Kind string
+field ServiceSpec.Name string
+field ServiceSpec.Version int
+func Fail(code Code, format string, args ...any) *Error
+func Func(name string, apply func(ctx Context, cfg Config) (Dispose, error)) *FuncPlugin
+func IsCode(err error, code Code) bool
+func NewConfig(m map[string]any) Config
+func Principal(ctx context.Context) (string, bool)
+func Service[T any](c ServiceLookup, name string) (T, error)
+func WithKind(k string) ProvideOption
+func WithPrincipal(ctx context.Context, id string) context.Context
+func WithPriority(p int) OnOption
+func WithTimeout(d time.Duration) OnOption
+func WithVersion(v int) ProvideOption
+func Wrap(code Code, err error, format string, args ...any) *Error
+method (*Error) Error() string
+method (*Error) Unwrap() error
+method (*FuncPlugin) Apply(ctx Context, cfg Config) (Dispose, error)
+method (*FuncPlugin) Config() *schema.Schema
+method (*FuncPlugin) Inject() Inject
+method (*FuncPlugin) Name() string
+method (*FuncPlugin) Provide() []string
+method (*FuncPlugin) WithInject(names ...string) *FuncPlugin
+method (*FuncPlugin) WithOptional(names ...string) *FuncPlugin
+method (*FuncPlugin) WithProvide(names ...string) *FuncPlugin
+method (*FuncPlugin) WithSchema(s *schema.Schema) *FuncPlugin
+method (Config) Bool(key string) bool
+method (Config) Decode(v any) error
+method (Config) Duration(key string) time.Duration
+method (Config) Has(key string) bool
+method (Config) Int(key string) int
+method (Config) Int64(key string) int64
+method (Config) Raw() map[string]any
+method (Config) String(key string) string
+method (Config) Strings(key string) []string
+method (State) String() string
+method Effector.Effect(label string, fn func() (Dispose, error)) (Dispose, error)
+method Events.Emit(name string, args ...any)
+method Events.EmitContext(ctx context.Context, name string, args ...any)
+method Events.On(name string, fn Handler, opts ...OnOption) Dispose
+method Fiber.Dispose(ctx context.Context) error
+method Fiber.Epoch() uint64
+method Fiber.ID() string
+method Fiber.Ready(ctx context.Context) error
+method Fiber.Reload(ctx context.Context) error
+method Fiber.State() State
+method Host.Context() context.Context
+method Host.Fiber() Fiber
+method Host.Log() *slog.Logger
+method Host.Plugin(p Plugin, cfg Config) (Fiber, error)
+method Host.Principal() string
+method Plugin.Apply(ctx Context, cfg Config) (Dispose, error)
+method Plugin.Config() *schema.Schema
+method Plugin.Inject() Inject
+method Plugin.Name() string
+method Plugin.Provide() []string
+method Provider.Provide(name string, v any, opts ...ProvideOption) (Dispose, error)
+method ServiceLookup.Service(name string) (any, error)
+method ServiceLookup.TryService(name string) (any, bool)
+method Waterfall.OnWaterfall(name string, fn WaterfallHandler, opts ...OnOption) Dispose
+method Waterfall.Waterfall(ctx context.Context, name string, input any, args ...any) (any, error)
+type Code string
+type Config struct
+type Context embeds Effector
+type Context embeds Events
+type Context embeds Host
+type Context embeds Provider
+type Context embeds ServiceLookup
+type Context embeds Waterfall
+type Context interface
+type Dispose func(context.Context) error
+type Effector interface
+type Error struct
+type Events interface
+type Fiber interface
+type FuncPlugin struct
+type Handler func(ctx context.Context, c Context, args []any) (any, error)
+type Host interface
+type Inject struct
+type Next func(any) (any, error)
+type OnOption struct
+type Plugin interface
+type ProvideOption func(*ServiceSpec)
+type Provider interface
+type ServiceLookup interface
+type ServiceSpec struct
+type State int
+type Waterfall interface
+type WaterfallHandler func(ctx context.Context, c Context, input any, next Next) (any, error)
