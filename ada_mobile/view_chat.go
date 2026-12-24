@@ -33,6 +33,7 @@ func toolIcon(name string) func() *ui.SVG {
 func (a *app) chatScreen(st *chatState) {
 	ui.Column().Style(fillStyle).Children(func() {
 		a.chatHeader(st)
+		a.noticeBars(st)
 		a.pendingArea(st)
 		kit.Separator()
 		a.chatMessageViewport(st)
@@ -175,6 +176,28 @@ func (a *app) chatHeader(st *chatState) {
 	})
 }
 
+// noticeBars 展示会话注记（审批/提问超时取消等）：内联条 + 关闭按钮，
+// 不随过程折叠隐藏，用户回到会话时一定能看到发生了什么。
+func (a *app) noticeBars(st *chatState) {
+	ui.Show(func() bool { return len(st.notices.Get()) > 0 }, func() {
+		ui.Column().Style(s.Padding(8, 14, 0, 14), s.Gap(6), s.Width(s.Fill)).Children(func() {
+			ui.For(st.notices, func(n string) string { return n }, func(n string) {
+				ui.Row().Style(s.Width(s.Fill), s.Padding(4, 4, 4, 12), s.Gap(6), s.Align(s.Center), s.Radius(12),
+					s.Background(warningSoftBg), s.BorderWidth(1), s.BorderColor(warningSoftBorder)).Children(func() {
+					ui.Icon(lucide.Clock()).Style(s.Size(14), s.TextColor(s.Palette.Warning), s.Shrink(0))
+					ui.Text(n).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.LineHeight(1.4),
+						s.Grow(1), s.MinWidth(0))
+					ui.Box().Style(s.Size(44, 44), s.Radius(10), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center),
+						s.Cursor(s.CursorPointer), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+						Role(ui.RoleButton).Label("关闭注记").OnClick(func() { st.dismissNotice(n) }).Children(func() {
+						ui.Icon(lucide.X()).Style(s.Size(15), s.TextColor(s.Palette.TextMuted))
+					})
+				})
+			})
+		})
+	})
+}
+
 // pendingArea 只展示属于当前聊天会话的请求；其他会话的请求收敛为一条跳转横幅，
 // 避免用户在会话 B 里看到并误点会话 A 的「允许一次」。内容过高时内部滚动，不挤没消息区。
 func (a *app) pendingArea(st *chatState) {
@@ -221,6 +244,8 @@ func (a *app) permissionCard(p *permissionPrompt) {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			ui.Icon(lucide.ShieldCheck()).Style(s.Size(15), s.TextColor(s.Palette.Warning), s.Shrink(0))
 			ui.Text("需要你确认").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Warning))
+			ui.Text(func() string { return "· " + remainingText(p.deadline, a.clock.Get()) }).
+				Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Warning))
 			ui.Spacer()
 			if tool := strings.TrimSpace(p.req.Tool); tool != "" {
 				kit.BadgeWith(tool, kit.BadgeOptions{Tone: kit.BadgeNeutral, Size: kit.Small, Pill: true})
@@ -280,6 +305,8 @@ func (a *app) askCard(p *askPrompt) {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			ui.Icon(lucide.CircleHelp()).Style(s.Size(15), s.TextColor(s.Palette.Accent), s.Shrink(0))
 			ui.Text("A哒 想问你").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent))
+			ui.Text(func() string { return "· " + remainingText(p.deadline, a.clock.Get()) }).
+				Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 			ui.Spacer()
 			if len(p.questions) > 1 {
 				ui.Text(fmt.Sprintf("共 %d 题", len(p.questions))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
@@ -728,6 +755,9 @@ func (a *app) previewImage(bmp *ui.Bitmap) {
 	if bmp == nil {
 		return
 	}
+	// 覆盖层互斥：打开图片预览时关闭抽屉，保证弹窗深度 ≤1。
+	a.drawerOpen.Set(false)
+	a.botEditorOpen.Set(false)
 	a.preview.Set(bmp)
 	a.previewOpen.Set(true)
 }
@@ -881,6 +911,8 @@ func (a *app) composer(st *chatState) {
 			}))
 			ta.OnFocus(focused.Set)
 			ta.OnSubmit(a.send)
+			// 草稿边输入边防抖落盘：杀进程/切客户端/重启后都能恢复。
+			ta.OnChange(func() { a.persistDraft(st) })
 
 			ui.Show(func() bool { return st.streaming.Get() }, func() {
 				kit.Button("停止", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{

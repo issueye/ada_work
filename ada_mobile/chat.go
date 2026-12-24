@@ -207,6 +207,9 @@ type chatState struct {
 	draft     *ui.Signal[string]
 	loading   *ui.Signal[bool]
 	err       *ui.Signal[string]
+	// notices 是会话级注记（如审批/提问超时取消），在聊天页顶部内联展示、
+	// 可手动关闭，不随过程折叠隐藏。
+	notices *ui.Signal[[]string]
 
 	nextID        int
 	lastAssistant *chatMessage
@@ -234,7 +237,32 @@ func newChatState(id, title string) *chatState {
 		draft:     ui.NewSignal(""),
 		loading:   ui.NewSignal(false),
 		err:       ui.NewSignal(""),
+		notices:   ui.NewSignalFunc[[]string](nil, nil),
 	}
+}
+
+// addNotice 追加一条会话注记；相同文案不重复堆叠。
+func (st *chatState) addNotice(text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	for _, n := range st.notices.Peek() {
+		if n == text {
+			return
+		}
+	}
+	st.notices.Set(append(append([]string(nil), st.notices.Peek()...), text))
+}
+
+func (st *chatState) dismissNotice(text string) {
+	kept := make([]string, 0, len(st.notices.Peek()))
+	for _, n := range st.notices.Peek() {
+		if n != text {
+			kept = append(kept, n)
+		}
+	}
+	st.notices.Set(kept)
 }
 
 func (st *chatState) appendMessage(m *chatMessage) {
@@ -1080,6 +1108,7 @@ func (a *app) send() {
 		return
 	}
 	st.draft.Set("")
+	a.persistDraft(st) // 已发送的草稿从落盘表删除，重启后不复活
 	st.addUser(text)
 	a.runPrompt(st, tr, text)
 }

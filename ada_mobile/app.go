@@ -158,6 +158,13 @@ type app struct {
 
 	permissions *ui.Signal[[]*permissionPrompt]
 	asks        *ui.Signal[[]*askPrompt]
+	// clock 是秒级时钟信号：有待审批/待回答时每秒跳动，驱动卡片倒计时重绘。
+	clock *ui.Signal[int64]
+	// appActive 表示应用是否在前台；后台到达的待审批要发系统通知。
+	appActive *ui.Signal[bool]
+	// confirmAction 是等待页面内联确认的破坏性操作（切换/断开/保存重连）；
+	// 用内联条代替弹窗，遵守弹窗深度 ≤1。
+	confirmAction *ui.Signal[confirmRequest]
 
 	preview     *ui.Signal[*ui.Bitmap]
 	previewOpen *ui.Signal[bool]
@@ -174,21 +181,27 @@ type app struct {
 	activeBot  *ui.Signal[string]
 	directory  *ui.Memo[[]dirRow]
 
-	// 客户端编辑器（抽屉内添加/编辑）；editingBot 为空表示新增。
-	botEditorOpen    *ui.Signal[bool]
-	botDeleteConfirm *ui.Signal[bool]
-	botName          *ui.Signal[string]
-	botMode          *ui.Signal[int]
-	botAddr          *ui.Signal[string]
-	botRelayAddr     *ui.Signal[string]
-	botRoom          *ui.Signal[string]
-	botToken         *ui.Signal[string]
-	botGroup         *ui.Signal[string]
-	botErr           *ui.Signal[string]
-	editingBot       string
+	// 客户端编辑器（抽屉内原地切换的表单视图，非弹窗）；editingBot 为空表示新增。
+	// botDeleteArmed 是表单底部内联展开的删除危险区开关，同样不是弹窗。
+	botEditorOpen  *ui.Signal[bool]
+	botDeleteArmed *ui.Signal[bool]
+	botName        *ui.Signal[string]
+	botMode        *ui.Signal[int]
+	botAddr        *ui.Signal[string]
+	botRelayAddr   *ui.Signal[string]
+	botRoom        *ui.Signal[string]
+	botToken       *ui.Signal[string]
+	botGroup       *ui.Signal[string]
+	botErr         *ui.Signal[string]
+	editingBot     string
 
 	configFile  string
 	pendingAuto bool
+
+	// drafts 是落盘的会话草稿，键为 draftKey(客户端id, 会话id)；只在 UI 线程访问。
+	drafts         map[string]string
+	draftSaveTimer *time.Timer
+	clockOnce      sync.Once
 
 	postMu sync.RWMutex
 	post   func(func())
@@ -204,47 +217,51 @@ type app struct {
 func newApp() *app {
 	a := &app{
 		// 品牌主色由 brandProvider 的 LOGO 取色主题注入；UIArc 的 Accent 槽位只保留中性骨架。
-		appearance:       kit.NewAppearance(false, kit.Neutral),
-		screen:           ui.NewSignal(int(screenHome)),
-		mode:             ui.NewSignal(modeLAN),
-		addr:             ui.NewSignal(ada.DefaultAddr),
-		relayAddr:        ui.NewSignal(""),
-		room:             ui.NewSignal(""),
-		token:            ui.NewSignal(""),
-		status:           ui.NewSignal(statusDisconnected),
-		statusText:       ui.NewSignal("未连接"),
-		errText:          ui.NewSignal(""),
-		serverInfo:       ui.NewSignal(""),
-		caps:             ui.NewSignal[*capsInfo](nil),
-		capsTab:          ui.NewSignal(0),
-		capToolSearch:    ui.NewSignal(""),
-		capPluginSearch:  ui.NewSignal(""),
-		sessions:         ui.NewSignalFunc[[]control.SessionInfo](nil, nil),
-		clientBots:       ui.NewSignalFunc[[]control.ClientBotInfo](nil, nil),
-		collapsedBots:    ui.NewSignalFunc(map[int]bool{}, nil),
-		search:           ui.NewSignal(""),
-		activeSession:    ui.NewSignal(""),
-		currentChat:      ui.NewSignal[*chatState](nil),
-		chats:            map[string]*chatState{},
-		permissions:      ui.NewSignalFunc[[]*permissionPrompt](nil, nil),
-		asks:             ui.NewSignalFunc[[]*askPrompt](nil, nil),
-		preview:          ui.NewSignal[*ui.Bitmap](nil),
-		previewOpen:      ui.NewSignal(false),
-		copiedCmd:        ui.NewSignal(false),
-		residentOn:       ui.NewSignal(false),
-		drawerOpen:       ui.NewSignal(false),
-		bots:             ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
-		activeBot:        ui.NewSignal(defaultBotID),
-		botEditorOpen:    ui.NewSignal(false),
-		botDeleteConfirm: ui.NewSignal(false),
-		botName:          ui.NewSignal(""),
-		botMode:          ui.NewSignal(modeLAN),
-		botAddr:          ui.NewSignal(""),
-		botRelayAddr:     ui.NewSignal(""),
-		botRoom:          ui.NewSignal(""),
-		botToken:         ui.NewSignal(""),
-		botGroup:         ui.NewSignal(""),
-		botErr:           ui.NewSignal(""),
+		appearance:      kit.NewAppearance(false, kit.Neutral),
+		screen:          ui.NewSignal(int(screenHome)),
+		mode:            ui.NewSignal(modeLAN),
+		addr:            ui.NewSignal(ada.DefaultAddr),
+		relayAddr:       ui.NewSignal(""),
+		room:            ui.NewSignal(""),
+		token:           ui.NewSignal(""),
+		status:          ui.NewSignal(statusDisconnected),
+		statusText:      ui.NewSignal("未连接"),
+		errText:         ui.NewSignal(""),
+		serverInfo:      ui.NewSignal(""),
+		caps:            ui.NewSignal[*capsInfo](nil),
+		capsTab:         ui.NewSignal(0),
+		capToolSearch:   ui.NewSignal(""),
+		capPluginSearch: ui.NewSignal(""),
+		sessions:        ui.NewSignalFunc[[]control.SessionInfo](nil, nil),
+		clientBots:      ui.NewSignalFunc[[]control.ClientBotInfo](nil, nil),
+		collapsedBots:   ui.NewSignalFunc(map[int]bool{}, nil),
+		search:          ui.NewSignal(""),
+		activeSession:   ui.NewSignal(""),
+		currentChat:     ui.NewSignal[*chatState](nil),
+		chats:           map[string]*chatState{},
+		permissions:     ui.NewSignalFunc[[]*permissionPrompt](nil, nil),
+		asks:            ui.NewSignalFunc[[]*askPrompt](nil, nil),
+		clock:           ui.NewSignal(time.Now().Unix()),
+		appActive:       ui.NewSignal(true),
+		confirmAction:   ui.NewSignal(confirmRequest{}),
+		drafts:          map[string]string{},
+		preview:         ui.NewSignal[*ui.Bitmap](nil),
+		previewOpen:     ui.NewSignal(false),
+		copiedCmd:       ui.NewSignal(false),
+		residentOn:      ui.NewSignal(false),
+		drawerOpen:      ui.NewSignal(false),
+		bots:            ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
+		activeBot:       ui.NewSignal(defaultBotID),
+		botEditorOpen:   ui.NewSignal(false),
+		botDeleteArmed:  ui.NewSignal(false),
+		botName:         ui.NewSignal(""),
+		botMode:         ui.NewSignal(modeLAN),
+		botAddr:         ui.NewSignal(""),
+		botRelayAddr:    ui.NewSignal(""),
+		botRoom:         ui.NewSignal(""),
+		botToken:        ui.NewSignal(""),
+		botGroup:        ui.NewSignal(""),
+		botErr:          ui.NewSignal(""),
 	}
 	// filtered 是「会话列表 + 搜索关键词」的派生结果；Home 用 For 订阅它。
 	a.filtered = ui.NewMemoFunc(func() []control.SessionInfo {
@@ -310,9 +327,49 @@ func (a *app) disableResident() {
 
 // onForeground 在应用回到前台时调用；系统可能回收过后台服务，因此需要重新申请。
 func (a *app) onForeground() {
+	a.appActive.Set(true)
 	if a.residentOn.Peek() {
 		a.enableResident()
 	}
+}
+
+// onBackground 在应用退到后台时调用；此后到达的待审批/提问改走系统通知提醒。
+func (a *app) onBackground() {
+	a.appActive.Set(false)
+	// 退后台前把草稿落盘，进程被系统回收也不丢。
+	a.flushDrafts()
+}
+
+// startClock 启动秒级时钟（只启动一次）：仅在有待审批/待回答时更新信号，
+// 驱动倒计时文案重绘；无待处理事项时不产生无谓重绘。
+func (a *app) startClock() {
+	a.clockOnce.Do(func() {
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for range ticker.C {
+				a.postRun(func() {
+					if len(a.permissions.Peek())+len(a.asks.Peek()) > 0 {
+						a.clock.Set(time.Now().Unix())
+					}
+				})
+			}
+		}()
+	})
+}
+
+// overlayDepth 是当前打开的覆盖层数量。设计原则：任意流程弹窗深度 ≤1。
+// 客户端编辑与删除确认已改为抽屉内原地视图/内联展开，不再算覆盖层；
+// 只剩抽屉与图片预览两个覆盖层，且打开其一必须关闭另一个。
+func (a *app) overlayDepth() int {
+	n := 0
+	if a.drawerOpen.Peek() {
+		n++
+	}
+	if a.previewOpen.Peek() {
+		n++
+	}
+	return n
 }
 
 // ---- 配置 ----
@@ -326,6 +383,8 @@ type mobileConfig struct {
 	Dark      bool         `json:"dark,omitempty"`
 	Bots      []botProfile `json:"bots,omitempty"`
 	ActiveBot string       `json:"activeBot,omitempty"`
+	// Drafts 是各会话未发送草稿，键为 draftKey(客户端id, 会话id)。
+	Drafts map[string]string `json:"drafts,omitempty"`
 }
 
 func (a *app) configPath() string {
@@ -355,6 +414,12 @@ func (a *app) loadConfig() bool {
 	}
 	if cfg.Dark {
 		a.appearance.Dark.Set(true)
+	}
+	a.drafts = map[string]string{}
+	for k, v := range cfg.Drafts {
+		if strings.TrimSpace(v) != "" {
+			a.drafts[k] = v
+		}
 	}
 	// 新配置带客户端目录；旧配置只有单条连接，迁移成一个默认客户端。
 	if len(cfg.Bots) > 0 {
@@ -406,11 +471,159 @@ func (a *app) saveConfig() {
 		Bots:      append([]botProfile(nil), a.bots.Peek()...),
 		ActiveBot: a.activeBot.Peek(),
 	}
+	if len(a.drafts) > 0 {
+		cfg.Drafts = make(map[string]string, len(a.drafts))
+		for k, v := range a.drafts {
+			cfg.Drafts[k] = v
+		}
+	}
 	raw, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return
 	}
 	_ = os.WriteFile(path, append(raw, '\n'), 0o600)
+}
+
+// ---- 草稿持久化 ----
+
+// draftKey 把草稿按客户端隔离：不同客户端可能出现相同会话 id。
+func draftKey(botID, sessionID string) string { return botID + "/" + sessionID }
+
+// persistDraft 把某会话当前草稿记入落盘表并防抖写文件（输入时每键触发，
+// 500ms 内合并成一次写）。空草稿从表里删除，发送后不会复活。
+func (a *app) persistDraft(st *chatState) {
+	if st == nil {
+		return
+	}
+	a.recordDraft(st)
+	if a.draftSaveTimer != nil {
+		a.draftSaveTimer.Stop()
+	}
+	a.draftSaveTimer = time.AfterFunc(500*time.Millisecond, func() {
+		a.postRun(a.saveConfig)
+	})
+}
+
+func (a *app) recordDraft(st *chatState) {
+	key := draftKey(a.activeBot.Peek(), st.sessionID)
+	if strings.TrimSpace(st.draft.Peek()) == "" {
+		delete(a.drafts, key)
+		return
+	}
+	a.drafts[key] = st.draft.Peek()
+}
+
+// flushDrafts 立即把全部缓存会话的草稿落盘。切换/删除客户端前必须在
+// activeBot 变化之前调用，否则草稿会被记到新客户端名下。
+func (a *app) flushDrafts() {
+	for _, st := range a.chats {
+		a.recordDraft(st)
+	}
+	if a.draftSaveTimer != nil {
+		a.draftSaveTimer.Stop()
+	}
+	a.saveConfig()
+}
+
+// draftCount 是当前有未发送草稿的会话数（内联确认的触发条件之一）。
+func (a *app) draftCount() int {
+	n := 0
+	for _, st := range a.chats {
+		if strings.TrimSpace(st.draft.Peek()) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// ---- 破坏性操作的内联确认 ----
+
+// confirmKind 是需要内联确认的操作类型。
+type confirmKind int
+
+const (
+	confirmNone confirmKind = iota
+	confirmSwitchBot
+	confirmDisconnect
+	confirmSaveActiveBot // 编辑当前客户端保存后重连
+	confirmSaveConnect   // 「我的」页保存并连接（会先断开）
+)
+
+// confirmRequest 是一次等待内联确认的操作；botID 仅切换客户端时用。
+type confirmRequest struct {
+	kind  confirmKind
+	botID string
+}
+
+// needsInlineConfirm 表示当前有会被断开/切换影响的事项：待审批、待回答
+// 提问或未发送草稿。没有时所有操作保持一键直达，不打扰。
+func (a *app) needsInlineConfirm() bool {
+	return a.pendingCount() > 0 || a.draftCount() > 0
+}
+
+// confirmText 说明确认后会发生什么：待审批会被取消，草稿已保存可恢复。
+func (a *app) confirmText(req confirmRequest) string {
+	var parts []string
+	if n := a.pendingCount(); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d 项待确认会被取消", n))
+	}
+	if n := a.draftCount(); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个会话的草稿已保存，回来可继续", n))
+	}
+	detail := strings.Join(parts, "；")
+	switch req.kind {
+	case confirmSwitchBot:
+		return "切换到「" + a.botNameByID(req.botID, "该客户端") + "」？" + detail + "。"
+	case confirmDisconnect:
+		return "断开当前连接？" + detail + "。"
+	case confirmSaveActiveBot:
+		return "保存后将断开并按新配置重连。" + detail + "。"
+	case confirmSaveConnect:
+		return "保存并重新连接？" + detail + "。"
+	}
+	return detail
+}
+
+func confirmButtonLabel(kind confirmKind) string {
+	switch kind {
+	case confirmSwitchBot:
+		return "继续切换"
+	case confirmDisconnect:
+		return "确认断开"
+	case confirmSaveActiveBot:
+		return "保存并重连"
+	case confirmSaveConnect:
+		return "保存并连接"
+	}
+	return "确认"
+}
+
+// cancelPendingAction 收起内联确认条，不执行操作。
+func (a *app) cancelPendingAction() { a.confirmAction.Set(confirmRequest{}) }
+
+// confirmPendingAction 执行内联确认条上的操作。
+func (a *app) confirmPendingAction() {
+	req := a.confirmAction.Peek()
+	a.confirmAction.Set(confirmRequest{})
+	switch req.kind {
+	case confirmSwitchBot:
+		a.forceSwitchBot(req.botID)
+	case confirmDisconnect:
+		a.disconnect()
+	case confirmSaveActiveBot:
+		a.doSaveBotDraft()
+	case confirmSaveConnect:
+		a.doSaveAndConnect()
+	}
+}
+
+// requestDisconnect 是界面上的断开入口：有待处理事项时先内联确认。
+func (a *app) requestDisconnect() {
+	if a.needsInlineConfirm() {
+		a.confirmAction.Set(confirmRequest{kind: confirmDisconnect})
+		return
+	}
+	a.disconnect()
 }
 
 // ---- 连接 ----
@@ -569,6 +782,7 @@ func (a *app) interruptChats() {
 }
 
 func (a *app) disconnect() {
+	a.confirmAction.Set(confirmRequest{})
 	a.mu.Lock()
 	tr := a.tr
 	a.tr = nil
@@ -654,7 +868,18 @@ func (a *app) scheduleReconnect(attempt int) {
 	})
 }
 
+// saveAndConnect 是「我的」页入口：已连接且有待处理事项时先内联确认，
+// 因为它会先断开当前连接。
 func (a *app) saveAndConnect() {
+	active := a.status.Peek() == statusConnected || a.status.Peek() == statusConnecting
+	if active && a.needsInlineConfirm() {
+		a.confirmAction.Set(confirmRequest{kind: confirmSaveConnect})
+		return
+	}
+	a.doSaveAndConnect()
+}
+
+func (a *app) doSaveAndConnect() {
 	a.saveConfig()
 	if a.status.Peek() == statusConnected || a.status.Peek() == statusConnecting {
 		a.disconnect()
@@ -794,6 +1019,10 @@ func (a *app) ensureChat(id, title string) *chatState {
 	}
 	st := newChatState(id, title)
 	st.botName.Set(a.botTitleFor(id, control.SessionInfo{ID: id}))
+	// 恢复落盘草稿：重启/切换客户端回来后未发送内容还在。
+	if d := a.drafts[draftKey(a.activeBot.Peek(), id)]; d != "" {
+		st.draft.Set(d)
+	}
 	a.chats[id] = st
 	return st
 }

@@ -97,6 +97,32 @@ func (a *app) notifyTurnCompleted(st *chatState, turnID string) {
 	})
 }
 
+// notifyPending 在权限审批/提问到达时提醒用户：正看着该会话且应用在前台时
+// 卡片就在眼前，不发通知；其他情况（别的页面、别的会话、后台）发本地通知，
+// 点击直达会话。kind 是「权限审批」或「提问」，detail 是一行摘要。
+func (a *app) notifyPending(sessionID, kind, detail string) {
+	if a == nil || a.notifier == nil || sessionID == "" {
+		return
+	}
+	viewing := a.appActive.Peek() && a.screen.Peek() == int(screenChat) &&
+		a.currentChat.Peek() != nil && a.currentChat.Peek().sessionID == sessionID
+	if viewing {
+		return
+	}
+	body := strings.TrimSpace(detail)
+	if body == "" {
+		body = "点开处理"
+	}
+	a.notifier.Notify(turnNotice{
+		ID:        "ada-pending/" + sessionID + "/" + kind,
+		SessionID: sessionID,
+		Title:     "A哒 · 需要你处理",
+		Subtitle:  kind,
+		Body:      oneLine(body, 140),
+		Group:     "ada/" + sessionID,
+	})
+}
+
 // assistantNoticePreview 取最终报告（或兼容的整段助手正文）作为通知摘要。
 func assistantNoticePreview(st *chatState) string {
 	m := st.lastAssistant

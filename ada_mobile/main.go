@@ -25,6 +25,8 @@ func main() {
 	)
 	// Android 只允许从可见应用启动前台服务，因此每次回到前台都重新确认一次。
 	mygo.App.OnDidBecomeActive(a.onForeground)
+	// 退后台后到达的审批/提问改走系统通知，并把草稿落盘防回收丢失。
+	mygo.App.OnDidResignActive(func() { a.postRun(a.onBackground) })
 	mygo.App.WhenReady(func() {
 		// 有保存过配置时启动后自动连接一次(在首帧之后由 UI 线程发起)。
 		a.pendingAuto = a.loadConfig()

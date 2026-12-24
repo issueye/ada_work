@@ -86,9 +86,10 @@ func (a *app) meScreen() {
 						ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
 							kit.Button("断开连接", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
 								Style: []s.Attr{s.Shrink(0), s.MinHeight(46), s.Padding(0, 16)},
-							}}).OnClick(a.disconnect)
+							}}).OnClick(a.requestDisconnect)
 						})
 					})
+					a.inlineConfirmBar(confirmDisconnect, confirmSaveConnect)
 					ui.Show(func() bool { return strings.TrimSpace(a.errText.Get()) != "" }, func() {
 						kit.Alert(a.errText, kit.NoticeOptions{Tone: kit.ErrorTone})
 					})

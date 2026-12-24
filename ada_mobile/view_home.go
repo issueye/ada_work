@@ -78,7 +78,7 @@ func (a *app) statusCard() {
 				}}).OnClick(a.refreshSessions)
 				kit.Button("断开", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
 					Style: []s.Attr{s.Shrink(0), s.MinHeight(44), s.Padding(0, 14)},
-				}}).OnClick(a.disconnect)
+				}}).OnClick(a.requestDisconnect)
 			}, func() {
 				ui.Show(func() bool { return a.status.Get() == statusConnecting }, func() {
 					kit.Button("连接中…", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
@@ -95,6 +95,7 @@ func (a *app) statusCard() {
 				})
 			})
 		})
+		a.inlineConfirmBar(confirmDisconnect)
 	})
 }
 

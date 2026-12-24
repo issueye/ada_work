@@ -14,10 +14,27 @@ import (
 
 // ---- 权限确认 ----
 
+// permissionTimeout 是权限审批的最长等待；超时按取消回传并在会话内留注记。
+// 测试可改小。
+var permissionTimeout = 25 * time.Second
+
 // permissionPrompt 是一次等待用户决定的权限请求。
 type permissionPrompt struct {
-	req   control.PermissionRequest
-	reply chan control.PermissionDecision
+	req      control.PermissionRequest
+	reply    chan control.PermissionDecision
+	deadline time.Time
+}
+
+// remainingText 是卡片上的倒计时文案；now 由 app 的秒级时钟驱动。
+func remainingText(deadline time.Time, nowUnix int64) string {
+	left := int(deadline.Unix() - nowUnix)
+	if left < 0 {
+		left = 0
+	}
+	if left >= 60 {
+		return fmt.Sprintf("剩余 %d 分 %02d 秒", left/60, left%60)
+	}
+	return fmt.Sprintf("剩余 %d 秒", left)
 }
 
 func (a *app) handlePermission(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -25,12 +42,19 @@ func (a *app) handlePermission(ctx context.Context, raw json.RawMessage) (any, e
 	if err := json.Unmarshal(raw, &req); err != nil || req.SessionID == "" {
 		return control.PermissionDecision{Cancelled: true}, nil
 	}
-	p := &permissionPrompt{req: req, reply: make(chan control.PermissionDecision, 1)}
+	p := &permissionPrompt{
+		req:      req,
+		reply:    make(chan control.PermissionDecision, 1),
+		deadline: time.Now().Add(permissionTimeout),
+	}
+	a.startClock()
 	a.postRun(func() {
 		list := append(a.permissions.Peek(), p)
 		a.permissions.Set(list)
+		a.clock.Set(time.Now().Unix())
+		a.notifyPending(req.SessionID, "权限审批", permissionNoticeDetail(req))
 	})
-	timer := time.NewTimer(25 * time.Second)
+	timer := time.NewTimer(permissionTimeout)
 	defer timer.Stop()
 	select {
 	case dec := <-p.reply:
@@ -39,9 +63,24 @@ func (a *app) handlePermission(ctx context.Context, raw json.RawMessage) (any, e
 		a.postRun(func() { a.removePermission(p) })
 		return control.PermissionDecision{Cancelled: true}, nil
 	case <-timer.C:
-		a.postRun(func() { a.removePermission(p) })
+		a.postRun(func() {
+			a.removePermission(p)
+			a.ensureChat(req.SessionID, "").addNotice(
+				"权限审批已超时取消（" + permissionNoticeDetail(req) + "），本轮操作未执行。")
+		})
 		return control.PermissionDecision{Cancelled: true}, nil
 	}
+}
+
+// permissionNoticeDetail 是通知/注记里的一行摘要：优先标题，其次工具名。
+func permissionNoticeDetail(req control.PermissionRequest) string {
+	if t := strings.TrimSpace(req.Title); t != "" {
+		return t
+	}
+	if t := strings.TrimSpace(req.Tool); t != "" {
+		return t
+	}
+	return "一项操作"
 }
 
 // permOption 是界面上的一个权限按钮。
@@ -245,6 +284,7 @@ type askPrompt struct {
 	sessionID string
 	questions []*askQuestionView
 	reply     chan map[string]any
+	deadline  time.Time
 }
 
 func (p *askPrompt) complete() bool {
@@ -334,11 +374,15 @@ func (a *app) handleAsk(ctx context.Context, raw json.RawMessage) (any, error) {
 	if len(prompt.questions) == 0 {
 		return askCancelled(), nil
 	}
+	prompt.deadline = time.Now().Add(askTimeout(p))
+	a.startClock()
 	a.postRun(func() {
 		list := append(a.asks.Peek(), prompt)
 		a.asks.Set(list)
+		a.clock.Set(time.Now().Unix())
+		a.notifyPending(p.SessionID, "提问", prompt.questions[0].Question)
 	})
-	timer := time.NewTimer(askTimeout(p))
+	timer := time.NewTimer(time.Until(prompt.deadline))
 	defer timer.Stop()
 	select {
 	case resp := <-prompt.reply:
@@ -347,7 +391,11 @@ func (a *app) handleAsk(ctx context.Context, raw json.RawMessage) (any, error) {
 		a.postRun(func() { a.removeAsk(prompt) })
 		return askCancelled(), nil
 	case <-timer.C:
-		a.postRun(func() { a.removeAsk(prompt) })
+		a.postRun(func() {
+			a.removeAsk(prompt)
+			a.ensureChat(p.SessionID, "").addNotice(
+				"提问已超时取消，已选答案未提交。")
+		})
 		return askCancelled(), nil
 	}
 }

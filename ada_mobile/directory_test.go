@@ -201,7 +201,7 @@ func TestMobileDrawerShowsBotsAndGroups(t *testing.T) {
 		t.Fatalf("重载不符: active=%q addr=%q bots=%d", a2.activeBot.Peek(), a2.addr.Peek(), len(a2.bots.Peek()))
 	}
 
-	// 删除刚添加的客户端：先确认弹窗里「保留」不删除，再次删除确认后才移除并持久化。
+	// 删除刚添加的客户端：表单底部内联危险区里「保留」不删除，再次删除确认后才移除并持久化。
 	if err := tt.Click("编辑客户端 书房电脑"); err != nil {
 		t.Fatalf("打开编辑客户端失败: %v", err)
 	}
@@ -216,9 +216,10 @@ func TestMobileDrawerShowsBotsAndGroups(t *testing.T) {
 	if err := tt.Click("保留客户端"); err != nil {
 		t.Fatalf("保留客户端失败: %v", err)
 	}
-	waitUntil(t, tt, "取消删除后确认框关闭", func() bool { return !tt.HasText("删除这个客户端？") })
-	if !a.botEditorOpen.Peek() || !tt.HasText("书房电脑") {
-		t.Fatal("取消删除后应保留编辑器与客户端")
+	waitUntil(t, tt, "取消删除后危险区收起", func() bool { return !tt.HasText("删除这个客户端？") })
+	// 表单在抽屉内原地切换，列表不在界面树里；以编辑器仍开着且表单值未丢为准。
+	if !a.botEditorOpen.Peek() || a.botName.Peek() != "书房电脑" || a.overlayDepth() != 1 {
+		t.Fatal("取消删除后应保留编辑器与客户端，且只有一个覆盖层")
 	}
 	if err := tt.Click("删除客户端"); err != nil {
 		t.Fatalf("再次打开删除确认失败: %v", err)

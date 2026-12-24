@@ -248,24 +248,45 @@ func (a *app) groupCount(name string) int {
 }
 
 // openDrawer 打开客户端抽屉前先同步当前表单里的连接字段。
+// 覆盖层互斥：打开抽屉时关闭图片预览，保证弹窗深度 ≤1。
 func (a *app) openDrawer() {
 	a.syncActiveFields()
+	a.previewOpen.Set(false)
 	a.drawerOpen.Set(true)
 	a.refreshSessions()
 }
 
-// switchBot 切换当前客户端：保存旧连接的字段，应用新客户端的连接配置并重连。
+// switchBot 是抽屉里点客户端的入口：有待审批/草稿时先在抽屉内内联确认，
+// 避免误触静默取消审批；无待处理事项时一键直达。
 func (a *app) switchBot(id string) {
-	target, ok := a.findBot(id)
-	if !ok {
+	if _, ok := a.findBot(id); !ok {
 		return
 	}
 	if id == a.activeBot.Peek() {
 		a.drawerOpen.Set(false)
 		return
 	}
+	if a.needsInlineConfirm() {
+		a.confirmAction.Set(confirmRequest{kind: confirmSwitchBot, botID: id})
+		return
+	}
+	a.forceSwitchBot(id)
+}
+
+// forceSwitchBot 真正切换当前客户端：保存旧连接的字段与草稿，应用新客户端
+// 的连接配置并重连。
+func (a *app) forceSwitchBot(id string) {
+	if _, ok := a.findBot(id); !ok {
+		return
+	}
+	if id == a.activeBot.Peek() {
+		a.drawerOpen.Set(false)
+		return
+	}
+	// 草稿必须在 activeBot 变化前按旧客户端落盘。
+	a.flushDrafts()
 	a.syncActiveFields()
-	target, ok = a.findBot(id)
+	target, ok := a.findBot(id)
 	if !ok {
 		return
 	}
@@ -273,6 +294,7 @@ func (a *app) switchBot(id string) {
 	a.applyProfile(target)
 	a.drawerOpen.Set(false)
 	a.botEditorOpen.Set(false)
+	a.botDeleteArmed.Set(false)
 	a.editingBot = ""
 	a.errText.Set("")
 	active := a.status.Peek() == statusConnected || a.status.Peek() == statusConnecting
@@ -293,13 +315,16 @@ func (a *app) resetSessionState() {
 	a.search.Set("")
 }
 
-// openBotEditor 打开添加/编辑客户端对话框；id 为空表示新增。
+// openBotEditor 在抽屉内原地切换到添加/编辑客户端表单（不再叠 Dialog，
+// 弹窗深度恒为 1）；id 为空表示新增。抽屉未开时一并打开。
 func (a *app) openBotEditor(id, presetGroup string) {
 	a.editingBot = id
 	a.botErr.Set("")
+	a.botDeleteArmed.Set(false)
+	a.previewOpen.Set(false)
+	a.drawerOpen.Set(true)
 	if id != "" {
 		if p, ok := a.findBot(id); ok {
-			a.botDeleteConfirm.Set(false)
 			a.botName.Set(p.Name)
 			if profileModeName(p.Mode) == modeNameRelay {
 				a.botMode.Set(modeRelay)
@@ -322,23 +347,26 @@ func (a *app) openBotEditor(id, presetGroup string) {
 	a.botRoom.Set("")
 	a.botToken.Set("")
 	a.botGroup.Set(strings.TrimSpace(presetGroup))
-	a.botDeleteConfirm.Set(false)
 	a.botEditorOpen.Set(true)
 }
 
+// closeBotEditor 从表单返回抽屉内的客户端列表（抽屉本身保持打开）。
 func (a *app) closeBotEditor() {
 	a.botEditorOpen.Set(false)
-	a.botDeleteConfirm.Set(false)
+	a.botDeleteArmed.Set(false)
+	if a.confirmAction.Peek().kind == confirmSaveActiveBot {
+		a.confirmAction.Set(confirmRequest{})
+	}
 	a.editingBot = ""
 	a.botErr.Set("")
 }
 
-// saveBotDraft 校验并保存客户端表单；编辑当前客户端时同步连接字段并在已连接时重连。
-func (a *app) saveBotDraft() {
+// validateBotDraft 校验表单并生成待保存的客户端配置；不通过时写 botErr。
+func (a *app) validateBotDraft() (botProfile, bool) {
 	name := strings.TrimSpace(a.botName.Get())
 	if name == "" {
 		a.botErr.Set("请填写客户端名称")
-		return
+		return botProfile{}, false
 	}
 	mode := modeNameLAN
 	if a.botMode.Get() == modeRelay {
@@ -350,17 +378,17 @@ func (a *app) saveBotDraft() {
 	if mode == modeNameRelay {
 		if relay == "" {
 			a.botErr.Set("请填写中继地址")
-			return
+			return botProfile{}, false
 		}
 		if room == "" {
 			a.botErr.Set("请填写房间号")
-			return
+			return botProfile{}, false
 		}
 	} else if addr == "" {
 		a.botErr.Set("请填写客户端地址")
-		return
+		return botProfile{}, false
 	}
-	updated := normalizeProfile(botProfile{
+	return normalizeProfile(botProfile{
 		ID:        a.editingBot,
 		Name:      name,
 		Mode:      mode,
@@ -369,7 +397,30 @@ func (a *app) saveBotDraft() {
 		Room:      room,
 		Token:     strings.TrimSpace(a.botToken.Get()),
 		Group:     strings.TrimSpace(a.botGroup.Get()),
-	})
+	}), true
+}
+
+// saveBotDraft 是表单保存入口：编辑当前客户端且已连接时保存会断开重连，
+// 有待审批/草稿时先在表单内内联确认，不静默取消审批。
+func (a *app) saveBotDraft() {
+	if _, ok := a.validateBotDraft(); !ok {
+		return
+	}
+	editingActive := a.editingBot != "" && a.editingBot == a.activeBot.Peek()
+	active := a.status.Peek() == statusConnected || a.status.Peek() == statusConnecting
+	if editingActive && active && a.needsInlineConfirm() {
+		a.confirmAction.Set(confirmRequest{kind: confirmSaveActiveBot})
+		return
+	}
+	a.doSaveBotDraft()
+}
+
+// doSaveBotDraft 真正保存客户端表单；编辑当前客户端时同步连接字段并在已连接时重连。
+func (a *app) doSaveBotDraft() {
+	updated, ok := a.validateBotDraft()
+	if !ok {
+		return
+	}
 	list := append([]botProfile(nil), a.bots.Peek()...)
 	editing := a.editingBot
 	replaced := false
@@ -392,19 +443,22 @@ func (a *app) saveBotDraft() {
 		a.applyProfile(updated)
 	}
 	a.botEditorOpen.Set(false)
+	a.botDeleteArmed.Set(false)
 	a.editingBot = ""
 	a.botErr.Set("")
 	a.saveConfig()
 	if wasActive && (a.status.Peek() == statusConnected || a.status.Peek() == statusConnecting) {
+		a.flushDrafts()
 		a.disconnect()
 		a.resetSessionState()
 		a.connect()
 	}
 }
 
-// deleteEditingBot 删除正在编辑的客户端；至少保留一个。
+// deleteEditingBot 删除正在编辑的客户端；至少保留一个。确认已改为表单底部
+// 内联展开的危险区（botDeleteArmed），这里只执行删除本身。
 func (a *app) deleteEditingBot() {
-	a.botDeleteConfirm.Set(false)
+	a.botDeleteArmed.Set(false)
 	id := a.editingBot
 	if id == "" {
 		return
@@ -421,6 +475,10 @@ func (a *app) deleteEditingBot() {
 		}
 	}
 	wasActive := a.activeBot.Peek() == id
+	if wasActive {
+		// 草稿按被删客户端落盘保留，切回同名新配置时仍可恢复。
+		a.flushDrafts()
+	}
 	a.bots.Set(next)
 	if wasActive {
 		p := next[0]

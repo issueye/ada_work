@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strconv"
+
 	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui/uiarc"
 	s "github.com/egoist/mygo/style"
@@ -91,7 +93,6 @@ func (a *app) view() {
 				})
 			})
 			a.botDrawer()
-			a.botEditorDialog()
 			a.previewDialog()
 		})
 	})
@@ -125,9 +126,26 @@ func (a *app) tabBar() {
 						}
 						return s.TextColor(t.TextMuted)
 					})).
-					Role(ui.RoleTab).Label(tabs[i].label).AccessSelected(selected).
+					Role(ui.RoleTab).Label(func() string {
+					if i == int(screenHome) {
+						if n := a.pendingCount(); n > 0 {
+							return tabs[i].label + "，" + strconv.Itoa(n) + " 项待确认"
+						}
+					}
+					return tabs[i].label
+				}).AccessSelected(selected).
 					OnClick(func() { a.screen.Set(i) }).Children(func() {
-					ui.Icon(func() *ui.SVG { return tabs[i].icon() }).Style(s.Size(21))
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Icon(func() *ui.SVG { return tabs[i].icon() }).Style(s.Size(21))
+						// 「对话」Tab 待审批角标：在能力/我的页也能感知有审批在等。
+						ui.Show(func() bool { return i == int(screenHome) && a.pendingCount() > 0 }, func() {
+							ui.Box().Style(s.MinWidth(18), s.Height(18), s.Padding(0, 5), s.Radius(9),
+								s.Background(s.Palette.Danger), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								ui.Text(func() string { return strconv.Itoa(a.pendingCount()) }).
+									Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Background))
+							})
+						})
+					})
 					ui.Text(tabs[i].label).Style(s.FontSize(12), s.FontWeight(s.Semibold))
 				})
 			}
@@ -197,4 +215,36 @@ func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title, subtitle string
 // drawerButton 是页头左侧的抽屉入口：打开客户端与项目组。
 func (a *app) drawerButton() {
 	headerIconButton("客户端与项目组", lucide.Menu, a.openDrawer)
+}
+
+// inlineConfirmBar 是破坏性操作的页面内联确认条（代替弹窗，深度恒为 0）：
+// 只在当前待确认操作属于 kinds 时展开，说明后果并给取消/确认两个 44 高按钮。
+func (a *app) inlineConfirmBar(kinds ...confirmKind) {
+	ui.Show(func() bool {
+		req := a.confirmAction.Get()
+		for _, k := range kinds {
+			if req.kind == k {
+				return true
+			}
+		}
+		return false
+	}, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Radius(14), s.BorderWidth(1),
+			s.Background(warningSoftBg), s.BorderColor(warningSoftBorder)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Icon(lucide.TriangleAlert()).Style(s.Size(15), s.TextColor(s.Palette.Warning), s.Shrink(0))
+				ui.Text(func() string { return a.confirmText(a.confirmAction.Get()) }).
+					Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.LineHeight(1.4), s.Grow(1), s.MinWidth(0))
+			})
+			ui.Row().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
+				kit.Button("取消", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+					Style: []s.Attr{s.Grow(1), s.MinHeight(44)},
+				}}).OnClick(a.cancelPendingAction)
+				kit.Button(func() string { return confirmButtonLabel(a.confirmAction.Get().kind) },
+					kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
+						Style: primaryStyle(s.Grow(1), s.MinHeight(44)),
+					}}).OnClick(a.confirmPendingAction)
+			})
+		})
+	})
 }
