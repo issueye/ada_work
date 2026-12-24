@@ -281,6 +281,8 @@ type Host struct {
 	// computer 是独立 computer_use 进程的 RPC 客户端；UseComputerProcess
 	// 按 hello.methods 动态暴露 host.computer.*。
 	computer *computerClient
+	// computerExposed 记录已 ExposeHost 的 computer.* 方法,补暴露时去重。
+	computerExposed map[string]bool
 
 	// rpcLink 由桌面入口注入（bot.Supervisor 的真实实现），负责 -listen / -relay
 	// 子进程；测试可换成替身。插件只经 host.rpclink.* 访问，不直接起进程。

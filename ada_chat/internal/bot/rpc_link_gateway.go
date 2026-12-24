@@ -236,6 +236,9 @@ func (g *rpcLinkGateway) startBots() error {
 		cli.Handle(client.MethodAsk, func(ctx context.Context, params json.RawMessage) (any, error) {
 			return g.forwardReverse(ctx, botID, client.MethodAsk, params)
 		})
+		// computer 工具在移动端会话里同样可用:hello 声明 host.computer
+		// 扩展(见 initBots),反向调用透传到桌面 computer_use 进程。
+		g.handleGatewayComputer(cli)
 		go func() {
 			werr := cmd.Wait()
 			close(gb.exited)
@@ -270,7 +273,7 @@ func (g *rpcLinkGateway) initBots() error {
 		go func(i int, b *rpcLinkGatewayBot) {
 			defer wg.Done()
 			var rep control.HelloReply
-			rep, errs[i] = b.cli.HelloWith(ctx, control.HelloRequest{ClientName: "ada_mobile"})
+			rep, errs[i] = b.cli.HelloWith(ctx, control.HelloRequest{ClientName: "ada_mobile", Extensions: []string{"host.computer"}})
 			if errs[i] == nil {
 				caps[i] = client.CapabilitiesOf(rep)
 			}

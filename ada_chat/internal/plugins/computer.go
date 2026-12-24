@@ -14,6 +14,23 @@ import (
 
 const computerRequestTimeout = 60 * time.Second
 
+// ComputerMethodNames 是 computer_use 的协议方法表(与进程 hello.methods
+// 同一份契约,plugins/computer_use/engine.go Methods)。宿主先按这份表暴露
+// host.computer.*,进程 hello 再补充新方法:启动瞬间进程缺失/hello 失败时
+// UI 与 agent 拿到的也是「后端不可用」的明确错误,而不是 surface 层
+// 「服务 host 没有异步方法」——后者会让操作界面整页误报宿主未声明。
+func ComputerMethodNames() []string {
+	return []string{
+		"computer.displays", "computer.screenshot", "computer.preview",
+		"computer.mouse.move", "computer.mouse.click", "computer.mouse.scroll",
+		"computer.keyboard.type", "computer.keyboard.key", "computer.uia.list",
+		"computer.window.list", "computer.window.click", "computer.window.type",
+		"computer.script.run", "computer.script.list",
+		"computer.history.list", "computer.history.clear",
+		"computer.desktop.status", "computer.desktop.reset", "computer.app.launch",
+	}
+}
+
 type computerClient struct {
 	process *procplugin.Process
 }
@@ -62,13 +79,24 @@ func (h *Host) exposeComputerMethods() {
 	if h == nil || h.computer == nil || h.adat == nil {
 		return
 	}
+	names := ComputerMethodNames()
 	for _, method := range h.computer.Methods() {
-		name := method.Name
+		names = append(names, method.Name)
+	}
+	for _, name := range names {
+		if h.computerExposed[name] {
+			continue
+		}
 		if err := h.adat.ExposeHost("host", name, func(args json.RawMessage) (json.RawMessage, error) {
 			return h.computer.Invoke(name, args)
 		}); err != nil {
 			log.Printf("[computer_use] 暴露 %s 失败: %v", name, err)
+			continue
 		}
+		if h.computerExposed == nil {
+			h.computerExposed = map[string]bool{}
+		}
+		h.computerExposed[name] = true
 	}
 }
 
@@ -77,7 +105,10 @@ func (h *Host) ComputerMethods() []MethodInfo {
 	if h == nil || h.computer == nil {
 		return nil
 	}
-	return h.computer.Methods()
+	methods := h.computer.Methods()
+	// 进程后来才起来/hello 新增方法时补暴露,UI 不必等宿主重启。
+	h.exposeComputerMethods()
+	return methods
 }
 
 // ComputerInvoke 是 agent 反向 RPC 的统一透传入口。
