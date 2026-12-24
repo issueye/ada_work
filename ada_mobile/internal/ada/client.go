@@ -27,9 +27,6 @@ import (
 // DefaultPort 是 ada rpc -listen 的约定端口。
 const DefaultPort = "17890"
 
-// DefaultRelayPort 是 ada relay 的约定端口（省略端口时补它）。
-const DefaultRelayPort = relay.DefaultPort
-
 // DefaultAddr 是桌面预览/模拟器连宿主机时的建议地址。
 const DefaultAddr = "127.0.0.1:" + DefaultPort
 
@@ -45,7 +42,6 @@ type Client struct {
 	mu       sync.Mutex
 	handlers map[string]Handler
 	onUpdate func(control.Update)
-	onClose  func(error)
 	cancel   context.CancelFunc
 
 	done      chan struct{}
@@ -110,14 +106,8 @@ func newClient(r io.Reader, w io.Writer, closer io.Closer, token string, onUpdat
 		}
 	})
 	go func() {
-		err := c.conn.Serve()
+		_ = c.conn.Serve()
 		_ = closer.Close()
-		c.mu.Lock()
-		fn := c.onClose
-		c.mu.Unlock()
-		if fn != nil {
-			fn(err)
-		}
 		close(c.done)
 	}()
 	return c
@@ -178,13 +168,6 @@ func friendlyRelayError(addr, room string, err error) error {
 		return fmt.Errorf("连接中继 %s 被拒绝：请确认中继服务（ada relay -listen）已启动", addr)
 	}
 	return fmt.Errorf("无法连接中继 %s：%v", addr, err)
-}
-
-// SetOnClose 设置连接断开回调;读循环退出时调用一次。
-func (c *Client) SetOnClose(fn func(error)) {
-	c.mu.Lock()
-	c.onClose = fn
-	c.mu.Unlock()
 }
 
 // Handle 注册 agent → 手机的反向请求处理器(例如 session.permission)。

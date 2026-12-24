@@ -6,7 +6,7 @@ require (
 	github.com/MoeForge/moejs v0.1.0-alpha.11
 	github.com/issueye/ada_jsrt v0.0.0
 	github.com/issueye/ada_plugin v0.0.0
-	golang.org/x/sys v0.0.0-20220715151400-c0bba94af5f8
+	golang.org/x/sys v0.50.0
 )
 
 require github.com/evanw/esbuild v0.28.2 // indirect

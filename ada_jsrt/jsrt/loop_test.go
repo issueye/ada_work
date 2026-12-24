@@ -110,9 +110,9 @@ export async function roundtrip(name: string, body: string): Promise<string> {
   await writeFile("/workspace/" + name, body)
   return await readFile("/workspace/" + name, "utf8")
 }`,
-	}, jsrt.Options{Node: &jsrt.NodeOptions{
-		FS: &jsrt.NodeFSOptions{Root: dir, Mount: "/workspace", Cwd: "/workspace", Write: true},
-	}})
+	}, jsrt.Options{Permissions: jsrt.Permissions{FS: jsrt.FSPermission{
+		Enabled: true, Root: dir, Mount: "/workspace", Cwd: "/workspace", Access: jsrt.FSReadWrite,
+	}}})
 
 	got, err := rt.Call(context.Background(), "roundtrip", "a.txt", "hello-loop")
 	if err != nil {

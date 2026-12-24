@@ -15,10 +15,14 @@ import (
 func newFSExtRuntime(t *testing.T, files map[string]string, readOnly bool) (*jsrt.Runtime, string) {
 	t.Helper()
 	dir := t.TempDir()
-	rt := newRuntime(t, files, jsrt.Options{Node: &jsrt.NodeOptions{
-		Buffer: true,
-		FS:     &jsrt.NodeFSOptions{Root: dir, Mount: "/workspace", Cwd: "/workspace", Write: !readOnly},
-	}})
+	access := jsrt.FSReadWrite
+	if readOnly {
+		access = jsrt.FSReadOnly
+	}
+	rt := newRuntime(t, files, jsrt.Options{
+		Node:        &jsrt.NodeOptions{Buffer: true},
+		Permissions: jsrt.Permissions{FS: jsrt.FSPermission{Enabled: true, Root: dir, Mount: "/workspace", Cwd: "/workspace", Access: access}},
+	})
 	return rt, dir
 }
 
@@ -108,9 +112,11 @@ export function probe(): any {
 		t.Fatalf("调用失败: %v", err)
 	}
 	obj, _ := got.(map[string]any)
+	// Permissions.FS 路径级检查对越界统一给 EACCES(旧 Node.FS 兼容层删除后
+	// 不再有 EPERM 的第二套语义)。
 	want := map[string]string{
-		"escape":   "EPERM",
-		"dotdot":   "EPERM",
+		"escape":   "EACCES",
+		"dotdot":   "EACCES",
 		"missing":  "ENOENT",
 		"noent":    "ENOENT",
 		"absolute": "EPERM",

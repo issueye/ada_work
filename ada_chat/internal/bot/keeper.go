@@ -300,6 +300,12 @@ func (s *Supervisor) backoff(attempt int) time.Duration {
 	if max <= 0 {
 		max = defaultRestartMax
 	}
+	return expBackoff(base, max, attempt)
+}
+
+// expBackoff 是 keeper 与 worker 共用的退避公式:base 起指数增长、封顶 max、
+// ±20% 抖动让同时崩溃的多个实例不要同一时刻抢资源;下限 1ms 避免忙等。
+func expBackoff(base, max time.Duration, attempt int) time.Duration {
 	d := base
 	for i := 1; i < attempt; i++ {
 		d *= 2

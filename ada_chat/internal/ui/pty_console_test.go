@@ -5,6 +5,7 @@ package ui_test
 // 与多会话隔离由 plugins.TestTerminal* 覆盖。
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,7 +38,7 @@ func newPTYWindowTester(t *testing.T, a *app.App, h *plugins.Host, cwd string) *
 		time.Sleep(10 * time.Millisecond)
 	}
 	if len(h.TerminalSessions()) == 0 && cwd != "" {
-		if _, err := h.TerminalOpenAt(cwd); err != nil {
+		if _, err := h.TerminalInvoke("pty.open", mustRaw(map[string]any{"cwd": cwd})); err != nil {
 			t.Fatalf("显式 cwd 打开本地会话失败: %v", err)
 		}
 		tt.Frame()
@@ -53,7 +54,7 @@ func closePTYSessions(h *plugins.Host) {
 
 // TestPTYConsoleAutoOpensWorkspaceSession 守住首次开窗的默认路径：列表为空时
 // 组件自动用 host.pty.open（空 cwd → 宿主回落当前工作区）建首会话，用户不再
-// 面对「必须先手打绝对路径」的空屏；该测试不调用 TerminalOpenAt，避免假绿。
+// 面对「必须先手打绝对路径」的空屏；该测试不显式 pty.open，避免假绿。
 func TestPTYConsoleAutoOpensWorkspaceSession(t *testing.T) {
 	ws := t.TempDir()
 	a := baseApp(t)
@@ -149,7 +150,7 @@ func TestPTYConsoleMultipleSessions(t *testing.T) {
 	// 新会话未显式指定 cwd 时必须取当前活动会话的机器人工作区。
 	a.ActiveID = 2
 	tt.Frame()
-	if _, err := h.TerminalOpenAt(ws2); err != nil {
+	if _, err := h.TerminalInvoke("pty.open", mustRaw(map[string]any{"cwd": ws2})); err != nil {
 		t.Fatalf("显式 cwd 打开第二个会话失败: %v", err)
 	}
 	tt.Advance(200 * time.Millisecond)
@@ -166,7 +167,7 @@ func TestPTYConsoleMultipleSessions(t *testing.T) {
 	// 点左侧会话 #1 的卡片切回第一个标签，再验证它的输出直接进入该标签。
 	clickAccessContaining(t, tt, "终端 #1")
 	tt.Frame()
-	if err := h.TerminalWrite(sessions[0].ID, "echo __PTY_MULTI_FIRST__\r"); err != nil {
+	if _, err := h.TerminalInvoke("pty.write", mustRaw(map[string]any{"id": sessions[0].ID, "text": "echo __PTY_MULTI_FIRST__\r"})); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, "__PTY_MULTI_FIRST__")
@@ -265,4 +266,9 @@ func waitUntil(t *testing.T, tt *mui.Tester, want string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("等待控制台输出 %q 超时: %v", want, tt.Texts())
+}
+
+func mustRaw(v any) json.RawMessage {
+	raw, _ := json.Marshal(v)
+	return raw
 }

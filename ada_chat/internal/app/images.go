@@ -151,8 +151,3 @@ func (a *App) RemoveDraftImage(index int) bool {
 	a.DraftImages = append(a.DraftImages[:index], a.DraftImages[index+1:]...)
 	return true
 }
-
-// ClearDraftImages 清空待发送图片。
-func (a *App) ClearDraftImages() {
-	a.DraftImages = nil
-}

@@ -8,7 +8,6 @@ require (
 	ada_chat v0.0.0
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/egoist/mygo v0.10.0
-	github.com/issueye/ada_go_v2 v0.0.0
 	github.com/pkg/sftp v1.13.12
 	golang.org/x/crypto v0.59.0
 )
@@ -34,6 +33,7 @@ require (
 	github.com/firede/limu v0.5.1 // indirect
 	github.com/firede/limu/limumygo v0.5.1 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
+	github.com/issueye/ada_go_v2 v0.0.0 // indirect
 	github.com/issueye/ada_plugin v0.0.0 // indirect
 	github.com/issueye/ada_t v0.0.0-20261124083554-a4f16242a7af // indirect
 	github.com/kr/fs v0.1.0 // indirect
@@ -46,4 +46,3 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	rsc.io/qr v0.2.0 // indirect
 )
-

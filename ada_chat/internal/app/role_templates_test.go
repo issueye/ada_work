@@ -77,9 +77,6 @@ func TestBuiltinRoleTemplates(t *testing.T) {
 			t.Fatalf("按键找不到内置模板 %q", tpl.Key)
 		}
 	}
-	if err := (&App{}).DeleteBotTemplate(BotRoleProgrammer); err == nil {
-		t.Fatal("内置角色模板不应能删除")
-	}
 }
 
 // TestLeaderResponsibilitiesSkillForAnyLeader 守住职责技能不绑定项目经理模板：

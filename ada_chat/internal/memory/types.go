@@ -52,9 +52,6 @@ func BotScope(botID int) Scope { return Scope(fmt.Sprintf("bot:%d", botID)) }
 // TeamScope 返回项目组的作用域。
 func TeamScope(teamID int) Scope { return Scope(fmt.Sprintf("team:%d", teamID)) }
 
-// SessionScope 返回一次会话的临时作用域。
-func SessionScope(sessionID int) Scope { return Scope(fmt.Sprintf("session:%d", sessionID)) }
-
 // ParseScope 校验并拆解作用域;kind 为 global/bot/team/session。
 func ParseScope(raw string) (kind string, id int, ok bool) {
 	raw = strings.TrimSpace(raw)

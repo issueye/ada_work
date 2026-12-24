@@ -624,30 +624,6 @@ func (a *App) SetTeamLeader(teamID, botID int) error {
 	return nil
 }
 
-// TeamSnapshot 返回给 UI/测试的只读成员列表（按加入顺序）。
-func (a *App) TeamSnapshot(id int) ([]TeamMember, bool) {
-	t := a.TeamByID(id)
-	if t == nil {
-		return nil, false
-	}
-	return append([]TeamMember(nil), t.Members...), true
-}
-
-// TeamBots 返回项目组的成员机器人（顺序与 Members 一致）。
-func (a *App) TeamBots(id int) []*Bot {
-	t := a.TeamByID(id)
-	if t == nil {
-		return nil
-	}
-	out := make([]*Bot, 0, len(t.Members))
-	for _, m := range t.Members {
-		if b := a.BotByID(m.BotID); b != nil {
-			out = append(out, b)
-		}
-	}
-	return out
-}
-
 // OpenTeamChat 打开项目组的 leader 主会话；没有时新建一条。
 // 团队页/侧栏都用它，避免每次点项目组都新建会话。
 //

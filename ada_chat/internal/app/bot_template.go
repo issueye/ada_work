@@ -133,35 +133,6 @@ func (a *App) CreateBotTemplateFromBot(botID int, key, name string) (BotTemplate
 	return t, nil
 }
 
-// DeleteBotTemplate 删掉一个模板。
-func (a *App) DeleteBotTemplate(key string) error {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return fmt.Errorf("模板 key 不能为空")
-	}
-	for _, t := range builtinBotTemplates {
-		if strings.EqualFold(t.Key, key) {
-			return fmt.Errorf("内置角色模板 %q 不能删除", t.Name)
-		}
-	}
-	found := false
-	a.apply(func() {
-		kept := make([]BotTemplate, 0, len(a.Prefs.BotTemplates))
-		for _, t := range a.Prefs.BotTemplates {
-			if strings.EqualFold(t.Key, key) {
-				found = true
-				continue
-			}
-			kept = append(kept, t)
-		}
-		a.Prefs.BotTemplates = kept
-	})
-	if !found {
-		return fmt.Errorf("模板 %q 不存在", key)
-	}
-	return a.SavePrefs()
-}
-
 // applyTemplate 把模板填进一份机器人资料;**已有值优先**(调用方显式给的字段
 // 不能被模板悄悄覆盖)。返回实际用到的模板。
 func (a *App) applyTemplate(b Bot, key string) (Bot, *BotTemplate, error) {

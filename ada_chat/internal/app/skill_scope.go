@@ -63,12 +63,3 @@ type skillDir struct {
 	scope string
 	dir   string
 }
-
-// TeamSkillDirOf 返回这个机器人所在组的组技能目录;不在组里返回空串。
-func (a *App) TeamSkillDirOf(botID int) string {
-	t := a.TeamOfBot(botID)
-	if t == nil {
-		return ""
-	}
-	return a.TeamSkillDir(t.ID)
-}

@@ -22,11 +22,7 @@ import (
 type ButtonVariant = action.ButtonVariant
 
 const (
-	ButtonDefault = action.Default
 	ButtonPrimary = action.Primary
-	ButtonDashed  = action.Dashed
-	ButtonFilled  = action.Filled
-	ButtonText    = action.Text
 	ButtonLink    = action.Link
 )
 

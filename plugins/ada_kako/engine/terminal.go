@@ -62,24 +62,14 @@ type TerminalEvent struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// Backend 是 PTY 会话后端的共同接口：默认进程内管理器用于单元测试，
-// 桌面入口用 terminalClient 经独立 ada_pty 进程的项目 RPC 转发同一组调用。
+// Backend 是 PTY 会话后端的共同接口:只保留通用通道——方法清单、原始 JSON
+// 转发与整体关闭。类型化调用(Open/Read/Write/…)不再进接口,宿主一律经
+// Invoke 按 hello.methods 清单调用;默认进程内管理器用于单元测试,桌面入口
+// 用 terminalClient 经独立 ada_kako 进程的项目 RPC 转发同一组调用。
 type Backend interface {
-	Open(cwd string) (TerminalState, error)
-	List() []TerminalState
-	Snapshot(id int) (TerminalState, error)
-	Read(id int, wait time.Duration) (TerminalState, error)
-	Write(id int, text string) error
-	Resize(id, cols, rows int) error
-	Close(id int) error
-	ClearTranscript(id int) error
-	CloseAll()
-	OpenSSH(in SSHOpenInput) (TerminalState, error)
-	SftpList(id int, path string) (SftpListResult, error)
-	SftpRead(id int, path string) (string, error)
-	SftpWrite(id int, path, text string) error
 	Methods() []MethodInfo
 	Invoke(method string, params json.RawMessage) (json.RawMessage, error)
+	CloseAll()
 }
 
 // Manager 管理桌面进程里的多个交互式 PTY。会话用自增 ID 区分，

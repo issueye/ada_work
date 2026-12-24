@@ -36,3 +36,13 @@
 过期评审/调研/已实现优化稿直接删除，历史靠 git 追溯，不设归档目录；删除时同步清理
 README 与本文档地图中的链接/引用（CHANGELOG 为变更记录，历史条目保留原文）。
 ADR 与契约文档保留；设计稿只保留 rationale 与未决项，已实现细节以代码/契约/功能清单为准。
+
+## 零引用公开词表登记（保留，非死代码）
+
+以下导出常量当前仓内零引用，但属公开契约/诊断词表，删除会破坏外部消费者
+与错误码/退出码语义，保留并在此登记；下次冗余清理不要再报：
+
+- `ada_go/plugins/seam/fs.CodeProbe`（EPROBE 诊断码）
+- `ada_go/plugins/seam/llm.BlockToolResult`（消息块种类词表）
+- `ada_jsrt/compile.KindInternal`（模块种类词表）
+- `ada_jsrt/mmnode.ExitTerminated`（SIGTERM 退出码 143）

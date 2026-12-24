@@ -9,15 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"ada_chat/ada_kako/engine"
 )
 
 type TerminalState = engine.TerminalState
 type TerminalEvent = engine.TerminalEvent
-type SftpListResult = engine.SftpListResult
-type SftpEntry = engine.SftpEntry
 type MethodInfo = engine.MethodInfo
 
 type terminalBackend = engine.Backend
@@ -29,12 +26,6 @@ const (
 
 type terminalOpenInput = engine.OpenInput
 type terminalIDInput = engine.IDInput
-type terminalWriteInput = engine.WriteInput
-type terminalReadInput = engine.ReadInput
-type terminalResizeInput = engine.ResizeInput
-type terminalSSHInput = engine.SSHOpenInput
-type sftpPathInput = engine.PathInput
-type sftpWriteInput = engine.WriteInputSftp
 
 func (h *Host) terminalWorkspace() string {
 	s := h.snapshot()
@@ -75,128 +66,25 @@ func (h *Host) withTerminalDefaultCwd(args json.RawMessage) (json.RawMessage, er
 	return json.Marshal(in)
 }
 
-func (h *Host) terminalList() []TerminalState {
-	if h == nil || h.term == nil {
-		return []TerminalState{}
-	}
-	return h.term.List()
-}
-
-func (h *Host) terminalSnapshot(in terminalIDInput) (TerminalState, error) {
-	if h == nil || h.term == nil {
-		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.Snapshot(in.ID)
-}
-
-func (h *Host) terminalRead(in terminalReadInput) (TerminalState, error) {
-	if h == nil || h.term == nil {
-		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.Read(in.ID, time.Duration(in.WaitMs)*time.Millisecond)
-}
-
-func (h *Host) terminalWrite(in terminalWriteInput) error {
-	if h == nil || h.term == nil {
-		return errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.Write(in.ID, in.Text)
-}
-
-func (h *Host) terminalResize(in terminalResizeInput) error {
-	if h == nil || h.term == nil {
-		return errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.Resize(in.ID, in.Cols, in.Rows)
-}
-
-func (h *Host) terminalClose(in terminalIDInput) error {
-	if h == nil || h.term == nil {
-		return errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.Close(in.ID)
-}
-
-func (h *Host) terminalClear(in terminalIDInput) error {
-	if h == nil || h.term == nil {
-		return errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.ClearTranscript(in.ID)
-}
-
-func (h *Host) terminalSSHOpen(in terminalSSHInput) (TerminalState, error) {
-	if h == nil || h.term == nil {
-		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.OpenSSH(in)
-}
-
-func (h *Host) terminalSFTPList(in sftpPathInput) (SftpListResult, error) {
-	if h == nil || h.term == nil {
-		return SftpListResult{}, errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.SftpList(in.ID, in.Path)
-}
-
-func (h *Host) terminalSFTPRead(in sftpPathInput) (string, error) {
-	if h == nil || h.term == nil {
-		return "", errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.SftpRead(in.ID, in.Path)
-}
-
-func (h *Host) terminalSFTPWrite(in sftpWriteInput) error {
-	if h == nil || h.term == nil {
-		return errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.SftpWrite(in.ID, in.Path, in.Text)
-}
-
-// TerminalOpenAt 按指定工作区新建 PTY，供 supervisor 的 terminal 扩展调用；
-// cwd 来自 RPC 会话绑定的机器人，不允许模型伪造。
-func (h *Host) TerminalOpenAt(cwd string) (TerminalState, error) {
-	if h == nil || h.term == nil {
-		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.Open(cwd)
-}
-
 // TerminalSessions 返回所有 PTY 会话摘要（含自然退出但尚未关闭的）。
+// 经通用 Invoke 通道取,不再保留类型化包装层。
 func (h *Host) TerminalSessions() []TerminalState {
-	if h == nil || h.term == nil {
+	raw, err := h.terminalInvoke("pty.list", nil)
+	if err != nil {
 		return []TerminalState{}
 	}
-	return h.term.List()
-}
-
-// TerminalRead 读取指定会话尚未交给工具的输出（最多等待 waitMs 毫秒）。
-func (h *Host) TerminalRead(id, waitMs int) (TerminalState, error) {
-	if h == nil || h.term == nil {
-		return TerminalState{}, errors.New("PTY 宿主服务未就绪")
+	var out []TerminalState
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return []TerminalState{}
 	}
-	return h.term.Read(id, time.Duration(waitMs)*time.Millisecond)
+	return out
 }
 
-// TerminalWrite 写入指定会话；TerminalResize/TerminalClose 同样按 ID 作用。
-func (h *Host) TerminalWrite(id int, text string) error {
-	if h == nil || h.term == nil {
-		return errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.Write(id, text)
-}
-
-func (h *Host) TerminalResize(id, cols, rows int) error {
-	if h == nil || h.term == nil {
-		return errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.Resize(id, cols, rows)
-}
-
+// TerminalClose 关闭指定 PTY 会话,同样经通用 Invoke 通道。
 func (h *Host) TerminalClose(id int) error {
-	if h == nil || h.term == nil {
-		return errors.New("PTY 宿主服务未就绪")
-	}
-	return h.term.Close(id)
+	params, _ := json.Marshal(terminalIDInput{ID: id})
+	_, err := h.terminalInvoke("pty.close", params)
+	return err
 }
 
 func newTerminalManager(notify func(TerminalEvent)) *engine.Manager { return engine.NewManager(notify) }

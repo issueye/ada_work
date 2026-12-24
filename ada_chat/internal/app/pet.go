@@ -23,11 +23,6 @@ var petStyles = map[string]bool{
 	"turtle": true, // 小龟
 }
 
-// ValidPetStyle 报告 style 是否是已知的宠物形象 id。
-func ValidPetStyle(style string) bool {
-	return petStyles[strings.TrimSpace(style)]
-}
-
 // CurrentPetStyle 返回当前生效的宠物形象；未设置或值非法时回落默认小猫。
 func (a *App) CurrentPetStyle() string {
 	if a != nil {

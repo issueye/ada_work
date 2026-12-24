@@ -127,6 +127,9 @@ func (s Skill) ResolvePath(pluginDir string) (string, error) {
 // JSON 标签沿用原两份 struct 的并集,其中 inject/kind 保留必现写法,
 // 以免 ada_go 生成的内置清单字节发生变化。
 type PluginManifest struct {
+	// Generated 是生成物标记:内置 Go 插件清单由 builtins-dump 从注册表生成,
+	// 文件首字段写明 DO NOT EDIT;手写清单(TS/UI)不带此字段。解析时忽略其值。
+	Generated string `json:"$generated,omitempty"`
 	// —— 通用字段 ——
 	ID          string   `json:"id"`
 	Name        string   `json:"name,omitempty"`

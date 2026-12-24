@@ -28,7 +28,6 @@ import (
 
 	"github.com/evanw/esbuild/pkg/api"
 	ap "github.com/issueye/ada_plugin"
-	"github.com/issueye/ada_t/internal/expr"
 	"github.com/issueye/ada_t/internal/scriptc"
 	"github.com/issueye/ada_t/internal/stylec"
 	"github.com/issueye/ada_t/internal/templatec"
@@ -623,15 +622,4 @@ func ParseBuilt(uiDir string) (*Package, error) {
 		p.Modules[mod.Path] = b
 	}
 	return p, nil
-}
-
-// —— 诊断码导出(供 CLI 展示) ——
-
-// 语义上属于 import 类错误(EUIIMPORT):Resolve 失败时由调用方包装。
-const CodeImport = "EUIIMPORT"
-
-// ExprError 提供表达式诊断类型断言(供 CLI 归类)。
-func ExprError(err error) (*expr.Error, bool) {
-	e, ok := err.(*expr.Error)
-	return e, ok
 }

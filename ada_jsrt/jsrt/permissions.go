@@ -895,28 +895,15 @@ func (o Options) validate() error {
 	return nil
 }
 
-// fsPermission 返回生效的文件权限：Permissions.FS 优先；否则映射旧的 Node.FS。
+// fsPermission 返回生效的文件权限:只认 Permissions.FS。
 func (o Options) fsPermission() (FSPermission, error) {
-	if o.Permissions.FS.Enabled {
-		if err := o.Permissions.FS.Validate(); err != nil {
-			return FSPermission{}, err
-		}
-		return o.Permissions.FS.normalized(), nil
+	if !o.Permissions.FS.Enabled {
+		return FSPermission{}, nil
 	}
-	if o.Node != nil && o.Node.FS != nil && strings.TrimSpace(o.Node.FS.Root) != "" {
-		p := FSPermission{
-			Enabled: true,
-			Root:    o.Node.FS.Root,
-			Mount:   o.Node.FS.Mount,
-			Cwd:     o.Node.FS.Cwd,
-			Access:  FSReadOnly,
-		}
-		if o.Node.FS.Write {
-			p.Access = FSReadWrite
-		}
-		return p.normalized(), nil
+	if err := o.Permissions.FS.Validate(); err != nil {
+		return FSPermission{}, err
 	}
-	return FSPermission{}, nil
+	return o.Permissions.FS.normalized(), nil
 }
 
 // PermissionView 是只读权限视图，对应 Node 的 process.permission.has。

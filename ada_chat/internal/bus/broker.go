@@ -1188,18 +1188,6 @@ func (b *Broker) Recent() []Recent {
 	return append([]Recent(nil), b.recent...)
 }
 
-// FiltersFor 返回某个机器人的全部订阅过滤器（诊断用）。
-func (b *Broker) FiltersFor(botID int) []string {
-	out := make([]string, 0, 4)
-	for _, sub := range b.subs {
-		if sub.OwnerBotID == botID || (sub.HostOwned && sub.BotID == botID) {
-			out = append(out, sub.Topic)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 func clipRunes(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {

@@ -220,20 +220,3 @@ func TestTemplateOnlyNeedsNoName(t *testing.T) {
 		t.Fatalf("只给模板时应沿用模板名字并因重名报错,实际 %v", err)
 	}
 }
-
-// TestDeleteBotTemplate 守住删除。
-func TestDeleteBotTemplate(t *testing.T) {
-	a := templateApp(t)
-	if _, err := a.CreateBotTemplateFromBot(1, "gone", ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.DeleteBotTemplate("gone"); err != nil {
-		t.Fatalf("删除失败: %v", err)
-	}
-	if a.BotTemplateByKey("gone") != nil {
-		t.Fatal("删除后不该还在")
-	}
-	if err := a.DeleteBotTemplate("gone"); err == nil {
-		t.Fatal("删不存在的模板应报错")
-	}
-}

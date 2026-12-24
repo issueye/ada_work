@@ -527,7 +527,6 @@ func AccentSurface(tk *lobetheme.Tokens) mui.Color { return tk.Primary.Alpha(0.1
 
 // 间距基线:2px 步进为主,常用 8/12/16;沿用 Onevra 的 4 DIP 基准节奏。
 const (
-	Space0   float32 = 0
 	SpaceXS  float32 = 2
 	SpaceSM  float32 = 4
 	SpaceMD  float32 = 6

@@ -566,11 +566,11 @@ func fsxNodeError(err error, p string) error {
 
 // checkFSXPermission 在补齐层执行前做路径级权限检查。
 //
-// 只在启用新的 Permissions.FS 时生效；旧的 Node.FS 保持原有行为。
+// 只在启用 Permissions.FS 时生效。
 // 带路径的操作按 read/write 检查；没有路径的 fd 操作只校验整体写权限，
 // 因为打开 fd 时已经检查过路径。
 func (r *Runtime) checkFSXPermission(op string, args []any) error {
-	if !r.fsEnforce || r.fsPolicy == nil {
+	if !r.fsPerm.Enabled || r.fsPolicy == nil {
 		return nil
 	}
 	vpath, write, hasPath := fsxPermissionTarget(op, args)

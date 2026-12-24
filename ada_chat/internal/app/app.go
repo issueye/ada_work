@@ -1094,18 +1094,6 @@ func (a *App) DropQueued(s *Session, index int) bool {
 	return true
 }
 
-// ClearQueue 清空待发送队列,返回清掉的条数。
-func (a *App) ClearQueue(s *Session) int {
-	if s == nil || len(s.Queue) == 0 {
-		return 0
-	}
-	n := len(s.Queue)
-	s.Queue = nil
-	s.QueueTags = nil
-	a.persist()
-	return n
-}
-
 // sendText 是真正落一条用户消息并交给机器人的路径;Send 与队列排空都走这里。
 func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 	title, preview := text, text

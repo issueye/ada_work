@@ -18,8 +18,6 @@ import (
 // Code 是样式诊断码。
 type Code string
 
-const CodeStyle Code = "EUISTYLE"
-
 // Error 是样式诊断。
 type Error struct {
 	Line    int

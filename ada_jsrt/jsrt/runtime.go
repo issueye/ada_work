@@ -236,19 +236,9 @@ var ErrReentrant = errors.New("jsrt: 同一运行时的嵌套调用会死锁")
 // NodeOptions 控制 Node 内置模块的安装。
 //
 // node:path / node:os / node:buffer 始终可用;node:fs / node:fs/promises
-// 只有给出 FS 根时才可读写。Root 是宿主真实目录,Mount 是脚本看到的虚拟根。
+// 由 Permissions.FS 决定是否可读写。
 type NodeOptions struct {
-	FS     *NodeFSOptions
 	Buffer bool
-}
-
-// NodeFSOptions 是 node:fs 的根与写权限。
-type NodeFSOptions struct {
-	Root    string
-	Mount   string
-	Cwd     string
-	Write   bool
-	Workers int
 }
 
 // Options 描述一次运行时装配。
@@ -305,8 +295,8 @@ type Options struct {
 	Invoke func(ctx context.Context, method, argsJSON string) (string, error)
 	// Globals 是加载前注入的全局变量(宿主能力对象)。
 	Globals map[string]any
-	// Node 配置 Node 内置模块;nil 表示只装默认的 path/os/buffer。
-	// Deprecated: 文件权限请使用 Permissions.FS；该字段保留用于兼容旧调用。
+	// Node 配置 Node 内置模块(buffer 开关);nil 表示只装默认的 path/os/buffer。
+	// 文件权限一律走 Permissions.FS。
 	Node *NodeOptions
 }
 
@@ -320,7 +310,6 @@ type Runtime struct {
 	perms     Permissions
 	fsPerm    FSPermission
 	fsPolicy  *fsPolicy
-	fsEnforce bool
 	netPolicy *netPolicy
 	limits    Limits
 	// cpu 是 CPU 硬限额看门狗;Limits.CPUBudget 为零时为 nil(不限)。
@@ -505,7 +494,6 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		perms:        opts.Permissions,
 		fsPerm:       fsPerm,
 		fsPolicy:     fsPolicy,
-		fsEnforce:    opts.Permissions.FS.Enabled,
 		netPolicy:    netPolicy,
 		limits:       opts.Limits,
 		exitPolicy:   opts.ExitPolicy,
@@ -1348,21 +1336,12 @@ func (r *Runtime) installNode(raw *moejs.Runtime, loop *eventloop.Loop) error {
 		if cwd == "" {
 			cwd = mount
 		}
-		workers := 0
-		if n := r.opts.Node; n != nil && n.FS != nil {
-			workers = n.FS.Workers
-		}
-		if r.limits.FSWorkers > 0 {
-			workers = r.limits.FSWorkers
-		}
+		workers := r.limits.FSWorkers
 		fsOpts := &mojsnode.FSOptions{
 			Root: r.fsPerm.Root, Mount: mount, Cwd: cwd,
 			Write: r.fsPerm.Access == FSReadWrite, Workers: workers,
 		}
-		// 只有新的 Permissions.FS 才启用路径级 Allow；旧 Node.FS 保持原有行为。
-		if r.fsEnforce {
-			fsOpts.Allow = r.nodeFSAllow
-		}
+		fsOpts.Allow = r.nodeFSAllow
 		opts.FS = fsOpts
 		// os.tmpdir() 返回 /workspace/.ada_tmp；让它在 node:fs 根内真实存在。
 		_ = os.MkdirAll(filepath.Join(r.fsPerm.Root, ".ada_tmp"), 0o755)

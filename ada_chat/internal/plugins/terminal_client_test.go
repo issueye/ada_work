@@ -34,7 +34,7 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 	t.Cleanup(c.CloseAll)
 
 	dir := t.TempDir()
-	st, err := c.Open(dir)
+	st, err := invokeState(c, "pty.open", map[string]any{"cwd": dir})
 	if err != nil {
 		t.Skipf("当前环境无法启动独立 PTY: %v", err)
 	}
@@ -76,26 +76,20 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 			t.Fatalf("动态调用 %s 应到达业务校验并返回 %q，实际 %v", name, want, err)
 		}
 	}
-	if _, err := c.OpenSSH(terminalSSHInput{}); err == nil || !strings.Contains(err.Error(), "SSH 连接需要 host 与 user") {
-		t.Fatalf("强类型 OpenSSH 应走同一 pty.ssh.open 接口，实际 %v", err)
-	}
-	if _, err := c.SftpList(st.ID, "."); err == nil || !strings.Contains(err.Error(), "不是 SSH 会话") {
-		t.Fatalf("强类型 SftpList 应走 pty.sftp.list 并识别本地会话，实际 %v", err)
-	}
 	if pid, running := c.status(); !running || pid == 0 || pid == st.PID {
 		t.Fatalf("status 应报告 ada_pty 进程自身 pid/running: pid=%d running=%v shellPID=%d", pid, running, st.PID)
 	}
-	items := c.List()
+	items := invokeList(t, c)
 	if len(items) != 1 || items[0].ID != st.ID || !items[0].Running {
 		t.Fatalf("list 应返回独立进程里的会话: %+v", items)
 	}
-	if err := c.Write(st.ID, "echo __ADA_PTY_PROC_OK__\r"); err != nil {
+	if _, err := c.Invoke("pty.write", mustJSON(map[string]any{"id": st.ID, "text": "echo __ADA_PTY_PROC_OK__\r"})); err != nil {
 		t.Fatalf("pty.write 失败: %v", err)
 	}
 	var out strings.Builder
 	deadline := time.Now().Add(12 * time.Second)
 	for !strings.Contains(out.String(), "__ADA_PTY_PROC_OK__") && time.Now().Before(deadline) {
-		got, err := c.Read(st.ID, time.Second)
+		got, err := invokeState(c, "pty.read", map[string]any{"id": st.ID, "waitMs": 1000})
 		if err != nil {
 			t.Fatalf("pty.read 失败: %v", err)
 		}
@@ -104,7 +98,7 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 	if !strings.Contains(out.String(), "__ADA_PTY_PROC_OK__") {
 		t.Fatalf("独立进程没读到命令输出: %q", out.String())
 	}
-	snap, err := c.Snapshot(st.ID)
+	snap, err := invokeState(c, "pty.snapshot", map[string]any{"id": st.ID})
 	if err != nil || !strings.Contains(snap.Transcript, "__ADA_PTY_PROC_OK__") {
 		t.Fatalf("snapshot 应带回放输出: %+v err=%v", snap, err)
 	}
@@ -118,10 +112,10 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 	if !gotEvent {
 		t.Fatal("独立进程应把 terminal output 事件经 RPC 广播回来")
 	}
-	if err := c.Close(st.ID); err != nil {
+	if _, err := c.Invoke("pty.close", mustJSON(map[string]any{"id": st.ID})); err != nil {
 		t.Fatalf("pty.close 失败: %v", err)
 	}
-	if items := c.List(); len(items) != 0 {
+	if items := invokeList(t, c); len(items) != 0 {
 		t.Fatalf("关闭后 list 应为空: %+v", items)
 	}
 	c.CloseAll()
@@ -133,7 +127,11 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 			h := &Host{}
 			h.UseTerminalProcess(exe)
 			t.Cleanup(h.StopTerminalProcess)
-			st2, err := h.TerminalOpenAt(t.TempDir())
+			raw2, err := h.TerminalInvoke("pty.open", mustJSON(map[string]any{"cwd": t.TempDir()}))
+			var st2 TerminalState
+			if err == nil {
+				err = json.Unmarshal(raw2, &st2)
+			}
 			if err != nil || !st2.Running {
 				t.Fatalf("Host.UseTerminalProcess 后 terminal.open 失败: %+v err=%v", st2, err)
 			}
@@ -148,4 +146,32 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("closeAll 后独立 ada_pty 进程应退出")
+}
+
+func mustJSON(v any) json.RawMessage {
+	raw, _ := json.Marshal(v)
+	return raw
+}
+
+func invokeState(c *terminalClient, method string, params any) (TerminalState, error) {
+	raw, err := c.Invoke(method, mustJSON(params))
+	if err != nil {
+		return TerminalState{}, err
+	}
+	var st TerminalState
+	err = json.Unmarshal(raw, &st)
+	return st, err
+}
+
+func invokeList(t *testing.T, c *terminalClient) []TerminalState {
+	t.Helper()
+	raw, err := c.Invoke("pty.list", nil)
+	if err != nil {
+		t.Fatalf("pty.list 失败: %v", err)
+	}
+	var items []TerminalState
+	if err := json.Unmarshal(raw, &items); err != nil {
+		t.Fatalf("pty.list 解析失败: %v", err)
+	}
+	return items
 }

@@ -31,7 +31,7 @@
 - 立即生效项会按需重载技能自检/leader 监听循环；不会触碰正在单项编辑中的未提交文本。「恢复默认外观」现在点击就以跟随系统 + 赤陶 + Onevra 生效并落盘，仍保留 Enter 发送等非外观偏好。
 - 固定单色皮肤下，主窗不显示无效的「明暗切换」，设置窗深浅色只显示只读模式说明，不写隐藏 Theme。Onevra 预览卡始终按当前/草稿 Accent 与真实系统或草稿明暗取色。
 
-![立即生效：外观页没有全局保存按钮](ui-settings-window/images/settings-window-appearance.png)
+![立即生效：外观页没有全局保存按钮](ui-skins/images/settings-skin-catalog.png)
 
 ### 2. 点「修改」后出现「保存 / 取消」
 

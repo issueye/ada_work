@@ -149,13 +149,6 @@ func (a *App) invalidateSchedules(botID int) {
 	a.schedMu.Unlock()
 }
 
-// InvalidateSchedules 让面板在下一帧重新读清单(手动刷新或外部改文件后)。
-func (a *App) InvalidateSchedules(botID int) {
-	if a.BotByID(botID) != nil {
-		a.invalidateSchedules(botID)
-	}
-}
-
 // AddSchedule 校验并追加一条定时任务;title 为空时从 prompt 截取。
 func (a *App) AddSchedule(botID int, title, cronExpr, prompt string) (*ScheduleTask, error) {
 	bot := a.BotByID(botID)

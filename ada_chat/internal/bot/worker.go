@@ -11,7 +11,6 @@ package bot
 import (
 	"context"
 	"fmt"
-	"math/rand"
 	"sync"
 	"time"
 
@@ -232,28 +231,9 @@ func (m *WorkerManager) onFailure(ctx context.Context, reason string) {
 	m.mu.Unlock()
 }
 
-// workerBackoff 与机器人 keeper 的 backoff 同一公式:base 起指数增长、封顶 max、±20% 抖动。
-//
-// 抖动是为了让同时崩溃的多个 worker 不要同一时刻抢资源;下限 1ms 避免定时器退化成忙等。
+// workerBackoff 用与机器人 keeper 相同的 expBackoff 公式,参数来自 WorkerPolicy。
 func workerBackoff(p WorkerPolicy, attempt int) time.Duration {
-	base := durationOr(p.Base, defaultRestartBase)
-	max := durationOr(p.Max, defaultRestartMax)
-	d := base
-	for i := 1; i < attempt; i++ {
-		d *= 2
-		if d >= max {
-			d = max
-			break
-		}
-	}
-	jittered := time.Duration(float64(d) * (0.8 + 0.4*rand.Float64()))
-	if jittered < time.Millisecond {
-		jittered = time.Millisecond
-	}
-	if jittered > max {
-		jittered = max
-	}
-	return jittered
+	return expBackoff(durationOr(p.Base, defaultRestartBase), durationOr(p.Max, defaultRestartMax), attempt)
 }
 
 // durationOr 返回 v,零值时回落 fallback。

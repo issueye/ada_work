@@ -14,10 +14,7 @@ const (
 
 // 结果应用/合并状态（copy/worktree 用）。
 const (
-	TeamMergeNone     = ""
-	TeamMergePending  = "pending"
 	TeamMergeApplied  = "applied"
-	TeamMergeMerged   = "merged"
 	TeamMergeConflict = "conflict"
 	TeamMergeNoChange = "no-changes"
 )
@@ -114,15 +111,4 @@ func (a *App) TeamTaskByID(id int) *TeamTask {
 		}
 	}
 	return nil
-}
-
-// TeamTasksOf 返回项目组的任务（按创建顺序的副本）。
-func (a *App) TeamTasksOf(teamID int) []*TeamTask {
-	out := make([]*TeamTask, 0)
-	for _, t := range a.Tasks {
-		if t != nil && t.TeamID == teamID {
-			out = append(out, t)
-		}
-	}
-	return out
 }

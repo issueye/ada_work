@@ -282,27 +282,14 @@ func TestOptionsValidateAndLegacyFS(t *testing.T) {
 		t.Fatal("负内存限制应报错")
 	}
 
-	o := Options{
-		Artifact: art,
-		Node: &NodeOptions{FS: &NodeFSOptions{
-			Root: "x", Mount: "/w", Write: true,
-		}},
-	}
-	p, err := o.fsPermission()
-	if err != nil {
-		t.Fatalf("旧 Node.FS 映射失败: %v", err)
-	}
-	if !p.Enabled || p.Access != FSReadWrite || p.Mount != "/w" {
-		t.Fatalf("旧 Node.FS 映射不符: %+v", p)
-	}
-
+	o := Options{Artifact: art}
 	o.Permissions.FS = FSPermission{Enabled: true, Root: "y", Mount: "/p", Access: FSReadOnly}
-	p, err = o.fsPermission()
+	p, err := o.fsPermission()
 	if err != nil {
 		t.Fatalf("Permissions.FS 映射失败: %v", err)
 	}
 	if p.Root != "y" || p.Mount != "/p" || p.Access != FSReadOnly {
-		t.Fatalf("Permissions.FS 应优先: %+v", p)
+		t.Fatalf("Permissions.FS 映射不符: %+v", p)
 	}
 }
 
