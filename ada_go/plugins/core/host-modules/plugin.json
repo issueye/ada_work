@@ -1,0 +1,10 @@
+{
+  "id": "host-modules",
+  "name": "host-modules",
+  "version": "0.1.0",
+  "kind": "go",
+  "inject": {},
+  "provide": [
+    "host.modules"
+  ]
+}

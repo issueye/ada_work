@@ -165,6 +165,12 @@ type Host struct {
 	// WaterfallWithOptions 是 ctx.waterfall(event, handler, options) 的宿主实现。
 	// 一旦提供,nativeWaterfall 优先走这里(包括只传数字优先级的旧写法)。
 	WaterfallWithOptions func(event string, opts WaterfallOptions, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error
+	// Dispatch 是宿主模块的同步分发口:注入模块 shim 经
+	// __adaHost.dispatch(namespace, method, payloadJSON) 回到宿主,
+	// 返回 JSON 文本。它只承载机制——命名空间、方法与 payload 形状
+	// 由模块贡献者定义(见 pluginhost),引擎不认识业务;白名单门禁
+	// 由宿主在 dispatch 实现里执行。nil 时 __adaHost.dispatch 不存在。
+	Dispatch func(ctx context.Context, namespace, method, payloadJSON string) (string, error)
 	// Shell 是 JS 侧 ctx.shell / 注入模块的宿主实现。
 	Shell func(ctx context.Context, program string, args []string, dir string) (string, error)
 	// ShellExec 是 ada:shell.exec 的宿主实现:options 是 JSON 字符串,
@@ -834,6 +840,12 @@ func (r *Runtime) load(ctx context.Context) error {
 	for _, item := range hostCtxFns {
 		if err := hostObj.SetProp(realm, realm.KeyFromGoString(item.name), raw.Function(item.name, 2, item.fn)); err != nil {
 			return fmt.Errorf("jsrt: 注入 __adaHost.%s 失败: %w", item.name, err)
+		}
+	}
+	// 宿主模块分发口:shim 用同步 dispatch 回到贡献者实现(pluginhost)。
+	if r.opts.Host.Dispatch != nil {
+		if err := hostObj.SetProp(realm, realm.KeyFromGoString("dispatch"), raw.Function("dispatch", 3, r.nativeDispatch(raw))); err != nil {
+			return fmt.Errorf("jsrt: 注入 __adaHost.dispatch 失败: %w", err)
 		}
 	}
 	// 宿主调用口:模块用异步 invoke 回调宿主(mmnode:ipc 就是这条路)。
@@ -1793,6 +1805,38 @@ func (r *Runtime) nativeProvide(raw *moejs.Runtime) moejs.NativeFunc {
 			return engine.Undefined(), err
 		}
 		return engine.Undefined(), nil
+	}
+}
+
+// nativeDispatch 实现 __adaHost.dispatch(namespace, method, payloadJSON):
+// 同步分发到宿主模块贡献者,返回 JSON 文本;错误原样变成 JS 异常。
+func (r *Runtime) nativeDispatch(raw *moejs.Runtime) moejs.NativeFunc {
+	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+		if r.opts.Host.Dispatch == nil {
+			return engine.Undefined(), fmt.Errorf("dispatch 未启用")
+		}
+		if len(args) < 2 {
+			return engine.Undefined(), fmt.Errorf("dispatch(namespace, method, payloadJSON) 需要命名空间与方法")
+		}
+		namespace, err := toString(raw, args[0])
+		if err != nil || namespace == "" {
+			return engine.Undefined(), fmt.Errorf("dispatch namespace 必须是非空字符串")
+		}
+		method, err := toString(raw, args[1])
+		if err != nil || method == "" {
+			return engine.Undefined(), fmt.Errorf("dispatch method 必须是非空字符串")
+		}
+		payload := "{}"
+		if len(args) > 2 {
+			if s, cerr := toString(raw, args[2]); cerr == nil && s != "" {
+				payload = s
+			}
+		}
+		out, err := r.opts.Host.Dispatch(r.currentContext(), namespace, method, payload)
+		if err != nil {
+			return engine.Undefined(), err
+		}
+		return raw.FromGo(out)
 	}
 }
 

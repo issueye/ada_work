@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/MoeForge/moejs"
+	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/plugins/seam/ask"
@@ -40,6 +41,7 @@ import (
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_jsrt/jsrt"
 	"github.com/issueye/ada_jsrt/nodehost"
+	"github.com/issueye/ada_jsrt/pluginhost"
 )
 
 // applyTimeout 是装配预算。除编译 + 加载 + 一次 apply 外,工具类插件(MCP 等)
@@ -73,6 +75,28 @@ type Options struct {
 	// >1 仅允许清单声明 stateless:true 的 TS 插件:每个 slot 是独立 jsrt.Runtime,
 	// 工具调用与 waterfall 按轮询派到各 slot;事件监听、服务方法仍只用 slot 0。
 	Pool int
+	// CPUBudget 是单次调用(apply/工具/监听器/waterfall)的 CPU 忙碌预算:
+	// 零值取默认 30s,负值表示不限。它是宿主策略,不进插件清单——
+	// 插件不能自己声明放宽(与内存限额同理)。等待不计入,超限运行时
+	// 作废并经 OnBroken 自动重载,错误为 jsrt.ErrCPUBudgetExceeded。
+	CPUBudget time.Duration
+}
+
+// DefaultCPUBudget 是 TS 插件单次调用的默认 CPU 忙碌预算。
+// 与后台监听的默认墙钟预算(30s)同量级:等待型工作不受影响,
+// 纯计算死循环在 30s 内被截断而不是永久占住 worker。
+const DefaultCPUBudget = 30 * time.Second
+
+// cpuBudget 返回生效的 CPU 预算:零值取默认,负值翻译成 jsrt 的不限(零值)。
+func (o Options) cpuBudget() time.Duration {
+	switch {
+	case o.CPUBudget < 0:
+		return 0
+	case o.CPUBudget == 0:
+		return DefaultCPUBudget
+	default:
+		return o.CPUBudget
+	}
 }
 
 type provideReq struct {
@@ -547,6 +571,22 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	}
 	// 插件私有 KV:进程内,随 fiber 卸载丢弃;持久化需要 storage seam。
 	store := newPluginStore()
+	// 宿主模块反转注册:ada:env / ada:sched 由贡献者注册进 host.modules
+	// 注册表,bridge 只按白名单裁剪 shim 并把 dispatch 接到会话上,
+	// 不认识命名空间背后的业务。服务缺席时用默认注册表兜底,
+	// 既有 preset 不迁移、行为不变;服务在场时以服务为准。
+	hostRegistry := hostmod.DefaultRegistry()
+	if v, ok := ctx.TryService(hostmod.ServiceName); ok {
+		if reg, ok := v.(*pluginhost.Registry); ok && reg != nil {
+			hostRegistry = reg
+		}
+	}
+	hostSession := hostRegistry.Open(pluginhost.Consumer{PluginID: p.opts.Name}, p.opts.HostAllow)
+	defer func() {
+		if !applyOK {
+			_ = hostSession.Close(context.Background())
+		}
+	}()
 	modules := map[string]*moejs.Module{}
 	// ada:shell 始终可导入:没有 shell 服务时调用返回明确错误;run 保留旧契约,
 	// exec 返回结构化结果,open 返回交互式会话(写/读/关闭)。
@@ -611,15 +651,6 @@ export function open(program, args, options) {
 		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:shell"] = shellMod
-	// ada:env 始终可导入:只做 ${VAR} 展开,供可信配置占位符使用;
-	// process.env 的只读白名单不因此放开。
-	envMod, cerr := moejs.Compile("ada:env", `const host = globalThis.__adaHost;
-export function expand(text) { return host.envExpand(String(text === undefined || text === null ? "" : text)); }
-`)
-	if cerr != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-	}
-	modules["ada:env"] = envMod
 	if fsChain != nil {
 		m, cerr := moejs.Compile("ada:fs", "const host = globalThis.__adaHost;\nexport function read(path) { return host.fs.read(path); }\nexport function write(path, content, createDirs) { return host.fs.write(path, content, createDirs); }\nexport function edit(path, old, newText, all) { return host.fs.edit(path, old, newText, all); }\nexport function search(query, path, limit) { return JSON.parse(host.fs.search(query, path || \"/workspace\", limit || 0)); }\nexport function list(path, recursive, limit) { return JSON.parse(host.fs.list(path || \"/workspace\", recursive, limit || 0)); }\n")
 		if cerr != nil {
@@ -688,14 +719,6 @@ export function invoke(name, args, options) {
 		}
 		modules["ada:tools"] = toolsMod
 	}
-	// ada:sched:cron 的校验与下次触发,语义与桌面宿主一致。
-	schedMod, cerr := moejs.Compile("ada:sched", `const host = globalThis.__adaHost;
-export function next(cron, from) { return host.sched.next(String(cron), from ? String(from) : ""); }
-`)
-	if cerr != nil {
-		return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
-	}
-	modules["ada:sched"] = schedMod
 	// ada:subagent:一次委派(档案与任务由脚本给,父会话与范围由宿主补全)。
 	if subagents != nil {
 		subMod, cerr := moejs.Compile("ada:subagent", `const host = globalThis.__adaHost;
@@ -832,6 +855,15 @@ export function complete(messages, options) {
 	}
 	modules["ada:llm"] = llmMod
 	gateHostModules(modules, p.opts.HostAllow)
+	// 反转注册的宿主模块(ada:env / ada:sched):shim 由贡献者自带,
+	// 会话已按白名单裁剪,这里只编译进模块表。
+	for name, shim := range hostSession.Modules() {
+		m, cerr := moejs.Compile(name, shim)
+		if cerr != nil {
+			return nil, kernel.Wrap(kernel.CodeInvalid, cerr, "JS 插件 %s 注入模块 %s 编译失败", p.opts.Name, name)
+		}
+		modules[name] = m
+	}
 
 	// slotRegs 是一次 JS apply 暂存的全部注册;只有 slot 0(primary)的会被提交。
 	type slotRegs struct {
@@ -856,6 +888,7 @@ export function complete(messages, options) {
 		}
 		rt, err := jsrt.New(actx, jsrt.Options{
 			Artifact:    p.opts.Artifact,
+			Limits:      jsrt.Limits{CPUBudget: p.opts.cpuBudget()},
 			Logf:        p.record,
 			Modules:     modules,
 			Node:        nodeOptions(),
@@ -906,9 +939,13 @@ export function complete(messages, options) {
 					call, ok := slotCalls.current()
 					return hostToolsInvoke(toolsReg, tctx, call, ok, name, argsJSON, timeoutMs)
 				},
-				// cron 计算:与桌面宿主共用 platform/sched。
-				SchedNext: func(sctx context.Context, cron, from string) (string, error) {
-					return hostSchedNext(sctx, cron, from)
+				// 宿主模块分发:ada:env / ada:sched 经注册表会话调用贡献者,
+				// 白名单门禁在会话内执行,直调 dispatch 也不能绕过。
+				Dispatch: func(dctx context.Context, namespace, method, payload string) (string, error) {
+					out, err := hostSession.Dispatch(dctx, pluginhost.CallInfo{
+						PluginID: p.opts.Name, SessionID: slotSession(dctx), Principal: ctx.Principal(),
+					}, namespace, method, []byte(payload))
+					return string(out), err
 				},
 				// 系统提示 section:由 prompts 引擎合并,不占 JS 调用。
 				PromptSection: stage.promptSection,
@@ -1027,9 +1064,6 @@ export function complete(messages, options) {
 					return string(payload), nil
 				},
 				ShellSession: shellSessions.handle,
-				EnvExpand: func(_ context.Context, text string) (string, error) {
-					return expandHostEnv(text)
-				},
 				FSRead: func(fctx context.Context, path string) (string, error) {
 					if fsChain == nil {
 						return "", fmt.Errorf("fs 服务不可用")
@@ -1570,6 +1604,10 @@ export function complete(messages, options) {
 		}
 		// 交互式子进程随插件卸载终止(包括还在运行的工具调用持有的会话)。
 		shellSessions.closeAll()
+		// 宿主模块实例随消费插件卸载释放。
+		if cerr := hostSession.Close(dctx); cerr != nil {
+			errs = append(errs, cerr)
+		}
 		for _, x := range r {
 			if cerr := x.Close(dctx); cerr != nil {
 				errs = append(errs, cerr)

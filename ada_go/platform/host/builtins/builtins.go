@@ -4,6 +4,7 @@ package builtins
 import (
 	"github.com/issueye/ada_go_v2/platform/assemble"
 	"github.com/issueye/ada_go_v2/platform/caps"
+	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	controlgo "github.com/issueye/ada_go_v2/plugins/core/agent-control"
@@ -56,6 +57,7 @@ import (
 // Plugins 返回编译进宿主的内置 Go 插件注册表;第三方 Go 插件仍需宿主编译时注册,这里只放仓库内置的参考实现。
 func Plugins() map[string]func() kernel.Plugin {
 	return map[string]func() kernel.Plugin{
+		"host-modules":    hostmod.Plugin,
 		"seam-llm":        seamllm.Plugin,
 		"llm-replay":      replay.Plugin,
 		"llm-openai":      openai.Plugin,

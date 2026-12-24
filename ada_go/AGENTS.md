@@ -195,7 +195,7 @@
 | 类别 | 内容 | 判据 |
 |---|---|---|
 | **内核** | Context / Fiber / Service / Effect / Event / Config / Registry / Provider 接口 | 只懂「作用域、服务、副作用、事件、配置」，不懂业务 |
-| **基础设施** | assemble / bridge / compile+jsrt(独立库 `ada_jsrt`,esbuild+moejs) / plugin(清单/安装/签名) / catalog(内置插件清单导出) / caps(授权) / observe / redact(脱敏正则) / `ada_plugin`(插件清单契约:并集 struct + 两个校验器/ui 段/产物摘要/签名信封,独立 module) | 是「装载与执行机制」，没有领域语义 |
+| **基础设施** | assemble / bridge / compile+jsrt(独立库 `ada_jsrt`,esbuild+moejs) / pluginhost(宿主模块反转注册:注册表+dispatch+门禁,在 `ada_jsrt/pluginhost`;注册表服务 `host.modules` 由 `platform/hostmod` 插件提供) / plugin(清单/安装/签名) / catalog(内置插件清单导出) / caps(授权) / observe / redact(脱敏正则) / `ada_plugin`(插件清单契约:并集 struct + 两个校验器/ui 段/产物摘要/签名信封,独立 module) | 是「装载与执行机制」，没有领域语义 |
 | **组合数据** | preset / bundle / patch | 是数据不是代码 |
 | **宿主适配器** | `platform/host/desktop`（mygo）、`platform/host/cli`、`platform/host/server` | 只做平台映射（窗口、协议、主线程、进程入口），不做业务 |
 

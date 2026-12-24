@@ -40,7 +40,7 @@ export function apply(ctx: Ctx) {
         fs: typeof host.fs,
         ask: typeof host.ask,
         rpc: typeof host.rpc,
-        env: typeof host.envExpand,
+        env: (() => { try { host.dispatch("env", "expand", JSON.stringify({ text: "x" })); return "function" } catch (_e) { return "undefined" } })(),
         secretsGet: typeof host.secretsGet,
         store: typeof ctx.store,
         sessionStore: typeof ctx.sessionStore,

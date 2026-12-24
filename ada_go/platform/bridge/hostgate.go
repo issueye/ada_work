@@ -45,6 +45,9 @@ var hostFieldNamespace = map[string]string{
 // ctx 的注册/广播能力、工具定义、store、stdin。
 var hostAlwaysFields = map[string]bool{
 	"Provide": true, "Emit": true, "On": true, "OnBackground": true, "Effect": true,
+	// Dispatch 是反转注册的分发口:命名空间门禁在 pluginhost 会话内执行,
+	// 字段本身是机制,任何白名单下都保留(直调也不能越过会话门禁)。
+	"Dispatch":  true,
 	"Waterfall": true, "WaterfallPriority": true, "WaterfallWithOptions": true,
 	"Tool":     true,
 	"StoreGet": true, "StoreSet": true, "StoreDelete": true, "StoreList": true,
@@ -57,18 +60,20 @@ var hostAlwaysFields = map[string]bool{
 // 它只应包含**本版本新增**的资源访问能力:旧插件从来没有这些通道,默认关掉
 // 不会破坏兼容性,却能阻止新能力被所有未声明 host 的插件自动继承。
 // env 就是这一类:ada:env.expand 能读到宿主进程的任意环境变量(含密钥),
-// 必须由清单显式声明 host: ["env"] 才开放。
+// 必须由清单显式声明 host: ["env"] 才开放。env 已反转注册,opt-in
+// 语义由 pluginhost 的 EnvModule 声明;这里保留 env 是为旧 Host 字段兜底。
 var hostOptInNamespaces = map[string]bool{
 	"env": true,
 }
 
 // hostModuleNamespace 把 bridge 注入的 ada:* 模块映射到命名空间;
 // 空串表示核心模块,任何白名单下都保留。未列入表的模块在有空名单时一律裁掉(fail closed)。
+// ada:env / ada:sched 已反转注册,不在此表:它们的 shim 由贡献者自带,
+// 白名单裁剪在 pluginhost 会话里完成,bridge 不再认识这两个命名空间。
 var hostModuleNamespace = map[string]string{
 	"ada:shell": "shell", "ada:fs": "fs", "ada:secrets": "secrets",
-	"ada:env":  "env",
 	"ada:plan": "plan", "ada:session": "session", "ada:workspace": "workspace",
-	"ada:tools": "tools", "ada:sched": "sched", "ada:subagent": "subagent",
+	"ada:tools": "tools", "ada:subagent": "subagent",
 	"ada:host": "host", "ada:ask": "ask", "ada:jobs": "jobs",
 	"ada:prompt": "prompt", "ada:llm": "llm",
 	"ada:store": "",

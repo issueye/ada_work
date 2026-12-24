@@ -300,6 +300,29 @@ export function apply(ctx, config) {
 - 完备性由 `bridge.TestHostGateCoversHostFields` 守着：`jsrt.Host` 每新增一个导出字段都必须
   归到某个命名空间或「永远保留」表里，否则测试失败。
 
+### 4.0.2.1 宿主模块反转注册（新增 `ada:*` 模块的准入）
+
+宿主模块正在从「bridge 逐个接线」迁到反转注册：贡献者自带 shim 与方法实现，
+注册进 `host.modules` 服务（`platform/hostmod` 基础设施插件提供，
+`ada_jsrt/pluginhost` 是注册表/dispatch/门禁机制），bridge 只按白名单裁剪
+shim 并把 `__adaHost.dispatch(namespace, method, payloadJSON)` 接到会话上，
+不认识命名空间背后的业务。第一批样板：`ada:env`（pluginhost 自带）、
+`ada:sched`（`platform/sched` 自带，与桌面共用同一份 cron 实现）。
+
+新增宿主模块按此准入，**不碰 bridge、不给 `jsrt.Host` 加字段**：
+
+1. 实现 `pluginhost.HostModule`：`Namespace()`（与清单 `host` 白名单同名）、
+   `Shim()`（`ada:<ns>` 的 JS 源码，只能经 `__adaHost.dispatch` 回宿主）、
+   `NewInstance(consumer)`（按消费 TS 插件实例化，状态随卸载 `Dispose`）。
+   纯机制模块住 `ada_jsrt/pluginhost`；带业务语义的模块住对应 seam/provider
+   插件（或其实现所在的包，如 sched），闭包持有自己的服务链，策略装饰器照常生效。
+2. 在装配期注册进 `host.modules` 注册表；命名空间冲突装配期报错。
+   只有 Go 内置代码能注册，TS 插件不能——这是信任边界。
+3. 新能力默认 opt-in（实现 `OptIn() bool` 返回 true）：清单未声明 `host`
+   的旧插件不自动继承；`host` 白名单语义不变（缺省旧行为、显式列表、`"*"`），
+   门禁在 dispatch 入口再查一遍，直调 dispatch 也不能绕过。
+4. 方法 payload/返回值走 JSON；JS 侧 API 形状由 shim 决定，错误文本原样抛回 JS。
+
 ### 4.0.3 Worker 槽位（`runtime.pool` + `stateless`）
 
 一个 TS 插件默认只有一个 moejs Runtime（单 worker），该插件的所有调用串行执行。
@@ -354,6 +377,20 @@ go run ../ada_jsrt/cmd/mmnode build plugin.ts --root <插件目录> -o <插件�
 - **源码入口直装（`entry`）不解析裸说明符**：用了第三方依赖的插件必须以
   `artifact` 形态交付；没有依赖的插件两种形态都行。
 - 示例：`ada_jsrt/examples/mmnode/deps/`。
+
+### 4.0.5 资源限额（CPU 忙碌预算）
+
+TS 插件的每次调用（`apply`、工具、事件/后台监听、`waterfall`）有 **CPU 忙碌
+预算**：默认 30s，只计同步占用事件循环的时间，`await` 等待（模型调用、文件/
+网络 IO、定时器）不计入，所以等待型长任务不会被误杀；纯计算死循环或分片累计
+忙碌超过预算会被看门狗中断，调用以 `jsrt.ErrCPUBudgetExceeded`（文本含
+「CPU 预算超限」）失败，运行时作废并自动重载。它与工具/监听的墙钟超时
+（`timeoutMs` 等，等待也计入）是两种限额：墙钟管「等太久」，CPU 预算管
+「烧太多」。限额是**宿主策略**（`bridge.Options.CPUBudget` /
+`loader.Options.CPUBudget`，负值不限），不进插件清单，插件不能自报放宽；
+确实需要长计算的插件把工作分片并让出循环也救不了累计超限，应改走后台任务
+（`ada:jobs`）或 Go 插件，并与宿主协商预算。机制细节见
+`ada_jsrt/docs/mmnode-design.md` §4.3.2。
 
 ### 4.1 注入上下文（以及怎么让用户看见）
 

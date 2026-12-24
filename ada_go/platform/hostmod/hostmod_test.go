@@ -1,0 +1,50 @@
+package hostmod_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/hostmod"
+	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_jsrt/pluginhost"
+)
+
+func TestDefaultRegistryHasSamples(t *testing.T) {
+	reg := hostmod.DefaultRegistry()
+	got := strings.Join(reg.Namespaces(), ",")
+	if got != "env,sched" {
+		t.Fatalf("第一批样板应为 env,sched: %s", got)
+	}
+	s := reg.Open(pluginhost.Consumer{PluginID: "p"}, []string{"env", "sched"})
+	defer func() { _ = s.Close(context.Background()) }()
+	out, err := s.Dispatch(context.Background(), pluginhost.CallInfo{}, "sched", "next",
+		[]byte(`{"cron":"0 9 * * *","from":"2026-12-24T00:00:00+08:00"}`))
+	if err != nil || !strings.Contains(string(out), "2026-12-24 09:00") {
+		t.Fatalf("sched.next 应算出下一次触发: %s %v", out, err)
+	}
+	if _, err := s.Dispatch(context.Background(), pluginhost.CallInfo{}, "sched", "next",
+		[]byte(`{"cron":"bad","from":""}`)); err == nil {
+		t.Fatal("非法 cron 应报错")
+	}
+}
+
+func TestPluginProvidesRegistryService(t *testing.T) {
+	app := kernel.New(kernel.Options{})
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	f, err := app.Plugin(hostmod.Plugin(), kernel.NewConfig(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Ready(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := app.Root().Service(hostmod.ServiceName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, ok := raw.(*pluginhost.Registry)
+	if !ok || len(reg.Namespaces()) != 2 {
+		t.Fatalf("host.modules 应是预注册样板的注册表: %T", raw)
+	}
+}
