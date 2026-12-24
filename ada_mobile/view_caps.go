@@ -56,10 +56,7 @@ func (a *app) capsScreen() {
 							return
 						}
 						if len(info.Tools) >= capsSearchThreshold {
-							kit.SearchInput(a.capToolSearch, kit.InputOptions{
-								Label: "搜索工具", Placeholder: "搜索工具名称、说明或来源", ClearLabel: "清空工具搜索",
-								Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44)},
-							})
+							searchField(a.capToolSearch, "搜索工具", "搜索工具名称、说明或来源", "清空工具搜索")
 						}
 						ui.Show(func() bool { return len(toolList.Get()) == 0 }, func() {
 							kit.EmptyState("没有匹配的工具", kit.NoticeOptions{Description: "换个关键词，或清空搜索。"})
@@ -89,10 +86,7 @@ func (a *app) capsScreen() {
 							return
 						}
 						if len(info.Plugins) >= capsSearchThreshold {
-							kit.SearchInput(a.capPluginSearch, kit.InputOptions{
-								Label: "搜索插件", Placeholder: "搜索插件名称、说明或能力", ClearLabel: "清空插件搜索",
-								Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44)},
-							})
+							searchField(a.capPluginSearch, "搜索插件", "搜索插件名称、说明或能力", "清空插件搜索")
 						}
 						ui.Show(func() bool { return len(pluginList.Get()) == 0 }, func() {
 							kit.EmptyState("没有匹配的插件", kit.NoticeOptions{Description: "换个关键词，或清空搜索。"})
@@ -159,7 +153,7 @@ func filterCapPlugins(list []capPlugin, query string) []capPlugin {
 }
 
 func capTag(label string) ui.Element {
-	return ui.Text(label).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+	return ui.Text(label).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 }
 
 func (a *app) capToolCard(t capTool) {
@@ -170,9 +164,9 @@ func (a *app) capToolCard(t capTool) {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text(t.Name).Style(s.FontSize(14), s.FontWeight(s.Bold), s.SingleLine(true))
 				if t.ReadOnly {
-					ui.Text("只读").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
+					ui.Text("只读").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
 				} else {
-					ui.Text("需授权").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Warning))
+					ui.Text("需授权").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Warning))
 				}
 			})
 			if t.Summary != "" {
@@ -201,11 +195,11 @@ func (a *app) capPluginCard(p capPlugin) {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text(p.Name).Style(s.FontSize(14), s.FontWeight(s.Bold), s.SingleLine(true))
 				if trust := trustLabel(p.Trust); trust != "" {
-					ui.Text(trust).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
+					ui.Text(trust).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
 				}
 				ui.Spacer()
 				if p.Version != "" {
-					ui.Text("v"+p.Version).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					ui.Text("v"+p.Version).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				}
 			})
 			if p.Description != "" {

@@ -28,6 +28,9 @@ func (a *app) meScreen() {
 						})
 						ui.Text(func() string { return a.endpointText() }).
 							Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
+						ui.Show(func() bool {
+							return a.mode.Get() == modeRelay && strings.TrimSpace(a.room.Get()) != ""
+						}, func() { a.roomEyeButton(a.activeBot.Peek()) })
 					})
 					ui.Show(func() bool { return a.status.Get() == statusConnecting }, func() {
 						ui.Text(a.statusText).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
@@ -43,24 +46,29 @@ func (a *app) meScreen() {
 					})
 					ui.Show(func() bool { return a.mode.Get() == modeLAN }, func() {
 						ui.Text("服务器地址").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
-						a.clearErrorOnEdit(kit.TextInput(a.addr, kit.InputOptions{
+						a.clearErrorOnEdit(urlKeyboard(kit.TextInput(a.addr, kit.InputOptions{
 							Label: "服务器地址", Placeholder: "192.168.1.10:17890",
 							Style: []s.Attr{s.Width(s.Fill)},
-						}))
+						})))
 					})
 					ui.Show(func() bool { return a.mode.Get() == modeRelay }, func() {
 						ui.Text("中继地址").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
-						a.clearErrorOnEdit(kit.TextInput(a.relayAddr, kit.InputOptions{
+						a.clearErrorOnEdit(urlKeyboard(kit.TextInput(a.relayAddr, kit.InputOptions{
 							Label: "中继地址", Placeholder: "relay.example.com:17900",
 							Style: []s.Attr{s.Width(s.Fill)},
-						}))
+						})))
 						ui.Text("房间号").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
-						a.clearErrorOnEdit(kit.TextInput(a.room, kit.InputOptions{
-							Label: "房间号", Placeholder: "例如：办公室-电脑",
-							Style: []s.Attr{s.Width(s.Fill)},
-						}))
+						// 房间号是配对凭据：默认打码，点眼睛才显示。
+						a.clearErrorOnEdit(plainKeyboard(kit.PasswordInput(a.room, kit.PasswordOptions{
+							InputOptions: kit.InputOptions{
+								Label: "房间号", Placeholder: "例如：办公室-电脑",
+								Style: []s.Attr{s.Width(s.Fill)},
+							},
+							RevealLabel: "显示房间号输入",
+							Reveal:      kit.Override{Style: passwordRevealStyle},
+						})))
 						ui.Text("中继需与电脑端填同一地址、房间号与令牌，无需同一局域网。").
-							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					})
 					ui.Text("访问令牌").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 					a.clearErrorOnEdit(kit.PasswordInput(a.token, kit.PasswordOptions{
@@ -109,6 +117,7 @@ func (a *app) meScreen() {
 					}, s.Padding(12), s.Width(s.Fill))
 					ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
 						kit.Button("复制说明", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+							Style:   []s.Attr{s.MinHeight(44), s.Padding(0, 14)},
 							Leading: iconLeading(lucide.Copy),
 						}}).OnClick(a.copyStartCommand)
 						ui.Text(func() string {
@@ -116,14 +125,14 @@ func (a *app) meScreen() {
 								return "已复制"
 							}
 							return ""
-						}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+						}).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 					})
 					ui.Show(func() bool { return a.mode.Get() == modeRelay }, func() {
 						ui.Text("中继服务可部署在有公网 IP 的机器；非本机监听必须带 -token。").
-							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					}, func() {
 						ui.Text("Android 模拟器访问宿主机可用 10.0.2.2:17890。").
-							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					})
 				})
 				kit.Separator()

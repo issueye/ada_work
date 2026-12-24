@@ -50,7 +50,7 @@ func (a *app) botDrawer() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					ui.For(a.directory, func(row dirRow) string { return row.Key }, a.botDirRow)
 				})
-				ui.Text("保存在本机 mobile.json").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+				ui.Text("保存在本机 mobile.json").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 	})
@@ -59,7 +59,7 @@ func (a *app) botDrawer() {
 func (a *app) botDirRow(row dirRow) {
 	switch row.Kind {
 	case dirKindSection:
-		ui.Text(row.Title).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted),
+		ui.Text(row.Title).Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted),
 			s.Padding(12, 4, 2, 4))
 	case dirKindGroup:
 		a.drawerGroupRow(row)
@@ -73,7 +73,7 @@ func (a *app) drawerGroupRow(row dirRow) {
 		ui.Icon(lucide.FolderOpen()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 		ui.Text(row.Title).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		ui.Spacer()
-		ui.Text(strconv.Itoa(a.groupCount(row.Title))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.Text(strconv.Itoa(a.groupCount(row.Title))).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -98,17 +98,21 @@ func (a *app) drawerBotRow(id string) {
 					ui.Text(func() string { return a.botNameByID(id, "客户端") }).
 						Style(s.FontSize(13.5), s.FontWeight(s.Semibold), s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
 					ui.Show(active, func() {
-						ui.Text("当前").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+						ui.Text("当前").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 					})
 				})
 				ui.Text(func() string {
 					if p, ok := a.findBot(id); ok {
-						return profileEndpoint(p)
+						return profileEndpoint(p, a.roomRevealedFor(id))
 					}
 					return ""
-				}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
+				}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
 			})
 		})
+		ui.Show(func() bool {
+			p, ok := a.findBot(id)
+			return ok && profileModeName(p.Mode) == modeNameRelay && strings.TrimSpace(p.Room) != ""
+		}, func() { a.roomEyeButton(id) })
 		ui.Box().Style(s.Size(44, 44), s.Radius(12), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
 			s.Pressed(s.Background(s.Palette.SurfacePressed))).
@@ -134,7 +138,7 @@ func (a *app) botEditorForm() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 				ui.Text("客户端设置").Style(s.FontSize(15), s.FontWeight(s.Bold), s.SingleLine(true))
 				ui.Text("保存为一条 ada agent 连接配置；项目组只用于本机归类。").
-					Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.35))
+					Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.35))
 			})
 		})
 		ui.Text("客户端名称").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
@@ -152,19 +156,24 @@ func (a *app) botEditorForm() {
 		})
 		ui.Show(func() bool { return a.botMode.Get() == modeLAN }, func() {
 			ui.Text("客户端地址").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
-			a.clearBotErrOnEdit(kit.TextInput(a.botAddr, kit.InputOptions{
+			a.clearBotErrOnEdit(urlKeyboard(kit.TextInput(a.botAddr, kit.InputOptions{
 				Label: "客户端地址", Placeholder: "192.168.1.10:17890", Style: []s.Attr{s.Width(s.Fill)},
-			}))
+			})))
 		})
 		ui.Show(func() bool { return a.botMode.Get() == modeRelay }, func() {
 			ui.Text("客户端中继地址").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
-			a.clearBotErrOnEdit(kit.TextInput(a.botRelayAddr, kit.InputOptions{
+			a.clearBotErrOnEdit(urlKeyboard(kit.TextInput(a.botRelayAddr, kit.InputOptions{
 				Label: "客户端中继地址", Placeholder: "relay.example.com:17900", Style: []s.Attr{s.Width(s.Fill)},
-			}))
+			})))
 			ui.Text("客户端房间号").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
-			a.clearBotErrOnEdit(kit.TextInput(a.botRoom, kit.InputOptions{
-				Label: "客户端房间号", Placeholder: "例如：办公室-电脑", Style: []s.Attr{s.Width(s.Fill)},
-			}))
+			// 房间号默认打码，点眼睛才显示（与「我的」页一致）。
+			a.clearBotErrOnEdit(plainKeyboard(kit.PasswordInput(a.botRoom, kit.PasswordOptions{
+				InputOptions: kit.InputOptions{
+					Label: "客户端房间号", Placeholder: "例如：办公室-电脑", Style: []s.Attr{s.Width(s.Fill)},
+				},
+				RevealLabel: "显示客户端房间号输入",
+				Reveal:      kit.Override{Style: passwordRevealStyle},
+			})))
 		})
 		ui.Text("客户端令牌").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 		a.clearBotErrOnEdit(kit.PasswordInput(a.botToken, kit.PasswordOptions{

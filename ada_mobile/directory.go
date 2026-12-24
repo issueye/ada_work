@@ -141,7 +141,9 @@ func profileComplete(p botProfile) bool {
 	return strings.TrimSpace(p.Addr) != ""
 }
 
-func profileEndpoint(p botProfile) string {
+// profileEndpoint 是抽屉里的连接端点文案；房间号默认打码，revealed
+// 为真（点按眼睛后）才显示原文。
+func profileEndpoint(p botProfile, revealed bool) string {
 	if profileModeName(p.Mode) == modeNameRelay {
 		relay := strings.TrimSpace(p.RelayAddr)
 		room := strings.TrimSpace(p.Room)
@@ -151,9 +153,9 @@ func profileEndpoint(p botProfile) string {
 		case room == "":
 			return "中继 · " + relay
 		case relay == "":
-			return "中继 · 房间 " + room
+			return "中继 · 房间 " + maskedRoom(room, revealed)
 		default:
-			return "中继 · " + relay + " · 房间 " + room
+			return "中继 · " + relay + " · 房间 " + maskedRoom(room, revealed)
 		}
 	}
 	addr := strings.TrimSpace(p.Addr)

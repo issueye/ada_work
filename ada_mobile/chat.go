@@ -44,7 +44,7 @@ type toolCallView struct {
 	status  *ui.Signal[string] // running / ok / error
 	summary *ui.Signal[string]
 	result  *ui.Signal[string]
-	images  *ui.Signal[[]*ui.Bitmap]
+	images  *ui.Signal[[]*toolImage]
 }
 
 func newToolCallView(ev toolEvent) *toolCallView {
@@ -55,7 +55,7 @@ func newToolCallView(ev toolEvent) *toolCallView {
 		status:  ui.NewSignal(ev.Status),
 		summary: ui.NewSignal(ev.Summary),
 		result:  ui.NewSignal(ev.Result),
-		images:  ui.NewSignalFunc[[]*ui.Bitmap](ev.Images, nil),
+		images:  ui.NewSignalFunc[[]*toolImage](ev.Images, nil),
 	}
 }
 
@@ -870,7 +870,7 @@ type toolEvent struct {
 	Status  string
 	Summary string
 	Result  string
-	Images  []*ui.Bitmap
+	Images  []*toolImage
 }
 
 // parseToolCall 解析 tool/call 载荷。
@@ -932,7 +932,7 @@ func parseToolResult(raw json.RawMessage, inProgress bool) (toolEvent, bool) {
 		return toolEvent{ID: p.Call.ID, Name: name, Args: args, Status: "running", Summary: summary}, true
 	}
 	var b strings.Builder
-	var images []*ui.Bitmap
+	var images []*toolImage
 	for _, block := range p.Result.Content {
 		switch block.Kind {
 		case "", "text":
@@ -941,8 +941,8 @@ func parseToolResult(raw json.RawMessage, inProgress bool) (toolEvent, bool) {
 			if len(images) >= maxToolImages {
 				continue
 			}
-			if bmp := decodeImageResource(block.Resource); bmp != nil {
-				images = append(images, bmp)
+			if img := decodeImageResource(block.Resource, block.MimeType); img != nil {
+				images = append(images, img)
 			}
 		}
 	}
@@ -965,8 +965,9 @@ func parseToolResult(raw json.RawMessage, inProgress bool) (toolEvent, bool) {
 	}, true
 }
 
-// decodeImageResource 把图片块的 resource（裸 base64 或 data URL）解码成位图。
-func decodeImageResource(resource string) *ui.Bitmap {
+// decodeImageResource 把图片块的 resource（裸 base64 或 data URL）解码成
+// 可展示的位图，并保留原始字节与 mime 供预览保存（不转码）。
+func decodeImageResource(resource, mime string) *toolImage {
 	resource = strings.TrimSpace(resource)
 	if resource == "" {
 		return nil
@@ -976,17 +977,24 @@ func decodeImageResource(resource string) *ui.Bitmap {
 		if i < 0 {
 			return nil
 		}
+		if mime == "" {
+			// data:image/png;base64,.... 取分号前的媒体类型。
+			mime = strings.TrimSuffix(strings.TrimPrefix(resource[:i], "data:"), ";base64")
+		}
 		resource = resource[i+1:]
 	}
 	data, err := base64.StdEncoding.DecodeString(resource)
 	if err != nil || len(data) == 0 || len(data) > maxToolImageBytes {
 		return nil
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil
 	}
-	return ui.NewBitmap(img)
+	if mime == "" && format != "" {
+		mime = "image/" + format
+	}
+	return &toolImage{bmp: ui.NewBitmap(img), data: data, mime: mime}
 }
 
 // statusText 是聊天页头的连接状态文案：知道机器人名时带上「机器人名 · 在线/离线」。

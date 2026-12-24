@@ -159,7 +159,7 @@ func (a *app) tabBar() {
 							ui.Box().Style(s.MinWidth(18), s.Height(18), s.Padding(0, 5), s.Radius(9),
 								s.Background(s.Palette.Danger), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 								ui.Text(func() string { return strconv.Itoa(a.pendingCount()) }).
-									Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Background))
+									Style(s.FontSize(11.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Background))
 							})
 						})
 						// 未读点：无待确认角标时以小圆点提示有会话新回复。
@@ -179,20 +179,88 @@ func (a *app) tabBar() {
 	})
 }
 
-// previewDialog 是全屏图片预览（工具读取的图片点击后打开）。
+// previewDialog 是全屏图片预览（工具读取的图片点击后打开）：双指捏合
+// 或页脚按钮缩放（1–4 倍）、放大后可拖动平移、按原始字节保存到系统
+// 选择的位置。仍是唯一覆盖层，弹窗深度 ≤1；页脚按钮均为 44 高。
 func (a *app) previewDialog() {
 	ui.Show(func() bool { return a.previewOpen.Get() }, func() {
 		kit.Dialog(a.previewOpen, kit.ModalOptions{
 			Title: "图片预览", CloseLabel: "关闭", Close: kit.Override{Style: []s.Attr{s.Width(44), s.Height(44)}},
 		}, func() {
-			bmp := a.preview.Get()
-			if bmp == nil {
-				return
-			}
-			ui.Box().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Image(bmp).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(420), s.Radius(12))
+			// 按图片指针键控重建：预览开着时换一张图也要刷新内容与
+			// 保存按钮状态，不能停留在上一张的闭包里。
+			imgs := ui.NewMemoFunc(func() []*toolImage {
+				if img := a.preview.Get(); img != nil && img.bmp != nil {
+					return []*toolImage{img}
+				}
+				return nil
+			}, func(x, y []*toolImage) bool {
+				return len(x) == len(y) && (len(x) == 0 || x[0] == y[0])
+			})
+			ui.For(imgs, func(img *toolImage) *toolImage { return img }, func(img *toolImage) {
+				a.previewBody(img)
 			})
 		})
+	})
+}
+
+// previewBody 是预览对话框主体：图片区 + 页脚缩放/保存。
+func (a *app) previewBody(img *toolImage) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		// 图片区：捏合缩放 + 拖动平移，溢出裁剪在圆角框内。
+		box := ui.Box().Style(s.Width(s.Fill), s.Height(420), s.Radius(12),
+			s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(surfaceMutedFill)).
+			Role(ui.RoleImage).Label("预览图片，双指捏合可缩放").
+			OnPinch(func(p ui.Pinch) { a.zoomPreview(p.Scale) })
+		box.Children(func() {
+			ui.Image(img.bmp).Fit(ui.Contain).
+				Style(s.Width(s.Fill), s.Height(420)).
+				Style(s.Dynamic(func() s.Attr {
+					return s.Scale(a.previewScale.Get())
+				})).
+				Draggable(a.previewOffset, ui.DraggableOptions{
+					Bounds: &ui.Rect{X: -600, Y: -600, W: 1200, H: 1200},
+				})
+		})
+		// 页脚：缩小 / 倍率 / 放大 / 重置 / 保存，全部 44 触控。
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			previewFooterButton("缩小图片", lucide.ZoomOut, func() { a.zoomPreview(1 / 1.5) })
+			ui.Text(func() string { return previewZoomLabel(a.previewScale.Get()) }).
+				Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.MinWidth(52),
+					s.TextColor(s.Palette.TextMuted))
+			previewFooterButton("放大图片", lucide.ZoomIn, func() { a.zoomPreview(1.5) })
+			previewFooterButton("重置缩放", lucide.Maximize, a.resetPreviewZoom)
+			ui.Spacer()
+			ui.Show(func() bool { return len(img.data) > 0 }, func() {
+				kit.Button(func() string {
+					if a.previewSaving.Get() {
+						return "保存中…"
+					}
+					return "保存图片"
+				}, kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
+					Style:   primaryStyle(s.MinHeight(44), s.Padding(0, 14)),
+					Leading: iconLeading(lucide.Download),
+				}}).Disabled(func() bool { return a.previewSaving.Get() }).
+					OnClick(a.savePreviewImage)
+			}, func() {
+				// 没有原始字节（如仅位图）时明示不支持保存，
+				// 不放一个点了没反应的假按钮。
+				ui.Text("此图片不支持保存").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			})
+		})
+		ui.Text("双指捏合缩放，放大后可拖动查看细节。").
+			Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+	})
+}
+
+// previewFooterButton 是预览页脚的 44×44 图标按钮。
+func previewFooterButton(label string, icon func() *ui.SVG, onClick func()) {
+	ui.Box().Style(s.Size(44, 44), s.Radius(12), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed))).
+		Role(ui.RoleButton).Label(label).OnClick(onClick).Children(func() {
+		ui.Icon(icon()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted))
 	})
 }
 

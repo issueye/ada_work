@@ -520,7 +520,7 @@ func TestMobilePermissionPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTextUI(t, tt, "正在准备执行…")
-	waitTextUI(t, tt, "需要你确认")
+	waitTextUI(t, tt, "需要审批")
 	waitTextUI(t, tt, "run_shell: ls")
 	for _, label := range []string{"允许一次", "始终允许", "拒绝一次", "始终拒绝"} {
 		waitTextUI(t, tt, label)
@@ -538,7 +538,7 @@ func TestMobilePermissionPrompt(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("agent 没有收到权限决策")
 	}
-	waitUntil(t, tt, "确认卡消失", func() bool { return !tt.HasText("需要你确认") })
+	waitUntil(t, tt, "确认卡消失", func() bool { return !tt.HasText("需要审批") })
 	shotUI(t, tt, "mobile-chat-done.png")
 }
 

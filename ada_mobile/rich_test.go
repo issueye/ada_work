@@ -460,7 +460,7 @@ func TestMobilePendingCard(t *testing.T) {
 	if err := tt.Click("发送"); err != nil {
 		t.Fatal(err)
 	}
-	waitTextUI(t, tt, "需要你确认")
+	waitTextUI(t, tt, "需要审批")
 
 	// 返回首页：应出现待处理提示卡。
 	if err := tt.Click("返回"); err != nil {
@@ -471,7 +471,7 @@ func TestMobilePendingCard(t *testing.T) {
 	if err := tt.Click("处理待确认事项"); err != nil {
 		t.Fatalf("点击待处理失败: %v", err)
 	}
-	waitTextUI(t, tt, "需要你确认")
+	waitTextUI(t, tt, "需要审批")
 	if err := tt.Click("允许一次"); err != nil {
 		t.Fatal(err)
 	}

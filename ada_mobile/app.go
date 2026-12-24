@@ -166,9 +166,17 @@ type app struct {
 	// 用内联条代替弹窗，遵守弹窗深度 ≤1。
 	confirmAction *ui.Signal[confirmRequest]
 
-	preview     *ui.Signal[*ui.Bitmap]
-	previewOpen *ui.Signal[bool]
-	copiedCmd   *ui.Signal[bool]
+	preview       *ui.Signal[*toolImage]
+	previewOpen   *ui.Signal[bool]
+	previewScale  *ui.Signal[float32] // 图片预览缩放倍数 [1,4]
+	previewOffset *ui.Signal[ui.Point]
+	previewSaving *ui.Signal[bool]
+	copiedCmd     *ui.Signal[bool]
+
+	// P2 状态：房间号打码显示、首次引导与隐藏入口提示是否已看过。
+	roomRevealed *ui.Signal[map[string]bool]
+	guideSeen    *ui.Signal[bool]
+	hintSeen     *ui.Signal[bool]
 
 	// P1 状态：外观三态、进行中态（新建/刷新/保存）、会话长按菜单、
 	// 未读点、离线队列、分页上限与轻量 toast 记录。
@@ -263,45 +271,60 @@ func newApp() *app {
 		appActive:       ui.NewSignal(true),
 		confirmAction:   ui.NewSignal(confirmRequest{}),
 		drafts:          map[string]string{},
-		preview:         ui.NewSignal[*ui.Bitmap](nil),
+		preview:         ui.NewSignal[*toolImage](nil),
 		previewOpen:     ui.NewSignal(false),
-		copiedCmd:       ui.NewSignal(false),
-		themeMode:       ui.NewSignal(themeSystem),
-		creatingBot:     ui.NewSignal(0),
-		refreshing:      ui.NewSignal(false),
-		saving:          ui.NewSignal(false),
-		sessionMenu:     ui.NewSignal(""),
-		unread:          ui.NewSignalFunc(map[string]bool{}, nil),
-		outbox:          ui.NewSignalFunc[[]queuedMessage](nil, nil),
-		sessionLimits:   ui.NewSignalFunc(map[int]int{}, nil),
-		capToolLimit:    ui.NewSignal(capsPageSize),
-		capPluginLimit:  ui.NewSignal(capsPageSize),
-		lastToast:       ui.NewSignal(""),
-		residentOn:      ui.NewSignal(false),
-		drawerOpen:      ui.NewSignal(false),
-		bots:            ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
-		activeBot:       ui.NewSignal(defaultBotID),
-		botEditorOpen:   ui.NewSignal(false),
-		botDeleteArmed:  ui.NewSignal(false),
-		botName:         ui.NewSignal(""),
-		botMode:         ui.NewSignal(modeLAN),
-		botAddr:         ui.NewSignal(""),
-		botRelayAddr:    ui.NewSignal(""),
-		botRoom:         ui.NewSignal(""),
-		botToken:        ui.NewSignal(""),
-		botGroup:        ui.NewSignal(""),
-		botErr:          ui.NewSignal(""),
+		previewScale:    ui.NewSignal[float32](previewMinScale),
+		previewOffset:   ui.NewSignal(ui.Point{}),
+		previewSaving:   ui.NewSignal(false),
+		roomRevealed:    ui.NewSignalFunc(map[string]bool{}, nil),
+		// 默认视为已看过：只有 loadConfig 确认是首次打开（无保存配置）
+		// 时才放出引导/提示，老用户升级不被打扰，测试也不受影响。
+		guideSeen:      ui.NewSignal(true),
+		hintSeen:       ui.NewSignal(true),
+		copiedCmd:      ui.NewSignal(false),
+		themeMode:      ui.NewSignal(themeSystem),
+		creatingBot:    ui.NewSignal(0),
+		refreshing:     ui.NewSignal(false),
+		saving:         ui.NewSignal(false),
+		sessionMenu:    ui.NewSignal(""),
+		unread:         ui.NewSignalFunc(map[string]bool{}, nil),
+		outbox:         ui.NewSignalFunc[[]queuedMessage](nil, nil),
+		sessionLimits:  ui.NewSignalFunc(map[int]int{}, nil),
+		capToolLimit:   ui.NewSignal(capsPageSize),
+		capPluginLimit: ui.NewSignal(capsPageSize),
+		lastToast:      ui.NewSignal(""),
+		residentOn:     ui.NewSignal(false),
+		drawerOpen:     ui.NewSignal(false),
+		bots:           ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
+		activeBot:      ui.NewSignal(defaultBotID),
+		botEditorOpen:  ui.NewSignal(false),
+		botDeleteArmed: ui.NewSignal(false),
+		botName:        ui.NewSignal(""),
+		botMode:        ui.NewSignal(modeLAN),
+		botAddr:        ui.NewSignal(""),
+		botRelayAddr:   ui.NewSignal(""),
+		botRoom:        ui.NewSignal(""),
+		botToken:       ui.NewSignal(""),
+		botGroup:       ui.NewSignal(""),
+		botErr:         ui.NewSignal(""),
 	}
 	// filtered 是「会话列表 + 搜索关键词」的派生结果；Home 用 For 订阅它。
+	// 关键词同时匹配会话标题/id 与所属机器人名：搜机器人名能看到它名下
+	// 全部会话，不必先记住会话标题。
 	a.filtered = ui.NewMemoFunc(func() []control.SessionInfo {
 		list := a.sessions.Get()
 		q := strings.ToLower(strings.TrimSpace(a.search.Get()))
 		if q == "" {
 			return list
 		}
+		botNames := map[int]string{}
+		for _, b := range a.clientBots.Get() {
+			botNames[b.ID] = strings.ToLower(strings.TrimSpace(b.Name))
+		}
 		out := make([]control.SessionInfo, 0, len(list))
 		for _, s := range list {
-			if strings.Contains(strings.ToLower(s.Title), q) || strings.Contains(strings.ToLower(s.ID), q) {
+			if strings.Contains(strings.ToLower(s.Title), q) || strings.Contains(strings.ToLower(s.ID), q) ||
+				strings.Contains(botNames[s.BotID], q) {
 				out = append(out, s)
 			}
 		}
@@ -424,6 +447,10 @@ type mobileConfig struct {
 	// Unread 是未读会话键集合（draftKey 形式）；Outbox 是离线待发送队列。
 	Unread []string        `json:"unread,omitempty"`
 	Outbox []queuedMessage `json:"outbox,omitempty"`
+	// GuideSeen/HintSeen 是首次引导与隐藏入口提示是否已看过；指针区分
+	// 旧配置没有该字段（老用户视为已看过）与新配置明确记为未看过。
+	GuideSeen *bool `json:"guideSeen,omitempty"`
+	HintSeen  *bool `json:"hintSeen,omitempty"`
 }
 
 func (a *app) configPath() string {
@@ -445,11 +472,24 @@ func (a *app) loadConfig() bool {
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
+		// 没有保存配置 = 首次打开：放出一步式引导与隐藏入口提示。
+		a.guideSeen.Set(false)
+		a.hintSeen.Set(false)
 		return false
 	}
 	var cfg mobileConfig
 	if json.Unmarshal(raw, &cfg) != nil {
+		a.guideSeen.Set(false)
+		a.hintSeen.Set(false)
 		return false
+	}
+	// 旧配置没有引导字段：已在用的人不打扰（引导按是否已有完整连接
+	// 配置判定，隐藏入口提示直接视为已看过）。
+	if cfg.GuideSeen != nil {
+		a.guideSeen.Set(*cfg.GuideSeen)
+	}
+	if cfg.HintSeen != nil {
+		a.hintSeen.Set(*cfg.HintSeen)
 	}
 	// 外观三态：有 theme 字段按它恢复；旧配置只有 dark 布尔，
 	// 保持原有浅/深选择不被新默认「跟随系统」悄悄改变。
@@ -489,6 +529,9 @@ func (a *app) loadConfig() bool {
 	}
 	// 新配置带客户端目录；旧配置只有单条连接，迁移成一个默认客户端。
 	if len(cfg.Bots) > 0 {
+		if cfg.GuideSeen == nil {
+			a.guideSeen.Set(true)
+		}
 		list := normalizeProfiles(cfg.Bots)
 		a.bots.Set(list)
 		active := strings.TrimSpace(cfg.ActiveBot)
@@ -501,6 +544,10 @@ func (a *app) loadConfig() bool {
 		return profileComplete(p)
 	}
 	p := defaultBotProfile()
+	if cfg.GuideSeen == nil {
+		// 旧单连接配置：填过地址/房间说明已走过连接流程，不再引导。
+		a.guideSeen.Set(strings.TrimSpace(cfg.Addr) != "" || strings.TrimSpace(cfg.Room) != "")
+	}
 	p.Mode = profileModeName(cfg.Mode)
 	p.Addr = strings.TrimSpace(cfg.Addr)
 	p.RelayAddr = strings.TrimSpace(cfg.RelayAddr)
@@ -527,7 +574,10 @@ func (a *app) saveConfig() {
 	if a.mode.Peek() == modeRelay {
 		mode = modeNameRelay
 	}
+	guideSeen, hintSeen := a.guideSeen.Peek(), a.hintSeen.Peek()
 	cfg := mobileConfig{
+		GuideSeen: &guideSeen,
+		HintSeen:  &hintSeen,
 		Mode:      mode,
 		Addr:      strings.TrimSpace(a.addr.Peek()),
 		RelayAddr: strings.TrimSpace(a.relayAddr.Peek()),
@@ -821,6 +871,8 @@ func (a *app) connectInternal(attempt int) {
 			a.statusText.Set("已连接")
 			a.errText.Set("")
 			a.applyHello(hello)
+			// 已成功连上，首次引导使命完成，不再出现。
+			a.guideSeen.Set(true)
 			a.saveConfig()
 			a.refreshSessions()
 			a.resyncChats(tr)
@@ -1238,6 +1290,10 @@ func (a *app) loadChatHistory(tr transport, st *chatState) {
 				}
 				if err != nil && len(st.messages.Peek()) == 0 {
 					st.err.Set("加载历史失败: " + ada.ErrorText(err))
+				} else if err != nil {
+					// 已有缓存内容时刷新失败只轻提示，不用错误条盖住
+					// 正在看的历史；内容保留，下次进入会再拉。
+					a.toast("历史刷新失败，已保留本地内容")
 				}
 				return
 			}
@@ -1350,9 +1406,9 @@ func (a *app) endpointText() string {
 		case room == "":
 			return "中继 · " + relay
 		case relay == "":
-			return "中继 · 房间 " + room
+			return "中继 · 房间 " + maskedRoom(room, a.roomRevealedFor(a.activeBot.Peek()))
 		default:
-			return "中继 · " + relay + " · 房间 " + room
+			return "中继 · " + relay + " · 房间 " + maskedRoom(room, a.roomRevealedFor(a.activeBot.Peek()))
 		}
 	}
 	return "局域网 · " + strings.TrimSpace(a.addr.Get())

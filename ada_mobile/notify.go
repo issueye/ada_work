@@ -104,7 +104,7 @@ func (a *app) notifyTurnCompleted(st *chatState, turnID string) {
 
 // notifyPending 在权限审批/提问到达时提醒用户：正看着该会话且应用在前台时
 // 卡片就在眼前，不发通知；其他情况（别的页面、别的会话、后台）发本地通知，
-// 点击直达会话。kind 是「权限审批」或「提问」，detail 是一行摘要。
+// 点击直达会话。kind 是「需要审批」或「提问」，detail 是一行摘要。
 func (a *app) notifyPending(sessionID, kind, detail string) {
 	if a == nil || a.notifier == nil || sessionID == "" {
 		return

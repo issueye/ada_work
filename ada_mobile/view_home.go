@@ -23,15 +23,14 @@ func (a *app) homeScreen() {
 		ui.ScrollView().AlwaysBounce().PullToRefresh(a.refreshing, a.refreshSessionsManual).Style(scrollStyle).Children(func() {
 			ui.Column().Style(contentCol).Children(func() {
 				a.statusCard()
+				a.guideCard()
+				a.hintBar()
 				ui.Show(func() bool { return strings.TrimSpace(a.errText.Get()) != "" }, func() {
 					kit.Alert(a.errText, kit.NoticeOptions{Tone: kit.ErrorTone})
 				})
 				a.pendingCard()
 				ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
-					kit.SearchInput(a.search, kit.InputOptions{
-						Label: "搜索会话", Placeholder: "搜索会话", ClearLabel: "清空搜索",
-						Style: []s.Attr{s.Width(s.Fill)},
-					})
+					searchField(a.search, "搜索会话", "搜索会话或机器人", "清空搜索")
 				})
 				a.sessionsSection()
 			})
@@ -63,8 +62,15 @@ func (a *app) statusCard() {
 				})
 			})
 		})
-		ui.Text(func() string { return a.endpointText() }).
-			Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(2), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string { return a.endpointText() }).
+				Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true),
+					s.Grow(1), s.MinWidth(0))
+			// 中继房间号默认打码，点眼睛才显示（见 maskedRoom）。
+			ui.Show(func() bool {
+				return a.mode.Get() == modeRelay && strings.TrimSpace(a.room.Get()) != ""
+			}, func() { a.roomEyeButton(a.activeBot.Peek()) })
+		})
 		ui.Show(func() bool { return a.status.Get() == statusConnecting }, func() {
 			ui.Text(a.statusText).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 		})
@@ -118,7 +124,7 @@ func (a *app) pendingCard() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				ui.Text(func() string { return fmt.Sprintf("有 %d 项需要你处理", a.pendingCount()) }).
 					Style(s.FontSize(13), s.FontWeight(s.Semibold))
-				ui.Text("确认权限或回答 Agent 的提问").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Text("处理需要审批的操作或回答 Agent 的提问").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 			})
 			ui.Icon(lucide.ChevronRight()).Style(s.Size(16), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 		})
@@ -162,9 +168,20 @@ func (a *app) sessionsSection() {
 					kit.EmptyState("客户端还没有机器人", kit.NoticeOptions{Description: "在桌面端 RPC 连接里选择要开放的机器人。"})
 				})
 				ui.Show(func() bool {
-					return len(a.clientBots.Get()) > 0 && strings.TrimSpace(a.search.Get()) != "" && len(a.filtered.Get()) == 0
+					q := strings.ToLower(strings.TrimSpace(a.search.Get()))
+					if len(a.clientBots.Get()) == 0 || q == "" || len(a.filtered.Get()) > 0 {
+						return false
+					}
+					// 机器人名命中但名下暂无会话时不报「没有匹配」，
+					// 机器人行本身就在下方可见。
+					for _, b := range a.clientBots.Get() {
+						if strings.Contains(strings.ToLower(strings.TrimSpace(b.Name)), q) {
+							return false
+						}
+					}
+					return true
 				}, func() {
-					kit.EmptyState("没有匹配的会话", kit.NoticeOptions{Description: "换个关键词试试，或清空搜索。"})
+					kit.EmptyState("没有匹配的会话或机器人", kit.NoticeOptions{Description: "换个关键词试试，或清空搜索。"})
 				})
 				ui.For(a.clientBots, func(b control.ClientBotInfo) string { return strconv.Itoa(b.ID) },
 					func(b control.ClientBotInfo) { a.clientBotSection(b) })
@@ -221,14 +238,14 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 								}
 							}
 							return strconv.Itoa(n) + " 个会话"
-						}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+						}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 					})
 					ui.Text(func() string {
 						if !expanded() {
 							return sub + " · 已收起"
 						}
 						return sub
-					}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
+					}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
 				})
 			})
 			// 新建会话只显示一个图标按钮，收进机器人行末尾；可访问名称仍带机器人名。
@@ -352,7 +369,7 @@ func (a *app) sessionRow(item control.SessionInfo) {
 							kit.BadgeWith("正在对话", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true, Dot: true})
 						})
 						ui.Show(unread, func() {
-							ui.Text("未读").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
+							ui.Text("未读").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
 						})
 						if when != "" {
 							ui.Text(when).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))

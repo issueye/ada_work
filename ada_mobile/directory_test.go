@@ -64,14 +64,17 @@ func TestBuildDirRowsAndProfiles(t *testing.T) {
 
 	// 端点文案与完成性判断。
 	relay := botProfile{Mode: modeNameRelay, RelayAddr: "relay:17900", Room: "办公室"}
-	if profileEndpoint(relay) != "中继 · relay:17900 · 房间 办公室" || !profileComplete(relay) {
-		t.Fatalf("中继资料不符: %q complete=%v", profileEndpoint(relay), profileComplete(relay))
+	// 房间号默认打码，点按显示后才出原文。
+	if profileEndpoint(relay, false) != "中继 · relay:17900 · 房间 ••••" ||
+		profileEndpoint(relay, true) != "中继 · relay:17900 · 房间 办公室" || !profileComplete(relay) {
+		t.Fatalf("中继资料不符: %q / %q complete=%v",
+			profileEndpoint(relay, false), profileEndpoint(relay, true), profileComplete(relay))
 	}
 	if profileComplete(botProfile{Mode: modeNameRelay, RelayAddr: "relay:17900"}) {
 		t.Fatal("缺房间号不应视为完整")
 	}
-	if profileEndpoint(botProfile{}) != "局域网 · 尚未配置" {
-		t.Fatalf("空地址端点文案不符: %q", profileEndpoint(botProfile{}))
+	if profileEndpoint(botProfile{}, false) != "局域网 · 尚未配置" {
+		t.Fatalf("空地址端点文案不符: %q", profileEndpoint(botProfile{}, false))
 	}
 }
 
@@ -278,7 +281,7 @@ func TestBotEditorRelayAndSingleBotGuard(t *testing.T) {
 	waitUntil(t, tt, "中继客户端出现在抽屉", func() bool {
 		return tt.HasText("中继客户端") && !tt.HasText("保存客户端")
 	})
-	waitTextUI(t, tt, "中继 · relay.example.com:17900 · 房间 研发-测试")
+	waitTextUI(t, tt, "中继 · relay.example.com:17900 · 房间 ••••")
 
 	// 编辑唯一/当前客户端：只剩一个时不允许删除。
 	// 这里先保底验证删除最后一个客户端会被拦住。

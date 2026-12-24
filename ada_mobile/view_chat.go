@@ -342,7 +342,7 @@ func (a *app) permissionCard(p *permissionPrompt) {
 		s.Background(warningSoftBg), s.BorderColor(warningSoftBorder)).Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			ui.Icon(lucide.ShieldCheck()).Style(s.Size(15), s.TextColor(s.Palette.Warning), s.Shrink(0))
-			ui.Text("需要你确认").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Warning))
+			ui.Text("需要审批").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Warning))
 			ui.Text(func() string { return "· " + remainingText(p.deadline, a.clock.Get()) }).
 				Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Warning))
 			ui.Spacer()
@@ -363,7 +363,7 @@ func (a *app) permissionCard(p *permissionPrompt) {
 		for i := 0; i < len(opts); i += 2 {
 			i := i
 			if i >= 2 {
-				ui.Text("持久授权：会影响后续同类调用").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Text("持久授权：会影响后续同类调用").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 			}
 			ui.Row().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
 				a.permButton(p, opts[i])
@@ -390,7 +390,7 @@ func (a *app) permButton(p *permissionPrompt, o permOption) {
 	}
 	style := []s.Attr{s.Grow(1), s.MinHeight(44)}
 	if variant == kit.Primary {
-		style = primaryStyle(s.Grow(1))
+		style = primaryStyle(s.Grow(1), s.MinHeight(44))
 	}
 	kit.Button(o.Label, kit.ButtonOptions{Variant: variant, Override: kit.Override{
 		Style: style,
@@ -408,7 +408,7 @@ func (a *app) askCard(p *askPrompt) {
 				Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 			ui.Spacer()
 			if len(p.questions) > 1 {
-				ui.Text(fmt.Sprintf("共 %d 题", len(p.questions))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Text(fmt.Sprintf("共 %d 题", len(p.questions))).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 			}
 		})
 		for qi, q := range p.questions {
@@ -417,10 +417,10 @@ func (a *app) askCard(p *askPrompt) {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 					if len(p.questions) > 1 {
 						ui.Text(fmt.Sprintf("第 %d / %d 题", qi+1, len(p.questions))).
-							Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+							Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 					}
 					ui.Spacer()
-					ui.Text(askModeLabel(q)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					ui.Text(askModeLabel(q)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				})
 				ui.Text(q.Question).Style(s.FontSize(13.5), s.FontWeight(s.Semibold), s.LineHeight(1.45))
 				if len(q.Options) > 0 {
@@ -449,7 +449,7 @@ func (a *app) askCard(p *askPrompt) {
 			}}).Disabled(func() bool { return !p.complete() }).OnClick(func() { a.submitAsk(p) })
 		})
 		ui.Text("「跳过」会取消本次提问并返回给 Agent，不会提交当前选择。").
-			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4))
+			Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4))
 	})
 }
 
@@ -503,7 +503,7 @@ func (a *app) askOptionRow(q *askQuestionView, o askOptionView) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(o.Label).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.LineHeight(1.35))
 			if o.Description != "" {
-				ui.Text(o.Description).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.LineHeight(1.35))
+				ui.Text(o.Description).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.LineHeight(1.35))
 			}
 		})
 	})
@@ -515,7 +515,7 @@ func (a *app) messageRow(st *chatState, m *chatMessage) {
 	if m.mine {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(2)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-				ui.Column().Style(s.MaxWidth(300), s.Padding(10, 14), s.Radius(18),
+				ui.Column().Style(s.MaxWidth(s.Percent(82)), s.Padding(10, 14), s.Radius(18),
 					s.Background(s.Palette.Accent)).Style(s.Dynamic(func() s.Attr {
 					if m.queued.Get() {
 						return s.Opacity(.65)
@@ -529,7 +529,7 @@ func (a *app) messageRow(st *chatState, m *chatMessage) {
 			ui.Show(func() bool { return m.queued.Get() }, func() {
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.Icon(lucide.Clock()).Style(s.Size(12), s.TextColor(s.Palette.TextMuted))
-					ui.Text("待发送 · 连上后自动发送").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					ui.Text("待发送 · 连上后自动发送").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 					chipButton("撤销待发送", func() string { return "撤销" }, func() { a.undoQueued(m.queuedID) })
 				})
 			})
@@ -586,7 +586,7 @@ func (a *app) notesBlock(m *chatMessage) {
 	ui.Show(func() bool { return len(m.notes.Get()) > 0 }, func() {
 		ui.Column().Style(s.Gap(2), s.Width(s.Fill)).Children(func() {
 			ui.For(m.notes, func(n *noteView) string { return n.key }, func(n *noteView) {
-				ui.Text(n.text).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
+				ui.Text(n.text).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
 			})
 		})
 	})
@@ -619,7 +619,7 @@ func (a *app) processSummaryRow(m *chatMessage) {
 				return "收起过程"
 			}
 			return "展开过程"
-		}).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), s.Shrink(0))
+		}).Style(s.FontSize(11.5), s.TextColor(s.Palette.Accent), s.Shrink(0))
 	})
 }
 
@@ -685,14 +685,14 @@ func (a *app) reasoningBlock(m *chatMessage, b *chatBlock) {
 						return fmt.Sprintf("已思考 · %d 字", runeLen(strings.TrimSpace(b.text.Get())))
 					}
 					return "思考中…"
-				}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				ui.Spacer()
 				ui.Text(func() string {
 					if b.open.Get() {
 						return "收起"
 					}
 					return "展开"
-				}).Style(s.FontSize(11), s.TextColor(s.Palette.Accent))
+				}).Style(s.FontSize(11.5), s.TextColor(s.Palette.Accent))
 			})
 			ui.Show(func() bool { return b.open.Get() }, func() {
 				ui.Text(b.text).Style(s.Width(s.Fill), s.Padding(10), s.Radius(12), s.Background(thinkingBg),
@@ -733,7 +733,7 @@ func (a *app) floatingPlanCard(m *chatMessage) {
 					}
 				}
 				return fmt.Sprintf("%d / %d", done, len(steps))
-			}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+			}).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 			ui.Icon(func() *ui.SVG {
 				if m.planOpen.Get() {
 					return lucide.ChevronDown()
@@ -817,33 +817,33 @@ func (a *app) toolCard(m *chatMessage, t *toolCallView) {
 						default:
 							return "失败"
 						}
-					}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				})
-				ui.Text(t.summary).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				ui.Text(t.summary).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			})
 			ui.Text(func() string {
 				if open() {
 					return "收起"
 				}
 				return "展开"
-			}).Style(s.FontSize(11), s.TextColor(s.Palette.Accent), s.Shrink(0))
+			}).Style(s.FontSize(11.5), s.TextColor(s.Palette.Accent), s.Shrink(0))
 		})
 		ui.Show(open, func() {
 			ui.Column().Style(s.Padding(0, 2, 2, 2), s.Gap(6), s.Width(s.Fill)).Children(func() {
 				if t.args != "" {
-					ui.Text("参数").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+					ui.Text("参数").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 					ui.Text(formatToolPayload(t.args)).Style(s.Width(s.Fill), s.Padding(10), s.Radius(10), s.Background(thinkingBg),
 						s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 				}
 				ui.Show(func() bool { return strings.TrimSpace(t.result.Get()) != "" }, func() {
-					ui.Text("结果").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+					ui.Text("结果").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 					ui.Text(func() string { return formatToolPayload(t.result.Get()) }).Style(s.Width(s.Fill), s.Padding(10), s.Radius(10), s.Background(thinkingBg),
 						s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 				})
 				ui.Show(func() bool { return len(t.images.Get()) > 0 }, func() {
 					ui.Row().Style(s.Gap(6), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-						for _, bmp := range t.images.Get() {
-							a.toolImageThumb(bmp)
+						for _, img := range t.images.Get() {
+							a.toolImageThumb(img)
 						}
 					})
 				})
@@ -853,26 +853,28 @@ func (a *app) toolCard(m *chatMessage, t *toolCallView) {
 }
 
 // toolImageThumb 是工具结果里的图片缩略图，点击弹全屏预览。
-func (a *app) toolImageThumb(bmp *ui.Bitmap) {
-	if bmp == nil {
+func (a *app) toolImageThumb(img *toolImage) {
+	if img == nil || img.bmp == nil {
 		return
 	}
 	box := ui.Box().Style(s.Width(s.Fill), s.MaxWidth(260), s.Height(160), s.Radius(10), s.Overflow(s.Clip),
 		s.Cursor(s.CursorZoomIn), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
-		Role(ui.RoleButton).Label("预览图片").OnClick(func() { a.previewImage(bmp) })
+		Role(ui.RoleButton).Label("预览图片").OnClick(func() { a.previewImage(img) })
 	box.Children(func() {
-		ui.Image(bmp).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
+		ui.Image(img.bmp).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 	})
 }
 
-func (a *app) previewImage(bmp *ui.Bitmap) {
-	if bmp == nil {
+// previewImage 打开图片预览并重置缩放/平移；覆盖层互斥：打开预览时
+// 关闭抽屉，保证弹窗深度 ≤1。
+func (a *app) previewImage(img *toolImage) {
+	if img == nil || img.bmp == nil {
 		return
 	}
-	// 覆盖层互斥：打开图片预览时关闭抽屉，保证弹窗深度 ≤1。
 	a.drawerOpen.Set(false)
 	a.botEditorOpen.Set(false)
-	a.preview.Set(bmp)
+	a.preview.Set(img)
+	a.resetPreviewZoom()
 	a.previewOpen.Set(true)
 }
 
@@ -916,7 +918,7 @@ func (a *app) floatingUsageCard(st *chatState, usage *ui.Memo[*usageView]) {
 					return u.line()
 				}
 				return ""
-			}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			ui.Show(func() bool {
 				u := usage.Get()
 				return u != nil && u.contextLine() != ""
@@ -1015,7 +1017,7 @@ func (a *app) composer(st *chatState) {
 		ui.Show(func() bool { return st.streaming.Get() && strings.TrimSpace(st.draft.Get()) != "" }, func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 4)).Children(func() {
 				ui.Icon(lucide.Clock()).Style(s.Size(12), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
-				ui.Text("本轮生成中，草稿已保留，结束后可发送").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Text("本轮生成中，草稿已保留，结束后可发送").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 
@@ -1098,7 +1100,7 @@ func (a *app) composer(st *chatState) {
 		ui.Show(func() bool { return runeLen(st.draft.Get()) > 400 }, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(0, 4)).Children(func() {
 				ui.Text(func() string { return fmt.Sprintf("%d 字", runeLen(st.draft.Get())) }).
-					Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 	})

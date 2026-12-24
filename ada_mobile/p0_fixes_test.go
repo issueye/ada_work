@@ -61,7 +61,7 @@ func TestPermissionTimeoutNoticeAndNotify(t *testing.T) {
 
 	select {
 	case msg := <-notes.ch:
-		if msg.SessionID != "s1" || !strings.Contains(msg.Title, "需要你处理") || msg.Subtitle != "权限审批" {
+		if msg.SessionID != "s1" || !strings.Contains(msg.Title, "需要你处理") || msg.Subtitle != "需要审批" {
 			t.Fatalf("审批通知不符: %+v", msg)
 		}
 	case <-time.After(2 * time.Second):
@@ -82,7 +82,7 @@ func TestPermissionTimeoutNoticeAndNotify(t *testing.T) {
 	}
 	st := a.chats["s1"]
 	if st == nil || len(st.notices.Peek()) != 1 ||
-		!strings.Contains(st.notices.Peek()[0], "权限审批已超时取消") {
+		!strings.Contains(st.notices.Peek()[0], "需要审批的操作已超时取消") {
 		t.Fatalf("超时应在会话内留注记: %+v", st)
 	}
 }
@@ -165,7 +165,7 @@ func TestPendingBadgeAndCountdownUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, "审批卡倒计时", func() bool {
-		return hasTextContaining(tt, "需要你确认") && hasTextContaining(tt, "剩余")
+		return hasTextContaining(tt, "需要审批") && hasTextContaining(tt, "剩余")
 	})
 	shotUI(t, tt, "mobile-permission-countdown.png")
 }
@@ -361,7 +361,7 @@ func TestOverlayDepthNeverExceedsOne(t *testing.T) {
 	assertDepth("返回列表", 1)
 
 	// 打开图片预览必须关抽屉；再开抽屉必须关预览。
-	a.previewImage(ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 4, 4))))
+	a.previewImage(&toolImage{bmp: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 4, 4)))})
 	assertDepth("图片预览", 1)
 	if a.drawerOpen.Peek() {
 		t.Fatal("打开预览后抽屉应关闭")

@@ -52,7 +52,7 @@ func (a *app) handlePermission(ctx context.Context, raw json.RawMessage) (any, e
 		list := append(a.permissions.Peek(), p)
 		a.permissions.Set(list)
 		a.clock.Set(time.Now().Unix())
-		a.notifyPending(req.SessionID, "权限审批", permissionNoticeDetail(req))
+		a.notifyPending(req.SessionID, "需要审批", permissionNoticeDetail(req))
 	})
 	timer := time.NewTimer(permissionTimeout)
 	defer timer.Stop()
@@ -66,7 +66,7 @@ func (a *app) handlePermission(ctx context.Context, raw json.RawMessage) (any, e
 		a.postRun(func() {
 			a.removePermission(p)
 			a.ensureChat(req.SessionID, "").addNotice(
-				"权限审批已超时取消（" + permissionNoticeDetail(req) + "），本轮操作未执行。")
+				"需要审批的操作已超时取消（" + permissionNoticeDetail(req) + "），本轮操作未执行。")
 		})
 		return control.PermissionDecision{Cancelled: true}, nil
 	}
