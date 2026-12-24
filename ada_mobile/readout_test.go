@@ -218,7 +218,7 @@ func TestReadoutGuideDownloadThenAutoSpeak(t *testing.T) {
 		t.Fatalf("未下载不应朗读: %v", spoken)
 	}
 	guide := speechGuideText(a.speechStatus.Peek())
-	for _, want := range []string{"140MB", "Apache-2.0", "Wi-Fi", "构建缺口"} {
+	for _, want := range []string{"140MB", "Apache-2.0", "Wi-Fi", "尚未嵌入"} {
 		if !strings.Contains(guide, want) {
 			t.Fatalf("引导文案缺 %q: %q", want, guide)
 		}
@@ -285,8 +285,8 @@ func TestReadoutRuntimeMissingToastAndReset(t *testing.T) {
 	if a.speechMode.Peek() != speechIdle {
 		t.Fatal("运行时缺失应复位 idle")
 	}
-	if !strings.Contains(a.lastToast.Peek(), "构建缺口") {
-		t.Fatalf("应明示构建缺口，toast=%q", a.lastToast.Peek())
+	if !strings.Contains(a.lastToast.Peek(), "不在包内") {
+		t.Fatalf("应明示运行时不在包内，toast=%q", a.lastToast.Peek())
 	}
 	// 异步合成失败同样复位并 toast。
 	fake.speakErr = nil

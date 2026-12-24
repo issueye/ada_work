@@ -2,16 +2,15 @@
 // ada_tts 调用 sherpa-onnx + Kokoro 本地合成并播放，逐句朗读，上层
 // 维护分句队列推进。模型包的下载/校验/解压见 model.go。
 //
-// 构建缺口（重要，勿假装真机已通）：sherpa-onnx Android 官方坐标
-// com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5 只在 JitPack，
-// mygo v1.0.0-beta.14 的 Android 模板只有 google()+mavenCentral()、
-// 插件 json 也无 repositories 字段，直接声明该依赖会让 Android
-// 构建解析失败。因此原生层用反射绑定 sherpa-onnx 类（编译不依赖、
-// 运行时有库才可用），插件 json 不声明不可解析依赖；运行时缺库时
-// speak 回 CodeRuntimeMissing。mygo 支持自定义仓库后，在插件 json
-// 加 dependencies 坐标即可启用 Android 反射路径；iOS 需
-// sherpa-onnx xcframework 嵌入，同样待 mygo 支持，Swift 侧目前只
-// 实现接口骨架并回 RuntimeMissing（见 ios/AdaTtsPlugin.swift）。
+// 运行时嵌入：sherpa-onnx 官方 Maven 坐标只在 JitPack，mygo 的
+// Android 模板只有 google()+mavenCentral()、插件 json 也无
+// repositories/本地文件字段，故由载体 native module
+// internal/tts/sherpa 把官方 AAR（构建期下载、SHA256 锁定）以本地
+// 文件依赖带进构建，classes 与 jni .so 随包；本包空白导入它确保
+// mygo 发现该模块。原生层仍用反射绑定 sherpa-onnx 类（插件在宿主
+// 库内、载体模块依赖宿主，编译期直引会成环），consumer-rules 保
+// R8 不裁剪。iOS 尚无 xcframework 接入，Swift 侧只实现接口骨架并
+// 回 RuntimeMissing（见 ios/AdaTtsPlugin.swift），另开一件。
 package tts
 
 import (
@@ -25,6 +24,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+
+	// 载体 native module：把 sherpa-onnx AAR 带进 Android 构建，
+	// 空白导入让 mygo 的 go list -deps 发现它（见 sherpa 包说明）。
+	_ "ada_mobile/internal/tts/sherpa"
 )
 
 const pluginID = "ada_tts"
@@ -35,7 +38,7 @@ const DefaultSpeakerID = 3
 
 // 错误码：原生侧 PluginFailure 与事件 error 共用同一套，上层按 Code 映射文案。
 const (
-	CodeRuntimeMissing = "RuntimeMissing" // sherpa-onnx 运行时未随包提供（构建缺口）
+	CodeRuntimeMissing = "RuntimeMissing" // sherpa-onnx 运行时不在包内（iOS 未接入/Android 异常）
 	CodeUnavailable    = "Unavailable"    // 当前平台没有原生 TTS 插件（桌面预览）
 	CodeBusy           = "Busy"           // 已有一句在合成/播放
 	CodeCancelled      = "Cancelled"      // 播放途中被 Stop 作废
@@ -92,8 +95,13 @@ var (
 )
 
 // Available 报告当前平台能否朗读：仅 Android/iOS 且原生插件在包内。
-// 注意这不保证 sherpa-onnx 运行时已嵌入——缺库时 Speak 回
-// CodeRuntimeMissing，上层据此明示构建缺口。
+// Android 运行时由载体模块随包；iOS 未接入，Speak 回
+// CodeRuntimeMissing，上层据此明示。
+// RuntimeEmbedded 报告 sherpa-onnx 运行时是否随包：Android 由载体
+// 模块嵌入 AAR 为真；iOS xcframework 未接入为假，引导文案据此决定
+// 是否警告「下载后暂不能播放」。
+func RuntimeEmbedded() bool { return currentGOOS == "android" }
+
 func (c *Controller) Available() bool {
 	if c == nil {
 		return false

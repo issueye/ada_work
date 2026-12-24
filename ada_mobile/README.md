@@ -105,16 +105,19 @@
   说明大小/许可/Wi-Fi 建议后下载到配置目录 `tts/` 下：支持断点续传（Range +
   `.part`，服务器不支持 Range 时重下）、SHA256 校验（不符删包报错）、tar.bz2
   解压防路径穿越、关键文件齐全才算就绪，进度/取消/重试都在引导条内（弹窗深度 0）。
-- **构建缺口（如实说明，真机尚未通）**：sherpa-onnx Android 官方坐标
-  `com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5` 只在 JitPack，mygo
-  v1.0.0-beta.14 的 Android 模板只有 google()+mavenCentral()、插件 json 无
-  repositories 字段，声明该依赖会让构建解析失败。因此 Android 原生层用反射绑定
-  sherpa-onnx 类（编译不依赖、运行时有库才可用），插件 json 不声明不可解析依赖，
-  缺库时朗读回 `RuntimeMissing` 并明示；iOS 需 sherpa-onnx xcframework 嵌入，
-  同样待 mygo 支持，Swift 侧目前只是接口骨架回 `RuntimeMissing`。mygo 支持自定
-  义仓库/xcframework 后，在插件 json 加 dependencies 坐标（Android）或嵌入
-  xcframework（iOS）即可启用。中文音色 sid=3 待真机试听调整；反射绑定、下载真网
-  速与真机播放均未验证。
+- **运行时嵌入（Android 已接，iOS 待接）**：sherpa-onnx 官方 Maven 坐标只在
+  JitPack，mygo Android 模板只有 google()+mavenCentral()、插件 json 无
+  repositories/本地文件字段，故由载体 native module `internal/tts/sherpa`
+  在其自有 `kotlin/build.gradle.kts` 里声明本地 AAR 依赖：官方
+  `sherpa-onnx-1.13.5.aar`（约 49MB，四 ABI .so + classes，sherpa-onnx
+  Apache-2.0、内含 ONNX Runtime MIT）构建期下载到 `libs/`（不入仓）并
+  SHA256 锁定校验，classes 与 jni .so 随包、ABI 由 app 裁剪。Android
+  原生层仍反射绑定 sherpa-onnx 类（插件在宿主库内、载体模块依赖宿主，
+  直引成环），载体模块直引 `OfflineTts` 做编译期链接校验、
+  consumer-rules 保 R8 不裁剪反射目标。iOS 需 sherpa-onnx xcframework
+  经 Swift native module 的 binaryTarget 接入（另开一件），Swift 侧目前
+  只是接口骨架回 `RuntimeMissing`，引导条在 iOS 会明示。中文音色 sid=3
+  待真机试听调整；AAR 下载/打包、反射绑定与真机播放均未真机验证。
 
 ### 品牌配色与头部（以 LOGO 为准）
 
@@ -409,7 +412,7 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 | `brand.go` | 从 LOGO 提取的品牌 Token/Theme、响应式品牌主题根与系统栏图标明暗同步 |
 | `internal/resident/` | 原生后台常驻插件：Android `AdaResidentService`（`FOREGROUND_SERVICE_SPECIAL_USE`）Kotlin 实现与 Go Controller；其它平台走官方 `Power.KeepRunning` |
 | `internal/voice/` | 原生语音输入插件 `ada_voice`：Android `SpeechRecognizer` Kotlin、iOS `SFSpeechRecognizer` Swift（支持时端侧识别）与 Go Controller（会话分发、错误 Code） |
-| `internal/tts/` | 原生语音输出插件 `ada_tts`：Android 反射绑定 sherpa-onnx + Kokoro（AudioTrack 播放）、iOS 接口骨架（待 xcframework）、Go Controller 与模型下载管理（断点续传/SHA256/防穿越解压） |
+| `internal/tts/` | 原生语音输出插件 `ada_tts`：Android 反射绑定 sherpa-onnx + Kokoro（AudioTrack 播放）、iOS 接口骨架（待 xcframework）、Go Controller 与模型下载管理（断点续传/SHA256/防穿越解压）；`internal/tts/sherpa/` 载体 native module 把官方 AAR（构建期下载、SHA256 锁定）带进 Android 构建 |
 | `directory.go` | 客户端与项目组目录：配置结构/归一化、项目组分组行、切换客户端、添加/编辑/删除客户端 |
 | `view_drawer.go` | 客户端与项目组左侧抽屉、客户端行与抽屉内「客户端设置」表单（原地切换） |
 | `chat.go` | 富消息模型与事件映射：思考/工具/图片/计划/用量/注记、历史回放、发送/重试/复制 |
@@ -446,8 +449,8 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 ## 当前边界
 
 - 文字 + 语音输入（原生 STT，识别只进草稿不自动发送，见「语音输入」）+ 报告语音输出
-  （Kokoro 本地合成，见「语音输出」；sherpa-onnx 运行时尚未嵌入，Android 待 JitPack
-  仓库支持、iOS 待 xcframework 支持，当前朗读回 `RuntimeMissing` 明示）；手机相册选图/拍照发送
+  （Kokoro 本地合成，见「语音输出」；sherpa-onnx 运行时 Android 已由载体模块
+  嵌入 AAR、iOS 待 xcframework 接入回 `RuntimeMissing` 明示）；手机相册选图/拍照发送
   尚未接入（图片输入协议 `PromptRequest.images` 已就绪，FR-15）。Android 识别可能由手机厂商
   服务处理（不强制离线），无识别服务的设备会明确提示；厂商服务与 iOS 端侧识别待真机验证。
 - 会话无重命名/删除/置顶（服务端控制协议无对应方法，需要服务端新增，FR-16；长按菜单只做

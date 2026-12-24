@@ -15,14 +15,12 @@ import kotlin.math.min
  * 报告朗读，逐句 generate 后用 AudioTrack 流式播放 16bit PCM，
  * done/error 经 PluginHost.emit 回 Go。
  *
- * 构建缺口：sherpa-onnx Android 官方坐标
- * com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5 只在 JitPack，
- * mygo v1.0.0-beta.14 的 Android 模板只有 google()+mavenCentral()、
- * 插件 json 无 repositories 字段，声明该依赖会让构建解析失败。
- * 因此这里全部用反射绑定 com.k2fsa.sherpa.onnx.* 类：编译不依赖
- * 该库，运行时包内有库才可用，缺库时 speak 回 RuntimeMissing，
- * 不假装真机已通。mygo 支持自定义仓库后，在插件 json 加
- * dependencies 坐标即可启用本路径，无需改代码。
+ * 运行时由载体 native module internal/tts/sherpa 把官方 AAR 以
+ * 本地文件依赖带进构建（构建期下载、SHA256 锁定），classes 与
+ * jni .so 随包。这里仍用反射绑定 com.k2fsa.sherpa.onnx.* 类：
+ * 本插件在宿主库内、载体模块依赖宿主，编译期直引会成环；反射
+ * 目标类由载体模块的 consumer-rules 保 R8 不裁剪。类不在包内
+ * （异常构建）时 speak 回 RuntimeMissing 明示，不假装可用。
  *
  * 反射目标（sherpa-onnx Kotlin API）：
  * OfflineTts(OfflineTtsConfig(model=OfflineTtsModelConfig(
@@ -83,7 +81,7 @@ class AdaTtsPlugin : MyGoPlugin {
             reply.failure(
                 PluginFailure(
                     "RuntimeMissing",
-                    "sherpa-onnx 运行时未随包提供（JitPack 仓库构建缺口），暂不能朗读",
+                    "sherpa-onnx 运行时不在包内，暂不能朗读",
                 ),
             )
             return

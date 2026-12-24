@@ -13,7 +13,7 @@ import (
 // 模型未下载时的内联引导条（弹窗深度 0）、分句队列推进、暂停/
 // 继续/停止、读全文/读摘要与语速档，以及新一轮开始/离开会话/
 // 审批提问到达时自动停止。原生合成在 internal/tts（sherpa-onnx +
-// Kokoro 反射绑定，运行时构建缺口见该包注释），模型下载管理也在
+// Kokoro 反射绑定，运行时嵌入见该包注释），模型下载管理也在
 // internal/tts/model.go。
 
 // ttsService 是 App 对语音输出的最小依赖；生产由 main 注入
@@ -51,9 +51,8 @@ var speechSpeeds = []float64{0.8, 1.0, 1.25}
 const speechDefaultSpeedIdx = 1
 
 // ttsAvailable 报告朗读入口是否展示：未注入（测试默认）或平台不
-// 支持（桌面预览）时隐藏，不放点了没反应的假按钮。注意这不保证
-// sherpa-onnx 运行时已嵌入，缺库时 Speak 回 RuntimeMissing 并
-// 明示（见 speechErrorText 与引导条说明）。
+// 支持（桌面预览）时隐藏，不放点了没反应的假按钮。Android 运行时
+// 由载体模块随包；iOS 未接入时 Speak 回 RuntimeMissing 明示。
 func (a *app) ttsAvailable() bool {
 	return a.ttsSvc != nil && a.ttsSvc.Available()
 }
@@ -274,8 +273,9 @@ func (a *app) cancelSpeechModelDownload() {
 	}
 }
 
-// speechGuideText 是引导条说明：大小、许可、Wi-Fi 建议与运行时
-// 构建缺口都如实写，不让用户下完 140MB 才发现播不了。
+// speechGuideText 是引导条说明：大小、许可、Wi-Fi 建议如实写；
+// 运行时未嵌入的平台（iOS）额外警告，不让用户下完 140MB 才发现
+// 播不了。
 func speechGuideText(st tts.ModelStatus) string {
 	switch st.State {
 	case tts.StateDownloading:
@@ -288,10 +288,13 @@ func speechGuideText(st tts.ModelStatus) string {
 		}
 		return "语音模型下载失败，可重试。"
 	default:
-		return "朗读需要先下载 Kokoro 语音模型（约 140MB，Apache-2.0），" +
-			"建议在 Wi-Fi 下下载，下载后本地合成不联网。" +
-			"注意：当前构建尚未嵌入 sherpa-onnx 运行时（构建缺口），" +
-			"下载后也可能暂不能播放。"
+		text := "朗读需要先下载 Kokoro 语音模型（约 140MB，Apache-2.0），" +
+			"建议在 Wi-Fi 下下载，下载后本地合成不联网。"
+		if !tts.RuntimeEmbedded() {
+			text += "注意：当前平台尚未嵌入 sherpa-onnx 运行时，" +
+				"下载后也可能暂不能播放。"
+		}
+		return text
 	}
 }
 
@@ -301,7 +304,7 @@ func speechErrorText(err error) string {
 	if errors.As(err, &te) {
 		switch te.Code {
 		case tts.CodeRuntimeMissing:
-			return "语音运行时未随包提供（sherpa-onnx 构建缺口），暂不能朗读"
+			return "语音运行时不在包内，暂不能朗读"
 		case tts.CodeUnavailable:
 			return "当前平台不支持语音朗读"
 		case tts.CodeModelMissing:

@@ -1095,7 +1095,7 @@ func speechPill(label func() string, icon func() *ui.SVG, text func() string, on
 }
 
 // speechGuideBar 是模型未下载时的内联引导条（页面内展开，弹窗
-// 深度 0）：说明约 140MB/许可/Wi-Fi 与运行时缺口，给下载/取消/
+// 深度 0）：说明约 140MB/许可/Wi-Fi，给下载/取消/
 // 重试/关闭；下载中显示进度百分比。
 func (a *app) speechGuideBar() {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Radius(14), s.BorderWidth(1),
