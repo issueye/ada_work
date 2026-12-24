@@ -143,7 +143,14 @@ type PluginManifest struct {
 	// (1.0.0)计。服务版本是「这个服务契约」的版本,与插件自身的 Version
 	// (发布版本)、内核契约 contract.APIVersion 都无关,三者独立演进。
 	ProvideVersions map[string]string `json:"provideVersions,omitempty"`
-	Caps            []string          `json:"caps,omitempty"`
+	// MechanismFor 声明本插件是某类插件的机制依赖提供者:装配计划
+	// 给它到全部该 kind 插件加顺序边(提供者先装配),消费者清单
+	// 不必逐个声明 inject。例:host-modules 提供 host.modules 注册表,
+	// mechanismFor:["ts"] 表示全部 TS 插件装配前它必须在场。
+	// 这是通用扩展点:assemble 不认识任何具体服务名,只认这份声明。
+	// 提供者缺席时不阻断计划(消费者装配时明确报错),与可选依赖同口径。
+	MechanismFor []string `json:"mechanismFor,omitempty"`
+	Caps         []string `json:"caps,omitempty"`
 	// Host 是 TS 插件允许使用的宿主命名空间白名单(fs/shell/secrets/plan/session/
 	// llm/prompt/tools/workspace/sched/subagent/jobs/host/ask/net/env)。
 	// 缺省(nil)表示未声明——零命名空间;显式给出(含空数组)只开放列出的命名空间,
@@ -338,6 +345,9 @@ func (m *PluginManifest) ValidateAgent() error {
 	if err := m.validateServiceVersions(); err != nil {
 		return err
 	}
+	if err := m.validateMechanismFor(); err != nil {
+		return err
+	}
 	hostSeen := map[string]bool{}
 	for _, name := range m.Host {
 		if name == "" {
@@ -458,6 +468,9 @@ func (m *PluginManifest) ValidateUI() error {
 	if err := m.validateServiceVersions(); err != nil {
 		return err
 	}
+	if err := m.validateMechanismFor(); err != nil {
+		return err
+	}
 	seenDeps := map[string]bool{}
 	for _, d := range m.Deps {
 		if d == m.ID {
@@ -489,6 +502,28 @@ func (m *PluginManifest) ProvideVersion(name string) string {
 		return v
 	}
 	return DefaultServiceVersion
+}
+
+// validateMechanismFor 是 mechanismFor 声明的形状校验(两侧共用):
+// 值只能是已知 kind、不重复,且声明者必须真的提供服务——
+// 没有 provide 的机制声明是作者笔误,校验期报错不静默忽略。
+func (m *PluginManifest) validateMechanismFor() error {
+	seen := map[string]bool{}
+	for _, kind := range m.MechanismFor {
+		switch kind {
+		case "go", "ts", "ui":
+		default:
+			return fmt.Errorf("plugin %s: mechanismFor 只能是 go/ts/ui,得到 %q", m.ID, kind)
+		}
+		if seen[kind] {
+			return fmt.Errorf("plugin %s: mechanismFor 重复声明了 %q", m.ID, kind)
+		}
+		seen[kind] = true
+	}
+	if len(m.MechanismFor) > 0 && len(m.Provide) == 0 {
+		return fmt.Errorf("plugin %s: mechanismFor 声明者必须在 provide 里声明所提供的服务", m.ID)
+	}
+	return nil
 }
 
 // validateServiceVersions 是服务版本声明的形状校验(两侧共用):

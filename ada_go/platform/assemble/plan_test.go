@@ -140,3 +140,45 @@ func TestPlanDisabledAndDuplicateID(t *testing.T) {
 		t.Fatalf("重复 id 应失败")
 	}
 }
+
+// 机制依赖通用扩展点:mechanismFor 声明者排在全部该 kind 插件之前,
+// 与旧 host.modules 特例行为等价;换服务名/kind 同样成立(assemble
+// 不认识具体服务);提供者缺席不阻断计划。
+func TestPlanMechanismFor(t *testing.T) {
+	ts := func(id string) *plugin.Manifest {
+		return &plugin.Manifest{ID: id, Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
+	}
+	// 等价性:host-modules(mechanismFor ts)先于全部 TS 插件,
+	// 即使 id 排序靠后、TS 插件未声明 inject。
+	provider := mf("zzz-host-modules", []string{"host.modules"}, nil, nil)
+	provider.MechanismFor = []string{"ts"}
+	rep := assemble.Plan([]*plugin.Manifest{ts("aaa-ts"), ts("bbb-ts"), provider, mf("go-one", nil, nil, nil)})
+	if !rep.OK() {
+		t.Fatalf("计划应通过: %v", rep.Err())
+	}
+	pos := map[string]int{}
+	for i, id := range rep.Order {
+		pos[id] = i
+	}
+	if !(pos["zzz-host-modules"] < pos["aaa-ts"] && pos["zzz-host-modules"] < pos["bbb-ts"]) {
+		t.Fatalf("机制提供者应排在全部 TS 插件之前: %v", rep.Order)
+	}
+	// 通用性:任意服务名 + kind=go 同样加边,不写死 host.modules/ts。
+	other := mf("zzz-mech", []string{"some.mechanism"}, nil, nil)
+	other.MechanismFor = []string{"go"}
+	rep = assemble.Plan([]*plugin.Manifest{mf("aaa-go", nil, nil, nil), other})
+	if !rep.OK() || strings.Join(rep.Order, ",") != "zzz-mech,aaa-go" {
+		t.Fatalf("mechanismFor 应通用生效: %v %v", rep.Order, rep.Err())
+	}
+	// 提供者缺席:不阻断(消费者装配时报错),与旧特例一致。
+	rep = assemble.Plan([]*plugin.Manifest{ts("aaa-ts")})
+	if !rep.OK() {
+		t.Fatalf("机制提供者缺席不应阻断计划: %v", rep.Err())
+	}
+	// 未声明 mechanismFor 的普通提供者不加机制边。
+	plain := mf("zzz-plain", []string{"host.modules"}, nil, nil)
+	rep = assemble.Plan([]*plugin.Manifest{ts("aaa-ts"), plain})
+	if !rep.OK() || strings.Join(rep.Order, ",") != "aaa-ts,zzz-plain" {
+		t.Fatalf("未声明 mechanismFor 不应加边: %v %v", rep.Order, rep.Err())
+	}
+}

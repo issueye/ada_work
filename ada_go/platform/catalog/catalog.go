@@ -96,6 +96,7 @@ func BuiltinManifestAt(id, sourceRoot string) (plugin.Manifest, error) {
 			m.UI = existing.UI
 			m.Caps = existing.Caps
 			m.Trust = existing.Trust
+			m.MechanismFor = existing.MechanismFor
 		}
 	}
 	return m, nil

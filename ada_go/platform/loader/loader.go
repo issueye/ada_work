@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
+	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/platform/version"
@@ -82,13 +83,14 @@ func Lookup(opts Options) func(m *plugin.Manifest) (contract.Plugin, error) {
 				}
 				hostAllow = bridge.LegacyHostNamespaces()
 			}
-			// host.modules 是 TS 插件的机制依赖(ada:* 宿主模块注册表):
-			// 声明为可选 inject 只为装配排序——host-modules 插件在场时
-			// 先于 TS 插件 Apply;不在场时 bridge Apply 明确报错,
-			// 而不是让插件 pending 到超时才发现 preset 漏装。
+			// TS 插件的机制依赖服务(hostmod.ServiceName,ada:* 宿主
+			// 模块注册表):声明为可选 inject 只为装配排序——提供者
+			// (清单 mechanismFor:["ts"])在场时先于 TS 插件 Apply;
+			// 不在场时 bridge Apply 明确报错,而不是让插件 pending
+			// 到超时才发现 preset 漏装。服务名只在 hostmod 定义一份。
 			optional := append([]string{}, m.Inject.Optional...)
-			if !slices.Contains(optional, "host.modules") && !slices.Contains(m.Inject.Required, "host.modules") {
-				optional = append(optional, "host.modules")
+			if !slices.Contains(optional, hostmod.ServiceName) && !slices.Contains(m.Inject.Required, hostmod.ServiceName) {
+				optional = append(optional, hostmod.ServiceName)
 			}
 			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
 				Inject:       contract.Inject{Names: m.Inject.Required, Optional: optional, MinVersion: injectMinVersions(m), MaxVersion: injectMaxVersions(m)},

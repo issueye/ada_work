@@ -340,7 +340,7 @@ import 拉入全部贡献者包（`scripts/tools/hostmod-gen` 扫描
 `hostmod.DefaultRegistry` 把已自注册贡献者装入注册表，由 `host-modules` 插件提供
 `host.modules` 服务）。**preset 的 enable 清单必须包含 `host-modules`**：
 第四批起 bridge 不再用默认注册表兜底，服务缺席时 TS 插件装配直接报错
-（loader 给 TS 插件声明了 `host.modules` 可选 inject 只为装配排序）；shim 在消费 TS 插件 Apply 时按注册表快照收集，
+（`host-modules` 清单声明 `mechanismFor:["ts"]`，装配计划据此给它到全部 TS 插件加顺序边；loader 给 TS 插件声明了该服务的可选 inject 只为内核排序）；shim 在消费 TS 插件 Apply 时按注册表快照收集，
 经白名单与可用性（依赖服务是否在场，如 `ada:fs`/`ada:workspace`/`ada:ask`
 服务缺席时静态 import 失败，与迁移前一致）裁剪；dispatch 在调用时经
 `CallInfo.Services` 动态查贡献者自己的服务链，服务后装/卸载如实反映

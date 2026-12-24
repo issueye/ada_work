@@ -130,3 +130,25 @@ func TestUIAndCapsAreOrthogonal(t *testing.T) {
 func repeatHex(n int) string {
 	return strings.Repeat("a", n)
 }
+
+// mechanismFor 形状校验:合法声明通过,未知 kind/重复/无 provide 报错。
+func TestMechanismForValidation(t *testing.T) {
+	base := func() *PluginManifest {
+		return &PluginManifest{ID: "mech", Version: "0.1.0", Kind: "go",
+			Provide: []string{"host.modules"}, MechanismFor: []string{"ts"}}
+	}
+	if err := base().ValidateAgent(); err != nil {
+		t.Fatalf("合法 mechanismFor 应通过: %v", err)
+	}
+	for name, mutate := range map[string]func(*PluginManifest){
+		"未知 kind":   func(m *PluginManifest) { m.MechanismFor = []string{"wasm"} },
+		"重复":        func(m *PluginManifest) { m.MechanismFor = []string{"ts", "ts"} },
+		"无 provide": func(m *PluginManifest) { m.Provide = nil },
+	} {
+		m := base()
+		mutate(m)
+		if err := m.ValidateAgent(); err == nil {
+			t.Fatalf("%s 应报错", name)
+		}
+	}
+}

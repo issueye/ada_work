@@ -6,5 +6,8 @@
   "inject": {},
   "provide": [
     "host.modules"
+  ],
+  "mechanismFor": [
+    "ts"
   ]
 }

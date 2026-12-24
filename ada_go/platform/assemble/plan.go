@@ -256,14 +256,24 @@ func Plan(manifests []*plugin.Manifest) *Report {
 		}
 		edges[from][to] = true
 	}
-	// host.modules 是 kind=ts 插件的机制依赖(ada:* 宿主模块注册表,
-	// bridge 装配时必须在场):清单里不逐个声明,计划期统一给
-	// 提供者 → 全部 TS 插件加顺序边;提供者缺席时不阻断计划,
-	// bridge Apply 会明确报错指明 preset 要装 host-modules。
-	if ids := providers["host.modules"]; len(ids) == 1 {
+	// 机制依赖(通用扩展点):提供者在清单 mechanismFor 里声明
+	// 「我是某类插件的机制依赖」(如 host-modules 对 kind=ts),
+	// 计划期统一给提供者 → 全部该 kind 插件加顺序边,消费者清单
+	// 不必逐个声明 inject。assemble 不认识任何具体服务名。
+	// 提供者缺席时不阻断计划,消费者装配时会明确报错(与可选
+	// 依赖同口径);提供者本身不可装配时它不在 actionable 里,
+	// 不加边,消费者按各自的必需/可选语义处理。
+	for _, provider := range actionable {
+		if len(provider.MechanismFor) == 0 {
+			continue
+		}
+		kinds := make(map[string]bool, len(provider.MechanismFor))
+		for _, kind := range provider.MechanismFor {
+			kinds[kind] = true
+		}
 		for _, m := range actionable {
-			if m.Kind == "ts" {
-				addEdge(ids[0], m.ID)
+			if kinds[m.Kind] {
+				addEdge(provider.ID, m.ID)
 			}
 		}
 	}
