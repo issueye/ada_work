@@ -7,6 +7,15 @@
 
 ## 未发布
 
+### 新增：移动端报告语音输出（Kokoro 嵌入式 TTS，运行时待构建支持）
+
+- **原生插件 `ada_tts`**（`ada_mobile/internal/tts`）：Go `tts.Controller` 逐句朗读（`Speak`/`Pause`/`Resume`/`Stop`，事件只订一次按句分发，重复 Speak 回 `Busy`、Stop 作废迟到 done/error，错误带 Code）。Android Kotlin 反射绑定 sherpa-onnx `OfflineTts`（Kokoro 配置：`model.int8.onnx`/`voices.bin`/`tokens.txt`/`espeak-ng-data`/`lexicon-*.txt`/`dict`/`lang="zh"`，`ruleFsts` 为 phone/date/number-zh.fst，实例按 modelDir 缓存），`generate` 后 AudioTrack 流式播放 24kHz PCM 转 16bit，pause/resume/stop 对应 AudioTrack 控制；iOS Swift 只实现接口骨架，speak 回 `RuntimeMissing` 并写明 xcframework 接入步骤。中文音色 sid=3 待真机试听。
+- **构建缺口（如实）**：sherpa-onnx Android 坐标 `com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5` 只在 JitPack，mygo v1.0.0-beta.14 Android 模板只有 google()+mavenCentral()、插件 json 无 repositories 字段，声明依赖会让构建解析失败，故原生层反射绑定（编译不依赖、运行时有库才可用）、插件 json 不声明不可解析依赖，缺库回 `RuntimeMissing`；iOS 待 mygo 支持 xcframework 嵌入。真机播放未通，不假装已通。
+- **模型下载管理**（`internal/tts/model.go`）：Kokoro 包约 140MB（147052523 字节，Apache-2.0）下载到配置目录 `tts/kokoro-int8-multi-lang-v1_1`，状态机未下载/下载中（进度%）/校验解压中/就绪/失败可重试；断点续传（Range + `.part`，服务器不支持 Range 时重下）、SHA256 校验不符删包报错、tar.bz2 解压防路径穿越且只解临时目录后改名、关键文件齐全才就绪、进度回调节流。
+- **朗读文本预处理**（`speech.go`）：剥 Markdown（标题/加粗/行内代码保留文字、链接只读文本、图片跳过、引用/列表符号去除），代码块读「代码块，N 行」、表格读「表格，R 行 C 列」+表头跳过数据行，长哈希跳过/短提交号逐字读、路径只读文件名、URL 跳过；摘要取首段结论约 140–200 字截在句界，全文按句切且单句上限约 120 字。
+- **App 集成**（`readout.go`）：报告完成且 TTS 可用（移动端）时复制钮旁 44 高「朗读」钮；未下载模型点朗读展开内联引导条（约 140MB/Apache-2.0/Wi-Fi 建议/运行时缺口明示，下载进度/取消/重试，弹窗深度 0），就绪后默认读摘要，朗读中暂停/继续/停止 + 读全文/读摘要 + 语速 0.8/1.0/1.25 循环；发送新一轮、离开会话、审批/提问到达自动停止。
+- **验证**：`internal/tts` Controller 与模型下载（httptest 假服务器续传/Range 不支持重下/哈希不符删包/穿越拒绝/就绪判定）、`speech_test.go` 预处理、`readout_test.go` 假 TTS 队列推进/暂停/打断/自动停止/引导下载/朗读钮界面接线通过，`go vet ./...`、`go test ./...` 全绿。未验证：反射绑定真机、JitPack/xcframework 构建缺口、音色 sid、下载真网速。
+
 ### 新增：移动端语音输入（原生 STT，只进草稿不自动发送）
 
 - **原生插件 `ada_voice`**（`ada_mobile/internal/voice`）：Android `SpeechRecognizer` 中文听写（partial、停顿约 2.5 秒自动收尾、`RECORD_AUDIO` 运行时权限、无服务回 `NoService`；不强制离线，识别可能由手机厂商服务处理，UI 明示）；iOS `SFSpeechRecognizer` 中文听写（partial、静音约 2.5 秒自动 finish、设备支持时端侧识别、麦克风与语音识别双权限）。Go `voice.Controller` 串行一次听写、事件只订一次按会话分发、重复 start 回 `Busy`、stop 等 final / cancel 丢弃迟到结果，错误带 Code 供 UI 映射。

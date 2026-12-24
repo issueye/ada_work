@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_mobile/internal/resident"
+	"ada_mobile/internal/tts"
 	"ada_mobile/internal/voice"
 )
 
@@ -21,6 +22,10 @@ func main() {
 	})
 	// 语音输入：Android/iOS 原生识别，桌面预览 Available 为 false 自动隐藏入口。
 	a.dictation = voice.New()
+	// 语音输出：Android/iOS 原生插件 ada_tts（sherpa-onnx 反射
+	// 绑定），桌面预览 Available 为 false 自动隐藏朗读入口；
+	// 模型管理器按配置目录懒创建，首次点朗读时引导下载。
+	a.ttsSvc = tts.New()
 	a.resident = resident.New(
 		"A哒正在后台保持连接",
 		"保持与桌面的连接，接收完成提示并自动重连；点击返回应用",

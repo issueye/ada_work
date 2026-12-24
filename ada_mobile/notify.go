@@ -106,7 +106,13 @@ func (a *app) notifyTurnCompleted(st *chatState, turnID string) {
 // 卡片就在眼前，不发通知；其他情况（别的页面、别的会话、后台）发本地通知，
 // 点击直达会话。kind 是「需要审批」或「提问」，detail 是一行摘要。
 func (a *app) notifyPending(sessionID, kind, detail string) {
-	if a == nil || a.notifier == nil || sessionID == "" {
+	if a == nil {
+		return
+	}
+	// 审批/提问到达自动停止朗读，先处理待确认事项；与是否发
+	// 系统通知无关，正看着该会话时也要停。
+	a.stopSpeech()
+	if a.notifier == nil || sessionID == "" {
 		return
 	}
 	viewing := a.appActive.Peek() && a.screen.Peek() == int(screenChat) &&

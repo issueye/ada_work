@@ -18,6 +18,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 
 	"ada_mobile/internal/ada"
+	"ada_mobile/internal/tts"
 )
 
 // appVersion 是移动端版本号，展示在「我的」页与关于区。
@@ -208,6 +209,23 @@ type app struct {
 	dictationBase string
 	dictationChat *chatState
 	dictationGen  int
+	// ttsSvc/ttsModel 是报告语音输出（main 注入 tts.New()，模型
+	// 管理器按配置目录懒创建，测试注入假实现）；nil 或平台不可用
+	// 时朗读入口隐藏。speechMode/Msg/Full/SpeedIdx/ModelStatus 是
+	// 朗读与下载引导信号，speechQueue/Idx/Gen/Text/Chat 记录分句
+	// 队列与归属，Gen 作废停止/切换后迟到的 onDone。只在 UI 线程访问。
+	ttsSvc         ttsService
+	ttsModel       ttsModelService
+	speechMode     *ui.Signal[speechMode]
+	speechMsg      *ui.Signal[*chatMessage]
+	speechFull     *ui.Signal[bool]
+	speechSpeedIdx *ui.Signal[int]
+	speechStatus   *ui.Signal[tts.ModelStatus]
+	speechQueue    []string
+	speechIdx      int
+	speechGen      int
+	speechText     string
+	speechChat     *chatState
 	// residentOn 表示当前连接策略需要后台常驻（中继重试期间保持，手动断开释放）。
 	residentOn *ui.Signal[bool]
 
@@ -305,6 +323,11 @@ func newApp() *app {
 		lastToast:      ui.NewSignal(""),
 		residentOn:     ui.NewSignal(false),
 		dictating:      ui.NewSignal(false),
+		speechMode:     ui.NewSignal(speechIdle),
+		speechMsg:      ui.NewSignal[*chatMessage](nil),
+		speechFull:     ui.NewSignal(false),
+		speechSpeedIdx: ui.NewSignal(speechDefaultSpeedIdx),
+		speechStatus:   ui.NewSignal(tts.ModelStatus{Total: tts.ModelSize}),
 		drawerOpen:     ui.NewSignal(false),
 		bots:           ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
 		activeBot:      ui.NewSignal(defaultBotID),
@@ -1275,6 +1298,10 @@ func (a *app) openChat(st *chatState) {
 	// 离开正在听写的会话先停听写，迟到结果不串到新会话草稿。
 	if a.dictationChat != st {
 		a.stopDictation()
+	}
+	// 离开正在朗读的会话自动停止朗读。
+	if a.speechChat != st {
+		a.stopSpeech()
 	}
 	a.activeSession.Set(st.sessionID)
 	a.currentChat.Set(st)

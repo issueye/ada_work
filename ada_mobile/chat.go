@@ -1067,6 +1067,8 @@ func (a *app) send() {
 	if !ok {
 		return
 	}
+	// 新一轮开始自动停止朗读，不与新回复的生成/通知抢声音。
+	a.stopSpeech()
 	st.draft.Set("")
 	a.persistDraft(st) // 已发送/已入队的草稿从落盘表删除，重启后不复活
 	tr := a.currentTransport()

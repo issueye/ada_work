@@ -1,0 +1,14 @@
+{
+  "mobile": {
+    "id": "ada_tts",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "AdaTtsPlugin"
+    },
+    "ios": {
+      "sources": ["ios/*.swift"],
+      "class": "AdaTtsPlugin",
+      "frameworks": ["AVFoundation"]
+    }
+  }
+}

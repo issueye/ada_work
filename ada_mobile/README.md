@@ -92,6 +92,30 @@
 - 权限被拒 toast 指引去系统设置开启麦克风与语音识别权限；设备无识别服务明确提示。真机待验：
   各厂商识别服务可用性与 partial 行为、权限弹窗、iOS 端侧识别覆盖。
 
+### 语音输出（报告朗读，Kokoro 本地合成）
+
+- 新增原生插件 `internal/tts`（`ada_tts`）：报告完成消息末尾复制钮旁有 44 高「朗读」
+  胶囊钮（仅 Android/iOS 原生插件可用时展示，桌面预览隐藏）。默认读摘要（首段结论，
+  约 140–200 字截在句界），朗读中可暂停/继续/停止、切换读全文/读摘要、循环语速
+  0.8/1.0/1.25；新一轮开始（发送）、离开会话、审批/提问到达自动停止。朗读文本先
+  预处理：剥 Markdown、代码块只读「代码块，N 行」、表格只读行列数与表头、长哈希
+  跳过、短提交号逐字读、路径只读文件名、URL/图片跳过。
+- 模型是 Kokoro 多语言 int8 包 `kokoro-int8-multi-lang-v1_1.tar.bz2`（约 140MB，
+  147052523 字节，Kokoro 与 sherpa-onnx 均 Apache-2.0），首次点朗读时内联引导条
+  说明大小/许可/Wi-Fi 建议后下载到配置目录 `tts/` 下：支持断点续传（Range +
+  `.part`，服务器不支持 Range 时重下）、SHA256 校验（不符删包报错）、tar.bz2
+  解压防路径穿越、关键文件齐全才算就绪，进度/取消/重试都在引导条内（弹窗深度 0）。
+- **构建缺口（如实说明，真机尚未通）**：sherpa-onnx Android 官方坐标
+  `com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5` 只在 JitPack，mygo
+  v1.0.0-beta.14 的 Android 模板只有 google()+mavenCentral()、插件 json 无
+  repositories 字段，声明该依赖会让构建解析失败。因此 Android 原生层用反射绑定
+  sherpa-onnx 类（编译不依赖、运行时有库才可用），插件 json 不声明不可解析依赖，
+  缺库时朗读回 `RuntimeMissing` 并明示；iOS 需 sherpa-onnx xcframework 嵌入，
+  同样待 mygo 支持，Swift 侧目前只是接口骨架回 `RuntimeMissing`。mygo 支持自定
+  义仓库/xcframework 后，在插件 json 加 dependencies 坐标（Android）或嵌入
+  xcframework（iOS）即可启用。中文音色 sid=3 待真机试听调整；反射绑定、下载真网
+  速与真机播放均未验证。
+
 ### 品牌配色与头部（以 LOGO 为准）
 
 - 品牌色直接取自 `resources/icon.png`：图标背景暖米白 `#F7F2E8`、熊猫墨色 `#1C1816`（按钮用同色相
@@ -375,6 +399,7 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 | --- | --- |
 | `main.go` | MyGo 应用入口：注入完成通知、后台常驻与语音输入、前台恢复刷新、读取配置并建 390×844 窗口、首帧后自动连接 |
 | `dictation.go` | 语音输入 App 集成：听写基线草稿追加、只进草稿不自动发送、发送/离开/退后台取消、错误文案映射 |
+| `readout.go` / `speech.go` | 报告语音输出 App 集成（朗读队列/暂停/停止/语速/下载引导/自动停止）与 Markdown 朗读文本预处理（分句、代码块/表格占位、哈希/路径/URL 处理） |
 | `app.go` | 状态与业务：三 Tab 导航、局域网/中继连接目标、中继无限自动重连、后台常驻申请/释放、会话、搜索、能力快照、配置持久化 |
 | `notify.go` | 会话完成本地通知：最终报告摘要、逐轮幂等、点击通知回到对应会话 |
 | `p1.go` | UI 评审 P1：外观三态、toast、系统返回键处理、未读点、离线发送队列、长列表分页参数 |
@@ -384,6 +409,7 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 | `brand.go` | 从 LOGO 提取的品牌 Token/Theme、响应式品牌主题根与系统栏图标明暗同步 |
 | `internal/resident/` | 原生后台常驻插件：Android `AdaResidentService`（`FOREGROUND_SERVICE_SPECIAL_USE`）Kotlin 实现与 Go Controller；其它平台走官方 `Power.KeepRunning` |
 | `internal/voice/` | 原生语音输入插件 `ada_voice`：Android `SpeechRecognizer` Kotlin、iOS `SFSpeechRecognizer` Swift（支持时端侧识别）与 Go Controller（会话分发、错误 Code） |
+| `internal/tts/` | 原生语音输出插件 `ada_tts`：Android 反射绑定 sherpa-onnx + Kokoro（AudioTrack 播放）、iOS 接口骨架（待 xcframework）、Go Controller 与模型下载管理（断点续传/SHA256/防穿越解压） |
 | `directory.go` | 客户端与项目组目录：配置结构/归一化、项目组分组行、切换客户端、添加/编辑/删除客户端 |
 | `view_drawer.go` | 客户端与项目组左侧抽屉、客户端行与抽屉内「客户端设置」表单（原地切换） |
 | `chat.go` | 富消息模型与事件映射：思考/工具/图片/计划/用量/注记、历史回放、发送/重试/复制 |
@@ -406,6 +432,7 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 | `ui_review_test.go` | 多轮 UI 评审回归：44 触控、Tab/会话选中态、等宽分段、整行主题开关、跨会话待确认隔离、窄屏 320 布局 |
 | `features_test.go` | 完成通知只发一次与中止不提示、中继连续失败超过 3 次后恢复及手动断开释放常驻、品牌色/安全区/抽屉宽度采样断言 |
 | `internal/resident/resident_test.go` | Controller 的申请幂等、Android 刷新/停止竞态、桌面 KeepRunning 释放 |
+| `readout_test.go` / `speech_test.go` / `internal/tts/*_test.go` | 假 TTS 队列推进/暂停/打断/自动停止/引导下载与朗读钮界面接线；Markdown 预处理分句；Controller 事件分发与模型下载续传/哈希/穿越/就绪判定 |
 | `dictation_test.go` / `internal/voice/voice_test.go` | 草稿拼接、假听写 partial/final/error 全流程（未发送、状态复位、发送/离开取消）、麦克风钮显隐与 44 触控；Controller 可用性/事件分发/重复 start/stop-cancel 语义 |
 | `mygo.json` | 应用名、包名 `com.issueye.ada.mobile`、版本 0.4.2、图标与启动画面 |
 | `resources/` | 应用图标（复用仓库 `assets/logo` 的熊猫标记） |
@@ -418,7 +445,9 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 
 ## 当前边界
 
-- 文字 + 语音输入（原生 STT，识别只进草稿不自动发送，见「语音输入」）；手机相册选图/拍照发送
+- 文字 + 语音输入（原生 STT，识别只进草稿不自动发送，见「语音输入」）+ 报告语音输出
+  （Kokoro 本地合成，见「语音输出」；sherpa-onnx 运行时尚未嵌入，Android 待 JitPack
+  仓库支持、iOS 待 xcframework 支持，当前朗读回 `RuntimeMissing` 明示）；手机相册选图/拍照发送
   尚未接入（图片输入协议 `PromptRequest.images` 已就绪，FR-15）。Android 识别可能由手机厂商
   服务处理（不强制离线），无识别服务的设备会明确提示；厂商服务与 iOS 端侧识别待真机验证。
 - 会话无重命名/删除/置顶（服务端控制协议无对应方法，需要服务端新增，FR-16；长按菜单只做

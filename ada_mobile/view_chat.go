@@ -12,6 +12,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
+
+	"ada_mobile/internal/tts"
 )
 
 // toolIcon 按工具名选一个近似图标（不认识的工具用扳手）。
@@ -247,8 +249,9 @@ func (a *app) chatHeader(st *chatState) {
 	ui.Row().Style(s.Padding(6, 10, 6, 8), s.Gap(4), s.Align(s.Center), s.Width(s.Fill), s.Shrink(0),
 		s.Background(brandHeaderBg), s.BorderWidth(0, 0, 1, 0), s.BorderColor(brandHeaderBorder)).Children(func() {
 		headerIconButton("返回", lucide.ArrowLeft, func() {
-			// 离开会话先停听写，不在后台占麦克风。
+			// 离开会话先停听写，不在后台占麦克风；朗读一并停止。
 			a.stopDictation()
+			a.stopSpeech()
 			a.screen.Set(int(screenHome))
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
@@ -983,32 +986,154 @@ func (a *app) messageActions(st *chatState, m *chatMessage) {
 		return m.done.Get() && !m.failed.Get() && strings.TrimSpace(m.text.Get()) != ""
 	}
 	hasRetry := func() bool { return m.failed.Get() }
+	// 朗读只在报告完成且 TTS 可用（移动端）时与复制并列展示。
+	hasSpeech := func() bool { return hasCopy() && a.ttsAvailable() }
+	isSpeechTarget := func() bool { return a.speechMsg.Get() == m }
+	speechActive := func() bool {
+		mode := a.speechMode.Get()
+		return isSpeechTarget() && (mode == speechPlaying || mode == speechPaused)
+	}
 	ui.Show(func() bool { return hasCopy() || hasRetry() }, func() {
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Show(hasCopy, func() {
-				// 复制在报告末尾：图标+文字、浅底描边，长报告读完一眼可达，
-				// 不悬浮遮挡正文；无障碍 Label 与触控 44 不变。
-				ui.Box().Style(s.MinWidth(44), s.MinHeight(44), s.Padding(0, 12), s.Radius(22),
-					s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-					s.Align(s.Center), s.Justify(s.Center),
-					s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
-					Role(ui.RoleButton).Label("复制回复").
-					OnClick(func() { a.copyMessage(m) }).Children(func() {
-					ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
-						ui.Icon(lucide.Copy()).Style(s.Size(14), s.TextColor(s.Palette.Accent))
-						ui.Text(func() string {
-							if m.copied.Get() {
-								return "已复制"
-							}
-							return "复制"
-						}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+		ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Show(hasCopy, func() {
+					// 复制在报告末尾：图标+文字、浅底描边，长报告读完一眼可达，
+					// 不悬浮遮挡正文；无障碍 Label 与触控 44 不变。
+					ui.Box().Style(s.MinWidth(44), s.MinHeight(44), s.Padding(0, 12), s.Radius(22),
+						s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+						Role(ui.RoleButton).Label("复制回复").
+						OnClick(func() { a.copyMessage(m) }).Children(func() {
+						ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+							ui.Icon(lucide.Copy()).Style(s.Size(14), s.TextColor(s.Palette.Accent))
+							ui.Text(func() string {
+								if m.copied.Get() {
+									return "已复制"
+								}
+								return "复制"
+							}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+						})
 					})
 				})
+				ui.Show(func() bool { return hasSpeech() && !speechActive() }, func() {
+					speechPill(func() string { return "朗读报告" }, lucide.Volume2, func() string { return "朗读" },
+						func() { a.toggleReadout(st, m) })
+				})
+				ui.Show(speechActive, func() {
+					speechPill(func() string {
+						if a.speechMode.Get() == speechPaused {
+							return "继续朗读"
+						}
+						return "暂停朗读"
+					}, func() *ui.SVG {
+						if a.speechMode.Get() == speechPaused {
+							return lucide.Play()
+						}
+						return lucide.Pause()
+					}, func() string {
+						if a.speechMode.Get() == speechPaused {
+							return "继续"
+						}
+						return "暂停"
+					}, a.toggleSpeechPause)
+					speechPill(func() string { return "停止朗读" }, lucide.Square, func() string { return "停止" },
+						func() { a.stopSpeech() })
+				})
+				ui.Show(hasRetry, func() {
+					chipButton("重试", func() string { return "重试" }, func() { a.retry(st) })
+				})
 			})
-			ui.Show(hasRetry, func() {
-				chipButton("重试", func() string { return "重试" }, func() { a.retry(st) })
+			// 朗读中第二行：读全文/读摘要切换与语速档循环钮，
+			// 窄屏不与复制/暂停/停止挤在一行。
+			ui.Show(speechActive, func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					speechPill(func() string {
+						if a.speechFull.Get() {
+							return "只读摘要"
+						}
+						return "朗读全文"
+					}, lucide.FileText, func() string {
+						if a.speechFull.Get() {
+							return "读摘要"
+						}
+						return "读全文"
+					}, a.toggleSpeechFull)
+					speechPill(func() string { return "切换语速" }, lucide.Gauge, func() string {
+						return fmt.Sprintf("语速 %gx", speechSpeeds[a.speechSpeedIdx.Get()])
+					}, a.cycleSpeechSpeed)
+					ui.Text(func() string {
+						if a.speechFull.Get() {
+							return "正在读全文"
+						}
+						return "正在读摘要"
+					}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+				})
 			})
+			ui.Show(func() bool {
+				return isSpeechTarget() && a.speechMode.Get() == speechGuide
+			}, func() { a.speechGuideBar() })
+		})
+	})
+}
+
+// speechPill 是朗读相关胶囊钮：44 高、浅底描边，与复制钮同样式。
+func speechPill(label func() string, icon func() *ui.SVG, text func() string, onClick func()) {
+	ui.Box().Style(s.MinWidth(44), s.MinHeight(44), s.Padding(0, 12), s.Radius(22),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+		Role(ui.RoleButton).Label(label).
+		OnClick(onClick).Children(func() {
+		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon).Style(s.Size(14), s.TextColor(s.Palette.Accent))
+			ui.Text(text).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+		})
+	})
+}
+
+// speechGuideBar 是模型未下载时的内联引导条（页面内展开，弹窗
+// 深度 0）：说明约 140MB/许可/Wi-Fi 与运行时缺口，给下载/取消/
+// 重试/关闭；下载中显示进度百分比。
+func (a *app) speechGuideBar() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8), s.Radius(14), s.BorderWidth(1),
+		s.Background(infoSoftBg), s.BorderColor(infoSoftBorder)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Icon(lucide.Volume2()).Style(s.Size(15), s.TextColor(s.Palette.Accent), s.Shrink(0))
+			ui.Text(func() string { return speechGuideText(a.speechStatus.Get()) }).
+				Style(s.FontSize(12.5), s.LineHeight(1.4), s.Grow(1), s.MinWidth(0))
+		})
+		ui.Show(func() bool {
+			st := a.speechStatus.Get()
+			return st.State == tts.StateDownloading || st.State == tts.StateVerifying
+		}, func() {
+			kit.Progress(func() float64 {
+				return float64(a.speechStatus.Get().Percent()) / 100
+			}, "语音模型下载进度", s.Width(s.Fill), s.Height(4), s.Radius(2))
+		})
+		ui.Row().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
+			ui.Show(func() bool {
+				st := a.speechStatus.Get()
+				return st.State == tts.StateDownloading || st.State == tts.StateVerifying
+			}, func() {
+				kit.Button("取消下载", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+					Style: []s.Attr{s.Grow(1), s.MinHeight(44)},
+				}}).OnClick(a.cancelSpeechModelDownload)
+			}, func() {
+				kit.Button(func() string {
+					if a.speechStatus.Get().State == tts.StateFailed {
+						return "重试下载语音模型"
+					}
+					return "下载语音模型"
+				}, kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
+					Style: primaryStyle(s.Grow(1), s.MinHeight(44)),
+				}}).OnClick(a.downloadSpeechModel)
+			})
+			kit.Button("关闭", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+				Style: []s.Attr{s.MinHeight(44)},
+			}}).OnClick(a.closeSpeechGuide)
 		})
 	})
 }
