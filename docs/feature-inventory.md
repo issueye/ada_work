@@ -79,7 +79,7 @@
 | 功能 | 模块 | 状态 | 证据 | 说明 |
 | --- | --- | --- | --- | --- |
 | 插件内核 | ada_go | 可用 | `ada_go/platform/kernel/` | 作用域、依赖门控、effect 回收、事件分发 |
-| 装配/编排/配额 | ada_go | 可用 | `ada_go/platform/assemble/`、`sched/`、`quota/` | DAG 装配事务与调度 |
+| 装配/编排 | ada_go | 可用 | `ada_go/platform/assemble/`、`sched/`、`preset/` | DAG 装配事务与调度；未接线 flow/bundle/quota/expr 已移除 |
 | seam/provider/policy 三段式 | ada_go | 可用 | `ada_go/plugins/seam/` 等 | 14 个 seam 各有 provider 与 policy |
 | preset 装配 | ada_go | 可用 | `ada_go/platform/preset/` | 未知字段/id 报错；无继承/条件语法 |
 | 第三方插件安装/签名/仓库 | ada_go | 部分 | `ada_go/platform/install/`、`host/registry/` | Ed25519 验签、回滚；仓库只读无上传 |
@@ -152,7 +152,8 @@
 | --- | --- | --- | --- | --- |
 | task-helper/workflow-helper | ada_go | 已放弃 | `CHANGELOG.md` | 任务改由宿主任务板承担 |
 | 旧 JSON-RPC 通讯栈 | ada_go | 已放弃 | `ada_go/docs/adr/0018-remove-rpc-stack.md` | 无协议开关 |
-| 桌面宿主骨架 host/desktop | ada_go | 已放弃 | `ada_go/docs/host-desktop.md` | 无真实窗口，桌面方向在 ada_chat |
+| 桌面宿主骨架 host/desktop | ada_go | 已放弃 | `ada_go/docs/host-desktop.md` | 无真实窗口，桌面方向在 ada_chat；代码已移除，历史靠 git |
+| M4 编排层 flow/bundle/quota/expr | ada_go | 已放弃 | `ada_go/docs/m4-flow.md`、`m4-composition.md` | 零调用方未接线，实际组合层为 preset；代码已移除，历史靠 git |
 | React/通用 JSX/CSS 引擎 | ada_t | 已放弃 | `ada_t/docs/tsx.md` §5 | 路线 A 有意不提供 |
 | 旧 .aui 格式 | ada_t | 已放弃 | `ada_t/docs/tsx.md` | 编译器已移除 |
 | Blob/WebSocket/worker_threads | ada_jsrt | 已放弃 | `ada_jsrt/docs/node-runtime-compat.md` | C0 不提供 |

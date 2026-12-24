@@ -11,7 +11,7 @@
 
 | 里程碑 | 状态 | 说明 |
 |---|---|---|
-| M4 编排 | ✅ 完成(文档口径) | platform/sched/platform/quota/platform/flow/platform/bundle/回收/延迟激活/jobs 锁 |
+| M4 编排 | ⚠️ 部分保留 | platform/sched/回收/延迟激活/jobs 锁在用；未接线的 flow/bundle/quota/expr 与 host/desktop 骨架已移除（2026-12-24，历史靠 git），实际组合层为 platform/preset |
 | M4.5 Agent Core | ⚠️ 第一刀完成 | prompts/llm/tools/agent-loop + 最小 preset + memory/jsonl session + turn-stats 投影 + compaction-basic;真实端点与策略已落地,模型摘要可选/并行工具 |
 | M5 安全与宿主 | ⚠️ 部分完成 | 安全 seam/caps/install/宿主/C13/inspect chain 已落地;仅剩 **OS 级沙箱强制** 与 **真实桌面窗口** |
 | 旧 RPC 栈 | ❌ 已移除 | 原 seam/rpc + rpc-* 栈按 ADR 0018 整体删除；现行宿主通讯是自研 RPC（ADR 0026，stdio + `control-rpc/wire`） |
@@ -98,7 +98,7 @@
 | 在线仓库服务端 | `platform/host/registry` | `registry`(7) | 只读;无上传/发布 |
 | CLI | `platform/host/cli` | `platform/host/cli`(30) | 参数手写解析;DevX 预算例外 |
 | 只读 HTTP API | `platform/host/server` | `platform/host/server`(14) | Token/限流/TLS/CORS 可选 |
-| 桌面映射骨架 | `platform/host/desktop` | `desktop`(4) | **无真实窗口(mygo),见 ADR 0001** |
+| 桌面映射骨架 | 已移除 | — | 无真实窗口，桌面方向在 ada_chat；历史靠 git |
 | 审计落盘 | `policy/audit-log` | `audit-log`(7) | 无 fsync;大小轮转 |
 | `ada inspect --chain` | `platform/host/cli` | `cli.TestInspectChain`、`cli.TestAgentWorkspace` | 显示 fs/shell/workspace 优先级 |
 | 内置栈接线 | `platform/host/builtins` | `builtins.TestBuiltinGoPlugins`、`cli.TestUpSecretsStack` | secrets 已接入宿主;其它 Go 插件仍需编译时注册 |
