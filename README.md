@@ -33,7 +33,8 @@
 （ada_chat v0.10.0 / ada_mobile beta.14）；本地 `replace` 依赖使模块未独立发布；
 无 GitHub Release 与签名分发。
 
-文档入口见 [docs/README.md](docs/README.md)（文档地图与归档规则）。
+文档入口见 [docs/README.md](docs/README.md)（文档地图）；
+功能全貌见 [docs/feature-inventory.md](docs/feature-inventory.md)（功能清单）。
 
 ## 验证
 

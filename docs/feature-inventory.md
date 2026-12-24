@@ -1,0 +1,166 @@
+# 功能清单
+
+> 盘点日期：2026-12-24，基线提交 `33e7f49`，稳定版 `0.3.0`、移动端 `0.4.2`。
+> 口径：以代码、契约与根 `CHANGELOG.md` 为证据，不抄愿景。
+> **可用**＝代码+测试/文档齐备；**部分**＝能用但有明确边界或依赖宿主；
+> **未完成**＝只有骨架/计划；**已放弃**＝已删除或 ADR 明确不做。
+> 「可用」不等于本轮真机实测通过；真实窗口/真机路径仍需实测确认。
+>
+> 共 **109 项**：可用 53、部分 43、未完成 6、已放弃 7。
+
+## 1. 对话与模型
+
+| 功能 | 模块 | 状态 | 证据 | 说明 |
+| --- | --- | --- | --- | --- |
+| Agent 主循环 | ada_go | 可用 | `ada_go/plugins/core/agent-loop/` | 多步工具循环、流式事件、无步数上限、同类失败熔断（仅当轮） |
+| 并行工具调用 | ada_go | 可用 | `ada_go/plugins/core/agent-loop/` | 同一步并发（默认上限 4），结果按序写回 |
+| 上下文自动压缩 | ada_go | 部分 | `ada_go/plugins/core/compaction-basic/` | 达窗口 80% 自动摘要；摘要质量评估未做 |
+| 系统提示组装与工作区注入 | ada_go | 可用 | `ada_go/plugins/core/system-prompt/`、`policy/context-inject/` | 分段预算裁剪，AGENTS.md 等注入不落会话 |
+| 会话级计划 plan | ada_go | 可用 | `ada_go/plugins/core/plan/`、`seam/plan/` | 模型维护计划，最新计划注入请求尾部 |
+| LLM OpenAI 兼容 provider | ada_go | 可用 | `ada_go/plugins/provider/llm-openai/` | 流式、工具、推理、图片、缓存用量；无 Anthropic 原生 |
+| 工具参数 JSON 修复 | ada_go | 可用 | `ada_go/plugins/provider/llm-openai/tool_args.go` | 截断参数不中断整轮、不执行残缺写入（未发布段） |
+| LLM 回放/重试 | ada_go | 可用 | `provider/llm-replay/`、`policy/llm-retry/` | 脚本模型供 CI；可重试错误退避，已出增量不重试 |
+| 供应商切换 | ada_go | 部分 | `ada_go/platform/host/cli/cli.go` | 仅 openai/replay 两档，靠宿主 env 注入 |
+| 桌面流式对话渲染 | ada_chat | 可用 | `ada_chat/internal/ui/chat.go` | Markdown/思考/工具按序渲染，过程自动折叠 |
+| Mermaid 图表 | ada_chat | 可用 | `ada_chat/internal/ui/mermaid.go` | 原生绘制，失败回退代码块 |
+| 图片输入与工具图片 | ada_chat | 可用 | `ada_chat/internal/ui/composer.go`、`images.go` | 粘贴/选图，工具图进对应卡片可预览 |
+| 输入队列/插入/停止 | ada_chat | 可用 | `ada_chat/internal/ui/composer.go` | 生成中排队、inject 插入、cancel 停止 |
+| 请求失败自动重试 | ada_chat | 可用 | `ada_chat/docs/auto-retry.md` | 同会话最多 3 次 |
+| 移动富消息渲染 | ada_mobile | 可用 | `ada_mobile/chat.go`、`view_chat.go` | 思考/工具/图片/计划/用量分块，过程折叠 |
+| 移动文字输入 | ada_mobile | 部分 | `ada_mobile/view_chat.go` | 仅文字；选图/拍照/语音未接入 |
+
+## 2. 工具与执行
+
+| 功能 | 模块 | 状态 | 证据 | 说明 |
+| --- | --- | --- | --- | --- |
+| 文件工具 | ada_go | 可用 | `ada_go/plugins/tool/text-helper/`、`provider/fs-local/` | 虚拟路径、原子写、read-before-edit；search 仅字面量 |
+| run_shell | ada_go | 可用 | `ada_go/plugins/tool/shell-helper/`、`provider/shell-local/` | PowerShell/sh、超时杀进程组、输出上限 |
+| 交互式 shell 会话 | ada_go | 部分 | `ada_go/plugins/seam/shell/` | seam 双向 stdio，非模型直达工具 |
+| 后台任务 | ada_go | 部分 | `ada_go/plugins/tool/background-helper/` | 完成自动注入；状态仅内存，重启即丢 |
+| git 只读三件套 | ada_go | 部分 | `ada_go/plugins/tool/git-helper/` | 经 shell 调系统 git；go-git 迁移未落地 |
+| HTTP 请求与搜索 | ada_go | 部分 | `ada_go/plugins/tool/http-helper/` | 无浏览器自动化；网络不经 seam/caps/审批（ADR 0011/0012） |
+| 图片工具 | ada_go | 可用 | `ada_go/plugins/tool/img-helper/` | 读图送模型、裁剪旋转缩放；仅 PNG/JPEG/GIF |
+| MCP 客户端 | ada_go | 部分 | `ada_go/plugins/tool/mcp-client/` | stdio+Streamable HTTP；resources/prompts 未做 |
+| 提问/确认/通知工具 | ada_go | 可用 | `ada_go/plugins/tool/ask-helper/` | 多题表单；无通道明确拒绝 |
+| 技能列举/脚手架 | ada_go | 可用 | `ada_go/plugins/tool/skill-helper/` | 只读 SKILL.md，不执行技能脚本 |
+| 模型自助生成 TS 插件 | ada_go | 部分 | `ada_go/plugins/tool/plugin-helper/` | 只生成 TS；Go 插件需重编译 |
+| 定时任务工具 | ada_go | 部分 | `ada_go/plugins/tool/schedule-helper/` | 只维护清单，执行靠桌面宿主轮询 |
+| PTY 多会话终端 | plugins/ada_kako | 可用 | `plugins/ada_kako/engine/terminal.go` | 真实 ConPTY/Unix PTY、回放、独立 ada_pty 进程 |
+| SSH 终端 | plugins/ada_kako | 部分 | `plugins/ada_kako/engine/ssh.go` | 仅密码认证；主机密钥未校验（无 known_hosts） |
+| SFTP 浏览/文本读写 | plugins/ada_kako | 部分 | `plugins/ada_kako/engine/ssh.go` | 1MiB 上限；无二进制传输/删除/重命名 |
+| 电脑操作（私有桌面） | plugins/computer_use | 部分 | `plugins/computer_use/virtual_windows.go` | Windows 私有 Desktop 隔离；非 Windows 明确报错 |
+| 电脑操作（真实桌面） | plugins/computer_use | 部分 | `plugins/computer_use/platform_windows.go` | 需显式开启；组合键不支持；非安全沙箱 |
+| 子代理 | ada_go | 部分 | `ada_go/plugins/provider/subagent-local/`、`docs/subagent.md` | P0 同步、默认只读、不可嵌套；后台/resume/fork 未完成 |
+| 桌面 PTY 控制台与进程管理 | ada_chat | 可用 | `ada_chat/internal/plugins/terminal_client.go` | 多标签终端，只管自有进程 |
+
+## 3. 会话、记忆与协作
+
+| 功能 | 模块 | 状态 | 证据 | 说明 |
+| --- | --- | --- | --- | --- |
+| 会话契约与内存/JSONL 存储 | ada_go | 部分 | `ada_go/plugins/seam/session/`、`provider/session-jsonl/` | fsync、半行恢复；无多进程租约 |
+| 会话统计投影 | ada_go | 可用 | `ada_go/plugins/tool/session-stats/` | 轮次/工具/上下文估算 |
+| 长期记忆 | ada_go+ada_chat | 部分 | `ada_go/plugins/tool/memory-helper/`、`ada_chat/internal/memory/` | 存储在桌面宿主；headless 不可用 |
+| 会话回顾 retrospect | ada_go | 部分 | `ada_go/plugins/core/retrospect/` | 回合后写记忆；退出丢在途回顾 |
+| 桌面会话管理 | ada_chat | 可用 | `ada_chat/internal/ui/sidebar.go`、`internal/app/state.go` | 搜索/归档/分支/删除撤销/重启恢复 |
+| 机器人管理与权限档位 | ada_chat | 部分 | `ada_chat/internal/ui/bots.go` | 三档权限隔离；沙箱 policy-only |
+| 角色与项目组模板 | ada_chat | 可用 | `ada_chat/internal/app/role_templates.go` | 五角色卡+两套建组模板 |
+| 机器人/项目组导入导出 | ada_chat | 部分 | `ada_chat/internal/app/bot_bundle.go` | MCP（含 token）与成员不进包 |
+| 机器人互发/自建/唤醒 | ada_chat | 可用 | `ada_chat/internal/app/bot_ops.go`、`wake.go` | 权限不越级，等待上限 30 分钟 |
+| 桌面定时任务 | ada_chat | 部分 | `ada_chat/internal/app/schedules.go` | cron 补跑一次；关窗后不执行 |
+| 项目组与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/team.go`、`team_task.go` | copy/shared 隔离、登记簿、任务板 |
+| leader 监听纠偏 | ada_chat | 可用 | `ada_chat/internal/app/team_watch.go` | 停滞提醒与 steer 注入 |
+| worktree/写租约/任务接管 | ada_chat | 未完成 | `ada_chat/docs/team.md` §4.7.10 | 只有常量与设计稿，相关入口被拒绝 |
+| 消息总线 | ada_chat | 可用 | `ada_chat/internal/bus/broker.go` | 发布订阅三模式、ACL、面板 |
+| 总线 ack/请求-响应 | ada_chat | 未完成 | `ada_chat/docs/message-bus.md` | replyTo 仅透传，自动 ack 未开始 |
+| team/bot/bus 工具面 | ada_go | 部分 | `ada_go/plugins/tool/team-helper/` 等 | 本体在桌面宿主，无宿主明确拒绝 |
+
+## 4. 插件与扩展
+
+| 功能 | 模块 | 状态 | 证据 | 说明 |
+| --- | --- | --- | --- | --- |
+| 插件内核 | ada_go | 可用 | `ada_go/platform/kernel/` | 作用域、依赖门控、effect 回收、事件分发 |
+| 装配/编排/配额 | ada_go | 可用 | `ada_go/platform/assemble/`、`sched/`、`quota/` | DAG 装配事务与调度 |
+| seam/provider/policy 三段式 | ada_go | 可用 | `ada_go/plugins/seam/` 等 | 14 个 seam 各有 provider 与 policy |
+| preset 装配 | ada_go | 可用 | `ada_go/platform/preset/` | 未知字段/id 报错；无继承/条件语法 |
+| 第三方插件安装/签名/仓库 | ada_go | 部分 | `ada_go/platform/install/`、`host/registry/` | Ed25519 验签、回滚；仓库只读无上传 |
+| TS 插件执行 | ada_jsrt | 可用 | `ada_jsrt/jsrt/runtime.go` | esbuild 降级+moejs 进程内运行，无 Node/CGO |
+| Node 兼容子集 | ada_jsrt | 部分 | `ada_jsrt/docs/node-runtime-compat.md` | fs/net/http 等 C1~C2-；worker/inspector 明确不提供 |
+| mmnode 独立 TS 程序 | ada_jsrt | 部分 | `ada_jsrt/cmd/mmnode/` | run/check/build/serve/watch；JS 信号监听不提供 |
+| 受限 TSX 编译 | ada_t | 可用 | `ada_t/internal/tsxc/`、`docs/tsx.md` | 静态 JSX→RenderPlan，禁 eval；非 React |
+| 原生控件与双向绑定 | ada_t | 部分 | `ada_t/internal/templatec/` | 25 个标签；富文本/日期等未接入 |
+| 四渲染后端 | ada_t | 部分 | `ada_t/backend/` | mygoui/lobe/headless/embed；无像素级目测 |
+| 组件 HMR | ada_t | 可用 | `ada_t/app.go` | 外观保状态；插件不参与 HMR |
+| UI 插件宿主与信任 | ada_t | 可用 | `ada_t/plugin_host.go` | 槽位/白名单/签名/索引；同进程非隔离 |
+| 插件 deps 解析/远程加载 | ada_t | 未完成 | `ada_t/README.md` §8 | deps 只记录不解析 |
+| UI 插件契约与签名信封 | ada_plugin | 可用 | `ada_plugin/spec.go`、`envelope.go` | 三方共用同一定义，ed25519 信封 |
+| 桌面 UI 插件宿主 | ada_chat | 部分 | `ada_chat/internal/plugins/host.go` | 14 内置+磁盘插件；内置启停需重启 |
+| 能力抽屉与技能自检 | ada_chat | 部分 | `ada_chat/internal/ui/caps.go`、`app/skill_audit.go` | 自定义 roots 技能暂不统计 |
+| MCP 服务器管理页 | ada_chat | 可用 | `ada_chat/internal/ui/mcp.go` | 增删/启停/请求头/测试连接 |
+
+## 5. 客户端与同步
+
+| 功能 | 模块 | 状态 | 证据 | 说明 |
+| --- | --- | --- | --- | --- |
+| 自研 RPC 协议 | ada_go | 可用 | `ada_go/plugins/seam/control/`、`provider/control-rpc/` | 唯一宿主协议，事件零映射 |
+| RPC 传输 stdio/TCP/relay | ada_go | 可用 | `ada_go/platform/host/rpc/` | 非本机监听须 token |
+| 独立中继 ada-relay | ada_go | 可用 | `ada_go/cmd/ada-relay/`、`docs/relay-server.md` | TLS、健康检查、房间上限、优雅退出 |
+| 中继边界 | ada_go | 部分 | `ada_go/docs/relay-server.md` | 无端到端加密、无离线消息、房间纯内存 |
+| 桌面 RPC 聚合出口 | ada_chat | 部分 | `ada_chat/internal/bot/rpc_link_gateway.go` | 多机器人一个出口；重启不自动开启 |
+| 移动局域网/中继连接 | ada_mobile | 可用 | `ada_mobile/internal/ada/client.go` | tls:// 中继、多手机同房间 |
+| 移动首页与抽屉 | ada_mobile | 可用 | `ada_mobile/view_home.go`、`view_drawer.go` | 客户端→机器人→会话、搜索 |
+| 移动历史与实时同步 | ada_mobile | 可用 | `ada_mobile/chat.go` | 双向同步桌面会话 |
+| 移动权限与提问 | ada_mobile | 可用 | `ada_mobile/ask.go` | 全部选项，持久授权降权展示 |
+| 移动能力页 | ada_mobile | 部分 | `ada_mobile/view_caps.go` | 只读，不可启停/切模型 |
+| 移动完成通知 | ada_mobile | 部分 | `ada_mobile/notify.go` | 本地通知；无离线推送 |
+| 移动自动重连 | ada_mobile | 可用 | `ada_mobile/app.go` | 中继无限退避，局域网最多 3 次 |
+| Android 后台常驻 | ada_mobile | 部分 | `ada_mobile/internal/resident/` | 前台服务保活；iOS 不能永久保活 |
+| 移动会话管理/端到端加密 | ada_mobile | 未完成 | `ada_mobile/README.md` | 重命名/删除/置顶与 E2E 均未做 |
+| 宠物伙伴 | ada_chat | 部分 | `ada_chat/internal/app/pet.go`、`docs/pet-buddy.md` | 悬浮窗推送；只发文本不展示工具过程 |
+| 托盘/单实例/日志/向导 | ada_chat | 可用 | `ada_chat/cmd/ada_chat/tray.go` | 关窗隐藏继续后台任务 |
+| 设置与外观皮肤 | ada_chat | 部分 | `ada_chat/internal/ui/settings_pane.go`、`providers.go` | 23 套皮肤；API Key 明文存 config.json（0600） |
+
+## 6. 安全与策略
+
+| 功能 | 模块 | 状态 | 证据 | 说明 |
+| --- | --- | --- | --- | --- |
+| 沙箱策略判定 | ada_go | 部分 | `ada_go/plugins/seam/sandbox/` | 三档只判定，Enforced=false 如实上报 |
+| OS 级沙箱强制 | ada_go | 未完成 | `ada_go/docs/adr/0001-deferred-m5-scope.md` | landlock/seatbelt/Job 未做，复议 2027-01-15 |
+| 审批 fail-closed | ada_go | 可用 | `ada_go/plugins/policy/approval-gate/` | 无审批人/超时即拒绝 |
+| fs/shell/workspace 策略链 | ada_go | 可用 | `ada_go/plugins/policy/fs-sandbox/` 等 | 可升级拒绝走审批 |
+| caps 静态授权 | ada_go | 部分 | `ada_go/platform/caps/` | config/ui 能力无调用点 |
+| secrets 白名单 | ada_go | 可用 | `ada_go/plugins/provider/secrets-env/` | 空白名单即拒绝 |
+| 脱敏/观察/审计 | ada_go | 部分 | `ada_go/plugins/policy/audit-log/` | 审计无 fsync，分块边界可能漏脱敏 |
+| 网络门禁 | ada_go | 已放弃 | `ada_go/docs/adr/0011-node-network-direct.md`、`0012` | 主动放弃，靠 preset 不启用网络工具把关 |
+| 工具暴露与结果上限 | ada_go | 可用 | `ada_go/plugins/tool/tool-helper/`、`policy/tool-result-cap/` | 索引+按名调用，结果 32KiB 截断 |
+
+## 7. 运维与发布
+
+| 功能 | 模块 | 状态 | 证据 | 说明 |
+| --- | --- | --- | --- | --- |
+| CLI 装配/诊断命令 | ada_go | 可用 | `ada_go/platform/host/cli/cli.go` | plan/up/inspect/agent/caps/check；无 REPL |
+| 插件 install 命令族 | ada_go | 可用 | `ada_go/platform/install/cli/` | verify/install/upgrade/rollback/repo |
+| 只读 HTTP API/仓库服务 | ada_go | 可用 | `ada_go/platform/host/server/`、`registry/` | Token/限流/TLS 可选 |
+| 发布打包 package.ps1 | ada_go | 部分 | `ada_go/scripts/package.ps1` | 仅 PowerShell；未签名/无安装器/无 Release |
+| 桌面整包 -IncludeChat | ada_go | 部分 | `ada_go/scripts/package.ps1` | 含 ada_chat/ada_pty/computer_use |
+| 移动 Android 打包 | ada_mobile | 部分 | `ada_mobile/build.bat` | APK/AAB 调试签名 |
+| 机器人保活 | ada_chat | 部分 | `ada_chat/internal/bot/keeper.go` | 崩溃重启 P0；挂死探活未做 |
+| 单一服务单进程 | ada_chat | 未完成 | `ada_chat/docs/single-service.md` | 统一记忆已落地，单进程仍是设计稿 |
+
+## 8. 已放弃（明确不做/已移除）
+
+| 功能 | 模块 | 状态 | 证据 | 说明 |
+| --- | --- | --- | --- | --- |
+| task-helper/workflow-helper | ada_go | 已放弃 | `CHANGELOG.md` | 任务改由宿主任务板承担 |
+| 旧 JSON-RPC 通讯栈 | ada_go | 已放弃 | `ada_go/docs/adr/0018-remove-rpc-stack.md` | 无协议开关 |
+| 桌面宿主骨架 host/desktop | ada_go | 已放弃 | `ada_go/docs/host-desktop.md` | 无真实窗口，桌面方向在 ada_chat |
+| React/通用 JSX/CSS 引擎 | ada_t | 已放弃 | `ada_t/docs/tsx.md` §5 | 路线 A 有意不提供 |
+| 旧 .aui 格式 | ada_t | 已放弃 | `ada_t/docs/tsx.md` | 编译器已移除 |
+| Blob/WebSocket/worker_threads | ada_jsrt | 已放弃 | `ada_jsrt/docs/node-runtime-compat.md` | C0 不提供 |
+
+## 已知边界汇总
+
+1. 沙箱只有策略判定、无 OS 级强制；网络不在门禁内，启用网络工具即允许外连。
+2. 长期记忆、项目组、机器人、消息总线、定时执行、computer/pty 执行在宿主/独立进程，ada_go 单独部署时明确拒绝或不触发。
+3. 子代理不可嵌套、无后台/resume/fork；LLM 只有 OpenAI 兼容与回放。
+4. ada_jsrt/ada_plugin 靠本地 replace 未独立发布；mygo 版本 ada_chat 与 ada_mobile 分裂。
+5. 无签名/公证/安装器/GitHub Release；部分文档（milestone-status 等）滞后于代码。

@@ -7,6 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [../README.md](../README.md) | 模块地图、架构与数据流、完成度、风险 |
+| [feature-inventory.md](feature-inventory.md) | 功能清单：109 项功能按状态盘点（可用/部分/未完成/已放弃）与证据位置 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 每个版本的变更、根因与验证（最新状态以此为准） |
 | [../ada_go/AGENTS.md](../ada_go/AGENTS.md) | ada_go 六条红线与工作手册，冲突时以它为准 |
 | [../VERSIONING.md](../VERSIONING.md) | 版本规则 |
