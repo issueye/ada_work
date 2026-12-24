@@ -21,6 +21,13 @@ type Options struct {
 	// TsconfigRaw 透传部分 tsconfig 选项(如 experimentalDecorators),
 	// 因为包外的插件作者常用装饰器,而 esbuild 默认不开。
 	TsconfigRaw string
+	// Format 为零值时输出 ESM;ada_t 的 HMR 降级需要 CommonJS
+	// (imports 变 require),显式传 api.FormatCommonJS。
+	Format api.Format
+	// PlainWarnings 让警告只留文本、不带文件位置。默认带位置;
+	// ada_t 的历史警告格式是「模块名: 文本」,由调用方自己拼位置,
+	// 故它显式开启此项保持输出不变。
+	PlainWarnings bool
 }
 
 // Result 是一次转换的产物。
@@ -68,11 +75,15 @@ func Transform(name string, src []byte, opts Options) (Result, error) {
 	if opts.SourceMap {
 		sourcemap = api.SourceMapExternal
 	}
+	format := opts.Format
+	if format == api.FormatDefault {
+		format = api.FormatESModule
+	}
 	res := api.Transform(string(src), api.TransformOptions{
 		Loader:        opts.Loader,
 		Sourcefile:    name,
 		Target:        api.ES2022,
-		Format:        api.FormatESModule,
+		Format:        format,
 		Sourcemap:     sourcemap,
 		LegalComments: api.LegalCommentsNone,
 		TsconfigRaw:   opts.TsconfigRaw,
@@ -82,7 +93,11 @@ func Transform(name string, src []byte, opts Options) (Result, error) {
 	}
 	out := Result{Code: res.Code, Map: res.Map}
 	for _, w := range res.Warnings {
-		out.Warnings = append(out.Warnings, messageText(w))
+		if opts.PlainWarnings {
+			out.Warnings = append(out.Warnings, w.Text)
+		} else {
+			out.Warnings = append(out.Warnings, messageText(w))
+		}
 	}
 	return out, nil
 }

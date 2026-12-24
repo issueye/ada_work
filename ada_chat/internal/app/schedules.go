@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/issueye/ada_go_v2/platform/sched/cron"
 )
 
 // scheduleVersion 是 .ada/schedules.json 的版本;字段语义变化时升版本。
@@ -156,7 +158,7 @@ func (a *App) AddSchedule(botID int, title, cronExpr, prompt string) (*ScheduleT
 		return nil, fmt.Errorf("机器人不存在")
 	}
 	cronExpr = strings.TrimSpace(cronExpr)
-	if _, err := ParseCron(cronExpr); err != nil {
+	if _, err := cron.Parse(cronExpr); err != nil {
 		return nil, err
 	}
 	prompt = strings.TrimSpace(prompt)
@@ -366,7 +368,7 @@ func (a *App) runDueSchedules(now time.Time) {
 			if t == nil || !t.Enabled {
 				continue
 			}
-			parsed, perr := ParseCron(t.Cron)
+			parsed, perr := cron.Parse(t.Cron)
 			if perr != nil {
 				if t.LastStatus != "error" {
 					t.LastStatus, t.LastError = "error", "cron 非法: "+perr.Error()

@@ -13,6 +13,8 @@ import { open as openShell } from "ada:shell"
 import { expand as expandEnv } from "ada:env"
 
 const PLUGIN_NAME = "mcp-client"
+// 握手契约的单一出处是 ada_go/platform/mcpproto(Go 探针直接引用);
+// TS 无法共享代码,这里的字面量由 mcpproto 的一致性测试锁定,改契约先改那边。
 const PROTOCOL_VERSION = "2025-06-18"
 const DEFAULT_STARTUP_TIMEOUT_MS = 20000
 const DEFAULT_CALL_TIMEOUT_MS = 60000

@@ -1,4 +1,9 @@
-package app
+// Package cron 是 5 段 cron 表达式的纯计算叶包:只依赖标准库。
+//
+// ada_go 的 platform/sched 与桌面宿主 ada_chat 共用这一份实现,避免
+// 两份副本语义漂移。错误只带纯文本消息(宿主直接展示);sched 在外层
+// 把它包装成带 EINVALID 错误码的内核错误,两边的差异只在这一层。
+package cron
 
 import (
 	"fmt"
@@ -7,13 +12,10 @@ import (
 	"time"
 )
 
-// Cron 是解析后的 5 段 cron(分 时 日 月 周)。语义与 ada_go 的 platform/sched 一致:
-// 只支持 *、*/step、a、a-b、a-b/step、逗号列表与月份/星期的英文缩写;
-// 日与周都受限时「任一满足」。
-// ada_chat 不能依赖 ada_go 模块,这里是平台的独立副本;改语义时同步
-// platform/sched/cron.go 与两边同源的 cron_contract_test.go。
+// Cron 是解析后的 5 段 cron 表达式(分 时 日 月 周)。
 //
-// 桌面宿主用它算「下一次该跑了吗」;时区取传入 time.Location(任务按本机时区执行)。
+// 只支持「纯计算」的语法:不支持秒、不支持 @every/@reboot(那些用 Every/After 表达),
+// 也不支持时区后缀——时区由传入的 time.Location 决定。
 type Cron struct {
 	minutes map[int]bool
 	hours   map[int]bool
@@ -24,17 +26,20 @@ type Cron struct {
 	dowStar bool
 }
 
-var cronMonthNames = map[string]int{
+var monthNames = map[string]int{
 	"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
 	"jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
 }
 
-var cronDowNames = map[string]int{
+var dowNames = map[string]int{
 	"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6,
 }
 
-// ParseCron 解析 5 段表达式;非法输入返回错误,不做「尽量理解」。
-func ParseCron(spec string) (*Cron, error) {
+// Parse 解析 5 段表达式。
+//
+// 支持:*、*/step、a、a-b、a-b/step、列表(逗号)、月份/星期的英文缩写。
+// 超出范围的值、负数与空段一律报错,不做「尽量理解」。
+func Parse(spec string) (*Cron, error) {
 	fields := strings.Fields(spec)
 	if len(fields) != 5 {
 		return nil, fmt.Errorf("cron 需要 5 段(分 时 日 月 周),得到 %d 段: %q", len(fields), spec)
@@ -51,14 +56,15 @@ func ParseCron(spec string) (*Cron, error) {
 	if err != nil {
 		return nil, err
 	}
-	months, _, err := parseCronField(fields[3], 1, 12, cronMonthNames)
+	months, _, err := parseCronField(fields[3], 1, 12, monthNames)
 	if err != nil {
 		return nil, err
 	}
-	dows, dowStar, err := parseCronField(fields[4], 0, 7, cronDowNames)
+	dows, dowStar, err := parseCronField(fields[4], 0, 7, dowNames)
 	if err != nil {
 		return nil, err
 	}
+	// 7 与 0 都是周日。
 	if dows[7] {
 		dows[0] = true
 		delete(dows, 7)
@@ -87,6 +93,7 @@ func parseCronField(field string, min, max int, names map[string]int) (map[int]b
 			}
 			step = n
 		}
+
 		switch {
 		case base == "*":
 			star = true
@@ -94,12 +101,7 @@ func parseCronField(field string, min, max int, names map[string]int) (map[int]b
 				set[v] = true
 			}
 		case strings.Contains(base, "-"):
-			parts := strings.SplitN(base, "-", 2)
-			lo, err := parseCronValue(parts[0], names)
-			if err != nil {
-				return nil, false, err
-			}
-			hi, err := parseCronValue(parts[1], names)
+			lo, hi, err := parseCronRange(base, names)
 			if err != nil {
 				return nil, false, err
 			}
@@ -118,6 +120,7 @@ func parseCronField(field string, min, max int, names map[string]int) (map[int]b
 				return nil, false, fmt.Errorf("cron 取值越界: %q(%d,允许 %d..%d)", base, v, min, max)
 			}
 			if step > 1 {
+				// `5/10` 的语义:从 5 开始、到上界、步长 10。
 				for x := v; x <= max; x += step {
 					set[x] = true
 				}
@@ -127,6 +130,19 @@ func parseCronField(field string, min, max int, names map[string]int) (map[int]b
 		}
 	}
 	return set, star, nil
+}
+
+func parseCronRange(base string, names map[string]int) (int, int, error) {
+	parts := strings.SplitN(base, "-", 2)
+	lo, err := parseCronValue(parts[0], names)
+	if err != nil {
+		return 0, 0, err
+	}
+	hi, err := parseCronValue(parts[1], names)
+	if err != nil {
+		return 0, 0, err
+	}
+	return lo, hi, nil
 }
 
 func parseCronValue(s string, names map[string]int) (int, error) {
@@ -142,7 +158,7 @@ func parseCronValue(s string, names map[string]int) (int, error) {
 	return v, nil
 }
 
-// Next 返回 after 之后(不含 after 所在那一分钟)的第一个触发时间;
+// Next 返回 after 之后(不含 after 所在的那一分钟)的第一个触发时间。
 // 5 年内无解返回 false(例如 2 月 30 日这种永远不存在的日期)。
 func (c *Cron) Next(after time.Time) (time.Time, bool) {
 	loc := after.Location()
@@ -161,7 +177,7 @@ func (c *Cron) Next(after time.Time) (time.Time, bool) {
 			continue
 		}
 		h0, m0 := 0, 0
-		if sameCronDay(cur, floor) {
+		if sameDay(cur, floor) {
 			h0, m0 = floor.Hour(), floor.Minute()
 		}
 		for h := h0; h < 24; h++ {
@@ -199,19 +215,26 @@ func (c *Cron) dayMatches(dom, dow int) bool {
 	case c.dowStar:
 		return domOK
 	default:
+		// 两段都受限时,标准 cron 语义是「任一满足」。
 		return domOK || dowOK
 	}
 }
 
-func sameCronDay(a, b time.Time) bool {
+func sameDay(a, b time.Time) bool {
 	y1, m1, d1 := a.Date()
 	y2, m2, d2 := b.Date()
 	return y1 == y2 && m1 == m2 && d1 == d2
 }
 
-// NextCron 是宿主用的便捷入口:解析 cron 并返回下一次触发;cron 非法或无解时返回零值。
-func NextCron(spec string, after time.Time) (time.Time, bool, error) {
-	c, err := ParseCron(spec)
+// String 便于日志输出。
+func (c *Cron) String() string {
+	return fmt.Sprintf("cron(min=%v hour=%v dom=%v mon=%v dow=%v)", c.minutes, c.hours, c.doms, c.months, c.dows)
+}
+
+// NextAfter 是便捷入口:解析 cron 并返回下一次触发;cron 非法返回错误,
+// 5 年内无解返回 ok=false。
+func NextAfter(spec string, after time.Time) (time.Time, bool, error) {
+	c, err := Parse(spec)
 	if err != nil {
 		return time.Time{}, false, err
 	}

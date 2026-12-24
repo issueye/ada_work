@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"ada_chat/internal/app"
+
+	"github.com/issueye/ada_go_v2/platform/sched/cron"
 )
 
 // ScheduleInfo 是一次任务清单快照;Error 用于把「没有会话」这类情况显示在面板上,
@@ -90,10 +92,10 @@ func scheduleTaskInfos(tasks []app.ScheduleTask) []ScheduleTaskInfo {
 		if t.Title == "" {
 			info.Title = app.Clip(t.Prompt, 40)
 		}
-		if _, err := app.ParseCron(t.Cron); err != nil {
+		if _, err := cron.Parse(t.Cron); err != nil {
 			info.CronBad = true
 		} else if t.Enabled {
-			if next, ok, err := app.NextCron(t.Cron, now); err == nil && ok {
+			if next, ok, err := cron.NextAfter(t.Cron, now); err == nil && ok {
 				info.NextAt = next.Format("01-02 15:04")
 			}
 		}

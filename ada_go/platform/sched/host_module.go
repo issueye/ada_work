@@ -2,7 +2,7 @@ package sched
 
 // host_module.go 是 ada:sched 的贡献者:宿主模块反转注册的样板之一。
 //
-// cron 计算与桌面宿主共用本包的 ParseCron/Next 同一份实现,脚本不
+// cron 计算与桌面宿主共用叶包 platform/sched/cron 的同一份实现,脚本不
 // 自己实现 cron:5 段语义、时区与 5 年上限必须与宿主一致,否则
 // 「工具算出的下次触发」和「桌面实际触发」会出现漂移。模块实现
 // 住在 cron 实现所在的包里,bridge 不再为它加 shim 与 Host 字段。

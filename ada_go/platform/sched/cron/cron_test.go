@@ -1,15 +1,15 @@
-package sched_test
+package cron_test
 
 import (
 	"testing"
 	"time"
 
-	"github.com/issueye/ada_go_v2/platform/sched"
+	"github.com/issueye/ada_go_v2/platform/sched/cron"
 )
 
-func mustParse(t *testing.T, spec string) *sched.Cron {
+func mustParse(t *testing.T, spec string) *cron.Cron {
 	t.Helper()
-	c, err := sched.ParseCron(spec)
+	c, err := cron.Parse(spec)
 	if err != nil {
 		t.Fatalf("解析 %q 失败: %v", spec, err)
 	}
@@ -82,7 +82,7 @@ func TestCronRejectsBadSpecs(t *testing.T) {
 		"*/0 * * * *", "5-1 * * * *", "a * * * *", "* * * * *,,*",
 	}
 	for _, spec := range cases {
-		if _, err := sched.ParseCron(spec); err == nil {
+		if _, err := cron.Parse(spec); err == nil {
 			t.Fatalf("非法表达式应被拒绝: %q", spec)
 		}
 	}

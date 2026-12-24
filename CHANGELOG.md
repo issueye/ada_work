@@ -13,6 +13,11 @@
 - **policy 骨架**：fs/shell 的 observe/redact 四件共用 `plugins/policy/internal/policykit`（装饰器插件构造、配置解码、观察记录、脱敏编译），各策略只留 Record 形状与改写逻辑。
 - **hostmod 注册辅助**：13 个贡献者改用 `platform/hostmod` 的 `Stateless`/`Stateful`/`RequireService`/`Service`，命名空间、shim、可用性与权限语义不变。
 - **新增核心模块 `ada:tool`**：TS 工具插件共用的纯函数助手（`errText`/`ok`/`fail`/`denied`/`clip`/`clipRunes`），与 `ada:store` 同类，任何 host 白名单下保留、不进 host/caps 词表；15 个内置 TS 插件已迁移，语义不同的变体（mcp-client 的 errText、http-helper 的 clip、数值 clip/clampInt）留在原插件。SDK 声明（`sdk/ts/modules.d.ts`）与插件作者文档已同步。
+### 重构：TS/Go 双实现合并（cron / MCP 握手契约 / esbuild 封装）
+
+- **cron**：ada_go `platform/sched` 与 ada_chat 各一份的 5 段 cron 解析/下一次触发下沉为标准库叶包 `platform/sched/cron`，两处共用；语义本就一致（时区取传入 Location、日/周任一满足、5 年上限），唯一差异是错误包装——sched 侧保留 EINVALID 错误码，宿主侧保留纯文本消息。删除宿主副本及其同源契约测试，向量收敛到叶包一处。
+- **MCP 握手**：TS mcp-client 与 Go 桌面探针跨语言无法共享代码，协议版本/方法名/能力字段/分页上限收敛到单一出处 `platform/mcpproto`：Go 探针直接引用常量，TS 字面量由 mcpproto 一致性测试锁定，改契约先改契约包。
+- **esbuild 封装**：ada_t 的 `internal/scriptc` 与 `ada_jsrt/compile` 合并，删除 scriptc，ada_t 改依赖 ada_jsrt；差异参数化为 `Options.Format`（HMR 的 CommonJS）与 `Options.PlainWarnings`（ada_t 历史警告格式），零值行为不变。
 
 ### 移除：computer 双通道三件套（seam-computer / computer-win32 / computer-guard）
 

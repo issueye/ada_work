@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/evanw/esbuild/pkg/api"
 	"github.com/issueye/ada_jsrt/compile"
 )
 
@@ -112,5 +113,50 @@ func TestArtifactJSONRoundTrip(t *testing.T) {
 	}
 	if _, err := compile.ParseArtifact([]byte(`{"entry":"a.ts","files":{},"digest":"x"}`)); err == nil {
 		t.Fatalf("files 为空时应报错")
+	}
+}
+
+// 5. Format 显式传 CommonJS 时 imports 变 require(ada_t HMR 降级路径);
+// 零值保持 ESM,不因新增字段改变既有产物。
+func TestTransformCommonJSFormat(t *testing.T) {
+	src := "import { x } from './a.js'\nexport const y = x + 1"
+	res, err := compile.Transform("m.js", []byte(src), compile.Options{Loader: api.LoaderJS, Format: api.FormatCommonJS})
+	if err != nil {
+		t.Fatalf("CJS 转换失败: %v", err)
+	}
+	code := string(res.Code)
+	if !strings.Contains(code, "require(") || strings.Contains(code, "import ") {
+		t.Fatalf("CJS 产物应含 require 且无 import:\n%s", code)
+	}
+	esm, err := compile.Transform("m.js", []byte(src), compile.Options{})
+	if err != nil {
+		t.Fatalf("ESM 转换失败: %v", err)
+	}
+	if !strings.Contains(string(esm.Code), "import") {
+		t.Fatalf("零值 Format 应保持 ESM:\n%s", esm.Code)
+	}
+}
+
+// 6. 警告格式:默认带文件位置,PlainWarnings 只留文本(ada_t 历史格式)。
+func TestTransformWarningFormats(t *testing.T) {
+	src := "export const o = { a: 1, a: 2 }"
+	plain, err := compile.Transform("w.js", []byte(src), compile.Options{PlainWarnings: true})
+	if err != nil {
+		t.Fatalf("转换失败: %v", err)
+	}
+	if len(plain.Warnings) == 0 {
+		t.Skip("此输入未产生 esbuild 警告")
+	}
+	for _, w := range plain.Warnings {
+		if strings.Contains(w, "w.js:") {
+			t.Fatalf("PlainWarnings 不应带位置: %q", w)
+		}
+	}
+	located, err := compile.Transform("w.js", []byte(src), compile.Options{})
+	if err != nil {
+		t.Fatalf("转换失败: %v", err)
+	}
+	if len(located.Warnings) != len(plain.Warnings) || !strings.Contains(located.Warnings[0], "w.js:") {
+		t.Fatalf("默认警告应带位置: %v", located.Warnings)
 	}
 }

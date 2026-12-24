@@ -29,7 +29,7 @@
 │  tsxc/       顶层提取 template/style/i18n；受限 JSX → 模板 token   │
 │  templatec/  token → RenderPlan(白名单/指令/分支循环归一/稳定 id) │
 │  expr/       受限表达式 → JSON AST(§4.2;禁赋值/new/this/全局)      │
-│  scriptc/    esbuild:剥离外观后的 TSX setup → ES2022 ESM(逐文件)  │
+│  ada_jsrt/compile  esbuild:剥离外观后的 TSX setup → ESM(共享)   │
 │  stylec/     export const style 字符串 → class → 控件属性令牌     │
 │  compile/    整合:相对导入解析、产物 manifest(sha256)与 Verify    │
 └──────────────┬─────────────────────────────────────────────────────┘
@@ -422,7 +422,7 @@ dist/ui/
 | TSX 前端 | `internal/tsxc/`、`internal/compile/tsx_test.go` | 顶层提取/脚本等长剥离、受限 JSX 文本/属性/指令降级、白名单与安全拒绝、原文件坐标诊断、纯外观组件、标准 TSX 语法校验 |
 | 模板 | `internal/templatec/templatec_test.go` | 经真实 TSX 前端喂 token：if 链归一、for 包裹、裸文本包 Text、词间空白、a-model(控件白名单/事件冲突)、安全拒绝、根约束、告警、id 稳定 |
 | 样式 | `internal/stylec/stylec_test.go` | 令牌、@规则/全局选择器/url()/白名单外属性/重复规则拒绝 |
-| 降级 | `internal/scriptc/scriptc_test.go` | TS 擦除 + enum 内联、语法错误、loader 选择 |
+| 降级 | `../ada_jsrt/compile/compile_test.go` | TS 擦除 + enum 内联、语法错误、CJS 格式、警告格式 |
 | 编译 | `internal/compile/compile_test.go`、`regression_test.go` | 相对导入解析、裸包名/越界拒绝、多组件入口、Build→Verify→篡改检测、构建确定性、manifest 摘要/路径安全、模板/脚本/样式诊断源文件坐标 |
 | 运行时 | `internal/rt/rt_test.go`、`regression_test.go`、`roadmap_test.go`、`tsx_test.go` | 端到端:首帧、点击→computed、a-if、a-model、a-for 增长、watch、$t、嵌套组件 props/emit、EUIIMPORT;TSX 外观 HMR 保留状态、脚本 HMR 重跑 setup;多窗口事件、handler 跨帧稳定、动态 props、附加包后 HMR、子组件 setup 错误卡片、服务 panic、watch stop;props 删除同步、零参调用、单次渲染、渲染错误保子实例、HMR 依赖传播、Close 不挂起 |
 | 原生重放 | `backend/mygoui/replay_test.go`、`fixes_test.go` | mygo Tester 无窗口驱动:按钮点击、TextInput 双向同步、Checkbox/Segmented 事件与去重;Split 绑定、容器点击冒泡、非法颜色回退、grow 布局、Text 行内对齐、23 标签重放冒烟(Image/Popover 另有专测,Markdown 未入冒烟) |
@@ -445,7 +445,6 @@ widget/widget.go             widget 树契约(JS→Go 边界)
 internal/tsxc/               受限 TSX 顶层提取 + JSX 静态降级为模板 token
 internal/expr/               受限表达式 → AST
 internal/templatec/          token → RenderPlan（白名单/指令/归一化/稳定编号）
-internal/scriptc/            esbuild TS/TSX setup → ESM
 internal/stylec/             export const style → class → 控件属性令牌
 internal/colorval/           颜色字面量校验(编译期诊断与重放兜底共用)
 internal/compile/            编译整合 + 相对导入解析 + manifest/Verify + 目录指纹

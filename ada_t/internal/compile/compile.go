@@ -5,7 +5,7 @@
 //	.tsx 组件文件集(受限 TSX 外观模板 + TS setup)
 //	  → 1. tsxc:顶层提取 template/style/i18n，JSX 静态降级为模板 token
 //	  → 2. templatec:token → RenderPlan(JSON AST，共享指令/标签/表达式校验)
-//	  → 3. scriptc:esbuild 把剩余 TSX setup 降级为 ESM JS
+//	  → 3. ada_jsrt/compile:esbuild 把剩余 TSX setup 降级为 ESM JS
 //	  → 4. stylec:样式字符串 → class→控件属性令牌
 //	  → 5. i18n 解析
 //	  → 6. 相对导入解析(./util.ts、./Child.tsx 的 script)
@@ -27,8 +27,8 @@ import (
 	"time"
 
 	"github.com/evanw/esbuild/pkg/api"
+	jscompile "github.com/issueye/ada_jsrt/compile"
 	ap "github.com/issueye/ada_plugin"
-	"github.com/issueye/ada_t/internal/scriptc"
 	"github.com/issueye/ada_t/internal/stylec"
 	"github.com/issueye/ada_t/internal/templatec"
 	"github.com/issueye/ada_t/internal/tsxc"
@@ -166,7 +166,7 @@ func CompileFiles(entryFile string, files map[string]string, opts Options) (*Pac
 		if strings.HasSuffix(file, ".tsx") || !scriptFile(file) {
 			continue
 		}
-		res, err := scriptc.Transform(file, []byte(text))
+		res, err := jscompile.Transform(file, []byte(text), jscompile.Options{})
 		if err != nil {
 			return nil, err
 		}
@@ -194,7 +194,7 @@ func qualifyWarns(file string, warns []templatec.Diagnostic) []string {
 // scriptDiagnostic 把 esbuild 的逐条诊断从「<script> 块体坐标」换算到源文件坐标,
 // 避免 CLI 报虚拟模块名与块内行号。
 func scriptDiagnostic(file string, bodyLine int, err error) error {
-	var se *scriptc.Error
+	var se *jscompile.Error
 	if !errors.As(err, &se) {
 		return fmt.Errorf("compile: %s: %w", file, err)
 	}
@@ -256,7 +256,7 @@ func compileTSXComponent(file, src string, p *Package) (*Component, []templatec.
 	// 外观元数据已从脚本里剔除；剩下的普通 TS 由 esbuild 降级。
 	// 原始行列通过等长空白替换保留，诊断不用再做块偏移。
 	if ex.HasCode() {
-		res, err := scriptc.TransformWith(modName, ex.Script, api.LoaderTSX)
+		res, err := jscompile.Transform(modName, ex.Script, jscompile.Options{Loader: api.LoaderTSX, PlainWarnings: true})
 		if err != nil {
 			return nil, nil, scriptDiagnostic(file, 1, err)
 		}

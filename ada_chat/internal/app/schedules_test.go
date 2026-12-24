@@ -9,65 +9,6 @@ import (
 	"time"
 )
 
-// TestParseCronNext 守住 cron 的核心语义:严格晚于 after、日/周任一满足、非法输入拒绝。
-// 用例与 ada_go 的 sched.TestCronNext 同口径:两边的「下一次」必须一致。
-func TestParseCronNext(t *testing.T) {
-	loc := time.FixedZone("CST", 8*3600)
-	base := time.Date(2026, 11, 28, 8, 30, 0, 0, loc)
-
-	cases := []struct {
-		spec  string
-		after time.Time
-		want  time.Time
-	}{
-		{"0 9 * * *", base, time.Date(2026, 11, 28, 9, 0, 0, 0, loc)},
-		{"0 9 * * *", time.Date(2026, 11, 28, 9, 0, 0, 0, loc), time.Date(2026, 11, 29, 9, 0, 0, 0, loc)},
-		{"*/15 * * * *", base, time.Date(2026, 11, 28, 8, 45, 0, 0, loc)},
-		{"* * * * *", base, base.Add(time.Minute)},
-		{"30 2 * * sun", time.Date(2026, 11, 28, 12, 0, 0, 0, loc), time.Date(2026, 11, 29, 2, 30, 0, 0, loc)},
-	}
-	for _, c := range cases {
-		parsed, err := ParseCron(c.spec)
-		if err != nil {
-			t.Fatalf("%q 应能解析: %v", c.spec, err)
-		}
-		next, ok := parsed.Next(c.after)
-		if !ok || !next.Equal(c.want) {
-			t.Fatalf("%q 在 %s 之后应为 %s,实际 %s ok=%v", c.spec, c.after, c.want, next, ok)
-		}
-	}
-
-	// 日与周都受限时「任一满足」:每月 1 号或每周一都算。
-	parsed, err := ParseCron("0 0 1 * mon")
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, _ := parsed.Next(time.Date(2026, 11, 2, 0, 0, 0, 0, loc))
-	if !next.Equal(time.Date(2026, 11, 9, 0, 0, 0, 0, loc)) {
-		t.Fatalf("dom 与 dow 都受限应按任一满足: %s", next)
-	}
-
-	// 永不存在的日期:5 年内无解。
-	if _, ok := mustCron(t, "0 0 30 2 *").Next(base); ok {
-		t.Fatal("2 月 30 日不应有下一次触发")
-	}
-
-	for _, bad := range []string{"", "0 9 * *", "61 9 * * *", "0 24 * * *", "0 0 32 * *", "@daily", "a b c d e", "0 0 * * 9"} {
-		if _, err := ParseCron(bad); err == nil {
-			t.Fatalf("非法 cron 应被拒绝: %q", bad)
-		}
-	}
-}
-
-func mustCron(t *testing.T, spec string) *Cron {
-	t.Helper()
-	c, err := ParseCron(spec)
-	if err != nil {
-		t.Fatalf("%q 解析失败: %v", spec, err)
-	}
-	return c
-}
-
 // TestSchedulesCRUD 守住共享清单的读写:创建/列表/启停/删除,以及非法 cron 与空内容拒绝。
 func TestSchedulesCRUD(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))

@@ -26,8 +26,9 @@ import (
 	"github.com/MoeForge/moejs/engine"
 	"github.com/MoeForge/moejs/eventloop"
 
+	"github.com/evanw/esbuild/pkg/api"
+	jscompile "github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_t/internal/compile"
-	"github.com/issueye/ada_t/internal/scriptc"
 	"github.com/issueye/ada_t/widget"
 )
 
@@ -972,7 +973,7 @@ func (r *Runtime) hotReload(newPkg *compile.Package, additional bool) error {
 		}
 	}
 	for _, name := range defineNames {
-		res, err := scriptc.TransformCJS(name, newPkg.Modules[name])
+		res, err := jscompile.Transform(name, newPkg.Modules[name], jscompile.Options{Loader: api.LoaderJS, Format: api.FormatCommonJS})
 		if err != nil {
 			return fmt.Errorf("rt: HMR 降级 %s 失败: %w", name, err)
 		}

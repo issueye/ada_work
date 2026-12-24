@@ -3,6 +3,8 @@ package plugins
 // MCP 管理页的「测试连接」:host 侧临时连一次 server,完成 initialize 与
 // tools/list 后立刻断开,不注册工具、不改配置文件。它只用于桌面诊断;
 // agent 侧真正的工具注册仍由 provider/mcp-client 在进程启动时完成。
+// 握手契约(协议版本/方法名/能力字段)与 TS 客户端共用单一出处
+// ada_go/platform/mcpproto,不要在这里硬编码字面量。
 
 import (
 	"bufio"
@@ -18,6 +20,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/issueye/ada_go_v2/platform/mcpproto"
 )
 
 const mcpProbeTimeout = 10 * time.Second
@@ -87,24 +91,20 @@ func probeMCP(ctx context.Context, s MCPServerInfo) (MCPProbeResult, error) {
 			Version string `json:"version"`
 		} `json:"serverInfo"`
 	}
-	if err := tr.call(ctx, "initialize", map[string]any{
-		"protocolVersion": "2025-06-18",
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "ada-chat-mcp-probe", "version": "0.1.0"},
-	}, &initRes); err != nil {
+	if err := tr.call(ctx, mcpproto.MethodInitialize, mcpproto.InitializeParams("ada-chat-mcp-probe"), &initRes); err != nil {
 		return MCPProbeResult{}, err
 	}
 	if initRes.ProtocolVersion == "" {
 		return MCPProbeResult{}, fmt.Errorf("initialize 没有返回 protocolVersion")
 	}
 	tr.setProtocol(initRes.ProtocolVersion)
-	if err := tr.notify(ctx, "notifications/initialized", map[string]any{}); err != nil {
+	if err := tr.notify(ctx, mcpproto.MethodInitialized, map[string]any{}); err != nil {
 		return MCPProbeResult{}, err
 	}
 
 	tools := 0
 	cursor := ""
-	for page := 0; page < 50; page++ {
+	for page := 0; page < mcpproto.MaxToolsListPages; page++ {
 		params := map[string]any{}
 		if cursor != "" {
 			params["cursor"] = cursor
@@ -113,7 +113,7 @@ func probeMCP(ctx context.Context, s MCPServerInfo) (MCPProbeResult, error) {
 			Tools      []json.RawMessage `json:"tools"`
 			NextCursor string            `json:"nextCursor"`
 		}
-		if err := tr.call(ctx, "tools/list", params, &listRes); err != nil {
+		if err := tr.call(ctx, mcpproto.MethodToolsList, params, &listRes); err != nil {
 			return MCPProbeResult{}, err
 		}
 		tools += len(listRes.Tools)
@@ -145,7 +145,7 @@ func newProbeHTTP(url string, headers map[string]string) *probeHTTP {
 		h[k] = expandProbe(v)
 	}
 	return &probeHTTP{
-		url: url, headers: h, proto: "2025-06-18",
+		url: url, headers: h, proto: mcpproto.ProtocolVersion,
 		client: &http.Client{Timeout: mcpProbeTimeout},
 	}
 }
@@ -164,7 +164,7 @@ func (p *probeHTTP) call(ctx context.Context, method string, params any, out any
 		return err
 	}
 	defer resp.Body.Close()
-	if sid := resp.Header.Get("Mcp-Session-Id"); sid != "" {
+	if sid := resp.Header.Get(mcpproto.HeaderSessionID); sid != "" {
 		p.session = sid
 	}
 	if resp.StatusCode == http.StatusAccepted {
@@ -222,12 +222,12 @@ func (p *probeHTTP) post(ctx context.Context, raw []byte) (*http.Response, error
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("MCP-Protocol-Version", p.proto)
+	req.Header.Set(mcpproto.HeaderProtocolVersion, p.proto)
 	for k, v := range p.headers {
 		req.Header.Set(k, v)
 	}
 	if p.session != "" {
-		req.Header.Set("Mcp-Session-Id", p.session)
+		req.Header.Set(mcpproto.HeaderSessionID, p.session)
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
