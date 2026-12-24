@@ -467,6 +467,17 @@ try {
         '- 常规 UI/TS 插件按已注入技能 plugin/plugin-authoring 的最小流程直接写清单与源码；选最接近的现成槽位或接口，编译校验通过即可交付。adat render 的 headless 环境不提供 host.* 服务，服务未注册属预期，不要据此逆查宿主源码。'
         '- 插件或配置需要重启进程才生效时，如实告知用户并交付；不要杀掉承载当前会话的宿主。除非任务明确要求修改宿主或打包，否则不要改宿主源码，也不要为找热重载反复读实现。'
     ) -join "`n"
+    # 报告格式:结论先行+结构化小节+表格克制。桌面与移动端共用同一份输出,
+    # 移动端窄屏对宽表格/长段落最敏感,故列数与单元格长度按窄屏克制,
+    # 桌面端同样受益(可扫读),不做双端分叉文案。
+    $reportRules = @(
+        '报告格式（长输出/验证报告）:'
+        '- 结论先行：第一段先给结论或结果总览，再展开细节；不要把结论埋在长过程之后。'
+        '- 用 ## 小节分层（如结论/做了什么/验证/风险与待办），小节内优先短列表；标题层级不超过三级。'
+        '- 表格克制：优先不超过 3 列，单元格只放短语、长说明放表外正文；列多时拆成多张小表或改列表。'
+        '- 工具名、命令、路径、提交号用行内代码标注；长日志/代码放代码块，不要整段粘贴无关输出。'
+        '- 验证结果写清跑了什么、结果如何、什么没验（如真机/真实账号边界），不要只写「已验证」。'
+    ) -join "`n"
     $agentPatch = [ordered]@{
         # 不设调用次数/累计 Token 上限；上下文占用达到模型窗口的 80% 自动压缩，
         # 同工具连续 3 次同类失败仅在本轮熔断（下一条用户消息清零）。桌面宿主可按模型设置覆盖阈值。
@@ -493,7 +504,7 @@ try {
         # 这是「重试机制」的第一层,RPC/RPC 的整轮时长策略是第二层。
         "llm-retry" = @{ maxRetries = 2; baseDelayMs = 500; maxDelayMs = 4000 }
         "system-prompt" = @{
-            tools = $executionRules + "`n计划:
+            tools = $executionRules + "`n" + $reportRules + "`n计划:
 - 多步骤任务先 plan_set 建计划;
 - 推进到某一步时用 plan_update 更新状态与结果;
 - 需要复述当前计划用 plan_show。
@@ -544,7 +555,7 @@ try {
 工作区任务:
 - 跨会话的持久任务用 task_add/task_list/task_done/task_remove;
 - 会话内的多步骤执行仍用 plan_*。
-定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。"
+定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。" + "`n" + $reportRules
             }
             "workspace-local" = [ordered]@{
                 active = "repo"

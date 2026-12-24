@@ -170,3 +170,49 @@ func TestMarkdownBodyStreamingTable(t *testing.T) {
 		t.Fatalf("表后文本丢失: %v", tt.Texts())
 	}
 }
+
+// TestMarkdownReportThemeAndNarrow320 验证报告类长输出排版：主题参数
+// （正文/标题层次/段距/代码换行）与 320 窄屏下标题、行内代码、长代码
+// 行不横向溢出。
+func TestMarkdownReportThemeAndNarrow320(t *testing.T) {
+	opts := markdownOptions()
+	if !opts.WrapCode || opts.Theme == nil {
+		t.Fatal("报告主题应开启长代码换行并带自定义 Theme")
+	}
+	th := opts.Theme
+	if th.FontSize != 14.5 || th.LineHeight != 1.6 || th.BlockSpacing != 0.85 {
+		t.Fatalf("正文排版参数不对: %+v", th)
+	}
+	if !(th.Headings[0].Size > th.Headings[1].Size && th.Headings[1].Size > th.Headings[2].Size) {
+		t.Fatalf("标题层次应逐级减小: %v %v %v",
+			th.Headings[0].Size, th.Headings[1].Size, th.Headings[2].Size)
+	}
+
+	report := "## 结论\n\n全部通过，提交 `0bb1b34` 已落盘。\n\n## 验证\n\n" +
+		"- `go test ./...` 全绿\n- 工具 `search_files` 与路径 `ada_mobile/view_chat.go` 已核对\n\n" +
+		"| 项目 | 结果 |\n|---|---|\n| 构建 | 成功 |\n\n" +
+		"```\nvery_long_command_line_that_must_wrap_instead_of_overflowing_the_narrow_screen_width\n```\n\n" +
+		"## 待办\n\n真机复测窄屏表格与复制按钮位置。"
+	source := ui.NewSignal(report)
+	done := ui.NewSignal(true)
+	tt := ui.NewTesterWith(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(12, 14)).Children(func() {
+			markdownBody(source, done)
+		})
+	}, 320, 900, ui.TesterOptions{ReduceMotion: true})
+	defer tt.Close()
+	tt.Frame()
+	shotUI(t, tt, "mobile-markdown-report-320.png")
+	for _, want := range []string{"结论", "验证", "待办", "成功"} {
+		rect, ok := tt.Find(want)
+		if !ok {
+			t.Fatalf("报告找不到 %q，文本: %v", want, tt.Texts())
+		}
+		if rect.X+rect.W > 320.5 {
+			t.Errorf("报告元素 %q 横向越界: %+v", want, rect)
+		}
+	}
+	if !hasTextContaining(tt, "0bb1b34") || !hasTextContaining(tt, "search_files") {
+		t.Fatalf("行内代码内容丢失: %v", tt.Texts())
+	}
+}

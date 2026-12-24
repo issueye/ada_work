@@ -982,12 +982,25 @@ func (a *app) messageActions(st *chatState, m *chatMessage) {
 	ui.Show(func() bool { return hasCopy() || hasRetry() }, func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Show(hasCopy, func() {
-				chipButton("复制回复", func() string {
-					if m.copied.Get() {
-						return "已复制"
-					}
-					return "复制"
-				}, func() { a.copyMessage(m) })
+				// 复制在报告末尾：图标+文字、浅底描边，长报告读完一眼可达，
+				// 不悬浮遮挡正文；无障碍 Label 与触控 44 不变。
+				ui.Box().Style(s.MinWidth(44), s.MinHeight(44), s.Padding(0, 12), s.Radius(22),
+					s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					s.Align(s.Center), s.Justify(s.Center),
+					s.Cursor(s.CursorPointer),
+					s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+					Role(ui.RoleButton).Label("复制回复").
+					OnClick(func() { a.copyMessage(m) }).Children(func() {
+					ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+						ui.Icon(lucide.Copy()).Style(s.Size(14), s.TextColor(s.Palette.Accent))
+						ui.Text(func() string {
+							if m.copied.Get() {
+								return "已复制"
+							}
+							return "复制"
+						}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+					})
+				})
 			})
 			ui.Show(hasRetry, func() {
 				chipButton("重试", func() string { return "重试" }, func() { a.retry(st) })
