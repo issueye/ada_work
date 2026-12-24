@@ -513,7 +513,10 @@ type App struct {
 	// watchCfg / teamWatchLoop / teamWatchSentByTask / teamWatchAutoSteers 是 leader 后台监听的状态
 	// （见 team_watch.go）：配置在启动/重载循环时写入，后两张表只在 UI 线程读写。
 	// 投递记录只保留最近一小时，进程重启后清空；自动纠偏计数同理。
-	teamWatchMu         sync.Mutex
+	teamWatchMu sync.Mutex
+	// teamApplyMu 串行化副本自动应用与逐文件裁决：两者都会写基准工作区，
+	// 不能交叉执行。任务状态归 UI 线程所有，这把锁只管写回动作本身。
+	teamApplyMu         sync.Mutex
 	teamWatchLoop       *teamWatchLoop
 	watchCfg            TeamWatchConfig
 	teamWatchSentByTask map[int][]time.Time

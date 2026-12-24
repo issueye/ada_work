@@ -617,6 +617,7 @@ Managed  bool     `json:"managed,omitempty"` // 是否声明了写集
    - 成功应用 → `MergeStatus=applied`，清理副本；有冲突 → `MergeStatus=conflict`，保留副本与基线，任务 `done` + `Conflicts`；
    - 失败/取消 → 保存副本与 diff，按设置保留或清理。
 5. `team_merge(taskId)` 可重试应用（例如用户先处理了源文件冲突）；`team_apply` 与 worktree 的 merge 共用同一入口，按模式分派。
+6. **逐文件裁决**（已实现）：冲突/写集外文件不必整批卡住。任务卡上「待裁决 N 个文件」页面内展开，每文件「取副本 / 取源 / 跳过」；leader 用 `team_resolve(taskId, decisions={路径: copy|source|skip})`（RPC `team.resolve`）。整批先校验（路径必须在当前冲突/写集外清单里、动作合法）再执行，任一不合法整批拒绝；取副本强制写回源（副本已删则删源，绕过写集），但 `.ada/**` 与硬排除路径永不回写，副本读不出时报错且绝不删源。裁决记入 `task.ResolvedFiles` 并追加到 `result.md`；重新应用尊重已裁决（取源不再复报，取副本幂等跳过，源在裁决后又被改则重新冲突待裁）。全部裁决完 → `applied` 并清理副本；仅剩写集外沿用现有语义（`applied` 但保留副本）。与自动应用同一把 `teamApplyMu` 串行。
 
 **leader 的并行/串行**：
 

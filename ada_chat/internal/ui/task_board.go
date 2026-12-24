@@ -170,18 +170,117 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 				Type: display.TextSecondary, FontSize: fontCaption, Rows: 1,
 			})
 		}
-		if task.MergeStatus == app.TeamMergeConflict || len(task.Conflicts) > 0 || len(task.MergeConflicts) > 0 {
-			paths := append(append([]string(nil), task.Conflicts...), task.MergeConflicts...)
-			kit.Text(c, "冲突："+app.Clip(strings.Join(paths, ", "), 180), display.TextProps{
+		if len(task.MergeConflicts) > 0 {
+			// worktree 合并冲突不在逐文件裁决范围，仍只报路径。
+			kit.Text(c, "合并冲突："+app.Clip(strings.Join(task.MergeConflicts, ", "), 180), display.TextProps{
 				Type: display.TextSecondary, FontSize: fontLabel, Rows: 2,
 			}).LineHeight(1.55)
 		}
+		u.teamTaskResolveSection(c, tk, team, task)
+	})
+}
+
+// teamTaskResolveSection 是冲突/写集外文件的逐文件裁决区：默认折叠成一行
+// 计数，展开后每文件一行（路径+状态标+diff 摘要+取副本/取源/跳过）。
+// 页面内展开，不新增弹窗；全部裁决完后整区消失。
+func (u *UI) teamTaskResolveSection(c *mui.Context, tk *theme.Tokens, team *app.Team, task *app.TeamTask) {
+	pending := len(task.Conflicts) + len(task.OutOfScope)
+	if pending == 0 {
+		return
+	}
+	expanded := u.teamResolveExpanded[task.ID]
+	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+		label := "待裁决 " + strconv.Itoa(pending) + " 个文件"
+		if len(task.Conflicts) > 0 {
+			label += "（冲突 " + strconv.Itoa(len(task.Conflicts)) + "）"
+		}
 		if len(task.OutOfScope) > 0 {
-			kit.Text(c, "写集外："+app.Clip(strings.Join(task.OutOfScope, ", "), 180), display.TextProps{
-				Type: display.TextSecondary, FontSize: fontCaption, Rows: 2,
-			})
+			label += "（写集外 " + strconv.Itoa(len(task.OutOfScope)) + "）"
+		}
+		kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontLabel})
+		toggle := "展开裁决"
+		if expanded {
+			toggle = "收起"
+		}
+		if kit.Button(c, toggle, action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+			if u.teamResolveExpanded == nil {
+				u.teamResolveExpanded = map[int]bool{}
+			}
+			u.teamResolveExpanded[task.ID] = !expanded
 		}
 	})
+	if !expanded {
+		return
+	}
+	row := func(path, status string, color display.TagColor) {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+			kit.Tag(c, status, display.TagProps{
+				Variant: display.TagOutlined, Color: color, Size: theme.Small,
+			})
+			text := path
+			if stat := teamTaskDiffStatFor(task, path); stat != "" {
+				text += " " + stat
+			}
+			mui.Text(c, app.Clip(text, 72)).FontSize(fontCaption).TextColor(tk.Text).
+				Grow(1).Basis(0).MinWidth(0)
+			for _, btn := range []struct{ label, action string }{
+				{"取副本", app.TeamResolveCopy},
+				{"取源", app.TeamResolveSource},
+				{"跳过", app.TeamResolveSkip},
+			} {
+				if kit.Button(c, btn.label, action.ButtonProps{
+					Size: theme.Small, Variant: action.Text,
+				}).Clicked() {
+					u.resolveTeamTaskFile(c, team, task, path, btn.action)
+				}
+			}
+		})
+	}
+	for _, p := range task.Conflicts {
+		row(p, "冲突", display.TagError)
+	}
+	for _, p := range task.OutOfScope {
+		row(p, "写集外", display.TagWarning)
+	}
+	kit.Text(c, "取副本=用副本内容覆盖基准工作区（绕过写集）；取源=丢弃副本改动；跳过=暂不处理。明细见任务目录 diff.patch。",
+		display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 2}).LineHeight(1.55)
+}
+
+// resolveTeamTaskFile 执行一次逐文件裁决，错误用 toast 明示不静默。
+func (u *UI) resolveTeamTaskFile(c *mui.Context, team *app.Team, task *app.TeamTask, path, action string) {
+	result, err := u.App.TeamTaskResolveFiles(team.ID, task.ID, map[string]string{path: action})
+	if err != nil {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "裁决失败", Description: app.Clip(err.Error(), 180), Type: feedback.ToastError,
+		})
+		return
+	}
+	if action == app.TeamResolveSkip {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "已跳过", Description: path + " 仍待裁决", Type: feedback.ToastInfo,
+		})
+		return
+	}
+	remaining := len(result.Conflicts) + len(result.OutOfScope)
+	desc := path + " 已裁决"
+	if remaining > 0 {
+		desc += "，还剩 " + strconv.Itoa(remaining) + " 个"
+	} else {
+		desc += "，全部裁决完成"
+	}
+	feedback.ShowToast(c, feedback.ToastProps{
+		Title: "裁决完成", Description: desc, Type: feedback.ToastSuccess,
+	})
+}
+
+// teamTaskDiffStatFor 从 DiffFileStats（"路径 (+a -b)"）里取某文件的摘要。
+func teamTaskDiffStatFor(task *app.TeamTask, path string) string {
+	for _, line := range task.DiffFileStats {
+		if strings.HasPrefix(line, path+" (") {
+			return strings.TrimPrefix(line, path+" ")
+		}
+	}
+	return ""
 }
 
 func teamTaskHasConflict(task *app.TeamTask) bool {

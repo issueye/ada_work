@@ -453,6 +453,13 @@ type teamApplyItem struct {
 // 路径直接跳过，所以同一份副本可以重新应用；重跑时新 diff 为空不覆盖
 // 已有的非空 diff.patch。
 func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
+	// 与逐文件裁决同一把锁串行写回基准工作区。
+	a.teamApplyMu.Lock()
+	defer a.teamApplyMu.Unlock()
+	a.applyTeamTaskCopyLocked(t, task)
+}
+
+func (a *App) applyTeamTaskCopyLocked(t *Team, task *TeamTask) {
 	if t == nil || task == nil || task.CopyPath == "" {
 		return
 	}
@@ -601,6 +608,9 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 		if !item.changed || item.copyProbe.state == fileUnreadable {
 			continue
 		}
+		if task.ResolvedFiles[item.rel] == TeamResolveSource {
+			continue
+		}
 		if !teamTaskCanApply(item.rel, matcher) || task.ReadOnly ||
 			(len(task.WriteSet) > 0 && !matchTeamWriteSet(item.rel, task.WriteSet)) {
 			continue
@@ -632,6 +642,11 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 	unreadable := 0
 	for _, item := range items {
 		if !item.changed {
+			continue
+		}
+		// 已裁决取源：丢弃副本改动，重新应用不再复报冲突/越界
+		// （ChangedFiles 仍保留这条历史变化）。
+		if task.ResolvedFiles[item.rel] == TeamResolveSource {
 			continue
 		}
 		if item.copyProbe.state == fileUnreadable {
@@ -739,6 +754,13 @@ func (a *App) applyTeamTaskCopy(t *Team, task *TeamTask) {
 		}
 	}
 
+	// 已裁决取副本的路径若再次冲突/越界（源在裁决后又被改），旧裁决
+	// 不再覆盖新分歧：清掉记录，让它重新回到待裁决清单。
+	for _, p := range append(append([]string(nil), conflicts...), outOfScope...) {
+		if task.ResolvedFiles[p] == TeamResolveCopy {
+			delete(task.ResolvedFiles, p)
+		}
+	}
 	task.Conflicts = sortedDedupeStrings(conflicts)
 	task.OutOfScope = sortedDedupeStrings(outOfScope)
 	if len(task.Conflicts) > 0 {

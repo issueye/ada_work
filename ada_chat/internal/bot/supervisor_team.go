@@ -278,6 +278,12 @@ func taskSnapshot(t *app.TeamTask) app.TeamTask {
 	out.ForeignChanges = slices.Clone(t.ForeignChanges)
 	out.ChangedFiles = slices.Clone(t.ChangedFiles)
 	out.DiffFileStats = slices.Clone(t.DiffFileStats)
+	if t.ResolvedFiles != nil {
+		out.ResolvedFiles = make(map[string]string, len(t.ResolvedFiles))
+		for p, action := range t.ResolvedFiles {
+			out.ResolvedFiles[p] = action
+		}
+	}
 	return out
 }
 
@@ -441,6 +447,44 @@ func (s *Supervisor) rpcTeamStopSession(r *instance, params json.RawMessage) (an
 		return nil, errors.New("界面线程未响应")
 	}
 	if op != nil {
+		return nil, op
+	}
+	return out, nil
+}
+
+// rpcTeamResolve 是 leader 对任务副本冲突/写集外文件的逐文件裁决。
+// 身份由会话绑定确定，只能裁决自己项目组里的任务；参数 decisions 是
+// 路径 -> copy/source/skip，校验与执行在 app.TeamTaskResolveFiles。
+func (s *Supervisor) rpcTeamResolve(r *instance, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID string            `json:"sessionId"`
+		TaskID    int               `json:"taskId"`
+		Decisions map[string]string `json:"decisions"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || p.TaskID == 0 || len(p.Decisions) == 0 {
+		return nil, errors.New("team/resolve 参数非法：需要 sessionId、taskId 与 decisions（路径->copy/source/skip）")
+	}
+	botID, err := s.bindingBot(r, p.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	var out *app.TeamResolveResult
+	var op error
+	if !s.app.OnUI(func() {
+		team := s.app.TeamOfBot(botID)
+		if team == nil {
+			op = errors.New("当前机器人不在项目组里")
+			return
+		}
+		out, op = s.app.TeamTaskResolveFiles(team.ID, p.TaskID, p.Decisions)
+	}) {
+		return nil, errors.New("界面线程未响应")
+	}
+	if op != nil {
+		// 部分文件已生效时 out 带剩余现场，一并回给 leader 再报错。
+		if out != nil {
+			return map[string]any{"result": out, "error": op.Error()}, nil
+		}
 		return nil, op
 	}
 	return out, nil

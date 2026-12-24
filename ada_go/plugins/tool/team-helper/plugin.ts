@@ -11,6 +11,7 @@ const ASSIGN_TOOL = "team_assign"
 const TASKS_TOOL = "team_tasks"
 const RESULT_TOOL = "team_result"
 const CANCEL_TOOL = "team_cancel"
+const RESOLVE_TOOL = "team_resolve"
 const STOP_SESSION_TOOL = "team_stop_session"
 const MEMORY_ADD = "team_memory_add"
 const MEMORY_SEARCH = "team_memory_search"
@@ -785,6 +786,42 @@ export function apply(ctx: Ctx): void {
         if (id <= 0) return failed("taskId 不能为空")
         const out = invoke("team.cancel", { taskId: id }) as Task
         return ok("已取消任务 #" + String(out.id || id) + "（" + String(out.status || "") + "）")
+      }),
+  )
+
+  ctx.tool(
+    {
+      name: RESOLVE_TOOL,
+      summary: "逐文件裁决任务副本的冲突/写集外文件：copy 取副本写回基准工作区（绕过写集）、source 取源丢弃副本改动、skip 暂不处理",
+      input: {
+        type: "object",
+        required: ["taskId", "decisions"],
+        properties: {
+          taskId: { type: "integer", minimum: 1, description: "已结束且有冲突/写集外文件的任务 id" },
+          decisions: {
+            type: "object",
+            description: "路径 -> copy/source/skip；路径必须是任务当前冲突/写集外清单里的，整批先校验再执行",
+            additionalProperties: { type: "string", enum: ["copy", "source", "skip"] },
+          },
+        },
+      },
+    },
+    (args: any) =>
+      withHelper("逐文件裁决失败", () => {
+        const id = Number(args && args.taskId) || 0
+        if (id <= 0) return failed("taskId 不能为空")
+        const decisions = args && args.decisions
+        if (!decisions || typeof decisions !== "object" || Object.keys(decisions).length === 0) {
+          return failed("decisions 不能为空：路径 -> copy/source/skip")
+        }
+        const out = invoke("team.resolve", { taskId: id, decisions }) as any
+        const r = out && out.result ? out.result : out
+        const lines = ["任务 #" + String(id) + " 裁决后状态：" + String(r.mergeStatus || "")]
+        if (out && out.error) lines.push("部分文件失败：" + String(out.error))
+        if (r.conflicts && r.conflicts.length) lines.push("剩余冲突：" + r.conflicts.join(", "))
+        if (r.outOfScope && r.outOfScope.length) lines.push("剩余写集外：" + r.outOfScope.join(", "))
+        if (!lines[1]) lines.push("冲突与写集外已全部裁决。")
+        return ok(lines.join("\n"))
       }),
   )
 

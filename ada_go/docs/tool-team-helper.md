@@ -25,6 +25,7 @@
 | `team_progress` | 看运行中任务的最新正文片段、最近工具、耗时与空闲时长（只读） | `team.progress` |
 | `team_result` | 读取任务结果（可分段） | `team.result` |
 | `team_cancel` | 取消任务（leader 或执行者） | `team.cancel` |
+| `team_resolve` | 逐文件裁决任务副本的冲突/写集外文件（decisions：路径 -> copy 取副本/source 取源/skip 跳过；整批先校验，.ada 与硬排除永不回写） | `team.resolve` |
 | `team_steer` | leader 向正在执行的任务注入提示（`hint`）或正式警告（`warning`） | `team.steer` |
 | `team_stop_session` | leader 立即停止成员正在生成的会话当前回合（关联运行中任务同时取消收尾） | `team.stopSession` |
 | `team_memory_add` | 写一条团队记忆；支持 `tags` / `pinned` / 幂等 `key` | `team.memory.add` |

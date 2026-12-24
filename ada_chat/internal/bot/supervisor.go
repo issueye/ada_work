@@ -710,6 +710,9 @@ func (s *Supervisor) bindRPC(r *instance) {
 	r.rpc.Handle("team.cancel", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTeamCancel(r, params)
 	})
+	r.rpc.Handle("team.resolve", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcTeamResolve(r, params)
+	})
 	r.rpc.Handle("team.stopSession", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcTeamStopSession(r, params)
 	})

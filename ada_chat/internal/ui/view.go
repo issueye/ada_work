@@ -192,10 +192,13 @@ type UI struct {
 	teamRemoveNames []string
 	teamRemoveApply func(*mui.Context)
 	// 任务板弹窗：团队行右键打开。
-	teamBoardUp  bool
-	teamBoardID  int
-	teamDeleteUp bool
-	teamDeleteID int
+	teamBoardUp bool
+	teamBoardID int
+	// teamResolveExpanded 记录哪些任务卡的冲突/写集外逐文件裁决区被展开；
+	// 页面内展开，不新增弹窗。键为任务 id，仅影响显示。
+	teamResolveExpanded map[int]bool
+	teamDeleteUp        bool
+	teamDeleteID        int
 	// teamOverviewPage 表示团队汇总占用右侧主区；它不是弹窗，侧栏仍然可用。
 	teamOverviewPage bool
 	teamOverviewID   int

@@ -67,7 +67,11 @@ type TeamTask struct {
 	MergeConflicts []string `json:"mergeConflicts,omitempty"`
 	Conflicts      []string `json:"conflicts,omitempty"`
 	OutOfScope     []string `json:"outOfScope,omitempty"`
-	ForeignChanges []string `json:"foreignChanges,omitempty"`
+	// ResolvedFiles 是逐文件裁决记录：路径 -> copy（取副本已写回）/
+	// source（取源丢弃副本改动）。重新应用时尊重它：source 不再复报
+	// 冲突/越界，copy 已应用幂等跳过。skip 不记录。
+	ResolvedFiles  map[string]string `json:"resolvedFiles,omitempty"`
+	ForeignChanges []string          `json:"foreignChanges,omitempty"`
 	// ChangedFiles 是任务相对基线的全部变化（copy 与 shared 都填；
 	// copy 的重命名记为 "old -> new" 一条）。
 	ChangedFiles []string `json:"changedFiles,omitempty"`

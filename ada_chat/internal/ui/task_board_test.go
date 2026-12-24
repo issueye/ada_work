@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -60,5 +62,68 @@ func TestTeamBoardGroupsTasksWithCards(t *testing.T) {
 	}
 	if got := tt.Clipboard(); got != "已修复登录问题\n测试通过" {
 		t.Fatalf("应复制完整结果，得到 %q", got)
+	}
+}
+
+// TestTaskBoardResolveSection 守住冲突逐文件裁决区：折叠计数、页面内展开、
+// 每行三按钮，点「取副本」真的写回基准工作区并清掉冲突（不新增弹窗）。
+func TestTaskBoardResolveSection(t *testing.T) {
+	isolateStatePath(t)
+	ws := t.TempDir()
+	copyDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "a.txt"), []byte("user"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(copyDir, "a.txt"), []byte("member"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Bots: []*app.Bot{
+		{ID: 1, Name: "小A", Workspace: t.TempDir()},
+		{ID: 2, Name: "小B", Workspace: t.TempDir()},
+	}}
+	tm, err := a.CreateTeam(app.TeamInput{
+		Name: "裁决组", Workspace: ws, LeaderID: 1, Members: []int{1, 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := &app.TeamTask{
+		ID: 90, TeamID: tm.ID, BotID: 2, Title: "冲突任务", Status: app.TeamTaskDone,
+		Isolation: app.TeamIsolationCopy, CopyPath: copyDir,
+		MergeStatus: app.TeamMergeConflict, Conflicts: []string{"a.txt"},
+		DiffFileStats: []string{"a.txt (+1 -1)"},
+	}
+	a.Tasks = []*app.TeamTask{task}
+	u := New(a)
+	u.teamBoardUp = true
+	u.teamBoardID = tm.ID
+	tt := mui.NewTester(u.Root, 1000, 800)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("待裁决 1 个文件（冲突 1）"); !ok {
+		t.Fatalf("应显示待裁决计数: %v", tt.Texts())
+	}
+	if err := tt.Click("展开裁决"); err != nil {
+		t.Fatalf("点展开裁决失败: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"a.txt (+1 -1)", "取副本", "取源", "跳过"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("展开后应有 %q: %v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("取副本"); err != nil {
+		t.Fatalf("点取副本失败: %v", err)
+	}
+	tt.Frame()
+	if got, _ := os.ReadFile(filepath.Join(ws, "a.txt")); string(got) != "member" {
+		t.Fatalf("取副本应写回基准工作区，得到 %q", got)
+	}
+	if len(task.Conflicts) != 0 || task.MergeStatus != app.TeamMergeApplied {
+		t.Fatalf("裁决后冲突应清掉: merge=%q conflicts=%v", task.MergeStatus, task.Conflicts)
+	}
+	if _, ok := tt.Find("待裁决 1 个文件（冲突 1）"); ok {
+		t.Fatal("全部裁决后裁决区应消失")
 	}
 }
