@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
@@ -20,6 +21,12 @@ func mountState(t *testing.T, p kernel.Plugin) kernel.State {
 	t.Helper()
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	// 第四批起 TS 插件装配要求 host.modules 在场(bridge 不再兜底)。
+	if hf, err := app.Plugin(hostmod.Plugin(), kernel.NewConfig(nil)); err != nil {
+		t.Fatalf("挂载 host-modules 失败: %v", err)
+	} else if err := hf.Ready(context.Background()); err != nil {
+		t.Fatalf("host-modules 未就绪: %v", err)
+	}
 	f, err := app.Plugin(p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)

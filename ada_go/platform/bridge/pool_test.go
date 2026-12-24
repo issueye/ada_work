@@ -42,7 +42,7 @@ func mountPoolProbe(t *testing.T, pool int) *seamtools.Registry {
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
@@ -141,7 +141,7 @@ export function apply(ctx: any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载调用本身应成功(错误在 Ready 暴露): %v", err)
 	}
@@ -167,7 +167,7 @@ export function apply(ctx: Ctx) {
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}

@@ -78,6 +78,9 @@ type ServeOptions struct {
 	MaxInflight int
 	// QueueLimit 是排队上限,溢出回 -32006(零值 32)。
 	QueueLimit int
+	// HostModules 与 Options.HostModules 同义:显式开放的 ada:*
+	// 命名空间(nil = 一个都不给)。Spawn 时经 --allow-host 传给子进程。
+	HostModules []string
 
 	// —— 父侧 ——
 	// HostMethods 是允许子进程回调父侧的方法名(空 = 子不能调父)。
@@ -554,6 +557,9 @@ func SpawnArgs(script string, opts ServeOptions) []string {
 	if child := opts.Permissions.Child; child.Enabled {
 		args = append(args, "--allow-run", strings.Join(child.Allow, ","))
 	}
+	if len(opts.HostModules) > 0 {
+		args = append(args, "--allow-host", strings.Join(opts.HostModules, ","))
+	}
 	if netPerm := opts.Permissions.Net; netPerm.Enabled {
 		if !netPerm.Outbound {
 			args = append(args, "--deny-net")
@@ -614,14 +620,14 @@ func runServer(ctx context.Context, script string, opts ServeOptions, rwc io.Rea
 	if hasExport(rt.Exports(), "setup") {
 		if _, err := rt.CallWithHost(ctx, "setup"); err != nil {
 			bridge.fail(exitCodeOf(err), err)
-			effects.close(ctx)
+			effects.Close(ctx)
 			_ = rt.Close(context.Background())
 			return exitCodeOf(err), err
 		}
 	}
 	if err := bridge.sendReady(); err != nil {
 		bridge.fail(ExitFailed, err)
-		effects.close(ctx)
+		effects.Close(ctx)
 		_ = rt.Close(context.Background())
 		return ExitFailed, err
 	}
@@ -647,7 +653,7 @@ func runServer(ctx context.Context, script string, opts ServeOptions, rwc io.Rea
 			conn.Drain(2 * time.Second)
 		}
 	}
-	effects.close(context.Background())
+	effects.Close(context.Background())
 	_ = rt.Close(context.Background())
 	return code, runErr
 }
@@ -772,9 +778,10 @@ func (b *ipcBridge) runOptions(script string) Options {
 		Print: func(_, text string) {
 			fmt.Fprintln(stderr, text)
 		},
-		Modules:   map[string]string{ipcSpecifier: ipcModuleSource},
-		Invoke:    b.invoke,
-		OnService: b.addHandler,
+		Modules:     map[string]string{ipcSpecifier: ipcModuleSource},
+		Invoke:      b.invoke,
+		OnService:   b.addHandler,
+		HostModules: b.opts.HostModules,
 	}
 }
 
@@ -927,7 +934,7 @@ func (b *ipcBridge) emitCancelAsync(id string) {
 	if h == nil {
 		return
 	}
-	if err := h.emit(cancelEvent, map[string]any{"id": id}); err != nil && b.opts.Logf != nil {
+	if err := h.bus.Emit(cancelEvent, map[string]any{"id": id}); err != nil && b.opts.Logf != nil {
 		b.opts.Logf("取消事件派发失败(%s): %v", id, err)
 	}
 }

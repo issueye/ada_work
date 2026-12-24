@@ -64,6 +64,7 @@ func TestSubagentEndToEnd(t *testing.T) {
 			t.Fatalf("等待 %s: %v", id, err)
 		}
 	}
+	mount("host-modules", nil)
 	mount("seam-session", nil)
 	mount("session-memory", nil)
 	mount("seam-prompts", nil)

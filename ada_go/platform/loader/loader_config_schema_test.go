@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
@@ -50,6 +51,10 @@ export function apply(ctx: Ctx, config: any): void { ctx.log("n=" + String(confi
 	}
 	app := kernel.New(kernel.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
+	// 第四批起 TS 插件装配要求 host.modules 在场(bridge 不再兜底)。
+	if _, err := app.Plugin(hostmod.Plugin(), kernel.NewConfig(nil)); err != nil {
+		t.Fatalf("挂载 host-modules 失败: %v", err)
+	}
 	if _, err := app.Plugin(p, kernel.NewConfig(nil)); err != nil {
 		t.Fatalf("空配置应被补默认值后挂载成功: %v", err)
 	}

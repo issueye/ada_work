@@ -22,7 +22,7 @@ func mountToolIndexHelper(t *testing.T, cfg map[string]any) (*kernel.App, *seamt
 	t.Helper()
 	app := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamtools.Plugin(), kernel.NewConfig(nil)); err != nil {
+	if _, err := mountPlugin(t, app, seamtools.Plugin(), kernel.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 seam-tools 失败: %v", err)
 	}
 	reg, err := kernel.Service[*seamtools.Registry](app.Root(), "tools")
@@ -51,7 +51,7 @@ func mountToolIndexHelper(t *testing.T, cfg map[string]any) (*kernel.App, *seamt
 	if err != nil {
 		t.Fatalf("构造 tool-helper 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(cfg))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(cfg))
 	if err != nil {
 		t.Fatalf("挂载 tool-helper 失败: %v", err)
 	}

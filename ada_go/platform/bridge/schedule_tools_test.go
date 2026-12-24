@@ -29,7 +29,7 @@ func TestJSScheduleHelper(t *testing.T) {
 		if mk == nil {
 			t.Fatalf("内置插件缺失: %s", id)
 		}
-		if _, err := app.Plugin(mk(), kernel.NewConfig(cfg)); err != nil {
+		if _, err := mountPlugin(t, app, mk(), kernel.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", id, err)
 		}
 	}
@@ -46,7 +46,7 @@ func TestJSScheduleHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 schedule-helper 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 schedule-helper 失败: %v", err)
 	}

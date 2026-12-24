@@ -4,6 +4,7 @@
     "../../plugins"
   ],
   "enable": [
+    "host-modules",
     "agent-loop",
     "approval-gate",
     "compaction-basic",

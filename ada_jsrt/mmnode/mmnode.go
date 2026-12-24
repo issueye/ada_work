@@ -2,10 +2,13 @@
 //
 // 它不引入新引擎、不引入 Node:脚本仍由 compile 降级、由 jsrt 在进程内执行。
 // 本包补的是**程序语义**——入口形状、argv/cwd、console、退出码、从磁盘装载源码、
-// 以及一个不进 agent 内核的本地宿主(provide/emit/on/effect/waterfall/tool/store)。
+// 以及一个不进 agent 内核的本地宿主(机制来自 pluginhost 的
+// Bus/pluginhost.Session/Exec,mmnode 只做适配层,见 host.go)。
 //
 // 边界(见 docs/mmnode-design.md):
-//   - 只给 node:*,一个 ada:* 都不注册(文件走 node:fs);
+//   - 默认只给 node:*,一个 ada:* 都不注册(文件走 node:fs);
+//     ada:* 只有经 Options.HostModules / --allow-host 显式 opt-in
+//     才开放(当前只有纯机制模块 env);
 //   - 默认 Mode=LoopResident + ExitPolicy=ExitRequest,否则 process.exit 不成立;
 //   - 不做沙箱:默认值按「跑自己的代码」给,收紧靠 CLI flag。
 package mmnode
@@ -18,11 +21,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_jsrt/jsrt"
+	"github.com/issueye/ada_jsrt/pluginhost"
 )
 
 // 退出码约定(与 ada CLI 的 0/1/2 对齐并扩展)。
@@ -132,6 +135,12 @@ type Options struct {
 	// OnService 在脚本注册服务时回调一次(serve 模式据此把 mmnode:ipc 的
 	// handle(name, fn) 接成可派发的帧处理函数)。返回 error 会让注册失败。
 	OnService func(name string, svc *jsrt.Service) error
+	// HostModules 是显式开放的 ada:* 宿主命名空间(opt-in):
+	// nil/空表示一个都不给(默认行为);列出的命名空间才注入 shim
+	// 并过 dispatch 门禁。mmnode 注册表里只有纯机制模块(env),
+	// 未知命名空间装配期报错;"*" 表示开放全部已注册命名空间。
+	// CLI 对应 --allow-host <ns,...>。
+	HostModules []string
 }
 
 // Result 是一次运行的结果。
@@ -184,7 +193,7 @@ func runArtifact(ctx context.Context, opts Options, art *compile.Artifact, entry
 				cfg = map[string]any{}
 			}
 			if _, applyErr := rt.CallWithHost(ctx, "apply", cfg); applyErr != nil {
-				_ = effects.close(ctx)
+				_ = effects.Close(ctx)
 				_ = rt.Close(context.Background())
 				res.ExitCode, res.Err = exitCodeOf(applyErr), applyErr
 				return res, res.Err
@@ -192,7 +201,7 @@ func runArtifact(ctx context.Context, opts Options, art *compile.Artifact, entry
 			res.Services = host.serviceNames()
 			res.Tools = host.toolNames()
 		}
-		effectErrs := effects.close(ctx)
+		effectErrs := effects.Close(ctx)
 		closeErr := rt.Close(context.Background())
 		res.Err = firstErr(closeErr, joinErrs(effectErrs))
 		if res.Err != nil {
@@ -206,7 +215,7 @@ func runArtifact(ctx context.Context, opts Options, art *compile.Artifact, entry
 	res.Services = host.serviceNames()
 	res.Tools = host.toolNames()
 	// 先跑清理(逆序),再关运行时:清理里可能还要用 node:fs 与 ctx.emit。
-	effectErrs := effects.close(ctx)
+	effectErrs := effects.Close(ctx)
 	closeErr := rt.Close(context.Background())
 	// 关掉之后再读一次 Wait:process.exit 的退出码存在运行的 exitErr 里,
 	// 只有 Close 唤醒了 done 才读得到(Writer 也是「谁先关谁说了算」)。
@@ -219,8 +228,26 @@ func runArtifact(ctx context.Context, opts Options, art *compile.Artifact, entry
 
 // assemble 把「程序语义」翻译成一次 jsrt 装配:主机、注入模块、权限、配额。
 // run 与 serve 两个入口共用它,两处的能力面因此不会漂移。
-func assemble(ctx context.Context, opts Options, art *compile.Artifact, entry string) (*jsrt.Runtime, *localHost, *closeOnce, error) {
-	host, effects := newHost(opts)
+func assemble(ctx context.Context, opts Options, art *compile.Artifact, entry string) (*jsrt.Runtime, *localHost, *pluginhost.Bus, error) {
+	host, err := newHost(opts)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	effects := host.bus
+	// ada:* shim 只注入 HostModules 显式开放的命名空间(session 已裁剪);
+	// 与调用方 Modules 同名冲突时报错,不静默覆盖——谁的模块生效
+	// 不能取决于合并顺序。
+	modules := make(map[string]string, len(opts.Modules))
+	for name, src := range opts.Modules {
+		modules[name] = src
+	}
+	for name, src := range host.session.Modules() {
+		if _, exists := modules[name]; exists {
+			effects.Close(context.Background())
+			return nil, nil, nil, fmt.Errorf("mmnode: 模块 %q 与 --allow-host 注入的宿主模块冲突,请去掉其一", name)
+		}
+		modules[name] = src
+	}
 	rt, err := jsrt.New(ctx, jsrt.Options{
 		Artifact:           art,
 		Mode:               jsrt.LoopResident,
@@ -232,7 +259,7 @@ func assemble(ctx context.Context, opts Options, art *compile.Artifact, entry st
 		Print:              host.print,
 		OnEvent:            host.onEvent,
 		Host:               host.host(),
-		ModuleSources:      opts.Modules,
+		ModuleSources:      modules,
 		Invoke:             opts.Invoke,
 		// import() 从 Artifact 解析(设计 §4.6 的 P2 项):动态导入不绕过装载规则,
 		// 仍然只有 Artifact 里的相对路径;说明符在产物之外时 reject 并给出来源。
@@ -241,7 +268,7 @@ func assemble(ctx context.Context, opts Options, art *compile.Artifact, entry st
 		Globals: map[string]any{"__adaProcess": processInfo(opts, entry)},
 	})
 	if err != nil {
-		effects.close(context.Background())
+		effects.Close(context.Background())
 		return nil, nil, nil, err
 	}
 	return rt, host, effects, nil
@@ -517,45 +544,4 @@ func cwdOf(opts Options) string {
 		return c
 	}
 	return mountOf(opts)
-}
-
-// permissionMu 保护 effects 里的并发追加(ctx.effect 只在 worker 上调用,
-// 但清理可能从别的 goroutine 触发,所以两侧都加锁)。
-type closeOnce struct {
-	mu   sync.Mutex
-	fns  []func(context.Context) error
-	done bool
-}
-
-// add 登记一个清理函数;已关闭时立刻执行它(避免泄漏)。
-func (c *closeOnce) add(fn func(context.Context) error) {
-	c.mu.Lock()
-	if c.done {
-		c.mu.Unlock()
-		_ = fn(context.Background())
-		return
-	}
-	c.fns = append(c.fns, fn)
-	c.mu.Unlock()
-}
-
-// close 按逆序执行全部清理,返回错误列表;可重复调用。
-func (c *closeOnce) close(ctx context.Context) []error {
-	c.mu.Lock()
-	if c.done {
-		c.mu.Unlock()
-		return nil
-	}
-	c.done = true
-	fns := c.fns
-	c.fns = nil
-	c.mu.Unlock()
-
-	var errs []error
-	for i := len(fns) - 1; i >= 0; i-- {
-		if err := fns[i](ctx); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errs
 }

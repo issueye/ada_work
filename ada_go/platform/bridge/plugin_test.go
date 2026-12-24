@@ -86,7 +86,7 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 		rendered, err = svc.Call(context.Background(), "render")
 		return nil, err
 	}).WithInject("ts.greeting")
-	cf, err := a.Plugin(consumer, kernel.NewConfig(nil))
+	cf, err := mountPlugin(t, a, consumer, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载消费者失败: %v", err)
 	}
@@ -112,7 +112,7 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 		return nil, nil
 	})
 
-	f, err := a.Plugin(p, kernel.NewConfig(map[string]any{"name": "ada"}))
+	f, err := mountPlugin(t, a, p, kernel.NewConfig(map[string]any{"name": "ada"}))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
@@ -210,7 +210,7 @@ export function apply(ctx: Ctx): void {
 	a := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = a.Stop(context.Background()) })
 
-	f, err := a.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, a, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestJSPluginWithoutApplyFails(t *testing.T) {
 	a := kernel.New(kernel.Options{})
 	t.Cleanup(func() { _ = a.Stop(context.Background()) })
 
-	f, err := a.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, a, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载本身不应失败: %v", err)
 	}

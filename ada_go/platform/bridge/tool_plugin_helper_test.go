@@ -33,7 +33,7 @@ func mountPluginHelper(t *testing.T, workspace string) (*tools.Registry, string)
 	if err != nil {
 		t.Fatalf("构造 plugin-helper 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 plugin-helper 失败: %v", err)
 	}

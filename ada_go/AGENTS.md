@@ -274,7 +274,9 @@ plugins/provider/* ✗→ plugins/policy/*, platform/host/*                    �
 plugins/policy/*  ✓→ plugins/seam/*，✗→ provider 内部实现
 plugins/*         ✗→ platform/host/*（`ada_jsrt/ipc` 是纯 JSON-RPC 编解码，见 ADR 0025，允许）
 platform/host/*   ✓→ 全部
-platform/bridge/*  ✓→ ada_jsrt/nodehost(网络实现下沉,ADR 0028);✗→ plugins/* 的实现细节
+platform/bridge/*  ✓→ ada_jsrt/nodehost(网络实现下沉,ADR 0028);✗→ plugins/* 的实现细节;seam import 棘轮基线 control/llm/session/tools,只许降不许升(guard §8)
+platform/*         ✗→ plugins/*(只有 bridge/host/hostmod 三个组合根/清单例外,guard §8)
+ada_jsrt/{pluginhost,jsrt,mmnode} ✗→ 业务词 Turn/ToolCall/Model/Agent(Session 只许 pluginhost、Message 只许 jsrt/mmnode 机制字段,guard §8)
 ```
 
 ### 5.2 必跑的门禁

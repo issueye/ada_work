@@ -178,6 +178,65 @@ if ($pluginViolations.Count -gt 0) {
     Pass "单插件行数预算(默认 800;session-jsonl 1000;mcp-client 1000;fs-local 1000;shell-local 1250;memory-helper 1100;http-helper 900)"
 }
 
+# 8. 架构棘轮(反转注册第四批;Go 版同规则在 platform/guard/guard_test.go,
+#    go test 可跑,两处基线必须同步,只许降不许升,上调先写 ADR)。
+# 8.1 bridge 的 plugins import 只许 control/llm/session/tools 四个 seam
+#     (插件托管机制);新宿主能力做成贡献者注册进 host.modules,不回 bridge。
+$bridgeImports = Get-ChildItem platform/bridge -Recurse -Include *.go |
+    Where-Object { $_.Name -notlike '*_test.go' } |
+    Select-String -Pattern '"github\.com/issueye/ada_go_v2/(plugins/[^"]+)"' -AllMatches |
+    ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } |
+    Sort-Object -Unique
+$bridgeAllowed = @("plugins/seam/control", "plugins/seam/llm", "plugins/seam/session", "plugins/seam/tools")
+$bridgeBad = $bridgeImports | Where-Object { $bridgeAllowed -notcontains $_ }
+if ($bridgeBad) {
+    Fail "bridge seam import 棘轮(基线 control/llm/session/tools)" $bridgeBad
+} else {
+    Pass "bridge seam import 棘轮($($bridgeImports.Count) / $($bridgeAllowed.Count): $($bridgeImports -join ', '))"
+}
+
+# 8.2 platform 下 import plugins/* 的只许 bridge/host/hostmod(组合根与清单)。
+$platformBad = @()
+foreach ($file in (Get-ChildItem platform -Recurse -Include *.go |
+        Where-Object { $_.Name -notlike '*_test.go' })) {
+    $rel = $file.FullName.Substring((Resolve-Path platform).Path.Length).TrimStart('\', '/')
+    $top = ($rel -split '[\\/]')[0]
+    if ($top -in @("bridge", "host", "hostmod")) { continue }
+    $hit = Select-String -Path $file.FullName -Pattern '"github\.com/issueye/ada_go_v2/plugins/'
+    if ($hit) { $platformBad += "platform/$rel" }
+}
+if ($platformBad) {
+    Fail "platform plugins import 只许 bridge/host/hostmod" $platformBad
+} else {
+    Pass "platform plugins import 只许 bridge/host/hostmod"
+}
+
+# 8.3 ada_jsrt 业务词:与 kernel 同标准。Turn/ToolCall/Model/Agent 三包零命中;
+#     Session 是 pluginhost 机制词,jsrt/mmnode 不许;Message 是 jsrt/mmnode
+#     机制字段(fsx/ipc/esbuild),pluginhost 不许。
+$jsrtRoot = Join-Path (Split-Path -Parent $root) "ada_jsrt"
+$wordRules = @(
+    @{ Dir = "pluginhost"; Pattern = '\b(Turn|ToolCall|Model|Agent|Message)\b' },
+    @{ Dir = "jsrt"; Pattern = '\b(Turn|ToolCall|Model|Agent|Session)\b' },
+    @{ Dir = "mmnode"; Pattern = '\b(Turn|ToolCall|Model|Agent|Session)\b' }
+)
+$wordBad = @()
+foreach ($rule in $wordRules) {
+    # pluginhost.Session 是机制类型的限定名引用,白名单(先剔除再判定)。
+    $hits = Get-ChildItem (Join-Path $jsrtRoot $rule.Dir) -Recurse -Include *.go |
+        Where-Object { $_.Name -notlike '*_test.go' } |
+        Select-String -Pattern $rule.Pattern |
+        Where-Object { ($_.Line -replace 'pluginhost\.Session', 'pluginhost.View') -match $rule.Pattern }
+    if ($hits) {
+        $wordBad += $hits | ForEach-Object { "$($rule.Dir)/$($_.Filename):$($_.LineNumber) $($_.Line.Trim())" }
+    }
+}
+if ($wordBad) {
+    Fail "ada_jsrt 无业务词(pluginhost/jsrt/mmnode)" $wordBad
+} else {
+    Pass "ada_jsrt 无业务词(pluginhost/jsrt/mmnode)"
+}
+
 if ($fail -ne 0) {
     Write-Host "`n门禁失败。" -ForegroundColor Red
     exit 1

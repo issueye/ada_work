@@ -92,6 +92,7 @@ type prelude struct {
 	deny         []string
 	env          string
 	allowRun     string
+	allowHost    string
 	noNet        bool
 	allowNet     string
 	maxMem       string
@@ -123,6 +124,7 @@ func registerPrelude(p *prelude, fs *flag.FlagSet) {
 	})
 	fs.StringVar(&p.env, "env", "", "收窄 process.env 白名单(逗号分隔)")
 	fs.StringVar(&p.allowRun, "allow-run", "", "允许执行的程序(逗号分隔)")
+	fs.StringVar(&p.allowHost, "allow-host", "", "显式开放的 ada:* 宿主命名空间(逗号分隔,当前只有 env;默认一个都不给)")
 	fs.BoolVar(&p.noNet, "deny-net", false, "禁止出站网络")
 	fs.StringVar(&p.allowNet, "allow-net", "", "出站目标白名单(逗号分隔)")
 	fs.StringVar(&p.maxMem, "max-memory", "", "JS 堆上限(如 256MiB)")
@@ -219,6 +221,9 @@ func (p prelude) options() (mmnode.Options, error) {
 		Cache:     p.cache,
 		Watch:     p.watch,
 		ListOnly:  p.listTools || p.listServices,
+	}
+	if p.allowHost != "" {
+		opts.HostModules = splitList(p.allowHost)
 	}
 	if p.timeout != "" {
 		d, err := parseDuration(p.timeout)
@@ -424,6 +429,7 @@ func cmdServe(argv []string, stderr io.Writer) int {
 		Permissions: opts.Permissions,
 		Limits:      opts.Limits,
 		SourceMap:   opts.SourceMap,
+		HostModules: opts.HostModules,
 		Stderr:      stderr,
 		MaxInflight: maxInflight,
 		HostMethods: hostMethods,
@@ -668,6 +674,7 @@ func usage(w io.Writer) {
   --deny <glob>             额外拒绝的路径(可重复)
   --env <NAME,...>          收窄 process.env(默认全开)
   --allow-run <prog,...>    允许 node:child_process 执行的程序
+  --allow-host <ns,...>     显式开放 ada:* 宿主命名空间(当前只有 env;默认一个都不给)
   --deny-net | --allow-net <host[:port],...>
   --max-memory <size>       JS 堆上限(默认 256MiB)
   --startup-timeout <dur>   启动上限(墙钟,默认 30s)
@@ -696,6 +703,6 @@ serve 专用:
 脚本规范(与 TS 插件规范同源,参见 docs/mmnode-design.md):
   · ESM only;相对导入、node:* 与 package.json 声明的第三方依赖(构建期打包,运行时无 node_modules;.node 拒绝)
   · 入口三选一:main(ctx, argv) / apply(ctx, config) / 无导出(顶层即全部)
-  · 没有 ada:*:文件用 node:fs;命令用 node:child_process(需 --allow-run)
+  · 默认没有 ada:*:文件用 node:fs;命令用 node:child_process(需 --allow-run);ada:env 需 --allow-host env 显式开放
 `)
 }

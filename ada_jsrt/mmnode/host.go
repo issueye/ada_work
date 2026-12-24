@@ -1,122 +1,160 @@
-// 本文件是 jsrt.Host 的本地实现:一个不进 agent 内核的事件总线与配套能力。
+// 本文件是 jsrt.Host 的 mmnode 适配层:机制全部来自 pluginhost,
+// 这里只做翻译——把 Bus/pluginhost.Session/Exec 接到 jsrt 的回调形状上,
+// 并保留 mmnode 自己的 stdin/print/诊断落点。
 //
-// 为什么自己实现而不是复用 ada_go 的 bridge:bridge 是「插件 + kernel + 工具注册表」
-// 的装配体,而 mmnode 连 kernel 都没有。这里只需要语义等价的最小件:
-// 服务表、事件总线、清理栈、waterfall 中间件链、工具注册表、私有 KV。
-//
-// 所有回调都在 jsrt 的 worker goroutine 上执行(见 jsrt.Host 的约定),
-// 但 emit 可以跨 goroutine 触发,所以内部状态一律加锁。
+// 设计边界不变:默认只给 node:*,一个 ada:* 都不注册。注册表里
+// 只放纯机制模块(EnvModule),且只有 Options.HostModules 显式
+// 列出的命名空间才进模块表、才过 dispatch 门禁——能力显式
+// opt-in,不默认开放。子进程出口同理:--allow-run
+// (Permissions.Child.Enabled)才接 pluginhost.Exec。
 package mmnode
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"sort"
+	"path"
+	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/issueye/ada_jsrt/jsrt"
 	"github.com/issueye/ada_jsrt/nodehost"
+	"github.com/issueye/ada_jsrt/pluginhost"
 )
 
-// 本地总线与工具的限额:它们是「误用保护」,不是业务流程。
-const (
-	// defaultListenerTimeout 是单个同步监听器的预算。
-	defaultListenerTimeout = 30 * time.Second
-	// defaultMaxListeners 限制单事件的监听器数,防止监听器炸弹。
-	defaultMaxListeners = 256
-	// defaultMaxTools 限制 ctx.tool 注册数。
-	defaultMaxTools = 256
-	// bgQueue 是后台任务队列上限;满了丢弃并记日志,不阻塞事件。
-	bgQueue = 16
-	// maxLogLines 是失败回显保留的诊断行数。
-	maxLogLines = 256
-)
+// maxLogLines 是失败回显保留的诊断行数。
+const maxLogLines = 256
 
-// listener 是一条已注册的「宿主 → JS」回调。
-type listener struct {
-	invoke  func(ctx context.Context, payload any) (any, error)
-	timeout time.Duration
-	// background 表示它是后台监听:事件到达只排队,处理在独立调用里跑。
-	background bool
-}
-
-// wfEntry 是一条 waterfall 中间件;priority 越大越先执行(与 bridge 同语义)。
-type wfEntry struct {
-	priority int
-	invoke   func(ctx context.Context, input any, next func(any) (any, error)) (any, error)
-}
-
-// toolEntry 是一个已注册的工具定义;v1 只登记,不提供调用入口。
-type toolEntry struct {
-	name     string
-	summary  string
-	readOnly bool
-	invoke   func(ctx context.Context, args any) (any, error)
-}
-
-// localHost 是 mmnode 的宿主能力集合。
+// localHost 是 mmnode 的宿主适配层:持有 pluginhost 的总线与会话,
+// 自己只管输出落点与 stdin。
 type localHost struct {
-	opts Options
+	opts    Options
+	bus     *pluginhost.Bus
+	session *pluginhost.Session
 
-	mu         sync.Mutex
-	services   map[string]*jsrt.Service
-	listeners  map[string][]listener
-	waterfall  map[string][]wfEntry
-	tools      map[string]toolEntry
-	store      map[string]string
-	sinks      []func(stream, text string)
-	logs       []string
-	background int
+	mu    sync.Mutex
+	sinks []func(stream, text string)
+	logs  []string
 
 	stdinMu sync.Mutex
-
-	effects closeOnce
 }
 
-// newHost 构造本地宿主;effects 交给 Run 在关闭前逆序执行。
-func newHost(opts Options) (*localHost, *closeOnce) {
-	h := &localHost{
-		opts:      opts,
-		services:  map[string]*jsrt.Service{},
-		listeners: map[string][]listener{},
-		waterfall: map[string][]wfEntry{},
-		tools:     map[string]toolEntry{},
-		store:     map[string]string{},
+// newHost 构造适配层:注册表只注册机制模块,会话按 HostModules
+// 裁剪(nil = 零命名空间);清理栈归 Bus 所有,Run/serve 在关闭前
+// 调 bus.Close 逆序执行。未知命名空间直接报错——显式 opt-in
+// 写错了名字,静默忽略只会让脚本在 import 处报一句看不懂的错。
+func newHost(opts Options) (*localHost, error) {
+	reg := pluginhost.NewRegistry()
+	if err := reg.Register(pluginhost.EnvModule()); err != nil {
+		return nil, err
 	}
-	return h, &h.effects
+	allow := normalizeHostModules(opts.HostModules)
+	for _, ns := range allow {
+		if ns == "*" {
+			continue
+		}
+		known := false
+		for _, name := range reg.Namespaces() {
+			if name == ns {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return nil, fmt.Errorf("mmnode: --allow-host 命名空间 %q 未注册(mmnode 当前只有 env 可显式开放;其余 ada:* 是 agent 能力,不提供)", ns)
+		}
+	}
+
+	h := &localHost{opts: opts}
+	h.session = reg.Open(pluginhost.Consumer{PluginID: "mmnode"}, allow)
+	h.bus = pluginhost.NewBus(pluginhost.BusOptions{
+		// OnService 是 serve 模式的接缝:脚本注册 mmnode:ipc 的 handler 时,
+		// 宿主要拿到这个可调用的 Service 才能把帧派发进去。Bus 的服务值
+		// 是 any,类型断言在适配层做;断言失败说明登记的不是 jsrt 服务。
+		OnProvide: func(name string, value any) error {
+			if opts.OnService == nil {
+				return nil
+			}
+			svc, ok := value.(*jsrt.Service)
+			if !ok {
+				return fmt.Errorf("ctx.provide: 服务 %q 不是 jsrt 服务", name)
+			}
+			return opts.OnService(name, svc)
+		},
+		// 监听器错误经总线回调上报,落到与从前相同的诊断出口。
+		OnError: func(text string) { h.write("err", text) },
+	})
+	// 会话释放最先登记、最后执行:JS 的 effect 清理跑完之后再
+	// Dispose 宿主模块实例,顺序与「先脚本、后宿主」一致。
+	h.bus.AddCleanup(h.session.Close)
+	return h, nil
+}
+
+// normalizeHostModules 归一化 HostModules:去空白、去空项;
+// nil 保持 nil(零命名空间,与「显式空列表」同义但保留原形)。
+func normalizeHostModules(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, 0, len(in))
+	for _, ns := range in {
+		if ns = strings.TrimSpace(ns); ns != "" {
+			out = append(out, ns)
+		}
+	}
+	return out
+}
+
+// hostModuleAllowed 报告某 ada:* 命名空间是否被显式开放
+// (loader 据此决定 external 还是报迁移提示)。
+func hostModuleAllowed(opts Options, namespace string) bool {
+	for _, ns := range normalizeHostModules(opts.HostModules) {
+		if ns == "*" || ns == namespace {
+			return true
+		}
+	}
+	return false
 }
 
 // host 返回交给 jsrt 的能力集合。nil 字段表示「本宿主不启用该能力」。
 //
-// Dispatch / Exec / HTTPDo / DNSLookup / NetDial / TLSDial 全部留 nil
-// (网络由下面 nodehost.Bind 接上):文件走 node:fs(由 Permissions.FS
-// 决定),网络走 node:* 的直连实现;ada:* 宿主模块与子进程出口在
-// mmnode 改用 pluginhost 时再接(第四批)。
+// 总线机制(provide/emit/on/effect/waterfall/tool/store)与
+// dispatch 全部接 pluginhost;Exec 只在 Child 启用时接
+// (显式 opt-in:--allow-run 才有子进程出口,未启用时
+// node:child_process 按不可用报错,语义不变;程序白名单仍由
+// jsrt 在调用点先查)。网络出口由 nodehost.Bind 接上。
 func (h *localHost) host() jsrt.Host {
 	hst := jsrt.Host{
-		Provide:           h.provide,
-		Emit:              h.emit,
-		On:                h.on,
-		OnBackground:      h.onBackground,
-		Effect:            h.effect,
-		Waterfall:         h.waterfall0,
-		WaterfallPriority: h.waterfallPriority,
-		Tool:              h.tool,
-		StoreGet:          h.storeGet,
-		StoreSet:          h.storeSet,
-		StoreDelete:       h.storeDelete,
-		StoreList:         h.storeList,
+		Provide: func(name string, svc *jsrt.Service) error {
+			if svc == nil {
+				// typed nil 进 any 就不是 nil 了:显式传 nil 让总线报同样的错。
+				return h.bus.Provide(name, nil)
+			}
+			return h.bus.Provide(name, svc)
+		},
+		Emit:              h.bus.Emit,
+		On:                h.bus.On,
+		OnBackground:      h.bus.OnBackground,
+		Effect:            h.bus.Effect,
+		Waterfall:         h.bus.Waterfall,
+		WaterfallPriority: h.bus.WaterfallPriority,
+		Tool:              h.bus.Tool,
+		StoreGet:          h.bus.StoreGet,
+		StoreSet:          h.bus.StoreSet,
+		StoreDelete:       h.bus.StoreDelete,
+		StoreList:         h.bus.StoreList,
+		Dispatch:          h.dispatch,
+		DispatchAsync:     h.dispatch,
+	}
+	if permissionsOf(h.opts).Child.Enabled {
+		hst.Exec = h.exec
 	}
 	// stdin 只在调用方给了来源时才接(serve 模式的 stdin 归 IPC,见 Options.Stdin)。
 	if h.opts.Stdin != nil {
-		host := h
 		hst.StdinRead = func(ctx context.Context, maxBytes int) (string, error) {
-			return host.stdinRead(ctx, maxBytes)
+			return h.stdinRead(ctx, maxBytes)
 		}
 	}
 	// 网络能力与插件侧同一份实现(ADR 0028):HTTPDo/DNSLookup/NetDial/TLSDial 都交给 nodehost。
@@ -124,6 +162,71 @@ func (h *localHost) host() jsrt.Host {
 	// 宿主只负责「实现成一个直连」,不做策略。
 	return nodehost.Bind(hst)
 }
+
+// dispatch 把 ada:* shim 的调用交给 pluginhost 会话;
+// 白名单门禁在会话内再查一遍,直调 dispatch 也不能绕过
+// HostModules。同步与异步共用同一实现(与 bridge 一致)。
+func (h *localHost) dispatch(ctx context.Context, namespace, method, payloadJSON string) (string, error) {
+	out, err := h.session.Dispatch(ctx, pluginhost.CallInfo{PluginID: "mmnode"}, namespace, method, []byte(payloadJSON))
+	return string(out), err
+}
+
+// exec 是 node:child_process 的出口:把虚拟 cwd 翻译成真实路径
+// 后交给 pluginhost.Exec 直接执行。
+//
+// JS 侧(child_process.js)传的 dir 恒为虚拟路径:缺省 /workspace,
+// 相对 cwd 拼到 /workspace 下,越界在 JS 侧就被拒。jsrt 的
+// nativeExec 缺省也是 /workspace。这里按挂载点翻译:dir 在
+// Mount 下就映射到 Root 下同名位置;/workspace 在 Mount 不是
+// 它时作别名处理(JS 侧写死了这个缺省,自定义 Mount 不该让
+// child_process 的缺省 cwd 失效)。翻译不出(越界/未知绝对路径)
+// 直接报错,不把虚拟路径原样交给操作系统。
+func (h *localHost) exec(ctx context.Context, program string, args []string, dir string, options string) (string, error) {
+	realDir, err := h.realDir(dir)
+	if err != nil {
+		return "", err
+	}
+	return pluginhost.Exec(ctx, program, args, realDir, options)
+}
+
+// realDir 把脚本看到的虚拟目录翻译成宿主真实目录(见 exec 注释)。
+func (h *localHost) realDir(dir string) (string, error) {
+	perms := permissionsOf(h.opts)
+	root := perms.FS.Root
+	if strings.TrimSpace(root) == "" {
+		root = rootOf(h.opts)
+	}
+	mount := perms.FS.Mount
+	if strings.TrimSpace(mount) == "" {
+		mount = mountOf(h.opts)
+	}
+	mount = path.Clean("/" + strings.TrimPrefix(mount, "/"))
+
+	if strings.TrimSpace(dir) == "" {
+		return root, nil
+	}
+	vdir := strings.ReplaceAll(dir, "\\", "/")
+	if !strings.HasPrefix(vdir, "/") {
+		vdir = path.Join(mount, vdir)
+	}
+	vdir = path.Clean(vdir)
+	for _, base := range []string{mount, "/workspace"} {
+		if vdir == base {
+			return root, nil
+		}
+		if strings.HasPrefix(vdir, base+"/") {
+			rel := strings.TrimPrefix(vdir, base+"/")
+			return filepath.Join(root, filepath.FromSlash(rel)), nil
+		}
+	}
+	return "", fmt.Errorf("child_process cwd 必须位于 %s 下: %s", mount, dir)
+}
+
+// serviceNames 返回已提供服务的名字(排序),供 CLI 的 --list-services。
+func (h *localHost) serviceNames() []string { return h.bus.ServiceNames() }
+
+// toolNames 返回已注册的工具名(排序),供 CLI 的 --list-tools。
+func (h *localHost) toolNames() []string { return h.bus.ToolNames() }
 
 // stdinRead 读一段标准输入。空串表示 EOF(jsrt 的约定),读取本身在调用方的 goroutine 上。
 //
@@ -238,268 +341,4 @@ func (h *localHost) logLines() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return append([]string{}, h.logs...)
-}
-
-// provide 实现 ctx.provide(name, value)。
-//
-// OnService 是 serve 模式的接缝:脚本注册 mmnode:ipc 的 handler 时,宿主要拿到
-// 这个可调用的 Service 才能把帧派发进去。它在锁外调用(回调里可能再去碰宿主状态)。
-func (h *localHost) provide(name string, svc *jsrt.Service) error {
-	if svc == nil {
-		return fmt.Errorf("ctx.provide: 服务 %q 为 nil", name)
-	}
-	h.mu.Lock()
-	if _, exists := h.services[name]; exists {
-		h.mu.Unlock()
-		return fmt.Errorf("ctx.provide: 服务 %q 已存在", name)
-	}
-	h.services[name] = svc
-	h.mu.Unlock()
-	if h.opts.OnService != nil {
-		if err := h.opts.OnService(name, svc); err != nil {
-			h.mu.Lock()
-			delete(h.services, name)
-			h.mu.Unlock()
-			return err
-		}
-	}
-	return nil
-}
-
-// serviceNames 返回已提供服务的名字(排序),供 CLI 的 --list-services。
-func (h *localHost) serviceNames() []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	out := make([]string, 0, len(h.services))
-	for name := range h.services {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// emit 实现 ctx.emit(event, payload):同步广播给已注册的监听器。
-//
-// 监听器抛错只记日志,不影响 emit 本身 —— 与 bridge 的约定一致:
-// 一个后台刷新失败不该毁掉触发它的那次调用。
-func (h *localHost) emit(event string, payload any) error {
-	if event == "" {
-		return fmt.Errorf("ctx.emit: 事件名不能为空")
-	}
-	h.mu.Lock()
-	items := append([]listener{}, h.listeners[event]...)
-	h.mu.Unlock()
-
-	for _, l := range items {
-		if l.background {
-			// 事件已经到达:只把载荷排队,真正的处理在独立调用里跑。
-			h.enqueue(event, l, payload)
-			continue
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), l.timeout)
-		_, err := l.invoke(ctx, payload)
-		cancel()
-		if err != nil {
-			h.write("err", fmt.Sprintf("监听器处理 %q 失败: %v", event, err))
-		}
-	}
-	return nil
-}
-
-// enqueue 投递一次后台处理;队列满时丢弃并记日志(不阻塞事件)。
-func (h *localHost) enqueue(event string, l listener, payload any) {
-	h.mu.Lock()
-	if h.background >= bgQueue {
-		h.mu.Unlock()
-		h.write("err", fmt.Sprintf("后台监听队列已满,丢弃 %q 的一次事件", event))
-		return
-	}
-	h.background++
-	h.mu.Unlock()
-
-	go func() {
-		defer func() {
-			h.mu.Lock()
-			h.background--
-			h.mu.Unlock()
-		}()
-		ctx, cancel := context.WithTimeout(context.Background(), l.timeout)
-		defer cancel()
-		if _, err := l.invoke(ctx, payload); err != nil {
-			h.write("err", fmt.Sprintf("后台监听处理 %q 失败: %v", event, err))
-		}
-	}()
-}
-
-// on 实现 ctx.on(event, handler):同步监听。
-func (h *localHost) on(event string, invoke func(ctx context.Context, payload any) (any, error)) error {
-	return h.addListener(event, listener{invoke: invoke, timeout: defaultListenerTimeout})
-}
-
-// onBackground 实现 ctx.on(..., {background:true, timeoutMs})。
-//
-// mmnode 只运行一个 JS worker,所以「后台」的语义只能是「不阻塞 emit 的返回」:
-// 处理仍然回到同一个运行时执行,与工具调用串行。这个限制与 ada_go 的
-// ts-background.md §5 是同一条,必须写进文档。
-func (h *localHost) onBackground(event string, invoke func(ctx context.Context, payload any) (any, error), timeout time.Duration) error {
-	if timeout <= 0 {
-		timeout = defaultListenerTimeout
-	}
-	return h.addListener(event, listener{invoke: invoke, timeout: timeout, background: true})
-}
-
-// addListener 是两条注册路径共用的限额与落表逻辑。
-func (h *localHost) addListener(event string, l listener) error {
-	if event == "" {
-		return fmt.Errorf("ctx.on: 事件名不能为空")
-	}
-	if l.invoke == nil {
-		return fmt.Errorf("ctx.on: handler 不能为空")
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if len(h.listeners[event]) >= defaultMaxListeners {
-		return fmt.Errorf("ctx.on: 事件 %q 的监听器超过上限 %d", event, defaultMaxListeners)
-	}
-	h.listeners[event] = append(h.listeners[event], l)
-	return nil
-}
-
-// effect 实现 ctx.effect(label, cleanup):登记到清理栈,关闭前逆序执行。
-func (h *localHost) effect(label string, dispose func(ctx context.Context) error) error {
-	if dispose == nil {
-		return fmt.Errorf("ctx.effect: cleanup 不能为空")
-	}
-	h.effects.add(func(ctx context.Context) error {
-		if err := dispose(ctx); err != nil {
-			return fmt.Errorf("effect %q 清理失败: %w", label, err)
-		}
-		return nil
-	})
-	return nil
-}
-
-// waterfall0 实现不带优先级的 ctx.waterfall。
-func (h *localHost) waterfall0(event string, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error {
-	return h.waterfallPriority(event, 0, invoke)
-}
-
-// waterfallPriority 登记一条中间件:priority 越大越先执行,同级按注册顺序。
-func (h *localHost) waterfallPriority(event string, priority int, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error {
-	if event == "" {
-		return fmt.Errorf("ctx.waterfall: 事件名不能为空")
-	}
-	if invoke == nil {
-		return fmt.Errorf("ctx.waterfall: handler 不能为空")
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.waterfall[event] = append(h.waterfall[event], wfEntry{priority: priority, invoke: invoke})
-	return nil
-}
-
-// runWaterfall 让宿主侧(测试与将来的 host 能力)能跑一遍中间件链。
-//
-// 顺序在调用时排序:注册顺序不影响结果,高优先级在外层(与 bridge 的装饰器链同语义)。
-//
-//lint:ignore U1000 预留给 serve 模式的宿主侧 waterfall,目前无调用点
-func (h *localHost) runWaterfall(ctx context.Context, event string, input any) (any, error) {
-	h.mu.Lock()
-	entries := append([]wfEntry{}, h.waterfall[event]...)
-	h.mu.Unlock()
-	sort.SliceStable(entries, func(i, j int) bool {
-		return entries[i].priority > entries[j].priority
-	})
-	var call func(i int, value any) (any, error)
-	call = func(i int, value any) (any, error) {
-		if i >= len(entries) {
-			return value, nil
-		}
-		return entries[i].invoke(ctx, value, func(next any) (any, error) {
-			return call(i+1, next)
-		})
-	}
-	return call(0, input)
-}
-
-// tool 实现 ctx.tool(spec, handler):v1 只登记(没有调用入口)。
-//
-// 保留它的理由与插件规范一致:apply 里注册工具是常见写法,拒绝注册会让
-// 「同一份脚本两处都能跑」不成立。
-func (h *localHost) tool(name, summary string, _ map[string]any, readOnly bool, _ time.Duration, invoke func(ctx context.Context, args any) (any, error)) error {
-	if strings.TrimSpace(name) == "" {
-		return fmt.Errorf("ctx.tool: name 不能为空")
-	}
-	if invoke == nil {
-		return fmt.Errorf("ctx.tool: handler 不能为空")
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if len(h.tools) >= defaultMaxTools {
-		return fmt.Errorf("ctx.tool: 工具数超过上限 %d", defaultMaxTools)
-	}
-	if _, exists := h.tools[name]; exists {
-		return fmt.Errorf("ctx.tool: 工具 %q 重复注册", name)
-	}
-	h.tools[name] = toolEntry{name: name, summary: summary, readOnly: readOnly, invoke: invoke}
-	return nil
-}
-
-// toolNames 返回已注册的工具名(排序),供 CLI 的 --list-tools。
-func (h *localHost) toolNames() []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	out := make([]string, 0, len(h.tools))
-	for name := range h.tools {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// storeGet 实现 ctx.store.get(key):键不存在返回 "null"。
-func (h *localHost) storeGet(_ context.Context, key string) (string, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if v, ok := h.store[key]; ok {
-		return v, nil
-	}
-	return "null", nil
-}
-
-// storeSet 实现 ctx.store.set(key, valueJSON)。
-func (h *localHost) storeSet(_ context.Context, key, valueJSON string) error {
-	if key == "" {
-		return fmt.Errorf("ctx.store.set: key 不能为空")
-	}
-	h.mu.Lock()
-	h.store[key] = valueJSON
-	h.mu.Unlock()
-	return nil
-}
-
-// storeDelete 实现 ctx.store.delete(key);删不存在的键不算错误。
-func (h *localHost) storeDelete(_ context.Context, key string) error {
-	h.mu.Lock()
-	delete(h.store, key)
-	h.mu.Unlock()
-	return nil
-}
-
-// storeList 实现 ctx.store.list(prefix):返回键名数组 JSON。
-func (h *localHost) storeList(_ context.Context, prefix string) (string, error) {
-	h.mu.Lock()
-	keys := make([]string, 0, len(h.store))
-	for k := range h.store {
-		if strings.HasPrefix(k, prefix) {
-			keys = append(keys, k)
-		}
-	}
-	h.mu.Unlock()
-	sort.Strings(keys)
-	b, err := json.Marshal(keys)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
 }

@@ -24,7 +24,7 @@ func mountProjectionArtifact(t *testing.T, name, src string) session.Session {
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 bridge 失败: %v", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
@@ -63,6 +64,10 @@ func TestPrecompileWritesArtifactAndManifest(t *testing.T) {
 	}
 	app := kernel.New(kernel.Options{})
 	defer func() { _ = app.Stop(context.Background()) }()
+	// 第四批起 TS 插件装配要求 host.modules 在场(bridge 不再兜底)。
+	if _, err := app.Plugin(hostmod.Plugin(), kernel.NewConfig(nil)); err != nil {
+		t.Fatal(err)
+	}
 	f, err := app.Plugin(p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatal(err)

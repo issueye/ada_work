@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,8 +81,16 @@ func Lookup(opts Options) func(m *plugin.Manifest) (kernel.Plugin, error) {
 				}
 				hostAllow = bridge.LegacyHostNamespaces()
 			}
+			// host.modules 是 TS 插件的机制依赖(ada:* 宿主模块注册表):
+			// 声明为可选 inject 只为装配排序——host-modules 插件在场时
+			// 先于 TS 插件 Apply;不在场时 bridge Apply 明确报错,
+			// 而不是让插件 pending 到超时才发现 preset 漏装。
+			optional := append([]string{}, m.Inject.Optional...)
+			if !slices.Contains(optional, "host.modules") && !slices.Contains(m.Inject.Required, "host.modules") {
+				optional = append(optional, "host.modules")
+			}
 			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
-				Inject:       kernel.Inject{Names: m.Inject.Required, Optional: m.Inject.Optional},
+				Inject:       kernel.Inject{Names: m.Inject.Required, Optional: optional},
 				ConfigSchema: cfgSchema, HostAllow: hostAllow, Pool: pool, CPUBudget: opts.CPUBudget})
 		case "ui":
 			return nil, fmt.Errorf("loader: 插件 %q 只有界面(kind=ui),没有 agent 实现;它只能装给桌面宿主", m.ID)

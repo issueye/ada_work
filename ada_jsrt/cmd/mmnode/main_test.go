@@ -364,3 +364,35 @@ export function main(): number {
 		t.Fatalf("负预算应为用法错误 2,实际 %d", code)
 	}
 }
+
+// TestAllowHostFlag 守住 --allow-host 整链:给了 env 才能
+// import ada:env;不给时失败且提示给出正确开关。
+func TestAllowHostFlag(t *testing.T) {
+	t.Setenv("MMNODE_CLI_GREETING", "cli-你好")
+	root := writeTree(t, map[string]string{
+		"script.ts": `
+import { expand } from "ada:env";
+export function main(): number {
+  console.log("expanded:" + expand("${MMNODE_CLI_GREETING}"));
+  return 0;
+}
+`,
+	})
+	var stdout, stderr bytes.Buffer
+	code := run("run", []string{"script.ts", "--root", root, "--allow-host", "env"}, &stdout, &stderr)
+	if code != mmnode.ExitOK {
+		t.Fatalf("--allow-host env 应能跑,退出码 %d(stderr=%s)", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "expanded:cli-你好") {
+		t.Fatalf("expand 结果应到 stdout: %q", stdout.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = run("run", []string{"script.ts", "--root", root}, &stdout, &stderr)
+	if code == mmnode.ExitOK {
+		t.Fatal("不给 --allow-host 时 import ada:env 应失败")
+	}
+	if !strings.Contains(stderr.String(), "--allow-host env") {
+		t.Fatalf("失败提示应给出 --allow-host env: %q", stderr.String())
+	}
+}

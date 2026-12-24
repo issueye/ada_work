@@ -24,6 +24,7 @@ import (
 // agentEnable 是 examples/agent/agent.preset.json 的候选插件集合:
 // 测试里装配 agent 栈时直接复用,避免每处各抄一份插件列表(抄的那份一定会漂移)。
 var agentEnable = []string{
+	"host-modules",
 	"agent-loop", "approval-gate", "compaction-basic", "fs-local",
 	"llm-openai", "llm-replay", "plan", "seam-approval", "seam-fs", "seam-llm",
 	"seam-prompts", "seam-session", "seam-tools", "session-jsonl", "session-memory",

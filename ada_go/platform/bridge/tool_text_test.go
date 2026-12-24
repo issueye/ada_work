@@ -22,7 +22,7 @@ func mountBuiltin(t *testing.T, app *kernel.App, id string, cfg map[string]any) 
 	if mk == nil {
 		t.Fatalf("内置插件缺失: %s", id)
 	}
-	f, err := app.Plugin(mk(), kernel.NewConfig(cfg))
+	f, err := mountPlugin(t, app, mk(), kernel.NewConfig(cfg))
 	if err != nil {
 		t.Fatalf("挂载 %s 失败: %v", id, err)
 	}

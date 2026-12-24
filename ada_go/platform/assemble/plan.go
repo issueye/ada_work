@@ -198,6 +198,17 @@ func Plan(manifests []*plugin.Manifest) *Report {
 		}
 		edges[from][to] = true
 	}
+	// host.modules 是 kind=ts 插件的机制依赖(ada:* 宿主模块注册表,
+	// bridge 装配时必须在场):清单里不逐个声明,计划期统一给
+	// 提供者 → 全部 TS 插件加顺序边;提供者缺席时不阻断计划,
+	// bridge Apply 会明确报错指明 preset 要装 host-modules。
+	if ids := providers["host.modules"]; len(ids) == 1 {
+		for _, m := range actionable {
+			if m.Kind == "ts" {
+				addEdge(ids[0], m.ID)
+			}
+		}
+	}
 	for _, m := range actionable {
 		for _, name := range m.Inject.Required {
 			ids := providers[name]

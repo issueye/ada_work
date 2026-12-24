@@ -38,7 +38,7 @@
 |---|---|---|
 | 1 | 名字就是 **`mmnode`** | 包 `ada_jsrt/mmnode`、命令 `ada_jsrt/cmd/mmnode` |
 | 2 | 根目录语义**像 node**：默认取进程 cwd，脚本路径按命令行给的相对/绝对路径走 | `--root` 默认 `.`；`FS.Root` 与 esbuild `AbsWorkingDir` 同一值 |
-| 3 | 文件 API 走 **`node:fs`**，不提供 `ada:fs` | `jsrt` 的 moejs `node:fs` + `Permissions.FS`；`ada:*` 一个都不注册 |
+| 3 | 文件 API 走 **`node:fs`**，不提供 `ada:fs` | `jsrt` 的 moejs `node:fs` + `Permissions.FS`；`ada:*` 默认一个都不注册；纯机制模块 `env` 可经 `--allow-host env` 显式 opt-in（第四批） |
 | 4 | `mmnode build` 产物**能直接当插件 `artifact`**，且**顺带生成 `plugin.json` 草稿** | 产物是 `compile.Artifact` JSON + `plugin.json`（见 §4.12） |
 | 5 | 父侧接入走 **`seam/shell` 新增的交互式 stdio**（`Shell.Open` → `Session`），不新增 `seam/worker` | [ADR 0024](../../ada_go/docs/adr/0024-shell-interactive-stdio.md) |
 | 6 | **重启/退避/熔断归桌面宿主的进程管理器**（`ada_chat` 的 `Supervisor`/`Keeper`），mmnode 只保证干净退出 | §4.11「谁负责重启」 |
@@ -105,7 +105,7 @@
 - **不做包管理器**：没有 `npm i`、没有 lockfile 生成;`package.json` 只读 `dependencies`
   声明面(§4.6.2),安装仍由作者自己的包管理器在构建前完成;
 - **不做 REPL / 调试器**：没有 `--inspect`，调试靠 `console` + IPC 日志；
-- **不做 agent**：没有 kernel/preset/fiber/seam/policy；`ada:*` 一律不可用（`check` 给 `node:*` 迁移提示）；
+- **不做 agent**：没有 kernel/preset/fiber/seam/policy；`ada:*` 默认一律不可用（`check` 给 `node:*` 迁移提示），只有纯机制模块 `env` 可经 `--allow-host env` 显式 opt-in；
 - **不做新宿主协议**：对外仍然只有 RPC。mmnode IPC 是**父子进程通道**，不替代 RPC，
   也不把 agent 语义塞进执行层；
 - **不做沙箱**：与 `go run` 同级信任；跑不可信代码请用子进程 + OS 隔离。
@@ -192,7 +192,8 @@ ada_jsrt/
   mmnode/                  ✅ P0：宿主实现
     mmnode.go              Run/BuildArtifact/Options、入口分发、退出码；assemble 与 serve 共用
     loader.go              磁盘入口 → esbuild metafile 依赖图 → 合成入口
-    host.go                jsrt.Host 的本地实现(provide/emit/on/effect/waterfall/tool/store)
+    host.go                jsrt.Host 的适配层:机制接 pluginhost 的 Bus/Session/Exec,只留 stdin/print/诊断落点
+  pluginhost/              宿主模块反转注册机制:Registry/Session/Dispatch + Bus(总线)+ Exec(子进程出口)+ EnvModule
     defaults.go            默认权限/配额、process 注入、输出落点
     artifact.go            产物落盘 + plugin.json 草稿
     serve.go               ✅ P1：子侧 serve + 父侧 Worker/Spawn/Serve + 握手/取消/关闭
@@ -260,7 +261,7 @@ P1 之后的拆分计划（**下一步就要做，不是待办清单**）：`ser
 | `process.env` | 默认全部可读、进程内可写 | `--env NAME,...` 收窄；`Set` 只改 JS 视图 |
 | `process.exitCode` | 可写；`process.exit()` 优先 | §4.5 |
 | stdout / stderr | `run` 模式：`console.log/info/debug` → stdout，`warn/error` → stderr；`ctx.log` → stderr。`serve` 模式：**全部 → stderr**（stdout 是 IPC 通道） | §4.4 |
-| stdin | v1 不提供；P2 加 `Host.Stdin`（`serve` 模式下 stdin 是 IPC 通道，不能再当输入） | §4.4 |
+| stdin | ✅ P2：`Host.StdinRead`（`serve` 模式下 stdin 是 IPC 通道，不能再当输入） | §4.4 |
 | 结束 | `main()` 结算 / `process.exit(n)` / 信号 / `--timeout`；`serve` 模式到 `mmnode/shutdown` 或 stdin EOF | §4.3 |
 | 退出码 | `0` 成功；`1` 编译或运行失败；`2` 用法错误；`124` 墙钟超时；`125` CPU 忙碌预算超限；`130` SIGINT；`143` SIGTERM | 与 `ada` CLI（0/1/2）对齐并扩展；124/125 分开是让 shell/CI 区分「等太久」与「烧太多 CPU」（§4.3.2） |
 
@@ -273,7 +274,7 @@ P1 之后的拆分计划（**下一步就要做，不是待办清单**）：`ser
 | mmnode 专有 | `mmnode:ipc`（仅 `serve`/嵌入模式注册） | §4.11 |
 | 产物内部 | `__mmnode_globals.ts`（生成文件，不是模块名） | 合成入口 import 它，脚本不该直接引 |
 | 第三方依赖 | 裸说明符（`lodash`、`pkg/sub`、`@scope/pkg`） | 仅限 `package.json` 的 `dependencies` 声明过的包,构建期打包(§4.6.2);未声明/版本不符/`.node` 一律拒绝并给出修法 |
-| **禁止** | `ada:*`、`node:worker_threads`/`vm`/`inspector`/`cluster`、`file:`/`http:`/`data:` 说明符、相对路径直达 `node_modules` | 报错文案要说明替代写法（「`ada:fs` 请改用 `node:fs`」、依赖按包名 import 并声明） |
+| **禁止** | 未显式开放的 `ada:*`（`ada:env` 需 `--allow-host env`）、`node:worker_threads`/`vm`/`inspector`/`cluster`、`file:`/`http:`/`data:` 说明符、相对路径直达 `node_modules` | 报错文案要说明替代写法（「`ada:fs` 请改用 `node:fs`」、依赖按包名 import 并声明） |
 
 **文件 API 的迁移提示**（决策 3：只给 `node:fs`）：`check` 对 `ada:fs` / `ada:shell` /
 `ada:store` / `ada:secrets` 给出对照表：
@@ -298,7 +299,7 @@ P1 之后的拆分计划（**下一步就要做，不是待办清单**）：`ser
 | 定时器不跨调用（插件语义） | **偏离**：mmnode 是 Resident，定时器是进程级 |
 | 周期任务用 `sched` | **偏离**：无 `ada:sched`；脚本用 `setInterval` 或 IPC 由父侧驱动 |
 | 没有 `console` | **偏离**：mmnode 提供 `console`（没有它就不叫 mini node） |
-| `ada:*` 模块 | **偏离**：一个都不给（决策 3 只留 `node:fs`） |
+| `ada:*` 模块 | **偏离**：默认一个都不给（决策 3 只留 `node:fs`）；纯机制模块 `env` 可 `--allow-host env` 显式 opt-in |
 | 注释/文案中文、标识符英文 | 同 |
 
 ### 4.3 执行模型
@@ -472,7 +473,7 @@ res := api.Build(api.BuildOptions{
     EntryPoints: []string{entryAbs}, AbsWorkingDir: root,
     Bundle: true, Write: false, Metafile: true,
     Format: api.FormatESModule, Target: api.ES2022,
-    External: []string{"node:*", "mmnode:*"},   // ada:* 不 external：要它直接报错
+    External: []string{"node:*", "mmnode:*"},   // ada:* 不进表：未开放的直接报错,显式开放的由图期插件逐个 external
 })
 // res.Metafile.Inputs：每个输入的 imports 就是图的边
 ```
@@ -484,7 +485,7 @@ bundle 输出。
 - 裸说明符（`lodash`）被图期插件捕获并标 external,不在图期解析,交给构建期
   依赖打包(§4.6.2)的声明门控;裸内置名（`path`、`fs/promises` 等）是宿主模块,
   同样 external 但不进清单;`file:`/`http:`/`data:` 说明符直接拒绝;
-- `ada:*` 同样在这一步报错，并给 §4.2 的迁移提示；
+- `ada:*` 默认同样在这一步报错，并给 §4.2 的迁移提示（`ada:env` 的提示给出 `--allow-host env`）；`Options.HostModules` 显式开放的命名空间由图期插件标 external，运行时由 pluginhost 会话注入 shim 并做 dispatch 门禁；
 - 图外的文件（`../outside.ts`）默认拒绝，`--allow-outside` 放开；
 - `tsconfig.json` 存在时读出透传 `TsconfigRaw`（装饰器、`useDefineForClassFields`）；
 - 默认 `SourceMap: true`，堆栈经 `mapStack` 映射回 `.ts`；
@@ -536,7 +537,7 @@ export * from "./<用户入口>";
 | 规则 | `require(` / `module.exports` → `cjs`;`eval(` / `new Function(` → `dynamic`。类别字段稳定,便于脚本化 |
 | 行号 | 用户源码的原始行号(`1` 起);只扫依赖图中的文件,无关文件不误报 |
 | 注释 | 去掉行内 `//` 后再匹配;多行块注释与字符串里的 `//` 仍可能误判(静态体检接受的精度) |
-| 迁移表 | `ada:*` 在依赖图阶段就失败,`specifierHint` 给逐项对照(`ada:fs`→`node:fs`、`ada:shell`→`node:child_process execFile`、`ada:store`→`ctx.store`/`node:fs`、`ada:secrets`→`process.env`、`ada:plan`/`ada:llm`→「属于 agent」) |
+| 迁移表 | `ada:*` 在依赖图阶段就失败,`specifierHint` 给逐项对照(`ada:fs`→`node:fs`、`ada:shell`→`node:child_process execFile`、`ada:store`→`ctx.store`/`node:fs`、`ada:secrets`→`process.env`、`ada:plan`/`ada:llm`→「属于 agent」;`ada:env`→提示 `--allow-host env` 显式开放) |
 | 退出码 | 有任一规范问题 → 1(与编译失败同档);CLI 一次把结论与文件名都打出来 |
 | 不查什么 | `node:worker_threads` 等「链接期才暴露」的问题:它们在 Link 阶段已有明确报错,重复报只会更吵。裸说明符由声明门控在打包阶段把关(未声明/版本不符/`.node` 直接让 check 失败) |
 
@@ -559,19 +560,22 @@ export * from "./<用户入口>";
 
 ### 4.7 能力矩阵（Host 的本地实现）
 
+第四批起总线机制下沉 `pluginhost.Bus`（服务表/监听含后台队列/waterfall/工具登记/私有 KV/effects 清理栈），`mmnode/host.go` 只剩适配层：把 Bus/Session/Exec 接到 `jsrt.Host` 回调形状，保留 stdin/print/诊断落点。`Dispatch`/`DispatchAsync` 接 pluginhost 会话（注册表只注册纯机制 `EnvModule`，`HostModules` 白名单裁剪 + dispatch 门禁）；`Exec` 只在 `--allow-run` 时接 `pluginhost.Exec`。
+
 | `ctx.*` / 模块 | mmnode v1 | 实现要点 |
 |---|---|---|
 | `ctx.log` | ✅ | `Logf` → stderr（`Print` 只管 console，两路分开） |
-| `ctx.provide` | ✅ | 进程内 map；无消费者（`--list-services` 属 P3） |
-| `ctx.emit` / `ctx.on` | ✅ | 本地同步总线（handler 返回 error → JS 异常） |
-| `ctx.on(..., {background:true})` | ✅ | 单队列 + 并发 1 + 超时（照 `bridge.taskRunner` 语义，不依赖 kernel） |
-| `ctx.effect` | ✅ | LIFO 栈，`Close` 前逆序执行 |
-| `ctx.waterfall(..., priority)` | ✅ | 有序中间件链；`next` 同步 |
-| `ctx.tool` | ✅（注册） | 进程内注册表；`--list-tools`；v1 无调用入口 |
-| `ctx.store.*` | ✅ | 内存 KV（进程结束即丢） |
+| `ctx.provide` | ✅ | `pluginhost.Bus` 服务表（值是 `any`，`OnService` 钩子在适配层断言 `*jsrt.Service`）；`--list-services` |
+| `ctx.emit` / `ctx.on` | ✅ | `pluginhost.Bus` 同步总线；监听器抛错经 `OnError` 回调记诊断，不影响 emit |
+| `ctx.on(..., {background:true})` | ✅ | `pluginhost.Bus` 后台队列（上限 16，满了丢弃并记日志）+ 单次超时；处理仍回到同一 worker 串行 |
+| `ctx.effect` | ✅ | `pluginhost.Bus` 清理栈，关闭前逆序执行（会话释放最先登记、最后执行） |
+| `ctx.waterfall(..., priority)` | ✅ | `pluginhost.Bus` 优先级链（高优先级在外层）；`next` 同步 |
+| `ctx.tool` | ✅（注册） | `pluginhost.Bus` 工具登记；`--list-tools`；v1 无调用入口 |
+| `ctx.store.*` | ✅ | `pluginhost.Bus` 私有 KV（内存，进程结束即丢；缺键返回 `"null"`） |
 | `node:fs` / `node:fs/promises` | ✅ | moejs `node` 包 + `Permissions.FS`（`Allow` 逐路径） |
-| `node:child_process` | ✅（`--allow-run`） | `Host.ShellExec`：`os/exec` + `ChildPermission` 白名单 + 超时/输出截断 |
+| `node:child_process` | ✅（`--allow-run`，第四批起真正生效） | `Host.Exec` 接 `pluginhost.Exec`：直接执行（不经 shell）、`ChildPermission` 白名单在 jsrt 调用点先查、结果与 shell 贡献者同形 JSON、输出上限 256KiB（两流各半）、`timeoutMs` 超时终止、非零退出码结构化返回、无沙箱故 `enforced:false`；虚拟 cwd（`/workspace[/sub]`）在适配层翻译到 Root 下真实目录，自定义 Mount 时 `/workspace` 作别名。未 `--allow-run` 时出口不接，`child_process` 按不可用报错 |
 | `ada:fs` / `ada:shell` / `ada:store` / `ada:secrets` | ❌ | 决策 3；`check` 给 `node:*` 迁移表 |
+| `ada:env` | ✅ 显式 opt-in | `--allow-host env`（`Options.HostModules=["env"]`）才注入 shim 并过 dispatch 门禁；默认 import 失败并提示开关；未知命名空间装配期报错；serve 经 `ServeOptions.HostModules` + Spawn 转发 `--allow-host` |
 | `node:http`/`https`/`dns`/`net`/`tls` | ✅ P2(2026-12-09) | `nodehost`(ADR 0028)提供 HTTPDo/DNSLookup/NetDial/TLSDial;`net.createServer`/https 服务端仍不可用 |
 | `fetch` | ✅ P2(2026-12-09) | 出口判定是 `Host.HTTPDo`/`NetDial`/`TLSDial`(nodehost)或 `NetPermission` |
 | `mmnode:ipc` | ✅（`serve`/嵌入） | §4.11 |
@@ -585,7 +589,7 @@ export * from "./<用户入口>";
 | `Permissions.FS` | 启用；`Root=--root`（默认进程 cwd）；`Mount=/workspace`；`Cwd=/workspace`；**可写**；`Allow=[/workspace/**]`；`Watch=false` | 跑自己的代码；虚拟挂载保留，脚本路径与插件一致 |
 | `Permissions.Env` | `Allow=["*"]`，`Set=true` | 程序需要 `PATH`/`HOME`；`Set` 只改进程内视图 |
 | `Permissions.Net` | 零值（不启用逐主机门禁，直连，ADR 0011/0012） | 网络不是本地文件风险；`--deny-net`/`--allow-net` 收紧 |
-| `Permissions.Child` | 关闭 | 执行外部程序是显式能力，`--allow-run git,pwsh` 才开 |
+| `Permissions.Child` | 关闭 | 执行外部程序是显式能力，`--allow-run git,pwsh` 才开且才接 `pluginhost.Exec` 出口（第四批起真正能跑） |
 | `DisableDynamicCode` | `true` | 规范禁止 `eval` |
 | `Limits.MemoryBytes` | 256 MiB | 与 `node-runtime-design.md` 示例一致 |
 | `Limits.StartupTimeout` | 30s | 顶层 await 墙钟上限 |
@@ -602,7 +606,8 @@ CLI → Options 映射（只列差异项）：
 | `--deny <glob>` / `--allow <glob>` | `FS.Deny` / `FS.Allow` |
 | `--allow-watch` | `FS.Watch = true` |
 | `--deny-net` / `--allow-net <host[:port],...>` / `--allow-private-ips` | `Net.*` |
-| `--allow-run <prog,...>` | `Child.Enabled=true` + `Allow` |
+| `--allow-run <prog,...>` | `Child.Enabled=true` + `Allow`，并接 `Host.Exec` 出口 |
+| `--allow-host <ns,...>` | `Options.HostModules`（显式开放的 `ada:*` 命名空间，当前只有 `env`；默认一个都不给） |
 | `--env <NAME,...>` | `Env.Allow`（替换默认 `["*"]`） |
 | `--max-memory` / `--startup-timeout` / `--timeout` / `--cpu-budget` | `Limits.*` / 调用 ctx deadline（§4.3.2 的四类限额） |
 
@@ -1000,7 +1005,7 @@ mmnode IPC **仍然是两套语义**（RPC 是 agent 会话协议，mmnode IPC �
 | D6 | `console` 由生成的 JS 文件定义 | `Globals` 注入函数 | `FromGo` 不认函数值，会变空对象 |
 | D7 | v1 不做「空闲退出」 | JS 侧计数定时器伪造 | 只覆盖定时器，漏 socket/server/watch/pending promise；误判比不支持更糟 |
 | D8 | 默认宽松（FS 可写、网络直连） | 沿用插件默认全拒绝 | 信任模型是 `go run`；默认值进 CLI，不进 `jsrt` |
-| D9 | **`ada:*` 一个都不给**，文件走 `node:fs` | 提供 `ada:fs/shell/store/secrets` 子集 | 决策 3；两套路径语义（虚拟 + `os.Root`）会让脚本和审计都难对齐；`check` 给迁移表 |
+| D9 | **`ada:*` 默认一个都不给**，文件走 `node:fs`；纯机制模块 `env` 第四批起可 `--allow-host env` 显式 opt-in | 提供 `ada:fs/shell/store/secrets` 子集 | 决策 3；两套路径语义（虚拟 + `os.Root`）会让脚本和审计都难对齐；`check` 给迁移表 |
 | D10 | `check` 做静态体检 | 只靠运行时 `EvalError`/链接失败 | 规范条款应在跑之前报 |
 | D11 | `build --for-plugin` 产物直接可当插件 artifact | 只支持 run | 决策 4；同一份 TS 能先本地跑、再进插件，闭环才成立 |
 | D12 | IPC 用 **JSON-RPC 2.0 NDJSON over stdio** | ① 自定义二进制帧 ② 复用 RPC ③ TCP/命名管道 | ① 跨边界只传 JSON，帧要可读可调试；② RPC 是 agent 会话协议，塞脚本 RPC 会把控制面搞混；③ 跨平台 + 安全面更大，v1 不需要 |
@@ -1075,7 +1080,7 @@ P3 的桌面管理器接入要有 `ada_chat` 侧用例（现在 `keeper_test.go`
 3. **`import()` 只能取 Artifact 内的模块**(A3 已做):说明符走 `Artifact.Resolve`(相对路径/省略扩展名/`/index`),
    产物之外的一律 reject;`import.meta` 仍是空对象(Meta 未接)。
 4. **没有信号监听**：`process.on('SIGINT')` 不触发（宿主捕获信号后直接关）。
-5. **没有 `ada:*`**：agent 能力不属于 mmnode；`ada:fs` 请用 `node:fs`。
+5. **默认没有 `ada:*`**：agent 能力不属于 mmnode；`ada:fs` 请用 `node:fs`，`ada:env` 需 `--allow-host env` 显式开放。
 6. **虚拟路径**：脚本看到 `/workspace`，看不到宿主真实路径；报错里不泄露宿主根。
 7. **IPC 只有 stdio 与 inproc**：没有 TCP/命名管道；没有自动重连/重启（归父侧）。
 8. **IPC 只能传 JSON**：>256 KiB 的负载请传路径/句柄；没有共享内存。
@@ -1136,6 +1141,7 @@ mmnode run <script.ts|dir> [options] [-- args...]
   --allow-watch             允许 fs.watch/watchFile
   --deny-net | --allow-net <host[:port],...> | --allow-private-ips
   --allow-run <prog,...>    允许 child_process
+  --allow-host <ns,...>     显式开放 ada:* 命名空间（当前只有 env；默认一个都不给）
   --env <NAME,...>          收窄 process.env
   --max-memory 256MiB
   --startup-timeout 30s     启动墙钟上限

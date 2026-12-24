@@ -49,7 +49,7 @@ export function apply(ctx: Ctx) {
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount := func(plugin kernel.Plugin, cfg map[string]any) {
 		t.Helper()
-		if _, err := app.Plugin(plugin, kernel.NewConfig(cfg)); err != nil {
+		if _, err := mountPlugin(t, app, plugin, kernel.NewConfig(cfg)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", plugin.Name(), err)
 		}
 	}
@@ -64,7 +64,7 @@ export function apply(ctx: Ctx) {
 	mount(seamfs.Plugin(), nil)
 	mount(fslocal.Plugin(), map[string]any{"workspace": "", "tmp": t.TempDir()})
 	mount(seamtools.Plugin(), nil)
-	bf, err := app.Plugin(p, kernel.NewConfig(nil))
+	bf, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 bridge 失败: %v", err)
 	}

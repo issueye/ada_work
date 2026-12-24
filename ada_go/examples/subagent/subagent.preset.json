@@ -4,6 +4,7 @@
     "../../plugins"
   ],
   "enable": [
+    "host-modules",
     "agent-loop",
     "llm-replay",
     "seam-llm",

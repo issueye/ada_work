@@ -5,17 +5,38 @@ package agentloop_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
+	"github.com/issueye/ada_go_v2/platform/hostmod"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 )
 
 // mountTSDir 从源码目录装载一个 TS 插件并等待就绪。
+var hostModulesMounted sync.Map // *kernel.App -> bool
+
+// ensureHostModules 补挂 host-modules:第四批起 bridge 不再兜底注册表,
+// TS 插件装配要求 host.modules 服务在场(等价 preset enable 清单)。
+func ensureHostModules(t *testing.T, app *kernel.App) {
+	t.Helper()
+	if _, done := hostModulesMounted.LoadOrStore(app, true); done {
+		return
+	}
+	f, err := app.Plugin(hostmod.Plugin(), kernel.NewConfig(nil))
+	if err != nil {
+		t.Fatalf("挂载 host-modules 失败: %v", err)
+	}
+	if err := f.Ready(context.Background()); err != nil {
+		t.Fatalf("host-modules 未就绪: %v", err)
+	}
+}
+
 func mountTSDir(t *testing.T, app *kernel.App, dir string, cfg map[string]any) {
 	t.Helper()
+	ensureHostModules(t, app)
 	manifest, err := plugin.Load(dir)
 	if err != nil {
 		t.Fatalf("读取 %s 清单失败: %v", dir, err)

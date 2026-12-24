@@ -312,20 +312,23 @@ export function apply(ctx, config) {
 注册进 `host.modules` 服务（`platform/hostmod` 基础设施插件提供，
 `ada_jsrt/pluginhost` 是注册表/dispatch/门禁机制），bridge 只按白名单裁剪
 shim 并把 `__adaHost.dispatch(namespace, method, payloadJSON)` 接到会话上，
-不认识命名空间背后的业务。三批已全部迁移：第一批 `ada:env`（pluginhost 自带）、
+不认识命名空间背后的业务。四批已全部迁移（第四批：mmnode 改用 pluginhost、guard 棘轮、preset 装 host-modules 后删 bridge 兜底）：第一批 `ada:env`（pluginhost 自带）、
 `ada:sched`（`platform/sched` 自带，与桌面共用同一份 cron 实现）；第二批
 无状态 seam 模块 `ada:ask`/`ada:plan`/`ada:workspace`/`ada:secrets`/
 `ada:fs`/`ada:llm`/`ada:session`/`ada:prompt`；第三批有状态模块
 `ada:shell`/`ada:jobs`（同住 `plugins/seam/shell/hostmod`，jobs 的执行链
 就是 shell Chain）/`ada:tools`/`ada:subagent`/`ada:host`（各自住
 `plugins/seam/<name>/hostmod` 子包，seam 包本身仍只放类型/错误/事件名）。
+mmnode 同批改用 pluginhost：总线机制下沉 `pluginhost.Bus`、子进程出口接 `pluginhost.Exec`（`--allow-run` 才接、真正生效），注册表只放纯机制 `EnvModule` 且默认零命名空间，`ada:env` 需 `--allow-host env` 显式 opt-in。
 bridge 已无业务模块，`jsrt.Host` 已清掉全部业务字段，只留机制回调
 （provide/emit/on/effect/waterfall/tool/store/sessionStore、网络与子进程
 出口、stdin）与 dispatch/dispatchAsync。
 
-注册时机与 shim 收集（第二批定版）：贡献者**静态预注册**进注册表
-（`hostmod.DefaultRegistry`，bridge 在 `host.modules` 服务缺席时用它兜底，
-既有 preset 不迁移）；shim 在消费 TS 插件 Apply 时按注册表快照收集，
+注册时机与 shim 收集（第二批定版，第四批收尾）：贡献者**静态预注册**进
+注册表（`hostmod.DefaultRegistry`，由 `host-modules` 插件提供
+`host.modules` 服务）。**preset 的 enable 清单必须包含 `host-modules`**：
+第四批起 bridge 不再用默认注册表兜底，服务缺席时 TS 插件装配直接报错
+（loader 给 TS 插件声明了 `host.modules` 可选 inject 只为装配排序）；shim 在消费 TS 插件 Apply 时按注册表快照收集，
 经白名单与可用性（依赖服务是否在场，如 `ada:fs`/`ada:workspace`/`ada:ask`
 服务缺席时静态 import 失败，与迁移前一致）裁剪；dispatch 在调用时经
 `CallInfo.Services` 动态查贡献者自己的服务链，服务后装/卸载如实反映

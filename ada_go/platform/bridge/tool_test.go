@@ -50,7 +50,8 @@ func (f *fakeShell) Env() seamshell.Env { return fakeEnv{} }
 
 func mount(t *testing.T, app *kernel.App, p kernel.Plugin) *kernel.Fiber {
 	t.Helper()
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	ensureHostModules(t, app)
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载插件失败: %v", err)
 	}

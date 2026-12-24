@@ -4,6 +4,7 @@
     "../../plugins"
   ],
   "enable": [
+    "host-modules",
     "agent-loop",
     "compaction-basic",
     "llm-replay",

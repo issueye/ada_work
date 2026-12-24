@@ -11,7 +11,7 @@
 //
 // 注册时机与 shim 收集(第二批定版):
 //   - 注册:静态预注册。DefaultRegistry 在 host.modules 服务创建时
-//     (或 bridge 兜底时)就把全部内置贡献者注册好,不依赖 seam
+//     就把全部内置贡献者注册好,不依赖 seam
 //     插件的 Apply 顺序;贡献者在调用时经 CallInfo.Services 查
 //     自己的服务链,服务缺席/后卸载时调用报错。
 //   - shim 收集:消费 TS 插件 Apply 时按注册表快照收集,经白名单
@@ -41,8 +41,9 @@ import (
 const ServiceName = "host.modules"
 
 // DefaultRegistry 建一个预注册全部内置贡献者的注册表。
-// bridge 在 host.modules 服务缺席时用它兜底,保证既有 preset
-// 不迁移也能跑;服务在场时以服务为准,贡献者注册进同一张表。
+// 它只由 host-modules 插件在提供 host.modules 服务时调用;
+// preset 必须在 enable 清单里装 host-modules,bridge 不再兜底,
+// 服务缺席时 TS 插件装配直接报错(见 bridge.Apply)。
 func DefaultRegistry() *pluginhost.Registry {
 	reg := pluginhost.NewRegistry()
 	// 内置贡献者注册失败是编程错误(命名空间写死),装配期直接暴露。

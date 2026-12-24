@@ -35,7 +35,7 @@ func mountContextInject(t *testing.T, cfg map[string]any, withFS bool, dir strin
 	if err != nil {
 		t.Fatalf("构造 context-inject 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(cfg))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(cfg))
 	if err != nil {
 		t.Fatalf("挂载 context-inject 失败: %v", err)
 	}

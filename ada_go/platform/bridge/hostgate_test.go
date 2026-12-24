@@ -73,7 +73,7 @@ func mountHostGateProbe(t *testing.T, allow []string) hostGateProbe {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
@@ -179,7 +179,7 @@ export function apply(ctx: any) {
 		if err != nil {
 			return err
 		}
-		f, err := app.Plugin(p, kernel.NewConfig(nil))
+		f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 		if err != nil {
 			return err
 		}

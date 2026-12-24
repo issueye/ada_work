@@ -49,7 +49,7 @@ func mountHTTPHelper(t *testing.T, app *kernel.App, cfg map[string]any) *tools.R
 	if err != nil {
 		t.Fatalf("构造 http-helper 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(cfg))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(cfg))
 	if err != nil {
 		t.Fatalf("挂载 http-helper 失败: %v", err)
 	}

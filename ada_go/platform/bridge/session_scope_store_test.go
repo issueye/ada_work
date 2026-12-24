@@ -34,7 +34,7 @@ func mountSessionStore(t *testing.T) (*kernel.App, *seamtools.Registry, *session
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount := func(p kernel.Plugin) {
 		t.Helper()
-		if _, err := app.Plugin(p, kernel.NewConfig(nil)); err != nil {
+		if _, err := mountPlugin(t, app, p, kernel.NewConfig(nil)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
 	}
@@ -72,7 +72,7 @@ export function apply(ctx: Ctx) {
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 bridge 失败: %v", err)
 	}

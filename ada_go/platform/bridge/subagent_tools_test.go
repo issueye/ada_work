@@ -74,7 +74,7 @@ func mountSubagentHelperWith(t *testing.T, cfg map[string]any, backend subagent.
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount := func(p kernel.Plugin) {
 		t.Helper()
-		if _, err := app.Plugin(p, kernel.NewConfig(nil)); err != nil {
+		if _, err := mountPlugin(t, app, p, kernel.NewConfig(nil)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
 	}
@@ -114,7 +114,7 @@ func mountSubagentHelperWith(t *testing.T, cfg map[string]any, backend subagent.
 	if err != nil {
 		t.Fatalf("构造 subagent-helper 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(cfg))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(cfg))
 	if err != nil {
 		t.Fatalf("挂载 subagent-helper 失败: %v", err)
 	}

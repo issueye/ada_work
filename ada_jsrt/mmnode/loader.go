@@ -2,7 +2,9 @@
 //
 // 为什么依赖图用 esbuild 的 metafile 而不是正则扫 import:注释、模板串、动态
 // import() 都会让正则误判;metafile 是解析器的权威结果。裸说明符在图期被捕获
-// 交给构建期打包(deps.go),ada:* 仍报 "Could not resolve" 并给迁移提示。
+// 交给构建期打包(deps.go);ada:* 默认报 "Could not resolve" 并给
+// 迁移提示,只有 HostModules 显式开放的命名空间(如 env)才 external
+// 交给宿主注入的 shim。
 package mmnode
 
 import (
@@ -139,11 +141,19 @@ func resolveGraph(root, entryAbs string, opts Options) ([]string, []string, erro
 		Setup: func(build api.PluginBuild) {
 			// 裸说明符(第三方依赖)不在图期解析:记下来交给构建期打包,
 			// 并标 external 让 esbuild 不去 node_modules 里翻文件。
-			// ada:* 不捕获——它必须继续报 Could not resolve 并给迁移提示。
+			// ada:* 默认不捕获——它必须继续报 Could not resolve 并给迁移
+			// 提示;只有 HostModules 显式开放的命名空间才 external,
+			// 运行时由 pluginhost 会话注入 shim 并做 dispatch 门禁。
 			// 裸内置名(path/fs/promises 等)是宿主模块,同样 external 但不记录。
 			build.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				spec := args.Path
-				if strings.HasPrefix(spec, "node:") || strings.HasPrefix(spec, "mmnode:") || strings.HasPrefix(spec, "ada:") {
+				if strings.HasPrefix(spec, "ada:") {
+					if hostModuleAllowed(opts, strings.TrimPrefix(spec, "ada:")) {
+						return api.OnResolveResult{Path: spec, External: true}, nil
+					}
+					return api.OnResolveResult{}, nil
+				}
+				if strings.HasPrefix(spec, "node:") || strings.HasPrefix(spec, "mmnode:") {
 					return api.OnResolveResult{}, nil
 				}
 				if isBareBuiltin(spec) {
@@ -177,12 +187,13 @@ func resolveGraph(root, entryAbs string, opts Options) ([]string, []string, erro
 		Platform:      api.PlatformNeutral,
 		TsconfigRaw:   opts.TsconfigRaw,
 		LogLevel:      api.LogLevelSilent,
-		// node:* / mmnode:* 交给宿主,不参与打包;ada:* 不在表里,
-		// 于是它和裸说明符一样报 "Could not resolve",正是我们要的规范体检。
+		// node:* / mmnode:* 交给宿主,不参与打包;ada:* 不在表里
+		// (显式开放的由上面的插件逐个 external),未开放的报
+		// "Could not resolve",正是我们要的规范体检。
 		External: []string{"node:*", "mmnode:*"},
 	})
 	if len(res.Errors) > 0 {
-		return nil, nil, graphError(res.Errors)
+		return nil, nil, graphError(res.Errors, opts)
 	}
 	var meta struct {
 		Inputs map[string]json.RawMessage `json:"inputs"`
@@ -217,7 +228,7 @@ func resolveGraph(root, entryAbs string, opts Options) ([]string, []string, erro
 //
 // 文案不带 "mmnode: " 前缀:调用方(CLI)会统一加,这里重复会让错误读起来像
 // 「mmnode: mmnode: 编译失败」。
-func graphError(msgs []api.Message) error {
+func graphError(msgs []api.Message, opts Options) error {
 	var hints, details []string
 	for _, m := range msgs {
 		loc := ""
@@ -226,7 +237,7 @@ func graphError(msgs []api.Message) error {
 		}
 		details = append(details, loc+m.Text)
 		if spec := unresolvedSpecifier(m); spec != "" {
-			hints = append(hints, specifierHint(spec))
+			hints = append(hints, specifierHint(spec, opts))
 		}
 	}
 	base := fmt.Sprintf("编译失败:\n  %s", strings.Join(details, "\n  "))
@@ -252,11 +263,17 @@ func unresolvedSpecifier(m api.Message) string {
 
 // specifierHint 给规范违规一句明确替代,而不是让作者猜。
 //
-// `ada:*` 的迁移表(设计 §4.2):mmnode 一个 agent 能力都不提供,但每个都有等价的
-// node:* 写法 —— 直接给出对照,作者才知道要改哪一句。
-func specifierHint(spec string) string {
+// `ada:*` 的迁移表(设计 §4.2):mmnode 默认一个 agent 能力都不提供,
+// 但每个都有等价的 node:* 写法 —— 直接给出对照,作者才知道要改哪一句。
+// 例外是纯机制模块 env:它可以显式 opt-in,提示要给出正确开关,
+// 而不是让人去改写法。
+func specifierHint(spec string, opts Options) string {
 	if strings.HasPrefix(spec, "ada:") {
-		return fmt.Sprintf("  mmnode 不提供 %s(那是 agent 能力):%s", spec, adaMigration(strings.TrimPrefix(spec, "ada:")))
+		ns := strings.TrimPrefix(spec, "ada:")
+		if ns == "env" && !hostModuleAllowed(opts, ns) {
+			return "  mmnode 默认不提供 ada:env:显式 --allow-host env 后可用(嵌入时 Options.HostModules=[\"env\"]);不开放时 secret 读 process.env(--env 白名单收窄)"
+		}
+		return fmt.Sprintf("  mmnode 不提供 %s(那是 agent 能力):%s", spec, adaMigration(ns))
 	}
 	if strings.HasPrefix(spec, "node:") {
 		return fmt.Sprintf("  mmnode 没有实现 %s(见 node-runtime-compat.md 的模块矩阵)", spec)
@@ -280,7 +297,7 @@ func adaMigration(name string) string {
 	case "llm":
 		return "模型调用属于 agent;脚本要调 provider 请自己起进程或直接用宿主能力"
 	default:
-		return "改用 node:* 或脚本自己的实现(ada:* 一个都不注册)"
+		return "改用 node:* 或脚本自己的实现(ada:* 默认一个都不注册;纯机制模块 env 可 --allow-host env 显式开放)"
 	}
 }
 

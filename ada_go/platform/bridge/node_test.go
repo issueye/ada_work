@@ -149,7 +149,7 @@ export function apply() { fs.readFileSync("a.txt") }`,
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

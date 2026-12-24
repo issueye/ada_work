@@ -481,13 +481,18 @@ func (p *Plugin) Apply(ctx *kernel.Context, cfg kernel.Config) (kernel.Dispose, 
 	// 预注册进 host.modules 注册表,bridge 只按白名单+可用性裁剪
 	// shim 并把 dispatch 接到会话上,不认识命名空间背后的业务。
 	// 服务查找口接到 kernel:贡献者在调用时取自己的服务链。
-	// host.modules 服务缺席时用默认注册表兜底,既有 preset 不迁移、
-	// 行为不变;服务在场时以服务为准。
-	hostRegistry := hostmod.DefaultRegistry()
-	if v, ok := ctx.TryService(hostmod.ServiceName); ok {
-		if reg, ok := v.(*pluginhost.Registry); ok && reg != nil {
-			hostRegistry = reg
-		}
+	// host.modules 服务必须由 host-modules 插件提供(preset 的 enable
+	// 清单里要有它);缺席直接报错,不再用默认注册表兜底——兜底会让
+	// 「preset 漏装基础设施」静默变成「每个 TS 插件各一份注册表」。
+	v, ok := ctx.TryService(hostmod.ServiceName)
+	if !ok {
+		return nil, kernel.Fail(kernel.CodeServiceMissing,
+			"JS 插件 %s 装配失败:host.modules 服务缺席,请在 preset 的 enable 清单里加入 host-modules", p.opts.Name)
+	}
+	hostRegistry, ok := v.(*pluginhost.Registry)
+	if !ok || hostRegistry == nil {
+		return nil, kernel.Fail(kernel.CodeServiceMissing,
+			"JS 插件 %s 装配失败:host.modules 服务类型不是 *pluginhost.Registry", p.opts.Name)
 	}
 	hostSession := hostRegistry.OpenWithLookup(pluginhost.Consumer{PluginID: p.opts.Name}, p.opts.HostAllow, ctx.TryService)
 	defer func() {

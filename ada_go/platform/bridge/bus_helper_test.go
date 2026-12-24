@@ -78,7 +78,7 @@ func mountBusHelper(t *testing.T, fake *fakeBusHost) (*kernel.App, *seamtools.Re
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount := func(p kernel.Plugin) {
 		t.Helper()
-		f, err := app.Plugin(p, kernel.NewConfig(nil))
+		f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 		if err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}

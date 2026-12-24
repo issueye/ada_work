@@ -103,7 +103,7 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	if _, ok := conf["scaffoldTeam"]; !ok {
 		conf["scaffoldTeam"] = teamSkills
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(conf))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(conf))
 	if err != nil {
 		t.Fatalf("挂载 skill-helper 失败: %v", err)
 	}

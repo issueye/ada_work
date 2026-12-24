@@ -33,7 +33,7 @@ func mountToolHelperForTest(t *testing.T, app *kernel.App) {
 	if err != nil {
 		t.Fatalf("构造 tool-helper 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(nil))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(nil))
 	if err != nil {
 		t.Fatalf("挂载 tool-helper 失败: %v", err)
 	}

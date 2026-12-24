@@ -26,7 +26,7 @@ func TestJSToolHelper(t *testing.T) {
 	t.Cleanup(func() { _ = app.Stop(context.Background()) })
 	mount := func(p kernel.Plugin) {
 		t.Helper()
-		if _, err := app.Plugin(p, kernel.NewConfig(nil)); err != nil {
+		if _, err := mountPlugin(t, app, p, kernel.NewConfig(nil)); err != nil {
 			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
 		}
 	}
@@ -89,7 +89,7 @@ func TestJSToolHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 tool-helper 失败: %v", err)
 	}
-	f, err := app.Plugin(p, kernel.NewConfig(map[string]any{"deny": []any{"blocked"}}))
+	f, err := mountPlugin(t, app, p, kernel.NewConfig(map[string]any{"deny": []any{"blocked"}}))
 	if err != nil {
 		t.Fatalf("挂载 tool-helper 失败: %v", err)
 	}
