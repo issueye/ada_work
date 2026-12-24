@@ -277,6 +277,7 @@ func taskSnapshot(t *app.TeamTask) app.TeamTask {
 	out.OutOfScope = slices.Clone(t.OutOfScope)
 	out.ForeignChanges = slices.Clone(t.ForeignChanges)
 	out.ChangedFiles = slices.Clone(t.ChangedFiles)
+	out.DiffFileStats = slices.Clone(t.DiffFileStats)
 	return out
 }
 

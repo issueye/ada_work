@@ -161,6 +161,15 @@ func (u *UI) teamTaskCard(c *mui.Context, tk *theme.Tokens, team *app.Team, task
 		if task.MergeStatus == app.TeamMergeApplied {
 			kit.Text(c, "改动已应用回基准工作区。", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
+		if len(task.ChangedFiles) > 0 {
+			text := "改动 " + strconv.Itoa(len(task.ChangedFiles)) + " 文件"
+			if task.DiffStat != "" {
+				text += "（" + task.DiffStat + "）"
+			}
+			kit.Text(c, app.Clip(text, 180), display.TextProps{
+				Type: display.TextSecondary, FontSize: fontCaption, Rows: 1,
+			})
+		}
 		if task.MergeStatus == app.TeamMergeConflict || len(task.Conflicts) > 0 || len(task.MergeConflicts) > 0 {
 			paths := append(append([]string(nil), task.Conflicts...), task.MergeConflicts...)
 			kit.Text(c, "冲突："+app.Clip(strings.Join(paths, ", "), 180), display.TextProps{

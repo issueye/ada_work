@@ -68,8 +68,20 @@ type TeamTask struct {
 	Conflicts      []string `json:"conflicts,omitempty"`
 	OutOfScope     []string `json:"outOfScope,omitempty"`
 	ForeignChanges []string `json:"foreignChanges,omitempty"`
-	// ChangedFiles 是 shared 任务完成时相对基线的全部变化。
-	ChangedFiles []string      `json:"changedFiles,omitempty"`
+	// ChangedFiles 是任务相对基线的全部变化（copy 与 shared 都填；
+	// copy 的重命名记为 "old -> new" 一条）。
+	ChangedFiles []string `json:"changedFiles,omitempty"`
+	// DiffStat 是 copy 应用 diff 的总统计，如 "+120 -30"；明细在任务目录
+	// 的 diff.patch 与 DiffFileStats（每文件一行）里。
+	DiffStat      string   `json:"diffStat,omitempty"`
+	DiffFileStats []string `json:"diffFileStats,omitempty"`
+	// 副本统计：复制文件数/字节数/耗时、应用耗时、本次实际哈希文件数
+	// （stat 预筛命中就不哈希，这个数能看出预筛省了多少）。
+	CopyFiles    int           `json:"copyFiles,omitempty"`
+	CopyBytes    int64         `json:"copyBytes,omitempty"`
+	CopyElapsed  time.Duration `json:"copyElapsed,omitempty"`
+	ApplyElapsed time.Duration `json:"applyElapsed,omitempty"`
+	HashedFiles  int           `json:"hashedFiles,omitempty"`
 	CreatedAt    time.Time     `json:"createdAt,omitempty"`
 	StartedAt    time.Time     `json:"startedAt,omitempty"`
 	TimeoutAt    time.Time     `json:"timeoutAt,omitempty"`

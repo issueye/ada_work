@@ -556,8 +556,22 @@ func (a *App) finishTeamTask(botID, sessionID, turn int, text string, failed boo
 			if task.MergeStatus != "" {
 				body += "\n\n应用状态：" + task.MergeStatus
 			}
+			if task.CopyFiles > 0 || task.ApplyElapsed > 0 {
+				body += fmt.Sprintf("\n副本统计：复制 %d 文件 / %s，用时 %s；应用用时 %s，实际哈希 %d 文件",
+					task.CopyFiles, formatTeamBytes(task.CopyBytes),
+					task.CopyElapsed.Round(time.Millisecond),
+					task.ApplyElapsed.Round(time.Millisecond), task.HashedFiles)
+			}
 			if len(task.ChangedFiles) > 0 {
-				body += "\n变化：\n- " + strings.Join(task.ChangedFiles, "\n- ")
+				header := "\n变化"
+				if task.DiffStat != "" {
+					header += "（" + task.DiffStat + "，明细见 diff.patch）"
+				}
+				lines := task.ChangedFiles
+				if len(task.DiffFileStats) > 0 {
+					lines = task.DiffFileStats
+				}
+				body += header + "：\n- " + strings.Join(lines, "\n- ")
 			}
 			if len(task.OutOfScope) > 0 {
 				body += "\n写集外/只读越界：\n- " + strings.Join(task.OutOfScope, "\n- ")
