@@ -1,4 +1,4 @@
-package computerwin32
+package screen
 
 import (
 	"bytes"
@@ -8,7 +8,6 @@ import (
 	"image/png"
 	"strings"
 
-	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -18,19 +17,19 @@ const jpegQuality = 85
 // normalize 把请求里的长边上限与图片格式补成合法值。
 func normalize(maxEdge int, format string) (int, string, error) {
 	if maxEdge == 0 {
-		maxEdge = seamcomputer.DefaultMaxEdge
+		maxEdge = DefaultMaxEdge
 	}
-	if maxEdge < seamcomputer.MinMaxEdge || maxEdge > seamcomputer.MaxMaxEdge {
-		return 0, "", seamcomputer.Invalid(fmt.Sprintf("maxEdge 必须在 %d~%d 之间,得到 %d",
-			seamcomputer.MinMaxEdge, seamcomputer.MaxMaxEdge, maxEdge))
+	if maxEdge < MinMaxEdge || maxEdge > MaxMaxEdge {
+		return 0, "", Invalid(fmt.Sprintf("maxEdge 必须在 %d~%d 之间,得到 %d",
+			MinMaxEdge, MaxMaxEdge, maxEdge))
 	}
 	switch strings.ToLower(strings.TrimSpace(format)) {
-	case "", seamcomputer.FormatPNG:
-		return maxEdge, seamcomputer.FormatPNG, nil
-	case seamcomputer.FormatJPEG:
-		return maxEdge, seamcomputer.FormatJPEG, nil
+	case "", FormatPNG:
+		return maxEdge, FormatPNG, nil
+	case FormatJPEG:
+		return maxEdge, FormatJPEG, nil
 	}
-	return 0, "", seamcomputer.Invalid("format 只支持 png 或 jpeg,得到 " + format)
+	return 0, "", Invalid("format 只支持 png 或 jpeg,得到 " + format)
 }
 
 // fmtIndexRange 生成索引越界的错误文案。
@@ -131,7 +130,7 @@ func encodeImage(img *image.RGBA, format string) ([]byte, string, error) {
 	var err error
 	mimeType := "image/png"
 	switch format {
-	case seamcomputer.FormatJPEG:
+	case FormatJPEG:
 		mimeType = "image/jpeg"
 		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality})
 	default:

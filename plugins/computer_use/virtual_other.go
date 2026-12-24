@@ -5,14 +5,14 @@ package computeruse
 import (
 	"encoding/json"
 
-	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
+	"ada_chat/computer_use/internal/screen"
 )
 
 // virtualUnavailable 让非 Windows 平台仍能编译并公布同一份 hello.methods；
 // 所有虚拟桌面调用都返回明确的“仅支持 Windows”错误。
 type virtualUnavailable struct{}
 
-func newVirtualBackend(_ seamcomputer.Screen) virtualBackend { return &virtualUnavailable{} }
+func newVirtualBackend(_ screen.Screen) virtualBackend { return &virtualUnavailable{} }
 
 func (v *virtualUnavailable) displays(json.RawMessage) (json.RawMessage, error) {
 	return nil, errDesktopOnly

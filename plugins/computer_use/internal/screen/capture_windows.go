@@ -1,6 +1,6 @@
 //go:build windows
 
-package computerwin32
+package screen
 
 import (
 	"fmt"
@@ -13,7 +13,6 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -91,8 +90,8 @@ type bitmapInfo struct {
 // nativePlatform 把 platform 接到 Win32。
 func nativePlatform() platform {
 	return platform{
-		monitors: func() ([]seamcomputer.Monitor, error) {
-			var mons []seamcomputer.Monitor
+		monitors: func() ([]Monitor, error) {
+			var mons []Monitor
 			err := withPhysicalPixels(func() error {
 				var err error
 				mons, err = listMonitors()
@@ -100,7 +99,7 @@ func nativePlatform() platform {
 			})
 			return mons, err
 		},
-		cursorMonitor: func(mons []seamcomputer.Monitor) (int, bool) {
+		cursorMonitor: func(mons []Monitor) (int, bool) {
 			var idx int
 			var ok bool
 			_ = withPhysicalPixels(func() error {
@@ -144,7 +143,7 @@ var (
 	enumCB   uintptr
 	// enumMu 串行化枚举:回调只能读到包级变量,不能让两次并发枚举互相写对方的结果。
 	enumMu  sync.Mutex
-	enumOut *[]seamcomputer.Monitor
+	enumOut *[]Monitor
 )
 
 func initEnumCB() {
@@ -169,7 +168,7 @@ func initEnumCB() {
 					scale = float64(dpiX) / 96
 				}
 			}
-			*out = append(*out, seamcomputer.Monitor{
+			*out = append(*out, Monitor{
 				Index:   len(*out),
 				Primary: mi.DwFlags&monitorPrimaryFlag != 0,
 				Bounds: image.Rect(int(mi.RcMonitor.Left), int(mi.RcMonitor.Top),
@@ -182,9 +181,9 @@ func initEnumCB() {
 }
 
 // listMonitors 枚举当前连接的显示器。调用方负责先进入物理像素坐标(见 withPhysicalPixels)。
-func listMonitors() ([]seamcomputer.Monitor, error) {
+func listMonitors() ([]Monitor, error) {
 	initEnumCB()
-	var mons []seamcomputer.Monitor
+	var mons []Monitor
 	enumMu.Lock()
 	enumOut = &mons
 	r, _, errno := procEnumDisplayMonitors.Call(0, 0, enumCB, 0)
@@ -208,7 +207,7 @@ func listMonitors() ([]seamcomputer.Monitor, error) {
 }
 
 // cursorMonitor 返回鼠标所在显示器的索引。
-func cursorMonitor(mons []seamcomputer.Monitor) (int, bool) {
+func cursorMonitor(mons []Monitor) (int, bool) {
 	var pt winPoint
 	if r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); r == 0 {
 		return 0, false
@@ -226,7 +225,7 @@ func cursorMonitor(mons []seamcomputer.Monitor) (int, bool) {
 func grab(rect image.Rectangle) (*image.RGBA, error) {
 	w, h := rect.Dx(), rect.Dy()
 	if w <= 0 || h <= 0 {
-		return nil, seamcomputer.Invalid(fmt.Sprintf("抓取矩形无效: %v", rect))
+		return nil, Invalid(fmt.Sprintf("抓取矩形无效: %v", rect))
 	}
 
 	hdcScreen, _, errno := procGetDC.Call(0)

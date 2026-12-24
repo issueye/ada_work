@@ -44,6 +44,22 @@ type Preset struct {
 
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+// removedPluginHints 是已移除内置插件的迁移提示:旧 preset 引用它们时,报错里
+// 直接给出替代路径,而不是只说「不存在」让作者去翻 CHANGELOG。
+var removedPluginHints = map[string]string{
+	"seam-computer":  "computer 能力已收进 computer_use 独立进程,请改用 computer-use 插件并删除本条",
+	"computer-win32": "抓屏实现已收进 computer_use 独立进程,请改用 computer-use 插件并删除本条",
+	"computer-guard": "截屏授权已由宿主审批链在 host.computer.* 调用点承担,请删除本条配置",
+}
+
+func missingPluginMsg(kind, id string) string {
+	msg := fmt.Sprintf("%s 指向不存在的插件 %q", kind, id)
+	if hint, ok := removedPluginHints[id]; ok {
+		msg += ":" + hint
+	}
+	return msg
+}
+
 // Load 读取并校验一份 preset。
 func Load(path string) (*Preset, error) {
 	data, err := os.ReadFile(path)
@@ -151,7 +167,7 @@ func (p *Preset) Expand() ([]*plugin.Manifest, error) {
 		allow := make(map[string]bool, len(p.Enable))
 		for _, id := range p.Enable {
 			if _, ok := byID[id]; !ok {
-				return nil, &Error{Code: CodePreset, Msg: fmt.Sprintf("enable 指向不存在的插件 %q", id)}
+				return nil, &Error{Code: CodePreset, Msg: missingPluginMsg("enable", id)}
 			}
 			allow[id] = true
 		}
@@ -171,7 +187,7 @@ func (p *Preset) Expand() ([]*plugin.Manifest, error) {
 	for _, id := range p.Disable {
 		m, ok := byID[id]
 		if !ok {
-			return nil, &Error{Code: CodePreset, Msg: fmt.Sprintf("disable 指向不存在的插件 %q", id)}
+			return nil, &Error{Code: CodePreset, Msg: missingPluginMsg("disable", id)}
 		}
 		m.Disabled = true
 	}
@@ -184,7 +200,7 @@ func (p *Preset) Expand() ([]*plugin.Manifest, error) {
 	for _, id := range ids {
 		m, ok := byID[id]
 		if !ok {
-			return nil, &Error{Code: CodePreset, Msg: fmt.Sprintf("patch 指向不存在的插件 %q", id)}
+			return nil, &Error{Code: CodePreset, Msg: missingPluginMsg("patch", id)}
 		}
 		m.Config = mergeConfig(m.Config, p.Patch[id])
 	}

@@ -1,6 +1,6 @@
 //go:build windows
 
-package computerwin32
+package screen
 
 import (
 	"bytes"
@@ -10,8 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 )
 
 // TestLiveCapture 是真实抓屏冒烟:默认跳过,设 ADA_TEST_SCREEN_LIVE=1 才跑。
@@ -38,7 +36,7 @@ func TestLiveCapture(t *testing.T) {
 	logicalH, _, _ := procGetSystemMetrics.Call(smCYScreen)
 	t.Logf("进程默认坐标下的主屏尺寸: %d×%d", int32(logicalW), int32(logicalH))
 
-	cap, err := b.Capture(ctx, seamcomputer.Request{Monitor: 0, MaxEdge: 640})
+	cap, err := b.Capture(ctx, Request{Monitor: 0, MaxEdge: 640})
 	if err != nil {
 		t.Fatalf("整屏截屏失败: %v", err)
 	}
@@ -80,8 +78,8 @@ func TestLiveCapture(t *testing.T) {
 	}
 
 	// 原生分辨率的小区域:不触发缩放,用来确认像素级坐标。
-	cap, err = b.Capture(ctx, seamcomputer.Request{
-		Monitor: 0, Region: &seamcomputer.Region{X: 0, Y: 0, Width: 64, Height: 64},
+	cap, err = b.Capture(ctx, Request{
+		Monitor: 0, Region: &Region{X: 0, Y: 0, Width: 64, Height: 64},
 	})
 	if err != nil {
 		t.Fatalf("区域截屏失败: %v", err)

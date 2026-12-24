@@ -18,7 +18,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
+	"ada_chat/computer_use/internal/screen"
 )
 
 // virtualDesktop 是轻量虚拟桌面后端：在当前的 Window Station 里创建私有
@@ -30,7 +30,7 @@ import (
 // 所有输入都走 UIA、定向窗口消息或 PrintWindow。
 type virtualDesktop struct {
 	opMu   sync.Mutex
-	screen seamcomputer.Screen
+	screen screen.Screen
 
 	desk   uintptr
 	job    windows.Handle
@@ -48,7 +48,7 @@ type virtualDesktop struct {
 	previewFrames atomic.Uint64
 }
 
-func newVirtualBackend(screen seamcomputer.Screen) virtualBackend {
+func newVirtualBackend(screen screen.Screen) virtualBackend {
 	return &virtualDesktop{screen: screen}
 }
 

@@ -600,8 +600,7 @@ try {
     $rpcPatch["system-prompt"] = $rpcSystemPrompt
     # 记忆是宿主能力:只在有桌面宿主的 rpc preset 里打开自动召回。
     $rpcPatch["memory-helper"] = @{ autoRecall = $true }
-    # 每个会话首次截屏问一次;桌面端「完全权限」档由 computer-guard 直接放行。
-    $rpcPatch["computer-guard"] = @{ approval = "session" }
+    # 截屏授权走宿主审批链(host.computer.* 调用点),不再有 computer-guard 插件配置。
     $rpcPreset = [ordered]@{
         name = "rpc-release"
         plugins = @("../plugins")

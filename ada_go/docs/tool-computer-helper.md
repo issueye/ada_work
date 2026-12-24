@@ -1,6 +1,6 @@
 # computer-helper — 让模型看到屏幕
 
-> 已移除：`computer-helper` 插件及 builtin 注册已删除，由独立进程
+> 已移除：`computer-helper` 及 `seam-computer`/`computer-win32`/`computer-guard` 插件与 builtin 注册已删除，由独立进程
 > `plugins/computer_use` 与 `ada_go/plugins/ui/computer-use` 的 `computer_*` 工具替代。
 > 本文仅保留为旧插件的历史实现说明。
 

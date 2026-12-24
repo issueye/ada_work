@@ -5,10 +5,10 @@
 
 ## 1. koma(MIT)— 截屏 GDI 实现
 
-`plugins/provider/computer-win32/capture_windows.go` 的 Win32 抓屏流程(`EnumDisplayMonitors` /
+`plugins/computer_use/internal/screen/capture_windows.go`(原 provider/computer-win32,已随三件套移除收进 computer_use) 的 Win32 抓屏流程(`EnumDisplayMonitors` /
 `GetMonitorInfoW` / `GetDpiForMonitor` / `CreateDIBSection` / `BitBlt` 与 32bpp BGRA→RGBA 转换)
 **改编自** [Kutius/koma](https://github.com/Kutius/koma) 的 `internal/winapi/capture_windows.go`。
-本仓库按自己的 `seam/computer` 契约重写了类型、错误处理、DPI 感知与选区/缩放逻辑,保留的只是
+本仓库按自己的屏幕契约重写了类型、错误处理、DPI 感知与选区/缩放逻辑,保留的只是
 Win32 调用顺序与常量。
 
 原项目许可证:

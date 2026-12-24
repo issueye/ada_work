@@ -14,7 +14,6 @@ import (
 	approvalgate "github.com/issueye/ada_go_v2/plugins/policy/approval-gate"
 	auditlog "github.com/issueye/ada_go_v2/plugins/policy/audit-log"
 	capsgate "github.com/issueye/ada_go_v2/plugins/policy/caps-gate"
-	computerguard "github.com/issueye/ada_go_v2/plugins/policy/computer-guard"
 	fsobserve "github.com/issueye/ada_go_v2/plugins/policy/fs-observe"
 	fsredact "github.com/issueye/ada_go_v2/plugins/policy/fs-redact"
 	fssandbox "github.com/issueye/ada_go_v2/plugins/policy/fs-sandbox"
@@ -28,7 +27,6 @@ import (
 	approvaldeny "github.com/issueye/ada_go_v2/plugins/provider/approval-deny"
 	askcli "github.com/issueye/ada_go_v2/plugins/provider/ask-cli"
 	capsstatic "github.com/issueye/ada_go_v2/plugins/provider/caps-static"
-	computerwin32 "github.com/issueye/ada_go_v2/plugins/provider/computer-win32"
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
@@ -41,7 +39,6 @@ import (
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	seamask "github.com/issueye/ada_go_v2/plugins/seam/ask"
-	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -101,9 +98,6 @@ func Plugins() map[string]func() contract.Plugin {
 		"fs-observe":      fsobserve.Plugin,
 		"shell-redact":    shellredact.Plugin,
 		"shell-observe":   shellobserve.Plugin,
-		"seam-computer":   seamcomputer.Plugin,
-		"computer-win32":  computerwin32.Plugin,
-		"computer-guard":  computerguard.Plugin,
 		"img-helper":      imghelper.Plugin,
 	}
 }

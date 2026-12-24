@@ -7,6 +7,11 @@
 
 ## 未发布
 
+### 移除：computer 双通道三件套（seam-computer / computer-win32 / computer-guard）
+
+- 三插件自 computer-helper 移除后无工具消费者、不在任何 preset，删除代码、清单与 builtin 注册；屏幕契约与 Win32 GDI 抓屏收进 `plugins/computer_use/internal/screen`，真实通道（独立进程 + `host.computer.*`）不变，截屏授权由宿主审批链承担（判定顺序见 `ada_go/docs/seam-computer.md`）。
+- 旧 preset 引用三 id 时展开报错并带迁移提示（改用 `computer-use`、删除 guard 配置）；`scripts/package.ps1` 不再写 computer-guard patch。
+
 ### 修复：工具参数 JSON 不合法或被截断不再中断整轮对话
 
 - **根因**：`llm-openai` 在流式与非流式两条路径上遇到 `!json.Valid(args)` 直接返回不可重试的 `ErrSchema`（如 `llm-openai: 工具参数不是合法 JSON: edit_file`），`agent-loop` 因此中止整轮 prompt，桌面与移动端看到 `EUNAVAILABLE ... prompt 失败`。而工具层本身原本就能把参数错误作为普通 `tool/result` 交回模型自我修正。对于被 `max_tokens` 截断（`finish_reason: length`）的参数，简单补全括号还会把半截 `new_string` 写进文件，必须避免。

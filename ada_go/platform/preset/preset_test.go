@@ -191,3 +191,20 @@ func TestDuplicateIDAcrossDirs(t *testing.T) {
 		t.Fatalf("重复 id 应报错,实际 %v", err)
 	}
 }
+
+// 已移除的 computer 三件套:旧 preset 引用时报错须带迁移提示。
+func TestRemovedComputerPluginsHint(t *testing.T) {
+	root := t.TempDir()
+	writePlugin(t, filepath.Join(root, "plugins"), "alpha", "")
+	for _, id := range []string{"seam-computer", "computer-win32", "computer-guard"} {
+		presetPath := filepath.Join(root, id+".preset.json")
+		writePreset(t, presetPath, `{"name":"p","plugins":["./plugins"],"patch":{"`+id+`":{"approval":"session"}}}`)
+		p, err := preset.Load(presetPath)
+		if err != nil {
+			t.Fatalf("%s: 加载失败: %v", id, err)
+		}
+		if _, err := p.Expand(); err == nil || !strings.Contains(err.Error(), "不存在") || !strings.Contains(err.Error(), "computer") {
+			t.Fatalf("%s: 应报错并带迁移提示,实际 %v", id, err)
+		}
+	}
+}

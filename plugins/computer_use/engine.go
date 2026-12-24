@@ -11,8 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/issueye/ada_go_v2/plugins/provider/computer-win32"
-	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
+	"ada_chat/computer_use/internal/screen"
 )
 
 type DisplayInfo struct {
@@ -63,7 +62,7 @@ type Script struct {
 
 // Engine 持有屏幕抓取器与进程内操作记录；操作记录不落盘。
 type Engine struct {
-	screen seamcomputer.Screen
+	screen screen.Screen
 	// virtual 非 nil 时所有桌面操作都路由到私有 Desktop 后端；interactive 模式为 nil。
 	virtual virtualBackend
 
@@ -73,7 +72,7 @@ type Engine struct {
 }
 
 func NewEngine() *Engine {
-	return &Engine{screen: computerwin32.New()}
+	return &Engine{screen: screen.New()}
 }
 
 // NewEngineWithMode 按桌面后端创建引擎。空串/interactive 保持原真实桌面行为；
@@ -84,7 +83,7 @@ func NewEngineWithMode(mode string) (*Engine, error) {
 	case "", "interactive", "real":
 		return NewEngine(), nil
 	case "virtual":
-		screen := computerwin32.New()
+		screen := screen.New()
 		return &Engine{screen: screen, virtual: newVirtualBackend(screen)}, nil
 	default:
 		return nil, fmt.Errorf("computer_use: 未知桌面模式 %q（可选 interactive 或 virtual）", mode)
@@ -280,24 +279,24 @@ func (e *Engine) displays(_ json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(out)
 }
 
-func displayInfo(m seamcomputer.Monitor) DisplayInfo {
+func displayInfo(m screen.Monitor) DisplayInfo {
 	return DisplayInfo{Index: m.Index, Primary: m.Primary, X: m.Bounds.Min.X, Y: m.Bounds.Min.Y,
 		Width: m.Bounds.Dx(), Height: m.Bounds.Dy(), Scale: m.Scale}
 }
 
 func (e *Engine) screenshot(params json.RawMessage) (json.RawMessage, error) {
 	var in struct {
-		Monitor json.RawMessage      `json:"monitor"`
-		Region  *seamcomputer.Region `json:"region"`
-		MaxEdge int                  `json:"maxEdge"`
-		Format  string               `json:"format"`
+		Monitor json.RawMessage `json:"monitor"`
+		Region  *screen.Region  `json:"region"`
+		MaxEdge int             `json:"maxEdge"`
+		Format  string          `json:"format"`
 	}
 	if len(params) > 0 && string(params) != "null" {
 		if err := json.Unmarshal(params, &in); err != nil {
 			return nil, fmt.Errorf("screenshot 参数非法: %w", err)
 		}
 	}
-	req := seamcomputer.Request{Monitor: seamcomputer.MonitorActive, Region: in.Region, MaxEdge: in.MaxEdge, Format: in.Format}
+	req := screen.Request{Monitor: screen.MonitorActive, Region: in.Region, MaxEdge: in.MaxEdge, Format: in.Format}
 	if len(in.Monitor) > 0 && string(in.Monitor) != "null" {
 		var idx int
 		if json.Unmarshal(in.Monitor, &idx) == nil {
@@ -309,7 +308,7 @@ func (e *Engine) screenshot(params json.RawMessage) (json.RawMessage, error) {
 			}
 			switch strings.ToLower(strings.TrimSpace(which)) {
 			case "", "active":
-				req.Monitor = seamcomputer.MonitorActive
+				req.Monitor = screen.MonitorActive
 			case "primary":
 				mons, err := e.screen.Monitors(context.Background())
 				if err != nil {

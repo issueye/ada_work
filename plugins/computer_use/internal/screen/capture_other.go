@@ -1,11 +1,10 @@
 //go:build !windows
 
-package computerwin32
+package screen
 
 import (
 	"image"
 
-	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -16,10 +15,10 @@ func nativePlatform() platform {
 		return seamerr.Unimplemented(ProviderName, "截屏目前只支持 Windows")
 	}
 	return platform{
-		monitors: func() ([]seamcomputer.Monitor, error) {
+		monitors: func() ([]Monitor, error) {
 			return nil, unimplemented()
 		},
-		cursorMonitor: func([]seamcomputer.Monitor) (int, bool) { return 0, false },
+		cursorMonitor: func([]Monitor) (int, bool) { return 0, false },
 		grab: func(image.Rectangle) (*image.RGBA, error) {
 			return nil, unimplemented()
 		},

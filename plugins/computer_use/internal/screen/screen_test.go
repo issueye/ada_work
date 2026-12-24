@@ -1,17 +1,14 @@
-package computerwin32
+package screen
 
 import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
-	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"image"
 	"image/color"
 	"image/png"
 	"testing"
 
-	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -19,7 +16,7 @@ import (
 // grab 按请求的矩形返回一张可预测的渐变图。选屏、裁剪、缩放、编码这条
 // 纯 Go 逻辑因此在所有平台上都能验证。
 type fakePlatform struct {
-	mons    []seamcomputer.Monitor
+	mons    []Monitor
 	cursor  int
 	hasCur  bool
 	grabbed []image.Rectangle
@@ -29,7 +26,7 @@ type fakePlatform struct {
 
 func newFakePlatform() *fakePlatform {
 	return &fakePlatform{
-		mons: []seamcomputer.Monitor{
+		mons: []Monitor{
 			{Index: 0, Primary: true, Bounds: image.Rect(0, 0, 200, 100), Scale: 1.5},
 			{Index: 1, Bounds: image.Rect(-100, 0, 0, 100), Scale: 1},
 		},
@@ -38,13 +35,13 @@ func newFakePlatform() *fakePlatform {
 
 func (f *fakePlatform) platform() platform {
 	return platform{
-		monitors: func() ([]seamcomputer.Monitor, error) {
+		monitors: func() ([]Monitor, error) {
 			if f.monErr != nil {
 				return nil, f.monErr
 			}
-			return append([]seamcomputer.Monitor(nil), f.mons...), nil
+			return append([]Monitor(nil), f.mons...), nil
 		},
-		cursorMonitor: func([]seamcomputer.Monitor) (int, bool) { return f.cursor, f.hasCur },
+		cursorMonitor: func([]Monitor) (int, bool) { return f.cursor, f.hasCur },
 		grab: func(rect image.Rectangle) (*image.RGBA, error) {
 			if f.grabErr != nil {
 				return nil, f.grabErr
@@ -179,7 +176,7 @@ func TestDownscaleToFitIdentity(t *testing.T) {
 // 4. 编码:PNG 与 JPEG 都能解回同样的尺寸;normalize 拒绝非法值。
 func TestEncodeAndNormalize(t *testing.T) {
 	img := gradient(image.Rect(0, 0, 40, 20))
-	data, mime, err := encodeImage(img, seamcomputer.FormatPNG)
+	data, mime, err := encodeImage(img, FormatPNG)
 	if err != nil || mime != "image/png" {
 		t.Fatalf("PNG 编码 = (%d 字节, %q, %v)", len(data), mime, err)
 	}
@@ -187,17 +184,17 @@ func TestEncodeAndNormalize(t *testing.T) {
 	if err != nil || decoded.Bounds() != img.Bounds() {
 		t.Fatalf("PNG 解码 = (%v, %v)", decoded, err)
 	}
-	if _, mime, err := encodeImage(img, seamcomputer.FormatJPEG); err != nil || mime != "image/jpeg" {
+	if _, mime, err := encodeImage(img, FormatJPEG); err != nil || mime != "image/jpeg" {
 		t.Fatalf("JPEG 编码 = (%q, %v)", mime, err)
 	}
 
-	if edge, format, err := normalize(0, ""); err != nil || edge != seamcomputer.DefaultMaxEdge || format != seamcomputer.FormatPNG {
+	if edge, format, err := normalize(0, ""); err != nil || edge != DefaultMaxEdge || format != FormatPNG {
 		t.Fatalf("零值应落到默认 = (%d, %q, %v)", edge, format, err)
 	}
-	if _, format, err := normalize(0, " JPEG "); err != nil || format != seamcomputer.FormatJPEG {
+	if _, format, err := normalize(0, " JPEG "); err != nil || format != FormatJPEG {
 		t.Fatalf("格式应忽略大小写 = (%q, %v)", format, err)
 	}
-	for _, bad := range []int{-1, seamcomputer.MinMaxEdge - 1, seamcomputer.MaxMaxEdge + 1} {
+	for _, bad := range []int{-1, MinMaxEdge - 1, MaxMaxEdge + 1} {
 		if _, _, err := normalize(bad, ""); !seamerr.Is(err, seamerr.ErrInvalid) {
 			t.Fatalf("maxEdge=%d 应返回 EINVALID,实际 %v", bad, err)
 		}
@@ -213,7 +210,7 @@ func TestCapturePipeline(t *testing.T) {
 	fake := newFakePlatform()
 	b := &backend{plat: fake.platform()}
 
-	got, err := b.Capture(ctx, seamcomputer.Request{})
+	got, err := b.Capture(ctx, Request{})
 	if err != nil {
 		t.Fatalf("默认截屏失败: %v", err)
 	}
@@ -232,23 +229,23 @@ func TestCapturePipeline(t *testing.T) {
 	}
 
 	// 指定索引:抓副屏,坐标落在负坐标区。
-	if _, err := b.Capture(ctx, seamcomputer.Request{Monitor: 1}); err != nil {
+	if _, err := b.Capture(ctx, Request{Monitor: 1}); err != nil {
 		t.Fatalf("截副屏失败: %v", err)
 	}
 	if last := fake.grabbed[len(fake.grabbed)-1]; last != image.Rect(-100, 0, 0, 100) {
 		t.Fatalf("副屏抓取矩形 = %v", last)
 	}
-	if _, err := b.Capture(ctx, seamcomputer.Request{Monitor: 2}); !seamerr.Is(err, seamerr.ErrInvalid) {
+	if _, err := b.Capture(ctx, Request{Monitor: 2}); !seamerr.Is(err, seamerr.ErrInvalid) {
 		t.Fatalf("越界索引应返回 EINVALID,实际 %v", err)
 	}
 
 	// 鼠标在副屏:MonitorActive 选副屏;光标取不到时退回主屏。
 	fake.cursor, fake.hasCur = 1, true
-	if got, err = b.Capture(ctx, seamcomputer.Request{Monitor: seamcomputer.MonitorActive}); err != nil || got.Monitor.Index != 1 {
+	if got, err = b.Capture(ctx, Request{Monitor: MonitorActive}); err != nil || got.Monitor.Index != 1 {
 		t.Fatalf("鼠标所在显示器 = %d(err %v)", got.Monitor.Index, err)
 	}
 	fake.hasCur = false
-	if got, err = b.Capture(ctx, seamcomputer.Request{Monitor: seamcomputer.MonitorActive}); err != nil || got.Monitor.Index != 0 {
+	if got, err = b.Capture(ctx, Request{Monitor: MonitorActive}); err != nil || got.Monitor.Index != 0 {
 		t.Fatalf("取不到光标应退回主屏 = %d(err %v)", got.Monitor.Index, err)
 	}
 }
@@ -259,8 +256,8 @@ func TestCaptureRegion(t *testing.T) {
 	fake := newFakePlatform()
 	b := &backend{plat: fake.platform()}
 
-	region := &seamcomputer.Region{X: 10, Y: 20, Width: 50, Height: 30}
-	got, err := b.Capture(ctx, seamcomputer.Request{Monitor: 1, Region: region})
+	region := &Region{X: 10, Y: 20, Width: 50, Height: 30}
+	got, err := b.Capture(ctx, Request{Monitor: 1, Region: region})
 	if err != nil {
 		t.Fatalf("区域截屏失败: %v", err)
 	}
@@ -272,17 +269,17 @@ func TestCaptureRegion(t *testing.T) {
 	}
 
 	// 略微越界:取交集后仍然成功。
-	over := &seamcomputer.Region{X: 190, Y: 0, Width: 50, Height: 20}
-	if got, err = b.Capture(ctx, seamcomputer.Request{Region: over}); err != nil || got.SourceWidth != 10 {
+	over := &Region{X: 190, Y: 0, Width: 50, Height: 20}
+	if got, err = b.Capture(ctx, Request{Region: over}); err != nil || got.SourceWidth != 10 {
 		t.Fatalf("越界区域应裁到显示器边缘 = %d(err %v)", got.SourceWidth, err)
 	}
 
-	outside := &seamcomputer.Region{X: 500, Y: 500, Width: 10, Height: 10}
-	if _, err := b.Capture(ctx, seamcomputer.Request{Region: outside}); !seamerr.Is(err, seamerr.ErrInvalid) {
+	outside := &Region{X: 500, Y: 500, Width: 10, Height: 10}
+	if _, err := b.Capture(ctx, Request{Region: outside}); !seamerr.Is(err, seamerr.ErrInvalid) {
 		t.Fatalf("完全越界应返回 EINVALID,实际 %v", err)
 	}
-	empty := &seamcomputer.Region{X: 0, Y: 0, Width: 0, Height: 10}
-	if _, err := b.Capture(ctx, seamcomputer.Request{Region: empty}); !seamerr.Is(err, seamerr.ErrInvalid) {
+	empty := &Region{X: 0, Y: 0, Width: 0, Height: 10}
+	if _, err := b.Capture(ctx, Request{Region: empty}); !seamerr.Is(err, seamerr.ErrInvalid) {
 		t.Fatalf("空区域应返回 EINVALID,实际 %v", err)
 	}
 }
@@ -291,10 +288,10 @@ func TestCaptureRegion(t *testing.T) {
 func TestCaptureScaleAndFormat(t *testing.T) {
 	ctx := context.Background()
 	fake := newFakePlatform()
-	fake.mons = []seamcomputer.Monitor{{Index: 0, Primary: true, Bounds: image.Rect(0, 0, 2560, 1440), Scale: 1}}
+	fake.mons = []Monitor{{Index: 0, Primary: true, Bounds: image.Rect(0, 0, 2560, 1440), Scale: 1}}
 	b := &backend{plat: fake.platform()}
 
-	got, err := b.Capture(ctx, seamcomputer.Request{MaxEdge: 640, Format: "jpeg"})
+	got, err := b.Capture(ctx, Request{MaxEdge: 640, Format: "jpeg"})
 	if err != nil {
 		t.Fatalf("截屏失败: %v", err)
 	}
@@ -304,7 +301,7 @@ func TestCaptureScaleAndFormat(t *testing.T) {
 	if got.Scale != 0.25 {
 		t.Fatalf("缩放比例 = %v,期望 0.25", got.Scale)
 	}
-	if _, err := b.Capture(ctx, seamcomputer.Request{MaxEdge: seamcomputer.MinMaxEdge - 1}); !seamerr.Is(err, seamerr.ErrInvalid) {
+	if _, err := b.Capture(ctx, Request{MaxEdge: MinMaxEdge - 1}); !seamerr.Is(err, seamerr.ErrInvalid) {
 		t.Fatalf("过小的 maxEdge 应返回 EINVALID,实际 %v", err)
 	}
 }
@@ -316,7 +313,7 @@ func TestCaptureFailures(t *testing.T) {
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := b.Capture(canceled, seamcomputer.Request{}); !seamerr.Is(err, seamerr.ErrCanceled) {
+	if _, err := b.Capture(canceled, Request{}); !seamerr.Is(err, seamerr.ErrCanceled) {
 		t.Fatalf("已取消应返回 ECANCELED,实际 %v", err)
 	}
 	if len(fake.grabbed) != 0 {
@@ -324,14 +321,14 @@ func TestCaptureFailures(t *testing.T) {
 	}
 
 	fake.mons = nil
-	if _, err := b.Capture(context.Background(), seamcomputer.Request{}); !seamerr.Is(err, seamerr.ErrUnimplemented) {
+	if _, err := b.Capture(context.Background(), Request{}); !seamerr.Is(err, seamerr.ErrUnimplemented) {
 		t.Fatalf("没有显示器应返回 EUNIMPLEMENTED,实际 %v", err)
 	}
 
 	fake = newFakePlatform()
 	fake.grabErr = errors.New("BitBlt 失败")
 	b = &backend{plat: fake.platform()}
-	if _, err := b.Capture(context.Background(), seamcomputer.Request{}); err == nil || err.Error() != "BitBlt 失败" {
+	if _, err := b.Capture(context.Background(), Request{}); err == nil || err.Error() != "BitBlt 失败" {
 		t.Fatalf("平台错误应原样返回,实际 %v", err)
 	}
 
@@ -345,26 +342,3 @@ func TestCaptureFailures(t *testing.T) {
 }
 
 // 9. 插件把底座装进 seam:取消的调用不碰平台,所以三个平台的结果一致。
-func TestPluginInstallsBase(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamcomputer.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam/computer 失败: %v", err)
-	}
-	if _, err := app.Plugin(Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 computer-win32 失败: %v", err)
-	}
-	chain, err := contract.Service[*seamcomputer.Chain](app.Root(), "computer")
-	if err != nil {
-		t.Fatalf("取 computer 服务失败: %v", err)
-	}
-	screen, err := chain.Get()
-	if err != nil {
-		t.Fatalf("底座应已安装: %v", err)
-	}
-	canceled, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := screen.Capture(canceled, seamcomputer.Request{}); !seamerr.Is(err, seamerr.ErrCanceled) {
-		t.Fatalf("已取消应返回 ECANCELED,实际 %v", err)
-	}
-}

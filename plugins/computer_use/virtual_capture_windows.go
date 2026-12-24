@@ -16,7 +16,7 @@ import (
 	"time"
 	"unsafe"
 
-	seamcomputer "github.com/issueye/ada_go_v2/plugins/seam/computer"
+	"ada_chat/computer_use/internal/screen"
 )
 
 type vBitmapInfoHeader struct {
@@ -40,9 +40,9 @@ type vBitmapInfo struct {
 
 // selectMonitor 解析 monitor 参数；虚拟桌面没有真实光标，"active" 取虚拟指针
 // 所在显示器，虚拟指针未设置或在屏幕外时退回主屏。
-func (v *virtualDesktop) selectMonitor(mons []seamcomputer.Monitor, raw json.RawMessage) (seamcomputer.Monitor, error) {
+func (v *virtualDesktop) selectMonitor(mons []screen.Monitor, raw json.RawMessage) (screen.Monitor, error) {
 	if len(mons) == 0 {
-		return seamcomputer.Monitor{}, fmt.Errorf("没有可用显示器")
+		return screen.Monitor{}, fmt.Errorf("没有可用显示器")
 	}
 	which := "active"
 	if len(raw) > 0 && string(raw) != "null" {
@@ -53,11 +53,11 @@ func (v *virtualDesktop) selectMonitor(mons []seamcomputer.Monitor, raw json.Raw
 					return m, nil
 				}
 			}
-			return seamcomputer.Monitor{}, fmt.Errorf("显示器索引 %d 超出范围（共 %d 块）", idx, len(mons))
+			return screen.Monitor{}, fmt.Errorf("显示器索引 %d 超出范围（共 %d 块）", idx, len(mons))
 		}
 		var s string
 		if err := json.Unmarshal(raw, &s); err != nil {
-			return seamcomputer.Monitor{}, fmt.Errorf("monitor 只能是 active、primary 或索引")
+			return screen.Monitor{}, fmt.Errorf("monitor 只能是 active、primary 或索引")
 		}
 		if strings.TrimSpace(s) != "" {
 			which = strings.ToLower(strings.TrimSpace(s))
@@ -85,18 +85,18 @@ func (v *virtualDesktop) selectMonitor(mons []seamcomputer.Monitor, raw json.Raw
 				return m, nil
 			}
 		}
-		return seamcomputer.Monitor{}, fmt.Errorf("没有主显示器")
+		return screen.Monitor{}, fmt.Errorf("没有主显示器")
 	default:
 		idx, err := strconv.Atoi(which)
 		if err != nil {
-			return seamcomputer.Monitor{}, fmt.Errorf("monitor 只能是 active、primary 或索引")
+			return screen.Monitor{}, fmt.Errorf("monitor 只能是 active、primary 或索引")
 		}
 		for _, m := range mons {
 			if m.Index == idx {
 				return m, nil
 			}
 		}
-		return seamcomputer.Monitor{}, fmt.Errorf("显示器索引 %d 超出范围（共 %d 块）", idx, len(mons))
+		return screen.Monitor{}, fmt.Errorf("显示器索引 %d 超出范围（共 %d 块）", idx, len(mons))
 	}
 }
 
@@ -195,10 +195,10 @@ func (v *virtualDesktop) preview(params json.RawMessage) (json.RawMessage, error
 
 func (v *virtualDesktop) screenshotWithCompression(params json.RawMessage, pngLevel png.CompressionLevel) (json.RawMessage, error) {
 	var in struct {
-		Monitor json.RawMessage      `json:"monitor"`
-		Region  *seamcomputer.Region `json:"region"`
-		MaxEdge int                  `json:"maxEdge"`
-		Format  string               `json:"format"`
+		Monitor json.RawMessage `json:"monitor"`
+		Region  *screen.Region  `json:"region"`
+		MaxEdge int             `json:"maxEdge"`
+		Format  string          `json:"format"`
 	}
 	if len(params) > 0 && string(params) != "null" {
 		if err := json.Unmarshal(params, &in); err != nil {
@@ -207,16 +207,16 @@ func (v *virtualDesktop) screenshotWithCompression(params json.RawMessage, pngLe
 	}
 	maxEdge := in.MaxEdge
 	if maxEdge == 0 {
-		maxEdge = seamcomputer.DefaultMaxEdge
+		maxEdge = screen.DefaultMaxEdge
 	}
-	if maxEdge < seamcomputer.MinMaxEdge || maxEdge > seamcomputer.MaxMaxEdge {
-		return nil, fmt.Errorf("maxEdge 必须在 %d~%d 之间，得到 %d", seamcomputer.MinMaxEdge, seamcomputer.MaxMaxEdge, maxEdge)
+	if maxEdge < screen.MinMaxEdge || maxEdge > screen.MaxMaxEdge {
+		return nil, fmt.Errorf("maxEdge 必须在 %d~%d 之间，得到 %d", screen.MinMaxEdge, screen.MaxMaxEdge, maxEdge)
 	}
 	format := strings.ToLower(strings.TrimSpace(in.Format))
 	if format == "" {
-		format = seamcomputer.FormatPNG
+		format = screen.FormatPNG
 	}
-	if format != seamcomputer.FormatPNG && format != seamcomputer.FormatJPEG {
+	if format != screen.FormatPNG && format != screen.FormatJPEG {
 		return nil, fmt.Errorf("format 只支持 png 或 jpeg，得到 %q", in.Format)
 	}
 	mons, err := v.screen.Monitors(context.Background())
@@ -357,7 +357,7 @@ func vEncodeImage(img *image.RGBA, format string, pngLevel png.CompressionLevel)
 	var buf bytes.Buffer
 	var err error
 	mimeType := "image/png"
-	if format == seamcomputer.FormatJPEG {
+	if format == screen.FormatJPEG {
 		mimeType = "image/jpeg"
 		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85})
 	} else {
