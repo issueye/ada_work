@@ -89,24 +89,24 @@ func (c *terminalClient) ClearTranscript(id int) error {
 
 func (c *terminalClient) OpenSSH(in terminalSSHInput) (TerminalState, error) {
 	var out TerminalState
-	err := c.request("ssh.open", in, &out)
+	err := c.request("pty.ssh.open", in, &out)
 	return out, err
 }
 
 func (c *terminalClient) SftpList(id int, path string) (SftpListResult, error) {
 	var out SftpListResult
-	err := c.request("sftp.list", sftpPathInput{ID: id, Path: path}, &out)
+	err := c.request("pty.sftp.list", sftpPathInput{ID: id, Path: path}, &out)
 	return out, err
 }
 
 func (c *terminalClient) SftpRead(id int, path string) (string, error) {
 	var out string
-	err := c.request("sftp.read", sftpPathInput{ID: id, Path: path}, &out)
+	err := c.request("pty.sftp.read", sftpPathInput{ID: id, Path: path}, &out)
 	return out, err
 }
 
 func (c *terminalClient) SftpWrite(id int, path, text string) error {
-	return c.request("sftp.write", sftpWriteInput{ID: id, Path: path, Text: text}, nil)
+	return c.request("pty.sftp.write", sftpWriteInput{ID: id, Path: path, Text: text}, nil)
 }
 
 // Methods 触发按需启动并返回子进程 hello.methods 公布的接口清单。

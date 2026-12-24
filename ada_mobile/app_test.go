@@ -326,7 +326,12 @@ func TestMobileConnectBrowseAndSend(t *testing.T) {
 	}
 	waitTextUI(t, tt, "新对话")
 	waitTextUI(t, tt, "开始对话")
-	waitTextUI(t, tt, "总结当前项目")
+	tt.Frame()
+	for _, chip := range []string{"总结当前项目", "列出工作目录", "你能做什么？"} {
+		if _, ok := tt.Find(chip); ok {
+			t.Fatalf("快捷对话已移除，不应再显示 %q", chip)
+		}
+	}
 	focusField(t, tt, "消息输入")
 	tt.Type("你好 A哒")
 	tt.Frame()
@@ -354,9 +359,9 @@ func TestMobileConnectBrowseAndSend(t *testing.T) {
 	}
 }
 
-// TestMobileQuickPromptAndCopy 覆盖快捷指令填入输入框、发送，以及回复复制按钮。
-func TestMobileQuickPromptAndCopy(t *testing.T) {
-	fake := newFakeTransport(control.SessionInfo{ID: "s1", Title: "快捷对话", UpdatedAt: time.Now()})
+// TestMobileManualInputAndCopy 覆盖手动输入发送（不显示快捷指令），以及回复复制按钮。
+func TestMobileManualInputAndCopy(t *testing.T) {
+	fake := newFakeTransport(control.SessionInfo{ID: "s1", Title: "手动对话", UpdatedAt: time.Now()})
 	fake.promptFn = func(_ context.Context, sessionID, text string) (control.TurnResult, error) {
 		fake.deltaOn(sessionID, "好的："+text)
 		return control.TurnResult{Text: "好的：" + text}, nil
@@ -369,23 +374,20 @@ func TestMobileQuickPromptAndCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTextUI(t, tt, "已连接")
-	if err := tt.Click("打开会话 快捷对话"); err != nil {
+	waitTextUI(t, tt, "手动对话")
+	if err := tt.Click("打开会话 手动对话"); err != nil {
 		t.Fatal(err)
 	}
 	waitTextUI(t, tt, "开始对话")
-	// 点快捷指令 -> 文案进入输入框 -> 发送。
-	if err := tt.Click("快捷指令 列出工作目录"); err != nil {
-		t.Fatalf("点击快捷指令失败: %v", err)
-	}
 	tt.Frame()
-	waitUntil(t, tt, "输入框已填入", func() bool {
-		for _, ai := range tt.AccessAll() {
-			if ai.Role == ui.RoleTextField && ai.Name == "消息输入" && ai.Value == "列出工作目录" {
-				return true
-			}
+	for _, label := range []string{"快捷指令 列出工作目录", "列出工作目录", "总结当前项目"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("不应再渲染快捷对话入口 %q", label)
 		}
-		return false
-	})
+	}
+	focusField(t, tt, "消息输入")
+	tt.Type("列出工作目录")
+	tt.Frame()
 	if err := tt.Click("发送"); err != nil {
 		t.Fatal(err)
 	}
@@ -421,6 +423,7 @@ func TestMobileFailedSendRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTextUI(t, tt, "已连接")
+	waitTextUI(t, tt, "重试对话")
 	if err := tt.Click("打开会话 重试对话"); err != nil {
 		t.Fatal(err)
 	}
@@ -522,12 +525,22 @@ func TestMobilePermissionPrompt(t *testing.T) {
 func TestMobileStopGeneration(t *testing.T) {
 	fake := newFakeTransport(control.SessionInfo{ID: "s1", Title: "长任务", UpdatedAt: time.Now()})
 	release := make(chan struct{})
+	stopped := make(chan struct{}, 1)
 	fake.promptFn = func(ctx context.Context, sessionID, text string) (control.TurnResult, error) {
 		fake.deltaOn(sessionID, "部分输出")
 		<-release
+		if len(stopped) > 0 {
+			// 真实 agent-control 对用户取消返回 StopReason "cancelled"。
+			return control.TurnResult{ID: "turn-cancelled", StopReason: "cancelled"}, nil
+		}
 		return control.TurnResult{Text: "部分输出"}, nil
 	}
 	fake.cancelFn = func(context.Context, string) (bool, error) {
+		// 先标记取消再放行 prompt，保证 promptFn 返回时能看到取消。
+		select {
+		case stopped <- struct{}{}:
+		default:
+		}
 		select {
 		case <-release:
 		default:
@@ -537,6 +550,8 @@ func TestMobileStopGeneration(t *testing.T) {
 	}
 
 	a := newTestApp(t, fake)
+	notes := newNoteRecorder()
+	a.notifier = notes
 	tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
 	defer tt.Close()
 	tt.Frame()
@@ -557,6 +572,14 @@ func TestMobileStopGeneration(t *testing.T) {
 	}
 	waitTextUI(t, tt, "部分输出")
 	waitTextUI(t, tt, "停止")
+	settleUI(tt)
+	stopBtn, ok := tt.AccessByRole(ui.RoleButton, "停止")
+	if !ok {
+		t.Fatal("生成中停止按钮缺少可访问角色")
+	}
+	if got := pixelRGB(tt.Image(), int(stopBtn.Bounds.X+7), int(stopBtn.Bounds.Y+stopBtn.Bounds.H/2)); got != "#B42318" {
+		t.Fatalf("停止按钮应为实色警示红 #B42318，实际 %s", got)
+	}
 	shotUI(t, tt, "mobile-chat-stop.png")
 	if err := tt.Click("停止"); err != nil {
 		t.Fatalf("点击停止失败: %v", err)
@@ -572,6 +595,8 @@ func TestMobileStopGeneration(t *testing.T) {
 	if len(cancelSeen) != 1 || cancelSeen[0] != "s1" {
 		t.Fatalf("应发送 session.cancel: %v", cancelSeen)
 	}
+	// 用户主动停止（StopReason cancelled）不算成功完成，不能发「回复完成」提示。
+	assertNoNotice(t, tt, notes.ch)
 }
 
 // TestMobileAutoReconnect 覆盖意外断线后自动重连：无需手动点击即可恢复会话列表。

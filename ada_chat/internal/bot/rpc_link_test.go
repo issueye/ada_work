@@ -197,6 +197,13 @@ func TestNormalizeRPCLinkConfigRules(t *testing.T) {
 	if got.Relay != "relay.example:17900" {
 		t.Fatalf("中继地址省略端口应补 17900: %+v", got)
 	}
+	got, err = normalizeRPCLinkConfig(plugins.RPCLinkConfig{Mode: "relay", Relay: "tls://relay.example", Room: "办公室-1"})
+	if err != nil {
+		t.Fatalf("TLS 中继配置应合法: %v", err)
+	}
+	if got.Relay != "tls://relay.example:17900" {
+		t.Fatalf("TLS 中继地址应保留 tls:// 并补 17900: %+v", got)
+	}
 	for _, bad := range []plugins.RPCLinkConfig{
 		{Mode: "relay", Relay: "", Room: "r"},
 		{Mode: "relay", Relay: "relay.example", Room: ""},

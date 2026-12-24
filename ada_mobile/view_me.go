@@ -35,7 +35,10 @@ func (a *app) meScreen() {
 					ui.Text("连接模式").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 					kit.SegmentedControl(a.mode, kit.Choices{
 						Label: "连接模式",
-						Items: []kit.Choice{{Label: "局域网"}, {Label: "中继"}},
+						Items: []kit.Choice{
+							{Label: "局域网", Override: equalSegmentOverride},
+							{Label: "中继", Override: equalSegmentOverride},
+						},
 						Style: []s.Attr{s.Width(s.Fill)},
 					})
 					ui.Show(func() bool { return a.mode.Get() == modeLAN }, func() {
@@ -66,43 +69,38 @@ func (a *app) meScreen() {
 							Style: []s.Attr{s.Width(s.Fill)},
 						},
 						RevealLabel: "显示令牌",
+						Reveal:      kit.Override{Style: passwordRevealStyle},
 					}))
 					ui.Show(func() bool { return a.mode.Get() == modeRelay }, func() {
 						ui.Text("令牌同时用于中继校验与 RPC 握手，需与电脑端一致。").
-							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					}, func() {
 						ui.Text("与桌面端「RPC 连接」里设置的访问令牌一致。").
-							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 					})
-					kit.Button("保存并连接", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
-						Style:   primaryStyle(s.Width(s.Fill), s.MinHeight(46)),
-						Leading: iconLeading(lucide.Link),
-					}}).OnClick(a.saveAndConnect)
-					ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
-						kit.Button("断开连接", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
-							Style: []s.Attr{s.Width(s.Fill)},
-						}}).OnClick(a.disconnect)
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+						kit.Button("保存并连接", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
+							Style:   primaryStyle(s.Grow(1), s.MinHeight(46)),
+							Leading: iconLeading(lucide.Link),
+						}}).OnClick(a.saveAndConnect)
+						ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
+							kit.Button("断开连接", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+								Style: []s.Attr{s.Shrink(0), s.MinHeight(46), s.Padding(0, 16)},
+							}}).OnClick(a.disconnect)
+						})
 					})
 					ui.Show(func() bool { return strings.TrimSpace(a.errText.Get()) != "" }, func() {
 						kit.Alert(a.errText, kit.NoticeOptions{Tone: kit.ErrorTone})
 					})
 				})
 				kit.Separator()
-				settingsSection("外观", "", func() {
-					ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10)).Children(func() {
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-							ui.Text("深色外观").Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
-							ui.Text("立即切换全部页面配色").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-						})
-						kit.ThemeSwitch(a.appearance, kit.Override{})
-					})
-				})
+				settingsSection("外观", "", a.appearanceToggleRow)
 				kit.Separator()
 				settingsSection("电脑端连接指引", "在桌面端「插件 → RPC 连接」开启聚合客户端出口。", func() {
 					kit.Surface(func() {
 						ui.Text(func() string { return a.startupCommands() }).
-							Style(s.FontSize(10.5), s.LineHeight(1.55), s.TextColor(s.Palette.TextMuted))
-					}, s.Padding(10), s.Width(s.Fill))
+							Style(s.FontSize(11.5), s.LineHeight(1.55), s.TextColor(s.Palette.TextMuted))
+					}, s.Padding(12), s.Width(s.Fill))
 					ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
 						kit.Button("复制说明", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
 							Leading: iconLeading(lucide.Copy),
@@ -138,11 +136,38 @@ func (a *app) meScreen() {
 	})
 }
 
+var passwordRevealStyle = []s.Attr{s.Width(44), s.Height(44), s.MinHeight(44), s.Padding(0), s.Shrink(0)}
+
+// appearanceToggleRow 把整行做成一个开关：既修复 UIArc ThemeSwitch 38×38 偏小且
+// 读屏名称为英文「Dark mode」的问题，也不再只有右侧小按钮能点。
+func (a *app) appearanceToggleRow() {
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(52), s.Padding(8, 10), s.Gap(12), s.Align(s.Center),
+		s.Radius(12), s.Cursor(s.CursorPointer), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+		Role(ui.RoleSwitch).Label("深色外观").Checked(a.appearance.Dark).
+		OnClick(func() { a.appearance.Dark.Set(!a.appearance.Dark.Peek()) }).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text("深色外观").Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
+			ui.Text("立即切换全部页面配色").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+		})
+		ui.Row().Style(s.Width(46), s.Height(28), s.Radius(14), s.Padding(4), s.Align(s.Center)).Style(s.Dynamic(func() s.Attr {
+			t := kit.CurrentTokens()()
+			if a.appearance.Dark.Get() {
+				return s.Of(s.Background(t.Accent), s.Justify(s.End))
+			}
+			return s.Of(s.Background(t.BorderStrong), s.Justify(s.Start))
+		})).Children(func() {
+			ui.Box().Style(s.Size(20, 20), s.Radius(10)).Style(s.Dynamic(func() s.Attr {
+				return s.Background(kit.CurrentTokens()().SurfaceRaised)
+			}))
+		})
+	})
+}
+
 // settingsSection 是「我的」页的简洁分组：标题 + 说明 + 内容，不用整块描边卡片。
 func settingsSection(title, desc string, body func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		ui.Column().Style(s.Gap(2), s.Width(s.Fill)).Children(func() {
-			ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold))
+		ui.Column().Style(s.Gap(3), s.Width(s.Fill)).Children(func() {
+			ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold))
 			if strings.TrimSpace(desc) != "" {
 				ui.Text(desc).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 			}

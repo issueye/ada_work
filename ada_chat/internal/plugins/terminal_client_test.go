@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"encoding/json"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -49,6 +50,37 @@ func TestTerminalClientRunsStandaloneProcess(t *testing.T) {
 	}
 	if !haveMethod || len(methods) < 10 {
 		t.Fatalf("hello.methods 应公布动态接口清单（含 pty.open 等）: %+v", methods)
+	}
+	advertised := map[string]bool{}
+	for _, m := range methods {
+		advertised[m.Name] = true
+	}
+	for _, name := range []string{"pty.ssh.open", "pty.sftp.list", "pty.sftp.read", "pty.sftp.write"} {
+		if !advertised[name] {
+			t.Fatalf("hello.methods 应公布 SSH/SFTP 接口 %s: %+v", name, methods)
+		}
+	}
+	// 模拟 PTY 控制台 UI 的通用动态调用：公布什么名字就原样传什么名字。
+	// 这里不连接真实 SSH，只验证请求到达业务校验而不是 unknown ada_pty method。
+	for name, want := range map[string]string{
+		"pty.ssh.open":   "SSH 连接需要 host 与 user",
+		"pty.sftp.list":  "不是 SSH 会话",
+		"pty.sftp.read":  "不是 SSH 会话",
+		"pty.sftp.write": "不是 SSH 会话",
+	} {
+		params := json.RawMessage(`{"id":999,"path":"a.txt","text":"x"}`)
+		if name == "pty.ssh.open" {
+			params = json.RawMessage(`{}`)
+		}
+		if _, err := c.Invoke(name, params); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "unknown ada_pty method") {
+			t.Fatalf("动态调用 %s 应到达业务校验并返回 %q，实际 %v", name, want, err)
+		}
+	}
+	if _, err := c.OpenSSH(terminalSSHInput{}); err == nil || !strings.Contains(err.Error(), "SSH 连接需要 host 与 user") {
+		t.Fatalf("强类型 OpenSSH 应走同一 pty.ssh.open 接口，实际 %v", err)
+	}
+	if _, err := c.SftpList(st.ID, "."); err == nil || !strings.Contains(err.Error(), "不是 SSH 会话") {
+		t.Fatalf("强类型 SftpList 应走 pty.sftp.list 并识别本地会话，实际 %v", err)
 	}
 	if pid, running := c.status(); !running || pid == 0 || pid == st.PID {
 		t.Fatalf("status 应报告 ada_pty 进程自身 pid/running: pid=%d running=%v shellPID=%d", pid, running, st.PID)

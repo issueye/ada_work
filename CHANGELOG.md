@@ -7,6 +7,40 @@
 
 ## 未发布
 
+### 修复：工具参数 JSON 不合法或被截断不再中断整轮对话
+
+- **根因**：`llm-openai` 在流式与非流式两条路径上遇到 `!json.Valid(args)` 直接返回不可重试的 `ErrSchema`（如 `llm-openai: 工具参数不是合法 JSON: edit_file`），`agent-loop` 因此中止整轮 prompt，桌面与移动端看到 `EUNAVAILABLE ... prompt 失败`。而工具层本身原本就能把参数错误作为普通 `tool/result` 交回模型自我修正。对于被 `max_tokens` 截断（`finish_reason: length`）的参数，简单补全括号还会把半截 `new_string` 写进文件，必须避免。
+- **修复**：`seam/llm` 新增 `InvalidToolArgsKey` 安全包装契约（`WrapInvalidToolArgs` / `InvalidToolArgsReason`）；`llm-openai` 新增 `tool_args.go` 做无损修复（剥离代码围栏、转义字符串内裸控制字符、非 length 且字符串全部闭合时补齐缺失括号），无法无损还原的一律包装成合法 JSON 返回；`tools.Invoke` 识别包装参数后**跳过审批守卫与 handler 执行**，直接返回带原因的 `StatusError` 工具结果给模型重发，整轮继续不中断，会话历史与后续模型请求也都是合法 JSON。
+- **验证**：`go test -race ./plugins/seam/llm ./plugins/seam/tools ./plugins/provider/llm-openai` 与 `agent-loop` 测试通过；新增 `TestInvalidToolArgsRecoversWithinTurn`（模拟首轮截断参数、次轮正常回答）确认回合完成且不执行残缺写入。
+
+### 新增：A哒移动端 0.4.0——完成消息提示、中继无限重连、Android 后台常驻与 LOGO 品牌主题
+
+- **消息提示**：新增 `ada_mobile/notify.go`，成功轮次完成后用 `mygo.NewNotification` 发本地通知：标题带机器人名与「回复完成」、副标题会话标题、正文最终报告摘要（≤140 字符），按会话 `Group`/`ID` 分组，点击通知经 `postRun` 回到对应会话。手机发起的轮次由 `TurnResult.ID` 与实时 `turn/end` 双重到达时幂等，桌面端继续的已打开会话以 `turn/end {state:"done"}` 触发；`aborted`、失败/取消、历史回放不提示，正文/标题不含令牌或工具原始输出。`main.go` 注入 MyGo 通知实现，测试注入记录器。
+- **中继自动重连**：`app.go` 对中继模式取消 3 次上限——首次拨号遇到暂无电脑端/网络失败与连接后掉线均持续重试，约 2/4/8/16 秒指数退避后封顶 30 秒，每次重新向中继注册同一房间；状态条显示「中继自动重连中（第 N 次）…」，成功后清错并刷新机器人/会话。手动断开或切换配置由 `connectSeq`/`manualClosed` 作废旧定时器。局域网保留最多 3 次。
+- **后台常驻**：新增 `ada_mobile/internal/resident` 原生插件（`ada_resident`）。Android 侧 `AdaResidentPlugin.kt` 经 `PluginHost.context.startForegroundService` 启动持久前台服务 `dev.mygo.AdaResidentService`，`foregroundServiceType="specialUse"`、权限 `FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_SPECIAL_USE`（随包还含 `POST_NOTIFICATIONS`），低重要性常驻通知显示连接目的、点击回到应用，`START_STICKY` 被系统重建且无 Intent 时调用 `HostImpl.startHeadless` 恢复 Go main/已保存中继配置。Go `resident.Controller` 幂等 Enable/Disable、重置官方 `Power.KeepRunning` 句柄、处理 Android start/stop 竞态；App 在中继策略生效/连接成功时申请、回前台刷新、手动断开或局域网重试耗尽释放；桌面与 iOS 退回官方 KeepRunning。
+- **LOGO 品牌主色与头部**：从 `resources/icon.png` 采样取色——图标背景米白 `#F7F2E8`、熊猫墨色 `#1C1816`（按钮 `#2A211B`）。新增 `ada_mobile/brand.go` 自定义响应式主题根 `brandProvider` 与 `brandTokens/brandTheme`，替换 UIArc 默认紫罗兰：浅色米白/暖砂底 + 墨色主操作/选中态，深色暖墨底 + 米白强调与墨色按钮文字；`accentSubtle` 及语义底改为暖砂/暖褐。三个 Tab 页和聊天页顶部统一使用品牌头部色带（浅色 `#EFE4D2`、深色 `#2A211B`），标题/图标/副标题使用 LOGO 墨/米白对比色，返回/菜单/设置按钮采用品牌色悬停/按下反馈；同步 `mygo.SystemBars` 图标明暗。`mygo.json` 的 Android 自适应图标底色/启动画面浅色改为 LOGO 米白 `#F7F2E8`，启动画面深色为暖墨 `#181411`，iOS 启动底色同为米白。
+- **抽屉展示**：`view_drawer.go` 将 UIArc 固定 360 DIP 的抽屉改为 `Width(84%) + MaxWidth(328)`，390 DIP 手机留出清晰遮罩；面板按 `Context.SafeArea` 动态加四边 padding，标题/说明/关闭按钮避开状态栏，底部避开手势条。
+- **版本与文档**：移动端 `mygo.json` 与 `appVersion` 升至 `0.4.0`，README 增加消息提示、中继重连、后台常驻、品牌主题、抽屉说明及新截图；重新生成 `ada_mobile/docs/mobile-*.png` 共 27 张品牌主题截图并新增 `mobile-brand-home(-dark).png`、`mobile-brand-drawer.png`。
+- **验证**：新增 `features_test.go`（完成通知一次且正文/ID 正确、桌面实时完成、重复与 aborted 不提示；中继首次连续 5 次失败后恢复、掉线再重连、手动断开停拨；品牌色、带 top=36/bottom=24 安全区的头部/抽屉位置、宽度≤328 与深色反转像素断言）及 `internal/resident/resident_test.go`（桌面句柄释放、Android 刷新/停止/竞态）。`go test ./...`、`go vet ./...`、`go test -race . ./internal/resident` 通过；`build.bat -q` 真实 Gradle/Kotlin 编译成功，合并后的 AndroidManifest 包含 `AdaResidentService`、`PROPERTY_SPECIAL_USE_FGS_SUBTYPE` 与所需权限，产物为 0.4.0 APK/AAB。
+
+### 修复：PTY 控制台「连接 SSH」报 unknown ada_pty method "pty.ssh.open"
+
+- 根因：`ada_pty` 的 `hello.methods` 与 PTY 控制台 UI 都使用 `pty.ssh.open`、`pty.sftp.list/read/write`，但独立进程的处理函数 switch 只认无前缀的 `ssh.open`、`sftp.*`，动态调用按公布名传入后落入 `unknown ada_pty method`；强类型 `terminalClient` 又反向使用了无前缀名，导致界面 SSH/SFTP 整块不可用且单测未覆盖。
+- 修复：`plugins/ada_kako/engine/worker.go` 处理函数改为以公布的 `pty.ssh.open`、`pty.sftp.list/read/write` 为规范名（参数错误也带公布名），同时保留 `ssh.open`、`sftp.*` 旧别名；`ada_chat/internal/plugins/terminal_client.go` 的 `OpenSSH`/SFTP 强类型方法统一改用 `pty.*`，与通用 `Invoke` 和 agent `host.pty.*` 映射同一口径。
+- 回归：新增 `plugins/ada_kako/engine/worker_test.go` 遍历全部 `Methods()` 断言都被处理函数识别，并验证 SSH/SFTP 新旧名字进入业务校验；`terminal_client_test.go` 用真实编译的 `ada_pty` 子进程按 UI 动态名调用四个接口，确认不再报 unknown，而是到达 host/user 或「不是 SSH 会话」校验。`go test ./engine`（`ada_kako`）、`ada_chat` 的 `TestTerminalClientRunsStandaloneProcess` 通过。
+
+### 新增：独立中继程序 ada-relay（JSON 配置、TLS、健康检查与优雅退出）
+
+- 新增 `ada_go/cmd/ada-relay`：把已有的房间配对与按行透传引擎做成可单独部署的轻量程序，`ada-relay -listen 0.0.0.0:17900 -token <令牌>` 即可启动；不装配 agent、不解析 RPC。`ada_go/scripts/build.ps1` 的编译清单加入 `ada-relay`，`package.ps1 -IncludeChat` 的发布包 `bin/` 自动多出带同源版本号的 `ada-relay[.exe]`；内嵌 `ada relay` 保持兼容。
+- 运维能力：支持 `-config relay.json`、环境变量 `ADA_RELAY_*` 与命令行参数，优先级为参数 > 环境 > 配置 > 默认值；配置拒绝未知字段/多个 JSON 对象，证书相对路径按配置目录解析，令牌建议由 `ADA_RELAY_TOKEN` 注入且不进日志/输出。`-max-rooms` 设置房间上限（默认 256）；`-tls-cert/-tls-key` 启用 TLS 1.2+，证书/私钥必须成对；`-health-listen` 提供 `GET/HEAD /healthz` 与 `/readyz` 的 `200 {"status":"ok"}`，其它方法 405。非回环监听无令牌拒绝启动（退出码 2）；Ctrl+C/SIGTERM 停止监听、关闭在途连接并正常退出 0，`-version`/`-h` 不依赖配置或网络。
+- 客户端 TLS 地址：`relay.NormalizeAddr` 保留 `tls://` 前缀并在 `DialAgent`/`DialClient` 对 TCP 连接执行带系统根证书校验的 TLS 握手（`tcp://` 与裸 `host[:port]` 仍为明文）；桌面 `normalizeRPCLinkConfig` 持久化时保留前缀，移动端中继地址原样透传，因此 `ada rpc --relay tls://主机[:端口]`、桌面「RPC 连接」与移动端中继模式可直接连 `ada-relay` 的 TLS 端口。TLS 只保护客户端到中继的链路，中继令牌与 RPC 自身令牌校验都保留。
+- 并发修复：`platform/host/relay.Server.closeAll` 原先在锁外读取房间内的连接指针对抗下线注销，`go test -race` 可复现；现在持锁标记 `closed` 并快照连接，关闭后完成的注册直接断开，既消除数据竞争也避免关闭期间出现孤儿连接。
+- 验证：新增 `platform/host/relay/tls_test.go` 与 `cmd/ada-relay/main_test.go`，覆盖参数/配置/环境优先级、未知字段拒绝、明文/ TLS 实际握手与双向转发、自签证书拒绝、房间上限 `room_limit`、健康检查、令牌不泄露、优雅退出；`go vet`、`go test -race ./platform/host/relay ./cmd/ada-relay`、桌面 `ada_chat/internal/bot` 的 RPC 连接回归通过。部署说明见 `ada_go/docs/relay-server.md`。
+
+### 构建：移动端新增 Windows 批处理编译脚本
+
+- 新增 `ada_mobile/build.bat`：切到模块目录、检查 Go，调用 `go.mod` 锁定的 `go tool mygo build -platform android/arm64` 生成 `dist/android/*.apk` 与 `*.aab`；`build.bat -q` 适合终端/CI，不使用 `-q` 时按仓库批处理惯例在双击运行结束暂停。缺 Go 返回退出码 1，构建失败提示 `go tool mygo doctor` 排查 SDK/NDK/JDK。说明已补进 `ada_mobile/README.md`，实测生成 0.3.0 APK/AAB（调试签名）。
+
 ### 移动端 UI 整体评审与四项展示整改
 
 - 新增整体评审报告 `ada_mobile/docs/ui-review-2026-12-23-overall.md`：逐屏评审 26 张截图（首页各状态、聊天折起/展开/工具/停止/历史、权限、提问、能力、我的、抽屉与设置、深色）、7 维评分与 P1/P2/P3 改进清单。

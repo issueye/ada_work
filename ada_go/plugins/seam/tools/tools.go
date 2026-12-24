@@ -309,6 +309,11 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	if restricted {
 		return r.finish(ctx, bus, call, denied("工具已被 restrict: "+call.Name))
 	}
+	// provider 侧无法还原为完整合法 JSON 的参数（含被 max_tokens 截断的参数）：
+	// 不进入审批/守卫与工具执行，直接以普通工具错误结果回给模型，让它在下一轮重发。
+	if reason, ok := llm.InvalidToolArgsReason(call.Args); ok {
+		return r.finish(ctx, bus, call, failed(StatusError, fmt.Errorf("%s", reason)))
+	}
 	// 范围检查在 guard/pre-execute 之前:不在本次运行可见集合里的工具
 	// 既不该触发审批,也不该被 meta 工具(tool_exec)绕进来执行。
 	if scope, ok := ScopeFrom(ctx); ok && !scope.Allows(call.Name) {

@@ -299,6 +299,7 @@ func (a *app) openBotEditor(id, presetGroup string) {
 	a.botErr.Set("")
 	if id != "" {
 		if p, ok := a.findBot(id); ok {
+			a.botDeleteConfirm.Set(false)
 			a.botName.Set(p.Name)
 			if profileModeName(p.Mode) == modeNameRelay {
 				a.botMode.Set(modeRelay)
@@ -321,11 +322,13 @@ func (a *app) openBotEditor(id, presetGroup string) {
 	a.botRoom.Set("")
 	a.botToken.Set("")
 	a.botGroup.Set(strings.TrimSpace(presetGroup))
+	a.botDeleteConfirm.Set(false)
 	a.botEditorOpen.Set(true)
 }
 
 func (a *app) closeBotEditor() {
 	a.botEditorOpen.Set(false)
+	a.botDeleteConfirm.Set(false)
 	a.editingBot = ""
 	a.botErr.Set("")
 }
@@ -401,6 +404,7 @@ func (a *app) saveBotDraft() {
 
 // deleteEditingBot 删除正在编辑的客户端；至少保留一个。
 func (a *app) deleteEditingBot() {
+	a.botDeleteConfirm.Set(false)
 	id := a.editingBot
 	if id == "" {
 		return

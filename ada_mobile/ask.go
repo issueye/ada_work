@@ -52,7 +52,8 @@ type permOption struct {
 }
 
 // permissionOptions 归一服务端选项：空选项时退回「允许一次 / 拒绝」，
-// 并按「允许一次、始终允许、拒绝、始终拒绝」排序，保证主动作在前。
+// 并按「允许一次、拒绝一次、始终允许、始终拒绝」排序：第一行放一次性决定，
+// 第二行放影响后续调用的持久决定，视觉分组与风险层级一致。
 func permissionOptions(req control.PermissionRequest) []permOption {
 	if len(req.Options) == 0 {
 		return []permOption{
@@ -86,9 +87,9 @@ func permissionOptions(req control.PermissionRequest) []permOption {
 		switch kind {
 		case control.OptionAllowOnce:
 			return 0
-		case control.OptionAllowAlways:
-			return 1
 		case control.OptionRejectOnce:
+			return 1
+		case control.OptionAllowAlways:
 			return 2
 		case control.OptionRejectAlways:
 			return 3

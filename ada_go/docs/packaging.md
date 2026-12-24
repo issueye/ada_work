@@ -53,6 +53,10 @@ pwsh scripts/package.ps1 -KeepUiSources                  # 保留 ui/ 下的 .ts
 `-LLMEndpoint` + `-LLMModel` 同时给出时,额外生成
 `presets/agent-real-release.preset.json`;否则只生成回放 preset。
 
+`bin/ada-relay` 是纯标准库的独立中继进程，由同一个 `build.ps1 -Version` 注入版本与提交；
+它不读 preset，可单独复制到公网主机运行，参数、TLS、健康检查与配置见
+[relay-server.md](relay-server.md)。内嵌的 `ada relay` 子命令仍保留为最小明文入口。
+
 版本号的来源是**仓库根的 `VERSION` 文件**:`scripts/package.ps1` 与 `scripts/build.ps1`
 都先读它,再经 `-ldflags -X` 写进二进制(`platform/version.Build` 与 `.Commit`)。
 包名、`ada version` 的输出、桌面的版本号因此永远一致。没有 `VERSION` 时回落到
@@ -69,6 +73,7 @@ pwsh scripts/package.ps1 -KeepUiSources                  # 保留 ui/ 下的 .ts
 dist/ada-<version>-<goos>-<goarch>/
   bin/
     ada[.exe]
+    ada-relay[.exe]               # 独立中继服务（见 relay-server.md；-IncludeChat 同源版本号）
     ada-demo[.exe]
     ada-ts-demo[.exe]
   plugins/

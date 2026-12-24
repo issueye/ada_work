@@ -13,11 +13,23 @@ import (
 // botDrawer 是左侧抽屉：按项目组归类展示客户端，点击客户端切换连接。
 // 视觉沿用简洁风格：无大色块主按钮、无整卡描边，靠细线/留白与文字层级分区。
 func (a *app) botDrawer() {
+	safe := ui.Current().SafeArea()
 	kit.Drawer(a.drawerOpen, kit.ModalOptions{
 		Title:       "客户端与项目组",
 		Description: "点选客户端切换连接，项目组仅本机归类。",
 		Side:        kit.DrawerLeft,
 		CloseLabel:  "收起抽屉",
+		// UIArc 抽屉默认固定 360 DIP，在 390 DIP 手机上几乎占满屏。这里收窄为
+		// 84% 宽且不超过 328 DIP，给背景留出可点关闭的遮罩；同时由面板自身
+		// 避让系统状态栏/手势条，修复标题与系统头重叠（根视图的 SafeArea
+		// padding 不覆盖 Portal 绘制的抽屉层）。
+		Style: []s.Attr{
+			s.Width(s.Percent(84)), s.MaxWidth(328), s.MinWidth(0),
+			s.Dynamic(func() s.Attr {
+				in := safe.Get()
+				return s.Padding(in.Top, in.Right, in.Bottom, in.Left)
+			}),
+		},
 		Close: kit.Override{Style: []s.Attr{s.Width(44), s.Height(44),
 			s.Background(s.Transparent), s.BorderColor(s.Transparent),
 			s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))}},
@@ -70,7 +82,8 @@ func (a *app) drawerBotRow(id string) {
 			}
 			return s.Background(s.Transparent)
 		})).Children(func() {
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer),
+			s.Pressed(s.Background(s.Palette.SurfacePressed))).
 			Role(ui.RoleButton).AccessSelected(active()).
 			Label(func() string { return "切换到客户端 " + a.botNameByID(id, "客户端") }).
 			OnClick(func() { a.switchBot(id) }).Children(func() {
@@ -80,7 +93,7 @@ func (a *app) drawerBotRow(id string) {
 					ui.Text(func() string { return a.botNameByID(id, "客户端") }).
 						Style(s.FontSize(13.5), s.FontWeight(s.Semibold), s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
 					ui.Show(active, func() {
-						ui.Text("当前").Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+						ui.Text("当前").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 					})
 				})
 				ui.Text(func() string {
@@ -118,13 +131,8 @@ func (a *app) botEditorDialog() {
 			}}).OnClick(a.saveBotDraft)
 		},
 	}, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Text(func() string {
-				if a.editingBot != "" {
-					return "编辑客户端"
-				}
-				return "添加客户端"
-			}).Style(s.FontSize(14), s.FontWeight(s.Bold))
+		// 标题与关闭按钮由 Modal 头部统一提供（并固定在滚动区外），正文直接放字段。
+		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			ui.Text("客户端名称").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 			a.clearBotErrOnEdit(kit.TextInput(a.botName, kit.InputOptions{
 				Label: "客户端名称", Placeholder: "例如：办公室电脑", Style: []s.Attr{s.Width(s.Fill)},
@@ -132,7 +140,10 @@ func (a *app) botEditorDialog() {
 			ui.Text("连接模式").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 			kit.SegmentedControl(a.botMode, kit.Choices{
 				Label: "客户端连接模式",
-				Items: []kit.Choice{{Label: "局域网直连"}, {Label: "中继配对"}},
+				Items: []kit.Choice{
+					{Label: "局域网直连", Override: equalSegmentOverride},
+					{Label: "中继配对", Override: equalSegmentOverride},
+				},
 				Style: []s.Attr{s.Width(s.Fill)},
 			})
 			ui.Show(func() bool { return a.botMode.Get() == modeLAN }, func() {
@@ -157,6 +168,7 @@ func (a *app) botEditorDialog() {
 					Label: "客户端令牌", Placeholder: "输入令牌", Style: []s.Attr{s.Width(s.Fill)},
 				},
 				RevealLabel: "显示客户端令牌",
+				Reveal:      kit.Override{Style: passwordRevealStyle},
 			}))
 			ui.Text("所属项目组").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 			a.clearBotErrOnEdit(kit.TextInput(a.botGroup, kit.InputOptions{
@@ -168,13 +180,20 @@ func (a *app) botEditorDialog() {
 			ui.Show(func() bool { return a.editingBot != "" }, func() {
 				ui.Show(func() bool { return len(a.bots.Get()) > 1 }, func() {
 					kit.Button("删除客户端", kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
-						Style: []s.Attr{s.Width(s.Fill), s.TextColor(s.Palette.Danger)},
-					}}).OnClick(a.deleteEditingBot)
+						Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44), s.TextColor(s.Palette.Danger)},
+					}}).OnClick(func() { a.botDeleteConfirm.Set(true) })
 				}, func() {
-					ui.Text("至少保留一个客户端，无法删除").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					ui.Text("至少保留一个客户端，无法删除").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				})
 			})
 		})
+	})
+	// 删除本地连接配置不可撤销：先弹 AlertDialog，默认焦点留在保留项（独立名称避免与编辑器「取消」混淆）。
+	kit.AlertDialog(a.botDeleteConfirm, "删除这个客户端？", func() string {
+		name := a.botNameByID(a.editingBot, "该客户端")
+		return "将从本机移除「" + name + "」的连接配置，不影响电脑端机器人。"
+	}, ui.AlertButton{Label: "保留客户端"}, ui.AlertButton{
+		Label: "确认删除", Destructive: true, OnClick: a.deleteEditingBot,
 	})
 }
 

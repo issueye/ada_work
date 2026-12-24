@@ -25,9 +25,10 @@ type ServerOptions struct {
 
 // Server 是中继服务：按房间配对一个电脑端与一个手机端，并逐行透传 RPC 帧。
 type Server struct {
-	opts  ServerOptions
-	mu    sync.Mutex
-	rooms map[string]*room
+	opts   ServerOptions
+	mu     sync.Mutex
+	rooms  map[string]*room
+	closed bool
 }
 
 type room struct {
@@ -172,6 +173,11 @@ func (s *Server) serveAgent(nc net.Conn, r *bufio.Reader, h hello) {
 		return
 	}
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = nc.Close()
+		return
+	}
 	rm := s.rooms[roomName]
 	if rm == nil {
 		if len(s.rooms) >= s.maxRooms() {
@@ -262,6 +268,11 @@ func (s *Server) serveClient(nc net.Conn, r *bufio.Reader, h hello) {
 		return
 	}
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = nc.Close()
+		return
+	}
 	rm := s.rooms[roomName]
 	if rm == nil || rm.agent == nil {
 		s.mu.Unlock()
@@ -328,18 +339,23 @@ func (s *Server) unregisterClient(rm *room, c *clientSide) {
 
 func (s *Server) closeAll() {
 	s.mu.Lock()
-	rooms := make([]*room, 0, len(s.rooms))
+	s.closed = true
+	agents := make([]*agentSide, 0, len(s.rooms))
+	clients := make([]*clientSide, 0, len(s.rooms))
 	for _, rm := range s.rooms {
-		rooms = append(rooms, rm)
+		if rm.agent != nil {
+			agents = append(agents, rm.agent)
+		}
+		if rm.client != nil {
+			clients = append(clients, rm.client)
+		}
 	}
 	s.rooms = map[string]*room{}
 	s.mu.Unlock()
-	for _, rm := range rooms {
-		if rm.agent != nil {
-			rm.agent.close()
-		}
-		if rm.client != nil {
-			rm.client.close()
-		}
+	for _, a := range agents {
+		a.close()
+	}
+	for _, c := range clients {
+		c.close()
 	}
 }

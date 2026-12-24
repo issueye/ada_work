@@ -27,18 +27,18 @@ type MethodInfo = procplugin.MethodInfo
 // 不作为可发现/可调用的公共接口。
 func Methods() []MethodInfo {
 	return []MethodInfo{
-		{"pty.open", "打开本地会话", `{"cwd":"目录（必填）"}`},
-		{"pty.list", "列出会话", "{}"},
-		{"pty.snapshot", "会话快照", `{"id":1}`},
-		{"pty.read", "读取新输出", `{"id":1,"waitMs":500}`},
-		{"pty.write", "写入会话", `{"id":1,"text":"命令\\r"}`},
-		{"pty.resize", "调整终端尺寸", `{"id":1,"cols":100,"rows":30}`},
-		{"pty.close", "关闭会话", `{"id":1}`},
-		{"pty.clear", "清空显示回放", `{"id":1}`},
-		{"pty.ssh.open", "打开 SSH 会话", `{"host":"127.0.0.1","port":22,"user":"u","password":"…"}`},
-		{"pty.sftp.list", "浏览 SFTP 目录", `{"id":1,"path":"."}`},
-		{"pty.sftp.read", "读取 SFTP 文件", `{"id":1,"path":"./a.txt"}`},
-		{"pty.sftp.write", "写入 SFTP 文件", `{"id":1,"path":"./a.txt","text":"…"}`},
+		{Name: "pty.open", Title: "打开本地会话", Input: `{"cwd":"目录（必填）"}`},
+		{Name: "pty.list", Title: "列出会话", Input: "{}"},
+		{Name: "pty.snapshot", Title: "会话快照", Input: `{"id":1}`},
+		{Name: "pty.read", Title: "读取新输出", Input: `{"id":1,"waitMs":500}`},
+		{Name: "pty.write", Title: "写入会话", Input: `{"id":1,"text":"命令\\r"}`},
+		{Name: "pty.resize", Title: "调整终端尺寸", Input: `{"id":1,"cols":100,"rows":30}`},
+		{Name: "pty.close", Title: "关闭会话", Input: `{"id":1}`},
+		{Name: "pty.clear", Title: "清空显示回放", Input: `{"id":1}`},
+		{Name: "pty.ssh.open", Title: "打开 SSH 会话", Input: `{"host":"127.0.0.1","port":22,"user":"u","password":"…"}`},
+		{Name: "pty.sftp.list", Title: "浏览 SFTP 目录", Input: `{"id":1,"path":"."}`},
+		{Name: "pty.sftp.read", Title: "读取 SFTP 文件", Input: `{"id":1,"path":"./a.txt"}`},
+		{Name: "pty.sftp.write", Title: "写入 SFTP 文件", Input: `{"id":1,"path":"./a.txt","text":"…"}`},
 	}
 }
 
@@ -146,40 +146,41 @@ func terminalWorkerHandle(m *Manager, method string, params json.RawMessage) (js
 	case "pty.closeAll":
 		m.CloseAll()
 		return json.Marshal(map[string]bool{"ok": true})
-	case "ssh.open":
+	// 对外公布的 pty.* 名字是唯一接口口径；旧的无前缀别名仅用于兼容旧宿主调用。
+	case "pty.ssh.open", "ssh.open":
 		var in SSHOpenInput
 		if err := json.Unmarshal(params, &in); err != nil {
-			return nil, fmt.Errorf("ssh.open 参数非法: %w", err)
+			return nil, fmt.Errorf("pty.ssh.open 参数非法: %w", err)
 		}
 		st, err := m.OpenSSH(in)
 		if err != nil {
 			return nil, err
 		}
 		return json.Marshal(st)
-	case "sftp.list":
+	case "pty.sftp.list", "sftp.list":
 		var in PathInput
 		if err := json.Unmarshal(params, &in); err != nil {
-			return nil, fmt.Errorf("sftp.list 参数非法: %w", err)
+			return nil, fmt.Errorf("pty.sftp.list 参数非法: %w", err)
 		}
 		out, err := m.SftpList(in.ID, in.Path)
 		if err != nil {
 			return nil, err
 		}
 		return json.Marshal(out)
-	case "sftp.read":
+	case "pty.sftp.read", "sftp.read":
 		var in PathInput
 		if err := json.Unmarshal(params, &in); err != nil {
-			return nil, fmt.Errorf("sftp.read 参数非法: %w", err)
+			return nil, fmt.Errorf("pty.sftp.read 参数非法: %w", err)
 		}
 		out, err := m.SftpRead(in.ID, in.Path)
 		if err != nil {
 			return nil, err
 		}
 		return json.Marshal(out)
-	case "sftp.write":
+	case "pty.sftp.write", "sftp.write":
 		var in WriteInputSftp
 		if err := json.Unmarshal(params, &in); err != nil {
-			return nil, fmt.Errorf("sftp.write 参数非法: %w", err)
+			return nil, fmt.Errorf("pty.sftp.write 参数非法: %w", err)
 		}
 		if err := m.SftpWrite(in.ID, in.Path, in.Text); err != nil {
 			return nil, err

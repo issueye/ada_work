@@ -37,7 +37,8 @@ try {
     try { $commit = (& git rev-parse --short HEAD 2>$null).Trim() } catch { $commit = "" }
     Write-Host "版本：$ver（提交 $(if ($commit) { $commit } else { '未知' })）"
 
-    $commands = @("ada", "ada-demo", "ada-ts-demo")
+    # ada-relay 是可单独部署到公网主机的轻量中继进程，随桌面发行物的 bin/ 一并编译。
+    $commands = @("ada", "ada-relay", "ada-demo", "ada-ts-demo")
     if (-not $OutputDir) { throw "-OutputDir 不能为空" }
     # 允许绝对路径;相对路径一律相对仓库根,避免受调用方 cwd 影响。
     $outAbs = if ([IO.Path]::IsPathRooted($OutputDir)) { $OutputDir } else { Join-Path $root $OutputDir }

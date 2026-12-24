@@ -268,10 +268,7 @@ func (p *Provider) readStream(ctx context.Context, body io.Reader, onDelta func(
 	if reasoning.Len() > 0 {
 		msg.Content = append(msg.Content, llm.Block{Kind: llm.BlockReasoning, Text: reasoning.String()})
 	}
-	toolCalls, err := fromWireCalls(calls)
-	if err != nil {
-		return llm.Response{}, err
-	}
+	toolCalls := fromWireCalls(calls, finishReason(finish))
 	msg.ToolCalls = toolCalls
 	u := llm.Usage{}
 	if usage != nil {
@@ -544,14 +541,9 @@ func fromWireChoice(ch wireChoice, usage wireUsage) (llm.Response, error) {
 		msg.Content = append(msg.Content, llm.Block{Kind: llm.BlockReasoning, Text: ch.Message.ReasoningContent})
 	}
 	calls := make([]llm.ToolCall, 0, len(ch.Message.ToolCalls))
+	fin := finishReason(ch.FinishReason)
 	for _, tc := range ch.Message.ToolCalls {
-		args := json.RawMessage(tc.Function.Arguments)
-		if len(args) == 0 {
-			args = json.RawMessage("{}")
-		}
-		if !json.Valid(args) {
-			return llm.Response{}, seamerr.New(seamerr.ErrSchema, ProviderName, "工具参数不是合法 JSON: "+tc.Function.Name, false)
-		}
+		args := normalizeToolArgs(tc.Function.Name, tc.Function.Arguments, fin)
 		calls = append(calls, llm.ToolCall{ID: tc.ID, Name: tc.Function.Name, Args: args})
 	}
 	msg.ToolCalls = calls
@@ -561,23 +553,19 @@ func fromWireChoice(ch wireChoice, usage wireUsage) (llm.Response, error) {
 	}, nil
 }
 
-func fromWireCalls(calls map[int]*wireToolCall) ([]llm.ToolCall, error) {
+// fromWireCalls 汇总流式工具参数：非法或被 length 截断的参数不中断整个模型请求，
+// 而是包装成合法 JSON 交给 tools 层返回工具错误给模型修正（见 tool_args.go）。
+func fromWireCalls(calls map[int]*wireToolCall, finish llm.FinishReason) []llm.ToolCall {
 	out := make([]llm.ToolCall, 0, len(calls))
 	for i := 0; i < len(calls); i++ {
 		tc := calls[i]
 		if tc == nil {
 			continue
 		}
-		args := json.RawMessage(tc.Function.Arguments)
-		if len(args) == 0 {
-			args = json.RawMessage("{}")
-		}
-		if !json.Valid(args) {
-			return nil, seamerr.New(seamerr.ErrSchema, ProviderName, "工具参数不是合法 JSON: "+tc.Function.Name, false)
-		}
+		args := normalizeToolArgs(tc.Function.Name, tc.Function.Arguments, finish)
 		out = append(out, llm.ToolCall{ID: tc.ID, Name: tc.Function.Name, Args: args})
 	}
-	return out, nil
+	return out
 }
 
 func usageFromWire(u wireUsage) llm.Usage {

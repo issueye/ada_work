@@ -12,30 +12,35 @@ var (
 	// screenStyle 是底部 Tab 页的内容区：只占「头部 + 滚动内容 + 固定底栏」里
 	// 中间剩下的高度，MinHeight(0) 让中间的长列表真正滚动而不是把底栏顶出窗口。
 	screenStyle = s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
-	headerStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(10, 16), s.Gap(10), s.Width(s.Fill))
-	scrollStyle = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
-	contentCol  = s.Of(s.Padding(16, 16, 28, 16), s.Gap(14), s.Width(s.Fill))
-	mutedText   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	headerStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(10, 14), s.Gap(8), s.Width(s.Fill),
+		s.Shrink(0), s.Background(brandHeaderBg), s.BorderWidth(0, 0, 1, 0), s.BorderColor(brandHeaderBorder))
+	scrollStyle      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+	contentCol       = s.Of(s.Padding(16, 16, 28, 16), s.Gap(14), s.Width(s.Fill))
+	mutedText        = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	surfaceMutedFill = s.LightDark(s.Hex("#EFE7D8"), s.Hex("#302720"))
+	borderSubtleInk  = s.LightDark(s.Hex("#EDE3D2"), s.Hex("#2E2520"))
 
-	// 语义色用 LightDark 跟随浅色/深色主题，避免写死单套颜色。
-	accentSubtle      = s.LightDark(s.Hex("#efecfe"), s.Hex("#2a2440"))
-	accentSoftBorder  = s.LightDark(s.Hex("#d9d2fb"), s.Hex("#3d3566"))
+	// 语义色跟随浅色/深色主题；品牌强调底色取 LOGO 米白与墨色之间的暖砂/深褐，
+	// 不再使用紫罗兰。绿/黄/红只表达成功、警告与危险。
+	accentSubtle      = s.LightDark(s.Hex("#EADDC9"), s.Hex("#3A2F26"))
 	warningSoftBg     = s.LightDark(s.Hex("#fffaf3"), s.Hex("#2a2114"))
 	warningSoftBorder = s.LightDark(s.Hex("#f2d3ae"), s.Hex("#4a3618"))
-	infoSoftBg        = s.LightDark(s.Hex("#f7faff"), s.Hex("#182238"))
-	infoSoftBorder    = s.LightDark(s.Hex("#c7d7fb"), s.Hex("#2a3d63"))
-	thinkingBg        = s.LightDark(s.Hex("#f7f6f2"), s.Hex("#232128"))
-	successSoftBg     = s.LightDark(s.Hex("#e8f6ee"), s.Hex("#173326"))
-	successSoftBorder = s.LightDark(s.Hex("#c9ecd7"), s.Hex("#25553c"))
+	infoSoftBg        = s.LightDark(s.Hex("#FBF6EC"), s.Hex("#2A2114"))
+	infoSoftBorder    = s.LightDark(s.Hex("#E5D6BD"), s.Hex("#4A3B2D"))
+	thinkingBg        = s.LightDark(s.Hex("#F1EADC"), s.Hex("#2B2520"))
 )
 
-// primaryStyle 让主按钮使用品牌紫罗兰，而不是 UIArc 默认的黑白主按钮。
+// primaryStyle 让主按钮使用从 LOGO 熊猫墨色派生的品牌主色，而不是 UIArc 默认紫罗兰。
+// UIArc 主按钮默认对禁用态整体半透明（深色下会变成一颗灰白圆钮）；这里改为明确的
+// SurfaceMuted 底 + TextMuted 字，保持文字对比度与「当前不可点」语义。
 func primaryStyle(extra ...s.Attr) []s.Attr {
 	base := []s.Attr{
 		s.Background(s.Palette.Accent),
 		s.TextColor(s.Palette.AccentText),
 		s.Hover(s.Background(s.Palette.AccentHover), s.TextColor(s.Palette.AccentText)),
 		s.Pressed(s.Background(s.Palette.AccentPressed), s.TextColor(s.Palette.AccentText)),
+		s.Disabled(s.Opacity(1), s.Background(surfaceMutedFill), s.TextColor(s.Palette.TextMuted),
+			s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{})),
 	}
 	return append(base, extra...)
 }
@@ -51,7 +56,7 @@ func (a *app) view() {
 		a.pendingAuto = false
 		c.Post(a.connect)
 	}
-	kit.KitProvider(a.appearance, func() {
+	a.brandProvider(func() {
 		ui.Column().Style(fillStyle).Children(func() {
 			ui.Show(func() bool { return a.screen.Get() != int(screenChat) }, func() {
 				ui.Column().Style(fillStyle).Children(func() {
@@ -61,7 +66,30 @@ func (a *app) view() {
 					a.tabBar()
 				})
 			})
-			ui.Show(func() bool { return a.screen.Get() == int(screenChat) }, a.chatScreen)
+			ui.Show(func() bool { return a.screen.Get() == int(screenChat) }, func() {
+				// 聊天页内直接跳到另一会话（如其他会话待确认横幅、通知点击）时 screen 不变，
+				// 必须按 sessionID 作为 key 重建子树，否则模型切到了 B、界面还画着 A。
+				chats := ui.NewMemoFunc(func() []*chatState {
+					st := a.currentChat.Get()
+					if st == nil {
+						return nil
+					}
+					return []*chatState{st}
+				}, func(x, y []*chatState) bool {
+					if len(x) != len(y) {
+						return false
+					}
+					return len(x) == 0 || x[0] == y[0]
+				})
+				ui.For(chats, func(st *chatState) string { return st.sessionID }, func(st *chatState) {
+					a.chatScreen(st)
+				})
+				ui.Show(func() bool { return a.currentChat.Get() == nil }, func() {
+					ui.Column().Style(fillStyle).Children(func() {
+						kit.EmptyState("没有打开的对话", kit.NoticeOptions{Description: "返回会话列表，选择一个对话。"})
+					})
+				})
+			})
 			a.botDrawer()
 			a.botEditorDialog()
 			a.previewDialog()
@@ -87,8 +115,9 @@ func (a *app) tabBar() {
 		for i := range tabs {
 			i := i
 			drawTab := func(selected bool) {
-				ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Gap(3), s.Padding(6, 0, 2, 0),
-					s.Radius(12), s.Cursor(s.CursorPointer)).
+				ui.Column().Style(s.Grow(1), s.MinHeight(52), s.Align(s.Center), s.Justify(s.Center), s.Gap(3), s.Padding(5, 0),
+					s.Radius(12), s.Cursor(s.CursorPointer),
+					s.Pressed(s.Background(s.Palette.SurfacePressed))).
 					Style(s.Dynamic(func() s.Attr {
 						t := kit.CurrentTokens()()
 						if selected {
@@ -98,8 +127,8 @@ func (a *app) tabBar() {
 					})).
 					Role(ui.RoleTab).Label(tabs[i].label).AccessSelected(selected).
 					OnClick(func() { a.screen.Set(i) }).Children(func() {
-					ui.Icon(func() *ui.SVG { return tabs[i].icon() }).Style(s.Size(20))
-					ui.Text(tabs[i].label).Style(s.FontSize(11.5), s.FontWeight(s.Semibold))
+					ui.Icon(func() *ui.SVG { return tabs[i].icon() }).Style(s.Size(21))
+					ui.Text(tabs[i].label).Style(s.FontSize(12), s.FontWeight(s.Semibold))
 				})
 			}
 			// AccessSelected 不是动态样式闭包：切换 Tab 后要让选中态分支真正重建，
@@ -126,20 +155,20 @@ func (a *app) previewDialog() {
 	})
 }
 
-// iconButton 是 44×44 的幽灵图标按钮（首页设置入口等），满足移动端最小触控目标。
-// 不画边框和底色：页面头部保留一个清晰的信息层级，不让每个入口都变成卡片。
-func iconButton(label string, icon func() *ui.SVG, onClick func()) ui.Element {
-	return ui.Box().Style(s.Size(44, 44), s.Radius(12), s.Background(s.Transparent),
+// headerIconButton 是品牌头部上的 44×44 幽灵图标按钮：图标用 LOGO 墨/纸对比色，
+// 悬停/按下用同色系浅层反馈，保证在暖砂与深墨两种头部背景上都清晰可读。
+func headerIconButton(label string, icon func() *ui.SVG, onClick func()) ui.Element {
+	return ui.Box().Style(s.Size(44, 44), s.Radius(14), s.Background(s.Transparent), s.Shrink(0),
 		s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+		s.Hover(s.Background(brandHeaderHover)), s.Pressed(s.Background(brandHeaderPressed))).
 		Role(ui.RoleButton).Label(label).OnClick(onClick).Children(func() {
-		ui.Icon(icon()).Style(s.Size(19), s.TextColor(s.Palette.TextMuted))
+		ui.Icon(icon()).Style(s.Size(20), s.TextColor(brandHeaderFg))
 	})
 }
 
 // chipButton 是消息下方的轻量胶囊按钮（复制 / 重试）。
 func chipButton(label string, text func() string, onClick func()) ui.Element {
-	return ui.Box().Style(s.MinWidth(44), s.MinHeight(44), s.Padding(0, 4), s.Radius(10),
+	return ui.Box().Style(s.MinWidth(44), s.MinHeight(44), s.Padding(0, 8), s.Radius(10),
 		s.Align(s.Center), s.Justify(s.Center),
 		s.Background(s.Transparent), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
@@ -148,27 +177,16 @@ func chipButton(label string, text func() string, onClick func()) ui.Element {
 	})
 }
 
-func (a *app) backButton(onClick func()) {
-	kit.Button("返回", kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
-		Leading: iconLeading(lucide.ArrowLeft),
-	}}).OnClick(onClick)
-}
-
-// pageHeader 是三个 Tab 页共用的品牌栏：图标块 + 标题 + 副标题 + 右侧插槽。
-func pageHeader(icon func() *ui.SVG, title, subtitle string, right func()) {
-	pageHeaderWithLead(nil, icon, title, subtitle, right)
-}
-
 // pageHeaderWithLead 在品牌栏最左侧再留一个插槽（首页的客户端抽屉入口）。
 func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title, subtitle string, right func()) {
 	ui.Row().Style(headerStyle).Children(func() {
 		if lead != nil {
 			lead()
 		}
-		ui.Icon(icon()).Style(s.Size(24), s.TextColor(s.Palette.Accent), s.Shrink(0))
+		ui.Icon(icon()).Style(s.Size(24), s.TextColor(brandHeaderFg), s.Shrink(0))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Text(title).Style(s.FontSize(20), s.FontWeight(s.Bold), s.SingleLine(true))
-			ui.Text(subtitle).Style(mutedText, s.SingleLine(true))
+			ui.Text(title).Style(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(brandHeaderFg), s.SingleLine(true))
+			ui.Text(subtitle).Style(s.FontSize(12), s.TextColor(brandHeaderSubtitle), s.SingleLine(true))
 		})
 		if right != nil {
 			right()
@@ -178,5 +196,5 @@ func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title, subtitle string
 
 // drawerButton 是页头左侧的抽屉入口：打开客户端与项目组。
 func (a *app) drawerButton() {
-	iconButton("客户端与项目组", lucide.Menu, a.openDrawer)
+	headerIconButton("客户端与项目组", lucide.Menu, a.openDrawer)
 }

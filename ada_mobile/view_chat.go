@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -27,20 +29,37 @@ func toolIcon(name string) func() *ui.SVG {
 
 // ---- 聊天页 ----
 
-func (a *app) chatScreen() {
-	st := a.currentChat.Get()
-	if st == nil {
-		ui.Column().Style(fillStyle).Children(func() {
-			kit.EmptyState("没有打开的对话", kit.NoticeOptions{Description: "返回会话列表，选择一个对话。"})
-		})
-		return
-	}
+// chatScreen 由 view 按 currentChat 的 sessionID 键控挂载：传入的 st 在子树生命周期内固定。
+func (a *app) chatScreen(st *chatState) {
 	ui.Column().Style(fillStyle).Children(func() {
 		a.chatHeader(st)
-		a.pendingArea()
+		a.pendingArea(st)
 		kit.Separator()
-		ui.ScrollView().FollowEnd().Style(scrollStyle).Children(func() {
-			ui.Column().Style(s.Padding(12, 14, 20, 14), s.Gap(14), s.Width(s.Fill)).Children(func() {
+		a.chatMessageViewport(st)
+		kit.Separator()
+		a.composer(st)
+	})
+}
+
+// chatMessageViewport 用 ZStack 承载消息列表与悬浮层：悬浮的计划与当前会话用量放在
+// Position(Absolute) 的子树里（脱离正常文档流），因此输入框与消息视口尺寸完全不变。
+func (a *app) chatMessageViewport(st *chatState) {
+	planItems := ui.NewMemoFunc(func() []*chatMessage {
+		if m := latestPlanMessage(st.messages.Get()); m != nil {
+			return []*chatMessage{m}
+		}
+		return nil
+	}, func(x, y []*chatMessage) bool {
+		return len(x) == len(y) && (len(x) == 0 || x[0] == y[0])
+	})
+	usage := ui.NewMemoFunc(func() *usageView { return latestSessionUsage(st.messages.Get()) },
+		func(x, y *usageView) bool { return x == y })
+
+	ui.ZStack().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().FollowEnd().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Style(s.Dynamic(func() s.Attr {
+				return s.Padding(12, 14, floatingBottomInset(planItems.Get(), usage.Get()), 14)
+			})).Children(func() {
 				ui.Show(func() bool { return st.loading.Get() }, func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(8, 0)).Children(func() {
 						kit.SpinnerWith(kit.Small, "加载中", s.Size(16))
@@ -48,7 +67,7 @@ func (a *app) chatScreen() {
 					})
 				})
 				ui.Show(func() bool { return !st.loading.Get() && len(st.messages.Get()) == 0 }, func() {
-					kit.EmptyState("开始对话", kit.NoticeOptions{Description: "在下方输入消息，或点一个快捷指令开始。"})
+					kit.EmptyState("开始对话", kit.NoticeOptions{Description: "在下方输入消息开始对话。"})
 				})
 				ui.For(st.messages, func(m *chatMessage) int { return m.id }, func(m *chatMessage) {
 					a.messageRow(st, m)
@@ -58,55 +77,138 @@ func (a *app) chatScreen() {
 				})
 			})
 		})
-		kit.Separator()
-		a.composer(st)
+
+		// 贴输入框上沿的悬浮层：无交互容器的空白处命中测试自动穿透给下面的消息列表。
+		ui.Column().Style(s.Position(s.Absolute), s.Left(12), s.Right(12), s.Bottom(8), s.Gap(6)).Children(func() {
+			ui.For(planItems, func(m *chatMessage) int { return m.id }, func(m *chatMessage) {
+				a.floatingPlanCard(m)
+			})
+			ui.Show(func() bool { return usage.Get() != nil }, func() {
+				a.floatingUsageCard(usage)
+			})
+		})
 	})
 }
 
+func latestPlanMessage(messages []*chatMessage) *chatMessage {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if m := messages[i]; m != nil && m.planShown.Get() {
+			return m
+		}
+	}
+	return nil
+}
+
+func latestSessionUsage(messages []*chatMessage) *usageView {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i] == nil {
+			continue
+		}
+		if u := messages[i].usage.Get(); u != nil {
+			return u
+		}
+	}
+	return nil
+}
+
+// floatingBottomInset 只是滚动内容内部的底部留白（用于把最后一条消息滚到悬浮卡上方），
+// 不是悬浮卡本身的布局占位；视口和输入框的位置高度均不受它影响。
+func floatingBottomInset(plans []*chatMessage, u *usageView) float32 {
+	hasPlan := len(plans) > 0 && plans[0] != nil
+	if !hasPlan && u == nil {
+		return 20
+	}
+	h := float32(0)
+	if hasPlan {
+		m := plans[0]
+		if m.planOpen.Get() {
+			body := float32(len(m.planSteps.Get()))*26 + 16
+			if body > 150 {
+				body = 150
+			}
+			h += 48 + body
+		} else {
+			h += 46
+		}
+	}
+	if u != nil {
+		if u.ContextWindow > 0 {
+			h += 52
+		} else {
+			h += 38
+		}
+	}
+	if hasPlan && u != nil {
+		h += 6
+	}
+	return h + 18
+}
+
 func (a *app) chatHeader(st *chatState) {
-	ui.Row().Style(s.Padding(6, 8, 6, 8), s.Gap(4), s.Align(s.Center), s.Width(s.Fill),
-		s.Background(s.Palette.Surface)).Children(func() {
-		iconButton("返回", lucide.ArrowLeft, func() { a.screen.Set(int(screenHome)) })
+	ui.Row().Style(s.Padding(6, 10, 6, 8), s.Gap(4), s.Align(s.Center), s.Width(s.Fill), s.Shrink(0),
+		s.Background(brandHeaderBg), s.BorderWidth(0, 0, 1, 0), s.BorderColor(brandHeaderBorder)).Children(func() {
+		headerIconButton("返回", lucide.ArrowLeft, func() { a.screen.Set(int(screenHome)) })
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(func() string {
 				if t := strings.TrimSpace(st.title.Get()); t != "" {
 					return t
 				}
 				return "对话"
-			}).Style(s.FontSize(17), s.FontWeight(s.Bold), s.SingleLine(true))
+			}).Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(brandHeaderFg), s.SingleLine(true))
 			ui.Show(func() bool { return st.streaming.Get() }, func() {
-				ui.Text("正在回复…").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+				ui.Text("正在回复…").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(brandHeaderSubtitle))
 			})
 		})
 		ui.Show(func() bool { return a.status.Get() == statusConnected }, func() {
 			ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				ui.Box().Style(s.Size(7, 7), s.Radius(999), s.Background(s.Palette.Success), s.Shrink(0))
 				ui.Text(func() string { return st.statusText("在线") }).
-					Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxWidth(160), s.SingleLine(true))
+					Style(s.FontSize(11.5), s.TextColor(brandHeaderSubtitle), s.MaxWidth(160), s.SingleLine(true))
 			})
 		}, func() {
 			ui.Row().Style(s.Gap(5), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				ui.Box().Style(s.Size(7, 7), s.Radius(999), s.Background(s.Palette.TextMuted), s.Shrink(0))
 				ui.Text(func() string { return st.statusText("离线") }).
-					Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxWidth(160), s.SingleLine(true))
+					Style(s.FontSize(11.5), s.TextColor(brandHeaderSubtitle), s.MaxWidth(160), s.SingleLine(true))
 			})
 		})
 	})
 }
 
-// pendingArea 是聊天页顶部的待处理区：权限确认卡与 Agent 提问表单。
-func (a *app) pendingArea() {
-	ui.Show(func() bool { return a.pendingCount() > 0 }, func() {
+// pendingArea 只展示属于当前聊天会话的请求；其他会话的请求收敛为一条跳转横幅，
+// 避免用户在会话 B 里看到并误点会话 A 的「允许一次」。内容过高时内部滚动，不挤没消息区。
+func (a *app) pendingArea(st *chatState) {
+	perms := ui.NewMemoFunc(func() []*permissionPrompt { return a.permissionsFor(st.sessionID) }, nil)
+	asks := ui.NewMemoFunc(func() []*askPrompt { return a.asksFor(st.sessionID) }, nil)
+	ui.Show(func() bool {
+		return len(perms.Get())+len(asks.Get()) > 0 || a.otherPendingCount(st.sessionID) > 0
+	}, func() {
 		ui.Column().Style(s.Padding(10, 14, 6, 14), s.Gap(8), s.Width(s.Fill)).Children(func() {
-			ui.For(a.permissions, func(p *permissionPrompt) *permissionPrompt { return p }, func(p *permissionPrompt) {
-				a.permissionCard(p)
+			ui.Show(func() bool { return a.otherPendingCount(st.sessionID) > 0 }, func() {
+				bar := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 12), s.Gap(8), s.Align(s.Center),
+					s.Radius(12), s.Background(warningSoftBg), s.Cursor(s.CursorPointer),
+					s.Pressed(s.Background(s.Palette.SurfacePressed))).
+					Role(ui.RoleButton).Label("处理其他会话的待确认事项").
+					OnClick(func() { a.openOtherPending(st.sessionID) })
+				bar.Children(func() {
+					ui.Icon(lucide.BellRing()).Style(s.Size(15), s.TextColor(s.Palette.Warning), s.Shrink(0))
+					ui.Text(func() string {
+						return fmt.Sprintf("其他会话还有 %d 项待确认，点此前往", a.otherPendingCount(st.sessionID))
+					}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+					ui.Icon(lucide.ChevronRight()).Style(s.Size(15), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+				})
 			})
-			ui.For(a.asks, func(p *askPrompt) *askPrompt { return p }, func(p *askPrompt) {
-				a.askCard(p)
-			})
-			ui.Show(func() bool { return a.pendingCount() > 1 }, func() {
-				ui.Text(func() string { return fmt.Sprintf("还有 %d 项待确认", a.pendingCount()-1) }).
-					Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			ui.Show(func() bool { return len(perms.Get())+len(asks.Get()) > 0 }, func() {
+				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(500), s.Shrink(0)).Children(func() {
+					ui.Column().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
+						ui.For(perms, func(p *permissionPrompt) *permissionPrompt { return p }, func(p *permissionPrompt) {
+							a.permissionCard(p)
+						})
+						ui.For(asks, func(p *askPrompt) *askPrompt { return p }, func(p *askPrompt) {
+							a.askCard(p)
+						})
+					})
+				})
 			})
 		})
 	})
@@ -136,6 +238,9 @@ func (a *app) permissionCard(p *permissionPrompt) {
 		}
 		for i := 0; i < len(opts); i += 2 {
 			i := i
+			if i >= 2 {
+				ui.Text("持久授权：会影响后续同类调用").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			}
 			ui.Row().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
 				a.permButton(p, opts[i])
 				if i+1 < len(opts) {
@@ -159,7 +264,7 @@ func (a *app) permButton(p *permissionPrompt, o permOption) {
 	default:
 		variant = kit.Ghost
 	}
-	style := []s.Attr{s.Grow(1)}
+	style := []s.Attr{s.Grow(1), s.MinHeight(44)}
 	if variant == kit.Primary {
 		style = primaryStyle(s.Grow(1))
 	}
@@ -183,11 +288,16 @@ func (a *app) askCard(p *askPrompt) {
 		for qi, q := range p.questions {
 			qi, q := qi, q
 			ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
-				ui.Text(q.Question).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.LineHeight(1.4))
-				if len(q.Options) > 0 {
-					if q.Multiple {
-						ui.Text("可多选").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					if len(p.questions) > 1 {
+						ui.Text(fmt.Sprintf("第 %d / %d 题", qi+1, len(p.questions))).
+							Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 					}
+					ui.Spacer()
+					ui.Text(askModeLabel(q)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				})
+				ui.Text(q.Question).Style(s.FontSize(13.5), s.FontWeight(s.Semibold), s.LineHeight(1.45))
+				if len(q.Options) > 0 {
 					ui.Column().Style(s.Gap(5), s.Width(s.Fill)).Children(func() {
 						for _, o := range q.Options {
 							o := o
@@ -202,24 +312,39 @@ func (a *app) askCard(p *askPrompt) {
 						Style:       []s.Attr{s.Width(s.Fill)},
 					})
 				}
-				_ = qi
 			})
 		}
 		ui.Row().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
-			kit.Button("跳过", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
-				Style: []s.Attr{s.Grow(1)},
+			kit.Button("跳过", kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
+				Style: []s.Attr{s.Width(88), s.Shrink(0), s.MinHeight(44)},
 			}}).OnClick(func() { a.skipAsk(p) })
 			kit.Button("提交", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
-				Style: primaryStyle(s.Grow(1)),
+				Style: primaryStyle(s.Grow(1), s.MinHeight(44)),
 			}}).Disabled(func() bool { return !p.complete() }).OnClick(func() { a.submitAsk(p) })
 		})
+		ui.Text("「跳过」会取消本次提问并返回给 Agent，不会提交当前选择。").
+			Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4))
 	})
+}
+
+func askModeLabel(q *askQuestionView) string {
+	if len(q.Options) == 0 {
+		return "自由回答"
+	}
+	if q.Multiple {
+		return "可多选"
+	}
+	return "单选"
 }
 
 func (a *app) askOptionRow(q *askQuestionView, o askOptionView) {
 	tokens := kit.CurrentTokens()
-	ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Radius(10),
-		s.BorderWidth(1), s.Cursor(s.CursorPointer)).
+	role := ui.RoleRadio
+	if q.Multiple {
+		role = ui.RoleCheckBox
+	}
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(46), s.Padding(9, 11), s.Gap(9), s.Align(s.Center), s.Radius(10),
+		s.BorderWidth(1), s.Cursor(s.CursorPointer), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 		Style(s.Dynamic(func() s.Attr {
 			t := tokens()
 			if q.selected(o.ID) {
@@ -227,29 +352,34 @@ func (a *app) askOptionRow(q *askQuestionView, o askOptionView) {
 			}
 			return s.Of(s.Background(t.Surface), s.BorderColor(t.Border))
 		})).
-		Role(ui.RoleButton).Label("选项 " + o.Label).OnClick(func() { q.toggle(o.ID) }).Children(func() {
-		ui.Box().Style(s.Size(16, 16), s.BorderWidth(1.5), s.Align(s.Center), s.Justify(s.Center), s.Shrink(0)).
+		Role(role).Label("选项 " + o.Label).Checked(func() bool { return q.selected(o.ID) }).
+		OnClick(func() { q.toggle(o.ID) }).Children(func() {
+		ui.Box().Style(s.Size(18, 18), s.BorderWidth(1.5), s.Align(s.Center), s.Justify(s.Center), s.Shrink(0)).
 			Style(s.Dynamic(func() s.Attr {
 				t := tokens()
+				radius := float32(9)
 				if q.Multiple {
-					if q.selected(o.ID) {
-						return s.Of(s.Radius(4), s.Background(t.Accent), s.BorderColor(t.Accent))
-					}
-					return s.Of(s.Radius(4), s.Background(s.Transparent), s.BorderColor(t.BorderStrong))
+					radius = 5
 				}
 				if q.selected(o.ID) {
-					return s.Of(s.Radius(8), s.Background(t.Accent), s.BorderColor(t.Accent))
+					return s.Of(s.Radius(radius), s.Background(t.Accent), s.BorderColor(t.Accent))
 				}
-				return s.Of(s.Radius(8), s.Background(s.Transparent), s.BorderColor(t.BorderStrong))
+				return s.Of(s.Radius(radius), s.Background(s.Transparent), s.BorderColor(t.BorderStrong))
 			})).Children(func() {
 			ui.Show(func() bool { return q.selected(o.ID) }, func() {
-				ui.Icon(lucide.Check()).Style(s.Size(11), s.TextColor(s.Palette.AccentText))
+				if q.Multiple {
+					ui.Icon(lucide.Check()).Style(s.Size(12), s.TextColor(s.Palette.AccentText))
+				} else {
+					ui.Box().Style(s.Size(6, 6), s.Radius(3), s.Background(s.Palette.AccentText))
+				}
 			})
 		})
-		ui.Text(o.Label).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0))
-		if o.Description != "" {
-			ui.Text(o.Description).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
-		}
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(o.Label).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.LineHeight(1.35))
+			if o.Description != "" {
+				ui.Text(o.Description).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.LineHeight(1.35))
+			}
+		})
 	})
 }
 
@@ -266,11 +396,10 @@ func (a *app) messageRow(st *chatState, m *chatMessage) {
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		// 运行中：过程（注记 / 思考 / 工具 / 计划）按事件顺序实时展开。
+		// 运行中：过程（注记 / 思考 / 工具）按事件顺序实时展开；计划固定在输入框上方悬浮显示。
 		ui.Show(func() bool { return !m.done.Get() }, func() {
 			a.notesBlock(m)
 			a.blocksBlock(m, nil)
-			a.planBlock(m)
 		})
 		// 已完成：过程折成一行摘要；点开才展开过程，最终报告始终单独展示。
 		ui.Show(func() bool { return m.done.Get() && hasCollapsibleProcess(m) }, func() {
@@ -278,7 +407,6 @@ func (a *app) messageRow(st *chatState, m *chatMessage) {
 			ui.Show(func() bool { return m.processOpen.Get() }, func() {
 				a.notesBlock(m)
 				a.blocksBlock(m, finalTextBlock(m))
-				a.planBlock(m)
 			})
 		})
 		// 还没有任何内容时显示等待占位。
@@ -296,8 +424,14 @@ func (a *app) messageRow(st *chatState, m *chatMessage) {
 				ui.Text("发送失败").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
 			})
 		})
+		// 已中断但没有可折叠过程（只有一段正文）时摘要行不出现，这里单独标出。
+		ui.Show(func() bool { return m.interrupted.Get() && !hasCollapsibleProcess(m) }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Icon(lucide.CircleAlert()).Style(s.Size(14), s.TextColor(s.Palette.Danger))
+				ui.Text("本轮已中断").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
+			})
+		})
 		a.finalReport(m)
-		a.usageBlock(m)
 		a.messageActions(st, m)
 	})
 }
@@ -331,7 +465,7 @@ func (a *app) processSummaryRow(m *chatMessage) {
 		return "展开过程"
 	}).OnClick(func() { m.processOpen.Set(!m.processOpen.Get()) })
 	row.Children(func() {
-		ui.Show(func() bool { return m.failed.Get() }, func() {
+		ui.Show(func() bool { return m.failed.Get() || m.interrupted.Get() }, func() {
 			ui.Icon(lucide.CircleAlert()).Style(s.Size(15), s.TextColor(s.Palette.Danger), s.Shrink(0))
 		}, func() {
 			ui.Icon(lucide.CircleCheck()).Style(s.Size(15), s.TextColor(s.Palette.Success), s.Shrink(0))
@@ -427,41 +561,48 @@ func (a *app) reasoningBlock(m *chatMessage, b *chatBlock) {
 	})
 }
 
-// planBlock 是任务计划卡：标题 + 完成进度 + 步骤状态。
-func (a *app) planBlock(m *chatMessage) {
-	ui.Show(func() bool { return m.planShown.Get() }, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Radius(14), s.Background(accentSubtle)).Children(func() {
-			head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(9, 11), s.Gap(7), s.Align(s.Center),
-				s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Label("展开任务计划").
-				OnClick(func() { m.planOpen.Set(!m.planOpen.Get()) })
-			head.Children(func() {
-				ui.Icon(lucide.ListChecks()).Style(s.Size(14), s.TextColor(s.Palette.Accent), s.Shrink(0))
-				ui.Text(func() string {
-					if t := strings.TrimSpace(m.planTitle.Get()); t != "" {
-						return "任务计划 · " + t
+// floatingPlanCard 是固定在输入框上方的当前会话任务计划悬浮卡：用实底 Surface +
+// 轻投影从消息流上「浮」起来；展开步骤过多时内部滚动，不盖住整屏。
+func (a *app) floatingPlanCard(m *chatMessage) {
+	ui.Column().Style(s.Width(s.Fill), s.Radius(14), s.Background(s.Palette.Surface),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border), floatingCardShadow).Children(func() {
+		head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 11), s.Gap(7), s.Align(s.Center),
+			s.Radius(14), s.Cursor(s.CursorPointer), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+			Role(ui.RoleButton).Label(func() string {
+			if m.planOpen.Get() {
+				return "收起任务计划"
+			}
+			return "展开任务计划"
+		}).OnClick(func() { m.planOpen.Set(!m.planOpen.Peek()) })
+		head.Children(func() {
+			ui.Icon(lucide.ListChecks()).Style(s.Size(15), s.TextColor(s.Palette.Accent), s.Shrink(0))
+			ui.Text(func() string {
+				if t := strings.TrimSpace(m.planTitle.Get()); t != "" {
+					return "任务计划 · " + t
+				}
+				return "任务计划"
+			}).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.MinWidth(0), s.SingleLine(true))
+			ui.Spacer()
+			ui.Text(func() string {
+				steps := m.planSteps.Get()
+				done := 0
+				for _, st := range steps {
+					if st.status.Get() == "completed" {
+						done++
 					}
-					return "任务计划"
-				}).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.MinWidth(0), s.SingleLine(true))
-				ui.Spacer()
-				ui.Text(func() string {
-					steps := m.planSteps.Get()
-					done := 0
-					for _, st := range steps {
-						if st.status.Get() == "completed" {
-							done++
-						}
-					}
-					return fmt.Sprintf("%d / %d", done, len(steps))
-				}).Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
-				ui.Text(func() string {
-					if m.planOpen.Get() {
-						return "收起"
-					}
-					return "展开"
-				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.Accent))
-			})
-			ui.Show(func() bool { return m.planOpen.Get() }, func() {
-				ui.Column().Style(s.Padding(0, 11, 10, 11), s.Gap(5), s.Width(s.Fill)).Children(func() {
+				}
+				return fmt.Sprintf("%d / %d", done, len(steps))
+			}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+			ui.Icon(func() *ui.SVG {
+				if m.planOpen.Get() {
+					return lucide.ChevronDown()
+				}
+				return lucide.ChevronUp()
+			}).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+		})
+		ui.Show(func() bool { return m.planOpen.Get() }, func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(150), s.Shrink(0)).Children(func() {
+				ui.Column().Style(s.Padding(0, 11, 10, 11), s.Gap(6), s.Width(s.Fill)).Children(func() {
 					ui.For(m.planSteps, func(st *planStep) string { return st.key }, func(st *planStep) {
 						a.planStepRow(st)
 					})
@@ -484,7 +625,7 @@ func (a *app) planStepRow(st *planStep) {
 				ui.Box().Style(s.Size(14, 14), s.Radius(7), s.BorderWidth(1.5), s.BorderColor(s.Palette.BorderStrong), s.Shrink(0))
 			})
 		})
-		ui.Text(st.content).Style(s.FontSize(11.5), s.Grow(1), s.MinWidth(0), s.LineHeight(1.4)).
+		ui.Text(st.content).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0), s.LineHeight(1.4)).
 			Style(s.Dynamic(func() s.Attr {
 				t := kit.CurrentTokens()()
 				if st.status.Get() == "completed" {
@@ -492,16 +633,6 @@ func (a *app) planStepRow(st *planStep) {
 				}
 				return s.TextColor(t.Foreground)
 			}))
-	})
-}
-
-func (a *app) toolsBlock(m *chatMessage) {
-	ui.Show(func() bool { return len(m.tools.Get()) > 0 }, func() {
-		ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
-			ui.For(m.tools, func(t *toolCallView) string { return t.id }, func(t *toolCallView) {
-				a.toolCard(m, t)
-			})
-		})
 	})
 }
 
@@ -559,14 +690,14 @@ func (a *app) toolCard(m *chatMessage, t *toolCallView) {
 		ui.Show(open, func() {
 			ui.Column().Style(s.Padding(0, 2, 2, 2), s.Gap(6), s.Width(s.Fill)).Children(func() {
 				if t.args != "" {
-					ui.Text("参数").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
-					ui.Text(t.args).Style(s.Width(s.Fill), s.Padding(10), s.Radius(10), s.Background(thinkingBg),
-						s.FontSize(11), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+					ui.Text("参数").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+					ui.Text(formatToolPayload(t.args)).Style(s.Width(s.Fill), s.Padding(10), s.Radius(10), s.Background(thinkingBg),
+						s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 				}
 				ui.Show(func() bool { return strings.TrimSpace(t.result.Get()) != "" }, func() {
-					ui.Text("结果").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
-					ui.Text(t.result).Style(s.Width(s.Fill), s.Padding(10), s.Radius(10), s.Background(thinkingBg),
-						s.FontSize(11), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+					ui.Text("结果").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+					ui.Text(func() string { return formatToolPayload(t.result.Get()) }).Style(s.Width(s.Fill), s.Padding(10), s.Radius(10), s.Background(thinkingBg),
+						s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 				})
 				ui.Show(func() bool { return len(t.images.Get()) > 0 }, func() {
 					ui.Row().Style(s.Gap(6), s.Wrap(true), s.Width(s.Fill)).Children(func() {
@@ -601,28 +732,61 @@ func (a *app) previewImage(bmp *ui.Bitmap) {
 	a.previewOpen.Set(true)
 }
 
-// usageBlock 是消息尾部的用量行：模型 · 输入/输出 · 上下文占比条。
-func (a *app) usageBlock(m *chatMessage) {
-	ui.Show(func() bool { return m.usage.Get() != nil }, func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-			ui.Text(func() string { return m.usage.Get().line() }).
-				Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill), s.SingleLine(true))
+// formatToolPayload 把完整 JSON 对象/数组缩进格式化；普通文本或被截断的 JSON 原样返回，
+// 避免为了美化而破坏工具输出里的数字精度或字段顺序。
+func formatToolPayload(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") {
+		return raw
+	}
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, []byte(trimmed), "", "  "); err != nil {
+		return raw
+	}
+	return buf.String()
+}
+
+var floatingCardShadow = s.Shadow(s.BoxShadow{
+	Y: 4, Blur: 16, Color: s.LightDark(s.RGBA(0, 0, 0, .10), s.RGBA(0, 0, 0, .36)),
+})
+
+// floatingUsageCard 是当前会话最近一次用量（模型/token/缓存 + 上下文占比）的悬浮摘要，
+// 紧贴输入框上方，随会话最新 usage 事件实时更新，不随历史消息滚动。
+func (a *app) floatingUsageCard(usage *ui.Memo[*usageView]) {
+	ui.Column().Style(s.Width(s.Fill), s.Radius(14), s.Padding(8, 11), s.Gap(6),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(borderSubtleInk),
+		floatingCardShadow).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(lucide.Gauge()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+			ui.Text(func() string {
+				if u := usage.Get(); u != nil {
+					return u.line()
+				}
+				return ""
+			}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			ui.Show(func() bool {
-				u := m.usage.Get()
-				return u != nil && u.ContextWindow > 0
+				u := usage.Get()
+				return u != nil && u.contextLine() != ""
 			}, func() {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text(func() string { return m.usage.Get().contextLine() }).
-						Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
-					kit.ProgressWith(func() float64 {
-						u := m.usage.Get()
-						if u == nil || u.ContextWindow <= 0 {
-							return 0
-						}
-						return float64(u.ContextUsed) / float64(u.ContextWindow)
-					}, kit.ProgressOptions{Style: []s.Attr{s.Grow(1), s.MinWidth(0)}})
-				})
+				ui.Text(func() string {
+					if u := usage.Get(); u != nil {
+						return u.contextLine()
+					}
+					return ""
+				}).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.Shrink(0))
 			})
+		})
+		ui.Show(func() bool {
+			u := usage.Get()
+			return u != nil && u.ContextWindow > 0
+		}, func() {
+			kit.Progress(func() float64 {
+				u := usage.Get()
+				if u == nil || u.ContextWindow <= 0 {
+					return 0
+				}
+				return float64(u.ContextUsed) / float64(u.ContextWindow)
+			}, "当前会话上下文占用", s.Width(s.Fill), s.Height(4), s.Radius(2))
 		})
 	})
 }
@@ -651,56 +815,104 @@ func (a *app) messageActions(st *chatState, m *chatMessage) {
 
 // ---- 输入区 ----
 
+// composer 是底部输入区：未连接/连接中/生成中草稿提示放在输入胶囊上方，
+// 胶囊本身用浅一级 SurfaceRaised 从米白页面中托出，聚焦时给墨色描边与柔和光环。
+// Shrink(0) 保证键盘弹出或长草稿增高时输入区不会被压缩。
 func (a *app) composer(st *chatState) {
-	chips := []string{"总结当前项目", "列出工作目录", "你能做什么？"}
-	ui.Column().Style(s.Padding(8, 12, 12, 12), s.Gap(8), s.Width(s.Fill), s.Background(s.Palette.Surface)).Children(func() {
-		ui.Show(func() bool {
-			return !st.streaming.Get() && strings.TrimSpace(st.draft.Get()) == "" && a.status.Get() == statusConnected
-		}, func() {
-			ui.Row().Style(s.Gap(6), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-				for _, text := range chips {
-					text := text
-					ui.Box().Style(s.MinHeight(44), s.Padding(0, 12), s.Radius(999), s.Background(s.Transparent),
-						s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-						s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
-						Role(ui.RoleButton).Label("快捷指令 " + text).OnClick(func() { st.draft.Set(text) }).Children(func() {
-						ui.Text(text).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
-					})
-				}
+	focused := ui.NewSignal(false)
+	ui.Column().Style(s.Padding(8, 12, 10, 12), s.Gap(6), s.Width(s.Fill), s.Shrink(0),
+		s.Background(s.Palette.Background)).Children(func() {
+		ui.Show(func() bool { return a.status.Get() == statusDisconnected && !st.streaming.Get() }, func() {
+			bar := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 12), s.Gap(8), s.Align(s.Center),
+				s.Radius(12), s.Background(warningSoftBg), s.BorderWidth(1), s.BorderColor(warningSoftBorder),
+				s.Cursor(s.CursorPointer), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+				Role(ui.RoleButton).Label("去首页连接电脑").
+				OnClick(func() { a.screen.Set(int(screenHome)) })
+			bar.Children(func() {
+				ui.Icon(lucide.WifiOff()).Style(s.Size(14), s.TextColor(s.Palette.Warning), s.Shrink(0))
+				ui.Text("未连接电脑，草稿已保留").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+				ui.Text("去连接").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent), s.Shrink(0))
+				ui.Icon(lucide.ChevronRight()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 			})
 		})
-		// 输入区采用常见的「胶囊输入框 + 内嵌发送键」：外层 Row 负责边框/背景，
-		// TextArea 去边框并在里面生长，停止/发送按钮始终贴右下角、与文本区同属一个框。
-		ui.Row().Style(s.Gap(4), s.Align(s.End), s.Width(s.Fill),
-			s.Padding(3, 4, 3, 4), s.Radius(24), s.BorderWidth(1)).Style(s.Dynamic(func() s.Attr {
+		ui.Show(func() bool { return a.status.Get() == statusConnecting && !st.streaming.Get() }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 4)).Children(func() {
+				ui.Box().Style(s.Size(6, 6), s.Radius(3), s.Background(s.Palette.Warning))
+				ui.Text("正在连接电脑客户端，可先输入草稿").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+			})
+		})
+		ui.Show(func() bool { return st.streaming.Get() && strings.TrimSpace(st.draft.Get()) != "" }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 4)).Children(func() {
+				ui.Icon(lucide.Clock()).Style(s.Size(12), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+				ui.Text("本轮生成中，草稿已保留，结束后可发送").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			})
+		})
+
+		ui.Row().Style(s.Gap(6), s.Align(s.End), s.Width(s.Fill), s.Shrink(0),
+			s.Padding(4, 4, 4, 6), s.Radius(22), s.BorderWidth(1)).Style(s.Dynamic(func() s.Attr {
 			t := kit.CurrentTokens()()
-			return s.Of(s.Background(t.Surface), s.BorderColor(t.BorderStrong))
+			if focused.Get() {
+				return s.Of(s.Background(t.SurfaceRaised), s.BorderColor(t.Accent),
+					s.Shadow(s.BoxShadow{Blur: 12, Spread: 1, Color: t.Focus.Alpha(.28)}))
+			}
+			return s.Of(s.Background(t.SurfaceRaised), s.BorderColor(t.Border))
 		})).Children(func() {
-			ta := ui.TextAreaBase(st.draft).Lines(1, 4)
+			// 多行 1–5 行自适应，超出后在输入框内部滚动（不加 Overflow(Clip) 截断滚动）。
+			// ReturnKey 明确为换行；桌面/外接键盘 Ctrl(Cmd)+Enter 走 OnSubmit 发送。
+			ta := ui.TextAreaBase(st.draft).Lines(1, 5)
 			ta.Label("消息输入")
-			ta.Placeholder("给 A哒 发消息…")
-			ta.BaseStyle(s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Padding(9, 6, 9, 10), s.Radius(20),
-				s.BorderWidth(0), s.FontSize(14), s.Overflow(s.Clip), s.Cursor(s.CursorText)))
+			ta.Placeholder(func() string {
+				switch a.status.Get() {
+				case statusDisconnected:
+					return "未连接，可先输入草稿…"
+				case statusConnecting:
+					return "连接中，可先输入草稿…"
+				default:
+					return "给 A哒 发消息…"
+				}
+			})
+			ta.Keyboard(ui.KeyboardDefault).ReturnKey(ui.ReturnDefault).Capitalize(ui.CapitalizeSentences).Autocorrect(true)
+			ta.BaseStyle(s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(44), s.Padding(9, 10, 9, 10), s.Radius(18),
+				s.BorderWidth(0), s.FontSize(15), s.LineHeight(1.4), s.Cursor(s.CursorText)))
 			ta.Style(s.Dynamic(func() s.Attr {
 				t := kit.CurrentTokens()()
 				return s.Of(s.Background(s.Transparent), s.TextColor(t.Foreground),
 					s.PlaceholderColor(t.TextMuted))
 			}))
+			ta.OnFocus(focused.Set)
 			ta.OnSubmit(a.send)
+
 			ui.Show(func() bool { return st.streaming.Get() }, func() {
-				kit.Button("停止", kit.ButtonOptions{Variant: kit.Danger, Override: kit.Override{
-					Style: []s.Attr{s.Width(44), s.Height(44), s.MinHeight(44), s.Padding(0), s.Radius(22)},
-					// 生成中停止键也同样只显示图标；可访问名称保留「停止」。
-					Content: kit.Slot{Render: func() ui.Element { return ui.Icon(lucide.Square()).Style(s.Size(17)) }},
+				kit.Button("停止", kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+					Style: []s.Attr{
+						s.Width(44), s.Height(44), s.MinHeight(44), s.Padding(0), s.Radius(22), s.BorderWidth(0),
+						s.Background(s.Palette.Danger), s.BorderColor(s.Palette.Danger),
+						// 点完「发送」后鼠标/触摸悬停会立刻落到同位置的「停止」上，必须同时覆写 Hover，否则按钮会变成浅底白块。
+						s.Hover(s.Background(s.Palette.Danger), s.BorderColor(s.Palette.Danger)),
+						s.Pressed(s.Opacity(.85)),
+					},
+					// 实心方块 + 实色圆钮：停止语义一眼可辨，不再像灰白次级按钮。
+					Content: kit.Slot{Render: func() ui.Element {
+						return ui.Box().Style(s.Size(13, 13), s.Radius(3), s.Background(s.Palette.Background))
+					}},
 				}}).OnClick(func() { a.cancelTurn(st) })
 			}, func() {
 				kit.Button("发送", kit.ButtonOptions{Variant: kit.Primary, Override: kit.Override{
 					Style: primaryStyle(s.Width(44), s.Height(44), s.MinHeight(44), s.Padding(0), s.Radius(22)),
-					// 发送只显示图标；按钮的可访问名称仍是「发送」，点击与读屏语义不变。
-					Content: kit.Slot{Render: func() ui.Element { return ui.Icon(lucide.Send()).Style(s.Size(18)) }},
+					Content: kit.Slot{Render: func() ui.Element {
+						return ui.Icon(lucide.ArrowUp()).Style(s.Size(20))
+					}},
 				}}).Disabled(func() bool {
 					return strings.TrimSpace(st.draft.Get()) == "" || a.status.Get() != statusConnected
 				}).OnClick(a.send)
+			})
+		})
+
+		// 长草稿字符计数只在超过 400 字时出现，短消息不占额外高度。
+		ui.Show(func() bool { return runeLen(st.draft.Get()) > 400 }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Padding(0, 4)).Children(func() {
+				ui.Text(func() string { return fmt.Sprintf("%d 字", runeLen(st.draft.Get())) }).
+					Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 	})

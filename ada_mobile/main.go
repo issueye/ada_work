@@ -8,10 +8,23 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"ada_mobile/internal/resident"
 )
 
 func main() {
 	a := newApp()
+	// 通知点击回到对应会话；后台常驻由连接策略申请/释放（Android 使用持久前台服务）。
+	a.notifier = newMyGoMessageNotifier(func(sessionID string) {
+		a.postRun(func() { a.openSession(sessionID) })
+	})
+	a.resident = resident.New(
+		"A哒正在后台保持连接",
+		"保持与桌面的连接，接收完成提示并自动重连；点击返回应用",
+		"A哒：保持与桌面的连接，接收完成提示并自动重连",
+	)
+	// Android 只允许从可见应用启动前台服务，因此每次回到前台都重新确认一次。
+	mygo.App.OnDidBecomeActive(a.onForeground)
 	mygo.App.WhenReady(func() {
 		// 有保存过配置时启动后自动连接一次(在首帧之后由 UI 线程发起)。
 		a.pendingAuto = a.loadConfig()

@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -119,11 +120,17 @@ func TestMobileRichAssistantMessage(t *testing.T) {
 	waitTextUI(t, tt, "找到原因了，已修复并跑通测试。")
 	waitTextUI(t, tt, "已完成 · 1 段思考 · 2 个工具 · 计划 1/2")
 	waitTextUI(t, tt, "展开过程")
-	for _, hidden := range []string{"思考过程", "run_shell", "image_read", "任务计划 · 修复支付模块", "已注入上下文 · workspace"} {
+	for _, hidden := range []string{"思考过程", "run_shell", "image_read", "已注入上下文 · workspace"} {
 		if tt.HasText(hidden) {
 			t.Fatalf("对话结束后过程应默认收起，不应直接显示 %q: %v", hidden, tt.Texts())
 		}
 	}
+	// 任务计划与当前会话用量独立悬浮在输入框上方：即使消息过程收起也始终可见。
+	waitTextContaining(t, tt, "任务计划 · 修复支付模块")
+	waitTextUI(t, tt, "定位错误")
+	waitTextUI(t, tt, "1 / 2")
+	waitTextContaining(t, tt, "deepseek-v4 · 输入 1.2k · 输出 340 · 缓存 200")
+	waitTextUI(t, tt, "上下文 18%")
 	shotUI(t, tt, "mobile-chat-folded.png")
 
 	// 展开过程：注记、思考、工具与计划按原顺序出现，最终报告仍保留在下方。
@@ -134,6 +141,19 @@ func TestMobileRichAssistantMessage(t *testing.T) {
 	waitTextUI(t, tt, "定位错误")
 	waitTextUI(t, tt, "修复实现")
 	waitTextUI(t, tt, "1 / 2")
+	// 计划与用量只属于悬浮层，展开消息过程时不会在消息流里重复出现第二份。
+	usageLineCount, planTitleCount := 0, 0
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "deepseek-v4 · 输入 1.2k") {
+			usageLineCount++
+		}
+		if strings.Contains(text, "任务计划 · 修复支付模块") {
+			planTitleCount++
+		}
+	}
+	if usageLineCount != 1 || planTitleCount != 1 {
+		t.Fatalf("悬浮计划/用量不应在消息流里重复：usage=%d plan=%d texts=%v", usageLineCount, planTitleCount, tt.Texts())
+	}
 	waitTextUI(t, tt, "思考过程")
 	waitUntil(t, tt, "思考完成态", func() bool { return hasTextContaining(tt, "已思考") })
 	waitTextUI(t, tt, "已注入上下文 · workspace")
@@ -398,7 +418,7 @@ func TestMobileCapsAndMe(t *testing.T) {
 		tt.Frame()
 		tt.Advance(20 * time.Millisecond)
 	}
-	waitTextUI(t, tt, "A哒移动端 0.3.0")
+	waitTextUI(t, tt, "A哒移动端 0.4.1")
 	if err := tt.Click("复制说明"); err != nil {
 		t.Fatalf("复制说明失败: %v", err)
 	}

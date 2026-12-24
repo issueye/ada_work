@@ -26,7 +26,12 @@
   `host.pty.list`、`host.pty.snapshot`、`host.pty.read`、`host.pty.write`、
   `host.pty.resize`、`host.pty.close`、`host.pty.clear`（旧 `host.terminal.*` 兼容别名）；
   输出/退出/新建/显式关闭通过插件事件 `terminal`
-  的 `output`/`exit`/`open`/`closed` 广播。会话都按整数 id 寻址，不再有单一「当前」。
+ 的 `output`/`exit`/`open`/`closed` 广播。会话都按整数 id 寻址，不再有单一「当前」。
+- SSH/SFTP 与本地 PTY 共用 `ada_pty` 动态接口清单：`host.pty.ssh.open`（host/port/user/password，
+  密码只走内存）、`host.pty.sftp.list`、`host.pty.sftp.read`、`host.pty.sftp.write`；
+  SSH 主机由「SSH 连接」表单显式填写。当前 SSH 只支持密码认证，
+  首版未接入 known_hosts 校验；SFTP 文本读写上限 1 MiB。`ada_pty` 同时兼容旧的无前缀
+  `ssh.open`/`sftp.*` 调用，避免旧宿主升级不同步时报 unknown method。
 - Agent 工具（`plugin.ts` 经 `ada:host.invoke` 的桌面 `host.pty` 扩展，会话 id 用参数
   `id`）：`pty_open` 新建并返回 id；`pty_list` 列全部；`pty_write {id,text,enter?}`；
   `pty_read {id,waitMs?}`；`pty_resize {id,cols,rows}`；`pty_close {id}`。每次读是各自

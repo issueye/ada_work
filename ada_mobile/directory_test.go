@@ -201,14 +201,32 @@ func TestMobileDrawerShowsBotsAndGroups(t *testing.T) {
 		t.Fatalf("重载不符: active=%q addr=%q bots=%d", a2.activeBot.Peek(), a2.addr.Peek(), len(a2.bots.Peek()))
 	}
 
-	// 删除刚添加的客户端：抽屉与配置里同时移除。
+	// 删除刚添加的客户端：先确认弹窗里「保留」不删除，再次删除确认后才移除并持久化。
 	if err := tt.Click("编辑客户端 书房电脑"); err != nil {
 		t.Fatalf("打开编辑客户端失败: %v", err)
 	}
 	waitTextUI(t, tt, "删除客户端")
 	settleUI(tt)
 	if err := tt.Click("删除客户端"); err != nil {
-		t.Fatalf("删除客户端失败: %v", err)
+		t.Fatalf("打开删除确认失败: %v", err)
+	}
+	waitTextUI(t, tt, "删除这个客户端？")
+	settleUI(tt)
+	shotUI(t, tt, "mobile-delete-confirm.png")
+	if err := tt.Click("保留客户端"); err != nil {
+		t.Fatalf("保留客户端失败: %v", err)
+	}
+	waitUntil(t, tt, "取消删除后确认框关闭", func() bool { return !tt.HasText("删除这个客户端？") })
+	if !a.botEditorOpen.Peek() || !tt.HasText("书房电脑") {
+		t.Fatal("取消删除后应保留编辑器与客户端")
+	}
+	if err := tt.Click("删除客户端"); err != nil {
+		t.Fatalf("再次打开删除确认失败: %v", err)
+	}
+	waitTextUI(t, tt, "确认删除")
+	settleUI(tt)
+	if err := tt.Click("确认删除"); err != nil {
+		t.Fatalf("确认删除失败: %v", err)
 	}
 	waitUntil(t, tt, "书房电脑从抽屉移除", func() bool {
 		return !tt.HasText("书房电脑") && !tt.HasText("新项目组")

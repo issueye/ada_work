@@ -113,6 +113,17 @@ func TestMobileReceivesDesktopLiveUpdate(t *testing.T) {
 		"role": "user", "content": []map[string]any{{"kind": "text", "text": "桌面新提问"}},
 	})
 	fake.pushUpdate(control.Update{SessionID: sid, Kind: session.TypeUserMessage, Data: raw})
+	// 桌面端发起的轮次也要进入生成态：页头「正在回复…」、停止键与首页「生成中」。
+	waitUntil(t, tt, "桌面端轮次进入生成态", func() bool {
+		st := a.chats[sid]
+		return st != nil && st.streaming.Get() && tt.HasText("正在回复…")
+	})
+	if _, ok := tt.Find("停止"); !ok {
+		t.Fatalf("桌面端轮次进行中输入区应显示停止: %v", tt.Texts())
+	}
+	if !a.sessionBusy(sid) {
+		t.Fatal("桌面端轮次进行中首页应把该会话视为生成中")
+	}
 	fake.pushUpdate(control.Update{
 		SessionID: sid, Kind: control.UpdateAssistantReasoning, Data: json.RawMessage(`{"text":"先查一下天气"}`),
 	})
@@ -153,4 +164,62 @@ func TestMobileReceivesDesktopLiveUpdate(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("桌面实时用户消息应只出现一次，实际 %d", count)
 	}
+}
+
+// TestMobileDesktopTurnInterruptedOnDisconnect 守住桌面端驱动的轮次在连接断开时
+// 的收尾：不会永远停在「正在回复…/思考中…」，已输出的内容收成「已中断」过程摘要。
+func TestMobileDesktopTurnInterruptedOnDisconnect(t *testing.T) {
+	sid := control.JoinClientSessionID(1, "s")
+	fake := newFakeTransport(control.SessionInfo{ID: sid, Title: "断线中的桌面轮次", UpdatedAt: time.Now(), BotID: 1})
+	a := newTestApp(t, fake)
+	tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("连接"); err != nil {
+		t.Fatal(err)
+	}
+	waitTextUI(t, tt, "断线中的桌面轮次")
+	if err := tt.Click("打开会话 断线中的桌面轮次"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, "会话历史加载完", func() bool {
+		st := a.chats[sid]
+		return st != nil && !st.loading.Peek()
+	})
+
+	raw, _ := json.Marshal(map[string]any{
+		"role": "user", "content": []map[string]any{{"kind": "text", "text": "桌面发起"}},
+	})
+	fake.pushUpdate(control.Update{SessionID: sid, Kind: session.TypeUserMessage, Data: raw})
+	fake.pushUpdate(control.Update{SessionID: sid, Kind: control.UpdateAssistantReasoning, Data: json.RawMessage(`{"text":"思考一半"}`)})
+	fake.pushUpdate(control.Update{SessionID: sid, Kind: control.UpdateAssistantDelta, Data: json.RawMessage(`{"text":"输出一半"}`)})
+	waitUntil(t, tt, "桌面轮次运行中", func() bool {
+		st := a.chats[sid]
+		return st != nil && st.streaming.Get() && st.lastAssistant != nil && !st.lastAssistant.done.Peek()
+	})
+	waitTextUI(t, tt, "停止")
+
+	// 没有 turn/end 的意外断线（或手动断开）必须把未完成轮次标成已中断。
+	a.disconnect()
+	tt.Frame()
+	st := a.chats[sid]
+	if st == nil {
+		t.Fatal("断开不应丢掉会话缓存")
+	}
+	if st.streaming.Get() {
+		t.Fatal("断开后会话不应仍处于 streaming")
+	}
+	var assistant *chatMessage
+	for _, m := range st.messages.Peek() {
+		if !m.mine {
+			assistant = m
+		}
+	}
+	if assistant == nil || !assistant.done.Get() || !assistant.interrupted.Get() {
+		t.Fatalf("未完成助手消息应收尾为已中断: %+v", assistant)
+	}
+	if _, ok := tt.Find("停止"); ok {
+		t.Fatal("断开后输入区不应仍显示停止")
+	}
+	waitTextContaining(t, tt, "已中断")
 }

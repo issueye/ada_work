@@ -1,0 +1,13 @@
+{
+  "mobile": {
+    "id": "ada_resident",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "AdaResidentPlugin",
+      "permissions": ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE"],
+      "application": [
+        "<service android:name=\"dev.mygo.AdaResidentService\" android:exported=\"false\" android:foregroundServiceType=\"specialUse\"><property android:name=\"android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE\" android:value=\"Keep the user's RPC connection to their paired desktop assistant alive for background replies, message alerts and automatic reconnection.\" /></service>"
+      ]
+    }
+  }
+}

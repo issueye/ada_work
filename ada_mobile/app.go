@@ -20,7 +20,7 @@ import (
 )
 
 // appVersion 是移动端版本号，展示在「我的」页与关于区。
-const appVersion = "0.3.0"
+const appVersion = "0.4.1"
 
 // screen 是移动端的页面：三个底部 Tab + 全屏聊天页。
 type screen int
@@ -39,6 +39,7 @@ const (
 )
 
 const (
+	// maxReconnectAttempts 只限制局域网直连；中继模式持续退避重试，直到连上或用户手动断开。
 	maxReconnectAttempts = 3
 	// startCommand 是「我的」页展示的桌面端局域网连接指引；点击可复制。
 	startCommand = "桌面端打开「RPC 连接」插件 → 局域网直连 → 填监听地址与访问令牌 → 勾选机器人 → 开启 RPC 连接"
@@ -66,8 +67,17 @@ type connectConfig struct {
 
 // reconnectDelay 是第 attempt 次自动重连前的等待；测试里可以改小。
 var reconnectDelay = func(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	if attempt > 6 {
+		attempt = 6
+	}
 	return time.Duration(1<<attempt) * time.Second
 }
+
+// relayReconnectCap 是中继无限重连的等待上限：前几次指数退避，之后固定每 30 秒重试。
+var relayReconnectCap = 30 * time.Second
 
 // transport 是 App 对 RPC 客户端的最小依赖；测试用 fake 替换，生产走 internal/ada。
 type transport interface {
@@ -83,6 +93,13 @@ type transport interface {
 }
 
 type dialFactory func(cfg connectConfig, onUpdate func(control.Update)) (transport, control.HelloReply, error)
+
+// backgroundResident 是移动端后台常驻能力；生产由 internal/resident 注入，
+// 测试用内存替身验证连接、断开、回前台时申请/释放是否正确。
+type backgroundResident interface {
+	Enable()
+	Disable()
+}
 
 // dialReal 按模式建立连接（局域网直连或中继配对），完成 hello 握手后返回可用传输。
 func dialReal(cfg connectConfig, onUpdate func(control.Update)) (transport, control.HelloReply, error) {
@@ -123,8 +140,10 @@ type app struct {
 	errText    *ui.Signal[string]
 	serverInfo *ui.Signal[string]
 
-	caps    *ui.Signal[*capsInfo]
-	capsTab *ui.Signal[int]
+	caps            *ui.Signal[*capsInfo]
+	capsTab         *ui.Signal[int]
+	capToolSearch   *ui.Signal[string]
+	capPluginSearch *ui.Signal[string]
 
 	sessions *ui.Signal[[]control.SessionInfo]
 	filtered *ui.Memo[[]control.SessionInfo]
@@ -144,6 +163,11 @@ type app struct {
 	previewOpen *ui.Signal[bool]
 	copiedCmd   *ui.Signal[bool]
 
+	notifier messageNotifier
+	resident backgroundResident
+	// residentOn 表示当前连接策略需要后台常驻（中继重试期间保持，手动断开释放）。
+	residentOn *ui.Signal[bool]
+
 	// 客户端与项目组目录（本地保存的连接配置）。drawerOpen 是左侧抽屉的开关。
 	drawerOpen *ui.Signal[bool]
 	bots       *ui.Signal[[]botProfile]
@@ -151,16 +175,17 @@ type app struct {
 	directory  *ui.Memo[[]dirRow]
 
 	// 客户端编辑器（抽屉内添加/编辑）；editingBot 为空表示新增。
-	botEditorOpen *ui.Signal[bool]
-	botName       *ui.Signal[string]
-	botMode       *ui.Signal[int]
-	botAddr       *ui.Signal[string]
-	botRelayAddr  *ui.Signal[string]
-	botRoom       *ui.Signal[string]
-	botToken      *ui.Signal[string]
-	botGroup      *ui.Signal[string]
-	botErr        *ui.Signal[string]
-	editingBot    string
+	botEditorOpen    *ui.Signal[bool]
+	botDeleteConfirm *ui.Signal[bool]
+	botName          *ui.Signal[string]
+	botMode          *ui.Signal[int]
+	botAddr          *ui.Signal[string]
+	botRelayAddr     *ui.Signal[string]
+	botRoom          *ui.Signal[string]
+	botToken         *ui.Signal[string]
+	botGroup         *ui.Signal[string]
+	botErr           *ui.Signal[string]
+	editingBot       string
 
 	configFile  string
 	pendingAuto bool
@@ -178,43 +203,48 @@ type app struct {
 
 func newApp() *app {
 	a := &app{
-		appearance:    kit.NewAppearance(false, kit.Violet),
-		screen:        ui.NewSignal(int(screenHome)),
-		mode:          ui.NewSignal(modeLAN),
-		addr:          ui.NewSignal(ada.DefaultAddr),
-		relayAddr:     ui.NewSignal(""),
-		room:          ui.NewSignal(""),
-		token:         ui.NewSignal(""),
-		status:        ui.NewSignal(statusDisconnected),
-		statusText:    ui.NewSignal("未连接"),
-		errText:       ui.NewSignal(""),
-		serverInfo:    ui.NewSignal(""),
-		caps:          ui.NewSignal[*capsInfo](nil),
-		capsTab:       ui.NewSignal(0),
-		sessions:      ui.NewSignalFunc[[]control.SessionInfo](nil, nil),
-		clientBots:    ui.NewSignalFunc[[]control.ClientBotInfo](nil, nil),
-		collapsedBots: ui.NewSignalFunc(map[int]bool{}, nil),
-		search:        ui.NewSignal(""),
-		activeSession: ui.NewSignal(""),
-		currentChat:   ui.NewSignal[*chatState](nil),
-		chats:         map[string]*chatState{},
-		permissions:   ui.NewSignalFunc[[]*permissionPrompt](nil, nil),
-		asks:          ui.NewSignalFunc[[]*askPrompt](nil, nil),
-		preview:       ui.NewSignal[*ui.Bitmap](nil),
-		previewOpen:   ui.NewSignal(false),
-		copiedCmd:     ui.NewSignal(false),
-		drawerOpen:    ui.NewSignal(false),
-		bots:          ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
-		activeBot:     ui.NewSignal(defaultBotID),
-		botEditorOpen: ui.NewSignal(false),
-		botName:       ui.NewSignal(""),
-		botMode:       ui.NewSignal(modeLAN),
-		botAddr:       ui.NewSignal(""),
-		botRelayAddr:  ui.NewSignal(""),
-		botRoom:       ui.NewSignal(""),
-		botToken:      ui.NewSignal(""),
-		botGroup:      ui.NewSignal(""),
-		botErr:        ui.NewSignal(""),
+		// 品牌主色由 brandProvider 的 LOGO 取色主题注入；UIArc 的 Accent 槽位只保留中性骨架。
+		appearance:       kit.NewAppearance(false, kit.Neutral),
+		screen:           ui.NewSignal(int(screenHome)),
+		mode:             ui.NewSignal(modeLAN),
+		addr:             ui.NewSignal(ada.DefaultAddr),
+		relayAddr:        ui.NewSignal(""),
+		room:             ui.NewSignal(""),
+		token:            ui.NewSignal(""),
+		status:           ui.NewSignal(statusDisconnected),
+		statusText:       ui.NewSignal("未连接"),
+		errText:          ui.NewSignal(""),
+		serverInfo:       ui.NewSignal(""),
+		caps:             ui.NewSignal[*capsInfo](nil),
+		capsTab:          ui.NewSignal(0),
+		capToolSearch:    ui.NewSignal(""),
+		capPluginSearch:  ui.NewSignal(""),
+		sessions:         ui.NewSignalFunc[[]control.SessionInfo](nil, nil),
+		clientBots:       ui.NewSignalFunc[[]control.ClientBotInfo](nil, nil),
+		collapsedBots:    ui.NewSignalFunc(map[int]bool{}, nil),
+		search:           ui.NewSignal(""),
+		activeSession:    ui.NewSignal(""),
+		currentChat:      ui.NewSignal[*chatState](nil),
+		chats:            map[string]*chatState{},
+		permissions:      ui.NewSignalFunc[[]*permissionPrompt](nil, nil),
+		asks:             ui.NewSignalFunc[[]*askPrompt](nil, nil),
+		preview:          ui.NewSignal[*ui.Bitmap](nil),
+		previewOpen:      ui.NewSignal(false),
+		copiedCmd:        ui.NewSignal(false),
+		residentOn:       ui.NewSignal(false),
+		drawerOpen:       ui.NewSignal(false),
+		bots:             ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
+		activeBot:        ui.NewSignal(defaultBotID),
+		botEditorOpen:    ui.NewSignal(false),
+		botDeleteConfirm: ui.NewSignal(false),
+		botName:          ui.NewSignal(""),
+		botMode:          ui.NewSignal(modeLAN),
+		botAddr:          ui.NewSignal(""),
+		botRelayAddr:     ui.NewSignal(""),
+		botRoom:          ui.NewSignal(""),
+		botToken:         ui.NewSignal(""),
+		botGroup:         ui.NewSignal(""),
+		botErr:           ui.NewSignal(""),
 	}
 	// filtered 是「会话列表 + 搜索关键词」的派生结果；Home 用 For 订阅它。
 	a.filtered = ui.NewMemoFunc(func() []control.SessionInfo {
@@ -254,6 +284,35 @@ func (a *app) postRun(fn func()) {
 		return
 	}
 	fn()
+}
+
+// enableResident 申请后台常驻；Android 每次回前台都重新下发 start，刷新被系统回收的前台服务。
+func (a *app) enableResident() {
+	if a == nil || a.resident == nil {
+		return
+	}
+	a.resident.Enable()
+	if !a.residentOn.Peek() {
+		a.residentOn.Set(true)
+	}
+}
+
+// disableResident 释放后台常驻，仅在手动断开或有限的局域网重试耗尽后调用。
+func (a *app) disableResident() {
+	if a == nil || a.resident == nil {
+		return
+	}
+	a.resident.Disable()
+	if a.residentOn.Peek() {
+		a.residentOn.Set(false)
+	}
+}
+
+// onForeground 在应用回到前台时调用；系统可能回收过后台服务，因此需要重新申请。
+func (a *app) onForeground() {
+	if a.residentOn.Peek() {
+		a.enableResident()
+	}
 }
 
 // ---- 配置 ----
@@ -391,6 +450,10 @@ func (a *app) connectInternal(attempt int) {
 	if factory == nil {
 		factory = dialReal
 	}
+	// 中继要持续保持房间在线：从首次拨号起就持有后台常驻，断线/房间暂无电脑端时也不释放。
+	if cfg.Mode == modeNameRelay {
+		a.enableResident()
+	}
 	a.mu.Lock()
 	a.manualClosed = false
 	a.connectSeq++
@@ -398,7 +461,11 @@ func (a *app) connectInternal(attempt int) {
 	a.mu.Unlock()
 	a.status.Set(statusConnecting)
 	if attempt > 0 {
-		a.statusText.Set(fmt.Sprintf("自动重连中（%d/%d）…", attempt, maxReconnectAttempts))
+		if cfg.Mode == modeNameRelay {
+			a.statusText.Set(fmt.Sprintf("中继自动重连中（第 %d 次）…", attempt))
+		} else {
+			a.statusText.Set(fmt.Sprintf("自动重连中（%d/%d）…", attempt, maxReconnectAttempts))
+		}
 	} else {
 		a.statusText.Set("正在连接…")
 	}
@@ -428,10 +495,24 @@ func (a *app) connectInternal(attempt int) {
 			if err != nil {
 				a.status.Set(statusDisconnected)
 				a.statusText.Set("未连接")
+				if cfg.Mode == modeNameRelay {
+					detail := ada.ErrorText(err)
+					if attempt == 0 {
+						a.errText.Set("中继连接失败: " + detail + "；将自动重试")
+						a.enableResident()
+						a.scheduleReconnect(1)
+					} else {
+						a.errText.Set(fmt.Sprintf("中继自动重连失败（第 %d 次）: %s；稍后继续重试", attempt, detail))
+						a.scheduleReconnect(attempt + 1)
+					}
+					return
+				}
 				if attempt > 0 {
 					a.errText.Set(fmt.Sprintf("自动重连失败（%d/%d）: %s", attempt, maxReconnectAttempts, ada.ErrorText(err)))
 					if attempt < maxReconnectAttempts {
 						a.scheduleReconnect(attempt + 1)
+					} else {
+						a.disableResident()
 					}
 				} else {
 					a.errText.Set("连接失败: " + ada.ErrorText(err))
@@ -453,8 +534,71 @@ func (a *app) connectInternal(attempt int) {
 			a.applyHello(hello)
 			a.saveConfig()
 			a.refreshSessions()
+			a.resyncChats(tr)
+			a.enableResident()
 		})
 	}()
+}
+
+// manualClosedLocked 读取手动断开标志（供断线收尾判断是否需要再调度重连）。
+func (a *app) manualClosedLocked() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.manualClosed
+}
+
+// resyncChats 在连接（重连）成功后，把断线期间丢过实时帧的缓存会话重新拉一遍历史。
+// 中继在手机离线时直接丢弃电脑端下行帧，仅靠实时推送会漏工具结果/正文甚至 turn/end；
+// 重新 LoadSession 后 applyHistory 会按服务端真实进度恢复「运行中」或「已完成」。
+func (a *app) resyncChats(tr transport) {
+	cur := a.currentChat.Peek()
+	var ids []string
+	for id, st := range a.chats {
+		if st == cur || st.streaming.Peek() || st.hasInterrupted() {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	go func() {
+		for _, sid := range ids {
+			id := sid
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			rep, err := tr.LoadSession(ctx, id)
+			cancel()
+			if err != nil {
+				return // 若再次断线，交给下一轮重连再恢复
+			}
+			a.postRun(func() {
+				if a.currentTransport() != tr {
+					return // 旧连接的迟到回包不能覆盖新连接
+				}
+				st := a.chats[id]
+				if st == nil {
+					return
+				}
+				st.loading.Set(false)
+				if rep.Session.Title != "" {
+					st.title.Set(rep.Session.Title)
+				}
+				if name := a.botTitleFor(id, rep.Session); name != "" {
+					st.botName.Set(name)
+				}
+				st.applyHistory(rep.Updates)
+				st.err.Set("")
+			})
+		}
+	}()
+}
+
+// interruptChats 在连接断开时收尾所有仍处在生成态的会话：桌面端驱动的
+// 轮次在断线后再也不会收到 turn/end，这里把它们标成已中断并清除 streaming，
+// 否则重新打开该会话仍会停在「正在回复…」/「思考中…」。
+func (a *app) interruptChats() {
+	for _, st := range a.chats {
+		st.interruptIncomplete()
+	}
 }
 
 func (a *app) disconnect() {
@@ -477,6 +621,8 @@ func (a *app) disconnect() {
 	a.errText.Set("")
 	a.cancelAllPermissions()
 	a.cancelAllAsks()
+	a.interruptChats()
+	a.disableResident()
 }
 
 // currentTransport 返回当前可用传输。
@@ -504,20 +650,31 @@ func (a *app) onTransportClosed(tr transport) {
 	a.caps.Set(nil)
 	a.cancelAllPermissions()
 	a.cancelAllAsks()
+	a.interruptChats()
 	if manual {
 		return
 	}
-	a.errText.Set("连接已断开，正在自动重连…")
+	if a.mode.Peek() == modeRelay {
+		a.errText.Set("中继连接已断开，正在自动重连…")
+	} else {
+		a.errText.Set("连接已断开，正在自动重连…")
+	}
 	a.scheduleReconnect(1)
 }
 
 // scheduleReconnect 在延迟后尝试第 attempt 次自动重连；手动断开/已连上时取消。
 func (a *app) scheduleReconnect(attempt int) {
-	if attempt > maxReconnectAttempts {
+	relayMode := a.mode.Peek() == modeRelay
+	if !relayMode && attempt > maxReconnectAttempts {
 		a.errText.Set("连接已断开，请检查网络后手动重连")
+		a.disableResident()
 		return
 	}
-	time.AfterFunc(reconnectDelay(attempt), func() {
+	delay := reconnectDelay(attempt)
+	if relayMode && delay > relayReconnectCap {
+		delay = relayReconnectCap
+	}
+	time.AfterFunc(delay, func() {
 		a.postRun(func() {
 			a.mu.Lock()
 			manual, has := a.manualClosed, a.tr != nil
@@ -758,6 +915,51 @@ func (a *app) pendingCount() int {
 	return len(a.permissions.Get()) + len(a.asks.Get())
 }
 
+// permissionsFor / asksFor 只返回属于指定会话的请求，避免在会话 B 的页面里误批准会话 A 的操作。
+func (a *app) permissionsFor(sessionID string) []*permissionPrompt {
+	var out []*permissionPrompt
+	for _, p := range a.permissions.Get() {
+		if p.req.SessionID == sessionID {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (a *app) asksFor(sessionID string) []*askPrompt {
+	var out []*askPrompt
+	for _, p := range a.asks.Get() {
+		if p.sessionID == sessionID {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (a *app) pendingCountFor(sessionID string) int {
+	return len(a.permissionsFor(sessionID)) + len(a.asksFor(sessionID))
+}
+
+// otherPendingCount 统计不属于当前聊天页的待处理项，用于跨会话提醒而非就地展示按钮。
+func (a *app) otherPendingCount(sessionID string) int {
+	return a.pendingCount() - a.pendingCountFor(sessionID)
+}
+
+func (a *app) openOtherPending(sessionID string) {
+	for _, p := range a.permissions.Peek() {
+		if p.req.SessionID != sessionID {
+			a.openSession(p.req.SessionID)
+			return
+		}
+	}
+	for _, p := range a.asks.Peek() {
+		if p.sessionID != sessionID {
+			a.openSession(p.sessionID)
+			return
+		}
+	}
+}
+
 // pendingSession 返回第一条待处理的会话 id，用于首页提示卡跳转。
 func (a *app) pendingSession() string {
 	if list := a.permissions.Get(); len(list) > 0 {
@@ -780,14 +982,6 @@ func (a *app) openPending() {
 		return
 	}
 	a.openSession(sid)
-}
-
-// modeLabel 返回当前连接模式的中文名。
-func (a *app) modeLabel() string {
-	if a.mode.Get() == modeRelay {
-		return "中继"
-	}
-	return "局域网"
 }
 
 // endpointText 是首页/我的页展示的连接目标摘要。

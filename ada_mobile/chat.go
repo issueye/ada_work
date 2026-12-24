@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
+	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 
 	"ada_mobile/internal/ada"
@@ -137,7 +141,8 @@ type chatMessage struct {
 	copied *ui.Signal[bool]
 
 	reasoning *ui.Signal[string]
-	thinkOpen *ui.Signal[bool]
+	// interrupted 表示断线/断开时这一轮还没结束，被收尾成已中断（区别于发送失败）。
+	interrupted *ui.Signal[bool]
 
 	// blocks 保留真实的事件顺序：一个步骤的思考结束后跟工具，下一步又可能
 	// 再思考；只把思考聚成一条字符串会让所有思考跑到工具前面并合成一块。
@@ -177,7 +182,7 @@ func newChatMessage(id int, mine bool, text string, done bool) *chatMessage {
 		failed:      ui.NewSignal(false),
 		copied:      ui.NewSignal(false),
 		reasoning:   ui.NewSignal(""),
-		thinkOpen:   ui.NewSignal(false),
+		interrupted: ui.NewSignal(false),
 		blocks:      ui.NewSignalFunc[[]*chatBlock](nil, nil),
 		tools:       ui.NewSignalFunc[[]*toolCallView](nil, nil),
 		toolsOpen:   ui.NewSignal(""),
@@ -207,6 +212,13 @@ type chatState struct {
 	lastAssistant *chatMessage
 	lastUserText  string
 	noteSeq       int
+
+	// promptInFlight 表示手机自己发起的 Prompt 尚未返回；实时 turn/end 到达时
+	// 由 Prompt 返回值统一提示，避免两条完成路径重复通知。
+	// promptGen 每次发起/断线收尾/重放历史递增，让断线前迟到的 Prompt 回包不再覆盖新状态。
+	promptInFlight   bool
+	promptGen        int
+	lastNotifiedTurn string
 }
 
 func newChatState(id, title string) *chatState {
@@ -366,22 +378,93 @@ func (st *chatState) pushNote(m *chatMessage, text, source string) {
 }
 
 // applyHistory 把 session.load 的历史事件回放成富消息；复用实时解析器。
+// 若历史末尾是尚未 turn/end 的轮次（例如断线重连后服务端仍在跑），保留最后一条
+// 助手消息与运行中的工具为进行中状态，让后续实时增量直接续写到同一条消息上。
 func (st *chatState) applyHistory(updates []control.Update) {
+	st.promptGen++
+	st.promptInFlight = false
 	st.messages.Set(nil)
 	st.nextID = 0
 	st.lastAssistant = nil
 	st.noteSeq = 0
+	turnOpen := false
 	for _, u := range updates {
-		if u.Kind == session.TypeUserMessage {
+		switch u.Kind {
+		case session.TypeUserMessage:
 			if text := strings.TrimSpace(contentText(u.Data)); text != "" {
 				st.addUser(text)
 				st.assistant() // 给接下来这一步的思考/工具/正文落点，也为上下文注记挂载
 			}
 			continue
+		case session.TypeTurnStart:
+			turnOpen = true
+		case session.TypeTurnEnd:
+			turnOpen = false
 		}
 		st.applyUpdate(u)
 	}
+	active := st.lastAssistant
 	for _, m := range st.messages.Peek() {
+		if turnOpen && m == active && !m.mine {
+			// 当前仍在跑的轮次：不标完成/中断，也不把运行中的工具改成「未完成」。
+			m.done.Set(false)
+			m.interrupted.Set(false)
+			continue
+		}
+		m.done.Set(true)
+		m.finishReasoning()
+		for _, t := range m.tools.Peek() {
+			if t.status.Peek() == "running" {
+				t.status.Set("error")
+				if strings.TrimSpace(t.summary.Peek()) == "" {
+					t.summary.Set("未完成")
+				}
+			}
+		}
+	}
+	if turnOpen {
+		if active == nil {
+			st.assistant()
+		}
+		st.streaming.Set(true)
+		return
+	}
+	st.lastAssistant = nil
+	st.streaming.Set(false)
+}
+
+// hasInterrupted 报告会话里是否还有被标为「已中断」的助手消息。
+func (st *chatState) hasInterrupted() bool {
+	for _, m := range st.messages.Peek() {
+		if !m.mine && m.interrupted.Peek() {
+			return true
+		}
+	}
+	return false
+}
+
+// interruptIncomplete 把断线/手动断开时仍处在进行中的轮次收尾：助手消息
+// 标为中断（过程摘要显示「已中断」），进行中的工具标成未完成。否则这些消息
+// 会一直停在「思考中…」并阻止输入区回到发送态。
+func (st *chatState) interruptIncomplete() {
+	if st == nil {
+		return
+	}
+	// 作废断线前仍在等待的 Prompt 回调：它随后返回的连接错误不应再覆盖状态。
+	st.promptGen++
+	if st.streaming.Peek() {
+		st.streaming.Set(false)
+	}
+	if st.promptInFlight {
+		st.promptInFlight = false
+	}
+	for _, m := range st.messages.Peek() {
+		if m.mine || m.done.Peek() {
+			continue
+		}
+		// 还没有任何内容的占位消息也会收尾：done 置 true 后由视图显示
+		// 「本轮已中断」，不再停在「A哒 正在思考…」。
+		m.interrupted.Set(true)
 		m.done.Set(true)
 		m.finishReasoning()
 		for _, t := range m.tools.Peek() {
@@ -394,7 +477,6 @@ func (st *chatState) applyHistory(updates []control.Update) {
 		}
 	}
 	st.lastAssistant = nil
-	st.streaming.Set(false)
 }
 
 // upsertTool 把一次工具调用/进度/结果合并进当前助手消息。
@@ -462,6 +544,16 @@ func (st *chatState) applyUpdate(u control.Update) {
 		if text := strings.TrimSpace(contentText(u.Data)); text != "" {
 			st.addUser(text)
 			st.assistant()
+			// 桌面端发起/继续的轮次同样进入生成态：页头显示「正在回复…」、
+			// 输入区换成「停止」，首页该会话显示「生成中」。
+			if !st.streaming.Peek() {
+				st.streaming.Set(true)
+			}
+		}
+	case session.TypeTurnStart:
+		// 桌面端发起一轮：即使还没收到 user/message，也先标出正在生成。
+		if !st.streaming.Peek() {
+			st.streaming.Set(true)
 		}
 	case session.TypeTurnEnd:
 		// 桌面端实时推来的轮次结束也是完成态：清掉「思考中…」/loading 状态。
@@ -581,6 +673,11 @@ func (a *app) onUpdate(u control.Update) {
 	}
 	if st := a.chats[u.SessionID]; st != nil {
 		st.applyUpdate(u)
+		// 桌面端发起或继续的会话：实时 turn/end 就是移动端能看到的完成边界。
+		// 手机自己发起的轮次等待 Prompt 返回的 TurnResult（文本/用量更完整）。
+		if u.Kind == session.TypeTurnEnd && !st.promptInFlight && isSuccessfulTurnEnd(u.Data) {
+			a.notifyTurnCompleted(st, u.TurnID)
+		}
 	}
 }
 
@@ -831,10 +928,10 @@ func reasoningCount(m *chatMessage) int {
 	return n
 }
 
-// hasCollapsibleProcess 判断这一轮是否有可折起的过程：注记、思考、工具、计划，
-// 或最终报告之前的中间正文。只有「纯一段最终报告」的消息不显示过程行。
+// hasCollapsibleProcess 判断这一轮是否有可折起的过程：注记、思考、工具或最终报告之前的
+// 中间正文。任务计划已独立悬浮在输入框上方，不单独触发「展开过程」（避免展开后为空）。
 func hasCollapsibleProcess(m *chatMessage) bool {
-	if len(m.notes.Get()) > 0 || m.planShown.Get() || len(m.tools.Get()) > 0 {
+	if len(m.notes.Get()) > 0 || len(m.tools.Get()) > 0 {
 		return true
 	}
 	texts := 0
@@ -856,7 +953,7 @@ func hasCollapsibleProcess(m *chatMessage) bool {
 // processSummaryText 是过程折叠后的一行摘要：状态 + 思考段数 + 工具次数 + 计划进度。
 func processSummaryText(m *chatMessage) string {
 	label := "已完成"
-	if m.failed.Get() {
+	if m.failed.Get() || m.interrupted.Get() {
 		label = "已中断"
 	}
 	parts := []string{label}
@@ -935,13 +1032,25 @@ func usageFromTurn(tu *control.TurnUsage) *usageView {
 
 // ---- 发送 / 重试 / 取消 / 复制 ----
 
+// draftForSend 返回准备发送的草稿：统一 CRLF、去掉末尾空行，但保留代码块的前导缩进；
+// 纯空白草稿返回 ok=false。连接状态与流式互斥由 send 在清空草稿前检查。
+func draftForSend(raw string) (string, bool) {
+	s := strings.ReplaceAll(raw, "\r\n", "\n")
+	s = strings.TrimRight(s, " \t\n")
+	if strings.TrimSpace(s) == "" {
+		return "", false
+	}
+	return s, true
+}
+
 func (a *app) send() {
 	st := a.currentChat.Peek()
-	if st == nil || st.streaming.Peek() {
+	// 与输入框发送按钮保持一致：未连接/重连中和生成中都不能通过快捷键把草稿发出去。
+	if st == nil || st.streaming.Peek() || a.status.Peek() != statusConnected {
 		return
 	}
-	text := strings.TrimSpace(st.draft.Peek())
-	if text == "" {
+	text, ok := draftForSend(st.draft.Peek())
+	if !ok {
 		return
 	}
 	tr := a.currentTransport()
@@ -979,14 +1088,41 @@ func (a *app) runPrompt(st *chatState, tr transport, text string) {
 	st.err.Set("")
 	st.streaming.Set(true)
 	st.lastAssistant = nil
+	st.promptInFlight = true
+	st.promptGen++
+	gen := st.promptGen
+	st.lastNotifiedTurn = ""
 	reply := st.addAssistant("")
 	go func() {
 		res, err := tr.Prompt(context.Background(), st.sessionID, text)
 		a.postRun(func() {
-			st.streaming.Set(false)
-			reply.done.Set(true)
-			reply.finishReasoning()
+			if st.promptGen != gen {
+				// 断线收尾、重连回放历史或新一轮已经接管了会话状态；迟到的旧回包直接忽略。
+				return
+			}
+			st.promptInFlight = false
 			if err != nil {
+				if isConnDropError(err) || a.currentTransport() != tr {
+					// 手机到中继/电脑的 TCP 断了，但电脑端 agent 仍在正常执行这一轮。
+					// 这里不显示「发送失败」，也不把消息标红；连接断开流程会自动重连，
+					// 重连成功后通过 resyncChats 拉取最新历史恢复正在进行的轮次。
+					st.streaming.Set(false)
+					reply.done.Set(true)
+					reply.finishReasoning()
+					st.err.Set("")
+					st.lastAssistant = nil
+					if a.currentTransport() == tr {
+						a.interruptChats()
+						// 触发自动重连；若读循环已先触发，定时器里的去重检查会跳过重复拨号。
+						if !a.manualClosedLocked() {
+							a.scheduleReconnect(1)
+						}
+					}
+					return
+				}
+				st.streaming.Set(false)
+				reply.done.Set(true)
+				reply.finishReasoning()
 				msg := ada.ErrorText(err)
 				if strings.TrimSpace(reply.text.Peek()) == "" && len(reply.reasoning.Peek()) == 0 && len(reply.tools.Peek()) == 0 {
 					reply.appendTextDelta("（发送失败：" + msg + "）")
@@ -997,6 +1133,9 @@ func (a *app) runPrompt(st *chatState, tr transport, text string) {
 				a.refreshSessions()
 				return
 			}
+			st.streaming.Set(false)
+			reply.done.Set(true)
+			reply.finishReasoning()
 			if strings.TrimSpace(reply.text.Peek()) == "" {
 				switch {
 				case strings.TrimSpace(res.Text) != "":
@@ -1008,10 +1147,48 @@ func (a *app) runPrompt(st *chatState, tr transport, text string) {
 			if uv := usageFromTurn(res.Usage); uv != nil {
 				reply.usage.Set(uv)
 			}
+			// 成功完成才提示；主动停止或发送失败不当作“已完成”。服务端取消返回
+			// StopReason "cancelled"（agent-control），旧版本/其它来源可能是
+			// "canceled" 或 "aborted"，三种都按用户中止处理。
+			if !turnStoppedByUser(res.StopReason) {
+				a.notifyTurnCompleted(st, res.ID)
+			}
 			st.lastAssistant = nil
 			a.refreshSessions()
 		})
 	}()
+}
+
+// isConnDropError 判断错误是否来自底层连接断开（TCP 被重置/中止/EOF/连接已关闭），
+// 而不是 agent 返回的业务失败（参数错误、会话忙、模型报错等）。
+func isConnDropError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var se *seamerr.Error
+	if errors.As(err, &se) {
+		if se.Code == seamerr.ErrCanceled && strings.Contains(se.Message, "连接已关闭") {
+			return true
+		}
+	}
+	var ne net.Error
+	if errors.As(err, &ne) {
+		return true
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, pat := range []string{
+		"read tcp", "write tcp", "software caused connection abort",
+		"connection reset by peer", "connection aborted", "broken pipe",
+		"use of closed network connection", "连接已关闭",
+	} {
+		if strings.Contains(msg, pat) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *app) cancelTurn(st *chatState) {

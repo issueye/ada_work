@@ -10,6 +10,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// capsSearchThreshold 超过这个条目数才显示分类内搜索，避免短列表顶部多出无关输入框。
+const capsSearchThreshold = 8
+
+// equalSegmentOverride 让 UIArc 分段控件/Tabs 的每个选项等宽填满容器，并满足 44 DIP 触控高度。
+var equalSegmentOverride = kit.Override{Style: []s.Attr{s.Grow(1), s.MinHeight(44), s.Padding(0, 8)}}
+
 // capsScreen 是「能力」Tab：展示 hello 握手带回的工具与插件明细。
 func (a *app) capsScreen() {
 	ui.Column().Style(screenStyle).Children(func() {
@@ -18,6 +24,20 @@ func (a *app) capsScreen() {
 			sub = "连接后查看已装配的工具与插件"
 		}
 		pageHeaderWithLead(a.drawerButton, lucide.Sparkles, "Agent 能力", sub, nil)
+		toolList := ui.NewMemoFunc(func() []capTool {
+			info := a.caps.Get()
+			if info == nil {
+				return nil
+			}
+			return filterCapTools(info.Tools, a.capToolSearch.Get())
+		}, nil)
+		pluginList := ui.NewMemoFunc(func() []capPlugin {
+			info := a.caps.Get()
+			if info == nil {
+				return nil
+			}
+			return filterCapPlugins(info.Plugins, a.capPluginSearch.Get())
+		}, nil)
 		ui.ScrollView().Style(scrollStyle).Children(func() {
 			ui.Column().Style(contentCol).Children(func() {
 				ui.Show(func() bool { return a.caps.Get() != nil }, func() {
@@ -25,8 +45,8 @@ func (a *app) capsScreen() {
 					kit.Tabs(a.capsTab, kit.Choices{
 						Label: "能力分类",
 						Items: []kit.Choice{
-							{Label: fmt.Sprintf("工具 %d", len(info.Tools))},
-							{Label: fmt.Sprintf("插件 %d", len(info.Plugins))},
+							{Label: fmt.Sprintf("工具 %d", len(info.Tools)), Override: equalSegmentOverride},
+							{Label: fmt.Sprintf("插件 %d", len(info.Plugins)), Override: equalSegmentOverride},
 						},
 						Style: []s.Attr{s.Width(s.Fill)},
 					})
@@ -35,10 +55,17 @@ func (a *app) capsScreen() {
 							kit.EmptyState("没有工具", kit.NoticeOptions{Description: "服务端没有上报工具明细。"})
 							return
 						}
-						ui.Column().Style(s.Gap(0), s.Width(s.Fill)).Children(func() {
-							for _, t := range info.Tools {
-								a.capToolCard(t)
-							}
+						if len(info.Tools) >= capsSearchThreshold {
+							kit.SearchInput(a.capToolSearch, kit.InputOptions{
+								Label: "搜索工具", Placeholder: "搜索工具名称、说明或来源", ClearLabel: "清空工具搜索",
+								Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44)},
+							})
+						}
+						ui.Show(func() bool { return len(toolList.Get()) == 0 }, func() {
+							kit.EmptyState("没有匹配的工具", kit.NoticeOptions{Description: "换个关键词，或清空搜索。"})
+						})
+						ui.For(toolList, func(t capTool) string { return t.Name }, func(t capTool) {
+							a.capToolCard(t)
 						})
 					})
 					ui.Show(func() bool { return a.capsTab.Get() == 1 }, func() {
@@ -46,13 +73,20 @@ func (a *app) capsScreen() {
 							kit.EmptyState("没有插件", kit.NoticeOptions{Description: "服务端没有上报插件明细。"})
 							return
 						}
-						ui.Column().Style(s.Gap(0), s.Width(s.Fill)).Children(func() {
-							for _, p := range info.Plugins {
-								a.capPluginCard(p)
-							}
+						if len(info.Plugins) >= capsSearchThreshold {
+							kit.SearchInput(a.capPluginSearch, kit.InputOptions{
+								Label: "搜索插件", Placeholder: "搜索插件名称、说明或能力", ClearLabel: "清空插件搜索",
+								Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44)},
+							})
+						}
+						ui.Show(func() bool { return len(pluginList.Get()) == 0 }, func() {
+							kit.EmptyState("没有匹配的插件", kit.NoticeOptions{Description: "换个关键词，或清空搜索。"})
+						})
+						ui.For(pluginList, func(p capPlugin) string { return p.ID }, func(p capPlugin) {
+							a.capPluginCard(p)
 						})
 						ui.Text("这里只读展示 Agent 已装配的能力；启用/停用请到桌面端插件管理。").
-							Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.5))
+							Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.5))
 					})
 				})
 				ui.Show(func() bool { return a.caps.Get() == nil }, func() {
@@ -63,25 +97,57 @@ func (a *app) capsScreen() {
 	})
 }
 
+func filterCapTools(list []capTool, query string) []capTool {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return list
+	}
+	out := make([]capTool, 0, len(list))
+	for _, t := range list {
+		hay := strings.ToLower(strings.Join(append([]string{t.Name, t.Summary, t.Source}, t.Tags...), " "))
+		if strings.Contains(hay, q) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func filterCapPlugins(list []capPlugin, query string) []capPlugin {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return list
+	}
+	out := make([]capPlugin, 0, len(list))
+	for _, p := range list {
+		parts := []string{p.Name, p.ID, p.Description, pluginKindLabel(p.Kind)}
+		parts = append(parts, p.Tools...)
+		parts = append(parts, p.Caps...)
+		if strings.Contains(strings.ToLower(strings.Join(parts, " ")), q) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func capTag(label string) ui.Element {
-	return ui.Text(label).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+	return ui.Text(label).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 }
 
 func (a *app) capToolCard(t capTool) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 4), s.Gap(10), s.Align(s.Start),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-		ui.Icon(toolIcon(t.Name)()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ui.Text(t.Name).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true))
+	ui.Row().Style(s.Width(s.Fill), s.Padding(14, 8), s.Gap(11), s.Align(s.Start),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(borderSubtleInk)).Children(func() {
+		ui.Icon(toolIcon(t.Name)()).Style(s.Size(19), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				ui.Text(t.Name).Style(s.FontSize(14), s.FontWeight(s.Bold), s.SingleLine(true))
 				if t.ReadOnly {
-					ui.Text("只读").Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
+					ui.Text("只读").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
 				} else {
-					ui.Text("需授权").Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Warning))
+					ui.Text("需授权").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Warning))
 				}
 			})
 			if t.Summary != "" {
-				ui.Text(t.Summary).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45), s.MaxLines(3))
+				ui.Text(t.Summary).Style(s.FontSize(12.5), s.TextColor(s.Palette.Text), s.LineHeight(1.5), s.MaxLines(3))
 			}
 			ui.Row().Style(s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				if t.Source != "" {
@@ -99,29 +165,26 @@ func (a *app) capToolCard(t capTool) {
 }
 
 func (a *app) capPluginCard(p capPlugin) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 4), s.Gap(10), s.Align(s.Start),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-		ui.Icon(lucide.Puzzle()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ui.Text(p.Name).Style(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true))
+	ui.Row().Style(s.Width(s.Fill), s.Padding(14, 8), s.Gap(11), s.Align(s.Start),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(borderSubtleInk)).Children(func() {
+		ui.Icon(lucide.Puzzle()).Style(s.Size(19), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				ui.Text(p.Name).Style(s.FontSize(14), s.FontWeight(s.Bold), s.SingleLine(true))
 				if trust := trustLabel(p.Trust); trust != "" {
-					ui.Text(trust).Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
+					ui.Text(trust).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Success))
 				}
 				ui.Spacer()
 				if p.Version != "" {
-					ui.Text("v"+p.Version).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+					ui.Text("v"+p.Version).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				}
 			})
 			if p.Description != "" {
-				ui.Text(p.Description).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45), s.MaxLines(4))
+				ui.Text(p.Description).Style(s.FontSize(12.5), s.TextColor(s.Palette.Text), s.LineHeight(1.5), s.MaxLines(4))
 			}
 			ui.Row().Style(s.Gap(10), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				if p.Kind != "" {
-					capTag(pluginKindLabel(p.Kind))
-				}
-				if n := len(p.Tools); n > 0 {
-					capTag(fmt.Sprintf("%d 个工具", n))
+				if meta := pluginMetaText(p); meta != "" {
+					capTag(meta)
 				}
 				for _, c := range p.Caps {
 					capTag(c)
@@ -129,6 +192,18 @@ func (a *app) capPluginCard(p capPlugin) {
 			})
 		})
 	})
+}
+
+// pluginMetaText 把「类型」与「工具数」合并成一句，不再拆成两个相邻灰标签。
+func pluginMetaText(p capPlugin) string {
+	var parts []string
+	if p.Kind != "" {
+		parts = append(parts, pluginKindLabel(p.Kind))
+	}
+	if n := len(p.Tools); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个工具", n))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // pluginKindLabel 把服务端上报的插件类型翻成中文；未知类型原样展示。

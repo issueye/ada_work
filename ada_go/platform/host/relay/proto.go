@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -111,21 +112,34 @@ func (e *Endpoint) Close() error                { return e.conn.Close() }
 // SetDeadline 设置读写超时；测试用来模拟对端失联。
 func (e *Endpoint) SetDeadline(t time.Time) error { return e.conn.SetDeadline(t) }
 
-// NormalizeAddr 把中继地址归一成 host:port：支持 "host"、"host:port"、"tcp://host:port"。
+// NormalizeAddr 把中继地址归一成 [tcp://|tls://]host:port：省略端口补 DefaultPort，
+// 裸 tcp:// 会去掉，tls:// 保留在结果里供拨号端启用 TLS。
 func NormalizeAddr(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
-	raw = strings.TrimPrefix(raw, "tcp://")
+	scheme := ""
+	if strings.HasPrefix(raw, "tls://") {
+		scheme = "tls://"
+		raw = strings.TrimPrefix(raw, "tls://")
+	} else {
+		raw = strings.TrimPrefix(raw, "tcp://")
+	}
 	if raw == "" {
 		return "", errors.New("中继地址不能为空")
 	}
+	normalized := func(addr string) (string, error) {
+		if scheme == "tls://" {
+			return scheme + addr, nil
+		}
+		return addr, nil
+	}
 	if _, _, err := net.SplitHostPort(raw); err == nil {
-		return raw, nil
+		return normalized(raw)
 	}
 	if !strings.Contains(raw, ":") {
-		return net.JoinHostPort(raw, DefaultPort), nil
+		return normalized(net.JoinHostPort(raw, DefaultPort))
 	}
 	if ip := net.ParseIP(strings.Trim(raw, "[]")); ip != nil {
-		return net.JoinHostPort(strings.Trim(raw, "[]"), DefaultPort), nil
+		return normalized(net.JoinHostPort(strings.Trim(raw, "[]"), DefaultPort))
 	}
 	return "", fmt.Errorf("中继地址格式应为 host:port（收到 %q）", raw)
 }
@@ -157,6 +171,11 @@ func DialClient(ctx context.Context, addr, room, token string) (*Endpoint, error
 }
 
 func dialRole(ctx context.Context, addr, role, room, token string) (*Endpoint, error) {
+	return dialRoleTLS(ctx, addr, role, room, token, nil)
+}
+
+// dialRoleTLS 的 tlsConfig 仅用于测试注入受信任的根证书；线上始终走系统根证书。
+func dialRoleTLS(ctx context.Context, addr, role, room, token string, tlsConfig *tls.Config) (*Endpoint, error) {
 	room = strings.TrimSpace(room)
 	if !ValidRoom(room) {
 		return nil, &Error{Code: CodeBadRequest, Message: "房间号需为 1–64 个字符，且不能包含换行"}
@@ -165,8 +184,10 @@ func dialRole(ctx context.Context, addr, role, room, token string) (*Endpoint, e
 	if err != nil {
 		return nil, err
 	}
+	secure := strings.HasPrefix(target, "tls://")
+	hostPort := strings.TrimPrefix(target, "tls://")
 	d := net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
-	nc, err := d.DialContext(ctx, "tcp", target)
+	nc, err := d.DialContext(ctx, "tcp", hostPort)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +196,27 @@ func dialRole(ctx context.Context, addr, role, room, token string) (*Endpoint, e
 		_ = tc.SetKeepAlivePeriod(30 * time.Second)
 	}
 	_ = nc.SetDeadline(time.Now().Add(handshakeTimeout))
+	if secure {
+		host, _, splitErr := net.SplitHostPort(hostPort)
+		if splitErr != nil {
+			_ = nc.Close()
+			return nil, splitErr
+		}
+		cfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+		if tlsConfig != nil {
+			cfg = tlsConfig.Clone()
+			cfg.ServerName = host
+			if cfg.MinVersion == 0 {
+				cfg.MinVersion = tls.VersionTLS12
+			}
+		}
+		tc := tls.Client(nc, cfg)
+		if err := tc.HandshakeContext(ctx); err != nil {
+			_ = nc.Close()
+			return nil, fmt.Errorf("中继 TLS 握手失败: %w", err)
+		}
+		nc = tc
+	}
 	line, err := encodeHello(role, room, token)
 	if err != nil {
 		_ = nc.Close()

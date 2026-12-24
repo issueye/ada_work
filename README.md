@@ -6,7 +6,7 @@
 
 | 目录 | 模块 | 说明 |
 | --- | --- | --- |
-| [ada_go](ada_go) | `github.com/issueye/ada_go_v2` | 插件内核与 agent 平台 |
+| [ada_go](ada_go) | `github.com/issueye/ada_go_v2` | 插件内核与 agent 平台；桌面发行包附带可独立部署的中继程序 `ada-relay`（配置、TLS、健康检查），见 [中继服务说明](ada_go/docs/relay-server.md) |
 | [ada_jsrt](ada_jsrt) | `github.com/issueye/ada_jsrt` | 执行层：esbuild 把 TS 降级为 JS，moejs 在进程内运行；被 `ada_go` 以 `replace ../ada_jsrt` 引用 |
 | [ada_plugin](ada_plugin) | `github.com/issueye/ada_plugin` | UI 插件契约：`ui` 段、`ui.manifest.json` 摘要、签名信封；被 `ada_go`/`ada_t`/`ada_chat` 共用 |
 | [ada_t](ada_t) | `github.com/issueye/ada_t` | 运行时模板/脚本编译与原生控件 UI |
