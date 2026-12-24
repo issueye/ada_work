@@ -1,0 +1,19 @@
+{
+  "mobile": {
+    "id": "ada_voice",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "AdaVoicePlugin",
+      "permissions": ["RECORD_AUDIO"]
+    },
+    "ios": {
+      "sources": ["ios/*.swift"],
+      "class": "AdaVoicePlugin",
+      "frameworks": ["Speech", "AVFoundation"],
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "A哒需要使用麦克风，把你说的话转成文字草稿。",
+        "NSSpeechRecognitionUsageDescription": "A哒需要使用语音识别，把你说的话转成文字草稿；识别结果只进入输入草稿，不会自动发送。"
+      }
+    }
+  }
+}

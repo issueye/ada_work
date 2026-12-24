@@ -77,6 +77,21 @@
   iOS 不允许普通应用永久保持任意 TCP 连接；系统省电、强制停止应用或关机后不会继续连接，下次打开时用
   已保存配置自动重连。Android 的持久连接是用户主动配置的功能，不绕过系统电池优化/强行停止。
 
+### 语音输入（原生 STT，只进草稿）
+
+- 新增原生插件 `internal/voice`（`ada_voice`）：Android 用系统 `SpeechRecognizer`（中文 `zh-CN`、
+  partial 结果、停顿约 2.5 秒自动收尾，`RECORD_AUDIO` 运行时权限），iOS 用 `SFSpeechRecognizer`
+  （中文、partial、静音约 2.5 秒自动 finish，设备支持时开启端侧识别
+  `requiresOnDeviceRecognition`）。Go 侧 `voice.Controller` 串行管理一次听写，事件只订一次按会话
+  分发，错误带 Code（`PermissionDenied` / `NoService` / …）供 UI 映射文案。
+- composer 发送钮左侧 44×44 麦克风钮（听写中危险色底 + MicOff），仅 Android/iOS 原生识别可用时
+  展示，桌面预览隐藏。识别文本以听写开始时的草稿为基线追加，partial 实时替换、final 落盘草稿，
+  **只进草稿、绝不自动发送**，用户检查后自己点发送；发送/离开会话/退后台先取消听写，迟到结果
+  作废不复活草稿。听写中输入胶囊上方提示「正在聆听，点麦克风结束；识别结果只进草稿，不会自动
+  发送」；Android 不强制离线识别（中文离线包常缺），提示追加「识别可能由手机厂商服务处理」。
+- 权限被拒 toast 指引去系统设置开启麦克风与语音识别权限；设备无识别服务明确提示。真机待验：
+  各厂商识别服务可用性与 partial 行为、权限弹窗、iOS 端侧识别覆盖。
+
 ### 品牌配色与头部（以 LOGO 为准）
 
 - 品牌色直接取自 `resources/icon.png`：图标背景暖米白 `#F7F2E8`、熊猫墨色 `#1C1816`（按钮用同色相
@@ -211,6 +226,7 @@
     **发送 / 停止按钮嵌在输入框内右侧**并贴右下角（44×44 触控）：发送为墨色圆钮 + 向上箭头图标，生成中切换为实色警示红圆钮 +
     实心方块停止图标（含 Hover 覆写，鼠标点完发送停留在原位置也不会变浅底），可访问名称仍是「发送」「停止」。不显示快捷指令胶囊。
     软键盘回车默认换行（`ReturnDefault`），桌面/外接键盘 `Ctrl/Cmd+Enter` 发送；发送前统一换行并去掉末尾空行、保留代码缩进。
+    发送钮左侧有 44×44 语音输入麦克风钮（仅 Android/iOS 原生识别可用时展示，见「语音输入」），识别只进草稿不自动发送；
     未连接时发送进入离线队列（见 P1 交互反馈），占位与提示条明示「连上后自动发送」，未连接横幅「去首页连接电脑」跳转后草稿不丢；
     生成中写下一稿有保留提示，超过 400 字显示字数统计；生成中点「停止」调 `session.cancel`，业务发送失败消息提供「重试」。
   - **历史回放**：`session.load(history=true)` 复用实时解析器，还原用户/助手消息、工具调用与结果、
@@ -357,7 +373,8 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 
 | 文件 | 作用 |
 | --- | --- |
-| `main.go` | MyGo 应用入口：注入完成通知与后台常驻、前台恢复刷新、读取配置并建 390×844 窗口、首帧后自动连接 |
+| `main.go` | MyGo 应用入口：注入完成通知、后台常驻与语音输入、前台恢复刷新、读取配置并建 390×844 窗口、首帧后自动连接 |
+| `dictation.go` | 语音输入 App 集成：听写基线草稿追加、只进草稿不自动发送、发送/离开/退后台取消、错误文案映射 |
 | `app.go` | 状态与业务：三 Tab 导航、局域网/中继连接目标、中继无限自动重连、后台常驻申请/释放、会话、搜索、能力快照、配置持久化 |
 | `notify.go` | 会话完成本地通知：最终报告摘要、逐轮幂等、点击通知回到对应会话 |
 | `p1.go` | UI 评审 P1：外观三态、toast、系统返回键处理、未读点、离线发送队列、长列表分页参数 |
@@ -366,6 +383,7 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 | `p2_test.go` | P2 回归：预览缩放/保存与不支持明示、气泡百分比与字号下限守卫、清空叉/页脚 44、搜索匹配机器人名、历史刷新失败 toast、房间打码与键盘 traits、首次引导/提示落盘、横屏/键盘视口 |
 | `brand.go` | 从 LOGO 提取的品牌 Token/Theme、响应式品牌主题根与系统栏图标明暗同步 |
 | `internal/resident/` | 原生后台常驻插件：Android `AdaResidentService`（`FOREGROUND_SERVICE_SPECIAL_USE`）Kotlin 实现与 Go Controller；其它平台走官方 `Power.KeepRunning` |
+| `internal/voice/` | 原生语音输入插件 `ada_voice`：Android `SpeechRecognizer` Kotlin、iOS `SFSpeechRecognizer` Swift（支持时端侧识别）与 Go Controller（会话分发、错误 Code） |
 | `directory.go` | 客户端与项目组目录：配置结构/归一化、项目组分组行、切换客户端、添加/编辑/删除客户端 |
 | `view_drawer.go` | 客户端与项目组左侧抽屉、客户端行与抽屉内「客户端设置」表单（原地切换） |
 | `chat.go` | 富消息模型与事件映射：思考/工具/图片/计划/用量/注记、历史回放、发送/重试/复制 |
@@ -388,6 +406,7 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 | `ui_review_test.go` | 多轮 UI 评审回归：44 触控、Tab/会话选中态、等宽分段、整行主题开关、跨会话待确认隔离、窄屏 320 布局 |
 | `features_test.go` | 完成通知只发一次与中止不提示、中继连续失败超过 3 次后恢复及手动断开释放常驻、品牌色/安全区/抽屉宽度采样断言 |
 | `internal/resident/resident_test.go` | Controller 的申请幂等、Android 刷新/停止竞态、桌面 KeepRunning 释放 |
+| `dictation_test.go` / `internal/voice/voice_test.go` | 草稿拼接、假听写 partial/final/error 全流程（未发送、状态复位、发送/离开取消）、麦克风钮显隐与 44 触控；Controller 可用性/事件分发/重复 start/stop-cancel 语义 |
 | `mygo.json` | 应用名、包名 `com.issueye.ada.mobile`、版本 0.4.2、图标与启动画面 |
 | `resources/` | 应用图标（复用仓库 `assets/logo` 的熊猫标记） |
 | `docs/` | UI 设计稿与界面截图 |
@@ -399,7 +418,9 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 
 ## 当前边界
 
-- 仅支持文字输入；手机相册选图/拍照发送、语音输入尚未接入（图片输入协议 `PromptRequest.images` 已就绪，FR-15）。
+- 文字 + 语音输入（原生 STT，识别只进草稿不自动发送，见「语音输入」）；手机相册选图/拍照发送
+  尚未接入（图片输入协议 `PromptRequest.images` 已就绪，FR-15）。Android 识别可能由手机厂商
+  服务处理（不强制离线），无识别服务的设备会明确提示；厂商服务与 iOS 端侧识别待真机验证。
 - 会话无重命名/删除/置顶（服务端控制协议无对应方法，需要服务端新增，FR-16；长按菜单只做
   已有能力）；当前是本地完成提示，
   无服务端离线推送/远程通知投递或「需要处理」收件箱（FR-17）。手机被强制停止、系统拒绝后台服务或

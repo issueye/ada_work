@@ -246,7 +246,11 @@ func floatingBottomInset(plans []*chatMessage, u *usageView, usageOpen bool) flo
 func (a *app) chatHeader(st *chatState) {
 	ui.Row().Style(s.Padding(6, 10, 6, 8), s.Gap(4), s.Align(s.Center), s.Width(s.Fill), s.Shrink(0),
 		s.Background(brandHeaderBg), s.BorderWidth(0, 0, 1, 0), s.BorderColor(brandHeaderBorder)).Children(func() {
-		headerIconButton("返回", lucide.ArrowLeft, func() { a.screen.Set(int(screenHome)) })
+		headerIconButton("返回", lucide.ArrowLeft, func() {
+			// 离开会话先停听写，不在后台占麦克风。
+			a.stopDictation()
+			a.screen.Set(int(screenHome))
+		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(func() string {
 				if t := strings.TrimSpace(st.title.Get()); t != "" {
@@ -1055,6 +1059,14 @@ func (a *app) composer(st *chatState) {
 				ui.Text("本轮生成中，草稿已保留，结束后可发送").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 			})
 		})
+		// 听写提示：明示识别只进草稿不自动发送；Android 追加厂商服务口径。
+		ui.Show(func() bool { return a.dictating.Get() }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 4)).Children(func() {
+				ui.Box().Style(s.Size(8, 8), s.Radius(4), s.Background(s.Palette.Danger), s.Shrink(0))
+				ui.Text(dictationHint()).Style(s.FontSize(11.5), s.FontWeight(s.Semibold),
+					s.TextColor(s.Palette.Danger), s.Grow(1), s.MinWidth(0))
+			})
+		})
 
 		ui.Row().Style(s.Gap(6), s.Align(s.End), s.Width(s.Fill), s.Shrink(0),
 			s.Padding(4, 4, 4, 6), s.Radius(22), s.BorderWidth(1)).Style(s.Dynamic(func() s.Attr {
@@ -1091,6 +1103,32 @@ func (a *app) composer(st *chatState) {
 			ta.OnSubmit(a.send)
 			// 草稿边输入边防抖落盘：杀进程/切客户端/重启后都能恢复。
 			ta.OnChange(func() { a.persistDraft(st) })
+
+			// 语音输入钮在发送钮左侧：仅原生识别可用时展示（桌面预览隐藏）。
+			// 听写中换危险色底 + MicOff，与上方聆听提示同色。
+			ui.Show(func() bool { return a.dictationAvailable() }, func() {
+				ui.Show(func() bool { return a.dictating.Get() }, func() {
+					ui.Box().Style(s.Size(44, 44), s.Radius(22), s.Shrink(0),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.Background(s.Palette.Danger), s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(s.Palette.Danger)),
+						s.Pressed(s.Opacity(.85))).
+						Role(ui.RoleButton).Label("停止语音输入").
+						OnClick(func() { a.toggleDictation(st) }).Children(func() {
+						ui.Icon(lucide.MicOff()).Style(s.Size(20), s.TextColor(s.Palette.Background))
+					})
+				}, func() {
+					ui.Box().Style(s.Size(44, 44), s.Radius(22), s.Shrink(0),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.Background(s.Transparent), s.Cursor(s.CursorPointer),
+						s.Hover(s.Background(s.Palette.SurfaceHover)),
+						s.Pressed(s.Background(s.Palette.SurfacePressed))).
+						Role(ui.RoleButton).Label("开始语音输入").
+						OnClick(func() { a.toggleDictation(st) }).Children(func() {
+						ui.Icon(lucide.Mic()).Style(s.Size(20), s.TextColor(s.Palette.Accent))
+					})
+				})
+			})
 
 			ui.Show(func() bool { return st.streaming.Get() }, func() {
 				stopStyle := []s.Attr{

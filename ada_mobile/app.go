@@ -199,6 +199,15 @@ type app struct {
 
 	notifier messageNotifier
 	resident backgroundResident
+	// dictation 是语音输入服务（main 注入 voice.New()，测试注入假实现）；
+	// nil 或平台不可用时 composer 不展示麦克风入口。dictating 是听写中
+	// 信号，dictationBase/Chat/Gen 记录本次听写的基线草稿与归属会话，
+	// Gen 作废发送/离开后迟到的识别结果。只在 UI 线程访问。
+	dictation     dictationService
+	dictating     *ui.Signal[bool]
+	dictationBase string
+	dictationChat *chatState
+	dictationGen  int
 	// residentOn 表示当前连接策略需要后台常驻（中继重试期间保持，手动断开释放）。
 	residentOn *ui.Signal[bool]
 
@@ -295,6 +304,7 @@ func newApp() *app {
 		capPluginLimit: ui.NewSignal(capsPageSize),
 		lastToast:      ui.NewSignal(""),
 		residentOn:     ui.NewSignal(false),
+		dictating:      ui.NewSignal(false),
 		drawerOpen:     ui.NewSignal(false),
 		bots:           ui.NewSignalFunc[[]botProfile]([]botProfile{defaultBotProfile()}, nil),
 		activeBot:      ui.NewSignal(defaultBotID),
@@ -395,6 +405,8 @@ func (a *app) onForeground() {
 // onBackground 在应用退到后台时调用；此后到达的待审批/提问改走系统通知提醒。
 func (a *app) onBackground() {
 	a.appActive.Set(false)
+	// 退后台立即停听写，不在后台占麦克风；已识别的 partial 留在草稿里。
+	a.stopDictation()
 	// 退后台前把草稿落盘，进程被系统回收也不丢。
 	a.flushDrafts()
 }
@@ -1260,6 +1272,10 @@ func (a *app) botTitleFor(id string, info control.SessionInfo) string {
 }
 
 func (a *app) openChat(st *chatState) {
+	// 离开正在听写的会话先停听写，迟到结果不串到新会话草稿。
+	if a.dictationChat != st {
+		a.stopDictation()
+	}
 	a.activeSession.Set(st.sessionID)
 	a.currentChat.Set(st)
 	a.screen.Set(int(screenChat))

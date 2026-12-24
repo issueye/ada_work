@@ -70,11 +70,10 @@ func (a *app) toast(msg string) {
 		return
 	}
 	a.lastToast.Set(msg)
-	t := ui.Toast{ID: msg, Title: msg, Timeout: 2500 * time.Millisecond}
+	// 只用 view 时记下的窗口上下文：ui.Current() 在窗口外会 panic，
+	// 无窗口（测试直调/首帧前）时只记录 lastToast 不显示。
 	if a.uiCtx != nil {
-		a.uiCtx.AddToast(t)
-	} else if c := ui.Current(); c != nil {
-		c.AddToast(t)
+		a.uiCtx.AddToast(ui.Toast{ID: msg, Title: msg, Timeout: 2500 * time.Millisecond})
 	}
 }
 
@@ -108,6 +107,8 @@ func (a *app) handleBack() bool {
 	case a.confirmAction.Peek().kind != confirmNone:
 		a.cancelPendingAction()
 	case a.screen.Peek() != int(screenHome):
+		// 离开聊天页回首页先停听写，不在后台占麦克风。
+		a.stopDictation()
 		a.screen.Set(int(screenHome))
 	default:
 		return false

@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 新增：移动端语音输入（原生 STT，只进草稿不自动发送）
+
+- **原生插件 `ada_voice`**（`ada_mobile/internal/voice`）：Android `SpeechRecognizer` 中文听写（partial、停顿约 2.5 秒自动收尾、`RECORD_AUDIO` 运行时权限、无服务回 `NoService`；不强制离线，识别可能由手机厂商服务处理，UI 明示）；iOS `SFSpeechRecognizer` 中文听写（partial、静音约 2.5 秒自动 finish、设备支持时端侧识别、麦克风与语音识别双权限）。Go `voice.Controller` 串行一次听写、事件只订一次按会话分发、重复 start 回 `Busy`、stop 等 final / cancel 丢弃迟到结果，错误带 Code 供 UI 映射。
+- **composer 集成**：发送钮左侧 44×44 麦克风钮（听写中危险色底 + MicOff），仅 Android/iOS 原生识别可用时展示、桌面预览隐藏；识别以听写开始时的草稿为基线追加，partial 实时替换、final 落盘，**只进草稿绝不自动发送**；发送/离开会话/退后台先取消听写，迟到 final 不复活草稿。听写中提示行明示不自动发送（Android 追加厂商服务口径）；权限被拒指引去系统设置、无服务明确提示、其它错误 toast 原生说明。
+- **验证**：`dictation_test.go`（拼接、假听写 partial/final/error 全流程未发送与状态复位、发送/离开取消、麦克风钮 44 触控与桌面隐藏）与 `internal/voice/voice_test.go`（可用性、事件分发、重复 start、stop/cancel 语义）通过，`go vet ./...`、`go test ./...` 全绿。真机未验：各厂商识别服务可用性与 partial 行为、权限弹窗、iOS 端侧识别覆盖。
+
 ### 改进：移动端表格窄屏不截断、回到底部纯图标、报告排版与格式规则
 
 - **表格自渲染**：`ada_mobile` 正文三处入口统一走 `markdownBody`，markdown 表格拦截自渲染——≤4 列按内容比例分配列宽、单元格换行、表头底色加粗、行分隔线；>4 列改卡片堆叠。320 窄屏结果列不再溢出切断；流式中未闭合表格回退普通文本、成形后逐行长出。非表格段仍走 `MarkdownStream`。

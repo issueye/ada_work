@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_mobile/internal/resident"
+	"ada_mobile/internal/voice"
 )
 
 func main() {
@@ -18,6 +19,8 @@ func main() {
 	a.notifier = newMyGoMessageNotifier(func(sessionID string) {
 		a.postRun(func() { a.openSession(sessionID) })
 	})
+	// 语音输入：Android/iOS 原生识别，桌面预览 Available 为 false 自动隐藏入口。
+	a.dictation = voice.New()
 	a.resident = resident.New(
 		"A哒正在后台保持连接",
 		"保持与桌面的连接，接收完成提示并自动重连；点击返回应用",

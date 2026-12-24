@@ -1060,6 +1060,9 @@ func (a *app) send() {
 	if st == nil || st.streaming.Peek() {
 		return
 	}
+	// 发送前先停听写：已识别的 partial 随草稿一起发，迟到 final 作废，
+	// 不在发送后把草稿复活。
+	a.stopDictation()
 	text, ok := draftForSend(st.draft.Peek())
 	if !ok {
 		return
