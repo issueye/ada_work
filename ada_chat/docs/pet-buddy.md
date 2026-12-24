@@ -79,8 +79,8 @@ cd ../ada_t; go test ./backend/mygoui -run TestIconByName -count=1
 
 ## 2026-12-22 UI 评审落地
 
-评审报告见仓库根 `docs/archive/ui-review-2026-12-22-operations-pet.md`（computer_use、PTY、宠物三块
-的实测与评分）。宠物部分的整改：
+2026-12-22 评审（computer_use、PTY、宠物三块的实测与评分，报告已删除，历史见 git）后，
+宠物部分的整改：
 
 - **对比度**：主窗口选中机器人的 `accentText` on `accentBg`（浅色 1.16:1）改为 `fg` on `accentBg`；
   选中项加 `accent` 边框（与 `accentBg` 底 4.41:1、边框对 `bg` 4.94:1），不再靠淡底独撑状态。

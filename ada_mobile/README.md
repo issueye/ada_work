@@ -9,7 +9,7 @@
 
 - 需求报告：[`docs/feature-research.md`](docs/feature-research.md)（现状诊断、竞品调研、FR-01 ~ FR-14 验收口径）
 - UI 设计稿：[`docs/ui-design.html`](docs/ui-design.html)（浏览器直接打开：设计 tokens、页面流、7 个界面高保真稿）
-- UI 评审：[`docs/ui-review-2026-12-24.md`](docs/ui-review-2026-12-24.md)（当前品牌米白/墨色基线的最新评审：跨会话权限隔离、聊天直达切换重建、删除二次确认、分段等宽与触控/读屏语义整改）；历史评审见 [`2026-12-23 逐轮记录`](docs/archive/ui-review-2026-12-23.md) 与 [`整体评审`](docs/archive/ui-review-2026-12-23-overall.md)
+- UI 评审：[`docs/ui-review-2026-12-24.md`](docs/ui-review-2026-12-24.md)（当前品牌米白/墨色基线的最新评审：跨会话权限隔离、聊天直达切换重建、删除二次确认、分段等宽与触控/读屏语义整改）
 
 | 对话首页 | 收起机器人会话 | 对话结束（过程收起，仅最终报告） | 展开过程（思考 / 工具 / 计划） |
 | --- | --- | --- | --- |
