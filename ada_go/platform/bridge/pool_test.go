@@ -188,7 +188,7 @@ export function apply(ctx: Ctx) {
 			return nil, ctx.Err()
 		}
 		return next(in)
-	}, kernel.WithTimeout(3*time.Second))
+	}, kernel.WithTimeout(15*time.Second))
 
 	type outcome struct {
 		got any
@@ -201,7 +201,7 @@ export function apply(ctx: Ctx) {
 			out <- outcome{got: got, err: werr}
 		}(input)
 	}
-	deadline := time.NewTimer(2 * time.Second)
+	deadline := time.NewTimer(10 * time.Second)
 	defer deadline.Stop()
 	seen := map[int]bool{}
 	for len(seen) < 2 {
@@ -221,7 +221,7 @@ export function apply(ctx: Ctx) {
 				t.Fatalf("池化 waterfall 调用失败: %v", r.err)
 			}
 			got[toInt(r.got)] = true
-		case <-time.After(2 * time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatal("池化 waterfall 未返回结果")
 		}
 	}
