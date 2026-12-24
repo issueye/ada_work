@@ -1,0 +1,21 @@
+{
+  "hostNamespaces": [
+    "fs"
+  ],
+  "caps": [
+    {
+      "namespace": "fs",
+      "forms": [
+        "fs.read",
+        "fs.write"
+      ],
+      "host": [
+        "fs"
+      ],
+      "minTrust": "third-party",
+      "formTrust": {
+        "fs.write": "verified"
+      }
+    }
+  ]
+}

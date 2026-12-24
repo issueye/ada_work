@@ -1,0 +1,16 @@
+{
+  "caps": [
+    {
+      "namespace": "ui",
+      "forms": [
+        "ui",
+        "ui.*"
+      ],
+      "free": {
+        "ui.*": "optional-one"
+      },
+      "host": [],
+      "minTrust": "verified"
+    }
+  ]
+}

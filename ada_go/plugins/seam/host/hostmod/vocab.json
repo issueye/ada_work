@@ -1,0 +1,37 @@
+{
+  "hostNamespaces": [
+    "host"
+  ],
+  "caps": [
+    {
+      "namespace": "rpc",
+      "forms": [
+        "rpc.call",
+        "rpc.call.*",
+        "rpc.listen.pipe",
+        "rpc.listen.tcp",
+        "rpc.listen.tls",
+        "rpc.listen.unix"
+      ],
+      "free": {
+        "rpc.call.*": "many"
+      },
+      "host": [
+        "host",
+        "net"
+      ],
+      "formHosts": {
+        "rpc.call": [
+          "host"
+        ],
+        "rpc.listen": [
+          "net"
+        ]
+      },
+      "minTrust": "verified",
+      "formTrust": {
+        "rpc.call": "third-party"
+      }
+    }
+  ]
+}

@@ -1,12 +1,16 @@
 package caps_test
 
-// 词表对齐门禁:caps 与 host 两套词表统一登记在 platform/caps,
+// 词表对齐门禁:caps 与 host 两套词表由贡献者 vocab.json 声明、生成聚合,
 // 映射目标必须落在词表内,未知词一律非法(不静默)。
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
+	"github.com/issueye/ada_go_v2/platform/caps/vocabgen"
 )
 
 func TestHostVocabulary(t *testing.T) {
@@ -127,5 +131,23 @@ func TestCapFormsAlignedWithParse(t *testing.T) {
 	}
 	if caps.ValidTrust("root") {
 		t.Fatal("未知信任等级应非法")
+	}
+}
+
+// TestVocabGeneratedUpToDate:vocab_gen.go 必须与全仓 vocab.json
+// 声明的聚合生成逐字节一致——贡献者改声明漏跑 go generate 即变红,
+// 中心词表不靠手抄维护。
+func TestVocabGeneratedUpToDate(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	generated, err := vocabgen.Generate(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	committed, err := os.ReadFile("vocab_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(generated, committed) {
+		t.Fatal("vocab_gen.go 与 vocab.json 声明不一致,请跑 go generate ./platform/caps/...")
 	}
 }

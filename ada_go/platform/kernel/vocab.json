@@ -1,0 +1,15 @@
+{
+  "caps": [
+    {
+      "namespace": "config",
+      "forms": [
+        "config.*"
+      ],
+      "free": {
+        "config.*": "one"
+      },
+      "host": [],
+      "minTrust": "verified"
+    }
+  ]
+}

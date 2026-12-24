@@ -35,7 +35,7 @@ rpc.listen.<network>
 
 `caps` 与清单 `host`(TS 宿主命名空间白名单)是同一批宿主资源的两个入口:
 `caps` 约束 seam 调用链,`host` 约束脚本能调到哪些 `ada:*` 模块。
-两套词表统一登记在 `platform/caps`(词表 + 映射),拼错/未知词在清单
+两套词表由贡献者在自己包旁的 `vocab.json` 声明(host 命名空间、caps 形态/映射/信任等级),`scripts/tools/caps-vocab-gen` 聚合生成 `platform/caps/vocab_gen.go`(勿手改;新增命名空间改声明后跑 `go generate ./platform/caps/...`,门禁逐字节比对),拼错/未知词在清单
 校验期一律报错,不静默失效。
 
 | caps | 对应 host | 说明 |
@@ -52,7 +52,7 @@ rpc.listen.<network>
 `sched`/`secrets`/`session`/`shell`/`subagent`/`tools`/`workspace`。
 其中 `ask`/`env`/`llm`/`plan`/`prompt`/`sched`/`session`/`subagent`/
 `tools`/`workspace` 没有 caps 对应,只受 host 白名单与各自 seam 策略约束。
-新增命名空间先在 `platform/caps` 登记,门禁测试核对 bridge 字段归类与
+新增命名空间由贡献者在自己包旁 `vocab.json` 声明并重新生成,门禁测试核对 bridge 字段归类与
 pluginhost 注册表都落在词表内。
 - 通配只放宽**目标**,不放宽命名空间:`rpc.call` 覆盖 `rpc.call.agent.session.list`;
   `secrets.*` 覆盖 `secrets.GITHUB_TOKEN`;持有 `fs.read` 不会获得 `fs.write`。

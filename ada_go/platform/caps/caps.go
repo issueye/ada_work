@@ -69,23 +69,19 @@ func trustRank(t Trust) int {
 	return 0
 }
 
-// Requirement 返回某能力要求的最低信任等级(design §13.2)。
+// Requirement 返回某能力要求的最低信任等级。
+// 词表由贡献者声明(vocab.json 的 minTrust/formTrust),这里只做
+// 通用判定:形态前缀覆盖优先于命名空间默认;未知命名空间按最低档
+// (Parse 会先拒绝,Requirement 不单独做门禁)。
 func Requirement(c Cap) Trust {
-	switch c.Namespace() {
-	case "exec", "process":
-		return TrustOfficial
-	case "fs":
-		if string(c) == "fs.write" {
-			return TrustVerified
-		}
+	d, ok := declFor(c.Namespace())
+	if !ok {
 		return TrustThirdParty
-	case "ui", "config", "secrets", "rpc":
-		if string(c) == "rpc.call" || strings.HasPrefix(string(c), "rpc.call.") {
-			return TrustThirdParty
-		}
-		return TrustVerified
 	}
-	return TrustThirdParty
+	if trust, hit := longestPrefix(d.FormTrust, string(c)); hit {
+		return trust
+	}
+	return d.MinTrust
 }
 
 // AllowedByTrust 判断信任等级是否足以持有该能力。
@@ -94,53 +90,49 @@ func AllowedByTrust(c Cap, trust Trust) bool {
 }
 
 // Parse 校验能力名语法;未知命名空间视为非法。
+// 语法由贡献者声明的形态表驱动:字面形态精确匹配,自由形态
+// (.* 结尾)按声明的段数语义匹配,不再逐命名空间硬编码。
 func Parse(spec string) (Cap, error) {
 	s := strings.TrimSpace(spec)
 	if s == "" {
 		return "", fmt.Errorf("caps: 能力名不能为空")
 	}
-	parts := strings.Split(s, ".")
-	switch parts[0] {
-	case "fs":
-		if len(parts) != 2 || (parts[1] != "read" && parts[1] != "write") {
-			return "", fmt.Errorf("caps: fs 能力必须是 fs.read 或 fs.write,得到 %q", spec)
-		}
-	case "exec":
-		if len(parts) != 1 {
-			return "", fmt.Errorf("caps: exec 能力不能带子项: %q", spec)
-		}
-	case "process":
-		if len(parts) != 1 && !(len(parts) == 2 && parts[1] == "isolated") {
-			return "", fmt.Errorf("caps: process 能力只能是 process 或 process.isolated,得到 %q", spec)
-		}
-	case "secrets", "config":
-		if len(parts) != 2 || parts[1] == "" {
-			return "", fmt.Errorf("caps: %s 能力必须是 %s.<name>,得到 %q", parts[0], parts[0], spec)
-		}
-	case "ui":
-		if len(parts) > 2 {
-			return "", fmt.Errorf("caps: ui 能力层级过深: %q", spec)
-		}
-	case "rpc":
-		if len(parts) < 2 {
-			return "", fmt.Errorf("caps: rpc 能力必须是 rpc.call 或 rpc.listen.<network>,得到 %q", spec)
-		}
-		switch parts[1] {
-		case "call":
-			if len(parts) > 2 && strings.Join(parts[2:], ".") == "" {
-				return "", fmt.Errorf("caps: rpc.call 方法为空: %q", spec)
-			}
-		case "listen":
-			if len(parts) != 3 || (parts[2] != "tcp" && parts[2] != "unix" && parts[2] != "pipe" && parts[2] != "tls") {
-				return "", fmt.Errorf("caps: rpc.listen 必须是 rpc.listen.<tcp|unix|pipe|tls>,得到 %q", spec)
-			}
-		default:
-			return "", fmt.Errorf("caps: rpc 能力只支持 call/listen: %q", spec)
-		}
-	default:
-		return "", fmt.Errorf("caps: 未知能力命名空间 %q", parts[0])
+	ns := s
+	if i := strings.Index(s, "."); i >= 0 {
+		ns = s[:i]
 	}
-	return Cap(s), nil
+	d, ok := declFor(ns)
+	if !ok {
+		return "", fmt.Errorf("caps: 未知能力命名空间 %q", ns)
+	}
+	for _, form := range d.Forms {
+		if !strings.HasSuffix(form, ".*") {
+			if s == form {
+				return Cap(s), nil
+			}
+			continue
+		}
+		prefix := strings.TrimSuffix(form, "*") // 含结尾的点
+		if !strings.HasPrefix(s, prefix) {
+			continue
+		}
+		rest := strings.TrimPrefix(s, prefix)
+		switch d.Free[form] {
+		case "one":
+			if rest != "" && !strings.Contains(rest, ".") {
+				return Cap(s), nil
+			}
+		case "many":
+			if rest != "" {
+				return Cap(s), nil
+			}
+		case "optional-one":
+			if !strings.Contains(rest, ".") {
+				return Cap(s), nil
+			}
+		}
+	}
+	return "", fmt.Errorf("caps: %s 能力形态非法: %q(合法形态: %s)", ns, spec, strings.Join(d.Forms, "/"))
 }
 
 // Grants 是某个插件的能力集合(带通配)。

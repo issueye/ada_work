@@ -1,0 +1,31 @@
+{
+  "hostNamespaces": [
+    "jobs",
+    "shell"
+  ],
+  "caps": [
+    {
+      "namespace": "exec",
+      "forms": [
+        "exec"
+      ],
+      "host": [
+        "shell",
+        "jobs"
+      ],
+      "minTrust": "official"
+    },
+    {
+      "namespace": "process",
+      "forms": [
+        "process",
+        "process.isolated"
+      ],
+      "host": [
+        "shell",
+        "jobs"
+      ],
+      "minTrust": "official"
+    }
+  ]
+}
