@@ -1,18 +1,14 @@
 package kernel
 
-import "github.com/issueye/ada_go_v2/platform/kernel/schema"
+import (
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/schema"
+)
 
-// Inject 声明插件的依赖。
-//
-// 为什么必需与可选要分开：必需依赖缺失时插件必须停在 pending（不能半启动），
-// 可选依赖缺失时仍要工作，但提供者上线后要能触发重载（epoch 会变）。
-type Inject struct {
-	Names      []string
-	Optional   []string
-	MinVersion map[string]int
-}
+// Inject 的定义已迁入 contract 契约包;别名保证现有调用方零改动。
+type Inject = contract.Inject
 
-func (i Inject) has(name string) bool {
+func injectHas(i Inject, name string) bool {
 	for _, n := range i.Names {
 		if n == name {
 			return true
@@ -26,26 +22,16 @@ func (i Inject) has(name string) bool {
 	return false
 }
 
-func (i Inject) minVersion(name string) int {
+func injectMinVersion(i Inject, name string) int {
 	if i.MinVersion == nil {
 		return 0
 	}
 	return i.MinVersion[name]
 }
 
-// Plugin 是内核认得的唯一插件形态。Go 插件与未来的 JS 适配器都实现它。
-type Plugin interface {
-	// Name 是稳定标识，用于诊断与服务归属。
-	Name() string
-	// Inject 声明依赖。
-	Inject() Inject
-	// Provide 声明本插件将提供的服务名（用于装配期预检）。
-	Provide() []string
-	// Config 返回配置 schema；nil 表示不接受配置。
-	Config() *schema.Schema
-	// Apply 装配插件：注册服务、事件、副作用，返回清理函数（可为 nil）。
-	Apply(ctx *Context, cfg Config) (Dispose, error)
-}
+// Plugin 是内核认得的唯一插件形态:contract.Plugin 以具体上下文
+// 类型实例化的过渡形态,第二批切换为 contract.Plugin[contract.Context]。
+type Plugin = contract.Plugin[*Context]
 
 // FuncPlugin 是函数式 Go 插件的构造器，便于内置插件与测试。
 type FuncPlugin struct {

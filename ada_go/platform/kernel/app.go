@@ -165,7 +165,7 @@ func (a *App) resolveDeps(inj Inject, c *Context) (deps []*svcImpl, epoch uint64
 	epoch = 1469598103934665603
 	for _, name := range inj.Names {
 		im := a.services.resolve(name, c.isolateFor(name))
-		if im == nil || im.spec.Version < inj.minVersion(name) {
+		if im == nil || im.spec.Version < injectMinVersion(inj, name) {
 			return nil, 0, name
 		}
 		deps = append(deps, im)
@@ -173,7 +173,7 @@ func (a *App) resolveDeps(inj Inject, c *Context) (deps []*svcImpl, epoch uint64
 	}
 	for _, name := range inj.Optional {
 		im := a.services.resolve(name, c.isolateFor(name))
-		if im == nil || im.spec.Version < inj.minVersion(name) {
+		if im == nil || im.spec.Version < injectMinVersion(inj, name) {
 			continue
 		}
 		deps = append(deps, im)

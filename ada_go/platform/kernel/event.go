@@ -7,52 +7,46 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
-// Handler 是普通监听器:用于 emit / parallel / serial / bail。
-//
-// ctx 是本次派发的取消上下文:父上下文取消或本监听器超时时被取消。
-// 监听器应当把它当作「该收尾了」的信号并尽快返回;内核无法杀死 goroutine,
-// 只能停止等待,所以遵守 ctx 是插件自己的责任。
-type Handler func(ctx context.Context, c *Context, args []any) (any, error)
+// Handler/Next/WaterfallHandler/OnOption 的定义已迁入 contract 契约包;
+// Handler 以具体上下文类型实例化是过渡形态,第二批切换为
+// contract.Handler[contract.Context]。别名保证现有监听器字面量零改动。
+type (
+	Handler          = contract.Handler[*Context]
+	Next             = contract.Next
+	WaterfallHandler = contract.WaterfallHandler[*Context]
+	OnOption         = contract.OnOption
+)
 
-// Next 是 waterfall 链里的「继续」;不调用即短路(用于否决/改写)。
-type Next func(any) (any, error)
+const MaxListenerTimeout = contract.MaxListenerTimeout
 
-// WaterfallHandler 是中间件式监听器:可改写输入,也可不调 Next 直接否决。
-type WaterfallHandler func(ctx context.Context, c *Context, input any, next Next) (any, error)
+var (
+	WithPriority = contract.WithPriority
+	WithTimeout  = contract.WithTimeout
+)
 
-// OnOption 调整监听器行为。
-type OnOption func(*listener)
-
-// MaxListenerTimeout 是单个监听器的执行上限(design §7.3)。
-// 超时只能「停止等待」,不能杀死 goroutine;允许把上限设到几分钟,
-// 等于把内核的响应时间交给插件自行决定,所以这里截断。
-//
-// 默认给 2s(见 app.go):llm/request 这类热路径上的监听器要读盘(技能清单、
-// 记忆召回、工具索引),200ms 在负载高时会误判成超时,进而让整轮请求失败。
-const MaxListenerTimeout = 10 * time.Second
-
-// WithPriority 设置优先级:数值越大越先执行;同级按注册顺序。
-func WithPriority(p int) OnOption { return func(l *listener) { l.priority = p } }
-
-// WithTimeout 设置单个监听器的执行上限。
-func WithTimeout(d time.Duration) OnOption { return func(l *listener) { l.timeout = d } }
-
-// WithOnce 让监听器只触发一次。
-func WithOnce() OnOption { return func(l *listener) { l.once = true } }
+// applyOnOption 把契约选项落到内部监听器上。原 WithOnce 全仓零引用,
+// 冻结前连同 once 机制一并删除,不进契约面。
+func applyOnOption(l *listener, o OnOption) {
+	if o.PrioritySet {
+		l.priority = o.Priority
+	}
+	if o.Timeout > 0 {
+		l.timeout = o.Timeout
+	}
+}
 
 type listener struct {
 	id       uint64
 	name     string
 	priority int
 	timeout  time.Duration
-	once     bool
 	h        Handler
 	w        WaterfallHandler
 	owner    string
-	mu       sync.Mutex
-	fired    bool
 }
 
 // listenerResult 是监听器的返回值。它经带缓冲 channel 回传:
@@ -157,25 +151,7 @@ func (h *eventHub) names() []string {
 	return out
 }
 
-// take 处理 once:返回 true 表示本次可执行,并在执行前从表里摘除。
-func (h *eventHub) take(l *listener) bool {
-	if !l.once {
-		return true
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.fired {
-		return false
-	}
-	l.fired = true
-	h.remove(l.name, l.id)
-	return true
-}
-
 func (h *eventHub) invoke(ctx context.Context, c *Context, l *listener, args []any) (any, error) {
-	if !h.take(l) {
-		return nil, nil
-	}
 	sub, cancel := context.WithTimeout(ctx, l.timeout)
 	defer cancel()
 
@@ -272,9 +248,6 @@ func (h *eventHub) waterfall(ctx context.Context, c *Context, name string, input
 			return in, nil
 		}
 		l := ls[i]
-		if !h.take(l) {
-			return run(i+1, in)
-		}
 		sub, cancel := context.WithTimeout(ctx, l.timeout)
 		defer cancel()
 

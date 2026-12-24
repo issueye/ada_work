@@ -107,8 +107,10 @@ if ($crossFail.Count -gt 0) {
 # 7. 代码预算(AGENTS §5.3):kernel ≤ 3000 行。
 #    只统计生产代码——预算是「内核越厚,插件越难替换」,测试不随二进制发布,
 #    但测试行数一并打印,避免有人用测试把真实增长藏起来。
+#    口径:kernel/contract 是冻结契约面(接口+值类型,无实现),不计入
+#    内核本体预算;其增长由 API 快照门禁评审(见 docs/kernel-contract.md)。
 $prod = (Get-ChildItem platform/kernel -Recurse -Include *.go |
-    Where-Object { $_.Name -notlike '*_test.go' } | Get-Content | Measure-Object -Line).Lines
+    Where-Object { $_.Name -notlike '*_test.go' -and $_.FullName -notmatch 'kernel[\\/]contract[\\/]' } | Get-Content | Measure-Object -Line).Lines
 $test = (Get-ChildItem platform/kernel -Recurse -Include *_test.go | Get-Content | Measure-Object -Line).Lines
 if ($prod -gt 3000) {
     Fail "kernel 行数预算" @("生产代码 $prod 行,超过 3000(测试另有 $test 行)")

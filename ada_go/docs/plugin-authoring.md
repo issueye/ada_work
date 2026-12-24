@@ -8,7 +8,7 @@
 >
 > 领域文档：[plugin-kernel-design.md](plugin-kernel-design.md)（内核与编排）、
 > [seam-api.md](seam-api.md)（seam 契约）、[m3-assembly.md](m3-assembly.md)（preset / 清单）、
-> [caps.md](caps.md)（能力与信任）。
+> [caps.md](caps.md)（能力与信任）、[kernel-contract.md](kernel-contract.md)（内核契约冻结面：Go 插件依赖的接口与 experimental 清单）。
 
 ## 1. 先回答「它该是什么」
 

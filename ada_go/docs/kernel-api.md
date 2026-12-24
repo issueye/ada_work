@@ -2,6 +2,7 @@
 
 > 配套 [plugin-kernel-design.md](plugin-kernel-design.md) §4–§8。本页是 M1 期间**唯一允许实现**的 API 面:只包含内核机制,不含任何 seam、jsrt、assemble。
 > 规则:本页先改,代码后改(AGENTS.md §7)。
+> 契约冻结：接口面与版本规则见 [kernel-contract.md](kernel-contract.md)（contract 包，APIVersion=1）。
 > 破坏性变更记录:[ADR 0003](adr/0003-handler-context-and-timeout-gate.md)(监听器签名与 waterfall 超时闸门)。
 
 ## 0. 已拍板的六个决定

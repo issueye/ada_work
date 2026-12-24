@@ -3,15 +3,12 @@ package kernel
 import (
 	"sync"
 	"sync/atomic"
+
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
-// ServiceSpec 描述一个服务的契约：名字、主版本、形态。
-// 版本用于依赖门控：消费者声明最低版本，提供者版本不够就视为依赖未满足。
-type ServiceSpec struct {
-	Name    string
-	Version int
-	Kind    string // 目前只有 "value"；为后续 stream/router 预留
-}
+// ServiceSpec 的定义已迁入 contract 契约包;别名保证现有调用方零改动。
+type ServiceSpec = contract.ServiceSpec
 
 // label 是隔离槽的身份。同名字符串复用同一指针，
 // 因此「同一标签 = 同一槽」，不需要额外的字符串比较规则。

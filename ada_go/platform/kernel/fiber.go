@@ -5,37 +5,21 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
-// State 是 fiber 的生命周期状态。
-type State int
+// State 与状态常量的定义已迁入 contract 契约包;别名保证现有调用方零改动。
+type State = contract.State
 
 const (
-	Pending   State = iota // 依赖未满足,等待中
-	Loading                // 正在 Apply
-	Active                 // 已装配
-	Failed                 // Apply 失败
-	Unloading              // 正在回收
-	Disposed               // 已终结
+	Pending   = contract.Pending
+	Loading   = contract.Loading
+	Active    = contract.Active
+	Failed    = contract.Failed
+	Unloading = contract.Unloading
+	Disposed  = contract.Disposed
 )
-
-func (s State) String() string {
-	switch s {
-	case Pending:
-		return "pending"
-	case Loading:
-		return "loading"
-	case Active:
-		return "active"
-	case Failed:
-		return "failed"
-	case Unloading:
-		return "unloading"
-	case Disposed:
-		return "disposed"
-	}
-	return "unknown"
-}
 
 // Fiber 是一个插件实例:它拥有一个作用域、一份配置快照、一个状态机。
 type Fiber struct {

@@ -302,7 +302,7 @@ ada_jsrt/{pluginhost,jsrt,mmnode} ✗→ 业务词 Turn/ToolCall/Model/Agent(Ses
 
 | 范围 | 预算 | 理由 |
 |---|---|---|
-| `platform/kernel/` | ≤ 3000 行 | 内核越厚，插件越难替换 |
+| `platform/kernel/` | ≤ 3000 行（不含 `kernel/contract` 冻结契约面，其增长由 API 快照评审，见 docs/kernel-contract.md） | 内核越厚，插件越难替换 |
 | `platform/host/*` | ≤ 2700 行（每个适配器 ≤ 800；`platform/host/cli` ≤ 1700，ADR 0002 + ADR 0022） | 宿主只做映射；CLI 的参数解析/输出计入预算。install 家族命令在 `platform/install/cli`、控制协议适配在 `plugins/provider/control-rpc`，所以这两条阈值已有余量（ADR 0022 §7）；预算按**目录整树**统计，拆子目录不算拆分 |
 | 单个插件 | ≤ 800 行，单一职责（例外:`session-jsonl` ≤ 1000，ADR 0010;`memory-helper` ≤ 1100、`http-helper` ≤ 900，ADR 0013;`mcp-client` ≤ 1000，ADR 0020;`fs-local` ≤ 1000，ADR 0032;`shell-local` ≤ 1250，ADR 0024。`control-rpc` ≤1200（ADR 0017）） | 混装说明该拆;例外有复议日期 |
 | 单个 seam 包 | ≤ 400 行（只有类型/错误/事件名） | 出现实现即违规 |

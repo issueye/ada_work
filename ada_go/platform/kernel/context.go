@@ -3,6 +3,8 @@ package kernel
 import (
 	"context"
 	"log/slog"
+
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 )
 
 // EntryMeta 是 fiber 的来源信息，用于日志与诊断。
@@ -103,7 +105,7 @@ func (c *Context) ServiceConfig(name string) ServiceConfig {
 // 否则即使服务存在也返回错误——这是「可见性」门禁，不是性能优化。
 func (c *Context) Service(name string) (any, error) {
 	if f := c.fiber; f != nil {
-		if !f.plugin.Inject().has(name) {
+		if !injectHas(f.plugin.Inject(), name) {
 			return nil, Fail(CodeNotInjected, "插件 %s 未声明依赖服务 %q", f.plugin.Name(), name)
 		}
 	}
@@ -144,28 +146,19 @@ func (c *Context) Context() context.Context {
 	return WithPrincipal(context.Background(), c.Principal())
 }
 
-// Service 是类型化取服务的辅助函数；类型不符会明确报错而不是返回零值。
+// Service 是类型化取服务的辅助函数;实现已迁入 contract
+// (参数只要 ServiceLookup),这里保留具体签名供现有调用方零改动。
 func Service[T any](c *Context, name string) (T, error) {
-	var zero T
-	v, err := c.Service(name)
-	if err != nil {
-		return zero, err
-	}
-	t, ok := v.(T)
-	if !ok {
-		return zero, Fail(CodeInvalid, "服务 %q 的类型是 %T，不是 %T", name, v, zero)
-	}
-	return t, nil
+	return contract.Service[T](c, name)
 }
 
-// ProvideOption 调整服务契约。
-type ProvideOption func(*ServiceSpec)
+// ProvideOption 与构造器的定义已迁入 contract 契约包;别名零改动过渡。
+type ProvideOption = contract.ProvideOption
 
-// WithVersion 声明服务契约的主版本。
-func WithVersion(v int) ProvideOption { return func(s *ServiceSpec) { s.Version = v } }
-
-// WithKind 声明服务形态（value / 未来的 stream、router）。
-func WithKind(k string) ProvideOption { return func(s *ServiceSpec) { s.Kind = k } }
+var (
+	WithVersion = contract.WithVersion
+	WithKind    = contract.WithKind
+)
 
 // Provide 注册一个服务实现。只有插件可以 provide；
 // 注册本身是一个副作用，fiber 卸载时自动注销。
@@ -228,7 +221,7 @@ func (c *Context) Effect(label string, fn func() (Dispose, error)) (Dispose, err
 		return nil, err
 	}
 	if e == nil {
-		return Nop, nil
+		return nopDispose, nil
 	}
 	return e.Dispose, nil
 }
@@ -237,7 +230,7 @@ func (c *Context) Effect(label string, fn func() (Dispose, error)) (Dispose, err
 func (c *Context) On(name string, fn Handler, opts ...OnOption) Dispose {
 	l := &listener{h: fn, owner: c.ownerName()}
 	for _, o := range opts {
-		o(l)
+		applyOnOption(l, o)
 	}
 	d := c.app.events.add(name, l)
 	c.hold(d)
@@ -248,7 +241,7 @@ func (c *Context) On(name string, fn Handler, opts ...OnOption) Dispose {
 func (c *Context) OnWaterfall(name string, fn WaterfallHandler, opts ...OnOption) Dispose {
 	l := &listener{w: fn, owner: c.ownerName()}
 	for _, o := range opts {
-		o(l)
+		applyOnOption(l, o)
 	}
 	d := c.app.events.add(name, l)
 	c.hold(d)
