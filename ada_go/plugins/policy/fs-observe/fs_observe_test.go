@@ -93,25 +93,17 @@ func TestSkipOps(t *testing.T) {
 	}
 }
 
-func mount(t *testing.T, app *kernaltest.App, name string, p contract.Plugin, cfg map[string]any) {
-	t.Helper()
-	if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
-		t.Fatalf("挂载 %s 失败: %v", name, err)
-	}
-}
-
 // 4. 内核集成:消费者读文件 → fs/observe 事件含调用者身份。
 func TestKernelIntegration(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	dir := t.TempDir()
 
-	mount(t, app, "seam/fs", seamfs.Plugin(), nil)
-	mount(t, app, "fs-local", fslocal.Plugin(), map[string]any{"workspace": dir})
-	mount(t, app, "fs-observe", fsobserve.Plugin(), nil)
+	kernaltest.Mount(t, app, seamfs.Plugin(), nil)
+	kernaltest.Mount(t, app, fslocal.Plugin(), map[string]any{"workspace": dir})
+	kernaltest.Mount(t, app, fsobserve.Plugin(), nil)
 
 	var payload map[string]any
-	mount(t, app, "listener", contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	kernaltest.Mount(t, app, contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		ctx.On(seamfs.EventObserve, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) > 0 {
 				if m, ok := args[0].(map[string]any); ok {
@@ -123,7 +115,7 @@ func TestKernelIntegration(t *testing.T) {
 		return nil, nil
 	}), nil)
 
-	mount(t, app, "consumer", contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	kernaltest.Mount(t, app, contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err
@@ -143,17 +135,16 @@ func TestKernelIntegration(t *testing.T) {
 
 // 5. 被 caps-gate 拒绝的写也会被观察记录(观察在最外层)。
 func TestObserveDeniedCalls(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	dir := t.TempDir()
 
-	mount(t, app, "seam/fs", seamfs.Plugin(), nil)
-	mount(t, app, "fs-local", fslocal.Plugin(), map[string]any{"workspace": dir})
-	mount(t, app, "caps-gate", capsgate.Plugin(), map[string]any{"grants": map[string]any{}})
-	mount(t, app, "fs-observe", fsobserve.Plugin(), nil)
+	kernaltest.Mount(t, app, seamfs.Plugin(), nil)
+	kernaltest.Mount(t, app, fslocal.Plugin(), map[string]any{"workspace": dir})
+	kernaltest.Mount(t, app, capsgate.Plugin(), map[string]any{"grants": map[string]any{}})
+	kernaltest.Mount(t, app, fsobserve.Plugin(), nil)
 
 	var payload map[string]any
-	mount(t, app, "listener", contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	kernaltest.Mount(t, app, contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		ctx.On(seamfs.EventObserve, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) > 0 {
 				if m, ok := args[0].(map[string]any); ok {
@@ -165,7 +156,7 @@ func TestObserveDeniedCalls(t *testing.T) {
 		return nil, nil
 	}), nil)
 
-	mount(t, app, "consumer", contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	kernaltest.Mount(t, app, contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
 		if err != nil {
 			return nil, err

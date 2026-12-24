@@ -3,7 +3,6 @@ package bridge_test
 import (
 	"bytes"
 	"compress/gzip"
-	"context"
 	"encoding/base64"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"io"
@@ -16,8 +15,7 @@ import (
 // TestNodeZlib 验证 node:zlib 的同步压缩/解压真的走宿主实现:
 // 压缩结果必须能被 Go 的 gzip 解开,解压结果必须与原文一致。
 func TestNodeZlib(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	script := `import zlib from "node:zlib"
 
@@ -40,16 +38,10 @@ export function apply(ctx: Ctx) {
 
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
 	p, err := bridge.New(bridge.Options{Name: "zlib-probe", Artifact: art})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("zlib.probe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data := raw.(*jsrt.Service).Data()
+	data := kernaltest.Service[*jsrt.Service](t, app, "zlib.probe").Data()
 
 	const want = "ada:zlib 内置库 —— gzip/deflate/raw"
 	for _, key := range []string{"gzipBack", "deflateBack", "rawBack", "unzipBack"} {

@@ -34,13 +34,7 @@ func mountToolHelperForTest(t *testing.T, app *kernaltest.App) {
 	if err != nil {
 		t.Fatalf("构造 tool-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 tool-helper 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("tool-helper 未就绪: %v", err)
-	}
+	mountReadyOK(t, app, p, nil)
 }
 
 func TestSubagentProgressThroughToolExec(t *testing.T) {
@@ -49,9 +43,7 @@ func TestSubagentProgressThroughToolExec(t *testing.T) {
 	mountToolHelperForTest(t, app)
 
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "wrap", Workspace: "ws"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	var mu sync.Mutex
 	var progress []seamtools.Progress
 	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {
@@ -181,9 +173,7 @@ func TestSubagentProgressThroughConcurrentToolExec(t *testing.T) {
 	mountToolHelperForTest(t, app)
 
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "parallel", Workspace: "ws"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	progressCh := make(chan seamtools.Progress, 64)
 	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 0 {
@@ -302,9 +292,7 @@ func TestToolExecTimeoutBudget(t *testing.T) {
 	app, reg, _, _ := mountSubagentHelper(t, subagentConfig(), &fakeSubagent{})
 	mountToolHelperForTest(t, app)
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	for _, info := range list {
 		if info.Name == "tool_exec" {
 			if info.Timeout != 10*time.Minute {
@@ -325,9 +313,7 @@ func TestSubagentTimeoutNotMaskedByPostExecute(t *testing.T) {
 	mountInto(t, app, "../../plugins/policy/tool-result-cap", map[string]any{})
 	mountToolHelperForTest(t, app)
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "timeout-mask", Workspace: "ws"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	ctx := session.WithSession(context.Background(), sess)
 	type outcome struct {
 		label string

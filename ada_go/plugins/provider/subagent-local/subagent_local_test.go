@@ -46,43 +46,24 @@ func (f *fakeRunner) RunScoped(ctx context.Context, sess session.Session, _ stri
 
 func newApp(t *testing.T, cfg map[string]any, runner seamagent.ScopedRunner) *kernaltest.App {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(id string, c map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(c))
-		if err != nil {
-			t.Fatalf("挂载 %s: %v", id, err)
-		}
-		if err := f.Ready(context.Background()); err != nil {
-			t.Fatalf("等待 %s: %v", id, err)
-		}
-	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-subagent", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-subagent", nil)
 	if _, err := app.Plugin(contract.Func("test-agent-runner", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("agent.runner", runner, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("agent.runner"), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
-	mount("subagent-local", cfg)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "subagent-local", cfg)
 	return app
 }
 
 func TestLocalCreatesChildSession(t *testing.T) {
 	runner := &fakeRunner{}
 	app := newApp(t, map[string]any{"maxDepth": 1}, runner)
-	raw, err := app.Root().Service("subagent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := raw.(*subagent.Registry)
+	reg := kernaltest.Service[*subagent.Registry](t, app, "subagent")
 	res, err := reg.Run(context.Background(), "", subagent.Request{
 		ParentSessionID: "parent-1", Agent: "explore", Description: "查代码", Prompt: "找函数",
 		Workspace: "ws", Depth: 1,

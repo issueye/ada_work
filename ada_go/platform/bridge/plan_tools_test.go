@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
@@ -21,17 +20,10 @@ import (
 )
 
 func TestJSPlanTools(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p contract.Plugin) {
-		t.Helper()
-		if _, err := mountPlugin(t, app, p, contract.NewConfig(nil)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-	}
-	mount(session.Plugin())
-	mount(memory.Plugin())
-	mount(seamtools.Plugin())
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountOK(t, app, session.Plugin(), nil)
+	mountOK(t, app, memory.Plugin(), nil)
+	mountOK(t, app, seamtools.Plugin(), nil)
 
 	manifest, err := plugin.Load("../../plugins/core/plan")
 	if err != nil {
@@ -42,26 +34,12 @@ func TestJSPlanTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 plan 插件失败: %v", err)
 	}
-	bf, err := mountPlugin(t, app, bp, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 plan 插件失败: %v", err)
-	}
-	if err := bf.Ready(context.Background()); err != nil {
-		t.Fatalf("plan 插件未就绪: %v", err)
-	}
+	mountReadyOK(t, app, bp, nil)
 
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
+	sessions := kernaltest.Service[*session.Registry](t, app, "session")
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "plan-ts"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	ctx := session.WithSession(context.Background(), sess)
 
 	call := func(name, args string) seamtools.Result {
@@ -129,9 +107,7 @@ func TestJSPlanTools(t *testing.T) {
 
 	// set + update 各写一条计划事件(与旧实现一致)。
 	events, err := sess.Events(0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	planEvents := 0
 	for _, ev := range events {
 		if ev.Type == planseam.EventUpdated {

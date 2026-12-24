@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -19,11 +18,10 @@ import (
 // mountPluginHelper 挂载 seam-tools + fs-local(临时工作区)+ plugin-helper(TS)。
 func mountPluginHelper(t *testing.T, workspace string) (*tools.Registry, string) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": workspace})
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
+	mountBuiltinReadyOK(t, app, "seam-fs", nil)
+	mountBuiltinReadyOK(t, app, "fs-local", map[string]any{"workspace": workspace})
 
 	manifest, err := plugin.Load("../../plugins/tool/plugin-helper")
 	if err != nil {
@@ -34,26 +32,14 @@ func mountPluginHelper(t *testing.T, workspace string) (*tools.Registry, string)
 	if err != nil {
 		t.Fatalf("构造 plugin-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 plugin-helper 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("plugin-helper 未就绪: %v", err)
-	}
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw.(*tools.Registry), workspace
+	mountReadyOK(t, app, p, nil)
+	return kernaltest.Service[*tools.Registry](t, app, "tools"), workspace
 }
 
 func pluginCall(t *testing.T, reg *tools.Registry, name string, args map[string]any) tools.Result {
 	t.Helper()
 	data, err := json.Marshal(args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := reg.Invoke(context.Background(), tools.CallInfo{Name: name, Args: data})
 	if err != nil {
 		t.Fatalf("%s 调用失败: %v", name, err)
@@ -98,9 +84,7 @@ func TestPluginHelperScaffoldAndLoad(t *testing.T) {
 		}
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	var man struct {
 		ID     string              `json:"id"`
 		Kind   string              `json:"kind"`
@@ -148,9 +132,8 @@ func TestPluginHelperScaffoldAndLoad(t *testing.T) {
 	}
 
 	// 生成的插件真的能被装载,并调用它自己的工具。
-	app2 := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app2.Stop(context.Background()) })
-	mountBuiltin(t, app2, "seam-tools", nil)
+	app2 := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app2, "seam-tools", nil)
 	manifest, err := plugin.Load(dir)
 	if err != nil {
 		t.Fatalf("生成的插件清单不能被读取: %v", err)
@@ -160,11 +143,9 @@ func TestPluginHelperScaffoldAndLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("生成的插件不能被构造: %v", err)
 	}
-	mount(t, app2, p)
+	mountReadyOK(t, app2, p, nil)
 	rawReg, err := app2.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	genReg := rawReg.(*tools.Registry)
 	res2 := pluginCall(t, genReg, "demo_echo", map[string]any{"text": "hello"})
 	if res2.Status != tools.StatusOK || !strings.Contains(resultText(res2), "demo-helper: hello") {
@@ -210,9 +191,7 @@ func TestPluginHelperPreset(t *testing.T) {
 	}
 
 	raw, err := os.ReadFile(preset)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	var got struct {
 		Plugins []string `json:"plugins"`
 		Disable []string `json:"disable"`
@@ -263,9 +242,7 @@ func TestPluginHelperPresetWhitelist(t *testing.T) {
 	}
 
 	raw, err := os.ReadFile(preset)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	var got struct {
 		Enable  []string `json:"enable"`
 		Disable []string `json:"disable"`

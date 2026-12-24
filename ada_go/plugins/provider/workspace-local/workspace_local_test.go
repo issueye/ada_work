@@ -185,10 +185,8 @@ func TestResolveSymlinkEscape(t *testing.T) {
 // 8. 插件装配:inject workspace seam,安装实现后服务可用。
 func TestPluginInstalls(t *testing.T) {
 	root := dir(t)
-	app := kernaltest.New(kernaltest.Options{})
-	if _, err := app.Plugin(workspace.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam 失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, workspace.Plugin(), nil)
 	cfg := contract.NewConfig(map[string]any{
 		"active": "repo",
 		"workspaces": []any{
@@ -198,10 +196,7 @@ func TestPluginInstalls(t *testing.T) {
 	if _, err := app.Plugin(workspacelocal.Plugin(), cfg); err != nil {
 		t.Fatalf("挂载 provider 失败: %v", err)
 	}
-	chain, err := contract.Service[*workspace.Chain](app.Root(), workspace.ServiceName)
-	if err != nil {
-		t.Fatalf("取服务失败: %v", err)
-	}
+	chain := kernaltest.Service[*workspace.Chain](t, app, workspace.ServiceName)
 	svc, err := chain.Get()
 	if err != nil {
 		t.Fatalf("取实现失败: %v", err)

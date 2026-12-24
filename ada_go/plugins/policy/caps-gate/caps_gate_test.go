@@ -113,18 +113,11 @@ func TestShellAuthorization(t *testing.T) {
 // 3. 内核集成:消费者用 ctx.Context() 携带身份才能写入;无授权/无身份被拒。
 func TestKernelIntegration(t *testing.T) {
 	dir := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	mount := func(name string, p contract.Plugin, cfg map[string]any) {
-		t.Helper()
-		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", name, err)
-		}
-	}
-	mount("seam/fs", seamfs.Plugin(), nil)
-	mount("fs-local", fslocal.Plugin(), map[string]any{"workspace": dir})
-	mount("caps-gate", capsgate.Plugin(), map[string]any{
+	kernaltest.Mount(t, app, seamfs.Plugin(), nil)
+	kernaltest.Mount(t, app, fslocal.Plugin(), map[string]any{"workspace": dir})
+	kernaltest.Mount(t, app, capsgate.Plugin(), map[string]any{
 		"grants": map[string][]string{"consumer": {"fs.read", "fs.write"}},
 	})
 
@@ -146,9 +139,7 @@ func TestKernelIntegration(t *testing.T) {
 		}
 		return nil, nil
 	}).WithInject("fs")
-	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载消费者失败: %v", err)
-	}
+	kernaltest.Mount(t, app, consumer, nil)
 
 	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err != nil {
 		t.Fatalf("已授权写入应落盘: %v", err)
@@ -170,9 +161,7 @@ func TestKernelIntegration(t *testing.T) {
 		_, err = fsys.Write(ctx.Context(), seamfs.WriteRequest{Path: "/workspace/c.txt", Content: []byte("z")})
 		return nil, err
 	}).WithInject("fs")
-	if _, err := app.Plugin(denied, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("未授权插件挂载应失败(写入被拒): %v", err)
-	}
+	kernaltest.Mount(t, app, denied, nil)
 	if _, err := os.Stat(filepath.Join(dir, "c.txt")); err == nil {
 		t.Fatalf("未授权写入不应落盘")
 	}
@@ -181,22 +170,15 @@ func TestKernelIntegration(t *testing.T) {
 // 4. caps-gate 优先使用注入的 caps 服务(caps-static),忽略 config grants。
 func TestServiceBrokerPreferred(t *testing.T) {
 	dir := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	mount := func(name string, p contract.Plugin, cfg map[string]any) {
-		t.Helper()
-		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", name, err)
-		}
-	}
-	mount("seam/fs", seamfs.Plugin(), nil)
-	mount("fs-local", fslocal.Plugin(), map[string]any{"workspace": dir})
-	mount("caps-static", capsstatic.Plugin(), map[string]any{
+	kernaltest.Mount(t, app, seamfs.Plugin(), nil)
+	kernaltest.Mount(t, app, fslocal.Plugin(), map[string]any{"workspace": dir})
+	kernaltest.Mount(t, app, capsstatic.Plugin(), map[string]any{
 		"grants": map[string][]string{"consumer": {"fs.write"}},
 	})
 	// config grants 为空:如果 caps-gate 没使用服务,写会被拒绝。
-	mount("caps-gate", capsgate.Plugin(), map[string]any{"grants": map[string]any{}})
+	kernaltest.Mount(t, app, capsgate.Plugin(), map[string]any{"grants": map[string]any{}})
 
 	consumer := contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
@@ -210,9 +192,7 @@ func TestServiceBrokerPreferred(t *testing.T) {
 		_, err = fsys.Write(ctx.Context(), seamfs.WriteRequest{Path: "/workspace/a.txt", Content: []byte("x")})
 		return nil, err
 	}).WithInject("fs")
-	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("消费者应能通过 caps 服务授权: %v", err)
-	}
+	kernaltest.Mount(t, app, consumer, nil)
 	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err != nil {
 		t.Fatalf("写入应落盘: %v", err)
 	}

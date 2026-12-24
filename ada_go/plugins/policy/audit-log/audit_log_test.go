@@ -20,11 +20,8 @@ import (
 // 1. 事件被写成一行 JSON。
 func TestWrites(t *testing.T) {
 	path := t.TempDir() + "/audit.jsonl"
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(auditlog.Plugin(), contract.NewConfig(map[string]any{"path": path})); err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, auditlog.Plugin(), map[string]any{"path": path})
 	app.Root().Emit(seamfs.EventObserve, map[string]any{"op": "read", "path": "/workspace/a"})
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -49,11 +46,8 @@ func TestWrites(t *testing.T) {
 // 2. 多类事件按顺序追加。
 func TestAppendsMultiple(t *testing.T) {
 	path := t.TempDir() + "/audit.jsonl"
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(auditlog.Plugin(), contract.NewConfig(map[string]any{"path": path})); err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, auditlog.Plugin(), map[string]any{"path": path})
 	app.Root().Emit(seamfs.EventObserve, map[string]any{"op": "read"})
 	app.Root().Emit(seamshell.EventObserve, map[string]any{"op": "run"})
 	app.Root().Emit(caps.EventDeny, map[string]any{"op": "deny"})
@@ -65,12 +59,8 @@ func TestAppendsMultiple(t *testing.T) {
 
 // 3. 缺少 path → 插件失败。
 func TestMissingPath(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	fiber, err := app.Plugin(auditlog.Plugin(), contract.NewConfig(map[string]any{}))
-	if err != nil {
-		t.Fatalf("挂载调用失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	fiber := kernaltest.Mount(t, app, auditlog.Plugin(), map[string]any{})
 	rctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	if err := fiber.Ready(rctx); err == nil {
@@ -81,8 +71,7 @@ func TestMissingPath(t *testing.T) {
 // 4. 按大小轮转,保留 keep 个历史文件。
 func TestRotation(t *testing.T) {
 	path := t.TempDir() + "/audit.jsonl"
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	if _, err := app.Plugin(auditlog.Plugin(), contract.NewConfig(map[string]any{
 		"path": path, "maxBytes": int64(1), "keep": 2,
 	})); err != nil {
@@ -112,8 +101,7 @@ func TestRotation(t *testing.T) {
 
 // 5. 非法轮转配置 → 插件失败。
 func TestRotationInvalid(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	fiber, err := app.Plugin(auditlog.Plugin(), contract.NewConfig(map[string]any{
 		"path": t.TempDir() + "/a.jsonl", "maxBytes": int64(-1),
 	}))
@@ -130,11 +118,8 @@ func TestRotationInvalid(t *testing.T) {
 // 6. approval/decided 也落盘。
 func TestApprovalDecided(t *testing.T) {
 	path := t.TempDir() + "/audit.jsonl"
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(auditlog.Plugin(), contract.NewConfig(map[string]any{"path": path})); err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, auditlog.Plugin(), map[string]any{"path": path})
 	app.Root().Emit(auditlog.EventApprovalDecided, map[string]any{"allow": true, "target": "echo"})
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -148,11 +133,8 @@ func TestApprovalDecided(t *testing.T) {
 // 8. 观察/审批 payload 的敏感 key 与 URL query 统一脱敏。
 func TestRedactsPayload(t *testing.T) {
 	path := t.TempDir() + "/audit.jsonl"
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(auditlog.Plugin(), contract.NewConfig(map[string]any{"path": path})); err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, auditlog.Plugin(), map[string]any{"path": path})
 	app.Root().Emit(auditlog.EventApprovalDecided, map[string]any{
 		"target":  "https://user:pass@example.com/x?token=SECRET",
 		"headers": map[string]any{"Authorization": "Bearer SECRET"},
@@ -173,18 +155,11 @@ func TestRedactsPayload(t *testing.T) {
 
 func TestCapsDeny(t *testing.T) {
 	path := t.TempDir() + "/audit.jsonl"
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(auditlog.Plugin(), contract.NewConfig(map[string]any{"path": path})); err != nil {
-		t.Fatalf("挂载 audit-log 失败: %v", err)
-	}
-	if _, err := app.Plugin(capsstatic.Plugin(), contract.NewConfig(map[string]any{})); err != nil {
-		t.Fatalf("挂载 caps-static 失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, auditlog.Plugin(), map[string]any{"path": path})
+	kernaltest.Mount(t, app, capsstatic.Plugin(), map[string]any{})
 	raw, err := app.Root().Service("caps")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	broker, ok := raw.(*caps.Broker)
 	if !ok {
 		t.Fatalf("caps 服务类型不对: %T", raw)

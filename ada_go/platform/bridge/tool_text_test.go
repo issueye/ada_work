@@ -11,36 +11,19 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-func mountBuiltin(t *testing.T, app *kernaltest.App, id string, cfg map[string]any) {
-	t.Helper()
-	mk := builtins.Plugins()[id]
-	if mk == nil {
-		t.Fatalf("内置插件缺失: %s", id)
-	}
-	f, err := mountPlugin(t, app, mk(), contract.NewConfig(cfg))
-	if err != nil {
-		t.Fatalf("挂载 %s 失败: %v", id, err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("%s 未就绪: %v", id, err)
-	}
-}
-
 // TestJSToolText 用唯一的 TS 文件工具(text-helper)+ fs-local 覆盖读写/编辑/搜索/列目录。
 func TestJSToolText(t *testing.T) {
 	dir := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	mountBuiltin(t, app, "seam-tools", nil)
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
+	mountBuiltinReadyOK(t, app, "seam-fs", nil)
+	mountBuiltinReadyOK(t, app, "fs-local", map[string]any{"workspace": dir})
 
 	manifest, err := plugin.Load("../../plugins/tool/text-helper")
 	if err != nil {
@@ -51,20 +34,14 @@ func TestJSToolText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 text-helper 失败: %v", err)
 	}
-	mount(t, app, p)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := raw.(*tools.Registry)
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 
 	call := func(name string, args map[string]any) tools.Result {
 		t.Helper()
 		data, err := json.Marshal(args)
-		if err != nil {
-			t.Fatal(err)
-		}
+		kernaltest.NoErr(t, err)
 		res, err := reg.Invoke(context.Background(), tools.CallInfo{Name: name, Args: data})
 		if err != nil {
 			t.Fatalf("%s 调用失败: %v", name, err)

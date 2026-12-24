@@ -91,9 +91,8 @@ func httpProbeServer(t *testing.T) *httptest.Server {
 func TestJSToolHTTPHelper(t *testing.T) {
 	srv := httpProbeServer(t)
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 
 	manifest, err := plugin.Load("../../plugins/tool/http-helper")
 	if err != nil {
@@ -104,20 +103,14 @@ func TestJSToolHTTPHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 http-helper 失败: %v", err)
 	}
-	mount(t, app, p)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := raw.(*tools.Registry)
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 
 	call := func(args map[string]any) (tools.Result, error) {
 		t.Helper()
 		data, err := json.Marshal(args)
-		if err != nil {
-			t.Fatal(err)
-		}
+		kernaltest.NoErr(t, err)
 		return reg.Invoke(context.Background(), tools.CallInfo{Name: "http_request", Args: data})
 	}
 
@@ -303,9 +296,8 @@ func TestJSToolHTTPHelper(t *testing.T) {
 
 // TestJSToolHTTPHelperRejectsBadArgs 守住 schema:缺 url 在调用点被拒。
 func TestJSToolHTTPHelperRejectsBadArgs(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 
 	manifest, err := plugin.Load("../../plugins/tool/http-helper")
 	if err != nil {
@@ -316,13 +308,9 @@ func TestJSToolHTTPHelperRejectsBadArgs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 http-helper 失败: %v", err)
 	}
-	mount(t, app, p)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := raw.(*tools.Registry)
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	// schema 失败在 tools.Registry 里被映射成 StatusError(不返回 error),
 	// 与「工具执行失败」对模型是同一类可见结果。
 	res, err := reg.Invoke(context.Background(), tools.CallInfo{Name: "http_request", Args: json.RawMessage(`{"method":"GET"}`)})

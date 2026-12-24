@@ -92,8 +92,7 @@ func TestTimeout(t *testing.T) {
 // 内层调用上下文已截止时,后置改写监听器没有执行预算,不能把原本的
 // timeout 结果覆盖成监听器自己的超时错误。
 func TestTimeoutKeepsResultWhenPostExecuteHasNoBudget(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	r := tools.NewRegistry(app.Root())
 	postCalled := false
 	app.Root().OnWaterfall(tools.EventPostExecute, func(_ context.Context, _ contract.Context, in any, next contract.Next) (any, error) {
@@ -147,9 +146,7 @@ func TestScopeFiltersListAndInvoke(t *testing.T) {
 	}
 	ctx := tools.WithScope(context.Background(), tools.Scope{Allow: []string{"echo"}})
 	list, err := r.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if len(list) != 1 || list[0].Name != "echo" {
 		t.Fatalf("范围应只留 echo: %+v", list)
 	}

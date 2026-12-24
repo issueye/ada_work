@@ -1,14 +1,12 @@
 package bridge_test
 
 import (
-	"context"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -62,9 +60,8 @@ func TestAsyncApplyAndTool(t *testing.T) {
 }`)
 	writeFile(t, filepath.Join(dir, "plugin.ts"), asyncPluginSource)
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 
 	manifest, err := plugin.Load(dir)
 	if err != nil {
@@ -75,20 +72,9 @@ func TestAsyncApplyAndTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造插件失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载插件失败: %v", err)
-	}
-	// Ready 会跑 apply:async apply 里的 await 必须在这里完成,工具才注册得上。
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("插件未就绪: %v", err)
-	}
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := raw.(*tools.Registry)
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 
 	res := pluginCall(t, reg, "async_echo", map[string]any{"text": "hi"})
 	if got := resultText(res); !strings.Contains(got, "echo:hi") {

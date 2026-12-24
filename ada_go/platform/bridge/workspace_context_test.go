@@ -46,37 +46,21 @@ export function apply(ctx: Ctx) {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(plugin contract.Plugin, cfg map[string]any) {
-		t.Helper()
-		if _, err := mountPlugin(t, app, plugin, contract.NewConfig(cfg)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", plugin.Name(), err)
-		}
-	}
-	mount(workspace.Plugin(), nil)
-	mount(workspacelocal.Plugin(), map[string]any{
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountOK(t, app, workspace.Plugin(), nil)
+	mountOK(t, app, workspacelocal.Plugin(), map[string]any{
 		"active": "alpha",
 		"workspaces": []any{
 			map[string]any{"id": "alpha", "root": alpha},
 			map[string]any{"id": "beta", "root": beta},
 		},
 	})
-	mount(seamfs.Plugin(), nil)
-	mount(fslocal.Plugin(), map[string]any{"workspace": "", "tmp": t.TempDir()})
-	mount(seamtools.Plugin(), nil)
-	bf, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 bridge 失败: %v", err)
-	}
-	if err := bf.Ready(context.Background()); err != nil {
-		t.Fatalf("bridge 未就绪: %v", err)
-	}
+	mountOK(t, app, seamfs.Plugin(), nil)
+	mountOK(t, app, fslocal.Plugin(), map[string]any{"workspace": "", "tmp": t.TempDir()})
+	mountOK(t, app, seamtools.Plugin(), nil)
+	mountReadyOK(t, app, p, nil)
 
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatalf("取 tools 失败: %v", err)
-	}
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
 	ctx := workspace.WithBinding(context.Background(), workspace.Binding{SessionID: "s1", Workspace: "beta"})
 	call := seamtools.CallInfo{Name: "read_ws", Args: json.RawMessage(`{}`)}
 	res, err := reg.Invoke(ctx, call)

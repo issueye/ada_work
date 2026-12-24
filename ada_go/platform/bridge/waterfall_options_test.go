@@ -19,9 +19,8 @@ import (
 
 func mountWaterfallProbe(t *testing.T) (*kernaltest.App, *tools.Registry, *bridge.Plugin) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 	src := `
 export function apply(ctx: any) {
   ctx.tool({ name: "hold", summary: "hold the worker", input: { type: "object", properties: {} } }, async () => {
@@ -41,17 +40,8 @@ export function apply(ctx: any) {
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 bridge 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("bridge 未就绪: %v", err)
-	}
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	return app, reg, p
 }
 

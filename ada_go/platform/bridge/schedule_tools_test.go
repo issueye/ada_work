@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -22,21 +21,10 @@ import (
 
 func TestJSScheduleHelper(t *testing.T) {
 	dir := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		if _, err := mountPlugin(t, app, mk(), contract.NewConfig(cfg)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-	}
-	mount("seam-fs", nil)
-	mount("fs-local", map[string]any{"workspace": dir})
-	mount("seam-tools", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinOK(t, app, "seam-fs", nil)
+	mountBuiltinOK(t, app, "fs-local", map[string]any{"workspace": dir})
+	mountBuiltinOK(t, app, "seam-tools", nil)
 
 	manifest, err := plugin.Load("../../plugins/tool/schedule-helper")
 	if err != nil {
@@ -47,17 +35,8 @@ func TestJSScheduleHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 schedule-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 schedule-helper 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("schedule-helper 未就绪: %v", err)
-	}
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
 	call := func(name, args string) seamtools.Result {
 		t.Helper()
 		res, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: name, Args: json.RawMessage(args)})

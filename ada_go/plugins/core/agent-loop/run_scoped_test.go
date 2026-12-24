@@ -76,40 +76,23 @@ func TestRunScoped(t *testing.T) {
 			Usage:   llm.Usage{InputTokens: 20, OutputTokens: 6},
 		}},
 	}
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(context.Background()); err != nil {
-			t.Fatalf("等待 %s: %v", id, err)
-		}
-	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", map[string]any{"budget": 4096})
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-prompts", map[string]any{"budget": 4096})
 	mountSystemPrompt(t, app, map[string]any{"identity": "根代理"})
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps": steps, "defaultModel": "replay",
 		"models": []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}, {ID: "fast", ContextWindow: 4096}},
 	})
-	mount("seam-tools", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-tools", nil)
 	f, err := app.Plugin(scopedTools(), contract.NewConfig(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	mount("agent-loop", map[string]any{"model": "replay"})
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay"})
 
 	// 捕获最终系统提示,确认 PromptSuffix 真的追加了。
 	var seenPrompt string
@@ -120,15 +103,9 @@ func TestRunScoped(t *testing.T) {
 		return nil, nil
 	})
 
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(context.Background(), session.Meta{Title: "子", Parent: "parent", Agent: "explore", Depth: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := ag.RunScoped(context.Background(), sess, "do work", seamagent.RunOptions{
 		Model:        "fast",
 		PromptSuffix: "你是只读探索子代理。",
@@ -149,9 +126,7 @@ func TestRunScoped(t *testing.T) {
 	}
 
 	evs, err := sess.Events(0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	var results []tools.Result
 	for _, ev := range evs {
 		switch ev.Type {

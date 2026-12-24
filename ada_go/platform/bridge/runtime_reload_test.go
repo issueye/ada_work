@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -34,14 +33,10 @@ func (s *slowLLM) Stream(context.Context, llm.Request, func(llm.Delta) error) (l
 }
 
 func TestBridgeReloadsBrokenRuntime(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
-	mountBuiltin(t, app, "seam-llm", nil)
-	llmReg, err := contract.Service[*llm.Registry](app.Root(), "llm")
-	if err != nil {
-		t.Fatal(err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
+	mountBuiltinReadyOK(t, app, "seam-llm", nil)
+	llmReg := kernaltest.Service[*llm.Registry](t, app, "llm")
 	if _, err := llmReg.Register(&slowLLM{delay: 3 * time.Second}); err != nil {
 		t.Fatal(err)
 	}
@@ -58,20 +53,9 @@ export function apply(ctx: any) {
   ctx.tool({ name: "ping", summary: "ping", input: { type: "object", properties: {} } }, () => "pong")
 }`
 	p, err := bridge.New(bridge.Options{Name: "reload-probe", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src}), HostAllow: []string{"llm"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 
 	// 50ms 的工具超时先返回 timeout;运行时在 50ms + 2s 中断宽限期后损坏并触发重载。
 	res, _ := reg.Invoke(context.Background(), tools.CallInfo{Name: "slow"})

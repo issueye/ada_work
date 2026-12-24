@@ -1,7 +1,6 @@
 package bridge_test
 
 import (
-	"context"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
@@ -14,10 +13,9 @@ import (
 // TestNodeChildProcess 验证 node:child_process 只有 execFile/execFileSync,
 // 且命令经 shell seam 执行(不经过 shell 解析)。
 func TestNodeChildProcess(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-shell", nil)
-	mountBuiltin(t, app, "shell-local", map[string]any{"workspace": t.TempDir()})
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-shell", nil)
+	mountBuiltinReadyOK(t, app, "shell-local", map[string]any{"workspace": t.TempDir()})
 
 	art := buildArtifact(t, map[string]string{
 		"plugin.ts": `import { execFileSync, spawn } from "node:child_process"
@@ -33,16 +31,10 @@ export function apply(ctx: Ctx) {
 		Name: "node-child", Artifact: art, HostAllow: []string{"shell"},
 		Inject: contract.Inject{Names: []string{"shell"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("child.probe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data := raw.(*jsrt.Service).Data()
+	data := kernaltest.Service[*jsrt.Service](t, app, "child.probe").Data()
 	out, _ := data["out"].(string)
 	if !strings.Contains(out, "go version") {
 		t.Fatalf("execFileSync 输出不正确: %q", out)

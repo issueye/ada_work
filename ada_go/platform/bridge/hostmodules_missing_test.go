@@ -18,18 +18,13 @@ func TestBridgeWithoutHostModulesFailsExplicitly(t *testing.T) {
 	art := buildArtifact(t, map[string]string{
 		"plugin.ts": `export function apply(ctx: any) {}`,
 	})
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	p, err := bridge.New(bridge.Options{Name: "no-host-modules", Artifact: art})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	// 故意不用 mountPlugin 助手:这里就是要验证缺席时报错。
 	f, err := app.Plugin(p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	err = f.Ready(context.Background())
 	if err == nil {
 		t.Fatal("host.modules 缺席时装配应报错,实际成功")

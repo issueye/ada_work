@@ -262,9 +262,7 @@ func TestUninstall(t *testing.T) {
 	for _, ver := range []string{"0.1.0", "0.2.0"} {
 		src := t.TempDir()
 		manifest := `{"id":"un-demo","version":"` + ver + `","kind":"go"}`
-		if err := os.WriteFile(filepath.Join(src, "plugin.json"), []byte(manifest), 0o644); err != nil {
-			t.Fatalf("写清单失败: %v", err)
-		}
+		writeFile(t, src, "plugin.json", manifest)
 		if _, err := install.Install(src, dest, install.Options{}); err != nil {
 			t.Fatalf("安装 %s 失败: %v", ver, err)
 		}
@@ -308,9 +306,7 @@ func TestUninstallRejectsOutside(t *testing.T) {
 		t.Fatalf("写标记失败: %v", err)
 	}
 	index := `{"entries":[{"id":"evil","version":"0.1.0","kind":"go","dir":"` + strings.ReplaceAll(outside, `\`, `\\`) + `","trust":"builtin"}]}`
-	if err := os.WriteFile(filepath.Join(dest, install.IndexFile), []byte(index), 0o644); err != nil {
-		t.Fatalf("写索引失败: %v", err)
-	}
+	writeFile(t, dest, install.IndexFile, index)
 	if _, err := install.Uninstall(dest, "evil"); err == nil {
 		t.Fatalf("安装根之外的目录应拒绝删除")
 	}
@@ -323,9 +319,7 @@ func installVersion(t *testing.T, dest, version string) {
 	t.Helper()
 	src := t.TempDir()
 	manifest := `{"id":"up-demo","version":"` + version + `","kind":"go"}`
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeFile(t, src, "plugin.json", manifest)
 	if _, err := install.Install(src, dest, install.Options{}); err != nil {
 		t.Fatalf("安装 %s 失败: %v", version, err)
 	}
@@ -335,9 +329,7 @@ func upgradeVersion(t *testing.T, dest, version string) (*install.Info, error) {
 	t.Helper()
 	src := t.TempDir()
 	manifest := `{"id":"up-demo","version":"` + version + `","kind":"go"}`
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeFile(t, src, "plugin.json", manifest)
 	return install.Upgrade(src, dest, install.Options{})
 }
 
@@ -380,9 +372,7 @@ func upgradeVersionWith(t *testing.T, dest, version string, opts install.Options
 	t.Helper()
 	src := t.TempDir()
 	manifest := `{"id":"rb-demo","version":"` + version + `","kind":"go"}`
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeFile(t, src, "plugin.json", manifest)
 	return install.Upgrade(src, dest, opts)
 }
 
@@ -390,9 +380,7 @@ func installRollbackVersion(t *testing.T, dest, version string) {
 	t.Helper()
 	src := t.TempDir()
 	manifest := `{"id":"rb-demo","version":"` + version + `","kind":"go"}`
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeFile(t, src, "plugin.json", manifest)
 	if _, err := install.Install(src, dest, install.Options{}); err != nil {
 		t.Fatalf("安装 %s 失败: %v", version, err)
 	}
@@ -456,9 +444,7 @@ func writeRepoPlugin(t *testing.T, repoRoot, id, ver string) (string, string) {
 		t.Fatalf("建目录失败: %v", err)
 	}
 	manifest := `{"id":"` + id + `","version":"` + ver + `","kind":"go"}`
-	if err := os.WriteFile(filepath.Join(abs, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeFile(t, abs, "plugin.json", manifest)
 	info, err := install.VerifyDir(abs, install.Options{})
 	if err != nil {
 		t.Fatalf("校验失败: %v", err)
@@ -472,9 +458,7 @@ func writeRepoIndex(t *testing.T, repoRoot string, entries []install.RepoEntry) 
 	if err != nil {
 		t.Fatalf("序列化失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(repoRoot, install.RepoFile), data, 0o644); err != nil {
-		t.Fatalf("写索引失败: %v", err)
-	}
+	writeFile(t, repoRoot, install.RepoFile, string(data))
 }
 
 // 20. LoadRepo/Latest 按 semver 选最高版本。
@@ -552,9 +536,7 @@ func TestRepoSignature(t *testing.T) {
 	if err != nil {
 		t.Fatalf("序列化失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, install.RepoFile), data, 0o644); err != nil {
-		t.Fatalf("写索引失败: %v", err)
-	}
+	writeFile(t, repo, install.RepoFile, string(data))
 
 	if _, err := install.LoadRepoVerified(repo, keys, true); err == nil || !strings.Contains(err.Error(), "缺少签名") {
 		t.Fatalf("requireRepo 时缺签名应拒绝,实际 %v", err)
@@ -566,18 +548,14 @@ func TestRepoSignature(t *testing.T) {
 	sigBytes := install.SignRepo(priv, data)
 	sig := install.Signature{KeyID: "k1", Algo: "ed25519", Signature: base64.StdEncoding.EncodeToString(sigBytes)}
 	sigData, _ := json.Marshal(sig)
-	if err := os.WriteFile(filepath.Join(repo, install.RepoSignatureFile), sigData, 0o644); err != nil {
-		t.Fatalf("写签名失败: %v", err)
-	}
+	writeFile(t, repo, install.RepoSignatureFile, string(sigData))
 	if _, err := install.LoadRepoVerified(repo, keys, true); err != nil {
 		t.Fatalf("签名应通过: %v", err)
 	}
 
 	// 篡改索引 → 验签失败。
 	tampered := bytes.Replace(data, []byte("0.2.0"), []byte("0.3.0"), 1)
-	if err := os.WriteFile(filepath.Join(repo, install.RepoFile), tampered, 0o644); err != nil {
-		t.Fatalf("篡改失败: %v", err)
-	}
+	writeFile(t, repo, install.RepoFile, string(tampered))
 	if _, err := install.LoadRepoVerified(repo, keys, true); err == nil {
 		t.Fatalf("篡改索引应验签失败")
 	}
@@ -593,14 +571,10 @@ func TestUpdateFromSignedRepo(t *testing.T) {
 	data, _ := json.Marshal(map[string]any{"entries": []install.RepoEntry{
 		{ID: "up-demo", Version: "0.2.0", Dir: rel, Digest: digest},
 	}})
-	if err := os.WriteFile(filepath.Join(repo, install.RepoFile), data, 0o644); err != nil {
-		t.Fatalf("写索引失败: %v", err)
-	}
+	writeFile(t, repo, install.RepoFile, string(data))
 	sig := install.Signature{KeyID: "k1", Algo: "ed25519", Signature: base64.StdEncoding.EncodeToString(install.SignRepo(priv, data))}
 	sigData, _ := json.Marshal(sig)
-	if err := os.WriteFile(filepath.Join(repo, install.RepoSignatureFile), sigData, 0o644); err != nil {
-		t.Fatalf("写签名失败: %v", err)
-	}
+	writeFile(t, repo, install.RepoSignatureFile, string(sigData))
 	info, err := install.UpdateFromRepo(repo, "up-demo", dest, install.Options{RepoKeys: keys, RequireRepoSignature: true})
 	if err != nil {
 		t.Fatalf("签名仓库更新失败: %v", err)
@@ -658,9 +632,7 @@ func buildPluginZip(t *testing.T, id, ver string, prefix string) ([]byte, string
 	t.Helper()
 	src := t.TempDir()
 	manifest := `{"id":"` + id + `","version":"` + ver + `","kind":"go"}`
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeFile(t, src, "plugin.json", manifest)
 	info, err := install.VerifyDir(src, install.Options{})
 	if err != nil {
 		t.Fatalf("校验失败: %v", err)

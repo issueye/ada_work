@@ -1,7 +1,6 @@
 package bridge_test
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -16,8 +15,7 @@ import (
 // TestNodeCrypto 验证补充进 Node 内置库的 node:crypto:sha256、randomBytes、randomUUID。
 // 这些能力全部经 __adaHost 的字符串入口,跨边界不出现二进制对象。
 func TestNodeCrypto(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	art := buildArtifact(t, map[string]string{
 		"plugin.ts": `import { createHash, randomBytes, randomUUID } from "node:crypto"
@@ -33,15 +31,11 @@ export function apply(ctx: Ctx) {
 }`,
 	})
 	p, err := bridge.New(bridge.Options{Name: "crypto-plugin", Artifact: art})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
 	raw, err := app.Root().Service("node.crypto")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	svc, ok := raw.(*jsrt.Service)
 	if !ok {
 		t.Fatalf("服务类型不对: %T", raw)

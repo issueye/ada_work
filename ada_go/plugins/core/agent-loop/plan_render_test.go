@@ -3,7 +3,6 @@ package agentloop_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"sync"
@@ -64,43 +63,24 @@ func (p *recordProvider) messages() []llm.Message {
 
 func TestPlanInjectedAtTail(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(ctx) })
-	mount := func(p contract.Plugin) {
-		t.Helper()
-		f, err := app.Plugin(p, contract.NewConfig(nil))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("%s 未就绪: %v", p.Name(), err)
-		}
-	}
-	mount(session.Plugin())
-	mount(memory.Plugin())
-	mount(prompts.Plugin())
-	mount(llm.Plugin())
-	mount(tools.Plugin())
-	mount(agentloop.Plugin())
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountReady(t, ctx, app, session.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, memory.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, prompts.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, llm.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, tools.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, agentloop.Plugin(), nil)
 
 	rawLLM, err := app.Root().Service("llm")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	provider := &recordProvider{}
 	if _, err := rawLLM.(*llm.Registry).Register(provider); err != nil {
 		t.Fatal(err)
 	}
 
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{Title: "plan"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	p := planseam.Plan{
 		Title: "验证",
 		Steps: []planseam.Step{
@@ -146,43 +126,24 @@ func TestPlanInjectedAtTail(t *testing.T) {
 // 计划是跨轮状态,不能因为 compaction 而从 system prompt 消失。
 func TestPlanSurvivesCompactionBoundary(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(ctx) })
-	mount := func(p contract.Plugin) {
-		t.Helper()
-		f, err := app.Plugin(p, contract.NewConfig(nil))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("%s 未就绪: %v", p.Name(), err)
-		}
-	}
-	mount(session.Plugin())
-	mount(memory.Plugin())
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountReady(t, ctx, app, session.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, memory.Plugin(), nil)
 	mountSessionStats(t, app)
-	mount(prompts.Plugin())
-	mount(llm.Plugin())
-	mount(tools.Plugin())
-	mount(agentloop.Plugin())
+	kernaltest.MountReady(t, ctx, app, prompts.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, llm.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, tools.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, agentloop.Plugin(), nil)
 
 	rawLLM, err := app.Root().Service("llm")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	provider := &recordProvider{}
 	if _, err := rawLLM.(*llm.Registry).Register(provider); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{Title: "plan-compact"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	plan := planseam.Plan{
 		Title: "跨压缩",
 		Steps: []planseam.Step{{Content: "仍然记得", Status: planseam.StatusInProgress}},

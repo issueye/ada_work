@@ -36,33 +36,21 @@ export function apply(ctx: Ctx) {
 
 func mountPoolProbe(t *testing.T, pool int) *seamtools.Registry {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 	p, err := bridge.New(bridge.Options{Name: "pool-probe", Artifact: buildArtifact(t, map[string]string{"plugin.ts": poolProbeSrc}), Pool: pool})
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("未就绪: %v", err)
-	}
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
 	return reg
 }
 
 func invokePoolTool(t *testing.T, reg *seamtools.Registry, name string, args any) (string, string) {
 	t.Helper()
 	body, err := json.Marshal(args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: name, Args: body})
 	if err != nil {
 		t.Fatalf("调用 %s 失败: %v", name, err)
@@ -135,17 +123,11 @@ export function apply(ctx: any) {
     ctx.tool({ name: "only_first", input: { type: "object", properties: {} } }, () => "x")
   }
 }`
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
-	mountBuiltin(t, app, "seam-tools", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 	p, err := bridge.New(bridge.Options{Name: "pool-mismatch", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src}), Pool: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载调用本身应成功(错误在 Ready 暴露): %v", err)
-	}
+	kernaltest.NoErr(t, err)
+	f := mountOK(t, app, p, nil)
 	if err := f.Ready(context.Background()); err == nil {
 		t.Fatal("pool 槽位工具集不一致时装配应失败")
 	}
@@ -162,19 +144,12 @@ type Ctx = {
 export function apply(ctx: Ctx) {
   ctx.waterfall("pool/probe", (input: any, next: any) => next(Number(input) + 1), 10)
 }`
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	p, err := bridge.New(bridge.Options{Name: "pool-waterfall", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src}), Pool: 2})
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("未就绪: %v", err)
-	}
+	mountReadyOK(t, app, p, nil)
 
 	arrived := make(chan int, 2)
 	release := make(chan struct{})

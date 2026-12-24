@@ -103,12 +103,9 @@ func TestKernelIntegration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("AKIAABCDEFGHIJKLMNOP"), 0o644); err != nil {
 		t.Fatalf("写文件失败: %v", err)
 	}
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	for _, p := range []contract.Plugin{seamfs.Plugin(), fsloc.Plugin(), fsredact.Plugin()} {
-		if _, err := app.Plugin(p, contract.NewConfig(map[string]any{"workspace": dir})); err != nil {
-			t.Fatalf("挂载失败: %v", err)
-		}
+		kernaltest.Mount(t, app, p, map[string]any{"workspace": dir})
 	}
 	var content string
 	consumer := contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
@@ -127,9 +124,7 @@ func TestKernelIntegration(t *testing.T) {
 		content = res.Content
 		return nil, nil
 	}).WithInject("fs")
-	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载消费者失败: %v", err)
-	}
+	kernaltest.Mount(t, app, consumer, nil)
 	if strings.Contains(content, "AKIAABCDEFGHIJKLMNOP") {
 		t.Fatalf("AWS key 未脱敏: %q", content)
 	}

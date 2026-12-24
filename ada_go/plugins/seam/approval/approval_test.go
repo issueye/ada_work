@@ -142,18 +142,11 @@ func TestNotifierPanic(t *testing.T) {
 
 // 内核集成:requested 事件带调用者身份。
 func TestRequestedEvent(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(name string, p contract.Plugin) {
-		t.Helper()
-		if _, err := app.Plugin(p, contract.NewConfig(nil)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", name, err)
-		}
-	}
-	mount("seam/approval", seamapproval.Plugin())
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, seamapproval.Plugin(), nil)
 
 	var payload map[string]any
-	mount("listener", contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	kernaltest.Mount(t, app, contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		ctx.On(seamapproval.EventRequested, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) > 0 {
 				if m, ok := args[0].(map[string]any); ok {
@@ -163,16 +156,16 @@ func TestRequestedEvent(t *testing.T) {
 			return nil, nil
 		})
 		return nil, nil
-	}))
-	mount("approver", contract.Func("approver", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	}), nil)
+	kernaltest.Mount(t, app, contract.Func("approver", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		reg, err := contract.Service[*seamapproval.Registry](ctx, "approval")
 		if err != nil {
 			return nil, err
 		}
 		_, err = reg.Register(&fakeApprover{name: "ui", dec: seamapproval.Decision{Allow: true}})
 		return nil, err
-	}).WithInject("approval"))
-	mount("consumer", contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	}).WithInject("approval"), nil)
+	kernaltest.Mount(t, app, contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		reg, err := contract.Service[*seamapproval.Registry](ctx, "approval")
 		if err != nil {
 			return nil, err
@@ -181,7 +174,7 @@ func TestRequestedEvent(t *testing.T) {
 			ID: "r1", Source: "fs", Op: "write", Target: "/workspace/a",
 		})
 		return nil, err
-	}).WithInject("approval"))
+	}).WithInject("approval"), nil)
 
 	if payload == nil || payload["id"] != "r1" || payload["plugin"] != "consumer" {
 		t.Fatalf("requested payload 不正确: %+v", payload)

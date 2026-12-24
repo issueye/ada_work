@@ -112,18 +112,13 @@ func mcpStringArg(m map[string]any, key string) string {
 // mountMCPWith 挂载 seam-tools + 可选测试依赖 + TS mcp-client。
 func mountMCPWith(t *testing.T, conf map[string]any, setup func(*kernaltest.App)) (*kernaltest.App, *seamtools.Registry) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 	if setup != nil {
 		setup(app)
 	}
 	mountInto(t, app, "../../plugins/tool/mcp-client", conf)
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return app, raw.(*seamtools.Registry)
+	return app, kernaltest.Service[*seamtools.Registry](t, app, "tools")
 }
 
 func mountMCP(t *testing.T, conf map[string]any) (*kernaltest.App, *seamtools.Registry) {
@@ -147,9 +142,7 @@ func TestMCPRegistersAndForwardsTools(t *testing.T) {
 		},
 	})
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	names := map[string]bool{}
 	for _, info := range list {
 		names[info.Name] = true
@@ -160,16 +153,12 @@ func TestMCPRegistersAndForwardsTools(t *testing.T) {
 		}
 	}
 	res, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: "mcp__fake__echo", Args: json.RawMessage(`{"text":"hi"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if res.Status != seamtools.StatusOK || mcpResultText(res) != "echo: hi" {
 		t.Fatalf("echo 结果 = %+v / %q", res, mcpResultText(res))
 	}
 	res, err = reg.Invoke(context.Background(), seamtools.CallInfo{Name: "mcp__fake__explode", Args: json.RawMessage(`{}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if res.Status != seamtools.StatusError || mcpResultText(res) != "boom" {
 		t.Fatalf("isError 应映射成 error: %+v / %q", res, mcpResultText(res))
 	}
@@ -185,9 +174,7 @@ func TestMCPMcpServersAliasAndPrefix(t *testing.T) {
 		},
 	})
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	found := false
 	for _, info := range list {
 		if info.Name == "x__fake__echo" {
@@ -209,16 +196,14 @@ func TestMCPLoadsServersFromFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, reg := mountMCPWith(t, map[string]any{"file": path}, func(app *kernaltest.App) {
-		mountBuiltin(t, app, "seam-fs", nil)
-		mountBuiltin(t, app, "fs-local", map[string]any{
+		mountBuiltinReadyOK(t, app, "seam-fs", nil)
+		mountBuiltinReadyOK(t, app, "fs-local", map[string]any{
 			"workspace": t.TempDir(),
 			"readRoots": []string{path},
 		})
 	})
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	found := false
 	for _, info := range list {
 		if info.Name == "mcp__fake__echo" {
@@ -243,13 +228,11 @@ func TestMCPDefaultFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, reg := mountMCPWith(t, map[string]any{}, func(app *kernaltest.App) {
-		mountBuiltin(t, app, "seam-fs", nil)
-		mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
+		mountBuiltinReadyOK(t, app, "seam-fs", nil)
+		mountBuiltinReadyOK(t, app, "fs-local", map[string]any{"workspace": dir})
 	})
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	found := false
 	for _, info := range list {
 		if info.Name == "mcp__fake__echo" {
@@ -268,9 +251,7 @@ func TestMCPSSEToolsList(t *testing.T) {
 		"servers": map[string]any{"fake": map[string]any{"url": srv.URL + "/sse"}},
 	})
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	found := false
 	for _, info := range list {
 		if info.Name == "mcp__fake__echo" {
@@ -289,9 +270,7 @@ func TestMCPDisabledServerIsSkipped(t *testing.T) {
 		"servers": map[string]any{"off": map[string]any{"url": srv.URL, "enabled": false}},
 	})
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	for _, info := range list {
 		if strings.HasPrefix(info.Name, "mcp__off__") {
 			t.Fatalf("enabled=false 的 server 不应注册工具: %s", info.Name)
@@ -308,9 +287,7 @@ func TestMCPBadServerIsSkipped(t *testing.T) {
 		"servers": map[string]any{"bad": map[string]any{"url": srv.URL}},
 	})
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	for _, info := range list {
 		if strings.HasPrefix(info.Name, "mcp__bad__") {
 			t.Fatalf("坏 server 的工具不应注册: %s", info.Name)
@@ -331,16 +308,14 @@ func TestMCPDisabledServerFromFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, reg := mountMCPWith(t, map[string]any{"file": path}, func(app *kernaltest.App) {
-		mountBuiltin(t, app, "seam-fs", nil)
-		mountBuiltin(t, app, "fs-local", map[string]any{
+		mountBuiltinReadyOK(t, app, "seam-fs", nil)
+		mountBuiltinReadyOK(t, app, "fs-local", map[string]any{
 			"workspace": t.TempDir(),
 			"readRoots": []string{path},
 		})
 	})
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	names := map[string]bool{}
 	for _, info := range list {
 		names[info.Name] = true
@@ -479,13 +454,11 @@ func TestMCPStdioRegistersAndForwardsTools(t *testing.T) {
 			},
 		},
 	}, func(app *kernaltest.App) {
-		mountBuiltin(t, app, "seam-shell", nil)
-		mountBuiltin(t, app, "shell-local", map[string]any{"workspace": workspace})
+		mountBuiltinReadyOK(t, app, "seam-shell", nil)
+		mountBuiltinReadyOK(t, app, "shell-local", map[string]any{"workspace": workspace})
 	})
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	found := false
 	for _, info := range list {
 		if info.Name == "mcp__fake__echo" {
@@ -496,9 +469,7 @@ func TestMCPStdioRegistersAndForwardsTools(t *testing.T) {
 		t.Fatalf("stdio server 未注册工具: %+v", list)
 	}
 	res, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: "mcp__fake__echo", Args: json.RawMessage(`{"text":"hi"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if res.Status != seamtools.StatusOK || mcpResultText(res) != "stdio: hi" {
 		t.Fatalf("stdio echo 结果 = %+v / %q", res, mcpResultText(res))
 	}

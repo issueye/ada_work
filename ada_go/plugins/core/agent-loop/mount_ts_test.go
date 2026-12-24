@@ -5,7 +5,6 @@ package agentloop_test
 
 import (
 	"context"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"sync"
 	"testing"
@@ -26,10 +25,7 @@ func ensureHostModules(t *testing.T, app *kernaltest.App) {
 	if _, done := hostModulesMounted.LoadOrStore(app, true); done {
 		return
 	}
-	f, err := app.Plugin(hostmod.Plugin(), contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 host-modules 失败: %v", err)
-	}
+	f := kernaltest.Mount(t, app, hostmod.Plugin(), nil)
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("host-modules 未就绪: %v", err)
 	}
@@ -46,10 +42,7 @@ func mountTSDir(t *testing.T, app *kernaltest.App, dir string, cfg map[string]an
 	if err != nil {
 		t.Fatalf("构造 %s 失败: %v", dir, err)
 	}
-	f, err := app.Plugin(p, contract.NewConfig(cfg))
-	if err != nil {
-		t.Fatalf("挂载 %s 失败: %v", dir, err)
-	}
+	f := kernaltest.Mount(t, app, p, cfg)
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("等待 %s 就绪失败: %v", dir, err)
 	}

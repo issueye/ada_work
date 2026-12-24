@@ -19,20 +19,13 @@ import (
 // 通过外层工具卡片展示,上报进度时必须沿用外层调用 id,否则会被控制层丢弃。
 func TestHostToolsInvokeKeepsOuterCallID(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(ctx) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	fiber, err := app.Plugin(tools.Plugin(), contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 seam-tools 失败: %v", err)
-	}
+	fiber := kernaltest.Mount(t, app, tools.Plugin(), nil)
 	if err := fiber.Ready(ctx); err != nil {
 		t.Fatalf("seam-tools 未就绪: %v", err)
 	}
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	if _, err := reg.Register(tools.ToolDef{
 		Name: "progressing", ReadOnly: true,
 		Handler: func(hctx context.Context, call tools.CallInfo) (tools.Result, error) {
@@ -96,20 +89,13 @@ func TestHostToolsInvokeKeepsOuterCallID(t *testing.T) {
 
 func TestHostToolsInvokeStripsImages(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(ctx) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	fiber, err := app.Plugin(tools.Plugin(), contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 seam-tools 失败: %v", err)
-	}
+	fiber := kernaltest.Mount(t, app, tools.Plugin(), nil)
 	if err := fiber.Ready(ctx); err != nil {
 		t.Fatalf("seam-tools 未就绪: %v", err)
 	}
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	if _, err := reg.Register(tools.ToolDef{
 		Name: "shot", ReadOnly: true,
 		Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {

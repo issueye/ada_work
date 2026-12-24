@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	workspacelocal "github.com/issueye/ada_go_v2/plugins/provider/workspace-local"
@@ -21,23 +20,16 @@ import (
 
 func TestJSWorkspaceTools(t *testing.T) {
 	alpha, beta := t.TempDir(), t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p contract.Plugin, cfg map[string]any) {
-		t.Helper()
-		if _, err := mountPlugin(t, app, p, contract.NewConfig(cfg)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-	}
-	mount(workspace.Plugin(), nil)
-	mount(workspacelocal.Plugin(), map[string]any{
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountOK(t, app, workspace.Plugin(), nil)
+	mountOK(t, app, workspacelocal.Plugin(), map[string]any{
 		"active": "alpha",
 		"workspaces": []any{
 			map[string]any{"id": "alpha", "root": alpha},
 			map[string]any{"id": "beta", "root": beta},
 		},
 	})
-	mount(seamtools.Plugin(), nil)
+	mountOK(t, app, seamtools.Plugin(), nil)
 
 	manifest, err := plugin.Load("../../plugins/tool/workspace-helper")
 	if err != nil {
@@ -48,17 +40,8 @@ func TestJSWorkspaceTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 workspace-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 workspace-helper 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("workspace-helper 未就绪: %v", err)
-	}
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
 
 	call := func(ctx context.Context, name string) seamtools.Result {
 		t.Helper()

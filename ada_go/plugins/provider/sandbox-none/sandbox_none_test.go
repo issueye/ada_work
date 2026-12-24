@@ -80,15 +80,10 @@ func TestInvalidMode(t *testing.T) {
 
 // 4. 经内核装配:seam + provider,消费者按默认后端判定。
 func TestKernelIntegration(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	if _, err := app.Plugin(seamsandbox.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam 失败: %v", err)
-	}
-	if _, err := app.Plugin(sandboxnone.Plugin(), contract.NewConfig(map[string]any{"mode": string(seamsandbox.ModeWorkspaceWrite)})); err != nil {
-		t.Fatalf("挂载 provider 失败: %v", err)
-	}
+	kernaltest.Mount(t, app, seamsandbox.Plugin(), nil)
+	kernaltest.Mount(t, app, sandboxnone.Plugin(), map[string]any{"mode": string(seamsandbox.ModeWorkspaceWrite)})
 
 	var (
 		allowWorkspace bool
@@ -115,9 +110,7 @@ func TestKernelIntegration(t *testing.T) {
 		denyPlugin = !d2.Allow
 		return nil, nil
 	}).WithInject("sandbox")
-	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载消费者失败: %v", err)
-	}
+	kernaltest.Mount(t, app, consumer, nil)
 	if !allowWorkspace || !denyPlugin {
 		t.Fatalf("判定结果不正确: allowWorkspace=%v denyPlugin=%v", allowWorkspace, denyPlugin)
 	}
@@ -125,15 +118,9 @@ func TestKernelIntegration(t *testing.T) {
 
 // 5. 无 provider 时 Get 返回 EUNIMPLEMENTED。
 func TestRegistryWithoutProvider(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamsandbox.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam 失败: %v", err)
-	}
-	registry, err := contract.Service[*seamsandbox.Registry](app.Root(), "sandbox")
-	if err != nil {
-		t.Fatalf("取服务失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, seamsandbox.Plugin(), nil)
+	registry := kernaltest.Service[*seamsandbox.Registry](t, app, "sandbox")
 	if _, err := registry.Get(""); err == nil {
 		t.Fatalf("无后端时应返回错误")
 	}

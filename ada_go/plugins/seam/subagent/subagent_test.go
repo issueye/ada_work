@@ -4,7 +4,6 @@ package subagent_test
 
 import (
 	"context"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
@@ -25,16 +24,9 @@ func (f *fakeBackend) Run(_ context.Context, req subagent.Request) (subagent.Res
 }
 
 func TestRegistrySelectsByNameAndRuns(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
-	if _, err := app.Plugin(subagent.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := app.Root().Service("subagent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reg := raw.(*subagent.Registry)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, subagent.Plugin(), nil)
+	reg := kernaltest.Service[*subagent.Registry](t, app, "subagent")
 
 	a := &fakeBackend{name: "aaa"}
 	b := &fakeBackend{name: "zzz"}
@@ -60,11 +52,8 @@ func TestRegistrySelectsByNameAndRuns(t *testing.T) {
 }
 
 func TestRegistryNoBackend(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
-	if _, err := app.Plugin(subagent.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatal(err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, subagent.Plugin(), nil)
 	raw, _ := app.Root().Service("subagent")
 	reg := raw.(*subagent.Registry)
 	if _, err := reg.Run(context.Background(), "", subagent.Request{}); err == nil {

@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -25,10 +24,9 @@ func skillTestHome(workspace string) string {
 }
 func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*kernaltest.App, *tools.Registry) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
-	mountBuiltin(t, app, "seam-fs", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
+	mountBuiltinReadyOK(t, app, "seam-fs", nil)
 	// 作用域目录是宿主绝对路径,fs-local 需要一份只读白名单才读得到
 	// (生产里由 applySkillScopes 注入,见 platform/host/cli)。
 	// 插件技能目录同样在虚拟根之外:生产的 readRoots 里也含 <插件目录>/skills,
@@ -49,7 +47,7 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	}
 	// 新建技能写绝对路径:可写白名单与只读对称,只给这两处技能目录
 	// (生产里同样由 applySkillScopes 注入,见 ADR 0032)。
-	mountBuiltin(t, app, "fs-local", map[string]any{
+	mountBuiltinReadyOK(t, app, "fs-local", map[string]any{
 		"workspace": workspace,
 		"readRoots": readRoots,
 		"writeRoots": []string{
@@ -104,18 +102,8 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	if _, ok := conf["scaffoldTeam"]; !ok {
 		conf["scaffoldTeam"] = teamSkills
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(conf))
-	if err != nil {
-		t.Fatalf("挂载 skill-helper 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("skill-helper 未就绪: %v", err)
-	}
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return app, raw.(*tools.Registry)
+	mountReadyOK(t, app, p, conf)
+	return app, kernaltest.Service[*tools.Registry](t, app, "tools")
 }
 
 // readSkillEntries 复刻宿主的装载:读一个作用域目录下所有技能的正文。

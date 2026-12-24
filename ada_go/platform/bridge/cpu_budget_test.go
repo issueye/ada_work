@@ -11,14 +11,12 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 func TestBridgeCPUBudgetKillsSpinningTool(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 	src := `
 export function apply(ctx: any) {
   ctx.tool({
@@ -32,20 +30,9 @@ export function apply(ctx: any) {
 		Artifact:  buildArtifact(t, map[string]string{"plugin.ts": src}),
 		CPUBudget: 200 * time.Millisecond,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 
 	start := time.Now()
 	res, _ := reg.Invoke(context.Background(), tools.CallInfo{Name: "spin"})

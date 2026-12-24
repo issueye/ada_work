@@ -477,10 +477,7 @@ func TestReloaderAdoptAndErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造失败: %v", err)
 	}
-	f, err := app.Plugin(p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
+	f := kernaltest.Mount(t, app, p, nil)
 	if err := r.Adopt(reloadManifest("0.1.0", nil), f); err != nil {
 		t.Fatalf("Adopt 失败: %v", err)
 	}

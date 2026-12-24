@@ -1,7 +1,6 @@
 package bridge_test
 
 import (
-	"context"
 	"fmt"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
@@ -18,8 +17,7 @@ import (
 // 必须是插件能直接用的全局,不能再回退到 node:http 的同步形状。
 func TestFetchGlobal(t *testing.T) {
 	srv := echoServer(t)
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	script := fmt.Sprintf(`type Ctx = { provide: (name: string, value: unknown) => void }
 
@@ -57,15 +55,11 @@ export async function apply(ctx: Ctx) {
 
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
 	p, err := bridge.New(bridge.Options{Name: "web-fetch", Artifact: art, HostAllow: []string{"net"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
 	svc, err := app.Root().Service("web.probe")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	data := svc.(*jsrt.Service).Data()
 
 	if numOf(data["status"]) != 200 {

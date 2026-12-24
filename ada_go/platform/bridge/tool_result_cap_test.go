@@ -18,15 +18,10 @@ import (
 
 func mountToolResultCap(t *testing.T, cfg map[string]any) *tools.Registry {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 	mountInto(t, app, "../../plugins/policy/tool-result-cap", cfg)
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw.(*tools.Registry)
+	return kernaltest.Service[*tools.Registry](t, app, "tools")
 }
 
 func registerResultTool(t *testing.T, reg *tools.Registry, name string, res tools.Result) {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"image"
 	"image/color"
@@ -31,30 +30,12 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	ws := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk, ok := builtins.Plugins()[id]
-		if !ok {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(context.Background()); err != nil {
-			t.Fatalf("插件 %s 未就绪: %v", id, err)
-		}
-	}
-	mount("seam-tools", nil)
-	mount("seam-fs", nil)
-	mount("fs-local", map[string]any{"workspace": ws})
-	mount("img-helper", nil)
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatalf("取 tools 服务失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-tools", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-fs", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "fs-local", map[string]any{"workspace": ws})
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "img-helper", nil)
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
 	return &harness{t: t, ws: ws, tools: reg}
 }
 

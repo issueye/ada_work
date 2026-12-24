@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
@@ -54,26 +53,16 @@ export function apply(ctx: any) {
 // mountProjectionProbe 挂一个同时提供 session.projection 与计数服务的 TS 插件。
 func mountProjectionProbe(t *testing.T) (*kernaltest.App, session.Session, *jsrt.Service) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-session", nil)
-	mountBuiltin(t, app, "session-memory", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
+	mountBuiltinReadyOK(t, app, "session-memory", nil)
 
 	p, err := bridge.New(bridge.Options{Name: "projection-batch", Artifact: buildArtifact(t, map[string]string{"plugin.ts": projectionBatchSrc})})
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 bridge 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("bridge 未就绪: %v", err)
-	}
-	reg, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*session.Registry](t, app, "session")
 	s, err := reg.Open(context.Background(), "", session.Meta{Title: "batch"})
 	if err != nil {
 		t.Fatalf("开会话失败: %v", err)
@@ -96,9 +85,7 @@ func projectionProbeStats(t *testing.T, svc *jsrt.Service) map[string]float64 {
 		t.Fatalf("调用 stats 失败: %v", err)
 	}
 	body, err := json.Marshal(out)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	var stats map[string]float64
 	if err := json.Unmarshal(body, &stats); err != nil {
 		t.Fatalf("stats 不是对象: %v(%s)", err, body)

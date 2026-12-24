@@ -12,7 +12,6 @@ package bridge_test
 // 「组合在一起仍然成立」——新增一个头部易变注入时,它会先红。
 
 import (
-	"context"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
@@ -33,13 +32,12 @@ const (
 func mountAllCachedInjectors(t *testing.T) *kernaltest.App {
 	t.Helper()
 	dir := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	mountBuiltin(t, app, "seam-tools", nil)
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
-	mountBuiltin(t, app, "seam-llm", nil)
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
+	mountBuiltinReadyOK(t, app, "seam-fs", nil)
+	mountBuiltinReadyOK(t, app, "fs-local", map[string]any{"workspace": dir})
+	mountBuiltinReadyOK(t, app, "seam-llm", nil)
 
 	mountStubMemory(t, app)
 	mountInto(t, app, "../../plugins/tool/tool-helper", map[string]any{

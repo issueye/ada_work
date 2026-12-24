@@ -2,7 +2,6 @@ package agentloop_test
 
 import (
 	"context"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
@@ -23,10 +22,7 @@ func mountToolText(t *testing.T, app *kernaltest.App) {
 	if err != nil {
 		t.Fatalf("构造 text-helper 失败: %v", err)
 	}
-	f, err := app.Plugin(p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 text-helper 失败: %v", err)
-	}
+	f := kernaltest.Mount(t, app, p, nil)
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("text-helper 未就绪: %v", err)
 	}

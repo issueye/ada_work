@@ -61,26 +61,17 @@ export function apply(ctx: Ctx) {
 
 func mountHostGateProbe(t *testing.T, allow []string) hostGateProbe {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
-	mountBuiltin(t, app, "seam-session", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
 
 	opts := bridge.Options{Name: "hostgate-probe", Artifact: buildArtifact(t, map[string]string{"plugin.ts": hostGateProbeSrc})}
 	if allow != nil {
 		opts.HostAllow = allow
 	}
 	p, err := bridge.New(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("未就绪: %v", err)
-	}
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 	raw, err := app.Root().Service("hostgate.probe")
 	if err != nil {
 		t.Fatalf("取探针服务失败: %v", err)
@@ -100,9 +91,7 @@ func mountHostGateProbe(t *testing.T, allow []string) hostGateProbe {
 		body = []byte(s)
 	} else {
 		body, err = json.Marshal(out)
-		if err != nil {
-			t.Fatal(err)
-		}
+		kernaltest.NoErr(t, err)
 	}
 	var got hostGateProbe
 	if err := json.Unmarshal(body, &got); err != nil {
@@ -174,8 +163,7 @@ export function apply(ctx: any) {
   ctx.provide("hostgate.mod", { probe() { return typeof get } })
 }`
 	tryMount := func(allow []string) error {
-		app := kernaltest.New(kernaltest.Options{})
-		t.Cleanup(func() { _ = app.Stop(context.Background()) })
+		app := kernaltest.NewApp(t, kernaltest.Options{})
 		p, err := bridge.New(bridge.Options{Name: "hostgate-mod", Artifact: buildArtifact(t, map[string]string{"plugin.ts": src}), HostAllow: allow})
 		if err != nil {
 			return err

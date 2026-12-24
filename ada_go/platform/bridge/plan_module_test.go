@@ -39,37 +39,16 @@ export function apply(ctx: Ctx) {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(plugin contract.Plugin) {
-		t.Helper()
-		if _, err := mountPlugin(t, app, plugin, contract.NewConfig(nil)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", plugin.Name(), err)
-		}
-	}
-	mount(session.Plugin())
-	mount(memory.Plugin())
-	mount(seamtools.Plugin())
-	bf, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 bridge 失败: %v", err)
-	}
-	if err := bf.Ready(context.Background()); err != nil {
-		t.Fatalf("bridge 未就绪: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountOK(t, app, session.Plugin(), nil)
+	mountOK(t, app, memory.Plugin(), nil)
+	mountOK(t, app, seamtools.Plugin(), nil)
+	mountReadyOK(t, app, p, nil)
 
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
+	sessions := kernaltest.Service[*session.Registry](t, app, "session")
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "plan"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 
 	ctx := session.WithSession(context.Background(), sess)
 	res, err := reg.Invoke(ctx, seamtools.CallInfo{
@@ -90,9 +69,7 @@ export function apply(ctx: Ctx) {
 	}
 
 	events, err := sess.Events(0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	var planEvents int
 	for _, ev := range events {
 		if ev.Type == planseam.EventUpdated {
@@ -107,9 +84,7 @@ export function apply(ctx: Ctx) {
 	res, err = reg.Invoke(context.Background(), seamtools.CallInfo{
 		Name: "plan_demo", Args: json.RawMessage(`{}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if res.Status != seamtools.StatusError || !strings.Contains(res.Content[0].Text, "会话") {
 		t.Fatalf("缺少会话上下文应失败: %+v", res)
 	}

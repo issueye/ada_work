@@ -55,8 +55,7 @@ func newBackgroundPlugin(t *testing.T) *kernaltest.App {
 }`)
 	writeFile(t, filepath.Join(dir, "plugin.ts"), backgroundPluginSource)
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	manifest, err := plugin.Load(dir)
 	if err != nil {
@@ -67,13 +66,7 @@ func newBackgroundPlugin(t *testing.T) *kernaltest.App {
 	if err != nil {
 		t.Fatalf("构造插件失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载插件失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("插件未就绪: %v", err)
-	}
+	mountReadyOK(t, app, p, nil)
 	return app
 }
 

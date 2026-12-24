@@ -21,15 +21,9 @@ import (
 // mountToolIndexHelper 挂上 seam-tools + 若干工具 + tool-helper(autoInject)。
 func mountToolIndexHelper(t *testing.T, cfg map[string]any) (*kernaltest.App, *seamtools.Registry) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := mountPlugin(t, app, seamtools.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam-tools 失败: %v", err)
-	}
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountOK(t, app, seamtools.Plugin(), nil)
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
 	// 4 个假工具:read_file 属「重要,直接暴露」,其余三个应只出现在索引里。
 	for _, name := range []string{"read_file", "http_request", "memory_write", "git_commit"} {
 		n := name
@@ -52,13 +46,7 @@ func mountToolIndexHelper(t *testing.T, cfg map[string]any) (*kernaltest.App, *s
 	if err != nil {
 		t.Fatalf("构造 tool-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(cfg))
-	if err != nil {
-		t.Fatalf("挂载 tool-helper 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("tool-helper 未就绪: %v", err)
-	}
+	mountReadyOK(t, app, p, cfg)
 	return app, reg
 }
 
@@ -117,9 +105,7 @@ func TestToolIndexBudget(t *testing.T) {
 		"maxIndexTools": 2, "maxDescRune": 4,
 	})
 	got, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	text := got.(*llm.Request).Messages[1].Text()
 	if !strings.Contains(text, "另有 2 个未列出") {
 		t.Fatalf("超过 maxIndexTools 时应提示查全部:\n%s", text)
@@ -219,13 +205,9 @@ func TestToolIndexIsOrderedDeterministically(t *testing.T) {
 		"autoInject": true, "exposeAll": false, "expose": []string{"read_file", "tool_find", "tool_exec"},
 	})
 	first, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	second, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	a := first.(*llm.Request).Messages[1].Text()
 	b := second.(*llm.Request).Messages[1].Text()
 	if a != b {
@@ -241,9 +223,7 @@ func TestToolIndexSkips(t *testing.T) {
 	// exposeAll=true:全部直接暴露,不产生索引消息。
 	app, _ := mountToolIndexHelper(t, map[string]any{"autoInject": true, "exposeAll": true})
 	got, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if n := len(got.(*llm.Request).Messages); n != 2 {
 		t.Fatalf("exposeAll 时不该注入,实际 %d 条", n)
 	}
@@ -251,9 +231,7 @@ func TestToolIndexSkips(t *testing.T) {
 	// 没开 autoInject:不注入。
 	appOff, _ := mountToolIndexHelper(t, map[string]any{"autoInject": false, "exposeAll": false, "expose": []string{"read_file"}})
 	got, err = appOff.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if n := len(got.(*llm.Request).Messages); n != 2 {
 		t.Fatalf("未开 autoInject 时不该注入,实际 %d 条", n)
 	}
@@ -265,9 +243,7 @@ func TestToolIndexSkips(t *testing.T) {
 		Content: []llm.Block{{Kind: llm.BlockText, Text: "【工具索引】\n(旧索引)"}},
 	})
 	got, err = app2.Root().Waterfall(context.Background(), llm.EventRequest, already)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if n := len(got.(*llm.Request).Messages); n != 3 {
 		t.Fatalf("已带索引时不应重复注入,实际 %d 条", n)
 	}

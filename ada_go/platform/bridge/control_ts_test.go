@@ -27,13 +27,10 @@ export function apply(ctx: Ctx): void {
   })
 }`,
 	})
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	p, err := bridge.New(bridge.Options{Name: "ts-control", Artifact: art})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
 	raw, err := app.Root().Service(control.ServiceName)
 	if err != nil {

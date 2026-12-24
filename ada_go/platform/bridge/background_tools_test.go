@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
@@ -27,19 +26,12 @@ import (
 
 func TestJSBackgroundHelper(t *testing.T) {
 	dir := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p contract.Plugin, cfg map[string]any) {
-		t.Helper()
-		if _, err := mountPlugin(t, app, p, contract.NewConfig(cfg)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-	}
-	mount(session.Plugin(), nil)
-	mount(memory.Plugin(), nil)
-	mount(shell.Plugin(), nil)
-	mount(shelllocal.Plugin(), map[string]any{"workspace": dir})
-	mount(seamtools.Plugin(), nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountOK(t, app, session.Plugin(), nil)
+	mountOK(t, app, memory.Plugin(), nil)
+	mountOK(t, app, shell.Plugin(), nil)
+	mountOK(t, app, shelllocal.Plugin(), map[string]any{"workspace": dir})
+	mountOK(t, app, seamtools.Plugin(), nil)
 
 	manifest, err := plugin.Load("../../plugins/tool/background-helper")
 	if err != nil {
@@ -50,25 +42,11 @@ func TestJSBackgroundHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 background-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 background-helper 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("background-helper 未就绪: %v", err)
-	}
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
+	sessions := kernaltest.Service[*session.Registry](t, app, "session")
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "bg"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	ctx := session.WithSession(context.Background(), sess)
 
 	call := func(name, args string) seamtools.Result {

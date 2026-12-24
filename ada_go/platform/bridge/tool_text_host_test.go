@@ -1,7 +1,6 @@
 package bridge_test
 
 import (
-	"context"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
@@ -18,11 +17,10 @@ import (
 // 「完全权限」开关,决定工作区外的绝对路径能不能读。
 func mountTextHelper(t *testing.T, workspace string, allowHost bool) *tools.Registry {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": workspace, "allowHost": allowHost})
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
+	mountBuiltinReadyOK(t, app, "seam-fs", nil)
+	mountBuiltinReadyOK(t, app, "fs-local", map[string]any{"workspace": workspace, "allowHost": allowHost})
 
 	manifest, err := plugin.Load("../../plugins/tool/text-helper")
 	if err != nil {
@@ -33,13 +31,9 @@ func mountTextHelper(t *testing.T, workspace string, allowHost bool) *tools.Regi
 	if err != nil {
 		t.Fatalf("构造 text-helper 失败: %v", err)
 	}
-	mount(t, app, p)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw.(*tools.Registry)
+	return kernaltest.Service[*tools.Registry](t, app, "tools")
 }
 
 // TestTextHelperHostAbsolutePath 守住绝对路径的两种结局:

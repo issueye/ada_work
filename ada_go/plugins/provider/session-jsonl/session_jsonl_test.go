@@ -279,22 +279,13 @@ func TestProjectionWithJSONL(t *testing.T) {
 // 插件经内核装配:seam 提供 Registry,provider 注册进来。
 func TestPluginThroughKernel(t *testing.T) {
 	dir := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(session.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam: %v", err)
-	}
-	fiber, err := app.Plugin(Plugin(), contract.NewConfig(map[string]any{"dir": dir, "sync": false}))
-	if err != nil {
-		t.Fatalf("挂载 provider: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, session.Plugin(), nil)
+	fiber := kernaltest.Mount(t, app, Plugin(), map[string]any{"dir": dir, "sync": false})
 	if fiber.State() != contract.Active {
 		t.Fatalf("provider 应 active,实际 %s", fiber.State())
 	}
-	registry, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatalf("取 session 服务: %v", err)
-	}
+	registry := kernaltest.Service[*session.Registry](t, app, "session")
 	s, err := registry.Open(context.Background(), "", session.Meta{Title: "kernel"})
 	if err != nil {
 		t.Fatalf("打开会话: %v", err)

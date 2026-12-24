@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/plugins/seam/ask"
@@ -65,20 +64,10 @@ func (f *bridgeAsker) Notify(_ context.Context, n ask.Notification) error {
 
 func mountAskHelper(t *testing.T, fake *bridgeAsker) (*seamtools.Registry, *ask.Registry) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p contract.Plugin) {
-		t.Helper()
-		if _, err := mountPlugin(t, app, p, contract.NewConfig(nil)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-	}
-	mount(seamtools.Plugin())
-	mount(ask.Plugin())
-	reg, err := contract.Service[*ask.Registry](app.Root(), ask.ServiceName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountOK(t, app, seamtools.Plugin(), nil)
+	mountOK(t, app, ask.Plugin(), nil)
+	reg := kernaltest.Service[*ask.Registry](t, app, ask.ServiceName)
 	if fake != nil {
 		if _, err := reg.Register(fake); err != nil {
 			t.Fatal(err)
@@ -92,17 +81,8 @@ func mountAskHelper(t *testing.T, fake *bridgeAsker) (*seamtools.Registry, *ask.
 	if err != nil {
 		t.Fatalf("构造插件失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载插件失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("插件未就绪: %v", err)
-	}
-	tl, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, nil)
+	tl := kernaltest.Service[*seamtools.Registry](t, app, "tools")
 	return tl, reg
 }
 

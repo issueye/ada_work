@@ -71,31 +71,18 @@ func mountSubagentHelper(t *testing.T, cfg map[string]any, fake *fakeSubagent) (
 
 func mountSubagentHelperWith(t *testing.T, cfg map[string]any, backend subagent.Backend) (*kernaltest.App, *seamtools.Registry, *session.Registry, *subagent.Registry) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p contract.Plugin) {
-		t.Helper()
-		if _, err := mountPlugin(t, app, p, contract.NewConfig(nil)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-	}
-	mount(session.Plugin())
-	mount(memory.Plugin())
-	mount(seamtools.Plugin())
-	mount(prompts.Plugin())
-	mount(subagent.Plugin())
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountOK(t, app, session.Plugin(), nil)
+	mountOK(t, app, memory.Plugin(), nil)
+	mountOK(t, app, seamtools.Plugin(), nil)
+	mountOK(t, app, prompts.Plugin(), nil)
+	mountOK(t, app, subagent.Plugin(), nil)
 
-	subs, err := contract.Service[*subagent.Registry](app.Root(), subagent.ServiceName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	subs := kernaltest.Service[*subagent.Registry](t, app, subagent.ServiceName)
 	if _, err := subs.Register(backend); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
 	if _, err := reg.Register(seamtools.ToolDef{
 		Name: "read_file", Summary: "读文件", ReadOnly: true,
 		Input: schema.FromMap(map[string]any{"type": "object"}),
@@ -115,17 +102,8 @@ func mountSubagentHelperWith(t *testing.T, cfg map[string]any, backend subagent.
 	if err != nil {
 		t.Fatalf("构造 subagent-helper 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(cfg))
-	if err != nil {
-		t.Fatalf("挂载 subagent-helper 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("subagent-helper 未就绪: %v", err)
-	}
-	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, cfg)
+	sessions := kernaltest.Service[*session.Registry](t, app, "session")
 	return app, reg, sessions, subs
 }
 
@@ -149,10 +127,7 @@ func subagentConfig() map[string]any {
 func TestSubagentHelperPromptSection(t *testing.T) {
 	app, _, _, _ := mountSubagentHelper(t, subagentConfig(), &fakeSubagent{})
 
-	engine, err := contract.Service[*prompts.Engine](app.Root(), "prompts")
-	if err != nil {
-		t.Fatalf("取 prompts 服务失败: %v", err)
-	}
+	engine := kernaltest.Service[*prompts.Engine](t, app, "prompts")
 	asm, err := engine.Assemble(context.Background(), prompts.AssembleInput{})
 	if err != nil {
 		t.Fatalf("组装提示失败: %v", err)
@@ -192,9 +167,7 @@ func TestJSSubagentTool(t *testing.T) {
 	})
 
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub", Workspace: "ws"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	ctx := session.WithSession(context.Background(), sess)
 	res, err := reg.Invoke(ctx, seamtools.CallInfo{
 		ID: "call-sub", Name: "subagent", SessionID: sess.ID(), TurnID: "t1", StepID: "s1",
@@ -328,9 +301,7 @@ func TestJSSubagentLiveWindowSlides(t *testing.T) {
 		return nil, nil
 	})
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if _, err := reg.Invoke(session.WithSession(context.Background(), sess), seamtools.CallInfo{
 		ID: "call-live", Name: "subagent", SessionID: sess.ID(), TurnID: "t1", StepID: "s1",
 		Args: json.RawMessage(`{"description":"审查","prompt":"看 UI"}`),
@@ -388,9 +359,7 @@ func TestJSSubagentToolErrors(t *testing.T) {
 	fake := &fakeSubagent{}
 	_, reg, sessions, _ := mountSubagentHelper(t, subagentConfig(), fake)
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	ctx := session.WithSession(context.Background(), sess)
 	invoke := func(args string) seamtools.Result {
 		t.Helper()
@@ -417,16 +386,12 @@ func TestJSSubagentToolErrors(t *testing.T) {
 	cfg["agents"].(map[string]any)["explore"].(map[string]any)["tools"] = map[string]any{"allow": []any{"nosuch"}}
 	_, reg2, sessions2, _ := mountSubagentHelper(t, cfg, fake)
 	sess2, err := sessions2.Open(context.Background(), "", session.Meta{Title: "sub2"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res2, err := reg2.Invoke(session.WithSession(context.Background(), sess2), seamtools.CallInfo{
 		ID: "call-err2", Name: "subagent", SessionID: sess2.ID(),
 		Args: json.RawMessage(`{"description":"x","prompt":"y"}`),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if res2.Status != seamtools.StatusError || !strings.Contains(res2.Content[0].Text, "不在父可见集合") {
 		t.Fatalf("越界 allow 应报错: %+v", res2)
 	}

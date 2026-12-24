@@ -51,9 +51,7 @@ func TestPrecompileWritesArtifactAndManifest(t *testing.T) {
 		t.Fatalf("artifact 应包含编译后的 plugin.ts 与 util.ts: %v", art.Files)
 	}
 	m, err := plugin.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if m.Artifact != "artifact.json" || m.Entry != "plugin.ts" {
 		t.Fatalf("清单应写入 artifact 且保留 entry: %+v", m)
 	}
@@ -63,16 +61,11 @@ func TestPrecompileWritesArtifactAndManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("加载预编译插件失败: %v", err)
 	}
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	// 第四批起 TS 插件装配要求 host.modules 在场(bridge 不再兜底)。
-	if _, err := app.Plugin(hostmod.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.Mount(t, app, hostmod.Plugin(), nil)
 	f, err := app.Plugin(p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatalf("预编译插件挂载失败: %v", err)
 	}
@@ -85,9 +78,7 @@ func TestPrecompileWritesArtifactAndManifest(t *testing.T) {
 		t.Fatalf("第二次预编译应幂等成功: %v", err)
 	}
 	again, err := os.ReadFile(filepath.Join(dir, "artifact.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if string(again) != string(body) {
 		t.Fatal("幂等的第二次预编译不应改写 artifact")
 	}

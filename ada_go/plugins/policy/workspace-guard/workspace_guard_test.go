@@ -98,10 +98,8 @@ func TestEmptyAndInvalidPatterns(t *testing.T) {
 // 5. 插件装饰器:provider 安装在链上,策略拒绝写;事件负载可序列化。
 func TestPluginDecoration(t *testing.T) {
 	root := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	if _, err := app.Plugin(workspace.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam 失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, workspace.Plugin(), nil)
 	if _, err := app.Plugin(workspacelocal.Plugin(), contract.NewConfig(map[string]any{
 		"workspaces": []any{map[string]any{"id": "repo", "root": root}},
 	})); err != nil {
@@ -112,10 +110,7 @@ func TestPluginDecoration(t *testing.T) {
 	})); err != nil {
 		t.Fatalf("挂载 policy 失败: %v", err)
 	}
-	chain, err := contract.Service[*workspace.Chain](app.Root(), workspace.ServiceName)
-	if err != nil {
-		t.Fatalf("取服务失败: %v", err)
-	}
+	chain := kernaltest.Service[*workspace.Chain](t, app, workspace.ServiceName)
 	svc, err := chain.Get()
 	if err != nil {
 		t.Fatalf("取实现失败: %v", err)

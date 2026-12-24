@@ -70,21 +70,15 @@ func (f blockingRunner) Run(_ context.Context, sess session.Session, text string
 // mount 装配 session + 内存 provider + 假 runner + agent-control,返回控制层门面。
 func mount(t *testing.T, mk func(*session.Registry) seamagent.Runner) (*kernaltest.App, *control.Client) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	for _, p := range []contract.Plugin{
 		session.Plugin(),
 		memory.Plugin(),
 		approval.Plugin(),
 	} {
-		if _, err := app.Plugin(p, contract.NewConfig(nil)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
+		kernaltest.Mount(t, app, p, nil)
 	}
-	reg, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*session.Registry](t, app, "session")
 	runner := mk(reg)
 	if _, err := app.Plugin(contract.Func("fake-agent", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("agent.runner", runner, contract.WithVersion(1), contract.WithKind("object"))
@@ -92,9 +86,7 @@ func mount(t *testing.T, mk func(*session.Registry) seamagent.Runner) (*kernalte
 	}).WithProvide("agent.runner"), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 fake agent 失败: %v", err)
 	}
-	if _, err := app.Plugin(controlgo.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 agent-control 失败: %v", err)
-	}
+	kernaltest.Mount(t, app, controlgo.Plugin(), nil)
 	raw, err := app.Root().Service(control.ServiceName)
 	if err != nil {
 		t.Fatalf("control 服务未注册: %v", err)
@@ -133,9 +125,7 @@ func (f leadingRunner) Run(_ context.Context, sess session.Session, text string)
 func TestPromptLeadingPrecedesQuestion(t *testing.T) {
 	_, c := mount(t, func(reg *session.Registry) seamagent.Runner { return leadingRunner{reg: reg} })
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "leading"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	_, err = c.Prompt(context.Background(), control.PromptRequest{
 		SessionID: info.ID, Text: "问题",
 		Leading: []control.PromptLeading{
@@ -148,9 +138,7 @@ func TestPromptLeadingPrecedesQuestion(t *testing.T) {
 	}
 
 	history, err := c.History(context.Background(), info.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	users := make([]llm.Message, 0, 2)
 	for _, u := range history {
 		if u.Kind != session.TypeUserMessage {
@@ -183,9 +171,7 @@ func TestInjectWhilePromptRunning(t *testing.T) {
 		return blockingRunner{reg: reg, release: release}
 	})
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "inject"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	done := make(chan error, 1)
 	go func() {
 		_, perr := c.Prompt(context.Background(), control.PromptRequest{SessionID: info.ID, Text: "hi"})
@@ -199,9 +185,7 @@ func TestInjectWhilePromptRunning(t *testing.T) {
 		t.Fatalf("inject 失败: %v", err)
 	}
 	history, err := c.History(context.Background(), info.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	found := false
 	for _, u := range history {
 		if strings.Contains(string(u.Data), "补充上下文") {
@@ -397,10 +381,7 @@ func (allowAll) Approve(context.Context, approval.Request) (approval.Decision, e
 
 func TestGoControlPermissionPicksAllowOption(t *testing.T) {
 	app, c := mount(t, func(reg *session.Registry) seamagent.Runner { return fakeRunner{reg: reg} })
-	reg, err := contract.Service[*approval.Registry](app.Root(), "approval")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*approval.Registry](t, app, "approval")
 	if _, err := reg.Register(allowAll{}); err != nil {
 		t.Fatalf("注册审批人失败: %v", err)
 	}
@@ -461,9 +442,7 @@ func TestGoControlStreamsDeltas(t *testing.T) {
 	})
 	sr.bus = app.Root()
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "stream"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	updates := make(chan control.Update, 16)
 	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
@@ -548,9 +527,7 @@ func TestGoControlCancelReturnsCancelled(t *testing.T) {
 		return cancelRunner{reg: reg, started: started}
 	})
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "cancel"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	type result struct {
 		turn control.TurnResult
 		err  error
@@ -608,15 +585,10 @@ func (r resumableRunner) Resume(ctx context.Context, id string) (session.Session
 
 func TestGoControlLoadResumes(t *testing.T) {
 	app, c := mount(t, func(reg *session.Registry) seamagent.Runner { return resumableRunner{reg: reg} })
-	reg, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*session.Registry](t, app, "session")
 	// 会话由 provider 直接创建,控制层内存表里没有它。
 	sess, err := reg.Open(context.Background(), "", session.Meta{Title: "persisted"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	info, err := c.Load(context.Background(), sess.ID())
 	if err != nil || info.ID != sess.ID() || info.Title != "persisted" {
 		t.Fatalf("load 应恢复既有会话: %+v err=%v", info, err)
@@ -633,9 +605,7 @@ func TestGoControlLoadResumes(t *testing.T) {
 func TestGoControlHistory(t *testing.T) {
 	_, c := mount(t, func(reg *session.Registry) seamagent.Runner { return fakeRunner{reg: reg} })
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "history"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if _, err := c.Prompt(context.Background(), control.PromptRequest{SessionID: info.ID, Text: "hi"}); err != nil {
 		t.Fatal(err)
 	}
@@ -672,9 +642,7 @@ func TestGoControlHello(t *testing.T) {
 func TestGoControlLoadWithHistory(t *testing.T) {
 	_, c := mount(t, func(reg *session.Registry) seamagent.Runner { return fakeRunner{reg: reg} })
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "load-history"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if _, err := c.Prompt(context.Background(), control.PromptRequest{SessionID: info.ID, Text: "hi"}); err != nil {
 		t.Fatal(err)
 	}
@@ -722,9 +690,7 @@ func TestGoControlReasoningDoesNotSuppressMessage(t *testing.T) {
 	})
 	rr.bus = app.Root()
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "reasoning"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	updates := make(chan control.Update, 16)
 	dispose := app.Root().On(control.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) > 0 {
@@ -767,9 +733,7 @@ func TestGoControlRejectsConcurrentPrompt(t *testing.T) {
 		return cancelRunner{reg: reg, started: started}
 	})
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "one"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -831,39 +795,27 @@ func TestGoControlCreateBindsWorkspaceByCwd(t *testing.T) {
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
 	}
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p contract.Plugin, cfg contract.Config) {
-		t.Helper()
-		if _, err := app.Plugin(p, cfg); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-	}
-	mount(session.Plugin(), contract.NewConfig(nil))
-	mount(memory.Plugin(), contract.NewConfig(nil))
-	mount(approval.Plugin(), contract.NewConfig(nil))
-	mount(workspace.Plugin(), contract.NewConfig(nil))
-	mount(workspacelocal.Plugin(), contract.NewConfig(map[string]any{
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountConfig(t, app, session.Plugin(), contract.NewConfig(nil))
+	kernaltest.MountConfig(t, app, memory.Plugin(), contract.NewConfig(nil))
+	kernaltest.MountConfig(t, app, approval.Plugin(), contract.NewConfig(nil))
+	kernaltest.MountConfig(t, app, workspace.Plugin(), contract.NewConfig(nil))
+	kernaltest.MountConfig(t, app, workspacelocal.Plugin(), contract.NewConfig(map[string]any{
 		"active": "repo",
 		"workspaces": []any{
 			map[string]any{"id": "repo", "root": root},
 		},
 	}))
-	reg, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*session.Registry](t, app, "session")
 	runner := &metaRunner{reg: reg}
-	mount(contract.Func("fake-agent", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	kernaltest.MountConfig(t, app, contract.Func("fake-agent", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("agent.runner", runner, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("agent.runner"), contract.NewConfig(nil))
-	mount(controlgo.Plugin(), contract.NewConfig(nil))
+	kernaltest.MountConfig(t, app, controlgo.Plugin(), contract.NewConfig(nil))
 
 	raw, err := app.Root().Service(control.ServiceName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	c := control.New(raw.(control.Invoker))
 	if _, err := c.Create(context.Background(), control.CreateRequest{Cwd: root}); err != nil {
 		t.Fatalf("cwd 应绑定到工作区: %v", err)
@@ -883,39 +835,27 @@ func TestGoControlLoadRebindsWorkspace(t *testing.T) {
 			*root = resolved
 		}
 	}
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p contract.Plugin, cfg contract.Config) {
-		t.Helper()
-		if _, err := app.Plugin(p, cfg); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-	}
-	mount(session.Plugin(), contract.NewConfig(nil))
-	mount(memory.Plugin(), contract.NewConfig(nil))
-	mount(approval.Plugin(), contract.NewConfig(nil))
-	mount(workspace.Plugin(), contract.NewConfig(nil))
-	mount(workspacelocal.Plugin(), contract.NewConfig(map[string]any{
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountConfig(t, app, session.Plugin(), contract.NewConfig(nil))
+	kernaltest.MountConfig(t, app, memory.Plugin(), contract.NewConfig(nil))
+	kernaltest.MountConfig(t, app, approval.Plugin(), contract.NewConfig(nil))
+	kernaltest.MountConfig(t, app, workspace.Plugin(), contract.NewConfig(nil))
+	kernaltest.MountConfig(t, app, workspacelocal.Plugin(), contract.NewConfig(map[string]any{
 		"active": "one",
 		"workspaces": []any{
 			map[string]any{"id": "one", "root": root1},
 			map[string]any{"id": "two", "root": root2},
 		},
 	}))
-	reg, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*session.Registry](t, app, "session")
 	runner := &metaRunner{reg: reg}
-	mount(contract.Func("fake-agent", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	kernaltest.MountConfig(t, app, contract.Func("fake-agent", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		_, err := ctx.Provide("agent.runner", runner, contract.WithVersion(1), contract.WithKind("object"))
 		return nil, err
 	}).WithProvide("agent.runner"), contract.NewConfig(nil))
-	mount(controlgo.Plugin(), contract.NewConfig(nil))
+	kernaltest.MountConfig(t, app, controlgo.Plugin(), contract.NewConfig(nil))
 	raw, err := app.Root().Service(control.ServiceName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	c := control.New(raw.(control.Invoker))
 
 	info, err := c.Create(context.Background(), control.CreateRequest{Cwd: root1})
@@ -934,9 +874,7 @@ func TestGoControlLoadRebindsWorkspace(t *testing.T) {
 
 	// 内存表里没有的会话走 Resume 路径,同样应按 load cwd 重新绑定。
 	persisted, err := reg.Open(context.Background(), "", session.Meta{Title: "persisted", Workspace: "two"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if _, err := c.Load(context.Background(), persisted.ID(), root1); err != nil {
 		t.Fatalf("恢复并切换 cwd 失败: %v", err)
 	}
@@ -969,9 +907,7 @@ func TestPromptImagesToRunner(t *testing.T) {
 		return runner
 	})
 	info, err := c.Create(context.Background(), control.CreateRequest{Title: "img"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	img := control.PromptImage{MimeType: "image/png", Data: "aGVsbG8="}
 	turn, err := c.Prompt(context.Background(), control.PromptRequest{SessionID: info.ID, Text: "看图", Images: []control.PromptImage{img}})
 	if err != nil {
@@ -985,9 +921,7 @@ func TestPromptImagesToRunner(t *testing.T) {
 	// 只有文字的执行器收到图片时必须报错。
 	_, plain := mount(t, func(reg *session.Registry) seamagent.Runner { return fakeRunner{reg: reg} })
 	plainInfo, err := plain.Create(context.Background(), control.CreateRequest{Title: "plain"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if _, err := plain.Prompt(context.Background(), control.PromptRequest{
 		SessionID: plainInfo.ID, Text: "看图", Images: []control.PromptImage{img},
 	}); err == nil {
@@ -1043,44 +977,27 @@ func (p *recordProvider) messages() []llm.Message {
 // 控制层在 Run 之前写开场上下文,agent-loop 之后才写问题,所以顺序由事件 seq 保证。
 func TestPromptLeadingRendersBeforeQuestion(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(ctx) })
-	mount := func(p contract.Plugin) {
-		t.Helper()
-		f, err := app.Plugin(p, contract.NewConfig(nil))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("%s 未就绪: %v", p.Name(), err)
-		}
-	}
-	mount(session.Plugin())
-	mount(memory.Plugin())
-	mount(prompts.Plugin())
-	mount(llm.Plugin())
-	mount(tools.Plugin())
-	mount(agentloop.Plugin())
-	mount(controlgo.Plugin())
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountReady(t, ctx, app, session.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, memory.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, prompts.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, llm.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, tools.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, agentloop.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, controlgo.Plugin(), nil)
 
 	rawLLM, err := app.Root().Service("llm")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	provider := &recordProvider{}
 	if _, err := rawLLM.(*llm.Registry).Register(provider); err != nil {
 		t.Fatal(err)
 	}
 	rawCtl, err := app.Root().Service(control.ServiceName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	c := control.New(rawCtl.(control.Invoker))
 
 	info, err := c.Create(ctx, control.CreateRequest{Title: "leading"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if _, err := c.Prompt(ctx, control.PromptRequest{
 		SessionID: info.ID, Text: "问题",
 		Leading: []control.PromptLeading{{Text: "## 工作区上下文\n- 代码注释用中文", Source: "测试"}},

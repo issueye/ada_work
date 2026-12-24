@@ -46,6 +46,34 @@ func run(args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
+// writeManifest 在 dir 写 plugin.json,失败 Fatal。替代各测试的
+// os.WriteFile + if err 三行样板。
+func writeManifest(t *testing.T, dir, manifest string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("写清单失败: %v", err)
+	}
+}
+
+// mustRun 运行 CLI 并断言退出码 0 且输出含 want(空串不查),返回 stdout。
+func mustRun(t *testing.T, want string, args ...string) string {
+	t.Helper()
+	code, out, errOut := run(args...)
+	if code != 0 || (want != "" && !strings.Contains(out, want)) {
+		t.Fatalf("%v 应成功且输出含 %q: code=%d err=%s out=%s", args, want, code, errOut, out)
+	}
+	return out
+}
+
+// failRun 运行 CLI 并断言退出码 1 且 stderr 含 want。
+func failRun(t *testing.T, want string, args ...string) {
+	t.Helper()
+	code, out, errOut := run(args...)
+	if code != 1 || !strings.Contains(errOut, want) {
+		t.Fatalf("%v 应失败且 stderr 含 %q: code=%d err=%s out=%s", args, want, code, errOut, out)
+	}
+}
+
 // 1. plan 文本输出与退出码。
 func TestPlanText(t *testing.T) {
 	code, out, errOut := run("plan", "../../../examples/plugins")
@@ -278,9 +306,7 @@ func TestUnknownCommand(t *testing.T) {
 func TestVerifyCaps(t *testing.T) {
 	dir := t.TempDir()
 	manifest := `{"id":"caps-demo","version":"0.1.0","kind":"go","caps":["fs.read","exec"]}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeManifest(t, dir, manifest)
 	code, out, errOut := run("verify", dir)
 	if code != 0 {
 		t.Fatalf("verify 应成功,code=%d err=%s", code, errOut)
@@ -294,9 +320,7 @@ func TestVerifyCaps(t *testing.T) {
 func TestInstallConsent(t *testing.T) {
 	dir := t.TempDir()
 	manifest := `{"id":"caps-demo","version":"0.1.0","kind":"go","caps":["fs.read"]}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeManifest(t, dir, manifest)
 	dest := t.TempDir()
 
 	code, out, errOut := run("install", dir, "-dest", dest)
@@ -319,10 +343,7 @@ func TestInstallConsent(t *testing.T) {
 // 12. list:安装后能看到索引条目。
 func TestList(t *testing.T) {
 	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"),
-		[]byte(`{"id":"list-demo","version":"0.1.0","kind":"go","caps":["fs.read"]}`), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeManifest(t, src, `{"id":"list-demo","version":"0.1.0","kind":"go","caps":["fs.read"]}`)
 	dest := t.TempDir()
 	if code, _, errOut := run("install", src, "-dest", dest, "-yes"); code != 0 {
 		t.Fatalf("安装失败: code=%d err=%s", code, errOut)
@@ -336,117 +357,42 @@ func TestList(t *testing.T) {
 	}
 }
 
-// 13. list:空安装根目录。
-func TestListEmpty(t *testing.T) {
-	code, out, errOut := run("list", "-dest", t.TempDir())
-	if code != 0 || !strings.Contains(out, "(空)") {
-		t.Fatalf("空列表输出不正确: code=%d err=%s out=%s", code, errOut, out)
-	}
-}
+// 13-18. install 生命周期 CLI 冒烟:list/uninstall/upgrade/rollback
+// 的命令分发、退出码与输出。深层语义(旧目录清理、回滚清理等)
+// 由 platform/install 同名测试覆盖,这里不重测。
+func TestInstallLifecycleSmoke(t *testing.T) {
+	mustRun(t, "(空)", "list", "-dest", t.TempDir())
+	failRun(t, "卸载失败", "uninstall", "nope", "-dest", t.TempDir())
 
-// 14. uninstall:卸载后 list 为空。
-func TestUninstall(t *testing.T) {
-	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"),
-		[]byte(`{"id":"un-demo","version":"0.1.0","kind":"go"}`), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
-	dest := t.TempDir()
-	if code, _, errOut := run("install", src, "-dest", dest); code != 0 {
-		t.Fatalf("安装失败: code=%d err=%s", code, errOut)
-	}
-	code, out, errOut := run("uninstall", "un-demo", "-dest", dest)
-	if code != 0 || !strings.Contains(out, "已卸载: un-demo") {
-		t.Fatalf("卸载输出不正确: code=%d err=%s out=%s", code, errOut, out)
-	}
-	code, out, _ = run("list", "-dest", dest)
-	if code != 0 || !strings.Contains(out, "(空)") {
-		t.Fatalf("卸载后 list 应为空: code=%d out=%s", code, out)
-	}
-}
-
-// 15. uninstall:未知 id → 退出码 1。
-func TestUninstallUnknown(t *testing.T) {
-	code, _, errOut := run("uninstall", "nope", "-dest", t.TempDir())
-	if code != 1 || !strings.Contains(errOut, "卸载失败") {
-		t.Fatalf("未知 id 应返回 1: code=%d err=%s", code, errOut)
-	}
-}
-
-// 16. upgrade:安装 0.1 后升级 0.2,旧目录被清理。
-func TestUpgrade(t *testing.T) {
-	dest := t.TempDir()
-	for _, ver := range []string{"0.1.0", "0.2.0"} {
+	installVer := func(dest, id, ver string, extra ...string) {
 		src := t.TempDir()
-		if err := os.WriteFile(filepath.Join(src, "plugin.json"),
-			[]byte(`{"id":"up-demo","version":"`+ver+`","kind":"go"}`), 0o644); err != nil {
-			t.Fatalf("写清单失败: %v", err)
-		}
-		args := []string{"install", src, "-dest", dest}
-		if ver == "0.2.0" {
-			args = []string{"upgrade", src, "-dest", dest}
-		}
-		code, out, errOut := run(args...)
-		if code != 0 {
-			t.Fatalf("%s 失败: code=%d err=%s", ver, code, errOut)
-		}
-		if ver == "0.2.0" && !strings.Contains(out, "已升级") {
-			t.Fatalf("upgrade 输出不正确: %s", out)
-		}
+		writeManifest(t, src, `{"id":"`+id+`","version":"`+ver+`","kind":"go"}`)
+		mustRun(t, "", append([]string{extra[0], src, "-dest", dest}, extra[1:]...)...)
 	}
-	if _, err := os.Stat(filepath.Join(dest, "up-demo@0.1.0")); err == nil {
-		t.Fatalf("旧版本目录应被清理")
-	}
-	code, out, _ := run("list", "-dest", dest)
-	if code != 0 || !strings.Contains(out, "up-demo@0.2.0") || strings.Contains(out, "0.1.0") {
+
+	dest := t.TempDir()
+	installVer(dest, "un-demo", "0.1.0", "install")
+	mustRun(t, "已卸载: un-demo", "uninstall", "un-demo", "-dest", dest)
+	mustRun(t, "(空)", "list", "-dest", dest)
+
+	dest = t.TempDir()
+	installVer(dest, "up-demo", "0.1.0", "install")
+	src := t.TempDir()
+	writeManifest(t, src, `{"id":"up-demo","version":"0.2.0","kind":"go"}`)
+	mustRun(t, "已升级", "upgrade", src, "-dest", dest)
+	if out := mustRun(t, "up-demo@0.2.0", "list", "-dest", dest); strings.Contains(out, "0.1.0") {
 		t.Fatalf("list 应只显示最新版本:\n%s", out)
 	}
-}
 
-// 17. upgrade -keep 后 rollback:回到旧版本并清理新版本。
-func TestRollback(t *testing.T) {
-	dest := t.TempDir()
-	for _, ver := range []string{"0.1.0", "0.2.0"} {
-		src := t.TempDir()
-		if err := os.WriteFile(filepath.Join(src, "plugin.json"),
-			[]byte(`{"id":"rb-demo","version":"`+ver+`","kind":"go"}`), 0o644); err != nil {
-			t.Fatalf("写清单失败: %v", err)
-		}
-		args := []string{"install", src, "-dest", dest}
-		if ver == "0.2.0" {
-			args = []string{"upgrade", src, "-dest", dest, "-keep"}
-		}
-		if code, _, errOut := run(args...); code != 0 {
-			t.Fatalf("%s 失败: code=%d err=%s", ver, code, errOut)
-		}
-	}
-	code, out, errOut := run("rollback", "rb-demo", "-dest", dest)
-	if code != 0 || !strings.Contains(out, "已回滚: rb-demo → 0.1.0") {
-		t.Fatalf("回滚输出不正确: code=%d err=%s out=%s", code, errOut, out)
-	}
-	if _, err := os.Stat(filepath.Join(dest, "rb-demo@0.2.0")); err == nil {
-		t.Fatalf("新版本目录应被删除")
-	}
-	code, out, _ = run("list", "-dest", dest)
-	if code != 0 || !strings.Contains(out, "rb-demo@0.1.0") || strings.Contains(out, "0.2.0") {
+	dest = t.TempDir()
+	installVer(dest, "rb-demo", "0.1.0", "install")
+	failRun(t, "回滚失败", "rollback", "rb-demo", "-dest", dest)
+	src = t.TempDir()
+	writeManifest(t, src, `{"id":"rb-demo","version":"0.2.0","kind":"go"}`)
+	mustRun(t, "", "upgrade", src, "-dest", dest, "-keep")
+	mustRun(t, "已回滚: rb-demo → 0.1.0", "rollback", "rb-demo", "-dest", dest)
+	if out := mustRun(t, "rb-demo@0.1.0", "list", "-dest", dest); strings.Contains(out, "0.2.0") {
 		t.Fatalf("回滚后 list 应只显示 0.1.0:\n%s", out)
-	}
-}
-
-// 18. rollback:没有旧版本 → 退出码 1。
-func TestRollbackNoPrevious(t *testing.T) {
-	dest := t.TempDir()
-	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"),
-		[]byte(`{"id":"rb-demo","version":"0.1.0","kind":"go"}`), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
-	if code, _, errOut := run("install", src, "-dest", dest); code != 0 {
-		t.Fatalf("安装失败: code=%d err=%s", code, errOut)
-	}
-	code, _, errOut := run("rollback", "rb-demo", "-dest", dest)
-	if code != 1 || !strings.Contains(errOut, "回滚失败") {
-		t.Fatalf("单版本回滚应返回 1: code=%d err=%s", code, errOut)
 	}
 }
 
@@ -465,9 +411,7 @@ func TestCapsNone(t *testing.T) {
 func TestCapsValid(t *testing.T) {
 	dir := t.TempDir()
 	manifest := `{"id":"cap-demo","version":"0.1.0","kind":"go","trust":"third-party","caps":["fs.read"]}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeManifest(t, dir, manifest)
 	code, out, errOut := run("caps", dir)
 	if code != 0 {
 		t.Fatalf("caps 应成功: code=%d err=%s", code, errOut)
@@ -481,9 +425,7 @@ func TestCapsValid(t *testing.T) {
 func TestCapsTrustDenied(t *testing.T) {
 	dir := t.TempDir()
 	manifest := `{"id":"cap-demo","version":"0.1.0","kind":"go","trust":"third-party","caps":["fs.write"]}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeManifest(t, dir, manifest)
 	code, out, errOut := run("caps", dir)
 	if code != 1 || !strings.Contains(errOut, "授权失败") {
 		t.Fatalf("trust 不足应返回 1: code=%d err=%s", code, errOut)
@@ -497,9 +439,7 @@ func TestCapsTrustDenied(t *testing.T) {
 func TestCapsJSON(t *testing.T) {
 	dir := t.TempDir()
 	manifest := `{"id":"cap-demo","version":"0.1.0","kind":"go","trust":"third-party","caps":["fs.read"]}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeManifest(t, dir, manifest)
 	code, out, _ := run("caps", dir, "-json")
 	if code != 0 {
 		t.Fatalf("caps -json 应成功: code=%d", code)
@@ -529,9 +469,7 @@ func TestUpBuiltinSecurityStack(t *testing.T) {
 		if err := os.MkdirAll(sub, 0o755); err != nil {
 			t.Fatalf("建目录失败: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(sub, "plugin.json"), []byte(body), 0o644); err != nil {
-			t.Fatalf("写清单失败: %v", err)
-		}
+		writeManifest(t, sub, body)
 	}
 	writeManifest("seam-fs", `{"id":"seam-fs","version":"0.1.0","kind":"go","provide":["fs"]}`)
 	writeManifest("fs-local", `{"id":"fs-local","version":"0.1.0","kind":"go","inject":{"required":["fs"]},"config":{"workspace":"`+strings.ReplaceAll(workspace, `\`, `\\`)+`"}}`)
@@ -547,63 +485,42 @@ func TestUpBuiltinSecurityStack(t *testing.T) {
 	}
 }
 
-// 24. update:从离线仓库更新到更高版本;再次更新提示已是最新。
-func TestUpdateFromRepo(t *testing.T) {
-	dest := t.TempDir()
-	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"),
-		[]byte(`{"id":"up-demo","version":"0.1.0","kind":"go"}`), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
-	if code, _, errOut := run("install", src, "-dest", dest); code != 0 {
-		t.Fatalf("安装失败: %s", errOut)
-	}
+// 24. update CLI 冒烟:从离线仓库更新;再次更新提示已是最新。
+// 仓库校验/索引语义由 platform/install 同名测试覆盖。
+func TestUpdateFromRepoSmoke(t *testing.T) {
+	dest, src := t.TempDir(), t.TempDir()
+	writeManifest(t, src, `{"id":"up-demo","version":"0.1.0","kind":"go"}`)
+	mustRun(t, "", "install", src, "-dest", dest)
 
 	repo := t.TempDir()
 	rel := filepath.Join("plugins", "up-demo@0.2.0")
 	abs := filepath.Join(repo, rel)
 	if err := os.MkdirAll(abs, 0o755); err != nil {
-		t.Fatalf("建目录失败: %v", err)
+		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(abs, "plugin.json"),
-		[]byte(`{"id":"up-demo","version":"0.2.0","kind":"go"}`), 0o644); err != nil {
-		t.Fatalf("写仓库清单失败: %v", err)
-	}
+	writeManifest(t, abs, `{"id":"up-demo","version":"0.2.0","kind":"go"}`)
 	info, err := install.VerifyDir(abs, install.Options{})
 	if err != nil {
-		t.Fatalf("校验仓库插件失败: %v", err)
+		t.Fatal(err)
 	}
-	index := map[string]any{"entries": []install.RepoEntry{
+	data, _ := json.Marshal(map[string]any{"entries": []install.RepoEntry{
 		{ID: "up-demo", Version: "0.2.0", Dir: rel, Digest: info.Digest},
-	}}
-	data, _ := json.Marshal(index)
+	}})
 	if err := os.WriteFile(filepath.Join(repo, install.RepoFile), data, 0o644); err != nil {
-		t.Fatalf("写仓库索引失败: %v", err)
+		t.Fatal(err)
 	}
-
-	code, out, errOut := run("update", "up-demo", "-repo", repo, "-dest", dest)
-	if code != 0 || !strings.Contains(out, "已更新: up-demo@0.2.0") {
-		t.Fatalf("更新失败: code=%d err=%s out=%s", code, errOut, out)
-	}
-	code, out, _ = run("list", "-dest", dest)
-	if code != 0 || !strings.Contains(out, "up-demo@0.2.0") || strings.Contains(out, "0.1.0") {
+	mustRun(t, "已更新: up-demo@0.2.0", "update", "up-demo", "-repo", repo, "-dest", dest)
+	if out := mustRun(t, "up-demo@0.2.0", "list", "-dest", dest); strings.Contains(out, "0.1.0") {
 		t.Fatalf("更新后 list 不正确:\n%s", out)
 	}
-
-	code, _, errOut = run("update", "up-demo", "-repo", repo, "-dest", dest)
-	if code != 1 || !strings.Contains(errOut, "更新失败") {
-		t.Fatalf("已是最新应失败: code=%d err=%s", code, errOut)
-	}
+	failRun(t, "更新失败", "update", "up-demo", "-repo", repo, "-dest", dest)
 }
 
 // 25. update -require-repo-signature:缺签名 → 退出码 1。
 func TestUpdateRequiresRepoSignature(t *testing.T) {
 	dest := t.TempDir()
 	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"),
-		[]byte(`{"id":"sig-demo","version":"0.1.0","kind":"go"}`), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeManifest(t, src, `{"id":"sig-demo","version":"0.1.0","kind":"go"}`)
 	if code, _, errOut := run("install", src, "-dest", dest); code != 0 {
 		t.Fatalf("安装失败: %s", errOut)
 	}
@@ -655,19 +572,14 @@ func TestRepo(t *testing.T) {
 func TestUpdateRemote(t *testing.T) {
 	dest := t.TempDir()
 	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "plugin.json"),
-		[]byte(`{"id":"remote-demo","version":"0.1.0","kind":"go"}`), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeManifest(t, src, `{"id":"remote-demo","version":"0.1.0","kind":"go"}`)
 	if code, _, errOut := run("install", src, "-dest", dest); code != 0 {
 		t.Fatalf("安装失败: %s", errOut)
 	}
 
 	pluginSrc := t.TempDir()
 	manifest := `{"id":"remote-demo","version":"0.2.0","kind":"go"}`
-	if err := os.WriteFile(filepath.Join(pluginSrc, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeManifest(t, pluginSrc, manifest)
 	info, err := install.VerifyDir(pluginSrc, install.Options{})
 	if err != nil {
 		t.Fatalf("校验失败: %v", err)
@@ -731,9 +643,7 @@ func TestCheck(t *testing.T) {
 		t.Fatalf("建目录失败: %v", err)
 	}
 	manifest := `{"id":"bad","version":"0.1.0","kind":"go","trust":"third-party","caps":["fs.write"]}`
-	if err := os.WriteFile(filepath.Join(sub, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("写清单失败: %v", err)
-	}
+	writeManifest(t, sub, manifest)
 	code, out, errOut = run("check", bad)
 	if code != 1 || !strings.Contains(out, "能力: 失败") {
 		t.Fatalf("非法 caps 应失败: code=%d err=%s out=%s", code, errOut, out)

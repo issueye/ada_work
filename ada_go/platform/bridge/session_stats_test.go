@@ -11,25 +11,18 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
 
 func mountSessionStatsTS(t *testing.T) (session.Session, *kernaltest.App) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-session", nil)
-	mountBuiltin(t, app, "session-memory", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
+	mountBuiltinReadyOK(t, app, "session-memory", nil)
 	mountInto(t, app, "../../plugins/tool/session-stats", nil)
-	reg, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*session.Registry](t, app, "session")
 	s, err := reg.Open(context.Background(), "", session.Meta{Title: "stats"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	return s, app
 }
 
@@ -71,9 +64,7 @@ func TestSessionStatsTSProjection(t *testing.T) {
 	}
 	state := sv.State()
 	body, err := json.Marshal(state)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	var fields map[string]float64
 	if err := json.Unmarshal(body, &fields); err != nil {
 		t.Fatal(err)
@@ -95,9 +86,7 @@ func TestSessionStatsTSProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, err = s.Project("turn-stats")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if got := v.(statsView).TokenCount(); got != 35 {
 		t.Fatalf("第二次真实用量应校准为 35（不累加历史调用），实际 %d", got)
 	}

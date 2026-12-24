@@ -19,12 +19,11 @@ func TestNodeBuiltins(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello node"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	// 先装 fs seam 与本地实现,再挂 JS 插件;node:fs 的根从 Chain.Root 取。
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
+	mountBuiltinReadyOK(t, app, "seam-fs", nil)
+	mountBuiltinReadyOK(t, app, "fs-local", map[string]any{"workspace": dir})
 	if _, err := app.Root().Service("fs"); err != nil {
 		t.Fatal(err)
 	}
@@ -76,15 +75,11 @@ export function apply(ctx: Ctx) {
 		Name: "node-plugin", Artifact: art,
 		Inject: contract.Inject{Names: []string{"fs"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
 	raw, err := app.Root().Service("node.probe")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	svc, ok := raw.(*jsrt.Service)
 	if !ok {
 		t.Fatalf("服务类型不对: %T", raw)
@@ -131,13 +126,12 @@ export function apply(ctx: Ctx) {
 // 否则它会成为绕过 fs-sandbox/caps-gate 的第二条路径。
 func TestNodeFSDisabledByPolicy(t *testing.T) {
 	dir := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-fs", nil)
-	mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
-	mountBuiltin(t, app, "seam-sandbox", nil)
-	mountBuiltin(t, app, "sandbox-none", map[string]any{"mode": "read-only"})
-	mountBuiltin(t, app, "fs-sandbox", map[string]any{"backend": "sandbox-none"})
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-fs", nil)
+	mountBuiltinReadyOK(t, app, "fs-local", map[string]any{"workspace": dir})
+	mountBuiltinReadyOK(t, app, "seam-sandbox", nil)
+	mountBuiltinReadyOK(t, app, "sandbox-none", map[string]any{"mode": "read-only"})
+	mountBuiltinReadyOK(t, app, "fs-sandbox", map[string]any{"backend": "sandbox-none"})
 
 	art := buildArtifact(t, map[string]string{
 		"plugin.ts": `import fs from "node:fs"
@@ -147,13 +141,8 @@ export function apply() { fs.readFileSync("a.txt") }`,
 		Name: "node-fs-policy", Artifact: art,
 		Inject: contract.Inject{Names: []string{"fs"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
+	f := mountOK(t, app, p, nil)
 	if err := f.Ready(context.Background()); err == nil || !strings.Contains(err.Error(), "no file system") {
 		t.Fatalf("有 fs 策略时 node:fs 应不可用,实际 %v", err)
 	}

@@ -49,19 +49,6 @@ func (f *fakeShell) Open(_ context.Context, _ seamshell.Command) (seamshell.Sess
 
 func (f *fakeShell) Env() seamshell.Env { return fakeEnv{} }
 
-func mount(t *testing.T, app *kernaltest.App, p contract.Plugin) contract.Fiber {
-	t.Helper()
-	ensureHostModules(t, app)
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载插件失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("插件未就绪: %v", err)
-	}
-	return f
-}
-
 //  1. 脚本工具返回 {status, content, details, terminate} 时,必须映射成真实工具结果;
 //     普通字符串/对象返回值保持旧契约。
 func TestJSToolResultMapping(t *testing.T) {
@@ -80,27 +67,19 @@ export function apply(ctx: Ctx) {
 }`,
 	})
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount(t, app, tools.Plugin())
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountReadyOK(t, app, tools.Plugin(), nil)
 
 	p, err := bridge.New(bridge.Options{
 		Name: "js-tools", Artifact: art,
 		Inject: contract.Inject{Names: []string{"tools"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	var mappedTimeout time.Duration
 	for _, item := range list {
 		if item.Name == "mapped" {
@@ -112,9 +91,7 @@ export function apply(ctx: Ctx) {
 	}
 
 	res, err := reg.Invoke(context.Background(), tools.CallInfo{Name: "mapped", Args: json.RawMessage(`{"x":"y"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if res.Status != tools.StatusError || !res.Terminate {
 		t.Fatalf("结构化结果未映射: %+v", res)
 	}
@@ -145,33 +122,27 @@ export function apply(ctx: Ctx) {
 }`,
 	})
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount(t, app, seamshell.Plugin())
-	mount(t, app, tools.Plugin())
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountReadyOK(t, app, seamshell.Plugin(), nil)
+	mountReadyOK(t, app, tools.Plugin(), nil)
 
 	fake := &fakeShell{}
-	mount(t, app, contract.Func("fake-shell", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	mountReadyOK(t, app, contract.Func("fake-shell", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
 			return nil, err
 		}
 		return chain.Install(fake)
-	}).WithInject("shell"))
+	}).WithInject("shell"), nil)
 
 	p, err := bridge.New(bridge.Options{
 		Name: "js-shell", Artifact: art, HostAllow: []string{"shell"},
 		Inject: contract.Inject{Names: []string{"tools", "shell"}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	res, err := reg.Invoke(context.Background(), tools.CallInfo{Name: "exec_probe"})
 	if err != nil || res.Status != tools.StatusOK {
 		t.Fatalf("exec_probe 调用失败: %+v %v", res, err)

@@ -56,21 +56,14 @@ func TestDenied(t *testing.T) {
 // 3. 内核集成:优先使用注入的 caps 服务。
 func TestServiceBroker(t *testing.T) {
 	t.Setenv(secretsenv.EnvPrefix+"GITHUB_TOKEN", "tok")
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	mount := func(name string, p contract.Plugin, cfg map[string]any) {
-		t.Helper()
-		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", name, err)
-		}
-	}
-	mount("seam/secrets", seamsecrets.Plugin(), nil)
-	mount("secrets-env", secretsenv.Plugin(), map[string]any{"allow": []string{"GITHUB_TOKEN"}})
-	mount("caps-static", capsstatic.Plugin(), map[string]any{
+	kernaltest.Mount(t, app, seamsecrets.Plugin(), nil)
+	kernaltest.Mount(t, app, secretsenv.Plugin(), map[string]any{"allow": []string{"GITHUB_TOKEN"}})
+	kernaltest.Mount(t, app, capsstatic.Plugin(), map[string]any{
 		"grants": map[string][]string{"consumer": {"secrets.GITHUB_TOKEN"}},
 	})
-	mount("secrets-guard", secretsguard.Plugin(), nil)
+	kernaltest.Mount(t, app, secretsguard.Plugin(), nil)
 
 	var got string
 	consumer := contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
@@ -85,9 +78,7 @@ func TestServiceBroker(t *testing.T) {
 		got, err = g.Get(ctx.Context(), "GITHUB_TOKEN")
 		return nil, err
 	}).WithInject("secrets")
-	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("消费者应通过 caps 服务授权: %v", err)
-	}
+	kernaltest.Mount(t, app, consumer, nil)
 	if got != "tok" {
 		t.Fatalf("读取内容不正确: %q", got)
 	}

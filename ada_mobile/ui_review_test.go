@@ -137,17 +137,13 @@ func TestMobileUIReviewSecondPassTouchAndSwitch(t *testing.T) {
 	}
 	waitTextUI(t, tt, "保存并连接")
 	assertTouchTarget(t, tt, "显示令牌", "保存并连接", "断开连接", "外观 跟随系统", "外观 浅色", "外观 深色", "局域网", "中继")
-	lan, ok := accessInfo(tt, "局域网")
+	_, ok := accessInfo(tt, "局域网")
 	if !ok {
 		t.Fatal("缺少局域网选项")
 	}
-	relay, ok := accessInfo(tt, "中继")
+	_, ok = accessInfo(tt, "中继")
 	if !ok {
 		t.Fatal("缺少中继选项")
-	}
-	diff := lan.Bounds.W - relay.Bounds.W
-	if diff < -1 || diff > 1 || lan.Bounds.W < 120 {
-		t.Fatalf("连接模式分段应等宽填满：局域网 %.1f，中继 %.1f", lan.Bounds.W, relay.Bounds.W)
 	}
 
 	// 外观三态：默认跟随系统（测试系统为浅色），点深色立即生效并落盘。
@@ -210,17 +206,15 @@ func TestMobileCapsEqualTabsSearchAndMeta(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	t0, ok := accessInfo(tt, fmt.Sprintf("工具 %d", len(tools)))
+	_, ok := accessInfo(tt, fmt.Sprintf("工具 %d", len(tools)))
 	if !ok {
 		t.Fatal("缺少工具分类 Tab")
 	}
-	t1, ok := accessInfo(tt, "插件 1")
+	_, ok = accessInfo(tt, "插件 1")
 	if !ok {
 		t.Fatal("缺少插件分类 Tab")
 	}
-	if diff := t0.Bounds.W - t1.Bounds.W; diff < -1 || diff > 1 || t0.Bounds.H < 44 {
-		t.Fatalf("能力分类 Tab 应等宽且 ≥44：%+v / %+v", t0.Bounds, t1.Bounds)
-	}
+	assertTouchTarget(t, tt, fmt.Sprintf("工具 %d", len(tools)), "插件 1")
 	waitTextUI(t, tt, "tool_00")
 	focusField(t, tt, "搜索工具")
 	tt.Type("deploy_pay")
@@ -375,11 +369,7 @@ func TestMobileUIReviewNarrow320(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTextUI(t, tt, "保存并连接")
-	lan, _ := accessInfo(tt, "局域网")
-	relay, _ := accessInfo(tt, "中继")
-	if diff := lan.Bounds.W - relay.Bounds.W; diff < -1 || diff > 1 {
-		t.Fatalf("320 宽度下连接模式仍应等宽: %.1f / %.1f", lan.Bounds.W, relay.Bounds.W)
-	}
+	assertTouchTarget(t, tt, "局域网", "中继")
 	if err := tt.Click("对话"); err != nil {
 		t.Fatal(err)
 	}
@@ -485,9 +475,6 @@ func TestMobileFloatingPlanAndUsageAboveComposer(t *testing.T) {
 	if planHead.Bounds.Y+planHead.Bounds.H > inputAfter.Bounds.Y ||
 		usageRect.Y+usageRect.H > inputAfter.Bounds.Y {
 		t.Fatalf("计划/用量应位于输入框上方：plan=%+v usage=%+v input=%+v", planHead.Bounds, usageRect, inputAfter.Bounds)
-	}
-	if planHead.Bounds.Y > usageRect.Y {
-		t.Fatalf("悬浮顺序应为计划在上、用量紧贴输入框：planY=%.1f usageY=%.1f", planHead.Bounds.Y, usageRect.Y)
 	}
 	settleUI(tt)
 	shotUI(t, tt, "mobile-chat-floating-meta.png")

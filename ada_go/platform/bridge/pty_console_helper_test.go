@@ -14,7 +14,6 @@ import (
 	"github.com/issueye/ada_go_v2/platform/assemble"
 	"github.com/issueye/ada_go_v2/platform/caps"
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
@@ -71,24 +70,10 @@ func (f *fakeTerminalHost) Invoke(_ context.Context, sessionID, method string, p
 
 func mountPTYConsoleHelper(t *testing.T, fake *fakeTerminalHost) *seamtools.Registry {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p contract.Plugin) {
-		t.Helper()
-		f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-		if err := f.Ready(context.Background()); err != nil {
-			t.Fatalf("%s 未就绪: %v", p.Name(), err)
-		}
-	}
-	mount(seamtools.Plugin())
-	mount(rpc.Plugin())
-	reg, err := contract.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountReadyOK(t, app, seamtools.Plugin(), nil)
+	mountReadyOK(t, app, rpc.Plugin(), nil)
+	reg := kernaltest.Service[*rpc.Registry](t, app, rpc.ServiceName)
 	if _, err := reg.Set(fake); err != nil {
 		t.Fatal(err)
 	}
@@ -101,20 +86,15 @@ func mountPTYConsoleHelper(t *testing.T, fake *fakeTerminalHost) *seamtools.Regi
 	if err != nil {
 		t.Fatalf("构造 pty-console 失败: %v", err)
 	}
-	mount(p)
-	tools, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, nil)
+	tools := kernaltest.Service[*seamtools.Registry](t, app, "tools")
 	return tools
 }
 
 func callPTYTool(t *testing.T, reg *seamtools.Registry, name string, args map[string]any) seamtools.Result {
 	t.Helper()
 	raw, err := json.Marshal(args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: name, SessionID: "s1", Args: raw})
 	if err != nil {
 		t.Fatalf("%s 调用失败: %v", name, err)

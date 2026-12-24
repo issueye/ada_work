@@ -128,20 +128,13 @@ func TestNoSandboxBackendFailsClosed(t *testing.T) {
 // 4. 与内核装配:seam/sandbox + sandbox-none + seam/shell + shell-local + shell-guard。
 func TestKernelIntegration(t *testing.T) {
 	dir := t.TempDir()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	mount := func(name string, p contract.Plugin, cfg map[string]any) {
-		t.Helper()
-		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", name, err)
-		}
-	}
-	mount("seam/shell", seamshell.Plugin(), nil)
-	mount("seam/sandbox", seamsandbox.Plugin(), nil)
-	mount("shell-local", shelllocal.Plugin(), map[string]any{"workspace": dir})
-	mount("sandbox-none", sandboxnone.Plugin(), map[string]any{"mode": string(seamsandbox.ModeReadOnly)})
-	mount("shell-guard", shellguard.Plugin(), map[string]any{"allow": allowPrograms()})
+	kernaltest.Mount(t, app, seamshell.Plugin(), nil)
+	kernaltest.Mount(t, app, seamsandbox.Plugin(), nil)
+	kernaltest.Mount(t, app, shelllocal.Plugin(), map[string]any{"workspace": dir})
+	kernaltest.Mount(t, app, sandboxnone.Plugin(), map[string]any{"mode": string(seamsandbox.ModeReadOnly)})
+	kernaltest.Mount(t, app, shellguard.Plugin(), map[string]any{"allow": allowPrograms()})
 
 	var (
 		output    string
@@ -164,9 +157,7 @@ func TestKernelIntegration(t *testing.T) {
 		_, deniedErr = sh.Run(context.Background(), seamshell.Command{Program: "forbidden-program"})
 		return nil, nil
 	}).WithInject("shell")
-	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载消费者失败: %v", err)
-	}
+	kernaltest.Mount(t, app, consumer, nil)
 
 	if output == "" {
 		t.Fatalf("白名单命令没有输出")
@@ -178,15 +169,9 @@ func TestKernelIntegration(t *testing.T) {
 
 // 5. 无 provider 时 Get 返回 EUNIMPLEMENTED。
 func TestKernelWithoutProvider(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamshell.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam 失败: %v", err)
-	}
-	chain, err := contract.Service[*seamshell.Chain](app.Root(), "shell")
-	if err != nil {
-		t.Fatalf("取服务失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, seamshell.Plugin(), nil)
+	chain := kernaltest.Service[*seamshell.Chain](t, app, "shell")
 	if _, err := chain.Get(); err == nil {
 		t.Fatalf("没有 provider 时 Get 应失败")
 	}

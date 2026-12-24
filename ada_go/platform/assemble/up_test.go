@@ -14,8 +14,7 @@ import (
 
 func newApp(t *testing.T) *kernaltest.App {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	return app
 }
 

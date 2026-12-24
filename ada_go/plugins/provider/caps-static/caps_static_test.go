@@ -12,17 +12,13 @@ import (
 
 // caps-static 提供 *caps.Broker 服务,grants 来自配置。
 func TestProvidesBroker(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	if _, err := app.Plugin(capsstatic.Plugin(), contract.NewConfig(map[string]any{
 		"grants": map[string][]string{"p": {"fs.read"}},
 	})); err != nil {
 		t.Fatalf("挂载失败: %v", err)
 	}
-	broker, err := contract.Service[*caps.Broker](app.Root(), "caps")
-	if err != nil {
-		t.Fatalf("取服务失败: %v", err)
-	}
+	broker := kernaltest.Service[*caps.Broker](t, app, "caps")
 	if err := broker.Authorize(context.Background(), "p", "fs.read", "/workspace/a"); err != nil {
 		t.Fatalf("已授权能力应通过: %v", err)
 	}

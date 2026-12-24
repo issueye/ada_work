@@ -26,28 +26,13 @@ import (
 // 投影存在且超过 contextBudget 时,agent 必须返回 ECONTEXT,而不是把超长请求发给模型。
 func TestContextBudgetReturnsECONTEXT(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(ctx) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
 	mountSessionStats(t, app)
-	mount("seam-prompts", nil)
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps": []replay.Step{{Response: llm.Response{
 			Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "ok"}}},
 			Finish:  llm.FinishStop,
@@ -55,18 +40,12 @@ func TestContextBudgetReturnsECONTEXT(t *testing.T) {
 		"models":       []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}},
 		"defaultModel": "replay",
 	})
-	mount("seam-tools", nil)
-	mount("agent-loop", map[string]any{"model": "replay", "contextBudget": 1})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay", "contextBudget": 1})
 
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	_, err = ag.Run(ctx, sess, "hello")
 	if !seamerr.Is(err, seamerr.ErrContext) {
 		t.Fatalf("应返回 ECONTEXT,实际 %v", err)
@@ -76,29 +55,14 @@ func TestContextBudgetReturnsECONTEXT(t *testing.T) {
 // 超预算时 agent 应调用 compaction 服务,压缩后继续请求,而不是直接拒绝。
 func TestCompactionFitsBudget(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(ctx) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
 	mountSessionStats(t, app)
 	mountCompactionBasic(t, app, map[string]any{"keepRecent": 4, "maxSummaryRune": 512})
-	mount("seam-prompts", nil)
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps": []replay.Step{{Response: llm.Response{
 			Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "done"}}},
 			Finish:  llm.FinishStop,
@@ -106,18 +70,12 @@ func TestCompactionFitsBudget(t *testing.T) {
 		"models":       []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}},
 		"defaultModel": "replay",
 	})
-	mount("seam-tools", nil)
-	mount("agent-loop", map[string]any{"model": "replay", "contextBudget": 300})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay", "contextBudget": 300})
 
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	long := strings.Repeat("x", 200)
 	for i := 0; i < 12; i++ {
 		data, _ := json.Marshal(llm.Message{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: long}}})
@@ -141,29 +99,14 @@ func TestCompactionFitsBudget(t *testing.T) {
 // 首次响应真实用量 650 达到 1000×50%=500，下一次调用前应写入 compact/summary 并继续完成。
 func TestAutoCompactionAtModelWindowThreshold(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(ctx) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
 	mountSessionStats(t, app)
 	mountCompactionBasic(t, app, map[string]any{"keepRecent": 4, "maxSummaryRune": 512})
-	mount("seam-prompts", nil)
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps": []replay.Step{
 			toolStep("c1", "ghost", 600, 50),
 			finalStep("done-after-compress", 10, 2),
@@ -171,25 +114,17 @@ func TestAutoCompactionAtModelWindowThreshold(t *testing.T) {
 		"models":       []llm.ModelInfo{{ID: "replay", ContextWindow: 1000}},
 		"defaultModel": "replay",
 	})
-	mount("seam-tools", nil)
-	mount("agent-loop", map[string]any{"model": "replay", "compactThreshold": 50, "maxRepeatedFailures": -1})
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay", "compactThreshold": 50, "maxRepeatedFailures": -1})
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{Title: "auto-compact"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := ag.Run(ctx, sess, "go")
 	if err != nil || res.Text != "done-after-compress" || res.Steps != 2 || res.ToolCalls != 1 {
 		t.Fatalf("达到阈值应自动压缩后继续: res=%+v err=%v", res, err)
 	}
 	evs, err := sess.Events(0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	summaries := 0
 	for _, e := range evs {
 		if e.Type == session.TypeCompactSummary {
@@ -205,22 +140,7 @@ func TestAutoCompactionAtModelWindowThreshold(t *testing.T) {
 func TestParallelTools(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(ctx) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	started := make(chan struct{}, 2)
 	release := make(chan struct{})
@@ -243,19 +163,16 @@ func TestParallelTools(t *testing.T) {
 		})
 	}).WithInject("tools")
 
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", nil)
-	mount("seam-tools", nil)
-	fiber, err := app.Plugin(barrier, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 barrier 失败: %v", err)
-	}
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	fiber := kernaltest.Mount(t, app, barrier, nil)
 	if err := fiber.Ready(ctx); err != nil {
 		t.Fatalf("barrier 未就绪: %v", err)
 	}
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps": []replay.Step{
 			{Response: llm.Response{
 				Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "run"}}},
@@ -273,17 +190,11 @@ func TestParallelTools(t *testing.T) {
 		"models":       []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}},
 		"defaultModel": "replay",
 	})
-	mount("agent-loop", map[string]any{"model": "replay", "maxParallelTools": 2})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay", "maxParallelTools": 2})
 
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	done := make(chan error, 1)
 	go func() { _, err := ag.Run(ctx, sess, "start"); done <- err }()
 
@@ -305,22 +216,7 @@ func TestParallelTools(t *testing.T) {
 func TestNoStepLimit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(ctx) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	noop := contract.Func("noop-tools", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		reg, err := contract.Service[*tools.Registry](ctx, "tools")
 		if err != nil {
@@ -347,34 +243,26 @@ func TestNoStepLimit(t *testing.T) {
 		Finish:  llm.FinishStop,
 	}})
 
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", nil)
-	mount("seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
 	fiber, err := app.Plugin(noop, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if err := fiber.Ready(ctx); err != nil {
 		t.Fatal(err)
 	}
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps":        steps,
 		"models":       []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}},
 		"defaultModel": "replay",
 	})
-	mount("agent-loop", map[string]any{"model": "replay"})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay"})
 
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := ag.Run(ctx, sess, "keep going")
 	if err != nil {
 		t.Fatalf("无限步运行失败: %v", err)
@@ -393,22 +281,7 @@ func TestTurnWithReplayAndTool(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk, ok := builtins.Plugins()[id]
-		if !ok {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	steps := []replay.Step{
 		{Response: llm.Response{
@@ -425,17 +298,17 @@ func TestTurnWithReplayAndTool(t *testing.T) {
 	}
 	model := []llm.ModelInfo{{ID: "replay", ContextWindow: 8192, MaxOutput: 1024}}
 
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", map[string]any{"budget": 4096})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", map[string]any{"budget": 4096})
 	mountSystemPrompt(t, app, map[string]any{"identity": "你是测试助手", "rules": []string{"只读工作区"}})
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{"steps": steps, "models": model, "defaultModel": "replay"})
-	mount("seam-tools", nil)
-	mount("seam-fs", nil)
-	mount("fs-local", map[string]any{"workspace": workspace})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{"steps": steps, "models": model, "defaultModel": "replay"})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-fs", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "fs-local", map[string]any{"workspace": workspace})
 	mountToolText(t, app)
-	mount("agent-loop", map[string]any{"model": "replay"})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay"})
 
 	raw, err := app.Root().Service("agent")
 	if err != nil {
@@ -447,9 +320,7 @@ func TestTurnWithReplayAndTool(t *testing.T) {
 	}
 
 	sess, err := agent.Open(ctx, session.Meta{Title: "e2e"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := agent.Run(ctx, sess, "读取 a.txt 并总结")
 	if err != nil {
 		t.Fatalf("跑一轮失败: %v", err)
@@ -459,9 +330,7 @@ func TestTurnWithReplayAndTool(t *testing.T) {
 	}
 
 	evs, err := sess.Events(0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	want := []string{
 		session.TypeTurnStart, session.TypeUserMessage, session.TypeStepStart,
 		session.TypeAssistantMessage, session.TypeToolCall, session.TypeToolResult,
@@ -493,22 +362,7 @@ func TestTurnWithReplayAndTool(t *testing.T) {
 func TestWorkspaceBindingPropagates(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(ctx) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	got := make(chan workspace.Binding, 1)
 	capture := contract.Func("capture-workspace", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
@@ -526,19 +380,16 @@ func TestWorkspaceBindingPropagates(t *testing.T) {
 		})
 	}).WithInject("tools")
 
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", nil)
-	mount("seam-tools", nil)
-	fiber, err := app.Plugin(capture, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 capture 失败: %v", err)
-	}
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	fiber := kernaltest.Mount(t, app, capture, nil)
 	if err := fiber.Ready(ctx); err != nil {
 		t.Fatalf("capture 未就绪: %v", err)
 	}
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps": []replay.Step{
 			{Response: llm.Response{
 				Message:   llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "run"}}},
@@ -553,17 +404,11 @@ func TestWorkspaceBindingPropagates(t *testing.T) {
 		"models":       []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}},
 		"defaultModel": "replay",
 	})
-	mount("agent-loop", map[string]any{"model": "replay"})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay"})
 
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{Workspace: "beta"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if _, err := ag.Run(ctx, sess, "start"); err != nil {
 		t.Fatalf("运行失败: %v", err)
 	}
@@ -581,53 +426,30 @@ func TestWorkspaceBindingPropagates(t *testing.T) {
 // 也有 image 块(MimeType + base64 Resource),而不是把图片降级成文字。
 func TestRunImagesRecordsImageBlock(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(ctx) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk, ok := builtins.Plugins()[id]
-		if !ok {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", map[string]any{"budget": 4096})
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", map[string]any{"budget": 4096})
 	mountSystemPrompt(t, app, map[string]any{"identity": "你是测试助手"})
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps": []replay.Step{{Response: llm.Response{
 			Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "ok"}}},
 			Finish:  llm.FinishStop,
 		}}},
 		"models": []llm.ModelInfo{{ID: "replay", ContextWindow: 8192, MaxOutput: 1024}}, "defaultModel": "replay",
 	})
-	mount("seam-tools", nil)
-	mount("agent-loop", map[string]any{"model": "replay"})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay"})
 
 	runner, err := app.Root().Service("agent.runner")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if _, ok := runner.(seamagent.ImageRunner); !ok {
 		t.Fatalf("agent.runner 必须实现 ImageRunner: %T", runner)
 	}
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	img := seamagent.Image{MimeType: "image/png", Data: "aGVsbG8="}
 	res, err := ag.RunImages(ctx, sess, "看图", []seamagent.Image{img})
 	if err != nil {
@@ -638,9 +460,7 @@ func TestRunImagesRecordsImageBlock(t *testing.T) {
 	}
 
 	events, err := sess.Events(0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	found := false
 	for _, ev := range events {
 		if ev.Type != session.TypeUserMessage {

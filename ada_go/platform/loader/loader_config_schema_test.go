@@ -3,7 +3,6 @@ package loader_test
 // TS 插件的 config.schema.json:kernel 在挂载前校验并补默认值,JS apply 拿到补全后的配置。
 
 import (
-	"context"
 	"fmt"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
@@ -50,15 +49,10 @@ export function apply(ctx: Ctx, config: any): void { ctx.log("n=" + String(confi
 	if p.Config() == nil {
 		t.Fatal("应从 config.schema.json 读到配置 schema")
 	}
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	// 第四批起 TS 插件装配要求 host.modules 在场(bridge 不再兜底)。
-	if _, err := app.Plugin(hostmod.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 host-modules 失败: %v", err)
-	}
-	if _, err := app.Plugin(p, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("空配置应被补默认值后挂载成功: %v", err)
-	}
+	kernaltest.Mount(t, app, hostmod.Plugin(), nil)
+	kernaltest.Mount(t, app, p, nil)
 	found := false
 	for _, line := range logs {
 		if strings.Contains(line, "n=7") {
@@ -71,11 +65,8 @@ export function apply(ctx: Ctx, config: any): void { ctx.log("n=" + String(confi
 
 	// 类型不符的配置必须在 kernel 挂载阶段拒绝,不能等到 JS 手写校验才失败。
 	bad, err := lookup(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	app2 := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app2.Stop(context.Background()) }()
+	kernaltest.NoErr(t, err)
+	app2 := kernaltest.NewApp(t, kernaltest.Options{})
 	if _, err := app2.Plugin(bad, contract.NewConfig(map[string]any{"n": "oops"})); err == nil {
 		t.Fatal("非法配置应被 schema 拒绝")
 	} else if !strings.Contains(err.Error(), "配置无效") {

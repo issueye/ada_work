@@ -35,19 +35,14 @@ func TestDefaultRegistryHasSamples(t *testing.T) {
 }
 
 func TestPluginProvidesRegistryService(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	f, err := app.Plugin(hostmod.Plugin(), contract.NewConfig(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if err := f.Ready(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := app.Root().Service(hostmod.ServiceName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	reg, ok := raw.(*pluginhost.Registry)
 	if !ok || len(reg.Namespaces()) != 15 {
 		t.Fatalf("host.modules 应是预注册样板的注册表: %T", raw)

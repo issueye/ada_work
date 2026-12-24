@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -31,17 +30,10 @@ type sessionStoreResult struct {
 // mountSessionStore 挂一个只暴露 probe 工具的 TS 插件。
 func mountSessionStore(t *testing.T) (*kernaltest.App, *seamtools.Registry, *session.Registry, *bridge.Plugin) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount := func(p contract.Plugin) {
-		t.Helper()
-		if _, err := mountPlugin(t, app, p, contract.NewConfig(nil)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", p.Name(), err)
-		}
-	}
-	mount(session.Plugin())
-	mount(memory.Plugin())
-	mount(seamtools.Plugin())
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountOK(t, app, session.Plugin(), nil)
+	mountOK(t, app, memory.Plugin(), nil)
+	mountOK(t, app, seamtools.Plugin(), nil)
 
 	src := `
 import { current } from "ada:session"
@@ -73,30 +65,16 @@ export function apply(ctx: Ctx) {
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 bridge 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("bridge 未就绪: %v", err)
-	}
-	reg, err := contract.Service[*seamtools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
+	sessions := kernaltest.Service[*session.Registry](t, app, "session")
 	return app, reg, sessions, p
 }
 
 func callProbe(t *testing.T, reg *seamtools.Registry, sess session.Session, args map[string]any) sessionStoreResult {
 	t.Helper()
 	raw, err := json.Marshal(args)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	ctx := context.Background()
 	if sess != nil {
 		ctx = session.WithSession(ctx, sess)
@@ -125,13 +103,9 @@ func sessID(s session.Session) string {
 func TestSessionStoreIsolatedPerSession(t *testing.T) {
 	_, reg, sessions, _ := mountSessionStore(t)
 	a, err := sessions.Open(context.Background(), "", session.Meta{Title: "a"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	b, err := sessions.Open(context.Background(), "", session.Meta{Title: "b"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 
 	// A 会话写入;A 自己读得到。
 	got := callProbe(t, reg, a, map[string]any{"key": "step", "write": "a-step-1"})
@@ -186,9 +160,7 @@ func TestSessionStoreScopesBounded(t *testing.T) {
 	var first, last session.Session
 	for i := 0; i < scopes; i++ {
 		s, err := sessions.Open(context.Background(), "", session.Meta{Title: "scope"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		kernaltest.NoErr(t, err)
 		if i == 0 {
 			first = s
 		}

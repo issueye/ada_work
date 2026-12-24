@@ -3,7 +3,6 @@ package agentloop_test
 import (
 	"context"
 	"fmt"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"testing"
@@ -20,32 +19,17 @@ import (
 func mountGuarded(t *testing.T, loopCfg map[string]any, steps []replay.Step) (*agentloop.Agent, *kernaltest.App) {
 	t.Helper()
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(ctx) })
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", nil)
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps":        steps,
 		"models":       []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}},
 		"defaultModel": "replay",
 	})
-	mount("seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
 	if loopCfg == nil {
 		loopCfg = map[string]any{}
 	}
@@ -53,12 +37,8 @@ func mountGuarded(t *testing.T, loopCfg map[string]any, steps []replay.Step) (*a
 		loopCfg = cloneMap(loopCfg)
 		loopCfg["model"] = "replay"
 	}
-	mount("agent-loop", loopCfg)
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw.(*agentloop.Agent), app
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", loopCfg)
+	return kernaltest.Service[*agentloop.Agent](t, app, "agent"), app
 }
 
 func cloneMap(in map[string]any) map[string]any {
@@ -88,10 +68,7 @@ func finalStep(text string, in, out int) replay.Step {
 
 func okTool(t *testing.T, app *kernaltest.App) {
 	t.Helper()
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	if _, err := reg.Register(tools.ToolDef{
 		Name: "ok_tool",
 		Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {
@@ -114,9 +91,7 @@ func TestNoModelCallLimitAfter64(t *testing.T) {
 	okTool(t, app)
 	ctx := context.Background()
 	sess, err := ag.Open(ctx, session.Meta{Title: "no-step-limit"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := ag.Run(ctx, sess, "go")
 	if err != nil || res.Text != "done-after-70" || res.Steps != 71 || res.ToolCalls != 70 {
 		t.Fatalf("不应再有 64 步上限: res=%+v err=%v", res, err)
@@ -136,10 +111,7 @@ func TestRepeatedToolFailureCircuitBreaker(t *testing.T) {
 		finalStep("must-not-run", 999, 999),
 	}
 	ag, app := mountGuarded(t, nil, steps)
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	if _, err := reg.Register(tools.ToolDef{
 		Name: "always_broken",
 		Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {
@@ -154,9 +126,7 @@ func TestRepeatedToolFailureCircuitBreaker(t *testing.T) {
 	}
 	ctx := context.Background()
 	sess, err := ag.Open(ctx, session.Meta{Title: "breaker"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := ag.Run(ctx, sess, "go")
 	if !seamerr.Is(err, seamerr.ErrLimit) {
 		t.Fatalf("连续失败应返回 ELIMIT,实际 %v", err)
@@ -172,9 +142,7 @@ func TestRepeatedToolFailureCircuitBreaker(t *testing.T) {
 		t.Fatalf("应保留已发生三次调用用量: %+v", res.Usage)
 	}
 	evs, err := sess.Events(0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	results := 0
 	for _, e := range evs {
 		if e.Type == session.TypeToolResult {
@@ -197,10 +165,7 @@ func TestRepeatedFailureResetsOnSuccess(t *testing.T) {
 		finalStep("done", 1, 1),
 	}
 	ag, app := mountGuarded(t, nil, steps)
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	attempt := 0
 	if _, err := reg.Register(tools.ToolDef{
 		Name: "flaky",
@@ -216,9 +181,7 @@ func TestRepeatedFailureResetsOnSuccess(t *testing.T) {
 	}
 	ctx := context.Background()
 	sess, err := ag.Open(ctx, session.Meta{Title: "reset"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := ag.Run(ctx, sess, "go")
 	if err != nil {
 		t.Fatalf("第 3 次成功应清零计数,不应熔断: %v", err)
@@ -237,10 +200,7 @@ func TestRepeatedFailureResetsOnNextTurn(t *testing.T) {
 		finalStep("fresh-turn-ok", 10, 2),
 	}
 	ag, app := mountGuarded(t, nil, steps)
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	if _, err := reg.Register(tools.ToolDef{
 		Name: "always_broken",
 		Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {
@@ -251,9 +211,7 @@ func TestRepeatedFailureResetsOnNextTurn(t *testing.T) {
 	}
 	ctx := context.Background()
 	sess, err := ag.Open(ctx, session.Meta{Title: "turn-reset"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if _, err := ag.Run(ctx, sess, "第一轮"); !seamerr.Is(err, seamerr.ErrLimit) {
 		t.Fatalf("第一轮连续失败应熔断: %v", err)
 	}

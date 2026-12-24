@@ -2,7 +2,6 @@ package agentloop_test
 
 import (
 	"context"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"strings"
 	"sync/atomic"
@@ -20,29 +19,14 @@ import (
 // 回合不应中断；工具层把原因作为普通工具错误回给模型，模型下一轮正常给出回答。
 func TestInvalidToolArgsRecoversWithinTurn(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(ctx) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", nil)
-	mount("seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
 	badArgs := llm.WrapInvalidToolArgs("参数被 max_tokens 截断，本次未执行，请缩小单次编辑内容后重试")
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps": []replay.Step{
 			{Response: llm.Response{
 				Message:   llm.Message{Role: llm.RoleAssistant},
@@ -57,13 +41,11 @@ func TestInvalidToolArgsRecoversWithinTurn(t *testing.T) {
 		"models":       []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}},
 		"defaultModel": "replay",
 	})
-	mount("seam-tools", nil)
-	mount("agent-loop", map[string]any{"model": "replay"})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay"})
 
 	rawTools, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	reg := rawTools.(*tools.Registry)
 	var writes atomic.Int32
 	if _, err := reg.Register(tools.ToolDef{
@@ -77,14 +59,10 @@ func TestInvalidToolArgsRecoversWithinTurn(t *testing.T) {
 	}
 
 	rawAgent, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	ag := rawAgent.(*agentloop.Agent)
 	sess, err := ag.Open(ctx, session.Meta{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := ag.Run(ctx, sess, "修改文件")
 	if err != nil {
 		t.Fatalf("残缺工具参数不应中断整轮：%v", err)

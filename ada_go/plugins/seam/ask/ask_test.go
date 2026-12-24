@@ -2,7 +2,6 @@ package ask_test
 
 import (
 	"context"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
@@ -29,15 +28,9 @@ func (f *fakeAsker) Notify(_ context.Context, n ask.Notification) error {
 
 func mount(t *testing.T) (*ask.Registry, *fakeAsker) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(ask.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatal(err)
-	}
-	reg, err := contract.Service[*ask.Registry](app.Root(), ask.ServiceName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, ask.Plugin(), nil)
+	reg := kernaltest.Service[*ask.Registry](t, app, ask.ServiceName)
 	fake := &fakeAsker{answer: ask.Answer{Answers: []ask.ItemAnswer{{ID: "q1", OptionID: "a"}}}}
 	if _, err := reg.Register(fake); err != nil {
 		t.Fatal(err)
@@ -117,15 +110,9 @@ func TestAskMapsTimeoutAndCancel(t *testing.T) {
 }
 
 func TestAskNoChannel(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(ask.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatal(err)
-	}
-	reg, err := contract.Service[*ask.Registry](app.Root(), ask.ServiceName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, ask.Plugin(), nil)
+	reg := kernaltest.Service[*ask.Registry](t, app, ask.ServiceName)
 	if _, err := ask.Ask(context.Background(), reg, "", ask.Single("s1", "q", nil, true)); !seamerr.Is(err, seamerr.ErrUnimplemented) {
 		t.Fatalf("没有通道应报 EUNIMPLEMENTED: %v", err)
 	}

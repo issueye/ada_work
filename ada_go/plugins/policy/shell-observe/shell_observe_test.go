@@ -94,22 +94,15 @@ func TestKernelIntegration(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("环境中没有 go 可执行文件")
 	}
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	dir := t.TempDir()
 
-	mount := func(name string, p contract.Plugin, cfg map[string]any) {
-		t.Helper()
-		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", name, err)
-		}
-	}
-	mount("seam/shell", seamshell.Plugin(), nil)
-	mount("shell-local", shelllocal.Plugin(), map[string]any{"workspace": dir})
-	mount("shell-observe", shellobserve.Plugin(), nil)
+	kernaltest.Mount(t, app, seamshell.Plugin(), nil)
+	kernaltest.Mount(t, app, shelllocal.Plugin(), map[string]any{"workspace": dir})
+	kernaltest.Mount(t, app, shellobserve.Plugin(), nil)
 
 	var payload map[string]any
-	mount("listener", contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	kernaltest.Mount(t, app, contract.Func("listener", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		ctx.On(seamshell.EventObserve, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) > 0 {
 				if m, ok := args[0].(map[string]any); ok {
@@ -121,7 +114,7 @@ func TestKernelIntegration(t *testing.T) {
 		return nil, nil
 	}), nil)
 
-	mount("consumer", contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	kernaltest.Mount(t, app, contract.Func("consumer", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
 			return nil, err

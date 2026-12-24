@@ -50,11 +50,8 @@ func TestInvalidName(t *testing.T) {
 // 5. 内核集成:seam/secrets + secrets-env + consumer。
 func TestKernelIntegration(t *testing.T) {
 	t.Setenv(secretsenv.EnvPrefix+"GITHUB_TOKEN", "tok-123")
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamsecrets.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam/secrets 失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, seamsecrets.Plugin(), nil)
 	if _, err := app.Plugin(secretsenv.Plugin(), contract.NewConfig(map[string]any{
 		"allow": []string{"GITHUB_TOKEN"},
 	})); err != nil {
@@ -73,9 +70,7 @@ func TestKernelIntegration(t *testing.T) {
 		got, err = g.Get(context.Background(), "GITHUB_TOKEN")
 		return nil, err
 	}).WithInject("secrets")
-	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("消费者失败: %v", err)
-	}
+	kernaltest.Mount(t, app, consumer, nil)
 	if got != "tok-123" {
 		t.Fatalf("读取内容不正确: %q", got)
 	}

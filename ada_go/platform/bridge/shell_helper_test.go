@@ -20,18 +20,17 @@ import (
 // TestJSShellHelperTitleAndDefaultShell 守住 run_shell 的 title 参数与 Windows
 // 默认 PowerShell:模型能声明卡片标题,真正的执行仍走原始 command。
 func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mount(t, app, tools.Plugin())
-	mount(t, app, seamshell.Plugin())
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountReadyOK(t, app, tools.Plugin(), nil)
+	mountReadyOK(t, app, seamshell.Plugin(), nil)
 	fake := &fakeShell{success: true}
-	mount(t, app, contract.Func("fake-shell", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+	mountReadyOK(t, app, contract.Func("fake-shell", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
 		if err != nil {
 			return nil, err
 		}
 		return chain.Install(fake)
-	}).WithInject("shell"))
+	}).WithInject("shell"), nil)
 
 	manifest, err := plugin.Load("../../plugins/tool/shell-helper")
 	if err != nil {
@@ -41,16 +40,11 @@ func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造 shell-helper 失败: %v", err)
 	}
-	mount(t, app, p)
+	mountReadyOK(t, app, p, nil)
 
-	reg, err := contract.Service[*tools.Registry](app.Root(), "tools")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	list, err := reg.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	var def *tools.ToolDef
 	for _, it := range list {
 		if it.Name == "run_shell" {

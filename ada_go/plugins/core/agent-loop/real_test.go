@@ -2,7 +2,6 @@ package agentloop_test
 
 import (
 	"context"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
@@ -27,46 +26,31 @@ func TestRealAgentTurn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		f, err := app.Plugin(builtins.Plugins()[id](), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	workspace := t.TempDir()
 	if err := os.WriteFile(filepath.Join(workspace, "a.txt"), []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", map[string]any{"budget": 2048})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", map[string]any{"budget": 2048})
 	mountSystemPrompt(t, app, map[string]any{"identity": "你是测试助手,回答尽量短;需要读文件时调用工具。"})
-	mount("seam-llm", nil)
-	mount("llm-openai", map[string]any{"endpoint": endpoint, "model": model, "apiKeyEnv": "ADA_LLM_API_KEY", "maxTokens": 128})
-	mount("seam-tools", nil)
-	mount("seam-fs", nil)
-	mount("fs-local", map[string]any{"workspace": workspace})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-openai", map[string]any{"endpoint": endpoint, "model": model, "apiKeyEnv": "ADA_LLM_API_KEY", "maxTokens": 128})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-fs", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "fs-local", map[string]any{"workspace": workspace})
 	mountToolText(t, app)
-	mount("agent-loop", map[string]any{"model": model})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": model})
 
 	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	agent, ok := raw.(*agentloop.Agent)
 	if !ok {
 		t.Fatalf("agent 类型不对: %T", raw)
 	}
 	sess, err := agent.Open(ctx, session.Meta{Title: "real"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	res, err := agent.Run(ctx, sess, "请调用 read_file 读取 a.txt,然后只回复文件内容。")
 	if err != nil {
 		t.Fatalf("真实一轮失败: %v", err)

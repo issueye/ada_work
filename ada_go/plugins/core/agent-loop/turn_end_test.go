@@ -19,34 +19,19 @@ import (
 func mountTurn(t *testing.T, steps []replay.Step) (*agentloop.Agent, <-chan seamagent.TurnEndEvent, <-chan seamagent.UsageEvent) {
 	t.Helper()
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(ctx) })
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
 	mountSessionStats(t, app)
-	mount("seam-prompts", nil)
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps":        steps,
 		"models":       []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}},
 		"defaultModel": "replay",
 	})
-	mount("seam-tools", nil)
-	mount("agent-loop", map[string]any{"model": "replay"})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay"})
 
 	events := make(chan seamagent.TurnEndEvent, 4)
 	app.Root().On(seamagent.EventTurnEnd, func(_ context.Context, _ contract.Context, args []any) (any, error) {

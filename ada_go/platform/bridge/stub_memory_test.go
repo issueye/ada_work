@@ -44,6 +44,6 @@ export function apply(ctx: any): void {
 		t.Fatal(err)
 	}
 	// ada:prompt 需要 prompts 服务;没有它插件会停在 pending。
-	mountBuiltin(t, app, "seam-prompts", nil)
+	mountBuiltinReadyOK(t, app, "seam-prompts", nil)
 	mountInto(t, app, dir, map[string]any{})
 }

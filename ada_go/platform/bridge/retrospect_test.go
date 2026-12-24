@@ -163,27 +163,20 @@ func asInt(v any) int64 {
 // 再挂 retrospect 本身;返回 app、会话注册表与上报收集器。
 func mountRetrospect(t *testing.T, host *fakeMemoryHost, cfg map[string]any) (*kernaltest.App, *session.Registry, *reviewUpdates) {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	mountBuiltin(t, app, "seam-llm", nil)
-	mountBuiltin(t, app, "seam-host", nil)
-	mountBuiltin(t, app, "seam-session", nil)
-	mountBuiltin(t, app, "session-memory", nil)
+	mountBuiltinReadyOK(t, app, "seam-llm", nil)
+	mountBuiltinReadyOK(t, app, "seam-host", nil)
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
+	mountBuiltinReadyOK(t, app, "session-memory", nil)
 
-	reg, err := contract.Service[*rpc.Registry](app.Root(), rpc.ServiceName)
-	if err != nil {
-		t.Fatalf("取 host 服务失败: %v", err)
-	}
+	reg := kernaltest.Service[*rpc.Registry](t, app, rpc.ServiceName)
 	if _, err := reg.Set(host); err != nil {
 		t.Fatalf("设置宿主失败: %v", err)
 	}
 	mountInto(t, app, "../../plugins/core/retrospect", cfg)
 
-	sessions, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatalf("取 session 服务失败: %v", err)
-	}
+	sessions := kernaltest.Service[*session.Registry](t, app, "session")
 	updates := &reviewUpdates{}
 	app.Root().On(seamcontrol.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 		if len(args) == 1 {
@@ -381,9 +374,7 @@ func TestJSSessionRetrospectDefaultBudget(t *testing.T) {
 		t.Fatalf("注册预算探针模型失败: %v", err)
 	}
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "budget"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	svc, _ := app.Root().Service("retrospect")
 	out, err := svc.(methodCaller).Call(session.WithSession(context.Background(), sess), "review", reviewPayload())
 	if err != nil {
@@ -413,9 +404,7 @@ func TestJSSessionRetrospectTruncatedReason(t *testing.T) {
 		t.Fatalf("注册截断模型失败: %v", err)
 	}
 	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "truncated"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	svc, _ := app.Root().Service("retrospect")
 	out, err := svc.(methodCaller).Call(session.WithSession(context.Background(), sess), "review", reviewPayload())
 	if err != nil {

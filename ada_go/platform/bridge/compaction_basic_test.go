@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -28,30 +27,22 @@ func userMessageEvent(t *testing.T, text string) session.Event {
 	data, err := json.Marshal(llm.Message{
 		Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: text}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	return session.Event{Type: session.TypeUserMessage, Data: data}
 }
 
 func openMemorySession(t *testing.T, app *kernaltest.App) session.Session {
 	t.Helper()
-	reg, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := kernaltest.Service[*session.Registry](t, app, "session")
 	s, err := reg.Open(context.Background(), "", session.Meta{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	return s
 }
 
 func TestCompactionBasicTSAppendsSummary(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-session", nil)
-	mountBuiltin(t, app, "session-memory", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
+	mountBuiltinReadyOK(t, app, "session-memory", nil)
 	mountInto(t, app, "../../plugins/core/compaction-basic", map[string]any{
 		"keepRecent": 4, "maxSummaryRune": 1024,
 	})
@@ -63,9 +54,7 @@ func TestCompactionBasicTSAppendsSummary(t *testing.T) {
 	}
 
 	raw, err := app.Root().Service("compaction")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	c, ok := raw.(compactionService)
 	if !ok {
 		t.Fatalf("compaction 服务形状不对: %T", raw)
@@ -74,9 +63,7 @@ func TestCompactionBasicTSAppendsSummary(t *testing.T) {
 		t.Fatalf("压缩失败: %v", err)
 	}
 	events, err := s.Events(0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if len(events) != 13 {
 		t.Fatalf("应追加 1 条摘要,实际 %d 条", len(events))
 	}
@@ -112,11 +99,10 @@ func TestCompactionBasicTSAppendsSummary(t *testing.T) {
 
 func TestCompactionBasicTSWithModelSummary(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(ctx) })
-	mountBuiltin(t, app, "seam-session", nil)
-	mountBuiltin(t, app, "session-memory", nil)
-	mountBuiltin(t, app, "seam-llm", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
+	mountBuiltinReadyOK(t, app, "session-memory", nil)
+	mountBuiltinReadyOK(t, app, "seam-llm", nil)
 	mountInto(t, app, "../../plugins/provider/llm-replay", map[string]any{
 		"steps": []replay.Step{{Response: llm.Response{
 			Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "MODEL SUMMARY"}}},
@@ -136,9 +122,7 @@ func TestCompactionBasicTSWithModelSummary(t *testing.T) {
 		}
 	}
 	raw, err := app.Root().Service("compaction")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	c, ok := raw.(compactionService)
 	if !ok {
 		t.Fatalf("compaction 服务形状不对: %T", raw)
@@ -160,21 +144,16 @@ func TestCompactionBasicTSWithModelSummary(t *testing.T) {
 }
 
 func TestCompactionBasicTSNoopWhenShort(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-session", nil)
-	mountBuiltin(t, app, "session-memory", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
+	mountBuiltinReadyOK(t, app, "session-memory", nil)
 	mountInto(t, app, "../../plugins/core/compaction-basic", map[string]any{"keepRecent": 8})
 
 	s := openMemorySession(t, app)
 	if _, err := s.Append(userMessageEvent(t, "only one")); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := app.Root().Service("compaction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := raw.(compactionService)
+	c := kernaltest.Service[compactionService](t, app, "compaction")
 	if err := c.Compact(context.Background(), s, nil); err != nil {
 		t.Fatalf("短会话不应报错: %v", err)
 	}
@@ -186,10 +165,9 @@ func TestCompactionBasicTSNoopWhenShort(t *testing.T) {
 // TestCompactionBasicTSEmptySummaryFallback 守住没有可摘要文本时的占位摘要,
 // 以及 maxSummaryRune 对摘要长度的截断。
 func TestCompactionBasicTSEmptySummaryFallback(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-session", nil)
-	mountBuiltin(t, app, "session-memory", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
+	mountBuiltinReadyOK(t, app, "session-memory", nil)
 	mountInto(t, app, "../../plugins/core/compaction-basic", map[string]any{
 		"keepRecent": 2, "maxSummaryRune": 12,
 	})
@@ -201,11 +179,7 @@ func TestCompactionBasicTSEmptySummaryFallback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	raw, err := app.Root().Service("compaction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := raw.(compactionService)
+	c := kernaltest.Service[compactionService](t, app, "compaction")
 	if err := c.Compact(context.Background(), s, nil); err != nil {
 		t.Fatalf("压缩失败: %v", err)
 	}

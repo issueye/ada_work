@@ -86,18 +86,12 @@ func TestPromptRedacted(t *testing.T) {
 
 // 6. 插件注册到 approval 服务。
 func TestPluginRegistration(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamapproval.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam/approval 失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, seamapproval.Plugin(), nil)
 	if _, err := app.Plugin(approvalcli.PluginWithIO(strings.NewReader("y\n"), io.Discard), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 approval-cli 失败: %v", err)
 	}
-	reg, err := contract.Service[*seamapproval.Registry](app.Root(), "approval")
-	if err != nil {
-		t.Fatalf("取服务失败: %v", err)
-	}
+	reg := kernaltest.Service[*seamapproval.Registry](t, app, "approval")
 	names := reg.Names()
 	if len(names) != 1 || names[0] != "cli" {
 		t.Fatalf("审批人未注册: %v", names)

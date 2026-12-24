@@ -12,21 +12,16 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
 
 func mountSystemPromptTS(t *testing.T, cfg map[string]any) *prompts.Engine {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-prompts", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-prompts", nil)
 	mountInto(t, app, "../../plugins/core/system-prompt", cfg)
-	engine, err := contract.Service[*prompts.Engine](app.Root(), "prompts")
-	if err != nil {
-		t.Fatal(err)
-	}
+	engine := kernaltest.Service[*prompts.Engine](t, app, "prompts")
 	return engine
 }
 
@@ -107,8 +102,7 @@ func TestBridgeEnvWhitelist(t *testing.T) {
 	t.Setenv("ADA_LLM_API_KEY", "sk-secret")
 	t.Setenv("ADA_GO_AGENT_PRESET", "/presets/rpc.json")
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	art := buildArtifact(t, map[string]string{
 		"plugin.ts": `import process from "node:process"
 type Ctx = { provide: (name: string, value: unknown) => void }
@@ -122,20 +116,10 @@ export function apply(ctx: Ctx) {
 }`,
 	})
 	p, err := bridge.New(bridge.Options{Name: "env-probe", Artifact: art})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("未就绪: %v", err)
-	}
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 	raw, err := app.Root().Service("env.probe")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	svc, ok := raw.(*jsrt.Service)
 	if !ok {
 		t.Fatalf("服务类型不对: %T", raw)

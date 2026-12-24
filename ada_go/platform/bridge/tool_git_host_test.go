@@ -1,7 +1,6 @@
 package bridge_test
 
 import (
-	"context"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"os/exec"
@@ -18,11 +17,10 @@ import (
 // mountGitHelper 挂载 git-helper + shell-local;allowHost 对应完全权限。
 func mountGitHelper(t *testing.T, workspace string, allowHost bool) *tools.Registry {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-tools", nil)
-	mountBuiltin(t, app, "seam-shell", nil)
-	mountBuiltin(t, app, "shell-local", map[string]any{"workspace": workspace, "allowHost": allowHost})
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
+	mountBuiltinReadyOK(t, app, "seam-shell", nil)
+	mountBuiltinReadyOK(t, app, "shell-local", map[string]any{"workspace": workspace, "allowHost": allowHost})
 
 	manifest, err := plugin.Load("../../plugins/tool/git-helper")
 	if err != nil {
@@ -33,13 +31,9 @@ func mountGitHelper(t *testing.T, workspace string, allowHost bool) *tools.Regis
 	if err != nil {
 		t.Fatalf("构造 git-helper 失败: %v", err)
 	}
-	mount(t, app, p)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("tools")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw.(*tools.Registry)
+	return kernaltest.Service[*tools.Registry](t, app, "tools")
 }
 
 // TestGitHelperHostDir 守住截图里的调用形状:只给一个宿主绝对 path 时,

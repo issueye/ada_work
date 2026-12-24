@@ -26,15 +26,10 @@ func TestAlwaysDenies(t *testing.T) {
 
 // 2. 经内核装配:seam/approval + approval-deny,消费者拿到默认审批人。
 func TestKernelIntegration(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	if _, err := app.Plugin(seamapproval.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam 失败: %v", err)
-	}
-	if _, err := app.Plugin(approvaldeny.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 provider 失败: %v", err)
-	}
+	kernaltest.Mount(t, app, seamapproval.Plugin(), nil)
+	kernaltest.Mount(t, app, approvaldeny.Plugin(), nil)
 
 	var decision seamapproval.Decision
 	consumer := contract.Func("consumer", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
@@ -49,9 +44,7 @@ func TestKernelIntegration(t *testing.T) {
 		decision, err = approver.Approve(context.Background(), seamapproval.Request{Source: "shell", Op: "shell.exec", Target: "curl"})
 		return nil, err
 	}).WithInject("approval")
-	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载消费者失败: %v", err)
-	}
+	kernaltest.Mount(t, app, consumer, nil)
 	if decision.Allow {
 		t.Fatalf("默认审批结果必须是拒绝")
 	}
@@ -59,15 +52,9 @@ func TestKernelIntegration(t *testing.T) {
 
 // 3. 没有审批人时 Get 返回 EUNIMPLEMENTED。
 func TestNoApprover(t *testing.T) {
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	if _, err := app.Plugin(seamapproval.Plugin(), contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载 seam 失败: %v", err)
-	}
-	registry, err := contract.Service[*seamapproval.Registry](app.Root(), "approval")
-	if err != nil {
-		t.Fatalf("取服务失败: %v", err)
-	}
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.Mount(t, app, seamapproval.Plugin(), nil)
+	registry := kernaltest.Service[*seamapproval.Registry](t, app, "approval")
 	if _, err := registry.Get(""); err == nil {
 		t.Fatalf("没有审批人时应返回错误")
 	}

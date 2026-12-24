@@ -49,32 +49,17 @@ func TestSubagentEndToEnd(t *testing.T) {
 			Usage:   llm.Usage{InputTokens: 40, OutputTokens: 5},
 		}},
 	}
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s: %v", id, err)
-		}
-		if err := f.Ready(context.Background()); err != nil {
-			t.Fatalf("等待 %s: %v", id, err)
-		}
-	}
-	mount("host-modules", nil)
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", nil)
-	mount("seam-llm", nil)
-	mount("llm-replay", map[string]any{
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "host-modules", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-llm", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps": steps, "defaultModel": "replay",
 		"models": []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}},
 	})
-	mount("seam-tools", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-tools", nil)
 	// 子代理档案允许的测试工具。
 	if _, err := app.Plugin(contract.Func("test-child-tool", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		reg, err := contract.Service[*tools.Registry](ctx, "tools")
@@ -88,9 +73,9 @@ func TestSubagentEndToEnd(t *testing.T) {
 	}).WithInject("tools"), contract.NewConfig(nil)); err != nil {
 		t.Fatal(err)
 	}
-	mount("seam-subagent", nil)
-	mount("agent-loop", map[string]any{"model": "replay"})
-	mount("subagent-local", map[string]any{"maxDepth": 1})
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "seam-subagent", nil)
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay"})
+	kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), "subagent-local", map[string]any{"maxDepth": 1})
 	mountTS := func(dir string, cfg map[string]any) {
 		t.Helper()
 		manifest, err := plugin.Load(dir)
@@ -101,10 +86,7 @@ func TestSubagentEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("构造 %s: %v", dir, err)
 		}
-		f, err := app.Plugin(p, contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s: %v", dir, err)
-		}
+		f := kernaltest.Mount(t, app, p, cfg)
 		if err := f.Ready(context.Background()); err != nil {
 			t.Fatalf("等待 %s: %v", dir, err)
 		}
@@ -122,9 +104,7 @@ func TestSubagentEndToEnd(t *testing.T) {
 	raw, _ := app.Root().Service("agent")
 	ag := raw.(*agentloop.Agent)
 	parent, err := ag.Open(context.Background(), session.Meta{Title: "父", Workspace: "ws"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	// 运行期进度:子代理还没结束时,父工具卡片就应该能拿到一份 running 快照。
 	progress := make(chan tools.Progress, 32)
 	disposeProgress := app.Root().On(tools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {

@@ -116,20 +116,13 @@ func TestKernelIntegration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello"), 0o644); err != nil {
 		t.Fatalf("准备文件失败: %v", err)
 	}
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
-	mount := func(name string, p contract.Plugin, cfg map[string]any) {
-		t.Helper()
-		if _, err := app.Plugin(p, contract.NewConfig(cfg)); err != nil {
-			t.Fatalf("挂载 %s 失败: %v", name, err)
-		}
-	}
-	mount("seam/fs", seamfs.Plugin(), nil)
-	mount("seam/sandbox", seamsandbox.Plugin(), nil)
-	mount("fs-local", fslocal.Plugin(), map[string]any{"workspace": dir})
-	mount("sandbox-none", sandboxnone.Plugin(), map[string]any{"mode": string(seamsandbox.ModeReadOnly)})
-	mount("fs-sandbox", fssandbox.Plugin(), nil)
+	kernaltest.Mount(t, app, seamfs.Plugin(), nil)
+	kernaltest.Mount(t, app, seamsandbox.Plugin(), nil)
+	kernaltest.Mount(t, app, fslocal.Plugin(), map[string]any{"workspace": dir})
+	kernaltest.Mount(t, app, sandboxnone.Plugin(), map[string]any{"mode": string(seamsandbox.ModeReadOnly)})
+	kernaltest.Mount(t, app, fssandbox.Plugin(), nil)
 
 	var (
 		readContent string
@@ -152,9 +145,7 @@ func TestKernelIntegration(t *testing.T) {
 		_, writeErr = fsys.Write(context.Background(), seamfs.WriteRequest{Path: "/workspace/new.txt", Content: []byte("x")})
 		return nil, nil
 	}).WithInject("fs")
-	if _, err := app.Plugin(consumer, contract.NewConfig(nil)); err != nil {
-		t.Fatalf("挂载消费者失败: %v", err)
-	}
+	kernaltest.Mount(t, app, consumer, nil)
 
 	if readContent != "hello" {
 		t.Fatalf("读内容不正确: %q", readContent)

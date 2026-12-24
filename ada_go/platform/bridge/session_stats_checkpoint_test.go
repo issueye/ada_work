@@ -10,16 +10,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
 
 func mountJSONLStats(t *testing.T, dir string) *kernaltest.App {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-session", nil)
-	mountBuiltin(t, app, "session-jsonl", map[string]any{"dir": dir})
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
+	mountBuiltinReadyOK(t, app, "session-jsonl", map[string]any{"dir": dir})
 	mountInto(t, app, "../../plugins/tool/session-stats", nil)
 	return app
 }
@@ -40,10 +38,7 @@ func statsTokenCount(t *testing.T, s session.Session) int {
 func TestSessionStatsTSProjectionWritesCheckpoint(t *testing.T) {
 	dir := t.TempDir()
 	app1 := mountJSONLStats(t, dir)
-	reg1, err := contract.Service[*session.Registry](app1.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg1 := kernaltest.Service[*session.Registry](t, app1, "session")
 	s1, err := reg1.Open(context.Background(), "", session.Meta{Title: "stats-cp"})
 	if err != nil {
 		t.Fatalf("打开会话失败: %v", err)
@@ -67,14 +62,9 @@ func TestSessionStatsTSProjectionWritesCheckpoint(t *testing.T) {
 
 	// 新 app(新 session.Registry、新 ProjectionRegistry):按 id 恢复同一会话。
 	app2 := mountJSONLStats(t, dir)
-	reg2, err := contract.Service[*session.Registry](app2.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg2 := kernaltest.Service[*session.Registry](t, app2, "session")
 	provider, err := reg2.Provider("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	resumer, ok := provider.(session.Resumer)
 	if !ok {
 		t.Skip("当前 provider 不支持按 id 恢复")

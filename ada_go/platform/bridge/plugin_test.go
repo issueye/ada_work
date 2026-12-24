@@ -69,8 +69,7 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 		t.Fatalf("构造插件失败: %v", err)
 	}
 
-	a := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = a.Stop(context.Background()) })
+	a := kernaltest.NewApp(t, kernaltest.Options{})
 
 	// 消费者先挂:依赖 JS 插件提供的服务,应当在 JS 提供后自动激活;
 	// 并且真的调用一次 JS 方法(内核 → JS 的反向调用)。
@@ -87,10 +86,7 @@ export function apply(ctx: Ctx, cfg: { name: string }) {
 		rendered, err = svc.Call(context.Background(), "render")
 		return nil, err
 	}).WithInject("ts.greeting")
-	cf, err := mountPlugin(t, a, consumer, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载消费者失败: %v", err)
-	}
+	cf := mountOK(t, a, consumer, nil)
 	if cf.State() != contract.Pending {
 		t.Fatalf("消费者应先 pending,实际 %s", cf.State())
 	}
@@ -208,13 +204,9 @@ export function apply(ctx: Ctx): void {
 	if err != nil {
 		t.Fatalf("构造插件失败: %v", err)
 	}
-	a := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = a.Stop(context.Background()) })
+	a := kernaltest.NewApp(t, kernaltest.Options{})
 
-	f, err := mountPlugin(t, a, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
+	f := mountOK(t, a, p, nil)
 	if f.State() != contract.Active {
 		t.Fatalf("JS 插件应 active,实际 %s", f.State())
 	}
@@ -232,13 +224,9 @@ func TestJSPluginWithoutApplyFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造插件失败: %v", err)
 	}
-	a := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = a.Stop(context.Background()) })
+	a := kernaltest.NewApp(t, kernaltest.Options{})
 
-	f, err := mountPlugin(t, a, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载本身不应失败: %v", err)
-	}
+	f := mountOK(t, a, p, nil)
 	if f.State() != contract.Failed {
 		t.Fatalf("缺 apply 时应 failed,实际 %s", f.State())
 	}

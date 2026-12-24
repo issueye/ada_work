@@ -64,3 +64,32 @@ func mountPlugin(t *testing.T, app *kernaltest.App, p contract.Plugin, cfg contr
 	ensureHostModules(t, app)
 	return app.Plugin(p, cfg)
 }
+
+// mountOK 补挂 host-modules 后挂载插件(不等待就绪),失败 Fatal。
+// 替代各测试文件里 mount := func(p) {...} 闭包重定义。
+func mountOK(t *testing.T, app *kernaltest.App, p contract.Plugin, cfg map[string]any) contract.Fiber {
+	t.Helper()
+	ensureHostModules(t, app)
+	return kernaltest.Mount(t, app, p, cfg)
+}
+
+// mountReadyOK 同 mountOK,并等待就绪。
+func mountReadyOK(t *testing.T, app *kernaltest.App, p contract.Plugin, cfg map[string]any) contract.Fiber {
+	t.Helper()
+	ensureHostModules(t, app)
+	return kernaltest.MountReady(t, context.Background(), app, p, cfg)
+}
+
+// mountBuiltinOK 按 id 从 builtins 注册表构造并挂载(不等待就绪)。
+func mountBuiltinOK(t *testing.T, app *kernaltest.App, id string, cfg map[string]any) contract.Fiber {
+	t.Helper()
+	ensureHostModules(t, app)
+	return kernaltest.MountByID(t, app, builtins.Plugins(), id, cfg)
+}
+
+// mountBuiltinReadyOK 按 id 构造、挂载并等待就绪。
+func mountBuiltinReadyOK(t *testing.T, app *kernaltest.App, id string, cfg map[string]any) contract.Fiber {
+	t.Helper()
+	ensureHostModules(t, app)
+	return kernaltest.MountByIDReady(t, context.Background(), app, builtins.Plugins(), id, cfg)
+}

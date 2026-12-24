@@ -52,8 +52,7 @@ func TestHostRPCInvokeBindsSessionAndHeartbeats(t *testing.T) {
 	rpcInvokeHeartbeat = 5 * time.Millisecond
 	defer func() { rpcInvokeHeartbeat = old }()
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	reg := rpc.NewRegistry()
 	fake := &blockingRPC{delay: 30 * time.Millisecond}
 	if _, err := reg.Set(fake); err != nil {

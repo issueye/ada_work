@@ -3,7 +3,6 @@ package agentloop_test
 
 import (
 	"context"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"sync"
 	"testing"
@@ -18,26 +17,11 @@ import (
 // TestConcurrentSessionsInOneProcess:两个会话并发 Run,事件不串、各自完成。
 func TestConcurrentSessionsInOneProcess(t *testing.T) {
 	ctx := context.Background()
-	app := kernaltest.New(kernaltest.Options{})
-	defer func() { _ = app.Stop(context.Background()) }()
-	mount := func(id string, cfg map[string]any) {
-		t.Helper()
-		mk := builtins.Plugins()[id]
-		if mk == nil {
-			t.Fatalf("内置插件缺失: %s", id)
-		}
-		f, err := app.Plugin(mk(), contract.NewConfig(cfg))
-		if err != nil {
-			t.Fatalf("挂载 %s 失败: %v", id, err)
-		}
-		if err := f.Ready(ctx); err != nil {
-			t.Fatalf("等待 %s 就绪失败: %v", id, err)
-		}
-	}
-	mount("seam-session", nil)
-	mount("session-memory", nil)
-	mount("seam-prompts", nil)
-	mount("seam-llm", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-session", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "session-memory", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-prompts", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-llm", nil)
 	steps := make([]replay.Step, 4)
 	for i := range steps {
 		steps[i] = replay.Step{Response: llm.Response{
@@ -45,17 +29,13 @@ func TestConcurrentSessionsInOneProcess(t *testing.T) {
 			Finish:  llm.FinishStop,
 		}}
 	}
-	mount("llm-replay", map[string]any{
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "llm-replay", map[string]any{
 		"steps": steps, "models": []llm.ModelInfo{{ID: "replay", ContextWindow: 8192}}, "defaultModel": "replay",
 	})
-	mount("seam-tools", nil)
-	mount("agent-loop", map[string]any{"model": "replay"})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay"})
 
-	raw, err := app.Root().Service("agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ag := raw.(*agentloop.Agent)
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 
 	open := func() session.Session {
 		s, err := ag.Open(ctx, session.Meta{})

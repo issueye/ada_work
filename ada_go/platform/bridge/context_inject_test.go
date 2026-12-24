@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -21,11 +20,10 @@ import (
 
 func mountContextInject(t *testing.T, cfg map[string]any, withFS bool, dir string) *kernaltest.App {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	if withFS {
-		mountBuiltin(t, app, "seam-fs", nil)
-		mountBuiltin(t, app, "fs-local", map[string]any{"workspace": dir})
+		mountBuiltinReadyOK(t, app, "seam-fs", nil)
+		mountBuiltinReadyOK(t, app, "fs-local", map[string]any{"workspace": dir})
 	}
 	manifest, err := plugin.Load("../../plugins/policy/context-inject")
 	if err != nil {
@@ -36,13 +34,7 @@ func mountContextInject(t *testing.T, cfg map[string]any, withFS bool, dir strin
 	if err != nil {
 		t.Fatalf("构造 context-inject 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(cfg))
-	if err != nil {
-		t.Fatalf("挂载 context-inject 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("context-inject 未就绪: %v", err)
-	}
+	mountReadyOK(t, app, p, cfg)
 	return app
 }
 

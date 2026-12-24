@@ -1,7 +1,6 @@
 package bridge_test
 
 import (
-	"context"
 	"fmt"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"net"
@@ -42,9 +41,7 @@ func echoServer(t *testing.T) *httptest.Server {
 func echoTCP(t *testing.T) (string, string) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		for {
@@ -84,8 +81,7 @@ func TestNodeHTTPDNSNet(t *testing.T) {
 	srv := echoServer(t)
 	tcpHost, tcpPort := echoTCP(t)
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	script := fmt.Sprintf(`import http from "node:http"
 import dns from "node:dns"
@@ -154,16 +150,10 @@ export async function apply(ctx: Ctx) {
 
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
 	p, err := bridge.New(bridge.Options{Name: "node-net", Artifact: art, HostAllow: []string{"net"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("net.probe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data := raw.(*jsrt.Service).Data()
+	data := kernaltest.Service[*jsrt.Service](t, app, "net.probe").Data()
 
 	if numOf(data["status"]) != 200 {
 		t.Fatalf("http.get 状态码不对: %+v", data)
@@ -204,14 +194,11 @@ export async function apply(ctx: Ctx) {
 func TestNodeHTTPError(t *testing.T) {
 	// 先占一个端口再关掉,保证端口上没有监听者。
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	script := fmt.Sprintf(`import http from "node:http"
 export function apply(ctx: any) {
@@ -226,16 +213,10 @@ export function apply(ctx: any) {
 
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
 	p, err := bridge.New(bridge.Options{Name: "node-net-error", Artifact: art, HostAllow: []string{"net"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("net.error")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data := raw.(*jsrt.Service).Data()
+	data := kernaltest.Service[*jsrt.Service](t, app, "net.error").Data()
 	if data["code"] != "EHTTP" {
 		t.Fatalf("连接失败应抛 EHTTP: %+v", data)
 	}
@@ -249,8 +230,7 @@ func TestNodeHTTPSInsecure(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 
 	script := fmt.Sprintf(`import https from "node:https"
 export function apply(ctx: any) {
@@ -265,16 +245,10 @@ export function apply(ctx: any) {
 
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
 	p, err := bridge.New(bridge.Options{Name: "node-https", Artifact: art, HostAllow: []string{"net"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("https.probe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data := raw.(*jsrt.Service).Data()
+	data := kernaltest.Service[*jsrt.Service](t, app, "https.probe").Data()
 	if data["text"] != "secure" || numOf(data["status"]) != 200 {
 		t.Fatalf("https 请求不对: %+v", data)
 	}
@@ -287,17 +261,11 @@ func TestNodeTLSConnect(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	u, err := url.Parse(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	host, portText, err := net.SplitHostPort(u.Host)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	port, err := strconv.Atoi(portText)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 
 	script := fmt.Sprintf(`import tls from "node:tls"
 export function apply(ctx: any): Promise<void> {
@@ -315,20 +283,13 @@ export function apply(ctx: any): Promise<void> {
   })
 }`, host, port, host)
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
 	p, err := bridge.New(bridge.Options{Name: "node-tls", Artifact: art, HostAllow: []string{"net"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mount(t, app, p)
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
 
-	raw, err := app.Root().Service("tls.probe")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data := raw.(*jsrt.Service).Data()
+	data := kernaltest.Service[*jsrt.Service](t, app, "tls.probe").Data()
 	text, _ := data["text"].(string)
 	if !strings.Contains(text, "200") || !strings.Contains(text, "secure-tls") {
 		t.Fatalf("tls.connect 响应不对: %+v", data)
@@ -340,9 +301,7 @@ export function apply(ctx: any): Promise<void> {
 // 脚本给的短超时形同虚设。
 func TestNodeTLSConnectTimeout(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	held := make(chan net.Conn, 1)
 	go func() {
 		c, aerr := ln.Accept()
@@ -360,13 +319,9 @@ func TestNodeTLSConnectTimeout(t *testing.T) {
 		}
 	})
 	host, portText, err := net.SplitHostPort(ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	port, err := strconv.Atoi(portText)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 
 	script := fmt.Sprintf(`import tls from "node:tls"
 export function apply(ctx: any): Promise<void> {
@@ -380,20 +335,15 @@ export function apply(ctx: any): Promise<void> {
   })
 }`, host, port)
 
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	art := buildArtifact(t, map[string]string{"plugin.ts": script})
 	p, err := bridge.New(bridge.Options{Name: "node-tls-timeout", Artifact: art, HostAllow: []string{"net"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	start := time.Now()
-	mount(t, app, p)
+	mountReadyOK(t, app, p, nil)
 
 	raw, err := app.Root().Service("tls.timeout")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	text, _ := raw.(*jsrt.Service).Data()["text"].(string)
 	if !strings.Contains(text, "deadline exceeded") && !strings.Contains(text, "i/o timeout") {
 		t.Fatalf("期望握手超时,实际 %q", text)

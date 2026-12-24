@@ -16,8 +16,7 @@ import (
 // 记忆本身已改由宿主统一服务提供,这里只验证「易变块排在历史之后」。
 func mountVolatileInjectors(t *testing.T) *kernaltest.App {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	mountStubMemory(t, app)
 	return app
 }

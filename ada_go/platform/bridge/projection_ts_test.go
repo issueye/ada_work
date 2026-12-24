@@ -10,36 +10,23 @@ import (
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
-	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 )
 
 // mountProjectionArtifact 挂一个只提供 session.projection 的 TS 插件,返回会话。
 func mountProjectionArtifact(t *testing.T, name, src string) session.Session {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
-	mountBuiltin(t, app, "seam-session", nil)
-	mountBuiltin(t, app, "session-memory", nil)
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
+	mountBuiltinReadyOK(t, app, "session-memory", nil)
 	p, err := bridge.New(bridge.Options{Name: name, Artifact: buildArtifact(t, map[string]string{"plugin.ts": src})})
 	if err != nil {
 		t.Fatalf("构造 bridge 失败: %v", err)
 	}
-	f, err := mountPlugin(t, app, p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载 bridge 失败: %v", err)
-	}
-	if err := f.Ready(context.Background()); err != nil {
-		t.Fatalf("bridge 未就绪: %v", err)
-	}
-	reg, err := contract.Service[*session.Registry](app.Root(), "session")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*session.Registry](t, app, "session")
 	s, err := reg.Open(context.Background(), "", session.Meta{Title: name})
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	return s
 }
 
@@ -81,9 +68,7 @@ export function apply(ctx: any) {
 		t.Fatal(err)
 	}
 	v, err = s.Project("failing-apply")
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if n := v.(interface{ State() any }).State().(map[string]any)["n"]; n != float64(2) {
 		t.Fatalf("增量投影不符: %v", n)
 	}

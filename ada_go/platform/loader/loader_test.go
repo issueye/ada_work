@@ -20,18 +20,14 @@ export function apply(ctx: Ctx): void { ctx.log("loaded") }`
 
 func mountState(t *testing.T, p contract.Plugin) contract.State {
 	t.Helper()
-	app := kernaltest.New(kernaltest.Options{})
-	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+	app := kernaltest.NewApp(t, kernaltest.Options{})
 	// 第四批起 TS 插件装配要求 host.modules 在场(bridge 不再兜底)。
 	if hf, err := app.Plugin(hostmod.Plugin(), contract.NewConfig(nil)); err != nil {
 		t.Fatalf("挂载 host-modules 失败: %v", err)
 	} else if err := hf.Ready(context.Background()); err != nil {
 		t.Fatalf("host-modules 未就绪: %v", err)
 	}
-	f, err := app.Plugin(p, contract.NewConfig(nil))
-	if err != nil {
-		t.Fatalf("挂载失败: %v", err)
-	}
+	f := kernaltest.Mount(t, app, p, nil)
 	return f.State()
 }
 
@@ -80,9 +76,7 @@ func TestCollectSourcesSkipsUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, err := loader.CollectSources(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	kernaltest.NoErr(t, err)
 	if len(files) != 1 || files["plugin.ts"] == "" {
 		t.Fatalf("ui/ 不应被收集: %v", files)
 	}
