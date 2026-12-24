@@ -73,7 +73,7 @@ broker.Authorize(ctx, "plugin-a", "fs.write", "/workspace/a") // → *DeniedErro
 2. **trust 来源已接安装索引**:`plugin.LoadDir` 把磁盘非 Go 插件降为 `third-party`;
    `install.LoadDir` 对安装根目录按 `index.json` 回填 verified/official;直接拷入的非安装目录
    仍按 `third-party` 处理。
-3. **安装同意只有 CLI 级**:`-yes` 已能展示能力后继续;桌面确认/逐项授权未实现,安装 trust
+3. **安装同意只有 CLI 级**:`-yes` 已能展示全部权限(caps/host/ui.capabilities)后继续,无 caps 不再直接放行;桌面确认/逐项授权未实现,安装 trust
    已通过 `install.LoadDir` 灌入 `caps`。
 4. **cap 拒绝审计已接 JSONL**:`caps.Broker` 的 `Deny` 回调由 `caps-static` 转成
    `caps/deny` 事件,`audit-log` 订阅落盘;target 已脱敏。非 `caps-static` 的临时 Broker

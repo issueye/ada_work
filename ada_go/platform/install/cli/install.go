@@ -112,12 +112,8 @@ func (r Runner) Verify(args []string, out, errOut io.Writer) int {
 		if err != nil {
 			return fmt.Errorf("校验失败: %w", err)
 		}
-		capList := strings.Join(info.Manifest.Caps, ", ")
-		if capList == "" {
-			capList = "(无)"
-		}
-		fmt.Fprintf(w, "插件: %s@%s(%s)\n摘要: %s\n信任: %s\n已签名: %v\n能力: %s\n",
-			info.ID, info.Version, info.Kind, info.Digest, info.Trust, info.Signed, capList)
+		fmt.Fprintf(w, "插件: %s@%s(%s)\n摘要: %s\n信任: %s\n已签名: %v\n%s",
+			info.ID, info.Version, info.Kind, info.Digest, info.Trust, info.Signed, permissionLines(info))
 		return nil
 	})
 }
@@ -138,15 +134,52 @@ func (r Runner) Uninstall(args []string, out, errOut io.Writer) int {
 	})
 }
 
-// consent 是安装/升级共用的同意检查:声明能力的插件需要 -yes。
+// permissions 是安装同意要覆盖的全部权限面:三类声明缺一不可——
+// caps(seam 调用授权)、host(TS 宿主命名空间白名单)、
+// ui.capabilities(桌面宿主服务白名单)。只看 caps 会让
+// host:["shell","secrets"] 的插件绕过同意直接安装。
+type permissions struct {
+	caps []string
+	host []string
+	ui   []string
+}
+
+func permissionsOf(info *install.Info) permissions {
+	if info == nil || info.Manifest == nil {
+		return permissions{}
+	}
+	m := info.Manifest
+	return permissions{caps: m.Caps, host: m.Host, ui: m.UICapabilities()}
+}
+
+// any 报告是否声明了任一权限;三类全空才可免同意直接安装。
+func (p permissions) any() bool {
+	return len(p.caps) > 0 || len(p.host) > 0 || len(p.ui) > 0
+}
+
+// permissionLines 把全部权限逐类展示(空类写「(无)」,不藏匿)。
+func permissionLines(info *install.Info) string {
+	p := permissionsOf(info)
+	line := func(label string, items []string) string {
+		if len(items) == 0 {
+			return label + ": (无)\n"
+		}
+		return label + ": " + strings.Join(items, ", ") + "\n"
+	}
+	return line("能力", p.caps) + line("宿主命名空间", p.host) + line("界面能力", p.ui)
+}
+
+// consent 是安装/升级共用的同意检查:声明任一权限(caps/host/
+// ui.capabilities)的插件都需要 -yes;拒绝即不安装(调用方在
+// consent 报错时不会走到落盘)。无 caps 但有 host/ui 权限同样拦截。
 func consent(info *install.Info, yes bool, out, errOut io.Writer) error {
-	if len(info.Manifest.Caps) == 0 || yes {
+	if !permissionsOf(info).any() || yes {
 		return nil
 	}
-	fmt.Fprintf(out, "插件: %s@%s(信任 %s,已签名 %v)\n能力: %s\n",
-		info.ID, info.Version, info.Trust, info.Signed, strings.Join(info.Manifest.Caps, ", "))
+	fmt.Fprintf(out, "插件: %s@%s(信任 %s,已签名 %v)\n%s",
+		info.ID, info.Version, info.Trust, info.Signed, permissionLines(info))
 	// 缺 -yes 是用法问题（用户没给出确认），不是运行失败。
-	return cli.Usagef("该插件声明了能力,需要 -yes 确认")
+	return cli.Usagef("该插件声明了权限,需要 -yes 确认")
 }
 
 // Upgrade 升级安装根里已有的插件。

@@ -127,8 +127,8 @@ type PluginManifest struct {
 	Provide     []string `json:"provide,omitempty"`
 	Caps        []string `json:"caps,omitempty"`
 	// Host 是 TS 插件允许使用的宿主命名空间白名单(fs/shell/secrets/plan/session/
-	// llm/prompt/tools/workspace/sched/subagent/jobs/host/ask/net)。
-	// 缺省(nil)表示沿用旧行为全部开放;显式给出(含空数组)则只开放列出的命名空间,
+	// llm/prompt/tools/workspace/sched/subagent/jobs/host/ask/net/env)。
+	// 缺省(nil)表示未声明——零命名空间;显式给出(含空数组)只开放列出的命名空间,
 	// "*" 表示全部开放。由 ada_go 的 bridge 在装配时裁剪 __adaHost 与 ada:* 模块。
 	Host       []string          `json:"host,omitempty"`
 	Trust      string            `json:"trust,omitempty"`

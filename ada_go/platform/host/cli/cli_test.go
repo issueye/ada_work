@@ -245,10 +245,15 @@ func TestUp(t *testing.T) {
 	}
 }
 
-// 8. install:安装到临时目录。
+// 8. install:安装到临时目录。git-helper 声明了 host:["shell"]
+// (无 caps),consent 覆盖全部权限:没 -yes 先拒绝并展示宿主命名空间。
 func TestInstall(t *testing.T) {
 	dest := t.TempDir()
 	code, out, errOut := run("install", "../../../plugins/tool/git-helper", "-dest", dest)
+	if code != 2 || !strings.Contains(errOut, "需要 -yes") || !strings.Contains(out, "宿主命名空间: shell") {
+		t.Fatalf("无 caps 但有 host 权限也应经同意: code=%d out=%s err=%s", code, out, errOut)
+	}
+	code, out, errOut = run("install", "../../../plugins/tool/git-helper", "-dest", dest, "-yes")
 	if code != 0 {
 		t.Fatalf("install 应成功,code=%d err=%s", code, errOut)
 	}
