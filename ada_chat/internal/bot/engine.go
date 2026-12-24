@@ -7,39 +7,49 @@ import (
 	"context"
 	"io"
 
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
-
-	"ada_chat/internal/rpcclient"
 )
 
-// engine 是 supervisor 使用的客户端接口;类型都来自 rpcclient/seam/control,
+// engine 是 supervisor 使用的客户端接口;类型都来自共享 client/seam/control,
 // 不再有旧协议的形状。
 type engine interface {
-	Initialize(ctx context.Context) (*rpcclient.Capabilities, error)
+	Initialize(ctx context.Context) (*client.Capabilities, error)
 	NewSession(ctx context.Context, cwd string) (string, error)
 	LoadSession(ctx context.Context, sessionID, cwd string) error
 	ListSessions(ctx context.Context, cwd string) ([]control.SessionInfo, error)
-	PromptWithImages(ctx context.Context, sessionID, text string, images []rpcclient.Image) (rpcclient.TurnResult, error)
+	PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image) (client.TurnResult, error)
 	Inject(ctx context.Context, sessionID, text string) error
 	Cancel(ctx context.Context, sessionID string) error
-	Handle(method string, h rpcclient.Handler)
+	Handle(method string, h client.Handler)
 	OnUpdate(fn func(control.Update))
 	Done() <-chan struct{}
 	Close() error
 }
 
 // newEngine 建客户端。协议唯一(自研 RPC)。
+// desktopHello 声明桌面支持的反向扩展命名空间:agent 侧据此在能力声明里
+// 体现 bot/team/ask/terminal 等,工具才敢调用(只是声明,不是门禁,ADR 0026 §2.4)。
+var desktopHello = control.HelloRequest{
+	ClientName: "ada_chat",
+	Extensions: []string{"bot", "team", "ask", "bus", "memory", "skill", "terminal", "host.pty", "host.computer"},
+}
+
 func newEngine(r io.Reader, w io.WriteCloser) engine {
-	return &rpcEngine{cli: rpcclient.New(r, w)}
+	return &rpcEngine{cli: client.New(r, w, client.Options{Name: "ada_chat", Hello: desktopHello})}
 }
 
-// rpcEngine 把 rpcclient 适配成 engine:类型转换与事件/反向请求注册。
+// rpcEngine 把共享 client 适配成 engine:类型转换与事件/反向请求注册。
 type rpcEngine struct {
-	cli *rpcclient.Client
+	cli *client.Client
 }
 
-func (e *rpcEngine) Initialize(ctx context.Context) (*rpcclient.Capabilities, error) {
-	return e.cli.Hello(ctx)
+func (e *rpcEngine) Initialize(ctx context.Context) (*client.Capabilities, error) {
+	rep, err := e.cli.Hello(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return client.CapabilitiesOf(rep), nil
 }
 
 func (e *rpcEngine) NewSession(ctx context.Context, cwd string) (string, error) {
@@ -72,8 +82,8 @@ func (e *rpcEngine) ListSessions(ctx context.Context, cwd string) ([]control.Ses
 	return out, nil
 }
 
-func (e *rpcEngine) PromptWithImages(ctx context.Context, sessionID, text string, images []rpcclient.Image) (rpcclient.TurnResult, error) {
-	return e.cli.Prompt(ctx, sessionID, text, images)
+func (e *rpcEngine) PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image) (client.TurnResult, error) {
+	return e.cli.Prompt(ctx, sessionID, text, images...)
 }
 
 func (e *rpcEngine) Inject(ctx context.Context, sessionID, text string) error {
@@ -85,7 +95,7 @@ func (e *rpcEngine) Cancel(ctx context.Context, sessionID string) error {
 	return err
 }
 
-func (e *rpcEngine) Handle(method string, h rpcclient.Handler) { e.cli.Handle(method, h) }
+func (e *rpcEngine) Handle(method string, h client.Handler) { e.cli.Handle(method, h) }
 
 func (e *rpcEngine) OnUpdate(fn func(control.Update)) { e.cli.OnUpdate(fn) }
 

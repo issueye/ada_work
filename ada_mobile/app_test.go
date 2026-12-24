@@ -94,7 +94,7 @@ func (f *fakeTransport) CreateSession(ctx context.Context, botID int, title, _ s
 	return info, nil
 }
 
-func (f *fakeTransport) LoadSession(ctx context.Context, id string) (control.LoadReply, error) {
+func (f *fakeTransport) LoadSession(ctx context.Context, id string, cwd ...string) (control.LoadReply, error) {
 	f.mu.Lock()
 	fn := f.loadFn
 	f.mu.Unlock()
@@ -106,7 +106,7 @@ func (f *fakeTransport) LoadSession(ctx context.Context, id string) (control.Loa
 	return f.loads[id], nil
 }
 
-func (f *fakeTransport) Prompt(ctx context.Context, sessionID, text string) (control.TurnResult, error) {
+func (f *fakeTransport) Prompt(ctx context.Context, sessionID, text string, images ...control.PromptImage) (control.TurnResult, error) {
 	f.mu.Lock()
 	f.promptSeen = append(f.promptSeen, sessionID+"|"+text)
 	fn := f.promptFn

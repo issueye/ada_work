@@ -4,6 +4,8 @@ package bot
 
 import (
 	"encoding/json"
+
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"testing"
 	"time"
 )
@@ -16,11 +18,11 @@ func TestRPCAskItemsMapping(t *testing.T) {
 		{"id":"q3","question":"   "},
 		{"question":"单选","options":[{"id":"c","label":"C"},{"id":"","label":"缺 id"}]}
 	]}`
-	var p rpcAskParams
+	var p client.AskParams
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		t.Fatalf("解析 ask.request 失败: %v", err)
 	}
-	items := rpcAskItems(p.Questions)
+	items := rpcAskItems(p)
 	if len(items) != 3 {
 		t.Fatalf("空题干应跳过,得到 %d 题: %+v", len(items), items)
 	}
@@ -48,25 +50,25 @@ func TestRPCAskItemsMapping(t *testing.T) {
 // 序列化成纳秒下发,桌面不能只认老的 timeoutSeconds(否则永远等 5 分钟)。
 func TestRPCAskTimeout(t *testing.T) {
 	raw := `{"sessionId":"s1","timeout":60000000000,"questions":[{"question":"q"}]}`
-	var p rpcAskParams
+	var p client.AskParams
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		t.Fatalf("解析 ask.request 失败: %v", err)
 	}
-	if got := rpcAskTimeout(p); got != time.Minute {
+	if got := p.TimeoutDuration(); got != time.Minute {
 		t.Fatalf("纳秒形式的超时没有换算成 1 分钟: %v", got)
 	}
 	// 老形状(秒)优先;没有超时按 5 分钟;超过 15 分钟截到 15 分钟。
 	p.TimeoutSeconds = 30
-	if got := rpcAskTimeout(p); got != 30*time.Second {
+	if got := p.TimeoutDuration(); got != 30*time.Second {
 		t.Fatalf("秒形式应优先: %v", got)
 	}
 	p.TimeoutSeconds = 0
 	p.Timeout = 0
-	if got := rpcAskTimeout(p); got != 5*time.Minute {
+	if got := p.TimeoutDuration(); got != 5*time.Minute {
 		t.Fatalf("没有超时应按 5 分钟: %v", got)
 	}
 	p.Timeout = int64(time.Hour)
-	if got := rpcAskTimeout(p); got != 15*time.Minute {
+	if got := p.TimeoutDuration(); got != 15*time.Minute {
 		t.Fatalf("超时上限应为 15 分钟: %v", got)
 	}
 }

@@ -8,7 +8,8 @@
 //   - TS 实现:插件 ctx.provide("control", { invoke(method, params) {...} }),
 //     bridge 会把它包装成 Invoker 后再注册,插件系统本身不变。
 //
-// 协议适配层(provider/control-rpc)只依赖 Client,不关心底层是 Go 还是 TS。
+// 协议适配层(provider/control-rpc)只依赖 Invoker,不关心底层是 Go 还是 TS;
+// 宿主侧 typed 客户端在 provider/control-rpc/client(桌面/移动共用)。
 package control
 
 import (
@@ -335,123 +336,6 @@ type PermissionRequest struct {
 	Options []PermissionOption `json:"options,omitempty"`
 }
 
-// PermissionDecision 是 client 对权限请求的回答。
-type PermissionDecision struct {
-	OptionID  string `json:"optionId,omitempty"`
-	Cancelled bool   `json:"cancelled,omitempty"`
-}
-
-// Client 是控制层的类型化门面;协议适配器与 core 插件都通过它调用控制层。
-type Client struct {
-	inv Invoker
-}
-
-// New 包装一个 Invoker;inv 为 nil 时调用返回 EUNIMPLEMENTED。
-func New(inv Invoker) *Client { return &Client{inv: inv} }
-
-// Invoker 返回底层接口(诊断用)。
-func (c *Client) Invoker() Invoker {
-	if c == nil {
-		return nil
-	}
-	return c.inv
-}
-
-func (c *Client) invoke(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	if c == nil || c.inv == nil {
-		return nil, Unimplemented("没有安装控制层实现")
-	}
-	b, err := json.Marshal(params)
-	if err != nil {
-		return nil, Invalid("控制层参数编码失败: " + err.Error())
-	}
-	return c.inv.Invoke(ctx, method, b)
-}
-
-// Hello 交换版本、扩展与能力。它不建立会话,可以重复调用。
-func (c *Client) Hello(ctx context.Context, req HelloRequest) (HelloReply, error) {
-	out, err := c.invoke(ctx, MethodHello, req)
-	if err != nil {
-		return HelloReply{}, err
-	}
-	var rep HelloReply
-	if err := json.Unmarshal(out, &rep); err != nil {
-		return HelloReply{}, Invalid("hello 结果非法: " + err.Error())
-	}
-	return rep, nil
-}
-
-func (c *Client) Create(ctx context.Context, req CreateRequest) (SessionInfo, error) {
-	out, err := c.invoke(ctx, MethodSessionCreate, req)
-	if err != nil {
-		return SessionInfo{}, err
-	}
-	var info SessionInfo
-	if err := json.Unmarshal(out, &info); err != nil {
-		return SessionInfo{}, Invalid("session.create 结果非法: " + err.Error())
-	}
-	return info, nil
-}
-
-// Load 按 id 恢复会话。cwd 可选:需要重新绑定工作区时传入,
-// 由控制层重新解析;不传则保持会话已有的 meta。
-func (c *Client) Load(ctx context.Context, id string, cwd ...string) (SessionInfo, error) {
-	params := map[string]string{"sessionId": id}
-	if len(cwd) > 0 && cwd[0] != "" {
-		params["cwd"] = cwd[0]
-	}
-	out, err := c.invoke(ctx, MethodSessionLoad, params)
-	if err != nil {
-		return SessionInfo{}, err
-	}
-	var info SessionInfo
-	if err := json.Unmarshal(out, &info); err != nil {
-		return SessionInfo{}, Invalid("session.load 结果非法: " + err.Error())
-	}
-	return info, nil
-}
-
-// LoadWithHistory 是 session.load 的新语义:一次请求同时拿到会话与历史更新。
-//
-// 与 Load 的差别只是参数里的 history 标记;引入它是为了让「回放」不再依赖
-// 一串无主更新(旧协议一次只回会话、历史另发通知时会丢失)。
-func (c *Client) LoadWithHistory(ctx context.Context, req LoadRequest) (LoadReply, error) {
-	req.History = true
-	out, err := c.invoke(ctx, MethodSessionLoad, req)
-	if err != nil {
-		return LoadReply{}, err
-	}
-	var rep LoadReply
-	if err := json.Unmarshal(out, &rep); err != nil {
-		return LoadReply{}, Invalid("session.load 结果非法: " + err.Error())
-	}
-	return rep, nil
-}
-
-func (c *Client) List(ctx context.Context) ([]SessionInfo, error) {
-	out, err := c.invoke(ctx, MethodSessionList, map[string]any{})
-	if err != nil {
-		return nil, err
-	}
-	var list []SessionInfo
-	if err := json.Unmarshal(out, &list); err != nil {
-		return nil, Invalid("session.list 结果非法: " + err.Error())
-	}
-	return list, nil
-}
-
-func (c *Client) Prompt(ctx context.Context, req PromptRequest) (TurnResult, error) {
-	out, err := c.invoke(ctx, MethodSessionPrompt, req)
-	if err != nil {
-		return TurnResult{}, err
-	}
-	var result TurnResult
-	if err := json.Unmarshal(out, &result); err != nil {
-		return TurnResult{}, Invalid("session.prompt 结果非法: " + err.Error())
-	}
-	return result, nil
-}
-
 // InjectRequest 把一段用户上下文插入正在运行的会话。
 //
 // 它不是新一轮 prompt:agent 在下一步组上下文时读取这条 user 事件。
@@ -460,58 +344,10 @@ type InjectRequest struct {
 	Text      string `json:"text"`
 }
 
-// Inject 在会话进行中追加一条用户上下文。
-func (c *Client) Inject(ctx context.Context, req InjectRequest) error {
-	if _, err := c.invoke(ctx, MethodSessionInject, req); err != nil {
-		return err
-	}
-	return nil
-}
-
-// History 返回会话历史更新(按 seq 升序),供 session.load(history=true) 等场景回放。
-//
-// 返回的是控制层更新而不是具体协议消息;适配器负责再映射。
-func (c *Client) History(ctx context.Context, sessionID string) ([]Update, error) {
-	out, err := c.invoke(ctx, MethodSessionHistory, map[string]string{"sessionId": sessionID})
-	if err != nil {
-		return nil, err
-	}
-	var list []Update
-	if err := json.Unmarshal(out, &list); err != nil {
-		return nil, Invalid("session.history 结果非法: " + err.Error())
-	}
-	return list, nil
-}
-
-// Cancel 中断会话当前的 prompt,返回是否真的有一轮在跑(取消成功)。
-func (c *Client) Cancel(ctx context.Context, sessionID string) (bool, error) {
-	out, err := c.invoke(ctx, MethodSessionCancel, map[string]string{"sessionId": sessionID})
-	if err != nil {
-		return false, err
-	}
-	var rep CancelReply
-	if err := json.Unmarshal(out, &rep); err != nil {
-		return false, Invalid("session.cancel 结果非法: " + err.Error())
-	}
-	return rep.Cancelled, nil
-}
-
-func (c *Client) RequestPermission(ctx context.Context, req PermissionRequest) (PermissionDecision, error) {
-	out, err := c.invoke(ctx, MethodSessionPermission, req)
-	if err != nil {
-		return PermissionDecision{}, err
-	}
-	var decision PermissionDecision
-	if err := json.Unmarshal(out, &decision); err != nil {
-		return PermissionDecision{}, Invalid("session.permission 结果非法: " + err.Error())
-	}
-	return decision, nil
-}
-
-// Close 关闭一个会话;会话 id 必填,关闭的是会话而不是控制层本身。
-func (c *Client) Close(ctx context.Context, sessionID string) error {
-	_, err := c.invoke(ctx, MethodSessionClose, map[string]string{"sessionId": sessionID})
-	return err
+// PermissionDecision 是 client 对权限请求的回答。
+type PermissionDecision struct {
+	OptionID  string `json:"optionId,omitempty"`
+	Cancelled bool   `json:"cancelled,omitempty"`
 }
 
 // 错误构造:与其它 seam 一致,带码、可跨边界。

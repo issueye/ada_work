@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ada_chat/internal/rpcclient"
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 )
 
 func TestRetryablePromptError(t *testing.T) {
@@ -72,13 +72,13 @@ func TestRetryRPCPromptSucceedsAfterRetries(t *testing.T) {
 	var texts []string
 	var progress []int
 	res, err, used := retryRPCPrompt("原任务正文", "原任务正文",
-		func(text string) (rpcclient.TurnResult, error) {
+		func(text string) (client.TurnResult, error) {
 			calls++
 			texts = append(texts, text)
 			if calls < 3 {
-				return rpcclient.TurnResult{}, errors.New("ETIMEOUT: waterfall 监听器超时")
+				return client.TurnResult{}, errors.New("ETIMEOUT: waterfall 监听器超时")
 			}
-			return rpcclient.TurnResult{StopReason: "end_turn"}, nil
+			return client.TurnResult{StopReason: "end_turn"}, nil
 		},
 		func(n int, err error) bool {
 			progress = append(progress, n+1)
@@ -104,9 +104,9 @@ func TestRetryRPCPromptSucceedsAfterRetries(t *testing.T) {
 func TestRetryRPCPromptStopsAtLimit(t *testing.T) {
 	calls := 0
 	_, err, used := retryRPCPrompt("任务", "任务",
-		func(string) (rpcclient.TurnResult, error) {
+		func(string) (client.TurnResult, error) {
 			calls++
-			return rpcclient.TurnResult{}, errors.New("ETIMEOUT")
+			return client.TurnResult{}, errors.New("ETIMEOUT")
 		},
 		func(int, error) bool { return true },
 		func(int) bool { return true })
@@ -119,9 +119,9 @@ func TestRetryRPCPromptStopsAtLimit(t *testing.T) {
 func TestRetryRPCPromptStopsWhenNotRetryable(t *testing.T) {
 	calls := 0
 	_, err, used := retryRPCPrompt("任务", "任务",
-		func(string) (rpcclient.TurnResult, error) {
+		func(string) (client.TurnResult, error) {
 			calls++
-			return rpcclient.TurnResult{}, errors.New("invalid params")
+			return client.TurnResult{}, errors.New("invalid params")
 		},
 		func(int, error) bool { return retryablePromptError(errors.New("invalid params")) },
 		func(int) bool { return true })
@@ -134,9 +134,9 @@ func TestRetryRPCPromptStopsWhenNotRetryable(t *testing.T) {
 func TestRetryRPCPromptStopsWhenInterrupted(t *testing.T) {
 	calls := 0
 	_, err, used := retryRPCPrompt("任务", "任务",
-		func(string) (rpcclient.TurnResult, error) {
+		func(string) (client.TurnResult, error) {
 			calls++
-			return rpcclient.TurnResult{}, errors.New("ETIMEOUT")
+			return client.TurnResult{}, errors.New("ETIMEOUT")
 		},
 		func(int, error) bool { return true },
 		func(int) bool { return false })

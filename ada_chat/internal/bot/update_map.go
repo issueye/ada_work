@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -58,16 +59,16 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 func (s *Supervisor) applyControlUpdateToApp(botID, turn int, u control.Update) {
 	switch u.Kind {
 	case control.UpdateAssistantDelta:
-		if text := deltaText(u.Data); text != "" {
+		if text := client.DeltaText(u.Data); text != "" {
 			s.app.BotDelta(botID, turn, text)
 		}
 	case control.UpdateAssistantReasoning:
-		if text := deltaText(u.Data); text != "" {
+		if text := client.DeltaText(u.Data); text != "" {
 			s.app.BotReasoning(botID, turn, text)
 		}
 	case session.TypeAssistantMessage:
 		// 流式时 agent 侧已抑制整段消息;这里只处理没流式的完整回复。
-		if text := messageText(u.Data); text != "" {
+		if text := client.MessageText(u.Data); text != "" {
 			s.app.BotDelta(botID, turn, text)
 		}
 	case session.TypeToolCall:
@@ -114,126 +115,39 @@ func (s *Supervisor) applyControlUpdateToApp(botID, turn int, u control.Update) 
 	}
 }
 
-// deltaText 取流式增量载荷 {"text":...}。
-func deltaText(raw json.RawMessage) string {
-	var p struct {
-		Text string `json:"text"`
-	}
-	_ = json.Unmarshal(raw, &p)
-	return p.Text
-}
-
-// messageText 从 assistant/user 事件里取文本,兼容 {"message":{content:[...]}}、
-// 直接 llm.Message 与 {"text":...} 三种形状(与 rpcmap 的口径一致)。
-func messageText(raw json.RawMessage) string {
-	var envelope struct {
-		Message json.RawMessage `json:"message"`
-		Content []struct {
-			Kind string `json:"kind"`
-			Text string `json:"text"`
-		} `json:"content"`
-		Text *string `json:"text"`
-	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return ""
-	}
-	blocks := envelope.Content
-	if envelope.Message != nil {
-		var msg struct {
-			Content []struct {
-				Kind string `json:"kind"`
-				Text string `json:"text"`
-			} `json:"content"`
-		}
-		if err := json.Unmarshal(envelope.Message, &msg); err == nil {
-			blocks = msg.Content
-		}
-	}
-	var b strings.Builder
-	for _, c := range blocks {
-		if c.Kind == "" || c.Kind == "text" {
-			b.WriteString(c.Text)
-		}
-	}
-	if b.Len() > 0 {
-		return b.String()
-	}
-	if envelope.Text != nil {
-		return *envelope.Text
-	}
-	return ""
-}
-
-// toolCallEvent 把 tool/call 载荷映射成一条工具卡片(状态 running)。
+// toolCallEvent 把共享解析的 tool/call 载荷映射成工具卡片(状态 running)。
 func toolCallEvent(raw json.RawMessage) (app.ToolEvent, bool) {
-	var info struct {
-		ID   string          `json:"id"`
-		Name string          `json:"name"`
-		Args json.RawMessage `json:"args"`
-	}
-	if json.Unmarshal(raw, &info) != nil || info.ID == "" {
+	ev, ok := client.ParseToolCall(raw)
+	if !ok {
 		return app.ToolEvent{}, false
 	}
-	name := info.Name
-	if name == "" {
-		name = info.ID
-	}
-	return app.ToolEvent{ID: info.ID, Name: name, Args: rawText(info.Args), Status: "running"}, true
+	return app.ToolEvent{ID: ev.ID, Name: ev.Name, Args: client.RawText(ev.Args), Status: "running"}, true
 }
 
-// toolResultEvent 把 tool/result 与 tool/progress 载荷映射成工具卡片更新。
-// inProgress 为真时状态保持 running,文本取进度摘要。
+// toolResultEvent 把 tool/result 与 tool/progress 映射成工具卡片更新;
+// 图片块在这里解码并按宿主上限截断(渲染/落盘是桌面自己的事)。
 func toolResultEvent(raw json.RawMessage, inProgress bool) (app.ToolEvent, bool) {
-	var p struct {
-		Call struct {
-			ID   string          `json:"id"`
-			Name string          `json:"name"`
-			Args json.RawMessage `json:"args"`
-		} `json:"call"`
-		Text    string          `json:"text"`
-		Details json.RawMessage `json:"details"`
-		Result  struct {
-			Content []struct {
-				Kind     string `json:"kind"`
-				Text     string `json:"text"`
-				Resource string `json:"resource"`
-			} `json:"content"`
-			Status  string          `json:"status"`
-			Details json.RawMessage `json:"details"`
-		} `json:"result"`
-	}
-	if json.Unmarshal(raw, &p) != nil || p.Call.ID == "" {
+	ev, ok := client.ParseToolResult(raw, inProgress)
+	if !ok {
 		return app.ToolEvent{}, false
 	}
 	if inProgress {
 		return app.ToolEvent{
-			ID: p.Call.ID, Status: "running", Text: p.Text, Details: rawText(p.Details),
+			ID: ev.ID, Status: "running", Text: ev.Text, Details: client.RawText(ev.Details),
 		}, true
 	}
-	var b strings.Builder
 	var images []app.ToolImage
-	// 工具结果里的图片块(如 image_read 的画面):解码后交给宿主落盘展示,
-	// 文本块仍按原逻辑拼成工具卡片的结果说明。
-	name := toolImageName(p.Call.Args)
-	for _, block := range p.Result.Content {
-		switch block.Kind {
-		case "", "text":
-			b.WriteString(block.Text)
-		case "image":
-			if len(images) >= app.MaxToolImages {
-				continue
-			}
-			if data, ok := decodeToolImage(block.Resource); ok {
-				images = append(images, app.ToolImage{Name: name, Data: data})
-			}
+	name := toolImageName(ev.Args)
+	for _, block := range ev.Images {
+		if len(images) >= app.MaxToolImages {
+			break
+		}
+		if data, ok := decodeToolImage(block.Resource); ok {
+			images = append(images, app.ToolImage{Name: name, Data: data})
 		}
 	}
-	status := "error"
-	if p.Result.Status == "ok" || p.Result.Status == "" {
-		status = "ok"
-	}
 	return app.ToolEvent{
-		ID: p.Call.ID, Status: status, Text: b.String(), Details: rawText(p.Result.Details),
+		ID: ev.ID, Status: ev.Status, Text: ev.Text, Details: client.RawText(ev.Details),
 		Images: images,
 	}, true
 }
@@ -300,16 +214,4 @@ func clipContextText(s string) string {
 		return string(r)
 	}
 	return string(r[:maxContextReportRunes]) + "\n(已截断)"
-}
-
-// rawText 把任意 JSON 载荷转成界面显示的字符串:字符串原样,对象用 JSON 原文。
-func rawText(raw json.RawMessage) string {
-	if len(raw) == 0 || string(raw) == "null" {
-		return ""
-	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	return string(raw)
 }

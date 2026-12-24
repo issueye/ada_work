@@ -3,7 +3,7 @@
 > **状态（2026-12-11）**：旧的协议已按 [ADR 0026](adr/0026-rpc-host-protocol.md) 删除，
 > 自研 RPC 是**唯一**宿主协议。分层仍是五层：控制层 `seam/control`；协议适配
 > `provider/control-rpc`（含 `wire` 子包）；宿主入口 `platform/host/rpc`；
-> 桌面客户端 `ada_chat/internal/rpcclient`。
+> 桌面/移动客户端共用 `provider/control-rpc/client`。
 > 旧的协议适配 `provider/rpcmap` / `provider/jsonrpc2` 与 `plugins/seam/rpc` 已不存在；
 > 旧通讯栈的移除记录见 [seam-rpc.md](seam-rpc.md)。
 >
@@ -151,8 +151,8 @@ type Update struct {
 - 请求 id 由发起方分配并配对；连接关闭会取消未完成请求；
 - 传输错误映射成 `seamerr`（`ELIMIT` / `ECANCELED` / `EUNAVAILABLE`）。
 
-`wire` 子包只做帧的编码、解码与校验，不做调度、不认具体方法。桌面
-（`ada_chat/internal/rpcclient`）与 agent 端共用同一份编解码，避免两边各写一份。
+`wire` 子包只做帧的编码、解码与校验，不做调度、不认具体方法。桌面/移动
+（`provider/control-rpc/client`）与 agent 端共用同一份编解码，避免两边各写一份。
 
 ### 3.2 端点
 
@@ -277,8 +277,8 @@ ada rpc --preset examples/rpc/rpc.preset.json
 
 ### 6.2 桌面：`ada_chat`
 
-- 客户端在 `internal/rpcclient`（typed 方法 + 事件 + 反向请求应答），与 agent 端共用
-  `provider/control-rpc/wire`；
+- 客户端与移动端共用 `provider/control-rpc/client`（typed 方法 + 事件 + 反向请求应答 +
+  update/ask 载荷解析），与 agent 端共用 `provider/control-rpc/wire`；
 - `internal/bot/update_map.go` 把 `control.Update` 直接映射成消息/思考/工具/计划/用量/
   上下文注入，不再经过 RPC 词表；
 - 审批载荷用 `control.PermissionDecision`，反向扩展方法直接是 `bot.*` / `team.*` / `bus.*`；

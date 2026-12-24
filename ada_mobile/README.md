@@ -286,8 +286,8 @@
 `机器人ID:原会话ID` 的聚合键路由，因此 `session.load/create/prompt/cancel/…` 不需要额外的机器人开关。
 同一时刻只服务一个手机连接；断开后电脑端继续等待重连。
 
-- `ada_mobile/internal/ada` 复用 `plugins/provider/control-rpc/wire` 与 `seam/control` 的类型与身份键
-  编解码，没有另写一套线协议。
+- `ada_mobile/internal/ada` 只做拨号/地址/错误文案，RPC 客户端核心与载荷解析复用与桌面共用的
+  `plugins/provider/control-rpc/client`（含 wire 与 `seam/control` 类型），没有另写一套线协议。
 - 只有 `client.bots.list` 的聚合客户端入口能被本移动端按「客户端 → 机器人 → 会话」展示；直接运行
   `ada rpc -listen` 的旧式单 agent 服务没有机器人层级，不作为本移动端的接入方式。
 
@@ -369,7 +369,7 @@ go test ./internal/ada -run TestLiveAgent -count=1 -v
 | `view_chat.go` | 聊天页：简洁页头、权限/提问卡、过程摘要与最终报告、思考/工具行、悬浮任务计划与用量、输入区 |
 | `view_caps.go` | 能力页：工具 / 插件等宽分段列表与长列表分类内搜索 |
 | `view_me.go` | 我的页：连接配置、外观、客户端连接指引、关于 |
-| `internal/ada/client.go` | 复用 ada_go wire/control 的 RPC 客户端：`Dial` / `DialRelay`、`ListBots`（client.bots.list）、按聚合 id 的会话/Prompt/Cancel/反向请求 |
+| `internal/ada/client.go` | 接入层：`Dial` / `DialRelay`、地址归一、错误文案；会话/Prompt/Cancel/反向请求等核心在共享 `control-rpc/client` |
 | `internal/ada/relay_test.go` | 经真实中继服务的客户端测试：配对、hello/会话、重连、错误映射 |
 | `relay_mode_test.go` | 界面测试：切中继模式、字段校验、配置持久化与重载 |
 | `internal/ada/client_test.go` | 假服务端测试：令牌认证、会话方法、流式增量、权限反向请求 |

@@ -14,6 +14,7 @@ import (
 	kit "github.com/Cyenoch/mygoui/uiarc"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 
 	"ada_mobile/internal/ada"
@@ -84,8 +85,8 @@ type transport interface {
 	ListBots(ctx context.Context) ([]control.ClientBotInfo, error)
 	ListSessions(ctx context.Context) ([]control.SessionInfo, error)
 	CreateSession(ctx context.Context, botID int, title, cwd string) (control.SessionInfo, error)
-	LoadSession(ctx context.Context, id string) (control.LoadReply, error)
-	Prompt(ctx context.Context, sessionID, text string) (control.TurnResult, error)
+	LoadSession(ctx context.Context, id string, cwd ...string) (control.LoadReply, error)
+	Prompt(ctx context.Context, sessionID, text string, images ...control.PromptImage) (control.TurnResult, error)
 	Cancel(ctx context.Context, sessionID string) (bool, error)
 	Handle(method string, h ada.Handler)
 	Done() <-chan struct{}
@@ -859,7 +860,7 @@ func (a *app) connectInternal(attempt int) {
 				return
 			}
 			tr.Handle(control.MethodSessionPermission, a.handlePermission)
-			tr.Handle("ask.request", a.handleAsk)
+			tr.Handle(client.MethodAsk, a.handleAsk)
 			go func() {
 				<-tr.Done()
 				a.postRun(func() { a.onTransportClosed(tr) })

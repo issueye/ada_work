@@ -20,11 +20,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
-	"ada_chat/internal/rpcclient"
 )
 
 // 一轮回答的时长策略见 app.TurnIdleTimeout / app.TurnMaxTimeout:
@@ -610,7 +610,7 @@ func (s *Supervisor) bindRPC(r *instance) {
 		return s.permission(r, ctx, params)
 	})
 	// ada_chat 扩展:向用户提问/发通知(_ada/ask、_ada/notify)。
-	r.rpc.Handle("ask.request", func(ctx context.Context, params json.RawMessage) (any, error) {
+	r.rpc.Handle(client.MethodAsk, func(ctx context.Context, params json.RawMessage) (any, error) {
 		return s.rpcAsk(r, ctx, params)
 	})
 	r.rpc.Handle("notify", func(_ context.Context, params json.RawMessage) (any, error) {
@@ -1090,7 +1090,7 @@ func (s *Supervisor) bindingBot(r *instance, sessionID string) (int, error) {
 
 // appCapabilities 把 RPC 客户端的能力类型转成界面用的类型;nil 原样返回,
 // 界面据此区分「对端没报告」与「报告了 0 个」。
-func appCapabilities(c *rpcclient.Capabilities) *app.Capabilities {
+func appCapabilities(c *client.Capabilities) *app.Capabilities {
 	if c == nil {
 		return nil
 	}
@@ -1501,14 +1501,14 @@ func (s *Supervisor) send(b *app.Bot, turn int, text string, images []app.ImageA
 }
 
 // encodeImages 把附件读成 RPC 的 base64 图片块;总量按 RPC 单行上限收口。
-func encodeImages(images []app.ImageAttachment) ([]rpcclient.Image, error) {
+func encodeImages(images []app.ImageAttachment) ([]client.Image, error) {
 	if len(images) == 0 {
 		return nil, nil
 	}
 	if len(images) > app.MaxImagesPerMessage {
 		return nil, fmt.Errorf("一条消息最多带 %d 张图片", app.MaxImagesPerMessage)
 	}
-	out := make([]rpcclient.Image, 0, len(images))
+	out := make([]client.Image, 0, len(images))
 	total := 0
 	for _, img := range images {
 		data, err := os.ReadFile(img.Path)
@@ -1523,13 +1523,13 @@ func encodeImages(images []app.ImageAttachment) ([]rpcclient.Image, error) {
 		if mime == "" {
 			mime = strings.SplitN(http.DetectContentType(data), ";", 2)[0]
 		}
-		out = append(out, rpcclient.Image{MimeType: mime, Data: base64.StdEncoding.EncodeToString(data)})
+		out = append(out, client.Image{MimeType: mime, Data: base64.StdEncoding.EncodeToString(data)})
 	}
 	return out, nil
 }
 
 // sendRPC 在 RPC 连接上跑一轮:创建/复用 agent session,转发流式更新,最后结束消息。
-func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, images []rpcclient.Image, sessionID int) error {
+func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, images []client.Image, sessionID int) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	maxCtx, maxCancel := context.WithTimeout(ctx, s.app.TurnMaxTimeout())
 	s.mu.Lock()
@@ -1652,9 +1652,9 @@ func promptRetryDelayFor(retry int) time.Duration {
 
 // promptWithRetry 发一轮 prompt;可重试的错误先报「重试中」再重发,返回用掉的额外重试次数。
 // 只在同一条 RPC 会话上重发:进程已经退出时交给保活与排队逻辑,不在半死的连接上打转。
-func (s *Supervisor) promptWithRetry(ctx context.Context, r *instance, b *app.Bot, turn int, session, first, original string, images []rpcclient.Image) (rpcclient.TurnResult, error, int) {
+func (s *Supervisor) promptWithRetry(ctx context.Context, r *instance, b *app.Bot, turn int, session, first, original string, images []client.Image) (client.TurnResult, error, int) {
 	return retryRPCPrompt(first, original,
-		func(text string) (rpcclient.TurnResult, error) {
+		func(text string) (client.TurnResult, error) {
 			return r.rpc.PromptWithImages(ctx, session, text, images)
 		},
 		func(used int, err error) bool {
@@ -1679,7 +1679,7 @@ func (s *Supervisor) promptWithRetry(ctx context.Context, r *instance, b *app.Bo
 
 // retryRPCPrompt 是重试循环本体:call 发一次请求,shouldRetry 决定要不要再试一次,
 // wait 负责退避(返回 false 表示被打断)。返回值里的 used 是已经用掉的额外重试次数。
-func retryRPCPrompt(first, original string, call func(string) (rpcclient.TurnResult, error), shouldRetry func(used int, err error) bool, wait func(next int) bool) (rpcclient.TurnResult, error, int) {
+func retryRPCPrompt(first, original string, call func(string) (client.TurnResult, error), shouldRetry func(used int, err error) bool, wait func(next int) bool) (client.TurnResult, error, int) {
 	text := first
 	for used := 0; ; {
 		pr, err := call(text)
@@ -1787,73 +1787,15 @@ func (s *Supervisor) takeCanceled(turn int) bool {
 	return v
 }
 
-// rpcAskOption 是 ask.request 里的一个选项。
-type rpcAskOption struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Description string `json:"description"`
-}
-
-// rpcAskQuestion 是 ask.request 里的一道题;Multiple 表示可勾选多项。
-type rpcAskQuestion struct {
-	ID            string         `json:"id"`
-	Question      string         `json:"question"`
-	AllowFreeText bool           `json:"allowFreeText"`
-	Multiple      bool           `json:"multiple"`
-	Options       []rpcAskOption `json:"options"`
-}
-
-// rpcAskParams 是 ask.request 的参数形状。
-//
-// Timeout 是 agent 侧 seam 传下来的 time.Duration(JSON 里是纳秒);TimeoutSeconds
-// 是老形状。两者都有时以秒为准,都没有按 seam 的默认 5 分钟。
-type rpcAskParams struct {
-	SessionID      string           `json:"sessionId"`
-	TimeoutSeconds int              `json:"timeoutSeconds"`
-	Timeout        int64            `json:"timeout"`
-	Questions      []rpcAskQuestion `json:"questions"`
-}
-
-// rpcAskTimeout 取这次提问在桌面侧最多等多久:与 agent 侧的等待时长对齐,
-// 否则表单会一直挂着,而 agent 早已按超时回了模型。上限 15 分钟(与 seam 一致)。
-func rpcAskTimeout(p rpcAskParams) time.Duration {
-	d := 5 * time.Minute
-	switch {
-	case p.TimeoutSeconds > 0:
-		d = time.Duration(p.TimeoutSeconds) * time.Second
-	case p.Timeout > 0:
-		d = time.Duration(p.Timeout)
-	}
-	if d > 15*time.Minute {
-		d = 15 * time.Minute
-	}
-	return d
-}
-
-// rpcAskItems 把 agent 的题目映射成界面题目:空题干跳过、空选项跳过、
-// 没有选项时按自由输入处理(没有选项也就谈不上多选,不让界面画勾选框)。
-func rpcAskItems(questions []rpcAskQuestion) []app.QuestionItem {
+// rpcAskItems 把共享 client 解析好的题目映射成界面题目(渲染映射留桌面)。
+func rpcAskItems(p client.AskParams) []app.QuestionItem {
+	questions := p.NormalizedQuestions()
 	items := make([]app.QuestionItem, 0, len(questions))
-	for i, q := range questions {
-		id := strings.TrimSpace(q.ID)
-		if id == "" {
-			id = fmt.Sprintf("q%d", i+1)
-		}
-		question := strings.TrimSpace(q.Question)
-		if question == "" {
-			continue
-		}
-		item := app.QuestionItem{ID: id, Question: question, AllowFreeText: q.AllowFreeText}
+	for _, q := range questions {
+		item := app.QuestionItem{ID: q.ID, Question: q.Question, AllowFreeText: q.AllowFreeText, Multiple: q.Multiple}
 		for _, o := range q.Options {
-			if strings.TrimSpace(o.ID) == "" || strings.TrimSpace(o.Label) == "" {
-				continue
-			}
 			item.Options = append(item.Options, app.QuestionOption{ID: o.ID, Label: o.Label, Description: o.Description})
 		}
-		if len(item.Options) == 0 {
-			item.AllowFreeText = true
-		}
-		item.Multiple = q.Multiple && len(item.Options) > 0
 		items = append(items, item)
 	}
 	return items
@@ -1861,22 +1803,22 @@ func rpcAskItems(questions []rpcAskQuestion) []app.QuestionItem {
 
 // rpcAsk 把 agent 的提问(一题或多题)转成界面表单,并等待用户一次答完。
 func (s *Supervisor) rpcAsk(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
-	var p rpcAskParams
+	var p client.AskParams
 	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || len(p.Questions) == 0 {
-		return rpcAskCancelled(), nil
+		return client.AskCancelled(), nil
 	}
 	s.mu.Lock()
 	bind, ok := r.rpcBindings[p.SessionID]
 	s.mu.Unlock()
 	if !ok {
-		return rpcAskCancelled(), nil
+		return client.AskCancelled(), nil
 	}
 	r.touchTurn(bind.Turn)
-	items := rpcAskItems(p.Questions)
+	items := rpcAskItems(p)
 	if len(items) == 0 {
-		return rpcAskCancelled(), nil
+		return client.AskCancelled(), nil
 	}
-	timeout := rpcAskTimeout(p)
+	timeout := p.TimeoutDuration()
 
 	// 与审批共用宿主级序号:同一机器人的常驻实例与任务实例不会拼出相同的提问 id。
 	seq := s.nextRequestSeq()
@@ -1900,7 +1842,7 @@ func (s *Supervisor) rpcAsk(r *instance, ctx context.Context, params json.RawMes
 	select {
 	case answers := <-ch:
 		if len(answers) == 0 {
-			return rpcAskCancelled(), nil
+			return client.AskCancelled(), nil
 		}
 		out := make([]map[string]any, 0, len(answers))
 		for _, a := range answers {
@@ -1913,9 +1855,9 @@ func (s *Supervisor) rpcAsk(r *instance, ctx context.Context, params json.RawMes
 		}
 		return map[string]any{"outcome": "answered", "answers": out}, nil
 	case <-timer.C:
-		return rpcAskCancelled(), nil
+		return client.AskCancelled(), nil
 	case <-ctx.Done():
-		return rpcAskCancelled(), nil
+		return client.AskCancelled(), nil
 	}
 }
 
@@ -1938,11 +1880,6 @@ func (s *Supervisor) rpcNotify(r *instance, params json.RawMessage) (any, error)
 	}
 	s.app.BotNotice(bind.BotID, p.Title, p.Text, p.Level)
 	return map[string]any{}, nil
-}
-
-// rpcAskCancelled 是统一的取消响应。
-func rpcAskCancelled() map[string]any {
-	return map[string]any{"outcome": "cancelled"}
 }
 
 // nextRequestSeq 给审批与提问的 id 提供宿主内唯一的序号。

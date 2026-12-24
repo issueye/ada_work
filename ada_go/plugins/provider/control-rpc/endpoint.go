@@ -33,11 +33,11 @@ var defaultPermissionOptions = []control.PermissionOption{
 // Server 把一条 Conn 分成两头:请求→Invoker,事件←kernel,审批→反向请求。
 type Server struct {
 	conn *Conn
-	ctl  *control.Client
+	ctl  control.Invoker
 }
 
 // NewServer 构造控制端点。ctl 必须是已装配的控制层(agent-control 或 TS 实现)。
-func NewServer(conn *Conn, ctl *control.Client) *Server {
+func NewServer(conn *Conn, ctl control.Invoker) *Server {
 	return &Server{conn: conn, ctl: ctl}
 }
 
@@ -55,11 +55,7 @@ func (s *Server) handle(ctx context.Context, method string, params json.RawMessa
 	if s.ctl == nil {
 		return nil, seamerr.Unimplemented("control-rpc", "没有控制层实现")
 	}
-	inv := s.ctl.Invoker()
-	if inv == nil {
-		return nil, seamerr.Unimplemented("control-rpc", "没有控制层实现")
-	}
-	return inv.Invoke(ctx, method, params)
+	return s.ctl.Invoke(ctx, method, params)
 }
 
 // BindUpdates 订阅 control/update 并转发成线事件(零映射:载荷就是 control.Update)。

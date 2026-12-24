@@ -67,8 +67,90 @@ func (f blockingRunner) Run(_ context.Context, sess session.Session, text string
 	return seamagent.Result{TurnID: "t1", Text: "stream:" + text}, nil
 }
 
-// mount 装配 session + 内存 provider + 假 runner + agent-control,返回控制层门面。
-func mount(t *testing.T, mk func(*session.Registry) seamagent.Runner) (*kernaltest.App, *control.Client) {
+// ctlClient 是测试本地的 typed 辅助:生产已删 control.Client 门面(零生产
+// 调用),测试仍需要按类型调 Invoker,就在这里收一份,不回生产代码。
+type ctlClient struct{ inv control.Invoker }
+
+func (c *ctlClient) invoke(ctx context.Context, method string, params, out any) error {
+	b, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	raw, err := c.inv.Invoke(ctx, method, b)
+	if err != nil {
+		return err
+	}
+	if out != nil && len(raw) > 0 {
+		return json.Unmarshal(raw, out)
+	}
+	return nil
+}
+
+func (c *ctlClient) Hello(ctx context.Context, req control.HelloRequest) (control.HelloReply, error) {
+	var rep control.HelloReply
+	err := c.invoke(ctx, control.MethodHello, req, &rep)
+	return rep, err
+}
+
+func (c *ctlClient) Create(ctx context.Context, req control.CreateRequest) (control.SessionInfo, error) {
+	var info control.SessionInfo
+	err := c.invoke(ctx, control.MethodSessionCreate, req, &info)
+	return info, err
+}
+
+func (c *ctlClient) Load(ctx context.Context, id string, cwd ...string) (control.SessionInfo, error) {
+	req := control.LoadRequest{SessionID: id}
+	if len(cwd) > 0 {
+		req.Cwd = cwd[0]
+	}
+	var info control.SessionInfo
+	err := c.invoke(ctx, control.MethodSessionLoad, req, &info)
+	return info, err
+}
+
+func (c *ctlClient) LoadWithHistory(ctx context.Context, req control.LoadRequest) (control.LoadReply, error) {
+	req.History = true
+	var rep control.LoadReply
+	err := c.invoke(ctx, control.MethodSessionLoad, req, &rep)
+	return rep, err
+}
+
+func (c *ctlClient) List(ctx context.Context) ([]control.SessionInfo, error) {
+	var list []control.SessionInfo
+	err := c.invoke(ctx, control.MethodSessionList, map[string]any{}, &list)
+	return list, err
+}
+
+func (c *ctlClient) Prompt(ctx context.Context, req control.PromptRequest) (control.TurnResult, error) {
+	var res control.TurnResult
+	err := c.invoke(ctx, control.MethodSessionPrompt, req, &res)
+	return res, err
+}
+
+func (c *ctlClient) Inject(ctx context.Context, req control.InjectRequest) error {
+	return c.invoke(ctx, control.MethodSessionInject, req, nil)
+}
+
+func (c *ctlClient) History(ctx context.Context, sessionID string) ([]control.Update, error) {
+	var list []control.Update
+	err := c.invoke(ctx, control.MethodSessionHistory, map[string]string{"sessionId": sessionID}, &list)
+	return list, err
+}
+
+func (c *ctlClient) Cancel(ctx context.Context, sessionID string) (bool, error) {
+	var rep control.CancelReply
+	err := c.invoke(ctx, control.MethodSessionCancel, map[string]string{"sessionId": sessionID}, &rep)
+	return rep.Cancelled, err
+}
+
+func (c *ctlClient) RequestPermission(ctx context.Context, req control.PermissionRequest) (control.PermissionDecision, error) {
+	var dec control.PermissionDecision
+	err := c.invoke(ctx, control.MethodSessionPermission, req, &dec)
+	return dec, err
+}
+
+// mount 装配 session + 内存 provider + 假 runner + agent-control,返回测试客户端。
+func mount(t *testing.T, mk func(*session.Registry) seamagent.Runner) (*kernaltest.App, *ctlClient) {
 	t.Helper()
 	app := kernaltest.NewApp(t, kernaltest.Options{})
 	for _, p := range []contract.Plugin{
@@ -95,7 +177,7 @@ func mount(t *testing.T, mk func(*session.Registry) seamagent.Runner) (*kernalte
 	if !ok {
 		t.Fatalf("control 服务类型不对: %T", raw)
 	}
-	return app, control.New(inv)
+	return app, &ctlClient{inv: inv}
 }
 
 // leadingRunner 复刻 agent-loop 的最小时序:Run 一开始就把用户问题写成 user 事件。
@@ -816,7 +898,7 @@ func TestGoControlCreateBindsWorkspaceByCwd(t *testing.T) {
 
 	raw, err := app.Root().Service(control.ServiceName)
 	kernaltest.NoErr(t, err)
-	c := control.New(raw.(control.Invoker))
+	c := &ctlClient{inv: raw.(control.Invoker)}
 	if _, err := c.Create(context.Background(), control.CreateRequest{Cwd: root}); err != nil {
 		t.Fatalf("cwd 应绑定到工作区: %v", err)
 	}
@@ -856,7 +938,7 @@ func TestGoControlLoadRebindsWorkspace(t *testing.T) {
 	kernaltest.MountConfig(t, app, controlgo.Plugin(), contract.NewConfig(nil))
 	raw, err := app.Root().Service(control.ServiceName)
 	kernaltest.NoErr(t, err)
-	c := control.New(raw.(control.Invoker))
+	c := &ctlClient{inv: raw.(control.Invoker)}
 
 	info, err := c.Create(context.Background(), control.CreateRequest{Cwd: root1})
 	if err != nil {
@@ -994,7 +1076,7 @@ func TestPromptLeadingRendersBeforeQuestion(t *testing.T) {
 	}
 	rawCtl, err := app.Root().Service(control.ServiceName)
 	kernaltest.NoErr(t, err)
-	c := control.New(rawCtl.(control.Invoker))
+	c := &ctlClient{inv: rawCtl.(control.Invoker)}
 
 	info, err := c.Create(ctx, control.CreateRequest{Title: "leading"})
 	kernaltest.NoErr(t, err)

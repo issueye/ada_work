@@ -1,0 +1,319 @@
+// Package client 是桌面(ada_chat)与移动(ada_mobile)共用的控制层 RPC 客户端:
+// 一条连接上的请求/事件/反向请求,以及 update/ask 载荷解析(payload.go)。
+//
+// 落点在 ada_go 而不是新叶模块:两端 go.mod 本就 replace ada_go_v2,且本包只
+// import wire/seam/control/seamerr,不引入 UI(mygo 版本分裂因此与它无关)、
+// 不引入 agent 实现。传输差异(stdio 子进程 / TCP / 中继)留在调用方:调用方
+// 把读写端与 hello 参数交给 New,界面状态映射也留在各端(渲染保留双份)。
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+
+	wire "github.com/issueye/ada_go_v2/plugins/provider/control-rpc/wire"
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
+	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
+)
+
+// MethodAsk 是 agent → 宿主的提问反向方法;params 是 AskParams。
+// agent 侧 control-rpc/reverse.go 的 MethodAsk 别名到这里,全仓单一出处。
+const MethodAsk = "ask.request"
+
+// Image 是随 prompt 发送的一张图片:Data 是 base64(不含 data: 前缀)。
+type Image = control.PromptImage
+
+// TurnResult 是一轮 prompt 的结果。
+type TurnResult = control.TurnResult
+
+// Update 是控制层流式更新;Kind 取 control.Update* 常量,Data 是原始载荷。
+type Update = control.Update
+
+// Capabilities 是 hello 报告的能力清单的宿主视图;nil 表示对端没报。
+type Capabilities struct {
+	Tools         []string
+	Plugins       []string
+	ToolDetails   []control.CapTool
+	PluginDetails []control.CapPlugin
+}
+
+// CapabilitiesOf 把 hello 应答折成 Capabilities。
+func CapabilitiesOf(rep control.HelloReply) *Capabilities {
+	return &Capabilities{
+		Tools: rep.Caps.Tools, Plugins: rep.Caps.Plugins,
+		ToolDetails: rep.Caps.ToolDetails, PluginDetails: rep.Caps.PluginDetails,
+	}
+}
+
+// Handler 处理 agent 发来的反向请求(审批、提问、bot/team 扩展)。
+type Handler func(ctx context.Context, params json.RawMessage) (any, error)
+
+// Options 是两端差异的全部注入点。
+type Options struct {
+	// Name 是错误来源名(ada_chat / ada_mobile),进 seamerr 的 source。
+	Name string
+	// Hello 是 Hello() 用的握手参数:桌面声明扩展命名空间,移动带访问令牌。
+	Hello control.HelloRequest
+	// OnUpdate 是初始更新观察器,也可事后用 OnUpdate 方法替换。
+	OnUpdate func(Update)
+}
+
+// Client 是一条控制连接。
+type Client struct {
+	conn    *wire.Conn
+	name    string
+	hello   control.HelloRequest
+	closers []io.Closer
+	cancel  context.CancelFunc
+
+	mu       sync.Mutex
+	handlers map[string]Handler
+	onUpdate func(Update)
+
+	done       chan struct{}
+	closeOnce  sync.Once
+	closerOnce sync.Once
+}
+
+// New 在给定读写端上创建客户端并启动读循环,不阻塞;首个请求(hello)
+// 由调用方显式发起。r/w 若实现 io.Closer,Close 与读循环退出时都会关
+// (同一对象只关一次);连接 ctx 在 Close 时取消,阻塞中的反向请求随之退出。
+func New(r io.Reader, w io.Writer, opts Options) *Client {
+	name := opts.Name
+	if name == "" {
+		name = "client"
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &Client{
+		name:     name,
+		hello:    opts.Hello,
+		cancel:   cancel,
+		handlers: map[string]Handler{},
+		onUpdate: opts.OnUpdate,
+		done:     make(chan struct{}),
+	}
+	for _, v := range []any{r, w} {
+		if cl, ok := v.(io.Closer); ok {
+			dup := false
+			for _, seen := range c.closers {
+				if seen == cl {
+					dup = true
+				}
+			}
+			if !dup {
+				c.closers = append(c.closers, cl)
+			}
+		}
+	}
+	c.conn = wire.NewConn(ctx, r, w)
+	c.conn.SetRequestHandler(c.dispatch)
+	c.conn.SetEventHandler(func(ev string, payload json.RawMessage) {
+		if ev != wire.EventUpdate {
+			return
+		}
+		var u Update
+		if err := json.Unmarshal(payload, &u); err != nil || u.Kind == "" {
+			return
+		}
+		c.mu.Lock()
+		fn := c.onUpdate
+		c.mu.Unlock()
+		if fn != nil {
+			fn(u)
+		}
+	})
+	go func() {
+		_ = c.conn.Serve()
+		c.closeClosers()
+		close(c.done)
+	}()
+	return c
+}
+
+func (c *Client) closeClosers() {
+	c.closerOnce.Do(func() {
+		for _, cl := range c.closers {
+			_ = cl.Close()
+		}
+	})
+}
+
+// Handle 注册 agent → 宿主的反向请求处理器。
+func (c *Client) Handle(method string, h Handler) {
+	c.mu.Lock()
+	c.handlers[method] = h
+	c.mu.Unlock()
+}
+
+// OnUpdate 设置控制层更新观察器;回调在连接读循环上同步执行,不要阻塞。
+func (c *Client) OnUpdate(fn func(Update)) {
+	c.mu.Lock()
+	c.onUpdate = fn
+	c.mu.Unlock()
+}
+
+// Done 在连接关闭后关闭。
+func (c *Client) Done() <-chan struct{} { return c.done }
+
+// Close 关闭连接与底层流;可重复调用。
+func (c *Client) Close() error {
+	c.closeOnce.Do(func() {
+		_ = c.conn.Close()
+		c.closeClosers()
+		c.cancel()
+	})
+	return nil
+}
+
+// Hello 用 Options.Hello 完成握手,返回 agent 报告的能力清单。
+func (c *Client) Hello(ctx context.Context) (control.HelloReply, error) {
+	return c.HelloWith(ctx, c.hello)
+}
+
+// HelloWith 用调用方给定的 hello 参数握手(聚合网关对单个机器人转发时
+// 不声明桌面专属的 host 反向扩展,避免机器人调用网关没有代理的能力)。
+func (c *Client) HelloWith(ctx context.Context, req control.HelloRequest) (control.HelloReply, error) {
+	var rep control.HelloReply
+	if err := c.call(ctx, control.MethodHello, req, &rep); err != nil {
+		return control.HelloReply{}, err
+	}
+	return rep, nil
+}
+
+// NewSession 在 agent 上创建会话。
+func (c *Client) NewSession(ctx context.Context, title, cwd string) (control.SessionInfo, error) {
+	return c.createSession(ctx, map[string]any{"title": title, "cwd": cwd}, 0)
+}
+
+// CreateSession 在聚合网关指定机器人里新建会话;会话 id 是客户端命名的聚合键。
+func (c *Client) CreateSession(ctx context.Context, botID int, title, cwd string) (control.SessionInfo, error) {
+	return c.createSession(ctx, map[string]any{"botId": botID, "title": title, "cwd": cwd}, botID)
+}
+
+func (c *Client) createSession(ctx context.Context, req map[string]any, botID int) (control.SessionInfo, error) {
+	var info control.SessionInfo
+	if err := c.call(ctx, control.MethodSessionCreate, req, &info); err != nil {
+		return control.SessionInfo{}, err
+	}
+	if info.ID == "" {
+		return control.SessionInfo{}, errors.New("rpc: session.create 没有返回会话 id")
+	}
+	if info.BotID == 0 {
+		info.BotID = botID
+	}
+	return info, nil
+}
+
+// LoadSession 恢复会话并一次带回历史(update 事件不再有「无主」问题)。
+// cwd 可选:桌面重绑工作区时传,移动不传。
+func (c *Client) LoadSession(ctx context.Context, sessionID string, cwd ...string) (control.LoadReply, error) {
+	var rep control.LoadReply
+	params := control.LoadRequest{SessionID: sessionID, History: true}
+	if len(cwd) > 0 {
+		params.Cwd = cwd[0]
+	}
+	if err := c.call(ctx, control.MethodSessionLoad, params, &rep); err != nil {
+		return control.LoadReply{}, err
+	}
+	return rep, nil
+}
+
+// ListSessions 列出 agent 知道的会话。
+func (c *Client) ListSessions(ctx context.Context) ([]control.SessionInfo, error) {
+	var list []control.SessionInfo
+	if err := c.call(ctx, control.MethodSessionList, map[string]any{}, &list); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// ListBots 列出已连接桌面客户端聚合出口下的机器人。
+func (c *Client) ListBots(ctx context.Context) ([]control.ClientBotInfo, error) {
+	var list []control.ClientBotInfo
+	if err := c.call(ctx, control.MethodClientBotsList, map[string]any{}, &list); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// Prompt 发送一轮用户输入(文字 + 可选图片),返回停止原因与用量;
+// 流式内容经 update 事件回调到达。
+func (c *Client) Prompt(ctx context.Context, sessionID, text string, images ...Image) (TurnResult, error) {
+	var res TurnResult
+	if err := c.call(ctx, control.MethodSessionPrompt, control.PromptRequest{
+		SessionID: sessionID, Text: text, Images: images,
+	}, &res); err != nil {
+		return TurnResult{}, err
+	}
+	return res, nil
+}
+
+// Inject 在会话进行中追加一条用户上下文。
+func (c *Client) Inject(ctx context.Context, sessionID, text string) error {
+	return c.call(ctx, control.MethodSessionInject, control.InjectRequest{SessionID: sessionID, Text: text}, nil)
+}
+
+// Cancel 中断当前轮,返回是否真的中断了一轮。
+func (c *Client) Cancel(ctx context.Context, sessionID string) (bool, error) {
+	var rep control.CancelReply
+	if err := c.call(ctx, control.MethodSessionCancel, map[string]any{"sessionId": sessionID}, &rep); err != nil {
+		return false, err
+	}
+	return rep.Cancelled, nil
+}
+
+// CloseSession 关闭 agent 侧会话。
+func (c *Client) CloseSession(ctx context.Context, sessionID string) error {
+	return c.call(ctx, control.MethodSessionClose, map[string]any{"sessionId": sessionID}, nil)
+}
+
+func (c *Client) call(ctx context.Context, method string, params, out any) error {
+	raw, err := c.conn.Request(ctx, method, params)
+	if err != nil {
+		return err
+	}
+	if out != nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return fmt.Errorf("rpc: %s 结果解码失败: %w", method, err)
+		}
+	}
+	return nil
+}
+
+// dispatch 把反向请求分发给已注册的处理器;未注册的方法按 EUNIMPLEMENTED
+// 拒绝,处理器 panic 收敛成内部错误,不拖垮读循环。
+func (c *Client) dispatch(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	c.mu.Lock()
+	h := c.handlers[method]
+	c.mu.Unlock()
+	if h == nil {
+		return nil, seamerr.Unimplemented(c.name, "未知反向方法: "+method)
+	}
+	var (
+		out any
+		err error
+	)
+	func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				err = seamerr.New(seamerr.ErrInternal, c.name, fmt.Sprintf("处理器 panic: %v", rec), false)
+			}
+		}()
+		out, err = h(ctx, params)
+	}()
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		return json.RawMessage("null"), nil
+	}
+	raw, merr := json.Marshal(out)
+	if merr != nil {
+		return nil, seamerr.New(seamerr.ErrInternal, c.name, "结果编码失败: "+merr.Error(), false)
+	}
+	return raw, nil
+}

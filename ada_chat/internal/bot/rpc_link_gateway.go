@@ -21,16 +21,14 @@ import (
 	"time"
 
 	hostrelay "github.com/issueye/ada_go_v2/platform/host/relay"
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/wire"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 
 	"ada_chat/internal/plugins"
-	"ada_chat/internal/rpcclient"
 )
-
-const rpcLinkAskMethod = "ask.request"
 
 func rpcLinkInvalid(msg string) error {
 	return seamerr.New(seamerr.ErrInvalid, "rpc-link", msg, false)
@@ -50,7 +48,7 @@ type rpcLinkBotSpec struct {
 
 type rpcLinkGatewayBot struct {
 	spec   rpcLinkBotSpec
-	cli    *rpcclient.Client
+	cli    *client.Client
 	cmd    *exec.Cmd
 	exited chan struct{}
 }
@@ -224,7 +222,7 @@ func (g *rpcLinkGateway) startBots() error {
 		if err := cmd.Start(); err != nil {
 			return fmt.Errorf("启动机器人「%s」失败: %w", spec.BotName, err)
 		}
-		cli := rpcclient.New(stdout, stdin)
+		cli := client.New(stdout, stdin, client.Options{Name: "ada_chat"})
 		gb := &rpcLinkGatewayBot{spec: spec, cli: cli, cmd: cmd, exited: make(chan struct{})}
 		g.mu.Lock()
 		g.bots = append(g.bots, gb)
@@ -235,8 +233,8 @@ func (g *rpcLinkGateway) startBots() error {
 		cli.Handle(control.MethodSessionPermission, func(ctx context.Context, params json.RawMessage) (any, error) {
 			return g.forwardReverse(ctx, botID, control.MethodSessionPermission, params)
 		})
-		cli.Handle(rpcLinkAskMethod, func(ctx context.Context, params json.RawMessage) (any, error) {
-			return g.forwardReverse(ctx, botID, rpcLinkAskMethod, params)
+		cli.Handle(client.MethodAsk, func(ctx context.Context, params json.RawMessage) (any, error) {
+			return g.forwardReverse(ctx, botID, client.MethodAsk, params)
 		})
 		go func() {
 			werr := cmd.Wait()
@@ -264,14 +262,18 @@ func (g *rpcLinkGateway) initBots() error {
 	ctx, cancel := context.WithTimeout(g.ctx, 20*time.Second)
 	defer cancel()
 
-	caps := make([]*rpcclient.Capabilities, len(bots))
+	caps := make([]*client.Capabilities, len(bots))
 	errs := make([]error, len(bots))
 	var wg sync.WaitGroup
 	for i, b := range bots {
 		wg.Add(1)
 		go func(i int, b *rpcLinkGatewayBot) {
 			defer wg.Done()
-			caps[i], errs[i] = b.cli.HelloWith(ctx, control.HelloRequest{ClientName: "ada_mobile"})
+			var rep control.HelloReply
+			rep, errs[i] = b.cli.HelloWith(ctx, control.HelloRequest{ClientName: "ada_mobile"})
+			if errs[i] == nil {
+				caps[i] = client.CapabilitiesOf(rep)
+			}
 		}(i, b)
 	}
 	wg.Wait()
@@ -291,7 +293,7 @@ func (g *rpcLinkGateway) initBots() error {
 
 // mergeRPCLinkCaps 把所选机器人的能力并集给移动端「能力」页展示。真实服务端
 // 各机器人可能工具不同；并集标明共同能用的工具与插件，不改变每个机器人实际范围。
-func mergeRPCLinkCaps(items []*rpcclient.Capabilities) control.ServerCaps {
+func mergeRPCLinkCaps(items []*client.Capabilities) control.ServerCaps {
 	out := control.ServerCaps{}
 	toolSeen := map[string]bool{}
 	pluginSeen := map[string]bool{}
@@ -934,7 +936,7 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 		return nil, rpcLinkInvalid("消息不能为空或会话不存在")
 	}
 	g.setSessionTurn(d.BotID, rpcID, turn)
-	rep, err := b.cli.Prompt(ctx, rpcID, req.Text, req.Images)
+	rep, err := b.cli.Prompt(ctx, rpcID, req.Text, req.Images...)
 	if err != nil {
 		_ = g.s.app.OnUI(func() {
 			g.s.app.BotTurnFailed(d.BotID, turn, "移动端请求失败: "+err.Error())

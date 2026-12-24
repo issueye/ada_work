@@ -1,7 +1,7 @@
-package rpcclient
+package client_test
 
-// 桌面客户端的行为:typed 方法、事件、反向请求与错误码。
-// 用 ada_go 的 control-rpc 端点作对端(net.Pipe),两端共用同一份线格式实现。
+// 共享客户端的行为:typed 方法、事件、反向请求与错误码(桌面/移动共用)。
+// 用 control-rpc 端点作对端(net.Pipe),两端共用同一份线格式实现。
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	controlrpc "github.com/issueye/ada_go_v2/plugins/provider/control-rpc"
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -53,13 +54,14 @@ func TestHelloAndSessionMethods(t *testing.T) {
 	// 自建一对管道:客户端 owns b 的读写,服务端 owns a。
 	a, b := net.Pipe()
 	srvConn := controlrpc.NewConn(context.Background(), a, a)
-	go func() { _ = controlrpc.NewServer(srvConn, control.New(fakeControl{})).Serve() }()
-	cli := New(b, b)
+	go func() { _ = controlrpc.NewServer(srvConn, fakeControl{}).Serve() }()
+	cli := client.New(b, b, client.Options{Name: "ada_chat"})
 	defer func() { _ = cli.Close(); _ = srvConn.Close() }()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	caps, err := cli.Hello(ctx)
+	rep, err := cli.Hello(ctx)
+	caps := client.CapabilitiesOf(rep)
 	if err != nil || caps == nil || len(caps.Tools) != 1 || caps.Plugins[0] != "seam-tools" {
 		t.Fatalf("hello 结果不符: %+v err=%v", caps, err)
 	}
@@ -82,7 +84,7 @@ func TestHelloAndSessionMethods(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].ID != "s1" {
 		t.Fatalf("session.list 结果不符: %+v err=%v", list, err)
 	}
-	turn, err := cli.Prompt(ctx, "s1", "hi", nil)
+	turn, err := cli.Prompt(ctx, "s1", "hi")
 	if err != nil || turn.StopReason != "end_turn" {
 		t.Fatalf("prompt 结果不符: %+v err=%v", turn, err)
 	}
@@ -95,12 +97,12 @@ func TestHelloAndSessionMethods(t *testing.T) {
 func TestUpdateEvents(t *testing.T) {
 	a, b := net.Pipe()
 	srvConn := controlrpc.NewConn(context.Background(), a, a)
-	go func() { _ = controlrpc.NewServer(srvConn, control.New(fakeControl{})).Serve() }()
-	cli := New(b, b)
+	go func() { _ = controlrpc.NewServer(srvConn, fakeControl{}).Serve() }()
+	cli := client.New(b, b, client.Options{Name: "ada_chat"})
 	defer func() { _ = cli.Close(); _ = srvConn.Close() }()
 
-	got := make(chan Update, 1)
-	cli.OnUpdate(func(u Update) { got <- u })
+	got := make(chan client.Update, 1)
+	cli.OnUpdate(func(u client.Update) { got <- u })
 	if err := srvConn.Emit(controlrpc.EventUpdate, control.Update{
 		SessionID: "s1", TurnID: "t1", Kind: control.UpdateAssistantDelta,
 		Data: json.RawMessage(`{"text":"hi"}`),
@@ -121,7 +123,7 @@ func TestUpdateEvents(t *testing.T) {
 func TestReverseRequests(t *testing.T) {
 	a, b := net.Pipe()
 	srvConn := controlrpc.NewConn(context.Background(), a, a)
-	cli := New(b, b)
+	cli := client.New(b, b, client.Options{Name: "ada_chat"})
 	defer func() { _ = cli.Close(); _ = srvConn.Close() }()
 	go func() { _ = srvConn.Serve() }()
 

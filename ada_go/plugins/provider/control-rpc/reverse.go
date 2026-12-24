@@ -13,6 +13,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sync"
 
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/ask"
 	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
@@ -25,7 +26,7 @@ const (
 	// MethodFSWrite 写宿主文件;params {sessionId, path, content}。
 	MethodFSWrite = "fs.write"
 	// MethodAsk 向用户提问;params 是 ask.Request,结果是 ask.Answer。
-	MethodAsk = "ask.request"
+	MethodAsk = client.MethodAsk
 	// MethodNotify 单向通知;params 是 ask.Notification。
 	MethodNotify = "notify"
 )

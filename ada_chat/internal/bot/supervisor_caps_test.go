@@ -5,13 +5,13 @@ import (
 
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 
-	"ada_chat/internal/rpcclient"
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 )
 
 // TestAppCapabilitiesKeepsPluginToolsSkillsReadme 守住 RPC 明细转成界面类型时
 // 不丢插件的工具、技能与 README.md。
 func TestAppCapabilitiesKeepsPluginToolsSkillsReadme(t *testing.T) {
-	in := &rpcclient.Capabilities{PluginDetails: []control.CapPlugin{{
+	in := &client.Capabilities{PluginDetails: []control.CapPlugin{{
 		ID: "text-helper", Tools: []string{"read_file"}, Readme: "# text-helper\n",
 		Skills: []control.CapPluginSkill{{Name: "文本说明", Description: "怎么读写文本"}},
 	}}}

@@ -85,7 +85,7 @@ func TestRPCLinkHelperProcess(t *testing.T) {
 	conn := controlrpc.NewConn(context.Background(), os.Stdin, os.Stdout)
 	fake := &rpcLinkFakeAgent{name: os.Getenv("ADA_BOT_NAME")}
 	fake.emit = func(u control.Update) { _ = conn.Emit(wire.EventUpdate, u) }
-	srv := controlrpc.NewServer(conn, control.New(fake))
+	srv := controlrpc.NewServer(conn, fake)
 	if err := srv.Serve(); err != nil {
 		_, _ = os.Stderr.WriteString(err.Error() + "\n")
 		os.Exit(1)

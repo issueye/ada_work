@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 )
 
@@ -299,82 +300,31 @@ func (p *askPrompt) complete() bool {
 	return true
 }
 
-type askQuestionParam struct {
-	ID            string `json:"id"`
-	Question      string `json:"question"`
-	AllowFreeText bool   `json:"allowFreeText"`
-	Multiple      bool   `json:"multiple"`
-	Options       []struct {
-		ID          string `json:"id"`
-		Label       string `json:"label"`
-		Description string `json:"description"`
-	} `json:"options"`
-}
-
-type askParams struct {
-	SessionID      string             `json:"sessionId"`
-	TimeoutSeconds int                `json:"timeoutSeconds"`
-	Timeout        int64              `json:"timeout"`
-	Questions      []askQuestionParam `json:"questions"`
-}
-
-// askTimeout 取本次提问最长等待：优先 timeoutSeconds，其次 timeout（纳秒），默认 5 分钟、封顶 15 分钟。
-func askTimeout(p askParams) time.Duration {
-	d := 5 * time.Minute
-	switch {
-	case p.TimeoutSeconds > 0:
-		d = time.Duration(p.TimeoutSeconds) * time.Second
-	case p.Timeout > 0:
-		d = time.Duration(p.Timeout)
-	}
-	if d > 15*time.Minute {
-		d = 15 * time.Minute
-	}
-	return d
-}
-
-// askCancelled 是与桌面端一致的取消响应形状；agent 侧据此按未回答处理。
-func askCancelled() map[string]any { return map[string]any{"outcome": "cancelled"} }
-
 // handleAsk 处理 agent 的 ask.request：展示表单并等待用户提交/跳过/超时。
 func (a *app) handleAsk(ctx context.Context, raw json.RawMessage) (any, error) {
-	var p askParams
+	var p client.AskParams
 	if err := json.Unmarshal(raw, &p); err != nil || p.SessionID == "" || len(p.Questions) == 0 {
-		return askCancelled(), nil
+		return client.AskCancelled(), nil
 	}
 	prompt := &askPrompt{sessionID: p.SessionID, reply: make(chan map[string]any, 1)}
-	for i, q := range p.Questions {
-		id := strings.TrimSpace(q.ID)
-		if id == "" {
-			id = fmt.Sprintf("q%d", i+1)
-		}
-		question := strings.TrimSpace(q.Question)
-		if question == "" {
-			continue
-		}
+	for _, q := range p.NormalizedQuestions() {
 		qv := &askQuestionView{
-			ID:            id,
-			Question:      question,
+			ID:            q.ID,
+			Question:      q.Question,
 			AllowFreeText: q.AllowFreeText,
+			Multiple:      q.Multiple,
 			picked:        ui.NewSignalFunc[[]string](nil, nil),
 			text:          ui.NewSignal(""),
 		}
 		for _, o := range q.Options {
-			if strings.TrimSpace(o.ID) == "" || strings.TrimSpace(o.Label) == "" {
-				continue
-			}
 			qv.Options = append(qv.Options, askOptionView{ID: o.ID, Label: o.Label, Description: o.Description})
 		}
-		if len(qv.Options) == 0 {
-			qv.AllowFreeText = true
-		}
-		qv.Multiple = q.Multiple && len(qv.Options) > 0
 		prompt.questions = append(prompt.questions, qv)
 	}
 	if len(prompt.questions) == 0 {
-		return askCancelled(), nil
+		return client.AskCancelled(), nil
 	}
-	prompt.deadline = time.Now().Add(askTimeout(p))
+	prompt.deadline = time.Now().Add(p.TimeoutDuration())
 	a.startClock()
 	a.postRun(func() {
 		list := append(a.asks.Peek(), prompt)
@@ -389,14 +339,14 @@ func (a *app) handleAsk(ctx context.Context, raw json.RawMessage) (any, error) {
 		return resp, nil
 	case <-ctx.Done():
 		a.postRun(func() { a.removeAsk(prompt) })
-		return askCancelled(), nil
+		return client.AskCancelled(), nil
 	case <-timer.C:
 		a.postRun(func() {
 			a.removeAsk(prompt)
 			a.ensureChat(p.SessionID, "").addNotice(
 				"提问已超时取消，已选答案未提交。")
 		})
-		return askCancelled(), nil
+		return client.AskCancelled(), nil
 	}
 }
 
@@ -431,7 +381,7 @@ func (a *app) submitAsk(p *askPrompt) {
 	a.finishAsk(p, map[string]any{"outcome": "answered", "answers": answers})
 }
 
-func (a *app) skipAsk(p *askPrompt) { a.finishAsk(p, askCancelled()) }
+func (a *app) skipAsk(p *askPrompt) { a.finishAsk(p, client.AskCancelled()) }
 
 func (a *app) finishAsk(p *askPrompt, resp map[string]any) {
 	select {
@@ -444,7 +394,7 @@ func (a *app) finishAsk(p *askPrompt, resp map[string]any) {
 func (a *app) cancelAllAsks() {
 	for _, p := range a.asks.Peek() {
 		select {
-		case p.reply <- askCancelled():
+		case p.reply <- client.AskCancelled():
 		default:
 		}
 	}

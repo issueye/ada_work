@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/rpcclient"
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/wire"
 )
 
@@ -80,7 +80,7 @@ func TestRPCBotMethodsOverRPC(t *testing.T) {
 	a.SetDispatch(func(fn func()) { fn() })
 	s := &Supervisor{app: a}
 	hostEnd, agentEnd := net.Pipe()
-	host := rpcclient.New(hostEnd, hostEnd)
+	host := client.New(hostEnd, hostEnd, client.Options{Name: "ada_chat"})
 	t.Cleanup(func() { _ = host.Close(); _ = agentEnd.Close() })
 	agent := wire.NewConn(context.Background(), agentEnd, agentEnd)
 	go func() { _ = agent.Serve() }()
@@ -320,7 +320,7 @@ func TestRPCBotAddOverRPC(t *testing.T) {
 	a := opsApp(t)
 	s := &Supervisor{app: a}
 	hostEnd, agentEnd := net.Pipe()
-	host := rpcclient.New(hostEnd, hostEnd)
+	host := client.New(hostEnd, hostEnd, client.Options{Name: "ada_chat"})
 	t.Cleanup(func() { _ = host.Close(); _ = agentEnd.Close() })
 	agent := wire.NewConn(context.Background(), agentEnd, agentEnd)
 	go func() { _ = agent.Serve() }()

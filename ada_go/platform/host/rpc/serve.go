@@ -68,10 +68,10 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 	// 宿主反向能力适配器在 hello 之前建好:桌面在 hello 里声明 bot/team 等扩展,
 	// 适配器据此更新能力声明(工具用它判断宿主是否支持扩展方法)。
 	hostAdapter := controlrpc.NewHostAdapter(conn, controlrpc.HostOptions{})
-	srv := controlrpc.NewServer(conn, seamcontrol.New(&helloInvoker{
+	srv := controlrpc.NewServer(conn, &helloInvoker{
 		inner: inv, reply: reply, token: opts.Token,
 		onHello: func(req seamcontrol.HelloRequest) { hostAdapter.SetExtensions(req.Extensions) },
-	}))
+	})
 
 	disposeUpdates := srv.BindUpdates(app.Root())
 	defer func() { _ = disposeUpdates(ctx) }()

@@ -40,7 +40,7 @@ func newPipePair(t *testing.T, inv control.Invoker) (*Conn, *Conn) {
 	srv := NewConn(ctx, a, a)
 	cli := NewConn(ctx, b, b)
 	t.Cleanup(func() { _ = srv.Close(); _ = cli.Close() })
-	go func() { _ = NewServer(srv, control.New(inv)).Serve() }()
+	go func() { _ = NewServer(srv, inv).Serve() }()
 	// client 侧也要有读循环:事件与响应都得有人从管道里读出来。
 	go func() { _ = cli.Serve() }()
 	return srv, cli

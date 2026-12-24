@@ -392,7 +392,6 @@ ada_chat/
 │   │   ├── tools.go            # 工具调用类型与工具状态
 │   │   └── state.go            # 机器人/对话的 state.json 读写与重启后归一化
 
-│   ├── rpcclient/              # 自研 RPC 客户端：wire 编解码、typed 方法、事件、反向请求
 │   ├── bus/                    # 消息总线:主题匹配、订阅表、队列、限额(纯逻辑,不认会话)
 │   ├── bot/                    # 工作区进程管理
 │   │   ├── supervisor.go       # 工作目录 → 一个 agent 进程/一条连接
@@ -461,7 +460,7 @@ Agent 环境契约（ada_chat 启动外部 agent 进程时设置）：
 ### 控制协议（自研 RPC）
 
 线格式与端点实现在 ada_go 的 `plugins/provider/control-rpc`（`wire` 子包与桌面共用同一份编解码）。
-桌面客户端是 `internal/rpcclient`，`internal/bot` 通过 `engine` 接口调用；旧协议适配层已按 ADR 0026 删除。
+桌面与移动共用 ada_go 的 `plugins/provider/control-rpc/client`（typed 方法、事件、反向请求、载荷解析），`internal/bot` 通过 `engine` 接口调用；旧协议适配层已按 ADR 0026 删除。
 
 | RPC 方法 | 用途 |
 |---|---|

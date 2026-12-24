@@ -24,7 +24,7 @@
 | 需求 | 现役实现 |
 |---|---|
 | 桌面宿主 ↔ agent 进程 | **自研 RPC**:stdio 上的 `{"v":1,"id","m","p"}` / `{"v":1,"ev","p"}` 帧（[rpc-control-layers.md](rpc-control-layers.md)、ADR 0026） |
-| 消息通道/编码 | `plugins/provider/control-rpc/wire`（桌面 `ada_chat/internal/rpcclient` 共用同一份） |
+| 消息通道/编码 | `plugins/provider/control-rpc/wire` + `client`（桌面/移动共用同一份） |
 | 只读 HTTP 宿主 | `platform/host/server`、`platform/host/registry`(HTTP,与本页无关) |
 | 进程内调用 | 内核服务 + 事件;不需要跨进程协议 |
 

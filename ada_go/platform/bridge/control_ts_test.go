@@ -2,6 +2,7 @@ package bridge_test
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"testing"
 
@@ -40,17 +41,32 @@ export function apply(ctx: Ctx): void {
 	if !ok {
 		t.Fatalf("control 服务类型不对: %T", raw)
 	}
-	c := control.New(inv)
-	info, err := c.Create(context.Background(), control.CreateRequest{Title: "demo"})
+	var info control.SessionInfo
+	err = invokeControl(inv, control.MethodSessionCreate, control.CreateRequest{Title: "demo"}, &info)
 	if err != nil || info.ID != "s1" || info.Title != "demo" {
 		t.Fatalf("TS control create 不符: %+v err=%v", info, err)
 	}
-	turn, err := c.Prompt(context.Background(), control.PromptRequest{SessionID: "s1", Text: "hi"})
+	var turn control.TurnResult
+	err = invokeControl(inv, control.MethodSessionPrompt, control.PromptRequest{SessionID: "s1", Text: "hi"}, &turn)
 	if err != nil || turn.Text != "echo:hi" {
 		t.Fatalf("TS control prompt 不符: %+v err=%v", turn, err)
 	}
-	decision, err := c.RequestPermission(context.Background(), control.PermissionRequest{SessionID: "s1"})
+	var decision control.PermissionDecision
+	err = invokeControl(inv, control.MethodSessionPermission, control.PermissionRequest{SessionID: "s1"}, &decision)
 	if err != nil || decision.OptionID != "allow" {
 		t.Fatalf("TS control permission 不符: %+v err=%v", decision, err)
 	}
+}
+
+// invokeControl 按类型调 control.Invoker(生产已删 control.Client 门面)。
+func invokeControl(inv control.Invoker, method string, params, out any) error {
+	b, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	raw, err := inv.Invoke(context.Background(), method, b)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
 }

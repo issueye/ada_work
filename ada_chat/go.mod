@@ -22,7 +22,7 @@ replace github.com/issueye/ada_t => ../ada_t
 
 replace github.com/issueye/ada_plugin => ../ada_plugin
 
-// 桌面宿主只 import ada_go 的「线格式 + 控制契约」子包(control-rpc/wire、
+// 桌面宿主只 import ada_go 的「线格式 + 控制契约」子包(control-rpc/wire、control-rpc/client、
 // seam/control、seamerr),不 import 任何 agent 实现;这样两端共用同一份
 // 编解码,S3 的 ACP/RPC 双跑才是在比同一件事(ADR 0026)。
 replace github.com/issueye/ada_go_v2 => ../ada_go

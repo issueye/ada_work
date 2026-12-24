@@ -1,7 +1,6 @@
-// Package ada 是移动端连 ada agent 的最小 RPC 客户端。
-//
-// 它复用 ada_go 的线格式(wire)与控制层契约(seam/control):TCP 上是同一套
-// 一行一帧 JSON(ADR 0026),不另起协议。支持两种接入方式:
+// Package ada 是移动端的接入层:局域网直连 / 中继配对的拨号、地址归一与
+// 错误文案。RPC 客户端核心与载荷解析在共享包 control-rpc/client(桌面共用),
+// 这里只把传输差异喂给它。
 //
 //   - 局域网模式:直连 ada rpc -listen 的 TCP 端口(可带访问令牌);
 //   - 中继模式:连 ada relay,按房间号与电脑端配对后透传同一套 RPC 帧。
@@ -9,17 +8,15 @@ package ada
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/relay"
-	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/wire"
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
@@ -27,26 +24,17 @@ import (
 // DefaultPort 是 ada rpc -listen 的约定端口。
 const DefaultPort = "17890"
 
+// DefaultRelayPort 是 ada relay 的约定端口（省略端口时补它）。
+const DefaultRelayPort = relay.DefaultPort
+
 // DefaultAddr 是桌面预览/模拟器连宿主机时的建议地址。
 const DefaultAddr = "127.0.0.1:" + DefaultPort
 
 // Handler 处理 agent 发来的反向请求(如 session.permission)。
-type Handler func(ctx context.Context, params json.RawMessage) (any, error)
+type Handler = client.Handler
 
-// Client 是一条到 ada agent 的控制连接（直连或经中继）。
-type Client struct {
-	conn   *wire.Conn
-	closer io.Closer
-	token  string
-
-	mu       sync.Mutex
-	handlers map[string]Handler
-	onUpdate func(control.Update)
-	cancel   context.CancelFunc
-
-	done      chan struct{}
-	closeOnce sync.Once
-}
+// Client 是一条到 ada agent 的控制连接（直连或经中继),即共享 client。
+type Client = client.Client
 
 // Dial 以局域网模式直连 addr 并启动读循环;不自动 hello。调用方随后调 Hello 完成握手。
 func Dial(ctx context.Context, addr, token string, onUpdate func(control.Update)) (*Client, error) {
@@ -59,7 +47,7 @@ func Dial(ctx context.Context, addr, token string, onUpdate func(control.Update)
 	if err != nil {
 		return nil, friendlyDialError(target, err)
 	}
-	return newClient(nc, nc, nc, token, onUpdate), nil
+	return newClient(nc, token, onUpdate), nil
 }
 
 // DialRelay 以中继模式连接:先向中继注册房间并与电脑端配对,之后在同一连接上说 RPC 帧。
@@ -72,45 +60,18 @@ func DialRelay(ctx context.Context, relayAddr, room, token string, onUpdate func
 	if err != nil {
 		return nil, friendlyRelayError(relayAddr, room, err)
 	}
-	return newClient(ep, ep, ep, token, onUpdate), nil
+	return newClient(ep, token, onUpdate), nil
 }
 
-// newClient 在给定读写端上建立 RPC 连接并启动读循环。
-func newClient(r io.Reader, w io.Writer, closer io.Closer, token string, onUpdate func(control.Update)) *Client {
-	connCtx, cancel := context.WithCancel(context.Background())
-	c := &Client{
-		closer:   closer,
-		token:    token,
-		handlers: map[string]Handler{},
-		onUpdate: onUpdate,
-		cancel:   cancel,
-		done:     make(chan struct{}),
-	}
-	// 连接的生命周期独立于这次 Dial 的 ctx:握手超时取消不应让读循环的
-	// handler ctx 立刻变成 canceled;Close 时统一取消，阻塞中的反向请求随之退出。
-	c.conn = wire.NewConn(connCtx, r, w)
-	c.conn.SetRequestHandler(c.dispatch)
-	c.conn.SetEventHandler(func(ev string, payload json.RawMessage) {
-		if ev != wire.EventUpdate {
-			return
-		}
-		var u control.Update
-		if err := json.Unmarshal(payload, &u); err != nil || u.Kind == "" {
-			return
-		}
-		c.mu.Lock()
-		fn := c.onUpdate
-		c.mu.Unlock()
-		if fn != nil {
-			fn(u)
-		}
+// newClient 在给定连接上建立共享 RPC 客户端;hello 带移动端名字与访问令牌。
+// 连接生命周期独立于 Dial 的 ctx:握手超时取消不应让读循环的 handler ctx
+// 立刻变成 canceled;Close 时统一取消,阻塞中的反向请求随之退出。
+func newClient(conn io.ReadWriteCloser, token string, onUpdate func(control.Update)) *Client {
+	return client.New(conn, conn, client.Options{
+		Name:     "ada_mobile",
+		Hello:    control.HelloRequest{ClientName: "ada_mobile", Token: token},
+		OnUpdate: onUpdate,
 	})
-	go func() {
-		_ = c.conn.Serve()
-		_ = closer.Close()
-		close(c.done)
-	}()
-	return c
 }
 
 // NormalizeAddr 把用户输入归一成 host:port:支持 "host"、"host:port"、
@@ -168,145 +129,6 @@ func friendlyRelayError(addr, room string, err error) error {
 		return fmt.Errorf("连接中继 %s 被拒绝：请确认中继服务（ada relay -listen）已启动", addr)
 	}
 	return fmt.Errorf("无法连接中继 %s：%v", addr, err)
-}
-
-// Handle 注册 agent → 手机的反向请求处理器(例如 session.permission)。
-func (c *Client) Handle(method string, h Handler) {
-	c.mu.Lock()
-	c.handlers[method] = h
-	c.mu.Unlock()
-}
-
-// Done 在连接关闭后关闭。
-func (c *Client) Done() <-chan struct{} { return c.done }
-
-// Close 关闭连接;可重复调用。
-func (c *Client) Close() error {
-	c.closeOnce.Do(func() {
-		_ = c.conn.Close()
-		_ = c.closer.Close()
-		if c.cancel != nil {
-			c.cancel()
-		}
-	})
-	return nil
-}
-
-// Hello 完成握手并返回 agent 报告的能力清单。
-func (c *Client) Hello(ctx context.Context) (control.HelloReply, error) {
-	var rep control.HelloReply
-	req := control.HelloRequest{ClientName: "ada_mobile", Token: c.token}
-	if err := c.call(ctx, control.MethodHello, req, &rep); err != nil {
-		return control.HelloReply{}, err
-	}
-	return rep, nil
-}
-
-// ListSessions 列出 agent 上的会话。
-func (c *Client) ListSessions(ctx context.Context) ([]control.SessionInfo, error) {
-	var list []control.SessionInfo
-	if err := c.call(ctx, control.MethodSessionList, map[string]any{}, &list); err != nil {
-		return nil, err
-	}
-	return list, nil
-}
-
-// ListBots 列出已连接桌面客户端聚合出口下的机器人。
-func (c *Client) ListBots(ctx context.Context) ([]control.ClientBotInfo, error) {
-	var list []control.ClientBotInfo
-	if err := c.call(ctx, control.MethodClientBotsList, map[string]any{}, &list); err != nil {
-		return nil, err
-	}
-	return list, nil
-}
-
-// CreateSession 在客户端下指定机器人里新建会话；会话 id 是客户端命名的聚合键。
-func (c *Client) CreateSession(ctx context.Context, botID int, title, cwd string) (control.SessionInfo, error) {
-	var info control.SessionInfo
-	req := map[string]any{"botId": botID, "title": title, "cwd": cwd}
-	if err := c.call(ctx, control.MethodSessionCreate, req, &info); err != nil {
-		return control.SessionInfo{}, err
-	}
-	if info.ID == "" {
-		return control.SessionInfo{}, errors.New("session.create 没有返回会话 id")
-	}
-	if info.BotID == 0 {
-		info.BotID = botID
-	}
-	return info, nil
-}
-
-// LoadSession 加载会话并带回历史事件(history=true)。
-func (c *Client) LoadSession(ctx context.Context, id string) (control.LoadReply, error) {
-	var rep control.LoadReply
-	req := control.LoadRequest{SessionID: id, History: true}
-	if err := c.call(ctx, control.MethodSessionLoad, req, &rep); err != nil {
-		return control.LoadReply{}, err
-	}
-	return rep, nil
-}
-
-// Prompt 发送一轮文字输入,阻塞到这一轮结束;流式内容经事件回调到达。
-func (c *Client) Prompt(ctx context.Context, sessionID, text string) (control.TurnResult, error) {
-	var res control.TurnResult
-	req := control.PromptRequest{SessionID: sessionID, Text: text}
-	if err := c.call(ctx, control.MethodSessionPrompt, req, &res); err != nil {
-		return control.TurnResult{}, err
-	}
-	return res, nil
-}
-
-// Cancel 中断会话当前回合;cancelled 表示确实有一轮在跑而被中断。
-func (c *Client) Cancel(ctx context.Context, sessionID string) (bool, error) {
-	var rep control.CancelReply
-	if err := c.call(ctx, control.MethodSessionCancel, map[string]any{"sessionId": sessionID}, &rep); err != nil {
-		return false, err
-	}
-	return rep.Cancelled, nil
-}
-
-// Inject 在会话进行中追加一段上下文。
-func (c *Client) Inject(ctx context.Context, sessionID, text string) error {
-	return c.call(ctx, control.MethodSessionInject, control.InjectRequest{SessionID: sessionID, Text: text}, nil)
-}
-
-// CloseSession 关闭 agent 侧会话。
-func (c *Client) CloseSession(ctx context.Context, sessionID string) error {
-	return c.call(ctx, control.MethodSessionClose, map[string]any{"sessionId": sessionID}, nil)
-}
-
-func (c *Client) call(ctx context.Context, method string, params, out any) error {
-	raw, err := c.conn.Request(ctx, method, params)
-	if err != nil {
-		return err
-	}
-	if out != nil && len(raw) > 0 {
-		if err := json.Unmarshal(raw, out); err != nil {
-			return fmt.Errorf("%s 结果解码失败: %w", method, err)
-		}
-	}
-	return nil
-}
-
-func (c *Client) dispatch(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
-	c.mu.Lock()
-	h := c.handlers[method]
-	c.mu.Unlock()
-	if h == nil {
-		return nil, seamerr.Unimplemented("ada_mobile", "未知反向方法: "+method)
-	}
-	out, err := h(ctx, params)
-	if err != nil {
-		return nil, err
-	}
-	if out == nil {
-		return json.RawMessage("null"), nil
-	}
-	raw, err := json.Marshal(out)
-	if err != nil {
-		return nil, seamerr.New(seamerr.ErrInternal, "ada_mobile", "反向响应编码失败: "+err.Error(), false)
-	}
-	return raw, nil
 }
 
 // ErrorText 把 seamerr/网络错误整理成适合界面显示的一句话。

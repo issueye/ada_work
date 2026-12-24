@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
@@ -444,7 +445,7 @@ func (st *chatState) applyHistory(updates []control.Update) {
 	for _, u := range updates {
 		switch u.Kind {
 		case session.TypeUserMessage:
-			if text := strings.TrimSpace(contentText(u.Data)); text != "" {
+			if text := strings.TrimSpace(client.MessageText(u.Data)); text != "" {
 				st.addUser(text)
 				st.assistant() // 给接下来这一步的思考/工具/正文落点，也为上下文注记挂载
 			}
@@ -594,7 +595,7 @@ func (st *chatState) applyUpdate(u control.Update) {
 	case session.TypeUserMessage:
 		// 桌面端自己发起的消息经聚合网关实时推来；手机自己发的那条已在输入
 		// 时加到本地消息里，网关的 forwardChildUpdate 已过滤它的回显。
-		if text := strings.TrimSpace(contentText(u.Data)); text != "" {
+		if text := strings.TrimSpace(client.MessageText(u.Data)); text != "" {
 			st.addUser(text)
 			st.assistant()
 			// 桌面端发起/继续的轮次同样进入生成态：页头显示「正在回复…」、
@@ -617,14 +618,14 @@ func (st *chatState) applyUpdate(u control.Update) {
 		st.streaming.Set(false)
 		st.stopping.Set(false)
 	case control.UpdateAssistantDelta:
-		text := deltaText(u.Data)
+		text := client.DeltaText(u.Data)
 		if text == "" {
 			return
 		}
 		m := st.assistant()
 		m.appendTextDelta(text)
 	case control.UpdateAssistantReasoning:
-		text := deltaText(u.Data)
+		text := client.DeltaText(u.Data)
 		if text == "" {
 			return
 		}
@@ -635,7 +636,7 @@ func (st *chatState) applyUpdate(u control.Update) {
 		// JSONL 的完整 assistant/message 带 reasoning 内容而不会带 reasoning
 		// 增量；历史回放靠它还原思考块。实时若已收到同段 reasoning delta，
 		// m.reasoning 已包含该段，这里不能重复追加。
-		if reasoning := strings.TrimSpace(contentReasoning(u.Data)); reasoning != "" {
+		if reasoning := strings.TrimSpace(client.MessageReasoning(u.Data)); reasoning != "" {
 			duplicate := false
 			for _, b := range m.blocks.Peek() {
 				if b.kind == "reasoning" && strings.TrimSpace(b.text.Peek()) == reasoning {
@@ -647,7 +648,7 @@ func (st *chatState) applyUpdate(u control.Update) {
 				m.appendReasoningDelta(reasoning)
 			}
 		}
-		text := contentText(u.Data)
+		text := client.MessageText(u.Data)
 		if strings.TrimSpace(text) == "" {
 			return
 		}
@@ -775,14 +776,6 @@ func (a *app) applyLiveToChat(st *chatState, u control.Update, allowResync bool)
 
 // ---- 解析 ----
 
-func deltaText(raw json.RawMessage) string {
-	var p struct {
-		Text string `json:"text"`
-	}
-	_ = json.Unmarshal(raw, &p)
-	return p.Text
-}
-
 func clipRunes(s string, max int) string {
 	r := []rune(strings.TrimSpace(s))
 	if len(r) <= max {
@@ -796,73 +789,6 @@ func oneLine(s string, max int) string {
 	return clipRunes(strings.Join(strings.Fields(s), " "), max)
 }
 
-type textBlock struct {
-	Kind string `json:"kind"`
-	Text string `json:"text"`
-}
-
-// contentText 从 assistant/user 事件里取文本，兼容 message.content 与 content 两种形状。
-func contentText(raw json.RawMessage) string {
-	var env struct {
-		Message struct {
-			Content []textBlock `json:"content"`
-		} `json:"message"`
-		Content []textBlock `json:"content"`
-	}
-	if json.Unmarshal(raw, &env) != nil {
-		return ""
-	}
-	blocks := env.Content
-	if len(env.Message.Content) > 0 {
-		blocks = env.Message.Content
-	}
-	var b strings.Builder
-	for _, blk := range blocks {
-		if blk.Kind == "" || blk.Kind == "text" {
-			b.WriteString(blk.Text)
-		}
-	}
-	return b.String()
-}
-
-// contentReasoning 取 assistant/message 里的 reasoning 内容块。落盘的 JSONL
-// 只有整条 message 事件，不会保存流式 reasoning delta；回放历史时要靠它还原
-// 每个步骤的思考过程。
-func contentReasoning(raw json.RawMessage) string {
-	var env struct {
-		Message struct {
-			Content []textBlock `json:"content"`
-		} `json:"message"`
-		Content []textBlock `json:"content"`
-	}
-	if json.Unmarshal(raw, &env) != nil {
-		return ""
-	}
-	blocks := env.Content
-	if len(env.Message.Content) > 0 {
-		blocks = env.Message.Content
-	}
-	var b strings.Builder
-	for _, blk := range blocks {
-		if blk.Kind == "reasoning" || blk.Kind == "thinking" {
-			b.WriteString(blk.Text)
-		}
-	}
-	return b.String()
-}
-
-// rawText 把任意 JSON 载荷转成显示字符串：字符串原样，对象用 JSON 原文。
-func rawText(raw json.RawMessage) string {
-	if len(raw) == 0 || string(raw) == "null" {
-		return ""
-	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	return string(raw)
-}
-
 type toolEvent struct {
 	ID      string
 	Name    string
@@ -873,94 +799,54 @@ type toolEvent struct {
 	Images  []*toolImage
 }
 
-// parseToolCall 解析 tool/call 载荷。
+// parseToolCall 解析 tool/call 载荷(共享解析 + 移动端摘要/截断)。
 func parseToolCall(raw json.RawMessage) (toolEvent, bool) {
-	var info struct {
-		ID   string          `json:"id"`
-		Name string          `json:"name"`
-		Args json.RawMessage `json:"args"`
-	}
-	if json.Unmarshal(raw, &info) != nil || info.ID == "" {
+	ev, ok := client.ParseToolCall(raw)
+	if !ok {
 		return toolEvent{}, false
 	}
-	name := info.Name
-	if name == "" {
-		name = info.ID
-	}
-	args := clipRunes(rawText(info.Args), maxToolArgsRunes)
-	summary := oneLine(rawText(info.Args), 34)
+	args := client.RawText(ev.Args)
+	summary := oneLine(args, 34)
 	if summary == "" {
 		summary = "运行中…"
 	}
-	return toolEvent{ID: info.ID, Name: name, Args: args, Status: "running", Summary: summary}, true
+	return toolEvent{ID: ev.ID, Name: ev.Name, Args: clipRunes(args, maxToolArgsRunes), Status: "running", Summary: summary}, true
 }
 
-// parseToolResult 解析 tool/result 与 tool/progress；inProgress 为真时只取进度摘要。
+// parseToolResult 解析 tool/result 与 tool/progress;inProgress 为真时只取进度摘要。
 func parseToolResult(raw json.RawMessage, inProgress bool) (toolEvent, bool) {
-	var p struct {
-		Call struct {
-			ID   string          `json:"id"`
-			Name string          `json:"name"`
-			Args json.RawMessage `json:"args"`
-		} `json:"call"`
-		Text    string          `json:"text"`
-		Details json.RawMessage `json:"details"`
-		Result  struct {
-			Content []struct {
-				Kind     string `json:"kind"`
-				Text     string `json:"text"`
-				Resource string `json:"resource"`
-				MimeType string `json:"mimeType"`
-			} `json:"content"`
-			Status  string          `json:"status"`
-			Details json.RawMessage `json:"details"`
-		} `json:"result"`
-	}
-	if json.Unmarshal(raw, &p) != nil || p.Call.ID == "" {
+	ev, ok := client.ParseToolResult(raw, inProgress)
+	if !ok {
 		return toolEvent{}, false
 	}
-	name := p.Call.Name
-	if name == "" {
-		name = p.Call.ID
-	}
-	args := clipRunes(rawText(p.Call.Args), maxToolArgsRunes)
+	args := clipRunes(client.RawText(ev.Args), maxToolArgsRunes)
 	if inProgress {
-		summary := oneLine(p.Text, 40)
+		summary := oneLine(ev.Text, 40)
 		if summary == "" {
 			summary = "运行中…"
 		}
-		return toolEvent{ID: p.Call.ID, Name: name, Args: args, Status: "running", Summary: summary}, true
+		return toolEvent{ID: ev.ID, Name: ev.Name, Args: args, Status: "running", Summary: summary}, true
 	}
-	var b strings.Builder
 	var images []*toolImage
-	for _, block := range p.Result.Content {
-		switch block.Kind {
-		case "", "text":
-			b.WriteString(block.Text)
-		case "image":
-			if len(images) >= maxToolImages {
-				continue
-			}
-			if img := decodeImageResource(block.Resource, block.MimeType); img != nil {
-				images = append(images, img)
-			}
+	for _, block := range ev.Images {
+		if len(images) >= maxToolImages {
+			break
+		}
+		if img := decodeImageResource(block.Resource, block.MimeType); img != nil {
+			images = append(images, img)
 		}
 	}
-	status := "ok"
-	if p.Result.Status != "" && p.Result.Status != "ok" {
-		status = "error"
-	}
-	result := strings.TrimSpace(b.String())
+	result := strings.TrimSpace(ev.Text)
 	summary := oneLine(result, 38)
 	if summary == "" {
-		if status == "ok" {
+		if ev.Status == "ok" {
 			summary = "完成"
 		} else {
 			summary = "失败"
 		}
 	}
 	return toolEvent{
-		ID: p.Call.ID, Name: name, Args: args, Status: status,
+		ID: ev.ID, Name: ev.Name, Args: args, Status: ev.Status,
 		Summary: summary, Result: clipRunes(result, maxToolResultRunes), Images: images,
 	}, true
 }
