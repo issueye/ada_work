@@ -2,6 +2,7 @@
 // 独立 computer_use 进程。接口名来自进程 hello.methods，ada_chat 不在此写死后端。
 
 import { caps, invoke } from "ada:host"
+import { errText, ok as okText } from "ada:tool"
 
 const EXTENSION = "host.computer"
 const UIA_OUTPUT_LIMIT = 16000
@@ -9,10 +10,6 @@ const UIA_OUTPUT_LIMIT = 16000
 type Ctx = {
   log: (msg: string) => void
   tool: (spec: any, handler: (args: any) => any) => void
-}
-
-function errText(err: any): string {
-  return String(err).replace(/^Error:\s*/, "")
 }
 
 function call(method: string, args: any): any {
@@ -29,10 +26,6 @@ function withComputer(prefix: string, fn: () => any): any {
   } catch (err) {
     return { status: "error", content: prefix + ": " + errText(err) }
   }
-}
-
-function okText(text: string): any {
-  return { status: "ok", content: text }
 }
 
 function uiaText(out: any): string {

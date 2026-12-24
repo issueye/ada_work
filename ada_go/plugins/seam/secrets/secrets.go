@@ -8,9 +8,8 @@ import (
 	"context"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"regexp"
-	"sort"
-	"sync"
 
+	"github.com/issueye/ada_go_v2/plugins/seam/chain"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -22,95 +21,31 @@ type Getter interface {
 	Get(ctx context.Context, name string) (string, error)
 }
 
-type decoration struct {
-	id       uint64
-	fn       func(Getter) Getter
-	priority int
-}
-
 // Chain 是装饰器链:provider Install 底座,policy Decorate 叠加,consumer Get。
+// 实现是 seam/chain 的泛型链,嵌入保留本包类型身份与方法签名;
+// ResetOnBaseDispose 保留 secrets 的历史语义(底座 disposer 清空装饰器)。
 type Chain struct {
-	mu    sync.Mutex
-	base  Getter
-	items []decoration
-	seq   uint64
+	*chain.Chain[Getter]
 }
 
-// Install 安装底座实现;重复安装报错。
-func (c *Chain) Install(base Getter) (contract.Dispose, error) {
-	if base == nil {
-		return nil, Invalid("secrets: 底座实现不能为 nil")
-	}
-	c.mu.Lock()
-	if c.base != nil {
-		c.mu.Unlock()
-		return nil, seamerr.New(seamerr.ErrInvalid, "secrets", "secrets 底座已安装", false)
-	}
-	c.base = base
-	c.mu.Unlock()
-	return func(context.Context) error {
-		c.mu.Lock()
-		c.base = nil
-		c.items = nil
-		c.mu.Unlock()
-		return nil
-	}, nil
+// NewChain 构造空链。
+func NewChain() *Chain {
+	return &Chain{Chain: chain.New[Getter](chain.Options{
+		NilBase: func() error { return Invalid("secrets: 底座实现不能为 nil") },
+		DuplicateBase: func() error {
+			return seamerr.New(seamerr.ErrInvalid, "secrets", "secrets 底座已安装", false)
+		},
+		NilDecorator: func() error { return Invalid("secrets: 装饰器不能为 nil") },
+		NoBase: func() error {
+			return seamerr.New(seamerr.ErrUnimplemented, "secrets", "没有安装 secrets 实现", false)
+		},
+		ResetOnBaseDispose: true,
+	})}
 }
 
-// Decorate 叠加装饰器;priority 越大越靠外。
-func (c *Chain) Decorate(fn func(Getter) Getter, priority int) (contract.Dispose, error) {
-	if fn == nil {
-		return nil, Invalid("secrets: 装饰器不能为 nil")
-	}
-	c.mu.Lock()
-	c.seq++
-	d := decoration{id: c.seq, fn: fn, priority: priority}
-	c.items = append(c.items, d)
-	c.mu.Unlock()
-	return func(context.Context) error {
-		c.mu.Lock()
-		kept := c.items[:0]
-		for _, it := range c.items {
-			if it.id != d.id {
-				kept = append(kept, it)
-			}
-		}
-		c.items = kept
-		c.mu.Unlock()
-		return nil
-	}, nil
-}
-
-// Get 组装并返回最终 Getter;没有底座时报未实现。
-func (c *Chain) Get() (Getter, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.base == nil {
-		return nil, seamerr.New(seamerr.ErrUnimplemented, "secrets", "没有安装 secrets 实现", false)
-	}
-	items := make([]decoration, len(c.items))
-	copy(items, c.items)
-	sort.SliceStable(items, func(i, j int) bool {
-		return items[i].priority < items[j].priority
-	})
-	out := c.base
-	for _, it := range items {
-		out = it.fn(out)
-	}
-	return out, nil
-}
-
-// Applied 返回当前装饰器 id(诊断用)。
-func (c *Chain) Applied() []uint64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make([]uint64, 0, len(c.items))
-	for _, it := range c.items {
-		out = append(out, it.id)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	return out
-}
+// Applied 返回当前装饰器 id(诊断用)。secrets 历史上返回 id 而非
+// 优先级,与其余 seam 的 Applied 不同,此处保留原签名与语义。
+func (c *Chain) Applied() []uint64 { return c.AppliedIDs() }
 
 // ValidateName 校验 secret 名。
 func ValidateName(name string) error {
@@ -144,6 +79,3 @@ func Plugin() contract.Plugin {
 		return nil, err
 	}).WithProvide("secrets")
 }
-
-// NewChain 构造空链。
-func NewChain() *Chain { return &Chain{} }

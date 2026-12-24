@@ -30,39 +30,18 @@ func init() { hostmod.MustRegister(HostModule()) }
 // HostModule 返回 ada:subagent 的宿主模块贡献。subagent 服务缺席时
 // 模块不进模块表(静态 import 失败),与迁移前一致。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "subagent",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateless("subagent", `const host = globalThis.__adaHost;
 export function run(spec) { return JSON.parse(host.dispatch("subagent", "run", JSON.stringify(spec === undefined ? {} : spec))); }
-`,
-		AvailableWhen: func(lookup pluginhost.ServiceLookup) bool {
-			v, ok := lookup(subagent.ServiceName)
-			if !ok {
-				return false
-			}
-			_, ok = v.(*subagent.Registry)
-			return ok
-		},
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
-			return pluginhost.CallFunc(call), nil
-		},
-	}
+`, call,
+		hostmod.RequireService[*subagent.Registry](subagent.ServiceName))
 }
 
 func call(ctx context.Context, info pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {
 	if method != "run" {
 		return nil, fmt.Errorf("ada:subagent 没有方法 %q", method)
 	}
-	var reg *subagent.Registry
-	var toolsReg *tools.Registry
-	if info.Services != nil {
-		if v, ok := info.Services(subagent.ServiceName); ok {
-			reg, _ = v.(*subagent.Registry)
-		}
-		if v, ok := info.Services("tools"); ok {
-			toolsReg, _ = v.(*tools.Registry)
-		}
-	}
+	reg, _ := hostmod.Service[*subagent.Registry](info, subagent.ServiceName)
+	toolsReg, _ := hostmod.Service[*tools.Registry](info, "tools")
 	// 外层工具调用坐标经 CallInfo 机制字段重建(见 pluginhost.CallInfo)。
 	hasCall := info.CallAttrs != nil
 	cur := tools.CallInfo{

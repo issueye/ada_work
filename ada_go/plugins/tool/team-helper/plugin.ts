@@ -4,6 +4,7 @@
 // 身份由 RPC 会话绑定决定:模型只能看到/操作自己所在的项目组,不能伪造归属。
 
 import { caps, invoke } from "ada:host"
+import { errText, ok, denied, fail as failed, clip } from "ada:tool"
 
 const CREATE_TOOL = "team_create"
 const INFO_TOOL = "team_info"
@@ -123,24 +124,8 @@ type TaskProgress = {
   lastWatchAt?: string
 }
 
-function errText(err: any): string {
-  return String(err).replace(/^Error:\s*/, "")
-}
-function ok(text: string): any {
-  return { status: "ok", content: text }
-}
-function denied(text: string): any {
-  return { status: "denied", content: text }
-}
-function failed(text: string): any {
-  return { status: "error", content: text }
-}
 function str(v: any): string {
   return typeof v === "string" ? v : ""
-}
-function clip(s: string, max: number): string {
-  const chars = Array.from(s)
-  return chars.length <= max ? s : chars.slice(0, max).join("") + "…"
 }
 
 function ensureExtension(): string | null {

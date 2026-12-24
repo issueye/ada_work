@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 重构：插件样板同构合并（泛型装饰器链 / policy 骨架 / hostmod 辅助 / ada:tool）
+
+- **seam Chain 五份合一**：fs/shell/workspace/secrets 的 Chain 与 llm Registry 的装饰器部分抽为 `plugins/seam/chain` 泛型实现，各 seam 以嵌入保留自己的 Chain 类型身份与方法签名，错误文案不变；secrets 的历史语义（`Applied()` 返回装饰器 id、底座 disposer 清空装饰器）经选项保留。
+- **policy 骨架**：fs/shell 的 observe/redact 四件共用 `plugins/policy/internal/policykit`（装饰器插件构造、配置解码、观察记录、脱敏编译），各策略只留 Record 形状与改写逻辑。
+- **hostmod 注册辅助**：13 个贡献者改用 `platform/hostmod` 的 `Stateless`/`Stateful`/`RequireService`/`Service`，命名空间、shim、可用性与权限语义不变。
+- **新增核心模块 `ada:tool`**：TS 工具插件共用的纯函数助手（`errText`/`ok`/`fail`/`denied`/`clip`/`clipRunes`），与 `ada:store` 同类，任何 host 白名单下保留、不进 host/caps 词表；15 个内置 TS 插件已迁移，语义不同的变体（mcp-client 的 errText、http-helper 的 clip、数值 clip/clampInt）留在原插件。SDK 声明（`sdk/ts/modules.d.ts`）与插件作者文档已同步。
+
 ### 移除：computer 双通道三件套（seam-computer / computer-win32 / computer-guard）
 
 - 三插件自 computer-helper 移除后无工具消费者、不在任何 preset，删除代码、清单与 builtin 注册；屏幕契约与 Win32 GDI 抓屏收进 `plugins/computer_use/internal/screen`，真实通道（独立进程 + `host.computer.*`）不变，截屏授权由宿主审批链承担（判定顺序见 `ada_go/docs/seam-computer.md`）。

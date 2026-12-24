@@ -8,6 +8,7 @@ import (
 	"context"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 
+	"github.com/issueye/ada_go_v2/plugins/policy/internal/policykit"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 )
 
@@ -31,32 +32,22 @@ type Emitter func(context.Context, Record)
 
 // New 构造观察装饰器;emit 为 nil 时只透传。
 func New(inner seamfs.FS, emit Emitter, skipOps []string) seamfs.FS {
-	skip := make(map[string]bool, len(skipOps))
-	for _, op := range skipOps {
-		skip[op] = true
+	return &observer{
+		inner: inner,
+		obs: policykit.NewObserver(emit, skipOps, func(rec *Record, plugin, errText string) {
+			rec.Plugin = plugin
+			rec.Err = errText
+		}),
 	}
-	return &observer{inner: inner, emit: emit, skip: skip}
 }
 
 type observer struct {
 	inner seamfs.FS
-	emit  Emitter
-	skip  map[string]bool
+	obs   *policykit.Observer[Record]
 }
 
 func (o *observer) record(ctx context.Context, op, path string, bytes int64, err error) {
-	if o.emit == nil || o.skip[op] {
-		return
-	}
-	plugin := ""
-	if id, ok := contract.Principal(ctx); ok {
-		plugin = id
-	}
-	rec := Record{Op: op, Path: path, Bytes: bytes, Plugin: plugin}
-	if err != nil {
-		rec.Err = err.Error()
-	}
-	o.emit(ctx, rec)
+	o.obs.Record(ctx, op, Record{Op: op, Path: path, Bytes: bytes}, err)
 }
 
 func (o *observer) Stat(ctx context.Context, p seamfs.Path) (seamfs.FileInfo, error) {
@@ -95,33 +86,26 @@ func (o *observer) Search(ctx context.Context, req seamfs.SearchRequest) (seamfs
 	return res, err
 }
 
-type config struct {
-	SkipOps []string `json:"skipOps,omitempty"`
-}
-
 // Plugin 返回 fs-observe 插件:inject fs seam,注册观察装饰器。
 func Plugin() contract.Plugin {
-	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
-		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
-		if err != nil {
-			return nil, err
-		}
-		var conf config
-		if err := cfg.Decode(&conf); err != nil {
-			return nil, contract.Fail(contract.CodeInvalid, "fs-observe: 解析配置失败: %v", err)
-		}
-		emit := func(callCtx context.Context, rec Record) {
-			payload := map[string]any{
-				"op": rec.Op, "path": rec.Path, "bytes": rec.Bytes,
-				"plugin": rec.Plugin,
+	return policykit.DecoratorPlugin(PolicyName, "fs", Priority, (*seamfs.Chain).Decorate,
+		func(ctx contract.Context, cfg contract.Config) (func(seamfs.FS) seamfs.FS, error) {
+			conf, err := policykit.DecodeConfig[policykit.ObserveConfig](PolicyName, cfg)
+			if err != nil {
+				return nil, err
 			}
-			if rec.Err != "" {
-				payload["error"] = rec.Err
+			emit := func(callCtx context.Context, rec Record) {
+				payload := map[string]any{
+					"op": rec.Op, "path": rec.Path, "bytes": rec.Bytes,
+					"plugin": rec.Plugin,
+				}
+				if rec.Err != "" {
+					payload["error"] = rec.Err
+				}
+				ctx.Emit(seamfs.EventObserve, payload)
 			}
-			ctx.Emit(seamfs.EventObserve, payload)
-		}
-		return chain.Decorate(func(inner seamfs.FS) seamfs.FS {
-			return New(inner, emit, conf.SkipOps)
-		}, Priority)
-	}).WithInject("fs")
+			return func(inner seamfs.FS) seamfs.FS {
+				return New(inner, emit, conf.SkipOps)
+			}, nil
+		})
 }

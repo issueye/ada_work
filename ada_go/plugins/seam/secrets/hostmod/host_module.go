@@ -22,16 +22,10 @@ func init() { hostmod.MustRegister(HostModule()) }
 // 模块始终可导入:没有装 seam/secrets 时调用 get 得到明确错误,
 // 脚本可以按「有没有配 key」切换 provider,而不是链接期失败。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "secrets",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateless("secrets", `const host = globalThis.__adaHost;
 export function get(name) { return JSON.parse(host.dispatch("secrets", "get", JSON.stringify({ name: String(name) }))).value; }
 export function has(name) { try { get(name); return true } catch (_err) { return false } }
-`,
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
-			return pluginhost.CallFunc(call), nil
-		},
-	}
+`, call)
 }
 
 func call(ctx context.Context, info pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {
@@ -45,12 +39,7 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 		return nil, fmt.Errorf("secrets.get 的参数不是合法 JSON: %w", err)
 	}
 	// 调用时取服务链(带调用级 ctx,secrets-guard 据此取 principal)。
-	var chain *secrets.Chain
-	if info.Services != nil {
-		if v, ok := info.Services("secrets"); ok {
-			chain, _ = v.(*secrets.Chain)
-		}
-	}
+	chain, _ := hostmod.Service[*secrets.Chain](info, "secrets")
 	if chain == nil {
 		return nil, fmt.Errorf("secrets 服务不可用:请挂载 seam-secrets 与 secrets-env")
 	}

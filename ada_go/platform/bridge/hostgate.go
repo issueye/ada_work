@@ -59,9 +59,11 @@ var hostOptInNamespaces = map[string]bool{
 // hostModuleNamespace 把 bridge 自己注入的 ada:* 模块映射到命名空间;
 // 空串表示核心模块,任何白名单下都保留。未列入表的模块在有名单时
 // 一律裁掉(fail closed)。贡献者模块不在此表:shim 由贡献者自带,
-// 白名单裁剪在 pluginhost 会话里完成。bridge 自己只剩核心 ada:store。
+// 白名单裁剪在 pluginhost 会话里完成。bridge 自己只剩核心
+// ada:store(私有 KV)与 ada:tool(纯函数助手,无宿主访问)。
 var hostModuleNamespace = map[string]string{
 	"ada:store": "",
+	"ada:tool":  "",
 }
 
 // hostAllowSet 解析白名单:含 "*" 表示全部开放(返回 all=true);

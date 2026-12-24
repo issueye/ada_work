@@ -7,6 +7,7 @@
 
 import { list as listTools, invoke } from "ada:tools"
 import { insertSystemSection, hasSystemSection } from "ada:prompt"
+import { errText, ok, fail, clipRunes } from "ada:tool"
 
 const FIND_TOOL = "tool_find"
 const EXEC_TOOL = "tool_exec"
@@ -56,18 +57,6 @@ type Settings = {
   injectSource: string
 }
 
-function errText(err: any): string {
-  return String(err).replace(/^Error:\s*/, "")
-}
-
-function ok(text: string): any {
-  return { status: "ok", content: text }
-}
-
-function fail(text: string): any {
-  return { status: "error", content: text }
-}
-
 function clamp(n: any, lo: number, hi: number, fallback: number): number {
   const v = Number(n)
   if (!Number.isFinite(v) || v < lo) return fallback
@@ -94,11 +83,6 @@ function clip(n: any, lo: number, hi: number, fallback: number): number {
 }
 
 // clipRunes 按字符(而不是 UTF-16 单元)截断,避免把中文/emoji 截成半个。
-function clipRunes(s: string, n: number): string {
-  const chars = Array.from(s)
-  if (chars.length <= n) return s
-  return chars.slice(0, n).join("") + "…"
-}
 
 function settingsOf(config: any): Settings {
   const c = config || {}

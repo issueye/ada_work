@@ -6,6 +6,7 @@
 
 import { list, read, write } from "ada:fs"
 import { insertSystemSection, hasSystemSection } from "ada:prompt"
+import { clipRunes } from "ada:tool"
 
 type ToolSpec = {
   name: string
@@ -416,11 +417,6 @@ function truncate(s: string, limit: number): string {
 }
 
 // clipRunes 按字符(而不是 UTF-16 单元)截断,避免把 emoji/中文截成半个。
-function clipRunes(s: string, n: number): string {
-  const chars = Array.from(s)
-  if (chars.length <= n) return s
-  return chars.slice(0, n).join("") + "…"
-}
 
 // skillIndexText 生成注入用的技能清单:只列名称、id 与一行描述。
 //

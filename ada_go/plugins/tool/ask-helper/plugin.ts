@@ -5,6 +5,7 @@
 // 没有通道时如实报错,不假装用户回答。
 
 import { ask, notify } from "ada:ask"
+import { errText, ok, fail, denied, clip } from "ada:tool"
 
 const ASK_TOOL = "ask_user"
 const CONFIRM_TOOL = "confirm"
@@ -18,15 +19,7 @@ type Ctx = { log: (m: string) => void; tool: (spec: any, h: (a: any) => any) => 
 type Item = { question: string; options?: string[]; allowFreeText?: boolean; multiple?: boolean }
 type Answer = { id: string; optionId?: string; optionIds?: string[]; text?: string }
 
-function errText(e: any): string { return String(e).replace(/^Error:\s*/, "") }
-function ok(t: string): any { return { status: "ok", content: t } }
-function fail(t: string): any { return { status: "error", content: t } }
-function denied(t: string): any { return { status: "denied", content: t } }
 function timeout(t: string): any { return { status: "timeout", content: t } }
-function clip(s: string, n: number): string {
-  const c = Array.from(s)
-  return c.length <= n ? s : c.slice(0, n).join("") + "…"
-}
 function mapErr(e: any): any {
   const m = errText(e)
   if (/超时/.test(m)) return timeout(m)

@@ -21,6 +21,7 @@
 
 import { complete } from "ada:llm"
 import { caps, invoke } from "ada:host"
+import { clip } from "ada:tool"
 
 const SERVICE = "retrospect"
 // 允许的回顾类型:归纳(把零散信息归拢成一条事实)、汇总(一段时间做了什么)、
@@ -155,18 +156,6 @@ function runes(s: string): number {
   let n = 0
   for (const _ of s) n++
   return n
-}
-
-function clip(s: string, n: number): string {
-  if (runes(s) <= n) return s
-  let out = ""
-  let i = 0
-  for (const ch of s) {
-    if (i >= n) break
-    out += ch
-    i++
-  }
-  return out + "…"
 }
 
 function normalizeText(s: string): string {

@@ -7,10 +7,9 @@ import (
 	"context"
 	"fmt"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
-	"sort"
-	"sync"
 	"time"
 
+	"github.com/issueye/ada_go_v2/plugins/seam/chain"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -132,115 +131,21 @@ func Timeout(message string, err error) error {
 }
 
 // Chain 是 seam 插件提供的服务值:provider 安装底座,策略注册装饰器。
+// 实现是 seam/chain 的泛型链,嵌入保留本包类型身份与方法签名。
 type Chain struct {
-	mu    sync.Mutex
-	base  Shell
-	items []decoration
-	seq   uint64
-}
-
-type decoration struct {
-	id       uint64
-	fn       func(Shell) Shell
-	priority int
+	*chain.Chain[Shell]
 }
 
 // NewChain 创建空链。
-func NewChain() *Chain { return &Chain{} }
-
-// Install 安装底座实现。
-func (c *Chain) Install(base Shell) (contract.Dispose, error) {
-	if base == nil {
-		return nil, Invalid("shell: 底座实现不能为 nil")
-	}
-	c.mu.Lock()
-	if c.base != nil {
-		c.mu.Unlock()
-		return nil, Invalid("shell: 已安装底座实现")
-	}
-	c.base = base
-	c.mu.Unlock()
-
-	var once bool
-	return func(context.Context) error {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if !once && c.base == base {
-			c.base = nil
-			once = true
-		}
-		return nil
-	}, nil
-}
-
-// Decorate 注册装饰器;priority 高者在外层,同级后注册者在外层。
-func (c *Chain) Decorate(fn func(Shell) Shell, priority int) (contract.Dispose, error) {
-	if fn == nil {
-		return nil, Invalid("shell: 装饰器不能为 nil")
-	}
-	c.mu.Lock()
-	c.seq++
-	d := decoration{id: c.seq, fn: fn, priority: priority}
-	c.items = append(c.items, d)
-	c.mu.Unlock()
-
-	var once bool
-	return func(context.Context) error {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if once {
-			return nil
-		}
-		once = true
-		for i := range c.items {
-			if c.items[i].id == d.id {
-				c.items = append(c.items[:i], c.items[i+1:]...)
-				break
-			}
-		}
-		return nil
-	}, nil
-}
-
-// Get 组装当前链;未安装底座返回 EUNIMPLEMENTED。
-func (c *Chain) Get() (Shell, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.base == nil {
-		return nil, seamerr.New(seamerr.ErrUnimplemented, "shell", "没有安装 shell 实现", false)
-	}
-	items := make([]decoration, len(c.items))
-	copy(items, c.items)
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].priority != items[j].priority {
-			return items[i].priority < items[j].priority
-		}
-		return items[i].id < items[j].id
-	})
-	cur := c.base
-	for _, d := range items {
-		cur = d.fn(cur)
-	}
-	return cur, nil
-}
-
-// Applied 返回装饰器优先级(外层到内层,诊断用)。
-func (c *Chain) Applied() []int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	items := make([]decoration, len(c.items))
-	copy(items, c.items)
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].priority != items[j].priority {
-			return items[i].priority > items[j].priority
-		}
-		return items[i].id > items[j].id
-	})
-	out := make([]int, 0, len(items))
-	for _, d := range items {
-		out = append(out, d.priority)
-	}
-	return out
+func NewChain() *Chain {
+	return &Chain{Chain: chain.New[Shell](chain.Options{
+		NilBase:       func() error { return Invalid("shell: 底座实现不能为 nil") },
+		DuplicateBase: func() error { return Invalid("shell: 已安装底座实现") },
+		NilDecorator:  func() error { return Invalid("shell: 装饰器不能为 nil") },
+		NoBase: func() error {
+			return seamerr.New(seamerr.ErrUnimplemented, "shell", "没有安装 shell 实现", false)
+		},
+	})}
 }
 
 const pluginID = "seam-shell"

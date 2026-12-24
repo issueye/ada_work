@@ -22,20 +22,11 @@ func init() { hostmod.MustRegister(HostModule()) }
 // HostModule 返回 ada:ask 的宿主模块贡献。
 // ask 服务缺席时模块不进模块表(静态 import 失败),与迁移前一致。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "ask",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateless("ask", `const host = globalThis.__adaHost;
 export function ask(spec) { return JSON.parse(host.dispatch("ask", "ask", JSON.stringify(spec === undefined ? {} : spec))); }
 export function notify(spec) { return JSON.parse(host.dispatch("ask", "notify", JSON.stringify(spec === undefined ? {} : spec))); }
-`,
-		AvailableWhen: func(lookup pluginhost.ServiceLookup) bool {
-			_, ok := lookup(ask.ServiceName)
-			return ok
-		},
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
-			return pluginhost.CallFunc(call), nil
-		},
-	}
+`, call,
+		hostmod.RequireService[any](ask.ServiceName))
 }
 
 type questionSpec struct {
@@ -62,12 +53,8 @@ type notifySpec struct {
 }
 
 func registry(info pluginhost.CallInfo) (*ask.Registry, error) {
-	if info.Services != nil {
-		if v, ok := info.Services(ask.ServiceName); ok {
-			if reg, ok := v.(*ask.Registry); ok && reg != nil {
-				return reg, nil
-			}
-		}
+	if reg, ok := hostmod.Service[*ask.Registry](info, ask.ServiceName); ok && reg != nil {
+		return reg, nil
 	}
 	return nil, fmt.Errorf("ask 服务不可用:请挂载 seam-ask")
 }

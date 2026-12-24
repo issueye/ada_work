@@ -23,18 +23,12 @@ func init() { hostmod.MustRegister(HostModule()) }
 // HostModule 返回 ada:session 的宿主模块贡献。模块始终可导入,
 // 没有会话上下文时 current 返回 null、其余调用报错,与迁移前一致。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "session",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateless("session", `const host = globalThis.__adaHost;
 export function current() { return JSON.parse(host.dispatch("session", "current", "{}")); }
 export function append(kind, data) { return JSON.parse(host.dispatch("session", "append", JSON.stringify({ kind: String(kind), data: data === undefined ? null : data }))).seq; }
 export function history(from, limit) { return JSON.parse(host.dispatch("session", "history", JSON.stringify({ from: Number(from) || 0, limit: Number(limit) || 0 }))); }
 export function recent(limit) { return JSON.parse(host.dispatch("session", "recent", JSON.stringify({ limit: Number(limit) || 0 }))); }
-`,
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
-			return pluginhost.CallFunc(call), nil
-		},
-	}
+`, call)
 }
 
 // 会话追加与事件读取的边界。超出时明确报错,不静默截断。

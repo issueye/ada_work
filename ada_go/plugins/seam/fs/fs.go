@@ -10,10 +10,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
-	"sort"
-	"sync"
 	"time"
 
+	"github.com/issueye/ada_go_v2/plugins/seam/chain"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -198,102 +197,21 @@ func Invalid(message string) error {
 }
 
 // Chain 是 seam 插件提供的服务值:provider 安装底座,策略注册装饰器。
-//
-// 为什么用装饰器而不是事件:安全闸必须确定性、可排序、同步可拒;
-// 事件监听器可能 panic、可能不调 next,不适合做安全边界(§1.4)。
+// 实现是 seam/chain 的泛型链,嵌入保留本包类型身份与方法签名。
 type Chain struct {
-	mu    sync.Mutex
-	base  FS
-	items []decoration
-	seq   uint64
-}
-
-type decoration struct {
-	id       uint64
-	fn       func(FS) FS
-	priority int
+	*chain.Chain[FS]
 }
 
 // NewChain 创建空链。
-func NewChain() *Chain { return &Chain{} }
-
-// Install 安装底座实现;重复安装报错(一个 fs 只能有一个实现)。
-func (c *Chain) Install(base FS) (contract.Dispose, error) {
-	if base == nil {
-		return nil, Invalid("fs: 底座实现不能为 nil")
-	}
-	c.mu.Lock()
-	if c.base != nil {
-		c.mu.Unlock()
-		return nil, Invalid("fs: 已安装底座实现")
-	}
-	c.base = base
-	c.mu.Unlock()
-
-	var once bool
-	return func(context.Context) error {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if !once && c.base == base {
-			c.base = nil
-			once = true
-		}
-		return nil
-	}, nil
-}
-
-// Decorate 注册装饰器;priority 高者在外层(先判),同级后注册者在外层。
-func (c *Chain) Decorate(fn func(FS) FS, priority int) (contract.Dispose, error) {
-	if fn == nil {
-		return nil, Invalid("fs: 装饰器不能为 nil")
-	}
-	c.mu.Lock()
-	c.seq++
-	d := decoration{id: c.seq, fn: fn, priority: priority}
-	c.items = append(c.items, d)
-	c.mu.Unlock()
-
-	var once bool
-	return func(context.Context) error {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if once {
-			return nil
-		}
-		once = true
-		for i := range c.items {
-			if c.items[i].id == d.id {
-				c.items = append(c.items[:i], c.items[i+1:]...)
-				break
-			}
-		}
-		return nil
-	}, nil
-}
-
-// Get 组装当前链:未安装底座返回 EUNIMPLEMENTED。
-//
-// 顺序:优先级升序包一层(低优先级在内层),最后包的是外层;
-// 同优先级按注册顺序,后注册的更靠外。
-func (c *Chain) Get() (FS, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.base == nil {
-		return nil, seamerr.New(seamerr.ErrUnimplemented, "fs", "没有安装 fs 实现", false)
-	}
-	items := make([]decoration, len(c.items))
-	copy(items, c.items)
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].priority != items[j].priority {
-			return items[i].priority < items[j].priority
-		}
-		return items[i].id < items[j].id
-	})
-	cur := c.base
-	for _, d := range items {
-		cur = d.fn(cur)
-	}
-	return cur, nil
+func NewChain() *Chain {
+	return &Chain{Chain: chain.New[FS](chain.Options{
+		NilBase:       func() error { return Invalid("fs: 底座实现不能为 nil") },
+		DuplicateBase: func() error { return Invalid("fs: 已安装底座实现") },
+		NilDecorator:  func() error { return Invalid("fs: 装饰器不能为 nil") },
+		NoBase: func() error {
+			return seamerr.New(seamerr.ErrUnimplemented, "fs", "没有安装 fs 实现", false)
+		},
+	})}
 }
 
 // Root 返回底座实现的宿主根目录。
@@ -301,10 +219,8 @@ func (c *Chain) Get() (FS, error) {
 // 它只供宿主适配层(node:fs 的根、诊断)使用,不进入 FS 接口:
 // 装饰器仍然只负责一次调用的策略,不应该被要求理解「根」。
 func (c *Chain) Root(ctx context.Context) (string, error) {
-	c.mu.Lock()
-	base := c.base
-	c.mu.Unlock()
-	if base == nil {
+	base, ok := c.Base()
+	if !ok {
 		return "", seamerr.New(seamerr.ErrUnimplemented, "fs", "没有安装 fs 实现", false)
 	}
 	rooted, ok := base.(interface {
@@ -314,25 +230,6 @@ func (c *Chain) Root(ctx context.Context) (string, error) {
 		return "", seamerr.Unimplemented("fs", "fs 实现不暴露根目录")
 	}
 	return rooted.Root(ctx)
-}
-
-// Applied 返回装饰器的优先级序列(外层到内层,诊断用)。
-func (c *Chain) Applied() []int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	items := make([]decoration, len(c.items))
-	copy(items, c.items)
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].priority != items[j].priority {
-			return items[i].priority > items[j].priority
-		}
-		return items[i].id > items[j].id
-	})
-	out := make([]int, 0, len(items))
-	for _, d := range items {
-		out = append(out, d.priority)
-	}
-	return out
 }
 
 // pluginID 是 seam 插件的 id。

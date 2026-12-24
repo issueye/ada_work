@@ -7,6 +7,7 @@
 // 工具逻辑全部在 TS;宿主扩展调用走 ada:host.invoke,会话 id 由桥自动补。
 
 import { caps, invoke } from "ada:host"
+import { errText, ok, denied, fail as failed, clip } from "ada:tool"
 
 const LIST_TOOL = "bot_list"
 const SEND_TOOL = "bot_send"
@@ -82,23 +83,6 @@ type ContextResult = {
   hits?: ContextHit[]
 }
 
-function errText(err: any): string {
-  return String(err).replace(/^Error:\s*/, "")
-}
-function ok(text: string): any {
-  return { status: "ok", content: text }
-}
-function denied(text: string): any {
-  return { status: "denied", content: text }
-}
-function failed(text: string): any {
-  return { status: "error", content: text }
-}
-function clip(s: string, max: number): string {
-  const chars = Array.from(s)
-  if (chars.length <= max) return s
-  return chars.slice(0, max).join("") + "\n(内容已截断)"
-}
 function str(v: any): string {
   return typeof v === "string" ? v : ""
 }
@@ -221,13 +205,13 @@ function readText(out: ReadResult): string {
   ]
   for (const m of messages) {
     const role = m.role === "assistant" ? name : "用户"
-    let text = clip(String(m.text || "").trim(), MAX_MESSAGE_RUNES)
+    let text = clip(String(m.text || "").trim(), MAX_MESSAGE_RUNES, "\n(内容已截断)")
     if (text === "") text = "(无文本)"
     let line = "[" + role + "] " + text
     if (m.streaming) line += "(生成中)"
     lines.push(line)
   }
-  return clip(lines.join("\n"), MAX_READ_RUNES)
+  return clip(lines.join("\n"), MAX_READ_RUNES, "\n(内容已截断)")
 }
 
 function sendText(out: SendResult): string {
@@ -283,7 +267,7 @@ function contextText(out: ContextResult): string {
   for (const h of hits) {
     const who = String(h.botName || "") + " · " + kindLabel(h)
     let where = "会话 #" + String(h.sessionId || "")
-    if (h.sessionTitle) where += " " + JSON.stringify(clip(String(h.sessionTitle), 40))
+    if (h.sessionTitle) where += " " + JSON.stringify(clip(String(h.sessionTitle), 40, "\n(内容已截断)"))
     if (h.taskId) where += " · 任务 #" + String(h.taskId)
     if (h.teamId && !h.taskId) where += " · 项目组 #" + String(h.teamId)
     lines.push("- " + who + " @ " + where)
@@ -292,7 +276,7 @@ function contextText(out: ContextResult): string {
   if (out.truncated) {
     lines.push("（结果已截断；可用 to / targetSessionId / role / limit 收窄范围）")
   }
-  return clip(lines.join("\n"), MAX_READ_RUNES)
+  return clip(lines.join("\n"), MAX_READ_RUNES, "\n(内容已截断)")
 }
 
 export function apply(ctx: Ctx): void {

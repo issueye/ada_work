@@ -28,40 +28,21 @@ func init() { hostmod.MustRegister(HostModule()) }
 // HostModule 返回 ada:tools 的宿主模块贡献。tools 服务缺席时模块
 // 不进模块表(静态 import 失败),与迁移前一致。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "tools",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateless("tools", `const host = globalThis.__adaHost;
 export function list() { return JSON.parse(host.dispatch("tools", "list", "{}")); }
 export function invoke(name, args, options) {
   const payload = args === undefined ? {} : args;
   const timeoutMs = Number(options && options.timeoutMs) || 0;
   return JSON.parse(host.dispatch("tools", "invoke", JSON.stringify({ name: String(name), args: payload, timeoutMs: timeoutMs })));
 }
-`,
-		AvailableWhen: func(lookup pluginhost.ServiceLookup) bool {
-			v, ok := lookup("tools")
-			if !ok {
-				return false
-			}
-			_, ok = v.(*tools.Registry)
-			return ok
-		},
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
-			return pluginhost.CallFunc(call), nil
-		},
-	}
+`, call,
+		hostmod.RequireService[*tools.Registry]("tools"))
 }
 
 // registry 在调用时取 tools 注册表:注册静态、装配动态。
 func registry(info pluginhost.CallInfo) *tools.Registry {
-	if info.Services != nil {
-		if v, ok := info.Services("tools"); ok {
-			if reg, ok := v.(*tools.Registry); ok {
-				return reg
-			}
-		}
-	}
-	return nil
+	reg, _ := hostmod.Service[*tools.Registry](info, "tools")
+	return reg
 }
 
 // outerCall 从 CallInfo 的机制字段重建外层工具调用坐标;

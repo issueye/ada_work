@@ -8,6 +8,7 @@
 
 import { caps, invoke } from "ada:host"
 import { appendSystemSection } from "ada:prompt"
+import { errText, ok, denied, fail as failed, clip } from "ada:tool"
 
 const EXTENSION = "bus"
 const EVENT_REQUEST = "llm/request"
@@ -65,23 +66,6 @@ type ListResult = {
   limits?: Record<string, number>
 }
 
-function errText(err: any): string {
-  return String(err).replace(/^Error:\s*/, "")
-}
-function ok(text: string): any {
-  return { status: "ok", content: text }
-}
-function denied(text: string): any {
-  return { status: "denied", content: text }
-}
-function failed(text: string): any {
-  return { status: "error", content: text }
-}
-function clip(s: string, max: number): string {
-  const chars = Array.from(s)
-  if (chars.length <= max) return s
-  return chars.slice(0, max).join("") + "\n(内容已截断)"
-}
 function str(v: any): string {
   return typeof v === "string" ? v : ""
 }
@@ -182,7 +166,7 @@ function renderDrain(res: DrainResult): string {
   for (const m of res.messages || []) {
     const topic = str(m.topic) || "(未知主题)"
     const name = nameOf(m.from)
-    const body = clip(str(m.text).trim(), MAX_RENDER_RUNES)
+    const body = clip(str(m.text).trim(), MAX_RENDER_RUNES, "\n(内容已截断)")
     lines.push("- [" + topic + "] " + name + ": " + (body === "" ? "(空)" : body))
     const replyTo = str(m.replyTo)
     if (replyTo !== "") {

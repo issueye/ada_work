@@ -516,6 +516,13 @@ export function list(prefix) { return host.store.list(String(prefix || "")); }
 		return nil, contract.Wrap(contract.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}
 	modules["ada:store"] = storeMod
+	// ada:tool 是纯函数助手核心模块(见 tool_module.go),与 ada:store
+	// 同样任何白名单下保留,不进 host 词表。
+	toolMod, cerr := moejs.Compile("ada:tool", toolModuleJS)
+	if cerr != nil {
+		return nil, contract.Wrap(contract.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
+	}
+	modules["ada:tool"] = toolMod
 	gateHostModules(modules, p.opts.HostAllow)
 	// 反转注册的宿主模块:shim 由贡献者自带,
 	// 会话已按白名单裁剪,这里只编译进模块表。

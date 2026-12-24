@@ -23,17 +23,11 @@ func init() { hostmod.MustRegister(HostModule()) }
 
 // HostModule 返回 ada:sched 的宿主模块贡献。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "sched",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateless("sched", `const host = globalThis.__adaHost;
 export function next(cron, from) {
   return JSON.parse(host.dispatch("sched", "next", JSON.stringify({ cron: String(cron), from: from ? String(from) : "" }))).value;
 }
-`,
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
-			return pluginhost.CallFunc(schedCall), nil
-		},
-	}
+`, schedCall)
 }
 
 func schedCall(_ context.Context, _ pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {

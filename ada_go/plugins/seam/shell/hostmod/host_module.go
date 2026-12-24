@@ -31,26 +31,17 @@ func init() {
 
 // chain 在调用时取 shell 服务链:注册是静态的,服务装配是动态的。
 func chain(info pluginhost.CallInfo) *shell.Chain {
-	if info.Services != nil {
-		if v, ok := info.Services("shell"); ok {
-			if ch, ok := v.(*shell.Chain); ok {
-				return ch
-			}
-		}
-	}
-	return nil
+	ch, _ := hostmod.Service[*shell.Chain](info, "shell")
+	return ch
 }
 
 // ShellModule 返回 ada:shell 的宿主模块贡献。模块始终可导入:
 // 没有 shell 服务时调用返回明确错误,与迁移前一致。
 func ShellModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS:     "shell",
-		ShimJS: shellShimJS,
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
+	return hostmod.Stateful("shell", shellShimJS,
+		func(pluginhost.Consumer) (pluginhost.Instance, error) {
 			return &shellInstance{sessions: newShellSessionManager()}, nil
-		},
-	}
+		})
 }
 
 // shellShimJS 与迁移前 bridge 注入的 ada:shell 形状一致:
@@ -273,9 +264,7 @@ func execJSON(ctx context.Context, ch *shell.Chain, program string, args []strin
 // JobsModule 返回 ada:jobs 的宿主模块贡献。shell 服务缺席时模块
 // 不进模块表(静态 import 失败),与迁移前一致。
 func JobsModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "jobs",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateful("jobs", `const host = globalThis.__adaHost;
 export function run(spec) { return JSON.parse(host.dispatch("jobs", "run", JSON.stringify(spec === undefined ? {} : spec))); }
 export function get(id) { return JSON.parse(host.dispatch("jobs", "get", JSON.stringify({ id: String(id) }))); }
 export function list(includeDone) { return JSON.parse(host.dispatch("jobs", "list", JSON.stringify({ includeDone: includeDone === true }))); }
@@ -283,18 +272,10 @@ export function wait(id, timeoutMs) { return JSON.parse(host.dispatch("jobs", "w
 export function cancel(id) { return JSON.parse(host.dispatch("jobs", "cancel", JSON.stringify({ id: String(id) }))); }
 export function takeCompleted() { return JSON.parse(host.dispatch("jobs", "takeCompleted", "{}")); }
 `,
-		AvailableWhen: func(lookup pluginhost.ServiceLookup) bool {
-			v, ok := lookup("shell")
-			if !ok {
-				return false
-			}
-			_, ok = v.(*shell.Chain)
-			return ok
-		},
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
+		func(pluginhost.Consumer) (pluginhost.Instance, error) {
 			return &jobsInstance{jobs: newJobManager()}, nil
 		},
-	}
+		hostmod.RequireService[*shell.Chain]("shell"))
 }
 
 // jobsInstance 是一个消费插件的 ada:jobs 实例:持有后台 job 表,

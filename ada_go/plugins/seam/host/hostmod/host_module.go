@@ -27,39 +27,18 @@ func init() { hostmod.MustRegister(HostModule()) }
 // HostModule 返回 ada:host 的宿主模块贡献。host 服务缺席时模块
 // 不进模块表(静态 import 失败),与迁移前一致。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "host",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateless("host", `const host = globalThis.__adaHost;
 export function read(path, line, limit) { return JSON.parse(host.dispatch("host", "read", JSON.stringify({ path: String(path), line: Number(line) || 0, limit: Number(limit) || 0 }))).value; }
 export function write(path, content) { return JSON.parse(host.dispatch("host", "write", JSON.stringify({ path: String(path), content: String(content) }))).value; }
 export function caps() { return JSON.parse(host.dispatch("host", "caps", "{}")); }
 export function invoke(method, params, options) { return JSON.parse(host.dispatch("host", "invoke", JSON.stringify({ method: String(method), params: params === undefined ? {} : params, progress: options && options.progress ? String(options.progress) : "" }))); }
-`,
-		AvailableWhen: func(lookup pluginhost.ServiceLookup) bool {
-			v, ok := lookup(seamhost.ServiceName)
-			if !ok {
-				return false
-			}
-			_, ok = v.(*seamhost.Registry)
-			return ok
-		},
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
-			return pluginhost.CallFunc(call), nil
-		},
-	}
+`, call,
+		hostmod.RequireService[*seamhost.Registry](seamhost.ServiceName))
 }
 
 func call(ctx context.Context, info pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {
-	var reg *seamhost.Registry
-	var toolsReg *tools.Registry
-	if info.Services != nil {
-		if v, ok := info.Services(seamhost.ServiceName); ok {
-			reg, _ = v.(*seamhost.Registry)
-		}
-		if v, ok := info.Services("tools"); ok {
-			toolsReg, _ = v.(*tools.Registry)
-		}
-	}
+	reg, _ := hostmod.Service[*seamhost.Registry](info, seamhost.ServiceName)
+	toolsReg, _ := hostmod.Service[*tools.Registry](info, "tools")
 	switch method {
 	case "read":
 		var req struct {

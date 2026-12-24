@@ -9,6 +9,7 @@
 
 import { run as runSubagent } from "ada:subagent"
 import { section as registerSection } from "ada:prompt"
+import { errText, fail } from "ada:tool"
 
 const TOOL_NAME = "subagent"
 const DEFAULT_RESULT_CHARS = 8192
@@ -69,14 +70,6 @@ type SubagentResult = {
   started?: string
   ended?: string
   error?: string
-}
-
-function errText(err: any): string {
-  return String(err).replace(/^Error:\s*/, "")
-}
-
-function fail(text: string): any {
-  return { status: "error", content: text }
 }
 
 function runeLen(s: string): number {

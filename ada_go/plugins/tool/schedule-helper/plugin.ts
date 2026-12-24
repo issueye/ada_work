@@ -10,6 +10,7 @@
 import { read, write } from "ada:fs"
 import { next as nextCron } from "ada:sched"
 import { randomUUID } from "node:crypto"
+import { errText, ok, fail, clipRunes } from "ada:tool"
 
 const CREATE_TOOL = "schedule_create"
 const LIST_TOOL = "schedule_list"
@@ -52,27 +53,8 @@ type Store = {
   tasks: Task[]
 }
 
-function errText(err: any): string {
-  return String(err).replace(/^Error:\s*/, "")
-}
-
-function ok(v: any): any {
-  return { status: "ok", content: JSON.stringify(v) }
-}
-
-function fail(text: string): any {
-  return { status: "error", content: text }
-}
-
 function runeLen(s: string): number {
   return Array.from(s).length
-}
-
-// clipRunes 按字符数截断,避免把长 prompt 原样塞回给模型。
-function clipRunes(s: string, n: number): string {
-  const chars = Array.from(s)
-  if (chars.length <= n) return s
-  return chars.slice(0, n).join("") + "…"
 }
 
 function pad2(n: number): string {
@@ -227,12 +209,12 @@ export function apply(ctx: Ctx, config?: Config): void {
       } catch (err) {
         return fail("保存定时任务失败: " + errText(err))
       }
-      return ok({
+      return ok(JSON.stringify({
         id, title, cron, enabled,
         next: nextText(cron),
         count: st.tasks.length,
         rev: "到点由桌面宿主发回会话;没有宿主进程时任务不会触发",
-      })
+      }))
     },
   )
 
@@ -279,7 +261,7 @@ export function apply(ctx: Ctx, config?: Config): void {
         if (t.enabled) row.next = nextText(t.cron)
         rows.push(row)
       }
-      return ok({ count: st.tasks.length, tasks: rows })
+      return ok(JSON.stringify({ count: st.tasks.length, tasks: rows }))
     },
   )
 
@@ -321,7 +303,7 @@ export function apply(ctx: Ctx, config?: Config): void {
       } catch (err) {
         return fail("保存定时任务失败: " + errText(err))
       }
-      return ok({ deleted: id, count: st.tasks.length })
+      return ok(JSON.stringify({ deleted: id, count: st.tasks.length }))
     },
   )
 
@@ -365,7 +347,7 @@ export function apply(ctx: Ctx, config?: Config): void {
       }
       const out: any = { id: found.id, enabled: found.enabled }
       if (found.enabled) out.next = nextText(found.cron)
-      return ok(out)
+      return ok(JSON.stringify(out))
     },
   )
 }

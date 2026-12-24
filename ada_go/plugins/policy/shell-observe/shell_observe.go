@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/issueye/ada_go_v2/plugins/policy/internal/policykit"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
 )
 
@@ -35,30 +36,22 @@ type Emitter func(context.Context, Record)
 
 // New 构造观察装饰器;emit 为 nil 或 skipOps 命中时只透传。
 func New(inner seamshell.Shell, emit Emitter, skipOps []string) seamshell.Shell {
-	skip := make(map[string]bool, len(skipOps))
-	for _, op := range skipOps {
-		skip[op] = true
+	return &observer{
+		inner: inner,
+		obs: policykit.NewObserver(emit, skipOps, func(rec *Record, plugin, errText string) {
+			rec.Plugin = plugin
+			rec.Err = errText
+		}),
 	}
-	return &observer{inner: inner, emit: emit, skip: skip}
 }
 
 type observer struct {
 	inner seamshell.Shell
-	emit  Emitter
-	skip  map[string]bool
+	obs   *policykit.Observer[Record]
 }
 
 func (o *observer) record(ctx context.Context, rec Record, err error) {
-	if o.emit == nil || o.skip[rec.Op] {
-		return
-	}
-	if id, ok := contract.Principal(ctx); ok {
-		rec.Plugin = id
-	}
-	if err != nil {
-		rec.Err = err.Error()
-	}
-	o.emit(ctx, rec)
+	o.obs.Record(ctx, rec.Op, rec, err)
 }
 
 func (o *observer) Run(ctx context.Context, cmd seamshell.Command) (seamshell.Result, error) {
@@ -88,7 +81,7 @@ func (o *observer) Env() seamshell.Env { return o.inner.Env() }
 // 为什么不拆成两个事件:一次性命令的 Run/Stream 也是「开始 → 结束」两条记录,
 // 会话只是把两端的间隔拉长。事件名与字段保持一致,订阅方不必为会话写第二套。
 func (o *observer) Open(ctx context.Context, cmd seamshell.Command) (seamshell.Session, error) {
-	if o.emit == nil || o.skip["open"] {
+	if !o.obs.Enabled("open") {
 		return o.inner.Open(ctx, cmd)
 	}
 	sess, err := o.inner.Open(ctx, cmd)
@@ -158,33 +151,26 @@ func (s *observedSession) finish(exit int, err error) {
 	}, err)
 }
 
-type config struct {
-	SkipOps []string `json:"skipOps,omitempty"`
-}
-
 // Plugin 返回 shell-observe 插件:inject shell seam,注册观察装饰器。
 func Plugin() contract.Plugin {
-	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
-		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
-		if err != nil {
-			return nil, err
-		}
-		var conf config
-		if err := cfg.Decode(&conf); err != nil {
-			return nil, contract.Fail(contract.CodeInvalid, "shell-observe: 解析配置失败: %v", err)
-		}
-		emit := func(_ context.Context, rec Record) {
-			payload := map[string]any{
-				"op": rec.Op, "program": rec.Program, "exit": rec.ExitCode,
-				"bytes": rec.Bytes, "durationMs": rec.Duration, "plugin": rec.Plugin,
+	return policykit.DecoratorPlugin(PolicyName, "shell", Priority, (*seamshell.Chain).Decorate,
+		func(ctx contract.Context, cfg contract.Config) (func(seamshell.Shell) seamshell.Shell, error) {
+			conf, err := policykit.DecodeConfig[policykit.ObserveConfig](PolicyName, cfg)
+			if err != nil {
+				return nil, err
 			}
-			if rec.Err != "" {
-				payload["error"] = rec.Err
+			emit := func(_ context.Context, rec Record) {
+				payload := map[string]any{
+					"op": rec.Op, "program": rec.Program, "exit": rec.ExitCode,
+					"bytes": rec.Bytes, "durationMs": rec.Duration, "plugin": rec.Plugin,
+				}
+				if rec.Err != "" {
+					payload["error"] = rec.Err
+				}
+				ctx.Emit(seamshell.EventObserve, payload)
 			}
-			ctx.Emit(seamshell.EventObserve, payload)
-		}
-		return chain.Decorate(func(inner seamshell.Shell) seamshell.Shell {
-			return New(inner, emit, conf.SkipOps)
-		}, Priority)
-	}).WithInject("shell")
+			return func(inner seamshell.Shell) seamshell.Shell {
+				return New(inner, emit, conf.SkipOps)
+			}, nil
+		})
 }

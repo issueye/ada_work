@@ -9,10 +9,10 @@ package fsredact
 
 import (
 	"context"
-	"fmt"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 
 	"github.com/issueye/ada_go_v2/platform/redact"
+	"github.com/issueye/ada_go_v2/plugins/policy/internal/policykit"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 )
 
@@ -27,9 +27,11 @@ const DefaultReplacement = redact.DefaultReplacement
 
 // New 构造脱敏装饰器;patterns 为空时用默认模式。
 func New(inner seamfs.FS, patterns []string, replacement string) (seamfs.FS, error) {
-	rd, err := redact.New(patterns, replacement)
+	rd, err := policykit.NewRedactor(PolicyName, policykit.RedactConfig{
+		Patterns: patterns, Replacement: replacement,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("fs-redact: %w", err)
+		return nil, err
 	}
 	return &redactor{inner: inner, rd: rd}, nil
 }
@@ -64,29 +66,12 @@ func (r *redactor) Search(ctx context.Context, req seamfs.SearchRequest) (seamfs
 	return r.inner.Search(ctx, req)
 }
 
-type config struct {
-	Patterns    []string `json:"patterns,omitempty"`
-	Replacement string   `json:"replacement,omitempty"`
-}
-
 // Plugin 返回 fs-redact 插件:inject fs seam,注册脱敏装饰器。
 func Plugin() contract.Plugin {
-	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
-		chain, err := contract.Service[*seamfs.Chain](ctx, "fs")
-		if err != nil {
-			return nil, err
-		}
-		var conf config
-		if err := cfg.Decode(&conf); err != nil {
-			return nil, contract.Fail(contract.CodeInvalid, "fs-redact: 解析配置失败: %v", err)
-		}
-		// 配置期先编译,避免把错误藏到第一次读。
-		rd, err := redact.New(conf.Patterns, conf.Replacement)
-		if err != nil {
-			return nil, contract.Fail(contract.CodeInvalid, "fs-redact: %v", err)
-		}
-		return chain.Decorate(func(inner seamfs.FS) seamfs.FS {
-			return &redactor{inner: inner, rd: rd}
-		}, Priority)
-	}).WithInject("fs")
+	return policykit.RedactPlugin(PolicyName, "fs", Priority, (*seamfs.Chain).Decorate,
+		func(rd *redact.Redactor) func(seamfs.FS) seamfs.FS {
+			return func(inner seamfs.FS) seamfs.FS {
+				return &redactor{inner: inner, rd: rd}
+			}
+		})
 }

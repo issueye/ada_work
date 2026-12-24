@@ -3,6 +3,7 @@
 // terminal 扩展时明确拒绝，不退回到另一套旁路 shell。
 
 import { caps, invoke } from "ada:host"
+import { errText, ok, denied, fail as failed, clip } from "ada:tool"
 
 const EXTENSION = "host.pty"
 const OPEN_TOOL = "pty_open"
@@ -30,22 +31,6 @@ type TerminalState = {
   exitCode?: number
   error?: string
   output?: string
-}
-
-function errText(err: any): string {
-  return String(err).replace(/^Error:\s*/, "")
-}
-
-function ok(text: string): any {
-  return { status: "ok", content: text }
-}
-
-function denied(text: string): any {
-  return { status: "denied", content: text }
-}
-
-function failed(text: string): any {
-  return { status: "error", content: text }
 }
 
 function ensureExtension(): string | null {
@@ -89,12 +74,6 @@ function stateText(s: TerminalState): string {
   if (s.shell) lines.push("Shell: " + s.shell)
   if (s.error) lines.push("错误: " + s.error)
   return lines.join("\n")
-}
-
-function clipText(text: string, max: number): string {
-  const chars = Array.from(text)
-  if (chars.length <= max) return text
-  return chars.slice(0, max).join("") + "\n(输出已截断；可用 pty_read 继续读取)"
 }
 
 /** 把旧的控制序列与回车清理成适合模型阅读的文本；不改 PTY 的原始字节。 */
@@ -204,7 +183,7 @@ export function apply(ctx: Ctx): void {
         let text = stateText(out)
         const output = cleanOutput(out.output || "")
         if (output === "") text += "\n(这段时间没有新的输出)"
-        else text += "\n--- 新输出 ---\n" + clipText(output, MAX_READ_CHARS)
+        else text += "\n--- 新输出 ---\n" + clip(output, MAX_READ_CHARS, "\n(输出已截断；可用 pty_read 继续读取)")
         return ok(text)
       }),
   )

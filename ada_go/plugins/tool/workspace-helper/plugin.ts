@@ -4,20 +4,13 @@
 // 输出只含 seam/workspace.Info,绝不包含 Target.Host(与 Go 版边界一致)。
 
 import { info, list } from "ada:workspace"
+import { errText, fail } from "ada:tool"
 
 const INFO_TOOL = "workspace_info"
 const LIST_TOOL = "workspace_list"
 
 type Ctx = {
   tool: (spec: any, handler: (args: any) => any) => void
-}
-
-function errText(err: any): string {
-  return String(err).replace(/^Error:\s*/, "")
-}
-
-function fail(err: any): any {
-  return { status: "error", content: errText(err) }
 }
 
 export function apply(ctx: Ctx): void {
@@ -33,7 +26,7 @@ export function apply(ctx: Ctx): void {
         // 与旧 Go 版一致:两空格缩进的 JSON 文本。
         return JSON.stringify(info(), null, 2)
       } catch (err) {
-        return fail(err)
+        return fail(errText(err))
       }
     },
   )
@@ -49,7 +42,7 @@ export function apply(ctx: Ctx): void {
       try {
         return JSON.stringify(list(), null, 2)
       } catch (err) {
-        return fail(err)
+        return fail(errText(err))
       }
     },
   )

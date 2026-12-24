@@ -24,24 +24,15 @@ func init() { hostmod.MustRegister(HostModule()) }
 // HostModule 返回 ada:fs 的宿主模块贡献。
 // fs 服务缺席时模块不进模块表(静态 import 失败),与迁移前一致。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "fs",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateless("fs", `const host = globalThis.__adaHost;
 export function read(path) { return JSON.parse(host.dispatch("fs", "read", JSON.stringify({ path: String(path) }))).value; }
 export function write(path, content, createDirs) { host.dispatch("fs", "write", JSON.stringify({ path: String(path), content: String(content), createDirs: !!createDirs })); }
 export function edit(path, old, newText, all) { return JSON.parse(host.dispatch("fs", "edit", JSON.stringify({ path: String(path), old: String(old), new: String(newText), all: !!all }))).replacements; }
 export function search(query, path, limit) { return JSON.parse(host.dispatch("fs", "search", JSON.stringify({ query: String(query), path: String(path || "/workspace"), limit: Number(limit) || 0 }))); }
 export function list(path, recursive, limit) { return JSON.parse(host.dispatch("fs", "list", JSON.stringify({ path: String(path || "/workspace"), recursive: !!recursive, limit: Number(limit) || 0 }))); }
-`,
-		AvailableWhen: func(lookup pluginhost.ServiceLookup) bool {
-			_, ok := lookup("fs")
-			return ok
-		},
-		PermissionsWhen: nodePermissions,
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
-			return pluginhost.CallFunc(call), nil
-		},
-	}
+`, call,
+		hostmod.RequireService[any]("fs"),
+		hostmod.Permissions(nodePermissions))
 }
 
 // nodePermissions 把 fs/workspace 的现有策略翻译成 node:fs 运行时权限。
@@ -85,12 +76,8 @@ func nodePermissions(ctx context.Context, lookup pluginhost.ServiceLookup) *plug
 
 // chain 在调用时取 fs 服务链:注册是静态的,服务装配是动态的。
 func chain(call pluginhost.CallInfo) (*fs.Chain, error) {
-	if call.Services != nil {
-		if v, ok := call.Services("fs"); ok {
-			if ch, ok := v.(*fs.Chain); ok && ch != nil {
-				return ch, nil
-			}
-		}
+	if ch, ok := hostmod.Service[*fs.Chain](call, "fs"); ok && ch != nil {
+		return ch, nil
 	}
 	return nil, fmt.Errorf("fs 服务不可用")
 }

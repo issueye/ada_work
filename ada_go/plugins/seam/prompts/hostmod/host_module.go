@@ -33,13 +33,10 @@ func init() { hostmod.MustRegister(HostModule()) }
 // HostModule 返回 ada:prompt 的宿主模块贡献。模块始终可导入;
 // prompts 服务缺席时 section() 调用报错,与迁移前一致。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS:     "prompt",
-		ShimJS: shimJS,
-		New: func(consumer pluginhost.Consumer) (pluginhost.Instance, error) {
+	return hostmod.Stateful("prompt", shimJS,
+		func(consumer pluginhost.Consumer) (pluginhost.Instance, error) {
 			return &instance{plugin: consumer.PluginID, sections: map[string]prompts.Section{}}, nil
-		},
-	}
+		})
 }
 
 const shimJS = `const host = globalThis.__adaHost;
@@ -129,12 +126,7 @@ func (in *instance) Call(_ context.Context, info pluginhost.CallInfo, method str
 	if req.Body == "" {
 		return nil, fmt.Errorf("prompt.section 的 body 必须是非空字符串")
 	}
-	var engine *prompts.Engine
-	if info.Services != nil {
-		if v, ok := info.Services("prompts"); ok {
-			engine, _ = v.(*prompts.Engine)
-		}
-	}
+	engine, _ := hostmod.Service[*prompts.Engine](info, "prompts")
 	if engine == nil {
 		return nil, fmt.Errorf("prompts 服务不可用:请挂载 seam-prompts")
 	}

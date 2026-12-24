@@ -111,3 +111,12 @@ declare module "ada:secrets" {
   export function get(name: string): string
   export function has(name: string): boolean
 }
+
+declare module "ada:tool" {
+  export function errText(err: unknown): string
+  export function ok(text: string): { status: "ok"; content: string }
+  export function fail(text: string): { status: "error"; content: string }
+  export function denied(text: string): { status: "denied"; content: string }
+  export function clip(s: string, max: number, marker?: string): string
+  export function clipRunes(s: string, n: number): string
+}

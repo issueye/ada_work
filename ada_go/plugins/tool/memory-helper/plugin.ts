@@ -13,6 +13,7 @@
 import { invoke } from "ada:host"
 import { current } from "ada:session"
 import { appendSystemSection, hasSystemSection } from "ada:prompt"
+import { errText, ok, fail, clipRunes } from "ada:tool"
 
 const MARK = "【长期记忆】"
 const EVENT_UPDATE = "control/update"
@@ -32,17 +33,10 @@ type Ctx = {
 }
 type Record = { id: string; scope: string; text: string; tags?: string[]; importance?: number }
 
-function errText(err: any): string { return String(err).replace(/^Error:\s*/, "") }
-function ok(text: string): any { return { status: "ok", content: text } }
-function fail(text: string): any { return { status: "error", content: text } }
 function clampInt(v: any, fallback: number, lo: number, hi: number): number {
   const n = Number(v)
   if (!Number.isFinite(n)) return fallback
   return Math.max(lo, Math.min(hi, Math.floor(n)))
-}
-function clipRunes(s: string, n: number): string {
-  const chars = Array.from(s)
-  return chars.length <= n ? s : chars.slice(0, n).join("") + "…"
 }
 
 // sessionId 取当前会话身份:宿主用它把调用解析成机器人,插件不自己声明身份。

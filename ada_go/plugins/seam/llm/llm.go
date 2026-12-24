@@ -11,6 +11,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/issueye/ada_go_v2/plugins/seam/chain"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 )
 
@@ -184,21 +185,19 @@ const EventError = "llm/error"
 //
 // 选择规则与注册顺序无关:名字为空时取排序后的第一个。
 type Registry struct {
+	*chain.Decorators[Provider]
 	mu        sync.RWMutex
 	providers map[string]Provider
-	items     []decoration
-	seq       uint64
-}
-
-type decoration struct {
-	id       uint64
-	fn       func(Provider) Provider
-	priority int
 }
 
 // NewRegistry 构造空注册表。
 func NewRegistry() *Registry {
-	return &Registry{providers: make(map[string]Provider)}
+	return &Registry{
+		Decorators: chain.NewDecorators[Provider](func() error {
+			return seamerr.New(seamerr.ErrInvalid, "llm", "装饰器不能为 nil", false)
+		}),
+		providers: make(map[string]Provider),
+	}
 }
 
 // Register 注册 provider;返回 disposer。
@@ -239,29 +238,6 @@ func (r *Registry) Names() []string {
 	return out
 }
 
-// Decorate 注册 provider 装饰器;priority 大者在外层。返回 disposer。
-func (r *Registry) Decorate(fn func(Provider) Provider, priority int) (contract.Dispose, error) {
-	if fn == nil {
-		return nil, seamerr.New(seamerr.ErrInvalid, "llm", "装饰器不能为 nil", false)
-	}
-	r.mu.Lock()
-	r.seq++
-	d := decoration{id: r.seq, fn: fn, priority: priority}
-	r.items = append(r.items, d)
-	r.mu.Unlock()
-	return func(context.Context) error {
-		r.mu.Lock()
-		for i := range r.items {
-			if r.items[i].id == d.id {
-				r.items = append(r.items[:i], r.items[i+1:]...)
-				break
-			}
-		}
-		r.mu.Unlock()
-		return nil
-	}, nil
-}
-
 // Get 按名取 provider;name 为空时取排序后的第一个。
 func (r *Registry) Get(name string) (Provider, error) {
 	r.mu.RLock()
@@ -281,18 +257,7 @@ func (r *Registry) Get(name string) (Provider, error) {
 	if !ok {
 		return nil, seamerr.New(seamerr.ErrUnimplemented, name, "llm provider 未注册", false)
 	}
-	items := make([]decoration, len(r.items))
-	copy(items, r.items)
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].priority != items[j].priority {
-			return items[i].priority < items[j].priority
-		}
-		return items[i].id < items[j].id
-	})
-	for _, d := range items {
-		p = d.fn(p)
-	}
-	return p, nil
+	return r.Apply(p), nil
 }
 
 // Models 是默认 provider 的模型列表语法糖。

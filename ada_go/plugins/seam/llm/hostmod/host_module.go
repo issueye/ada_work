@@ -25,17 +25,11 @@ func init() { hostmod.MustRegister(HostModule()) }
 // HostModule 返回 ada:llm 的宿主模块贡献。模块始终可导入:
 // 没有装 seam/llm 时调用 complete 得到明确错误,与迁移前一致。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "llm",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateless("llm", `const host = globalThis.__adaHost;
 export function complete(messages, options) {
   return JSON.parse(host.dispatch("llm", "complete", JSON.stringify({ messages: messages || [], options: options || {} })));
 }
-`,
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
-			return pluginhost.CallFunc(call), nil
-		},
-	}
+`, call)
 }
 
 const (
@@ -80,12 +74,7 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 }
 
 func complete(ctx context.Context, info pluginhost.CallInfo, messages []llm.Message, opts completeOptions) ([]byte, error) {
-	var reg *llm.Registry
-	if info.Services != nil {
-		if v, ok := info.Services("llm"); ok {
-			reg, _ = v.(*llm.Registry)
-		}
-	}
+	reg, _ := hostmod.Service[*llm.Registry](info, "llm")
 	if reg == nil {
 		return nil, fmt.Errorf("llm 服务不可用:请挂载 seam-llm 与模型 provider")
 	}

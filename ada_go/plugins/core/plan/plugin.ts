@@ -8,6 +8,7 @@
 // 落盘格式、Normalize 与事件写入由宿主的 ada:plan 负责(同一份 seam/plan 语义)。
 
 import { get, set, update } from "ada:plan"
+import { errText, ok, fail } from "ada:tool"
 
 const SET_TOOL = "plan_set"
 const UPDATE_TOOL = "plan_update"
@@ -28,19 +29,6 @@ type Step = {
 type Plan = {
   title?: string
   steps: Step[]
-}
-
-function errText(err: any): string {
-  const s = String(err)
-  return s.replace(/^Error:\s*/, "")
-}
-
-function ok(text: string): any {
-  return { status: "ok", content: text }
-}
-
-function fail(text: string): any {
-  return { status: "error", content: text }
 }
 
 // planText 与 seam/plan 的 Text 保持一致:状态用 [ ]/[~]/[x],高优先级额外标注。

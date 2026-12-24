@@ -193,8 +193,8 @@ func TestBuiltinTSPluginsDeclareHost(t *testing.T) {
 			declared[ns] = true
 		}
 		for ns := range scanHostUsage(t, filepath.Dir(path)) {
-			if ns == "store" {
-				continue // ada:store 是核心机制,任何白名单下保留
+			if ns == "store" || ns == "tool" {
+				continue // ada:store/ada:tool 是核心机制,任何白名单下保留
 			}
 			if !declared["*"] && !declared[ns] {
 				t.Errorf("内置 TS 插件 %s 源码用到宿主命名空间 %q,但 host 声明 %v 未覆盖", m.ID, ns, m.Host)

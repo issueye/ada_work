@@ -7,6 +7,7 @@
 
 import { appendSystemSection } from "ada:prompt"
 import { run, get, list, wait, cancel, takeCompleted } from "ada:jobs"
+import { errText, ok, fail, clip } from "ada:tool"
 
 const RUN_TOOL = "background_run"
 const STATUS_TOOL = "background_status"
@@ -62,25 +63,8 @@ type Job = {
   notified?: boolean
 }
 
-function errText(err: any): string {
-  return String(err).replace(/^Error:\s*/, "")
-}
-
-function ok(text: string): any {
-  return { status: "ok", content: text }
-}
-
-function fail(text: string): any {
-  return { status: "error", content: text }
-}
-
 function runeLen(s: string): number {
   return Array.from(s).length
-}
-
-function clip(s: string, n: number): string {
-  if (n <= 0 || runeLen(s) <= n) return s
-  return Array.from(s).slice(0, n).join("") + "…"
 }
 
 function clampInt(v: any, lo: number, hi: number, fallback: number): number {

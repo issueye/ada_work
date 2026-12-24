@@ -23,17 +23,11 @@ func init() { hostmod.MustRegister(HostModule()) }
 // HostModule 返回 ada:plan 的宿主模块贡献。模块始终可导入,
 // 没有会话上下文时调用报错,与迁移前一致。
 func HostModule() pluginhost.HostModule {
-	return pluginhost.Module{
-		NS: "plan",
-		ShimJS: `const host = globalThis.__adaHost;
+	return hostmod.Stateless("plan", `const host = globalThis.__adaHost;
 export function get() { return JSON.parse(host.dispatch("plan", "get", "{}")); }
 export function set(plan) { return JSON.parse(host.dispatch("plan", "set", JSON.stringify(plan))); }
 export function update(index, status) { return JSON.parse(host.dispatch("plan", "update", JSON.stringify({ index: Number(index), status: String(status) }))); }
-`,
-		New: func(pluginhost.Consumer) (pluginhost.Instance, error) {
-			return pluginhost.CallFunc(call), nil
-		},
-	}
+`, call)
 }
 
 func call(ctx context.Context, _ pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {
