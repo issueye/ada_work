@@ -20,6 +20,7 @@ version: 1.0.0
 | `workspace` | 进程工作目录,必须是绝对路径;不填沿用你的目录 |
 | `model` / `thinking` | 可覆盖模型与思考等级,不填跟随全局 |
 | `orchestration` / `role` | `orchestration:true` 时新机器人直接加进你自己的编排名单(你必须是 leader,先 `bot_task_create`);`role` 是它在名单里的角色。常驻工作目录默认取编排基准,可另指定 `workspace` |
+| `soul` | 人格/语气/价值观,创建时写进家目录 `SOUL.md`(注入在 instruction 之前);不填用模板带的或默认生成。名字/性格/语气归 SOUL.md,事实/偏好/决定才写 memory |
 | `template` | 角色模板 key,先用 `bot_template_list` 查;给了就用模板资料做默认值,显式字段优先 |
 
 ## 新建流程(按顺序做)
