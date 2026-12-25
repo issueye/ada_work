@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 运行时接线（批 C1/C3/C4，不兼容）
+
+- **工具暴露清单单源化（C1）**：单一事实源 `ada_go/scripts/tool-expose.json`（36 工具）；package.ps1 运行时读取、示例 preset 由 `tool-expose-gen` 生成、tool-helper 的 `expose`/`exposeAll` 配置整删改运行时派生隐藏集；删幽灵名 `task_*` 四个；一致性门禁防漏登记。
+- **插件健康面（C3）**：`plugin.health` 经 control-rpc 暴露内核 Inspect 快照（状态/最近错误/重载次数，hello 前拒绝、网关按 botId 路由）；插件列表页行内展开健康区，sidecar 三行同区展示，ada_index 覆盖率复用现有 Detail；行图标改按运行健康上色。
+- **procplugin 协议 v3（C4）**：`proc.shutdown` 优雅停机清理钩子（ada_index 停机压实落盘、ada_kako 关 PTY、computer_use 释放桌面）、连续崩溃指数退避+OnExit+结构化 Status、事件有界队列 drop-oldest、`proc.ping` 心跳挂死重启、请求超时进 ProcessOptions；删 `pty.closeAll` 与各 client 写死超时。旧 sidecar 不兼容，须与桌面同批更新。
+
 ### 新增：懒激活接线（批 C2）
 
 - **生产宿主只挂 startup**：`ada` cli/server 改走 `assemble.UpLazy`，旧全量挂载路径 `assemble.Up` 整删（「全部挂上」= UpLazy 后立刻 `Deferred.EnsureAll`）。13 个低频工具插件标 `activation:"on-demand"`（git/http/command/plugin/index/mcp/memory/schedule/subagent/bot/bot-task/bus/workspace helper）；核心链路与有启动副作用者（background 的 job 生命周期、skill/ask/text/shell/tool/plan、policy、投影）保持 startup。rpc-release 口径启动挂载 52→41。

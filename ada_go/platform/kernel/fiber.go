@@ -22,6 +22,8 @@ type Fiber struct {
 	mu       sync.Mutex
 	state    contract.State
 	err      error
+	reloads  int   // 非首次装配次数(重载计数,健康面用)
+	lastErr  error // 最近一次装配失败;成功不清除,健康面用
 	ch       chan struct{} // 每次状态变化关闭并重建,用于等待
 	epoch    uint64
 	disposed bool
@@ -250,6 +252,11 @@ func (f *Fiber) loaded() bool {
 
 // reload 先回收旧实例,再用新依赖重新 Apply。
 func (f *Fiber) reload(ctx context.Context, epoch uint64, deps []*svcImpl) {
+	f.mu.Lock()
+	if f.state == contract.Active || f.state == contract.Failed {
+		f.reloads++
+	}
+	f.mu.Unlock()
 	if err := f.teardown(ctx); err != nil {
 		f.app.log.Warn("重载前回收出错", "plugin", f.plugin.Name(), "fiber", f.id, "err", err)
 	}
@@ -291,6 +298,9 @@ func (f *Fiber) failAfter(ctx context.Context, cause error) {
 	if err := f.teardown(ctx); err != nil {
 		f.app.log.Warn("装配失败后回收出错", "plugin", f.plugin.Name(), "fiber", f.id, "err", err)
 	}
+	f.mu.Lock()
+	f.lastErr = cause
+	f.mu.Unlock()
 	f.setState(contract.Failed, cause)
 	f.app.recompute()
 }

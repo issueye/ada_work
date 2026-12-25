@@ -87,7 +87,9 @@
 | 第三方插件安装/签名/仓库 | ada_go | 部分 | `ada_go/platform/install/`、`host/registry/` | Ed25519 验签、回滚；仓库只读无上传；组合摘要 v2 覆盖插件目录全部文件（含附加文件），旧签名需重新安装 |
 | 插件等级与每机器人覆盖 | ada_go+ada_chat | 可用 | `ada_go/platform/plugin/scope.go`、`ada_chat/docs/plugin-levels.md` | 五级：内置/全局/编排/项目/机器人；先信任后优先级，项目不能影子覆盖；启停全局默认+每机器人三态覆盖，列表页等级筛选 |
 | host.invoke 方法级授权 | ada_go | 可用 | `ada_plugin/manifest.go`、`ada_go/docs/seam-host.md` §3.1 | 清单 `hostMethods` 前缀白名单，未声明零反向方法，consent 覆盖 |
-| 独立进程插件协议 | ada_chat | 可用 | `ada_chat/procplugin/`、`ada_chat/docs/process-rpc.md` | protocol v2：cancel 帧取消传播、启动状态机、hello 版本硬校验；旧 sidecar 需重新构建 |
+| 独立进程插件协议 | ada_chat | 可用 | `ada_chat/procplugin/`、`ada_chat/docs/process-rpc.md` | protocol v3：cancel 帧、启动状态机、hello 硬校验、proc.shutdown 优雅停机、崩溃退避、事件背压、proc.ping 心跳；旧 sidecar 需重新构建 |
+| 插件健康面 | ada_go+ada_chat | 可用 | `plugin.health`、`ada_chat/internal/ui/plugin_health.go` | 内核 Inspect 快照经 control-rpc 暴露，列表页行内展开状态/最近错误/重载次数，sidecar 同区展示 |
+| 工具暴露清单单源化 | ada_go | 可用 | `ada_go/scripts/tool-expose.json`、`ada_go/docs/tool-exposure.md` | 单一事实源生成 preset 暴露面，tool-helper 隐藏集运行时派生，一致性门禁防漏登记 |
 | TS 插件执行 | ada_jsrt | 可用 | `ada_jsrt/jsrt/runtime.go` | esbuild 降级+moejs 进程内运行，无 Node/CGO；单次调用 CPU 忙碌预算默认 30s（等待不计，超限中断并自动重载） |
 | Node 兼容子集 | ada_jsrt | 部分 | `ada_jsrt/docs/node-runtime-compat.md` | fs/net/http 等 C1~C2-；worker/inspector 明确不提供 |
 | mmnode 独立 TS 程序 | ada_jsrt | 部分 | `ada_jsrt/cmd/mmnode/` | run/check/build/serve/watch；第三方依赖构建期打包（声明门控+digest 锁定，`.node` 拒绝）；CPU 忙碌预算默认 30s（`--cpu-budget`，超限退出码 125/serve `-32005`）；流式 IPC（`stream/1` 增量块+信用背压、`binary/1` 原始字节分帧，能力协商兼容旧对端，`Worker.CallStream`/`ctx.emit`）；JS 信号监听不提供 |

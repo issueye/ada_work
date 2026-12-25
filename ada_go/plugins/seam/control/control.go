@@ -39,6 +39,13 @@ const (
 	MethodSessionCancel     = "session.cancel"
 	MethodSessionPermission = "session.permission"
 	MethodSessionClose      = "session.close"
+	// MethodPluginHealth 是插件健康快照:宿主问 agent 进程里每个插件的
+	// 运行状态(内核 Inspect 的线形状)。它不是会话操作,不带 sessionId;
+	// 聚合网关靠 PluginHealthRequest.BotID 路由到某个机器人的子 agent,
+	// 直连 agent 时 BotID 忽略。实现方是协议适配层(control-rpc 拦截,
+	// 数据源由宿主入口注入 Inspect),控制层实现(agent-control/TS)
+	// 不需要认识它——它们没有装配快照。
+	MethodPluginHealth = "plugin.health"
 )
 
 // EventUpdate 是控制层流式更新事件;TS 实现通过 ctx.emit 发送,
@@ -236,6 +243,36 @@ type TurnResult struct {
 	StopReason string     `json:"stopReason,omitempty"`
 	Text       string     `json:"text,omitempty"`
 	Usage      *TurnUsage `json:"usage,omitempty"`
+}
+
+// PluginHealthRequest 是 plugin.health 的参数。BotID 只给聚合网关路由用:
+// 0 表示「当前连接的这个 agent」(直连口径)。
+type PluginHealthRequest struct {
+	BotID int `json:"botId,omitempty"`
+}
+
+// PluginHealth 是一个插件在 agent 进程里的运行健康(同名多实例已聚合)。
+//
+// State 取内核 fiber 状态词表(pending/loading/active/failed/unloading/
+// disposed);聚合时取最差的一个(failed > pending > loading > unloading >
+// disposed > active),免得一个失败实例被同名正常实例盖住。Error 是最近
+// 一次装配/重载失败的错误文本,成功后仍保留到下一次失败为止(「最近
+// 错误」不是「当前错误」);从未失败为空。Reloads 是进程启动以来该插件
+// 全部实例的累计重载次数(首次装配不算)。
+type PluginHealth struct {
+	ID       string   `json:"id"`
+	State    string   `json:"state"`
+	Error    string   `json:"error,omitempty"`
+	Reloads  int      `json:"reloads"`
+	Fibers   int      `json:"fibers"`
+	Services []string `json:"services,omitempty"`
+	Effects  int      `json:"effects"`
+}
+
+// PluginHealthReply 是 plugin.health 的结果。Plugins 恒非 nil(空数组
+// 表示进程里没有任何插件实例,不是「没查到」),按 ID 升序。
+type PluginHealthReply struct {
+	Plugins []PluginHealth `json:"plugins"`
 }
 
 // CancelReply 是 session.cancel 的结果:cancelled 表示确实中断了一轮在跑的 prompt。

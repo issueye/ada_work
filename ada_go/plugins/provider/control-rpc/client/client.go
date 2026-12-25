@@ -240,6 +240,20 @@ func (c *Client) ListBots(ctx context.Context) ([]control.ClientBotInfo, error) 
 	return list, nil
 }
 
+// PluginHealth 拉 agent 进程的插件健康快照(plugin.health)。
+// botID 只给聚合网关路由(指定哪个机器人的子 agent);直连传 0。
+// 对端没注入健康数据源时返回未实现错误,调用方明示,不当空清单。
+func (c *Client) PluginHealth(ctx context.Context, botID int) (control.PluginHealthReply, error) {
+	var rep control.PluginHealthReply
+	if err := c.call(ctx, control.MethodPluginHealth, control.PluginHealthRequest{BotID: botID}, &rep); err != nil {
+		return control.PluginHealthReply{}, err
+	}
+	if rep.Plugins == nil {
+		rep.Plugins = []control.PluginHealth{}
+	}
+	return rep, nil
+}
+
 // Prompt 发送一轮用户输入(文字 + 可选图片),返回停止原因与用量;
 // 流式内容经 update 事件回调到达。
 func (c *Client) Prompt(ctx context.Context, sessionID, text string, images ...Image) (TurnResult, error) {

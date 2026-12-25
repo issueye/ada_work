@@ -319,6 +319,16 @@ type UI struct {
 	pluginLevelFilter   pluginLevelFilter
 	pluginLevelCache    map[string]pluginLevel
 	pluginLevelCacheKey string
+	// pluginHealth 是当前机器人 agent 进程的插件健康快照(plugin.health
+	// 拉取,见 plugin_health.go);pluginHealthBotID 标记它属于哪个机器人,
+	// 切机器人后旧快照作废。pluginHealthErr 非空表示上次拉取失败(明示
+	// 在健康区,不静默);pluginHealthNoProcess 表示机器人没在跑(空态)。
+	pluginHealth          []app.PluginHealthInfo
+	pluginHealthBotID     int
+	pluginHealthErr       string
+	pluginHealthNoProcess bool
+	pluginHealthLoading   bool
+	pluginHealthStale     bool
 
 	// settingsTab 是常规设置左栏选中的大项(见 settings_pane.go)。
 	settingsTab int

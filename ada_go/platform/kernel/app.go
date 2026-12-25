@@ -263,11 +263,13 @@ func (a *App) Fiber(id string) (*Fiber, bool) {
 
 // FiberInfo 是诊断快照里的一项。
 type FiberInfo struct {
-	ID     string
-	Plugin string
-	State  string
-	Epoch  uint64
-	Parent string // 父 fiber 的 ID;根作用域上的插件为空
+	ID      string
+	Plugin  string
+	State   string
+	Epoch   uint64
+	Parent  string // 父 fiber 的 ID;根作用域上的插件为空
+	Error   string // 最近一次装配失败;从未失败为空
+	Reloads int    // 非首次装配次数
 }
 
 // ServiceInfo 是服务表快照里的一项。
@@ -342,13 +344,17 @@ func (a *App) Inspect() Snapshot {
 	snap := Snapshot{}
 	for _, f := range a.snapshotFibers() {
 		f.mu.Lock()
-		st, epoch := f.state, f.epoch
+		st, epoch, reloads := f.state, f.epoch, f.reloads
+		lastErr := ""
+		if f.lastErr != nil {
+			lastErr = f.lastErr.Error()
+		}
 		f.mu.Unlock()
 		parent := ""
 		if f.parent != nil {
 			parent = f.parent.id
 		}
-		snap.Fibers = append(snap.Fibers, FiberInfo{ID: f.id, Plugin: f.plugin.Name(), State: st.String(), Epoch: epoch, Parent: parent})
+		snap.Fibers = append(snap.Fibers, FiberInfo{ID: f.id, Plugin: f.plugin.Name(), State: st.String(), Epoch: epoch, Parent: parent, Error: lastErr, Reloads: reloads})
 		for _, label := range f.effectLabels() {
 			snap.Effects = append(snap.Effects, EffectInfo{Fiber: f.id, Plugin: f.plugin.Name(), Label: label})
 		}

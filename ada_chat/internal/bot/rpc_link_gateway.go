@@ -683,6 +683,32 @@ func (g *rpcLinkGateway) botByID(id int) *rpcLinkGatewayBot {
 	return nil
 }
 
+// pluginHealth 把移动端的 plugin.health 按 botId 转发给对应机器人的
+// 子 agent。它是正向核心方法(与 session.* 同族),不进 hello 反向
+// 扩展登记表;登记处就是 handle 的方法 switch。botId 缺失/机器人不
+// 在网关里/子 agent 没注入健康数据源都明示报错,不给空清单。
+func (g *rpcLinkGateway) pluginHealth(ctx context.Context, params json.RawMessage) (json.RawMessage, error) {
+	var req control.PluginHealthRequest
+	if len(params) > 0 && string(params) != "null" {
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, rpcLinkInvalid("plugin.health 参数非法: " + err.Error())
+		}
+	}
+	if req.BotID <= 0 {
+		return nil, rpcLinkInvalid("plugin.health 需要 botId 指定机器人")
+	}
+	b := g.botByID(req.BotID)
+	if b == nil || b.cli == nil {
+		return nil, seamerr.New(seamerr.ErrUnavailable, "rpc-link",
+			fmt.Sprintf("机器人 %d 没有运行中的 agent 进程", req.BotID), true)
+	}
+	rep, err := b.cli.PluginHealth(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(rep)
+}
+
 // rpcLinkGatewayConn 是一条手机连接上的认证与会话路由状态。
 type rpcLinkGatewayConn struct {
 	g      *rpcLinkGateway
@@ -736,6 +762,8 @@ func (c *rpcLinkGatewayConn) handle(ctx context.Context, method string, params j
 		return c.g.cancelSession(ctx, params)
 	case control.MethodSessionClose:
 		return c.g.closeSession(ctx, params)
+	case control.MethodPluginHealth:
+		return c.g.pluginHealth(ctx, params)
 	default:
 		return nil, seamerr.Unimplemented("rpc-link", "聚合客户端不支持方法: "+method)
 	}

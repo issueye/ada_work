@@ -77,6 +77,21 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 		inner: inv, reply: reply, token: opts.Token, lazy: opts.Lazy,
 		onHello: func(req seamcontrol.HelloRequest) { hostAdapter.SetExtensions(req.Extensions) },
 	})
+	// 插件健康面:数据源是内核 Inspect 快照,宿主入口负责映射成镜像类型。
+	srv.BindHealth(func() (seamcontrol.PluginHealthReply, error) {
+		snap := app.Inspect()
+		hs := controlrpc.HealthSnapshot{}
+		for _, f := range snap.Fibers {
+			hs.Fibers = append(hs.Fibers, controlrpc.SnapshotFiber{ID: f.ID, Plugin: f.Plugin, State: f.State, Error: f.Error, Reloads: f.Reloads})
+		}
+		for _, s := range snap.Services {
+			hs.Services = append(hs.Services, controlrpc.SnapshotService{Name: s.Name, Provider: s.Provider})
+		}
+		for _, e := range snap.Effects {
+			hs.Effects = append(hs.Effects, controlrpc.SnapshotEffect{Plugin: e.Plugin})
+		}
+		return controlrpc.HealthFromSnapshot(hs), nil
+	})
 
 	// 工具结果是「轮次还在跑」的活动信号:刷新懒插件活动时间,
 	// 长轮次不会被空闲回收拆掉正在用的工具。

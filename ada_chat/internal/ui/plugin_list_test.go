@@ -314,7 +314,7 @@ func TestPluginListLevelsAndOverride(t *testing.T) {
 	shot(t, narrow, "plugin-list-levels-narrow.png")
 }
 
-// TestPluginListNoBotOverrideHint 守住无当前机器人时明示需先选机器人,
+// TestPluginListNoBotOverrideHint 守住无当前机器人时健康区明示空态,
 // 且不画覆盖三态胶囊。
 func TestPluginListNoBotOverrideHint(t *testing.T) {
 	a := baseApp(t)
@@ -324,8 +324,8 @@ func TestPluginListNoBotOverrideHint(t *testing.T) {
 	tt := mui.NewTester(u.Root, 980, 720)
 	tt.Frame()
 	openPluginListPage(t, tt)
-	if !tt.HasText("当前对话还没有绑定机器人：先选一个机器人，才能设置仅该机器人的覆盖；下面的开关是所有机器人的全局默认。") {
-		t.Fatalf("无机器人时应明示需先选机器人\n文本: %v", tt.Texts())
+	if !tt.HasText("运行健康") || !tt.HasText("当前对话还没有绑定机器人：选一个机器人并启动它，这里显示其 agent 进程的插件运行状态。") {
+		t.Fatalf("无机器人时健康区应明示空态\n文本: %v", tt.Texts())
 	}
 	if tt.HasText("仅此机器人关") {
 		t.Fatal("无机器人时不应画覆盖三态胶囊")

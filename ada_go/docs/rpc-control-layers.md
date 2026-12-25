@@ -74,6 +74,7 @@ type Invoker interface {
 | `session.cancel` | 宿主 → agent | `{sessionId}` | `CancelReply{cancelled}` | 请求语义：能区分「确实中断」与「本来没跑」 |
 | `session.permission` | **agent → 宿主** | `PermissionRequest` | `PermissionDecision` | 反向请求；由 `control-rpc` 的审批人发出 |
 | `session.close` | 宿主 → agent | `{sessionId}` | `{}` | 取消在跑的轮次并从控制层遗忘该会话 |
+| `plugin.health` | 宿主 → agent | `PluginHealthRequest{botId?}` | `PluginHealthReply{plugins[]}` | 插件运行健康（状态/最近错误/重载次数）；hello 成功前拒绝，网关按 botId 路由 |
 
 聚合客户端网关（如桌面 `rpc-link` 的一个出口）在以上方法上增加一层按机器人路由的约定，
 普通单 agent 的 control 服务不需要实现：

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"strings"
+	"sync"
 
 	"github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
@@ -31,9 +32,18 @@ var defaultPermissionOptions = []control.PermissionOption{
 }
 
 // Server 把一条 Conn 分成两头:请求→Invoker,事件←kernel,审批→反向请求。
+// plugin.health 是例外:它问的是装配快照,适配层拦截后走 BindHealth
+// 注入的数据源,不进 Invoker(见 health.go)。
 type Server struct {
 	conn *Conn
 	ctl  control.Invoker
+
+	healthMu sync.RWMutex
+	health   HealthSource
+	// helloDone 标记握手已成功:plugin.health 在适配层拦截、不经
+	// Invoker 的令牌认证(helloInvoker),必须自己守住「先 hello」
+	// 这道门,否则网络监听下未认证连接也能读插件清单。
+	helloDone bool
 }
 
 // NewServer 构造控制端点。ctl 必须是已装配的控制层(agent-control 或 TS 实现)。
@@ -52,10 +62,25 @@ func (s *Server) Serve() error {
 
 // handle 把请求原样交给控制层;错误码由 Conn 统一按 seamerr 映射上线。
 func (s *Server) handle(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	if method == control.MethodPluginHealth {
+		s.healthMu.RLock()
+		helloDone := s.helloDone
+		s.healthMu.RUnlock()
+		if !helloDone {
+			return nil, seamerr.New(seamerr.ErrAuth, "control-rpc", "请先完成 hello 握手", false)
+		}
+		return s.handleHealth(params)
+	}
 	if s.ctl == nil {
 		return nil, seamerr.Unimplemented("control-rpc", "没有控制层实现")
 	}
-	return s.ctl.Invoke(ctx, method, params)
+	res, err := s.ctl.Invoke(ctx, method, params)
+	if method == control.MethodHello && err == nil {
+		s.healthMu.Lock()
+		s.helloDone = true
+		s.healthMu.Unlock()
+	}
+	return res, err
 }
 
 // BindUpdates 订阅 control/update 并转发成线事件(零映射:载荷就是 control.Update)。

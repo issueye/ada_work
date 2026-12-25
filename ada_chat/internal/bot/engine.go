@@ -21,6 +21,8 @@ type engine interface {
 	PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image) (client.TurnResult, error)
 	Inject(ctx context.Context, sessionID, text string) error
 	Cancel(ctx context.Context, sessionID string) error
+	// PluginHealth 拉这个 agent 进程的插件健康快照(plugin.health)。
+	PluginHealth(ctx context.Context) (control.PluginHealthReply, error)
 	Handle(method string, h client.Handler)
 	OnUpdate(fn func(control.Update))
 	Done() <-chan struct{}
@@ -88,6 +90,10 @@ func (e *rpcEngine) Inject(ctx context.Context, sessionID, text string) error {
 func (e *rpcEngine) Cancel(ctx context.Context, sessionID string) error {
 	_, err := e.cli.Cancel(ctx, sessionID)
 	return err
+}
+
+func (e *rpcEngine) PluginHealth(ctx context.Context) (control.PluginHealthReply, error) {
+	return e.cli.PluginHealth(ctx, 0)
 }
 
 func (e *rpcEngine) Handle(method string, h client.Handler) { e.cli.Handle(method, h) }

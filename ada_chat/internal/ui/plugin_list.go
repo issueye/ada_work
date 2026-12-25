@@ -72,6 +72,10 @@ type pluginRow struct {
 	Override app.PluginOverride
 	// BotKnown 报告机器人那一侧是否已知(未启动时开关无意义)。
 	BotKnown bool
+	// Health 是当前机器人 agent 进程里这个插件的运行健康;nil 表示
+	// 还没拉到/不在快照里(纯桌面插件恒为 nil)。运行状态只认它,
+	// Enabled/Override 只是配置意图,不冒充运行状态。
+	Health *app.PluginHealthInfo
 }
 
 // openPluginList 打开插件列表页(整页,占主区)。
@@ -85,6 +89,8 @@ func (u *UI) openPluginList() {
 	// 每次打开重扫四层目录:外部插件目录可能在关页期间被改动。
 	u.pluginLevelCache = nil
 	u.pluginLevelCacheKey = ""
+	// 每次打开重拉健康快照:插件可能在关页期间失败/重载。
+	u.pluginHealthStale = true
 }
 
 // openPluginDetail 打开插件列表页并把某个插件推到前面:左侧抽屉点「对话内」
@@ -103,7 +109,8 @@ func (u *UI) closePluginList(c *mui.Context) {
 // pluginListPageView 是整页内容;由 view 在 page.main 区域内调用。
 func (u *UI) pluginListPageView(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	rows, bot, botKnown := u.pluginRows()
+	rows, bot, _ := u.pluginRows()
+	u.ensurePluginHealth(bot)
 	botName := ""
 	if bot != nil {
 		botName = bot.Name
@@ -141,13 +148,9 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 
 		mui.Scroll(c).Fill().Grow(1).Children(func() {
 			mui.Column(c).Padding(space2XL, space2XL).Gap(spaceLG).Children(func() {
-				if bot == nil {
-					mui.Text(c, "当前对话还没有绑定机器人：先选一个机器人，才能设置仅该机器人的覆盖；下面的开关是所有机器人的全局默认。").
-						FontSize(fontCaption).TextColor(tk.TextTertiary)
-				} else if !botKnown {
-					mui.Text(c, "当前机器人还没有运行中的进程：机器人插件一列可能为空，覆盖设置重启进程后生效。").
-						FontSize(fontCaption).TextColor(tk.TextTertiary)
-				}
+				// 健康区接管「机器人跑没跑/插件活没活」的说明:无机器人、
+				// 无进程、拉取失败都在区内明示,不再另起一行启停口径文案。
+				u.pluginHealthSection(c, tk, bot)
 				u.pluginLevelFilterBar(c, tk, rows)
 				shown := filterPluginRows(rows, u.pluginLevelFilter)
 				if len(shown) == 0 {
@@ -240,6 +243,16 @@ func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 		rows = append(rows, *r)
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
+	// 健康快照并进来:失败/等依赖的插件不在 caps 里,靠这一步补行;
+	// 快照属于别的机器人时不并(切机器人后旧数据作废)。
+	if bot != nil && u.pluginHealthBotID == bot.ID {
+		rows = mergePluginHealth(rows, u.pluginHealth, func(r *pluginRow) {
+			r.Level = resolvePluginLevel(r.ID, r.Source, scanned)
+			if u.App != nil {
+				r.Override = u.App.BotPluginOverride(bot.ID, r.ID)
+			}
+		})
+	}
 	return rows, bot, botKnown
 }
 
@@ -314,11 +327,17 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow,
 						card.Background(tk.PrimaryBg).Border(1, tk.PrimaryText)
 					}
 					detail := pluginDetailLine(r)
+					if hd := pluginHealthDetailLine(r.Health); hd != "" {
+						if detail != "" {
+							detail += "\n"
+						}
+						detail += hd
+					}
 					showDetail := focused || u.pluginTechOpen[r.ID]
 					card.Children(func() {
 						mui.Row(c).Gap(spaceLG).Wrap().AlignItems(mui.Center).Children(func() {
 							mui.Icon(c, sourceIcon(r.Source)).FontSize(14).
-								TextColor(sourceColor(tk, r.Enabled))
+								TextColor(healthIconColor(tk, r))
 							mui.Text(c, pluginDisplayName(r.ID, r.Name)).FontSize(fontBody).FontWeight(600).TextColor(tk.Text).SingleLine()
 							mui.Text(c, "#"+r.ID).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 							kit.Tag(c, r.Source.Label(), display.TagProps{
@@ -327,6 +346,16 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow,
 							kit.Tag(c, "等级·"+r.Level.Label(), display.TagProps{
 								Variant: display.TagOutlined, Color: display.TagBlue, Size: theme.Small,
 							})
+							if r.Health != nil {
+								kit.Tag(c, healthStateLabel(r.Health.State), display.TagProps{
+									Variant: display.TagBorderless, Color: healthTagColor(r.Health.State), Size: theme.Small,
+								})
+								if r.Health.Reloads > 0 {
+									kit.Tag(c, "重载 "+strconv.Itoa(r.Health.Reloads)+" 次", display.TagProps{
+										Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small,
+									})
+								}
+							}
 							for _, badge := range pluginRowBadges(r, bot != nil) {
 								kit.Tag(c, badge, display.TagProps{
 									Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
@@ -574,11 +603,23 @@ func sourceIcon(s PluginSource) *mui.SVG {
 	}
 }
 
-func sourceColor(tk *theme.Tokens, enabled bool) mui.Color {
-	if !enabled {
+// healthIconColor 按运行健康给行图标上色:失败红、等待/过渡橙、
+// 运行中次要色;没有健康数据(纯桌面/未拉到)回退中性色,不再拿
+// 启停配置冒充运行状态。
+func healthIconColor(tk *theme.Tokens, r pluginRow) mui.Color {
+	if r.Health == nil {
 		return tk.TextTertiary
 	}
-	return tk.TextSecondary
+	switch r.Health.State {
+	case "failed":
+		return tk.Error
+	case "pending", "loading", "unloading":
+		return tk.Warning
+	case "active":
+		return tk.TextSecondary
+	default:
+		return tk.TextTertiary
+	}
 }
 
 // pluginDetailLine 把槽位与能力压成一行,供列表展开时回看。

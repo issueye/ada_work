@@ -22,7 +22,7 @@
   `rpc.Handle("host.pty."+suffix, …)`，并统一经 `Host.TerminalInvoke` 透传。新增/改名
   engine 方法只需改 worker 的方法表；UI 插件 `ui.capabilities` 用 `host.pty.*` 通配，
   不再在 ada_chat 里维护一组写死的方法名。另有 `host.pty.methods` 暴露当前清单。
-- 进程退出、`Host.Stop`、`Unload("pty-console")` 会 `pty.closeAll` 并关闭连接/进程；
+- 进程退出、`Host.Stop`、`Unload("pty-console")` 会 `proc.shutdown` 钩子关全部 PTY 并关闭连接/进程；
   所有交互 shell 的最后回收在 `ada_pty` 的 `RunTerminalWorker` 返回前 `m.closeAll()`。
 
 ## 独立窗口槽位 `window.main` 与多会话
