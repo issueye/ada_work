@@ -23,8 +23,8 @@ declare module "ada:shell" {
     close(): Promise<void>
     wait(options?: { timeoutMs?: number }): Promise<{ exitCode: number; durationMs: number; truncated: boolean }>
   }
-  export function run(program: string, args?: string[], dir?: string): any
-  export function exec(program: string, args?: string[], dir?: string, options?: any): any
+  export function run(program: string, args?: string[], dir?: string): Promise<any>
+  export function exec(program: string, args?: string[], dir?: string, options?: any): Promise<any>
   export function open(
     program: string,
     args?: string[],
@@ -39,11 +39,11 @@ declare module "ada:env" {
 
 declare module "ada:tools" {
   export function list(): any
-  export function invoke(name: string, args?: any, options?: { timeoutMs?: number }): any
+  export function invoke(name: string, args?: any, options?: { timeoutMs?: number }): Promise<any>
 }
 
 declare module "ada:llm" {
-  export function complete(messages: any[], options?: { model?: string; maxTokens?: number; temperature?: number }): any
+  export function complete(messages: any[], options?: { model?: string; maxTokens?: number; temperature?: number }): Promise<any>
 }
 
 declare module "ada:session" {
@@ -61,7 +61,7 @@ declare module "ada:prompt" {
 }
 
 declare module "ada:ask" {
-  export function ask(spec: any): any
+  export function ask(spec: any): Promise<any>
   export function notify(spec: any): void
 }
 
@@ -81,14 +81,14 @@ declare module "ada:sched" {
 }
 
 declare module "ada:subagent" {
-  export function run(spec: any): any
+  export function run(spec: any): Promise<any>
 }
 
 declare module "ada:jobs" {
   export function run(spec: any): any
   export function get(id: string): any
   export function list(includeDone?: boolean): any
-  export function wait(id: string, timeoutMs?: number): any
+  export function wait(id: string, timeoutMs?: number): Promise<any>
   export function cancel(id: string): any
   export function takeCompleted(): any
 }

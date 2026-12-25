@@ -27,7 +27,7 @@ func init() { hostmod.MustRegister(HostModule()) }
 func HostModule() pluginhost.HostModule {
 	return hostmod.Stateless("llm", `const host = globalThis.__adaHost;
 export function complete(messages, options) {
-  return JSON.parse(host.dispatch("llm", "complete", JSON.stringify({ messages: messages || [], options: options || {} })));
+  return host.dispatchAsync("llm", "complete", JSON.stringify({ messages: messages || [], options: options || {} })).then(function (raw) { return JSON.parse(raw); });
 }
 `, call)
 }

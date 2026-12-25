@@ -44,7 +44,8 @@ function planText(p: Plan): string {
     const s = steps[i] || ({} as Step)
     let marker = "[ ]"
     if (s.status === "in_progress") marker = "[~]"
-    else if (s.status === "blocked") marker = "[!]"\n    else if (s.status === "completed") marker = "[x]"
+    else if (s.status === "blocked") marker = "[!]"
+    else if (s.status === "completed") marker = "[x]"
     let line = String(i + 1) + ". " + marker + " " + String(s.content || "")
     if (s.priority === "high") line += " (high)"
     if (s.acceptance) line += " | 验收: " + s.acceptance

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/bridge"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
@@ -60,4 +62,68 @@ export function apply(ctx: any) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatalf("CPU 超限后应自动重载并恢复 ping;logs=%v", p.Logs())
+}
+
+// slowShell 模拟长命令:Run 睡一会儿才返回(等子进程,不烧 JS 的 CPU)。
+type slowShell struct{ delay time.Duration }
+
+func (s *slowShell) Run(ctx context.Context, _ seamshell.Command) (seamshell.Result, error) {
+	select {
+	case <-time.After(s.delay):
+	case <-ctx.Done():
+		return seamshell.Result{}, ctx.Err()
+	}
+	return seamshell.Result{Stdout: []byte("done"), ExitCode: 0}, nil
+}
+func (s *slowShell) Stream(ctx context.Context, cmd seamshell.Command, _ func(seamshell.Chunk) error) (seamshell.Result, error) {
+	return s.Run(ctx, cmd)
+}
+func (s *slowShell) Env() seamshell.Env { return fakeEnv{} }
+func (s *slowShell) Open(context.Context, seamshell.Command) (seamshell.Session, error) {
+	return nil, seamshell.Denied("sandbox", "slowShell 没有会话实现")
+}
+
+// TestBridgeCPUBudgetSparesLongShellWait 批 O1 验收:预算 200ms、shell
+// 等待 1.2s 必须存活——等待子进程不是忙碌。同步 dispatch 时代这条必死
+// (事件循环被按住,探针跑不到,等待全额计入忙碌)。jobs.wait 同理。
+func TestBridgeCPUBudgetSparesLongShellWait(t *testing.T) {
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountReadyOK(t, app, seamshell.Plugin(), nil)
+	mountBuiltinReadyOK(t, app, "seam-tools", nil)
+	mountReadyOK(t, app, contract.Func("slow-shell", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
+		if err != nil {
+			return nil, err
+		}
+		return chain.Install(&slowShell{delay: 1200 * time.Millisecond})
+	}).WithInject("shell"), nil)
+	src := `
+import { exec } from "ada:shell"
+import { run, wait } from "ada:jobs"
+export function apply(ctx: any) {
+  ctx.tool({ name: "long_exec", summary: "long", timeoutMs: 30000, input: { type: "object", properties: {} } },
+    async () => { const r = await exec("fake", [], "/workspace", { timeoutMs: 10000 }); return r.stdout })
+  ctx.tool({ name: "long_wait", summary: "wait", timeoutMs: 30000, input: { type: "object", properties: {} } },
+    async () => { const j = run({ command: "fake" }); const done = await wait(j.id, 10000); return done.status })
+}`
+	p, err := bridge.New(bridge.Options{
+		Name:      "cpu-shell-probe",
+		Artifact:  buildArtifact(t, map[string]string{"plugin.ts": src}),
+		HostAllow: []string{"shell", "jobs"},
+		Inject:    contract.Inject{Names: []string{"tools", "shell"}},
+		CPUBudget: 200 * time.Millisecond,
+	})
+	kernaltest.NoErr(t, err)
+	mountReadyOK(t, app, p, nil)
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
+	for _, name := range []string{"long_exec", "long_wait"} {
+		start := time.Now()
+		res, ierr := reg.Invoke(context.Background(), tools.CallInfo{Name: name, SessionID: "cpu-probe-session"})
+		if ierr != nil || res.Status != tools.StatusOK {
+			t.Fatalf("%s 长等待不应被 CPU 预算误杀: %+v %v", name, res, ierr)
+		}
+		if elapsed := time.Since(start); elapsed < time.Second {
+			t.Fatalf("%s 应真等了约 1.2s,实际 %s(结果 %+v)", name, elapsed, res)
+		}
+	}
 }

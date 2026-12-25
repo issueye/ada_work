@@ -115,8 +115,8 @@ func TestJSShellExecStructured(t *testing.T) {
 		"plugin.ts": `import { exec, platform } from "ada:shell"
 type Ctx = { tool: (spec: any, handler: (args: any) => any) => void }
 export function apply(ctx: Ctx) {
-  ctx.tool({name: "exec_probe"}, () => {
-    const r = exec("fake", ["arg"], "/workspace/sub", {timeoutMs: 1500})
+  ctx.tool({name: "exec_probe"}, async () => {
+    const r = await exec("fake", ["arg"], "/workspace/sub", {timeoutMs: 1500})
     return {status: "ok", content: JSON.stringify({r, os: platform()})}
   })
 }`,

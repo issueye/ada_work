@@ -184,9 +184,9 @@ function compactedTo(events: any[]): number {
 }
 
 // modelSummary 用一次非流式模型调用改写摘要;失败返回 null 让调用方回退确定性摘要。
-function modelSummary(text: string, model: string): string | null {
+async function modelSummary(text: string, model: string): Promise<string | null> {
   try {
-    const out: any = complete(
+    const out: any = await complete(
       [
         {
           role: "system",
@@ -207,7 +207,7 @@ export function apply(ctx: Ctx, config?: Config): void {
   const s = normalizeConfig(config)
   ctx.log("compaction-basic(ts) 装配完成(keepRecent=" + String(s.keepRecent) + ", useModel=" + (s.useModel ? "on" : "off") + ")")
   ctx.provide(SERVICE, {
-    compact(req: any): any {
+    async compact(req: any): Promise<any> {
       const events: any[] = req && Array.isArray(req.events) ? req.events : []
       if (events.length <= s.keepRecent) return null
       const cut = events.length - s.keepRecent
@@ -218,7 +218,7 @@ export function apply(ctx: Ctx, config?: Config): void {
       let text = summary(events.slice(0, cut), last, s.maxRunes)
       if (text === "") text = "已压缩 " + String(cut) + " 条早期事件"
       if (s.useModel) {
-        const fromModel = modelSummary(text, s.model)
+        const fromModel = await modelSummary(text, s.model)
         if (fromModel !== null && fromModel.trim() !== "") text = fromModel
       }
       if (runeCount(text) > s.maxRunes) {

@@ -279,7 +279,7 @@ function hostHasExtension(name: string): boolean {
 function hostHasMemory(): boolean { return hostHasExtension("memory") }
 
 // review 是驱动调用的服务方法:一次回顾 = 一次模型判定 + 若干次记忆写入。
-function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
+async function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
   const skip = (reason: string): ReviewResult => ({ action: "skip", written: 0, skillsWritten: 0, reason, kinds: [] })
   if (str(payload.state) !== "done") return skip("本轮已中止")
   const user = str(payload.userText).trim()
@@ -303,7 +303,7 @@ function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
   ]
   let out: any
   try {
-    out = complete(messages, { model: s.model, maxTokens: s.maxTokens })
+    out = await complete(messages, { model: s.model, maxTokens: s.maxTokens })
   } catch (err) {
     ctx.log("回顾失败:模型调用出错: " + String(err))
     return skip("模型调用失败: " + String(err).slice(0, 200))
@@ -396,7 +396,7 @@ export function apply(ctx: Ctx, config?: Config): void {
   // 宿主能力在第一次触发时才确认:装配发生在 hello 之前,那时反向能力还没声明。
   // 没有宿主记忆就别调模型——换来的东西没有地方落,等于白花 token。
   let warned = false
-  const run = (payload: TurnEnd): ReviewResult => {
+  const run = async (payload: TurnEnd): Promise<ReviewResult> => {
     if (!s.enabled) return { action: "skip", written: 0, skillsWritten: 0, reason: "disabled", kinds: [] }
     if (str(payload.state) !== "done") {
       ctx.log("回顾:跳过(本轮已中止)")
@@ -412,7 +412,7 @@ export function apply(ctx: Ctx, config?: Config): void {
       reportReview(ctx, payload, result)
       return result
     }
-    const result = review(ctx, s, payload || {})
+    const result = await review(ctx, s, payload || {})
     reportReview(ctx, payload, result)
     // 每轮都留一行:没有它,「没记」到底是模型判定跳过,还是根本没触发,
     // 日志里分不清。写入成功的日志在 review 里,这里只补跳过/失败。

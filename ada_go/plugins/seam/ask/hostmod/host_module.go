@@ -23,7 +23,7 @@ func init() { hostmod.MustRegister(HostModule()) }
 // ask 服务缺席时模块不进模块表(静态 import 失败),与迁移前一致。
 func HostModule() pluginhost.HostModule {
 	return hostmod.Stateless("ask", `const host = globalThis.__adaHost;
-export function ask(spec) { return JSON.parse(host.dispatch("ask", "ask", JSON.stringify(spec === undefined ? {} : spec))); }
+export function ask(spec) { return host.dispatchAsync("ask", "ask", JSON.stringify(spec === undefined ? {} : spec)).then(function (raw) { return JSON.parse(raw); }); }
 export function notify(spec) { return JSON.parse(host.dispatch("ask", "notify", JSON.stringify(spec === undefined ? {} : spec))); }
 `, call,
 		hostmod.RequireService[any](ask.ServiceName))

@@ -44,21 +44,22 @@ func ShellModule() pluginhost.HostModule {
 		})
 }
 
-// shellShimJS 与迁移前 bridge 注入的 ada:shell 形状一致:
-// run/exec/platform 同步,open 的会话操作返回 Promise
-// (经 dispatchAsync,不按住 worker)。
+// shellShimJS:run/exec 与 open 的会话操作都返回 Promise
+// (经 dispatchAsync,不按住 worker)。等待子进程不是烧 CPU:
+// 同步 dispatch 会按住事件循环,CPU 预算探针跑不到,长命令会被
+// 误计忙碌而杀掉(批 O1)。platform 是纯读取,保持同步。
 const shellShimJS = `const host = globalThis.__adaHost;
 export function run(program, args, dir) {
-  return JSON.parse(host.dispatch("shell", "run", JSON.stringify({
+  return host.dispatchAsync("shell", "run", JSON.stringify({
     program: String(program), args: Array.isArray(args) ? args.map(String) : [],
     dir: dir ? String(dir) : "",
-  }))).value;
+  })).then(function (raw) { return JSON.parse(raw).value; });
 }
 export function exec(program, args, dir, options) {
-  return JSON.parse(host.dispatch("shell", "exec", JSON.stringify({
+  return host.dispatchAsync("shell", "exec", JSON.stringify({
     program: String(program), args: Array.isArray(args) ? args.map(String) : [],
     dir: dir ? String(dir) : "", options: options || {},
-  })));
+  })).then(function (raw) { return JSON.parse(raw); });
 }
 export function platform() { return globalThis.__adaOS; }
 export function open(program, args, options) {
@@ -268,7 +269,7 @@ func JobsModule() pluginhost.HostModule {
 export function run(spec) { return JSON.parse(host.dispatch("jobs", "run", JSON.stringify(spec === undefined ? {} : spec))); }
 export function get(id) { return JSON.parse(host.dispatch("jobs", "get", JSON.stringify({ id: String(id) }))); }
 export function list(includeDone) { return JSON.parse(host.dispatch("jobs", "list", JSON.stringify({ includeDone: includeDone === true }))); }
-export function wait(id, timeoutMs) { return JSON.parse(host.dispatch("jobs", "wait", JSON.stringify({ id: String(id), timeoutMs: Number(timeoutMs) || 0 }))); }
+export function wait(id, timeoutMs) { return host.dispatchAsync("jobs", "wait", JSON.stringify({ id: String(id), timeoutMs: Number(timeoutMs) || 0 })).then(function (raw) { return JSON.parse(raw); }); }
 export function cancel(id) { return JSON.parse(host.dispatch("jobs", "cancel", JSON.stringify({ id: String(id) }))); }
 export function takeCompleted() { return JSON.parse(host.dispatch("jobs", "takeCompleted", "{}")); }
 `,

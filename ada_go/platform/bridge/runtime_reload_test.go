@@ -1,8 +1,8 @@
 package bridge_test
 
-// JS 运行时被标成 ErrBroken 后,bridge 应异步重载整个插件(runtime/工具/监听器),
-// 而不是让所有后续调用一直返回 "jsrt: 运行时已损坏" 直到进程重启。
-// 用一次忽略 ctx 的慢宿主调用把运行时拖过 interruptGrace(2s)来制造真实损坏。
+// 批 O1 后 ada:llm.complete 走 dispatchAsync:慢宿主调用只占工具自己的
+// 墙钟超时,不再按住 worker 把运行时拖进 ErrBroken。损坏后自动重载的
+// 覆盖在 cpu_budget_test(死循环触发)。
 
 import (
 	"context"
@@ -32,7 +32,7 @@ func (s *slowLLM) Stream(context.Context, llm.Request, func(llm.Delta) error) (l
 	return llm.Response{}, fmt.Errorf("slowLLM 不支持 Stream")
 }
 
-func TestBridgeReloadsBrokenRuntime(t *testing.T) {
+func TestBridgeAsyncHostCallTimeoutDoesNotBreakRuntime(t *testing.T) {
 	app := kernaltest.NewApp(t, kernaltest.Options{})
 	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 	mountBuiltinReadyOK(t, app, "seam-llm", nil)
@@ -46,8 +46,8 @@ export function apply(ctx: any) {
   ctx.tool({
     name: "slow", summary: "slow host call", timeoutMs: 50,
     input: { type: "object", properties: {} },
-  }, () => {
-    complete([{ role: "user", content: [{ kind: "text", text: "hi" }] }], { model: "slow", maxTokens: 8 })
+  }, async () => {
+    await complete([{ role: "user", content: [{ kind: "text", text: "hi" }] }], { model: "slow", maxTokens: 8 })
     return "done"
   })
   ctx.tool({ name: "ping", summary: "ping", input: { type: "object", properties: {} } }, () => "pong")
@@ -57,26 +57,19 @@ export function apply(ctx: any) {
 	mountReadyOK(t, app, p, nil)
 	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 
-	// 50ms 的工具超时先返回 timeout;运行时在 50ms + 2s 中断宽限期后损坏并触发重载。
+	// 50ms 的工具超时先返回 timeout;宿主调用在后台继续,worker 不被按住。
 	res, _ := reg.Invoke(context.Background(), tools.CallInfo{Name: "slow"})
 	if res.Status != tools.StatusTimeout {
 		t.Fatalf("慢宿主调用应被 50ms 工具超时打断,实际 %+v", res)
 	}
 
-	deadline := time.Now().Add(10 * time.Second)
-	reloaded := false
-	for time.Now().Before(deadline) {
-		got, ierr := reg.Invoke(context.Background(), tools.CallInfo{Name: "ping"})
-		if ierr == nil && got.Status == tools.StatusOK && len(got.Content) == 1 && got.Content[0].Text == "pong" {
-			reloaded = true
-			break
-		}
-		time.Sleep(150 * time.Millisecond)
+	// 单 worker 串行:等慢调用在后台跑完后 ping 可用,且运行时没有损坏/重载。
+	time.Sleep(3200 * time.Millisecond)
+	got, ierr := reg.Invoke(context.Background(), tools.CallInfo{Name: "ping"})
+	if ierr != nil || got.Status != tools.StatusOK || len(got.Content) != 1 || got.Content[0].Text != "pong" {
+		t.Fatalf("慢宿主调用后 ping 应可用: %+v %v logs=%v", got, ierr, p.Logs())
 	}
-	if !reloaded {
-		t.Fatalf("运行时损坏后应自动重载并恢复 ping 工具;logs=%v", p.Logs())
-	}
-	if stats := p.TSStats(); stats.RuntimeBroken < 1 || stats.AutoReloads < 1 {
-		t.Fatalf("损坏/自动重载计数不符: %+v", stats)
+	if stats := p.TSStats(); stats.RuntimeBroken != 0 || stats.AutoReloads != 0 {
+		t.Fatalf("异步宿主调用不应损坏运行时: %+v", stats)
 	}
 }

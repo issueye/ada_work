@@ -22,7 +22,7 @@ type ToolResult = {
 
 type Ctx = {
   log: (msg: string) => void
-  tool: (spec: ToolSpec, handler: (args: RunArgs) => ToolResult) => void
+  tool: (spec: ToolSpec, handler: (args: RunArgs) => Promise<ToolResult> | ToolResult) => void
 }
 
 type Config = {
@@ -172,7 +172,7 @@ export function apply(ctx: Ctx, cfg?: Config): void {
         required: ["command", "title"],
       },
     },
-    (raw: RunArgs): ToolResult => {
+    async (raw: RunArgs): Promise<ToolResult> => {
       const command = typeof raw?.command === "string" ? raw.command.trim() : ""
       if (command === "") return toolError("command 不能为空")
       const title = typeof raw?.title === "string" ? raw.title.trim() : ""
@@ -185,7 +185,7 @@ export function apply(ctx: Ctx, cfg?: Config): void {
 
       const dir = virtualDir(raw?.dir)
       try {
-        const res = exec(program, args.concat(command), dir, { timeoutMs: timeout * 1000 })
+        const res = await exec(program, args.concat(command), dir, { timeoutMs: timeout * 1000 })
         return {
           // 非零退出是失败而不是绿勾「已完成」:模型/界面/agent-loop 的熔断都要能识别
           // 起不来的 shell。stdout/stderr 与 [exit N] 仍原样在正文里,不丢诊断信息。

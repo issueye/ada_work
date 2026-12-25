@@ -33,7 +33,7 @@ export function list() { return JSON.parse(host.dispatch("tools", "list", "{}"))
 export function invoke(name, args, options) {
   const payload = args === undefined ? {} : args;
   const timeoutMs = Number(options && options.timeoutMs) || 0;
-  return JSON.parse(host.dispatch("tools", "invoke", JSON.stringify({ name: String(name), args: payload, timeoutMs: timeoutMs })));
+  return host.dispatchAsync("tools", "invoke", JSON.stringify({ name: String(name), args: payload, timeoutMs: timeoutMs })).then(function (raw) { return JSON.parse(raw); });
 }
 `, call,
 		hostmod.RequireService[*tools.Registry]("tools"))

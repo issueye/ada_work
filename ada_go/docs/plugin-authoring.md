@@ -399,8 +399,11 @@ apply 期调用（`CallInfo.Applying`），注册的 section 随消费插件卸�
 已迁移命名空间不再挂 `__adaHost.<ns>` 对象：脚本只能用 `ada:<ns>` 模块
 （或直调 `__adaHost.dispatch`，门禁同样生效）。有状态模块的状态按消费
 插件实例持有（交互 shell 会话表、后台 job 表），卸载时 `Dispose` 终止
-子进程/取消 job；等待型方法（`ada:shell.open` 的会话操作）走
-`__adaHost.dispatchAsync` 返回 Promise，不按住 worker。嵌套调用归因
+子进程/取消 job；等待型方法走 `__adaHost.dispatchAsync` 返回 Promise，不按住 worker：
+`ada:shell.run/exec`、`ada:jobs.wait`、`ada:ask.ask`、`ada:llm.complete`、
+`ada:subagent.run`、`ada:tools.invoke` 与 `ada:shell.open` 的会话操作。
+同步 dispatch 会按住事件循环，CPU 预算探针跑不到，等待会被误计忙碌
+（批 O1 前长命令 30s 必死）。快速方法（fs/plan/session 等）仍同步。嵌套调用归因
 （外层调用 id/轮次/步骤/工具名/origin）经 `CallInfo.CallID/CallAttrs`
 机制字段传递，pluginhost 不认识业务词汇。
 

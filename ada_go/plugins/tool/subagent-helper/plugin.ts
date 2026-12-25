@@ -186,7 +186,7 @@ export function apply(ctx: Ctx, config?: Config): void {
         },
       },
     },
-    (args: any) => {
+    async (args: any) => {
       const name = String((args && args.agent) || "").trim() || s.defaultAgent
       const prof = s.agents[name]
       if (!prof) return fail("未知子代理档案: " + name)
@@ -198,7 +198,7 @@ export function apply(ctx: Ctx, config?: Config): void {
 
       let res: SubagentResult
       try {
-        res = runSubagent({
+        res = await runSubagent({
           agent: name,
           description: String((args && args.description) || ""),
           prompt: fullPrompt,

@@ -7,6 +7,11 @@
 
 ## 未发布
 
+### 长命令不再被 CPU 预算误杀（批 O1）
+
+- **等待型宿主方法改异步**：`ada:shell.run/exec`、`ada:jobs.wait`、`ada:ask.ask`、`ada:llm.complete`、`ada:subagent.run`、`ada:tools.invoke` 改走 dispatchAsync 返回 Promise。此前同步 dispatch 按住事件循环，CPU 预算探针跑不到，等子进程被误计忙碌，超过 30 秒的命令（go test 全量等）必死且运行时作废。仓内消费者（shell/background/git/command/ask/subagent/tool-helper、compaction、retrospect）与 SDK 类型同步改 async/await。`ada:host.invoke` 多为快速 CRUD，本批未改。
+- 顺带修 plan 插件一处字面 `\n` 语法错误（批 M 遗留，plan 工具此前编译失败）。
+
 ### 完成判定补洞、监听提速与监听面板（批 N+B）
 
 - **批 N 完成判定补洞**：工具调用 ≥8 次零写入零 plan 不再按纯问答豁免，打回先建 plan/落盘/明示阻塞；最终消息无正文（只有 reasoning/流截断）打回重试一次，仍空明示「中断」而非「已完成」；界面过程行对跑了工具却无正文的回合明示「本轮无产出」。

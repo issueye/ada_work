@@ -291,14 +291,14 @@ export function apply(ctx: Ctx, config?: Config): void {
         },
       },
     },
-    (args: any) => {
+    async (args: any) => {
       const id = String((args && args.id) || "").trim()
       if (id === "") return fail("id 不能为空")
       let waitSeconds = WAIT_LIMIT_SECONDS
       if (Number(args && args.timeoutSeconds) > 0) waitSeconds = Math.floor(Number(args.timeoutSeconds))
       let job: Job
       try {
-        job = wait(id, waitSeconds * 1000) as Job
+        job = await wait(id, waitSeconds * 1000) as Job
       } catch (err) {
         return fail("等待被取消: " + errText(err))
       }

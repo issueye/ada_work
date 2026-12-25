@@ -86,9 +86,9 @@ const EMPTY_REPO = /does not have any commits yet|unknown revision or path not i
 //
 // 这里只拦这两类;其它错误(权限、参数错、非法选项)照旧抛出,
 // 免得把真故障伪装成正常结果。
-function gitRun(args: string[], dir: string): any {
+async function gitRun(args: string[], dir: string): Promise<any> {
   try {
-    return run("git", args, dir)
+    return await run("git", args, dir)
   } catch (err: any) {
     const text = String((err && (err.message || err.stderr)) || err || "")
     if (EMPTY_REPO.test(text)) {

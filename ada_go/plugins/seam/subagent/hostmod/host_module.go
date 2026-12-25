@@ -31,7 +31,7 @@ func init() { hostmod.MustRegister(HostModule()) }
 // 模块不进模块表(静态 import 失败),与迁移前一致。
 func HostModule() pluginhost.HostModule {
 	return hostmod.Stateless("subagent", `const host = globalThis.__adaHost;
-export function run(spec) { return JSON.parse(host.dispatch("subagent", "run", JSON.stringify(spec === undefined ? {} : spec))); }
+export function run(spec) { return host.dispatchAsync("subagent", "run", JSON.stringify(spec === undefined ? {} : spec)).then(function (raw) { return JSON.parse(raw); }); }
 `, call,
 		hostmod.RequireService[*subagent.Registry](subagent.ServiceName))
 }

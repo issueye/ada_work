@@ -118,13 +118,13 @@ export function apply(ctx: Ctx): void {
         timeoutSeconds: { type: "integer", minimum: 1, maximum: 900 },
       },
     },
-  }, (args: any) => {
+  }, async (args: any) => {
     try {
       const items: Item[] = Array.isArray(args && args.questions) && args.questions.length > 0
         ? args.questions
         : [{ question: (args && args.question) || "", options: (args && args.options) || [], allowFreeText: args && args.allowFreeText, multiple: args && args.multiple }]
       const questions = buildQuestions(items)
-      const answers = ask({ questions, timeoutMs: timeoutOf(args && args.timeoutSeconds) }) as Answer[]
+      const answers = await ask({ questions, timeoutMs: timeoutOf(args && args.timeoutSeconds) }) as Answer[]
       return ok(answersText(questions, answers))
     } catch (e) { return mapErr(e) }
   })
@@ -140,12 +140,12 @@ export function apply(ctx: Ctx): void {
         timeoutSeconds: { type: "integer", minimum: 1, maximum: 900 },
       },
     },
-  }, (args: any) => {
+  }, async (args: any) => {
     try {
       const question = String((args && args.question) || "").trim()
       if (question === "") return fail("question 不能为空")
       const questions = [{ id: "q1", question, options: [{ id: "yes", label: "是" }, { id: "no", label: "否" }], allowFreeText: false }]
-      const answers = ask({ questions, timeoutMs: timeoutOf(args && args.timeoutSeconds) }) as Answer[]
+      const answers = await ask({ questions, timeoutMs: timeoutOf(args && args.timeoutSeconds) }) as Answer[]
       const pick = (answers[0] && answers[0].optionId) || ""
       return ok("用户选择: " + (pick === "yes" ? "是" : "否"))
     } catch (e) { return mapErr(e) }

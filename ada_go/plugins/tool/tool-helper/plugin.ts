@@ -295,7 +295,7 @@ export function apply(ctx: Ctx, config?: any): void {
         },
       },
     },
-    (args: any) => {
+    async (args: any) => {
       const name = String((args && args.name) || "").trim()
       if (name === "") return fail("tool_exec 需要非空的 name")
       if (deny.has(name)) return fail("工具 " + name + " 不允许被 tool_exec 调用")
@@ -305,7 +305,7 @@ export function apply(ctx: Ctx, config?: any): void {
         : 0
       let res: any
       try {
-        res = invoke(name, inner, { timeoutMs })
+        res = await invoke(name, inner, { timeoutMs })
       } catch (err) {
         return fail("调用工具 " + name + " 失败: " + errText(err))
       }

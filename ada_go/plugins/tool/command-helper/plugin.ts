@@ -68,13 +68,13 @@ export function apply(ctx: Ctx, cfg: Config): void {
         },
       },
     },
-    (raw: RunArgs) => {
+    async (raw: RunArgs) => {
       const program = typeof raw?.program === "string" ? raw.program.trim() : ""
       if (program === "") throw new Error("program 不能为空")
       if (!allow.has(program)) throw new Error("程序不在白名单: " + program)
       const argv = checkArgs(raw?.args)
       const dir = checkDir(raw?.dir)
-      const output = run(program, argv, dir)
+      const output = await run(program, argv, dir)
       return output === "" ? "(无输出)" : output
     },
   )
