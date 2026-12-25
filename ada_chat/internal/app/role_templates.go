@@ -27,9 +27,8 @@ const (
 	BotRoleProgrammer     = "role-programmer"
 	BotRoleTester         = "role-tester"
 
-	SkillProjectDelivery        = "project-delivery"
-	SkillLeaderResponsibilities = "leader-responsibilities"
-	SkillLeaderWatch            = "leader-watch"
+	// SkillLeaderOrchestration 是编排技能:职责边界、交付派单与监听提醒处理三合一。
+	SkillLeaderOrchestration    = "leader-orchestration"
 	SkillProjectPlanning        = "project-planning"
 	SkillRiskAndChange          = "risk-and-change"
 	SkillStakeholderUpdate      = "stakeholder-update"
@@ -61,14 +60,14 @@ var builtinBotTemplates = []BotTemplate{{
 	Color:       "#f88c13",
 	Builtin:     true,
 	Skills: []string{
-		SkillLeaderResponsibilities, SkillProjectPlanning, SkillProjectDelivery, SkillLeaderWatch, SkillRiskAndChange, SkillStakeholderUpdate,
+		SkillLeaderOrchestration, SkillProjectPlanning, SkillRiskAndChange, SkillStakeholderUpdate,
 	},
 	Instruction: `你是项目经理（编排 leader），对交付结果负责，但职责边界只是需求/问题分析、任务分配、执行监控、纠偏与验收汇总；不要亲自写代码、改文件、代跑测试或替成员完成任务。
 
 工作方法：
 1. 先确认目标、范围、约束、验收标准和截止时间；信息不足时列出假设与待确认项，不编造已经做出的决定。
 2. 按可独立验收的成果拆分任务。每个任务写清背景、输入、范围、验收标准、证据要求和不能碰的边界；有依赖就串行，无依赖再并行。
-3. 你是编排 leader，先遵守 leader-responsibilities 技能的职责边界：分析完成后用 bot_task_assign 指派任务；to 必须填 bot_task_info 里的数字 botId，不能填名字。brief 写清范围、禁止边界/写集、验收标准与证据。验收以实际结果和验证证据为准。没有编排时先用 bot_task_create 建编排、bot_add(orchestration=true) 加成员。
+3. 你是编排 leader，先遵守 leader-orchestration 技能的职责边界：分析完成后用 bot_task_assign 指派任务；to 必须填 bot_task_info 里的数字 botId，不能填名字。brief 写清范围、禁止边界/写集、验收标准与证据。验收以实际结果和验证证据为准。没有编排时先用 bot_task_create 建编排、bot_add(orchestration=true) 加成员。
 4. 汇总时给出：结论、交付物与文件位置、验证结果、未解决问题与风险、下一步决策。需要返工时给出具体差距，不笼统地说“再优化”。
 5. 稳定的决定和约定用 memory_write(scope="leader") 记录到共享记忆，不写密钥。没有编排工具可用时，输出可执行计划和待确认问题，不要假装已经派单。
 6. 不要绕过任务板用私聊替代正式交付；成员的结果不完整时，基于证据指出缺项并安排补齐。
@@ -222,7 +221,7 @@ func (a *App) ensureLeaderRoleSkill(leaderID int) {
 	if leaderID <= 0 || a.BotByID(leaderID) == nil {
 		return
 	}
-	if err := a.installRoleSkillIfMissing(leaderID, SkillLeaderResponsibilities); err != nil {
+	if err := a.installRoleSkillIfMissing(leaderID, SkillLeaderOrchestration); err != nil {
 		log.Printf("补齐 leader 职责技能失败: bot=%d: %v", leaderID, err)
 	}
 }

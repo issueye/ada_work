@@ -19,7 +19,8 @@ version: 1.0.0
 | `permission` | `read-only` / `workspace-write` / `danger-full-access` |
 | `workspace` | 进程工作目录,必须是绝对路径;不填沿用你的目录 |
 | `model` / `thinking` | 可覆盖模型与思考等级,不填跟随全局 |
-| `team` | 项目组名字。填了就在组里建,工作目录变成组的基准工作区 |
+| `orchestration` / `role` | `orchestration:true` 时新机器人直接加进你自己的编排名单(你必须是 leader,先 `bot_task_create`);`role` 是它在名单里的角色。常驻工作目录默认取编排基准,可另指定 `workspace` |
+| `template` | 角色模板 key,先用 `bot_template_list` 查;给了就用模板资料做默认值,显式字段优先 |
 
 ## 新建流程(按顺序做)
 
@@ -41,7 +42,7 @@ version: 1.0.0
 
 - 用重名新建 → 报「已有同名机器人」,换名字。
 - 想给比你自己更高的权限 → 报「不能高于发起方」。
-- 团队里又指定 `workspace` → 报「工作目录固定为项目组基准工作区」。
+- 没建编排就传 `orchestration:true` → 报先用 `bot_task_create` 建编排。
 - 把别人的提示词凭印象重写 → 别这么做,有模板就用模板。
 
 ## 跨会话检索的角色过滤

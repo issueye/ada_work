@@ -126,7 +126,7 @@ go run ../ada_t/cmd/adat plugin verify <dir>/ui      # 只校验产物摘要
 | `${GLOBAL_PATH}` | `<配置目录>/.ada/skills` |
 | `${WORKSPACE_PATH}` | `<工作区>/.ada/skills` |
 | `${BOT_PATH}` | `<家目录>/bots/<机器人 id>/skills` |
-| `${TEAM_PATH}` | `<家目录>/teams/<项目组 id>/skills` |
+| `${LEADER_PATH}` | `<家目录>/bots/<leader id>/orchestration/skills` |
 
 - 裸相对路径会被拒绝:它容易让人以为是相对工作区,实际却相对插件目录;
 - 拼错的占位符(`${WORKSPACE_PATHS}`)会报「未知占位符」,不会被当成相对路径糊过去;

@@ -63,12 +63,12 @@
 | 会话回顾 retrospect | ada_go | 部分 | `ada_go/plugins/core/retrospect/` | 回合后写记忆；退出丢在途回顾 |
 | 桌面会话管理 | ada_chat | 可用 | `ada_chat/internal/ui/sidebar.go`、`internal/app/state.go` | 搜索/归档/分支/删除撤销/重启恢复 |
 | 机器人管理与权限档位 | ada_chat | 部分 | `ada_chat/internal/ui/bots.go` | 三档权限隔离；沙箱 policy-only |
-| 角色模板 | ada_chat | 可用 | `ada_chat/internal/app/role_templates.go` | 五角色卡（建组模板已删） |
+| 角色模板 | ada_chat | 可用 | `ada_chat/internal/app/role_templates.go`、`docs/role-templates.md` | 五角色卡各 4 技能共 20 份；编排职责/交付/监听合并为 `leader-orchestration`；建组模板已删 |
 | 机器人导入导出 | ada_chat | 部分 | `ada_chat/internal/app/bot_bundle.go` | MCP（含 token）不进包；项目组包 .adateam 已删 |
 | 机器人互发/自建/唤醒 | ada_chat | 可用 | `ada_chat/internal/app/bot_ops.go`、`wake.go` | 权限不越级，等待上限 30 分钟 |
 | 桌面定时任务 | ada_chat | 部分 | `ada_chat/internal/app/schedules.go` | cron 补跑一次；关窗后不执行 |
-| 机器人编排与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/orchestration.go`、`bot_task*.go`、`internal/ui/orch.go` | 编排落 leader、成员可多 leader 引用、copy/shared 隔离；侧栏平铺机器人，协作页（名单/任务板/watch 开关）替代项目组表面层；登记簿已删 |
-| leader 监听纠偏 | ada_chat | 可用 | `ada_chat/internal/app/bot_task_watch.go` | 停滞提醒与 steer 注入；开关在协作页名单页，无设置页/浮窗 |
+| 机器人编排与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/orchestration.go`、`bot_task*.go`、`internal/ui/orch.go`、`ada_chat/docs/orchestration.md` | 编排落 leader、成员可多 leader 引用、copy/shared 隔离；侧栏平铺机器人，协作页（名单/任务板/watch 开关）；登记簿已删；现行口径一篇 orchestration.md |
+| leader 监听纠偏 | ada_chat | 可用 | `ada_chat/internal/app/bot_task_watch.go`、`ada_chat/docs/orchestration.md` §7 | 停滞提醒与 steer 注入；开关在协作页名单页，无设置页/浮窗；提醒处理并入 `leader-orchestration` 技能 |
 | worktree/写租约/任务接管 | ada_chat | 未完成 | `ada_chat/internal/app/orchestration.go` | 只有常量，相关入口被拒绝（旧设计稿已删） |
 | 消息总线 | ada_chat | 可用 | `ada_chat/internal/bus/broker.go` | 发布订阅三模式、ACL、面板；任务事件 `sys/bot/<leaderId>/task` 限名单，无组聊天主题 |
 | 总线 ack/请求-响应 | ada_chat | 未完成 | `ada_chat/docs/message-bus.md` | replyTo 仅透传，自动 ack 未开始 |
@@ -144,7 +144,7 @@
 | 桌面整包 -IncludeChat | ada_go | 部分 | `ada_go/scripts/package.ps1` | 含 ada_chat/ada_pty/computer_use |
 | 移动 Android 打包 | ada_mobile | 部分 | `ada_mobile/build.bat` | APK/AAB 调试签名 |
 | 机器人保活 | ada_chat | 部分 | `ada_chat/internal/bot/keeper.go` | 崩溃重启 P0；挂死探活未做 |
-| 单一服务单进程 | ada_chat | 未完成 | `ada_chat/docs/single-service.md` | 统一记忆已落地，单进程仍是设计稿 |
+| 单一服务单进程 | ada_chat | 未完成 | `ada_chat/docs/single-service.md` | 统一记忆已落地（leader 作用域共享），单进程仍是设计、待 spike 判据 |
 
 ## 8. 已放弃（明确不做/已移除）
 

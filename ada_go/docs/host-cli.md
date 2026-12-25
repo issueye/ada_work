@@ -90,13 +90,18 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
    空值跟随 preset;未知档位报错,「只读档缺沙箱插件」也报错,不静默降级。
    档位语义与边界见 [seam-sandbox.md](seam-sandbox.md) §4。
 
-10. **`ada rpc` 认桌面项目组注入的四个变量**（详见 [tool-bot-task-helper.md](tool-bot-task-helper.md)）：
+10. **`ada rpc` 认桌面宿主注入的变量**（编排口径见 `ada_chat/docs/orchestration.md`）：
     - `ADA_RPC_PLUGIN_DIRS`：额外的插件目录（路径分隔符分隔，最多 32 个）；同 id 的第一份清单优先，
       工作区里的同名插件不会悄悄替换发布 preset；桌面宿主指向工作区的 `.ada/plugins`
       （项目自带的 TS/Go 插件放这里，不进仓库根目录）；单个目录清单非法只跳过并打日志，不拖垮整个进程；
     - `ADA_RPC_DISABLE_PLUGINS`：逗号分隔的插件 id，在 Plan 前标记 disabled；引用未知 id 直接报错；
-    - `ADA_RPC_MCP_FILE`：覆盖 `mcp-client.file`，copy 任务指向副本里的 `.ada/mcp.json`。
-    这四个变量只由宿主写入，机器人自己的 Env 不能覆盖（`reservedBotEnv`）。
+    - `ADA_RPC_MCP_FILE`：覆盖 `mcp-client.file`，指向实际生效的 MCP 配置
+      （任务/leader 用编排 `orchestration/mcp.json`，其余用自己家目录那份）；
+    - `ADA_RPC_SCHEDULES_FILE`：覆盖 `schedule-helper.file`，指向机器人家目录
+      `data/schedules.json`；
+    - `ADA_SKILL_GLOBAL` / `ADA_SKILL_BOT` / `ADA_SKILL_LEADER`：技能作用域目录
+      （见 [tool-skill-helper.md](tool-skill-helper.md)）。
+    这些变量只由宿主写入，机器人自己的 Env 不能覆盖（`reservedBotEnv`）。
 
 11. **`ada rpc` 只跑自研 RPC**（ADR 0026）：命令名 `rpc` 是历史命名，协议没有第二份可选——
     帧是 `{"v":1,"id","m","p"}` / `{"v":1,"id","r"|"e"}` / `{"v":1,"ev","p"}`，

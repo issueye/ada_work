@@ -41,7 +41,7 @@
 3. 为每个机器人各启动一条 **stdio** `ada rpc` agent：用同一 `Prefs.RuntimePath` /
    `ADA_BOT_RUNTIME` 可执行文件与 `rpcArgs()`（没有 `-listen` / `-relay` 参数），以
    `EffectiveWorkspace(bot)` 为工作目录、`baseEnv(bot)` 为环境（模型供应商/密钥、权限、
-   插件停用列表、MCP/定时任务文件、团队插件与技能路径等）；逐机器人 hello 成功后才对外
+   插件停用列表、MCP/定时任务文件、编排插件与技能路径等）；逐机器人 hello 成功后才对外
    开启服务。子进程不占任何端口；
 4. 全部就绪后只绑定**一个** `net.Listen("tcp", cfg.Listen)`，或调用 `hostrelay.RunAgent`
    注册**一个** `cfg.Room`。当前手机连接断开后出口继续等待重连；全部 HTTP/中继服务与

@@ -46,7 +46,8 @@
 ## 2.1 新建机器人（`bot_add`）
 
 输入只包含资料：`name`（必填）、`workspace`、`permission`、`model`、`thinking`、`instruction`、
-`description`、`team`（项目组名字，可选）。id 由宿主分配，**环境变量不能经工具写入**（里面可能是
+`description`、`template`（角色模板 key，可选，先用 `bot_template_list` 查）、
+`orchestration` / `role`（可选，见下表）。id 由宿主分配，**环境变量不能经工具写入**（里面可能是
 API key，只由用户在界面里填）。宿主按下面的规则收口：
 
 | 规则 | 原因 |
@@ -56,7 +57,7 @@ API key，只由用户在界面里填）。宿主按下面的规则收口：
 | 名字不能与已有机器人重名（忽略大小写） | `bot_send`/`bot_read` 用名字寻址，重名会让目标不唯一 |
 | 机器人总数上限 20（只约束 agent 新建） | 防止一个循环里的 agent 无限拉起子进程 |
 | 工作目录必须是已存在的绝对路径，否则拒绝 | 相对路径会按宿主自己的 cwd 解析，与机器人工作目录无关 |
-| `team` 给了就在该项目组里建：工作目录固定为组的基准工作区，不能再指定 `workspace`；**只有该组的 leader 能这样建** | 成员名单归 leader 管，普通成员和组外机器人不能替它扩编；空组没有 leader，第一名成员由用户在界面里创建 |
+| `orchestration: true` 时新机器人直接加进**调用方自己的编排名单**，`role` 是它在名单里的角色；调用方必须已有编排（先 `bot_task_create`），常驻工作目录默认取编排基准、可另指定 `workspace` | 名单归 leader 管，不能替别的 leader 扩编；编排口径见 `ada_chat/docs/orchestration.md` |
 
 新机器人会立刻启动：与发起方同工作目录且同模型、同思考等级、同权限、同环境时，`InstanceKey` 相同，
 宿主把新机器人加进已有进程实例；否则另起一个 `ada` 进程。权限默认工作区修改；`thinking` 为空时
@@ -152,8 +153,8 @@ bot.send  {to,text,newSession?,await?,note?}   → { "to": {id,name,...}, "sessi
 bot.read  {to,targetSessionId?,limit?}         → { "to": {...}, "sessionId": 9, "messages": [ {role,text,streaming} ] }
 bot.search {query,to?,targetSessionId?,role?,limit?,includeArchived?}
                                                 → { "query": "...", "total": 3, "scanned": 40, "truncated": false,
-                                                    "hits": [ {botId,botName,sessionId,sessionTitle?,messageId,role,at?,snippet,teamId?,taskId?} ] }
-bot.add   {name,workspace?,permission?,model?,instruction?,description?} → { "bot": {id,name,workspace,permission,state} }
+                                                    "hits": [ {botId,botName,sessionId,sessionTitle?,messageId,role,at?,snippet,leaderId?,taskId?} ] }
+bot.add   {name,workspace?,permission?,model?,thinking?,instruction?,description?,orchestration?,role?,template?} → { "bot": {id,name,workspace,permission,state} }
 bot.update {to,name?,description?,instruction?,workspace?,permission?,model?} → { "bot": {id,name,workspace,permission,state} }
 bot.wake  {to,text?,targetSessionId?}          → { "to": {...}, "sessionId": 9, "queued": false }
 ```
@@ -163,7 +164,7 @@ bot.wake  {to,text?,targetSessionId?}          → { "to": {...}, "sessionId": 9
 `StatusError`；它不会被静默忽略，也不会退化成「先建一个再改名」之类的旁路。
 
 `seam/host` 的 `HostInvoker.Invoke` 把 `sessionId` 由适配器填入，调用方不能伪造归属；
-扩展方法名就是普通 RPC 方法（`bot.*` / `team.*`），没有 旧协议时代的命名空间白名单。
+扩展方法名就是普通 RPC 方法（`bot.*` / `bot.task.*`），没有旧协议时代的命名空间白名单。
 标准能力（fs/ask）仍走各自的强类型方法与能力位，不经过这条通道。
 
 ## 5. 启用与验证

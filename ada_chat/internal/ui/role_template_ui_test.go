@@ -52,7 +52,7 @@ func TestBotDialogRoleTemplateQuickCreate(t *testing.T) {
 	if bot.Template != app.BotRoleProjectManager || bot.Name != "项目经理" {
 		t.Fatalf("机器人应记录角色模板: %+v", bot)
 	}
-	if _, err := os.Stat(filepath.Join(a.BotSkillDir(bot.ID), app.SkillProjectDelivery, "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(bot.ID), app.SkillLeaderOrchestration, "SKILL.md")); err != nil {
 		t.Fatalf("创建后应装上角色技能: %v", err)
 	}
 }

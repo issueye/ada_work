@@ -3,7 +3,8 @@
 > 目录：`plugins/tool/memory-helper`（TS 插件）。它**不持有存储**：记忆由桌面宿主
 > `ada_chat` 的统一记忆服务管理（`memory.Store` 接口 + 内置文件实现），插件只做
 > 工具转发、自动召回与请求尾部注入。契约见
-> [seam-host.md](seam-host.md) 与 `ada_chat/docs/single-service.md`。
+> [seam-host.md](seam-host.md) 与 [single-service.md](../../ada_chat/docs/single-service.md)；
+> 编排共享记忆见 [orchestration.md](../../ada_chat/docs/orchestration.md) §8。
 
 ## 1. 为什么会变成这样
 

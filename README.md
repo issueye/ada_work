@@ -26,7 +26,8 @@
 完成度与已知边界以 [docs/feature-inventory.md](docs/feature-inventory.md) 为单一出处，
 变更以 [CHANGELOG.md](CHANGELOG.md) 为准；本文不复述状态。
 
-文档入口见 [docs/README.md](docs/README.md)（文档地图）；
+文档入口见 [docs/README.md](docs/README.md)（文档地图），机器人编排见
+[ada_chat/docs/orchestration.md](ada_chat/docs/orchestration.md)；
 功能全貌见 [docs/feature-inventory.md](docs/feature-inventory.md)（功能清单）。
 
 ## 验证

@@ -22,6 +22,14 @@
 - **技能/preset**：技能作用域表面统一为 leader（`ADA_SKILL_LEADER` / `${LEADER_PATH}`）；preset/catalog 与打包脚本去掉不存在的旧 helper 引用，统一 `bot-task-helper`。
 - **移动端**：连接归类标签「项目组」改名「分组」（与桌面编排无关的本地归类）。
 - **文档**：删除 5 份旧项目组设计稿，README/message-bus/status-panels/功能清单同步新表面。
+
+### 文档：编排口径合并为一篇，leader 技能三合一（批3文档层）
+
+- **编排文档**：新增 `ada_chat/docs/orchestration.md`（约 280 行）为现行口径——模型/协作页/三层分工/10 个工具/派单生命周期/copy 与 shared 隔离（含副本排除分层）/watch 纠偏/共享记忆·技能·MCP·插件/总线事件/名单变更/不兼容升级/配置速查与验收清单；`ada_chat/docs/team*.md` 批2 已删净，本批无残留。
+- **历史横幅删除**：`bot-home.md`、`single-service.md` 不再是历史设计记录——正文改写为现行版（家目录布局与注入、统一记忆已落地+单进程未做与 spike 判据），横幅随历史正文一并去掉；`role-templates.md` 删除建组模板半篇，只留五角色模板。历史靠 git。
+- **旧口径清理**：`seam-host`（删 `team.item.*`/`team.progress` 行，改 `bot.task.*`）、`tool-bot-helper` 与 bot-guide 技能（`team` 参数改 `orchestration`/`role`/`template`）、`tool-skill-helper` 与 plugin-authoring manifest（`team` 作用域/`${TEAM_PATH}`/`ADA_SKILL_TEAM`/`scaffoldTeam` 改 leader 口径）、`tool-memory-helper`、`host-cli`、`rpc-control-layers`、capabilities/message-bus/rpc-link/skill-self-check 与 ada_chat README 的团队/项目组措辞同步现行。ADR、CHANGELOG 历史条目与 ui-onevra 外观基线保留原文。
+- **技能三合一**：`leader-responsibilities` + `project-delivery` + `leader-watch` 合并为 `leader-orchestration`（职责边界/拆解派单/监控纠偏/监听提醒处理/验收汇总，顺带删掉已不存在的登记簿 `itemId` 引用）；项目经理模板技能 6→4、角色技能总数 22→20，`ensureLeaderRoleSkill`/编排前置说明/角色提示词与测试引用同步。已有机器人家目录里的旧三份技能不自动删除，新技能补装、旧的留给用户清理。
+- **索引同步**：文档地图、根 README、ada_chat README（结构树去已删 `watch_status.go`）、功能清单编排/角色/监听/单服务行同步；全仓相对链接检查通过。
 ### 改进：移动端消息按钮精简为图标，默认读报告全文（0.5.4）
 
 - 复制与朗读改为 44 圆形纯图标钮（复制成功切对勾，动态 Label 仅供读屏与测试），不再渲染按钮文字；点击朗读后原位只显示停止图标钮，移除暂停/继续、读全文/读摘要切换与语速档等其它朗读控件。
@@ -1177,7 +1185,7 @@
   继续/纠偏/取消，避免因一条 idle 提醒误取消；升级后 `ensureTemplateSkills` 会为
   已有内置角色机器人补装。
 - 设计（含为何不做独立进程、替代方案与边界）见
-  [team-leader-watch.md](ada_chat/docs/team-leader-watch.md)。
+  `ada_chat/docs/team-leader-watch.md`（已删除，历史靠 git；现行口径见 `ada_chat/docs/orchestration.md`）。
 - 验证：`go test ./...`（ada_chat 全量）与 `app.TestTeamWatch*` 六个用例。
 
 ### 改造：tool/mcp-client 改为 TS 实现（补齐交互式 shell 会话、ada:env 与配置读取）

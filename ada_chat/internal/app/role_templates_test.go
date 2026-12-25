@@ -69,8 +69,8 @@ func TestBuiltinRoleTemplates(t *testing.T) {
 			all[id] = true
 		}
 	}
-	if len(all) != 22 {
-		t.Fatalf("应有 22 个互不重复的角色技能,实际 %d", len(all))
+	if len(all) != 20 {
+		t.Fatalf("应有 20 个互不重复的角色技能,实际 %d", len(all))
 	}
 	for _, tpl := range list {
 		if a := (&App{}).BotTemplateByKey(tpl.Key); a == nil {
@@ -79,9 +79,9 @@ func TestBuiltinRoleTemplates(t *testing.T) {
 	}
 }
 
-// TestLeaderResponsibilitiesSkillForAnyLeader 守住职责技能不绑定项目经理模板：
+// TestLeaderOrchestrationSkillForAnyLeader 守住编排技能不绑定项目经理模板：
 // 任意机器人成为 leader 都要装上它，换 leader 后新 leader 也要有；已有用户修改不覆盖。
-func TestLeaderResponsibilitiesSkillForAnyLeader(t *testing.T) {
+func TestLeaderOrchestrationSkillForAnyLeader(t *testing.T) {
 	a := roleTemplateTestApp(t)
 	a.Bots = []*Bot{
 		{ID: 1, Name: "甲", Workspace: t.TempDir()},
@@ -93,20 +93,20 @@ func TestLeaderResponsibilitiesSkillForAnyLeader(t *testing.T) {
 	}
 	check := func(botID int) {
 		t.Helper()
-		path := filepath.Join(a.BotSkillDir(botID), SkillLeaderResponsibilities, "SKILL.md")
+		path := filepath.Join(a.BotSkillDir(botID), SkillLeaderOrchestration, "SKILL.md")
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("leader %d 未装上职责技能: %v", botID, err)
 		}
 		text := string(raw)
-		for _, want := range []string{"Leader 职责与边界", "绝不能做", "bot_task_assign", "botId"} {
+		for _, want := range []string{"编排 Leader", "绝不能做", "bot_task_assign", "botId", "后台监听提醒处理"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("职责技能缺少边界 %q:\n%s", want, text)
 			}
 		}
 	}
 	check(1)
-	if _, err := os.Stat(filepath.Join(a.BotSkillDir(2), SkillLeaderResponsibilities)); err == nil {
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(2), SkillLeaderOrchestration)); err == nil {
 		t.Fatal("普通成员不应得到 leader 职责技能")
 	}
 	if _, err := a.SetOrchestration(2, OrchInput{Workspace: t.TempDir(), Members: []int{1}}); err != nil {
@@ -114,7 +114,7 @@ func TestLeaderResponsibilitiesSkillForAnyLeader(t *testing.T) {
 	}
 	check(2)
 	// 用户改过的同名技能不能被强制安装覆盖。
-	custom := filepath.Join(a.BotSkillDir(2), SkillLeaderResponsibilities, "SKILL.md")
+	custom := filepath.Join(a.BotSkillDir(2), SkillLeaderOrchestration, "SKILL.md")
 	if err := os.WriteFile(custom, []byte("---\nname: 自定义\ndescription: 用户改过\nversion: 9.9.9\n---\n用户内容\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestCreateOrchMemberFromRoleTemplate(t *testing.T) {
 	if bot.Template != BotRoleProjectManager || !orch.HasMember(bot.ID) {
 		t.Fatalf("新成员应进名单且记住模板: orch=%+v bot=%+v", orch, bot)
 	}
-	if _, err := os.Stat(filepath.Join(a.BotSkillDir(bot.ID), SkillProjectDelivery, "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(a.BotSkillDir(bot.ID), SkillLeaderOrchestration, "SKILL.md")); err != nil {
 		t.Fatalf("新建组员应安装配套技能: %v", err)
 	}
 }

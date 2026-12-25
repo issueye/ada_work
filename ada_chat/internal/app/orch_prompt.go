@@ -79,7 +79,7 @@ func (a *App) leaderPreamble(b *Bot, o *Orchestration) string {
 	fmt.Fprintf(&sb, "【编排】你是 leader,任务基准工作区 %s,隔离模式 %s。\n", o.Workspace, normalizeIsolation(o.Isolation))
 	sb.WriteString("名单：" + a.rosterText(o, b.ID) + "\n")
 	sb.WriteString(threeLayers + "\n")
-	sb.WriteString("你是 leader。先遵守 leader-responsibilities 职责技能：只做需求/问题分析、分配、监控执行、纠偏与验收汇总；不要亲自改代码、改文件、代跑测试或替成员完成任务。\n")
+	sb.WriteString("你是 leader。先遵守 leader-orchestration 编排技能：只做需求/问题分析、分配、监控执行、纠偏与验收汇总；不要亲自改代码、改文件、代跑测试或替成员完成任务。\n")
 	sb.WriteString("- 派单用 bot_task_assign：to 必须填 bot_task_info 里的成员数字 botId（不能填名字），brief 写明目标、范围、禁止边界/写集、验收证据。\n")
 	sb.WriteString("- 持续监控：bot_task_list 看状态/耗时，bot_task_progress(taskId) 看最新正文与最近工具；收到完成通知后用 bot_task_result 对照原验收标准，不能只看“已完成”。\n")
 	sb.WriteString("- 发现任务跑偏（改错范围、脱离验收、缺约束、长期无进展）立即 bot_task_steer(taskId, level=hint 或 warning, message=...)：指出偏离事实、必须恢复的边界与下一步。提醒后仍不改，再次警告或 bot_task_cancel 后重派。\n")

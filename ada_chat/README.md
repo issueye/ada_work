@@ -86,8 +86,8 @@ Esc/点别处/再点托盘图标关闭。Linux 的 AppIndicator 只显示原生�
 (leader + 若干成员,成员可被多个 leader 引用)、共享的基准工作区、技能、MCP 配置、
 插件和共享记忆。用户只和 leader 对话:leader 的职责边界只有需求/问题分析、分配、
 监控执行、纠偏和验收汇总,**不亲自写代码、代跑测试或替成员完成任务**。
-leader 由内置 `leader-responsibilities` 技能明确职责与禁区(任意机器人在成为 leader
-时都会装上这份技能)。leader 用 `bot_task_assign` 把任务派给成员,`to` 填
+leader 由内置 `leader-orchestration` 技能明确职责与禁区(任意机器人在成为 leader
+时都会装上这份技能)。编排现行口径见 [docs/orchestration.md](docs/orchestration.md)。leader 用 `bot_task_assign` 把任务派给成员,`to` 填
 `bot_task_info` 返回的成员**数字 botId**(不能用名字);任务默认在项目副本里执行,
 结束按基线应用,冲突显式保留。
 
@@ -372,7 +372,10 @@ ada_chat/
 ├── docs/capabilities.md        # 能力抽屉与工具/技能/插件明细、hello 明细字段
 ├── docs/message-bus.md         # 消息总线:订阅发布中心(P0/P1/P2 面板、UI 插件订阅、窗口 flush 已实现)
 ├── docs/logs.md                # 运行日志:宿主与机器人 stderr 落盘、面板查看、滚动与清理
-├── docs/single-service.md      # 设计:单一服务与统一记忆(可行性、方案对比、分期与风险)
+├── docs/orchestration.md       # 机器人编排:名单/任务/隔离/watch/共享面(现行口径)
+├── docs/bot-home.md            # 机器人家目录与工作区解绑
+├── docs/role-templates.md      # 内置角色模板与配套技能
+├── docs/single-service.md      # 单一服务与统一记忆(已落地;单进程未做)
 ├── internal/
 │   ├── app/                    # 状态与行为（只依赖标准库）
 │   │   ├── app.go              # 机器人、会话、消息、偏好、事件回写
@@ -400,7 +403,6 @@ ada_chat/
 │   │   ├── builtin.go          # 内置 UI 插件从 ada_go/plugins/<分类>/<id>/ 磁盘装载(清单与组件单一副本)
 │   │   ├── todo.go             # 任务面板插件的数据侧(host.todo.get、todo 事件)
 │   │   ├── review_status.go    # 回顾浮窗数据(host.review.get、review 事件)
-│   │   ├── watch_status.go     # leader 监听浮窗数据(host.watch.get、watch 事件)
 │   │   ├── usage.go            # 用量插件的数据侧(host.usage.get、usage 事件)
 │   │   ├── mcp.go              # MCP 配置读写(家目录 mcp.json)与 host.mcp.get/save/test
 │   │   └── ask.go              # 提问桥:host.ask.* 与 app.Questions 往返
@@ -577,7 +579,7 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
 - **MCP 服务器管理**：侧栏底部「插件」面板里单独一扇「MCP 服务器」门，弹窗本身
   （标题、内容、开合、Esc/遮罩关闭）全部由内置 UI 插件 `chat-mcp` 画在宿主的
   `dialog.layer` 槽位上，不混在常规设置里。弹窗宽高各占窗口 70%，内容超出时内部滚动。
-  它列出当前会话所属机器人的家目录 `mcp.json`（团队成员用组共享那份），支持新增/删除、**启用/停用**、
+  它列出当前会话所属机器人的家目录 `mcp.json`（任务/leader 用编排共享那份），支持新增/删除、**启用/停用**、
   HTTP 请求头编辑（逐行键值，已有 headers 读回，值支持 `${VAR}`）与逐条
   **测试连接**（连接一次 MCP server，统计 `tools/list` 的工具数并显示耗时/错误）；测试只
   读不写，停用状态保存为 `enabled:false`。agent 侧 `provider/mcp-client` 默认读同一个文件，
@@ -593,7 +595,7 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
 - **能力抽屉**：对话标题栏右上角的开关打开右侧覆盖式抽屉，**默认收起**；它不占消息列宽度，
   不挤动输入框，Esc 或标题栏/抽屉里的关闭按钮可关。工具与插件来自 agent 在 `hello` 结果里的
   `caps`（进程一就绪就能显示；非 ada agent 显示「—」而不是假的 0），并带 `toolDetails` /
-  `pluginDetails` 明细。技能由 ada_chat 扫描项目目录 `skills/`、`.ada/skills/`、组与机器人家目录
+  `pluginDetails` 明细。技能由 ada_chat 扫描项目目录 `skills/`、`.ada/skills/`、编排与机器人家目录
   （每个含 `SKILL.md` 的目录算一个，与 ada_go 的 skill-helper 同约定；自定义 `roots` 的 preset 暂不统计）。
   三个类目可以展开/收起；每条右箭头可打开明细：工具含说明、只读/超时/来源、参数与必备项，
   技能含版本、作用域、来源、锁定/使用状态与完整正文，插件含版本、说明、类型、能力、依赖、

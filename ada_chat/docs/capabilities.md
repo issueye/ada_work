@@ -71,7 +71,7 @@
 `bot.appCapabilities`，再写入 `Bot.Caps`（不落盘，进程停止即清空）。
 
 技能明细由 `App.SkillDetail(bot, scope, id)` 按作用域精确定位，去除 frontmatter 后
-最多展示 128 KiB 正文；同名技能在项目/项目组/机器人私有作用域各自独立。
+最多展示 128 KiB 正文；同名技能在项目/编排（leader）/机器人私有作用域各自独立。
 文档查看方式按 `capsDetail` 的稳定 key 记在 `UI.capsDocSource` 中，同一篇的 README.md
 或 SKILL.md 回到列表后再进入会沿用上次选择。
 

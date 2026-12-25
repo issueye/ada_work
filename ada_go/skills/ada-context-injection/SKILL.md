@@ -89,7 +89,7 @@ function report(ctx, req, source, text) {
 
 ## 三、会话注入：这是“事实”，不是“提醒”
 
-用户按“插入”、机器人完成通知、团队任务结果、跨机器人消息走这条：
+用户按“插入”、机器人完成通知、编排任务结果、跨机器人消息走这条：
 
 ```text
 App.InsertContext / host.context.insert

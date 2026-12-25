@@ -18,7 +18,7 @@
   入口：[plugin-kernel-design.md](../ada_go/docs/plugin-kernel-design.md)（设计 rationale）、
   [seam-api.md](../ada_go/docs/seam-api.md)、[kernel-contract.md](../ada_go/docs/kernel-contract.md)（冻结面）。
   状态单一出处：功能状态看 feature-inventory，变更看 CHANGELOG，其余文档不复述状态。
-- `ada_chat/docs/`：桌面宿主功能说明（团队、消息总线、单服务、宠物等）。
+- `ada_chat/docs/`：桌面宿主功能说明（[机器人编排](../ada_chat/docs/orchestration.md)、消息总线、统一记忆、宠物等）。
 - `ada_mobile/`：[README](../ada_mobile/README.md) 为现状与当前边界（含真机待验清单）；
   需求调研与 UI 评审已删除，历史靠 git。
 - `ada_jsrt/docs/`：mmnode 与 Node 运行时设计；`ada_t/docs/`：TSX 与插件。

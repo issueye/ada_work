@@ -188,7 +188,7 @@ type Update struct {
 | `ask.request` | `ask.Request` → `ask.Answer`（`seam/ask` 的通道实现） |
 | `notify` | `ask.Notification`，单向 |
 | `session.permission` | 审批请求/应答（`BindApproval`） |
-| `bot.*` / `team.*` / `bus.*` | 普通扩展方法；`sessionId` 由适配器填入，调用方不能伪造归属（`bus` 见 `ada_chat/docs/message-bus.md`） |
+| `bot.*` / `bot.task.*` / `bus.*` | 普通扩展方法；`sessionId` 由适配器填入，调用方不能伪造归属（`bus` 见 `ada_chat/docs/message-bus.md`，编排见 `ada_chat/docs/orchestration.md`） |
 
 - **能力在 `hello` 里声明**：宿主未声明的文件能力默认 `false`，调用返回
   `EUNIMPLEMENTED`（fail-closed），不静默回退；
@@ -287,7 +287,7 @@ ada rpc --preset examples/rpc/rpc.preset.json
   update/ask 载荷解析），与 agent 端共用 `provider/control-rpc/wire`；
 - `internal/bot/update_map.go` 把 `control.Update` 直接映射成消息/思考/工具/计划/用量/
   上下文注入，不再经过 RPC 词表；
-- 审批载荷用 `control.PermissionDecision`，反向扩展方法直接是 `bot.*` / `team.*` / `bus.*`；
+- 审批载荷用 `control.PermissionDecision`，反向扩展方法直接是 `bot.*` / `bot.task.*` / `bus.*`；
 - 环境变量 `ADA_RPC_*`（插件目录、禁用名单、记忆/MCP 文件等）是历史命名，**不是协议
   开关**；它们只影响装配与路径。
 
