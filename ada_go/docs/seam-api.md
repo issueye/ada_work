@@ -366,7 +366,7 @@ Invoke
   ├─ 1. 可见性：Restrict + 逐轮 Scope 决定「这个工具对该次运行是否可见」    （同步）
   ├─ 2. guard 链：任一 Guard 返回错误 → Status=denied，不进 handler     （同步）
   ├─ 3. tools/pre-execute（Waterfall）：可改写 args、可返回 ask 请求审批 （可异步）
-  ├─ 4. 参数校验：Input schema；失败 → ESCHEMA，返回 error 结果         （同步）
+  ├─ 4. 参数归一+校验：常见别名（old_string→old、content→text 等）按本工具 schema 归一并在结果附提示；Input schema 失败 → ESCHEMA，错误含未知字段/did-you-mean/参数表/示例
   ├─ 5. tools/execute（Waterfall）：包裹实际执行（可重试、可替换）       （可异步）
   │      └─ handler（Go 函数 或 JS 插件方法），受 Timeout/预算约束
   │      └─ tools/progress（Emit）：长任务的执行中观察点，不改变结果       （发出即返回）

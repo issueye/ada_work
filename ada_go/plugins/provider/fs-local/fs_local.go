@@ -689,7 +689,7 @@ func (f *FS) Edit(ctx context.Context, req seamfs.EditRequest) (seamfs.EditResul
 	text := string(content)
 	count := strings.Count(text, req.Old)
 	if count == 0 {
-		return seamfs.EditResult{}, seamfs.Invalid("fs-local: 未命中待替换内容")
+		return seamfs.EditResult{}, seamfs.Invalid(editMissHint(text, req.Old))
 	}
 	if count > 1 && !req.All {
 		return seamfs.EditResult{}, seamfs.Invalid(fmt.Sprintf("命中 %d 处,需要 All=true", count))
@@ -1006,4 +1006,53 @@ func Plugin() contract.Plugin {
 		}
 		return chain.Install(impl)
 	}).WithInject("fs").WithOptional(workspace.ServiceName)
+}
+
+// editMissHint 给未命中一个可操作的原因:换行符不一致、或最相近的一行在哪。
+// 只报「未命中」时模型只能整文件重读或盲试,真实会话里为此多花了多轮 shell 排查。
+func editMissHint(text, old string) string {
+	base := "fs-local: 未命中待替换内容"
+	// 换行归一后能命中:明确指出是 CRLF/LF 差异,并告诉模型按文件实际换行重发。
+	lf := func(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
+	if strings.Contains(lf(text), lf(old)) {
+		if strings.Contains(text, "\r\n") {
+			return base + ":换行归一后可命中,文件是 CRLF 而 old 里是 LF;请把 old/new 的换行改成 \\r\\n 后重发,或先 read_file 核对原文"
+		}
+		return base + ":换行归一后可命中,文件是 LF 而 old 里带 \\r;请去掉 old/new 里的 \\r 后重发"
+	}
+	// 找 old 首个非空行在文件中的相近行(去空白后互为前缀/包含),给行号与原文片段。
+	probe := ""
+	for _, line := range strings.Split(old, "\n") {
+		if t := strings.TrimSpace(line); t != "" {
+			probe = t
+			break
+		}
+	}
+	if probe != "" {
+		lines := strings.Split(text, "\n")
+		for i, line := range lines {
+			t := strings.TrimSpace(line)
+			if t == "" {
+				continue
+			}
+			if strings.Contains(t, probe) || strings.Contains(probe, t) || commonPrefixRunes(t, probe) >= 8 {
+				snip := t
+				if r := []rune(snip); len(r) > 120 {
+					snip = string(r[:120]) + "…"
+				}
+				return fmt.Sprintf("%s:第 %d 行有相近内容 %q;old 必须与文件逐字一致(含缩进与换行),请 read_file 该处后按原文重发", base, i+1, snip)
+			}
+		}
+	}
+	return base + ":old 的首行在文件中也找不到;请先 read_file 核对路径与原文,不要原样重试"
+}
+
+// commonPrefixRunes 数两行共同前缀长度:缩进/空格差异的相近行靠它定位。
+func commonPrefixRunes(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	n := 0
+	for n < len(ra) && n < len(rb) && ra[n] == rb[n] {
+		n++
+	}
+	return n
 }

@@ -208,7 +208,7 @@ export function apply(ctx: Ctx): void {
         required: ["path", "content"],
         properties: {
           path: { type: "string", description: "虚拟路径或宿主绝对路径(工作区外仅完全权限可写)" },
-          content: { type: "string" },
+          content: { type: "string", description: "文件完整新内容" },
         },
       },
     },
@@ -227,15 +227,15 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "edit_file",
-      summary: "精确替换文本(read-before-edit)",
+      summary: "精确替换文本(read-before-edit);参数是 path/old/new(不是 old_string/new_string)",
       timeoutMs: 30000,
       input: {
         type: "object",
         required: ["path", "old", "new"],
         properties: {
           path: { type: "string", description: "虚拟路径或宿主绝对路径(工作区外仅完全权限可编辑)" },
-          old: { type: "string" },
-          new: { type: "string" },
+          old: { type: "string", description: "要被替换的原文片段,必须与文件内容逐字一致(含换行)" },
+          new: { type: "string", description: "替换后的新文本" },
           all: { type: "boolean", description: "是否替换全部" },
         },
       },

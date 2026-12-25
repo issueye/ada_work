@@ -516,3 +516,21 @@ func TestSearchStopsOnCancel(t *testing.T) {
 		t.Fatalf("取消没有打断搜索: 已取消 %s,正常搜索 %s", elapsed, probe)
 	}
 }
+
+// edit 未命中必须给可操作原因:CRLF 差异与相近行位置。
+func TestEditMissHint(t *testing.T) {
+	f, _ := newFS(t)
+	ctx := context.Background()
+	w, err := f.Write(ctx, seamfs.WriteRequest{Path: ws("/c.txt"), Content: []byte("line1\r\nfunc main() {}\r\n"), CreateDirs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.Edit(ctx, seamfs.EditRequest{Path: ws("/c.txt"), IfVersion: w.Version, Old: "line1\nfunc main() {}", New: "x"})
+	if err == nil || !strings.Contains(err.Error(), "CRLF") {
+		t.Fatalf("应指出 CRLF 差异: %v", err)
+	}
+	_, err = f.Edit(ctx, seamfs.EditRequest{Path: ws("/c.txt"), IfVersion: w.Version, Old: "func main() { }", New: "x"})
+	if err == nil || !strings.Contains(err.Error(), "相近内容") {
+		t.Fatalf("应给出相近行: %v", err)
+	}
+}

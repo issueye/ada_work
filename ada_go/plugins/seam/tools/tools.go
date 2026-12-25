@@ -319,25 +319,36 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	if scope, ok := ScopeFrom(ctx); ok && !scope.Allows(call.Name) {
 		return r.finish(ctx, bus, call, denied("工具不在当前运行范围: "+call.Name))
 	}
+	// 参数别名归一在 guard 之前:审批/策略看到的应是工具真正收到的参数。
+	normalized, aliasNotes := normalizeArgs(def.Input, call.Args)
+	call.Args = normalized
+	note := aliasNote(call.Name, aliasNotes)
 	for _, g := range guards {
 		if err := g.fn(ctx, call); err != nil {
-			return r.finish(ctx, bus, call, denied(err.Error()))
+			return r.finishNote(ctx, bus, call, note, denied(err.Error()))
 		}
 	}
 
 	if bus != nil {
 		v, err := bus.Waterfall(ctx, EventPreExecute, &call)
 		if err != nil {
-			return r.finish(ctx, bus, call, failed(StatusDenied, err))
+			return r.finishNote(ctx, bus, call, note, failed(StatusDenied, err))
 		}
 		if c, ok := v.(*CallInfo); ok && c != nil {
 			call = *c
 		}
 	}
 
+	// pre-execute waterfall 可能改写参数,再归一一次(说明合并,不重复附)。
+	if more, notes2 := normalizeArgs(def.Input, call.Args); len(notes2) > 0 {
+		call.Args = more
+		if note == "" {
+			note = aliasNote(call.Name, notes2)
+		}
+	}
 	if def.Input != nil {
-		if err := validateArgs(def.Input, call.Args); err != nil {
-			return r.finish(ctx, bus, call, failed(StatusError, err))
+		if err := validateArgsRich(call.Name, def.Input, call.Args); err != nil {
+			return r.finishNote(ctx, bus, call, note, failed(StatusError, err))
 		}
 	}
 
@@ -345,7 +356,7 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	if bus != nil {
 		v, werr := bus.Waterfall(ctx, EventExecute, &run)
 		if werr != nil {
-			return r.finish(ctx, bus, call, failed(StatusError, werr))
+			return r.finishNote(ctx, bus, call, note, failed(StatusError, werr))
 		}
 		// 采用 waterfall 返回的 Execution(包括只改 Timeout/Call 而未置 Done 的情况):
 		// TS 监听器拿到的是 JSON 副本,无法像 Go 监听器那样原地改写;
@@ -357,7 +368,7 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	if !run.Done {
 		res, err := run.execute(ctx, def)
 		if err != nil {
-			return r.finish(ctx, bus, call, failed(StatusError, err))
+			return r.finishNote(ctx, bus, call, note, failed(StatusError, err))
 		}
 		run.Result = res
 	}
@@ -369,13 +380,13 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	if bus != nil && ctx.Err() == nil {
 		v, err := bus.Waterfall(ctx, EventPostExecute, &res)
 		if err != nil {
-			return r.finish(ctx, bus, call, failed(StatusError, err))
+			return r.finishNote(ctx, bus, call, note, failed(StatusError, err))
 		}
 		if p, ok := v.(*Result); ok && p != nil {
 			res = *p
 		}
 	}
-	return r.finish(ctx, bus, call, res)
+	return r.finishNote(ctx, bus, call, note, res)
 }
 
 // Execution 是 tools/execute waterfall 的输入:监听者可改写 Call/Timeout,
@@ -437,6 +448,14 @@ func (r *Registry) ReportProgress(ctx context.Context, call CallInfo, text strin
 		return
 	}
 	r.bus.EmitContext(ctx, EventProgress, Progress{Call: call, Text: text, Details: details})
+}
+
+// finishNote 在结果末尾附参数归一提示(有归一才附),再走 finish。
+func (r *Registry) finishNote(ctx context.Context, bus contract.Context, call CallInfo, note string, res Result) (Result, error) {
+	if note != "" {
+		res.Content = append(res.Content, llm.Block{Kind: llm.BlockText, Text: note})
+	}
+	return r.finish(ctx, bus, call, res)
 }
 
 // finish 补默认状态并广播结果。
