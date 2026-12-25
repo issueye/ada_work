@@ -344,6 +344,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 - keyring：`ADA_CHAT_PLUGIN_KEYS` 指向 `{ "keyId": {"public": "<base64>"} }`；
   解析失败或为空 → fail-closed（要求签名但没有可用公钥，所有插件被拒）。
 - `ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名要求（仍要求预编译产物）。
+- 新建 UI/全栈插件第一步必须 `plugin_scaffold`（`shape=ui|fullstack`）按等级落点生成、只改生成物，禁止手写目录新建，尤其禁止工作区根 `plugins/<id>/` 非扫描层；口径单源见技能「写一个插件」§四。
 - 扫描时没有 `ui` 段且 `kind != "ui"` 的目录只记一条 info「跳过非 UI 插件」；
   `ada_chat` 不再把 agent 的 `plugins/` 当 UI 插件逐条报 JSON 错。
 

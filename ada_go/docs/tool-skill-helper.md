@@ -70,7 +70,7 @@ version: 1.0.0
 
 `ada_go/skills/` 下的目录会随发布包复制到 `<包>/workspace/.ada/skills`（没有桌面宿主时 CLI 的 workspace 作用域位置）：
 
-- `ada-plugin-authoring`:ada 插件清单/ctx API/接入 preset 的最短路径;
+- `ada-plugin-authoring`:新建插件最短路径(第一步必须 `plugin_scaffold`、禁止手写目录新建;细节单源在 plugin-helper 自带技能「写一个插件」);
 - `ada-context-injection`:给会话补上下文的三条通道与正确用法——派生提醒走 `llm/request`
   (稳定插头部、易变追加末尾,位置决定前缀缓存命中),会话事实走 `session.inject`,
   展示只走 `control/update` 上报;附模板、红线与自检;

@@ -482,8 +482,11 @@ TS 插件的每次调用（`apply`、工具、事件/后台监听、`waterfall`�
 
 ## 5. 接入并生效
 
-1. `plugin_scaffold` 生成骨架（四形态 `shape=tool|fullstack|ui|assets`，
-   缺省 `tool`；或手写清单 + 源码）。落点 `level` 缺省 `private`
+1. 新建插件第一步必须 `plugin_scaffold` 生成骨架（四形态
+   `shape=tool|fullstack|ui|assets`，缺省 `tool`），只改生成物；
+   禁止手写目录/清单新建，尤其禁止工作区根 `plugins/<id>/` 等非扫描层
+   （项目级正确路径 `<工作区>/.ada/plugins/<id>` 也经 `level=workspace`
+   生成）。落点 `level` 缺省 `private`
    （机器人家目录），另有 `global`（所有机器人）/`shared`（编排名单，
    需共享开关开）/`workspace`（跟随仓库，桌面不扫、面板不出现）；
    五级全表与冲突/启停规则见技能 `references/manifest.md` §6 与

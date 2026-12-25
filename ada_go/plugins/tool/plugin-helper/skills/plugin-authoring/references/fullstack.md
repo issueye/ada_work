@@ -4,8 +4,8 @@
 跑面板。两侧**没有直连通道**:工具不能调面板函数,面板也不能调工具。
 现行通道只有一条——**宿主消息总线(bus)**:工具把结果发布到一个主题,
 面板订阅这个主题渲染。仓库里有与脚手架同源的最小示例
-`ada_go/examples/fullstack-check`,新插件优先 `plugin_scaffold shape=fullstack`
-生成后改,不要从零手抄声明。
+`ada_go/examples/fullstack-check`,新插件必须先 `plugin_scaffold shape=fullstack`
+生成后改生成物,不要从零手抄声明、不要手写目录新建。
 
 ## 1. 通道形状(照抄,别自创)
 

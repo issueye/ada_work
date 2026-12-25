@@ -1,7 +1,7 @@
 {
   "id": "plugin-helper",
   "name": "plugin helper (script)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "kind": "ts",
   "activation": "on-demand",
   "entry": "plugin.ts",
@@ -14,7 +14,7 @@
   "skills": [
     {
       "name": "写一个插件",
-      "description": "从零写一个 ada 插件:先定归属再写代码;TS 工具插件、UI 组件插件、全栈插件的清单字段、API 与验证命令。开始写插件前先读这一份。",
+      "description": "创建插件/做个插件/新建插件/加个面板/加个工具/给机器人加功能时必读:第一步必须调 plugin_scaffold 生成骨架(选形态与等级落点),禁止手写目录新建;TS 工具、UI 组件、全栈插件的清单字段、API 与验证命令。",
       "path": "${PLUGIN_PATH}/skills/plugin-authoring/SKILL.md"
     }
   ],

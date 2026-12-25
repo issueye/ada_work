@@ -21,7 +21,7 @@
 ```json
 "skills": [{
   "name": "写一个插件",
-  "description": "从零写一个 ada 插件:先定归属再写代码;…",
+  "description": "创建插件/做个插件/加个面板时必读:第一步必须调 plugin_scaffold,禁止手写目录新建;…",
   "path": "${PLUGIN_PATH}/skills/plugin-authoring/SKILL.md"
 }]
 ```
@@ -50,11 +50,11 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 
 | 工具 | 只读 | 作用 |
 | --- | --- | --- |
-| `plugin_list` | ✅ | 从根目录(缺省 `/workspace/plugins`)往下两层找 `plugin.json`,输出 id/kind/版本/依赖/目录 |
+| `plugin_list` | ✅ | 看已有插件:从根目录(缺省 `/workspace/plugins`,这不是新建落点)往下两层找 `plugin.json`,输出 id/kind/版本/依赖/目录 |
 | `plugin_show` | ✅ | 读一个插件的清单,并做静态体检:目录名与 id 是否一致、入口文件是否存在、依赖是否为空 |
-| `plugin_scaffold` | | 生成可直接装配的插件骨架(tool/fullstack/ui/assets 四形态,等级落点) |
+| `plugin_scaffold` | | 【规范 v2】新建插件第一步必须先调它:生成可直接装配的插件骨架(tool/fullstack/ui/assets 四形态,等级落点),禁止手写目录新建 |
 | `plugin_guide` | ✅ | 插件编写规范速览(清单、目录、ctx API、注入上报、接入与验证);**细节在自带技能里** |
-| `plugin_preset` | | 改 preset:`add`/`remove` 插件目录,`enable`/`disable` 插件 id(白名单 `enable` 与黑名单 `disable` 两种写法都认) |
+| `plugin_preset` | | 改 preset(生成即可装配、不用改 preset;仅把目录写进某份 preset 时用):`add`/`remove` 插件目录,`enable`/`disable` 插件 id(白名单 `enable` 与黑名单 `disable` 两种写法都认) |
 
 
 ### `plugin_scaffold`

@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 插件落点与创作引导（批 F）
+
+- **强制 scaffold（F1+F4）**：真机机器人手写插件建到工作区根 `plugins/<id>` 非扫描层、重启看不到。技能/docs/系统提示删「或手写」退路，新建插件第一步必须 `plugin_scaffold`；随包技能 `ada-plugin-authoring` 旧口径（缺省 `plugins/<id>`）整份重写为薄指针单源到 plugin-helper 技能；工具摘要带「插件创作规范 v2」标识，旧会话技能与工具摘要不一致时以工具为准并建议新开会话。
+- **落点诊断（F2）**：`plugin_list` 与桌面插件列表页有界扫描常见误放处（工作区根 `plugins/`、`.ada` 非标准位置等），发现不在五级扫描层的插件目录时行内明示路径、为何看不到、应移到的具体目标（如 `.ada/plugins/<id>`）、移动后重启生效。
+- **preset/check 校验（F3）**：`plugin_preset` 写入已知误放位置的插件时拒绝并给出确切目标路径（不自动迁移：无 rename/delete 且二进制资产文本读写会损坏）；`ada check` 单目录报告明示落点是否会被发现，校验通过≠能被发现。
+
 ### 插件创作体验（批 E）
 
 - **脚手架（E1+E4）**：`plugin_scaffold` 四形态 tool/fullstack/ui/assets，level 落点 global/shared/workspace/private（默认机器人家目录，宿主注入路径、已存在不覆盖、生成后体检并明示重启与面板位置）；fullstack bus 通道预接（`topic/<id>/result` 发布、面板订阅渲染，host/hostMethods/ui.capabilities 预填）；桌面插件搜索根补等级三层；`examples/fullstack-check` 最小全栈示例与骨架同源、门禁装配冒烟。

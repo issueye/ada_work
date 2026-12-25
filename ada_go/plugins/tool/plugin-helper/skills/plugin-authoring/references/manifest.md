@@ -15,8 +15,11 @@
 
 ## 2. 目录
 
+新建插件的目录只能由 `plugin_scaffold` 按等级落点生成(§6),禁止手写新建,
+尤其禁止工作区根 `plugins/<id>/`(非扫描层,重启也看不到)。生成物形状:
+
 ```
-plugins/<id>/
+<等级落点>/<id>/
   plugin.json   清单(id 与目录同名)
   plugin.ts     后端入口(kind=ts)
   ui/           界面组件(kind=ui 或全栈;ui.dir 缺省 ui)
@@ -121,7 +124,8 @@ scaffold 明示报错并列可选落点);要随仓库分发给项目选 `workspa
 
 落点四层由宿主注入(`ADA_RPC_PLUGIN_DIRS`),生成即可装配、不用改
 preset;某层在本会话不可用时 scaffold 报错列可选落点,不猜路径。
-手写插件也落同一批目录,不要写到没人装配的位置再改 preset 绕。
+新建只能经 `plugin_scaffold` 落到这批目录;禁止手写到没人装配的位置
+(如工作区根 `plugins/<id>/`)再改 preset 绕。
 
 桌面(`ada_chat`)搜索根,按顺序:`ADA_CHAT_PLUGINS`(可多个,按系统分隔符)→
 `ADA_CHAT_INSTALL_ROOT` 或包内 `data/plugins` → `<用户配置目录>/ada_chat/plugins` →

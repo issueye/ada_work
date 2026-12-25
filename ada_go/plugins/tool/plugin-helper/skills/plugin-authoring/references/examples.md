@@ -1,6 +1,6 @@
 # 五个能跑的例子
 
-每个都是**完整文件**,可以照抄再改。都假设插件目录是 `plugins/<id>/`。
+每个都是**完整文件**,是生成物的形状参考:新建先用 `plugin_scaffold` 生成再照着改,不要照抄手写新建、更不要建到工作区根 `plugins/<id>/`(非扫描层)。
 
 ## 1. 工具插件:读 + 写一个 JSON 任务清单
 
@@ -222,7 +222,7 @@ export const template = (
 
 ## 5. 全栈:检查工具 → bus → 右侧面板
 
-不要手抄这一例:用 `plugin_scaffold shape=fullstack` 生成,或照仓库
+不要手抄这一例:必须用 `plugin_scaffold shape=fullstack` 生成;仓库
 `ada_go/examples/fullstack-check`(与脚手架生成物同源,桥接测试逐文件
 比对)。清单形状:
 
