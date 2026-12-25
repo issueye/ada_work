@@ -4,9 +4,9 @@
 
 | kind | 代码在哪 | 谁来装载 | 能否运行期新增 |
 |---|---|---|---|
-| `ts` | `plugin.ts`(ESM 源码) | `ada_go` 装配时用内置 esbuild 现场编译(**不需要 Node**) | **能**:写进工作区目录 + 改 preset + 重启机器人进程 |
+| `ts` | `plugin.ts`(ESM 源码) | `ada_go` 装配时用内置 esbuild 现场编译(**不需要 Node**) | **能**:`plugin_scaffold` 落到等级目录(§6)+ 重启机器人进程,不用改 preset |
 | `go` | 编译进宿主的 Go 实现,注册在 `platform/host/builtins` | `ada_go` | **不能**:改代码 + 注册 builtins + 重新编译 |
-| `ui` | `ui/*.tsx` 组件 | 桌面宿主 `ada_chat` | **能**:装进桌面安装根 + 重启桌面进程 |
+| `ui` | `ui/*.tsx` 组件 | 桌面宿主 `ada_chat` | **能**:落等级目录的桌面扫描三层(§6)或装进安装根 + 重启桌面进程 |
 
 - `kind` 缺省视为**旧清单**(组件与 `plugin.json` 同目录、`entry` 是组件名),
   `plugin.Load` 会把它归一成 `ui` 段;新清单必须写 `kind`。
@@ -35,11 +35,15 @@ plugins/<id>/
 | `inject.required` | 否 | 依赖的服务名。**缺失 → 插件 pending**(不是静默跳过) |
 | `inject.optional` | 否 | 缺了照常装配,插件自己降级 |
 | `provide` | 否 | 对外提供的服务名(Go 由代码声明;TS 用 `ctx.provide`) |
-| `caps` | 否 | 代码需要的调用点能力(`fs.read` / `fs.write` / `exec`…),是**声明**,不是授权 |
-| `trust` | 否 | 由安装来源决定;磁盘上的 TS 插件一律 third-party |
+| `caps` | 否 | 代码需要的调用点能力(`fs.read` / `fs.write` / `exec`…),是**声明**,不是授权;信任不够时装配被拒 |
+| `host` | TS 用 `ada:*` 时必填 | 宿主命名空间白名单(`fs`/`shell`/`secrets`/`plan`/`session`/`llm`/`prompt`/`tools`/`workspace`/`sched`/`subagent`/`jobs`/`host`/`ask`/`net`/`env`)。**未声明 = 零命名空间**(与 `[]` 等价),未授权的 `ada:*` 模块被裁掉、import 失败;`"*"` = 全部。核心机制(`ctx.tool`/`ctx.store`/`ada:store`/`ada:tool`)永远保留。拼错命名空间校验期报错 |
+| `hostMethods` | 用 `ada:host.invoke` 时必填 | 反向方法白名单:精确名(`bus.publish`)或尾部通配(`index.*`),裸 `*` 非法。**未声明 = 零反向方法**,未覆盖的方法运行期 `EDENIED`;声明了却没在 `host` 开 `host`,校验期报错。只声明实际调用的,冗余会被 `ada check` 警告 |
+| `assets` | 否 | 大文件资产声明数组,每项 `{name,url,sha256,size,path}`:本体不进插件包,安装后按声明下载到插件目录内 `path` 并校验。`url` 只许 https,`sha256` 64 位小写 hex,`size` 1..2GiB,`path` 规范相对路径且不与包内文件/保留名重名;声明进组合摘要与安装同意(名称/大小/来源域名逐项展示)。运行时读资产要宿主给的绝对路径,骨架不猜路径 |
+| `description` | 否 | 一句话说明,进插件列表/详情展示 |
+| `trust` | 否 | 由安装来源决定,**不能在清单里自述提升**;磁盘上的 TS 插件一律 third-party |
 | `config` | **不要写** | 参数属于 preset 的 `patch`;清单只陈述 id / 依赖 / 提供 |
 
-清单解析是**严格**的(`DisallowUnknownFields`):拼错字段直接报错,不会忽略。
+清单解析是**严格**的(`DisallowUnknownFields`):拼错字段直接报错,不会忽略;`ada check <目录>` 会把合法字段表一起列出来对着改。
 
 ## 4. ui 段
 
@@ -65,7 +69,10 @@ plugins/<id>/
 | `capabilities` | 否 | 桌面宿主服务白名单 `service.method`,支持 `host.*` 通配;**不进入** `caps` |
 | `digest` | 否 | `ui.manifest.json` 的规范化摘要;发布工具写,存在即校验 |
 
-- 带 `ui` 的插件,`caps` 里必须再写 `"ui"`:安装同意页据此展示「会往界面里放东西」。
+- `caps` 与 `ui` 段**正交**:界面存在性由 `ui` 段本身表达(安装同意页读 `ui` 段),
+  不要求 `caps` 含 `"ui"`。只有纯 `kind:"ui"` 插件写 `caps:["ui"]`;
+  带 `ui` 段的 TS 全栈插件从磁盘装载是 third-party,而 `caps` 里的 `ui`
+  要求 verified 信任——写了整个 agent 装配失败,不要写。
 - `kind:"ui"` 是纯界面插件,不能出现在 agent preset(计划期报 `ui-plugin`)。
 
 ## 5. 生成与一致性
@@ -89,11 +96,37 @@ go run ../ada_t/cmd/adat plugin verify <dir>/ui      # 只校验产物摘要
 
 发布包默认**不带** `.tsx` 源码,只带预编译产物(`ui.manifest.json` + plan/module/style/i18n)。
 
-## 6. 信任与安装位置
+## 6. 五级等级与落点选择
 
-- 桌面(`ada_chat`)的搜索根,按顺序:`ADA_CHAT_PLUGINS`(可多个,按系统分隔符)→
-  `ADA_CHAT_INSTALL_ROOT` 或包内 `data/plugins` → `<用户配置目录>/ada_chat/plugins` →
-  `<当前目录>/plugins` → `<exe 旁>/plugins`。没有 `ui` 段的目录直接跳过。
+插件从哪一层目录来,决定它给谁用、能不能覆盖同 id 的另一份。
+`plugin_scaffold` 的 `level` 就是选落点(缺省 `private`):
+
+| 级 | level | 目录 | 给谁用 | 桌面扫面板 |
+|---|---|---|---|---|
+| 系统内置 | (不能生成) | 随程序发布 / preset 指定 | 所有人 | 内置装载 |
+| 全局 | `global` | `<配置目录>/.ada/plugins` | 所有机器人共享 | ✅ |
+| 编排共享 | `shared` | leader 家目录 `orchestration/plugins` | 编排名单共享(需共享开关开) | ✅ |
+| 项目 | `workspace` | `<工作区>/.ada/plugins`,跟随仓库 | 这个项目 | ❌ 不扫 |
+| 机器人 | `private` | 机器人家目录 `plugins/` | 只给当前机器人 | ✅ |
+
+怎么选:试作/个人用 `private`(默认);确认通用、要所有机器人都有才升
+`global`;团队编排共用选 `shared`(本会话没有编排上下文或共享开关没开时
+scaffold 明示报错并列可选落点);要随仓库分发给项目选 `workspace`——但
+桌面不扫项目层,`ui`/`fullstack` 落这里面板不出现,且项目层信任最低。
+
+冲突规则(显式报告,不静默吞):内置永不被覆盖;低信任不能影子高信任
+(项目层只能新增,不能覆盖全局/编排/机器人/内置的同 id);同信任层内
+机器人 > 编排 > 全局。启停是全局默认 + 每机器人三态覆盖(跟随/仅此开/
+仅此关),重启进程后生效。完整口径见仓库 `ada_chat/docs/plugin-levels.md`。
+
+落点四层由宿主注入(`ADA_RPC_PLUGIN_DIRS`),生成即可装配、不用改
+preset;某层在本会话不可用时 scaffold 报错列可选落点,不猜路径。
+手写插件也落同一批目录,不要写到没人装配的位置再改 preset 绕。
+
+桌面(`ada_chat`)搜索根,按顺序:`ADA_CHAT_PLUGINS`(可多个,按系统分隔符)→
+`ADA_CHAT_INSTALL_ROOT` 或包内 `data/plugins` → `<用户配置目录>/ada_chat/plugins` →
+`<当前目录>/plugins` → `<exe 旁>/plugins` → 等级目录用户自建三层
+(机器人家目录 → 编排共享 → 全局)。没有 `ui` 段的目录直接跳过。
 - 信任来源:`ada install` 写出的安装索引 `index.json`(trust / signed / digest)优先;
   没有索引时按 keyring(`ADA_CHAT_PLUGIN_KEYS`)决定是否要求预编译产物与签名。
 - 生产策略可开 `RequirePrebuilt`(只收 `ui.manifest.json`)与 `RequireSignature`(验 `plugin.sig.json`);

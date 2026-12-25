@@ -43,7 +43,7 @@
 | MCP 客户端 | ada_go | 部分 | `ada_go/plugins/tool/mcp-client/` | stdio+Streamable HTTP；resources/prompts 未做 |
 | 提问/确认/通知工具 | ada_go | 可用 | `ada_go/plugins/tool/ask-helper/` | 多题表单；无通道明确拒绝 |
 | 技能列举/脚手架 | ada_go | 可用 | `ada_go/plugins/tool/skill-helper/` | 只读 SKILL.md，不执行技能脚本 |
-| 模型自助生成 TS 插件 | ada_go | 部分 | `ada_go/plugins/tool/plugin-helper/` | 只生成 TS；Go 插件需重编译 |
+| 模型自助生成 TS 插件 | ada_go | 部分 | `ada_go/plugins/tool/plugin-helper/`、`ada_go/examples/fullstack-check/`、`ada_go/platform/check/` | plugin_scaffold 四形态(tool/fullstack/ui/assets)+等级落点、ada check 单目录最小 preset+冒烟、全栈示例与技能配方；Go 插件需重编译；真实窗口面板/弱模型复测未验 |
 | 定时任务工具 | ada_go | 部分 | `ada_go/plugins/tool/schedule-helper/` | 只维护清单，执行靠桌面宿主轮询 |
 | PTY 多会话终端 | plugins/ada_kako | 可用 | `plugins/ada_kako/engine/terminal.go` | 真实 ConPTY/Unix PTY、回放、独立 ada_pty 进程 |
 | SSH 终端 | plugins/ada_kako | 部分 | `plugins/ada_kako/engine/ssh.go` | 仅密码认证；主机密钥未校验（无 known_hosts） |

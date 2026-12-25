@@ -112,6 +112,8 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
 | `host.mcp.get` / `host.mcp.save` / `host.mcp.test` | MCP 服务器配置与连通性探测 |
 | `host.ask.pending` / `host.ask.answer` / `host.ask.cancel` | 队首提问与作答 |
 | `host.schedule.get` / `.add` / `.delete` / `.toggle` / `.run` | 定时任务 |
+| `host.bus.subscribe` / `host.bus.poll` | 订阅总线主题 / 拉取队列正文(全栈通道,见 `references/fullstack.md`) |
+| `host.bus.publish` / `host.bus.unsubscribe` / `host.bus.list` | 发到 `topic/*` / 取消自己的订阅 / 总线诊断快照 |
 
 宿主服务在 **JS loop 上同步执行**:只做内存级快操作。慢任务在服务内部立即返回,
 再用事件把结果推回插件。
@@ -125,6 +127,11 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
 
 - `ctx.on` **自动**只订阅自己命名空间的事件;插件之间默认不能通信(需要协作由宿主中转);
 - `ctx.emit` 只用于插件内部组件树(父组件),不出插件。
+- **全栈数据通道**:agent 侧工具与面板之间没有直连,走宿主总线——工具
+  `bus.publish` 到 `topic/<id>/result`,面板 `host.bus.subscribe` 订
+  `topic/<id>/#`、收到 `bus.event` 通知后 `host.bus.poll` 拉正文。
+  `pluginId` 固定写插件 id,四处声明缺一不可,完整配方见
+  `references/fullstack.md`,不要另创一套。
 
 ## 5. 主题
 

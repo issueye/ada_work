@@ -34,7 +34,7 @@ S1–S5 已实施；契约本体见 §6–§10，决策见 ADR 0019。
 ### 2.2 非目标
 
 1. 不在 agent 进程渲染 UI（ada_go 不 import ada_t，不引入 mygo/purego/lobe-mygo）。
-2. 不做「UI 直接调用机器人工具」的第一刀（`host.tools.*` 跨进程通路后置，见 §14）。
+2. 不做「UI 直接调用机器人工具」（`host.tools.*` 仍未实现，见 §14-7）；全栈两侧的数据通道走宿主总线（§9.5），不是直连。
 3. 不做第三方自定义 UI 的 iframe/进程隔离（沿用 ADR 0006 的信任矩阵：第三方只声明式或隔离）。
 4. 不做浏览器 SPA；ADR 0005 的 web 路线**延后**，native 桌面优先（见 §14）。
 5. 不做内置插件的 UI 声明（`catalog.BuiltinManifest` 仍只从 `kernel.Plugin` 生成，见 §14-6）。
@@ -93,17 +93,17 @@ S1–S5 已实施；契约本体见 §6–§10，决策见 ADR 0019。
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
-  "inject": { "required": ["tools"], "optional": ["fs"] },
-  "caps": ["ui"],
+  "inject": { "required": ["tools", "host"] },
+  "host": ["host"],
+  "hostMethods": ["bus.publish"],
   "ui": {
     "apiVersion": 1,
     "dir": "ui",
     "entry": "HelloCard",
     "slots": [
-      { "slot": "sidebar.item", "component": "HelloSide", "order": 10 },
-      { "slot": "composer.action", "component": "HelloCard", "order": 10, "width": 240 }
+      { "slot": "panel.right", "component": "HelloCard", "order": 30, "title": "你好面板" }
     ],
-    "capabilities": ["host.bots.list", "host.chat.append"],
+    "capabilities": ["host.bus.subscribe", "host.bus.poll"],
     "digest": "sha256:…"
   }
 }
@@ -152,7 +152,7 @@ S1–S5 已实施；契约本体见 §6–§10，决策见 ADR 0019。
 ### 6.4 校验规则
 
 1. `kind` 只允许 `go`/`ts`/`ui`；`kind:"ui"` 时 `entry`/`artifact` 必须为空、`inject` 必须为空、`ui` 必填。
-2. 带 `ui` 段的插件，`caps` 必须包含 `ui`（安装同意页要展示「有界面」）。
+2. `caps` 与 `ui` 段正交（ADR 0027 §8）：界面存在性由 `ui` 段本身表达，安装同意页读 `ui` 段，不要求 `caps` 含 `ui`。只有纯 `kind:"ui"` 写 `caps:["ui"]`；TS 全栈从磁盘装载是 third-party，写 `caps:["ui"]`（要求 verified）会让 agent 装配失败。
 3. `kind:"go"` + `ui` 只允许内置插件；远程安装拒绝（Go 插件无 Artifact 可签，沿用现有规则）。
 4. id 一律 kebab-case、version 一律 semver（ada_t 侧同步收紧）。
 5. 未知字段仍报错（两边一致）；`ui` 段内部同样严格。
@@ -174,7 +174,7 @@ S1–S5 已实施；契约本体见 §6–§10，决策见 ADR 0019。
 1. 两边仍开 `DisallowUnknownFields`；并集意味着「另一侧才用的字段」不再算未知字段。
 2. **桌面不再要求每份清单都有 `ui` 段**：没有 `ui` 段的清单只是「不是界面插件」，由宿主按
    `UI == nil` 跳过，不再靠解析失败来分类（`ada_chat` 的 `map[string]json.RawMessage` 第三次解析随之删除）。
-3. 带 `ui` 段的插件仍必须在 `caps` 里声明 `ui`（ADR 0019 不变；旧清单豁免）。
+3. `caps` 与 `ui` 段不互相要求（ADR 0027 §8，取代 ADR 0019 的耦合）：纯 `kind:"ui"` 写 `caps:["ui"]`，TS 全栈不写。
 4. 跨模块 golden：`ada_plugin/testdata/manifest/` 的四份 fixture（全栈并集 / 只有后端 / 纯 UI / 旧清单）
    同时被 `ada_plugin`、`ada_go`、`ada_t` 的测试读取——今天之前没有任何测试覆盖这件事。
 
@@ -325,8 +325,10 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 - `assemble.Plan` 遇到 `kind:"ui"` → 计划问题 `ui-plugin`（错误码仍是 `EASSEMBLEPLAN`），
   详情「纯 UI 插件只能装给桌面宿主,不参与 agent 装配」；不是「未知 kind」，也不静默跳过；
 - 全栈插件按后端正常装配，`ui` 段不产生 fiber；`loader.Lookup` 对 `kind:"ui"` 也给出明确错误；
-- `ada verify <dir>` 展示插件 kind/digest 并校验后端与 UI 产物；`ada check` 负责清单/计划/编译，
-  `.tsx` 的诊断仍由 `adat lint` 负责（ada_go 不编译 UI）。
+- `ada verify <dir>` 展示插件 kind/digest 并校验后端与 UI 产物；`ada check <插件目录>`
+  单目录自动拼最小 preset 做清单/声明诊断/编译/计划/能力校验，可 `--smoke <工具>`
+  驱动一次工具调用（纯 UI 只校验清单/ui 段/能力、不能冒烟）；`.tsx` 的语法诊断仍由
+  `adat lint` 负责（ada_go 不编译 UI）。用法见 [plugin-authoring.md](plugin-authoring.md) §5。
 
 ### 9.3 `ada_chat` 发现与信任
 
@@ -337,6 +339,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 | `ADA_CHAT_PLUGINS` | 显式覆盖（多个按系统分隔符） | 与安装根同一套策略；没有 keyring 时不要求签名 |
 | `<installRoot>`（默认 `<pkg>/../data/plugins`，可 `ADA_CHAT_INSTALL_ROOT`） | 生产安装 | 有 keyring 时 `RequirePrebuilt + RequireSignature` |
 | 用户配置目录 / cwd / exe 旁 | 本地开发 | 无 keyring 时允许源码编译；安装根同样按此策略 |
+| 等级目录用户自建三层（机器人家目录 → 编排共享 → 全局） | `plugin_scaffold` 的 `private`/`shared`/`global` 落点 | 与安装根同一套策略；项目层（`workspace`）不扫，仓库代码不自动进桌面 UI |
 
 - keyring：`ADA_CHAT_PLUGIN_KEYS` 指向 `{ "keyId": {"public": "<base64>"} }`；
   解析失败或为空 → fail-closed（要求签名但没有可用公钥，所有插件被拒）。
@@ -362,6 +365,19 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 预期：agent 用 preset 启动后出现 `hello_greet`；桌面启动后侧栏出现卡片；
 篡改任一产物 → 桌面拒绝装载，agent 不受影响。
 
+### 9.5 全栈数据通道（bus）
+
+两侧没有直连：工具经 `ada:host` invoke `bus.publish` 发
+`topic/<插件 id>/result`，面板 `host.bus.subscribe` 订
+`topic/<插件 id>/#`（`pluginId` 固定写插件 id），宿主推 `bus.event`
+通知后 `host.bus.poll` 拉正文渲染。清单四处声明（`inject` 含 `host`、
+`host:["host"]`、`hostMethods:["bus.publish"]`、`ui.capabilities`
+含 `host.bus.subscribe`/`host.bus.poll`）缺一不可。结论与指针见
+[plugin-authoring.md](plugin-authoring.md) §4.2，照做配方单源在
+plugin-helper 技能 `references/fullstack.md`，最小示例
+`examples/fullstack-check`（与 `plugin_scaffold shape=fullstack`
+生成物同源）；总线契约本体见 `ada_chat/docs/message-bus.md`。
+
 ## 10. 打包与自检
 
 [package.ps1](../scripts/package.ps1) 增补：
@@ -370,8 +386,9 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
    `go run ./cmd/adat plugin build <dir> -write`（在 `../ada_t` 下执行），把产物写进 `<dir>/ui/`；
 2. 发布包默认**只带产物**（剥离 `ui/*.tsx` 与 `ui/*.ts` 源码）；开发包用 `-KeepUiSources`；
 3. 自检：`go run ./cmd/adat plugin verify <dir>/ui`、`ada verify <dir>`、全 preset `ada plan`；
-   UI 插件未签名（`ui` 能力要求 `verified`）时，先移出 `plugins/` 再跑 `ada check plugins`，
-   避免「示例打包必失败」与「放宽 caps 信任要求」二选一；
+   带 `ui` 段的插件（ts+ui / kind:"ui" / go+ui）先移出 `plugins/` 再跑
+   `ada check plugins` 集合自检（纯 UI 不进 agent 计划、go+ui 被 install 拒绝），
+   它们单独用 `ada verify`/`adat plugin verify` 校验产物；
 4. 包内布局固定：`bin/`、`plugins/`、`presets/`、`data/plugins/`（安装根，可为空）。
 
 打包脚本必须失败而不是警告：任一 UI 产物验不过、任一 preset 装不起，打包失败。
@@ -401,8 +418,10 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 5. **keyring 分发**：`ADA_CHAT_PLUGIN_KEYS` 是外部文件，包内不放 key；正式 keyring 分发另立 ADR。
 6. **内置插件的 UI**：`catalog.BuiltinManifest` 只从 `kernel.Plugin` 生成，
    无法表达 `ui` 段。内置 UI 仍建议走独立 UI 插件目录，不改 kernel。
-7. **UI→agent 联动**：`host.tools.*` 需要 desktop→supervisor→agent 进程（自研 RPC）的通路、按 bot/session 授权、
-   超时与错误码；单独立项（S6），不在本方案验收。
+7. **UI→agent 联动**：数据通道已由宿主总线落地（§9.5，工具发布、面板订阅）；
+   「面板直接调用工具」的 `host.tools.*` 仍未实现，需要 desktop→supervisor→agent
+   通路与按 bot/session 授权，单独立项（S6），不在本方案验收。不要把面板触发
+   工具设计成默认成立。
 8. **Windows 路径/长路径**：安装根与产物文件名需纳入 `install` 的路径校验。
 
 **已落地事项**：
@@ -440,7 +459,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 3. `ada_chat` 的信任策略是**全局**的：配置 keyring 即要求签名 + 预编译；没有按根单独配置。
 4. 未签名 UI 插件能通过 `ada verify`/`adat verify`，但不足以持有 `caps:["ui"]`（要求 `verified`），
    因此打包自检会先把 UI 插件移出 `plugins/` 再跑 `ada check`。
-5. `host.tools.*` 与 UI→agent 联动未实现（S6，后置）。
+5. `host.tools.*`（面板直接调用工具）未实现（S6，后置）；全栈数据通道后由宿主总线落地（§9.5）。
 
 ## 15. 验收清单
 

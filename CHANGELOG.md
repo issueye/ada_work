@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 插件创作体验（批 E）
+
+- **脚手架（E1+E4）**：`plugin_scaffold` 四形态 tool/fullstack/ui/assets，level 落点 global/shared/workspace/private（默认机器人家目录，宿主注入路径、已存在不覆盖、生成后体检并明示重启与面板位置）；fullstack bus 通道预接（`topic/<id>/result` 发布、面板订阅渲染，host/hostMethods/ui.capabilities 预填）；桌面插件搜索根补等级三层；`examples/fullstack-check` 最小全栈示例与骨架同源、门禁装配冒烟。
+- **技能与文档配方（E2）**：plugin-authoring 技能新增 fullstack 通道配方、五级落点、hostMethods/assets、报错对照，plugin-authoring.md/ui-plugin-integration.md 单源引用防漂移；查文件分工补 search_code。
+- **ada check 单目录（E3）**：`ada check <插件目录>` 自动拼最小 preset 校验，`--smoke <工具> --args '<JSON>'` replay 冒烟；报错可操作（合法字段/缺服务提供者/权限补哪段）。`--preset` 保留校验整份组合。
+- **search_code 可用性（E5）**：真机未用主因是索引只覆盖会话工作区、宿主源码不在范围内且此前未明示；工具摘要/空结果/系统提示明示边界，hello 能力清单现算含懒激活工具，search_files 摘要去竞合。
+
 ### 新增：项目索引面板 index-panel（UI 插件）
 
 - **面板**：新增纯 UI 插件 `index-panel`（`ada_go/plugins/ui/index-panel/`，`page.main` 整页，左侧插件抽屉「运行与诊断」类入口，归全局级、插件列表可见可启停、槽位启停独立）。进程状态（运行/未启动/退避中、PID、协议/sidecar 版本、重启与崩溃计数）、语义模型状态与开关（下载进度/失败重试）、已打开工作区列表（覆盖率、文件/块、generation、待更新、缓存体积、最近更新、构建进度条；空态明示首次 `search_code` 自动打开）、重建索引（清缓存重扫、行内确认）、关闭工作区、打开缓存目录、试搜（hybrid/bm25/vector，结果点击复制绝对路径）。800ms 轮询刷新，弹窗深度 0。

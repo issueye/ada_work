@@ -32,12 +32,13 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 | 文件 | 内容 |
 |---|---|
 | `SKILL.md` | 三问定归属、四类「不是插件」的东西、该读哪一份、最小可跑(TS / UI)、接入五步、硬约束、自检清单 |
-| `references/manifest.md` | 清单字段全表、三种 kind、ui 段、Go 清单的生成与一致性、信任与安装位置 |
+| `references/manifest.md` | 清单字段全表（含 host/hostMethods/assets）、三种 kind、ui 段、Go 清单的生成与一致性、五级等级落点与信任 |
 | `references/ts-api.md` | TS 插件的 ctx 能力、可用模块(`ada:*` / `node:*`)、工具定义、事件、注入与上报 |
-| `references/ui-plugin.md` | UI 插件:槽位表、page/drawer 开合协议、`dialog.layer`、能力白名单与宿主服务表、主题、已知限制 |
+| `references/ui-plugin.md` | UI 插件:槽位表、page/drawer 开合协议、`dialog.layer`、能力白名单与宿主服务表（含 host.bus.*）、主题、已知限制 |
+| `references/fullstack.md` | 全栈数据通道配方:bus 主题命名/订阅限制、四处声明、pluginId 口径、落点排查（单源，docs 只引用） |
 | `references/tsx.md` | `.tsx` 语法:模板指令、表达式、setup 契约、控件、样式、i18n、调试 |
 | `references/examples.md` | 五个完整例子:工具插件、右栏卡片、自绘弹窗、整页插件、全栈插件 |
-| `references/pitfalls.md` | 症状 → 原因 → 修法,以及三个常见误解 |
+| `references/pitfalls.md` | 症状 → 原因 → 修法（计划不可执行/字段非法/EDENIED/缺服务对照）,以及三个常见误解 |
 
 为什么拆:一份 40 KB 的说明书会整份进上下文,而「写个工具插件」只需要其中一节。
 

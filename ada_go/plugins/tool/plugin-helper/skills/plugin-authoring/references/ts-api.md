@@ -78,13 +78,21 @@ ctx.tool(
 | `ada:sched` | `next`(5 段 cron 的下一次触发) |
 | `ada:subagent` | `run`(一次委派,父会话/工具范围/实时进度由宿主补全) |
 | `ada:jobs` | `run` / `get` / `list` / `wait` / `cancel` / `takeCompleted`(后台命令) |
-| `ada:host` | `read` / `write` / `caps` / `invoke`(宿主反向能力与扩展调用;`run` 与 terminal 已按 ADR 0026 删除) |
+| `ada:host` | `read` / `write` / `caps` / `invoke`(宿主反向能力与扩展方法调用;`run` 与 terminal 已按 ADR 0026 删除)。`invoke(method, params)` 的方法必须在清单 `hostMethods` 声明,且 `host` 含 `"host"`、`inject.required` 含 `host`,否则 `EDENIED`/装配失败;全栈 bus 通道见 `references/fullstack.md` |
+| `ada:env` | `expand`(展开配置里的 `${VAR}` 占位符;拒绝密钥类变量;需 `host:["env"]`) |
+| `ada:tool` | `errText`/`ok`/`fail`/`denied`/`clip` 等纯函数助手(核心模块,不占 host 白名单) |
 | `ada:ask` | `ask` / `notify`(向用户提问或发通知) |
 | `ada:llm` | `complete`(一次独立的模型调用) |
 | `node:*` | 宿主内置的 Node 兼容模块(`node:fs` / `node:path` / `node:http` / `node:crypto` …) |
 
 `ada:fs` / `ada:shell` **一定经过策略装饰器链**:沙箱、workspace、caps、审批仍然生效,
 插件绕不过去,也不该试图绕。
+
+**模块可用性由清单 `host` 白名单决定**:未声明的命名空间模块被裁掉、
+import 直接失败(未声明 `host` = 零命名空间,内置也不例外)。import 了
+什么就声明什么,只声明实际用的;`ada check <目录>` 会静态核对
+import/invoke 与 `host`/`hostMethods` 声明是否对齐。字段口径见
+`references/manifest.md` §3。
 
 ## 5. 可用全局
 
@@ -135,9 +143,13 @@ ctx.waterfall("llm/request", (req, next) => {
 ## 8. 验证
 
 ```powershell
-go run ./cmd/ada check <插件目录>          # 清单 + 编译 + 能力
-go run ./cmd/ada plan --preset <preset>   # 装配顺序与 pending
+go run ./cmd/ada check <插件目录>                                  # 清单 + 声明诊断 + 编译 + 自动最小 preset 计划/能力
+go run ./cmd/ada check <插件目录> --smoke <工具名> --args '<JSON>' # 真实装配并驱动一次工具调用(隔离临时工作区)
+go run ./cmd/ada plan --preset <preset>   # 整份组合的装配顺序与 pending
 go run ./cmd/ada inspect --preset <preset> # 服务/effect/装饰器链
 ```
 
-改完插件必须**重启机器人进程**:装配只发生在进程启动时,运行中的进程不会热加载。
+单目录 check 不需要先写 preset:它按 `inject`/`host` 自动拼最小 preset。
+冒烟没有桌面宿主,反向方法(`bus.publish` 等)会 `EUNIMPLEMENTED`,工具
+应降级而不是失败。改完插件必须**重启机器人进程**:装配只发生在进程
+启动时,运行中的进程不会热加载;落等级目录的生成即可装配,不用改 preset。

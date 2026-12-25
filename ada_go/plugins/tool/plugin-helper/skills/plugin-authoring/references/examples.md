@@ -1,4 +1,4 @@
-# 四个能跑的例子
+# 五个能跑的例子
 
 每个都是**完整文件**,可以照抄再改。都假设插件目录是 `plugins/<id>/`。
 
@@ -13,7 +13,8 @@
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
-  "inject": { "required": ["tools"] }
+  "inject": { "required": ["tools", "fs"] },
+  "host": ["fs"]
 }
 ```
 
@@ -72,7 +73,7 @@ export function apply(ctx) {
 }
 ```
 
-要点:写文件走 `ada:fs`(沙箱/workspace 策略照常生效);读失败要能区分「没建过」与「读坏了」。
+要点:写文件走 `ada:fs`(沙箱/workspace 策略照常生效),清单必须 `host:["fs"]` + `inject` 含 `fs`,否则模块被裁掉;读失败要能区分「没建过」与「读坏了」。
 
 ## 2. UI 卡片:右侧信息栏显示当前会话统计
 
@@ -219,26 +220,35 @@ export const template = (
 
 要点:打开要 `emitHost('page.open')`;宿主会画「← 返回对话」,插件不用自己做逃生入口。
 
-## 5. 全栈:一份清单,两侧一起装
+## 5. 全栈:检查工具 → bus → 右侧面板
+
+不要手抄这一例:用 `plugin_scaffold shape=fullstack` 生成,或照仓库
+`ada_go/examples/fullstack-check`(与脚手架生成物同源,桥接测试逐文件
+比对)。清单形状:
 
 ```json
 {
-  "id": "notes",
-  "name": "笔记",
+  "id": "fullstack-check",
+  "name": "检查面板示例",
   "version": "0.1.0",
   "kind": "ts",
   "entry": "plugin.ts",
-  "inject": { "required": ["tools"] },
-  "caps": ["ui", "fs.read", "fs.write"],
+  "inject": { "required": ["tools", "host"] },
+  "host": ["host"],
+  "hostMethods": ["bus.publish"],
   "ui": {
-    "apiVersion": 1,
-    "entry": "NotesPanel",
-    "slots": [{ "slot": "panel.right", "component": "NotesPanel", "order": 30 }],
-    "capabilities": ["host.sessions.current"]
+    "apiVersion": 1, "dir": "ui", "entry": "FullstackCheckPanel",
+    "components": ["FullstackCheckPanel"],
+    "slots": [{ "slot": "panel.right", "component": "FullstackCheckPanel", "order": 30, "title": "检查面板示例" }],
+    "capabilities": ["host.bus.subscribe", "host.bus.poll"]
   }
 }
 ```
 
-- agent 侧只看到 `plugin.ts`(工具/服务);桌面侧只看到 `ui.NotesPanel`(界面);
-- 两侧共同点:同一份 `plugin.json`、同一个 id;界面侧**没有** `ada:fs`,要读写文件得经宿主服务;
-- `caps` 里 `"ui"` 只对桌面侧有意义,不影响 agent 装配。
+- agent 侧工具产出 `{title, items:[{label,status,detail}]}`,
+  `invoke("bus.publish", {topic:"topic/fullstack-check/result", text:JSON.stringify(...)})`;
+  发布失败(headless/冒烟无宿主)只在结果里注明,结论照常返回;
+- 面板 setup 里 `host.bus.subscribe {pluginId:"fullstack-check", topic:"topic/fullstack-check/#"}`,
+  收到 `bus.event` 后 `host.bus.poll {pluginId:"fullstack-check"}` 拉正文渲染;
+- **不写 `caps:["ui"]`**(TS 全栈磁盘装载是 third-party,写了装配失败);
+  四处声明、主题命名、订阅限制与落点排查见 `references/fullstack.md`。

@@ -4,6 +4,10 @@
 > （`plugins/tool/plugin-helper`），细则在它自带的技能「写一个插件」里
 > （`plugins/tool/plugin-helper/skills/plugin-authoring/`，`SKILL.md` 只当入口，
 > API 与例子拆在 `references/*.md`，用 `skill_show file=` 按需读）。
+> 配方类内容只在一处写全、其余处引用:全栈数据通道的模型侧配方在技能
+> `references/fullstack.md`（本文 §4.2 只给结论与指针），五级等级落点表在
+> 技能 `references/manifest.md` §6（契约本体见 `ada_chat/docs/plugin-levels.md`），
+> 报错对照在技能 `references/pitfalls.md`（本文 §8 不复述）。改配方先改单源处。
 > 文件在 `plugins/<id>/README.md` 里也会留一句摘要。
 >
 > 领域文档：[plugin-kernel-design.md](plugin-kernel-design.md)（内核与编排）、
@@ -32,9 +36,9 @@
 
 | kind | 是什么 | 能否运行期新增 |
 |---|---|---|
-| `ts` | `plugin.ts` 源码，装配时由内置 esbuild 现场编译（无 Node）；或预编译 `artifact`（第三方依赖走这条，见 §4.0.4） | **能**：写进工作区目录 + 改 preset + **重启机器人进程** |
+| `ts` | `plugin.ts` 源码，装配时由内置 esbuild 现场编译（无 Node）；或预编译 `artifact`（第三方依赖走这条，见 §4.0.4） | **能**：`plugin_scaffold` 落到等级目录（§5）+ **重启机器人进程**，不用改 preset |
 | `go` | 编译进宿主的实现，经 `platform/host/builtins` 注册 | **不能**：必须改 Go 代码、注册 builtins、重新编译宿主 |
-| `ui` | 只有界面、没有 agent 后端；由桌面宿主 `ada_chat` 装载 | **能**：装进桌面安装根 + 重启桌面进程（agent preset 不能引用） |
+| `ui` | 只有界面、没有 agent 后端；由桌面宿主 `ada_chat` 装载 | **能**：落等级目录的桌面扫描三层或装进安装根 + 重启桌面进程（agent preset 不能引用） |
 
 `ts`/`go` 插件可以再带一段 `ui`（全栈插件）：agent 只装后端，桌面只装界面。
 UI 段形状、产物摘要与签名信封由 `ada_plugin` 模块定义（与 `ada_t` 共用），见
@@ -66,7 +70,7 @@ plugins/<id>/
 |---|---|
 | `id` | kebab-case，与目录同名；重复身份会让装配失败 |
 | `name` / `version` | 展示名；version 必须是 semver |
-| `kind` | `ts` / `go` |
+| `kind` | `ts` / `go` / `ui`（纯界面，见 §3.1） |
 | `entry` / `artifact` | ts 必须有其一：源码入口或预编译产物 |
 | `inject.required` / `optional` | 依赖的服务名。**required 缺失 → pending**，不是静默跳过 |
 | `provide` | 插件对外提供的服务名（Go 插件由代码声明；TS 用 `ctx.provide`） |
@@ -93,7 +97,6 @@ plugins/<id>/
   "kind": "ts",
   "entry": "plugin.ts",
   "inject": { "required": ["tools"] },
-  "caps": ["ui"],
   "ui": {
     "apiVersion": 1,
     "dir": "ui",
@@ -453,22 +456,67 @@ TS 插件的每次调用（`apply`、工具、事件/后台监听、`waterfall`�
 
 规范见 [context-inject.md](context-inject.md)，可照做的模板见技能 `ada-context-injection` 与 plugin-helper 技能 references；本文不复述。
 
+### 4.2 全栈数据通道（工具 → bus → 面板）
+
+全栈插件两侧没有直连：工具不能调面板、面板不能调工具（`host.tools.*`
+未实现）。现行通道是宿主消息总线，结论如下，照做配方（主题命名、订阅
+限制、四处声明、`pluginId` 口径、落点排查）单源在技能
+`references/fullstack.md`，最小示例与脚手架同源在
+`examples/fullstack-check`，本文不复述代码：
+
+- 工具经 `ada:host` invoke `bus.publish` 发 `topic/<插件 id>/result`
+  （正文 JSON 字符串）；面板订阅 `topic/<插件 id>/#`，宿主推
+  `bus.event` 通知（不带正文）后 `host.bus.poll` 拉取渲染。
+  `topic/*` 是唯一给插件通道用的命名空间，`sys/*` 与
+  `bot/<id>/inbox|outbox` 不是。
+- 清单四处声明缺一不可：`inject.required` 含 `host`、`host:["host"]`、
+  `hostMethods:["bus.publish"]`、`ui.capabilities` 含
+  `host.bus.subscribe`/`host.bus.poll`；漏声明分别在装配期、
+  import 期、`EDENIED`、桌面拒绝处断开，`ada check <目录>` 会先点名。
+- 面板订阅的 `pluginId` 固定写插件 id（subscribe/poll 同值），订阅归它
+  所有、只走 pull、不落盘；发布失败（headless/冒烟无桌面宿主，
+  `EUNIMPLEMENTED`）工具必须降级、结论照常返回。
+- 落 `workspace`（项目层）桌面不扫，面板不出现；要看面板落
+  `global`/`shared`/`private`。总线契约本体见
+  `ada_chat/docs/message-bus.md`，工具面见 [tool-bus-helper.md](tool-bus-helper.md)。
+
 ## 5. 接入并生效
 
-1. `plugin_scaffold` 生成骨架（或手写清单 + 源码）；
-2. 把插件目录写进 preset 的 `plugins`（相对路径按 preset 文件所在目录解析）；
-   preset 用 `enable` 白名单时把 id 加进 `enable`；默认关闭时从 `disable` 里移除；
-3. **重启机器人进程**——生产宿主的装配只发生在进程启动时；开发模式的热重载
-   机制已在装配层落地（见 §5.1），但宿主尚未接线，改完插件仍以重启为准；
+1. `plugin_scaffold` 生成骨架（四形态 `shape=tool|fullstack|ui|assets`，
+   缺省 `tool`；或手写清单 + 源码）。落点 `level` 缺省 `private`
+   （机器人家目录），另有 `global`（所有机器人）/`shared`（编排名单，
+   需共享开关开）/`workspace`（跟随仓库，桌面不扫、面板不出现）；
+   五级全表与冲突/启停规则见技能 `references/manifest.md` §6 与
+   `ada_chat/docs/plugin-levels.md`。已存在目录不覆盖；某层本会话
+   不可用时工具明示报错并列可选落点，不猜路径。assets 形态的资产
+   参数与占位声明口径见 §3 字段表与技能 `SKILL.md` §四。
+2. 落点四层由宿主注入（`ADA_RPC_PLUGIN_DIRS`），生成即可装配、
+   **不用改 preset**。只有把插件目录写进某份 preset 时才用
+   `plugin_preset` / 手改 preset 的 `plugins`+`enable`/`disable`。
+3. **重启机器人进程**——生产宿主的装配只发生在进程启动时；带面板的
+   还要重启桌面宿主（或在插件列表点启用）。开发模式的热重载机制已在
+   装配层落地（见 §5.1），但宿主尚未接线，改完插件仍以重启为准；
 4. 验证：
 
 ```powershell
+go run ./cmd/ada check <插件目录>                                  # 清单 + 声明诊断 + 编译 + 自动最小 preset 计划/能力
+go run ./cmd/ada check <插件目录> --smoke <工具名> --args '<JSON>' # 真实装配并驱动一次工具调用(隔离临时工作区)
+go run ./cmd/ada check <插件集合目录>                              # 逐个编译 + 整集计划(打包自检)
+go run ./cmd/ada check --preset <preset>                           # 整份组合计划/能力(不拼最小集,不能冒烟)
 go run ./cmd/ada plan --preset <preset>      # 清单与顺序
-go run ./cmd/ada check <插件目录>             # 清单 + 编译 + 能力
 go run ./cmd/ada inspect --preset <preset>   # fiber / 服务 / effect / 装饰器链
 go run ../ada_t/cmd/adat plugin build <插件目录> -write   # 编译 UI 产物并写 ui.digest
 go run ../ada_t/cmd/adat plugin verify <插件目录>/ui      # 校验 UI 产物摘要
 ```
+
+单目录 `ada check` 按清单 `inject`/`host` 自动拼最小 preset（必需
+seam/provider + `host-modules`），并静态核对声明与源码对齐
+（`host`/`hostMethods`/`ui.capabilities` 漏声明、caps 与信任不符、
+技能文件缺失），问题一次汇总、给出补法；纯 UI 插件只校验清单/ui
+段/能力、跳过计划。`--smoke` 用回放模型驱动一次工具调用，`--args`
+必须是 JSON 对象；冒烟没有桌面宿主、也不装审批等策略插件，bus
+发布失败在结果里注明属预期。退出码 0=通过、1=计划不可执行/校验
+失败、2=用法错误。
 
 ## 5.1 懒激活与热重载（懒激活已进生产宿主，热重载仍 experimental）
 
@@ -539,4 +587,4 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
 
 ## 8. 常见错误
 
-症状表见 plugin-helper 技能 `references/pitfalls.md`（超集）；本文不复述。
+症状表见 plugin-helper 技能 `references/pitfalls.md`（超集，含计划不可执行 `EASSEMBLEPLAN` 各类、字段非法、`EDENIED`、缺服务/pending 的对照）；本文不复述。先跑 `ada check <目录>`，它的诊断措辞就是修法。
