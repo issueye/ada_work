@@ -117,6 +117,7 @@ go run ./cmd/ada caps <目录> -json                # 结构化输出(ok/error/p
 - 只做**静态授权检查**(`assemble.GrantManifests`),不挂载插件;
 - trust 不足 → 退出码 1,输出「不可授权」;`-json` 里 `ok=false` 并带 `error`;
 - 这是「静态自检」:把清单 caps 灌进 Broker;运行时接线由 `up`/`inspect` 的 `applyAutoGrants` 完成(写进提供 `caps` 服务的插件配置)。
+- 命令签名/判读全参考见 [plugin-api-reference.md](plugin-api-reference.md) §1.2。
 
 ## 9. 验证命令
 

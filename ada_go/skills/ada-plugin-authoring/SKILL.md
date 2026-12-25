@@ -1,6 +1,6 @@
 ---
 name: ada-plugin-authoring
-description: 创建插件/做个插件/新建插件/加个面板/加个工具/给机器人加功能时必读：第一步必须调 plugin_scaffold 生成骨架（选形态与等级落点），禁止手写目录新建
+description: 创建插件/做个插件/新建插件/写个插件/加个面板/加个卡片/加个界面/加个工具/写个工具/给机器人加功能/做个检查面板/改插件/修改已有插件/插件不生效/面板不出现/工具看不到时必读：先读本技能再动手，第一步必须调 plugin_scaffold 生成骨架（选形态与等级落点），禁止手写目录新建、不要读宿主源码
 version: 2.0.0
 ---
 
@@ -11,8 +11,11 @@ version: 2.0.0
 > 发现不一致时建议用户新开会话再创作，不要按旧口径继续。
 
 细节单源在 plugin-helper 自带技能「写一个插件」（`skill_show name=写一个插件`，
-附带 references 按需读一份）与 `plugin_guide` 工具；本技能只给最短路径与红线，
-不复述清单字段与 API，避免多处漂移。
+附带 references 按需读一份）与 `plugin_guide` 工具；原理与边界在仓库
+`ada_go/docs/plugin-authoring.md`，命令全参考在
+`ada_go/docs/plugin-api-reference.md`。本技能只给最短路径与红线，
+不复述清单字段与 API，避免多处漂移。文档已覆盖全流程：
+先读技能、不要读宿主源码。
 
 ## 最短路径（没有手写退路）
 

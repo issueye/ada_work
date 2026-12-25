@@ -126,7 +126,7 @@ export function registerActivateTool(ctx: Ctx, dirs: ScaffoldDirs): void {
       name: "plugin_activate",
       summary:
         "动态装配插件:plugin_scaffold 生成/改完插件后调它,在运行中的机器人进程内挂载新插件或热重载已装配插件,工具下一轮对话可见,不用重启;" +
-        "权限面(caps/host/hostMethods/ui.capabilities/assets)扩大时返回 pending_consent,须用户在桌面插件列表同意后再调一次,agent 不能自己批准",
+        "权限面(caps/host/hostMethods/ui.capabilities/assets)扩大时返回 pending_consent,须用户在桌面插件列表同意后再调一次,agent 不能自己批准(状态机与时序见技能「写一个插件」§六.4)",
       timeoutMs: 60000,
       input: {
         type: "object",

@@ -113,7 +113,7 @@ const PLUGIN_GUIDE = [
   "",
   "- ESM only;apply 必须可重入、无模块级状态(状态放 ctx.store)。",
   "- 允许 async;调用边界内的事件循环会等待它(不要靠遗留定时器做后台工作)。",
-  "- ctx 能力:log / tool / provide / emit / on / effect / store / inject。",
+  "- ctx 能力:log / tool / provide / emit / on / effect(label, cleanup) / store / sessionStore / waterfall。没有 ctx.inject:取服务靠清单 inject 声明 + ada:* import。",
   "- 可用模块:ada:fs(read/write/edit/search/list)、ada:shell(run/exec)、ada:secrets(get)、",
   "  ada:plan(get/set/update)、ada:session(current/append/history)、ada:store、node:*(宿主内置的 Node 兼容模块)。",
   "- 工具的 input 是 JSON Schema;返回值可以是字符串,或 {status, content, details}。",
@@ -382,7 +382,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_list",
-      summary: "看已有插件:列出插件目录下的插件清单(id/kind/依赖/入口);新建插件不要手写目录,先调 plugin_scaffold",
+      summary: "看已有插件:列出插件目录下的插件清单(id/kind/依赖/入口)并诊断不在扫描层的误放插件;新建插件不要手写目录,先调 plugin_scaffold(用法见技能「写一个插件」§四)",
       readOnly: true,
       timeoutMs: 30000,
       input: {
@@ -448,7 +448,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_show",
-      summary: "读一个插件的 plugin.json 并做静态体检(目录名/入口/依赖)",
+      summary: "读一个插件的 plugin.json 并做静态体检(目录名/入口/依赖/落点);改已有插件先用它看现状(用法见技能「写一个插件」§四,清单字段见 references/manifest.md)",
       readOnly: true,
       timeoutMs: 30000,
       input: {
@@ -494,7 +494,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_guide",
-      summary: "【规范v3】读取 ada 插件编写规范:新建第一步必须 plugin_scaffold、禁止手写目录;与旧技能不一致以本工具为准,建议新开会话",
+      summary: "【规范v3】读取 ada 插件编写规范速览:新建第一步必须 plugin_scaffold、禁止手写目录;细节读技能「写一个插件」(§二选一份参考),与旧技能不一致以本工具为准,建议新开会话",
       readOnly: true,
       input: { type: "object", properties: {} },
     },
@@ -503,7 +503,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_scaffold",
-      summary: "【规范v3·新建插件第一步必须先调它】生成可直接装配的插件骨架:tool/fullstack(工具+右侧面板,bus 预接)/ui/assets,选 shape 与 level 落点;禁止手写目录/plugin.json 新建,尤其禁止工作区根 plugins/<id>/ 非扫描层",
+      summary: "【规范v3·新建插件第一步必须先调它】生成可直接装配的插件骨架:tool/fullstack(工具+右侧面板,bus 预接)/ui/assets,选 shape 与 level 落点;禁止手写目录/plugin.json 新建,尤其禁止工作区根 plugins/<id>/ 非扫描层(形态与落点选择见技能「写一个插件」§一/§四)",
       timeoutMs: 30000,
       input: {
         type: "object",
@@ -572,7 +572,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_preset",
-      summary: "改 preset:加/去掉插件目录,或启用/禁用插件 id;plugin_scaffold 生成即可装配、不用改 preset,仅把目录写进某份 preset 时用它",
+      summary: "改 preset:加/去掉插件目录,或启用/禁用插件 id;plugin_scaffold 生成即可装配、不用改 preset,仅把目录写进某份 preset 时用它(preset 格式见技能 references/preset.md)",
       timeoutMs: 30000,
       input: {
         type: "object",

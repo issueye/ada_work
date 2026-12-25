@@ -1,6 +1,6 @@
 ---
 name: 写一个插件
-description: 创建插件/做个插件/新建插件/加个面板/加个工具/给机器人加功能时必读:第一步必须调 plugin_scaffold 生成骨架(选形态与等级落点),禁止手写目录新建;TS 工具、UI 组件、全栈插件的清单字段、API 与验证命令。
+description: 创建插件/做个插件/新建插件/写个插件/加个面板/加个卡片/加个界面/加个工具/写个工具/给机器人加功能/做个检查面板/改插件/修改已有插件/插件不生效/面板不出现/工具看不到时必读:先读本技能再动手,第一步必须调 plugin_scaffold 生成骨架(选形态与等级落点),禁止手写目录新建、不要读宿主源码;TS 工具、UI 组件、全栈插件的清单字段、API 与验证命令。
 version: 2.0.0
 ---
 
@@ -302,7 +302,8 @@ go run ./cmd/adat render <插件目录>/ui -entry <入口组件> # headless 首�
    反复重试。落点四层生成即可装配,不用改 preset,只有把插件写进
    某份 preset 时才用 `plugin_preset`。安装/发布面(`ada verify/
    install/list/uninstall/upgrade/rollback/caps`)是打包环节,本地
-   交付不用;原理见仓库 `ada_go/docs/install.md`。
+   交付不用;原理见仓库 `ada_go/docs/install.md`,命令全参考见
+   `ada_go/docs/plugin-api-reference.md` §1。
 
 ## 七、硬约束(评审直接拒)
 

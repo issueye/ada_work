@@ -1,6 +1,11 @@
 # 插件编写规范(给人与模型）
 
-> 这篇是**新建插件的唯一口径**。模型侧分两级取:`plugin_guide` 工具给速览
+> 这篇讲**原理与边界**(为什么这样分、信任与落点、动态装配状态机、已知限制)。
+> **怎么做**(配方、合法值表、报错对照)单源在技能,见下;**查全集与判读**
+> (ada/adat 全部子命令、反向方法与 host.* 登记机制、Go 内核契约指针)在
+> [plugin-api-reference.md](plugin-api-reference.md)。同一事实只一处手写,
+> 另一处引用。
+> 模型侧分两级取:`plugin_guide` 工具给速览
 > （`plugins/tool/plugin-helper`），细则在它自带的技能「写一个插件」里
 > （`plugins/tool/plugin-helper/skills/plugin-authoring/`，`SKILL.md` 只当入口，
 > API 与例子拆在 `references/*.md`，用 `skill_show file=` 按需读）。
@@ -43,6 +48,13 @@
 `ts`/`go` 插件可以再带一段 `ui`（全栈插件）：agent 只装后端，桌面只装界面。
 UI 段形状、产物摘要与签名信封由 `ada_plugin` 模块定义（与 `ada_t` 共用），见
 [ui-plugin-integration.md](ui-plugin-integration.md)。
+
+**没有 `kind:"proc"`**：独立进程 sidecar（`ada_index` / `computer_use` /
+`ada_kako`）走宿主专用 procplugin 协议 v3（`ada_chat/docs/process-rpc.md`），
+是宿主与同批构建的自有进程之间的内部契约——方法表由 sidecar
+`hello.methods` 决定、协议升版即不兼容、宿主与 sidecar 须同批更新，
+因此**不对第三方插件开放**，清单里也写不出这种 kind。需要终端/电脑操作/
+代码索引时用宿主已有工具面，不要逆向 sidecar 协议自建进程插件。
 
 ## 3. 目录与清单
 
@@ -108,14 +120,12 @@ plugins/<id>/
 ```
 
 - 组件放 `<id>/ui/*.tsx`（`ui.dir`，缺省 `ui`）；顶层 `entry` 是后端入口，**不是组件名**。
-- 桌面宿主槽位（`ui.slots[].slot`）：`sidebar.item`（画在侧栏底部「插件」抽屉里的
-  「插件入口」一节，不在机器人/会话列表里）、`composer.action`、`chat.header`、
-  `settings.tab`、`command`、`bot.menu`、`dialog.layer`（插件自绘模态层）、
-  **`panel.right`（右侧信息栏卡片）**、**`page.main`（整页）**、**`drawer.right`（右侧抽屉）**，
-  **`window.main`（独立原生窗口）**、
-  **`message.renderer`（消息级渲染，见下）**、**`chat.overlay.top_right`（对话消息区右上角浮动卡）**，
-  以及输入框上方浮动区的 `composer.above.left` / `composer.above.center` /
-  `composer.above.right`（同一行左/中/右三段）与 `composer.above.row`（整行，独占一行）。
+- 桌面宿主槽位（`ui.slots[].slot`）共 18 个，全集与形态操作表单源在技能
+  `references/ui-plugin.md` §1；原理侧只记边界：槽位由宿主注册
+  （常量在 `ada_t/plugin` 与 `ada_chat/internal/plugins`），声明未注册槽位
+  装载失败；插件只声明「放哪个槽位、用哪个组件」，位置/尺寸/主题归宿主，
+  `slots[].width/height` 只是建议、宿主可忽略。注意会话头部动作槽位叫
+  `chat.header_action`（不是 `chat.header`）。
 
 ### 右侧信息栏卡片（`panel.right`）
 
@@ -124,8 +134,9 @@ plugins/<id>/
 右上角的开关可以把整栏收起，收起后插件卡一起隐藏。适合「一直能看到的小结/状态」；
 需要交互的仍应走抽屉或弹窗。
 
-- 宿主给卡片的内容宽度是 240（栏宽 262 减左右各 12 的内边距），插件应让卡**填满该
-  宽度**（`width="100%"` 或 `fill-x`），不要写死宽度，否则右侧会参差不齐。
+- 宿主列宽随窗口形态变（宽屏停靠列 / 较窄窗口覆盖侧页），没有固定像素宽：
+  插件应让卡**填满宿主宽度**（根节点 `fill`），不要写死任何宽度，
+  否则换窗口形态就参差不齐或被裁。
 - **没有内容时请让组件自己整卡不渲染**（如任务面板按 `total > 0` 判断）。宿主不会
   替任何插件判断「你该不该显示」——它只按槽位有没有视图决定画不画这一栏。
 - 一个插件最多一张卡；要多张就拆成多个插件，或在卡内自己分区。
@@ -205,6 +216,45 @@ plugins/<id>/
   但可以装进桌面安装根。
 - 产物：`go run ./cmd/adat plugin build <dir> -write`（写 `ui/` 与 `ui.digest`）；
   校验：`go run ./cmd/adat plugin verify <dir>/ui`。发布包默认不带 `.tsx` 源码。
+  adat 全部子命令与判读见 [plugin-api-reference.md](plugin-api-reference.md) §2。
+
+### 3.2 信任等级与五级落点（原理）
+
+**信任由来源决定，不由清单自述**：清单 `trust` 写什么都不提升信任，
+`ada check` / 装配按来源重算。四级从低到高
+`third-party` < `verified` < `official` < `builtin`：
+
+| 来源 | 信任 | 为什么 |
+|---|---|---|
+| 磁盘上的 TS/UI 插件（扫描层、手动拷入） | `third-party` | 没经过签名与安装同意，代码可被任何能写该目录的人替换 |
+| `ada install` 装入安装根 + 有效签名 | 密钥声明的 `verified` / `official` | 签名绑定清单原文与组合摘要，安装索引 `index.json` 回填信任；改任一文件验签失败（[install.md](install.md) §2/§3） |
+| 未签名但要求签名（`-require-signature` / keyring 策略） | 拒绝装载 | fail-closed，不静默降级 |
+| Go 插件（编译进宿主） | `builtin` | 与宿主同一二进制，没有 Artifact 可签；目录里出现签名文件反而拒绝 |
+
+信任决定 caps 上限：声明高于自身信任的 caps（如 third-party 写
+`caps:["ui"]` / `fs.write`）装配被拒——这就是全栈 TS 插件不能写
+`caps:["ui"]` 的原因（§3.1）。caps 词表与最低信任的权威表在生成物
+`../sdk/ts/reference.generated.md`，机制见 [caps.md](caps.md)；
+作者侧合法值表在技能 `references/manifest.md` §3.2。
+
+**五级落点决定给谁用、能不能覆盖、桌面扫不扫**（操作表与选择口径单源在
+技能 `references/manifest.md` §6，契约本体见 `ada_chat/docs/plugin-levels.md`）：
+
+| 级 | `level` | 目录 | 给谁用 | 桌面扫面板 | 信任序 |
+|---|---|---|---|---|---|
+| 系统内置 | （不能生成） | 随程序发布 / preset 指定 | 所有人 | 内置装载 | 最高，永不被覆盖 |
+| 全局 | `global` | `<配置目录>/.ada/plugins` | 所有机器人 | ✅ | 用户自建 |
+| 编排共享 | `shared` | leader 家目录 `orchestration/plugins` | 编排名单（共享开关开时注入） | ✅ | 用户自建 |
+| 项目 | `workspace` | `<工作区>/.ada/plugins`，跟随仓库 | 这个项目 | ❌ 不扫 | 最低：可能来自他人克隆的仓库 |
+| 机器人 | `private` | 机器人家目录 `plugins/` | 只给当前机器人（缺省） | ✅ | 用户自建 |
+
+冲突先比信任再比优先级：内置永不被覆盖；项目层只能新增、不能影子
+全局/编排/机器人/内置的同 id（克隆仓库不该能悄悄换掉用户自己的插件）；
+同信任层内机器人 > 编排 > 全局。所有冲突显式报告，不静默吞。
+四层外部目录由宿主以 `等级=路径` 注入 `ADA_RPC_PLUGIN_DIRS`
+（无等级前缀的旧格式直接报错——等级决定信任，不猜）。
+启停是全局默认 + 每机器人三态覆盖（跟随/仅此开/仅此关），
+用户停用的插件 agent 不能自行重新启用。
 
 ## 4. 代码形状（TS）
 
@@ -220,7 +270,12 @@ export function apply(ctx, config) {
 - ESM only；`apply` 必须可重入、无模块级状态；状态进 `ctx.store`。
 - 允许 `async`：`apply`、工具处理器、事件监听器都可以 `await`（由执行层事件循环驱动，
   见 [event-loop.md](event-loop.md)）。**不要靠遗留定时器做后台工作**，周期性任务用 `sched`。
-- ctx 能力：`log` / `tool` / `provide` / `emit` / `on` / `effect` / `store` / `inject` / `waterfall`。
+- ctx 能力：`log` / `tool` / `provide` / `emit` / `on` / `effect` / `store` /
+  `sessionStore` / `waterfall`。**没有 `ctx.inject(name)`**：取服务靠清单
+  `inject` 声明 + `ada:*` 模块 import，模块可用性由 `host` 白名单与服务
+  在场共同决定。`ctx.effect(label, cleanup)` 第一参是标签字符串
+  （不是 `effect(fn)`），卸载时逆序调用 cleanup。签名全表在技能
+  `references/ts-api.md` §2，类型源 `../sdk/ts/index.d.ts`。
   `ctx.on(event, handler, { background: true, timeoutMs })` 注册**后台监听**：事件到达时
   宿主只做一次 JSON 拷贝就返回，处理在插件自己的运行时里按任务预算执行（默认 30s，
   上限 120s），适合回顾、索引这类「由事件触发、但超过监听器 2s 上限」的工作；详见
@@ -563,8 +618,11 @@ on-demand（启动会 pending 到就绪超时）；有启动期副作用（定�
 
 **状态处置（默认重置）**：回收与重载都是「卸载旧 fiber + 挂载新 fiber」——
 内存状态、监听器、effect 全部清掉，`apply` 必须可重入、无模块级状态
-（§4 已有此要求）；依赖者会随之重新 `apply`，状态同样重置。持久化状态
-（`ctx.store`、磁盘、session 事件）不随重载清除，格式变更由插件自己迁移。
+（§4 已有此要求）；依赖者会随之重新 `apply`，状态同样重置。
+`ctx.store` / `ada:store` / `ctx.sessionStore` 是**进程内 KV，不落盘**：
+随 fiber 卸载（回收/重载）一并丢弃，重启即空，不要当数据库
+（限额与三者区别见技能 `references/ts-api.md` §2）。
+真正跨重启持久化只有磁盘文件与 session 事件，格式变更由插件自己迁移。
 Go 插件可实现可选接口 `assemble.StateExporter/StateImporter` 保留内存状态
 （拆旧前导出、装新前导入）；回滚不承诺恢复拆旧前的内存状态。
 
@@ -595,11 +653,24 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
    回收/再激活同口径）；已装配插件走 `Reloader` 热重载，失败回滚
    旧版保留；启动集合里未受管的先 Adopt 再 Reload；懒插件未挂载的
    换清单后 Ensure；
-6. 结果状态：`activated` / `reloaded`（工具**下一轮对话可见**；
-   新工具不在 expose 名单时经 `tool_find`/`tool_exec` 访问）/
-   `pending_dependency`（依赖缺失明示，未装配、未请求同意）/
-   `pending_consent` / `rejected`（§5.3）/ `ui_only`（纯 UI 不进
-   agent 装配，桌面收到激活通知自动重扫后出现）。
+6. 结果状态机（`plugin_activate` 返回的 `status`，共六态）：
+
+   | 状态 | 含义 | 谁下一步做什么 |
+   |---|---|---|
+   | `activated` | 新插件已 adopt 挂载（on-demand 的登记懒激活表） | 工具**下一轮对话可见**（不在 expose 名单时经 `tool_find`/`tool_exec`）；本轮不要假装能调 |
+   | `reloaded` | 已装配插件经 Reloader 热重载换版（§5.1） | 同上；旧版状态已重置 |
+   | `pending_consent` | 权限面相对已同意基线扩大，未装配，已落盘待同意记录 | agent 把扩大明细告诉用户，等桌面插件列表行内同意后**再调一次**续跑；不能自批、不要反复重试（§5.3） |
+   | `rejected` | 用户已拒绝该权限面，未装配 | 不要再次请求；权限面变化后才可重新请求 |
+   | `pending_dependency` | `inject.required` 提供者缺失，未装配、未请求同意 | 先激活缺失的提供者或修正 inject/provide，再调一次 |
+   | `ui_only` | 纯 UI 插件不进 agent 装配，只登记 | 桌面收到激活通知自动重扫后出现面板；agent 侧没有工具可调 |
+
+   校验类失败（落点不在扫描层、清单不合法、caps/hostMethods 门禁不过）
+   不进状态机：直接报错并列问题，consent 不能覆盖校验失败。
+   返回形状 `{status, pluginId, version, dir, scope, generation,
+   expansion, consentPath, problems, warnings, message}`；
+   普通作者用 `plugin_activate` 工具，不要直调反向方法
+   `plugin.activate`（登记机制见
+   [plugin-api-reference.md](plugin-api-reference.md) §3）。
 
 持久化口径（动态 ≠ 临时）：**不写 preset**。机器人 preset 是全机器人
 共享的发布数据，外部插件本来就靠 `ADA_RPC_PLUGIN_DIRS` 注入的五级
@@ -614,19 +685,18 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
 expansion/consentPath/sessionId），attrs 带 `plugin`、`status`。
 桌面宿主在 bus publish 处理里识别这两个主题（批 G3，不依赖 UI 插件订阅）：activated 后重扫插件目录挂载面板、刷新插件列表并重新 hello 刷新工具明细；项目层桌面不扫，面板不挂载并明示。
 
-边界：文件保存不自动热载（无文件监听，改完显式 `plugin_activate`）；
-新插件自带 skills 不动态注入技能表，重启机器人进程后随装配注入
-（桌面重扫只挂面板）；assets 通用下载/物化未接线，
-动态激活不触发（与重启同口径）；preset 未启用 caps-static 时新
-caps 授权不灌入（与重启同口径），结果 warnings 明示。
+已知限制（skills 不动态注入、assets 不由激活触发、文件保存不自动
+热载、caps-static 未启用时新授权不灌入等）统一见 §5.4。
 
 ## 5.3 consent 记录与桌面契约（批 G2/G3）
 
-安全红线：agent 不能自己批准自己的新插件权限。权限面 =
+安全红线：agent 不能自己批准自己的新插件权限。权限面共五类 =
 `caps` / `host` / `hostMethods` / `ui.capabilities` / `assets`
-（与 install consent、Reloader Gate 同一口径）。相对已同意基线
-扩大才需要同意；不变/缩小免问；无权限面（如纯 tool 骨架）直接
-激活。未同意时不装配，`plugin_activate` 返回 `pending_consent`
+（与 install consent 的 `-yes`、Reloader Gate 同一口径，三处不许漂移：
+只看 caps 会让 `host:["shell"]` 或 assets 下载绕过同意）。
+**扩大**指相对已同意基线（`approvedSurface`）任一类新增条目，
+或 `trust` 变化；不变/缩小免问；无权限面（如纯 tool 骨架）直接
+激活。扩大判定与装配同源，不靠 agent 自报。未同意时不装配，`plugin_activate` 返回 `pending_consent`
 + 扩大明细，并落盘待同意记录；用户拒绝后返回 `rejected`，
 同一权限面不重复请求，权限面变化后才可重新请求。
 
@@ -687,6 +757,29 @@ pending）。无记录的存量外部插件保持旧行为（手动放置即信�
 `topic/plugin/activated` 到达时重扫插件目录、刷新插件列表与
 工具明细，带 ui/fullstack 时装载面板。事件只是通知，门禁已在
 机器人进程的 Activator 内完成，桌面不能靠事件做门禁。
+
+## 5.4 已知限制（明示边界，不要逆向绕过）
+
+- **新插件自带 skills 不动态注入**：`plugin_activate` 不把新插件的
+  `skills` 声明注入技能表，重启机器人进程后随装配注入；桌面重扫只挂面板。
+  激活成功不等于它的技能本轮可见。
+- **assets 不由激活触发**：动态激活不触发 assets 下载/物化（与重启同
+  口径，通用下载接线见 [install.md](install.md) §4.1）；声明了资产的
+  插件在资产就位前应明确报错，不要猜宿主路径。
+- **`workspace` 层桌面不扫**：项目层跟随仓库、可能来自他人，桌面不把
+  仓库代码自动装进 UI；ui/fullstack 落项目层面板不出现（agent 侧工具
+  照常装配）。要看面板落 `private`/`global`/`shared`。
+- **procplugin 内部不对外**：无 `kind:"proc"`，sidecar 协议是宿主内部
+  契约（§2），第三方进程插件未开放。
+- **文件保存不自动热载**：无文件监听，改完显式 `plugin_activate`；
+  Reloader 语义（门禁→构造新版→导出状态→拆旧装新、失败回滚、
+  状态默认重置）见 §5.1，它已生产接线但未进内核契约 v1 冻结
+  （[kernel-contract.md](kernel-contract.md) §3）。
+- **面板不能直调工具**：`host.tools.*` 未实现，全栈两侧只走 bus
+  通道（§4.2）；`ada:host` 的 `read`/`write`/`caps` 是宿主文件与
+  能力探活面，签名见技能 `references/ts-api.md` §4。
+- **preset 未启用 caps-static 时新 caps 授权不灌入**（与重启同口径），
+  激活结果 `warnings` 明示；这不是激活失败。
 
 ## 6. 测试与文档（缺一不算完成）
 

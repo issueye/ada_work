@@ -21,7 +21,7 @@
 ```json
 "skills": [{
   "name": "写一个插件",
-  "description": "创建插件/做个插件/加个面板时必读:第一步必须调 plugin_scaffold,禁止手写目录新建;…",
+  "description": "创建插件/做个插件/写个插件/加个面板/加个工具/改插件/插件不生效时必读:先读技能再动手,第一步必须调 plugin_scaffold,禁止手写目录新建、不要读宿主源码;…",
   "path": "${PLUGIN_PATH}/skills/plugin-authoring/SKILL.md"
 }]
 ```
@@ -39,8 +39,13 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 | `references/tsx.md` | `.tsx` 语法:模板指令、表达式、setup 契约、控件、样式、i18n、调试 |
 | `references/examples.md` | 五个完整例子:工具插件、右栏卡片、自绘弹窗、整页插件、全栈插件 |
 | `references/pitfalls.md` | 症状 → 原因 → 修法（计划不可执行/字段非法/EDENIED/缺服务对照）,以及三个常见误解 |
+| `references/host-methods.md` | `hostMethods` 反向方法全集（bus/bot/memory/skill/index 等 params/返回与优先工具面口径） |
+| `references/preset.md` | preset 5 字段 schema、相对路径基准、patch → config |
 
 为什么拆:一份 40 KB 的说明书会整份进上下文,而「写个工具插件」只需要其中一节。
+
+原理与边界在 [plugin-authoring.md](plugin-authoring.md)，ada/adat 命令全参考
+与登记机制在 [plugin-api-reference.md](plugin-api-reference.md)。
 
 链路:装配时宿主把**正文**与**附带文件清单**一起交给 `skill-helper`(`files` 由宿主列,
 因为技能目录在 fs 虚拟根之外);`skill_show file=` 那一步走 fs 的只读白名单,

@@ -145,7 +145,7 @@ go run ./cmd/ada repo <仓库索引 URL> [-keys 密钥文件] [-require-repo-sig
 { "official-2026": { "public": "<base64>", "trust": "official" } }
 ```
 
-退出码:0 成功 / 1 校验或安装失败 / 2 用法错误(含未确认安装)。
+退出码:0 成功 / 1 校验或安装失败 / 2 用法错误(含未确认安装)。install 家族每条命令的签名/示例/判读全参考见 [plugin-api-reference.md](plugin-api-reference.md) §1.4,本文只记安装语义与边界。
 `uninstall` 删除该 id 的**全部版本**并清理索引;只有索引登记、且位于安装根之下的目录才会被删除。
 `upgrade` 校验新版本 semver **高于**已装版本 → 安装新版本 → 删除旧版本目录,索引收敛为单条最新记录;拒绝降级与同版本重复。
 `-keep` 保留旧版本作为回滚点;`rollback` 删除当前最新版本并把索引回退到次新版本(需要先 `-keep` 升级过)。

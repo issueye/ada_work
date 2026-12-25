@@ -57,7 +57,7 @@ TS 插件经 `ada:host.invoke(method, params)` 调扩展方法前，`ada:host`
 安装 consent 与热重载权限扩大判定都覆盖 `hostMethods`；内置插件的
 声明覆盖由 `catalog.TestBuiltinTSPluginsDeclareHostMethods` 静态扫描
 源码实际调用核对（含冗余声明报错）。宿主侧 `hello` 的 Extensions
-仍是信息性声明，不是门禁——门禁在调用方插件的清单一侧。
+仍是信息性声明，不是门禁——门禁在调用方插件的清单一侧。反向方法登记表机制（hello 登记、例外、新增口径）见 [plugin-api-reference.md](plugin-api-reference.md) §3，方法操作表在技能 `references/host-methods.md`。
 
 ## 4. 边界
 

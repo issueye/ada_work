@@ -415,6 +415,7 @@ try {
     Copy-Item "examples/workspace/docs/a.txt" (Join-Path $docsDir "a.txt") -Force
     # 插件编写规范与技能:随包发给用户,模型可读 docs/,技能可 skill_list/skill_show。
     Copy-Item "docs/plugin-authoring.md" (Join-Path $docsDir "plugin-authoring.md") -Force
+    Copy-Item "docs/plugin-api-reference.md" (Join-Path $docsDir "plugin-api-reference.md") -Force
     # 技能落在 .ada/skills:agent 侧的默认工作区作用域位置(旧位置 skills/ 仍兼容装载)。
     $skillsDir = Join-Path $workspaceDir ".ada/skills"
     New-Item -ItemType Directory -Force -Path $skillsDir | Out-Null
@@ -465,8 +466,8 @@ try {
         '- 先做最小必要调查：读当前任务需要的规范或目标文件后，就落盘第一版并验证；不要为常规实现扫描整仓、宿主编译产物、无关模块源码或历史会话日志，已有事实足够就停止调查。'
         '- 读文件、列目录、搜确切文本优先用 read_file/list_dir/search_files；run_shell 只用于构建、测试、运行程序或文件工具做不到的系统命令，不要拿 Get-Content/Select-String/Get-ChildItem 代替文件工具。'
         '- 报错后只修真实失败点；验证通过就结束。推导、猜宿主实现细节、重复确认同一事实不算进度。'
-        '- 常规 UI/TS 插件按已注入技能 plugin/plugin-authoring 的最小流程直接写清单与源码；选最接近的现成槽位或接口，编译校验通过即可交付。adat render 的 headless 环境不提供 host.* 服务，服务未注册属预期，不要据此逆查宿主源码。'
-        '- 插件或配置需要重启进程才生效时，如实告知用户并交付；不要杀掉承载当前会话的宿主。除非任务明确要求修改宿主或打包，否则不要改宿主源码，也不要为找热重载反复读实现。'
+        '- 创建/修改插件(做个插件/加个面板/加个工具/改插件/插件不生效)先读技能「写一个插件」(skill_show name=写一个插件)再动手:文档已覆盖全流程,不要读宿主源码、不要逆查编译产物;第一步 plugin_scaffold 生成骨架只改生成物,选最接近的现成槽位或接口,编译校验通过即可交付。adat render 的 headless 环境不提供 host.* 服务，服务未注册属预期，不要据此逆查宿主源码。'
+        '- 插件改完调 plugin_activate 动态装配/热重载,不用重启进程;配置类改动仍是进程级的,如实告知用户并交付；不要杀掉承载当前会话的宿主。除非任务明确要求修改宿主或打包，否则不要改宿主源码，也不要为找热重载反复读实现。'
     ) -join "`n"
     # 报告格式:结论先行+结构化小节+表格克制。桌面与移动端共用同一份输出,
     # 移动端窄屏对宽表格/长段落最敏感,故列数与单元格长度按窄屏克制,
@@ -509,7 +510,7 @@ try {
 - 多步骤任务先 plan_set 建计划;
 - 推进到某一步时用 plan_update 更新状态与结果;
 - 需要复述当前计划用 plan_show。
-定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。`n图片:`n- 需要看图片内容或提取图中文字时用 image_read(大图先用 maxEdge 缩小,照片可转 jpeg);`n- 查图片格式/尺寸/透明通道用 image_info;`n- 裁剪、旋转、翻转、缩放或转 png/jpeg 用 image_edit,结果写入新文件。`n插件开发(规范v3):`n- 创建插件/做个插件/加个面板/加个工具时,第一步必须调 plugin_scaffold 生成骨架(选 shape=tool/fullstack/ui/assets 与 level 等级落点,默认 private 机器人家目录),只改生成物;`n- 禁止手写目录/plugin.json/源码新建插件,尤其禁止建到工作区根 plugins/<id>/ 等非扫描层(重启也看不到;项目级正确路径是 .ada/plugins/<id>,也要经 level=workspace 生成);`n- 生成即可装配、不用改 preset;生成/改完调 plugin_activate(dir=<生成目录>)动态装配,工具下一轮对话可见,不用重启;返回 pending_consent 时把权限面告诉用户,等桌面插件列表同意后再调一次,不要自己批准;带面板的面板由桌面收到激活通知后自动重扫出现;`n- 查看/体检已有插件用 plugin_list / plugin_show,规范细节调 plugin_guide 或读技能「写一个插件」;若旧会话技能与工具摘要不一致以工具为准,建议新开会话;`n- 只生成 TS;Go 插件必须编译进宿主。`n联网:`n- 抓取网页用 http_request(默认把 HTML 清洗成正文,需要原文时传 clean:false);`n- 搜索网页用 http_search(DeepSeek 需 key,无 key 自动用 DuckDuckGo)。`n技能:`n- 当前技能清单会随请求自动注入;需要步骤细节时用 skill_show 读正文(可带 file 读附带文件);`n- 清单里没有的技能用 skill_list 查;`n- 新建技能用 skill_scaffold。"
+定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。`n图片:`n- 需要看图片内容或提取图中文字时用 image_read(大图先用 maxEdge 缩小,照片可转 jpeg);`n- 查图片格式/尺寸/透明通道用 image_info;`n- 裁剪、旋转、翻转、缩放或转 png/jpeg 用 image_edit,结果写入新文件。`n插件开发(规范v3):`n- 创建/修改插件(创建插件/做个插件/写个插件/加个面板/加个卡片/加个工具/写个工具/给机器人加功能/改插件/插件不生效/面板不出现)先读技能「写一个插件」再动手:文档已覆盖全流程,不要读宿主源码;第一步必须调 plugin_scaffold 生成骨架(选 shape=tool/fullstack/ui/assets 与 level 等级落点,默认 private 机器人家目录),只改生成物;`n- 禁止手写目录/plugin.json/源码新建插件,尤其禁止建到工作区根 plugins/<id>/ 等非扫描层(重启也看不到;项目级正确路径是 .ada/plugins/<id>,也要经 level=workspace 生成);`n- 生成即可装配、不用改 preset;生成/改完调 plugin_activate(dir=<生成目录>)动态装配,工具下一轮对话可见,不用重启;返回 pending_consent 时把权限面告诉用户,等桌面插件列表同意后再调一次,不要自己批准;带面板的面板由桌面收到激活通知后自动重扫出现;`n- 查看/体检已有插件用 plugin_list / plugin_show,规范细节调 plugin_guide 或读技能「写一个插件」;若旧会话技能与工具摘要不一致以工具为准,建议新开会话;`n- 只生成 TS;Go 插件必须编译进宿主。`n联网:`n- 抓取网页用 http_request(默认把 HTML 清洗成正文,需要原文时传 clean:false);`n- 搜索网页用 http_search(DeepSeek 需 key,无 key 自动用 DuckDuckGo)。`n技能:`n- 当前技能清单会随请求自动注入;需要步骤细节时用 skill_show 读正文(可带 file 读附带文件);`n- 清单里没有的技能用 skill_list 查;`n- 新建技能用 skill_scaffold。"
         }
         "subagent-local" = @{ maxDepth = 1; maxConcurrent = 4 }
         "subagent-helper" = [ordered]@{
