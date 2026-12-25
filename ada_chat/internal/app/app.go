@@ -124,6 +124,8 @@ type Session struct {
 	Messages            []*Message `json:"messages,omitempty"`
 	// Todo 是 agent 当前的任务计划;随会话持久化,重启后仍可查看。
 	Todo *Todo `json:"todo,omitempty"`
+	// WatchEvents 是单机器人监听的干预记录(见 bot_watch.go),机器人页回看。
+	WatchEvents []BotWatchEvent `json:"watchEvents,omitempty"`
 	// Usage 是最近一轮的模型用量;输入框下方显示缓存命中率与上下文占比。
 	Usage *Usage `json:"usage,omitempty"`
 	// RPCSessionID 是 agent 侧的会话 id;进程重建时用它 session/load 恢复历史。
@@ -399,7 +401,9 @@ type Bot struct {
 	Model string `json:"model,omitempty"`
 	// Thinking 是这个机器人自己选的思考等级（low/medium/high 或供应商里配置的自定义标签）；
 	// 空表示跟随模型的设置。它通过 ADA_LLM_THINKING 注入，最终映射成请求的 reasoning_effort。
-	Thinking  string   `json:"thinking,omitempty"`
+	Thinking string `json:"thinking,omitempty"`
+	// WatchOff 关闭这个机器人的单机监听(默认开,见 bot_watch.go)。
+	WatchOff  bool     `json:"watchOff,omitempty"`
 	Workspace string   `json:"workspace"`
 	State     BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
 	// Orchestration 是这个机器人作为 leader 的编排(名单+任务基准工作区);
@@ -544,6 +548,8 @@ type App struct {
 	watchCfg        WatchConfig
 	watchSentByTask map[int][]time.Time
 	watchAutoSteers map[int]int
+	// botWatchStates 是单机器人监听干预阶梯(内存,回合结束清)。
+	botWatchStates map[int]*botWatchState
 	// approvalOwner 是审批 id → 请求 的同步副本：窗口运行时 a.apply 是异步投递，
 	// DecideApproval 不能只靠界面队列来判断请求属于哪个机器人。
 	approvalMu    sync.Mutex
@@ -1622,6 +1628,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	bot.Permission = permission
 	bot.Workspace = abs
 	bot.Env = normalizeBotEnv(patch.Env)
+	bot.WatchOff = patch.WatchOff
 	if strings.TrimSpace(patch.Icon) != "" {
 		bot.Icon = patch.Icon
 		bot.Color = patch.Color

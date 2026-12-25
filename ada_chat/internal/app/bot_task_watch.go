@@ -328,6 +328,8 @@ func (a *App) watchBotTasks(now time.Time, cfg WatchConfig) {
 		return
 	}
 	a.applyWatchAlerts(a.scanWatch(now, cfg), now)
+	// 单机器人直聊慢路监听与编排 watch 同一 tick(见 bot_watch.go)。
+	a.scanBotSessions(now, cfg)
 }
 
 // ScanWatch 是只读的扫描入口(测试与诊断用):不投递、不改状态。
