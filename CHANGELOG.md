@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 工具面止血、单机器人监听与完成判定（批 I+J+K）
+
+- **批 I 工具面**：tools seam 参数别名归一（old_string→old、content→text 等，按本工具 schema、结果附提示）、schema 错误可操作化（未知字段/did-you-mean/参数表/示例）、edit 未命中给 CRLF/相近行提示；熔断按错误类别计数（横跳不清零）、每工具累计错误预算、相同确定性失败调用短路、连击 2 先注入纠正、熔断附续跑快照。
+- **批 J 单机器人监听**：新 policy 插件 `watch-policy`（只探索不写入/plan 停滞/写后未验证信号，请求前注入，阈值走 preset，agent/rpc preset 已启用）；宿主慢路扫描单机器人直聊会话，干预阶梯 hint→warning→暂停请用户裁决，事件落盘、机器人页开关与最近事件行内可见；编排 watch 不回归。
+- **批 K 完成判定**：plan 步骤加 `acceptance`/`evidence`（seam/工具/宿主 Todo 贯通，plan_update 可带 evidence）；模型宣称完成时核对 plan 全完成、验收步有证据、写后已验证，未满足打回继续（每轮最多 2 次），回合末结构化小结明示改动/验证/剩余。真实窗口与弱模型真会话待复测。
+
 ### 插件创作文档审计收尾（批 H）
 
 - **审计与补全（H2–H4）**：以真机创作会话去重计数（394 次工具调用）与对外 API 面盘点为据做缺口审计（A40 会话缺口/B60 API 面）。技能补操作手册：形态决策表、清单全字段、inject 20 服务表、caps 全表、hostMethods 全集（新 `host-methods.md`）、preset schema（新 `preset.md`）、ctx 真签名（删不存在的 `ctx.inject`）、工具 error 语义、TS 多文件/数据文件边界、bus 限额含 UI poll 4000 rune 截断、槽位 19 与 ui.capabilities 全集分级、ada check 判读表、adat 来源口径；docs 新建 `plugin-api-reference.md`（ada 19/adat 10 子命令签名+判读、登记机制原理），`plugin-authoring.md` 补信任/落点/consent/六态状态机/已知限制；技能触发描述与系统提示指向技能（可发现性）。

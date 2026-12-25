@@ -228,6 +228,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	// 正常结束由模型停止调用工具、Terminate、取消/报错负责；不设调用次数/累计 Token 上限。
 	// 每轮只新建本回合的失败计数(同工具连续失败在结果落盘后熔断)，并预判上下文阈值以自动压缩。
 	guard := newTurnGuard(0)
+	completionBounces := 0
 	guard.maxFailures = effectiveLimit(a.conf.MaxRepeatedFailures, opts.MaxRepeatedFailures, DefaultMaxRepeatedFailures)
 	for step := 1; ; step++ {
 		if err := ctx.Err(); err != nil {
@@ -341,6 +342,14 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			}); err != nil {
 				return TurnResult{}, err
 			}
+			// 完成判定:宣称完成先核对 plan/证据/验证,未满足打回继续。
+			gaps := completionGaps(sess, guard)
+			if len(gaps) > 0 && completionBounces < maxCompletionBounces {
+				completionBounces++
+				guard.hint = bounceText(gaps)
+				continue
+			}
+			res.Text += completionSummary(sess, guard, gaps)
 			return a.finish(ctx, sess, turn, res, userText)
 		}
 

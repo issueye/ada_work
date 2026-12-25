@@ -22,6 +22,9 @@ type TodoStep struct {
 	Content  string `json:"content"`
 	Status   string `json:"status,omitempty"`   // pending | in_progress | completed
 	Priority string `json:"priority,omitempty"` // high | medium | low
+	// Acceptance/Evidence 与 ada_go seam/plan 对齐:验收标准与完成证据。
+	Acceptance string `json:"acceptance,omitempty"`
+	Evidence   string `json:"evidence,omitempty"`
 }
 
 // Counts 返回已完成数与总数,供界面显示 2/5 这类进度。
@@ -161,7 +164,15 @@ func normalizeTodo(t *Todo) {
 		if len([]rune(content)) > 200 {
 			content = string([]rune(content)[:200])
 		}
-		out = append(out, TodoStep{Content: content, Status: status, Priority: priority})
+		acc := strings.TrimSpace(step.Acceptance)
+		if len([]rune(acc)) > 200 {
+			acc = string([]rune(acc)[:200])
+		}
+		ev := strings.TrimSpace(step.Evidence)
+		if len([]rune(ev)) > 300 {
+			ev = string([]rune(ev)[:300])
+		}
+		out = append(out, TodoStep{Content: content, Status: status, Priority: priority, Acceptance: acc, Evidence: ev})
 		if len(out) >= 50 {
 			break
 		}

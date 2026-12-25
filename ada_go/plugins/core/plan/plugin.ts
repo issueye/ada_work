@@ -24,6 +24,8 @@ type Step = {
   content: string
   status?: string
   priority?: string
+  acceptance?: string
+  evidence?: string
 }
 
 type Plan = {
@@ -45,6 +47,8 @@ function planText(p: Plan): string {
     else if (s.status === "completed") marker = "[x]"
     let line = String(i + 1) + ". " + marker + " " + String(s.content || "")
     if (s.priority === "high") line += " (high)"
+    if (s.acceptance) line += " | 验收: " + s.acceptance
+    if (s.evidence) line += " | 证据: " + s.evidence
     lines.push(line)
   }
   return lines.join("\n")
@@ -54,7 +58,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: SET_TOOL,
-      summary: "创建或整体替换当前会话的计划",
+      summary: "创建或整体替换当前会话的计划;每步尽量写 acceptance(验收标准),完成时用 plan_update 带 evidence(命令+结果)",
       input: {
         type: "object",
         required: ["steps"],
@@ -70,6 +74,8 @@ export function apply(ctx: Ctx): void {
                 content: { type: "string", description: "步骤内容" },
                 status: { type: "string", enum: STATUSES },
                 priority: { type: "string", enum: ["high", "medium", "low"] },
+                acceptance: { type: "string", description: "验收标准:怎么算这一步做完" },
+                evidence: { type: "string", description: "完成证据:跑过的命令+结果/改动文件" },
               },
             },
           },
@@ -90,13 +96,14 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: UPDATE_TOOL,
-      summary: "更新计划中某一步的状态(1 开始的序号)",
+      summary: "更新计划中某一步的状态(1 开始的序号);标 completed 时带 evidence 证明验收通过",
       input: {
         type: "object",
         required: ["index", "status"],
         properties: {
           index: { type: "integer", minimum: 1, description: "步骤序号,从 1 开始" },
           status: { type: "string", enum: STATUSES },
+          evidence: { type: "string", description: "完成证据(标 completed 时必填其一:命令+结果/文件清单)" },
         },
       },
     },
@@ -116,7 +123,7 @@ export function apply(ctx: Ctx): void {
         return fail("index 超出范围: " + String(args && args.index) + "(共 " + String(steps.length) + " 步)")
       }
       try {
-        const next = update(index, status) as Plan
+        const next = update(index, status, typeof args?.evidence === "string" ? args.evidence : "") as Plan
         return ok("已更新计划\n" + planText(next))
       } catch (err) {
         return fail(errText(err))

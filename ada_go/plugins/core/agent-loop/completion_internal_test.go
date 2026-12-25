@@ -1,0 +1,77 @@
+package agentloop
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+type fakeSession struct{ events []session.Event }
+
+func (f *fakeSession) ID() string         { return "s" }
+func (f *fakeSession) Meta() session.Meta { return session.Meta{} }
+func (f *fakeSession) Append(evs ...session.Event) ([]uint64, error) {
+	f.events = append(f.events, evs...)
+	return []uint64{uint64(len(f.events))}, nil
+}
+func (f *fakeSession) Events(uint64, int) ([]session.Event, error) { return f.events, nil }
+func (f *fakeSession) Subscribe(uint64) (<-chan session.Event, contract.Dispose) {
+	return nil, func(context.Context) error { return nil }
+}
+func (f *fakeSession) Turn() session.TurnInfo { return session.TurnInfo{} }
+func (f *fakeSession) Fork(uint64) (session.Session, contract.Dispose, error) {
+	return f, func(context.Context) error { return nil }, nil
+}
+func (f *fakeSession) Compact(context.Context, uint64, session.Event) error { return nil }
+func (f *fakeSession) Project(string) (any, error)                          { return nil, nil }
+
+func planSession(steps []planseam.Step) *fakeSession {
+	return &fakeSession{events: []session.Event{{
+		Type: planseam.EventUpdated,
+		Data: planseam.Encode(planseam.Plan{Steps: steps}),
+	}}}
+}
+
+// plan 未完成/缺证据/写后未验证都会被核对打回;纯问答不打扰。
+func TestCompletionGaps(t *testing.T) {
+	g := newTurnGuard(3)
+	g.observe(tools.CallInfo{Name: "plan_set"}, tools.Result{Status: tools.StatusOK})
+	sess := planSession([]planseam.Step{
+		{Content: "改代码", Status: planseam.StatusCompleted, Acceptance: "测试绿"},
+		{Content: "写文档", Status: planseam.StatusInProgress},
+	})
+	gaps := completionGaps(sess, g)
+	joined := strings.Join(gaps, ";")
+	if !strings.Contains(joined, "缺证据") || !strings.Contains(joined, "未完成") {
+		t.Fatalf("应指出缺证据与未完成: %s", joined)
+	}
+	if !strings.Contains(bounceText(gaps), "还差") {
+		t.Fatal("打回文本应列还差什么")
+	}
+	// 补证据+全完成+验证后无差距。
+	g.observe(tools.CallInfo{Name: "write_file", Args: json.RawMessage(`{"path":"a.go"}`)}, tools.Result{Status: tools.StatusOK})
+	g.observe(tools.CallInfo{Name: "run_shell", Args: json.RawMessage(`{"command":"go test"}`)}, tools.Result{Status: tools.StatusOK})
+	done := planSession([]planseam.Step{
+		{Content: "改代码", Status: planseam.StatusCompleted, Acceptance: "测试绿", Evidence: "go test ./... 绿"},
+	})
+	if gaps := completionGaps(done, g); len(gaps) != 0 {
+		t.Fatalf("全满足不应有差距: %v", gaps)
+	}
+	summary := completionSummary(done, g, nil)
+	for _, want := range []string{"a.go", "已跑命令验证", "1/1", "剩余:无"} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("小结缺 %q: %s", want, summary)
+		}
+	}
+	// 纯问答回合:没写入没动 plan,不判定。
+	idle := newTurnGuard(3)
+	if gaps := completionGaps(sess, idle); gaps != nil {
+		t.Fatalf("纯问答不应打回: %v", gaps)
+	}
+}

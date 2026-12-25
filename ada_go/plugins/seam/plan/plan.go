@@ -39,6 +39,9 @@ const (
 	MaxSteps       = 50
 	MaxContentRune = 200
 	MaxTitleRune   = 100
+	// MaxAcceptanceRune / MaxEvidenceRune 限制验收与证据长度:够写命令与结果,不挤占上下文。
+	MaxAcceptanceRune = 200
+	MaxEvidenceRune   = 300
 )
 
 // Step 是计划中的一步。
@@ -46,6 +49,10 @@ type Step struct {
 	Content  string   `json:"content"`
 	Status   Status   `json:"status,omitempty"`
 	Priority Priority `json:"priority,omitempty"`
+	// Acceptance 是这一步的验收标准(怎么算做完);Evidence 是完成证据
+	// (跑过的命令+结果/改动文件)。完成判定靠它们核对,不靠模型自报。
+	Acceptance string `json:"acceptance,omitempty"`
+	Evidence   string `json:"evidence,omitempty"`
 }
 
 // Plan 是一个会话的计划。
@@ -114,6 +121,14 @@ func Normalize(p Plan) (Plan, error) {
 		if !s.Status.Valid() {
 			return Plan{}, fmt.Errorf("第 %d 步状态非法: %s", i+1, s.Status)
 		}
+		s.Acceptance = strings.TrimSpace(s.Acceptance)
+		if len([]rune(s.Acceptance)) > MaxAcceptanceRune {
+			return Plan{}, fmt.Errorf("第 %d 步验收标准不能超过 %d 个字符", i+1, MaxAcceptanceRune)
+		}
+		s.Evidence = strings.TrimSpace(s.Evidence)
+		if len([]rune(s.Evidence)) > MaxEvidenceRune {
+			return Plan{}, fmt.Errorf("第 %d 步证据不能超过 %d 个字符", i+1, MaxEvidenceRune)
+		}
 		if s.Priority == "" {
 			s.Priority = PriorityMedium
 		}
@@ -144,6 +159,12 @@ func Text(p Plan) string {
 		fmt.Fprintf(&b, "%d. %s %s", i+1, marker, s.Content)
 		if s.Priority == PriorityHigh {
 			b.WriteString(" (high)")
+		}
+		if s.Acceptance != "" {
+			b.WriteString(" | 验收: " + s.Acceptance)
+		}
+		if s.Evidence != "" {
+			b.WriteString(" | 证据: " + s.Evidence)
 		}
 		b.WriteString("\n")
 	}

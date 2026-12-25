@@ -113,11 +113,12 @@ func TestProgressReminderBreaksReadOnlyLoops(t *testing.T) {
 	sess, err := ag.Open(ctx, session.Meta{Title: "progress"})
 	kernaltest.NoErr(t, err)
 	res, err := ag.Run(ctx, sess, "直接完成并落盘")
-	if err != nil || res.Text != "done" {
+	// 写后未验证会被完成核对打回两次,最终小结明示差距(批 K)。
+	if err != nil || !strings.HasPrefix(res.Text, "done") || !strings.Contains(res.Text, "【完成核对】") {
 		t.Fatalf("运行结果不符: res=%+v err=%v", res, err)
 	}
-	if res.Steps != 10 || res.ToolCalls != 9 {
-		t.Fatalf("应 8 次调查 + 1 次写入 + 最终答复: %+v", res)
+	if res.Steps != 12 || res.ToolCalls != 9 {
+		t.Fatalf("应 8 次调查 + 1 次写入 + 答复 + 2 次核对打回: %+v", res)
 	}
 	for i := 0; i < 8; i++ {
 		if hasProgressReminder(provider.request(i)) {

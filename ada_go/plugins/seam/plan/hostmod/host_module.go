@@ -26,7 +26,7 @@ func HostModule() pluginhost.HostModule {
 	return hostmod.Stateless("plan", `const host = globalThis.__adaHost;
 export function get() { return JSON.parse(host.dispatch("plan", "get", "{}")); }
 export function set(plan) { return JSON.parse(host.dispatch("plan", "set", JSON.stringify(plan))); }
-export function update(index, status) { return JSON.parse(host.dispatch("plan", "update", JSON.stringify({ index: Number(index), status: String(status) }))); }
+export function update(index, status, evidence) { return JSON.parse(host.dispatch("plan", "update", JSON.stringify({ index: Number(index), status: String(status), evidence: evidence == null ? "" : String(evidence) }))); }
 `, call)
 }
 
@@ -66,8 +66,9 @@ func call(ctx context.Context, _ pluginhost.CallInfo, method string, payload []b
 		return b, nil
 	case "update":
 		var req struct {
-			Index  int    `json:"index"`
-			Status string `json:"status"`
+			Index    int    `json:"index"`
+			Status   string `json:"status"`
+			Evidence string `json:"evidence,omitempty"`
 		}
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, fmt.Errorf("ada:plan.update 参数非法: %w", err)
@@ -88,6 +89,14 @@ func call(ctx context.Context, _ pluginhost.CallInfo, method string, payload []b
 			return nil, fmt.Errorf("ada:plan.update 的 index 超出范围: %d(共 %d 步)", req.Index, len(p.Steps))
 		}
 		p.Steps[req.Index-1].Status = st
+		if req.Evidence != "" {
+			p.Steps[req.Index-1].Evidence = req.Evidence
+		}
+		normalized, err := plan.Normalize(p)
+		if err != nil {
+			return nil, err
+		}
+		p = normalized
 		if err := appendPlan(sess, p); err != nil {
 			return nil, fmt.Errorf("ada:plan.update 写入失败: %w", err)
 		}

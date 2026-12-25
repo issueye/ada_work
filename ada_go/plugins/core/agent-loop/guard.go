@@ -57,6 +57,7 @@ type turnGuard struct {
 	verifiedAfterWrite bool
 	toolErrors         int
 	repeatedCalls      int
+	planTouched        bool
 }
 
 func newTurnGuard(maxFailures int) *turnGuard {
@@ -122,6 +123,9 @@ func (g *turnGuard) observe(call tools.CallInfo, tr tools.Result) {
 	category, failed := errorCategory(tr)
 	if !failed {
 		delete(g.failures, name)
+		if name == "plan_set" || name == "plan_update" {
+			g.planTouched = true
+		}
 		if writeTools[name] {
 			g.writes++
 			g.stepsSinceWrite = 0
