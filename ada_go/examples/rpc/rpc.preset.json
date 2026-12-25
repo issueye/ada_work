@@ -36,7 +36,7 @@
         "computer_displays", "computer_screenshot", "computer_mouse_click", "computer_mouse_move",
         "computer_keyboard_type", "computer_keyboard_key", "computer_uia_list",
         "computer_window_list", "computer_window_click", "computer_script_run", "plugin_scaffold",
-        "plugin_activate"
+        "plugin_activate", "subagent"
       ]
     },
     "tool-helper": {

@@ -11,7 +11,7 @@ import { run as runSubagent } from "ada:subagent"
 import { section as registerSection } from "ada:prompt"
 import { errText, fail } from "ada:tool"
 
-const TOOL_NAME = "subagent"
+const SUBAGENT_TOOL = "subagent"
 const DEFAULT_RESULT_CHARS = 8192
 const DEFAULT_TOOL_TIMEOUT_MS = 15 * 60 * 1000
 const MAX_TOOL_TIMEOUT_MS = 30 * 60 * 1000
@@ -172,7 +172,7 @@ export function apply(ctx: Ctx, config?: Config): void {
 
   ctx.tool(
     {
-      name: TOOL_NAME,
+      name: SUBAGENT_TOOL,
       summary: "委派一个子代理完成独立任务;子代理有独立会话与工具范围,只返回摘要",
       timeoutMs: s.toolTimeoutMs,
       input: {

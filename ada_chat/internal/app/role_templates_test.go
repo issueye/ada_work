@@ -240,3 +240,23 @@ func TestCreateOrchMemberFromRoleTemplate(t *testing.T) {
 		t.Fatalf("新建组员应安装配套技能: %v", err)
 	}
 }
+
+// TestBuiltinTemplatesCarryToolDiscipline 批 L:每个内置模板出口都带工具纪律段。
+func TestBuiltinTemplatesCarryToolDiscipline(t *testing.T) {
+	for _, tpl := range BuiltinBotTemplates() {
+		for _, want := range []string{"工具纪律", "plan_set", "acceptance", "evidence", "path/old/new", "subagent", "SOUL.md"} {
+			if !strings.Contains(tpl.Instruction, want) {
+				t.Fatalf("%s 模板缺纪律要点 %q", tpl.Name, want)
+			}
+		}
+		byKey := (&App{}).BotTemplateByKey(tpl.Key)
+		if byKey == nil || !strings.Contains(byKey.Instruction, "工具纪律") {
+			t.Fatalf("%s 按 key 出口缺纪律段", tpl.Name)
+		}
+	}
+	for _, tpl := range (&App{}).BotTemplates() {
+		if tpl.Builtin && !strings.Contains(tpl.Instruction, "工具纪律") {
+			t.Fatalf("%s 列表出口缺纪律段", tpl.Name)
+		}
+	}
+}

@@ -149,7 +149,7 @@ export function apply(ctx: Ctx, config?: Config): void {
 
   ctx.tool({
     name: "memory_write",
-    summary: "记住一条长期事实/偏好;正文相同的记忆会合并(同一作用域内幂等)。默认写自己的作用域;scope=\"leader\" 写编排共享记忆(名单成员都看得到),在多个名单里写 leader:<leaderId>",
+    summary: "记住一条长期事实/偏好(名字/性格/语气等人格设定不写这里,属于家目录 SOUL.md);正文相同的记忆会合并(同一作用域内幂等)。默认写自己的作用域;scope=\"leader\" 写编排共享记忆(名单成员都看得到),在多个名单里写 leader:<leaderId>",
     input: {
       type: "object", required: ["text"],
       properties: {

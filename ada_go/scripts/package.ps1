@@ -507,7 +507,7 @@ try {
         "llm-retry" = @{ maxRetries = 2; baseDelayMs = 500; maxDelayMs = 4000 }
         "system-prompt" = @{
             tools = $executionRules + "`n" + $reportRules + "`n计划:
-- 多步骤任务先 plan_set 建计划;
+- 多步骤任务先 plan_set 建计划,每步写 acceptance,完成时 plan_update 带 evidence;大范围探索/独立审查/并行调研用 subagent 委派(explore/review),不要堆在自己上下文;
 - 推进到某一步时用 plan_update 更新状态与结果;
 - 需要复述当前计划用 plan_show。
 定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。`n图片:`n- 需要看图片内容或提取图中文字时用 image_read(大图先用 maxEdge 缩小,照片可转 jpeg);`n- 查图片格式/尺寸/透明通道用 image_info;`n- 裁剪、旋转、翻转、缩放或转 png/jpeg 用 image_edit,结果写入新文件。`n插件开发(规范v3):`n- 创建/修改插件(创建插件/做个插件/写个插件/加个面板/加个卡片/加个工具/写个工具/给机器人加功能/改插件/插件不生效/面板不出现)先读技能「写一个插件」再动手:文档已覆盖全流程,不要读宿主源码;第一步必须调 plugin_scaffold 生成骨架(选 shape=tool/fullstack/ui/assets 与 level 等级落点,默认 private 机器人家目录),只改生成物;`n- 禁止手写目录/plugin.json/源码新建插件,尤其禁止建到工作区根 plugins/<id>/ 等非扫描层(重启也看不到;项目级正确路径是 .ada/plugins/<id>,也要经 level=workspace 生成);`n- 生成即可装配、不用改 preset;生成/改完调 plugin_activate(dir=<生成目录>)动态装配,工具下一轮对话可见,不用重启;返回 pending_consent 时把权限面告诉用户,等桌面插件列表同意后再调一次,不要自己批准;带面板的面板由桌面收到激活通知后自动重扫出现;`n- 查看/体检已有插件用 plugin_list / plugin_show,规范细节调 plugin_guide 或读技能「写一个插件」;若旧会话技能与工具摘要不一致以工具为准,建议新开会话;`n- 只生成 TS;Go 插件必须编译进宿主。`n联网:`n- 抓取网页用 http_request(默认把 HTML 清洗成正文,需要原文时传 clean:false);`n- 搜索网页用 http_search(DeepSeek 需 key,无 key 自动用 DuckDuckGo)。`n技能:`n- 当前技能清单会随请求自动注入;需要步骤细节时用 skill_show 读正文(可带 file 读附带文件);`n- 清单里没有的技能用 skill_list 查;`n- 新建技能用 skill_scaffold。"
@@ -520,6 +520,12 @@ try {
                 explore = [ordered]@{
                     description = "只读探索:搜索与读文件,不改任何东西"
                     prompt = "你是只读探索子代理。只回报发现、位置与不确定点;不要修改文件,不要执行命令。"
+                    timeoutSeconds = 600
+                    tools = @{ allow = @("read_file", "search_files", "search_code", "list_dir") }
+                }
+                review = [ordered]@{
+                    description = "独立审查:只读核对改动/方案,按严重度报问题与证据,不改任何东西"
+                    prompt = "你是独立审查子代理。只读核对交办的改动或方案:逐条给出问题、严重度、证据位置与建议;没问题就明说。不要修改文件,不要执行命令,不要替交付方圆场。"
                     timeoutSeconds = 600
                     tools = @{ allow = @("read_file", "search_files", "search_code", "list_dir") }
                 }
@@ -548,7 +554,7 @@ try {
             "session-jsonl" = @{ dir = "workspace/.ada/sessions" }
             "system-prompt" = @{
                 tools = "计划:
-- 多步骤任务先 plan_set 建计划;
+- 多步骤任务先 plan_set 建计划,每步写 acceptance,完成时 plan_update 带 evidence;大范围探索/独立审查/并行调研用 subagent 委派(explore/review),不要堆在自己上下文;
 - 推进到某一步时用 plan_update 更新状态与结果;
 - 需要复述当前计划用 plan_show。
 定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。" + "`n" + $reportRules

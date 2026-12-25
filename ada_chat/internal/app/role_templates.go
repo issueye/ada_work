@@ -50,6 +50,19 @@ const (
 	SkillAutomationTesting      = "automation-testing"
 )
 
+
+// toolDiscipline 是所有角色共用的工具纪律(批 L):写成可观测行为契约,
+// 每条都对应批 I/J/K 的监听信号,违规能被监听定位到具体哪条。
+const toolDiscipline = `
+
+工具纪律(行为契约,监听会按此核对):
+1. 先 plan 后探索:多步骤任务第一步用 plan_set 建计划,每步写 acceptance(怎么算完成);完成时 plan_update 带 evidence(命令与结果/文件清单)。没有计划就长时间探索会被监听提醒。
+2. 参数名以工具 schema 为准:edit_file 是 path/old/new(不是 old_string/new_string);报错说缺字段时先对照错误里的参数表改名,不要原样重试。
+3. 连续失败换策略:同一工具连错 2 次就停下来换方法(先读文件/查 schema/整文件重写/换工具);相同调用不要重复,熔断前监听会注入纠正,照纠正做。
+4. 探索超阈值派 subagent:大范围只读探索、独立审查、多个互不依赖的调查,用 subagent 工具委派(explore=只读探索,review=独立审查),prompt 写清目标/范围/验收;不要把几十次只读调用堆在自己上下文里。
+5. 完成前验证:有写入必须跑构建/测试并把结果写进 evidence;plan 没全完成、验收步没证据、写后未验证时不要宣称完成,会被完成核对打回。
+6. 人格与记忆分开:名字、性格、语气、价值观属于 SOUL.md(家目录根文件,用户在机器人对话框灵魂页改);memory_write 只记事实、偏好与决定,不要把「我叫什么/我是什么性格」写进记忆。`
+
 // builtinBotTemplates 的顺序就是「新建机器人」里角色卡片的展示顺序。
 var builtinBotTemplates = []BotTemplate{{
 	Key:         BotRoleProjectManager,
@@ -222,11 +235,19 @@ var builtinBotTemplates = []BotTemplate{{
 5. 把稳定的产品决定写共享记忆（memory_write scope="leader"）；不要编造用户数据、优先级依据或已经确认的结论。`,
 }}
 
+// cloneBuiltinTemplate 克隆内置模板并拼上工具纪律;所有内置模板出口都走这里,
+// 保证新建机器人拿到的 Instruction 必带纪律段。
+func cloneBuiltinTemplate(t BotTemplate) BotTemplate {
+	c := cloneBotTemplate(t)
+	c.Instruction += toolDiscipline
+	return c
+}
+
 // BuiltinBotTemplates 返回内置角色模板的副本，顺序即角色卡片顺序。
 func BuiltinBotTemplates() []BotTemplate {
 	out := make([]BotTemplate, 0, len(builtinBotTemplates))
 	for _, t := range builtinBotTemplates {
-		out = append(out, cloneBotTemplate(t))
+		out = append(out, cloneBuiltinTemplate(t))
 	}
 	return out
 }

@@ -7,6 +7,11 @@
 
 ## 未发布
 
+### 设定与 subagent 暴露（批 L）
+
+- **工具纪律进角色模板**：五角色 Instruction 统一拼「工具纪律」行为契约（先 plan 后探索、acceptance/evidence、edit 参数 path/old/new、连错换策略、探索超阈值派 subagent、完成前验证、人格归 SOUL.md 不进 memory），与批 J/K 监听信号对齐；所有内置模板出口单源拼装。
+- **subagent 直接暴露**：进 tool-expose 事实源（示例 preset 已重生成），不再藏 tool_find 后；发布 preset 新增只读 `review` 档案（独立审查）与 explore 并列；系统提示计划段补 acceptance/evidence 与 subagent 触发条件；memory_write 摘要明示人格设定归 SOUL.md。
+
 ### 工具面止血、单机器人监听与完成判定（批 I+J+K）
 
 - **批 I 工具面**：tools seam 参数别名归一（old_string→old、content→text 等，按本工具 schema、结果附提示）、schema 错误可操作化（未知字段/did-you-mean/参数表/示例）、edit 未命中给 CRLF/相近行提示；熔断按错误类别计数（横跳不清零）、每工具累计错误预算、相同确定性失败调用短路、连击 2 先注入纠正、熔断附续跑快照。

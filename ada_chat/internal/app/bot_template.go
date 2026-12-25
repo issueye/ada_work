@@ -43,7 +43,7 @@ func (a *App) BotTemplates() []BotTemplate {
 	out := make([]BotTemplate, 0, len(builtinBotTemplates)+len(a.Prefs.BotTemplates))
 	seen := make(map[string]bool, len(builtinBotTemplates))
 	for _, t := range builtinBotTemplates {
-		out = append(out, cloneBotTemplate(t))
+		out = append(out, cloneBuiltinTemplate(t))
 		seen[strings.ToLower(t.Key)] = true
 	}
 	for _, t := range a.Prefs.BotTemplates {
@@ -65,7 +65,7 @@ func (a *App) BotTemplateByKey(key string) *BotTemplate {
 	// 内置 key 保留给角色模板；用户存模板时也会避开它们。
 	for _, t := range builtinBotTemplates {
 		if strings.EqualFold(t.Key, key) {
-			out := cloneBotTemplate(t)
+			out := cloneBuiltinTemplate(t)
 			return &out
 		}
 	}
