@@ -195,8 +195,10 @@
   [tool-skill-helper.md](../../ada_go/docs/tool-skill-helper.md)。
 - **共享 MCP** 是 `orchestration/mcp.json`：任务进程与 leader 常驻进程读
   这份，其余机器人读自己家目录那份。
-- **共享插件**在 `orchestration/plugins/`，`SharePlugins` 开着才交给进程；
-  插件目录顺序是项目 `.ada/plugins`、编排共享、机器人自带。
+- **共享插件**在 `orchestration/plugins/`，`SharePlugins` 开着才交给进程。
+  它是插件等级模型里的「编排共享」级：目录按全局、编排共享、项目、
+  机器人四级带等级前缀注入，同 id 冲突先比信任再比优先级（项目层
+  不能影子编排共享），细节见 [plugin-levels.md](plugin-levels.md)。
 - **前置说明**：每轮发送前按会话身份注入（leader 视角/成员视角/任务会话
   视角），不落对话记录；没有名单就不注入。leader 视角要求先遵守内置
   `leader-orchestration` 技能（职责边界、派单、监听提醒处理与交付验收

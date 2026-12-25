@@ -1,11 +1,19 @@
 package app
 
-// 插件启用/停用:插件列表页的唯一写入口。
+// 插件启用/停用:等级模型的两层意图(见 docs/plugin-levels.md)。
 //
-// 两侧的机制不同,这里只维护「意图」(Prefs.DisabledPlugins),由各自宿主实现:
-//   - 桌面插件:装载时跳过,或运行期 Unload(下一帧起不再画它的槽位);
-//   - 机器人插件:折算成 ADA_RPC_DISABLE_PLUGINS 注入**新起**的进程,
-//     已运行的进程不受影响(装配在进程启动时定死,与其它进程级设置一致)。
+//   - 全局层默认:Prefs.DisabledPlugins,插件列表页的唯一写入口
+//     (PluginEnabled/SetPluginEnabled);
+//   - 机器人层覆盖:Bot.PluginOverrides 三态(跟随/显式开/显式关),
+//     BotPluginOverride/SetBotPluginOverride 读写。
+//
+// 两侧的机制不同,这里只维护「意图」,由各自宿主实现:
+//   - 桌面插件:装载时跳过,或运行期 Unload(下一帧起不再画它的槽位),
+//     只看全局层;
+//   - 机器人插件:按机器人折算有效停用集(EffectiveDisabledPluginIDs)
+//     注入**新起**的进程,已运行的进程不受影响(装配在进程启动时定死,
+//     与其它进程级设置一致)。固定停用(数据一致性硬约束)在 supervisor
+//     注入时与有效集取并集,机器人显式开覆盖不了它。
 //
 // 为什么不做「运行期热改机器人插件」:agent 的装配是依赖图的拓扑序,
 // 中途摘掉一个 provider 会让依赖它的 fiber 进 pending;那需要整进程重建,
@@ -24,7 +32,7 @@ type DisabledPluginSlot struct {
 	Slot     string `json:"slot"`
 }
 
-// PluginEnabled 报告某个插件是否被用户停用。
+// PluginEnabled 报告全局层默认是否停用某个插件(不看机器人覆盖)。
 func (a *App) PluginEnabled(id string) bool {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -79,13 +87,113 @@ func (a *App) SetPluginEnabled(id string, enabled bool) (bool, error) {
 	return true, nil
 }
 
-// DisabledPluginsCSV 返回逗号分隔的停用列表,供 ADA_RPC_DISABLE_PLUGINS 使用。
-//
-// 空列表返回空串:宿主要按「空值不注入」处理,而不是注入一个空串
-// (后者在 ada_go 侧会被当成「没有停用」,但多一个环境变量没有意义)。
-func (a *App) DisabledPluginsCSV() string {
-	list := a.DisabledPluginIDs()
-	return strings.Join(list, ",")
+// PluginOverride 是机器人对单个插件启停的三态覆盖。
+type PluginOverride int
+
+const (
+	// OverrideFollow 跟随全局层默认(覆盖表里缺席)。
+	OverrideFollow PluginOverride = iota
+	// OverrideOn 显式开:覆盖全局停用。
+	OverrideOn
+	// OverrideOff 显式关:优先于全局启用。
+	OverrideOff
+)
+
+// BotPluginOverride 查询机器人对某插件的三态覆盖;机器人不存在按跟随处理。
+func (a *App) BotPluginOverride(botID int, pluginID string) PluginOverride {
+	b := a.BotByID(botID)
+	pluginID = strings.TrimSpace(pluginID)
+	if b == nil || pluginID == "" {
+		return OverrideFollow
+	}
+	on, ok := b.PluginOverrides[pluginID]
+	if !ok {
+		return OverrideFollow
+	}
+	if on {
+		return OverrideOn
+	}
+	return OverrideOff
+}
+
+// SetBotPluginOverride 设置机器人的三态覆盖并落盘;返回是否有变化。
+// OverrideFollow 删除覆盖记录(回到跟随全局)。写盘失败回滚内存,
+// 与 SetPluginEnabled 同一先例。落盘走 SaveState:覆盖表在 Bot 上,
+// 随 state.json 持久化(不是 Prefs 的配置文件)。
+func (a *App) SetBotPluginOverride(botID int, pluginID string, override PluginOverride) (bool, error) {
+	pluginID = strings.TrimSpace(pluginID)
+	if pluginID == "" {
+		return false, fmt.Errorf("插件 id 不能为空")
+	}
+	b := a.BotByID(botID)
+	if b == nil {
+		return false, fmt.Errorf("机器人不存在")
+	}
+	if a.BotPluginOverride(botID, pluginID) == override {
+		return false, nil
+	}
+	old := b.PluginOverrides
+	next := make(map[string]bool, len(old)+1)
+	for k, v := range old {
+		next[k] = v
+	}
+	switch override {
+	case OverrideFollow:
+		delete(next, pluginID)
+	case OverrideOn:
+		next[pluginID] = true
+	case OverrideOff:
+		next[pluginID] = false
+	default:
+		return false, fmt.Errorf("未知的插件覆盖状态 %d", override)
+	}
+	if len(next) == 0 {
+		next = nil
+	}
+	b.PluginOverrides = next
+	if err := a.SaveState(); err != nil {
+		b.PluginOverrides = old
+		return true, err
+	}
+	return true, nil
+}
+
+// EffectivePluginEnabled 计算某机器人的插件有效启停:显式覆盖优先,
+// 缺席跟随全局层默认。不含固定停用硬约束——那一层在 supervisor
+// 注入时取并集,界面展示有效状态时要把这点算进去。
+func (a *App) EffectivePluginEnabled(b *Bot, pluginID string) bool {
+	pluginID = strings.TrimSpace(pluginID)
+	if b != nil && pluginID != "" {
+		if on, ok := b.PluginOverrides[pluginID]; ok {
+			return on
+		}
+	}
+	return a.PluginEnabled(pluginID)
+}
+
+// EffectiveDisabledPluginIDs 折算某机器人的有效停用集(排序):
+// (全局停用 − 机器人显式开) ∪ 机器人显式关。supervisor 把它注入
+// ADA_RPC_DISABLE_PLUGINS,并与固定停用取并集(硬约束不可覆盖)。
+func (a *App) EffectiveDisabledPluginIDs(b *Bot) []string {
+	set := map[string]bool{}
+	for _, id := range a.Prefs.DisabledPlugins {
+		set[id] = true
+	}
+	if b != nil {
+		for id, on := range b.PluginOverrides {
+			if on {
+				delete(set, id)
+			} else {
+				set[id] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for id := range set {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // PluginSlotEnabled 报告某个桌面插件的某个槽位是否启用（未在停用表中即启用）。

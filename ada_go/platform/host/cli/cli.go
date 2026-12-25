@@ -648,7 +648,7 @@ func cmdRPCContext(ctx context.Context, args []string, in io.Reader, out, errOut
 		return 1
 	}
 	if err := loadExtraPlugins(&manifests, os.Getenv); err != nil {
-		fmt.Fprintln(errOut, "加载团队插件失败:", err)
+		fmt.Fprintln(errOut, "加载外部插件失败:", err)
 		return 1
 	}
 	if cwdErr == nil {
@@ -793,58 +793,35 @@ func cmdRelayContext(ctx context.Context, args []string, out, errOut io.Writer) 
 	return 0
 }
 
-// loadExtraPlugins 加载桌面宿主注入的额外插件目录（团队工作区的 plugins/）。
-// 同 id 的第一份清单优先:内置/发布 preset 不应被工作区里的同名插件悄悄替换。
+// lastPluginConflicts 是最近一次 loadExtraPlugins 的冲突裁决记录,
+// 供宿主界面查询展示(冲突不静默吞,见 platform/plugin 的等级规则)。
+var lastPluginConflicts []plugin.Conflict
+
+// LastPluginConflicts 返回最近一次外部插件装载的冲突清单(副本)。
+func LastPluginConflicts() []plugin.Conflict {
+	return append([]plugin.Conflict(nil), lastPluginConflicts...)
+}
+
+// loadExtraPlugins 加载宿主注入的外部插件目录(ADA_RPC_PLUGIN_DIRS)。
+//
+// 每项是 `等级=路径`(global/shared/workspace/private),等级决定同 id
+// 冲突的覆盖权,规则与裁决在 platform/plugin.MergeScoped;这里只做
+// 解析、打印与保留冲突清单。旧的无前缀纯路径格式不再接受:等级决定
+// 信任,猜默认等级等于替注入方做信任决定。
 func loadExtraPlugins(manifests *[]*plugin.Manifest, getenv func(string) string) error {
 	if getenv == nil {
 		return nil
 	}
-	raw := strings.TrimSpace(getenv("ADA_RPC_PLUGIN_DIRS"))
-	if raw == "" {
-		return nil
+	dirs, err := plugin.ParseScopedDirs(getenv("ADA_RPC_PLUGIN_DIRS"))
+	if err != nil {
+		return fmt.Errorf("ADA_RPC_PLUGIN_DIRS: %w", err)
 	}
-	seen := map[string]bool{}
-	for _, m := range *manifests {
-		if m != nil {
-			seen[m.ID] = true
-		}
-	}
-	for i, dir := range strings.Split(raw, string(os.PathListSeparator)) {
-		if i >= 32 {
-			return fmt.Errorf("ADA_RPC_PLUGIN_DIRS 最多 32 个目录")
-		}
-		dir = strings.TrimSpace(dir)
-		if dir == "" {
-			continue
-		}
-		abs, err := filepath.Abs(dir)
-		if err != nil {
-			return err
-		}
-		info, err := os.Stat(abs)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return err
-		}
-		if !info.IsDir() {
-			continue
-		}
-		extra, err := plugin.LoadDir(abs)
-		if err != nil {
-			// 团队工作区里的插件是用户/agent 生成的，单个坏清单不能拖垮
-			// 整个成员进程：跳过该目录，把原因写到 stderr 供排查。
-			fmt.Fprintf(os.Stderr, "跳过无效团队插件目录 %s: %v\n", abs, err)
-			continue
-		}
-		for _, m := range extra {
-			if m == nil || m.Kind == "ui" || seen[m.ID] {
-				continue
-			}
-			seen[m.ID] = true
-			*manifests = append(*manifests, m)
-		}
+	lastPluginConflicts = plugin.MergeScoped(manifests, dirs, func(format string, args ...any) {
+		fmt.Fprintf(os.Stderr, format+"\n", args...)
+	})
+	for _, c := range lastPluginConflicts {
+		fmt.Fprintf(os.Stderr, "插件冲突 %s:保留 %s(%s),丢弃 %s(%s):%s\n",
+			c.ID, c.KeptScope, c.KeptDir, c.DroppedScope, c.DroppedDir, c.Reason)
 	}
 	return nil
 }

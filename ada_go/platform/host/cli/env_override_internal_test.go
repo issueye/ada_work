@@ -107,20 +107,32 @@ func TestLoadExtraPlugins(t *testing.T) {
 	manifests := []*plugin.Manifest{{ID: "extra-plugin"}}
 	if err := loadExtraPlugins(&manifests, func(k string) string {
 		if k == "ADA_RPC_PLUGIN_DIRS" {
-			return dir + string(os.PathListSeparator) + filepath.Join(dir, "missing")
+			return "workspace=" + dir + string(os.PathListSeparator) + "private=" + filepath.Join(dir, "missing")
 		}
 		return ""
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if len(manifests) != 1 {
-		t.Fatalf("同 id 不应重复追加: %d", len(manifests))
+		t.Fatalf("影子内置同 id 应被拒: %d", len(manifests))
+	}
+	if got := LastPluginConflicts(); len(got) != 1 || got[0].ID != "extra-plugin" || got[0].KeptScope != plugin.ScopeBuiltin {
+		t.Fatalf("冲突应可查询: %+v", got)
+	}
+	// 旧的无等级前缀格式不兼容:直接报错,不猜默认等级。
+	if err := loadExtraPlugins(&manifests, func(k string) string {
+		if k == "ADA_RPC_PLUGIN_DIRS" {
+			return dir
+		}
+		return ""
+	}); err == nil {
+		t.Fatal("无等级前缀的旧格式应报错")
 	}
 
 	manifests = []*plugin.Manifest{{ID: "other"}}
 	if err := loadExtraPlugins(&manifests, func(k string) string {
 		if k == "ADA_RPC_PLUGIN_DIRS" {
-			return dir
+			return "private=" + dir
 		}
 		return ""
 	}); err != nil {
@@ -140,7 +152,7 @@ func TestLoadExtraPlugins(t *testing.T) {
 	manifests = []*plugin.Manifest{{ID: "other"}}
 	if err := loadExtraPlugins(&manifests, func(k string) string {
 		if k == "ADA_RPC_PLUGIN_DIRS" {
-			return bad
+			return "workspace=" + bad
 		}
 		return ""
 	}); err != nil {

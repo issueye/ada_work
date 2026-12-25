@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -483,11 +484,9 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	// /workspace 下,所以必须给绝对路径,由 fs 的白名单放行。
 	env = setEnv(env, "ADA_RPC_MCP_FILE", s.app.MCPFileFor(b))
 	env = setEnv(env, "ADA_RPC_SCHEDULES_FILE", s.app.BotSchedulesFile(b.ID))
-	// 插件目录:项目自带(跟随仓库)、编排共享、机器人自带,三处都可以有。
-	pluginDirs := make([]string, 0, 3)
-	if ws := s.app.EffectiveWorkspace(b); ws != "" {
-		pluginDirs = append(pluginDirs, filepath.Join(ws, ".ada", "plugins"))
-	}
+	// 插件目录按等级注入(等级模型见 docs/plugin-levels.md):每项
+	// `等级=路径`,顺序即等级序——全局、编排共享、项目、机器人。
+	// 等级决定同 id 冲突的覆盖权,由 agent 侧裁决并报告冲突。
 	// 编排上下文:任务进程克隆带 LeaderID,用所属 leader 的共享技能/插件;
 	// leader 常驻进程用自己编排的;普通成员常驻进程不带任何编排共享目录
 	// (它可能在多个名单里,常驻时不替它选)。
@@ -495,23 +494,30 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	if leaderID == 0 && b.Orchestration != nil {
 		leaderID = b.ID
 	}
+	pluginDirs := make([]string, 0, 4)
+	if dir := app.GlobalPluginsDir(); dir != "" {
+		pluginDirs = append(pluginDirs, "global="+dir)
+	}
 	if o := s.app.OrchestrationOf(leaderID); o != nil {
 		env = setEnv(env, "ADA_SKILL_LEADER", s.app.OrchSkillDir(leaderID))
 		// 「共享插件」开关只在这里生效:关着就不把编排插件目录交给进程。
 		if o.SharePlugins {
-			pluginDirs = append(pluginDirs, s.app.OrchPluginsDir(leaderID))
+			pluginDirs = append(pluginDirs, "shared="+s.app.OrchPluginsDir(leaderID))
 		}
 	}
-	pluginDirs = append(pluginDirs, s.app.BotPluginsDir(b.ID))
+	if ws := s.app.EffectiveWorkspace(b); ws != "" {
+		pluginDirs = append(pluginDirs, "workspace="+filepath.Join(ws, ".ada", "plugins"))
+	}
+	pluginDirs = append(pluginDirs, "private="+s.app.BotPluginsDir(b.ID))
 	env = setEnv(env, "ADA_RPC_PLUGIN_DIRS", strings.Join(pluginDirs, string(os.PathListSeparator)))
-	// 用户在插件列表里停用的插件。与固定停用取并集:
-	// 前者是用户意图,后者是数据一致性的硬约束,谁都不能覆盖谁。
-	if extra := disabledPluginsCSV(s.app); extra != "" {
-		merged := extra
-		if cur, ok := findEnv(env, "ADA_RPC_DISABLE_PLUGINS"); ok && cur != "" {
-			merged = cur + "," + extra
+	// 有效停用集:全局层默认叠加这个机器人的显式覆盖(见
+	// app.EffectiveDisabledPluginIDs)。与固定停用取并集:固定停用是
+	// 数据一致性的硬约束,机器人显式开也覆盖不了它。
+	if s.app != nil {
+		merged := mergeDisabledCSV(env, s.app.EffectiveDisabledPluginIDs(b))
+		if merged != "" {
+			env = setEnv(env, "ADA_RPC_DISABLE_PLUGINS", merged)
 		}
-		env = setEnv(env, "ADA_RPC_DISABLE_PLUGINS", merged)
 	}
 	env = applyBotEnv(env, b.Env)
 	// 「环境」页保存的工具路径优先于机器人自己的 PATH 与系统 PATH：它明确指定了
@@ -522,12 +528,26 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	return setWorkspaceTempEnv(env, ws)
 }
 
-// disabledPluginsCSV 读用户的停用列表;App 可能为 nil(测试里的最小宿主)。
-func disabledPluginsCSV(a *app.App) string {
-	if a == nil {
-		return ""
+// mergeDisabledCSV 把有效停用集与 env 里已有的固定停用取并集(去重、排序)。
+// 固定停用只进不出:机器人显式开某个插件也不能把它从并集里摘掉。
+func mergeDisabledCSV(env []string, effective []string) string {
+	set := map[string]bool{}
+	if cur, ok := findEnv(env, "ADA_RPC_DISABLE_PLUGINS"); ok {
+		for _, id := range strings.Split(cur, ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				set[id] = true
+			}
+		}
 	}
-	return a.DisabledPluginsCSV()
+	for _, id := range effective {
+		set[id] = true
+	}
+	out := make([]string, 0, len(set))
+	for id := range set {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return strings.Join(out, ",")
 }
 
 // findEnv 在 key=value 列表里找一个变量。

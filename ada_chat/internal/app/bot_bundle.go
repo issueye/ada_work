@@ -64,6 +64,9 @@ type BotBundleInfo struct {
 	Thinking    string `json:"thinking,omitempty"`
 	Icon        string `json:"icon,omitempty"`
 	Color       string `json:"color,omitempty"`
+	// PluginOverrides 是机器人层插件启停覆盖(见 plugin_toggle.go),
+	// 随包走:它表达「这个机器人要哪些插件」,与全局层默认无关。
+	PluginOverrides map[string]bool `json:"pluginOverrides,omitempty"`
 }
 
 // BotBundleManifest 是 manifest.json 的形状。
@@ -91,14 +94,15 @@ func BundleInfoOf(b *Bot) BotBundleInfo {
 		return BotBundleInfo{}
 	}
 	return BotBundleInfo{
-		Name:        b.Name,
-		Description: b.Description,
-		Instruction: b.Instruction,
-		Permission:  EffectivePermission(b.Permission),
-		Model:       b.Model,
-		Thinking:    b.Thinking,
-		Icon:        b.Icon,
-		Color:       b.Color,
+		Name:            b.Name,
+		Description:     b.Description,
+		Instruction:     b.Instruction,
+		Permission:      EffectivePermission(b.Permission),
+		Model:           b.Model,
+		Thinking:        b.Thinking,
+		Icon:            b.Icon,
+		Color:           b.Color,
+		PluginOverrides: clonePluginOverrides(b.PluginOverrides),
 	}
 }
 
@@ -331,15 +335,16 @@ func (a *App) ImportBot(src string) (*Bot, error) {
 	// 先建记录但不启动进程:家目录按 id 定位,写文件失败就把机器人和项目目录一起撤掉。
 	// 先启动的话,agent 会在空家目录里跑一帧(技能/记忆都是空的),没必要。
 	added, err := a.newBot(Bot{
-		Name:        uniqueBotName(a, man.Bot.Name),
-		Description: man.Bot.Description,
-		Instruction: man.Bot.Instruction,
-		Permission:  man.Bot.Permission,
-		Model:       man.Bot.Model,
-		Thinking:    man.Bot.Thinking,
-		Icon:        man.Bot.Icon,
-		Color:       man.Bot.Color,
-		Workspace:   ws,
+		Name:            uniqueBotName(a, man.Bot.Name),
+		Description:     man.Bot.Description,
+		Instruction:     man.Bot.Instruction,
+		Permission:      man.Bot.Permission,
+		Model:           man.Bot.Model,
+		Thinking:        man.Bot.Thinking,
+		Icon:            man.Bot.Icon,
+		Color:           man.Bot.Color,
+		PluginOverrides: clonePluginOverrides(man.Bot.PluginOverrides),
+		Workspace:       ws,
 	})
 	if err != nil {
 		if created {
@@ -602,4 +607,16 @@ func uniqueBotName(a *App, name string) string {
 		}
 	}
 	return Clip(name+" (导入)", 40)
+}
+
+// clonePluginOverrides 深拷贝覆盖表;空表返回 nil,避免包里出现空对象。
+func clonePluginOverrides(in map[string]bool) map[string]bool {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }

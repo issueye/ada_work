@@ -131,6 +131,17 @@ func (a *App) BotPluginsDir(botID int) string {
 	return homePath(a.BotHome(botID), "plugins")
 }
 
+// GlobalPluginsDir 返回全局插件目录:配置目录下的 .ada/plugins,与全局
+// 技能(.ada/skills)同根,所有机器人共享。配置目录不可用时返回空串。
+// 目录不存在也没关系,agent 侧按「没有全局插件」处理。
+func GlobalPluginsDir() string {
+	cfgFile, err := ConfigFile()
+	if err != nil || cfgFile == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(cfgFile), ".ada", "plugins")
+}
+
 // BotRootDir 返回新建机器人项目目录的根:设置里填了用它,否则用 state.json 旁的 bots/。
 func (a *App) BotRootDir() string {
 	if a == nil {

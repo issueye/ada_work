@@ -156,11 +156,14 @@ type Prefs struct {
 	// BotTemplates 是本机可复用的机器人模板(只存资料,不含路径/env/id)。
 	// 创建机器人时可指定一个模板 key,见 bot_template.go。
 	BotTemplates []BotTemplate `json:"botTemplates,omitempty"`
-	// DisabledPlugins 是用户在插件列表里停用的插件 id(桌面与机器人两侧共用一份)。
+	// DisabledPlugins 是插件启停的**全局层默认**:用户在插件列表里停用的
+	// 插件 id(桌面与机器人两侧共用一份)。每个机器人可用
+	// Bot.PluginOverrides 显式覆盖(开/关),缺席才跟随这份默认;
+	// 等级模型见 docs/plugin-levels.md。
 	//
 	// 两侧的停用机制不同,所以这里只存「意图」,由各自的宿主实现:
-	//   - 桌面插件:跳过装载 / 运行期 Unload;
-	//   - 机器人插件:折算成 ADA_RPC_DISABLE_PLUGINS 注入新起的进程。
+	//   - 桌面插件:跳过装载 / 运行期 Unload(只看全局层,不看机器人覆盖);
+	//   - 机器人插件:按机器人折算有效停用集注入新起的进程。
 	// 都只对新进程或下一次装载生效(机器人插件必须重启进程才能改装配)。
 	DisabledPlugins []string `json:"disabledPlugins,omitempty"`
 	// DisabledPluginSlots 是用户停用的「桌面插件槽位」（只隐藏该插件的一个
@@ -417,6 +420,11 @@ type Bot struct {
 	// 它注入到 ada-rpc-agent 的环境里（优先级高于全局供应商设置，低于宿主保留变量），
 	// 适合放每个机器人自己的 ADA_LLM_API_KEY / ADA_SECRET_* / endpoint 等。
 	Env map[string]string `json:"env,omitempty"`
+	// PluginOverrides 是这个机器人对插件启停的显式覆盖:pluginId -> 开/关,
+	// 缺席表示跟随全局默认(Prefs.DisabledPlugins)。显式开覆盖全局关,
+	// 显式关优先于全局开;固定停用(数据一致性硬约束)不在此表可覆盖范围。
+	// 读写与有效状态计算见 plugin_toggle.go,等级模型见 docs/plugin-levels.md。
+	PluginOverrides map[string]bool `json:"pluginOverrides,omitempty"`
 
 	// 保活状态是瞬时的，不落盘：Retries 是连续失败次数，-1 表示自动重启已暂停；
 	// NextRetry 是计划中的下一次自动重启；LastExit 是最近一次退出原因。

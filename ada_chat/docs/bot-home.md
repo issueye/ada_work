@@ -48,7 +48,7 @@ agent 侧在装配期展开并把目录加进 fs 只读/可写白名单：
 | `ADA_SKILL_LEADER` | 当前编排共享技能目录（任务进程用所属 leader 的，leader 常驻用自己的；普通成员常驻不注入） |
 | `ADA_RPC_MCP_FILE` | 实际生效的 MCP 配置（任务/leader 用编排那份，其余用自己那份） |
 | `ADA_RPC_SCHEDULES_FILE` | 自己的定时任务清单 |
-| `ADA_RPC_PLUGIN_DIRS` | 项目 `.ada/plugins`、编排共享插件（开关开时）、机器人自带插件 |
+| `ADA_RPC_PLUGIN_DIRS` | 四级插件目录带等级前缀按等级序：全局 `<配置目录>/.ada/plugins`、编排共享（开关开时）、项目 `.ada/plugins`、机器人自带（见 [plugin-levels.md](plugin-levels.md)） |
 
 ## 灵魂 SOUL.md
 

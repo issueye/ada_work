@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +14,9 @@ import (
 func TestBaseEnvUsesOrchestration(t *testing.T) {
 	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
 	defer restore()
+	cfgDir := t.TempDir()
+	restoreCfg := app.SetConfigPath(filepath.Join(cfgDir, "config.json"))
+	defer restoreCfg()
 
 	a := &app.App{Prefs: app.Prefs{AgentPreset: "preset.json"}, Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
@@ -44,15 +48,17 @@ func TestBaseEnvUsesOrchestration(t *testing.T) {
 	if got := envValue(env, "ADA_RPC_DISABLE_PLUGINS"); got != "" {
 		t.Fatalf("成员不再被固定停用任务插件, got %q", got)
 	}
+	// 插件目录带等级前缀按等级序注入:全局、编排共享、项目、机器人
+	// (等级模型见 docs/plugin-levels.md)。
 	dirs := envValue(env, "ADA_RPC_PLUGIN_DIRS")
-	for _, want := range []string{
-		filepath.Join(b.Workspace, ".ada", "plugins"), // 项目自带
-		a.OrchPluginsDir(orch.LeaderID),               // 编排共享
-		a.BotPluginsDir(1),                            // 机器人自带
-	} {
-		if !strings.Contains(dirs, want) {
-			t.Fatalf("插件目录应含 %q, got %q", want, dirs)
-		}
+	wantDirs := strings.Join([]string{
+		"global=" + filepath.Join(cfgDir, ".ada", "plugins"),
+		"shared=" + a.OrchPluginsDir(orch.LeaderID),
+		"workspace=" + filepath.Join(b.Workspace, ".ada", "plugins"),
+		"private=" + a.BotPluginsDir(1),
+	}, string(os.PathListSeparator))
+	if dirs != wantDirs {
+		t.Fatalf("插件目录等级序不对:\n got %q\nwant %q", dirs, wantDirs)
 	}
 
 	// 关掉「共享插件」:组的插件目录不再给成员进程,项目自带和机器人自带的不受影响,
@@ -63,10 +69,10 @@ func TestBaseEnvUsesOrchestration(t *testing.T) {
 	}
 	env = sup.baseEnv(b)
 	dirs = envValue(env, "ADA_RPC_PLUGIN_DIRS")
-	if strings.Contains(dirs, a.OrchPluginsDir(orch.LeaderID)) {
-		t.Fatalf("共享插件关着时不该注入组的插件目录, got %q", dirs)
+	if strings.Contains(dirs, "shared=") {
+		t.Fatalf("共享插件关着时不该注入编排共享目录, got %q", dirs)
 	}
-	for _, want := range []string{filepath.Join(b.Workspace, ".ada", "plugins"), a.BotPluginsDir(1)} {
+	for _, want := range []string{"global=", "workspace=" + filepath.Join(b.Workspace, ".ada", "plugins"), "private=" + a.BotPluginsDir(1)} {
 		if !strings.Contains(dirs, want) {
 			t.Fatalf("关掉共享插件不该影响 %q, got %q", want, dirs)
 		}
