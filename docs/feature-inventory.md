@@ -50,7 +50,7 @@
 | SFTP 浏览/文本读写 | plugins/ada_kako | 部分 | `plugins/ada_kako/engine/ssh.go` | 1MiB 上限；无二进制传输/删除/重命名 |
 | 电脑操作（私有桌面） | plugins/computer_use | 部分 | `plugins/computer_use/virtual_windows.go` | Windows 私有 Desktop 隔离；非 Windows 明确报错 |
 | 电脑操作（真实桌面） | plugins/computer_use | 部分 | `plugins/computer_use/platform_windows.go` | 需显式开启；组合键不支持；非安全沙箱 |
-| 子代理 | ada_go | 部分 | `ada_go/plugins/provider/subagent-local/`、`docs/subagent.md` | P0 同步、默认只读、不可嵌套；后台/resume/fork 未完成 |
+| 子代理 | ada_go | 部分 | `ada_go/plugins/provider/subagent-local/`、`docs/subagent.md` | P0 同步、默认只读、不可嵌套；批 L 进 tool-expose 直接暴露、发布 preset explore+review 双档案；后台/resume/fork 未完成 |
 | 桌面 PTY 控制台与进程管理 | ada_chat | 可用 | `ada_chat/internal/plugins/terminal_client.go` | 多标签终端，只管自有进程 |
 
 ## 3. 会话、记忆与协作
@@ -69,7 +69,7 @@
 | 机器人导入导出 | ada_chat | 部分 | `ada_chat/internal/app/bot_bundle.go` | MCP（含 token）不进包；项目组包 .adateam 已删 |
 | 机器人互发/自建/唤醒 | ada_chat | 可用 | `ada_chat/internal/app/bot_ops.go`、`wake.go` | 权限不越级，等待上限 30 分钟 |
 | 桌面定时任务 | ada_chat | 部分 | `ada_chat/internal/app/schedules.go` | cron 补跑一次；关窗后不执行 |
-| 机器人编排与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/orchestration.go`、`bot_task*.go`、`internal/ui/orch.go`、`ada_chat/docs/orchestration.md` | 编排落 leader、成员可多 leader 引用、copy/shared 隔离；侧栏平铺机器人，协作页（名单/任务板/watch 开关）；登记簿已删；现行口径一篇 orchestration.md |
+| 机器人编排与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/orchestration.go`、`bot_task*.go`、`internal/ui/orch.go`、`ada_chat/docs/orchestration.md` | 编排落 leader、成员可多 leader 引用、copy/shared 隔离；侧栏平铺机器人，协作页（名单/任务板/watch 开关）；批 M 单机器人看板整页（plan 四列含 blocked/监听事件/工具健康/subagent/用量/行内留言纠偏）；登记簿已删；现行口径一篇 orchestration.md |
 | 单机器人监听与完成判定 | ada_chat+ada_go | 可用 | `ada_chat/internal/app/bot_watch.go`、`ada_go/plugins/policy/watch-policy/`、`ada_go/plugins/core/agent-loop/completion.go` | 快路 guard+watch-policy、慢路阶梯 hint/warning/暂停、plan acceptance/evidence 核对打回；批 I 工具别名归一与类别熔断 |
 | leader 监听纠偏 | ada_chat | 可用 | `ada_chat/internal/app/bot_task_watch.go`、`ada_chat/docs/orchestration.md` §7 | 停滞提醒与 steer 注入；开关在协作页名单页，无设置页/浮窗；提醒处理并入 `leader-orchestration` 技能 |
 | worktree/写租约/任务接管 | ada_chat | 未完成 | `ada_chat/internal/app/orchestration.go` | 只有常量，相关入口被拒绝（旧设计稿已删） |
