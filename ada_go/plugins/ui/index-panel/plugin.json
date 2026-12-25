@@ -1,0 +1,39 @@
+{
+  "id": "index-panel",
+  "name": "项目索引",
+  "version": "0.1.0",
+  "kind": "ui",
+  "description": "查看 ada_index 进程、语义模型与各工作区索引状态，并可试搜",
+  "inject": {},
+  "caps": [
+    "ui"
+  ],
+  "trust": "builtin",
+  "ui": {
+    "apiVersion": 1,
+    "dir": ".",
+    "entry": "IndexPanel",
+    "components": [
+      "IndexPanel"
+    ],
+    "slots": [
+      {
+        "slot": "page.main",
+        "component": "IndexPanel",
+        "order": 25,
+        "title": "项目索引"
+      }
+    ],
+    "capabilities": [
+      "host.indexPanel.get",
+      "host.indexPanel.setModel",
+      "host.indexPanel.retryModel",
+      "host.indexPanel.search",
+      "host.indexPanel.rebuild",
+      "host.indexPanel.closeRoot",
+      "host.indexPanel.openCacheDir",
+      "host.indexPanel.copyPath"
+    ],
+    "digest": "sha256:5501806777656362877edfeb09dd262287cdf714b5c15a5e2ea1db92c09ed310"
+  }
+}

@@ -63,7 +63,8 @@ func pluginCategoryOf(id string) pluginCategory {
 		"bus-helper",      // 总线助手
 		"pty-console",     // PTY 控制台
 		"computer-use",    // computer_use 操作记录
-		"process-manager": // 受管进程管理
+		"process-manager", // 受管进程管理
+		"index-panel":     // 项目索引进程/模型/工作区状态
 		return pluginCategoryDiagnostics
 	default:
 		return pluginCategoryOther

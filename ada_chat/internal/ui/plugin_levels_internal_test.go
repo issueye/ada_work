@@ -119,6 +119,15 @@ func TestResolvePluginLevel(t *testing.T) {
 	if got := resolvePluginLevel("index-helper", 0, map[string]pluginLevel{"index-helper": levelGlobal}); got != levelGlobal {
 		t.Fatalf("index-helper 全局目录命中应标全局,实际 %v", got)
 	}
+	// index-panel 是内置 UI 但登记为全局级:登记优先于内置标注,
+	// 外部同 id 扫描命中也不影子它(内置 UI 的扫描结果不采信)。
+	if got := resolvePluginLevel("index-panel", SourceDesktop, nil); got != levelGlobal {
+		t.Fatalf("index-panel 应标全局,实际 %v", got)
+	}
+	if got := resolvePluginLevel("index-panel", SourceDesktop,
+		map[string]pluginLevel{"index-panel": levelPrivate}); got != levelGlobal {
+		t.Fatalf("index-panel 不应被外部同 id 影子,实际 %v", got)
+	}
 	for _, tc := range cases {
 		if got := resolvePluginLevel(tc.id, tc.source, scanned); got != tc.want {
 			t.Fatalf("resolve(%s) = %v, want %v", tc.id, got, tc.want)
@@ -181,6 +190,19 @@ func TestOverrideStateAndBadges(t *testing.T) {
 	}
 	if !overrideApplicable(pluginRow{Override: app.OverrideOff}) {
 		t.Fatal("已有覆盖的行必须能改回跟随")
+	}
+	// index-panel 虽标全局级,仍是纯桌面面板:每机器人覆盖恒不适用,
+	// 哪怕来源/等级/已有覆盖看起来都像 agent 侧插件。
+	if overrideApplicable(pluginRow{ID: "index-panel", Source: SourceDesktop | SourceBot,
+		Level: levelGlobal, Override: app.OverrideOff}) {
+		t.Fatal("index-panel 不应能设每机器人覆盖")
+	}
+	if overrideApplicable(pluginRow{ID: "todo-panel", Source: SourceDesktop, Level: levelBuiltin}) {
+		t.Fatal("纯桌面内置 UI 不应能设每机器人覆盖")
+	}
+	// 混合型内置 UI 有 agent 后端,caps 报告过时覆盖照常适用。
+	if !overrideApplicable(pluginRow{ID: "session-stats", Source: SourceDesktop | SourceBot, Level: levelBuiltin}) {
+		t.Fatal("混合型内置 UI 应能设每机器人覆盖")
 	}
 }
 

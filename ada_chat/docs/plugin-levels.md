@@ -95,6 +95,13 @@ supervisor 把四层外部目录按等级序注入 `ADA_RPC_PLUGIN_DIRS`，每�
 有效停用集包含它，宿主 `index.*` 反向 handler 也按同一折算拒绝
 并提示回退 `search_files`。
 
+`index-panel`（项目索引面板，纯桌面 UI）同样归**全局级**：宿主登记
+其等级且登记优先于「内置 UI 按内置标」，插件列表按全局筛选可见、
+全局启停与槽位启停独立；但它不进 agent 装配，不设每机器人覆盖
+（覆盖入口对它恒不适用，混合型内置 UI 不受影响）。语义模型开关
+唯一入口在该面板，设置页原开关/状态行已整删，事实源仍是
+`Prefs.SemanticIndexModel`。
+
 ## 后续（未做）
 
 - per-bot plugin config 覆盖：本批只做启停覆盖，配置覆盖留后续。

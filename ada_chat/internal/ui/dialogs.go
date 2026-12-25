@@ -114,9 +114,6 @@ func (u *UI) savePrefs(c *mui.Context) {
 	u.settingsLeaveConfirm = false
 	// 周期/开关保存后立刻重启循环,不必等下次启动;关闭时这里只停旧循环。
 	u.App.ReloadSkillAuditLoop(u.App.SkillAuditConfig())
-	// 语义索引模型开关保存后立刻应用:开启开始下载/校验,关闭中止
-	// 下载并通知宿主刷新 ada_index 参数(幂等,没变是空操作)。
-	u.App.ApplySemanticIndexModelSetting()
 	if dirty {
 		if u.standaloneSettings && u.settingsApplied != nil {
 			u.settingsApplied()

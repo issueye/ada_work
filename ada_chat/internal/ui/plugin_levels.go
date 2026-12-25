@@ -9,7 +9,9 @@ package ui
 //   - 机器人 caps 报告了的,按内置标(agent 进程装配的外部插件必在
 //     四层目录之一,未命中只剩随程序发布的内置;目录在进程启动后
 //     被改动时,标注要到进程重启才与实际装配一致);
-//   - 桌面内置 UI 插件(plugins.IsBuiltinUI)按内置标;
+//   - 宿主登记的固定等级(registeredPluginLevels)优先于内置标注:
+//     index-panel 虽随宿主发布,归全局级;
+//   - 其余桌面内置 UI 插件(plugins.IsBuiltinUI)按内置标;
 //   - 其余(磁盘安装的桌面插件、停用未装载且不在四层目录的 id)
 //     标未知,不猜。
 //
@@ -313,26 +315,33 @@ func readPluginManifestID(dir string) (string, bool) {
 }
 
 // registeredPluginLevels 是宿主登记的固定等级:随宿主分发、归全局级
-// 的 agent 插件。扫描命中时以扫描为准(用户在机器人层放了同 id 是
+// 的插件。扫描命中时以扫描为准(用户在机器人层放了同 id 是
 // 高信任覆盖,标注应跟实际装配走);未命中时按登记标,不落到
 // 「caps 报告过=内置」的兜底——index-helper 是全局级侧车工具,
 // 不是内置,三态覆盖对它生效(见 docs/plugin-levels.md)。
+// index-panel 是它的纯桌面 UI 面板:同样归全局级,且登记优先于
+// 「内置 UI 按内置标」;但它不进 agent 装配,每机器人覆盖对它
+// 不适用(overrideApplicable 对它恒假)。
 var registeredPluginLevels = map[string]pluginLevel{
 	app.IndexHelperPluginID: levelGlobal,
+	"index-panel":           levelGlobal,
 }
 
 // resolvePluginLevel 定一行的等级标注,口径见文件头。scanned 是四层
 // 目录扫描结果;source 是合并表的来源列。
 func resolvePluginLevel(id string, source PluginSource, scanned map[string]pluginLevel) pluginLevel {
-	if plugins.IsBuiltinUI(id) {
-		// 内置永不被外部同 id 覆盖:外部目录里有同 id 也是被拒的那份。
-		return levelBuiltin
-	}
-	if level, ok := scanned[id]; ok {
+	// 内置 UI 永不被外部同 id 影子:扫描命中内置 UI 的 id 是被拒的那份,
+	// 不采信;非内置的扫描命中优先于登记(index-helper 被机器人层覆盖时
+	// 标注跟实际装配走)。
+	if level, ok := scanned[id]; ok && !plugins.IsBuiltinUI(id) {
 		return level
 	}
+	// 登记等级优先于内置标注:index-panel 随宿主发布但归全局级。
 	if level, ok := registeredPluginLevels[id]; ok {
 		return level
+	}
+	if plugins.IsBuiltinUI(id) {
+		return levelBuiltin
 	}
 	if source.Has(SourceBot) {
 		return levelBuiltin
@@ -391,7 +400,13 @@ func pluginRowBadges(r pluginRow, hasBot bool) []string {
 
 // overrideApplicable 报告这一行能不能设机器人覆盖:机器人 caps 报告
 // 过的、或在四层外部目录里扫到的(agent 侧插件)。纯桌面插件设覆盖
-// 没有意义,且把未装载 id 写进机器人停用集会让 agent 拒绝启动。
+// 没有意义,且把未装载 id 写进机器人停用集会让 agent 拒绝启动;
+// index-panel 虽标全局级仍是纯桌面面板,不能因为等级 external
+// 就给它开每机器人覆盖;混合型内置 UI(session-stats/mcp-client)
+// 有 agent 后端,caps 报告过时覆盖照常适用。
 func overrideApplicable(r pluginRow) bool {
+	if r.ID == "index-panel" {
+		return false
+	}
 	return r.Source.Has(SourceBot) || r.Level.external() || r.Override != app.OverrideFollow
 }

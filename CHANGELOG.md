@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 新增：项目索引面板 index-panel（UI 插件）
+
+- **面板**：新增纯 UI 插件 `index-panel`（`ada_go/plugins/ui/index-panel/`，`page.main` 整页，左侧插件抽屉「运行与诊断」类入口，归全局级、插件列表可见可启停、槽位启停独立）。进程状态（运行/未启动/退避中、PID、协议/sidecar 版本、重启与崩溃计数）、语义模型状态与开关（下载进度/失败重试）、已打开工作区列表（覆盖率、文件/块、generation、待更新、缓存体积、最近更新、构建进度条；空态明示首次 `search_code` 自动打开）、重建索引（清缓存重扫、行内确认）、关闭工作区、打开缓存目录、试搜（hybrid/bm25/vector，结果点击复制绝对路径）。800ms 轮询刷新，弹窗深度 0。
+- **宿主通道**：新增 `host.indexPanel.*` 八个服务（get/setModel/retryModel/search/rebuild/closeRoot/openCacheDir/copyPath），capabilities 精确声明；试搜/操作 root 只认当前机器人工作区或已打开列表，任意路径拒绝；`get` 不强行拉起进程。模型开关与原设置项同一事实源（`Prefs.SemanticIndexModel`），**设置页开关与状态行整删**，面板为唯一入口。
+- **ada_index 0.3.0**（协议仍 v3）：`index.status` 的 root 条目补 `cacheBytes/cacheDir/updatedAt/building/buildDone/buildTotal`；新增 `index.rebuild`（清缓存重扫、保留引用、generation 只升不降、构建中/未打开明示报错）。宿主最低版本升 0.3.0，旧 sidecar 须同批更新。
+
 ### 新增：大文件 assets 机制（批 D）
 
 - **清单声明（D1）**：插件清单 `assets[]` 每项 `{name,url,sha256,size,path}`（https、≤2GiB、≤64 项、落点规范相对路径/保留名拒绝），声明进组合摘要 v2 第四分量受签名绑定，安装 consent 逐项展示名称/大小/来源域名；无 assets 时摘要与旧版逐字一致，旧签名不失效。资产本体不进附加文件摘要，下载前后摘要不变。

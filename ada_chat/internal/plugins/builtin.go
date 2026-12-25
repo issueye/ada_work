@@ -46,6 +46,7 @@ var builtinIDs = []string{
 	"pty-console",
 	"computer-use",
 	"process-manager",
+	"index-panel",
 	"rpc-link",
 	"pet-buddy",
 }
