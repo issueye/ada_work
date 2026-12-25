@@ -605,14 +605,14 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
 `topic/plugin/activated`，待同意发 `topic/plugin/consent-pending`，
 正文是 JSON（pluginId/name/version/dir/scope/status/generation/
 expansion/consentPath/sessionId），attrs 带 `plugin`、`status`。
-桌面据此重扫插件列表、刷新工具明细（G3 接线）。
+桌面宿主在 bus publish 处理里识别这两个主题（批 G3，不依赖 UI 插件订阅）：activated 后重扫插件目录挂载面板、刷新插件列表并重新 hello 刷新工具明细；项目层桌面不扫，面板不挂载并明示。
 
 边界：文件保存不自动热载（无文件监听）；新插件自带 skills 不动态
 注入技能表，桌面重扫/重启后完整可见；assets 通用下载/物化未接线，
 动态激活不触发（与重启同口径）；preset 未启用 caps-static 时新
 caps 授权不灌入（与重启同口径），结果 warnings 明示。
 
-## 5.3 consent 记录与桌面契约（批 G2，桌面 UI 批 G3）
+## 5.3 consent 记录与桌面契约（批 G2/G3）
 
 安全红线：agent 不能自己批准自己的新插件权限。权限面 =
 `caps` / `host` / `hostMethods` / `ui.capabilities` / `assets`
@@ -660,8 +660,12 @@ schema（version=1，records 以 pluginId+dir 为键）：
 `status:"rejected"`、`decidedAt`、`decidedBy`，保留
 `approvedSurface` 与被拒绝的 `surface`。不需要新传输通道：
 agent 再次调 `plugin_activate` 时机器人进程重读记录续跑。
-桌面 UI 应为插件列表行内确认（弹窗深度 ≤1），展示 `expansion`
-明细而不只是插件名。
+桌面 UI 是插件列表行内确认（弹窗深度 0、行内二次确认），逐条展示
+`expansion` 明细而不只是插件名；待同意项读记录文件展示，桌面重启
+后仍在。consent pending/rejected 的外部插件桌面不挂载面板（启动、
+重扫、手动刷新同口径）：激活通知可被 agent 自己伪造，记录才是桌面
+装载的门禁依据。supervisor 显式注入
+`ADA_RPC_PLUGIN_CONSENT_FILE=BotDataDir(botID)/plugin-consent.json`。
 
 启动 gate：有记录且当前权限面未被 `approvedSurface` 覆盖的
 外部插件，启动装配时禁用并告警（pending/rejected 留在扫描层

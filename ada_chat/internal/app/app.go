@@ -524,6 +524,9 @@ type App struct {
 	// onBusUI 是「UI 插件订阅收到消息」的实时通知；由插件宿主注册。
 	// 通知只带订阅与队列深度，消息本身留在队列里等 host.bus.poll 取走。
 	onBusUI func(pluginID, subscriptionID string, queue int)
+	// onPluginNotice 是插件动态激活/待同意通知的宿主钩子;由界面层
+	// 注册,BusPublish 识别 topic/plugin/* 后在 UI 线程回调。
+	onPluginNotice func(PluginNotice)
 	// onChatResult 在任一会话一轮结束时收到最终结果（成功/失败/停止），
 	// 由插件宿主注册后转发给宠物；不按「当前会话」筛选。
 	onChatResult func(ChatResultInfo)

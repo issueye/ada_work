@@ -262,6 +262,13 @@ type Host struct {
 	// 可选纯 UI 插件与安装根插件一样记录来源,因此支持运行期停用后重新启用。
 	loaded map[string]string
 
+	// roots 是 LoadRoots 用过的搜索根;rootsProvider 非空时
+	// Rescan 现算搜索根(新机器人的私有层要进来)。rescanMu
+	// 串行化重扫,通知风暴不交叉拆装同一插件。
+	roots         []string
+	rootsProvider func() []string
+	rescanMu      sync.Mutex
+
 	// msgSlots 是消息级槽位(message.renderer)按消息 key 挂载的实例缓存。
 	// 挂载在 JS 运行时上异步完成,UI 线程只读已经就绪的树。
 	msgMu    sync.Mutex
@@ -474,6 +481,7 @@ func pluginTrust(roots ...string) adat.PluginTrust {
 // 同一个 *plugin.Manifest 既用于分类也用于编译,不再用 map[string]json.RawMessage
 // 二次猜测(ADR 0027 §4)。
 func (h *Host) LoadRoots(roots ...string) ([]string, []error) {
+	h.rememberRoots(roots)
 	var loaded []string
 	var errs []error
 	for _, root := range roots {
@@ -569,6 +577,19 @@ func (h *Host) loadManifest(dir string, m *plugin.Manifest) (string, error) {
 		log.Printf("插件已跳过(用户停用): %s", m.ID)
 		return "", nil
 	}
+	// consent 挡板:待同意/已拒绝的外部插件不挂载面板。激活
+	// 通知可被 agent 自己伪造,记录才是门禁依据;启动重扫与
+	// 手动刷新同口径,不能靠重启桌面绕过同意。内置插件不查
+	// (随发行包,没有 consent 记录)。
+	if h.app != nil && !IsBuiltinUI(m.ID) {
+		if blocked, reason := h.app.PluginConsentBlocked(m.ID, dir); blocked {
+			h.mu.Lock()
+			h.loaded[m.ID] = dir
+			h.mu.Unlock()
+			log.Printf("插件已跳过(consent 未同意): %s", m.ID)
+			return "", fmt.Errorf("%w: %s", errConsentBlocked, reason)
+		}
+	}
 	pkg, err := adat.CompilePluginManifest(dir, m)
 	if err != nil {
 		return "", fmt.Errorf("编译插件 %s: %w", dir, err)
@@ -620,7 +641,15 @@ func (h *Host) checkCapabilities(m *plugin.Manifest) error {
 }
 
 // Unload 卸载一个插件(UI 下一帧起不再画它的槽位)，并回收它的总线订阅。
+// 它正占着整页/抽屉时一并收回占用:停用/卸载动态移除,不留
+// 一个指向已卸载插件的空白页。
 func (h *Host) Unload(id string) error {
+	if ownerOf(&h.pageOwner) == id {
+		h.pageOwner.Store(nil)
+	}
+	if ownerOf(&h.drawerOwner) == id {
+		h.drawerOwner.Store(nil)
+	}
 	if h.app != nil {
 		h.app.BusRemovePlugin(id)
 	}

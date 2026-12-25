@@ -110,6 +110,9 @@ func (a *App) BusPublish(botID, sessionID int, req bus.PublishRequest) (BusPubli
 			res.Envelope.ID, bot.ID, sessionID, res.Envelope.Topic, len(res.Matches), res.Dropped)
 	}
 	a.deliverBus(res, sessionID)
+	// 宿主识别插件激活/待同意通知(不依赖 UI 插件订阅):投递完成后
+	// 回调界面层重扫/展示。只在 agent 身份的发布路径上识别。
+	a.notePluginNotice(bot.ID, topic, req.Text, req.Attrs)
 	return BusPublishView{ID: res.Envelope.ID, Topic: res.Envelope.Topic, Matched: len(res.Matches), Dropped: res.Dropped}, nil
 }
 

@@ -76,6 +76,9 @@ type pluginRow struct {
 	// 还没拉到/不在快照里(纯桌面插件恒为 nil)。运行状态只认它,
 	// Enabled/Override 只是配置意图,不冒充运行状态。
 	Health *app.PluginHealthInfo
+	// Consent 是当前机器人对这个插件的待同意权限申请;nil 表示
+	// 没有待处理申请。行内展示明细与同意/拒绝确认。
+	Consent *app.PluginConsentRecord
 }
 
 // openPluginList 打开插件列表页(整页,占主区)。
@@ -93,6 +96,9 @@ func (u *UI) openPluginList() {
 	u.pluginMisplacedCacheKey = ""
 	// 每次打开重拉健康快照:插件可能在关页期间失败/重载。
 	u.pluginHealthStale = true
+	// 每次打开重读待同意记录:关页期间可能有新申请(事件没到
+	// 或桌面刚重启时靠文件展示)。
+	u.pluginConsentLoaded = false
 }
 
 // openPluginDetail 打开插件列表页并把某个插件推到前面:左侧抽屉点「对话内」
@@ -141,6 +147,13 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 			Meta:  meta,
 			Hint:  "等级按当前机器人四层目录（全局/编排/项目/机器人）扫描判定，未命中的机器人插件按内置标；全局开关是所有机器人的默认，机器人覆盖只对当前机器人、重启进程后生效。",
 			Actions: func() {
+				// 无事件时的手动刷新:重扫目录挂载新面板、移除已
+				// 删除插件、重读待同意记录、刷新工具明细。
+				if kit.Button(c, "刷新", action.ButtonProps{Size: theme.Small}).Clicked() {
+					u.refreshPlugins(bot)
+					c.Invalidate()
+					return
+				}
 				if kit.BackButton(c, "返回对话").Clicked() {
 					u.closePluginList(c)
 				}
@@ -152,6 +165,14 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 			mui.Column(c).Padding(space2XL, space2XL).Gap(spaceLG).Children(func() {
 				// 健康区接管「机器人跑没跑/插件活没活」的说明:无机器人、
 				// 无进程、拉取失败都在区内明示,不再另起一行启停口径文案。
+				if u.pluginNoticeText != "" {
+					mui.Text(c, u.pluginNoticeText).FontSize(fontCaption).
+						TextColor(tk.TextSecondary).LineHeight(1.5)
+				}
+				if u.pluginConsentErr != "" {
+					mui.Text(c, "待同意记录读取失败:"+u.pluginConsentErr).FontSize(fontCaption).
+						TextColor(tk.Error).LineHeight(1.5)
+				}
 				u.pluginHealthSection(c, tk, bot)
 				u.pluginMisplacedSection(c, tk, bot)
 				u.pluginLevelFilterBar(c, tk, rows)
@@ -233,6 +254,31 @@ func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 		}
 	}
 
+	// 待同意申请也要成行:申请中的插件还没装配、不在 caps 里,
+	// 桌面面板也被 consent 挡板拦着,不补行用户就无处确认。
+	// 同 id 多条 pending(不同目录)时行内只挂第一条,其余在
+	// 这条处理完后下一轮刷新出现。
+	consentByID := map[string]*app.PluginConsentRecord{}
+	if bot != nil {
+		for _, rec := range u.cachedPluginConsent(bot) {
+			r := get(rec.PluginID)
+			if r.Consent == nil {
+				record := rec
+				r.Consent = &record
+				consentByID[rec.PluginID] = &record
+			}
+			if r.Source == 0 {
+				r.Source = SourceBot
+			}
+			if r.Name == "" {
+				r.Name = rec.Name
+			}
+			if r.Version == "" {
+				r.Version = rec.PluginVersion
+			}
+		}
+	}
+
 	scanned := u.cachedPluginLevels(bot)
 	for _, id := range order {
 		r := byID[id]
@@ -240,6 +286,13 @@ func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 			r.Name = r.ID
 		}
 		r.Level = resolvePluginLevel(r.ID, r.Source, scanned)
+		// 待同意行的等级以记录 scope 为准:它还没装配,来源列的
+		// 「机器人」只是为了成行,不能触发「未命中=内置」兜底。
+		if rec, ok := consentByID[r.ID]; ok {
+			if level := consentLevel(rec.Scope); level != levelUnknown {
+				r.Level = level
+			}
+		}
 		if bot != nil && u.App != nil {
 			r.Override = u.App.BotPluginOverride(bot.ID, r.ID)
 		}
@@ -364,6 +417,11 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow,
 									Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
 								})
 							}
+							if r.Consent != nil {
+								kit.Tag(c, "待同意", display.TagProps{
+									Variant: display.TagBorderless, Color: display.TagWarning, Size: theme.Small,
+								})
+							}
 							if focused {
 								kit.Tag(c, "从插件面板进入", display.TagProps{
 									Variant: display.TagBorderless, Color: display.TagBlue, Size: theme.Small,
@@ -387,6 +445,7 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow,
 								mui.Text(c, r.Version).FontSize(fontCaption).TextColor(tk.TextTertiary)
 							}
 						})
+						u.pluginConsentSection(c, tk, r, bot)
 						u.pluginRowControls(c, tk, r, bot)
 						if detail != "" && showDetail {
 							kit.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption}).LineHeight(1.5)

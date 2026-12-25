@@ -43,7 +43,7 @@
 | MCP 客户端 | ada_go | 部分 | `ada_go/plugins/tool/mcp-client/` | stdio+Streamable HTTP；resources/prompts 未做 |
 | 提问/确认/通知工具 | ada_go | 可用 | `ada_go/plugins/tool/ask-helper/` | 多题表单；无通道明确拒绝 |
 | 技能列举/脚手架 | ada_go | 可用 | `ada_go/plugins/tool/skill-helper/` | 只读 SKILL.md，不执行技能脚本 |
-| 模型自助生成 TS 插件 | ada_go | 部分 | `ada_go/plugins/tool/plugin-helper/`、`ada_go/examples/fullstack-check/`、`ada_go/platform/check/` | plugin_scaffold 四形态(tool/fullstack/ui/assets)+等级落点、ada check 单目录最小 preset+冒烟、全栈示例与技能配方；批 F 强制先 scaffold（删手写退路、规范 v2 标识）、误放目录落点诊断（plugin_list/桌面列表/check 警告）、preset 拒绝误放引用；批 G1 plugin_activate 动态装配（机器人进程内 adopt/热重载回滚、下一轮可见、bus 激活通知、目录在扫描层即重启持久化不写 preset）；批 G2 consent 记录（pending 落盘机器人 data 目录、同意后再次激活续跑、拒绝持久化、启动 gate 防重启绕过，桌面行内确认 G3）；Go 插件需重编译；真实窗口面板/桌面重扫(G3)/弱模型新会话复测未验 |
+| 模型自助生成 TS 插件 | ada_go | 部分 | `ada_go/plugins/tool/plugin-helper/`、`ada_go/examples/fullstack-check/`、`ada_go/platform/check/` | plugin_scaffold 四形态(tool/fullstack/ui/assets)+等级落点、ada check 单目录最小 preset+冒烟、全栈示例与技能配方；批 F 强制先 scaffold（删手写退路、规范 v2 标识）、误放目录落点诊断（plugin_list/桌面列表/check 警告）、preset 拒绝误放引用；批 G1 plugin_activate 动态装配（机器人进程内 adopt/热重载回滚、下一轮可见、bus 激活通知、目录在扫描层即重启持久化不写 preset）；批 G2 consent 记录（pending 落盘机器人 data 目录、同意后再次激活续跑、拒绝持久化、启动 gate 防重启绕过）；批 G3 桌面动态发现（宿主识别激活/待同意通知重扫挂载面板+重新 hello 刷新明细、consent 行内确认读文件展示、pending/rejected 面板挡板、目录删除动态移除、手动刷新、supervisor 显式注入 consent 文件）；Go 插件需重编译；真实 Windows 窗口面板动态出现/窄窗/弱模型新会话复测未验 |
 | 定时任务工具 | ada_go | 部分 | `ada_go/plugins/tool/schedule-helper/` | 只维护清单，执行靠桌面宿主轮询 |
 | PTY 多会话终端 | plugins/ada_kako | 可用 | `plugins/ada_kako/engine/terminal.go` | 真实 ConPTY/Unix PTY、回放、独立 ada_pty 进程 |
 | SSH 终端 | plugins/ada_kako | 部分 | `plugins/ada_kako/engine/ssh.go` | 仅密码认证；主机密钥未校验（无 known_hosts） |

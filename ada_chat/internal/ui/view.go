@@ -334,6 +334,18 @@ type UI struct {
 	pluginHealthNoProcess bool
 	pluginHealthLoading   bool
 	pluginHealthStale     bool
+	// pluginConsent 是当前机器人待同意的插件权限申请(读
+	// plugin-consent.json,见 plugin_consent.go);pluginConsentLoaded
+	// 为假或机器人变化时重读,激活/待同意通知与手动刷新时失效。
+	// 桌面重启后靠它展示,不只靠事件。pluginConsentConfirm 记录
+	// 行内二次确认进行到哪一步(键 id+dir,值 approve/reject)。
+	// pluginNoticeText 是最近一次动态激活/重扫的结果说明。
+	pluginConsent        []app.PluginConsentRecord
+	pluginConsentBotID   int
+	pluginConsentErr     string
+	pluginConsentLoaded  bool
+	pluginConsentConfirm map[string]string
+	pluginNoticeText     string
 
 	// settingsTab 是常规设置左栏选中的大项(见 settings_pane.go)。
 	settingsTab int
@@ -429,8 +441,15 @@ func (u *UI) SelectConversation(id int) {
 	}
 }
 
-// SetPlugins 接上插件宿主（在开窗前调用）。
-func (u *UI) SetPlugins(h *plugins.Host) { u.Plugins = h }
+// SetPlugins 接上插件宿主（在开窗前调用）。同时注册插件动态
+// 激活通知钩子:机器人激活/待同意通知到达时重扫挂载面板、
+// 刷新列表与工具明细(见 plugin_consent.go)。
+func (u *UI) SetPlugins(h *plugins.Host) {
+	u.Plugins = h
+	if u.App != nil {
+		u.App.SetPluginNoticeHook(u.onPluginNotice)
+	}
+}
 
 // Root 是窗口的内容：每帧由 MyGo 调用，按状态重建。
 func (u *UI) Root(c *mui.Context) {

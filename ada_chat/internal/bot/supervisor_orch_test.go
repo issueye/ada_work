@@ -45,6 +45,11 @@ func TestBaseEnvUsesOrchestration(t *testing.T) {
 	if got := envValue(env, "ADA_RPC_MCP_FILE"); got != a.OrchMCPFile(orch.LeaderID) {
 		t.Fatalf("编排 MCP 应在 leader 家目录, got %q", got)
 	}
+	// consent 记录显式注入成员机器人自己的数据目录(批 G3):
+	// 机器人写 pending、桌面读同一份,不靠推导猜位置。
+	if got := envValue(env, "ADA_RPC_PLUGIN_CONSENT_FILE"); got != a.BotPluginConsentFile(1) {
+		t.Fatalf("consent 记录应注入机器人数据目录, got %q want %q", got, a.BotPluginConsentFile(1))
+	}
 	if got := envValue(env, "ADA_RPC_DISABLE_PLUGINS"); got != "" {
 		t.Fatalf("成员不再被固定停用任务插件, got %q", got)
 	}

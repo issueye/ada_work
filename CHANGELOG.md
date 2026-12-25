@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 桌面动态发现与面板挂载（批 G3）
+
+- **激活通知接线**：桌面宿主在 bus publish 处理里识别 `topic/plugin/activated` 与 `topic/plugin/consent-pending`（不依赖 UI 插件订阅，UI 插件发布同主题不触发）；activated 后异步重扫等级目录挂载 panel.right/page 面板（已装载插件换新版、预编译失败保留旧面板）、重新 hello 刷新工具明细，consent-pending 后重读记录在插件列表对应行内展示。项目层桌面不扫，面板不挂载并明示（agent 侧工具仍可激活）。
+- **consent 行内确认**：待同意项读 `BotDataDir/plugin-consent.json` 展示（桌面重启后仍在），行内逐条展示 expansion 明细，同意/拒绝行内二次确认（弹窗深度 0）；同意写 approved+approvedSurface、拒绝写 rejected 并保留被拒绝 surface，原子写回同一文件，文案明示让机器人再次调用 plugin_activate 续跑。supervisor 显式注入 `ADA_RPC_PLUGIN_CONSENT_FILE`。
+- **挡板与动态移除**：consent pending/rejected 的外部插件桌面不挂载面板（启动/重扫/手动刷新同口径，伪造激活通知也绕不过记录）；目录删除后重扫动态卸载、停用即时移除槽位与整页/抽屉占用。无事件时插件列表「刷新」走同一条重扫。
+
 ### 插件 consent 记录（批 G2）
 
 - **待同意落盘**：新插件/权限面扩大（caps/host/hostMethods/ui.capabilities/assets，与 install consent、Reloader Gate 同口径）未同意时不装配，返回 pending_consent+扩大明细，记录落机器人数据目录 `plugin-consent.json`（推导顺序与 schema 见 plugin-authoring §5.3）；桌面同意后 agent 再次调 plugin_activate 重读记录续跑，不新造传输通道。agent 不能自己批准。

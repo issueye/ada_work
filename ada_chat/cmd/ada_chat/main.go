@@ -96,6 +96,9 @@ func main() {
 		log.Printf("插件宿主不可用: %v", err)
 	} else {
 		view.SetPlugins(host)
+		// 重扫时现算搜索根:启动后新建机器人的私有插件目录
+		// 也要能被动态发现(批 G3)。
+		host.SetRootsProvider(func() []string { return pluginRoots(state) })
 		view.SetOpenPluginWindow(desk.openPluginWindow)
 		host.SetMainWindowHooks(
 			func() { desk.showMainWindow() },
@@ -119,6 +122,10 @@ func main() {
 			log.Printf("插件: 已装载 %v", ids)
 		}
 		for _, e := range loadErrs {
+			if plugins.IsConsentBlocked(e) {
+				log.Printf("插件待同意未挂载: %v", e)
+				continue
+			}
 			log.Printf("插件装载失败: %v", e)
 		}
 		host.Start()

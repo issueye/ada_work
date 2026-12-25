@@ -484,6 +484,11 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	// /workspace 下,所以必须给绝对路径,由 fs 的白名单放行。
 	env = setEnv(env, "ADA_RPC_MCP_FILE", s.app.MCPFileFor(b))
 	env = setEnv(env, "ADA_RPC_SCHEDULES_FILE", s.app.BotSchedulesFile(b.ID))
+	// consent 记录显式注入:机器人进程写 pending、桌面读同一份
+	// 行内确认(批 G2/G3),不靠 schedules 同目录等推导猜位置。
+	// 任务克隆进程也用成员机器人自己的记录(同意是按机器人的)。
+	// 家目录不可用时写空值清掉父进程残留,机器人侧按未注入推导。
+	env = setEnv(env, "ADA_RPC_PLUGIN_CONSENT_FILE", s.app.BotPluginConsentFile(b.ID))
 	// 插件目录按等级注入(等级模型见 docs/plugin-levels.md):每项
 	// `等级=路径`,顺序即等级序——全局、编排共享、项目、机器人。
 	// 等级决定同 id 冲突的覆盖权,由 agent 侧裁决并报告冲突。
@@ -1256,6 +1261,7 @@ var reservedBotEnv = map[string]bool{
 	"ADA_RPC_DISABLE_PLUGINS": true,
 	"ADA_RPC_ENABLE_PLUGINS":  true,
 	"ADA_RPC_PLUGIN_DIRS":     true, "ADA_RPC_MCP_FILE": true,
+	"ADA_RPC_PLUGIN_CONSENT_FILE": true, "ADA_RPC_SCHEDULES_FILE": true,
 	"TEMP": true, "TMP": true, "TMPDIR": true,
 }
 
