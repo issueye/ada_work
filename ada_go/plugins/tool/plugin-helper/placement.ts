@@ -176,7 +176,7 @@ export function misplacedPlugins(dirs: ScaffoldDirs): Misplaced[] {
 // misplacedText 是单条诊断的人话,与 Go 侧 Misplaced.Text 同措辞。
 export function misplacedText(m: Misplaced): string {
   return "插件 " + m.id + " 在 " + m.dir + ":" + m.reason + "。" +
-    "请把整个目录移到 " + m.suggest + ",移动后重启桌面与机器人进程生效。"
+    "请把整个目录移到 " + m.suggest + ",移动后调 plugin_activate 动态装配或重启进程生效。"
 }
 
 // normalizePath 做词法归一:反斜杠转正斜杠,折叠 ./ 与 ../。

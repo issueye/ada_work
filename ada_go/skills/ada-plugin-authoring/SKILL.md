@@ -6,7 +6,7 @@ version: 2.0.0
 
 # 新建 ada 插件
 
-> **插件创作规范 v2。** 若本技能与 `plugin_scaffold` / `plugin_guide` 工具摘要
+> **插件创作规范 v3。** 若本技能与 `plugin_scaffold` / `plugin_guide` 工具摘要
 > 不一致，以工具为准（工具随宿主更新，旧会话加载的技能可能是旧版）；
 > 发现不一致时建议用户新开会话再创作，不要按旧口径继续。
 
@@ -30,9 +30,10 @@ version: 2.0.0
    preset 的场景）。改完生成物后验证：`ada check "<工具回报的目录>"`，
    有工具的再 `--smoke <工具名> --args '<JSON>'`；UI/全栈另跑
    `adat plugin build -write` + `verify`（命令细节见技能「写一个插件」§六）。
-4. **重启才生效**：agent 侧重启机器人进程，带面板的还要重启桌面宿主
-   （或用户在插件列表点启用）。不要杀掉承载当前会话的宿主；校验通过即交付，
-   如实告诉用户重启哪一个。
+4. **调 `plugin_activate` 生效**：agent 侧在运行中的机器人进程内动态装配，
+   工具下一轮对话可见；带面板的面板等桌面重扫/重启（或用户在插件列表
+   点启用）。返回 pending_consent 时把权限面告诉用户、等桌面插件列表
+   同意后再调一次，agent 不能自己批准。不要杀掉承载当前会话的宿主。
 
 Go 插件不能运行期新建：要改 Go 代码、注册 builtins、重新编译宿主。
 
@@ -49,6 +50,6 @@ Go 插件不能运行期新建：要改 Go 代码、注册 builtins、重新编�
 
 | 现象 | 原因 | 修法 |
 |---|---|---|
-| 生成/写完重启看不到 | 建到了非扫描层（如工作区根 `plugins/<id>/`）或没重启对应进程 | 用 `plugin_scaffold` 按等级落点重新生成，重启机器人进程（面板再重启桌面） |
+| 生成/写完看不到 | 建到了非扫描层（如工作区根 `plugins/<id>/`）、没调 plugin_activate、或 pending_consent 未同意 | 用 `plugin_scaffold` 按等级落点重新生成后调 plugin_activate；pending_consent 等用户在桌面插件列表同意后再调一次 |
 | 面板不出现 | 落了 `workspace` 项目层，桌面不扫 | 改落 `private`/`global` 重新生成 |
 | 插件 pending | `inject.required` 服务未启用 | 查技能 references/pitfalls.md，先跑 `ada check <目录>` 看诊断 |

@@ -73,8 +73,8 @@ func TestPluginScaffoldShapes(t *testing.T) {
 			if len(m.Caps) != 0 {
 				t.Fatalf("fullstack 不应声明 caps(third-party 不能声明 verified 的 ui): %v", m.Caps)
 			}
-			if !strings.Contains(text, "重启桌面宿主") || !strings.Contains(text, "panel.right") {
-				t.Fatalf("fullstack 下一步应说清重启与面板位置: %s", text)
+			if !strings.Contains(text, "plugin_activate") || !strings.Contains(text, "panel.right") {
+				t.Fatalf("fullstack 下一步应说清动态装配与面板位置: %s", text)
 			}
 		case "ui":
 			if len(m.Caps) != 1 || m.Caps[0] != "ui" {

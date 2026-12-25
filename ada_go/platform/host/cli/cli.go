@@ -241,9 +241,27 @@ func enterPresetBase(presetPath string) (string, error) {
 //
 // up/inspect 只看启动形态,不激活懒插件(那正是要观察的状态);
 // agent/rpc 在轮次开始前 Ensure,工具面与全量挂载时一致。
+// mountedAssembly 是一次装配的全部持有物:rpc 宿主还要用
+// deferred/lookup 做动态装配(批 G1),其余命令只用前三件。
+type mountedAssembly struct {
+	app      *kernel.App
+	up       *assemble.UpReport
+	lazy     *hostlazy.Manager
+	deferred *assemble.Deferred
+	lookup   assemble.Lookup
+}
+
 func mountLazy(manifests []*plugin.Manifest, report *assemble.Report, out io.Writer) (*kernel.App, *assemble.UpReport, *hostlazy.Manager, error) {
-	if err := builtins.ApplyAutoGrants(manifests); err != nil {
+	mounted, err := mountAssembly(manifests, report, out)
+	if err != nil {
 		return nil, nil, nil, err
+	}
+	return mounted.app, mounted.up, mounted.lazy, nil
+}
+
+func mountAssembly(manifests []*plugin.Manifest, report *assemble.Report, out io.Writer) (*mountedAssembly, error) {
+	if err := builtins.ApplyAutoGrants(manifests); err != nil {
+		return nil, err
 	}
 	logger := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	app := kernel.New(kernel.Options{Logger: logger})
@@ -257,12 +275,12 @@ func mountLazy(manifests []*plugin.Manifest, report *assemble.Report, out io.Wri
 	up, deferred, err := assemble.UpLazy(app, manifests, report, lookup)
 	if err != nil {
 		_ = app.Stop(context.Background())
-		return nil, nil, nil, err
+		return nil, err
 	}
 	lazyMgr := hostlazy.New(deferred, func(format string, args ...any) {
 		fmt.Fprintf(out, format+"\n", args...)
 	})
-	return app, up, lazyMgr, nil
+	return &mountedAssembly{app: app, up: up, lazy: lazyMgr, deferred: deferred, lookup: lookup}, nil
 }
 
 func cmdPlan(args []string, out, errOut io.Writer) int {
@@ -711,12 +729,20 @@ func cmdRPCContext(ctx context.Context, args []string, in io.Reader, out, errOut
 		fmt.Fprintln(errOut, "结果: 不可装配")
 		return 1
 	}
-	app, _, lazyMgr, err := mountLazy(manifests, report, errOut)
+	mounted, err := mountAssembly(manifests, report, errOut)
 	if err != nil {
 		fmt.Fprintln(errOut, "装配失败:", err)
 		return 1
 	}
+	app, lazyMgr := mounted.app, mounted.lazy
 	defer func() { _ = app.Stop(context.Background()) }()
+	// 动态装配(批 G1):agent 生成的插件经 plugin_activate 在本
+	// 进程增量装配,不重启。构造失败只降级该能力并明示,不拖垮
+	// 整个机器人进程——其余工具照常可用。
+	activator, actErr := buildActivator(mounted, manifests, os.Getenv, errOut)
+	if actErr != nil {
+		fmt.Fprintln(errOut, "动态装配不可用:", actErr)
+	}
 	// 懒插件不在进程启动时挂载:闲置机器人只付 startup 成本;首轮
 	// session.prompt/inject 前由 host/rpc 激活,空闲回收在后台周期执行。
 	stopReclaim := lazyMgr.Start(ctx)
@@ -725,7 +751,7 @@ func cmdRPCContext(ctx context.Context, args []string, in io.Reader, out, errOut
 		target, _ := hostrelay.NormalizeAddr(rpc.relay)
 		fmt.Fprintf(out, "中继连接: %s（房间 %s）\n", target, rpc.room)
 		serve := func(conn io.ReadWriteCloser) error {
-			return hostrpc.ServeWithOptions(ctx, app, conn, conn, hostrpc.Options{Manifests: manifests, Token: rpc.token, Lazy: lazyMgr})
+			return hostrpc.ServeWithOptions(ctx, app, conn, conn, hostrpc.Options{Manifests: manifests, Token: rpc.token, Lazy: lazyMgr, Activator: activator, ManifestsFn: manifestsFn(activator)})
 		}
 		err := hostrelay.RunAgent(ctx, hostrelay.AgentOptions{
 			Addr: target, Room: rpc.room, Token: rpc.token,
@@ -752,14 +778,14 @@ func cmdRPCContext(ctx context.Context, args []string, in io.Reader, out, errOut
 		if rpc.token == "" {
 			fmt.Fprintln(errOut, "提示: 未设置 -token，仅建议本机回环地址使用。")
 		}
-		if err := hostrpc.ServeTCP(ctx, app, ln, hostrpc.TCPOptions{Manifests: manifests, Token: rpc.token, Lazy: lazyMgr}); err != nil {
+		if err := hostrpc.ServeTCP(ctx, app, ln, hostrpc.TCPOptions{Manifests: manifests, Token: rpc.token, Lazy: lazyMgr, Activator: activator, ManifestsFn: manifestsFn(activator)}); err != nil {
 			fmt.Fprintln(errOut, "控制服务失败:", err)
 			return 1
 		}
 		fmt.Fprintln(out, "已停止。")
 		return 0
 	}
-	if err := hostrpc.ServeWithOptions(ctx, app, in, out, hostrpc.Options{Manifests: manifests, Lazy: lazyMgr}); err != nil {
+	if err := hostrpc.ServeWithOptions(ctx, app, in, out, hostrpc.Options{Manifests: manifests, Lazy: lazyMgr, Activator: activator, ManifestsFn: manifestsFn(activator)}); err != nil {
 		fmt.Fprintln(errOut, "控制服务失败:", err)
 		return 1
 	}

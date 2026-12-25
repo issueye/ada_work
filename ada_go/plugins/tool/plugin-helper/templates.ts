@@ -379,20 +379,20 @@ export function readmeOf(shape: ScaffoldShape, v: TemplateVars, dir: string, lev
   if (shape === "tool" || shape === "assets") {
     lines.push(
       "1. 校验:`ada check \"" + dir + "\"`(清单 + 编译 + 能力);",
-      "2. **重启机器人进程**——外部插件目录只在进程启动时装配,运行中的进程不会热加载;",
-      "3. 重启后让机器人调用 `" + v.toolName + "` 验证。",
+      "2. 调 `plugin_activate(dir=\"" + dir + "\")` 动态装配——运行中的机器人进程内挂载,不用重启;权限面扩大时先等用户在桌面插件列表同意再调一次;",
+      "3. 下一轮对话让机器人用 tool_find/tool_exec 调用 `" + v.toolName + "` 验证。",
     )
   } else if (shape === "fullstack") {
     lines.push(
       "1. 校验:`ada check \"" + dir + "\"`(清单 + 编译 + 能力);",
-      "2. **重启机器人进程**(agent 侧工具装配)并**重启桌面宿主**(右侧面板装载);",
+      "2. 调 `plugin_activate(dir=\"" + dir + "\")` 动态装配 agent 侧工具(权限面需用户同意时先等桌面插件列表同意再调一次);右侧面板等桌面重扫/重启后装载;",
       "3. 面板在对话区右侧信息栏(`panel.right`),标题「" + v.name + "」;",
       "4. 让机器人调用 `" + v.toolName + "`,结果列表应出现在面板里(主题 `" + v.topic + "`)。",
     )
   } else {
     lines.push(
       "1. 校验:`ada check \"" + dir + "\"`(清单 + 编译 + 能力);",
-      "2. **重启桌面宿主**——纯 UI 插件不进 agent 装配,只由桌面侧装载;",
+      "2. 调 `plugin_activate(dir=\"" + dir + "\")` 登记——纯 UI 插件不进 agent 装配,桌面重扫/重启后由桌面侧装载;",
       "3. 卡片在对话区右侧信息栏(`panel.right`),标题「" + v.name + "」。",
     )
   }

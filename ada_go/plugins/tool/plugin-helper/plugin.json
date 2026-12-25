@@ -1,7 +1,7 @@
 {
   "id": "plugin-helper",
   "name": "plugin helper (script)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "kind": "ts",
   "activation": "on-demand",
   "entry": "plugin.ts",
@@ -9,6 +9,9 @@
     "required": [
       "tools",
       "fs"
+    ],
+    "optional": [
+      "host"
     ]
   },
   "skills": [
@@ -18,5 +21,15 @@
       "path": "${PLUGIN_PATH}/skills/plugin-authoring/SKILL.md"
     }
   ],
-  "host": ["fs", "plan", "secrets", "session", "shell"]
+  "host": [
+    "fs",
+    "host",
+    "plan",
+    "secrets",
+    "session",
+    "shell"
+  ],
+  "hostMethods": [
+    "plugin.activate"
+  ]
 }

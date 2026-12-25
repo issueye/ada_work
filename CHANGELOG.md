@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 插件动态装配（批 G1）
+
+- **plugin_activate 工具**：agent 生成/改完插件后在运行中的机器人进程内动态装配——新插件 adopt 挂载、已装配插件热重载（失败回滚旧版）、懒插件换清单激活；工具下一轮对话可见，不用重启。独立工具而非并入 plugin_preset：preset 是数据编辑，activate 是运行时动作。登记 tool-expose 名单。
+- **宿主通道**：经 ada:host invoke `plugin.activate`（plugin-helper 补 host/hostMethods 方法级授权声明），rpc 宿主同进程拦截执行不转发桌面；校验落点在五级扫描层、清单/caps/hostMethods 门禁与依赖计划与启动装配同源；依赖缺失返回 pending_dependency 明示，未装配。权限面扩大时先 pending_consent 不装配（consent 记录批 G2）。
+- **持久化**：不写 preset（机器人 preset 是共享发布数据）；插件目录留在扫描层内即重启后重新发现，落点等级决定可见范围。激活成功/待同意经 bus 主题 `topic/plugin/activated`、`topic/plugin/consent-pending` 通知桌面（事件只通知，门禁在宿主方法里；桌面重扫接线批 G3）。
+
 ### 插件落点与创作引导（批 F）
 
 - **强制 scaffold（F1+F4）**：真机机器人手写插件建到工作区根 `plugins/<id>` 非扫描层、重启看不到。技能/docs/系统提示删「或手写」退路，新建插件第一步必须 `plugin_scaffold`；随包技能 `ada-plugin-authoring` 旧口径（缺省 `plugins/<id>`）整份重写为薄指针单源到 plugin-helper 技能；工具摘要带「插件创作规范 v2」标识，旧会话技能与工具摘要不一致时以工具为准并建议新开会话。

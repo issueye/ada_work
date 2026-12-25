@@ -151,5 +151,5 @@ go run ./cmd/ada inspect --preset <preset> # 服务/effect/装饰器链
 
 单目录 check 不需要先写 preset:它按 `inject`/`host` 自动拼最小 preset。
 冒烟没有桌面宿主,反向方法(`bus.publish` 等)会 `EUNIMPLEMENTED`,工具
-应降级而不是失败。改完插件必须**重启机器人进程**:装配只发生在进程
-启动时,运行中的进程不会热加载;落等级目录的生成即可装配,不用改 preset。
+应降级而不是失败。改完插件调 **plugin_activate** 热重载:保存不自动热载(无文件监听),
+显式激活才换版,失败回滚旧版;落等级目录的生成即可装配,不用改 preset。

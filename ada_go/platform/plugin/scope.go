@@ -246,6 +246,12 @@ func MergeScoped(manifests *[]*Manifest, dirs []ScopedDir, warn func(format stri
 	return conflicts
 }
 
+// ChallengerWins 是 challengerWins 的导出形态:动态激活同 id
+// 不同目录时按同一套等级规则裁决,不另写一份。
+func ChallengerWins(challenger, current Scope) (bool, string) {
+	return challengerWins(challenger, current)
+}
+
 // challengerWins 裁决同 id 冲突:挑战者等级 vs 现任等级。
 // 返回挑战者是否胜出与中文原因(中性表述,不带宿主业务词)。
 func challengerWins(challenger, current Scope) (bool, string) {

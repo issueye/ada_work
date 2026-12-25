@@ -5,6 +5,8 @@ import (
 	"net"
 	"sync/atomic"
 
+	"github.com/issueye/ada_go_v2/platform/assemble"
+
 	hostlazy "github.com/issueye/ada_go_v2/platform/host/lazy"
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/plugin"
@@ -16,6 +18,9 @@ type TCPOptions struct {
 	Token     string
 	// Lazy 透传给每条连接的 ServeWithOptions,语义见 Options.Lazy。
 	Lazy *hostlazy.Manager
+	// Activator / ManifestsFn 透传,语义见 Options。
+	Activator   *assemble.Activator
+	ManifestsFn func() []*plugin.Manifest
 }
 
 // ServeTCP 在 listener 上接受移动端/远程客户端的 RPC 连接。
@@ -50,7 +55,7 @@ func ServeTCP(ctx context.Context, app *kernel.App, ln net.Listener, opts TCPOpt
 		go func(c net.Conn) {
 			defer busy.Store(false)
 			defer func() { _ = c.Close() }()
-			_ = ServeWithOptions(ctx, app, c, c, Options{Manifests: opts.Manifests, Token: opts.Token, Lazy: opts.Lazy})
+			_ = ServeWithOptions(ctx, app, c, c, Options{Manifests: opts.Manifests, Token: opts.Token, Lazy: opts.Lazy, Activator: opts.Activator, ManifestsFn: opts.ManifestsFn})
 		}(conn)
 	}
 }

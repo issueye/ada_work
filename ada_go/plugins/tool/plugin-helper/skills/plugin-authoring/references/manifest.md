@@ -4,9 +4,9 @@
 
 | kind | 代码在哪 | 谁来装载 | 能否运行期新增 |
 |---|---|---|---|
-| `ts` | `plugin.ts`(ESM 源码) | `ada_go` 装配时用内置 esbuild 现场编译(**不需要 Node**) | **能**:`plugin_scaffold` 落到等级目录(§6)+ 重启机器人进程,不用改 preset |
+| `ts` | `plugin.ts`(ESM 源码) | `ada_go` 装配时用内置 esbuild 现场编译(**不需要 Node**) | **能**:`plugin_scaffold` 落到等级目录(§6)+ `plugin_activate` 动态装配,不用改 preset、不用重启 |
 | `go` | 编译进宿主的 Go 实现,注册在 `platform/host/builtins` | `ada_go` | **不能**:改代码 + 注册 builtins + 重新编译 |
-| `ui` | `ui/*.tsx` 组件 | 桌面宿主 `ada_chat` | **能**:落等级目录的桌面扫描三层(§6)或装进安装根 + 重启桌面进程 |
+| `ui` | `ui/*.tsx` 组件 | 桌面宿主 `ada_chat` | **能**:落等级目录的桌面扫描三层(§6)或装进安装根,`plugin_activate` 登记后桌面重扫/重启装载 |
 
 - `kind` 缺省视为**旧清单**(组件与 `plugin.json` 同目录、`entry` 是组件名),
   `plugin.Load` 会把它归一成 `ui` 段;新清单必须写 `kind`。
@@ -120,7 +120,7 @@ scaffold 明示报错并列可选落点);要随仓库分发给项目选 `workspa
 冲突规则(显式报告,不静默吞):内置永不被覆盖;低信任不能影子高信任
 (项目层只能新增,不能覆盖全局/编排/机器人/内置的同 id);同信任层内
 机器人 > 编排 > 全局。启停是全局默认 + 每机器人三态覆盖(跟随/仅此开/
-仅此关),重启进程后生效。完整口径见仓库 `ada_chat/docs/plugin-levels.md`。
+仅此关),plugin_activate 或重启后生效。完整口径见仓库 `ada_chat/docs/plugin-levels.md`。
 
 落点四层由宿主注入(`ADA_RPC_PLUGIN_DIRS`),生成即可装配、不用改
 preset;某层在本会话不可用时 scaffold 报错列可选落点,不猜路径。

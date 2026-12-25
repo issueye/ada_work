@@ -139,15 +139,15 @@ export function planScaffold(args: any, dirs: ScaffoldDirs): ScaffoldPlan {
   // 时必须明说面板不会出现,不能报「重启桌面即可」。
   let next: string
   if (shape === "tool" || shape === "assets") {
-    next = "下一步:ada check \"" + dir + "\" 校验;重启机器人进程后工具 " + toolName + " 生效(装配只在进程启动时发生)。"
+    next = "下一步:ada check \"" + dir + "\" 校验;调 plugin_activate(dir=\"" + dir + "\") 动态装配,工具 " + toolName + " 下一轮对话可见,不用重启。"
   } else if (level === "workspace") {
-    next = "下一步:ada check \"" + dir + "\" 校验;重启机器人进程后 agent 侧生效。" +
+    next = "下一步:ada check \"" + dir + "\" 校验;调 plugin_activate(dir=\"" + dir + "\") 动态装配 agent 侧。" +
       "注意:桌面宿主不扫描项目层目录,面板不会出现;要看面板请改落 global 或 private 重新生成。"
   } else if (shape === "fullstack") {
-    next = "下一步:ada check \"" + dir + "\" 校验;重启机器人进程(工具 " + toolName + ")并重启桌面宿主," +
+    next = "下一步:ada check \"" + dir + "\" 校验;调 plugin_activate(dir=\"" + dir + "\") 动态装配(工具 " + toolName + ",权限面需用户同意时先等桌面插件列表同意再调一次),桌面重扫后" +
       "面板在对话区右侧信息栏(panel.right),标题「" + name + "」;跑一次工具结果即出现在面板。"
   } else {
-    next = "下一步:ada check \"" + dir + "\" 校验;重启桌面宿主后卡片出现在对话区右侧信息栏(panel.right),标题「" + name + "」。"
+    next = "下一步:ada check \"" + dir + "\" 校验;调 plugin_activate(dir=\"" + dir + "\") 登记,桌面重扫/重启后卡片出现在对话区右侧信息栏(panel.right),标题「" + name + "」。"
   }
   return { id, shape, level, dir, toolName, files, warnings, next }
 }

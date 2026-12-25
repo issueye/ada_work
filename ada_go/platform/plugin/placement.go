@@ -271,9 +271,9 @@ func manifestIDOrBase(dir string) string {
 func (m Misplaced) Text() string {
 	text := "插件 " + m.ID + " 在 " + m.Dir + ":" + m.Reason + "。"
 	if m.Suggest != "" {
-		text += "请把整个目录移到 " + m.Suggest + ",移动后重启桌面与机器人进程生效。"
+		text += "请把整个目录移到 " + m.Suggest + ",移动后调 plugin_activate 动态装配或重启进程生效。"
 	} else {
-		text += "请把整个目录移到五级扫描层之一(全局/编排/项目 .ada/plugins/机器人家目录),移动后重启桌面与机器人进程生效。"
+		text += "请把整个目录移到五级扫描层之一(全局/编排/项目 .ada/plugins/机器人家目录),移动后调 plugin_activate 动态装配或重启进程生效。"
 	}
 	return text
 }

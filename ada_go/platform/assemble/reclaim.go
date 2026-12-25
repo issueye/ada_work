@@ -176,6 +176,42 @@ func (d *Deferred) ReclaimIdle(ctx context.Context, ttl time.Duration, now time.
 	return report, errors.Join(errs...)
 }
 
+// Transfer 把动态装配后的清单与 fiber 对齐进 Deferred 记录:
+// 插件经 Activator/Reloader 换版后,Ensure 不能再按旧清单重挂,
+// 空闲回收后应按新清单重装。新插件(activation=on-demand)也
+// 登记进来,使回收/再激活语义与启动集合一致;startup 插件不
+// 进 Deferred(生命周期归宿主)。fiber 为 nil 表示当前未挂载。
+func (d *Deferred) Transfer(m *plugin.Manifest, f contract.Fiber) {
+	if m == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if m.Activation != "on-demand" {
+		// 新清单改成 startup:生命周期归宿主,不再空闲回收。
+		delete(d.byID, m.ID)
+		delete(d.mounted, m.ID)
+		for i, id := range d.order {
+			if id == m.ID {
+				d.order = append(d.order[:i], d.order[i+1:]...)
+				break
+			}
+		}
+		return
+	}
+	if _, ok := d.byID[m.ID]; !ok {
+		d.order = append(d.order, m.ID)
+	}
+	next := *m
+	next.Activation = "on-demand"
+	d.byID[m.ID] = &next
+	if f != nil && f.State() != contract.Disposed {
+		d.mounted[m.ID] = f
+	} else {
+		delete(d.mounted, m.ID)
+	}
+}
+
 // ReplaceManifest 把一个尚未挂载(或已被回收)的 on-demand 插件换成新清单,
 // 下一次 Ensure 按新清单装配——这是懒激活插件的「热重载」形态:
 // 没在跑的实例不需要拆,只需要换掉下一次装配的输入。

@@ -7,7 +7,8 @@
 (桥接测试逐文件比对),改模板必须同步这里。
 
 试用:把本目录复制到机器人家目录 `plugins/`(或用 plugin_scaffold
-直接生成),重启机器人进程与桌面宿主,让机器人调用 `fullstack_check`,
+直接生成),调 `plugin_activate` 动态装配(权限面需用户同意时先等桌面
+插件列表同意再调一次),下一轮让机器人调用 `fullstack_check`,
 结果列表出现在对话区右侧信息栏。
 
 ---
@@ -21,7 +22,7 @@
 ## 下一步
 
 1. 校验:`ada check "examples/fullstack-check"`(清单 + 编译 + 能力);
-2. **重启机器人进程**(agent 侧工具装配)并**重启桌面宿主**(右侧面板装载);
+2. 调 `plugin_activate(dir="examples/fullstack-check")` 动态装配 agent 侧工具(权限面需用户同意时先等桌面插件列表同意再调一次);右侧面板等桌面重扫/重启后装载;
 3. 面板在对话区右侧信息栏(`panel.right`),标题「检查面板示例」;
 4. 让机器人调用 `fullstack_check`,结果列表应出现在面板里(主题 `topic/fullstack-check/result`)。
 

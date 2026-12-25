@@ -36,9 +36,9 @@
 
 | kind | 是什么 | 能否运行期新增 |
 |---|---|---|
-| `ts` | `plugin.ts` 源码，装配时由内置 esbuild 现场编译（无 Node）；或预编译 `artifact`（第三方依赖走这条，见 §4.0.4） | **能**：`plugin_scaffold` 落到等级目录（§5）+ **重启机器人进程**，不用改 preset |
+| `ts` | `plugin.ts` 源码，装配时由内置 esbuild 现场编译（无 Node）；或预编译 `artifact`（第三方依赖走这条，见 §4.0.4） | **能**：`plugin_scaffold` 落到等级目录（§5）+ `plugin_activate` 动态装配（§5.2），不用改 preset、不用重启 |
 | `go` | 编译进宿主的实现，经 `platform/host/builtins` 注册 | **不能**：必须改 Go 代码、注册 builtins、重新编译宿主 |
-| `ui` | 只有界面、没有 agent 后端；由桌面宿主 `ada_chat` 装载 | **能**：落等级目录的桌面扫描三层或装进安装根 + 重启桌面进程（agent preset 不能引用） |
+| `ui` | 只有界面、没有 agent 后端；由桌面宿主 `ada_chat` 装载 | **能**：落等级目录的桌面扫描三层或装进安装根，`plugin_activate` 登记后桌面重扫/重启装载（agent preset 不能引用） |
 
 `ts`/`go` 插件可以再带一段 `ui`（全栈插件）：agent 只装后端，桌面只装界面。
 UI 段形状、产物摘要与签名信封由 `ada_plugin` 模块定义（与 `ada_t` 共用），见
@@ -567,6 +567,50 @@ Go 插件可实现可选接口 `assemble.StateExporter/StateImporter` 保留内�
 consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-closed），
 与安装期「声明权限需 `-yes`」同口径；权限不变/缩小免重新同意。
 新版 `host` 白名单在重装配时由 loader/bridge 重新裁剪，旧白名单不残留。
+
+## 5.2 动态装配 plugin_activate（批 G1/G2）
+
+`plugin_activate` 是独立工具（与 `plugin_preset` 分离：preset 是数据
+编辑，activate 是运行时动作），登记在 tool-expose 名单。链路：
+
+1. agent 调 `plugin_scaffold` 生成（或改完已有插件）；
+2. `plugin_activate(dir=<scaffold 返回目录>)`（或 `id=`，宿主在五级
+   扫描层里找；多层同名报错改传 dir）；
+3. 工具经 `ada:host` invoke `plugin.activate`（plugin-helper 清单
+   `host` 含 `host`、`hostMethods: ["plugin.activate"]` 方法级授权）
+   到机器人进程，rpc 宿主**同进程拦截执行**（装配状态在机器人进程，
+   不转发桌面）；
+4. 宿主校验：落点必须在五级扫描层内（复用 placement 判定，不在层
+   内拒绝并列出层目录）、清单校验、目录名与 id 一致、caps/hostMethods
+   门禁与启动装配同源（`assemble.GrantManifests`）、依赖计划
+   （`assemble.Plan`）；
+5. 装配：新插件 adopt 进运行中装配（on-demand 登记懒激活表，空闲
+   回收/再激活同口径）；已装配插件走 `Reloader` 热重载，失败回滚
+   旧版保留；启动集合里未受管的先 Adopt 再 Reload；懒插件未挂载的
+   换清单后 Ensure；
+6. 结果状态：`activated` / `reloaded`（工具**下一轮对话可见**；
+   新工具不在 expose 名单时经 `tool_find`/`tool_exec` 访问）/
+   `pending_dependency`（依赖缺失明示，未装配、未请求同意）/
+   `pending_consent` / `rejected`（§5.3）/ `ui_only`（纯 UI 不进
+   agent 装配，桌面重扫后出现）。
+
+持久化口径（动态 ≠ 临时）：**不写 preset**。机器人 preset 是全机器人
+共享的发布数据，外部插件本来就靠 `ADA_RPC_PLUGIN_DIRS` 注入的五级
+扫描层在重启时重新发现——插件目录留在层内即重启后仍在。落点等级
+决定可见范围：private 只给当前机器人，global 所有机器人，shared
+编排名单，workspace 跟随仓库。用户在桌面停用的插件 agent 不能
+自行重新启用（`ADA_RPC_DISABLE_PLUGINS` 停用集优先）。
+
+通知（事件只通知、不做门禁，门禁在宿主服务方法里）：激活成功发
+`topic/plugin/activated`，待同意发 `topic/plugin/consent-pending`，
+正文是 JSON（pluginId/name/version/dir/scope/status/generation/
+expansion/consentPath/sessionId），attrs 带 `plugin`、`status`。
+桌面据此重扫插件列表、刷新工具明细（G3 接线）。
+
+边界：文件保存不自动热载（无文件监听）；新插件自带 skills 不动态
+注入技能表，桌面重扫/重启后完整可见；assets 通用下载/物化未接线，
+动态激活不触发（与重启同口径）；preset 未启用 caps-static 时新
+caps 授权不灌入（与重启同口径），结果 warnings 明示。
 
 ## 6. 测试与文档（缺一不算完成）
 

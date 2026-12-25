@@ -10,9 +10,9 @@
   `platform/host/builtins` 并重新编译,不在本工具范围。`plugin_list` / `plugin_show`
   仍可**只读**看 Go 插件的清单,但会标注「仅体检」。
 
-发布 preset(`agent-release` / `agent-release-http`)默认启用它:它只改工作区文件与 preset 数据,
-写入受 fs 策略约束。注意 `plugin_preset` 的改动是**进程级**的——要让某个机器人用上新 preset 里的
-插件,需要重启它的进程(装配发生在进程启动时),已经跑着的那一轮不受影响。
+发布 preset(`agent-release` / `agent-release-http`)默认启用它。生成/改完插件
+调 `plugin_activate` 在运行中的机器人进程内动态装配(批 G1),工具下一轮对话
+可见;`plugin_preset` 只是编辑 preset 数据,改动仍是进程级的(重启后生效)。
 
 ## 自带的技能:写一个插件(渐进引入)
 
@@ -52,9 +52,10 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 | --- | --- | --- |
 | `plugin_list` | ✅ | 看已有插件:从根目录(缺省 `/workspace/plugins`,这不是新建落点)往下两层找 `plugin.json`,输出 id/kind/版本/依赖/目录 |
 | `plugin_show` | ✅ | 读一个插件的清单,并做静态体检:目录名与 id 是否一致、入口文件是否存在、依赖是否为空 |
-| `plugin_scaffold` | | 【规范 v2】新建插件第一步必须先调它:生成可直接装配的插件骨架(tool/fullstack/ui/assets 四形态,等级落点),禁止手写目录新建 |
+| `plugin_scaffold` | | 【规范 v3】新建插件第一步必须先调它:生成可直接装配的插件骨架(tool/fullstack/ui/assets 四形态,等级落点),禁止手写目录新建 |
 | `plugin_guide` | ✅ | 插件编写规范速览(清单、目录、ctx API、注入上报、接入与验证);**细节在自带技能里** |
 | `plugin_preset` | | 改 preset(生成即可装配、不用改 preset;仅把目录写进某份 preset 时用):`add`/`remove` 插件目录,`enable`/`disable` 插件 id(白名单 `enable` 与黑名单 `disable` 两种写法都认) |
+| `plugin_activate` | | 动态装配:新插件 adopt 挂载、已装配热重载(失败回滚),工具下一轮可见;权限面扩大返回 pending_consent,须用户在桌面插件列表同意后再调一次。经 ada:host invoke `plugin.activate` 在机器人进程内执行,不写 preset,目录在扫描层内即重启持久化 |
 
 
 ### `plugin_scaffold`
@@ -77,7 +78,7 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 不可用(如编排未开共享)时工具明示报错并列出可选落点,不猜路径。
 已存在目录不覆盖(无 overwrite 参数)。生成后自动做清单体检
 (复用 `plugin_show` 的检查),编译校验给出确切命令
-`ada check "<目录>"`,并回报下一步:重启哪个进程、面板在哪看。
+`ada check "<目录>"`,并回报下一步:调 plugin_activate、面板在哪看。
 
 fullstack 通道预接(agent 侧照 bus-helper、桌面侧照 bus-panel 核对):
 工具经 `ada:host` invoke `bus.publish` 发 `topic/<id>/result`
@@ -121,7 +122,8 @@ TS 插件从磁盘装载是 third-party,不声明要求 verified 的 `caps:["ui"
 
 ```text
 plugin_scaffold id=weather-helper shape=fullstack summary="查询当前天气"
-ada check "<工具回报的目录>"   # 编译校验;重启机器人进程与桌面宿主后面板在右侧信息栏
+ada check "<工具回报的目录>"   # 编译校验
+plugin_activate dir="<工具回报的目录>"  # 动态装配;同意权限面后工具下一轮可见,面板等桌面重扫后在右侧信息栏
 ```
 
 ## 安全边界与已知限制

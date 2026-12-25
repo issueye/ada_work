@@ -12,6 +12,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/issueye/ada_go_v2/platform/assemble"
 	"github.com/issueye/ada_go_v2/platform/host/hostcaps"
 	hostlazy "github.com/issueye/ada_go_v2/platform/host/lazy"
 	"github.com/issueye/ada_go_v2/platform/kernel"
@@ -40,6 +41,14 @@ type Options struct {
 	// Lazy 非空时,轮次开始(session.prompt / session.inject)前激活
 	// on-demand 插件;hello 与只读查询不激活,闲置连接不付挂载成本。
 	Lazy *hostlazy.Manager
+	// Activator 非空时,ada:host.invoke 的 plugin.activate 在本
+	// 进程内执行(动态装配,批 G1),不转发给桌面宿主——装配状态
+	// 在机器人进程里,桌面只收 topic/plugin/* 通知做重扫。
+	// 为 nil 时该方法明示 EUNIMPLEMENTED,不静默转发。
+	Activator *assemble.Activator
+	// ManifestsFn 非空时 hello 每次现取清单集合(动态激活后
+	// 新插件明细要能出现);为 nil 时用 Manifests 快照。
+	ManifestsFn func() []*plugin.Manifest
 }
 
 // ServeWithManifests 与 Serve 相同，但把已加载的插件清单一并交给 hello 计算明细。
@@ -70,9 +79,13 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 	// 再 hello 就能看到完整工具面。Collect 只读注册表与装配快照,hello
 	// 不是热路径,现算成本可忽略。
 	replyFn := func(ctx context.Context) seamcontrol.HelloReply {
+		manifests := opts.Manifests
+		if opts.ManifestsFn != nil {
+			manifests = opts.ManifestsFn()
+		}
 		return seamcontrol.HelloReply{
 			Server:     "ada",
-			Caps:       hostcaps.Collect(ctx, app, opts.Manifests...),
+			Caps:       hostcaps.Collect(ctx, app, manifests...),
 			Extensions: nil,
 		}
 	}
@@ -137,7 +150,7 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 		if !ok {
 			return fmt.Errorf("host 服务类型不正确: %T", raw)
 		}
-		dispose, err := reg.Set(hostAdapter)
+		dispose, err := reg.Set(&activateClient{inner: hostAdapter, activator: opts.Activator})
 		if err != nil {
 			return fmt.Errorf("绑定宿主反向能力失败: %w", err)
 		}
@@ -222,4 +235,61 @@ func (h *helloInvoker) Invoke(ctx context.Context, method string, params json.Ra
 		}
 	}
 	return h.inner.Invoke(ctx, method, params)
+}
+
+// MethodPluginActivate 是 ada:host.invoke 的动态装配方法名。
+// 它与 bot.*/bus.* 等桌面扩展不同:执行方是机器人进程自己
+// (装配状态在这里),桌面只经 bus 通知得知结果并重扫。
+const MethodPluginActivate = "plugin.activate"
+
+// activateClient 包装反向能力适配器:只拦截 plugin.activate
+// 在本进程执行,其余方法原样转发桌面宿主。方法级授权已在
+// ada:host 贡献者按清单 hostMethods 查过,这里不重复门禁——
+// 但拦截本身是强制逻辑,走服务方法不走事件。
+type activateClient struct {
+	inner     *controlrpc.HostAdapter
+	activator *assemble.Activator
+}
+
+func (c *activateClient) Capabilities() seamhost.Capabilities { return c.inner.Capabilities() }
+
+func (c *activateClient) ReadTextFile(ctx context.Context, sessionID, path string, line, limit int) (string, error) {
+	return c.inner.ReadTextFile(ctx, sessionID, path, line, limit)
+}
+
+func (c *activateClient) WriteTextFile(ctx context.Context, sessionID, path, content string) error {
+	return c.inner.WriteTextFile(ctx, sessionID, path, content)
+}
+
+func (c *activateClient) Invoke(ctx context.Context, sessionID, method string, params map[string]any, out any) error {
+	if method != MethodPluginActivate {
+		return c.inner.Invoke(ctx, sessionID, method, params, out)
+	}
+	if c.activator == nil {
+		return seamhost.Unimplemented("宿主未接线动态装配(plugin.activate):请重启机器人进程使新插件生效,或更新宿主")
+	}
+	dir, _ := params["dir"].(string)
+	id, _ := params["id"].(string)
+	result, err := c.activator.Activate(ctx, assemble.ActivateRequest{
+		Dir: dir, ID: id, SessionID: sessionID,
+		Notify: func(nctx context.Context, topic, text string, attrs map[string]string) error {
+			// 通知经桌面 bus 发布:身份由会话绑定决定,与
+			// bus-helper 的 bus.publish 同一条通道。
+			var ignored any
+			return c.inner.Invoke(nctx, sessionID, "bus.publish", map[string]any{
+				"topic": topic, "text": text, "attrs": attrs,
+			}, &ignored)
+		},
+	})
+	if err != nil {
+		return seamerr.New(seamerr.ErrInvalid, "plugin", err.Error(), false)
+	}
+	if out == nil {
+		return nil
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
 }

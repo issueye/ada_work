@@ -280,6 +280,15 @@ func (r *Reloader) Reload(ctx context.Context, m *plugin.Manifest) (ReloadReport
 	return ReloadReport{}, re
 }
 
+// SetBroker 在运行期接上/换掉 caps 授权表:broker 所在插件
+// (caps-static)可能懒激活后才挂载,宿主在每次动态激活前现取
+// 现接。nil 表示解除,之后只做门禁不授予。
+func (r *Reloader) SetBroker(b *caps.Broker) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.opts.Broker = b
+}
+
 // Dispose 卸载一个受管插件并解除管理;同时撤销其 caps 授权(若接了 Broker)。
 func (r *Reloader) Dispose(ctx context.Context, id string) error {
 	if ctx == nil {

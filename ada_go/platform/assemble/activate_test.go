@@ -1,0 +1,245 @@
+package assemble_test
+
+// 动态装配(批 G1)测试:新插件挂载、已装配热重载与失败回滚、
+// 落点不在扫描层拒绝、依赖缺失 pending、权限扩大无 consent
+// 时 pending 且不装配。consent 记录本身在 consent_test.go(批 G2)。
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/assemble"
+	"github.com/issueye/ada_go_v2/platform/plugin"
+)
+
+func writeManifest(t *testing.T, dir string, m map[string]any) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func newActivator(t *testing.T, manifests []*plugin.Manifest) (*assemble.Activator, string, *[]string) {
+	t.Helper()
+	app := newApp(t)
+	layer := filepath.Join(t.TempDir(), "plugins")
+	if err := os.MkdirAll(layer, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	act, err := assemble.NewActivator(app, versionedLookup, assemble.ActivatorOptions{
+		Dirs:      []plugin.ScopedDir{{Scope: plugin.ScopePrivate, Dir: layer}},
+		Manifests: manifests,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notices := &[]string{}
+	_ = notices
+	return act, layer, notices
+}
+
+func notifyRecorder(topics *[]string) func(context.Context, string, string, map[string]string) error {
+	return func(_ context.Context, topic, _ string, _ map[string]string) error {
+		*topics = append(*topics, topic)
+		return nil
+	}
+}
+
+// 1. 新插件(无权限面)动态挂载 → 服务可见、通知发出、清单集合更新;
+// 改版再激活走 Reload;坏版 Reload 失败回滚旧版保留。
+func TestActivateNewReloadAndRollback(t *testing.T) {
+	app := newApp(t)
+	layer := filepath.Join(t.TempDir(), "plugins")
+	act, err := assemble.NewActivator(app, versionedLookup, assemble.ActivatorOptions{
+		Dirs: []plugin.ScopedDir{{Scope: plugin.ScopePrivate, Dir: layer}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := writeManifest(t, filepath.Join(layer, "dev"), map[string]any{
+		"id": "dev", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
+		"provide": []string{"dev-svc"},
+	})
+	var topics []string
+	res, err := act.Activate(context.Background(), assemble.ActivateRequest{
+		Dir: dir, SessionID: "s1", Notify: notifyRecorder(&topics),
+	})
+	if err != nil {
+		t.Fatalf("激活失败: %v", err)
+	}
+	if res.Status != assemble.ActivateStatusActivated || res.Generation != 1 || !res.Notified {
+		t.Fatalf("结果不对: %+v", res)
+	}
+	if got := svcValue(t, app, "dev-svc"); got != "dev@0.1.0" {
+		t.Fatalf("服务应可见,实际 %q", got)
+	}
+	if len(topics) != 1 || topics[0] != assemble.TopicPluginActivated {
+		t.Fatalf("应发激活通知,实际 %v", topics)
+	}
+	if len(act.Manifests()) != 1 {
+		t.Fatalf("清单集合应含新插件: %v", act.Manifests())
+	}
+
+	// 改版重载。
+	writeManifest(t, dir, map[string]any{
+		"id": "dev", "version": "0.2.0", "kind": "ts", "entry": "plugin.ts",
+		"provide": []string{"dev-svc"},
+	})
+	res, err = act.Activate(context.Background(), assemble.ActivateRequest{ID: "dev", Notify: notifyRecorder(&topics)})
+	if err != nil || res.Status != assemble.ActivateStatusReloaded || res.Generation != 2 {
+		t.Fatalf("重载结果不对: %+v err=%v", res, err)
+	}
+	if got := svcValue(t, app, "dev-svc"); got != "dev@0.2.0" {
+		t.Fatalf("重载后服务应是新版,实际 %q", got)
+	}
+
+	// 坏版重载失败:旧版回滚保留。
+	writeManifest(t, dir, map[string]any{
+		"id": "dev", "version": "0.3.0", "kind": "ts", "entry": "plugin.ts",
+		"provide": []string{"dev-svc"}, "config": map[string]any{"fail": true},
+	})
+	if _, err := act.Activate(context.Background(), assemble.ActivateRequest{Dir: dir}); err == nil ||
+		!strings.Contains(err.Error(), "回滚") {
+		t.Fatalf("坏版应报错并明示回滚,实际 %v", err)
+	}
+	if got := svcValue(t, app, "dev-svc"); got != "dev@0.2.0" {
+		t.Fatalf("回滚后旧版应保留,实际 %q", got)
+	}
+}
+
+// 2. 落点不在扫描层:拒绝并给出可操作说明,不装配。
+func TestActivateMisplacedRejected(t *testing.T) {
+	act, _, _ := newActivator(t, nil)
+	outside := writeManifest(t, filepath.Join(t.TempDir(), "plugins", "stray"), map[string]any{
+		"id": "stray", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
+	})
+	_, err := act.Activate(context.Background(), assemble.ActivateRequest{Dir: outside})
+	if err == nil || !strings.Contains(err.Error(), "不在五级扫描层") {
+		t.Fatalf("误放目录应拒绝,实际 %v", err)
+	}
+}
+
+// 3. 依赖缺失:pending_dependency 明示,不装配、不请求同意。
+func TestActivatePendingDependency(t *testing.T) {
+	act, layer, _ := newActivator(t, nil)
+	dir := writeManifest(t, filepath.Join(layer, "needy"), map[string]any{
+		"id": "needy", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
+		"inject": map[string]any{"required": []string{"missing-svc"}},
+	})
+	res, err := act.Activate(context.Background(), assemble.ActivateRequest{Dir: dir})
+	if err != nil {
+		t.Fatalf("pending 不应报错: %v", err)
+	}
+	if res.Status != assemble.ActivateStatusPendingDependency || len(res.Problems) == 0 {
+		t.Fatalf("应 pending_dependency 带问题明细: %+v", res)
+	}
+}
+
+// 4. 新插件声明权限面且无 consent 检查器:pending_consent,
+// 不装配,发待同意通知(agent 不能自己批准)。
+func TestActivateExpansionPendingWithoutConsent(t *testing.T) {
+	app := newApp(t)
+	layer := filepath.Join(t.TempDir(), "plugins")
+	act, err := assemble.NewActivator(app, versionedLookup, assemble.ActivatorOptions{
+		Dirs: []plugin.ScopedDir{{Scope: plugin.ScopePrivate, Dir: layer}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := writeManifest(t, filepath.Join(layer, "full"), map[string]any{
+		"id": "full", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
+		"provide": []string{"full-svc"}, "host": []string{"host"},
+		"hostMethods": []string{"bus.publish"},
+	})
+	var topics []string
+	res, err := act.Activate(context.Background(), assemble.ActivateRequest{
+		Dir: dir, Notify: notifyRecorder(&topics),
+	})
+	if err != nil {
+		t.Fatalf("pending_consent 不应报错: %v", err)
+	}
+	if res.Status != assemble.ActivateStatusPendingConsent || len(res.Expansion) == 0 {
+		t.Fatalf("应 pending_consent 带扩大明细: %+v", res)
+	}
+	if got := svcValue(t, app, "full-svc"); got != "" {
+		t.Fatalf("未同意不得装配,服务实际 %q", got)
+	}
+	if len(topics) != 1 || topics[0] != assemble.TopicPluginConsentPending {
+		t.Fatalf("应发待同意通知,实际 %v", topics)
+	}
+}
+
+// 5. 启动集合里已挂载的插件改版: Adopt + Reload,不重启。
+func TestActivateAdoptsMountedPlugin(t *testing.T) {
+	app := newApp(t)
+	layer := filepath.Join(t.TempDir(), "plugins")
+	dir := writeManifest(t, filepath.Join(layer, "dev"), map[string]any{
+		"id": "dev", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
+		"provide": []string{"dev-svc"},
+	})
+	old, err := plugin.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin.RegisterSource(old, plugin.ScopePrivate)
+	plan := assemble.Plan([]*plugin.Manifest{old})
+	if _, _, err := assemble.UpLazy(app, []*plugin.Manifest{old}, plan, versionedLookup); err != nil {
+		t.Fatal(err)
+	}
+	act, err := assemble.NewActivator(app, versionedLookup, assemble.ActivatorOptions{
+		Dirs:      []plugin.ScopedDir{{Scope: plugin.ScopePrivate, Dir: layer}},
+		Manifests: []*plugin.Manifest{old},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeManifest(t, dir, map[string]any{
+		"id": "dev", "version": "0.2.0", "kind": "ts", "entry": "plugin.ts",
+		"provide": []string{"dev-svc"},
+	})
+	res, err := act.Activate(context.Background(), assemble.ActivateRequest{Dir: dir})
+	if err != nil || res.Status != assemble.ActivateStatusReloaded {
+		t.Fatalf("应热重载: %+v err=%v", res, err)
+	}
+	if got := svcValue(t, app, "dev-svc"); got != "dev@0.2.0" {
+		t.Fatalf("服务应是新版,实际 %q", got)
+	}
+}
+
+// 6. 用户停用的插件:agent 不能自行重新启用。
+func TestActivateDisabledRefused(t *testing.T) {
+	layer := filepath.Join(t.TempDir(), "plugins")
+	dir := writeManifest(t, filepath.Join(layer, "dev"), map[string]any{
+		"id": "dev", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
+	})
+	old, err := plugin.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Disabled = true
+	plugin.RegisterSource(old, plugin.ScopePrivate)
+	app := newApp(t)
+	act, err := assemble.NewActivator(app, versionedLookup, assemble.ActivatorOptions{
+		Dirs:      []plugin.ScopedDir{{Scope: plugin.ScopePrivate, Dir: layer}},
+		Manifests: []*plugin.Manifest{old},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = act.Activate(context.Background(), assemble.ActivateRequest{Dir: dir})
+	if err == nil || !strings.Contains(err.Error(), "已被用户停用") {
+		t.Fatalf("停用插件应拒绝,实际 %v", err)
+	}
+}

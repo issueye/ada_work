@@ -7,6 +7,7 @@
 //   - **只生成运行期可装载形态**:tool/fullstack/ui/assets 四种骨架在 scaffold.ts+templates.ts,生成即装配;
 //     Go 插件要注册进 builtins 并重新编译,不在本工具范围(只读体检仍可看它的清单)。
 import { read, write, list } from "ada:fs"
+import { registerActivateTool } from "./activate.ts"
 import { dirsOf, planScaffold } from "./scaffold.ts"
 import {
   classifyTarget,
@@ -53,7 +54,7 @@ type Manifest = {
 // PLUGIN_GUIDE 是给模型的插件规范(plugin_guide 原样返回,scaffold 的 README 也引用)。
 // 用「行数组 + join」而不是模板字符串:正文里要写 Markdown 代码围栏(反引号)。
 const PLUGIN_GUIDE = [
-  "# ada 插件编写规范 v2",
+  "# ada 插件编写规范 v3",
   "",
   "新建插件第一步必须调 plugin_scaffold(选 shape 形态与 level 等级落点)生成骨架,只改生成物;",
   "禁止手写目录/plugin.json/源码新建,尤其禁止工作区根 plugins/<id>/ 等非扫描层(重启也看不到)。",
@@ -63,8 +64,8 @@ const PLUGIN_GUIDE = [
   "",
   "| kind | 形态 | 能否运行期新建 |",
   "|---|---|---|",
-  "| ui | 纯界面插件: `kind:\"ui\"`、`caps:[\"ui\"]` + `ui/<Entry>.tsx` 受限 TSX | 能:plugin_scaffold shape=ui 按等级落点生成,重启桌面宿主或列表点启用后生效 |",
-  "| ts | plugin.ts 源码,装配时用内置 esbuild 现场编译 | 能:用 plugin_scaffold 按等级落点生成,重启机器人进程后生效 |",
+  "| ui | 纯界面插件: `kind:\"ui\"`、`caps:[\"ui\"]` + `ui/<Entry>.tsx` 受限 TSX | 能:plugin_scaffold shape=ui 按等级落点生成,plugin_activate 登记后桌面重扫/重启出现 |",
+  "| ts | plugin.ts 源码,装配时用内置 esbuild 现场编译 | 能:plugin_scaffold 按等级落点生成后调 plugin_activate 动态装配,工具下一轮可见,不用重启 |",
   "| go | 编译进宿主的实现,靠 builtins 注册表 | 不能:要改 Go 代码、注册 builtins、重新编译宿主 |",
   "",
   "## 直接交付(常规插件别先翻宿主源码)",
@@ -72,7 +73,7 @@ const PLUGIN_GUIDE = [
   "- 先读技能「写一个插件」与对应的一份参考,再 plugin_scaffold 生成、改生成物;UI 插件按 `references/ui-plugin.md` 选最近槽位、shape=ui/fullstack 生成后改 TSX,再 `adat plugin build -write` + `verify`;清单/依赖问题查 `references/manifest.md`。",
   "- 工作区内找定义/相关实现先用 search_code(只覆盖会话工作区,不含宿主源码);确切文本或工作区外用 search_files;读文件/列目录用 read_file/list_dir;run_shell 只跑构建、校验、测试,不要用 PowerShell 扫整仓或读宿主实现。",
   "- 编译校验通过就交付第一版。`adat render` 的 headless 环境不注入宿主服务,`host.*` 未注册属预期,不要据此改代码或逆查宿主。",
-  "- 装载/重装发生在宿主启动或插件列表点启用;不要杀掉承载当前会话的宿主。需要用户重启时如实说明,不要继续找热重载或读历史会话日志。",
+  "- 生成/改完插件调 plugin_activate 动态装配(新插件挂载、已装配热重载);返回 pending_consent 时把权限面告诉用户、等桌面插件列表同意后再调一次,不要自己批准、不要反复重试。不要杀掉承载当前会话的宿主。",
   "",
   "## 目录与清单",
   "",
@@ -160,8 +161,8 @@ const PLUGIN_GUIDE = [
   "1. 第一步必须用 plugin_scaffold 生成骨架(shape=tool/fullstack/ui/assets,level 默认 private 机器人家目录),只改生成物,不手写新建;",
   "2. 落点四层(global/shared/workspace/private)由宿主注入,生成即可装配,不用改 preset;",
   "   某层在本会话不可用时工具会明示并列出可选落点,不要猜路径手写;",
-  "3. 重启机器人进程:装配只发生在进程启动时;带面板的还要重启桌面宿主,面板在右侧信息栏;",
-  "4. 验证:ada check <目录> 单目录自动拼最小 preset 校验;ada check <目录> --smoke <工具名> --args '<JSON>' 冒烟一次工具调用。",
+  "3. 调 plugin_activate(dir=scaffold 返回的目录)动态装配:工具下一轮对话可见(tool_find/tool_exec);权限面扩大时先等用户在桌面插件列表同意再调一次;带面板的面板在右侧信息栏,桌面重扫后出现;",
+  "4. 验证:ada check <目录> 单目录自动拼最小 preset 校验;激活后下一轮用 tool_find/tool_exec 调它的工具验证。",
   "",
   "## 硬约束",
   "",
@@ -493,7 +494,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_guide",
-      summary: "【规范v2】读取 ada 插件编写规范:新建第一步必须 plugin_scaffold、禁止手写目录;与旧技能不一致以本工具为准,建议新开会话",
+      summary: "【规范v3】读取 ada 插件编写规范:新建第一步必须 plugin_scaffold、禁止手写目录;与旧技能不一致以本工具为准,建议新开会话",
       readOnly: true,
       input: { type: "object", properties: {} },
     },
@@ -502,7 +503,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_scaffold",
-      summary: "【规范v2·新建插件第一步必须先调它】生成可直接装配的插件骨架:tool/fullstack(工具+右侧面板,bus 预接)/ui/assets,选 shape 与 level 落点;禁止手写目录/plugin.json 新建,尤其禁止工作区根 plugins/<id>/ 非扫描层",
+      summary: "【规范v3·新建插件第一步必须先调它】生成可直接装配的插件骨架:tool/fullstack(工具+右侧面板,bus 预接)/ui/assets,选 shape 与 level 落点;禁止手写目录/plugin.json 新建,尤其禁止工作区根 plugins/<id>/ 非扫描层",
       timeoutMs: 30000,
       input: {
         type: "object",
@@ -704,4 +705,5 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
       }
     },
   )
+  registerActivateTool(ctx, scaffoldDirs)
 }
