@@ -651,7 +651,7 @@ func (h *Host) SetEnabled(id string, enabled bool) error {
 		return fmt.Errorf("插件 %s 不来自磁盘(内置或未装载),无法在运行期启停", id)
 	}
 	if enabled {
-		if isBuiltinUI(id) {
+		if IsBuiltinUI(id) {
 			return h.loadBuiltinDir(dir, id)
 		}
 		if _, err := h.LoadDir(dir); err != nil {
@@ -662,7 +662,9 @@ func (h *Host) SetEnabled(id string, enabled bool) error {
 	return h.Unload(id)
 }
 
-func isBuiltinUI(id string) bool {
+// IsBuiltinUI 报告 id 是否是随宿主发布的内置 UI 插件(builtinIDs)。
+// 插件列表页的等级判定用它区分「内置」与「磁盘安装的桌面插件」。
+func IsBuiltinUI(id string) bool {
 	for _, builtin := range builtinIDs {
 		if builtin == id {
 			return true

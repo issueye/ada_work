@@ -23,6 +23,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"ada_chat/internal/app"
 	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
 	"github.com/issueye/ada_t/plugin"
@@ -59,11 +60,17 @@ type pluginRow struct {
 	Name    string
 	Version string
 	Source  PluginSource
-	Slots   []plugin.Contribution
-	Caps    []string
-	// HasDesktop / HasBot 与 Source 同步,便于读代码时不必回忆位运算。
+	// Level 是等级标注(内置/全局/编排/项目/机器人/未知),判定口径
+	// 见 plugin_levels.go。
+	Level pluginLevel
+	Slots []plugin.Contribution
+	Caps  []string
+	// Enabled 是全局层默认(所有机器人),不含当前机器人覆盖。
 	Enabled bool
-	// BotRunning 报告机器人那一侧是否已知(未启动时开关无意义)。
+	// Override 是当前机器人对这个插件的三态覆盖;无当前机器人时恒为
+	// 跟随全局。
+	Override app.PluginOverride
+	// BotKnown 报告机器人那一侧是否已知(未启动时开关无意义)。
 	BotKnown bool
 }
 
@@ -75,6 +82,9 @@ func (u *UI) openPluginList() {
 	u.settingsPageOpen, u.providerPageOpen = false, false
 	u.pluginTrayFocus = ""
 	u.pluginListPage = true
+	// 每次打开重扫四层目录:外部插件目录可能在关页期间被改动。
+	u.pluginLevelCache = nil
+	u.pluginLevelCacheKey = ""
 }
 
 // openPluginDetail 打开插件列表页并把某个插件推到前面:左侧抽屉点「对话内」
@@ -93,7 +103,11 @@ func (u *UI) closePluginList(c *mui.Context) {
 // pluginListPageView 是整页内容;由 view 在 page.main 区域内调用。
 func (u *UI) pluginListPageView(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	rows, botName, botKnown := u.pluginRows()
+	rows, bot, botKnown := u.pluginRows()
+	botName := ""
+	if bot != nil {
+		botName = bot.Name
+	}
 
 	u.pageFrame(c, tk, func() {
 		desktopCount, botCount := 0, 0
@@ -116,7 +130,7 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 			Icon:  lucide.Puzzle(),
 			Title: "插件列表",
 			Meta:  meta,
-			Hint:  "桌面插件在窗口内即时生效（下一帧起不再画它的槽位）；机器人插件由 agent 进程装配，停用只影响下一次启动的进程。",
+			Hint:  "等级按当前机器人四层目录（全局/编排/项目/机器人）扫描判定，未命中的机器人插件按内置标；全局开关是所有机器人的默认，机器人覆盖只对当前机器人、重启进程后生效。",
 			Actions: func() {
 				if kit.BackButton(c, "返回对话").Clicked() {
 					u.closePluginList(c)
@@ -127,22 +141,29 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 
 		mui.Scroll(c).Fill().Grow(1).Children(func() {
 			mui.Column(c).Padding(space2XL, space2XL).Gap(spaceLG).Children(func() {
-				if !botKnown {
-					mui.Text(c, "当前对话还没有绑定运行中的机器人;机器人插件一列显示为空。").
+				if bot == nil {
+					mui.Text(c, "当前对话还没有绑定机器人：先选一个机器人，才能设置仅该机器人的覆盖；下面的开关是所有机器人的全局默认。").
+						FontSize(fontCaption).TextColor(tk.TextTertiary)
+				} else if !botKnown {
+					mui.Text(c, "当前机器人还没有运行中的进程：机器人插件一列可能为空，覆盖设置重启进程后生效。").
 						FontSize(fontCaption).TextColor(tk.TextTertiary)
 				}
-				if len(rows) == 0 {
-					mui.Text(c, "没有可展示的插件。").FontSize(12).TextColor(tk.TextTertiary)
+				u.pluginLevelFilterBar(c, tk, rows)
+				shown := filterPluginRows(rows, u.pluginLevelFilter)
+				if len(shown) == 0 {
+					mui.Text(c, "没有符合当前等级筛选的插件。").FontSize(12).TextColor(tk.TextTertiary)
 					return
 				}
-				u.pluginRowsTable(c, tk, rows)
+				u.pluginRowsTable(c, tk, shown, bot)
 			})
 		})
 	})
 }
 
 // pluginRows 合并桌面与机器人两侧的插件;相同 id 只出现一次,来源取并集。
-func (u *UI) pluginRows() (rows []pluginRow, botName string, botKnown bool) {
+// bot 是当前对话绑定的机器人(没有时为 nil);botKnown 报告它是否已报告
+// 装配清单。等级标注与机器人覆盖都在这里折算好,表格只做呈现。
+func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 	byID := map[string]*pluginRow{}
 	order := make([]string, 0, 32)
 	get := func(id string) *pluginRow {
@@ -174,18 +195,15 @@ func (u *UI) pluginRows() (rows []pluginRow, botName string, botKnown bool) {
 	}
 
 	// 机器人侧:agent 在 initialize 里报告的已装配插件。
-	s := u.App.Current()
-	if s != nil {
-		if bot := u.botForSession(s); bot != nil {
-			botName = bot.Name
-			if bot.Caps != nil {
-				botKnown = true
-				for _, id := range bot.Caps.Plugins {
-					r := get(id)
-					r.Source |= SourceBot
-					r.BotKnown = true
-				}
-			}
+	if s := u.App.Current(); s != nil {
+		bot = u.botForSession(s)
+	}
+	if bot != nil && bot.Caps != nil {
+		botKnown = true
+		for _, id := range bot.Caps.Plugins {
+			r := get(id)
+			r.Source |= SourceBot
+			r.BotKnown = true
 		}
 	}
 
@@ -201,22 +219,80 @@ func (u *UI) pluginRows() (rows []pluginRow, botName string, botKnown bool) {
 			r.Enabled = false
 		}
 	}
+	// 当前机器人设了覆盖但没装载的插件同样要列出来:覆盖关掉的插件
+	// 不在 caps 里、也不在全局停用表里,不列出来就没法改回跟随。
+	if bot != nil {
+		for id := range bot.PluginOverrides {
+			get(id)
+		}
+	}
+
+	scanned := u.cachedPluginLevels(bot)
 	for _, id := range order {
 		r := byID[id]
 		if r.Name == "" {
 			r.Name = r.ID
 		}
+		r.Level = resolvePluginLevel(r.ID, r.Source, scanned)
+		if bot != nil && u.App != nil {
+			r.Override = u.App.BotPluginOverride(bot.ID, r.ID)
+		}
 		rows = append(rows, *r)
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
-	return rows, botName, botKnown
+	return rows, bot, botKnown
+}
+
+// cachedPluginLevels 返回四层目录扫描结果;机器人或目录变化才重扫,
+// 打开列表页时缓存被清(见 openPluginList)。
+func (u *UI) cachedPluginLevels(bot *app.Bot) map[string]pluginLevel {
+	botID := 0
+	if bot != nil {
+		botID = bot.ID
+	}
+	dirs := levelDirsForBot(u.App, bot)
+	key := dirs.key(botID)
+	if u.pluginLevelCache != nil && u.pluginLevelCacheKey == key {
+		return u.pluginLevelCache
+	}
+	u.pluginLevelCache = scanPluginLevels(dirs)
+	u.pluginLevelCacheKey = key
+	return u.pluginLevelCache
+}
+
+// pluginLevelFilterBar 是等级筛选胶囊行:全部/内置/全局/编排/项目/
+// 机器人/未知,带每级计数;窄窗自动换行,不与来源列挤叠。
+func (u *UI) pluginLevelFilterBar(c *mui.Context, tk *theme.Tokens, rows []pluginRow) {
+	counts := map[pluginLevelFilter]int{}
+	for _, r := range rows {
+		for _, f := range pluginLevelFilters {
+			if f.Filter.matches(r.Level) {
+				counts[f.Filter]++
+			}
+		}
+	}
+	mui.Row(c).Gap(spaceSM).Wrap().AlignItems(mui.Center).Children(func() {
+		mui.Text(c, "等级").FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
+		for _, f := range pluginLevelFilters {
+			f := f
+			props := action.ButtonProps{Size: theme.Small}
+			if u.pluginLevelFilter == f.Filter {
+				props.Variant = action.Primary
+			}
+			label := f.Label + " " + strconv.Itoa(counts[f.Filter])
+			if kit.Button(c, label, props).Clicked() {
+				u.pluginLevelFilter = f.Filter
+				c.Invalidate()
+			}
+		}
+	})
 }
 
 // pluginRowsTable 画插件表:每行 id/名称、来源、槽位/能力、启用开关。
 //
 // 从左侧插件抽屉点「对话内」插件进来时,那一行加一圈主色边框:
 // 用户点的是图标,落地要能一眼看到对应的是哪一行。
-func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow) {
+func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow, bot *app.Bot) {
 	mui.Column(c).Gap(space2XL).Children(func() {
 		for _, group := range groupPluginRows(rows) {
 			group := group
@@ -240,7 +316,7 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 					detail := pluginDetailLine(r)
 					showDetail := focused || u.pluginTechOpen[r.ID]
 					card.Children(func() {
-						mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+						mui.Row(c).Gap(spaceLG).Wrap().AlignItems(mui.Center).Children(func() {
 							mui.Icon(c, sourceIcon(r.Source)).FontSize(14).
 								TextColor(sourceColor(tk, r.Enabled))
 							mui.Text(c, pluginDisplayName(r.ID, r.Name)).FontSize(fontBody).FontWeight(600).TextColor(tk.Text).SingleLine()
@@ -248,8 +324,11 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 							kit.Tag(c, r.Source.Label(), display.TagProps{
 								Variant: display.TagOutlined, Color: display.TagGray, Size: theme.Small,
 							})
-							if !r.Enabled {
-								kit.Tag(c, "已停用", display.TagProps{
+							kit.Tag(c, "等级·"+r.Level.Label(), display.TagProps{
+								Variant: display.TagOutlined, Color: display.TagBlue, Size: theme.Small,
+							})
+							for _, badge := range pluginRowBadges(r, bot != nil) {
+								kit.Tag(c, badge, display.TagProps{
 									Variant: display.TagBorderless, Color: display.TagError, Size: theme.Small,
 								})
 							}
@@ -275,15 +354,8 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 							if r.Version != "" {
 								mui.Text(c, r.Version).FontSize(fontCaption).TextColor(tk.TextTertiary)
 							}
-							label := "停用"
-							if !r.Enabled {
-								label = "启用"
-							}
-							if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
-								u.togglePlugin(c, r)
-								return
-							}
 						})
+						u.pluginRowControls(c, tk, r, bot)
 						if detail != "" && showDetail {
 							kit.Text(c, detail, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption}).LineHeight(1.5)
 						}
@@ -323,6 +395,81 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow)
 			})
 		}
 	})
+}
+
+// pluginRowControls 是行内展开的启停控制区(不加弹窗):全局开关与
+// 当前机器人覆盖分开标注生效范围。全局开关是所有机器人的默认;覆盖
+// 三态胶囊(跟随全局/仅此机器人开/仅此机器人关)只对当前机器人,
+// 重启进程后生效。无当前机器人时只画全局开关,页头已明示需先选机器人。
+func (u *UI) pluginRowControls(c *mui.Context, tk *theme.Tokens, r pluginRow, bot *app.Bot) {
+	mui.Row(c).Gap(spaceSM).Wrap().AlignItems(mui.Center).Children(func() {
+		globalState := "开"
+		if !r.Enabled {
+			globalState = "关"
+		}
+		mui.Text(c, "全局默认（所有机器人）："+globalState).
+			FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
+		label := "全局停用"
+		if !r.Enabled {
+			label = "全局启用"
+		}
+		if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+			u.togglePlugin(c, r)
+			return
+		}
+		if bot == nil || !overrideApplicable(r) {
+			return
+		}
+		state := overrideState(r.Enabled, r.Override)
+		effective := "开"
+		if !state.EffectiveEnabled {
+			effective = "关"
+		}
+		mui.Text(c, "仅当前机器人（"+bot.Name+"）：当前有效 "+effective+"，重启进程后生效").
+			FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
+		for _, option := range []struct {
+			override app.PluginOverride
+			label    string
+		}{
+			{app.OverrideFollow, "跟随全局"},
+			{app.OverrideOn, "仅此机器人开"},
+			{app.OverrideOff, "仅此机器人关"},
+		} {
+			option := option
+			props := action.ButtonProps{Size: theme.Small}
+			if r.Override == option.override {
+				props.Variant = action.Primary
+			}
+			if kit.Button(c, option.label, props).Clicked() {
+				u.setPluginOverride(c, bot, r, option.override)
+				return
+			}
+		}
+	})
+}
+
+// setPluginOverride 写当前机器人的三态覆盖并提示生效口径:只影响这个
+// 机器人下一次启动的进程,不动全局默认、也不重启正在跑的回合。
+func (u *UI) setPluginOverride(c *mui.Context, bot *app.Bot, r pluginRow, override app.PluginOverride) {
+	if u.App == nil || bot == nil {
+		return
+	}
+	changed, err := u.App.SetBotPluginOverride(bot.ID, r.ID, override)
+	if err != nil {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "保存机器人插件覆盖失败", Description: err.Error(), Type: feedback.ToastError,
+		})
+		return
+	}
+	if !changed {
+		return
+	}
+	feedback.ShowToast(c, feedback.ToastProps{
+		Title:       "机器人插件覆盖已记录",
+		Description: "仅当前机器人（" + bot.Name + "），重启该机器人的进程后生效。",
+		Type:        feedback.ToastInfo,
+	})
+	c.Invalidate()
 }
 
 // uniquePluginSlots 按槽位名去重：停用是按 (插件,槽位) 记录的；同一插件

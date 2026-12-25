@@ -8,17 +8,6 @@ import (
 	"ada_chat/internal/ui"
 )
 
-// terminalProcessExecutable 定位独立 PTY 程序：发布版同目录，
-// mygo dev 时按工作目录找仓库相对产物（见 sidecar.go）。
-func terminalProcessExecutable() string {
-	return resolveSidecar("ADA_PTY_EXE", "ada_pty", "ada_kako", fileExists)
-}
-
-// computerUseProcessExecutable 定位 computer_use 独立进程，查找顺序同上。
-func computerUseProcessExecutable() string {
-	return resolveSidecar("ADA_COMPUTER_USE_EXE", "computer_use", "computer_use", fileExists)
-}
-
 // invalidatePluginWindows 在插件树/状态更新后请求所有仍存活的独立插件窗口
 // 重绘一帧。它只做线程安全的 Invalidate，不把主窗口的 Update 闭包搬到这里
 // （Update 闭包属于主视图状态，不能执行多次）。

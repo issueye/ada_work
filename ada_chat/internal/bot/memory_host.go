@@ -293,10 +293,10 @@ func (s *Supervisor) ownedMemoryRecord(botID int, id string, ownOnly bool) (memo
 	return rec, nil
 }
 
-// handleMemory 把 host.memory.* 注册到桌面连接上:身份按会话绑定解析。
-func (s *Supervisor) handleMemory(r *instance) {
+// handleMemory 把 memory.* 注册到桌面连接上:身份按会话绑定解析。
+func (s *Supervisor) handleMemory(reg helloRegistrar) {
 	s.registerMemoryHandlers(func(method string, h func(json.RawMessage) (any, error)) {
-		r.rpc.Handle(method, func(_ context.Context, params json.RawMessage) (any, error) { return h(params) })
+		reg.Handle(method, func(_ context.Context, params json.RawMessage) (any, error) { return h(params) })
 	}, 0)
 }
 

@@ -633,6 +633,8 @@ func (s *Supervisor) spawnRPC(b *app.Bot, runtimePath string, args []string) (*e
 }
 
 // bindRPC 把 agent 的通知/反向请求接到当前实例;必须在 Initialize 前完成。
+// 扩展 handler 全部由 hello 登记表注册(见 hello_registry.go,注册即
+// 声明),这里只接事件与协议核心方法 session.permission。
 func (s *Supervisor) bindRPC(r *instance) {
 	// 事件:control.Update 直达 rpcUpdate(见 update_map.go);没有 RPC 词表。
 	r.rpc.OnUpdate(func(u control.Update) {
@@ -642,92 +644,7 @@ func (s *Supervisor) bindRPC(r *instance) {
 	r.rpc.Handle(control.MethodSessionPermission, func(ctx context.Context, params json.RawMessage) (any, error) {
 		return s.permission(r, ctx, params)
 	})
-	// ada_chat 扩展:向用户提问/发通知(_ada/ask、_ada/notify)。
-	r.rpc.Handle(client.MethodAsk, func(ctx context.Context, params json.RawMessage) (any, error) {
-		return s.rpcAsk(r, ctx, params)
-	})
-	r.rpc.Handle("notify", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcNotify(r, params)
-	})
-	// ada_chat 扩展:机器人列表与跨机器人发消息。会话绑定决定发送方,
-	// 模型只能选目标,不能冒充别的机器人。
-	r.rpc.Handle("bot.list", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotList(r, params)
-	})
-	r.rpc.Handle("bot.send", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotSend(r, params)
-	})
-	r.rpc.Handle("bot.read", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotRead(r, params)
-	})
-	r.rpc.Handle("bot.search", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotSearch(r, params)
-	})
-	r.rpc.Handle("bot.add", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotAdd(r, params)
-	})
-	// bot.templates:bot_add 之前先看有没有可复用的机器人模板。
-	// 只读、不含发起方信息:模板是宿主全局配置,与哪个机器人问无关。
-	r.rpc.Handle("bot.templates", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTemplates(r, params)
-	})
-	r.rpc.Handle("bot.update", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotUpdate(r, params)
-	})
-	r.rpc.Handle("bot.wake", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotWake(r, params)
-	})
-	// 消息总线：发布/订阅/取走。身份由会话绑定决定，模型只能选主题与内容。
-	r.rpc.Handle("bus.publish", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBusPublish(r, params)
-	})
-	r.rpc.Handle("bus.subscribe", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBusSubscribe(r, params)
-	})
-	r.rpc.Handle("bus.unsubscribe", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBusUnsubscribe(r, params)
-	})
-	r.rpc.Handle("bus.list", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBusList(r, params)
-	})
-	s.handleTerminal(r)
-	s.handleComputer(r)
-	s.handleMemory(r)
-	s.handleSkill(r)
-	r.rpc.Handle("bus.drain", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBusDrain(r, params)
-	})
-	// 编排扩展:身份由会话绑定确定,leader 即调用方,模型不能伪造。
-	r.rpc.Handle("bot.task.create", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTaskCreate(r, params)
-	})
-	r.rpc.Handle("bot.task.info", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTaskInfo(r, params)
-	})
-	r.rpc.Handle("bot.task.assign", func(ctx context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTaskAssign(r, ctx, params)
-	})
-	r.rpc.Handle("bot.task.list", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTaskList(r, params)
-	})
-	r.rpc.Handle("bot.task.progress", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTaskProgress(r, params)
-	})
-	r.rpc.Handle("bot.task.steer", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTaskSteer(r, params)
-	})
-	r.rpc.Handle("bot.task.result", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTaskResult(r, params)
-	})
-	r.rpc.Handle("bot.task.cancel", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTaskCancel(r, params)
-	})
-	r.rpc.Handle("bot.task.resolve", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTaskResolve(r, params)
-	})
-	r.rpc.Handle("bot.task.stopSession", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcBotTaskStopSession(r, params)
-	})
+	registerHelloDesktop(s, r, r.rpc)
 }
 
 // rpcBotList 返回机器人只读列表;调用方由 sessionId 的绑定确定。

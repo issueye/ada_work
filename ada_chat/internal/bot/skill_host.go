@@ -131,11 +131,11 @@ func (s *Supervisor) rpcSkillTouch(r *instance, params json.RawMessage) (any, er
 }
 
 // handleSkill 注册技能扩展方法。
-func (s *Supervisor) handleSkill(r *instance) {
-	r.rpc.Handle("skill.write", func(_ context.Context, params json.RawMessage) (any, error) {
+func (s *Supervisor) handleSkill(r *instance, reg helloRegistrar) {
+	reg.Handle("skill.write", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcSkillWrite(r, params)
 	})
-	r.rpc.Handle("skill.touch", func(_ context.Context, params json.RawMessage) (any, error) {
+	reg.Handle("skill.touch", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcSkillTouch(r, params)
 	})
 }

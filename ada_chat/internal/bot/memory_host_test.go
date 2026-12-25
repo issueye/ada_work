@@ -119,13 +119,13 @@ func TestMemoryHostWriteSearchOwnership(t *testing.T) {
 func TestMemoryGatewayBotOverride(t *testing.T) {
 	s, _ := memoryHostFixture(t)
 	found := false
-	for _, ext := range gatewayHelloExtensions {
+	for _, ext := range helloExtensionNames(sideGateway) {
 		if ext == "memory" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("gatewayHelloExtensions 未声明 memory: %v", gatewayHelloExtensions)
+		t.Fatalf("网关 hello 未声明 memory: %v", helloExtensionNames(sideGateway))
 	}
 	res, err := s.rpcMemoryWrite(mustMemJSON(t, memWriteParams{
 		SessionID: "sess-gateway-unknown", Text: "网关会话记住的事", Importance: 3,

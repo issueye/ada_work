@@ -102,8 +102,10 @@ func main() {
 			func(open bool) bool { return desk.setPetPanelOpen(open) },
 		)
 		host.SetPetWindowSync(func() { desk.syncDesktopPetVisibility() })
-		host.UseTerminalProcess(terminalProcessExecutable())
-		host.UseComputerProcess(computerUseProcessExecutable())
+		// sidecar 装配由注册表驱动(见 sidecar.go):定位 exe 后交给宿主。
+		for _, spec := range sidecarSpecs {
+			spec.Use(host, spec.executable())
+		}
 		host.SetProcessHooks(
 			func() []plugins.ProcessInfo { return listManagedProcesses(supervisor, host) },
 			func(id string) error { return stopManagedProcess(supervisor, host, id) },

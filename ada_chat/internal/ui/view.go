@@ -313,6 +313,12 @@ type UI struct {
 	// pluginTechOpen 记录插件列表里哪些行明确展开了槽位/能力技术详情；
 	// 默认收起，从托盘点进的那一行仍自动展开以便对照。
 	pluginTechOpen map[string]bool
+	// pluginLevelFilter 是插件列表页的等级筛选(全部/内置/全局/编排/
+	// 项目/机器人/未知);pluginLevelCache 是四层目录扫描结果缓存,
+	// 打开列表页时失效,避免每帧读盘(见 plugin_levels.go)。
+	pluginLevelFilter   pluginLevelFilter
+	pluginLevelCache    map[string]pluginLevel
+	pluginLevelCacheKey string
 
 	// settingsTab 是常规设置左栏选中的大项(见 settings_pane.go)。
 	settingsTab int

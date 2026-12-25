@@ -27,13 +27,8 @@ type engine interface {
 	Close() error
 }
 
-// newEngine 建客户端。协议唯一(自研 RPC)。
-// desktopHello 声明桌面支持的反向扩展命名空间:agent 侧据此在能力声明里
-// 体现 bot/bot.task/ask/terminal 等,工具才敢调用(只是声明,不是门禁,ADR 0026 §2.4)。
-var desktopHello = control.HelloRequest{
-	ClientName: "ada_chat",
-	Extensions: []string{"bot", "bot.task", "ask", "bus", "memory", "skill", "terminal", "host.pty", "host.computer"},
-}
+// newEngine 建客户端。协议唯一(自研 RPC)。hello 扩展声明由登记表
+// 生成(见 hello_registry.go 的 desktopHello),不在这里手写。
 
 func newEngine(r io.Reader, w io.WriteCloser) engine {
 	return &rpcEngine{cli: client.New(r, w, client.Options{Name: "ada_chat", Hello: desktopHello})}

@@ -78,10 +78,36 @@ Windows 子进程用 `HideWindow` 隐藏控制台但保留管道句柄。
 - `ada_chat` 的 `Host.exposeServices` 和 `Supervisor.handleTerminal` 都按
   `hello.methods` 动态建立 `host.pty.*` 映射，不维护写死的方法表。
 
+## 宿主侧登记表（ada_chat）
+
+宿主侧有两张登记表，新增 sidecar / 反向扩展只加一条登记，不再逐处
+写死：
+
+- **sidecar 注册表** `ada_chat/cmd/ada_chat/sidecar.go` 的
+  `sidecarSpecs`：每条登记含进程管理 id/名称/说明、hello 扩展名
+  （`host.pty` / `host.computer`）、exe 定位（env 覆盖键 + 程序名 +
+  源码目录，查找顺序见 `resolveSidecar`）、装配（`Use`）、状态
+  （`Status`）、停止（`Stop`）与可选子会话行（`Sessions`，PTY 的
+  交互 shell）。进程管理列表与停止、桌面入口装配都由表驱动
+  （`processes.go` / `main.go` 遍历登记），不再逐插件写分支。
+- **hello 扩展登记表** `ada_chat/internal/bot/hello_registry.go` 的
+  `helloExtensions`：反向扩展的声明与 handler 注册单源化（注册即
+  声明）。每条登记含声明名、声明侧（桌面直连 / 网关子 agent，两侧
+  hello 扩展列表都从登记表生成）、静态方法全集或动态方法前缀
+  （`host.pty.*` / `host.computer.*` 来自 sidecar `hello.methods`）、
+  两侧注册函数。网关只声明 `host.computer` 与 `memory`；`ask.request`
+  在网关注册转发给手机但不声明，登记里以 `ForwardNote` 明示理由。
+  门禁：声明了必须有同侧 handler、未声明注册必须有理由、实际注册
+  方法必须落在登记内且静态方法一个不少（注册期核对打日志，
+  `hello_registry_test.go` 守恒）。协议核心方法 `session.permission`
+  不是扩展，不进登记表。
+
 ## 新的独立进程插件
 
 在 `plugins/<name>/` 建独立 Go 模块（沿用 `ada_chat/<name>` 的模块路径可引用
 `ada_chat/procplugin`），入口读取 stdin/stdout 建 `Server`
 （`Protocol: procplugin.Protocol`）；宿主用 `procplugin.Process` 启动它、
 声明 `ExpectProtocol`/`MinVersion` 并读 `Methods()`。新增方法只需在
-Server 注册并加入方法清单。
+Server 注册并加入方法清单；新增 sidecar 还要在宿主侧 `sidecarSpecs`
+加一条登记（见上），要向 agent 暴露反向扩展则在 `helloExtensions`
+加一条。

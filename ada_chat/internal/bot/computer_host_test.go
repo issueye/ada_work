@@ -19,12 +19,12 @@ func TestComputerMethodNamesFallback(t *testing.T) {
 		}
 	}
 	found := false
-	for _, ext := range desktopHello.Extensions {
+	for _, ext := range helloExtensionNames(sideDesktop) {
 		if ext == "host.computer" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("desktopHello 未声明 host.computer: %v", desktopHello.Extensions)
+		t.Fatalf("桌面 hello 未声明 host.computer: %v", helloExtensionNames(sideDesktop))
 	}
 }

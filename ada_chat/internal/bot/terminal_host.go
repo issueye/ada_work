@@ -22,7 +22,7 @@ func (s *Supervisor) SetTerminalHost(h *plugins.Host) {
 
 // handleTerminal 注册桌面宿主的 host.pty 扩展；进程名 ID 是 pty，它是
 // pty-console 插件 plugin.ts 暴露给 agent 工具的宿主通道。多会话用 id 区分。
-func (s *Supervisor) handleTerminal(r *instance) {
+func (s *Supervisor) handleTerminal(r *instance, reg helloRegistrar) {
 	h := s.terminal.Load()
 	if h == nil {
 		return
@@ -32,7 +32,7 @@ func (s *Supervisor) handleTerminal(r *instance) {
 	for _, method := range h.TerminalMethods() {
 		wireName := method.Name
 		rpcName := "host.pty." + strings.TrimPrefix(wireName, "pty.")
-		r.rpc.Handle(rpcName, func(_ context.Context, params json.RawMessage) (any, error) {
+		reg.Handle(rpcName, func(_ context.Context, params json.RawMessage) (any, error) {
 			return s.rpcTerminalInvoke(r, wireName, params)
 		})
 	}

@@ -76,12 +76,10 @@ func TestPluginListEnableKeepsRowAndLoads(t *testing.T) {
 }`
 	const source = "export const template = (<Text>晴</Text>)\n"
 	a, h, tt, queued := diskPluginApp(t, "token-weather", "TokenWeather", manifest, source)
-	if !tt.HasText("#token-weather") || countText(tt, "已停用") == 0 {
+	if !tt.HasText("#token-weather") || countText(tt, "全局已停用") == 0 {
 		t.Fatalf("停用的插件应保留在列表里\n文本: %v", tt.Texts())
 	}
-	if err := tt.Click("启用"); err != nil {
-		t.Fatalf("点启用失败: %v", err)
-	}
+	clickPluginList(t, tt, "全局启用")
 	drainUIQueue(queued)
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
@@ -98,7 +96,7 @@ func TestPluginListEnableKeepsRowAndLoads(t *testing.T) {
 	if !loaded {
 		t.Fatalf("点击启用后未装载: plugins=%v pending=%d", h.Plugins(), len(*queued))
 	}
-	if !tt.HasText("#token-weather") || countText(tt, "已停用") != 0 {
+	if !tt.HasText("#token-weather") || countText(tt, "全局已停用") != 0 {
 		t.Fatalf("启用后插件行应保留且不再标已停用\n文本: %v", tt.Texts())
 	}
 	if b := app.New(); !b.PluginEnabled("token-weather") {
@@ -115,9 +113,7 @@ func TestPluginListEnableFailureRollsBackAndKeepsRow(t *testing.T) {
          "slots": [{"slot": "panel.right", "component": "Broken"}], "capabilities": []}
 }`
 	a, h, tt, queued := diskPluginApp(t, "broken-token", "Broken", manifest, "")
-	if err := tt.Click("启用"); err != nil {
-		t.Fatalf("点启用失败: %v", err)
-	}
+	clickPluginList(t, tt, "全局启用")
 	drainUIQueue(queued)
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
@@ -130,7 +126,7 @@ func TestPluginListEnableFailureRollsBackAndKeepsRow(t *testing.T) {
 			t.Fatal("损坏插件不应装载成功")
 		}
 	}
-	if !tt.HasText("#broken-token") || countText(tt, "已停用") == 0 {
+	if !tt.HasText("#broken-token") || countText(tt, "全局已停用") == 0 {
 		t.Fatalf("重载失败后应保留停用行供重试\n文本: %v", tt.Texts())
 	}
 	if !tt.HasText("启用失败") {
