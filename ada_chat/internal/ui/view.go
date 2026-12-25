@@ -232,11 +232,11 @@ type UI struct {
 	skillAuditBusy   bool
 	skillAuditNotice string
 	// 设置页「leader 监听」的草稿:开关用反义字段存 Prefs,数字留空表示用默认。
-	teamWatchOnDraft       bool
-	teamWatchIdleDraft     string
-	teamWatchLongDraft     string
-	teamWatchCooldownDraft string
-	teamWatchMaxDraft      string
+	watchOnDraft       bool
+	watchIdleDraft     string
+	watchLongDraft     string
+	watchCooldownDraft string
+	watchMaxDraft      string
 
 	// logsUp/logSel/logBody 是「运行日志」面板:选中宿主或某个机器人的日志,
 	// 显示最近若干行并按 2 秒节拍自动刷新。logAt 是上次读盘时间(节拍控制)。
@@ -260,7 +260,7 @@ type UI struct {
 	botTeamID int
 	// botTeamPick 是「添加机器人」表单里选中的项目组 id；0 表示不加入任何项目组。
 	// 它与 botTeamID 是两件事：botTeamID 由团队页入口写死（表单不可改），
-	// botTeamPick 由用户在表单里选，选中后走 AddBot + AddTeamMember。
+	// botTeamPick 由用户在表单里选，选中后走 AddBot + AddOrchMember。
 	botTeamPick int
 	botErr      string
 	botDirErr   string

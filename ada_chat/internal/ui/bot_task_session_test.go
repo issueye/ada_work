@@ -12,11 +12,11 @@ import (
 	"ada_chat/internal/ui"
 )
 
-func TestBotSidebarShowsTeamTaskSession(t *testing.T) {
+func TestBotSidebarShowsBotTaskSession(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小B", Workspace: t.TempDir()}}
 	a.Sessions = []*app.Session{
-		{ID: 1, Title: "任务 · 修复登录页", BotID: 1, TeamID: 7, TaskID: 9},
+		{ID: 1, Title: "任务 · 修复登录页", BotID: 1, TaskID: 9},
 		{ID: 2, Title: "普通对话", BotID: 1},
 	}
 	a.ActiveID = 2

@@ -96,7 +96,7 @@ func TestSidebarCreateGroupUsesFloatingToolbar(t *testing.T) {
 	if logo.Bounds.Y+logo.Bounds.H > toolbar.Bounds.Y || toolbar.Bounds.Y+toolbar.Bounds.H > search.Bounds.Y {
 		t.Fatalf("布局应为品牌行 → 新建工具条 → 搜索框: logo=%+v toolbar=%+v search=%+v", logo.Bounds, toolbar.Bounds, search.Bounds)
 	}
-	heading, ok := tt.Find("项目组")
+	heading, ok := tt.Find("编排")
 	if !ok {
 		t.Fatal("列表区应有项目组分组标题")
 	}
@@ -154,7 +154,7 @@ func TestSidebarCreateGroupUsesFloatingToolbar(t *testing.T) {
 	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); !ok {
 		t.Fatal("点新建项目组应打开项目组弹窗")
 	}
-	for _, want := range []string{"软件交付组", "创建", "取消"} {
+	for _, want := range []string{"新建编排", "创建", "取消"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("项目组表单缺少 %q: %v", want, tt.Texts())
 		}

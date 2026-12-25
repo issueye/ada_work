@@ -58,8 +58,8 @@ func TestResolveSkillScopes(t *testing.T) {
 	if want := filepath.Join(ws, ".ada", "bot-skills"); sc.Bot != want {
 		t.Fatalf("CLI 下 bot 作用域应为 %q,得到 %q", want, sc.Bot)
 	}
-	if sc.Team != "" {
-		t.Fatalf("CLI 下不该有 team 作用域: %q", sc.Team)
+	if sc.Leader != "" {
+		t.Fatalf("CLI 下不该有 team 作用域: %q", sc.Leader)
 	}
 }
 
@@ -69,18 +69,18 @@ func TestResolveSkillScopesFromHome(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	botDir := filepath.Join(home, "bots", "21", "skills")
-	teamDir := filepath.Join(home, "teams", "3", "skills")
+	teamDir := filepath.Join(home, "bots", "3", "orchestration", "skills")
 	sc := resolveSkillScopes(ws, func(k string) string {
 		switch k {
 		case SkillBotEnv:
 			return botDir
-		case SkillTeamEnv:
+		case SkillLeaderEnv:
 			return teamDir
 		}
 		return ""
 	})
-	if sc.Bot != botDir || sc.Team != teamDir {
-		t.Fatalf("家目录作用域没取到: bot=%q team=%q", sc.Bot, sc.Team)
+	if sc.Bot != botDir || sc.Leader != teamDir {
+		t.Fatalf("家目录作用域没取到: bot=%q team=%q", sc.Bot, sc.Leader)
 	}
 	// 不在组里(宿主没给 TEAM)时没有 team 作用域。
 	if got := resolveSkillScopes(ws, func(k string) string {
@@ -88,7 +88,7 @@ func TestResolveSkillScopesFromHome(t *testing.T) {
 			return botDir
 		}
 		return ""
-	}).Team; got != "" {
+	}).Leader; got != "" {
 		t.Fatalf("不在组里不该有 team 作用域: %q", got)
 	}
 }
@@ -103,8 +103,8 @@ func TestPlaceholders(t *testing.T) {
 			return filepath.Join(home, "global-skills")
 		case SkillBotEnv:
 			return filepath.Join(home, "bots", "21", "skills")
-		case SkillTeamEnv:
-			return filepath.Join(home, "teams", "3", "skills")
+		case SkillLeaderEnv:
+			return filepath.Join(home, "bots", "3", "orchestration", "skills")
 		}
 		return ""
 	})
@@ -112,7 +112,7 @@ func TestPlaceholders(t *testing.T) {
 		plugin.GlobalPathPlaceholder:    sc.Global,
 		plugin.WorkspacePathPlaceholder: sc.Workspace,
 		plugin.BotPathPlaceholder:       sc.Bot,
-		plugin.TeamPathPlaceholder:      sc.Team,
+		plugin.LeaderPathPlaceholder:    sc.Leader,
 	}
 	for ph, dir := range cases {
 		got, err := expandSkillPlaceholders(ph+"/x/SKILL.md", sc)
@@ -132,8 +132,8 @@ func TestPlaceholders(t *testing.T) {
 	if _, err := expandSkillPlaceholders(plugin.GlobalPathPlaceholder+"/x", noGlobal); err == nil {
 		t.Fatal("没有全局技能目录时应报错")
 	}
-	// 不在项目组里时 ${TEAM_PATH} 同样要点名报错。
-	if _, err := expandSkillPlaceholders(plugin.TeamPathPlaceholder+"/x", noGlobal); err == nil {
+	// 不在项目组里时 ${LEADER_PATH} 同样要点名报错。
+	if _, err := expandSkillPlaceholders(plugin.LeaderPathPlaceholder+"/x", noGlobal); err == nil {
 		t.Fatal("不在项目组里时应报错")
 	}
 }
@@ -145,12 +145,12 @@ func TestApplySkillScopesReadsAllScopes(t *testing.T) {
 	sc := skillScopes{
 		Global:    filepath.Join(home, "global"),
 		Bot:       filepath.Join(home, "bots", "21", "skills"),
-		Team:      filepath.Join(home, "teams", "3", "skills"),
+		Leader:    filepath.Join(home, "bots", "3", "orchestration", "skills"),
 		Workspace: filepath.Join(ws, "skills"),
 	}
 	writeSkill(t, sc.Global, "g1", "---\nname: 全局技能\n---\n")
 	writeSkill(t, sc.Bot, "b1", "---\nname: 私有技能\n---\n")
-	writeSkill(t, sc.Team, "t1", "---\nname: 组技能\n---\n")
+	writeSkill(t, sc.Leader, "t1", "---\nname: 组技能\n---\n")
 	writeSkill(t, sc.Workspace, "w1", "---\nname: 项目技能\n---\n")
 	// 没有 SKILL.md 的子目录要作为 problem 上报,不能静默忽略。
 	if err := os.MkdirAll(filepath.Join(sc.Workspace, "broken"), 0o755); err != nil {
@@ -185,7 +185,7 @@ func TestApplySkillScopesReadsAllScopes(t *testing.T) {
 			t.Fatalf("技能路径应是绝对路径: %q", p)
 		}
 	}
-	for _, want := range []string{"global/g1", "bot/b1", "team/t1", "workspace/w1"} {
+	for _, want := range []string{"global/g1", "bot/b1", "leader/t1", "workspace/w1"} {
 		if !got[want] {
 			t.Fatalf("缺少 %q,实际 %v", want, got)
 		}
@@ -208,7 +208,7 @@ func TestApplySkillScopesWriteChannels(t *testing.T) {
 	home := t.TempDir()
 	sc := resolveSkillScopes(ws, nil)
 	sc.Bot = filepath.Join(home, "bots", "21", "skills")
-	sc.Team = filepath.Join(home, "teams", "3", "skills")
+	sc.Leader = filepath.Join(home, "bots", "3", "orchestration", "skills")
 
 	helper := &plugin.Manifest{ID: "skill-helper", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
 	fsl := &plugin.Manifest{ID: "fs-local", Version: "0.1.0", Kind: "go"}
@@ -222,8 +222,8 @@ func TestApplySkillScopesWriteChannels(t *testing.T) {
 	if got := helper.Config["scaffoldBot"]; got != filepath.ToSlash(sc.Bot) {
 		t.Fatalf("bot 写入目录应为 %q,得到 %v", sc.Bot, got)
 	}
-	if got := helper.Config["scaffoldTeam"]; got != filepath.ToSlash(sc.Team) {
-		t.Fatalf("team 写入目录应为 %q,得到 %v", sc.Team, got)
+	if got := helper.Config["scaffoldLeader"]; got != filepath.ToSlash(sc.Leader) {
+		t.Fatalf("team 写入目录应为 %q,得到 %v", sc.Leader, got)
 	}
 	writeRoots, ok := fsl.Config["writeRoots"].([]string)
 	if !ok || len(writeRoots) != 4 {
@@ -253,11 +253,11 @@ func TestApplySkillScopesWriteChannels(t *testing.T) {
 		if d["scope"] == "bot" && d["dir"] == sc.Bot {
 			sawBot = true
 		}
-		if d["scope"] == "team" && d["dir"] == sc.Team {
+		if d["scope"] == "leader" && d["dir"] == sc.Leader {
 			sawTeam = true
 		}
 	}
 	if !sawBot || !sawTeam {
-		t.Fatalf("scopeDirs 应含 bot 与 team: %+v", dirs)
+		t.Fatalf("scopeDirs 应含 bot 与 leader: %+v", dirs)
 	}
 }

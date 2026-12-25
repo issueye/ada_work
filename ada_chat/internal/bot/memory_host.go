@@ -3,13 +3,14 @@ package bot
 // agent 侧 host.memory.* 的实现:统一记忆的宿主入口。
 //
 // 身份只认会话绑定(agent sessionId → 机器人),解析不到就拒绝;可见范围由宿主
-// 按机器人算好,agent 不能自己声明作用域。写入仅允许自己的 bot 作用域——global
-// 与 team 由宿主/用户维护。
+// 按机器人算好。写入允许自己的 bot 作用域与它所在名单的 leader 作用域
+// (scope="leader" 或 "leader:<leaderId>");global 由宿主/用户维护。
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"ada_chat/internal/memory"
@@ -93,7 +94,9 @@ func (s *Supervisor) rpcMemorySearch(params json.RawMessage, botOverride int) (a
 	return s.app.Memory().Search(in.Query, scopes, in.Limit)
 }
 
-// rpcMemoryWrite 处理 memory.write:只能写自己的 bot 作用域。
+// rpcMemoryWrite 处理 memory.write:写自己的 bot 作用域,或所在名单的
+// leader 共享作用域。scope="leader" 时:自己有编排就写自己的;只在一个
+// 名单里就写那个 leader 的;多个名单必须写明 leader:<leaderId>。
 func (s *Supervisor) rpcMemoryWrite(params json.RawMessage, botOverride int) (any, error) {
 	in, err := decodeMemoryParams[memWriteParams](params)
 	if err != nil {
@@ -103,23 +106,60 @@ func (s *Supervisor) rpcMemoryWrite(params json.RawMessage, botOverride int) (an
 	if err != nil {
 		return nil, err
 	}
-	scope := strings.TrimSpace(in.Scope)
-	switch {
-	case scope == "" || scope == "bot":
-		scope = string(memory.BotScope(botID))
-	case scope == "global" || scope == "team" || strings.HasPrefix(scope, "team:"):
-		return nil, fmt.Errorf("作用域 %s 只能由宿主写入", scope)
-	case !memory.ValidScope(scope):
-		return nil, fmt.Errorf("记忆作用域非法: %s", scope)
+	scope, err := s.resolveWriteScope(botID, strings.TrimSpace(in.Scope))
+	if err != nil {
+		return nil, err
 	}
-	if scope != string(memory.BotScope(botID)) {
-		return nil, fmt.Errorf("只能写入自己的记忆作用域")
+	var meta map[string]string
+	if strings.HasPrefix(scope, "leader:") {
+		// 记作者:改/删时只有作者或该 leader 本人可以动。
+		meta = map[string]string{"botId": strconv.Itoa(botID)}
 	}
-	rec, deduped, err := s.app.Memory().Write(memory.Scope(scope), in.Text, in.Tags, in.Importance, "agent")
+	rec, deduped, err := s.app.Memory().Write(memory.Scope(scope), in.Text, in.Tags, in.Importance, "agent", meta)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"record": rec, "deduped": deduped}, nil
+}
+
+// resolveWriteScope 把 memory.write 的 scope 解析成可写作用域并校验权限。
+func (s *Supervisor) resolveWriteScope(botID int, scope string) (string, error) {
+	switch {
+	case scope == "" || scope == "bot":
+		return string(memory.BotScope(botID)), nil
+	case scope == "global":
+		return "", fmt.Errorf("作用域 global 只能由宿主写入")
+	case scope == "leader":
+		leaders := s.app.LeadersOf(botID)
+		for _, id := range leaders {
+			if id == botID {
+				return string(memory.LeaderScope(botID)), nil
+			}
+		}
+		switch len(leaders) {
+		case 0:
+			return "", fmt.Errorf("当前机器人不在任何编排名单里,没有 leader 共享作用域可写")
+		case 1:
+			return string(memory.LeaderScope(leaders[0])), nil
+		default:
+			return "", fmt.Errorf("当前机器人在 %d 个名单里,请写明 scope=leader:<leaderId>", len(leaders))
+		}
+	case strings.HasPrefix(scope, "leader:"):
+		kind, leaderID, ok := memory.ParseScope(scope)
+		if !ok || kind != "leader" {
+			return "", fmt.Errorf("记忆作用域非法: %s", scope)
+		}
+		for _, id := range s.app.LeadersOf(botID) {
+			if id == leaderID {
+				return string(memory.LeaderScope(leaderID)), nil
+			}
+		}
+		return "", fmt.Errorf("只能写入自己所在名单的 leader 作用域")
+	case !memory.ValidScope(scope):
+		return "", fmt.Errorf("记忆作用域非法: %s", scope)
+	default:
+		return "", fmt.Errorf("只能写入自己的记忆作用域或所在名单的 leader 作用域")
+	}
 }
 
 // rpcMemoryRead 处理 memory.read。
@@ -135,7 +175,7 @@ func (s *Supervisor) rpcMemoryRead(params json.RawMessage, botOverride int) (any
 	return s.ownedMemoryRecord(botID, in.ID, false)
 }
 
-// rpcMemoryUpdate 处理 memory.update:只能改自己的 bot 记忆。
+// rpcMemoryUpdate 处理 memory.update:改自己的 bot 记忆,或自己写的/自己编排的 leader 共享记忆。
 func (s *Supervisor) rpcMemoryUpdate(params json.RawMessage, botOverride int) (any, error) {
 	in, err := decodeMemoryParams[memUpdateParams](params)
 	if err != nil {
@@ -151,7 +191,7 @@ func (s *Supervisor) rpcMemoryUpdate(params json.RawMessage, botOverride int) (a
 	return s.app.Memory().Update(in.ID, in.Text, in.Tags, in.Importance)
 }
 
-// rpcMemoryForget 处理 memory.forget:只能删自己的 bot 记忆。
+// rpcMemoryForget 处理 memory.forget:删自己的 bot 记忆,或自己写的/自己编排的 leader 共享记忆。
 func (s *Supervisor) rpcMemoryForget(params json.RawMessage, botOverride int) (any, error) {
 	in, err := decodeMemoryParams[memIDParams](params)
 	if err != nil {
@@ -240,7 +280,12 @@ func (s *Supervisor) ownedMemoryRecord(botID int, id string, ownOnly bool) (memo
 		return memory.Record{}, fmt.Errorf("记忆不存在: %s", id)
 	}
 	if ownOnly && rec.Scope != memory.BotScope(botID) {
-		return memory.Record{}, fmt.Errorf("只能修改或删除自己的记忆")
+		// leader 共享记忆:作者本人或该 leader 本人可改/删。
+		kind, leaderID, ok := memory.ParseScope(string(rec.Scope))
+		author, _ := strconv.Atoi(rec.Meta["botId"])
+		if !ok || kind != "leader" || (author != botID && leaderID != botID) {
+			return memory.Record{}, fmt.Errorf("只能修改或删除自己的记忆(共享记忆仅作者或 leader 可动)")
+		}
 	}
 	if !memory.Visible(rec.Scope, s.app.ScopesForBot(botID)) {
 		return memory.Record{}, fmt.Errorf("记忆不可见: %s", id)

@@ -133,11 +133,11 @@ func fallbackBotAvatar(c *mui.Context, tk *theme.Tokens, size float32) {
 // 与至少一个组外机器人时才需要这段标题。全局「全部收起」跟随最下面的分组
 // 标题，因此没有「未分组」时放在「项目组」标题右侧，有它时移到它右侧。
 func (u *UI) hasUngroupedSection() bool {
-	if len(u.App.Teams) == 0 {
+	if len(u.orchViews()) == 0 {
 		return false
 	}
 	for _, b := range u.App.Bots {
-		if b != nil && u.App.TeamOfBot(b.ID) == nil {
+		if b != nil && len(u.App.LeadersOf(b.ID)) == 0 {
 			return true
 		}
 	}
@@ -157,14 +157,14 @@ func (u *UI) botSection(c *mui.Context) {
 	}
 	free := make([]*app.Bot, 0, len(u.App.Bots))
 	for _, b := range u.App.Bots {
-		if u.App.TeamOfBot(b.ID) == nil {
+		if b != nil && len(u.App.LeadersOf(b.ID)) == 0 {
 			free = append(free, b)
 		}
 	}
 	mui.Column(c).Gap(spaceXS).Children(func() {
 		// 有项目组时,这批是「没进组」的:给一行小标题,用户才不会把它们
 		// 当成上面某个项目组的组员。
-		if len(free) > 0 && len(u.App.Teams) > 0 {
+		if len(free) > 0 && len(u.orchViews()) > 0 {
 			u.sectionLabel(c, tk, "未分组", true)
 		}
 		for _, b := range free {
@@ -741,17 +741,17 @@ func (u *UI) openBotEdit(b *app.Bot) {
 	u.botUp = true
 }
 
-// openTeamMemberDialog 在项目组里直接新建一名组员：保存时机器人记录与成员身份
-// 一次写成（见 App.CreateTeamMember），组里还没有 leader 时它自动成为 leader。
+// openOrchMemberDialog 在项目组里直接新建一名组员：保存时机器人记录与成员身份
+// 一次写成（见 App.CreateOrchMember），组里还没有 leader 时它自动成为 leader。
 // 进程的工作目录固定为项目组基准工作区，所以表单里不再给「工作目录」输入框。
-func (u *UI) openTeamMemberDialog(c *mui.Context, team *app.Team) {
+func (u *UI) openOrchMemberDialog(c *mui.Context, team *orchView) {
 	if team == nil {
 		return
 	}
-	if len(team.Members) >= app.MaxTeamMembers {
+	if len(team.Members) >= app.MaxOrchMembers {
 		feedback.ShowToast(c, feedback.ToastProps{
-			Title:       "项目组成员已满",
-			Description: "每个项目组最多 " + strconv.Itoa(app.MaxTeamMembers) + " 个成员",
+			Title:       "编排名单已满",
+			Description: "每份编排最多 " + strconv.Itoa(app.MaxOrchMembers) + " 个成员",
 			Type:        feedback.ToastWarning,
 		})
 		return
@@ -770,7 +770,7 @@ func (u *UI) botDialog(c *mui.Context) {
 		title, okText = "编辑机器人", "保存"
 	}
 	if u.botTeamID != 0 {
-		title = "新建组员"
+		title = "新建成员"
 	}
 	ok := kit.Modal(c, &u.botUp, feedback.ModalProps{
 		Title: title, Width: formDialogWidth, OkText: okText, CancelText: "取消",
@@ -819,7 +819,7 @@ func (u *UI) botDialog(c *mui.Context) {
 	var err error
 	if teamID != 0 {
 		// 组员的机器人记录、成员身份与进程一次成型：启动时 cwd 与 InstanceKey 已是团队口径。
-		bot, err = u.App.CreateTeamMember(teamID, u.botDraft)
+		bot, err = u.App.CreateOrchMember(teamID, u.botDraft)
 	} else {
 		bot, err = u.App.AddBot(u.botDraft)
 	}
@@ -831,17 +831,17 @@ func (u *UI) botDialog(c *mui.Context) {
 	}
 	// 表单里选了项目组:机器人已建成,再补成员身份。
 	//
-	// 这里与 CreateTeamMember 的差别是顺序:先 AddBot 再入组,进程会用非团队身份起一次、
+	// 这里与 CreateOrchMember 的差别是顺序:先 AddBot 再入组,进程会用非团队身份起一次、
 	// 入组时被停掉重启(cwd 换成项目组基准工作区)。换来的是「入组失败不必回滚机器人」——
 	// 组满/已在别的组这类错误只影响成员身份,机器人本身仍然可用。失败要明说并保留表单,
 	// 不能让用户以为它进了组。
 	picked := u.botTeamPick
 	if err == nil && teamID == 0 && picked != 0 {
-		if joinErr := u.App.AddTeamMember(picked, bot.ID); joinErr != nil {
+		if joinErr := u.App.AddOrchMember(picked, bot.ID, ""); joinErr != nil {
 			u.botUp = false
 			u.botTeamPick = 0
 			feedback.ShowToast(c, feedback.ToastProps{
-				Title:       "机器人已添加，但没能加入项目组",
+				Title:       "机器人已添加，但没能加入编排名单",
 				Description: bot.Name + "：" + joinErr.Error(),
 				Type:        feedback.ToastWarning,
 			})
@@ -853,12 +853,12 @@ func (u *UI) botDialog(c *mui.Context) {
 	u.botTeamID = 0
 	u.botTeamPick = 0
 	if teamID != 0 {
-		if team := u.App.TeamByID(teamID); team != nil {
+		if team := u.orchViewOf(teamID); team != nil {
 			// 等组员表单退场后再回团队页（团队页本来就开着时这个调用是幂等的）；
 			// leader 会话等用户点项目组时再打开。
 			u.deferAfterDialogClose(c, func() { u.openTeamOverview(team.ID) })
 			feedback.ShowToast(c, feedback.ToastProps{
-				Title: "组员已创建", Description: bot.Name + " 已加入「" + team.Name + "」",
+				Title: "成员已创建", Description: bot.Name + " 已加入「" + team.Name + "」的名单",
 				Type: feedback.ToastSuccess,
 			})
 			return
@@ -978,13 +978,7 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			settingsFieldRowSized(c, "思考等级", "仅对本机器人生效；决定回答前的思考时间。"+u.botThinkingHint(d), false, spaceXL, func() {
 				u.botThinkingPicker(c, tk)
 			})
-			if u.botTeamID != 0 {
-				// 组员的 cwd 由项目组决定（EffectiveWorkspace），单独给输入框只会
-				// 让用户以为能改：想换目录就去改项目组的基准工作区。
-				settingsFieldRowSized(c, "工作目录", "组员的进程在项目组基准工作区里启动；换目录请改项目组的基准工作区", false, spaceXL, func() {
-					mui.Text(c, compactPath(d.Workspace)).FontSize(12).TextColor(tk.TextSecondary).SingleLine()
-				})
-			} else {
+			{
 				settingsFieldRowSized(c, "工作目录", "机器人进程在这个目录里启动，也是它的工作区", true, spaceXL, func() {
 					mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 						mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
@@ -1006,18 +1000,14 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 					}
 				})
 			}
-			// 组员表单没有工作目录输入框，保存失败的原因要单独有一条落点。
-			if u.botTeamID != 0 && u.botDirErr != "" {
-				mui.Text(c, u.botDirErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
-			}
 			settingsFieldRowSized(c, "权限", "决定它能改哪些文件、能不能执行命令；改档位会重启进程。当前："+permissionDesc(d.Permission)+"。", false, spaceXL, func() {
 				u.botPermissionPicker(c, tk)
 			})
 			// 只有「添加」能选项目组：编辑时不提供，因为成员身份由团队页管
-			// （已有 AddTeamMember/RemoveTeamMember），在这里改会让两处入口互相打架。
+			// （已有 AddOrchMember/RemoveOrchMember），在这里改会让两处入口互相打架。
 			// 从团队页「创建组员」进来时 botTeamID 已定，也不再给选择。
-			if u.botEditID == 0 && u.botTeamID == 0 && len(u.App.Teams) > 0 {
-				settingsFieldRowSized(c, "项目组", "加入后在项目组基准工作区启动；暂无 leader 时自动成为 leader", false, spaceXL, func() {
+			if u.botEditID == 0 && u.botTeamID == 0 && len(u.orchViews()) > 0 {
+				settingsFieldRowSized(c, "编排", "加入该 leader 的名单；常驻工作区仍是上面填的目录，任务在编排基准工作区执行", false, spaceXL, func() {
 					u.botTeamPicker(c)
 				})
 			}
@@ -1034,14 +1024,14 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 
 // botTeamPicker 是「添加机器人」表单里的项目组选择:第一项「不加入」,其余是现有项目组。
 //
-// 它只决定保存后要不要顺带调用 AddTeamMember;机器人记录本身仍走 AddBot。
+// 它只决定保存后要不要顺带调用 AddOrchMember;机器人记录本身仍走 AddBot。
 // 不直接把 Bot.TeamID 塞进草稿,是因为入组有校验(不能同时在两个组、成员上限)
 // 且会停一次进程——那属于 App 的方法,不属于表单。
 func (u *UI) botTeamPicker(c *mui.Context) {
-	options := []field.SelectOption{{Value: "", Label: "不加入项目组"}}
-	for _, t := range u.App.Teams {
+	options := []field.SelectOption{{Value: "", Label: "不加入编排"}}
+	for _, t := range u.orchViews() {
 		label := t.Name
-		if len(t.Members) >= app.MaxTeamMembers {
+		if len(t.Members) >= app.MaxOrchMembers {
 			// 满了就别让用户白填一遍表单再报错。
 			label += "（成员已满）"
 		}
@@ -1054,10 +1044,10 @@ func (u *UI) botTeamPicker(c *mui.Context) {
 	}
 	mui.Column(c).Gap(spaceSM).Children(func() {
 		kit.Select(c, &current, field.SelectProps{
-			Variant: field.InputOutlined, Options: options, Placeholder: "不加入项目组",
-		}).Label("项目组")
+			Variant: field.InputOutlined, Options: options, Placeholder: "不加入编排",
+		}).Label("编排")
 		id, err := strconv.Atoi(strings.TrimSpace(current))
-		if err != nil || id <= 0 || u.App.TeamByID(id) == nil {
+		if err != nil || id <= 0 || u.App.OrchestrationOf(id) == nil {
 			u.botTeamPick = 0
 			return
 		}

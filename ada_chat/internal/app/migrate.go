@@ -26,7 +26,7 @@ func (a *App) migrateLegacyHomes() {
 	if a == nil {
 		return
 	}
-	movedBots, movedTeams := 0, 0
+	movedBots := 0
 	for _, b := range a.Bots {
 		if b == nil {
 			continue
@@ -48,30 +48,9 @@ func (a *App) migrateLegacyHomes() {
 		moveHomePath(filepath.Join(ws, ".ada", "tasks.json"), a.BotTasksFile(b.ID))
 		moveHomePath(filepath.Join(ws, ".ada", "schedules.json"), a.BotSchedulesFile(b.ID))
 	}
-	for _, t := range a.Teams {
-		if t == nil || strings.TrimSpace(t.Workspace) == "" {
-			continue
-		}
-		// 团队元数据整体进组家目录:memory.json / MEMORY.md / tasks/ / copies/,
-		// 以及成员的个人记忆 memory/private-<id>.json(下面再分发给各自家目录)。
-		if mergeMoveDir(filepath.Join(t.Workspace, ".ada", "team"), a.TeamHome(t.ID)) {
-			movedTeams++
-		}
-		// 组共享 MCP:旧位置是项目工作区的 .ada/mcp.json(成员进程都读它)。
-		moveHomePath(filepath.Join(t.Workspace, ".ada", "mcp.json"), a.TeamMCPFile(t.ID))
-		// 成员个人记忆:从组目录分发给各自家目录(目标已有就按记录 id 合并)。
-		legacyMemory := filepath.Join(a.TeamHome(t.ID), "memory")
-		for _, m := range t.Members {
-			src := filepath.Join(legacyMemory, "private-"+itoa(m.BotID)+".json")
-			moveOrMergeMemory(src, a.BotMemoryFile(m.BotID))
-		}
-		if entries, err := os.ReadDir(legacyMemory); err == nil && len(entries) == 0 {
-			_ = os.Remove(legacyMemory)
-		}
-	}
 	// 迁移是静默搬家:只在运行日志里留一行,用户至少能事后知道发生过。
-	if movedBots > 0 || movedTeams > 0 {
-		msg := fmt.Sprintf("已把旧 .ada 数据搬进家目录:机器人 %d 个、项目组 %d 个", movedBots, movedTeams)
+	if movedBots > 0 {
+		msg := fmt.Sprintf("已把旧 .ada 数据搬进家目录:机器人 %d 个", movedBots)
 		log.Printf("[migrate] %s", msg)
 		// 界面上弹一次 toast:搬了什么、搬到哪,用户至少能看到一次。
 		a.homeNotice = msg + "\n家目录:" + a.HomeRoot()
@@ -102,12 +81,8 @@ func moveOrMergeMemory(src, dst string) {
 	_ = os.Remove(src)
 }
 
-// legacyWorkspace 是老布局里「技能与清单」所在的目录:团队成员用组基准工作区,
-// 独立机器人用它自己的工作区。
+// legacyWorkspace 是老布局里「技能与清单」所在的目录:机器人自己的工作区。
 func (a *App) legacyWorkspace(b *Bot) string {
-	if t := a.TeamOfBot(b.ID); t != nil {
-		return strings.TrimSpace(t.Workspace)
-	}
 	return strings.TrimSpace(b.Workspace)
 }
 

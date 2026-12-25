@@ -67,7 +67,7 @@ type SkillInfo struct {
 	Description string `json:"description,omitempty"`
 	// Version 是 SKILL.md frontmatter 的 version 字段（如 1.0.0）；旧技能为空。
 	Version string `json:"version,omitempty"`
-	// Scope 是作用域:workspace(项目目录) | team(项目组) | bot(只给这个机器人)。
+	// Scope 是作用域:workspace(项目目录) | leader(编排共享) | bot(只给这个机器人)。
 	Scope string `json:"scope,omitempty"`
 	// Origin 是来源:retrospect(回顾生成) | role(角色模板) | user | import | unknown。
 	Origin string `json:"origin,omitempty"`

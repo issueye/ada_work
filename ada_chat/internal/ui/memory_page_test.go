@@ -28,7 +28,7 @@ func memoryPageFixture(t *testing.T) (*UI, *app.App) {
 	if _, _, err := m.Write(memory.BotScope(1), "项目代号是凤凰", []string{"project"}, 3, "agent"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := m.Write(memory.TeamScope(2), "组约定:先写测试", nil, 3, "host"); err != nil {
+	if _, _, err := m.Write(memory.LeaderScope(2), "组约定:先写测试", nil, 3, "host"); err != nil {
 		t.Fatal(err)
 	}
 	u := New(a)

@@ -79,7 +79,7 @@ func matchMemoryScope(recScope, want string) bool {
 	switch want {
 	case "", "all":
 		return true
-	case "bot", "team":
+	case "bot", "leader":
 		return strings.HasPrefix(recScope, want+":")
 	default:
 		return recScope == want
@@ -137,7 +137,7 @@ func (u *UI) memoryHeader(c *mui.Context, tk *theme.Tokens) {
 				{Value: "", Label: "全部作用域"},
 				{Value: string(memory.Global), Label: "全局"},
 				{Value: "bot", Label: "机器人"},
-				{Value: "team", Label: "项目组"},
+				{Value: "leader", Label: "编排共享"},
 			},
 		})
 		u.memScope = scope

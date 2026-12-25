@@ -6,7 +6,7 @@
 > 相关文档：[team.md](team.md)（项目组设计基线）、[bot-home.md](bot-home.md)（家目录）、
 > [bot-wake.md](bot-wake.md)（等待唤醒）、[message-bus.md](message-bus.md)（消息总线）、
 > agent 侧
-> [tool-team-helper.md](../../ada_go/docs/tool-team-helper.md)、
+> [tool-bot-task-helper.md](../../ada_go/docs/tool-bot-task-helper.md)、
 > [context-inject.md](../../ada_go/docs/context-inject.md)。
 
 ## 0. 结论摘要

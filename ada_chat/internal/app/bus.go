@@ -85,7 +85,7 @@ func (a *App) BusPublish(botID, sessionID int, req bus.PublishRequest) (BusPubli
 	if err := bus.ValidateTopic(topic); err != nil {
 		return BusPublishView{}, err
 	}
-	if err := checkPublishACL(topic, bot.ID, busTeamID(a, bot)); err != nil {
+	if err := checkPublishACL(topic, bot.ID, busLeaderID(a, bot)); err != nil {
 		return BusPublishView{}, err
 	}
 	req.Topic = topic
@@ -156,7 +156,7 @@ func (a *App) BusSubscribe(botID, sessionID int, topic string, mode bus.Mode, ex
 	if err := bus.ValidateFilter(filter); err != nil {
 		return BusSubscribeView{}, err
 	}
-	if err := checkSubscribeACL(filter, bot.ID, busTeamID(a, bot)); err != nil {
+	if err := checkSubscribeACL(filter, bot.ID, busLeaderID(a, bot)); err != nil {
 		return BusSubscribeView{}, err
 	}
 	sub, err := b.Subscribe(bot.ID, sessionID, filter, mode, expiresIn, where, allowSelf)
@@ -310,9 +310,9 @@ func (a *App) BusList(botID, sessionID int) BusListView {
 		"outbox": bus.OutboxTopic(botID),
 		"events": "sys/bot/" + strconv.Itoa(botID) + "/#",
 	}
-	team := 0
+	team := 0 // leader id,主题仍叫 team(批2清表面)
 	if bot := a.BotByID(botID); bot != nil {
-		team = busTeamID(a, bot)
+		team = busLeaderID(a, bot)
 	}
 	if team > 0 {
 		topics["team"] = bus.TeamChatTopic(team)
@@ -709,20 +709,25 @@ func isHostSelfEvent(sub *bus.Subscription, env bus.Envelope) bool {
 	return err == nil && id == sub.OwnerBotID
 }
 
-// busTeamID 返回机器人当前有效的项目组 id；团队已删时按不在组处理。
-func busTeamID(a *App, bot *Bot) int {
-	if bot == nil || bot.TeamID == 0 {
+// busLeaderID 返回总线 @team 别名展开用的 leader id(总线表面层批2再清):
+// 自己是 leader 用自己;只在一个名单里用那个 leader;多个名单时不猜,返回 0。
+func busLeaderID(a *App, bot *Bot) int {
+	if bot == nil {
 		return 0
 	}
-	if a.TeamByID(bot.TeamID) == nil {
-		return 0
+	if bot.Orchestration != nil {
+		return bot.ID
 	}
-	return bot.TeamID
+	leaders := a.LeadersOf(bot.ID)
+	if len(leaders) == 1 {
+		return leaders[0]
+	}
+	return 0
 }
 
 // expandBusTopic 展开别名并归一化；别名只指本人，不能借它指别人。
 func (a *App) expandBusTopic(raw string, bot *Bot) (string, error) {
-	expanded, err := bus.ExpandAliases(bus.Normalize(raw), bot.ID, busTeamID(a, bot))
+	expanded, err := bus.ExpandAliases(bus.Normalize(raw), bot.ID, busLeaderID(a, bot))
 	if err != nil {
 		return "", err
 	}

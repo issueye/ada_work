@@ -118,28 +118,27 @@ func TestReviewPanelHiddenWithoutBot(t *testing.T) {
 	}
 }
 
-func teamWatchPanelApp(t *testing.T, enabled bool) (*app.App, *plugins.Host, *mui.Tester) {
+func watchPanelApp(t *testing.T, enabled bool) (*app.App, *plugins.Host, *mui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
 		{ID: 2, Name: "小B", Workspace: t.TempDir()},
 	}
-	a.Teams = []*app.Team{{
-		ID: 7, Name: "前端组", LeaderID: 1,
-		Members: []app.TeamMember{
-			{BotID: 1, Role: app.TeamRoleLeader},
-			{BotID: 2, Role: app.TeamRoleMember},
+	a.Bots[0].Orchestration = &app.Orchestration{
+		Workspace: t.TempDir(),
+		Members: []app.OrchMember{
+			{BotID: 1, Role: app.OrchRoleLeader},
+			{BotID: 2, Role: app.OrchRoleMember},
 		},
-	}}
-	a.Sessions[0].BotID = 1
-	a.Sessions[0].TeamID = 7
-	a.Tasks = []*app.TeamTask{
-		{ID: 5, TeamID: 7, BotID: 2, Title: "修复登录页", Status: app.TeamTaskRunning, WatchCount: 2},
-		{ID: 6, TeamID: 7, BotID: 2, Title: "补测试", Status: app.TeamTaskDone},
 	}
-	a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: enabled, Interval: time.Hour})
-	t.Cleanup(a.StopTeamWatchLoop)
+	a.Sessions[0].BotID = 1
+	a.Tasks = []*app.BotTask{
+		{ID: 5, LeaderID: 1, BotID: 2, Title: "修复登录页", Status: app.BotTaskRunning, WatchCount: 2},
+		{ID: 6, LeaderID: 1, BotID: 2, Title: "补测试", Status: app.BotTaskDone},
+	}
+	a.StartWatchLoop(app.WatchConfig{Enabled: enabled, Interval: time.Hour})
+	t.Cleanup(a.StopWatchLoop)
 
 	h := todoHost(t, a)
 	u := ui.New(a)
@@ -149,8 +148,8 @@ func teamWatchPanelApp(t *testing.T, enabled bool) (*app.App, *plugins.Host, *mu
 	return a, h, tt
 }
 
-func TestTeamWatchPanelShowsListeningState(t *testing.T) {
-	a, h, tt := teamWatchPanelApp(t, true)
+func TestWatchPanelShowsListeningState(t *testing.T) {
+	a, h, tt := watchPanelApp(t, true)
 	// 该会话同时有回顾(等待连接)与 leader 监听两枚停靠图标:任务/回顾在前,
 	// 监听是第二枚;收起时不显示任何文字。
 	settleOverlay(tt)
@@ -173,8 +172,8 @@ func TestTeamWatchPanelShowsListeningState(t *testing.T) {
 		t.Fatalf("展开后应显示当前生效的监听阈值: %v", tt.Texts())
 	}
 
-	// 设置页保存会调用 ReloadTeamWatchLoop 并 Publish;浮窗上的阈值跟着新配置立即更新。
-	a.ReloadTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour, LongAlert: 5 * time.Minute})
+	// 设置页保存会调用 ReloadWatchLoop 并 Publish;浮窗上的阈值跟着新配置立即更新。
+	a.ReloadWatchLoop(app.WatchConfig{Enabled: true, Interval: time.Hour, LongAlert: 5 * time.Minute})
 	h.Publish(a)
 	waitHasText(t, tt, "长任务 ≥ 5 分钟")
 
@@ -183,14 +182,14 @@ func TestTeamWatchPanelShowsListeningState(t *testing.T) {
 	h.Publish(a)
 	waitHasText(t, tt, "累计已提醒 3 次")
 	// 任务结束后 running 数变化,头部应从「监听 1 个任务」回到待命。
-	a.Tasks[0].Status = app.TeamTaskDone
+	a.Tasks[0].Status = app.BotTaskDone
 	h.Publish(a)
 	waitText(t, tt, "运行中 · 待命")
-	shot(t, tt, "team-watch-panel-open.png")
+	shot(t, tt, "leader-watch-panel-open.png")
 }
 
-func TestTeamWatchPanelShowsDisabled(t *testing.T) {
-	_, _, tt := teamWatchPanelApp(t, false)
+func TestWatchPanelShowsDisabled(t *testing.T) {
+	_, _, tt := watchPanelApp(t, false)
 	settleOverlay(tt)
 	if err := clickDock(tt, 1); err != nil {
 		t.Fatalf("点 leader 监听停靠图标展开失败: %v", err)
@@ -202,7 +201,7 @@ func TestTeamWatchPanelShowsDisabled(t *testing.T) {
 	}
 }
 
-func TestTeamWatchPanelHiddenOutsideTeam(t *testing.T) {
+func TestWatchPanelHiddenOutsideTeam(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}
 	a.Sessions[0].BotID = 1
@@ -227,10 +226,11 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 		ID: 1, Name: "小A", Workspace: t.TempDir(),
 		Caps: &app.Capabilities{Plugins: []string{"retrospect"}},
 	}}
-	a.Teams = []*app.Team{{ID: 7, Name: "前端组", LeaderID: 1,
-		Members: []app.TeamMember{{BotID: 1, Role: app.TeamRoleLeader}}}}
+	a.Bots[0].Orchestration = &app.Orchestration{
+		Workspace: t.TempDir(),
+		Members:   []app.OrchMember{{BotID: 1, Role: app.OrchRoleLeader}},
+	}
 	a.Sessions[0].BotID = 1
-	a.Sessions[0].TeamID = 7
 	a.Sessions[0].Todo = &app.Todo{Title: "发布", Steps: []app.TodoStep{
 		{Content: "写代码", Status: "completed"},
 		{Content: "跑测试", Status: "in_progress"},
@@ -239,9 +239,9 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 		ID: 1, Role: app.RoleAssistant, At: time.Now(),
 		Review: &app.ReviewInfo{Action: "remember", Written: 1, Reason: "记住偏好"},
 	}}
-	a.Tasks = []*app.TeamTask{{ID: 5, TeamID: 7, BotID: 1, Status: app.TeamTaskRunning}}
-	a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour})
-	t.Cleanup(a.StopTeamWatchLoop)
+	a.Tasks = []*app.BotTask{{ID: 5, LeaderID: 1, BotID: 1, Status: app.BotTaskRunning}}
+	a.StartWatchLoop(app.WatchConfig{Enabled: true, Interval: time.Hour})
+	t.Cleanup(a.StopWatchLoop)
 
 	h := todoHost(t, a)
 	u := ui.New(a)

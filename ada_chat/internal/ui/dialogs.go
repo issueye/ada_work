@@ -115,7 +115,7 @@ func (u *UI) savePrefs(c *mui.Context) {
 	// 周期/开关保存后立刻重启循环,不必等下次启动;关闭时这里只停旧循环。
 	u.App.ReloadSkillAuditLoop(u.App.SkillAuditConfig())
 	// leader 监听同样立即重载:新阈值、冷却和配额从下一帧起生效。
-	u.App.ReloadTeamWatchLoop(u.App.TeamWatchConfig())
+	u.App.ReloadWatchLoop(u.App.WatchConfig())
 	if dirty {
 		if u.standaloneSettings && u.settingsApplied != nil {
 			u.settingsApplied()
@@ -237,27 +237,27 @@ func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
 		}
 		return n, true
 	}
-	idleWatch, ok := watchValue(u.teamWatchIdleDraft, "teamwatchidle", "无活动提醒", 1, 1440)
+	idleWatch, ok := watchValue(u.watchIdleDraft, "teamwatchidle", "无活动提醒", 1, 1440)
 	if !ok {
 		return 0, false
 	}
-	longWatch, ok := watchValue(u.teamWatchLongDraft, "teamwatchlong", "长任务提醒", 1, 1440)
+	longWatch, ok := watchValue(u.watchLongDraft, "teamwatchlong", "长任务提醒", 1, 1440)
 	if !ok {
 		return 0, false
 	}
-	cooldownWatch, ok := watchValue(u.teamWatchCooldownDraft, "teamwatchcooldown", "同一任务冷却", 1, 1440)
+	cooldownWatch, ok := watchValue(u.watchCooldownDraft, "teamwatchcooldown", "同一任务冷却", 1, 1440)
 	if !ok {
 		return 0, false
 	}
-	maxWatch, ok := watchValue(u.teamWatchMaxDraft, "teamwatchmax", "每任务每小时提醒上限", 1, 1000)
+	maxWatch, ok := watchValue(u.watchMaxDraft, "teamwatchmax", "每任务每小时提醒上限", 1, 1000)
 	if !ok {
 		return 0, false
 	}
-	v.TeamWatchOff = !u.teamWatchOnDraft
-	v.TeamWatchIdleMinutes = idleWatch
-	v.TeamWatchLongMinutes = longWatch
-	v.TeamWatchCooldownMinutes = cooldownWatch
-	v.TeamWatchMaxPerHour = maxWatch
+	v.WatchOff = !u.watchOnDraft
+	v.WatchIdleMinutes = idleWatch
+	v.WatchLongMinutes = longWatch
+	v.WatchCooldownMinutes = cooldownWatch
+	v.WatchMaxPerHour = maxWatch
 	return idle, true
 }
 
@@ -277,7 +277,7 @@ func (u *UI) fieldError(c *mui.Context, name, msg string) {
 	case "skillaudithours":
 		u.settingsTab = settingsTabSkillAudit
 	case "teamwatchidle", "teamwatchlong", "teamwatchcooldown", "teamwatchmax":
-		u.settingsTab = settingsTabTeamWatch
+		u.settingsTab = settingsTabWatch
 	}
 	c.Invalidate()
 }

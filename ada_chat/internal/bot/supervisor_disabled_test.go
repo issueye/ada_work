@@ -43,15 +43,15 @@ func TestDisabledPluginsReachBotEnv(t *testing.T) {
 	}
 }
 
-// TestTeamMembersAreNotImplicitlyDisabled 守住解绑后的简化:
+// TestOrchMembersAreNotImplicitlyDisabled 守住解绑后的简化:
 // 成员的记忆/任务/定时任务都在各自家目录,不再共写同一个文件,
 // 宿主不再为团队成员追加固定停用项，只保留用户显式停用。
-func TestTeamMembersAreNotImplicitlyDisabled(t *testing.T) {
+func TestOrchMembersAreNotImplicitlyDisabled(t *testing.T) {
 	sup, a := newToggleSup(t)
-	a.Teams = []*app.Team{{
-		ID: 7, Name: "小组", Workspace: t.TempDir(), LeaderID: 1,
-		Members: []app.TeamMember{{BotID: 1, Role: app.TeamRoleLeader}},
-	}}
+	a.BotByID(1).Orchestration = &app.Orchestration{
+		Workspace: t.TempDir(),
+		Members:   []app.OrchMember{{BotID: 1, Role: app.OrchRoleLeader}},
+	}
 	if got := envValue(sup.baseEnv(a.BotByID(1)), "ADA_RPC_DISABLE_PLUGINS"); got != "" {
 		t.Fatalf("团队成员不该再被固定停用任务插件, got %q", got)
 	}

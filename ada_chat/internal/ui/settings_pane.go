@@ -35,7 +35,7 @@ const (
 	settingsTabRobot
 	settingsTabEnv
 	settingsTabSkillAudit
-	settingsTabTeamWatch
+	settingsTabWatch
 	settingsTabInput
 	settingsTabOther
 	settingsTabPlugins
@@ -58,32 +58,32 @@ const settingsContentMax float32 = 1000
 // 一起决定「返回」究竟是普通离开还是需要保存。Providers/ActiveProvider 等
 // 由供应商页单独维护的字段不在 form 草稿里，因此不会造成假 dirty。
 type settingsAuxState struct {
-	IdleDraft           string
-	EnvPaths            []app.EnvPath
-	SkillAuditOn        bool
-	SkillAuditPolishOn  bool
-	SkillAuditHours     string
-	TeamWatchOn         bool
-	TeamWatchIdle       string
-	TeamWatchLong       string
-	TeamWatchCooldown   string
-	TeamWatchMaxPerHour string
+	IdleDraft          string
+	EnvPaths           []app.EnvPath
+	SkillAuditOn       bool
+	SkillAuditPolishOn bool
+	SkillAuditHours    string
+	WatchOn            bool
+	WatchIdle          string
+	WatchLong          string
+	WatchCooldown      string
+	WatchMaxPerHour    string
 }
 
 // currentSettingsAux 取当前辅助草稿的副本；EnvPaths 必须复制切片，基线才能
 // 在用户增删环境项时保持不变。
 func (u *UI) currentSettingsAux() settingsAuxState {
 	return settingsAuxState{
-		IdleDraft:           u.idleDraft,
-		EnvPaths:            append([]app.EnvPath(nil), u.envPathRows...),
-		SkillAuditOn:        u.skillAuditOnDraft,
-		SkillAuditPolishOn:  u.skillAuditPolishOnDraft,
-		SkillAuditHours:     u.skillAuditHoursDraft,
-		TeamWatchOn:         u.teamWatchOnDraft,
-		TeamWatchIdle:       u.teamWatchIdleDraft,
-		TeamWatchLong:       u.teamWatchLongDraft,
-		TeamWatchCooldown:   u.teamWatchCooldownDraft,
-		TeamWatchMaxPerHour: u.teamWatchMaxDraft,
+		IdleDraft:          u.idleDraft,
+		EnvPaths:           append([]app.EnvPath(nil), u.envPathRows...),
+		SkillAuditOn:       u.skillAuditOnDraft,
+		SkillAuditPolishOn: u.skillAuditPolishOnDraft,
+		SkillAuditHours:    u.skillAuditHoursDraft,
+		WatchOn:            u.watchOnDraft,
+		WatchIdle:          u.watchIdleDraft,
+		WatchLong:          u.watchLongDraft,
+		WatchCooldown:      u.watchCooldownDraft,
+		WatchMaxPerHour:    u.watchMaxDraft,
 	}
 }
 
@@ -126,7 +126,7 @@ func settingsCategoryID(tab int) string {
 		return "env"
 	case settingsTabSkillAudit:
 		return "skill-audit"
-	case settingsTabTeamWatch:
+	case settingsTabWatch:
 		return "team-watch"
 	case settingsTabInput:
 		return "appearance-input"
@@ -153,7 +153,7 @@ func settingsTabOfCategory(id string) (int, bool) {
 	case "skill-audit":
 		return settingsTabSkillAudit, true
 	case "team-watch":
-		return settingsTabTeamWatch, true
+		return settingsTabWatch, true
 	case "appearance-input":
 		return settingsTabInput, true
 	case "other":
@@ -258,7 +258,7 @@ func (u *UI) settingsCategories(f *form.Form[app.Prefs]) []components.SettingsCa
 		},
 		{
 			ID: "team-watch", Title: "leader 监听", Section: "高级", Icon: lucide.Eye(),
-			Description: "无活动、长任务提醒与提醒配额", Groups: u.settingsTeamWatchGroups(f),
+			Description: "无活动、长任务提醒与提醒配额", Groups: u.settingsWatchGroups(f),
 		},
 	}
 	if u.hasPluginSlot(plugin.SlotSettingsTab) {
@@ -570,17 +570,17 @@ func (u *UI) settingsSkillAuditGroups(f *form.Form[app.Prefs]) []components.Sett
 	}}}
 }
 
-// settingsTeamWatchGroups 是「leader 监听」:阈值、冷却和配额可在运行期修改,
+// settingsWatchGroups 是「leader 监听」:阈值、冷却和配额可在运行期修改,
 // 保存后立即重启后台监听循环。
-func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
+func (u *UI) settingsWatchGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
 	return []components.SettingsGroup{{ID: "team-watch", Items: []components.SettingsItem{
 		{
 			ID: "team-watch-enabled", Title: "启用监听",
 			Description: "关闭后不再扫描和提醒；浮窗显示「已关闭」",
 			Keywords:    []string{"启用监听", "无活动提醒", "长任务提醒", "leader"},
 			Build: func(c *mui.Context) {
-				settingsFieldControl(c, f, "teamwatchon", !f.Values.TeamWatchOff, func() {
-					choiceSwitch(c, &u.teamWatchOnDraft, "启用 leader 后台监听")
+				settingsFieldControl(c, f, "teamwatchon", !f.Values.WatchOff, func() {
+					choiceSwitch(c, &u.watchOnDraft, "启用 leader 后台监听")
 				})
 			},
 		},
@@ -591,13 +591,13 @@ func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.Setti
 			Stacked:     u.standaloneSettings,
 			Build: func(c *mui.Context) {
 				if u.standaloneSettings {
-					u.editableSetting(c, theme.TokensOf(c), editTeamWatchIdle, "无活动提醒", u.settingSummary(editTeamWatchIdle), func() {
-						settingsEditInput(c, &u.teamWatchIdleDraft, "无活动提醒(分钟)", "3", 180)
+					u.editableSetting(c, theme.TokensOf(c), editWatchIdle, "无活动提醒", u.settingSummary(editWatchIdle), func() {
+						settingsEditInput(c, &u.watchIdleDraft, "无活动提醒(分钟)", "3", 180)
 					})
 					return
 				}
-				settingsFieldControl(c, f, "teamwatchidle", u.teamWatchIdleDraft, func() {
-					kit.Input(c, &u.teamWatchIdleDraft, field.InputProps{
+				settingsFieldControl(c, f, "teamwatchidle", u.watchIdleDraft, func() {
+					kit.Input(c, &u.watchIdleDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "3",
 					}).Label("无活动提醒(分钟)").Width(180)
 				})
@@ -610,13 +610,13 @@ func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.Setti
 			Stacked:     u.standaloneSettings,
 			Build: func(c *mui.Context) {
 				if u.standaloneSettings {
-					u.editableSetting(c, theme.TokensOf(c), editTeamWatchLong, "长任务提醒", u.settingSummary(editTeamWatchLong), func() {
-						settingsEditInput(c, &u.teamWatchLongDraft, "长任务提醒(分钟)", "20", 180)
+					u.editableSetting(c, theme.TokensOf(c), editWatchLong, "长任务提醒", u.settingSummary(editWatchLong), func() {
+						settingsEditInput(c, &u.watchLongDraft, "长任务提醒(分钟)", "20", 180)
 					})
 					return
 				}
-				settingsFieldControl(c, f, "teamwatchlong", u.teamWatchLongDraft, func() {
-					kit.Input(c, &u.teamWatchLongDraft, field.InputProps{
+				settingsFieldControl(c, f, "teamwatchlong", u.watchLongDraft, func() {
+					kit.Input(c, &u.watchLongDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "20",
 					}).Label("长任务提醒(分钟)").Width(180)
 				})
@@ -629,13 +629,13 @@ func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.Setti
 			Stacked:     u.standaloneSettings,
 			Build: func(c *mui.Context) {
 				if u.standaloneSettings {
-					u.editableSetting(c, theme.TokensOf(c), editTeamWatchCool, "同一任务冷却", u.settingSummary(editTeamWatchCool), func() {
-						settingsEditInput(c, &u.teamWatchCooldownDraft, "同一任务冷却(分钟)", "10", 180)
+					u.editableSetting(c, theme.TokensOf(c), editWatchCool, "同一任务冷却", u.settingSummary(editWatchCool), func() {
+						settingsEditInput(c, &u.watchCooldownDraft, "同一任务冷却(分钟)", "10", 180)
 					})
 					return
 				}
-				settingsFieldControl(c, f, "teamwatchcooldown", u.teamWatchCooldownDraft, func() {
-					kit.Input(c, &u.teamWatchCooldownDraft, field.InputProps{
+				settingsFieldControl(c, f, "teamwatchcooldown", u.watchCooldownDraft, func() {
+					kit.Input(c, &u.watchCooldownDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "10",
 					}).Label("同一任务冷却(分钟)").Width(180)
 				})
@@ -648,13 +648,13 @@ func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.Setti
 			Stacked:     u.standaloneSettings,
 			Build: func(c *mui.Context) {
 				if u.standaloneSettings {
-					u.editableSetting(c, theme.TokensOf(c), editTeamWatchMax, "每任务每小时提醒上限", u.settingSummary(editTeamWatchMax), func() {
-						settingsEditInput(c, &u.teamWatchMaxDraft, "每任务每小时提醒上限(条)", "6", 220)
+					u.editableSetting(c, theme.TokensOf(c), editWatchMax, "每任务每小时提醒上限", u.settingSummary(editWatchMax), func() {
+						settingsEditInput(c, &u.watchMaxDraft, "每任务每小时提醒上限(条)", "6", 220)
 					})
 					return
 				}
-				settingsFieldControl(c, f, "teamwatchmax", u.teamWatchMaxDraft, func() {
-					kit.Input(c, &u.teamWatchMaxDraft, field.InputProps{
+				settingsFieldControl(c, f, "teamwatchmax", u.watchMaxDraft, func() {
+					kit.Input(c, &u.watchMaxDraft, field.InputProps{
 						Variant: field.InputOutlined, Placeholder: "6",
 					}).Label("每任务每小时提醒上限(条)").Width(220)
 				})
@@ -665,7 +665,7 @@ func (u *UI) settingsTeamWatchGroups(f *form.Form[app.Prefs]) []components.Setti
 			Description: "后台监听循环此刻实际采用的阈值与配额", Keywords: []string{"当前生效", "状态", "配额"},
 			Content: func(c *mui.Context) {
 				tk := theme.TokensOf(c)
-				cfg := u.App.TeamWatchConfig()
+				cfg := u.App.WatchConfig()
 				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 					mui.Text(c, fmt.Sprintf("当前生效：每 %d 秒扫描 · 无活动 %d 分钟 · 长任务 %d 分钟 · 冷却 %d 分钟 · 每任务每小时最多 %d 条",
 						int(cfg.Interval/time.Second), int(cfg.IdleAlert/time.Minute), int(cfg.LongAlert/time.Minute),

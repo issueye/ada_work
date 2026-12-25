@@ -29,10 +29,10 @@ const (
 	editIdleTimeout     = "idle-timeout"
 	editEnvPaths        = "env-paths"
 	editSkillAuditHours = "skill-audit-hours"
-	editTeamWatchIdle   = "team-watch-idle"
-	editTeamWatchLong   = "team-watch-long"
-	editTeamWatchCool   = "team-watch-cooldown"
-	editTeamWatchMax    = "team-watch-max"
+	editWatchIdle       = "team-watch-idle"
+	editWatchLong       = "team-watch-long"
+	editWatchCool       = "team-watch-cooldown"
+	editWatchMax        = "team-watch-max"
 )
 
 // editableSetting 画出「修改前只读摘要 / 点击后在设置项内展开编辑器」的
@@ -126,18 +126,18 @@ func (u *UI) loadSettingsEditDraft(id string) {
 			u.skillAuditHoursDraft = strconv.Itoa(cur.SkillAuditIntervalHours)
 		}
 		f.SkillAuditIntervalHours = cur.SkillAuditIntervalHours
-	case editTeamWatchIdle:
-		u.teamWatchIdleDraft = optionalMinutesDraft(cur.TeamWatchIdleMinutes)
-		f.TeamWatchIdleMinutes = cur.TeamWatchIdleMinutes
-	case editTeamWatchLong:
-		u.teamWatchLongDraft = optionalMinutesDraft(cur.TeamWatchLongMinutes)
-		f.TeamWatchLongMinutes = cur.TeamWatchLongMinutes
-	case editTeamWatchCool:
-		u.teamWatchCooldownDraft = optionalMinutesDraft(cur.TeamWatchCooldownMinutes)
-		f.TeamWatchCooldownMinutes = cur.TeamWatchCooldownMinutes
-	case editTeamWatchMax:
-		u.teamWatchMaxDraft = optionalMinutesDraft(cur.TeamWatchMaxPerHour)
-		f.TeamWatchMaxPerHour = cur.TeamWatchMaxPerHour
+	case editWatchIdle:
+		u.watchIdleDraft = optionalMinutesDraft(cur.WatchIdleMinutes)
+		f.WatchIdleMinutes = cur.WatchIdleMinutes
+	case editWatchLong:
+		u.watchLongDraft = optionalMinutesDraft(cur.WatchLongMinutes)
+		f.WatchLongMinutes = cur.WatchLongMinutes
+	case editWatchCool:
+		u.watchCooldownDraft = optionalMinutesDraft(cur.WatchCooldownMinutes)
+		f.WatchCooldownMinutes = cur.WatchCooldownMinutes
+	case editWatchMax:
+		u.watchMaxDraft = optionalMinutesDraft(cur.WatchMaxPerHour)
+		f.WatchMaxPerHour = cur.WatchMaxPerHour
 	}
 	u.settings.Values = f
 }
@@ -205,17 +205,17 @@ func (u *UI) settingSummary(id string) string {
 			return "跟随默认（168 小时）"
 		}
 		return fmt.Sprintf("%d 小时", p.SkillAuditIntervalHours)
-	case editTeamWatchIdle:
-		return minutes(p.TeamWatchIdleMinutes, 3)
-	case editTeamWatchLong:
-		return minutes(p.TeamWatchLongMinutes, 20)
-	case editTeamWatchCool:
-		return minutes(p.TeamWatchCooldownMinutes, 10)
-	case editTeamWatchMax:
-		if p.TeamWatchMaxPerHour <= 0 {
+	case editWatchIdle:
+		return minutes(p.WatchIdleMinutes, 3)
+	case editWatchLong:
+		return minutes(p.WatchLongMinutes, 20)
+	case editWatchCool:
+		return minutes(p.WatchCooldownMinutes, 10)
+	case editWatchMax:
+		if p.WatchMaxPerHour <= 0 {
 			return "跟随默认（6 条）"
 		}
-		return fmt.Sprintf("%d 条", p.TeamWatchMaxPerHour)
+		return fmt.Sprintf("%d 条", p.WatchMaxPerHour)
 	}
 	return ""
 }
@@ -314,30 +314,30 @@ func (u *UI) validateSettingsEdit(id string) (app.Prefs, string) {
 			hours = 168
 		}
 		next.SkillAuditIntervalHours = hours
-	case editTeamWatchIdle:
-		n, msg := parseEditMinutes(u.teamWatchIdleDraft, 1, 1440, "无活动提醒填 1–1440 的整数，或留空用默认")
+	case editWatchIdle:
+		n, msg := parseEditMinutes(u.watchIdleDraft, 1, 1440, "无活动提醒填 1–1440 的整数，或留空用默认")
 		if msg != "" {
 			return next, msg
 		}
-		next.TeamWatchIdleMinutes = n
-	case editTeamWatchLong:
-		n, msg := parseEditMinutes(u.teamWatchLongDraft, 1, 1440, "长任务提醒填 1–1440 的整数，或留空用默认")
+		next.WatchIdleMinutes = n
+	case editWatchLong:
+		n, msg := parseEditMinutes(u.watchLongDraft, 1, 1440, "长任务提醒填 1–1440 的整数，或留空用默认")
 		if msg != "" {
 			return next, msg
 		}
-		next.TeamWatchLongMinutes = n
-	case editTeamWatchCool:
-		n, msg := parseEditMinutes(u.teamWatchCooldownDraft, 1, 1440, "同一任务冷却填 1–1440 的整数，或留空用默认")
+		next.WatchLongMinutes = n
+	case editWatchCool:
+		n, msg := parseEditMinutes(u.watchCooldownDraft, 1, 1440, "同一任务冷却填 1–1440 的整数，或留空用默认")
 		if msg != "" {
 			return next, msg
 		}
-		next.TeamWatchCooldownMinutes = n
-	case editTeamWatchMax:
-		n, msg := parseEditMinutes(u.teamWatchMaxDraft, 1, 1000, "每任务每小时提醒上限填 1–1000 的整数，或留空用默认")
+		next.WatchCooldownMinutes = n
+	case editWatchMax:
+		n, msg := parseEditMinutes(u.watchMaxDraft, 1, 1000, "每任务每小时提醒上限填 1–1000 的整数，或留空用默认")
 		if msg != "" {
 			return next, msg
 		}
-		next.TeamWatchMaxPerHour = n
+		next.WatchMaxPerHour = n
 	default:
 		return next, "未知的设置项"
 	}
@@ -396,12 +396,12 @@ func (u *UI) commitStandalonePrefs(c *mui.Context, next app.Prefs, explicit bool
 		old.SkillAuditPolishOff != next.SkillAuditPolishOff {
 		u.App.ReloadSkillAuditLoop(u.App.SkillAuditConfig())
 	}
-	if old.TeamWatchOff != next.TeamWatchOff ||
-		old.TeamWatchIdleMinutes != next.TeamWatchIdleMinutes ||
-		old.TeamWatchLongMinutes != next.TeamWatchLongMinutes ||
-		old.TeamWatchCooldownMinutes != next.TeamWatchCooldownMinutes ||
-		old.TeamWatchMaxPerHour != next.TeamWatchMaxPerHour {
-		u.App.ReloadTeamWatchLoop(u.App.TeamWatchConfig())
+	if old.WatchOff != next.WatchOff ||
+		old.WatchIdleMinutes != next.WatchIdleMinutes ||
+		old.WatchLongMinutes != next.WatchLongMinutes ||
+		old.WatchCooldownMinutes != next.WatchCooldownMinutes ||
+		old.WatchMaxPerHour != next.WatchMaxPerHour {
+		u.App.ReloadWatchLoop(u.App.WatchConfig())
 	}
 	if !explicit && u.settingsLiveApplied != nil {
 		u.settingsLiveApplied()
@@ -423,11 +423,11 @@ func (u *UI) syncImmediateDrafts(p app.Prefs) {
 	f.SkillAuditOff = p.SkillAuditOff
 	f.SkillAuditDryRun = p.SkillAuditDryRun
 	f.SkillAuditPolishOff = p.SkillAuditPolishOff
-	f.TeamWatchOff = p.TeamWatchOff
+	f.WatchOff = p.WatchOff
 	u.settings.Values = f
 	u.skillAuditOnDraft = !p.SkillAuditOff
 	u.skillAuditPolishOnDraft = !p.SkillAuditPolishOff
-	u.teamWatchOnDraft = !p.TeamWatchOff
+	u.watchOnDraft = !p.WatchOff
 }
 
 // flushImmediateSettings 在独立设置帧绘制后提交真正改变的立即生效字段：
@@ -451,7 +451,7 @@ func (u *UI) flushImmediateSettings(c *mui.Context) {
 	next.SkillAuditOff = !u.skillAuditOnDraft
 	next.SkillAuditDryRun = f.SkillAuditDryRun
 	next.SkillAuditPolishOff = !u.skillAuditPolishOnDraft
-	next.TeamWatchOff = !u.teamWatchOnDraft
+	next.WatchOff = !u.watchOnDraft
 	if reflect.DeepEqual(next, cur) {
 		// 原始偏好可能是旧版的空 skin/未知 accent；草稿展示归一值，
 		// 但仅打开窗口不写盘。

@@ -17,6 +17,9 @@ func (u *UI) flushNotices(c *mui.Context) {
 	if msg := u.App.TakeHomeNotice(); msg != "" {
 		feedback.ShowToast(c, feedback.ToastProps{Title: "数据已搬进家目录", Description: msg, Type: feedback.ToastInfo})
 	}
+	if msg := u.App.TakeLegacyNotice(); msg != "" {
+		feedback.ShowToast(c, feedback.ToastProps{Title: "旧项目组数据已丢弃", Description: msg, Type: feedback.ToastWarning})
+	}
 	if len(u.App.Notices) == 0 {
 		return
 	}

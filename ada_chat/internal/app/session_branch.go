@@ -36,11 +36,11 @@ func cloneBranchMessage(m *Message) *Message {
 // newBranchSession 用来源会话的当前消息建一条独立会话。消息 id 重新分配，
 // 因为 turn 查找是全 Bot 按 Message.ID 找的，复制相同 id 会挑错会话。
 // 不把 RPCSessionID 带过去：分支要由 HistoryPrompt 重新喂上下文，不能和来源
-// 共用 agent 会话。TeamID 由调用方决定；TaskID 留给任务调度设置。
-func (a *App) newBranchSession(source *Session, teamID int) *Session {
+// 共用 agent 会话。TaskID 留给任务调度设置,分支本身是普通会话。
+func (a *App) newBranchSession(source *Session) *Session {
 	ns := &Session{
 		ID: a.id(), Title: branchSessionTitle(source.Title), Preview: source.Preview,
-		Updated: a.now(), BotID: source.BotID, TeamID: teamID,
+		Updated: a.now(), BotID: source.BotID,
 		BranchFromSessionID: source.ID,
 	}
 	for _, m := range source.Messages {
@@ -64,16 +64,16 @@ func (a *App) BranchSession(sessionID int) (*Session, error) {
 	if s.Running() {
 		return nil, fmt.Errorf("会话 #%d 正在生成，等它结束或停止后再创建分支", sessionID)
 	}
-	ns := a.newBranchSession(s, s.TeamID)
+	ns := a.newBranchSession(s)
 	a.Sessions = append([]*Session{ns}, a.Sessions...)
 	a.ActiveID = ns.ID
 	a.persist()
 	return ns, nil
 }
 
-// branchableTeamSession 校验 team_assign 的 branchFromSessionId：来源必须是
-// 目标成员自己的、当前项目组语境内的、已结束生成的会话。
-func (a *App) branchableTeamSession(teamID, targetBotID, sessionID int) (*Session, error) {
+// branchableBotTaskSession 校验 bot_task_assign 的 branchFromSessionId：来源必须是
+// 目标成员自己的、已结束生成的会话。
+func (a *App) branchableBotTaskSession(targetBotID, sessionID int) (*Session, error) {
 	s := a.SessionByID(sessionID)
 	if s == nil {
 		return nil, fmt.Errorf("分支来源会话 #%d 不存在", sessionID)
@@ -83,9 +83,6 @@ func (a *App) branchableTeamSession(teamID, targetBotID, sessionID int) (*Sessio
 	}
 	if s.Archived {
 		return nil, fmt.Errorf("分支来源会话 #%d 已归档，请选未归档会话", sessionID)
-	}
-	if s.TeamID != 0 && s.TeamID != teamID {
-		return nil, fmt.Errorf("分支来源会话 #%d 属于其他项目组，不能用于任务", sessionID)
 	}
 	if s.Running() {
 		return nil, fmt.Errorf("分支来源会话 #%d 正在生成，等它结束或停止后再用 branchFromSessionId 分支", sessionID)

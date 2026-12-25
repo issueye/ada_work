@@ -30,7 +30,7 @@ type Record struct {
 	Tags       []string `json:"tags,omitempty"`
 	Importance int      `json:"importance,omitempty"`
 	Source     string   `json:"source,omitempty"`
-	// Meta 是写入方附带的轻量元数据（如团队记忆的登记人、幂等键）。
+	// Meta 是写入方附带的轻量元数据（如共享记忆的登记人、幂等键）。
 	// Store 只负责原样保存和返回；检索只使用正文与标签，不索引 Meta。
 	Meta      map[string]string `json:"meta,omitempty"`
 	Hash      string            `json:"hash"`
@@ -49,10 +49,12 @@ type Stats struct {
 // BotScope 返回机器人的私有作用域。
 func BotScope(botID int) Scope { return Scope(fmt.Sprintf("bot:%d", botID)) }
 
-// TeamScope 返回项目组的作用域。
-func TeamScope(teamID int) Scope { return Scope(fmt.Sprintf("team:%d", teamID)) }
+// LeaderScope 返回 leader 编排的共享记忆作用域:名单成员可读,
+// 写入经 memory-helper 的 leader scope(见宿主 memory.write)。
+func LeaderScope(leaderID int) Scope { return Scope(fmt.Sprintf("leader:%d", leaderID)) }
 
-// ParseScope 校验并拆解作用域;kind 为 global/bot/team/session。
+// ParseScope 校验并拆解作用域;kind 为 global/bot/leader/session。
+// 旧 team:<id> 不再合法:启动时由宿主清除并报条数。
 func ParseScope(raw string) (kind string, id int, ok bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == string(Global) {
@@ -63,7 +65,7 @@ func ParseScope(raw string) (kind string, id int, ok bool) {
 		return "", 0, false
 	}
 	kind = raw[:i]
-	if kind != "bot" && kind != "team" && kind != "session" {
+	if kind != "bot" && kind != "leader" && kind != "session" {
 		return "", 0, false
 	}
 	if _, err := fmt.Sscanf(raw[i+1:], "%d", &id); err != nil || id <= 0 {

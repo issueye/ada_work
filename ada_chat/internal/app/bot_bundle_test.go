@@ -356,14 +356,14 @@ func TestHomeRootFollowsStatePath(t *testing.T) {
 	if got := a.BotHome(7); got != filepath.Join(a.HomeRoot(), "bots", "7") {
 		t.Fatalf("机器人家目录不对: %s", got)
 	}
-	if got := a.TeamHome(3); got != filepath.Join(a.HomeRoot(), "teams", "3") {
-		t.Fatalf("项目组家目录不对: %s", got)
+	if got := a.OrchHome(3); got != filepath.Join(a.HomeRoot(), "bots", "3", "orchestration") {
+		t.Fatalf("编排目录不对: %s", got)
 	}
 	a.Prefs.HomeRoot = filepath.Join(t.TempDir(), "自定义")
 	if got := a.HomeRoot(); got != a.Prefs.HomeRoot {
 		t.Fatalf("设置里的家目录根没有生效: %s", got)
 	}
-	if a.BotHome(0) != "" || a.TeamSkillDir(0) != "" {
+	if a.BotHome(0) != "" || a.OrchSkillDir(0) != "" {
 		t.Fatal("无效 id 应返回空串,而不是拼出相对路径")
 	}
 }

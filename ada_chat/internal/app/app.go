@@ -115,8 +115,7 @@ type Session struct {
 	// (值是 BotWait.ID)。等待本身不跨重启,所以它也不落盘。
 	QueueTags []int `json:"-"`
 	BotID     int   `json:"botId"`
-	// TeamID 非零时属于某个项目组；TaskID 非零时是托管任务会话（默认只读）。
-	TeamID int `json:"teamId,omitempty"`
+	// TaskID 非零时是托管任务会话（默认只读）；属于哪个 leader 查任务的 LeaderID。
 	TaskID int `json:"taskId,omitempty"`
 	// BranchFromSessionID 是分支来源会话 id；0 表示不是分支。分支复制来源消息，
 	// 是独立会话，不会修改来源。首次发送时宿主的 HistoryPrompt 会把复制来的
@@ -132,7 +131,7 @@ type Session struct {
 	// PendingHistory 是本轮发送前在 UI 线程算好的历史 preamble;只在
 	// 新建 agent 会话时被 bot 取走,不随 state.json 持久化。
 	PendingHistory string `json:"-"`
-	// PendingPreamble 是项目组角色/成员/工作区说明;每轮发送前计算,不落盘。
+	// PendingPreamble 是编排名单/角色/工作区说明;每轮发送前计算,不落盘。
 	PendingPreamble string `json:"-"`
 }
 
@@ -209,17 +208,17 @@ type Prefs struct {
 	SkillAuditDryRun bool `json:"skillAuditDryRun,omitempty"`
 	// SkillAuditPolishOff 关闭合并后的模型润色(默认开启;没有可用供应商时自动跳过)。
 	SkillAuditPolishOff bool `json:"skillAuditPolishOff,omitempty"`
-	// TeamWatchOff 关闭 leader 后台监听(默认开启);环境变量 ADA_TEAM_WATCH 显式设置时优先。
-	TeamWatchOff bool `json:"teamWatchOff,omitempty"`
-	// TeamWatchIdleMinutes 是任务会话多久没有新活动就提醒 leader;0 表示用默认 3 分钟。
-	TeamWatchIdleMinutes int `json:"teamWatchIdleMinutes,omitempty"`
-	// TeamWatchLongMinutes 是任务运行满多久提醒 leader;0 表示用默认 20 分钟。
-	TeamWatchLongMinutes int `json:"teamWatchLongMinutes,omitempty"`
-	// TeamWatchCooldownMinutes 是同一任务两次提醒的最小间隔;0 表示用默认 10 分钟。
-	TeamWatchCooldownMinutes int `json:"teamWatchCooldownMinutes,omitempty"`
-	// TeamWatchMaxPerHour 是同一任务每小时最多收到的提醒数（各任务独立计数）；
+	// WatchOff 关闭 leader 后台监听(默认开启);环境变量 ADA_BOT_TASK_WATCH 显式设置时优先。
+	WatchOff bool `json:"watchOff,omitempty"`
+	// WatchIdleMinutes 是任务会话多久没有新活动就提醒 leader;0 表示用默认 3 分钟。
+	WatchIdleMinutes int `json:"watchIdleMinutes,omitempty"`
+	// WatchLongMinutes 是任务运行满多久提醒 leader;0 表示用默认 20 分钟。
+	WatchLongMinutes int `json:"watchLongMinutes,omitempty"`
+	// WatchCooldownMinutes 是同一任务两次提醒的最小间隔;0 表示用默认 10 分钟。
+	WatchCooldownMinutes int `json:"watchCooldownMinutes,omitempty"`
+	// WatchMaxPerHour 是同一任务每小时最多收到的提醒数（各任务独立计数）；
 	// 0 表示用默认 6。
-	TeamWatchMaxPerHour int `json:"teamWatchMaxPerHour,omitempty"`
+	WatchMaxPerHour int `json:"watchMaxPerHour,omitempty"`
 }
 
 // ModelSpec 是供应商下的一个模型及其运行参数。
@@ -392,14 +391,17 @@ type Bot struct {
 	Thinking  string   `json:"thinking,omitempty"`
 	Workspace string   `json:"workspace"`
 	State     BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
-	// TeamID 是所属项目组；非零时进程 cwd 使用项目组基准工作区。
-	TeamID int `json:"teamId,omitempty"`
+	// Orchestration 是这个机器人作为 leader 的编排(名单+任务基准工作区);
+	// nil 表示没有编排。成员身份不在自己身上记,查各 leader 的名单。
+	Orchestration *Orchestration `json:"orchestration,omitempty"`
 	// Template 是创建时使用的模板 key(空表示没有用模板)。它只记来源，
 	// 内置角色模板还据此在新机器人创建时安装配套技能。
 	Template string `json:"template,omitempty"`
-	// TaskID/TaskWorkspace 只在 copy 任务实例上临时设置；不进 state.json。
+	// TaskID/TaskWorkspace/LeaderID 只在任务进程克隆上临时设置;不进 state.json。
+	// LeaderID 指明这份任务属于哪个 leader 的编排(技能/插件/MCP 按它取)。
 	TaskID        int    `json:"-"`
 	TaskWorkspace string `json:"-"`
+	LeaderID      int    `json:"-"`
 	PID           int    `json:"-"`
 	Err           string `json:"-"`
 	// Caps 是 agent 进程在 RPC initialize 里报告的工具/插件清单；进程级运行时数据，
@@ -463,11 +465,8 @@ type App struct {
 	DraftImages []ImageAttachment
 	Prefs       Prefs
 	Bots        []*Bot
-	// Teams/Tasks 是项目组与任务；和 Bots 一样由 UI 线程独占，整体落盘。
-	Teams []*Team
-	Tasks []*TeamTask
-	// TeamItems 是项目组的需求/问题登记簿（结构化工作项，不是团队记忆）。
-	TeamItems []*TeamItem
+	// Tasks 是编排任务(按 LeaderID 归属);和 Bots 一样由 UI 线程独占,整体落盘。
+	Tasks []*BotTask
 	// Workspace 是最近一个机器人使用的目录，添加下一个机器人时作为默认值。
 	Workspace string
 	Engine    BotEngine
@@ -494,6 +493,8 @@ type App struct {
 	noticeSeq int
 	// homeNotice 是「旧布局数据已搬进家目录」的一次性提示,由界面取走并弹一次 toast。
 	homeNotice string
+	// legacyNotice 是启动期旧项目组数据丢弃/清除的明示,界面取走弹一次。
+	legacyNotice string
 	// memory 是统一记忆服务(宿主唯一写者);memoryOnce 保证首次使用时才加载。
 	// 类型是接口:换成 SQLite/向量/远程实现时不动调用方。
 	memoryOnce sync.Once
@@ -513,17 +514,17 @@ type App struct {
 	// onSessionCreated 在桌面端新建会话时收到通知;Supervisor 注册后转发给
 	// 聚合网关,已连接的移动端据此自动把新会话加进目录,不必手动刷新。
 	onSessionCreated func(SessionCreatedInfo)
-	// watchCfg / teamWatchLoop / teamWatchSentByTask / teamWatchAutoSteers 是 leader 后台监听的状态
-	// （见 team_watch.go）：配置在启动/重载循环时写入，后两张表只在 UI 线程读写。
+	// watchCfg / watchLoop / watchSentByTask / watchAutoSteers 是 leader 后台监听的状态
+	// （见 bot_task_watch.go）：配置在启动/重载循环时写入，后两张表只在 UI 线程读写。
 	// 投递记录只保留最近一小时，进程重启后清空；自动纠偏计数同理。
-	teamWatchMu sync.Mutex
-	// teamApplyMu 串行化副本自动应用与逐文件裁决：两者都会写基准工作区，
+	watchMu sync.Mutex
+	// copyApplyMu 串行化副本自动应用与逐文件裁决：两者都会写基准工作区，
 	// 不能交叉执行。任务状态归 UI 线程所有，这把锁只管写回动作本身。
-	teamApplyMu         sync.Mutex
-	teamWatchLoop       *teamWatchLoop
-	watchCfg            TeamWatchConfig
-	teamWatchSentByTask map[int][]time.Time
-	teamWatchAutoSteers map[int]int
+	copyApplyMu     sync.Mutex
+	watchLoop       *watchLoop
+	watchCfg        WatchConfig
+	watchSentByTask map[int][]time.Time
+	watchAutoSteers map[int]int
 	// approvalOwner 是审批 id → 请求 的同步副本：窗口运行时 a.apply 是异步投递，
 	// DecideApproval 不能只靠界面队列来判断请求属于哪个机器人。
 	approvalMu    sync.Mutex
@@ -869,7 +870,9 @@ func (a *App) Send() {
 		// 托管任务会话由宿主写入；用户输入必须先「接管」，当前版本不支持。
 		return
 	}
-	if a.Busy() {
+	if a.Busy() || a.sharedTaskRunningFor(s.BotID) {
+		// shared 任务与成员自身会话互斥:任务跑着时自身会话的输入先排队,
+		// 任务结束时由 dispatchAfterTaskReleased 排空。
 		// 图片不进文本队列:排队的是纯文字。生成中带图发送时保留草稿,
 		// 由界面提示「等这一轮结束再发」。
 		if len(images) > 0 {
@@ -1002,7 +1005,8 @@ func (a *App) deliverContext(s *Session, text, source string) bool {
 	if err := a.InsertContext(s.ID, text, source); err == nil {
 		return true
 	}
-	if s.Running() {
+	if s.Running() || (s.TaskID == 0 && a.sharedTaskRunningFor(s.BotID)) {
+		// shared 任务与成员自身会话互斥:自身会话没在跑也不能开新一轮,先排队。
 		s.enqueue(text, 0)
 		s.Updated = a.now()
 		a.persist()
@@ -1105,7 +1109,7 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 		preview = "[图片]"
 	}
 	// 项目组说明每轮重算；它只进模型上下文，不写进对话记录。
-	s.PendingPreamble = a.teamPreamble(s)
+	s.PendingPreamble = a.orchPreamble(s)
 	if len(s.Messages) == 0 {
 		s.Title = Clip(title, 48)
 	}
@@ -1125,6 +1129,9 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 func (a *App) drainQueue(s *Session, engine BotEngine) {
 	if s == nil || engine == nil || s.Running() || len(s.Queue) == 0 {
 		return
+	}
+	if s.TaskID == 0 && a.sharedTaskRunningFor(s.BotID) {
+		return // shared 任务还没结束,自身会话队列继续等
 	}
 	text, tag := s.dequeue()
 	a.sendText(s, text, nil)
@@ -1186,6 +1193,10 @@ func (a *App) StopTurn() bool {
 		return false
 	}
 	a.applyPendingRestart(s.BotID)
+	if s.TaskID == 0 {
+		// 自身会话停下后,等它互斥的 shared 任务可以启动。
+		a.dispatchNextBotTask(s.BotID)
+	}
 	return true
 }
 
@@ -1385,21 +1396,18 @@ func InstanceKey(b *Bot) string {
 	if b.TaskWorkspace != "" {
 		base = workspaceKey(b.TaskWorkspace)
 	}
-	teamPart := ""
-	if b.TeamID != 0 {
-		// 团队成员即使自己的目录相同,也不能和非团队机器人共用进程:
-		// 后者的 cwd 是自己的目录,前者是团队基准工作区。团队内也按 bot 分开,
-		// 避免 ADA_BOT_* 身份与权限被同一个进程的另一个成员覆盖。
-		teamPart = "|team:" + strconv.Itoa(b.TeamID) + "|bot:" + strconv.Itoa(b.ID)
-	}
+	taskPart := ""
 	if b.TaskID != 0 {
-		teamPart += "|task:" + strconv.Itoa(b.TaskID)
+		// 任务进程按 bot+task 分开:同一基准工作区上多个成员/多个 leader 的
+		// shared 任务、以及成员自己的常驻进程都不能共用一个实例,否则
+		// ADA_BOT_* 身份与权限会被另一个任务覆盖,cwd 也对不上任务属性。
+		taskPart = "|bot:" + strconv.Itoa(b.ID) + "|task:" + strconv.Itoa(b.TaskID)
 	}
 	model := strings.TrimSpace(b.Model)
 	thinking := strings.TrimSpace(b.Thinking)
 	perm := EffectivePermission(b.Permission)
 	if len(b.Env) == 0 && model == "" && thinking == "" && perm == PermissionWorkspace {
-		return base + teamPart
+		return base + taskPart
 	}
 	names := make([]string, 0, len(b.Env))
 	for name := range b.Env {
@@ -1423,7 +1431,7 @@ func InstanceKey(b *Bot) string {
 		sb.WriteString("\x00")
 	}
 	sum := sha256.Sum256([]byte(sb.String()))
-	return base + teamPart + "|env:" + hex.EncodeToString(sum[:8])
+	return base + taskPart + "|env:" + hex.EncodeToString(sum[:8])
 }
 
 // envNameRe 限制环境变量名:与 shell 的变量名一致。
@@ -1478,7 +1486,7 @@ func (a *App) AddBot(b Bot) (*Bot, error) {
 }
 
 // newBot 校验并插入机器人记录：只改内存，不启动进程、不落盘。
-// 需要「先写好成员身份再启动」的调用方（CreateTeamMember）用它，
+// 需要「先写好成员身份再启动」的调用方（CreateOrchMember）用它，
 // 否则进程会先用非团队的身份起来一次，随即又被成员加入的副作用停掉。
 func (a *App) newBot(b Bot) (*Bot, error) {
 	b.Name = Clip(strings.TrimSpace(b.Name), 40)
@@ -1601,7 +1609,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 // 还有轮次在跑就等它结束(见 applyPendingRestart)。本来就没在跑的机器人不动——
 // 不替用户做「启动」的决定。
 //
-// 以前这里是直接停进程。发起变更的如果是机器人自己(例如 team_create),它正停在
+// 以前这里是直接停进程。发起变更的如果是机器人自己(例如 bot_task_create),它正停在
 // 这一轮的工具调用里,进程一停这一轮就断了,工具返回的「下一步」也送不到模型;
 // 其它成员被停掉之后则一直停在「已停止」,要等用户再点一下才起来。
 func (a *App) restartWhenIdle(botID int) {
@@ -1661,7 +1669,7 @@ func (a *App) botHasLiveTurn(botID int) bool {
 		if s.TaskID == 0 {
 			return true
 		}
-		if task := a.TeamTaskByID(s.TaskID); task == nil || task.CopyPath == "" {
+		if task := a.BotTaskByID(s.TaskID); task == nil || task.CopyPath == "" {
 			return true
 		}
 	}
@@ -1676,9 +1684,9 @@ func (a *App) botRestartPending(botID int) bool {
 
 // applyPendingRestart 执行推迟到轮次结束的重启,然后派它名下攒下的任务。
 //
-// 它必须排在 finishTeamTask 之后:任务结束会停任务实例,先把它们停干净,再按机器人
+// 它必须排在 finishBotTask 之后:任务结束会停任务实例,先把它们停干净,再按机器人
 // 停常驻实例。也必须排在 drainQueue 之前:排队的那条消息要在新进程里发出。
-// 期间接到的新任务由 startTeamTask 挡着不起,换完进程在这里一起派。
+// 期间接到的新任务由 startBotTask 挡着不起,换完进程在这里一起派。
 func (a *App) applyPendingRestart(botID int) {
 	if !a.botRestartPending(botID) {
 		return
@@ -1693,14 +1701,10 @@ func (a *App) applyPendingRestart(botID int) {
 	a.dispatchBotTasks(botID)
 }
 
-// dispatchBotTasks 派某个机器人名下排队着的任务:shared 的组按组派,copy 的按成员派。
+// dispatchBotTasks 派某个机器人名下排队着的任务(copy 与 shared 都按成员派:
+// shared 的同成员串行/自身会话互斥在 sharedBotTaskCanStart 里判定)。
 func (a *App) dispatchBotTasks(botID int) {
-	for _, t := range a.Teams {
-		if t != nil && t.HasMember(botID) && t.Isolation == TeamIsolationShared {
-			a.dispatchTeamTasks(t.ID)
-		}
-	}
-	a.dispatchNextTeamTask(botID)
+	a.dispatchNextBotTask(botID)
 }
 
 // StartBot 启动机器人的进程实例；已经在运行时是空操作。
@@ -2240,10 +2244,14 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			a.persist()
 			a.publishTurnEnd(botID, s.ID, turn, "done", m.Text, m.Elapsed)
 			a.notifyWaiters(botID, s.ID, turn, m.Text)
-			a.finishTeamTask(botID, s.ID, turn, m.Text, false, "")
+			a.finishBotTask(botID, s.ID, turn, m.Text, false, "")
 			// 顺序有讲究:先结束任务(停掉任务进程),再换进程,最后发排队的那条消息——
-			// 它才会落在新进程里。
+			// 它才会落在新进程里。自身会话结束时先派等互斥的 shared 任务,
+			// 它跑起来后 drainQueue 会把自身队列继续留着等。
 			a.applyPendingRestart(botID)
+			if s.TaskID == 0 {
+				a.dispatchNextBotTask(botID)
+			}
 			a.drainQueue(s, a.Engine)
 		}
 	})
@@ -2294,7 +2302,7 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		a.persist()
 		a.publishTurnEnd(botID, s.ID, turn, "failed", m.Text, m.Elapsed)
 		a.notifyWaiters(botID, s.ID, turn, "没有完成: "+reason)
-		a.finishTeamTask(botID, s.ID, turn, m.Text, true, reason)
+		a.finishBotTask(botID, s.ID, turn, m.Text, true, reason)
 		a.applyPendingRestart(botID)
 		a.drainQueue(s, a.Engine)
 	})

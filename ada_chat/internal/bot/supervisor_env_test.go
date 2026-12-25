@@ -168,7 +168,7 @@ func TestBaseEnvInjectsBotSkillScope(t *testing.T) {
 		{ID: 8, Name: "组长", Workspace: t.TempDir()},
 		{ID: 9, Name: "成员", Workspace: t.TempDir()},
 	}
-	if _, err := a.CreateTeam(app.TeamInput{Name: "小组", Workspace: t.TempDir(), LeaderID: 8, Members: []int{8, 9}}); err != nil {
+	if _, err := a.SetOrchestration(8, app.OrchInput{Workspace: t.TempDir(), Members: []int{8, 9}}); err != nil {
 		t.Fatal(err)
 	}
 	sup, err := NewSupervisor(a)
@@ -181,7 +181,7 @@ func TestBaseEnvInjectsBotSkillScope(t *testing.T) {
 	if got := envValue(sup.baseEnv(own), "ADA_SKILL_BOT"); got != a.BotSkillDir(7) {
 		t.Fatalf("ADA_SKILL_BOT 应为 %q,实际 %q", a.BotSkillDir(7), got)
 	}
-	if got := envValue(sup.baseEnv(own), "ADA_SKILL_TEAM"); got != "" {
+	if got := envValue(sup.baseEnv(own), "ADA_SKILL_LEADER"); got != "" {
 		t.Fatalf("不在组里不该注入组技能目录, got %q", got)
 	}
 
@@ -195,7 +195,7 @@ func TestBaseEnvInjectsBotSkillScope(t *testing.T) {
 	if leaderDir == memberDir {
 		t.Fatal("组内不同机器人的私有技能目录不能相同")
 	}
-	if got := envValue(sup.baseEnv(leader), "ADA_SKILL_TEAM"); got != a.TeamSkillDir(a.TeamOfBot(8).ID) {
+	if got := envValue(sup.baseEnv(leader), "ADA_SKILL_LEADER"); got != a.OrchSkillDir(8) {
 		t.Fatalf("组技能目录应为组家目录, got %q", got)
 	}
 }

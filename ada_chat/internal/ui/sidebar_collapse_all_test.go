@@ -74,7 +74,7 @@ func TestSidebarAllCollapsedOnOpenAndButton(t *testing.T) {
 	}
 	shot(t, tt, "sidebar-all-collapsed-on-open.png")
 
-	// 展开组员，再展开两个机器人的会话。
+	// 展开组员，再展开 leader/组员/散兵三行的会话。
 	if err := tt.Click("展开组员"); err != nil {
 		t.Fatalf("展开组员失败: %v", err)
 	}

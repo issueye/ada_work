@@ -87,7 +87,7 @@ func TestLeaderResponsibilitiesSkillForAnyLeader(t *testing.T) {
 		{ID: 1, Name: "甲", Workspace: t.TempDir()},
 		{ID: 2, Name: "乙", Workspace: t.TempDir()},
 	}
-	tm, err := a.CreateTeam(TeamInput{Name: "小组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1, 2}})
+	_, err := a.SetOrchestration(1, OrchInput{Workspace: t.TempDir(), Members: []int{1, 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestLeaderResponsibilitiesSkillForAnyLeader(t *testing.T) {
 			t.Fatalf("leader %d 未装上职责技能: %v", botID, err)
 		}
 		text := string(raw)
-		for _, want := range []string{"Leader 职责与边界", "绝不能做", "team_assign", "botId"} {
+		for _, want := range []string{"Leader 职责与边界", "绝不能做", "bot_task_assign", "botId"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("职责技能缺少边界 %q:\n%s", want, text)
 			}
@@ -109,7 +109,7 @@ func TestLeaderResponsibilitiesSkillForAnyLeader(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(a.BotSkillDir(2), SkillLeaderResponsibilities)); err == nil {
 		t.Fatal("普通成员不应得到 leader 职责技能")
 	}
-	if err := a.SetTeamLeader(tm.ID, 2); err != nil {
+	if _, err := a.SetOrchestration(2, OrchInput{Workspace: t.TempDir(), Members: []int{1}}); err != nil {
 		t.Fatal(err)
 	}
 	check(2)
@@ -213,110 +213,15 @@ func TestEnsureTemplateSkillsBackfillsExistingBot(t *testing.T) {
 	}
 }
 
-// TestBuiltinTeamTemplatesValid 守住项目组模板引用的角色都存在且只有一个 leader。
-func TestBuiltinTeamTemplatesValid(t *testing.T) {
-	for _, tt := range BuiltinTeamTemplates() {
-		if tt.Key == "" || tt.Name == "" || tt.Description == "" || len(tt.Roles) == 0 || len(tt.Roles) > MaxTeamMembers {
-			t.Fatalf("项目组模板资料不完整: %+v", tt)
-		}
-		leaders := 0
-		for _, role := range tt.Roles {
-			if role.Leader {
-				leaders++
-			}
-			tpl := (&App{}).BotTemplateByKey(role.Template)
-			if tpl == nil || !tpl.Builtin {
-				t.Fatalf("项目组模板 %q 引用了未知角色 %q", tt.Key, role.Template)
-			}
-		}
-		if leaders != 1 {
-			t.Fatalf("项目组模板 %q 应有唯一 leader,实际 %d", tt.Key, leaders)
-		}
-	}
-}
-
-// TestCreateTeamFromTemplate 守住一键建组：全部角色创建、项目经理为 leader、每人带技能。
-func TestCreateTeamFromTemplate(t *testing.T) {
-	a := roleTemplateTestApp(t)
-	ws := t.TempDir()
-	team, err := a.CreateTeamFromTemplate(TeamTemplateSoftwareDelivery, TeamInput{Name: "交付组", Workspace: ws})
-	if err != nil {
-		t.Fatalf("按模板建组失败: %v", err)
-	}
-	if len(team.Members) != 5 || len(a.Bots) != 5 {
-		t.Fatalf("软件交付组应有 5 个成员/5 个机器人,成员 %d 机器人 %d", len(team.Members), len(a.Bots))
-	}
-	leader := a.BotByID(team.LeaderID)
-	if leader == nil || leader.Template != BotRoleProjectManager {
-		t.Fatalf("leader 应是项目经理模板: %+v", leader)
-	}
-	roles := map[string]bool{}
-	for _, m := range team.Members {
-		b := a.BotByID(m.BotID)
-		if b == nil || b.TeamID != team.ID || b.Template == "" {
-			t.Fatalf("成员记录不完整: %+v", b)
-		}
-		roles[b.Template] = true
-		if len(a.SkillsForBot(b)) == 0 {
-			t.Fatalf("成员 %s 没装上角色技能", b.Name)
-		}
-	}
-	if len(roles) != 5 {
-		t.Fatalf("五种角色都应出现: %v", roles)
-	}
-	s := a.OpenTeamChat(team.ID)
-	if s == nil {
-		t.Fatal("模板建组后应能打开 leader 会话")
-	}
-	pm := a.TeamPreambleFor(s.ID)
-	if !strings.Contains(pm, "说明：产品经理先澄清需求") {
-		t.Fatalf("项目组描述应进入团队前置说明:\n%s", pm)
-	}
-}
-
-// TestCreateTeamFromTemplateReusesBotsAndNames 守住同模板空闲机器人复用；再次建组时新机器人名字自动去重。
-func TestCreateTeamFromTemplateReusesBotsAndNames(t *testing.T) {
-	a := roleTemplateTestApp(t)
-	ws := t.TempDir()
-	b, _, err := a.applyTemplate(Bot{Workspace: ws}, BotRoleProductManager)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.Name = "小产"
-	existing, err := a.AddBot(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	team, err := a.CreateTeamFromTemplate(TeamTemplateSoftwareDelivery, TeamInput{Name: "交付组", Workspace: ws})
-	if err != nil {
-		t.Fatalf("模板建组失败: %v", err)
-	}
-	if !team.HasMember(existing.ID) || len(a.Bots) != 5 {
-		t.Fatalf("应复用已有产品经理并补齐其余角色: bots=%d", len(a.Bots))
-	}
-	// 换一个基准工作区，第二个组不能再复用已在组里的机器人，名字也不能撞车。
-	team2, err := a.CreateTeamFromTemplate(TeamTemplateLeanDelivery, TeamInput{Name: "精简组", Workspace: t.TempDir()})
-	if err != nil {
-		t.Fatalf("第二个模板组失败: %v", err)
-	}
-	if len(team2.Members) != 3 || len(a.Bots) != 8 {
-		t.Fatalf("精简组应有 3 个新成员: 成员 %d 机器人 %d", len(team2.Members), len(a.Bots))
-	}
-	seen := map[string]bool{}
-	for _, bot := range a.Bots {
-		key := strings.ToLower(bot.Name)
-		if seen[key] {
-			t.Fatalf("机器人名重复: %q", bot.Name)
-		}
-		seen[key] = true
-	}
-}
-
-// TestCreateTeamMemberFromRoleTemplate 守住团队页「新建组员」也带技能；
+// TestCreateOrchMemberFromRoleTemplate 守住团队页「新建组员」也带技能；
 // 空组的第一个成员照样自动成为 leader。
-func TestCreateTeamMemberFromRoleTemplate(t *testing.T) {
+func TestCreateOrchMemberFromRoleTemplate(t *testing.T) {
 	a := roleTemplateTestApp(t)
-	team, err := a.CreateTeam(TeamInput{Name: "空组", Workspace: t.TempDir()})
+	leader, err := a.AddBot(Bot{Name: "leader", Workspace: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := a.SetOrchestration(leader.ID, OrchInput{Workspace: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,32 +229,14 @@ func TestCreateTeamMemberFromRoleTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bot, err := a.CreateTeamMember(team.ID, b)
+	bot, err := a.CreateOrchMember(team.LeaderID, b)
 	if err != nil {
 		t.Fatalf("按角色模板新建组员失败: %v", err)
 	}
-	if team.LeaderID != bot.ID || bot.Template != BotRoleProjectManager || bot.TeamID != team.ID {
-		t.Fatalf("新组员应自动成为 leader 且记住模板: team=%+v bot=%+v", team, bot)
+	if bot.Template != BotRoleProjectManager || !team.HasMember(bot.ID) {
+		t.Fatalf("新成员应进名单且记住模板: team=%+v bot=%+v", team, bot)
 	}
 	if _, err := os.Stat(filepath.Join(a.BotSkillDir(bot.ID), SkillProjectDelivery, "SKILL.md")); err != nil {
 		t.Fatalf("新建组员应安装配套技能: %v", err)
-	}
-}
-
-// TestCreateTeamFromTemplateRollsBack 守住建组失败不留下一批半成品机器人。
-func TestCreateTeamFromTemplateRollsBack(t *testing.T) {
-	a := roleTemplateTestApp(t)
-	ws := t.TempDir()
-	if _, err := a.CreateTeam(TeamInput{Name: "同名组", Workspace: ws}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.CreateTeamFromTemplate(TeamTemplateLeanDelivery, TeamInput{Name: "同名组", Workspace: t.TempDir()}); err == nil {
-		t.Fatal("重名项目组应失败")
-	}
-	if len(a.Bots) != 0 {
-		t.Fatalf("失败的模板建组不应留下机器人: %+v", a.Bots)
-	}
-	if entries, err := os.ReadDir(filepath.Join(a.HomeRoot(), "bots")); err == nil && len(entries) != 0 {
-		t.Fatalf("失败后不应留下机器人家目录: %v", entries)
 	}
 }

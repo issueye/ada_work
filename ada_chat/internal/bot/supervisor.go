@@ -481,22 +481,28 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	// /workspace 下,所以必须给绝对路径,由 fs 的白名单放行。
 	env = setEnv(env, "ADA_RPC_MCP_FILE", s.app.MCPFileFor(b))
 	env = setEnv(env, "ADA_RPC_SCHEDULES_FILE", s.app.BotSchedulesFile(b.ID))
-	// 插件目录:项目自带(跟随仓库)、组共享、机器人自带,三处都可以有。
+	// 插件目录:项目自带(跟随仓库)、编排共享、机器人自带,三处都可以有。
 	pluginDirs := make([]string, 0, 3)
 	if ws := s.app.EffectiveWorkspace(b); ws != "" {
 		pluginDirs = append(pluginDirs, filepath.Join(ws, ".ada", "plugins"))
 	}
-	if team := s.app.TeamOfBot(b.ID); team != nil {
-		env = setEnv(env, "ADA_SKILL_TEAM", s.app.TeamSkillDir(team.ID))
-		// 「共享插件」开关只在这里生效:关着就不把组的插件目录交给成员进程。
-		// 以前这里不看开关,对话框里关掉后组的 TS 插件照样在成员进程里运行。
-		if team.SharePlugins {
-			pluginDirs = append(pluginDirs, s.app.TeamPluginsDir(team.ID))
+	// 编排上下文:任务进程克隆带 LeaderID,用所属 leader 的共享技能/插件;
+	// leader 常驻进程用自己编排的;普通成员常驻进程不带任何编排共享目录
+	// (它可能在多个名单里,常驻时不替它选)。
+	leaderID := b.LeaderID
+	if leaderID == 0 && b.Orchestration != nil {
+		leaderID = b.ID
+	}
+	if o := s.app.OrchestrationOf(leaderID); o != nil {
+		env = setEnv(env, "ADA_SKILL_LEADER", s.app.OrchSkillDir(leaderID))
+		// 「共享插件」开关只在这里生效:关着就不把编排插件目录交给进程。
+		if o.SharePlugins {
+			pluginDirs = append(pluginDirs, s.app.OrchPluginsDir(leaderID))
 		}
 	}
 	pluginDirs = append(pluginDirs, s.app.BotPluginsDir(b.ID))
 	env = setEnv(env, "ADA_RPC_PLUGIN_DIRS", strings.Join(pluginDirs, string(os.PathListSeparator)))
-	// 用户在插件列表里停用的插件。与团队成员的固定停用取并集:
+	// 用户在插件列表里停用的插件。与固定停用取并集:
 	// 前者是用户意图,后者是数据一致性的硬约束,谁都不能覆盖谁。
 	if extra := disabledPluginsCSV(s.app); extra != "" {
 		merged := extra
@@ -669,57 +675,36 @@ func (s *Supervisor) bindRPC(r *instance) {
 	r.rpc.Handle("bus.drain", func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcBusDrain(r, params)
 	})
-	// 项目组扩展:身份同样由会话绑定确定,模型不能伪造自己属于哪个组。
-	r.rpc.Handle("team.create", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamCreate(r, params)
+	// 编排扩展:身份由会话绑定确定,leader 即调用方,模型不能伪造。
+	r.rpc.Handle("bot.task.create", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTaskCreate(r, params)
 	})
-	r.rpc.Handle("team.info", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamInfo(r, params)
+	r.rpc.Handle("bot.task.info", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTaskInfo(r, params)
 	})
-	r.rpc.Handle("team.item.add", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamItemAdd(r, params)
+	r.rpc.Handle("bot.task.assign", func(ctx context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTaskAssign(r, ctx, params)
 	})
-	r.rpc.Handle("team.item.list", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamItemList(r, params)
+	r.rpc.Handle("bot.task.list", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTaskList(r, params)
 	})
-	r.rpc.Handle("team.item.update", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamItemUpdate(r, params)
+	r.rpc.Handle("bot.task.progress", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTaskProgress(r, params)
 	})
-	r.rpc.Handle("team.memory.add", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamMemoryAdd(r, params)
+	r.rpc.Handle("bot.task.steer", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTaskSteer(r, params)
 	})
-	r.rpc.Handle("team.memory.search", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamMemoryList(r, params, true)
+	r.rpc.Handle("bot.task.result", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTaskResult(r, params)
 	})
-	r.rpc.Handle("team.memory.list", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamMemoryList(r, params, false)
+	r.rpc.Handle("bot.task.cancel", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTaskCancel(r, params)
 	})
-	r.rpc.Handle("team.memory.forget", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamMemoryForget(r, params)
+	r.rpc.Handle("bot.task.resolve", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTaskResolve(r, params)
 	})
-	r.rpc.Handle("team.assign", func(ctx context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamAssign(r, ctx, params)
-	})
-	r.rpc.Handle("team.tasks", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamTasks(r, params)
-	})
-	r.rpc.Handle("team.progress", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamProgress(r, params)
-	})
-	r.rpc.Handle("team.steer", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamSteer(r, params)
-	})
-	r.rpc.Handle("team.result", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamResult(r, params)
-	})
-	r.rpc.Handle("team.cancel", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamCancel(r, params)
-	})
-	r.rpc.Handle("team.resolve", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamResolve(r, params)
-	})
-	r.rpc.Handle("team.stopSession", func(_ context.Context, params json.RawMessage) (any, error) {
-		return s.rpcTeamStopSession(r, params)
+	r.rpc.Handle("bot.task.stopSession", func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcBotTaskStopSession(r, params)
 	})
 }
 
@@ -1950,14 +1935,14 @@ func (s *Supervisor) takeApproval(id string) chan bool {
 	return nil
 }
 
-// StartTask 为 copy 任务启动独立实例:cwd 是任务副本,InstanceKey 带 task 维度。
+// StartTask 为任务启动独立实例:cwd 是任务工作区(copy 副本或 shared 基准),InstanceKey 带 bot+task 维度。
 func (s *Supervisor) StartTask(b *app.Bot, taskID int) error {
 	if b == nil {
 		return errors.New("任务机器人不存在")
 	}
 	clone := *b
 	clone.TaskID = taskID
-	clone.TeamID = b.TeamID
+	clone.LeaderID = b.LeaderID
 	clone.State = app.BotStarting
 	return s.Start(&clone)
 }
@@ -1969,7 +1954,7 @@ func (s *Supervisor) StopTask(b *app.Bot, taskID int) error {
 	}
 	clone := *b
 	clone.TaskID = taskID
-	clone.TeamID = b.TeamID
+	clone.LeaderID = b.LeaderID
 	key := app.InstanceKey(&clone)
 	s.mu.Lock()
 	r := s.instances[key]

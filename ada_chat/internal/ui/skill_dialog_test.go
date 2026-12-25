@@ -32,9 +32,7 @@ func skillDialogApp(t *testing.T) (*app.App, *mui.Tester) {
 	}
 	// 让会话绑定小张,打开面板时能力卡可见。
 	a.Sessions[0].BotID = 1
-	if _, err := a.CreateTeam(app.TeamInput{
-		Name: "处方流转项目组", Workspace: teamWS, LeaderID: 2, Members: []int{2, 3},
-	}); err != nil {
+	if _, err := a.SetOrchestration(2, app.OrchInput{Workspace: teamWS, Members: []int{2, 3}}); err != nil {
 		t.Fatalf("建组失败: %v", err)
 	}
 

@@ -14,7 +14,7 @@ import (
 )
 
 // skillApp 造一个「两个独立机器人 + 一个二人项目组」的工作台。
-func skillApp(t *testing.T) (*App, *Team) {
+func skillApp(t *testing.T) (*App, *Orchestration) {
 	t.Helper()
 	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
 	a := &App{nextID: 10, Bots: []*Bot{
@@ -22,9 +22,7 @@ func skillApp(t *testing.T) (*App, *Team) {
 		{ID: 2, Name: "项目经理", Workspace: t.TempDir()},
 		{ID: 3, Name: "通用助手", Workspace: t.TempDir()},
 	}}
-	team, err := a.CreateTeam(TeamInput{
-		Name: "处方流转项目组", Workspace: t.TempDir(), LeaderID: 2, Members: []int{2, 3},
-	})
+	team, err := a.SetOrchestration(2, OrchInput{Workspace: t.TempDir(), Members: []int{2, 3}})
 	if err != nil {
 		t.Fatalf("建组失败: %v", err)
 	}
@@ -92,16 +90,16 @@ func TestCreateSkillVersionMetadata(t *testing.T) {
 	}
 }
 
-// TestCreateSkillForTeamWritesTeamHome 守住「指定项目组」:写组家目录,成员都看得见。
-func TestCreateSkillForTeamWritesTeamHome(t *testing.T) {
+// TestCreateSkillForTeamWritesOrchHome 守住「指定项目组」:写组家目录,成员都看得见。
+func TestCreateSkillForTeamWritesOrchHome(t *testing.T) {
 	a, team := skillApp(t)
 	res, err := a.CreateSkill(SkillCreateInput{
-		Name: "项目管理流程", ID: "pm-flow", Scope: SkillScopeTeam, TeamID: team.ID,
+		Name: "项目管理流程", ID: "pm-flow", Scope: SkillScopeLeader, LeaderID: team.LeaderID,
 	})
 	if err != nil {
 		t.Fatalf("创建失败: %v", err)
 	}
-	want := filepath.Join(a.TeamSkillDir(team.ID), "pm-flow", "SKILL.md")
+	want := filepath.Join(a.OrchSkillDir(team.LeaderID), "pm-flow", "SKILL.md")
 	if len(res.Written) != 1 || res.Written[0] != want {
 		t.Fatalf("应写到组家目录 %s,实际 %v", want, res.Written)
 	}
@@ -112,7 +110,7 @@ func TestCreateSkillForTeamWritesTeamHome(t *testing.T) {
 		list := a.SkillsForBot(a.BotByID(m.BotID))
 		found := false
 		for _, s := range list {
-			if s.ID == "pm-flow" && s.Scope == SkillScopeTeam {
+			if s.ID == "pm-flow" && s.Scope == SkillScopeLeader {
 				found = true
 			}
 		}
@@ -122,13 +120,13 @@ func TestCreateSkillForTeamWritesTeamHome(t *testing.T) {
 	}
 }
 
-// TestCreateSkillForTeamMembersWritesEachBot 守住「组内指定成员」:
+// TestCreateSkillForOrchMembersWritesEachBot 守住「组内指定成员」:
 // 每个成员各写自己家目录,不写组共享的那份。
-func TestCreateSkillForTeamMembersWritesEachBot(t *testing.T) {
+func TestCreateSkillForOrchMembersWritesEachBot(t *testing.T) {
 	a, team := skillApp(t)
 	res, err := a.CreateSkill(SkillCreateInput{
-		Name: "共同技能", ID: "shared", Scope: SkillScopeTeamBots,
-		TeamID: team.ID, BotIDs: []int{2, 3},
+		Name: "共同技能", ID: "shared", Scope: SkillScopeLeaderBots,
+		LeaderID: team.LeaderID, BotIDs: []int{2, 3},
 	})
 	if err != nil {
 		t.Fatalf("创建失败: %v", err)
@@ -143,7 +141,7 @@ func TestCreateSkillForTeamMembersWritesEachBot(t *testing.T) {
 		}
 	}
 	// 组共享那份不该有它。
-	if _, err := os.Stat(filepath.Join(a.TeamSkillDir(team.ID), "shared", "SKILL.md")); err == nil {
+	if _, err := os.Stat(filepath.Join(a.OrchSkillDir(team.LeaderID), "shared", "SKILL.md")); err == nil {
 		t.Fatal("组内成员技能不该写进组共享的 skills/")
 	}
 	for _, tg := range res.Targets {
@@ -200,9 +198,9 @@ func TestCreateSkillScopeValidation(t *testing.T) {
 		{"空名称", SkillCreateInput{Scope: SkillScopeBot, BotID: 1}},
 		{"非法目录名", SkillCreateInput{Name: "x", ID: "Bad_ID", Scope: SkillScopeBot, BotID: 1}},
 		{"机器人不存在", SkillCreateInput{Name: "x", Scope: SkillScopeBot, BotID: 99}},
-		{"项目组不存在", SkillCreateInput{Name: "x", Scope: SkillScopeTeam, TeamID: 99}},
-		{"未知成员", SkillCreateInput{Name: "x", Scope: SkillScopeTeamBots, TeamID: team.ID, BotIDs: []int{1}}},
-		{"没选成员", SkillCreateInput{Name: "x", Scope: SkillScopeTeamBots, TeamID: team.ID}},
+		{"项目组不存在", SkillCreateInput{Name: "x", Scope: SkillScopeLeader, LeaderID: 99}},
+		{"未知成员", SkillCreateInput{Name: "x", Scope: SkillScopeLeaderBots, LeaderID: team.LeaderID, BotIDs: []int{1}}},
+		{"没选成员", SkillCreateInput{Name: "x", Scope: SkillScopeLeaderBots, LeaderID: team.LeaderID}},
 		{"未知作用域", SkillCreateInput{Name: "x", Scope: "nope"}},
 	}
 	for _, c := range cases {
@@ -232,8 +230,8 @@ func TestCreateSkillSlugFromChineseName(t *testing.T) {
 func TestPreviewMatchesCreate(t *testing.T) {
 	a, team := skillApp(t)
 	in := SkillCreateInput{
-		Name: "预览技能", ID: "preview", Scope: SkillScopeTeamBots,
-		TeamID: team.ID, BotIDs: []int{2, 3},
+		Name: "预览技能", ID: "preview", Scope: SkillScopeLeaderBots,
+		LeaderID: team.LeaderID, BotIDs: []int{2, 3},
 	}
 	preview, err := a.PreviewSkillTargets(in)
 	if err != nil {

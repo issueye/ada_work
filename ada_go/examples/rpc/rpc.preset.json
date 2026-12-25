@@ -7,7 +7,7 @@
     "host-modules",
     "bot-helper",
     "bus-helper",
-    "team-helper",
+    "bot-task-helper",
     "agent-control",
     "agent-loop",
     "llm-replay",

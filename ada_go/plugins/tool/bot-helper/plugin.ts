@@ -40,7 +40,8 @@ type Bot = {
   thinking?: string
   state?: string
   self?: boolean
-  team?: string
+  leaders?: number[]
+  hasOrchestration?: boolean
   template?: string
   waitingFor?: string[]
 }
@@ -72,7 +73,6 @@ type ContextHit = {
   kind?: string
   at?: string
   snippet?: string
-  teamId?: number
   taskId?: number
 }
 type ContextResult = {
@@ -151,7 +151,7 @@ const BOT_GUIDE = [
     "**新建的机器人权限不能高于你自己**,这是硬门禁。",
   "- workspace:进程工作目录。不填就沿用你的目录;必须是绝对路径。",
   "- model / thinking:可覆盖模型与思考等级,不填跟随全局。",
-  "- team:项目组名字。填了就在组里建,工作目录变成组的基准工作区(不能再指定 workspace);只有你是该组的 leader 才行。",
+  "- orchestration:true 时新机器人直接加进你自己的编排名单(你必须是 leader,先 bot_task_create);role 是它在名单里的角色。它的常驻工作目录默认取编排基准,可另指定 workspace。",
   "",
   "【新建流程(按顺序做)】",
   "1. 先调 bot_template_list,看有没有现成模板。",
@@ -169,8 +169,7 @@ const BOT_GUIDE = [
   "【常见错误】",
   "- 用重名新建 → 报「已有同名机器人」,换名字。",
   "- 想给比你自己更高的权限 → 报「不能高于发起方」。",
-  "- 团队里又指定 workspace → 报「工作目录固定为项目组基准工作区」。",
-  "- 把别人的提示词凭印象重写 → 别这么做,有模板就用模板。",
+    "- 把别人的提示词凭印象重写 → 别这么做,有模板就用模板。",
 ].join("\n")
 
 function listText(bots: Bot[]): string {
@@ -228,8 +227,7 @@ function sendText(out: SendResult): string {
 
 function addText(bot: Bot): string {
   let desc = "已添加机器人 " + String(bot.name || "") + "(#" + String(bot.id || 0) + "):"
-  // 进组时工作目录由项目组基准决定,先说组名,免得调用方以为自定义目录生效了。
-  if (bot.team) desc += "项目组 " + bot.team + ", "
+  if (bot.leaders && bot.leaders.length > 0) desc += "在编排名单(leader " + bot.leaders.join("/") + "), "
   if (bot.template) desc += "模板 " + bot.template + ", "
   desc += "工作目录 " + String(bot.workspace || "")
   if (bot.permission) desc += ", 权限 " + permissionLabel(bot.permission)
@@ -269,7 +267,6 @@ function contextText(out: ContextResult): string {
     let where = "会话 #" + String(h.sessionId || "")
     if (h.sessionTitle) where += " " + JSON.stringify(clip(String(h.sessionTitle), 40, "\n(内容已截断)"))
     if (h.taskId) where += " · 任务 #" + String(h.taskId)
-    if (h.teamId && !h.taskId) where += " · 项目组 #" + String(h.teamId)
     lines.push("- " + who + " @ " + where)
     lines.push("  " + String(h.snippet || ""))
   }
@@ -459,14 +456,14 @@ export function apply(ctx: Ctx): void {
           thinking: { type: "string", description: "思考等级标签(如 low/medium/high);不传时跟随模型配置" },
           instruction: { type: "string", description: "系统提示词,描述这个机器人该怎么做事" },
           description: { type: "string", description: "一句话说明这个机器人擅长什么" },
-          team: {
-            type: "string",
+          orchestration: {
+            type: "boolean",
             description:
-              "可选:项目组名字(用 team_info 看到的那个名字)。给了就**在组里**建这个机器人," +
-              "它会共享该组的基准工作区,工作目录由组决定、不能再指定 workspace;" +
-              "**只有该组的 leader 能这样建**(空组没有 leader,第一名成员由用户在界面里创建)。" +
+              "可选:true 时新机器人直接加进你自己的编排名单,之后可用 bot_task_assign 派任务;" +
+              "**你必须已有编排**(先 bot_task_create)。常驻工作目录默认取编排基准,可另指定 workspace。" +
               "不传则是普通机器人。",
           },
+          role: { type: "string", description: "orchestration=true 时它在名单里的角色(如 程序员/研究员)" },
           template: {
             type: "string",
             description:
@@ -488,7 +485,8 @@ export function apply(ctx: Ctx): void {
           thinking: str(args && args.thinking),
           instruction: str(args && args.instruction),
           description: str(args && args.description),
-          team: str(args && args.team),
+          orchestration: args && args.orchestration === true,
+          role: str(args && args.role),
           template: str(args && args.template),
         }) as AddResult
         return ok(addText(out.bot || {}))

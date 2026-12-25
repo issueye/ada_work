@@ -84,12 +84,11 @@ func TestTeamDialogsShareFieldRowStyle(t *testing.T) {
 		t.Fatalf("新建项目组弹窗宽度应为 %.0f，得到 ok=%v %.0f", formDialogWidth, ok, info.Bounds.W)
 	}
 	for _, want := range []string{
-		"侧栏和对话里都用这个名字",
-		"每个任务在项目副本里执行，结束后按基线应用回基准目录",
-		"基准工作区：成员进程在这里启动，任务默认在项目副本里执行。",
-		"leader 自动加入；已在其它项目组的机器人不可选。",
-		"默认开启：项目组成员共享已安装的插件",
-		"点一下选好角色编组",
+		"编排落在 leader 机器人身上;它自动在名单首位。已有编排的机器人不能再当 leader。",
+		"名单成员可被多个 leader 引用;leader 自动加入。",
+		"每个任务在项目副本里执行，结束后按基线应用回基准目录；和基准冲突的改动记为冲突，不动源文件。",
+		"任务在这里执行(copy 任务在它的副本里);成员常驻进程仍用各自的工作区。",
+		"默认开启：任务进程装载编排共享插件目录；关闭后各自只用自己的插件。",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("新建项目组弹窗缺少常驻说明 %q: %v", want, tt.Texts())
@@ -101,21 +100,19 @@ func TestTeamDialogsShareFieldRowStyle(t *testing.T) {
 		t.Fatalf("关闭新建项目组弹窗失败: %v", err)
 	}
 	dialogFrame(tt)
-	team := &app.Team{
-		ID: 7, Name: "前端组", Workspace: ws, LeaderID: bot.ID,
-		Members: []app.TeamMember{{BotID: bot.ID}},
+	if _, err := a.SetOrchestration(bot.ID, app.OrchInput{Workspace: ws, Members: []int{bot.ID}}); err != nil {
+		t.Fatal(err)
 	}
-	a.Teams = []*app.Team{team}
-	u.openTeamEdit(team)
+	u.openTeamEdit(u.orchViewOf(bot.ID))
 	dialogFrame(tt)
 	info, ok = tt.AccessByRole(mui.RoleDialog, "")
 	if !ok || info.Bounds.W != formDialogWidth {
 		t.Fatalf("编辑项目组弹窗宽度应为 %.0f，得到 ok=%v %.0f", formDialogWidth, ok, info.Bounds.W)
 	}
 	for _, want := range []string{
-		"侧栏和对话里都用这个名字",
-		"基准工作区：成员进程在这里启动，任务默认在项目副本里执行。",
-		"leader 会自动加入成员；保存后可在团队页打开 leader 会话。",
+		"名单成员可被多个 leader 引用;leader 自动加入。",
+		"任务在这里执行(copy 任务在它的副本里);成员常驻进程仍用各自的工作区。",
+		"默认开启：任务进程装载编排共享插件目录；关闭后各自只用自己的插件。",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("编辑项目组弹窗缺少常驻说明 %q: %v", want, tt.Texts())

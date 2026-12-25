@@ -63,16 +63,16 @@
 | 会话回顾 retrospect | ada_go | 部分 | `ada_go/plugins/core/retrospect/` | 回合后写记忆；退出丢在途回顾 |
 | 桌面会话管理 | ada_chat | 可用 | `ada_chat/internal/ui/sidebar.go`、`internal/app/state.go` | 搜索/归档/分支/删除撤销/重启恢复 |
 | 机器人管理与权限档位 | ada_chat | 部分 | `ada_chat/internal/ui/bots.go` | 三档权限隔离；沙箱 policy-only |
-| 角色与项目组模板 | ada_chat | 可用 | `ada_chat/internal/app/role_templates.go` | 五角色卡+两套建组模板 |
-| 机器人/项目组导入导出 | ada_chat | 部分 | `ada_chat/internal/app/bot_bundle.go` | MCP（含 token）与成员不进包 |
+| 角色模板 | ada_chat | 可用 | `ada_chat/internal/app/role_templates.go` | 五角色卡（建组模板已删） |
+| 机器人导入导出 | ada_chat | 部分 | `ada_chat/internal/app/bot_bundle.go` | MCP（含 token）不进包；项目组包 .adateam 已删 |
 | 机器人互发/自建/唤醒 | ada_chat | 可用 | `ada_chat/internal/app/bot_ops.go`、`wake.go` | 权限不越级，等待上限 30 分钟 |
 | 桌面定时任务 | ada_chat | 部分 | `ada_chat/internal/app/schedules.go` | cron 补跑一次；关窗后不执行 |
-| 项目组与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/team.go`、`team_task.go` | copy/shared 隔离、登记簿、任务板 |
-| leader 监听纠偏 | ada_chat | 可用 | `ada_chat/internal/app/team_watch.go` | 停滞提醒与 steer 注入 |
-| worktree/写租约/任务接管 | ada_chat | 未完成 | `ada_chat/docs/team.md` §4.7.10 | 只有常量与设计稿，相关入口被拒绝 |
+| 机器人编排与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/orchestration.go`、`bot_task*.go` | 编排落 leader、成员可多 leader 引用、copy/shared 隔离、任务板；登记簿已删 |
+| leader 监听纠偏 | ada_chat | 可用 | `ada_chat/internal/app/bot_task_watch.go` | 停滞提醒与 steer 注入 |
+| worktree/写租约/任务接管 | ada_chat | 未完成 | `ada_chat/docs/team.md`（旧设计稿） | 只有常量，相关入口被拒绝 |
 | 消息总线 | ada_chat | 可用 | `ada_chat/internal/bus/broker.go` | 发布订阅三模式、ACL、面板 |
 | 总线 ack/请求-响应 | ada_chat | 未完成 | `ada_chat/docs/message-bus.md` | replyTo 仅透传，自动 ack 未开始 |
-| team/bot/bus 工具面 | ada_go | 部分 | `ada_go/plugins/tool/team-helper/` 等 | 本体在桌面宿主，无宿主明确拒绝 |
+| bot-task/bot/bus 工具面 | ada_go | 部分 | `ada_go/plugins/tool/bot-task-helper/` 等 | 本体在桌面宿主，无宿主明确拒绝 |
 
 ## 4. 插件与扩展
 
@@ -161,7 +161,7 @@
 ## 已知边界汇总
 
 1. 沙箱只有策略判定、无 OS 级强制；网络不在门禁内，启用网络工具即允许外连。
-2. 长期记忆、项目组、机器人、消息总线、定时执行、computer/pty 执行在宿主/独立进程，ada_go 单独部署时明确拒绝或不触发。
+2. 长期记忆、机器人编排、机器人、消息总线、定时执行、computer/pty 执行在宿主/独立进程，ada_go 单独部署时明确拒绝或不触发。
 3. 子代理不可嵌套、无后台/resume/fork；LLM 只有 OpenAI 兼容与回放。
 4. ada_jsrt/ada_plugin 靠本地 replace 未独立发布；mygo 版本 ada_chat 与 ada_mobile 分裂。
 5. 无签名/公证/安装器/GitHub Release；部分文档（milestone-status 等）滞后于代码。

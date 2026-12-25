@@ -188,7 +188,7 @@ func TestBusTurnEndEvent(t *testing.T) {
 func TestBusACL(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
 	a := newBusApp(
-		[]*Bot{{ID: 1, Name: "A", State: BotRunning, TeamID: 0}, {ID: 2, Name: "B", State: BotRunning}},
+		[]*Bot{{ID: 1, Name: "A", State: BotRunning}, {ID: 2, Name: "B", State: BotRunning}},
 		nil,
 	)
 	cases := []struct {

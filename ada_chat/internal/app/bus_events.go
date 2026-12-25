@@ -145,8 +145,10 @@ func (a *App) publishScheduleFire(botID, sessionID int, scheduleID, cron, title 
 	})
 }
 
-func (a *App) publishTeamTask(teamID, taskID, botID int, status, title string) {
-	if teamID <= 0 {
+// publishBotTask 发布任务状态事件;主题仍是 sys/team/<leaderId>/task
+// (总线表面层批2再清,这里只把键换成 leaderId)。
+func (a *App) publishBotTask(leaderID, taskID, botID int, status, title string) {
+	if leaderID <= 0 {
 		return
 	}
 	name := "成员"
@@ -155,48 +157,28 @@ func (a *App) publishTeamTask(teamID, taskID, botID int, status, title string) {
 			name = bot.Name
 		}
 	}
-	a.publishBusEvent("sys/team/"+strconv.Itoa(teamID)+"/task", fmt.Sprintf("任务 #%d 「%s」%s（%s）", taskID, Clip(title, 60), teamTaskText(status), name), map[string]string{
-		"teamId": strconv.Itoa(teamID),
-		"taskId": strconv.Itoa(taskID),
-		"botId":  strconv.Itoa(botID),
-		"status": status,
-		"title":  Clip(title, 200),
-	})
-}
-
-// publishTeamMemory 在团队记忆新增/删除后发布事件；它不广播正文，只广播动作，
-// 成员要看内容仍走 team_memory_list / 团队文件。
-func (a *App) publishTeamMemory(teamID, botID int, action, recordID string) {
-	if teamID <= 0 {
-		return
-	}
-	name := "用户"
-	if botID > 0 {
-		if bot := a.BotByID(botID); bot != nil {
-			name = bot.Name
-		}
-	}
-	a.publishBusEvent("sys/team/"+strconv.Itoa(teamID)+"/memory", "团队记忆 "+action+"（#"+recordID+"，"+name+"）", map[string]string{
-		"teamId":   strconv.Itoa(teamID),
+	a.publishBusEvent("sys/team/"+strconv.Itoa(leaderID)+"/task", fmt.Sprintf("任务 #%d 「%s」%s（%s）", taskID, Clip(title, 60), botTaskText(status), name), map[string]string{
+		"leaderId": strconv.Itoa(leaderID),
+		"taskId":   strconv.Itoa(taskID),
 		"botId":    strconv.Itoa(botID),
-		"action":   action,
-		"recordId": recordID,
+		"status":   status,
+		"title":    Clip(title, 200),
 	})
 }
 
-func teamTaskText(status string) string {
+func botTaskText(status string) string {
 	switch status {
-	case TeamTaskQueued:
+	case BotTaskQueued:
 		return "已排队"
-	case TeamTaskRunning:
+	case BotTaskRunning:
 		return "开始执行"
-	case TeamTaskDone:
+	case BotTaskDone:
 		return "已完成"
-	case TeamTaskFailed:
+	case BotTaskFailed:
 		return "失败"
-	case TeamTaskCanceled:
+	case BotTaskCanceled:
 		return "已取消"
-	case TeamTaskTimeout:
+	case BotTaskTimeout:
 		return "已超时"
 	default:
 		return status

@@ -42,15 +42,13 @@ func defaultStatePath() (string, error) {
 // 进程状态（State/PID/Err）与审批队列是瞬时数据，不进文件；重启后统一按
 // BotStopped 恢复，等用户发消息或点机器人时再启动进程。
 type savedState struct {
-	Version   int         `json:"version"`
-	NextID    int         `json:"nextId"`
-	ActiveID  int         `json:"activeId"`
-	Workspace string      `json:"workspace,omitempty"`
-	Bots      []*Bot      `json:"bots,omitempty"`
-	Sessions  []*Session  `json:"sessions,omitempty"`
-	Teams     []*Team     `json:"teams,omitempty"`
-	Tasks     []*TeamTask `json:"tasks,omitempty"`
-	TeamItems []*TeamItem `json:"teamItems,omitempty"`
+	Version   int        `json:"version"`
+	NextID    int        `json:"nextId"`
+	ActiveID  int        `json:"activeId"`
+	Workspace string     `json:"workspace,omitempty"`
+	Bots      []*Bot     `json:"bots,omitempty"`
+	Sessions  []*Session `json:"sessions,omitempty"`
+	Tasks     []*BotTask `json:"tasks,omitempty"`
 	// BusSubs 是 agent 的消息总线订阅（长期意图）；消息与队列不落盘。
 	BusSubs []bus.SubscriptionState `json:"busSubs,omitempty"`
 }
@@ -67,7 +65,7 @@ func (a *App) SaveState() error {
 	data, err := json.MarshalIndent(savedState{
 		Version: stateSchema, NextID: a.nextID, ActiveID: a.ActiveID,
 		Workspace: a.Workspace, Bots: a.Bots, Sessions: a.Sessions,
-		Teams: a.Teams, Tasks: a.Tasks, TeamItems: a.TeamItems, BusSubs: a.busStates(),
+		Tasks: a.Tasks, BusSubs: a.busStates(),
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -144,17 +142,98 @@ func legacyStatePaths(current string) []string {
 // StateFilePath 返回状态文件的绝对位置;给启动日志与诊断用。
 func StateFilePath() (string, error) { return statePath() }
 
+// legacyTeamData 是旧项目组数据在 state.json 里的残留计数。
+// 编排替代项目组是不兼容版:旧 teams/teamItems 不迁移,启动时备份原文件、
+// 明示丢弃了什么(见 handleLegacyTeamData)。
+type legacyTeamData struct {
+	Teams     int
+	TeamItems int
+	Tasks     int // 带旧 teamId 的任务(没有 leaderId,无法归属,直接丢弃)
+}
+
+func (l legacyTeamData) any() bool { return l.Teams > 0 || l.TeamItems > 0 || l.Tasks > 0 }
+
 // readState 读取并校验一份状态文件;缺失、损坏或版本不符都返回 false。
 func readState(path string) (savedState, bool) {
+	st, _, ok := readStateLegacy(path)
+	return st, ok
+}
+
+// readStateLegacy 同 readState,另外探测旧项目组字段的残留。
+func readStateLegacy(path string) (savedState, legacyTeamData, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return savedState{}, false
+		return savedState{}, legacyTeamData{}, false
 	}
 	var st savedState
 	if err := json.Unmarshal(data, &st); err != nil || st.Version != stateSchema {
-		return savedState{}, false
+		return savedState{}, legacyTeamData{}, false
 	}
-	return st, true
+	var probe struct {
+		Teams     []json.RawMessage `json:"teams"`
+		TeamItems []json.RawMessage `json:"teamItems"`
+		Tasks     []struct {
+			TeamID   int `json:"teamId"`
+			LeaderID int `json:"leaderId"`
+		} `json:"tasks"`
+	}
+	_ = json.Unmarshal(data, &probe)
+	legacy := legacyTeamData{Teams: len(probe.Teams), TeamItems: len(probe.TeamItems)}
+	for _, t := range probe.Tasks {
+		if t.TeamID != 0 && t.LeaderID == 0 {
+			legacy.Tasks++
+		}
+	}
+	return st, legacy, true
+}
+
+// handleLegacyTeamData 处理启动时探测到的旧项目组数据:先把原 state 文件
+// 备份为 state.json.bak-legacy-team-<时间>,再明示丢弃内容与旧家目录位置。
+// 旧家目录 teams/ 不删除,由用户自行处置。
+func (a *App) handleLegacyTeamData(srcPath string, legacy legacyTeamData) {
+	if !legacy.any() {
+		return
+	}
+	backup := srcPath + ".bak-legacy-team-" + a.now().Format("20060102-150405")
+	if data, err := os.ReadFile(srcPath); err == nil {
+		if werr := os.WriteFile(backup, data, 0o600); werr != nil {
+			backup = "(备份失败: " + werr.Error() + ")"
+		}
+	}
+	msg := fmt.Sprintf("旧项目组数据已丢弃(编排替代项目组,不兼容迁移):项目组 %d 个、需求/问题登记 %d 条、旧任务 %d 个。原状态文件备份在 %s。",
+		legacy.Teams, legacy.TeamItems, legacy.Tasks, backup)
+	if dir := a.LegacyTeamsDir(); dir != "" {
+		if _, err := os.Stat(dir); err == nil {
+			msg += "旧项目组家目录未删除:" + dir + "(技能/记忆/副本都在里面,可自行取回或删除)。"
+		}
+	}
+	log.Print(msg)
+	a.appendLegacyNotice(msg)
+}
+
+// appendLegacyNotice 累积启动期旧数据提示,界面取走弹一次(TakeLegacyNotice)。
+func (a *App) appendLegacyNotice(msg string) {
+	if a.legacyNotice != "" {
+		a.legacyNotice += "\n"
+	}
+	a.legacyNotice += msg
+}
+
+// noteLegacyTeamMemoryPurged 记录 team: 记忆作用域的清除条数(见 Memory)。
+func (a *App) noteLegacyTeamMemoryPurged(n int) {
+	msg := fmt.Sprintf("旧团队记忆作用域 team: 已清除 %d 条(共享记忆改用 leader 作用域)。", n)
+	log.Print(msg)
+	a.appendLegacyNotice(msg)
+}
+
+// TakeLegacyNotice 取走启动期旧数据丢弃提示;没有时返回空串。
+func (a *App) TakeLegacyNotice() string {
+	if a == nil {
+		return ""
+	}
+	msg := a.legacyNotice
+	a.legacyNotice = ""
+	return msg
 }
 
 // restore 读取上次落盘的机器人、对话与 id 计数;主文件缺失或损坏时回退到 .bak。
@@ -166,10 +245,12 @@ func (a *App) restore() {
 	if err != nil {
 		return
 	}
-	st, ok := readState(path)
+	st, legacy, ok := readStateLegacy(path)
+	srcPath := path
 	if ok {
 		a.stateHealthy = true
-	} else if st, ok = readState(path + ".bak"); ok {
+	} else if st, legacy, ok = readStateLegacy(path + ".bak"); ok {
+		srcPath = path + ".bak"
 		log.Printf("状态文件不可用,已从备份恢复: %s.bak", path)
 	} else {
 		// 换包/换安装位置后,旧状态可能落在别的目录:只读探测几个历史位置,
@@ -178,9 +259,10 @@ func (a *App) restore() {
 		if probeLegacy {
 			probes = legacyStatePaths(path)
 		}
-		for _, legacy := range probes {
-			if st, ok = readState(legacy); ok {
-				log.Printf("已从旧位置恢复状态: %s", legacy)
+		for _, old := range probes {
+			if st, legacy, ok = readStateLegacy(old); ok {
+				srcPath = old
+				log.Printf("已从旧位置恢复状态: %s", old)
 				break
 			}
 		}
@@ -192,10 +274,14 @@ func (a *App) restore() {
 		}
 	}
 	a.Bots, a.Sessions = st.Bots, st.Sessions
-	a.Teams, a.Tasks = st.Teams, st.Tasks
-	a.TeamItems = st.TeamItems
+	a.Tasks = st.Tasks
 	a.ActiveID, a.Workspace = st.ActiveID, st.Workspace
+	a.handleLegacyTeamData(srcPath, legacy)
 	a.normalizeRestored()
+	// 触发统一记忆的旧 team: 作用域清除并报条数(见 Memory)。
+	if a.HomeRoot() != "" {
+		_ = a.Memory()
+	}
 	// 订阅恢复放在机器人/会话归一化之后：owner 已删/归档的条目要按恢复后的
 	// 真实状态剪掉，而不是按落盘时的旧状态。
 	a.restoreBusSubs(st.BusSubs)
@@ -216,15 +302,7 @@ func (a *App) normalizeRestored() {
 	}
 	a.Bots = bots
 	maxID := 0
-	// 项目组要先归一化:成员的进程实际跑在组的基准工作区里(EffectiveWorkspace),
-	// 下面查目录存不存在要看那一个——查它自己记的目录,会错标「工作目录不存在」,
-	// 或者漏掉基准目录已经没了的成员。
-	a.Teams = a.normalizeRestoredTeams(a.Teams)
-	for _, t := range a.Teams {
-		if t.ID > maxID {
-			maxID = t.ID
-		}
-	}
+	a.normalizeRestoredOrchs()
 	for _, b := range a.Bots {
 		b.State, b.PID, b.Err = BotStopped, 0, ""
 		ws := a.EffectiveWorkspace(b)
@@ -240,14 +318,14 @@ func (a *App) normalizeRestored() {
 		}
 	}
 
-	tasks := make([]*TeamTask, 0, len(a.Tasks))
+	tasks := make([]*BotTask, 0, len(a.Tasks))
 	for _, task := range a.Tasks {
-		if task == nil || task.ID == 0 || a.TeamByID(task.TeamID) == nil || a.BotByID(task.BotID) == nil {
+		if task == nil || task.ID == 0 || a.OrchestrationOf(task.LeaderID) == nil || a.BotByID(task.BotID) == nil {
 			continue
 		}
-		if task.Status == TeamTaskQueued || task.Status == TeamTaskRunning {
+		if task.Status == BotTaskQueued || task.Status == BotTaskRunning {
 			// 宿主重启后任务进程已经不在，不能假装它还在跑。
-			task.Status = TeamTaskFailed
+			task.Status = BotTaskFailed
 			task.Error = "宿主已重启,任务中断"
 			task.EndedAt = a.now()
 		}
@@ -257,36 +335,15 @@ func (a *App) normalizeRestored() {
 		tasks = append(tasks, task)
 	}
 	a.Tasks = tasks
-	items := make([]*TeamItem, 0, len(a.TeamItems))
-	for _, item := range a.TeamItems {
-		if item == nil || item.ID == 0 || a.TeamByID(item.TeamID) == nil {
-			continue
-		}
-		item.Kind = strings.ToLower(strings.TrimSpace(item.Kind))
-		item.Title = strings.TrimSpace(item.Title)
-		if !validTeamItemKind(item.Kind) || item.Title == "" {
-			continue
-		}
-		if !validTeamItemStatus(item.Status) {
-			item.Status = TeamItemOpen
-		}
-		if !validTeamItemPriority(item.Priority) {
-			item.Priority = TeamItemPriorityNormal
-		}
-		if item.ID > maxID {
-			maxID = item.ID
-		}
-		items = append(items, item)
-	}
-	a.TeamItems = items
 
 	sessions := make([]*Session, 0, len(a.Sessions))
 	for _, s := range a.Sessions {
 		if s == nil || !a.hasBot(s.BotID) {
 			continue
 		}
-		if s.TeamID != 0 && a.TeamByID(s.TeamID) == nil {
-			s.TeamID, s.TaskID = 0, 0
+		if s.TaskID != 0 && a.BotTaskByID(s.TaskID) == nil {
+			// 任务已不存在(旧项目组任务被丢弃/编排已删):会话退回普通会话。
+			s.TaskID = 0
 		}
 		if s.ID > maxID {
 			maxID = s.ID

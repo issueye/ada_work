@@ -18,7 +18,7 @@ import (
 // mountSkillHelper 挂载 seam-tools + fs-local(临时工作区)+ skill-helper(TS)。
 // cfg 可选:不给时用清单默认配置(不注入技能清单)。
 // skillTestHome 是测试里的家目录约定:bats/21 与 teams/3 两处技能目录,
-// 与生产 (BotSkillDir/TeamSkillDir) 同形,便于断言。
+// 与生产 (BotSkillDir/OrchSkillDir) 同形,便于断言。
 func skillTestHome(workspace string) string {
 	return filepath.Join(workspace, "home")
 }
@@ -33,7 +33,7 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	// 测试用 fsReadRoots 补上这一段。
 	home := skillTestHome(workspace)
 	botSkills := filepath.Join(home, "bots", "21", "skills")
-	teamSkills := filepath.Join(home, "teams", "3", "skills")
+	teamSkills := filepath.Join(home, "bots", "3", "orchestration", "skills")
 	readRoots := []string{
 		filepath.Join(workspace, ".ada", "skills"),
 		filepath.Join(workspace, "skills"),
@@ -86,7 +86,7 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	if _, ok := conf["scopeDirs"]; !ok {
 		conf["scopeDirs"] = []map[string]any{
 			{"scope": "bot", "dir": botSkills},
-			{"scope": "team", "dir": teamSkills},
+			{"scope": "leader", "dir": teamSkills},
 			{"scope": "workspace", "dir": filepath.Join(workspace, ".ada", "skills")},
 		}
 	}
@@ -99,8 +99,8 @@ func mountSkillHelper(t *testing.T, workspace string, cfg ...map[string]any) (*k
 	if _, ok := conf["scaffoldBot"]; !ok {
 		conf["scaffoldBot"] = botSkills
 	}
-	if _, ok := conf["scaffoldTeam"]; !ok {
-		conf["scaffoldTeam"] = teamSkills
+	if _, ok := conf["scaffoldLeader"]; !ok {
+		conf["scaffoldLeader"] = teamSkills
 	}
 	mountReadyOK(t, app, p, conf)
 	return app, kernaltest.Service[*tools.Registry](t, app, "tools")
@@ -331,17 +331,17 @@ func TestSkillHelperScaffoldBotScope(t *testing.T) {
 
 	// team 作用域:写组家目录,组里所有成员共享。
 	pluginCall(t, reg, "skill_scaffold", map[string]any{
-		"name": "组共享", "id": "team-only", "scope": "team",
+		"name": "编排共享", "id": "leader-only", "scope": "leader",
 	})
-	teamPath := filepath.Join(home, "teams", "3", "skills", "team-only", "SKILL.md")
+	teamPath := filepath.Join(home, "bots", "3", "orchestration", "skills", "leader-only", "SKILL.md")
 	if _, err := os.ReadFile(teamPath); err != nil {
-		t.Fatalf("team 技能应写进组家目录: %v", err)
+		t.Fatalf("leader 技能应写进编排目录: %v", err)
 	}
 
 	// 不可写时只报错,不偷偷写到项目作用域。
-	_, noWrite := mountSkillHelper(t, ws, map[string]any{"scaffoldBot": "", "scaffoldTeam": ""})
+	_, noWrite := mountSkillHelper(t, ws, map[string]any{"scaffoldBot": "", "scaffoldLeader": ""})
 	callSkillExpectError(t, noWrite, "skill_scaffold", map[string]any{"name": "x", "scope": "bot"}, "不可写")
-	callSkillExpectError(t, noWrite, "skill_scaffold", map[string]any{"name": "y", "scope": "team"}, "不可写")
+	callSkillExpectError(t, noWrite, "skill_scaffold", map[string]any{"name": "y", "scope": "leader"}, "不可写")
 }
 
 // TestSkillHelperAutoInject 守住 autoInject:打开后每轮请求都带技能清单,

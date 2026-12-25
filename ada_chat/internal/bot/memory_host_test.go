@@ -21,7 +21,7 @@ func memoryHostFixture(t *testing.T) (*Supervisor, *app.App) {
 		{ID: 1, Name: "甲", Workspace: t.TempDir()},
 		{ID: 2, Name: "乙", Workspace: t.TempDir()},
 	}}
-	if _, err := a.CreateTeam(app.TeamInput{Name: "组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1, 2}}); err != nil {
+	if _, err := a.SetOrchestration(1, app.OrchInput{Workspace: t.TempDir(), Members: []int{1, 2}}); err != nil {
 		t.Fatalf("建组失败: %v", err)
 	}
 	a.SetMemoryStore(memory.NewLocal(filepath.Join(dir, "memory.json"), nil))
@@ -69,20 +69,36 @@ func TestMemoryHostWriteSearchOwnership(t *testing.T) {
 	if got := out.([]memory.Record); len(got) != 0 {
 		t.Fatalf("乙不该看到甲的 bot 记忆: %+v", got)
 	}
-	// 宿主写入的组记忆对组成员可见(scope 由宿主决定,agent 不能写)。
-	team := a.TeamOfBot(1)
-	if _, _, err := a.Memory().Write(memory.TeamScope(team.ID), "组约定:先写测试", nil, 3, "host"); err != nil {
-		t.Fatalf("宿主写组记忆失败: %v", err)
+	// leader 用 scope="leader" 写共享记忆,名单成员都看得到。
+	sharedRes, err := s.rpcMemoryWrite(mustMemJSON(t, memWriteParams{
+		SessionID: "sess-1", Text: "组约定:先写测试", Scope: "leader",
+	}), 0)
+	if err != nil {
+		t.Fatalf("leader 写共享记忆失败: %v", err)
+	}
+	shared := sharedRes.(map[string]any)["record"].(memory.Record)
+	if shared.Scope != memory.LeaderScope(1) {
+		t.Fatalf("共享记忆应落在 leader:1,得到 %s", shared.Scope)
 	}
 	if out, err := s.rpcMemorySearch(mustMemJSON(t, memSearchParams{SessionID: "sess-2", Query: "先写测试"}), 0); err != nil {
 		t.Fatalf("检索失败: %v", err)
 	} else if got := out.([]memory.Record); len(got) != 1 {
-		t.Fatalf("乙应看到组记忆: %+v", got)
+		t.Fatalf("乙应看到共享记忆: %+v", got)
+	}
+	// 成员也能写自己所在名单的共享记忆;旧 team 作用域非法。
+	if _, err := s.rpcMemoryWrite(mustMemJSON(t, memWriteParams{
+		SessionID: "sess-2", Text: "成员补充的约定", Scope: "leader:1",
+	}), 0); err != nil {
+		t.Fatalf("成员写共享记忆失败: %v", err)
 	}
 	if _, err := s.rpcMemoryWrite(mustMemJSON(t, memWriteParams{
-		SessionID: "sess-1", Text: "团队约定", Scope: "team",
+		SessionID: "sess-1", Text: "旧约定", Scope: "team",
 	}), 0); err == nil {
-		t.Fatal("agent 不应能写 team 作用域")
+		t.Fatal("旧 team 作用域应拒绝")
+	}
+	// 共享记忆只有作者或 leader 可删:乙删不了甲写的。
+	if _, err := s.rpcMemoryForget(mustMemJSON(t, memIDParams{SessionID: "sess-2", ID: shared.ID}), 0); err == nil {
+		t.Fatal("成员不应能删 leader 写的共享记忆")
 	}
 	// 乙不能删甲的记忆(team 可见但不可改)。
 	if _, err := s.rpcMemoryForget(mustMemJSON(t, memIDParams{SessionID: "sess-2", ID: rec.ID}), 0); err == nil {

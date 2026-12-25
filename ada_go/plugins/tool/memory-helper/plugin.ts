@@ -149,13 +149,14 @@ export function apply(ctx: Ctx, config?: Config): void {
 
   ctx.tool({
     name: "memory_write",
-    summary: "记住一条长期事实/偏好;正文相同的记忆会合并(同一作用域内幂等)",
+    summary: "记住一条长期事实/偏好;正文相同的记忆会合并(同一作用域内幂等)。默认写自己的作用域;scope=\"leader\" 写编排共享记忆(名单成员都看得到),在多个名单里写 leader:<leaderId>",
     input: {
       type: "object", required: ["text"],
       properties: {
         text: { type: "string", minLength: 1, maxLength: MAX_TEXT_RUNES },
         tags: { type: "array", items: { type: "string" }, description: "可选标签,最多 8 个" },
         importance: { type: "integer", minimum: 1, maximum: 5, description: "重要度 1-5,默认 3" },
+        scope: { type: "string", description: "省略=自己的作用域;leader=编排共享记忆(自己是 leader 或只在一个名单时);leader:<leaderId>=指定名单的共享记忆" },
       },
     },
   }, (args: any) => {
@@ -164,6 +165,7 @@ export function apply(ctx: Ctx, config?: Config): void {
         text: String((args && args.text) || ""),
         tags: Array.isArray(args && args.tags) ? args.tags : [],
         importance: Number((args && args.importance) || 0),
+        scope: String((args && args.scope) || ""),
       }) as any
       return ok("已记住 " + String(out && out.record ? out.record.id : "") + (out && out.deduped ? "(已合并)" : ""))
     } catch (err) { return fail("写入记忆失败: " + errText(err)) }
@@ -194,7 +196,7 @@ export function apply(ctx: Ctx, config?: Config): void {
     input: {
       type: "object",
       properties: {
-        scope: { type: "string", description: "只看某个作用域(如 bot:12 / team:3)" },
+        scope: { type: "string", description: "只看某个作用域(如 bot:12 / leader:3);编排共享记忆是 leader:<leaderId>" },
         limit: { type: "integer", minimum: 1, maximum: 100 },
         offset: { type: "integer", minimum: 0 },
       },

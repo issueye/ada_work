@@ -9,11 +9,11 @@ import (
 
 // guardedSessionFixture 给成员(小B)派一个进行中的 copy 任务:它的任务会话是名下
 // 最新的一条。各条投递入口都不该把消息送进这条会话。
-func guardedSessionFixture(t *testing.T) (*App, *Team, *Bot, *Bot, *TeamTask, *Session) {
+func guardedSessionFixture(t *testing.T) (*App, *Orchestration, *Bot, *Bot, *BotTask, *Session) {
 	t.Helper()
-	a, leader, member, tm := teamTaskFixture(t)
-	a.OpenTeamChat(tm.ID)
-	task, err := a.TeamTaskAssign(tm.ID, leader.ID, member.ID, "改登录页", "x", "", false, nil)
+	a, leader, member, tm := botTaskFixture(t)
+	a.OpenLeaderChat(tm.LeaderID)
+	task, err := a.BotTaskAssign(leader.ID, member.ID, "改登录页", "x", "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,8 +43,8 @@ func taskSessionUntouched(t *testing.T, s *Session) {
 
 func TestBotSendSkipsTaskSession(t *testing.T) {
 	a, tm, leader, member, task, taskSession := guardedSessionFixture(t)
-	leaderSession := a.OpenTeamChat(tm.ID)
-	res, err := a.SendBotMessage(leader.ID, leaderSession.ID, member.ID, "顺便帮我看个问题", false, false, "")
+	a.OpenLeaderChat(tm.LeaderID)
+	res, err := a.SendBotMessage(leader.ID, a.Current().ID, member.ID, "顺便帮我看个问题", false, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,9 +105,9 @@ func TestBotReadToTaskSessionAllowed(t *testing.T) {
 
 // 收件箱投递同样跳过任务会话。
 func TestBusInboxSkipsTaskSession(t *testing.T) {
-	a, _, leader, member, _, taskSession := guardedSessionFixture(t)
-	leaderSession := a.OpenTeamChat(a.Teams[0].ID)
-	if _, err := a.BusPublish(leader.ID, leaderSession.ID, bus.PublishRequest{
+	a, tm, leader, member, _, taskSession := guardedSessionFixture(t)
+	a.OpenLeaderChat(tm.LeaderID)
+	if _, err := a.BusPublish(leader.ID, a.Current().ID, bus.PublishRequest{
 		Topic: "bot/" + itoa(member.ID) + "/inbox", Text: "顺便帮我看个问题",
 	}); err != nil {
 		t.Fatal(err)
@@ -143,18 +143,22 @@ func TestOpenBotChatSkipsTaskSession(t *testing.T) {
 	}
 }
 
-// 成员升为 leader 时,他名下最新的会话可能是一条任务会话:不能把它当成 leader 主会话。
-func TestTeamChatSkipsTaskSessionOfNewLeader(t *testing.T) {
+// 成员自己建编排成为 leader 时,他名下最新的会话可能是一条任务会话:
+// OpenLeaderChat 不能把它当成 leader 主会话。
+func TestLeaderChatSkipsTaskSession(t *testing.T) {
 	a, tm, _, member, task, taskSession := guardedSessionFixture(t)
-	if err := a.SetTeamLeader(tm.ID, member.ID); err != nil {
+	if _, err := a.SetOrchestration(member.ID, OrchInput{Workspace: tm.Workspace}); err != nil {
 		t.Fatal(err)
 	}
-	s := a.OpenTeamChat(tm.ID)
+	if !a.OpenLeaderChat(member.ID) {
+		t.Fatal("应能打开 leader 会话")
+	}
+	s := a.Current()
 	if s == nil || s.ID == taskSession.ID {
 		t.Fatalf("leader 主会话不该是任务会话: %+v", s)
 	}
-	if s.BotID != member.ID || s.TaskID != 0 || tm.SessionID != s.ID {
-		t.Fatalf("应为新 leader 建一条普通会话并缓存: %+v team=%d", s, tm.SessionID)
+	if s.BotID != member.ID || s.TaskID != 0 {
+		t.Fatalf("应为新 leader 建一条普通会话: %+v", s)
 	}
 	_ = task
 }

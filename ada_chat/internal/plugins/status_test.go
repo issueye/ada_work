@@ -69,21 +69,20 @@ func TestReviewStatusSnapshot(t *testing.T) {
 // 运行中任务数与已经投递的提醒次数都来自宿主真实状态。
 func TestWatchStatusSnapshot(t *testing.T) {
 	a := &app.App{ActiveID: 1}
-	a.Bots = []*app.Bot{{ID: 1, Name: "leader"}, {ID: 2, Name: "member"}}
-	a.Teams = []*app.Team{{
-		ID: 7, Name: "前端组", LeaderID: 1,
-		Members: []app.TeamMember{
-			{BotID: 1, Role: app.TeamRoleLeader},
-			{BotID: 2, Role: app.TeamRoleMember},
+	a.Bots = []*app.Bot{{ID: 1, Name: "leader", Orchestration: &app.Orchestration{
+		Workspace: t.TempDir(),
+		Members: []app.OrchMember{
+			{BotID: 1, Role: app.OrchRoleLeader},
+			{BotID: 2, Role: app.OrchRoleMember},
 		},
-	}}
-	a.Sessions = []*app.Session{{ID: 1, BotID: 1, TeamID: 7}}
-	a.Tasks = []*app.TeamTask{
-		{ID: 5, TeamID: 7, BotID: 2, Status: app.TeamTaskRunning, WatchCount: 2},
-		{ID: 6, TeamID: 7, BotID: 2, Status: app.TeamTaskDone},
+	}}, {ID: 2, Name: "member"}}
+	a.Sessions = []*app.Session{{ID: 1, BotID: 1}}
+	a.Tasks = []*app.BotTask{
+		{ID: 5, LeaderID: 1, BotID: 2, Status: app.BotTaskRunning, WatchCount: 2},
+		{ID: 6, LeaderID: 1, BotID: 2, Status: app.BotTaskDone},
 	}
-	a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour})
-	t.Cleanup(a.StopTeamWatchLoop)
+	a.StartWatchLoop(app.WatchConfig{Enabled: true, Interval: time.Hour})
+	t.Cleanup(a.StopWatchLoop)
 
 	h, err := New(a, func(fn func()) { fn() })
 	if err != nil {
@@ -94,13 +93,13 @@ func TestWatchStatusSnapshot(t *testing.T) {
 
 	snap := h.snapshot()
 	got := snap.Watch
-	if got.SessionID != 1 || got.TeamID != 7 || got.TeamName != "前端组" ||
+	if got.SessionID != 1 || got.LeaderID != 1 ||
 		got.LeaderName != "leader" || !got.CurrentIsLeader {
 		t.Fatalf("监听状态应属于当前会话的项目组与 leader: %+v", got)
 	}
 	if !got.Enabled || got.RunningTasks != 1 || got.Reminders != 2 ||
 		got.IntervalSeconds != 3600 || got.IdleSeconds != 180 || got.LongSeconds != 1200 ||
-		got.CooldownSeconds != 600 || got.MaxPerHour != app.DefaultTeamWatchMaxPerHour {
+		got.CooldownSeconds != 600 || got.MaxPerHour != app.DefaultWatchMaxPerHour {
 		t.Fatalf("监听快照不正确: %+v", got)
 	}
 	if snap.WatchKey == "" {
@@ -109,7 +108,7 @@ func TestWatchStatusSnapshot(t *testing.T) {
 
 	oldKey := snap.WatchKey
 	// 保存设置会立刻重载循环:新阈值也应马上进入浮窗快照。
-	a.ReloadTeamWatchLoop(app.TeamWatchConfig{Enabled: true, Interval: time.Hour, LongAlert: 5 * time.Minute})
+	a.ReloadWatchLoop(app.WatchConfig{Enabled: true, Interval: time.Hour, LongAlert: 5 * time.Minute})
 	h.Publish(a)
 	if got := h.snapshot().Watch.LongSeconds; got != 300 {
 		t.Fatalf("重载后长任务阈值应立即为 300 秒: %+v", h.snapshot().Watch)
@@ -133,11 +132,12 @@ func TestWatchStatusSnapshot(t *testing.T) {
 // 而不是整卡消失让用户无法判断有没有监听。
 func TestWatchStatusDisabled(t *testing.T) {
 	a := &app.App{ActiveID: 1}
-	a.Bots = []*app.Bot{{ID: 1, Name: "leader"}}
-	a.Teams = []*app.Team{{ID: 7, Name: "前端组", LeaderID: 1,
-		Members: []app.TeamMember{{BotID: 1, Role: app.TeamRoleLeader}}}}
+	a.Bots = []*app.Bot{{ID: 1, Name: "leader", Orchestration: &app.Orchestration{
+		Workspace: t.TempDir(),
+		Members:   []app.OrchMember{{BotID: 1, Role: app.OrchRoleLeader}},
+	}}}
 	a.Sessions = []*app.Session{{ID: 1, BotID: 1}}
-	a.StartTeamWatchLoop(app.TeamWatchConfig{Enabled: false})
+	a.StartWatchLoop(app.WatchConfig{Enabled: false})
 
 	h, err := New(a, func(fn func()) { fn() })
 	if err != nil {
@@ -146,7 +146,7 @@ func TestWatchStatusDisabled(t *testing.T) {
 	defer h.Stop()
 	h.Publish(a)
 	got := h.snapshot().Watch
-	if got.TeamID != 7 || got.Enabled {
+	if got.LeaderID != 1 || got.Enabled {
 		t.Fatalf("项目组应可见且监听为关闭: %+v", got)
 	}
 }

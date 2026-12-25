@@ -26,7 +26,7 @@ func TestTSBotHelperGuide(t *testing.T) {
 	}
 	text := botText(guide)
 	// 必须讲清:先查模板 → 用 template=key 建 → 显式字段优先。
-	for _, want := range []string{"bot_template_list", "template=", "不能高于", "workspace", "team"} {
+	for _, want := range []string{"bot_template_list", "template=", "不能高于", "workspace", "orchestration"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("说明书缺少 %q:\n%s", want, text)
 		}

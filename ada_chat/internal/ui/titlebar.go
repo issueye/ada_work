@@ -208,11 +208,11 @@ func (u *UI) resetSettingsDraftValues() {
 	if h := u.App.Prefs.SkillAuditIntervalHours; h > 0 {
 		u.skillAuditHoursDraft = strconv.Itoa(h)
 	}
-	u.teamWatchOnDraft = !u.App.Prefs.TeamWatchOff
-	u.teamWatchIdleDraft = optionalMinutesDraft(u.App.Prefs.TeamWatchIdleMinutes)
-	u.teamWatchLongDraft = optionalMinutesDraft(u.App.Prefs.TeamWatchLongMinutes)
-	u.teamWatchCooldownDraft = optionalMinutesDraft(u.App.Prefs.TeamWatchCooldownMinutes)
-	u.teamWatchMaxDraft = optionalMinutesDraft(u.App.Prefs.TeamWatchMaxPerHour)
+	u.watchOnDraft = !u.App.Prefs.WatchOff
+	u.watchIdleDraft = optionalMinutesDraft(u.App.Prefs.WatchIdleMinutes)
+	u.watchLongDraft = optionalMinutesDraft(u.App.Prefs.WatchLongMinutes)
+	u.watchCooldownDraft = optionalMinutesDraft(u.App.Prefs.WatchCooldownMinutes)
+	u.watchMaxDraft = optionalMinutesDraft(u.App.Prefs.WatchMaxPerHour)
 }
 
 // optionalMinutesDraft 把持久化偏好转成输入草稿:0 表示跟随默认，界面留空。

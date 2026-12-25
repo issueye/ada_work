@@ -61,7 +61,7 @@ const (
 	GlobalPathPlaceholder    = ada_plugin.GlobalPathPlaceholder
 	WorkspacePathPlaceholder = ada_plugin.WorkspacePathPlaceholder
 	BotPathPlaceholder       = ada_plugin.BotPathPlaceholder
-	TeamPathPlaceholder      = ada_plugin.TeamPathPlaceholder
+	LeaderPathPlaceholder    = ada_plugin.LeaderPathPlaceholder
 )
 
 // Parse 解析一份清单。dir 用于回填来源目录(可为空)。

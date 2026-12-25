@@ -7,6 +7,7 @@ package app
 
 import (
 	"path/filepath"
+	"strings"
 
 	"ada_chat/internal/memory"
 )
@@ -14,15 +15,33 @@ import (
 // Memory 返回统一记忆服务;未注入实现时用 <HomeRoot>/memory.json 的内置实现。
 func (a *App) Memory() memory.Store {
 	a.memoryOnce.Do(func() {
-		if a.memory != nil {
-			a.importLegacyTeamMemories(a.memory)
-			return
+		if a.memory == nil {
+			path := filepath.Join(a.HomeRoot(), "memory.json")
+			a.memory = memory.NewLocal(path, func() []*memory.Record { return a.readLegacyMemory() })
 		}
-		path := filepath.Join(a.HomeRoot(), "memory.json")
-		a.memory = memory.NewLocal(path, func() []*memory.Record { return a.readLegacyMemory() })
-		a.importLegacyTeamMemories(a.memory)
+		// 旧 team:<id> 作用域已废弃:首次用记忆时清掉并明示条数(不兼容版)。
+		if n := purgeLegacyTeamMemory(a.memory); n > 0 {
+			a.noteLegacyTeamMemoryPurged(n)
+		}
 	})
 	return a.memory
+}
+
+// purgeLegacyTeamMemory 删除全部 team: 前缀作用域的记录,返回条数。
+func purgeLegacyTeamMemory(store memory.Store) int {
+	records, _, err := store.List("", 0, 0)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, rec := range records {
+		if strings.HasPrefix(string(rec.Scope), "team:") {
+			if ok, err := store.Forget(rec.ID); err == nil && ok {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // SetMemoryStore 注入另一个记忆实现(必须在第一次使用记忆之前调用)。
@@ -31,14 +50,16 @@ func (a *App) SetMemoryStore(store memory.Store) {
 	a.memory = store
 }
 
-// ScopesForBot 返回一个机器人可读的作用域集合(global + 自己 + 所在项目组)。
+// ScopesForBot 返回一个机器人可读的作用域集合:
+// global + 自己 + 它所在名单的每个 leader 作用域(含自己的编排)。
 func (a *App) ScopesForBot(botID int) []string {
 	out := []string{string(memory.Global)}
 	if botID > 0 {
 		out = append(out, string(memory.BotScope(botID)))
 	}
-	if t := a.TeamOfBot(botID); t != nil {
-		out = append(out, string(memory.TeamScope(t.ID)))
+	for _, leaderID := range a.LeadersOf(botID) {
+		out = append(out, string(memory.LeaderScope(leaderID)))
 	}
 	return out
 }
+

@@ -114,7 +114,7 @@ func (u *UI) collapseAllSidebar() {
 	if u.botCollapsed == nil {
 		u.botCollapsed = map[int]bool{}
 	}
-	for _, t := range u.App.Teams {
+	for _, t := range u.orchViews() {
 		if t != nil {
 			u.teamCollapsed[t.ID] = true
 		}

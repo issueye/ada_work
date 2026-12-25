@@ -40,9 +40,10 @@ type BotOpsInfo struct {
 	State       string   `json:"state"`
 	Self        bool     `json:"self,omitempty"`
 	WaitingFor  []string `json:"waitingFor,omitempty"`
-	// Team 是所属项目组名字;空表示不在任何组里。
-	// bot_add 带 team 时用它回报「确实进组了」,而不是让调用方自己再查一遍。
-	Team string `json:"team,omitempty"`
+	// Leaders 是它所在名单的 leader botId 列表(含自己的编排);空表示不在任何名单。
+	Leaders []int `json:"leaders,omitempty"`
+	// HasOrchestration 表示它自己是 leader(有编排)。
+	HasOrchestration bool `json:"hasOrchestration,omitempty"`
 	// Template 是创建时用到的模板 key(空表示没用模板)。
 	Template string `json:"template,omitempty"`
 }
@@ -206,12 +207,12 @@ type BotCreateInput struct {
 	Thinking    string `json:"thinking,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
 	Description string `json:"description,omitempty"`
-	// Team 是项目组名字:给了就**在组里**建这个机器人(成员身份先于进程启动写好,
-	// 见 CreateTeamMember),不给是普通机器人。只有该组的 leader 能这样建;
-	// 空组没有 leader,第一名成员要由用户在界面里创建。
-	//
-	// 用名字而不是 id:模型看得到的是名字(bots.list / team_info),id 它记不住也用不上。
-	Team string `json:"team,omitempty"`
+	// Orchestration 为 true 时把新机器人直接加进**发起方自己的编排名单**
+	// (成员身份先于进程启动写好,见 CreateOrchMember);发起方没有编排时报错,
+	// 先用 bot_task_create 建编排。
+	Orchestration bool `json:"orchestration,omitempty"`
+	// Role 是进名单时的角色(自由文本,如「前端」);仅 Orchestration 时有意义。
+	Role string `json:"role,omitempty"`
 	// Template 是机器人模板的 key:给了就用模板的资料做默认值,
 	// 本次请求里显式给的字段优先(见 applyTemplate)。
 	// 模板清单用 bot_template_list 查。
@@ -270,38 +271,34 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 		// 相对路径会按宿主进程(cwd 与机器人不同)解析,结果不可预期,直接拒绝。
 		return BotOpsInfo{}, fmt.Errorf("workspace 必须是绝对路径: %q", ws)
 	}
-	// 项目组成员的进程工作目录由项目组基准工作区决定(EffectiveWorkspace),
-	// 机器人自己的 Workspace 不参与。用户/模型另给了目录时如实拒绝,
-	// 而不是默默忽略——那会让人以为新机器人跑在指定目录里。
-	teamName := strings.TrimSpace(in.Team)
-	if teamName != "" {
-		team := a.findTeamByName(teamName)
-		if team == nil {
-			return BotOpsInfo{}, fmt.Errorf("项目组 %q 不存在", teamName)
+	if in.Orchestration {
+		o := a.OrchestrationOf(from.ID)
+		if o == nil {
+			return BotOpsInfo{}, fmt.Errorf("你还没有编排;先用 bot_task_create 建编排,再带 orchestration=true 建成员")
 		}
-		// 只有 leader 能往组里加人:成员名单归 leader 管,组外机器人和普通成员不能
-		// 替它扩编。空组没有 leader,第一名成员由用户在界面里创建。
-		if team.LeaderID != from.ID {
-			if team.LeaderID == 0 {
-				return BotOpsInfo{}, fmt.Errorf("项目组「%s」还没有 leader，请在界面里用「创建组员」添加第一名成员", team.Name)
-			}
-			return BotOpsInfo{}, fmt.Errorf("只有项目组「%s」的 leader 能添加成员", team.Name)
+		// 新成员的常驻工作区默认编排基准;显式给了 workspace 就用给的
+		// (常驻进程用自己的目录,任务才取基准,两者不再绑死)。
+		memberWS := ws
+		if strings.TrimSpace(in.Workspace) == "" {
+			memberWS = o.Workspace
 		}
-		if given := strings.TrimSpace(in.Workspace); given != "" && !samePath(given, team.Workspace) {
-			return BotOpsInfo{}, fmt.Errorf(
-				"项目组成员的工作目录固定为项目组基准工作区 %s,不能再指定 workspace(%q)",
-				team.Workspace, given)
-		}
-		bot, err := a.CreateTeamMember(team.ID, Bot{
+		bot, err := a.CreateOrchMember(from.ID, Bot{
 			Name: name, Description: draft.Description, Instruction: draft.Instruction,
-			Workspace: team.Workspace, Permission: permission, Model: draft.Model,
+			Workspace: memberWS, Permission: permission, Model: draft.Model,
 			Thinking: draft.Thinking, Icon: botIcon(draft.Icon), Color: draft.Color, Template: draft.Template,
 		})
 		if err != nil {
 			return BotOpsInfo{}, err
 		}
+		if role := cleanOrchRole(in.Role); role != "" {
+			for i := range o.Members {
+				if o.Members[i].BotID == bot.ID {
+					o.Members[i].Role = role
+				}
+			}
+			a.persist()
+		}
 		info := botOpsInfo(a, bot, false)
-		info.Team = team.Name
 		info.Template = templateKey(tpl)
 		return info, nil
 	}
@@ -332,23 +329,6 @@ func templateKey(t *BotTemplate) string {
 		return ""
 	}
 	return t.Key
-}
-
-// findTeamByName 按名字找项目组(大小写不敏感,忽略首尾空白)。
-//
-// 模型用名字寻址(与 bot_send 一致);同名项目组在建组时已被 teamNameTaken 挡住,
-// 所以这里不会出现歧义。
-func (a *App) findTeamByName(name string) *Team {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil
-	}
-	for _, t := range a.Teams {
-		if t != nil && strings.EqualFold(strings.TrimSpace(t.Name), name) {
-			return t
-		}
-	}
-	return nil
 }
 
 // BotUpdateInput 是 bot/update 的输入。字段用指针表示「改不改」:
@@ -515,12 +495,8 @@ func botOpsInfo(a *App, b *Bot, self bool) BotOpsInfo {
 		State:    botStateName(b.State), Self: self, WaitingFor: a.WaitingNames(b.ID),
 		Template: b.Template,
 	}
-	// 项目组成员的实际工作目录是基准工作区,不是 Bot.Workspace;
-	// 报给模型的是它真正会跑在哪,免得它按 Bot.Workspace 去算相对路径。
-	if t := a.TeamOfBot(b.ID); t != nil {
-		info.Team = t.Name
-		info.Workspace = a.EffectiveWorkspace(b)
-	}
+	info.Leaders = a.LeadersOf(b.ID)
+	info.HasOrchestration = b.Orchestration != nil
 	return info
 }
 

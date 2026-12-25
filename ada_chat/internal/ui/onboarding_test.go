@@ -231,8 +231,8 @@ func TestOnboardingFinishCreatesNothing(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	if len(a.Bots) != 0 || len(a.Teams) != 0 {
-		t.Fatalf("引导不该创建机器人/项目组: bots=%d teams=%d", len(a.Bots), len(a.Teams))
+	if len(a.Bots) != 0 {
+		t.Fatalf("引导不该创建机器人/编排: bots=%d", len(a.Bots))
 	}
 }
 
@@ -253,8 +253,8 @@ func TestOnboardingSkipMarksOnboarded(t *testing.T) {
 	if !a.Prefs.Onboarded || a.Prefs.BotRoot != "" {
 		t.Fatalf("跳过只该记标记,不该写配置: %+v", a.Prefs)
 	}
-	if len(a.Bots) != 0 || len(a.Teams) != 0 {
-		t.Fatalf("跳过不该创建机器人/项目组: bots=%d teams=%d", len(a.Bots), len(a.Teams))
+	if len(a.Bots) != 0 {
+		t.Fatalf("跳过不该创建机器人/编排: bots=%d", len(a.Bots))
 	}
 }
 

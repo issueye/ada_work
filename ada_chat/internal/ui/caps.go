@@ -707,8 +707,8 @@ func skillItems(skills []app.SkillInfo) []capItem {
 		switch s.Scope {
 		case app.SkillScopeBot:
 			parts = append(parts, "私有")
-		case app.SkillScopeTeam:
-			parts = append(parts, "项目组")
+		case app.SkillScopeLeader:
+			parts = append(parts, "编排共享")
 		}
 		if label := skillOriginLabel(s.Origin); label != "" {
 			parts = append(parts, label)
@@ -747,8 +747,8 @@ func skillScopeLabel(scope string) string {
 	switch scope {
 	case app.SkillScopeBot:
 		return "机器人私有"
-	case app.SkillScopeTeam:
-		return "项目组"
+	case app.SkillScopeLeader:
+		return "编排共享"
 	case app.SkillScopeWorkspace:
 		return "项目工作区"
 	}

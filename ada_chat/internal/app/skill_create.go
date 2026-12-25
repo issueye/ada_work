@@ -1,12 +1,12 @@
 package app
 
-// 创建技能:把 SKILL.md 写到指定机器人 / 项目组的家目录。
+// 创建技能:把 SKILL.md 写到指定机器人 / leader 编排的家目录。
 //
 // 落点由**技能发现规则**决定,见 skill_scope.go。技能全部落在家目录,
 // 与项目目录无关——换项目不会丢技能,删项目也不会:
 //   - 机器人:  <家目录>/bots/<id>/skills           —— 私有,别的机器人看不到;
-//   - 项目组:  <家目录>/teams/<id>/skills          —— 组内成员共享一份;
-//   - 组内成员: 各自的家目录各写一份                 —— 只给选中的人。
+//   - 编排:    <家目录>/bots/<leader id>/orchestration/skills —— 名单共享一份;
+//   - 名单成员: 各自的家目录各写一份                 —— 只给选中的人。
 
 import (
 	"fmt"
@@ -17,9 +17,9 @@ import (
 	"strings"
 )
 
-// SkillScopeTeamBots 是「给组里选中的几个成员」,落到各自家目录;其余作用域
+// SkillScopeLeaderBots 是「给名单里选中的几个成员」,落到各自家目录;其余作用域
 // 与 skill_scope.go 共用同一组常量(扫描结果里的 scope 也要用同一份词)。
-const SkillScopeTeamBots = "team-bots"
+const SkillScopeLeaderBots = "leader-bots"
 
 // SkillCreateInput 是创建技能的表单。
 type SkillCreateInput struct {
@@ -33,11 +33,11 @@ type SkillCreateInput struct {
 	Body string `json:"body,omitempty"`
 	// Origin 是来源标记(retrospect/role/user/import);空值按 user 处理。
 	// 只有 retrospect 且未被用户改过的技能会进入自动自检动作。
-	Origin string `json:"origin,omitempty"`
-	Scope  string `json:"scope"`
-	BotID  int    `json:"botId,omitempty"`
-	TeamID int    `json:"teamId,omitempty"`
-	BotIDs []int  `json:"botIds,omitempty"`
+	Origin   string `json:"origin,omitempty"`
+	Scope    string `json:"scope"`
+	BotID    int    `json:"botId,omitempty"`
+	LeaderID int    `json:"leaderId,omitempty"`
+	BotIDs   []int  `json:"botIds,omitempty"`
 }
 
 // SkillCreateTarget 是一个解析出来的落点。
@@ -46,11 +46,11 @@ type SkillCreateTarget struct {
 	Home string `json:"home"`
 	// Dir 是技能目录(绝对路径)。
 	Dir string `json:"dir"`
-	// Scope 是落点作用域:bot(私有)| team(组共享)。
+	// Scope 是落点作用域:bot(私有)| leader(编排共享)。
 	Scope string `json:"scope,omitempty"`
 	// Bots 是这份技能会生效的机器人名字,供界面说明「写给谁」。
 	Bots []string `json:"bots,omitempty"`
-	// Shared 表示这个目录由整个项目组共享。
+	// Shared 表示这个目录由整个编排名单共享。
 	Shared bool `json:"shared,omitempty"`
 }
 
@@ -200,33 +200,33 @@ func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 			Bots:  []string{bot.Name},
 		}}, nil
 
-	case SkillScopeTeam:
-		team := a.TeamByID(in.TeamID)
-		if team == nil {
-			return nil, fmt.Errorf("项目组不存在")
+	case SkillScopeLeader:
+		o := a.OrchestrationOf(in.LeaderID)
+		if o == nil {
+			return nil, fmt.Errorf("编排不存在")
 		}
 		return []SkillCreateTarget{{
-			Home:   a.TeamHome(team.ID),
-			Dir:    filepath.Join(a.TeamSkillDir(team.ID), id),
-			Scope:  SkillScopeTeam,
-			Bots:   a.teamMemberNames(team),
+			Home:   a.OrchHome(in.LeaderID),
+			Dir:    filepath.Join(a.OrchSkillDir(in.LeaderID), id),
+			Scope:  SkillScopeLeader,
+			Bots:   a.orchMemberNames(o),
 			Shared: true,
 		}}, nil
 
-	case SkillScopeTeamBots:
-		team := a.TeamByID(in.TeamID)
-		if team == nil {
-			return nil, fmt.Errorf("项目组不存在")
+	case SkillScopeLeaderBots:
+		o := a.OrchestrationOf(in.LeaderID)
+		if o == nil {
+			return nil, fmt.Errorf("编排不存在")
 		}
 		if len(in.BotIDs) == 0 {
 			return nil, fmt.Errorf("请至少选择一个成员")
 		}
-		// 每个成员各写自己家目录:只给选中的人,不波及组里其他人。
+		// 每个成员各写自己家目录:只给选中的人,不波及名单里其他人。
 		out := make([]SkillCreateTarget, 0, len(in.BotIDs))
 		seen := map[int]bool{}
 		for _, bid := range in.BotIDs {
-			if !team.HasMember(bid) {
-				return nil, fmt.Errorf("机器人 #%d 不在项目组 %q 里", bid, team.Name)
+			if !o.HasMember(bid) {
+				return nil, fmt.Errorf("机器人 #%d 不在 leader #%d 的名单里", bid, in.LeaderID)
 			}
 			if seen[bid] {
 				continue
@@ -253,13 +253,13 @@ func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, err
 	}
 }
 
-// teamMemberNames 返回项目组成员名(按加入顺序,去重)。
-func (a *App) teamMemberNames(t *Team) []string {
-	if t == nil {
+// orchMemberNames 返回编排名单成员名(排序去重)。
+func (a *App) orchMemberNames(o *Orchestration) []string {
+	if o == nil {
 		return nil
 	}
-	out := make([]string, 0, len(t.Members))
-	for _, m := range t.Members {
+	out := make([]string, 0, len(o.Members))
+	for _, m := range o.Members {
 		if b := a.BotByID(m.BotID); b != nil {
 			out = append(out, b.Name)
 		}

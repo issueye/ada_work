@@ -51,7 +51,7 @@ const PluginPathPlaceholder = "${PLUGIN_PATH}"
 //
 //	${GLOBAL_PATH}     <配置目录>/.ada/skills
 //	${BOT_PATH}        <家目录>/bots/<机器人 id>/skills
-//	${TEAM_PATH}       <家目录>/teams/<项目组 id>/skills
+//	${LEADER_PATH}       <家目录>/bots/<leader id>/orchestration/skills
 //	${WORKSPACE_PATH}  <项目目录>/.ada/skills(跟着仓库走的项目技能)
 //
 // 展开由宿主做(只有它知道目录在哪):见 ada_go/platform/host/cli 的
@@ -60,7 +60,7 @@ const (
 	GlobalPathPlaceholder    = "${GLOBAL_PATH}"
 	WorkspacePathPlaceholder = "${WORKSPACE_PATH}"
 	BotPathPlaceholder       = "${BOT_PATH}"
-	TeamPathPlaceholder      = "${TEAM_PATH}"
+	LeaderPathPlaceholder    = "${LEADER_PATH}"
 )
 
 // SkillPathPlaceholders 是技能路径允许使用的全部占位符(含插件目录)。
@@ -70,7 +70,7 @@ func SkillPathPlaceholders() []string {
 		GlobalPathPlaceholder,
 		WorkspacePathPlaceholder,
 		BotPathPlaceholder,
-		TeamPathPlaceholder,
+		LeaderPathPlaceholder,
 	}
 }
 

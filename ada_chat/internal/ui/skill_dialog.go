@@ -30,13 +30,15 @@ func (u *UI) openSkillDialog() {
 	if s := u.App.Current(); s != nil {
 		if b := u.botForSession(s); b != nil {
 			u.skillDraft.BotID = b.ID
-			if t := u.App.TeamOfBot(b.ID); t != nil {
-				u.skillDraft.TeamID = t.ID
+			if leaders := u.App.LeadersOf(b.ID); len(leaders) > 0 {
+				u.skillDraft.LeaderID = leaders[0]
 			}
 		}
 	}
-	if u.skillDraft.TeamID == 0 && len(u.App.Teams) > 0 {
-		u.skillDraft.TeamID = u.App.Teams[0].ID
+	if u.skillDraft.LeaderID == 0 {
+		if views := u.orchViews(); len(views) > 0 {
+			u.skillDraft.LeaderID = views[0].ID
+		}
 	}
 	if u.skillDraft.BotID == 0 && len(u.App.Bots) > 0 {
 		u.skillDraft.BotID = u.App.Bots[0].ID
@@ -75,12 +77,12 @@ func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 			kit.Input(c, &d.Version, field.InputProps{Variant: field.InputOutlined, Placeholder: "1.0.0"}).Label("版本").FillWidth()
 		})
 
-		botField(c, tk, "作用范围", true, "决定技能写到哪个目录（机器人家目录 / 组家目录）", func() {
+		botField(c, tk, "作用范围", true, "决定技能写到哪个目录（机器人家目录 / 编排目录）", func() {
 			mui.Column(c).Gap(spaceSM).Children(func() {
 				for _, opt := range []struct{ value, label, desc string }{
 					{app.SkillScopeBot, "指定机器人", "只写到这个机器人的私有目录,别的机器人看不到"},
-					{app.SkillScopeTeam, "指定项目组", "写到项目组基准工作区,组内成员共享"},
-					{app.SkillScopeTeamBots, "项目组里的成员", "给选中的成员各写一份私有技能"},
+					{app.SkillScopeLeader, "指定编排", "写到 leader 的编排目录,名单成员共享"},
+					{app.SkillScopeLeaderBots, "编排里的成员", "给选中的成员各写一份私有技能"},
 				} {
 					opt := opt
 					scopeRow(c, tk, opt.value, opt.label, opt.desc, &d.Scope)
@@ -89,13 +91,13 @@ func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 		})
 
 		switch d.Scope {
-		case app.SkillScopeTeam, app.SkillScopeTeamBots:
+		case app.SkillScopeLeader, app.SkillScopeLeaderBots:
 			u.skillTeamField(c, tk)
 		default:
 			u.skillBotField(c, tk)
 		}
-		if d.Scope == app.SkillScopeTeamBots {
-			u.skillTeamMemberField(c, tk)
+		if d.Scope == app.SkillScopeLeaderBots {
+			u.skillOrchMemberField(c, tk)
 		}
 
 		u.skillPreview(c, tk)
@@ -146,9 +148,6 @@ func (u *UI) skillBotField(c *mui.Context, tk *theme.Tokens) {
 	options := make([]field.SelectOption, 0, len(u.App.Bots))
 	for _, b := range u.App.Bots {
 		label := b.Name
-		if t := u.App.TeamOfBot(b.ID); t != nil {
-			label += "(项目组 " + t.Name + ")"
-		}
 		options = append(options, field.SelectOption{Value: strconv.Itoa(b.ID), Label: label})
 	}
 	cur := strconv.Itoa(d.BotID)
@@ -163,28 +162,28 @@ func (u *UI) skillBotField(c *mui.Context, tk *theme.Tokens) {
 // skillTeamField 是项目组下拉(两个组维度作用域共用)。
 func (u *UI) skillTeamField(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
-	if len(u.App.Teams) == 0 {
-		mui.Text(c, "还没有项目组;先在侧栏建一个。").FontSize(fontCaption).TextColor(tk.TextTertiary)
+	if len(u.orchViews()) == 0 {
+		mui.Text(c, "还没有编排;先在侧栏建一个。").FontSize(fontCaption).TextColor(tk.TextTertiary)
 		return
 	}
-	options := make([]field.SelectOption, 0, len(u.App.Teams))
-	for _, t := range u.App.Teams {
+	options := make([]field.SelectOption, 0)
+	for _, t := range u.orchViews() {
 		label := t.Name + "(" + strconv.Itoa(len(t.Members)) + " 人)"
 		options = append(options, field.SelectOption{Value: strconv.Itoa(t.ID), Label: label})
 	}
-	cur := strconv.Itoa(d.TeamID)
-	botField(c, tk, "项目组", true, "", func() {
+	cur := strconv.Itoa(d.LeaderID)
+	botField(c, tk, "编排（leader）", true, "", func() {
 		kit.Select(c, &cur, field.SelectProps{Variant: field.InputOutlined, Options: options}).FillWidth()
 	})
 	if id, err := strconv.Atoi(cur); err == nil {
-		d.TeamID = id
+		d.LeaderID = id
 	}
 }
 
-// skillTeamMemberField 是「项目组里的成员」多选。
-func (u *UI) skillTeamMemberField(c *mui.Context, tk *theme.Tokens) {
+// skillOrchMemberField 是「项目组里的成员」多选。
+func (u *UI) skillOrchMemberField(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
-	team := u.App.TeamByID(d.TeamID)
+	team := u.App.OrchestrationOf(d.LeaderID)
 	if team == nil {
 		return
 	}
@@ -202,7 +201,7 @@ func (u *UI) skillTeamMemberField(c *mui.Context, tk *theme.Tokens) {
 				id := m.BotID
 				on := chosen[id]
 				label := bot.Name
-				if m.Role == app.TeamRoleLeader {
+				if m.Role == app.OrchRoleLeader {
 					label += "(leader)"
 				}
 				if on {
@@ -239,7 +238,7 @@ func (u *UI) skillPreview(c *mui.Context, tk *theme.Tokens) {
 			if len(t.Bots) > 0 {
 				who := strings.Join(t.Bots, "、")
 				if t.Shared {
-					who += "（共享项目组工作区）"
+					who += "（编排共享）"
 				}
 				mui.Text(c, "→ "+who).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 			}

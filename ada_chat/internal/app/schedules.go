@@ -332,7 +332,7 @@ func (a *App) StartScheduleLoop(every time.Duration) func() {
 					// 等待唤醒的超时也在这里收尾:同一个循环,不需要第二个定时器。
 					a.sweepWaiters(now)
 					a.sweepBus(now)
-					a.sweepTeamTaskTimeouts(now)
+					a.sweepBotTaskTimeouts(now)
 					a.runDueSchedules(now)
 				})
 			}

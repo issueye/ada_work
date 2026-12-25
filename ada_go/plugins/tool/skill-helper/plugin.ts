@@ -45,9 +45,9 @@ type PluginSkill = {
 }
 
 // SkillScope 是技能作用域:global(全局)、bot(这个机器人私有,机器人家目录)、
-// team(项目组共享,组家目录)、workspace(项目目录自带)、plugin(插件自带)。
+// leader(编排共享)、workspace(项目目录自带)、plugin(插件自带)。
 // 技能 id 一律带作用域前缀,同名技能可以同时存在于不同作用域,不带前缀就分不清。
-const SCOPE_ORDER = ["bot", "team", "workspace", "global", "plugin"]
+const SCOPE_ORDER = ["bot", "leader", "workspace", "global", "plugin"]
 
 // SkillEntry 是宿主读好的技能:名称/描述/路径/正文都由宿主提供。
 //
@@ -85,10 +85,10 @@ type Settings = {
   // 可写白名单。宿主没给就是「这个作用域在本会话不可写」。
   //   scaffoldWorkspace 项目目录里的 .ada/skills(跟着仓库走)
   //   scaffoldBot       机器人家目录里的 skills
-  //   scaffoldTeam      项目组家目录里的 skills
+  //   scaffoldLeader      编排家目录里的 skills
   scaffoldWorkspace: string
   scaffoldBot: string
-  scaffoldTeam: string
+  scaffoldLeader: string
   autoInject: boolean
   maxIndexSkills: number
   maxDescRune: number
@@ -125,7 +125,7 @@ function settingsOf(config: any): Settings {
     scopeDirs,
     scaffoldWorkspace: text(config?.scaffoldWorkspace, "/workspace/.ada/skills"),
     scaffoldBot: text(config?.scaffoldBot, ""),
-    scaffoldTeam: text(config?.scaffoldTeam, ""),
+    scaffoldLeader: text(config?.scaffoldLeader, ""),
     autoInject: config?.autoInject === true,
     maxIndexSkills: clip(config?.maxIndexSkills, DEFAULT_INDEX_SKILLS, 1, MAX_SKILLS),
     maxDescRune: clip(config?.maxDescRune, DEFAULT_INDEX_DESC_RUNE, 0, 400),
@@ -263,7 +263,7 @@ function readScopeDir(scope: string, dir: string, skipped: string[]): SkillEntry
 
 // scanAll 把宿主给的技能与实时扫盘的结果合成一份清单。
 //
-// 每个技能的 id 都带作用域前缀(bot/x、team/x、workspace/x、global/x、plugin/x),
+// 每个技能的 id 都带作用域前缀(bot/x、leader/x、workspace/x、global/x、plugin/x),
 // 所以同名技能在不同作用域下各占一行,不会互相盖住。
 //
 // 有 scopeDirs 覆盖的作用域一律以扫盘为准:宿主的清单是装配期快照,删掉或新建的
@@ -312,7 +312,7 @@ function scanAll(s: Settings): { skills: Skill[]; skipped: string[] } {
 // findSkillAll 按 id、带作用域的 id 或名称找技能。
 //
 // 只给名称/裸 id 时按 SCOPE_ORDER 选最具体的一个:同名的 workspace 版本优先于
-// bot、team、global、plugin——用户在工作区改过的那份就是他想要的。
+// bot、leader、global、plugin——用户在工作区改过的那份就是他想要的。
 function findSkillAll(s: Settings, name: unknown): Skill {
   if (typeof name !== "string" || name.trim() === "") throw new Error("name 不能为空")
   const want = name.trim().toLowerCase()
@@ -347,7 +347,7 @@ function findSkillAll(s: Settings, name: unknown): Skill {
 function formatOne(s: Skill): string {
   const desc = s.description === "" ? "(没有描述)" : s.description
   const scope = s.id.split("/")[0]
-  const where = scope === "workspace" || scope === "bot" || scope === "team" ? s.dir : "宿主目录,用 skill_show 读"
+  const where = scope === "workspace" || scope === "bot" || scope === "leader" ? s.dir : "宿主目录,用 skill_show 读"
   return "- " + s.name + " (" + s.id + "): " + desc + "  [" + where + "]"
 }
 
@@ -383,7 +383,7 @@ function withinSkill(s: Skill, file: unknown): string {
 }
 
 // touchSkill 记录一次真实使用(宿主据此判断「过期」)。只有机器人私有技能
-// 归宿主管;工作区/项目组/插件技能不在这个扩展的范围内。桌面没有 seam-host
+// 归宿主管;工作区/编排/插件技能不在这个扩展的范围内。桌面没有 seam-host
 // 时 ada:host 不可用(dispatch 报错),静默跳过,不影响 skill_show。
 // 这里不静态 import "ada:host":没有 host 服务的 preset 里该模块不会注册,
 // 静态导入会让插件装配失败。
@@ -588,7 +588,7 @@ export function apply(ctx: Ctx, config?: any): void {
   ctx.tool(
     {
       name: "skill_scaffold",
-      summary: "新建一个技能目录与 SKILL.md(不覆盖已有技能);scope=bot 只给当前机器人,team 给整个项目组",
+      summary: "新建一个技能目录与 SKILL.md(不覆盖已有技能);scope=bot 只给当前机器人,leader 给整个编排",
       timeoutMs: 15000,
       input: {
         type: "object",
@@ -600,10 +600,10 @@ export function apply(ctx: Ctx, config?: any): void {
           id: { type: "string", description: "目录名(可选,默认由名称生成)" },
           scope: {
             type: "string",
-            enum: ["workspace", "bot", "team"],
+            enum: ["workspace", "bot", "leader"],
             description:
               "作用域:workspace=这个项目自带(跟着仓库走,默认);bot=只给当前机器人(它自己的家目录);" +
-              "team=整个项目组共享(组家目录)",
+              "leader=整个编排共享",
           },
         },
       },
@@ -622,13 +622,13 @@ export function apply(ctx: Ctx, config?: any): void {
           throw new Error("bot 作用域在本会话不可写:宿主没有给出当前机器人的家目录")
         }
         root = s.scaffoldBot
-      } else if (scope === "team") {
-        if (s.scaffoldTeam === "") {
-          throw new Error("team 作用域在本会话不可写:当前机器人不在项目组里")
+      } else if (scope === "leader") {
+        if (s.scaffoldLeader === "") {
+          throw new Error("leader 作用域在本会话不可写:当前会话没有编排上下文")
         }
-        root = s.scaffoldTeam
+        root = s.scaffoldLeader
       } else if (scope !== "workspace") {
-        throw new Error("未知作用域 " + scope + ";可用 workspace / bot / team")
+        throw new Error("未知作用域 " + scope + ";可用 workspace / bot / leader")
       }
       const dir = root + "/" + id
       const path = dir + "/SKILL.md"

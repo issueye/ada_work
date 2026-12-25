@@ -1,0 +1,83 @@
+package bot
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"ada_chat/internal/app"
+)
+
+type steeringEngine struct {
+	recordingEngine
+	injectedSession int
+	injectedText    string
+}
+
+func (e *steeringEngine) InjectContext(sessionID int, text string) error {
+	e.injectedSession, e.injectedText = sessionID, text
+	return nil
+}
+
+// TestRPCTeamProgressAndSteer 守住 leader 的监控/纠偏 RPC 链路：
+// bot.task.progress 读执行中的最新正文，bot.task.steer 只允许 leader 注入并进入任务会话。
+func TestRPCTeamProgressAndSteer(t *testing.T) {
+	a, s, r := teamRPCFixture(t)
+	eng := &steeringEngine{}
+	a.Engine = eng
+
+	assign, _ := json.Marshal(map[string]any{
+		"sessionId": "s1", "to": 2, "title": "修复登录错误码",
+		"brief": "错误码统一并覆盖测试，先跑测试",
+	})
+	raw, err := s.rpcBotTaskAssign(r, context.Background(), assign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := raw.(app.BotTask)
+	a.BotDelta(task.BotID, task.Turn, "正在统一错误码；下一步补测试。")
+
+	progress, _ := json.Marshal(map[string]any{"sessionId": "s1", "taskId": task.ID})
+	raw, err = s.rpcBotTaskProgress(r, progress)
+	if err != nil {
+		t.Fatalf("team/progress 失败: %v", err)
+	}
+	p, ok := raw.(app.BotTaskProgress)
+	if !ok || p.TaskID != task.ID || p.Status != app.BotTaskRunning ||
+		!strings.Contains(p.Progress, "正在统一错误码") {
+		t.Fatalf("progress 结果不符: %#v", raw)
+	}
+
+	steer, _ := json.Marshal(map[string]any{
+		"sessionId": "s1", "taskId": task.ID, "level": "warning",
+		"message": "不要改路由表；立即回到错误码统一。",
+	})
+	raw, err = s.rpcBotTaskSteer(r, steer)
+	if err != nil {
+		t.Fatalf("team/steer 失败: %v", err)
+	}
+	ack, ok := raw.(map[string]any)
+	if !ok || ack["taskId"] != task.ID || ack["level"] != app.SteerWarning || ack["injected"] != true {
+		t.Fatalf("steer ack 不符: %#v", raw)
+	}
+	if eng.injectedSession != task.SessionID || !strings.Contains(eng.injectedText, "不要改路由表") {
+		t.Fatalf("警告没有注入任务会话: session=%d text=%q", eng.injectedSession, eng.injectedText)
+	}
+	if got := a.BotTaskByID(task.ID); got.SteerCount != 1 || got.LastSteerAt.IsZero() {
+		t.Fatalf("steer 计数未记录: %+v", got)
+	}
+	raw, err = s.rpcBotTaskProgress(r, progress)
+	if err != nil || raw.(app.BotTaskProgress).SteerCount != 1 {
+		t.Fatalf("progress 应反映纠偏计数: %#v %v", raw, err)
+	}
+
+	// 非 leader 调 bot.task.steer 应被拒绝。
+	r2 := &instance{rpcBindings: map[string]rpcBinding{"s2": {BotID: 2}}}
+	steer2, _ := json.Marshal(map[string]any{
+		"sessionId": "s2", "taskId": task.ID, "level": "hint", "message": "越权",
+	})
+	if _, err := s.rpcBotTaskSteer(r2, steer2); err == nil {
+		t.Fatal("非 leader 不能 bot.task.steer")
+	}
+}

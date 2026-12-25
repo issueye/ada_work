@@ -158,7 +158,7 @@ const GUIDE = [
   "  publish 到 replyTo,并带上同一个 correlationId。宿主不做自动 ack/重传。",
   "- 不要订阅别人的 inbox(会被拒绝);不要发布 sys/*(只有宿主能发)。",
   "- 订阅有数量上限(每会话 8 条,宿主合计 64 条),发布有频率上限;超出会拒绝或降级为 pull。",
-  "- 需要当前状态用 bot_list/team_info/bot_read;总线不承担状态与历史回放。",
+  "- 需要当前状态用 bot_list/bot_task_info/bot_read;总线不承担状态与历史回放。",
 ].join("\n")
 
 function renderDrain(res: DrainResult): string {

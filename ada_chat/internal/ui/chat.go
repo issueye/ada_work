@@ -123,22 +123,19 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		}
 		ws := u.App.EffectiveWorkspace(bot)
 		tip := "工作目录: " + ws
-		if team := u.App.TeamOfBot(bot.ID); team != nil {
-			tip = "项目组「" + team.Name + "」共享工作区: " + ws
-		}
 		h.Meta = append(h.Meta, headerChip{
 			Label: compactPath(ws), Icon: lucide.FolderClosed(),
 			Tip: tip,
 		})
 	}
 	h.Trailing = func() {
-		if s.TeamID != 0 {
-			if kit.Button(c, "团队", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.openTeamOverview(s.TeamID)
+		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
+			if kit.Button(c, "编排", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.openTeamOverview(leaderID)
 			}
-			n := len(u.App.TeamTaskList(s.TeamID, "", 0))
+			n := len(u.App.BotTaskList(leaderID, "", 0))
 			if kit.Button(c, "任务 "+strconv.Itoa(n), action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.teamBoardID = s.TeamID
+				u.teamBoardID = leaderID
 				u.teamBoardUp = true
 			}
 		}
@@ -348,11 +345,7 @@ func (u *UI) emptyChat(c *mui.Context) {
 	if bot != nil {
 		title = "和 " + bot.Name + " 对话"
 		ws := u.App.EffectiveWorkspace(bot)
-		if team := u.App.TeamOfBot(bot.ID); team != nil {
-			desc = "它是项目组「" + team.Name + "」的成员，进程运行在共享工作区 " + ws + "。"
-		} else {
-			desc = "它运行在 " + ws + "，第一句话会发到那个进程。"
-		}
+		desc = "它运行在 " + ws + "，第一句话会发到那个进程。"
 	}
 	emptyState(c, emptyStateProps{
 		Icon:        lucide.MessageSquare(),

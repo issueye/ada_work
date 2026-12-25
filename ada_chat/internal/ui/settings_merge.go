@@ -60,20 +60,20 @@ func mergeSettingsPrefs(baseline, draft, current app.Prefs) app.Prefs {
 	if draft.SkillAuditPolishOff != baseline.SkillAuditPolishOff {
 		out.SkillAuditPolishOff = draft.SkillAuditPolishOff
 	}
-	if draft.TeamWatchOff != baseline.TeamWatchOff {
-		out.TeamWatchOff = draft.TeamWatchOff
+	if draft.WatchOff != baseline.WatchOff {
+		out.WatchOff = draft.WatchOff
 	}
-	if draft.TeamWatchIdleMinutes != baseline.TeamWatchIdleMinutes {
-		out.TeamWatchIdleMinutes = draft.TeamWatchIdleMinutes
+	if draft.WatchIdleMinutes != baseline.WatchIdleMinutes {
+		out.WatchIdleMinutes = draft.WatchIdleMinutes
 	}
-	if draft.TeamWatchLongMinutes != baseline.TeamWatchLongMinutes {
-		out.TeamWatchLongMinutes = draft.TeamWatchLongMinutes
+	if draft.WatchLongMinutes != baseline.WatchLongMinutes {
+		out.WatchLongMinutes = draft.WatchLongMinutes
 	}
-	if draft.TeamWatchCooldownMinutes != baseline.TeamWatchCooldownMinutes {
-		out.TeamWatchCooldownMinutes = draft.TeamWatchCooldownMinutes
+	if draft.WatchCooldownMinutes != baseline.WatchCooldownMinutes {
+		out.WatchCooldownMinutes = draft.WatchCooldownMinutes
 	}
-	if draft.TeamWatchMaxPerHour != baseline.TeamWatchMaxPerHour {
-		out.TeamWatchMaxPerHour = draft.TeamWatchMaxPerHour
+	if draft.WatchMaxPerHour != baseline.WatchMaxPerHour {
+		out.WatchMaxPerHour = draft.WatchMaxPerHour
 	}
 	// out 从 current 出发，以下字段有意不由常规设置表单覆盖：
 	// BotTemplates、DisabledPlugins、Onboarded、Providers、ActiveProvider、

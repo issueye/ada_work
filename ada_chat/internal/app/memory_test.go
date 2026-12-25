@@ -18,7 +18,7 @@ func memoryApp(t *testing.T) *App {
 		{ID: 1, Name: "甲", Workspace: t.TempDir()},
 		{ID: 2, Name: "乙", Workspace: t.TempDir()},
 	}}
-	if _, err := a.CreateTeam(TeamInput{Name: "组", Workspace: t.TempDir(), LeaderID: 1, Members: []int{1, 2}}); err != nil {
+	if _, err := a.SetOrchestration(1, OrchInput{Workspace: t.TempDir(), Members: []int{1, 2}}); err != nil {
 		t.Fatalf("建组失败: %v", err)
 	}
 	return a
@@ -35,7 +35,7 @@ func TestMemoryScopesAndSearch(t *testing.T) {
 	if _, _, err := m.Write(memory.BotScope(1), "甲的私有事实", nil, 3, "agent"); err != nil {
 		t.Fatalf("写 bot 失败: %v", err)
 	}
-	if _, _, err := m.Write(memory.TeamScope(a.TeamOfBot(1).ID), "组约定:接口先用 mock", nil, 3, "host"); err != nil {
+	if _, _, err := m.Write(memory.LeaderScope(1), "组约定:接口先用 mock", nil, 3, "host"); err != nil {
 		t.Fatalf("写 team 失败: %v", err)
 	}
 
@@ -81,8 +81,12 @@ func TestMemoryImportsLegacyFiles(t *testing.T) {
 	if got, _ := m.Search("回答要短", []string{string(memory.BotScope(1))}, 5); len(got) != 1 {
 		t.Fatalf("机器人旧记忆应导入 bot 作用域: %+v", got)
 	}
-	if got, _ := m.Search("先写测试", []string{string(memory.TeamScope(1))}, 5); len(got) != 1 {
-		t.Fatalf("团队旧记忆应导入 team 作用域: %+v", got)
+	// 旧项目组 teams/ 下的记忆不再导入(不兼容版),原文件保留。
+	if got, _ := m.Search("先写测试", []string{string(memory.LeaderScope(1))}, 5); len(got) != 0 {
+		t.Fatalf("旧团队记忆不应再导入: %+v", got)
+	}
+	if _, err := os.Stat(teamFile); err != nil {
+		t.Fatalf("旧团队记忆文件不该被删除: %v", err)
 	}
 	if _, err := os.Stat(botFile); err != nil {
 		t.Fatalf("旧文件不该被删除: %v", err)
@@ -92,7 +96,7 @@ func TestMemoryImportsLegacyFiles(t *testing.T) {
 	}
 	// 用同一路径重新构造一个本地实现,确认没有重复导入。
 	reopened := memory.NewLocal(filepath.Join(root, "memory.json"), nil)
-	if got, _ := reopened.Search("先写测试", []string{string(memory.TeamScope(1))}, 5); len(got) != 1 {
+	if got, _ := reopened.Search("回答要短", []string{string(memory.BotScope(1))}, 5); len(got) != 1 {
 		t.Fatalf("重新加载不应重复导入: %+v", got)
 	}
 }
@@ -136,7 +140,7 @@ func (f *fakeStore) Stats() (memory.Stats, error)                        { retur
 func TestMemoryRecordMetaPersists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory.json")
 	m := memory.NewLocal(path, nil)
-	rec, _, err := m.Write(memory.TeamScope(1), "组约定：先写测试", []string{"约定"}, 5, "team_memory",
+	rec, _, err := m.Write(memory.LeaderScope(1), "组约定：先写测试", []string{"约定"}, 5, "team_memory",
 		map[string]string{"key": "k1", "botId": "7", "botName": "甲"})
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +148,7 @@ func TestMemoryRecordMetaPersists(t *testing.T) {
 	if rec.Meta["key"] != "k1" || rec.Meta["botId"] != "7" || rec.Meta["botName"] != "甲" {
 		t.Fatalf("写入结果的 Meta 丢失: %+v", rec.Meta)
 	}
-	again, deduped, err := m.Write(memory.TeamScope(1), "组约定：先写测试", []string{"约定", "新"}, 3, "team_memory",
+	again, deduped, err := m.Write(memory.LeaderScope(1), "组约定：先写测试", []string{"约定", "新"}, 3, "team_memory",
 		map[string]string{"botName": "乙"})
 	if err != nil || !deduped || again.ID != rec.ID {
 		t.Fatalf("同正文应合并为同一条: %+v %v %v", again, deduped, err)
@@ -153,7 +157,7 @@ func TestMemoryRecordMetaPersists(t *testing.T) {
 		t.Fatalf("重复写应合并且保留未覆盖的元数据: %+v", again.Meta)
 	}
 	reopened := memory.NewLocal(path, nil)
-	got, total, err := reopened.List(string(memory.TeamScope(1)), 0, 0)
+	got, total, err := reopened.List(string(memory.LeaderScope(1)), 0, 0)
 	if err != nil || total != 1 || len(got) != 1 || got[0].Meta["key"] != "k1" || got[0].Importance != 3 {
 		t.Fatalf("Meta 应随统一快照持久化: %+v total=%d err=%v", got, total, err)
 	}
