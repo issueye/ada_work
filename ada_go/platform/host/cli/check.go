@@ -43,6 +43,7 @@ type checkResult struct {
 	Problems   []string          `json:"problems,omitempty"`
 	Warnings   []string          `json:"warnings,omitempty"`
 	Notes      []string          `json:"notes,omitempty"`
+	Placement  string            `json:"placement,omitempty"`
 	Smoke      *smokeResult      `json:"smoke,omitempty"`
 }
 
@@ -154,6 +155,19 @@ func checkSingle(a checkArgs, out, errOut io.Writer) int {
 	res.Problems = append(res.Problems, problems...)
 	res.Warnings = append(res.Warnings, warnings...)
 
+	// 落点明示:校验只证明清单/编译/计划没问题,不证明会被发现。
+	// 插件建在扫描层外时 check 全绿、重启却看不到,是真机事故形态,
+	// 必须在报告里把「校验通过≠能被发现」说在前面。警告不改变
+	// 通过/失败:落点错不是清单错,冒烟照常跑。
+	placement, placementWarning, placementNote := checkPlacement(a.dir, target.ID)
+	res.Placement = placement
+	if placementWarning != "" {
+		res.Warnings = append(res.Warnings, placementWarning)
+	}
+	if placementNote != "" {
+		res.Notes = append(res.Notes, placementNote)
+	}
+
 	notes, compileErr := check.Compile(target)
 	res.Notes = append(res.Notes, notes...)
 	if compileErr != nil {
@@ -226,6 +240,94 @@ func checkSingle(a checkArgs, out, errOut io.Writer) int {
 		}
 	}
 	return emitCheckResult(res, derivation.Plan.Order, a.json, out, errOut)
+}
+
+// checkPlacement 判定单目录当前是否会被五级扫描层发现。
+//
+// 有 ADA_RPC_PLUGIN_DIRS(机器人进程内跑 check 时宿主已注入)就按
+// 注入目录精确判定;没有时只能按路径形状与当前目录推断:在 cwd 的
+// plugins/、.ada 非标准位置或 cwd 根下是已知误放形状,明确警告;
+// 其余形状无法确认,如实说无法确认,不编造「会被发现」。
+func checkPlacement(dir, id string) (placement, warning, note string) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	suggest := ""
+	if dirs, err := plugin.ParseScopedDirs(os.Getenv("ADA_RPC_PLUGIN_DIRS")); err == nil && len(dirs) > 0 {
+		for _, sd := range dirs {
+			if sd.Scope == plugin.ScopeWorkspace {
+				suggest = filepath.Join(sd.Dir, id)
+			}
+		}
+		if scope, found := plugin.Placement(abs, dirs); found {
+			label := plugin.ScopeLabel(scope)
+			return "在" + label + "层扫描目录内", "",
+				"落点:在" + label + "层扫描目录内,重启桌面/机器人进程后会被发现"
+		}
+		if suggest == "" {
+			if cwd, err := os.Getwd(); err == nil {
+				suggest = filepath.Join(cwd, ".ada", "plugins", id)
+			}
+		}
+		return "不在五级扫描层内", placementWarningText(abs, suggest), ""
+	}
+
+	cwd, cwdErr := os.Getwd()
+	if cwdErr == nil {
+		if rel, err := filepath.Rel(cwd, abs); err == nil &&
+			rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			parts := strings.Split(rel, string(filepath.Separator))
+			suggest = filepath.Join(cwd, ".ada", "plugins", id)
+			switch {
+			case len(parts) == 3 && parts[0] == ".ada" && parts[1] == "plugins":
+				return "项目层形状(.ada/plugins)", "",
+					"落点:位于当前目录 .ada/plugins/ 下,是项目层扫描形状;未注入 ADA_RPC_PLUGIN_DIRS,无法核对宿主实际注入的目录,重启桌面/机器人进程后应会被发现"
+			case parts[0] == "plugins" && len(parts) <= 3,
+				parts[0] == ".ada" && len(parts) <= 3 && parts[1] != "plugins" && parts[1] != "skills",
+				len(parts) == 1:
+				return "不在五级扫描层内(已知误放位置)", placementWarningText(abs, suggest), ""
+			}
+		}
+	}
+	// 与 cwd 无关的已知误放形状:.ada 非标准子目录下的插件,以及
+	// 工作区根 plugins/<id>(同级有 .ada 目录佐证这是工作区根)。
+	if filepath.Base(filepath.Dir(abs)) == ".ada" {
+		root := filepath.Dir(filepath.Dir(abs))
+		return "不在五级扫描层内(已知误放位置)",
+			placementWarningText(abs, filepath.Join(root, ".ada", "plugins", id)), ""
+	}
+	if grand := filepath.Dir(filepath.Dir(abs)); filepath.Base(grand) == ".ada" &&
+		filepath.Base(filepath.Dir(abs)) != "plugins" && filepath.Base(filepath.Dir(abs)) != "skills" {
+		root := filepath.Dir(grand)
+		return "不在五级扫描层内(已知误放位置)",
+			placementWarningText(abs, filepath.Join(root, ".ada", "plugins", id)), ""
+	}
+	if filepath.Base(filepath.Dir(abs)) == "plugins" {
+		root := filepath.Dir(filepath.Dir(abs))
+		if info, err := os.Stat(filepath.Join(root, ".ada")); err == nil && info.IsDir() {
+			return "不在五级扫描层内(已知误放位置)",
+				placementWarningText(abs, filepath.Join(root, ".ada", "plugins", id)), ""
+		}
+	}
+	if filepath.Base(filepath.Dir(abs)) == "plugins" &&
+		filepath.Base(filepath.Dir(filepath.Dir(abs))) == ".ada" {
+		return "项目层/全局层形状(.ada/plugins)", "",
+			"落点:位于 .ada/plugins/ 下,是扫描层形状;未注入 ADA_RPC_PLUGIN_DIRS,无法核对它是否正是宿主注入的那一层"
+	}
+	return "无法确认", "",
+		"落点:未注入 ADA_RPC_PLUGIN_DIRS,无法确认该目录是否在五级扫描层(全局/编排/项目 .ada/plugins/机器人家目录)内;校验通过≠能被发现,请确认它位于某一层扫描目录下,移动后重启桌面/机器人进程生效"
+}
+
+// placementWarningText 是落点警告的统一措辞。
+func placementWarningText(abs, suggest string) string {
+	text := "落点警告:" + abs + " 不在五级扫描层内,校验通过≠能被发现——重启桌面与机器人也看不到它。"
+	if suggest != "" {
+		text += "请把整个目录移到 " + suggest + "(项目层),或用 plugin_scaffold 按等级落点重新生成;移动后重启桌面与机器人进程生效。"
+	} else {
+		text += "请把整个目录移到五级扫描层之一(全局/编排/项目 .ada/plugins/机器人家目录),移动后重启桌面与机器人进程生效。"
+	}
+	return text
 }
 
 // enrichPlanProblem 给计划问题补可操作信息(缺服务点名提供者)。

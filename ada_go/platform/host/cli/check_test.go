@@ -85,3 +85,64 @@ func TestCheckPresetKept(t *testing.T) {
 		t.Fatalf("preset+smoke 应为用法错误:code=%d err=%s", code, errOut)
 	}
 }
+
+// 落点警告(批 F3):插件在扫描层外时 check 仍可通过,但报告必须
+// 明示「校验通过≠能被发现」并给出正确落点;在层内则明示会被发现。
+func TestCheckPlacementWarning(t *testing.T) {
+	ws := t.TempDir()
+	misplaced := filepath.Join(ws, "plugins", "demo-tool")
+	if err := os.MkdirAll(misplaced, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeManifest(t, misplaced, demoManifest)
+	if err := os.WriteFile(filepath.Join(misplaced, "plugin.ts"), []byte(demoSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 宿主注入了等级目录(机器人进程内形态):精确判定不在层内。
+	t.Setenv("ADA_RPC_PLUGIN_DIRS",
+		"workspace="+filepath.Join(ws, ".ada", "plugins"))
+	code, out, errOut := run("check", misplaced)
+	if code != 0 || !strings.Contains(out, "结果: 通过") {
+		t.Fatalf("落点警告不应让 check 失败:code=%d err=%s out=%s", code, errOut, out)
+	}
+	for _, want := range []string{"落点警告", "校验通过≠能被发现",
+		filepath.Join(ws, ".ada", "plugins", "demo-tool"), "重启"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("落点警告缺少 %q:\n%s", want, out)
+		}
+	}
+
+	// 搬进项目层后:明示在层内,不再警告。
+	placed := filepath.Join(ws, ".ada", "plugins", "demo-tool")
+	if err := os.MkdirAll(placed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeManifest(t, placed, demoManifest)
+	if err := os.WriteFile(filepath.Join(placed, "plugin.ts"), []byte(demoSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = run("check", placed)
+	if code != 0 || !strings.Contains(out, "在项目层扫描目录内") || strings.Contains(out, "落点警告") {
+		t.Fatalf("层内应明示会被发现且不警告:code=%d out=%s", code, out)
+	}
+}
+
+// 无注入时按 cwd 形状推断:在工作区根 plugins/ 下 check 同样警告。
+func TestCheckPlacementByCwdShape(t *testing.T) {
+	ws := t.TempDir()
+	dir := filepath.Join(ws, "plugins", "demo-tool")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeManifest(t, dir, demoManifest)
+	if err := os.WriteFile(filepath.Join(dir, "plugin.ts"), []byte(demoSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ADA_RPC_PLUGIN_DIRS", "")
+	t.Chdir(ws)
+	code, out, errOut := run("check", filepath.Join("plugins", "demo-tool"))
+	if code != 0 || !strings.Contains(out, "落点警告") ||
+		!strings.Contains(out, filepath.Join(ws, ".ada", "plugins", "demo-tool")) {
+		t.Fatalf("cwd 形状误放应警告:code=%d err=%s out=%s", code, errOut, out)
+	}
+}

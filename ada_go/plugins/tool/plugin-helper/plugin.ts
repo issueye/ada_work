@@ -8,6 +8,13 @@
 //     Go 插件要注册进 builtins 并重新编译,不在本工具范围(只读体检仍可看它的清单)。
 import { read, write, list } from "ada:fs"
 import { dirsOf, planScaffold } from "./scaffold.ts"
+import {
+  classifyTarget,
+  levelLabel,
+  misplacedPlugins,
+  misplacedText,
+  resolvePresetDir,
+} from "./placement.ts"
 
 type ToolSpec = {
   name: string
@@ -46,29 +53,33 @@ type Manifest = {
 // PLUGIN_GUIDE 是给模型的插件规范(plugin_guide 原样返回,scaffold 的 README 也引用)。
 // 用「行数组 + join」而不是模板字符串:正文里要写 Markdown 代码围栏(反引号)。
 const PLUGIN_GUIDE = [
-  "# ada 插件编写规范",
+  "# ada 插件编写规范 v2",
+  "",
+  "新建插件第一步必须调 plugin_scaffold(选 shape 形态与 level 等级落点)生成骨架,只改生成物;",
+  "禁止手写目录/plugin.json/源码新建,尤其禁止工作区根 plugins/<id>/ 等非扫描层(重启也看不到)。",
+  "若旧会话里的技能与本规范或工具摘要不一致,以工具为准,并建议用户新开会话再创作。",
   "",
   "## 三种插件(按运行侧选择)",
   "",
   "| kind | 形态 | 能否运行期新建 |",
   "|---|---|---|",
-  "| ui | 纯界面插件: `kind:\"ui\"`、`caps:[\"ui\"]` + `ui/<Entry>.tsx` 受限 TSX | 能: 写进桌面安装根/随包发布,重启桌面宿主或列表点启用后生效 |",
+  "| ui | 纯界面插件: `kind:\"ui\"`、`caps:[\"ui\"]` + `ui/<Entry>.tsx` 受限 TSX | 能:plugin_scaffold shape=ui 按等级落点生成,重启桌面宿主或列表点启用后生效 |",
   "| ts | plugin.ts 源码,装配时用内置 esbuild 现场编译 | 能:用 plugin_scaffold 按等级落点生成,重启机器人进程后生效 |",
   "| go | 编译进宿主的实现,靠 builtins 注册表 | 不能:要改 Go 代码、注册 builtins、重新编译宿主 |",
   "",
   "## 直接交付(常规插件别先翻宿主源码)",
   "",
-  "- 先读技能 `plugin/plugin-authoring` 与对应的一份参考即可动手;UI 插件按 `references/ui-plugin.md` 选最近槽位、写 `plugin.json` + TSX,再 `adat plugin build -write` + `verify`;清单/依赖问题查 `references/manifest.md`。",
+  "- 先读技能「写一个插件」与对应的一份参考,再 plugin_scaffold 生成、改生成物;UI 插件按 `references/ui-plugin.md` 选最近槽位、shape=ui/fullstack 生成后改 TSX,再 `adat plugin build -write` + `verify`;清单/依赖问题查 `references/manifest.md`。",
   "- 工作区内找定义/相关实现先用 search_code(只覆盖会话工作区,不含宿主源码);确切文本或工作区外用 search_files;读文件/列目录用 read_file/list_dir;run_shell 只跑构建、校验、测试,不要用 PowerShell 扫整仓或读宿主实现。",
   "- 编译校验通过就交付第一版。`adat render` 的 headless 环境不注入宿主服务,`host.*` 未注册属预期,不要据此改代码或逆查宿主。",
   "- 装载/重装发生在宿主启动或插件列表点启用;不要杀掉承载当前会话的宿主。需要用户重启时如实说明,不要继续找热重载或读历史会话日志。",
   "",
   "## 目录与清单",
   "",
-  "每个插件一个目录,目录名 = 插件 id(kebab-case):",
+  "每个插件一个目录,目录名 = 插件 id(kebab-case),只能由 plugin_scaffold 按等级落点生成:",
   "",
   "```",
-  "plugins/<id>/",
+  "<等级落点>/<id>/   (项目级即 <工作区>/.ada/plugins/<id>;工作区根 plugins/<id>/ 是非扫描层,禁止)",
   "  plugin.json   清单",
   "  plugin.ts     入口(kind=ts)",
   "  README.md     可选",
@@ -146,7 +157,7 @@ const PLUGIN_GUIDE = [
   "",
   "## 接入并生效",
   "",
-  "1. 用 plugin_scaffold 生成骨架(shape=tool/fullstack/ui/assets,level 默认 private 机器人家目录);",
+  "1. 第一步必须用 plugin_scaffold 生成骨架(shape=tool/fullstack/ui/assets,level 默认 private 机器人家目录),只改生成物,不手写新建;",
   "2. 落点四层(global/shared/workspace/private)由宿主注入,生成即可装配,不用改 preset;",
   "   某层在本会话不可用时工具会明示并列出可选落点,不要猜路径手写;",
   "3. 重启机器人进程:装配只发生在进程启动时;带面板的还要重启桌面宿主,面板在右侧信息栏;",
@@ -370,13 +381,13 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_list",
-      summary: "列出插件目录下的插件清单(id/kind/依赖/入口)",
+      summary: "看已有插件:列出插件目录下的插件清单(id/kind/依赖/入口);新建插件不要手写目录,先调 plugin_scaffold",
       readOnly: true,
       timeoutMs: 30000,
       input: {
         type: "object",
         properties: {
-          root: { type: "string", description: "插件根目录,缺省 /workspace/plugins" },
+          root: { type: "string", description: "插件根目录,缺省 /workspace/plugins(只是查看缺省,不是新建落点;新建走 plugin_scaffold 的等级落点)" },
         },
       },
     },
@@ -386,18 +397,29 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
       if (rootErr) return rootErr
       try {
         const found = scanPlugins(root)
+        // 落点诊断:在已知误放位置找不在扫描层内的插件。建错位置的
+        // 插件重启后看不到且无任何提示,必须在这里点名(见 placement.ts)。
+        const misplaced = misplacedPlugins(scaffoldDirs)
+        const misplacedDirs = new Set(misplaced.map((m) => m.dir))
+        const lines: string[] = []
         if (found.length === 0) {
-          return { status: "ok", content: root + " 下没有找到 plugin.json" }
+          lines.push(root + " 下没有找到 plugin.json")
+        } else {
+          lines.push("插件(" + found.length + "):")
+          for (const p of found) {
+            const m = p.manifest
+            lines.push(
+              "- " + String(m.id ?? "?") + "  [" + String(m.kind ?? "?") + "]" +
+              "  v" + String(m.version ?? "?") +
+              (injectText(m) !== "" ? "  inject=" + injectText(m) : "") +
+              (p.dir !== joinPath(root, String(m.id ?? "")) ? "  " + p.dir : "") +
+              (misplacedDirs.has(p.dir) ? "  [未被发现:不在扫描层]" : ""),
+            )
+          }
         }
-        const lines = ["插件(" + found.length + "):"]
-        for (const p of found) {
-          const m = p.manifest
-          lines.push(
-            "- " + String(m.id ?? "?") + "  [" + String(m.kind ?? "?") + "]" +
-            "  v" + String(m.version ?? "?") +
-            (injectText(m) !== "" ? "  inject=" + injectText(m) : "") +
-            (p.dir !== joinPath(root, String(m.id ?? "")) ? "  " + p.dir : ""),
-          )
+        if (misplaced.length > 0) {
+          lines.push("", "落点诊断(" + misplaced.length + " 个插件不在扫描层内,重启也看不到):")
+          for (const m of misplaced) lines.push("- " + misplacedText(m))
         }
         return {
           status: "ok",
@@ -411,7 +433,9 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
               inject: p.manifest.inject ?? {},
               provide: p.manifest.provide ?? [],
               dir: p.dir,
+              misplaced: misplacedDirs.has(p.dir),
             })),
+            misplaced,
           },
         }
       } catch (err) {
@@ -448,10 +472,17 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
         const lines = ["体检:"]
         for (const ok of check.oks) lines.push("ok: " + ok)
         for (const bad of check.problems) lines.push("问题: " + bad)
+        // 落点与体检分开报:清单没问题不等于会被发现。
+        const placement = classifyTarget(dir, scaffoldDirs)
+        if (placement.kind === "misplaced") {
+          lines.push("落点: " + misplacedText(placement))
+        } else if (placement.kind === "layer") {
+          lines.push("落点: 在" + levelLabel(placement.level) + "层扫描目录内,重启桌面/机器人进程后会被发现")
+        }
         return {
           status: check.problems.length > 0 ? "error" : "ok",
           content: "清单(" + dir + "/plugin.json):\n" + manifestText(m) + "\n\n" + lines.join("\n"),
-          details: { dir, manifest: m, checks: check },
+          details: { dir, manifest: m, checks: check, placement },
         }
       } catch (err) {
         return { status: "error", content: "读取插件失败: " + errorText(err) }
@@ -462,7 +493,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_guide",
-      summary: "读取 ada 插件编写规范:清单字段、目录、ctx API、接入 preset 与验证",
+      summary: "【规范v2】读取 ada 插件编写规范:新建第一步必须 plugin_scaffold、禁止手写目录;与旧技能不一致以本工具为准,建议新开会话",
       readOnly: true,
       input: { type: "object", properties: {} },
     },
@@ -471,7 +502,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_scaffold",
-      summary: "生成可直接装配的插件骨架:tool/fullstack(工具+右侧面板,bus 预接)/ui/assets;落点默认机器人家目录",
+      summary: "【规范v2·新建插件第一步必须先调它】生成可直接装配的插件骨架:tool/fullstack(工具+右侧面板,bus 预接)/ui/assets,选 shape 与 level 落点;禁止手写目录/plugin.json 新建,尤其禁止工作区根 plugins/<id>/ 非扫描层",
       timeoutMs: 30000,
       input: {
         type: "object",
@@ -540,7 +571,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.tool(
     {
       name: "plugin_preset",
-      summary: "改 preset:加/去掉插件目录,或启用/禁用插件 id",
+      summary: "改 preset:加/去掉插件目录,或启用/禁用插件 id;plugin_scaffold 生成即可装配、不用改 preset,仅把目录写进某份 preset 时用它",
       timeoutMs: 30000,
       input: {
         type: "object",
@@ -569,6 +600,39 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
       const needID = action === "enable" || action === "disable"
       if (needID && id === "") return { status: "error", content: action + " 需要 id" }
       if (!needID && dir === "") return { status: "error", content: action + " 需要 dir" }
+
+      // 落点校验(批 F3):add 的目标目录在已知误放位置(工作区根
+      // plugins/<id> 等)时拒绝写入——写进 preset 也不会被桌面/机器人
+      // 自动发现,只会再演一次「改了没生效」。不做自动迁移:ada:fs
+      // 没有 rename/delete,复制不删原目录会留下误放副本继续误导,
+      // 且二进制资产经文本读写会损坏;给出确切目标路径由调用方移动。
+      // 目标在扫描层内:放行并明示层级。目标在其它位置(仓库集合
+      // 目录等):靠 preset 引用装配是合法形态,放行但明示自动发现
+      // 看不到、且这份 preset 不是宿主启动的那份时加了也不生效。
+      let placementNote = ""
+      if (action === "add") {
+        const target = classifyTarget(resolvePresetDir(presetPath, dir), scaffoldDirs)
+        if (target.kind === "misplaced") {
+          return {
+            status: "error",
+            content: "拒绝写入 preset:" + misplacedText(target) +
+              "把目录移到扫描层后重启即被自动发现,无需写入 preset;" +
+              "或用 plugin_scaffold 按等级落点重新生成。preset 未改动。",
+            details: { preset: presetPath, action, placement: target },
+          }
+        }
+        placementNote = target.kind === "layer"
+          ? "目标在" + levelLabel(target.level) + "层扫描目录内,重启桌面/机器人进程后会被自动发现(其实无需写入 preset)。"
+          : "注意:目标不在五级扫描层内,只能靠这份 preset 被启动时装配,桌面与机器人自动发现看不到它;" +
+            "若这份 preset 不是宿主实际启动的那份,加了也不会生效——插件应落到 /workspace/.ada/plugins/<id> 等扫描层。"
+      }
+      if (action === "enable") {
+        const stray = misplacedPlugins(scaffoldDirs).find((m) => m.id === id)
+        if (stray) {
+          placementNote = "注意:" + misplacedText(stray) +
+            "在搬进扫描层之前,enable 不会让它被发现。"
+        }
+      }
 
       try {
         const raw = readText(presetPath)
@@ -616,7 +680,11 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
             return { status: "error", content: "action 必须是 add/remove/enable/disable,得到 " + JSON.stringify(action) }
         }
         if (!changed) {
-          return { status: "ok", content: presetPath + " 已经是目标状态(action=" + action + ")" }
+          return {
+            status: "ok",
+            content: presetPath + " 已经是目标状态(action=" + action + ")" +
+              (placementNote !== "" ? "\n" + placementNote : ""),
+          }
         }
         // 只写回动过的那几张表:往用 enable 的 preset 里凭空加一个 disable:[]
         // 会让「两张表同时存在」这种歧义进入数据。
@@ -627,8 +695,9 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
         return {
           status: "ok",
           content: "已更新 " + presetPath + "(" + action + ")" +
-            (useEnable ? "\nenable=" + JSON.stringify(enable) : "\ndisable=" + JSON.stringify(disable)),
-          details: { preset: presetPath, action, whitelist: useEnable, enable, disable, plugins },
+            (useEnable ? "\nenable=" + JSON.stringify(enable) : "\ndisable=" + JSON.stringify(disable)) +
+            (placementNote !== "" ? "\n" + placementNote : ""),
+          details: { preset: presetPath, action, whitelist: useEnable, enable, disable, plugins, placementNote },
         }
       } catch (err) {
         return { status: "error", content: "更新 preset 失败: " + errorText(err) }

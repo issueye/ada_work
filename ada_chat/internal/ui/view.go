@@ -16,6 +16,7 @@ import (
 	"ada_chat/internal/design"
 	"ada_chat/internal/memory"
 	"ada_chat/internal/plugins"
+	adaplugin "github.com/issueye/ada_go_v2/platform/plugin"
 )
 
 // TitleBarHeight 是窗口自绘标题栏的高度，与 window.go 的窗口参数共用。
@@ -319,6 +320,10 @@ type UI struct {
 	pluginLevelFilter   pluginLevelFilter
 	pluginLevelCache    map[string]pluginLevel
 	pluginLevelCacheKey string
+	// pluginMisplacedCache 是误放落点诊断缓存(见 plugin_misplaced.go),
+	// 与等级扫描同口径失效,避免每帧读盘。
+	pluginMisplacedCache    []adaplugin.Misplaced
+	pluginMisplacedCacheKey string
 	// pluginHealth 是当前机器人 agent 进程的插件健康快照(plugin.health
 	// 拉取,见 plugin_health.go);pluginHealthBotID 标记它属于哪个机器人,
 	// 切机器人后旧快照作废。pluginHealthErr 非空表示上次拉取失败(明示

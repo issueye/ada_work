@@ -89,6 +89,8 @@ func (u *UI) openPluginList() {
 	// 每次打开重扫四层目录:外部插件目录可能在关页期间被改动。
 	u.pluginLevelCache = nil
 	u.pluginLevelCacheKey = ""
+	u.pluginMisplacedCache = nil
+	u.pluginMisplacedCacheKey = ""
 	// 每次打开重拉健康快照:插件可能在关页期间失败/重载。
 	u.pluginHealthStale = true
 }
@@ -151,6 +153,7 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 				// 健康区接管「机器人跑没跑/插件活没活」的说明:无机器人、
 				// 无进程、拉取失败都在区内明示,不再另起一行启停口径文案。
 				u.pluginHealthSection(c, tk, bot)
+				u.pluginMisplacedSection(c, tk, bot)
 				u.pluginLevelFilterBar(c, tk, rows)
 				shown := filterPluginRows(rows, u.pluginLevelFilter)
 				if len(shown) == 0 {
