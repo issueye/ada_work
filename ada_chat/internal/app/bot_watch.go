@@ -5,7 +5,13 @@ package app
 //
 // 快路在 agent 进程内:agent-loop guard(错误连击/熔断)+ watch-policy
 // 插件(探索/plan 停滞注入)。慢路在宿主:跨会话可见、干预阶梯
-// hint→warning→暂停请用户裁决、事件落盘供机器人页回看。
+// hint→warning→强纠正、事件落盘供机器人页回看。
+//
+// 原则(Jessica 定):单机器人直聊监听永不停轮——监听是陪跑纠偏,
+// 让机器人回主线持续任务直到完成,不是终止对话。所有干预都是注入
+// 纠正后继续生成;停轮只剩用户手动停止与 agent-loop 熔断(最后防线,
+// 与监听无关)。编排 watch 同样从不停轮:它提醒 leader 并可选 steer
+// 注入任务回合,区别只是干预对象与通道。
 // 每机器人可关(Bot.WatchOff);全局开关与编排 watch 共用 WatchConfig。
 
 import (
@@ -25,9 +31,8 @@ const (
 )
 
 // 慢路阈值:快路 12 步 hint、20 步 warning;慢路 16 步介入。
-// 阶梯封顶按原因分:探索/plan 停滞/上下文/空闲最高 warning 注入,
-// 绝不停轮(验证阶段被误报 paused 终止任务的教训);paused 只留给
-// 工具同类失败连击/相同失败调用重复这类硬卡死。
+// 阶梯 hint→warning→correct(强纠正),任何原因都不停轮:验证阶段
+// 误报、任务 3/4 时被 paused 终止的教训后,paused 阶梯整删。
 const (
 	botWatchExploreThreshold = 16
 	botWatchErrorStreak      = 3
@@ -39,7 +44,7 @@ const (
 // BotWatchEvent 是一次单机器人监听干预记录,随会话落盘。
 type BotWatchEvent struct {
 	At      time.Time `json:"at"`
-	Level   string    `json:"level"` // hint / warning / paused
+	Level   string    `json:"level"` // hint / warning / correct(旧落盘 paused 兼容展示)
 	Reasons []string  `json:"reasons,omitempty"`
 	Text    string    `json:"text"`
 	// Source 是干预来源:快路(watch-policy 进程内)/ 慢路(宿主扫描)。
@@ -176,7 +181,7 @@ func botWatchReasons(s *Session, sig botWatchSignals, now time.Time, cfg WatchCo
 	return reasons
 }
 
-func botWatchText(bot *Bot, sig botWatchSignals, reasons []string, level string) string {
+func botWatchText(bot *Bot, sess *Session, sig botWatchSignals, reasons []string, level string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "【监听·%s】%s", level, bot.Name)
 	parts := []string{}
@@ -206,21 +211,48 @@ func botWatchText(bot *Bot, sig botWatchSignals, reasons []string, level string)
 		sb.WriteString("请换策略推进:核对参数/原文、落盘第一版或派 subagent,不要原样重试。")
 	case "warning":
 		sb.WriteString("再次提醒:立即换策略并回报当前进度与下一步。")
-	case "paused":
-		sb.WriteString("监听已暂停本轮,请用户裁决:继续(发「继续」)、改方向,或停止。")
+	case "correct":
+		// 强纠正:不终止,给具体主线下一步,注入后继续生成。
+		sb.WriteString("强纠正(不终止任务,继续推进):")
+		sb.WriteString(botWatchNextStep(sess, reasons))
 	}
 	sb.WriteString("(宿主监听自动注入,不是用户消息。)")
 	return sb.String()
 }
 
-// botWatchPausable 判断原因集是否够格暂停停轮:只有硬卡死类。
-func botWatchPausable(reasons []string) bool {
-	for _, r := range reasons {
-		if r == WatchReasonToolFailures || r == WatchReasonRepeatedCall {
-			return true
+// botWatchNextStep 给强纠正的具体主线下一步:plan 剩余步优先,
+// 再按原因给换策略动作;真阻塞时明示标 blocked 而不是停下。
+func botWatchNextStep(sess *Session, reasons []string) string {
+	var parts []string
+	if sess != nil && sess.Todo != nil {
+		done, total := sess.Todo.Counts()
+		var remain []string
+		for _, step := range sess.Todo.Steps {
+			if step.Status != "completed" && len(remain) < 3 {
+				remain = append(remain, step.Content)
+			}
+		}
+		if total > 0 && len(remain) > 0 {
+			parts = append(parts, fmt.Sprintf("回到主线 plan(%d/%d 已完成),下一步:%s",
+				done, total, strings.Join(remain, " → ")))
 		}
 	}
-	return false
+	for _, r := range reasons {
+		switch r {
+		case WatchReasonRepeatedCall, WatchReasonToolFailures:
+			parts = append(parts, "相同失败不要原样重试:先读原文/核对参数与环境,换工具或换做法再落一刀")
+		case WatchReasonExploreOnly:
+			parts = append(parts, "停止探索,先 plan_set 或落盘第一版再迭代")
+		case WatchReasonWriteUnverified:
+			parts = append(parts, "先跑验证确认已写改动,再继续下一步")
+		case WatchReasonPlanStale:
+			parts = append(parts, "plan_update 同步真实进度,已完成步带 evidence 标记")
+		case WatchReasonContextHigh:
+			parts = append(parts, "优先收尾当前步并落盘,细节写进文件/plan 不要堆上下文")
+		}
+	}
+	parts = append(parts, "若确实阻塞,plan_update 标 blocked 并说明缺什么,然后做能做的部分,不要停下等裁决")
+	return strings.Join(parts, "；") + "。"
 }
 
 // scanBotSessions 是慢路一次扫描+干预;只在 UI 线程调用。
@@ -262,31 +294,20 @@ func (a *App) scanBotSessions(now time.Time, cfg WatchConfig) int {
 		}
 		st.level++
 		st.lastAt = now
+		// 阶梯 hint→warning→correct(强纠正);任何信号都不停轮,
+		// 强纠正注入具体下一步后继续生成,阶梯封顶 correct 重复注入。
 		level := "hint"
 		if st.level == 2 {
 			level = "warning"
 		} else if st.level >= 3 {
-			// paused 只给硬卡死:同类失败连击/相同失败调用重复。
-			// 探索类信号封顶 warning,注入后继续,不停轮。
-			if botWatchPausable(reasons) {
-				level = "paused"
-			} else {
-				level = "warning"
-			}
+			level = "correct"
 		}
-		text := botWatchText(bot, sig, reasons, level)
+		text := botWatchText(bot, s, sig, reasons, level)
 		s.WatchEvents = append(s.WatchEvents, BotWatchEvent{At: now, Level: level, Reasons: reasons, Text: text, Source: "慢路"})
 		if len(s.WatchEvents) > botWatchMaxEvents {
 			s.WatchEvents = s.WatchEvents[len(s.WatchEvents)-botWatchMaxEvents:]
 		}
-		if level == "paused" {
-			// 暂停请用户裁决:停掉本轮,事件与注入文本留在会话里可见。
-			_ = a.InsertContext(s.ID, text, "监听")
-			a.stopTurn(s)
-			delete(a.botWatchStates, s.ID)
-		} else {
-			_ = a.InsertContext(s.ID, text, "监听")
-		}
+		_ = a.InsertContext(s.ID, text, "监听")
 		acted++
 	}
 	if acted > 0 {
@@ -340,6 +361,9 @@ func (a *App) NoteWatchAlert(botID, turn int, level string, reasons []string, te
 	}
 	if level == "" {
 		level = "hint"
+	}
+	if level == "paused" {
+		level = "correct" // paused 阶梯已删,旧上报按强纠正计
 	}
 	a.apply(func() {
 		_, s := a.botTurn(botID, turn)
@@ -401,9 +425,11 @@ func (a *App) WatchPanelInfo() WatchPanelInfo {
 			"完成判定:工具 ≥8 次零写入零 plan 打回;无正文收尾打回一次,仍空明示中断",
 		},
 		Ladder: []string{
+			"原则:单机器人监听永不停轮——陪跑纠偏让机器人回主线持续任务直到完成,干预全部是注入后继续生成",
 			"hint:注入纠正提示(参数对照/落盘第一版/派 subagent)",
 			"warning:要求换策略并回报进度与下一步",
-			"paused:仅工具同类失败连击/相同失败调用重复时暂停本轮请用户裁决;探索类信号最高 warning,不停轮",
+			"correct 强纠正:带 plan 剩余步与具体换策略动作注入,继续推进;真阻塞标 blocked 做能做的部分",
+			"停轮只剩用户手动停止与 agent-loop 熔断(同工具同类失败连击的最后防线,附续跑快照),监听不触发停轮;编排 watch 同样不停轮,只提醒 leader/steer 注入",
 		},
 	}
 	names := map[int]string{}

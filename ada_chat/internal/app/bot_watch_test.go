@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -21,7 +22,7 @@ func exploreTools(n int) []*ToolCall {
 	return out
 }
 
-// 只探索场景:慢路注入 hint→warning 封顶,探索类信号绝不停轮(批 O3)。
+// 只探索场景:慢路 hint→warning→correct 强纠正,任何信号绝不停轮(批 P)。
 func TestBotWatchExploreLadder(t *testing.T) {
 	now := time.Now()
 	a := &App{
@@ -49,11 +50,11 @@ func TestBotWatchExploreLadder(t *testing.T) {
 	}
 	a.Sessions[0].Updated = now.Add(6 * time.Minute)
 	if got := a.scanBotSessions(now.Add(6*time.Minute), cfg); got != 1 {
-		t.Fatalf("第三级应再 warning,实际 %d", got)
+		t.Fatalf("第三级应强纠正,实际 %d", got)
 	}
 	evs = a.Sessions[0].WatchEvents
-	if evs[len(evs)-1].Level != "warning" {
-		t.Fatalf("探索类信号封顶 warning,不得 paused: %+v", evs)
+	if evs[len(evs)-1].Level != "correct" {
+		t.Fatalf("探索类第三级应 correct 强纠正: %+v", evs)
 	}
 	if !a.Sessions[0].Running() {
 		t.Fatal("探索类信号不得停轮")
@@ -143,7 +144,7 @@ func TestNoteWatchAlertBridgeAndPanelInfo(t *testing.T) {
 		t.Fatalf("面板事件流应新→旧带来源: %+v", info.Events)
 	}
 	joined := fmt.Sprint(info.Thresholds, info.Ladder)
-	for _, want := range []string{"12 步", "16 步", "paused"} {
+	for _, want := range []string{"12 步", "16 步", "correct", "永不停轮"} {
 		found := false
 		for _, line := range append(info.Thresholds, info.Ladder...) {
 			if len(line) >= len(want) {
@@ -190,8 +191,9 @@ func TestBotWatchVerifyShellNotExplore(t *testing.T) {
 	}
 }
 
-// 硬卡死仍可 paused:同类失败连击走满阶梯后停轮请裁决。
-func TestBotWatchErrorStreakStillPauses(t *testing.T) {
+// 批 P:硬卡死也不停轮——同类失败连击走满阶梯到强纠正,注入具体
+// 下一步后继续生成;监听永不终止单机器人会话。
+func TestBotWatchErrorStreakCorrectsNeverStops(t *testing.T) {
 	now := time.Now()
 	var tools []*ToolCall
 	for i := 0; i < 3; i++ {
@@ -213,10 +215,55 @@ func TestBotWatchErrorStreakStillPauses(t *testing.T) {
 		}
 	}
 	evs := a.Sessions[0].WatchEvents
-	if evs[len(evs)-1].Level != "paused" {
-		t.Fatalf("硬卡死第三级应 paused: %+v", evs)
+	last := evs[len(evs)-1]
+	if last.Level != "correct" {
+		t.Fatalf("硬卡死第三级应 correct 强纠正: %+v", evs)
 	}
-	if a.Sessions[0].Running() {
-		t.Fatal("paused 应停掉本轮")
+	if !a.Sessions[0].Running() {
+		t.Fatal("监听不得停轮,强纠正后应继续生成")
+	}
+	for _, want := range []string{"强纠正", "不要原样重试", "blocked"} {
+		if !strings.Contains(last.Text, want) {
+			t.Fatalf("强纠正应含 %q: %s", want, last.Text)
+		}
+	}
+	// 阶梯封顶 correct:再扫描仍注入强纠正,不停轮。
+	a.Sessions[0].Updated = now.Add(9 * time.Minute)
+	if got := a.scanBotSessions(now.Add(9*time.Minute), cfg); got != 1 {
+		t.Fatalf("封顶后应继续强纠正,实际 %d", got)
+	}
+	if evs := a.Sessions[0].WatchEvents; evs[len(evs)-1].Level != "correct" || !a.Sessions[0].Running() {
+		t.Fatalf("封顶 correct 且不停轮: %+v", evs)
+	}
+}
+
+// 批 P:强纠正带 plan 剩余步作主线下一步,任务接近完成时不终止。
+func TestBotWatchCorrectCarriesPlanRemainder(t *testing.T) {
+	now := time.Now()
+	sess := runningSession(1, 1, exploreTools(20))
+	sess.Updated = now
+	sess.Todo = &Todo{Title: "ftp 改 sftp", Updated: now, Steps: []TodoStep{
+		{Content: "核对半成品", Status: "completed"},
+		{Content: "补齐 UI 接线", Status: "completed"},
+		{Content: "清理残留", Status: "completed"},
+		{Content: "运行构建测试并汇报", Status: "in_progress"},
+	}}
+	a := &App{Bots: []*Bot{{ID: 1, Name: "程序员"}}, Sessions: []*Session{sess}}
+	cfg := DefaultWatchConfig()
+	for _, at := range []time.Duration{0, 3 * time.Minute, 6 * time.Minute} {
+		sess.Updated = now.Add(at)
+		if got := a.scanBotSessions(now.Add(at), cfg); got != 1 {
+			t.Fatalf("第 %v 应干预 1 次,实际 %d", at, got)
+		}
+	}
+	evs := sess.WatchEvents
+	last := evs[len(evs)-1]
+	if last.Level != "correct" || !sess.Running() {
+		t.Fatalf("应强纠正且不停轮: %+v running=%v", last, sess.Running())
+	}
+	for _, want := range []string{"3/4", "运行构建测试并汇报", "不终止任务"} {
+		if !strings.Contains(last.Text, want) {
+			t.Fatalf("强纠正应含 %q: %s", want, last.Text)
+		}
 	}
 }

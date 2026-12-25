@@ -111,7 +111,7 @@ export default {
     }
 
     function levelColor(ev) {
-      if (ev.level === 'paused') return theme.errorText || theme.fg
+      if (ev.level === 'correct' || ev.level === 'paused') return theme.errorText || theme.fg // paused 为旧事件兼容
       if (ev.level === 'warning') return theme.warningText || theme.tertiary
       return theme.tertiary
     }

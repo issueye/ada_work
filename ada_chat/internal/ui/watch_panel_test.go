@@ -35,7 +35,7 @@ func TestWatchPanelPageRendersWideAndNarrow(t *testing.T) {
 	tt.Frame()
 	for _, want := range []string{
 		"监听", "每机器人开关", "程序员", "监听开", "关闭监听",
-		"信号阈值", "12 步", "干预阶梯", "paused",
+		"信号阈值", "12 步", "干预阶梯", "永不停轮",
 		"监听事件", "快路", "慢路",
 	} {
 		waitUntil(t, tt, want)
