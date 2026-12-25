@@ -6,7 +6,9 @@ package install
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -183,11 +185,21 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 			return nil, fmt.Errorf("install: 插件 %s 缺少 ui.digest(签名要求产物摘要)", m.ID)
 		}
 	}
+	// assets 落点与已有文件重名在这里查:清单校验时未必有目录,
+	// 且下载落盘绝不许覆盖包内文件(覆盖即换掉已验签内容)。
+	// 资产本体已被声明分量绑定,不进附加文件摘要(下载前后摘要不变)。
+	if err := checkAssetPathsFree(srcDir, m); err != nil {
+		return nil, err
+	}
+	for name := range m.AssetCoveredPaths() {
+		covered[name] = true
+	}
 	extrasDigest, err := ada_plugin.ExtrasDigest(srcDir, covered, opts.MaxFiles, opts.MaxBytes)
 	if err != nil {
 		return nil, fmt.Errorf("install: 插件 %s 的附加文件无效: %w", m.ID, err)
 	}
-	info.Digest = ada_plugin.PayloadDigest(backendDigest, uiDigest, extrasDigest)
+	info.Digest = ada_plugin.PayloadDigestWithAssets(backendDigest, uiDigest, extrasDigest,
+		ada_plugin.AssetsDigest(m.Assets))
 	if m.Digest != "" && m.Digest != info.Digest {
 		return nil, fmt.Errorf("install: 插件的 digest 与产物不符(清单 %s,实际 %s):文件被篡改,或清单为旧版 digest 算法,需重新安装(重新签名发布)", m.Digest, info.Digest)
 	}
@@ -241,6 +253,58 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 		return nil, fmt.Errorf("install: 密钥 %q 的信任等级非法: %q", sig.KeyID, info.Trust)
 	}
 	return info, nil
+}
+
+// checkAssetPathsFree 查 assets 落点不与插件目录已有内容冲突:
+// 落点已存在时只接受「大小与 sha256 都与声明一致」(即已下载的资产本体,
+// 已装目录重验走这条);不一致即包内夹带同名文件或资产被篡改,拒绝——
+// 下载绝不覆盖包内文件。祖先路径是普通文件同样拒绝(落盘无处可放)。
+func checkAssetPathsFree(srcDir string, m *plugin.Manifest) error {
+	for _, a := range m.Assets {
+		parts := strings.Split(a.Path, "/")
+		for i := 1; i < len(parts); i++ {
+			ancestor := filepath.Join(srcDir, filepath.FromSlash(strings.Join(parts[:i], "/")))
+			if fi, err := os.Lstat(ancestor); err == nil && !fi.IsDir() {
+				return fmt.Errorf("install: 插件 %s 的 assets %q 落点祖先 %s 是已有文件,无法落盘",
+					m.ID, a.Name, strings.Join(parts[:i], "/"))
+			}
+		}
+		full := filepath.Join(srcDir, filepath.FromSlash(a.Path))
+		fi, err := os.Lstat(full)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return fmt.Errorf("install: 检查 assets %q 落点失败: %w", a.Name, err)
+		}
+		if !fi.Mode().IsRegular() || fi.Size() != a.Size {
+			return fmt.Errorf("install: 插件 %s 的 assets %q 落点 %s 已有文件且与声明不符,拒绝覆盖",
+				m.ID, a.Name, a.Path)
+		}
+		sum, err := fileSHA256Hex(full)
+		if err != nil {
+			return fmt.Errorf("install: 读取 assets %q 已有落点失败: %w", a.Name, err)
+		}
+		if sum != a.SHA256 {
+			return fmt.Errorf("install: 插件 %s 的 assets %q 落点 %s 已有文件且哈希与声明不符,拒绝覆盖",
+				m.ID, a.Name, a.Path)
+		}
+	}
+	return nil
+}
+
+// fileSHA256Hex 计算文件内容的小写 hex sha256(与 assets 声明同口径)。
+func fileSHA256Hex(full string) (string, error) {
+	f, err := os.Open(full)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // List 读取安装根目录的索引;索引不存在时返回空列表。

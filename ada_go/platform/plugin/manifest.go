@@ -58,6 +58,9 @@ func HostMethodAllowed(declared []string, method string) bool {
 // Skill 是插件自带技能的声明(名称/描述/路径)。
 type Skill = ada_plugin.Skill
 
+// Asset 是大文件资产声明(下载来源/哈希/大小/落点,见 ada_plugin/assets.go)。
+type Asset = ada_plugin.Asset
+
 // PluginPathPlaceholder 在技能路径里代表插件目录的绝对路径。
 const PluginPathPlaceholder = ada_plugin.PluginPathPlaceholder
 

@@ -82,6 +82,12 @@ type sources struct {
 	manifestHost            string
 	manifestHostMethods     string
 	manifestTrust           string
+	manifestAssets          string
+	assetName               string
+	assetURL                string
+	assetSHA256             string
+	assetSize               string
+	assetPath               string
 	injectRequired          string
 	injectOptional          string
 	injectVersions          string
@@ -153,6 +159,7 @@ func loadSources() (*sources, error) {
 	// 字段被删时生成直接失败,不产出与清单对不上的类型。
 	manifest := reflect.TypeOf(ada_plugin.PluginManifest{})
 	inject := reflect.TypeOf(ada_plugin.Inject{})
+	asset := reflect.TypeOf(ada_plugin.Asset{})
 	fields := []struct {
 		dst  *string
 		typ  reflect.Type
@@ -165,6 +172,12 @@ func loadSources() (*sources, error) {
 		{&s.manifestHost, manifest, "Host"},
 		{&s.manifestHostMethods, manifest, "HostMethods"},
 		{&s.manifestTrust, manifest, "Trust"},
+		{&s.manifestAssets, manifest, "Assets"},
+		{&s.assetName, asset, "Name"},
+		{&s.assetURL, asset, "URL"},
+		{&s.assetSHA256, asset, "SHA256"},
+		{&s.assetSize, asset, "Size"},
+		{&s.assetPath, asset, "Path"},
 		{&s.injectRequired, inject, "Required"},
 		{&s.injectOptional, inject, "Optional"},
 		{&s.injectVersions, inject, "Versions"},
@@ -326,17 +339,33 @@ export interface ServiceVersionDeclaration {
 }
 
 /**
+ * 清单 %s 的一项:大文件资产声明。本体不进插件包,安装后按声明从
+ * https 下载到插件目录内 %s;声明进组合摘要与安装同意(名称/大小/
+ * 来源域名逐项展示),改声明即验签失败。%s 为 64 位小写 hex,
+ * %s 为字节数(1..2GiB),%s 为插件目录内相对路径。
+ */
+export interface PluginAsset {
+  %s: string
+  %s: string
+  %s: string
+  %s: number
+  %s: string
+}
+
+/**
  * 清单的权限声明部分:%s 约束 seam 调用链,%s 约束 TS 脚本能调到的
  * 宿主命名空间,两套词表管同一批资源的两个入口,对应关系见
  * CapHostNamespaces。%s 是 ada:host.invoke 可调的宿主反向方法
  * 白名单(精确名如 "bot.send",或尾部通配如 "memory.*";未声明 =
  * 零反向方法,内置插件也不例外)。%s 取值见 TrustLevel。
+ * %s 是大文件资产声明(见 PluginAsset),非空同样触发安装同意。
  */
 export interface ManifestPermissionDeclaration {
   %s?: Cap[]
   %s?: HostGrant[]
   %s?: string[]
   %s?: TrustLevel
+  %s?: PluginAsset[]
 }
 
 /**
@@ -368,8 +397,10 @@ export interface ServiceSpec {
 		s.injectRequired, s.injectOptional, s.injectVersions,
 		s.manifestProvideVersions,
 		s.manifestProvide, s.manifestProvideVersions, s.manifestInject,
-		s.manifestCaps, s.manifestHost, s.manifestHostMethods, s.manifestTrust,
-		s.manifestCaps, s.manifestHost, s.manifestHostMethods, s.manifestTrust,
+		s.manifestAssets, s.assetPath, s.assetSHA256, s.assetSize, s.assetPath,
+		s.assetName, s.assetURL, s.assetSHA256, s.assetSize, s.assetPath,
+		s.manifestCaps, s.manifestHost, s.manifestHostMethods, s.manifestTrust, s.manifestAssets,
+		s.manifestCaps, s.manifestHost, s.manifestHostMethods, s.manifestTrust, s.manifestAssets,
 		s.manifestInject, s.injectVersions,
 	)
 	return b.String()
@@ -453,12 +484,20 @@ func (s *sources) renderReference() string {
 - 必需依赖不兼容 → 装配计划阻断,不半启动;可选依赖不兼容 → 告警并按缺失处理。
 - 精确 semver 判定在装配计划;内核运行时只做整数主版本下/上界门控
   (contract.Inject 的 MinVersion 含、MaxVersion 不含)。
+
+## 大文件资产声明(清单 `+"`%s`"+`)
+
+- 每项:`+"`%s`"+`(唯一名)、`+"`%s`"+`(仅 https)、`+"`%s`"+`(64 位小写 hex)、
+  `+"`%s`"+`(字节数,1..2GiB)、`+"`%s`"+`(插件目录内相对路径)。
+- 本体不进插件包,安装后按声明下载;声明进组合摘要与安装同意
+  (名称/大小/来源域名逐项展示),改声明即验签失败。
 `,
 		codeList(s.trustLevels, "—"),
 		codeList(s.kernelCodes, "—"),
 		codeList(s.fiberStates, "—"),
 		s.manifestProvideVersions, s.manifestProvide, ada_plugin.DefaultServiceVersion,
 		s.manifestInject, s.injectVersions,
+		s.manifestAssets, s.assetName, s.assetURL, s.assetSHA256, s.assetSize, s.assetPath,
 	)
 	return b.String()
 }

@@ -106,17 +106,33 @@ export interface ServiceVersionDeclaration {
 }
 
 /**
+ * 清单 assets 的一项:大文件资产声明。本体不进插件包,安装后按声明从
+ * https 下载到插件目录内 path;声明进组合摘要与安装同意(名称/大小/
+ * 来源域名逐项展示),改声明即验签失败。sha256 为 64 位小写 hex,
+ * size 为字节数(1..2GiB),path 为插件目录内相对路径。
+ */
+export interface PluginAsset {
+  name: string
+  url: string
+  sha256: string
+  size: number
+  path: string
+}
+
+/**
  * 清单的权限声明部分:caps 约束 seam 调用链,host 约束 TS 脚本能调到的
  * 宿主命名空间,两套词表管同一批资源的两个入口,对应关系见
  * CapHostNamespaces。hostMethods 是 ada:host.invoke 可调的宿主反向方法
  * 白名单(精确名如 "bot.send",或尾部通配如 "memory.*";未声明 =
  * 零反向方法,内置插件也不例外)。trust 取值见 TrustLevel。
+ * assets 是大文件资产声明(见 PluginAsset),非空同样触发安装同意。
  */
 export interface ManifestPermissionDeclaration {
   caps?: Cap[]
   host?: HostGrant[]
   hostMethods?: string[]
   trust?: TrustLevel
+  assets?: PluginAsset[]
 }
 
 /**

@@ -129,11 +129,16 @@ func verifyEnvelope(m *plugin.Manifest, artifact *ap.Manifest, keys map[string]e
 	// 纯 UI 插件能独立重算组合摘要(UI 产物 + 附加文件);
 	// 全栈插件的 backendDigest 只有安装端知道,桌面只信签名里的组合摘要。
 	if m.IsUIOnly() {
-		extras, err := ap.ExtrasDigest(m.Dir, ap.UICoveredPaths(m.UIDir(), artifact), 0, 0)
+		// 资产落点不进附加文件(本体由 assets 声明分量绑定,下载前后摘要不变)。
+		covered := ap.UICoveredPaths(m.UIDir(), artifact)
+		for name := range m.AssetCoveredPaths() {
+			covered[name] = true
+		}
+		extras, err := ap.ExtrasDigest(m.Dir, covered, 0, 0)
 		if err != nil {
 			return fmt.Errorf("插件 %s 的附加文件无效: %w", m.ID, err)
 		}
-		if sig.Digest != ap.PayloadDigest("", artifact.Digest, extras) {
+		if sig.Digest != ap.PayloadDigestWithAssets("", artifact.Digest, extras, ap.AssetsDigest(m.Assets)) {
 			return fmt.Errorf("插件 %s 的签名摘要与产物不符:文件被篡改,或为旧版 digest 算法签名,需重新安装(重新签名发布)", m.ID)
 		}
 	}

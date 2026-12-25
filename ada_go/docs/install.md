@@ -14,11 +14,24 @@ platform/host/cli     verify / install / list 命令
 
 ## 2. 签名格式
 
-签名覆盖组合摘要:后端 Artifact、UI 产物、附加文件三分量统一绑定
-(`ada_plugin.PayloadDigest(backendDigest, uiDigest, extrasDigest)`,缺失分量为 `""`):
+签名覆盖组合摘要:后端 Artifact、UI 产物、附加文件、assets 声明四分量统一绑定
+(`ada_plugin.PayloadDigestWithAssets(backendDigest, uiDigest, extrasDigest, assetsDigest)`,缺失分量为 `""`):
 
 ```
-组合摘要 = sha256("ada-plugin-payload-v2\n" + backendDigest + "\n" + uiDigest + "\n" + extrasDigest)
+组合摘要 = sha256("ada-plugin-payload-v2\n" + backendDigest + "\n" + uiDigest + "\n" + extrasDigest [+ "\n" + assetsDigest])
+```
+
+**assets 声明**(大文件资产):清单 `assets[]` 每项 `{name,url,sha256,size,path}`——
+本体不进插件包,安装后按声明下载到插件目录内 `path`。校验(agent/ui 两侧同口径):
+`name` 非空唯一(≤64 项);`url` 必须 https(拒 http/file、带凭据/fragment);
+`sha256` 为 64 位小写 hex;`size` 在 1..2GiB;`path` 为规范相对路径
+(拒绝对路径/`..`/反斜杠/非规范写法),彼此不重复(大小写折叠与父子撞名一并拒),
+不落在 `plugin.json`/`plugin.sig.json`/`ui.manifest.json` 保留名上。
+落点与包内已有文件重名在 `VerifyDir` 查:已有文件只接受大小与哈希都与声明一致
+(已下载本体,已装目录重验),否则拒绝覆盖。`assetsDigest` 按 `name` 排序逐项喂五字段,
+改任一字段(URL/哈希/大小/路径/名称)组合摘要必变、验签失败;**无 assets 时
+组合摘要与三分量时代逐字一致**,旧签名/索引/仓库摘要不失效。资产本体不进
+附加文件摘要(由声明分量绑定),下载前后组合摘要不变。
 原文 = "ada-plugin-v2\n" + <plugin.json 原文> + "\n" + <组合摘要>
 签名 = ed25519(privateKey, 原文)
 ```
@@ -102,12 +115,12 @@ go run ./cmd/ada repo <仓库索引 URL> [-keys 密钥文件] [-require-repo-sig
 `-keep` 保留旧版本作为回滚点;`rollback` 删除当前最新版本并把索引回退到次新版本(需要先 `-keep` 升级过)。
 `repo` 通过 HTTP 读取**在线仓库索引**(`repo.json`,上限 1 MiB/20s),可选验签同目录 `repo.sig.json`;只读索引,**不下载插件**。
 `-repo-url` 让 `update` 走**在线仓库**:索引条目可带 `source`(artifact zip URL),下载→安全解包(拒绝路径逃逸/符号链接,16 MiB/1000 文件上限)→校验摘要→`Upgrade`。`repo.json` 可用 `repo.sig.json` 签名(Ed25519,消息 `ada-repo-v2\n<索引原文>`);`-require-repo-signature` 要求仓库必须带签名。`repo.json` 列出 `{id,version,dir,digest}`,按 semver 选最高版本、校验摘要后复用 `Upgrade`;已是最新/降级/摘要不匹配/目录逃逸都拒绝。
-`-yes` 是**安装同意**:插件声明了任一权限(`caps` / `host` 宿主命名空间 / `ui.capabilities` 界面能力)时,没有 `-yes` 会先逐类展示全部权限并拒绝安装(退出码 2);无 `caps` 但有 `host:["shell"]` 同样拦截,三类全空才免同意。`verify` 同样逐类展示三类权限。
+`-yes` 是**安装同意**:插件声明了任一权限(`caps` / `host` 宿主命名空间 / `hostMethods` / `ui.capabilities` 界面能力 / `assets` 资产下载)时,没有 `-yes` 会先逐类展示全部权限并拒绝安装(退出码 2);无 `caps` 但有 `host:["shell"]` 或 `assets` 同样拦截,五类全空才免同意。`assets` 逐项展示名称、大小(字节)与来源域名。`verify` 同样逐类展示五类权限。
 
 ## 6. 偏差与边界
 
 1. **本机索引/卸载/升级/回滚/离线/在线更新 + 安装锁已实现**:同一 `destRoot` 上的 platform/install/uninstall/upgrade/rollback 由 `.install.lock` 串行化(锁被占用即失败);锁超过 `InstallLockTTL`(10 分钟)视为崩溃残留并回收。artifact 不单独签名,靠索引签名+digest。
-2. **安装同意只有 CLI 级**:`-yes` 让 `ada install` 在展示全部权限(caps/host/ui.capabilities)后继续;桌面确认框/逐项授权未实现,`-yes` 是一次性整体同意。
+2. **安装同意只有 CLI 级**:`-yes` 让 `ada install` 在展示全部权限(caps/host/hostMethods/ui.capabilities/assets)后继续;桌面确认框/逐项授权未实现,`-yes` 是一次性整体同意。
 3. **没有 `$ADA_HOME/keys` 与官方 keyring**:key ring 由调用方显式提供。
 4. **安装 trust 已进入 caps 授权表**:`install.LoadDir` 按 `index.json` 选出每个 id 的最新版本,
    并用索引 trust 覆盖清单自述;CLI/server 识别安装根目录后交给
@@ -160,6 +173,11 @@ go run ./cmd/ada repo <仓库索引 URL> [-keys 密钥文件] [-require-repo-sig
 | 附加文件签名覆盖/篡改检出/排序确定 | `install.TestSignedExtrasTamperDetected`、`TestExtrasDigestInInfo`、`ada_plugin.TestExtrasDigest*` |
 | 旧算法签名拒绝(明示重新安装) | `install.TestOldSignatureRejected` |
 | ui/ 清单外文件进摘要、附加超限拒绝 | `install.TestUIStrayFileAndOversizeExtra` |
+| assets 非法声明逐项拒绝(http/坏哈希/超限/逃逸/重名/保留名,两侧) | `ada_plugin.TestAssetsRejected` |
+| assets 摘要随声明变化、重排不变、无声明摘要不变 | `ada_plugin.TestAssetsDigestBindsDeclaration`、`TestPayloadDigestWithAssets` |
+| assets 声明签名绑定、篡改 URL 验签失败 | `install.TestSignedAssetsDeclarationBound` |
+| assets 落点已有文件:一致接受/不一致拒绝覆盖、下载前后摘要不变 | `install.TestAssetsPathExistingFile` |
+| consent 展示资产名称/大小/来源域名 | `install/cli.TestConsentCoversAllPermissions`(只有 assets) |
 
 ## 8. 下一步
 

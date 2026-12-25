@@ -183,6 +183,10 @@ type PluginManifest struct {
 	// Skills 是插件自带的技能;技能文件放插件包 skills/ 下,由宿主装载成
 	// 模型可见的技能(与工作区里的技能同一套清单)。
 	Skills []Skill `json:"skills,omitempty"`
+	// Assets 是大文件资产声明:本体不进插件包,安装后按声明从 https
+	// 下载到插件目录内 Path(哈希/大小在声明里,进组合摘要与安装同意)。
+	// 形状校验见 assets.go;下载与落盘在安装侧。
+	Assets []Asset `json:"assets,omitempty"`
 
 	// —— legacy 字段(仅 ada_t 兼容旧清单;agent 侧一律拒绝) ——
 	//
@@ -384,6 +388,9 @@ func (m *PluginManifest) ValidateAgent() error {
 	if err := m.validateSkills(); err != nil {
 		return err
 	}
+	if err := m.validateAssets(); err != nil {
+		return err
+	}
 	if m.Runtime != nil {
 		if m.Runtime.Pool < 0 {
 			return fmt.Errorf("plugin %s: runtime.pool 不能为负,得到 %d", m.ID, m.Runtime.Pool)
@@ -486,6 +493,9 @@ func (m *PluginManifest) ValidateUI() error {
 		return err
 	}
 	if err := m.validateMechanismFor(); err != nil {
+		return err
+	}
+	if err := m.validateAssets(); err != nil {
 		return err
 	}
 	seenDeps := map[string]bool{}

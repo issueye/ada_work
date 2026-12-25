@@ -76,6 +76,7 @@ plugins/<id>/
 | `hostMethods` | TS 插件经 `ada:host.invoke` 可调的宿主反向方法白名单：精确名（`bot.send`）或尾部通配（`memory.*`），通配只许尾部 `.*`。未声明 = **零反向方法**（内置也不例外）；未声明的方法 dispatch 前 `EDENIED` 拒绝。声明了却没在 `host` 开 `host` 命名空间，校验期报错。见 §4.0.2 |
 | `host` | TS 插件的宿主命名空间白名单：`fs` / `shell` / `secrets` / `plan` / `session` / `llm` / `prompt` / `tools` / `workspace` / `sched` / `subagent` / `jobs` / `host` / `ask` / `net` / `env`(词表由贡献者 `vocab.json` 声明、生成聚合到 `platform/caps`,未知/拼错命名空间清单校验期报错)。缺省（未声明）= **零命名空间**；显式给出（含 `[]`）= 只开放列出的命名空间；`"*"` = 全部开放。见 §4.0.2 |
 | `runtime.pool` + `stateless` | TS 插件 worker 槽位数（`{"runtime":{"pool":2}}`）。`pool>1` 必须同时 `"stateless": true`，上限 8。见 §4.0.3 |
+| `assets` | 大文件资产声明数组：每项 `{name,url,sha256,size,path}`，本体不进插件包、安装后按声明下载到插件目录内 `path`。`url` 仅 https，`sha256` 64 位小写 hex，`size` 1..2GiB，`path` 规范相对路径且不与包内文件/保留名重名。声明进组合摘要与安装同意（名称/大小/来源域名逐项展示）。见 [install.md](install.md) §2 |
 | `trust` | 由安装来源决定；磁盘上的 TS 插件一律 third-party |
 | `config` | **不要写**：参数属于 preset 的 `patch` |
 
