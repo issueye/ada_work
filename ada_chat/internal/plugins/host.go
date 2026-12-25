@@ -282,6 +282,18 @@ type Host struct {
 	// computerExposed 记录已 ExposeHost 的 computer.* 方法,补暴露时去重。
 	computerExposed map[string]bool
 
+	// index 是独立 ada_index 进程的当前代(见 index.go):exe/参数变化
+	// 整代更换。indexOpened 是本代已 index.open 的 root 集(open-once),
+	// indexOpening 合并并发首查的打开;indexStatusCache 供进程详情行。
+	indexMu               sync.Mutex
+	indexExe              string
+	index                 *indexClient
+	indexOpened           map[string]bool
+	indexOpening          map[string]chan struct{}
+	indexStatusCache      indexStatus
+	indexStatusAt         time.Time
+	indexStatusRefreshing bool
+
 	// rpcLink 由桌面入口注入（bot.Supervisor 的真实实现），负责 -listen / -relay
 	// 子进程；测试可换成替身。插件只经 host.rpclink.* 访问，不直接起进程。
 	rpcLink RPCLinkBackend
@@ -378,6 +390,7 @@ func (h *Host) Stop() {
 	if h.computer != nil {
 		h.computer.Close()
 	}
+	h.StopIndexProcess()
 	if h.rpcLink != nil {
 		h.rpcLink.RPCLinkClose()
 	}

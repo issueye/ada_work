@@ -87,6 +87,14 @@ supervisor 把四层外部目录按等级序注入 `ADA_RPC_PLUGIN_DIRS`，每�
   隐藏并明示需先选机器人。行头徽标同样分层：「全局已停用」与
   「此机器人已开/已关」分开出现，不压成一个「已停用」。
 
+`index-helper`（项目索引工具，ada_index 侧车）归**全局级**：宿主在
+`internal/ui/plugin_levels.go` 的 `registeredPluginLevels` 登记其
+等级，目录扫描未命中时按全局标（不落「caps 报告过=内置」兜底）；
+扫描命中更高信任层同 id 时以扫描为准。启停与其它全局插件一致走
+三态覆盖：全局默认停用、或某机器人显式关，都会让该机器人进程的
+有效停用集包含它，宿主 `index.*` 反向 handler 也按同一折算拒绝
+并提示回退 `search_files`。
+
 ## 后续（未做）
 
 - per-bot plugin config 覆盖：本批只做启停覆盖，配置覆盖留后续。

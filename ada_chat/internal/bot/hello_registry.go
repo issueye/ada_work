@@ -310,6 +310,21 @@ var helloExtensions = []helloExtension{
 			g.handleGatewayComputer(reg)
 		},
 	},
+	{
+		// 项目索引:ada_index 独立进程的反向面。root 由会话绑定解析
+		// (模型自带 root 被拒),两侧都声明,移动端会话同样可用;
+		// 进程缺失/index-helper 停用时 handler 报明确错误供回退
+		// search_files。静态方法表,不随进程 hello.methods 变化。
+		Names:   []string{"index"},
+		Declare: sideDesktop | sideGateway,
+		Methods: []string{"index.search", "index.touch", "index.status"},
+		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
+			s.handleIndexDesktop(r, reg)
+		},
+		registerGateway: func(g *rpcLinkGateway, reg helloRegistrar, botID int) {
+			g.handleIndexGateway(reg, botID)
+		},
+	},
 }
 
 // helloExtensionNames 生成某一侧的 hello 扩展声明列表(登记顺序)。

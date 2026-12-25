@@ -97,7 +97,7 @@ func TestScanPluginManifestShapes(t *testing.T) {
 // TestResolvePluginLevel 守住未命中扫描时的诚实标注:内置 UI 与
 // caps 报告的按内置,其余未知;内置不被外部同 id 影子。
 func TestResolvePluginLevel(t *testing.T) {
-	scanned := map[string]pluginLevel{"ext": levelWorkspace, "todo-panel": levelPrivate}
+	scanned := map[string]pluginLevel{"ext": levelWorkspace, "todo-panel": levelPrivate, "index-helper": levelPrivate}
 	cases := []struct {
 		id     string
 		source PluginSource
@@ -109,6 +109,15 @@ func TestResolvePluginLevel(t *testing.T) {
 		{"disk-ui", SourceDesktop, levelUnknown},
 		{"ghost", SourceDesktop, levelUnknown},
 		{"orphan-override", 0, levelUnknown},
+		// index-helper 登记为全局级:扫描命中更高信任层时以扫描为准
+		// (上面 scanned 里是机器人层),未命中时按全局标,不落内置兜底。
+		{"index-helper", SourceBot, levelPrivate},
+	}
+	if got := resolvePluginLevel("index-helper", SourceBot, nil); got != levelGlobal {
+		t.Fatalf("index-helper 未命中扫描应标全局,实际 %v", got)
+	}
+	if got := resolvePluginLevel("index-helper", 0, map[string]pluginLevel{"index-helper": levelGlobal}); got != levelGlobal {
+		t.Fatalf("index-helper 全局目录命中应标全局,实际 %v", got)
 	}
 	for _, tc := range cases {
 		if got := resolvePluginLevel(tc.id, tc.source, scanned); got != tc.want {

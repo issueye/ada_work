@@ -75,6 +75,9 @@ func mergeSettingsPrefs(baseline, draft, current app.Prefs) app.Prefs {
 	if draft.WatchMaxPerHour != baseline.WatchMaxPerHour {
 		out.WatchMaxPerHour = draft.WatchMaxPerHour
 	}
+	if draft.SemanticIndexModel != baseline.SemanticIndexModel {
+		out.SemanticIndexModel = draft.SemanticIndexModel
+	}
 	// out 从 current 出发，以下字段有意不由常规设置表单覆盖：
 	// BotTemplates、DisabledPlugins、Onboarded、Providers、ActiveProvider、
 	// ThinkingTags。单个 Provider/Endpoint/Model/APIKey 是其后由

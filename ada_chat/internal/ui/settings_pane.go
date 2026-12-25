@@ -466,7 +466,49 @@ func (u *UI) settingsRobotGroups(f *form.Form[app.Prefs]) []components.SettingsG
 				})
 			},
 		},
+		{
+			ID: "semantic-index-model", Title: "语义索引模型",
+			Description: "开启后下载 potion-code-16M-v2（约 33MB）到数据目录，项目索引可做语义检索；关闭时纯 BM25 关键词检索",
+			Keywords:    []string{"语义索引", "模型", "索引", "embedding", "potion", "下载"},
+			Build: func(c *mui.Context) {
+				settingsFieldControl(c, f, "semanticindex", f.Values.SemanticIndexModel, func() {
+					choiceSwitch(c, &f.Values.SemanticIndexModel, "语义索引模型")
+				})
+			},
+		},
+		{
+			ID: "semantic-index-model-status", Title: "模型状态",
+			Description: "下载进度与就绪状态；校验不符的文件会被删除并报错",
+			Keywords:    []string{"语义索引", "模型状态", "下载进度", "重试"},
+			Content: func(c *mui.Context) {
+				u.semanticIndexModelStatus(c, f)
+			},
+		},
 	}}}
+}
+
+// semanticIndexModelStatus 是语义索引模型的状态行(页内展开,不加弹窗):
+// 已保存开关决定下载,草稿刚打开未保存时明示保存后才开始下载;
+// 失败时给重试按钮,下载中显示进度(状态变化经 App 监听重绘)。
+func (u *UI) semanticIndexModelStatus(c *mui.Context, f *form.Form[app.Prefs]) {
+	tk := theme.TokensOf(c)
+	st := u.App.IndexModelStatus()
+	label := st.Label()
+	if f.Values.SemanticIndexModel && !u.App.Prefs.SemanticIndexModel {
+		label = "保存设置后开始下载"
+	}
+	mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+		mui.Text(c, label).FontSize(fontCaption).TextColor(tk.TextSecondary)
+		if st.State == app.IndexModelFailed && u.App.Prefs.SemanticIndexModel {
+			if kit.Button(c, "重试下载", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.App.RetryIndexModelDownload()
+				c.Invalidate()
+			}
+		}
+	})
+	if st.Dir != "" {
+		mui.Text(c, st.Dir).FontSize(fontCaption).TextColor(tk.TextTertiary)
+	}
 }
 
 // settingsSkillAuditGroups 是「技能自检」:定期盘点回顾生成的技能,处理重复/过期。

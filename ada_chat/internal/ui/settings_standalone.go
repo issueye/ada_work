@@ -333,6 +333,9 @@ func (u *UI) commitStandalonePrefs(c *mui.Context, next app.Prefs, explicit bool
 		return err
 	}
 	u.settingsPrefsBaseline = cloneSettingsPrefs(next)
+	if old.SemanticIndexModel != next.SemanticIndexModel {
+		u.App.ApplySemanticIndexModelSetting()
+	}
 	if old.SkillAuditOff != next.SkillAuditOff ||
 		old.SkillAuditIntervalHours != next.SkillAuditIntervalHours ||
 		old.SkillAuditDryRun != next.SkillAuditDryRun ||
@@ -356,6 +359,7 @@ func (u *UI) syncImmediateDrafts(p app.Prefs) {
 	f.Accent = design.NormalizeAccent(p.Accent)
 	f.Skin = design.NormalizeSkin(p.Skin)
 	f.EnterToSend = p.EnterToSend
+	f.SemanticIndexModel = p.SemanticIndexModel
 	f.SkillAuditOff = p.SkillAuditOff
 	f.SkillAuditDryRun = p.SkillAuditDryRun
 	f.SkillAuditPolishOff = p.SkillAuditPolishOff
@@ -382,6 +386,7 @@ func (u *UI) flushImmediateSettings(c *mui.Context) {
 		next.Skin = draft
 	}
 	next.EnterToSend = f.EnterToSend
+	next.SemanticIndexModel = f.SemanticIndexModel
 	next.SkillAuditOff = !u.skillAuditOnDraft
 	next.SkillAuditDryRun = f.SkillAuditDryRun
 	next.SkillAuditPolishOff = !u.skillAuditPolishOnDraft

@@ -371,6 +371,9 @@ func New(a *app.App) *UI {
 	}
 	// 每次打开窗口都从「全部收起」开始：侧栏只留机器人行，
 	// 不把上次运行中展开的会话带回来（这些状态本来就只在本次运行里）。
+	// 语义索引模型下载进度在后台变化:通知时重绘本窗口,设置页状态行
+	// 才看得到进度/失败/就绪(回调已在 App 侧节流)。
+	a.AddIndexModelListener(func() { u.invalidateOwnWindow() })
 	u.collapseAllSidebar()
 	// 第一次启动且还没有机器人:先看引导页。已有机器人的老用户不打扰。
 	u.onboardActive = a.NeedsOnboarding()

@@ -85,17 +85,27 @@ Windows 子进程用 `HideWindow` 隐藏控制台但保留管道句柄。
 
 - **sidecar 注册表** `ada_chat/cmd/ada_chat/sidecar.go` 的
   `sidecarSpecs`：每条登记含进程管理 id/名称/说明、hello 扩展名
-  （`host.pty` / `host.computer`）、exe 定位（env 覆盖键 + 程序名 +
-  源码目录，查找顺序见 `resolveSidecar`）、装配（`Use`）、状态
-  （`Status`）、停止（`Stop`）与可选子会话行（`Sessions`，PTY 的
-  交互 shell）。进程管理列表与停止、桌面入口装配都由表驱动
+  （`host.pty` / `host.computer` / `index`）、exe 定位（env 覆盖键 +
+  程序名 + 源码目录，查找顺序见 `resolveSidecar`）、装配（`Use`）、
+  状态（`Status`）、停止（`Stop`）、可选子会话行（`Sessions`，PTY
+  的交互 shell）与可选动态说明行（`DetailFunc`，ada_index 的覆盖率/
+  generation/模型状态）。进程管理列表与停止、桌面入口装配都由表驱动
   （`processes.go` / `main.go` 遍历登记），不再逐插件写分支。
+  ada_index（`ADA_INDEX_EXE`，源码 `plugins/ada_index`）启动参数为
+  `--data-dir <数据目录/index>`，语义模型开启且就绪时另加
+  `--model-dir <数据目录/models/potion-code-16M-v2>`，关时不传
+  （纯 BM25）；模型默认关、显式开启才下载并整文件 SHA256 校验
+  （`internal/app/index_model.go`）。反向方法 `index.search/touch/
+  status` 的 root 只认会话绑定的工作区，模型自带 root 被拒；首次
+  search/touch 宿主 open-once 自动 `index.open`，不按会话引用计数，
+  进程重启后下一次调用重开。
 - **hello 扩展登记表** `ada_chat/internal/bot/hello_registry.go` 的
   `helloExtensions`：反向扩展的声明与 handler 注册单源化（注册即
   声明）。每条登记含声明名、声明侧（桌面直连 / 网关子 agent，两侧
   hello 扩展列表都从登记表生成）、静态方法全集或动态方法前缀
   （`host.pty.*` / `host.computer.*` 来自 sidecar `hello.methods`）、
-  两侧注册函数。网关只声明 `host.computer` 与 `memory`；`ask.request`
+  两侧注册函数。网关声明 `host.computer`、`memory` 与 `index`；
+  `ask.request`
   在网关注册转发给手机但不声明，登记里以 `ForwardNote` 明示理由。
   门禁：声明了必须有同侧 handler、未声明注册必须有理由、实际注册
   方法必须落在登记内且静态方法一个不少（注册期核对打日志，

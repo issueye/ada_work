@@ -17,7 +17,7 @@ import (
 // 集合、网关声明集合与单源化前的手写列表一致(网关顺序改为登记序)。
 func TestHelloExtensionNamesFromRegistry(t *testing.T) {
 	desktop := helloExtensionNames(sideDesktop)
-	wantDesktop := []string{"bot", "bot.task", "ask", "bus", "memory", "skill", "terminal", "host.pty", "host.computer"}
+	wantDesktop := []string{"bot", "bot.task", "ask", "bus", "memory", "skill", "terminal", "host.pty", "host.computer", "index"}
 	if !reflect.DeepEqual(desktop, wantDesktop) {
 		t.Fatalf("桌面 hello 扩展 = %v, want %v", desktop, wantDesktop)
 	}
@@ -27,8 +27,8 @@ func TestHelloExtensionNamesFromRegistry(t *testing.T) {
 	gateway := helloExtensionNames(sideGateway)
 	sorted := append([]string(nil), gateway...)
 	sort.Strings(sorted)
-	if !reflect.DeepEqual(sorted, []string{"host.computer", "memory"}) {
-		t.Fatalf("网关 hello 扩展集合 = %v, want [host.computer memory]", gateway)
+	if !reflect.DeepEqual(sorted, []string{"host.computer", "index", "memory"}) {
+		t.Fatalf("网关 hello 扩展集合 = %v, want [host.computer index memory]", gateway)
 	}
 }
 
@@ -126,7 +126,7 @@ func TestBindRPCRegistersRegistryMethods(t *testing.T) {
 }
 
 // TestRegisterHelloGatewayMethods 守住网关侧实际注册全集:ask 转发、
-// memory 全集、host.computer.* 协议表,且不注册桌面专属扩展。
+// memory 全集、host.computer.* 协议表、index.*,且不注册桌面专属扩展。
 func TestRegisterHelloGatewayMethods(t *testing.T) {
 	g := &rpcLinkGateway{s: &Supervisor{}}
 	rec := &recordingRegistrar{}
@@ -139,7 +139,7 @@ func TestRegisterHelloGatewayMethods(t *testing.T) {
 		seen[m] = true
 	}
 	// 网关 computer 有协议表兜底:宿主未就绪也注册 host.computer.*。
-	for _, want := range []string{client.MethodAsk, "memory.search", "host.computer.screenshot"} {
+	for _, want := range []string{client.MethodAsk, "memory.search", "host.computer.screenshot", "index.search", "index.touch", "index.status"} {
 		if !seen[want] {
 			t.Fatalf("网关缺少注册方法 %s(实际 %v)", want, rec.methods)
 		}

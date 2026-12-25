@@ -10,15 +10,16 @@ import (
 	"ada_chat/internal/plugins"
 )
 
-// TestSidecarSpecsComplete 守住现行两条登记的形状:顺序、id、扩展名、
-// exe 定位字段与进程管理文案与表驱动前一致。
+// TestSidecarSpecsComplete 守住现行三条登记的形状:顺序、id、扩展名、
+// exe 定位字段与进程管理文案。
 func TestSidecarSpecsComplete(t *testing.T) {
-	if len(sidecarSpecs) != 2 {
-		t.Fatalf("sidecar 登记数 = %d, want 2", len(sidecarSpecs))
+	if len(sidecarSpecs) != 3 {
+		t.Fatalf("sidecar 登记数 = %d, want 3", len(sidecarSpecs))
 	}
 	want := []struct{ id, name, detail, ext, env, base, src string }{
 		{"pty-worker", "PTY 服务进程 · ada_pty", "独立进程 · stdin/stdout control-rpc · host.pty.*", "host.pty", "ADA_PTY_EXE", "ada_pty", "ada_kako"},
 		{"computer-worker", "computer_use 服务进程", "独立进程 · procplugin · host.computer.*", "host.computer", "ADA_COMPUTER_USE_EXE", "computer_use", "computer_use"},
+		{"index-worker", "ada_index 索引进程", "独立进程 · procplugin · index", "index", "ADA_INDEX_EXE", "ada_index", "ada_index"},
 	}
 	seen := map[string]bool{}
 	for i, w := range want {
@@ -42,6 +43,22 @@ func TestSidecarSpecsComplete(t *testing.T) {
 	t.Setenv("ADA_PTY_EXE", "/opt/ada_pty-custom")
 	if got := sidecarSpecs[0].executable(); got != "/opt/ada_pty-custom" {
 		t.Fatalf("executable() = %q, want env 覆盖值", got)
+	}
+	t.Setenv("ADA_INDEX_EXE", "/opt/ada_index-custom")
+	if got := sidecarSpecs[2].executable(); got != "/opt/ada_index-custom" {
+		t.Fatalf("ada_index executable() = %q, want env 覆盖值", got)
+	}
+	// ada_index 行的 Detail 是动态的:进程未起时明示未启动与模型状态,
+	// 不为看状态强行拉起。
+	if sidecarSpecs[2].DetailFunc == nil {
+		t.Fatal("ada_index 登记应有 DetailFunc")
+	}
+	host := &plugins.Host{}
+	sidecarSpecs[2].Use(host, "/nonexistent/ada_index")
+	row := sidecarSpecs[2].processRow(host)
+	if row.State != "未启动" || !strings.Contains(row.Detail, "未启动") ||
+		!strings.Contains(row.Detail, "index") || row.Stoppable {
+		t.Fatalf("ada_index 未启动行不对: %+v", row)
 	}
 }
 

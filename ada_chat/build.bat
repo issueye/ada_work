@@ -26,7 +26,7 @@ go build -trimpath -tags mygo_noinspector ^
 if errorlevel 1 goto :fail
 
 rem 独立进程与 ada_chat 同放 bin\：发布版同目录查找，mygo dev 按 bin\ 查找。
-echo 构建 bin\computer_use.exe 与 bin\ada_pty.exe ...
+echo 构建 bin\computer_use.exe、bin\ada_pty.exe 与 bin\ada_index.exe ...
 go -C ..\plugins\computer_use build -trimpath -tags mygo_noinspector ^
   -ldflags "-s -w -X github.com/egoist/mygo.production=1" ^
   -o "%CD%\bin\computer_use.exe" .\cmd\computer_use
@@ -34,6 +34,10 @@ if errorlevel 1 goto :fail
 go -C ..\plugins\ada_kako build -trimpath -tags mygo_noinspector ^
   -ldflags "-s -w -X github.com/egoist/mygo.production=1" ^
   -o "%CD%\bin\ada_pty.exe" .\cmd\ada_pty
+if errorlevel 1 goto :fail
+go -C ..\plugins\ada_index build -trimpath -tags mygo_noinspector ^
+  -ldflags "-s -w -X github.com/egoist/mygo.production=1" ^
+  -o "%CD%\bin\ada_index.exe" .\cmd\ada_index
 if errorlevel 1 goto :fail
 
 for %%f in ("%OUT%") do set "SIZE=%%~zf"

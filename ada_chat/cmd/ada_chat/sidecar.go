@@ -41,6 +41,9 @@ type sidecarSpec struct {
 	// Sessions 非空时在 sidecar 运行中追加它的子会话行(PTY 的交互
 	// shell);没有子会话概念的 sidecar 留空。
 	Sessions func(h *plugins.Host) []plugins.ProcessInfo
+	// DetailFunc 非空时动态生成说明行(ada_index 的覆盖率/generation/
+	// 模型状态);为空用静态 Detail。
+	DetailFunc func(h *plugins.Host) string
 }
 
 // executable 按登记定位 exe:env 覆盖优先,其余走候选顺序。
@@ -73,6 +76,20 @@ var sidecarSpecs = []sidecarSpec{
 		Status:   func(h *plugins.Host) (int, bool) { return h.ComputerProcessStatus() },
 		Stop:     func(h *plugins.Host) { h.StopComputerProcess() },
 	},
+	{
+		ID: "index-worker", Kind: "index-worker",
+		Name:      "ada_index 索引进程",
+		Detail:    "独立进程 · procplugin · index",
+		Extension: "index",
+		EnvKey:    "ADA_INDEX_EXE", Base: "ada_index", SrcDir: "ada_index",
+		NotReady: "ada_index 进程管理未就绪",
+		Use:      func(h *plugins.Host, exe string) { h.UseIndexProcess(exe) },
+		Status:   func(h *plugins.Host) (int, bool) { return h.IndexProcessStatus() },
+		Stop:     func(h *plugins.Host) { h.StopIndexProcess() },
+		// Detail 显示覆盖率/generation/模型状态;进程未起时显示未启动,
+		// 不为看状态强行拉起(见 Host.IndexDetail)。
+		DetailFunc: func(h *plugins.Host) string { return h.IndexDetail() },
+	},
 }
 
 // sidecarByID 按进程管理 id 查登记。
@@ -92,9 +109,13 @@ func (s sidecarSpec) processRow(h *plugins.Host) plugins.ProcessInfo {
 	if running {
 		state = "运行中"
 	}
+	detail := s.Detail
+	if s.DetailFunc != nil {
+		detail = s.DetailFunc(h)
+	}
 	return plugins.ProcessInfo{
 		ID: s.ID, Kind: s.Kind, Name: s.Name, PID: pid,
-		State: state, Detail: s.Detail, Stoppable: running,
+		State: state, Detail: detail, Stoppable: running,
 	}
 }
 
@@ -178,7 +199,7 @@ func resolveSidecar(envKey, base, srcDir string, exists func(string) bool) strin
 			return c
 		}
 	}
-	log.Printf("[%s] 未找到独立进程程序，computer/终端工具将不可用。已查找: %s。"+
+	log.Printf("[%s] 未找到独立进程程序，对应工具将不可用。已查找: %s。"+
 		"开发模式（mygo dev）请先构建: go -C ../plugins/%s build -o ../../ada_chat/bin/%s ./cmd/%s；"+
 		"或用环境变量 %s 指定路径。",
 		base, strings.Join(candidates, "; "), srcDir, name, base, envKey)

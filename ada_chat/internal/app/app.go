@@ -222,6 +222,10 @@ type Prefs struct {
 	// WatchMaxPerHour 是同一任务每小时最多收到的提醒数（各任务独立计数）；
 	// 0 表示用默认 6。
 	WatchMaxPerHour int `json:"watchMaxPerHour,omitempty"`
+	// SemanticIndexModel 开启语义索引模型(potion-code-16M-v2):默认关,
+	// 显式开启才下载到数据目录 models/(见 index_model.go);关着时
+	// ada_index 不传 --model-dir,纯 BM25 可用。
+	SemanticIndexModel bool `json:"semanticIndexModel,omitempty"`
 }
 
 // ModelSpec 是供应商下的一个模型及其运行参数。
@@ -559,6 +563,11 @@ type App struct {
 	// 测试可注入假实现,避免真实网络。
 	skillPolisherMu sync.Mutex
 	skillPolisher   SkillPolisher
+	// indexModelMgr 是语义索引模型下载状态机(懒建,见 index_model.go);
+	// indexModelListeners 是状态变化监听(界面重绘/宿主刷新进程参数)。
+	indexModelMu        sync.Mutex
+	indexModelMgr       *indexModelManager
+	indexModelListeners []func()
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。

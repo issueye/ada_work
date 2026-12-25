@@ -312,6 +312,15 @@ func readPluginManifestID(dir string) (string, bool) {
 	return id, true
 }
 
+// registeredPluginLevels 是宿主登记的固定等级:随宿主分发、归全局级
+// 的 agent 插件。扫描命中时以扫描为准(用户在机器人层放了同 id 是
+// 高信任覆盖,标注应跟实际装配走);未命中时按登记标,不落到
+// 「caps 报告过=内置」的兜底——index-helper 是全局级侧车工具,
+// 不是内置,三态覆盖对它生效(见 docs/plugin-levels.md)。
+var registeredPluginLevels = map[string]pluginLevel{
+	app.IndexHelperPluginID: levelGlobal,
+}
+
 // resolvePluginLevel 定一行的等级标注,口径见文件头。scanned 是四层
 // 目录扫描结果;source 是合并表的来源列。
 func resolvePluginLevel(id string, source PluginSource, scanned map[string]pluginLevel) pluginLevel {
@@ -320,6 +329,9 @@ func resolvePluginLevel(id string, source PluginSource, scanned map[string]plugi
 		return levelBuiltin
 	}
 	if level, ok := scanned[id]; ok {
+		return level
+	}
+	if level, ok := registeredPluginLevels[id]; ok {
 		return level
 	}
 	if source.Has(SourceBot) {

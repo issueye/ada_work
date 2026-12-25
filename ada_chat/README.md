@@ -26,17 +26,19 @@ go run ./cmd/ada_chat
 ```
 
 开发模式（`mygo dev` / `go run`）下 ada_chat 的可执行文件在临时目录，
-`computer_use`（计算机操作）与 `ada_pty`（终端）两个独立进程不在同目录，
+`computer_use`（计算机操作）、`ada_pty`（终端）与 `ada_index`（项目索引）
+三个独立进程不在同目录，
 需先构建到 `ada_chat/bin/`（`build.bat` 会一并构建三者），宿主按
 同目录 → `bin/` → 工作目录 → `../plugins/<源码目录>/` 顺序查找：
 
 ```powershell
 go -C ..\plugins\computer_use build -o ..\..\ada_chat\bin\computer_use.exe .\cmd\computer_use
 go -C ..\plugins\ada_kako build -o ..\..\ada_chat\bin\ada_pty.exe .\cmd\ada_pty
+go -C ..\plugins\ada_index build -o ..\..\ada_chat\bin\ada_index.exe .\cmd\ada_index
 mygo dev
 ```
 
-也可用 `ADA_COMPUTER_USE_EXE` / `ADA_PTY_EXE` 环境变量直接指定路径；
+也可用 `ADA_COMPUTER_USE_EXE` / `ADA_PTY_EXE` / `ADA_INDEX_EXE` 环境变量直接指定路径；
 找不到时启动日志会列出已查找路径与上述构建命令。
 
 Agent 设置里填：
