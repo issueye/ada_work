@@ -1,6 +1,6 @@
 // ada_index 是项目索引 sidecar：BM25 + Model2Vec 静态向量混合检索，
 // base+delta 双层实时增量。宿主经 Args 传 --data-dir / --model-dir，
-// stdin/stdout 走 procplugin 协议 v2，stderr 只写日志。
+// stdin/stdout 走 procplugin 协议 v3，stderr 只写日志。
 package main
 
 import (

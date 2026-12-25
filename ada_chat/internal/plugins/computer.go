@@ -12,12 +12,11 @@ import (
 	"ada_chat/procplugin"
 )
 
-const computerRequestTimeout = 60 * time.Second
-
 // computerMinVersion 是宿主接受的 computer_use 最低版本，与
 // plugins/computer_use/worker.go 的 hello version 同步；更旧的 sidecar
 // 在 hello 阶段明确报错要求重新构建，不静默跑旧协议。
-const computerMinVersion = "0.2.0"
+// 0.3.0 起协议 v3（proc.ping 看门狗 + proc.shutdown 优雅停机）。
+const computerMinVersion = "0.3.0"
 
 // ComputerMethodNames 是 computer_use 的协议方法表(与进程 hello.methods
 // 同一份契约,plugins/computer_use/engine.go Methods)。宿主先按这份表暴露
@@ -45,13 +44,16 @@ func newComputerClient(exe string) *computerClient {
 		Executable:     exe,
 		ExpectProtocol: procplugin.Protocol,
 		MinVersion:     computerMinVersion,
+		RequestTimeout: 60 * time.Second,
+		OnExit: func(err error, restartCount int) {
+			log.Printf("[computer_use] 进程意外退出（连续第 %d 次）: %v", restartCount, err)
+		},
 	})}
 }
 
 func (c *computerClient) ensure() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	return c.process.Ensure(ctx)
+	// hello 自带 30s 上限、退避期内快速失败，不再叠一层写死超时。
+	return c.process.Ensure(context.Background())
 }
 
 func (c *computerClient) Methods() []MethodInfo {
@@ -63,9 +65,8 @@ func (c *computerClient) Methods() []MethodInfo {
 }
 
 func (c *computerClient) Invoke(method string, params json.RawMessage) (json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), computerRequestTimeout)
-	defer cancel()
-	return c.process.Invoke(ctx, method, params)
+	// 请求超时在 ProcessOptions.RequestTimeout 声明，调用处不写死。
+	return c.process.Invoke(context.Background(), method, params)
 }
 
 func (c *computerClient) Close() {
@@ -136,7 +137,19 @@ func (h *Host) ComputerProcessStatus() (int, bool) {
 	return h.computer.process.PID()
 }
 
-// StopComputerProcess 关闭计算机操作进程；下一次 UI / agent 调用按需重启。
+// ComputerHealth 返回 computer_use 的结构化健康状态（运行/退避/
+// 最近退出错误/连续崩溃），供健康面与进程管理 Detail 展示；
+// 未配置时返回 idle 零值。
+func (h *Host) ComputerHealth() procplugin.ProcessStatus {
+	if h == nil || h.computer == nil {
+		return procplugin.ProcessStatus{State: "idle"}
+	}
+	return h.computer.process.Status()
+}
+
+// StopComputerProcess 优雅关闭计算机操作进程（proc.shutdown 释放
+// 虚拟桌面，超时 Kill 兜底）；下一次 UI / agent 调用按需重启。
+// 同时清掉崩溃退避，人工停止后可立即重试。
 func (h *Host) StopComputerProcess() {
 	if h != nil && h.computer != nil {
 		h.computer.Close()

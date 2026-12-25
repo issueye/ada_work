@@ -13,12 +13,11 @@ import (
 	"ada_chat/procplugin"
 )
 
-const terminalRequestTimeout = 30 * time.Second
-
 // terminalMinVersion 是宿主接受的 ada_kako 最低版本，与
 // plugins/ada_kako/engine/worker.go 的 hello version 同步；更旧的
 // sidecar 在 hello 阶段明确报错要求重新构建，不静默跑旧协议。
-const terminalMinVersion = "0.1.0"
+// 0.2.0 起协议 v3（proc.ping 看门狗 + proc.shutdown 优雅停机）。
+const terminalMinVersion = "0.2.0"
 
 type terminalClient struct {
 	process *procplugin.Process
@@ -41,15 +40,18 @@ func newTerminalClient(exe string, notify func(TerminalEvent)) *terminalClient {
 		Executable:     exe,
 		ExpectProtocol: procplugin.Protocol,
 		MinVersion:     terminalMinVersion,
+		RequestTimeout: 30 * time.Second,
 		OnEvent:        onEvent,
+		OnExit: func(err error, restartCount int) {
+			log.Printf("[pty] ada_kako 进程意外退出（连续第 %d 次）: %v", restartCount, err)
+		},
 	})}
 }
 
 // Methods 触发按需启动并返回子进程 hello.methods 公布的接口清单。
 func (c *terminalClient) Methods() []MethodInfo {
-	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
-	defer cancel()
-	if err := c.process.Ensure(ctx); err != nil {
+	// hello 自带上限、退避期内快速失败，不再叠写死超时。
+	if err := c.process.Ensure(context.Background()); err != nil {
 		log.Printf("[pty] 读取 ada_kako 接口清单失败: %v", err)
 		return nil
 	}
@@ -58,15 +60,13 @@ func (c *terminalClient) Methods() []MethodInfo {
 
 // Invoke 按接口清单里的方法名透传原始 JSON 入参/结果。
 func (c *terminalClient) Invoke(method string, params json.RawMessage) (json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
-	defer cancel()
-	return c.process.Invoke(ctx, method, params)
+	// 请求超时在 ProcessOptions.RequestTimeout 声明，调用处不写死。
+	return c.process.Invoke(context.Background(), method, params)
 }
 
+// CloseAll 优雅停机：proc.shutdown 钩子在 sidecar 内关全部 PTY
+// 会话后回 ack，超时 Kill 兜底（旧 pty.closeAll 隐藏方法已删）。
 func (c *terminalClient) CloseAll() {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	_, _ = c.process.Invoke(ctx, "pty.closeAll", nil)
-	cancel()
 	c.process.Close()
 }
 
@@ -98,8 +98,22 @@ func (h *Host) TerminalProcessStatus() (pid int, running bool) {
 	return 0, false
 }
 
-// StopTerminalProcess 结束独立 PTY 服务进程并释放它管理中的全部 shell；
-// 下一次 terminal.open/list 仍会按需重新启动新的 ada_kako 进程。
+// TerminalHealth 返回 ada_kako 的结构化健康状态（运行/退避/
+// 最近退出错误/连续崩溃/丢事件数），供健康面与进程管理 Detail
+// 展示；进程内后端或未配置时返回 idle 零值。
+func (h *Host) TerminalHealth() procplugin.ProcessStatus {
+	if h == nil || h.term == nil {
+		return procplugin.ProcessStatus{State: "idle"}
+	}
+	if c, ok := h.term.(*terminalClient); ok {
+		return c.process.Status()
+	}
+	return procplugin.ProcessStatus{State: "idle"}
+}
+
+// StopTerminalProcess 优雅结束独立 PTY 服务进程并释放它管理中的
+// 全部 shell；下一次 terminal.open/list 仍会按需重新启动新的
+// ada_kako 进程。人工停止同时清掉崩溃退避。
 func (h *Host) StopTerminalProcess() {
 	if h == nil || h.term == nil {
 		return

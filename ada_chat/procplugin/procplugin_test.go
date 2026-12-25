@@ -88,3 +88,66 @@ func TestServerHelloMethodsDispatchAndEvent(t *testing.T) {
 		t.Fatal("事件未收到")
 	}
 }
+
+// TestServerPingShutdownHiddenAndHookOnce 守住协议 v3 隐藏方法：
+// proc.ping/proc.shutdown 不进 hello.methods；shutdown 先跑清理
+// 钩子再 ack，重复 shutdown 与随后 EOF 都不重复跑钩子。
+func TestServerPingShutdownHiddenAndHookOnce(t *testing.T) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	srv := NewServer(ServerInfo{Server: "demo", Version: "0.1.0", Protocol: Protocol}, inR, outW)
+	hookRuns := make(chan struct{}, 4)
+	srv.OnShutdown(func() { hookRuns <- struct{}{} })
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve() }()
+
+	client := wire.NewConn(context.Background(), outR, inW)
+	go func() { _ = client.Serve() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	raw, err := client.Request(ctx, "hello", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hello HelloInfo
+	if err := json.Unmarshal(raw, &hello); err != nil {
+		t.Fatal(err)
+	}
+	if hello.Protocol != 3 {
+		t.Fatalf("hello.protocol 应为 3，实际 %d", hello.Protocol)
+	}
+	for _, m := range hello.Methods {
+		if m.Name == PingMethod || m.Name == ShutdownMethod {
+			t.Fatalf("隐藏方法不应进 hello.methods: %+v", hello.Methods)
+		}
+	}
+	if _, err := client.Request(ctx, PingMethod, nil); err != nil {
+		t.Fatalf("proc.ping 应答失败: %v", err)
+	}
+	if _, err := client.Request(ctx, ShutdownMethod, nil); err != nil {
+		t.Fatalf("proc.shutdown 应答失败: %v", err)
+	}
+	select {
+	case <-hookRuns:
+	default:
+		t.Fatal("shutdown ack 前清理钩子应已跑完")
+	}
+	// 重复 shutdown 不重复跑钩子。
+	if _, err := client.Request(ctx, ShutdownMethod, nil); err != nil {
+		t.Fatalf("重复 proc.shutdown 应答失败: %v", err)
+	}
+	// 关 stdin 让 Serve 返回；EOF 不重复跑钩子。
+	_ = inW.Close()
+	select {
+	case <-served:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stdin 关闭后 Serve 应返回")
+	}
+	select {
+	case <-hookRuns:
+		t.Fatal("清理钩子应只跑一次")
+	default:
+	}
+	_ = outR.Close()
+}

@@ -22,8 +22,8 @@ const (
 // MethodInfo 是通用 procplugin 契约里的接口清单项。
 type MethodInfo = procplugin.MethodInfo
 
-// Methods 是 ada_kako 当前发布的 RPC 接口。pty.closeAll 仅供宿主收尾，
-// 不作为可发现/可调用的公共接口。
+// Methods 是 ada_kako 当前发布的 RPC 接口。宿主收尾走协议隐藏方法
+// proc.shutdown（见 RunTerminalWorker 的 OnShutdown 钩子）。
 func Methods() []MethodInfo {
 	return []MethodInfo{
 		{Name: "pty.open", Title: "打开本地会话", Input: `{"cwd":"目录（必填）"}`},
@@ -46,7 +46,7 @@ func Methods() []MethodInfo {
 func RunTerminalWorker(in io.Reader, out io.Writer) error {
 	m := NewManager(nil)
 	srv := procplugin.NewServer(procplugin.ServerInfo{
-		Server: "ada_kako", Version: "0.1.0", Protocol: procplugin.Protocol,
+		Server: "ada_kako", Version: "0.2.0", Protocol: procplugin.Protocol,
 		ProcessID: terminalProcessID, Extensions: []string{"host.pty"},
 	}, in, out)
 	for _, info := range Methods() {
@@ -57,18 +57,14 @@ func RunTerminalWorker(in io.Reader, out io.Writer) error {
 			return err
 		}
 	}
-	// pty.closeAll 仅供宿主收尾，不放进 hello.methods。
-	srv.HandleHidden("pty.closeAll", func(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
-		// 收尾方法不感知取消：宿主 Close 前等它一小会儿，超时直接杀进程。
-		m.CloseAll()
-		return json.Marshal(map[string]bool{"ok": true})
-	})
+	// 优雅停机钩子：proc.shutdown 时关全部 PTY 会话后才回 ack；
+	// stdin EOF 时 Serve 返回前同样补跑（只跑一次）。
+	srv.OnShutdown(m.CloseAll)
 	m.notify = func(ev TerminalEvent) {
 		_ = srv.Emit(terminalWorkerEventName, ev)
 	}
-	err := srv.Serve()
-	m.CloseAll()
-	return err
+	// Serve 返回前保证 OnShutdown 钩子已跑（关全部 PTY），不再补清理。
+	return srv.Serve()
 }
 
 // terminalWorkerHandle 是 ada_pty 的方法表。方法名和桌面宿主对 UI 暴露的
@@ -148,9 +144,6 @@ func terminalWorkerHandle(ctx context.Context, m *Manager, method string, params
 		if err := m.ClearTranscript(in.ID); err != nil {
 			return nil, err
 		}
-		return json.Marshal(map[string]bool{"ok": true})
-	case "pty.closeAll":
-		m.CloseAll()
 		return json.Marshal(map[string]bool{"ok": true})
 	// 对外公布的 pty.* 名字是唯一接口口径；旧的无前缀别名仅用于兼容旧宿主调用。
 	case "pty.ssh.open", "ssh.open":

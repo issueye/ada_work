@@ -10,7 +10,7 @@ import (
 )
 
 // Version 是 sidecar 自身版本，hello.version 自报，宿主可声明最低版本。
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // maxResultBytes 是单帧结果上限守卫：wire 单行上限 8MiB，留余量。
 // limit 封顶 100 + snippet 截断后正常远低于此，这里是最后防线。
@@ -27,15 +27,15 @@ func Methods() []procplugin.MethodInfo {
 	}
 }
 
-// RunWorker 在 stdin/stdout 上跑 procplugin RPC 服务（协议 v2）。
+// RunWorker 在 stdin/stdout 上跑 procplugin RPC 服务（协议 v3）。
 // hello 声明 extensions:["index"]；事件帧 index.progress /
-// index.changed 主动推送。Serve 返回后关闭全部工作区并压实落盘。
+// index.changed 主动推送。优雅停机（proc.shutdown）与 stdin EOF
+// 都经 OnShutdown 钩子关闭全部工作区并压实落盘 delta 后才收尾。
 func RunWorker(in io.Reader, out io.Writer, cfg Config) error {
 	engine, err := NewEngine(cfg)
 	if err != nil {
 		return err
 	}
-	defer engine.Close()
 	srv := procplugin.NewServer(procplugin.ServerInfo{
 		Server: "ada_index", Version: Version, Protocol: procplugin.Protocol,
 		ProcessID: "ada_index", Extensions: []string{"index"},
@@ -102,8 +102,12 @@ func RunWorker(in io.Reader, out io.Writer, cfg Config) error {
 			return marshalResult(engine.Status(params), nil)
 		},
 	}
+	// 停机落盘钩子：压实 delta 成新基线后才回 shutdown ack，
+	// 宿主 ShutdownTimeout 需给压实留足时间（见宿主 index.go）。
+	srv.OnShutdown(engine.Close)
 	for _, info := range Methods() {
 		if err := srv.HandleMethod(info, handlers[info.Name]); err != nil {
+			engine.Close()
 			return err
 		}
 	}

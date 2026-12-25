@@ -9,7 +9,7 @@ import (
 	computeruse "ada_chat/computer_use"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-version") {

@@ -35,7 +35,7 @@ func TestIndexHelperProcess(t *testing.T) {
 		}
 	}
 	srv := procplugin.NewServer(procplugin.ServerInfo{
-		Server: "ada_index", Version: "0.1.0", Protocol: procplugin.Protocol,
+		Server: "ada_index", Version: "0.2.0", Protocol: procplugin.Protocol,
 		ProcessID: "ada_index", Extensions: []string{"index"},
 	}, os.Stdin, os.Stdout)
 	status := func(root string) json.RawMessage {

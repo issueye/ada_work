@@ -25,14 +25,11 @@ import (
 	"ada_chat/procplugin"
 )
 
-const (
-	indexSearchTimeout = 60 * time.Second
-	indexTouchTimeout  = 30 * time.Second
-	indexStatusTimeout = 10 * time.Second
-	// indexStatusStale 是状态详情缓存的保鲜期:进程管理页每帧读
-	// Detail,不能每帧发 RPC;过期且进程在跑时后台刷新一份。
-	indexStatusStale = 5 * time.Second
-)
+// indexStatusStale 是状态详情缓存的保鲜期:进程管理页每帧读
+// Detail,不能每帧发 RPC;过期且进程在跑时后台刷新一份。
+// 请求超时不在这里写死,统一声明在 ProcessOptions（见
+// refreshIndexClient 的 RequestTimeout/MethodTimeouts）。
+const indexStatusStale = 5 * time.Second
 
 // indexClient 是一个 ada_index 进程代:exe + 启动参数定死,参数变
 // (模型开关/就绪)就整代换掉,不热改运行中的进程。
@@ -178,8 +175,20 @@ func (h *Host) refreshIndexClient() {
 			Executable:     exe,
 			Args:           args,
 			ExpectProtocol: procplugin.Protocol,
-			MinVersion:     "0.1.0",
-			OnEvent:        h.onIndexEvent,
+			// 0.2.0 起协议 v3（proc.ping 看门狗 + proc.shutdown
+			// 优雅停机落盘 delta）。
+			MinVersion:     "0.2.0",
+			RequestTimeout: 60 * time.Second,
+			MethodTimeouts: map[string]time.Duration{
+				"index.touch":  30 * time.Second,
+				"index.status": 10 * time.Second,
+			},
+			// 停机钩子要压实 delta 落盘,给足时间再 Kill 兜底。
+			ShutdownTimeout: 15 * time.Second,
+			OnEvent:         h.onIndexEvent,
+			OnExit: func(err error, restartCount int) {
+				log.Printf("[ada_index] 进程意外退出（连续第 %d 次）: %v", restartCount, err)
+			},
 		}),
 	}
 	h.indexOpened = map[string]bool{}
@@ -333,9 +342,8 @@ func (h *Host) ensureIndexOpen(ctx context.Context, client *indexClient, root st
 
 // openIndexRoot 启动进程、校验 hello 扩展含 index,再 index.open。
 func (h *Host) openIndexRoot(ctx context.Context, client *indexClient, root string) error {
-	ensureCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	err := client.process.Ensure(ensureCtx)
-	cancel()
+	// hello 自带上限、退避期内快速失败,不再叠写死超时。
+	err := client.process.Ensure(ctx)
 	if err != nil {
 		return fmt.Errorf("ada_index 启动失败: %w(可回退 search_files)", err)
 	}
@@ -351,9 +359,7 @@ func (h *Host) openIndexRoot(ctx context.Context, client *indexClient, root stri
 			return indexUnavailable(fmt.Sprintf("hello 扩展 %v 不含 index,进程与宿主版本不匹配,请重新构建 ada_index", exts))
 		}
 	}
-	openCtx, cancel := context.WithTimeout(ctx, indexSearchTimeout)
-	defer cancel()
-	_, err = h.indexInvoke(openCtx, client, "index.open", map[string]any{"root": root})
+	_, err = h.indexInvoke(ctx, client, "index.open", map[string]any{"root": root})
 	return err
 }
 
@@ -374,9 +380,7 @@ func (h *Host) IndexSearch(ctx context.Context, root, query string, limit int, m
 	if strings.TrimSpace(mode) != "" {
 		params["mode"] = mode
 	}
-	callCtx, cancel := context.WithTimeout(ctx, indexSearchTimeout)
-	defer cancel()
-	return h.indexInvoke(callCtx, client, "index.search", params)
+	return h.indexInvoke(ctx, client, "index.search", params)
 }
 
 // IndexTouch 转发 index.touch:paths 已由 handler 校验为 root 内
@@ -394,9 +398,7 @@ func (h *Host) IndexTouch(ctx context.Context, root string, paths []string) (jso
 	if err := h.ensureIndexOpen(ctx, client, root); err != nil {
 		return nil, err
 	}
-	callCtx, cancel := context.WithTimeout(ctx, indexTouchTimeout)
-	defer cancel()
-	return h.indexInvoke(callCtx, client, "index.touch", map[string]any{
+	return h.indexInvoke(ctx, client, "index.touch", map[string]any{
 		"root": root, "paths": paths,
 	})
 }
@@ -418,9 +420,7 @@ func (h *Host) IndexStatus(ctx context.Context, root string) (json.RawMessage, e
 			"model": model,
 		})
 	}
-	callCtx, cancel := context.WithTimeout(ctx, indexStatusTimeout)
-	defer cancel()
-	return h.indexInvoke(callCtx, client, "index.status", map[string]any{"root": root})
+	return h.indexInvoke(ctx, client, "index.status", map[string]any{"root": root})
 }
 
 // indexModelLabel 是宿主侧已知的模型状态文案(进程未起时详情行用)。
@@ -445,7 +445,25 @@ func (h *Host) IndexProcessStatus() (int, bool) {
 	return client.process.PID()
 }
 
-// StopIndexProcess 关闭 ada_index 进程;下一次调用按需重启并重开 root。
+// IndexHealth 返回 ada_index 的结构化健康状态（运行/退避/最近
+// 退出错误/连续崩溃/丢事件数），供健康面与进程管理 Detail 展示；
+// 未配置时返回 idle 零值。
+func (h *Host) IndexHealth() procplugin.ProcessStatus {
+	if h == nil {
+		return procplugin.ProcessStatus{State: "idle"}
+	}
+	h.indexMu.Lock()
+	client := h.index
+	h.indexMu.Unlock()
+	if client == nil {
+		return procplugin.ProcessStatus{State: "idle"}
+	}
+	return client.process.Status()
+}
+
+// StopIndexProcess 优雅关闭 ada_index 进程（proc.shutdown 压实
+// delta 落盘后退出，超时 Kill 兜底）;下一次调用按需重启并重开
+// root。人工停止同时清掉崩溃退避。
 func (h *Host) StopIndexProcess() {
 	if h == nil {
 		return
@@ -479,6 +497,11 @@ func (h *Host) IndexDetail() string {
 		return base + " · 未配置 · 模型:" + h.indexModelLabel()
 	}
 	if _, running := client.process.PID(); !running {
+		if health := client.process.Status(); health.InBackoff {
+			return fmt.Sprintf("%s · 退避中（连续崩溃 %d 次，%s 后可重试）· 最近退出:%s",
+				base, health.ConsecutiveCrashes,
+				time.Until(health.BackoffUntil).Round(time.Second), health.LastExitError)
+		}
 		return base + " · 未启动 · 模型:" + h.indexModelLabel()
 	}
 	if time.Since(at) > indexStatusStale && !refreshing {
@@ -491,9 +514,7 @@ func (h *Host) IndexDetail() string {
 				h.indexStatusRefreshing = false
 				h.indexMu.Unlock()
 			}()
-			ctx, cancel := context.WithTimeout(context.Background(), indexStatusTimeout)
-			defer cancel()
-			if _, err := h.indexInvoke(ctx, client, "index.status", map[string]any{}); err != nil {
+			if _, err := h.indexInvoke(context.Background(), client, "index.status", map[string]any{}); err != nil {
 				log.Printf("[ada_index] 状态刷新失败: %v", err)
 			}
 		}()

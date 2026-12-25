@@ -22,17 +22,20 @@ func RunWorkerMode(in io.Reader, out io.Writer, mode string) error {
 	if err != nil {
 		return err
 	}
-	defer e.Close()
 	srv := procplugin.NewServer(procplugin.ServerInfo{
-		Server: "computer_use", Version: "0.2.0", Protocol: procplugin.Protocol,
+		Server: "computer_use", Version: "0.3.0", Protocol: procplugin.Protocol,
 		ProcessID: "computer_use", Extensions: []string{"host.computer"},
 	}, in, out)
+	// 优雅停机钩子：proc.shutdown 时释放虚拟桌面后才回 ack；
+	// stdin EOF 时 Serve 返回前同样补跑（只跑一次）。
+	srv.OnShutdown(e.Close)
 	for _, m := range Methods() {
 		name := m.Name
 		info := procplugin.MethodInfo{Name: m.Name, Title: m.Title, Input: m.Input}
 		if err := srv.HandleMethod(info, func(ctx context.Context, params json.RawMessage) (json.RawMessage, error) {
 			return e.Handle(ctx, name, params)
 		}); err != nil {
+			e.Close()
 			return err
 		}
 	}

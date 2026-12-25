@@ -16,7 +16,17 @@ import (
 // Protocol 是 hello.protocol 的现行版本。升版即不兼容：宿主按期望值精确
 // 校验，旧 sidecar 在 hello 阶段就被拒绝并要求重新构建，不做双协议兜底。
 // v2 相对 v1 的变化：wire 新增 cancel 帧，handler 的 ctx 可被对端取消。
-const Protocol = 2
+// v3 相对 v2 的变化：隐藏方法 proc.ping（心跳看门狗）与 proc.shutdown
+// （优雅停机）成为必备语义——旧 sidecar 不认识它们会被看门狗误判挂死，
+// 故必须升版硬校验，宿主与三个 sidecar 同批构建。
+const Protocol = 3
+
+// PingMethod / ShutdownMethod 是协议必备的隐藏方法名，不进
+// hello.methods，业务方不能覆盖登记（dispatch 里优先于业务 handler）。
+const (
+	PingMethod     = "proc.ping"
+	ShutdownMethod = "proc.shutdown"
+)
 
 // MethodInfo 是 hello.methods 中的一项，相当于 MCP 的 tools/list 结果。
 type MethodInfo struct {
@@ -52,6 +62,10 @@ type Server struct {
 	mu       sync.RWMutex
 	methods  []MethodInfo
 	handlers map[string]Handler
+
+	shutdownMu    sync.Mutex
+	shutdownHooks []func()
+	shutdownOnce  sync.Once
 }
 
 // NewServer 在给定的 stdin/stdout 上创建 RPC 服务端；调用 Serve 才进入读循环。
@@ -86,6 +100,34 @@ func (s *Server) HandleHidden(name string, h Handler) {
 	s.handlers[name] = h
 }
 
+// OnShutdown 登记优雅停机清理钩子（可多个，按登记顺序执行，只跑一次）。
+// 触发时机二选一、互斥保证：宿主发 proc.shutdown（钩子跑完才回 ack，
+// 宿主随后关 stdin 让 Serve 返回、进程正常退出），或 stdin 先 EOF
+// （Serve 返回前补跑）。钩子应做落盘/关会话这类收尾且必须幂等防御
+// 之外的重复——Once 已保证只跑一次。钩子在 dispatch goroutine 上同步
+// 执行，期间 proc.ping 仍可应答（请求分发是并发的），看门狗不会误杀。
+func (s *Server) OnShutdown(hook func()) {
+	if hook == nil {
+		return
+	}
+	s.shutdownMu.Lock()
+	s.shutdownHooks = append(s.shutdownHooks, hook)
+	s.shutdownMu.Unlock()
+}
+
+// runShutdownHooks 执行全部清理钩子，至多一次。
+func (s *Server) runShutdownHooks() {
+	s.shutdownOnce.Do(func() {
+		s.shutdownMu.Lock()
+		hooks := make([]func(), len(s.shutdownHooks))
+		copy(hooks, s.shutdownHooks)
+		s.shutdownMu.Unlock()
+		for _, hook := range hooks {
+			hook()
+		}
+	})
+}
+
 // Emit 向宿主发一条事件帧。
 func (s *Server) Emit(event string, payload any) error { return s.conn.Emit(event, payload) }
 
@@ -97,17 +139,32 @@ func (s *Server) Methods() []MethodInfo {
 }
 
 // Serve 在当前 goroutine 读请求直到对端关闭；退出后返回读循环错误。
+// 返回前保证 OnShutdown 钩子已执行（proc.shutdown 已触发时不重复），
+// 调用方不必再在 Serve 后补一份清理。
 func (s *Server) Serve() error {
 	s.conn.SetRequestHandler(s.dispatch)
-	return s.conn.Serve()
+	err := s.conn.Serve()
+	s.runShutdownHooks()
+	return err
 }
 
 // Close 关闭连接（并发安全）。
 func (s *Server) Close() error { return s.conn.Close() }
 
 func (s *Server) dispatch(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
-	if method == "hello" {
+	switch method {
+	case "hello":
 		return json.Marshal(HelloInfo{ServerInfo: s.info, Methods: s.Methods()})
+	case PingMethod:
+		// 心跳只证明进程与读循环活着，不证明业务 handler 不挂；
+		// 业务长操作靠请求超时 + cancel，不靠看门狗。
+		return json.RawMessage(`{"ok":true}`), nil
+	case ShutdownMethod:
+		// 先跑清理钩子再回 ack：宿主收到 ack 即知落盘/关会话已完成，
+		// 随后关 stdin，Serve 返回、进程以 0 退出。钩子期间连接仍开，
+		// 钩子发事件（如 PTY closed）能正常送达。
+		s.runShutdownHooks()
+		return json.RawMessage(`{"ok":true}`), nil
 	}
 	s.mu.RLock()
 	h := s.handlers[method]
