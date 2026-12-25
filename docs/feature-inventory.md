@@ -67,10 +67,10 @@
 | 机器人导入导出 | ada_chat | 部分 | `ada_chat/internal/app/bot_bundle.go` | MCP（含 token）不进包；项目组包 .adateam 已删 |
 | 机器人互发/自建/唤醒 | ada_chat | 可用 | `ada_chat/internal/app/bot_ops.go`、`wake.go` | 权限不越级，等待上限 30 分钟 |
 | 桌面定时任务 | ada_chat | 部分 | `ada_chat/internal/app/schedules.go` | cron 补跑一次；关窗后不执行 |
-| 机器人编排与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/orchestration.go`、`bot_task*.go` | 编排落 leader、成员可多 leader 引用、copy/shared 隔离、任务板；登记簿已删 |
-| leader 监听纠偏 | ada_chat | 可用 | `ada_chat/internal/app/bot_task_watch.go` | 停滞提醒与 steer 注入 |
-| worktree/写租约/任务接管 | ada_chat | 未完成 | `ada_chat/docs/team.md`（旧设计稿） | 只有常量，相关入口被拒绝 |
-| 消息总线 | ada_chat | 可用 | `ada_chat/internal/bus/broker.go` | 发布订阅三模式、ACL、面板 |
+| 机器人编排与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/orchestration.go`、`bot_task*.go`、`internal/ui/orch.go` | 编排落 leader、成员可多 leader 引用、copy/shared 隔离；侧栏平铺机器人，协作页（名单/任务板/watch 开关）替代项目组表面层；登记簿已删 |
+| leader 监听纠偏 | ada_chat | 可用 | `ada_chat/internal/app/bot_task_watch.go` | 停滞提醒与 steer 注入；开关在协作页名单页，无设置页/浮窗 |
+| worktree/写租约/任务接管 | ada_chat | 未完成 | `ada_chat/internal/app/orchestration.go` | 只有常量，相关入口被拒绝（旧设计稿已删） |
+| 消息总线 | ada_chat | 可用 | `ada_chat/internal/bus/broker.go` | 发布订阅三模式、ACL、面板；任务事件 `sys/bot/<leaderId>/task` 限名单，无组聊天主题 |
 | 总线 ack/请求-响应 | ada_chat | 未完成 | `ada_chat/docs/message-bus.md` | replyTo 仅透传，自动 ack 未开始 |
 | bot-task/bot/bus 工具面 | ada_go | 部分 | `ada_go/plugins/tool/bot-task-helper/` 等 | 本体在桌面宿主，无宿主明确拒绝 |
 

@@ -31,20 +31,19 @@ func userAvatar(c *mui.Context, tk *theme.Tokens, size float32) {
 // pluginGlyphs 为已知内置插件配一枚语义图标;未登记的第三方插件回落到拼图。
 // 键是 plugin.json 的 id;只影响展示,不参与插件契约。
 var pluginGlyphs = map[string]*mui.SVG{
-	"todo-panel":         lucide.ListTodo(),
-	"bus-panel":          lucide.Network(),
-	"review-panel":       lucide.ClipboardCheck(),
-	"review-row":         lucide.Sparkles(),
-	"leader-watch-panel": lucide.Eye(),
-	"schedule-helper":    lucide.CalendarClock(),
-	"ask-helper":         lucide.MessageCircleQuestion(),
-	"mcp-client":         lucide.Plug(),
-	"session-stats":      lucide.ChartColumn(),
-	"pty-console":        lucide.Terminal(),
-	"computer-use":       lucide.Monitor(),
-	"process-manager":    lucide.Cpu(),
-	"rpc-link":           lucide.Smartphone(),
-	"pet-buddy":          lucide.Cat(),
+	"todo-panel":      lucide.ListTodo(),
+	"bus-panel":       lucide.Network(),
+	"review-panel":    lucide.ClipboardCheck(),
+	"review-row":      lucide.Sparkles(),
+	"schedule-helper": lucide.CalendarClock(),
+	"ask-helper":      lucide.MessageCircleQuestion(),
+	"mcp-client":      lucide.Plug(),
+	"session-stats":   lucide.ChartColumn(),
+	"pty-console":     lucide.Terminal(),
+	"computer-use":    lucide.Monitor(),
+	"process-manager": lucide.Cpu(),
+	"rpc-link":        lucide.Smartphone(),
+	"pet-buddy":       lucide.Cat(),
 }
 
 // pluginGlyph 返回插件的展示图标;大小写/前缀差异统一归一。

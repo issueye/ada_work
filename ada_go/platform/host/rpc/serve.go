@@ -65,7 +65,7 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 		Caps:       caps,
 		Extensions: nil,
 	}
-	// 宿主反向能力适配器在 hello 之前建好:桌面在 hello 里声明 bot/team 等扩展,
+	// 宿主反向能力适配器在 hello 之前建好:桌面在 hello 里声明 bot/bot.task 等扩展,
 	// 适配器据此更新能力声明(工具用它判断宿主是否支持扩展方法)。
 	hostAdapter := controlrpc.NewHostAdapter(conn, controlrpc.HostOptions{})
 	srv := controlrpc.NewServer(conn, &helloInvoker{
@@ -126,7 +126,7 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 }
 
 // helloInvoker 拦截 hello:能力清单由宿主入口汇总,控制层实现不拥有装配快照。
-// onHello 用于把请求里的扩展声明(desktop 支持 bot/team)回填到反向能力适配器。
+// onHello 用于把请求里的扩展声明(desktop 支持 bot/bot.task)回填到反向能力适配器。
 // token 非空时还负责握手认证:hello 携带的 Token 必须匹配,认证前拒绝其它方法。
 // 其余方法原样透传给 seam/control 的 Invoker。
 type helloInvoker struct {

@@ -1147,7 +1147,7 @@ func (s *Supervisor) rpcConnect(r *instance, b *app.Bot) {
 	for _, id := range members {
 		s.app.SetBotCaps(id, appCaps)
 		// 进程 cwd 可能是团队基准工作区,但机器人自己的 Workspace 不能被覆盖:
-		// 退出项目组后还要回到原目录。
+		// 退出编排后还要回到原目录。
 		if mb := s.app.BotByID(id); mb != nil {
 			s.app.SetBotInfo(id, mb.Workspace)
 		}
@@ -1568,7 +1568,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 		original := text
 		if pre := s.app.TakePreamble(sessionID); pre != "" {
 			prompt = pre + "\n\n" + prompt
-			// 重试时也要带项目组说明，否则重发的一轮会失去自己的角色。
+			// 重试时也要带编排说明，否则重发的一轮会失去自己的角色。
 			original = pre + "\n\n" + original
 		}
 		if created {

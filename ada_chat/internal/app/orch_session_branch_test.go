@@ -85,7 +85,7 @@ func TestBranchSessionCopiesContextIndependently(t *testing.T) {
 		t.Fatalf("应新建并选中一条分支会话: %+v active=%d", branch, a.ActiveID)
 	}
 	if branch.BotID != source.BotID || branch.BranchFromSessionID != source.ID {
-		t.Fatalf("分支应继承成员/项目组并记下来源: %+v", branch)
+		t.Fatalf("分支应继承成员/编排并记下来源: %+v", branch)
 	}
 	if branch.Title != "登录页分析（分支）" || branch.TaskID != 0 || branch.RPCSessionID != "" {
 		t.Fatalf("分支标题/托管状态/新 agent 会话不对: %+v", branch)

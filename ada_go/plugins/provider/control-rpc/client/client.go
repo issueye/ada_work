@@ -49,7 +49,7 @@ func CapabilitiesOf(rep control.HelloReply) *Capabilities {
 	}
 }
 
-// Handler 处理 agent 发来的反向请求(审批、提问、bot/team 扩展)。
+// Handler 处理 agent 发来的反向请求(审批、提问、bot/bot.task 扩展)。
 type Handler func(ctx context.Context, params json.RawMessage) (any, error)
 
 // Options 是两端差异的全部注入点。

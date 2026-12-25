@@ -129,23 +129,8 @@ func fallbackBotAvatar(c *mui.Context, tk *theme.Tokens, size float32) {
 	tintedBotAvatar(c, lucide.Bot(), tk.Primary, tk.PrimaryText, size)
 }
 
-// hasUngroupedSection 报告侧栏是否会画出「未分组」标题：只有同时存在项目组
-// 与至少一个组外机器人时才需要这段标题。全局「全部收起」跟随最下面的分组
-// 标题，因此没有「未分组」时放在「项目组」标题右侧，有它时移到它右侧。
-func (u *UI) hasUngroupedSection() bool {
-	if len(u.orchViews()) == 0 {
-		return false
-	}
-	for _, b := range u.App.Bots {
-		if b != nil && len(u.App.LeadersOf(b.ID)) == 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// botSection 列出没有进项目组的机器人；组员由项目组那边画在组下面。
-// 没有这样的机器人时整段不占位置。
+// botSection 列出全部机器人(平铺,一机器人一行):成员被多个 leader
+// 引用也不会在侧栏重复出现,名单关系在各 leader 的协作页里看。
 func (u *UI) botSection(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	if len(u.App.Bots) == 0 || strings.TrimSpace(u.query) != "" {
@@ -155,27 +140,20 @@ func (u *UI) botSection(c *mui.Context) {
 	if s := u.App.Current(); s != nil {
 		active = s.BotID
 	}
-	free := make([]*app.Bot, 0, len(u.App.Bots))
-	for _, b := range u.App.Bots {
-		if b != nil && len(u.App.LeadersOf(b.ID)) == 0 {
-			free = append(free, b)
-		}
-	}
 	mui.Column(c).Gap(spaceXS).Children(func() {
-		// 有项目组时,这批是「没进组」的:给一行小标题,用户才不会把它们
-		// 当成上面某个项目组的组员。
-		if len(free) > 0 && len(u.orchViews()) > 0 {
-			u.sectionLabel(c, tk, "未分组", true)
-		}
-		for _, b := range free {
-			u.botRow(c, tk, b, active == b.ID, 0)
-			u.botSessions(c, tk, b, 0)
+		u.sectionLabel(c, tk, "机器人", true)
+		for _, b := range u.App.Bots {
+			if b == nil {
+				continue
+			}
+			u.botRow(c, tk, b, active == b.ID)
+			u.botSessions(c, tk, b)
 		}
 		u.orphanSessions(c, tk)
 	})
 }
 
-// sectionLabel 是侧栏的分组小标题，与「项目组」用同一套字级与边距。
+// sectionLabel 是侧栏的分组小标题。
 // collapse=true 时把全局「全部收起」贴在标题行右侧。
 func (u *UI) sectionLabel(c *mui.Context, tk *theme.Tokens, label string, collapse bool) {
 	mui.Row(c).FillWidth().Padding(space10, spaceLG, spaceXS, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
@@ -191,11 +169,9 @@ func (u *UI) sectionLabel(c *mui.Context, tk *theme.Tokens, label string, collap
 // 默认只露出最近 3 条,其余用一行「展开其余 N 个会话」承载,和桌面工作区一致。
 // 机器人行右侧的折叠按钮(或右键菜单)可以把整组会话收起来,只留机器人行。
 //
-// indent 是机器人行本身的缩进(组员在项目组下面是 20),会话比它再深 30,
-// 这样「组 → 组员 → 会话」三层在一条竖线上对齐。
-// 项目组指派产生的任务会话也挂在执行成员下面：它是成员名下的真实会话，
+// 编排指派产生的任务会话也挂在执行成员下面：它是成员名下的真实会话，
 // 只是输入框被锁成只读；不列出来，用户只能从任务板按任务 id 反查。
-func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot, indent float32) {
+func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
 	if u.botCollapsed[b.ID] {
 		return
 	}
@@ -218,22 +194,22 @@ func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot, indent fl
 	if s := u.App.Current(); s != nil {
 		active = keyOf(s.ID)
 	}
-	u.sessionGroupsBlock(c, tk, groupSessions(visible, "", c.Now()), sessionIndent+indent, active)
+	u.sessionGroupsBlock(c, tk, groupSessions(visible, "", c.Now()), sessionIndent, active)
 	if hidden > 0 {
-		u.botSessionToggle(c, tk, b.ID, hidden, false, indent)
+		u.botSessionToggle(c, tk, b.ID, hidden, false)
 	} else if u.botExpanded[b.ID] && len(items) > collapsed {
-		u.botSessionToggle(c, tk, b.ID, 0, true, indent)
+		u.botSessionToggle(c, tk, b.ID, 0, true)
 	}
 }
 
 // botSessionToggle 是机器人下的「展开其余 N 个会话 / 收起会话」小行。
-func (u *UI) botSessionToggle(c *mui.Context, tk *theme.Tokens, botID, hidden int, expanded bool, indent float32) {
+func (u *UI) botSessionToggle(c *mui.Context, tk *theme.Tokens, botID, hidden int, expanded bool) {
 	label := "收起会话"
 	if !expanded {
 		label = fmt.Sprintf("展开其余 %d 个会话", hidden)
 	}
 	b := mui.ButtonBase(c).Label(label).Row().Gap(spaceSM).AlignItems(mui.Center).
-		Justify(mui.Start).Padding(spaceSM, spaceLG, spaceSM, 8+sessionIndent+indent).Radius(tk.BorderRadiusSM).
+		Justify(mui.Start).Padding(spaceSM, spaceLG, spaceSM, 8+sessionIndent).Radius(tk.BorderRadiusSM).
 		Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if b.Hovered() {
 		b.Background(tk.PrimaryFillQuaternary)
@@ -267,9 +243,9 @@ func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
 	u.sessionGroupsBlock(c, tk, groupSessions(items, "", c.Now()), 0, active)
 }
 
-// botRow 画一行机器人;indent 是它在侧栏里的层级缩进(项目组的组员缩进 20)。
-func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, indent float32) {
-	row := mui.ButtonBase(c).Label(b.Name).Height(32).Padding(0, spaceLG, 0, 8+indent).Gap(spaceLG).
+// botRow 画一行机器人。
+func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
+	row := mui.ButtonBase(c).Label(b.Name).Height(32).Padding(0, spaceLG, 0, 8).Gap(spaceLG).
 		AlignItems(mui.Center).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	bg := mui.Transparent
 	ring := tk.BgLayout
@@ -327,7 +303,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool, i
 		return
 	}
 	if row.Clicked() {
-		u.teamOverviewPage = false
+		u.collabPage = false
 		u.settingsPageOpen = false
 		u.providerPageOpen = false
 		u.App.OpenBotChat(b.ID)
@@ -383,6 +359,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	}
 	items := []overlay.MenuItem{
 		{Key: "new", Label: "新建会话", Icon: lucide.MessageSquarePlus()},
+		{Key: "collab", Label: "协作", Icon: lucide.Users()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
 		{Key: "export", Label: "导出机器人…", Icon: lucide.Download()},
 		{Key: "template", Label: "存为机器人模板", Icon: lucide.Copy()},
@@ -421,6 +398,8 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	switch chosen {
 	case "new":
 		u.newBotSession(c, b)
+	case "collab":
+		u.openCollabPage(b.ID, collabTabRoster)
 	case "edit":
 		u.openBotEdit(b)
 	case "export":
@@ -444,7 +423,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 
 // newBotSession 新开一条对话并切过去；runtime 侧会为它建独立的 agent session。
 func (u *UI) newBotSession(c *mui.Context, b *app.Bot) {
-	u.teamOverviewPage = false
+	u.collabPage = false
 	u.settingsPageOpen = false
 	u.providerPageOpen = false
 	if _, err := u.App.NewBotSession(b.ID); err != nil {
@@ -696,8 +675,8 @@ func (u *UI) saveBotTemplate(c *mui.Context, b *app.Bot) {
 func (u *UI) openBotDialog() {
 	icon := botGlyphs[0].key
 	u.botEditID = 0
-	u.botTeamID = 0
-	u.botTeamPick = 0
+	u.botCollabLeaderID = 0
+	u.botCollabPick = 0
 	u.botTemplateKey = ""
 	u.botAutoName = ""
 	u.botDraft = app.Bot{
@@ -741,14 +720,14 @@ func (u *UI) openBotEdit(b *app.Bot) {
 	u.botUp = true
 }
 
-// openOrchMemberDialog 在项目组里直接新建一名组员：保存时机器人记录与成员身份
-// 一次写成（见 App.CreateOrchMember），组里还没有 leader 时它自动成为 leader。
-// 进程的工作目录固定为项目组基准工作区，所以表单里不再给「工作目录」输入框。
-func (u *UI) openOrchMemberDialog(c *mui.Context, team *orchView) {
-	if team == nil {
+// openOrchMemberDialog 在协作页里直接新建一名成员：保存时机器人记录与
+// 成员身份一次写成（见 App.CreateOrchMember）。新成员的常驻工作区默认
+// 用编排基准，之后可单独改。
+func (u *UI) openOrchMemberDialog(c *mui.Context, view *orchView) {
+	if view == nil {
 		return
 	}
-	if len(team.Members) >= app.MaxOrchMembers {
+	if len(view.Members) >= app.MaxOrchMembers {
 		feedback.ShowToast(c, feedback.ToastProps{
 			Title:       "编排名单已满",
 			Description: "每份编排最多 " + strconv.Itoa(app.MaxOrchMembers) + " 个成员",
@@ -757,9 +736,9 @@ func (u *UI) openOrchMemberDialog(c *mui.Context, team *orchView) {
 		return
 	}
 	u.openBotDialog()
-	u.botTeamID = team.ID
-	u.botDraft.Workspace = team.Workspace
-	// 团队页保持打开、画在表单下面：取消就回到团队页，创建完也能直接看到新组员。
+	u.botCollabLeaderID = view.ID
+	u.botDraft.Workspace = view.Workspace
+	// 协作页保持打开、画在表单下面：取消就回到协作页，创建完也能直接看到新成员。
 }
 
 func (u *UI) botDialog(c *mui.Context) {
@@ -769,7 +748,7 @@ func (u *UI) botDialog(c *mui.Context) {
 	if u.botEditID != 0 {
 		title, okText = "编辑机器人", "保存"
 	}
-	if u.botTeamID != 0 {
+	if u.botCollabLeaderID != 0 {
 		title = "新建成员"
 	}
 	ok := kit.Modal(c, &u.botUp, feedback.ModalProps{
@@ -779,7 +758,7 @@ func (u *UI) botDialog(c *mui.Context) {
 	})
 	if !ok {
 		// 注意：Modal 在「还没点确认」时也返回 false，这里不能据此当作取消去改状态，
-		// 否则每一帧都会把组员上下文清掉。botTeamID 由下一次 openBotDialog 统一重置。
+		// 否则每一帧都会把成员上下文清掉。botCollabLeaderID 由下一次 openBotDialog 统一重置。
 		return
 	}
 	// 每次提交都从干净的错误状态开始，失败原因只保留到下一次提交。
@@ -814,12 +793,12 @@ func (u *UI) botDialog(c *mui.Context) {
 		})
 		return
 	}
-	teamID := u.botTeamID
+	leaderID := u.botCollabLeaderID
 	var bot *app.Bot
 	var err error
-	if teamID != 0 {
-		// 组员的机器人记录、成员身份与进程一次成型：启动时 cwd 与 InstanceKey 已是团队口径。
-		bot, err = u.App.CreateOrchMember(teamID, u.botDraft)
+	if leaderID != 0 {
+		// 成员的机器人记录、成员身份与进程一次成型。
+		bot, err = u.App.CreateOrchMember(leaderID, u.botDraft)
 	} else {
 		bot, err = u.App.AddBot(u.botDraft)
 	}
@@ -829,17 +808,14 @@ func (u *UI) botDialog(c *mui.Context) {
 		c.Invalidate()
 		return
 	}
-	// 表单里选了项目组:机器人已建成,再补成员身份。
-	//
-	// 这里与 CreateOrchMember 的差别是顺序:先 AddBot 再入组,进程会用非团队身份起一次、
-	// 入组时被停掉重启(cwd 换成项目组基准工作区)。换来的是「入组失败不必回滚机器人」——
-	// 组满/已在别的组这类错误只影响成员身份,机器人本身仍然可用。失败要明说并保留表单,
-	// 不能让用户以为它进了组。
-	picked := u.botTeamPick
-	if err == nil && teamID == 0 && picked != 0 {
+	// 表单里选了编排:机器人已建成,再补成员身份。入名单失败不必回滚
+	// 机器人——名单满这类错误只影响成员身份,机器人本身仍然可用。
+	// 失败要明说,不能让用户以为它进了名单。
+	picked := u.botCollabPick
+	if err == nil && leaderID == 0 && picked != 0 {
 		if joinErr := u.App.AddOrchMember(picked, bot.ID, ""); joinErr != nil {
 			u.botUp = false
-			u.botTeamPick = 0
+			u.botCollabPick = 0
 			feedback.ShowToast(c, feedback.ToastProps{
 				Title:       "机器人已添加，但没能加入编排名单",
 				Description: bot.Name + "：" + joinErr.Error(),
@@ -850,15 +826,14 @@ func (u *UI) botDialog(c *mui.Context) {
 		}
 	}
 	u.botUp = false
-	u.botTeamID = 0
-	u.botTeamPick = 0
-	if teamID != 0 {
-		if team := u.orchViewOf(teamID); team != nil {
-			// 等组员表单退场后再回团队页（团队页本来就开着时这个调用是幂等的）；
-			// leader 会话等用户点项目组时再打开。
-			u.deferAfterDialogClose(c, func() { u.openTeamOverview(team.ID) })
+	u.botCollabLeaderID = 0
+	u.botCollabPick = 0
+	if leaderID != 0 {
+		if view := u.orchViewOf(leaderID); view != nil {
+			// 等成员表单退场后再回协作页（协作页本来就开着时这个调用是幂等的）。
+			u.deferAfterDialogClose(c, func() { u.openCollabPage(view.ID, collabTabRoster) })
 			feedback.ShowToast(c, feedback.ToastProps{
-				Title: "成员已创建", Description: bot.Name + " 已加入「" + team.Name + "」的名单",
+				Title: "成员已创建", Description: bot.Name + " 已加入「" + view.Name + "」的名单",
 				Type: feedback.ToastSuccess,
 			})
 			return
@@ -873,7 +848,7 @@ func (u *UI) botDialog(c *mui.Context) {
 // botFormBody 是机器人对话框的主体:左右布局(左栏大项、右栏明细),不再占用
 // 顶部空间放预览,让表单在较矮的窗口里也能完整显示。
 // 左栏复用常规设置的 ui.Sidebar，右栏复用同一套 settingsFieldRow 字段行；宽弹窗也用
-// 同一 formDialogWidth，跟项目组的新建/编辑弹窗是一套视觉语言。
+// 同一 formDialogWidth，与设置页是一套视觉语言。
 func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 	mui.Column(c).Gap(space10).Children(func() {
 		// 弹窗高度跟随当前页的真实信息量：基本页给足空间，让末尾的图标选择器也
@@ -1003,12 +978,12 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			settingsFieldRowSized(c, "权限", "决定它能改哪些文件、能不能执行命令；改档位会重启进程。当前："+permissionDesc(d.Permission)+"。", false, spaceXL, func() {
 				u.botPermissionPicker(c, tk)
 			})
-			// 只有「添加」能选项目组：编辑时不提供，因为成员身份由团队页管
+			// 只有「添加」能选编排：编辑时不提供，因为成员身份由协作页管
 			// （已有 AddOrchMember/RemoveOrchMember），在这里改会让两处入口互相打架。
-			// 从团队页「创建组员」进来时 botTeamID 已定，也不再给选择。
-			if u.botEditID == 0 && u.botTeamID == 0 && len(u.orchViews()) > 0 {
+			// 从协作页「创建成员」进来时 botCollabLeaderID 已定，也不再给选择。
+			if u.botEditID == 0 && u.botCollabLeaderID == 0 && len(u.orchViews()) > 0 {
 				settingsFieldRowSized(c, "编排", "加入该 leader 的名单；常驻工作区仍是上面填的目录，任务在编排基准工作区执行", false, spaceXL, func() {
-					u.botTeamPicker(c)
+					u.botCollabPicker(c)
 				})
 			}
 			settingsFieldRowSized(c, "介绍", "一句话说明它擅长什么", false, spaceXL, func() {
@@ -1022,12 +997,10 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 	}
 }
 
-// botTeamPicker 是「添加机器人」表单里的项目组选择:第一项「不加入」,其余是现有项目组。
-//
-// 它只决定保存后要不要顺带调用 AddOrchMember;机器人记录本身仍走 AddBot。
-// 不直接把 Bot.TeamID 塞进草稿,是因为入组有校验(不能同时在两个组、成员上限)
-// 且会停一次进程——那属于 App 的方法,不属于表单。
-func (u *UI) botTeamPicker(c *mui.Context) {
+// botCollabPicker 是「添加机器人」表单里的编排选择:第一项「不加入」,
+// 其余是现有 leader。它只决定保存后要不要顺带调用 AddOrchMember;
+// 机器人记录本身仍走 AddBot,入名单的校验(成员上限)属于 App。
+func (u *UI) botCollabPicker(c *mui.Context) {
 	options := []field.SelectOption{{Value: "", Label: "不加入编排"}}
 	for _, t := range u.orchViews() {
 		label := t.Name
@@ -1039,8 +1012,8 @@ func (u *UI) botTeamPicker(c *mui.Context) {
 	}
 	// 选中值用字符串承载 Select,回写时再解析回 int;非法值一律当「不加入」。
 	current := ""
-	if u.botTeamPick != 0 {
-		current = strconv.Itoa(u.botTeamPick)
+	if u.botCollabPick != 0 {
+		current = strconv.Itoa(u.botCollabPick)
 	}
 	mui.Column(c).Gap(spaceSM).Children(func() {
 		kit.Select(c, &current, field.SelectProps{
@@ -1048,10 +1021,10 @@ func (u *UI) botTeamPicker(c *mui.Context) {
 		}).Label("编排")
 		id, err := strconv.Atoi(strings.TrimSpace(current))
 		if err != nil || id <= 0 || u.App.OrchestrationOf(id) == nil {
-			u.botTeamPick = 0
+			u.botCollabPick = 0
 			return
 		}
-		u.botTeamPick = id
+		u.botCollabPick = id
 	})
 }
 

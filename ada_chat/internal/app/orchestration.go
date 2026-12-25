@@ -258,7 +258,8 @@ func (a *App) SetOrchestration(leaderID int, in OrchInput) (*Orchestration, erro
 	for _, botID := range removed {
 		a.cancelTasksOfMember(leaderID, botID, "执行者已移出编排名单")
 		if a.Bus != nil {
-			a.Bus.RemoveForBotTopics(botID, "team/"+strconv.Itoa(leaderID)+"/", "sys/team/"+strconv.Itoa(leaderID)+"/")
+			a.Bus.RemoveForBotTopics(botID, "sys/bot/"+strconv.Itoa(leaderID)+"/task",
+				"sys/bot/"+strconv.Itoa(leaderID)+"/#", "sys/bot/"+strconv.Itoa(leaderID)+"/+")
 		}
 	}
 	if err := a.ensureOrchDirs(leaderID); err != nil {
@@ -323,12 +324,41 @@ func (a *App) DeleteOrchestration(leaderID int) error {
 		a.ActiveID = 0
 	}
 	if a.Bus != nil {
-		a.Bus.RemoveForTeam(leaderID)
+		a.Bus.RemoveForLeader(leaderID)
 	}
 	a.forgetLeaderMemoryScope(leaderID)
 	leader.Orchestration = nil
 	a.persist()
 	return nil
+}
+
+// SetOrchWatch 只切换某份编排的 leader 监听开关:名单、角色、阈值覆盖与
+// 其余编排配置原样保留。关是本编排覆盖(OrchWatch.Off),开则清掉 Off
+// 回到跟随全局;全局本身关闭时开也只是解除本编排的关闭。
+func (a *App) SetOrchWatch(leaderID int, on bool) error {
+	o := a.OrchestrationOf(leaderID)
+	if o == nil {
+		return fmt.Errorf("编排不存在")
+	}
+	w := OrchWatch{}
+	if o.Watch != nil {
+		w = *o.Watch
+	}
+	w.Off = !on
+	o.Watch = &w
+	o.UpdatedAt = a.now()
+	a.persist()
+	return nil
+}
+
+// OrchWatchEnabled 报告某份编排此刻是否真的在监听:全局开关与本编排
+// 覆盖都开才算开。没有编排返回 false。
+func (a *App) OrchWatchEnabled(leaderID int) bool {
+	o := a.OrchestrationOf(leaderID)
+	if o == nil {
+		return false
+	}
+	return a.WatchConfig().forOrch(o).Enabled
 }
 
 // AddOrchMember 把机器人加进 leader 的名单(可同时在多个名单里)。
@@ -393,7 +423,8 @@ func (a *App) RemoveOrchMember(leaderID, botID int) error {
 		a.cancelTasksOfMember(leaderID, botID, "执行者已移出编排名单")
 		o.Members = append(o.Members[:i], o.Members[i+1:]...)
 		if a.Bus != nil {
-			a.Bus.RemoveForBotTopics(botID, "team/"+strconv.Itoa(leaderID)+"/", "sys/team/"+strconv.Itoa(leaderID)+"/")
+			a.Bus.RemoveForBotTopics(botID, "sys/bot/"+strconv.Itoa(leaderID)+"/task",
+				"sys/bot/"+strconv.Itoa(leaderID)+"/#", "sys/bot/"+strconv.Itoa(leaderID)+"/+")
 		}
 		o.UpdatedAt = a.now()
 		a.persist()

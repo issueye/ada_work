@@ -7,11 +7,12 @@
 > 2026-12-12 修复：`bus.drain` 线上字段缺 JSON tag 导致 pull 永远读空（ISSUE-1）、订阅配额按会话计
 > 并回收任务会话订阅（ISSUE-2）、只读任务不审计副本与空结果判失败（ISSUE-3）。
 > 本文件仍是设计基线，实现细节以其为准并以代码为最终事实。
-> 基线：2026-12-11，当前 `bot_send` / 等待唤醒 / 项目组实现。
+> 基线：2026-12-11，当前 `bot_send` / 等待唤醒 / 机器人编排实现。2026-12-25 批2：
+> 组聊天主题与组别名删除，任务事件改 `sys/bot/<leaderId>/task`（仅 leader 与名单成员可订阅）。
 > 目标读者：`ada_chat` 宿主、`ada_go` 工具插件、评审。
 >
 > 关联：
-> [bot-wake.md](bot-wake.md)（等待唤醒）、[team.md](team.md)（项目组）、
+> [bot-wake.md](bot-wake.md)（等待唤醒）、[../README.md](../README.md)（机器人协作）、
 > [../../ada_go/docs/tool-bot-helper.md](../../ada_go/docs/tool-bot-helper.md)（`bot_*` 工具）、
 > [../../ada_go/docs/seam-host.md](../../ada_go/docs/seam-host.md)（宿主反向能力）、
 > [../../ada_go/docs/rpc-control-layers.md](../../ada_go/docs/rpc-control-layers.md)（自研 RPC）。
@@ -26,10 +27,10 @@
 | # | 决策 | 一句话理由 |
 |---|---|---|
 | D1 | broker 放在 **`ada_chat` 进程内**，不另起 broker 进程/端口 | 身份已由控制连接绑定，UI 线程已是单一写者，零新增部署面 |
-| D2 | agent 侧只加 **`bus-helper` 工具插件**，协议是普通反向 RPC `bus.*` | 与 `bot.*`/`team.*` 同一条通道，不新增 seam、不改控制协议 |
-| D3 | 主题语法 `a/b/c` + `+`/`#`，保留 `sys/`、`bot/`、`team/`、`topic/` | 借用 MQTT 的心智模型，但不实现 MQTT 线协议 |
+| D2 | agent 侧只加 **`bus-helper` 工具插件**，协议是普通反向 RPC `bus.*` | 与 `bot.*`/`bot.task.*` 同一条通道，不新增 seam、不改控制协议 |
+| D3 | 主题语法 `a/b/c` + `+`/`#`，保留 `sys/`、`bot/`、`topic/` | 借用 MQTT 的心智模型，但不实现 MQTT 线协议 |
 | D4 | 交付模式 `auto`（运行中注入、空闲开一轮）、`pull`（下一次模型请求时由 agent 取走，可能在同一轮的下一步）、`digest`（v1 与 pull 同队列、注入时合并） | agent 是**轮次模型**，不能像 MQTT 客户端那样回调；投递必须翻译成会话动作 |
-| D5 | 宿主事件统一走 `sys/*`，agent 只能发布 `bot/<id>/inbox`、自有 `outbox`、`team/@team/chat`、`topic/*` | 保留命名空间防止 agent 伪造宿主事件 |
+| D5 | 宿主事件统一走 `sys/*`，agent 只能发布 `bot/<id>/inbox`、自有 `outbox`、`topic/*` | 保留命名空间防止 agent 伪造宿主事件 |
 | D6 | 不持久化消息与队列；**agent 订阅**落 `state.json` | 订阅是「长期意图」，消息是「一次事实」；事件不回放 |
 | D7 | `bot_send` 不动；第二阶段把它内部改为总线实现，工具名与参数不变；第三阶段再弃用 | 先有并行能力与回归基准，再替换传输，能随时回滚 |
 | D8 | 不实现 MQTT 线协议、QoS1/2、retain、will、TLS、跨机 broker | 本机单用户桌面，真正的需求是「解耦 + 订阅」，不是互操作标准 |
@@ -64,11 +65,11 @@
 |---|---|---|
 | N1 | 完整 MQTT 线协议、TCP/WS broker、多机/多用户 | 本机单用户；多机需要鉴权、TLS、发现与运维，属于另一个项目 |
 | N2 | QoS 1/2、重传、retain、last will、keepalive | agent 是轮次模型；「投进会话」本身就是持久的，重传只会造成重复轮次 |
-| N3 | 事件回放/历史查询 | 事件是「现在发生的事」；状态快照继续走 `bot_list` / `team_info` / `bot_read` |
+| N3 | 事件回放/历史查询 | 事件是「现在发生的事」；状态快照继续走 `bot_list` / `bot_task_info` / `bot_read` |
 | N4 | 二进制/大附件消息 | 正文上限 64K runes；大对象走文件路径/工作区，不塞 JSON |
 | N5 | 跨 `ada_chat` 实例共享总线 | 有单实例锁（`internal/app/instance_lock.go`）；多窗口不在目标内 |
-| N6 | 用总线替代 `bot_read` / `team_tasks` 这类查询 | 查询是状态，总线是事件；两者不互相替代 |
-| N7 | 把等待唤醒/项目组任务改写成总线 | 第二阶段只改 `bot.send` 的传输；等待语义仍归宿主 |
+| N6 | 用总线替代 `bot_read` / `bot_task_list` 这类查询 | 查询是状态，总线是事件；两者不互相替代 |
+| N7 | 把等待唤醒/编排任务改写成总线 | 第二阶段只改 `bot.send` 的传输；等待语义仍归宿主 |
 
 ---
 
@@ -85,7 +86,7 @@
 │  App（UI 线程独占）                                                     │
 │   ├─ internal/bus.Broker     主题校验/匹配、订阅表、队列、限流、计数      │
 │   ├─ 投递适配              InsertContext / sendText / enqueue           │
-│   ├─ 宿主事件源            SetBotState / turn-end / team task / schedule │
+│   ├─ 宿主事件源            SetBotState / turn-end / bot task / schedule │
 │   └─ 进程内订阅者          UI、内置面板、UI 插件（P2）                    │
 │          ▲ 反向 RPC bus.*                    │                          │
 │          │                                   ▼                          │
@@ -119,8 +120,7 @@
 
 ### 4.3 新增接口面
 
-**A. `hello` 扩展声明**：`rpcclient.Hello` 现在声明 `bot`,`team`,`ask`（`internal/rpcclient/client.go:130`），
-加 `bus`。agent 侧 `bus-helper` 用 `caps().extensions` 判断宿主是否支持（与 `bot-helper` 同一模式，
+**A. `hello` 扩展声明**：宿主声明 `bot`,`bot.task`,`ask`,`bus` 等扩展（`internal/bot/engine.go`）。agent 侧 `bus-helper` 用 `caps().extensions` 判断宿主是否支持（与 `bot-helper` 同一模式，
 `ada_go/plugins/tool/bot-helper/plugin.ts:121`）。
 
 **B. 反向 RPC 方法**（`sessionId` 由适配器注入，调用方不能自带；与 `bot.*` 同一规则）：
@@ -142,7 +142,7 @@
 多条消息在注入时合并成一段（窗口 flush 见 §7.6）。
 `where` 已实现：对 `attrs` 做**严格相等**（缺键即不匹配），最多 4 项；broker 填的保留键
 （`botId`/`sessionId`）也能作为过滤条件。`allowSelf` 已可用（默认 false）。
-`replyTo`/`correlationId` 已放通：`replyTo` 必须是合法主题（可带 `@me`/`@team`，由宿主展开），
+`replyTo`/`correlationId` 已放通：`replyTo` 必须是合法主题（可带 `@me`，由宿主展开），
 `correlationId` ≤64 字符；宿主只原样传递，**不自动配对、不 ack、不重传**——收到消息的
 机器人要自己 publish 到 `replyTo` 并带回同一个 `correlationId`。
 
@@ -219,14 +219,16 @@ C/D: bus_subscribe { topic: "bot/+/outbox", mode: "pull" }
 → C/D 下一次模型请求各看到一条 [bot/12/outbox] 的消息，互不影响
 ```
 
-**③ 项目组内事件**
+**③ 编排任务事件**
 
 ```text
-leader: bus_publish { topic: "team/@team/chat", text: "接口冻结，今天只修 bug" }
-member: bus_subscribe { topic: "team/@team/chat", mode: "pull" }
+member: bus_subscribe { topic: "sys/bot/<leaderId>/task", mode: "pull" }
+→ leader 名单内的任务状态变化（派单/开始/完成/取消）以事件到达
 ```
 
-每个成员展开 `@team` 得到自己的组 id；非成员发布/订阅会被 ACL 拒绝。
+只有 leader 本人与名单成员可订阅该精确主题；能命中任务事件的通配形态
+（`sys/bot/#`、`sys/bot/+/task`、他人 `sys/bot/<id>/#`）一律拒绝。组内聊天主题已删除，
+名单内沟通走 `bot_send` / `topic/*`。
 
 **④ 订阅宿主状态（观察工作台）**
 
@@ -244,7 +246,7 @@ A: bus_subscribe { topic: "sys/bot/+/state", mode: "pull" }
 ```text
 topic      := segment *( "/" segment )
 segment    := 1..32 字符, [a-z0-9_.-]（大小写不敏感，保存时统一小写；
-              别名段 @me/@team/@session 是唯一例外）
+              别名段 @me/@session 是唯一例外）
 filter     := topic 中可含 + 或 #；# 必须是最后一段，且独占一段
 限制       := 最多 8 层，整串 ≤ 128 字符；publish 的主题**不许**含通配符
 ```
@@ -255,10 +257,10 @@ filter     := topic 中可含 + 或 #；# 必须是最后一段，且独占一�
 bot/12/inbox                         直投消息（私有）
 bot/12/outbox                        12 号机器人自己的公告
 sys/bot/12/turn-end                  宿主事件：12 号完成一轮
-sys/team/3/task                      宿主事件：项目组 3 的任务状态
+sys/bot/3/task                       宿主事件：leader 3 名单内的任务状态
 topic/build/queue/ready              agent 自定义主题
 bot/+/outbox                         订阅：所有机器人的公告
-sys/bot/#                            订阅：所有宿主机器人事件
+sys/bot/+/turn-end                  订阅：所有机器人完成一轮（任务事件通配被拒，见 §5.4）
 ```
 
 ### 5.2 别名（只在订阅/发布时由宿主展开）
@@ -266,7 +268,6 @@ sys/bot/#                            订阅：所有宿主机器人事件
 | 别名 | 展开 | 约束 |
 |---|---|---|
 | `@me` | 调用方机器人 id | 只能指自己，不能借别名指别人 |
-| `@team` | 调用方所属项目组 id | 不在项目组时报 `EINVALID` |
 | `@session` | 调用方 host 会话 id（P2） | v1 不暴露会话级主题；保留字 |
 
 别名只能作为**整段**出现（`bot/@me/inbox` 可以，`bot/@me2/inbox` 不行）。发布方已经
@@ -280,7 +281,7 @@ sys/bot/#                            订阅：所有宿主机器人事件
 | `sys/bus/**` | 仅宿主 | **仅宿主** | broker 诊断（丢弃/限流），不给 agent |
 | `bot/<id>/inbox` | 任何 agent（目标可为别人） | agent **不可订阅**；UI 插件可只读订阅（诊断） | 私有信箱；agent 不能订阅别人的 inbox |
 | `bot/<id>/outbox` | 仅该 id | 所有 agent；UI 插件 | 机器人自己的公告 |
-| `team/<id>/chat` | 该组成员 | 该组成员；UI 插件 | 组内聊天；非成员 `EDENIED` |
+| `sys/bot/<leaderId>/task` | 仅宿主 | leader 本人与名单成员（精确主题） | 编排任务事件；名单外与通配形态 `EDENIED` |
 | `topic/**` | 任何 agent；UI 插件 | 任何 agent；UI 插件 | 自定义公共主题 |
 | `plugin/<pluginID>/**` | P2：该插件 | P2 | UI 插件命名空间，预留 |
 
@@ -291,14 +292,15 @@ sys/bot/#                            订阅：所有宿主机器人事件
 
 ### 5.4 ACL 判定顺序（宿主侧，失败一律 `EDENIED`）
 
-1. 展开 `@me` / `@team`；
+1. 展开 `@me`；
 2. 发布：`sys/**` 拒绝；`bot/<x>` 只允许 `inbox`（目标可为别人，但不能是自己）与自己的
-   `outbox`；`team/<x>` 只允许 `chat` 且只能是本组；`topic/**` 允许；未知子段拒绝；
-3. 订阅（agent）：按下面的结构规则判定；任何可能命中 `bot/<x>/inbox` 的过滤器拒绝，`sys/bus/**` 拒绝，
-   `sys/team/<x>/**` / `team/<x>/**` 只有在 `<x>` 是本组（字面或 `@team`）时才允许；
-4. 其他 `sys/bot/**`、`bot/**/outbox`、`topic/**` 允许。
+   `outbox`；`topic/**` 允许；未知命名空间拒绝；
+3. 订阅（agent）：按下面的结构规则判定；任何可能命中 `bot/<x>/inbox` 的过滤器拒绝，`sys/bus/**` 拒绝；
+   任务事件 `sys/bot/<leaderId>/task` 只允许 leader 本人与名单成员订阅精确主题，
+   能命中任务事件的通配形态一律拒绝；
+4. 其他 `sys/bot/**`（如 `sys/bot/+/turn-end`）、`bot/**/outbox`、`topic/**` 允许。
 
-**UI 插件订阅**（`BusSubscribePlugin`）：没有机器人/项目组身份，也不展开别名；接受**任意合法过滤器**，
+**UI 插件订阅**（`BusSubscribePlugin`）：没有机器人/编排身份，也不展开别名；接受**任意合法过滤器**，
 包括 `sys/bus`——插件与宿主同进程、能力白名单在装载时校验，`host.bus.list` 本来就能看到全量诊断环，
 再拦一个控制命名空间没有收益。发布侧仍只允许 `topic/*`，不能借订阅获得写能力。agent 侧（外部进程）
 继续禁止订阅 `sys/bus` 与 `bot/<id>/inbox`。
@@ -307,7 +309,7 @@ sys/bot/#                            订阅：所有宿主机器人事件
 开放订阅等于让任意 agent 监听任意机器人的私信。收件机器人**不需要**自己订阅——宿主已经
 为每个机器人建了一条隐式 inbox 订阅（§7.1）。
 
-**ACL 用结构规则判定，不靠枚举主题**：主题空间里 bot/team 的 id 是无限的，判定「这个过滤器
+**ACL 用结构规则判定，不靠枚举主题**：主题空间里 bot 的 id 是无限的，判定「这个过滤器
 是否可能命中私有主题」只能看结构。v1 的规则：
 
 | 过滤器结构（展开别名后） | 判定 |
@@ -316,16 +318,14 @@ sys/bot/#                            订阅：所有宿主机器人事件
 | `bot/**/outbox`、`bot/**/outbox/#`（第三段是字面 `outbox`，第二段可以是 `+` 或字面 id） | 允许（公告是公开的） |
 | `bot/<字面 id>/<其它子段>`（第三段不是 `outbox`） | 拒绝（`bot/<id>/**` 只开放 `outbox`，其余归该机器人自己） |
 | `bot/#` | 拒绝（`#` 会命中所有 inbox） |
-| `sys/team/<字面 @team>/...` | 允许（当且仅当 id 是本组） |
-| `team/<字面 @team>/chat` | 允许（当且仅当 id 是本组） |
-| `team/<字面 @team>/<其它子段>` | 拒绝（`team/**` 只开放 `chat`） |
-| `sys/team/#`、`sys/team/+/task`、`team/#`、`team/+/chat` | 拒绝（可能命中别组） |
-| `sys/#`、`#` | 拒绝（可能命中 `sys/bus`、别的 team 或 inbox） |
-| `sys/bot/**`（不含 `sys/bus`） | 允许（状态/回合事件是公开的） |
+| `sys/bot/<leaderId>/task`（精确） | 允许（当且仅当订阅者是 leader 本人或名单成员） |
+| `sys/bot/#`、`sys/bot/+/task`、`sys/bot/<他人 id>/#`、`sys/bot/<他人 id>/+` | 拒绝（可能命中任务事件） |
+| `sys/#`、`#` | 拒绝（可能命中 `sys/bus`、任务事件或 inbox） |
+| `sys/bot/+/turn-end` 等非任务事件通配 | 允许（状态/回合事件是公开的） |
 | `topic/**` | 允许 |
 
-**为什么 `sys/team/**` 收窄到成员**：任务简报与团队记忆属于项目组内部；同用户的普通机器人
-不应该通过总线读到别的组的任务内容。`bot_list`/`team_info`/`team_tasks` 已经给出成员与任务摘要，够用。
+**为什么任务事件收窄到名单**：任务简报属于编排内部；同用户的普通机器人不应该通过总线
+读到别的名单的任务内容。`bot_list`/`bot_task_info`/`bot_task_list` 已经给出成员与任务摘要，够用。
 
 ### 5.5 事件与状态的分工
 
@@ -334,7 +334,7 @@ sys/bot/#                            订阅：所有宿主机器人事件
 | 「谁现在在跑、什么状态」 | `bot_list`（快照） | 订阅 `sys/bot/+/state` 等状态变化 |
 | 「刚才谁完成了、结果是什么」 | 订阅 `sys/bot/<id>/turn-end` | 反复 `bot_read` 轮询 |
 | 「12 号机器人是不是还在」 | `bot_list` | retain 的最后一条消息 |
-| 「刚才发生过哪些任务变更」 | 订阅 `sys/team/<id>/task` | 轮询 `team_tasks` |
+| 「刚才发生过哪些任务变更」 | 订阅 `sys/bot/<leaderId>/task` | 轮询 `bot_task_list` |
 
 这条分工是 D4 的基础：**总线不承担状态存储**，所以没有 retain、没有回放，
 订阅一个主题不会先收到一条旧消息。
@@ -633,18 +633,16 @@ agent 的每次 llm/request
 | `sys/bot/<id>/turn-start` | `sendToBot` 建好本轮 assistant 消息后（`app.go:1068`，早于 `Engine.Send` 的成败判定） | `sessionId`, `turnId` | `机器人 <name> 开始一轮` |
 | `sys/bot/<id>/turn-end` | `BotTurnDone`（`app.go:1837`）/ `BotTurnFailed`（`app.go:1882`）/ `stopTurn`（`app.go:1022`） | `sessionId`, `turnId`, `status`(done/failed/stopped), `elapsedMs` | 结果摘要 ≤ 2000 字（与等待唤醒同一口径） |
 | `sys/bot/<id>/schedule` | `fireSchedule`（`schedules.go:430`） | `scheduleId`, `cron`, `sessionId` | `定时任务 <title> 已触发` |
-| `sys/team/<id>/task` | `TeamTaskAssign`（`team_task_ops.go:31`）、`startTeamTask`（`:196`）、`finishTeamTask`（`:285`）、`CancelTeamTask`（`:473`） | `taskId`, `status`, `botId`, `title` | `任务 #id <title> → <status>` |
-| `sys/team/<id>/memory` | 团队记忆写/删（`team_memory.go`） | `action`, `recordId`, `botId` | `团队记忆 <action>（#id，谁）` |
+| `sys/bot/<leaderId>/task` | `publishBotTask`（`bus_events.go`），由 `bot_task_ops.go` / `bot_task_resolve.go` 的状态变化点调用 | `taskId`, `status`, `botId`, `title` | `任务 #id <title> → <status>` |
 | `sys/bus/drop`（P2 已实现） | broker/App 的丢弃点：队列满、过期、自发自收、目标会话不存在、宿主队列满、扇出超限 | `subscriptionId`, `topic`, `reason`, `count` | 每 20 秒窗口聚合：同类丢弃只发一条，最多 8 条明细 + 1 条汇总；扇出超限没有具体订阅，`subscriptionId` 记为 `(fanout)`；agent 不可订阅，UI 插件与诊断环可见 |
 
 **发布规则**：
 
-- 所有**机器人/任务相关**的宿主事件 `attrs` 都带 `botId`（涉及的机器人；`sys/team` 事件带
-  执行者 `botId`）；这是 §8.3「不投回自己」的判定依据，也让订阅者无需从主题里再解析一次；
+- 所有**机器人/任务相关**的宿主事件 `attrs` 都带 `botId`（涉及的机器人；任务事件带执行者 `botId`）；这是 §8.3「不投回自己」的判定依据，也让订阅者无需从主题里再解析一次；
 - 只在**真实变化**时发（`turn-end` 用 `m.Streaming` 的既有幂等守卫，`BotTurnDone`/`BotTurnFailed`
   已经这么做；`turn-start` 在本轮消息建好后发，**发送失败也发**，失败由随后的 `turn-end` 收尾，
   这样每个 `turn-end` 都有配对的 `turn-start`，订阅者不会看到孤立的结束事件）；
-- 文本是**摘要**，完整内容仍在会话里；订阅者要详情应 `bot_read`/`team_result`；
+- 文本是**摘要**，完整内容仍在会话里；订阅者要详情应 `bot_read`/`bot_task_result`；
 - 不发布用户私聊原文、审批载荷、工具参数（避免把密钥/隐私做成广播）；
 - `sys/bus/drop` 是**诊断**，不是业务事件：每 20 秒窗口由 `sweepBus` 聚合一次，同类丢弃合并计数，
   最多 8 条明细 + 1 条汇总，避免「队列满 → 逐条发丢弃事件 → 又撑满队列」的反馈环；
@@ -697,7 +695,7 @@ agent 的每次 llm/request
 ### 10.3 模型可见的协作说明（写进 `bus_guide` 与发布 preset）
 
 ```text
-- 总线是「事件/消息」通道，不是查询：需要当前状态用 bot_list / team_info / bot_read。
+- 总线是「事件/消息」通道，不是查询：需要当前状态用 bot_list / bot_task_info / bot_read。
 - 发布：bus_publish(topic, text)。给某个机器人发消息用 bus_send（`to`，可选 `newSession`/`await`），
   或 bot_send（兼容）；两者底层都走已总线化的 `bot.send`。bus_publish 到 inbox 是低层等价物，
   不返回会话与排队信息，不要和 bus_send/bot_send 对同一条消息各发一次。
@@ -722,7 +720,7 @@ agent 的每次 llm/request
 | `ada_chat/internal/bot/supervisor_bus.go`（新） | `bus.publish/subscribe/unsubscribe/list/drain` 反向方法；身份从 `s.binding` 取；`OnUI` 投递 |
 | `ada_chat/internal/bot/supervisor.go` | 在 `bindRPC`（`:450`）注册新处理器；`rpcclient.Hello` 扩展加 `bus` |
 | `ada_chat/internal/app/state.go` | `savedState` 加 `BusSubs`（追加字段，不升 `stateSchema`，旧文件可读）；id 由 `sub-<n>` 推断 |
-| `ada_chat/internal/app/{app.go, schedules.go, team_task_ops.go, team_memory.go}` | 事件发布点；`sweepBus` 挂到既有 20 秒循环 |
+| `ada_chat/internal/app/{app.go, schedules.go, bot_task_ops.go, bot_task_resolve.go}` | 事件发布点；`sweepBus` 挂到既有 20 秒循环 |
 | `host.bus.*` | `list`/`publish`/`subscribe`/`poll`/`unsubscribe`；插件订阅只走 pull，`EmitTo(plugin, "bus.event")` 只发通知（`internal/plugins/host.go`） |
 | `ada_go/plugins/ui/bus-panel/` | 内置面板：订阅/队列/丢弃/最近消息、限额、`topic/*` 测试发布框、本面板订阅（`bus.event` + `bus.poll`）与取消 |
 | `ada_chat/internal/plugins/builtin.go` | `bus-panel` 加入内置 UI 插件装载列表 |
@@ -757,13 +755,13 @@ P2：插件抽屉里的「消息总线」面板**已实现**（入口：插件�
 
 | 面 | 规则 | 依据 |
 |---|---|---|
-| 身份 | agent 只能以绑定出来的机器人发布；`from` 与保留 `attrs`（`botId`/`sessionId`）由 broker 覆盖；别名 `@me`/`@team` 只指自己 | `bot.*` 的既有身份规则（`tool-bot-helper.md` §2）、§6.1 |
-| 主题 | `sys/**` 禁发；`inbox` 禁 agent 订阅；team 主题限成员；发布不允许通配 | §5.3/§5.4 |
+| 身份 | agent 只能以绑定出来的机器人发布；`from` 与保留 `attrs`（`botId`/`sessionId`）由 broker 覆盖；别名 `@me` 只指自己 | `bot.*` 的既有身份规则（`tool-bot-helper.md` §2）、§6.1 |
+| 主题 | `sys/**` 禁发；`inbox` 禁 agent 订阅；任务事件限 leader 与名单成员；发布不允许通配 | §5.3/§5.4 |
 | UI 插件 | 发布只允许 `topic/*`；订阅接受任意合法过滤器（含 `sys/bus`，同进程可信）；订阅归 `pluginId`，别的插件读/取消返回 `EDENIED`；能力在 `ui.capabilities` 装载时校验 | §4.3D/§5.4 |
 | 内容 | 只允许文本 + 扁平 attrs；禁二进制/密钥；长度上限 | §6.1 |
 | 提示注入 | 总线消息显式标注来源，并在工具说明里声明「不是用户指令」 | §6.2/§10.3 |
 | 可见性 | 每条投递必须落成会话行/消息或 `context/injected` 上报；不做隐藏旁路 | O4 |
-| 数据面 | 不扩大已有的读范围：`bot_read`/`bot_context` 本来就能读其它机器人的会话（`bot_ops.go:472`、`bot_context.go:61`），总线的 `turn-end` 摘要不新增权限；`inbox` 私有、`team` 限成员是收紧而不是放宽 | §5.4、§9 |
+| 数据面 | 不扩大已有的读范围：`bot_read`/`bot_context` 本来就能读其它机器人的会话（`bot_ops.go:472`、`bot_context.go:61`），总线的 `turn-end` 摘要不新增权限；`inbox` 私有、任务事件限名单是收紧而不是放宽 | §5.4、§9 |
 | 审计 | 最近 200 条诊断环（不含正文全文）；发布/丢弃日志只记 topic/from/大小 | `AGENTS` §5.6 第 13 条 |
 | 配额 | 发布/订阅/扇出/队列/回合注入全部有上限 | §8 |
 | 本地信任 | 所有机器人属于同一个本机用户；总线不引入跨用户边界 | 本机单实例模型 |
@@ -791,8 +789,8 @@ P2：插件抽屉里的「消息总线」面板**已实现**（入口：插件�
 消息是「此刻发生的事」，补发旧事件会制造「为什么机器人突然处理一件过去的事」的歧义。
 等待唤醒（`app/wake.go`）继续不落盘，理由不变（`bot-wake.md` §6）。
 
-恢复顺序：`restore()` 先恢复机器人/会话/项目组，再逐条校验 `busSubs` 的 owner（bot 存在、
-session 存在且未归档、team 身份仍匹配），校验失败的直接丢弃并写日志；订阅 id 按
+恢复顺序：`restore()` 先恢复机器人/会话/编排，再逐条校验 `busSubs` 的 owner（bot 存在、
+session 存在且未归档），校验失败的直接丢弃并写日志；旧版组主题订阅直接丢弃不迁移；订阅 id 按
 `sub-<n>` 的最大值继续递增（不单独存 `nextBusSubId`）。订阅恢复不产生任何投递，队列仍为空。
 
 ---
@@ -803,7 +801,7 @@ session 存在且未归档、team 身份仍匹配），校验失败的直接丢�
 
 | 阶段 | 做什么 | 不改什么 | 退出条件 |
 |---|---|---|---|
-| **P0（v1）** | 总线独立上线：broker、`bus.*`、`bus-helper`、宿主事件、inbox 投递 | `bot.send` 原样；等待唤醒/项目组原样 | 两个机器人一个发布一个订阅的端到端测试通过；bus 有独立开关（preset 不启用即完全不可见） |
+| **P0（v1）** | 总线独立上线：broker、`bus.*`、`bus-helper`、宿主事件、inbox 投递 | `bot.send` 原样；等待唤醒/编排原样 | 两个机器人一个发布一个订阅的端到端测试通过；bus 有独立开关（preset 不启用即完全不可见） |
 | **P1（替换传输）** | `App.SendBotMessage` 内部改为构造 inbox 消息 → 调用共享的 `deliverToBotSession`；`bot.send` 的工具名/参数/返回不变 | 模型看到的 `bot_send` 行为；`bot_read`/`bot_wake`；等待登记 | `bot_ops_test.go`、`bot_send_inject_test.go`、`wake_test.go` 全绿；新旧路径同输入产出同会话 |
 | **P2（迁移工具）** | `bus-helper` 增加 `bus_send`（复用已总线化的 `bot.send`）；`bot-helper` 的 `bot_send` 在文档/提示里标记「优先 bus_send」 | `bot_send` 仍可用（兼容别名） | `bot_send` 保留至少两个发布窗口后再评估移除；`bot_wake`/`bot_read` 保留 |
 
@@ -897,13 +895,13 @@ go test ./internal/bot -run TestRPCInteropBusPullInjection -v -count=1
 位置：ada_chat 进程内 broker（UI 线程独占，无锁无 goroutine）
 接入：hello 扩展 "bus" + 反向 RPC bus.* + ada_go 的 bus-helper（TS）
 主题：a/b/c；+ 单层、# 末尾；sys/ 宿主专属；bot/<id>/inbox 私有；bot/<id>/outbox 公告；
-      team/<id>/chat 组内；topic/* 公共；@me/@team 只在本人上下文展开
+      topic/* 公共；@me 只在本人上下文展开；任务事件 sys/bot/<leaderId>/task 限名单
 模式：auto（忙注入/闲开轮）· pull（默认，下一次模型请求由 llm/request 注入）· digest（窗口 5s 合并投递）
-事件：sys/bot/<id>/{state,retry,turn-start,turn-end,schedule}、sys/team/<id>/{task,memory}、sys/bus/drop（20s 聚合）
+事件：sys/bot/<id>/{state,retry,turn-start,turn-end,schedule,task}、sys/bus/drop（20s 聚合）
 插件：host.bus.{list,publish,subscribe,poll,unsubscribe}；订阅 pull + bus.event 通知；发布限 topic/*
 限额：64K 正文、12 attrs、8 层、8 订阅/机器人、8 订阅/插件、32 扇出、auto 3/分钟/订阅 + 6/分钟/机器人 + 20/分钟/宿主、pull 200 条/30 分钟
 持久：agent 订阅落 state.json；插件订阅不落盘；消息/队列不回放；投递到会话的内容本来就在会话里
-安全：from 由 broker 写；sys/* 禁发；inbox 禁 agent 订阅；team 主题限成员；总线不是安全边界
+安全：from 由 broker 写；sys/* 禁发；inbox 禁 agent 订阅；任务事件限名单；总线不是安全边界
 替换：P0 并行上线 → P1 bot.send 内部换传输（工具不动）→ P2 bus_send 迁移入口（bot_send 兼容）
 不做：MQTT 线协议、QoS1/2、retain、will、独立 broker、跨机、大附件
 ```

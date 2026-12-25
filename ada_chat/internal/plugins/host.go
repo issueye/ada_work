@@ -222,18 +222,16 @@ type Snapshot struct {
 	Prefs       PrefsInfo
 	Todo        TodoInfo
 	Usage       UsageInfo
-	// Review/Watch 是对话右上角回顾、leader 监听浮窗的只读快照。
+	// Review 是对话右上角回顾浮窗的只读快照。
 	Review ReviewStatusInfo
-	Watch  WatchStatusInfo
 	// Ask 是队首待答提问;nil 表示没有待答提问。
 	Ask *AskForm
 	// TodoKey 只用于宿主自己的变化检测,不暴露给插件。
 	TodoKey string
 	// UsageKey 同上:插件只读 Usage,键留在宿主。
 	UsageKey string
-	// ReviewKey/WatchKey 只用于宿主自己的变化检测,不暴露给插件。
+	// ReviewKey 只用于宿主自己的变化检测,不暴露给插件。
 	ReviewKey string
-	WatchKey  string
 }
 
 // Host 持有 ada_t 应用、embed 后端与插件生命周期。
@@ -876,8 +874,6 @@ func (h *Host) Publish(a *app.App) {
 		s.UsageKey = usageKeyOf(a, cur)
 		s.Review = reviewStatusOf(a, cur)
 		s.ReviewKey = reviewStatusKey(s.Review)
-		s.Watch = watchStatusOf(a, cur)
-		s.WatchKey = watchStatusKey(s.Watch)
 	}
 	// 队首待答提问交给表单插件;插件只读快照,回答仍走 app.AnswerQuestion。
 	if len(a.Questions) > 0 {
@@ -895,7 +891,6 @@ func (h *Host) Publish(a *app.App) {
 			h.emitAll("usage", s.Usage)
 		}
 		h.emitAll("review", s.Review)
-		h.emitAll("watch", s.Watch)
 		return
 	}
 	if old.ActiveID != s.ActiveID {
@@ -910,9 +905,6 @@ func (h *Host) Publish(a *app.App) {
 	}
 	if old.ReviewKey != s.ReviewKey {
 		h.emitAll("review", s.Review)
-	}
-	if old.WatchKey != s.WatchKey {
-		h.emitAll("watch", s.Watch)
 	}
 }
 
@@ -1009,7 +1001,6 @@ func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
 	_ = h.adat.ExposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
 	_ = h.adat.ExposeHost("host", "review.get", func() ReviewStatusInfo { return h.snapshot().Review })
-	_ = h.adat.ExposeHost("host", "watch.get", func() WatchStatusInfo { return h.snapshot().Watch })
 	_ = h.adat.ExposeHost("host", "mcp.get", func() MCPInfo { return h.mcpInfo() })
 	_ = h.adat.ExposeHost("host", "mcp.save", func(servers []MCPServerInfo) (MCPInfo, error) {
 		return h.saveMCP(servers)

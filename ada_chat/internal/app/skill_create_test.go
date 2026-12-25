@@ -1,6 +1,6 @@
 package app
 
-// 创建技能的作用域解析:为指定机器人 / 指定项目组 / 组内指定成员写 SKILL.md。
+// 创建技能的作用域解析:为指定机器人 / 指定编排 / 名单内指定成员写 SKILL.md。
 //
 // 解绑工作区之后,技能全部落在家目录(见 skill_scope.go):机器人私有进它自己的
 // <家目录>/skills,组共享进 <组家目录>/skills——「给他建技能」与「给组建技能」
@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// skillApp 造一个「两个独立机器人 + 一个二人项目组」的工作台。
+// skillApp 造一个「两个独立机器人 + 一份二人编排」的工作台。
 func skillApp(t *testing.T) (*App, *Orchestration) {
 	t.Helper()
 	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
@@ -22,11 +22,11 @@ func skillApp(t *testing.T) (*App, *Orchestration) {
 		{ID: 2, Name: "项目经理", Workspace: t.TempDir()},
 		{ID: 3, Name: "通用助手", Workspace: t.TempDir()},
 	}}
-	team, err := a.SetOrchestration(2, OrchInput{Workspace: t.TempDir(), Members: []int{2, 3}})
+	orch, err := a.SetOrchestration(2, OrchInput{Workspace: t.TempDir(), Members: []int{2, 3}})
 	if err != nil {
 		t.Fatalf("建组失败: %v", err)
 	}
-	return a, team
+	return a, orch
 }
 
 // TestCreateSkillForBot 守住「指定机器人」:写进它的家目录,组与项目里都没有。
@@ -90,23 +90,23 @@ func TestCreateSkillVersionMetadata(t *testing.T) {
 	}
 }
 
-// TestCreateSkillForTeamWritesOrchHome 守住「指定项目组」:写组家目录,成员都看得见。
-func TestCreateSkillForTeamWritesOrchHome(t *testing.T) {
-	a, team := skillApp(t)
+// TestCreateSkillForLeaderWritesOrchHome 守住「指定编排」:写编排目录,成员都看得见。
+func TestCreateSkillForLeaderWritesOrchHome(t *testing.T) {
+	a, orch := skillApp(t)
 	res, err := a.CreateSkill(SkillCreateInput{
-		Name: "项目管理流程", ID: "pm-flow", Scope: SkillScopeLeader, LeaderID: team.LeaderID,
+		Name: "项目管理流程", ID: "pm-flow", Scope: SkillScopeLeader, LeaderID: orch.LeaderID,
 	})
 	if err != nil {
 		t.Fatalf("创建失败: %v", err)
 	}
-	want := filepath.Join(a.OrchSkillDir(team.LeaderID), "pm-flow", "SKILL.md")
+	want := filepath.Join(a.OrchSkillDir(orch.LeaderID), "pm-flow", "SKILL.md")
 	if len(res.Written) != 1 || res.Written[0] != want {
 		t.Fatalf("应写到组家目录 %s,实际 %v", want, res.Written)
 	}
 	if !res.Targets[0].Shared {
-		t.Fatal("项目组落点应标记为共享")
+		t.Fatal("编排落点应标记为共享")
 	}
-	for _, m := range team.Members {
+	for _, m := range orch.Members {
 		list := a.SkillsForBot(a.BotByID(m.BotID))
 		found := false
 		for _, s := range list {
@@ -123,10 +123,10 @@ func TestCreateSkillForTeamWritesOrchHome(t *testing.T) {
 // TestCreateSkillForOrchMembersWritesEachBot 守住「组内指定成员」:
 // 每个成员各写自己家目录,不写组共享的那份。
 func TestCreateSkillForOrchMembersWritesEachBot(t *testing.T) {
-	a, team := skillApp(t)
+	a, orch := skillApp(t)
 	res, err := a.CreateSkill(SkillCreateInput{
 		Name: "共同技能", ID: "shared", Scope: SkillScopeLeaderBots,
-		LeaderID: team.LeaderID, BotIDs: []int{2, 3},
+		LeaderID: orch.LeaderID, BotIDs: []int{2, 3},
 	})
 	if err != nil {
 		t.Fatalf("创建失败: %v", err)
@@ -141,7 +141,7 @@ func TestCreateSkillForOrchMembersWritesEachBot(t *testing.T) {
 		}
 	}
 	// 组共享那份不该有它。
-	if _, err := os.Stat(filepath.Join(a.OrchSkillDir(team.LeaderID), "shared", "SKILL.md")); err == nil {
+	if _, err := os.Stat(filepath.Join(a.OrchSkillDir(orch.LeaderID), "shared", "SKILL.md")); err == nil {
 		t.Fatal("组内成员技能不该写进组共享的 skills/")
 	}
 	for _, tg := range res.Targets {
@@ -190,7 +190,7 @@ func TestCreateSkillDoesNotOverwrite(t *testing.T) {
 
 // TestCreateSkillScopeValidation 守住各作用域的必填与合法性。
 func TestCreateSkillScopeValidation(t *testing.T) {
-	a, team := skillApp(t)
+	a, orch := skillApp(t)
 	cases := []struct {
 		name string
 		in   SkillCreateInput
@@ -198,9 +198,9 @@ func TestCreateSkillScopeValidation(t *testing.T) {
 		{"空名称", SkillCreateInput{Scope: SkillScopeBot, BotID: 1}},
 		{"非法目录名", SkillCreateInput{Name: "x", ID: "Bad_ID", Scope: SkillScopeBot, BotID: 1}},
 		{"机器人不存在", SkillCreateInput{Name: "x", Scope: SkillScopeBot, BotID: 99}},
-		{"项目组不存在", SkillCreateInput{Name: "x", Scope: SkillScopeLeader, LeaderID: 99}},
-		{"未知成员", SkillCreateInput{Name: "x", Scope: SkillScopeLeaderBots, LeaderID: team.LeaderID, BotIDs: []int{1}}},
-		{"没选成员", SkillCreateInput{Name: "x", Scope: SkillScopeLeaderBots, LeaderID: team.LeaderID}},
+		{"编排不存在", SkillCreateInput{Name: "x", Scope: SkillScopeLeader, LeaderID: 99}},
+		{"未知成员", SkillCreateInput{Name: "x", Scope: SkillScopeLeaderBots, LeaderID: orch.LeaderID, BotIDs: []int{1}}},
+		{"没选成员", SkillCreateInput{Name: "x", Scope: SkillScopeLeaderBots, LeaderID: orch.LeaderID}},
 		{"未知作用域", SkillCreateInput{Name: "x", Scope: "nope"}},
 	}
 	for _, c := range cases {
@@ -228,10 +228,10 @@ func TestCreateSkillSlugFromChineseName(t *testing.T) {
 
 // TestPreviewMatchesCreate 守住预览与真正写入用同一份解析。
 func TestPreviewMatchesCreate(t *testing.T) {
-	a, team := skillApp(t)
+	a, orch := skillApp(t)
 	in := SkillCreateInput{
 		Name: "预览技能", ID: "preview", Scope: SkillScopeLeaderBots,
-		LeaderID: team.LeaderID, BotIDs: []int{2, 3},
+		LeaderID: orch.LeaderID, BotIDs: []int{2, 3},
 	}
 	preview, err := a.PreviewSkillTargets(in)
 	if err != nil {

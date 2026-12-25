@@ -57,7 +57,7 @@ func TestBotStateDotOnAvatarCorner(t *testing.T) {
 	if cx >= int(row.Bounds.X+50) || cy <= int(row.Bounds.Y+row.Bounds.H/2) {
 		t.Fatalf("状态点应在头像右下角: row=%+v dot=(%d,%d)", row.Bounds, cx, cy)
 	}
-	teamShot(t, tt, "bot-state-dot.png")
+	uiShot(t, tt, "bot-state-dot.png")
 }
 
 func absInt(v int) int {

@@ -344,7 +344,7 @@ func (b *Broker) Unsubscribe(ownerBotID, ownerSessionID int, id string) (bool, e
 	return false, nil
 }
 
-// RemoveForBotTopics 移除某机器人在指定主题前缀下的订阅（项目组变更时用）。
+// RemoveForBotTopics 移除某机器人在指定主题前缀下的订阅（编排名单变更时用）。
 func (b *Broker) RemoveForBotTopics(botID int, prefixes ...string) int {
 	kept := b.subs[:0]
 	removed := 0
@@ -363,16 +363,17 @@ func (b *Broker) RemoveForBotTopics(botID int, prefixes ...string) int {
 	return removed
 }
 
-// RemoveForTeam 移除某个项目组命名空间下的全部订阅；团队删除/解散时用。
-func (b *Broker) RemoveForTeam(teamID int) int {
-	prefixes := []string{
-		"team/" + strconv.Itoa(teamID) + "/",
-		"sys/team/" + strconv.Itoa(teamID) + "/",
-	}
+// RemoveForLeader 移除指向某个 leader 任务事件的全部订阅；编排删除时用。
+// 订阅是过滤器：精确主题、其下子主题与 sys/bot/<id>/#、sys/bot/<id>/+
+// 这类能命中任务事件的形态一并回收；该机器人自己的 inbox/outbox 不动。
+func (b *Broker) RemoveForLeader(leaderID int) int {
+	task := BotTaskTopic(leaderID)
+	base := "sys/bot/" + strconv.Itoa(leaderID) + "/"
 	kept := b.subs[:0]
 	removed := 0
 	for _, sub := range b.subs {
-		if hasAnyPrefix(sub.Topic, prefixes) {
+		if sub.Topic == task || strings.HasPrefix(sub.Topic, task+"/") ||
+			sub.Topic == base+"#" || sub.Topic == base+"+" {
 			b.queueBytes -= sub.queueBytes
 			removed++
 			continue

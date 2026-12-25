@@ -34,7 +34,7 @@ func TestBuildDirRowsAndProfiles(t *testing.T) {
 		got = append(got, r.Kind+":"+r.Key+":"+r.Title)
 	}
 	want := []string{
-		"section:section:teams:项目组",
+		"section:section:groups:分组",
 		"group:group:办公室:办公室",
 		"bot:bot:b1:",
 		"bot:bot:b4:",
@@ -78,12 +78,12 @@ func TestBuildDirRowsAndProfiles(t *testing.T) {
 	}
 }
 
-// TestMobileDrawerShowsBotsAndGroups 覆盖抽屉展示项目组/客户端、切换客户端、
+// TestMobileDrawerShowsBotsAndGroups 覆盖抽屉展示分组/客户端、切换客户端、
 // 添加与删除客户端、校验与配置持久化。
 func TestMobileDrawerShowsBotsAndGroups(t *testing.T) {
 	bots := []botProfile{
-		{ID: "default", Name: "办公室电脑", Mode: "lan", Addr: "192.168.1.10:17890", Group: "研发项目组"},
-		{ID: "bot-2", Name: "测试机", Mode: "lan", Addr: "192.168.1.20:17890", Group: "研发项目组"},
+		{ID: "default", Name: "办公室电脑", Mode: "lan", Addr: "192.168.1.10:17890", Group: "研发组"},
+		{ID: "bot-2", Name: "测试机", Mode: "lan", Addr: "192.168.1.20:17890", Group: "研发组"},
 		{ID: "bot-3", Name: "家里电脑", Mode: "lan", Addr: "192.168.1.30:17890"},
 	}
 	office := newFakeTransport(control.SessionInfo{ID: "s-office", Title: "办公室会话", UpdatedAt: time.Now()})
@@ -114,11 +114,11 @@ func TestMobileDrawerShowsBotsAndGroups(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
-	// 打开抽屉：按项目组展示客户端，未分组客户端放在「客户端」一节。
-	if err := tt.Click("客户端与项目组"); err != nil {
+	// 打开抽屉：按分组展示客户端，未分组客户端放在「客户端」一节。
+	if err := tt.Click("客户端与分组"); err != nil {
 		t.Fatalf("打开抽屉失败: %v", err)
 	}
-	for _, want := range []string{"客户端与项目组", "项目组", "研发项目组", "办公室电脑", "测试机", "客户端", "家里电脑", "当前", "添加客户端"} {
+	for _, want := range []string{"客户端与分组", "分组", "研发组", "办公室电脑", "测试机", "客户端", "家里电脑", "当前", "添加客户端"} {
 		waitTextUI(t, tt, want)
 	}
 	waitTextUI(t, tt, "局域网 · 192.168.1.10:17890")
@@ -140,8 +140,8 @@ func TestMobileDrawerShowsBotsAndGroups(t *testing.T) {
 	}
 	waitTextUI(t, tt, "局域网 · 192.168.1.20:17890")
 
-	// 再开抽屉添加客户端：空名称先校验，再填名称/地址/新项目组。
-	if err := tt.Click("客户端与项目组"); err != nil {
+	// 再开抽屉添加客户端：空名称先校验，再填名称/地址/新分组。
+	if err := tt.Click("客户端与分组"); err != nil {
 		t.Fatal(err)
 	}
 	waitTextUI(t, tt, "添加客户端")
@@ -160,21 +160,21 @@ func TestMobileDrawerShowsBotsAndGroups(t *testing.T) {
 	tt.Type("书房电脑")
 	focusField(t, tt, "客户端地址")
 	tt.Type("192.168.1.40:17890")
-	focusField(t, tt, "所属项目组")
-	tt.Type("新项目组")
+	focusField(t, tt, "所属分组")
+	tt.Type("新分组")
 	settleUI(tt)
 	shotUI(t, tt, "mobile-drawer-editor.png")
 	if err := tt.Click("保存客户端"); err != nil {
 		t.Fatalf("保存客户端失败: %v", err)
 	}
 	waitUntil(t, tt, "新客户端出现在抽屉", func() bool {
-		return tt.HasText("书房电脑") && tt.HasText("新项目组") && !tt.HasText("保存客户端")
+		return tt.HasText("书房电脑") && tt.HasText("新分组") && !tt.HasText("保存客户端")
 	})
 	waitTextUI(t, tt, "局域网 · 192.168.1.40:17890")
 	settleUI(tt)
 	shotUI(t, tt, "mobile-drawer-groups.png")
 
-	// 持久化：客户端与项目组写进 mobile.json，重载后保持。
+	// 持久化：客户端与分组写进 mobile.json，重载后保持。
 	raw, err := os.ReadFile(a.configFile)
 	if err != nil {
 		t.Fatal(err)
@@ -188,7 +188,7 @@ func TestMobileDrawerShowsBotsAndGroups(t *testing.T) {
 	}
 	foundStudy := false
 	for _, b := range cfg.Bots {
-		if b.Name == "书房电脑" && b.Group == "新项目组" && b.Addr == "192.168.1.40:17890" {
+		if b.Name == "书房电脑" && b.Group == "新分组" && b.Addr == "192.168.1.40:17890" {
 			foundStudy = true
 		}
 	}
@@ -233,7 +233,7 @@ func TestMobileDrawerShowsBotsAndGroups(t *testing.T) {
 		t.Fatalf("确认删除失败: %v", err)
 	}
 	waitUntil(t, tt, "书房电脑从抽屉移除", func() bool {
-		return !tt.HasText("书房电脑") && !tt.HasText("新项目组")
+		return !tt.HasText("书房电脑") && !tt.HasText("新分组")
 	})
 	raw, err = os.ReadFile(a.configFile)
 	if err != nil {
@@ -251,7 +251,7 @@ func TestBotEditorRelayAndSingleBotGuard(t *testing.T) {
 	tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
 	defer tt.Close()
 	tt.Frame()
-	if err := tt.Click("客户端与项目组"); err != nil {
+	if err := tt.Click("客户端与分组"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.Click("添加客户端"); err != nil {

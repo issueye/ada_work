@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// roleTemplateTestApp 是角色/项目组模板测试用的空工作台，带隔离的 state/config。
+// roleTemplateTestApp 是角色模板测试用的空工作台，带隔离的 state/config。
 func roleTemplateTestApp(t *testing.T) *App {
 	t.Helper()
 	dir := t.TempDir()
@@ -221,20 +221,20 @@ func TestCreateOrchMemberFromRoleTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	team, err := a.SetOrchestration(leader.ID, OrchInput{Workspace: t.TempDir()})
+	orch, err := a.SetOrchestration(leader.ID, OrchInput{Workspace: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _, err := a.applyTemplate(Bot{Workspace: team.Workspace}, BotRoleProjectManager)
+	b, _, err := a.applyTemplate(Bot{Workspace: orch.Workspace}, BotRoleProjectManager)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bot, err := a.CreateOrchMember(team.LeaderID, b)
+	bot, err := a.CreateOrchMember(orch.LeaderID, b)
 	if err != nil {
 		t.Fatalf("按角色模板新建组员失败: %v", err)
 	}
-	if bot.Template != BotRoleProjectManager || !team.HasMember(bot.ID) {
-		t.Fatalf("新成员应进名单且记住模板: team=%+v bot=%+v", team, bot)
+	if bot.Template != BotRoleProjectManager || !orch.HasMember(bot.ID) {
+		t.Fatalf("新成员应进名单且记住模板: orch=%+v bot=%+v", orch, bot)
 	}
 	if _, err := os.Stat(filepath.Join(a.BotSkillDir(bot.ID), SkillProjectDelivery, "SKILL.md")); err != nil {
 		t.Fatalf("新建组员应安装配套技能: %v", err)

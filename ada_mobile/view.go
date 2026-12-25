@@ -303,9 +303,9 @@ func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title, subtitle string
 	})
 }
 
-// drawerButton 是页头左侧的抽屉入口：打开客户端与项目组。
+// drawerButton 是页头左侧的抽屉入口：打开客户端与分组。
 func (a *app) drawerButton() {
-	headerIconButton("客户端与项目组", lucide.Menu, a.openDrawer)
+	headerIconButton("客户端与分组", lucide.Menu, a.openDrawer)
 }
 
 // inlineConfirmBar 是破坏性操作的页面内联确认条（代替弹窗，深度恒为 0）：

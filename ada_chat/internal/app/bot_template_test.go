@@ -181,7 +181,7 @@ func TestAddBotTemplateStillHonorsPermissionCeiling(t *testing.T) {
 	}
 }
 
-// TestAddBotTemplateWithTeam 守住模板与项目组可以同时用。
+// TestAddBotTemplateWithOrch 守住模板与编排可以同时用。
 func TestAddBotTemplateWithOrchestration(t *testing.T) {
 	a := templateApp(t)
 	b := a.BotByID(1)
@@ -189,20 +189,20 @@ func TestAddBotTemplateWithOrchestration(t *testing.T) {
 	if _, err := a.CreateBotTemplateFromBot(1, "member", ""); err != nil {
 		t.Fatal(err)
 	}
-	// 发起方得是 leader:bot_add 的 team 参数只有 leader 能用。
-	team, err := a.SetOrchestration(1, OrchInput{Workspace: t.TempDir(), Members: []int{1}})
+	// 发起方得是 leader:bot_add 的 orchestration 参数只有 leader 能用。
+	orch, err := a.SetOrchestration(1, OrchInput{Workspace: t.TempDir(), Members: []int{1}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	info, err := a.AddBotByOps(1, BotCreateInput{Name: "模板成员", Template: "member", Orchestration: true})
 	if err != nil {
-		t.Fatalf("模板 + 项目组应能一起用: %v", err)
+		t.Fatalf("模板 + 编排应能一起用: %v", err)
 	}
 	bot := a.BotByID(info.ID)
 	if bot.Instruction != "组员提示词" {
 		t.Fatalf("模板资料应生效: %+v", bot)
 	}
-	if !a.OrchestrationOf(team.LeaderID).HasMember(bot.ID) {
+	if !a.OrchestrationOf(orch.LeaderID).HasMember(bot.ID) {
 		t.Fatal("应同时进组")
 	}
 }

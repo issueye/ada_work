@@ -68,16 +68,10 @@ type UI struct {
 	// focusSearch 是一次性的键盘聚焦请求：侧栏「搜索对话」现在常显，
 	// Ctrl/⌘+K 不再展开/收起它，而是在下一帧把输入焦点交给它。
 	focusSearch bool
-	// createTeamMode 是侧栏 FloatingButtonGroup 当前的新建目标：false=添加机器人，
-	// true=新建项目组。由工具条里的图标切换项切换，主操作按钮的文案随之变化。
-	createTeamMode bool
 	// botExpanded 记录哪些机器人的会话列表被手动展开。
 	botExpanded map[int]bool
 	// botCollapsed 记录哪些机器人的会话列表被整个收起:只留机器人行,侧栏更紧凑。
 	botCollapsed map[int]bool
-	// teamCollapsed 记录哪些项目组把组员机器人收起来;默认展开——组员显示在
-	// 项目组下面才是「组」的样子,收起只是给侧栏太长时留的余地。
-	teamCollapsed map[int]bool
 	// processOpen 记录哪些已结束的「过程」行被手动展开;默认收起,只留最终汇报。
 	processOpen map[int]bool
 
@@ -157,55 +151,43 @@ type UI struct {
 	// subagentCalls 复用子会话工具卡片的指针,折叠状态才不会每帧重建后丢失。
 	subagentCalls map[string]*app.ToolCall
 
-	// 项目组对话框:名字/基准工作区/leader/成员/共享插件/隔离模式。
-	teamUp bool
+	// 协作页:名单/任务板/watch 开关占用右侧主区,不是弹窗,侧栏保持可用。
+	// collabLeaderID 是当前看的 leader(没有编排时是待开启协作的机器人)。
+	collabPage     bool
+	collabLeaderID int
+	collabTab      int
 	// pendingDialog/pendingDialogAt 是「等当前弹窗退场动画播完再打开下一个」的排队动作：
 	// 同一帧里关一个、开一个会打断退场动画，新弹窗看起来像是凭空闪出来的。
 	pendingDialog   func()
 	pendingDialogAt time.Time
-	teamDraftName   string
-	teamDraftDesc   string
-	teamDraftWS     string
-	// teamTemplateKey 是新建项目组时选中的模板；编辑项目组不复用模板。
-	teamTemplateKey string
-	// teamDraftHome 是「项目组自己的目录」草稿;留空表示按 id 落在数据目录下。
-	teamDraftHome    string
-	teamHomePicking  bool
-	teamDraftLeader  int
-	teamDraftMembers map[int]bool
-	teamSharePlugins bool
-	teamErr          string
-	teamDirPicking   bool
-	pickTeamDir      func() (string, error)
-	teamEditID       int
-	// teamDraftIsolation 是隔离模式草稿:copy(项目副本)| shared(共享工作区)。
-	teamDraftIsolation string
-	// teamDraftCopyExclude 是副本排除规则草稿:一行一条,保存时拆行。
-	teamDraftCopyExclude string
-	// teamDraftUseGitignore 是副本按 .gitignore 排除的开关草稿(有效值)。
-	teamDraftUseGitignore bool
-	// teamRemoveUp/teamRemoveID/teamRemoveNames/teamRemoveApply 是「移出的成员手上
-	// 还有在途任务」的确认框:移出会取消对方的任务,先问一句;点「移出」后才执行排队的
-	// 保存动作。
-	teamRemoveUp    bool
-	teamRemoveID    int
-	teamRemoveNames []string
-	teamRemoveApply func(*mui.Context)
-	// 任务板弹窗：团队行右键打开。
-	teamBoardUp bool
-	teamBoardID int
-	// teamResolveExpanded 记录哪些任务卡的冲突/写集外逐文件裁决区被展开；
+	// 协作页名单表单草稿;collabDraftLeaderID 标记草稿属于哪个 leader,
+	// 换 leader 或保存后重装(见 ensureCollabDraft)。
+	collabDraftLeaderID     int
+	collabDraftWS           string
+	collabDraftMembers      map[int]bool
+	collabSharePlugins      bool
+	collabDraftIsolation    string
+	collabDraftCopyExclude  string
+	collabDraftUseGitignore bool
+	// collabDraftWatch 只用于开启协作时;已有编排的 watch 开关即时生效。
+	collabDraftWatch bool
+	collabErr        string
+	collabDirPicking bool
+	pickCollabDir    func() (string, error)
+	// collabRemove* 是「移出的成员手上还有在途任务」的确认框:移出会取消
+	// 对方的任务,先问一句;点「移出」后才执行排队的保存动作。
+	collabRemoveUp    bool
+	collabRemoveID    int
+	collabRemoveNames []string
+	collabRemoveApply func(*mui.Context)
+	collabDeleteUp    bool
+	collabDeleteID    int
+	// taskResolveExpanded 记录哪些任务卡的冲突/写集外逐文件裁决区被展开；
 	// 页面内展开，不新增弹窗。键为任务 id，仅影响显示。
-	teamResolveExpanded map[int]bool
-	teamDeleteUp        bool
-	teamDeleteID        int
-	// teamOverviewPage 表示团队汇总占用右侧主区；它不是弹窗，侧栏仍然可用。
-	teamOverviewPage bool
-	teamOverviewID   int
-	teamOverviewTab  int
-	contextUp        bool
-	contextDraft     string
-	contextErr       string
+	taskResolveExpanded map[int]bool
+	contextUp           bool
+	contextDraft        string
+	contextErr          string
 
 	// 插件列表页:桌面与机器人插件合并成一张表,带启用/停用开关。
 	//
@@ -214,8 +196,8 @@ type UI struct {
 	// 与插件自己占 page.main 互斥——宿主页优先,免得插件把列表盖掉。
 	pluginListPage bool
 
-	// skillDraft/skillUp/skillErr 是「新建技能」对话框:作用域(机器人/项目组/
-	// 组内成员)+ 内容,保存前会预览将写入哪些目录。
+	// skillDraft/skillUp/skillErr 是「新建技能」对话框:作用域(机器人/编排/
+	// 名单成员)+ 内容,保存前会预览将写入哪些目录。
 	skillDraft app.SkillCreateInput
 	skillUp    bool
 	skillErr   string
@@ -231,12 +213,6 @@ type UI struct {
 	// (默认润色会给模型端点发请求),完成后经 dispatch 回到 UI 线程再显示结果。
 	skillAuditBusy   bool
 	skillAuditNotice string
-	// 设置页「leader 监听」的草稿:开关用反义字段存 Prefs,数字留空表示用默认。
-	watchOnDraft       bool
-	watchIdleDraft     string
-	watchLongDraft     string
-	watchCooldownDraft string
-	watchMaxDraft      string
 
 	// logsUp/logSel/logBody 是「运行日志」面板:选中宿主或某个机器人的日志,
 	// 显示最近若干行并按 2 秒节拍自动刷新。logAt 是上次读盘时间(节拍控制)。
@@ -255,15 +231,15 @@ type UI struct {
 
 	botDraft  app.Bot
 	botEditID int
-	// botTeamID 非零表示这次创建是在给哪个项目组建组员：保存后自动入组，
-	// 组里还没有 leader 时它就是 leader。
-	botTeamID int
-	// botTeamPick 是「添加机器人」表单里选中的项目组 id；0 表示不加入任何项目组。
-	// 它与 botTeamID 是两件事：botTeamID 由团队页入口写死（表单不可改），
-	// botTeamPick 由用户在表单里选，选中后走 AddBot + AddOrchMember。
-	botTeamPick int
-	botErr      string
-	botDirErr   string
+	// botCollabLeaderID 非零表示这次创建是在给哪个 leader 建成员：保存后
+	// 自动进它的名单。
+	botCollabLeaderID int
+	// botCollabPick 是「添加机器人」表单里选中的 leader id；0 表示不加入
+	// 任何名单。它与 botCollabLeaderID 是两件事：前者由协作页入口写死
+	// （表单不可改），后者由用户在表单里选，选中后走 AddBot + AddOrchMember。
+	botCollabPick int
+	botErr        string
+	botDirErr     string
 	// botEnvRows/botEnvErr 是「环境变量」编辑器的行与校验错误。
 	botEnvRows []botEnvRow
 	botEnvErr  string
@@ -296,7 +272,7 @@ type UI struct {
 
 	pathPicking string
 	pickFile    func(kind string) (string, error)
-	// 机器人/项目组包:导出进行中时禁用重复入口;结果作为下一帧的 toast 展示。
+	// 机器人包:导出进行中时禁用重复入口;结果作为下一帧的 toast 展示。
 	bundleBusy     string
 	bundleToast    *feedback.ToastProps
 	pickSaveBundle func(name string) (string, error)
@@ -356,8 +332,6 @@ type UI struct {
 	memDeleteUp bool
 	// memExpanded 记住哪些长记忆被用户明确展开；默认折叠为可扫读的摘要。
 	memExpanded map[string]bool
-	// teamMemoryExpanded 同上，键为 teamID:recordID，仅影响显示不删除内容。
-	teamMemoryExpanded map[string]bool
 
 	// onboardActive 表示当前在首次引导页;onboard 是它的草稿,onboardErr 是校验错误,
 	// onboardStep 是当前步号(0..onboardSteps-1)。
@@ -373,22 +347,20 @@ type UI struct {
 // New 把视图接到一份应用状态上。
 func New(a *app.App) *UI {
 	u := &UI{
-		App:                a,
-		sidebarWidth:       sidebarDefault,
-		sidebarOpen:        true,
-		settings:           form.New(a.Prefs),
-		botDraft:           app.Bot{Workspace: a.Workspace},
-		activeID:           a.ActiveID,
-		imageCache:         map[string]*mui.Bitmap{},
-		botExpanded:        map[int]bool{},
-		botCollapsed:       map[int]bool{},
-		teamCollapsed:      map[int]bool{},
-		processOpen:        map[int]bool{},
-		memExpanded:        map[string]bool{},
-		teamMemoryExpanded: map[string]bool{},
+		App:          a,
+		sidebarWidth: sidebarDefault,
+		sidebarOpen:  true,
+		settings:     form.New(a.Prefs),
+		botDraft:     app.Bot{Workspace: a.Workspace},
+		activeID:     a.ActiveID,
+		imageCache:   map[string]*mui.Bitmap{},
+		botExpanded:  map[int]bool{},
+		botCollapsed: map[int]bool{},
+		processOpen:  map[int]bool{},
+		memExpanded:  map[string]bool{},
 	}
-	// 每次打开窗口都从「全部收起」开始：项目组只留组行、机器人只留机器人行，
-	// 不把上次运行中展开的组员/会话带回来（这些状态本来就只在本次运行里）。
+	// 每次打开窗口都从「全部收起」开始：侧栏只留机器人行，
+	// 不把上次运行中展开的会话带回来（这些状态本来就只在本次运行里）。
 	u.collapseAllSidebar()
 	// 第一次启动且还没有机器人:先看引导页。已有机器人的老用户不打扰。
 	u.onboardActive = a.NeedsOnboarding()
@@ -417,7 +389,7 @@ func (u *UI) SelectConversation(id int) {
 	}
 	u.memoryPage = false
 	u.pluginListPage = false
-	u.teamOverviewPage = false
+	u.collabPage = false
 	u.settingsPageOpen = false
 	u.providerPageOpen = false
 	if u.Plugins != nil {
@@ -508,9 +480,9 @@ func (u *UI) Root(c *mui.Context) {
 				u.memoryPageView(c, tk)
 				return
 			}
-			// 团队汇总和记忆/插件列表一样占主区，不盖成弹窗：侧栏仍能切换会话。
-			if u.teamOverviewPage {
-				u.teamOverviewPageView(c, tk)
+			// 协作页和记忆/插件列表一样占主区，不盖成弹窗：侧栏仍能切换会话。
+			if u.collabPage {
+				u.collabPageView(c, tk)
 				return
 			}
 			// 整页槽位:有插件占着 page.main 时,主区换它的页;否则是对话。
@@ -532,10 +504,8 @@ func (u *UI) Root(c *mui.Context) {
 		u.renameDialog(c)
 		u.deleteDialog(c)
 		u.botDialog(c)
-		u.teamDialog(c)
-		u.teamRemoveDialog(c)
-		u.teamBoardDialog(c)
-		u.teamDeleteDialog(c)
+		u.collabRemoveDialog(c)
+		u.collabDeleteDialog(c)
 		u.contextDialog(c)
 		u.botDeleteDialog(c)
 		u.skillDialog(c)

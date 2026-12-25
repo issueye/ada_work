@@ -1,6 +1,6 @@
 package ui
 
-// 编排的任务板内容。任务板与团队概览的「任务」页共用同一套分组卡片：
+// 协作页任务板内容：按状态分组的任务卡片。
 // 按状态分组，卡片里是任务标题、执行者、结果与操作，不再把整张卡做成一枚
 // 撑满一行的按钮。点了「查看」才进任务会话。
 
@@ -25,9 +25,9 @@ var botTaskStatusOrder = []string{
 }
 
 // botTaskBoard 画一份编排的任务板内容；scrollHeight 是任务列表自己的滚动高度。
-func (u *UI) botTaskBoard(c *mui.Context, team *orchView, scrollHeight float32) {
+func (u *UI) botTaskBoard(c *mui.Context, view *orchView, scrollHeight float32) {
 	tk := theme.TokensOf(c)
-	tasks := u.App.BotTaskList(team.ID, "", 0)
+	tasks := u.App.BotTaskList(view.ID, "", 0)
 	if len(tasks) == 0 {
 		emptyState(c, emptyStateProps{
 			Icon: lucide.ListChecks(), Title: "还没有任务",
@@ -51,7 +51,7 @@ func (u *UI) botTaskBoard(c *mui.Context, team *orchView, scrollHeight float32) 
 				if len(group) == 0 {
 					continue
 				}
-				u.botTaskGroup(c, tk, team, status, group)
+				u.botTaskGroup(c, tk, view, status, group)
 			}
 		})
 	}
@@ -63,7 +63,7 @@ func (u *UI) botTaskBoard(c *mui.Context, team *orchView, scrollHeight float32) 
 }
 
 // botTaskGroup 是一个状态分组：标题、数量与任务卡片。
-func (u *UI) botTaskGroup(c *mui.Context, tk *theme.Tokens, team *orchView, status string, tasks []*app.BotTask) {
+func (u *UI) botTaskGroup(c *mui.Context, tk *theme.Tokens, view *orchView, status string, tasks []*app.BotTask) {
 	mui.Column(c).Gap(spaceMD).Children(func() {
 		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 			kit.Tag(c, botTaskStatusLabel(status), display.TagProps{
@@ -74,13 +74,13 @@ func (u *UI) botTaskGroup(c *mui.Context, tk *theme.Tokens, team *orchView, stat
 			})
 		})
 		for _, task := range tasks {
-			u.botTaskCard(c, tk, team, task)
+			u.botTaskCard(c, tk, view, task)
 		}
 	})
 }
 
 // botTaskCard 是一张任务卡：标题与状态在上，执行者/耗时/操作在下。
-func (u *UI) botTaskCard(c *mui.Context, tk *theme.Tokens, team *orchView, task *app.BotTask) {
+func (u *UI) botTaskCard(c *mui.Context, tk *theme.Tokens, view *orchView, task *app.BotTask) {
 	bot := u.App.BotByID(task.BotID)
 	botName := "未分配"
 	if bot != nil {
@@ -136,8 +136,7 @@ func (u *UI) botTaskCard(c *mui.Context, tk *theme.Tokens, team *orchView, task 
 					Size: theme.Small, Variant: action.Text,
 				}).Clicked() {
 					u.App.SelectSession(task.SessionID)
-					u.teamBoardUp = false
-					u.teamOverviewPage = false
+					u.collabPage = false
 				}
 			}
 		})
@@ -169,19 +168,19 @@ func (u *UI) botTaskCard(c *mui.Context, tk *theme.Tokens, team *orchView, task 
 				Type: display.TextSecondary, FontSize: fontLabel, Rows: 2,
 			}).LineHeight(1.55)
 		}
-		u.botTaskResolveSection(c, tk, team, task)
+		u.botTaskResolveSection(c, tk, view, task)
 	})
 }
 
 // botTaskResolveSection 是冲突/写集外文件的逐文件裁决区：默认折叠成一行
 // 计数，展开后每文件一行（路径+状态标+diff 摘要+取副本/取源/跳过）。
 // 页面内展开，不新增弹窗；全部裁决完后整区消失。
-func (u *UI) botTaskResolveSection(c *mui.Context, tk *theme.Tokens, team *orchView, task *app.BotTask) {
+func (u *UI) botTaskResolveSection(c *mui.Context, tk *theme.Tokens, view *orchView, task *app.BotTask) {
 	pending := len(task.Conflicts) + len(task.OutOfScope)
 	if pending == 0 {
 		return
 	}
-	expanded := u.teamResolveExpanded[task.ID]
+	expanded := u.taskResolveExpanded[task.ID]
 	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 		label := "待裁决 " + strconv.Itoa(pending) + " 个文件"
 		if len(task.Conflicts) > 0 {
@@ -196,10 +195,10 @@ func (u *UI) botTaskResolveSection(c *mui.Context, tk *theme.Tokens, team *orchV
 			toggle = "收起"
 		}
 		if kit.Button(c, toggle, action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
-			if u.teamResolveExpanded == nil {
-				u.teamResolveExpanded = map[int]bool{}
+			if u.taskResolveExpanded == nil {
+				u.taskResolveExpanded = map[int]bool{}
 			}
-			u.teamResolveExpanded[task.ID] = !expanded
+			u.taskResolveExpanded[task.ID] = !expanded
 		}
 	})
 	if !expanded {
@@ -224,7 +223,7 @@ func (u *UI) botTaskResolveSection(c *mui.Context, tk *theme.Tokens, team *orchV
 				if kit.Button(c, btn.label, action.ButtonProps{
 					Size: theme.Small, Variant: action.Text,
 				}).Clicked() {
-					u.resolveBotTaskFile(c, team, task, path, btn.action)
+					u.resolveBotTaskFile(c, view, task, path, btn.action)
 				}
 			}
 		})
@@ -240,8 +239,8 @@ func (u *UI) botTaskResolveSection(c *mui.Context, tk *theme.Tokens, team *orchV
 }
 
 // resolveBotTaskFile 执行一次逐文件裁决，错误用 toast 明示不静默。
-func (u *UI) resolveBotTaskFile(c *mui.Context, team *orchView, task *app.BotTask, path, action string) {
-	result, err := u.App.BotTaskResolveFiles(team.ID, task.ID, map[string]string{path: action})
+func (u *UI) resolveBotTaskFile(c *mui.Context, view *orchView, task *app.BotTask, path, action string) {
+	result, err := u.App.BotTaskResolveFiles(view.ID, task.ID, map[string]string{path: action})
 	if err != nil {
 		feedback.ShowToast(c, feedback.ToastProps{
 			Title: "裁决失败", Description: app.Clip(err.Error(), 180), Type: feedback.ToastError,

@@ -11,7 +11,7 @@ import (
 // TestRPCBotTaskStopSession 守住 leader 经 bot.task.stopSession 停止成员会话的 RPC 链路：
 // 身份由会话绑定决定，leader 能停成员，非 leader 被拒绝，参数缺失明确报错。
 func TestRPCBotTaskStopSession(t *testing.T) {
-	a, s, r := teamRPCFixture(t)
+	a, s, r := botTaskRPCFixture(t)
 	memberSess, err := a.NewBotSession(2)
 	if err != nil {
 		t.Fatal(err)
@@ -22,7 +22,7 @@ func TestRPCBotTaskStopSession(t *testing.T) {
 	})
 	raw, err := s.rpcBotTaskStopSession(r, params)
 	if err != nil {
-		t.Fatalf("team/stopSession 失败: %v", err)
+		t.Fatalf("bot.task/stopSession 失败: %v", err)
 	}
 	out, ok := raw.(app.BotTaskStopSessionResult)
 	if !ok || out.BotID != 2 || out.SessionID != memberSess.ID || out.TaskID != 0 {

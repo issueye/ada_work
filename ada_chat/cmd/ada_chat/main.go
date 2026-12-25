@@ -26,7 +26,7 @@ func main() {
 		defer closeLog()
 	}
 
-	// 项目组的团队记忆/任务应用是单写者；第二个宿主会把状态写乱。
+	// 编排的共享记忆/任务应用是单写者；第二个宿主会把状态写乱。
 	lock, err := app.AcquireInstanceLock()
 	if err != nil {
 		log.Fatal(err)
@@ -82,7 +82,7 @@ func main() {
 
 	// 定时任务循环:每 20 秒检查一次所有机器人工作区;窗口关闭时停。
 	stopSchedules := state.StartScheduleLoop(20 * time.Second)
-	// 项目组 leader 后台监听:定期扫描运行中任务,把跑偏/停滞提醒推进 leader 会话。
+	// leader 后台监听:定期扫描运行中任务,把跑偏/停滞提醒推进 leader 会话。
 	// 默认开启;设置页可在运行期保存并重载，环境变量 ADA_BOT_TASK_WATCH* 仍显式优先。
 	state.StartWatchLoop(state.WatchConfig())
 	// 技能定期自检:盘点回顾生成的技能;设置页可关闭、改周期或只报告。

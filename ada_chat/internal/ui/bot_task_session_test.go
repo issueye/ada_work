@@ -1,6 +1,6 @@
 package ui_test
 
-// 团队指派的任务会话属于执行成员;侧栏必须能在成员名下看到并点开它。
+// leader 指派的任务会话属于执行成员;侧栏必须能在成员名下看到并点开它。
 // 输入框仍然只读:把它列出来是为了回看过程，不是为了让用户接管任务。
 
 import (
@@ -29,7 +29,7 @@ func TestBotSidebarShowsBotTaskSession(t *testing.T) {
 	}
 	tt.Frame()
 	if _, ok := tt.Access("任务 · 修复登录页"); !ok {
-		t.Fatalf("成员名下应显示团队指派的任务会话: %v", tt.Texts())
+		t.Fatalf("成员名下应显示leader 指派的任务会话: %v", tt.Texts())
 	}
 	if err := tt.Click("任务 · 修复登录页"); err != nil {
 		t.Fatalf("点任务会话失败: %v", err)

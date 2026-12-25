@@ -1,9 +1,9 @@
 package cli
 
-// 技能作用域装载:global / bot / team / workspace / plugin 五个作用域,
+// 技能作用域装载:global / bot / leader / workspace / plugin 五个作用域,
 // 全部用宿主绝对路径读好再交给 skill-helper。
 //
-// 解绑工作区之后 bot / team 都在**家目录**(宿主直接给绝对路径,不再「根 + id」),
+// 解绑工作区之后 bot / leader 都在**家目录**(宿主直接给绝对路径,不再「根 + id」),
 // workspace 只剩「项目自带技能」这一层,跟着仓库走。
 
 import (
@@ -54,42 +54,42 @@ func TestResolveSkillScopes(t *testing.T) {
 	if got := resolveSkillScopes(ws, func(string) string { return "" }).Global; got != "" {
 		t.Fatalf("没有环境变量时不该有 global 作用域: %q", got)
 	}
-	// CLI(没有桌面宿主)下 Bot 作用域退回项目目录内的一层;Team 没有实体,保持空。
+	// CLI(没有桌面宿主)下 Bot 作用域退回项目目录内的一层;Leader 没有编排,保持空。
 	if want := filepath.Join(ws, ".ada", "bot-skills"); sc.Bot != want {
 		t.Fatalf("CLI 下 bot 作用域应为 %q,得到 %q", want, sc.Bot)
 	}
 	if sc.Leader != "" {
-		t.Fatalf("CLI 下不该有 team 作用域: %q", sc.Leader)
+		t.Fatalf("CLI 下不该有 leader 作用域: %q", sc.Leader)
 	}
 }
 
-// TestResolveSkillScopesFromHome 守住家目录注入:bot 与 team 是两个不同的绝对路径,
-// 同一组的成员共享 team、各有各的 bot。
+// TestResolveSkillScopesFromHome 守住家目录注入:bot 与 leader 是两个不同的绝对路径,
+// 同一名单的成员共享 leader、各有各的 bot。
 func TestResolveSkillScopesFromHome(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
 	botDir := filepath.Join(home, "bots", "21", "skills")
-	teamDir := filepath.Join(home, "bots", "3", "orchestration", "skills")
+	leaderDir := filepath.Join(home, "bots", "3", "orchestration", "skills")
 	sc := resolveSkillScopes(ws, func(k string) string {
 		switch k {
 		case SkillBotEnv:
 			return botDir
 		case SkillLeaderEnv:
-			return teamDir
+			return leaderDir
 		}
 		return ""
 	})
-	if sc.Bot != botDir || sc.Leader != teamDir {
-		t.Fatalf("家目录作用域没取到: bot=%q team=%q", sc.Bot, sc.Leader)
+	if sc.Bot != botDir || sc.Leader != leaderDir {
+		t.Fatalf("家目录作用域没取到: bot=%q leader=%q", sc.Bot, sc.Leader)
 	}
-	// 不在组里(宿主没给 TEAM)时没有 team 作用域。
+	// 不在名单里(宿主没给 LEADER)时没有 leader 作用域。
 	if got := resolveSkillScopes(ws, func(k string) string {
 		if k == SkillBotEnv {
 			return botDir
 		}
 		return ""
 	}).Leader; got != "" {
-		t.Fatalf("不在组里不该有 team 作用域: %q", got)
+		t.Fatalf("不在名单里不该有 leader 作用域: %q", got)
 	}
 }
 
@@ -132,9 +132,9 @@ func TestPlaceholders(t *testing.T) {
 	if _, err := expandSkillPlaceholders(plugin.GlobalPathPlaceholder+"/x", noGlobal); err == nil {
 		t.Fatal("没有全局技能目录时应报错")
 	}
-	// 不在项目组里时 ${LEADER_PATH} 同样要点名报错。
+	// 不在编排里时 ${LEADER_PATH} 同样要点名报错。
 	if _, err := expandSkillPlaceholders(plugin.LeaderPathPlaceholder+"/x", noGlobal); err == nil {
-		t.Fatal("不在项目组里时应报错")
+		t.Fatal("不在编排里时应报错")
 	}
 }
 
@@ -223,7 +223,7 @@ func TestApplySkillScopesWriteChannels(t *testing.T) {
 		t.Fatalf("bot 写入目录应为 %q,得到 %v", sc.Bot, got)
 	}
 	if got := helper.Config["scaffoldLeader"]; got != filepath.ToSlash(sc.Leader) {
-		t.Fatalf("team 写入目录应为 %q,得到 %v", sc.Leader, got)
+		t.Fatalf("leader 写入目录应为 %q,得到 %v", sc.Leader, got)
 	}
 	writeRoots, ok := fsl.Config["writeRoots"].([]string)
 	if !ok || len(writeRoots) != 4 {
@@ -248,16 +248,16 @@ func TestApplySkillScopesWriteChannels(t *testing.T) {
 	if !ok || len(dirs) == 0 {
 		t.Fatalf("应交给插件 scopeDirs: %+v", helper.Config["scopeDirs"])
 	}
-	var sawBot, sawTeam bool
+	var sawBot, sawLeader bool
 	for _, d := range dirs {
 		if d["scope"] == "bot" && d["dir"] == sc.Bot {
 			sawBot = true
 		}
 		if d["scope"] == "leader" && d["dir"] == sc.Leader {
-			sawTeam = true
+			sawLeader = true
 		}
 	}
-	if !sawBot || !sawTeam {
+	if !sawBot || !sawLeader {
 		t.Fatalf("scopeDirs 应含 bot 与 leader: %+v", dirs)
 	}
 }

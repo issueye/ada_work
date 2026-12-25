@@ -1712,7 +1712,7 @@ func (b *Broker) Authorize(ctx context.Context, p PluginRef, cap caps.Cap, targe
 
 ### 14.3 mygo 桌面宿主集成
 
-已被 ada_chat 取代（host/desktop 已放弃，见功能清单已放弃项）；桌面宿主现状见 ada_chat/README 与 team.md。
+已被 ada_chat 取代（host/desktop 已放弃，见功能清单已放弃项）；桌面宿主现状见 ada_chat/README。
 
 ### 14.4 测试策略
 

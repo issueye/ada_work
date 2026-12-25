@@ -11,9 +11,9 @@ import (
 	"ada_chat/internal/app"
 )
 
-// TestTeamBoardGroupsTasksWithCards 守住任务板的卡片化与状态分组：
+// TestCollabBoardGroupsTasksWithCards 守住任务板的卡片化与状态分组：
 // 任务不再是一整行大按钮，状态、执行者、结果摘要和操作分别有自己的位置。
-func TestTeamBoardGroupsTasksWithCards(t *testing.T) {
+func TestCollabBoardGroupsTasksWithCards(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
@@ -33,14 +33,13 @@ func TestTeamBoardGroupsTasksWithCards(t *testing.T) {
 			Error: "文件夹不存在"},
 	}
 	u := New(a)
-	u.teamBoardUp = true
-	u.teamBoardID = tm.LeaderID
+	u.openCollabPage(tm.LeaderID, collabTabBoard)
 	tt := mui.NewTester(u.Root, 1000, 800)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
-	if _, ok := tt.Find("任务板 · 小A"); !ok {
+	if _, ok := tt.Find("协作 · 小A"); !ok {
 		t.Fatal("应显示任务板")
 	}
 	for _, want := range []string{"进行中", "排队", "完成", "失败", "独立验收接口改动", "等待写测试", "修复登录页", "补充文档"} {
@@ -54,7 +53,7 @@ func TestTeamBoardGroupsTasksWithCards(t *testing.T) {
 	if _, ok := tt.Find("查看 #77"); !ok {
 		t.Fatal("有会话的任务应提供查看入口")
 	}
-	teamShot(t, tt, "task-board-cards.png")
+	uiShot(t, tt, "task-board-cards.png")
 	if err := tt.Click("复制结果"); err != nil {
 		t.Fatalf("点复制结果失败: %v", err)
 	}
@@ -91,8 +90,7 @@ func TestTaskBoardResolveSection(t *testing.T) {
 	}
 	a.Tasks = []*app.BotTask{task}
 	u := New(a)
-	u.teamBoardUp = true
-	u.teamBoardID = tm.LeaderID
+	u.openCollabPage(tm.LeaderID, collabTabBoard)
 	tt := mui.NewTester(u.Root, 1000, 800)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)

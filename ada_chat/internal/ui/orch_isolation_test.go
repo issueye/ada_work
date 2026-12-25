@@ -30,7 +30,7 @@ func (e *restartCountingEngine) Close() error                            { retur
 
 // 一次保存里连着改共享插件与基准工作区:只有 leader 常驻进程受共享插件
 // 影响,只换一次;成员常驻进程不跟着换。
-func TestTeamEditRestartsEachMemberOnce(t *testing.T) {
+func TestCollabEditRestartsEachMemberOnce(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
@@ -45,9 +45,10 @@ func TestTeamEditRestartsEachMemberOnce(t *testing.T) {
 	a.Engine = eng
 	a.Bots[0].State, a.Bots[1].State = app.BotRunning, app.BotRunning
 
-	u.openTeamEdit(u.orchViewOf(tm.LeaderID))
-	u.teamSharePlugins = false
-	u.teamDraftWS = t.TempDir()
+	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.ensureCollabDraft(tm.LeaderID)
+	u.collabSharePlugins = false
+	u.collabDraftWS = t.TempDir()
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
 	dialogFrame(tt)
@@ -55,7 +56,7 @@ func TestTeamEditRestartsEachMemberOnce(t *testing.T) {
 		t.Fatalf("点保存失败: %v", err)
 	}
 	dialogFrame(tt)
-	if tm.SharePlugins || tm.Workspace != u.teamDraftWS {
+	if tm.SharePlugins || tm.Workspace != u.collabDraftWS {
 		t.Fatalf("共享插件与基准工作区都应保存: share=%v ws=%q", tm.SharePlugins, tm.Workspace)
 	}
 	// 只有 leader 常驻进程装载编排共享插件:关掉共享只换 leader 一次,
@@ -63,26 +64,26 @@ func TestTeamEditRestartsEachMemberOnce(t *testing.T) {
 	if eng.stops != 1 || eng.starts != 1 {
 		t.Fatalf("只应换 leader 一次进程: stops=%d starts=%d", eng.stops, eng.starts)
 	}
-	if u.teamUp || u.teamErr != "" {
-		t.Fatalf("保存后应关掉对话框: up=%v err=%q", u.teamUp, u.teamErr)
+	if u.collabErr != "" {
+		t.Fatalf("保存后不应有错误: err=%q", u.collabErr)
 	}
 }
 
-// 隔离模式在对话框里选:下拉里只有实现了的两种,选了什么建出来就是什么。
-func TestTeamDialogIsolationSelect(t *testing.T) {
+// 隔离模式在协作页里选:下拉里只有实现了的两种,选了什么建出来就是什么。
+func TestCollabIsolationSelect(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir(), Icon: "bot", Color: "#7858f9"},
 		{ID: 2, Name: "小B", Workspace: t.TempDir(), Icon: "bot", Color: "#12a"},
 	}}
 	u := New(a)
-	u.teamUp = true
-	u.teamDraftWS = t.TempDir()
-	u.teamDraftLeader = 1
-	u.teamDraftMembers = map[int]bool{1: true, 2: true}
-	u.teamSharePlugins = true
-	// 没碰过下拉的草稿是空的:对话框里退回默认的项目副本。
-	u.teamDraftIsolation = ""
+	u.openCollabPage(1, collabTabRoster)
+	u.ensureCollabDraft(1)
+	u.collabDraftWS = t.TempDir()
+	u.collabDraftMembers = map[int]bool{1: true, 2: true}
+	u.collabSharePlugins = true
+	// 没碰过下拉的草稿是空的:页里退回默认的项目副本。
+	u.collabDraftIsolation = ""
 
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
@@ -95,14 +96,14 @@ func TestTeamDialogIsolationSelect(t *testing.T) {
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	teamShot(t, tt, "team-isolation-picker.png")
+	uiShot(t, tt, "collab-isolation-picker.png")
 	if err := tt.Click("共享工作区（shared）"); err != nil {
 		t.Fatalf("选共享工作区失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if err := tt.Click("创建"); err != nil {
-		t.Fatalf("点创建失败: %v", err)
+	if err := tt.Click("开启协作"); err != nil {
+		t.Fatalf("点开启协作失败: %v", err)
 	}
 	dialogFrame(tt)
 	if orch := a.OrchestrationOf(1); orch == nil || orch.Isolation != app.IsolationShared || len(orch.Members) != 2 {
@@ -111,7 +112,7 @@ func TestTeamDialogIsolationSelect(t *testing.T) {
 }
 
 // 什么都不改直接保存:shared 不该被悄悄改回默认的 copy。
-func TestTeamEditKeepsSharedIsolation(t *testing.T) {
+func TestCollabEditKeepsSharedIsolation(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
@@ -122,9 +123,10 @@ func TestTeamEditKeepsSharedIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := New(a)
-	u.openTeamEdit(u.orchViewOf(tm.LeaderID))
-	if u.teamDraftIsolation != app.IsolationShared {
-		t.Fatalf("编辑时应带出原来的隔离模式: %q", u.teamDraftIsolation)
+	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.ensureCollabDraft(tm.LeaderID)
+	if u.collabDraftIsolation != app.IsolationShared {
+		t.Fatalf("编辑时应带出原来的隔离模式: %q", u.collabDraftIsolation)
 	}
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
@@ -137,19 +139,17 @@ func TestTeamEditKeepsSharedIsolation(t *testing.T) {
 		t.Fatalf("保存后隔离模式应保持 shared: %q", tm.Isolation)
 	}
 
-	// 概览用给人看的名字,而不是裸的 copy/shared。
-	u.teamOverviewPage = true
-	u.teamOverviewID = tm.LeaderID
+	// 名单卡用给人看的名字,而不是裸的 copy/shared。
 	tt.Frame()
 	dialogFrame(tt)
-	if _, ok := tt.Find("隔离模式：共享工作区（shared）"); !ok {
-		t.Fatal("概览应显示隔离模式的名字")
+	if !tt.HasText("隔离：共享工作区（shared）") {
+		t.Fatal("名单卡应显示隔离模式的名字")
 	}
 }
 
-// 存量数据里的 worktree 组(以前选了会被原样保存):编辑时退回 copy 并说明原因,
+// 存量数据里的 worktree 编排(以前选了会被原样保存):编辑时退回 copy 并说明原因,
 // 保存后就能正常派单。
-func TestTeamEditLegacyWorktreeFallsBackToCopy(t *testing.T) {
+func TestCollabEditLegacyWorktreeFallsBackToCopy(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
@@ -161,15 +161,16 @@ func TestTeamEditLegacyWorktreeFallsBackToCopy(t *testing.T) {
 	tm.Isolation = app.IsolationWorktree
 
 	u := New(a)
-	u.openTeamEdit(u.orchViewOf(tm.LeaderID))
-	if u.teamDraftIsolation != app.IsolationCopy {
-		t.Fatalf("草稿应退回 copy: %q", u.teamDraftIsolation)
+	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.ensureCollabDraft(tm.LeaderID)
+	if u.collabDraftIsolation != app.IsolationCopy {
+		t.Fatalf("草稿应退回 copy: %q", u.collabDraftIsolation)
 	}
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
 	dialogFrame(tt)
 	if _, ok := tt.Find("这份编排存的是尚未实现的 worktree 隔离，任务不会派发；选一种模式并保存即可恢复。"); !ok {
-		t.Fatal("应说明这个组存的是没实现的 worktree")
+		t.Fatal("应说明这份编排存的是没实现的 worktree")
 	}
 	if err := tt.Click("保存"); err != nil {
 		t.Fatalf("点保存失败: %v", err)
@@ -181,7 +182,7 @@ func TestTeamEditLegacyWorktreeFallsBackToCopy(t *testing.T) {
 }
 
 // 移出的成员手上还有在途任务:先问一句,确认后才动手。
-func TestTeamEditRemoveBusyMemberAsksFirst(t *testing.T) {
+func TestCollabEditRemoveBusyMemberAsksFirst(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
@@ -196,10 +197,11 @@ func TestTeamEditRemoveBusyMemberAsksFirst(t *testing.T) {
 	a.Tasks = append(a.Tasks, task)
 
 	u := New(a)
-	u.openTeamEdit(u.orchViewOf(tm.LeaderID))
+	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.ensureCollabDraft(tm.LeaderID)
 	// 取消勾选小B(手上有在途任务)和小C(空闲)。
-	u.teamDraftMembers[2] = false
-	u.teamDraftMembers[3] = false
+	u.collabDraftMembers[2] = false
+	u.collabDraftMembers[3] = false
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
 	dialogFrame(tt)
@@ -217,16 +219,16 @@ func TestTeamEditRemoveBusyMemberAsksFirst(t *testing.T) {
 	if _, ok := tt.Find("小B 手上还有排队或进行中的任务。"); !ok {
 		t.Fatal("确认框应点出是谁、有多少在途任务")
 	}
-	teamShot(t, tt, "team-remove-confirm.png")
+	uiShot(t, tt, "collab-remove-confirm.png")
 
-	// 取消:回到编辑对话框,草稿还在,谁也没被移出。
+	// 取消:回到协作页,草稿还在,谁也没被移出。
 	if err := tt.Click("取消"); err != nil {
 		t.Fatalf("点取消失败: %v", err)
 	}
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
-	if !u.teamUp || u.teamRemoveUp {
-		t.Fatalf("取消后应回到编辑对话框: teamUp=%v removeUp=%v", u.teamUp, u.teamRemoveUp)
+	if !u.collabPage || u.collabRemoveUp {
+		t.Fatalf("取消后应回到协作页: page=%v removeUp=%v", u.collabPage, u.collabRemoveUp)
 	}
 	if !tm.HasMember(2) || !tm.HasMember(3) || task.Status != app.BotTaskRunning {
 		t.Fatal("取消后成员和任务都应保持原样")
@@ -247,13 +249,13 @@ func TestTeamEditRemoveBusyMemberAsksFirst(t *testing.T) {
 	if task.Status != app.BotTaskCanceled {
 		t.Fatalf("在途任务应被取消: %q", task.Status)
 	}
-	if u.teamUp || u.teamRemoveUp || u.teamRemoveApply != nil {
-		t.Fatalf("保存后两个弹窗都应关掉: teamUp=%v removeUp=%v", u.teamUp, u.teamRemoveUp)
+	if u.collabRemoveUp || u.collabRemoveApply != nil {
+		t.Fatalf("保存后确认框应关掉: removeUp=%v", u.collabRemoveUp)
 	}
 }
 
 // 移出的成员都是空闲的:不打扰,直接保存。
-func TestTeamEditRemoveIdleMemberNoConfirm(t *testing.T) {
+func TestCollabEditRemoveIdleMemberNoConfirm(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
 		{ID: 1, Name: "小A", Workspace: t.TempDir()},
@@ -268,9 +270,10 @@ func TestTeamEditRemoveIdleMemberNoConfirm(t *testing.T) {
 	a.Tasks = append(a.Tasks, task)
 
 	u := New(a)
-	u.openTeamEdit(u.orchViewOf(tm.LeaderID))
+	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.ensureCollabDraft(tm.LeaderID)
 	// 只取消勾选空闲的小C;小B 手上有活,但没被移出。
-	u.teamDraftMembers[3] = false
+	u.collabDraftMembers[3] = false
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
 	dialogFrame(tt)
@@ -284,14 +287,14 @@ func TestTeamEditRemoveIdleMemberNoConfirm(t *testing.T) {
 	if !tm.HasMember(2) || task.Status != app.BotTaskRunning {
 		t.Fatal("没被移出的成员和它的任务不应受影响")
 	}
-	if u.teamRemoveUp || u.teamRemoveApply != nil {
+	if u.collabRemoveUp || u.collabRemoveApply != nil {
 		t.Fatal("移出空闲成员不该弹确认")
 	}
 }
 
-// TestTeamDialogCopyExcludeDraft 守住副本排除草稿：编辑时带出规则与
+// TestCollabCopyExcludeDraft 守住副本排除草稿：编辑时带出规则与
 // gitignore 有效值，多行拆行丢空行。
-func TestTeamDialogCopyExcludeDraft(t *testing.T) {
+func TestCollabCopyExcludeDraft(t *testing.T) {
 	isolateStatePath(t)
 	off := false
 	a := &app.App{Bots: []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}}
@@ -300,20 +303,26 @@ func TestTeamDialogCopyExcludeDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := New(a)
-	u.openTeamEdit(u.orchViewOf(tm.LeaderID))
-	if u.teamDraftCopyExclude != "coverage\n!dist" {
-		t.Fatalf("编辑草稿应带出排除规则: %q", u.teamDraftCopyExclude)
+	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.ensureCollabDraft(tm.LeaderID)
+	if u.collabDraftCopyExclude != "coverage\n!dist" {
+		t.Fatalf("编辑草稿应带出排除规则: %q", u.collabDraftCopyExclude)
 	}
-	if u.teamDraftUseGitignore {
+	if u.collabDraftUseGitignore {
 		t.Fatal("gitignore 开关草稿应为关")
 	}
 	got := parseBotTaskCopyExcludeDraft(" coverage \n\npackages/*/dist\n")
 	if len(got) != 2 || got[0] != "coverage" || got[1] != "packages/*/dist" {
 		t.Fatalf("拆行不对: %v", got)
 	}
-	u.openTeamDialog(nil)
-	if u.teamDraftCopyExclude != "" || !u.teamDraftUseGitignore {
-		t.Fatalf("新建草稿应为空规则+默认开 gitignore: %q %v",
-			u.teamDraftCopyExclude, u.teamDraftUseGitignore)
+	// 删掉编排后重新打开协作页,开启协作的草稿才是默认。
+	if err := a.DeleteOrchestration(1); err != nil {
+		t.Fatal(err)
+	}
+	u.openCollabPage(1, collabTabRoster)
+	u.ensureCollabDraft(1)
+	if u.collabDraftCopyExclude != "" || !u.collabDraftUseGitignore {
+		t.Fatalf("开启协作草稿应为空规则+默认开 gitignore: %q %v",
+			u.collabDraftCopyExclude, u.collabDraftUseGitignore)
 	}
 }

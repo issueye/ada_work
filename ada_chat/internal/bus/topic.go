@@ -8,7 +8,7 @@ import (
 // 主题语法（见 docs/message-bus.md §5.1）：
 //
 //	topic   := segment *( "/" segment )
-//	segment := 1..32 字符，[a-z0-9_.-]；别名段 @me/@team/@session 是例外
+//	segment := 1..32 字符，[a-z0-9_.-]；别名段 @me/@session 是例外
 //	filter  := topic 中可含 + 或 #；# 必须是最后一段且独占一段
 //
 // 主题寻址用稳定 id（bot/12/inbox），显示名只进正文；改名不会让订阅失效。
@@ -16,7 +16,6 @@ import (
 // 别名只由宿主展开，broker 只接受规范主题。
 const (
 	AliasMe      = "@me"
-	AliasTeam    = "@team"
 	AliasSession = "@session"
 )
 
@@ -92,11 +91,11 @@ func ValidateFilter(filter string) error {
 	return err
 }
 
-// ExpandAliases 把过滤器/主题里的 @me、@team 换成本人 id。
+// ExpandAliases 把过滤器/主题里的 @me 换成本人 id。
 // @session 在 v1 不暴露会话级主题，按未实现拒绝；未知 @ 段直接非法。
 //
-// me/team 为 0 表示调用方没有该身份。
-func ExpandAliases(s string, me, team int) (string, error) {
+// me 为 0 表示调用方没有机器人身份。
+func ExpandAliases(s string, me int) (string, error) {
 	if !strings.Contains(s, "@") {
 		return s, nil
 	}
@@ -111,11 +110,6 @@ func ExpandAliases(s string, me, team int) (string, error) {
 				return "", Denied("%s 需要机器人身份", AliasMe)
 			}
 			segs[i] = strconv.Itoa(me)
-		case AliasTeam:
-			if team <= 0 {
-				return "", Denied("%s 需要项目组身份", AliasTeam)
-			}
-			segs[i] = strconv.Itoa(team)
 		case AliasSession:
 			return "", Unimplemented("%s 在 v1 不暴露会话级主题", AliasSession)
 		default:
@@ -150,5 +144,7 @@ func InboxTopic(botID int) string { return "bot/" + strconv.Itoa(botID) + "/inbo
 // OutboxTopic 返回一个机器人的公告主题。
 func OutboxTopic(botID int) string { return "bot/" + strconv.Itoa(botID) + "/outbox" }
 
-// TeamChatTopic 返回一个项目组的聊天主题。
-func TeamChatTopic(teamID int) string { return "team/" + strconv.Itoa(teamID) + "/chat" }
+// BotTaskTopic 返回某个 leader 名下任务状态事件的宿主主题。
+func BotTaskTopic(leaderID int) string {
+	return "sys/bot/" + strconv.Itoa(leaderID) + "/task"
+}

@@ -1,13 +1,18 @@
-# 机器人/项目组私有目录与工作区解绑（设计）
+# 机器人/编排私有目录与工作区解绑（设计）
+
+> 2026-12-25 更新：项目组已被机器人编排替代（批1/批2，不兼容）。本文是历史设计记录，
+> 下文「项目组/team home」指旧实体；现行编排目录在 leader 家目录
+> `bots/<leader id>/orchestration/`，共享记忆作用域为 `leader:<leaderId>`，
+> 旧 `teams/` 家目录不删除、启动时明示路径。现行口径见 [../README.md](../README.md)「机器人协作」。
 
 > 状态：**已实现（2026-12-11）** — 方案 A 落地：技能/记忆/MCP/任务/定时任务都在家目录，
 > 项目级 `.ada` 保留在项目里，启动时一次性迁移旧数据。决策 3（无项目目录）与 6（会话拆分）未做，见 §11。
-> 相关：[team.md](team.md) §4 共享资源模型、`internal/app/skill_scope.go`、`platform/host/cli` 的技能作用域
+> 相关：`internal/app/skill_scope.go`、`platform/host/cli` 的技能作用域
 > 结论先行：走**方案 A**（cwd 仍是项目目录，家目录走绝对路径注入，改动面最小）；
 > 方案 B 更彻底，但要改 `ada:fs` 的虚拟根语义，见 §4。
 > 2026-12-15 更新：团队记忆已并入宿主统一记忆 `memory.Store`（`team:<id>` 作用域）；
 > 本文表格里的 team home `memory.json` / `MEMORY.md` 只作为一次性升级导入的旧文件保留，
-> 运行期唯一来源是 `<HomeRoot>/memory.json`。详见 [team-items.md](team-items.md)。
+> 运行期唯一来源是 `<HomeRoot>/memory.json`。
 > 2026-12-20 更新：`task-helper`（agent 工具与桌面任务卡）已整体移除，`ADA_RPC_TASKS_FILE` 不再注入。
 > 下文关于 `task-helper` 读写任务清单的内容只记录旧版实现；`data/tasks.json` 的旧数据迁移与
 > `.adabot` 打包兼容路径保留，仅用于无损升级存量数据，不再有运行时插件写入或展示它。
@@ -152,7 +157,7 @@
 ### 6.2 任务副本不搬记忆
 
 任务进程直接读写宿主统一记忆（`memory.Store`，有写锁）；副本里不再物化记忆、
-也不再读回合并。`team_copy.go` 里原来那段物化/合并逻辑已删除。
+也不再读回合并。副本物化/合并逻辑已删除。
 ## 7. 分阶段落地
 
 已落地，记录见 §11。
@@ -193,8 +198,8 @@
 | `ada_chat/internal/app/home.go` | 家目录路径层：`HomeRoot` / `BotHome` / `TeamHome` 与全部派生路径；`Prefs.HomeRoot` 可自定义 |
 | `skill_scope.go` / `capabilities.go` | 技能发现改成「项目 + 组 + 机器人」三层；缓存按目录集合，失效一次清空 |
 | `supervisor.baseEnv` | 注入 `ADA_SKILL_BOT` / `ADA_SKILL_TEAM` / 四份清单绝对路径 / 三处插件目录；去掉 `ADA_SKILL_BOT_ROOT`、`ADA_BOT_ID`、团队固定停用 |
-| `app/team_*` / `app/schedules.go` / `plugins/{task,mcp,schedule}.go` | 团队记忆、任务产物、副本、清单全部改读家目录 |
-| `app/team_copy.go` | 删掉「个人记忆物化到副本」「结束读回合并」40 行；副本不再复制技能 |
+| `app/bot_task_*` / `app/schedules.go` / `plugins/{task,mcp,schedule}.go` | 团队记忆、任务产物、副本、清单全部改读家目录 |
+| `app/bot_task_copy.go` | 删掉「个人记忆物化到副本」「结束读回合并」40 行；副本不再复制技能 |
 | `app/bot_bundle.go` | 包升 v2 = 家目录整棵（`files/data/*`、`files/skills/*`、`files/plugins/*`），MCP 仍不进包；导入不再问目标文件夹 |
 | `app/migrate.go` | 启动时一次性把旧 `<项目目录>/.ada` 搬进家目录；共用目录不抢共享清单；只搬不复制 |
 | `ada_go/platform/host/cli` | `envOverrides` 认四份清单(必须是绝对路径)并把父目录加进 fs 白名单；技能作用域 5 层、`${TEAM_PATH}` |

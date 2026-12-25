@@ -97,14 +97,14 @@ func TestEnvOverridesMCPFile(t *testing.T) {
 func TestLoadExtraPlugins(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{
-  "id": "team-extra", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts"
+  "id": "extra-plugin", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts"
 }`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "plugin.ts"), []byte("export function apply() {}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	manifests := []*plugin.Manifest{{ID: "team-extra"}}
+	manifests := []*plugin.Manifest{{ID: "extra-plugin"}}
 	if err := loadExtraPlugins(&manifests, func(k string) string {
 		if k == "ADA_RPC_PLUGIN_DIRS" {
 			return dir + string(os.PathListSeparator) + filepath.Join(dir, "missing")
@@ -126,7 +126,7 @@ func TestLoadExtraPlugins(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(manifests) != 2 || manifests[1].ID != "team-extra" {
+	if len(manifests) != 2 || manifests[1].ID != "extra-plugin" {
 		t.Fatalf("额外插件没加载: %#v", manifests)
 	}
 

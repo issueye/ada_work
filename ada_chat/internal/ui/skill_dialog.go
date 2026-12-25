@@ -1,6 +1,6 @@
 package ui
 
-// 新建技能对话框:选作用域(机器人 / 项目组 / 项目组里的成员)再填内容。
+// 新建技能对话框:选作用域(机器人 / 编排 / 名单成员)再填内容。
 //
 // 为什么要选作用域:技能**按目录**发现(项目 .ada/skills、组家目录 skills、机器人家目录 skills),
 // 界面上必须明确「写到谁的工作区」,否则用户建完发现目标机器人看不到它。
@@ -92,7 +92,7 @@ func (u *UI) skillFormBody(c *mui.Context, tk *theme.Tokens) {
 
 		switch d.Scope {
 		case app.SkillScopeLeader, app.SkillScopeLeaderBots:
-			u.skillTeamField(c, tk)
+			u.skillLeaderField(c, tk)
 		default:
 			u.skillBotField(c, tk)
 		}
@@ -159,8 +159,8 @@ func (u *UI) skillBotField(c *mui.Context, tk *theme.Tokens) {
 	}
 }
 
-// skillTeamField 是项目组下拉(两个组维度作用域共用)。
-func (u *UI) skillTeamField(c *mui.Context, tk *theme.Tokens) {
+// skillLeaderField 是编排（leader）下拉(两个编排维度作用域共用)。
+func (u *UI) skillLeaderField(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
 	if len(u.orchViews()) == 0 {
 		mui.Text(c, "还没有编排;先在侧栏建一个。").FontSize(fontCaption).TextColor(tk.TextTertiary)
@@ -180,11 +180,11 @@ func (u *UI) skillTeamField(c *mui.Context, tk *theme.Tokens) {
 	}
 }
 
-// skillOrchMemberField 是「项目组里的成员」多选。
+// skillOrchMemberField 是「名单成员」多选。
 func (u *UI) skillOrchMemberField(c *mui.Context, tk *theme.Tokens) {
 	d := &u.skillDraft
-	team := u.App.OrchestrationOf(d.LeaderID)
-	if team == nil {
+	orch := u.App.OrchestrationOf(d.LeaderID)
+	if orch == nil {
 		return
 	}
 	chosen := map[int]bool{}
@@ -193,7 +193,7 @@ func (u *UI) skillOrchMemberField(c *mui.Context, tk *theme.Tokens) {
 	}
 	botField(c, tk, "成员", true, "选中谁就对谁生效", func() {
 		mui.Column(c).Gap(spaceSM).Children(func() {
-			for _, m := range team.Members {
+			for _, m := range orch.Members {
 				bot := u.App.BotByID(m.BotID)
 				if bot == nil {
 					continue
@@ -217,7 +217,7 @@ func (u *UI) skillOrchMemberField(c *mui.Context, tk *theme.Tokens) {
 
 // skillPreview 把解析结果(将写入哪些目录)提前画出来。
 //
-// 这一步是必须的:不同作用域写到不同目录(机器人私有 vs 项目组共享),
+// 这一步是必须的:不同作用域写到不同目录(机器人私有 vs 编排共享),
 // 不预览的话用户会把「给它建」当成「给大家建」。
 //
 // 容器**恒定渲染**(没有目标时显示提示行),不让整棵树在「填了名称」那一刻变形:

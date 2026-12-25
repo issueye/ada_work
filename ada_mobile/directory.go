@@ -8,7 +8,7 @@ import (
 )
 
 // 客户端目录是本机保存的 agent 连接配置：一个客户端对应一条 ada agent 连接
-// （局域网地址或中继房间），项目组只是把客户端归类展示，不改动电脑端配置。
+// （局域网地址或中继房间），分组只是把客户端归类展示，不改动电脑端配置。
 
 const (
 	defaultBotID   = "default"
@@ -24,10 +24,10 @@ type botProfile struct {
 	RelayAddr string `json:"relayAddr,omitempty"`
 	Room      string `json:"room,omitempty"`
 	Token     string `json:"token,omitempty"`
-	Group     string `json:"group,omitempty"` // 所属项目组；空表示未分组
+	Group     string `json:"group,omitempty"` // 所属分组；空表示未分组
 }
 
-// dirRow 是抽屉列表的一行：分组小标题、项目组标题或客户端行。
+// dirRow 是抽屉列表的一行：分组小标题、分组标题或客户端行。
 type dirRow struct {
 	Key   string
 	Kind  string // section / group / bot
@@ -204,7 +204,7 @@ func (a *app) syncActiveFields() {
 	}
 }
 
-// buildDirRows 把客户端列表整理成抽屉行：先按项目组分组，再列未分组客户端。
+// buildDirRows 把客户端列表整理成抽屉行：先按分组分组，再列未分组客户端。
 func buildDirRows(list []botProfile) []dirRow {
 	order := make([]string, 0)
 	groups := map[string][]botProfile{}
@@ -222,7 +222,7 @@ func buildDirRows(list []botProfile) []dirRow {
 	}
 	rows := make([]dirRow, 0, len(list)+len(order)+2)
 	if len(order) > 0 {
-		rows = append(rows, dirRow{Key: "section:teams", Kind: dirKindSection, Title: "项目组"})
+		rows = append(rows, dirRow{Key: "section:groups", Kind: dirKindSection, Title: "分组"})
 		for _, g := range order {
 			rows = append(rows, dirRow{Key: "group:" + g, Kind: dirKindGroup, Title: g, Group: g})
 			for _, p := range groups[g] {

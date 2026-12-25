@@ -36,7 +36,7 @@ func todoCardApp(t *testing.T, steps []app.TodoStep) *mui.Tester {
 
 // TestTodoCardHiddenWithoutPlan 守住「没有计划就不画卡」。
 //
-// 断言用 countText(精确相等)而不是 HasText(子串):侧栏项目组说明里就有
+// 断言用 countText(精确相等)而不是 HasText(子串):侧栏说明里就有
 // 「…指派任务」,子串匹配会让「任务」永远"存在",断言无论怎么写都会假通过。
 func TestTodoCardHiddenWithoutPlan(t *testing.T) {
 	tt := todoCardApp(t, nil)

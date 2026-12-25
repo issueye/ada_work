@@ -19,12 +19,12 @@ import (
 	"ada_chat/internal/ui"
 )
 
-// skillDialogApp 造一个「一个独立机器人 + 一个二人项目组」的工作台并打开对话框。
+// skillDialogApp 造一个「一个独立机器人 + 一份二人编排」的工作台并打开对话框。
 func skillDialogApp(t *testing.T) (*app.App, *mui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	own := t.TempDir()
-	teamWS := t.TempDir()
+	orchWS := t.TempDir()
 	a.Bots = []*app.Bot{
 		{ID: 1, Name: "小张", Workspace: own, State: app.BotRunning},
 		{ID: 2, Name: "项目经理", Workspace: t.TempDir(), State: app.BotRunning},
@@ -32,8 +32,8 @@ func skillDialogApp(t *testing.T) (*app.App, *mui.Tester) {
 	}
 	// 让会话绑定小张,打开面板时能力卡可见。
 	a.Sessions[0].BotID = 1
-	if _, err := a.SetOrchestration(2, app.OrchInput{Workspace: teamWS, Members: []int{2, 3}}); err != nil {
-		t.Fatalf("建组失败: %v", err)
+	if _, err := a.SetOrchestration(2, app.OrchInput{Workspace: orchWS, Members: []int{2, 3}}); err != nil {
+		t.Fatalf("建编排失败: %v", err)
 	}
 
 	h := todoHost(t, a)
@@ -61,7 +61,7 @@ func skillDialogApp(t *testing.T) (*app.App, *mui.Tester) {
 // TestSkillDialogReachable 守住入口与基本表单字段。
 func TestSkillDialogReachable(t *testing.T) {
 	_, tt := skillDialogApp(t)
-	for _, want := range []string{"新建技能", "名称", "作用范围", "指定机器人", "指定项目组"} {
+	for _, want := range []string{"新建技能", "名称", "作用范围", "指定机器人", "指定编排"} {
 		if !tt.HasText(want) {
 			t.Fatalf("对话框缺少 %q\n文本: %v", want, tt.Texts())
 		}
@@ -72,27 +72,27 @@ func TestSkillDialogReachable(t *testing.T) {
 func TestSkillDialogScopeSwitches(t *testing.T) {
 	_, tt := skillDialogApp(t)
 
-	// 默认「指定机器人」:有「机器人」下拉,没有「项目组」。
+	// 默认「指定机器人」:有「机器人」下拉。
 	if !tt.HasText("机器人") {
 		t.Fatalf("默认应有机器人选择\n文本: %v", tt.Texts())
 	}
-	if err := tt.Click("指定项目组"); err != nil {
-		t.Fatalf("切到项目组失败: %v", err)
+	if err := tt.Click("指定编排"); err != nil {
+		t.Fatalf("切到编排失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	if !tt.HasText("项目组") {
-		t.Fatalf("切到项目组后应出现项目组选择\n文本: %v", tt.Texts())
+	if !tt.HasText("编排（leader）") {
+		t.Fatalf("切到编排后应出现编排选择\n文本: %v", tt.Texts())
 	}
 
-	// 组内成员:出现「成员」与预览里的共享说明。
-	if err := tt.Click("项目组里的成员"); err != nil {
-		t.Fatalf("切到组内成员失败: %v", err)
+	// 名单成员:出现「成员」与预览里的共享说明。
+	if err := tt.Click("编排里的成员"); err != nil {
+		t.Fatalf("切到名单成员失败: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
 	if !tt.HasText("成员") {
-		t.Fatalf("组内成员作用域应有成员选择\n文本: %v", tt.Texts())
+		t.Fatalf("名单成员作用域应有成员选择\n文本: %v", tt.Texts())
 	}
 }
 

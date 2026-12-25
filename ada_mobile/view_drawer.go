@@ -10,15 +10,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// botDrawer 是左侧抽屉：按项目组归类展示客户端，点击客户端切换连接。
+// botDrawer 是左侧抽屉：按分组归类展示客户端，点击客户端切换连接。
 // 添加/编辑客户端在抽屉内原地切换为表单视图（带返回），删除确认是表单底部
 // 内联展开的危险区——整条流程只有一个覆盖层（抽屉本身），弹窗深度恒为 1。
 // 视觉沿用简洁风格：无大色块主按钮、无整卡描边，靠细线/留白与文字层级分区。
 func (a *app) botDrawer() {
 	safe := ui.Current().SafeArea()
 	kit.Drawer(a.drawerOpen, kit.ModalOptions{
-		Title:       "客户端与项目组",
-		Description: "点选客户端切换连接，项目组仅本机归类。",
+		Title:       "客户端与分组",
+		Description: "点选客户端切换连接，分组仅本机归类。",
 		Side:        kit.DrawerLeft,
 		CloseLabel:  "收起抽屉",
 		// UIArc 抽屉默认固定 360 DIP，在 390 DIP 手机上几乎占满屏。这里收窄为
@@ -137,7 +137,7 @@ func (a *app) botEditorForm() {
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 				ui.Text("客户端设置").Style(s.FontSize(15), s.FontWeight(s.Bold), s.SingleLine(true))
-				ui.Text("保存为一条 ada agent 连接配置；项目组只用于本机归类。").
+				ui.Text("保存为一条 ada agent 连接配置；分组只用于本机归类。").
 					Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.35))
 			})
 		})
@@ -183,9 +183,9 @@ func (a *app) botEditorForm() {
 			RevealLabel: "显示客户端令牌",
 			Reveal:      kit.Override{Style: passwordRevealStyle},
 		}))
-		ui.Text("所属项目组").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+		ui.Text("所属分组").Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 		a.clearBotErrOnEdit(kit.TextInput(a.botGroup, kit.InputOptions{
-			Label: "所属项目组", Placeholder: "可选；填已有组名或新组名", Style: []s.Attr{s.Width(s.Fill)},
+			Label: "所属分组", Placeholder: "可选；填已有组名或新组名", Style: []s.Attr{s.Width(s.Fill)},
 		}))
 		ui.Show(func() bool { return strings.TrimSpace(a.botErr.Get()) != "" }, func() {
 			kit.Alert(a.botErr, kit.NoticeOptions{Tone: kit.ErrorTone})

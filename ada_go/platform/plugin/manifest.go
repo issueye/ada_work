@@ -55,7 +55,7 @@ type Skill = ada_plugin.Skill
 // PluginPathPlaceholder 在技能路径里代表插件目录的绝对路径。
 const PluginPathPlaceholder = ada_plugin.PluginPathPlaceholder
 
-// 技能作用域的路径占位符:全局 / 机器人(家目录)/ 项目组(家目录)/ 项目目录。
+// 技能作用域的路径占位符:全局 / 机器人(家目录)/ 编排(leader 家目录)/ 项目目录。
 // 宿主展开成绝对路径,技能这一层不再有虚拟根;契约见 ada_plugin.SkillPathPlaceholders。
 const (
 	GlobalPathPlaceholder    = ada_plugin.GlobalPathPlaceholder

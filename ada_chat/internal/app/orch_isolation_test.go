@@ -31,17 +31,17 @@ func TestSetOrchestrationRejectsWorktree(t *testing.T) {
 }
 
 func TestUpdateOrchestrationRejectsWorktree(t *testing.T) {
-	a, team := orchAddApp(t)
-	// 连同改名一起提交也要整体拒绝:不能留下改了一半的项目组。
-	if _, err := a.SetOrchestration(team.LeaderID, OrchInput{Workspace: team.Workspace, Members: team.MemberIDs(), Isolation: "worktree"}); err == nil ||
+	a, orch := orchAddApp(t)
+	// 连同改名一起提交也要整体拒绝:不能留下改了一半的编排。
+	if _, err := a.SetOrchestration(orch.LeaderID, OrchInput{Workspace: orch.Workspace, Members: orch.MemberIDs(), Isolation: "worktree"}); err == nil ||
 		!strings.Contains(err.Error(), "worktree 隔离尚未实现") {
 		t.Fatalf("改成 worktree 应被拒绝,实际 %v", err)
 	}
-	if team.Isolation != IsolationCopy {
-		t.Fatalf("被拒绝时编排应保持原样: %+v", team)
+	if orch.Isolation != IsolationCopy {
+		t.Fatalf("被拒绝时编排应保持原样: %+v", orch)
 	}
 	// copy 与 shared 之间可以切换。
-	got, err := a.SetOrchestration(team.LeaderID, OrchInput{Workspace: team.Workspace, Members: team.MemberIDs(), Isolation: IsolationShared})
+	got, err := a.SetOrchestration(orch.LeaderID, OrchInput{Workspace: orch.Workspace, Members: orch.MemberIDs(), Isolation: IsolationShared})
 	if err != nil || got.Isolation != IsolationShared {
 		t.Fatalf("改成 shared 应生效: %+v %v", got, err)
 	}

@@ -3,7 +3,7 @@ package ui
 // tabs.go 集中放置宿主页面级页签的 Onevra 适配。
 //
 // 设置页的「跟随系统 / 浅色 / 深色」是 Onevra TabsSegmented;能力抽屉、供应商详情
-// 与团队汇总属于页面分区,统一使用 Onevra TabsUnderline + 图标插槽。页签只负责
+// 与名单/任务板属于页面分区,统一使用 Onevra TabsUnderline + 图标插槽。页签只负责
 // 选择与外观,当前选中的内容仍由各页面自己的状态与布局决定。
 
 import (

@@ -1,8 +1,7 @@
 package ui_test
 
-// 对话页右上角的「回顾」「leader 监听」由内置桌面插件渲染。
-// 这两条守的是:用户能从当前页一眼看出回顾是否启用、本轮最近结果是什么,
-// 以及当前项目组的 leader 后台监听是否开启、正在看几个任务。
+// 对话页右上角的「回顾」由内置桌面插件渲染:用户能从当前页一眼看出
+// 回顾是否启用、本轮最近结果是什么。
 
 import (
 	"testing"
@@ -118,108 +117,8 @@ func TestReviewPanelHiddenWithoutBot(t *testing.T) {
 	}
 }
 
-func watchPanelApp(t *testing.T, enabled bool) (*app.App, *plugins.Host, *mui.Tester) {
-	t.Helper()
-	a := baseApp(t)
-	a.Bots = []*app.Bot{
-		{ID: 1, Name: "小A", Workspace: t.TempDir()},
-		{ID: 2, Name: "小B", Workspace: t.TempDir()},
-	}
-	a.Bots[0].Orchestration = &app.Orchestration{
-		Workspace: t.TempDir(),
-		Members: []app.OrchMember{
-			{BotID: 1, Role: app.OrchRoleLeader},
-			{BotID: 2, Role: app.OrchRoleMember},
-		},
-	}
-	a.Sessions[0].BotID = 1
-	a.Tasks = []*app.BotTask{
-		{ID: 5, LeaderID: 1, BotID: 2, Title: "修复登录页", Status: app.BotTaskRunning, WatchCount: 2},
-		{ID: 6, LeaderID: 1, BotID: 2, Title: "补测试", Status: app.BotTaskDone},
-	}
-	a.StartWatchLoop(app.WatchConfig{Enabled: enabled, Interval: time.Hour})
-	t.Cleanup(a.StopWatchLoop)
-
-	h := todoHost(t, a)
-	u := ui.New(a)
-	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
-	tt.Frame()
-	return a, h, tt
-}
-
-func TestWatchPanelShowsListeningState(t *testing.T) {
-	a, h, tt := watchPanelApp(t, true)
-	// 该会话同时有回顾(等待连接)与 leader 监听两枚停靠图标:任务/回顾在前,
-	// 监听是第二枚;收起时不显示任何文字。
-	settleOverlay(tt)
-	if tt.HasText("leader 监听") {
-		t.Fatalf("leader 监听收起时不应显示标题文字: %v", tt.Texts())
-	}
-	if err := clickDock(tt, 1); err != nil {
-		t.Fatalf("点 leader 监听停靠图标展开失败: %v", err)
-	}
-	waitText(t, tt, "leader 监听")
-	waitText(t, tt, "运行中 · 监听 1 个任务")
-	waitText(t, tt, "接收提醒的 leader：小A（当前会话）")
-	if !tt.HasText("累计已提醒 2 次") {
-		t.Fatal("展开后应显示已经投递过的监听提醒次数")
-	}
-	if !tt.HasText("每任务每小时最多 6 次") {
-		t.Fatal("展开后应说明每小时配额按任务独立计算")
-	}
-	if !tt.HasText("长任务 ≥ 20 分钟") || !tt.HasText("无活动 ≥ 3 分钟") || !tt.HasText("冷却 10 分钟") {
-		t.Fatalf("展开后应显示当前生效的监听阈值: %v", tt.Texts())
-	}
-
-	// 设置页保存会调用 ReloadWatchLoop 并 Publish;浮窗上的阈值跟着新配置立即更新。
-	a.ReloadWatchLoop(app.WatchConfig{Enabled: true, Interval: time.Hour, LongAlert: 5 * time.Minute})
-	h.Publish(a)
-	waitHasText(t, tt, "长任务 ≥ 5 分钟")
-
-	// 提醒投递后 WatchCount 增长;下一次 Publish 必须把新次数推给浮窗。
-	a.Tasks[0].WatchCount = 3
-	h.Publish(a)
-	waitHasText(t, tt, "累计已提醒 3 次")
-	// 任务结束后 running 数变化,头部应从「监听 1 个任务」回到待命。
-	a.Tasks[0].Status = app.BotTaskDone
-	h.Publish(a)
-	waitText(t, tt, "运行中 · 待命")
-	shot(t, tt, "leader-watch-panel-open.png")
-}
-
-func TestWatchPanelShowsDisabled(t *testing.T) {
-	_, _, tt := watchPanelApp(t, false)
-	settleOverlay(tt)
-	if err := clickDock(tt, 1); err != nil {
-		t.Fatalf("点 leader 监听停靠图标展开失败: %v", err)
-	}
-	waitText(t, tt, "已关闭")
-	waitText(t, tt, "leader 监听")
-	if !tt.HasText("本机后台监听已关闭") {
-		t.Fatal("关闭监听时应直接说明不会扫描或提醒 leader")
-	}
-}
-
-func TestWatchPanelHiddenOutsideTeam(t *testing.T) {
-	a := baseApp(t)
-	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}
-	a.Sessions[0].BotID = 1
-	h := todoHost(t, a)
-	u := ui.New(a)
-	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
-	tt.Frame()
-	settleOverlay(tt)
-	// 只有回顾(等待连接)一枚停靠图标;点第二个位置不该展开任何监听内容。
-	_ = clickDock(tt, 1)
-	if n := countText(tt, "leader 监听"); n != 0 {
-		t.Fatalf("不属于项目组的会话不应出现 leader 监听浮窗: 找到 %d 个", n)
-	}
-}
-
-// TestStatusPanelsCoexistWithTodo 守住三张卡能同时挂在右上角:任务卡最上、
-// 回顾其次、监听最下,彼此不重叠;不能因为新卡加入就把任务卡挤没。
+// TestStatusPanelsCoexistWithTodo 守住任务卡与回顾卡能同时挂在右上角:
+// 任务卡最上、回顾其次,彼此不重叠;不能因为新卡加入就把任务卡挤没。
 func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{
@@ -239,9 +138,6 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 		ID: 1, Role: app.RoleAssistant, At: time.Now(),
 		Review: &app.ReviewInfo{Action: "remember", Written: 1, Reason: "记住偏好"},
 	}}
-	a.Tasks = []*app.BotTask{{ID: 5, LeaderID: 1, BotID: 1, Status: app.BotTaskRunning}}
-	a.StartWatchLoop(app.WatchConfig{Enabled: true, Interval: time.Hour})
-	t.Cleanup(a.StopWatchLoop)
 
 	h := todoHost(t, a)
 	u := ui.New(a)
@@ -250,21 +146,19 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	tt.Frame()
 	waitText(t, tt, "发布")
 
-	// 三张浮窗都收起后只停靠三枚图标,按 任务→回顾→监听 从上到下排列;
+	// 两张浮窗都收起后只停靠两枚图标,按 任务→回顾 从上到下排列;
 	// 逐枚点开验证各自的落点,证明没有因为新卡加入而把别的图标挤没。
 	if err := tt.Click("任务"); err != nil {
 		t.Fatalf("收起任务卡失败: %v", err)
 	}
 	waitNoText(t, tt, "发布")
-	for _, gone := range []string{"任务", "回顾", "leader 监听"} {
+	for _, gone := range []string{"任务", "回顾"} {
 		if countText(tt, gone) != 0 {
-			t.Fatalf("三张浮窗收起后只应有图标,不应出现标题 %q: %v", gone, tt.Texts())
+			t.Fatalf("两张浮窗收起后只应有图标,不应出现标题 %q: %v", gone, tt.Texts())
 		}
 	}
-	for _, gone := range []string{"已开启 ·", "运行中 ·"} {
-		if tt.HasText(gone) {
-			t.Fatalf("三张浮窗收起后不应出现状态文字 %q: %v", gone, tt.Texts())
-		}
+	if tt.HasText("已开启 ·") {
+		t.Fatalf("两张浮窗收起后不应出现状态文字: %v", tt.Texts())
 	}
 	shot(t, tt, "status-panels-collapsed-icons.png")
 
@@ -286,12 +180,6 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitNoText(t, tt, "已开启 · 记住 1 条")
-	// 第三枚:leader 监听。
-	if err := clickDock(tt, 2); err != nil {
-		t.Fatal(err)
-	}
-	waitText(t, tt, "运行中 · 监听 1 个任务")
-	shot(t, tt, "status-panels-watch-expanded.png")
 }
 
 // settleOverlay 给插件事件与首个渲染帧留出时间。

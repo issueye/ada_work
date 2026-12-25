@@ -269,7 +269,7 @@ func TestMobileBrandPaletteDrawerWidthAndSafeArea(t *testing.T) {
 	const top, bottom float32 = 36, 24
 	tt.SetInsets(top, 0, bottom, 0)
 	tt.Frame()
-	headerBtn := accessNode(t, tt, "客户端与项目组")
+	headerBtn := accessNode(t, tt, "客户端与分组")
 	if headerBtn.Bounds.Y < top {
 		t.Fatalf("首页品牌头部应位于状态栏安全区内: %+v", headerBtn.Bounds)
 	}
@@ -282,11 +282,11 @@ func TestMobileBrandPaletteDrawerWidthAndSafeArea(t *testing.T) {
 	}
 	shotUI(t, tt, "mobile-brand-home.png")
 
-	if err := tt.Click("客户端与项目组"); err != nil {
+	if err := tt.Click("客户端与分组"); err != nil {
 		t.Fatal(err)
 	}
 	settleUI(tt)
-	heading, ok := tt.AccessByRole(ui.RoleHeading, "客户端与项目组")
+	heading, ok := tt.AccessByRole(ui.RoleHeading, "客户端与分组")
 	if !ok {
 		t.Fatalf("抽屉缺少标题: %+v", tt.AccessAll())
 	}

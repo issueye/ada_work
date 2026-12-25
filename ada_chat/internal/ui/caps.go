@@ -50,12 +50,12 @@ func (u *UI) capsAvailable() bool {
 	return u.botForSession(u.App.Current()) != nil || u.hasPluginSlot(plugin.SlotPanelRight)
 }
 
-// capsOnHostPage 报告当前主区是否已被设置/供应商/记忆/团队/插件整页接管。
+// capsOnHostPage 报告当前主区是否已被设置/供应商/记忆/协作/插件整页接管。
 // 能力栏属于当前对话工作区：这些页面显示时暂时不绘制它（状态仍保留，返回
 // 对话后在宽屏自动恢复停靠列、普通窗口恢复覆盖侧页），避免在设置页或记忆页
 // 上突兀叠一层遮罩，或让宽屏停靠列把二级页面挤成窄条。
 func (u *UI) capsOnHostPage() bool {
-	if u.settingsPageOpen || u.providerPageOpen || u.pluginListPage || u.memoryPage || u.teamOverviewPage {
+	if u.settingsPageOpen || u.providerPageOpen || u.pluginListPage || u.memoryPage || u.collabPage {
 		return true
 	}
 	return u.Plugins != nil && u.Plugins.PageOwner() != "" && u.hasPluginSlot(plugins.SlotPageMain)
@@ -78,7 +78,7 @@ func (u *UI) capsToggle(c *mui.Context, tk *theme.Tokens) {
 	})
 }
 
-// capsDocked 报告当前帧是否用并排停靠列承载能力栏。设置/供应商/记忆/团队/
+// capsDocked 报告当前帧是否用并排停靠列承载能力栏。设置/供应商/记忆/协作/
 // 插件整页等主区已被其它页面接管时仍走覆盖侧页，避免在二级页面里挤压布局。
 func (u *UI) capsDocked(c *mui.Context) bool {
 	if !u.capsOpen || !u.capsAvailable() {
@@ -609,7 +609,7 @@ func (u *UI) capPluginDetail(c *mui.Context, tk *theme.Tokens, bot *app.Bot, id 
 }
 
 // capSkillDetail 从 SKILL.md 读取技能正文与元数据。技能详情需要 scope+id:
-// 同名技能可以同时存在于工作区、项目组与机器人私有目录。
+// 同名技能可以同时存在于工作区、编排与机器人私有目录。
 func (u *UI) capSkillDetail(c *mui.Context, tk *theme.Tokens, bot *app.Bot, scope, id string) {
 	detail, err := u.App.SkillDetail(bot, scope, id)
 	if err != nil {

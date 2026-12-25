@@ -18,7 +18,7 @@ func workspaceTempRule(workspace string) string {
 	if dir == "" {
 		return ""
 	}
-	return fmt.Sprintf("【临时文件规则｜必须遵守，优先于上面冲突的写法】所有临时文件（草稿、截图、下载、缓存、日志、中间产物等）只能写入当前工作区的 `.ada_tmp/` 目录。文件工具统一使用 `/tmp/...`（它映射到 `%s`）；shell 和程序里的默认 TEMP/TMP/TMPDIR 也已指向这里。项目组的 copy 任务使用当前任务副本的 `.ada_tmp`；独立机器人的当前工作区就是它自己的目录，同样只使用其中的 `.ada_tmp`。不得写到项目根/源码目录、系统临时目录（TEMP/TMP/TMPDIR）、桌面、下载、用户目录或其他任意位置。最终交付物按任务要求写到目标路径，不要放进 `.ada_tmp`；不要把 `.ada_tmp` 作为交付物提交或汇报。", dir)
+	return fmt.Sprintf("【临时文件规则｜必须遵守，优先于上面冲突的写法】所有临时文件（草稿、截图、下载、缓存、日志、中间产物等）只能写入当前工作区的 `.ada_tmp/` 目录。文件工具统一使用 `/tmp/...`（它映射到 `%s`）；shell 和程序里的默认 TEMP/TMP/TMPDIR 也已指向这里。编排的 copy 任务使用当前任务副本的 `.ada_tmp`；独立机器人的当前工作区就是它自己的目录，同样只使用其中的 `.ada_tmp`。不得写到项目根/源码目录、系统临时目录（TEMP/TMP/TMPDIR）、桌面、下载、用户目录或其他任意位置。最终交付物按任务要求写到目标路径，不要放进 `.ada_tmp`；不要把 `.ada_tmp` 作为交付物提交或汇报。", dir)
 }
 
 // workspaceTempInstruction 在保留机器人原系统提示词的前提下追加临时文件规则。

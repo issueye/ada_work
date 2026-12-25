@@ -130,13 +130,12 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 	}
 	h.Trailing = func() {
 		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
-			if kit.Button(c, "编排", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.openTeamOverview(leaderID)
+			if kit.Button(c, "协作", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.openCollabPage(leaderID, collabTabRoster)
 			}
 			n := len(u.App.BotTaskList(leaderID, "", 0))
 			if kit.Button(c, "任务 "+strconv.Itoa(n), action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.teamBoardID = leaderID
-				u.teamBoardUp = true
+				u.openCollabPage(leaderID, collabTabBoard)
 			}
 		}
 		u.pluginSlot(c, plugin.SlotChatHeader)

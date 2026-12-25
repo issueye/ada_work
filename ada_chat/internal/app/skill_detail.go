@@ -23,7 +23,7 @@ type SkillDetail struct {
 }
 
 // SkillDetail 按作用域 + 目录名读取一个技能并带回正文。界面必须用 scope+id
-// 精确定位：同名技能可以同时存在于工作区、项目组与机器人私有目录。
+// 精确定位：同名技能可以同时存在于工作区、编排目录与机器人私有目录。
 func (a *App) SkillDetail(b *Bot, scope, id string) (*SkillDetail, error) {
 	if b == nil {
 		return nil, fmt.Errorf("当前会话没有绑定机器人")

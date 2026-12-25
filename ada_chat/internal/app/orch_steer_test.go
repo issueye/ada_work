@@ -9,14 +9,14 @@ import (
 
 func steerTestTask(t *testing.T) (*App, *Bot, *Bot, *Orchestration, *BotTask, *injectEngine) {
 	t.Helper()
-	a, leader, member, team := botTaskFixture(t)
+	a, leader, member, orch := botTaskFixture(t)
 	eng := &injectEngine{}
 	a.Engine = eng
 	task, err := a.BotTaskAssign(leader.ID, member.ID, "修复登录错误码", "范围：错误码统一；验收：覆盖 4xxx 与 5xxx。", "steer-test", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return a, leader, member, team, task, eng
+	return a, leader, member, orch, task, eng
 }
 
 // TestBotTaskSteerInjectsLeaderWarning 守住 leader 的纠偏入口：注入进入正确任务会话
@@ -114,7 +114,7 @@ func TestBotTaskGroupEndedOrUnsupportedSteer(t *testing.T) {
 // TestBotTaskProgressShowsLiveState 守住监控视角：状态、实时耗时、最新正文、
 // 最近工具和空闲时间来自正在执行的任务会话，不是最终结果。
 func TestBotTaskProgressShowsLiveState(t *testing.T) {
-	a, leader, member, team, task, _ := steerTestTask(t)
+	a, leader, member, orch, task, _ := steerTestTask(t)
 	s := a.SessionByID(task.SessionID)
 	if s == nil {
 		t.Fatal("任务会话不存在")
@@ -130,7 +130,7 @@ func TestBotTaskProgressShowsLiveState(t *testing.T) {
 		{Name: "run_shell", State: ToolRunning, Args: `{"command":"go test ./..."}`},
 	}
 	s.Updated = a.now().Add(-3 * time.Minute)
-	p, err := a.BotTaskProgress(team.LeaderID, task.ID)
+	p, err := a.BotTaskProgress(orch.LeaderID, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestBotTaskProgressShowsLiveState(t *testing.T) {
 	if err := a.BotTaskSteer(leader.ID, task.ID, SteerWarning, "不要改路由表。"); err != nil {
 		t.Fatal(err)
 	}
-	p, err = a.BotTaskProgress(team.LeaderID, task.ID)
+	p, err = a.BotTaskProgress(orch.LeaderID, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestBotTaskProgressShowsLiveState(t *testing.T) {
 	// 完成后的任务仍可读快照；最终结果要用 bot_task_result 读取。
 	a.BotDelta(member.ID, task.Turn, " 完成并补了测试。")
 	a.BotTurnDone(member.ID, task.Turn, "")
-	done, err := a.BotTaskProgress(team.LeaderID, task.ID)
+	done, err := a.BotTaskProgress(orch.LeaderID, task.ID)
 	if err != nil || done.Status != BotTaskDone || !strings.Contains(done.Progress, "完成并补了测试") {
 		t.Fatalf("结束后 progress 只作状态快照: %+v %v", done, err)
 	}

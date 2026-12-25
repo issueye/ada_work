@@ -25,7 +25,6 @@ func TestSettingsWindowAllCategoriesRender(t *testing.T) {
 		{settingsTabEnv, "env", "命令路径"},
 		{settingsTabInput, "appearance", "界面皮肤"},
 		{settingsTabSkillAudit, "skill-audit", "技能自检"},
-		{settingsTabWatch, "team-watch", "leader 监听"},
 		{settingsTabOther, "other", "设置向导"},
 	} {
 		sv.settingsTab = tc.tab

@@ -20,10 +20,10 @@ func (e *steeringEngine) InjectContext(sessionID int, text string) error {
 	return nil
 }
 
-// TestRPCTeamProgressAndSteer 守住 leader 的监控/纠偏 RPC 链路：
+// TestRPCBotTaskProgressAndSteer 守住 leader 的监控/纠偏 RPC 链路：
 // bot.task.progress 读执行中的最新正文，bot.task.steer 只允许 leader 注入并进入任务会话。
-func TestRPCTeamProgressAndSteer(t *testing.T) {
-	a, s, r := teamRPCFixture(t)
+func TestRPCBotTaskProgressAndSteer(t *testing.T) {
+	a, s, r := botTaskRPCFixture(t)
 	eng := &steeringEngine{}
 	a.Engine = eng
 
@@ -41,7 +41,7 @@ func TestRPCTeamProgressAndSteer(t *testing.T) {
 	progress, _ := json.Marshal(map[string]any{"sessionId": "s1", "taskId": task.ID})
 	raw, err = s.rpcBotTaskProgress(r, progress)
 	if err != nil {
-		t.Fatalf("team/progress 失败: %v", err)
+		t.Fatalf("bot.task/progress 失败: %v", err)
 	}
 	p, ok := raw.(app.BotTaskProgress)
 	if !ok || p.TaskID != task.ID || p.Status != app.BotTaskRunning ||
@@ -55,7 +55,7 @@ func TestRPCTeamProgressAndSteer(t *testing.T) {
 	})
 	raw, err = s.rpcBotTaskSteer(r, steer)
 	if err != nil {
-		t.Fatalf("team/steer 失败: %v", err)
+		t.Fatalf("bot.task/steer 失败: %v", err)
 	}
 	ack, ok := raw.(map[string]any)
 	if !ok || ack["taskId"] != task.ID || ack["level"] != app.SteerWarning || ack["injected"] != true {

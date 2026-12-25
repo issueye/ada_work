@@ -145,8 +145,8 @@ func (a *App) publishScheduleFire(botID, sessionID int, scheduleID, cron, title 
 	})
 }
 
-// publishBotTask 发布任务状态事件;主题仍是 sys/team/<leaderId>/task
-// (总线表面层批2再清,这里只把键换成 leaderId)。
+// publishBotTask 发布任务状态事件到 sys/bot/<leaderId>/task;
+// 订阅侧 ACL 只放行该 leader 本人与其名单成员。
 func (a *App) publishBotTask(leaderID, taskID, botID int, status, title string) {
 	if leaderID <= 0 {
 		return
@@ -157,7 +157,7 @@ func (a *App) publishBotTask(leaderID, taskID, botID int, status, title string) 
 			name = bot.Name
 		}
 	}
-	a.publishBusEvent("sys/team/"+strconv.Itoa(leaderID)+"/task", fmt.Sprintf("任务 #%d 「%s」%s（%s）", taskID, Clip(title, 60), botTaskText(status), name), map[string]string{
+	a.publishBusEvent(bus.BotTaskTopic(leaderID), fmt.Sprintf("任务 #%d 「%s」%s（%s）", taskID, Clip(title, 60), botTaskText(status), name), map[string]string{
 		"leaderId": strconv.Itoa(leaderID),
 		"taskId":   strconv.Itoa(taskID),
 		"botId":    strconv.Itoa(botID),

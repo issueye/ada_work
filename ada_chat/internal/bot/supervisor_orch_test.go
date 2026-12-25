@@ -19,7 +19,7 @@ func TestBaseEnvUsesOrchestration(t *testing.T) {
 		{ID: 2, Name: "小B", Workspace: t.TempDir()},
 	}}
 	ws := t.TempDir()
-	team, err := a.SetOrchestration(1, app.OrchInput{Workspace: ws, Members: []int{1, 2}})
+	orch, err := a.SetOrchestration(1, app.OrchInput{Workspace: ws, Members: []int{1, 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,13 +32,13 @@ func TestBaseEnvUsesOrchestration(t *testing.T) {
 	if got := envValue(env, EnvWorkspace); got != b.Workspace {
 		t.Fatalf("leader 常驻应注入自己的工作区, got %q", got)
 	}
-	if got := envValue(env, "ADA_SKILL_LEADER"); got != a.OrchSkillDir(team.LeaderID) {
+	if got := envValue(env, "ADA_SKILL_LEADER"); got != a.OrchSkillDir(orch.LeaderID) {
 		t.Fatalf("编排技能目录应在 leader 家目录, got %q", got)
 	}
 	if got := envValue(env, "ADA_SKILL_BOT"); got != a.BotSkillDir(1) {
 		t.Fatalf("私有技能目录应在机器人家目录, got %q", got)
 	}
-	if got := envValue(env, "ADA_RPC_MCP_FILE"); got != a.OrchMCPFile(team.LeaderID) {
+	if got := envValue(env, "ADA_RPC_MCP_FILE"); got != a.OrchMCPFile(orch.LeaderID) {
 		t.Fatalf("编排 MCP 应在 leader 家目录, got %q", got)
 	}
 	if got := envValue(env, "ADA_RPC_DISABLE_PLUGINS"); got != "" {
@@ -47,7 +47,7 @@ func TestBaseEnvUsesOrchestration(t *testing.T) {
 	dirs := envValue(env, "ADA_RPC_PLUGIN_DIRS")
 	for _, want := range []string{
 		filepath.Join(b.Workspace, ".ada", "plugins"), // 项目自带
-		a.OrchPluginsDir(team.LeaderID),               // 编排共享
+		a.OrchPluginsDir(orch.LeaderID),               // 编排共享
 		a.BotPluginsDir(1),                            // 机器人自带
 	} {
 		if !strings.Contains(dirs, want) {
@@ -58,12 +58,12 @@ func TestBaseEnvUsesOrchestration(t *testing.T) {
 	// 关掉「共享插件」:组的插件目录不再给成员进程,项目自带和机器人自带的不受影响,
 	// 组技能照常共享(那是另一回事)。以前开关不生效,关掉后组的插件照样装。
 	share := false
-	if _, err := a.SetOrchestration(team.LeaderID, app.OrchInput{Workspace: ws, Members: []int{1, 2}, SharePlugins: &share}); err != nil {
+	if _, err := a.SetOrchestration(orch.LeaderID, app.OrchInput{Workspace: ws, Members: []int{1, 2}, SharePlugins: &share}); err != nil {
 		t.Fatal(err)
 	}
 	env = sup.baseEnv(b)
 	dirs = envValue(env, "ADA_RPC_PLUGIN_DIRS")
-	if strings.Contains(dirs, a.OrchPluginsDir(team.LeaderID)) {
+	if strings.Contains(dirs, a.OrchPluginsDir(orch.LeaderID)) {
 		t.Fatalf("共享插件关着时不该注入组的插件目录, got %q", dirs)
 	}
 	for _, want := range []string{filepath.Join(b.Workspace, ".ada", "plugins"), a.BotPluginsDir(1)} {
@@ -71,15 +71,15 @@ func TestBaseEnvUsesOrchestration(t *testing.T) {
 			t.Fatalf("关掉共享插件不该影响 %q, got %q", want, dirs)
 		}
 	}
-	if got := envValue(env, "ADA_SKILL_LEADER"); got != a.OrchSkillDir(team.LeaderID) {
+	if got := envValue(env, "ADA_SKILL_LEADER"); got != a.OrchSkillDir(orch.LeaderID) {
 		t.Fatalf("编排技能目录与共享插件开关无关, got %q", got)
 	}
 
 	// 任务实例:项目目录(副本)cwd 变,家目录里的清单不变。
 	clone := *b
 	clone.TaskID = 9
-	clone.LeaderID = team.LeaderID
-	clone.TaskWorkspace = a.BotTaskCopyDir(team.LeaderID, 9)
+	clone.LeaderID = orch.LeaderID
+	clone.TaskWorkspace = a.BotTaskCopyDir(orch.LeaderID, 9)
 	if got := envValue(sup.baseEnv(&clone), EnvWorkspace); got != clone.TaskWorkspace {
 		t.Fatalf("任务实例应使用任务副本 cwd, got %q", got)
 	}
@@ -89,7 +89,7 @@ func TestBaseEnvUsesOrchestration(t *testing.T) {
 	if key := app.InstanceKey(&clone); !contains(key, "bot:") || !contains(key, "task:") {
 		t.Fatalf("任务克隆的 InstanceKey 应带 bot/task: %q", key)
 	}
-	if team.LeaderID == 0 || len(a.LeadersOf(2)) != 1 {
+	if orch.LeaderID == 0 || len(a.LeadersOf(2)) != 1 {
 		t.Fatal("编排没建好")
 	}
 }

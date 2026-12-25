@@ -65,8 +65,8 @@ func TestSidebarSearchExplainsMatchAndEmptyResult(t *testing.T) {
 	if info, ok := tt.Access("搜索对话"); !ok || info.Value != "" {
 		t.Fatalf("清除搜索应恢复空关键词: ok=%v value=%q", ok, info.Value)
 	}
-	if !tt.HasText("项目组") || !tt.HasText("小A") {
-		t.Fatalf("清除后应恢复正常的项目组/机器人侧栏: %v", tt.Texts())
+	if !tt.HasText("机器人") || !tt.HasText("小A") {
+		t.Fatalf("清除后应恢复正常的机器人侧栏: %v", tt.Texts())
 	}
 }
 

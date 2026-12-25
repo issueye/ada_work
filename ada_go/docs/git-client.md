@@ -990,9 +990,9 @@ export function capabilities(dir) { return call("capabilities", { dir }) }
 | LFS | 指针 | ❌ | 写 LFS 路径拒绝 |
 | 子模块 | ✅ 状态 | ⚠️ | 默认不递归;写子模块路径拒绝 |
 
-### 13.3 团队/编排(ada_chat `docs/team.md`)
+### 13.3 机器人编排(ada_chat README「机器人协作」)
 
-| 团队需要 | go-git v5 | 结论 |
+| 编排需要 | go-git v5 | 结论 |
 |---|---|---|
 | `status --porcelain`、HEAD、diff | ✅ | 可用 |
 | 成员分支、commit | ✅ | 可用 |
@@ -1011,7 +1011,7 @@ export function capabilities(dir) { return call("capabilities", { dir }) }
 
 1. **agent 工具链**(本设计 P0/P1)天然被桌面端使用:只要 preset 启用
    `seam-git` + `git-gogit` + `git-helper`,所有 bot 都获得无 git 的 git 工具;
-2. **桌面宿主自己的团队编排**(`ada_chat/docs/team.md`)若要在 UI 进程里直接
+2. **桌面宿主自己的机器人编排**(`ada_chat/README.md`)若要在 UI 进程里直接
    做 worktree/merge,不能 import `ada_go/plugins/provider/git-gogit`
    (模块边界),有三个选择:
    - 通过自研 RPC 让 agent 执行(推荐,复用同一套策略);
@@ -1189,5 +1189,5 @@ go run ./cmd/ada agent --preset examples/git/git.preset.json -message "看看 gi
   git provider 复用 `ResolveHost`,不另造路径规则。
 - 工具迁移前,[tool-git-helper.md](tool-git-helper.md) 描述的是旧的
   TS + shell 实现;P0 落地时同步改写该文档。
-- 团队编排的预期与缺口以 [../../ada_chat/docs/team.md](../../ada_chat/docs/team.md)
+- 机器人编排的预期与缺口以 [../../ada_chat/README.md](../../ada_chat/README.md)
   为准;本文只声明 go-git 能提供什么。

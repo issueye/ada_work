@@ -11,8 +11,8 @@ import (
 	"ada_chat/internal/app"
 )
 
-// teamRPCFixture 造一个能派单的项目组:小A 是 leader,s1 是它的团队会话。
-func teamRPCFixture(t *testing.T) (*app.App, *Supervisor, *instance) {
+// botTaskRPCFixture 造一个能派单的编排:小A 是 leader,s1 是它的 leader 会话。
+func botTaskRPCFixture(t *testing.T) (*app.App, *Supervisor, *instance) {
 	t.Helper()
 	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
 	t.Cleanup(restore)
@@ -33,8 +33,8 @@ func teamRPCFixture(t *testing.T) (*app.App, *Supervisor, *instance) {
 	return a, s, r
 }
 
-func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
-	a, s, r := teamRPCFixture(t)
+func TestRPCBotTaskAssignTasksResultCancel(t *testing.T) {
+	a, s, r := botTaskRPCFixture(t)
 
 	assign, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "to": 2, "title": "修复登录页", "brief": "统一错误码",
@@ -42,7 +42,7 @@ func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
 	})
 	raw, err := s.rpcBotTaskAssign(r, context.Background(), assign)
 	if err != nil {
-		t.Fatalf("team/assign 失败: %v", err)
+		t.Fatalf("bot.task/assign 失败: %v", err)
 	}
 	task, ok := raw.(app.BotTask)
 	if !ok || task.ID == 0 || task.Status != app.BotTaskRunning || task.SessionID == 0 {
@@ -52,7 +52,7 @@ func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
 	list, _ := json.Marshal(map[string]any{"sessionId": "s1"})
 	raw, err = s.rpcBotTaskList(r, list)
 	if err != nil {
-		t.Fatalf("team/tasks 失败: %v", err)
+		t.Fatalf("bot.task/tasks 失败: %v", err)
 	}
 	payload, ok := raw.(map[string]any)
 	if !ok || len(payload["tasks"].([]*app.BotTask)) != 1 {
@@ -65,7 +65,7 @@ func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
 	resParams, _ := json.Marshal(map[string]any{"sessionId": "s1", "taskId": task.ID, "maxChars": 100})
 	raw, err = s.rpcBotTaskResult(r, resParams)
 	if err != nil {
-		t.Fatalf("team/result 失败: %v", err)
+		t.Fatalf("bot.task/result 失败: %v", err)
 	}
 	res, ok := raw.(map[string]any)
 	if !ok || !strings.Contains(res["text"].(string), "src/login.tsx") || res["status"] != app.BotTaskDone {
@@ -83,17 +83,17 @@ func TestRPCTeamAssignTasksResultCancel(t *testing.T) {
 	task2 := raw.(app.BotTask)
 	cancel, _ := json.Marshal(map[string]any{"sessionId": "s1", "taskId": task2.ID})
 	if _, err := s.rpcBotTaskCancel(r, cancel); err != nil {
-		t.Fatalf("team/cancel 失败: %v", err)
+		t.Fatalf("bot.task/cancel 失败: %v", err)
 	}
 	if got := a.BotTaskByID(task2.ID); got.Status != app.BotTaskCanceled {
 		t.Fatalf("取消状态不对: %+v", got)
 	}
 }
 
-// TestRPCTeamAssignReusesSession 守住 bot_task_assign 的 reuseSessionId 透传:
+// TestRPCBotTaskAssignReusesSession 守住 bot_task_assign 的 reuseSessionId 透传:
 // leader 可以指定成员的已有会话，而不是每次都新建任务会话。
-func TestRPCTeamAssignReusesSession(t *testing.T) {
-	a, s, r := teamRPCFixture(t)
+func TestRPCBotTaskAssignReusesSession(t *testing.T) {
+	a, s, r := botTaskRPCFixture(t)
 	_ = a.OrchestrationOf(1)
 	old, err := a.NewBotSession(2)
 	if err != nil {
@@ -119,10 +119,10 @@ func TestRPCTeamAssignReusesSession(t *testing.T) {
 	}
 }
 
-// TestRPCTeamAssignRequiresNumericBotID 守住 bot_task_assign 的 to 只接受成员数字 botId：
+// TestRPCBotTaskAssignRequiresNumericBotID 守住 bot_task_assign 的 to 只接受成员数字 botId：
 // 名字(即使唯一)、数字字符串和空值都要拒绝，不能退回按名字解析。
-func TestRPCTeamAssignRequiresNumericBotID(t *testing.T) {
-	_, s, r := teamRPCFixture(t)
+func TestRPCBotTaskAssignRequiresNumericBotID(t *testing.T) {
+	_, s, r := botTaskRPCFixture(t)
 	for _, to := range []any{"小B", "2", "", 0, -1} {
 		params, _ := json.Marshal(map[string]any{
 			"sessionId": "s1", "to": to, "title": "目标校验", "brief": "x", "wait": false,
@@ -149,15 +149,15 @@ func lastAssistantTurn(s *app.Session) int {
 
 // 任务对象归界面线程所有。RPC 结果必须是快照:出了 OnUI 还拿着那个指针读,
 // 界面线程同时改状态、追加冲突清单,就是数据竞争。
-func TestTeamRPCResultsAreSnapshots(t *testing.T) {
-	a, s, r := teamRPCFixture(t)
+func TestBotTaskRPCResultsAreSnapshots(t *testing.T) {
+	a, s, r := botTaskRPCFixture(t)
 
 	assign, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "to": 2, "title": "修复登录页", "brief": "统一错误码", "wait": false,
 	})
 	raw, err := s.rpcBotTaskAssign(r, context.Background(), assign)
 	if err != nil {
-		t.Fatalf("team/assign 失败: %v", err)
+		t.Fatalf("bot.task/assign 失败: %v", err)
 	}
 	snap := raw.(app.BotTask)
 	live := a.BotTaskByID(snap.ID)
@@ -177,7 +177,7 @@ func TestTeamRPCResultsAreSnapshots(t *testing.T) {
 	list, _ := json.Marshal(map[string]any{"sessionId": "s1"})
 	raw, err = s.rpcBotTaskList(r, list)
 	if err != nil {
-		t.Fatalf("team/tasks 失败: %v", err)
+		t.Fatalf("bot.task/tasks 失败: %v", err)
 	}
 	tasks := raw.(map[string]any)["tasks"].([]*app.BotTask)
 	if len(tasks) != 1 || tasks[0] == live || tasks[0].Status != app.BotTaskFailed {
@@ -194,7 +194,7 @@ func TestTeamRPCResultsAreSnapshots(t *testing.T) {
 	cancel, _ := json.Marshal(map[string]any{"sessionId": "s1", "taskId": raw.(app.BotTask).ID})
 	raw, err = s.rpcBotTaskCancel(r, cancel)
 	if err != nil {
-		t.Fatalf("team/cancel 失败: %v", err)
+		t.Fatalf("bot.task/cancel 失败: %v", err)
 	}
 	got := raw.(*app.BotTask)
 	if got == a.BotTaskByID(got.ID) || got.Status != app.BotTaskCanceled {

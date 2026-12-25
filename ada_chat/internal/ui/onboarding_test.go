@@ -1,7 +1,7 @@
 package ui
 
 // 首次引导页:没有机器人、也没走过引导时占住主区;分四步、可上一步/下一步;
-// 完成只落配置(不建机器人/项目组),跳过后不再自动出现,设置页可以重新打开。
+// 完成只落配置(不建机器人/编排),跳过后不再自动出现,设置页可以重新打开。
 
 import (
 	"encoding/json"
@@ -185,7 +185,7 @@ func TestOnboardingFinishSaves(t *testing.T) {
 	if _, ok := tt.Find("4. 确认"); !ok {
 		t.Fatalf("确认页缺少配置摘要: %v", tt.Texts())
 	}
-	if !tt.HasText("确认后写入设置并进入工作台；之后都能在设置里改，引导不会创建任何机器人或项目组。") {
+	if !tt.HasText("确认后写入设置并进入工作台；之后都能在设置里改，引导不会创建任何机器人。") {
 		t.Fatalf("确认页说明应直接可见: %v", tt.Texts())
 	}
 	shotOnboard(t, tt, "onboarding-confirm.png")
@@ -219,7 +219,7 @@ func TestOnboardingFinishSaves(t *testing.T) {
 }
 
 // TestOnboardingFinishCreatesNothing 守住初始化只落配置:完成引导之后仍是空工作台,
-// 不自动建测试机器人或项目组。
+// 不自动建测试机器人或编排。
 func TestOnboardingFinishCreatesNothing(t *testing.T) {
 	u, a, _ := onboardApp(t)
 	u.onboard.AgentPreset = writePreset(t, t.TempDir())

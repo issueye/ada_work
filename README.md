@@ -11,7 +11,7 @@
 | [ada_plugin](ada_plugin) | `github.com/issueye/ada_plugin` | UI 插件契约：`ui` 段、`ui.manifest.json` 摘要、签名信封；被 `ada_go`/`ada_t`/`ada_chat` 共用 |
 | [ada_t](ada_t) | `github.com/issueye/ada_t` | 运行时模板/脚本编译与原生控件 UI |
 | `ada_chat` | `ada_chat` | 桌面聊天客户端，依赖 `ada_t` 与 `ada_plugin`（通过 `ada_t`） |
-| [ada_mobile](ada_mobile) | `ada_mobile` | 用 MyGo + MyGoui（UIArc）写的原生手机客户端：支持局域网直连 `ada rpc -listen` 与中继 `ada relay` 两种模式，提供机器人与项目组抽屉、会话搜索、富助手消息（思考/工具/图片/计划/用量）、权限与提问、能力页、自动重连，见 [ada_mobile/README.md](ada_mobile/README.md) |
+| [ada_mobile](ada_mobile) | `ada_mobile` | 用 MyGo + MyGoui（UIArc）写的原生手机客户端：支持局域网直连 `ada rpc -listen` 与中继 `ada relay` 两种模式，提供机器人与分组抽屉、会话搜索、富助手消息（思考/工具/图片/计划/用量）、权限与提问、能力页、自动重连，见 [ada_mobile/README.md](ada_mobile/README.md) |
 | `dist/` | — | 发布打包产物，不入库 |
 
 ## 架构与现状
@@ -19,7 +19,7 @@
 数据流：用户在 `ada_chat`（桌面）或 `ada_mobile`（手机）发消息 → 自研 RPC
 （ADR 0026，手机不在局域网时经 `ada-relay` 房间配对透传）→ `ada_go` agent
 进程按 preset 装配插件（llm/tools/session/policy）→ 工具执行
-（fs/shell/子代理/项目组）→ 事件流回客户端渲染思考/工具/计划/用量。
+（fs/shell/子代理/编排）→ 事件流回客户端渲染思考/工具/计划/用量。
 `ada_jsrt` 是 TS 插件执行层，`ada_t` 把 TSX 编译为 mygo 原生控件，
 `ada_plugin` 是三方共用的 UI 插件契约。
 

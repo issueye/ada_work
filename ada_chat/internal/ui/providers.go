@@ -41,7 +41,7 @@ func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
 	}
 	u.pageFrame(c, tk, func() {
 		u.pageHeader(c, tk, pageHeaderSpec{Title: "供应商", Actions: func() {
-			// 与记忆、项目组汇总、插件列表保持同一出口：明显的主色返回胶囊，
+			// 与记忆、协作页、插件列表保持同一出口：明显的主色返回胶囊，
 			// 不只依赖 Esc 或点侧栏其他项才能离开。
 			if kit.BackButton(c, "返回对话").Clicked() {
 				u.providerPageOpen = false

@@ -147,7 +147,7 @@ func TestAskFormPluginWizard(t *testing.T) {
 	a.BotQuestion(1, 1, app.Question{
 		ID: "ask-multi", Items: []app.QuestionItem{
 			{ID: "q1", Question: "要继续吗?", Options: []app.QuestionOption{{ID: "yes", Label: "继续"}, {ID: "no", Label: "停止"}}},
-			{ID: "q2", Question: "要通知谁?", Options: []app.QuestionOption{{ID: "team", Label: "团队"}, {ID: "none", Label: "不通知"}}},
+			{ID: "q2", Question: "要通知谁?", Options: []app.QuestionOption{{ID: "roster", Label: "名单成员"}, {ID: "none", Label: "不通知"}}},
 		},
 		Timeout: 2 * time.Minute,
 	})
@@ -176,7 +176,7 @@ func TestAskFormPluginWizard(t *testing.T) {
 	if len(got) != 1 || len(got[0]) != 2 {
 		t.Fatalf("多题回答没有回传: %+v", got)
 	}
-	if got[0][0].OptionID != "yes" || got[0][1].OptionID != "team" {
+	if got[0][0].OptionID != "yes" || got[0][1].OptionID != "roster" {
 		t.Fatalf("多题选项不对: %+v", got[0])
 	}
 }

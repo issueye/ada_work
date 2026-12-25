@@ -1,6 +1,6 @@
 # 机器人的临时文件边界
 
-> 状态：已实现（2026-12-15）。适用于 `ada_chat` 启动的每个机器人，以及项目组
+> 状态：已实现（2026-12-15）。适用于 `ada_chat` 启动的每个机器人，以及编排
 > copy 任务里的任务级机器人实例。
 
 ## 规则
@@ -10,7 +10,7 @@
 - 文件工具统一使用 `/tmp/...`。`/tmp` 映射到当前工作区根的 `.ada_tmp`；提示词会
   同时给出实际宿主路径。`workspace-release` preset 的 workspace-guard 会另外拒绝
   直接写 `/workspace/.ada_tmp` 的路径，所以统一走 `/tmp` 最稳妥。
-- 独立机器人的"当前工作区"就是它自己的目录；项目组 `shared` 任务使用组的基准
+- 独立机器人的"当前工作区"就是它自己的目录；编排 `shared` 任务使用编排的基准
   工作区；`copy` 任务使用本次任务副本的 `.ada_tmp`，不会回写基准项目。
 - 不得把临时文件写到工作区根、系统临时目录（`TEMP`/`TMP`/`TMPDIR`）、桌面、下载、
   用户目录或其他任意位置。
@@ -30,7 +30,7 @@
 4. **工具路径**：`fs-local` / `shell-local` 默认的 `/tmp` 根是工作区的 `.ada_tmp`；
    `node:os.tmpdir()` 返回 `/workspace/.ada_tmp`。发布 preset 和宿主绑定都用这个
    目录名。
-5. **任务产物隔离**：`team_copy.go` 复制、变更检测和应用都排除 `.ada_tmp`，因此
+5. **任务产物隔离**：`bot_task_copy.go` 复制、变更检测和应用都排除 `.ada_tmp`，因此
    临时文件不会成为写集外改动，也不会从任务副本回写基准项目。旧的 `.ada-tmp`
    只作为升级前残留继续排除，不再作为临时目录使用。
 
@@ -38,7 +38,7 @@
 `internal/app/workspace_temp.go`、
 `internal/bot/workspace_temp.go`、
 `internal/bot/supervisor.go`、
-`internal/app/team_copy.go`、
+`internal/app/bot_task_copy.go`、
 `ada_go/platform/host/cli/cli.go`、
 `ada_go/plugins/provider/{fs-local,shell-local}`、
 `ada_jsrt/jsrt/nodemods/src/os.js`。

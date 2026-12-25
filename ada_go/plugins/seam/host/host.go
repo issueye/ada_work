@@ -26,7 +26,7 @@ const pluginID = "seam-host"
 type Capabilities struct {
 	ReadTextFile  bool `json:"readTextFile"`
 	WriteTextFile bool `json:"writeTextFile"`
-	// Extensions 是宿主额外声明的能力命名空间(如 "bot"、"team")。
+	// Extensions 是宿主额外声明的能力命名空间(如 "bot"、"bot.task")。
 	// 它只是**声明**(供工具判断宿主是否支持扩展方法),不再是调用门禁:
 	// 自研 RPC 里扩展方法就是普通方法,没有命名空间白名单(ADR 0026 §2.4)。
 	Extensions []string `json:"extensions,omitempty"`

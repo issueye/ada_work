@@ -194,7 +194,7 @@ func TestBotTaskResultPagingAndLimits(t *testing.T) {
 		t.Fatalf("分页不对: len=%d next=%d status=%s err=%v", len([]rune(text)), next, status, err)
 	}
 	if _, _, _, err := a.BotTaskResult(tm.LeaderID+1, task.ID, 0, 100); err == nil {
-		t.Fatal("别的项目组不能读任务结果")
+		t.Fatal("别的编排不能读任务结果")
 	}
 }
 

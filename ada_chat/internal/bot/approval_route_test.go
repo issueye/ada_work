@@ -124,14 +124,14 @@ func TestRequestSeqIsHostWide(t *testing.T) {
 
 // 实例键里的环境变量指纹不进日志。
 func TestRedactKeyHidesEnvFingerprint(t *testing.T) {
-	got := redactKey(`c:\proj|team:3|bot:4|task:9|env:0123456789abcdef`)
+	got := redactKey(`c:\proj|orch:3|bot:4|task:9|env:0123456789abcdef`)
 	if strings.Contains(got, "0123456789abcdef") {
 		t.Fatalf("指纹还在日志里: %s", got)
 	}
-	if got != `c:\proj|team:3|bot:4|task:9|env:…` {
+	if got != `c:\proj|orch:3|bot:4|task:9|env:…` {
 		t.Fatalf("其余部分应原样保留: %s", got)
 	}
-	if redactKey(`c:\proj|team:3`) != `c:\proj|team:3` {
+	if redactKey(`c:\proj|orch:3`) != `c:\proj|orch:3` {
 		t.Fatal("没有指纹的键不应被改写")
 	}
 	if redactKey("") != "" {

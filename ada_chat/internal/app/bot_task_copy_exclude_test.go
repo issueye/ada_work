@@ -23,7 +23,7 @@ func writeWsFile(t *testing.T, ws, rel, body string) {
 	}
 }
 
-// excludeFixture 建一个只有 leader 的项目组，返回 app/组/工作区。
+// excludeFixture 建一个只有 leader 的编排，返回 app/编排/工作区。
 func excludeFixture(t *testing.T, in OrchInput) (*App, *Orchestration, string) {
 	t.Helper()
 	ws := t.TempDir()

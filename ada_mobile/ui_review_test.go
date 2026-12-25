@@ -57,7 +57,7 @@ func TestMobileUIReviewTouchTargetsAndSelection(t *testing.T) {
 	tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
 	defer tt.Close()
 	tt.Frame()
-	assertTouchTarget(t, tt, "客户端与项目组", "设置")
+	assertTouchTarget(t, tt, "客户端与分组", "设置")
 
 	if err := tt.Click("连接"); err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestMobileUIReviewTouchTargetsAndSelection(t *testing.T) {
 	tt.Frame()
 	assertTouchTarget(t, tt, "复制说明")
 
-	if err := tt.Click("客户端与项目组"); err != nil {
+	if err := tt.Click("客户端与分组"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -169,7 +169,7 @@ func TestMobileUIReviewSecondPassTouchAndSwitch(t *testing.T) {
 		return a.themeMode.Peek() == themeLight && !a.appearance.Dark.Peek()
 	})
 
-	if err := tt.Click("客户端与项目组"); err != nil {
+	if err := tt.Click("客户端与分组"); err != nil {
 		t.Fatal(err)
 	}
 	settleUI(tt)
@@ -369,7 +369,7 @@ func TestMobileUIReviewNarrow320(t *testing.T) {
 	tt := ui.NewTesterWith(a.view, 320, 700, ui.TesterOptions{ReduceMotion: true})
 	defer tt.Close()
 	tt.Frame()
-	assertTouchTarget(t, tt, "客户端与项目组", "设置", "连接", "服务器与令牌")
+	assertTouchTarget(t, tt, "客户端与分组", "设置", "连接", "服务器与令牌")
 	shotUI(t, tt, "mobile-home-disconnected-320.png")
 
 	if err := tt.Click("服务器与令牌"); err != nil {

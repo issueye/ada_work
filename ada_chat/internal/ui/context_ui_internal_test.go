@@ -56,7 +56,7 @@ func TestContextDialogInjectsIntoRunningTurn(t *testing.T) {
 	if _, ok := tt.Find("插入上下文"); !ok {
 		t.Fatal("应显示插入上下文弹窗")
 	}
-	teamShot(t, tt, "context-inject.png")
+	uiShot(t, tt, "context-inject.png")
 	if err := tt.Click("插入"); err != nil {
 		t.Fatalf("点插入失败: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestContextInjectionRowAlignsAndExpands(t *testing.T) {
 		Tools: []*app.ToolCall{call},
 		Parts: []app.Part{
 			{Kind: app.PartTool, ToolID: call.ID},
-			{Kind: app.PartContext, Text: "来自 心理咨询专家", Detail: "补充：先看 docs/team.md 再改"},
+			{Kind: app.PartContext, Text: "来自 心理咨询专家", Detail: "补充：先看 docs/orch.md 再改"},
 		},
 	}
 	a := &app.App{
@@ -119,10 +119,10 @@ func TestContextInjectionRowAlignsAndExpands(t *testing.T) {
 		t.Fatalf("上下文注入文字没有落在图标槽之后: 文字 x=%.1f，应为 %.1f", ctxText.X, ctxRow.X+processIndent)
 	}
 	// 默认收起:正文不该占地方,过程区只多一行。
-	if tt.HasText("docs/team.md") {
+	if tt.HasText("docs/orch.md") {
 		t.Fatal("注入内容应默认收起,不直接铺开")
 	}
-	teamShot(t, tt, "context-inject-row.png")
+	uiShot(t, tt, "context-inject-row.png")
 	if err := tt.Click("上下文注入"); err != nil {
 		t.Fatalf("点上下文注入失败: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestContextInjectionRowAlignsAndExpands(t *testing.T) {
 	if !msg.Parts[1].Open {
 		t.Fatal("点击后应记住展开状态")
 	}
-	if !tt.HasText("docs/team.md") {
+	if !tt.HasText("docs/orch.md") {
 		t.Fatal("展开后应能看到插入的正文")
 	}
 }

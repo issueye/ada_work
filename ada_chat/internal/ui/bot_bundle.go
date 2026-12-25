@@ -57,11 +57,11 @@ func (u *UI) applyExportResult(msg string, err error) {
 		u.bundleBusy = ""
 		return
 	}
-	u.finishBundle("export", msg, err)
+	u.finishBundle(msg, err)
 }
 
 // finishBundle 复位忙碌状态,并把结果排成下一帧的 toast。
-func (u *UI) finishBundle(kind, okMsg string, err error) {
+func (u *UI) finishBundle(okMsg string, err error) {
 	u.bundleBusy = ""
 	if err != nil {
 		title := "导出失败"
@@ -69,10 +69,6 @@ func (u *UI) finishBundle(kind, okMsg string, err error) {
 		return
 	}
 	title := "已导出机器人"
-	switch kind {
-	case "team-export":
-		title = "已导出项目组"
-	}
 	u.bundleToast = &feedback.ToastProps{Title: title, Description: okMsg, Type: feedback.ToastSuccess}
 }
 

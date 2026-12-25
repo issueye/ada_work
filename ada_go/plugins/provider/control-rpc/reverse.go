@@ -36,7 +36,7 @@ const (
 type HostOptions struct {
 	ReadTextFile  bool
 	WriteTextFile bool
-	// Extensions 是宿主声明的扩展命名空间(如 bot/team),只作为能力声明。
+	// Extensions 是宿主声明的扩展命名空间(如 bot/bot.task),只作为能力声明。
 	Extensions []string
 }
 
@@ -54,7 +54,7 @@ func NewHostAdapter(conn *Conn, opts HostOptions) *HostAdapter {
 	return &HostAdapter{conn: conn, opts: opts, extensions: append([]string(nil), opts.Extensions...)}
 }
 
-// SetExtensions 由 hello 更新宿主声明的扩展命名空间(桌面在 hello 里声明 bot/team)。
+// SetExtensions 由 hello 更新宿主声明的扩展命名空间(桌面在 hello 里声明 bot/bot.task)。
 func (h *HostAdapter) SetExtensions(exts []string) {
 	h.mu.Lock()
 	h.extensions = append([]string(nil), exts...)

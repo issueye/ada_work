@@ -40,7 +40,7 @@ func TestBotDialogsShareFieldRowStyle(t *testing.T) {
 			t.Fatalf("新建机器人弹窗缺少常驻说明 %q: %v", want, tt.Texts())
 		}
 	}
-	teamShot(t, tt, "bot-dialog-unified.png")
+	uiShot(t, tt, "bot-dialog-unified.png")
 
 	if err := tt.Click("取消"); err != nil {
 		t.Fatalf("关闭新建机器人弹窗失败: %v", err)
@@ -61,12 +61,13 @@ func TestBotDialogsShareFieldRowStyle(t *testing.T) {
 			t.Fatalf("编辑机器人弹窗缺少常驻说明 %q: %v", want, tt.Texts())
 		}
 	}
-	teamShot(t, tt, "bot-edit-dialog-unified.png")
+	uiShot(t, tt, "bot-edit-dialog-unified.png")
 }
 
-// TestTeamDialogsShareFieldRowStyle 守住新建与编辑项目组弹窗与机器人弹窗同宽、
-// 同一种字段行：字段说明直接可见，不再藏在标题旁的问号 tooltip 里。
-func TestTeamDialogsShareFieldRowStyle(t *testing.T) {
+// TestCollabPageFieldRowStyle 守住协作页表单与机器人弹窗同一种字段行：
+// 字段说明直接可见，不再藏在标题旁的问号 tooltip 里;开启协作是页内表单,
+// 不弹建组弹窗。
+func TestCollabPageFieldRowStyle(t *testing.T) {
 	isolateStatePath(t)
 	ws := t.TempDir()
 	a := &app.App{Workspace: ws}
@@ -74,51 +75,23 @@ func TestTeamDialogsShareFieldRowStyle(t *testing.T) {
 	bot := &app.Bot{ID: 41, Name: "小A", Workspace: ws, Icon: "bot", Color: "#7858f9"}
 	a.Bots = []*app.Bot{bot}
 	u := New(a)
+	u.openCollabPage(bot.ID, collabTabRoster)
 	tt := mui.NewTester(u.Root, 1100, 820)
 	tt.Frame()
-
-	u.openTeamDialog(nil)
 	dialogFrame(tt)
-	info, ok := tt.AccessByRole(mui.RoleDialog, "")
-	if !ok || info.Bounds.W != formDialogWidth {
-		t.Fatalf("新建项目组弹窗宽度应为 %.0f，得到 ok=%v %.0f", formDialogWidth, ok, info.Bounds.W)
+	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+		t.Fatal("开启协作不应弹建组弹窗")
 	}
 	for _, want := range []string{
-		"编排落在 leader 机器人身上;它自动在名单首位。已有编排的机器人不能再当 leader。",
-		"名单成员可被多个 leader 引用;leader 自动加入。",
+		"名单成员可被多个 leader 引用；leader 自动加入。",
 		"每个任务在项目副本里执行，结束后按基线应用回基准目录；和基准冲突的改动记为冲突，不动源文件。",
 		"任务在这里执行(copy 任务在它的副本里);成员常驻进程仍用各自的工作区。",
-		"默认开启：任务进程装载编排共享插件目录；关闭后各自只用自己的插件。",
 	} {
 		if !tt.HasText(want) {
-			t.Fatalf("新建项目组弹窗缺少常驻说明 %q: %v", want, tt.Texts())
+			t.Fatalf("协作页缺少常驻说明 %q: %v", want, tt.Texts())
 		}
 	}
-	teamShot(t, tt, "team-dialog-unified.png")
-
-	if err := tt.Click("取消"); err != nil {
-		t.Fatalf("关闭新建项目组弹窗失败: %v", err)
-	}
-	dialogFrame(tt)
-	if _, err := a.SetOrchestration(bot.ID, app.OrchInput{Workspace: ws, Members: []int{bot.ID}}); err != nil {
-		t.Fatal(err)
-	}
-	u.openTeamEdit(u.orchViewOf(bot.ID))
-	dialogFrame(tt)
-	info, ok = tt.AccessByRole(mui.RoleDialog, "")
-	if !ok || info.Bounds.W != formDialogWidth {
-		t.Fatalf("编辑项目组弹窗宽度应为 %.0f，得到 ok=%v %.0f", formDialogWidth, ok, info.Bounds.W)
-	}
-	for _, want := range []string{
-		"名单成员可被多个 leader 引用;leader 自动加入。",
-		"任务在这里执行(copy 任务在它的副本里);成员常驻进程仍用各自的工作区。",
-		"默认开启：任务进程装载编排共享插件目录；关闭后各自只用自己的插件。",
-	} {
-		if !tt.HasText(want) {
-			t.Fatalf("编辑项目组弹窗缺少常驻说明 %q: %v", want, tt.Texts())
-		}
-	}
-	teamShot(t, tt, "team-edit-dialog-unified.png")
+	uiShot(t, tt, "collab-page-unified.png")
 }
 
 // TestLeftPanesUsePageBackground 守住左右布局的背景归属:

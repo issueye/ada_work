@@ -125,7 +125,7 @@ func clipPreamble(out string) string {
 }
 
 // leaderMemoryDigest 返回 leader 作用域共享记忆的截断摘要:重要度优先+最近,
-// 最多 6 条。直接读统一记忆,不再有 team_memory 包装层。
+// 最多 6 条。直接读统一记忆,不再有单独的编排记忆包装层。
 func (a *App) leaderMemoryDigest(leaderID int) string {
 	records, _, err := a.Memory().List(string(memory.LeaderScope(leaderID)), 50, 0)
 	if err != nil || len(records) == 0 {

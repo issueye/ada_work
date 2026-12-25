@@ -10,7 +10,7 @@ import (
 	"ada_chat/internal/memory"
 )
 
-// memoryApp 造一个状态在临时目录的应用,并给两个机器人与一个项目组。
+// memoryApp 造一个状态在临时目录的应用,并给两个机器人与一份编排。
 func memoryApp(t *testing.T) *App {
 	t.Helper()
 	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
@@ -25,7 +25,7 @@ func memoryApp(t *testing.T) *App {
 }
 
 // TestMemoryScopesAndSearch 守住可见性:global 所有机器人可读、bot 私有、
-// team 组内可见;中文按二元组也能命中。
+// leader 作用域名单内可见;中文按二元组也能命中。
 func TestMemoryScopesAndSearch(t *testing.T) {
 	a := memoryApp(t)
 	m := a.Memory()
@@ -36,7 +36,7 @@ func TestMemoryScopesAndSearch(t *testing.T) {
 		t.Fatalf("写 bot 失败: %v", err)
 	}
 	if _, _, err := m.Write(memory.LeaderScope(1), "组约定:接口先用 mock", nil, 3, "host"); err != nil {
-		t.Fatalf("写 team 失败: %v", err)
+		t.Fatalf("写 leader 作用域失败: %v", err)
 	}
 
 	if got, err := m.Search("中文", a.ScopesForBot(1), 30); err != nil || len(got) != 1 {
@@ -81,7 +81,7 @@ func TestMemoryImportsLegacyFiles(t *testing.T) {
 	if got, _ := m.Search("回答要短", []string{string(memory.BotScope(1))}, 5); len(got) != 1 {
 		t.Fatalf("机器人旧记忆应导入 bot 作用域: %+v", got)
 	}
-	// 旧项目组 teams/ 下的记忆不再导入(不兼容版),原文件保留。
+	// 旧编排 teams/ 下的记忆不再导入(不兼容版),原文件保留。
 	if got, _ := m.Search("先写测试", []string{string(memory.LeaderScope(1))}, 5); len(got) != 0 {
 		t.Fatalf("旧团队记忆不应再导入: %+v", got)
 	}
@@ -140,7 +140,7 @@ func (f *fakeStore) Stats() (memory.Stats, error)                        { retur
 func TestMemoryRecordMetaPersists(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory.json")
 	m := memory.NewLocal(path, nil)
-	rec, _, err := m.Write(memory.LeaderScope(1), "组约定：先写测试", []string{"约定"}, 5, "team_memory",
+	rec, _, err := m.Write(memory.LeaderScope(1), "组约定：先写测试", []string{"约定"}, 5, "memory",
 		map[string]string{"key": "k1", "botId": "7", "botName": "甲"})
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestMemoryRecordMetaPersists(t *testing.T) {
 	if rec.Meta["key"] != "k1" || rec.Meta["botId"] != "7" || rec.Meta["botName"] != "甲" {
 		t.Fatalf("写入结果的 Meta 丢失: %+v", rec.Meta)
 	}
-	again, deduped, err := m.Write(memory.LeaderScope(1), "组约定：先写测试", []string{"约定", "新"}, 3, "team_memory",
+	again, deduped, err := m.Write(memory.LeaderScope(1), "组约定：先写测试", []string{"约定", "新"}, 3, "memory",
 		map[string]string{"botName": "乙"})
 	if err != nil || !deduped || again.ID != rec.ID {
 		t.Fatalf("同正文应合并为同一条: %+v %v %v", again, deduped, err)

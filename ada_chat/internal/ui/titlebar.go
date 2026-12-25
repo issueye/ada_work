@@ -181,7 +181,7 @@ func (u *UI) openSettings() {
 	// 主区一次只显示一页:从其它整页进入时先收掉它们，应用并退出后回到对话。
 	u.memoryPage = false
 	u.pluginListPage = false
-	u.teamOverviewPage = false
+	u.collabPage = false
 	if u.Plugins != nil {
 		u.Plugins.ClosePage()
 	}
@@ -208,17 +208,4 @@ func (u *UI) resetSettingsDraftValues() {
 	if h := u.App.Prefs.SkillAuditIntervalHours; h > 0 {
 		u.skillAuditHoursDraft = strconv.Itoa(h)
 	}
-	u.watchOnDraft = !u.App.Prefs.WatchOff
-	u.watchIdleDraft = optionalMinutesDraft(u.App.Prefs.WatchIdleMinutes)
-	u.watchLongDraft = optionalMinutesDraft(u.App.Prefs.WatchLongMinutes)
-	u.watchCooldownDraft = optionalMinutesDraft(u.App.Prefs.WatchCooldownMinutes)
-	u.watchMaxDraft = optionalMinutesDraft(u.App.Prefs.WatchMaxPerHour)
-}
-
-// optionalMinutesDraft 把持久化偏好转成输入草稿:0 表示跟随默认，界面留空。
-func optionalMinutesDraft(n int) string {
-	if n <= 0 {
-		return ""
-	}
-	return strconv.Itoa(n)
 }

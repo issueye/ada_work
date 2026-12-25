@@ -28,7 +28,7 @@ const memoryViewLimit = 300
 // openMemoryPage 打开记忆页并加载一次。
 func (u *UI) openMemoryPage() {
 	u.memoryPage = true
-	u.teamOverviewPage = false
+	u.collabPage = false
 	u.settingsPageOpen = false
 	u.providerPageOpen = false
 	u.userMenu = false
@@ -74,7 +74,7 @@ func (u *UI) filteredMemories() []memory.Record {
 	return out
 }
 
-// matchMemoryScope 支持「全部/global/bot/team 前缀/精确 scope」四种筛选。
+// matchMemoryScope 支持「全部/global/bot/leader 前缀/精确 scope」四种筛选。
 func matchMemoryScope(recScope, want string) bool {
 	switch want {
 	case "", "all":

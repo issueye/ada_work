@@ -23,8 +23,9 @@
 ## 2. 主题与模式
 
 - 主题：`a/b/c`，`+` 单层、`#` 末尾多层；`sys/` 宿主专属，`bot/<id>/inbox` 私有，
-  `bot/<id>/outbox` 公告，`team/<id>/chat` 组内，`topic/*` 公共。
-- `@me`/`@team` 只指调用方自己；`@session` 暂未开放。
+  `bot/<id>/outbox` 公告，`topic/*` 公共。任务事件在 `sys/bot/<leaderId>/task`，
+  只有 leader 与名单成员可订阅精确主题。
+- `@me` 只指调用方自己；`@session` 暂未开放。
 - 交付模式：
   - `pull`（默认）：消息进订阅队列，在**下一次模型请求**末尾以 `【消息总线】` 段注入，
     不额外开一轮；可能在同一轮的下一步出现（工具循环会再发一次模型请求）。
@@ -35,15 +36,15 @@
 - `where`：订阅时可给最多 4 对 attrs 相等过滤（如 `{status:"done"}`），缺键即不匹配；
   宿主事件里的 `botId`/`sessionId` 也能用来过滤。
 - `allowSelf`：默认 false；只有显式打开才允许同会话自发自收（一般只在调试/回环时用）。
-- 订阅按**会话**计配额（8 条/会话，宿主合计 64 条）：团队任务默认在新会话里跑（也可用
+- 订阅按**会话**计配额（8 条/会话，宿主合计 64 条）：编排任务默认在新会话里跑（也可用
   `reuseSessionId` 复用旧会话），旧任务不会占掉新任务的配额；任务结束时宿主会回收该任务会话的订阅。
 - `bus_list` 的「已丢弃 N」会带最近原因（`self`/`queue-full`/`expired`/`host-queue-full`），
   用于区分「自发自收被过滤」与「队列真的满了」。
 - **请求-响应是手动的**：`bus_publish` 可带 `replyTo`（合法主题）与 `correlationId`（≤64）；
   收到消息的机器人把回复 publish 到 `replyTo` 并带回同一 `correlationId`。宿主只传递元数据，
   不做自动 ack、配对或重传；拉取渲染里会显示 `↩ 回复到 <topic>`。
-- 宿主事件：`sys/bot/<id>/{state,retry,turn-start,turn-end,schedule}`、
-  `sys/team/<id>/{task,memory}`。订阅 `sys/bot/@me/turn-end` 可以观察自己的完成摘要。
+- 宿主事件：`sys/bot/<id>/{state,retry,turn-start,turn-end,schedule}` 与任务事件
+  `sys/bot/<leaderId>/task`。订阅 `sys/bot/@me/turn-end` 可以观察自己的完成摘要。
 
 ## 3. 拉取与上报
 

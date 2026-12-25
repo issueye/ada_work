@@ -14,7 +14,7 @@ import (
 )
 
 // TestStandaloneImmediateSwitchesPersistWithoutGlobalSave 守住立即生效类的
-// 完整清单：主色点选与 Enter/自检/监听开关只改各自字段，控件绑定产生的
+// 完整清单：主色点选与 Enter/自检开关只改各自字段，控件绑定产生的
 // 状态变化在帧末直接写盘并应用；每次仅通知主窗重绘，不触发显式保存提示。
 func TestStandaloneImmediateSwitchesPersistWithoutGlobalSave(t *testing.T) {
 	_, a, dir := settingsApp(t)
@@ -61,13 +61,6 @@ func TestStandaloneImmediateSwitchesPersistWithoutGlobalSave(t *testing.T) {
 	if !a.Prefs.SkillAuditOff || !a.Prefs.SkillAuditDryRun || !a.Prefs.SkillAuditPolishOff || live != 5 {
 		t.Fatalf("技能自检三个开关应立即生效: prefs=%+v live=%d", a.Prefs, live)
 	}
-	sv.settingsTab = settingsTabWatch
-	tt.Frame()
-	tt.Frame()
-	clickSwitch("启用 leader 后台监听")
-	if !a.Prefs.WatchOff || live != 6 {
-		t.Fatalf("leader 监听开关应立即生效: prefs=%+v live=%d", a.Prefs, live)
-	}
 	if !sv.settingsPageOpen {
 		t.Fatal("立即生效项不应关闭设置窗口")
 	}
@@ -83,7 +76,7 @@ func TestStandaloneImmediateSwitchesPersistWithoutGlobalSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	if disk.Accent != "blue" || !disk.EnterToSend || !disk.SkillAuditOff || !disk.SkillAuditDryRun ||
-		!disk.SkillAuditPolishOff || !disk.WatchOff {
+		!disk.SkillAuditPolishOff {
 		t.Fatalf("立即生效字段未全部落盘: %+v", disk)
 	}
 }
@@ -171,42 +164,6 @@ func TestStandaloneExplicitEditsCommitOnlySelectedItem(t *testing.T) {
 			check: func(t *testing.T, dir string, a *app.App) {
 				if a.Prefs.SkillAuditIntervalHours != 24 {
 					t.Fatalf("检查周期未保存: %d", a.Prefs.SkillAuditIntervalHours)
-				}
-			},
-		},
-		{
-			name: "无活动提醒", tab: settingsTabWatch, id: editWatchIdle,
-			prepare: func(t *testing.T, dir string, sv *UI) { sv.watchIdleDraft = "7" },
-			check: func(t *testing.T, dir string, a *app.App) {
-				if a.Prefs.WatchIdleMinutes != 7 {
-					t.Fatalf("无活动提醒未保存: %d", a.Prefs.WatchIdleMinutes)
-				}
-			},
-		},
-		{
-			name: "长任务提醒", tab: settingsTabWatch, id: editWatchLong,
-			prepare: func(t *testing.T, dir string, sv *UI) { sv.watchLongDraft = "35" },
-			check: func(t *testing.T, dir string, a *app.App) {
-				if a.Prefs.WatchLongMinutes != 35 {
-					t.Fatalf("长任务提醒未保存: %d", a.Prefs.WatchLongMinutes)
-				}
-			},
-		},
-		{
-			name: "同一任务冷却", tab: settingsTabWatch, id: editWatchCool,
-			prepare: func(t *testing.T, dir string, sv *UI) { sv.watchCooldownDraft = "12" },
-			check: func(t *testing.T, dir string, a *app.App) {
-				if a.Prefs.WatchCooldownMinutes != 12 {
-					t.Fatalf("同一任务冷却未保存: %d", a.Prefs.WatchCooldownMinutes)
-				}
-			},
-		},
-		{
-			name: "每小时提醒上限", tab: settingsTabWatch, id: editWatchMax,
-			prepare: func(t *testing.T, dir string, sv *UI) { sv.watchMaxDraft = "9" },
-			check: func(t *testing.T, dir string, a *app.App) {
-				if a.Prefs.WatchMaxPerHour != 9 {
-					t.Fatalf("每小时提醒上限未保存: %d", a.Prefs.WatchMaxPerHour)
 				}
 			},
 		},
@@ -318,10 +275,6 @@ func TestStandaloneExplicitEditsRejectInvalidDraftInPlace(t *testing.T) {
 		{"无进展中断越界", settingsTabRobot, editIdleTimeout, func(sv *UI) { sv.idleDraft = "0" }, "1–60"},
 		{"环境项非法", settingsTabEnv, editEnvPaths, func(sv *UI) { sv.envPathRows = []app.EnvPath{{Command: "node", Path: "relative/node"}} }, "绝对路径"},
 		{"检查周期越界", settingsTabSkillAudit, editSkillAuditHours, func(sv *UI) { sv.skillAuditHoursDraft = "0" }, "1–8760"},
-		{"无活动提醒越界", settingsTabWatch, editWatchIdle, func(sv *UI) { sv.watchIdleDraft = "0" }, "1–1440"},
-		{"长任务提醒越界", settingsTabWatch, editWatchLong, func(sv *UI) { sv.watchLongDraft = "1441" }, "1–1440"},
-		{"冷却非数字", settingsTabWatch, editWatchCool, func(sv *UI) { sv.watchCooldownDraft = "abc" }, "1–1440"},
-		{"提醒上限越界", settingsTabWatch, editWatchMax, func(sv *UI) { sv.watchMaxDraft = "1001" }, "1–1000"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

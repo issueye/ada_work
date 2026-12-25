@@ -50,7 +50,6 @@ func (u *UI) sidebar(c *mui.Context) {
 			u.sidebarSearch(c)
 			mui.Scroll(c).Grow(1).Basis(0).Children(func() {
 				mui.Column(c).PaddingX(spaceSM).PaddingY(spaceSM).Gap(space2XL).Children(func() {
-					u.teamSection(c)
 					u.botSection(c)
 					if strings.TrimSpace(u.query) != "" || len(u.App.Bots) == 0 {
 						u.sessionSections(c)
@@ -62,8 +61,8 @@ func (u *UI) sidebar(c *mui.Context) {
 	})
 }
 
-// sidebarHeader 是侧栏顶部品牌行：嵌入的 A哒 图标 + 项目名。原来的「机器人」
-// 标题已移除，「全部收起」下放到项目组 / 未分组分组标题行的右侧。
+// sidebarHeader 是侧栏顶部品牌行：嵌入的 A哒 图标 + 项目名。
+// 「全部收起」在机器人列表标题行的右侧。
 func (u *UI) sidebarHeader(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	mui.Row(c).Shrink(0).Padding(spaceLG, space10, spaceXS, space10).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
@@ -74,50 +73,28 @@ func (u *UI) sidebarHeader(c *mui.Context) {
 
 // sidebarCreateGroup 直接使用 Onevra 的 FloatingButtonGroup 作为侧栏新建工具条：
 // Muted + Horizontal 托盘独占标题下方一行，并由 FillWidth 横向铺满侧栏内容区
-// （与搜索框同宽）。左侧是带加号的主操作按钮，右侧是仅图标的切换项，两者经
-// SpaceBetween 分居托盘两端，中间保留弹性空白。主操作默认「添加机器人」，点击
-// 执行当前目标；切换项用 ArrowLeftRight 与 Toggle.On 表示是否处于「新建项目组」
-// 目标，点击只切换目标。两项共享组件原生的弹性高亮、按压缩小、键盘方向键导航与
-// 单一 Tab 停靠点；图标切换项的完整提示由组件原生 Tooltip 给出。
+// （与搜索框同宽）。只有一个主操作「添加机器人」:编排不再有建组入口,
+// 协作在机器人右键菜单的「协作」页里开启。组件原生的弹性高亮、按压缩小、
+// 键盘方向键导航与单一 Tab 停靠点都保留。
 func (u *UI) sidebarCreateGroup(c *mui.Context) {
 	mui.Box(c).Shrink(0).Padding(0, space10, spaceLG, space10).Children(func() {
-		label, switchLabel := "添加机器人", "切换为新建项目组"
-		if u.createTeamMode {
-			label, switchLabel = "新建项目组", "切换为添加机器人"
-		}
 		group := components.FloatingButtonGroup(c, "新建操作", components.FloatingButtonGroupMuted, mui.Horizontal,
 			[]components.FloatingButtonGroupItem{
-				{ID: "create", Label: label, Icon: lucide.Plus, ReserveLabels: []string{"添加机器人", "新建项目组"}},
-				{ID: "switch", Label: switchLabel, Icon: lucide.ArrowLeftRight, IconOnly: true, Toggle: true, On: u.createTeamMode},
+				{ID: "create", Label: "添加机器人", Icon: lucide.Plus},
 			})
-		group.FillWidth().Justify(mui.SpaceBetween)
-		switch group.Clicked() {
-		case "create":
-			if u.createTeamMode {
-				u.openTeamDialog(c)
-			} else {
-				u.openBotDialog()
-			}
-		case "switch":
-			u.createTeamMode = !u.createTeamMode
+		group.FillWidth()
+		if group.Clicked() == "create" {
+			u.openBotDialog()
 		}
 	})
 }
 
-// collapseAllSidebar 收起侧栏里所有可展开的分组：项目组只留组行（组员隐藏）、
-// 机器人只留机器人行（会话隐藏），并把「展开其余 N 个会话」和归档分组也收回。
+// collapseAllSidebar 收起侧栏里所有可展开的分组：机器人只留机器人行
+// （会话隐藏），并把「展开其余 N 个会话」和归档分组也收回。
 // 侧栏的全部展开状态只活在当前界面实例里，New 时调用它保证每次打开都先全收起。
 func (u *UI) collapseAllSidebar() {
-	if u.teamCollapsed == nil {
-		u.teamCollapsed = map[int]bool{}
-	}
 	if u.botCollapsed == nil {
 		u.botCollapsed = map[int]bool{}
-	}
-	for _, t := range u.orchViews() {
-		if t != nil {
-			u.teamCollapsed[t.ID] = true
-		}
 	}
 	for _, b := range u.App.Bots {
 		if b != nil {
@@ -222,7 +199,7 @@ func (u *UI) sessionGroupsBlock(c *mui.Context, tk *theme.Tokens, groups []sessi
 		mui.Column(c).Gap(spaceXS).AlignSelf(mui.Stretch).Padding(0, 0, 0, indent).Children(func() {
 			for _, s := range g.items {
 				if u.sessionRow(c, tk, s, keyOf(s.ID) == active) {
-					// 走统一的切会话入口:主区停在团队汇总/记忆/插件页时也能直接回对话。
+					// 走统一的切会话入口:主区停在协作/记忆/插件页时也能直接回对话。
 					u.SelectConversation(s.ID)
 				}
 			}

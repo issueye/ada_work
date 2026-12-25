@@ -5,8 +5,7 @@
 > **实现口径（2026-12-16）**：模型不产出 merge/archive 计划、也不读取整库正文；候选与动作
 > 全部由确定性规则得出。可选模型步骤只是对近重复合并后的正文润色，失败保留合并原文。
 > 相关：[retrospect.md](../../ada_go/docs/retrospect.md)（技能生成）、
-> [tool-skill-helper.md](../../ada_go/docs/tool-skill-helper.md)（技能读取/扫描）、
-> [team-leader-watch.md](team-leader-watch.md)（宿主内常驻循环的同类形态）。
+> [tool-skill-helper.md](../../ada_go/docs/tool-skill-helper.md)（技能读取/扫描）。
 
 ## 1. 要解决什么
 

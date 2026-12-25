@@ -7,6 +7,8 @@
 > 通过启动一个单一的二进制，所有会话的记忆进行统一管理」。
 > 归属判定：宿主生命周期与身份在 `ada_chat`；记忆能力横跨宿主与 agent，属于
 > 「宿主能力 + agent 插件」，不是内核机制（AGENTS §3 决策树第 3/6 条）。
+> 2026-12-25 更新：项目组已被机器人编排替代；共享记忆作用域现为 `leader:<leaderId>`，
+> 旧 `team:` 作用域启动时清除并报条数。下文团队记忆/`team:` 为历史设计记录。
 
 ## 0. 实施状态（2026-12-14 更新）
 
@@ -19,9 +21,9 @@
 - **不兼容变更**：`memory-helper.path`、`ADA_RPC_MEMORY_FILE`、每机器人
   `data/memory.json` 的读写路径全部移除；旧文件只做一次性导入。
 - 界面：用户菜单 →「记忆」整页（搜索/作用域筛选/统计/删除单条），直接读同一个 Store。
-- 2026-12-15：团队记忆已并入同一 Store（`team:<id>`）：`team_memory_*`、团队页「共享记忆」
-  和记忆页读同一份 `memory.json`；旧的 team home `memory.json` 只在升级时一次性导入，
-  team 导出包改用统一记忆快照。细节见 [team-items.md](team-items.md)；
+- 2026-12-15：团队记忆已并入同一 Store（当时 `team:<id>`，现 `leader:<leaderId>`）：
+  共享记忆工具与记忆页读同一份 `memory.json`；旧的 team home `memory.json` 只在升级时
+  一次性导入。
 - 未做：单进程（P2+）。
 
 ## 0.1 结论（设计时的判断）
@@ -52,8 +54,8 @@
 
 - 记忆在 **agent 进程内的 TS 插件** `memory-helper`：读 `data/memory.json`（宿主注入绝对路径），
   自带内存缓存 + 每次请求尾部注入召回（`llm/request` waterfall，`appendSystemSection`）。
-- 团队记忆是**宿主侧**的另一套：`ada_chat/internal/app/team_memory.go` 写
-  `home/teams/<id>/memory.json`，渲染 `MEMORY.md`，模型通过 `team_memory_*` 工具调用。
+- 团队记忆是**宿主侧**的另一套：宿主侧共享记忆代码写
+  `home/teams/<id>/memory.json`，渲染 `MEMORY.md`，模型通过共享记忆工具调用。
 - 结果：
   - 同一个机器人的并发会话（同一进程内）共享缓存，没问题；
   - **不同机器人、不同项目组之间没有任何共享**，全局偏好只能每个 bot 各存一份；
@@ -263,7 +265,7 @@ agent 进程（每个 workspace 一个，数量不变）
    写必须显式 scope；跨团队共享默认关闭。
 2. **谁能写 global**：只允许用户/宿主，还是允许 agent（带审批）？建议先只允许宿主与用户
    （`retrospect` 写 bot scope）。
-3. **团队记忆写权限**：保持「宿主单写者」，agent 只能读；`team_memory_*` 工具仍走宿主。
+3. **团队记忆写权限**：保持「宿主单写者」，agent 只能读；共享记忆工具仍走宿主。
 4. **检索是否引入向量**：先不做；需要时按 AGENTS §12 引入依赖并写 ADR（嵌入模型、
    维度、索引存储、离线可用性）。
 5. **单进程下 bot 重启语义**：会话级「软重启」（清缓存 + 重建 provider）还是整池重启？
@@ -274,7 +276,7 @@ agent 进程（每个 workspace 一个，数量不变）
 | 期 | 内容 | 验收 |
 |---|---|---|
 | P0 | 宿主记忆服务（A）：库/索引/scope/身份/迁移；`memory-helper` 双模式 | 两个不同项目的机器人互相检索到 `global` 记忆；并发写 1000 条无丢失；迁移后条数一致；无宿主环境测试全绿 |
-| P1（2026-12-15 已实现） | 团队记忆并入服务；`.adateam` 记忆快照改从统一记忆生成/读入 | 团队记忆与 bot 记忆同库不同 scope；旧 `.adateam` 仍可导入（见 [team-items.md](team-items.md)） |
+| P1（2026-12-15 已实现） | 团队记忆并入服务；`.adateam` 记忆快照改从统一记忆生成/读入 | 团队记忆与 bot 记忆同库不同 scope；旧包格式已随项目组删除 |
 | P2 | 单进程 spike（2 bot / 2 workspace / 并发 + 失败演练） | §5.5 两条判据 |
 | P3 | 进程池（同项目组合并） | 进程数下降、时延不退化、单 bot 故障不扩散 |
 | P4 | （可选）全量单进程 | 与 P3 同判据，且重启/升级路径验证 |
@@ -286,9 +288,9 @@ agent 进程（每个 workspace 一个，数量不变）
 
 - `ada_chat/internal/bot/supervisor.go`：进程分组、`baseEnv`、看门狗。
 - `ada_chat/internal/app/home.go`：家目录布局（`bots/<id>/data/memory.json`、`teams/<id>/memory.json`）。
-- `ada_chat/internal/app/team_memory.go`：宿主侧团队记忆（单写者）。
+- 宿主侧共享记忆（单写者，现 `internal/app/memory.go`）。
 - `ada_go/docs/seam-host.md`：`host.*` 扩展方法与 fail-closed 边界。
 - `ada_go/docs/workspace-plugin.md`：多会话同进程的工作区绑定。
 - `ada_go/docs/seam-session.md`：`session.Meta` 与并发语义。
 - `ada_go/docs/prompt-cache.md`：为什么召回必须走请求尾部注入。
-- `ada_chat/docs/team.md` §4：团队记忆与个人记忆的现有分工。
+- 共享记忆与个人记忆的分工见 README「机器人协作」。

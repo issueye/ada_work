@@ -6,7 +6,7 @@ package ui
 // 与设置页的关系:两者写的是同一份 Prefs,但引导页是**整页**不是弹窗——它要在
 // 还没有任何内容可看时占住主区;设置页里的「重新运行设置向导」也回到这一页。
 //
-// 引导**不创建任何机器人/项目组**:初始化只落配置,空工作台由用户自己决定先加什么。
+// 引导**不创建任何机器人**:初始化只落配置,空工作台由用户自己决定先加什么。
 
 import (
 	"fmt"
@@ -203,7 +203,7 @@ func (u *UI) onboardBase(c *mui.Context, tk *theme.Tokens) {
 	d := &u.onboard
 	mui.Column(c).Children(func() {
 		onboardStepHeader(c, tk, "1. 数据与目录",
-			"机器人/项目组的技能与记忆放在数据目录；新建机器人时，在机器人根目录下建项目目录。")
+			"机器人与编排的技能、记忆放在数据目录；新建机器人时，在机器人根目录下建项目目录。")
 		settingsFieldRowSized(c, "显示名称", "显示在你发送的消息旁；可留空", false, spaceXL, func() {
 			stretch(c, func() {
 				kit.Input(c, &d.Name, field.InputProps{
@@ -294,7 +294,7 @@ func (u *UI) onboardSummary(c *mui.Context, tk *theme.Tokens) {
 		rows = append(rows, [2]string{"Endpoint", orDash(d.Endpoint)}, [2]string{"模型", orDash(d.Model)})
 	}
 	mui.Column(c).Children(func() {
-		onboardStepHeader(c, tk, "4. 确认", "确认后写入设置并进入工作台；之后都能在设置里改，引导不会创建任何机器人或项目组。")
+		onboardStepHeader(c, tk, "4. 确认", "确认后写入设置并进入工作台；之后都能在设置里改，引导不会创建任何机器人。")
 		for _, row := range rows {
 			value := row[1]
 			settingsFieldRowSized(c, row[0], "", false, spaceXL, func() {
@@ -364,7 +364,7 @@ func (u *UI) finishOnboarding(c *mui.Context) {
 	}
 	u.onboardActive = false
 	u.settings.ResetTo(u.App.Prefs)
-	// 引导只落配置:不建机器人,也不建项目组,空工作台交给用户自己开始。
+	// 引导只落配置:不建机器人,空工作台交给用户自己开始。
 	feedback.ShowToast(c, feedback.ToastProps{Title: "设置完成", Description: "目录、agent 与供应商都已保存;需要时可在设置里再改。", Type: feedback.ToastSuccess})
 }
 

@@ -37,7 +37,6 @@ const builtinRootEnv = "ADA_CHAT_BUILTIN_PLUGINS"
 var builtinIDs = []string{
 	"todo-panel",
 	"review-panel",
-	"leader-watch-panel",
 	"review-row",
 	"bus-panel",
 	"session-stats",

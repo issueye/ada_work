@@ -26,7 +26,7 @@ const settingControlWidth float32 = 400
 // 搜索框),控件列比独立弹窗收紧,让「标题 + 可见副标题」保持足够宽度。
 const settingsControlWidth float32 = 300
 
-// formDialogWidth 是机器人/项目组的新建、编辑弹窗共用的宽度。两者使用相同的
+// formDialogWidth 是机器人新建、编辑弹窗的宽度。与设置页使用相同的
 // 标题、字段行和底部动作区，避免同类表单弹窗在屏幕上忽宽忽窄。
 const formDialogWidth float32 = 880
 

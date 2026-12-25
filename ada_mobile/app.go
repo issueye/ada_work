@@ -237,7 +237,7 @@ type app struct {
 	// residentOn 表示当前连接策略需要后台常驻（中继重试期间保持，手动断开释放）。
 	residentOn *ui.Signal[bool]
 
-	// 客户端与项目组目录（本地保存的连接配置）。drawerOpen 是左侧抽屉的开关。
+	// 客户端与分组目录（本地保存的连接配置）。drawerOpen 是左侧抽屉的开关。
 	drawerOpen *ui.Signal[bool]
 	bots       *ui.Signal[[]botProfile]
 	activeBot  *ui.Signal[string]
@@ -379,7 +379,7 @@ func newApp() *app {
 		}
 		return out
 	}, nil)
-	// directory 是「客户端列表」派生出的抽屉展示行（项目组分组标题 + 客户端行）。
+	// directory 是「客户端列表」派生出的抽屉展示行（分组分组标题 + 客户端行）。
 	a.directory = ui.NewMemoFunc(func() []dirRow {
 		return buildDirRows(a.bots.Get())
 	}, nil)

@@ -67,7 +67,7 @@ func (a *App) ensureBusInboxes() {
 }
 
 // BusPublish 以某个机器人的身份发布一条消息。
-// topic 里的 @me/@team 在这里展开；ACL 在 broker 之前判定，失败不发布。
+// topic 里的 @me 在这里展开；ACL 在 broker 之前判定，失败不发布。
 func (a *App) BusPublish(botID, sessionID int, req bus.PublishRequest) (BusPublishView, error) {
 	bot := a.BotByID(botID)
 	if bot == nil {
@@ -85,7 +85,7 @@ func (a *App) BusPublish(botID, sessionID int, req bus.PublishRequest) (BusPubli
 	if err := bus.ValidateTopic(topic); err != nil {
 		return BusPublishView{}, err
 	}
-	if err := checkPublishACL(topic, bot.ID, busLeaderID(a, bot)); err != nil {
+	if err := checkPublishACL(topic, bot.ID); err != nil {
 		return BusPublishView{}, err
 	}
 	req.Topic = topic
@@ -156,7 +156,7 @@ func (a *App) BusSubscribe(botID, sessionID int, topic string, mode bus.Mode, ex
 	if err := bus.ValidateFilter(filter); err != nil {
 		return BusSubscribeView{}, err
 	}
-	if err := checkSubscribeACL(filter, bot.ID, busLeaderID(a, bot)); err != nil {
+	if err := checkSubscribeACL(filter, bot.ID, a.LeadersOf(bot.ID)); err != nil {
 		return BusSubscribeView{}, err
 	}
 	sub, err := b.Subscribe(bot.ID, sessionID, filter, mode, expiresIn, where, allowSelf)
@@ -310,12 +310,9 @@ func (a *App) BusList(botID, sessionID int) BusListView {
 		"outbox": bus.OutboxTopic(botID),
 		"events": "sys/bot/" + strconv.Itoa(botID) + "/#",
 	}
-	team := 0 // leader id,主题仍叫 team(批2清表面)
-	if bot := a.BotByID(botID); bot != nil {
-		team = busLeaderID(a, bot)
-	}
-	if team > 0 {
-		topics["team"] = bus.TeamChatTopic(team)
+	// 任务事件按 leader 分主题;成员在多个名单里时逐个列出,不猜一个。
+	for _, leaderID := range a.LeadersOf(botID) {
+		topics["tasks/"+strconv.Itoa(leaderID)] = bus.BotTaskTopic(leaderID)
 	}
 	return BusListView{BotID: botID, Subscriptions: b.List(botID, sessionID), Topics: topics, Limits: busLimitMap(b.Limits())}
 }
@@ -709,25 +706,9 @@ func isHostSelfEvent(sub *bus.Subscription, env bus.Envelope) bool {
 	return err == nil && id == sub.OwnerBotID
 }
 
-// busLeaderID 返回总线 @team 别名展开用的 leader id(总线表面层批2再清):
-// 自己是 leader 用自己;只在一个名单里用那个 leader;多个名单时不猜,返回 0。
-func busLeaderID(a *App, bot *Bot) int {
-	if bot == nil {
-		return 0
-	}
-	if bot.Orchestration != nil {
-		return bot.ID
-	}
-	leaders := a.LeadersOf(bot.ID)
-	if len(leaders) == 1 {
-		return leaders[0]
-	}
-	return 0
-}
-
 // expandBusTopic 展开别名并归一化；别名只指本人，不能借它指别人。
 func (a *App) expandBusTopic(raw string, bot *Bot) (string, error) {
-	expanded, err := bus.ExpandAliases(bus.Normalize(raw), bot.ID, busLeaderID(a, bot))
+	expanded, err := bus.ExpandAliases(bus.Normalize(raw), bot.ID)
 	if err != nil {
 		return "", err
 	}
@@ -735,7 +716,7 @@ func (a *App) expandBusTopic(raw string, bot *Bot) (string, error) {
 }
 
 // checkPublishACL 是 agent 发布侧的命名空间门禁。
-func checkPublishACL(topic string, me, team int) error {
+func checkPublishACL(topic string, me int) error {
 	segs := strings.Split(topic, "/")
 	switch segs[0] {
 	case "sys":
@@ -762,15 +743,6 @@ func checkPublishACL(topic string, me, team int) error {
 		default:
 			return bus.Denied("bot 主题只允许 inbox/outbox")
 		}
-	case "team":
-		if len(segs) != 3 || segs[2] != "chat" {
-			return bus.Denied("team 主题只允许 chat")
-		}
-		id, err := strconv.Atoi(segs[1])
-		if team <= 0 || err != nil || id != team {
-			return bus.Denied("只能发布本组的 chat")
-		}
-		return nil
 	case "topic":
 		return nil
 	case "plugin":
@@ -780,9 +752,57 @@ func checkPublishACL(topic string, me, team int) error {
 	}
 }
 
+// checkTaskTopicACL 守住任务事件主题 sys/bot/<leaderId>/task:只有该 leader
+// 本人与其名单成员能订阅。能命中任务事件的通配形态(sys/bot/#、
+// sys/bot/+/task、别的 leader 的 sys/bot/<id>/# 等)一并拒绝,订阅方改用
+// 精确的 sys/bot/<leaderId>/task;不命中任务事件的 sys 主题不受影响。
+func checkTaskTopicACL(segs []string, me int, leaders []int) error {
+	target := []string{"sys", "bot", "", "task"}
+	leaderSeg := ""
+	for i, seg := range segs {
+		if seg == "#" {
+			if i > 3 {
+				return nil // # 在任务段之后:精确主题只有四段,命中不了
+			}
+			break
+		}
+		if i > 3 {
+			return nil // 过滤器比任务主题更深,精确匹配命中不了
+		}
+		if i == 2 {
+			leaderSeg = seg
+			continue
+		}
+		if seg != "+" && seg != target[i] {
+			return nil
+		}
+		if i == 3 {
+			break
+		}
+	}
+	// 走到这里过滤器可能命中任务主题;段数不足四段且无 # 时只命中更短的主题。
+	if len(segs) < 4 && segs[len(segs)-1] != "#" {
+		return nil
+	}
+	id, err := strconv.Atoi(leaderSeg)
+	if err != nil || id <= 0 {
+		return bus.Denied("任务事件请按 sys/bot/<leaderId>/task 明确订阅")
+	}
+	if id == me {
+		return nil
+	}
+	for _, leaderID := range leaders {
+		if leaderID == id {
+			return nil
+		}
+	}
+	return bus.Denied("只能订阅自己所在名单的任务事件")
+}
+
 // checkSubscribeACL 是 agent 订阅侧的命名空间门禁。它用结构判定，不枚举 id：
-// 主题空间里的 bot/team id 是无限的，只能看过滤器可能命中哪类主题。
-func checkSubscribeACL(filter string, me, team int) error {
+// 主题空间里的 bot id 是无限的，只能看过滤器可能命中哪类主题。leaders 是
+// 调用方所在名单的 leader 集合（含它自己的编排），任务事件按它放行。
+func checkSubscribeACL(filter string, me int, leaders []int) error {
 	segs := strings.Split(filter, "/")
 	switch segs[0] {
 	case "sys":
@@ -792,16 +812,7 @@ func checkSubscribeACL(filter string, me, team int) error {
 		if segs[1] == "#" || segs[1] == "bus" {
 			return bus.Denied("不能订阅 sys/bus 或 sys/#")
 		}
-		if segs[1] == "team" {
-			if len(segs) < 3 {
-				return nil
-			}
-			id, err := strconv.Atoi(segs[2])
-			if team <= 0 || err != nil || id != team {
-				return bus.Denied("只能订阅本组的 team 事件")
-			}
-		}
-		return nil
+		return checkTaskTopicACL(segs, me, leaders)
 	case "bot":
 		if len(segs) < 2 {
 			return nil
@@ -814,15 +825,6 @@ func checkSubscribeACL(filter string, me, team int) error {
 		}
 		if segs[2] != "outbox" {
 			return bus.Denied("bot/** 只开放 outbox；inbox 由宿主投递")
-		}
-		return nil
-	case "team":
-		if len(segs) < 3 || segs[2] != "chat" {
-			return bus.Denied("team 主题只开放 chat")
-		}
-		id, err := strconv.Atoi(segs[1])
-		if team <= 0 || err != nil || id != team {
-			return bus.Denied("只能订阅本组的 chat")
 		}
 		return nil
 	case "topic":
@@ -842,6 +844,10 @@ func (a *App) restoreBusSubs(states []bus.SubscriptionState) {
 	b := a.busBroker()
 	valid := make([]bus.SubscriptionState, 0, len(states))
 	for _, st := range states {
+		// legacy:旧版项目组主题(team/、sys/team/)的订阅直接丢弃,不迁移。
+		if strings.HasPrefix(st.Topic, "team/") || strings.HasPrefix(st.Topic, "sys/team/") {
+			continue
+		}
 		bot := a.BotByID(st.OwnerBotID)
 		s := a.SessionByID(st.OwnerSessionID)
 		if bot == nil || s == nil || s.BotID != bot.ID || s.Archived {

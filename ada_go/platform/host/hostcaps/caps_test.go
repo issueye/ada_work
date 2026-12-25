@@ -14,14 +14,14 @@ func TestGroupPluginTools(t *testing.T) {
 	details := []seamcontrol.CapTool{
 		{Name: "read_file", Source: "text-helper"},
 		{Name: "write_file", Source: "text-helper"},
-		{Name: "team_list", Source: "bot-task-helper"},
+		{Name: "bot_task_list", Source: "bot-task-helper"},
 		{Name: "internal", Source: ""},
 		{Name: "another", Source: "core/agent-loop"},
 	}
 	got := groupPluginTools(details)
 	want := map[string][]string{
 		"text-helper":     {"read_file", "write_file"},
-		"bot-task-helper": {"team_list"},
+		"bot-task-helper": {"bot_task_list"},
 		"core/agent-loop": {"another"},
 	}
 	if !reflect.DeepEqual(got, want) {

@@ -85,7 +85,7 @@ func TestDeleteBotStopsItsTaskProcesses(t *testing.T) {
 	}
 }
 
-// 把成员移出项目组:它的任务先取消,原因写明是因为移出。
+// 把成员移出编排:它的任务先取消,原因写明是因为移出。
 func TestRemoveMemberCancelsTheirTasks(t *testing.T) {
 	a, tm, leader, member := twoBotApp(t, t.TempDir())
 	eng := &taskRecordingEngine{}
@@ -155,7 +155,7 @@ func TestRemoveMemberDoesNotStartQueuedTasks(t *testing.T) {
 	}
 }
 
-// 删除项目组:运行中的 copy 任务同样停掉任务进程。
+// 删除编排:运行中的 copy 任务同样停掉任务进程。
 func TestDeleteOrchestrationStopsTaskProcesses(t *testing.T) {
 	a, tm, leader, member := twoBotApp(t, t.TempDir())
 	eng := &taskRecordingEngine{}
@@ -169,9 +169,9 @@ func TestDeleteOrchestrationStopsTaskProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !eng.stoppedTask {
-		t.Fatal("删项目组时应停掉任务进程")
+		t.Fatal("删编排时应停掉任务进程")
 	}
 	if _, serr := os.Stat(task.CopyPath); !os.IsNotExist(serr) {
-		t.Fatalf("任务副本应随项目组清理: %v", serr)
+		t.Fatalf("任务副本应随编排清理: %v", serr)
 	}
 }

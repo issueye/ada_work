@@ -11,7 +11,7 @@ import (
 	"ada_chat/internal/memory"
 )
 
-// memoryHostFixture 造一个带两个机器人、一个项目组与一个本地记忆实现的 Supervisor。
+// memoryHostFixture 造一个带两个机器人、一份编排与一个本地记忆实现的 Supervisor。
 func memoryHostFixture(t *testing.T) (*Supervisor, *app.App) {
 	t.Helper()
 	dir := t.TempDir()
@@ -85,22 +85,22 @@ func TestMemoryHostWriteSearchOwnership(t *testing.T) {
 	} else if got := out.([]memory.Record); len(got) != 1 {
 		t.Fatalf("乙应看到共享记忆: %+v", got)
 	}
-	// 成员也能写自己所在名单的共享记忆;旧 team 作用域非法。
+	// 成员也能写自己所在名单的共享记忆;旧 orch 作用域非法。
 	if _, err := s.rpcMemoryWrite(mustMemJSON(t, memWriteParams{
 		SessionID: "sess-2", Text: "成员补充的约定", Scope: "leader:1",
 	}), 0); err != nil {
 		t.Fatalf("成员写共享记忆失败: %v", err)
 	}
 	if _, err := s.rpcMemoryWrite(mustMemJSON(t, memWriteParams{
-		SessionID: "sess-1", Text: "旧约定", Scope: "team",
+		SessionID: "sess-1", Text: "旧约定", Scope: "orch",
 	}), 0); err == nil {
-		t.Fatal("旧 team 作用域应拒绝")
+		t.Fatal("旧 orch 作用域应拒绝")
 	}
 	// 共享记忆只有作者或 leader 可删:乙删不了甲写的。
 	if _, err := s.rpcMemoryForget(mustMemJSON(t, memIDParams{SessionID: "sess-2", ID: shared.ID}), 0); err == nil {
 		t.Fatal("成员不应能删 leader 写的共享记忆")
 	}
-	// 乙不能删甲的记忆(team 可见但不可改)。
+	// 乙不能删甲的记忆(leader 作用域可见但不可改)。
 	if _, err := s.rpcMemoryForget(mustMemJSON(t, memIDParams{SessionID: "sess-2", ID: rec.ID}), 0); err == nil {
 		t.Fatal("不应能删除别的机器人的记忆")
 	}

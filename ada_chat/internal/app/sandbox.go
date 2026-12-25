@@ -9,9 +9,9 @@ import (
 
 // Sandbox 把状态文件和偏好文件都指到一个一次性的临时目录，返回恢复函数。
 //
-// 给各包的 TestMain 用。测试夹具大多是 &App{} 字面量，建机器人、建项目组都会
+// 给各包的 TestMain 用。测试夹具大多是 &App{} 字面量，建机器人、建编排都会
 // persist()；漏调 SetStatePath 的那一个就会把夹具写进本机真实的 state.json——
-// 机器人、对话、项目组全部被测试数据覆盖。整个测试进程先统一挪开，再由个别用例
+// 机器人、对话、编排全部被测试数据覆盖。整个测试进程先统一挪开，再由个别用例
 // 按需要指向自己的路径。
 func Sandbox() (restore func()) {
 	dir, err := os.MkdirTemp("", "ada_chat_test")

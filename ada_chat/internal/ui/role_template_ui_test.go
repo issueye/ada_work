@@ -23,7 +23,7 @@ func TestBotDialogRoleTemplateQuickCreate(t *testing.T) {
 	tt := mui.NewTester(u.Root, 1000, 820)
 	tt.Frame()
 	dialogFrame(tt)
-	teamShot(t, tt, "bot-role-templates.png")
+	uiShot(t, tt, "bot-role-templates.png")
 	if _, ok := tt.Find("角色模板"); !ok {
 		t.Fatal("新建机器人表单应有「角色模板」区")
 	}
@@ -34,7 +34,7 @@ func TestBotDialogRoleTemplateQuickCreate(t *testing.T) {
 		t.Fatalf("点角色模板失败: %v", err)
 	}
 	tt.Frame()
-	teamShot(t, tt, "bot-role-template-selected.png")
+	uiShot(t, tt, "bot-role-template-selected.png")
 	if u.botDraft.Template != app.BotRoleProjectManager {
 		t.Fatalf("草稿应记住模板 key,得到 %q", u.botDraft.Template)
 	}

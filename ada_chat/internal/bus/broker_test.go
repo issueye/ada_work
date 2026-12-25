@@ -75,31 +75,25 @@ func TestTopicMatch(t *testing.T) {
 	}
 }
 
-// TestExpandAliases 守住 @me/@team 只指自己、@session 未实现。
+// TestExpandAliases 守住 @me 只指自己、@session 未实现、未知别名非法。
 func TestExpandAliases(t *testing.T) {
-	if got, err := ExpandAliases("bot/@me/outbox", 7, 3); err != nil || got != "bot/7/outbox" {
+	if got, err := ExpandAliases("bot/@me/outbox", 7); err != nil || got != "bot/7/outbox" {
 		t.Fatalf("展开失败: %q %v", got, err)
 	}
-	if got, err := ExpandAliases("team/@team/chat", 7, 3); err != nil || got != "team/3/chat" {
-		t.Fatalf("展开失败: %q %v", got, err)
-	}
-	if _, err := ExpandAliases("bot/@me/inbox", 0, 3); CodeOf(err) != CodeDenied {
+	if _, err := ExpandAliases("bot/@me/inbox", 0); CodeOf(err) != CodeDenied {
 		t.Fatalf("缺机器人身份应拒绝: %v", err)
 	}
-	if _, err := ExpandAliases("team/@team/chat", 7, 0); CodeOf(err) != CodeDenied {
-		t.Fatalf("缺组身份应拒绝: %v", err)
-	}
-	if _, err := ExpandAliases("sys/session/@session/x", 7, 3); CodeOf(err) != CodeUnimplemented {
+	if _, err := ExpandAliases("sys/session/@session/x", 7); CodeOf(err) != CodeUnimplemented {
 		t.Fatalf("@session 应未实现: %v", err)
 	}
-	if _, err := ExpandAliases("bot/@me2/x", 7, 3); CodeOf(err) != CodeInvalid {
+	if _, err := ExpandAliases("bot/@me2/x", 7); CodeOf(err) != CodeInvalid {
 		t.Fatalf("未知别名应非法: %v", err)
 	}
 }
 
 // TestInboxTopic 守住主题生成不拼名字。
 func TestInboxTopic(t *testing.T) {
-	if InboxTopic(12) != "bot/12/inbox" || OutboxTopic(12) != "bot/12/outbox" || TeamChatTopic(3) != "team/3/chat" {
+	if InboxTopic(12) != "bot/12/inbox" || OutboxTopic(12) != "bot/12/outbox" || BotTaskTopic(3) != "sys/bot/3/task" {
 		t.Fatal("主题生成不符合契约")
 	}
 }

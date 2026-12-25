@@ -36,7 +36,7 @@
 | `bot_task_resolve` | 逐文件裁决副本冲突/写集外文件（copy/source/skip） | `bot.task.resolve` |
 | `bot_task_stop_session` | leader 停止成员正在生成的会话 | `bot.task.stopSession` |
 
-旧 `team_*` 工具不留别名。
+旧项目组工具不留别名。
 
 ## 3. 身份与权限
 

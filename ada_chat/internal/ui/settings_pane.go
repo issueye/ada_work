@@ -8,10 +8,8 @@ package ui
 // 写盘并应用；设置页内不再另放取消、保存或关闭按钮。
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
-	"time"
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
@@ -35,7 +33,6 @@ const (
 	settingsTabRobot
 	settingsTabEnv
 	settingsTabSkillAudit
-	settingsTabWatch
 	settingsTabInput
 	settingsTabOther
 	settingsTabPlugins
@@ -63,11 +60,6 @@ type settingsAuxState struct {
 	SkillAuditOn       bool
 	SkillAuditPolishOn bool
 	SkillAuditHours    string
-	WatchOn            bool
-	WatchIdle          string
-	WatchLong          string
-	WatchCooldown      string
-	WatchMaxPerHour    string
 }
 
 // currentSettingsAux 取当前辅助草稿的副本；EnvPaths 必须复制切片，基线才能
@@ -79,11 +71,6 @@ func (u *UI) currentSettingsAux() settingsAuxState {
 		SkillAuditOn:       u.skillAuditOnDraft,
 		SkillAuditPolishOn: u.skillAuditPolishOnDraft,
 		SkillAuditHours:    u.skillAuditHoursDraft,
-		WatchOn:            u.watchOnDraft,
-		WatchIdle:          u.watchIdleDraft,
-		WatchLong:          u.watchLongDraft,
-		WatchCooldown:      u.watchCooldownDraft,
-		WatchMaxPerHour:    u.watchMaxDraft,
 	}
 }
 
@@ -94,7 +81,7 @@ func (u *UI) captureSettingsBaseline() {
 }
 
 // settingsDirty 报告设置页是否存在任何尚未落盘的改动：既包括 form.Form
-// 绑定的主题、名称、开关等，也包括环境路径、超时与监听数值等独立草稿。
+// 绑定的主题、名称、开关等，也包括环境路径与超时等独立草稿。
 func (u *UI) settingsDirty() bool {
 	if u.settings == nil {
 		return false
@@ -126,8 +113,6 @@ func settingsCategoryID(tab int) string {
 		return "env"
 	case settingsTabSkillAudit:
 		return "skill-audit"
-	case settingsTabWatch:
-		return "team-watch"
 	case settingsTabInput:
 		return "appearance-input"
 	case settingsTabOther:
@@ -152,8 +137,6 @@ func settingsTabOfCategory(id string) (int, bool) {
 		return settingsTabEnv, true
 	case "skill-audit":
 		return settingsTabSkillAudit, true
-	case "team-watch":
-		return settingsTabWatch, true
 	case "appearance-input":
 		return settingsTabInput, true
 	case "other":
@@ -255,10 +238,6 @@ func (u *UI) settingsCategories(f *form.Form[app.Prefs]) []components.SettingsCa
 		{
 			ID: "skill-audit", Title: "技能自检", Section: "高级", Icon: lucide.ShieldCheck(),
 			Description: "定期盘点回顾生成的技能", Groups: u.settingsSkillAuditGroups(f),
-		},
-		{
-			ID: "team-watch", Title: "leader 监听", Section: "高级", Icon: lucide.Eye(),
-			Description: "无活动、长任务提醒与提醒配额", Groups: u.settingsWatchGroups(f),
 		},
 	}
 	if u.hasPluginSlot(plugin.SlotSettingsTab) {
@@ -564,113 +543,6 @@ func (u *UI) settingsSkillAuditGroups(f *form.Form[app.Prefs]) []components.Sett
 				mui.Column(c).FillWidth().Gap(spaceSM).Children(func() {
 					u.skillAuditNoticeLine(c, tk)
 					u.skillAuditSettingsSummary(c, tk)
-				})
-			},
-		},
-	}}}
-}
-
-// settingsWatchGroups 是「leader 监听」:阈值、冷却和配额可在运行期修改,
-// 保存后立即重启后台监听循环。
-func (u *UI) settingsWatchGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
-	return []components.SettingsGroup{{ID: "team-watch", Items: []components.SettingsItem{
-		{
-			ID: "team-watch-enabled", Title: "启用监听",
-			Description: "关闭后不再扫描和提醒；浮窗显示「已关闭」",
-			Keywords:    []string{"启用监听", "无活动提醒", "长任务提醒", "leader"},
-			Build: func(c *mui.Context) {
-				settingsFieldControl(c, f, "teamwatchon", !f.Values.WatchOff, func() {
-					choiceSwitch(c, &u.watchOnDraft, "启用 leader 后台监听")
-				})
-			},
-		},
-		{
-			ID: "team-watch-idle", Title: "无活动提醒(分钟)",
-			Description: "无活动多久后提醒 leader（默认 3 分钟，1–1440）",
-			Keywords:    []string{"无活动提醒", "空闲", "分钟", "同一任务冷却", "每小时提醒上限"},
-			Stacked:     u.standaloneSettings,
-			Build: func(c *mui.Context) {
-				if u.standaloneSettings {
-					u.editableSetting(c, theme.TokensOf(c), editWatchIdle, "无活动提醒", u.settingSummary(editWatchIdle), func() {
-						settingsEditInput(c, &u.watchIdleDraft, "无活动提醒(分钟)", "3", 180)
-					})
-					return
-				}
-				settingsFieldControl(c, f, "teamwatchidle", u.watchIdleDraft, func() {
-					kit.Input(c, &u.watchIdleDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "3",
-					}).Label("无活动提醒(分钟)").Width(180)
-				})
-			},
-		},
-		{
-			ID: "team-watch-long", Title: "长任务提醒(分钟)",
-			Description: "任务运行多久后提醒 leader（默认 20 分钟，1–1440）",
-			Keywords:    []string{"长任务提醒", "分钟", "leader"},
-			Stacked:     u.standaloneSettings,
-			Build: func(c *mui.Context) {
-				if u.standaloneSettings {
-					u.editableSetting(c, theme.TokensOf(c), editWatchLong, "长任务提醒", u.settingSummary(editWatchLong), func() {
-						settingsEditInput(c, &u.watchLongDraft, "长任务提醒(分钟)", "20", 180)
-					})
-					return
-				}
-				settingsFieldControl(c, f, "teamwatchlong", u.watchLongDraft, func() {
-					kit.Input(c, &u.watchLongDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "20",
-					}).Label("长任务提醒(分钟)").Width(180)
-				})
-			},
-		},
-		{
-			ID: "team-watch-cooldown", Title: "同一任务冷却(分钟)",
-			Description: "同一任务两次提醒的最小间隔（默认 10 分钟，1–1440）",
-			Keywords:    []string{"同一任务冷却", "冷却", "分钟", "提醒"},
-			Stacked:     u.standaloneSettings,
-			Build: func(c *mui.Context) {
-				if u.standaloneSettings {
-					u.editableSetting(c, theme.TokensOf(c), editWatchCool, "同一任务冷却", u.settingSummary(editWatchCool), func() {
-						settingsEditInput(c, &u.watchCooldownDraft, "同一任务冷却(分钟)", "10", 180)
-					})
-					return
-				}
-				settingsFieldControl(c, f, "teamwatchcooldown", u.watchCooldownDraft, func() {
-					kit.Input(c, &u.watchCooldownDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "10",
-					}).Label("同一任务冷却(分钟)").Width(180)
-				})
-			},
-		},
-		{
-			ID: "team-watch-max", Title: "每任务每小时提醒上限(条)",
-			Description: "每个任务每小时最多提醒多少条，各任务独立计算（默认 6，1–1000）",
-			Keywords:    []string{"每任务每小时提醒上限", "每小时提醒上限", "配额", "提醒", "leader"},
-			Stacked:     u.standaloneSettings,
-			Build: func(c *mui.Context) {
-				if u.standaloneSettings {
-					u.editableSetting(c, theme.TokensOf(c), editWatchMax, "每任务每小时提醒上限", u.settingSummary(editWatchMax), func() {
-						settingsEditInput(c, &u.watchMaxDraft, "每任务每小时提醒上限(条)", "6", 220)
-					})
-					return
-				}
-				settingsFieldControl(c, f, "teamwatchmax", u.watchMaxDraft, func() {
-					kit.Input(c, &u.watchMaxDraft, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "6",
-					}).Label("每任务每小时提醒上限(条)").Width(220)
-				})
-			},
-		},
-		{
-			ID: "team-watch-status", Title: "当前生效",
-			Description: "后台监听循环此刻实际采用的阈值与配额", Keywords: []string{"当前生效", "状态", "配额"},
-			Content: func(c *mui.Context) {
-				tk := theme.TokensOf(c)
-				cfg := u.App.WatchConfig()
-				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-					mui.Text(c, fmt.Sprintf("当前生效：每 %d 秒扫描 · 无活动 %d 分钟 · 长任务 %d 分钟 · 冷却 %d 分钟 · 每任务每小时最多 %d 条",
-						int(cfg.Interval/time.Second), int(cfg.IdleAlert/time.Minute), int(cfg.LongAlert/time.Minute),
-						int(cfg.Cooldown/time.Minute), cfg.MaxPerHour)).FontSize(fontCaption).TextColor(tk.TextSecondary)
-					hintTip(c, tk, "后台每 10 秒扫描运行中的任务；满足条件才提醒 leader。保存后立即重启监听循环，无需重启应用；环境变量显式配置的项仍优先。每小时提醒上限按任务分别计算，多个下属不会共用同一份额度。要近似每 5 分钟提醒一次，可把长任务提醒设为 5、冷却设为 5、每任务每小时上限设为 12；若不想更早收到空闲提醒，可把无活动提醒调大（如 1440）。")
 				})
 			},
 		},

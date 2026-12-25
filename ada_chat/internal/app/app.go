@@ -177,7 +177,7 @@ type Prefs struct {
 	// BotRoot 是新建机器人时默认的工作区根目录:导入机器人时在它下面按名字新建
 	// 项目目录。留空表示回落到配置目录旁的 bots/(与 state.json 同级)。
 	BotRoot string `json:"botRoot,omitempty"`
-	// HomeRoot 是机器人/项目组私有目录的根(技能、记忆、MCP、任务、定时任务)。
+	// HomeRoot 是机器人/编排私有目录的根(技能、记忆、MCP、任务、定时任务)。
 	// 留空表示 state.json 旁边的 home/;把它指到别的盘不影响工作区。
 	HomeRoot string `json:"homeRoot,omitempty"`
 	// EnvPaths 是常用命令的绝对路径（PowerShell、Node、Python 等）。
@@ -1108,7 +1108,7 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 		title = "图片消息"
 		preview = "[图片]"
 	}
-	// 项目组说明每轮重算；它只进模型上下文，不写进对话记录。
+	// 编排说明每轮重算；它只进模型上下文，不写进对话记录。
 	s.PendingPreamble = a.orchPreamble(s)
 	if len(s.Messages) == 0 {
 		s.Title = Clip(title, 48)
@@ -1638,7 +1638,7 @@ func (a *App) restartWhenIdle(botID int) {
 
 // BatchRestarts 把 fn 期间登记的换进程压到它返回之后，每个机器人只做一次。
 //
-// 界面上一次保存可能连着改项目组路径、基准工作区、加人、移人，每一步都会让成员换
+// 协作页一次保存可能连着改编排路径、基准工作区、加人、移人，每一步都会让成员换
 // 进程。逐个触发的话，空闲的成员进程会被起了停、停了起好几轮。fn 中途出错返回也
 // 照样收尾：出错之前已经改掉的那部分仍然需要换进程。
 func (a *App) BatchRestarts(fn func()) {

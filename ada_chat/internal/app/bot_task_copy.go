@@ -49,7 +49,7 @@ type botTaskCopyManifest struct {
 }
 
 // botTaskCopyLimitHint 是副本超限时的出路提示：排除入口在这批补齐了
-// （项目组对话框的副本排除规则与 .gitignore 开关），提示不能再指向不存在的入口。
+// （协作页的副本排除规则与 .gitignore 开关），提示不能再指向不存在的入口。
 const botTaskCopyLimitHint = "可在编排设置里添加副本排除规则，或开启按 .gitignore 排除后重试"
 
 // botTaskCopyParallel 有界并行执行 fn(0..n-1)，聚合全部错误。
@@ -486,7 +486,7 @@ func (a *App) applyBotTaskCopyLocked(o *Orchestration, task *BotTask) {
 	if manifest.Files == nil {
 		manifest.Files = map[string]botTaskCopyEntry{}
 	}
-	// 排除规则以应用时刻为准重新加载：CopyExclude 从项目组读，
+	// 排除规则以应用时刻为准重新加载：CopyExclude 从编排读，
 	// .gitignore 与跟踪集合重新取（源在任务期间可能变了）。
 	matcher := newCopyExcludeMatcher(o, task.Workspace)
 	paths := map[string]bool{}

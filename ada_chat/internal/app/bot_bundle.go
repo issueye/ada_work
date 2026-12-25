@@ -231,7 +231,7 @@ func hasSkillDoc(dir string) bool {
 }
 
 // writeBundle 先写同目录临时文件再改名,避免中途失败留下半个包。
-// man 可以是机器人包或项目组包的清单:这里只做 JSON 序列化与压缩。
+// man 是机器人包的清单:这里只做 JSON 序列化与压缩。
 func writeBundle(dst string, man any, files []bundleFile) error {
 	dir := filepath.Dir(dst)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -391,7 +391,7 @@ func readBundleManifest(zr *zip.ReadCloser) (BotBundleManifest, error) {
 }
 
 // readBundleManifestRaw 只把 manifest.json 读成字节;格式与版本由调用方校验
-// (机器人包与项目组包共用这一层)。
+// (机器人包共用这一层)。
 func readBundleManifestRaw(zr *zip.ReadCloser) ([]byte, error) {
 	for _, f := range zr.File {
 		if f.Name != bundleManifestName {

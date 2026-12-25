@@ -57,7 +57,7 @@ func TestPluginListIsPage(t *testing.T) {
 	if _, ok := tt.Find("返回对话"); !ok {
 		t.Fatalf("整页应有返回入口\n文本: %v", tt.Texts())
 	}
-	// 侧栏还在:机器人名与「项目组」标题都应可见。
+	// 侧栏还在:机器人名应可见。
 	if !tt.HasText("小张") {
 		t.Fatalf("整页应保留侧栏(机器人名不可见)\n文本: %v", tt.Texts())
 	}

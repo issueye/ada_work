@@ -28,7 +28,7 @@ func TestInjectQueuedContext(t *testing.T) {
 			{ID: 1, Role: RoleUser, Text: "开始", At: time.Now()},
 			{ID: 2, Role: RoleAssistant, Text: "生成中", At: time.Now(), Streaming: true},
 		},
-		Queue: []string{"补充：先看 docs/team.md"},
+		Queue: []string{"补充：先看 docs/orch.md"},
 	}
 	a := &App{ActiveID: 1, Sessions: []*Session{s}, Engine: &injectEngine{}}
 	a.Bots = []*Bot{{ID: 2, Name: "小B"}}
@@ -45,14 +45,14 @@ func TestInjectQueuedContext(t *testing.T) {
 	}
 	part := s.Messages[1].Parts[0]
 	// 标签只说明来源；正文要留下来，界面才能展开回看。
-	if part.Text != "排队消息" || part.Detail != "补充：先看 docs/team.md" {
+	if part.Text != "排队消息" || part.Detail != "补充：先看 docs/orch.md" {
 		t.Fatalf("上下文 part 应带来源标签与正文: %+v", part)
 	}
 	if part.Open {
 		t.Fatal("新插入的上下文应默认收起（与工具/思考行一致）")
 	}
 	eng := a.Engine.(*injectEngine)
-	if eng.sessionID != 1 || !strings.Contains(eng.text, "docs/team.md") {
+	if eng.sessionID != 1 || !strings.Contains(eng.text, "docs/orch.md") {
 		t.Fatalf("没有调用 agent 注入: %+v", eng)
 	}
 

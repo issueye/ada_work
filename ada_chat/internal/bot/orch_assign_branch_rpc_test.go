@@ -9,10 +9,10 @@ import (
 	"ada_chat/internal/app"
 )
 
-// TestRPCTeamAssignBranchFromSession 守住 bot_task_assign 的 branchFromSessionId 透传：
+// TestRPCBotTaskAssignBranchFromSession 守住 bot_task_assign 的 branchFromSessionId 透传：
 // RPC 层把来源会话交给 App 后得到独立分支任务，原会话不改；非法来源明确报错。
-func TestRPCTeamAssignBranchFromSession(t *testing.T) {
-	a, s, r := teamRPCFixture(t)
+func TestRPCBotTaskAssignBranchFromSession(t *testing.T) {
+	a, s, r := botTaskRPCFixture(t)
 	source, err := a.NewBotSession(2)
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +30,7 @@ func TestRPCTeamAssignBranchFromSession(t *testing.T) {
 	})
 	raw, err := s.rpcBotTaskAssign(r, context.Background(), params)
 	if err != nil {
-		t.Fatalf("team/assign branchFromSessionId 失败: %v", err)
+		t.Fatalf("bot.task/assign branchFromSessionId 失败: %v", err)
 	}
 	task, ok := raw.(app.BotTask)
 	if !ok || task.ID == 0 || task.Status != app.BotTaskRunning {
