@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -86,6 +87,28 @@ func newTracker(conf config) *tracker {
 }
 
 var writeTools = map[string]bool{"write_file": true, "edit_file": true}
+
+// progressTools 是不计探索的推进型工具:plan 同步、委派、后台等待。
+var progressTools = map[string]bool{
+	"plan_set": true, "plan_update": true, "subagent": true,
+	"background_wait": true, "background_status": true, "background_list": true,
+}
+
+// verifyRe 识别验证型 shell 命令(构建/测试/检查)。
+var verifyRe = regexp.MustCompile(`(?i)\b(go\s+(test|build|vet)|npm\s+(test|run)|yarn\s+(test|build)|pnpm\s+(test|run)|cargo\s+(test|build|check)|pytest|dotnet\s+(test|build)|mvn\s+(test|verify)|gradle\w*\s+(test|build|check)|make\s+(test|check|build)|tsc|eslint|gofmt|staticcheck)\b`)
+
+// isVerifyShell 判断一次 shell 调用是不是验证动作:命令命中构建/测试
+// 词表,或本轮已有写入后的 run_shell(在对改动做事)。
+func isVerifyShell(call tools.CallInfo, writes int) bool {
+	if call.Name != "run_shell" && call.Name != "background_run" {
+		return false
+	}
+	if writes > 0 && call.Name == "run_shell" {
+		return true
+	}
+	return verifyRe.Match(call.Args)
+}
+
 var planTools = map[string]bool{"plan_set": true, "plan_update": true}
 
 // observe 记录一次工具结果;命中阈值时生成 pending 提示(下一次请求注入)。
@@ -109,11 +132,14 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 		st.verified = false
 		st.exploreSinceWrite = 0
 		st.alertedExploreAt = 0
-	} else {
-		st.exploreSinceWrite++
-		if call.Name == "run_shell" && ok && st.writes > 0 {
+	} else if progressTools[call.Name] || isVerifyShell(call, st.writes) {
+		// 推进/验证不计探索:跑测试验证不是扫描,连跑多少步都不误报。
+		// 与宿主慢路 bot_watch 同口径。
+		if call.Name == "run_shell" || call.Name == "background_run" {
 			st.verified = true
 		}
+	} else {
+		st.exploreSinceWrite++
 	}
 	var reasons []string
 	var lines []string

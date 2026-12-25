@@ -202,7 +202,12 @@ export function apply(ctx: Ctx, cfg?: Config): void {
           },
         }
       } catch (err) {
-        return toolError("命令执行失败: " + errorText(err))
+        const msg = errorText(err)
+        // CPU 超限多半是命令太重/插件忙碌:给可操作下一步,不让模型原样重试。
+        const hint = msg.indexOf("CPU 预算超限") >= 0
+          ? "\n提示:命令疑似太重。拆小范围(先目标包再全量),或用 background_run 后台执行后 background_wait 等结果,不要原样重试。"
+          : ""
+        return toolError("命令执行失败: " + msg + hint)
       }
     },
   )

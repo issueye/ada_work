@@ -50,7 +50,6 @@ const (
 	SkillAutomationTesting      = "automation-testing"
 )
 
-
 // toolDiscipline 是所有角色共用的工具纪律(批 L):写成可观测行为契约,
 // 每条都对应批 I/J/K 的监听信号,违规能被监听定位到具体哪条。
 const toolDiscipline = `
@@ -61,7 +60,8 @@ const toolDiscipline = `
 3. 连续失败换策略:同一工具连错 2 次就停下来换方法(先读文件/查 schema/整文件重写/换工具);相同调用不要重复,熔断前监听会注入纠正,照纠正做。
 4. 探索超阈值派 subagent:大范围只读探索、独立审查、多个互不依赖的调查,用 subagent 工具委派(explore=只读探索,review=独立审查),prompt 写清目标/范围/验收;不要把几十次只读调用堆在自己上下文里。
 5. 完成前验证:有写入必须跑构建/测试并把结果写进 evidence;plan 没全完成、验收步没证据、写后未验证时不要宣称完成,会被完成核对打回。
-6. 人格与记忆分开:名字、性格、语气、价值观属于 SOUL.md(家目录根文件,用户在机器人对话框灵魂页改);memory_write 只记事实、偏好与决定,不要把「我叫什么/我是什么性格」写进记忆。`
+6. 验证分级:先跑目标包/受影响包的构建与测试,再考虑全量;全量或预期超过一分钟的命令用 background_run 后台跑、background_wait 等结果,不要前台反复重试;-count=1 慎用(绕过缓存让全量更慢);管道(如 | Select-Object)会掩盖退出码,判成败要看输出里的 FAIL 而不是工具状态;每完成一步及时 plan_update,不要攒到最后。
+7. 人格与记忆分开:名字、性格、语气、价值观属于 SOUL.md(家目录根文件,用户在机器人对话框灵魂页改);memory_write 只记事实、偏好与决定,不要把「我叫什么/我是什么性格」写进记忆。`
 
 // builtinBotTemplates 的顺序就是「新建机器人」里角色卡片的展示顺序。
 var builtinBotTemplates = []BotTemplate{{

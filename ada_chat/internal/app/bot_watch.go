@@ -24,8 +24,10 @@ const (
 	WatchReasonContextHigh     = "context-high"
 )
 
-// 慢路阈值:快路 12 步 hint、20 步 warning;慢路 16 步介入并走
-// hint→warning→paused 阶梯,赶在回合结束前拦住探索型空转。
+// 慢路阈值:快路 12 步 hint、20 步 warning;慢路 16 步介入。
+// 阶梯封顶按原因分:探索/plan 停滞/上下文/空闲最高 warning 注入,
+// 绝不停轮(验证阶段被误报 paused 终止任务的教训);paused 只留给
+// 工具同类失败连击/相同失败调用重复这类硬卡死。
 const (
 	botWatchExploreThreshold = 16
 	botWatchErrorStreak      = 3
@@ -65,6 +67,28 @@ type botWatchSignals struct {
 
 var botWatchErrCodeRe = regexp.MustCompile(`\bE[A-Z]{3,}\b`)
 
+// botWatchVerifyRe 识别验证型 shell 命令(构建/测试/检查):跑验证是
+// 推进不是探索,连跑多少步都不累计探索计数。快路 watch-policy 同口径。
+var botWatchVerifyRe = regexp.MustCompile(`(?i)\b(go\s+(test|build|vet)|npm\s+(test|run)|yarn\s+(test|build)|pnpm\s+(test|run)|cargo\s+(test|build|check)|pytest|dotnet\s+(test|build)|mvn\s+(test|verify)|gradle\w*\s+(test|build|check)|make\s+(test|check|build)|tsc|eslint|gofmt|staticcheck)\b`)
+
+// botWatchProgressTool 是不计探索的推进型工具:plan 同步、委派、后台等待。
+var botWatchProgressTool = map[string]bool{
+	"plan_set": true, "plan_update": true, "subagent": true,
+	"background_wait": true, "background_status": true, "background_list": true,
+}
+
+// botWatchIsVerifyShell 判断一次 shell 调用是不是验证动作:
+// 命令命中构建/测试词表,或本轮已有写入后的 run_shell(在对改动做事)。
+func botWatchIsVerifyShell(name, args string, writes int) bool {
+	if name != "run_shell" && name != "background_run" {
+		return false
+	}
+	if writes > 0 && name == "run_shell" {
+		return true
+	}
+	return botWatchVerifyRe.MatchString(args)
+}
+
 func botWatchScanSignals(s *Session) botWatchSignals {
 	var sig botWatchSignals
 	if s == nil || len(s.Messages) == 0 {
@@ -88,11 +112,13 @@ func botWatchScanSignals(s *Session) botWatchSignals {
 			sig.writes++
 			sig.verified = false
 			sig.exploreSinceWrite = 0
-		} else {
-			sig.exploreSinceWrite++
-			if !failed && tc.Name == "run_shell" && sig.writes > 0 {
+		} else if botWatchProgressTool[tc.Name] || botWatchIsVerifyShell(tc.Name, tc.Args, sig.writes) {
+			// 推进/验证不计探索;验证型 shell 同时算已验证。
+			if tc.Name == "run_shell" || tc.Name == "background_run" {
 				sig.verified = true
 			}
+		} else {
+			sig.exploreSinceWrite++
 		}
 		if failed {
 			cat := botWatchErrCodeRe.FindString(tc.Result)
@@ -179,12 +205,22 @@ func botWatchText(bot *Bot, sig botWatchSignals, reasons []string, level string)
 	case "hint":
 		sb.WriteString("请换策略推进:核对参数/原文、落盘第一版或派 subagent,不要原样重试。")
 	case "warning":
-		sb.WriteString("再次提醒:立即换策略并回报当前进度与下一步;再无改善监听将暂停本轮请用户裁决。")
+		sb.WriteString("再次提醒:立即换策略并回报当前进度与下一步。")
 	case "paused":
 		sb.WriteString("监听已暂停本轮,请用户裁决:继续(发「继续」)、改方向,或停止。")
 	}
 	sb.WriteString("(宿主监听自动注入,不是用户消息。)")
 	return sb.String()
+}
+
+// botWatchPausable 判断原因集是否够格暂停停轮:只有硬卡死类。
+func botWatchPausable(reasons []string) bool {
+	for _, r := range reasons {
+		if r == WatchReasonToolFailures || r == WatchReasonRepeatedCall {
+			return true
+		}
+	}
+	return false
 }
 
 // scanBotSessions 是慢路一次扫描+干预;只在 UI 线程调用。
@@ -230,7 +266,13 @@ func (a *App) scanBotSessions(now time.Time, cfg WatchConfig) int {
 		if st.level == 2 {
 			level = "warning"
 		} else if st.level >= 3 {
-			level = "paused"
+			// paused 只给硬卡死:同类失败连击/相同失败调用重复。
+			// 探索类信号封顶 warning,注入后继续,不停轮。
+			if botWatchPausable(reasons) {
+				level = "paused"
+			} else {
+				level = "warning"
+			}
 		}
 		text := botWatchText(bot, sig, reasons, level)
 		s.WatchEvents = append(s.WatchEvents, BotWatchEvent{At: now, Level: level, Reasons: reasons, Text: text, Source: "慢路"})
@@ -361,7 +403,7 @@ func (a *App) WatchPanelInfo() WatchPanelInfo {
 		Ladder: []string{
 			"hint:注入纠正提示(参数对照/落盘第一版/派 subagent)",
 			"warning:要求换策略并回报进度与下一步",
-			"paused:慢路暂停本轮,请用户裁决(继续/改方向/停止)",
+			"paused:仅工具同类失败连击/相同失败调用重复时暂停本轮请用户裁决;探索类信号最高 warning,不停轮",
 		},
 	}
 	names := map[int]string{}

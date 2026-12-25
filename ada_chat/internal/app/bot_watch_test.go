@@ -21,7 +21,7 @@ func exploreTools(n int) []*ToolCall {
 	return out
 }
 
-// 只探索场景:慢路在熔断前注入 hint,阶梯 hint→warning→paused,事件落盘。
+// 只探索场景:慢路注入 hint→warning 封顶,探索类信号绝不停轮(批 O3)。
 func TestBotWatchExploreLadder(t *testing.T) {
 	now := time.Now()
 	a := &App{
@@ -49,14 +49,14 @@ func TestBotWatchExploreLadder(t *testing.T) {
 	}
 	a.Sessions[0].Updated = now.Add(6 * time.Minute)
 	if got := a.scanBotSessions(now.Add(6*time.Minute), cfg); got != 1 {
-		t.Fatalf("第三级应 paused,实际 %d", got)
+		t.Fatalf("第三级应再 warning,实际 %d", got)
 	}
 	evs = a.Sessions[0].WatchEvents
-	if evs[len(evs)-1].Level != "paused" {
-		t.Fatalf("第三级应是 paused: %+v", evs)
+	if evs[len(evs)-1].Level != "warning" {
+		t.Fatalf("探索类信号封顶 warning,不得 paused: %+v", evs)
 	}
-	if a.Sessions[0].Running() {
-		t.Fatal("paused 应停掉本轮")
+	if !a.Sessions[0].Running() {
+		t.Fatal("探索类信号不得停轮")
 	}
 }
 
@@ -157,5 +157,66 @@ func TestNoteWatchAlertBridgeAndPanelInfo(t *testing.T) {
 		if !found {
 			t.Fatalf("面板口径缺 %q: %s", want, joined)
 		}
+	}
+}
+
+// 验证阶段连跑测试不误报:验证型 shell 不计探索,16+ 步也不触发。
+func TestBotWatchVerifyShellNotExplore(t *testing.T) {
+	now := time.Now()
+	var tools []*ToolCall
+	for i := 0; i < 20; i++ {
+		tools = append(tools, &ToolCall{
+			ID: fmt.Sprint(i), Name: "run_shell", State: ToolDone,
+			Args: `{"command":"go test ./internal/sftp/ -count=1","title":"验证"}`,
+		})
+	}
+	s := runningSession(1, 1, tools)
+	s.Updated = now
+	sig := botWatchScanSignals(s)
+	if sig.exploreSinceWrite != 0 {
+		t.Fatalf("验证型 shell 不应计探索,实际 %d", sig.exploreSinceWrite)
+	}
+	if reasons := botWatchReasons(s, sig, now, DefaultWatchConfig()); len(reasons) != 0 {
+		t.Fatalf("验证阶段不应触发监听: %v", reasons)
+	}
+	// 写入后的任意 run_shell 同样是推进。
+	tools2 := []*ToolCall{{ID: "w", Name: "edit_file", State: ToolDone}}
+	for i := 0; i < 20; i++ {
+		tools2 = append(tools2, &ToolCall{ID: fmt.Sprint(i), Name: "run_shell", State: ToolDone, Args: `{"command":"./check.sh"}`})
+	}
+	s2 := runningSession(2, 1, tools2)
+	if sig2 := botWatchScanSignals(s2); sig2.exploreSinceWrite != 0 || !sig2.verified {
+		t.Fatalf("写后 shell 应算验证不计探索: %+v", sig2)
+	}
+}
+
+// 硬卡死仍可 paused:同类失败连击走满阶梯后停轮请裁决。
+func TestBotWatchErrorStreakStillPauses(t *testing.T) {
+	now := time.Now()
+	var tools []*ToolCall
+	for i := 0; i < 3; i++ {
+		tools = append(tools, &ToolCall{
+			ID: fmt.Sprint(i), Name: "edit_file", Args: `{"path":"a"}`,
+			State: ToolFailed, Result: "ESCHEMA: 缺 new",
+		})
+	}
+	a := &App{
+		Bots:     []*Bot{{ID: 1, Name: "程序员"}},
+		Sessions: []*Session{runningSession(1, 1, tools)},
+	}
+	a.Sessions[0].Updated = now
+	cfg := DefaultWatchConfig()
+	for _, at := range []time.Duration{0, 3 * time.Minute, 6 * time.Minute} {
+		a.Sessions[0].Updated = now.Add(at)
+		if got := a.scanBotSessions(now.Add(at), cfg); got != 1 {
+			t.Fatalf("第 %v 应干预 1 次,实际 %d", at, got)
+		}
+	}
+	evs := a.Sessions[0].WatchEvents
+	if evs[len(evs)-1].Level != "paused" {
+		t.Fatalf("硬卡死第三级应 paused: %+v", evs)
+	}
+	if a.Sessions[0].Running() {
+		t.Fatal("paused 应停掉本轮")
 	}
 }

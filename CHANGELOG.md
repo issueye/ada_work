@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 监听不再误伤验证阶段（批 O3）
+
+- **验证型 shell 不计探索**：快路 watch-policy 与宿主慢路同口径——构建/测试/检查类命令、写后 run_shell、plan 同步、subagent、后台等待都算推进，连跑 20 步验证不触发探索警告。
+- **paused 降级**：探索/plan 停滞/上下文/空闲信号最高 warning 注入、绝不停轮；paused 只保留给工具同类失败连击/相同失败调用重复。监听面板阶梯文案同步。
+- **验证分级进工具纪律**：目标包→受影响包→全量后台化、-count=1 慎用、管道掩盖退出码、plan_update 及时。run_shell 的 CPU 超限错误附拆小/后台化提示。
+
 ### 长命令不再被 CPU 预算误杀（批 O1）
 
 - **等待型宿主方法改异步**：`ada:shell.run/exec`、`ada:jobs.wait`、`ada:ask.ask`、`ada:llm.complete`、`ada:subagent.run`、`ada:tools.invoke` 改走 dispatchAsync 返回 Promise。此前同步 dispatch 按住事件循环，CPU 预算探针跑不到，等子进程被误计忙碌，超过 30 秒的命令（go test 全量等）必死且运行时作废。仓内消费者（shell/background/git/command/ask/subagent/tool-helper、compaction、retrospect）与 SDK 类型同步改 async/await。`ada:host.invoke` 多为快速 CRUD，本批未改。

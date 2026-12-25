@@ -89,3 +89,21 @@ func TestExploreDefaultThresholdAndWarningEscalation(t *testing.T) {
 		}
 	}
 }
+
+// 验证阶段连跑测试不误报:验证型 shell 与推进型工具不计探索(批 O3)。
+func TestVerifyShellNotExplore(t *testing.T) {
+	tr := newTracker(config{ExploreThreshold: 4, PlanStaleSteps: -1})
+	verify := tools.CallInfo{Name: "run_shell", SessionID: "s", Args: []byte(`{"command":"go test ./... -count=1"}`)}
+	for i := 0; i < 20; i++ {
+		if a := tr.observe(verify, okResult()); a != nil {
+			t.Fatalf("验证型 shell 不应触发探索提醒: %+v", a)
+		}
+	}
+	for _, name := range []string{"plan_update", "subagent", "background_wait"} {
+		for i := 0; i < 10; i++ {
+			if a := tr.observe(tools.CallInfo{Name: name, SessionID: "s"}, okResult()); a != nil {
+				t.Fatalf("%s 是推进型工具,不应计探索: %+v", name, a)
+			}
+		}
+	}
+}
