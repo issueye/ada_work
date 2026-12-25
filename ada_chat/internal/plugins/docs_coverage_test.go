@@ -1,0 +1,34 @@
+package plugins
+
+// 对外 API 文档覆盖率门禁(批 H5):宿主注册的每个 UI 槽位必须以
+// 全名出现在技能 ui-plugin.md §1 全集表(缩写如 `.center` 不算,
+// 作者照抄缩写会装载失败)。新增槽位先补表(位置/形态/打开方式),
+// 再加 registeredSlots。
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestSlotsDocumented(t *testing.T) {
+	const ref = "../../../ada_go/plugins/tool/plugin-helper/skills/plugin-authoring/references/ui-plugin.md"
+	raw, err := os.ReadFile(ref)
+	if err != nil {
+		t.Fatalf("读文档 %s 失败: %v(文档被移动时同步改本门禁的路径)", ref, err)
+	}
+	doc := string(raw)
+	if len(registeredSlots) < 19 {
+		t.Fatalf("槽位抽取异常:registeredSlots 只有 %d 个,清单可能被拆散,请收敛回可枚举清单", len(registeredSlots))
+	}
+	seen := map[string]bool{}
+	for _, slot := range registeredSlots {
+		if seen[slot] {
+			t.Errorf("槽位 %q 在 registeredSlots 里重复登记", slot)
+		}
+		seen[slot] = true
+		if !strings.Contains(doc, "`"+slot+"`") {
+			t.Errorf("槽位 %q 已注册但未以全名出现在技能 ui-plugin.md,请在 %s §1 全集表补一行(位置/形态/打开方式)", slot, ref)
+		}
+	}
+}

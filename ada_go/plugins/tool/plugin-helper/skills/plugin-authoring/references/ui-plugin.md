@@ -20,7 +20,7 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 
 一句话:**编译期安全 + 能力白名单 + 命名空间,不等于运行时权限隔离**。插件与宿主同进程同 loop。
 
-## 1. 槽位全集(18 个)
+## 1. 槽位全集(19 个)
 
 `ada_chat` 已注册的槽位(声明未注册的槽位会让装载失败):
 
@@ -38,7 +38,7 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 | `composer.action` | 输入框按钮行 | 一行动作按钮 |
 | `composer.stats` | 输入框下用量行 | 一行统计(内置 session-stats 用) |
 | `composer.above.row` | 输入框上方浮动区整行 | 不进布局,浮在对话上 |
-| `composer.above.left` / `.center` / `.right` | 输入框上方浮动区左/中/右段 | 同上 |
+| `composer.above.left` / `composer.above.center` / `composer.above.right` | 输入框上方浮动区左/中/右段 | 同上 |
 | `chat.header_action` | 会话头部 | 动作按钮(注意不是 `chat.header`) |
 | `settings.tab` | 设置页 | 插件自己的页签内容 |
 | `command` | 命令面板 | 命令条目 |

@@ -1,6 +1,7 @@
 package bridge
 
-// tool_module.go 是 ada:tool 核心模块:TS 工具插件共用的纯函数助手
+// tool_module.go 是 ada:tool / ada:store 两个核心模块的 shim 源码:
+// ada:tool 是 TS 工具插件共用的纯函数助手
 // (errText/ok/fail/denied/clip/clipRunes)。此前 14 个插件各存一份
 // errText、10 份 ok/fail、十余份 clip 变体,改工具结果形状要逐个改。
 //
@@ -39,4 +40,15 @@ export function clip(s, max, marker) {
 export function clipRunes(s, n) {
   return clip(s, n);
 }
+`
+
+// storeModuleJS 是 ada:store 的模块源码:ctx.store 的模块形式,
+// 插件私有、进程内 KV,重启不保留。与 ada:tool 同为核心模块,
+// 任何 host 白名单下都保留。抽成常量供文档覆盖率门禁静态抽
+// export 名(见 docs_coverage_test.go)。
+const storeModuleJS = `const host = globalThis.__adaHost;
+export function get(key) { return host.store.get(String(key)); }
+export function set(key, value) { host.store.set(String(key), value); }
+export function remove(key) { host.store.delete(String(key)); }
+export function list(prefix) { return host.store.list(String(prefix || "")); }
 `

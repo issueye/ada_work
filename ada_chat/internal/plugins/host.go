@@ -34,8 +34,10 @@ import (
 	"ada_chat/internal/design"
 )
 
-// 宿主注册给插件的槽位。
-var slots = []string{
+// registeredSlots 是宿主注册给插件的全部槽位(可枚举清单):
+// 注册循环与文档覆盖率门禁(docs_coverage_test.go)共用这一份,
+// 新增槽位只加这里并同步技能 ui-plugin.md §1 全集表。
+var registeredSlots = []string{
 	plugin.SlotSidebarItem,
 	plugin.SlotComposerAction,
 	plugin.SlotChatHeader,
@@ -46,6 +48,15 @@ var slots = []string{
 	SlotComposerAboveCenter,
 	SlotComposerAboveRight,
 	SlotComposerAboveRow,
+	SlotComposerStats,
+	SlotDialogLayer,
+	SlotBotMenu,
+	SlotPageMain,
+	SlotDrawerRight,
+	plugin.SlotPanelRight,
+	plugin.SlotWindowMain,
+	SlotWindowPet,
+	plugin.SlotMessageRenderer,
 }
 
 // SlotDialogLayer 是插件自绘模态弹窗的常驻槽位:宿主每帧画一次,
@@ -355,10 +366,7 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 			"subscriptionId": subID, "queue": queue,
 		})
 	})
-	allSlots := append(append([]string(nil), slots...), SlotComposerStats,
-		SlotDialogLayer, SlotBotMenu, SlotPageMain, SlotDrawerRight, plugin.SlotPanelRight,
-		plugin.SlotWindowMain, SlotWindowPet, plugin.SlotMessageRenderer)
-	for _, s := range allSlots {
+	for _, s := range registeredSlots {
 		if err := aa.RegisterSlot(s); err != nil {
 			_ = aa.Stop()
 			return nil, fmt.Errorf("注册槽位 %s: %w", s, err)

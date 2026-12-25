@@ -120,7 +120,7 @@ plugins/<id>/
 ```
 
 - 组件放 `<id>/ui/*.tsx`（`ui.dir`，缺省 `ui`）；顶层 `entry` 是后端入口，**不是组件名**。
-- 桌面宿主槽位（`ui.slots[].slot`）共 18 个，全集与形态操作表单源在技能
+- 桌面宿主槽位（`ui.slots[].slot`）共 19 个，全集与形态操作表单源在技能
   `references/ui-plugin.md` §1；原理侧只记边界：槽位由宿主注册
   （常量在 `ada_t/plugin` 与 `ada_chat/internal/plugins`），声明未注册槽位
   装载失败；插件只声明「放哪个槽位、用哪个组件」，位置/尺寸/主题归宿主，

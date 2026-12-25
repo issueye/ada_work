@@ -510,12 +510,7 @@ func (p *Plugin) Apply(ctx contract.Context, cfg contract.Config) (contract.Disp
 	}()
 	modules := map[string]*moejs.Module{}
 	// ada:store 是 ctx.store 的模块形式:插件私有、进程内 KV;重启不保留。
-	storeMod, cerr := moejs.Compile("ada:store", `const host = globalThis.__adaHost;
-export function get(key) { return host.store.get(String(key)); }
-export function set(key, value) { host.store.set(String(key), value); }
-export function remove(key) { host.store.delete(String(key)); }
-export function list(prefix) { return host.store.list(String(prefix || "")); }
-`)
+	storeMod, cerr := moejs.Compile("ada:store", storeModuleJS)
 	if cerr != nil {
 		return nil, contract.Wrap(contract.CodeInvalid, cerr, "JS 插件 %s 注入模块编译失败", p.opts.Name)
 	}

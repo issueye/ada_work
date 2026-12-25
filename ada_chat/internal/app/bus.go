@@ -266,7 +266,7 @@ func (a *App) BusDrainPlugin(pluginID, subscriptionID string, limit int) (BusUID
 	for _, env := range res.Messages {
 		out.Messages = append(out.Messages, BusUIMessage{
 			ID: env.ID, Topic: env.Topic, From: fromName(env), Kind: string(env.From.Kind),
-			At: env.At.Format(time.RFC3339), Text: clipBusText(env.Text, 4000),
+			At: env.At.Format(time.RFC3339), Text: clipBusText(env.Text, busUIPollTextRunes),
 			Attrs: env.Attrs, ReplyTo: env.ReplyTo, CorrelationID: env.CorrelationID,
 		})
 	}
@@ -294,6 +294,12 @@ func (a *App) BusRemoveAllPluginSubs() int {
 func (a *App) SetBusUIHook(fn func(pluginID, subscriptionID string, queue int)) {
 	a.onBusUI = fn
 }
+
+// busUIPollTextRunes 是 UI poll 拉取时正文的截断上限(rune):
+// 面板要 JSON.parse 的正文必须按此上限设计,超长会被静默截断。
+// 数值是对外契约,技能 fullstack.md 限额表必须同步
+// (门禁见 docs_coverage_test.go)。
+const busUIPollTextRunes = 4000
 
 // clipBusText 截断过长的正文，保留换行；UI 面板不展示完整 agent 长文。
 func clipBusText(s string, n int) string {
