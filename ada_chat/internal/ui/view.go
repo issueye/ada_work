@@ -243,8 +243,12 @@ type UI struct {
 	// botEnvRows/botEnvErr 是「环境变量」编辑器的行与校验错误。
 	botEnvRows []botEnvRow
 	botEnvErr  string
-	// botTab 是机器人对话框当前的页:0 基本 / 1 提示词 / 2 环境变量。
+	// botTab 是机器人对话框当前的页:0 基本 / 1 提示词 / 2 灵魂 / 3 环境变量。
 	botTab int
+	// botSoulOrig 是编辑时读到的 SOUL.md 原文;保存时与草稿比对,没改就不写盘。
+	// botSoulTruncated 表示原文超注入上限,灵魂页据此明示。
+	botSoulOrig      string
+	botSoulTruncated bool
 	// botTemplateKey 是新建机器人对话框里选中的模板 key(空表示不用模板)。
 	botTemplateKey string
 	// botAutoName 是选中角色模板时自动填入的名字；用户没改过它时，

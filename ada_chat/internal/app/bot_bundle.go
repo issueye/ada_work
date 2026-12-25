@@ -9,6 +9,7 @@ package app
 // 包结构:
 //
 //	manifest.json            资料与统计(format/version/bot/skills/memorySize)
+//	files/SOUL.md            人格/语气/价值观(家目录整棵进包,随之导出导入)
 //	files/skills/...         机器人私有技能
 //	files/data/memory.json   个人长期记忆
 //	files/data/tasks.json    任务清单

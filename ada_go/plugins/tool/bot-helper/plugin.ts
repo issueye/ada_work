@@ -144,7 +144,8 @@ const BOT_GUIDE = [
   "",
   "【字段】",
   "- name:名字,必须与已有机器人不重名(bot_send/bot_read 靠它寻址)。",
-  "- instruction:系统提示词,决定它怎么做事。这是机器人之间最大的差别。",
+  "- instruction:系统提示词(职责),决定它怎么做事。这是机器人之间最大的差别。",
+  "- soul:人格/语气/价值观,创建时写进家目录 SOUL.md,注入顺序在职责之前;不传用模板带的或默认模板生成。",
   "- description:一句话说明它擅长什么,给人看,也方便挑目标。",
   "- permission:read-only / workspace-write / danger-full-access。" +
     "read-only 只能读;workspace-write 能改工作区与 /tmp;danger-full-access 不限。" +
@@ -454,7 +455,8 @@ export function apply(ctx: Ctx): void {
           },
           model: { type: "string", description: "模型 id;不传时跟随当前供应商的默认模型" },
           thinking: { type: "string", description: "思考等级标签(如 low/medium/high);不传时跟随模型配置" },
-          instruction: { type: "string", description: "系统提示词,描述这个机器人该怎么做事" },
+          instruction: { type: "string", description: "系统提示词(职责),描述这个机器人该怎么做事" },
+          soul: { type: "string", description: "人格/语气/价值观(Markdown),写进家目录 SOUL.md,注入在职责之前;不传用模板或默认模板" },
           description: { type: "string", description: "一句话说明这个机器人擅长什么" },
           orchestration: {
             type: "boolean",
@@ -484,6 +486,7 @@ export function apply(ctx: Ctx): void {
           model: str(args && args.model),
           thinking: str(args && args.thinking),
           instruction: str(args && args.instruction),
+          soul: str(args && args.soul),
           description: str(args && args.description),
           orchestration: args && args.orchestration === true,
           role: str(args && args.role),

@@ -380,6 +380,9 @@ type Bot struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
+	// Soul 只在创建时用:新建机器人把这份灵魂写进家目录 SOUL.md(空则用
+	// 角色模板带的,再空用默认模板)。灵魂的正本是那个文件,不进 state.json。
+	Soul string `json:"-"`
 	// Permission 是这个机器人进程的权限档位：read-only / workspace-write /
 	// danger-full-access。空值按工作区修改处理；它注入 ADA_BOT_PERMISSION，进程级生效。
 	Permission string `json:"permission,omitempty"`
@@ -1534,6 +1537,11 @@ func (a *App) newBot(b Bot) (*Bot, error) {
 	if err := a.installTemplateSkills(b.ID, tpl); err != nil {
 		return nil, err
 	}
+	// 灵魂文件与家目录一起出生:显式给的 > 角色模板带的 > 默认模板。
+	if err := a.ensureBotSoul(&b, tpl); err != nil {
+		return nil, err
+	}
+	b.Soul = "" // 已落进 SOUL.md,记录里不留副本
 	a.Workspace = abs
 	a.Bots = append([]*Bot{&b}, a.Bots...)
 	if a.Bus != nil {

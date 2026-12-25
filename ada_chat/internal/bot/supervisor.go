@@ -428,7 +428,9 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	env := append(os.Environ(),
 		EnvName+"="+b.Name,
 		EnvModel+"="+b.Model,
-		EnvInstruction+"="+workspaceTempInstruction(b.Instruction, ws),
+		// 系统提示拼装顺序:SOUL.md(人格)在前、Instruction(职责)在后,
+		// 临时文件规则最后追加。契约见 app.BotInstructionWithSoul。
+		EnvInstruction+"="+workspaceTempInstruction(s.app.BotInstructionWithSoul(b), ws),
 		EnvWorkspace+"="+ws,
 		EnvPermission+"="+app.EffectivePermission(b.Permission),
 	)

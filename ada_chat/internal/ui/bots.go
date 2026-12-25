@@ -636,6 +636,9 @@ func (u *UI) applyBotTemplate(t app.BotTemplate) {
 	}
 	d.Description = t.Description
 	d.Instruction = t.Instruction
+	if strings.TrimSpace(t.Soul) != "" {
+		d.Soul = t.Soul
+	}
 	if t.Permission != "" {
 		d.Permission = t.Permission
 	}
@@ -679,7 +682,10 @@ func (u *UI) openBotDialog() {
 	u.botCollabPick = 0
 	u.botTemplateKey = ""
 	u.botAutoName = ""
+	u.botSoulOrig = ""
+	u.botSoulTruncated = false
 	u.botDraft = app.Bot{
+		Soul:       app.DefaultSoulTemplate(""),
 		Workspace:  u.App.Workspace,
 		Icon:       icon,
 		Color:      botGlyphColor(icon),
@@ -701,7 +707,11 @@ func (u *UI) openBotEdit(b *app.Bot) {
 	u.botEditID = b.ID
 	u.botTemplateKey = ""
 	u.botAutoName = ""
+	soul, truncated, _ := u.App.ReadBotSoul(b.ID)
+	u.botSoulOrig = soul
+	u.botSoulTruncated = truncated
 	u.botDraft = app.Bot{
+		Soul:        soul,
 		Name:        b.Name,
 		Description: b.Description,
 		Instruction: b.Instruction,
@@ -773,12 +783,23 @@ func (u *UI) botDialog(c *mui.Context) {
 	env, envErr := rowsToEnv(u.botEnvRows)
 	if envErr != "" {
 		u.botEnvErr = envErr
-		u.botTab = 2
+		u.botTab = 3
 		c.Invalidate()
 		return
 	}
 	u.botDraft.Env = env
 	if u.botEditID != 0 {
+		// 灵魂正本是家目录 SOUL.md,不在 Bot 记录里:改了才写,写失败就停在
+		// 灵魂页报错,不先把其它资料存了再让用户以为灵魂也存上了。
+		if strings.TrimSpace(u.botDraft.Soul) != strings.TrimSpace(u.botSoulOrig) {
+			if err := u.App.WriteBotSoul(u.botEditID, u.botDraft.Soul); err != nil {
+				u.botErr = err.Error()
+				u.botTab = 2
+				c.Invalidate()
+				return
+			}
+			u.botSoulOrig = strings.TrimSpace(u.botDraft.Soul)
+		}
 		bot, err := u.App.UpdateBot(u.botEditID, u.botDraft)
 		if err != nil {
 			u.botDirErr = err.Error()
@@ -855,9 +876,9 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 		// 在首屏可见；提示词与环境变量页不再保留半屏空白。内容超出仍由右侧
 		// Scroll 承载，标题栏与底部动作固定。
 		height := float32(620)
-		if u.botTab == 1 {
+		if u.botTab == 1 || u.botTab == 2 {
 			height = 360
-		} else if u.botTab == 2 {
+		} else if u.botTab == 3 {
 			height = 300
 		}
 		mui.Row(c).AlignItems(mui.Stretch).Height(height).Gap(0).Children(func() {
@@ -865,7 +886,7 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 				u.botTabs(c)
 			})
 			mui.Column(c).Width(1).Shrink(0).Background(tk.Border)
-			if u.botTab == 1 {
+			if u.botTab == 1 || u.botTab == 2 {
 				mui.Column(c).Grow(1).Basis(0).Padding(0, space2XL, 0, space2XL).Children(func() {
 					u.botPane(c, tk, u.botTab)
 				})
@@ -890,6 +911,7 @@ func (u *UI) botTabs(c *mui.Context) {
 	}{
 		{"基本", lucide.Bot()},
 		{"提示词", lucide.MessageSquare()},
+		{"灵魂", lucide.Sparkles()},
 		{"环境变量", lucide.Terminal()},
 	}
 	mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
@@ -926,6 +948,25 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			}).Label("系统提示词")
 		})
 	case 2:
+		// 灵魂页与提示词页同形:整宽文本域。灵魂是人格底色,注入在职责
+		// (系统提示词)之前;正本是家目录 SOUL.md,也可以直接改那个文件。
+		mui.Column(c).Gap(spaceSM).Children(func() {
+			mui.Text(c, "灵魂 SOUL.md").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
+			mui.Text(c, "人格、语气与价值观。进程启动时注入在系统提示词之前，冲突时以职责为准；保存后下次启动生效。新建机器人会自动生成模板，编辑时清空保存则删除该文件。").
+				FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
+			if u.botSoulTruncated {
+				mui.Text(c, "当前 SOUL.md 超过注入上限，注入时会被截断并明示；请精简。").
+					FontSize(fontCaption).TextColor(tk.Error)
+			}
+			if u.botErr != "" {
+				mui.Text(c, u.botErr).FontSize(fontCaption).TextColor(tk.Error)
+			}
+			kit.TextArea(c, &d.Soul, field.TextAreaProps{
+				Variant: field.InputOutlined, Placeholder: "# 人格\n- 直接、可靠…",
+				MinRows: 12, MaxRows: 18,
+			}).Label("灵魂 SOUL.md")
+		})
+	case 3:
 		mui.Column(c).Gap(spaceSM).Children(func() {
 			mui.Text(c, "环境变量").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
 			mui.Text(c, "只对这个机器人的进程生效；同名变量覆盖全局设置，环境不同会各起一个进程。").

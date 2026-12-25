@@ -19,7 +19,7 @@ leader 在协作页开启、逐个加成员。
 | `role-tester` | 测试 | 工作区修改 | `quality-assurance` 质量保障与验收测试；`test-design` 测试用例设计；`bug-reporting` 缺陷报告与分诊；`automation-testing` 自动化测试工程 |
 | `role-product-manager` | 产品经理 | 工作区修改 | `product-requirements` 产品需求分析；`user-research-synthesis` 用户研究整理；`prioritization-and-roadmap` 需求优先级与路线图；`acceptance-criteria` 验收标准设计 |
 
-每个模板有名称、一句话介绍、默认图标与颜色、系统提示词、权限和技能 id。
+每个模板有名称、一句话介绍、默认图标与颜色、系统提示词（职责）、灵魂（人格/语气/价值观，创建时写进家目录 `SOUL.md`，注入在职责之前）、权限和技能 id。
 资料集中在 `internal/app/role_templates.go`；技能正文在
 `internal/app/role_skills/<id>/SKILL.md`，通过 `go:embed` 随二进制发布。
 五个角色各 4 个技能，共 20 个互不重复，按角色职责拆成可直接使用的方法，

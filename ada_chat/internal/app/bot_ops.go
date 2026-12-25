@@ -206,6 +206,9 @@ type BotCreateInput struct {
 	// Thinking 是思考等级标签;不传时跟随模型配置,原样注入 ADA_LLM_THINKING。
 	Thinking    string `json:"thinking,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
+	// Soul 是人格/语气/价值观:创建时写进家目录 SOUL.md,注入顺序在职责之前。
+	// 不传时用模板带的,再没有用默认模板生成。
+	Soul        string `json:"soul,omitempty"`
 	Description string `json:"description,omitempty"`
 	// Orchestration 为 true 时把新机器人直接加进**发起方自己的编排名单**
 	// (成员身份先于进程启动写好,见 CreateOrchMember);发起方没有编排时报错,
@@ -234,7 +237,7 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 	// 模板先展开成默认值,下面的校验与创建都用展开后的结果。
 	// 名字必填这一条在模板之后才判:只有模板、不填名字也是合法的。
 	draft, tpl, err := a.applyTemplate(Bot{
-		Name: in.Name, Description: in.Description, Instruction: in.Instruction,
+		Name: in.Name, Description: in.Description, Instruction: in.Instruction, Soul: in.Soul,
 		Permission: in.Permission, Model: in.Model, Thinking: in.Thinking, Icon: "bot",
 	}, in.Template)
 	if err != nil {
@@ -283,7 +286,7 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 			memberWS = o.Workspace
 		}
 		bot, err := a.CreateOrchMember(from.ID, Bot{
-			Name: name, Description: draft.Description, Instruction: draft.Instruction,
+			Name: name, Description: draft.Description, Instruction: draft.Instruction, Soul: draft.Soul,
 			Workspace: memberWS, Permission: permission, Model: draft.Model,
 			Thinking: draft.Thinking, Icon: botIcon(draft.Icon), Color: draft.Color, Template: draft.Template,
 		})
@@ -303,7 +306,7 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 		return info, nil
 	}
 	bot, err := a.AddBot(Bot{
-		Name: name, Description: draft.Description, Instruction: draft.Instruction,
+		Name: name, Description: draft.Description, Instruction: draft.Instruction, Soul: draft.Soul,
 		Workspace: ws, Permission: permission, Model: draft.Model,
 		Thinking: draft.Thinking, Icon: botIcon(draft.Icon), Color: draft.Color, Template: draft.Template,
 	})

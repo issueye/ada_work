@@ -9,6 +9,7 @@ package app
 //
 // 布局（<家目录根> 默认是 state.json 旁边的 home/，可在设置里改）：
 //
+//	<根>/bots/<id>/SOUL.md          人格/语气/价值观(注入在职责之前,见 bot_soul.go)
 //	<根>/bots/<id>/skills/<技能>/SKILL.md
 //	<根>/bots/<id>/data/{memory.json,mcp.json,tasks.json,schedules.json}
 //	<根>/bots/<id>/plugins/<插件>/

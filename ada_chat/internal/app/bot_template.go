@@ -21,11 +21,13 @@ type BotTemplate struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Instruction string `json:"instruction,omitempty"`
-	Permission  string `json:"permission,omitempty"`
-	Model       string `json:"model,omitempty"`
-	Thinking    string `json:"thinking,omitempty"`
-	Icon        string `json:"icon,omitempty"`
-	Color       string `json:"color,omitempty"`
+	// Soul 是模板带的人格/语气/价值观:创建机器人时写进它的 SOUL.md。
+	Soul       string `json:"soul,omitempty"`
+	Permission string `json:"permission,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Thinking   string `json:"thinking,omitempty"`
+	Icon       string `json:"icon,omitempty"`
+	Color      string `json:"color,omitempty"`
 	// Skills 是模板配套的技能 id；创建机器人时写进它的私有技能目录。
 	// 用户从现有机器人存下来的模板暂时不带技能（技能属于那个机器人的家目录）。
 	Skills []string `json:"skills,omitempty"`
@@ -108,11 +110,13 @@ func (a *App) CreateBotTemplateFromBot(botID int, key, name string) (BotTemplate
 		unique = fmt.Sprintf("%s-%d", key, i)
 	}
 	info := BundleInfoOf(bot)
+	soul, _, _ := a.ReadBotSoul(bot.ID)
 	t := BotTemplate{
 		Key:         unique,
 		Name:        info.Name,
 		Description: info.Description,
 		Instruction: info.Instruction,
+		Soul:        soul,
 		Permission:  info.Permission,
 		Model:       info.Model,
 		Thinking:    info.Thinking,
@@ -160,6 +164,9 @@ func (a *App) applyTemplate(b Bot, key string) (Bot, *BotTemplate, error) {
 	}
 	if strings.TrimSpace(b.Instruction) == "" {
 		b.Instruction = t.Instruction
+	}
+	if strings.TrimSpace(b.Soul) == "" {
+		b.Soul = t.Soul
 	}
 	if strings.TrimSpace(b.Permission) == "" {
 		b.Permission = t.Permission
