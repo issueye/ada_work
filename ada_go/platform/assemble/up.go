@@ -57,51 +57,6 @@ func (e *UpError) Error() string {
 
 func (e *UpError) Unwrap() error { return e.Cause }
 
-// Up 按计划顺序挂载插件。
-//
-// 事务语义:任一插件挂载或就绪失败,已挂载的插件**按逆序卸载**,不留半装状态。
-// 为什么逆序:与内核 effect 栈一致——后装的插件可能依赖先装的,先拆后面的。
-func Up(app *kernel.App, manifests []*plugin.Manifest, plan *Report, lookup Lookup) (*UpReport, error) {
-	if app == nil {
-		return nil, &UpError{Code: CodeUp, Plugin: "-", Cause: errors.New("app 不能为 nil")}
-	}
-	if plan == nil || !plan.OK() {
-		if plan == nil {
-			return nil, &UpError{Code: CodeUp, Plugin: "-", Cause: errors.New("缺少装配计划")}
-		}
-		return nil, plan.Err()
-	}
-	byID := make(map[string]*plugin.Manifest, len(manifests))
-	for _, m := range manifests {
-		byID[m.ID] = m
-	}
-
-	report := &UpReport{Order: append([]string{}, plan.Order...), Fibers: map[string]string{}}
-	mounted := make([]contract.Fiber, 0, len(plan.Order))
-
-	rollback := func(id string, cause error) (*UpReport, error) {
-		var rollbackErrs []error
-		for i := len(mounted) - 1; i >= 0; i-- {
-			if err := mounted[i].Dispose(context.Background()); err != nil {
-				rollbackErrs = append(rollbackErrs, err)
-			}
-		}
-		return report, &UpError{
-			Code: CodeUp, Plugin: id, Cause: cause,
-			RolledBack: len(mounted), RollbackErrs: rollbackErrs,
-		}
-	}
-
-	for _, id := range plan.Order {
-		fiber, err := mountOne(app, byID[id], lookup, report)
-		if err != nil {
-			return rollback(id, err)
-		}
-		mounted = append(mounted, fiber)
-	}
-	return report, nil
-}
-
 // mountOne 挂载一个插件并等待就绪;失败时返回可读错误。
 func mountOne(app *kernel.App, m *plugin.Manifest, lookup Lookup, report *UpReport) (contract.Fiber, error) {
 	if m == nil {
@@ -173,9 +128,14 @@ func verifyProvidedVersions(app *kernel.App, m *plugin.Manifest) error {
 }
 
 // Deferred 是延迟激活插件的句柄:宿主在需要时调用 Ensure 挂载。
+//
+// 它只收计划内(已启用)的 on-demand 插件:被 preset disabled 的清单不在
+// 计划里,Ensure 也不能把它们偷偷挂回来——启停是 preset 的决定,不是宿主
+// 运行时可以绕过的开关。
 type Deferred struct {
 	app           *kernel.App
 	byID          map[string]*plugin.Manifest
+	order         []string // 计划顺序里的 on-demand id,EnsureAll 按此序挂载
 	lookup        Lookup
 	mounted       map[string]contract.Fiber
 	triggers      map[string]bool
@@ -187,8 +147,13 @@ type Deferred struct {
 
 // UpLazy 只挂载 activation=startup 的插件,on-demand 插件留给 Deferred.Ensure。
 //
-// 注意:on-demand 插件如果提供了别人 inject 的服务,依赖它的插件会保持 pending,
-// 直到 Ensure 挂载该插件。装配计划仍按依赖图排序,不区分激活方式。
+// 这是唯一的装配入口:旧的全量挂载路径已删除,「全部挂上」等于 UpLazy 后
+// 立刻 EnsureAll。startup 插件任一失败仍整体逆序回滚,不留半装状态;
+// on-demand 插件的失败在 Ensure 时单独暴露,不回滚已挂载的 startup 插件。
+//
+// 注意:on-demand 插件如果提供了别人 inject 的服务,依赖它的 startup 插件
+// 会保持 pending 直到就绪超时——选型时被 startup 插件依赖的提供者不能标
+// on-demand。装配计划仍按依赖图排序,不区分激活方式。
 func UpLazy(app *kernel.App, manifests []*plugin.Manifest, plan *Report, lookup Lookup) (*UpReport, *Deferred, error) {
 	if app == nil {
 		return nil, nil, &UpError{Code: CodeUp, Plugin: "-", Cause: errors.New("app 不能为 nil")}
@@ -206,9 +171,15 @@ func UpLazy(app *kernel.App, manifests []*plugin.Manifest, plan *Report, lookup 
 
 	report := &UpReport{Order: append([]string{}, plan.Order...), Fibers: map[string]string{}}
 	mounted := make([]contract.Fiber, 0, len(plan.Order))
+	// Deferred 的清单集合只含计划内的 on-demand 插件;startup 清单不进
+	// byID,Ensure 对它们一律报「未知」,与 disabled 同口径。
+	deferredByID := map[string]*plugin.Manifest{}
+	var deferredOrder []string
 	for _, id := range plan.Order {
 		m := byID[id]
 		if m != nil && m.Activation == "on-demand" {
+			deferredByID[id] = m
+			deferredOrder = append(deferredOrder, id)
 			continue
 		}
 		fiber, err := mountOne(app, m, lookup, report)
@@ -221,7 +192,7 @@ func UpLazy(app *kernel.App, manifests []*plugin.Manifest, plan *Report, lookup 
 		mounted = append(mounted, fiber)
 	}
 
-	d := &Deferred{app: app, byID: byID, lookup: lookup, mounted: map[string]contract.Fiber{}, triggers: map[string]bool{}}
+	d := &Deferred{app: app, byID: deferredByID, order: deferredOrder, lookup: lookup, mounted: map[string]contract.Fiber{}, triggers: map[string]bool{}}
 	return report, d, nil
 }
 
@@ -256,9 +227,12 @@ func (d *Deferred) EnsureForService(ctx context.Context, service string) (contra
 	return f, true, nil
 }
 
-// EnsureAll 依次挂载全部 on-demand 插件(按 id 排序),返回成功挂载的 id。
+// EnsureAll 按计划顺序依次挂载全部 on-demand 插件,返回成功挂载的 id。
 //
-// 失败即停止并返回已挂载列表,便于宿主诊断「预热到哪一步」。
+// 按计划序而不是 id 序:插件之间的依赖边与 waterfall 注册顺序都由计划
+// 决定,懒插件彼此依赖时顺序不能在激活期被打乱。
+// 失败即停止并返回已挂载列表,便于宿主诊断「预热到哪一步」;已挂载的
+// 不回滚,宿主修正后再次 EnsureAll 会从失败处继续(已挂载的幂等跳过)。
 func (d *Deferred) EnsureAll(ctx context.Context) ([]string, error) {
 	ids := d.IDs()
 	mounted := make([]string, 0, len(ids))
@@ -366,17 +340,7 @@ func (d *Deferred) TriggerOnEvent(event, id string) (contract.Dispose, error) {
 
 // IDs 返回可延迟激活的插件 id(按计划顺序)。
 func (d *Deferred) IDs() []string {
-	out := make([]string, 0, len(d.byID))
-	// 保持插入顺序意义不大,调用方主要用它诊断;按 id 排序更稳定。
-	ids := make([]string, 0, len(d.byID))
-	for id, m := range d.byID {
-		if m != nil && m.Activation == "on-demand" {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
-	out = append(out, ids...)
-	return out
+	return append([]string(nil), d.order...)
 }
 
 // Ensure 挂载一个 on-demand 插件并等待就绪;重复调用返回同一个 fiber。
@@ -389,6 +353,10 @@ func (d *Deferred) Ensure(ctx context.Context, id string) (contract.Fiber, error
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if f, ok := d.mounted[id]; ok && f != nil && f.State() != contract.Disposed {
+		// Ensure 即「要用」:刷新活动时间,空闲回收不能把刚被点名的插件拆掉。
+		if t, ok := f.(interface{ Touch() }); ok {
+			t.Touch()
+		}
 		return f, nil
 	}
 	m, ok := d.byID[id]

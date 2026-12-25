@@ -81,7 +81,7 @@
 | 功能 | 模块 | 状态 | 证据 | 说明 |
 | --- | --- | --- | --- | --- |
 | 插件内核 | ada_go | 可用 | `ada_go/platform/kernel/` | 作用域、依赖门控、effect 回收、事件分发 |
-| 装配/编排 | ada_go | 可用 | `ada_go/platform/assemble/`、`sched/`、`preset/` | DAG 装配事务与调度；未接线 flow/bundle/quota/expr 已移除 |
+| 装配/编排 | ada_go | 可用 | `ada_go/platform/assemble/`、`sched/`、`preset/`、`host/lazy/` | DAG 装配事务与调度；懒激活已进生产宿主（只挂 startup、首轮前整批激活、空闲 1h 回收）；未接线 flow/bundle/quota/expr 已移除 |
 | seam/provider/policy 三段式 | ada_go | 可用 | `ada_go/plugins/seam/` 等 | 14 个 seam 各有 provider 与 policy |
 | preset 装配 | ada_go | 可用 | `ada_go/platform/preset/` | 未知字段/id 报错；无继承/条件语法 |
 | 第三方插件安装/签名/仓库 | ada_go | 部分 | `ada_go/platform/install/`、`host/registry/` | Ed25519 验签、回滚；仓库只读无上传；组合摘要 v2 覆盖插件目录全部文件（含附加文件），旧签名需重新安装 |

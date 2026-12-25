@@ -41,22 +41,33 @@ func (d *Deferred) Status(id string) (DeferredStatus, bool) {
 	return d.statusLocked(id), true
 }
 
-// Statuses 返回全部 on-demand 插件的状态(按 id 排序),供宿主诊断/日志明示。
+// Statuses 返回全部 on-demand 插件的状态(按计划顺序),供宿主诊断/日志明示。
 func (d *Deferred) Statuses() []DeferredStatus {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	ids := make([]string, 0, len(d.byID))
-	for id, m := range d.byID {
-		if m != nil && m.Activation == "on-demand" {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
-	out := make([]DeferredStatus, 0, len(ids))
-	for _, id := range ids {
+	out := make([]DeferredStatus, 0, len(d.order))
+	for _, id := range d.order {
 		out = append(out, d.statusLocked(id))
 	}
 	return out
+}
+
+// TouchMounted 把全部已挂载的 on-demand 插件标记为刚活动过。
+//
+// 工具插件不提供服务,内核的「服务解析自动 Touch」覆盖不到它们:宿主在
+// 收到外部请求、工具结果等活动信号时调用本方法,空闲回收的 ttl 才从
+// 「最后一次真实活动」起算,而不是从挂载时刻起算。未挂载的不受影响。
+func (d *Deferred) TouchMounted() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, f := range d.mounted {
+		if f == nil || f.State() == contract.Disposed {
+			continue
+		}
+		if t, ok := f.(interface{ Touch() }); ok {
+			t.Touch()
+		}
+	}
 }
 
 func (d *Deferred) statusLocked(id string) DeferredStatus {

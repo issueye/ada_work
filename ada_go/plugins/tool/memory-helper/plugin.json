@@ -3,6 +3,7 @@
   "name": "memory helper (script)",
   "version": "0.1.0",
   "kind": "ts",
+  "activation": "on-demand",
   "entry": "plugin.ts",
   "inject": {"required": ["tools", "host"]},
   "host": ["host", "prompt", "session"],

@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 新增：懒激活接线（批 C2）
+
+- **生产宿主只挂 startup**：`ada` cli/server 改走 `assemble.UpLazy`，旧全量挂载路径 `assemble.Up` 整删（「全部挂上」= UpLazy 后立刻 `Deferred.EnsureAll`）。13 个低频工具插件标 `activation:"on-demand"`（git/http/command/plugin/index/mcp/memory/schedule/subagent/bot/bot-task/bus/workspace helper）；核心链路与有启动副作用者（background 的 job 生命周期、skill/ask/text/shell/tool/plan、policy、投影）保持 startup。rpc-release 口径启动挂载 52→41。
+- **消费前整批激活**：`ada agent` 跑轮次前、`ada rpc` 首个 `session.prompt`/`session.inject` 前激活（hello 与只读查询不激活，闲置机器人零成本）；清单无工具声明字段，逐工具存根会手抄漂移，故不做。hello 插件明细含待激活插件，工具明细激活后才有。
+- **空闲回收**：空闲满 1 小时回收、每 5 分钟检查；控制请求与工具结果刷新活动，长轮次不被误拆；回收后下一次消费自动重新激活（状态重置）。`ada up`/`inspect` 明示未挂载的懒插件。
+
 ### 新增：代码索引 ada_index（全局级 sidecar）
 
 - **进程本体** `plugins/ada_index/`：独立 Go 模块走 procplugin 协议 v2，一个进程管多个工作区（引用计数）。BM25 代码分词（拆 camelCase/snake_case、中文二元组）+ Model2Vec potion-code-16M-v2 静态向量 RRF 融合；Go 按声明切块、其他文本行窗口，块身份为路径+符号名+内容 hash。

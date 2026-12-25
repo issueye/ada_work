@@ -135,8 +135,8 @@ func TestPlanInvalidVersionDeclarationBlocks(t *testing.T) {
 	}
 }
 
-// 不兼容时 Up 一个插件都不挂载(计划阻断在挂载之前)。
-func TestUpVersionMismatchMountsNothing(t *testing.T) {
+// 不兼容时 UpLazy 一个插件都不挂载(计划阻断在挂载之前)。
+func TestUpLazyVersionMismatchMountsNothing(t *testing.T) {
 	provider := mf("fs-local", []string{"fs"}, nil, nil)
 	provider.ProvideVersions = map[string]string{"fs": "1.0.0"}
 	consumer := mf("consumer", nil, []string{"fs"}, nil)
@@ -149,9 +149,9 @@ func TestUpVersionMismatchMountsNothing(t *testing.T) {
 			return nil, nil
 		}), nil
 	}
-	_, err := assemble.Up(newApp(t), ms, assemble.Plan(ms), lookup)
+	_, _, err := assemble.UpLazy(newApp(t), ms, assemble.Plan(ms), lookup)
 	if err == nil || !strings.Contains(err.Error(), "version-mismatch") {
-		t.Fatalf("Up 应以 version-mismatch 失败: %v", err)
+		t.Fatalf("UpLazy 应以 version-mismatch 失败: %v", err)
 	}
 	if mounts != 0 {
 		t.Fatalf("不兼容时不应挂载任何插件,实际构造了 %d 个", mounts)
@@ -159,7 +159,7 @@ func TestUpVersionMismatchMountsNothing(t *testing.T) {
 }
 
 // 声明与实际注册主版本不一致:装配期明示报错并回滚,不静默降级。
-func TestUpRegisteredVersionMismatchRollsBack(t *testing.T) {
+func TestUpLazyRegisteredVersionMismatchRollsBack(t *testing.T) {
 	provider := mf("fs-local", []string{"fs"}, nil, nil)
 	provider.ProvideVersions = map[string]string{"fs": "2.0.0"}
 	consumer := mf("consumer", nil, []string{"fs"}, nil)
@@ -177,7 +177,7 @@ func TestUpRegisteredVersionMismatchRollsBack(t *testing.T) {
 		}).WithInject(m.Inject.Required...).WithProvide(m.Provide...), nil
 	}
 	app := newApp(t)
-	_, err := assemble.Up(app, ms, assemble.Plan(ms), lookup)
+	_, _, err := assemble.UpLazy(app, ms, assemble.Plan(ms), lookup)
 	if err == nil {
 		t.Fatal("注册版本与声明不一致应装配失败")
 	}

@@ -4,7 +4,7 @@
 //   - go 插件从宿主注册表取(Go 插件必须编译进宿主,CLI 无法动态加载 .so);
 //   - ts 插件从 Artifact 反序列化,或从目录里的源码现场编译。
 //
-// 它不做依赖排序(assemble.Plan),也不做事务与回滚(assemble.Up)。
+// 它不做依赖排序(assemble.Plan),也不做事务与回滚(assemble.UpLazy)。
 package loader
 
 import (
@@ -47,7 +47,7 @@ var sourceExts = map[string]bool{
 
 // Lookup 返回一个按清单选路的装配查找函数。
 //
-// 返回值在类型上与 assemble.Lookup 一致(未命名函数类型),可直接传入 assemble.Up,
+// 返回值在类型上与 assemble.Lookup 一致(未命名函数类型),可直接传入 assemble.UpLazy,
 // 这样装配层不需要知道 compile/bridge 的存在。
 func Lookup(opts Options) func(m *plugin.Manifest) (contract.Plugin, error) {
 	return func(m *plugin.Manifest) (contract.Plugin, error) {

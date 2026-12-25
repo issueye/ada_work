@@ -19,7 +19,7 @@ plugin.json ──plugin.LoadDir──▶ []*Manifest(校验过的清单)
               loader.Lookup ◀── kind ──▶ go: 宿主注册表 / ts: 编译或 Artifact
                                    │
                                    ▼
-                         assemble.Up ──▶ 挂载 + 失败整体回滚
+                         assemble.UpLazy ──▶ 只挂 startup + 失败整体回滚
                                    │
                                    ▼
                     ada plan / ada up / ada inspect ──▶ 计划 / 挂载 / 诊断快照
@@ -120,18 +120,22 @@ preset 是**数据不是代码**(AGENTS §2.2 的组合数据类):产品差异�
 | `ts` + `artifact` | `compile.ParseArtifact` | 校验摘要后交给 `bridge.Plugin` |
 | `ts` + `entry` | `loader.CollectSources` + `compile.Build` | 现场扫描目录(跳过 `node_modules` 与隐藏目录)并编译 |
 
-装载层不做依赖排序(那是 `assemble.Plan`),也不做事务与回滚(那是 `assemble.Up`);它返回的函数类型与 `assemble.Lookup` 一致,所以装配层不需要知道 `compile`/`bridge` 的存在。
+装载层不做依赖排序(那是 `assemble.Plan`),也不做事务与回滚(那是 `assemble.UpLazy`);它返回的函数类型与 `assemble.Lookup` 一致,所以装配层不需要知道 `compile`/`bridge` 的存在。
 
-## 6. 装配(`assemble.Up`)
+## 6. 装配(`assemble.UpLazy`)
 
 ```go
-up, err := assemble.Up(app, manifests, plan, lookup)
+up, deferred, err := assemble.UpLazy(app, manifests, plan, lookup)
 ```
 
-- 按计划顺序挂载,每个插件等待 `Ready`(上限 10s);
-- **事务语义**:任一插件挂载/就绪失败 → 已挂载的插件**按逆序卸载**(与内核 effect 栈一致);
+- 按计划顺序只挂载 `activation=startup` 插件,每个等待 `Ready`(上限 10s);
+  `on-demand` 插件留给 `deferred.Ensure/EnsureAll`(消费前整批激活,
+  见 plugin-authoring §5.1)。旧全量路径 `assemble.Up` 已删除;
+- **事务语义**:startup 任一插件挂载/就绪失败 → 已挂载的插件**按逆序卸载**
+  (与内核 effect 栈一致);懒插件失败在 Ensure 时单独暴露,不回滚 startup;
 - 失败返回 `*assemble.UpError`:插件名、原因、回滚数量与回滚错误(码 `EASSEMBLEUP`);
-- 计划本身不通过时直接拒绝执行(不会「装一半再报错」)。
+- 计划本身不通过时直接拒绝执行(不会「装一半再报错」);
+- 被 preset disabled 的清单不在计划里,Deferred 也不能把它们挂回来。
 
 ## 7. CLI: `ada plan` / `ada up` / `ada inspect`
 
@@ -169,13 +173,14 @@ go run ./cmd/ada inspect --preset examples/git-ts/git.preset.json -json
 4. **`ada inspect` 不含 JS 侧 effect**:bridge 的 effect 由 Apply disposer 执行,不进入内核快照(见 m2-execution §2.3)。
 5. **Go 插件无法从 CLI 动态加载**:Go 插件必须编译进宿主,CLI 对 ts 插件完整可用。
 6. **隔离槽**:`Isolate` 语义还没进入清单(`isolate: { shell: true }`)。
-7. **`ada up` 仍是全量编译**:装配层热重载管理器 `assemble.Reloader` 已落地
+7. **热重载仍未接宿主**:装配层热重载管理器 `assemble.Reloader` 已落地
    (门禁/拆旧装新/失败回滚/状态明示,见 plugin-authoring §5.1),但没有宿主接线,
    文件监听也未做;生产宿主改插件仍靠重启。
-8. **触发 helper 已做**:`EnsureForService`/`TriggerOnCron`/`TriggerOnEvent`;真正的事件源(onPage/命令面板)仍由宿主产生。
-   空闲回收已接线:`Deferred.ReclaimIdle` 只回收已挂载的 on-demand 插件并明示跳过原因,
-   回收后 `Ensure` 重新装配(状态重置);startup 插件 inject on-demand 服务时
-   `UpLazy` 等就绪超时,宿主应先激活提供者或把消费者也设为 on-demand。
+8. **懒激活已进生产宿主**:cli/server 只挂 startup,首轮消费前整批激活,
+   空闲 1 小时回收(每 5 分钟检查),回收后下一次消费重新装配(状态重置);
+   触发 helper `EnsureForService`/`TriggerOnCron`/`TriggerOnEvent` 仍在装配层。
+   startup 插件 inject on-demand 服务时 `UpLazy` 等就绪超时,选型时禁止
+   (门禁见 `platform/host/lazy` 的内置名单测试)。
 
 ## 10. 验证命令
 

@@ -127,7 +127,7 @@ type Reloader struct {
 	entries map[string]*reloadEntry
 }
 
-// NewReloader 创建热重载管理器。lookup 与 assemble.Up 共用同一形态
+// NewReloader 创建热重载管理器。lookup 与 assemble.UpLazy 共用同一形态
 // (loader.Lookup 可直接传入):TS 插件重载时 lookup 会重新编译源码,
 // 编译失败发生在拆旧之前,旧版不受影响。
 func NewReloader(app *kernel.App, lookup Lookup, opts ReloadOptions) (*Reloader, error) {
@@ -163,7 +163,7 @@ func (r *Reloader) Mount(ctx context.Context, m *plugin.Manifest) (contract.Fibe
 	return f, nil
 }
 
-// Adopt 接管一个已由 Up/UpLazy 等路径挂载的 fiber,使其可经 Reload 热重载。
+// Adopt 接管一个已由 UpLazy/Ensure 等路径挂载的 fiber,使其可经 Reload 热重载。
 // 插件实例对象不在管理器手里,状态导出(StateExporter)对接管的旧版不可用,
 // 首次重载按重置语义走并在报告里明示 StatePreserved=false。
 func (r *Reloader) Adopt(m *plugin.Manifest, f contract.Fiber) error {

@@ -24,6 +24,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/catalog"
 	"github.com/issueye/ada_go_v2/platform/cli"
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
+	hostlazy "github.com/issueye/ada_go_v2/platform/host/lazy"
 	hostrelay "github.com/issueye/ada_go_v2/platform/host/relay"
 	hostrpc "github.com/issueye/ada_go_v2/platform/host/rpc"
 	"github.com/issueye/ada_go_v2/platform/install"
@@ -234,10 +235,14 @@ func enterPresetBase(presetPath string) (string, error) {
 	return abs, nil
 }
 
-// mountAll 是 up 与 inspect 共用的挂载逻辑:失败时停掉半装的 app。
-func mountAll(manifests []*plugin.Manifest, report *assemble.Report, out io.Writer) (*kernel.App, *assemble.UpReport, error) {
+// mountLazy 是各装配类命令共用的挂载逻辑:只挂 startup 插件,
+// on-demand 插件交给 hostlazy.Manager 在消费前激活;失败时停掉半装的 app。
+//
+// up/inspect 只看启动形态,不激活懒插件(那正是要观察的状态);
+// agent/rpc 在轮次开始前 Ensure,工具面与全量挂载时一致。
+func mountLazy(manifests []*plugin.Manifest, report *assemble.Report, out io.Writer) (*kernel.App, *assemble.UpReport, *hostlazy.Manager, error) {
 	if err := builtins.ApplyAutoGrants(manifests); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	logger := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	app := kernel.New(kernel.Options{Logger: logger})
@@ -248,12 +253,15 @@ func mountAll(manifests []*plugin.Manifest, report *assemble.Report, out io.Writ
 			fmt.Fprintf(out, "  [js] %s\n", fmt.Sprintf(format, args...))
 		},
 	})
-	up, err := assemble.Up(app, manifests, report, lookup)
+	up, deferred, err := assemble.UpLazy(app, manifests, report, lookup)
 	if err != nil {
 		_ = app.Stop(context.Background())
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return app, up, nil
+	lazyMgr := hostlazy.New(deferred, func(format string, args ...any) {
+		fmt.Fprintf(out, format+"\n", args...)
+	})
+	return app, up, lazyMgr, nil
 }
 
 func cmdPlan(args []string, out, errOut io.Writer) int {
@@ -341,7 +349,7 @@ func cmdUp(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 
-	app, up, err := mountAll(manifests, report, out)
+	app, up, lazyMgr, err := mountLazy(manifests, report, out)
 	if err != nil {
 		fmt.Fprintln(errOut, "装配失败:", err)
 		return 1
@@ -349,6 +357,9 @@ func cmdUp(args []string, out, errOut io.Writer) int {
 	ctx := context.Background()
 
 	fmt.Fprintln(out, "装配完成:", strings.Join(up.Order, " → "))
+	if ids := lazyMgr.IDs(); len(ids) > 0 {
+		fmt.Fprintf(out, "懒激活未挂载(%d,消费前自动激活): %s\n", len(ids), strings.Join(ids, ", "))
+	}
 	snap := app.Inspect()
 	for _, f := range snap.Fibers {
 		fmt.Fprintf(out, "  fiber   %-12s %s\n", f.Plugin, f.State)
@@ -453,12 +464,18 @@ func cmdAgent(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(out, "结果: 不可装配")
 		return 1
 	}
-	app, _, err := mountAll(manifests, report, out)
+	app, _, lazyMgr, err := mountLazy(manifests, report, out)
 	if err != nil {
 		fmt.Fprintln(errOut, "装配失败:", err)
 		return 1
 	}
 	defer func() { _ = app.Stop(context.Background()) }()
+	// 一次性 agent 命令马上就要跑一轮:轮次开始前激活懒插件,
+	// 工具索引与暴露 schema 才与全量挂载时一致。
+	if err := lazyMgr.Ensure(context.Background()); err != nil {
+		fmt.Fprintln(errOut, "装配失败:", err)
+		return 1
+	}
 
 	// 走 seam/agent 而不是 core/agent-loop 的具体类型:换一个 agent 实现时
 	// ada agent 仍能工作,控制层也不必认识 core 插件的内部类型。
@@ -688,17 +705,21 @@ func cmdRPCContext(ctx context.Context, args []string, in io.Reader, out, errOut
 		fmt.Fprintln(errOut, "结果: 不可装配")
 		return 1
 	}
-	app, _, err := mountAll(manifests, report, errOut)
+	app, _, lazyMgr, err := mountLazy(manifests, report, errOut)
 	if err != nil {
 		fmt.Fprintln(errOut, "装配失败:", err)
 		return 1
 	}
 	defer func() { _ = app.Stop(context.Background()) }()
+	// 懒插件不在进程启动时挂载:闲置机器人只付 startup 成本;首轮
+	// session.prompt/inject 前由 host/rpc 激活,空闲回收在后台周期执行。
+	stopReclaim := lazyMgr.Start(ctx)
+	defer stopReclaim()
 	if rpc.relay != "" {
 		target, _ := hostrelay.NormalizeAddr(rpc.relay)
 		fmt.Fprintf(out, "中继连接: %s（房间 %s）\n", target, rpc.room)
 		serve := func(conn io.ReadWriteCloser) error {
-			return hostrpc.ServeWithOptions(ctx, app, conn, conn, hostrpc.Options{Manifests: manifests, Token: rpc.token})
+			return hostrpc.ServeWithOptions(ctx, app, conn, conn, hostrpc.Options{Manifests: manifests, Token: rpc.token, Lazy: lazyMgr})
 		}
 		err := hostrelay.RunAgent(ctx, hostrelay.AgentOptions{
 			Addr: target, Room: rpc.room, Token: rpc.token,
@@ -725,14 +746,14 @@ func cmdRPCContext(ctx context.Context, args []string, in io.Reader, out, errOut
 		if rpc.token == "" {
 			fmt.Fprintln(errOut, "提示: 未设置 -token，仅建议本机回环地址使用。")
 		}
-		if err := hostrpc.ServeTCP(ctx, app, ln, hostrpc.TCPOptions{Manifests: manifests, Token: rpc.token}); err != nil {
+		if err := hostrpc.ServeTCP(ctx, app, ln, hostrpc.TCPOptions{Manifests: manifests, Token: rpc.token, Lazy: lazyMgr}); err != nil {
 			fmt.Fprintln(errOut, "控制服务失败:", err)
 			return 1
 		}
 		fmt.Fprintln(out, "已停止。")
 		return 0
 	}
-	if err := hostrpc.ServeWithOptions(ctx, app, in, out, hostrpc.Options{Manifests: manifests}); err != nil {
+	if err := hostrpc.ServeWithOptions(ctx, app, in, out, hostrpc.Options{Manifests: manifests, Lazy: lazyMgr}); err != nil {
 		fmt.Fprintln(errOut, "控制服务失败:", err)
 		return 1
 	}
@@ -1521,7 +1542,7 @@ func cmdInspect(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 
-	app, up, err := mountAll(manifests, report, out)
+	app, up, lazyMgr, err := mountLazy(manifests, report, out)
 	if err != nil {
 		fmt.Fprintln(errOut, "装配失败:", err)
 		return 1
@@ -1537,7 +1558,8 @@ func cmdInspect(args []string, out, errOut io.Writer) int {
 			Effects  []jsonEffect     `json:"effects"`
 			Events   []string         `json:"events"`
 			Chains   map[string][]int `json:"chains,omitempty"`
-		}{Order: up.Order, Events: snap.Events}
+			Deferred []string         `json:"deferred,omitempty"`
+		}{Order: up.Order, Events: snap.Events, Deferred: lazyMgr.IDs()}
 		if t.chain {
 			payload.Chains = inspectChains(app)
 		}
@@ -1560,6 +1582,9 @@ func cmdInspect(args []string, out, errOut io.Writer) int {
 	}
 
 	fmt.Fprintln(out, "顺序:", strings.Join(up.Order, " → "))
+	if ids := lazyMgr.IDs(); len(ids) > 0 {
+		fmt.Fprintf(out, "懒激活未挂载(%d,消费前自动激活): %s\n", len(ids), strings.Join(ids, ", "))
+	}
 	fmt.Fprintln(out, "fibers:")
 	for _, f := range snap.Fibers {
 		parent := f.Parent

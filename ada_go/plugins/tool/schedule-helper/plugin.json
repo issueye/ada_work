@@ -3,6 +3,7 @@
   "name": "定时任务",
   "version": "0.1.0",
   "kind": "ts",
+  "activation": "on-demand",
   "entry": "plugin.ts",
   "inject": {
     "required": [

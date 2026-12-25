@@ -19,7 +19,7 @@ func newApp(t *testing.T) *kernaltest.App {
 }
 
 // 1. 按计划顺序挂载,并真的提供服务让消费者就绪。
-func TestUpMountsInPlanOrder(t *testing.T) {
+func TestUpLazyMountsInPlanOrder(t *testing.T) {
 	var order []string
 	lookup := func(m *plugin.Manifest) (contract.Plugin, error) {
 		id := m.ID
@@ -43,7 +43,7 @@ func TestUpMountsInPlanOrder(t *testing.T) {
 	if !rep.OK() {
 		t.Fatalf("计划应通过: %v", rep.Err())
 	}
-	up, err := assemble.Up(app, ms, rep, lookup)
+	up, _, err := assemble.UpLazy(app, ms, rep, lookup)
 	if err != nil {
 		t.Fatalf("装配失败: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestUpMountsInPlanOrder(t *testing.T) {
 }
 
 // 2. 任一插件失败 → 已挂载的插件逆序卸载,不留半装状态。
-func TestUpRollsBackOnFailure(t *testing.T) {
+func TestUpLazyRollsBackOnFailure(t *testing.T) {
 	disposed := false
 	ok := contract.Func("a", func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		if _, err := ctx.Provide("x", "a"); err != nil {
@@ -80,7 +80,7 @@ func TestUpRollsBackOnFailure(t *testing.T) {
 		t.Fatalf("计划应通过: %v", rep.Err())
 	}
 
-	_, err := assemble.Up(app, ms, rep, lookup)
+	_, _, err := assemble.UpLazy(app, ms, rep, lookup)
 	if err == nil {
 		t.Fatalf("b 失败时应返回错误")
 	}
@@ -97,15 +97,15 @@ func TestUpRollsBackOnFailure(t *testing.T) {
 	}
 }
 
-// 3. 计划本身不通过时,Up 必须拒绝执行(不能「装一半再报错」)。
-func TestUpRejectsBadPlan(t *testing.T) {
+// 3. 计划本身不通过时,UpLazy 必须拒绝执行(不能「装一半再报错」)。
+func TestUpLazyRejectsBadPlan(t *testing.T) {
 	app := newApp(t)
 	ms := []*plugin.Manifest{mf("a", nil, []string{"missing"}, nil)}
 	rep := assemble.Plan(ms)
 	if rep.OK() {
 		t.Fatalf("计划应失败")
 	}
-	_, err := assemble.Up(app, ms, rep, nil)
+	_, _, err := assemble.UpLazy(app, ms, rep, nil)
 	if err == nil || !strings.Contains(err.Error(), assemble.CodePlan) {
 		t.Fatalf("应返回计划错误,实际 %v", err)
 	}
@@ -115,11 +115,11 @@ func TestUpRejectsBadPlan(t *testing.T) {
 }
 
 // 4. 缺少 Lookup 时给出明确错误,而不是 panic。
-func TestUpWithoutLookup(t *testing.T) {
+func TestUpLazyWithoutLookup(t *testing.T) {
 	app := newApp(t)
 	ms := []*plugin.Manifest{mf("a", nil, nil, nil)}
 	rep := assemble.Plan(ms)
-	if _, err := assemble.Up(app, ms, rep, nil); err == nil || !strings.Contains(err.Error(), "Lookup") {
+	if _, _, err := assemble.UpLazy(app, ms, rep, nil); err == nil || !strings.Contains(err.Error(), "Lookup") {
 		t.Fatalf("应提示缺少 Lookup,实际 %v", err)
 	}
 }

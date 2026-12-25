@@ -1,7 +1,7 @@
 // Package assemble 是 M3 的装配层:把清单变成确定性的装配顺序与报告。
 //
 // plan 是纯函数:同一批清单永远得到同一个顺序(便于 golden 与评审);
-// 真正挂载在 Up 里做,失败会整体回滚,不留下半装状态。
+// 真正挂载在 UpLazy 里做,startup 失败整体回滚,不留下半装状态。
 package assemble
 
 import (

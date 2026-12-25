@@ -222,7 +222,7 @@ func TestPermissionOverrideWriteByMode(t *testing.T) {
 			t.Fatalf("%s 清单不可装配", tt.perm)
 		}
 		var out bytes.Buffer
-		app, _, err := mountAll(ms, report, &out)
+		app, _, _, err := mountLazy(ms, report, &out)
 		if err != nil {
 			t.Fatalf("%s 装配失败: %v", tt.perm, err)
 		}

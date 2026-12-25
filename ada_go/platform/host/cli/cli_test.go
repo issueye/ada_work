@@ -1037,8 +1037,10 @@ func TestRPCServe(t *testing.T) {
 		}
 		if p.ID == "bot-helper" {
 			sawBotHelper = true
-			if len(p.Tools) == 0 || p.Tools[0] == "" {
-				t.Fatalf("bot-helper 明细应列出它注册的工具: %+v", p.Tools)
+			// bot-helper 是 on-demand:hello 时尚未挂载,明细里有插件与
+			// 技能,但工具要等首轮 session.prompt 激活后才注册。
+			if len(p.Tools) != 0 {
+				t.Fatalf("bot-helper 懒激活未挂载时工具应为空: %+v", p.Tools)
 			}
 			if len(p.Skills) == 0 || p.Skills[0].Name == "" || p.Skills[0].Description == "" {
 				t.Fatalf("bot-helper 明细应列出清单里声明的技能: %+v", p.Skills)

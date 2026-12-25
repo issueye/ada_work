@@ -469,25 +469,38 @@ go run ../ada_t/cmd/adat plugin build <插件目录> -write   # 编译 UI 产物
 go run ../ada_t/cmd/adat plugin verify <插件目录>/ui      # 校验 UI 产物摘要
 ```
 
-## 5.1 懒激活与热重载（开发模式，experimental）
+## 5.1 懒激活与热重载（懒激活已进生产宿主，热重载仍 experimental）
 
-装配层（`platform/assemble`）已提供两件机制，均为 experimental
-（见 [kernel-contract.md](kernel-contract.md) §3），生产宿主尚未接线：
-当前宿主仍全量挂载、改插件靠重启。接线后语义如下，插件作者现在就应按此写代码。
+**懒激活**：清单 `activation:"on-demand"` 的插件进程启动时不挂载，
+生产宿主（`platform/host/lazy`）在第一次真正消费前整批激活：
+`ada agent` 在跑轮次前、`ada rpc` 在首个 `session.prompt` /
+`session.inject` 前（hello 与只读查询不激活，闲置机器人只付 startup
+成本）。为什么整批而不是按工具逐个：清单没有工具声明字段，宿主在插件
+挂载前不知道它注册哪些工具，逐工具存根只能手抄工具名/摘要/超时，
+必然漂移；整批激活保证工具索引、llm/request 注入与暴露 schema 与
+全量挂载时一致，代价是首轮承担全部懒插件的挂载成本。
 
-**懒激活**：清单 `activation:"on-demand"` 的插件启动时不挂载，宿主经
-`Deferred.Ensure/EnsureForService/TriggerOnEvent/TriggerOnCron` 触发激活。
-`Deferred.ReclaimIdle(ctx, ttl, now)` 回收空闲超 ttl 且无依赖者的已挂载
-懒插件（报告明示回收了谁、跳过了谁及原因），回收后下一次触发重新装配。
-注意：startup 插件 `inject` 懒插件的服务时，`UpLazy` 会等就绪超时——
-宿主应先激活提供者，或把消费者也设为 on-demand。
+空闲回收保守默认：空闲满 1 小时回收、每 5 分钟检查一轮；控制请求与
+工具结果会刷新活动时间，长轮次只要还在调工具就不会被回收。回收即
+卸载（状态重置，见下），下一次消费自动重新激活。`ada up` /
+`ada inspect` / server `/api/inspect` 只看启动形态，明示未挂载的
+懒插件，不替它们付挂载成本；hello 的插件明细包含待激活插件，但其
+工具明细要激活后才有。
+
+选型红线：被 startup 插件 `inject` 依赖的服务提供者不能标
+on-demand（启动会 pending 到就绪超时）；有启动期副作用（定时器、
+后台 job 生命周期、投影注册）或每轮注入的插件保持 startup。内置
+名单与门禁见 `platform/host/lazy` 的 `TestBuiltinOnDemandSelection`。
+旧的全量挂载路径 `assemble.Up` 已删除：唯一入口是
+`assemble.UpLazy`，「全部挂上」等于 UpLazy 后立刻 `Deferred.EnsureAll`。
 
 **热重载**：`assemble.Reloader` 在同一进程内把受管插件换成新清单重装配
 （`Mount` 首次挂载、`Adopt` 接管已挂载 fiber、`Reload` 换版），文件监听
-由宿主负责。顺序固定：门禁 → 构造新版（TS 在此编译）→ 导出状态 →
-拆旧装新；前三步失败旧版原样保留，装新失败自动按旧清单回滚旧版，
-错误（`ReloadError`）明示失败阶段与回滚结果。未挂载的懒插件换版走
-`Deferred.ReplaceManifest`，下一次激活按新清单装配。
+由宿主负责，生产宿主尚未接线，改插件仍以重启为准。顺序固定：门禁 →
+构造新版（TS 在此编译）→ 导出状态 → 拆旧装新；前三步失败旧版原样
+保留，装新失败自动按旧清单回滚旧版，错误（`ReloadError`）明示失败
+阶段与回滚结果。未挂载的懒插件换版走 `Deferred.ReplaceManifest`，
+下一次激活按新清单装配。
 
 **状态处置（默认重置）**：回收与重载都是「卸载旧 fiber + 挂载新 fiber」——
 内存状态、监听器、effect 全部清掉，`apply` 必须可重入、无模块级状态

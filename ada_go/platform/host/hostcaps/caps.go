@@ -29,7 +29,9 @@ type Caps = seamcontrol.ServerCaps
 // 由宿主自己扫描,不出现在这里——agent 不拥有技能。
 //
 // manifests 只用于补全插件明细(版本、描述、能力、依赖);nil 时仍能报告工具
-// 明细与插件 id。它们不参与「装没装」的判断——装配快照才是事实来源。
+// 明细与插件 id。已启用但尚未挂载的 on-demand 插件也列入插件明细(工具
+// 明细为空,挂载后才知道它注册什么):它们是「待激活」不是「不存在」,
+// 客户端的插件列表不能因为懒激活就少一截。其余插件以装配快照为准。
 func Collect(ctx context.Context, app *kernel.App, manifests ...*plugin.Manifest) Caps {
 	out := Caps{Tools: make([]string, 0, 16), Plugins: make([]string, 0, 32)}
 	if app == nil {
@@ -63,14 +65,11 @@ func Collect(ctx context.Context, app *kernel.App, manifests ...*plugin.Manifest
 	}
 	toolOwners := groupPluginTools(out.ToolDetails)
 	seen := make(map[string]bool, 32)
-	for _, f := range app.Inspect().Fibers {
-		if f.Plugin == "" || seen[f.Plugin] {
-			continue
-		}
-		seen[f.Plugin] = true
-		out.Plugins = append(out.Plugins, f.Plugin)
-		detail := seamcontrol.CapPlugin{ID: f.Plugin}
-		if m := byID[f.Plugin]; m != nil {
+	appendPlugin := func(id string) {
+		seen[id] = true
+		out.Plugins = append(out.Plugins, id)
+		detail := seamcontrol.CapPlugin{ID: id}
+		if m := byID[id]; m != nil {
 			detail.Name = m.Name
 			detail.Version = m.Version
 			detail.Kind = m.Kind
@@ -81,7 +80,7 @@ func Collect(ctx context.Context, app *kernel.App, manifests ...*plugin.Manifest
 			detail.Provide = append([]string(nil), m.Provide...)
 			detail.Requires = append([]string(nil), m.Inject.Required...)
 			detail.Optional = append([]string(nil), m.Inject.Optional...)
-			detail.Tools = append([]string(nil), toolOwners[f.Plugin]...)
+			detail.Tools = append([]string(nil), toolOwners[id]...)
 			for _, s := range m.Skills {
 				detail.Skills = append(detail.Skills, seamcontrol.CapPluginSkill{
 					Name: s.Name, Description: s.Description,
@@ -90,6 +89,20 @@ func Collect(ctx context.Context, app *kernel.App, manifests ...*plugin.Manifest
 			detail.Readme = readPluginReadme(m.Dir)
 		}
 		out.PluginDetails = append(out.PluginDetails, detail)
+	}
+	for _, f := range app.Inspect().Fibers {
+		if f.Plugin == "" || seen[f.Plugin] {
+			continue
+		}
+		appendPlugin(f.Plugin)
+	}
+	// 懒激活待挂载插件:按清单顺序补进明细,顺序与装配计划一致性由
+	// manifests 的传入顺序决定(宿主传的是计划同源的清单集合)。
+	for _, m := range manifests {
+		if m == nil || m.Disabled || m.Activation != "on-demand" || seen[m.ID] {
+			continue
+		}
+		appendPlugin(m.ID)
 	}
 	return out
 }

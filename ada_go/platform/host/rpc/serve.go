@@ -13,7 +13,9 @@ import (
 	"sync"
 
 	"github.com/issueye/ada_go_v2/platform/host/hostcaps"
+	hostlazy "github.com/issueye/ada_go_v2/platform/host/lazy"
 	"github.com/issueye/ada_go_v2/platform/kernel"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	controlrpc "github.com/issueye/ada_go_v2/plugins/provider/control-rpc"
 	seamask "github.com/issueye/ada_go_v2/plugins/seam/ask"
@@ -35,6 +37,9 @@ type Options struct {
 	Manifests []*plugin.Manifest
 	// Token 非空时要求客户端在 hello 里携带相同令牌；认证前其它方法一律拒绝。
 	Token string
+	// Lazy 非空时,轮次开始(session.prompt / session.inject)前激活
+	// on-demand 插件;hello 与只读查询不激活,闲置连接不付挂载成本。
+	Lazy *hostlazy.Manager
 }
 
 // ServeWithManifests 与 Serve 相同，但把已加载的插件清单一并交给 hello 计算明细。
@@ -69,9 +74,19 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 	// 适配器据此更新能力声明(工具用它判断宿主是否支持扩展方法)。
 	hostAdapter := controlrpc.NewHostAdapter(conn, controlrpc.HostOptions{})
 	srv := controlrpc.NewServer(conn, &helloInvoker{
-		inner: inv, reply: reply, token: opts.Token,
+		inner: inv, reply: reply, token: opts.Token, lazy: opts.Lazy,
 		onHello: func(req seamcontrol.HelloRequest) { hostAdapter.SetExtensions(req.Extensions) },
 	})
+
+	// 工具结果是「轮次还在跑」的活动信号:刷新懒插件活动时间,
+	// 长轮次不会被空闲回收拆掉正在用的工具。
+	if opts.Lazy != nil {
+		disposeTouch := app.Root().On("tools/result", func(context.Context, contract.Context, []any) (any, error) {
+			opts.Lazy.Touch()
+			return nil, nil
+		})
+		defer func() { _ = disposeTouch(ctx) }()
+	}
 
 	disposeUpdates := srv.BindUpdates(app.Root())
 	defer func() { _ = disposeUpdates(ctx) }()
@@ -134,6 +149,7 @@ type helloInvoker struct {
 	reply   seamcontrol.HelloReply
 	onHello func(seamcontrol.HelloRequest)
 	token   string
+	lazy    *hostlazy.Manager
 
 	mu     sync.Mutex
 	authed bool
@@ -166,6 +182,17 @@ func (h *helloInvoker) Invoke(ctx context.Context, method string, params json.Ra
 		h.mu.Unlock()
 		if !ok {
 			return nil, seamerr.New(seamerr.ErrAuth, "rpc", "请先完成 hello 令牌认证", false)
+		}
+	}
+	if h.lazy != nil {
+		h.lazy.Touch()
+		// 只有真正开始一轮的方法才激活懒插件:hello/session.list 等
+		// 只读查询不该让闲置机器人把全部工具插件挂起来。激活失败明示
+		// 拒绝本轮,不带着残缺工具面静默开跑。
+		if method == seamcontrol.MethodSessionPrompt || method == seamcontrol.MethodSessionInject {
+			if err := h.lazy.Ensure(ctx); err != nil {
+				return nil, seamerr.New(seamerr.ErrUnavailable, "rpc", err.Error(), true)
+			}
 		}
 	}
 	return h.inner.Invoke(ctx, method, params)

@@ -67,7 +67,7 @@ manifests, warnings, err := p.Expand()
 - `Parse` / `ParseProfile`:严格 JSON(未知字段报错,`when` 语法解析期校验);
 - `ExpandWithEnv(env map[string]any)`:表达式环境由调用方组装(约定命名空间 `env/os/profile/features`;缺失路径视为 null);
 - `Expand`:加载 bundle → 应用 entry config/disabled → 应用 profile patch → 返回清单与警告;
-- 返回值可直接交给 `assemble.Plan` / `assemble.Up`。
+- 返回值可直接交给 `assemble.Plan` / `assemble.UpLazy`。
 
 ## 4. 偏差与边界
 

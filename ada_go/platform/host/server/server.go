@@ -275,6 +275,9 @@ func (s *Server) handlePlan(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleInspect 临时挂载插件并返回快照;注意它会执行插件副作用,仅限本地开发使用。
+//
+// 只挂 startup 插件:on-demand 插件列在 deferred 里明示未挂载,
+// 与生产宿主的启动形态一致,inspect 不替它们付挂载成本。
 func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 	if !s.onlyGet(w, r) {
 		return
@@ -295,7 +298,7 @@ func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 	}
 	app := kernel.New(kernel.Options{})
 	lookup := loader.Lookup(loader.Options{Go: builtins.Plugins()})
-	up, err := assemble.Up(app, manifests, plan, lookup)
+	up, deferred, err := assemble.UpLazy(app, manifests, plan, lookup)
 	if err != nil {
 		_ = app.Stop(context.Background())
 		writeError(w, http.StatusBadRequest, err)
@@ -325,8 +328,9 @@ func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 		Services []serviceRow `json:"services"`
 		Effects  []effectRow  `json:"effects"`
 		Events   []string     `json:"events"`
+		Deferred []string     `json:"deferred,omitempty"`
 		StopErr  string       `json:"stopError,omitempty"`
-	}{Order: up.Order, Events: snap.Events}
+	}{Order: up.Order, Events: snap.Events, Deferred: deferred.IDs()}
 	for _, f := range snap.Fibers {
 		payload.Fibers = append(payload.Fibers, fiberRow{ID: f.ID, Plugin: f.Plugin, State: f.State, Parent: f.Parent})
 	}

@@ -379,3 +379,65 @@ func TestTriggerOnEvent(t *testing.T) {
 		t.Fatalf("取消后不应再挂载,实际 %d", got)
 	}
 }
+
+// 被 preset disabled 的 on-demand 插件不在计划里,Deferred 不能把它挂回来:
+// 启停是 preset 的决定,Ensure 不是绕过开关的后门。
+func TestDeferredExcludesDisabled(t *testing.T) {
+	app := newApp(t)
+	off := mf("off", []string{"off-svc"}, nil, nil)
+	off.Activation = "on-demand"
+	off.Disabled = true
+	ms := append(lazyManifests(), off)
+	plan := assemble.Plan(ms)
+	if !plan.OK() {
+		t.Fatalf("计划应通过: %v", plan.Err())
+	}
+	_, deferred, err := assemble.UpLazy(app, ms, plan, lazyLookup(t))
+	if err != nil {
+		t.Fatalf("UpLazy 失败: %v", err)
+	}
+	if got := deferred.IDs(); len(got) != 1 || got[0] != "lazy" {
+		t.Fatalf("disabled 的 on-demand 不应进 Deferred: %v", got)
+	}
+	if _, err := deferred.Ensure(context.Background(), "off"); err == nil {
+		t.Fatalf("Ensure disabled 插件应报错")
+	}
+	if _, found, err := deferred.EnsureForService(context.Background(), "off-svc"); err != nil || found {
+		t.Fatalf("EnsureForService 不应激活 disabled 插件: found=%v err=%v", found, err)
+	}
+}
+
+// EnsureAll 按计划顺序挂载:懒插件彼此依赖时,提供者必须先于消费者,
+// 不能按 id 序把消费者先挂上等 pending。
+func TestEnsureAllFollowsPlanOrder(t *testing.T) {
+	app := newApp(t)
+	// id 序与依赖序相反:aaa 依赖 zzz 提供的服务。
+	consumer := mf("aaa", nil, []string{"zzz-svc"}, nil)
+	consumer.Activation = "on-demand"
+	provider := mf("zzz", []string{"zzz-svc"}, nil, nil)
+	provider.Activation = "on-demand"
+	ms := []*plugin.Manifest{consumer, provider}
+	plan := assemble.Plan(ms)
+	if !plan.OK() {
+		t.Fatalf("计划应通过: %v", plan.Err())
+	}
+	_, deferred, err := assemble.UpLazy(app, ms, plan, lazyLookup(t))
+	if err != nil {
+		t.Fatalf("UpLazy 失败: %v", err)
+	}
+	if got := deferred.IDs(); len(got) != 2 || got[0] != "zzz" || got[1] != "aaa" {
+		t.Fatalf("IDs 应按计划顺序: %v", got)
+	}
+	mounted, err := deferred.EnsureAll(context.Background())
+	if err != nil {
+		t.Fatalf("EnsureAll 失败: %v", err)
+	}
+	if len(mounted) != 2 || mounted[0] != "zzz" || mounted[1] != "aaa" {
+		t.Fatalf("EnsureAll 应按计划顺序挂载: %v", mounted)
+	}
+	for _, f := range app.Inspect().Fibers {
+		if f.State != "active" {
+			t.Fatalf("EnsureAll 后不应有 pending fiber: %+v", f)
+		}
+	}
+}
