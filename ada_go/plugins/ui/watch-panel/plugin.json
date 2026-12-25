@@ -1,0 +1,32 @@
+{
+    "caps": [
+        "ui"
+    ],
+    "description": "\u5355\u673a\u5668\u4eba\u76d1\u542c\u966a\u8dd1:\u6bcf\u673a\u5668\u4eba\u5f00\u5173\u3001\u4fe1\u53f7\u9608\u503c\u3001\u5e72\u9884\u9636\u68af\u4e0e\u5feb\u6162\u4e24\u8def\u4e8b\u4ef6\u6d41",
+    "id": "watch-panel",
+    "inject": {},
+    "kind": "ui",
+    "name": "\u76d1\u542c",
+    "trust": "builtin",
+    "ui": {
+        "apiVersion": 1,
+        "capabilities": [
+            "host.watchPanel.get",
+            "host.watchPanel.setBot"
+        ],
+        "components": [
+            "WatchPanel"
+        ],
+        "dir": ".",
+        "entry": "WatchPanel",
+        "slots": [
+            {
+                "component": "WatchPanel",
+                "order": 26,
+                "slot": "page.main",
+                "title": "\u76d1\u542c"
+            }
+        ]
+    },
+    "version": "0.1.0"
+}

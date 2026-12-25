@@ -108,6 +108,12 @@ func (s *Supervisor) applyControlUpdateToApp(botID, turn int, u control.Update) 
 		if json.Unmarshal(u.Data, &review) == nil && strings.TrimSpace(review.Action) != "" {
 			s.app.NoteReview(botID, turn, review)
 		}
+	case control.UpdateWatchAlert:
+		// 快路监听干预:落盘进会话监听事件,与慢路合并展示。
+		var alert control.WatchAlert
+		if json.Unmarshal(u.Data, &alert) == nil {
+			s.app.NoteWatchAlert(botID, turn, alert.Level, alert.Reasons, alert.Text)
+		}
 	case planseam.EventUpdated:
 		if todo, ok := planTodo(u.Data); ok {
 			s.app.BotTodo(botID, turn, todo)

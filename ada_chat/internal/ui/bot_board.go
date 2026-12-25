@@ -140,18 +140,24 @@ func (u *UI) botBoardSession(c *mui.Context, tk *theme.Tokens, bs app.BotBoardSe
 			u.botBoardPlan(c, tk, s.Todo)
 		}
 		u.botBoardSubagents(c, tk, s)
-		if len(bs.WatchEvents) > 0 {
-			mui.Column(c).Gap(spaceSM).Children(func() {
-				mui.Text(c, "监听事件").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextSecondary)
-				for i, ev := range bs.WatchEvents {
-					if i >= 5 {
-						break
-					}
-					mui.Text(c, ev.At.Format("15:04")+" · "+ev.Level+" · "+ev.Text).
-						FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
+		// 监听区常驻:空态明示「监听开着,暂无干预」,不让用户以为没装。
+		mui.Column(c).Gap(spaceSM).Children(func() {
+			mui.Text(c, "监听事件").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextSecondary)
+			if len(bs.WatchEvents) == 0 {
+				mui.Text(c, "监听开着,暂无干预").FontSize(fontCaption).TextColor(tk.TextTertiary)
+			}
+			for i, ev := range bs.WatchEvents {
+				if i >= 5 {
+					break
 				}
-			})
-		}
+				src := ev.Source
+				if src == "" {
+					src = "慢路"
+				}
+				mui.Text(c, ev.At.Format("15:04")+" · "+ev.Level+" · "+src+" · "+ev.Text).
+					FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
+			}
+		})
 	})
 }
 

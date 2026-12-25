@@ -40,6 +40,9 @@ type BotWatchEvent struct {
 	Level   string    `json:"level"` // hint / warning / paused
 	Reasons []string  `json:"reasons,omitempty"`
 	Text    string    `json:"text"`
+	// Source 是干预来源:快路(watch-policy 进程内)/ 慢路(宿主扫描)。
+	// 旧落盘事件为空,展示时按慢路计。
+	Source string `json:"source,omitempty"`
 }
 
 // botWatchState 是单会话的干预阶梯状态(内存,不落盘;回合结束即清)。
@@ -230,7 +233,7 @@ func (a *App) scanBotSessions(now time.Time, cfg WatchConfig) int {
 			level = "paused"
 		}
 		text := botWatchText(bot, sig, reasons, level)
-		s.WatchEvents = append(s.WatchEvents, BotWatchEvent{At: now, Level: level, Reasons: reasons, Text: text})
+		s.WatchEvents = append(s.WatchEvents, BotWatchEvent{At: now, Level: level, Reasons: reasons, Text: text, Source: "慢路"})
 		if len(s.WatchEvents) > botWatchMaxEvents {
 			s.WatchEvents = s.WatchEvents[len(s.WatchEvents)-botWatchMaxEvents:]
 		}
@@ -283,4 +286,127 @@ func (a *App) BotWatchEvents(botID, limit int) []BotWatchEvent {
 		out = out[:limit]
 	}
 	return out
+}
+
+// NoteWatchAlert 记录快路(watch-policy)干预事件:经 control/update
+// 桥回宿主,落盘进该会话 WatchEvents 与慢路合并展示。
+// 与最近一条同级同文重复时去重(快慢两路可能报同一场停滞)。
+func (a *App) NoteWatchAlert(botID, turn int, level string, reasons []string, text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	if level == "" {
+		level = "hint"
+	}
+	a.apply(func() {
+		_, s := a.botTurn(botID, turn)
+		if s == nil {
+			return
+		}
+		if n := len(s.WatchEvents); n > 0 {
+			last := s.WatchEvents[n-1]
+			if last.Level == level && last.Text == text {
+				return
+			}
+		}
+		s.WatchEvents = append(s.WatchEvents, BotWatchEvent{
+			At: a.now(), Level: level, Reasons: reasons, Text: text, Source: "快路",
+		})
+		if len(s.WatchEvents) > botWatchMaxEvents {
+			s.WatchEvents = s.WatchEvents[len(s.WatchEvents)-botWatchMaxEvents:]
+		}
+		a.persist()
+	})
+}
+
+// WatchPanelBot 是监听面板里一个机器人的开关行。
+type WatchPanelBot struct {
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	WatchOff bool   `json:"watchOff"`
+	Running  bool   `json:"running"`
+}
+
+// WatchPanelEvent 是跨机器人事件流的一条(带机器人名与来源)。
+type WatchPanelEvent struct {
+	BotName string    `json:"botName"`
+	At      time.Time `json:"at"`
+	Level   string    `json:"level"`
+	Reasons []string  `json:"reasons,omitempty"`
+	Text    string    `json:"text"`
+	Source  string    `json:"source"`
+}
+
+// WatchPanelInfo 是监听面板的整页快照:开关汇总、阈值口径、事件流。
+// 阈值是展示口径(快路 preset 可改,面板明示默认值),不冒充实时配置。
+type WatchPanelInfo struct {
+	GlobalEnabled bool              `json:"globalEnabled"`
+	Bots          []WatchPanelBot   `json:"bots"`
+	Events        []WatchPanelEvent `json:"events"`
+	Thresholds    []string          `json:"thresholds"`
+	Ladder        []string          `json:"ladder"`
+}
+
+// WatchPanelInfo 组装监听面板快照;事件跨机器人新→旧,最多 50 条。
+func (a *App) WatchPanelInfo() WatchPanelInfo {
+	info := WatchPanelInfo{
+		GlobalEnabled: WatchConfigFromPrefs(a.Prefs, nil).Enabled,
+		Thresholds: []string{
+			"快路 watch-policy:连续 12 步只探索未写入 → hint;再探索 8 步 → warning 强制先 plan_set(preset exploreThreshold 可改)",
+			"快路 plan 停滞:plan 建立后 40 步未更新 → hint(preset planStaleSteps 可改)",
+			"慢路宿主扫描:16 步只探索 / 工具同类失败连击 3 / 相同失败调用重复 / 上下文 ≥85% / 长时间无活动",
+			"完成判定:工具 ≥8 次零写入零 plan 打回;无正文收尾打回一次,仍空明示中断",
+		},
+		Ladder: []string{
+			"hint:注入纠正提示(参数对照/落盘第一版/派 subagent)",
+			"warning:要求换策略并回报进度与下一步",
+			"paused:慢路暂停本轮,请用户裁决(继续/改方向/停止)",
+		},
+	}
+	names := map[int]string{}
+	for _, b := range a.Bots {
+		if b == nil {
+			continue
+		}
+		names[b.ID] = b.Name
+		running := false
+		for _, s := range a.Sessions {
+			if s != nil && s.BotID == b.ID && s.Running() {
+				running = true
+				break
+			}
+		}
+		info.Bots = append(info.Bots, WatchPanelBot{ID: b.ID, Name: b.Name, WatchOff: b.WatchOff, Running: running})
+	}
+	for _, s := range a.Sessions {
+		if s == nil || s.BotID == 0 {
+			continue
+		}
+		for _, ev := range s.WatchEvents {
+			src := ev.Source
+			if src == "" {
+				src = "慢路"
+			}
+			info.Events = append(info.Events, WatchPanelEvent{
+				BotName: names[s.BotID], At: ev.At, Level: ev.Level,
+				Reasons: ev.Reasons, Text: ev.Text, Source: src,
+			})
+		}
+	}
+	for i := 1; i < len(info.Events); i++ {
+		for j := i; j > 0 && info.Events[j].At.After(info.Events[j-1].At); j-- {
+			info.Events[j], info.Events[j-1] = info.Events[j-1], info.Events[j]
+		}
+	}
+	if len(info.Events) > 50 {
+		info.Events = info.Events[:50]
+	}
+	if info.Bots == nil {
+		info.Bots = []WatchPanelBot{}
+	}
+	if info.Events == nil {
+		info.Events = []WatchPanelEvent{}
+	}
+	return info
 }

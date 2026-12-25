@@ -10,11 +10,13 @@ package watchpolicy
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
 
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -41,7 +43,8 @@ const (
 )
 
 type config struct {
-	// ExploreThreshold 是连续只探索不写入的工具步数阈值;0 用默认 24,负数关闭该信号。
+	// ExploreThreshold 是连续只探索不写入的工具步数阈值;0 用默认 12,负数关闭该信号。
+	// 命中 hint 后再探索 exploreWarningExtra 步未写入,升 warning 强制先 plan_set。
 	ExploreThreshold int `json:"exploreThreshold,omitempty"`
 	// PlanStaleSteps 是 plan 建立后多少步没更新算停滞;0 用默认 40,负数关闭。
 	PlanStaleSteps int `json:"planStaleSteps,omitempty"`

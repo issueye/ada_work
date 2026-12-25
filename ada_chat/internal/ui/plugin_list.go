@@ -59,7 +59,9 @@ type pluginRow struct {
 	ID      string
 	Name    string
 	Version string
-	Source  PluginSource
+	// Description 是列表行一句说明(PluginDetails 优先,宿主登记兜底)。
+	Description string
+	Source      PluginSource
 	// Level 是等级标注(内置/全局/编排/项目/机器人/未知),判定口径
 	// 见 plugin_levels.go。
 	Level pluginLevel
@@ -232,6 +234,18 @@ func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 			r.Source |= SourceBot
 			r.BotKnown = true
 		}
+		for _, d := range bot.Caps.PluginDetails {
+			r := get(d.ID)
+			if r.Description == "" {
+				r.Description = d.Description
+			}
+			if r.Name == "" && d.Name != "" {
+				r.Name = d.Name
+			}
+			if r.Version == "" {
+				r.Version = d.Version
+			}
+		}
 	}
 
 	// 用户停用了但当前没装载的插件也要列出来:否则关掉之后它从列表里消失,
@@ -285,6 +299,7 @@ func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 		if r.Name == "" {
 			r.Name = r.ID
 		}
+		r.Description = pluginDescription(r.ID, r.Description)
 		r.Level = resolvePluginLevel(r.ID, r.Source, scanned)
 		// 待同意行的等级以记录 scope 为准:它还没装配,来源列的
 		// 「机器人」只是为了成行,不能触发「未命中=内置」兜底。
@@ -445,6 +460,9 @@ func (u *UI) pluginRowsTable(c *mui.Context, tk *theme.Tokens, rows []pluginRow,
 								mui.Text(c, r.Version).FontSize(fontCaption).TextColor(tk.TextTertiary)
 							}
 						})
+						if r.Description != "" {
+							mui.Text(c, r.Description).FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
+						}
 						u.pluginConsentSection(c, tk, r, bot)
 						u.pluginRowControls(c, tk, r, bot)
 						if detail != "" && showDetail {

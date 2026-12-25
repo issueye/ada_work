@@ -19,6 +19,10 @@ func pluginDisplayName(id, name string) string {
 		return "MCP 服务"
 	case "session-stats":
 		return "会话用量"
+	case "watch-policy":
+		return "监听陪跑"
+	case "watch-panel":
+		return "监听"
 	}
 	if name != "" {
 		return name
@@ -64,7 +68,9 @@ func pluginCategoryOf(id string) pluginCategory {
 		"pty-console",     // PTY 控制台
 		"computer-use",    // computer_use 操作记录
 		"process-manager", // 受管进程管理
-		"index-panel":     // 项目索引进程/模型/工作区状态
+		"index-panel",     // 项目索引进程/模型/工作区状态
+		"watch-panel",     // 监听面板(开关/阈值/事件流)
+		"watch-policy":    // 单机器人监听规则(快路)
 		return pluginCategoryDiagnostics
 	default:
 		return pluginCategoryOther
@@ -113,4 +119,20 @@ func groupPluginRows(rows []pluginRow) []pluginRowGroup {
 		}
 	}
 	return out
+}
+
+// pluginDescription 是列表行的一句说明:优先机器人 caps 的
+// PluginDetails 描述,缺失时用宿主登记的内置说明兜底
+// (watch-policy 的生成清单没有 description,不登记就认不出来)。
+func pluginDescription(id, detail string) string {
+	if detail != "" {
+		return detail
+	}
+	switch id {
+	case "watch-policy":
+		return "单机器人监听规则(快路):只探索不写入、plan 停滞、写后未验证时注入纠正,事件桥回宿主展示"
+	case "watch-panel":
+		return "监听面板:每机器人开关、信号阈值、干预阶梯与快慢两路事件流"
+	}
+	return ""
 }
