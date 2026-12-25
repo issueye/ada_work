@@ -1037,6 +1037,8 @@ func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "pty.methods", h.TerminalMethods)
 	_ = h.adat.ExposeHost("host", "processes.list", h.processesList)
 	_ = h.adat.ExposeHost("host", "processes.stop", h.processesStop)
+	// 索引面板数据通道(host.indexPanel.*,实现见 index_panel.go)。
+	h.exposeIndexPanel()
 	_ = h.adat.ExposeHost("host", "rpclink.get", h.rpcLinkGet)
 	_ = h.adat.ExposeHost("host", "rpclink.start", h.rpcLinkStart)
 	_ = h.adat.ExposeHost("host", "rpclink.stop", h.rpcLinkStop)

@@ -429,3 +429,50 @@ func TestIsConfiguredWorkspace(t *testing.T) {
 		t.Fatal("未配置目录/空串不应通过")
 	}
 }
+
+// TestSetSemanticIndexModelEnabled 守住同一事实源入口:改
+// Prefs.SemanticIndexModel 并落盘,保存失败回滚内存值。管理器预置
+// 数据目录不可用,开启不真下载。
+func TestSetSemanticIndexModelEnabled(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	restore := SetConfigPath(configPath)
+	t.Cleanup(restore)
+
+	a := &App{}
+	a.indexModelMgr = newIndexModelManager("", "", nil)
+
+	if err := a.SetSemanticIndexModelEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if !a.Prefs.SemanticIndexModel || !a.IndexModelStatus().Enabled {
+		t.Fatal("开启应写回 Prefs 同一事实源")
+	}
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"semanticIndexModel": true`) {
+		t.Fatalf("开启应落盘: %s", data)
+	}
+
+	if err := a.SetSemanticIndexModelEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if a.Prefs.SemanticIndexModel {
+		t.Fatal("关闭应写回 Prefs")
+	}
+
+	// 保存失败(偏好路径父级是文件)回滚,不应用新值。
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	restoreBlocked := SetConfigPath(filepath.Join(blocker, "config.json"))
+	defer restoreBlocked()
+	if err := a.SetSemanticIndexModelEnabled(true); err == nil {
+		t.Fatal("保存失败应报错")
+	}
+	if a.Prefs.SemanticIndexModel {
+		t.Fatal("保存失败应回滚内存偏好")
+	}
+}

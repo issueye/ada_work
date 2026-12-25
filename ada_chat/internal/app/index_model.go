@@ -373,6 +373,30 @@ func (a *App) ApplySemanticIndexModelSetting() {
 	a.notifyIndexModelChanged()
 }
 
+// SetSemanticIndexModelEnabled 是语义索引模型开关的同一事实源入口:
+// 设置页保存与索引面板 host 服务都经它(或等价的整表保存)改
+// Prefs.SemanticIndexModel,不许各存一份。写回偏好并落盘,保存失败
+// 回滚内存值且不应用;成功后 ApplySemanticIndexModelSetting(开启
+// 开始下载/校验,关闭中止下载并通知宿主刷新 ada_index 参数)。
+// 调用方须在 UI 线程(Prefs 归 UI 线程所有,口径同设置页保存)。
+func (a *App) SetSemanticIndexModelEnabled(enabled bool) error {
+	if a == nil {
+		return fmt.Errorf("应用未就绪,无法保存语义索引模型开关")
+	}
+	old := a.Prefs.SemanticIndexModel
+	if old != enabled {
+		a.Prefs.SemanticIndexModel = enabled
+		if err := a.SavePrefs(); err != nil {
+			// 写盘失败回滚:不把「已应用」当成「已保存」,与设置页
+			// 保存失败恢复内存偏好的口径一致。
+			a.Prefs.SemanticIndexModel = old
+			return fmt.Errorf("保存语义索引模型开关失败: %w", err)
+		}
+	}
+	a.ApplySemanticIndexModelSetting()
+	return nil
+}
+
 // RetryIndexModelDownload 是设置页「重试下载」:清掉失败态重新下载
 // 缺失文件。开关关着时不下载(显式开启才下载的口径不变)。
 func (a *App) RetryIndexModelDownload() {

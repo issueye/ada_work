@@ -176,8 +176,10 @@ func (h *Host) refreshIndexClient() {
 			Args:           args,
 			ExpectProtocol: procplugin.Protocol,
 			// 0.2.0 起协议 v3（proc.ping 看门狗 + proc.shutdown
-			// 优雅停机落盘 delta）。
-			MinVersion:     "0.2.0",
+			// 优雅停机落盘 delta）；0.3.0 起 RootStatus 带
+			// cacheBytes/cacheDir/updatedAt/building/buildDone/
+			// buildTotal 且支持 index.rebuild（索引面板依赖）。
+			MinVersion:     "0.3.0",
 			RequestTimeout: 60 * time.Second,
 			MethodTimeouts: map[string]time.Duration{
 				"index.touch":  30 * time.Second,

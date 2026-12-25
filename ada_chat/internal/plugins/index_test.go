@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"ada_chat/internal/app"
@@ -28,21 +29,33 @@ func TestIndexHelperProcess(t *testing.T) {
 			stateFile = os.Args[i+1]
 		}
 	}
+	var mu sync.Mutex
+	opened := map[string]bool{}
 	record := func(method string) {
+		mu.Lock()
+		defer mu.Unlock()
 		if f, err := os.OpenFile(stateFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 			_, _ = f.WriteString(method + "\n")
 			_ = f.Close()
 		}
 	}
 	srv := procplugin.NewServer(procplugin.ServerInfo{
-		Server: "ada_index", Version: "0.2.0", Protocol: procplugin.Protocol,
+		Server: "ada_index", Version: "0.3.0", Protocol: procplugin.Protocol,
 		ProcessID: "ada_index", Extensions: []string{"index"},
 	}, os.Stdin, os.Stdout)
-	status := func(root string) json.RawMessage {
-		raw, _ := json.Marshal(map[string]any{
+	// rootStatus 造 0.3.0 形状的 RootStatus;cacheDir 由环境变量
+	// 指定,面板 openCacheDir 测试据此摆 inside/outside 两种情形。
+	rootStatus := func(root string) map[string]any {
+		return map[string]any{
 			"root": root, "generation": 3, "files": 10, "chunks": 42,
-			"coverage": 0.5, "pending": 0, "model": "missing",
-		})
+			"coverage": 0.5, "pending": 0, "model": "missing", "refs": 1,
+			"cacheBytes": 1234, "cacheDir": os.Getenv("ADA_INDEX_HELPER_CACHE_DIR"),
+			"updatedAt": "2026-12-25T00:00:00Z", "building": false,
+			"buildDone": 10, "buildTotal": 10,
+		}
+	}
+	status := func(root string) json.RawMessage {
+		raw, _ := json.Marshal(rootStatus(root))
 		return raw
 	}
 	rootOf := func(params json.RawMessage) string {
@@ -52,18 +65,55 @@ func TestIndexHelperProcess(t *testing.T) {
 		_ = json.Unmarshal(params, &p)
 		return p.Root
 	}
-	for _, method := range []string{"index.open", "index.close", "index.touch", "index.status"} {
+	for _, method := range []string{"index.open", "index.touch", "index.rebuild"} {
 		_ = srv.HandleMethod(procplugin.MethodInfo{Name: method},
 			func(_ context.Context, params json.RawMessage) (json.RawMessage, error) {
 				record(method)
-				return status(rootOf(params)), nil
+				root := rootOf(params)
+				mu.Lock()
+				opened[root] = true
+				mu.Unlock()
+				return status(root), nil
 			})
 	}
+	_ = srv.HandleMethod(procplugin.MethodInfo{Name: "index.close"},
+		func(_ context.Context, params json.RawMessage) (json.RawMessage, error) {
+			record("index.close")
+			root := rootOf(params)
+			mu.Lock()
+			was := opened[root]
+			delete(opened, root)
+			mu.Unlock()
+			raw, _ := json.Marshal(map[string]any{"closed": was, "refs": 0})
+			return raw, nil
+		})
+	_ = srv.HandleMethod(procplugin.MethodInfo{Name: "index.status"},
+		func(_ context.Context, params json.RawMessage) (json.RawMessage, error) {
+			record("index.status")
+			root := rootOf(params)
+			mu.Lock()
+			roots := []any{}
+			for candidate := range opened {
+				if root == "" || candidate == root {
+					roots = append(roots, rootStatus(candidate))
+				}
+			}
+			mu.Unlock()
+			raw, _ := json.Marshal(map[string]any{
+				"roots": roots, "model": "missing",
+				"dataDir": os.Getenv("ADA_INDEX_HELPER_DATA_DIR"),
+			})
+			return raw, nil
+		})
 	_ = srv.HandleMethod(procplugin.MethodInfo{Name: "index.search"},
 		func(_ context.Context, params json.RawMessage) (json.RawMessage, error) {
 			record("index.search")
 			raw, _ := json.Marshal(map[string]any{
-				"hits": []any{}, "generation": 3, "coverage": 0.5,
+				"hits": []any{map[string]any{
+					"path": "a.go", "line": 1, "endLine": 2,
+					"symbol": "Foo", "snippet": "func Foo() {}", "score": 1.5,
+				}},
+				"generation": 3, "coverage": 0.5,
 				"pending": 0, "model": "missing",
 			})
 			return raw, nil
