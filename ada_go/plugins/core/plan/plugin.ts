@@ -14,7 +14,7 @@ const SET_TOOL = "plan_set"
 const UPDATE_TOOL = "plan_update"
 const SHOW_TOOL = "plan_show"
 
-const STATUSES = ["pending", "in_progress", "completed"]
+const STATUSES = ["pending", "in_progress", "blocked", "completed"]
 
 type Ctx = {
   tool: (spec: any, handler: (args: any) => any) => void
@@ -44,7 +44,7 @@ function planText(p: Plan): string {
     const s = steps[i] || ({} as Step)
     let marker = "[ ]"
     if (s.status === "in_progress") marker = "[~]"
-    else if (s.status === "completed") marker = "[x]"
+    else if (s.status === "blocked") marker = "[!]"\n    else if (s.status === "completed") marker = "[x]"
     let line = String(i + 1) + ". " + marker + " " + String(s.content || "")
     if (s.priority === "high") line += " (high)"
     if (s.acceptance) line += " | 验收: " + s.acceptance

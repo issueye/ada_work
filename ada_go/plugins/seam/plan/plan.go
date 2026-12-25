@@ -23,6 +23,8 @@ const (
 	StatusPending    Status = "pending"
 	StatusInProgress Status = "in_progress"
 	StatusCompleted  Status = "completed"
+	// StatusBlocked 是等外部条件/用户裁决;看板单列,完成判定按未完成计。
+	StatusBlocked Status = "blocked"
 )
 
 // Priority 是步骤优先级,取值与 RPC PlanEntryPriority 对齐。
@@ -64,7 +66,7 @@ type Plan struct {
 // Valid 判断状态是否是已定义值。
 func (s Status) Valid() bool {
 	switch s {
-	case StatusPending, StatusInProgress, StatusCompleted:
+	case StatusPending, StatusInProgress, StatusCompleted, StatusBlocked:
 		return true
 	}
 	return false
@@ -139,7 +141,7 @@ func Normalize(p Plan) (Plan, error) {
 	return p, nil
 }
 
-// Text 把计划渲染成模型可读文本:状态用 [ ]/[~]/[x] 标记,高优先级额外标注。
+// Text 把计划渲染成模型可读文本:状态用 [ ]/[~]/[!]/[x] 标记,高优先级额外标注。
 func Text(p Plan) string {
 	var b strings.Builder
 	b.WriteString("# 当前计划")
@@ -153,6 +155,8 @@ func Text(p Plan) string {
 		switch s.Status {
 		case StatusInProgress:
 			marker = "[~]"
+		case StatusBlocked:
+			marker = "[!]"
 		case StatusCompleted:
 			marker = "[x]"
 		}

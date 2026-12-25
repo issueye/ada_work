@@ -20,7 +20,7 @@ type Todo struct {
 // TodoStep 是任务列表中的一步;状态值与 ada_go/RPC 对齐。
 type TodoStep struct {
 	Content  string `json:"content"`
-	Status   string `json:"status,omitempty"`   // pending | in_progress | completed
+	Status   string `json:"status,omitempty"`   // pending | in_progress | blocked | completed
 	Priority string `json:"priority,omitempty"` // high | medium | low
 	// Acceptance/Evidence 与 ada_go seam/plan 对齐:验收标准与完成证据。
 	Acceptance string `json:"acceptance,omitempty"`
@@ -151,7 +151,7 @@ func normalizeTodo(t *Todo) {
 		}
 		status := strings.ToLower(strings.TrimSpace(step.Status))
 		switch status {
-		case "pending", "in_progress", "completed":
+		case "pending", "in_progress", "blocked", "completed":
 		default:
 			status = "pending"
 		}
