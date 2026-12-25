@@ -10,7 +10,8 @@ import (
 )
 
 // Version 是 sidecar 自身版本，hello.version 自报，宿主可声明最低版本。
-const Version = "0.2.0"
+// 0.3.0 新增 index.rebuild 与 RootStatus 扩展字段；协议仍 v3 不升版。
+const Version = "0.3.0"
 
 // maxResultBytes 是单帧结果上限守卫：wire 单行上限 8MiB，留余量。
 // limit 封顶 100 + snippet 截断后正常远低于此，这里是最后防线。
@@ -24,6 +25,7 @@ func Methods() []procplugin.MethodInfo {
 		{Name: "index.search", Title: "混合检索（BM25+向量 RRF）", Input: `{"root":"/abs/path","query":"...","limit":20,"mode":"hybrid"}`},
 		{Name: "index.touch", Title: "同步更新指定文件到索引", Input: `{"root":"/abs/path","paths":["/abs/path/file.go"]}`},
 		{Name: "index.status", Title: "索引状态（root 可空列全部）", Input: `{"root":"/abs/path"}`},
+		{Name: "index.rebuild", Title: "清缓存并全量重扫重建（root 须已打开，异步构建）", Input: `{"root":"/abs/path"}`},
 	}
 }
 
@@ -100,6 +102,14 @@ func RunWorker(in io.Reader, out io.Writer, cfg Config) error {
 				}
 			}
 			return marshalResult(engine.Status(params), nil)
+		},
+		"index.rebuild": func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+			var params RebuildParams
+			if err := decodeParams(raw, &params); err != nil {
+				return nil, err
+			}
+			result, err := engine.Rebuild(ctx, params)
+			return marshalResult(result, err)
 		},
 	}
 	// 停机落盘钩子：压实 delta 成新基线后才回 shutdown ack，

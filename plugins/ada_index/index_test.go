@@ -514,3 +514,185 @@ func TestModelLoadFromFiles(t *testing.T) {
 		t.Fatalf("全 UNK 应返回 nil，实际 %v", vec)
 	}
 }
+
+// TestStatusExtendedFields 守住 RootStatus 扩展字段：缓存目录/体积、
+// updatedAt（Unix 毫秒）、building 与 buildDone/buildTotal 口径。
+func TestStatusExtendedFields(t *testing.T) {
+	root := t.TempDir()
+	dataDir := t.TempDir()
+	abs := writeFile(t, root, "a.txt", "alpha beta\n")
+	e := newTestEngine(t, Config{DataDir: dataDir})
+	st := openAndWait(t, e, root)
+	normalized, err := normalizeRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.CacheDir != storeDirFor(dataDir, normalized) {
+		t.Fatalf("cacheDir 异常 %q", st.CacheDir)
+	}
+	if st.CacheBytes <= 0 {
+		t.Fatalf("cacheBytes 应大于 0: %+v", st)
+	}
+	if st.UpdatedAt <= 0 || st.UpdatedAt > time.Now().UnixMilli() {
+		t.Fatalf("updatedAt 应为不晚于现在的 Unix 毫秒: %+v", st)
+	}
+	if st.Building || st.BuildDone != st.Files || st.BuildTotal != st.Files {
+		t.Fatalf("空闲时 building=false 且 buildDone=buildTotal=files: %+v", st)
+	}
+	raw, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"cacheBytes":`, `"cacheDir":`, `"updatedAt":`, `"building":`, `"buildDone":`, `"buildTotal":`} {
+		if !strings.Contains(string(raw), key) {
+			t.Fatalf("status JSON 缺字段 %s: %s", key, raw)
+		}
+	}
+	// touch 后日志追加：cacheBytes 不减、updatedAt 不回退。
+	writeFile(t, root, "a.txt", "alpha beta gamma delta epsilon\n")
+	if _, err := e.Touch(context.Background(), TouchParams{Root: root, Paths: []string{abs}}); err != nil {
+		t.Fatal(err)
+	}
+	after := waitIdle(t, e, root)
+	if after.CacheBytes < st.CacheBytes || after.UpdatedAt < st.UpdatedAt {
+		t.Fatalf("touch 后 cacheBytes/updatedAt 不应回退 before=%+v after=%+v", st, after)
+	}
+	// 构建中口径：building=true，buildTotal 含待处理数。
+	e.mu.Lock()
+	ws := e.spaces[normalized]
+	e.mu.Unlock()
+	ws.mu.Lock()
+	ws.building, ws.buildPending = true, 2
+	ws.mu.Unlock()
+	building := ws.status()
+	ws.mu.Lock()
+	ws.building, ws.buildPending = false, 0
+	ws.mu.Unlock()
+	if !building.Building || building.Pending != 2 ||
+		building.BuildDone != building.Files || building.BuildTotal != building.Files+2 {
+		t.Fatalf("构建中状态口径异常: %+v", building)
+	}
+	// 空 root 从未变更：updatedAt=0，buildDone=buildTotal=0。
+	empty := t.TempDir()
+	emptySt := openAndWait(t, e, empty)
+	if emptySt.Files != 0 || emptySt.UpdatedAt != 0 || emptySt.BuildDone != 0 || emptySt.BuildTotal != 0 {
+		t.Fatalf("空 root 状态异常: %+v", emptySt)
+	}
+}
+
+// TestRebuildClearsCacheAndRescans 守住 index.rebuild：清缓存目录、
+// 按磁盘现状重扫、保留 refs、generation 只升不降；未打开与构建中
+// 明示报错。
+func TestRebuildClearsCacheAndRescans(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "a.txt", "oldterm alpha\n")
+	writeFile(t, root, "b.txt", "deleteterm beta\n")
+	e := newTestEngine(t, Config{})
+	openAndWait(t, e, root)
+	if _, err := e.Open(context.Background(), OpenParams{Root: root}); err != nil {
+		t.Fatal(err) // refs=2，重建须保留
+	}
+	before := waitIdle(t, e, root)
+	if before.Refs != 2 || before.Files != 2 {
+		t.Fatalf("重建前状态异常: %+v", before)
+	}
+	// 未打开的 root 重建应报错，不自动打开。
+	if _, err := e.Rebuild(context.Background(), RebuildParams{Root: t.TempDir()}); err == nil {
+		t.Fatal("未打开 root rebuild 应报错")
+	}
+	// 构建中重建应报错，不排队。
+	normalized, _ := normalizeRoot(root)
+	e.mu.Lock()
+	ws := e.spaces[normalized]
+	e.mu.Unlock()
+	ws.mu.Lock()
+	ws.building = true
+	ws.mu.Unlock()
+	if _, err := e.Rebuild(context.Background(), RebuildParams{Root: root}); err == nil {
+		t.Fatal("构建中 rebuild 应报错")
+	}
+	ws.mu.Lock()
+	ws.building = false
+	ws.mu.Unlock()
+	// 停轮询后改磁盘：证明重扫读的是磁盘现状而非旧缓存/轮询增量。
+	ws.stopWatcherOnly()
+	time.Sleep(600 * time.Millisecond)
+	writeFile(t, root, "a.txt", "newterm alpha\n")
+	if err := os.Remove(filepath.Join(root, "b.txt")); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(before.CacheDir, "stale.txt")
+	if err := os.WriteFile(stale, []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := e.Rebuild(context.Background(), RebuildParams{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Refs != 2 || result.CacheDir != before.CacheDir || result.Generation <= before.Generation {
+		t.Fatalf("rebuild 结果应保留 refs/cacheDir 且 generation 递增: before=%+v result=%+v", before, result)
+	}
+	after := waitIdle(t, e, root)
+	if after.Files != 1 || after.Refs != 2 || after.Generation <= before.Generation || after.Building {
+		t.Fatalf("rebuild 后状态异常: %+v", after)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("缓存目录应被清掉 stale 文件，stat err=%v", err)
+	}
+	if after.CacheBytes <= 0 || after.UpdatedAt < before.UpdatedAt {
+		t.Fatalf("rebuild 后 cacheBytes/updatedAt 异常: %+v", after)
+	}
+	if !hasHit(search(t, e, root, "newterm", ModeBM25), "a.txt") {
+		t.Fatal("rebuild 后新内容不可搜")
+	}
+	if hasHit(search(t, e, root, "oldterm", ModeBM25), "a.txt") ||
+		hasHit(search(t, e, root, "deleteterm", ModeBM25), "b.txt") {
+		t.Fatal("rebuild 后旧内容/已删除文件仍命中")
+	}
+}
+
+// TestCloseThenReopen 守住 index.close 语义：归零真关并压实，之后
+// 可再 open 温启动；search 自动打开的 refs=0 工作区 close 即真关。
+func TestCloseThenReopen(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "a.txt", "alpha beta\n")
+	e := newTestEngine(t, Config{})
+	before := openAndWait(t, e, root)
+	closed, err := e.CloseRoot(CloseParams{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !closed.Closed || closed.Refs != 0 {
+		t.Fatalf("close 应真关: %+v", closed)
+	}
+	if got := len(e.Status(StatusParams{Root: root}).Roots); got != 0 {
+		t.Fatal("close 后 status 应无该 root")
+	}
+	reopened := openAndWait(t, e, root)
+	if reopened.Files != before.Files || reopened.Refs != 1 || reopened.Generation < before.Generation {
+		t.Fatalf("reopen 状态异常 before=%+v reopened=%+v", before, reopened)
+	}
+	if reopened.UpdatedAt <= 0 {
+		t.Fatalf("温启动 updatedAt 应由缓存 mtime 填充: %+v", reopened)
+	}
+	if !hasHit(search(t, e, root, "alpha", ModeBM25), "a.txt") {
+		t.Fatal("reopen 后不可搜")
+	}
+	// 关掉后 search 自动打开（refs=0），再 close 即真关。
+	if _, err := e.CloseRoot(CloseParams{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	if !hasHit(search(t, e, root, "alpha", ModeBM25), "a.txt") {
+		t.Fatal("close 后 search 自动打开失败")
+	}
+	if st := e.Status(StatusParams{Root: root}); len(st.Roots) != 1 || st.Roots[0].Refs != 0 {
+		t.Fatalf("自动打开 refs 应为 0: %+v", st)
+	}
+	closed, err = e.CloseRoot(CloseParams{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !closed.Closed {
+		t.Fatalf("refs=0 工作区 close 应真关: %+v", closed)
+	}
+}

@@ -146,7 +146,11 @@ func (ws *workspace) maybeCompact(idleCheck bool) {
 }
 
 // compact 把 base+delta 合并写成新基线，日志重写为剩余 delta。
+// 全程持 maintMu：与日志追加、重建清缓存串行化，避免压实把已清
+// 的旧缓存写回，或日志追加被压实重写覆盖。
 func (ws *workspace) compact() {
+	ws.maintMu.Lock()
+	defer ws.maintMu.Unlock()
 	ws.mu.Lock()
 	if ws.compacting || len(ws.delta) == 0 {
 		ws.mu.Unlock()

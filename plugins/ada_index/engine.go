@@ -175,7 +175,80 @@ func (e *Engine) Open(ctx context.Context, params OpenParams) (OpenResult, error
 	}, nil
 }
 
+// Rebuild 实现 index.rebuild：清该 root 缓存并按磁盘现状全量重扫
+// 重建，异步构建、立即返回当前 RootStatus（building=true、
+// pending 为待重建文件数，进度走 index.progress，完成以
+// pending=0 且 building=false 为准）。refs 保留不变。
+//
+// 语义与并发：root 未打开或正在构建（初始构建/另一次重建）返回
+// 错误明示，不自动打开、不排队；root 不可访问时不清缓存直接报错。
+// 构建期轮询暂停，构建后首轮轮询兜底捕获期间变更；并发
+// search 读当前快照（清缓存后为渐进恢复的 partial 快照，结果带
+// coverage/pending 明示），并发 touch/验鲜的落盘与清缓存串行化、
+// 条目按磁盘现状处理，不复活旧缓存。generation 只升不降（见
+// resetForRebuild）。
+func (e *Engine) Rebuild(ctx context.Context, params RebuildParams) (RootStatus, error) {
+	normalized, err := normalizeRoot(params.Root)
+	if err != nil {
+		return RootStatus{}, err
+	}
+	e.mu.Lock()
+	ws, ok := e.spaces[normalized]
+	if !ok {
+		e.mu.Unlock()
+		return RootStatus{}, fmt.Errorf("ada_index: root 未打开，不能重建 %s（请先 index.open）", normalized)
+	}
+	ws.mu.Lock()
+	if ws.building {
+		ws.mu.Unlock()
+		e.mu.Unlock()
+		return RootStatus{}, fmt.Errorf("ada_index: root 正在构建，不能重建 %s（等 building=false 后重试）", normalized)
+	}
+	// 预留 building 并占 wg 名额：轮询随即暂停、并发重建被拒；
+	// 并发 close 的 stopWorkspace 会等本次构建 goroutine 退出，
+	// 不会出现 wg.Add 与 wg.Wait 竞态。
+	ws.building = true
+	ws.wg.Add(1)
+	ws.mu.Unlock()
+	e.mu.Unlock()
+	fail := func(err error) (RootStatus, error) {
+		ws.mu.Lock()
+		ws.building = false
+		ws.mu.Unlock()
+		ws.wg.Done()
+		return RootStatus{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return fail(err)
+	}
+	info, err := os.Stat(normalized)
+	if err != nil {
+		return fail(fmt.Errorf("ada_index: root 不可访问，未清缓存 %s: %w", normalized, err))
+	}
+	if !info.IsDir() {
+		return fail(fmt.Errorf("ada_index: root 不是目录，未清缓存 %s", normalized))
+	}
+	scan := scanRoot(normalized)
+	if err := ctx.Err(); err != nil {
+		return fail(err)
+	}
+	items := make([]buildItem, 0, len(scan))
+	for rel := range scan {
+		items = append(items, buildItem{rel: rel})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].rel < items[j].rel })
+	if err := ws.resetForRebuild(items); err != nil {
+		return fail(err)
+	}
+	go ws.runBuild(items)
+	ws.emitChanged()
+	return ws.status(), nil
+}
+
 // CloseRoot 实现 index.close：引用计数 -1，归零才真正关闭并压实落盘。
+// 关闭后可再 index.open：新工作区从压实后的缓存温启动。refs 为 0
+// 的自动打开工作区（search/touch）close 即真关。未打开返回
+// {closed:false, refs:0} 不报错。
 func (e *Engine) CloseRoot(params CloseParams) (CloseResult, error) {
 	normalized, err := normalizeRoot(params.Root)
 	if err != nil {

@@ -101,7 +101,21 @@ type StatusParams struct {
 	Root string `json:"root,omitempty"`
 }
 
-// RootStatus 是单个工作区的状态。refs 为引用计数（契约外附加字段）。
+// RebuildParams 是 index.rebuild 的参数。root 必须是已打开的工作区
+// （含 search/touch 自动打开、refs 为 0 者）；未打开或正在构建时
+// 返回错误明示，不自动打开、不排队。
+type RebuildParams struct {
+	Root string `json:"root"`
+}
+
+// RootStatus 是单个工作区的状态，也是 index.rebuild 的结果形状。
+// refs 为引用计数（契约外附加字段）。cacheBytes 为该 root 缓存目录
+// 内文件总字节数，cacheDir 为其绝对路径。updatedAt 为最近一次索引
+// 内容变更（或重建）时刻的 Unix 毫秒，0 表示从未变更；现有 JSON
+// 无时间字段且以数值为主，选毫秒数值免宿主做时区/格式解析，温启动
+// 时以缓存文件 mtime 近似。building 表示初始构建或重建进行中；
+// buildDone/buildTotal 与 index.progress 事件同口径：已索引文件数 /
+// 已索引+待处理+读失败文件数，空闲且无失败时两者相等。
 type RootStatus struct {
 	Root       string  `json:"root"`
 	Generation uint64  `json:"generation"`
@@ -111,6 +125,12 @@ type RootStatus struct {
 	Pending    int     `json:"pending"`
 	Model      string  `json:"model"`
 	Refs       int     `json:"refs"`
+	CacheBytes int64   `json:"cacheBytes"`
+	CacheDir   string  `json:"cacheDir"`
+	UpdatedAt  int64   `json:"updatedAt"`
+	Building   bool    `json:"building"`
+	BuildDone  int     `json:"buildDone"`
+	BuildTotal int     `json:"buildTotal"`
 }
 
 // StatusResult 是 index.status 的结果。dataDir/modelDir/modelError 为

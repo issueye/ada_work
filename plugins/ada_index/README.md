@@ -21,7 +21,7 @@ ada_index --data-dir <索引缓存根> --model-dir <模型目录>
   明示 `model` 状态，`index.status` 另带 `modelError` 说明。
 - `--version`：打印版本退出。未知参数退出码 2。
 
-hello 自报 `server: ada_index`、`version`、`protocol: 2`、
+hello 自报 `server: ada_index`、`version`（0.3.0）、`protocol: 3`、
 `extensions: ["index"]`，方法清单见下。
 
 ## 方法（JSON 形状定死）
@@ -32,7 +32,8 @@ hello 自报 `server: ada_index`、`version`、`protocol: 2`、
 | `index.close` | `{root}` | `{closed,refs}` |
 | `index.search` | `{root,query,limit,mode}` | `{hits:[{path,line,endLine,symbol,snippet,score}],generation,coverage,pending,model}` |
 | `index.touch` | `{root,paths:[绝对路径]}` | `{updated,generation}` |
-| `index.status` | `{root 可空}` | `{roots:[{root,generation,files,chunks,coverage,pending,model,refs}],model,dataDir,modelDir?,modelError?}` |
+| `index.status` | `{root 可空}` | `{roots:[{root,generation,files,chunks,coverage,pending,model,refs,cacheBytes,cacheDir,updatedAt,building,buildDone,buildTotal}],model,dataDir,modelDir?,modelError?}` |
+| `index.rebuild` | `{root}` | 同单个 `RootStatus`（清缓存后异步重建的当前状态） |
 
 事件帧：`index.progress {root,done,total}`（建索引进度）、
 `index.changed {root,generation,pending}`（索引内容变更）。
@@ -56,6 +57,17 @@ hello 自报 `server: ada_index`、`version`、`protocol: 2`、
 - `touch` 同步更新：宿主写文件后调用，返回后立即可搜；不存在的
   路径落墓碑，root 外路径与目录忽略，hash 未变不计数。
   `updated` 为内容真正变化的文件数。
+- `status` 每 root 另带：`cacheBytes`/`cacheDir` 为该 root 缓存
+  目录体积与绝对路径；`updatedAt` 为最近内容变更（或重建）时刻
+  的 Unix 毫秒（0 表示从未变更，温启动以缓存文件 mtime 近似）；
+  `building` 表示构建/重建进行中，`buildDone`/`buildTotal` 与
+  `index.progress` 同口径（已索引 / 已索引+待处理+读失败）。
+- `rebuild` 清该 root 缓存并全量重扫重建：root 须已打开且不在
+  构建中，否则报错明示（不自动打开、不排队）；`refs` 保留；
+  `generation` 只升不降。构建期检索可用（partial 快照带
+  `coverage`/`pending` 明示），轮询暂停、构建后兜底。
+- `close` 归零真关并压实落盘，之后可再 `open` 温启动；
+  `search`/`touch` 自动打开的 refs=0 工作区 `close` 即真关。
 
 ## 引擎
 

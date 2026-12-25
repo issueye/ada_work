@@ -65,8 +65,8 @@ func TestWorkerRPC(t *testing.T) {
 	}
 
 	hello := call("1", "hello", map[string]any{})
-	if hello["server"] != "ada_index" || hello["protocol"] != float64(3) {
-		t.Fatalf("hello 身份/协议异常 %+v", hello)
+	if hello["server"] != "ada_index" || hello["protocol"] != float64(3) || hello["version"] != "0.3.0" {
+		t.Fatalf("hello 身份/协议/版本异常 %+v", hello)
 	}
 	extensions, _ := hello["extensions"].([]any)
 	if len(extensions) != 1 || extensions[0] != "index" {
@@ -79,7 +79,7 @@ func TestWorkerRPC(t *testing.T) {
 			names[mm["name"].(string)] = true
 		}
 	}
-	for _, want := range []string{"index.open", "index.close", "index.search", "index.touch", "index.status"} {
+	for _, want := range []string{"index.open", "index.close", "index.search", "index.touch", "index.status", "index.rebuild"} {
 		if !names[want] {
 			t.Fatalf("hello.methods 缺 %s: %v", want, names)
 		}
@@ -117,7 +117,46 @@ func TestWorkerRPC(t *testing.T) {
 	if !events["index.progress"] {
 		t.Fatalf("应收到 index.progress 事件，实际 %v", events)
 	}
-	closed := call("5", "index.close", map[string]any{"root": root})
+	// status 扩展字段形状（0.3.0）。
+	status := call("5", "index.status", map[string]any{"root": root})
+	roots, _ := status["roots"].([]any)
+	if len(roots) != 1 {
+		t.Fatalf("status roots 应为 1: %+v", status)
+	}
+	r0, _ := roots[0].(map[string]any)
+	for _, key := range []string{"cacheBytes", "cacheDir", "updatedAt", "building", "buildDone", "buildTotal"} {
+		if _, ok := r0[key]; !ok {
+			t.Fatalf("status root 缺字段 %s: %+v", key, r0)
+		}
+	}
+	if r0["cacheBytes"].(float64) <= 0 || r0["updatedAt"].(float64) <= 0 ||
+		r0["building"] != false || r0["buildDone"] != float64(1) || r0["buildTotal"] != float64(1) {
+		t.Fatalf("status 扩展字段值异常: %+v", r0)
+	}
+	// rebuild 往返：返回 RootStatus 形状，异步重建后仍可搜。
+	rebuilt := call("6", "index.rebuild", map[string]any{"root": root})
+	if rebuilt["root"] != r0["root"] || rebuilt["cacheDir"] != r0["cacheDir"] || rebuilt["refs"] != float64(1) {
+		t.Fatalf("rebuild 结果形状异常: %+v", rebuilt)
+	}
+	deadline = time.Now().Add(10 * time.Second)
+	for {
+		status := call("7", "index.status", map[string]any{"root": root})
+		roots, _ := status["roots"].([]any)
+		if len(roots) == 1 {
+			if r0, _ := roots[0].(map[string]any); r0["pending"] == float64(0) && r0["files"] == float64(1) && r0["building"] == false {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("重建超时 status=%+v", status)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	searched = call("8", "index.search", map[string]any{"root": root, "query": "alpha", "mode": "hybrid"})
+	if hits, _ := searched["hits"].([]any); len(hits) != 1 {
+		t.Fatalf("rebuild 后 search 应 1 命中: %+v", searched)
+	}
+	closed := call("9", "index.close", map[string]any{"root": root})
 	if closed["closed"] != true || closed["refs"] != float64(0) {
 		t.Fatalf("close 结果异常 %+v", closed)
 	}

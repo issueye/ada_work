@@ -2,6 +2,7 @@ package adaindex
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -27,6 +28,9 @@ type workspace struct {
 	root     string
 	storeDir string
 
+	// maintMu 串行化一切缓存目录写入：delta 日志追加、压实写基线/
+	// 重写日志、重建清缓存。锁序固定 maintMu → mu → vecMu，不得反转。
+	maintMu      sync.Mutex
 	mu           sync.RWMutex
 	refs         int
 	base         *layer
@@ -81,6 +85,7 @@ func (ws *workspace) loadFromCache() {
 		ws.engine.logf("%s: %s", ws.root, note)
 	}
 	ws.base, ws.delta, ws.generation, ws.modelID = base, delta, generation, modelID
+	ws.lastChange = cacheUpdatedAt(ws.storeDir)
 	for _, chunks := range base.Chunks {
 		ws.cacheVecs(chunks)
 	}
@@ -164,20 +169,25 @@ func (ws *workspace) countsLocked() (files, chunks int) {
 
 func (ws *workspace) pendingLocked() int { return ws.buildPending + ws.watchPending }
 
-// status 组装 RootStatus。
+// status 组装 RootStatus。cacheBytes 需读目录，在锁外现算，避免
+// status 轮询的 IO 挡住写入方；与锁内字段有瞬时偏差可接受。
 func (ws *workspace) status() RootStatus {
 	ws.mu.RLock()
-	defer ws.mu.RUnlock()
 	files, chunks := ws.countsLocked()
 	pending := ws.pendingLocked()
+	buildTotal := files + pending + len(ws.failed)
 	coverage := 1.0
-	if denom := files + pending + len(ws.failed); denom > 0 {
-		coverage = float64(files) / float64(denom)
+	if buildTotal > 0 {
+		coverage = float64(files) / float64(buildTotal)
 		if coverage > 1 {
 			coverage = 1
 		}
 	}
-	return RootStatus{
+	var updatedAt int64
+	if !ws.lastChange.IsZero() {
+		updatedAt = ws.lastChange.UnixMilli()
+	}
+	st := RootStatus{
 		Root:       ws.root,
 		Generation: ws.generation,
 		Files:      files,
@@ -186,7 +196,15 @@ func (ws *workspace) status() RootStatus {
 		Pending:    pending,
 		Model:      ws.engine.modelState,
 		Refs:       ws.refs,
+		CacheDir:   ws.storeDir,
+		UpdatedAt:  updatedAt,
+		Building:   ws.building,
+		BuildDone:  files,
+		BuildTotal: buildTotal,
 	}
+	ws.mu.RUnlock()
+	st.CacheBytes = cacheDirBytes(ws.storeDir)
+	return st
 }
 
 // snapshot 取当前合并快照，按 version 缓存。
@@ -364,11 +382,15 @@ func (ws *workspace) processMany(ctx context.Context, items []buildItem) []proce
 }
 
 // applyOutcomes 把一批处理结果写入 delta 并追加日志（内容变更才入
-// 日志、才升 generation）。返回内容变更文件数。
+// 日志、才升 generation）。返回内容变更文件数。持 maintMu 与压实、
+// 重建清缓存互斥：重建期间到达的 touch/验鲜/轮询结果在清缓存后
+// 才落盘，条目均按磁盘现状处理，不会复活旧缓存。
 func (ws *workspace) applyOutcomes(outcomes []processOutcome) int {
 	if len(outcomes) == 0 {
 		return 0
 	}
+	ws.maintMu.Lock()
+	defer ws.maintMu.Unlock()
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 	var journalEntries []*deltaEntry
@@ -434,11 +456,8 @@ func (ws *workspace) emitChanged() {
 
 func (ws *workspace) emitProgress() {
 	st := ws.status()
-	ws.mu.RLock()
-	failed := len(ws.failed)
-	ws.mu.RUnlock()
 	ws.engine.emitEvent("index.progress", ProgressEvent{
-		Root: ws.root, Done: st.Files, Total: st.Files + st.Pending + failed,
+		Root: ws.root, Done: st.BuildDone, Total: st.BuildTotal,
 	})
 }
 
@@ -577,18 +596,66 @@ loop:
 	ws.mu.Unlock()
 	if modelChanged {
 		// 模型指纹落日志：此前批次的日志仍记旧指纹，Kill 后重开
-		// 会重新排重编码，不会误认向量已是新模型。
-		ws.mu.Lock()
+		// 会重新排重编码，不会误认向量已是新模型。持 maintMu 与
+		// 压实重写日志互斥（building 已清零，压实可能已启动）。
+		ws.maintMu.Lock()
 		if err := appendJournal(ws.storeDir, journalRecord{
 			Generation: generation, ModelID: ws.engine.modelID,
 			Entries: []*deltaEntry{},
 		}); err != nil {
 			ws.engine.logf("%s 写模型指纹日志失败: %v", ws.root, err)
 		}
-		ws.mu.Unlock()
+		ws.maintMu.Unlock()
 	}
 	ws.emitProgress()
 	ws.maybeCompact(false)
+}
+
+// resetForRebuild 清该 root 的缓存目录并重置内存索引状态，为全量
+// 重扫做准备。调用方已预留 building=true（轮询暂停、并发重建被拒）
+// 且已 wg.Add(1) 预留构建 goroutine。refs 不动。generation 只升
+// 不降：清缓存即内容变更，先 +1 并落一条空日志记录持久化，后续
+// 构建批次照常递增，客户端不会看到代际回退。清缓存失败时内存
+// 状态保持原样并返回错误，由调用方回滚 building 预留。
+func (ws *workspace) resetForRebuild(items []buildItem) error {
+	// 防误删：缓存目录必须是 dataDir 的直接子目录（hash 分目录）。
+	if filepath.Dir(ws.storeDir) != ws.engine.dataDir {
+		return fmt.Errorf("ada_index: 缓存目录异常，拒绝清理 %s", ws.storeDir)
+	}
+	ws.maintMu.Lock()
+	defer ws.maintMu.Unlock()
+	if err := os.RemoveAll(ws.storeDir); err != nil {
+		return fmt.Errorf("ada_index: 清缓存目录失败 %s: %w", ws.storeDir, err)
+	}
+	if err := os.MkdirAll(ws.storeDir, 0o755); err != nil {
+		return fmt.Errorf("ada_index: 重建缓存目录失败 %s: %w", ws.storeDir, err)
+	}
+	writeMeta(ws.storeDir, ws.root)
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	ws.base = newLayer()
+	ws.delta = map[string]*deltaEntry{}
+	ws.failed = map[string]scannedFile{}
+	ws.skipped = map[string]scannedFile{}
+	ws.snap = nil
+	ws.version++
+	ws.generation++
+	ws.modelID = ""
+	ws.buildPending = len(items)
+	ws.watchPending = 0 // 重扫结果取代轮询待处理集
+	ws.lastChange = time.Now()
+	// 向量缓存一并清掉：重建即全量重编码，不复用旧缓存派生向量。
+	ws.vecMu.Lock()
+	ws.vecCache = map[string][]float32{}
+	ws.vecMu.Unlock()
+	if err := appendJournal(ws.storeDir, journalRecord{
+		Generation: ws.generation, Entries: []*deltaEntry{},
+	}); err != nil {
+		// 与其他日志失败同口径：内存索引不受影响，只记日志；
+		// 代价是此刻被 Kill 后 generation 可能回退到清缓存前。
+		ws.engine.logf("%s 写重建 generation 日志失败: %v", ws.root, err)
+	}
+	return nil
 }
 
 // ---- 验鲜与停止 ----

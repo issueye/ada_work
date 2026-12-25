@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // 缓存持久化：data-dir 下按 root 路径 hash 分目录。
@@ -185,6 +186,42 @@ func atomicWrite(path string, data []byte) error {
 		d.Close()
 	}
 	return nil
+}
+
+// cacheDirBytes 统计缓存目录内普通文件总字节数。目录内只有基线、
+// 日志、meta 与原子写临时文件等固定少数文件，status 轮询时现算
+// 一次 ReadDir 的成本远低于一轮目录扫描，且不引入节流缓存的
+// 过期窗口；目录不存在或读失败返回 0（重建清缓存的瞬间即如此）。
+func cacheDirBytes(dir string) int64 {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	var total int64
+	for _, e := range entries {
+		if !e.Type().IsRegular() {
+			continue
+		}
+		if info, err := e.Info(); err == nil {
+			total += info.Size()
+		}
+	}
+	return total
+}
+
+// cacheUpdatedAt 以基线/日志文件 mtime 的较新者近似缓存最近更新
+// 时刻，温启动时填充 updatedAt；两者都不存在返回零值。meta.json
+// 每次打开都会重写，不计入，否则 updatedAt 恒为打开时刻。
+func cacheUpdatedAt(dir string) time.Time {
+	var latest time.Time
+	for _, name := range []string{"base.gob", "delta.log"} {
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			if info.ModTime().After(latest) {
+				latest = info.ModTime()
+			}
+		}
+	}
+	return latest
 }
 
 // writeMeta 写调试元信息，失败忽略。
