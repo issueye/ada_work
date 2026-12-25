@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 插件 consent 记录（批 G2）
+
+- **待同意落盘**：新插件/权限面扩大（caps/host/hostMethods/ui.capabilities/assets，与 install consent、Reloader Gate 同口径）未同意时不装配，返回 pending_consent+扩大明细，记录落机器人数据目录 `plugin-consent.json`（推导顺序与 schema 见 plugin-authoring §5.3）；桌面同意后 agent 再次调 plugin_activate 重读记录续跑，不新造传输通道。agent 不能自己批准。
+- **拒绝与免问**：拒绝持久化，同一权限面再请求直接 rejected 明示，权限面变化后才可重新请求；权限不变/缩小免重新同意。记录以 pluginId+dir 为键，损坏/版本未知 fail-closed 不静默覆盖。
+- **启动 gate**：有记录且权限面未被已同意面覆盖的外部插件启动时禁用，pending/rejected 不能靠重启被扫描层自动装配绕过；无记录存量外部插件保持旧行为。桌面行内确认 UI 与重扫接线批 G3。
+
 ### 插件动态装配（批 G1）
 
 - **plugin_activate 工具**：agent 生成/改完插件后在运行中的机器人进程内动态装配——新插件 adopt 挂载、已装配插件热重载（失败回滚旧版）、懒插件换清单激活；工具下一轮对话可见，不用重启。独立工具而非并入 plugin_preset：preset 是数据编辑，activate 是运行时动作。登记 tool-expose 名单。

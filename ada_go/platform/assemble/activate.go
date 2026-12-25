@@ -258,19 +258,30 @@ type ActivatorOptions struct {
 	Manifests []*plugin.Manifest
 	Deferred  *Deferred
 	Consent   ConsentChecker
-	Logf      func(format string, args ...any)
+	// UserDisabled 是用户停用集(桌面 prefs 注入):其中的插件
+	// agent 不能自行启用,与 consent 禁用是两层,任一层都挡。
+	UserDisabled map[string]bool
+	Logf         func(format string, args ...any)
+}
+
+// approvedSurfaceChecker 是 ConsentChecker 的可选扩展:查已同意
+// 权限面。启动 gate 禁用的插件基线只能算已同意面,不能算它
+// 自己未被同意的当前面,否则 expansion 为空绕过 consent。
+type approvedSurfaceChecker interface {
+	ApprovedSurface(id, dir string) (Surface, bool, error)
 }
 
 // Activator 持有运行中装配的动态激活状态。并发安全:激活串行,
 // 避免两个请求交叉拆装同一插件。
 type Activator struct {
-	app      *kernel.App
-	lookup   Lookup
-	dirs     []plugin.ScopedDir
-	deferred *Deferred
-	consent  ConsentChecker
-	logf     func(format string, args ...any)
-	reloader *Reloader
+	app          *kernel.App
+	lookup       Lookup
+	dirs         []plugin.ScopedDir
+	deferred     *Deferred
+	consent      ConsentChecker
+	userDisabled map[string]bool
+	logf         func(format string, args ...any)
+	reloader     *Reloader
 
 	mu        sync.Mutex
 	manifests []*plugin.Manifest
@@ -286,7 +297,7 @@ func NewActivator(app *kernel.App, lookup Lookup, opts ActivatorOptions) (*Activ
 	}
 	a := &Activator{
 		app: app, lookup: lookup, dirs: opts.Dirs,
-		deferred: opts.Deferred, consent: opts.Consent, logf: opts.Logf,
+		deferred: opts.Deferred, consent: opts.Consent, userDisabled: opts.UserDisabled, logf: opts.Logf,
 		manifests: append([]*plugin.Manifest(nil), opts.Manifests...),
 	}
 	// Reloader 的 Gate 回到同一 consent 检查:激活入口已查过一遍,
@@ -389,15 +400,32 @@ func (a *Activator) Activate(ctx context.Context, req ActivateRequest) (Activate
 
 	existing := a.findManifest(m.ID)
 	baseline := Surface{}
+	// 已同意面并入基线;启动 gate 因 consent 禁用的插件,基线
+	// 只算已同意面(它自己的当前面未被同意,不能当基线)。
+	approved, hasRecord := Surface{}, false
+	if checker, ok := a.consent.(approvedSurfaceChecker); ok {
+		var err error
+		approved, hasRecord, err = checker.ApprovedSurface(m.ID, dir)
+		if err != nil {
+			return ActivateResult{}, fmt.Errorf("consent 检查失败: %w", err)
+		}
+	}
 	if existing != nil {
-		baseline = SurfaceOf(existing)
+		baseline = SurfaceOf(existing).Union(approved)
 		if existing.Disabled {
-			return ActivateResult{}, fmt.Errorf(
-				"插件 %q 已被用户停用(插件列表/机器人覆盖),agent 不能自行重新启用;请让用户在插件列表里启用它", m.ID)
+			if a.userDisabled[m.ID] || !hasRecord {
+				return ActivateResult{}, fmt.Errorf(
+					"插件 %q 已被用户停用(插件列表/机器人覆盖),agent 不能自行重新启用;请让用户在插件列表里启用它", m.ID)
+			}
+			// consent 禁用:不报错,走下面的 consent 判定——
+			// 已同意则装配,pending/rejected 返回对应状态。
+			baseline = approved
 		}
 		if err := a.checkConflict(existing, m, dir, scope); err != nil {
 			return ActivateResult{}, err
 		}
+	} else if hasRecord {
+		baseline = approved
 	}
 	if m.Kind == "go" {
 		return ActivateResult{}, fmt.Errorf(
@@ -510,12 +538,11 @@ func (a *Activator) checkConsent(ctx context.Context, req ConsentRequest) (Conse
 // mount 按插件当前状态选装配路径,返回状态/代次/fiber。
 func (a *Activator) mount(ctx context.Context, m, existing *plugin.Manifest) (string, int, string, error) {
 	// 已受管(此前动态激活过):直接 Reload,失败回滚旧版。
-	if st, ok := a.reloader.Status(m.ID); ok {
+	if _, ok := a.reloader.Status(m.ID); ok {
 		rep, err := a.reloader.Reload(ctx, m)
 		if err != nil {
 			return "", 0, "", err
 		}
-		_ = st
 		a.transferDeferred(m, rep.FiberID)
 		return ActivateStatusReloaded, rep.Generation, rep.FiberID, nil
 	}

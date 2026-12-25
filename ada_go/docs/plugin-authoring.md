@@ -612,6 +612,70 @@ expansion/consentPath/sessionId），attrs 带 `plugin`、`status`。
 动态激活不触发（与重启同口径）；preset 未启用 caps-static 时新
 caps 授权不灌入（与重启同口径），结果 warnings 明示。
 
+## 5.3 consent 记录与桌面契约（批 G2，桌面 UI 批 G3）
+
+安全红线：agent 不能自己批准自己的新插件权限。权限面 =
+`caps` / `host` / `hostMethods` / `ui.capabilities` / `assets`
+（与 install consent、Reloader Gate 同一口径）。相对已同意基线
+扩大才需要同意；不变/缩小免问；无权限面（如纯 tool 骨架）直接
+激活。未同意时不装配，`plugin_activate` 返回 `pending_consent`
++ 扩大明细，并落盘待同意记录；用户拒绝后返回 `rejected`，
+同一权限面不重复请求，权限面变化后才可重新请求。
+
+记录文件（每机器人一份）：桌面口径
+`BotDataDir(botID)/plugin-consent.json`。机器人进程推导顺序：
+`ADA_RPC_PLUGIN_CONSENT_FILE`（绝对路径，桌面可显式注入）→
+`ADA_RPC_SCHEDULES_FILE` 同目录 → private 层
+`<botHome>/plugins` 推导 `<botHome>/data/plugin-consent.json` →
+global/workspace 层 `<...>.ada/plugin-consent.json`。推导不出
+位置时权限扩大 fail-closed（无权限面插件不受影响）。global/
+shared 插件在不同机器人可能各问一次（记录按机器人）。
+
+schema（version=1，records 以 pluginId+dir 为键）：
+
+```json
+{
+  "version": 1,
+  "records": [{
+    "pluginId": "fullstack-check",
+    "dir": "/abs/path/fullstack-check",
+    "scope": "private",
+    "name": "检查面板示例",
+    "pluginVersion": "0.1.0",
+    "status": "pending",
+    "surface": {"host": ["host"], "hostMethods": ["bus.publish"],
+                "uiCapabilities": ["host.bus.poll", "host.bus.subscribe"]},
+    "approvedSurface": null,
+    "expansion": ["host:host", "hostMethods:bus.publish",
+                  "ui:host.bus.poll", "ui:host.bus.subscribe"],
+    "requestedAt": "2026-12-25T16:37:59+08:00",
+    "decidedAt": "", "decidedBy": "", "note": ""
+  }]
+}
+```
+
+桌面同意/拒绝只改对应记录并原子写回同一文件（临时文件+rename）：
+同意写 `status:"approved"`、`approvedSurface=surface`、
+`decidedAt`、`decidedBy:"desktop"`、清空 `expansion`；拒绝写
+`status:"rejected"`、`decidedAt`、`decidedBy`，保留
+`approvedSurface` 与被拒绝的 `surface`。不需要新传输通道：
+agent 再次调 `plugin_activate` 时机器人进程重读记录续跑。
+桌面 UI 应为插件列表行内确认（弹窗深度 ≤1），展示 `expansion`
+明细而不只是插件名。
+
+启动 gate：有记录且当前权限面未被 `approvedSurface` 覆盖的
+外部插件，启动装配时禁用并告警（pending/rejected 留在扫描层
+不能被重启自动装配绕过；已同意后扩大同理，记录刷新为
+pending）。无记录的存量外部插件保持旧行为（手动放置即信任），
+不批量禁用。记录损坏/版本未知 fail-closed：外部插件全部禁用
+并明示，文件不被静默覆盖。
+
+桌面得知与重扫：`topic/plugin/consent-pending` 到达时重读记录
+文件、在对应机器人插件列表行内展示待同意项；
+`topic/plugin/activated` 到达时重扫插件目录、刷新插件列表与
+工具明细，带 ui/fullstack 时装载面板。事件只是通知，门禁已在
+机器人进程的 Activator 内完成，桌面不能靠事件做门禁。
+
 ## 6. 测试与文档（缺一不算完成）
 
 | 交付物 | 要求 |

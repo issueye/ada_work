@@ -695,6 +695,9 @@ func cmdRPCContext(ctx context.Context, args []string, in io.Reader, out, errOut
 		fmt.Fprintln(errOut, "宿主环境覆盖失败:", err)
 		return 1
 	}
+	// consent 启动门禁(批 G2):pending/rejected 的外部插件
+	// 重启也不能被扫描层自动装配绕过。
+	consentStore := applyConsentStartupGate(manifests, os.Getenv, errOut)
 	// 作用域目录先算出来:插件技能路径里的 ${WORKSPACE_PATH} 之类要靠它展开,
 	// 两边必须用同一份目录,否则清单里写的和实际读到的会分叉。
 	scopes := resolveSkillScopes(cwd, os.Getenv)
@@ -739,7 +742,7 @@ func cmdRPCContext(ctx context.Context, args []string, in io.Reader, out, errOut
 	// 动态装配(批 G1):agent 生成的插件经 plugin_activate 在本
 	// 进程增量装配,不重启。构造失败只降级该能力并明示,不拖垮
 	// 整个机器人进程——其余工具照常可用。
-	activator, actErr := buildActivator(mounted, manifests, os.Getenv, errOut)
+	activator, actErr := buildActivator(mounted, manifests, os.Getenv, errOut, consentStore)
 	if actErr != nil {
 		fmt.Fprintln(errOut, "动态装配不可用:", actErr)
 	}
