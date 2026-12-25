@@ -109,6 +109,7 @@ func (u *UI) openCollabPage(leaderID, tab int) {
 	u.collabLeaderID = leaderID
 	u.collabTab = tab
 	u.collabPage = true
+	u.boardPage = false
 	u.collabDraftLeaderID = 0 // 草稿按当前编排重新装载
 	// 同一块主区一次只画一页:从其它宿主页切过来时先收掉它们，返回对话时才不会
 	// 又落在一个被盖住的旧页面里。

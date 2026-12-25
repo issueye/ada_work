@@ -359,6 +359,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	}
 	items := []overlay.MenuItem{
 		{Key: "new", Label: "新建会话", Icon: lucide.MessageSquarePlus()},
+		{Key: "board", Label: "看板", Icon: lucide.ListTodo()},
 		{Key: "collab", Label: "协作", Icon: lucide.Users()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
 		{Key: "export", Label: "导出机器人…", Icon: lucide.Download()},
@@ -398,6 +399,8 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	switch chosen {
 	case "new":
 		u.newBotSession(c, b)
+	case "board":
+		u.openBotBoard(b.ID)
 	case "collab":
 		u.openCollabPage(b.ID, collabTabRoster)
 	case "edit":

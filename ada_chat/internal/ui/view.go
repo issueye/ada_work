@@ -157,6 +157,11 @@ type UI struct {
 	collabPage     bool
 	collabLeaderID int
 	collabTab      int
+	// 单机器人看板页(批 M):与协作页同占主区;boardSteer* 是行内留言纠偏草稿。
+	boardPage         bool
+	boardBotID        int
+	boardSteerSession int
+	boardSteerText    string
 	// pendingDialog/pendingDialogAt 是「等当前弹窗退场动画播完再打开下一个」的排队动作：
 	// 同一帧里关一个、开一个会打断退场动画，新弹窗看起来像是凭空闪出来的。
 	pendingDialog   func()
@@ -530,6 +535,10 @@ func (u *UI) Root(c *mui.Context) {
 			// 协作页和记忆/插件列表一样占主区，不盖成弹窗：侧栏仍能切换会话。
 			if u.collabPage {
 				u.collabPageView(c, tk)
+				return
+			}
+			if u.boardPage {
+				u.botBoardPageView(c, tk)
 				return
 			}
 			// 整页槽位:有插件占着 page.main 时,主区换它的页;否则是对话。
