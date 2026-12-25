@@ -124,7 +124,7 @@ export const template = (
 )
 ```
 
-要点:`panel.right` 的卡要 `fill` 宿主给的 238 宽列。
+要点:`panel.right` 的卡要 `fill` 填满宿主列宽,不要写死像素宽度。
 
 ## 3. 自绘弹窗:定时提醒(常驻 `dialog.layer`)
 

@@ -27,26 +27,119 @@
   README.md     可选:给下一个维护者
 ```
 
-## 3. 字段(agent 侧)
+## 3. 字段全表(agent 侧)
 
-| 字段 | 必填 | 说明 |
+清单解析是**严格**的(`DisallowUnknownFields`):拼错字段直接报错,不会忽略;
+`ada check <目录>` 报错时会把合法字段表一起列出来对着改。下表与
+`ada_plugin/manifest.go` 的并集 struct 对齐;标「内部」的字段作者不要写。
+
+| 字段 | 类型 | 必填 | 合法值 / 示例 | 说明 |
+|---|---|---|---|---|
+| `$generated` | string | 内部 | — | 内置 Go 清单生成标记,手写清单不带 |
+| `id` | string | ✅ | `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`,如 `my-helper` | 小写字母开头 kebab-case,**与目录同名**;id 重复装配失败 |
+| `name` | string | 建议 | `"任务板"` | 展示名,TS/UI 可写中文;Go 插件 name=id 由生成器写 |
+| `version` | string | ✅ | semver,如 `0.1.0` | 插件发布版本,与服务版本、engines 无关 |
+| `kind` | string | 新清单 ✅ | `ts` / `go` / `ui` | 缺省=旧清单(仅桌面兼容),新清单必须写 |
+| `description` | string | 否 | 一句话 | 进插件列表/详情展示 |
+| `publisher` | string | 否 | `"issueye"` | 发布者标识,展示用 |
+| `entry` | string | ts 二选一 | `"plugin.ts"` | TS 源码入口(相对插件目录);kind=ui 禁止写 |
+| `artifact` | string | ts 二选一 | `"artifact.json"` | 预编译产物(第三方依赖构建期打包,见 §3.3);与 entry 可并存,loader 优先 artifact |
+| `inject` | object | 否 | 见 §3.1 | 依赖服务声明 `{required, optional, versions}`;kind=ui 必须为空 |
+| `provide` | string[] | 否 | `["my-service"]` | 对外提供的服务名(TS 用 `ctx.provide`,Go 由代码声明) |
+| `provideVersions` | object | 否 | `{"my-service":"2.1.0"}` | 所提供服务的 semver;键必须在 provide 里;未声明按 `1.0.0` |
+| `mechanismFor` | string[] | 内部 | `["ts"]` | 机制依赖提供者声明(值只能 go/ts/ui 且必须有 provide);普通插件不写 |
+| `caps` | string[] | 否 | 见 §3.2 | 调用点能力声明,不是授权;信任不够装配被拒 |
+| `host` | string[] | TS 用 `ada:*` 时必填 | 16 个命名空间见下 | 宿主命名空间白名单。**未声明 = 零命名空间**(与 `[]` 等价),未授权模块被裁掉、import 失败;`"*"`=全部且不能再列其它;重复/拼错校验期报错。核心机制(`ctx.tool`/`ctx.store`/`ada:store`/`ada:tool`)永远保留 |
+| `hostMethods` | string[] | 用 invoke 时必填 | `["bus.publish"]` | 反向方法白名单:精确名或尾部通配(`index.*`),裸 `*` 非法;只有 kind=ts 能声明;**未声明 = 零反向方法**;声明了却没在 `host` 开 `host` 校验期报错;只声明实际调用的,冗余 `ada check` 警告。全集见 `references/host-methods.md` |
+| `trust` | string | 不要自述 | `builtin/official/verified/third-party` | 由安装来源决定,**不能在清单里自述提升**;磁盘 TS 插件一律 third-party |
+| `engines` | object | 否 | `{"ada":">=0.4.0"}` | 引擎约束,键目前只许 `ada`,写别的校验报错 |
+| `config` | object | **不要写** | — | 参数属于 preset 的 `patch`(见 `references/preset.md`);清单只陈述 id/依赖/提供 |
+| `disabled` | bool | 否 | `true` | 清单级默认禁用(preset disable 也能关);生成骨架不写 |
+| `activation` | string | 否 | `startup` / `on-demand` | 懒激活声明;缺省按宿主默认。普通工具插件不写 |
+| `digest` | string | 内部 | `sha256:<64 位小写 hex>` | 顶层组合摘要,发布/安装工具写;手改清单后摘要不符会被拒,不要手写 |
+| `runtime` | object | 否 | `{"pool":4}` | TS 运行时选项;`pool` 0/1=单 Runtime,>1 需 `stateless:true`,上限 8 |
+| `stateless` | bool | 否 | `true` | 作者承诺无模块级可变状态、不写 ctx.store/jobs;只有它为 true 才能 pool>1 |
+| `ui` | object | kind=ui ✅ | 见 §4 | 界面段;ts/go 可带(全栈) |
+| `skills` | object[] | 否 | 见 §7 | 自带技能声明 |
+| `assets` | object[] | 否 | 见下 | 大文件资产声明 |
+| `deps`/`capabilities`/`slots`/`sha256`/`signature` | — | **禁止** | — | legacy 旧清单字段,agent 侧出现即拒绝;新清单用 ui 段 |
+
+`host` 16 个命名空间:`fs`/`shell`/`secrets`/`plan`/`session`/`llm`/
+`prompt`/`tools`/`workspace`/`sched`/`subagent`/`jobs`/`host`/`ask`/
+`net`/`env`。注意 **`net` 没有 `ada:net` 模块**:它只裁剪
+`fetch`/`node:http` 等网络出口的授权面,不要 `import "ada:net"`。
+
+`assets` 每项 `{name,url,sha256,size,path}`:本体不进插件包,安装后按
+声明下载到插件目录内 `path` 并校验。`url` 只许 https,`sha256` 64 位
+小写 hex,`size` 1..2GiB,`path` 规范相对路径且不与包内文件/保留名
+重名;声明进组合摘要与安装同意(名称/大小/来源域名逐项展示)。
+**运行时取用**:宿主下载落盘后不自动把路径塞给插件——骨架约定经
+preset patch 的 `config.assetPath` 传宿主绝对路径(见
+`references/preset.md` §2),插件用 `ada:fs` 读;没配就明确报错,
+不要猜插件目录的宿主路径(虚拟根里没有它)。
+
+### 3.1 inject 服务名全集(20 个)与 required/optional 取舍
+
+`inject.required` 缺失 → 插件 **pending**(不装配,不是静默跳过);
+`inject.optional` 缺失 → 照常装配,插件自己降级。`inject.versions`
+是服务名→版本约束(如 `">=2.0.0"`),键必须是已声明的 required/optional;
+必需不兼容阻断计划,可选不兼容按缺失处理。
+
+| 服务名 | 提供者(内置) | 什么时候需要 |
 |---|---|---|
-| `id` | ✅ | kebab-case,**与目录同名**;id 重复会让装配失败 |
-| `name` / `version` | ✅ | 展示名;version 必须是 semver |
-| `kind` | 新清单 ✅ | `ts` / `go` / `ui` |
-| `entry` / `artifact` | ts 必须有其一 | 源码入口,或预编译产物 |
-| `inject.required` | 否 | 依赖的服务名。**缺失 → 插件 pending**(不是静默跳过) |
-| `inject.optional` | 否 | 缺了照常装配,插件自己降级 |
-| `provide` | 否 | 对外提供的服务名(Go 由代码声明;TS 用 `ctx.provide`) |
-| `caps` | 否 | 代码需要的调用点能力(`fs.read` / `fs.write` / `exec`…),是**声明**,不是授权;信任不够时装配被拒 |
-| `host` | TS 用 `ada:*` 时必填 | 宿主命名空间白名单(`fs`/`shell`/`secrets`/`plan`/`session`/`llm`/`prompt`/`tools`/`workspace`/`sched`/`subagent`/`jobs`/`host`/`ask`/`net`/`env`)。**未声明 = 零命名空间**(与 `[]` 等价),未授权的 `ada:*` 模块被裁掉、import 失败;`"*"` = 全部。核心机制(`ctx.tool`/`ctx.store`/`ada:store`/`ada:tool`)永远保留。拼错命名空间校验期报错 |
-| `hostMethods` | 用 `ada:host.invoke` 时必填 | 反向方法白名单:精确名(`bus.publish`)或尾部通配(`index.*`),裸 `*` 非法。**未声明 = 零反向方法**,未覆盖的方法运行期 `EDENIED`;声明了却没在 `host` 开 `host`,校验期报错。只声明实际调用的,冗余会被 `ada check` 警告 |
-| `assets` | 否 | 大文件资产声明数组,每项 `{name,url,sha256,size,path}`:本体不进插件包,安装后按声明下载到插件目录内 `path` 并校验。`url` 只许 https,`sha256` 64 位小写 hex,`size` 1..2GiB,`path` 规范相对路径且不与包内文件/保留名重名;声明进组合摘要与安装同意(名称/大小/来源域名逐项展示)。运行时读资产要宿主给的绝对路径,骨架不猜路径 |
-| `description` | 否 | 一句话说明,进插件列表/详情展示 |
-| `trust` | 否 | 由安装来源决定,**不能在清单里自述提升**;磁盘上的 TS 插件一律 third-party |
-| `config` | **不要写** | 参数属于 preset 的 `patch`;清单只陈述 id / 依赖 / 提供 |
+| `tools` | seam-tools | 注册工具(`ctx.tool`)——工具插件必写 required |
+| `fs` | seam-fs | 用 `ada:fs` 读写文件 |
+| `shell` | seam-shell | 用 `ada:shell`/`ada:jobs` 跑命令 |
+| `host` | seam-host | 用 `ada:host.invoke` 调反向方法(全栈 bus);取舍见 `references/fullstack.md` §2 |
+| `host.modules` | host-modules | TS 插件机制依赖,由宿主/preset 保证在场,作者不用声明 |
+| `session` | seam-session | 用 `ada:session` 读/写会话事件 |
+| `llm` | seam-llm | 用 `ada:llm.complete` 独立调模型 |
+| `prompts` | seam-prompts | 用 `ada:prompt` 注册系统提示段 |
+| `ask` | seam-ask | 用 `ada:ask` 向用户提问/通知 |
+| `secrets` | seam-secrets | 用 `ada:secrets` 按名取密钥 |
+| `workspace` | seam-workspace | 用 `ada:workspace` 查工作区信息 |
+| `subagent` | seam-subagent | 用 `ada:subagent.run` 委派子代理 |
+| `sandbox` | seam-sandbox | 沙箱判定(策略插件用,普通工具不写) |
+| `approval` | seam-approval | 审批门禁(策略插件用) |
+| `caps` | caps-static | 能力授权判定(策略插件用) |
+| `agent` / `agent.runner` | agent-loop | 驱动一轮对话(core/宿主用) |
+| `control` | agent-control | 控制面(宿主 RPC 用) |
+| `compaction` | compaction-basic | 上下文压缩(core 用) |
+| `retrospect` | retrospect | 会话回顾(core 用) |
 
-清单解析是**严格**的(`DisallowUnknownFields`):拼错字段直接报错,不会忽略;`ada check <目录>` 会把合法字段表一起列出来对着改。
+取舍原则:功能没它就不能成立 → required(缺了 pending,问题暴露在
+装配期);没它能降级出有用结果 → optional + 代码里探活降级。
+`ada check` 单目录模式会按 inject 自动拼最小 preset 并点名提供者;
+正式 preset 没启用提供者时插件停在 pending,`plan` 里看得见。
+
+### 3.2 caps 合法值全集与最低信任
+
+caps 是**声明**不是授权:声明了、信任不够,装配被拒。磁盘 TS 插件是
+third-party,所以下表里最低信任高于 third-party 的 caps 写了就装配
+失败——普通插件通常**不写 caps**(host 白名单已表达模块面),
+只有纯 `kind:"ui"` 写 `caps:["ui"]`(发布靠签名提升信任)。
+
+| caps 形态 | 对应 host | 最低信任 |
+|---|---|---|
+| `fs.read` | fs | third-party |
+| `fs.write` | fs | verified |
+| `exec` / `process` / `process.isolated` | jobs、shell | official |
+| `secrets.<name>` | secrets | verified |
+| `config.<name>` | — | verified |
+| `rpc.listen.pipe/tcp/tls/unix` | net | verified |
+| `ui` / `ui.<name>` | — | verified |
+
+词表权威源是 SDK 生成参考 `ada_go/sdk/ts/reference.generated.md`
+(仓库内路径;发行包里没有时以本表为准)。
+
+### 3.3 entry 与 artifact(第三方依赖)
+
+- `entry`:源码入口,装配时内置 esbuild 现场编译,相对 import 一起打包
+  (见 `references/ts-api.md` §1 多文件边界)。
+- `artifact`:预编译产物。插件要用第三方纯 JS 依赖时,在 `package.json`
+  的 `dependencies` 声明并在构建期打包进 artifact(运行时没有
+  `node_modules` 解析、没有 `.node`、未声明裸说明符拒绝);原理与命令
+  见仓库 `ada_go/docs/plugin-authoring.md` §4.0.4。普通插件只用 entry。
 
 ## 4. ui 段
 
@@ -93,8 +186,9 @@ go run ./scripts/tools/builtins-dump -source plugins   # 生成/刷新 plugins/*
 **UI 产物**:
 
 ```powershell
-go run ../ada_t/cmd/adat plugin build <dir> -write   # 编译 ui/ 与 ui.manifest.json,写回 ui.digest
-go run ../ada_t/cmd/adat plugin verify <dir>/ui      # 只校验产物摘要
+# 在 ada_t 模块目录执行(<插件目录> 相对 ada_t);口径单源见 SKILL §六.3
+go run ./cmd/adat plugin build <插件目录> -write   # 编译 ui/ 与 ui.manifest.json,写回 ui.digest
+go run ./cmd/adat plugin verify <插件目录>/ui      # 只校验产物摘要,不验新旧
 ```
 
 发布包默认**不带** `.tsx` 源码,只带预编译产物(`ui.manifest.json` + plan/module/style/i18n)。
@@ -133,6 +227,10 @@ preset;某层在本会话不可用时 scaffold 报错列可选落点,不猜路�
 (机器人家目录 → 编排共享 → 全局)。没有 `ui` 段的目录直接跳过。
 - 信任来源:`ada install` 写出的安装索引 `index.json`(trust / signed / digest)优先;
   没有索引时按 keyring(`ADA_CHAT_PLUGIN_KEYS`)决定是否要求预编译产物与签名。
+- 环境变量分级:作者面只有落点相关的 `ADA_RPC_PLUGIN_DIRS`(宿主注入
+  五级落点,作者不自己设)与桌面搜索根 `ADA_CHAT_PLUGINS`/
+  `ADA_CHAT_INSTALL_ROOT`;`ADA_CHAT_PLUGIN_KEYS`、consent 文件变量等是
+  运维面,插件代码不要读、不要依赖。
 - 生产策略可开 `RequirePrebuilt`(只收 `ui.manifest.json`)与 `RequireSignature`(验 `plugin.sig.json`);
   开了之后**没有回退源码**这条路,摘要不符即 `EUIARTIFACT`。
 - 签名信封覆盖清单原文与组合摘要,所以**能力白名单也随摘要一起受保护**:改清单必须重算摘要并重签。

@@ -37,8 +37,32 @@
 | 组名冲突:`EUITEMPLATE` 找不到组件 | 组件名不匹配/没在 `components` 里 | 标签名 = 编译后组件名(`<meta>` name 或文件名) |
 | `EUISECURITY` | 用了 `a-html`、`on*` 或非法导入 | 去掉;组件只能经 `ctx.api` 访问宿主 |
 | `EUIIMPORT` | 导入了裸包名 | 只允许 `ada:surface`、`ada:*`、相对路径模块 |
+| 面板收到消息但 parse 失败/内容截断 | bus 正文超 UI poll 的 4000 rune 截断 | 正文按 ≤4000 rune 设计,只发摘要+计数(见 `references/fullstack.md` 限额表) |
+| 检查工具连跑 3 次后整轮熔断 `ELIMIT` | 把「检查不通过」写成 `status:"error"`,同签名非 ok 连续 3 次熔断 | 业务结论用 ok+content;error 只给调用本身失败(见 `references/ts-api.md` §3) |
+| 插件在无桌面/最小 preset 里 pending 不装配 | `inject.required` 含 `host` 等缺席服务 | 面板只是增强时改 optional + 动态 import 降级(见 fullstack §2) |
+| 数据文件读不到 / `read("./data.json")` 失败 | 非源码文件不打包,插件目录不在 fs 虚拟根 | 数据写 TS 常量模块;大文件走 assets;用户数据写 `/workspace/.ada/<id>/` |
+| `ctx.inject is not a function` | 旧文档误写,运行时没有 ctx.inject | 服务靠 inject 声明 + `ada:*` import(见 ts-api §2) |
+| `adat: ... 里没有 .tsx 组件文件` | lint/render 目标传了插件目录 | 目标是 `<插件目录>/ui`,多组件加 `-entry <入口>`(见 SKILL §六.3) |
+| `adat plugin verify` 报读不到 ui.manifest.json | 还没 build 出产物(源码形态) | 先 `adat plugin build <插件目录> -write`;源码形态桌面可装,verify 只验产物 |
+| 找不到 adat / 发行包 bin 里没有 | adat 不随发行包发布,只在源码仓 ada_t 里 | 无源码时靠 plugin_activate+桌面重扫验证,不要自建 adat(见 SKILL §六.3) |
+| `EPRESET: 解析失败: unknown field` | preset 自创字段(如 enableList) | preset 只有 name/plugins/enable/disable/patch 五字段(见 `references/preset.md`) |
+| preset 改了没生效 | plugins 相对路径基准错(相对 preset 文件目录,不是 cwd),或改的不是宿主启动的那份 | 按 preset.md §1 核对;新插件不要靠 preset 生效 |
+| 工具参数被拒 `ESCHEMA` | args 不符合 input schema,或 schema 写了不支持的关键字(format/anyOf) | 按 ts-api §3 子集改 schema;处理器不会被调用,模型改参数重试 |
+| invoke 报「扩展参数不能自带 sessionId」 | params 里传了 sessionId | 删掉,身份由宿主注入(见 `references/host-methods.md`) |
+| 面板订阅了但 poll 永远空 | pluginId 两侧不一致,或重复 subscribe 被拒 | pluginId 固定写插件 id,setup 只订阅一次(见 fullstack §3) |
 
-## 2. 自检清单(提交前逐条过)
+## 2. PowerShell 惯用法(Windows 验证命令)
+
+- 没有 `head`/`tail`/`grep`:用 `Select-Object -First 50` 截断输出,
+  或直接让命令自己输出(ada/adat 输出本来就不长)。
+- 原生命令写 stderr 会触发 `RemoteException` 并让 `$?`/退出码看起来
+  像失败:判读以命令自己的「结果: 通过/失败」行与真实退出码为准,
+  不要加 `2>&1` 后按 exit 1 误判。
+- 中文乱码通常是控制台编码,不是文件损坏;不要因此重写文件。
+- 路径含空格/中文时给参数加引号:`ada check "<目录>"`。
+- JSON 参数 `--args '<JSON>'` 用单引号包,内部双引号不要转义。
+
+## 3. 自检清单(提交前逐条过)
 
 - [ ] 目录名 = `plugin.json` 的 `id`,kebab-case;
 - [ ] `version` 是 semver;`kind` 写了;`ts` 有 `entry`;
@@ -52,7 +76,7 @@
 - [ ] 单插件代码 ≤ 800 行(**只算 `.go`**,TS/MD 不计;超了要写 ADR);
 - [ ] `docs/<插件>.md` 写了范围、配置、事件、错误码、已知边界。
 
-## 3. 三个常见误解
+## 4. 三个常见误解
 
 1. **「先不写 inject,等用到再说」** —— 缺服务时插件会停在 pending,`plan` 里看得见但不会跑;
    这不是「跳过」,是装配失败。要就写 required,不要就写 optional 并自己降级。

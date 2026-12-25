@@ -41,6 +41,43 @@ export const i18n = { "zh-CN": { "hello": "你好 {0}" } }
 **不是 React**：没有 JSX 运行时、hooks、虚拟 DOM、npm/Node、DOM 标签、片段、spread 或任意函数组件。
 不要在 setup 里写 JSX；不要在模板里写 `.map()`、条件表达式、箭头函数或事件闭包。
 
+## 多文件:子组件与工具模块
+
+`ui/` 顶层每个 `.tsx` 都是组件;工具模块用 `.ts`/`.js`,相对导入:
+
+```tsx
+// ui/HelloCard.tsx(入口组件)
+import { reactive } from 'ada:surface'
+import Child from './Child'          // 子组件:标签用其 name(<Child>)
+import { formatCount } from './util' // 工具模块
+
+export default {
+  name: 'HelloCard',
+  components: { Child },
+  setup(props, ctx) {
+    const state = reactive({ n: 0 })
+    return { state, formatCount }
+  },
+}
+export const template = (
+  <Column fill gap="6">
+    <Text>{formatCount(state.n)}</Text>
+    <Child label="子组件" />
+  </Column>
+)
+```
+
+```ts
+// ui/util.ts —— 纯工具模块,不要放状态
+export function formatCount(n: number): string { return n + " 项" }
+```
+
+- 只允许相对路径与 `ada:surface`/`ada:*` 导入;裸包名、越出插件目录的
+  导入报 `EUIIMPORT`。`JSON.parse` 等标准 JS 在 setup 里可用。
+- 子组件 props 经模板属性传(`label="固定"` / `label={state.x}`),
+  子→父用 `ctx.emit('pick', payload)` + 父模板 `a-on:pick={onPick}`。
+- 状态只放 setup 的 reactive/ref,**不要模块级变量**(多实例/重挂载串话)。
+
 ## JSX 与 Ada 指令
 
 | 写法 | 含义 |
@@ -111,7 +148,7 @@ export default {
   `Table`(index，rows/columns/fields/follow-end，change)、`Rating`(index，max)、`Split`(number，size)、
   `AlertDialog`(open，title/message/buttons，action/dismiss)、`Modal`(open，width/height，布局属性同 Column，change)。
 - 反馈：`Progress`(value 0..1 / width/grow)；`ctx.toast(msg)`。
-- 详细属性白名单以 `ada_t/internal/templatec/templatec.go` 为准；新增控件需要诚实改白名单/重放/测试，不能靠模板绕过。
+- 详细属性白名单以仓库 `ada_t/docs/tsx.md` 与 `ada_t/docs/cheatsheet.md` 为准(发行包里没有时以本文件词表为准);新增控件需要改宿主白名单,不能靠模板绕过。
 - 动画属性：`animate`(ms)/`animate-ease`/`animate-delay`、`transition`/`transition-ease`/`transition-delay`、
   `enter`/`exit` 及 `*-y`/`*-opacity`/`*-scale`、`x`/`y`/`scale`/`scale-x`/`scale-y`/`rotate`/`blur`、
   `keyframes`/`keyframes-property`/`keyframes-duration`/`keyframes-repeat`/`keyframes-alternate`/`keyframes-run`/`keyframes-ease`/`keyframes-delay`、
@@ -148,10 +185,16 @@ export default {
 ## 调试与验证
 
 ```powershell
-go run ../ada_t/cmd/adat lint <插件目录>          # 编译诊断，不落盘
-go run ../ada_t/cmd/adat render <插件目录> -entry HelloCard   # headless 首帧树
-go run ../ada_t/cmd/adat plugin build <插件目录> -write       # 预编译 + 写 ui.digest
-go run ../ada_t/cmd/adat plugin verify <插件目录>/ui
+# 在 ada_t 模块目录执行(<插件目录> 相对 ada_t);口径单源见 SKILL §六.3
+go run ./cmd/adat lint <插件目录>/ui -entry <入口组件>   # 编译诊断，不落盘;目标是 ui 目录
+go run ./cmd/adat render <插件目录>/ui -entry <入口组件> # headless 首帧树(host.* 未注册是预期)
+go run ./cmd/adat plugin build <插件目录> -write        # 预编译 + 写 ui.digest
+go run ./cmd/adat plugin verify <插件目录>/ui           # 只验产物摘要,不验新旧
 ```
 
-完整契约见仓库 `ada_t/docs/tsx.md`；运行时仍是 Capability 白名单 + 同进程 loop，不是安全沙箱。
+改了 `.tsx` 必须重新 `plugin build -write`:产物(plan/module/style/i18n +
+`ui.manifest.json`)与清单 `ui.digest` 一起写回,不要手改产物文件;
+`verify` 通过只说明摘要对得上,不说明产物是最新源码编的。源码形态
+(有 .tsx 无产物)桌面可直接装载;发布包默认不带 .tsx,只带产物。
+
+完整契约见仓库 `ada_t/docs/tsx.md` 与 `ada_t/docs/cheatsheet.md`；运行时仍是 Capability 白名单 + 同进程 loop，不是安全沙箱。

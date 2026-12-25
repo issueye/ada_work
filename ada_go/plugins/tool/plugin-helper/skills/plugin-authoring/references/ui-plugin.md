@@ -20,28 +20,35 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 
 一句话:**编译期安全 + 能力白名单 + 命名空间,不等于运行时权限隔离**。插件与宿主同进程同 loop。
 
-## 1. 槽位
+## 1. 槽位全集(18 个)
 
-`ada_chat` 已注册的槽位:
+`ada_chat` 已注册的槽位(声明未注册的槽位会让装载失败):
 
-| 槽位 | 位置 | 说明 |
+| 槽位 | 位置 | 形态 / 打开方式 |
 |---|---|---|
-| `panel.right` | 右侧信息栏 | 与能力面板同栏堆叠(按 `order`) |
-| `chat.overlay.top_right` | 对话消息区右上角 | 浮动卡(**不进布局**,不随能力栏收起;内容宽度 288) |
-| `dialog.layer` | 窗口 overlay 层 | 插件自绘模态弹窗的**常驻**槽位,每帧都画 |
-| `page.main` | 主区整页 | 接管对话区,侧栏保留;需插件主动 open |
-| `drawer.right` | 右侧抽屉 | 滑出、不铺遮罩、不抢主区输入;需插件主动 open |
-| `sidebar.item` | 侧栏底部「插件」抽屉的「插件入口」 | 不在机器人/会话列表里 |
+| `panel.right` | 右侧信息栏 | 卡片堆叠(按 `order`);根节点 `fill` 填满宿主列宽,**不要写死宽度**(列宽随窗口形态变);无内容整卡不渲染;一插件一卡 |
+| `chat.overlay.top_right` | 对话消息区右上角 | 浮动卡(不进布局,宽约 288);无内容整卡不渲染 |
+| `dialog.layer` | 窗口 overlay 层 | 自绘模态常驻槽位,每帧都画;`ctx.on('open')` 打开自己(§2.1) |
+| `page.main` | 主区整页 | 接管对话区;`ctx.emitHost('page.open'/'page.close')`,单占用(§2.2) |
+| `drawer.right` | 右侧抽屉 | 滑出;`ctx.emitHost('drawer.open'/'drawer.close')`,单占用(§2.2) |
+| `window.main` | 独立原生窗口 | 托盘点开/聚焦;收到 `open` 刷新,`window.close` 停轮询;关窗不卸载 |
+| `window.pet` | 桌面宠物窗口 | 宠物组件;与浮卡实例经 `host.pet.get/set` 共享状态(专用) |
+| `message.renderer` | 每条助手消息下方 | 每消息一实例,props=`{messageId, role, review}`;无内容整块不渲染 |
+| `sidebar.item` | 侧栏底部「插件」抽屉的「插件入口」 | 入口行;不在机器人/会话列表里 |
 | `composer.action` | 输入框按钮行 | 一行动作按钮 |
-| `composer.stats` | 输入框下的用量行 | 一行统计 |
-| `composer.above.row` / `.left` / `.center` / `.right` | 输入框上方浮动区 | **不进布局**,浮在对话上 |
-| `chat.header_action` | 会话头部 | 动作按钮 |
+| `composer.stats` | 输入框下用量行 | 一行统计(内置 session-stats 用) |
+| `composer.above.row` | 输入框上方浮动区整行 | 不进布局,浮在对话上 |
+| `composer.above.left` / `.center` / `.right` | 输入框上方浮动区左/中/右段 | 同上 |
+| `chat.header_action` | 会话头部 | 动作按钮(注意不是 `chat.header`) |
 | `settings.tab` | 设置页 | 插件自己的页签内容 |
 | `command` | 命令面板 | 命令条目 |
-| `bot.menu` | 机器人右键菜单 | 声明 `{slot, component, title}`;宿主拿 `title` 画菜单项,选中后发同名事件 |
+| `bot.menu` | 机器人右键菜单 | 声明 `{slot, component, title}`;选中后宿主发 `bot.menu` 事件 |
 
-规则:**只声明槽位,不控制位置/尺寸/主题**;`width`/`height` 只是建议,宿主可忽略。
-未注册的槽位会让装载失败。
+规则:**只声明槽位,不控制位置/尺寸/主题**;`slots[].width/height`
+只是建议,宿主可忽略;`order` 决定同槽位内排序,`title` 是展示名。
+组件约束:组件名全局唯一且是合法标识符(不能带点);无模块级状态
+(状态放 setup 的 reactive);样式用主题令牌(§5),不自带配色;
+字号不小于 12。语法细节见 `references/tsx.md`。
 
 ## 2. 三种特殊形态
 
@@ -80,7 +87,7 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 
 ### 2.3 右侧信息栏(`panel.right`)与消息区浮动卡(`chat.overlay.top_right`)
 
-- 宿主把卡片放进**宽度 238** 的列里:插件应让卡**填满该宽度**(`fill`),不要自定宽度;
+- 宿主列宽随窗口形态变(停靠列/覆盖侧页):插件应让卡**填满宿主宽度**(`fill`),不要写死任何像素宽度;
 - **没有内容时请整卡不渲染**(如 `total > 0` 才画)。宿主不会替你判断「该不该显示」;
 - 一个插件最多一张卡;要多张就拆成多个插件,或在卡内自己分区。
 
@@ -98,25 +105,58 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabilities 声明)
 ```
 
-`ada_chat` 当前暴露的服务:
+`ada_chat` 当前暴露的服务全集。分级:**通用**=普通插件可声明使用;
+**专用**=内置插件的通道,声明了能调但形状随内置插件演进,新插件不要
+依赖(登记在这里是为了声明时能查合法值、拼错能对照)。调用写法:
+`ctx.api.call('host', 'sessions.current')`(同步,只做内存级快操作)、
+慢任务 `await ctx.api.callAsync('host', 'chat.send', {...})`。
 
-| 服务 | 说明 |
+通用:
+
+| 服务 | 参数 | 返回 |
+|---|---|---|
+| `host.bots.list` | — | `[{id,name,state,workspace,resolved,model}]` |
+| `host.bots.templates` | — | `[{key,name,description,permission,model}]` |
+| `host.sessions.list` | — | `[{id,title,preview,unread,botId}]` |
+| `host.sessions.current` | — | `{id,title,preview,unread,botId}`(无会话时 id=0) |
+| `host.chat.append` | `text: string` | bool;往当前会话追加一条助手消息,空文本报错 |
+| `host.chat.send` | `{botId, text}` | 发送结果;给指定机器人发消息 |
+| `host.chat.read` | `{botId, sessionId?, allSessions?}` | 最近消息;sessionId=0 取最近会话 |
+| `host.settings.get` | — | `{name,enterToSend,provider,model,endpoint}`(脱敏,不含 API Key) |
+| `host.context.insert` | `{sessionId, text, source}` | bool;往当前回合插上下文并留注入记录 |
+| `host.todo.get` | — | `{sessionId,title,done,total,steps:[{content,status,...}]}` |
+| `host.usage.get` | — | `{active,sessionId,inputTokens,outputTokens,cacheRead,lastInputTokens,lastCacheRead,contextUsed,contextWindow,model}` |
+| `host.review.get` | — | `{sessionId,botId,botName,known,available,latest?}` |
+| `host.bus.subscribe` | `{pluginId, topic, where?, expiresSec?}` | 订阅结果;全栈通道见 `references/fullstack.md` |
+| `host.bus.poll` | `{pluginId, subscriptionId?, limit?}` | 队列消息(正文截断 4000 rune,见 fullstack 限额表) |
+| `host.bus.publish` | `{pluginId, topic, text, attrs?}` | 只能发 `topic/*` |
+| `host.bus.unsubscribe` | `{pluginId, subscriptionId}` | bool |
+| `host.bus.list` | — | 总线诊断快照 |
+| `host.schedule.get` | — | `{workspace,path,hasBot,error?,tasks:[...]}` |
+| `host.schedule.add` | `{title, cron, prompt}` | 更新后的 ScheduleInfo |
+| `host.schedule.delete` / `.run` | `id: string` | ScheduleInfo |
+| `host.schedule.toggle` | `id: string` | 开关结果 |
+| `host.ask.pending` | — | 队首提问表单 `{id,botId,items,timeoutMs}`(无则空) |
+| `host.ask.answer` | `id, [{id,optionId?,optionIds?,text?}]` | bool |
+| `host.ask.cancel` | `id: string` | bool |
+| `host.mcp.get` | — | `{workspace,path,servers,error?,available}` |
+| `host.mcp.save` | `servers: [{name,command,args,env,url,headers,timeoutMs,enabled}]` | MCPInfo |
+| `host.mcp.test` | 单个 server 对象 | 连通性探测结果 |
+| `host.processes.list` / `.stop` | — / 进程标识 | 后台进程列表 / 停止结果 |
+
+专用(内置插件通道,不要新依赖):
+
+| 服务 | 归属 |
 |---|---|
-| `host.bots.list` / `host.bots.templates` | 机器人摘要、机器人模板摘要 |
-| `host.sessions.list` / `host.sessions.current` | 会话摘要、当前会话 |
-| `host.chat.append` | 往当前会话追加一条助手消息 |
-| `host.settings.get` | 设置(脱敏,不含 API Key) |
-| `host.context.insert` | 往当前回合插一段上下文(留一行注入记录) |
-| `host.todo.get` | 会话计划 |
-| `host.usage.get` | 本轮用量 |
-| `host.mcp.get` / `host.mcp.save` / `host.mcp.test` | MCP 服务器配置与连通性探测 |
-| `host.ask.pending` / `host.ask.answer` / `host.ask.cancel` | 队首提问与作答 |
-| `host.schedule.get` / `.add` / `.delete` / `.toggle` / `.run` | 定时任务 |
-| `host.bus.subscribe` / `host.bus.poll` | 订阅总线主题 / 拉取队列正文(全栈通道,见 `references/fullstack.md`) |
-| `host.bus.publish` / `host.bus.unsubscribe` / `host.bus.list` | 发到 `topic/*` / 取消自己的订阅 / 总线诊断快照 |
+| `host.indexPanel.get/setModel/retryModel/search/rebuild/closeRoot/openCacheDir/copyPath` | index-panel 索引面板 |
+| `host.pet.get` / `host.pet.set` | pet-buddy 桌面宠物状态 |
+| `host.window.showMain` / `host.window.setPetPanel` | 宠物窗口控制 |
+| `host.rpclink.get` / `.start` / `.stop` | rpc-link 面板 |
+| `host.pty.methods` + `host.pty.*` | pty-console 终端(动态方法族) |
+| `host.computer.*` | computer-use 操作界面(动态方法族) |
 
-宿主服务在 **JS loop 上同步执行**:只做内存级快操作。慢任务在服务内部立即返回,
-再用事件把结果推回插件。
+宿主服务在 **JS loop 上同步执行**:只做内存级快操作。慢任务在服务内部
+立即返回,再用事件把结果推回插件。
 
 ## 4. 事件
 
@@ -125,6 +165,13 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
 | 宿主 → 插件 | `app.EmitTo("hello", "ping", p)` ↔ 组件 `ctx.on('ping', fn)` | `plugin.hello.ping` |
 | 插件 → 宿主 | 组件 `ctx.emitHost('page.open', p)` ↔ 宿主 `OnPluginEvent` | `plugin.hello.page.open` |
 
+- 宿主 → 插件的已知事件(`ctx.on`):`open`(托盘/入口打开:弹窗类自己弹、
+  整页/抽屉/独立窗口刷新)、`close`(整页/抽屉被收回,清内部 open 状态)、
+  `window.close`(独立窗口关闭,停轮询)、`bus.event`(总线有新消息,只带
+  订阅 id 与队列深度,正文用 `host.bus.poll` 拉)、`bot.menu`(右键菜单
+  选中,带机器人信息);`chat.result`/`pet.style` 是宠物专用事件。
+- 插件 → 宿主的已知事件(`ctx.emitHost`):`page.open`/`page.close`、
+  `drawer.open`/`drawer.close`;其余 emitHost 事件宿主不处理,不要自创。
 - `ctx.on` **自动**只订阅自己命名空间的事件;插件之间默认不能通信(需要协作由宿主中转);
 - `ctx.emit` 只用于插件内部组件树(父组件),不出插件。
 - **全栈数据通道**:agent 侧工具与面板之间没有直连,走宿主总线——工具
@@ -138,7 +185,7 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
 宿主通过 `SetTheme(tokens)` 下发扁平令牌,组件用 `ctx.theme()` 读:
 
 ```ts
-const theme = ctx.theme()   // { bg, panel, elevated, fg, muted, tertiary, accent, accentHover, accentBg, border, radius }
+const theme = ctx.theme()   // 令牌全集见下
 ctx.theme('fg')             // 单个令牌;缺失返回 ''
 return { theme, state }
 ```
@@ -146,6 +193,14 @@ return { theme, state }
 - 返回的是**实时只读视图**(Proxy),明暗切换后已挂载的组件立刻按新令牌换色;
 - 模板里绑定：`background={theme.panel}`、`color={theme.fg}`（或显式 `a-bind:`）；
 - 不要自带一套配色；`export const style` 样式令牌仍可用，令牌按组件隔离。
+- 令牌全集:颜色 `dark`(bool)/`bg`/`panel`/`elevated`/`fg`/`muted`/
+  `tertiary`/`accent`/`accentHover`/`accentBg`/`accentText`/`border`/
+  `error`/`errorText`/`errorBg`/`success`/`successText`/`successBg`/
+  `warning`/`warningText`/`warningBg`/`info`/`infoText`/`infoBg`;
+  间距 `spaceXS/SM/MD/LG/XL/2XL`;字号 `fontCaption/fontLabel/fontBody/
+  fontTitle/fontHeading`;圆角 `radius/radiusSM/radiusMD/radiusLG`。
+  语义色用 `errorText/warningText/infoText/successText` 当文字色、
+  对应 `*Bg` 当底色,不要硬编码红黄绿。
 
 ## 6. 已知限制
 

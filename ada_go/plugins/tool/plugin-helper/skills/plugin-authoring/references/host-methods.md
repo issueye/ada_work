@@ -1,0 +1,97 @@
+# hostMethods 反向方法全集(ada:host.invoke)
+
+`invoke(method, params, options?)` 是 agent 侧插件调宿主(桌面/网关)的反向
+通道。前置声明三件套,少一处就断:
+
+```json
+{ "inject": { "required": ["tools", "host"] }, "host": ["host"],
+  "hostMethods": ["bus.publish"] }
+```
+
+- `hostMethods` 只声明实际调用的:精确名(`bus.publish`)或尾部通配
+  (`bus.*` 放行任意深度下级,不放行 `bus` 本身);裸 `*` 非法;
+  未声明 = 零反向方法,调用报 `EDENIED` 并列出已声明条目。
+- **params 里不要带 `sessionId`**:身份由宿主按当前会话绑定注入,
+  自带会被拒绝(「扩展参数不能自带 sessionId」)。没有会话上下文时
+  invoke 抛「缺少会话上下文(sessionId)」。
+- 没有桌面宿主(headless/`ada check --smoke`)时抛
+  `EUNIMPLEMENTED: host: 没有控制连接`——工具必须 try/catch 降级,
+  结论照常返回。先探活:`caps()` 返回 `{readTextFile, writeTextFile,
+  extensions:[...]}`,`extensions` 含 `"bus"`/`"bot"` 等才说明宿主声明了
+  该扩展(只是信息性判断,调用仍可能因权限/参数失败)。
+- `options.progress` 是阻塞等待期间给用户看的进度文案(宿主每 20s 发
+  心跳),长等待方法(bot.task.assign、ask.request)建议传。
+- **优先用现成工具面**:下表多数方法已有内置 helper 工具
+  (bot_*/bus_*/memory_*/search_code 等)供模型直接用。普通插件只在
+  「工具内部需要编程调用」时才直调 invoke,不要为了转发一层再包一个工具。
+
+## 1. bus.*(全栈通道与 agent 侧订阅)
+
+配方与限额见 `references/fullstack.md`;这里只列签名。
+
+| 方法 | params | 返回 |
+|---|---|---|
+| `bus.publish` | `{topic, text, attrs?, replyTo?, correlationId?}` | `{id, topic, matched, dropped}` |
+| `bus.subscribe` | `{topic, mode?, where?, expiresInSec?, allowSelf?}` mode=`pull`(缺省)/`auto`/`digest` | `{id, topic, mode, expiresAt?}` |
+| `bus.unsubscribe` | `{id}` | `{ok}` |
+| `bus.list` | `{}` | `{botId, subscriptions:[{id,topic,mode,where,queue,dropped,expiresAt}], topics, limits}` |
+| `bus.drain` | `{subscriptionId?, limit?}` | `{messages:[{id,topic,from,at,text,replyTo?,correlationId?}], dropped, more}` |
+
+## 2. bot.* / bot.task.*(机器人与编排;身份绑定,只能选目标不能冒充)
+
+| 方法 | params | 返回要点 |
+|---|---|---|
+| `bot.list` | `{}` | `{bots:[{id,name,state,...}]}` |
+| `bot.templates` | `{}` | `{templates:[{key,name,description,permission,model}]}` |
+| `bot.send` | `{to, text, newSession?, await?, note?}` to=id 或唯一名字 | `{to:{id,name,state}, sessionId, queued, waiting?}` |
+| `bot.wake` | `{to, text?, targetSessionId?}` | 同 bot.send 形状 |
+| `bot.read` | `{to, targetSessionId?, limit?}` | `{to, sessionId?, messages:[...]}` |
+| `bot.search` | `{query, to?, targetSessionId?, role?, limit?, includeArchived?}` | 命中消息列表 |
+| `bot.add` | `{name, template?, instruction?, permission?, model?, workspace?, ...}`(显式字段覆盖模板) | `{bot:{...}}`;重名/权限高于发起方报错 |
+| `bot.update` | `{to, ...要改的字段}` | `{bot:{...}}` |
+| `bot.task.create` | `{workspace?, isolation?, members?, createWorkspace?}` | 编排快照(BotTaskInfo) |
+| `bot.task.info` | `{}` | 编排快照 |
+| `bot.task.assign` | `{to, title, brief, wait?, timeoutSeconds?, key?, writeSet?, readOnly?, itemId?, reuseSessionId?, branchFromSessionId?}` | 任务对象;wait 时阻塞到完成,传 `options.progress` |
+| `bot.task.list` | `{status?, bot?, limit?}` | 任务列表 |
+| `bot.task.progress` | `{taskId}` | 任务进度 |
+| `bot.task.steer` | `{taskId, level?, message}` | 纠偏结果 |
+| `bot.task.result` | `{taskId, offset?, maxChars?}` | 任务结果(可分页) |
+| `bot.task.cancel` | `{taskId}` | 任务对象 |
+| `bot.task.resolve` | `{taskId, decisions:{...}}` | 裁决结果 |
+| `bot.task.stopSession` | `{botId, targetSessionId?, reason?}` | 停止结果 |
+
+## 3. ask.request / notify(与 ada:ask 的关系)
+
+普通插件用 `ada:ask` 的 `ask/notify`(见 `references/ts-api.md` §4),
+不要直调这两个反向方法——`ada:ask` 就是它们的作者面包装
+(ask.request 是桌面提问通道,notify 是通知通道)。
+
+## 4. memory.* / skill.* / index.*(已有工具面,直调需自担形状)
+
+| 方法 | params | 说明 |
+|---|---|---|
+| `memory.search` | `{query, limit?}` | 记忆检索 |
+| `memory.write` | `{text, tags?, importance?, scope?}` | 写一条 |
+| `memory.read` | `{id}` | 读一条 |
+| `memory.update` | `{id, text?, tags, importance?}` | 更新 |
+| `memory.forget` | `{id}` | 删除 |
+| `memory.list` | `{scope?, limit?, offset?}` | 列表 |
+| `memory.stats` | `{}` | 统计 |
+| `skill.write` | `{name, id?, description?, body}` | 写技能 |
+| `skill.touch` | `{id}` | 标记技能已用 |
+| `index.search` | `{root, query, limit?, mode?, paths?}` | 代码索引检索(search_code 的下层) |
+| `index.touch` | `{root, paths}` | 写后通知索引增量更新 |
+| `index.status` | `{root}` | 索引状态 |
+
+## 5. plugin.activate(不要直调)
+
+`plugin.activate` 参数 `{dir, id}`,返回
+`{status, pluginId, version, dir, scope, generation, problems, warnings,
+message}`;status 含 `activated`/`reloaded`/`pending_consent` 等。
+普通作者用 `plugin_activate` 工具(它处理落点解析与 consent 提示),
+不要自己 invoke 它。consent 时序见 SKILL §六。
+
+## 6. host.pty.* / host.computer.*(内部/专用,不对外)
+
+动态方法族,由 sidecar 的 hello.methods 决定,随版本变。普通插件不要
+声明、不要调用;需要终端/电脑操作时用宿主已有的工具面。

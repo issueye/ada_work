@@ -30,6 +30,20 @@ agent 侧 plugin.ts                          桌面侧 ui/<Entry>.tsx
 - **正文约定**:`text` 放 JSON 字符串,形状由插件自己定、两侧对齐
   (示例是 `{title, items:[{label,status,detail}]}`);面板解析失败时原样
   展示,不吞消息。`attrs` 放可过滤的标量(如 `{plugin:"<id>"}`),不要塞正文。
+- **限额(设计时就按它写,别等被截断)**:
+
+  | 项 | 上限 |
+  |---|---|
+  | 正文 `text` | 总线 64K rune;但 **UI poll 拉取时正文截断到 4000 rune**——面板要 JSON.parse 的正文必须 ≤4000 rune 设计,超长就只发摘要+计数,明细留在工具结果里给模型 |
+  | `attrs` | ≤12 个,key ≤32 字符,value ≤200 字符,总 ≤2KiB |
+  | 主题 | ≤128 字符、≤8 层、段 ≤32 字符、段字符集 `[a-z0-9_.-]` |
+  | 订阅 | 每插件 ≤8 条(UI 与 agent 各自计),宿主合计 ≤64 |
+  | 队列 | 每订阅 ≤200 条 / 1MiB,消息 TTL 30 分钟,过期丢弃 |
+  | 发布速率 | 60 次/分钟;扇出 ≤32 个订阅 |
+  | where 过滤 | ≤4 项 attrs 相等匹配 |
+
+  截断是静默的:正文超 4000 rune 时面板拿到的 JSON 不完整、parse 失败。
+  面板侧 parse 失败要原样展示并提示截断,不要空白。
 - **发布失败不拖垮工具**:没有桌面宿主(headless、`ada check --smoke`)时
   `bus.publish` 抛 `EUNIMPLEMENTED: host: 没有控制连接`——这是预期,不是
   插件 bug。工具必须 try/catch 发布、结论照常返回给模型,只在结果里注明
@@ -67,6 +81,38 @@ agent 侧 plugin.ts                          桌面侧 ui/<Entry>.tsx
   `caps` 里的 `ui` 要求 verified 信任,写了整个 agent 装配失败。界面存在性
   由 `ui` 段本身表达(安装同意页读 `ui` 段);只有纯 `kind:"ui"` 插件才写
   `caps: ["ui"]`。细节见 `references/manifest.md` §4。
+- **inject host:required 还是 optional**。骨架默认 required:没有
+  seam-host 的 preset/无桌面环境里插件会 pending、不装配,工具也不存在。
+  工具本身不依赖面板、只是「有面板时顺便发」时,改 optional 才能在
+  无宿主时照常装配后降级:
+
+  ```json
+  "inject": { "required": ["tools"], "optional": ["host"] }
+  ```
+
+  但 optional 时 `ada:host` 模块可能缺席,静态 `import { invoke } from
+  "ada:host"` 会让整个插件装配失败——要动态 import 并 try/catch:
+
+  ```ts
+  async function publish(payload: unknown): Promise<string> {
+    try {
+      const host = await import("ada:host")
+      host.invoke("bus.publish", { topic: TOPIC, text: JSON.stringify(payload), attrs: { plugin: ID } })
+      return "已发到右侧面板。"
+    } catch (err) {
+      return "面板发布失败(不影响结论): " + (err instanceof Error ? err.message : String(err))
+    }
+  }
+  ```
+
+  选型:面板是功能本体(没面板工具没意义)→ required;面板是增强展示
+  → optional + 动态 import。两种模式 `host:["host"]` 与 `hostMethods`
+  声明不变。
+- **宿主可用性探活**:`import { caps } from "ada:host"` 后
+  `caps().extensions` 含 `"bus"` 才说明桌面声明了总线扩展;不含就直接
+  降级,不要反复 invoke 撞错。桌面默认 preset(rpc-release)启用
+  seam-host 与 bus 扩展;headless/冒烟没有控制连接,invoke 抛
+  `EUNIMPLEMENTED` 属预期。
 - 面板还要发消息回总线时,`ui.capabilities` 再加 `host.bus.publish`
   (只能发 `topic/*`);要取消订阅加 `host.bus.unsubscribe`。
 
@@ -101,10 +147,41 @@ agent 侧 plugin.ts                          桌面侧 ui/<Entry>.tsx
   `hostMethods` 声明齐没;④ 工具结果里有没有「面板发布失败」注记
   (有 = 宿主没连上或被拒,注记里是原因)。
 
-## 5. 反向(面板 → agent)没有现成通道
+## 5. agent 侧订阅与反向通道
 
-面板不能直接调用工具,也没有 `host.tools.*`。面板往 `topic/<id>/*`
-发布、让机器人用总线工具订阅,是会话级订阅(归会话、要机器人主动订),
-不是插件级通道——不要把「面板点按钮触发工具」设计成默认成立。需要
-面板触发动作时,先把需求收敛成「工具产出、面板展示」;确实要反向,先
-与用户确认走哪条已存在的路(宿主服务、机器人订阅),不要自创协议。
+面板不能直接调用工具,也没有 `host.tools.*`。但 agent 侧插件可以自己
+订阅总线主题——这是「面板发消息、工具侧收」的现成路:
+
+```ts
+import { invoke } from "ada:host"
+// 清单 hostMethods 需声明 bus.subscribe / bus.drain / bus.unsubscribe / bus.list(实际用的)
+const sub = invoke("bus.subscribe", {
+  topic: "topic/<id>/cmd",       // 订自己的命令主题
+  mode: "pull",                  // pull(缺省)/auto/digest
+  where: { kind: "refresh" },    // 可选:attrs 相等过滤,≤4 项
+  expiresInSec: 1800,            // 可选:订阅 TTL,缺省宿主上限
+  allowSelf: false,              // 缺省 false:同会话自发自收会被过滤
+}) as { id: string }
+const out = invoke("bus.drain", { subscriptionId: sub.id, limit: 20 }) as {
+  messages: Array<{ topic: string; text: string; from: unknown }>; dropped: number; more: boolean
+}
+invoke("bus.list", {})           // 查自己的订阅与限额
+invoke("bus.unsubscribe", { id: sub.id })
+```
+
+- 订阅归**会话**所有(身份由会话绑定注入,params 不带 sessionId):
+  会话结束订阅回收;每会话 ≤8 条。队列语义:pull 模式消息进队列,
+  drain 才取走;不 drain 就积压到 200 条/1MiB/TTL 30 分钟后丢弃,
+  `dropped` 告诉你丢了多少。
+- 什么时候 drain:工具被调用时顺手 drain,或在 `llm/request`
+  waterfall 里 drain 后把消息并入请求(内置 bus-helper 就是这么做的,
+  模型侧已有 bus_subscribe/bus_drain 工具)。插件自己订阅只在
+  「工具内部要消费面板/其它插件消息」时才需要,不要重复造 bus-helper。
+- ACL:agent 侧发布只许 `topic/*` 与自己的机器人主题,订阅别人的
+  `bot/<id>/inbox`、`sys/#`、`bot/#` 大通配会被 `EDENIED`。
+  机器人通信主题(sys/bot 状态、inbox/outbox)见仓库
+  `ada_chat/docs/message-bus.md` §5,不是插件通道,不要混用。
+- 面板往 `topic/<id>/cmd` 发布需 `ui.capabilities` 加
+  `host.bus.publish`(只能发 topic/*)。「面板点按钮触发工具」仍不是
+  默认成立的设计:先把需求收敛成「工具产出、面板展示」;确实要反向,
+  用上面的订阅+drain,并与用户确认。
