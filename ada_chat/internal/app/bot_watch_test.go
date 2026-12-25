@@ -104,3 +104,58 @@ func TestBotWatchSignalsAndSwitch(t *testing.T) {
 		t.Fatalf("任务会话不应重复监听,实际 %d", got)
 	}
 }
+
+// 批 N:慢路 hint 提前到 16 步探索。
+func TestBotWatchExploreThreshold16(t *testing.T) {
+	now := time.Now()
+	a := &App{
+		Bots:     []*Bot{{ID: 1, Name: "程序员"}},
+		Sessions: []*Session{runningSession(1, 1, exploreTools(15))},
+	}
+	a.Sessions[0].Updated = now
+	if got := a.scanBotSessions(now, DefaultWatchConfig()); got != 0 {
+		t.Fatalf("15 步不应干预,实际 %d", got)
+	}
+	a.Sessions[0].Messages[0].Tools = exploreTools(16)
+	if got := a.scanBotSessions(now, DefaultWatchConfig()); got != 1 {
+		t.Fatalf("16 步应 hint,实际 %d", got)
+	}
+}
+
+// 批 B:快路事件桥落盘与慢路合并、去重;面板快照含开关/阈值/事件来源。
+func TestNoteWatchAlertBridgeAndPanelInfo(t *testing.T) {
+	now := time.Now()
+	sess := runningSession(1, 1, exploreTools(3))
+	sess.Updated = now
+	a := &App{Bots: []*Bot{{ID: 1, Name: "程序员"}}, Sessions: []*Session{sess}}
+	a.NoteWatchAlert(1, 1, "hint", []string{WatchReasonExploreOnly}, "【监听提醒】只探索未写入")
+	a.NoteWatchAlert(1, 1, "hint", []string{WatchReasonExploreOnly}, "【监听提醒】只探索未写入") // 重复去重
+	a.NoteWatchAlert(1, 1, "warning", []string{WatchReasonExploreOnly}, "【监听警告】强制 plan_set")
+	evs := a.Sessions[0].WatchEvents
+	if len(evs) != 2 || evs[0].Source != "快路" || evs[1].Level != "warning" {
+		t.Fatalf("快路事件应落盘去重: %+v", evs)
+	}
+	info := a.WatchPanelInfo()
+	if len(info.Bots) != 1 || info.Bots[0].WatchOff {
+		t.Fatalf("面板开关汇总不对: %+v", info.Bots)
+	}
+	if len(info.Events) != 2 || info.Events[0].Source != "快路" || info.Events[0].BotName != "程序员" {
+		t.Fatalf("面板事件流应新→旧带来源: %+v", info.Events)
+	}
+	joined := fmt.Sprint(info.Thresholds, info.Ladder)
+	for _, want := range []string{"12 步", "16 步", "paused"} {
+		found := false
+		for _, line := range append(info.Thresholds, info.Ladder...) {
+			if len(line) >= len(want) {
+				for i := 0; i+len(want) <= len(line); i++ {
+					if line[i:i+len(want)] == want {
+						found = true
+					}
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("面板口径缺 %q: %s", want, joined)
+		}
+	}
+}

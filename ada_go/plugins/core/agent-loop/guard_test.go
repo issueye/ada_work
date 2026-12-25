@@ -86,18 +86,19 @@ func TestNoModelCallLimitAfter64(t *testing.T) {
 	for i := 0; i < 70; i++ {
 		steps = append(steps, toolStep(fmt.Sprintf("c%d", i), "ok_tool", 1, 1))
 	}
-	steps = append(steps, finalStep("done-after-70", 1, 1))
+	// 批 N 探索型回合完成判定打回 2 次:多备两步最终回答。
+	steps = append(steps, finalStep("done-after-70", 1, 1), finalStep("done-after-70", 1, 1), finalStep("done-after-70", 1, 1))
 	ag, app := mountGuarded(t, nil, steps)
 	okTool(t, app)
 	ctx := context.Background()
 	sess, err := ag.Open(ctx, session.Meta{Title: "no-step-limit"})
 	kernaltest.NoErr(t, err)
 	res, err := ag.Run(ctx, sess, "go")
-	if err != nil || res.Text != "done-after-70" || res.Steps != 71 || res.ToolCalls != 70 {
+	if err != nil || !strings.HasPrefix(res.Text, "done-after-70") || res.Steps != 73 || res.ToolCalls != 70 {
 		t.Fatalf("不应再有 64 步上限: res=%+v err=%v", res, err)
 	}
 	// 累计 Token 上限也已移除：原始用量仍完整统计供展示。
-	if res.Usage.InputTokens != 71 || res.Usage.OutputTokens != 71 {
+	if res.Usage.InputTokens != 73 || res.Usage.OutputTokens != 73 {
 		t.Fatalf("用量累计不正确: %+v", res.Usage)
 	}
 }

@@ -58,6 +58,7 @@ type turnGuard struct {
 	toolErrors         int
 	repeatedCalls      int
 	planTouched        bool
+	toolCalls          int // 本轮工具调用总数:完成判定区分纯问答与探索型任务回合
 }
 
 func newTurnGuard(maxFailures int) *turnGuard {
@@ -119,6 +120,7 @@ var verifyTools = map[string]bool{"run_shell": true, "shell": true}
 
 // observe 记录一次工具结果:连击/累计/相同调用/写入与验证信号。
 func (g *turnGuard) observe(call tools.CallInfo, tr tools.Result) {
+	g.toolCalls++
 	name := call.Name
 	category, failed := errorCategory(tr)
 	if !failed {

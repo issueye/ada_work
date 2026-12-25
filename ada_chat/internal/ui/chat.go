@@ -675,6 +675,9 @@ func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	label := processSummaryLabel(m)
 	tone := tk.TextSecondary
 	icon := lucide.CheckCircle2()
+	if noTurnOutput(m) {
+		tone, icon = tk.Warning, lucide.CircleAlert()
+	}
 	if m.Failed {
 		tone, icon = tk.Error, lucide.CircleAlert()
 	} else if strings.Contains(m.Text, "（已停止生成）") {
@@ -702,10 +705,19 @@ func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 }
 
 // processSummaryLabel 是过程行的文字:结果 + 耗时 + 工具数。
+// noTurnOutput 报告这一轮跑了工具却没有最终正文:探索到死/流截断的
+// 空收尾不能显示「已完成」,明示本轮无产出。
+func noTurnOutput(m *app.Message) bool {
+	return !m.Failed && len(m.Tools) > 0 && lastTextPartIndex(m) < 0 &&
+		strings.TrimSpace(m.Text) == ""
+}
+
 func processSummaryLabel(m *app.Message) string {
 	label := "已完成"
 	if m.Failed {
 		label = "已中断"
+	} else if noTurnOutput(m) {
+		label = "本轮无产出"
 	} else if strings.Contains(m.Text, "（已停止生成）") {
 		label = "已停止"
 	}

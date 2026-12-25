@@ -6,8 +6,8 @@
   "properties": {
     "exploreThreshold": {
       "type": "integer",
-      "default": 24,
-      "description": "连续只探索不写入的工具步数阈值;0 用默认 24,负数关闭。"
+      "default": 12,
+      "description": "连续只探索不写入的工具步数阈值;0 用默认 12,负数关闭。"
     },
     "planStaleSteps": {
       "type": "integer",

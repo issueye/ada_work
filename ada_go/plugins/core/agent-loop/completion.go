@@ -16,14 +16,28 @@ import (
 
 const maxCompletionBounces = 2
 
+// exploreOnlyToolThreshold 是「探索型任务回合」下限:工具调用达到它却
+// 零写入零 plan,不再按纯问答豁免(真实会话 38 次探索零写入被放行)。
+const exploreOnlyToolThreshold = 8
+
+// maxEmptyTextBounces 是无正文收尾的打回次数:流截断/只有 reasoning 时
+// 给模型一次补正文的机会,仍空则明示中断,不冒充完成。
+const maxEmptyTextBounces = 1
+
 // completionGaps 返回未满足项清单;空表示可收尾。
-// 只在本轮真动过手(写入或更新 plan)时判定:纯问答回合不打扰,
-// 跨轮遗留 plan 也不在闲聊时被翻出来。
-func completionGaps(sess session.Session, g *turnGuard) []string {
-	if g.writes == 0 && !g.planTouched {
-		return nil
-	}
+// 纯问答回合(少工具、零写入零 plan)不打扰,跨轮遗留 plan 也不在
+// 闲聊时被翻出来;但探索型任务回合与无正文收尾不再豁免。
+func completionGaps(sess session.Session, g *turnGuard, finalText string) []string {
 	var gaps []string
+	if strings.TrimSpace(finalText) == "" {
+		gaps = append(gaps, "本轮无正文产出(只有思考或流被截断),任务未完成")
+	}
+	if g.writes == 0 && !g.planTouched {
+		if g.toolCalls >= exploreOnlyToolThreshold {
+			gaps = append(gaps, fmt.Sprintf("已调用 %d 次工具只探索、零写入且未建 plan:先 plan_set 建计划并落盘第一版,或明确说明阻塞,不要就此收尾", g.toolCalls))
+		}
+		return gaps
+	}
 	if p := latestPlan(sess); p != nil {
 		for i, s := range p.Steps {
 			if s.Status != planseam.StatusCompleted {
@@ -42,7 +56,7 @@ func completionGaps(sess session.Session, g *turnGuard) []string {
 // completionSummary 生成回合结束结构化小结:改了什么/验证/剩余。
 // 与证据核对:模型自报完成但 gaps 非空时明示不符。
 func completionSummary(sess session.Session, g *turnGuard, gaps []string) string {
-	if g.writes == 0 && !g.planTouched {
+	if g.writes == 0 && !g.planTouched && g.toolCalls < exploreOnlyToolThreshold {
 		return ""
 	}
 	var sb strings.Builder

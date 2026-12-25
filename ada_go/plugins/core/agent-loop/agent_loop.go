@@ -229,6 +229,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	// 每轮只新建本回合的失败计数(同工具连续失败在结果落盘后熔断)，并预判上下文阈值以自动压缩。
 	guard := newTurnGuard(0)
 	completionBounces := 0
+	emptyTextBounces := 0
 	guard.maxFailures = effectiveLimit(a.conf.MaxRepeatedFailures, opts.MaxRepeatedFailures, DefaultMaxRepeatedFailures)
 	for step := 1; ; step++ {
 		if err := ctx.Err(); err != nil {
@@ -342,12 +343,24 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			}); err != nil {
 				return TurnResult{}, err
 			}
-			// 完成判定:宣称完成先核对 plan/证据/验证,未满足打回继续。
-			gaps := completionGaps(sess, guard)
-			if len(gaps) > 0 && completionBounces < maxCompletionBounces {
+			// 完成判定:宣称完成先核对 plan/证据/验证/探索与正文,未满足打回继续。
+			gaps := completionGaps(sess, guard, res.Text)
+			emptyText := strings.TrimSpace(res.Text) == ""
+			if emptyText && emptyTextBounces < maxEmptyTextBounces {
+				emptyTextBounces++
+				guard.hint = bounceText(gaps)
+				continue
+			}
+			if len(gaps) > 0 && !emptyText && completionBounces < maxCompletionBounces {
 				completionBounces++
 				guard.hint = bounceText(gaps)
 				continue
+			}
+			if emptyText {
+				// 打回重试后仍无正文:明示中断,不让界面显示「已完成」。
+				res.Text = "【中断】本轮无正文产出(只有思考或流被截断),任务未完成。" + guard.snapshot(sess)
+				return a.abort(ctx, sess, turn, res, userText, seamerr.New(seamerr.ErrLimit, PluginName,
+					"本轮中断:模型无正文产出,打回重试后仍为空,任务未完成。"+guard.snapshot(sess), false))
 			}
 			res.Text += completionSummary(sess, guard, gaps)
 			return a.finish(ctx, sess, turn, res, userText)

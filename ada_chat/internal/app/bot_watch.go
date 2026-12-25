@@ -24,9 +24,10 @@ const (
 	WatchReasonContextHigh     = "context-high"
 )
 
-// 慢路阈值:比快路宽一档,避免与进程内注入重复打扰。
+// 慢路阈值:快路 12 步 hint、20 步 warning;慢路 16 步介入并走
+// hint→warning→paused 阶梯,赶在回合结束前拦住探索型空转。
 const (
-	botWatchExploreThreshold = 32
+	botWatchExploreThreshold = 16
 	botWatchErrorStreak      = 3
 	botWatchContextPercent   = 85
 	botWatchCooldown         = 2 * time.Minute

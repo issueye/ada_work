@@ -49,13 +49,16 @@ type config struct {
 
 func (c config) normalize() config {
 	if c.ExploreThreshold == 0 {
-		c.ExploreThreshold = 24
+		c.ExploreThreshold = 12
 	}
 	if c.PlanStaleSteps == 0 {
 		c.PlanStaleSteps = 40
 	}
 	return c
 }
+
+// exploreWarningExtra 是 hint 后允许再探索的步数:超过仍未写入升 warning。
+const exploreWarningExtra = 8
 
 type sessionState struct {
 	exploreSinceWrite int
@@ -111,14 +114,26 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 	}
 	var reasons []string
 	var lines []string
-	if t.conf.ExploreThreshold > 0 && st.exploreSinceWrite >= t.conf.ExploreThreshold &&
-		st.exploreSinceWrite >= st.alertedExploreAt+t.conf.ExploreThreshold {
-		st.alertedExploreAt = st.exploreSinceWrite
-		reasons = append(reasons, ReasonExploreOnly)
-		lines = append(lines, fmt.Sprintf("已连续 %d 个工具步只探索未写入:基于已有信息立即落盘第一版,或派 subagent 并行调研,或直接给出结论,不要继续扫描。", st.exploreSinceWrite))
-		if st.writes > 0 && !st.verified {
-			reasons = append(reasons, ReasonWriteUnverified)
-			lines = append(lines, "本轮已有写入但未验证:先跑构建/测试确认,再继续改。")
+	level := "hint"
+	if t.conf.ExploreThreshold > 0 && st.exploreSinceWrite >= t.conf.ExploreThreshold {
+		// 第一档 hint 在阈值处;hint 后再探索 exploreWarningExtra 步升 warning,
+		// 之后每 exploreWarningExtra 步重复 warning,直到写入重置。
+		due := st.alertedExploreAt == 0 ||
+			st.exploreSinceWrite >= st.alertedExploreAt+exploreWarningExtra
+		if due {
+			warning := st.alertedExploreAt > 0
+			st.alertedExploreAt = st.exploreSinceWrite
+			reasons = append(reasons, ReasonExploreOnly)
+			if warning {
+				level = "warning"
+				lines = append(lines, fmt.Sprintf("【监听警告】已连续 %d 个工具步只探索未写入,提醒后仍未推进:立即先 plan_set 建计划(步骤带 acceptance),然后落盘第一版;确实被阻塞就明确说明阻塞,不要继续扫描。", st.exploreSinceWrite))
+			} else {
+				lines = append(lines, fmt.Sprintf("已连续 %d 个工具步只探索未写入:基于已有信息立即落盘第一版,或派 subagent 并行调研,或直接给出结论,不要继续扫描。", st.exploreSinceWrite))
+			}
+			if st.writes > 0 && !st.verified {
+				reasons = append(reasons, ReasonWriteUnverified)
+				lines = append(lines, "本轮已有写入但未验证:先跑构建/测试确认,再继续改。")
+			}
 		}
 	}
 	if t.conf.PlanStaleSteps > 0 && st.planSeen && st.stepsSincePlan >= t.conf.PlanStaleSteps &&
@@ -133,7 +148,7 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 	alert := &Alert{
 		SessionID: call.SessionID,
 		Reasons:   reasons,
-		Level:     "hint",
+		Level:     level,
 		Text:      "【监听提醒】" + strings.Join(lines, ""),
 	}
 	st.pending = alert
@@ -173,6 +188,15 @@ func Plugin() contract.Plugin {
 			res, _ := payload["result"].(tools.Result)
 			if alert := tr.observe(call, res); alert != nil {
 				ctx.Emit(EventAlert, *alert)
+				// 快路事件桥:同时经 control/update 上报宿主落盘展示,
+				// 否则干预只注入模型、界面上看不到监听在陪跑。
+				if data, err := json.Marshal(control.WatchAlert{
+					Reasons: alert.Reasons, Level: alert.Level, Text: alert.Text,
+				}); err == nil {
+					ctx.Emit(control.EventUpdate, control.Update{
+						SessionID: alert.SessionID, Kind: control.UpdateWatchAlert, Data: data,
+					})
+				}
 			}
 			return nil, nil
 		})
