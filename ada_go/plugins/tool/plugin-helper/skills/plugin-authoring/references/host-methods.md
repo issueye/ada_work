@@ -86,10 +86,17 @@
 ## 5. plugin.activate(不要直调)
 
 `plugin.activate` 参数 `{dir, id}`,返回
-`{status, pluginId, version, dir, scope, generation, problems, warnings,
-message}`;status 含 `activated`/`reloaded`/`pending_consent` 等。
-普通作者用 `plugin_activate` 工具(它处理落点解析与 consent 提示),
-不要自己 invoke 它。consent 时序见 SKILL §六。
+`{status, pluginId, name, version, dir, scope, generation, fiberId,
+expansion, surface, consentPath, problems, warnings, notified,
+persistedVia, message}`(带 `omitempty` 的字段无值时缺席);
+`expansion` 是相对已同意基线扩大的权限面明细、`consentPath` 是
+consent 记录文件路径,两者在 `pending_consent`/`rejected` 时是给
+用户看的依据。status 六态:`activated`/`reloaded`/
+`pending_consent`/`rejected`/`pending_dependency`/`ui_only`,
+操作表见 SKILL §六.4,原理见仓库
+`ada_go/docs/plugin-authoring.md` §5.2。普通作者用
+`plugin_activate` 工具(它处理落点解析与 consent 提示),不要自己
+invoke 它。
 
 ## 6. host.pty.* / host.computer.*(内部/专用,不对外)
 

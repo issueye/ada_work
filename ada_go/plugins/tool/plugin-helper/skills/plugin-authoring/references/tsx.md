@@ -36,7 +36,7 @@ export const i18n = { "zh-CN": { "hello": "你好 {0}" } }
 - `export default { name, components, setup }` 可选；其余 TypeScript 就是脚本，支持 TS、imports、async、enum。
 - `export const style` 可选：模板字符串或普通字符串，只允许 `.class { 属性: 值 }` 令牌，无 CSS 级联/@规则/url()/`${}`。
 - `export const i18n` 可选：JSON 对象字面量（locale → key → 文案）。
-- 三个外观声明要直接 `export const 名称 = 字面量`，不能加类型注解或解构。只改这三个声明不会重跑 setup（HMR 保留状态）。
+- 三个外观声明要直接 `export const 名称 = 字面量`，不能加类型注解或解构。只改这三个声明在 adat watch 开发热载时不会重跑 setup（data-only 保留状态）；桌面重扫换版是卸载重装，不要依赖状态保留（见 `references/ui-plugin.md` §6）。
 
 **不是 React**：没有 JSX 运行时、hooks、虚拟 DOM、npm/Node、DOM 标签、片段、spread 或任意函数组件。
 不要在 setup 里写 JSX；不要在模板里写 `.map()`、条件表达式、箭头函数或事件闭包。

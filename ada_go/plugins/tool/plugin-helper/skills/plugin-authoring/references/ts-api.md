@@ -250,7 +250,6 @@ ctx.waterfall("llm/request", (req, next) => {
 (多步循环重复上报只更新正文);宿主侧上报不会再 `session/inject`。
 
 ## 8. 验证
-## 8. 验证
 
 命令与输出判读的单源在 SKILL §六(ada check 单目录/集合/--preset、
 --smoke、-json 字段、adat 三件套与来源)。要点:

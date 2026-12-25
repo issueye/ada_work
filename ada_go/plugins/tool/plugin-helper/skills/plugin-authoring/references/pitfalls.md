@@ -30,7 +30,7 @@
 | 点插件图标没反应 | 插件是弹窗类,但没监听 `open` 事件 | `ctx.on("open", () => state.open = true)` |
 | 整页/抽屉打不开 | 没发 `page.open` / `drawer.open`,或已被别的插件占用 | `ctx.emitHost('page.open')`;占用冲突时宿主会拒(只打日志) |
 | 右侧卡片换行/参差不齐 | 卡片没填满宿主给的宽度 | 根节点 `fill`,不要自定 `width` |
-| 空卡片一直显示 | 宿主不会替你判断该不该显示 | 组件里按数据自己决定整卡渲染或不渲染 |
+| 空卡片一直显示 / 面板没结果就消失找不到 | 宿主不会替你判断该不该显示;空状态口径选反了 | ambient 卡无内容整卡不渲染,显式安装的面板整卡常驻+空状态文案(分工见 ui-plugin §2.3) |
 | 写工作区被拒绝 | fs 策略 / workspace 只读 | 让用户打开写权限,或改写到允许目录 |
 | 注入了内容但界面没有「上下文注入」行 | 只改了请求,没上报 | agent 侧 `ctx.emit('control/update', …)`;桌面侧 `host.context.insert` |
 | 注入行重复 / 每步多一行 | 多步循环每步都上报且 `source` 不同 | 同一轮用固定 `source`,宿主会就地更新 |
@@ -46,7 +46,7 @@
 | `adat plugin verify` 报读不到 ui.manifest.json | 还没 build 出产物(源码形态) | 先 `adat plugin build <插件目录> -write`;源码形态桌面可装,verify 只验产物 |
 | 找不到 adat / 发行包 bin 里没有 | adat 不随发行包发布,只在源码仓 ada_t 里 | 无源码时靠 plugin_activate+桌面重扫验证,不要自建 adat(见 SKILL §六.3) |
 | `EPRESET: 解析失败: unknown field` | preset 自创字段(如 enableList) | preset 只有 name/plugins/enable/disable/patch 五字段(见 `references/preset.md`) |
-| preset 改了没生效 | plugins 相对路径基准错(相对 preset 文件目录,不是 cwd),或改的不是宿主启动的那份 | 按 preset.md §1 核对;新插件不要靠 preset 生效 |
+| preset 改了没生效 | 相对路径基准错:`plugins[]` 相对 preset 文件目录、patch 里 config 资源路径相对装配基目录(go.mod/.ada-base 所在目录),或改的不是宿主启动的那份 | 按 preset.md §1 双基准核对;新插件不要靠 preset 生效 |
 | 工具参数被拒 `ESCHEMA` | args 不符合 input schema,或 schema 写了不支持的关键字(format/anyOf) | 按 ts-api §3 子集改 schema;处理器不会被调用,模型改参数重试 |
 | invoke 报「扩展参数不能自带 sessionId」 | params 里传了 sessionId | 删掉,身份由宿主注入(见 `references/host-methods.md`) |
 | 面板订阅了但 poll 永远空 | pluginId 两侧不一致,或重复 subscribe 被拒 | pluginId 固定写插件 id,setup 只订阅一次(见 fullstack §3) |
@@ -73,8 +73,12 @@
 - [ ] `slots` 里的槽位都是宿主已注册的;全栈的 `pluginId`/主题两侧逐字一致;
 - [ ] 失败路径有测试(不只是 happy path);
 - [ ] `ada check <目录>` 通过,有工具的跑过 `--smoke`;UI 另跑 `adat plugin build -write` + `plugin verify`;
-- [ ] 单插件代码 ≤ 800 行(**只算 `.go`**,TS/MD 不计;超了要写 ADR);
-- [ ] `docs/<插件>.md` 写了范围、配置、事件、错误码、已知边界。
+- [ ] 单插件生产代码 ≤ 800 行:按 .go/.ts/.tsx 生产代码计,不含测试/
+      文档/清单(**TS 同样计,不是只算 `.go`**;guard 自动统计的只是
+      内置 `plugins/{provider,policy,core,tool}` 的非测试 .go,TS 插件
+      靠评审守同一预算,例外见 AGENTS §5.3/ADR 0013);超了先拆分;
+- [ ] 文档写了范围、配置、事件、错误码、已知边界:内置仓插件
+      `ada_go/docs/<插件 id>.md`,扫描层外部插件写插件目录 `README.md`。
 
 ## 4. 三个常见误解
 

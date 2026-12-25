@@ -251,4 +251,9 @@ export const template = (
 - 面板 setup 里 `host.bus.subscribe {pluginId:"fullstack-check", topic:"topic/fullstack-check/#"}`,
   收到 `bus.event` 后 `host.bus.poll {pluginId:"fullstack-check"}` 拉正文渲染;
 - **不写 `caps:["ui"]`**(TS 全栈磁盘装载是 third-party,写了装配失败);
-  四处声明、主题命名、订阅限制与落点排查见 `references/fullstack.md`。
+  四处声明、主题命名、订阅限制与落点排查见 `references/fullstack.md`;
+- 面板**整卡常驻**:没结果时显示「还没有结果:让机器人跑一次
+  fullstack_check」空状态,不整卡消失(与 ambient 浮卡的分工见
+  `references/ui-plugin.md` §2.3);items 的 `status` 词表
+  (`ok/warn/error`)是示例约定、可自定,面板映射同步改即可
+  (见 `references/fullstack.md` §1)。

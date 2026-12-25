@@ -3,9 +3,14 @@
 UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada_chat`)的**具名槽位**。宿主掌控布局、尺寸、主题、
 可用服务与事件边界;插件只声明「放哪个槽位、用哪个组件」。
 
-> 常规 UI 插件落地：从下面第 1 节和第 5 节的表中选最近槽位与主题令牌，按 `SKILL.md` 的 TSX 示例写
-> `plugin.json` + `ui/<Entry>.tsx`，在 `ada_t` 下跑 `go run ./cmd/adat plugin build <插件目录> -write`
-> 和 `verify`。本文件就是宿主契约，不需要再读 `ada_chat`/`ada_t` 源码或包内编译产物。
+> 常规 UI 插件落地：**先 `plugin_scaffold shape=ui`(或 `fullstack`)生成骨架再改生成物**，
+> 禁止手写目录/`plugin.json` 新建(落点与形态选择见 `SKILL.md` §一/§四)；
+> 从下面第 1 节和第 5 节的表中选最近槽位与主题令牌，改生成物里的
+> `ui/<Entry>.tsx` 与清单。有 ada_t 源码时在 `ada_t` 下跑
+> `go run ./cmd/adat plugin build <插件目录> -write` 和 `verify`；
+> 无源码时靠 `plugin_activate`+桌面重扫按源码装载,不自建 adat
+> (口径单源见 `SKILL.md` §六.3)。本文件就是宿主契约，不需要再读
+> `ada_chat`/`ada_t` 源码或包内编译产物。
 > `adat render` 是 headless 组件渲染，不注册 `host.*` 服务；它的“服务未注册”不是装载失败。
 > 装载/重装发生在桌面宿主启动、插件列表点【启用】/手动刷新，或 agent 调 `plugin_activate` 后桌面收到激活通知自动重扫时（口径单源见仓库 `ada_go/docs/plugin-authoring.md` §5.2/§5.3）；文件保存不自动热载，改完显式调 `plugin_activate`，不要为找热重载继续翻宿主实现。
 
@@ -26,14 +31,14 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 
 | 槽位 | 位置 | 形态 / 打开方式 |
 |---|---|---|
-| `panel.right` | 右侧信息栏 | 卡片堆叠(按 `order`);根节点 `fill` 填满宿主列宽,**不要写死宽度**(列宽随窗口形态变);无内容整卡不渲染;一插件一卡 |
-| `chat.overlay.top_right` | 对话消息区右上角 | 浮动卡(不进布局,宽约 288);无内容整卡不渲染 |
+| `panel.right` | 右侧信息栏 | 卡片堆叠(按 `order`);根节点 `fill` 填满宿主列宽,**不要写死宽度**(列宽随窗口形态变);一插件一卡;空状态分工见 §2.3 |
+| `chat.overlay.top_right` | 对话消息区右上角 | 浮动卡(不进布局,宽约 288);无内容整卡不渲染(ambient 卡,见 §2.3) |
 | `dialog.layer` | 窗口 overlay 层 | 自绘模态常驻槽位,每帧都画;`ctx.on('open')` 打开自己(§2.1) |
 | `page.main` | 主区整页 | 接管对话区;`ctx.emitHost('page.open'/'page.close')`,单占用(§2.2) |
 | `drawer.right` | 右侧抽屉 | 滑出;`ctx.emitHost('drawer.open'/'drawer.close')`,单占用(§2.2) |
 | `window.main` | 独立原生窗口 | 托盘点开/聚焦;收到 `open` 刷新,`window.close` 停轮询;关窗不卸载 |
 | `window.pet` | 桌面宠物窗口 | 宠物组件;与浮卡实例经 `host.pet.get/set` 共享状态(专用) |
-| `message.renderer` | 每条助手消息下方 | 每消息一实例,props=`{messageId, role, review}`;无内容整块不渲染 |
+| `message.renderer` | 每条助手消息下方 | 每消息一实例,props=`{messageId, role, review}`;无内容整块不渲染(见 §2.3) |
 | `sidebar.item` | 侧栏底部「插件」抽屉的「插件入口」 | 入口行;不在机器人/会话列表里 |
 | `composer.action` | 输入框按钮行 | 一行动作按钮 |
 | `composer.stats` | 输入框下用量行 | 一行统计(内置 session-stats 用) |
@@ -88,12 +93,22 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 ### 2.3 右侧信息栏(`panel.right`)与消息区浮动卡(`chat.overlay.top_right`)
 
 - 宿主列宽随窗口形态变(停靠列/覆盖侧页):插件应让卡**填满宿主宽度**(`fill`),不要写死任何像素宽度;
-- **没有内容时请整卡不渲染**(如 `total > 0` 才画)。宿主不会替你判断「该不该显示」;
 - 一个插件最多一张卡;要多张就拆成多个插件,或在卡内自己分区。
+- **空状态分工(单源,别把两种口径混用)**:宿主不会替你判断「该不该
+  显示」,按插件性质二选一——
+
+  | 性质 | 没内容时 | 例 |
+  |---|---|---|
+  | 随数据出现的 ambient 提示:有数据才有意义,没数据出现就是噪声 | **整卡不渲染**(条件写内层,根元素不能带 `a-if`,如 `total > 0` 才画) | `chat.overlay.top_right` 任务浮卡、`message.renderer` 回顾行、只在非零时有意义的统计徽标 |
+  | 用户显式安装的面板/入口:用户要靠它知道功能在、怎么触发、结果在哪看 | **整卡常驻+空状态文案**(写清怎么产生第一份内容) | 全栈检查面板(scaffold 生成,「还没有结果:让机器人跑一次 <工具>」)、纯 ui 卡片、整页/抽屉里的列表空态 |
+
+  判断句:没内容时用户需不需要知道它在、怎么触发?需要 → 常驻空
+  状态;不需要、只会占地方 → 整卡不渲染。`panel.right` 两种都可能,
+  按上表选,不是槽位一刀切。
 
 `chat.overlay.top_right` 的卡浮在消息区右上角,不占布局、不挤动消息与输入框,
 也不在右侧能力栏里(能力栏默认收起时它仍显示)。任务面板 `todo-panel` 使用这个槽位,
-宿主给的浮列宽 288；组件同样应在没有内容时整卡不渲染。
+宿主给的浮列宽 288；它是 ambient 卡,没有计划时整卡不渲染。
 
 ## 3. 能力白名单(默认拒绝)
 
@@ -208,6 +223,11 @@ return { theme, state }
   `name: 'HelloCard'` 命名并在文件名/清单中保持一致（组件名必须是合法标识符，不能含点号）；
 - **插件不能 Expose 自己的服务**:插件 → 宿主只走 `ctx.emitHost` 或宿主暴露的服务;
 - **无运行时权限隔离**:宿主暴露的每个服务都是潜在攻击面,服务实现要自己校验输入;
-- **不支持插件 HMR**:改完要 `UnloadPlugin` + 重新装载(重开窗口最省事);
+- **没有文件监听热载**:保存 `.tsx` 不自动生效,改完显式调
+  `plugin_activate`,桌面收到激活通知后自动重扫换新版(宿主内部先
+  预编译校验再卸载旧版装新版,编译失败保留旧面板),不用手动
+  Unload、不用重开窗口;通知未达时插件列表手动刷新。重扫是卸载
+  重装,不要依赖 setup 状态跨换版保留(`references/tsx.md` 的
+  data-only 状态保留只适用于 adat watch 开发热载,不是桌面重扫);
 - **`deps` 不自动解析**:装载顺序由宿主决定;
 - 同一窗口的多个插件弹窗没有统一 z-order,由宿主与插件约定。

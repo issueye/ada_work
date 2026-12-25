@@ -30,6 +30,13 @@ agent 侧 plugin.ts                          桌面侧 ui/<Entry>.tsx
 - **正文约定**:`text` 放 JSON 字符串,形状由插件自己定、两侧对齐
   (示例是 `{title, items:[{label,status,detail}]}`);面板解析失败时原样
   展示,不吞消息。`attrs` 放可过滤的标量(如 `{plugin:"<id>"}`),不要塞正文。
+- **items 的 `status` 词表可自定**:示例的 `ok/warn/error` 只是示例
+  约定,宿主与 bus 都不校验它;用 `pass/fail/skip` 等自己的词表完全
+  可以,前提是面板侧 `statusText`/计数/上色同步改同一套词表(示例
+  面板对不认识的 status 原样显示、计数只数 `ok`)。注意别与另外两个
+  status 混:工具返回的 `status`(ok/error/denied/timeout)有宿主语义
+  (见 `references/ts-api.md` §3),`plugin_activate` 的 `status` 是
+  六态状态机(见 SKILL §六.4);items 里的是纯展示词表。
 - **限额(设计时就按它写,别等被截断)**:
 
   | 项 | 上限 |
@@ -43,7 +50,37 @@ agent 侧 plugin.ts                          桌面侧 ui/<Entry>.tsx
   | where 过滤 | ≤4 项 attrs 相等匹配 |
 
   截断是静默的:正文超 4000 rune 时面板拿到的 JSON 不完整、parse 失败。
-  面板侧 parse 失败要原样展示并提示截断,不要空白。
+  面板侧 parse 失败要原样展示并提示截断,不要空白。发布侧先裁剪再发,
+  现成配方(逐项裁剪+省略标注,形状与示例一致;完整明细留工具结果
+  给模型,面板只发能装下的部分):
+
+  ```ts
+  const runes = (t: string) => [...t].length  // 按 rune 数,不是 JS 的 UTF-16 长度
+  const clipRunes = (t: string, n: number) => [...t].slice(0, n).join("")
+  function fitPanelText(title: string, items: Item[]): string {
+    // 先逐项压 detail,再逐项丢尾部;最后留一条省略标注,标注本身也占预算。
+    const clipped = items.map((i) => ({
+      ...i, label: clipRunes(i.label, 80), detail: clipRunes(i.detail, 200),
+    }))
+    const t = clipRunes(title, 80)
+    let kept = clipped
+    let text = JSON.stringify({ title: t, items: kept })
+    while (runes(text) > 4000 && kept.length > 1) {
+      kept = kept.slice(0, -1)
+      const omitted = clipped.length - kept.length
+      text = JSON.stringify({
+        title: t,
+        items: [...kept, { label: "其余 " + omitted + " 项已省略", status: "warn", detail: "明细见工具结果" }],
+      })
+    }
+    return text
+  }
+  // 发布:text: fitPanelText(标题, items);工具结果 content/details 仍给全量。
+  ```
+
+  单项 detail 特别长时先靠 200 rune 逐项裁剪;项数特别多时靠丢尾部
+  +省略标注。不要直接 `text.slice(0, 4000)`——那正是截断出坏 JSON
+  的写法。
 - **发布失败不拖垮工具**:没有桌面宿主(headless、`ada check --smoke`)时
   `bus.publish` 抛 `EUNIMPLEMENTED: host: 没有控制连接`——这是预期,不是
   插件 bug。工具必须 try/catch 发布、结论照常返回给模型,只在结果里注明
@@ -105,9 +142,29 @@ agent 侧 plugin.ts                          桌面侧 ui/<Entry>.tsx
   }
   ```
 
-  选型:面板是功能本体(没面板工具没意义)→ required;面板是增强展示
-  → optional + 动态 import。两种模式 `host:["host"]` 与 `hostMethods`
-  声明不变。
+  选型判断(默认推荐先说):**保留骨架的 required**,除非明确有
+  「目标装配不启用 seam-host 也要跑」的需求。注意 required 只要求
+  preset 里有 seam-host 提供者(正式 preset rpc-release 已启用),
+  不要求桌面当时在线:桌面没连上时插件照常装配、工具照常跑,只是
+  publish 抛错走 try/catch 降级注记。required 的价值是让「装配里
+  根本没有宿主反向通道」在装配期显式 pending/pending_dependency
+  暴露,而不是工具悄悄降级、用户以为面板坏了。逐条判断:
+
+  | 情况 | 选 | 为什么 |
+  |---|---|---|
+  | 面板是需求本体,工具结论只为喂面板 | required(骨架默认) | 没宿主整个插件不装配,问题显式暴露 |
+  | 面板是需求本体,但工具结论对模型也独立有用(检查类常见) | **仍默认 required**;只有下行成立才改 | 工具独立有用不等于目标装配没有 seam-host;为假想环境改 optional,会把「通道根本不存在」变成静默降级 |
+  | 明确要在不启用 seam-host 的装配里运行(自备最小 preset/其它宿主形态),工具仍须可用 | optional + 动态 import | 无 seam-host 时工具照常装配,发布失败只在结果里注明 |
+  | 面板纯属增强展示,没它功能完整 | optional + 动态 import | 同上 |
+
+  选错后果:该 optional 却写 required → 无 seam-host 的环境里插件
+  pending、**工具整体不存在**(不是只有面板没了),activate 返回
+  pending_dependency;该 required 却写 optional → 装配永远成功,
+  宿主缺席/声明写错时只剩工具结果里一行「面板发布失败」注记,
+  面板静默空白,排查要回头看注记。改 optional 不是只改 inject:
+  静态 import 必须换成上面的动态 import,否则模块缺席时整个插件
+  装配失败;改回 required 则恢复静态 import。两种模式
+  `host:["host"]` 与 `hostMethods` 声明不变。
 - **宿主可用性探活**:`import { caps } from "ada:host"` 后
   `caps().extensions` 含 `"bus"` 才说明桌面声明了总线扩展;不含就直接
   降级,不要反复 invoke 撞错。桌面默认 preset(rpc-release)启用
@@ -132,8 +189,12 @@ agent 侧 plugin.ts                          桌面侧 ui/<Entry>.tsx
   看看」——agent 侧这类过滤器会被 ACL 拒绝,面板侧虽放行也会把别人的
   消息灌进队列。发布侧两侧都只许 `topic/*`(agent 另可发机器人
   inbox/自有 outbox,那是机器人通信,不是插件通道)。
-- 面板没有结果时整卡给出空状态文案(如「还没有结果:让机器人跑一次
-  <工具>」),不要空白占位;`panel.right` 卡片根节点 `fill` 填满宿主列宽。
+- 面板没有结果时**整卡常驻+空状态文案**(如示例的「还没有结果:让
+  机器人跑一次 <工具>」),不要空白占位,也不要整卡消失:全栈面板是
+  用户显式装的、等工具结果的入口,消失了用户分不清是没装上还是没
+  结果。分工口径单源见 `references/ui-plugin.md` §2.3:随数据出现
+  的 ambient 卡(浮卡/消息行)无内容整卡不渲染,显式安装的面板/整页
+  给空状态。`panel.right` 卡片根节点 `fill` 填满宿主列宽。
 
 ## 4. 落点与生效(面板看不见先查这里)
 

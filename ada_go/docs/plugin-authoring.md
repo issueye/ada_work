@@ -15,6 +15,8 @@
 > 报错对照在技能 `references/pitfalls.md`（本文 §8 不复述）。改配方先改单源处。
 > 文件在 `plugins/<id>/README.md` 里也会留一句摘要。
 >
+> 审计附录：[plugin-docs-audit.md](plugin-docs-audit.md)（插件创作文档缺口审计
+> A40/B60 的覆盖结论、内部不对外判定与文档覆盖率门禁覆盖面，批 H 收尾）。
 > 领域文档：[plugin-kernel-design.md](plugin-kernel-design.md)（内核与编排）、
 > [seam-api.md](seam-api.md)（seam 契约）、[m3-assembly.md](m3-assembly.md)（preset / 清单）、
 > [caps.md](caps.md)（能力与信任）、[kernel-contract.md](kernel-contract.md)（内核契约冻结面：Go 插件依赖的接口与 experimental 清单）。
@@ -137,8 +139,11 @@ plugins/<id>/
 - 宿主列宽随窗口形态变（宽屏停靠列 / 较窄窗口覆盖侧页），没有固定像素宽：
   插件应让卡**填满宿主宽度**（根节点 `fill`），不要写死任何宽度，
   否则换窗口形态就参差不齐或被裁。
-- **没有内容时请让组件自己整卡不渲染**（如任务面板按 `total > 0` 判断）。宿主不会
-  替任何插件判断「你该不该显示」——它只按槽位有没有视图决定画不画这一栏。
+- **空状态按插件性质分工**（操作表单源在技能 `references/ui-plugin.md`
+  §2.3）：随数据出现的 ambient 卡没内容整卡不渲染（如任务浮卡按
+  `total > 0` 判断）；用户显式安装的面板（如全栈检查面板）整卡常驻
+  给空状态文案，消失了用户分不清没装上还是没结果。宿主不会替任何
+  插件判断「你该不该显示」——它只按槽位有没有视图决定画不画这一栏。
 - 一个插件最多一张卡；要多张就拆成多个插件，或在卡内自己分区。
 
 ### 对话消息区右上角浮动卡（`chat.overlay.top_right`）
@@ -666,8 +671,10 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
 
    校验类失败（落点不在扫描层、清单不合法、caps/hostMethods 门禁不过）
    不进状态机：直接报错并列问题，consent 不能覆盖校验失败。
-   返回形状 `{status, pluginId, version, dir, scope, generation,
-   expansion, consentPath, problems, warnings, message}`；
+   返回形状 `{status, pluginId, name, version, dir, scope,
+   generation, fiberId, expansion, surface, consentPath, problems,
+   warnings, notified, persistedVia, message}`（无值字段缺席；
+   `expansion`/`consentPath` 是 pending/rejected 时给用户看的依据）；
    普通作者用 `plugin_activate` 工具，不要直调反向方法
    `plugin.activate`（登记机制见
    [plugin-api-reference.md](plugin-api-reference.md) §3）。
@@ -787,9 +794,9 @@ pending）。无记录的存量外部插件保持旧行为（手动放置即信�
 |---|---|
 | 契约测试 | seam 提供 `seamtest`；provider 全绿 |
 | 插件测试 | 行为用例（含失败/拒绝路径）+ golden（事件序列、Plan/Report） |
-| 文档 | `docs/<插件>.md`：范围、配置、事件、错误码、已知边界 |
+| 文档 | 范围、配置、事件、错误码、已知边界；内置仓插件写 `ada_go/docs/<插件 id>.md`，扫描层外部插件写插件目录自带 `README.md`（没有仓库 docs/） |
 | 清单 | `plugin.json` 由 builtins-dump 生成，一致性测试通过 |
-| 预算 | 单插件 ≤ 800 行（例外见 AGENTS §5.3，如 fs-local 880 / ADR 0022） |
+| 预算 | 单插件生产代码 ≤ 800 行（.go/.ts/.tsx 生产代码，不含测试/文档/清单；guard 自动统计的只是内置插件非测试 .go，TS 靠评审，见 ADR 0013；例外见 AGENTS §5.3） |
 
 ## 7. 硬约束（评审直接拒）
 

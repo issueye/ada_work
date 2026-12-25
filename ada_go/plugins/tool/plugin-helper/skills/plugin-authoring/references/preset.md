@@ -36,6 +36,13 @@ preset 或回放文件——单目录 `ada check`/`--smoke` 已替代(见 SKILL 
 - 同一个插件 id 在多个目录出现 → 报错,不能靠后写的覆盖先写的。
 - patch 只能覆盖 `config`,不能改 id/kind/inject/provide——那些是插件
   身份与依赖图,改了就不是同一个插件了。
+- **相对路径有两个基准,不要混**:`plugins[]` 相对 **preset 文件
+  所在目录**(上表);而 patch 里 config 的资源路径(如
+  `llm-replay` 的 `path`、`fs-local` 的 `workspace`)是插件运行时
+  按进程 cwd 解析的,宿主装配前会切到**装配基目录**(从 preset
+  目录向上找到 `go.mod` 或 `.ada-base` 的目录),所以示例 preset
+  里这类路径按仓库根/包根书写(如 `examples/agent/replay.jsonl`)。
+  写错基准的症状:插件目录找得到但资源文件找不到,或反过来。
 
 ## 2. patch → config 怎么到达插件
 

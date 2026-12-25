@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 插件创作文档审计收尾（批 H）
+
+- **审计与补全（H2–H4）**：以真机创作会话去重计数（394 次工具调用）与对外 API 面盘点为据做缺口审计（A40 会话缺口/B60 API 面）。技能补操作手册：形态决策表、清单全字段、inject 20 服务表、caps 全表、hostMethods 全集（新 `host-methods.md`）、preset schema（新 `preset.md`）、ctx 真签名（删不存在的 `ctx.inject`）、工具 error 语义、TS 多文件/数据文件边界、bus 限额含 UI poll 4000 rune 截断、槽位 19 与 ui.capabilities 全集分级、ada check 判读表、adat 来源口径；docs 新建 `plugin-api-reference.md`（ada 19/adat 10 子命令签名+判读、登记机制原理），`plugin-authoring.md` 补信任/落点/consent/六态状态机/已知限制；技能触发描述与系统提示指向技能（可发现性）。
+- **覆盖率门禁（H5）**：新增对外 API 无文档则红——静态抽取 ada:* shim export、manifest/preset 字段、provide 服务、plugin-helper 工具、UI 槽位 19、CLI 子命令、hostMethods 登记表、bus 限额数值，断言出现在对应文档；抽取为空/过少也红。host.* 桌面服务与事件名无中心登记表，未纳入门禁（中期项）。
+- **纸面演练修复（H6）**：弱模型只读文档做全栈插件的残留缺口与矛盾逐条修——activate 六态操作表与「全栈首次通常先 pending_consent」预期管理、下一轮 tool_find/tool_exec 验证、面板空状态分工（ambient 整卡不渲染/显式面板常驻空状态）、inject host 选型默认推荐、命名派生与组件改名五处同步、status 词表可自定、4000 rune 逐项裁剪配方、完成定义落点（失败用例 smoke 判读/docs 与 README 分工/adat 条件式）、preset 双基准、800 行口径统一（生产代码计、TS 同样计）、HMR 旧口径删除。审计清单转附录 `ada_go/docs/plugin-docs-audit.md`（A40/B60 覆盖结论+内部不对外判定+门禁覆盖面），临时清单删除。真实窗口与弱模型新会话全流程仍待真机复测。
+
 ### 插件创作口径收尾（批 G4）
 
 - **旧口径清理**：技能（plugin-helper 自带 + `ada-plugin-authoring` 薄指针）、`plugin-authoring.md` §5/§5.1、`ui-plugin-integration.md` §9.3/§9.4、`ui-plugin.md`、工具文案（plugin_guide/plugin_show/plugin_preset/scaffold 下一步与生成 README、fullstack-check 示例同步）、系统提示（package.ps1）、`tool-plugin-helper.md` 统一为 scaffold→改→`ada check`→`plugin_activate`→（`pending_consent` 则桌面同意后再次 activate）→下一轮验证工具/面板；删「装配只发生在进程启动/改完以重启为准/装载只在桌面启动或点启用」旧说法，面板改「桌面收到激活通知自动重扫挂载，通知未达手动刷新/重启也可」，重启只保留「目录在扫描层、重启仍可发现」说明。`kernel-contract.md` 中 Reloader 标记按实况改为已生产接线但未进 v1 冻结（不在 contract 快照内、conformance 未迁入前不转正），文件监听未接线边界不变。

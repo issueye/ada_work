@@ -170,6 +170,21 @@ third-party,所以下表里最低信任高于 third-party 的 caps 写了就装�
   带 `ui` 段的 TS 全栈插件从磁盘装载是 third-party,而 `caps` 里的 `ui`
   要求 verified 信任——写了整个 agent 装配失败,不要写。
 - `kind:"ui"` 是纯界面插件,不能出现在 agent preset(计划期报 `ui-plugin`)。
+- **组件改名五处同步**(漏一处装载失败或槽位找不到组件):组件名
+  缺省由 scaffold 按 id 派生(分段首字母大写拼接+`Panel`,见 SKILL
+  §四),改名时逐处对齐——
+
+  | # | 位置 | 改成 |
+  |---|---|---|
+  | 1 | 清单 `ui.entry` | 新组件名 |
+  | 2 | 清单 `ui.components[]` | 含新组件名(写了就必须含 entry) |
+  | 3 | 清单 `ui.slots[].component` | 新组件名(每个引用该组件的槽位) |
+  | 4 | `ui/<组件>.tsx` 的 default export `name` | 新组件名(合法标识符,不能带点;全局唯一) |
+  | 5 | 文件名 `ui/<组件>.tsx` | 与组件名同名 |
+
+  插件 id 改名是另一回事(目录名/id/主题 `topic/<id>/`/面板
+  `pluginId`/工具名都要动,且 consent 记录按 id+dir 键):不要原地
+  改 id,按新 id 重新 scaffold 生成再搬业务代码。
 
 ## 5. 生成与一致性
 
@@ -225,6 +240,13 @@ preset;某层在本会话不可用时 scaffold 报错列可选落点,不猜路�
 `ADA_CHAT_INSTALL_ROOT` 或包内 `data/plugins` → `<用户配置目录>/ada_chat/plugins` →
 `<当前目录>/plugins` → `<exe 旁>/plugins` → 等级目录用户自建三层
 (机器人家目录 → 编排共享 → 全局)。没有 `ui` 段的目录直接跳过。
+**这张表是桌面宿主的搜索根,不是 agent 的落点表**:其中
+`<当前目录>/plugins` 是桌面进程启动时的工作目录(本地开发用)、
+`<exe 旁>/plugins` 是发行包目录,都不是会话工作区根——agent 把
+插件建到工作区根 `plugins/<id>/` 仍是非扫描层误放(机器人不装配、
+桌面也不按会话工作区找),禁止口径不变(见 SKILL §四)。agent 落点
+只认五级扫描层经 `plugin_scaffold` 生成;搜索根只决定桌面去哪
+装载 `ui` 段,不决定 agent 侧装配。
 - 信任来源:`ada install` 写出的安装索引 `index.json`(trust / signed / digest)优先;
   没有索引时按 keyring(`ADA_CHAT_PLUGIN_KEYS`)决定是否要求预编译产物与签名。
 - 环境变量分级:作者面只有落点相关的 `ADA_RPC_PLUGIN_DIRS`(宿主注入

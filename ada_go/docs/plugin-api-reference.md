@@ -9,6 +9,9 @@
 > 不复述配方。同一事实只一处手写，另一处引用——改命令参数先改代码 usage，
 > 再同步本篇；改配方先改技能。
 >
+> 文档缺口审计与覆盖率门禁的覆盖面见附录
+> [plugin-docs-audit.md](plugin-docs-audit.md)。
+>
 > 命令面与代码的对应：`ada` 的开关表在 `platform/host/cli/cli.go`（装配类）
 > 与 `platform/install/cli/install.go`（install 家族），`adat` 在
 > `ada_t/cmd/adat/`。本篇与 `--help` / usage 不一致时以代码为准并修本篇。
@@ -22,8 +25,10 @@
 - 装配类命令（`plan` / `up` / `inspect` / `agent` / `rpc` / `caps` /
   `check`）的目标二选一：一个插件目录（集合目录或单插件目录，视命令而定）
   或 `--preset <文件>`（`-preset` 同义）；两者同给是用法错误。
-  preset 里的相对路径按装配基目录（向上找到 `go.mod` 或 `.ada-base` 的目录）
-  解析，不按当前 cwd 猜。
+  preset 里的相对路径有两个基准：`plugins[]` 相对 preset 文件所在
+  目录；patch 里 config 的资源路径按装配基目录（从 preset 目录向上
+  找到 `go.mod` 或 `.ada-base` 的目录，宿主装配前切到该目录）解析。
+  格式与双基准单源在技能 `references/preset.md` §1。
 - `-json` 的命令把结构化结果打到 stdout、退出码仍按成败；脚本判读用
   `ok` 字段，不要解析中文行。
 - 源码仓里在 `ada_go` 目录执行 `go run ./cmd/ada <子命令> …`；发行包里是

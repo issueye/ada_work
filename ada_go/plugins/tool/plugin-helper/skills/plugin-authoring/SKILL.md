@@ -6,7 +6,10 @@ version: 2.0.0
 
 # 写一个插件
 
-> **插件创作规范 v3。** 若本技能与 `plugin_scaffold` / `plugin_guide` 工具摘要的
+> **插件创作规范 v3。** frontmatter `version: 2.0.0` 是技能文件自身
+> 版本,「规范 v3」是创作口径代际(与工具摘要 v3 标识对齐),两者
+> 独立、不要互相推导;口径新旧看规范代际与工具摘要。
+> 若本技能与 `plugin_scaffold` / `plugin_guide` 工具摘要的
 > 说法不一致,以工具为准(工具随宿主更新,旧会话里加载的技能可能是旧版);
 > 发现不一致时建议用户新开会话再创作,不要按旧口径继续。
 > 名称对照:本技能现行名「写一个插件」;旧会话里可能叫
@@ -48,6 +51,9 @@ version: 2.0.0
 | 只观察、改写、通知、埋点 | 事件监听(写在某个插件里) | 同上 |
 
 **一个插件只做一件事。** 混装 seam 与 policy 直接不合格。
+上表「目录」是**内置仓布局**(`ada_go/plugins/`,多为 Go 内置插件),
+**不是 agent 新建落点**:新建 TS/UI/全栈/assets 一律经
+`plugin_scaffold` 落五级扫描层(§四)。
 
 3. **哪一侧跑?** agent 侧(`ada_go` 装配,`kind=ts|go`)还是桌面侧(`ada_chat` 装载,`kind=ui` 或带 `ui` 段)。
    两侧都要就是全栈插件:一份清单,两段代码。
@@ -153,7 +159,11 @@ export function apply(ctx, config) {
 `workspace` 跟随仓库(桌面不扫这一层,`ui`/`fullstack` 落这里面板不出现)。
 
 - 参数:`id`(必填,小写 kebab-case,与目录同名)、`name`/`summary`、
-  `tool`(工具名,缺省由 id 派生:fullstack 为 `<id>_check`,其余 `<id>_run`);
+  `tool`(缺省派生:id 的 `-` 换 `_`,fullstack 加 `_check`、其余加
+  `_run`,基名已以该后缀结尾不重复加,如 `my-check`→`my_check`;
+  显式给须小写 snake_case,纯 ui 忽略)。组件名派生:id 分段首字母
+  大写拼接+`Panel`(`my-check`→`MyCheckPanel`,文件同名 .tsx);
+  改组件名同步五处见 `references/manifest.md` §4;
   assets 形态另给 `assetName`/`assetUrl`/`assetSha256`/`assetSize`/`assetPath`,
   不给 url/sha256/size 会生成占位声明并明示下不了,启用前必须换真实值。
 - 已存在目录不覆盖(没有 overwrite);某层落点在本会话不可用时工具明示
@@ -170,7 +180,7 @@ export function apply(ctx, config) {
   |---|---|---|
   | `plugin_guide` | 无 | 规范摘要(v3);与技能不一致时以它为准 |
   | `plugin_scaffold` | `id` 必填;`shape/level/name/summary/tool`;assets 另加 `assetName/assetUrl/assetSha256/assetSize/assetPath` | 生成目录+文件清单+自动体检+确切的 ada check 命令与下一步 |
-  | `plugin_activate` | `dir` 或 `id`(二选一) | 动态装配/热重载;status 含 activated/reloaded/pending_consent,见 §六.4 |
+  | `plugin_activate` | `dir` 或 `id`(二选一) | 动态装配/热重载;status 六态见 §六.4 操作表 |
   | `plugin_list` | `root?`(缺省 /workspace/plugins,只是查看缺省不是落点) | 已有插件清单 + 落点诊断(不在扫描层的插件会点名) |
   | `plugin_show` | `dir` 必填 | 清单内容+静态体检(目录名/入口/依赖)+落点判定 |
   | `plugin_preset` | `preset`+`action`(add/remove/enable/disable)+`id`/`dir` | 改已有 preset;拒绝把非扫描层目录写进 preset;格式见 `references/preset.md` |
@@ -261,6 +271,7 @@ go run ./cmd/ada check --preset <preset文件>                       # 整份组
    | `注: 纯 UI 插件不参与 agent 装配` | kind=ui 只校验清单/ui 段 | 正常,不是失败 |
    | `冒烟: OK(工具 x,状态 ok,...)` + `工具结果: ...` | 真实装配并调用成功 | 核对工具结果内容是否符合预期 |
    | 冒烟结果含「面板发布失败...EUNIMPLEMENTED」 | 无桌面宿主,bus 发不出去 | 预期,不是冒烟失败 |
+   | 冒烟判失败、状态 `error`(退出码 1) | smoke 对 error 一律判失败 | 故意失败用例:失败行+可读文案即预期证据,单独记录不算 check 通过;happy path 须 ok。检查结论不通过走 ok+结论(见 ts-api §3) |
 
    - `--smoke` 用回放模型驱动一次工具调用(隔离临时工作区,写文件不
      污染当前目录);`--args` 必须是 JSON 对象。纯 UI 插件没有 agent
@@ -293,17 +304,29 @@ go run ./cmd/adat render <插件目录>/ui -entry <入口组件> # headless 首�
    产物是最新源码编的,改了 .tsx 必须重新 build -write,不要手改产物。
    adat 退出码:0 成功、1 编译/运行错误、2 用法错误。
 4. **调 `plugin_activate` 生效**:agent 侧在运行中的机器人进程内动态
-   装配(新插件挂载、已装配热重载),工具下一轮对话可见;UI/全栈面板
-   由桌面收到激活通知后自动重扫挂载(通知未达时用户在插件列表手动
-   刷新/启用或重启桌面也可)。时序:生成→改生成物→check/smoke→
-   activate→下一轮验证。权限面扩大返回 pending_consent 时:把权限面
-   (host/hostMethods/ui.capabilities/assets)告诉用户,等用户在桌面
-   插件列表同意后再调一次 activate;**agent 不能自己批准**,也不要
-   反复重试。落点四层生成即可装配,不用改 preset,只有把插件写进
-   某份 preset 时才用 `plugin_preset`。安装/发布面(`ada verify/
-   install/list/uninstall/upgrade/rollback/caps`)是打包环节,本地
-   交付不用;原理见仓库 `ada_go/docs/install.md`,命令全参考见
-   `ada_go/docs/plugin-api-reference.md` §1。
+   装配(新插件挂载、已装配热重载),工具下一轮可见;面板由桌面收到
+   激活通知后自动重扫挂载(未达时手动刷新/重启也可)。时序:生成→
+   改生成物→check/smoke→activate→下一轮验证。不用改 preset,只有
+   写进某份 preset 时才用 `plugin_preset`;安装/发布面是打包环节,
+   本地交付不用(见 `ada_go/docs/plugin-api-reference.md` §1)。
+
+   **预期管理:全栈新插件首次激活通常先 `pending_consent`,不是
+   失败。** 骨架自带三类权限面(host/hostMethods/ui.capabilities),
+   无已同意基线、全是扩大,须用户同意后才装配;纯 ui/assets 骨架
+   同理,只有无权限面的纯 tool 直接 `activated`。生成时就告诉
+   用户这一步,不要为绕过同意删权限面(删了通道就断)。
+
+   `status` 六态与下一步(原理见仓库 plugin-authoring.md §5.2/§5.3):
+
+   | status | 含义 | 下一步 |
+   |---|---|---|
+   | `activated`/`reloaded` | 已挂载/热重载换版(状态重置) | **下一轮**验证:工具在暴露名单直接调,不在先 `tool_find` 再 `tool_exec`;本轮别假装能调;面板等桌面重扫后看 |
+   | `pending_consent` | 权限面扩大未同意,未装配 | 把 `expansion` 告诉用户,桌面插件列表同意后**再调一次**;不能自批、不反复重试 |
+   | `rejected` | 用户已拒绝,未装配 | 如实告知;不再次请求,权限面变化后才可重提 |
+   | `pending_dependency` | required 提供者缺失,未装配未请求同意 | 按 `problems` 激活提供者或改 inject/provide,再调一次 |
+   | `ui_only` | 纯 UI 已登记,无 agent 后端 | 告知面板位置;无工具可调 |
+
+   校验类失败(落点/清单/门禁)不进状态机,直接报错照改。
 
 ## 七、硬约束(评审直接拒)
 
@@ -319,12 +342,18 @@ go run ./cmd/adat render <插件目录>/ui -entry <入口组件> # headless 首�
 - [ ] 骨架由 `plugin_scaffold` 生成、落在五级扫描层内(不在工作区根 `plugins/` 等非扫描层);
 - [ ] 清单 id 与目录同名、version 是 semver、ts 有 `entry`(或 `artifact`);
 - [ ] `inject.required` 里的服务在正式 preset 里确实启用(否则插件停在 pending);`host`/`hostMethods` 与源码 import/invoke 对齐(`ada check` 会核对);
-- [ ] 有失败/拒绝路径的用例(不只是 happy path);
-- [ ] `go run ./cmd/ada check <目录>` 通过,有工具的再跑 `--smoke <工具> --args '<JSON>'`;UI 插件另跑 `adat plugin build -write` + `verify`;
+- [ ] 失败/拒绝路径用例验过:单独 `--smoke` 给坏参数,smoke 对 error
+      判失败(退出码 1)时「失败行+可读文案」即该用例通过证据,单独
+      记录不混算(§六.2);检查结论不通过走 ok+结论,冒烟应通过;
+- [ ] `ada check <目录>` 通过,有工具再 `--smoke`;UI/全栈有 ada_t
+      源码才跑 `adat plugin build -write`+`verify`,无源码靠
+      activate+桌面重扫源码装载并明说未预编译(§六.3);
 - [ ] 业务结论用 `status:"ok"` 返回,error 只给调用本身失败(检查类尤其);
 - [ ] 全栈:正文 ≤4000 rune、pluginId/主题两侧逐字一致、四处声明齐;
-- [ ] 已调 plugin_activate(或 pending_consent 已告知用户等同意),并说明
-      面板在哪看、工具下一轮可见;未验证边界如实写(无 adat 预编译/
-      无真实宿主/未真机看面板,哪项没验写哪项);
-- [ ] 文档:`docs/<插件>.md` 写清范围、配置、事件、错误码、已知边界;
-- [ ] 单插件代码 ≤ 800 行(超了要写 ADR,见 `ada_go/AGENTS.md` §5.3)。
+- [ ] 已调 plugin_activate 并按六态收尾(§六.4);未验证边界如实写
+      (无 adat 预编译/无真实宿主/未真机看面板,哪项没验写哪项);
+- [ ] 文档(范围/配置/事件/错误码/边界):内置仓写
+      `ada_go/docs/<id>.md`,扫描层外部插件写目录自带 `README.md`,
+      不要自创工作区 `docs/`;
+- [ ] 单插件生产代码 ≤ 800 行(.go/.ts/.tsx,不含测试/文档/清单;
+      TS 同样计,guard 只自动统计内置非测试 .go,见 pitfalls §3)。
