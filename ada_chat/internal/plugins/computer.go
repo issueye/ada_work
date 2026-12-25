@@ -14,6 +14,11 @@ import (
 
 const computerRequestTimeout = 60 * time.Second
 
+// computerMinVersion 是宿主接受的 computer_use 最低版本，与
+// plugins/computer_use/worker.go 的 hello version 同步；更旧的 sidecar
+// 在 hello 阶段明确报错要求重新构建，不静默跑旧协议。
+const computerMinVersion = "0.2.0"
+
 // ComputerMethodNames 是 computer_use 的协议方法表(与进程 hello.methods
 // 同一份契约,plugins/computer_use/engine.go Methods)。宿主先按这份表暴露
 // host.computer.*,进程 hello 再补充新方法:启动瞬间进程缺失/hello 失败时
@@ -36,7 +41,11 @@ type computerClient struct {
 }
 
 func newComputerClient(exe string) *computerClient {
-	return &computerClient{process: procplugin.NewProcess(procplugin.ProcessOptions{Executable: exe})}
+	return &computerClient{process: procplugin.NewProcess(procplugin.ProcessOptions{
+		Executable:     exe,
+		ExpectProtocol: procplugin.Protocol,
+		MinVersion:     computerMinVersion,
+	})}
 }
 
 func (c *computerClient) ensure() error {

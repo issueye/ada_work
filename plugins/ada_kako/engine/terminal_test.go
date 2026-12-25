@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -99,11 +100,11 @@ func TestManagerKeepsSessionsSeparate(t *testing.T) {
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) && (!strings.Contains(one.String(), "__ADA_ONE__") ||
 		!strings.Contains(two.String(), "__ADA_TWO__")) {
-		a, aerr := m.Read(st1.ID, time.Second)
+		a, aerr := m.Read(context.Background(), st1.ID, time.Second)
 		if aerr != nil {
 			t.Fatalf("读第一个会话失败: %v", aerr)
 		}
-		b, berr := m.Read(st2.ID, time.Second)
+		b, berr := m.Read(context.Background(), st2.ID, time.Second)
 		if berr != nil {
 			t.Fatalf("读第二个会话失败: %v", berr)
 		}
@@ -139,14 +140,14 @@ func TestManagerReadIsIncremental(t *testing.T) {
 		t.Skipf("当前环境无法启动 PTY: %v", err)
 	}
 	// 清掉启动提示，再用 unread buffer 验证增量读取。
-	_, _ = m.Read(st.ID, time.Second)
+	_, _ = m.Read(context.Background(), st.ID, time.Second)
 	if err := m.Write(st.ID, "echo __ADA_PTY_READ__\r"); err != nil {
 		t.Fatal(err)
 	}
 	var out strings.Builder
 	deadline := time.Now().Add(12 * time.Second)
 	for !strings.Contains(out.String(), "__ADA_PTY_READ__") && time.Now().Before(deadline) {
-		got, err := m.Read(st.ID, time.Second)
+		got, err := m.Read(context.Background(), st.ID, time.Second)
 		if err != nil {
 			t.Fatalf("读取终端失败: %v", err)
 		}
@@ -155,7 +156,7 @@ func TestManagerReadIsIncremental(t *testing.T) {
 	if !strings.Contains(out.String(), "__ADA_PTY_READ__") {
 		t.Fatalf("pty read 未取到命令输出: %q", out.String())
 	}
-	next, err := m.Read(st.ID, 0)
+	next, err := m.Read(context.Background(), st.ID, 0)
 	if err != nil {
 		t.Fatalf("无新输出时读取失败: %v", err)
 	}

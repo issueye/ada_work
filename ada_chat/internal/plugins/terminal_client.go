@@ -15,6 +15,11 @@ import (
 
 const terminalRequestTimeout = 30 * time.Second
 
+// terminalMinVersion 是宿主接受的 ada_kako 最低版本，与
+// plugins/ada_kako/engine/worker.go 的 hello version 同步；更旧的
+// sidecar 在 hello 阶段明确报错要求重新构建，不静默跑旧协议。
+const terminalMinVersion = "0.1.0"
+
 type terminalClient struct {
 	process *procplugin.Process
 }
@@ -33,8 +38,10 @@ func newTerminalClient(exe string, notify func(TerminalEvent)) *terminalClient {
 		}
 	}
 	return &terminalClient{process: procplugin.NewProcess(procplugin.ProcessOptions{
-		Executable: exe,
-		OnEvent:    onEvent,
+		Executable:     exe,
+		ExpectProtocol: procplugin.Protocol,
+		MinVersion:     terminalMinVersion,
+		OnEvent:        onEvent,
 	})}
 }
 

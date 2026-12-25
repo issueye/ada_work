@@ -16,7 +16,6 @@ import (
 
 const (
 	terminalProcessID       = "pty"
-	terminalWorkerProtocol  = 1
 	terminalWorkerEventName = "terminal"
 )
 
@@ -47,19 +46,20 @@ func Methods() []MethodInfo {
 func RunTerminalWorker(in io.Reader, out io.Writer) error {
 	m := NewManager(nil)
 	srv := procplugin.NewServer(procplugin.ServerInfo{
-		Server: "ada_kako", Version: "0.1.0", Protocol: terminalWorkerProtocol,
+		Server: "ada_kako", Version: "0.1.0", Protocol: procplugin.Protocol,
 		ProcessID: terminalProcessID, Extensions: []string{"host.pty"},
 	}, in, out)
 	for _, info := range Methods() {
 		info := info
-		if err := srv.HandleMethod(info, func(_ context.Context, params json.RawMessage) (json.RawMessage, error) {
-			return terminalWorkerHandle(m, info.Name, params)
+		if err := srv.HandleMethod(info, func(ctx context.Context, params json.RawMessage) (json.RawMessage, error) {
+			return terminalWorkerHandle(ctx, m, info.Name, params)
 		}); err != nil {
 			return err
 		}
 	}
 	// pty.closeAll 仅供宿主收尾，不放进 hello.methods。
 	srv.HandleHidden("pty.closeAll", func(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
+		// 收尾方法不感知取消：宿主 Close 前等它一小会儿，超时直接杀进程。
 		m.CloseAll()
 		return json.Marshal(map[string]bool{"ok": true})
 	})
@@ -73,7 +73,13 @@ func RunTerminalWorker(in io.Reader, out io.Writer) error {
 
 // terminalWorkerHandle 是 ada_pty 的方法表。方法名和桌面宿主对 UI 暴露的
 // host.pty.* 同名但省去 host.pty. 前缀（进程边界由 client 托管）。
-func terminalWorkerHandle(m *Manager, method string, params json.RawMessage) (json.RawMessage, error) {
+// ctx 取消：pty.read 的等待真正尊重；其余为短操作只在入口检查已取消，
+// pty.ssh.open/sftp.* 不感知（SSH 拨号自带 12s 超时），取消后仍跑完、
+// 结果被宿主丢弃。
+func terminalWorkerHandle(ctx context.Context, m *Manager, method string, params json.RawMessage) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	switch method {
 	case "pty.open":
 		var in OpenInput
@@ -102,7 +108,7 @@ func terminalWorkerHandle(m *Manager, method string, params json.RawMessage) (js
 		if err := json.Unmarshal(params, &in); err != nil {
 			return nil, fmt.Errorf("pty.read 参数非法: %w", err)
 		}
-		st, err := m.Read(in.ID, time.Duration(in.WaitMs)*time.Millisecond)
+		st, err := m.Read(ctx, in.ID, time.Duration(in.WaitMs)*time.Millisecond)
 		if err != nil {
 			return nil, err
 		}
@@ -193,8 +199,10 @@ func terminalWorkerHandle(m *Manager, method string, params json.RawMessage) (js
 
 // Invoke 是动态路由的统一入口：ada_chat 从 hello.methods 得到名字后，
 // 按名字透传原始 JSON 参数；不再为每个终端方法写一个 Go 转发函数。
+// Invoke 是进程内 Backend 入口：宿主进程内调用没有单请求取消语义，
+// 故用 Background；独立进程路径经 RunTerminalWorker 拿到可取消 ctx。
 func (m *Manager) Invoke(method string, params json.RawMessage) (json.RawMessage, error) {
-	return terminalWorkerHandle(m, method, params)
+	return terminalWorkerHandle(context.Background(), m, method, params)
 }
 
 func (m *Manager) Methods() []MethodInfo { return Methods() }

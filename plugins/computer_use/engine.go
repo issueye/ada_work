@@ -130,11 +130,14 @@ type procMethod struct {
 	Input string `json:"input,omitempty"`
 }
 
-func (e *Engine) dispatcher(method string, params json.RawMessage) (json.RawMessage, error) {
-	return e.dispatch(method, params)
-}
-
-func (e *Engine) dispatch(method string, params json.RawMessage) (json.RawMessage, error) {
+// dispatch 按方法名分发。ctx 是单请求上下文：截图/显示器枚举/script.run
+// 真正尊重取消；其余为短操作（鼠标/键盘/列表），只在入口检查已取消，
+// 执行中不感知——取消后它们仍会跑完，结果被宿主丢弃。虚拟桌面后端同理
+// 暂不感知 ctx（内部操作自带等待上限）。
+func (e *Engine) dispatch(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// 私有桌面后端复用同一套 computer.* 方法名；模型工具不因模式改变而分叉。
 	if e.virtual != nil {
 		switch method {
@@ -180,9 +183,9 @@ func (e *Engine) dispatch(method string, params json.RawMessage) (json.RawMessag
 	case "computer.app.launch":
 		return nil, fmt.Errorf("computer_use: 当前是交互桌面模式；请以 --desktop virtual 或 ADA_COMPUTER_DESKTOP=virtual 启动 computer_use 后再在私有桌面启动应用")
 	case "computer.displays":
-		return e.displays(params)
+		return e.displays(ctx, params)
 	case "computer.screenshot":
-		return e.screenshot(params)
+		return e.screenshot(ctx, params)
 	case "computer.mouse.move":
 		return e.mouseMove(params)
 	case "computer.mouse.click":
@@ -202,7 +205,7 @@ func (e *Engine) dispatch(method string, params json.RawMessage) (json.RawMessag
 	case "computer.window.type":
 		return e.windowType(params)
 	case "computer.script.run":
-		return e.scriptRun(params)
+		return e.scriptRun(ctx, params)
 	case "computer.script.list":
 		return e.scriptList()
 	case "computer.history.list":
@@ -217,10 +220,10 @@ func (e *Engine) dispatch(method string, params json.RawMessage) (json.RawMessag
 	}
 }
 
-// Handle 统一执行并记录一次操作，返回原始 JSON。
-func (e *Engine) Handle(method string, params json.RawMessage) (json.RawMessage, error) {
+// Handle 统一执行并记录一次操作，返回原始 JSON。ctx 取消语义见 dispatch。
+func (e *Engine) Handle(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
 	start := time.Now()
-	out, err := e.dispatch(method, params)
+	out, err := e.dispatch(ctx, method, params)
 	// 操作界面每秒轮询状态/预览与列表；这些观察类方法若也写入环形历史，会很快把
 	// 真正的鼠标/键盘/启动操作挤出最近 300 条，因此只执行不记账。
 	if isObservationMethod(method) {
@@ -267,8 +270,8 @@ func summarizeInput(method string, params json.RawMessage) string {
 	return s
 }
 
-func (e *Engine) displays(_ json.RawMessage) (json.RawMessage, error) {
-	mons, err := e.screen.Monitors(context.Background())
+func (e *Engine) displays(ctx context.Context, _ json.RawMessage) (json.RawMessage, error) {
+	mons, err := e.screen.Monitors(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +287,7 @@ func displayInfo(m screen.Monitor) DisplayInfo {
 		Width: m.Bounds.Dx(), Height: m.Bounds.Dy(), Scale: m.Scale}
 }
 
-func (e *Engine) screenshot(params json.RawMessage) (json.RawMessage, error) {
+func (e *Engine) screenshot(ctx context.Context, params json.RawMessage) (json.RawMessage, error) {
 	var in struct {
 		Monitor json.RawMessage `json:"monitor"`
 		Region  *screen.Region  `json:"region"`
@@ -310,7 +313,7 @@ func (e *Engine) screenshot(params json.RawMessage) (json.RawMessage, error) {
 			case "", "active":
 				req.Monitor = screen.MonitorActive
 			case "primary":
-				mons, err := e.screen.Monitors(context.Background())
+				mons, err := e.screen.Monitors(ctx)
 				if err != nil {
 					return nil, err
 				}
@@ -333,7 +336,7 @@ func (e *Engine) screenshot(params json.RawMessage) (json.RawMessage, error) {
 			}
 		}
 	}
-	cap, err := e.screen.Capture(context.Background(), req)
+	cap, err := e.screen.Capture(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +345,7 @@ func (e *Engine) screenshot(params json.RawMessage) (json.RawMessage, error) {
 		MimeType: cap.Image.MimeType, ImageBase64: base64.StdEncoding.EncodeToString(cap.Image.Data)})
 }
 
-func (e *Engine) scriptRun(params json.RawMessage) (json.RawMessage, error) {
+func (e *Engine) scriptRun(ctx context.Context, params json.RawMessage) (json.RawMessage, error) {
 	var in struct {
 		Name  string       `json:"name"`
 		Steps []ScriptStep `json:"steps"`
@@ -355,6 +358,12 @@ func (e *Engine) scriptRun(params json.RawMessage) (json.RawMessage, error) {
 	}
 	script := Script{Name: in.Name, At: time.Now().Format("2006-01-02 15:04:05"), Steps: in.Steps, OK: true}
 	for _, step := range in.Steps {
+		if err := ctx.Err(); err != nil {
+			// 取消后不再执行后续步骤（已执行的步骤不回滚）。
+			script.OK = false
+			script.Error = err.Error()
+			break
+		}
 		method := strings.TrimSpace(step.Method)
 		if method != "" && !strings.HasPrefix(method, "computer.") {
 			method = "computer." + method
@@ -364,7 +373,7 @@ func (e *Engine) scriptRun(params json.RawMessage) (json.RawMessage, error) {
 			script.Error = "script.run 不能递归调用自身"
 			break
 		}
-		if _, err := e.Handle(method, step.Params); err != nil {
+		if _, err := e.Handle(ctx, method, step.Params); err != nil {
 			script.OK = false
 			script.Error = fmt.Sprintf("%s: %v", method, err)
 			break

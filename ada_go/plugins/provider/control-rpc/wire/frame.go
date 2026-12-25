@@ -1,9 +1,10 @@
-// package wire 是 ADR 0026 的线格式:一行一条 JSON 的 request / response / event。
+// package wire 是 ADR 0026 的线格式:一行一条 JSON 的
+// request / response / event / cancel 四种帧。
 //
 // 它只做**帧的编码与校验**,不做调度、不做会话状态、不认识任何具体方法:
 // 方法与事件名由 plugins/seam/control 定义,传输(stdio)与宿主入口在别处。
 // 特意不带 "jsonrpc":"2.0":那 14 字节会诱导「我们实现了 JSON-RPC」的错误预期,
-// 而本协议的差异(字符串错误码、事件独立字段、取消是请求)正是要保留的东西。
+// 而本协议的差异(字符串错误码、事件独立字段、取消是独立帧)正是要保留的东西。
 package wire
 
 import (
@@ -22,15 +23,17 @@ const (
 	EventUpdate = "update"
 )
 
-// Message 是三种帧的统一形状;用哪几个字段区分类型,见 IsXxx。
+// Message 是四种帧的统一形状;用哪几个字段区分类型,见 IsXxx。
 //
 // 字段顺序固定,报文可以按字节做 golden 对比:v 在第一位;ev 紧跟其后,
 // 这样事件帧是 {"v":1,"ev":...,"p":...},与 ADR 0026 §2.1 的示例一致。
+// 取消帧只有 x:{"v":1,"x":"<要取消的请求 id>"},单向、无响应。
 type Message struct {
 	V  int             `json:"v"`
 	EV string          `json:"ev,omitempty"`
 	ID string          `json:"id,omitempty"`
 	M  string          `json:"m,omitempty"`
+	X  string          `json:"x,omitempty"`
 	P  json.RawMessage `json:"p,omitempty"`
 	R  json.RawMessage `json:"r,omitempty"`
 	E  *Error          `json:"e,omitempty"`
@@ -54,6 +57,9 @@ func (m *Message) IsResponse() bool {
 
 // IsEvent 报告是否是事件(有事件名,且没有 id)。
 func (m *Message) IsEvent() bool { return m != nil && m.EV != "" }
+
+// IsCancel 报告是否是取消帧(x 是要取消的在途请求 id)。
+func (m *Message) IsCancel() bool { return m != nil && m.X != "" }
 
 // Request 构造一条请求帧(不含换行)。
 func Request(id, method string, params any) ([]byte, error) {
@@ -105,6 +111,13 @@ func Event(ev string, payload any) ([]byte, error) {
 	return Encode(m)
 }
 
+// Cancel 构造一条取消帧(不含换行):请求对端取消 id 对应的在途请求。
+// 取消是尽力而为的单向通知,没有响应;对端 handler 是否真的停下取决于它
+// 是否尊重 ctx。目标已完成或不存在时对端静默忽略。
+func Cancel(id string) ([]byte, error) {
+	return Encode(&Message{V: Version, X: id})
+}
+
 // Encode 校验形状并编码成一行(调用方负责追加 '\n')。
 func Encode(m *Message) ([]byte, error) {
 	if m == nil {
@@ -112,6 +125,11 @@ func Encode(m *Message) ([]byte, error) {
 	}
 	m.V = Version
 	switch {
+	case m.X != "":
+		// 取消:只有目标 id,其它字段一律不许带。
+		if m.EV != "" || m.ID != "" || m.M != "" || len(m.P) > 0 || m.E != nil || len(m.R) > 0 {
+			return nil, fmt.Errorf("controlrpc: 取消帧只能带 x(得到 x=%q)", m.X)
+		}
 	case m.M != "":
 		// 请求:有方法名;响应字段与事件字段都不能出现。
 		if m.ID == "" || !methodPattern.MatchString(m.M) {
@@ -130,7 +148,7 @@ func Encode(m *Message) ([]byte, error) {
 			return nil, fmt.Errorf("controlrpc: 响应 id=%q 必须恰好带 r 或 e", m.ID)
 		}
 	default:
-		return nil, fmt.Errorf("controlrpc: 帧既不是 request(m)、response(id)也不是 event(ev)")
+		return nil, fmt.Errorf("controlrpc: 帧既不是 request(m)、response(id)、event(ev)也不是 cancel(x)")
 	}
 	b, err := json.Marshal(m)
 	if err != nil {
@@ -157,6 +175,10 @@ func Decode(line []byte) (*Message, error) {
 		return nil, fmt.Errorf("controlrpc: 协议版本 %d 不支持(当前 %d)", m.V, Version)
 	}
 	switch {
+	case m.IsCancel():
+		if m.EV != "" || m.ID != "" || m.M != "" || len(m.P) > 0 || m.E != nil || len(m.R) > 0 {
+			return nil, fmt.Errorf("controlrpc: 取消帧只能带 x(得到 x=%q)", m.X)
+		}
 	case m.IsRequest():
 		if m.ID == "" {
 			return nil, fmt.Errorf("controlrpc: 请求缺少 id")
@@ -179,7 +201,7 @@ func Decode(line []byte) (*Message, error) {
 			return nil, fmt.Errorf("controlrpc: 事件不能带 r/e(得到 %q)", m.EV)
 		}
 	default:
-		return nil, fmt.Errorf("controlrpc: 帧既不是 request、response 也不是 event")
+		return nil, fmt.Errorf("controlrpc: 帧既不是 request、response、event 也不是 cancel")
 	}
 	return &m, nil
 }

@@ -24,14 +24,14 @@ func RunWorkerMode(in io.Reader, out io.Writer, mode string) error {
 	}
 	defer e.Close()
 	srv := procplugin.NewServer(procplugin.ServerInfo{
-		Server: "computer_use", Version: "0.2.0", Protocol: 1,
+		Server: "computer_use", Version: "0.2.0", Protocol: procplugin.Protocol,
 		ProcessID: "computer_use", Extensions: []string{"host.computer"},
 	}, in, out)
 	for _, m := range Methods() {
 		name := m.Name
 		info := procplugin.MethodInfo{Name: m.Name, Title: m.Title, Input: m.Input}
-		if err := srv.HandleMethod(info, func(_ context.Context, params json.RawMessage) (json.RawMessage, error) {
-			return e.Handle(name, params)
+		if err := srv.HandleMethod(info, func(ctx context.Context, params json.RawMessage) (json.RawMessage, error) {
+			return e.Handle(ctx, name, params)
 		}); err != nil {
 			return err
 		}

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -244,7 +245,9 @@ func (m *Manager) Write(id int, text string) error {
 // read 返回指定会话上次读取后尚未取走的输出；没有输出时最多等 wait 毫秒，有输出
 // 或进程退出的通知会立即唤醒。这段等待不是轮询：readLoop/waitLoop 会向
 // readNotify 发一次非阻塞信号。
-func (m *Manager) Read(id int, wait time.Duration) (TerminalState, error) {
+// Read 的等待尊重 ctx：取消时立即返回 ctx.Err()，不取走 pending 输出
+// （下一次 Read 仍能读到），也不消费 readNotify 之外的状态。
+func (m *Manager) Read(ctx context.Context, id int, wait time.Duration) (TerminalState, error) {
 	if wait < 0 {
 		wait = 0
 	}
@@ -273,6 +276,8 @@ func (m *Manager) Read(id int, wait time.Duration) (TerminalState, error) {
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
+	case <-ctx.Done():
+		return TerminalState{}, ctx.Err()
 	case <-s.readNotify:
 	case <-timer.C:
 		m.mu.Lock()

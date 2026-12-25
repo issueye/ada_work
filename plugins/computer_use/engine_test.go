@@ -1,6 +1,7 @@
 package computeruse
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -8,14 +9,14 @@ import (
 
 func TestHandleRecordsHistoryAndScripts(t *testing.T) {
 	e := NewEngine()
-	if _, err := e.Handle("computer.history.list", json.RawMessage(`{"limit":10}`)); err != nil {
+	if _, err := e.Handle(context.Background(), "computer.history.list", json.RawMessage(`{"limit":10}`)); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := e.Handle("computer.script.run", json.RawMessage(`{"name":"noop","steps":[]}`))
+	raw, err := e.Handle(context.Background(), "computer.script.run", json.RawMessage(`{"name":"noop","steps":[]}`))
 	if err == nil {
 		t.Fatalf("空 steps 应报错: %s", raw)
 	}
-	raw, err = e.Handle("computer.script.run", json.RawMessage(`{"name":"bad","steps":[{"method":"history.clear"},{"method":"missing"}]}`))
+	raw, err = e.Handle(context.Background(), "computer.script.run", json.RawMessage(`{"name":"bad","steps":[{"method":"history.clear"},{"method":"missing"}]}`))
 	if err != nil {
 		t.Fatalf("script.run 应返回脚本结果而不是直接报错: %v", err)
 	}
@@ -41,9 +42,9 @@ func TestHandleRecordsHistoryAndScripts(t *testing.T) {
 func TestObservationCallsDoNotPolluteHistory(t *testing.T) {
 	e := NewEngine()
 	for _, method := range []string{"computer.desktop.status", "computer.displays", "computer.preview", "computer.history.list", "computer.script.list"} {
-		_, _ = e.Handle(method, json.RawMessage(`{}`))
+		_, _ = e.Handle(context.Background(), method, json.RawMessage(`{}`))
 	}
-	raw, err := e.Handle("computer.history.list", json.RawMessage(`{"limit":300}`))
+	raw, err := e.Handle(context.Background(), "computer.history.list", json.RawMessage(`{"limit":300}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,14 +55,14 @@ func TestObservationCallsDoNotPolluteHistory(t *testing.T) {
 	if len(entries) != 0 {
 		t.Fatalf("只读观察调用不应记为操作历史，实际 %+v", entries)
 	}
-	if _, err := e.Handle("computer.preview", json.RawMessage(`{}`)); err == nil {
+	if _, err := e.Handle(context.Background(), "computer.preview", json.RawMessage(`{}`)); err == nil {
 		t.Fatal("交互模式 computer.preview 应明确拒绝，不截取真实屏幕")
 	}
 	// 真实操作仍然要记账。
-	if _, err := e.Handle("computer.script.run", json.RawMessage(`{"name":"observe","steps":[{"method":"history.list"}]}`)); err != nil {
+	if _, err := e.Handle(context.Background(), "computer.script.run", json.RawMessage(`{"name":"observe","steps":[{"method":"history.list"}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	raw, _ = e.Handle("computer.history.list", json.RawMessage(`{"limit":300}`))
+	raw, _ = e.Handle(context.Background(), "computer.history.list", json.RawMessage(`{"limit":300}`))
 	if err := json.Unmarshal(raw, &entries); err != nil || len(entries) != 1 || entries[0].Method != "script.run" {
 		t.Fatalf("真实操作应记账: %+v err=%v", entries, err)
 	}
@@ -72,7 +73,7 @@ func TestLiveDisplaysScreenshotUIA(t *testing.T) {
 		t.Skip("short mode")
 	}
 	e := NewEngine()
-	raw, err := e.Handle("computer.displays", nil)
+	raw, err := e.Handle(context.Background(), "computer.displays", nil)
 	if err != nil {
 		t.Skipf("当前测试环境没有可截取的 Windows 桌面: %v", err)
 	}
@@ -80,7 +81,7 @@ func TestLiveDisplaysScreenshotUIA(t *testing.T) {
 	if err := json.Unmarshal(raw, &mons); err != nil || len(mons) == 0 {
 		t.Fatalf("显示器清单非法: %s err=%v", raw, err)
 	}
-	raw, err = e.Handle("computer.screenshot", json.RawMessage(`{"monitor":"primary","maxEdge":640}`))
+	raw, err = e.Handle(context.Background(), "computer.screenshot", json.RawMessage(`{"monitor":"primary","maxEdge":640}`))
 	if err != nil {
 		t.Fatalf("实时截屏失败: %v", err)
 	}
@@ -88,7 +89,7 @@ func TestLiveDisplaysScreenshotUIA(t *testing.T) {
 	if err := json.Unmarshal(raw, &shot); err != nil || shot.ImageBase64 == "" || shot.ImageWidth == 0 {
 		t.Fatalf("截屏返回不含图片: err=%v", err)
 	}
-	raw, err = e.Handle("computer.uia.list", json.RawMessage(`{"maxElements":8}`))
+	raw, err = e.Handle(context.Background(), "computer.uia.list", json.RawMessage(`{"maxElements":8}`))
 	if err != nil {
 		t.Fatalf("Windows UI Automation 读取失败: %v", err)
 	}

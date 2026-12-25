@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -12,7 +13,7 @@ func TestWorkerHandlesEveryAdvertisedMethod(t *testing.T) {
 	m := NewManager(nil)
 	defer m.CloseAll()
 	for _, info := range Methods() {
-		_, err := terminalWorkerHandle(m, info.Name, json.RawMessage(`{}`))
+		_, err := terminalWorkerHandle(context.Background(), m, info.Name, json.RawMessage(`{}`))
 		if err != nil && strings.Contains(err.Error(), "unknown ada_pty method") {
 			t.Errorf("hello.methods 公布了 %q，但 ada_pty 处理函数不认识: %v", info.Name, err)
 		}
@@ -36,7 +37,7 @@ func TestWorkerSSHAndSFTPDispatch(t *testing.T) {
 	}
 	for _, tc := range cases {
 		for _, name := range tc.names {
-			_, err := terminalWorkerHandle(m, name, json.RawMessage(tc.param))
+			_, err := terminalWorkerHandle(context.Background(), m, name, json.RawMessage(tc.param))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("%s 应进入业务校验并返回 %q，实际 %v", name, tc.want, err)
 			}
@@ -46,7 +47,7 @@ func TestWorkerSSHAndSFTPDispatch(t *testing.T) {
 		}
 	}
 	// 参数格式错误时给出对外公布的名字，方便从界面错误里定位。
-	if _, err := terminalWorkerHandle(m, "pty.ssh.open", json.RawMessage(`{`)); err == nil || !strings.Contains(err.Error(), "pty.ssh.open 参数非法") {
+	if _, err := terminalWorkerHandle(context.Background(), m, "pty.ssh.open", json.RawMessage(`{`)); err == nil || !strings.Contains(err.Error(), "pty.ssh.open 参数非法") {
 		t.Fatalf("pty.ssh.open 非法 JSON 错误应带公布名，实际 %v", err)
 	}
 }

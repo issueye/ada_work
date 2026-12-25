@@ -4,6 +4,7 @@ package computeruse
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -280,7 +281,7 @@ func fxCannot(t *testing.T, e *Engine, method string, params any) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = e.Handle(method, raw)
+	_, err = e.Handle(context.Background(), method, raw)
 	return err
 }
 
@@ -290,7 +291,7 @@ func fxMust(t *testing.T, e *Engine, method string, params any) json.RawMessage 
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := e.Handle(method, raw)
+	out, err := e.Handle(context.Background(), method, raw)
 	if err != nil {
 		t.Fatalf("%s 失败: %v", method, err)
 	}
@@ -343,7 +344,7 @@ func TestVirtualPrivateDesktopEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	launchRaw, err := e.Handle("computer.app.launch", rawLaunch)
+	launchRaw, err := e.Handle(context.Background(), "computer.app.launch", rawLaunch)
 	if err != nil {
 		t.Fatalf("启动夹具失败: %v\n夹具日志：%s", err, fxReadFile(logPath))
 	}
@@ -584,7 +585,7 @@ func TestVirtualPrivateDesktopEndToEnd(t *testing.T) {
 	// reset 幂等，并可在同一 worker 的同一 Desktop 上重新启动应用。
 	_ = fxMust(t, e, "computer.desktop.reset", map[string]any{})
 	rawSecond, _ := json.Marshal(map[string]any{"path": exe, "args": []string{"-test.run=^TestVirtualFixtureProcess$", "-test.count=1"}, "waitMs": 8000})
-	secondRaw, err := e.Handle("computer.app.launch", rawSecond)
+	secondRaw, err := e.Handle(context.Background(), "computer.app.launch", rawSecond)
 	if err != nil {
 		t.Fatalf("reset 后重新启动夹具失败: %v\n夹具日志：%s", err, fxReadFile(logPath))
 	}
@@ -601,7 +602,7 @@ func TestVirtualPrivateDesktopEndToEnd(t *testing.T) {
 	if len(st2.Apps) != 1 || st2.ActiveHWND != second.HWND || st2.Pointer != nil {
 		t.Fatalf("reset 后重新 launch 的状态有残留: %+v", st2)
 	}
-	if _, err := e.Handle("computer.desktop.reset", json.RawMessage(`{}`)); err != nil {
+	if _, err := e.Handle(context.Background(), "computer.desktop.reset", json.RawMessage(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 }

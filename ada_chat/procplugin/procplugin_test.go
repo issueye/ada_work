@@ -13,7 +13,7 @@ import (
 func TestServerHelloMethodsDispatchAndEvent(t *testing.T) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	srv := NewServer(ServerInfo{Server: "demo", Version: "0.1.0", Protocol: 1, ProcessID: "demo"}, inR, outW)
+	srv := NewServer(ServerInfo{Server: "demo", Version: "0.1.0", Protocol: Protocol, ProcessID: "demo", Extensions: []string{"host.demo"}}, inR, outW)
 	if err := srv.HandleMethod(MethodInfo{Name: "echo", Title: "回声", Input: `{"text":"…"}`},
 		func(_ context.Context, params json.RawMessage) (json.RawMessage, error) {
 			var in struct {
