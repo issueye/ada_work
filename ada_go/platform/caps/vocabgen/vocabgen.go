@@ -40,7 +40,7 @@ var trustLevels = map[string]bool{
 	"builtin": true, "official": true, "verified": true, "third-party": true,
 }
 
-var freeKinds = map[string]bool{"one": true, "many": true, "optional-one": true}
+var freeKinds = map[string]bool{"one": true, "optional-one": true}
 
 // Generate 扫描 root 下全部 vocab.json,返回 vocab_gen.go 完整字节。
 // 跳过 .git 与 testdata;声明冲突/非法直接报错,不静默合并。
@@ -133,7 +133,7 @@ func validateCap(c CapDecl, hostOwner map[string]string) error {
 			return fmt.Errorf("vocabgen: caps %q 的 free 形态 %q 必须在 forms 里且以 .* 结尾", c.Namespace, form)
 		}
 		if !freeKinds[kind] {
-			return fmt.Errorf("vocabgen: caps %q 的 free 形态 %q 类型 %q 非法(one/many/optional-one)", c.Namespace, form, kind)
+			return fmt.Errorf("vocabgen: caps %q 的 free 形态 %q 类型 %q 非法(one/optional-one)", c.Namespace, form, kind)
 		}
 	}
 	for _, form := range c.Forms {

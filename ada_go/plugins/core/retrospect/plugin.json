@@ -6,5 +6,6 @@
   "entry": "plugin.ts",
   "inject": { "required": ["llm", "host"] },
   "provide": ["retrospect"],
-  "host": ["host", "llm", "session"]
+  "host": ["host", "llm", "session"],
+  "hostMethods": ["memory.write", "skill.write"]
 }

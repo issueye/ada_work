@@ -122,10 +122,6 @@ func Parse(spec string) (Cap, error) {
 			if rest != "" && !strings.Contains(rest, ".") {
 				return Cap(s), nil
 			}
-		case "many":
-			if rest != "" {
-				return Cap(s), nil
-			}
 		case "optional-one":
 			if !strings.Contains(rest, ".") {
 				return Cap(s), nil
@@ -155,8 +151,8 @@ func NewGrants(specs ...string) (Grants, error) {
 
 // Has 判断能力是否被授予。通配规则:逐级前缀通配。
 //
-// 例:授予 secrets.* 可以覆盖 secrets.GITHUB_TOKEN,授予 rpc.call 可以覆盖 rpc.call.agent.session.list。
-// 通配只放宽「目标」,不放宽命名空间(fs 不会因为持有 rpc.call 而获得 fs.read)。
+// 例:授予 secrets.* 可以覆盖 secrets.GITHUB_TOKEN。
+// 通配只放宽「目标」,不放宽命名空间(持有 secrets.* 不会获得 fs.read)。
 func (g Grants) Has(c Cap, target string) bool {
 	if g.set == nil {
 		return false

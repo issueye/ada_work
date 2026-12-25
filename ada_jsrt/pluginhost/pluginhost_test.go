@@ -18,9 +18,9 @@ func (f *fakeInstance) Call(_ context.Context, call pluginhost.CallInfo, method 
 }
 func (f *fakeInstance) Dispose(context.Context) error { *f.disposed = true; return nil }
 
-func fakeModule(ns string, optIn bool, disposed *bool) pluginhost.HostModule {
+func fakeModule(ns string, disposed *bool) pluginhost.HostModule {
 	return pluginhost.Module{
-		NS: ns, OptInNamespace: optIn,
+		NS:     ns,
 		ShimJS: "export function ping() {}",
 		New: func(c pluginhost.Consumer) (pluginhost.Instance, error) {
 			return &fakeInstance{consumer: c, disposed: disposed}, nil
@@ -31,13 +31,13 @@ func fakeModule(ns string, optIn bool, disposed *bool) pluginhost.HostModule {
 func TestRegisterConflictAndValidation(t *testing.T) {
 	reg := pluginhost.NewRegistry()
 	disposed := false
-	if err := reg.Register(fakeModule("demo", false, &disposed)); err != nil {
+	if err := reg.Register(fakeModule("demo", &disposed)); err != nil {
 		t.Fatal(err)
 	}
-	if err := reg.Register(fakeModule("demo", false, &disposed)); err == nil || !strings.Contains(err.Error(), "已被注册") {
+	if err := reg.Register(fakeModule("demo", &disposed)); err == nil || !strings.Contains(err.Error(), "已被注册") {
 		t.Fatalf("命名空间冲突应报错: %v", err)
 	}
-	if err := reg.Register(fakeModule("Bad NS", false, &disposed)); err == nil {
+	if err := reg.Register(fakeModule("Bad NS", &disposed)); err == nil {
 		t.Fatal("非法命名空间应报错")
 	}
 	if err := reg.Register(nil); err == nil {
@@ -51,10 +51,10 @@ func TestRegisterConflictAndValidation(t *testing.T) {
 func TestDispatchGateAndUnregistered(t *testing.T) {
 	reg := pluginhost.NewRegistry()
 	disposed := false
-	if err := reg.Register(fakeModule("demo", false, &disposed)); err != nil {
+	if err := reg.Register(fakeModule("demo", &disposed)); err != nil {
 		t.Fatal(err)
 	}
-	if err := reg.Register(fakeModule("secret-ish", true, &disposed)); err != nil {
+	if err := reg.Register(fakeModule("secret-ish", &disposed)); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
@@ -64,13 +64,13 @@ func TestDispatchGateAndUnregistered(t *testing.T) {
 	if _, err := s.Dispatch(ctx, pluginhost.CallInfo{}, "nope", "ping", nil); err == nil || !strings.Contains(err.Error(), "未注册") {
 		t.Fatalf("未注册命名空间应报错: %v", err)
 	}
-	// nil 白名单(未声明 host):零命名空间,普通与 opt-in 一律被拒,
-	// 模块表为空——第三方插件必须显式声明 host 才拿得到宿主能力。
+	// nil 白名单(未声明 host):零命名空间一律被拒,模块表为空——
+	// 插件必须显式声明 host 才拿得到宿主能力,没有兼容名单。
 	if _, err := s.Dispatch(ctx, pluginhost.CallInfo{}, "demo", "ping", nil); err == nil || !strings.Contains(err.Error(), "未被清单") {
 		t.Fatalf("未声明 host 时普通命名空间也应被拒: %v", err)
 	}
 	if _, err := s.Dispatch(ctx, pluginhost.CallInfo{}, "secret-ish", "ping", nil); err == nil || !strings.Contains(err.Error(), "未被清单") {
-		t.Fatalf("opt-in 命名空间在 nil 白名单下应被拒: %v", err)
+		t.Fatalf("未声明的命名空间在 nil 白名单下应被拒: %v", err)
 	}
 	if mods := s.Modules(); len(mods) != 0 {
 		t.Fatalf("未声明 host 时模块表应为空: %v", mods)
@@ -94,14 +94,14 @@ func TestDispatchGateAndUnregistered(t *testing.T) {
 		t.Fatal("未列出的命名空间直调 dispatch 应被拒")
 	}
 	if _, err := s2.Dispatch(ctx, pluginhost.CallInfo{}, "secret-ish", "ping", nil); err != nil {
-		t.Fatalf("列出的 opt-in 命名空间应可用: %v", err)
+		t.Fatalf("列出的命名空间应可用: %v", err)
 	}
 	_ = s2.Close(ctx)
 
 	// "*" 全部开放;空列表全关。
 	s3 := reg.Open(pluginhost.Consumer{PluginID: "p3"}, []string{"*"})
 	if _, err := s3.Dispatch(ctx, pluginhost.CallInfo{}, "secret-ish", "ping", nil); err != nil {
-		t.Fatalf("* 应放行 opt-in: %v", err)
+		t.Fatalf("* 应放行全部命名空间: %v", err)
 	}
 	_ = s3.Close(ctx)
 	s4 := reg.Open(pluginhost.Consumer{PluginID: "p4"}, []string{})
@@ -114,7 +114,7 @@ func TestDispatchGateAndUnregistered(t *testing.T) {
 func TestSessionCloseDisposesInstances(t *testing.T) {
 	reg := pluginhost.NewRegistry()
 	disposed := false
-	if err := reg.Register(fakeModule("demo", false, &disposed)); err != nil {
+	if err := reg.Register(fakeModule("demo", &disposed)); err != nil {
 		t.Fatal(err)
 	}
 	s := reg.Open(pluginhost.Consumer{PluginID: "p1"}, []string{"demo"})
@@ -152,14 +152,14 @@ func TestExpandEnvRejectsSecrets(t *testing.T) {
 		}
 	}
 
-	// 经 dispatch 的同一路径:opt-in 门禁 + 方法分发。
+	// 经 dispatch 的同一路径:白名单门禁 + 方法分发。
 	reg := pluginhost.NewRegistry()
 	if err := reg.Register(pluginhost.EnvModule()); err != nil {
 		t.Fatal(err)
 	}
 	denied := reg.Open(pluginhost.Consumer{PluginID: "p"}, nil)
 	if _, err := denied.Dispatch(context.Background(), pluginhost.CallInfo{}, "env", "expand", []byte(`{"text":"x"}`)); err == nil {
-		t.Fatal("未声明 host 时 env 应被 opt-in 门禁拒绝")
+		t.Fatal("未声明 host 时 env 应被白名单门禁拒绝")
 	}
 	allowed := reg.Open(pluginhost.Consumer{PluginID: "p"}, []string{"env"})
 	out2, err := allowed.Dispatch(context.Background(), pluginhost.CallInfo{}, "env", "expand", []byte(`{"text":"${ADA_TEST_TOKEN}"}`))

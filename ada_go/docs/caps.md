@@ -25,7 +25,6 @@ process | process.isolated
 secrets.<name>
 config.<namespace>
 ui
-rpc.call | rpc.call.<method>
 rpc.listen.<network>
 ```
 
@@ -43,7 +42,6 @@ rpc.listen.<network>
 | `fs.read` / `fs.write` | `fs` | `ada:fs` 经 fs 策略链 |
 | `exec` / `process` | `shell`、`jobs` | `ada:shell` 与后台命令都经 shell seam |
 | `secrets.<name>` | `secrets` | `ada:secrets` 经 secrets-guard |
-| `rpc.call` | `host` | `ada:host` 反向调用 |
 | `rpc.listen.<network>` | `net` | 网络监听出口 |
 | `config.<namespace>` | — | 配置由 kernel 注入,无宿主命名空间 |
 | `ui` | — | 对应 `ui.capabilities`,不是 `host` |
@@ -54,8 +52,11 @@ rpc.listen.<network>
 `tools`/`workspace` 没有 caps 对应,只受 host 白名单与各自 seam 策略约束。
 新增命名空间由贡献者在自己包旁 `vocab.json` 声明并重新生成,门禁测试核对 bridge 字段归类与
 pluginhost 注册表都落在词表内。
-- 通配只放宽**目标**,不放宽命名空间:`rpc.call` 覆盖 `rpc.call.agent.session.list`;
-  `secrets.*` 覆盖 `secrets.GITHUB_TOKEN`;持有 `fs.read` 不会获得 `fs.write`。
+- 通配只放宽**目标**,不放宽命名空间:`secrets.*` 覆盖 `secrets.GITHUB_TOKEN`;
+  持有 `fs.read` 不会获得 `fs.write`。
+- `ada:host.invoke` 的宿主反向方法不走 caps:清单 `hostMethods`
+  (精确名或尾部通配,如 `bot.send`/`memory.*`)是方法级白名单,
+  未声明 = 零反向方法,dispatch 前 EDENIED 拒绝,见 [seam-host.md](seam-host.md)。
 - `net.fetch` 已随 ADR 0012 移除:网络没有受控 seam,写进清单也会被判为未知命名空间。
 
 ## 3. 信任等级
@@ -85,7 +86,7 @@ broker.Authorize(ctx, "plugin-a", "fs.write", "/workspace/a") // → *DeniedErro
 2. **trust 来源已接安装索引**:`plugin.LoadDir` 把磁盘非 Go 插件降为 `third-party`;
    `install.LoadDir` 对安装根目录按 `index.json` 回填 verified/official;直接拷入的非安装目录
    仍按 `third-party` 处理。
-3. **安装同意只有 CLI 级**:`-yes` 已能展示全部权限(caps/host/ui.capabilities)后继续,无 caps 不再直接放行;桌面确认/逐项授权未实现,安装 trust
+3. **安装同意只有 CLI 级**:`-yes` 已能展示全部权限(caps/host/hostMethods/ui.capabilities)后继续,无 caps 不再直接放行;桌面确认/逐项授权未实现,安装 trust
    已通过 `install.LoadDir` 灌入 `caps`。
 4. **cap 拒绝审计已接 JSONL**:`caps.Broker` 的 `Deny` 回调由 `caps-static` 转成
    `caps/deny` 事件,`audit-log` 订阅落盘;target 已脱敏。非 `caps-static` 的临时 Broker

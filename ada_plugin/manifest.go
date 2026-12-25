@@ -158,13 +158,20 @@ type PluginManifest struct {
 	// llm/prompt/tools/workspace/sched/subagent/jobs/host/ask/net/env)。
 	// 缺省(nil)表示未声明——零命名空间;显式给出(含空数组)只开放列出的命名空间,
 	// "*" 表示全部开放。由 ada_go 的 bridge 在装配时裁剪 __adaHost 与 ada:* 模块。
-	Host       []string          `json:"host,omitempty"`
-	Trust      string            `json:"trust,omitempty"`
-	Engines    map[string]string `json:"engines,omitempty"`
-	Config     map[string]any    `json:"config,omitempty"`
-	Disabled   bool              `json:"disabled,omitempty"`
-	Activation string            `json:"activation,omitempty"`
-	Digest     string            `json:"digest,omitempty"`
+	Host []string `json:"host,omitempty"`
+	// HostMethods 是 TS 插件经 ada:host.invoke 可调的宿主反向方法白名单:
+	// 精确方法名(bot.send)或尾部通配前缀(memory.*、bot.task.*)。
+	// 未声明 = 零反向方法,含内置插件在内一律如此,不设兼容名单;
+	// dispatch 前按此校验,未声明的方法 EDENIED 拒绝。它与
+	// ui.capabilities 同属「宿主服务调用白名单」,不进 caps
+	// (caps 约束 seam 调用链,不是宿主反向方法)。
+	HostMethods []string          `json:"hostMethods,omitempty"`
+	Trust       string            `json:"trust,omitempty"`
+	Engines     map[string]string `json:"engines,omitempty"`
+	Config      map[string]any    `json:"config,omitempty"`
+	Disabled    bool              `json:"disabled,omitempty"`
+	Activation  string            `json:"activation,omitempty"`
+	Digest      string            `json:"digest,omitempty"`
 	// Runtime 是 TS 插件的运行时选项(pool 等)。缺省 = 单 Runtime。
 	Runtime *RuntimeSpec `json:"runtime,omitempty"`
 	// Stateless 是作者承诺:插件没有模块级可变状态、不写 ctx.store / jobs。
@@ -200,6 +207,10 @@ var (
 	depPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 	// hostNamespacePattern 约束 host 白名单条目:小写命名空间,或通配 "*"。
 	hostNamespacePattern = regexp.MustCompile(`^(\*|[a-z][a-z0-9-]*)$`)
+	// hostMethodPattern 约束 hostMethods 条目:点分方法名(段为字母开头、
+	// 字母数字续,如 bot.task.stopSession),通配只允许尾部 ".*";
+	// 裸 "*"、中段通配、空段一律非法——全开放不是一种声明。
+	hostMethodPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*(\.\*)?$`)
 )
 
 // Normalize 把旧清单折算成 ui 段,并标记 Legacy。
@@ -367,6 +378,9 @@ func (m *PluginManifest) ValidateAgent() error {
 		}
 		hostSeen[name] = true
 	}
+	if err := m.validateHostMethods(); err != nil {
+		return err
+	}
 	if err := m.validateSkills(); err != nil {
 		return err
 	}
@@ -505,6 +519,53 @@ func (m *PluginManifest) ProvideVersion(name string) string {
 		return v
 	}
 	return DefaultServiceVersion
+}
+
+// validateHostMethods 是 hostMethods 声明的形状校验(agent 侧):
+// 只有 TS 插件能经 ada:host.invoke 调反向方法,go/ui 声明了也调不到,
+// 写了就是作者误解,校验期报错;声明了方法却没在 host 开 "host"
+// 命名空间同样调不到(ada:host 模块会被白名单裁掉),一并报错。
+func (m *PluginManifest) validateHostMethods() error {
+	if len(m.HostMethods) == 0 {
+		return nil
+	}
+	if m.Kind != "ts" {
+		return fmt.Errorf("plugin %s: 只有 kind=ts 能声明 hostMethods(反向方法经 ada:host.invoke 调用),得到 kind=%q", m.ID, m.Kind)
+	}
+	seen := map[string]bool{}
+	for _, method := range m.HostMethods {
+		if !hostMethodPattern.MatchString(method) {
+			return fmt.Errorf("plugin %s: hostMethods 条目 %q 非法(点分方法名如 bot.send,通配只允许尾部 .* 如 memory.*)", m.ID, method)
+		}
+		if seen[method] {
+			return fmt.Errorf("plugin %s: hostMethods 重复声明了 %q", m.ID, method)
+		}
+		seen[method] = true
+	}
+	for _, ns := range m.Host {
+		if ns == "host" || ns == "*" {
+			return nil
+		}
+	}
+	return fmt.Errorf("plugin %s: 声明了 hostMethods 但 host 未包含 \"host\" 命名空间,ada:host 模块会被白名单裁掉", m.ID)
+}
+
+// HostMethodAllowed 报告 declared(hostMethods 声明)是否放行反向方法
+// method:精确条目只放行同名方法,尾部通配条目(memory.*)放行该
+// 前缀下的任意深度方法(memory.search、memory.a.b),但不放行前缀
+// 本身(memory)。未声明(nil/空)= 零反向方法。这是 dispatch 门禁与
+// 内置插件声明覆盖门禁共用的唯一匹配口径,不另设第二套通配语义。
+func HostMethodAllowed(declared []string, method string) bool {
+	for _, pattern := range declared {
+		if pattern == method {
+			return true
+		}
+		if prefix, ok := strings.CutSuffix(pattern, ".*"); ok &&
+			strings.HasPrefix(method, prefix+".") {
+			return true
+		}
+	}
+	return false
 }
 
 // validateMechanismFor 是 mechanismFor 声明的形状校验(两侧共用):

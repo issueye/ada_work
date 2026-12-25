@@ -73,6 +73,7 @@ plugins/<id>/
 | `provideVersions` | 所提供服务的版本（服务名 → semver），键须在 `provide` 里；未声明按 1.0.0 计 |
 | `inject.versions` | 依赖的版本约束（服务名 → 约束，如 `">=2.0.0"`），键须在 required/optional 里。必需不兼容 → plan 阻断点名；可选不兼容 → 告警并按缺失处理。见 [version.md](version.md) §7 |
 | `caps` | 代码需要的调用点能力（`fs.read`/`fs.write`/`exec`…），是**声明**，不是授权 |
+| `hostMethods` | TS 插件经 `ada:host.invoke` 可调的宿主反向方法白名单：精确名（`bot.send`）或尾部通配（`memory.*`），通配只许尾部 `.*`。未声明 = **零反向方法**（内置也不例外）；未声明的方法 dispatch 前 `EDENIED` 拒绝。声明了却没在 `host` 开 `host` 命名空间，校验期报错。见 §4.0.2 |
 | `host` | TS 插件的宿主命名空间白名单：`fs` / `shell` / `secrets` / `plan` / `session` / `llm` / `prompt` / `tools` / `workspace` / `sched` / `subagent` / `jobs` / `host` / `ask` / `net` / `env`(词表由贡献者 `vocab.json` 声明、生成聚合到 `platform/caps`,未知/拼错命名空间清单校验期报错)。缺省（未声明）= **零命名空间**；显式给出（含 `[]`）= 只开放列出的命名空间；`"*"` = 全部开放。见 §4.0.2 |
 | `runtime.pool` + `stateless` | TS 插件 worker 槽位数（`{"runtime":{"pool":2}}`）。`pool>1` 必须同时 `"stateless": true`，上限 8。见 §4.0.3 |
 | `trust` | 由安装来源决定；磁盘上的 TS 插件一律 third-party |
@@ -230,7 +231,7 @@ export function apply(ctx, config) {
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec/open：`open(program, args, options)` 走 shell seam 返回交互式 `ShellSession`，带 `write/read/stderr/kill/close/wait`）、`ada:env`（expand：展开 `${VAR}`/`$VAR`，用于可信配置占位符；拒绝 `ADA_LLM_API_KEY`/`ADA_SECRET_*` 等密钥类变量）、
   `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history）、
   `ada:store`、`ada:tool`（errText/ok/fail/denied/clip/clipRunes 纯函数助手，核心模块不占 host 白名单）、`ada:prompt`（section(title, body, order, key?)：注册一条系统提示 section，key 省略时由宿主生成 `<plugin>/<title>`；hasSystemSection 判断；insertSystemSection 插在首条 system 之后（稳定内容）；appendSystemSection 追加到请求末尾、同名段原位替换（易变内容））、
-  `ada:workspace`（info/list：当前工作区、会话绑定与已配置列表，只读，不含宿主路径）、`ada:tools`（list/invoke：可见工具枚举与按名调用，内层仍走 scope/审批/超时）、`ada:sched`（next：5 段 cron 的下一次触发，语义与桌面宿主共用 `platform/sched`）、`ada:subagent`（run：一次委派，父会话/工具范围/实时进度由宿主补全）、`ada:jobs`（run/get/list/wait/cancel/takeCompleted：后台命令，经 shell seam，按会话隔离）、`ada:host`（read/write/invoke/caps：宿主反向能力与扩展方法调用，能力声明在宿主侧复核；`run` 与 terminal 能力已按 ADR 0026 删除）、`ada:ask`（ask/notify：向用户提问或发通知，走内置 ask seam，见 [seam-ask.md](seam-ask.md)）、
+  `ada:workspace`（info/list：当前工作区、会话绑定与已配置列表，只读，不含宿主路径）、`ada:tools`（list/invoke：可见工具枚举与按名调用，内层仍走 scope/审批/超时）、`ada:sched`（next：5 段 cron 的下一次触发，语义与桌面宿主共用 `platform/sched`）、`ada:subagent`（run：一次委派，父会话/工具范围/实时进度由宿主补全）、`ada:jobs`（run/get/list/wait/cancel/takeCompleted：后台命令，经 shell seam，按会话隔离）、`ada:host`（read/write/invoke/caps：宿主反向能力与扩展方法调用，invoke 方法须在清单 `hostMethods` 声明；`run` 与 terminal 能力已按 ADR 0026 删除）、`ada:ask`（ask/notify：向用户提问或发通知，走内置 ask seam，见 [seam-ask.md](seam-ask.md)）、
   `ada:llm`（complete：一次独立的模型调用，见 [retrospect.md](retrospect.md) §6）、
   `node:*`（宿主内置的 Node 兼容模块，见 [node-compat.md](node-compat.md)）。
 - 可用全局：`fetch`/`Headers`/`Request`/`Response`/`URL`/`ReadableStream`/`AbortController`
@@ -288,8 +289,11 @@ export function apply(ctx, config) {
 - 默认收紧：字段缺省（`host` 不存在）= 零命名空间，与显式 `[]` 等价；
   `"*"` 表示全部开放。内置 TS 插件已全部显式声明（门禁
   `catalog.TestBuiltinTSPluginsDeclareHost` 静态扫描源码实际使用并核对覆盖）；
-  兼容期只有 `trust=builtin` 且未声明的插件由 loader 按旧名单
-  （除 `env` 外全部）开放并告警，第三方不走兼容路径。
+  未声明一律零命名空间，内置插件也不例外，没有兼容名单。
+- `host` 命名空间只开放 `ada:host` 入口；`invoke` 的反向方法另由清单
+  `hostMethods` 方法级授权（精确名或尾部通配，见 [seam-host.md](seam-host.md) §3.1），
+  未声明的方法 `EDENIED` 拒绝。内置声明覆盖由门禁
+  `catalog.TestBuiltinTSPluginsDeclareHostMethods` 静态扫描核对。
   `host` 只约束「脚本能调到哪些宿主入口」——具体的 `fs`/`shell`/审批
   安全边界仍由 `policy/*` 装饰器决定，两者不互相替代。
 - 完备性由 `bridge.TestHostGateCoversHostFields` 守着：`jsrt.Host` 每新增一个导出字段都必须
@@ -348,8 +352,8 @@ apply 期调用（`CallInfo.Applying`），注册的 section 随消费插件卸�
    然后跑 `go generate ./platform/host/builtins/...` 更新发现生成物；
    不改任何中心清单。命名空间冲突在启动期报错。
    只有 Go 内置代码能注册，TS 插件不能——这是信任边界。
-3. 新能力默认 opt-in（实现 `OptIn() bool` 返回 true）：兼容期旧名单不包含它，
-   未显式声明的插件不自动继承；`host` 白名单语义不变（缺省零命名空间、显式列表、`"*"`），
+3. 新能力默认关闭：未显式声明 `host` 的插件零命名空间、不自动继承，
+   内置插件也不例外，没有兼容名单；`host` 白名单语义（缺省零命名空间、显式列表、`"*"`）
    门禁在 dispatch 入口再查一遍，直调 dispatch 也不能绕过。
 4. 方法 payload/返回值走 JSON；JS 侧 API 形状由 shim 决定，错误文本原样抛回 JS。
 
@@ -494,7 +498,7 @@ Go 插件可实现可选接口 `assemble.StateExporter/StateImporter` 保留内�
 
 **门禁不绕过**：重载走与安装/装配相同的校验——清单形状与 `host` 命名空间
 词表、`caps` 与 `trust` 相容性，consent 不能覆盖校验失败。权限面
-（`caps`/`host`/`ui.capabilities`）相对旧版扩大或 `trust` 变化时需要重新
+（`caps`/`host`/`hostMethods`/`ui.capabilities`）相对旧版扩大或 `trust` 变化时需要重新
 consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-closed），
 与安装期「声明权限需 `-yes`」同口径；权限不变/缩小免重新同意。
 新版 `host` 白名单在重装配时由 loader/bridge 重新裁剪，旧白名单不残留。

@@ -4,21 +4,17 @@ package bridge
 //
 // ada:* 模块已全部反转注册:shim 与实现由贡献者自带,白名单裁剪与
 // dispatch 门禁在 pluginhost 会话里完成,bridge 不再认识命名空间背后
-// 的业务。这里只剩两件事:
-//   - jsrt.Host 机制回调里仍带资源语义的字段(网络出口、子进程出口)
-//     按命名空间裁剪,未授权置 nil;
-//   - 兼容期旧名单的构造(词表减 opt-in)。
+// 的业务。这里只剩一件事:jsrt.Host 机制回调里仍带资源语义的字段
+// (网络出口、子进程出口)按命名空间裁剪,未授权置 nil。
 //
-// 默认收紧:字段缺省(nil)表示未声明——零命名空间,第三方插件不继承
-// 任何宿主能力;显式空数组同样一个都不开;含 "*" 表示全部开放。
-// 内置插件的兼容期旧名单由 loader 在 trust=builtin 时显式构造
-// (LegacyHostNamespaces)并告警,不再是缺省行为。
+// 默认收紧:字段缺省(nil)表示未声明——零命名空间,任何插件不继承
+// 任何宿主能力,内置插件也不例外,没有兼容名单;显式空数组同样一个
+// 都不开;含 "*" 表示全部开放。
 
 import (
 	"reflect"
 
 	"github.com/MoeForge/moejs"
-	"github.com/issueye/ada_go_v2/platform/caps"
 	"github.com/issueye/ada_jsrt/jsrt"
 )
 
@@ -43,17 +39,6 @@ var hostAlwaysFields = map[string]bool{
 	"StoreGet": true, "StoreSet": true, "StoreDelete": true, "StoreList": true,
 	"SessionStoreGet": true, "SessionStoreSet": true, "SessionStoreDelete": true, "SessionStoreList": true,
 	"StdinRead": true,
-}
-
-// hostOptInNamespaces 是兼容期旧名单也不包含的命名空间。
-//
-// 它只应包含**新增**的资源访问能力:旧插件从来没有这些通道,兼容名单
-// 关掉它不会破坏兼容性,却能阻止新能力被未声明 host 的内置插件继承。
-// env 就是这一类:ada:env.expand 能读到宿主进程的任意环境变量(含密钥),
-// 必须由清单显式声明 host: ["env"] 才开放(opt-in 语义由 pluginhost
-// 的 EnvModule 声明)。
-var hostOptInNamespaces = map[string]bool{
-	"env": true,
 }
 
 // hostModuleNamespace 把 bridge 自己注入的 ada:* 模块映射到命名空间;
@@ -89,7 +74,7 @@ func hostAllowSet(allow []string) (set map[string]bool, all bool) {
 func gateHost(h jsrt.Host, allow []string) jsrt.Host {
 	set, all := hostAllowSet(allow)
 	if all {
-		// 显式 "*":清单明确要求全部开放,连 opt-in 命名空间也放行。
+		// 显式 "*":清单明确要求全部开放。
 		return h
 	}
 	v := reflect.ValueOf(&h).Elem()
@@ -109,19 +94,6 @@ func gateHost(h jsrt.Host, allow []string) jsrt.Host {
 		}
 	}
 	return h
-}
-
-// LegacyHostNamespaces 是内置插件兼容期旧名单:host 词表全部命名空间
-// 减去 opt-in(env)。只有 loader 在 trust=builtin 且清单未声明 host
-// 时才构造它并告警;第三方未声明 host 一律零命名空间,不走这条路。
-func LegacyHostNamespaces() []string {
-	out := make([]string, 0, len(caps.HostNamespaces()))
-	for _, ns := range caps.HostNamespaces() {
-		if !hostOptInNamespaces[ns] {
-			out = append(out, ns)
-		}
-	}
-	return out
 }
 
 // gateHostModules 按白名单删除模块表里未授权的 ada:* 模块。

@@ -45,8 +45,22 @@ type HostInvoker interface { // 可选
 
 `terminal/*` **不存在**：ADR 0026 判定它是绕过 shell-guard 的第二条执行路径，且没有消费者。
 
+## 3.1 方法级授权（hostMethods）
+
+TS 插件经 `ada:host.invoke(method, params)` 调扩展方法前，`ada:host`
+贡献者在 dispatch 前按清单 `hostMethods` 校验：条目是精确方法名
+（`bot.send`）或尾部通配前缀（`memory.*`、`bot.task.*`），通配只许
+尾部 `.*`，裸 `*` 非法。**未声明 = 零反向方法，内置插件也不例外**，
+没有兼容名单；未声明的方法以 `EDENIED` 拒绝，文案列出已声明条目。
+声明 `host:["host"]` 只开放 `ada:host` 入口，不等于可调全部方法；
+声明了 `hostMethods` 却没在 `host` 开 `host` 命名空间，清单校验期报错。
+安装 consent 与热重载权限扩大判定都覆盖 `hostMethods`；内置插件的
+声明覆盖由 `catalog.TestBuiltinTSPluginsDeclareHostMethods` 静态扫描
+源码实际调用核对（含冗余声明报错）。宿主侧 `hello` 的 Extensions
+仍是信息性声明，不是门禁——门禁在调用方插件的清单一侧。
+
 ## 4. 边界
 
 - 路径是宿主视角的绝对路径，不接入 `seam/fs` 链；需要工作区策略的文件操作仍走 `seam/fs`。
 - 未声明的能力一律 `EUNIMPLEMENTED`（fail-closed），不静默回退。
-- 扩展方法名是普通 RPC 方法名，不再有 `_ada/*` 前缀与 `_meta.ada_chat.extensions` 白名单。
+- 扩展方法名是普通 RPC 方法名，不再有 `_ada/*` 前缀与 `_meta.ada_chat.extensions` 白名单；调用方授权走清单 `hostMethods`（§3.1）。

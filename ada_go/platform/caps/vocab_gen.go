@@ -11,7 +11,7 @@ var vocabCaps = []capDecl{
 	{Namespace: "exec", Forms: []string{"exec"}, Host: []string{"shell", "jobs"}, MinTrust: Trust("official")},
 	{Namespace: "fs", Forms: []string{"fs.read", "fs.write"}, Host: []string{"fs"}, MinTrust: Trust("third-party"), FormTrust: map[string]Trust{"fs.write": Trust("verified")}},
 	{Namespace: "process", Forms: []string{"process", "process.isolated"}, Host: []string{"shell", "jobs"}, MinTrust: Trust("official")},
-	{Namespace: "rpc", Forms: []string{"rpc.call", "rpc.call.*", "rpc.listen.pipe", "rpc.listen.tcp", "rpc.listen.tls", "rpc.listen.unix"}, Host: []string{"host", "net"}, MinTrust: Trust("verified"), Free: map[string]string{"rpc.call.*": "many"}, FormHosts: map[string][]string{"rpc.call": {"host"}, "rpc.listen": {"net"}}, FormTrust: map[string]Trust{"rpc.call": Trust("third-party")}},
+	{Namespace: "rpc", Forms: []string{"rpc.listen.pipe", "rpc.listen.tcp", "rpc.listen.tls", "rpc.listen.unix"}, Host: []string{"net"}, MinTrust: Trust("verified")},
 	{Namespace: "secrets", Forms: []string{"secrets.*"}, Host: []string{"secrets"}, MinTrust: Trust("verified"), Free: map[string]string{"secrets.*": "one"}},
 	{Namespace: "ui", Forms: []string{"ui", "ui.*"}, Host: []string{}, MinTrust: Trust("verified"), Free: map[string]string{"ui.*": "optional-one"}},
 }

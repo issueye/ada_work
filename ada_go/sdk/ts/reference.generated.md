@@ -22,7 +22,7 @@
 | `ask` | —(纯 host 入口) |
 | `env` | —(纯 host 入口) |
 | `fs` | `fs` |
-| `host` | `rpc` |
+| `host` | —(纯 host 入口) |
 | `jobs` | `exec`、`process` |
 | `llm` | —(纯 host 入口) |
 | `net` | `rpc` |
@@ -38,7 +38,7 @@
 
 ## caps 能力形态(清单 caps)
 
-末尾 `.*` 是自由段(config.`<name>`、secrets.`<name>`、ui.`<name>`、rpc.call.`<method>`)。
+末尾 `.*` 是自由段(config.`<name>`、secrets.`<name>`、ui.`<name>`)。
 最低信任是持有该能力所需的信任等级下限。
 
 | 形态 | 对应 host | 最低信任 |
@@ -49,8 +49,6 @@
 | `fs.write` | `fs` | verified |
 | `process` | `jobs`、`shell` | official |
 | `process.isolated` | `jobs`、`shell` | official |
-| `rpc.call` | `host` | third-party |
-| `rpc.call.*` | `host` | third-party |
 | `rpc.listen.pipe` | `net` | verified |
 | `rpc.listen.tcp` | `net` | verified |
 | `rpc.listen.tls` | `net` | verified |

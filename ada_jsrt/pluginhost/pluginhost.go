@@ -25,6 +25,9 @@ import (
 // Consumer 是消费宿主模块的插件身份(按它实例化模块、隔离状态)。
 type Consumer struct {
 	PluginID string
+	// HostMethods 是清单 hostMethods 声明(反向方法白名单),原样透传
+	// 给贡献者做方法级门禁;本包不解释条目语义(nil = 零反向方法)。
+	HostMethods []string
 }
 
 // ServiceLookup 按名查宿主服务(bridge 接到 kernel 的 TryService)。
@@ -53,6 +56,9 @@ type CallInfo struct {
 	Applying bool
 	// Services 是服务查找口;nil 表示宿主没有提供(贡献者应按服务缺席报错)。
 	Services ServiceLookup
+	// HostMethods 是消费插件的清单 hostMethods 声明,由会话从
+	// Consumer 填入;贡献者据此做反向方法级门禁。
+	HostMethods []string
 }
 
 // Instance 是一个宿主模块对某个消费插件的实例。
@@ -71,12 +77,6 @@ type HostModule interface {
 	Shim() string
 	// NewInstance 按消费插件建实例;无状态模块可返回共享实现。
 	NewInstance(consumer Consumer) (Instance, error)
-}
-
-// OptInModule 是可选接口:声明该命名空间是新能力 opt-in——
-// 兼容期旧名单(LegacyHostNamespaces)不包含它,只有显式声明才开放。
-type OptInModule interface {
-	OptIn() bool
 }
 
 // AvailableModule 是可选接口:声明该模块在当前装配下是否可导入。
@@ -110,8 +110,6 @@ type PermissionModule interface {
 type Module struct {
 	NS     string
 	ShimJS string
-	// OptInNamespace 为 true 时,清单未声明 host 的插件拿不到本模块。
-	OptInNamespace bool
 	// AvailableWhen 非 nil 时决定模块是否进入消费插件的模块表(见 AvailableModule)。
 	AvailableWhen func(lookup ServiceLookup) bool
 	// PermissionsWhen 非 nil 时声明运行时文件权限(见 PermissionModule)。
@@ -121,7 +119,6 @@ type Module struct {
 
 func (m Module) Namespace() string { return m.NS }
 func (m Module) Shim() string      { return m.ShimJS }
-func (m Module) OptIn() bool       { return m.OptInNamespace }
 func (m Module) Available(lookup ServiceLookup) bool {
 	return m.AvailableWhen == nil || m.AvailableWhen(lookup)
 }
@@ -201,12 +198,11 @@ func (r *Registry) lookup(ns string) (HostModule, bool) {
 }
 
 // Allowed 判断白名单是否放行某命名空间,语义与清单 host 字段一致:
-//   - allow 为 nil(未声明):零命名空间——第三方插件必须显式声明 host,
-//     未声明不继承任何宿主能力(optIn 参数保留给兼容期旧名单的构造,
-//     不再影响未声明的判定);
-//   - 含 "*":全部开放(含 opt-in);
+//   - allow 为 nil(未声明):零命名空间——插件必须显式声明 host,
+//     未声明不继承任何宿主能力,内置插件也不例外,没有兼容名单;
+//   - 含 "*":全部开放;
 //   - 显式列表(含空):只开放列出的。
-func Allowed(allow []string, namespace string, optIn bool) bool {
+func Allowed(allow []string, namespace string) bool {
 	if allow == nil {
 		return false
 	}
@@ -289,11 +285,7 @@ func (s *Session) Permissions(ctx context.Context) *Permissions {
 }
 
 func (s *Session) allowed(m HostModule) bool {
-	optIn := false
-	if o, ok := m.(OptInModule); ok {
-		optIn = o.OptIn()
-	}
-	return Allowed(s.allow, m.Namespace(), optIn)
+	return Allowed(s.allow, m.Namespace())
 }
 
 // Dispatch 把一次 JS 调用分发到命名空间的实例。
@@ -315,6 +307,9 @@ func (s *Session) Dispatch(ctx context.Context, call CallInfo, namespace, method
 	}
 	if call.Services == nil {
 		call.Services = s.lookup
+	}
+	if call.HostMethods == nil {
+		call.HostMethods = s.consumer.HostMethods
 	}
 	return inst.Call(ctx, call, method, payload)
 }

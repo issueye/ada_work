@@ -113,7 +113,7 @@ func TestHostGateAllowsListedOnly(t *testing.T) {
 	}
 }
 
-// TestHostGateNilDeniesAll:未声明 host(第三方默认)零命名空间,
+// TestHostGateNilDeniesAll:未声明 host 零命名空间(内置也不例外),
 // 核心机制保留——这是 host 白名单默认收紧的验收点。
 func TestHostGateNilDeniesAll(t *testing.T) {
 	got := mountHostGateProbe(t, nil)
@@ -129,24 +129,8 @@ func TestHostGateNilDeniesAll(t *testing.T) {
 	}
 }
 
-// TestHostGateLegacyListKeepsCompat:内置兼容期旧名单除 env 外全部开放,
-// 由 loader 在 trust=builtin 且未声明时显式构造并告警。
-func TestHostGateLegacyListKeepsCompat(t *testing.T) {
-	got := mountHostGateProbe(t, bridge.LegacyHostNamespaces())
-	for name, value := range map[string]string{
-		"fs": got.FS, "ask": got.Ask, "rpc": got.RPC, "secrets": got.Secrets,
-	} {
-		if value == "undefined" {
-			t.Fatalf("兼容旧名单下 %s 应开放: %+v", name, got)
-		}
-	}
-	if got.Env != "undefined" {
-		t.Fatalf("兼容旧名单不含 env(opt-in),应保持关闭: %+v", got)
-	}
-}
-
-// TestHostGateEnvIsOptIn 守住新能力默认关闭:显式声明 host:["env"] 才能展开宿主环境变量。
-func TestHostGateEnvIsOptIn(t *testing.T) {
+// TestHostGateEnvRequiresDeclaration 守住 env 默认关闭:显式声明 host:["env"] 才能展开宿主环境变量。
+func TestHostGateEnvRequiresDeclaration(t *testing.T) {
 	got := mountHostGateProbe(t, []string{"env"})
 	if got.Env != "function" {
 		t.Fatalf("显式声明 env 后应可用: %+v", got)
@@ -183,8 +167,8 @@ export function apply(ctx: any) {
 	if err := tryMount(nil); err == nil {
 		t.Fatal("未声明 host 时静态 import ada:secrets 应失败(零命名空间)")
 	}
-	if err := tryMount(bridge.LegacyHostNamespaces()); err != nil {
-		t.Fatalf("兼容旧名单应可导入: %v", err)
+	if err := tryMount([]string{"*"}); err != nil {
+		t.Fatalf("通配名单应可导入: %v", err)
 	}
 }
 

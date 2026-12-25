@@ -38,5 +38,6 @@
       "path": "${PLUGIN_PATH}/skills/pty-guide/SKILL.md"
     }
   ],
-  "host": ["host"]
+  "host": ["host"],
+  "hostMethods": ["host.pty.*"]
 }

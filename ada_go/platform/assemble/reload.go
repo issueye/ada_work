@@ -28,7 +28,7 @@ import (
 //
 // 门禁语义(不绕过):重载走与安装/装配相同的校验——清单形状与 host
 // 命名空间词表(plugin.Validate)、caps 与 trust 相容性(checkManifestCaps,
-// 与 GrantManifests 同源)。权限面(caps/host/ui.capabilities)相对旧版
+// 与 GrantManifests 同源)。权限面(caps/host/hostMethods/ui.capabilities)相对旧版
 // 扩大、或 trust 变化,视为需要重新 consent:宿主注入的 Gate 必须放行;
 // 未注入 Gate 时一律拒绝(fail-closed),与 install consent
 // 「声明权限需 -yes」同口径——已同意过的权限不变/缩小才免重新同意。
@@ -435,7 +435,7 @@ func checkReloadGate(old, new *plugin.Manifest, gate Gate) error {
 	return nil
 }
 
-// permissionExpansion 列出新版相对旧版新增的权限面(caps/host/ui.capabilities)。
+// permissionExpansion 列出新版相对旧版新增的权限面(caps/host/hostMethods/ui.capabilities)。
 // 比较是保守的字符串集合差:caps 带目标收窄(如 fs.read:/a → fs.read:/b)
 // 也算扩大——宁可多问一次 consent,不能静默放宽。host 的 "*" 覆盖全部命名空间。
 func permissionExpansion(old, new *plugin.Manifest) []string {
@@ -456,6 +456,7 @@ func permissionExpansion(old, new *plugin.Manifest) []string {
 	}
 	add("caps", old.Caps, new.Caps)
 	add("host", old.Host, new.Host)
+	add("hostMethods", old.HostMethods, new.HostMethods)
 	add("ui", old.UICapabilities(), new.UICapabilities())
 	sort.Strings(out)
 	return out

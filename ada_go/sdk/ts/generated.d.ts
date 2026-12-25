@@ -44,22 +44,21 @@ export type CapNamespace = "config" | "exec" | "fs" | "process" | "rpc" | "secre
 
 /**
  * caps 能力名(platform/caps 形态词表)。末尾自由段是模板段:
- * config.<name> / secrets.<name> / ui.<name> / rpc.call.<method>。
+ * config.<name> / secrets.<name> / ui.<name>。
  * 类型只保证形态合法;是否被授予由 caps 授权表在调用点判定。
  */
-export type Cap = `config.${string}` | "exec" | "fs.read" | "fs.write" | "process" | "process.isolated" | "rpc.call" | `rpc.call.${string}` | "rpc.listen.pipe" | "rpc.listen.tcp" | "rpc.listen.tls" | "rpc.listen.unix" | `secrets.${string}` | "ui" | `ui.${string}`
+export type Cap = `config.${string}` | "exec" | "fs.read" | "fs.write" | "process" | "process.isolated" | "rpc.listen.pipe" | "rpc.listen.tcp" | "rpc.listen.tls" | "rpc.listen.unix" | `secrets.${string}` | "ui" | `ui.${string}`
 
 /**
  * caps 命名空间 → 对应的 host 命名空间。never 表示该 caps 没有 host
  * 对应入口(config 由 kernel 注入、ui 对应 ui.capabilities)。
- * rpc 按子项细分:rpc.call 对应 host,rpc.listen.* 对应 net。
  */
 export interface CapHostNamespaces {
   config: never
   exec: "jobs" | "shell"
   fs: "fs"
   process: "jobs" | "shell"
-  rpc: "host" | "net"
+  rpc: "net"
   secrets: "secrets"
   ui: never
 }
@@ -109,11 +108,14 @@ export interface ServiceVersionDeclaration {
 /**
  * 清单的权限声明部分:caps 约束 seam 调用链,host 约束 TS 脚本能调到的
  * 宿主命名空间,两套词表管同一批资源的两个入口,对应关系见
- * CapHostNamespaces。trust 取值见 TrustLevel。
+ * CapHostNamespaces。hostMethods 是 ada:host.invoke 可调的宿主反向方法
+ * 白名单(精确名如 "bot.send",或尾部通配如 "memory.*";未声明 =
+ * 零反向方法,内置插件也不例外)。trust 取值见 TrustLevel。
  */
 export interface ManifestPermissionDeclaration {
   caps?: Cap[]
   host?: HostGrant[]
+  hostMethods?: string[]
   trust?: TrustLevel
 }
 

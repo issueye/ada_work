@@ -10,5 +10,6 @@
       "host"
     ]
   },
-  "host": ["host"]
+  "host": ["host"],
+  "hostMethods": ["bot.task.*"]
 }

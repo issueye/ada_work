@@ -14,6 +14,7 @@ import (
 
 	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
 	tools "github.com/issueye/ada_go_v2/plugins/seam/tools"
+	"github.com/issueye/ada_jsrt/pluginhost"
 )
 
 type blockingRPC struct {
@@ -108,5 +109,50 @@ func TestHostRPCInvokeBindsSessionAndHeartbeats(t *testing.T) {
 	var parsed map[string]any
 	if err := json.Unmarshal([]byte(out), &parsed); err != nil || parsed["bots"] == nil {
 		t.Fatalf("返回值不是 JSON 对象: %v %s", err, out)
+	}
+}
+
+// TestInvokeRequiresHostMethodsDeclaration 守住方法级授权:
+// 声明 host:["host"] 只开放入口,invoke 的方法必须在清单
+// hostMethods 声明;未声明(含零声明)一律 EDENIED,内置不例外。
+func TestInvokeRequiresHostMethodsDeclaration(t *testing.T) {
+	reg := rpc.NewRegistry()
+	fake := &blockingRPC{delay: 0}
+	if _, err := reg.Set(fake); err != nil {
+		t.Fatal(err)
+	}
+	services := func(name string) (any, bool) {
+		if name == rpc.ServiceName {
+			return reg, true
+		}
+		return nil, false
+	}
+	invoke := func(declared []string, method string) error {
+		info := pluginhost.CallInfo{PluginID: "demo", SessionID: "sess-1",
+			Services: services, HostMethods: declared}
+		_, err := call(context.Background(), info, "invoke",
+			[]byte(`{"method":"`+method+`","params":{}}`))
+		return err
+	}
+	if err := invoke([]string{"memory.*"}, "memory.search"); err != nil {
+		t.Fatalf("已声明前缀下的方法应放行: %v", err)
+	}
+	if err := invoke([]string{"bot.send"}, "bot.send"); err != nil {
+		t.Fatalf("已声明的精确方法应放行: %v", err)
+	}
+	for _, tc := range []struct {
+		declared []string
+		method   string
+	}{
+		{[]string{"memory.*"}, "bot.send"},
+		{[]string{"bot.send"}, "bot.task.create"},
+		{nil, "memory.search"},
+		{[]string{}, "notify"},
+	} {
+		err := invoke(tc.declared, tc.method)
+		if err == nil || !strings.Contains(err.Error(), "EDENIED") ||
+			!strings.Contains(err.Error(), "hostMethods") {
+			t.Fatalf("未声明方法 %q(声明 %v)应 EDENIED 拒绝,实际: %v", tc.method, tc.declared, err)
+		}
 	}
 }

@@ -49,6 +49,12 @@ type Inject = ada_plugin.Inject
 // 未知字段一律报错:清单是契约,拼错的字段如果被静默忽略,作者会以为它生效了。
 type Manifest = ada_plugin.PluginManifest
 
+// HostMethodAllowed 报告 hostMethods 声明是否放行反向方法 method
+// (口径见 ada_plugin.HostMethodAllowed,门禁与 dispatch 共用一份)。
+func HostMethodAllowed(declared []string, method string) bool {
+	return ada_plugin.HostMethodAllowed(declared, method)
+}
+
 // Skill 是插件自带技能的声明(名称/描述/路径)。
 type Skill = ada_plugin.Skill
 

@@ -4,9 +4,8 @@ package pluginhost
 //
 // 它只做「文本里的 ${VAR} 展开」,不改变 process.env 白名单;但对
 // **密钥类变量**直接拒绝,避免它成为绕过 secrets 链的第二条读取通道。
-// env 是 opt-in 命名空间:清单未声明 host 时不开放,显式声明
-// host: ["env"](或 "*")才可用——展开能读到宿主进程的任意环境变量,
-// 不能让未声明的旧插件自动继承。
+// env 必须显式声明 host: ["env"](或 "*")才可用,未声明 host 的
+// 插件零命名空间——展开能读到宿主进程的任意环境变量,不能自动继承。
 
 import (
 	"context"
@@ -19,8 +18,7 @@ import (
 // EnvModule 返回 ada:env 的宿主模块贡献。
 func EnvModule() HostModule {
 	return Module{
-		NS:             "env",
-		OptInNamespace: true,
+		NS: "env",
 		ShimJS: `const host = globalThis.__adaHost;
 export function expand(text) {
   return JSON.parse(host.dispatch("env", "expand", JSON.stringify({ text: String(text === undefined || text === null ? "" : text) }))).value;

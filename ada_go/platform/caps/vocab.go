@@ -24,17 +24,15 @@ type capDecl struct {
 	Namespace string
 	Forms     []string
 	// Free 是自由形态(以 .* 结尾)的段数语义:one=恰一段非空,
-	// many=一段以上(rpc.call.<method> 可多段),
 	// optional-one=可空的一段(ui. 的历史形态)。
 	Free map[string]string
 	// Host 是该 caps 对应的 host 命名空间;空表示无 host 入口
 	// (config 由 kernel 注入、ui 对应 ui.capabilities)。
 	Host []string
-	// FormHosts 按形态前缀细分映射(如 rpc.call→host、
-	// rpc.listen→net),最长前缀命中优先于 Host。
+	// FormHosts 按形态前缀细分映射,最长前缀命中优先于 Host。
 	FormHosts map[string][]string
 	MinTrust  Trust
-	// FormTrust 按形态前缀覆盖最低信任(如 fs.write、rpc.call)。
+	// FormTrust 按形态前缀覆盖最低信任(如 fs.write)。
 	FormTrust map[string]Trust
 }
 

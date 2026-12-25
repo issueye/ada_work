@@ -152,3 +152,55 @@ func TestMechanismForValidation(t *testing.T) {
 		}
 	}
 }
+
+// hostMethods:反向方法白名单的形状校验与匹配口径。
+// 未声明 = 零反向方法,通配只许尾部 .*,裸 * 不是一种声明。
+func TestHostMethodsValidateAndMatch(t *testing.T) {
+	base := func() *PluginManifest {
+		return &PluginManifest{ID: "demo", Version: "0.1.0", Kind: "ts",
+			Entry: "plugin.ts", Host: []string{"host"}}
+	}
+	ok := base()
+	ok.HostMethods = []string{"memory.*", "bot.send", "notify", "bot.task.stopSession"}
+	if err := ok.ValidateAgent(); err != nil {
+		t.Fatalf("合法 hostMethods 应通过: %v", err)
+	}
+	for _, bad := range []string{"*", "memory.*.search", "memory.", ".memory", "memory..search", "memory search", "9memory.search", ""} {
+		m := base()
+		m.HostMethods = []string{bad}
+		if err := m.ValidateAgent(); err == nil {
+			t.Fatalf("hostMethods %q 应非法", bad)
+		}
+	}
+	dup := base()
+	dup.HostMethods = []string{"memory.*", "memory.*"}
+	if err := dup.ValidateAgent(); err == nil {
+		t.Fatal("hostMethods 重复声明应报错")
+	}
+	noHost := base()
+	noHost.Host = []string{"fs"}
+	noHost.HostMethods = []string{"memory.*"}
+	if err := noHost.ValidateAgent(); err == nil {
+		t.Fatal("声明 hostMethods 但 host 未含 host 命名空间应报错")
+	}
+	goKind := base()
+	goKind.Kind = "go"
+	goKind.HostMethods = []string{"memory.*"}
+	if err := goKind.ValidateAgent(); err == nil {
+		t.Fatal("kind=go 声明 hostMethods 应报错")
+	}
+
+	declared := []string{"memory.*", "bot.send"}
+	for method, want := range map[string]bool{
+		"memory.search": true, "memory.a.b": true, "memory": false,
+		"bot.send": true, "bot.list": false, "bot.task.create": false,
+		"notify": false,
+	} {
+		if got := HostMethodAllowed(declared, method); got != want {
+			t.Fatalf("HostMethodAllowed(%v, %q) = %v, want %v", declared, method, got, want)
+		}
+	}
+	if HostMethodAllowed(nil, "memory.search") {
+		t.Fatal("未声明 hostMethods 应为零反向方法")
+	}
+}

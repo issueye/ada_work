@@ -17,5 +17,6 @@
       "path": "${PLUGIN_PATH}/skills/bot-guide/SKILL.md"
     }
   ],
-  "host": ["host"]
+  "host": ["host"],
+  "hostMethods": ["bot.add", "bot.list", "bot.read", "bot.search", "bot.send", "bot.templates", "bot.update", "bot.wake"]
 }

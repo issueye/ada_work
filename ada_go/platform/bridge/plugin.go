@@ -60,9 +60,13 @@ type Options struct {
 	// kernel 在挂载时先 s.Apply(默认值+校验),JS 的 apply 拿到的是补全后的配置。
 	ConfigSchema *schema.Schema
 	// HostAllow 来自清单的 host 字段:允许的宿主命名空间白名单。
-	// nil 表示未声明——零命名空间(第三方默认收紧);显式给出(含空)
-	// 只开放列出的命名空间。内置兼容旧名单由 loader 显式构造。
+	// nil 表示未声明——零命名空间,内置插件也不例外;显式给出(含空)
+	// 只开放列出的命名空间,没有兼容名单。
 	HostAllow []string
+	// HostMethods 来自清单的 hostMethods 字段:ada:host.invoke 可调的
+	// 宿主反向方法白名单。nil/空 = 零反向方法,含内置插件一律如此;
+	// bridge 只透传给 pluginhost 会话,方法级门禁在 ada:host 贡献者。
+	HostMethods []string
 	// Pool 是 worker 槽位数(来自清单 runtime.pool):0/1 为单 Runtime(默认)。
 	// >1 仅允许清单声明 stateless:true 的 TS 插件:每个 slot 是独立 jsrt.Runtime,
 	// 工具调用与 waterfall 按轮询派到各 slot;事件监听、服务方法仍只用 slot 0。
@@ -498,7 +502,7 @@ func (p *Plugin) Apply(ctx contract.Context, cfg contract.Config) (contract.Disp
 		return nil, contract.Fail(contract.CodeServiceMissing,
 			"JS 插件 %s 装配失败:host.modules 服务类型不是 *pluginhost.Registry", p.opts.Name)
 	}
-	hostSession := hostRegistry.OpenWithLookup(pluginhost.Consumer{PluginID: p.opts.Name}, p.opts.HostAllow, ctx.TryService)
+	hostSession := hostRegistry.OpenWithLookup(pluginhost.Consumer{PluginID: p.opts.Name, HostMethods: p.opts.HostMethods}, p.opts.HostAllow, ctx.TryService)
 	defer func() {
 		if !applyOK {
 			_ = hostSession.Close(context.Background())

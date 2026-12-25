@@ -19,6 +19,7 @@ import (
 	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	tools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	"github.com/issueye/ada_jsrt/pluginhost"
+	"github.com/issueye/ada_plugin"
 )
 
 // init 自注册:贡献者声明自己,中心清单不再枚举(见 platform/hostmod)。
@@ -82,6 +83,14 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 		}
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, fmt.Errorf("host.invoke 的参数不是合法 JSON: %w", err)
+		}
+		// 方法级授权:清单 hostMethods 未声明的方法直接拒绝,含内置
+		// 插件一律如此——声明 host:["host"] 只开放 ada:host 入口,
+		// 不等于可调全部反向方法。直调 dispatch 同样走这里。
+		if method := strings.TrimSpace(req.Method); !ada_plugin.HostMethodAllowed(info.HostMethods, method) {
+			return nil, seamhost.Denied(fmt.Sprintf(
+				"插件 %s 未在清单 hostMethods 声明反向方法 %q,拒绝调用(已声明: %s)",
+				info.PluginID, method, declaredOrNone(info.HostMethods)))
 		}
 		// 外层工具调用坐标经 CallInfo 机制字段重建(心跳归因)。
 		hasCall := info.CallAttrs != nil
@@ -227,4 +236,12 @@ func hostRPCInvoke(ctx context.Context, reg *seamhost.Registry, toolsReg *tools.
 		body = []byte("null")
 	}
 	return string(body), nil
+}
+
+// declaredOrNone 把已声明的反向方法列进拒绝文案,方便作者对照补声明。
+func declaredOrNone(declared []string) string {
+	if len(declared) == 0 {
+		return "(无)"
+	}
+	return strings.Join(declared, ", ")
 }

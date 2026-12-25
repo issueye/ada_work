@@ -134,14 +134,16 @@ func (r Runner) Uninstall(args []string, out, errOut io.Writer) int {
 	})
 }
 
-// permissions 是安装同意要覆盖的全部权限面:三类声明缺一不可——
+// permissions 是安装同意要覆盖的全部权限面:四类声明缺一不可——
 // caps(seam 调用授权)、host(TS 宿主命名空间白名单)、
+// hostMethods(ada:host.invoke 可调的宿主反向方法)、
 // ui.capabilities(桌面宿主服务白名单)。只看 caps 会让
 // host:["shell","secrets"] 的插件绕过同意直接安装。
 type permissions struct {
-	caps []string
-	host []string
-	ui   []string
+	caps        []string
+	host        []string
+	hostMethods []string
+	ui          []string
 }
 
 func permissionsOf(info *install.Info) permissions {
@@ -149,12 +151,12 @@ func permissionsOf(info *install.Info) permissions {
 		return permissions{}
 	}
 	m := info.Manifest
-	return permissions{caps: m.Caps, host: m.Host, ui: m.UICapabilities()}
+	return permissions{caps: m.Caps, host: m.Host, hostMethods: m.HostMethods, ui: m.UICapabilities()}
 }
 
-// any 报告是否声明了任一权限;三类全空才可免同意直接安装。
+// any 报告是否声明了任一权限;四类全空才可免同意直接安装。
 func (p permissions) any() bool {
-	return len(p.caps) > 0 || len(p.host) > 0 || len(p.ui) > 0
+	return len(p.caps) > 0 || len(p.host) > 0 || len(p.hostMethods) > 0 || len(p.ui) > 0
 }
 
 // permissionLines 把全部权限逐类展示(空类写「(无)」,不藏匿)。
@@ -166,11 +168,12 @@ func permissionLines(info *install.Info) string {
 		}
 		return label + ": " + strings.Join(items, ", ") + "\n"
 	}
-	return line("能力", p.caps) + line("宿主命名空间", p.host) + line("界面能力", p.ui)
+	return line("能力", p.caps) + line("宿主命名空间", p.host) +
+		line("宿主反向方法", p.hostMethods) + line("界面能力", p.ui)
 }
 
 // consent 是安装/升级共用的同意检查:声明任一权限(caps/host/
-// ui.capabilities)的插件都需要 -yes;拒绝即不安装(调用方在
+// hostMethods/ui.capabilities)的插件都需要 -yes;拒绝即不安装(调用方在
 // consent 报错时不会走到落盘)。无 caps 但有 host/ui 权限同样拦截。
 func consent(info *install.Info, yes bool, out, errOut io.Writer) error {
 	if !permissionsOf(info).any() || yes {

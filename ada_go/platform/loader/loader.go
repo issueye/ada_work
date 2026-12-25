@@ -74,15 +74,8 @@ func Lookup(opts Options) func(m *plugin.Manifest) (contract.Plugin, error) {
 			if m.Runtime != nil {
 				pool = m.Runtime.Pool
 			}
-			hostAllow := m.Host
-			if hostAllow == nil && m.Trust == "builtin" {
-				// 内置兼容期:未声明 host 的内置插件暂时按旧名单开放并告警,
-				// 促使清单补声明;第三方未声明一律零命名空间,不走这里。
-				if opts.Logf != nil {
-					opts.Logf("警告: 内置插件 %s 未声明 host 白名单,兼容期按旧名单开放(除 env 外全部),请在 plugin.json 补 host 声明", m.ID)
-				}
-				hostAllow = bridge.LegacyHostNamespaces()
-			}
+			// host/hostMethods 未声明即零命名空间/零反向方法,内置插件
+			// 也不例外:声明覆盖由 catalog 门禁静态扫描守住,不设兼容名单。
 			// TS 插件的机制依赖服务(hostmod.ServiceName,ada:* 宿主
 			// 模块注册表):声明为可选 inject 只为装配排序——提供者
 			// (清单 mechanismFor:["ts"])在场时先于 TS 插件 Apply;
@@ -94,7 +87,7 @@ func Lookup(opts Options) func(m *plugin.Manifest) (contract.Plugin, error) {
 			}
 			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
 				Inject:       contract.Inject{Names: m.Inject.Required, Optional: optional, MinVersion: injectMinVersions(m), MaxVersion: injectMaxVersions(m)},
-				ConfigSchema: cfgSchema, HostAllow: hostAllow, Pool: pool, CPUBudget: opts.CPUBudget,
+				ConfigSchema: cfgSchema, HostAllow: m.Host, HostMethods: m.HostMethods, Pool: pool, CPUBudget: opts.CPUBudget,
 				ProvideVersions: provideMajors(m)})
 		case "ui":
 			return nil, fmt.Errorf("loader: 插件 %q 只有界面(kind=ui),没有 agent 实现;它只能装给桌面宿主", m.ID)

@@ -17,5 +17,6 @@
       "path": "${PLUGIN_PATH}/skills/bus-guide/SKILL.md"
     }
   ],
-  "host": ["host", "prompt"]
+  "host": ["host", "prompt"],
+  "hostMethods": ["bot.send", "bus.drain", "bus.list", "bus.publish", "bus.subscribe", "bus.unsubscribe"]
 }

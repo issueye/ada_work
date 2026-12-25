@@ -80,6 +80,7 @@ type sources struct {
 	manifestInject          string
 	manifestCaps            string
 	manifestHost            string
+	manifestHostMethods     string
 	manifestTrust           string
 	injectRequired          string
 	injectOptional          string
@@ -113,8 +114,7 @@ func loadSources() (*sources, error) {
 		return nil, fmt.Errorf("sdkgen: fiber 状态字符串有重复或未知值: %v", s.fiberStates)
 	}
 
-	// caps↔host 映射按形态逐个问词表再取并集(rpc.call→host、
-	// rpc.listen.*→net 因此在命名空间层呈现为 host|net)。
+	// caps↔host 映射按形态逐个问词表再取并集。
 	for _, ns := range s.capNamespaces {
 		s.capHosts[ns] = nil
 	}
@@ -163,6 +163,7 @@ func loadSources() (*sources, error) {
 		{&s.manifestInject, manifest, "Inject"},
 		{&s.manifestCaps, manifest, "Caps"},
 		{&s.manifestHost, manifest, "Host"},
+		{&s.manifestHostMethods, manifest, "HostMethods"},
 		{&s.manifestTrust, manifest, "Trust"},
 		{&s.injectRequired, inject, "Required"},
 		{&s.injectOptional, inject, "Optional"},
@@ -260,7 +261,7 @@ export type CapNamespace = %s
 
 /**
  * caps 能力名(platform/caps 形态词表)。末尾自由段是模板段:
- * config.<name> / secrets.<name> / ui.<name> / rpc.call.<method>。
+ * config.<name> / secrets.<name> / ui.<name>。
  * 类型只保证形态合法;是否被授予由 caps 授权表在调用点判定。
  */
 export type Cap = %s
@@ -268,7 +269,6 @@ export type Cap = %s
 /**
  * caps 命名空间 → 对应的 host 命名空间。never 表示该 caps 没有 host
  * 对应入口(config 由 kernel 注入、ui 对应 ui.capabilities)。
- * rpc 按子项细分:rpc.call 对应 host,rpc.listen.* 对应 net。
  */
 export interface CapHostNamespaces {
 %s}
@@ -328,11 +328,14 @@ export interface ServiceVersionDeclaration {
 /**
  * 清单的权限声明部分:%s 约束 seam 调用链,%s 约束 TS 脚本能调到的
  * 宿主命名空间,两套词表管同一批资源的两个入口,对应关系见
- * CapHostNamespaces。%s 取值见 TrustLevel。
+ * CapHostNamespaces。%s 是 ada:host.invoke 可调的宿主反向方法
+ * 白名单(精确名如 "bot.send",或尾部通配如 "memory.*";未声明 =
+ * 零反向方法,内置插件也不例外)。%s 取值见 TrustLevel。
  */
 export interface ManifestPermissionDeclaration {
   %s?: Cap[]
   %s?: HostGrant[]
+  %s?: string[]
   %s?: TrustLevel
 }
 
@@ -365,8 +368,8 @@ export interface ServiceSpec {
 		s.injectRequired, s.injectOptional, s.injectVersions,
 		s.manifestProvideVersions,
 		s.manifestProvide, s.manifestProvideVersions, s.manifestInject,
-		s.manifestCaps, s.manifestHost, s.manifestTrust,
-		s.manifestCaps, s.manifestHost, s.manifestTrust,
+		s.manifestCaps, s.manifestHost, s.manifestHostMethods, s.manifestTrust,
+		s.manifestCaps, s.manifestHost, s.manifestHostMethods, s.manifestTrust,
 		s.manifestInject, s.injectVersions,
 	)
 	return b.String()
@@ -418,7 +421,7 @@ func (s *sources) renderReference() string {
 	b.WriteString(`
 ## caps 能力形态(清单 caps)
 
-末尾 ` + "`.*`" + ` 是自由段(config.` + "`<name>`" + `、secrets.` + "`<name>`" + `、ui.` + "`<name>`" + `、rpc.call.` + "`<method>`" + `)。
+末尾 ` + "`.*`" + ` 是自由段(config.` + "`<name>`" + `、secrets.` + "`<name>`" + `、ui.` + "`<name>`" + `)。
 最低信任是持有该能力所需的信任等级下限。
 
 | 形态 | 对应 host | 最低信任 |

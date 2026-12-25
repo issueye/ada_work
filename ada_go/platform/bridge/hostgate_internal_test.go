@@ -55,14 +55,4 @@ func TestHostVocabularyAligned(t *testing.T) {
 			t.Errorf("host 词表里的 %q 没有入口(死词),请接贡献者/字段或删词", ns)
 		}
 	}
-	// 兼容旧名单 = 词表减 opt-in(env)。
-	legacy := LegacyHostNamespaces()
-	if len(legacy) != len(caps.HostNamespaces())-1 {
-		t.Fatalf("兼容旧名单应为词表减 env,实际 %v", legacy)
-	}
-	for _, ns := range legacy {
-		if ns == "env" {
-			t.Fatal("兼容旧名单不应含 env(opt-in)")
-		}
-	}
 }

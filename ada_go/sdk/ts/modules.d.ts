@@ -97,6 +97,8 @@ declare module "ada:host" {
   export function read(path: string, line?: number, limit?: number): any
   export function write(path: string, content: string): any
   export function caps(): any
+  // invoke 调宿主反向方法:方法必须在清单 hostMethods 声明
+  // (精确名如 "bot.send",或尾部通配如 "memory.*"),未声明 EDENIED。
   export function invoke(method: string, params?: any, options?: { progress?: string }): any
 }
 

@@ -63,7 +63,6 @@ func TestCapHostMappingAligned(t *testing.T) {
 		"fs.write":        {"fs"},
 		"exec":            {"shell", "jobs"},
 		"secrets.API_KEY": {"secrets"},
-		"rpc.call":        {"host"},
 		"rpc.listen.tcp":  {"net"},
 		"config.bot":      {},
 		"ui":              {},

@@ -55,8 +55,9 @@ type Client interface {
 // HostInvoker 是可选扩展:实现它的 client 才能接收扩展方法的调用。
 //
 // 它不并进 Client:只支持文件读写的宿主仍应满足基础契约;调用方用类型断言
-// 判断,缺失时按 EUNIMPLEMENTED 处理。方法名是普通 RPC 方法名(如 "bot.list"),
-// 不再有 RPC 的命名空间门禁。
+// 判断,缺失时按 EUNIMPLEMENTED 处理。方法名是普通 RPC 方法名(如 "bot.list");
+// 调用方插件必须在清单 hostMethods 里声明该方法(精确名或尾部通配),
+// 未声明由 ada:host 贡献者在 dispatch 前以 EDENIED 拒绝。
 type HostInvoker interface {
 	Invoke(ctx context.Context, sessionID, method string, params map[string]any, out any) error
 }
@@ -118,6 +119,11 @@ func (r *Registry) Available() bool {
 
 // Unimplemented 表示宿主未声明该能力。
 func Unimplemented(msg string) error { return seamerr.Unimplemented("host", msg) }
+
+// Denied 构造 EDENIED:插件未在清单 hostMethods 声明该反向方法。
+func Denied(msg string) error {
+	return seamerr.New(seamerr.ErrDenied, "host", msg, false)
+}
 
 // Invalid 构造 EINVALID。
 func Invalid(msg string) error {

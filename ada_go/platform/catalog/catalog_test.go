@@ -262,3 +262,142 @@ var (
 	adaModulePattern = regexp.MustCompile(`ada:([a-z][a-z0-9-]*)`)
 	dispatchPattern  = regexp.MustCompile(`dispatch\(\s*"([a-z][a-z0-9-]*)"`)
 )
+
+// TestBuiltinTSPluginsDeclareHostMethods 是 host.invoke 方法级授权的门禁:
+// 内置 TS 插件实际调用的反向方法必须被清单 hostMethods 覆盖,声明了
+// 却没用到的条目也报错(最小权限,防声明腐烂)。未声明 = 零反向方法,
+// 内置插件不设兼容名单——漏声明在这里失败,而不是运行期 EDENIED。
+// 扫描形态:invoke("bot.send") 精确、invoke("memory." + x) 前缀拼接、
+// dispatch("host","invoke",{method:"skill.touch"}) 直调。
+func TestBuiltinTSPluginsDeclareHostMethods(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "plugins"))
+	if err != nil {
+		t.Fatalf("解析插件根目录失败: %v", err)
+	}
+	var manifests []string
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == "ui") {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() && d.Name() == "plugin.json" {
+			manifests = append(manifests, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("扫描插件清单失败: %v", err)
+	}
+	callers := 0
+	for _, path := range manifests {
+		m, err := plugin.Load(filepath.Dir(path))
+		if err != nil {
+			t.Fatalf("加载清单 %s 失败: %v", path, err)
+		}
+		if m.Kind != "ts" {
+			continue
+		}
+		exact, prefixes := scanHostMethodUsage(t, filepath.Dir(path))
+		if len(exact) == 0 && len(prefixes) == 0 {
+			if len(m.HostMethods) > 0 {
+				t.Errorf("内置 TS 插件 %s 声明了 hostMethods %v 但源码没有 invoke 调用,请删冗余声明", m.ID, m.HostMethods)
+			}
+			continue
+		}
+		callers++
+		for method := range exact {
+			if !plugin.HostMethodAllowed(m.HostMethods, method) {
+				t.Errorf("内置 TS 插件 %s 调用反向方法 %q,但 hostMethods %v 未覆盖", m.ID, method, m.HostMethods)
+			}
+		}
+		for prefix := range prefixes {
+			// 前缀拼接的实际方法未知,用探针方法核对声明能覆盖该前缀。
+			if !plugin.HostMethodAllowed(m.HostMethods, prefix+"__probe") {
+				t.Errorf("内置 TS 插件 %s 以前缀 %q 拼接调用反向方法,但 hostMethods %v 未覆盖", m.ID, prefix, m.HostMethods)
+			}
+		}
+		for _, declared := range m.HostMethods {
+			if !hostMethodDeclarationUsed(declared, exact, prefixes) {
+				t.Errorf("内置 TS 插件 %s 的 hostMethods 条目 %q 没有对应调用,请删冗余声明", m.ID, declared)
+			}
+		}
+	}
+	if callers == 0 {
+		t.Fatal("没有扫到调用反向方法的内置 TS 插件,门禁失效")
+	}
+}
+
+// hostMethodDeclarationUsed 判断一条声明是否被实际调用用到:
+// 精确条目要有同名调用或落在某个拼接前缀下;通配条目要覆盖
+// 某个精确调用,或与拼接前缀同域。
+func hostMethodDeclarationUsed(declared string, exact, prefixes map[string]bool) bool {
+	for method := range exact {
+		if plugin.HostMethodAllowed([]string{declared}, method) {
+			return true
+		}
+	}
+	for prefix := range prefixes {
+		if plugin.HostMethodAllowed([]string{declared}, prefix+"__probe") ||
+			strings.HasPrefix(declared, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// scanHostMethodUsage 静态扫描插件后端源码实际调用的反向方法。
+// 只认 ada:host 的 invoke:文件须 import "ada:host",或直调
+// dispatch("host", "invoke", ...)——ada:tools 的同名 invoke 不算。
+func scanHostMethodUsage(t *testing.T, dir string) (exact, prefixes map[string]bool) {
+	t.Helper()
+	exact, prefixes = map[string]bool{}, map[string]bool{}
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case "ui", "skills", "node_modules":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		switch filepath.Ext(d.Name()) {
+		case ".ts", ".tsx", ".js", ".jsx", ".mjs":
+		default:
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		src := string(data)
+		if strings.Contains(src, `"ada:host"`) {
+			for _, match := range invokePrefixPattern.FindAllStringSubmatch(src, -1) {
+				prefixes[match[1]] = true
+			}
+			for _, match := range invokeExactPattern.FindAllStringSubmatch(src, -1) {
+				exact[match[1]] = true
+			}
+		}
+		if dispatchInvokePattern.MatchString(src) {
+			for _, match := range dispatchMethodPattern.FindAllStringSubmatch(src, -1) {
+				exact[match[1]] = true
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("扫描 %s 源码失败: %v", dir, err)
+	}
+	return exact, prefixes
+}
+
+var (
+	invokeExactPattern    = regexp.MustCompile(`\binvoke\(\s*"([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*)"\s*[,)]`)
+	invokePrefixPattern   = regexp.MustCompile(`\binvoke\(\s*"([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*\.)"\s*\+`)
+	dispatchInvokePattern = regexp.MustCompile(`dispatch\(\s*"host"\s*,\s*"invoke"`)
+	dispatchMethodPattern = regexp.MustCompile(`\bmethod:\s*"([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*)"`)
+)

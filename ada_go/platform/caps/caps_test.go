@@ -13,7 +13,7 @@ import (
 func TestParse(t *testing.T) {
 	valid := []string{"fs.read", "fs.write", "exec", "process", "process.isolated",
 		"secrets.GITHUB_TOKEN", "config.ada", "ui",
-		"rpc.call", "rpc.call.agent.session.list", "rpc.listen.tcp", "rpc.listen.unix"}
+		"rpc.listen.tcp", "rpc.listen.unix"}
 	for _, spec := range valid {
 		if _, err := caps.Parse(spec); err != nil {
 			t.Fatalf("%q 应合法: %v", spec, err)
@@ -22,7 +22,7 @@ func TestParse(t *testing.T) {
 	bad := []string{"", "fs", "fs.exec", "exec.x", "process.foo",
 		"net.fetch.example.com", "net.fetch", "net.read.a",
 		"secrets", "config", "shell", "fs.read.deep",
-		"rpc", "rpc.x", "rpc.call.", "rpc.listen", "rpc.listen.foo"}
+		"rpc", "rpc.x", "rpc.call", "rpc.call.memory.search", "rpc.listen", "rpc.listen.foo"}
 	for _, spec := range bad {
 		if _, err := caps.Parse(spec); err == nil {
 			t.Fatalf("%q 应非法", spec)
@@ -32,12 +32,9 @@ func TestParse(t *testing.T) {
 
 // 2. 通配:授予前缀可覆盖目标;命名空间不互相放宽。
 func TestGrantsWildcard(t *testing.T) {
-	g, err := caps.NewGrants("rpc.call", "secrets.*", "fs.read")
+	g, err := caps.NewGrants("secrets.*", "fs.read")
 	if err != nil {
 		t.Fatalf("构造失败: %v", err)
-	}
-	if !g.Has("rpc.call.agent.session.list", "") {
-		t.Fatalf("rpc.call 应覆盖具体方法")
 	}
 	if !g.Has("secrets.GITHUB_TOKEN", "") {
 		t.Fatalf("secrets.* 应覆盖具体名字")
