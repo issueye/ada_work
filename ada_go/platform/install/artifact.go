@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,7 +25,14 @@ const ArtifactTimeout = 30 * time.Second
 // ArtifactMaxFiles 是解包文件数上限。
 const ArtifactMaxFiles = 1000
 
-// FetchArtifact 下载 zip;只允许 http/https,限制大小与超时。
+// FetchArtifact 下载插件 zip;只允许 http/https,限制大小与超时。
+//
+// 分工:zip 是插件包本体(小、要整包解包校验),上限 ArtifactLimit
+// 保留;大文件不进 zip,走 assets 声明 + AssetStore(见 asset.go)。
+// 下载本身与资产共用同一流式引擎(重试退避、落临时文件不进内存),
+// 这里只是下完读入内存供 ExtractZip——zip 有 16MiB 上限,读入安全。
+// 无哈希可验(zip 的信任来自解包后的清单摘要与签名),故不续传:
+// 临时文件用完即删,重试从零下。
 func FetchArtifact(ctx context.Context, source string) ([]byte, error) {
 	u, err := url.Parse(source)
 	if err != nil {
@@ -37,24 +43,21 @@ func FetchArtifact(ctx context.Context, source string) ([]byte, error) {
 	}
 	actx, cancel := context.WithTimeout(ctx, ArtifactTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(actx, http.MethodGet, source, nil)
+	tmp, err := os.CreateTemp("", "ada-artifact-*.zip")
 	if err != nil {
-		return nil, fmt.Errorf("install: 构造 artifact 请求失败: %w", err)
+		return nil, fmt.Errorf("install: 创建 artifact 临时文件失败: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+	// 临时文件已存在且为空,引擎按 offset=0 整文件下;超限删文件报错。
+	store := &AssetStore{}
+	if err := store.fetch(actx, fetchSpec{url: source, partPath: tmpPath, limit: ArtifactLimit}); err != nil {
 		return nil, fmt.Errorf("install: 下载 artifact 失败: %w", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("install: 下载 artifact 失败: HTTP %d", resp.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, ArtifactLimit+1))
+	data, err := os.ReadFile(tmpPath)
 	if err != nil {
 		return nil, fmt.Errorf("install: 读取 artifact 失败: %w", err)
-	}
-	if int64(len(data)) > ArtifactLimit {
-		return nil, fmt.Errorf("install: artifact 超过 %d 字节上限", ArtifactLimit)
 	}
 	return data, nil
 }
