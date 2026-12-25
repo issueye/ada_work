@@ -9,6 +9,7 @@ require (
 	github.com/firede/limu/limumygo v0.5.1
 	github.com/issueye/ada_go_v2 v0.0.0
 	github.com/issueye/ada_jsrt v0.0.0
+	github.com/issueye/ada_plugin v0.0.0
 	github.com/issueye/ada_t v0.0.0-20261124083554-a4f16242a7af
 	github.com/lobehub/lobe-mygo v0.0.0-20261116124832-d88b4ad7f238
 	github.com/oneo-me/onevra/source v0.2026.19
@@ -23,7 +24,8 @@ replace github.com/issueye/ada_t => ../ada_t
 replace github.com/issueye/ada_plugin => ../ada_plugin
 
 // 桌面宿主只 import ada_go 的「线格式 + 控制契约」子包(control-rpc/wire、control-rpc/client、
-// seam/control、seamerr),不 import 任何 agent 实现;这样两端共用同一份
+// seam/control、seamerr)与 L2 基础设施 platform/install(assets 下载缓存引擎,
+// 语义索引模型下载用,批 D3),不 import 任何 agent 实现;这样两端共用同一份
 // 编解码,S3 的 ACP/RPC 双跑才是在比同一件事(ADR 0026)。
 replace github.com/issueye/ada_go_v2 => ../ada_go
 
@@ -36,7 +38,6 @@ require (
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/evanw/esbuild v0.28.2 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
-	github.com/issueye/ada_plugin v0.0.0 // indirect
 	github.com/kr/fs v0.1.0 // indirect
 	github.com/pkg/sftp v1.13.12 // indirect
 	github.com/u-root/u-root v0.16.0 // indirect

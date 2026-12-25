@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 新增：大文件 assets 机制（批 D）
+
+- **清单声明（D1）**：插件清单 `assets[]` 每项 `{name,url,sha256,size,path}`（https、≤2GiB、≤64 项、落点规范相对路径/保留名拒绝），声明进组合摘要 v2 第四分量受签名绑定，安装 consent 逐项展示名称/大小/来源域名；无 assets 时摘要与旧版逐字一致，旧签名不失效。资产本体不进附加文件摘要，下载前后摘要不变。
+- **下载缓存引擎（D2）**：`install.AssetStore` 内容寻址缓存（同哈希跨插件/版本一份）、流式下载 + Range 断点续传、大小/SHA256 校验后原子落缓存、网络错误退避重试、并发单飞、进度节流、配额 LRU 淘汰；`Materialize` 硬链接（跨卷复制）落插件目录不复制大文件。插件 zip 下载共用同一流式引擎。
+- **ada_index 模型改用 assets（D3）**：语义索引模型 potion-code-16M-v2 四文件改为宿主内置 assets 声明（`ada_chat/internal/app/index_model.go`，URL/大小/SHA256 沿用锁定值；不进 index-helper 清单——模型开关是桌面设置默认关、显式开启才下，与插件安装同意/启停三态分离），私有下载实现整删。缓存落数据目录 `assets-cache/`（配额 2GiB、命中验哈希），硬链接落 `models/potion-code-16M-v2/` 传 ada_index；中断可断点续传（旧版整文件重下），失败明示可重试、关时纯 BM25 口径不变。旧版已下载文件启动时按哈希认领进缓存免重下，损坏的只重下该文件，旧 `.part` 清理。
+
 ### 运行时接线（批 C1/C3/C4，不兼容）
 
 - **工具暴露清单单源化（C1）**：单一事实源 `ada_go/scripts/tool-expose.json`（36 工具）；package.ps1 运行时读取、示例 preset 由 `tool-expose-gen` 生成、tool-helper 的 `expose`/`exposeAll` 配置整删改运行时派生隐藏集；删幽灵名 `task_*` 四个；一致性门禁防漏登记。

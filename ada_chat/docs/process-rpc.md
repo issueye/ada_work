@@ -144,8 +144,11 @@ Windows 子进程用 `HideWindow` 隐藏控制台但保留管道句柄。
   ada_index（`ADA_INDEX_EXE`，源码 `plugins/ada_index`）启动参数为
   `--data-dir <数据目录/index>`，语义模型开启且就绪时另加
   `--model-dir <数据目录/models/potion-code-16M-v2>`，关时不传
-  （纯 BM25）；模型默认关、显式开启才下载并整文件 SHA256 校验
-  （`internal/app/index_model.go`）。反向方法 `index.search/touch/
+  （纯 BM25）；模型默认关、显式开启才经通用 assets 机制下载
+  （宿主内置声明 + `install.AssetStore`：断点续传、SHA256 锁定校验、
+  内容寻址缓存 `<数据目录/assets-cache/>`、硬链接落模型目录；
+  旧版已下载文件按哈希认领进缓存免重下，见
+  `internal/app/index_model.go`）。反向方法 `index.search/touch/
   status` 的 root 只认会话绑定的工作区，模型自带 root 被拒；首次
   search/touch 宿主 open-once 自动 `index.open`，不按会话引用计数，
   进程重启后下一次调用重开。

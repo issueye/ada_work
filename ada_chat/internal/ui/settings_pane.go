@@ -468,7 +468,7 @@ func (u *UI) settingsRobotGroups(f *form.Form[app.Prefs]) []components.SettingsG
 		},
 		{
 			ID: "semantic-index-model", Title: "语义索引模型",
-			Description: "开启后下载 potion-code-16M-v2（约 33MB）到数据目录，项目索引可做语义检索；关闭时纯 BM25 关键词检索",
+			Description: "开启后从 HuggingFace 下载 potion-code-16M-v2（约 33MB，支持断点续传）到数据目录，项目索引可做语义检索；关闭时纯 BM25 关键词检索",
 			Keywords:    []string{"语义索引", "模型", "索引", "embedding", "potion", "下载"},
 			Build: func(c *mui.Context) {
 				settingsFieldControl(c, f, "semanticindex", f.Values.SemanticIndexModel, func() {
@@ -478,7 +478,7 @@ func (u *UI) settingsRobotGroups(f *form.Form[app.Prefs]) []components.SettingsG
 		},
 		{
 			ID: "semantic-index-model-status", Title: "模型状态",
-			Description: "下载进度与就绪状态；校验不符的文件会被删除并报错",
+			Description: "下载进度与就绪状态；校验不符会明示失败可重试，中断后断点续传",
 			Keywords:    []string{"语义索引", "模型状态", "下载进度", "重试"},
 			Content: func(c *mui.Context) {
 				u.semanticIndexModelStatus(c, f)

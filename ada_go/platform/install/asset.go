@@ -408,6 +408,54 @@ func (s *AssetStore) materializeOne(ctx context.Context, a plugin.Asset, destDir
 	return nil
 }
 
+// Adopt 把已在盘上的文件按声明认领进缓存:大小与 sha256 都对上才
+// 硬链接(跨卷复制)进内容寻址位置,src 本身保留不动——调用方随后
+// Materialize 会把落点换成指向缓存的链接。给「旧版私有下载目录
+// 迁到 assets 缓存」用,免得已下载的大文件重下。
+//
+// 返回 false 表示没认领:缓存已有(此时返回 true,src 不必再验)、
+// src 不存在/大小不符/哈希不符都不是错误,调用方照常 Ensure 下载
+// 兜底;只有读 src 或写缓存的 IO 失败才返回 error,调用方同样可
+// 忽略并走下载。认领不做配额淘汰,随后的 Ensure 命中会做。
+func (s *AssetStore) Adopt(a plugin.Asset, src string) (bool, error) {
+	if s.Dir == "" {
+		return false, fmt.Errorf("install: AssetStore.Dir 不能为空")
+	}
+	if err := validateAsset(a); err != nil {
+		return false, err
+	}
+	dst := s.cachePath(a.SHA256)
+	if s.cacheHit(dst, a) {
+		s.touch(dst)
+		return true, nil
+	}
+	fi, err := os.Stat(src)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("install: 资产 %q 认领源不可用: %w", a.Name, err)
+	}
+	if !fi.Mode().IsRegular() || fi.Size() != a.Size {
+		return false, nil
+	}
+	sum, err := hashFile(src)
+	if err != nil {
+		return false, err
+	}
+	if sum != a.SHA256 {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return false, fmt.Errorf("install: 创建资产缓存目录失败: %w", err)
+	}
+	if err := linkOrCopy(src, dst); err != nil {
+		return false, fmt.Errorf("install: 资产 %q 认领进缓存失败: %w", a.Name, err)
+	}
+	s.touch(dst)
+	return true, nil
+}
+
 func (s *AssetStore) pin(sha string, delta int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

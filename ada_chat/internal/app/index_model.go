@@ -2,25 +2,30 @@ package app
 
 // 语义索引模型(potion-code-16M-v2)的下载与状态管理。
 //
-// 模型默认关(Prefs.SemanticIndexModel),显式开启才从 HuggingFace 下载
-// 到数据目录 models/potion-code-16M-v2/;关着时 ada_index 不传
-// --model-dir,纯 BM25 照常可用。每个文件流式下载到 .part 临时文件、
-// 整文件 SHA256 校验通过后原子改名;不做断点续传,中断/校验不符都
-// 删掉临时文件,重试时整文件重下(已就绪的文件跳过,不重复下载)。
-// 校验值是探针实测锁定值,下载源换文件会被校验挡下并明示报错,
-// 不会把对不上的文件留给 ada_index 加载。模型文件不进仓库。
+// 模型默认关(Prefs.SemanticIndexModel),显式开启才下载;关着时
+// ada_index 不传 --model-dir,纯 BM25 照常可用。下载本体走通用
+// assets 机制(批 D):四文件声明为 ada_plugin.Asset(URL/大小/SHA256
+// 锁定值在此一处),install.AssetStore 负责流式下载、断点续传、
+// 内容寻址缓存(数据目录 assets-cache/)与校验,Materialize 硬链接
+// 落到模型目录 models/potion-code-16M-v2/ 传给 ada_index,不复制
+// 33MB。这里只剩设置开关、状态机与引擎调用,不再有私有下载实现。
+//
+// 声明放宿主而不是 index-helper 清单:模型开关是桌面设置(默认关、
+// 显式开启才下),与插件安装同意/启停三态是两回事——清单声明会让
+// 安装期下载语义与开关打架,落点还得进插件目录而非宿主数据目录。
+// 宿主内置声明的信任来自随二进制发布的锁定哈希,开启开关即同意
+// 从声明的 HuggingFace 地址下载。模型文件不进仓库。
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/issueye/ada_go_v2/platform/install"
+	plugin "github.com/issueye/ada_plugin"
 )
 
 // IndexHelperPluginID 是 agent 侧索引工具插件的 id:归全局级(见
@@ -31,22 +36,24 @@ const IndexHelperPluginID = "index-helper"
 // IndexModelName 是语义索引模型的目录名与展示名。
 const IndexModelName = "potion-code-16M-v2"
 
-// indexModelBaseURL 是模型文件的下载根;测试用 httptest 替换,不真连外网。
+// indexModelBaseURL 是模型文件的下载根;测试把声明 URL 换成
+// httptest 地址,不真连外网,生产值不变。
 const indexModelBaseURL = "https://huggingface.co/minishlab/potion-code-16M-v2/resolve/main"
 
-// indexModelFile 是一个待下载文件的锁定校验值。
-type indexModelFile struct {
-	Name   string
-	SHA256 string
+// indexModelAssets 是模型四文件的 assets 声明:URL、大小与 SHA256
+// 均为探针实测锁定值,下载源换文件会被引擎校验挡下并明示报错,
+// 不会把对不上的文件留给 ada_index 加载。Path 是模型目录内落点名。
+var indexModelAssets = []plugin.Asset{
+	{Name: "config.json", URL: indexModelBaseURL + "/config.json", SHA256: "148e5691a6fcc553437156859701fba017a1ba5d340b170f17e0f3668fb861a7", Size: 59, Path: "config.json"},
+	{Name: "modules.json", URL: indexModelBaseURL + "/modules.json", SHA256: "a68dcbed0429dcdd5bfdca92b0b03cc30d09122c0a3fcf4758787d4b244e45b2", Size: 278, Path: "modules.json"},
+	{Name: "tokenizer.json", URL: indexModelBaseURL + "/tokenizer.json", SHA256: "107bbdcbad4bff1d299b7a4c3a2fb17c52890688b7dd0e4c9deab79d3c4f3d45", Size: 1024340, Path: "tokenizer.json"},
+	{Name: "model.safetensors", URL: indexModelBaseURL + "/model.safetensors", SHA256: "75cf7a6c2171b230ad19b1e7d8e0b1aee86da5a02af8e7cacedd9921d227623c", Size: 32490072, Path: "model.safetensors"},
 }
 
-// indexModelFiles 是模型文件清单与 SHA256 锁定值(探针实测)。
-var indexModelFiles = []indexModelFile{
-	{Name: "config.json", SHA256: "148e5691a6fcc553437156859701fba017a1ba5d340b170f17e0f3668fb861a7"},
-	{Name: "modules.json", SHA256: "a68dcbed0429dcdd5bfdca92b0b03cc30d09122c0a3fcf4758787d4b244e45b2"},
-	{Name: "tokenizer.json", SHA256: "107bbdcbad4bff1d299b7a4c3a2fb17c52890688b7dd0e4c9deab79d3c4f3d45"},
-	{Name: "model.safetensors", SHA256: "75cf7a6c2171b230ad19b1e7d8e0b1aee86da5a02af8e7cacedd9921d227623c"},
-}
+// indexModelCacheQuota 是 assets 缓存配额:2GiB 软上限,模型本体约
+// 33MB,给未来共用同一缓存的资产留量;超额按 LRU 淘汰缓存条目,
+// 已硬链接落盘的模型文件不受影响。
+const indexModelCacheQuota = 2 << 30
 
 // IndexModelState 是模型下载状态机的展示态。
 type IndexModelState int
@@ -68,8 +75,8 @@ type IndexModelStatus struct {
 	Enabled    bool   // Prefs 开关当前值
 	Dir        string // 模型目录(数据目录 models/potion-code-16M-v2)
 	File       string // 下载中的文件名
-	DoneBytes  int64  // 当前文件已下载字节
-	TotalBytes int64  // 当前文件总字节;服务器没给 Content-Length 时为 0
+	DoneBytes  int64  // 当前文件已下载字节(含续传前缀)
+	TotalBytes int64  // 当前文件总字节(声明大小)
 	Err        string // 失败原因(State=Failed 时)
 }
 
@@ -115,7 +122,8 @@ func (a *App) IndexCacheDir() string {
 	return filepath.Join(os.TempDir(), "ada_chat-index")
 }
 
-// IndexModelDir 是模型落盘目录:数据目录 models/potion-code-16M-v2/。
+// IndexModelDir 是模型落盘目录:数据目录 models/potion-code-16M-v2/,
+// assets 硬链接落点,也是传给 ada_index 的 --model-dir。
 // 数据目录拿不到时返回空串(模型无处落盘,按未就绪处理)。
 func (a *App) IndexModelDir() string {
 	dir := a.DataDir()
@@ -125,14 +133,23 @@ func (a *App) IndexModelDir() string {
 	return filepath.Join(dir, "models", IndexModelName)
 }
 
+// indexAssetsCacheDir 是 assets 内容寻址缓存:数据目录 assets-cache/,
+// 跨模型版本复用同一哈希本体。数据目录拿不到时返回空串。
+func (a *App) indexAssetsCacheDir() string {
+	dir := a.DataDir()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "assets-cache")
+}
+
 // indexModelManager 是下载状态机;App 懒建一份,设置页与插件宿主共用。
 type indexModelManager struct {
-	dir     string
-	baseURL string
-	client  *http.Client
-	files   []indexModelFile
-	// onChange 在进度/状态变化时回调(已节流),供界面重绘与宿主刷新
-	// ada_index 启动参数;回调里不要阻塞。
+	dir    string // 模型落盘目录(Materialize 目标)
+	assets []plugin.Asset
+	store  *install.AssetStore
+	// onChange 在进度/状态变化时回调(引擎已节流),供界面重绘与宿主
+	// 刷新 ada_index 启动参数;回调里不要阻塞。
 	onChange func()
 
 	mu          sync.Mutex
@@ -142,26 +159,32 @@ type indexModelManager struct {
 	done        int64
 	total       int64
 	err         string
-	// verified 记录本进程内已校验通过的文件名 -> 校验时的文件大小;
-	// 就绪判定靠它 + 文件仍在,避免每帧把 33MB 模型重算一遍哈希。
-	verified map[string]int64
+	// ready 表示本进程内已完成一次 Materialize(下载或缓存命中且
+	// 校验通过);就绪判定靠它 + 落盘文件仍在且大小相符,避免每帧
+	// 把 33MB 模型重算一遍哈希。
+	ready bool
 }
 
-func newIndexModelManager(dir string, onChange func()) *indexModelManager {
+func newIndexModelManager(dir, cacheDir string, onChange func()) *indexModelManager {
 	return &indexModelManager{
-		dir:      dir,
-		baseURL:  indexModelBaseURL,
-		client:   &http.Client{},
-		files:    indexModelFiles,
+		dir:    dir,
+		assets: indexModelAssets,
+		store: &install.AssetStore{
+			Dir:   cacheDir,
+			Quota: indexModelCacheQuota,
+			// 命中也全量验哈希:模型目录与缓存同 inode(硬链接),
+			// 重启后 33MB 哈希一遍的成本可忽略,换回旧实现
+			// 「重启先校验才传 --model-dir」的完整性口径。
+			VerifyOnHit: true,
+		},
 		onChange: onChange,
-		verified: map[string]int64{},
 	}
 }
 
-// status 返回当前快照。文件齐全但本进程没校验过时(重启后模型已在
-// 盘上)不在这里算哈希——那会卡住调用方;verifyOnDisk 在后台补校验,
-// 校验完成前按未就绪报,ada_index 先纯 BM25,校验通过后经 onChange
-// 刷新启动参数。校验不符的文件直接删除并报错,不留坏模型。
+// status 返回当前快照。本进程还没完成过 Materialize 时(重启后
+// 模型已在盘上)不在这里验哈希——那会卡住调用方;startDownload 在
+// 后台走缓存命中校验,完成前按未就绪报,ada_index 先纯 BM25,
+// 就绪后经 onChange 刷新启动参数整代重启。
 func (m *indexModelManager) status(enabled bool) IndexModelStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -181,33 +204,30 @@ func (m *indexModelManager) status(enabled bool) IndexModelStatus {
 	return st
 }
 
-// readyLocked 报告全部文件都在盘上且本进程校验通过。调用方持 mu。
+// readyLocked 报告模型已就绪且落盘文件仍在、大小与声明相符。
+// 调用方持 mu。
 func (m *indexModelManager) readyLocked() bool {
-	if m.dir == "" {
+	if !m.ready || m.dir == "" {
 		return false
 	}
-	for _, f := range m.files {
-		size, ok := m.verified[f.Name]
-		if !ok {
-			return false
-		}
-		info, err := os.Stat(filepath.Join(m.dir, f.Name))
-		if err != nil || info.IsDir() || info.Size() != size {
+	for _, a := range m.assets {
+		info, err := os.Stat(filepath.Join(m.dir, filepath.FromSlash(a.Path)))
+		if err != nil || info.IsDir() || info.Size() != a.Size {
 			return false
 		}
 	}
 	return true
 }
 
-// startDownload 后台下载缺失文件;已在下载或已就绪时是空操作。
-// 返回是否真的启动了下载。
+// startDownload 后台确保模型就绪(认领旧文件 + Materialize);已在
+// 下载或已就绪时是空操作。返回是否真的启动了。
 func (m *indexModelManager) startDownload() bool {
 	m.mu.Lock()
 	if m.downloading || m.readyLocked() {
 		m.mu.Unlock()
 		return false
 	}
-	if m.dir == "" {
+	if m.dir == "" || m.store.Dir == "" {
 		m.err = "数据目录不可用,模型无处落盘"
 		m.mu.Unlock()
 		m.notify()
@@ -224,7 +244,8 @@ func (m *indexModelManager) startDownload() bool {
 	return true
 }
 
-// cancelDownload 中止进行中的下载(关开关时);临时文件由下载协程清理。
+// cancelDownload 中止进行中的下载(关开关时);断点 .part 留在缓存
+// 里,下次开启续传,不再整文件重下。
 func (m *indexModelManager) cancelDownload() {
 	m.mu.Lock()
 	cancel := m.cancel
@@ -234,10 +255,10 @@ func (m *indexModelManager) cancelDownload() {
 	}
 }
 
-// download 逐个下载未校验通过的文件;任一失败整批停下并记错误,
-// 已就绪的文件保留,重试只补缺的(失败文件整文件重下,不续传)。
+// download 认领旧文件后 Materialize 全部资产;任一失败整批停下并
+// 记错误,已落盘的文件保留,重试只补缺的(断点续传归引擎)。
 func (m *indexModelManager) download(ctx context.Context) {
-	err := m.downloadAll(ctx)
+	err := m.ensure(ctx)
 	m.mu.Lock()
 	m.downloading = false
 	m.cancel = nil
@@ -249,168 +270,36 @@ func (m *indexModelManager) download(ctx context.Context) {
 		} else {
 			m.err = err.Error()
 		}
+	} else {
+		m.ready = true
+		m.err = ""
 	}
 	m.mu.Unlock()
 	m.notify()
 }
 
-func (m *indexModelManager) downloadAll(ctx context.Context) error {
-	if err := os.MkdirAll(m.dir, 0o755); err != nil {
-		return fmt.Errorf("建模型目录失败: %w", err)
+// ensure 先把旧版私有下载目录(models/potion-code-16M-v2/,即现
+// 落盘目录)里已下载且哈希对上的文件认领进 assets 缓存,免重下;
+// 认领不上(不存在/损坏)不报错,Materialize 下载覆盖。旧实现中断
+// 留下的 .part 在落盘目录里已无用,顺手清掉(新断点在缓存里)。
+func (m *indexModelManager) ensure(ctx context.Context) error {
+	for _, a := range m.assets {
+		legacy := filepath.Join(m.dir, filepath.FromSlash(a.Path))
+		_, _ = m.store.Adopt(a, legacy)
+		_ = os.Remove(legacy + ".part")
 	}
-	for _, f := range m.files {
-		if m.fileVerified(f) {
-			continue
-		}
-		// 盘上有同名文件但没校验过(上次下载后重启):先校验,
-		// 对得上就免下载,对不上删掉重下。
-		if ok, err := m.verifyOnDisk(f); err != nil {
-			return err
-		} else if ok {
-			continue
-		}
-		if err := m.downloadFile(ctx, f); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// fileVerified 报告文件已在本进程校验通过且仍在盘上。
-func (m *indexModelManager) fileVerified(f indexModelFile) bool {
-	m.mu.Lock()
-	size, ok := m.verified[f.Name]
-	m.mu.Unlock()
-	if !ok {
-		return false
-	}
-	info, err := os.Stat(filepath.Join(m.dir, f.Name))
-	return err == nil && !info.IsDir() && info.Size() == size
-}
-
-// verifyOnDisk 校验盘上已有文件:不存在返回 (false,nil) 待下载;
-// 哈希对上登记 verified 返回 (true,nil);对不上删除文件并报错
-// (重试时整文件重下)——坏文件不留给 ada_index,也不静默吞掉。
-func (m *indexModelManager) verifyOnDisk(f indexModelFile) (bool, error) {
-	path := filepath.Join(m.dir, f.Name)
-	sum, size, err := hashModelFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return false, nil
-		}
-		return false, fmt.Errorf("读模型文件 %s 失败: %w", f.Name, err)
-	}
-	if sum != f.SHA256 {
-		_ = os.Remove(path)
-		return false, fmt.Errorf("模型文件 %s 校验不符(SHA256 %s),已删除,请重试", f.Name, sum)
-	}
-	m.mu.Lock()
-	m.verified[f.Name] = size
-	m.mu.Unlock()
-	return true, nil
-}
-
-// downloadFile 流式下载一个文件到 .part,边下边算 SHA256,整文件
-// 校验通过才原子改名到正式名;任何失败都删掉 .part,不留半成品。
-func (m *indexModelManager) downloadFile(ctx context.Context, f indexModelFile) error {
-	url := strings.TrimSuffix(m.baseURL, "/") + "/" + f.Name
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return fmt.Errorf("下载 %s 失败: %w", f.Name, err)
-	}
-	resp, err := m.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("下载 %s 失败: %w", f.Name, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("下载 %s 失败: 服务器返回 %s", f.Name, resp.Status)
-	}
-	part := filepath.Join(m.dir, f.Name+".part")
-	out, err := os.Create(part)
-	if err != nil {
-		return fmt.Errorf("写模型文件 %s 失败: %w", f.Name, err)
-	}
-	m.setProgress(f.Name, 0, resp.ContentLength)
-	h := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(out, h), &progressReader{
-		r: resp.Body,
-		onProgress: func(n int64) {
-			m.setProgress(f.Name, n, resp.ContentLength)
-		},
-	})
-	closeErr := out.Close()
-	if copyErr != nil {
-		_ = os.Remove(part)
-		return fmt.Errorf("下载 %s 中断: %w(重试将整文件重下)", f.Name, copyErr)
-	}
-	if closeErr != nil {
-		_ = os.Remove(part)
-		return fmt.Errorf("写模型文件 %s 失败: %w", f.Name, closeErr)
-	}
-	if sum := hex.EncodeToString(h.Sum(nil)); sum != f.SHA256 {
-		_ = os.Remove(part)
-		return fmt.Errorf("模型文件 %s 校验不符(SHA256 %s),已删除,请重试", f.Name, sum)
-	}
-	if err := os.Rename(part, filepath.Join(m.dir, f.Name)); err != nil {
-		_ = os.Remove(part)
-		return fmt.Errorf("落盘模型文件 %s 失败: %w", f.Name, err)
-	}
-	m.mu.Lock()
-	m.verified[f.Name] = written
-	m.mu.Unlock()
-	return nil
-}
-
-// setProgress 更新进度并节流通知:每 256KB 或文件切换才回调,
-// 避免下载回调把界面重绘打满。
-func (m *indexModelManager) setProgress(file string, done, total int64) {
-	m.mu.Lock()
-	changed := file != m.file || done-m.done >= 256<<10 || (total > 0 && done >= total)
-	m.file, m.done, m.total = file, done, total
-	m.mu.Unlock()
-	if changed {
+	return m.store.Materialize(ctx, m.assets, m.dir, func(p install.AssetProgress) {
+		m.mu.Lock()
+		m.file, m.done, m.total = p.Name, p.Done, p.Total
+		m.mu.Unlock()
 		m.notify()
-	}
+	})
 }
 
 func (m *indexModelManager) notify() {
 	if m.onChange != nil {
 		m.onChange()
 	}
-}
-
-// progressReader 统计已读字节并回调。
-type progressReader struct {
-	r          io.Reader
-	n          int64
-	onProgress func(n int64)
-}
-
-func (p *progressReader) Read(buf []byte) (int, error) {
-	n, err := p.r.Read(buf)
-	if n > 0 {
-		p.n += int64(n)
-		if p.onProgress != nil {
-			p.onProgress(p.n)
-		}
-	}
-	return n, err
-}
-
-// hashFile 算文件 SHA256 与大小。
-func hashModelFile(path string) (string, int64, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", 0, err
-	}
-	defer f.Close()
-	h := sha256.New()
-	size, err := io.Copy(h, f)
-	if err != nil {
-		return "", 0, err
-	}
-	return hex.EncodeToString(h.Sum(nil)), size, nil
 }
 
 // —— App 侧入口 ——
@@ -421,7 +310,7 @@ func (a *App) indexModel() *indexModelManager {
 	a.indexModelMu.Lock()
 	defer a.indexModelMu.Unlock()
 	if a.indexModelMgr == nil {
-		a.indexModelMgr = newIndexModelManager(a.IndexModelDir(), a.notifyIndexModelChanged)
+		a.indexModelMgr = newIndexModelManager(a.IndexModelDir(), a.indexAssetsCacheDir(), a.notifyIndexModelChanged)
 	}
 	return a.indexModelMgr
 }

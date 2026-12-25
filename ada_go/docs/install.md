@@ -5,11 +5,11 @@
 ## 1. 范围
 
 ```
-platform/install/     L2 基础设施:清单校验、Artifact 摘要、Ed25519 验签、原子安装、本机索引(index.json)
+platform/install/     L2 基础设施:清单校验、Artifact 摘要、Ed25519 验签、原子安装、本机索引(index.json)、assets 下载缓存引擎
 platform/host/cli     verify / install / list 命令
 ```
 
-本刀已包含**校验、原子安装、本机索引、卸载/升级/回滚、离线/在线仓库、CLI 安装同意**;
+本刀已包含**校验、原子安装、本机索引、卸载/升级/回滚、离线/在线仓库、CLI 安装同意、assets 大文件下载缓存引擎(批 D)**;
 不包含桌面确认框、官方 keyring 与分布式安装锁(见 §6)。
 
 ## 2. 签名格式
@@ -83,6 +83,42 @@ README/隐藏文件/`node_modules/`、UI 目录里清单外的文件,等等。
 4. `rename` 到 `<destRoot>/<id>@<version>/`;
 5. 目标已存在 → 拒绝覆盖(更新必须走新版本目录);
 6. 任一步失败 → 删除临时目录,既有目录不受影响。
+
+### 4.1 assets 下载缓存引擎(`AssetStore`,批 D2/D3)
+
+声明(§2)与本体分离:插件包只带 `assets[]` 声明,本体由
+`install.AssetStore` 按声明下载。引擎只懂「按哈希取文件」,不懂插件语义:
+
+- **内容寻址缓存**:`Dir/<sha256 前2位>/<sha256>`,同一哈希跨插件、跨版本
+  只存一份;`Ensure(ctx, asset, progress)` 保证本体在缓存内并返回路径,
+  命中只查大小(`VerifyOnHit` 打开时全量验哈希,宿主按缓存可信度选)。
+- **流式下载 + 断点续传**:下到同目录 `.part`,已有断点带 `Range` 续传
+  (服务端不支持/状态对不上则清掉重下,封顶防死循环);大小与 sha256
+  校验通过才原子改名进缓存,哈希不符删 `.part` 明示
+  `ErrAssetHashMismatch` 不自动重试。网络错误/5xx/429 退避重试
+  (`Retries`/`RetryBase`/`Timeout` 可调,尊重 `Retry-After`),4xx 不重试;
+  取消保留 `.part` 下次续。并发同哈希单飞,进度回调已节流
+  (100ms/256KiB,终态必回调,含续传前缀与速率)。
+- **落盘**:`Materialize(ctx, assets, destDir, progress)` 逐项 Ensure 后
+  硬链接(跨卷复制)到 `destDir/<path>`,不复制大文件;落点先全量校验
+  (越界/保留名/重复/符号链接逃逸拒绝),落盘期间钉住哈希防淘汰。
+  中途失败已落盘项保留,调用方应在临时目录装配后整体改名。
+- **配额淘汰**:`Quota>0` 时 Ensure 后按 LRU(访问时间)淘汰超额缓存
+  条目;在途 `.part`、刚 Ensure 的与钉住的不淘汰(软上限);已硬链接
+  落盘的文件不受淘汰影响。插件 zip 下载(`FetchArtifact`)共用同一
+  流式引擎,只是不带哈希/续传(16MiB 上限、整包读入)。
+- **旧文件认领**:`Adopt(asset, src)` 把已在盘上的文件按大小+哈希校验
+  后硬链接进缓存(源保留),给旧版私有下载目录迁移用,免重下;
+  不存在/不符返回 `(false, nil)`,调用方照常 Ensure 下载兜底。
+
+**宿主内置声明**:assets 声明不必只来自插件清单——宿主自有大文件可
+在宿主代码里声明同一 `ada_plugin.Asset` 结构复用引擎。现例:桌面
+语义索引模型 potion-code-16M-v2 四文件声明在
+`ada_chat/internal/app/index_model.go`(URL/大小/SHA256 锁定),设置
+开关默认关、显式开启才下载(开关即同意,与插件安装同意/启停三态
+分离),缓存 `<数据目录>/assets-cache/`(配额 2GiB、`VerifyOnHit`),
+硬链接落 `<数据目录>/models/potion-code-16M-v2/` 传 ada_index;
+旧版私有下载文件启动时经 `Adopt` 认领,损坏的只重下该文件。
 
 ## 5. CLI
 
@@ -178,6 +214,9 @@ go run ./cmd/ada repo <仓库索引 URL> [-keys 密钥文件] [-require-repo-sig
 | assets 声明签名绑定、篡改 URL 验签失败 | `install.TestSignedAssetsDeclarationBound` |
 | assets 落点已有文件:一致接受/不一致拒绝覆盖、下载前后摘要不变 | `install.TestAssetsPathExistingFile` |
 | consent 展示资产名称/大小/来源域名 | `install/cli.TestConsentCoversAllPermissions`(只有 assets) |
+| assets 引擎:下载/命中/续传/哈希不符/重试/配额/落盘 | `install.TestAsset*`(Ensure/Resume/HashMismatch/RetryPolicy/QuotaEviction/Materialize 等) |
+| assets 旧文件认领:对上进缓存零请求、不符走下载 | `install.TestAssetAdopt`、`ada_chat/internal/app.TestIndexModelLegacyAdopt` |
+| 宿主内置声明:模型下载/续传/开关口径 | `ada_chat/internal/app.TestIndexModel*`、`TestSemanticIndexModelSwitch` |
 
 ## 8. 下一步
 

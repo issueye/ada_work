@@ -223,8 +223,9 @@ type Prefs struct {
 	// 0 表示用默认 6。
 	WatchMaxPerHour int `json:"watchMaxPerHour,omitempty"`
 	// SemanticIndexModel 开启语义索引模型(potion-code-16M-v2):默认关,
-	// 显式开启才下载到数据目录 models/(见 index_model.go);关着时
-	// ada_index 不传 --model-dir,纯 BM25 可用。
+	// 显式开启才经 assets 机制下载到数据目录 assets-cache/ 并硬链接
+	// 落 models/(见 index_model.go);关着时 ada_index 不传
+	// --model-dir,纯 BM25 可用。
 	SemanticIndexModel bool `json:"semanticIndexModel,omitempty"`
 }
 

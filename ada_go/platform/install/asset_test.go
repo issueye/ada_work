@@ -656,3 +656,51 @@ func TestFetchArtifactViaEngine(t *testing.T) {
 		t.Fatal("超过 ArtifactLimit 应拒绝")
 	}
 }
+
+// Adopt 认领旧文件:哈希对上进缓存且源保留,Ensure 不再发请求;
+// 不存在/大小不符/哈希不符都返回 false 不报错,走下载兜底。
+func TestAssetAdopt(t *testing.T) {
+	data := assetData(61, 50_000)
+	srv := newRangeServer(t, data)
+	store := newStore(t)
+	a := makeAsset("model.bin", srv.URL+"/model.bin", data, "model.bin")
+
+	legacyDir := t.TempDir()
+	legacy := filepath.Join(legacyDir, "model.bin")
+	if ok, err := store.Adopt(a, legacy); ok || err != nil {
+		t.Fatalf("源不存在应 (false,nil),得到 (%v,%v)", ok, err)
+	}
+	if err := os.WriteFile(legacy, assetData(62, len(data)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := store.Adopt(a, legacy); ok || err != nil {
+		t.Fatalf("哈希不符应 (false,nil),得到 (%v,%v)", ok, err)
+	}
+	if err := os.WriteFile(legacy, data[:100], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := store.Adopt(a, legacy); ok || err != nil {
+		t.Fatalf("大小不符应 (false,nil),得到 (%v,%v)", ok, err)
+	}
+	if err := os.WriteFile(legacy, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := store.Adopt(a, legacy)
+	if err != nil || !ok {
+		t.Fatalf("认领应成功: (%v,%v)", ok, err)
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		t.Fatal("认领后源文件应保留")
+	}
+	path, err := store.Ensure(context.Background(), a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != cacheFile(store, a) || len(srv.requests()) != 0 {
+		t.Fatalf("认领后 Ensure 应命中缓存零请求: path=%s 请求=%v", path, srv.requests())
+	}
+	// 缓存已有时再认领直接 true,不看源。
+	if ok, err := store.Adopt(a, filepath.Join(legacyDir, "gone.bin")); !ok || err != nil {
+		t.Fatalf("缓存已有应 (true,nil),得到 (%v,%v)", ok, err)
+	}
+}
