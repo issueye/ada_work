@@ -685,6 +685,11 @@ func cmdRPCContext(ctx context.Context, args []string, in io.Reader, out, errOut
 	applySkillScopes(manifests, scopes, readDirs, writeDirs, func(format string, args ...any) {
 		fmt.Fprintf(errOut, "技能作用域: "+format+"\n", args...)
 	})
+	// plugin_scaffold 的四层落点与技能作用域同理:路径只有宿主知道,
+	// 注入给 plugin-helper 并扩 fs 白名单;须在 applySkillScopes 之后。
+	applyPluginScaffoldDirs(manifests, os.Getenv, func(format string, args ...any) {
+		fmt.Fprintf(errOut, "插件落点: "+format+"\n", args...)
+	})
 	// 宿主给每个机器人选的权限档位在 rpc 命令下生效:它必须真的改变沙箱模式,
 	// 否则界面上的三档只是装饰。
 	if err := permissionOverride(manifests, os.Getenv); err != nil {

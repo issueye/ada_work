@@ -1,0 +1,40 @@
+{
+  "id": "fullstack-check",
+  "name": "检查面板示例",
+  "version": "0.1.0",
+  "description": "检查类工具产出结果列表,经 bus 发到右侧面板",
+  "kind": "ts",
+  "entry": "plugin.ts",
+  "inject": {
+    "required": [
+      "tools",
+      "host"
+    ]
+  },
+  "ui": {
+    "apiVersion": 1,
+    "dir": "ui",
+    "entry": "FullstackCheckPanel",
+    "components": [
+      "FullstackCheckPanel"
+    ],
+    "slots": [
+      {
+        "slot": "panel.right",
+        "component": "FullstackCheckPanel",
+        "order": 30,
+        "title": "检查面板示例"
+      }
+    ],
+    "capabilities": [
+      "host.bus.subscribe",
+      "host.bus.poll"
+    ]
+  },
+  "host": [
+    "host"
+  ],
+  "hostMethods": [
+    "bus.publish"
+  ]
+}

@@ -65,12 +65,13 @@
 | 交互 | `ask_user`、`confirm`、`notify_user` | 需要打断用户时必须能立刻调 |
 | 工具入口 | `tool_find`、`tool_exec` | 访问隐藏工具的唯一入口 |
 | 计划 | `plan_set`、`plan_update`、`plan_show` | 多步骤任务的骨架，几乎每轮都会写 |
+| 插件创作 | `plugin_scaffold` | 生成插件骨架的入口，四形态+等级落点，藏起来模型就手写猜路径 |
 | 技能 | `skill_list`、`skill_show` | 清单自动注入，正文要按需读 |
 | 图片 | `image_info`、`image_read`、`image_edit` | 内部任务直接用，不必先 tool_find |
 | PTY 控制台 | `pty_open`、`pty_list`、`pty_write`、`pty_read`、`pty_resize`、`pty_close` | 只在 rpc-release 启用 pty-console 后存在，其余 preset 安静忽略 |
 | 屏幕 | `computer_displays`、`computer_screenshot`、`computer_mouse_click`、`computer_mouse_move`、`computer_keyboard_type`、`computer_keyboard_key`、`computer_uia_list`、`computer_window_list`、`computer_window_click`、`computer_script_run` | 只在 rpc-release 启用 computer-use 后存在，其余 preset 安静忽略 |
 
-其余（`http_*`、`git_*`、`memory_*`、`plugin_*`、`schedule_*`、`background_*`、`subagent`、
+其余（`http_*`、`git_*`、`memory_*`、`plugin_list/show/guide/preset`、`schedule_*`、`background_*`、`subagent`、
 `skill_scaffold`、MCP 动态工具、computer/bot/team 等）走索引 + find/exec。
 
 ## 界面上能看到什么

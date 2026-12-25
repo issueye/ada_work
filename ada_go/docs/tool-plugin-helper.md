@@ -51,32 +51,45 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 | --- | --- | --- |
 | `plugin_list` | ✅ | 从根目录(缺省 `/workspace/plugins`)往下两层找 `plugin.json`,输出 id/kind/版本/依赖/目录 |
 | `plugin_show` | ✅ | 读一个插件的清单,并做静态体检:目录名与 id 是否一致、入口文件是否存在、依赖是否为空 |
-| `plugin_scaffold` | | 生成新的 **TS** 插件骨架(清单 + `plugin.ts` + README) |
+| `plugin_scaffold` | | 生成可直接装配的插件骨架(tool/fullstack/ui/assets 四形态,等级落点) |
 | `plugin_guide` | ✅ | 插件编写规范速览(清单、目录、ctx API、注入上报、接入与验证);**细节在自带技能里** |
 | `plugin_preset` | | 改 preset:`add`/`remove` 插件目录,`enable`/`disable` 插件 id(白名单 `enable` 与黑名单 `disable` 两种写法都认) |
 
 
 ### `plugin_scaffold`
 
+四种形态(`shape`,缺省 `tool`),落点按插件等级(`level`,缺省 `private`
+机器人家目录):
+
 | 参数 | 说明 |
-| --- | --- |
+|---|---|
 | `id` | 必填,小写 kebab-case;与目录名一致 |
-| `dir` | 缺省 `plugins/<id>`(相对 `/workspace`) |
+| `shape` | `tool` 纯工具;`fullstack` 检查工具 + `panel.right` 面板(bus 通道预接);`ui` 纯界面卡片;`assets` 带大文件资产声明的工具 |
+| `level` | `global` 全局 / `shared` 编排共享 / `workspace` 项目 / `private` 机器人家目录(缺省) |
 | `name` / `summary` | 展示名与一句话说明,写进清单、注释与 README |
-| `tool` | 示例工具名;给了就自动 `inject: {required:["tools"]}` |
-| `kind` | 只接受 `ts`(传 `go` 会被 schema 拒绝:Go 需要 builtins 注册与重编) |
-| `overwrite` | 目录已有 `plugin.json` 时是否覆盖(缺省 false) |
+| `tool` | 工具名;缺省由 id 派生(fullstack 为 `<id>_check`,其余 `<id>_run`) |
+| `assetName`/`assetUrl`/`assetSha256`/`assetSize`/`assetPath` | assets 形态的资产声明;不给 url/sha256/size 则生成占位声明并明示下不了 |
 
-生成文件:
+落点四层的真实路径由宿主注入(`ADA_RPC_PLUGIN_DIRS` →
+`platform/host/cli` 的 `applyPluginScaffoldDirs` 写进
+`config.scaffoldDirs`,并扩 fs-local 读/写白名单)。某层在本会话
+不可用(如编排未开共享)时工具明示报错并列出可选落点,不猜路径。
+已存在目录不覆盖(无 overwrite 参数)。生成后自动做清单体检
+(复用 `plugin_show` 的检查),编译校验给出确切命令
+`ada check "<目录>"`,并回报下一步:重启哪个进程、面板在哪看。
 
-```
-<dir>/plugin.json     清单(id/name/version/kind=ts/entry=plugin.ts/inject)
-<dir>/plugin.ts       apply + 可选示例工具(ESM,无模块级状态)
-<dir>/README.md       下一步与约定
-```
-
-生成的 TS 插件**生成即可用**:把 `<dir>` 加进 preset 的 `plugins`,再 `ada plan` 就能装配。
-`platform/bridge/tool_plugin_helper_test.go` 验证的就是这条链路(生成 → 装载 → 调它自己的工具)。
+fullstack 通道预接(agent 侧照 bus-helper、桌面侧照 bus-panel 核对):
+工具经 `ada:host` invoke `bus.publish` 发 `topic/<id>/result`
+(正文 JSON `{title, items:[{label,status,detail}]}`),面板订阅
+`topic/<id>/#`、宿主推 `bus.event` 后 `host.bus.poll` 拉取渲染。
+清单预填:`inject:[tools,host]`、`host:["host"]`、
+`hostMethods:["bus.publish"]`、`ui.slots:[panel.right]`、
+`ui.capabilities:[host.bus.subscribe, host.bus.poll]`;带 ui 段的
+TS 插件从磁盘装载是 third-party,不声明要求 verified 的 `caps:["ui"]`
+(纯 ui 形态才声明)。桌面宿主搜索根含等级目录的用户自建三层
+(机器人/编排/全局),项目层不扫——ui/fullstack 落 `workspace` 时
+工具明示面板不会出现。最小全栈示例在 `examples/fullstack-check`,
+与 scaffold 生成物同源(桥接测试 diff 门禁)。
 
 ### `plugin_preset`
 
@@ -106,9 +119,8 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 ## 典型流程
 
 ```text
-plugin_scaffold id=weather-helper tool=weather_now summary="查询当前天气"
-plugin_preset   preset=presets/agent-release.preset.json action=add dir=plugins/weather-helper
-ada plan --preset presets/agent-release.preset.json     # 在终端里验证装配
+plugin_scaffold id=weather-helper shape=fullstack summary="查询当前天气"
+ada check "<工具回报的目录>"   # 编译校验;重启机器人进程与桌面宿主后面板在右侧信息栏
 ```
 
 ## 安全边界与已知限制

@@ -4,9 +4,10 @@
 //   - 它是 tool 插件,只把文件操作与 JSON 编辑包成工具,不实现装载/校验机制;
 //   - 文件读写全部走 `ada:fs`(fs seam 的装饰器链),因此 fs-sandbox / workspace-guard
 //     仍然决定「能不能写、写到哪」;
-//   - **只生成 TS 插件**:TS 是运行期能从目录装载的唯一形态,生成即装配;
+//   - **只生成运行期可装载形态**:tool/fullstack/ui/assets 四种骨架在 scaffold.ts+templates.ts,生成即装配;
 //     Go 插件要注册进 builtins 并重新编译,不在本工具范围(只读体检仍可看它的清单)。
 import { read, write, list } from "ada:fs"
+import { dirsOf, planScaffold } from "./scaffold.ts"
 
 type ToolSpec = {
   name: string
@@ -42,7 +43,6 @@ type Manifest = {
   [key: string]: unknown
 }
 
-const ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/
 // PLUGIN_GUIDE 是给模型的插件规范(plugin_guide 原样返回,scaffold 的 README 也引用)。
 // 用「行数组 + join」而不是模板字符串:正文里要写 Markdown 代码围栏(反引号)。
 const PLUGIN_GUIDE = [
@@ -144,11 +144,11 @@ const PLUGIN_GUIDE = [
   "",
   "## 接入并生效",
   "",
-  "1. 用 plugin_scaffold 生成骨架(或手写 plugin.json + plugin.ts);",
-  "2. 把插件目录写进 preset 的 plugins 列表(相对路径按 preset 文件所在目录解析);",
-  "   preset 用 enable 白名单时把 id 加进 enable;默认关闭时从 disable 里移除;",
-  "3. 重启机器人进程:装配只发生在进程启动时,运行中的进程不会热加载新插件;",
-  "4. 验证:ada plan --preset <preset> 看清单与顺序,ada check <目录> 编译校验。",
+  "1. 用 plugin_scaffold 生成骨架(shape=tool/fullstack/ui/assets,level 默认 private 机器人家目录);",
+  "2. 落点四层(global/shared/workspace/private)由宿主注入,生成即可装配,不用改 preset;",
+  "   某层在本会话不可用时工具会明示并列出可选落点,不要猜路径手写;",
+  "3. 重启机器人进程:装配只发生在进程启动时;带面板的还要重启桌面宿主,面板在右侧信息栏;",
+  "4. 验证:ada check <目录> 编译校验,ada plan --preset <preset> 看清单与顺序。",
   "",
   "## 硬约束",
   "",
@@ -328,11 +328,22 @@ function checkManifest(dir: string, m: Manifest): { oks: string[]; problems: str
   }
   if (m.version === undefined || m.version === "") problems.push("缺少 version")
   else oks.push("version=" + m.version)
-  if (m.kind !== "go" && m.kind !== "ts") {
-    problems.push("kind 必须是 go 或 ts,得到 " + String(m.kind))
+  if (m.kind !== "go" && m.kind !== "ts" && m.kind !== "ui") {
+    problems.push("kind 必须是 go、ts 或 ui,得到 " + String(m.kind))
   } else {
     oks.push("kind=" + m.kind)
   }
+  // ui 段体检:纯 ui 与全栈(ts+ui)都要组件文件真的在。
+  const ui = (m as any).ui
+  if (m.kind === "ui" && (!ui || typeof ui.entry !== "string" || ui.entry === "")) {
+    problems.push("kind=ui 必须声明 ui.entry")
+  } else if (ui && typeof ui.entry === "string" && ui.entry !== "") {
+    const uiDir = joinPath(dir, typeof ui.dir === "string" && ui.dir !== "" ? ui.dir : "ui")
+    if (hasFile(uiDir, ui.entry + ".tsx")) oks.push("ui 组件 " + ui.entry)
+    else problems.push("ui 组件 " + ui.entry + ".tsx 不存在")
+  }
+  const assets = (m as any).assets
+  if (Array.isArray(assets) && assets.length > 0) oks.push("assets 声明 " + assets.length + " 项")
   if (m.kind === "ts") {
     const entry = typeof m.entry === "string" && m.entry !== "" ? m.entry : "plugin.ts"
     if (!hasFile(dir, entry)) problems.push("入口文件 " + entry + " 不存在")
@@ -348,77 +359,10 @@ function checkManifest(dir: string, m: Manifest): { oks: string[]; problems: str
   return { oks, problems }
 }
 
-// scaffoldTS 生成一个能被 preset 直接引用的 TS 插件(源码即产物)。
-function scaffoldTS(id: string, name: string, summary: string, toolName: string): string {
-  const toolDecl = toolName === "" ? "" : `
-  ctx.tool(
-    {
-      name: "${toolName}",
-      summary: "${summary}",
-      input: {
-        type: "object",
-        properties: {
-          text: { type: "string", description: "示例输入;换成这个插件真正需要的参数" },
-        },
-      },
-    },
-    (args: any) => {
-      const text = typeof args?.text === "string" ? args.text : ""
-      return { status: "ok", content: "${id}: " + (text === "" ? "(空输入)" : text) }
-    },
-  )`
-  return `// ${name}:${summary}
-//
-// 这是 plugin-helper 生成的骨架:apply(ctx, config) 可重入、无模块级状态,
-// 工具/服务的注册都必须在 ctx 里完成,卸载时由内核回收。
-type ToolSpec = {
-  name: string
-  summary?: string
-  input?: Record<string, unknown>
-  readOnly?: boolean
-  timeoutMs?: number
-}
-
-type ToolResult = {
-  status?: "ok" | "denied" | "error" | "timeout"
-  content?: string
-  details?: unknown
-}
-
-type Ctx = {
-  log: (msg: string) => void
-  tool: (spec: ToolSpec, handler: (args: any) => ToolResult) => void
-}
-
-export function apply(ctx: Ctx, cfg?: Record<string, unknown>): void {
-  ctx.log("${id} 装配完成")${toolDecl}
-}
-`
-}
-
-// scaffoldReadme 说明下一步:TS 插件生成即可装配,不需要改二进制。
-function scaffoldReadme(id: string, name: string, summary: string): string {
-  const next = `1. 把插件目录写进 preset 的 plugins(相对路径按 preset 文件所在目录解析;preset 用 enable 时把 "${id}" 加进 enable):\n\n\`\`\`json\n"plugins": ["plugins", "plugins/${id}"]\n\`\`\`\n\n2. **重启机器人进程**——装配只在进程启动时发生;\n\n3. 用 \`ada plan --preset <preset>\` 验证装配。\n\n完整规范见 \`plugin_guide\` 工具的输出。`
-  return `# ${id}
-
-${name}:${summary}
-
-由 \`plugin-helper\` 生成。
-
-## 下一步
-
-${next}
-
-## 约定
-
-- 注释用中文,标识符用英文;
-- 一个插件只做一件事;跨插件协作走服务或事件,不 import 别的插件包;
-- secret 不进 config/日志,按名字走 \`ada:secrets\`。
-`
-}
-
-export function apply(ctx: Ctx): void {
+export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
   ctx.log("plugin-helper(ts) 装配完成")
+  // 四层落点由宿主注入(config.scaffoldDirs);缺席的层在工具里明示不可用。
+  const scaffoldDirs = dirsOf(config)
 
   ctx.tool(
     {
@@ -524,62 +468,65 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "plugin_scaffold",
-      summary: "生成一个新的 TS 插件骨架(生成即可被 preset 装配)",
+      summary: "生成可直接装配的插件骨架:tool/fullstack(工具+右侧面板,bus 预接)/ui/assets;落点默认机器人家目录",
       timeoutMs: 30000,
       input: {
         type: "object",
         required: ["id"],
         properties: {
           id: { type: "string", description: "插件 id,小写 kebab-case,与目录同名" },
-          dir: { type: "string", description: "目录,缺省 plugins/<id>" },
+          shape: {
+            type: "string",
+            enum: ["tool", "fullstack", "ui", "assets"],
+            description: "形态:tool=纯工具;fullstack=检查工具+panel.right 面板(bus 通道预接);ui=纯界面卡片;assets=带大文件资产声明的工具。缺省 tool",
+          },
+          level: {
+            type: "string",
+            enum: ["global", "shared", "workspace", "private"],
+            description: "等级落点:global=全局(所有机器人);shared=编排共享;workspace=项目(跟随仓库);private=机器人家目录(缺省,只给当前机器人)",
+          },
           name: { type: "string", description: "展示名,缺省取 id" },
           summary: { type: "string", description: "一句话说明,写进清单与注释" },
-          kind: { type: "string", enum: ["ts"], description: "只支持 ts(Go 插件需注册 builtins 后重编,不在本工具范围)" },
-          tool: { type: "string", description: "示例工具的名字;留空则不生成工具" },
-          overwrite: { type: "boolean", description: "目录已存在时是否覆盖" },
+          tool: { type: "string", description: "工具名(snake_case);缺省由 id 派生(fullstack 为 <id>_check,其余 <id>_run)" },
+          assetName: { type: "string", description: "assets 形态:资产名,缺省 asset" },
+          assetUrl: { type: "string", description: "assets 形态:资产 https 下载地址;不给则生成占位声明(下不了,需改清单)" },
+          assetSha256: { type: "string", description: "assets 形态:资产 sha256(64 位小写十六进制)" },
+          assetSize: { type: "integer", description: "assets 形态:资产字节数" },
+          assetPath: { type: "string", description: "assets 形态:落点相对路径,缺省 assets/asset.bin" },
         },
       },
     },
     (args: any): ToolResult => {
-      const id = typeof args?.id === "string" ? args.id.trim() : ""
-      if (!ID_RE.test(id)) {
-        return { status: "error", content: "id 必须是小写 kebab-case(字母数字与 -),得到 " + JSON.stringify(id) }
-      }
-      const name = typeof args?.name === "string" && args.name.trim() !== "" ? args.name.trim() : id
-      const summary = typeof args?.summary === "string" && args.summary.trim() !== "" ? args.summary.trim() : name
-      // schema 的 enum 已经挡住 go;这里再挡一次,避免调用方绕过 schema 直接传参。
-      if (args?.kind !== undefined && args.kind !== "ts") {
-        return { status: "error", content: "plugin-helper 只生成 TS 插件;Go 插件必须注册进 builtins 并重新编译" }
-      }
-      const toolName = typeof args?.tool === "string" ? args.tool.trim() : ""
-      const dir = asPath(args?.dir, "/workspace/plugins/" + id)
-      const dirErr = outsideWorkspaceError(dir, "插件目录")
-      if (dirErr) return dirErr
-      const overwrite = args?.overwrite === true
-
       try {
-        if (!overwrite && hasFile(dir, "plugin.json")) {
-          return { status: "error", content: dir + " 已存在;要覆盖请传 overwrite=true" }
+        const plan = planScaffold(args, scaffoldDirs)
+        // 已存在不覆盖:目录里有任何东西都拒绝,不提供 overwrite——
+        // 骨架生成是一次性动作,改已有插件走 edit_file。
+        if (listNames(plan.dir).length > 0) {
+          return { status: "error", content: plan.dir + " 已存在且非空,不覆盖;换 id 或先手动处理该目录" }
         }
-        const files: Array<{ path: string; content: string }> = []
-        const manifest: Manifest = {
-          id,
-          name,
-          version: "0.1.0",
-          kind: "ts",
-          entry: "plugin.ts",
-          inject: { required: toolName !== "" ? ["tools"] : [] },
-        }
-        files.push({ path: joinPath(dir, "plugin.json"), content: JSON.stringify(manifest, null, 2) + "\n" })
-        files.push({ path: joinPath(dir, "plugin.ts"), content: scaffoldTS(id, name, summary, toolName) })
-        files.push({ path: joinPath(dir, "README.md"), content: scaffoldReadme(id, name, summary) })
-        for (const f of files) write(f.path, f.content, true)
-
-        const next = "下一步:在 preset 的 plugins 里加 \"" + dir + "\",然后 ada plan --preset <preset> 验证。"
+        for (const f of plan.files) write(joinPath(plan.dir, f.rel), f.content, true)
+        // 生成后自动校验:复用 plugin_show 的清单体检;编译校验不在工具里
+        // 重复实现,给出确切的 ada check 命令。
+        const check = checkManifest(plan.dir, parseManifest(joinPath(plan.dir, "plugin.json")))
+        const lines = [
+          "已生成 " + plan.id + "(" + plan.shape + ",落点 " + plan.level + "):" + plan.dir,
+          ...plan.files.map((f) => "- " + f.rel),
+          "",
+          "自动校验:" + (check.problems.length === 0
+            ? "清单体检通过(" + check.oks.join(";") + ")"
+            : "问题:" + check.problems.join(";")),
+          "编译校验:ada check \"" + plan.dir + "\"",
+        ]
+        for (const w of plan.warnings) lines.push("注意:" + w)
+        lines.push("", plan.next)
         return {
-          status: "ok",
-          content: "已生成 " + id + "(ts):\n- " + files.map((f) => f.path).join("\n- ") + "\n\n" + next,
-          details: { id, kind: "ts", dir, files: files.map((f) => f.path) },
+          status: check.problems.length > 0 ? "error" : "ok",
+          content: lines.join("\n"),
+          details: {
+            id: plan.id, shape: plan.shape, level: plan.level, dir: plan.dir,
+            tool: plan.toolName, files: plan.files.map((f) => f.rel),
+            checks: check, warnings: plan.warnings,
+          },
         }
       } catch (err) {
         return { status: "error", content: "生成插件失败: " + errorText(err) }

@@ -15,13 +15,40 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
+// scaffoldTestDirs 是四层落点的临时目录(生产里由 host/cli 从
+// ADA_RPC_PLUGIN_DIRS 注入 config.scaffoldDirs,测试按工作区推出)。
+// private 落在 <ws>/plugins,与旧测试的目录预期一致。
+func scaffoldTestDirs(workspace string) map[string]any {
+	return map[string]any{
+		"global":    filepath.Join(workspace, "global-plugins"),
+		"shared":    filepath.Join(workspace, "shared-plugins"),
+		"workspace": filepath.Join(workspace, ".ada", "plugins"),
+		"private":   filepath.Join(workspace, "plugins"),
+	}
+}
+
 // mountPluginHelper 挂载 seam-tools + fs-local(临时工作区)+ plugin-helper(TS)。
 func mountPluginHelper(t *testing.T, workspace string) (*tools.Registry, string) {
+	t.Helper()
+	return mountPluginHelperDirs(t, workspace, scaffoldTestDirs(workspace)), workspace
+}
+
+// mountPluginHelperDirs 同 mountPluginHelper,但落点目录可指定
+// (测「某层不可用」时传缺层的表)。
+func mountPluginHelperDirs(t *testing.T, workspace string, dirs map[string]any) *tools.Registry {
 	t.Helper()
 	app := kernaltest.NewApp(t, kernaltest.Options{})
 	mountBuiltinReadyOK(t, app, "seam-tools", nil)
 	mountBuiltinReadyOK(t, app, "seam-fs", nil)
-	mountBuiltinReadyOK(t, app, "fs-local", map[string]any{"workspace": workspace})
+	roots := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		if dir, ok := d.(string); ok {
+			roots = append(roots, dir)
+		}
+	}
+	mountBuiltinReadyOK(t, app, "fs-local", map[string]any{
+		"workspace": workspace, "readRoots": roots, "writeRoots": roots,
+	})
 
 	manifest, err := plugin.Load("../../plugins/tool/plugin-helper")
 	if err != nil {
@@ -32,8 +59,8 @@ func mountPluginHelper(t *testing.T, workspace string) (*tools.Registry, string)
 	if err != nil {
 		t.Fatalf("构造 plugin-helper 失败: %v", err)
 	}
-	mountReadyOK(t, app, p, nil)
-	return kernaltest.Service[*tools.Registry](t, app, "tools"), workspace
+	mountReadyOK(t, app, p, map[string]any{"scaffoldDirs": dirs})
+	return kernaltest.Service[*tools.Registry](t, app, "tools")
 }
 
 func pluginCall(t *testing.T, reg *tools.Registry, name string, args map[string]any) tools.Result {
@@ -122,13 +149,13 @@ func TestPluginHelperScaffoldAndLoad(t *testing.T) {
 		t.Fatalf("重复生成应被拒: %+v", res)
 	}
 
-	// 只支持 TS:schema 应拒绝 kind=go。
-	res = pluginCall(t, reg, "plugin_scaffold", map[string]any{"id": "demo-go", "kind": "go"})
+	// 形态只有四种:schema 应拒绝 shape=go(Go 插件需 builtins 注册与重编)。
+	res = pluginCall(t, reg, "plugin_scaffold", map[string]any{"id": "demo-go", "shape": "go"})
 	if res.Status != tools.StatusError || !strings.Contains(resultText(res), "ESCHEMA") {
-		t.Fatalf("kind=go 应被 schema 拒绝: %+v %q", res, resultText(res))
+		t.Fatalf("shape=go 应被 schema 拒绝: %+v %q", res, resultText(res))
 	}
 	if _, err := os.Stat(filepath.Join(ws, "plugins", "demo-go")); err == nil {
-		t.Fatalf("kind=go 不应留下任何文件")
+		t.Fatalf("shape=go 不应留下任何文件")
 	}
 
 	// 生成的插件真的能被装载,并调用它自己的工具。
