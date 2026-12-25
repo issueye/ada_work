@@ -10,7 +10,7 @@ import (
 
 // mergeSettingsPrefs 以「打开设置时的基线」为共同祖先合并三份偏好：
 // 草稿相对基线真正改过的常规设置字段才覆盖 current；供应商列表与
-// DisabledPlugins/BotTemplates/Onboarded 等由其它入口维护的字段始终取
+// DisabledPlugins/Onboarded 等由其它入口维护的字段始终取
 // current。这样主窗切主题、停用插件或新增模板后，设置窗只改名称再保存也
 // 不会用旧快照把这些已落盘的修改覆盖回去。
 func mergeSettingsPrefs(baseline, draft, current app.Prefs) app.Prefs {
@@ -76,7 +76,7 @@ func mergeSettingsPrefs(baseline, draft, current app.Prefs) app.Prefs {
 		out.WatchMaxPerHour = draft.WatchMaxPerHour
 	}
 	// out 从 current 出发，以下字段有意不由常规设置表单覆盖：
-	// BotTemplates、DisabledPlugins、Onboarded、Providers、ActiveProvider、
+	// DisabledPlugins、Onboarded、Providers、ActiveProvider、
 	// ThinkingTags、SemanticIndexModel（语义模型开关归项目索引面板，
 	// 设置页草稿里残留的旧值不能覆盖面板刚拨的开关）。单个 Provider/Endpoint/Model/APIKey 是其后由
 	// SyncLegacy 从当前供应商列表派生的兼容字段，同样不取旧草稿。
@@ -86,7 +86,6 @@ func mergeSettingsPrefs(baseline, draft, current app.Prefs) app.Prefs {
 // cloneSettingsPrefs 深拷贝偏好中的切片，供三方合并保存不可变基线。
 func cloneSettingsPrefs(p app.Prefs) app.Prefs {
 	out := p
-	out.BotTemplates = slices.Clone(p.BotTemplates)
 	out.DisabledPlugins = slices.Clone(p.DisabledPlugins)
 	out.DisabledPluginSlots = append([]app.DisabledPluginSlot(nil), p.DisabledPluginSlots...)
 	out.EnvPaths = slices.Clone(p.EnvPaths)

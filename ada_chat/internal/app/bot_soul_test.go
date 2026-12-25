@@ -1,7 +1,7 @@
 package app
 
 // SOUL.md 回归:注入顺序(灵魂在职责之前)、新建生成模板、角色模板带入、
-// 缺失不报错、超长截断明示、.adabot 导出导入、leader/成员各自独立。
+// 缺失不报错、超长截断明示、leader/成员各自独立。
 
 import (
 	"os"
@@ -105,30 +105,6 @@ func TestSoulMissingAndTruncation(t *testing.T) {
 	}
 }
 
-func TestSoulBundleRoundTrip(t *testing.T) {
-	a := soulApp(t)
-	bot, err := a.AddBot(Bot{Name: "搬家", Workspace: t.TempDir(), Soul: "# 搬家灵魂\n- 认路"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dst := filepath.Join(t.TempDir(), "bot.adabot")
-	if _, err := a.ExportBot(bot.ID, dst); err != nil {
-		t.Fatal(err)
-	}
-	names := zipNames(t, dst)
-	if !names["files/SOUL.md"] {
-		t.Fatalf("包里应含 files/SOUL.md: %v", names)
-	}
-	imported, err := a.ImportBot(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	soul, _, err := a.ReadBotSoul(imported.ID)
-	if err != nil || !strings.Contains(soul, "搬家灵魂") {
-		t.Fatalf("导入后灵魂应还原(而非默认模板): %q %v", soul, err)
-	}
-}
-
 func TestSoulLeaderMemberIndependent(t *testing.T) {
 	a := soulApp(t)
 	leader, err := a.AddBot(Bot{Name: "队长", Workspace: t.TempDir(), Soul: "# 队长灵魂", Instruction: "派单"})
@@ -149,29 +125,5 @@ func TestSoulLeaderMemberIndependent(t *testing.T) {
 	}
 	if got := a.BotInstructionWithSoul(leader); !strings.Contains(got, "队长灵魂") {
 		t.Fatalf("leader 应注入自己的灵魂:\n%s", got)
-	}
-}
-
-func TestSoulCapturedIntoUserTemplate(t *testing.T) {
-	a := templateApp(t)
-	b := a.BotByID(1)
-	if err := a.WriteBotSoul(b.ID, "# 发起方灵魂\n- 果断"); err != nil {
-		t.Fatal(err)
-	}
-	tpl, err := a.CreateBotTemplateFromBot(1, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(tpl.Soul, "发起方灵魂") {
-		t.Fatalf("存模板应带上灵魂: %q", tpl.Soul)
-	}
-	// 用该模板建机器人:灵魂随模板落进新家目录。
-	bot, err := a.AddBotByOps(1, BotCreateInput{Name: "新同款", Template: tpl.Key})
-	if err != nil {
-		t.Fatal(err)
-	}
-	soul, _, _ := a.ReadBotSoul(bot.ID)
-	if !strings.Contains(soul, "发起方灵魂") {
-		t.Fatalf("模板灵魂应带入新机器人: %q", soul)
 	}
 }

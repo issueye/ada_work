@@ -50,8 +50,7 @@ supervisor 把四层外部目录按等级序注入 `ADA_RPC_PLUGIN_DIRS`，每�
 - **全局层默认**：`Prefs.DisabledPlugins`（插件列表页维护）。桌面
   插件只看这一层。
 - **机器人层覆盖**：`Bot.PluginOverrides`（pluginId → 开/关，
-  缺席 = 跟随全局），随 state.json 持久化、随 `.adabot` 包导出
-  导入。读写 API 在 `internal/app/plugin_toggle.go`
+  缺席 = 跟随全局），随 state.json 持久化。读写 API 在 `internal/app/plugin_toggle.go`
   （`BotPluginOverride` / `SetBotPluginOverride` /
   `EffectivePluginEnabled` / `EffectiveDisabledPluginIDs`）。
 

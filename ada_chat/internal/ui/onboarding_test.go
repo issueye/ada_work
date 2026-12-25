@@ -73,7 +73,7 @@ func TestOnboardingShownOnFirstRun(t *testing.T) {
 	for _, want := range []string{
 		"显示在你发送的消息旁；可留空",
 		"技能、长期记忆、MCP 与任务清单的根目录；留空跟随默认。",
-		"导入机器人时按名字新建项目目录；留空跟随默认。",
+		"新建机器人时按名字建项目目录；留空跟随默认。",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("引导页字段说明应直接可见 %q: %v", want, tt.Texts())

@@ -147,11 +147,18 @@ func (a *App) BotRootDir() string {
 	if a == nil {
 		return ""
 	}
-	root, err := a.bundleRoot()
+	root := strings.TrimSpace(a.Prefs.BotRoot)
+	if root != "" {
+		if !filepath.IsAbs(root) {
+			return "" // 相对路径不认:cwd 与用户选目录时看到的位置无关
+		}
+		return root
+	}
+	path, err := statePath()
 	if err != nil {
 		return ""
 	}
-	return root
+	return filepath.Join(filepath.Dir(path), "bots")
 }
 
 // OrchHome 返回某个 leader 的编排目录(leader 家目录下的 orchestration/)。

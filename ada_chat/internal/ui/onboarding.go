@@ -214,7 +214,7 @@ func (u *UI) onboardBase(c *mui.Context, tk *theme.Tokens) {
 		settingsFieldRowSized(c, "数据目录", "技能、长期记忆、MCP 与任务清单的根目录；留空跟随默认。", false, spaceXL, func() {
 			u.settingsDirPath(c, &d.HomeRoot, "onboard-home", "数据目录", "留空跟随默认")
 		})
-		settingsFieldRowSized(c, "机器人根目录", "导入机器人时按名字新建项目目录；留空跟随默认。", false, spaceXL, func() {
+		settingsFieldRowSized(c, "机器人根目录", "新建机器人时按名字建项目目录；留空跟随默认。", false, spaceXL, func() {
 			u.settingsDirPath(c, &d.BotRoot, "onboard-bots", "机器人根目录", "留空跟随默认")
 		})
 	})

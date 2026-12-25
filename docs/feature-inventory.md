@@ -65,8 +65,7 @@
 | 桌面会话管理 | ada_chat | 可用 | `ada_chat/internal/ui/sidebar.go`、`internal/app/state.go` | 搜索/归档/分支/删除撤销/重启恢复 |
 | 机器人管理与权限档位 | ada_chat | 部分 | `ada_chat/internal/ui/bots.go` | 三档权限隔离；沙箱 policy-only |
 | 角色模板 | ada_chat | 可用 | `ada_chat/internal/app/role_templates.go`、`docs/role-templates.md` | 五角色卡各 4 技能共 20 份；编排职责/交付/监听合并为 `leader-orchestration`；建组模板已删 |
-| 机器人灵魂 SOUL.md | ada_chat | 可用 | `ada_chat/internal/app/bot_soul.go`、`ada_chat/docs/bot-home.md` | 家目录根人格文件，新建生成/角色模板带入，注入在职责之前，超长截断明示，随 .adabot 导出导入 |
-| 机器人导入导出 | ada_chat | 部分 | `ada_chat/internal/app/bot_bundle.go` | MCP（含 token）不进包；项目组包 .adateam 已删 |
+| 机器人灵魂 SOUL.md | ada_chat | 可用 | `ada_chat/internal/app/bot_soul.go`、`ada_chat/docs/bot-home.md` | 家目录根人格文件，新建生成/角色模板带入，注入在职责之前，超长截断明示 |
 | 机器人互发/自建/唤醒 | ada_chat | 可用 | `ada_chat/internal/app/bot_ops.go`、`wake.go` | 权限不越级，等待上限 30 分钟 |
 | 桌面定时任务 | ada_chat | 部分 | `ada_chat/internal/app/schedules.go` | cron 补跑一次；关窗后不执行 |
 | 机器人编排与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/orchestration.go`、`bot_task*.go`、`internal/ui/orch.go`、`ada_chat/docs/orchestration.md` | 编排落 leader、成员可多 leader 引用、copy/shared 隔离；侧栏平铺机器人，协作页（名单/任务板/watch 开关）；批 M 单机器人看板整页（plan 四列含 blocked/监听事件/工具健康/subagent/用量/行内留言纠偏）；登记簿已删；现行口径一篇 orchestration.md |

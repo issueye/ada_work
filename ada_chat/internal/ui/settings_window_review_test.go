@@ -54,10 +54,9 @@ func TestStandaloneSettingsMergesConcurrentExternalPrefs(t *testing.T) {
 	if _, err := a.SetPluginEnabled("external-plugin", false); err != nil {
 		t.Fatalf("停用插件写盘失败: %v", err)
 	}
-	a.Prefs.BotTemplates = append(a.Prefs.BotTemplates, app.BotTemplate{Key: "keep-me", Name: "保留模板"})
 	a.Prefs.Onboarded = true
 	if err := a.SavePrefs(); err != nil {
-		t.Fatalf("写外部模板/标记失败: %v", err)
+		t.Fatalf("写外部标记失败: %v", err)
 	}
 
 	st := mui.NewTester(sv.Root, 1060, 860)
@@ -97,8 +96,8 @@ func TestStandaloneSettingsMergesConcurrentExternalPrefs(t *testing.T) {
 	if got.Theme != "dark" {
 		t.Fatalf("设置窗旧快照覆盖了主窗新主题: theme=%q", got.Theme)
 	}
-	if !got.Onboarded || len(got.BotTemplates) != 1 || got.BotTemplates[0].Key != "keep-me" {
-		t.Fatalf("设置窗覆盖了外部 Onboarded/BotTemplates: onboarded=%v templates=%+v", got.Onboarded, got.BotTemplates)
+	if !got.Onboarded {
+		t.Fatalf("设置窗覆盖了外部 Onboarded: onboarded=%v", got.Onboarded)
 	}
 	if strings.Join(got.DisabledPlugins, ",") != "external-plugin,old-disabled" {
 		t.Fatalf("设置窗覆盖了外部 DisabledPlugins: %v", got.DisabledPlugins)

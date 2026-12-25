@@ -362,8 +362,6 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		{Key: "board", Label: "看板", Icon: lucide.ListTodo()},
 		{Key: "collab", Label: "协作", Icon: lucide.Users()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
-		{Key: "export", Label: "导出机器人…", Icon: lucide.Download()},
-		{Key: "template", Label: "存为机器人模板", Icon: lucide.Copy()},
 		botCollapseMenu(u.botCollapsed[b.ID], u.botSessionCount(b.ID) > 0),
 		// 停止是「别再自动拉起」:保活会把该机器人从期望运行集合里摘掉。
 		{Key: "stop", Label: stopLabel, Icon: lucide.Power(), Disabled: !stopEnabled},
@@ -405,10 +403,6 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		u.openCollabPage(b.ID, collabTabRoster)
 	case "edit":
 		u.openBotEdit(b)
-	case "export":
-		u.exportBot(b)
-	case "template":
-		u.saveBotTemplate(c, b)
 	case "collapse":
 		u.toggleBotCollapsed(b.ID)
 	case "stop":
@@ -584,50 +578,6 @@ func botStateColor(tk *theme.Tokens, s app.BotState) mui.Color {
 	}
 }
 
-// botTemplatePicker 是新建机器人时「从模板创建」的下拉：选中就把模板资料填进草稿。
-// 只有用户保存过模板才显示占位；五个内置角色由 roleTemplateGallery 的卡片给出入口。
-// 模板都不填工作目录（属于本机实例）；角色卡会补唯一默认名，自定义模板仍由用户起名。
-func (u *UI) botTemplatePicker(c *mui.Context, tk *theme.Tokens) {
-	list := u.App.BotTemplates()
-	if len(list) == 0 {
-		return
-	}
-	hasCustom := false
-	for _, t := range list {
-		if !t.Builtin {
-			hasCustom = true
-			break
-		}
-	}
-	if !hasCustom {
-		// 没有用户保存的模板时不占一行：五个角色已经由上面的紧凑角色卡片覆盖。
-		return
-	}
-	options := make([]field.SelectOption, 0, len(list)+1)
-	options = append(options, field.SelectOption{Value: "", Label: "（不用模板）"})
-	for _, t := range list {
-		label := t.Name + " · " + t.Key
-		options = append(options, field.SelectOption{Value: t.Key, Label: label})
-	}
-	cur := u.botTemplateKey
-	settingsFieldRowSized(c, "从模板创建", "选角色或已存模板；只填资料，工作目录仍由你决定；角色模板会安装配套技能", false, spaceXL, func() {
-		kit.Select(c, &cur, field.SelectProps{Variant: field.InputOutlined, Options: options}).
-			Label("从模板创建").FillWidth()
-	})
-	if cur == u.botTemplateKey {
-		return
-	}
-	u.botTemplateKey = cur
-	if cur == "" {
-		u.botDraft.Template = ""
-		u.botAutoName = ""
-		return
-	}
-	if t := u.App.BotTemplateByKey(cur); t != nil {
-		u.applyBotTemplate(*t)
-	}
-}
-
 // applyBotTemplate 把模板资料写进草稿,**不覆盖用户已经填过的名字与目录**。
 func (u *UI) applyBotTemplate(t app.BotTemplate) {
 	d := &u.botDraft
@@ -655,27 +605,6 @@ func (u *UI) applyBotTemplate(t app.BotTemplate) {
 		d.Color = t.Color
 	}
 	d.Template = t.Key
-}
-
-// key 由 App 从名字生成并在重名时补 -2/-3:模板是「复用同款」用的,
-// 覆盖同名模板会让同一个 key 在不同时间指向不同资料,排查起来很难。
-func (u *UI) saveBotTemplate(c *mui.Context, b *app.Bot) {
-	if b == nil {
-		return
-	}
-	t, err := u.App.CreateBotTemplateFromBot(b.ID, "", "")
-	if err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "存为模板失败", Description: err.Error(), Type: feedback.ToastError,
-		})
-		return
-	}
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title:       "已存为模板 " + t.Key,
-		Description: "新建机器人时可以用它;模型侧也能在 bot_add 里用 template=" + t.Key,
-		Type:        feedback.ToastSuccess,
-	})
-	c.Invalidate()
 }
 
 func (u *UI) openBotDialog() {
@@ -982,7 +911,6 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			if u.botEditID == 0 {
 				// 只在新建时给模板入口:编辑已有机器人时用模板覆盖会毁掉它的资料。
 				u.roleTemplateGallery(c, tk)
-				u.botTemplatePicker(c, tk)
 			}
 			settingsFieldRowSized(c, "名称", "侧栏和对话里都用这个名字", true, spaceXL, func() {
 				kit.Input(c, &d.Name, field.InputProps{

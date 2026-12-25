@@ -155,9 +155,6 @@ type Prefs struct {
 	RuntimePath string `json:"runtimePath,omitempty"`
 	// AgentPreset 是传给 agent 的 RPC preset 文件路径。
 	AgentPreset string `json:"agentPreset,omitempty"`
-	// BotTemplates 是本机可复用的机器人模板(只存资料,不含路径/env/id)。
-	// 创建机器人时可指定一个模板 key,见 bot_template.go。
-	BotTemplates []BotTemplate `json:"botTemplates,omitempty"`
 	// DisabledPlugins 是插件启停的**全局层默认**:用户在插件列表里停用的
 	// 插件 id(桌面与机器人两侧共用一份)。每个机器人可用
 	// Bot.PluginOverrides 显式覆盖(开/关),缺席才跟随这份默认;
@@ -179,8 +176,8 @@ type Prefs struct {
 	PetWindowX     int  `json:"petWindowX,omitempty"`
 	PetWindowY     int  `json:"petWindowY,omitempty"`
 	PetWindowMoved bool `json:"petWindowMoved,omitempty"`
-	// BotRoot 是新建机器人时默认的工作区根目录:导入机器人时在它下面按名字新建
-	// 项目目录。留空表示回落到配置目录旁的 bots/(与 state.json 同级)。
+	// BotRoot 是新建机器人时默认的工作区根目录:在它下面按名字新建项目目录。
+	// 留空表示回落到配置目录旁的 bots/(与 state.json 同级)。
 	BotRoot string `json:"botRoot,omitempty"`
 	// HomeRoot 是机器人/编排私有目录的根(技能、记忆、MCP、任务、定时任务)。
 	// 留空表示 state.json 旁边的 home/;把它指到别的盘不影响工作区。

@@ -284,7 +284,6 @@ type UI struct {
 	pickFile    func(kind string) (string, error)
 	// 机器人包:导出进行中时禁用重复入口;结果作为下一帧的 toast 展示。
 	bundleBusy     string
-	bundleToast    *feedback.ToastProps
 	pickSaveBundle func(name string) (string, error)
 	dispatch       func(func())
 	// redraw 是自有窗口的重绘入口（测试/嵌入可注入）；真实桌面由
@@ -496,19 +495,16 @@ func (u *UI) Root(c *mui.Context) {
 			if u.settingsPageOpen {
 				u.settingsPageView(c, tk)
 				u.flushNotices(c)
-				u.flushBundleToast(c)
 				return
 			}
 			if u.providerPageOpen {
 				u.providerPageView(c, tk)
 				u.flushNotices(c)
-				u.flushBundleToast(c)
 				return
 			}
 			u.onboardingPage(c, tk)
 			u.capsDrawer(c)
 			u.flushNotices(c)
-			u.flushBundleToast(c)
 			return
 		}
 		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
@@ -571,7 +567,6 @@ func (u *UI) Root(c *mui.Context) {
 		u.approvalDialog(c)
 		u.flushDeferredDialog(c)
 		u.flushNotices(c)
-		u.flushBundleToast(c)
 		u.subagentDrawer(c)
 		// 插件抽屉:与子代理抽屉同一形态(右侧滑出、不铺遮罩)。
 		u.pluginDrawer(c)

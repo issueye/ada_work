@@ -39,7 +39,7 @@ func settingsApp(t *testing.T) (*UI, *app.App, string) {
 }
 
 // TestSettingsBotRootPickedAndSaved 守住:常规设置里有这一项,选好目录保存后
-// 写进偏好并落盘——导入机器人时用它当工作区根(app 侧见 TestBotBundleImportUsesBotRoot)。
+// 写进偏好并落盘——新建机器人时用它当工作区根。
 func TestSettingsBotRootPickedAndSaved(t *testing.T) {
 	u, a, dir := settingsApp(t)
 	u.settingsTab = settingsTabRobot

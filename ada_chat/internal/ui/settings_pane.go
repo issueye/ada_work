@@ -428,7 +428,7 @@ func (u *UI) settingsRobotGroups(f *form.Form[app.Prefs]) []components.SettingsG
 		},
 		{
 			ID: "bot-root", Title: "机器人根目录",
-			Description: "导入机器人时按名字新建项目目录；留空用配置目录旁的 bots",
+			Description: "新建机器人时按名字建项目目录；留空用配置目录旁的 bots",
 			Keywords:    []string{"机器人根目录", "项目目录", "目录", "存储"},
 			Stacked:     true,
 			Build: func(c *mui.Context) {

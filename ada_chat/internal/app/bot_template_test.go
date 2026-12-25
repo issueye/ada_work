@@ -1,6 +1,6 @@
 package app
 
-// 机器人模板:从机器人存模板、按模板建机器人。
+// 机器人模板:只有随应用交付的内置角色模板,按 key 建机器人。
 //
 // 关键不变量:
 //   1. 模板只存资料(提示词/权限/模型/图标),不存工作区、env、id;
@@ -28,96 +28,39 @@ func templateApp(t *testing.T) *App {
 	return a
 }
 
-// TestCreateTemplateFromBot 守住「根据某个机器人生成模板」。
-func TestCreateTemplateFromBot(t *testing.T) {
+// TestBotTemplatesAreBuiltinOnly 守住模板清单只有内置角色。
+func TestBotTemplatesAreBuiltinOnly(t *testing.T) {
 	a := templateApp(t)
-	b := a.BotByID(1)
-	b.Description = "擅长检索"
-	b.Instruction = "你是一个检索专家"
-	b.Model = "deepseek-chat"
-	b.Thinking = "high"
-	b.Icon = "search"
-
-	tpl, err := a.CreateBotTemplateFromBot(1, "", "")
-	if err != nil {
-		t.Fatalf("存模板失败: %v", err)
+	list := a.BotTemplates()
+	if len(list) != len(BuiltinBotTemplates()) {
+		t.Fatalf("模板应只有内置角色: %d vs %d", len(list), len(BuiltinBotTemplates()))
 	}
-	if tpl.Key == "" || tpl.Name != "发起方" {
-		t.Fatalf("模板 key/名字不对: %+v", tpl)
-	}
-	if tpl.Instruction != "你是一个检索专家" || tpl.Description != "擅长检索" {
-		t.Fatalf("模板应带上资料: %+v", tpl)
-	}
-	if tpl.Permission != PermissionFull {
-		t.Fatalf("模板应记录有效权限,得到 %q", tpl.Permission)
-	}
-	if tpl.From != "发起方" {
-		t.Fatalf("应记录来源机器人: %+v", tpl)
-	}
-	// 落盘后能再读出来。
-	if got := a.BotTemplateByKey(tpl.Key); got == nil || got.Key != tpl.Key {
-		t.Fatalf("模板应已保存: %v", a.BotTemplates())
-	}
-}
-
-// TestTemplateKeyUnique 守住重名模板自动补后缀,不覆盖已有。
-func TestTemplateKeyUnique(t *testing.T) {
-	a := templateApp(t)
-	first, err := a.CreateBotTemplateFromBot(1, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := a.CreateBotTemplateFromBot(1, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.Key == second.Key {
-		t.Fatalf("两次存模板应得到不同 key: %q", first.Key)
-	}
-	if !strings.HasPrefix(second.Key, first.Key) {
-		t.Fatalf("第二个 key 应是首个加后缀: %q vs %q", second.Key, first.Key)
-	}
-	if len(a.Prefs.BotTemplates) != 2 {
-		t.Fatalf("应有两个用户模板,实际 %d", len(a.Prefs.BotTemplates))
-	}
-}
-
-// TestTemplateRejectsBadKey 守住 key 的格式约束。
-func TestTemplateRejectsBadKey(t *testing.T) {
-	a := templateApp(t)
-	if _, err := a.CreateBotTemplateFromBot(1, "Bad_Key", ""); err == nil {
-		t.Fatal("非法 key 应报错")
-	}
-	if _, err := a.CreateBotTemplateFromBot(99, "", ""); err == nil {
-		t.Fatal("机器人不存在应报错")
+	for _, tpl := range list {
+		if !tpl.Builtin {
+			t.Fatalf("模板 %q 应为内置", tpl.Key)
+		}
+		if got := a.BotTemplateByKey(tpl.Key); got == nil || got.Key != tpl.Key {
+			t.Fatalf("按 key 应能找到模板 %q", tpl.Key)
+		}
 	}
 }
 
 // TestAddBotFromTemplate 守住「按模板创建机器人」。
 func TestAddBotFromTemplate(t *testing.T) {
 	a := templateApp(t)
-	b := a.BotByID(1)
-	b.Instruction = "你是一个检索专家"
-	b.Description = "擅长检索"
-	b.Model = "deepseek-chat"
-	b.Thinking = "high"
-	tpl, err := a.CreateBotTemplateFromBot(1, "searcher", "")
-	if err != nil {
-		t.Fatal(err)
+	tpl := a.BotTemplateByKey(BotRoleProgrammer)
+	if tpl == nil {
+		t.Fatal("内置程序员模板应存在")
 	}
-
-	info, err := a.AddBotByOps(1, BotCreateInput{Name: "新检索员", Template: tpl.Key})
+	info, err := a.AddBotByOps(1, BotCreateInput{Name: "新程序员", Template: tpl.Key})
 	if err != nil {
 		t.Fatalf("按模板建机器人失败: %v", err)
 	}
 	bot := a.BotByID(info.ID)
-	if bot.Instruction != "你是一个检索专家" || bot.Description != "擅长检索" {
+	if bot.Instruction != tpl.Instruction || bot.Description != tpl.Description {
 		t.Fatalf("模板资料没写进去: %+v", bot)
 	}
-	if bot.Model != "deepseek-chat" || bot.Thinking != "high" {
-		t.Fatalf("模板的模型/思考等级没写进去: %+v", bot)
-	}
-	if info.Template != "searcher" {
+	if info.Template != BotRoleProgrammer {
 		t.Fatalf("结果应回报用到的模板 key,得到 %q", info.Template)
 	}
 }
@@ -125,23 +68,15 @@ func TestAddBotFromTemplate(t *testing.T) {
 // TestAddBotTemplateIsDefaultNotOverride 守住「显式字段优先」。
 func TestAddBotTemplateIsDefaultNotOverride(t *testing.T) {
 	a := templateApp(t)
-	b := a.BotByID(1)
-	b.Instruction = "模板提示词"
-	b.Description = "模板描述"
-	tpl, err := a.CreateBotTemplateFromBot(1, "tpl", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	if _, err := a.AddBotByOps(1, BotCreateInput{
-		Name: "覆盖者", Template: tpl.Key,
+		Name: "覆盖者", Template: BotRoleProgrammer,
 		Instruction: "我自己的提示词", Description: "我自己的描述",
 	}); err != nil {
 		t.Fatalf("建机器人失败: %v", err)
 	}
-	bot, err2 := a.ResolveBot("覆盖者")
-	if err2 != nil {
-		t.Fatalf("机器人应已创建: %v", err2)
+	bot, err := a.ResolveBot("覆盖者")
+	if err != nil {
+		t.Fatalf("机器人应已创建: %v", err)
 	}
 	if bot.Instruction != "我自己的提示词" || bot.Description != "我自己的描述" {
 		t.Fatalf("显式字段应优先于模板: %+v", bot)
@@ -151,15 +86,12 @@ func TestAddBotTemplateIsDefaultNotOverride(t *testing.T) {
 // TestAddBotUnknownTemplate 守住未知模板:报错 + 列出可用 key,且不留下半个机器人。
 func TestAddBotUnknownTemplate(t *testing.T) {
 	a := templateApp(t)
-	if _, err := a.CreateBotTemplateFromBot(1, "known", ""); err != nil {
-		t.Fatal(err)
-	}
 	before := len(a.Bots)
 	_, err := a.AddBotByOps(1, BotCreateInput{Name: "x", Template: "nope"})
 	if err == nil {
 		t.Fatal("未知模板应报错")
 	}
-	if !strings.Contains(err.Error(), "known") {
+	if !strings.Contains(err.Error(), BotRoleProgrammer) {
 		t.Fatalf("错误信息应列出可用 key: %v", err)
 	}
 	if len(a.Bots) != before {
@@ -170,13 +102,9 @@ func TestAddBotUnknownTemplate(t *testing.T) {
 // TestAddBotTemplateStillHonorsPermissionCeiling 守住模板不绕过权限门禁。
 func TestAddBotTemplateStillHonorsPermissionCeiling(t *testing.T) {
 	a := templateApp(t)
-	// 先由一个完全权限的机器人做出一份 danger-full-access 模板。
-	if _, err := a.CreateBotTemplateFromBot(1, "full", ""); err != nil {
-		t.Fatal(err)
-	}
-	// 换一个只读的发起方。
+	// 内置模板权限为工作区级;只读发起方不能借模板升权。
 	a.Bots = append(a.Bots, &Bot{ID: 2, Name: "只读发起方", Workspace: t.TempDir(), Permission: PermissionReadOnly})
-	if _, err := a.AddBotByOps(2, BotCreateInput{Name: "越权", Template: "full"}); err == nil {
+	if _, err := a.AddBotByOps(2, BotCreateInput{Name: "越权", Template: BotRoleProgrammer}); err == nil {
 		t.Fatal("模板带来的高权限也不能绕过「不高于发起方」")
 	}
 }
@@ -184,22 +112,16 @@ func TestAddBotTemplateStillHonorsPermissionCeiling(t *testing.T) {
 // TestAddBotTemplateWithOrch 守住模板与编排可以同时用。
 func TestAddBotTemplateWithOrchestration(t *testing.T) {
 	a := templateApp(t)
-	b := a.BotByID(1)
-	b.Instruction = "组员提示词"
-	if _, err := a.CreateBotTemplateFromBot(1, "member", ""); err != nil {
-		t.Fatal(err)
-	}
-	// 发起方得是 leader:bot_add 的 orchestration 参数只有 leader 能用。
 	orch, err := a.SetOrchestration(1, OrchInput{Workspace: t.TempDir(), Members: []int{1}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, err := a.AddBotByOps(1, BotCreateInput{Name: "模板成员", Template: "member", Orchestration: true})
+	info, err := a.AddBotByOps(1, BotCreateInput{Name: "模板成员", Template: BotRoleTester, Orchestration: true})
 	if err != nil {
 		t.Fatalf("模板 + 编排应能一起用: %v", err)
 	}
 	bot := a.BotByID(info.ID)
-	if bot.Instruction != "组员提示词" {
+	if bot.Instruction == "" {
 		t.Fatalf("模板资料应生效: %+v", bot)
 	}
 	if !a.OrchestrationOf(orch.LeaderID).HasMember(bot.ID) {
@@ -210,13 +132,12 @@ func TestAddBotTemplateWithOrchestration(t *testing.T) {
 // TestTemplateOnlyNeedsNoName 守住「只用模板不填名字」:名字从模板来。
 func TestTemplateOnlyNeedsNoName(t *testing.T) {
 	a := templateApp(t)
-	tpl, err := a.CreateBotTemplateFromBot(1, "named", "")
+	info, err := a.AddBotByOps(1, BotCreateInput{Template: BotRoleResearcher})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 模板名字与现有机器人同名,所以这里应报重名——说明名字确实取自模板。
-	_, err = a.AddBotByOps(1, BotCreateInput{Template: tpl.Key})
-	if err == nil || !strings.Contains(err.Error(), "同名") {
-		t.Fatalf("只给模板时应沿用模板名字并因重名报错,实际 %v", err)
+	tpl := a.BotTemplateByKey(BotRoleResearcher)
+	if got := a.BotByID(info.ID).Name; got != tpl.Name {
+		t.Fatalf("只给模板时应沿用模板名字 %q,实际 %q", tpl.Name, got)
 	}
 }
