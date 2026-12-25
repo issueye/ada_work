@@ -129,7 +129,8 @@ func usage(w io.Writer) {
   ada rollback <插件 id> -dest <安装根>
   ada caps    <插件目录|--preset 文件> [-json]
   ada repo    <仓库索引 URL> [-keys 密钥文件] [-require-repo-signature] [-json]
-  ada check   <插件目录|--preset 文件> [-json]
+  ada check   <插件目录> [--smoke <工具名> --args '<JSON>'] [-json]
+  ada check   <插件集合目录|--preset 文件> [-json]
   ada serve-repo -root <目录> -addr <地址> [-token <token>]
   ada serve   -root <目录> -addr <地址> [-token <token>] [-rate-limit N]
   ada update  <插件 id> -repo <仓库目录> |-repo-url <索引 URL> -dest <安装根> [-keys 密钥文件] [-require-signature] [-require-repo-signature] [-yes]

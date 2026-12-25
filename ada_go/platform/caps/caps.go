@@ -103,7 +103,8 @@ func Parse(spec string) (Cap, error) {
 	}
 	d, ok := declFor(ns)
 	if !ok {
-		return "", fmt.Errorf("caps: 未知能力命名空间 %q", ns)
+		return "", fmt.Errorf("caps: 未知能力命名空间 %q(合法命名空间: %s;合法形态: %s)",
+			ns, strings.Join(CapNamespaces(), "/"), strings.Join(CapForms(), "/"))
 	}
 	for _, form := range d.Forms {
 		if !strings.HasSuffix(form, ".*") {
