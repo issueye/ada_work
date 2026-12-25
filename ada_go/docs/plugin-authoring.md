@@ -38,7 +38,7 @@
 |---|---|---|
 | `ts` | `plugin.ts` 源码，装配时由内置 esbuild 现场编译（无 Node）；或预编译 `artifact`（第三方依赖走这条，见 §4.0.4） | **能**：`plugin_scaffold` 落到等级目录（§5）+ `plugin_activate` 动态装配（§5.2），不用改 preset、不用重启 |
 | `go` | 编译进宿主的实现，经 `platform/host/builtins` 注册 | **不能**：必须改 Go 代码、注册 builtins、重新编译宿主 |
-| `ui` | 只有界面、没有 agent 后端；由桌面宿主 `ada_chat` 装载 | **能**：落等级目录的桌面扫描三层或装进安装根，`plugin_activate` 登记后桌面重扫/重启装载（agent preset 不能引用） |
+| `ui` | 只有界面、没有 agent 后端；由桌面宿主 `ada_chat` 装载 | **能**：落等级目录的桌面扫描三层或装进安装根，`plugin_activate` 登记后桌面收到通知自动重扫装载（agent preset 不能引用） |
 
 `ts`/`go` 插件可以再带一段 `ui`（全栈插件）：agent 只装后端，桌面只装界面。
 UI 段形状、产物摘要与签名信封由 `ada_plugin` 模块定义（与 `ada_t` 共用），见
@@ -496,10 +496,16 @@ TS 插件的每次调用（`apply`、工具、事件/后台监听、`waterfall`�
 2. 落点四层由宿主注入（`ADA_RPC_PLUGIN_DIRS`），生成即可装配、
    **不用改 preset**。只有把插件目录写进某份 preset 时才用
    `plugin_preset` / 手改 preset 的 `plugins`+`enable`/`disable`。
-3. **重启机器人进程**——生产宿主的装配只发生在进程启动时；带面板的
-   还要重启桌面宿主（或在插件列表点启用）。开发模式的热重载机制已在
-   装配层落地（见 §5.1），但宿主尚未接线，改完插件仍以重启为准；
-4. 验证：
+3. 改完先校验（命令见下）：`ada check <目录>`，有工具的再
+   `--smoke`；UI/全栈另跑 `adat plugin build -write` + `verify`。
+4. **调 `plugin_activate(dir=<目录>)` 生效**（§5.2）：运行中的机器人
+   进程内动态装配，不用重启、不用改 preset；返回 `pending_consent`
+   时把权限面告诉用户，等桌面插件列表行内同意后再调一次续跑
+   （§5.3，agent 不能自己批准）。带面板的桌面收到激活通知后自动
+   重扫挂载（通知未达时插件列表手动刷新或重启桌面也可，重启不是
+   必需步骤；目录留在扫描层，重启后仍会被重新发现）。
+5. 下一轮对话验证：工具下一轮可见（不在直接暴露名单时经
+   `tool_find`/`tool_exec`），面板在右侧信息栏。校验命令：
 
 ```powershell
 go run ./cmd/ada check <插件目录>                                  # 清单 + 声明诊断 + 编译 + 自动最小 preset 计划/能力
@@ -521,7 +527,7 @@ seam/provider + `host-modules`），并静态核对声明与源码对齐
 发布失败在结果里注明属预期。退出码 0=通过、1=计划不可执行/校验
 失败、2=用法错误。
 
-## 5.1 懒激活与热重载（懒激活已进生产宿主，热重载仍 experimental）
+## 5.1 懒激活与热重载（均已进生产宿主；文件监听未接线）
 
 **懒激活**：清单 `activation:"on-demand"` 的插件进程启动时不挂载，
 生产宿主（`platform/host/lazy`）在第一次真正消费前整批激活：
@@ -547,8 +553,9 @@ on-demand（启动会 pending 到就绪超时）；有启动期副作用（定�
 `assemble.UpLazy`，「全部挂上」等于 UpLazy 后立刻 `Deferred.EnsureAll`。
 
 **热重载**：`assemble.Reloader` 在同一进程内把受管插件换成新清单重装配
-（`Mount` 首次挂载、`Adopt` 接管已挂载 fiber、`Reload` 换版），文件监听
-由宿主负责，生产宿主尚未接线，改插件仍以重启为准。顺序固定：门禁 →
+（`Mount` 首次挂载、`Adopt` 接管已挂载 fiber、`Reload` 换版），已由
+`plugin_activate` 接线进机器人进程（批 G1，§5.2）：改完插件显式调
+`plugin_activate` 即热重载。文件监听未接线，保存不自动热载。顺序固定：门禁 →
 构造新版（TS 在此编译）→ 导出状态 → 拆旧装新；前三步失败旧版原样
 保留，装新失败自动按旧清单回滚旧版，错误（`ReloadError`）明示失败
 阶段与回滚结果。未挂载的懒插件换版走 `Deferred.ReplaceManifest`，
@@ -568,7 +575,7 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
 与安装期「声明权限需 `-yes`」同口径；权限不变/缩小免重新同意。
 新版 `host` 白名单在重装配时由 loader/bridge 重新裁剪，旧白名单不残留。
 
-## 5.2 动态装配 plugin_activate（批 G1/G2）
+## 5.2 动态装配 plugin_activate（批 G1/G2/G3）
 
 `plugin_activate` 是独立工具（与 `plugin_preset` 分离：preset 是数据
 编辑，activate 是运行时动作），登记在 tool-expose 名单。链路：
@@ -592,7 +599,7 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
    新工具不在 expose 名单时经 `tool_find`/`tool_exec` 访问）/
    `pending_dependency`（依赖缺失明示，未装配、未请求同意）/
    `pending_consent` / `rejected`（§5.3）/ `ui_only`（纯 UI 不进
-   agent 装配，桌面重扫后出现）。
+   agent 装配，桌面收到激活通知自动重扫后出现）。
 
 持久化口径（动态 ≠ 临时）：**不写 preset**。机器人 preset 是全机器人
 共享的发布数据，外部插件本来就靠 `ADA_RPC_PLUGIN_DIRS` 注入的五级
@@ -607,8 +614,9 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
 expansion/consentPath/sessionId），attrs 带 `plugin`、`status`。
 桌面宿主在 bus publish 处理里识别这两个主题（批 G3，不依赖 UI 插件订阅）：activated 后重扫插件目录挂载面板、刷新插件列表并重新 hello 刷新工具明细；项目层桌面不扫，面板不挂载并明示。
 
-边界：文件保存不自动热载（无文件监听）；新插件自带 skills 不动态
-注入技能表，桌面重扫/重启后完整可见；assets 通用下载/物化未接线，
+边界：文件保存不自动热载（无文件监听，改完显式 `plugin_activate`）；
+新插件自带 skills 不动态注入技能表，重启机器人进程后随装配注入
+（桌面重扫只挂面板）；assets 通用下载/物化未接线，
 动态激活不触发（与重启同口径）；preset 未启用 caps-static 时新
 caps 授权不灌入（与重启同口径），结果 warnings 明示。
 

@@ -64,7 +64,7 @@ const PLUGIN_GUIDE = [
   "",
   "| kind | 形态 | 能否运行期新建 |",
   "|---|---|---|",
-  "| ui | 纯界面插件: `kind:\"ui\"`、`caps:[\"ui\"]` + `ui/<Entry>.tsx` 受限 TSX | 能:plugin_scaffold shape=ui 按等级落点生成,plugin_activate 登记后桌面重扫/重启出现 |",
+  "| ui | 纯界面插件: `kind:\"ui\"`、`caps:[\"ui\"]` + `ui/<Entry>.tsx` 受限 TSX | 能:plugin_scaffold shape=ui 按等级落点生成,plugin_activate 登记后桌面收到通知自动重扫出现 |",
   "| ts | plugin.ts 源码,装配时用内置 esbuild 现场编译 | 能:plugin_scaffold 按等级落点生成后调 plugin_activate 动态装配,工具下一轮可见,不用重启 |",
   "| go | 编译进宿主的实现,靠 builtins 注册表 | 不能:要改 Go 代码、注册 builtins、重新编译宿主 |",
   "",
@@ -161,7 +161,7 @@ const PLUGIN_GUIDE = [
   "1. 第一步必须用 plugin_scaffold 生成骨架(shape=tool/fullstack/ui/assets,level 默认 private 机器人家目录),只改生成物,不手写新建;",
   "2. 落点四层(global/shared/workspace/private)由宿主注入,生成即可装配,不用改 preset;",
   "   某层在本会话不可用时工具会明示并列出可选落点,不要猜路径手写;",
-  "3. 调 plugin_activate(dir=scaffold 返回的目录)动态装配:工具下一轮对话可见(tool_find/tool_exec);权限面扩大时先等用户在桌面插件列表同意再调一次;带面板的面板在右侧信息栏,桌面重扫后出现;",
+  "3. 调 plugin_activate(dir=scaffold 返回的目录)动态装配:工具下一轮对话可见(tool_find/tool_exec);权限面扩大时先等用户在桌面插件列表同意再调一次;带面板的面板在右侧信息栏,桌面收到激活通知自动重扫后出现;",
   "4. 验证:ada check <目录> 单目录自动拼最小 preset 校验;激活后下一轮用 tool_find/tool_exec 调它的工具验证。",
   "",
   "## 硬约束",
@@ -478,7 +478,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
         if (placement.kind === "misplaced") {
           lines.push("落点: " + misplacedText(placement))
         } else if (placement.kind === "layer") {
-          lines.push("落点: 在" + levelLabel(placement.level) + "层扫描目录内,重启桌面/机器人进程后会被发现")
+          lines.push("落点: 在" + levelLabel(placement.level) + "层扫描目录内,调 plugin_activate 即可动态装配,重启后仍会被发现")
         }
         return {
           status: check.problems.length > 0 ? "error" : "ok",
@@ -617,13 +617,13 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
           return {
             status: "error",
             content: "拒绝写入 preset:" + misplacedText(target) +
-              "把目录移到扫描层后重启即被自动发现,无需写入 preset;" +
+              "把目录移到扫描层后调 plugin_activate 动态装配(或重启自动发现),无需写入 preset;" +
               "或用 plugin_scaffold 按等级落点重新生成。preset 未改动。",
             details: { preset: presetPath, action, placement: target },
           }
         }
         placementNote = target.kind === "layer"
-          ? "目标在" + levelLabel(target.level) + "层扫描目录内,重启桌面/机器人进程后会被自动发现(其实无需写入 preset)。"
+          ? "目标在" + levelLabel(target.level) + "层扫描目录内,调 plugin_activate 即可动态装配(其实无需写入 preset;重启后也会被自动发现)。"
           : "注意:目标不在五级扫描层内,只能靠这份 preset 被启动时装配,桌面与机器人自动发现看不到它;" +
             "若这份 preset 不是宿主实际启动的那份,加了也不会生效——插件应落到 /workspace/.ada/plugins/<id> 等扫描层。"
       }

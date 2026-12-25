@@ -480,7 +480,7 @@ func (a *Activator) Activate(ctx context.Context, req ActivateRequest) (Activate
 	if m.Kind == "ui" {
 		result.Status = ActivateStatusUIOnly
 		result.Message = fmt.Sprintf(
-			"插件 %s 是纯 UI 插件(kind=ui),agent 侧没有后端可装配;已登记激活,桌面重扫后卡片出现在右侧信息栏(panel.right),未重扫前重启桌面宿主也可。落点 %s 层,重启后仍会被发现。",
+			"插件 %s 是纯 UI 插件(kind=ui),agent 侧没有后端可装配;已登记激活,桌面收到激活通知后自动重扫,卡片出现在右侧信息栏(panel.right);通知未达时插件列表手动刷新或重启桌面也可。落点 %s 层,重启后仍会被发现。",
 			m.ID, plugin.ScopeLabel(scope))
 		a.notify(ctx, req, TopicPluginActivated, &result)
 		return result, nil
@@ -500,7 +500,7 @@ func (a *Activator) Activate(ctx context.Context, req ActivateRequest) (Activate
 	a.remember(m, scope)
 	if m.UI != nil {
 		result.Warnings = append(result.Warnings,
-			"带 ui 面板:agent 侧已装配,面板要等桌面重扫(已发 "+TopicPluginActivated+")或重启桌面宿主后出现")
+			"带 ui 面板:agent 侧已装配,桌面收到激活通知(已发 "+TopicPluginActivated+")后自动重扫挂载面板;未出现时在插件列表手动刷新或重启桌面")
 	}
 	if len(m.Assets) > 0 {
 		result.Warnings = append(result.Warnings,
@@ -796,7 +796,7 @@ func (a *Activator) layerList() string {
 // notify 发 bus 通知;失败只记警告不回滚(事件是通知不是门禁)。
 func (a *Activator) notify(ctx context.Context, req ActivateRequest, topic string, result *ActivateResult) {
 	if req.Notify == nil {
-		result.Warnings = append(result.Warnings, "无桌面 bus 通道,激活通知未发;桌面重扫/重启后可见")
+		result.Warnings = append(result.Warnings, "无桌面 bus 通道,激活通知未发;桌面插件列表手动刷新或重启桌面后可见")
 		return
 	}
 	notice := ActivateNotice{

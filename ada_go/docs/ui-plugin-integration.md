@@ -345,6 +345,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
   解析失败或为空 → fail-closed（要求签名但没有可用公钥，所有插件被拒）。
 - `ADA_CHAT_REQUIRE_SIGNATURE=0` 可临时关闭签名要求（仍要求预编译产物）。
 - 新建 UI/全栈插件第一步必须 `plugin_scaffold`（`shape=ui|fullstack`）按等级落点生成、只改生成物，禁止手写目录新建，尤其禁止工作区根 `plugins/<id>/` 非扫描层；口径单源见技能「写一个插件」§四。
+- 动态发现（批 G3）：agent 调 `plugin_activate` 后桌面收到 `topic/plugin/activated` 自动重扫等级目录挂载/换版面板并重新 hello 刷新工具明细，重启不是必需步骤（通知未达时插件列表手动刷新走同一重扫）；权限面扩大先 `pending_consent`，桌面插件列表行内同意后 agent 再次激活，consent 记录是桌面装载门禁、伪造通知绕不过。契约单源见 [plugin-authoring.md](plugin-authoring.md) §5.2/§5.3，本文不复述。
 - 扫描时没有 `ui` 段且 `kind != "ui"` 的目录只记一条 info「跳过非 UI 插件」；
   `ada_chat` 不再把 agent 的 `plugins/` 当 UI 插件逐条报 JSON 错。
 
@@ -363,7 +364,8 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
     HelloCard.tsx      // 侧栏卡片，调用 host.bots.list
 ```
 
-预期：agent 用 preset 启动后出现 `hello_greet`；桌面启动后侧栏出现卡片；
+预期：`plugin_activate` 动态装配后下一轮出现 `hello_greet`、桌面收到
+激活通知自动重扫后侧栏出现卡片（重启后靠扫描层重新发现，同结果）；
 篡改任一产物 → 桌面拒绝装载，agent 不受影响。
 
 ### 9.5 全栈数据通道（bus）

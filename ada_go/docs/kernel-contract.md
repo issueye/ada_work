@@ -47,7 +47,7 @@ kernel 包内别名已全部删除；`Func`/`FuncPlugin` 构造器迁入 contrac
 
 | 面 | 理由 |
 |---|---|
-| 懒激活与热重载：`App.ReclaimIdle`、`Fiber.Touch/LastActive`、`assemble.UpLazy/Deferred.ReclaimIdle/ReplaceManifest`、`assemble.Reloader`（含 `Gate` consent 注入与 `StateExporter/StateImporter` 可选接口） | 懒激活已进生产宿主（cli/server 只挂 startup、首轮前整批激活、空闲回收，见 plugin-authoring §5.1）；热重载经 plugin_activate 接线机器人进程（批 G1，见 §5.2），文件监听未接线，保存不自动重载 |
+| 懒激活与热重载：`App.ReclaimIdle`、`Fiber.Touch/LastActive`、`assemble.UpLazy/Deferred.ReclaimIdle/ReplaceManifest`、`assemble.Reloader`（含 `Gate` consent 注入与 `StateExporter/StateImporter` 可选接口） | 两者均已生产接线（懒激活进 cli/server 宿主、热重载经 plugin_activate 进机器人进程，见 plugin-authoring §5.1/§5.2），但**生产接线 ≠ 进 v1 冻结**：`Reloader` 在 assemble 包、不在 contract 快照内，签名仍可演进；conformance 用例未迁入 `Run` 前不转正（§6 四条）。边界：文件监听未接线，保存不自动重载，改完显式 plugin_activate |
 | `Fiber.Update`、Epoch 强语义 | Update 无调用方；Epoch 只冻结「不透明、变化需重载」 |
 | `State.Loading/Unloading` 可观察时机 | 瞬态，保留常量保状态机完整，不承诺可观察性 |
 | `ServiceSpec.Kind` 取值集合 | stream/router 未落地，内核不解释 |

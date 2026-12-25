@@ -22,7 +22,7 @@
 ## 下一步
 
 1. 校验:`ada check "examples/fullstack-check"`(清单 + 编译 + 能力);
-2. 调 `plugin_activate(dir="examples/fullstack-check")` 动态装配 agent 侧工具(权限面需用户同意时先等桌面插件列表同意再调一次);右侧面板等桌面重扫/重启后装载;
+2. 调 `plugin_activate(dir="examples/fullstack-check")` 动态装配 agent 侧工具(权限面需用户同意时先等桌面插件列表同意再调一次);右侧面板由桌面收到激活通知后自动重扫装载;
 3. 面板在对话区右侧信息栏(`panel.right`),标题「检查面板示例」;
 4. 让机器人调用 `fullstack_check`,结果列表应出现在面板里(主题 `topic/fullstack-check/result`)。
 

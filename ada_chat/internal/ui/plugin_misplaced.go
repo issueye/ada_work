@@ -6,7 +6,7 @@ package ui
 // 重启桌面看不到且没有任何提示。本区在打开列表页时扫描已知误放
 // 位置(判定与文案在 ada_go/platform/plugin/placement.go,与
 // ada check、plugin_list 共用同一规则),把「在哪、为何看不到、
-// 应移到哪、移动后重启」逐条列在页内;没有误放时整区不出现。
+// 应移到哪、移动后激活」逐条列在页内;没有误放时整区不出现。
 
 import (
 	mui "github.com/egoist/mygo/ui"

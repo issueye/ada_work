@@ -92,11 +92,11 @@ agent 侧 plugin.ts                          桌面侧 ui/<Entry>.tsx
 ## 4. 落点与生效(面板看不见先查这里)
 
 - `plugin_scaffold shape=fullstack` 默认落 `private`(机器人家目录);
-  `global`/`shared`/`private` 三层桌面宿主都扫;调 plugin_activate 动态装配工具(权限面需用户同意时先等桌面插件列表同意再调一次),面板等桌面重扫/重启后生效,不用改 preset。
+  `global`/`shared`/`private` 三层桌面宿主都扫;调 plugin_activate 动态装配工具(权限面需用户同意时先等桌面插件列表同意再调一次),面板由桌面收到激活通知后自动重扫挂载,不用改 preset。
 - **`workspace`(项目层)桌面不扫**:落这一层 agent 侧工具能跑、面板永远
   不出现。要看面板改落 `global` 或 `private` 重新生成。等级选择见
   `references/manifest.md` §6。
-- 工具跑了面板没动静,按序查:① 面板在不在(落点/槽位/桌面重扫过没);
+- 工具跑了面板没动静,按序查:① 面板在不在(落点/槽位/桌面收到通知重扫过没,没出现先在插件列表手动刷新);
   ② `pluginId` 与主题两侧是否逐字一致;③ `ui.capabilities` 与
   `hostMethods` 声明齐没;④ 工具结果里有没有「面板发布失败」注记
   (有 = 宿主没连上或被拒,注记里是原因)。

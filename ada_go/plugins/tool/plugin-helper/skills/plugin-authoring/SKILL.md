@@ -23,7 +23,7 @@ version: 2.0.0
 - **先生成，再改生成物，再验证。** 常见 UI 插件读本技能 → `references/ui-plugin.md` → 有语法缺口才读 `references/tsx.md` → `plugin_scaffold shape=ui`(或 `fullstack`)生成 → 改生成物里的 `ui/<Entry>.tsx` 与清单 → `adat plugin build -write` + `verify` → 交付。目标是前几个工具步骤内写出文件，不把整仓扫描、编译产物阅读或重复 `plan_show`/`git status` 当作进度。
 - **查文件先分工,再动手。** 在会话工作区内找定义、相关实现、调用点,先用 `search_code`(代码索引,语义/符号检索);找确切字符串、或查工作区外的路径,用 `search_files`;读已知文件用 `read_file`,看目录用 `list_dir`。`search_code` **只覆盖会话工作区**:宿主源码等工作区外目录查不到,查不到不等于不存在,不要据此下结论,也不要为摸宿主源码反复扫仓——常规插件读本技能与一份参考就够。索引不可用时它会明确报错,届时回退 `search_files`,不要反复重试索引。`run_shell` 只用于构建、校验、测试或真正需要程序执行的步骤，不用 `Get-ChildItem`/`Get-Content`/`Select-String` 代替文件工具；PowerShell 输出中文乱码通常是控制台编码，不代表文件损坏。
 - **只修真实失败。** `adat render` 在 headless 环境没有宿主服务，`host.*` 调用出现“服务未注册”或错误树是预期，不是插件 setup 的 bug；以 `plugin build -write`、`plugin verify` 和宿主重装为准，不因此追读宿主主题/服务实现。
-- **部署边界如实说明。** 生成/改完调 `plugin_activate(dir=<目录>)` 动态装配，工具下一轮对话可见；权限面扩大返回 pending_consent 时把权限面告诉用户、等桌面插件列表同意后再调一次，agent 不能自己批准。UI 面板在桌面重扫/重启时装载（或插件列表点【启用】）；不要杀掉承载当前会话的 `ada_chat.exe`，也不要翻进程树/日志来确认部署。只有任务明确要求时才修改/重编宿主。
+- **部署边界如实说明。** 生成/改完调 `plugin_activate(dir=<目录>)` 动态装配，工具下一轮对话可见；权限面扩大返回 pending_consent 时把权限面告诉用户、等桌面插件列表同意后再调一次，agent 不能自己批准。UI 面板由桌面收到激活通知后自动重扫装载（通知未达时插件列表手动刷新/点【启用】或重启桌面也可）；不要杀掉承载当前会话的 `ada_chat.exe`，也不要翻进程树/日志来确认部署。只有任务明确要求时才修改/重编宿主。
 
 ## 一、先别写代码:三问定归属
 
@@ -222,7 +222,7 @@ go run ./cmd/adat plugin build <插件目录> -write        # 预编译产物与
 go run ./cmd/adat plugin verify <插件目录>/ui
 ```
 
-4. **调 `plugin_activate` 生效**：agent 侧在运行中的机器人进程内动态装配（新插件挂载、已装配热重载），工具下一轮对话可见；UI/全栈面板等桌面重扫/重启（或用户在插件列表启用）。权限面扩大返回 pending_consent 时等用户在桌面插件列表同意后再调一次。落点四层生成即可装配,不用改 preset,只有把插件写进某份 preset 时才用 `plugin_preset`。
+4. **调 `plugin_activate` 生效**：agent 侧在运行中的机器人进程内动态装配（新插件挂载、已装配热重载），工具下一轮对话可见；UI/全栈面板由桌面收到激活通知后自动重扫挂载（通知未达时用户在插件列表手动刷新/启用或重启桌面也可）。权限面扩大返回 pending_consent 时等用户在桌面插件列表同意后再调一次，下一轮验证工具/面板。落点四层生成即可装配,不用改 preset,只有把插件写进某份 preset 时才用 `plugin_preset`。
 
 ## 七、硬约束(评审直接拒)
 

@@ -363,7 +363,7 @@ export function apply(ctx: Ctx, cfg?: Record<string, unknown>): void {
 `
 }
 
-// readmeOf 生成 README:下一步按形态写清重启哪个进程、面板在哪看。
+// readmeOf 生成 README:下一步按形态写清怎么激活、面板在哪看。
 // dir 是生成落点的绝对路径,ada check 命令照抄即可。
 export function readmeOf(shape: ScaffoldShape, v: TemplateVars, dir: string, levelLabel: string): string {
   const lines = [
@@ -385,14 +385,14 @@ export function readmeOf(shape: ScaffoldShape, v: TemplateVars, dir: string, lev
   } else if (shape === "fullstack") {
     lines.push(
       "1. 校验:`ada check \"" + dir + "\"`(清单 + 编译 + 能力);",
-      "2. 调 `plugin_activate(dir=\"" + dir + "\")` 动态装配 agent 侧工具(权限面需用户同意时先等桌面插件列表同意再调一次);右侧面板等桌面重扫/重启后装载;",
+      "2. 调 `plugin_activate(dir=\"" + dir + "\")` 动态装配 agent 侧工具(权限面需用户同意时先等桌面插件列表同意再调一次);右侧面板由桌面收到激活通知后自动重扫装载;",
       "3. 面板在对话区右侧信息栏(`panel.right`),标题「" + v.name + "」;",
       "4. 让机器人调用 `" + v.toolName + "`,结果列表应出现在面板里(主题 `" + v.topic + "`)。",
     )
   } else {
     lines.push(
       "1. 校验:`ada check \"" + dir + "\"`(清单 + 编译 + 能力);",
-      "2. 调 `plugin_activate(dir=\"" + dir + "\")` 登记——纯 UI 插件不进 agent 装配,桌面重扫/重启后由桌面侧装载;",
+      "2. 调 `plugin_activate(dir=\"" + dir + "\")` 登记——纯 UI 插件不进 agent 装配,桌面收到激活通知后自动重扫装载;",
       "3. 卡片在对话区右侧信息栏(`panel.right`),标题「" + v.name + "」。",
     )
   }

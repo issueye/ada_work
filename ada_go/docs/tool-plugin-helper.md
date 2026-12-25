@@ -1,4 +1,4 @@
-# plugin-helper:看插件、生成插件、改 preset(TS 实现)
+# plugin-helper:看插件、生成插件、动态激活、改 preset(TS 实现)
 
 `plugins/tool/plugin-helper` 属于 **tool 插件**,用 **TypeScript** 实现:给模型一组
 「管理已有插件 + 生成新插件骨架」的工具。它只做**文件与清单层面**的事:
@@ -123,7 +123,7 @@ TS 插件从磁盘装载是 third-party,不声明要求 verified 的 `caps:["ui"
 ```text
 plugin_scaffold id=weather-helper shape=fullstack summary="查询当前天气"
 ada check "<工具回报的目录>"   # 编译校验
-plugin_activate dir="<工具回报的目录>"  # 动态装配;同意权限面后工具下一轮可见,面板等桌面重扫后在右侧信息栏
+plugin_activate dir="<工具回报的目录>"  # 动态装配;pending_consent 则桌面同意后再调一次;工具下一轮可见,面板由桌面收到通知自动重扫后在右侧信息栏
 ```
 
 ## 安全边界与已知限制

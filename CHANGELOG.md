@@ -7,6 +7,11 @@
 
 ## 未发布
 
+### 插件创作口径收尾（批 G4）
+
+- **旧口径清理**：技能（plugin-helper 自带 + `ada-plugin-authoring` 薄指针）、`plugin-authoring.md` §5/§5.1、`ui-plugin-integration.md` §9.3/§9.4、`ui-plugin.md`、工具文案（plugin_guide/plugin_show/plugin_preset/scaffold 下一步与生成 README、fullstack-check 示例同步）、系统提示（package.ps1）、`tool-plugin-helper.md` 统一为 scaffold→改→`ada check`→`plugin_activate`→（`pending_consent` 则桌面同意后再次 activate）→下一轮验证工具/面板；删「装配只发生在进程启动/改完以重启为准/装载只在桌面启动或点启用」旧说法，面板改「桌面收到激活通知自动重扫挂载，通知未达手动刷新/重启也可」，重启只保留「目录在扫描层、重启仍可发现」说明。`kernel-contract.md` 中 Reloader 标记按实况改为已生产接线但未进 v1 冻结（不在 contract 快照内、conformance 未迁入前不转正），文件监听未接线边界不变。
+- **全链集成验证**：bridge scaffold→activate→工具→bus 与 consent 三路、桌面 consent 记录镜像断言（G2 写/G3 读、G3 写回/G2 续跑口径）、rescan 挂载/挡板/workspace 不挂载复跑确认；相关包全量与 race 定向结果见提交说明。真实 Windows 窗口面板动态出现、弱模型新会话全流程仍待真机复测。
+
 ### 桌面动态发现与面板挂载（批 G3）
 
 - **激活通知接线**：桌面宿主在 bus publish 处理里识别 `topic/plugin/activated` 与 `topic/plugin/consent-pending`（不依赖 UI 插件订阅，UI 插件发布同主题不触发）；activated 后异步重扫等级目录挂载 panel.right/page 面板（已装载插件换新版、预编译失败保留旧面板）、重新 hello 刷新工具明细，consent-pending 后重读记录在插件列表对应行内展示。项目层桌面不扫，面板不挂载并明示（agent 侧工具仍可激活）。
@@ -28,12 +33,12 @@
 ### 插件落点与创作引导（批 F）
 
 - **强制 scaffold（F1+F4）**：真机机器人手写插件建到工作区根 `plugins/<id>` 非扫描层、重启看不到。技能/docs/系统提示删「或手写」退路，新建插件第一步必须 `plugin_scaffold`；随包技能 `ada-plugin-authoring` 旧口径（缺省 `plugins/<id>`）整份重写为薄指针单源到 plugin-helper 技能；工具摘要带「插件创作规范 v2」标识，旧会话技能与工具摘要不一致时以工具为准并建议新开会话。
-- **落点诊断（F2）**：`plugin_list` 与桌面插件列表页有界扫描常见误放处（工作区根 `plugins/`、`.ada` 非标准位置等），发现不在五级扫描层的插件目录时行内明示路径、为何看不到、应移到的具体目标（如 `.ada/plugins/<id>`）、移动后重启生效。
+- **落点诊断（F2）**：`plugin_list` 与桌面插件列表页有界扫描常见误放处（工作区根 `plugins/`、`.ada` 非标准位置等），发现不在五级扫描层的插件目录时行内明示路径、为何看不到、应移到的具体目标（如 `.ada/plugins/<id>`）、移动后激活（或重启）生效。
 - **preset/check 校验（F3）**：`plugin_preset` 写入已知误放位置的插件时拒绝并给出确切目标路径（不自动迁移：无 rename/delete 且二进制资产文本读写会损坏）；`ada check` 单目录报告明示落点是否会被发现，校验通过≠能被发现。
 
 ### 插件创作体验（批 E）
 
-- **脚手架（E1+E4）**：`plugin_scaffold` 四形态 tool/fullstack/ui/assets，level 落点 global/shared/workspace/private（默认机器人家目录，宿主注入路径、已存在不覆盖、生成后体检并明示重启与面板位置）；fullstack bus 通道预接（`topic/<id>/result` 发布、面板订阅渲染，host/hostMethods/ui.capabilities 预填）；桌面插件搜索根补等级三层；`examples/fullstack-check` 最小全栈示例与骨架同源、门禁装配冒烟。
+- **脚手架（E1+E4）**：`plugin_scaffold` 四形态 tool/fullstack/ui/assets，level 落点 global/shared/workspace/private（默认机器人家目录，宿主注入路径、已存在不覆盖、生成后体检并明示激活与面板位置）；fullstack bus 通道预接（`topic/<id>/result` 发布、面板订阅渲染，host/hostMethods/ui.capabilities 预填）；桌面插件搜索根补等级三层；`examples/fullstack-check` 最小全栈示例与骨架同源、门禁装配冒烟。
 - **技能与文档配方（E2）**：plugin-authoring 技能新增 fullstack 通道配方、五级落点、hostMethods/assets、报错对照，plugin-authoring.md/ui-plugin-integration.md 单源引用防漂移；查文件分工补 search_code。
 - **ada check 单目录（E3）**：`ada check <插件目录>` 自动拼最小 preset 校验，`--smoke <工具> --args '<JSON>'` replay 冒烟；报错可操作（合法字段/缺服务提供者/权限补哪段）。`--preset` 保留校验整份组合。
 - **search_code 可用性（E5）**：真机未用主因是索引只覆盖会话工作区、宿主源码不在范围内且此前未明示；工具摘要/空结果/系统提示明示边界，hello 能力清单现算含懒激活工具，search_files 摘要去竞合。

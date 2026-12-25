@@ -134,7 +134,7 @@ export function planScaffold(args: any, dirs: ScaffoldDirs): ScaffoldPlan {
   if (shape === "ui") files.push({ rel: "ui/" + v.component + ".tsx", content: uiPanelTSX(v) })
   files.push({ rel: "README.md", content: readmeOf(shape, v, dir, level + " " + LEVEL_LABELS[level]) })
 
-  // 下一步与 README 同口径,但写成给模型的一段:重启哪个进程、面板在哪看。
+  // 下一步与 README 同口径,但写成给模型的一段:怎么激活、面板在哪看。
   // 项目层桌面不扫(仓库代码不自动进桌面 UI),ui/fullstack 落 workspace
   // 时必须明说面板不会出现,不能报「重启桌面即可」。
   let next: string
@@ -144,10 +144,10 @@ export function planScaffold(args: any, dirs: ScaffoldDirs): ScaffoldPlan {
     next = "下一步:ada check \"" + dir + "\" 校验;调 plugin_activate(dir=\"" + dir + "\") 动态装配 agent 侧。" +
       "注意:桌面宿主不扫描项目层目录,面板不会出现;要看面板请改落 global 或 private 重新生成。"
   } else if (shape === "fullstack") {
-    next = "下一步:ada check \"" + dir + "\" 校验;调 plugin_activate(dir=\"" + dir + "\") 动态装配(工具 " + toolName + ",权限面需用户同意时先等桌面插件列表同意再调一次),桌面重扫后" +
+    next = "下一步:ada check \"" + dir + "\" 校验;调 plugin_activate(dir=\"" + dir + "\") 动态装配(工具 " + toolName + ",权限面需用户同意时先等桌面插件列表同意再调一次),桌面收到激活通知自动重扫后" +
       "面板在对话区右侧信息栏(panel.right),标题「" + name + "」;跑一次工具结果即出现在面板。"
   } else {
-    next = "下一步:ada check \"" + dir + "\" 校验;调 plugin_activate(dir=\"" + dir + "\") 登记,桌面重扫/重启后卡片出现在对话区右侧信息栏(panel.right),标题「" + name + "」。"
+    next = "下一步:ada check \"" + dir + "\" 校验;调 plugin_activate(dir=\"" + dir + "\") 登记,桌面收到激活通知自动重扫后卡片出现在对话区右侧信息栏(panel.right),标题「" + name + "」。"
   }
   return { id, shape, level, dir, toolName, files, warnings, next }
 }

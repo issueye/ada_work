@@ -265,7 +265,7 @@ func manifestIDOrBase(dir string) string {
 	return filepath.Base(dir)
 }
 
-// Text 是单条误放诊断的人话:在哪、为何看不到、搬到哪、搬完要重启。
+// Text 是单条误放诊断的人话:在哪、为何看不到、搬到哪、搬完怎么激活。
 // 三处呈现(桌面列表行、ada check 警告、工具结果)共用这一措辞,
 // TS 侧镜像同一文案。
 func (m Misplaced) Text() string {

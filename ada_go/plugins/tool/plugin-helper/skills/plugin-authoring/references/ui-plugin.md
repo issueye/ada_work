@@ -7,7 +7,7 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 > `plugin.json` + `ui/<Entry>.tsx`，在 `ada_t` 下跑 `go run ./cmd/adat plugin build <插件目录> -write`
 > 和 `verify`。本文件就是宿主契约，不需要再读 `ada_chat`/`ada_t` 源码或包内编译产物。
 > `adat render` 是 headless 组件渲染，不注册 `host.*` 服务；它的“服务未注册”不是装载失败。
-> 装载/重装只发生在桌面宿主启动或插件列表点【启用】时；不要为找热重载继续翻宿主实现。
+> 装载/重装发生在桌面宿主启动、插件列表点【启用】/手动刷新，或 agent 调 `plugin_activate` 后桌面收到激活通知自动重扫时（口径单源见仓库 `ada_go/docs/plugin-authoring.md` §5.2/§5.3）；文件保存不自动热载，改完显式调 `plugin_activate`，不要为找热重载继续翻宿主实现。
 
 ## 0. 边界先说清楚
 

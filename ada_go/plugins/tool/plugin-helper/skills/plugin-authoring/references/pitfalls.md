@@ -20,7 +20,7 @@
 | `kind=go 插件没有注册实现` | Go 插件没进 builtins | 注册进 `platform/host/builtins`,重新编译宿主 |
 | 生成插件后对话里看不到 | 还没调 plugin_activate;或落点选了不可用/没人装配的层;或 pending_consent 未同意 | scaffold 后调 **plugin_activate**(不用改 preset),下一轮对话可见;pending_consent 等用户在桌面插件列表同意后再调一次 |
 | 改了插件代码没生效 | 保存不自动热载(无文件监听) | 再调一次 plugin_activate 热重载 |
-| 工具能跑、面板不出现 | 落了 `workspace` 层(桌面不扫),或桌面未重扫 | 改落 `global`/`private` 重新生成;桌面重扫/重启。排查序见 `references/fullstack.md` §4 |
+| 工具能跑、面板不出现 | 落了 `workspace` 层(桌面不扫),或激活通知未达桌面未重扫 | 改落 `global`/`private` 重新生成;插件列表手动刷新或重启桌面。排查序见 `references/fullstack.md` §4 |
 | 面板在、结果不更新 | `pluginId`/主题两侧不一致,或 `ui.capabilities`/`hostMethods` 漏声明 | 逐字对齐 `pluginId` 与 `topic/<id>/#`;补 `host.bus.subscribe`/`host.bus.poll` 与 `bus.publish` |
 | `kind:"ui"` 被 plan 拒绝(`ui-plugin`) | 纯界面插件不参与 agent 装配 | 装桌面侧(等级三层/安装根),不要写进 agent preset;单独 `ada check` 它的目录只校验清单/ui 段 |
 | 桌面找不到界面 | 没编译 UI 产物,或目录不在插件根 | `adat plugin build <dir> -write`;检查 `ADA_CHAT_PLUGINS` / `ADA_CHAT_INSTALL_ROOT` 与等级落点 |
