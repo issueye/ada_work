@@ -463,7 +463,7 @@ try {
     $executionRules = @(
         '执行方式（优先直接交付）:'
         '- 先做最小必要调查：读当前任务需要的规范或目标文件后，就落盘第一版并验证；不要为常规实现扫描整仓、宿主编译产物、无关模块源码或历史会话日志，已有事实足够就停止调查。'
-        '- 读文件、列目录、搜文本优先用 read_file/list_dir/search_files；run_shell 只用于构建、测试、运行程序或文件工具做不到的系统命令，不要拿 Get-Content/Select-String/Get-ChildItem 代替文件工具。'
+        '- 读文件、列目录、搜确切文本优先用 read_file/list_dir/search_files；run_shell 只用于构建、测试、运行程序或文件工具做不到的系统命令，不要拿 Get-Content/Select-String/Get-ChildItem 代替文件工具。'
         '- 报错后只修真实失败点；验证通过就结束。推导、猜宿主实现细节、重复确认同一事实不算进度。'
         '- 常规 UI/TS 插件按已注入技能 plugin/plugin-authoring 的最小流程直接写清单与源码；选最接近的现成槽位或接口，编译校验通过即可交付。adat render 的 headless 环境不提供 host.* 服务，服务未注册属预期，不要据此逆查宿主源码。'
         '- 插件或配置需要重启进程才生效时，如实告知用户并交付；不要杀掉承载当前会话的宿主。除非任务明确要求修改宿主或打包，否则不要改宿主源码，也不要为找热重载反复读实现。'
@@ -605,7 +605,7 @@ try {
     foreach ($key in $agentPatch["system-prompt"].Keys) {
         $rpcSystemPrompt[$key] = $agentPatch["system-prompt"][$key]
     }
-    $rpcSystemPrompt.tools = "代码检索:`n- 找定义、相关实现或调用点先用 search_code(项目代码索引);字面精确匹配用 search_files;`n- search_code 报索引不可用时回退 search_files,不要反复重试索引。`n长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n" + $rpcSystemPrompt.tools + "`n屏幕:`n- 用户问「屏幕上是什么」或需要看界面时,先 computer_displays 选屏,再 computer_screenshot;首次会请求授权(完全权限档除外)。`n- 小字看不清时用 region 只截关心的区域(物理像素,原点在所选显示器左上角),局部不会被缩小。`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。`n消息总线:`n- 需要广播事件或订阅别人的事件时用 bus_publish / bus_subscribe / bus_list;主题、模式与限制见 bus_guide。默认 pull:消息在下一次模型请求末尾出现,不额外开一轮;要立刻处理才用 auto(有频率上限)。不要发布 sys/*、不要订阅别人的 bot/<id>/inbox;订阅有数量上限,发布有频率上限。`n- 给另一个机器人发消息优先用 bus_send(兼容 bot_send);await:true 时对方完成后会唤醒你。"
+    $rpcSystemPrompt.tools = "代码检索:`n- 找定义、相关实现或调用点先用 search_code(当前工作区的代码索引,只覆盖工作区、不含宿主源码);字面精确匹配用 search_files;`n- search_code 报索引不可用时回退 search_files,不要反复重试索引。`n长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n" + $rpcSystemPrompt.tools + "`n屏幕:`n- 用户问「屏幕上是什么」或需要看界面时,先 computer_displays 选屏,再 computer_screenshot;首次会请求授权(完全权限档除外)。`n- 小字看不清时用 region 只截关心的区域(物理像素,原点在所选显示器左上角),局部不会被缩小。`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。`n消息总线:`n- 需要广播事件或订阅别人的事件时用 bus_publish / bus_subscribe / bus_list;主题、模式与限制见 bus_guide。默认 pull:消息在下一次模型请求末尾出现,不额外开一轮;要立刻处理才用 auto(有频率上限)。不要发布 sys/*、不要订阅别人的 bot/<id>/inbox;订阅有数量上限,发布有频率上限。`n- 给另一个机器人发消息优先用 bus_send(兼容 bot_send);await:true 时对方完成后会唤醒你。"
     $rpcSystemPrompt.tools = "交互式 PTY:`n- 需要真实交互终端(REPL、连续输入或全屏程序)时才用 pty_open;它会在当前会话绑定的工作区新建一个 PTY 会话并返回 id。pty_list 看全部会话；pty_write {id,text} 发送文本(默认自动回车;中断 Ctrl+C 用 enter:false，text 传 U+0003)，pty_read {id,waitMs} 只返回该会话上次读取后的新输出，pty_resize {id,cols,rows} 调大小，pty_close {id} 只关这一个。多会话并行时每次都带对 id；普通构建/测试/文件读写优先 run_shell/read_file，不要把每条命令都放进 PTY。`n" + $rpcSystemPrompt.tools
     $rpcPatch["system-prompt"] = $rpcSystemPrompt
     # 记忆是宿主能力:只在有桌面宿主的 rpc preset 里打开自动召回。

@@ -64,17 +64,23 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 
 	// 能力清单与 旧协议的 initialize 同源(platform/host/hostcaps),只是换成 hello 的形状。
 	// 版本号留空(ada 没有编译期版本变量),宿主应按「未知」展示。
-	caps := hostcaps.Collect(ctx, app, opts.Manifests...)
-	reply := seamcontrol.HelloReply{
-		Server:     "ada",
-		Caps:       caps,
-		Extensions: nil,
+	// 清单在每次 hello 时现算,不在 Serve 启动时算一次定死:on-demand
+	// 插件首轮 prompt 才挂载,启动快照里没有它们的工具(search_code 等),
+	// 桌面能力页会长期少一截、插件明细工具为空;现算后激活过的连接
+	// 再 hello 就能看到完整工具面。Collect 只读注册表与装配快照,hello
+	// 不是热路径,现算成本可忽略。
+	replyFn := func(ctx context.Context) seamcontrol.HelloReply {
+		return seamcontrol.HelloReply{
+			Server:     "ada",
+			Caps:       hostcaps.Collect(ctx, app, opts.Manifests...),
+			Extensions: nil,
+		}
 	}
 	// 宿主反向能力适配器在 hello 之前建好:桌面在 hello 里声明 bot/bot.task 等扩展,
 	// 适配器据此更新能力声明(工具用它判断宿主是否支持扩展方法)。
 	hostAdapter := controlrpc.NewHostAdapter(conn, controlrpc.HostOptions{})
 	srv := controlrpc.NewServer(conn, &helloInvoker{
-		inner: inv, reply: reply, token: opts.Token, lazy: opts.Lazy,
+		inner: inv, replyFn: replyFn, token: opts.Token, lazy: opts.Lazy,
 		onHello: func(req seamcontrol.HelloRequest) { hostAdapter.SetExtensions(req.Extensions) },
 	})
 	// 插件健康面:数据源是内核 Inspect 快照,宿主入口负责映射成镜像类型。
@@ -160,8 +166,9 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 // token 非空时还负责握手认证:hello 携带的 Token 必须匹配,认证前拒绝其它方法。
 // 其余方法原样透传给 seam/control 的 Invoker。
 type helloInvoker struct {
-	inner   seamcontrol.Invoker
-	reply   seamcontrol.HelloReply
+	inner seamcontrol.Invoker
+	// replyFn 每次 hello 现算能力清单(懒激活后工具面会变);nil 时回空清单。
+	replyFn func(ctx context.Context) seamcontrol.HelloReply
 	onHello func(seamcontrol.HelloRequest)
 	token   string
 	lazy    *hostlazy.Manager
@@ -189,7 +196,11 @@ func (h *helloInvoker) Invoke(ctx context.Context, method string, params json.Ra
 		if h.onHello != nil {
 			h.onHello(req)
 		}
-		return json.Marshal(h.reply)
+		reply := seamcontrol.HelloReply{Server: "ada"}
+		if h.replyFn != nil {
+			reply = h.replyFn(ctx)
+		}
+		return json.Marshal(reply)
 	}
 	if h.token != "" {
 		h.mu.Lock()

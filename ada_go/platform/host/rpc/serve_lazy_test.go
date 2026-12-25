@@ -50,8 +50,29 @@ func TestHelloInvokerLazyEnsureOnPrompt(t *testing.T) {
 	}
 
 	inner := &fakeInvoker{}
-	inv := &helloInvoker{inner: inner, token: "secret", lazy: hostlazy.New(deferred, nil)}
 	ctx := context.Background()
+	// replyFn 现算清单:用 mounts 模拟「激活后工具面变大」,验证 hello
+	// 不是 Serve 启动时定死的快照(否则 search_code 等懒工具永远不在
+	// 桌面能力清单里)。
+	replyFn := func(context.Context) seamcontrol.HelloReply {
+		tools := []string{"core_tool"}
+		if mounts > 1 {
+			tools = append(tools, "lazy_tool")
+		}
+		return seamcontrol.HelloReply{Server: "ada", Caps: seamcontrol.ServerCaps{Tools: tools}}
+	}
+	inv := &helloInvoker{inner: inner, replyFn: replyFn, token: "secret", lazy: hostlazy.New(deferred, nil)}
+	helloTools := func() []string {
+		raw, err := inv.Invoke(ctx, seamcontrol.MethodHello, json.RawMessage(`{"token":"secret"}`))
+		if err != nil {
+			t.Fatalf("hello 失败: %v", err)
+		}
+		var reply seamcontrol.HelloReply
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			t.Fatalf("hello 回复解析失败: %v", err)
+		}
+		return reply.Caps.Tools
+	}
 
 	// 未认证的 prompt 必须先被拒,不能顺带把懒插件挂起来。
 	if _, err := inv.Invoke(ctx, seamcontrol.MethodSessionPrompt, nil); err == nil {
@@ -61,9 +82,9 @@ func TestHelloInvokerLazyEnsureOnPrompt(t *testing.T) {
 		t.Fatalf("未认证不应激活懒插件,实际挂载 %d", mounts)
 	}
 
-	// hello 与只读查询不激活。
-	if _, err := inv.Invoke(ctx, seamcontrol.MethodHello, json.RawMessage(`{"token":"secret"}`)); err != nil {
-		t.Fatalf("hello 失败: %v", err)
+	// hello 与只读查询不激活;激活前清单里没有懒工具。
+	if tools := helloTools(); len(tools) != 1 || tools[0] != "core_tool" {
+		t.Fatalf("激活前 hello 工具清单不符: %v", tools)
 	}
 	if _, err := inv.Invoke(ctx, seamcontrol.MethodSessionList, nil); err != nil {
 		t.Fatalf("session.list 失败: %v", err)
@@ -84,5 +105,9 @@ func TestHelloInvokerLazyEnsureOnPrompt(t *testing.T) {
 	}
 	if mounts != 2 {
 		t.Fatalf("重复激活应幂等,实际挂载 %d", mounts)
+	}
+	// 激活后再 hello,清单现算应包含懒工具(不是启动快照)。
+	if tools := helloTools(); len(tools) != 2 || tools[1] != "lazy_tool" {
+		t.Fatalf("激活后 hello 应包含懒工具: %v", tools)
 	}
 }

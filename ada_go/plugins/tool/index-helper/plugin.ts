@@ -109,7 +109,7 @@ export function apply(ctx: Ctx): void {
 
   ctx.tool({
     name: "search_code",
-    summary: "按语义/符号检索项目代码索引(找定义、相关实现、调用点);字面精确匹配仍用 search_files。索引不可用时会明确报错,届时回退 search_files",
+    summary: "按语义/符号检索当前会话工作区的代码索引(找定义、相关实现、调用点),只覆盖工作区、不含宿主源码等工作区外目录;字面精确匹配仍用 search_files。索引不可用时会明确报错,届时回退 search_files",
     readOnly: true,
     timeoutMs: 30000,
     input: {
@@ -135,7 +135,12 @@ export function apply(ctx: Ctx): void {
     if (res === null || typeof res !== "object" || !Array.isArray(res.hits)) {
       return unavailable(new Error("宿主返回的索引结果形状无效"))
     }
-    const lines = res.hits.length === 0 ? ["(无匹配)"] : res.hits.map(fmtHit)
+    // 空结果必须明示检索范围:索引只覆盖当前会话工作区,无匹配不等于
+    // 代码不存在——工作区外(宿主源码等)本就查不到,不说清模型会把
+    // 「范围外」误读成「没有」,或反过来反复换词重试索引。
+    const lines = res.hits.length === 0
+      ? ["(无匹配:索引只覆盖当前会话工作区,工作区外代码查不到;确切字符串用 search_files,工作区外路径按权限用 search_files/run_shell 核对)"]
+      : res.hits.map(fmtHit)
     const tail = freshnessTail(res)
     if (tail !== "") lines.push(tail)
     return {

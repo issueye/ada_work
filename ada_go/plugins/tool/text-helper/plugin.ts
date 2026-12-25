@@ -256,7 +256,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "search_files",
-      summary: "在工作区搜索文本的首选工具,不要改用 shell 的 Select-String/grep",
+      summary: "在工作区按字面搜索确切文本(找定义/相关实现先用 search_code,若可用);不要改用 shell 的 Select-String/grep",
       readOnly: true,
       timeoutMs: 30000,
       input: {

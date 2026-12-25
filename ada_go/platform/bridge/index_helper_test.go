@@ -156,9 +156,35 @@ func TestSearchCodeStaleShowsTail(t *testing.T) {
 		t.Fatalf("应成功: %+v", res)
 	}
 	text := indexText(res)
-	if !strings.Contains(text, "(无匹配)") ||
+	if !strings.Contains(text, "(无匹配") ||
 		!strings.Contains(text, "（索引 generation 12，覆盖 87%，3 个文件待更新，模型 loading）") {
 		t.Fatalf("不新鲜时应标注尾行:\n%s", text)
+	}
+	// 空结果必须明示范围:索引只覆盖当前会话工作区,无匹配不等于
+	// 代码不存在,工作区外(宿主源码等)本就查不到。
+	if !strings.Contains(text, "只覆盖当前会话工作区") ||
+		!strings.Contains(text, "工作区外代码查不到") {
+		t.Fatalf("空结果应明示索引范围:\n%s", text)
+	}
+}
+
+// 全新鲜但无命中:尾行省略,范围明示仍在(常态空结果最容易被误读)。
+func TestSearchCodeEmptyStatesScope(t *testing.T) {
+	result := freshResult()
+	result["hits"] = []map[string]any{}
+	reg := mountIndexHelper(t, &fakeIndexHost{result: result})
+
+	res := callSearchCode(t, reg, map[string]any{"query": "工作区外才有的符号"})
+	if res.Status != seamtools.StatusOK {
+		t.Fatalf("应成功: %+v", res)
+	}
+	text := indexText(res)
+	if !strings.Contains(text, "只覆盖当前会话工作区") ||
+		!strings.Contains(text, "search_files") {
+		t.Fatalf("空结果应明示范围与回退:\n%s", text)
+	}
+	if strings.Contains(text, "索引 generation") {
+		t.Fatalf("全新鲜时尾行应省略:\n%s", text)
 	}
 }
 
